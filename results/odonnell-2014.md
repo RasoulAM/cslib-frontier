@@ -12,11 +12,11 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 169 | 5 | 51 | 0 | 75 | **58.0%** | 56.3% |
+| Definition | 150 | 14 | 9.3% | 136 | 94 | 0 | 23 | 0 | 19 | **69.1%** | 62.7% |
+| Theorem | 309 | 9 | 2.9% | 300 | 170 | 5 | 51 | 0 | 74 | **58.3%** | 56.6% |
 | Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 127 | 4 | 27 | 0 | 167 | **40.3%** | 29.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **429** | **9** | **111** | **0** | **278** | **53.0%** | **42.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 128 | 4 | 27 | 0 | 166 | **40.6%** | 30.0% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **432** | **9** | **111** | **0** | **275** | **53.3%** | **42.4%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 44 | 1 | 2 | 20 | **67.2%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 47 | 1 | 2 | 17 | **71.6%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **45 covered** (67.2% of formalizable; 44 direct, 1 source corrected), 2 partial, 20 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **48 covered** (71.6% of formalizable; 47 direct, 1 source corrected), 2 partial, 17 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -436,10 +436,10 @@ Audited 90 items (67 formalizable, 23 not reusable): **45 covered** (67.2% of fo
 | 5.23, Corollary 5.23 (Asymptotic level weights, tail, and concentration of Maj_n) | Theorem | 124 | **Covered.** `Cslib.BitString.levelWeight_signVal_majority_mem_Icc`, `Cslib.BitString.sum_Ioc_levelWeight_signVal_majority_le`, `Cslib.BitString.le_sum_Ioc_levelWeight_signVal_majority`, and `Cslib.BitString.sum_fourierCoeff_sq_signVal_majority_le` in [MajorityStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityStability.lean) (registered `odonnell-majority-level-weight-asymptotics`). |
 | 5.24, Proposition 5.24 (Mean and degree-1 weight of a subcube indicator) | Theorem | 125 | **Covered.** `Cslib.BitString.expect_ite_forall_mem_eq` in [AgreeExpect.lean](../CslibFrontier/Foundations/Data/BitString/AgreeExpect.lean) (registered `odonnell-subcube-density`) and `Cslib.BitString.levelWeight_one_ite_forall_mem_eq` in [Subcube.lean](../CslibFrontier/Foundations/BooleanAnalysis/Subcube.lean) (registered `odonnell-subcube-degree-one-weight`). |
 | 5.25, Proposition 5.25 (Limiting mean and degree-1 weight of Hamming balls) | Theorem | 125 | **Covered.** `Cslib.BitString.tendsto_expect_hammingBall` and `Cslib.BitString.tendsto_levelWeight_one_hammingBall` in [HammingBallWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallWeight.lean) (registered `odonnell-hamming-ball-degree-one-limit`). |
-| 5.26, Definition 5.26 (Gaussian isoperimetric function U = φ ∘ Φ^{-1}) | Definition | 125 | **Not located.** Named Gaussian isoperimetric function `U` is not defined yet in `Foundations/Probability/Gaussian/`. |
-| 5.27, Proposition 5.27 (Asymptotic U(α) ~ α √(2 ln(1/α)) as α → 0+) | Theorem | 125 | **Not located.** Small-volume asymptotic of the Gaussian isoperimetric function is not located. |
+| 5.26, Definition 5.26 (Gaussian isoperimetric function U = φ ∘ Φ^{-1}) | Definition | 125 | **Covered.** `Cslib.ForMathlib.ProbabilityTheory.gaussianIsoperimetric` in [Isoperimetric.lean](../CslibFrontier/Foundations/Probability/Gaussian/Isoperimetric.lean) has the stated range and symmetry and vanishes at both endpoints (registered properties in `odonnell-gaussian-isoperimetric-function`). |
+| 5.27, Proposition 5.27 (Asymptotic U(α) ~ α √(2 ln(1/α)) as α → 0+) | Theorem | 125 | **Covered.** `Cslib.ForMathlib.ProbabilityTheory.isEquivalent_gaussianIsoperimetric` in [Isoperimetric.lean](../CslibFrontier/Foundations/Probability/Gaussian/Isoperimetric.lean) proves the stated equivalence as `α → 0⁺` (registered `odonnell-gaussian-isoperimetric-asymptotic`). |
 | 5 §5.4 (Level-1), Level-1 Inequality | Theorem | 126 | **Covered.** `Cslib.BitString.levelWeight_one_le_of_abs_le_one` in [LevelOneInequality.lean](../CslibFrontier/Foundations/BooleanAnalysis/LevelOneInequality.lean) (registered `odonnell-level-one-inequality`, explicit constant `16` for `[-1, 1]`-valued functions) and sharp `{0, 1}`-valued bound `Cslib.BitString.levelWeight_one_indicator_le` in [LevelK.lean](../CslibFrontier/Foundations/BooleanAnalysis/LevelK.lean). |
-| 5.28, Remark 5.28 (Sharp Level-1 Inequality 2 α^2 ln(1/α) and [-1,1] extension) | Theorem | 126 | **Partial.** `Cslib.BitString.levelWeight_one_indicator_le` in [LevelK.lean](../CslibFrontier/Foundations/BooleanAnalysis/LevelK.lean) proves the sharp bound `2 α^2 ln(1/α)` for `{0, 1}`-valued indicators (registered `odonnell-sharp-level-one-inequality`); the sharp-constant extension to `[-1, 1]`-valued functions is not formalized. |
+| 5.28, Remark 5.28 (Sharp Level-1 Inequality 2 α^2 ln(1/α) and [-1,1] extension) | Theorem | 126 | **Partial.** `Cslib.BitString.levelWeight_one_indicator_le` in [LevelK.lean](../CslibFrontier/Foundations/BooleanAnalysis/LevelK.lean) proves the sharp bound `2 α^2 ln(1/α)` for `{0, 1}`-valued indicators (registered `odonnell-sharp-level-one-inequality`). `Cslib.BitString.eventually_levelWeight_one_hammingBall_gt` in [HammingBallWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallWeight.lean) proves asymptotic attainment by Hamming balls at their actual volumes (registered `odonnell-hamming-ball-level-one-sharpness`). The signed asymptotic remains to be registered separately. |
 | 5.29, Remark 5.29 (Terminology note on Chang's Inequality) | Lemma | 126 | **Not reusable.** Purely terminological and bibliographic note comparing the names Level-1 Inequality and Chang's Inequality. |
 | 5 §5.4 (2/pi Thm), The 2/π Theorem | Theorem | 127 | **Covered.** Assume every singleton Fourier coefficient has magnitude at most `ε ≥ 0`. `Cslib.BitString.levelWeight_one_le_two_div_pi_add` and `hammingDist_signRound_levelPart_one_div_le` in [RegularLevelOne.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) give `W¹[f] ≤ 2/π + 8ε` for functions valued in `[-1,1]` and disagreement at most `23√ε` with the sign of the degree-one part for Boolean functions of weight at least `2/π − ε` (registered `odonnell-two-over-pi`). |
 | 5.30, Remark 5.30 (Connection between 2/π Theorem and MIST as ρ → 0+) | Lemma | 127 | **Not reusable.** Expository heuristic remark relating the `ρ → 0+` limit of Majority Is Stablest to the `2/π` Theorem. |
@@ -495,7 +495,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **45 covered** (67.2% of fo
 | Ex. 5.40, Necessity of total influence bounds for noise sensitivity of PTFs | Exercise | 139 | **Not located.** Converse reduction from noise sensitivity to total influence for `P_k` is not located. |
 | Ex. 5.41, Asymptotic total influence of extremal symmetric degree-k PTF | Exercise | 139 | **Not reusable.** Asymptotic estimation drill for the conjectured extremal function of the open Gotsman–Linial Conjecture. |
 | Ex. 5.42, Euclidean norm bound O(√(log(1/α))) for center of mass of volume-α set | Exercise | 139 | **Not located.** Geometric rephrasing of the Level-1 Inequality for set centers of mass is not stated separately. |
-| Ex. 5.43, Differential equation U'' = -1/U and concavity of U | Exercise | 139 | **Not located.** Differential equation for the Gaussian isoperimetric function `U` is not located. |
+| Ex. 5.43, Differential equation U'' = -1/U and concavity of U | Exercise | 139 | **Covered.** `Cslib.ForMathlib.ProbabilityTheory.hasDerivAt_deriv_gaussianIsoperimetric` and `strictConcaveOn_gaussianIsoperimetric` in [Isoperimetric.lean](../CslibFrontier/Foundations/Probability/Gaussian/Isoperimetric.lean) prove the differential equation on `(0, 1)` and strict concavity on `[0, 1]` (registered `odonnell-gaussian-isoperimetric-concavity`). |
 | Ex. 5.44, Sharp general-α 2/π Theorem with U(α)^2 | Exercise | 139 | **Not located.** General-volume `W^1[f] ≤ U(α)^2 + C ε` theorem for regular bounded functions is not located. |
 | Ex. 5.45, Elementary inductive bound I[f] ≤ 2 n^{1 - 1/2^k} for degree-k PTFs | Exercise | 139 | **Not located.** DHK+10 elementary total influence upper bound for degree-`k` PTFs is not located. |
 

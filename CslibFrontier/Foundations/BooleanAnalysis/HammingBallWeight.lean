@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.BooleanAnalysis.LevelWeight
+public import CslibFrontier.Foundations.Probability.Gaussian.Isoperimetric
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Probability.CDF
 public import Mathlib.Probability.Distributions.Gaussian.Real
@@ -39,13 +40,17 @@ The proof is the one of [O'Donnell, Exercise 5.30][ODonnell2014].
   (`ProbabilityTheory.setIntegral_Ioi_id_gaussianReal`).
 
 The book goes on to read the result as `W¹[fₙ] → U(α)²` with `α = lim E[fₙ]` and the Gaussian
-isoperimetric function `U = φ ∘ Φ⁻¹` (Definition 5.26); that form is not stated here.
+isoperimetric function `U = φ ∘ Φ⁻¹` (Definition 5.26). Together with its small-volume
+asymptotic this gives the asymptotic sharpness in Remark 5.28.
 
 ## Main results
 
 * `Cslib.BitString.levelWeight_one_hammingBall`: `W¹[fₙ] = E[fₙ(x) ∑ᵢ xᵢ / √n]²` exactly.
 * `Cslib.BitString.tendsto_expect_hammingBall`: `E[fₙ] → 1 - Φ(t)`.
 * `Cslib.BitString.tendsto_levelWeight_one_hammingBall`: `W¹[fₙ] → φ(t)²`.
+* `Cslib.BitString.tendsto_hammingBall_of_volume`: both limits at a prescribed volume.
+* `Cslib.BitString.eventually_levelWeight_one_hammingBall_gt`: asymptotic attainment of
+  the sharp bound for small sets.
 
 ## Usage
 
@@ -120,5 +125,49 @@ theorem tendsto_levelWeight_one_hammingBall (t : ℝ) :
   by_cases hz : t < (√n)⁻¹ * ∑ i, signVal (x i)
   · simp [hz, hz.le]
   · simp [hz, not_lt.1 hz]
+
+open Cslib.ForMathlib.ProbabilityTheory
+
+/-- For limiting volume `α`, choose the threshold `-Φ⁻¹(α)`. The degree-one weight tends to
+`U(α)²` [O'Donnell, discussion before Definition 5.26][ODonnell2014]. -/
+theorem tendsto_hammingBall_of_volume {α : ℝ} (hα : α ∈ Set.Ioo 0 1) :
+    let H := fun (n : ℕ) (x : Fin n → Bool) =>
+      if -gaussianQuantile α < (√n)⁻¹ * ∑ i, signVal (x i) then (1 : ℝ) else 0
+    Tendsto (fun n => 𝔼 x, H n x) atTop (𝓝 α) ∧
+      Tendsto (fun n => levelWeight 1 (H n)) atTop (𝓝 (gaussianIsoperimetric α ^ 2)) := by
+  have he : 1 - cdf (gaussianReal 0 1) (-gaussianQuantile α) = α := by
+    rw [cdf_gaussianReal_neg one_ne_zero, sub_sub_cancel, cdf_gaussianQuantile hα]
+  have hu : gaussianIsoperimetric α = gaussianPDFReal 0 1 (-gaussianQuantile α) := by
+    simpa only [he, gaussianIsoperimetric_cdf] using
+      gaussianIsoperimetric_one_sub (cdf (gaussianReal 0 1) (-gaussianQuantile α))
+  constructor
+  · simpa only [he] using tendsto_expect_hammingBall (-gaussianQuantile α)
+  · rw [hu]
+    exact tendsto_levelWeight_one_hammingBall _
+
+/-- **Hamming balls asymptotically attain the sharp Level-1 bound**
+[O'Donnell, Remark 5.28][ODonnell2014]. For every sufficiently small target volume, in all
+sufficiently large dimensions the weight exceeds a fraction `1 - ε` of the sharp upper bound
+at the ball's actual volume. -/
+theorem eventually_levelWeight_one_hammingBall_gt {ε : ℝ} (hε : 0 < ε) :
+    ∀ᶠ α in 𝓝[>] (0 : ℝ), ∀ᶠ n : ℕ in atTop,
+      let H := fun x : Fin n → Bool =>
+        if -gaussianQuantile α < (√n)⁻¹ * ∑ i, signVal (x i) then (1 : ℝ) else 0
+      let β := 𝔼 x, H x
+      (1 - ε) * (2 * β ^ 2 * log β⁻¹) < levelWeight 1 H := by
+  have h := tendsto_gaussianIsoperimetric_div.pow 2
+  rw [one_pow] at h
+  filter_upwards [Ioo_mem_nhdsGT one_pos, h.eventually (lt_mem_nhds (sub_lt_self 1 hε))]
+    with α hα hratio
+  have hlog := log_pos ((one_lt_div hα.1).mpr hα.2)
+  have hlt : (1 - ε) * (2 * α ^ 2 * log α⁻¹) < gaussianIsoperimetric α ^ 2 := by
+    change 1 - ε < (gaussianIsoperimetric α / (α * √(2 * log (1 / α)))) ^ 2 at hratio
+    rw [div_pow, mul_pow, sq_sqrt (by positivity), lt_div_iff₀
+      (mul_pos (pow_pos hα.1 2) (mul_pos two_pos hlog)), one_div] at hratio
+    linarith
+  obtain ⟨he, hw⟩ := tendsto_hammingBall_of_volume hα
+  have hl := (((he.pow 2).const_mul 2).mul
+    ((he.inv₀ hα.1.ne').log (inv_ne_zero hα.1.ne'))).const_mul (1 - ε)
+  exact hl.eventually_lt hw hlt
 
 end Cslib.BitString
