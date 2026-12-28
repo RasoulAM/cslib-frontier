@@ -101,8 +101,9 @@ decryption rather than distributed key generation or collective switching; backg
 * `Cslib.Crypto.RLWE.ThresholdFHE.isKSK_collectiveAutKey`: `IsKSK` relation and summed error
   bound for 1-round collective automorphism keys.
 * `Cslib.Crypto.RLWE.ThresholdFHE.isKSK_rkg_phase`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.isKSK_rkg`: exact `IsKSK` phase formula and `ℓ_∞` noise bound
-  for 2-round collective relinearization keys.
+  `Cslib.Crypto.RLWE.ThresholdFHE.isKSK_rkg`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.isKSK_rkg_of_zero_secret`: exact `IsKSK` phase formula and `ℓ_∞`
+  noise bounds (general and zero-secret) for 2-round collective relinearization keys.
 * `Cslib.Crypto.RLWE.ThresholdFHE.pcks_phase_and_noise_le`: phase preservation and `ℓ_∞` noise
   bound for 1-round public-key switching.
 * `Cslib.Crypto.RLWE.ThresholdFHE.cks_phase_and_noise_le`,
@@ -355,6 +356,38 @@ theorem isKSK_rkg (η b : ℕ) {d q ℓ n B_s B_pk B_u B_e1 B_r B_e2 : ℕ}
     simpa only [Negacyclic.coeffs_add, Pi.add_apply] using abs_add_le _ _
   push_cast [rkgNoiseBound] at hmul hv₂ ⊢
   linarith
+
+/-- Zero-secret specialization of `isKSK_rkg`: when the collective secret `∑ i, s i` vanishes
+(for arbitrary shares `s`, not necessarily individually zero), Round-1 / `e₂` terms drop out and
+the key admits an `IsKSK` witness bounded by `n * PublicKey.pkNoiseBound d 0 B_pk B_r B_e2`
+without bounding `u`, `e₀`, `e₁`, or `e₂`. -/
+theorem isKSK_rkg_of_zero_secret (η b : ℕ) {d q ℓ n B_pk B_r B_e2 : ℕ}
+    (pk : Ciphertext d q) (a : Negacyclic (ZMod q) d)
+    (s : Fin n → Negacyclic ℤ d) (e_pk : Negacyclic ℤ d)
+    (u e₀ e₁ r e₂ e₃ : Fin n → Fin ℓ → Negacyclic ℤ d)
+    (hpk : pk = PublicKey.keyGenDet η (castPoly (∑ i : Fin n, s i)) a (castPoly e_pk))
+    (hS : ∑ i : Fin n, s i = 0)
+    (hepk : ∀ k : Fin d, |e_pk.coeffs k| ≤ (B_pk : ℤ))
+    (hr : ∀ i : Fin n, ∀ j : Fin ℓ, ∀ k : Fin d, |(r i j).coeffs k| ≤ (B_r : ℤ))
+    (he₃ : ∀ i : Fin n, ∀ j : Fin ℓ, ∀ k : Fin d, |(e₃ i j).coeffs k| ≤ (B_e2 : ℤ)) :
+    let h0 := sumKeySwitchKeys fun i : Fin n =>
+      rkgRound1Share η b pk (castPoly (s i))
+        (fun j => castPoly (u i j)) (fun j => castPoly (e₀ i j)) (fun j => castPoly (e₁ i j))
+    let rlk := sumKeySwitchKeys fun i : Fin n =>
+      rkgRound2Share η pk h0 (castPoly (s i))
+        (fun j => castPoly (r i j)) (fun j => castPoly (e₂ i j)) (fun j => castPoly (e₃ i j))
+    ∃ err : Fin ℓ → Negacyclic ℤ d,
+      IsKSK b (castPoly (∑ i : Fin n, s i)) (castPoly (∑ i : Fin n, s i) ^ 2) rlk
+        (fun j => (η : ℤ) • err j) ∧
+      ∀ j : Fin ℓ, ∀ k : Fin d,
+        |(err j).coeffs k| ≤ ((n * PublicKey.pkNoiseBound d 0 B_pk B_r B_e2 : ℕ) : ℤ) := by
+  refine ⟨fun j => ∑ i : Fin n, (e_pk * r i j + e₃ i j - 0 * 0),
+    by simpa only [hS, zero_mul, mul_zero, zero_add] using
+      isKSK_rkg_phase η b pk a s e_pk u e₀ e₁ r e₂ e₃ hpk, fun j k => ?_⟩
+  simpa only [Nat.cast_mul] using
+    abs_sum_fin_poly_le (fun i : Fin n => e_pk * r i j + e₃ i j - 0 * 0) (fun i =>
+      PublicKey.abs_pkNoise_le (B_s := 0) (B_e' := B_e2) (s := 0) (e₀ := 0)
+        (by simp) hepk (hr i j) (by simp) (he₃ i j)) k
 
 /-! ### 1-Round Public-Key Switching (`PCKS`) and Collective Key Switching (`CKS`) -/
 
