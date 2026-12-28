@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 168 | 5 | 51 | 0 | 76 | **57.7%** | 56.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 122 | 4 | 26 | 0 | 173 | **38.8%** | 28.6% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **423** | **9** | **110** | **0** | **285** | **52.2%** | **41.5%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 123 | 4 | 26 | 0 | 172 | **39.1%** | 28.9% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **424** | **9** | **110** | **0** | **284** | **52.4%** | **41.6%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 38 | 1 | 1 | 27 | **58.2%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 39 | 1 | 1 | 26 | **59.7%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **39 covered** (58.2% of formalizable; 38 direct, 1 source corrected), 1 partial, 27 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **40 covered** (59.7% of formalizable; 39 direct, 1 source corrected), 1 partial, 26 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -465,7 +465,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **39 covered** (58.2% of fo
 | Ex. 5.10, Only parity and its negation require PTF degree n | Exercise | 135 | **Covered.** [ParityPTF.lean](../CslibFrontier/Foundations/BooleanAnalysis/ParityPTF.lean) proves (a) via `Cslib.BitString.isPTF_parity_iff` and `le_of_nonneg_mul_parity`. For (b), `isPTF_card_sub_one_of_ne_parity` drops the full-set character when the function differs from both parity and its negation. |
 | Ex. 5.11, Degree-k PTF with W^{≤k}[f] < 2^{1-k} | Exercise | 135 | **Not located.** Upper-bound witness on `W^{≤k}` for Theorem 5.9 is not located. |
 | Ex. 5.12, Threshold-of-parities vs threshold-of-thresholds circuits | Exercise | 135 | **Not located.** Simulation and separation between depth-2 threshold circuits are not located. |
-| Ex. 5.13, PTF sparsity O(n s^3) for size-s DNFs | Exercise | 135 | **Not located.** Sparse PTF construction for DNFs via Theorem 5.12 is not located. |
+| Ex. 5.13, PTF sparsity O(n s^3) for size-s DNFs | Exercise | 135 | **Covered.** `Cslib.BitString.exists_isPTFOn_dnf_card_le` in [SparseThreshold.lean](../CslibFrontier/Logics/Propositional/DNF/SparseThreshold.lean) gives strict PTF sparsity at most `4n(2s + 1)²` for every DNF with `s` terms on `n ≥ 1` variables, hence at most `36ns²` for positive size. This proves the requested cubic bound and the quadratic improvement. |
 | Ex. 5.14, Depth-3 AC^0 function needing n^{log n} threshold-of-parities size | Exercise | 135 | **Not located.** Lower bound for threshold-of-parities circuits on inner-product-based AC^0 function is not located. |
 | Ex. 5.15, PTF sparsity lower bound for random functions | Exercise | 135 | **Not located.** Counting/spectral PTF sparsity lower bound for random Boolean functions is not located. |
 | Ex. 5.16, Strict-inequality and interval versions of Berry–Esseen | Exercise | 136 | **Not located.** Interval extension of Berry–Esseen is not stated separately. |

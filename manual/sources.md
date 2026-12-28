@@ -10606,6 +10606,11 @@ For a Boolean target, `δ = 1` gives a strict PTF and a majority of exactly `⌈
 Both statements use positive dimension as in the sampling argument.
 At `n = 0` the bound permits zero samples, which cannot approximate the constant one to strict error below one.
 [ODonnellSparseApproximation](../CslibFrontierResults/Entries/ODonnellSparseApproximation.lean) registers both results.
+§5.6, p. 135, Exercise 5.13 asks for a sparse PTF representing a DNF of size `s` (Definitions 4.1 and 4.3, pp. 93–94).
+[SparseThreshold](../CslibFrontier/Logics/Propositional/DNF/SparseThreshold.lean) treats each term as a system of singleton parity constraints, allowing repeated or contradictory literals.
+One minus twice the number of satisfied terms has the desired signs with margin at least one and Fourier one-norm at most `2s + 1`.
+Theorem 5.12 applied once to that function gives strict PTF sparsity at most `4n(2s + 1)²` for `n ≥ 1`, including the empty DNF.
+For `s ≥ 1` this is at most `36ns²`, proving both the cubic bound and the quadratic improvement in [ODonnellDNFSparseThreshold](../CslibFrontierResults/Entries/ODonnellDNFSparseThreshold.lean).
 §2.6, p. 64, Exercise 2.39 (`NS_δ[f] ≤ 2α` for all `δ ∈ [0, 1]`, for `f : {−1, 1}ⁿ → {−1, 1}` with `α = min(Pr[f = 1], Pr[f = −1])`).
 [Noise](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean) proves it for every `δ ≤ 1`, with `α` written as the relative Hamming distance to the nearer constant, as for Theorem 2.39 in [EdgeIsoperimetry](../CslibFrontier/Foundations/BooleanAnalysis/EdgeIsoperimetry.lean), and also bounds `NS_δ[f]` by twice the distance to either constant.
 §9.6, p. 270, Corollary 9.32: if `Var[f] ≥ 1/2`, some `S` with `0 < |S| ≤ O(I[f])` has squared Fourier coefficient at least exp(−O(I[f]²)), proved by taking `ε = 1/8` in Friedgut's Junta Theorem (p. 269), whose spectral half comes from the proof of Theorem 9.28 (pp. 268–269); and Remark 9.33: if `Var[f] < 1/2`, the squared empty coefficient is at least `1/2`.
