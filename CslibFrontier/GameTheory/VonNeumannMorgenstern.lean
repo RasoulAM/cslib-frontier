@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Probability.PMF.Coin
+public import CslibFrontier.Probability.PMF.Mix
 public import Mathlib.Data.Finset.Basic
 
 import CslibFrontier.Probability.PMF.Expect
@@ -51,7 +51,7 @@ article locators not verified locally), modeled after the Isabelle/AFP formaliza
 
 * `Cslib.GameTheory.VonNeumannMorgenstern.lotteriesOn`: lotteries supported on `X`.
 * `Cslib.GameTheory.VonNeumannMorgenstern.degenerateLotteriesOn`: point-mass lotteries on `X`.
-* `Cslib.GameTheory.VonNeumannMorgenstern.mix`: convex mixture of two lotteries.
+* `Cslib.Probability.PMF.mix` (re-exported here as `mix`): convex mixture of two lotteries.
 * `Cslib.GameTheory.VonNeumannMorgenstern.expectedUtility`: expected utility of a lottery over a
   finite outcome set.
 * `Cslib.GameTheory.VonNeumannMorgenstern.strictPref`, `indiff`: strict preference and
@@ -139,28 +139,8 @@ theorem bijOn_pure_degenerateLotteriesOn (X : Set α) :
       exact hsupp,
     Set.surjOn_image PMF.pure X⟩
 
-/-- The convex mixture `a · p + (1 - a) · q` of two lotteries `p` and `q` with weight `a ∈ [0, 1]`,
-defined by binding a Bernoulli coin `Cslib.Probability.PMF.coin a`
-(AFP `PMF_Composition.mix_pmf`). -/
-noncomputable def mix (a : I) (p q : PMF α) : PMF α :=
-  (Cslib.Probability.PMF.coin a).bind fun b => if b then p else q
-
-theorem mix_eq_coin_bind (a : I) (p q : PMF α) :
-    mix a p q = (Cslib.Probability.PMF.coin a).bind fun b => if b then p else q := by
-  rfl
-
-/-- Pointwise extended-nonnegative mass of a mixture (`ℝ≥0∞` counterpart of AFP
-`PMF_Composition.pmf_mix`). -/
-theorem mix_apply (a : I) (p q : PMF α) (x : α) :
-    mix a p q x = ENNReal.ofReal a * p x + ENNReal.ofReal (1 - a) * q x := by
-  rw [mix, PMF.bind_apply, tsum_fintype, Fintype.sum_bool]
-  simp only [Cslib.Probability.PMF.coin_apply, ↓reduceIte, Bool.false_eq_true]
-
-/-- Pointwise real-valued mass of a mixture (AFP `PMF_Composition.pmf_mix`). -/
-theorem mix_apply_toReal (a : I) (p q : PMF α) (x : α) :
-    (mix a p q x).toReal = (a : ℝ) * (p x).toReal + (1 - a) * (q x).toReal := by
-  rw [mix, Cslib.Probability.PMF.bind_apply_toReal, Fintype.sum_bool]
-  simp only [Cslib.Probability.PMF.coin_apply_toReal, ↓reduceIte, Bool.false_eq_true]
+export Cslib.Probability.PMF
+  (mix mix_eq_coin_bind mix_apply mix_apply_toReal mix_zero mix_one mix_self mix_symm)
 
 private theorem pmf_ext_toReal {p q : PMF α} (h : ∀ x, (p x).toReal = (q x).toReal) : p = q :=
   PMF.ext fun x =>
@@ -171,31 +151,6 @@ private theorem mem_support_iff_toReal_pos {p : PMF α} {x : α} :
   rw [p.mem_support_iff, ENNReal.toReal_pos_iff]
   exact ⟨fun h => ⟨pos_iff_ne_zero.mpr h, lt_top_iff_ne_top.mpr (p.apply_ne_top x)⟩,
     fun h => ne_of_gt h.1⟩
-
-/-- Mixing with weight `0` returns the second lottery (AFP `pmf_mix_0`). -/
-@[simp]
-theorem mix_zero (p q : PMF α) : mix 0 p q = q :=
-  pmf_ext_toReal fun x => by
-    simp only [mix_apply_toReal, Set.Icc.coe_zero, zero_mul, sub_zero, one_mul, zero_add]
-
-/-- Mixing with weight `1` returns the first lottery (AFP `pmf_mix_1`). -/
-@[simp]
-theorem mix_one (p q : PMF α) : mix 1 p q = p :=
-  pmf_ext_toReal fun x => by
-    simp only [mix_apply_toReal, Set.Icc.coe_one, one_mul, sub_self, zero_mul, add_zero]
-
-/-- Mixing a lottery with itself leaves it unchanged (AFP `set_pmf_mix_eq`). -/
-@[simp]
-theorem mix_self (a : I) (p : PMF α) : mix a p p = p :=
-  pmf_ext_toReal fun x => by
-    rw [mix_apply_toReal]
-    ring
-
-/-- Symmetry of lottery mixtures (AFP `pmf_inverse_switch_eqals`). -/
-theorem mix_symm (a : I) (p q : PMF α) : mix a p q = mix (σ a) q p :=
-  pmf_ext_toReal fun x => by
-    rw [mix_apply_toReal, mix_apply_toReal, unitInterval.coe_symm_eq]
-    ring
 
 /-- Reduction of a compound mixture of two mixtures of `p` and `q` to a single mixture. -/
 private theorem mix_mix_eq (a b c : I) (p q : PMF α) :
