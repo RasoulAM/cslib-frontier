@@ -9,6 +9,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
+import CslibFrontier.Computability.Complexity.FineGrained.GapLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
@@ -437,6 +438,26 @@ register_result "sh-max-three-sat-search-approximation" where
     most one third. The bound includes seed preparation and holds on every seed. The native \
     3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
     first-occurrence assignment encoding."
+
+register_result "sh-gap-lin" where
+  title := "GapLin equation-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Goldreich2007DraftR5,
+      theorem := "Exercise 10.5 (seven-equation reduction background)",
+      locator := "§10.1 and Exercise 10.5" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapLin_power_lower_bounds]
+  scope := "On binary-encoded systems of Boolean linear equations, the promise separates \
+    satisfiable fractions at least 4/7 from fractions strictly below \
+    (4/7) · (1 − 1/(6 · 2^77)). Under SH and randomized SH respectively, deterministic and \
+    bounded-error multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the \
+    encoded input length for 0 < p < 1, where m counts equations. The seeded clock includes \
+    seed preparation and holds on every seed."
 
 register_result "sh-gap-max-two-sat" where
   title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"
