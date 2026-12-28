@@ -426,13 +426,9 @@ private theorem splitNetwork_cap_ft (u v : V) :
 
 variable [Fintype V]
 
-private theorem split_flow_eq_zero (f : (splitNetwork G s t).Flow) {x y : V × Bool}
-    (h : (splitNetwork G s t).cap x y = 0) : f x y = 0 :=
-  Nat.eq_zero_of_le_zero (h ▸ f.le_cap x y)
-
 private theorem split_flow_same (f : (splitNetwork G s t).Flow) (u v : V) (b : Bool) :
     f (u, b) (v, b) = 0 :=
-  split_flow_eq_zero f (by cases b <;> simp [splitNetwork])
+  f.eq_zero_of_cap_eq_zero (by cases b <;> simp [splitNetwork])
 
 private theorem split_flow_ft_le (f : (splitNetwork G s t).Flow) (v : V) :
     f (v, false) (v, true) ≤ 1 := by
@@ -443,11 +439,11 @@ private theorem split_flow_ft_le (f : (splitNetwork G s t).Flow) (v : V) :
 private theorem split_flow_ft_ne (f : (splitNetwork G s t).Flow) {u v : V}
     (h : ¬ (u = v ∧ u ≠ s ∧ u ≠ t)) :
     f (u, false) (v, true) = 0 :=
-  split_flow_eq_zero f (by simp [h])
+  f.eq_zero_of_cap_eq_zero (by simp [h])
 
 private theorem split_flow_tf_zero (f : (splitNetwork G s t).Flow) {u v : V} (h : ¬ G.Adj u v) :
     f (u, true) (v, false) = 0 :=
-  split_flow_eq_zero f (by simp [h])
+  f.eq_zero_of_cap_eq_zero (by simp [h])
 
 omit [DecidableEq V] in
 private theorem sum_split {M : Type*} [AddCommMonoid M] (g : V × Bool → M) :
