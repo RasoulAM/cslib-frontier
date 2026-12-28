@@ -541,9 +541,7 @@ theorem diag_unarySharing_of_sharingSim {F Wire : ℕ → Type*} {d : ℕ → �
     fun n _ adv _ => by
       simp only [unarySharingRealGame, binarySharingRealGame, unarySharingIdealGame,
         binarySharingIdealGame, diagSharingAdv, BinaryGadget.diag, UnaryGadget.observe,
-        BinaryGadget.observe, PMF.bind_map, one_mul, add_zero]
-      dsimp only [Function.comp_def]
-      exact le_rfl
+        BinaryGadget.observe, rhl_inline, one_mul, add_zero, le_refl]
 
 /-! ### 3. Uniform-Secret Prediction Games (`UnaryProbeGuessGame`, `BinaryProbeGuessGame`) -/
 
@@ -670,10 +668,6 @@ private theorem advantage_map_decide_eq_one {α β : Type*} [DecidableEq β]
       obtain ⟨v, hv, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb
       simp [h₁ v hv, hne.symm])
 
-private theorem probComp_eval_pure_map_decide {α : Type*} [DecidableEq α] (x s : α) :
-    (Cslib.ProbComp.eval (pure x)).map (fun r => decide (r = s)) = PMF.pure (decide (x = s)) := by
-  rw [Cslib.ProbComp.eval_pure, ← PMF.bind_pure_comp, PMF.pure_bind]; rfl
-
 private theorem unaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)]
     (G : ∀ n, UnaryGadget (F n) (d n) (Wire n)) (n₀ : ℕ)
@@ -683,12 +677,10 @@ private theorem unaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ �
       (PMF.uniformOfFintype (F n₀)).bind fun s =>
         ((encodeSecret (d n₀) s).bind ((G n₀).observe O_int O_out)).bind fun v =>
           PMF.pure (decide (g v = s)) := by
-  simp only [unaryProbeGuessGame, unaryProbeGuessPointAdv, ↓reduceDIte]
-  refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ => ?_
-  simp_rw [probComp_eval_pure_map_decide]
-  exact probe_point_cast_congr n₀ O_int O_out (by simp) (by simp)
-    (fun O P => (encodeSecret (d n₀) s).bind ((G n₀).observe O P))
-    (fun v => PMF.pure (decide (g v = s)))
+  simp only [unaryProbeGuessGame, unaryProbeGuessPointAdv, ↓reduceDIte, rhl_inline]
+  exact congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun a =>
+    probe_point_cast_congr n₀ O_int O_out (dite_eq_left rfl) (dite_eq_left rfl)
+      (fun O P => (G n₀).observe O P a) (fun v => PMF.pure (decide (g v = s)))))
 
 private theorem binaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)]
@@ -700,13 +692,11 @@ private theorem binaryProbeGuessGame_pointAdv {F Wire : ℕ → Type*} {d : ℕ 
         ((encodeSecret (d n₀) s₁).bind fun a =>
           (encodeSecret (d n₀) s₂).bind ((G n₀).observe O_int O_out a)).bind fun v =>
             PMF.pure (decide (g v = s₁)) := by
-  simp only [binaryProbeGuessGame, binaryProbeGuessPointAdv, ↓reduceDIte]
-  refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s₁ _ => ?_
-  simp_rw [probComp_eval_pure_map_decide]
-  exact probe_point_cast_congr n₀ O_int O_out (by simp) (by simp)
-    (fun O P => (encodeSecret (d n₀) s₁).bind fun a =>
-      (encodeSecret (d n₀) s₂).bind ((G n₀).observe O P a))
-    (fun v => PMF.pure (decide (g v = s₁)))
+  simp only [binaryProbeGuessGame, binaryProbeGuessPointAdv, ↓reduceDIte, rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun s₁ => congrArg (PMF.bind _) (funext fun a =>
+    congrArg (PMF.bind _) (funext fun b => ?_)))
+  exact probe_point_cast_congr n₀ O_int O_out (dite_eq_left rfl) (dite_eq_left rfl)
+    (fun O P => (G n₀).observe O P a b) (fun v => PMF.pure (decide (g v = s₁)))
 
 private theorem binaryProbeGuess_succ_of_recover {F Wire : ℕ → Type*} {d : ℕ → ℕ}
     [∀ n, AddCommGroup (F n)] [∀ n, Fintype (F n)] [∀ n, DecidableEq (F n)]
@@ -1111,13 +1101,12 @@ private theorem iswMul_diag_zmod2_dist_on_zero {k : ℕ} (hk : 1 ≤ k) :
       ((iswMul (ZMod 2) k).diag.observe (diagBadProbes k) ∅)).map diagBadTest) =
       ((encodeSecret k (0 : ZMod 2)).map S.restrict).bind
         fun aS => PMF.pure (decide (targetS = aS)) := by
-    rw [← PMF.bind_pure_comp, PMF.bind_bind, PMF.bind_map]
+    simp only [UnaryGadget.observe, PMF.map, rhl_inline]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
-    rw [UnaryGadget.observe, PMF.bind_map]
     refine (Cslib.Probability.PMF.bind_congr_on_support _ _
       (fun _ => PMF.pure (decide (targetS = S.restrict a))) fun tr htr => ?_).trans
       (PMF.bind_const _ _)
-    simp only [Function.comp_apply, diagBadTest_observe_iswMul _ tr htr]
+    rw [diagBadTest_observe_iswMul _ tr htr]
     exact congrArg PMF.pure (decide_eq_decide.mpr
       (diagBadTest_iff_restrict_on_zero hk a (decode_encodeSecret ha)))
   rw [hmap, encodeSecret_map_restrict hScard 0]
@@ -1200,8 +1189,7 @@ theorem advantage_fanoutWithId_iswMul_zmod2_eq {d : ℕ} (hd : 1 ≤ d) :
         ((iswMul (ZMod 2) d).diag.observe (diagBadProbes d) ∅)).map diagBadTest := by
     intro s
     simp only [BinaryGadget.fanoutWithRefresh, BinaryGadget.diag, idGadget,
-      UnaryGadget.observe, GadgetTrace.observe, ← PMF.bind_pure_comp, PMF.bind_bind,
-      PMF.pure_bind, Function.comp_def, D]
+      UnaryGadget.observe, GadgetTrace.observe, PMF.map, rhl_inline, D]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a _ =>
       Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun tr _ =>
         congrArg PMF.pure (congrArg diagBadTest (congrArg (ProbeView.mk _)
@@ -1220,7 +1208,7 @@ theorem succProbability_iswMul_diag_guess_zmod2 {d : ℕ → ℕ} (n₀ : ℕ) (
         (2 : ℝ≥0)⁻¹ + ((2 : ℝ≥0) ^ (d n₀ + 1))⁻¹ := by
   refine ⟨unaryProbeGuessPointAdv n₀ (diagBadProbes (d n₀)) ∅
       fun v => if diagBadTest v then 0 else 1,
-    by simp [unaryProbeGuessPointAdv], by simp [unaryProbeGuessPointAdv], ?_⟩
+    dite_eq_left rfl, dite_eq_left rfl, ?_⟩
   have heq0 : (fun v : ProbeView (ZMod 2) (d := d n₀) (Wire := MulWire (d n₀))
       (diagBadProbes (d n₀)) ∅ => decide ((if diagBadTest v then (0 : ZMod 2) else 1) = 0)) =
       diagBadTest := funext fun v => by cases diagBadTest v <;> decide
@@ -1240,8 +1228,8 @@ theorem succProbability_iswMul_diag_guess_zmod2 {d : ℕ → ℕ} (n₀ : ℕ) (
       ((iswMul (ZMod 2) (d n₀)).diag.observe (diagBadProbes (d n₀)) ∅)).bind fun v =>
         PMF.pure (decide ((if diagBadTest v then (0 : ZMod 2) else 1) = 1))) true = 1 := by
     change (PMF.map _ _) true = 1
-    rw [heq1, ← PMF.map_comp, iswMul_diag_zmod2_dist_on_one hd, ← PMF.bind_pure_comp, PMF.pure_bind]
-    simp
+    rw [heq1, ← PMF.map_comp, iswMul_diag_zmod2_dist_on_one hd]
+    simp only [rhl_inline, Bool.not_false, PMF.pure_apply_self]
   have hu : ∀ x : ZMod 2, (PMF.uniformOfFintype (ZMod 2)) x = (2 : ℝ≥0∞)⁻¹ := fun x => by
     simp [ZMod.card]
   have hval : (unaryProbeGuessGame (fun n => (iswMul (ZMod 2) (d n)).diag)

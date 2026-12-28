@@ -17,6 +17,7 @@ public import Mathlib.Algebra.Ring.BooleanRing
 import CslibFrontier.Computability.Probabilistic.Fold
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Data.BitString.List.Operations
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -112,12 +113,11 @@ theorem run_xorHashWordQueries_take_reply (ℓ width : ℕ) (blocks : List (List
     induction requests generalizing acc with
     | nil => rfl
     | cons request requests ih =>
-      simp only [List.foldlM_cons, step, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-        ProbOracleComp.run_query, map_pure, pure_bind, List.take_take, Nat.min_eq_left hacc]
+      simp only [List.foldlM_cons, step, rhl_inline, List.take_take, Nat.min_eq_left hacc]
       apply ih
       rw [List.length_zipWith]
       exact (Nat.min_le_left _ _).trans hacc
-  exact hfold _ _ (by simp)
+  exact hfold _ _ (List.length_replicate (a := false)).le
 
 /-- The accumulator can only shrink, so even a malformed oracle cannot expand the digest. -/
 theorem length_le_of_mem_support_xorHashWordQueries {ℓ width : ℕ}
@@ -198,12 +198,11 @@ private theorem run_wordFold {α : Type} {width : ℕ} (request : α → List Bo
           (fun q => pure (table q.2)) =
         pure (List.ofFn (acc + (xs.map f).sum)) := by
   induction xs generalizing acc with
-  | nil => simp
+  | nil => simp only [List.map_nil, List.foldlM_nil, List.sum_nil, add_zero, rhl_inline]
   | cons x xs ih =>
     have htake := List.take_of_length_le (List.length_ofFn (f := f x)).le
-    simp only [List.map_cons, List.foldlM_cons, ProbOracleComp.run_bind,
-      ProbOracleComp.run_map, ProbOracleComp.run_query, h x (List.mem_cons_self ..), map_pure,
-      pure_bind, List.length_ofFn, htake, ← BitString.ofFn_add acc (f x), List.sum_cons]
+    simp only [List.map_cons, List.foldlM_cons, rhl_inline, h x (List.mem_cons_self ..),
+      List.length_ofFn, htake, ← BitString.ofFn_add acc (f x), List.sum_cons]
     rw [ih (fun y hy => h y (List.mem_cons_of_mem _ hy)), add_assoc]
 
 /-- With matching fixed-width replies on valid tagged requests, the word evaluator returns the
@@ -218,16 +217,15 @@ theorem run_xorHashWordQueries {X : Type} {ℓ width : ℕ} (m : {xs : List X //
       (m.val.map encode).zipIdx.map (fun (block, i) => xorHashTaggedWord ℓ block i) =
         (List.ofFn (xorHashQueryAt m)).map
           (fun (block, i) => xorHashTaggedWord ℓ (encode block) i.val) := by
-    refine List.ext_getElem (by simp) fun i _ _ => ?_
+    refine List.ext_getElem (by simp only [List.length_map, List.length_zipIdx,
+      List.length_ofFn]) fun i _ _ => ?_
     simp only [List.getElem_map, List.getElem_zipIdx, List.getElem_ofFn, xorHashQueryAt,
       Function.Embedding.coeFn_mk, Fin.val_castLE, Nat.zero_add, Fin.getElem_fin]
   have hlen : (m.val.map encode).length ≤ ℓ := by simpa only [List.length_map] using m.property
   have hzero : List.ofFn (0 : BitString width) = List.replicate width false :=
     List.ofFn_const width false
-  unfold xorHashWordQueries
-  dsimp only
-  rw [List.take_of_length_le hlen, hrequests, ← hzero]
-  simpa only [List.map_ofFn, List.sum_ofFn, zero_add, xorHash, Function.comp_def] using
+  simpa only [xorHashWordQueries, List.take_of_length_le hlen, hrequests, ← hzero,
+    List.map_ofFn, List.sum_ofFn, zero_add, xorHash, rhl_inline] using
     run_wordFold (fun (block, i) => xorHashTaggedWord ℓ (encode block) i.val) f table
       (List.ofFn (xorHashQueryAt m)) (fun (block, i) _ => h block i) 0
 

@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.UHF.Finite
 public import CslibFrontier.Crypto.Primitives.UHF.PolynomialPrediction
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete universal-hash bounds and boundary refutations
@@ -128,12 +129,9 @@ theorem not_succWithin_multiQueryExperiment_of_pigeonhole {K M Y : ℕ → Type}
         hcard
     refine ⟨messages[i], List.getElem_mem _, messages[j], List.getElem_mem _, ?_, heq⟩
     exact fun h => hij (Fin.ext (hnodup.getElem_inj_iff.mp h))
-  have h1 : Game.succProbability (ProbComp.eval (multiQueryExperiment (H n₀) (A n₀))) = 1 := by
-    rw [hA, multiQueryExperiment, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind,
-      ProbComp.eval_bind, ProbComp.eval_uniform]
-    exact Game.succProbability_bind_eq_of_support _ fun k _ =>
-      Game.succProbability_eq_one_iff.mpr (by rw [ProbComp.eval_pure, decide_eq_true (hcol k)])
-  exact not_le_of_gt hε (h1 ▸ hsucc n₀ r₀ A hw)
+  exact not_le_of_gt hε (by
+    simpa only [hA, multiQueryExperiment, rhl_inline, hcol, decide_true, PMF.bind_const,
+      Game.succProbability_pure_true] using hsucc n₀ r₀ A hw)
 
 /-- **Exercise 7.29 break on `xpolyHash`** ([BonehShoup2023], v0.6, Exercise 7.29, p. 285): when
 one-block messages are allowed (`1 ≤ ℓ`), `xpolyPrediction hℓ` wins `predictionExperiment` against

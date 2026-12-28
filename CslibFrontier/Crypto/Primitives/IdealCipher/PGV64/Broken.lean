@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Primitives.IdealCipher.PGV64.Basic
 
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Explicit attacks on the broken PGV schemes
@@ -327,11 +327,10 @@ theorem pgvFwdSolveAdversary_wins (hB : ∀ x : B, x + x = 0) (hs : s ∈ pgvBro
     pgvMDCollisionGame v₀ s h₀ L (pgvFwdSolveAdversary v₀ s h₀ u) = PMF.pure true := by
   refine pgvMDCollisionGame_eq_pure_true (fun E => ([u], [u,
     pgvCompress v₀ s E (pgvCompress v₀ s E (h₀, u), 0) + pgvCompress v₀ s E (h₀, u)]))
-    (fun E => by simp [pgvFwdSolveAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
-      pmf_norm]) fun E => ⟨by simp, by simpa using Nat.le_of_succ_le hL, by simpa using hL, ?_⟩
+    (fun E => by simp only [pgvFwdSolveAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
+      rhl_inline, evalPerm_forward]) fun E => ⟨by nofun, Nat.le_of_succ_le hL, hL, ?_⟩
   simp only [pgvMD_cons, pgvMD_nil]
-  generalize pgvCompress v₀ s E (h₀, u) = h₁
-  rw [pgvCompress_of_mem_fwdSolve v₀ E h₁ _ hs, ← add_assoc, hB, zero_add]
+  rw [pgvCompress_of_mem_fwdSolve v₀ E _ (_ + _) hs, ← add_assoc, hB, zero_add]
 
 /-- Family 3: `pgvInvSolveAdversary` finds an iterated-hash collision with probability `1`. -/
 theorem pgvInvSolveAdversary_wins (hs : s ∈ pgvBrokenInvSolve) (hL : 2 ≤ L) (u : B) :
@@ -339,12 +338,11 @@ theorem pgvInvSolveAdversary_wins (hs : s ∈ pgvBrokenInvSolve) (hL : 2 ≤ L) 
   refine pgvMDCollisionGame_eq_pure_true (fun E => ([u], [u,
     (fun h₁ => (E (s.keyArg.eval v₀ h₁ 0)).symm (h₁ - s.maskArg.eval v₀ h₁ 0) -
       s.inputArg.eval v₀ h₁ 0) (pgvCompress v₀ s E (h₀, u))]))
-    (fun E => by simp [pgvInvSolveAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
-      pmf_norm]) fun E => ⟨by simp, by simpa using Nat.le_of_succ_le hL, by simpa using hL, ?_⟩
-  simp only [pgvMD_cons, pgvMD_nil]
-  generalize pgvCompress v₀ s E (h₀, u) = h₁
-  rw [pgvCompress_of_mem_invSolve v₀ E h₁ _ hs, add_sub_cancel, Equiv.apply_symm_apply,
-    sub_add_cancel]
+    (fun E => by simp only [pgvInvSolveAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
+      rhl_inline, evalPerm_forward, evalPerm_inverse])
+    fun E => ⟨by nofun, Nat.le_of_succ_le hL, hL, ?_⟩
+  simp only [pgvMD_cons, pgvMD_nil, pgvCompress_of_mem_invSolve v₀ E _ _ hs, add_sub_cancel,
+    Equiv.apply_symm_apply, sub_add_cancel]
 
 /-- Family 4: `pgvHIndepAdversary` finds an iterated-hash collision with probability `1`. -/
 theorem pgvHIndepAdversary_wins (hs : s ∈ pgvBrokenHIndep) (hL : 2 ≤ L) (u u' : B) :
@@ -361,12 +359,10 @@ theorem pgvWOnlyAdversary_wins (hB : ∀ x : B, x + x = 0) (hs : s ∈ pgvBroken
     pgvMDCollisionGame v₀ s h₀ L (pgvWOnlyAdversary v₀ s h₀ u u') = PMF.pure true := by
   refine pgvMDCollisionGame_eq_pure_true (fun E => ([u], [u',
     pgvCompress v₀ s E (h₀, u') + h₀ + u]))
-    (fun E => by simp [pgvWOnlyAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
-      pmf_norm]) fun E => ⟨by simp, by simpa using Nat.le_of_succ_le hL, by simpa using hL, ?_⟩
-  simp only [pgvMD_cons, pgvMD_nil]
-  rw [pgvCompress_of_mem_wOnly v₀ E h₀ u hs]
-  generalize pgvCompress v₀ s E (h₀, u') = h₁
-  rw [pgvCompress_of_mem_wOnly v₀ E h₁ _ hs, ← add_assoc, ← add_assoc, hB, zero_add]
+    (fun E => by simp only [pgvWOnlyAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
+      rhl_inline, evalPerm_forward]) fun E => ⟨by nofun, Nat.le_of_succ_le hL, hL, ?_⟩
+  simp only [pgvMD_cons, pgvMD_nil, pgvCompress_of_mem_wOnly v₀ E _ _ hs, ← add_assoc, hB,
+    zero_add]
 
 /-- Family 6: `pgvSwapAdversary` finds an iterated-hash collision with probability `1`. -/
 theorem pgvSwapAdversary_wins (hu : u ≠ u') (hs : s ∈ pgvBrokenSwap) (hL : 2 ≤ L) :
@@ -392,10 +388,10 @@ theorem pgvSwapWAdversary_wins (hB : ∀ x : B, x + x = 0) (hu : u ≠ u')
     pgvMDCollisionGame v₀ s h₀ L (pgvSwapWAdversary v₀ s h₀ u u') = PMF.pure true := by
   refine pgvMDCollisionGame_eq_pure_true (fun E => ([u + h₀, u' + pgvCompress v₀ s E (h₀, u + h₀)],
     [u' + h₀, u + pgvCompress v₀ s E (h₀, u' + h₀)]))
-    (fun E => by simp [pgvSwapWAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
-      pmf_norm]) fun E => ⟨by simp [hu], by simp [hL], by simp [hL], ?_⟩
-  simp only [pgvMD_cons, pgvMD_nil, pgvCompress_add_self_of_mem_swapW hB hs]
-  abel
+    (fun E => by simp only [pgvSwapWAdversary, icRun, pgvQuery, pgvCompress, interp_norm,
+      rhl_inline, evalPerm_forward])
+    fun E => ⟨fun h => hu (add_right_cancel (List.cons.inj h).1), hL, hL, ?_⟩
+  simp only [pgvMD_cons, pgvMD_nil, pgvCompress_add_self_of_mem_swapW hB hs, add_left_comm]
 
 end Wins
 
@@ -469,12 +465,11 @@ theorem pgvGroup2FreeStartAdversary_wins [AddCommGroup B] [Fintype B] [Decidable
   refine collisionGame_eq_pure_true (fun E =>
     (s.decode k₁ ((E k₁).symm (y - pgvGroup2Mask v₀ s k₁)),
       s.decode k₂ ((E k₂).symm (y - pgvGroup2Mask v₀ s k₂))))
-    (fun E => by simp [pgvGroup2FreeStartAdversary, icRun, interp_norm, pmf_norm])
-    fun E => ⟨fun h => hk ?_, by simp [pgvCompress_decode_of_mem_pgvGroup2 hs]⟩
-  have hd := isDecodable_of_mem_pgvGroup2 hs
-  have hkey : ∀ k x, s.keyArg.eval v₀ (s.decode k x).1 (s.decode k x).2 = k :=
-    fun k x => (PGVScheme.decode_eval hd v₀ k x).1
-  simpa [hkey] using congrArg (fun p : B × B => s.keyArg.eval v₀ p.1 p.2) h
+    (fun E => by simp only [pgvGroup2FreeStartAdversary, icRun, interp_norm, rhl_inline,
+      evalPerm_inverse]) fun E => ⟨fun h => hk ?_, by
+      simp only [pgvCompress_decode_of_mem_pgvGroup2 hs, Equiv.apply_symm_apply, sub_add_cancel]⟩
+  simpa only [(PGVScheme.decode_eval (isDecodable_of_mem_pgvGroup2 hs) v₀ _ _).1] using
+    congrArg (fun p : B × B => s.keyArg.eval v₀ p.1 p.2) h
 
 /-- **Group-2 free-start collisions** ([BlackRogawayShrimpton2002], Section 4, p. 9): over any
 nontrivial finite additive commutative group (`[Nontrivial B]`), every group-2 compression function

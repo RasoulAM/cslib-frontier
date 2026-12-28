@@ -16,6 +16,7 @@ import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete query-bounded and parameter-indexed subset-resilience security for HORS signatures
@@ -321,13 +322,9 @@ theorem not_succWithin_horsTupleSubsetGame_of_cover {M : ℕ → Type} {Resource
     (hw : Within n₀ r₀ A) (hε : ε n₀ r₀ < 1) :
     ¬ Game.SuccWithin (horsTupleSubsetGame r t k H) Within ε := by
   intro hsucc
-  have h1 : Game.succProbability (horsTupleSubsetGame r t k H A n₀) = 1 := by
-    rw [Game.succProbability_eq_one_iff, horsTupleSubsetGame, hA, PMF.pure_bind]
-    have hpred : (fun h : Fin (k n₀) → Fin (t n₀) =>
-        decide (∀ i, h i ∈ revealedIndices (H n₀) msgs₀)) = Function.const _ true :=
-      funext fun h => decide_eq_true fun i => hcov (h i)
-    rw [hpred, PMF.map_const]
-  exact not_le_of_gt hε (h1 ▸ hsucc n₀ r₀ A hw)
+  exact not_le_of_gt hε (by
+    simpa only [horsTupleSubsetGame, hA, PMF.map, rhl_inline, hcov, implies_true, decide_true,
+      PMF.bind_const, Game.succProbability_pure_true] using hsucc n₀ r₀ A hw)
 
 /-- When `k n₀ = 0`, every tuple `h : Fin 0 → Fin (t n₀)` vacuously lies in `revealedIndices`, so
 every adversary `A` wins `horsTupleSubsetGame` with probability `1`, refuting `Game.SuccWithin` at
@@ -339,14 +336,10 @@ theorem not_succWithin_horsTupleSubsetGame_zero {M : ℕ → Type} {Resource : T
     (A : ∀ n, PMF (Fin (r n) → M n)) (hw : Within n₀ r₀ A) (hε : ε n₀ r₀ < 1) :
     ¬ Game.SuccWithin (horsTupleSubsetGame r t k H) Within ε := by
   intro hsucc
-  have h1 : Game.succProbability (horsTupleSubsetGame r t k H A n₀) = 1 := by
-    refine Game.succProbability_bind_eq_of_support _ fun msgs _ =>
-      Game.succProbability_eq_one_iff.mpr ?_
-    have hpred : (fun h : Fin (k n₀) → Fin (t n₀) =>
-        decide (∀ i, h i ∈ revealedIndices (H n₀) msgs)) = Function.const _ true :=
-      funext fun _ => decide_eq_true fun i => Fin.elim0 (hk ▸ i)
-    rw [hpred, PMF.map_const]
-  exact not_le_of_gt hε (h1 ▸ hsucc n₀ r₀ A hw)
+  have : IsEmpty (Fin (k n₀)) := hk ▸ Fin.isEmpty
+  exact not_le_of_gt hε (by
+    simpa only [horsTupleSubsetGame, PMF.map, rhl_inline, IsEmpty.forall_iff, decide_true,
+      PMF.bind_const, Game.succProbability_pure_true] using hsucc n₀ r₀ A hw)
 
 end BoundaryRefutations
 

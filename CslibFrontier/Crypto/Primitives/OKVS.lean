@@ -16,6 +16,7 @@ import CslibFrontier.Algorithms.Matching.Edmonds
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.DotProductSpan
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Uniform.Translate
+import CslibFrontier.Tactic.PRHL
 import Mathlib.LinearAlgebra.Lagrange
 
 /-!
@@ -216,8 +217,7 @@ theorem encodeDist_eq [Fintype R] (M : Matrix (Fin n) (Fin m) R)
 @[simp] theorem eval_encodeComp {R : Type} [Ring R] [Fintype R] {m n : ℕ}
     (M : Matrix (Fin n) (Fin m) R) (Rinv : Matrix (Fin m) (Fin n) R) (v : Fin n → R) :
     ProbComp.eval (encodeComp M Rinv v) = encodeDist M Rinv v := by
-  simp only [encodeComp, encodeDist, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  rfl
+  simp only [encodeComp, encodeDist, ProbComp.eval_uniform, PMF.map, rhl_inline]
 
 /-- A fixed right inverse of `M` when one exists, and `0` otherwise. Protocols whose encoded keys
 are themselves random, so that no right inverse can be fixed in advance, encode with
@@ -572,8 +572,7 @@ theorem bind_encodeDist_const_decode_pi_eq_uniform {ι : Type*} [Fintype ι] [De
     (PMF.uniformOfFintype F).bind (fun t =>
       (encodeDist (O.rowMatrix keys) R fun _ => t).map fun P a => O.decode P (xs a)) =
       PMF.uniformOfFintype (ι → F) := by
-  simp only [encodeDist, PMF.map_comp, Function.comp_def]
-  rw [PMF.uniformOfFintype_bind_map]
+  simp only [encodeDist, rhl_inline, PMF.uniformOfFintype_bind_map]
   refine Cslib.Probability.PMF.uniformOfFintype_map_of_shift fun c => ?_
   obtain ⟨z, hz, hxz⟩ := hxs fun a => c a - O.decode (R *ᵥ fun _ => c a₀) (xs a)
   refine ⟨Equiv.addRight (c a₀, z), fun p => funext fun a => ?_⟩
@@ -603,12 +602,9 @@ theorem encodeDist_decode_eq_uniform (O : LinearOKVS K F m) (keys : Fin n → K)
   obtain ⟨z, hz, hxz⟩ := (O.rowOutsideSpan_iff_exists_ker_decode_one keys x).mp hx
   have hxs : O.RowsOutsideSpan keys fun _ : Unit => x :=
     fun w => ⟨w () • z, by simp [mulVec_smul, hz], fun _ => by simp [hxz]⟩
-  have h := congrArg (PMF.map fun f : Unit → F => f ())
-    (encodeDist_decode_pi_eq_uniform O keys R v hxs)
-  rw [PMF.map_comp] at h
-  rw [show (fun P => O.decode P x) = (fun f : Unit → F => f ()) ∘ fun P _ => O.decode P x from rfl,
-    h]
-  exact PMF.uniformOfFintype_map_equiv (Equiv.funUnique Unit F)
+  simpa only [rhl_inline] using (congrArg (PMF.map fun f : Unit → F => f ())
+    (encodeDist_decode_pi_eq_uniform O keys R v hxs)).trans
+    (PMF.uniformOfFintype_map_equiv (Equiv.funUnique Unit F))
 
 /-- Under `RowOutsideSpan O keys x`, a random encoding decodes to any fixed `t` at `x` with
 probability exactly `1 / |F|`. -/

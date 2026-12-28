@@ -501,13 +501,9 @@ private lemma runWith_map_fst_of_deterministic_inv {Q S₁ S₂ α : Type} {spec
     (P : ProbOracleComp spec α) (s₀ : S₁) (hs₀ : inv s₀) :
     (ProbOracleComp.runWith O₁ P s₀).map Prod.fst =
       (ProbOracleComp.runWith O₂ P (rep s₀)).map Prod.fst := by
-  have hsim := ProbOracleComp.runWith_map_fst_simulation_of_invariant
+  simpa only [rhl_inline] using ProbOracleComp.runWith_map_fst_simulation_of_invariant
     O₁ O₂ (fun s => PMF.pure (rep s)) inv hinv
-    (fun q s hs => by
-      simp only [PMF.pure_bind, PMF.pure_map]
-      exact hstep q s hs)
-    P s₀ hs₀
-  simpa only [PMF.pure_bind] using hsim
+    (fun q s hs => by simpa only [PMF.map, rhl_inline] using hstep q s hs) P s₀ hs₀
 
 private lemma memoize_uniformList_len_inv {Key : Type} [BEq Key]
     {w : ℕ} {key : Key} {cache : List (Key × List Bool)}
@@ -869,8 +865,7 @@ private lemma runWith_multiKeyPrfReductionWord_eq_body {State : Type}
       ProbOracleComp.runWith oracle
         (multiKeyPrfReductionWordBody valid outLen Q family P n aux) state := by
   simp only [multiKeyPrfReductionWord, multiKeyPrfReductionWordBody,
-    ProbOracleComp.runWith_sample_bind, ProbComp.eval_sampleDyadicIndex, PMF.bind_map,
-    Function.comp_def]
+    ProbOracleComp.runWith_sample_bind, ProbComp.eval_sampleDyadicIndex, rhl_inline]
   let step (s : ℕ) : PMF (Bool × State) :=
     ProbOracleComp.runWith oracle
       (Prod.fst <$> (OracleComp.interpret
@@ -893,9 +888,9 @@ private lemma runWith_multiKeyPrfReductionWord_eq_body {State : Type}
         rw [ProbOracleComp.runWith_bind]
         simpa only [step, hQn, ProbOracleComp.runWith_pure, PMF.map, Prod.map, id_eq,
           Function.comp_def] using hstep
-    · simp [ProbOracleComp.runWith_pure]
+    · exact ProbOracleComp.runWith_pure _ _ _
   · refine congrArg _ (funext fun i => ?_)
-    split_ifs <;> simp [step, ProbOracleComp.runWith_pure]
+    split_ifs <;> simp only [step, ProbOracleComp.runWith_pure]
 
 /-- `multiKeyPrfReductionWord` is uniformly strict oracle-PPT whenever `valid`, unary `outLen`,
 unary `Q`, and `family` are computable in plain polynomial time and `P` is uniformly strict

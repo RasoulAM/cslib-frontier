@@ -243,18 +243,15 @@ theorem advantage_leakageGame_add_map_le (secret : PMF Secret) (coins : PMF Coin
       return x + G key : PMF (BitString m)) = do
         let x ← mask
         let r ← seed.map G
-        return x + r := by
-    simp only [monad_bind_eq_bind, monad_pure_eq_pure, PMF.bind_map]
-    rfl
+        return x + r := by simp only [rhl_inline]
   have huniform : (uniformOfFintype (BitString m)) = do
       let x ← mask
       let r ← uniformOfFintype (BitString m)
       return x + r := by
-    simp only [monad_bind_eq_bind, monad_pure_eq_pure]
     have h (x : BitString m) : (uniformOfFintype (BitString m)).bind
         (fun r => PMF.pure (x + r)) = uniformOfFintype (BitString m) :=
       uniformOfFintype_map_equiv (Equiv.addLeft x)
-    simp only [h, PMF.bind_const]
+    simp only [rhl_inline, h, PMF.bind_const]
   rw [hnoise, leakageGame_add, huniform, leakageGame_add]
   refine advantage_leakageGame_map_le _ _ _ attacker win G seed hattacker
     (fun s hs cx hcx => ?_) hwin hG hseed

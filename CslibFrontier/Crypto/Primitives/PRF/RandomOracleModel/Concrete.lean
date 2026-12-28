@@ -210,10 +210,8 @@ private theorem interpret_anyM_keySearch
   | [] => by simp
   | k :: rest => by
     have ih := interpret_anyM_keySearch encode x₀ g O y rest
-    rw [List.anyM_cons, OracleComp.interpret_bind, OracleComp.interpret_bind,
-      ProbOracleComp.query, OracleComp.interpret_query]
-    dsimp only [OracleComp.sumHandler]
-    simp only [rhl_inline, OracleComp.interpret_pure]
+    simp only [List.anyM_cons, OracleComp.interpret_bind, ProbOracleComp.interpret_query,
+      rhl_inline]
     by_cases h : O (encode k x₀) = y
     · simp [h]
     · simpa [h] using ih
@@ -226,9 +224,8 @@ private theorem interpret_roKeySearchDistinguisher
         (OracleComp.sumHandler (fun x => PMF.pure (g x)) (fun m => PMF.pure (O m))))
       (roKeySearchDistinguisher encode x₀ keys) =
       PMF.pure (decide (∃ i : Fin keys.length, O (encode keys[i] x₀) = g x₀)) := by
-  rw [roKeySearchDistinguisher, OracleComp.interpret_bind, ProbOracleComp.query,
-    OracleComp.interpret_query]
-  simp only [OracleComp.sumHandler, rhl_inline, interpret_anyM_keySearch]
+  simp only [roKeySearchDistinguisher, OracleComp.interpret_bind, ProbOracleComp.interpret_query,
+    rhl_inline, interpret_anyM_keySearch]
   exact congrArg PMF.pure (decide_eq_decide.mpr
     ⟨fun ⟨k, hk, heq⟩ =>
       let ⟨i, hi, hget⟩ := List.mem_iff_getElem.mp hk
@@ -253,8 +250,7 @@ private theorem uniform_embedding_exists_eq_prob
     ((PMF.uniformOfFintype (M → T)).bind fun O =>
       PMF.pure (decide (∃ i : Fin k, O (e i) = y))) true =
       1 - (1 - (Fintype.card T : ℝ≥0∞)⁻¹) ^ k := by
-  rw [← iid_exists_eq_prob k y, ← PMF.uniformOfFintype_pi_map_comp_embedding e, PMF.bind_map]
-  rfl
+  simp only [← iid_exists_eq_prob k y, ← PMF.uniformOfFintype_pi_map_comp_embedding e, rhl_inline]
 
 private theorem uniform_embedding_miss_eq_prob
     {M T : Type} [Fintype M] [DecidableEq M] [Fintype T] [Nonempty T] [DecidableEq T]
@@ -409,10 +405,8 @@ private theorem interpret_roCollapseDistinguisher
         (OracleComp.sumHandler (fun x => PMF.pure (g x)) (fun m => PMF.pure (O m))))
       (roCollapseDistinguisher (M := M) (T := T) (Y := T) x₀ x₁) =
       PMF.pure (decide (g x₀ = g x₁)) := by
-  rw [roCollapseDistinguisher, OracleComp.interpret_bind, ProbOracleComp.query,
-    OracleComp.interpret_query]
-  dsimp only [OracleComp.sumHandler]
-  simp [ProbOracleComp.query]
+  simp only [roCollapseDistinguisher, OracleComp.interpret_bind, ProbOracleComp.interpret_query,
+    OracleComp.interpret_pure, rhl_inline]
 
 /-- **Exact zero-query non-injectivity advantage:** for arbitrary `encode : Key → X → M` and
 `x₀ ≠ x₁`, let `coll := {k | encode k x₀ = encode k x₁}`. The `0`-RO-query distinguisher

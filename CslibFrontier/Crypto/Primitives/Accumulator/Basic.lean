@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.MerkleTree
 public import CslibFrontier.Crypto.Computational.StrongRSA
 public import CslibFrontier.Crypto.Game.WitnessSearch
 public import Mathlib.Data.Finset.Sort
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Data.List.GetD
 
 /-!
@@ -734,12 +735,9 @@ theorem succProbability_guoUniversalAccumulator_le_strongRSAGame {Elem : Type} [
           (fun m p => (fun f =>
             let r := guoExtractRoot p H f
             (r.root, r.exponent)) <$> adversary m p) n) := by
-  have hle := succProbability_guoUniversalAccumulator_universalSoundnessGame_le (setup n) H
-    (adversary n)
-  refine hle.trans (le_of_eq ?_)
-  congr 1
-  simp only [Game.witnessSearch, strongRSAGame, Game.withSetup, ProbComp.eval_bind,
-    ProbComp.eval_pure, ProbComp.eval_map, PMF.bind_map, Function.comp_def, id_eq]
+  refine (succProbability_guoUniversalAccumulator_universalSoundnessGame_le (setup n) H
+    (adversary n)).trans_eq ?_
+  simp only [Game.witnessSearch, strongRSAGame, Game.withSetup, rhl_inline, id_eq]
 
 end GUO
 
