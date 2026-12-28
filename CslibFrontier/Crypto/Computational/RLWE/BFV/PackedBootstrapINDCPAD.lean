@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledINDCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.PackedBootstrap
 
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
+import CslibFrontier.Foundations.FieldTheory.Finite.BinaryPolynomial
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
@@ -1063,43 +1064,13 @@ theorem decQueryBounded_bfvPackedBootstrapMulOverflowAttackAdv
             (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.dec _)) fun _ =>
             OracleComp.IsCostBounded.pure _ 0
 
-private theorem bits_mod_toNat (x : ℕ) : (decide (x % 2 = 1)).toNat = x % 2 := by
-  rcases Nat.mod_two_eq_zero_or_one x with h | h <;> simp [h]
-
-private theorem bits_reverse_tail_foldl (k : ℕ) (hk : 1 ≤ k) :
-    k.bits.reverse.tail.foldl (fun a bit => 2 * a + bit.toNat) 1 = k := by
-  have hbits (x : ℕ) (hx : 1 ≤ x) : x.bits = decide (x % 2 = 1) :: (x / 2).bits := by
-    have h := Nat.bits_append_bit (x / 2) (decide (x % 2 = 1)) fun _ => decide_eq_true (by omega)
-    rwa [Nat.bit_val, bits_mod_toNat, Nat.div_add_mod] at h
-  induction k using Nat.strong_induction_on with
-  | ind k ih =>
-    by_cases h1 : k = 1
-    · subst h1
-      decide
-    · have htail : k.bits.reverse.tail = (k / 2).bits.reverse.tail ++ [decide (k % 2 = 1)] := by
-        rw [hbits k hk, List.reverse_cons]
-        cases hr : (k / 2).bits.reverse with
-        | nil =>
-          refine absurd (List.reverse_eq_nil_iff.mp hr) ?_
-          rw [hbits (k / 2) (by omega)]
-          exact List.cons_ne_nil _ _
-        | cons _ _ => rfl
-      rw [htail, List.foldl_append, List.foldl_cons, List.foldl_nil,
-        ih (k / 2) (by omega) (by omega), bits_mod_toNat]
-      omega
-
-private theorem runWith_mulBits_eq {m Q p e mAut : ℕ} [NeZero Q]
-    (B : PackedBootstrapParams m Q p e)
-    (auts : Fin mAut → {k : ℕ // Odd k ∧ k.Coprime (2 ^ m)})
-    (secretLaw errLaw rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (autErrLaw : Fin mAut → PMF (Negacyclic ℤ (2 ^ m)))
-    (babyErrLaws : Fin B.n₁ → PMF (Negacyclic ℤ (2 ^ m)))
-    (giantErrLaws : Fin B.n₂ → PMF (Negacyclic ℤ (2 ^ m)))
-    (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (pk : PackedBootstrapEvalKeys m Q B.n₁ B.n₂ B.leveled.ksLen mAut)
-    (sk : Negacyclic ℤ (2 ^ m)) (b : Bool) (c₀ : Ciphertext (2 ^ m) Q) :
-    let U := bfvPackedBootstrapWithUnguardedScheme B auts secretLaw errLaw rlkErrLaw autErrLaw
-      babyErrLaws giantErrLaws swapErrLaw bkErrLaw
+private theorem runWith_mulBits_eq {m Q p e mAut : ℕ} {PK : Type}
+    (U : ApproxHEScheme (Negacyclic (ZMod (p ^ e)) (2 ^ m)) (Ciphertext (2 ^ m) Q) PK
+      (Negacyclic ℤ (2 ^ m)) (PackedBootstrapOp (2 ^ m) (p ^ e) mAut)
+      (Negacyclic (ZMod (p ^ e)) (2 ^ m)))
+    (hadd_p : ∀ x y, U.evalPlain (.leveled (.arith .add)) [x, y] = x + y)
+    (hadd_c : ∀ pk c₁ c₂, U.evalCt pk (.leveled (.arith .add)) [c₁, c₂] = c₁ + c₂)
+    (pk : PK) (sk : Negacyclic ℤ (2 ^ m)) (b : Bool) (c₀ : Ciphertext (2 ^ m) Q) :
     ∀ (bs : List Bool) (acc idx : ℕ) (c_acc : Ciphertext (2 ^ m) Q)
       (es : List (INDCPADEntry (Negacyclic (ZMod (p ^ e)) (2 ^ m)) (Ciphertext (2 ^ m) Q))),
       1 < es.length → es[1]? = some ⟨0, 0, c₀⟩ → es[idx]? = some ⟨0, 0, c_acc⟩ →
@@ -1122,70 +1093,49 @@ private theorem runWith_mulBits_eq {m Q p e mAut : ℕ} [NeZero Q]
   | [], acc, idx, c_acc, es, _, _, hidx, hph =>
     ⟨es, idx, c_acc, by simp [ProbOracleComp.runWith_pure], le_rfl, fun _ _ => rfl, hidx, hph⟩
   | bit :: bs, acc, idx, c_acc, es, hlen, h1, hidx, hph => by
-    let U := bfvPackedBootstrapWithUnguardedScheme B auts secretLaw errLaw rlkErrLaw autErrLaw
-      babyErrLaws giantErrLaws swapErrLaw bkErrLaw
-    have hadd {i j : ℕ} {ci cj : Ciphertext (2 ^ m) Q}
-        {cur : List (INDCPADEntry (Negacyclic (ZMod (p ^ e)) (2 ^ m)) (Ciphertext (2 ^ m) Q))}
+    have hadd {i j ci cj} {cur : List (INDCPADEntry (Negacyclic (ZMod (p ^ e)) (2 ^ m)) _)}
         (hi : cur[i]? = some ⟨0, 0, ci⟩) (hj : cur[j]? = some ⟨0, 0, cj⟩) :
-        ProbOracleComp.runWith (indCPADOracle U pk sk b)
-          (ProbOracleComp.query (INDCPADQuery.eval (.leveled (.arith .add)) [i, j])) ⟨cur⟩ =
+        indCPADOracle U pk sk b (INDCPADQuery.eval (.leveled (.arith .add)) [i, j]) ⟨cur⟩ =
           PMF.pure (some (ci + cj), ⟨cur ++ [⟨0, 0, ci + cj⟩]⟩) := by
-      simp [indCPADOracle, hi, hj, U, bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme,
-        circuitSignature, plainInterpretation, ctInterpretation,
-        Cslib.Circuits.arithInterpretation, Cslib.Circuits.arithInterpretationWith,
-        materializeCiphertext_eq]
+      simp [indCPADOracle, hi, hj, hadd_p, hadd_c]
     let es₁ := es ++ [⟨0, 0, c_acc + c_acc⟩]
-    have hl1 : es₁.length = es.length + 1 := by simp [es₁]
-    have h1' : es₁[1]? = some ⟨0, 0, c₀⟩ := by rwa [List.getElem?_append_left hlen]
-    have hlast1 : es₁[es.length]? = some ⟨0, 0, c_acc + c_acc⟩ := by simp [es₁]
-    have hph2 : ∀ s, (c_acc + c_acc).phase s = ((2 * acc : ℕ) : ZMod Q) • c₀.phase s := fun s =>
-      by rw [Ciphertext.phase_add, hph, two_mul, Nat.cast_add, add_smul]
-    cases bit
-    · obtain ⟨es', out, cout, hr, hle, hpre, ho, hpo⟩ := runWith_mulBits_eq B auts secretLaw errLaw
-        rlkErrLaw autErrLaw babyErrLaws giantErrLaws swapErrLaw bkErrLaw pk sk b c₀
-        bs (2 * acc) es.length (c_acc + c_acc) es₁ (by omega) h1' hlast1 hph2
-      refine ⟨es', out, cout, ?_, by omega,
-        fun i hi => (hpre i (by omega)).trans (List.getElem?_append_left hi), ho, hpo⟩
-      simp only [List.foldlM_cons, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
-        Bool.false_eq_true, ↓reduceIte, PMF.bind_bind]
-      rw [hadd hidx hidx, PMF.pure_bind, PMF.pure_bind, ← hl1, hr]
-    · let es₂ := es₁ ++ [⟨0, 0, (c_acc + c_acc) + c₀⟩]
-      have hl2 : es₂.length = es.length + 2 := by simp [es₂, hl1]
-      have hph3 : ∀ s, ((c_acc + c_acc) + c₀).phase s =
-          ((2 * acc + 1 : ℕ) : ZMod Q) • c₀.phase s := fun s => by
-        rw [Ciphertext.phase_add, hph2, Nat.cast_add, Nat.cast_one, add_smul, one_smul]
-      obtain ⟨es', out, cout, hr, hle, hpre, ho, hpo⟩ := runWith_mulBits_eq B auts secretLaw errLaw
-        rlkErrLaw autErrLaw babyErrLaws giantErrLaws swapErrLaw bkErrLaw pk sk b c₀
-        bs (2 * acc + 1) (es.length + 1) ((c_acc + c_acc) + c₀) es₂ (by omega)
-        (by rwa [List.getElem?_append_left (by omega)]) (by simp [es₂, hl1]) hph3
-      refine ⟨es', out, cout, ?_, by omega, fun i hi => (hpre i (by omega)).trans
-        ((List.getElem?_append_left (by omega : i < es₁.length)).trans
-          (List.getElem?_append_left hi)), ho, hpo⟩
-      simp only [List.foldlM_cons, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
-        ↓reduceIte, PMF.bind_bind]
-      rw [hadd hidx hidx, PMF.pure_bind, hadd hlast1 h1', PMF.pure_bind, PMF.pure_bind, ← hl2, hr]
+    let es₂ := if bit then es₁ ++ [⟨0, 0, c_acc + c_acc + c₀⟩] else es₁
+    have hpre₂ : ∀ i < es.length, es₂[i]? = es[i]? := fun i hi => by
+      cases bit <;> simp [es₂, es₁, List.append_assoc, List.getElem?_append_left hi]
+    obtain ⟨es', out, cout, hr, hle, hpre, ho, hpo⟩ := runWith_mulBits_eq U hadd_p hadd_c pk sk b
+      c₀ bs (2 * acc + bit.toNat) (if bit then es.length + 1 else es.length)
+      (if bit then c_acc + c_acc + c₀ else c_acc + c_acc) es₂
+      (by cases bit <;> simp [es₂, es₁, Nat.lt_trans Nat.zero_lt_one hlen])
+      ((hpre₂ 1 hlen).trans h1) (by cases bit <;> simp [es₂, es₁]) (fun s => by
+        cases bit <;> simp [Ciphertext.phase_add, hph, two_mul, Nat.cast_add, add_smul])
+    refine ⟨es', out, cout, ?_, by cases bit <;> simp [es₂, es₁] at hle <;> omega,
+      fun i hi => (hpre i (by cases bit <;> simp [es₂, es₁] <;> omega)).trans (hpre₂ i hi), ho, hpo⟩
+    cases bit <;> simp only [List.foldlM_cons, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, Bool.false_eq_true, ↓reduceIte,
+      PMF.bind_bind, hadd hidx hidx, PMF.pure_bind]
+    · simpa [es₂, es₁] using hr
+    · rw [show es ++ [⟨0, 0, c_acc + c_acc⟩] = es₁ from rfl, hadd (ci := c_acc + c_acc)
+        (by simp [es₁]) (by rwa [List.getElem?_append_left hlen]), PMF.pure_bind]
+      simpa [es₂, es₁, Nat.add_assoc] using hr
 
-private theorem phase_delta_mul_eq {m Q p e : ℕ} [NeZero Q] (hdvd : p ^ e ∣ Q)
+private theorem phase_delta_mul_eq {m Q p e : ℕ} [NeZero (p ^ e)] (hdvd : p ^ e ∣ Q)
     (s err₀ : Negacyclic ℤ (2 ^ m)) (a₀ : Negacyclic (ZMod Q) (2 ^ m)) (cΔ : Ciphertext (2 ^ m) Q)
     (hcΔ : cΔ.phase (castPoly s) =
       (delta Q (p ^ e) : ZMod Q) • (encrypt (p ^ e) (castPoly s) a₀ err₀ 0).phase (castPoly s)) :
     PhaseRel (p ^ e) (castPoly s) cΔ (plainLift (castPoly (q := p ^ e) err₀)) 0 := by
-  have : NeZero (p ^ e) := ⟨fun h0 => NeZero.ne Q (by simpa [h0] using hdvd)⟩
+  have h0 : (encrypt (p ^ e) (castPoly s) a₀ err₀ 0).phase (castPoly s) = castPoly err₀ := by
+    simpa only [plainLift_zero, smul_zero, zero_add] using phase_encrypt (p ^ e) _ a₀ err₀ 0
   have hQ0 : ((delta Q (p ^ e) : ℕ) : ZMod Q) * ((p ^ e : ℤ) : ZMod Q) = 0 := by
     rw [Int.cast_pow, Int.cast_natCast, ← Nat.cast_pow, ← Nat.cast_mul,
       Nat.div_mul_cancel hdvd, ZMod.natCast_self]
-  have h0 : (encrypt (p ^ e) (castPoly s) a₀ err₀ 0).phase (castPoly s) = castPoly err₀ := by
-    simpa only [show plainLift (0 : Negacyclic (ZMod (p ^ e)) (2 ^ m)) = 0 from
-      Negacyclic.ext (funext fun _ => by simp), smul_zero, zero_add] using
-        phase_encrypt (p ^ e) (castPoly s) a₀ err₀ 0
-  rw [PhaseRel, hcΔ, h0, add_zero]
-  refine Negacyclic.ext <| funext fun i => ?_
-  simp only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, castPoly, coeffs_mapPoly,
-    Int.coe_castRingHom, coeffs_plainLift, ZMod.val_intCast]
-  conv_lhs => rw [(Int.emod_add_mul_ediv (err₀.coeffs i) (p ^ e : ℤ)).symm]
-  rw [Int.cast_add, Int.cast_mul, mul_add, ← mul_assoc, hQ0, zero_mul, add_zero,
-    Int.cast_mul, Int.cast_natCast]
-  rfl
+  rw [PhaseRel, hcΔ, add_zero, h0]
+  exact Negacyclic.ext <| funext fun i => by
+    simp only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, castPoly, coeffs_mapPoly,
+      Int.coe_castRingHom, coeffs_plainLift, ZMod.val_intCast]
+    conv_lhs => rw [(Int.emod_add_mul_ediv (err₀.coeffs i) (p ^ e : ℤ)).symm]
+    rw [Int.cast_add, Int.cast_mul, mul_add, ← mul_assoc, hQ0, zero_mul, add_zero,
+      Int.cast_mul, Int.cast_natCast]
+    rfl
 
 /-- Necessity on live `p ^ (e + r) ∣ Q` parameters: removing the budget gate breaks `IND-CPA^D`
 on `bfvPackedBootstrapWithUnguardedScheme` with exact advantage `1` in `1` decryption query for
@@ -1218,8 +1168,7 @@ theorem indCPADAdvantage_bfvPackedBootstrapWithUnguarded_eq_one {m Q p e mAut : 
     babyErrLaws giantErrLaws swapErrLaw bkErrLaw
   have hreal (b : Bool) : indCPADRealGame U b bfvPackedBootstrapMulOverflowAttackAdv =
       PMF.pure b := by
-    have hconst {α : Type} (p : PMF α) (f : α → PMF Bool)
-        (hf : ∀ x ∈ p.support, f x = PMF.pure b) : p.bind f = PMF.pure b :=
+    have hconst {α} (p : PMF α) (f : α → PMF Bool) (hf : ∀ x ∈ p.support, f x = PMF.pure b) :=
       (Probability.PMF.bind_congr_on_support _ _ _ hf).trans (PMF.bind_const _ _)
     unfold indCPADRealGame bfvPackedBootstrapMulOverflowAttackAdv
     simp only [pmf_norm, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
@@ -1230,45 +1179,46 @@ theorem indCPADAdvantage_bfvPackedBootstrapWithUnguarded_eq_one {m Q p e mAut : 
     supp_cases hkp with ⟨s, hs_m, boot, hboot_m, autk, _, rfl⟩
     obtain ⟨rlk, hrlk_m, _, _, _, _, _, _, _, _, hboot_eq⟩ := hboot_m
     obtain ⟨e_rlk, his_rlk, he_rlk⟩ := ksk_exists_of_mem_support hrlk hrlk_m
-    have henc_eq (msg : Negacyclic (ZMod (p ^ e)) (2 ^ m)) : U.enc ⟨boot, autk⟩ s msg =
-        (PMF.uniformOfFintype _).bind fun a =>
-          errLaw.bind fun err => PMF.pure (encrypt (p ^ e) (castPoly s) a err msg) := by
+    have henc_eq msg : U.enc ⟨boot, autk⟩ s msg = (PMF.uniformOfFintype _).bind fun a =>
+        errLaw.bind fun err => PMF.pure (encrypt (p ^ e) (castPoly s) a err msg) := by
       simp only [U, bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme, PMF.map,
         Function.comp_def]
-    rw [henc_eq, henc_eq]
-    simp only [PMF.bind_bind]
+    simp only [henc_eq, PMF.bind_bind]
     drop_uniform with a_b
     refine hconst _ _ fun err_b hb_m => ?_
     drop_uniform with a₀
     refine hconst _ _ fun err₀ h0_m => ?_
     let cb := encrypt (p ^ e) (castPoly s) a_b err_b (if b then 1 else 0)
     let c₀ := encrypt (p ^ e) (castPoly s) a₀ err₀ 0
-    obtain ⟨es', idxΔ, cΔ, hrun, _, hpre, ho, hphΔ⟩ := runWith_mulBits_eq B auts secretLaw errLaw
-      rlkErrLaw autErrLaw babyErrLaws giantErrLaws swapErrLaw bkErrLaw ⟨boot, autk⟩ s b c₀
-      (delta Q (p ^ e)).bits.reverse.tail 1 1 c₀ [⟨0, 1, cb⟩, ⟨0, 0, c₀⟩]
+    obtain ⟨es', idxΔ, cΔ, hrun, _, hpre, ho, hphΔ⟩ := runWith_mulBits_eq U
+      (fun _ _ => by simp [U, bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme,
+        plainInterpretation, Cslib.Circuits.arithInterpretation,
+        Cslib.Circuits.arithInterpretationWith])
+      (fun _ _ _ => by simp [U, bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme,
+        ctInterpretation, materializeCiphertext_eq])
+      ⟨boot, autk⟩ s b c₀ (delta Q (p ^ e)).bits.reverse.tail 1 1 c₀ [⟨0, 1, cb⟩, ⟨0, 0, c₀⟩]
       (by simp) rfl rfl (fun _ => by simp)
-    rw [bits_reverse_tail_foldl _ (Nat.pos_of_ne_zero fun h0 =>
-      NeZero.ne Q (by simpa [h0] using (Nat.div_mul_cancel hdvd).symm))] at hphΔ
+    obtain ⟨bs, hbs⟩ := Cslib.exists_bits_eq_append_true (show delta Q (p ^ e) ≠ 0 from
+      fun h0 => NeZero.ne Q (by simpa [h0] using (Nat.div_mul_cancel hdvd).symm))
+    have hδ := Cslib.BitString.binaryValue_reverse_bits (delta Q (p ^ e))
+    simp only [hbs, List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+      List.singleton_append, List.tail_cons, List.foldl_cons, Nat.mul_zero, zero_add,
+      Bool.toNat_true, Cslib.BitString.binaryValue] at hδ hphΔ
     obtain ⟨v, hvmul, hvbd⟩ := mul_phaseRel_le B.leveled.b B.leveled.ksLen B.leveled.kskBd
       B.leveled.secretBd B.freshBd 0 B.leveled.hq_decomp s (hs s hs_m) rlk e_rlk his_rlk he_rlk
       ⟨err_b, phase_encrypt (p ^ e) (castPoly s) a_b err_b (if b then 1 else 0),
-        herr_bd err_b hb_m⟩ ⟨0, phase_delta_mul_eq hdvd s err₀ a₀ cΔ (hphΔ (castPoly s)),
+        herr_bd err_b hb_m⟩ ⟨0, phase_delta_mul_eq hdvd s err₀ a₀ cΔ (hδ ▸ hphΔ (castPoly s)),
           fun _ => by simp⟩
-    have hdec := decrypt_correct_of_nat_bound (castPoly s) _ _ v hvmul hvbd
-      (decide_eq_true_eq.mp hmul_ok)
-    simp only [List.length_cons, List.length_nil, Nat.reduceAdd, List.cons_append, List.nil_append,
-      ite_self] at hrun ⊢
+    simp only [List.length_cons, List.length_nil, Nat.reduceAdd, List.cons_append,
+      List.nil_append, ite_self] at hrun ⊢
     rw [hrun]
-    simp only [PMF.pure_bind, hpre 0 (by simp), ho, List.getElem?_cons_zero, List.mapM_cons,
-      List.mapM_nil, Option.pure_def, Option.bind_eq_bind, Option.bind_some, List.map_cons,
-      List.map_nil, List.size_toArray, List.getElem_toArray, List.length_cons, List.length_nil,
-      Circuits.ArithOp.arity, ↓reduceDIte, Fin.val_zero, Fin.val_one, List.getElem_cons_zero,
-      List.getElem_cons_succ, mul_zero, ↓reduceIte, List.getElem?_append_right le_rfl,
-      Nat.sub_self, pmf_norm, U, bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme,
-      circuitSignature, plainInterpretation, ctInterpretation, Cslib.Circuits.arithInterpretation,
+    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, one_mul, zero_mul] at hvmul <;>
+      simp [PMF.pure_bind, hpre 0 (by simp), ho, pmf_norm, U, cb, herr_ne err₀ h0_m,
+      bfvPackedBootstrapWithUnguardedScheme, bfvUnguardedScheme, circuitSignature,
+      plainInterpretation, ctInterpretation, Cslib.Circuits.arithInterpretation,
       Cslib.Circuits.arithInterpretationWith, materializeCiphertext_eq,
-      PackedBootstrapEvalKeys.toLeveled, show boot.rlk = rlk by rw [hboot_eq], cb, hdec]
-    cases b <;> simp [herr_ne err₀ h0_m]
+      PackedBootstrapEvalKeys.toLeveled, show boot.rlk = rlk by rw [hboot_eq],
+      decrypt_correct_of_nat_bound (castPoly s) _ _ v hvmul hvbd (decide_eq_true_eq.mp hmul_ok)]
   rw [indCPADAdvantage, hreal true, hreal false]
   simp [Game.advantage, Game.succProbability]
 
