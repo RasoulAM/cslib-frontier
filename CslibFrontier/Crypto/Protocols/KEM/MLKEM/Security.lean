@@ -17,7 +17,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Represented
 import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Asymptotic Classical-ROM Security of `MLKEMTransform` over Idealized K-PKE
@@ -377,10 +377,9 @@ private theorem represents_mlkemToFoWord_decaps (H : ℕ → List Bool → List 
     simp only [WordPKE.typedQuery, hw, ↓reduceIte, interpret_map, interpret_query] at h
     unfold mlkemTypedQuery mlkemToFoLazyHandler mlkemToFoLazyHandlerGen mlkemToFoWordHandler
     simp only [Prod.map, hw, ↓reduceIte, interpret_bind, interpret_map, interpret_query,
-      interpret_pure, ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_map,
-      StateT.run_pure]
+      interpret_pure, ProbOracleComp.interpret_query, rhl_inline]
     dsimp only [StateT.run]
-    simp only [eval_bind, eval_pure, id_eq, _root_.PMF.map, pmf_norm, Function.comp_def]
+    simp only [id_eq, _root_.PMF.map, rhl_inline]
     exact bind_represents_take (keyLen n + 1) (fun v => encSilentOption encBits
       (Option.map List.ofFn v)) (fun v => by cases v <;> simp [encSilentOption_some,
         encSilentOption_none, List.take_of_length_le]) h s2 fun k ro => _root_.PMF.pure
@@ -390,9 +389,9 @@ private theorem represents_mlkemToFoWord_decaps (H : ℕ → List Bool → List 
     unfold mlkemTypedQuery mlkemToFoWordHandler WordPKE.ccaFunctionOracle WordPKE.withRO
       WordPKE.decapsNotBot
     simp only [Prod.map, hw, hc, ↓reduceIte, interpret_bind, interpret_map, interpret_pure,
-      ProbOracleComp.interpret_query, StateT.run_bind, StateT.run_map, StateT.run_pure]
+      ProbOracleComp.interpret_query, rhl_inline]
     dsimp only [StateT.run]
-    simp [encSilentOption_none, _root_.PMF.map, pmf_norm, Function.comp_def]
+    simp [encSilentOption_none, pmf_norm]
 
 private theorem represents_mlkemToFoWordComposed (H : ℕ → List Bool → List Bool)
     (pk : List Bool) (dk : ImplicitSK (List Bool) (List Bool) (BitString (P.msgLen n)))
@@ -671,8 +670,7 @@ private theorem eval_mlkemToFoWordAdversary_eq_runWith {n : ℕ}
   simp only [mlkemToFoWordAdversary, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure]
   rw [ProbOracleComp.runWith_run_interpret]
   dsimp only [mlkemFunctionOracleComposed]
-  simp only [ProbOracleComp.eval_run_interpret_eq_runWith, pmf_norm, _root_.PMF.map,
-    Function.comp_def]
+  simp only [ProbOracleComp.eval_run_interpret_eq_runWith, _root_.PMF.map, rhl_inline]
   rfl
 
 private theorem eval_run_mlkemToFoWord_eq
@@ -760,9 +758,8 @@ private theorem eval_romIndCcaGameWord_mlkemToFo_eq (hfit : P.CiphertextFits)
   unfold romIndCcaGameWord romIndCcaExperimentWord WordPKE.keyGenNotBot Scheme.keyGenNotBot
     scheme toExplicitCoin
   simp only [finiteScheme_pke, finitePKE_keyGen, finiteScheme_sampleMsg, BitString.eval_sampleList,
-    BitString.uniformList_eq_map_ofFn, pmf_norm, Function.comp_def]
-  rw [PMF.bind_comm (eval (mlkemSavedCoinAdversary P hkLen seedLen keyLen machine c d keyC keyD
-    n).coins)]
+    BitString.uniformList_eq_map_ofFn, rhl_inline]
+  rhl_swap right ω after s
   peel_binds p fallback
   rcases p with ⟨pk, sk⟩
   have hfit' := hfit n pk sk p_mem
@@ -781,12 +778,9 @@ private theorem eval_romIndCcaGameWord_mlkemToFo_eq (hfit : P.CiphertextFits)
       (fun p => BitString.ofList _ (H n p)) gAux jTbl pk) ((mlkemSavedCoinAdversary P hkLen
       seedLen keyLen machine c d keyC keyD n).run ω
       ⟨pk, enc rStar, if b then kRand else H_fo (false, mStar, enc rStar)⟩)))
-  pmf_hoist (pi (Function.update (fun _ => eval (P.finitePKE n).sampleCoins) mStar
-    (_root_.PMF.pure rStar)))
+  rhl_swap left G_fo to_front
   congr 1 with G_fo : 1
-  conv_lhs =>
-    enter [2, kReal]
-    rw [PMF.bind_comm]
+  rhl_swap left H_fo after a
   exact bind_pi_update (fun _ => eval (uniform (BitString (keyLen n)))) (false, mStar, enc _) _
 
 private theorem mlkem_advantage_word_le (hfit : P.CiphertextFits)

@@ -14,6 +14,7 @@ public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Game.PiHybrid
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.ZMod.Basic -- shake: keep
@@ -551,11 +552,11 @@ theorem ObliviousKEM.eval_senderHybridDist_ideal {PK SK Seed CT Msg : Type}
       let s ← ProbComp.uniform Seed
       let sFake ← ProbComp.uniform Seed
       return fun b => if b = γ j then kem.obliviousPk s else kem.obliviousPk sFake) := by
-    cases hγ : γ j <;> simp only [ObliviousKEM.senderSlotSim, pmf_norm]
+    cases hγ : γ j <;> simp only [ObliviousKEM.senderSlotSim, rhl_inline]
     · refine congrArg _ (funext fun s0 => congrArg _ (funext fun s1 => congrArg PMF.pure ?_))
       funext b
       cases b <;> rfl
-    · rw [PMF.bind_comm]
+    · rhl_swap left s1 to_front
   rw [← Game.eval_piSlotDistinguisher_ideal]
   simp only [ProbComp.eval_bind, hslot, ObliviousKEM.senderHybridDist, pmf_norm]
 
@@ -643,17 +644,13 @@ theorem ObliviousKEM.eval_recv_real_view {PK SK Seed CT Msg : Type} [Fintype See
         return mkSlot i s e) =
       ProbComp.eval (kem.recvSlotReal (m i) (γ i)) := by
     cases hγ : γ i <;> simp only [p1, q2, mkSlot, ObliviousKEM.recvSlotReal, hγ, Bool.not_false,
-      Bool.not_true, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte, pmf_norm,
+      Bool.not_true, Bool.false_eq_true, Bool.true_eq_false, ↓reduceIte, rhl_inline,
       ProbComp.eval_uniform]
-    · refine congrArg _ (funext fun kp => ?_)
-      pmf_swap with eR sFake
-      refine congrArg _ (funext fun eF => congrArg PMF.pure ?_)
+    · rhl_swap left e0 before sFake
+      refine congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+        congrArg _ (funext fun _ => congrArg PMF.pure ?_))))
       ext <;> first | rfl | (cases ‹Bool› <;> rfl)
-    · refine congrArg _ (funext fun kp => ?_)
-      simp_rw [PMF.bind_comm (ProbComp.eval (kem.encaps (kem.obliviousPk _)))]
-      pmf_swap with e1 sFake
-      refine congrArg _ (funext fun e0 => congrArg PMF.pure ?_)
-      ext <;> rfl
+    · rhl_swap left e1 before sFake
   rw [← ProbComp.eval_pi_congr hslot, ← eval_pi_twoStep]
   simp only [TwoMsgBaseOTScheme.toBaseOTScheme, ObliviousKEM.toTwoMsgBaseOTScheme,
     ObliviousKEM.packRecvView, p1, q2, mkSlot, pmf_norm]
@@ -695,20 +692,15 @@ theorem ObliviousKEM.eval_recvHybridDist_ideal {PK SK Seed CT Msg : Type}
           (Game.hybridFamily (fun i => kem.recvSlotReal (m i) (γ i))
             (fun i => kem.recvSlotSim (γ i) (m i (γ i))) (j.val + 1))
         >>= fun slots => D (fun i => m i (γ i), ObliviousKEM.packRecvView γ slots)) := by
-  have hshift (f : Msg → PMF Bool) :
-      (PMF.uniformOfFintype Msg).bind f =
-        (PMF.uniformOfFintype Msg).bind fun u => f (m j (!γ j) + u) := by
-    relabel_uniform (Equiv.addLeft (m j (!γ j))) with u
   rw [← Game.eval_piSlotDistinguisher_ideal]
-  symm
-  simp only [ObliviousKEM.recvSlotSim, ObliviousKEM.recvHybridDist, pmf_norm,
-    ProbComp.eval_uniform]
-  conv_lhs =>
-    enter [2, kp, 2, eR, 2, s, 2, eF]
-    rw [hshift]
-  pmf_swap with kp s
-  pmf_swap with eR eF
-  rfl
+  dsimp only [ObliviousKEM.recvSlotSim, ObliviousKEM.recvHybridDist]
+  rhl_swap left u to_front
+  rhl_swap right u to_front
+  rw [ProbComp.eval_uniform]
+  relabel_uniform (Equiv.addLeft (m j (!γ j))) with u
+  pmf_swap with kp eR
+  pmf_swap with s eF
+  rw [ProbComp.eval_pure, PMF.pure_bind, Equiv.coe_addLeft]
 
 /-- **Corrupted OT-Receiver Concrete Reduction for `ObliviousKEM.toTwoMsgBaseOTScheme`:**
 bounds `corruptReceiverAdvantage` against `simOTReceiver` (for the declared receiver state

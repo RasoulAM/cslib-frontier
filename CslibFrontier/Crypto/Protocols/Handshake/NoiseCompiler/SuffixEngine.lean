@@ -18,6 +18,7 @@ import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -290,41 +291,34 @@ theorem suffixStage_zero_adv_le (p : HandshakePattern) (k : ℕ)
         (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys)) +
       S.suffixChainAdv p k base A true (p.mixSchedule.length - 1 - k) := by
   let d := p.mixSchedule.length - 1 - k
-  have hSplitReal : ProbComp.eval (S.suffixStage p k d base A false) =
-      KeyDerivation.realOutput (PMF.uniformOfFintype K) (fun _ => ()) S.splitOp
-        (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys)) := by
-    simp only [suffixStage, KeyDerivation.realOutput, suffixSplitKDF, Bool.false_eq_true,
-      ↓reduceIte, ProbComp.eval_uniform, pmf_norm, d]
-    pmf_hoist (ProbComp.eval base)
-    peel_binds p₀
-    pmf_hoist (ProbComp.eval (sampleOverrides (K := K) (D := D) d))
-    peel_binds pre ck th ek
-    have hpreLen := length_eq_of_mem_supp_sampleOverrides (K := K) (D := D) d pre_mem
-    have hfin := S.evalPatternWith_final_eq p p₀.1 k k pre ck S.initChainingKey th ek (by omega)
-    dsimp only at hfin
-    simp only [split, hfin.1, hfin.2.1, hfin.2.2]
-  have hSplitIdeal : KeyDerivation.idealOutput (PMF.uniformOfFintype K) (fun _ => ())
+  have hSplit : Game.advantage (ProbComp.eval (S.suffixStage p k d base A false))
+      (ProbComp.eval (S.suffixStage p k d base A true)) =
+      KeyDerivation.advantage (PMF.uniformOfFintype K) (fun _ => ()) S.splitOp
         (PMF.uniformOfFintype (K × K))
-        (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys)) =
-      ProbComp.eval (S.suffixStage p k d base A true) := by
-    simp only [suffixStage, KeyDerivation.idealOutput, PMF.bind_const, suffixSplitKDF,
-      ↓reduceIte, ProbComp.eval_uniform, pmf_norm, d]
-    peel_binds keys p₀ pre
-    have hpreLen := length_eq_of_mem_supp_sampleOverrides (K := K) (D := D) d pre_mem
-    have hfin (ck : K) (th : D) (ek : K) :=
-      S.evalPatternWith_final_eq p p₀.1 k k pre ck S.initChainingKey th ek (by omega)
-    dsimp only at hfin
-    simp only [fun ck th ek => (hfin ck th ek).1, fun ck th ek => (hfin ck th ek).2.1,
-      PMF.bind_const]
-  game_trans [
-    KeyDerivation.realOutput (PMF.uniformOfFintype K) (fun _ => ()) S.splitOp
-      (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys)),
-    KeyDerivation.idealOutput (PMF.uniformOfFintype K) (fun _ => ())
-      (PMF.uniformOfFintype (K × K))
-      (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys))]
-    using [hSplitReal ▸ S.suffixChain_adv_le p k d base A false (by omega), le_rfl,
-      hSplitIdeal ▸ (Game.advantage_comm _ _ ▸ S.suffixChain_adv_le p k d base A true (by omega))]
-  exact le_of_eq (by simp only [KeyDerivation.advantage]; ring)
+        (fun _ keys => ProbComp.eval (S.suffixSplitKDF p k base A keys)) := by
+    refine congrArg₂ Game.advantage ?_ ?_
+    · simp only [suffixStage, KeyDerivation.realOutput, suffixSplitKDF, Bool.false_eq_true,
+        ↓reduceIte, ProbComp.eval_uniform, rhl_inline, d]
+      rhl_swap right s after pre
+      peel_binds p₀ pre ck th ek
+      have hpreLen := length_eq_of_mem_supp_sampleOverrides (K := K) (D := D) d pre_mem
+      have hfin := S.evalPatternWith_final_eq p p₀.1 k k pre ck S.initChainingKey th ek (by omega)
+      dsimp only at hfin
+      simp only [split, hfin.1, hfin.2.1, hfin.2.2]
+    · simp only [suffixStage, KeyDerivation.idealOutput, PMF.bind_const, suffixSplitKDF,
+        ↓reduceIte, ProbComp.eval_uniform, rhl_inline, d]
+      rhl_swap left keys to_front
+      peel_binds keys p₀ pre
+      have hpreLen := length_eq_of_mem_supp_sampleOverrides (K := K) (D := D) d pre_mem
+      have hfin (ck : K) (th : D) (ek : K) :=
+        S.evalPatternWith_final_eq p p₀.1 k k pre ck S.initChainingKey th ek (by omega)
+      dsimp only at hfin
+      simp only [fun ck th ek => (hfin ck th ek).1, fun ck th ek => (hfin ck th ek).2.1,
+        PMF.bind_const]
+  game_trans [ProbComp.eval (S.suffixStage p k d base A false),
+    ProbComp.eval (S.suffixStage p k d base A true)]
+    using [S.suffixChain_adv_le p k d base A false (by omega), hSplit.le,
+      Game.advantage_comm _ _ ▸ S.suffixChain_adv_le p k d base A true (by omega)]
 
 end SuffixEngine
 

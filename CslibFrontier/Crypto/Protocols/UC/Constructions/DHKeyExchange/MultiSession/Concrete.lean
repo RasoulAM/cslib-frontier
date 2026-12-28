@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -1085,12 +1085,8 @@ private theorem dhMultiIdeal_keyCheck_eval_d_le (F : DecodablePrimeOrderGroupFam
           fun (rk, _) => dhCheckMatch check d ru rv rk by
     rw [hprog]
     uc_norm [dhMultiKeyCheckEnvStage, queryParty, h1, h2]
-    refine (congrArg (PMF.bind _) (funext fun c => ?_)).trans
-      (show (PMF.uniformOfFintype (ZMod (F.order d))).bind
-        (fun c => μ.bind fun ((ru, rv), (s3A, s3ke)) =>
-          (Machine.closeEval ((M.handle (.inl (1, ⟨sid₀, .key⟩))).run
-            ((s3A, setSidKey F sid₀ (F.encode d (c • F.generator d)) s3ke) : M.State))).map
-            fun (rk, _) => dhCheckMatch check d ru rv rk) = _ by pmf_swap)
+    rhl_swap right c to_front
+    refine congrArg (PMF.bind _) (funext fun c => ?_)
     rw [h3, PMF.pure_bind, ← closeEval_runFrom_liftNet M,
       (execMachine_fkeGroupMulti_runFrom_liftNet_setSidKey F gen d sid₀ _ κ S _ sS ke2 hinv2).1]
     refine (PMF.bind_map _ _ _).trans

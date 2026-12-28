@@ -15,11 +15,10 @@ public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Primitives.StreamCipher.ChaCha20
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.BitString.UniformSplit
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -300,9 +299,9 @@ private theorem realExperiment_forwardStepMap [Fintype K] [Nonempty K] [Fintype 
         (PMF.uniformOfFintype (Fin t → Out)).bind fun u => D (forwardStepMap G i u p)) =
       (forwardHybridDist G t i.val).bind D := by
   simp only [Cslib.Crypto.PRG.Generator.realExperiment, Cslib.Crypto.PRG.Generator.outputDist,
-    forwardHybridDist, pmf_norm]
-  pmf_swap with u k
-  congr 1
+    forwardHybridDist, rhl_inline]
+  rhl_swap left u to_front
+  refine congrArg _ (funext fun u => congrArg _ (funext fun k => congrArg D ?_))
   rcases iterKeyErasure_congr_steps G (show t - i.val = (t - (i.val + 1)) + 1 by omega) k with
     ⟨hfst, hsnd⟩
   ext
@@ -345,10 +344,9 @@ private theorem idealExperiment_forwardStepMap [Fintype K] [Nonempty K] [Fintype
           simp
         · simp only [h₁, h₂, show ¬(j.val < i.val + 1) by omega, ↓reduceDIte]
   simp only [Cslib.Crypto.PRG.Generator.idealExperiment, ← PMF.uniformOfFintype_prod,
-    pmf_norm, hupd]
-  simp only [(PMF.bind_uniformOfFintype_update i (F _)).symm]
-  rw [PMF.bind_comm]
-  simp only [forwardHybridDist, F, pmf_norm]
+    rhl_inline, hupd, (PMF.bind_uniformOfFintype_update i (F _)).symm]
+  simp only [forwardHybridDist, F, rhl_inline]
+  rhl_swap right u after x
 
 /-- Zero refills expose only the uniform seed itself, so forward-security advantage is zero. -/
 @[simp] theorem advantage_forwardGenerator_zero
@@ -660,8 +658,9 @@ private theorem eval_wordForwardHybrid_real (step : List Bool → List Bool) (ou
         let tail := (wordKeyErasureStep step n)^[t - (i + 1)] (challenge.take n, [])
         D n (tail.1 ++ pre ++ challenge.drop n ++ tail.2)) =
       distinguishingGame (wordForwardHybrid step outLen t n i) (D n) := by
-  simp only [BitString.eval_sampleList, distinguishingGame_eq_bind, wordForwardHybrid, pmf_norm]
-  pmf_swap with pre k
+  rhl_swap left pre to_front
+  simp only [BitString.eval_sampleList, distinguishingGame_eq_bind, wordForwardHybrid, rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun pre => congrArg (PMF.bind _) (funext fun k => ?_))
   have hsub : t - i = (t - (i + 1)) + 1 := by omega
   rw [hsub, Function.iterate_succ_apply]
   dsimp only [wordKeyErasureStep]
@@ -677,24 +676,14 @@ private theorem eval_wordForwardHybrid_ideal (step : List Bool → List Bool) (o
         let tail := (wordKeyErasureStep step n)^[t - (i + 1)] (challenge.take n, [])
         D n (tail.1 ++ pre ++ challenge.drop n ++ tail.2)) =
       distinguishingGame (wordForwardHybrid step outLen t n (i + 1)) (D n) := by
-  let F (k' pre : List Bool) : Game :=
-    let tail := (wordKeyErasureStep step n)^[t - (i + 1)] (k', [])
-    ProbComp.eval (D n (tail.1 ++ (pre ++ tail.2)))
-  simp only [BitString.eval_sampleList, distinguishingGame_eq_bind, wordForwardHybrid, pmf_norm,
-    List.append_assoc]
-  have hsplit := BitString.uniformList_bind_split n (outLen n) (fun k' y =>
-    (BitString.uniformList (i * outLen n)).bind fun pre => F k' (pre ++ y))
-  simp only [F, List.append_assoc] at hsplit
-  rw [hsplit]
-  have hcomb (k' : List Bool) :
-      (BitString.uniformList (outLen n)).bind (fun y =>
-        (BitString.uniformList (i * outLen n)).bind fun pre => F k' (pre ++ y)) =
-      (BitString.uniformList ((i + 1) * outLen n)).bind (F k') := by
-    rw [Nat.succ_mul, BitString.uniformList_add]
-    pmf_swap
-  simp only [F, List.append_assoc] at hcomb
-  simp only [hcomb]
-  pmf_swap
+  simp only [BitString.eval_sampleList, distinguishingGame_eq_bind, wordForwardHybrid,
+    Nat.succ_mul, BitString.uniformList_add (i * outLen n), rhl_inline, List.append_assoc]
+  rw [BitString.uniformList_bind_split n (outLen n) fun k' y =>
+    (BitString.uniformList (i * outLen n)).bind fun pre =>
+      let tail := (wordKeyErasureStep step n)^[t - (i + 1)] (k', [])
+      ProbComp.eval (D n (tail.1 ++ (pre ++ (y ++ tail.2))))]
+  rhl_swap left pre to_front
+  rhl_swap left y after pre
 
 /-- Pull the dyadic hybrid index outside any challenge source `source` fed into
 `wordForwardHybridDistinguisher`. -/

@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.MPC.MaliciousGMW.HybridModel
 
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Idealized `(F_CT, F_Com, F_ZK^Ω)`-Hybrid Compiler Step
@@ -246,10 +246,8 @@ private theorem message_round_comm {m : ℕ} {spec : MultiOracleSpec}
           ⟨fun i _ => if ok then some ((Steps.message send next).outputAt i
             (recon i (comX i) (comR i)) (recv i)) else none, a⟩ := by
   let mHon := send (recon sender (comX sender) (comR sender))
-  let r_hon := Round.deliverMessage (spec := spec) (sender := sender) (receiver := receiver) mHon
-  rw [execSteps_message, Steps.evalWith_message, PMF.bind_map]
-  simp only [simSteps, PMF.map_bind, Function.comp_def]
-  pmf_hoist (act stA)
+  simp only [execSteps_message, Steps.evalWith_message, simSteps, rhl_inline]
+  rhl_swap right a to_front
   refine congrArg (PMF.bind (act stA)) (funext fun ⟨cont, cand, stMid⟩ => ?_)
   dsimp only
   rw [← guardChecksOk_verify_eq (And.left) comX comR (recon sender) send cand]
@@ -261,7 +259,7 @@ private theorem message_round_comm {m : ℕ} {spec : MultiOracleSpec}
         (fun _ _ hv => fZKProveVerify_sound (by simpa [verifyHybrid_apply] using hv))
     rw [hm]
     simp only [PMF.map_bind]
-    pmf_hoist (recvA stMid (fun i => r_hon i.val))
+    rhl_swap right a to_front
     exact congrArg (PMF.bind _) (funext fun stNext => ih _ stNext)
   · simp [PMF.map_comp, Function.comp_def, PMF.bind_const]
 
@@ -296,9 +294,10 @@ private theorem oracle_round_comm {m : ℕ} {spec : MultiOracleSpec}
           ⟨fun i _ => if ok then some ((Steps.oracle query next).outputAt i
             (recon i (comX i) (comR i)) (recv i)) else none, a⟩ := by
   let qHon := fun s => query s (recon (parties s) (comX (parties s)) (comR (parties s)))
-  rw [execSteps_oracle, Steps.evalWith_oracle, PMF.bind_bind]
-  simp only [simSteps, PMF.bind_map, PMF.map_bind, Function.comp_def]
-  pmf_hoist (act stA)
+  rw [execSteps_oracle, Steps.evalWith_oracle]
+  simp only [simSteps, PMF.bind_map, PMF.map_bind, Function.comp_def,
+    Cslib.Tactic.PRHL.pmfBindBindNamed]
+  rhl_swap right a to_front
   refine congrArg (PMF.bind (act stA)) (funext fun ⟨cont, cand, stMid⟩ => ?_)
   dsimp only
   have hslot : ∀ s, (resolveGuard (parties s ∈ C) (qHon s) (cand s)
@@ -318,7 +317,7 @@ private theorem oracle_round_comm {m : ℕ} {spec : MultiOracleSpec}
     rw [hq]
     refine congrArg (PMF.bind (ProbComp.eval (W op qHon))) (funext fun ans => ?_)
     simp only [PMF.map_bind]
-    pmf_hoist (recvA stMid (fun i => Round.deliverOracle parties ans i.val))
+    rhl_swap right a to_front
     exact congrArg (PMF.bind _) (funext fun stNext => ih _ stNext)
   · simp [PMF.map_comp, Function.comp_def, PMF.bind_const]
 
@@ -383,13 +382,10 @@ private theorem realHybridExec_eq_bind_realJoint {m : ℕ} {spec : MultiOracleSp
   · rw [dite_eq_left hcom, dite_eq_left hcom]
     let x'C : (i : C) → In i.val := fun i => (comC i).get (hcom i)
     let x' := patchInput C x x'C
-    rw [Protocol.realJoint, Protocol.evalWith_eq, PMF.map_bind, PMF.bind_bind]
+    simp only [Protocol.realJoint, Protocol.evalWith_eq, phase23Kernel, simPhase23, Prod.map,
+      Finset.restrict, rhl_inline]
     refine congrArg (PMF.bind _) (funext fun r => ?_)
-    dsimp only [Function.comp_def]
-    rw [PMF.map_comp, PMF.bind_map]
-    dsimp only [Function.comp_def, phase23Kernel, simPhase23, Prod.map, Finset.restrict]
-    simp_rw [PMF.map_bind]
-    pmf_hoist (A.phase2CoinToss st1 fun i => r i.val)
+    rhl_swap right a to_front
     refine congrArg (PMF.bind _) (funext fun ⟨ok2, st2⟩ => ?_)
     dsimp only
     by_cases hok2 : allCorruptTrue C ok2 = true
