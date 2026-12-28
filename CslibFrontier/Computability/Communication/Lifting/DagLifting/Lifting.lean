@@ -295,7 +295,8 @@ private theorem goodState_step_next {n K s w₀ cWidth d : ℕ} {φ : CNF (Fin n
   have hcumY := (cumErrors_mono d hK rfl D huv_lt).2
   -- Step 2: Look up each `x ∈ A'`'s dense `a_u`-maximal piece and extend the Duplicator state.
   have hxNode : ∀ x ∈ A', ∃ p : Piece n (2 ^ (1000 * K)),
-      AlicePieceWitness K d (D.aliceWeight u) (univ \ (cumErrors d hK rfl D u.val).alice) x p :=
+      AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) (D.aliceWeight u)
+        (univ \ (cumErrors d hK rfl D u.val).alice) x p :=
     fun x hx =>
       stepNodeX_lookup_below d hK rfl D fun h => (mem_sdiff.1 (hv.hPsub (hA'P hx))).2 (hcumX h)
   have : Nonempty (Piece n (2 ^ (1000 * K))) := ⟨⟨∅, fun _ => ⟨0, by positivity⟩, ∅⟩⟩
@@ -333,7 +334,7 @@ private theorem goodState_step_next {n K s w₀ cWidth d : ℕ} {φ : CNF (Fin n
   refine ⟨u, huv_lt, ⟨{
     I := (p₁ x).I, hI := hp.card_le, α := (p₁ x).α, ρ := ρ' x
     hMem := S.restrict (hρ'_spec x hxA').1 subset_union_right
-    P := (p₁ x).P, hPne := hp.nonempty, hPsub := hp.subset, hPfix := hp.fixed
+    P := (p₁ x).P, hPne := ⟨x, hp.mem⟩, hPsub := hp.subset, hPfix := hp.fixed
     hPdense := isDense_mono_rate
       (by linarith [show (0 : ℝ) ≤ (2 : ℝ) ^ (20 * K) by positivity])
       (by positivity) hp.dense

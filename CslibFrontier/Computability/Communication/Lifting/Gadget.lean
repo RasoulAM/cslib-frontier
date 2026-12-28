@@ -56,19 +56,19 @@ namespace Cslib.Communication.Lifting
 
 variable {n m : ℕ} {O : Type*}
 
-/-- `n` copies of the index gadget: the `i`-th bit is the bit of Bob's block `y i` at Alice's
+/-- `n` copies of the index gadget: the `i`-th symbol is the entry of Bob's block `y i` at Alice's
 pointer `x i`. -/
-@[expose] def ind (x : Fin n → Fin m) (y : Fin n → Fin m → Bool) : Fin n → Bool :=
+@[expose] def ind {α : Type*} (x : Fin n → Fin m) (y : Fin n → Fin m → α) : Fin n → α :=
   fun i => y i (x i)
 
-@[simp] theorem ind_apply (x : Fin n → Fin m) (y : Fin n → Fin m → Bool) (i : Fin n) :
+@[simp] theorem ind_apply {α : Type*} (x : Fin n → Fin m) (y : Fin n → Fin m → α) (i : Fin n) :
     ind x y i = y i (x i) :=
   rfl
 
 /-- The search problem `R` lifted by the index gadget: Alice holds `x`, Bob holds `y`, and `o`
 is a correct answer when it answers `R` on `ind x y`. -/
-@[expose] def lift (R : (Fin n → Bool) → O → Prop) :
-    (Fin n → Fin m) → (Fin n → Fin m → Bool) → O → Prop :=
+@[expose] def lift {α : Type*} (R : (Fin n → α) → O → Prop) :
+    (Fin n → Fin m) → (Fin n → Fin m → α) → O → Prop :=
   fun x y o => R (ind x y) o
 
 /-- The protocol simulating a decision tree: to query bit `i`, Alice sends the binary numeral of

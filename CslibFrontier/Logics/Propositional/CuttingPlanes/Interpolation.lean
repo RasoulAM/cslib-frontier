@@ -425,10 +425,6 @@ private theorem exceedsAt_of_mul_toInt_lt_of_nonpos {a : ℤ} (ha : a ≤ 0) {u 
   cases hu : u i <;> cases hv : v i <;> simp_all [ExceedsAt]
   omega
 
-private theorem relabel_relabel {U V W : Type*} (f : V → W) (g : U → V) (I : Ineq U) :
-    (I.relabel g).relabel f = I.relabel (f ∘ g) :=
-  Ineq.ext Finsupp.mapDomain_comp.symm rfl
-
 private theorem injective_map_swap {X : Type*} :
     (Sum.map (id : X → X) (Sum.swap : Y ⊕ Z → Z ⊕ Y)).Injective :=
   Sum.map_injective.2 ⟨Function.injective_id, Sum.swap_leftInverse.injective⟩
@@ -443,9 +439,9 @@ private theorem isProof_swap {X : Type*} {ΓA : Set (Ineq (X ⊕ Y))} {ΓB : Set
       Ineq.relabel (Sum.map id Sum.inr) '' ΓA) (ls.map (Ineq.relabel (Sum.map id Sum.swap))) := by
   refine (h.relabel (Sum.map id Sum.swap)).mono ?_
   rintro _ ⟨_, ⟨E, hE, rfl⟩ | ⟨E, hE, rfl⟩, rfl⟩
-  · exact Or.inr ⟨E, hE, ((relabel_relabel _ _ E).trans
+  · exact Or.inr ⟨E, hE, ((Ineq.relabel_relabel _ _ E).trans
       (congrArg (Ineq.relabel · E) (funext fun x => by cases x <;> rfl))).symm⟩
-  · exact Or.inl ⟨E, hE, ((relabel_relabel _ _ E).trans
+  · exact Or.inl ⟨E, hE, ((Ineq.relabel_relabel _ _ E).trans
       (congrArg (Ineq.relabel · E) (funext fun x => by cases x <;> rfl))).symm⟩
 
 /-- **Monotone interpolation for cutting planes when the shared variables have nonpositive
