@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Phillipp Schoppmann. All rights reserved.
+Copyright (c) 2026 Phillipp Schoppmann, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Phillipp Schoppmann
+Authors: Phillipp Schoppmann, Samuel Schlesinger
 -/
 
 module
@@ -59,6 +59,8 @@ separator state `S` and connects normalized nonnegative matrix factorizations to
   `Cslib.Probability.PMF.mutualInfo_factorJointPMF_le_log_card_pos`,
   `Cslib.Probability.PMF.mutualInfo_factorJointPMF_le_log_card`: information bottleneck for
   normalized nonnegative factors.
+* `Cslib.Probability.PMF.hasNonnegFactorization_of_toReal_eq_div`: nonnegative factorization of a
+  normalized joint probability table obtained by dividing an unnormalized factorization by `Z`.
 * `Cslib.Probability.PMF.mutualInfo_le_log_card_of_hasNonnegFactorization`,
   `Cslib.Probability.PMF.mutualInfo_le_log_of_nonnegRank_le`: mutual information bounded by the
   logarithm of the nonnegative rank of the joint probability table.
@@ -343,6 +345,23 @@ end NonnegFactors
 section NonnegRankBounds
 
 variable {S X Y : Type*}
+
+/-- Rescaling a nonnegative matrix factorization by a normalizing constant `Z` gives a nonnegative
+factorization of the normalized joint probability table of `P : PMF (X × Y)`. -/
+theorem hasNonnegFactorization_of_toReal_eq_div [Fintype S]
+    (P : PMF (X × Y)) {M : Matrix X Y ℝ} {Z : ℝ}
+    (hfac : M.HasNonnegFactorization S)
+    (hP : ∀ x y, (P (x, y)).toReal = M x y / Z) :
+    (Matrix.of fun x y => (P (x, y)).toReal).HasNonnegFactorization S := by
+  obtain ⟨⟨x₀, y₀⟩, hp₀⟩ := P.support_nonempty
+  have hpos : 0 < M x₀ y₀ / Z := hP x₀ y₀ ▸ ENNReal.toReal_pos hp₀ (P.apply_ne_top _)
+  have hZ : 0 ≤ Z := le_of_not_gt fun hneg =>
+    (div_nonpos_of_nonneg_of_nonpos (hfac.nonneg x₀ y₀) hneg.le).not_gt hpos
+  obtain ⟨L, R, hL, hR, hLR⟩ := hfac
+  refine ⟨Matrix.of fun x s => L x s / Z, R,
+    fun x s => div_nonneg (hL x s) hZ, hR, Matrix.ext fun x y => ?_⟩
+  simp only [Matrix.mul_apply, Matrix.of_apply, div_mul_eq_mul_div, ← Finset.sum_div, hP x y]
+  exact congrArg (· / Z) (congrFun (congrFun hLR x) y)
 
 /-- **Mutual information bound from a nonnegative matrix factorization.** If the real probability
 table of `P : PMF (X × Y)` admits a nonnegative factorization through `S`, then

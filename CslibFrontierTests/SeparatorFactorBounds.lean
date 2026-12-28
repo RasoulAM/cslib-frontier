@@ -1,15 +1,19 @@
 /-
-Copyright (c) 2026 Phillipp Schoppmann. All rights reserved.
+Copyright (c) 2026 Phillipp Schoppmann, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Phillipp Schoppmann
+Authors: Phillipp Schoppmann, Samuel Schlesinger
 -/
 
 module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Circuit.Frontier.SeparatorBounds
-import CslibFrontier.Logics.Propositional.CSP.PartitionFunction.OpenSeparator
+import CslibFrontier.Computability.Circuit.Frontier.SeparatorInfo
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.SeparatorFactor
+import CslibFrontier.Logics.Propositional.CSP.PartitionFunction.OpenSeparatorInfo
+import CslibFrontier.Probability.MutualInformation.OpenConstraintTableInfo
 import CslibFrontier.Probability.MutualInformation.SeparatorBottleneck
+import CslibFrontier.Probability.PMF.Map
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -31,6 +35,24 @@ Concrete checked witnesses exercising all milestones of separator factorization:
 4. **Uniform shared bit attaining `I(X; Y) = H(S) = 1`** (`SeparatorBottleneck`): direct `sepJoint`
    attainment of `I(X; Y) = H(S) = log₂ |S| = 1`, plus a `3`-state `Option Bool` nonnegative
    factorization with a zero-mass `none` state discarded before normalization.
+5. **Empty-alphabet boundary and dependent-alphabet local-constraint tables** (`SeparatorFactor`,
+   `OpenConstraintTableInfo`): empty separator alphabet `PEmpty` (no `Inhabited` instance) forcing
+   budget `0`, `rank = 0`, and `nonnegRank = 0`, plus a heterogeneous-alphabet local-constraint
+   mutual-information bound.
+6. **Empty network cut** (`SeparatorBounds`, `SeparatorInfo`): `edgeCut L = ∅` giving `cover ≤ 1`
+   and `I(X_L; X_{Lᶜ}) = 0`.
+7. **`ScopedTensor.marginal` separator and CSP Gibbs mutual information** (`SeparatorFactor`,
+   `OpenSeparator`, `OpenSeparatorInfo`): direct `marginal_mul_separator_factor` and
+   `openPartitionFunctionOn_eq_marginal` witnesses, plus `openPartitionPMF` bounds (`I ≤ 1` for
+   singleton separator, `I = 0` for empty separator).
+8. **`mutualInfo_le_log_of_nonnegRank_le` and `OpenBitNetwork` contraction PMF**
+   (`SeparatorBottleneck`, `TensorNetwork.SeparatorCut`, `SeparatorInfo`): direct nonnegative-rank
+   MI witness and `OpenBitNetwork.contractionPMF` cut bound.
+9. **Three-view separation (feasibility vs. multiplicity vs. probability)** (`SeparatorBounds`,
+   `SeparatorInfo`): an asymmetric ambiguous network (`asymAmbigNet`) sharing the exact same
+   accepted language (`x false = x true`) as `eqNet`, yet having cut multiplicities `2` vs. `1`
+   and skewed probabilities `2/3` vs. `1/3` (not uniform `1/2` vs. `1/2`), contrasted with `eqNet`
+   where unambiguity makes `cutMultiplicityPMF = uniformOfFinset accepted` attaining `I = 1`.
 -/
 
 set_option linter.privateModule false
@@ -497,5 +519,627 @@ private theorem sharedBit_factorKernels_apply_toReal (b : Bool) :
     cases b <;> cases y <;> simp [sharedBitR]
 
 end UniformSharedBit
+
+/-! ### 5. Empty-alphabet boundary and dependent-alphabet local-constraint tables -/
+
+section EmptyAlphabetAndDependentMI
+
+private abbrev emptySepAlphabet : Fin 3 → Type
+  | 0 => Bool
+  | 1 => PEmpty
+  | 2 => Bool
+
+@[instance_reducible]
+private def emptySepFintype : ∀ i : Fin 3, Fintype (emptySepAlphabet i)
+  | 0 => inferInstance
+  | 1 => inferInstance
+  | 2 => inferInstance
+
+/-- Empty-alphabet boundary (`IsEmpty (A 1)`, no `Inhabited` instance): the separator budget is
+`0`, forcing both `rank = 0` and `nonnegRank = 0`. -/
+private theorem emptyAlphabet_separator_rank_and_nonnegRank_eq_zero :
+    let _ := emptySepFintype
+    let X : Finset (Fin 3) := {0}
+    let Y : Finset (Fin 3) := {2}
+    let B : Finset (Fin 3) := {1}
+    let hXY : Disjoint X Y := by decide
+    let hExtInt : Disjoint (X ∪ Y) (B ∪ (∅ ∪ ∅)) := by decide
+    let M : Matrix ((i : X) → emptySepAlphabet i) ((i : Y) → emptySepAlphabet i) ℝ :=
+      Matrix.of fun x y =>
+        ∑ h : (i : ↥(B ∪ (∅ ∪ ∅))) → emptySepAlphabet i,
+          ∏ c ∈ (∅ : Finset Unit) ∪ ∅,
+            if hc : (∅ : Finset (Fin 3)) ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) then
+              (fun (_ : Unit) (_ : (i : (∅ : Finset (Fin 3))) → emptySepAlphabet i) => (1 : ℝ))
+                c fun i =>
+                  Equiv.piFinsetUnion emptySepAlphabet hExtInt
+                    (Equiv.piFinsetUnion emptySepAlphabet hXY (x, y), h) ⟨i.val, hc i.property⟩
+            else 0
+    (∏ i ∈ B, Fintype.card (emptySepAlphabet i)) = 0 ∧
+    M.rank = 0 ∧ M.nonnegRank = 0 := by
+  intro _ X Y B hXY hExtInt M
+  have hI : Disjoint (∅ : Finset (Fin 3)) ∅ := by decide
+  have hBI : Disjoint B ((∅ : Finset (Fin 3)) ∪ ∅) := by decide
+  have hC : Disjoint (∅ : Finset Unit) ∅ := by decide
+  have hbudget : (∏ i ∈ B, Fintype.card (emptySepAlphabet i)) = 0 := by
+    simp [B, emptySepAlphabet]
+  have hrank : M.rank ≤ ∏ i ∈ B, Fintype.card (emptySepAlphabet i) :=
+    Cslib.ForMathlib.Matrix.rank_openConstraintTable_le emptySepAlphabet hXY hI hBI hExtInt
+      (fun _ => ∅) (fun _ _ => (1 : ℝ)) hC (by simp) (by simp)
+  have hfac : M.HasNonnegFactorization ((i : B) → emptySepAlphabet i) :=
+    Cslib.ForMathlib.Matrix.hasNonnegFactorization_openConstraintTable emptySepAlphabet hXY hI hBI
+      hExtInt (fun _ => ∅) (fun _ _ => (1 : ℝ)) hC (by simp) (by simp) (by simp)
+  have hcardB : Fintype.card ((i : B) → emptySepAlphabet i) = 0 := by
+    rw [Fintype.card_pi, Finset.prod_coe_sort B fun i => Fintype.card (emptySepAlphabet i), hbudget]
+  have hnn : M.nonnegRank ≤ 0 := by
+    simpa [hcardB] using hfac.nonnegRank_le
+  exact ⟨hbudget, Nat.eq_zero_of_le_zero (hbudget ▸ hrank), le_antisymm hnn bot_le⟩
+
+private abbrev hetAlphabet : Fin 3 → Type
+  | 0 => Bool
+  | 1 => Bool
+  | 2 => Fin 3
+
+@[instance_reducible]
+private def hetFintype : ∀ i : Fin 3, Fintype (hetAlphabet i)
+  | 0 => inferInstance
+  | 1 => inferInstance
+  | 2 => inferInstance
+
+private def hetScope : Bool → Finset (Fin 3)
+  | false => {0, 1}
+  | true => {1, 2}
+
+private def hetWeight : ∀ c : Bool, ((i : hetScope c) → hetAlphabet i) → ℝ
+  | false, τ =>
+    if (τ ⟨0, by decide⟩ : Bool) = (τ ⟨1, by decide⟩ : Bool) then 1 else 0
+  | true, τ =>
+    if (τ ⟨1, by decide⟩ : Bool) = decide ((τ ⟨2, by decide⟩ : Fin 3) = 0) then 1 else 0
+
+/-- Dependent-alphabet local-constraint table MI witness (`A 0 = Bool`, `A 1 = Bool`, `A 2 = Fin 3`,
+no `Inhabited` needed): `I(X; Y) ≤ ∑ i ∈ {1}, log₂ |A i| = 1`. -/
+private theorem dependentAlphabet_openConstraintTablePMF_mutualInfo_le :
+    let _ := hetFintype
+    let X : Finset (Fin 3) := {0}
+    let Y : Finset (Fin 3) := {2}
+    let B : Finset (Fin 3) := {1}
+    let hXY : Disjoint X Y := by decide
+    let hExtInt : Disjoint (X ∪ Y) (B ∪ (∅ ∪ ∅)) := by decide
+    let C₁ : Finset Bool := {false}
+    let C₂ : Finset Bool := {true}
+    ∃ (hnonneg : ∀ c ∈ C₁ ∪ C₂, ∀ τ, 0 ≤ hetWeight c τ)
+      (hZ : 0 < ∑ z : (i : ↥((X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)))) → hetAlphabet i,
+        ∏ c ∈ C₁ ∪ C₂,
+          if hc : hetScope c ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) then
+            hetWeight c fun i => z ⟨i.val, hc i.property⟩
+          else 0),
+      mutualInfo
+        (openConstraintTablePMF hetAlphabet hXY hExtInt hetScope hetWeight (C₁ ∪ C₂) hnonneg hZ) ≤
+        1 := by
+  intro _ X Y B hXY hExtInt C₁ C₂
+  have hnonneg : ∀ c ∈ C₁ ∪ C₂, ∀ τ, 0 ≤ hetWeight c τ := fun c _ τ => by
+    cases c <;> dsimp only [hetWeight] <;> split_ifs <;> norm_num
+  let z₀ : (i : ↥((X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)))) → hetAlphabet i := fun ⟨i, _⟩ =>
+    match i with
+    | 0 => true
+    | 1 => true
+    | 2 => (0 : Fin 3)
+  have hz₀_pos : (0 : ℝ) < ∏ c ∈ C₁ ∪ C₂,
+      if hc : hetScope c ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) then
+        hetWeight c fun i => z₀ ⟨i.val, hc i.property⟩
+      else 0 := by
+    have hC : C₁ ∪ C₂ = {false, true} := by decide
+    rw [hC, Finset.prod_pair (by decide)]
+    have hs₀ : hetScope false ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) := by decide
+    have hs₁ : hetScope true ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) := by decide
+    rw [dite_eq_left hs₀, dite_eq_left hs₁]
+    simp [hetWeight, z₀]
+  have hZ : 0 < ∑ z : (i : ↥((X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)))) → hetAlphabet i,
+      ∏ c ∈ C₁ ∪ C₂,
+        if hc : hetScope c ⊆ (X ∪ Y) ∪ (B ∪ (∅ ∪ ∅)) then
+          hetWeight c fun i => z ⟨i.val, hc i.property⟩
+        else 0 :=
+    Finset.sum_pos' (fun _ _ => Finset.prod_nonneg fun c hc => by
+      split_ifs
+      · exact hnonneg c hc _
+      · exact le_rfl) ⟨z₀, Finset.mem_univ z₀, hz₀_pos⟩
+  refine ⟨hnonneg, hZ, ?_⟩
+  have hmi := mutualInfo_openConstraintTablePMF_le hetAlphabet hXY (by decide) hExtInt
+    hetScope hetWeight (C₁ := C₁) (C₂ := C₂)
+    (fun c hc => by
+      have : c = false := by simpa [C₁] using hc
+      subst this
+      decide)
+    (fun c hc => by
+      have : c = true := by simpa [C₂] using hc
+      subst this
+      decide)
+    hnonneg hZ
+  simpa [B, hetAlphabet, Fintype.card_bool, Real.logb_self_eq_one] using hmi
+
+end EmptyAlphabetAndDependentMI
+
+/-! ### 6. Empty network cut (`edgeCut L = ∅` gives `cover ≤ 1` and `I = 0`) -/
+
+section EmptyNetworkCut
+
+private def emptyCutNet : Network Bool Bool Bool Unit where
+  src _ := false
+  tgt _ := false
+  site i := some i
+  Constraint v x α := if v = false then α () = x false else True
+  constraint_congr v x x' α α' hx hα h := by
+    cases v
+    · simp only [↓reduceIte] at h ⊢
+      rw [← hα () (Or.inl rfl), ← hx false rfl]
+      exact h
+    · trivial
+
+private theorem emptyCutNet_cover_and_mutualInfo_zero :
+    emptyCutNet.edgeCut {false} = ∅ ∧
+    coverNumberFun true
+        (cutFun emptyCutNet.accepted (emptyCutNet.readIn {false})) Set.univ Set.univ ≤ 1 ∧
+    ∃ hacc : emptyCutNet.accepted.Nonempty,
+      mutualInfo (emptyCutNet.cutMultiplicityPMF {false} hacc) = 0 := by
+  have hempty : emptyCutNet.edgeCut {false} = ∅ := by
+    ext e
+    simp [Multigraph.edgeCut, emptyCutNet]
+  have hcov := emptyCutNet.coverNumberFun_accepted_le_one_of_edgeCut_empty hempty
+  have hacc : emptyCutNet.accepted.Nonempty :=
+    ⟨fun _ => false, fun _ => false, fun v => by cases v <;> simp [emptyCutNet]⟩
+  exact ⟨hempty, hcov, hacc,
+    emptyCutNet.mutualInfo_cutMultiplicityPMF_eq_zero_of_edgeCut_empty hacc hempty⟩
+
+end EmptyNetworkCut
+
+/-! ### 7. `ScopedTensor.marginal` separator and CSP Gibbs mutual information -/
+
+section ScopedTensorAndCSPInfo
+
+private theorem scopedTensor_marginal_separator_witness :
+    let A : Fin 3 → Type := fun _ => Bool
+    let U : Finset (Fin 3) := Finset.univ
+    let S₁ : Finset (Fin 3) := {0, 1}
+    let S₂ : Finset (Fin 3) := {1, 2}
+    let X : Finset (Fin 3) := {0}
+    let Y : Finset (Fin 3) := {2}
+    let B : Finset (Fin 3) := {1}
+    let hXY : Disjoint X Y := by decide
+    let hXB : Disjoint X B := by decide
+    let hYB : Disjoint Y B := by decide
+    let hXB₁ : X ∪ B ⊆ S₁ := by decide
+    let hYB₂ : Y ∪ B ⊆ S₂ := by decide
+    let hU : S₁ ∪ S₂ = U := by decide
+    let f₁ : ((i : S₁) → A i) → ℝ := fun z =>
+      if z ⟨0, by decide⟩ = z ⟨1, by decide⟩ then 1 else 0
+    let f₂ : ((i : S₂) → A i) → ℝ := fun z =>
+      if z ⟨1, by decide⟩ = z ⟨2, by decide⟩ then 1 else 0
+    (∀ (x : (i : X) → A i) (y : (i : Y) → A i),
+      Cslib.BitString.ScopedTensor.marginal A
+          ((Finset.union_subset_union (Finset.subset_union_left.trans hXB₁)
+            (Finset.subset_union_left.trans hYB₂)).trans hU.le)
+          (fun z => f₁ (Finset.restrict₂ (Finset.subset_union_left.trans hU.le) z) *
+            f₂ (Finset.restrict₂ (Finset.subset_union_right.trans hU.le) z))
+          (Equiv.piFinsetUnion A hXY (x, y)) =
+        ∑ s : (i : B) → A i,
+          Cslib.BitString.ScopedTensor.marginal A hXB₁ f₁ (Equiv.piFinsetUnion A hXB (x, s)) *
+          Cslib.BitString.ScopedTensor.marginal A hYB₂ f₂ (Equiv.piFinsetUnion A hYB (y, s))) ∧
+    (∀ α : ↥(X ∪ Y) → Bool,
+      (singletonF₁ ++ singletonF₂).openPartitionFunctionOn eqWt U (X ∪ Y) α =
+        Cslib.BitString.ScopedTensor.marginal A (by decide : X ∪ Y ⊆ U)
+          (fun z => (singletonF₁ ++ singletonF₂).weight eqWt fun v => z ⟨v, Finset.mem_univ v⟩)
+          α) := by
+  intro A U S₁ S₂ X Y B hXY hXB hYB hXB₁ hYB₂ hU f₁ f₂
+  have hsep : S₁ ∩ S₂ ⊆ B := by decide
+  refine ⟨fun x y =>
+    Cslib.ForMathlib.Matrix.marginal_mul_separator_factor A hXY hXB hYB hXB₁ hYB₂ hsep hU f₁ f₂
+      x y, fun α => ?_⟩
+  simpa [U] using openPartitionFunctionOn_eq_marginal eqWt (singletonF₁ ++ singletonF₂)
+    (declared := U) (openVars := X ∪ Y) (by decide) α
+
+private theorem eqWt_nonneg : ∀ r w, 0 ≤ eqWt r w := fun r w => by
+  cases r
+  match w with
+  | [a, b] =>
+    dsimp only [eqWt]
+    split_ifs <;> norm_num
+  | [] => simp [eqWt]
+  | [_] => simp [eqWt]
+  | _ :: _ :: _ :: _ => simp [eqWt]
+
+private theorem unaryTrueWt_nonneg : ∀ r w, 0 ≤ unaryTrueWt r w := fun r w => by
+  cases r
+  match w with
+  | [a] =>
+    dsimp only [unaryTrueWt]
+    split_ifs <;> norm_num
+  | [] => simp [unaryTrueWt]
+  | _ :: _ :: _ => simp [unaryTrueWt]
+
+private theorem csp_openPartitionPMF_mutualInfo_bounds :
+    (∃ hZ : 0 < (singletonF₁ ++ singletonF₂).partitionFunctionOn eqWt Finset.univ,
+      mutualInfo (openPartitionPMF eqWt eqWt_nonneg (singletonF₁ ++ singletonF₂)
+        (X := ({0} : Finset (Fin 3))) (Y := ({2} : Finset (Fin 3))) (by decide) (by decide) hZ) ≤
+        1) ∧
+    (∃ hZ : 0 < (emptySepF₁ ++ emptySepF₂).partitionFunctionOn unaryTrueWt Finset.univ,
+      mutualInfo (openPartitionPMF unaryTrueWt unaryTrueWt_nonneg (emptySepF₁ ++ emptySepF₂)
+        (X := ({0} : Finset (Fin 2))) (Y := ({1} : Finset (Fin 2))) (by decide) (by decide) hZ) =
+        0) := by
+  have hZ₁ : 0 < (singletonF₁ ++ singletonF₂).partitionFunctionOn eqWt Finset.univ := by
+    rw [singleton_openPartitionFunctionOn_sum_eq_two]
+    norm_num
+  have hmi₁ := mutualInfo_openPartitionPMF_le eqWt eqWt_nonneg
+    (X := ({0} : Finset (Fin 3))) (Y := ({2} : Finset (Fin 3))) (B := ({1} : Finset (Fin 3)))
+    (d₁ := ∅) (d₂ := ∅) (declared := Finset.univ) (F₁ := singletonF₁) (F₂ := singletonF₂)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hZ₁
+  have hZ₂ : 0 < (emptySepF₁ ++ emptySepF₂).partitionFunctionOn unaryTrueWt Finset.univ := by
+    refine Finset.sum_pos' (fun _ _ => ?_)
+      ⟨fun _ => true, Finset.mem_univ _, by simp [emptySepF₁, emptySepF₂, weight, unaryTrueWt]⟩
+    simp only [emptySepF₁, emptySepF₂, List.cons_append, List.nil_append, weight, List.map_cons,
+      List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+    exact mul_nonneg (unaryTrueWt_nonneg () _) (unaryTrueWt_nonneg () _)
+  have hmi₂ := mutualInfo_openPartitionPMF_eq_zero_of_disjoint unaryTrueWt unaryTrueWt_nonneg
+    (X := ({0} : Finset (Fin 2))) (Y := ({1} : Finset (Fin 2)))
+    (d₁ := ∅) (d₂ := ∅) (declared := Finset.univ) (F₁ := emptySepF₁) (F₂ := emptySepF₂)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hZ₂
+  exact ⟨⟨hZ₁, by simpa [Real.logb_self_eq_one] using hmi₁⟩, ⟨hZ₂, hmi₂⟩⟩
+
+end ScopedTensorAndCSPInfo
+
+/-! ### 8. `mutualInfo_le_log_of_nonnegRank_le` and `OpenBitNetwork` contraction PMF -/
+
+section NonnegRankAndOpenBitNetworkInfo
+
+private theorem sharedBit_mutualInfo_le_log_of_nonnegRank_le :
+    let joint : _root_.PMF (Bool × Bool) :=
+      sepJoint (uniformOfFintype Bool) _root_.PMF.pure _root_.PMF.pure
+    (Matrix.of fun x y => (joint (x, y)).toReal).nonnegRank ≤ 2 ∧
+    mutualInfo joint ≤ Real.logb 2 (2 : ℕ) ∧
+    mutualInfo joint = 1 := by
+  intro joint
+  have hfac : (Matrix.of fun x y => (joint (x, y)).toReal).HasNonnegFactorization Bool := by
+    refine ⟨Matrix.of fun x s => if x = s then (1 / 2 : ℝ) else 0,
+      Matrix.of fun s y => if s = y then 1 else 0,
+      fun x s => by simp only [Matrix.of_apply]; split_ifs <;> norm_num,
+      fun s y => by simp only [Matrix.of_apply]; split_ifs <;> norm_num,
+      Matrix.ext fun x y => ?_⟩
+    simp only [Matrix.mul_apply, Matrix.of_apply, joint, sepJoint_apply_toReal,
+      uniformOfFintype_apply, _root_.PMF.pure_apply]
+    cases x <;> cases y <;> simp
+  have hnn : (Matrix.of fun x y => (joint (x, y)).toReal).nonnegRank ≤ 2 := by
+    simpa using hfac.nonnegRank_le
+  exact ⟨hnn, mutualInfo_le_log_of_nonnegRank_le joint hnn,
+    uniform_shared_bit_attains_bottleneck.1⟩
+
+private def eqBitNet : OpenBitNetwork ℝ Bool Bool Unit where
+  src _ := false
+  tgt _ := true
+  site i := i
+  tensor v α x := if α () = x v then 1 else 0
+  tensor_congr v α β h := by
+    funext x
+    have he : α () = β () := h () (by cases v <;> simp)
+    simp [he]
+  exterior_congr v α x y h := by
+    rw [h v rfl]
+
+open Classical in
+private theorem eqBitNet_contractionPMF_mutualInfo_le :
+    ∃ (hnonneg : ∀ v α x, 0 ≤ eqBitNet.tensor v α x)
+      (hZ : 0 < ∑ x : Bool → Bool, eqBitNet.contraction x),
+      mutualInfo (eqBitNet.contractionPMF {false} hnonneg hZ) ≤ 1 ∧
+      (eqBitNet.contractionPMF {false} hnonneg hZ
+        (fun _ => true, fun _ => true)).toReal = 1 / 2 ∧
+      (eqBitNet.contractionPMF {false} hnonneg hZ
+        (fun _ => true, fun _ => false)).toReal = 0 := by
+  have hnonneg : ∀ v α x, 0 ≤ eqBitNet.tensor v α x := fun v α x => by
+    dsimp only [eqBitNet]
+    split_ifs <;> norm_num
+  have hcontr : ∀ x : Bool → Bool, eqBitNet.contraction x = if x false = x true then 1 else 0 := by
+    intro x
+    simp only [TensorNetwork.contraction, Finset.sum_apply, Fintype.prod_bool, Pi.mul_apply,
+      eqBitNet]
+    have hsum : (∑ α : Unit → Bool,
+        (if α () = x true then (1 : ℝ) else 0) * (if α () = x false then 1 else 0)) =
+        ∑ b : Bool, (if b = x true then (1 : ℝ) else 0) * (if b = x false then 1 else 0) :=
+      Fintype.sum_equiv (Equiv.funUnique Unit Bool) _ _ fun _ => rfl
+    rw [hsum, Fintype.sum_bool]
+    cases hx0 : x false <;> cases hx1 : x true <;> norm_num
+  have hsumZ : (∑ x : Bool → Bool, eqBitNet.contraction x) = 2 := by
+    simp_rw [hcontr]
+    have he : (∑ x : Bool → Bool, if x false = x true then (1 : ℝ) else 0) =
+        ∑ p : Bool × Bool, if p.1 = p.2 then (1 : ℝ) else 0 :=
+      Fintype.sum_equiv (Equiv.boolArrowEquivProd Bool) _ _ fun x => by
+        cases hx0 : x false <;> cases hx1 : x true <;> simp [Equiv.boolArrowEquivProd, hx0, hx1]
+    rw [he, Fintype.sum_prod_type]
+    norm_num
+  have hZ : 0 < ∑ x : Bool → Bool, eqBitNet.contraction x := by linarith
+  have hcut : (eqBitNet.edgeCut {false}).ncard = 1 := by
+    have he : eqBitNet.edgeCut {false} = univ := by
+      ext e
+      simp [Multigraph.edgeCut, eqBitNet]
+    rw [he, Set.ncard_univ, Nat.card_eq_fintype_card]
+    simp
+  refine ⟨hnonneg, hZ,
+    by simpa [hcut] using eqBitNet.mutualInfo_contractionPMF_le {false} hnonneg hZ, ?_, ?_⟩
+  · rw [eqBitNet.contractionPMF_apply_toReal, eqBitNet.contractionMatrix_apply, hsumZ, hcontr]
+    change (if (if false ∈ eqBitNet.site ⁻¹' {false} then true else true) =
+        (if true ∈ eqBitNet.site ⁻¹' {false} then true else true) then (1 : ℝ) else 0) / 2 =
+        1 / 2
+    norm_num
+  · rw [eqBitNet.contractionPMF_apply_toReal, eqBitNet.contractionMatrix_apply, hsumZ, hcontr]
+    change (if (if false ∈ eqBitNet.site ⁻¹' {false} then true else false) =
+        (if true ∈ eqBitNet.site ⁻¹' {false} then true else false) then (1 : ℝ) else 0) / 2 = 0
+    simp [eqBitNet]
+
+end NonnegRankAndOpenBitNetworkInfo
+
+/-! ### 9. Single asymmetric ambiguous network separating feasibility, multiplicity, probability -/
+
+section ThreeViewDistinction
+
+private def asymAmbigNet : Network Bool Bool Bool (Fin 2) where
+  src _ := false
+  tgt _ := true
+  site i := some i
+  Constraint v x α :=
+    if v = false then (if x false then α 0 = true else α 0 = false ∧ α 1 = false)
+    else α 0 = x true
+  constraint_congr v x x' α α' hx hα h := by
+    cases v
+    · simp only [↓reduceIte] at h ⊢
+      rw [← hx false rfl, ← hα 0 (Or.inl rfl), ← hα 1 (Or.inl rfl)]
+      exact h
+    · simp only [Bool.true_eq_false, ↓reduceIte] at h ⊢
+      rw [← hα 0 (Or.inr rfl), ← hx true rfl]
+      exact h
+
+private lemma asymAmbigNet_edgeCut : asymAmbigNet.edgeCut {false} = univ := by
+  ext e
+  simp [Multigraph.edgeCut, asymAmbigNet]
+
+private lemma asymAmbigNet_accepted_iff (x : Bool → Bool) :
+    x ∈ asymAmbigNet.accepted ↔ x false = x true := by
+  constructor
+  · rintro ⟨α, hα⟩
+    have h0 := hα false
+    have h1 := hα true
+    simp only [asymAmbigNet, ↓reduceIte, Bool.true_eq_false] at h0 h1
+    cases hx : x false
+    · simp only [hx, Bool.false_eq_true, ↓reduceIte] at h0
+      exact h0.1.symm.trans h1
+    · simp only [hx, ↓reduceIte] at h0
+      exact h0.symm.trans h1
+  · intro h
+    refine ⟨fun _ => x false, fun v => ?_⟩
+    cases v
+    · cases hx : x false <;> simp [asymAmbigNet, hx]
+    · simp [asymAmbigNet, h]
+
+private lemma eqNet_accepted_iff (x : Bool → Bool) :
+    x ∈ eqNet.accepted ↔ x false = x true := by
+  constructor
+  · rintro ⟨α, hα⟩
+    exact (hα false).symm.trans (hα true)
+  · intro h
+    exact ⟨fun _ => x false, fun v => by cases v <;> simp [eqNet, h]⟩
+
+private lemma asymAmbigNet_ncard_eq (x : Bool → Bool) :
+    (asymAmbigNet.feasibleCutStates {false} x).ncard =
+      if x false = x true then (if x false then 2 else 1) else 0 := by
+  classical
+  have heq : (asymAmbigNet.feasibleCutStates {false} x).ncard =
+      (Finset.univ.filter fun α : Fin 2 → Bool => asymAmbigNet.Satisfies x α).card := by
+    let e : ↥(asymAmbigNet.edgeCut {false}) ≃ Fin 2 :=
+      { toFun := Subtype.val
+        invFun := fun i => ⟨i, asymAmbigNet_edgeCut ▸ trivial⟩
+        left_inv := fun _ => rfl
+        right_inv := fun _ => rfl }
+    rw [Set.ncard_eq_toFinset_card']
+    refine Finset.card_bij (fun s _ => fun i => s (e.symm i)) ?_
+      (fun s₁ _ s₂ _ h => funext fun i => congrFun h i.val) ?_
+    · intro s hs
+      rw [Set.mem_toFinset] at hs
+      rcases hs with ⟨α, hα, rfl⟩
+      simpa [e] using hα
+    · intro α hα
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hα
+      refine ⟨fun i => α i.val, ?_, rfl⟩
+      rw [Set.mem_toFinset]
+      exact ⟨α, hα, rfl⟩
+  rw [heq]
+  let e2 : (Fin 2 → Bool) ≃ Bool × Bool :=
+    { toFun := fun α => (α 0, α 1)
+      invFun := fun p i => if i = 0 then p.1 else p.2
+      left_inv := fun α => funext fun i => by fin_cases i <;> rfl
+      right_inv := fun _ => rfl }
+  have hcard :
+      (Finset.univ.filter fun α : Fin 2 → Bool => asymAmbigNet.Satisfies x α).card =
+        (Finset.univ.filter fun p : Bool × Bool =>
+          (if x false then p.1 = true else p.1 = false ∧ p.2 = false) ∧ p.1 = x true).card := by
+    refine Finset.card_equiv e2 fun α => ?_
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Network.Satisfies, Bool.forall_bool,
+      asymAmbigNet, ↓reduceIte, Bool.true_eq_false, e2, Equiv.coe_fn_mk]
+  rw [hcard]
+  cases hx0 : x false <;> cases hx1 : x true <;> decide
+
+private lemma eqNet_ncard_eq (x : Bool → Bool) :
+    (eqNet.feasibleCutStates {false} x).ncard = if x false = x true then 1 else 0 := by
+  have hsub := eqNet_unambiguous_pairAtlas.1
+  by_cases h : x false = x true
+  · obtain ⟨s, hs⟩ :=
+      (eqNet.nonempty_feasibleCutStates_iff {false} x).2 ((eqNet_accepted_iff x).2 h)
+    have hsing : eqNet.feasibleCutStates {false} x = {s} :=
+      Set.Subset.antisymm (fun t ht => hsub x ht hs) (Set.singleton_subset_iff.2 hs)
+    simp [h, hsing]
+  · have hemp : eqNet.feasibleCutStates {false} x = ∅ :=
+      Set.eq_empty_iff_forall_notMem.2 fun s hs =>
+        h ((eqNet_accepted_iff x).1 ((eqNet.nonempty_feasibleCutStates_iff {false} x).1 ⟨s, hs⟩))
+    simp [h, hemp]
+
+open Classical in
+private lemma glue_const_bool {V E : Type*} (N : Network Bool Bool V E) (L : Set V) (b : Bool) :
+    (Equiv.piEquivPiSubtypeProd (· ∈ N.readIn L) fun _ => Bool).symm
+      ((fun _ : ↥(N.readIn L) => b), (fun _ : ↥(N.readIn L)ᶜ => b)) = fun _ => b := by
+  funext i
+  simp [Equiv.piEquivPiSubtypeProd]
+
+private lemma asymAmbigNet_total_multiplicity :
+    (∑ x : Bool → Bool, ((asymAmbigNet.feasibleCutStates {false} x).ncard : ℝ)) = 3 := by
+  simp_rw [asymAmbigNet_ncard_eq]
+  have he : (∑ x : Bool → Bool,
+        ((if x false = x true then if x false then 2 else 1 else 0 : ℕ) : ℝ)) =
+      ∑ p : Bool × Bool, ((if p.1 = p.2 then if p.2 then 2 else 1 else 0 : ℕ) : ℝ) :=
+    Fintype.sum_equiv (Equiv.boolArrowEquivProd Bool) _ _ fun x => by
+      cases hx0 : x false <;> cases hx1 : x true <;> simp [Equiv.boolArrowEquivProd, hx0, hx1]
+  rw [he, Fintype.sum_prod_type]
+  norm_num
+
+private lemma eqNet_total_multiplicity :
+    (∑ x : Bool → Bool, ((eqNet.feasibleCutStates {false} x).ncard : ℝ)) = 2 := by
+  simp_rw [eqNet_ncard_eq]
+  have he : (∑ x : Bool → Bool, ((if x false = x true then 1 else 0 : ℕ) : ℝ)) =
+      ∑ p : Bool × Bool, ((if p.1 = p.2 then 1 else 0 : ℕ) : ℝ) :=
+    Fintype.sum_equiv (Equiv.boolArrowEquivProd Bool) _ _ fun x => by
+      cases hx0 : x false <;> cases hx1 : x true <;> simp [Equiv.boolArrowEquivProd, hx0, hx1]
+  rw [he, Fintype.sum_prod_type]
+  norm_num
+
+private lemma eqNet_mutualInfo_eq_one (hacc : eqNet.accepted.Nonempty) :
+    mutualInfo (eqNet.cutMultiplicityPMF {false} hacc) = 1 := by
+  classical
+  have hread : eqNet.readIn {false} = {false} := by
+    ext i
+    cases i <;> simp [Network.readIn, eqNet]
+  have h0 : false ∈ eqNet.readIn {false} := by simp [hread]
+  have h1 : true ∈ (eqNet.readIn {false})ᶜ := by simp [hread]
+  let fL : Bool → ↥(eqNet.readIn {false}) → Bool := fun b _ => b
+  let fR : Bool → ↥(eqNet.readIn {false})ᶜ → Bool := fun b _ => b
+  have hinjL : Function.Injective fL := fun _ _ h => congrFun h ⟨false, h0⟩
+  have hinjR : Function.Injective fR := fun _ _ h => congrFun h ⟨true, h1⟩
+  have hEq : eqNet.cutMultiplicityPMF {false} hacc =
+      (sepJoint (uniformOfFintype Bool) _root_.PMF.pure _root_.PMF.pure).map (Prod.map fL fR) := by
+    refine _root_.PMF.ext fun ⟨p, q⟩ => ?_
+    have hp : p = fL (p ⟨false, h0⟩) := funext fun ⟨i, hi⟩ => by
+      have hi0 : i = false := by simpa [hread] using hi
+      subst hi0
+      rfl
+    have hq : q = fR (q ⟨true, h1⟩) := funext fun ⟨i, hi⟩ => by
+      have hi1 : i = true := by
+        cases i
+        · exact False.elim (hi h0)
+        · rfl
+      subst hi1
+      rfl
+    rw [hp, hq, ← ENNReal.toReal_eq_toReal_iff' (_root_.PMF.apply_ne_top _ _)
+      (_root_.PMF.apply_ne_top _ _), eqNet.cutMultiplicityPMF_apply_toReal,
+      eqNet_total_multiplicity, Network.cutMultiplicityMatrix_apply, eqNet_ncard_eq]
+    conv_rhs =>
+      rw [show (fL (p ⟨false, h0⟩), fR (q ⟨true, h1⟩)) =
+        Prod.map fL fR (p ⟨false, h0⟩, q ⟨true, h1⟩) from rfl]
+    rw [map_apply_of_injective _ (hinjL.prodMap hinjR), sepJoint_apply_toReal]
+    have heq : (Equiv.piEquivPiSubtypeProd (· ∈ eqNet.readIn {false}) fun _ => Bool).symm
+        (fL (p ⟨false, h0⟩), fR (q ⟨true, h1⟩)) =
+        fun b => if b = false then p ⟨false, h0⟩ else q ⟨true, h1⟩ := by
+      funext i
+      cases i <;> simp [Equiv.piEquivPiSubtypeProd, hread, fL, fR]
+    rw [heq]
+    cases p ⟨false, h0⟩ <;> cases q ⟨true, h1⟩ <;>
+      simp [uniformOfFintype_apply, _root_.PMF.pure_apply]
+  rw [hEq, mutualInfo_map_prodMap _ hinjL hinjR]
+  exact uniform_shared_bit_attains_bottleneck.1
+
+open Classical in
+/-- **Three-view separation (feasibility vs. multiplicity vs. probability).**
+`asymAmbigNet` and `eqNet` share the exact same accepted language (`x false = x true`), yet:
+* **Feasibility:** both accept `(true, true)` and `(false, false)` identically;
+* **Multiplicity:** `asymAmbigNet` assigns multiplicity `2` to `(true, true)` and `1` to
+  `(false, false)` (total `3`), while `eqNet` assigns `1` to both (total `2`);
+* **Probability:** `asymAmbigNet.cutMultiplicityPMF` puts mass `2/3` vs. `1/3` (strictly
+  distinct from the uniform `1/2` vs. `1/2` distribution on `accepted`), while obeying the cut
+  MI bound `I ≤ 2`; in contrast, `eqNet.cutMultiplicityPMF` coincides with the uniform law on
+  `eqNet.accepted` and attains `I = 1`. -/
+private theorem asymAmbigNet_vs_eqNet_three_views :
+    asymAmbigNet.accepted = eqNet.accepted ∧
+    asymAmbigNet.cutMultiplicityMatrix ℝ {false} (fun _ => true) (fun _ => true) = 2 ∧
+    asymAmbigNet.cutMultiplicityMatrix ℝ {false} (fun _ => false) (fun _ => false) = 1 ∧
+    ∃ (haccA : asymAmbigNet.accepted.Nonempty) (haccE : eqNet.accepted.Nonempty),
+      (asymAmbigNet.cutMultiplicityPMF {false} haccA (fun _ => true, fun _ => true)).toReal =
+        2 / 3 ∧
+      (asymAmbigNet.cutMultiplicityPMF {false} haccA (fun _ => false, fun _ => false)).toReal =
+        1 / 3 ∧
+      asymAmbigNet.cutMultiplicityPMF {false} haccA ≠
+        (uniformOfFinset (Set.toFinite asymAmbigNet.accepted).toFinset
+          ((Set.Finite.toFinset_nonempty _).2 haccA)).map
+          (Equiv.piEquivPiSubtypeProd (· ∈ asymAmbigNet.readIn {false}) fun _ => Bool) ∧
+      mutualInfo (asymAmbigNet.cutMultiplicityPMF {false} haccA) ≤ 2 ∧
+      eqNet.cutMultiplicityPMF {false} haccE =
+        (uniformOfFinset (Set.toFinite eqNet.accepted).toFinset
+          ((Set.Finite.toFinset_nonempty _).2 haccE)).map
+          (Equiv.piEquivPiSubtypeProd (· ∈ eqNet.readIn {false}) fun _ => Bool) ∧
+      mutualInfo (eqNet.cutMultiplicityPMF {false} haccE) = 1 := by
+  have hacc_eq : asymAmbigNet.accepted = eqNet.accepted :=
+    Set.ext fun x => (asymAmbigNet_accepted_iff x).trans (eqNet_accepted_iff x).symm
+  have hmT : asymAmbigNet.cutMultiplicityMatrix ℝ {false} (fun _ => true) (fun _ => true) = 2 := by
+    rw [Network.cutMultiplicityMatrix_apply, glue_const_bool, asymAmbigNet_ncard_eq]
+    norm_num
+  have hmF :
+      asymAmbigNet.cutMultiplicityMatrix ℝ {false} (fun _ => false) (fun _ => false) = 1 := by
+    rw [Network.cutMultiplicityMatrix_apply, glue_const_bool, asymAmbigNet_ncard_eq]
+    norm_num
+  have haccA : asymAmbigNet.accepted.Nonempty :=
+    ⟨fun _ => true, (asymAmbigNet_accepted_iff _).2 rfl⟩
+  have haccE : eqNet.accepted.Nonempty := ⟨fun _ => true, (eqNet_accepted_iff _).2 rfl⟩
+  have hpT :
+      (asymAmbigNet.cutMultiplicityPMF {false} haccA (fun _ => true, fun _ => true)).toReal =
+        2 / 3 := by
+    rw [asymAmbigNet.cutMultiplicityPMF_apply_toReal, hmT, asymAmbigNet_total_multiplicity]
+  have hpF :
+      (asymAmbigNet.cutMultiplicityPMF {false} haccA (fun _ => false, fun _ => false)).toReal =
+        1 / 3 := by
+    rw [asymAmbigNet.cutMultiplicityPMF_apply_toReal, hmF, asymAmbigNet_total_multiplicity]
+  have hneq : asymAmbigNet.cutMultiplicityPMF {false} haccA ≠
+      (uniformOfFinset (Set.toFinite asymAmbigNet.accepted).toFinset
+        ((Set.Finite.toFinset_nonempty _).2 haccA)).map
+        (Equiv.piEquivPiSubtypeProd (· ∈ asymAmbigNet.readIn {false}) fun _ => Bool) := by
+    intro h
+    have hval := congrArg (fun μ => (μ (fun _ => true, fun _ => true)).toReal) h
+    rw [hpT] at hval
+    set e := Equiv.piEquivPiSubtypeProd (· ∈ asymAmbigNet.readIn {false}) fun _ => Bool
+    have hcard : (Set.toFinite asymAmbigNet.accepted).toFinset.card = 2 := by
+      have hs : (Set.toFinite asymAmbigNet.accepted).toFinset =
+          {fun _ => false, fun _ => true} := by
+        ext x
+        simp only [Set.Finite.mem_toFinset, asymAmbigNet_accepted_iff, Finset.mem_insert,
+          Finset.mem_singleton, funext_iff, Bool.forall_bool]
+        cases x false <;> cases x true <;> decide
+      rw [hs, Finset.card_pair]
+      intro heq
+      have := congrFun heq false
+      simp at this
+    have hunif :
+        (((uniformOfFinset (Set.toFinite asymAmbigNet.accepted).toFinset
+          ((Set.Finite.toFinset_nonempty _).2 haccA)).map e)
+          (fun _ => true, fun _ => true)).toReal = 1 / 2 := by
+      change (((uniformOfFinset (Set.toFinite asymAmbigNet.accepted).toFinset
+          ((Set.Finite.toFinset_nonempty _).2 haccA)).map e) (e (fun _ => true))).toReal = 1 / 2
+      rw [map_apply_of_injective _ e.injective, uniformOfFinset_apply]
+      have hmem : (fun _ : Bool => true) ∈ (Set.toFinite asymAmbigNet.accepted).toFinset := by
+        simp [asymAmbigNet_accepted_iff]
+      rw [ite_eq_left hmem, ENNReal.toReal_inv, ENNReal.toReal_natCast, hcard]
+      norm_num
+    have hcontra : (2 / 3 : ℝ) = 1 / 2 := hval.trans hunif
+    norm_num at hcontra
+  have hcutA : (asymAmbigNet.edgeCut {false}).ncard = 2 := by
+    rw [asymAmbigNet_edgeCut, Set.ncard_univ, Nat.card_eq_fintype_card]
+    simp
+  have hmiA : mutualInfo (asymAmbigNet.cutMultiplicityPMF {false} haccA) ≤ 2 := by
+    simpa [hcutA, Real.logb_self_eq_one] using
+      asymAmbigNet.mutualInfo_cutMultiplicityPMF_le {false} haccA
+  exact ⟨hacc_eq, hmT, hmF, haccA, haccE, hpT, hpF, hneq, hmiA,
+    eqNet.cutMultiplicityPMF_eq_uniformOfFinset_accepted_of_subsingleton {false} haccE
+      eqNet_unambiguous_pairAtlas.1,
+    eqNet_mutualInfo_eq_one haccE⟩
+
+end ThreeViewDistinction
 
 end CslibFrontierTests.SeparatorFactorBounds
