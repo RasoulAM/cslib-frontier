@@ -7,12 +7,10 @@ Authors: Karn Seth
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
-import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.ExecCut
-import CslibFrontier.Crypto.Protocols.UC.Constructions.DualModeCRS.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.DualModeCRS.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
@@ -1756,3 +1754,836 @@ example :
     rw [show F.order (d 2) = 11 from rfl, Nat.cast_ofNat]
 
 end CslibFrontierTests.Crypto.UCCRSCommitmentExecCut
+
+/-!
+## Execution-capped mode-switching tests (`DualModeCRS.ExecCut`, `#10521`)
+
+External strict-`module` checks (ordinary imports only, zero new public declarations) exercising
+all 25 public declarations of `CslibFrontier.Crypto.Protocols.UC.Constructions.DualModeCRS.ExecCut`
+across static corruption sets `C : Finset (Fin n)`:
+
+1. Port and profile definitional equalities (`dualModeCRSExecCutSource` vs `HasPolyRequestCost`,
+   both `ExecCutTarget`s vs `Computational.Profile.execCut`) and target-admission equivalence with
+   `dualModeCRSSource` under `PolynomiallyBounded` element-length bounds.
+2. Pointwise `RepliesFitOn` at `dualModeCRSReplyCap` for arbitrary schedules (no growth or
+   computability assumption), plus a negative witness showing neither mode is globally
+   `Machine.IsReplyBounded` on unreachable states.
+3. Positive scaling `(κ, z)` environments (`pollEnv` scaling query count on
+   `dualModeCRSRoutedNetPort n` and `scaleBitsEnv` scaling request length on `bitsPort`), each
+   proved unbounded in `κ` alone and in `z.length` alone, with unconditional (no DDH) caps and
+   closed strict-PPT output laws over `UCCRS.constD23`.
+4. Classical-selector (`P : ℕ → Prop` switching between distinct Schnorr groups of orders `11` and
+   `5`) and arbitrary `PolynomiallyBounded`-only schedule tests, including a classical non-PPT
+   1-query environment for `execCap_*_of_cost`, all 8 `PolynomiallyBounded`-only bidirectional
+   emulation endpoints (with growing sampler `κ ↦ pure (encUnary κ)`), and bidirectional
+   `Computational.BoundedEmulation` for polynomial-time computable schedules.
+5. Non-steady strict-PPT adversary `burstAdv` violating both `AdversaryRequestCostBounded` and
+   `SteadyAdversaryAdmissible`, yet eligible in `dualModeCRSExecCutSource` and covered by both
+   `execCap_*_of_cost` and both closed strict-PPT output laws on `scaleBitsEnv 2`.
+6. Echo-doubling separation (`#10521`): `dualModeCRSTarget` admits `doubleAdv` with `echoEnv`,
+   whereas both `ExecCutTarget`s, `dualModeCRSSource`, and `dualModeCRSExecCutSource` reject it;
+   meanwhile `constAdv` with `echoEnv` separates `dualModeCRSSource` (and both targets) from
+   `dualModeCRSExecCutSource`, and `doubleAdv` with `scaleBitsEnv 2` is admitted everywhere.
+7. Constant-group (`UCCRS.d23`) negative separation via `dualModeZeroEnv` refuting hardened
+   `Witness`, `EmulatesOn` (from both `dualModeCRSSource` and `dualModeCRSExecCutSource`),
+   `BoundedEmulation`, and `ConcreteEmulates` below `1 / 20` at `κ ≥ 7`.
+-/
+
+namespace CslibFrontierTests.Crypto.UCDualModeCRSExecCut
+
+open Cslib Cslib.Probability Cslib.Probability.ControlTime Cslib.Crypto Cslib.Crypto.Protocols
+  Cslib.Crypto.Protocols.UC Turing.MultiTapeTM
+open scoped NNReal
+
+private abbrev NetQ (n : ℕ) : Type := RoutedNetQ n Unit Unit
+private abbrev NetR : Type := RoutedNetR CRSTriple CRSTriple
+private abbrev PartyP (n : ℕ) [NeZero n] : WordPort (Fin n × Unit) (Option CRSTriple) :=
+  crsPartyPort n crsTripleDecoder
+private abbrev BackP : WordPort Unit CRSTriple := crsBackPort crsTripleDecoder
+private abbrev bitsP : WordPort (List Bool) (List Bool) := UCCRSCommitmentExecCut.bitsPort
+private abbrev RoutedEnv (n : ℕ) : Type := Environment n Unit CRSTriple (NetQ n) NetR
+private abbrev BitsEnv (n : ℕ) : Type := Environment n Unit CRSTriple (List Bool) (List Bool)
+private abbrev CRSAdv (n : ℕ) (AdvQ AdvR : Type) : Type 1 :=
+  ExecAdversary n Unit CRSTriple Unit CRSTriple AdvQ AdvR
+private abbrev routedI (n : ℕ) [NeZero n] :
+    WordInterface (execSpec n Unit CRSTriple (NetQ n) NetR) :=
+  WordInterface.exec (PartyP n) (dualModeCRSRoutedNetPort n)
+private abbrev bitsI (n : ℕ) [NeZero n] :
+    WordInterface (execSpec n Unit CRSTriple (List Bool) (List Bool)) :=
+  WordInterface.exec (PartyP n) bitsP
+
+/-! ### Layout, pointwise `RepliesFitOn`, and non-global reply-bound check -/
+
+/-- Definitional layout checks and equivalence of both `ExecCutTarget`s with `dualModeCRSSource`
+under `PolynomiallyBounded` element-length bounds. -/
+example (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ))
+    (n : ℕ) [NeZero n] {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR)
+    (A : CRSAdv n AdvQ AdvR) (C : Finset (Fin n))
+    (Z : Environment n Unit CRSTriple AdvQ AdvR) :
+    WordPort.sum (PartyP n) BackP = dualModeCRSRoutedNetPort n ∧
+      ((dualModeCRSExecCutSource n control).tester A C Z ↔
+        HasPolyRequestCost (PartyP n) control Z) ∧
+      dualModeDDHCRSExecCutTarget F d n control =
+        Computational.Profile.execCut (PartyP n) BackP control (dualModeDDHCRSProtocol F d n) ∧
+      dualModeMessyCRSExecCutTarget F d n control =
+        Computational.Profile.execCut (PartyP n) BackP control (dualModeMessyCRSProtocol F d n) ∧
+      ((dualModeDDHCRSExecCutTarget F d n control).Tests (PartyP n) control A C Z ↔
+        (dualModeCRSSource n control).Tests (PartyP n) control A C Z) ∧
+      ((dualModeMessyCRSExecCutTarget F d n control).Tests (PartyP n) control A C Z ↔
+        (dualModeCRSSource n control).Tests (PartyP n) control A C Z) := by
+  refine ⟨rfl, Iff.rfl, rfl, rfl, ?_, ?_⟩
+  · simp only [dualModeDDHCRSExecCutTarget, Computational.Profile.tests_execCut_iff,
+      execCap_dualModeDDHCRSProtocol_iff F hB control A C Z, dualModeCRSSource,
+      Computational.Profile.tests_withAdversaryCap_iff, Computational.Profile.tests_all_iff]
+    rfl
+  · simp only [dualModeMessyCRSExecCutTarget, Computational.Profile.tests_execCut_iff,
+      execCap_dualModeMessyCRSProtocol_iff F hB control A C Z, dualModeCRSSource,
+      Computational.Profile.tests_withAdversaryCap_iff, Computational.Profile.tests_all_iff]
+    rfl
+
+/-- Pointwise `RepliesFitOn` holds at `dualModeCRSReplyCap F (d κ)` for arbitrary schedules `d`
+(no growth or computability hypothesis), and neither mode is globally `Machine.IsReplyBounded`
+because unreachable `fcrs` states can store arbitrarily long `CRSTriple` words. -/
+example (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (n : ℕ) [NeZero n] (κ b : ℕ)
+    (C : Finset (Fin n))
+    (prog : ProbOracleComp (protocolSpec n Unit CRSTriple (NetQ n) NetR) Bool) :
+    (∃ crs, RepliesFitOn (corruptRouter C (dualModeDDHCRSProtocol F d n κ C)) WordInterface.empty
+        (WordInterface.protocol (PartyP n) (dualModeCRSRoutedNetPort n))
+        b (dualModeCRSReplyCap F (d κ)) (fun _ _ => PMF.pure ([], ())) prog crs ()) ∧
+      (∃ crs, RepliesFitOn (corruptRouter C (dualModeMessyCRSProtocol F d n κ C))
+        WordInterface.empty
+        (WordInterface.protocol (PartyP n) (dualModeCRSRoutedNetPort n))
+        b (dualModeCRSReplyCap F (d κ)) (fun _ _ => PMF.pure ([], ())) prog crs ()) ∧
+      ¬ Machine.IsReplyBounded (dualModeDDHCRSProtocol F d n) WordInterface.empty
+        (WordInterface.protocol (PartyP n) BackP) ∧
+      ¬ Machine.IsReplyBounded (dualModeMessyCRSProtocol F d n) WordInterface.empty
+        (WordInterface.protocol (PartyP n) BackP) := by
+  have hnot (sample : ℕ → ProbComp CRSTriple) :
+      ¬ Machine.IsReplyBounded (fcrs n sample).toProtocol WordInterface.empty
+        (WordInterface.protocol (PartyP n) BackP) := by
+    rintro ⟨bound, _, hbd⟩
+    let p : PPTParam n := ⟨0, 0, ∅⟩
+    let big : CRSTriple := ⟨[], [], List.replicate (bound p + 1) false⟩
+    have hmem : (big, big) ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty
+        p.replyBound ((((fcrs n sample).toProtocol p.secParam p.corrupted).handle
+          (.inr ())).run big)) := by
+      change (big, big) ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty 0
+        (pure (big, big)))
+      rw [ProbOracleComp.lowerWith_pure]
+      simp only [OracleComp.support, OracleComp.supportWith_pure, Set.mem_singleton_iff]
+    have hle : (encCRSTriple big).length ≤ bound p := hbd p (.inr ()) big (big, big) hmem
+    simp only [big, length_encCRSTriple, List.length_nil, List.length_replicate] at hle
+    omega
+  obtain ⟨cD, hcD⟩ :=
+    (corruptRouter C (dualModeDDHCRSProtocol F d n κ C)).init.eval.support_nonempty
+  obtain ⟨cM, hcM⟩ :=
+    (corruptRouter C (dualModeMessyCRSProtocol F d n κ C)).init.eval.support_nonempty
+  exact ⟨⟨cD, dualModeDDHCRSProtocol_repliesFitOn F d κ C b _ prog hcD ()⟩,
+    ⟨cM, dualModeMessyCRSProtocol_repliesFitOn F d κ C b _ prog hcM ()⟩,
+    hnot _, hnot _⟩
+
+/-! ### Shared iteration-cost bound and positive scaling `(κ, z)` environments -/
+
+private theorem le_of_isCostBounded_repeatQuery {ι : Type} {spec : ι → Type}
+    (cost : ι → ℕ) (q : ι) (r : spec q) (hq : 1 ≤ cost q) :
+    ∀ (k B : ℕ),
+      OracleComp.IsCostBounded (Sum.elim (fun _ => 0) cost)
+        (OracleComp.iterate k
+          (fun _ : Unit => ProbOracleComp.query (spec := spec) q >>= fun _ => pure ()) ()) B →
+      k ≤ B
+  | 0, _, _ => Nat.zero_le _
+  | k + 1, B, h => by
+    rw [OracleComp.iterate_succ_bind] at h
+    simp only [bind_assoc, pure_bind] at h
+    obtain ⟨h1, h2⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+    have hc : cost q ≤ B := h1
+    have ih := le_of_isCostBounded_repeatQuery cost q r hq k (B - cost q) (h2 r)
+    omega
+
+private theorem lowerWith_map_iterate {ι α β : Type} {E : ι → Type} (I : WordInterface E)
+    (b k : ℕ) (f : α → β) (step : α → ProbOracleComp E α) (a : α) :
+    f <$> OracleComp.iterate k (fun x => ProbOracleComp.lowerWith I b (step x)) a =
+      ProbOracleComp.lowerWith I b (f <$> OracleComp.iterate k step a) := by
+  rw [ProbOracleComp.lowerWith_map]
+  congr 1
+  induction k generalizing a with
+  | zero => rfl
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, OracleComp.iterate_succ_bind, ProbOracleComp.lowerWith_bind]
+    exact congrArg _ (funext ih)
+
+private def pollEnv (n : ℕ) [NeZero n] : RoutedEnv n := fun κ z =>
+  (fun _ => true) <$> OracleComp.iterate (κ + z.length + 1)
+    (fun _ : Unit => ProbOracleComp.query (.inl (0, ())) >>= fun _ => pure ()) ()
+
+private theorem pollEnv_isPPT (n : ℕ) [NeZero n] :
+    (pollEnv n).IsPPT (PartyP n) (dualModeCRSRoutedNetPort n) := by
+  let I := routedI n
+  have hlim : ComputableInPolyTime (fun p : EnvParam × Unit => p.1.replyBound)
+      (encProd encEnvParam encUnit) encUnary := by realize_ppt
+  have hstep : IsOraclePPTOn (encProd encEnvParam encUnit) encUnit fun p : EnvParam × Unit =>
+      ProbOracleComp.lowerWith I p.1.replyBound
+        (ProbOracleComp.query (spec := execSpec n Unit CRSTriple (NetQ n) NetR)
+          (.inl (0, ())) >>= fun _ => pure ()) :=
+    I.isOraclePPTOn_lowerWith_queryIgnore (fun _ => .inl (0, ()))
+      (.const (Sum.inl () : I.Channel)) (.const (I.request (.inl (0, ())))) hlim
+      (I.isOraclePPTOn_lowerWith_pure (.const ()))
+  have hloop : IsOraclePPTOn encEnvParam encUnit fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + e.aux.length + 1)
+        (fun _ : Unit => ProbOracleComp.lowerWith I e.replyBound
+          (ProbOracleComp.query (spec := execSpec n Unit CRSTriple (NetQ n) NetR)
+            (.inl (0, ())) >>= fun _ => pure ())) () :=
+    IsOraclePPTOn.iterateWith_of_bounded_growth (by realize_ppt) (.const ()) hstep
+      (PolyBounded.const 0) fun _ _ _ _ => Nat.le_add_right _ _
+  exact (hloop.map (.const true)).of_eq fun e =>
+    lowerWith_map_iterate I e.replyBound (e.secParam + e.aux.length + 1) (fun _ => true) _ ()
+
+private theorem pollEnv_cost (n : ℕ) [NeZero n] :
+    HasPolyRequestCost (PartyP n) (dualModeCRSRoutedNetPort n) (pollEnv n) := by
+  let c0 := ((routedI n).request (.inl (0, ()))).length + 1
+  have hiter (k : ℕ) :
+      OracleComp.IsCostBounded (routedI n).requestCost
+        (OracleComp.iterate k (fun _ : Unit =>
+          ProbOracleComp.query (spec := execSpec n Unit CRSTriple (NetQ n) NetR)
+            (.inl (0, ())) >>= fun _ => pure ()) ()) (k * c0) := by
+    induction k with
+    | zero => exact .pure () (0 * c0)
+    | succ k ih =>
+      rw [OracleComp.iterate_succ_bind]
+      have hq : OracleComp.IsCostBounded (routedI n).requestCost
+          (ProbOracleComp.query (spec := execSpec n Unit CRSTriple (NetQ n) NetR)
+            (.inl (0, ())) >>= fun _ => pure ()) c0 :=
+        (OracleComp.IsCostBounded.query (cost := (routedI n).requestCost)
+          (Sum.inr (Sum.inl (0, ())))).bind fun _ => .pure () 0
+      exact (hq.bind fun _ => ih).mono (by
+        rw [Nat.succ_mul]
+        omega)
+  refine ⟨fun p => (p.1 + p.2.length + 1) * c0, by realize_ppt, fun κ z => ?_⟩
+  exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (hiter (κ + z.length + 1))
+
+private def scaleBitsEnv (n : ℕ) [NeZero n] : BitsEnv n := fun κ z =>
+  ProbOracleComp.query (.inl (0, ())) >>= fun _ =>
+    ProbOracleComp.query (.inr (encUnary κ ++ z)) >>= fun _ => pure true
+
+private theorem scaleBitsEnv_tests (n : ℕ) [NeZero n] (A : CRSAdv n (List Bool) (List Bool))
+    (C : Finset (Fin n)) :
+    (dualModeCRSExecCutSource n bitsP).Tests (PartyP n) bitsP A C (scaleBitsEnv n) := by
+  let I := bitsI n
+  have hκ : ComputableInPolyTime (fun e : EnvParam => encUnary e.secParam) encEnvParam encBits :=
+    (show ComputableInPolyTime EnvParam.secParam encEnvParam encUnary by realize_ppt).encoding_comp
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have h2 := I.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  have hreq : ComputableInPolyTime (fun e : EnvParam => encUnary e.secParam ++ e.aux)
+      encEnvParam encBits := by realize_ppt
+  have h1 := I.isOraclePPTOn_lowerWith_queryIgnore (fun e : EnvParam => .inr (encUnary e.secParam ++
+      e.aux)) (.const (Sum.inr () : I.Channel)) hreq hlim h2
+  have hppt := I.isOraclePPTOn_lowerWith_queryIgnore (fun _ : EnvParam => .inl (0, ()))
+    (.const (Sum.inl () : I.Channel)) (.const (I.request (.inl (0, ())))) hlim h1
+  let c0 := (I.request (.inl (0, ()))).length + 1
+  refine ⟨hppt, fun p => c0 + (p.1 + p.2.length + 1), by realize_ppt, fun κ z => ?_⟩
+  refine (OracleComp.IsCostBounded.query (cost := I.requestCost)
+    (Sum.inr (Sum.inl (0, ())))).bind fun _ => ?_
+  refine ((OracleComp.IsCostBounded.query (cost := I.requestCost)
+    (Sum.inr (Sum.inr (encUnary κ ++ z)))).bind fun _ => .pure true 0).mono ?_
+  change (encUnary κ ++ z).length + 1 + 0 ≤ κ + z.length + 1
+  simp only [List.length_append, encUnary_apply, List.length_replicate, add_zero, le_refl]
+
+/-- Non-vacuity: neither `pollEnv` nor `scaleBitsEnv` has a constant request-cost bound in either
+`κ` (at `z = []`) or `z.length` (at `κ = 0`). -/
+example (n : ℕ) [NeZero n] (B : ℕ) :
+    ¬ OracleComp.IsCostBounded (routedI n).requestCost (pollEnv n B []) B ∧
+      ¬ OracleComp.IsCostBounded (routedI n).requestCost (pollEnv n 0 (List.replicate B true)) B ∧
+      ¬ OracleComp.IsCostBounded (bitsI n).requestCost (scaleBitsEnv n B []) B ∧
+      ¬ OracleComp.IsCostBounded (bitsI n).requestCost
+        (scaleBitsEnv n 0 (List.replicate B true)) B := by
+  have hp (κ : ℕ) (z : List Bool)
+      (h : OracleComp.IsCostBounded (routedI n).requestCost (pollEnv n κ z) B) :
+      κ + z.length + 1 ≤ B :=
+    le_of_isCostBounded_repeatQuery (fun q => ((routedI n).request q).length + 1)
+      (.inl (0, ())) none (Nat.succ_pos _) _ B
+      ((OracleComp.isCostBounded_map_iff _ _ _).mp h)
+  have hs (κ : ℕ) (z : List Bool)
+      (h : OracleComp.IsCostBounded (bitsI n).requestCost (scaleBitsEnv n κ z) B) :
+      κ + z.length + 1 ≤ B := by
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h).2 none).mono (Nat.sub_le _ _)
+    have h2 : (encUnary κ ++ z).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    simpa only [List.length_append, encUnary_apply, List.length_replicate] using h2
+  refine ⟨fun h => by
+      have := hp _ _ h
+      omega,
+    fun h => by
+      have := hp _ _ h
+      rw [List.length_replicate] at this
+      omega,
+    fun h => by
+      have := hs _ _ h
+      omega,
+    fun h => by
+      have := hs _ _ h
+      rw [List.length_replicate] at this
+      omega⟩
+
+/-! ### Unconditional caps, closed output laws, and classical-selector schedules -/
+
+/-- Unconditional (no DDH) caps and closed strict-PPT output laws over `UCCRS.constD23` for every
+`n ≥ 1` and every static corruption set `C : Finset (Fin n)`, including arbitrary unbounded `A`,
+`Z`, and `Z0` (against `dummyAdversary`). -/
+example (n : ℕ) [NeZero n] (C : Finset (Fin n)) {AdvQ AdvR : Type}
+    (A : CRSAdv n AdvQ AdvR) (Z : Environment n Unit CRSTriple AdvQ AdvR) (Z0 : RoutedEnv n) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let D := dummyAdversary n (NetQ n) NetR
+    Computational.ProtocolCap (PartyP n) BackP (dualModeDDHCRSProtocol F d n) A C Z ∧
+      Computational.ProtocolCap (PartyP n) BackP (dualModeMessyCRSProtocol F d n) A C Z ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeDDHCRSProtocol F d n) D C Z0 ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeMessyCRSProtocol F d n) D C Z0 ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeDDHCRSProtocol F d n) D C (pollEnv n) ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeMessyCRSProtocol F d n) D C (pollEnv n) ∧
+      IsPPT encBool (exec (dualModeDDHCRSProtocol F d n) D C (pollEnv n)) ∧
+      IsPPT encBool (exec (dualModeMessyCRSProtocol F d n) D C (pollEnv n)) := by
+  intro F d D
+  have hd := UCCRSCommitmentExecCut.computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F hd
+  have hD := dualModeCRSExecCutSource_eligible_dummy n
+  have hZ := dualModeCRSSource_tests_of_execCutSource n (dualModeCRSRoutedNetPort n) hD.1 C
+    ⟨pollEnv_isPPT n, pollEnv_cost n⟩
+  have hcapD : Computational.AdversaryCap (PartyP n) (dualModeCRSRoutedNetPort n)
+      (dualModeCRSRoutedNetPort n) D C Z0 :=
+    Computational.ReplyCap.of_global Z0 C <| by
+      simpa only [D, dummyAdversary, liftAdversary, Machine.liftRight_id] using
+        Machine.isReplyBounded_id (n := n) (routedI n)
+  exact ⟨protocolCap_dualModeDDHCRSProtocol F hB A C Z,
+    protocolCap_dualModeMessyCRSProtocol F hB A C Z,
+    (execCap_dualModeDDHCRSProtocol_iff F hB _ D C Z0).mpr hcapD,
+    (execCap_dualModeMessyCRSProtocol_iff F hB _ D C Z0).mpr hcapD,
+    execCap_dualModeDDHCRSProtocol_of_cost F hB _ hD.1 C (pollEnv_cost n),
+    execCap_dualModeMessyCRSProtocol_of_cost F hB _ hD.1 C (pollEnv_cost n),
+    isPPT_exec_dualModeDDHCRS_execCut F hd _ hD.1 C hZ,
+    isPPT_exec_dualModeMessyCRS_execCut F hd _ hD.1 C hZ⟩
+
+private def d11 : schnorrGroups.Desc :=
+  ⟨11, 5, 4, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+
+private noncomputable def dClassical (P : ℕ → Prop) (κ : ℕ) : schnorrGroups.Desc :=
+  @ite _ (P κ) (Classical.propDecidable _) UCCRS.d23 d11
+
+/-- Classical-selector and `PolynomiallyBounded`-only schedule check: all six `ProtocolCap` /
+`ExecCap` theorems apply to `dClassical P` (switching between distinct Schnorr groups of orders `11`
+and `5` along an arbitrary, not assumed computable `P : ℕ → Prop`) and to a classical 1-query
+environment with no `Environment.IsPPT` assumption, as well as to any `PolynomiallyBounded`-only
+`(F, d)`. -/
+example (P : ℕ → Prop) (n : ℕ) [NeZero n] (C : Finset (Fin n))
+    (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ)) (Z0 : RoutedEnv n) :
+    let D := dummyAdversary n (NetQ n) NetR
+    let Zcls : RoutedEnv n := fun κ _ =>
+      ProbOracleComp.query (.inl (0, ())) >>= fun _ =>
+        pure (@decide (P κ) (Classical.propDecidable _))
+    d11 ≠ UCCRS.d23 ∧
+      Computational.ProtocolCap (PartyP n) BackP
+        (dualModeDDHCRSProtocol schnorrGroups (dClassical P) n) D C Z0 ∧
+      Computational.ProtocolCap (PartyP n) BackP
+        (dualModeMessyCRSProtocol schnorrGroups (dClassical P) n) D C Z0 ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeDDHCRSProtocol schnorrGroups (dClassical P) n) D C Zcls ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeMessyCRSProtocol schnorrGroups (dClassical P) n) D C Zcls ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeDDHCRSProtocol F d n) D C Zcls ∧
+      Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+        (dualModeMessyCRSProtocol F d n) D C Zcls ∧
+      (Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+          (dualModeDDHCRSProtocol F d n) D C Z0 ↔
+        Computational.AdversaryCap (PartyP n) (dualModeCRSRoutedNetPort n)
+          (dualModeCRSRoutedNetPort n) D C Z0) ∧
+      (Computational.ExecCap (PartyP n) BackP (dualModeCRSRoutedNetPort n)
+          (dualModeMessyCRSProtocol F d n) D C Z0 ↔
+        Computational.AdversaryCap (PartyP n) (dualModeCRSRoutedNetPort n)
+          (dualModeCRSRoutedNetPort n) D C Z0) := by
+  intro D Zcls
+  have hSel : PolynomiallyBounded fun κ => schnorrGroups.elemLenBound (dClassical P κ) :=
+    PolynomiallyBounded.of_forall_le
+      (max (schnorrGroups.elemLenBound UCCRS.d23) (schnorrGroups.elemLenBound d11)) 0 fun κ => by
+        dsimp only [dClassical]
+        rw [pow_zero, mul_one]
+        split_ifs
+        · exact le_max_left _ _
+        · exact le_max_right _ _
+  have hD := (dualModeCRSExecCutSource_eligible_dummy n).1
+  have hcls : HasPolyRequestCost (PartyP n) (dualModeCRSRoutedNetPort n) Zcls :=
+    ⟨fun _ => ((routedI n).request (.inl (0, ()))).length + 1, .const _, fun _ _ =>
+      (OracleComp.IsCostBounded.query (cost := (routedI n).requestCost)
+        (Sum.inr (Sum.inl (0, ())))).bind fun _ => .pure _ 0⟩
+  exact ⟨fun h => absurd (show (5 : ℕ) = 11 from congrArg schnorrGroups.order h) (by decide),
+    protocolCap_dualModeDDHCRSProtocol schnorrGroups hSel D C Z0,
+    protocolCap_dualModeMessyCRSProtocol schnorrGroups hSel D C Z0,
+    execCap_dualModeDDHCRSProtocol_of_cost schnorrGroups hSel _ hD C hcls,
+    execCap_dualModeMessyCRSProtocol_of_cost schnorrGroups hSel _ hD C hcls,
+    execCap_dualModeDDHCRSProtocol_of_cost F hB _ hD C hcls,
+    execCap_dualModeMessyCRSProtocol_of_cost F hB _ hD C hcls,
+    execCap_dualModeDDHCRSProtocol_iff F hB _ D C Z0,
+    execCap_dualModeMessyCRSProtocol_iff F hB _ D C Z0⟩
+
+/-! ### Bidirectional DDH, `WithinDDHControl`, and `BoundedEmulation` endpoints -/
+
+/-- Bidirectional `F.DDH`-conditional `Witness` and `EmulatesOn` (from `dualModeCRSSource`) work
+with only `PolynomiallyBounded` on `elemLenBound` (no `ComputableInPolyTime d`), exercised on
+`pollEnv n` with the growing auxiliary sampler `κ ↦ pure (encUnary κ)`. -/
+example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ))
+    (hDDH : F.DDH (fun k => PMF.pure (d k))) (n : ℕ) [NeZero n] (C : Finset (Fin n)) :
+    let D := dummyAdversary n (RoutedNetQ n Unit Unit) (RoutedNetR CRSTriple CRSTriple)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (dualModeDDHCRSProtocol F d n) D C (pollEnv n)) draw κ)
+        (Computational.sampled (exec (dualModeMessyCRSProtocol F d n) D C (pollEnv n)) draw κ)) ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (dualModeMessyCRSProtocol F d n) D C (pollEnv n)) draw κ)
+        (Computational.sampled (exec (dualModeDDHCRSProtocol F d n) D C (pollEnv n)) draw κ)) ∧
+      (dualModeMessyCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) D C (pollEnv n) ∧
+      (dualModeDDHCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) D C (pollEnv n) ∧
+      (∃ S, (dualModeMessyCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) S C (pollEnv n)) ∧
+      (∃ S, (dualModeDDHCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) S C (pollEnv n)) := by
+  intro D draw
+  have hD := dualModeCRSSource_eligible_dummy n
+  have hZ := dualModeCRSSource_tests_dummy n C (pollEnv_isPPT n)
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq (f := encUnary) (encIn := encUnary) (encOut := encBits)
+      fun _ => rfl).isPPTOn
+  have w1 := dualModeCRS_execCut_witness_of_ddh F hB (dualModeCRSRoutedNetPort n) hDDH hD.1
+  have w2 :=
+    dualModeMessy_execCut_witness_dualModeDDH_of_ddh F hB (dualModeCRSRoutedNetPort n) hDDH hD.1
+  have hc1 := w1.close C (pollEnv n) hZ draw hdraw
+  have hc2 := w2.close C (pollEnv n) hZ draw hdraw
+  obtain ⟨S1, e1⟩ :=
+    dualModeCRS_emulatesOn_execCut_of_ddh F hB (dualModeCRSRoutedNetPort n) hDDH D hD
+  obtain ⟨S2, e2⟩ :=
+    dualModeMessy_emulatesOn_dualModeDDH_execCut_of_ddh F hB (dualModeCRSRoutedNetPort n) hDDH D hD
+  dsimp only [D]
+  exact ⟨hc1, hc2, w1.carry C (pollEnv n) hZ, w2.carry C (pollEnv n) hZ,
+    ⟨S1, e1.carry C (pollEnv n) hZ⟩, ⟨S2, e2.carry C (pollEnv n) hZ⟩⟩
+
+/-- Bidirectional `F.DDH`-conditional `EmulatesOn` from the adversary-independent
+`dualModeCRSExecCutSource` (under `PolynomiallyBounded` only, no `ComputableInPolyTime d`),
+exercised on both `dummyAdversary` with `pollEnv n` and `doubleAdv` with `scaleBitsEnv 2`. -/
+example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ))
+    (hDDH : F.DDH (fun k => PMF.pure (d k))) (n : ℕ) [NeZero n] (C : Finset (Fin n))
+    (C2 : Finset (Fin 2)) :
+    (∃ S, (dualModeMessyCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) S C (pollEnv n)) ∧
+      (∃ S, (dualModeDDHCRSExecCutTarget F d n (dualModeCRSRoutedNetPort n)).Tests
+        (PartyP n) (dualModeCRSRoutedNetPort n) S C (pollEnv n)) ∧
+      (∃ S, (dualModeMessyCRSExecCutTarget F d 2 bitsP).Tests
+        (PartyP 2) bitsP S C2 (scaleBitsEnv 2) ∧
+        Computational.Close
+          (exec (dualModeDDHCRSProtocol F d 2)
+            (UCCRSCommitmentExecCut.doubleAdv (NetQ 2) NetR) C2 (scaleBitsEnv 2))
+          (exec (dualModeMessyCRSProtocol F d 2) S C2 (scaleBitsEnv 2))) := by
+  have hD := dualModeCRSExecCutSource_eligible_dummy n
+  have hcut : (dualModeCRSExecCutSource n (dualModeCRSRoutedNetPort n)).Tests
+      (PartyP n) (dualModeCRSRoutedNetPort n) (dummyAdversary n (NetQ n) NetR) C (pollEnv n) :=
+    ⟨pollEnv_isPPT n, pollEnv_cost n⟩
+  obtain ⟨S1, e1⟩ :=
+    dualModeCRS_emulatesOn_execCutSource_of_ddh F hB (dualModeCRSRoutedNetPort n) hDDH _ hD
+  obtain ⟨S2, e2⟩ :=
+    dualModeMessy_emulatesOn_dualModeDDH_execCutSource_of_ddh F hB
+      (dualModeCRSRoutedNetPort n) hDDH _ hD
+  have hdbl := UCCRSCommitmentExecCut.doubleAdv_isPPT (dualModeCRSRoutedNetPort 2)
+  have hsc := scaleBitsEnv_tests 2 (UCCRSCommitmentExecCut.doubleAdv (NetQ 2) NetR) C2
+  obtain ⟨S3, e3⟩ :=
+    dualModeCRS_emulatesOn_execCutSource_of_ddh F hB bitsP hDDH _ ⟨hdbl, trivial⟩
+  exact ⟨⟨S1, e1.carry C (pollEnv n) hcut⟩, ⟨S2, e2.carry C (pollEnv n) hcut⟩,
+    ⟨S3, e3.carry C2 (scaleBitsEnv 2) hsc, e3.close C2 (scaleBitsEnv 2) hsc⟩⟩
+
+/-- Both `WithinDDHControl` emulation endpoints (under `PolynomiallyBounded` only, no
+`ComputableInPolyTime d`) and both `BoundedEmulation` endpoints (under `ComputableInPolyTime d`). -/
+example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ))
+    {εDDH : ℕ → ControlProfile → ℝ≥0}
+    (hCtrl : Game.IndistinguishableWithin
+      (F.ddhRealGame (fun k => PMF.pure (d k)))
+      (F.ddhRandomGame (fun k => PMF.pure (d k)))
+      (PrimeOrderGroupFamily.WithinDDHControl F) εDDH)
+    (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun κ => εDDH κ B)
+    (n : ℕ) [NeZero n] (C : Finset (Fin n)) :
+    let net := dualModeCRSRoutedNetPort n
+    (∃ S, (dualModeMessyCRSExecCutTarget F d n net).Tests (PartyP n) net S C (pollEnv n)) ∧
+      (∃ S, (dualModeDDHCRSExecCutTarget F d n net).Tests (PartyP n) net S C (pollEnv n)) ∧
+      (ComputableInPolyTime d encUnary F.encDesc →
+        (∃ S, IsPPT encBool (fun κ z => exec (dualModeMessyCRSProtocol F d n) S C
+            (pollEnv n) κ z)) ∧
+        (∃ S, IsPPT encBool (fun κ z => exec (dualModeDDHCRSProtocol F d n) S C
+            (pollEnv n) κ z))) := by
+  intro net
+  let D := dummyAdversary n (NetQ n) NetR
+  have hD := dualModeCRSSource_eligible_dummy n
+  have hZ := dualModeCRSSource_tests_dummy n C (pollEnv_isPPT n)
+  obtain ⟨S1, w1⟩ := dualModeCRS_emulatesOn_execCut_of_ddhControlWithin F hB net hCtrl hneg D hD
+  obtain ⟨S2, w2⟩ :=
+    dualModeMessy_emulatesOn_dualModeDDH_execCut_of_ddhControlWithin F hB net hCtrl hneg D hD
+  refine ⟨⟨S1, w1.carry C _ hZ⟩, ⟨S2, w2.carry C _ hZ⟩, fun hd => ?_⟩
+  have hDDH := PrimeOrderGroupFamily.ddh_of_controlWithin hCtrl hneg
+  obtain ⟨S3, _, hl3⟩ :=
+    (boundedEmulation_dualModeCRS_of_ddh F hd net hDDH).exists_efficient_exec D hD.1
+  obtain ⟨S4, _, hl4⟩ :=
+    (boundedEmulation_dualModeMessy_dualModeDDH_of_ddh F hd net hDDH).exists_efficient_exec D hD.1
+  exact ⟨⟨S3, (hl3 C _ ⟨hZ.1, (execCap_dualModeDDHCRSProtocol_iff F hB net D C _).mpr hZ.2.2⟩).2⟩,
+    ⟨S4, (hl4 C _ ⟨hZ.1, (execCap_dualModeMessyCRSProtocol_iff F hB net D C _).mpr hZ.2.2⟩).2⟩⟩
+
+/-! ### Non-steady strict-PPT adversary (`burstAdv`) -/
+
+/-- Queries the `fcrs` backdoor once, then repeats the backdoor query `|reply|` times. -/
+private def burstAdv : CRSAdv 2 (List Bool) (List Bool) :=
+  UCCRSCommitmentExecCut.statelessAdv fun _ =>
+    queryNet (.inr ()) >>= fun r =>
+      (fun _ : Unit => ([] : List Bool)) <$>
+        OracleComp.iterate ((dualModeCRSRoutedNetPort 2).reply r).length
+          (fun _ : Unit => queryNet (.inr ()) >>= fun _ => pure ()) ()
+
+private theorem burstAdv_isPPT : burstAdv.IsPPT (dualModeCRSRoutedNetPort 2) bitsP := by
+  let net := dualModeCRSRoutedNetPort 2
+  let eX := encProd (encProd (encPPTParam 2) encUnit) encBits
+  let eY := encProd eX net.reply
+  have hlimX : ComputableInPolyTime (fun x : (PPTParam 2 × Unit) × List Bool => x.1.1.replyBound)
+      eX encUnary := by realize_ppt [eX]
+  have hcnt : ComputableInPolyTime
+      (fun y : ((PPTParam 2 × Unit) × List Bool) × NetR => (net.reply y.2).length) eY encUnary :=
+    ComputableInPolyTime.length_bits.comp ((ComputableInPolyTime.snd eX net.reply).encoding_comp)
+  have hstep : IsOraclePPTOn (Operation := Unit) (encProd eY encUnit) encUnit
+      fun p : (((PPTParam 2 × Unit) × List Bool) × NetR) × Unit =>
+        ProbOracleComp.lowerWith (WordInterface.net net) p.1.1.1.1.replyBound
+          (queryNet (.inr ()) >>= fun _ => pure ()) :=
+    net.lowerWith_bind
+      (net.isOraclePPTOn_netCall (.const (.inr () : NetQ 2))
+        ((hlimX.comp (.fst eX net.reply)).comp (.fst eY encUnit)))
+      (net.lowerWith_pure (.const ()))
+  have hloop : IsOraclePPTOn (Operation := Unit) eY encUnit
+      fun y : ((PPTParam 2 × Unit) × List Bool) × NetR =>
+        OracleComp.iterate (net.reply y.2).length
+          (fun _ : Unit => ProbOracleComp.lowerWith (WordInterface.net net) y.1.1.1.replyBound
+            (queryNet (.inr ()) >>= fun _ => pure ())) () :=
+    IsOraclePPTOn.iterateWith_of_bounded_growth hcnt (.const ()) hstep
+      (PolyBounded.const 0) fun _ _ _ _ => Nat.le_add_right _ _
+  have hloop' : IsOraclePPTOn (Operation := Unit) eY encBits
+      fun y : ((PPTParam 2 × Unit) × List Bool) × NetR =>
+        ProbOracleComp.lowerWith (WordInterface.net net) y.1.1.1.replyBound
+          ((fun _ : Unit => ([] : List Bool)) <$>
+            OracleComp.iterate (net.reply y.2).length
+              (fun _ : Unit => queryNet (.inr ()) >>= fun _ => pure ()) ()) :=
+    (hloop.map (.const ([] : List Bool))).of_eq fun y =>
+      lowerWith_map_iterate (WordInterface.net net) y.1.1.1.replyBound (net.reply y.2).length
+        (fun _ => []) _ ()
+  exact UCCRSCommitmentExecCut.statelessAdv_isPPT net (net.lowerWith_bind
+    (net.isOraclePPTOn_netCall (.const (.inr () : NetQ 2)) hlimX) hloop')
+
+/-- `burstAdv` violates both `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, yet is
+eligible in `dualModeCRSExecCutSource` and satisfies both `execCap_*_of_cost` and both closed
+strict-PPT output laws on `scaleBitsEnv 2` for every `C : Finset (Fin 2)`. -/
+example (C : Finset (Fin 2)) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    ¬ AdversaryRequestCostBounded (dualModeCRSRoutedNetPort 2) bitsP burstAdv ∧
+      ¬ SteadyAdversaryAdmissible (dualModeCRSRoutedNetPort 2) bitsP burstAdv ∧
+      (dualModeCRSExecCutSource 2 bitsP).Eligible bitsP burstAdv ∧
+      Computational.ExecCap (PartyP 2) BackP bitsP
+        (dualModeDDHCRSProtocol F d 2) burstAdv C (scaleBitsEnv 2) ∧
+      Computational.ExecCap (PartyP 2) BackP bitsP
+        (dualModeMessyCRSProtocol F d 2) burstAdv C (scaleBitsEnv 2) ∧
+      IsPPT encBool (exec (dualModeDDHCRSProtocol F d 2) burstAdv C (scaleBitsEnv 2)) ∧
+      IsPPT encBool (exec (dualModeMessyCRSProtocol F d 2) burstAdv C (scaleBitsEnv 2)) := by
+  intro F d
+  have hcost : ¬ AdversaryRequestCostBounded (dualModeCRSRoutedNetPort 2) bitsP burstAdv := by
+    rintro ⟨budget, _, hsends⟩
+    let B := budget ⟨0, 0, ∅⟩ []
+    let r : NetR := .inr ⟨[], [], List.replicate B true⟩
+    have h0 := (OracleComp.isCostBounded_map_iff _ _ _).mp (hsends ⟨0, 0, ∅⟩ [] ())
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h0).2 r).mono (Nat.sub_le _ _)
+    have h2 : OracleComp.IsCostBounded
+        (Sum.elim (fun _ => 0) fun q => ((dualModeCRSRoutedNetPort 2).query q).length + 1)
+        (OracleComp.iterate ((dualModeCRSRoutedNetPort 2).reply r).length
+          (fun _ : Unit => ProbOracleComp.query (spec := netSpec (NetQ 2) NetR) (.inr ()) >>=
+            fun _ => pure ()) ()) B :=
+      (OracleComp.isCostBounded_map_iff (fun _ : Unit => ([] : List Bool)) _ _).mp h1
+    have hle := le_of_isCostBounded_repeatQuery
+      (fun q => ((dualModeCRSRoutedNetPort 2).query q).length + 1)
+      (.inr ()) r (Nat.succ_pos _) _ B h2
+    have hlen : B + 1 ≤ ((dualModeCRSRoutedNetPort 2).reply r).length := by
+      change B + 1 ≤ (true :: encCRSTriple ⟨[], [], List.replicate B true⟩).length
+      simp only [List.length_cons, length_encCRSTriple, List.length_nil, List.length_replicate]
+      omega
+    omega
+  have hd := UCCRSCommitmentExecCut.computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F hd
+  have hcut := scaleBitsEnv_tests 2 burstAdv C
+  have hZ := dualModeCRSSource_tests_of_execCutSource 2 bitsP burstAdv_isPPT C hcut
+  exact ⟨hcost, fun h => hcost h.requestCostBounded, ⟨burstAdv_isPPT, trivial⟩,
+    execCap_dualModeDDHCRSProtocol_of_cost F hB bitsP burstAdv_isPPT C hcut.2,
+    execCap_dualModeMessyCRSProtocol_of_cost F hB bitsP burstAdv_isPPT C hcut.2,
+    isPPT_exec_dualModeDDHCRS_execCut F hd bitsP burstAdv_isPPT C hZ,
+    isPPT_exec_dualModeMessyCRS_execCut F hd bitsP burstAdv_isPPT C hZ⟩
+
+/-! ### Echo-doubling separation and `dualModeCRSSource` vs `dualModeCRSExecCutSource` -/
+
+private def echoLoop : ℕ → List Bool →
+    ProbOracleComp (execSpec 2 Unit CRSTriple (List Bool) (List Bool)) Bool
+  | 0, _ => pure true
+  | k + 1, w => ProbOracleComp.query (.inr w) >>= echoLoop k
+
+private def echoEnv : BitsEnv 2 := fun κ _ => echoLoop (κ + 1) [true]
+
+private theorem echoEnv_isPPT : echoEnv.IsPPT (PartyP 2) bitsP := by
+  have hiter (k : ℕ) (w : List Bool) :
+      echoLoop k w = (fun _ => true) <$> OracleComp.iterate k
+        (fun u => ProbOracleComp.query (spec := execSpec 2 Unit CRSTriple (List Bool) (List Bool))
+          (.inr u)) w := by
+    induction k generalizing w with
+    | zero => rfl
+    | succ k ih =>
+      rw [OracleComp.iterate_succ_bind, map_bind]
+      exact congrArg _ (funext ih)
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hq := (bitsI 2).isOraclePPTOn_lowerWith_query
+    (query := fun p : EnvParam × List Bool => Sum.inr p.2)
+    (limit := fun p => p.1.replyBound) (.const (Sum.inr () : (bitsI 2).Channel))
+    (.snd encEnvParam encBits) (hlim.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1) (fun w => ProbOracleComp.lowerWith (bitsI 2) e.replyBound
+        (ProbOracleComp.query (spec := execSpec 2 Unit CRSTriple (List Bool) (List Bool))
+          (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth (by realize_ppt) (.const [true])
+      (hq.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hlim.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ :=
+      (bitsI 2).exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [echoEnv, hiter]
+  exact lowerWith_map_iterate (bitsI 2) e.replyBound (e.secParam + 1) (fun _ => true) _ [true]
+
+private theorem not_adversaryCap_doubleAdv_echoEnv (C : Finset (Fin 2)) :
+    ¬ Computational.AdversaryCap (PartyP 2) (dualModeCRSRoutedNetPort 2) bitsP
+      (UCCRSCommitmentExecCut.doubleAdv (NetQ 2) NetR) C echoEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  let dbl := UCCRSCommitmentExecCut.doubleAdv (NetQ 2) NetR
+  have hgrow (κ L : ℕ) : ∀ (k : ℕ) (w : List Bool),
+      RepliesFitOn (liftAdversary (dbl κ C)) (routedI 2) (bitsI 2) 0 L
+        (fun _ _ => PMF.pure ([], ())) (echoLoop (k + 1) w) () () →
+      2 ^ (k + 1) * w.length ≤ L := by
+    intro k
+    induction k with
+    | zero =>
+      intro w hfit
+      have h := (UCCRSCommitmentExecCut.repliesFitOn_query_bind
+        (x := ((w ++ w, ()), ())) hfit ((PMF.mem_support_pure_iff _ _).mpr rfl)).1
+      change (w ++ w).length ≤ L at h
+      rw [List.length_append] at h
+      omega
+    | succ k ih =>
+      intro w hfit
+      have h := ih (w ++ w) (UCCRSCommitmentExecCut.repliesFitOn_query_bind
+        (x := ((w ++ w, ()), ())) hfit ((PMF.mem_support_pure_iff _ _).mpr rfl)).2
+      rw [List.length_append] at h
+      calc 2 ^ (k + 1 + 1) * w.length = 2 ^ (k + 1) * (w.length + w.length) := by ring
+        _ ≤ L := h
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, e, hce⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκ⟩ := (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) e
+    (by norm_num : (1 : ℝ) < 2)).exists
+  have hκ' : c * (κ + 1) ^ e < 2 ^ κ := by exact_mod_cast hκ
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ e := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hce κ
+  have h := hgrow κ _ κ [true] (hreach ⟨κ, 0, []⟩ Unit _ () ()
+    ((PMF.mem_support_pure_iff () ()).mpr rfl))
+  rw [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Echo-doubling separation (`#10521`) for every `C : Finset (Fin 2)`: `dualModeCRSTarget` accepts
+`doubleAdv` with `echoEnv`, whereas `dualModeDDHCRSExecCutTarget`, `dualModeMessyCRSExecCutTarget`,
+`dualModeCRSSource`, and `dualModeCRSExecCutSource` all reject it; meanwhile `doubleAdv` paired
+with `scaleBitsEnv 2` is admitted by all four and has strict-PPT output laws in both modes. -/
+example (C : Finset (Fin 2)) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let dbl := UCCRSCommitmentExecCut.doubleAdv (NetQ 2) NetR
+    let T := dualModeCRSTarget 2 (List Bool) (List Bool)
+    let TD := dualModeDDHCRSExecCutTarget F d 2 bitsP
+    let TM := dualModeMessyCRSExecCutTarget F d 2 bitsP
+    T.Eligible bitsP dbl ∧ T.Tests (PartyP 2) bitsP dbl C echoEnv ∧
+      ¬ TD.Tests (PartyP 2) bitsP dbl C echoEnv ∧
+      ¬ TM.Tests (PartyP 2) bitsP dbl C echoEnv ∧
+      ¬ (dualModeCRSSource 2 bitsP).Tests (PartyP 2) bitsP dbl C echoEnv ∧
+      ¬ (dualModeCRSExecCutSource 2 bitsP).Tests (PartyP 2) bitsP dbl C echoEnv ∧
+      (dualModeCRSSource 2 bitsP).Tests (PartyP 2) bitsP dbl C (scaleBitsEnv 2) ∧
+      (dualModeCRSExecCutSource 2 bitsP).Tests (PartyP 2) bitsP dbl C (scaleBitsEnv 2) ∧
+      TD.Tests (PartyP 2) bitsP dbl C (scaleBitsEnv 2) ∧
+      TM.Tests (PartyP 2) bitsP dbl C (scaleBitsEnv 2) ∧
+      IsPPT encBool (exec (dualModeDDHCRSProtocol F d 2) dbl C (scaleBitsEnv 2)) ∧
+      IsPPT encBool (exec (dualModeMessyCRSProtocol F d 2) dbl C (scaleBitsEnv 2)) := by
+  intro F d dbl T TD TM
+  have hd := UCCRSCommitmentExecCut.computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F hd
+  have hdbl := UCCRSCommitmentExecCut.doubleAdv_isPPT (dualModeCRSRoutedNetPort 2)
+  have hno := not_adversaryCap_doubleAdv_echoEnv C
+  have hsrc : ¬ (dualModeCRSSource 2 bitsP).Tests (PartyP 2) bitsP dbl C echoEnv :=
+    fun h => hno h.2.2
+  have hcut := scaleBitsEnv_tests 2 dbl C
+  have hsc := dualModeCRSSource_tests_of_execCutSource 2 bitsP hdbl C hcut
+  exact ⟨⟨hdbl, trivial⟩, ⟨echoEnv_isPPT, trivial⟩,
+    fun h => hno h.2.1, fun h => hno h.2.1, hsrc,
+    fun h => hsrc (dualModeCRSSource_tests_of_execCutSource 2 bitsP hdbl C h),
+    hsc, hcut,
+    ⟨hsc.1, (execCap_dualModeDDHCRSProtocol_iff F hB bitsP dbl C _).mpr hsc.2.2⟩,
+    ⟨hsc.1, (execCap_dualModeMessyCRSProtocol_iff F hB bitsP dbl C _).mpr hsc.2.2⟩,
+    isPPT_exec_dualModeDDHCRS_execCut F hd bitsP hdbl C hsc,
+    isPPT_exec_dualModeMessyCRS_execCut F hd bitsP hdbl C hsc⟩
+
+/-- Strict separation of `dualModeCRSSource` from `dualModeCRSExecCutSource`: a constant-empty-reply
+strict-PPT adversary paired with `echoEnv` is admitted by `dualModeCRSSource` and both
+`ExecCutTarget`s (with strict-PPT output laws in both modes), yet rejected by
+`dualModeCRSExecCutSource`. -/
+example (C : Finset (Fin 2)) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let constAdv : CRSAdv 2 (List Bool) (List Bool) :=
+      UCCRSCommitmentExecCut.statelessAdv fun _ => pure []
+    (dualModeCRSSource 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv ∧
+      (dualModeDDHCRSExecCutTarget F d 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv ∧
+      (dualModeMessyCRSExecCutTarget F d 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv ∧
+      ¬ (dualModeCRSExecCutSource 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv ∧
+      IsPPT encBool (exec (dualModeDDHCRSProtocol F d 2) constAdv C echoEnv) ∧
+      IsPPT encBool (exec (dualModeMessyCRSProtocol F d 2) constAdv C echoEnv) := by
+  intro F d constAdv
+  have hd := UCCRSCommitmentExecCut.computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F hd
+  have hcPPT : constAdv.IsPPT (dualModeCRSRoutedNetPort 2) bitsP :=
+    UCCRSCommitmentExecCut.statelessAdv_isPPT _
+      ((dualModeCRSRoutedNetPort 2).lowerWith_pure (.const []))
+  have hcRB : Machine.IsReplyBounded constAdv (WordInterface.net (dualModeCRSRoutedNetPort 2))
+      (WordInterface.net bitsP) :=
+    ⟨fun _ => 0, .const 0, fun _ _ _ x hx => by
+      change x ∈ OracleComp.support (ProbOracleComp.lowerWith _ _ (pure ([], ()))) at hx
+      rw [ProbOracleComp.lowerWith_pure] at hx
+      rw [OracleComp.eq_of_mem_supportWith_pure hx]
+      exact le_rfl⟩
+  have hcap : Computational.AdversaryCap (PartyP 2) (dualModeCRSRoutedNetPort 2) bitsP
+      constAdv C echoEnv :=
+    Computational.ReplyCap.of_global echoEnv C hcRB.liftRight
+  have hZ : (dualModeCRSSource 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv :=
+    ⟨echoEnv_isPPT, trivial, hcap⟩
+  have hno : ¬ (dualModeCRSExecCutSource 2 bitsP).Tests (PartyP 2) bitsP constAdv C echoEnv := by
+    intro h
+    have hdbl := UCCRSCommitmentExecCut.doubleAdv_isPPT (dualModeCRSRoutedNetPort 2)
+    exact not_adversaryCap_doubleAdv_echoEnv C
+      (dualModeCRSSource_tests_of_execCutSource 2 bitsP hdbl C ⟨h.1, h.2⟩).2.2
+  exact ⟨hZ,
+    ⟨hZ.1, (execCap_dualModeDDHCRSProtocol_iff F hB bitsP constAdv C _).mpr hcap⟩,
+    ⟨hZ.1, (execCap_dualModeMessyCRSProtocol_iff F hB bitsP constAdv C _).mpr hcap⟩,
+    hno,
+    isPPT_exec_dualModeDDHCRS_execCut F hd bitsP hcPPT C hZ,
+    isPPT_exec_dualModeMessyCRS_execCut F hd bitsP hcPPT C hZ⟩
+
+/-! ### Constant-group (`UCCRS.d23`) negative separation on hardened profiles -/
+
+/-- `dualModeZeroEnv` is admitted by `dualModeCRSExecCutSource` and both `ExecCutTarget`s against
+`dummyAdversary`, and refutes `Witness`, `EmulatesOn` (from both `dualModeCRSSource` and
+`dualModeCRSExecCutSource`), `BoundedEmulation`, and `ConcreteEmulates` into the hardened
+`RuntimeBudget` target below `1 / 20` at `κ ≥ 7` on the constant Schnorr group `UCCRS.d23`. -/
+example :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let net := dualModeCRSRoutedNetPort 1
+    let D := dummyAdversary 1 (RoutedNetQ 1 Unit Unit) (RoutedNetR CRSTriple CRSTriple)
+    let Z := dualModeZeroEnv F UCCRS.d23 (0 : Fin 1)
+    let TD := dualModeDDHCRSExecCutTarget F d 1 net
+    let TM := dualModeMessyCRSExecCutTarget F d 1 net
+    (dualModeCRSExecCutSource 1 net).Tests (PartyP 1) net D ∅ Z ∧
+      TD.Tests (PartyP 1) net D ∅ Z ∧
+      TM.Tests (PartyP 1) net D ∅ Z ∧
+      (∀ S, ¬ Computational.Witness (PartyP 1) net (dualModeCRSExecCutSource 1 net) TM
+        (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) D S) ∧
+      ¬ Computational.EmulatesOn (PartyP 1) net (dualModeCRSSource 1 net) TM
+        (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) ∧
+      ¬ Computational.EmulatesOn (PartyP 1) net (dualModeCRSExecCutSource 1 net) TM
+        (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) ∧
+      ¬ Computational.BoundedEmulation (PartyP 1) net BackP BackP
+        (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) ∧
+      ∃ budget : ℕ → Computational.RuntimeBudget,
+        ∀ (Φ : ℕ → Computational.RuntimeBudget → Computational.RuntimeBudget)
+          (ε : ℕ → Computational.RuntimeBudget → ℝ≥0),
+          (∃ κ ≥ 7, ε κ (budget κ) < (1 : ℝ≥0) / 20) →
+          ¬ Computational.ConcreteEmulates (dualModeCRSDummyRuntimeSource F d 1)
+            (Computational.ConcreteProfile.ofRuntime (PartyP 1) net TM (fun _ => 0))
+            (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) Φ ε := by
+  intro F d net D Z TD TM
+  have hB := polynomiallyBounded_elemLenBound F UCCRSCommitmentExecCut.computable_constD23
+  obtain ⟨budget, hZp, hdraw, _, _, _, hgap, _, hnotCE, _, hnotEm, _⟩ :=
+    dualModeZero_runtime_separation F UCCRS.d23 (Finset.notMem_empty (0 : Fin 1))
+  have hZcost : HasPolyRequestCost (PartyP 1) net Z := by
+    refine ⟨fun _ => ((routedI 1).request (.inl (0, ()))).length + 1, .const _, fun _ _ => ?_⟩
+    have hq : OracleComp.IsCostBounded (routedI 1).requestCost
+        (ProbOracleComp.query (spec := execSpec 1 Unit CRSTriple (NetQ 1) NetR) (.inl (0, ())))
+        (((routedI 1).request (.inl (0, ()))).length + 1) :=
+      OracleComp.IsCostBounded.query _
+    exact hq.bind (m := 0) fun r => by cases r <;> exact .pure _ 0
+  have hZsrc := dualModeCRSSource_tests_dummy 1 ∅ hZp
+  have hgap20 : ∀ κ ≥ 7, (1 : ℝ≥0) / 20 ≤
+      ((F.order UCCRS.d23 - 1 : ℕ) : ℝ≥0) / (F.order UCCRS.d23 : ℝ≥0) ^ 2 -
+        3 / (2 : ℝ≥0) ^ κ := fun κ hκ => by
+    rw [show F.order UCCRS.d23 = 11 from rfl, Nat.cast_ofNat]
+    have hle3 : 3 / (2 : ℝ≥0) ^ κ ≤ 3 / (2 : ℝ≥0) ^ 7 :=
+      div_le_div_of_nonneg_left (by norm_num) (by positivity)
+        (pow_le_pow_right₀ (by norm_num) hκ)
+    have hnum : (1 : ℝ≥0) / 20 ≤ ((11 - 1 : ℕ) : ℝ≥0) / (11 : ℝ≥0) ^ 2 - 3 / (2 : ℝ≥0) ^ 7 := by
+      have hsub : (3 : ℝ≥0) / 2 ^ 7 ≤ ((11 - 1 : ℕ) : ℝ≥0) / (11 : ℝ≥0) ^ 2 := by
+        rw [← NNReal.coe_le_coe]
+        norm_num
+      rw [← NNReal.coe_le_coe, NNReal.coe_sub hsub]
+      norm_num
+    exact hnum.trans (tsub_le_tsub_left hle3 _)
+  have hnotSrc : ¬ Computational.EmulatesOn (PartyP 1) net (dualModeCRSSource 1 net) TM
+      (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) := fun hEm =>
+    hnotEm (hEm.mono (fun _ h => h) (fun _ h => ⟨h.1, trivial⟩) (fun _ _ _ _ h => h)
+      fun _ _ _ _ _ _ _ h => ⟨h.1, trivial⟩)
+  have hnotW : ∀ S, ¬ Computational.Witness (PartyP 1) net (dualModeCRSExecCutSource 1 net) TM
+      (dualModeDDHCRSProtocol F d 1) (dualModeMessyCRSProtocol F d 1) D S := fun S wS => by
+    have hlim := wS.close ∅ Z ⟨hZp, hZcost⟩ _ hdraw 0
+    simp only [pow_zero, one_mul] at hlim
+    have hmem : {x : ℝ≥0 | x < 1 / 20} ∈ nhds 0 := Iio_mem_nhds (by norm_num)
+    obtain ⟨K, hK⟩ := Filter.eventually_atTop.mp (hlim.eventually hmem)
+    have hlt := hK (max K 7) (le_max_left _ _)
+    have hge := (hgap20 (max K 7) (le_max_right _ _)).trans (hgap S (max K 7))
+    dsimp only [d, D, Z, Set.mem_ofPred_eq] at hlt
+    rw [show UCCRS.constD23 = fun _ => UCCRS.d23 from rfl] at hlt
+    exact hlt.not_ge hge
+  refine ⟨⟨hZp, hZcost⟩,
+    ⟨hZp, (execCap_dualModeDDHCRSProtocol_iff F hB net D ∅ Z).mpr hZsrc.2.2⟩,
+    ⟨hZp, (execCap_dualModeMessyCRSProtocol_iff F hB net D ∅ Z).mpr hZsrc.2.2⟩,
+    hnotW, hnotSrc,
+    fun hEm => let ⟨S, wS⟩ := hEm D (dualModeCRSExecCutSource_eligible_dummy 1)
+      hnotW S wS,
+    fun hBE => hnotSrc (hBE.emulates.mono (fun _ h => h) (fun _ h => h)
+      (fun A _ C Z' h => ⟨h.1, (execCap_dualModeDDHCRSProtocol_iff F hB net A C Z').mpr h.2.2⟩)
+      fun _ _ _ _ _ _ _ h => h),
+    budget, fun Φ ε ⟨κ, hκ, hlt⟩ hCE => by
+      dsimp only [d] at hCE
+      rw [show UCCRS.constD23 = fun _ => UCCRS.d23 from rfl] at hCE
+      exact hnotCE Φ ε ⟨κ, hlt.trans_le (hgap20 κ hκ)⟩ fun A hA =>
+        let ⟨S, wS⟩ := hCE A hA
+        ⟨S, ⟨wS.eligible.1, trivial⟩, fun k b C Z' dr ht => ⟨trivial, (wS.carry k b C Z' dr ht).2⟩,
+          wS.bound⟩⟩
+
+end CslibFrontierTests.Crypto.UCDualModeCRSExecCut
