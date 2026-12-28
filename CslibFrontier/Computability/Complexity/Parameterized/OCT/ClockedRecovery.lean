@@ -89,6 +89,18 @@ def scan {α : Type*} (check : CNF ℕ × ℕ → Option Bool) (t : ℕ)
   (jobs.find? fun x => (test x).elim true Option.isSome).elim (some none)
     fun x => (test x).map (Option.map (Prod.mk x.1))
 
+/-- Changing the tags on the same ordered formulas changes only the winning tag.
+No injectivity is required. -/
+theorem scan_map {α β : Type*} (f : α → β) (check : CNF ℕ × ℕ → Option Bool)
+    (t : ℕ) (xs : List (α × DeclaredCNF)) :
+    scan check t (xs.map (Prod.map f id)) =
+      (scan check t xs).map (Option.map (Prod.map f id)) := by
+  simp only [scan, List.find?_map, Function.comp_def, Prod.map, id_eq]
+  generalize List.find? _ xs = hit
+  cases hit with
+  | none => rfl
+  | some p => simp [Function.comp_def, Prod.map]
+
 -- At arity zero, distinguish timeout, a completed negative and the empty assignment.
 private example :
     let jobs := [(true, DeclaredCNF.mk 0 [])]
