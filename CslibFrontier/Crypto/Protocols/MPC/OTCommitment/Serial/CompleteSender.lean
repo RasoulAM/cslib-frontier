@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Serial
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.CompleteSender
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Complete senders in the common serial world
@@ -137,15 +137,13 @@ private theorem run_senderSchedule {Output : Type} (k : ℕ) (choices : List Boo
     (ProbOracleComp.runWith_map_state
       (fun request (s : Session) => PMF.pure ([], s.advance k request)) (scheduledHandler k choices)
       (fun s => (s.tables.length, senderStore choices s))
-      (fun request s => by simp [scheduledHandler_step k choices hchoices]) program .initial)
-  rw [PMF.map_comp] at hh
-  delta scheduledHandler at hh
+      (fun request s => by simp only [scheduledHandler_step k choices hchoices, rhl_inline])
+      program .initial)
   rw [ProbOracleComp.runWith_run_interpret]
-  simp only [sessionProgram, ProbOracleComp.eval_run_interpret_eq_runWith, ProbComp.eval_pure,
-    Function.comp_def, Session.initial, senderStore, senderReceipts,
-    List.zip_nil_left, List.map_nil,
+  simp only [sessionProgram, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline,
+    Session.initial, senderStore, senderReceipts, List.zip_nil_left, List.map_nil,
     List.length_nil] at hh ⊢
-  convert hh.symm using 1
+  exact hh.symm
 
 private theorem run_senderTail {Output : Type} (k : ℕ) (choices : List Bool)
     (hchoices : choices.length = k) (program : FunctionOracleComp SenderOperation Output) :
@@ -176,12 +174,11 @@ theorem eval_senderAdapter {Output : Type} (k : ℕ)
     (program : FunctionOracleComp SenderOperation Output) :
     (world k).eval (senderAdapter k program) = ProbComp.eval (completeSenderReal k program) := by
   rw [Interactive.World.eval, senderAdapter, ProbOracleComp.runWith_bind]
-  simp only [pmf_norm, ProbOracleComp.runWith_sample, BitString.eval_sampleList,
-    BitString.uniformList]
+  simp only [ProbOracleComp.runWith_sample, BitString.eval_sampleList, BitString.uniformList,
+    rhl_inline]
   simp_rw [run_senderTail k (List.ofFn _) List.length_ofFn program]
   rw [eval_completeSenderReal]
-  simp only [PMF.map, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure]
-  exact PMF.bind_comm _ _ _
+  rhl_swap right choices to_front
+  rfl
 
 end Cslib.Crypto.Protocols.MPC.OTCommitment.Serial

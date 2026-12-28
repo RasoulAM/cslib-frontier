@@ -15,7 +15,7 @@ import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -139,8 +139,9 @@ private theorem foQromKeylessGame_eq_resampled [DecidableEq M] [DecidableEq CT]
   dsimp only
   rw [foQrom_resample_coinTable]
   cases b
-  · pmf_hoist (S.keyTable CT)
-    peel_binds Hq mStar rStar G
+  · rhl_swap left Hq before H
+    rhl_swap right Hq before H
+    peel_binds mStar rStar G Hq
     have hsw := (Cslib.Probability.PMF.bind_pi_const_update_swap (ProbComp.eval S.sampleKey)
       (mStar, S.pke.encDet pk mStar rStar) (fun H k =>
         let cStar := S.pke.encDet pk mStar rStar
@@ -202,11 +203,11 @@ theorem advantage_foQrom_keyless_real_ideal_le [DecidableEq M] [DecidableEq CT]
   have hfalse : foQromKeylessGame S step A false =
       jointQromGame step μ O0 z A.alg A.acc (fun s _ => (A.norm_init (z s)).le) := by
     rw [foQromKeylessGame_eq_resampled, ← bind_fixedOracleGame_eq_jointQromGame]
-    simp only [μ, O0, z, pmf_norm, Function.comp_def, Bool.false_eq_true, ↓reduceIte]
+    simp only [μ, O0, z, rhl_inline, Bool.false_eq_true, ↓reduceIte]
   have htrue : foQromKeylessGame S step A true =
       jointQromGame step μ O1 z A.alg A.acc (fun s _ => (A.norm_init (z s)).le) := by
     rw [foQromKeylessGame_eq_resampled, ← bind_fixedOracleGame_eq_jointQromGame]
-    simp only [μ, O1, z, pmf_norm, Function.comp_def, ↓reduceIte]
+    simp only [μ, O1, z, rhl_inline, ↓reduceIte]
   have hfind : (qromJointFindProb step μ O1 (fun s => foTargetSet s.mStar) z A.alg : ℝ) =
       foQromFindProb S step A := by
     rw [coe_qromJointFindProb]
@@ -408,17 +409,13 @@ theorem foQromFindProb_le_keylessCpaGame_advantage [DecidableEq M] [DecidableEq 
       4 * (A.queryBound : ℝ) / (Fintype.card M : ℝ) := by
   have htrue : (Game.succProbability (foQromKeylessCpaGame S step A true) : ℝ) =
       foQromFindProb S step A := by
-    simp only [foQromKeylessCpaGame, ExplicitCoinPKE.encrypt, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, ↓reduceIte, Game.coe_succProbability,
-      Cslib.Probability.PMF.bind_apply_toReal, Cslib.Probability.PMF.coin_apply_toReal]
-    unfold foQromFindProb
-    refine sum_congr rfl fun keys _ => congrArg _ ?_
-    rw [← sum_mul, Cslib.Probability.PMF.sum_toReal, one_mul]
+    simp only [foQromKeylessCpaGame, ExplicitCoinPKE.encrypt, rhl_inline, ↓reduceIte,
+      PMF.bind_const, Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal,
+      Cslib.Probability.PMF.coin_apply_toReal, foQromFindProb]
   have hfalse : (Game.succProbability (foQromKeylessCpaGame S step A false) : ℝ) ≤
       4 * (A.queryBound : ℝ) / (Fintype.card M : ℝ) := by
-    simpa only [foQromKeylessCpaGame, ExplicitCoinPKE.encrypt, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, Bool.false_eq_true, ↓reduceIte,
-      Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal,
+    simpa only [foQromKeylessCpaGame, ExplicitCoinPKE.encrypt, rhl_inline, Bool.false_eq_true,
+      ↓reduceIte, Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal,
       Cslib.Probability.PMF.coin_apply_toReal] using
       sum_cpaFalse_foQromKeylessFindProbAt_le S hmsg step A
   have hadv : (Game.succProbability (foQromKeylessCpaGame S step A true) : ℝ) -
@@ -479,8 +476,8 @@ theorem foQromFindProb_le_cpaAdvantage_of_approx [DecidableEq M] [DecidableEq CT
                 Pr[B.guess (keys.1, m1)
                   (S.pke.encDet keys.1 (if b then m1 else m0) rStar)] := by
     simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-      hchoose, MessagePair.select, cond_eq_ite, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind, ↓reduceIte, Cslib.Probability.PMF.bind_apply_toReal]
+      hchoose, MessagePair.select, cond_eq_ite, rhl_inline, ↓reduceIte,
+      Cslib.Probability.PMF.bind_apply_toReal]
   refine le_experiment_advantage_add ?_ ?_
   · rw [heval true]
     refine (?_ : _ = _).trans_le (sum_weighted_mono _ _ _ fun keys =>
@@ -547,8 +544,7 @@ private theorem eval_cpaExperiment_prod_uniform {Salt CT₀ : Type}
                 Pr[B.guess (keys.1, m1, salt)
                   (basePKE.encDet keys.1 (if b then m1 else m0) rStar)] := by
   simp only [PKE.cpaExperiment, lrExperiment, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-    hchoose, MessagePair.select, cond_eq_ite, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbComp.eval_uniform, PMF.bind_bind, PMF.pure_bind, ↓reduceIte,
+    hchoose, MessagePair.select, cond_eq_ite, rhl_inline, ProbComp.eval_uniform, ↓reduceIte,
     Cslib.Probability.PMF.bind_apply_toReal]
 
 /-- Same-salt product-plaintext `TwoStage` IND-CPA approximation bridge: for any `Scheme` over
@@ -658,21 +654,17 @@ theorem advantage_foQrom_singletonMsg [DecidableEq CT] [Finite PK] [Finite SK] [
     simp only [measureProb, A, Finset.sum_singleton, ket_apply, Prod.mk.injEq, true_and, and_true,
       eq_comm]
     split_ifs <;> simp
-  have hunit : (ProbComp.eval S.sampleMsg ()).toReal = 1 := by
-    simpa using Cslib.Probability.PMF.sum_toReal (ProbComp.eval S.sampleMsg)
   have hreal : (Game.succProbability (foQromRealGame S addStep A) : ℝ) = 1 := by
-    unfold foQromRealGame foQromGame Scheme.keyGenNotBot
-    simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind, Game.coe_succProbability,
-      Cslib.Probability.PMF.bind_apply_toReal, hstep_single, foRealOracle]
-    simp [hunit, Cslib.Probability.PMF.sum_toReal]
+    simp only [foQromRealGame, foQromGame, Scheme.keyGenNotBot, Bool.false_eq_true, ↓reduceIte,
+      rhl_inline, Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal, hstep_single,
+      foRealOracle, mul_one, Cslib.Probability.PMF.sum_toReal]
   have hideal : (Game.succProbability (foQromIdealGame S addStep A) : ℝ) =
       (Fintype.card K : ℝ)⁻¹ := by
-    unfold foQromIdealGame foQromGame Scheme.keyGenNotBot
-    simp only [↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-      Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal, hstep_single, foRealOracle]
-    simp [hkey, Cslib.Probability.PMF.uniformOfFintype_apply, hunit, ← sum_mul,
-      Cslib.Probability.PMF.sum_toReal]
+    simp only [foQromIdealGame, foQromGame, Scheme.keyGenNotBot, ↓reduceIte, rhl_inline,
+      Game.coe_succProbability, Cslib.Probability.PMF.bind_apply_toReal, hstep_single,
+      foRealOracle, FOQromResp.respH.injEq, hkey, Cslib.Probability.PMF.uniformOfFintype_apply,
+      ENNReal.toReal_inv, ENNReal.toReal_natCast, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq,
+      Finset.mem_univ, ← sum_mul, Cslib.Probability.PMF.sum_toReal, one_mul]
   rw [Game.coe_advantage, hreal, hideal, abs_of_nonneg]
   have h1 : (1 : ℝ) ≤ Fintype.card K := by exact_mod_cast Fintype.card_pos (α := K)
   linarith [inv_le_one_of_one_le₀ h1]

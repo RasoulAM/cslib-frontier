@@ -11,11 +11,10 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Hin
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.Basic
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.HintlessPIR.WordCodecs
 import CslibFrontier.Crypto.Protocols.PIR.Computational.OfflineOnline.SimplePIR
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -133,7 +132,7 @@ private theorem hintlessPIROfflineOnline_stateless (n w η m Q η_rlwe : ℕ →
         (ProbComp.eval (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B crs
           idx)).map (fun qW => (cst, qW)) := by
   intro crs cst0 _setupWire hintWire idx
-  simp [hintlessPIROfflineOnline, hintlessQueryWordLaw, hintlessParams, pmf_norm]
+  simp only [hintlessPIROfflineOnline, hintlessQueryWordLaw, hintlessParams, rhl_inline]
 
 private theorem hintlessQueryWordLaw_eq_moduleLWE {r : ℕ} (n w η m Q η_rlwe c B : ℕ) [NeZero Q]
     (A : _root_.Matrix (Fin c) (Fin n) (ZMod (2 ^ w))) (idx : Fin r × Fin c) :
@@ -196,11 +195,11 @@ private theorem eval_hintless_step_mlweReal {D : Fin r × Fin c → Fin (2 ^ B)}
           (hintlessQueryWordLaw (n κ) (w κ) (η κ) (m κ) (Q κ) (η_rlwe κ) c B) sim Adv t) := by
   simp only [OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, ModuleLWE.realGame,
     ModuleLWE.eval_realExperiment, ← eval_hintlessRLWEErrorLaw, hintlessStepMLWEDist,
-    Bool.false_eq_true, ↓reduceIte, pmf_norm, LWE.eval_sampleMatrix]
-  pmf_swap
-  rw [hintlessQueryWordLaw_eq_moduleLWE]
-  simp only [pmf_norm, ProbComp.eval_uniform]
-  pmf_swap
+    hintlessQueryWordLaw_eq_moduleLWE, Bool.false_eq_true, ↓reduceIte, rhl_inline,
+    LWE.eval_sampleMatrix, ProbComp.eval_uniform]
+  rhl_swap left s_r to_front
+  rhl_swap left e_r after s_r
+  rhl_swap left A_r after e_r
 
 private theorem eval_hintlessStepMidGame_eq_mlweRandom
     (qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
@@ -212,11 +211,10 @@ private theorem eval_hintlessStepMidGame_eq_mlweRandom
             (Fin (n κ) → Fin (2 ^ m κ) → ZMod (Q κ)))) =
       ModuleLWE.randomGame (hintlessStepMLWEDist n w η m Q η_rlwe r c B κ numQueries strat
         qLawTail sim Adv t) := by
-  rw [ModuleLWE.randomGame_eq]
-  simp only [hintlessStepMidGame, hintlessStepMLWEDist, serializeHintlessQueryFixed,
-    pmf_norm, ProbComp.eval_uniform]
-  pmf_swap
-  rename_i A hist s e
+  simp only [ModuleLWE.randomGame_eq, hintlessStepMidGame, hintlessStepMLWEDist,
+    serializeHintlessQueryFixed, rhl_inline, ProbComp.eval_uniform]
+  rhl_swap right p after e
+  peel_binds A hist s e
   have hu := congrArg (fun μ => μ.bind fun ctS =>
     (ProbComp.eval (OfflineOnlineCPIR.runStatelessSuffix
       (P := hintlessPIROfflineOnline n w η m Q η_rlwe r c B) A [] [] strat (qLawTail A)
@@ -240,8 +238,9 @@ private theorem eval_hintlessStepMidGame_eq_lweReal
           t) := by
   simp only [hintlessStepMidGame, LWE.realGame, LWE.eval_realExperiment, hintlessStepLWEDist,
     ← LWE.eval_errorVector_mod c (w κ) (η κ), LWE.eval_sampleMatrix, LWE.eval_sampleVector,
-    simplePIROnlineQuery, pmf_norm]
-  pmf_swap
+    simplePIROnlineQuery, rhl_inline]
+  rhl_swap left hist after e
+  rhl_swap left A after e
 
 private theorem eval_hintless_step_lweRandom {D : Fin r × Fin c → Fin (2 ^ B)}
     {qLawTail : _root_.Matrix (Fin c) (Fin (n κ)) (ZMod (2 ^ w κ)) →
@@ -252,11 +251,11 @@ private theorem eval_hintless_step_lweRandom {D : Fin r × Fin c → Fin (2 ^ B)
       LWE.randomGame (hintlessStepLWEDist n w η m Q η_rlwe r c B κ numQueries strat
         qLawTail (hintlessSimOf c (w κ) ctSamp) ctSamp Adv t) := by
   simp only [OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, LWE.randomGame,
-    LWE.eval_randomExperiment, hintlessSimOf, hintlessStepLWEDist, ↓reduceIte, pmf_norm,
+    LWE.eval_randomExperiment, hintlessSimOf, hintlessStepLWEDist, ↓reduceIte, rhl_inline,
     LWE.eval_sampleMatrix, LWE.eval_sampleVector]
-  symm
-  pmf_swap with A hist
-  conv_rhs =>
+  rhl_swap right hist before b
+  peel_binds A hist
+  conv_lhs =>
     rw [← PMF.uniformOfFintype_bind_equiv (Equiv.addRight fun k =>
       if k = (strat.choose t A [] [] hist).2 then lweBlockScale (w κ) B else 0)]
   rfl
@@ -455,11 +454,10 @@ private theorem eval_hintlessStepRunWord_eq [∀ κ, NeZero (Q κ)] {κ : ℕ}
           ⟨A, [], [], fun k => qs (Fin.cast (Nat.add_sub_of_le (Nat.succ_le_of_lt t.isLt)).symm
             k)⟩)) := by
   have hQeq : t.val + 1 + (numQueries - (t.val + 1)) = numQueries := by omega
-  simp only [hintlessStepRunWord, gridColVal, extractSimplePIRCRSWord_eq, pmf_norm, hct,
+  simp only [hintlessStepRunWord, gridColVal, extractSimplePIRCRSWord_eq, rhl_inline, hct,
     OfflineOnlineCPIR.eval_replicate_eq_ofFn_runIdealLoop_of_eq
       (eval_hintlessSimQueryWordSamp_eq (n κ) (w κ) (m κ) (Q κ) c κ)]
-  refine congrArg (ProbComp.eval _).bind (funext fun hist =>
-    congrArg (ProbComp.eval _).bind (funext fun ctSWord => ?_))
+  peel_binds hist ctSWord
   have hsnoc : List.ofFn hist ++
       [extractSimplePIRQueryWord c (n κ) (w κ) B
           (fs t (κ, Cslib.Matrix.toBinary A, [], [], List.ofFn hist)).2.val
@@ -524,12 +522,13 @@ private theorem isPPT_hintlessStepMLWEDist [∀ κ, NeZero (Q κ)]
       ctOf (pure (serializeRLWECtVecFixed (moduleLWEPairToRLWECtVecOf (w x.secParam)
         (fun k => (s k).valMinAbs) (x.matrix, x.target))))
       (by simp only [ctOf, Decoder.decode_enc, extractCenteredRLWECtVecFixed_encodeSample])
-  simp only [wordD, LWE.eval_samplePairSerialized, LWE.samplePair, LWE.eval_sampleKeyInputs,
-    LWE.serializePublicMatrix, LWE.publicMatrixInt, LWE.publicMatrix_eq_augmentedMatrix, pmf_norm,
+  simp only [wordD, hintlessStepMLWEDist, LWE.eval_samplePairSerialized, LWE.samplePair,
+    LWE.eval_sampleKeyInputs, LWE.serializePublicMatrix, LWE.publicMatrixInt,
+    LWE.publicMatrix_eq_augmentedMatrix, LWE.eval_sampleMatrix, LWE.eval_sampleVector, rhl_inline,
     hbody]
-  unfold hintlessStepMLWEDist
-  simp only [LWE.eval_sampleMatrix, LWE.eval_sampleVector, pmf_norm]
-  pmf_swap
+  rhl_swap right hist after e
+  rhl_swap right A after s
+  rfl
 
 /-- Direct efficiency witness for `hintlessStepLWEDist`. -/
 private theorem isPPT_hintlessStepLWEDist [∀ κ, NeZero (Q κ)]
@@ -617,7 +616,7 @@ private theorem hintlessStep_approx_advantage_le [∀ κ, NeZero (Q κ)] {κ : �
     rw [show g false = _ from eval_hintless_step_mlweReal strat Adv t sim]
     refine Game.closeTo_iff_advantage_le.mp ?_
     simp only [g1, mlweD, ModuleLWE.realGame, ModuleLWE.eval_realExperiment, hintlessStepMLWEDist,
-      pmf_norm]
+      rhl_inline]
     peel_binds _ _ _ A _ _ _
     exact (htail A _).bind_left _
   have hb2 : Game.advantage g2 g3 ≤ eps2 := by
@@ -634,8 +633,8 @@ private theorem hintlessStep_approx_advantage_le [∀ κ, NeZero (Q κ)] {κ : �
       (eval_hintless_step_lweRandom (D := D) strat Adv t
         (sampleApproxRLWECtVecFixed (n κ) (2 ^ m κ) (Q κ) κ)).symm]
     refine Game.closeTo_iff_advantage_le.mp ?_
-    simp only [g, OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, ↓reduceIte, pmf_norm,
-      ProbComp.eval_pure]
+    simp only [g, OfflineOnlineCPIR.hybridStepGame, hintlessPIROfflineOnline, ↓reduceIte,
+      rhl_inline]
     peel_binds A _ _
     exact (htail A _).symm.bind_left _
   game_trans [g1, g2, g3, g4] using [hb1, le_rfl, hb2, le_rfl, hb3]
@@ -701,14 +700,7 @@ theorem isMultiQueryCompPrivate_hintlessPIROfflineOnline {n w η m Q η_rlwe : �
     negligible using hbound
   refine negligible_of_le ((hsum strat₀ h0).add (hsum strat₁ h1)) fun κ => ?_
   dsimp only
-  have hbind (st : AdaptiveQueryStrategy P κ numQueries) : distinguishingGame
-      ((ProbComp.eval (P.multiQueryServerView κ D numQueries st)).map
-        (OfflineOnlineCPIR.encodeMultiQueryServerView encCRS)) (Adv κ) =
-      (ProbComp.eval (P.multiQueryServerView κ D numQueries st)).bind
-        fun v => ProbComp.eval (AdvV κ v) := by
-    simp only [distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, PMF.bind_map, Function.comp_def]
-    rfl
-  rw [hbind (strat₀ κ), hbind (strat₁ κ)]
+  simp only [distinguishingGame_eq_bind, rhl_inline]
   exact OfflineOnlineCPIR.stateless_multiQueryAdvantage_le
     (hintlessPIROfflineOnline_stateless n w η m Q η_rlwe r c B κ)
 

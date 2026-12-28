@@ -15,10 +15,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.C
 import CslibFrontier.Computability.Probabilistic.BoundedUniform
 import CslibFrontier.Crypto.Game.HybridInterval
 import CslibFrontier.Crypto.Protocols.VOLE.SPVOLE.Uniform
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -348,7 +347,7 @@ private theorem eval_wordSenderSimSlot_eq (F : ExecSPVOLEFamily) (n : ℕ)
           (F.R.decodeElem n uBase) (F.R.decodeElem n vBase)
         return (viewS, fun x => (if x = BitString.ofList (F.d n) α then F.R.decodeElem n uBase
           else 0) * F.R.decodeElem n Δ + viewS.v x))).map (encSenderSlot F n) := by
-  simp only [wordSenderSimSlot, F.toSPVOLEFamily.eval_wordSimSPVOLESender_eq n, pmf_norm,
+  simp only [wordSenderSimSlot, F.toSPVOLEFamily.eval_wordSimSPVOLESender_eq n, rhl_inline,
     encSenderSlot, SPVOLEFamily.encodeSenderView, wordHonestShare_eq, ↓reduceIte]
   rfl
 
@@ -359,7 +358,8 @@ private theorem eval_wordSenderRealSlot_eq (F : ExecSPVOLEFamily) (n : ℕ)
         (F.otFam.ot n) (F.R.decodeElem n wBase) (BitString.ofList (F.d n) α)
         (F.R.decodeElem n uBase) (F.R.decodeElem n vBase) >>= fun out =>
           pure (out.senderView, out.w))).map (encSenderSlot F n) := by
-  simp only [wordSenderRealSlot, F.eval_wordSpvoleExec_eq n, encodeExecOut, encSenderSlot, pmf_norm]
+  simp only [wordSenderRealSlot, F.eval_wordSpvoleExec_eq n, encodeExecOut, encSenderSlot,
+    rhl_inline]
 
 private theorem eval_wordRecvSimSlot_eq (F : ExecSPVOLEFamily) (n : ℕ)
     (Δ α uBase wBase : List Bool) :
@@ -369,7 +369,7 @@ private theorem eval_wordRecvSimSlot_eq (F : ExecSPVOLEFamily) (n : ℕ)
           F.toSPVOLEFamily.leafEquiv n (GGM.evalBits (F.toSPVOLEFamily.fixedGen n) viewR.rootSeed x)
             - (if x = BitString.ofList (F.d n) α then F.R.decodeElem n uBase else 0) *
               F.R.decodeElem n Δ))).map (encRecvSlot F n) := by
-  simp only [wordRecvSimSlot, F.toSPVOLEFamily.eval_wordSimSPVOLEReceiver_eq n, pmf_norm,
+  simp only [wordRecvSimSlot, F.toSPVOLEFamily.eval_wordSimSPVOLEReceiver_eq n, rhl_inline,
     encRecvSlot, SPVOLEFamily.encodeReceiverView, F.toSPVOLEFamily.wordTreeLeaves_eq n,
     wordHonestShare_eq, Bool.false_eq_true, ↓reduceIte]
 
@@ -421,11 +421,9 @@ private theorem eval_multiTree_hybrid_mapM {Slot TSlot Out : Type} {d j : ℕ} (
         else wReal i) >>= fun slots => D (packW slots)) =
       ProbComp.eval (tChal >>= Game.piSlotDistinguisher tReal tSim (fun xs => D (packT xs))
         ⟨j, hj⟩) := by
-  rw [ProbComp.eval_bind, Game.eval_mapM_range_hybrid_eq_pi_update hj wSim wChal wReal tReal tSim
-    tChal enc hSim hChal hReal, PMF.bind_map]
-  simp_rw [Function.comp_def, hpack]
-  rw [← ProbComp.eval_bind]
-  exact (Game.eval_piSlotDistinguisher tReal tSim (fun xs => D (packT xs)) ⟨j, hj⟩ tChal).symm
+  simpa only [Game.eval_mapM_range_hybrid_eq_pi_update hj wSim wChal wReal tReal tSim tChal enc
+    hSim hChal hReal, rhl_inline, hpack] using
+    (Game.eval_piSlotDistinguisher tReal tSim (fun xs => D (packT xs)) ⟨j, hj⟩ tChal).symm
 
 private theorem eval_multiTree_sender_hybrid_eq (F : ExecSPVOLEFamily) (C : RegularRingCode F.R)
     (D : ℕ → List Bool × WordVOLECorr × List WordSPVOLESenderView → ProbComp Bool)
@@ -499,7 +497,7 @@ private theorem eval_wordMultiTreePPRFGuessRed_eq (F : ExecSPVOLEFamily) (C : Re
             ⟨j, hj⟩ (BitString.ofList (F.d n) ch.key.puncturedPoint) from funext fun i => by
           by_cases hij : i.val = j <;> simp [hij, hj, Fin.ext_iff, Function.update_apply,
             List.getD_eq_getElem?_getD, i.isLt, BitString.listRow_zero],
-        svToLayer2PPRFDist, spvoleToPPRFDist, pmf_norm, Function.update_self,
+        svToLayer2PPRFDist, spvoleToPPRFDist, rhl_inline, Function.update_self,
         BitRingFamily.decodeVec]
     · rfl
 
@@ -518,9 +516,10 @@ private theorem eval_wordMultiTreeOTSenderRed_eq (F : ExecSPVOLEFamily) (C : Reg
     · simpa only [svToLayer2OTSenderDist, spvoleToOTSenderDist, pure_bind] using
         eval_multiTree_hybrid_mapM hj _ _ _ _ _ (pure _) (encRecvSlot F n) _ _ (D n)
           (fun i _ => eval_wordRecvSimSlot_eq F n aux.layer1.delta _ _ _)
-          (by simp [SPVOLEFamily.wordOTSenderSlot_eq, encRecvSlot, BitRingFamily.decodeVec])
+          (by simp only [SPVOLEFamily.wordOTSenderSlot_eq, encRecvSlot, BitRingFamily.decodeVec,
+            rhl_inline])
           (fun i _ => by simp only [wordRecvRealSlot, svRecvTreeReal, F.eval_wordSpvoleExec_eq n,
-            pmf_norm, Function.comp_def, encodeExecOut, encRecvSlot, BitRingFamily.decodeVec])
+            rhl_inline, encodeExecOut, encRecvSlot, BitRingFamily.decodeVec])
           (wordRecvPackCompress_eq F C n aux.layer1 aux.alphas)
     · rfl
 
@@ -709,13 +708,12 @@ private theorem eval_multiTreeOT_game_eq {Out : Type} (wordLayer1 : ℕ → Prob
             body j l1 α := by
   simp only [multiTreeOTSample, ProbComp.eval_bind, PMF.bind_bind]
   refine PMF.bind_congr_on_support _ _ _ fun
-    | none, _ => by
-      simp only [Option.elim_none, (Decoder.option decMultiTreeOTAux).decode_enc, pmf_norm,
-        PMF.bind_const]
+    | none, _ => by simp only [Option.elim_none, (Decoder.option decMultiTreeOTAux).decode_enc,
+        rhl_inline, PMF.bind_const]
     | some j, hj? => ?_
   have hj := ProbComp.lt_of_mem_support_sampleUniformInterval hj?
   simp only [hj, ↓reduceIte, Option.elim_some, hL1_eq, eval_sampleAlphas_eq,
-    BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform, pmf_norm]
+    BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform, rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun l1 hl1 => congrArg (PMF.bind _) (funext fun α =>
     (hstep j hj l1 hl1 α) ▸ congrArg (PMF.bind _) (funext fun s => ?_))
   simp only [(Decoder.option decMultiTreeOTAux).decode_enc, hj, ↓reduceDIte, encodeLayer1Out,
@@ -792,33 +790,32 @@ private theorem eval_multiTreePPRF_game_eq (wordLayer1 : ℕ → ProbComp WordLa
   trans pSrc.bind fun (αStar, s, y) => ProbComp.eval ((F.multiTreeWordToPPRFAdv C wordLayer1 D
       n).guess () ⟨.ofFinite (ggmPuncture G s αStar), List.ofFn y⟩)
   · cases isIdeal <;> simp only [pSrc, G, GGM.pprfSelectiveRealGame, GGM.pprfSelectiveIdealGame,
-      multiTreeWordToPPRFAdv, pmf_norm, BitString.eval_sampleList, BitString.uniformList,
+      multiTreeWordToPPRFAdv, rhl_inline, BitString.eval_sampleList, BitString.uniformList,
       List.length_ofFn, Bool.false_eq_true, ↓reduceIte,
       F.toSPVOLEFamily.ggmPunctureWord_ofFn_fixedGen, ← F.toSPVOLEFamily.ofFn_evalBits_fixedGen]
   simp only [multiTreeWordToPPRFAdv]
   refine Game.eval_bind_sampleUniformInterval_elim n pSrc _ _ (fun _ => rfl) fun j => ?_
   simp only [pSrc, G, j.isLt, ↓reduceDIte, hL1_eq, eval_sampleAlphas_eq, ProbComp.eval_uniform,
     F.toSPVOLEFamily.decodePuncturedKey_ofFinite, encodeLayer1Out, F.R.decodeElem_encodeElem,
-    F.R.decodeVec_encodeVec, pmf_norm]
+    F.R.decodeVec_encodeVec, PMF.map, rhl_inline]
   simp only [GGM.PuncturedKeyWord.ofFinite, BitString.ofList_ofFn, puncturedPoint_ggmPuncture,
-    ofList_getD_alphas, pmf_norm]
-  simp_rw [PMF.bind_comm _ (ProbComp.eval (layer1 n))]
+    ofList_getD_alphas]
+  rhl_swap left l1 to_front
+  rhl_swap left αs before s
   cases isIdeal
   · simp only [Bool.false_eq_true, ↓reduceIte, senderMidGame, senderPPRFK, j.isLt, ↓reduceDIte,
-      pprfRealDist, PMF.map, Function.comp_def, pmf_norm]
+      pprfRealDist, PMF.map, rhl_inline]
     refine congrArg (PMF.bind _) (funext fun l1 => ?_)
     conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
     simp only [Function.update_self]
-    pmf_swap
   · simp only [↓reduceIte, senderHybGame]
     refine PMF.bind_congr_on_support _ _ _ fun l1 hl1 => ?_
     conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-    pmf_swap with αStar α
+    refine congrArg (PMF.bind _) (funext fun αStar => congrArg (PMF.bind _) (funext fun α => ?_))
     rw [← Game.eval_piSlotDistinguisher_ideal (j := j)]
-    simpa only [svSenderTreeSim, svToLayer2PPRFDist, pprfIdealDist, PMF.map, Function.comp_def,
-      Function.update_self, PMF.bind_bind, PMF.pure_bind, bind_assoc, pure_bind] using
-      spvoleToPPRFDist_ideal_eq_sim _ (F.toSPVOLEFamily.leafEquiv n) _ (hL1_valid l1 hl1 j)
-        αStar _
+    simpa only [svSenderTreeSim, svToLayer2PPRFDist, pprfIdealDist, PMF.map, Function.update_self,
+      rhl_inline] using spvoleToPPRFDist_ideal_eq_sim _ (F.toSPVOLEFamily.leafEquiv n) _
+        (hL1_valid l1 hl1 j) αStar _
 
 /-- Shared Layer-2 corrupted-sender hybrid step over an exact-width dyadic finite commutative ring
 family (`F.R.bitLen n = n`) with polynomially bounded domain size (`PolynomiallyBounded fun n =>

@@ -23,7 +23,7 @@ import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -745,9 +745,9 @@ private theorem eval_pianoSchemeOracle_eq_projected {c ℓ M₁ M₂ : ℕ}
     (fun q s hs => ?_) prog h hinv
   simp only [pianoSchemeOracle, pianoWithTables, Scheme.ofSeed, projectedStep]
   cases hdec : decodePianoQuery c ℓ q.2 with
-  | none => simp [pmf_norm]
+  | none => simp only [rhl_inline]
   | some x =>
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     have hstep := eval_pianoIdealScheme_query_refresh_proj s x
       (fun qSet => PMF.pure ((), (pianoIdealScheme M₁ M₂ (Fin c) (BitString ℓ)).answer db qSet))
       (fun _ qSet h' => PMF.pure (encodePianoServerQuery qSet, (h'.primarySets, h'.used)))
@@ -757,7 +757,7 @@ private theorem eval_pianoSchemeOracle_eq_projected {c ℓ M₁ M₂ : ℕ}
     rw [hstep]
     split_ifs with hk
     · simp only [hs.1, hs.2]
-    · simp only [← eval_encodePianoServerQuery_uniform, pmf_norm, PMF.map]
+    · simp only [← eval_encodePianoServerQuery_uniform, rhl_inline, PMF.map]
 
 private theorem eval_projectedStep_map_encodeProjState {c ℓ M₁ M₂ : ℕ} (w : List Bool)
     (st : (Fin M₁ → Fin c → BitString ℓ) × (Fin c → ℕ)) (req : Unit × List Bool) :
@@ -793,18 +793,18 @@ private theorem eval_projectedStep_map_encodeProjState {c ℓ M₁ M₂ : ℕ} (
       | some i =>
         simp only [Option.map_some, List.getD_ofFn, ← hδ, hjv,
           encodePianoServerQuery_replaceInChunk, replaceInChunk_self, replaceInChunk_idem,
-          pmf_norm, List.set_ofFn]
+          rhl_inline, List.set_ofFn]
         refine congrArg PMF.pure (Prod.ext rfl (Prod.ext (congrArg List.ofFn ?_) rfl))
         funext i'
         by_cases hi : i' = i <;> simp [hi]
       | none =>
-        simp only [Option.map_none, hjv, encodePianoServerQuery_replaceInChunk, pmf_norm,
+        simp only [Option.map_none, hjv, encodePianoServerQuery_replaceInChunk, rhl_inline,
           List.set_ofFn]
-    · simp only [hk_eq, hk, ↓reduceDIte, ↓reduceIte, pmf_norm, BitString.eval_sampleList]
+    · simp only [hk_eq, hk, ↓reduceDIte, ↓reduceIte, rhl_inline, BitString.eval_sampleList]
       rfl
   · simp only [hvalid, ↓reduceIte]
     split_ifs <;> try omega
-    all_goals simp_all [pmf_norm]
+    all_goals simp_all only [rhl_inline, and_self, not_true_eq_false]
 
 private theorem runProjectedOracle_eq_pianoWordStep {c ℓ M₁ M₂ : ℕ} (w : List Bool)
     (prog : FunctionOracleComp Unit Bool) (T : Fin M₁ → Fin c → BitString ℓ) (u : Fin c → ℕ) :
@@ -829,9 +829,8 @@ theorem eval_pianoPRFAdaptiveGame_eq_distinguishingGame
           inLen pts) n)
         (pianoPrivacyDistinguisher c ℓ M₁ M₂ adv n) := by
   simp only [pianoPRFAdaptiveGame, pianoPRFScheme, pianoPRFTable, pianoWithTables, Scheme.ofSeed,
-    distinguishingGame_eq_bind, generatorEnsemble, pianoPrivacyDistinguisher, ProbComp.eval_bind,
-    ProbComp.eval_map, BitString.eval_sampleList]
-  simp only [Bind.bind, PMF.bind_map, Function.comp_def]
+    distinguishingGame_eq_bind, generatorEnsemble, pianoPrivacyDistinguisher,
+    BitString.eval_sampleList, rhl_inline]
   congr 1 with seed : 1
   let w := prgFromPRF family (fun m => pianoTableBlocks (c m) (M₁ m) (M₂ m)) inLen pts seed
   have h1 := eval_pianoSchemeOracle_eq_projected
@@ -887,20 +886,16 @@ private theorem uniform_runProjectedOracle_eq_sim {c ℓ M₁ M₂ : ℕ}
       ProbComp.eval (prog.run (pianoSimOracle c ℓ)) := by
   induction prog using ProbOracleComp.induction generalizing u with
   | pure b =>
-    simp [runProjectedOracle, ProbOracleComp.run_pure, PMF.bind_const]
+    simp only [runProjectedOracle, ProbOracleComp.runWith_pure, rhl_inline, PMF.bind_const]
   | sample_bind m cont ih =>
-    simp only [runProjectedOracle, ProbOracleComp.runWith_sample_bind, ProbOracleComp.run_bind,
-      ProbOracleComp.run_sample, ProbComp.eval_bind, PMF.map_bind]
-    pmf_swap with i
-    exact ih i u
+    simp only [runProjectedOracle, ProbOracleComp.runWith_sample_bind, rhl_inline]
+    rhl_swap left a to_front
+    exact congrArg (PMF.bind _) (funext fun i => ih i u)
   | query_bind req cont ih =>
     simp only [runProjectedOracle, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      projectedStep, ProbOracleComp.run_bind, ProbOracleComp.run_query, pianoSimOracle,
-      ProbComp.eval_bind, PMF.map_bind]
+      projectedStep, pianoSimOracle, rhl_inline]
     cases hdec : decodePianoQuery c ℓ req.2 with
-    | none =>
-      simp only [PMF.pure_bind, ProbComp.eval_pure]
-      exact ih [] u
+    | none => simpa only [runProjectedOracle, rhl_inline] using ih [] u
     | some x =>
       dsimp only
       split_ifs with hk
@@ -916,14 +911,15 @@ private theorem uniform_runProjectedOracle_eq_sim {c ℓ M₁ M₂ : ℕ}
           (fun tq repl bak a => runProjectedOracle_congr _ tq.1 u'
             (fun _ _ _ => rfl) (update_entry_eq_of_le bak u x.1 hk a))
         dsimp only [runProjectedOracle] at hstep
-        rw [hstep, PMF.bind_map]
-        pmf_swap with q
-        dsimp only [Function.comp_apply]
-        rw [← ih (encodePianoServerQuery q) u']
-        pmf_swap
-      · simp only [PMF.bind_map, BitString.eval_sampleList]
-        pmf_swap with q
-        exact ih q u
+        rw [hstep]
+        simp only [rhl_inline]
+        rhl_swap left q to_front
+        refine congrArg (PMF.bind _) (funext fun q => ?_)
+        rhl_swap left T' to_front
+        exact ih (encodePianoServerQuery q) u'
+      · simp only [BitString.eval_sampleList, PMF.map, rhl_inline]
+        rhl_swap left a to_front
+        exact congrArg (PMF.bind _) (funext fun q => ih q u)
 
 /-- On a uniform table word, `pianoPrivacyDistinguisher` matches the stateless ideal simulator
 `pianoSimAdaptiveGame` identically. -/
@@ -947,7 +943,7 @@ theorem eval_pianoUniformAdaptiveGame_eq_sim (c ℓ M₁ M₂ : ℕ → ℕ)
         runProjectedOracle tbl.replOffsets tbl.backupSets (adv n []) tbl.primarySets (fun _ => 0)) ∘
         decodePianoWord (c n) (ℓ n) (M₁ n) (M₂ n)) = _
   rw [← PMF.bind_map, eval_decodePianoWord_uniformList]
-  simp only [uniformPianoTable, pmf_norm, ProbComp.eval_uniform]
+  simp only [uniformPianoTable, rhl_inline, ProbComp.eval_uniform]
   exact uniform_runProjectedOracle_eq_sim (adv n []) (fun _ => 0)
 
 /-- At an index where the padding widths and the distinguishers agree, `prgFromPRFReduction`

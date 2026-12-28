@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.DensityBounds
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete UC Bounds, Composition, Completeness, and Boundaries for String OT
@@ -687,8 +687,7 @@ private theorem prob_uniformList_disjoint (M : ℕ) :
   trans ((PMF.uniformOfFintype (BitString M × BitString M)).map
       fun p => decide (∀ t : Fin M, ¬ (p.1 t = true ∧ p.2 t = true))) true
   · exact congrArg (fun μ : PMF Bool => μ true) <| by
-      rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
-      simp only [uniformList, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+      simp only [← PMF.uniformOfFintype_prod, uniformList, PMF.map, rhl_inline]
       exact pmf_bind2_congr fun p0 _ p1 _ => congrArg PMF.pure <| decide_eq_decide.mpr <| by
         simp only [List.length_ofFn, true_and, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
           Fin.isLt, ↓reduceDIte, Option.getD_some, Fin.eta]
@@ -1020,7 +1019,7 @@ private lemma eval_fot_coin_swap {γ : Type} (κ kFin : ℕ) (ab : Bool)
     change evalFotPre _ _ _ _ (ProbOracleComp.sample (ProbComp.unifFin kFin) >>= _) = _
     uc_norm [evalFotPre, liftNet]
   simp only [evalFotAvg, hpre]
-  pmf_swap
+  rhl_swap left c to_front
 
 private lemma eval_fotSelectedView_guard {β : Type} (κ : ℕ) (ab b : Bool) (gd : β → Bool)
     (k : probOracleSpec IdealOTNetSpec (.inr (.inl (1, .choose b))) →
@@ -1043,13 +1042,12 @@ private lemma eval_fotSelectedView_guard {β : Type} (κ : ℕ) (ab b : Bool) (g
       (PMF.map_comp _ _ _).trans (PMF.map_const _ (gd a))).trans (by uc_norm [liftNet,
         PMF.bind_pure_comp])
   have hsel := succProb_otGuessGame_guard_of_select b view Prod.fst fun p => pure p.2
-  simp_rw [hgd_eq, ProbComp.eval_pure, PMF.pure_bind] at hsel
+  simp only [hgd_eq, rhl_inline] at hsel
   exact (congrArg (· true) (pmf_bind2_congr fun _ _ _ _ => by
-      simp only [view, bind_assoc, eval_fot_choose_step, eval_fotSelectedView_split [_],
-        PMF.bind_bind]
-      exact Probability.PMF.bind_congr_on_support _ _ _ fun _ _ => by simp [PMF.map])).le.trans <|
+      simp only [view, eval_fot_choose_step, eval_fotSelectedView_split [_], PMF.map,
+        rhl_inline])).le.trans <|
     hsel.trans (congrArg (fun μ => (1 / 2 : ℝ≥0∞) * μ true) (pmf_bind2_congr fun _ _ _ _ => by
-      simpa only [map_bind] using eval_fot_choose_step ..).symm).le
+      simpa only [map_bind, rhl_inline] using eval_fot_choose_step ..).symm).le
 
 private theorem ideal_preChoice_ratio {β : Type} (κ : ℕ) (ab : Bool)
     (subprog : ProbOracleComp IdealOTNetSpec β) (gd : β → Bool)
@@ -1068,13 +1066,12 @@ private theorem ideal_preChoice_ratio {β : Type} (κ : ℕ) (ab : Bool)
       simp [evalFotAvg, hgd, hf]
     · have havg1 : evalFotAvg κ ab (fun _ _ => pure true) true = 1 := by
         uc_norm [evalFotAvg, evalFotPre, liftNet]
-        simp
+        simp only [PMF.bind_const, PMF.pure_apply, ↓reduceIte]
       have hpre := ENNReal.coe_le_coe.mpr
         (succProb_preChoice_fot κ (fun x : Bool => [x]) ab (tail a) pure)
       simp only [ENNReal.coe_div (by norm_num : (2 : ℝ≥0) ≠ 0), ENNReal.coe_one, ENNReal.coe_ofNat,
-        ← Game.succProbability_eq_iff_apply_true_eq.mp rfl, otGuessGame, ProbComp.eval_pure,
-        PMF.pure_bind] at hpre
-      simp only [pure_bind, hgd, Bool.true_and, map_pure, havg1, mul_one]
+        ← Game.succProbability_eq_iff_apply_true_eq.mp rfl, otGuessGame, rhl_inline] at hpre
+      simp only [rhl_inline, hgd, Bool.true_and, havg1, mul_one]
       dsimp only [evalFotAvg]
       refine le_trans (le_of_eq (congrArg (· true) (pmf_bind2_congr fun _ _ _ _ => ?_))) hpre
       uc_norm [evalFotPre, liftNet, PMF.bind_pure_comp]
