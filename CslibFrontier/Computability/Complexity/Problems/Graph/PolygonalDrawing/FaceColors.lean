@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing.Se
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Realization.Sectors
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.FaceDartColors
 import CslibFrontier.Foundations.Algebra.BigOperators.Fin
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import CslibFrontier.Computability.Complexity.Problems.Graph.DartConnectivity
 
 /-!
@@ -548,7 +549,7 @@ theorem IsEmbedding.exists_dart_components_sameFace_iff (hD : D.IsEmbedding)
   classical
   obtain ⟨comp, hside, hnext, hcolor⟩ := hD.exists_complement_component_colors hR hG
   have hconst {a b : G.Dart} (hab : r.faceNext.SameCycle a b) : comp a = comp b :=
-    Equiv.Perm.sameCycle_one.mp (hab.map_of_semiconj (g := (1 : Equiv.Perm (Set ℂ))) hnext)
+    Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle hnext hab
   refine ⟨comp, hside, fun d e hde => ⟨fun h => ?_, hconst⟩⟩
   let q (F : r.Face) : Bool := decide (F = Quotient.mk _ d)
   obtain ⟨color, hcolor⟩ := hcolor _ (r.vertexEven_faceBoundary q)

@@ -208,9 +208,9 @@ theorem removeNone_mul_optionCongr (f : Perm (Option α)) (g : Perm α) :
   have hnone : (f * g.optionCongr) none = f none := rfl
   rw [hm, map_equiv_removeNone, map_equiv_removeNone, hnone, mul_assoc]
 
-omit [DecidableEq α] in
+omit [DecidableEq α] [Finite α] in
 /-- Transporting a permutation retains its complete orbit count. -/
-theorem card_orbits_permCongr {β : Type*} [Finite β] (e : α ≃ β) (f : Perm α) :
+theorem card_orbits_permCongr {β : Type*} (e : α ≃ β) (f : Perm α) :
     Nat.card (Quotient (Perm.SameCycle.setoid (e.permCongr f))) =
       Nat.card (Quotient (Perm.SameCycle.setoid f)) := by
   refine (Nat.card_congr (Quotient.congr e fun x y => ?_)).symm

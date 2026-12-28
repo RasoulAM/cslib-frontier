@@ -167,7 +167,7 @@ theorem unselected_splice_permCongr [DecidableEq α] (f : Perm α) (p : α → P
 
 /-- Faces in every component disjoint from the corners are unchanged, including singleton
 faces and the empty set of dart faces at a declared point component. -/
-theorem card_orbitOn_splice_unselected [Finite α] [DecidableEq α] (f : Perm α)
+theorem card_orbitOn_splice_unselected [DecidableEq α] (f : Perm α)
     (p : α → Prop) (hp : ∀ a, p (f a) ↔ p a) (h k : α) (hh : ¬ p h) (hk : ¬ p k) :
     Nat.card (OrbitOn (splice f h k) (extendedPredicate p False)) =
       Nat.card (OrbitOn f p) := by
@@ -191,7 +191,7 @@ theorem card_orbitOn_splice [Finite α] [DecidableEq α] (f : Perm α)
       card_orbitOn_splice_unselected f p hp h k hh (fun hk => hh (hm.mpr hk))
 
 /-- Coordinate transport preserves the selected original orbit classes. -/
-noncomputable def orbitOnEquiv {β : Type*} [Finite α] [Finite β]
+noncomputable def orbitOnEquiv {β : Type*}
     (e : α ≃ β) (f : Perm α) (g : Perm β) (hm : ∀ a, e (f a) = g (e a))
     (p : α → Prop) (q : β → Prop) (hp : ∀ a, p a ↔ q (e a)) :
     OrbitOn f p ≃ OrbitOn g q :=
@@ -335,7 +335,7 @@ theorem card_orbitOn_mul_swap_of_not_sameCycle {α : Type*} [Finite α] [Decidab
 
 /-- Disjoint-sum coordinates split all selected complete orbits into their source blocks.
 No invariance is needed: selections mean the full orbits meeting the given predicates. -/
-noncomputable def orbitOnSumEquiv {α β : Type*} [Finite α] [Finite β]
+noncomputable def orbitOnSumEquiv {α β : Type*}
     (f : Perm α) (g : Perm β) (p : α → Prop) (q : β → Prop) :
     OrbitOn (Equiv.sumCongr f g) (Sum.elim p q) ≃ OrbitOn f p ⊕ OrbitOn g q :=
   let selected : Quotient (Perm.SameCycle.setoid f) ⊕

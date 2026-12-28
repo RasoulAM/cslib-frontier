@@ -9,13 +9,14 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.GroupTheory.Perm.Cycle.Basic
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
-# Doubling the points of a finite permutation
+# Doubling the points of a permutation
 
 `Equiv.Perm.doubled` replaces every point of a cycle by two successive points. Its orbit
-quotient includes singleton cycles of the original permutation. These finite permutation
-identities are original and do not assert a geometric realization.
+quotient includes singleton cycles of the original permutation. These permutation identities
+are original and do not assert a geometric realization.
 
 ## Main definitions
 
@@ -25,7 +26,7 @@ identities are original and do not assert a geometric realization.
 
 ## Main results
 
-* `Equiv.Perm.SameCycle.map_of_semiconj`: maps finite permutation orbits.
+* `Equiv.Perm.SameCycle.map_of_semiconj`: maps permutation orbits.
 * `Equiv.Perm.sameCycle_equiv_iff`: changes orbit coordinates by an equivalence.
 * `Equiv.Perm.sameCycle_doubled`: doubling preserves the original orbit partition.
 -/
@@ -34,16 +35,15 @@ public section
 
 namespace Equiv.Perm
 
-variable {α β : Type*} [Finite α] [Finite β]
+variable {α β : Type*}
 
-omit [Finite β] in
-/-- A semiconjugacy maps an entire finite permutation orbit into one orbit. -/
+/-- A semiconjugacy maps an entire permutation orbit into one orbit. -/
 theorem SameCycle.map_of_semiconj {f : Perm α} {g : Perm β} {u : α → β}
     (h : Function.Semiconj u f g) {x y : α} (hxy : f.SameCycle x y) :
-    g.SameCycle (u x) (u y) := by
-  obtain ⟨n, hn⟩ := hxy.exists_nat_pow_eq
-  refine ⟨(n : ℤ), ?_⟩
-  rw [zpow_natCast, ← iterate_eq_pow, ← h.iterate_right n, iterate_eq_pow, hn]
+    g.SameCycle (u x) (u y) :=
+  Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence hxy
+    ((SameCycle.equivalence (f := g)).comap u) fun a =>
+    show g.SameCycle (u a) (u (f a)) from (h.eq a).symm ▸ sameCycle_apply_right.2 .rfl
 
 /-- An explicit change of coordinates preserves all permutation orbits. -/
 theorem sameCycle_equiv_iff (e : α ≃ β) (f : Perm α) (g : Perm β)
@@ -65,7 +65,6 @@ theorem sameCycle_equiv_iff (e : α ≃ β) (f : Perm α) (g : Perm β)
   left_inv := by rintro ⟨x, b⟩; cases b <;> simp
   right_inv := by rintro ⟨x, b⟩; cases b <;> simp
 
-omit [Finite α] in
 /-- The square on the first point of each block is the original permutation. -/
 @[simp] theorem doubled_squared (f : Perm α) (x : α) :
     doubled f (doubled f (x, false)) = (f x, false) := rfl
@@ -73,16 +72,14 @@ omit [Finite α] in
 /-- Doubling changes cycle lengths but leaves the full orbit partition unchanged. -/
 theorem sameCycle_doubled (f : Perm α) (x y : α × Bool) :
     (doubled f).SameCycle x y ↔ f.SameCycle x.1 y.1 := by
-  let q : α → Quotient (SameCycle.setoid f) := Quotient.mk _
-  have hq : Function.Semiconj (fun z : α × Bool => q z.1) (doubled f)
-      (1 : Perm (Quotient (SameCycle.setoid f))) := by
-    rintro ⟨a, b⟩
-    cases b
-    · rfl
-    · exact Quotient.sound (sameCycle_apply_left.mpr (SameCycle.rfl (f := f)))
   constructor
   · intro hxy
-    exact Quotient.exact (sameCycle_one.mp (hxy.map_of_semiconj hq))
+    refine Cslib.ForMathlib.Equiv.Perm.SameCycle.rel_of_equivalence hxy
+      ((SameCycle.equivalence (f := f)).comap Prod.fst) ?_
+    rintro ⟨a, b⟩
+    cases b
+    · exact SameCycle.rfl (f := f)
+    · exact sameCycle_apply_right.mpr (SameCycle.rfl (f := f))
   · intro hxy
     have hfirst : (doubled f).SameCycle (x.1, false) (y.1, false) := by
       have hs : Function.Semiconj (fun a => (a, false)) f (⇑(doubled f ^ 2)) := by
@@ -112,7 +109,7 @@ end Equiv.Perm
 
 namespace Equiv.Perm
 
-variable {α β : Type*} [Finite α] [Finite β]
+variable {α β : Type*}
 
 /-- All orbits of a permutation on a disjoint sum split into the two orbit quotients. -/
 @[expose] def sumOrbitEquiv (f : Perm α) (g : Perm β) :
@@ -122,19 +119,14 @@ variable {α β : Type*} [Finite α] [Finite β]
     (Sum.map (Quotient.mk (SameCycle.setoid f)) (Quotient.mk (SameCycle.setoid g)))
     (by
       intro x y h
-      have hc : Function.Semiconj
-          (Sum.map (Quotient.mk (SameCycle.setoid f)) (Quotient.mk (SameCycle.setoid g)))
-          (Equiv.sumCongr f g) (1 : Perm (Quotient (SameCycle.setoid f) ⊕
-            Quotient (SameCycle.setoid g))) := by
-        intro z
-        cases z with
-        | inl a =>
-          exact congrArg Sum.inl
-            (Quotient.sound (sameCycle_apply_left.mpr (SameCycle.rfl (f := f))))
-        | inr b =>
-          exact congrArg Sum.inr
-            (Quotient.sound (sameCycle_apply_left.mpr (SameCycle.rfl (f := g))))
-      exact sameCycle_one.mp (h.map_of_semiconj hc))
+      refine Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (fun z => ?_) h
+      cases z with
+      | inl a =>
+        exact congrArg Sum.inl
+          (Quotient.sound (sameCycle_apply_left.mpr (SameCycle.rfl (f := f))))
+      | inr b =>
+        exact congrArg Sum.inr
+          (Quotient.sound (sameCycle_apply_left.mpr (SameCycle.rfl (f := g)))))
   invFun := Sum.elim
     (Quotient.map Sum.inl (fun _ _ h => h.map_of_semiconj (by intro a; rfl)))
     (Quotient.map Sum.inr (fun _ _ h => h.map_of_semiconj (by intro a; rfl)))

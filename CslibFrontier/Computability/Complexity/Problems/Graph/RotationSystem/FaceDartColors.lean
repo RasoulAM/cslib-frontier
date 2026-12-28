@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CycleSpace
 import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.CycleSpaceConverse
 import CslibFrontier.Foundations.Algebra.BigOperators.Fin
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Clockwise dart colors for actual face boundaries
@@ -54,11 +55,12 @@ theorem exists_faceColors_of_dartColors (x : Fin G.edges.length → Bool)
     (P : Dart G → Bool) (hP : ∀ d, P (r.rotate d) = P d.reverse)
     (hx : ∀ d, (P d ^^ P d.reverse) = x d.1) :
     ∃ q : r.Face → Bool, r.faceBoundary q = x := by
-  have hQ : Function.Semiconj (fun d => P d.reverse) r.faceNext (1 : Equiv.Perm Bool) := fun d => by
+  have hQ : ∀ d, P (r.faceNext d).reverse = P d.reverse := fun d => by
     have he : r.rotate (r.faceNext d) = d.reverse := r.rotate.apply_symm_apply d.reverse
     exact (he ▸ hP (r.faceNext d)).symm
   exact ⟨Quotient.lift (fun d => P d.reverse) fun _ _ he =>
-    Equiv.Perm.sameCycle_one.mp (he.map_of_semiconj hQ), funext fun i => hx (i, true)⟩
+    Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := fun d => P d.reverse) hQ he,
+    funext fun i => hx (i, true)⟩
 
 /-- Colors with the same prescribed difference across each edge and each vertex sector
 give a face coloring whose boundary is that edge labeling. -/
