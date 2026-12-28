@@ -900,7 +900,9 @@ theorem cosetStep_spec {n : ℕ} {b : BaseOrder} {G : PermGroupGen} {K : Subgrou
     simp only [cosetPot, cosetStep, hr', hq', List.length_append, List.length_cons] at hlen ⊢
     omega
 
-private theorem iterate_cosetStep_spec {n : ℕ} {b : BaseOrder} {G : PermGroupGen}
+/-- Iterating `cosetStep` for at least `cosetPot [G : K] st` rounds preserves `CosetSearchInv`
+and empties the BFS queue. -/
+theorem iterate_cosetStep_spec {n : ℕ} {b : BaseOrder} {G : PermGroupGen}
     {K : Subgroup (Perm (Fin n))} {TK : SimsTable} (hG_deg : G.deg = n) (hG : G.Valid)
     (hTK : Complete b K TK) (hK : K ≤ G.toSubgroupAt hG_deg hG) :
     ∀ (m : ℕ) (st : CosetSearchState), CosetSearchInv G hG_deg hG K st →
