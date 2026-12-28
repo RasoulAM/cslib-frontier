@@ -142,7 +142,7 @@ theorem querySpectrum_failure_le (f : BooleanFunction n) {τ : ℝ} (hτ : 0 < �
   intro ω h ha
   refine h (hP _ (examples f fun j => (ω j).1) ?_ fun S => (ha.2 S).le)
   simpa only [cast_rationalSigns] using isHeavyList_boundedBuckets
-    (lt_of_lt_of_le (by positivity) hm) (rationalSigns f) (by simp) hτ
+    (rationalSigns f) (by simp) hτ
     hlo hhi ω
     (l := (List.finRange n).reverse) (by ext; simp)
     (by simpa only [cast_rationalSigns] using ha.1)

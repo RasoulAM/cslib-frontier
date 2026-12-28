@@ -73,18 +73,24 @@ enc_structure encBucketInput : BucketInput where
   width : encUnary, cap : encUnary, base : encBucketRows,
   levels : (encList (encProd encUnary encBucketRows))
 
-/-- Test whether the mean signed vote is at least `4/d`, using exact rationals. -/
+/-- Test whether a nonempty sample has mean signed vote at least `4/d`, using exact rationals.
+Empty samples and `d = 0` both return `false`. -/
 private def keepBucket (d : ℕ) (rows : BucketRows) (w : List Bool) : Bool :=
-  decide (4 * (rows.length : ℚ) ≤ (d : ℚ) *
-    (rows.map fun r => if listDot r.1 w then -r.2 else r.2).sum)
+  decide (0 < rows.length) &&
+    decide (4 * (rows.length : ℚ) ≤ (d : ℚ) *
+      (rows.map fun r => if listDot r.1 w then -r.2 else r.2).sum)
 
-private def splitBuckets (d : ℕ) (ws : List (List Bool)) (a : ℕ × BucketRows) :
+private def splitBuckets (width d : ℕ) (ws : List (List Bool)) (a : ℕ × BucketRows) :
     List (List Bool) :=
-  (((ws ++ ws.map fun w => w.set a.1 true).dedup).filter (keepBucket d a.2)).take d
+  if a.1 < width then
+    (((ws ++ ws.map fun w => w.set a.1 true).dedup).filter (keepBucket d a.2)).take d
+  else
+    []
 
-/-- Run the splits last to first, matching the order of `bucketSearch`. -/
+/-- Run the splits last to first, matching the order of `bucketSearch`. Zero capacity, empty
+observations, or out-of-bounds split indices (`width ≤ a.1`) fail closed to `[]`. -/
 def boundedBuckets (p : BucketInput) : List (List Bool) :=
-  p.levels.reverse.foldl (splitBuckets p.cap)
+  p.levels.reverse.foldl (splitBuckets p.width p.cap)
     ([List.replicate p.width false].filter (keepBucket p.cap p.base))
 
 open ComputableInPolyTime in
@@ -93,19 +99,27 @@ open ComputableInPolyTime in
     (hd : ComputableInPolyTime d e encUnary) (hr : ComputableInPolyTime r e encBucketRows)
     (hw : ComputableInPolyTime w e encBits) :
     ComputableInPolyTime (fun a => keepBucket (d a) (r a) (w a)) e encBool := by
-  unfold keepBucket
-  refine rat_le' (rat_mul' (const 4) (rat_natCast.comp (unary_to_binary.comp ?_)))
-    (rat_mul' (rat_natCast.comp (unary_to_binary.comp hd)) (rat_sum.comp ?_))
-  · polytime
-  · unfold encBucketRows at hr
+  have hguard : ComputableInPolyTime (fun a => decide (0 < (r a).length)) e encBool := by
     polytime
+  have hrat : ComputableInPolyTime
+      (fun a => decide (4 * ((r a).length : ℚ) ≤ (d a : ℚ) *
+        ((r a).map fun row => if listDot row.1 (w a) then -row.2 else row.2).sum)) e encBool := by
+    refine rat_le' (rat_mul' (const 4) (rat_natCast.comp (unary_to_binary.comp ?_)))
+      (rat_mul' (rat_natCast.comp (unary_to_binary.comp hd)) (rat_sum.comp ?_))
+    · polytime
+    · unfold encBucketRows at hr
+      polytime
+  unfold keepBucket
+  polytime
 
 /-- A polynomial-time multitape machine implements the capped search on arbitrary data. -/
 theorem computableInPolyTime_boundedBuckets :
     ComputableInPolyTime boundedBuckets encBucketInput (encList encBits) := by
   have hs : ComputableInPolyTime
-      (fun p : (ℕ × List (List Bool)) × ℕ × BucketRows => splitBuckets p.1.1 p.1.2 p.2)
-      (encProd (encProd encUnary (encList encBits)) (encProd encUnary encBucketRows))
+      (fun p : ((ℕ × ℕ) × List (List Bool)) × ℕ × BucketRows =>
+        splitBuckets p.1.1.1 p.1.1.2 p.1.2 p.2)
+      (encProd (encProd (encProd encUnary encUnary) (encList encBits))
+        (encProd encUnary encBucketRows))
       (encList encBits) := by
     unfold splitBuckets
     simp_rw [List.set_eq_take_append_cons_drop]
@@ -113,7 +127,9 @@ theorem computableInPolyTime_boundedBuckets :
   have hsize : ComputableInPolyTime (fun p : BucketInput =>
       (p.cap + 1) * (2 * p.width + 1)) encBucketInput encUnary := by
     polytime
-  refine ComputableInPolyTime.foldlWith_inv (step := splitBuckets) (par := fun p => p.cap)
+  refine ComputableInPolyTime.foldlWith_inv
+    (step := fun (wc : ℕ × ℕ) ws a => splitBuckets wc.1 wc.2 ws a)
+    (par := fun p => (p.width, p.cap))
     (list := fun p => p.levels.reverse)
     (init := fun p => [List.replicate p.width false].filter (keepBucket p.cap p.base))
     (by polytime) (by polytime)
@@ -123,13 +139,16 @@ theorem computableInPolyTime_boundedBuckets :
   · intro p
     exact ⟨List.length_filter_le _ _ |>.trans (by simp), by simp⟩
   · intro p ws a _ hw
-    refine ⟨(List.length_take_le _ _).trans (Nat.le_succ _), ?_⟩
-    intro w h
-    have hv := List.mem_dedup.mp (List.mem_filter.mp (List.mem_of_mem_take h)).1
-    rcases List.mem_append.mp hv with h' | h'
-    · exact hw.2 _ h'
-    obtain ⟨v, hvw, rfl⟩ := List.mem_map.mp h'
-    simpa using hw.2 v hvw
+    dsimp only [splitBuckets]
+    split_ifs with ha
+    · refine ⟨(List.length_take_le _ _).trans (Nat.le_succ _), ?_⟩
+      intro w h
+      have hv := List.mem_dedup.mp (List.mem_filter.mp (List.mem_of_mem_take h)).1
+      rcases List.mem_append.mp hv with h' | h'
+      · exact hw.2 _ h'
+      obtain ⟨v, hvw, rfl⟩ := List.mem_map.mp h'
+      simpa using hw.2 v hvw
+    · simp
   · intro p ws hw
     rw [length_encList_of_forall encBits ws (k := p.width) (by simpa using hw.2)]
     exact Nat.mul_le_mul_right _ hw.1
@@ -148,31 +167,37 @@ private theorem signVal_dot_indicatorList (x : BitString n) (S : Finset (Fin n))
   rw [indicatorList, listDot_ofFn, dotProduct_eq_parityOn, chi_eq_signVal_parityOn]
   simp
 
-/-- The rational test on a mask implements the comparison with the real estimator exactly. -/
-private theorem keepBucket_iff (hd : 0 < d) (hm : 0 < m) (f : BitString n → ℚ)
+/-- The rational test on a mask implements the comparison with the real estimator exactly,
+including at `m = 0` where both sides reject. -/
+private theorem keepBucket_iff (hd : 0 < d) (f : BitString n → ℚ)
     (ω : Fin m → KMTriple (Fin n)) (J S : Finset (Fin n)) :
     keepBucket d (bucketRows f ω J) (indicatorList S) = true ↔
       4 / (d : ℝ) ≤ bucketMean (fun x => f x) ω J S := by
-  let vote := fun r : List Bool × ℚ => if listDot r.1 (indicatorList S) then -r.2 else r.2
-  let row := fun j =>
-    let (x, y, z) := ω j
-    ((List.ofFn x).zipWith Bool.xor (List.ofFn y), f (J.piecewise x z) * f (J.piecewise y z))
-  have hv (r : List Bool × ℚ) :
-      (vote r : ℝ) = r.2 * signVal (listDot r.1 (indicatorList S)) := by
-    unfold vote
-    cases listDot r.1 (indicatorList S) <;> simp
-  change decide (4 * ((List.ofFn row).length : ℚ) ≤ (d : ℚ) *
-    ((List.ofFn row).map vote).sum) = _ ↔ _
-  rw [decide_eq_true_eq, List.length_ofFn, List.map_ofFn, List.sum_ofFn,
-    ← Rat.cast_le (K := ℝ), bucketMean,
-    div_le_div_iff₀ (Nat.cast_pos.mpr hd) (Nat.cast_pos.mpr hm), mul_comm _ (d : ℝ)]
-  push_cast
-  refine iff_of_eq (congrArg (fun a : ℝ => (4 : ℝ) * m ≤ d * a) ?_)
-  refine sum_congr rfl fun j _ => ?_
-  simp only [Function.comp_apply, hv, row, Rat.cast_mul,
-    listDot_zipWith_xor (v := List.ofFn (ω j).1) (w := List.ofFn (ω j).2.1) (by simp),
-    Bool.add_eq_xor, signVal_xor, signVal_dot_indicatorList]
-  ring
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · have hpos : (0 : ℝ) < 4 / (d : ℝ) := by positivity
+    simp [keepBucket, bucketRows, bucketMean, not_le_of_gt hpos]
+  · let vote := fun r : List Bool × ℚ => if listDot r.1 (indicatorList S) then -r.2 else r.2
+    let row := fun j =>
+      let (x, y, z) := ω j
+      ((List.ofFn x).zipWith Bool.xor (List.ofFn y), f (J.piecewise x z) * f (J.piecewise y z))
+    have hv (r : List Bool × ℚ) :
+        (vote r : ℝ) = r.2 * signVal (listDot r.1 (indicatorList S)) := by
+      unfold vote
+      cases listDot r.1 (indicatorList S) <;> simp
+    change (decide (0 < (List.ofFn row).length) &&
+      decide (4 * ((List.ofFn row).length : ℚ) ≤ (d : ℚ) *
+        ((List.ofFn row).map vote).sum)) = true ↔ _
+    rw [List.length_ofFn, decide_eq_true hm, Bool.true_and,
+      decide_eq_true_eq, List.map_ofFn, List.sum_ofFn,
+      ← Rat.cast_le (K := ℝ), bucketMean,
+      div_le_div_iff₀ (Nat.cast_pos.mpr hd) (Nat.cast_pos.mpr hm), mul_comm _ (d : ℝ)]
+    push_cast
+    refine iff_of_eq (congrArg (fun a : ℝ => (4 : ℝ) * m ≤ d * a) ?_)
+    refine sum_congr rfl fun j _ => ?_
+    simp only [Function.comp_apply, hv, row, Rat.cast_mul,
+      listDot_zipWith_xor (v := List.ofFn (ω j).1) (w := List.ofFn (ω j).2.1) (by simp),
+      Bool.add_eq_xor, signVal_xor, signVal_dot_indicatorList]
+    ring
 
 /-- Supply the rows for each split in the order of the search list. -/
 @[expose] def bucketSchedule (f : BitString n → ℚ) (ω : Fin m → KMTriple (Fin n)) :
@@ -215,7 +240,7 @@ private theorem mem_split_masks {ws : List (List Bool)} {T : Finset (Finset (Fin
 
 /-- On accurate samples the cap never discards a surviving bucket. Each surviving
 mask occurs exactly once in the machine's output, for every coordinate order. -/
-theorem boundedBuckets_perm (hd : 0 < d) (hm : 0 < m) (f : BitString n → ℚ)
+theorem boundedBuckets_perm (hd : 0 < d) (f : BitString n → ℚ)
     (hf : ∀ x, |(f x : ℝ)| ≤ 1)
     (ω : Fin m → KMTriple (Fin n)) (l : List (Fin n))
     (hω : ∀ J ∈ searchLevels l, ∀ S,
@@ -226,7 +251,7 @@ theorem boundedBuckets_perm (hd : 0 < d) (hm : 0 < m) (f : BitString n → ℚ)
   | nil =>
     rw [bucketSearch]
     apply perm_filter_masks (ws := [List.replicate n false]) (by simp) _
-      (keepBucket_iff hd hm f ω ∅)
+      (keepBucket_iff hd f ω ∅)
     intro w
     simp [indicatorList, List.ofFn_const, eq_comm]
   | cons i l ih =>
@@ -242,11 +267,11 @@ theorem boundedBuckets_perm (hd : 0 < d) (hm : 0 < m) (f : BitString n → ℚ)
       exact (Nat.le_mul_of_pos_left _ (by decide : 0 < 2)).trans (by exact_mod_cast hcard)
     rw [bucketSearch] at hlen ⊢
     have hs := perm_filter_masks (List.nodup_dedup _) (mem_split_masks hp i)
-      (keepBucket_iff hd hm f ω (insert i l.toFinset))
+      (keepBucket_iff hd f ω (insert i l.toFinset))
     have he := hs.length_eq
     rw [List.length_map, length_toList] at he
     simp only [boundedBuckets, bucketInput, bucketSchedule, List.reverse_cons, List.foldl_append,
-      List.foldl_cons, List.foldl_nil]
+      List.foldl_cons, List.foldl_nil, splitBuckets, ite_eq_left i.isLt]
     rw [← List.take_of_length_le (he.trans_le hlen)] at hs
     exact hs
 
@@ -261,7 +286,7 @@ the Parseval size bound. -/
 /-- An estimate within `1/d` of the true weight separates the two cutoffs
 when `5 ≤ τ²d ≤ 12`. For `d ≤ 3`, no singleton can survive an accurate
 estimate, so the upper bound is unnecessary. -/
-theorem isHeavyList_boundedBuckets (hm : 0 < m) (f : BitString n → ℚ)
+theorem isHeavyList_boundedBuckets (f : BitString n → ℚ)
     (hf : ∀ x, |(f x : ℝ)| ≤ 1)
     {τ : ℝ} (hτ : 0 < τ) (hlo : 5 ≤ τ ^ 2 * d) (hhi : 3 < d → τ ^ 2 * d ≤ 12)
     (ω : Fin m → KMTriple (Fin n)) {l : List (Fin n)} (hl : l.toFinset = univ)
@@ -290,7 +315,7 @@ theorem isHeavyList_boundedBuckets (hm : 0 < m) (f : BitString n → ℚ)
     refine lt_of_le_of_lt ?_ hw
     rw [div_le_div_iff₀ (by norm_num) (by positivity)]
     linarith [hhi (by exact_mod_cast hlarge)]
-  refine ⟨T, boundedBuckets_perm hd hm f hf ω l fun J hJ S =>
+  refine ⟨T, boundedBuckets_perm hd f hf ω l fun J hJ S =>
     (hω J hJ S).trans (by gcongr; norm_num), ?_, ?_, ?_⟩
   · intro S hS
     have hs : τ ^ 2 ≤ fourierCoeff F S ^ 2 := by rwa [sq_le_sq, abs_of_pos hτ]
@@ -312,5 +337,57 @@ theorem isHeavyList_boundedBuckets (hm : 0 < m) (f : BitString n → ℚ)
       _ ≤ ∑ S, fourierCoeff F S ^ 2 := sum_le_sum_of_subset_of_nonneg
         (subset_univ _) fun _ _ _ => sq_nonneg _
       _ ≤ 1 := sum_fourierCoeff_sq_le_one_of_abs_le_one hf _
+
+-- Kernel-executed boundary witnesses (empty samples, zero capacity, 1-sample survival, OOB splits).
+private example :
+    boundedBuckets ⟨1, 4, [], [(0, [([false], 1)])]⟩ = [] ∧
+    boundedBuckets ⟨1, 1, [], [(0, [])]⟩ = [] ∧
+    boundedBuckets ⟨1, 3, [], [(0, [])]⟩ = [] := by
+  decide +kernel
+
+private example :
+    boundedBuckets ⟨1, 4, [([false], 1)], [(0, [])]⟩ = [] := by
+  decide +kernel
+
+private example :
+    boundedBuckets ⟨1, 0, [([false], 1)], []⟩ = [] ∧
+    boundedBuckets ⟨1, 0, [([false], 1)], [(0, [([false], 1)])]⟩ = [] ∧
+    boundedBuckets ⟨1, 0, [], []⟩ = [] := by
+  decide +kernel
+
+private example :
+    boundedBuckets ⟨1, 4, [([false], 1)], [(0, [([false], 1)])]⟩ = [[false], [true]] ∧
+    boundedBuckets ⟨1, 4, [([false], 1)], [(0, [([true], -1)])]⟩ = [[true]] ∧
+    boundedBuckets ⟨2, 4, [([false, false], 1)], [(1, [([false, false], 1)])]⟩ =
+      [[false, false], [false, true]] := by
+  decide +kernel
+
+private example :
+    boundedBuckets ⟨2, 4, [([false, false], 1)],
+      [(2, [([false, false], 1)]), (0, [([false, false], 1)])]⟩ = [] := by
+  decide +kernel
+
+private example :
+    boundedBuckets ⟨2, 4, [([false, false], 1)], [(2, [([false, false], 1)])]⟩ = [] ∧
+    boundedBuckets ⟨1, 4, [([false], 1)], [(1, [([false], 1)])]⟩ = [] ∧
+    boundedBuckets ⟨0, 4, [([], 1)], [(0, [([], 1)])]⟩ = [] := by
+  decide +kernel
+
+-- Non-vacuity of `boundedBuckets_perm` and `isHeavyList_boundedBuckets` at `m = 0` on `f = 0`.
+private example :
+    let f : BitString 1 → ℚ := fun _ => 0
+    let ω : Fin 0 → KMTriple (Fin 1) := Fin.elim0
+    boundedBuckets (bucketInput f ω 4 [0]) = [] ∧
+      IsHeavyList (fun x => (f x : ℝ)) 2 (boundedBuckets (bucketInput f ω 3 [0])) := by
+  intro f ω
+  have hacc : ∀ J ∈ searchLevels ([0] : List (Fin 1)), ∀ S,
+      |bucketMean (fun x => (f x : ℝ)) ω J S - bucketWeight (fun x => (f x : ℝ)) J S| <
+        1 / (3 : ℝ) := by
+    intro J _ S
+    have hfc : ∀ U, fourierCoeff (fun x : BitString 1 => (f x : ℝ)) U = 0 := by
+      intro U; simp [f, fourierCoeff]
+    simp [bucketMean, bucketWeight, hfc]
+  exact ⟨by decide +kernel, isHeavyList_boundedBuckets f (by simp [f]) (τ := 2)
+    (by norm_num) (by norm_num) (by omega) ω (by ext i; simp [Fin.eq_zero i]) hacc⟩
 
 end Cslib.MachineLearning.UniformLearning

@@ -28,14 +28,7 @@ register_result "odonnell-km-circuits" where
     Cslib.MachineLearning.UniformLearning.kmCode_learns_depth,
     Cslib.MachineLearning.UniformLearning.kmCode_learns_junta
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
-    (arXiv:2105.10386v1, Sections 3.5-3.6, Theorems 3.37-3.38 and Exercise 3.37, printed pp. 83 \
-    and 89): single IsOraclePPTOn machine kmCode matches all five learning guarantees \
-    (concentrated, spectral norm, sparse exact, depth-k decision trees, and k-juntas) with \
-    polynomial query/time bounds and circuit output. Pinned source: arXiv:2105.10386v1 (May 2021), \
-    https://arxiv.org/pdf/2105.10386v1.pdf (419 pp., SHA-256 624b33577351086b)."
+  review := .recorded
   scope := "The membership-query machine takes unary dimension, class bound and inverse \
     accuracy. It computes the search parameter and sample count, reuses the same triples \
     for search and estimation and emits signed parity instructions for a strict-majority \
