@@ -19,7 +19,6 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
@@ -564,7 +563,7 @@ theorem eval_twinDHKEMCCAWordGame_toKEM_true (setup : ℕ → PMF F.Desc)
   rw [F.twinDHKEMCCAWordGameAt_eq]
   simp only [twinDHPKECCAWordGameAt, twinDHKEMKeyGenWordProb, F.smul_encode,
     F.run_twinDHPKEEncryptWordProb, Encryption.hybridEncrypt, F.run_twinDHPKEDecryptFunctionOracle,
-    F.twinDHKEMEncapsWord_ciphertext, F.twinDHKEMEncapsWord_key, ↓reduceIte, map_pure, pmf_norm,
+    F.twinDHKEMEncapsWord_ciphertext, F.twinDHKEMEncapsWord_key, ↓reduceIte, rhl_inline,
     PMF.bind_const]
   simp_rw [F.eval_run_twinDHPKEToKEM, pkeIdealRun]
   have hdec (H : TwinDH.TwinQuery (F.Carrier d) → BitString (keyLen n)) (x₁ x₂ y : ℕ)
@@ -585,10 +584,13 @@ theorem eval_twinDHKEMCCAWordGame_toKEM_true (setup : ℕ → PMF F.Desc)
         (x₂ : ZMod (F.order d)) (y : ZMod (F.order d))
       rw [F.twinDHKEMEncapsWord_ciphertext, F.twinDHKEMEncapsWord_key] at hcap
       rw [beq_iff_eq.mp hk]; simp only [beq_self_eq_true, ↓reduceIte, hcap, Option.map_some]
-  simp_rw [hdec]; pmf_swap with H x₁ x₂; rw [PMF.bind_comm]
-  refine congrArg (PMF.bind _) (funext fun choice => ?_)
+  simp_rw [hdec]
+  rhl_swap left H to_front
+  peel_binds H x₁ x₂
+  rhl_swap left choice to_front
+  peel_binds choice
   by_cases hlen : (choice.msg₀.length == n && choice.msg₁.length == n) = true
-  · simp only [hlen, ↓reduceIte, pmf_norm, apply_ite pure]
+  · simp only [hlen, ↓reduceIte, rhl_inline, apply_ite pure]
   · simp only [hlen, Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
 
 /-- In the ideal KEM world (`bit = false`), `twinDHPKEToKEM` runs `twinDHPKEDEMGame`. -/
@@ -603,11 +605,9 @@ theorem eval_twinDHKEMCCAWordGame_toKEM_false (setup : ℕ → PMF F.Desc)
   let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
   rw [F.twinDHKEMCCAWordGameAt_eq]
   simp only [twinDHPKEDEMGameAt, twinDHKEMKeyGenWordProb, F.smul_encode,
-    F.twinDHKEMEncapsWord_ciphertext, Bool.false_eq_true, ↓reduceIte, pmf_norm]
-  simp_rw [F.eval_run_twinDHPKEToKEM]
-  pmf_swap with H x₁ x₂ y
-  rw [← hlaw, BitString.uniformList, PMF.bind_map, PMF.bind_map, ProbComp.eval_uniform]
-  rfl
+    F.twinDHKEMEncapsWord_ciphertext, Bool.false_eq_true, ↓reduceIte, F.eval_run_twinDHPKEToKEM,
+    ← hlaw, BitString.uniformList, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left H to_front
 
 private theorem eval_twinDHKEMCCAWordGame_toKEMHiddenBit (setup : ℕ → PMF F.Desc)
     (adversary : TwinDHPKEROMAdversary) (kemBit : Bool) (n : ℕ) :
@@ -616,32 +616,14 @@ private theorem eval_twinDHKEMCCAWordGame_toKEMHiddenBit (setup : ℕ → PMF F.
       (PMF.uniformOfFintype Bool).bind fun b =>
         (F.twinDHKEMCCAWordGame setup keyLen
           (twinDHPKEToKEM E keyLen post adversary b) kemBit n).map fun guess => guess ^^ b := by
-  simp only [twinDHKEMCCAWordGame]
-  have hAt (d : F.Desc) : F.twinDHKEMCCAWordGameAt keyLen
-        (twinDHPKEToKEMHiddenBit E keyLen post adversary) kemBit n d =
-      (PMF.uniformOfFintype Bool).bind fun b =>
-        (F.twinDHKEMCCAWordGameAt keyLen
-          (twinDHPKEToKEM E keyLen post adversary b) kemBit n d).map fun guess => guess ^^ b := by
-    let _ : Fintype (F.Carrier d) := F.pkeFintypeCarrier d
-    let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
-    rw [F.twinDHKEMCCAWordGameAt_eq]
-    simp_rw [F.twinDHKEMCCAWordGameAt_eq]
-    simp only [twinDHPKEToKEMHiddenBit, rhl_inline, ProbComp.eval_uniform]
-    rhl_swap left bit to_front
-    rfl
-  calc
-    (setup n).bind (fun d => F.twinDHKEMCCAWordGameAt keyLen
-        (twinDHPKEToKEMHiddenBit E keyLen post adversary) kemBit n d) =
-      (setup n).bind fun d => (PMF.uniformOfFintype Bool).bind fun b =>
-        (F.twinDHKEMCCAWordGameAt keyLen
-          (twinDHPKEToKEM E keyLen post adversary b) kemBit n d).map fun guess => guess ^^ b := by
-      peel_binds d
-      exact hAt d
-    _ = (PMF.uniformOfFintype Bool).bind fun b =>
-        ((setup n).bind fun d => F.twinDHKEMCCAWordGameAt keyLen
-          (twinDHPKEToKEM E keyLen post adversary b) kemBit n d).map fun guess => guess ^^ b := by
-      rw [PMF.bind_comm]
-      simp only [PMF.map_bind]
+  simp only [twinDHKEMCCAWordGame, PMF.map, rhl_inline]
+  rhl_swap right a to_front
+  peel_binds d
+  let _ : Fintype (F.Carrier d) := F.pkeFintypeCarrier d
+  let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
+  simp only [F.twinDHKEMCCAWordGameAt_eq, twinDHPKEToKEMHiddenBit, rhl_inline,
+    ProbComp.eval_uniform]
+  rhl_swap left bit to_front
 
 attribute [local fun_prop] Decoder.computableInPolyTime
 
@@ -1077,18 +1059,17 @@ theorem eval_twinDHPKEDEMGame (setupProb : ℕ → ProbComp F.Desc)
       (OracleComp.interpret (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
           (E.oneTimeCCAOracle n k bit)) (ProbOracleComp.sample p)).run l = (·, l) <$> p := by
     simp [ProbOracleComp.interpret_sample, OracleComp.run_interpret_lift, ProbComp.unifFin]
+  unfold twinDHPKEDEMGame twinDHPKEDEMGameAt
   simp only [SymmetricCipher.ccaOneTimeGame, twinDHPKEToDEM, twinDHPKEDEMContinuation,
-    demPhase1, demPhase2, twinDHPKEDEMGame, OracleComp.interpret_bind, hlift, rhl_inline]
-  rw [PMF.bind_comm]
+    demPhase1, demPhase2, OracleComp.interpret_bind, hlift, rhl_inline]
+  rhl_swap right k to_front
+  refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
   peel_binds d
   let _ : Fintype (F.Carrier d) := F.pkeFintypeCarrier d
   let _ : Fintype (TwinDH.TwinQuery (F.Carrier d)) := F.pkeFintypeTwinQuery d
-  simp only [twinDHPKEDEMGameAt, PMF.monad_bind_eq_bind]
-  rhl_swap right k to_front
   rhl_swap right H after y
-  refine PMF.bind_congr_on_support _ _ _ fun k hk =>
-    PMF.bind_congr_on_support _ _ _ fun keys hkeys =>
-      PMF.bind_congr_on_support _ _ _ fun y _ => ?_
+  refine PMF.bind_congr_on_support _ _ _ fun keys hkeys =>
+    PMF.bind_congr_on_support _ _ _ fun y _ => ?_
   supp_cases hkeys [twinDHKEMKeyGenWordProb, F.smul_encode] with ⟨x₁, -, x₂, -, rfl⟩
   let ctK := F.encode d ((y : ZMod (F.order d)) • F.generator d)
   let pk := encTwinDHPKEPublicKey F.toPrimeOrderGroupFamily

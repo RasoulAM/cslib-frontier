@@ -19,7 +19,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Waters (2005) Signatures: Game Hops and Abort-Free Simulation Reduction
@@ -70,18 +70,6 @@ private theorem isCostBounded_runCoins_word {kPT : ℕ} {Control : Type}
     (fun op word => (ProbOracleComp.query (op, word) : FunctionOracleComp Unit (List Bool)))
     1 (fun op word => ProbOracleComp.isCostBounded_query (fun _ => 1) (op, word))
     coins (encProd encUnary encBits (n, pkWord))).mono (by simpa using hlen)
-
-private theorem pmf_bind_le_mul_bind_four {A B C Ω : Type}
-    (c : ℝ≥0∞) (μA : PMF A) (μB : PMF B) (μC : PMF C) (μ : PMF Ω)
-    (g : Ω → Game) (f : A → B → C → Ω → Game)
-    (h : ∀ w ∈ μ.support, g w true ≤ c * (μA.bind fun a => μB.bind fun b =>
-      μC.bind fun cc => f a b cc w) true) :
-    (μ.bind g) true ≤ c * (μA.bind fun a => μB.bind fun b => μC.bind fun cc =>
-      μ.bind (f a b cc)) true := by
-  rw [show (μA.bind fun a => μB.bind fun b => μC.bind fun cc => μ.bind (f a b cc)) =
-      μ.bind fun w => μA.bind fun a => μB.bind fun b => μC.bind fun cc => f a b cc w from by
-    pmf_swap]
-  exact Probability.PMF.bind_apply_le_mul_bind_apply_on_support μ h
 
 private def watersEmit (n : ℕ) (req : Unit × List Bool) (_ : List Bool) : List (List Bool) :=
   if req.2.length == n then [req.2] else []
@@ -224,9 +212,8 @@ private theorem eufCmaRun_bank_le (P : DecodablePairingGroupFamily)
     dsimp only [SignatureScheme.signingOracleOn, oExp]
     split_ifs
     · rw [ProbComp.eval_bind, eval_watersSign_eq_realSig]
-      simp only [pmf_norm]
-      rfl
-    · simp only [pmf_norm]
+      simp only [rhl_inline, PMF.map, d, g, u', us]
+    · simp only [rhl_inline]
   have hdec : (fun out => PMF.pure (watersWinPred P description n pkSk.1 out)) =
       (fun q : List Bool × List (List Bool) => PMF.pure (watersWinPred P description n pkSk.1
         ((Decoder.bits.pair Decoder.bits).decode q.1, q.2))) ∘
@@ -256,8 +243,7 @@ private theorem eufCmaRun_bank_le (P : DecodablePairingGroupFamily)
         ((BitString.mem_support_uniformList_iff.mp coins_mem).le.trans hcoins))
   have hstep : ∀ req q, CloseTo (oExp req q) (watersRealOracle P d n a b u' us req q)
       (1 / 2 ^ n : ℝ≥0) := fun req q => by
-    simp only [oExp, watersRealOracle, OracleComp.traceHandler_apply, watersEmit,
-      PMF.monad_map_eq_map]
+    simp only [oExp, watersRealOracle, OracleComp.traceHandler_apply, watersEmit, rhl_inline]
     split_ifs
     · simpa only [PMF.map_comp, Function.comp_def, List.singleton_append] using
         (P.G₀.closeTo_uniform_sampleExp n d).symm.map
@@ -530,23 +516,10 @@ private theorem WatersEmbed.realIdealShift_le_cdhTail {P : DecodablePairingGroup
         watersCDHWordTailGame P machine cCoins degCoins n d E.α E.β E.params
           (List.ofFn fun i => (bank i).val)) true := by
   intro d p
-  have hfin : (BitString.uniformList (watersCoinsLen cCoins degCoins n E.pkWord)).bind
-        (fun coins => (PMF.iid (PMF.uniformOfFintype (ZMod p)) Q).bind fun bank =>
-          (ProbComp.eval (watersSimReplay P machine
-            (E.caller coins (List.ofFn fun i => (bank i).val)))).map fun res =>
-            decide (watersCDHWordFinish P d E.params res.1 =
-              P.G₀.encode d ((E.α * E.β) • P.G₀.generator d))) =
-      (PMF.iid (PMF.uniformOfFintype (ZMod p)) Q).bind fun bank =>
-        watersCDHWordTailGame P machine cCoins degCoins n d E.α E.β E.params
-          (List.ofFn fun i => (bank i).val) := by
-    pmf_swap with bank
-    dsimp only [watersCDHWordTailGame, watersCDHWordTail]
-    rw [E.watersSimPKWord_eq]
-    simp only [BitString.eval_sampleList, pmf_norm]
-    rfl
-  rw [← hfin]
-  dsimp only [watersRealIdealRun]
-  rw [PMF.bind_bind]
+  dsimp only [watersRealIdealRun, watersCDHWordTailGame, watersCDHWordTail, PMF.map]
+  rw [E.watersSimPKWord_eq]
+  simp only [BitString.eval_sampleList, rhl_inline]
+  rhl_swap right forgerCoins to_front
   refine PMF.bind_apply_mono_on_support _ _ fun coins hcs =>
     (E.goodRealRun_le_simNoLog description machine hOrd (Probability.lt_dyadicSize _) coins).trans
     (E.simNoLog_le_cdhFinish hSym description machine coins
@@ -579,10 +552,8 @@ private theorem realIdealInner_le_goodSum (P : DecodablePairingGroupFamily)
   let p := P.G₀.order d
   let prog (coins : List Bool) := (Decoder.bits.pair Decoder.bits).decode <$>
     watersRunCoins machine n pkWord coins
-  refine pmf_bind_le_mul_bind_four (2 * K * m : ℝ≥0∞)
-    (PMF.uniformOfFintype (Fin K)) (PMF.uniformOfFintype (Fin m))
-    (PMF.uniformOfFintype (Fin n → Fin m))
-    (watersRealIdealRun P description machine cCoins degCoins n α β γ γs) _ _ fun out hsup => ?_
+  rhl_swap right out to_front
+  refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun out hsup => ?_
   rcases out with ⟨⟨msg, sig⟩, queried⟩
   by_cases hwin : watersWinPred P description n pkWord ⟨(msg, sig), queried⟩ = true
   · dsimp only [watersRealIdealRun] at hsup
@@ -636,11 +607,13 @@ theorem realIdeal_le_simIdeal (P : DecodablePairingGroupFamily)
       (2 * K * m : ℝ≥0∞) * watersSimNoLogGame P description machine cCoins degCoins Q n true := by
     refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun α _ =>
       Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun β _ => ?_
-    refine (pmf_bind_le_mul_bind_four (2 * K * m : ℝ≥0∞) _ _ _ (PMF.uniformOfFintype (ZMod p)) _ _
-      fun γ _ => pmf_bind_le_mul_bind_four (2 * K * m : ℝ≥0∞) _ _ _
-        (PMF.uniformOfFintype (Fin n → ZMod p)) _ _ fun γs _ =>
-          realIdealInner_le_goodSum P description machine cCoins degCoins Q n α β γ γs
-            (hcoins _ _ _ _ (by simp))).trans (mul_le_mul_of_nonneg_left ?_ zero_le)
+    refine (Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun γ _ =>
+      Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun γs _ =>
+        realIdealInner_le_goodSum P description machine cCoins degCoins Q n α β γ γs
+          (hcoins _ _ _ _ (by simp))).trans (mul_le_mul_of_nonneg_left ?_ zero_le)
+    rhl_swap left xs to_front
+    rhl_swap left x' to_front
+    rhl_swap left k to_front
     refine PMF.bind_apply_mono_on_support _ _ fun k _ =>
       PMF.bind_apply_mono_on_support _ _ fun x' _ =>
         PMF.bind_apply_mono_on_support _ _ fun xs _ => ?_

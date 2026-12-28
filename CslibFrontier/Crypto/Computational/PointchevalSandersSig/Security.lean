@@ -28,7 +28,7 @@ import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -197,16 +197,9 @@ private theorem expected_inv_order_le_succProbability_breakZeroPSAdversary
       simp only [psAssumptionWin, hdec0, hsigDec, P.decode₀_encode, List.not_mem_nil,
         not_false_eq_true, true_and, zero_smul, add_zero, map_zero, LinearMap.zero_apply,
         decide_eq_true_eq, ne_eq, P.G₀.generator_ne_zero d]
-    have hmap0 : ∀ y : ZMod (P.G₀.order d),
-        ((PMF.pure ((encNat 0, encProd encBits encBits
-          (P.G₀.encode d (P.G₀.generator d), P.G₀.encode d 0)),
-          ([] : List (ZMod (P.G₀.order d))))).map
-          (fun out => psAssumptionWin P d 0 y out.1.1 out.1.2 out.2)) = PMF.pure true := by
-      intro y
-      rw [← PMF.bind_pure_comp, PMF.pure_bind]
-      exact congrArg PMF.pure (hwin0 y)
-    simp only [breakZeroPSAdversary, ProbOracleComp.runWith_pure, hmap0, PMF.bind_const,
-      PMF.pure_apply, ↓reduceIte, mul_one, PMF.uniformOfFintype_apply, ZMod.card, le_refl]
+    simp only [breakZeroPSAdversary, ProbOracleComp.runWith_pure, rhl_inline, hwin0,
+      PMF.bind_const, PMF.pure_apply, ↓reduceIte, mul_one, PMF.uniformOfFintype_apply, ZMod.card,
+      le_refl]
   have hsum : ∑' d, setup n d * (P.G₀.order d : ℝ≥0∞)⁻¹ ≤
       (psAssumptionGame P setup (breakZeroPSAdversary P.toPairingGroupFamily) n) true := by
     simp only [psAssumptionGame, PMF.bind_apply]
@@ -1186,13 +1179,10 @@ private theorem psAssumptionIdealFixed_reparam (P : DecodablePairingGroupFamily)
                   psAssumptionWin P d x y post.1 post.2
                     (queried.map fun m => ∑ i : Fin r, α i * m i) := by
   have hprime : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-  unfold psAssumptionIdealFixed
-  simp_rw [psAssumptionIdealFixed_reparam_inner P hbound n d r adversary]
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (Fin r → ZMod (P.G₀.order d)))
-  pmf_swap with x y' y
-  simp_rw [← PMF.bind_pure_comp]
-  rw [PMF.bind_comm]
-  dsimp only [Function.comp_def]
+  simp only [psAssumptionIdealFixed, psAssumptionIdealFixed_reparam_inner P hbound n d r adversary]
+  rhl_swap left y' before y
+  rhl_swap right α after y
+  rfl
 
 private theorem idealVec_point_le_assumption_point (P : BiDecodablePairingGroupFamily)
     (n : ℕ) (d : P.G₀.Desc) (r Q : ℕ)
@@ -1372,17 +1362,8 @@ private theorem psAssumptionFixed_eq_sample (P : DecodablePairingGroupFamily) (c
   unfold psAssumptionFixed
   refine congrArg (PMF.bind (PMF.uniformOfFintype (ZMod (P.G₀.order d)))) (funext fun x =>
     congrArg (PMF.bind (PMF.uniformOfFintype (ZMod (P.G₀.order d)))) (funext fun y => ?_))
-  dsimp only [psToAssumptionAdversary]
-  rw [ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-  simp_rw [ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-  rw [PMF.bind_map]
-  dsimp only [Function.comp_def]
-  refine congrArg (PMF.bind (ProbComp.eval (OracleComp.replicateFin r (P.G₀.sampleExp n d))))
-    (funext fun αs => ?_)
-  rw [PMF.bind_map]
-  dsimp only [Function.comp_def]
-  refine congrArg (PMF.bind (ProbComp.eval (OracleComp.replicateFin r (P.G₀.sampleExp n d))))
-    (funext fun βs => ?_)
+  simp only [psToAssumptionAdversary, ProbOracleComp.runWith_sample_bind, rhl_inline]
+  peel_binds αs βs
   have henc : encPKPayload (P.G₁.encode d (x • P.G₁.generator d),
       mkMaskedYWords P.toPairingGroupFamily d (P.G₁.encode d (y • P.G₁.generator d)) r
         (fun i => αs i) (fun i => βs i)) =

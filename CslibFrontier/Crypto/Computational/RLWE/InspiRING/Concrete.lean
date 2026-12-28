@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -139,7 +139,7 @@ theorem clientView_controlWithin_hybrid
   dsimp only
   rw [← circularRealEnsemble_map_extractClientViewWord m Q q b ℓ secret kskError queryError msg κ,
     ← circularHybridEnsemble_map_extractClientViewWord m Q q ℓ secret queryError msg κ]
-  simpa only [distinguishingGame_eq_bind, pmf_norm, PMF.bind_map, Function.comp_def] using
+  simpa only [distinguishingGame_eq_bind, rhl_inline] using
     hCirc κ (prepareControlProfile kC sC cC dC B) _ (hwrap κ B W hW)
 
 /-- **Finite-control rank-1 Module-LWE concrete bound**: fixed reduction overheads
@@ -196,8 +196,8 @@ theorem hybridView_controlWithin_uniform
     W j (encProd encBits encBits (kbW, extW j sw))
   have hReal : distinguishingGame (hybridViewEnsemble m Q q ℓ secret queryError msg κ) (W κ) =
       exactKB.bind (testView realS) := by
-    rw [distinguishingGame_eq_bind, hybridViewEnsemble, hybridBaseLaw, PMF.bind_map]
-    simp only [realS, ModuleLWE.realEnsemble, testView, encodeClientView, extW, pmf_norm,
+    simp only [distinguishingGame_eq_bind, hybridViewEnsemble, hybridBaseLaw, exactKB, realS,
+      ModuleLWE.realEnsemble, testView, encodeClientView, extW, rhl_inline,
       extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
   have hUnif : distinguishingGame (uniformViewEnsemble m Q q ℓ κ) (W κ) =
       exactKB.bind (testView unifS) := by
@@ -205,18 +205,16 @@ theorem hybridView_controlWithin_uniform
       ← PMF.uniformOfFintype_prod,
       ← extractLWEQueries_uniform_eq (Q := Q κ) (q := q κ) (Nat.two_pow_pos (m κ)).ne' (msg κ)]
     simp only [exactKB, unifS, ModuleLWE.uniformEnsemble, testView, encodeClientView, extW,
-      pmf_norm, extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-  have hRed (S : PMF (List Bool)) :
-      (ProbComp.eval (sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ)).bind (testView S) =
-        distinguishingGame S (Wred κ) := by
-    simp only [distinguishingGame_eq_bind, testView, Wred, ProbComp.eval_bind]
-    pmf_swap
+      rhl_inline, extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
   have hmid : Game.advantage
       ((ProbComp.eval (sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ)).bind (testView realS))
       ((ProbComp.eval (sampleApproxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ)).bind (testView unifS)) ≤
       εMLWE κ (samplePrepareControlProfile kS sS cS dS B) := by
-    rw [hRed realS, hRed unifS]
-    exact hMLWE κ _ Wred (hwrap κ B (fun x => W x.1 x.2) hW)
+    simp only [testView]
+    rhl_swap left sw to_front
+    rhl_swap right sw to_front
+    simpa only [distinguishingGame_eq_bind, Wred, rhl_inline] using
+      hMLWE κ _ Wred (hwrap κ B (fun x => W x.1 x.2) hW)
   have hclose := closeTo_exact_approxKeyBundleWord (2 ^ m κ) (ℓ κ) (q κ) κ
   dsimp only
   rw [hReal, hUnif]
@@ -624,10 +622,9 @@ private theorem distinguishingGame_clientView_zeroQuery
         (clientViewEnsemble m Q q b ℓ (fun _ => PMF.pure 0) kskError (fun _ => PMF.pure 0)
           msg κ) (firstQueryBodyZeroDist κ) =
       PMF.pure (decide ((msg κ ⟨0, hQ⟩).val = 0)) := by
-  rw [distinguishingGame_eq_bind]
-  unfold clientViewEnsemble clientViewLaw firstQueryBodyZeroDist
-  simp only [pmf_norm, firstQueryBodyZeroDist_decode hQ, encryptLWEQueries, Pi.zero_apply,
-    dotProduct_zero, zero_add, PMF.bind_const]
+  simp only [distinguishingGame_eq_bind, clientViewEnsemble, clientViewLaw,
+    firstQueryBodyZeroDist, rhl_inline, firstQueryBodyZeroDist_decode hQ, encryptLWEQueries,
+    Pi.zero_apply, dotProduct_zero, zero_add, PMF.bind_const]
 
 /-- **Concrete zero-noise client-view refutation**: there is a single polynomially bounded
 `ControlProfile` `B` (independent of all scheme parameters, `kskError`, and `κ`) witnessing
@@ -652,11 +649,9 @@ theorem exists_withinDistinguisherControl_clientViewZeroNoise :
   refine hε.trans_eq (congrArg₂ Game.advantage ?_ ?_)
   · simpa using
       (distinguishingGame_clientView_zeroQuery m Q q b ℓ kskError (fun _ _ => 0) hQ).symm
-  · rw [← eval_coord_uniform_view (m := m κ) (Q := Q κ) (q := q κ) (ℓ := ℓ κ) hQ, PMF.map_comp,
-      distinguishingGame_eq_bind]
-    simp only [uniformViewEnsemble, firstQueryBodyZeroDist, pmf_norm,
-      firstQueryBodyZeroDist_decode hQ]
-    rfl
+  · rw [← eval_coord_uniform_view (m := m κ) (Q := Q κ) (q := q κ) (ℓ := ℓ κ) hQ]
+    simp only [distinguishingGame_eq_bind, uniformViewEnsemble, firstQueryBodyZeroDist, rhl_inline,
+      firstQueryBodyZeroDist_decode hQ, PMF.map]
 
 /-- **Concrete zero-noise fixed-query refutation**: there is a single polynomially bounded
 `ControlProfile` `B` witnessing exact advantage `1` separating `msg₀ = 0` from `msg₁ = 1` under
