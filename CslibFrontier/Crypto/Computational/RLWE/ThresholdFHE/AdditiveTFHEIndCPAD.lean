@@ -49,7 +49,9 @@ threshold FHE decryption via noise smudging [AsharovJainLopezAltTromerVaikuntana
    `validFullDomainTFHEPair_eval`, `modulusSwitch_lweModSwitch_eq_of_budget`, and
    `add_sub_phase_wrap` from `CslibFrontier/Crypto/Computational/RLWE/TFHE/FullDomain.lean`, and
    `exists_isCircuitBootKey_lweKsk_of_mem_support` from
-   `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean`, clamping tracked
+   `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean` (requiring no
+   `pfksMaskErrLaw` bound, guarding `pfksBodyErrLaw`'s matrix bound on `n_lwe ≠ 0 →`, and bounding
+   fresh noise by `P.maxErrBd`), clamping tracked
    error by `P.maxErrBd = max P.freshErrBd P.pbsNoiseBound` across arbitrary depth and lifting into
    `ThresholdFHE.indCPADAdvantage_option_le`.
 3. **Full-coalition necessity bound** (`tfheAdditiveFullCoalitionDistinguisher`,
@@ -109,7 +111,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.ThresholdFHE.tfheAdditiveScheme_dec_exact_and_closeTo_ideal`,
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_tfheAdditiveScheme_le`: paired exact decryption
   and flooding simulation, and adaptive `IND-CPA^D` statistical-simulation bound (reusing
-  `TFHE.validFullDomainTFHEPair_eval` and `TFHE.exists_isCircuitBootKey_lweKsk_of_mem_support`).
+  `TFHE.validFullDomainTFHEPair_eval` and `TFHE.exists_isCircuitBootKey_lweKsk_of_mem_support`, with
+  no `pfksMaskErrLaw` bound, `pfksBodyErrLaw`'s matrix bound guarded on `n_lwe ≠ 0 →`, and fresh
+  noise bounded by `P.maxErrBd`).
 * `Cslib.Crypto.RLWE.ThresholdFHE.decQueryBounded_tfheAdditiveFullCoalitionDistinguisher`,
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_tfheAdditive_fullCoalition_eq_one`: exact
   full-coalition `IND-CPA^D` advantage `1` in `0` decryption queries for arbitrary
@@ -388,14 +392,11 @@ theorem indCPADAdvantage_tfheAdditiveScheme_le {d p q N n_lwe : ℕ}
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hS : ∀ S ∈ sRLWELaw.support, ∀ r : Fin d, |S.coeffs r| ≤ P.secretSBd)
-    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
+    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.maxErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
-    (hpm : ∀ err ∈ pfksMaskErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hpb : ∀ err ∈ pfksBodyErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
+      (n_lwe ≠ 0 → ∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hks : ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (P.ksBd : ℤ))
     (A : INDCPADAdversary (Option (ZMod p)) (Option (LWECiphertext n_lwe q))
       (AdditiveTFHEPublicKey P C) (TFHEFullDomainOp p) (Option (ZMod q × ((i : C) → ℤ))))
@@ -414,16 +415,19 @@ theorem indCPADAdvantage_tfheAdditiveScheme_le {d p q N n_lwe : ℕ}
     (fun kp hkp => by
       have : NeZero q := ⟨P.hq_odd.pos.ne'⟩
       dsimp only [tfheAdditiveScheme] at hkp
-      supp_cases hkp with ⟨s_in, S, hSm, r, cbk, hcbkm, ksk, hkskm, rfl⟩
-      obtain ⟨e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hrest⟩ :=
-        exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hbk hpm hpb hks hcbkm hkskm
-      exact ⟨S, e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hS S hSm, hrest⟩)
+      supp_cases hkp with ⟨s_in, S, _, r, cbk, hcbkm, ksk, hkskm, rfl⟩
+      obtain ⟨e_br0, e_br1, _, em1, _, eb1, e_ksk, hcbk, hbm, _, hpm, hk, hkm⟩ :=
+        exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hcbkm hkskm
+      have hbr := hbk (e_br0, e_br1) hbm
+      have hbd := hpb (em1, eb1) hpm
+      exact ⟨S, e_br0, e_br1, em1, eb1, e_ksk, hcbk.1, fun i j r => (hbr i j r).1,
+        fun i j r => (hbr i j r).2, hcbk.2.2, hbd.1, hbd.2, hk, hks e_ksk hkm⟩)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ m _ _ hct => by
       simp only [tfheAdditiveScheme, PMF.support_bind, PMF.support_map, Set.mem_iUnion,
         Set.mem_image, exists_prop] at hct
       obtain ⟨a, -, e, he, rfl⟩ := hct
-      exact ⟨e, phase_lweEncrypt _ _ _, (hfresh e he).trans (Int.ofNat_le.mpr (le_max_left _ _))⟩)
+      exact ⟨e, phase_lweEncrypt _ _ _, hfresh e he⟩)
     (fun _ _ op ms cts hpk h =>
       validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk op ms cts h)
     (fun _ _ => CloseTo.refl _)
@@ -656,16 +660,15 @@ private example :
       (castPoly (q := 3 ^ 20) (1 : Negacyclic ℤ 6)).coeffs witAddKSK (fun _ _ => 1) := fun _ _ => by
     simp [witAddKSK, LWECiphertext.phase]
   have hpk : ValidFullDomainTFHEKeys P.toFullDomainTFHEParams pk.cbk pk.ksk ![true] :=
-    ⟨1, _, _, _, _, _, _, _, h1, hcbk, fun _ _ => h1, fun _ _ => h1, fun _ _ => h1, fun _ => h1,
-      fun _ _ => h1, fun _ => h1, hksk, fun _ _ => by decide⟩
-  have h0 := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk (.const 1) [] []
-    List.Forall₂.nil
+    ⟨1, _, _, _, _, _, hcbk.1, fun _ _ => h1, fun _ _ => h1, hcbk.2.2, fun _ _ _ => h1,
+      fun _ => h1, hksk, fun _ _ => by decide⟩
+  have h0 := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk (.const 1) [] [] .nil
   have h1p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk
-    (.bootUnary fun x => if x = 0 then 1 else 0) _ _ (List.Forall₂.cons h0 List.Forall₂.nil)
+    (.bootUnary fun x => if x = 0 then 1 else 0) _ _ (.cons h0 .nil)
   have h2p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk .bootAdd _ _
-    (List.Forall₂.cons h0 (List.Forall₂.cons h1p List.Forall₂.nil))
+    (.cons h0 (.cons h1p .nil))
   have h3p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk .bootSub _ _
-    (List.Forall₂.cons h0 (List.Forall₂.cons h2p List.Forall₂.nil))
+    (.cons h0 (.cons h2p .nil))
   have hq : DecQueryBounded A 1 := fun _ =>
     (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.dec 0)).bind fun _ =>
       OracleComp.IsCostBounded.pure true 0
@@ -688,15 +691,14 @@ private example :
       simpa only [hc, tfheFullDomainEvalPlain, hz] using h3p
     have hdec := tfheAdditiveScheme_dec_exact_and_closeTo_ideal P {0} sLaw witAddCoin
       witAddBkLaw witAddPfksLaw witAddPfksLaw witAddKskLaw pk sk 0 ct e_out hph he_out hdec_bd
-    have hnot_p : ¬ Nat.Prime (3 ^ 20) := fun hp => by
-      have h3 := hp.eq_one_or_self_of_dvd 3 (dvd_pow_self 3 (by decide))
-      norm_num at h3
-    refine ⟨hnot_p, by decide, ⟨ct, rfl, hdec.1, hdec.2 (by decide)⟩,
+    refine ⟨fun hp => absurd (hp.eq_one_or_self_of_dvd 3 (dvd_pow_self 3 (by decide))) (by decide),
+      by decide, ⟨ct, rfl, hdec.1, hdec.2 (by decide)⟩,
       indCPADAdvantage_tfheAdditiveScheme_le P {0} (by decide) sLaw witAddCoin witAddBkLaw
         witAddPfksLaw witAddPfksLaw witAddKskLaw
-        (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
-        (fun _ => witAddCoin_supp) (fun _ => witAddBk_supp)
-        (fun _ => witAddPfks_supp) (fun _ => witAddPfks_supp) (fun _ => witAddKsk_supp) A hq,
+        (fun _ he => (witAddCoin_supp he).trans (Int.ofNat_le.mpr (le_max_left _ _)))
+        (fun _ => witAddBk_supp)
+        (fun _ herr => ⟨fun _ => (witAddPfks_supp herr).1, (witAddPfks_supp herr).2⟩)
+        (fun _ => witAddKsk_supp) A hq,
       by norm_num [P, additiveTFHEWitParams, FullDomainTFHEParams.maxErrBd,
           FullDomainTFHEParams.pbsNoiseBound, fullDomainPBSNoiseBound, circuitBootNoiseBound,
           TFHE.pbsNoiseBound]⟩
@@ -759,8 +761,9 @@ private example :
       simpa only [Nat.cast_zero, mul_zero, zero_mul] using
         indCPADAdvantage_tfheAdditiveScheme_le P1 ∅ (by decide) sLaw witAddCoin witAddBkLaw
           witAddPfksLaw witAddPfksLaw witAddKskLaw
-          (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
-          (fun _ => witAddCoin_supp) (fun _ => witAddBk_supp)
-          (fun _ => witAddPfks_supp) (fun _ => witAddPfks_supp) (fun _ => witAddKsk_supp) A hq⟩
+          (fun _ he => (witAddCoin_supp he).trans (Int.ofNat_le.mpr (le_max_left _ _)))
+          (fun _ => witAddBk_supp)
+          (fun _ herr => ⟨fun _ => (witAddPfks_supp herr).1, (witAddPfks_supp herr).2⟩)
+          (fun _ => witAddKsk_supp) A hq⟩
 
 end Cslib.Crypto.RLWE.ThresholdFHE
