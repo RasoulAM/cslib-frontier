@@ -49,6 +49,11 @@ formalization below is our own reading of p. 534, in the style of the deletion c
   can fail, and only through deletions.
 * `Channel.mem_outputs_sid_fig31`: the transmission of Fig. 3.1 (p. 525) is possible on the
   channel that inserts or deletes at most one symbol in any three consecutive symbols.
+* `Channel.not_mem_outputs_substitution_zeroZero`, `Channel.not_mem_outputs_insertion_zero`:
+  negative checks: `11` is not an output of `substitution 1 2` on `00`, and `000` is not an
+  output of `insertion 1 2` on `0`.
+
+`ChannelsSIDCorrecting` proves Theorem 4.2 (p. 535) for SID channels that only substitute.
 -/
 
 @[expose] public section
@@ -461,7 +466,16 @@ namespace Channel
 any error pattern that respects every bound of `bs` and makes no error of a kind no bound
 mentions, and it may deliver the output at any time (p. 524). The chapter describes SID channels
 only informally (their formal semantics is in [59], not consulted); this formalization is our
-own reading. -/
+own reading.
+
+The chapter speaks of "inserting symbols between message symbols" (p. 534); `sid` also allows
+insertions before the first and after the last symbol of a finite word (`SIDEdit.ins` at
+positions `0` and `|w|`). This is harmless for the P-channel properties: by `𝒫₂` a P-channel
+must allow every error of `v` inside any context `u · v · w`, and there the positions at the ends
+of `v` lie between message symbols, so a P-channel that allows insertions between message
+symbols already produces these outputs for `v` in context. It does enlarge the output sets of
+single words; the results proved for `sid` (Theorems 4.1 and 4.2) hold for this larger
+channel. -/
 def sid [Inhabited α] (bs : List SIDBound) : Channel α :=
   fun y' y => ∃ e : SIDPattern α, e.IsAdmissible bs ∧ y'.schema = e.edit y.schema
 
@@ -756,7 +770,10 @@ theorem deletion_eq_sid (m l : ℕ) : (deletion m l : Channel α) = sid [⟨{.de
 /-- **[JurgensenKonstantinidis1997, Fig. 3.1, p. 525]** On the channel that inserts or deletes
 at most one symbol in any three consecutive symbols (p. 524), the input `0010110101101` can
 result in the output `0101011011001`: delete the symbols at positions `1` and `5`, insert `1`
-before position `8` and `0` before position `12`. -/
+before position `8` and `0` before position `12`. The alignment drawn in Fig. 3.1 leaves the
+input times `0` and `4` without output instead; positions `0, 1` and `4, 5` carry equal symbols,
+so both choices give the same output. The output times `1, …, 13` of the figure are not modelled:
+`sid` ignores times. -/
 theorem mem_outputs_sid_fig31 :
     WordSchema.fin [false, true, false, true, false, true, true, false, true, true, false, false,
         true] ∈ (sid [⟨{.ins, .del}, 1, 3⟩] : Channel Bool).outputs
@@ -782,6 +799,46 @@ theorem mem_outputs_sid_fig31 :
     · simp [hs]
     · exact absurd (Finset.mem_insert_self _ _) (hκ _ (List.mem_singleton_self _))
     · exact absurd (by simp) (hκ _ (List.mem_singleton_self _))
+
+/-- The substitution channel `substitution 1 2` (at most one substitution in any two consecutive
+symbols) cannot turn `00` into `11`: that needs substitutions at the adjacent positions `0`
+and `1`. -/
+theorem not_mem_outputs_substitution_zeroZero :
+    WordSchema.fin [true, true] ∉
+      (substitution 1 2 : Channel Bool).outputs (.fin [false, false]) := by
+  rw [mem_outputs_sid]
+  rintro ⟨e, ⟨hb, hκ⟩, hy⟩
+  have hi : ∀ k, (e k).ins = [] := fun k => by
+    have := hκ .ins (by simp) k
+    simpa [Finset.sum_Ico_eq_sum_range, SIDEdit.count] using this
+  have hd : ∀ k, (e k).del = false := fun k => by
+    have := hκ .del (by simp) k
+    simpa [Finset.sum_Ico_eq_sum_range, SIDEdit.count] using this
+  have hs := hb _ (List.mem_singleton_self _) 0
+  simp only [SIDPattern.edit, SIDPattern.editList, SIDEdit.apply, hi, hd] at hy
+  simp only [zero_add, Nat.Ico_zero_eq_range, SIDEdit.count, Finset.mem_singleton, ↓reduceIte,
+    reduceCtorEq, false_and, add_zero, true_and, Finset.sum_range_succ, Finset.range_one,
+    Finset.sum_singleton] at hs
+  rcases h0 : (e 0).sub with _ | a <;> rcases h1 : (e 1).sub with _ | b <;>
+    simp_all
+
+/-- The insertion channel `insertion 1 2` (at most one inserted symbol in any two consecutive
+positions) cannot turn `0` into `000`: the insertions before and after the only symbol lie in one
+window. -/
+theorem not_mem_outputs_insertion_zero :
+    WordSchema.fin [false, false, false] ∉
+      (insertion 1 2 : Channel Bool).outputs (.fin [false]) := by
+  rw [mem_outputs_sid]
+  rintro ⟨e, ⟨hb, -⟩, hy⟩
+  have hs := hb _ (List.mem_singleton_self _) 0
+  simp only [zero_add, Nat.Ico_zero_eq_range, SIDEdit.count, Finset.mem_singleton, ↓reduceIte,
+    reduceCtorEq, false_and, add_zero, Finset.sum_range_succ, Finset.range_one,
+    Finset.sum_singleton] at hs
+  simp only [SIDPattern.edit, SIDPattern.editList, SIDEdit.apply] at hy
+  have := congrArg List.length (WordSchema.fin.inj hy)
+  split_ifs at this <;>
+    simp only [List.length_cons, List.length_nil, zero_add, Nat.reduceAdd, List.append_nil,
+      List.append_assoc, List.cons_append, List.nil_append, List.length_append] at this <;> omega
 
 end Channel
 
