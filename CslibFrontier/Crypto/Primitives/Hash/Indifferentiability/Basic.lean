@@ -16,6 +16,7 @@ public import CslibFrontier.Probability.PMF.WeightedCoupling
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Ring
 
 
@@ -208,10 +209,7 @@ theorem indiffRealGame_eagerOracle {Impl HQuery HDigest PQuery PResp : Type}
     rcases q with n | (x | p)
     · simp only [indiffRealHandler, h, sumHandler, StateT.lift, bind_pure_comp]; rfl
     · have h1 := run_interpret_readOnly (fun p (s : Impl) => PMF.pure (eval s p)) (C x) s
-      have h2 : (fun (p : PQuery) (s : Impl) => (fun a => (a, s)) <$> PMF.pure (eval s p)) =
-          (fun p (s : Impl) => PMF.pure (eval s p, s)) :=
-        funext fun p => funext fun s => PMF.pure_map (fun a => (a, s)) (eval s p)
-      rw [h2] at h1
+      simp only [rhl_inline] at h1
       exact h1
     · exact (PMF.pure_map (fun a => (a, s)) (eval s p)).symm
   have hstep : (interpret (indiffRealHandler C (indiffEagerOracle μ eval)) D).run impl =
@@ -276,13 +274,7 @@ theorem indiffCoupledFrom_map_fst {α β σ : Type}
     (phase1 : PMF (α × σ)) (phase2 : σ → PMF (β × σ)) :
     (phase1.bind fun (out, st₁) => (phase2 st₁).map fun (_, st₂) => (out, st₂)).map Prod.fst =
       phase1.map Prod.fst := by
-  rw [PMF.map_bind]
-  have hconst : (fun x : α × σ => ((phase2 x.2).map fun (_, st₂) => (x.1, st₂)).map Prod.fst) =
-      fun x => PMF.pure x.1 := funext fun x => by
-    rw [PMF.map_comp]
-    exact PMF.map_const _ _
-  rw [hconst]
-  rfl
+  simp only [rhl_inline, PMF.map, PMF.bind_const]
 
 /-- Monotonicity of `(bad, table, cacheF)` across a two-phase coupled execution when preserved by
 every Phase 1 handler transition and by Phase 2. -/
@@ -411,13 +403,13 @@ theorem indiffCoupled_bad_le {HQuery HDigest PQuery PResp σ : Type}
         (2 * tableLen st + Q + ((hQueries st).map hCost).sum) : ℕ) * δ := by
   induction hQ generalizing st with
   | pure a Q =>
-    simp only [run_interpret_pure, pmf_norm, PMF.toOuterMeasure_map_apply]
+    simp only [run_interpret_pure, rhl_inline, PMF.toOuterMeasure_map_apply]
     exact (hP2_bad (hQueries st) st hs).trans (by gcongr <;> omega)
   | liftBind q cont a _ ih =>
-    simp only [run_interpret_bind, run_interpret_query, pmf_norm]
+    simp only [run_interpret_bind, run_interpret_query, rhl_inline]
     set L : ℕ := ((hQueries st).map hCost).sum
     rcases q with n | (m | p)
-    · simp only [hunif, StateT.lift, Sum.elim_inl, Nat.add_zero, pmf_norm]
+    · simp only [hunif, StateT.lift, Sum.elim_inl, Nat.add_zero, rhl_inline]
       refine (Probability.PMF.toOuterMeasure_bind_le_add (ProbComp.unifOracle n) _ ∅ _ _
         fun i _ _ => ih i st hs).trans_eq (by simp [L])
     · refine (Probability.PMF.toOuterMeasure_bind_le_add _ _ {x | bad x.2 = true} _ _
@@ -488,8 +480,7 @@ theorem indiffCoupled_weighted {HQuery HDigest PQuery PResp σ : Type}
       indiffRealFixed C eval D b * stepW st := by
   induction D using OracleComp.induction generalizing st with
   | pure a =>
-    unfold indiffRealFixed
-    simp only [interp_norm, pmf_norm, Probability.PMF.weightedSupportSum_map]
+    simp only [indiffRealFixed, interp_norm, rhl_inline, Probability.PMF.weightedSupportSum_map]
     by_cases hab : b = a
     · subst hab
       rw [PMF.pure_apply_self, one_mul]
@@ -503,35 +494,21 @@ theorem indiffCoupled_weighted {HQuery HDigest PQuery PResp σ : Type}
   | query_bind q cont ih =>
     have hqD := QueriesSatisfy.liftBind_iff.mp hD
     rw [PFunctor.FreeM.bind_eq_bind]
-    have heq : (((interpret handler (query q >>= cont)).run st).bind fun (out, st₁) =>
-          (phase2 st₁).map fun (_, st₂) => (out, st₂)) =
-        (handler q st).bind fun y =>
-          ((interpret handler (cont y.1)).run y.2).bind fun (out, st₁) =>
-            (phase2 st₁).map fun (_, st₂) => (out, st₂) := by
-      simp only [interp_norm, pmf_norm]
-      rfl
-    rw [heq]
+    simp only [interp_norm, rhl_inline]
     rcases q with n | q'
-    · have hreal : indiffRealFixed C eval
-          (Bind.bind (m := ProbOracleComp (IndiffSpec HQuery HDigest PQuery PResp))
-            (OracleComp.query (.inl n)) cont) b =
-          ((ProbComp.unifOracle n).bind fun i => indiffRealFixed C eval (cont i)) b := by
-        simp only [indiffRealFixed, interp_norm, pmf_norm]
-      have hst : handler (.inl n) st = (ProbComp.unifOracle n).map (·, st) := by
-        simp only [hunif, StateT.lift, pmf_norm, PMF.map]
-      rw [hreal, hst, PMF.bind_map]
+    · simp only [indiffRealFixed, hunif, interp_norm, rhl_inline]
       refine (Probability.PMF.weightedSupportSum_bind_le (ProbComp.unifOracle n) _
         (fun _ => True) _ _ (fun i => indiffRealFixed C eval (cont i) b * stepW st)
         (fun _ _ _ _ _ => trivial) (fun i _ _ => ih i (hqD.2 i) st hc)).trans ?_
       rw [Probability.PMF.weightedSupportSum_univ_eq, PMF.bind_apply, ← ENNReal.tsum_mul_right]
-      exact le_of_eq (tsum_congr fun i => by rw [mul_assoc])
+      exact le_of_eq (tsum_congr fun i => (mul_assoc _ _ _).symm)
     · let ans : IndiffSpec HQuery HDigest PQuery PResp q' :=
         Sum.casesOn (motive := IndiffSpec HQuery HDigest PQuery PResp) q' evalH eval
       have hreal : indiffRealFixed C eval
           (Bind.bind (m := ProbOracleComp (IndiffSpec HQuery HDigest PQuery PResp))
             (OracleComp.query (.inr q')) cont) b =
           indiffRealFixed C eval (cont ans) b := by
-        cases q' <;> simp only [indiffRealFixed, ans, interp_norm, pmf_norm, hC]
+        cases q' <;> simp only [indiffRealFixed, ans, interp_norm, rhl_inline, hC]
       rw [hreal]
       refine (Probability.PMF.weightedSupportSum_bind_le (handler (.inr q') st) _
         (fun y => Consistent y.2 ∧ y.1 = ans) _ _

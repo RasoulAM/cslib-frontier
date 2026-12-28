@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Crypto.Protocols.OPRF.RFC9497.WireFormat
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Crypto.Primitives.ByteString.Format
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Probability.Product -- shake: keep
@@ -706,9 +705,7 @@ private theorem runRealStages_eq_of_eq_lt (start count : ℕ) (hsum : start + co
           have hne : j.val ≠ start := fun hv => hjeq (Fin.ext hv)
           omega)
     cases spec.mode ⟨start, hlt⟩ with
-    | first =>
-      simp only [pure_bind]
-      exact hstep _
+    | first => simpa only [rhl_inline] using hstep _
     | second => exact congrArg (ProbComp.uniform IKM >>= ·) (funext hstep)
 
 private noncomputable def hybridGame (k : ℕ) : Game :=
@@ -733,7 +730,7 @@ omit [DecidableEq Out] [DecidableEq IKM] [Fintype PRK] [Nonempty PRK] [Fintype I
 private theorem hybridGame_zero :
     hybridGame kdf spec D 0 = keyScheduleRealGame kdf spec D := by
   simp only [hybridGame, KeyScheduleSpec.hybridSaltComp, ↓reduceIte, Nat.sub_zero,
-    keyScheduleRealGame, keyScheduleRealExperiment, keyScheduleRealOutputs, pmf_norm,
+    keyScheduleRealGame, keyScheduleRealExperiment, keyScheduleRealOutputs, rhl_inline,
     ProbComp.eval_uniform]
   have hconst (initOuts : Fin n → Fin m → Out) (salt : Out) :
       runRealStages kdf spec 0 n salt initOuts =
@@ -746,7 +743,7 @@ omit [DecidableEq Out] [DecidableEq IKM] [Fintype PRK] [Nonempty PRK] [Fintype I
   [DecidableEq Info] in
 private theorem hybridGame_n : hybridGame kdf spec D n = keyScheduleIdealGame D := by
   simp only [hybridGame, Nat.sub_self, runRealStages, keyScheduleIdealGame,
-    keyScheduleIdealExperiment, pmf_norm, ProbComp.eval_uniform, PMF.bind_const]
+    keyScheduleIdealExperiment, rhl_inline, ProbComp.eval_uniform, PMF.bind_const]
 
 omit [DecidableEq Out] [Fintype IKM] [Nonempty IKM] [DecidableEq IKM] [Fintype PRK] [Nonempty PRK]
   [Fintype Info] [DecidableEq Info] in
@@ -802,8 +799,7 @@ private theorem eval_idealExperiment_extractSecondReduction (i : Fin n) :
   rhl_swap left f after salt
   refine congrArg _ (funext fun initOuts => ?_)
   drop_uniform with salt
-  simp only [← PMF.uniformOfFintype_pi_map_eval (ι := Out) (π := fun _ => PRK) salt,
-    PMF.bind_map, Function.comp_def]
+  simp only [← PMF.uniformOfFintype_pi_map_eval (ι := Out) (π := fun _ => PRK) salt, rhl_inline]
 
 omit [DecidableEq Out] [DecidableEq IKM] [Fintype Info] [DecidableEq Info] in
 private theorem eval_realExperiment_expandReduction (i : Fin n) :
@@ -969,8 +965,7 @@ private theorem succProbability_uniform_prod_eq_fn (g : Out → Out) :
     (PMF.uniformOfFintype Out) (fun a => PMF.pure (g a))
   rw [← h]
   congr 1
-  simp only [← PMF.uniformOfFintype_prod, PMF.map, PMF.bind_bind, PMF.pure_bind,
-    Function.comp_def, eq_comm]
+  simp only [← PMF.uniformOfFintype_prod, PMF.map, rhl_inline, eq_comm]
 
 section IntraStageCollision
 
@@ -984,7 +979,7 @@ private theorem eval_keyScheduleRealGame_colliding :
   cases mode0 <;>
     simp only [keyScheduleRealGame, keyScheduleRealExperiment, keyScheduleRealOutputs,
       runRealStages, show (0 : ℕ) < 1 by decide, ↓reduceDIte, collidingScheduleSpec,
-      collidingKeyDistinguisher, h0, Function.update_self, decide_true, pmf_norm,
+      collidingKeyDistinguisher, h0, Function.update_self, decide_true, rhl_inline,
       PMF.bind_const]
 
 omit [Fintype IKM] [Nonempty IKM] in
@@ -1003,8 +998,7 @@ private theorem succProbability_keyScheduleIdealGame_colliding :
       keyScheduleIdealGame (n := 1) (m := 2) (collidingKeyDistinguisher (Out := Out)) =
         (PMF.uniformOfFintype (Out × Out)).map (fun p => decide (p.2 = p.1)) := by
     simp only [keyScheduleIdealGame, keyScheduleIdealExperiment, collidingKeyDistinguisher,
-      pmf_norm, ProbComp.eval_uniform]
-    rw [PMF.map]
+      rhl_inline, ProbComp.eval_uniform, PMF.map]
     relabel_uniform e
   rw [hlaw]
   exact succProbability_uniform_prod_eq_fn (Out := Out) id
@@ -1057,7 +1051,7 @@ private theorem eval_keyScheduleRealGame_collidingChain
     simp only [keyScheduleRealGame, keyScheduleRealExperiment, keyScheduleRealOutputs,
       runRealStages, show (0 : ℕ) < 2 by decide, show (1 : ℕ) < 2 by decide, ↓reduceDIte,
       collidingChainScheduleSpec, collidingChainDistinguisher, ExtractAndExpand.derive_eq,
-      h0, h1, Function.update_self, Function.update_of_ne hne, decide_true, pmf_norm,
+      h0, h1, Function.update_self, Function.update_of_ne hne, decide_true, rhl_inline,
       PMF.bind_const]
 
 /-- **Negative cross-stage chain/export collision witness**: for every `ExtractAndExpand` scheme,
@@ -1091,8 +1085,7 @@ theorem collidingChainTag_keySchedule_distinguishing_advantage
         (PMF.uniformOfFintype (Out × Out)).map
           (fun p => decide (p.2 = kdf.derive p.1 fixedIkm₁ stage1Export)) := by
     simp only [keyScheduleIdealGame, keyScheduleIdealExperiment, collidingChainDistinguisher,
-      pmf_norm, ProbComp.eval_uniform]
-    rw [PMF.map]
+      rhl_inline, ProbComp.eval_uniform, PMF.map]
     relabel_uniform e
   rw [eval_keyScheduleRealGame_collidingChain, Game.advantage_pure_true_left,
     Game.failProbability_eq, hlaw]
@@ -1228,7 +1221,7 @@ private example (D : (Fin 2 → Fin 1 → Bool) → ProbComp Bool) :
     have hsub : 2 - i.val = (2 - (i.val + 1)) + 1 := by omega
     have hgame : hybridGame kdf spec D i.val = hybridMidGame kdf spec D i := by
       simp only [hybridGame, hybridMidGame, hsub, runRealStages, i.isLt, ↓reduceDIte, spec, kdf,
-        pmf_norm, ProbComp.eval_uniform, PMF.bind_const]
+        rhl_inline, ProbComp.eval_uniform, PMF.bind_const]
     rw [hgame, Game.advantage_self]
   have hExp : ∀ i : Fin 2, expandStageAdv kdf spec D i = 0 := fun _ => Game.advantage_self _
   have hTags : spec.StageTagsInjective := by

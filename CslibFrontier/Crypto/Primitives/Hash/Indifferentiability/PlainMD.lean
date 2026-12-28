@@ -110,7 +110,7 @@ theorem interpret_mdIter_pure {H B : Type} (f : H × B → H) (iv : H) (bs : Lis
   induction bs generalizing iv with
   | nil => rfl
   | cons b bs ih =>
-    simp only [mdIter, mdEval_cons, interp_norm, pmf_norm, ih]
+    simp only [mdIter, mdEval_cons, interp_norm, rhl_inline, ih]
 
 /-! ### Plain Merkle–Damgård Length-Extension Attack -/
 
@@ -170,9 +170,8 @@ theorem mdIndiffLenExt_real_eq_pure_true {H B : Type}
   have hfixed (f : H × B → H) :
       indiffRealFixed (mdIter iv) f (mdIndiffLenExtDistinguisher m₂) = PMF.pure true := by
     simp only [indiffRealFixed, mdIndiffLenExtDistinguisher, indiffQueryH, indiffQueryP,
-      interp_norm, pmf_norm, interpret_mdIter_pure, ProbComp.eval_uniform, mdEval,
-      List.foldl_cons, List.foldl_nil, decide_true]
-    exact PMF.bind_const _ _
+      interp_norm, rhl_inline, interpret_mdIter_pure, ProbComp.eval_uniform, mdEval,
+      List.foldl_cons, List.foldl_nil, decide_true, PMF.bind_const]
   simp [hfixed]
 
 section PlainMDLowerBound
@@ -201,15 +200,13 @@ private theorem lenExtH1_map_state {H B α : Type} [Fintype H] [Nonempty H] [Dec
     (fun q ⟨c, b⟩ => ?_) prog _
   by_cases hq : q = [m₁]
   · subst hq
-    simp [withLatch_apply, lenExtBase1, RandomOracle.answer, PMF.pure_map]
-  · simp only [withLatch_apply, PMF.monad_map_eq_map, lenExtBase1, hq, ↓reduceIte,
-      RandomOracle.answer, Function.update_of_ne hq]
+    simp only [withLatch_apply, lenExtBase1, ↓reduceIte, RandomOracle.answer,
+      Function.update_self, rhl_inline]
+  · simp only [withLatch_apply, lenExtBase1, hq, ↓reduceIte, RandomOracle.answer,
+      Function.update_of_ne hq, rhl_inline]
     cases hc : c q with
-    | none =>
-      simp only [PMF.map_comp, Function.comp_def]
-      congr 1 with y : 1
-      exact Prod.ext rfl (Function.update_comm hq _ _ c)
-    | some y => simp [PMF.pure_map]
+    | none => simp only [rhl_inline, Function.update_comm hq]
+    | some y => simp only [rhl_inline]
 
 private def lenExtTranscriptHit {H B : Type} [DecidableEq B] (m₁ m₂ : B)
     (tr : Transcript (fun _ : List B => H)) : Bool :=
@@ -234,8 +231,7 @@ private theorem lenExt_avg_bad_le {H B α : Type} [Fintype H] [Nonempty H]
     have htr := ProbOracleComp.runWith_withTranscript_map_withLatch ro
       (fun q _ => lenExtBad m₁ m₂ q) prog (fun _ => none) []
     rw [List.any_nil] at htr
-    rw [← htr, PMF.map_comp]
-    rfl
+    simp only [← htr, rhl_inline, runT, lenExtTranscriptHit]
   simp_rw [hmap]
   refine Probability.PMF.bind_uniformOfFintype_map_true_le runT
     (fun m₁ (_, (_, tr)) => lenExtTranscriptHit m₁ m₂ tr) _ fun ⟨_, _, tr⟩ hmem => ?_
