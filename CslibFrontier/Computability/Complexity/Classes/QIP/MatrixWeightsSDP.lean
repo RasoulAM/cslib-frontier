@@ -48,9 +48,14 @@ equivalence and MMWU decision separation:
   exact matrix exponentials and any `η`-accurate Hermitian matrix-exponential oracle within
   `η ≤ qip3MMWUTol VReg MReg c s = ((c - s)² / 1536) * exp (-((c - s)² / 512) * T)`.
 
-Bridging uniform `UniformInteractiveVerifier` families to `QIPVerifier 3` with completeness
-amplification and constructing `NC`/`PolySpace` truncated matrix-exponential approximants remain
-separate follow-up steps toward uniform `QIP ⊆ PSPACE`.
+Truncated matrix-polynomial approximants, finite-precision arithmetic, recursive polynomial-space
+evaluation, and the full `QIP = PSPACE` equalities are proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.MMWUGapSolver`,
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU`,
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.Space`,
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.CompressOracle`, and
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`; uniform `NC` circuit-depth bounds and
+uniform `QIP(m) = QIP(3)` gate compilation are outside their scope.
 -/
 
 public section

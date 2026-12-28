@@ -16,11 +16,10 @@ public import CslibFrontier.Foundations.Data.BitString.List.Binary
 
 import CslibFrontier.Computability.Circuit.Quantum.Input
 import CslibFrontier.Computability.Circuit.Quantum.PathSum
-import CslibFrontier.Computability.Complexity.Classes.BQP.Counting
+import CslibFrontier.Computability.Complexity.Classes.QIP.ExactEntry
 import CslibFrontier.Computability.Complexity.Classes.QIP.Parallelization.Internal.PadToThree
 import CslibFrontier.Computability.Complexity.Classes.QIP.Parallelization.Internal.UnitaryHelpers
 import CslibFrontier.Computability.Complexity.Classes.QIP.PerfectCompleteness
-import CslibFrontier.Computability.Complexity.Classes.SharpP.Space
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
@@ -32,11 +31,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryTestBit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Sqrt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.BitString.Binary
-import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
@@ -57,13 +55,13 @@ reuse:
 1. Aharonov's real simulation `Cslib.Quantum.PhaseGateCode.toRealCodes` ([Aharonov2003]), which
    expresses the real and imaginary parts of every matrix entry as amplitudes of a Hadamard–Toffoli
    circuit on one extra qubit;
-2. the path-sum identity `Cslib.Quantum.run_ofCodes_apply`, `Cslib.Complexity.pathGap_mem_GapP`
-   ([FortnowRogers1999]), and `Cslib.Complexity.GapP.computableInPolySpace`, giving the exact
-   integer numerator `g` of `g / √(2 ^ h)` in deterministic polynomial space;
-3. exact integer square root (`Turing.MultiTapeTM.ComputableInPolyTime.binary_sqrt'`) to compute
-   `⌊g * 2 ^ p / √(2 ^ h)⌋` for both even and odd `h`, matching
-   `Cslib.Matrix.GaussianDyadic.fpRoundMatrix` and `Cslib.Quantum.QIP3FixedPointInput.ofVerifier`
-   entry-for-entry;
+2. the shared exact path-sum entry `Cslib.Quantum.PhaseGateCode.entryNum` and
+   `Cslib.Quantum.PhaseGateCode.entrySqrt2Exp` (`[Aharonov2003]`, `[FortnowRogers1999]`, via
+   `CslibFrontier.Computability.Complexity.Classes.QIP.ExactEntry`);
+3. the shared exact integer rounding `Cslib.Quantum.QIPSqrt2Entry.roundToFp` of `g / (√2) ^ h`
+   (`CslibFrontier.Computability.Complexity.Classes.QIP.ExactEntry`), for both even and odd `h`,
+   matching `Cslib.Matrix.GaussianDyadic.fpRoundMatrix` and
+   `Cslib.Quantum.QIP3FixedPointInput.ofVerifier` entry-for-entry;
 4. the exact value-preserving `0`-to-`2` and `2`-to-`3` message paddings (plus dropping an empty
    initial verifier turn for prover-first `3`-message protocols) and `QIPVerifier.reindex` along
    least-significant-bit-first `Cslib.BitString.equivFin`, composed with the fixed-point MMWU solver
@@ -71,7 +69,7 @@ reuse:
 
 ## Scope
 
-This is an unregistered intermediate step toward `QIP = PSPACE` (`ROADMAP.md`, following the
+This is an intermediate step supporting `QIP = PSPACE` (following the
 Jain–Ji–Upadhyay–Watrous `QIP(3) ⊆ PSPACE` step). It defines bounded-message classes
 `Cslib.Complexity.PromiseQIPMessages` and `Cslib.Complexity.QIPMessages` (leaving the unbounded
 polynomial-round `Cslib.Complexity.PromiseQIP` and `Cslib.Complexity.QIP` in
@@ -80,8 +78,10 @@ both promise problems and languages. Following
 `CslibFrontier.Computability.Circuit.Quantum.Interactive`, a prover-first (odd-message) protocol is
 encoded by an empty initial verifier turn `[]`; `messageCount` counts `[]` as `0`, `[[]]` as `1`,
 `[g₀]` (`g₀ ≠ []`) as `2`, and `[[], g₁]` as `3`. Uniform `QIP(m) = QIP(3)` round reduction and
-gate compilation (and hence full `Cslib.Complexity.QIP ⊆ Cslib.Complexity.PSPACE`) are outside the
-scope of this module.
+gate compilation are outside the scope of this module; full polynomial-round `QIP = PSPACE` is
+proved in `CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE` using the shared exact
+`PhaseGateCode.entryNum` and `PhaseGateCode.entrySqrt2Exp` interface from
+`CslibFrontier.Computability.Complexity.Classes.QIP.ExactEntry`.
 
 ## Main definitions
 
@@ -138,108 +138,17 @@ open Cslib.Quantum.Parallelization.Internal
 
 /-! ### Exact `p`-bit rounded matrix entries of `PhaseGateCode` circuits -/
 
-/-- Exact integer floor of `g * scale / √den` for `0 < den`, computed via `Nat.sqrt`. -/
-private def floorScaledDivSqrt (g : ℤ) (scale den : ℕ) : ℤ :=
-  let num := g.natAbs * scale
-  let q := Nat.sqrt (num * num / den)
-  if g < 0 then
-    if q * q * den = num * num then -(q : ℤ) else -((q + 1 : ℕ) : ℤ)
-  else
-    (q : ℤ)
-
-private theorem floorScaledDivSqrt_eq_floor (g : ℤ) (scale : ℕ) {den : ℕ} (hden : 0 < den) :
-    floorScaledDivSqrt g scale den = ⌊(g : ℝ) * (scale : ℝ) / Real.sqrt (den : ℝ)⌋ := by
-  set num := g.natAbs * scale
-  set q := Nat.sqrt (num * num / den)
-  set r := Real.sqrt (den : ℝ)
-  have hr_pos : 0 < r := Real.sqrt_pos.mpr (Nat.cast_pos.mpr hden)
-  have hr_sq : r * r = (den : ℝ) := Real.mul_self_sqrt (Nat.cast_nonneg den)
-  have hq_le_nat : q * q * den ≤ num * num :=
-    (Nat.le_div_iff_mul_le hden).mp (Nat.sqrt_le (num * num / den))
-  have hq_lt_nat : num * num < (q + 1) * (q + 1) * den :=
-    (Nat.div_lt_iff_lt_mul hden).mp (Nat.lt_succ_sqrt (num * num / den))
-  have hmul_sq (t : ℝ) : (t * r) ^ 2 = t * t * (den : ℝ) := by
-    rw [← hr_sq]
-    ring
-  have hq_le : (q : ℝ) ≤ (num : ℝ) / r := by
-    rw [le_div_iff₀ hr_pos, ← sq_le_sq₀ (by positivity) (by positivity), hmul_sq, sq]
-    exact_mod_cast hq_le_nat
-  have hq_lt : (num : ℝ) / r < (q : ℝ) + 1 := by
-    rw [div_lt_iff₀ hr_pos, ← sq_lt_sq₀ (by positivity) (by positivity), hmul_sq, sq]
-    exact_mod_cast hq_lt_nat
-  have hnum_cast : (num : ℝ) = (g.natAbs : ℝ) * (scale : ℝ) := by
-    simp [num, Nat.cast_mul]
-  symm
-  rw [Int.floor_eq_iff]
-  dsimp only [floorScaledDivSqrt]
-  by_cases hg : g < 0
-  · have hgc : (g : ℝ) = -(g.natAbs : ℝ) := by
-      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_neg (Int.cast_lt_zero.mpr hg), neg_neg]
-    have hval : (g : ℝ) * (scale : ℝ) / r = -((num : ℝ) / r) := by
-      rw [hgc, hnum_cast, neg_mul, neg_div]
-    rw [ite_eq_left hg, hval]
-    by_cases heq : q * q * den = num * num
-    · have hqr : (q : ℝ) = (num : ℝ) / r := by
-        rw [eq_div_iff hr_pos.ne', ← sq_eq_sq₀ (by positivity) (by positivity), hmul_sq, sq]
-        exact_mod_cast heq
-      rw [ite_eq_left heq]
-      constructor <;> cast_linarith
-    · have hqr : (q : ℝ) < (num : ℝ) / r := by
-        rw [lt_div_iff₀ hr_pos, ← sq_lt_sq₀ (by positivity) (by positivity), hmul_sq, sq]
-        exact_mod_cast lt_of_le_of_ne hq_le_nat heq
-      rw [ite_eq_right heq]
-      constructor <;> cast_linarith
-  · have hgc : (g : ℝ) = (g.natAbs : ℝ) := by
-      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_nonneg (by exact_mod_cast not_lt.mp hg)]
-    rw [ite_eq_right hg, hgc, ← hnum_cast]
-    push_cast
-    exact ⟨hq_le, hq_lt⟩
-
-private theorem computableInPolyTime_floorScaledDivSqrt :
-    ComputableInPolyTime (fun t : ℤ × ℕ × ℕ => floorScaledDivSqrt t.1 t.2.1 t.2.2)
-      (encProd encIntBin (encProd encNat encNat)) encIntBin := by
-  let encIn := encProd encIntBin (encProd encNat encNat)
-  have hnumSq : ComputableInPolyTime
-      (fun t : ℤ × ℕ × ℕ => t.1.natAbs * t.2.1 * (t.1.natAbs * t.2.1)) encIn encNat := by
-    polytime
-  have hq : ComputableInPolyTime
-      (fun t : ℤ × ℕ × ℕ => Nat.sqrt (t.1.natAbs * t.2.1 * (t.1.natAbs * t.2.1) / t.2.2))
-      encIn encNat :=
-    ComputableInPolyTime.binary_sqrt' (by polytime)
-  have hqSqDen : ComputableInPolyTime
-      (fun t : ℤ × ℕ × ℕ =>
-        Nat.sqrt (t.1.natAbs * t.2.1 * (t.1.natAbs * t.2.1) / t.2.2) *
-          Nat.sqrt (t.1.natAbs * t.2.1 * (t.1.natAbs * t.2.1) / t.2.2) * t.2.2)
-      encIn encNat := by
-    polytime
-  have hqInt := ComputableInPolyTime.intBin_natCast.comp hq
-  have hq1Int := ComputableInPolyTime.intBin_natCast.comp
-    (ComputableInPolyTime.binary_add' hq (.const 1))
-  exact ComputableInPolyTime.ite_decide
-    (ComputableInPolyTime.intBin_isNeg.comp (by polytime))
-    (ComputableInPolyTime.ite_decide (ComputableInPolyTime.decide_eq' hqSqDen hnumSq)
-      (ComputableInPolyTime.intBin_neg.comp hqInt)
-      (ComputableInPolyTime.intBin_neg.comp hq1Int))
-    hqInt
-
 /-- Computable exact `p`-bit Gaussian-dyadic rounding of the `(row, col)` entry of
-`Circuit.ofPhaseCodes m gs`, obtained by applying `PhaseGateCode.toRealCodes` on encoding qubit `m`
-and rounding the resulting `pathGap / √(2 ^ h)` real and imaginary parts via `Nat.sqrt`.
+`Circuit.ofPhaseCodes m gs`: `QIPSqrt2Entry.roundToFp` applied to the exact entry given by
+`PhaseGateCode.entryNum` and `PhaseGateCode.entrySqrt2Exp`
+(`CslibFrontier.Computability.Complexity.Classes.QIP.ExactEntry`).
 
 For well-formed `gs` and `m`-bit `row`, `col`, this equals `fpRoundMatrix` exactly
 (`PhaseGateCode.fpRoundEntry_eq_fpRoundMatrix`). -/
 def PhaseGateCode.fpRoundEntry (m : ℕ) (gs : List PhaseGateCode) (p : ℕ)
     (row col : List Bool) : GaussianInt :=
-  let rgs := PhaseGateCode.toRealCodes m gs
-  let scale := 2 ^ p
-  let den := 2 ^ hadamardCount rgs
-  ⟨floorScaledDivSqrt (pathGap rgs (col ++ [false]) (row ++ [false])) scale den,
-   floorScaledDivSqrt (pathGap rgs (col ++ [false]) (row ++ [true])) scale den⟩
-
-private theorem ofFn_snoc {m : ℕ} (x : Fin m → Bool) (b : Bool) :
-    List.ofFn (Fin.snoc x b) = List.ofFn x ++ [b] := by
-  rw [List.ofFn_succ', List.concat_eq_append]
-  simp [Fin.snoc_castSucc, Fin.snoc_last]
+  QIPSqrt2Entry.roundToFp p
+    ⟨PhaseGateCode.entryNum m gs row col, PhaseGateCode.entrySqrt2Exp m gs⟩
 
 /-- **Exactness of `PhaseGateCode.fpRoundEntry`**: for well-formed phase-gate codes on `m` qubits,
 `fpRoundEntry` computes the exact `fpRoundMatrix p` entry of `Circuit.ofPhaseCodes m gs`. -/
@@ -247,41 +156,9 @@ theorem PhaseGateCode.fpRoundEntry_eq_fpRoundMatrix {m : ℕ} {gs : List PhaseGa
     (hgs : ∀ g ∈ gs, g.WellFormed m) (p : ℕ) (row col : Fin m → Bool) :
     PhaseGateCode.fpRoundEntry m gs p (List.ofFn row) (List.ofFn col) =
       fpRoundMatrix p ((Circuit.ofPhaseCodes m gs).matrix : Matrix _ _ ℂ) row col := by
-  set rgs := PhaseGateCode.toRealCodes m gs
-  set z : ℂ := ((Circuit.ofPhaseCodes m gs).matrix : Matrix _ _ ℂ) row col
-  have hpart (b : Bool) :
-      (if b then z.im else z.re) * (2 : ℝ) ^ p =
-        (pathGap rgs (List.ofFn col ++ [false]) (List.ofFn row ++ [b]) : ℝ) *
-          ((2 ^ p : ℕ) : ℝ) / Real.sqrt ((2 ^ hadamardCount rgs : ℕ) : ℝ) := by
-    have hsim := congrArg (fun ψ : Qubits (m + 1) => ψ.ofLp (Fin.snoc row b))
-      ((PhaseGateCode.realSimulates_toRealCodes hgs).run_snoc_false col)
-    have hcol_eq : ((Circuit.ofPhaseCodes m gs).run col).ofLp row = z :=
-      Circuit.eval_ket_apply _ col row
-    rw [realEncode_apply_snoc, hcol_eq] at hsim
-    have hrun := run_ofCodes_apply rgs (PhaseGateCode.wellFormed_toRealCodes hgs)
-      (Fin.snoc col false) (Fin.snoc row b)
-    rw [ofFn_snoc, ofFn_snoc] at hrun
-    have hre := congrArg Complex.re (hsim.symm.trans hrun)
-    have hlhs : (if b then (z.im : ℂ) else (z.re : ℂ)).re = if b then z.im else z.re := by
-      cases b <;> simp
-    have hrhs :
-        ((pathGap rgs (List.ofFn col ++ [false]) (List.ofFn row ++ [b]) : ℂ) *
-          (((Real.sqrt 2)⁻¹ : ℝ) : ℂ) ^ hadamardCount rgs).re =
-        (pathGap rgs (List.ofFn col ++ [false]) (List.ofFn row ++ [b]) : ℝ) *
-          (Real.sqrt 2)⁻¹ ^ hadamardCount rgs := by
-      rw [← Complex.ofReal_intCast, ← Complex.ofReal_pow, ← Complex.ofReal_mul, Complex.ofReal_re]
-    rw [hlhs, hrhs] at hre
-    have hsqrt : Real.sqrt ((2 ^ hadamardCount rgs : ℕ) : ℝ) =
-        Real.sqrt 2 ^ hadamardCount rgs :=
-      (Real.sqrt_eq_iff_eq_sq (by positivity) (by positivity)).mpr <| by
-        rw [← pow_mul, mul_comm, pow_mul, Real.sq_sqrt (by norm_num), Nat.cast_pow, Nat.cast_ofNat]
-    rw [hre, hsqrt, Nat.cast_pow, Nat.cast_ofNat, inv_pow, div_eq_mul_inv]
-    ring
-  have hre := hpart false
-  have him := hpart true
-  simp only [Bool.false_eq_true, ↓reduceIte] at hre him
-  simp only [PhaseGateCode.fpRoundEntry, fpRoundMatrix, Matrix.map_apply,
-    floorScaledDivSqrt_eq_floor _ _ (Nat.two_pow_pos _), ← hre, ← him, rgs, z]
+  rw [PhaseGateCode.fpRoundEntry, QIPSqrt2Entry.roundToFp_eq, QIPSqrt2Entry.toComplex,
+    ← PhaseGateCode.matrix_apply_eq_entryNum hgs]
+  rfl
 
 /-- **Polynomial-space computability of `PhaseGateCode.fpRoundEntry`**: when the unary width `m`,
 gate list `gs`, binary precision `p`, and basis words `row`, `col` are computable in polynomial
@@ -298,31 +175,8 @@ theorem PhaseGateCode.computableInPolySpace_fpRoundEntry {α : Type} {enc : α �
     ComputableInPolySpace
       (fun a => PhaseGateCode.fpRoundEntry (m a) (gs a) (p a) (row a) (col a))
       enc encGaussianInt := by
-  have hrgs : ComputableInPolySpace (fun a => PhaseGateCode.toRealCodes (m a) (gs a))
-      enc (encList encGateCode) :=
-    (ComputableInPolySpace.of_polyTime
-      (PhaseGateCode.computableInPolyTime_toRealCodes (.fst _ _) (.snd _ _))).comp (hm.prod hgs)
-  have hscale : ComputableInPolySpace (fun a => 2 ^ p a) enc encNat := hp.twoPow hp_bd
-  have hdenPT : ComputableInPolyTime (fun l : List GateCode => 2 ^ hadamardCount l)
-      (encList encGateCode) encNat := by
-    simp only [hadamardCount_eq_countP]
-    polytime
-  have hden := (ComputableInPolySpace.of_polyTime hdenPT).comp hrgs
-  have hsnoc (b : Bool) : ComputableInPolySpace (fun w : List Bool => w ++ [b]) encBits encBits :=
-    .of_polyTime (by polytime)
-  have hgap : ComputableInPolySpace
-      (fun t : List GateCode × List Bool × List Bool => pathGap t.1 t.2.1 t.2.2)
-      (encProd (encList encGateCode) (encProd encBits encBits)) encIntBin :=
-    Cslib.Complexity.GapP.computableInPolySpace
-      (Cslib.Complexity.pathGap_mem_GapP (by polytime) (by polytime) (by polytime))
-  have hcolF := (hsnoc false).comp hcol
-  have hfloor := ComputableInPolySpace.of_polyTime computableInPolyTime_floorScaledDivSqrt
-  have hcoord (b : Bool) :=
-    hfloor.comp ((hgap.comp (hrgs.prod (hcolF.prod ((hsnoc b).comp hrow)))).prod (hscale.prod hden))
-  have hmk : ComputableInPolySpace (fun z : ℤ × ℤ => (⟨z.1, z.2⟩ : GaussianInt))
-      (encProd encIntBin encIntBin) encGaussianInt :=
-    .of_polyTime (by polytime)
-  exact (hmk.comp ((hcoord false).prod (hcoord true))).congr fun _ => rfl
+  exact QIPSqrt2Entry.computableInPolySpace_roundToFp
+    (PhaseGateCode.computableInPolySpace_exactEntry hm hgs hrow hcol) (hp.twoPow hp_bd)
 
 /-! ### Message count and `QIPVerifier 3` compilation for at most `3` messages -/
 
@@ -390,30 +244,6 @@ private theorem qipUnitaryValue_dropInitStep {VReg MReg : Type*}
       ⟨P.p0, unitaryEquiv (P.turn ⟨0, by decide⟩) (ket (V.m0, P.p0)),
         by rw [LinearIsometryEquiv.norm_map, norm_ket], fun _ => P.turn ⟨1, by decide⟩⟩
     exact (acceptProb_dropInitStep V h0 Q P rfl rfl).symm ▸ acceptProb_le_qipUnitaryValue _ Q
-
-private theorem qipUnitaryValue_eq_of_fields {m₁ m₂ : ℕ} {VReg MReg : Type*}
-    [Fintype VReg] [DecidableEq VReg] [Fintype MReg] [DecidableEq MReg]
-    (hm : m₁ = m₂) (V₁ : QIPVerifier m₁ VReg MReg) (V₂ : QIPVerifier m₂ VReg MReg)
-    (hv0 : V₁.v0 = V₂.v0) (hm0 : V₁.m0 = V₂.m0) (hacc : V₁.acc = V₂.acc)
-    (hstep : ∀ (i : ℕ) (h₁ : i < m₁ / 2 + 1) (h₂ : i < m₂ / 2 + 1),
-      V₁.step ⟨i, h₁⟩ = V₂.step ⟨i, h₂⟩) :
-    qipUnitaryValue V₁ = qipUnitaryValue V₂ := by
-  subst hm
-  congr 1
-  rcases V₁ with ⟨v₁, k₁, a₁, s₁⟩
-  rcases V₂ with ⟨v₂, k₂, a₂, s₂⟩
-  dsimp only at hv0 hm0 hacc hstep
-  subst hv0 hm0 hacc
-  congr 1
-  exact funext fun ⟨i, hi⟩ => hstep i hi hi
-
-private noncomputable def turnUnitary (v w : ℕ) (gs : List PhaseGateCode) :
-    unitaryGroup ((Fin v → Bool) × (Fin w → Bool)) ℂ :=
-  reindexUnitary (Fin.appendEquiv v w).symm (Circuit.ofPhaseCodes (v + w) gs).matrix
-
-private theorem turnUnitary_nil (v w : ℕ) : turnUnitary v w [] = 1 := by
-  apply Subtype.ext
-  simp [turnUnitary, Circuit.ofPhaseCodes, reindexUnitary_coe, submatrix_one_equiv]
 
 private noncomputable def twoStepVerifier (m v w : ℕ) (x : List Bool)
     (g0 g1 : List PhaseGateCode) : QIPVerifier m (Fin v → Bool) (Fin w → Bool) where
@@ -495,11 +325,9 @@ private def qip3Turn1 (V : UniformInteractiveVerifier) (n : ℕ) : List PhaseGat
 
 private theorem wellFormed_getD_exchangeTurns (V : UniformInteractiveVerifier) (n i : ℕ) :
     ∀ g ∈ (V.exchangeTurns n).getD i [], g.WellFormed (V.privateWidth n + V.messageWidth n) := by
-  rw [List.getD_eq_getElem?_getD]
-  by_cases hi : i < (V.exchangeTurns n).length
-  · rw [List.getElem?_eq_getElem hi, Option.getD_some]
-    exact V.wellFormed n _ (List.mem_append_left _ (List.getElem_mem hi))
-  · rw [List.getElem?_eq_none (not_lt.mp hi), Option.getD_none]
+  rcases List.getD_mem_or (V.exchangeTurns n) i [] with h | h
+  · exact V.wellFormed n _ (List.mem_append_left _ h)
+  · rw [h]
     simp
 
 private theorem wellFormed_qip3Turn0 (V : UniformInteractiveVerifier) (n : ℕ) :
@@ -545,13 +373,11 @@ private theorem toQIPVerifier_step_eq_turnUnitary (V : UniformInteractiveVerifie
   rw [List.getD_eq_getElem?_getD]
   by_cases hlt : i < (V.exchangeTurns x.length).length
   · rw [V.toQIPVerifier_step_lt x ⟨i, hi⟩ hlt, List.getElem?_eq_getElem hlt, Option.getD_some]
-    rfl
   · have hlen : i = (V.exchangeTurns x.length).length := by
       rw [Nat.mul_div_right _ two_pos] at hi
       omega
     subst hlen
     rw [V.toQIPVerifier_step_last x, List.getElem?_eq_none le_rfl, Option.getD_none]
-    rfl
 
 /-- **Value preservation of `toQIP3Verifier`**: whenever `V` exchanges at most `3` messages at
 length `x.length`, `V.toQIP3Verifier x` has the exact same optimal unitary acceptance probability
@@ -1145,42 +971,53 @@ private theorem sum_ofFn_eq_sumBits :
   | 0, f => by simp [sumBits]
   | k + 1, f => by
     rw [sum_bitString_succ]
-    simp only [ofFn_snoc, sumBits]
+    simp only [List.ofFn_succ', List.concat_eq_append, Fin.snoc_castSucc, Fin.snoc_last, sumBits]
     exact sum_ofFn_eq_sumBits k fun w => f (w ++ [false]) + f (w ++ [true])
 
 private theorem pathGap_eq_sumBits (gs : List GateCode) (x y : List Bool) :
     pathGap gs x y = sumBits (hadamardCount gs) (pathTerm gs x y) :=
   sum_ofFn_eq_sumBits _ _
 
-private theorem floorScaledDivSqrt_eq_of_cert {g out : ℤ} {scale den : ℕ} (q : ℕ)
-    (h : let num := g.natAbs * scale
-      q * q ≤ num * num / den ∧ num * num / den < (q + 1) * (q + 1) ∧
-      (if g < 0 then (if q * q * den = num * num then -(q : ℤ) else -((q + 1 : ℕ) : ℤ))
-        else (q : ℤ)) = out) :
-    floorScaledDivSqrt g scale den = out := by
-  rcases h with ⟨h1, h2, hout⟩
-  have hq : Nat.sqrt (g.natAbs * scale * (g.natAbs * scale) / den) = q :=
-    le_antisymm (Nat.lt_succ_iff.mp (Nat.sqrt_lt.mpr h2)) (Nat.le_sqrt.mpr h1)
-  simpa only [floorScaledDivSqrt, hq] using hout
+private theorem strictMono_mul_abs : StrictMono fun u : ℝ => u * |u| := by
+  intro u v huv
+  dsimp only
+  rcases abs_cases u with ⟨hu, hu0⟩ | ⟨hu, hu0⟩ <;>
+    rcases abs_cases v with ⟨hv, hv0⟩ | ⟨hv, hv0⟩ <;> rw [hu, hv] <;> nlinarith
+
+/-- Integer certificate for `⌊x / (√2) ^ h * 2 ^ p⌋ = z`: comparing signed squares clears `√2`. -/
+private theorem floor_div_sqrt_two_pow_eq_of_cert {x z : ℤ} {p h : ℕ}
+    (hc : z * z.natAbs * 2 ^ h ≤ x * 2 ^ p * (x * 2 ^ p).natAbs ∧
+      x * 2 ^ p * (x * 2 ^ p).natAbs < (z + 1) * (z + 1).natAbs * 2 ^ h) :
+    ⌊(x : ℝ) / Real.sqrt 2 ^ h * 2 ^ p⌋ = z := by
+  have hr : 0 < Real.sqrt 2 ^ h := by positivity
+  have hsq (t : ℝ) : t * Real.sqrt 2 ^ h * |t * Real.sqrt 2 ^ h| = t * |t| * 2 ^ h := by
+    have h2 : Real.sqrt 2 ^ h * Real.sqrt 2 ^ h = 2 ^ h := by
+      rw [← mul_pow, Real.mul_self_sqrt zero_le_two]
+    rw [abs_mul, abs_of_pos hr, ← h2]
+    ring
+  rw [Int.floor_eq_iff, div_mul_eq_mul_div, le_div_iff₀ hr, div_lt_iff₀ hr,
+    ← strictMono_mul_abs.le_iff_le, ← strictMono_mul_abs.lt_iff_lt]
+  rw [hsq, hsq]
+  simp only [Int.natCast_natAbs] at hc
+  exact_mod_cast hc
 
 private theorem fpRoundEntry_eq_of_cert {m p : ℕ} {gs : List PhaseGateCode}
-    {row col : List Bool} {re im : ℤ} (qRe qIm : ℕ)
-    (h : let rgs := PhaseGateCode.toRealCodes m gs
-      let scale := 2 ^ p
-      let den := 2 ^ hadamardCount rgs
-      let gRe := sumBits (hadamardCount rgs) (pathTerm rgs (col ++ [false]) (row ++ [false]))
-      let gIm := sumBits (hadamardCount rgs) (pathTerm rgs (col ++ [false]) (row ++ [true]))
-      let nRe := gRe.natAbs * scale
-      let nIm := gIm.natAbs * scale
-      (qRe * qRe ≤ nRe * nRe / den ∧ nRe * nRe / den < (qRe + 1) * (qRe + 1) ∧
-        (if gRe < 0 then (if qRe * qRe * den = nRe * nRe then -(qRe : ℤ)
-          else -((qRe + 1 : ℕ) : ℤ)) else (qRe : ℤ)) = re) ∧
-      (qIm * qIm ≤ nIm * nIm / den ∧ nIm * nIm / den < (qIm + 1) * (qIm + 1) ∧
-        (if gIm < 0 then (if qIm * qIm * den = nIm * nIm then -(qIm : ℤ)
-          else -((qIm + 1 : ℕ) : ℤ)) else (qIm : ℤ)) = im)) :
-    PhaseGateCode.fpRoundEntry m gs p row col = ⟨re, im⟩ := by
-  simp only [PhaseGateCode.fpRoundEntry, pathGap_eq_sumBits,
-    floorScaledDivSqrt_eq_of_cert qRe h.1, floorScaledDivSqrt_eq_of_cert qIm h.2]
+    {row col : List Bool} {z : GaussianInt}
+    (hc : let rgs := PhaseGateCode.toRealCodes m gs
+      let h := hadamardCount rgs
+      let gap (b : Bool) := sumBits h (pathTerm rgs (col ++ [false]) (row ++ [b]))
+      (z.re * z.re.natAbs * 2 ^ h ≤ gap false * 2 ^ p * (gap false * 2 ^ p).natAbs ∧
+        gap false * 2 ^ p * (gap false * 2 ^ p).natAbs <
+          (z.re + 1) * (z.re + 1).natAbs * 2 ^ h) ∧
+      (z.im * z.im.natAbs * 2 ^ h ≤ gap true * 2 ^ p * (gap true * 2 ^ p).natAbs ∧
+        gap true * 2 ^ p * (gap true * 2 ^ p).natAbs <
+          (z.im + 1) * (z.im + 1).natAbs * 2 ^ h)) :
+    PhaseGateCode.fpRoundEntry m gs p row col = z := by
+  rw [PhaseGateCode.fpRoundEntry, QIPSqrt2Entry.roundToFp_eq, QIPSqrt2Entry.toComplex,
+    ← Complex.ofReal_pow, Complex.div_ofReal_re, Complex.div_ofReal_im, GaussianInt.re_toComplex,
+    GaussianInt.im_toComplex]
+  simp only [PhaseGateCode.entryNum, PhaseGateCode.entrySqrt2Exp, pathGap_eq_sumBits,
+    floor_div_sqrt_two_pow_eq_of_cert hc.1, floor_div_sqrt_two_pow_eq_of_cert hc.2]
 
 /-- Executable checks of `PhaseGateCode.fpRoundEntry` on `H`, `S`, `S⁻¹`, `S ∘ H`, `H ∘ H`, and the
 empty `0`-qubit circuit (covering odd and even Hadamard counts, negative irrational rounding, and
@@ -1197,14 +1034,10 @@ private example :
     PhaseGateCode.fpRoundEntry 1 [h0, h0] 2 [false] [false] = ⟨4, 0⟩ ∧
     PhaseGateCode.fpRoundEntry 1 [h0, h0] 2 [true] [false] = ⟨0, 0⟩ ∧
     PhaseGateCode.fpRoundEntry 0 [] 0 [] [] = ⟨1, 0⟩ :=
-  ⟨fpRoundEntry_eq_of_cert 11 0 (by decide),
-   fpRoundEntry_eq_of_cert 11 0 (by decide),
-   fpRoundEntry_eq_of_cert 0 4 (by decide),
-   fpRoundEntry_eq_of_cert 0 4 (by decide),
-   fpRoundEntry_eq_of_cert 0 11 (by decide),
-   fpRoundEntry_eq_of_cert 4 0 (by decide),
-   fpRoundEntry_eq_of_cert 0 0 (by decide),
-   fpRoundEntry_eq_of_cert 1 0 (by decide)⟩
+  ⟨fpRoundEntry_eq_of_cert (by decide), fpRoundEntry_eq_of_cert (by decide),
+    fpRoundEntry_eq_of_cert (by decide), fpRoundEntry_eq_of_cert (by decide),
+    fpRoundEntry_eq_of_cert (by decide), fpRoundEntry_eq_of_cert (by decide),
+    fpRoundEntry_eq_of_cert (by decide), fpRoundEntry_eq_of_cert (by decide)⟩
 
 /-- Sharpness of `WellFormed` in `PhaseGateCode.fpRoundEntry_eq_fpRoundMatrix`: an out-of-range
 Hadamard code is skipped by `Circuit.ofPhaseCodes` (`⟨4, 0⟩`) but still counted by `pathGap`
@@ -1216,7 +1049,7 @@ private example :
       fpRoundMatrix 2 ((Circuit.ofPhaseCodes 1 gs).matrix : Matrix _ _ ℂ) z z := by
   intro gs z
   have hlhs : PhaseGateCode.fpRoundEntry 1 gs 2 (List.ofFn z) (List.ofFn z) = ⟨5, 0⟩ :=
-    fpRoundEntry_eq_of_cert 5 0 (by decide)
+    fpRoundEntry_eq_of_cert (by decide)
   have hnone : PhaseGateCode.toPlacedGate? 1 ⟨false, ⟨true, 5, []⟩⟩ = none :=
     Option.not_isSome_iff_eq_none.mp (mt PhaseGateCode.isSome_toPlacedGate?_iff.mp (by decide))
   have hrhs :

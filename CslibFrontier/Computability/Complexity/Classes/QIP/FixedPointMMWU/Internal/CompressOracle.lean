@@ -15,14 +15,10 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Rat
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.NatPow
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Sqrt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Foundations.Data.Nat.SqrtRatio
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Tactic.Linarith
@@ -33,11 +29,6 @@ import Mathlib.Tactic.Ring
 
 Internal lower-layer support module for `QIP` round-compressed oracle evaluation, providing:
 
-* exact integer floor rounding `floorMulTwoPowDivSqrt2 x p h = ⌊x / (√2) ^ h * 2 ^ p⌋` via
-  exponent clamping and `Nat.sqrt`, together with a polynomial-space certificate
-  requiring no polynomial value bound on `h` (exponents at least the bit length of
-  `(x.natAbs * 2 ^ p) ^ 2` are clamped to `0` and collapse directly to `0` or `-1` without
-  computing `2 ^ h`);
 * binary bit-length bound and polynomial-time certificate for `Cslib.Quantum.halvingDepth`, plus
   per-level register metadata (`LevelMeta`, `compressedMeta`), its polynomial encoded-length bound
   and polynomial-time certificate;
@@ -49,8 +40,6 @@ Internal lower-layer support module for `QIP` round-compressed oracle evaluation
 
 ## Main definitions
 
-* `Cslib.Quantum.FixedPointMMWU.Internal.floorMulTwoPowDivSqrt2`: guarded exact integer floor of
-  `x / (√2) ^ h * 2 ^ p`.
 * `Cslib.Quantum.FixedPointMMWU.Internal.LevelMeta`,
   `Cslib.Quantum.FixedPointMMWU.Internal.compressedMeta`: per-level and compressed register
   metadata.
@@ -63,9 +52,6 @@ Internal lower-layer support module for `QIP` round-compressed oracle evaluation
 
 ## Main results
 
-* `Cslib.Quantum.FixedPointMMWU.Internal.floorMulTwoPowDivSqrt2_eq_floor`,
-  `Cslib.Quantum.FixedPointMMWU.Internal.floorMulTwoPowDivSqrt2_ps`: exactness and
-  polynomial-space computability of `floorMulTwoPowDivSqrt2`.
 * `Cslib.Quantum.FixedPointMMWU.Internal.compressedMeta_pt`,
   `Cslib.Quantum.FixedPointMMWU.Internal.unhalvePure_pt`,
   `Cslib.Quantum.FixedPointMMWU.Internal.padQuery_pt`,
@@ -86,117 +72,6 @@ public section
 namespace Cslib.Quantum.FixedPointMMWU.Internal
 
 open Turing.MultiTapeTM
-
-/-! ### Exact Floor Rounding of `x / (√2) ^ h * 2 ^ p` -/
-
-/-- Guarded integer-square-root rounding step for `floorMulTwoPowDivSqrt2`, taking the squared
-scaled numerator `n = (x.natAbs * 2 ^ p) ^ 2`, exponent `h`, and pre-clamped denominator
-`d = 2 ^ (if n.size ≤ h then 0 else h)`. When `n.size ≤ h`, the output collapses immediately to
-`-1` (for `x < 0`) or `0` without inspecting `d`. -/
-private def floorSqrt2Core (x : ℤ) (n h d : ℕ) : ℤ :=
-  if n.size ≤ h then
-    if x < 0 then -1 else 0
-  else
-    let q := Nat.sqrt (n / d)
-    if x < 0 then
-      if q * q * d = n then -(q : ℤ) else -((q + 1 : ℕ) : ℤ)
-    else
-      (q : ℤ)
-
-/-- Exact integer floor `⌊(x : ℝ) / (√2) ^ h * 2 ^ p⌋`, computed uniformly for even and odd `h`
-with the exponent clamped to `0` whenever `((x.natAbs * 2 ^ p) ^ 2).size ≤ h` so `2 ^ h` is never
-computed for out-of-range `h`. -/
-def floorMulTwoPowDivSqrt2 (x : ℤ) (p h : ℕ) : ℤ :=
-  let s := x.natAbs * 2 ^ p
-  let n := s * s
-  floorSqrt2Core x n h (2 ^ (if n.size ≤ h then 0 else h))
-
-private theorem sqrt_div_two_pow_bounds (a p h : ℕ) :
-    let n := (a * 2 ^ p) * (a * 2 ^ p)
-    let d := 2 ^ h
-    let q := Nat.sqrt (n / d)
-    let r : ℝ := (a : ℝ) / (Real.sqrt 2) ^ h * (2 : ℝ) ^ p
-    (q : ℝ) ≤ r ∧ r < (q : ℝ) + 1 ∧ (q * q * d = n → (q : ℝ) = r) ∧
-      (q * q * d ≠ n → (q : ℝ) < r) := by
-  intro n d q r
-  have hd_pos : 0 < d := Nat.two_pow_pos h
-  have hdR : (0 : ℝ) < (d : ℝ) := Nat.cast_pos.mpr hd_pos
-  have hr0 : 0 ≤ r := by positivity
-  have hq0 : (0 : ℝ) ≤ (q : ℝ) := Nat.cast_nonneg q
-  have hsq2 : ((Real.sqrt 2) ^ h) ^ 2 = (d : ℝ) := by
-    rw [← pow_mul, mul_comm, pow_mul, Real.sq_sqrt zero_le_two]
-    simp [d]
-  have hsqrt_pow : Real.sqrt (d : ℝ) = (Real.sqrt 2) ^ h :=
-    (Real.sqrt_eq_iff_eq_sq hdR.le (by positivity)).mpr hsq2.symm
-  have hq_floor : q = ⌊r⌋₊ := by
-    have hbridge := Cslib.ForMathlib.Nat.sqrt_div_eq_floor_div_sqrt (a * 2 ^ p) d
-    rw [sq] at hbridge
-    refine hbridge.trans ?_
-    congr 1
-    rw [hsqrt_pow]
-    push_cast
-    ring
-  obtain ⟨hlo, hhi⟩ := (Nat.floor_eq_iff hr0).mp hq_floor.symm
-  have hrsq : r ^ 2 = (n : ℝ) / (d : ℝ) := by
-    have hpow : r ^ 2 = ((a : ℝ) * (2 : ℝ) ^ p) ^ 2 / ((Real.sqrt 2) ^ h) ^ 2 := by
-      dsimp only [r]
-      ring
-    rw [hpow, hsq2]
-    congr 1
-    simp [n, sq]
-  refine ⟨hlo, hhi, fun heq => ?_, fun hne => lt_of_le_of_ne hlo fun hqr => hne ?_⟩
-  · have hsq : (q : ℝ) ^ 2 = r ^ 2 := by
-      rw [hrsq, eq_div_iff hdR.ne']
-      exact_mod_cast (show q ^ 2 * d = n by simpa only [sq] using heq)
-    nlinarith
-  · have hsq : (q : ℝ) ^ 2 * (d : ℝ) = (n : ℝ) := by
-      rw [← eq_div_iff hdR.ne', ← hrsq, hqr]
-    have hnat : q ^ 2 * d = n := by exact_mod_cast hsq
-    simpa only [sq] using hnat
-
-/-- `floorMulTwoPowDivSqrt2` equals the exact real floor `⌊x / (√2) ^ h * 2 ^ p⌋`. -/
-theorem floorMulTwoPowDivSqrt2_eq_floor (x : ℤ) (p h : ℕ) :
-    floorMulTwoPowDivSqrt2 x p h = ⌊(x : ℝ) / (Real.sqrt 2) ^ h * (2 : ℝ) ^ p⌋ := by
-  set n := (x.natAbs * 2 ^ p) * (x.natAbs * 2 ^ p)
-  set d := 2 ^ h
-  set q := Nat.sqrt (n / d)
-  set r : ℝ := (x.natAbs : ℝ) / (Real.sqrt 2) ^ h * (2 : ℝ) ^ p
-  obtain ⟨hlo, hhi, heq_imp, hne_imp⟩ := sqrt_div_two_pow_bounds x.natAbs p h
-  have hdef : floorMulTwoPowDivSqrt2 x p h =
-      if x < 0 then (if q * q * d = n then -(q : ℤ) else -((q + 1 : ℕ) : ℤ)) else (q : ℤ) := by
-    change (if n.size ≤ h then (if x < 0 then -1 else 0) else
-      let q' := Nat.sqrt (n / 2 ^ (if n.size ≤ h then 0 else h))
-      if x < 0 then (if q' * q' * 2 ^ (if n.size ≤ h then 0 else h) = n then -(q' : ℤ)
-        else -((q' + 1 : ℕ) : ℤ)) else (q' : ℤ)) = _
-    by_cases hle : n.size ≤ h
-    · have hlt : n < d :=
-        (Nat.lt_size_self n).trans_le (Nat.pow_le_pow_right (by decide : 0 < 2) hle)
-      have hq0 : q = 0 := by simp [q, Nat.div_eq_of_lt hlt]
-      by_cases hx : x < 0
-      · have hs : 0 < x.natAbs * 2 ^ p :=
-          Nat.mul_pos (Int.natAbs_pos.mpr (ne_of_lt hx)) (Nat.two_pow_pos p)
-        have hn : 0 ≠ n := (Nat.mul_pos hs hs).ne
-        simp [hle, hx, hq0, hn]
-      · simp [hle, hx, hq0]
-    · simp only [hle, ↓reduceIte, d, q]
-  rw [hdef, eq_comm, Int.floor_eq_iff]
-  by_cases hx : x < 0
-  · have hxR : (x : ℝ) = -(x.natAbs : ℝ) := by
-      rw [← Int.cast_natCast, Int.natCast_natAbs, abs_of_neg hx, Int.cast_neg, neg_neg]
-    have hval : (x : ℝ) / (Real.sqrt 2) ^ h * (2 : ℝ) ^ p = -r := by
-      simp only [hxR, r, neg_div, neg_mul]
-    rw [hval, ite_eq_left hx]
-    by_cases heq : q * q * d = n
-    · have hqr : (q : ℝ) = r := heq_imp heq
-      rw [ite_eq_left heq, Int.cast_neg, Int.cast_natCast]
-      constructor <;> linarith
-    · have hqr : (q : ℝ) < r := hne_imp heq
-      rw [ite_eq_right heq, Int.cast_neg, Int.cast_natCast, Nat.cast_add, Nat.cast_one]
-      constructor <;> linarith
-  · have hxR : (x : ℝ) = (x.natAbs : ℝ) := by
-      rw [← Int.cast_natCast, Int.natCast_natAbs, abs_of_nonneg (not_lt.mp hx)]
-    rw [hxR, ite_eq_right hx, Int.cast_natCast]
-    exact ⟨hlo, hhi⟩
 
 /-! ### Halving Depth and Per-Level Metadata -/
 
@@ -760,14 +635,6 @@ enc_structure encFinishIn : FinishIn where
 
 section SizeBounds
 
-private structure FloorIn where
-  x : ℤ
-  n : ℕ
-  h : ℕ
-
-private enc_structure encFloorIn : FloorIn where
-  x : encIntBin, n : encNat, h : encNat
-
 private structure LevelAtState where
   rem : ℕ
   cur : LevelMeta
@@ -962,9 +829,6 @@ private theorem length_encUnhalveState_le (s₀ : LevelMeta) (rq : ReducedQuery)
   enc_len [encUnhalveState_apply, encUnhalveStateFields, encReducedQuery_apply,
     encReducedQueryFields, length_encNat_eq_size]
 
-private theorem floorIn_n_size_le (u : FloorIn) : u.n.size ≤ (encFloorIn u).length := by
-  enc_len [encFloorIn_apply, encFloorInFields, length_encNat_eq_size]
-
 private theorem packLevelMeta_pt :
     ComputableInPolyTime
       (fun (m, dV, dM, v0, m0) => LevelMeta.mk m dV dM v0 m0)
@@ -987,7 +851,7 @@ section Certificates
 open ComputableInPolyTime
 
 attribute [local irreducible] encNat encIntBin encRat encReducedQueryKind encReducedQuery
-  encHalveSideCoords encLevelMeta encLevelAtState encUnhalveState encFinishIn encFloorIn
+  encHalveSideCoords encLevelMeta encLevelAtState encUnhalveState encFinishIn
 
 private theorem halveMessages_pt : ComputableInPolyTime halveMessages encNat encNat :=
   binary_add' (binary_mul' (const 2)
@@ -1245,57 +1109,6 @@ theorem padQuery_pt :
   exact (decide_eq' hmsg (const 1)).ite_decide hp1
     ((decide_eq' hmsg (const 2)).ite_decide hp2 (hof ht hrV hrM hcV hcM))
 
-private theorem floorSqrt2_ps :
-    ComputableInPolySpace
-      (fun u : FloorIn => floorSqrt2Core u.x u.n u.h (2 ^ (if u.n.size ≤ u.h then 0 else u.h)))
-      encFloorIn encIntBin := by
-  have hsz : ComputableInPolyTime (fun u : FloorIn => u.n.size) encFloorIn encNat :=
-    unary_to_binary.comp (binary_size.comp (encFloorIn_n_polyTime .id'))
-  have hclamp : ComputableInPolyTime
-      (fun u : FloorIn => if u.n.size ≤ u.h then 0 else u.h) encFloorIn encNat :=
-    (binary_le' hsz (encFloorIn_h_polyTime .id')).ite_decide (const 0) (encFloorIn_h_polyTime .id')
-  have hclamp_bd : PolyBounded (fun u : FloorIn => (encFloorIn u).length)
-      (fun u : FloorIn => if u.n.size ≤ u.h then 0 else u.h) :=
-    PolyBounded.self.mono fun u => by
-      have hn := floorIn_n_size_le u
-      split_ifs <;> omega
-  have hd := ComputableInPolySpace.twoPow (.of_polyTime hclamp) hclamp_bd
-  have hcore : ComputableInPolyTime
-      (fun p : FloorIn × ℕ => floorSqrt2Core p.1.x p.1.n p.1.h p.2)
-      (encProd encFloorIn encNat) encIntBin := by
-    have hu := fst encFloorIn encNat
-    have hd' := snd encFloorIn encNat
-    have hx := encFloorIn_x_polyTime hu
-    have hn := encFloorIn_n_polyTime hu
-    have hneg := intBin_isNeg.comp hx
-    have hq := binary_sqrt' (binary_div' hn hd')
-    have hqZ := intBin_natCast.comp hq
-    have hq1Z := intBin_natCast.comp (binary_add' hq (const 1))
-    have heq := decide_eq' (binary_mul' (binary_mul' hq hq) hd') hn
-    exact (binary_le' (hsz.comp hu) (encFloorIn_h_polyTime hu)).ite_decide
-      (hneg.ite_decide (const (-1)) (const 0))
-      (hneg.ite_decide (heq.ite_decide (intBin_neg.comp hqZ) (intBin_neg.comp hq1Z)) hqZ)
-  exact (ComputableInPolySpace.of_polyTime hcore).comp (ComputableInPolySpace.id'.prod hd)
-
-/-- `floorMulTwoPowDivSqrt2` is computable in polynomial space from binary `x`, `2 ^ p`, and
-arbitrary binary `h` (no polynomial value bound on `h` is required). -/
-theorem floorMulTwoPowDivSqrt2_ps {α : Type} {enc : α ↪ List Bool}
-    {x : α → ℤ} {p h : α → ℕ}
-    (hx : ComputableInPolySpace x enc encIntBin)
-    (htwoP : ComputableInPolySpace (fun a => 2 ^ p a) enc encNat)
-    (hh : ComputableInPolySpace h enc encNat) :
-    ComputableInPolySpace (fun a => floorMulTwoPowDivSqrt2 (x a) (p a) (h a)) enc encIntBin := by
-  have hs := binary_mul' (intBin_natAbs.comp (fst encIntBin encNat)) (snd encIntBin encNat)
-  have hn := (ComputableInPolySpace.of_polyTime (binary_mul' hs hs)).comp (hx.prod htwoP)
-  have hpack : ComputableInPolyTime
-      (fun (a, b, c) => FloorIn.mk a b c)
-      (encProd encIntBin (encProd encNat encNat)) encFloorIn :=
-    encFloorIn_mk_polyTime (fst encIntBin (encProd encNat encNat))
-      ((fst encNat encNat).comp (snd encIntBin (encProd encNat encNat)))
-      ((snd encNat encNat).comp (snd encIntBin (encProd encNat encNat)))
-  have hin := (ComputableInPolySpace.of_polyTime hpack).comp (hx.prod (hn.prod hh))
-  exact floorSqrt2_ps.comp hin
-
 /-- The compressed soundness threshold `1 - (1 - s) / m ^ 2` is computable in polynomial time. -/
 theorem compressedSoundness_pt :
     ComputableInPolyTime (fun q : ℚ × ℕ => 1 - (1 - q.1) / (q.2 : ℚ) ^ 2)
@@ -1339,43 +1152,6 @@ theorem compressedSoundness_bounds {s : ℚ} (hs : s < 1) {m : ℕ} (hm : 1 ≤ 
   linarith [div_le_self (show (0 : ℚ) ≤ 1 - s by linarith) hm1]
 
 /-! ### Inline Boundary Witnesses -/
-
-/-- Exact, odd-exponent, guard-brushing (`x = ±1, p = 0, h = 1`), in-range inexact/exact
-(`x = -2, p = 0, h ∈ {1, 2}`), and direct `n.size ≤ h` floor-clamp evaluations. -/
-private example :
-    floorMulTwoPowDivSqrt2 3 1 2 = 3 ∧
-    floorMulTwoPowDivSqrt2 (-1) 1 2 = -1 ∧
-    floorMulTwoPowDivSqrt2 3 2 3 = 4 ∧
-    floorMulTwoPowDivSqrt2 (-3) 2 3 = -5 ∧
-    floorMulTwoPowDivSqrt2 1 4 1 = 11 ∧
-    floorMulTwoPowDivSqrt2 (-1) 4 1 = -12 ∧
-    floorMulTwoPowDivSqrt2 1 0 1 = 0 ∧
-    floorMulTwoPowDivSqrt2 (-1) 0 1 = -1 ∧
-    floorMulTwoPowDivSqrt2 (-2) 0 1 = -2 ∧
-    floorMulTwoPowDivSqrt2 (-2) 0 2 = -1 ∧
-    floorMulTwoPowDivSqrt2 0 3 0 = 0 ∧
-    floorMulTwoPowDivSqrt2 1 2 20 = 0 ∧
-    floorMulTwoPowDivSqrt2 (-1) 2 20 = -1 ∧
-    floorSqrt2Core 1 1 1 999 = 0 ∧
-    floorSqrt2Core (-1) 1 1 0 = -1 ∧
-    floorSqrt2Core 0 0 0 42 = 0 := by
-  have hsq (n q : ℕ) (h1 : q * q ≤ n) (h2 : n < (q + 1) * (q + 1)) : Nat.sqrt n = q :=
-    le_antisymm (Nat.lt_succ_iff.mp (Nat.sqrt_lt.mpr h2)) (Nat.le_sqrt.mpr h1)
-  have h0 : Nat.sqrt 0 = 0 := hsq 0 0 (by decide) (by decide)
-  have h1 : Nat.sqrt 1 = 1 := hsq 1 1 (by decide) (by decide)
-  have h2 : Nat.sqrt 2 = 1 := hsq 2 1 (by decide) (by decide)
-  have h9 : Nat.sqrt 9 = 3 := hsq 9 3 (by decide) (by decide)
-  have h18 : Nat.sqrt 18 = 4 := hsq 18 4 (by decide) (by decide)
-  have h128 : Nat.sqrt 128 = 11 := hsq 128 11 (by decide) (by decide)
-  simp only [floorMulTwoPowDivSqrt2, floorSqrt2Core]
-  have hs0 : (0 : ℕ).size = 0 := by decide
-  have hs1 : (1 : ℕ).size = 1 := by decide
-  have hs4 : (4 : ℕ).size = 3 := by decide
-  have hs16 : (16 : ℕ).size = 5 := by decide
-  have hs36 : (36 : ℕ).size = 6 := by decide
-  have hs144 : (144 : ℕ).size = 8 := by decide
-  have hs256 : (256 : ℕ).size = 9 := by decide
-  norm_num [h0, h1, h2, h9, h18, h128, hs0, hs1, hs4, hs16, hs36, hs144, hs256]
 
 /-- Output message count (`msg = 3` for `1 ≤ m`, `0` for `m = 0`) and dimensions of
 `compressedMeta` on `m ∈ {0, 1, 2, 3, 4, 6}`. -/

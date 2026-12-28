@@ -85,6 +85,8 @@ In both cases the verifier accepts when measuring `VReg` yields an outcome in `a
 * `Cslib.Quantum.qipUnitaryValue_le_qipChannelValue`: unitary value is bounded by channel value.
 * `Cslib.Quantum.qipUnitaryValue_reindex`: reindexing a verifier's private and message registers
   preserves `qipUnitaryValue`.
+* `Cslib.Quantum.qipUnitaryValue_eq_of_fields`: two verifiers with matching fields have equal
+  `qipUnitaryValue`.
 
 ## References
 
@@ -1037,5 +1039,23 @@ theorem qipUnitaryValue_reindex (eV : VReg ≃ VReg') (eM : MReg ≃ MReg')
     qipUnitaryValue_le_reindex eV.symm eM.symm (V.reindex eV eM)
 
 end ReindexVerifier
+
+/-- Two `QIPVerifier`s with equal message counts and matching `v0`, `m0`, `acc`, and `step` fields
+have the same `qipUnitaryValue`. -/
+theorem qipUnitaryValue_eq_of_fields {m₁ m₂ : ℕ} {VReg MReg : Type*}
+    [Fintype VReg] [DecidableEq VReg] [Fintype MReg] [DecidableEq MReg]
+    (hm : m₁ = m₂) (V₁ : QIPVerifier m₁ VReg MReg) (V₂ : QIPVerifier m₂ VReg MReg)
+    (hv0 : V₁.v0 = V₂.v0) (hm0 : V₁.m0 = V₂.m0) (hacc : V₁.acc = V₂.acc)
+    (hstep : ∀ (i : ℕ) (h₁ : i < m₁ / 2 + 1) (h₂ : i < m₂ / 2 + 1),
+      V₁.step ⟨i, h₁⟩ = V₂.step ⟨i, h₂⟩) :
+    qipUnitaryValue V₁ = qipUnitaryValue V₂ := by
+  subst hm
+  congr 1
+  rcases V₁ with ⟨v₁, k₁, a₁, s₁⟩
+  rcases V₂ with ⟨v₂, k₂, a₂, s₂⟩
+  dsimp only at hv0 hm0 hacc hstep
+  subst hv0 hm0 hacc
+  congr 1
+  exact funext fun ⟨i, hi⟩ => hstep i hi hi
 
 end Cslib.Quantum

@@ -477,12 +477,11 @@ noncomputable def toQIPVerifier (V : UniformInteractiveVerifier) (x : List Bool)
   m0 := fun _ => false
   acc := accepting (V.privateWidth x.length)
   step i :=
-    reindexUnitary (Fin.appendEquiv (V.privateWidth x.length) (V.messageWidth x.length)).symm
-      (Circuit.ofPhaseCodes (V.privateWidth x.length + V.messageWidth x.length)
-        (if h : i.val < (V.exchangeTurns x.length).length then
-          (V.exchangeTurns x.length)[i.val]'h
-        else
-          V.finalTurn x.length)).matrix
+    turnUnitary (V.privateWidth x.length) (V.messageWidth x.length)
+      (if h : i.val < (V.exchangeTurns x.length).length then
+        (V.exchangeTurns x.length)[i.val]'h
+      else
+        V.finalTurn x.length)
 
 @[simp] theorem toQIPVerifier_v0 (V : UniformInteractiveVerifier) (x : List Bool) :
     (V.toQIPVerifier x).v0 = inputState (V.privateWidth x.length) x := by rfl
@@ -497,18 +496,15 @@ theorem toQIPVerifier_step_lt (V : UniformInteractiveVerifier) (x : List Bool)
     (i : Fin (2 * (V.exchangeTurns x.length).length / 2 + 1))
     (hi : i.val < (V.exchangeTurns x.length).length) :
     (V.toQIPVerifier x).step i =
-      reindexUnitary (Fin.appendEquiv (V.privateWidth x.length) (V.messageWidth x.length)).symm
-        (Circuit.ofPhaseCodes (V.privateWidth x.length + V.messageWidth x.length)
-          ((V.exchangeTurns x.length)[i.val]'hi)).matrix := by
+      turnUnitary (V.privateWidth x.length) (V.messageWidth x.length)
+        ((V.exchangeTurns x.length)[i.val]'hi) := by
   simp only [toQIPVerifier, hi, ↓reduceDIte]
 
 theorem toQIPVerifier_step_last (V : UniformInteractiveVerifier) (x : List Bool) :
     (V.toQIPVerifier x).step
         ⟨(V.exchangeTurns x.length).length,
           by rw [Nat.mul_div_right _ two_pos]; exact lt_add_one _⟩ =
-      reindexUnitary (Fin.appendEquiv (V.privateWidth x.length) (V.messageWidth x.length)).symm
-        (Circuit.ofPhaseCodes (V.privateWidth x.length + V.messageWidth x.length)
-          (V.finalTurn x.length)).matrix := by
+      turnUnitary (V.privateWidth x.length) (V.messageWidth x.length) (V.finalTurn x.length) := by
   simp only [toQIPVerifier, lt_irrefl, ↓reduceDIte]
 
 /-- Translate a `p`-qubit prover strategy `strategy : V.Strategy x.length p` into a
@@ -553,12 +549,11 @@ private theorem jointEquiv_inputState (V : UniformInteractiveVerifier) (x : List
 private theorem toQIPVerifier_step_eq (V : UniformInteractiveVerifier) (x : List Bool)
     (i : Fin (2 * (V.exchangeTurns x.length).length / 2 + 1)) :
     (V.toQIPVerifier x).step i =
-      reindexUnitary (Fin.appendEquiv (V.privateWidth x.length) (V.messageWidth x.length)).symm
-        (Circuit.ofPhaseCodes (V.privateWidth x.length + V.messageWidth x.length)
-          (if h : i.val < (V.exchangeTurns x.length).length then
-            (V.exchangeTurns x.length)[i.val]'h
-          else
-            V.finalTurn x.length)).matrix := rfl
+      turnUnitary (V.privateWidth x.length) (V.messageWidth x.length)
+        (if h : i.val < (V.exchangeTurns x.length).length then
+          (V.exchangeTurns x.length)[i.val]'h
+        else
+          V.finalTurn x.length) := rfl
 
 private theorem stateAfter_toUnitaryProver (V : UniformInteractiveVerifier) (x : List Bool)
     {p : ℕ} (strategy : V.Strategy x.length p) :
@@ -598,8 +593,9 @@ private theorem stateAfter_toUnitaryProver (V : UniformInteractiveVerifier) (x :
       have ht_len : t < rounds.length := by simp [rounds, ht_lt]
       rw [List.take_succ_eq_append_getElem ht_len, List.flatten_append, List.flatten_singleton]
       simp [rounds, List.append_assoc]
-    rw [UnitaryProver.stateAfter, toQIPVerifier_step_eq, reindexVec_unitaryLeft_circuit,
-      toUnitaryProver_turn, reindexVec_unitaryRight_gate, ih (Nat.le_of_succ_le ht), htake]
+    rw [UnitaryProver.stateAfter, toQIPVerifier_step_eq, turnUnitary,
+      reindexVec_unitaryLeft_circuit, toUnitaryProver_turn, reindexVec_unitaryRight_gate,
+      ih (Nat.le_of_succ_le ht), htake]
     simp only [ht_lt, ↓reduceDIte, Circuit.run, Circuit.eval_append, Circuit.eval_cons,
       Circuit.eval_nil]
     rfl

@@ -877,14 +877,8 @@ def messageCopyVerifier : UniformInteractiveVerifier where
 
 private theorem messageCopyVerifier_step0 :
     (messageCopyVerifier.toQIPVerifier []).step ⟨0, by decide⟩ = 1 := by
-  rw [messageCopyVerifier.toQIPVerifier_step_lt [] ⟨0, by decide⟩ (by decide)]
-  apply Subtype.ext
-  ext a b
-  rw [reindexUnitary_coe]
-  change (1 : Matrix (Fin 2 → Bool) (Fin 2 → Bool) ℂ)
-      (Fin.appendEquiv 1 1 a) (Fin.appendEquiv 1 1 b) = if a = b then 1 else 0
-  simp only [Matrix.one_apply]
-  exact if_congr ((Fin.appendEquiv 1 1).apply_eq_iff_eq) rfl rfl
+  exact (messageCopyVerifier.toQIPVerifier_step_lt [] ⟨0, by decide⟩ (by decide)).trans
+    (turnUnitary_nil _ _)
 
 private theorem messageCopyVerifier_step1_ket (a b : Fin 1 → Bool) :
     unitaryEquiv ((messageCopyVerifier.toQIPVerifier []).step ⟨1, by decide⟩) (ket (a, b)) =
@@ -896,7 +890,7 @@ private theorem messageCopyVerifier_step1_ket (a b : Fin 1 → Bool) :
     exact lt_add_one _
   change unitaryEquiv ((messageCopyVerifier.toQIPVerifier []).step
     ⟨(messageCopyVerifier.exchangeTurns [].length).length, hlt⟩) (ket (a, b)) = _
-  rw [hstep, unitaryEquiv_reindexUnitary]
+  rw [hstep, turnUnitary, unitaryEquiv_reindexUnitary]
   have hre : (reindexVec (Fin.appendEquiv 1 1).symm).symm (ket (a, b)) = ket (Fin.append a b) :=
     (LinearIsometryEquiv.symm_apply_eq _).mpr ((reindexVec_ket _ _).trans
       (congrArg ket ((Fin.appendEquiv 1 1).symm_apply_apply (a, b)))).symm

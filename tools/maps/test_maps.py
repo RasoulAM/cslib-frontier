@@ -597,7 +597,7 @@ class LiveRepositoryTests(unittest.TestCase):
 
         bp = blueprints.extract_blueprints(REPO)
         self.assertGreaterEqual(bp["stats"]["landmarks"], 1)
-        self.assertGreaterEqual(bp["stats"]["optional"], 4)
+        self.assertEqual((bp["stats"]["optional"], [o["title"] for o in bp["optional"]]), (3, ["Babai: graph isomorphism in quasipolynomial time", "Bulatov–Zhuk: the finite-domain CSP dichotomy", "MIP* = RE"]))
         self.assertGreaterEqual(bp["stats"]["programs"], 10)
         self.assertGreaterEqual(bp["stats"]["directions"], 200)
 

@@ -19,7 +19,7 @@ import Mathlib.Tactic.Ring
 # Computable Finite-Precision Gaussian-Dyadic MMWU SDP Gap Solver for 3-Message `QIP`
 
 Computable finite-precision realization of the single-instance, finite-dimensional `QIP(3)` MMWU
-SDP gap solver (`ROADMAP.md`), building on
+SDP gap solver, building on
 `CslibFrontier.Computability.Complexity.Classes.QIP.MMWUGapSolver`,
 `CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.Params`, and
 `CslibFrontier.Foundations.LinearAlgebra.Matrix.GaussianDyadic` (after [AroraHazanKale2012],
@@ -45,9 +45,13 @@ explicit **polynomial bit-precision and intermediate entry-magnitude bounds** fo
   by `2 ^ (p + 2 * R + 3)` (polynomial bit width `O(log (|VReg| * |MReg|²) / (c - s)² +
   log (1 / (c - s)))`, with no exponential bit-length blowup).
 
-This module does **not** prove uniform `Cslib.Complexity.QIP ⊆ PSPACE`, `UniformInteractiveVerifier`
-to `QIPVerifier 3` round reduction/amplification, or native `PSPACE` Turing-machine / `UniformNC`
-recursive evaluation; those remain open follow-up steps toward `QIP = PSPACE`.
+This module stops at single-instance finite-precision separation; it does not prove uniform `NC`
+circuit-depth bounds or uniform `QIP(m) = QIP(3)` gate compilation. Recursive polynomial-space
+Turing-machine evaluation is proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.Space`, the multi-round
+compression oracle lift in
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.CompressOracle`, and the full
+`QIP = PSPACE` equalities in `CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`.
 
 ## Main definitions
 

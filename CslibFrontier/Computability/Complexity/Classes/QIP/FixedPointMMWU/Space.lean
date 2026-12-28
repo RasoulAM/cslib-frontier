@@ -45,7 +45,8 @@ and [Watrous2018]).
 
 ## Scope
 
-This is an intermediate, oracle-parameterized step toward `QIP = PSPACE` (`ROADMAP.md`). It
+This is an oracle-parameterized step used to prove `QIP = PSPACE` in
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`. It
 evaluates `qip3FpDecides` in polynomial space on exponentially large `Fin dimV × Fin dimM`
 registers by recursive entry-by-entry recomputation through the privately imported
 `CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.Internal.SpaceDag` evaluator
@@ -55,9 +56,10 @@ inner products over `GaussianInt` of depth `O(T * (K + m'))`.
 `Cslib.Quantum.qip3FpSolver_entry_bounds` bounds every saved frame's bit length polynomially in the
 encoded input length, while the local step machine's polynomial workspace is reused across calls.
 
-Constructing a `QIP3PolySpaceOracle` from uniform quantum verifier circuits and proving uniform
-`QIP(3) ⊆ PSPACE` or full polynomial-round `Cslib.Complexity.QIP ⊆ Cslib.Complexity.PSPACE` are
-outside the scope of this module.
+Constructing a `QIP3PolySpaceOracle` from uniform quantum verifier circuits is carried out in
+`CslibFrontier.Computability.Complexity.Classes.QIP.UniformOracle` (for `QIP(3) ⊆ PSPACE`), and full
+polynomial-round `QIP = PSPACE` is proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`.
 
 ## Main definitions
 
@@ -1127,7 +1129,8 @@ inverse gap `qip3FpGapInv (c a) (s a)`, if `O.toInput a` approximates some `QIPV
 `2 * (O.dimV a * O.dimM a) / 2 ^ p` at precision `p = qip3FpPrecision` on every input `a`, then
 `qip3FpDecides (O.toInput a) (c a) (s a)` is computable in deterministic polynomial space.
 
-This is an oracle-parameterized step toward `QIP = PSPACE` (`ROADMAP.md`); it does not by itself
+This is an oracle-parameterized step used for `QIP = PSPACE` (see
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`); it does not by itself
 prove uniform `QIP(3) ⊆ PSPACE` or polynomial-round `QIP ⊆ PSPACE`. -/
 theorem computableInPolySpace_qip3FpDecides {α : Type} {enc : α ↪ List Bool}
     (O : QIP3PolySpaceOracle enc) {c s : α → ℚ}
@@ -1315,7 +1318,8 @@ and `O` approximates `V a` in polynomial space at precision `qip3FpPrecision` wh
 `0 ≤ s a` and `c a ≤ 1`, then `X ∈ promiseClass (PSPACE enc)`.
 
 Thresholds outside `[0, 1]` are decided immediately because `qipUnitaryValue (V a) ∈ [0, 1]`. This
-is an oracle-parameterized step toward `QIP = PSPACE` (`ROADMAP.md`). -/
+is an oracle-parameterized step used for `QIP = PSPACE` (see
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`). -/
 theorem mem_promiseClass_PSPACE_of_qip3Oracle {α : Type} {enc : α ↪ List Bool}
     {X : PromiseProblem α} (O : QIP3PolySpaceOracle enc)
     (V : ∀ a, QIPVerifier 3 (Fin (O.dimV a)) (Fin (O.dimM a))) {c s : α → ℚ}
