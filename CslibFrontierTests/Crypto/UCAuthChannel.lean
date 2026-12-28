@@ -7,8 +7,12 @@ Authors: Karn Seth
 module
 -- upstream: local-only (test)
 
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfDolevStrong
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
@@ -1261,3 +1265,586 @@ example (dom : ℕ → List Bool → Bool) (C : Finset (Fin 2)) (i : Fin 2) (w :
 end ExecCut
 
 end CslibFrontierTests.Crypto.UCAuthChannel
+
+/-! ## `n`-party authenticated GMW over Dolev–Strong broadcast tests (`#1212`) -/
+
+section
+
+namespace CslibFrontierTests.Crypto.UCAuthGMWWordOfDolevStrong
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+  Cslib.Crypto.Protocols.UC.DolevStrong Cslib.Probability Turing.MultiTapeTM
+open scoped NNReal
+
+private def agCap (κ : ℕ) : ℕ := κ + 1
+
+private theorem agCap_polyTime : ComputableInPolyTime agCap encUnary encNat :=
+  ComputableInPolyTime.binary_add' ComputableInPolyTime.unary_to_binary (.const 1)
+
+private theorem agCap_polyBounded : PolynomiallyBounded agCap :=
+  PolynomiallyBounded.id.add (.const 1)
+
+-- Computability witnesses (non-`noncomputable` bindings across the `module` boundary):
+private def agDSSubBack3 := authGMWOfDolevStrongSubBackPort 3
+private def agDSSubNet3 := authGMWOfDolevStrongSubNetPort 3
+private def agDSSubFam3 := authGMWOfDolevStrongSubFamily 3 1 agCap
+private def agDSProto3 := authGMWWordProtocolOfDolevStrong 3 1 agCap
+private def agDSSlotSim3 := authGMWWordSlotSimOfDolevStrong 3 1 agCap
+private def agDSSim3 := authGMWWordSimOfDolevStrong 3 1 agCap
+
+/-- Scaling strict-PPT auxiliary-input sampler emitting `encUnary κ` (bit length `κ`). -/
+private def scalingDraw : Computational.Sampler := fun κ => pure (encUnary κ)
+
+private theorem isPPTOn_scalingDraw : IsPPTOn encUnary encBits scalingDraw :=
+  (ComputableInPolyTime.id' (encIn := encUnary)).encoding_comp.isPPTOn
+
+/-- Interactive strict-PPT environment reading both `κ` and `z`: polls party `i` with
+`AuthGMWInput.queryOpen κ` (in range for `agCap κ = κ + 1`) and XORs `Option.isSome` of the reply
+with `z.headD false`. -/
+private def probeOpenEnv (n : ℕ) (i : Fin n) {Q R : Type} :
+    Environment n (AuthGMWInput n) AuthGMWOutput Q R :=
+  fun κ z => do
+    let out ← queryParty i (.queryOpen κ)
+    pure (out.isSome ^^ z.headD false)
+
+private theorem isPPT_probeOpenEnv (n : ℕ) [NeZero n] (i : Fin n) {Q R : Type}
+    (port : WordPort Q R) :
+    (probeOpenEnv n i).IsPPT (authGMWPartyPort n) port := by
+  let iE := WordInterface.exec (authGMWPartyPort n) port
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hw : ComputableInPolyTime (fun e : EnvParam => e.secParam) encEnvParam encNat := by
+    realize_ppt
+  have hreq : ComputableInPolyTime
+      (fun e : EnvParam => (authGMWPartyPort n).query (i, .queryOpen e.secParam))
+      encEnvParam encBits :=
+    ((ComputableInPolyTime.const (encOut := encFinEnum (Fin n)) i).prod
+      (computable_authGMWInput_queryOpen hw)).encoding_comp
+  have hq := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ()) hreq hlim
+  have _ := (authGMWPartyPort n).replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      ((authGMWPartyPort n).replyDecoder.decode p.2).isSome ^^ p.1.aux.headD false)
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (hq.bind_with
+    (second := fun e u => pure (((authGMWPartyPort n).replyDecoder.decode u).isSome ^^
+      e.aux.headD false)) hfin.isOraclePPTOn).congr fun _ _ o t => by
+    apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+    simp only [probeOpenEnv, queryParty, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+      bind_map_left, iE, WordInterface.exec, WordInterface.sum, WordInterface.net,
+      Sum.map_inl, Sum.elim_inl]
+    rfl
+
+/-- Boundary `n = 0`: slot `0`'s backdoor query type `AuthGMWOfDolevStrongSubBackQ 0 0` is empty,
+so no total `WordPort` exists for it, while slot-`0` and tail reply types match their components. -/
+private example (R : Type) :
+    let e0 : Fin (pairCount 2) := ⟨0, by decide⟩
+    IsEmpty (WordPort (AuthGMWOfDolevStrongSubBackQ 0 0) R) ∧
+      AuthGMWOfDolevStrongSubBackR 0 0 = DSFullNetR 0 (List Bool) ∧
+      AuthGMWOfDolevStrongSubBackR 2 (0 : Fin (pairCount 2 + 1)).succ =
+        Option (MultiHComOutput 2) ∧
+      AuthGMWOfDolevStrongSubBackR 2 e0.succ.succ = HComMulBackR :=
+  ⟨⟨fun p => (multiDSFullNetQEquiv 0 (p.queryDecoder.decode [])).1.sender.elim0⟩, rfl, rfl, rfl⟩
+
+/-- Computable-binding consistency, slot layout, and word-port query/reply round-trips at `n = 1`
+(`pairCount 1 = 0`, slots `0` and `1` only) and `n = 2` (including pairwise slot `2`). -/
+private example :
+    let p1 := authGMWOfDolevStrongRealNetPort 1
+    let p2 := authGMWOfDolevStrongRealNetPort 2
+    let e0 : Fin (pairCount 2) := ⟨0, by decide⟩
+    let q0 : AuthGMWOfDolevStrongSubBackQ 1 0 := .inr (.inr (⟨0, 0⟩, .advanceRound))
+    let r0 : AuthGMWOfDolevStrongSubBackR 1 0 := .inl .ack
+    let q2 : AuthGMWOfDolevStrongSubBackQ 2 e0.succ.succ := .queryMul 0
+    let r2 : AuthGMWOfDolevStrongSubBackR 2 e0.succ.succ := .ack
+    agDSProto3 = composeHetFamily (authGMWHybridWordOfBC 3 agCap) agDSSubFam3 ∧
+      agDSSim3 = compSim (authGMWSimWordOfBC 3 agCap) agDSSlotSim3 ∧
+      agDSSubNet3 0 = (authGMWBCSubPartyPort 3 0).sum (agDSSubBack3 0) ∧
+      p1.queryDecoder.decode (p1.query (.inr (.outer (.step .abort)))) =
+        .inr (.outer (.step .abort)) ∧
+      p1.queryDecoder.decode (p1.query (.inr (.outer (.recv 0 (.openReady 0 2 0))))) =
+        .inr (.outer (.recv 0 (.openReady 0 2 0))) ∧
+      p1.queryDecoder.decode (p1.query (.inr (.sub 0 (.inr q0)))) = .inr (.sub 0 (.inr q0)) ∧
+      p1.replyDecoder.decode (p1.reply (.inr (.inr ⟨0, .inr r0⟩))) = .inr (.inr ⟨0, .inr r0⟩) ∧
+      p1.queryDecoder.decode
+        (p1.query (.inr (.sub (0 : Fin (pairCount 1 + 1)).succ (.inl (0, .queryCommit 0 2))))) =
+        .inr (.sub (0 : Fin (pairCount 1 + 1)).succ (.inl (0, .queryCommit 0 2))) ∧
+      p2.queryDecoder.decode (p2.query (.inr (.sub e0.succ.succ (.inr q2)))) =
+        .inr (.sub e0.succ.succ (.inr q2)) ∧
+      p2.replyDecoder.decode (p2.reply (.inr (.inr ⟨e0.succ.succ, .inr r2⟩))) =
+        .inr (.inr ⟨e0.succ.succ, .inr r2⟩) ∧
+      (∀ κ, (encUnary κ).length = κ) :=
+  ⟨rfl, rfl, rfl, Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    Decoder.decode_enc _ _, fun κ => by simp [encUnary_apply]⟩
+
+/-- Strict-PPT, steadiness, and concrete/asymptotic emulation certificates over an arbitrary control
+port for fixed `(n, t)` with `n ≥ 1` and a polynomially bounded, poly-time computable `cap`. -/
+private theorem ofDS_certs_at (n t : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) (hpoly : PolynomiallyBounded cap)
+    {Q R : Type} (control : WordPort Q R) :
+    let port := authGMWOfDolevStrongRealNetPort n
+    let D := dummyAdversary n (AuthGMWOfDolevStrongRealQ n) (AuthGMWOfDolevStrongRealR n)
+    (authGMWWordProtocolOfDolevStrong n t cap).IsPPT
+        (authGMWPartyPort n) (authGMWOfDolevStrongCompNetPort n) ∧
+      SteadyAdversaryAdmissible (authGMWIdealNetPort n) port
+        (authGMWWordSimOfDolevStrong n t cap) ∧
+      AdversaryRequestCostBounded (authGMWIdealNetPort n) port
+        (authGMWWordSimOfDolevStrong n t cap) ∧
+      (authGMWWordSimOfDolevStrong n t cap).IsPPT (authGMWIdealNetPort n) port ∧
+      (compSim (authGMWWordSimOfDolevStrong n t cap) D).IsPPT (authGMWIdealNetPort n) port ∧
+      Computational.ConcreteEmulates
+        (authGMWOfDolevStrongThresholdRuntimeSource n t control)
+        (authGMWWordRuntimeTarget n control)
+        (authGMWWordProtocolOfDolevStrong n t cap) (fAuthGMWWord n cap).toProtocol
+        (fun _ b => b) (fun κ _ => authGMWWordErr n cap κ) ∧
+      Computational.EmulatesOn (authGMWPartyPort n) control
+        (authGMWOfDolevStrongThresholdSource n t control) (authGMWWordTarget n Q R)
+        (authGMWWordProtocolOfDolevStrong n t cap) (fAuthGMWWord n cap).toProtocol :=
+  let hsteady := steadyAdversaryAdmissible_authGMWWordSimOfDolevStrong n t hcap
+  ⟨authGMWWordProtocolOfDolevStrong_isPPT n t hcap, hsteady, hsteady.requestCostBounded,
+    authGMWWordSimOfDolevStrong_isPPT n t hcap,
+    isPPT_compSim_authGMWWordSimOfDolevStrong n t hcap
+      (authGMWOfDolevStrongThresholdSource_eligible_dummy n t).2,
+    authGMWWordOfDolevStrong_concreteEmulates_of_syncBarrier_of_card_le n t hcap control,
+    authGMWWordOfDolevStrong_emulatesOn_fAuthGMWWord_admissible_of_syncBarrier_of_card_le
+      n t hcap hpoly control⟩
+
+/-- Instantiate certificates across `(n, t) = (1, 0), (2, 0), (2, 1), (3, 1), (3, 2), (4, 2)` and
+zero capacity `fun _ => 0`, plus superpolynomial binary capacity `fun κ => 2 ^ κ` (strict PPT,
+steadiness, `compSim` closure, concrete witness, and concrete emulation without
+`PolynomiallyBounded`). -/
+private example {Q R : Type} (control : WordPort Q R) :=
+  let h0 : ComputableInPolyTime (fun _ : ℕ => 0) encUnary encNat := .const 0
+  let h0p : PolynomiallyBounded (fun _ : ℕ => 0) := .const 0
+  let hpow := ComputableInPolyTime.binary_two_pow
+  let p3 := authGMWOfDolevStrongRealNetPort 3
+  let hD3 := authGMWOfDolevStrongThresholdSource_eligible_dummy 3 1
+  And.intro (ofDS_certs_at 1 0 agCap_polyTime agCap_polyBounded control) <|
+    And.intro (ofDS_certs_at 2 0 agCap_polyTime agCap_polyBounded control) <|
+      And.intro (ofDS_certs_at 2 1 agCap_polyTime agCap_polyBounded control) <|
+        And.intro (ofDS_certs_at 3 1 agCap_polyTime agCap_polyBounded control) <|
+          And.intro (ofDS_certs_at 3 2 agCap_polyTime agCap_polyBounded control) <|
+            And.intro (ofDS_certs_at 4 2 agCap_polyTime agCap_polyBounded control) <|
+              And.intro (ofDS_certs_at 1 0 h0 h0p control) <|
+                And.intro (ofDS_certs_at 3 1 h0 h0p control) <|
+                  And.intro (authGMWWordProtocolOfDolevStrong_isPPT 1 0 hpow) <|
+                    And.intro (authGMWWordProtocolOfDolevStrong_isPPT 3 1 hpow) <|
+                      And.intro (steadyAdversaryAdmissible_authGMWWordSimOfDolevStrong 3 1 hpow) <|
+                        And.intro (authGMWWordSimOfDolevStrong_isPPT 3 1 hpow) <|
+                          And.intro (isPPT_compSim_authGMWWordSimOfDolevStrong 3 1 hpow hD3.2) <|
+                            And.intro
+                              (authGMWWordOfDolevStrong_concreteWitness_of_syncBarrier_of_card_le
+                                3 1 hpow p3 hD3)
+                              (authGMWWordOfDolevStrong_concreteEmulates_of_syncBarrier_of_card_le
+                                3 1 hpow control)
+
+/-- Exact execution equalities (`eq_compose` unconditionally including `|C| > t`, and `eq_ofBC`
+whenever `C.card ≤ t ∨ C = Finset.univ`) across `n = 0, 1, 2, 3, 4` for arbitrary `cap : ℕ → ℕ`
+(including the doubly exponential `fun κ => 2 ^ 2 ^ κ`, with no computability or growth premise). -/
+private example (cap : ℕ → ℕ) (κ : ℕ) (z : List Bool)
+    (Z₀ : Environment 0 (AuthGMWInput 0) AuthGMWOutput
+      (AuthGMWOfDolevStrongRealQ 0) (AuthGMWOfDolevStrongRealR 0))
+    (Z₁ : Environment 1 (AuthGMWInput 1) AuthGMWOutput
+      (AuthGMWOfDolevStrongRealQ 1) (AuthGMWOfDolevStrongRealR 1))
+    (Z₂ : Environment 2 (AuthGMWInput 2) AuthGMWOutput
+      (AuthGMWOfDolevStrongRealQ 2) (AuthGMWOfDolevStrongRealR 2))
+    (Z₃ : Environment 3 (AuthGMWInput 3) AuthGMWOutput
+      (AuthGMWOfDolevStrongRealQ 3) (AuthGMWOfDolevStrongRealR 3))
+    (Z₄ : Environment 4 (AuthGMWInput 4) AuthGMWOutput
+      (AuthGMWOfDolevStrongRealQ 4) (AuthGMWOfDolevStrongRealR 4)) :=
+  let D (n : ℕ) :=
+    dummyAdversary n (AuthGMWOfDolevStrongRealQ n) (AuthGMWOfDolevStrongRealR n)
+  let dexp : ℕ → ℕ := fun k => 2 ^ 2 ^ k
+  And.intro (eval_exec_authGMWWordProtocolOfDolevStrong_eq_compose 0 cap (D 0) ∅ Z₀ κ z) <|
+    And.intro (eval_exec_authGMWWordProtocolOfDolevStrong_eq_compose 0 dexp (D 1) {0} Z₁ κ z) <|
+      And.intro
+        (eval_exec_authGMWWordProtocolOfDolevStrong_eq_compose 1 cap (D 3) {0, 1} Z₃ κ z) <|
+        And.intro
+          (eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 0 cap
+            (C := (∅ : Finset (Fin 0))) (.inl (by decide)) Z₀ κ z) <|
+          And.intro
+            (fun C : Finset (Fin 1) =>
+              eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 0 cap
+                (card_le_pred_or_eq_univ C) Z₁ κ z) <|
+            And.intro
+              (eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 1 dexp
+                (C := ({0} : Finset (Fin 2))) (.inl (by decide)) Z₂ κ z) <|
+              And.intro
+                (eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 1 cap
+                  (C := ({0} : Finset (Fin 3))) (.inl (by decide)) Z₃ κ z) <|
+                And.intro
+                  (eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 1 cap
+                    (C := (Finset.univ : Finset (Fin 3))) (.inr rfl) Z₃ κ z) <|
+                  And.intro
+                    (fun C : Finset (Fin 3) =>
+                      eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 2 cap
+                        (card_le_pred_or_eq_univ C) Z₃ κ z)
+                    (eval_exec_authGMWWordProtocolOfDolevStrong_eq_ofBC 2 cap
+                      (C := ({0, 1} : Finset (Fin 4))) (.inl (by decide)) Z₄ κ z)
+
+/-- Pointwise advantage bounds across `n = 0, 1, 2, 3, 4`, arbitrary `cap : ℕ → ℕ`, and empty,
+singleton, threshold `|C| = t`, dishonest-majority, and full corruption sets, with exact zero at
+`C = ∅` / `C = Finset.univ` (hence all `n ≤ 1`) and explicit bounds strictly in `(0, 1)` at
+`κ = 20` whenever `C` is a proper nonempty subset. -/
+private example {Q R : Type} (cap : ℕ → ℕ) (z : List Bool)
+    (A₀ : ExecAdversary 0 (AuthGMWInput 0) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ 0) (AuthGMWOfDolevStrongCompNetR 0) Q R)
+    (Z₀ : Environment 0 (AuthGMWInput 0) AuthGMWOutput Q R)
+    (A₁ : ExecAdversary 1 (AuthGMWInput 1) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ 1) (AuthGMWOfDolevStrongCompNetR 1) Q R)
+    (Z₁ : Environment 1 (AuthGMWInput 1) AuthGMWOutput Q R)
+    (A₂ : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ 2) (AuthGMWOfDolevStrongCompNetR 2) Q R)
+    (Z₂ : Environment 2 (AuthGMWInput 2) AuthGMWOutput Q R)
+    (A₃ : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ 3) (AuthGMWOfDolevStrongCompNetR 3) Q R)
+    (Z₃ : Environment 3 (AuthGMWInput 3) AuthGMWOutput Q R)
+    (A₄ : ExecAdversary 4 (AuthGMWInput 4) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ 4) (AuthGMWOfDolevStrongCompNetR 4) Q R)
+    (Z₄ : Environment 4 (AuthGMWInput 4) AuthGMWOutput Q R) :
+    advantage (authGMWWordProtocolOfDolevStrong 0 0 cap) (fAuthGMWWord 0 cap).toProtocol A₀
+        (compSim (authGMWWordSimOfDolevStrong 0 0 cap) A₀) ∅ Z₀ 20 z = 0 ∧
+      (∀ C : Finset (Fin 1),
+        advantage (authGMWWordProtocolOfDolevStrong 1 0 cap) (fAuthGMWWord 1 cap).toProtocol A₁
+          (compSim (authGMWWordSimOfDolevStrong 1 0 cap) A₁) C Z₁ 20 z = 0) ∧
+      ((0 : ℝ≥0) < 525 / 2 ^ 21 ∧ (525 : ℝ≥0) / 2 ^ 21 < 1 ∧
+        advantage (authGMWWordProtocolOfDolevStrong 2 1 agCap) (fAuthGMWWord 2 agCap).toProtocol
+          A₂ (compSim (authGMWWordSimOfDolevStrong 2 1 agCap) A₂) {0} Z₂ 20 z ≤ 525 / 2 ^ 21) ∧
+      advantage (authGMWWordProtocolOfDolevStrong 3 1 cap) (fAuthGMWWord 3 cap).toProtocol
+        A₃ (compSim (authGMWWordSimOfDolevStrong 3 1 cap) A₃) ∅ Z₃ 20 z = 0 ∧
+      ((0 : ℝ≥0) < 1050 / 2 ^ 21 ∧ (1050 : ℝ≥0) / 2 ^ 21 < 1 ∧
+        advantage (authGMWWordProtocolOfDolevStrong 3 1 agCap) (fAuthGMWWord 3 agCap).toProtocol
+          A₃ (compSim (authGMWWordSimOfDolevStrong 3 1 agCap) A₃) {0} Z₃ 20 z ≤ 1050 / 2 ^ 21) ∧
+      advantage (authGMWWordProtocolOfDolevStrong 3 2 agCap) (fAuthGMWWord 3 agCap).toProtocol
+        A₃ (compSim (authGMWWordSimOfDolevStrong 3 2 agCap) A₃) {0, 1} Z₃ 20 z ≤ 1050 / 2 ^ 21 ∧
+      advantage (authGMWWordProtocolOfDolevStrong 3 1 (fun k => 2 ^ 2 ^ k))
+        (fAuthGMWWord 3 (fun k => 2 ^ 2 ^ k)).toProtocol
+        A₃ (compSim (authGMWWordSimOfDolevStrong 3 1 (fun k => 2 ^ 2 ^ k)) A₃)
+        Finset.univ Z₃ 20 z = 0 ∧
+      ((0 : ℝ≥0) < 2100 / 2 ^ 21 ∧ (2100 : ℝ≥0) / 2 ^ 21 < 1 ∧
+        advantage (authGMWWordProtocolOfDolevStrong 4 2 agCap) (fAuthGMWWord 4 agCap).toProtocol
+          A₄ (compSim (authGMWWordSimOfDolevStrong 4 2 agCap) A₄) {0, 1} Z₄ 20 z ≤
+            2100 / 2 ^ 21) := by
+  have hzero {n t : ℕ} (c : ℕ → ℕ) (A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ n) (AuthGMWOfDolevStrongCompNetR n) Q R)
+      (Z : Environment n (AuthGMWInput n) AuthGMWOutput Q R) {C : Finset (Fin n)}
+      (hC : C.card ≤ t ∨ C = Finset.univ) (hc : C.card * (n - C.card) = 0) :
+      advantage (authGMWWordProtocolOfDolevStrong n t c) (fAuthGMWWord n c).toProtocol
+        A (compSim (authGMWWordSimOfDolevStrong n t c) A) C Z 20 z = 0 :=
+    nonpos_iff_eq_zero.mp ((advantage_authGMWWordOfDolevStrong_compSim_le t c A hC Z 20 z).trans_eq
+      (by simp [hc]))
+  have h1 : ∀ C : Finset (Fin 1), C.card * (1 - C.card) = 0 := by decide
+  have hc32 : ({0, 1} : Finset (Fin 3)).card = 2 := by decide
+  have hc42 : ({0, 1} : Finset (Fin 4)).card = 2 := by decide
+  refine ⟨hzero cap A₀ Z₀ (.inl (by decide)) (by decide),
+    fun C => hzero cap A₁ Z₁ (card_le_pred_or_eq_univ C) (h1 C),
+    ⟨by norm_num, by norm_num,
+      (advantage_authGMWWordOfDolevStrong_compSim_le 1 agCap A₂ (.inl (by decide)) Z₂ 20 z).trans_eq
+        (by norm_num [agCap, inv_pow, div_eq_mul_inv])⟩,
+    hzero cap A₃ Z₃ (.inl (by decide)) (by decide),
+    ⟨by norm_num, by norm_num,
+      (advantage_authGMWWordOfDolevStrong_compSim_le 1 agCap A₃ (.inl (by decide)) Z₃ 20 z).trans_eq
+        (by norm_num [agCap, inv_pow, div_eq_mul_inv])⟩,
+    (advantage_authGMWWordOfDolevStrong_compSim_le 2 agCap A₃ (.inl (by decide)) Z₃ 20 z).trans_eq
+      (by
+        simp only [hc32, agCap, inv_pow, div_eq_mul_inv]
+        norm_num),
+    hzero (fun k => 2 ^ 2 ^ k) A₃ Z₃ (.inr rfl) (by decide),
+    ⟨by norm_num, by norm_num,
+      (advantage_authGMWWordOfDolevStrong_compSim_le 2 agCap A₄ (.inl (by decide)) Z₄ 20 z).trans_eq
+        (by
+          simp only [hc42, agCap, inv_pow, div_eq_mul_inv]
+          norm_num)⟩⟩
+
+/-- Shared non-vacuity closeout for `authGMWWordProtocolOfDolevStrong n t agCap` with the
+`(κ, z)`-reading interactive environment `probeOpenEnv n i` and scaling sampler `scalingDraw`:
+checks source and target eligibility/testing, `authGMWWordErr n agCap 20 < 1`, `Negligible`
+advantage from both the dummy and general witnesses, and a polynomial `RuntimeBudget` schedule. -/
+private theorem ofDS_closeout (n t : ℕ) [NeZero n] (i : Fin n) (C : Finset (Fin n))
+    (hC : C.card ≤ t ∨ C = Finset.univ) (hlt : authGMWWordErr n agCap 20 < 1) :
+    let port := authGMWOfDolevStrongRealNetPort n
+    let D := dummyAdversary n (AuthGMWOfDolevStrongRealQ n) (AuthGMWOfDolevStrongRealR n)
+    let SD := authGMWWordSimOfDolevStrong n t agCap
+    let Z : Environment n (AuthGMWInput n) AuthGMWOutput
+        (AuthGMWOfDolevStrongRealQ n) (AuthGMWOfDolevStrongRealR n) := probeOpenEnv n i
+    (authGMWOfDolevStrongThresholdSource n t port).Eligible port D ∧
+      (authGMWOfDolevStrongThresholdSource n t port).Tests (authGMWPartyPort n) port D C Z ∧
+      (authGMWWordTarget n _ _).Tests (authGMWPartyPort n) port SD C Z ∧
+      authGMWWordErr n agCap 20 < 1 ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfDolevStrong n t agCap) D C Z)
+          scalingDraw κ)
+        (Computational.sampled (exec (fAuthGMWWord n agCap).toProtocol SD C Z) scalingDraw κ)) ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfDolevStrong n t agCap) D C Z)
+          scalingDraw κ)
+        (Computational.sampled (exec (fAuthGMWWord n agCap).toProtocol (compSim SD D) C Z)
+          scalingDraw κ)) ∧
+      ∃ budget : ℕ → Computational.RuntimeBudget,
+        Computational.RuntimeBudget.IsPolynomial budget ∧
+        (∀ κ, (authGMWOfDolevStrongThresholdRuntimeSource n t port).tester
+          κ (budget κ) D C Z scalingDraw) ∧
+        (∀ κ, (authGMWWordRuntimeTarget n port).tester
+          κ (budget κ) (compSim SD D) C Z scalingDraw) ∧
+        Game.advantage
+          (Computational.sampled (exec (authGMWWordProtocolOfDolevStrong n t agCap) D C Z)
+            scalingDraw 20)
+          (Computational.sampled (exec (fAuthGMWWord n agCap).toProtocol (compSim SD D) C Z)
+            scalingDraw 20) ≤ authGMWWordErr n agCap 20 := by
+  intro port D SD Z
+  have hD := authGMWOfDolevStrongThresholdSource_eligible_dummy n t
+  have hZ := isPPT_probeOpenEnv n i port
+  obtain ⟨budget, hbudget, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule hZ isPPTOn_scalingDraw (fun _ => 0) (.const 0)
+  have hcw := authGMWWordOfDolevStrong_concreteWitness_of_syncBarrier_of_card_le
+    n t agCap_polyTime port hD
+  have hdw := authGMWWordOfDolevStrongDummyWitness_of_syncBarrier_of_card_le
+    n t agCap_polyTime agCap_polyBounded
+  have hgw := authGMWWordOfDolevStrongWitness_of_syncBarrier_of_card_le
+    n t agCap_polyTime agCap_polyBounded port hD
+  have htest : ∀ κ, (authGMWOfDolevStrongThresholdRuntimeSource n t port).tester
+      κ (budget κ) D C Z scalingDraw := fun κ => ⟨hC, Nat.zero_le _, hrun κ⟩
+  exact ⟨hD, ⟨hZ, hC⟩, hdw.carry C Z ⟨hZ, hC⟩, hlt,
+    hdw.close C Z ⟨hZ, hC⟩ scalingDraw isPPTOn_scalingDraw,
+    hgw.close C Z ⟨hZ, hC⟩ scalingDraw isPPTOn_scalingDraw,
+    budget, hbudget, htest, fun κ => hcw.carry κ (budget κ) C Z scalingDraw (htest κ),
+    hcw.bound 20 (budget 20) C Z scalingDraw (htest 20)⟩
+
+/-- Positive closeout across `n = 1, 2, 3, 4` for `C = ∅`, singleton, `|C| = t`, `Finset.univ`,
+every `C : Finset (Fin 1)` at `t = 0` (exact zero global error), and every `C : Finset (Fin 3)` at
+dishonest-majority threshold `t = n - 1 = 2` (with strictly positive global error for `n ≥ 2`). -/
+private example :=
+  let e1z : authGMWWordErr 1 agCap 20 = 0 := by norm_num [authGMWWordErr, agCap]
+  let e1l : authGMWWordErr 1 agCap 20 < 1 := by norm_num [authGMWWordErr, agCap]
+  let e2p : 0 < authGMWWordErr 2 agCap 20 := by norm_num [authGMWWordErr, agCap]
+  let e2l : authGMWWordErr 2 agCap 20 < 1 := by norm_num [authGMWWordErr, agCap]
+  let e3p : 0 < authGMWWordErr 3 agCap 20 := by norm_num [authGMWWordErr, agCap]
+  let e3l : authGMWWordErr 3 agCap 20 < 1 := by norm_num [authGMWWordErr, agCap]
+  let e4p : 0 < authGMWWordErr 4 agCap 20 := by norm_num [authGMWWordErr, agCap]
+  let e4l : authGMWWordErr 4 agCap 20 < 1 := by norm_num [authGMWWordErr, agCap]
+  And.intro e1z <| And.intro e2p <| And.intro e3p <| And.intro e4p <|
+    And.intro (fun C : Finset (Fin 1) =>
+      ofDS_closeout 1 0 0 C (card_le_pred_or_eq_univ C) e1l) <|
+      And.intro (ofDS_closeout 2 1 1 ∅ (.inl (by decide)) e2l) <|
+        And.intro (ofDS_closeout 2 1 1 {0} (.inl (by decide)) e2l) <|
+          And.intro (ofDS_closeout 3 1 1 ∅ (.inl (by decide)) e3l) <|
+            And.intro (ofDS_closeout 3 1 1 {0} (.inl (by decide)) e3l) <|
+              And.intro (ofDS_closeout 3 1 1 Finset.univ (.inr rfl) e3l) <|
+                And.intro (fun C : Finset (Fin 3) =>
+                  ofDS_closeout 3 2 2 C (card_le_pred_or_eq_univ C) e3l) <|
+                  And.intro (ofDS_closeout 4 2 2 ∅ (.inl (by decide)) e4l) <|
+                    And.intro (ofDS_closeout 4 2 2 {0} (.inl (by decide)) e4l)
+                      (ofDS_closeout 4 2 2 {0, 1} (.inl (by decide)) e4l)
+
+/-- Non-dummy `SteadyAdversaryAdmissible` adversary witness over a distinct `List Bool` control
+port, reusing `UCAuthChannel.doubleAdv` at `n = 2, t = 1, C = {0}` (nonzero statistical error). -/
+private example :
+    let ctrl := UCAuthChannel.bitsPort
+    let A : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput
+        (AuthGMWOfDolevStrongCompNetQ 2) (AuthGMWOfDolevStrongCompNetR 2)
+        (List Bool) (List Bool) :=
+      UCAuthChannel.doubleAdv (AuthGMWOfDolevStrongRealQ 2) (AuthGMWOfDolevStrongRealR 2)
+    let Z : Environment 2 (AuthGMWInput 2) AuthGMWOutput (List Bool) (List Bool) :=
+      probeOpenEnv 2 1
+    (authGMWOfDolevStrongThresholdSource 2 1 ctrl).Eligible ctrl A ∧
+      (compSim (authGMWWordSimOfDolevStrong 2 1 agCap) A).IsPPT (authGMWIdealNetPort 2) ctrl ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfDolevStrong 2 1 agCap) A {0} Z)
+          scalingDraw κ)
+        (Computational.sampled (exec (fAuthGMWWord 2 agCap).toProtocol
+          (compSim (authGMWWordSimOfDolevStrong 2 1 agCap) A) {0} Z) scalingDraw κ)) := by
+  intro ctrl A Z
+  have hA : (authGMWOfDolevStrongThresholdSource 2 1 ctrl).Eligible ctrl A :=
+    ⟨UCAuthChannel.doubleAdv_isPPT (authGMWOfDolevStrongRealNetPort 2),
+      UCAuthChannel.doubleAdv_steady (authGMWOfDolevStrongRealNetPort 2)⟩
+  exact ⟨hA, isPPT_compSim_authGMWWordSimOfDolevStrong 2 1 agCap_polyTime hA.2,
+    (authGMWWordOfDolevStrongWitness_of_syncBarrier_of_card_le 2 1 agCap_polyTime
+      agCap_polyBounded ctrl hA).close {0} Z
+        ⟨isPPT_probeOpenEnv 2 1 ctrl, .inl (by decide)⟩ scalingDraw isPPTOn_scalingDraw⟩
+
+/-- Broken protocol replying `some (.opened true)` to `.queryOpen w` whenever `w = slot κ`, without
+any wire definition or opening. -/
+private def forgeAuthGMW (n : ℕ) (slot : ℕ → ℕ) :
+    Protocol n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfDolevStrongCompNetQ n) (AuthGMWOfDolevStrongCompNetR n) :=
+  fun κ _ =>
+    { State := Unit
+      init := pure ()
+      handle
+        | .inl (_, .queryOpen w) =>
+            pure (if w = slot κ then some (.opened true) else none)
+        | .inl _ => pure none
+        | .inr _ => pure (.inl .ack) }
+
+private theorem eval_probeOpenEnv_forge (n : ℕ) (C : Finset (Fin n)) {i : Fin n} (hi : i ∉ C)
+    (slot : ℕ → ℕ) (κ : ℕ) (z : List Bool) :
+    (exec (forgeAuthGMW n slot) (dummyAdversary n _ _) C (probeOpenEnv n i) κ z).eval =
+      PMF.pure (decide (κ = slot κ) ^^ z.headD false) := by
+  let MF := corruptRouter C (forgeAuthGMW n slot κ C)
+  let u₀ : MF.State := ()
+  have hs : (MF.handle (.inl (i, .queryOpen κ))).run u₀ =
+      pure (if κ = slot κ then some (.opened true) else none, u₀) :=
+    congrFun (congrArg StateT.run
+      (corruptRouter_handle_inl_of_notMem C (forgeAuthGMW n slot κ C) hi (.queryOpen κ))) ()
+  rw [exec_dummyAdversary]
+  change (MF.run (probeOpenEnv n i κ z)).eval = _
+  rw [Machine.eval_run_eq_bind_closeEval,
+    show MF.init.eval = PMF.pure u₀ from ProbComp.eval_pure _, PMF.pure_bind]
+  dsimp only [probeOpenEnv, queryParty]
+  rw [Machine.runFrom_bind, Machine.runFrom_query, hs, pure_bind, Machine.runFrom_pure,
+    Machine.closeEval_pure, PMF.pure_map]
+  by_cases h : κ = slot κ
+  · rw [ite_eq_left h, decide_eq_true h]
+    rfl
+  · rw [ite_eq_right h, decide_eq_false h]
+    rfl
+
+private theorem eval_probeOpenEnv_ideal (n : ℕ) (C : Finset (Fin n)) {i : Fin n} (hi : i ∉ C)
+    (S : ExecAdversary n (AuthGMWInput n) AuthGMWOutput (AuthGMWBackQ n) (AuthGMWBackR n)
+      (AuthGMWOfDolevStrongRealQ n) (AuthGMWOfDolevStrongRealR n))
+    (κ : ℕ) (z : List Bool) :
+    (exec (fAuthGMWWord n agCap).toProtocol S C (probeOpenEnv n i) κ z).eval =
+      PMF.pure (z.headD false) := by
+  rw [eval_exec_fAuthGMWWord_eq]
+  let MI := execMachine (fAuthGMW n agCap).toProtocol S κ C
+  let s₀ : AuthGMWState n := { cap := agCap κ, canAbort := decide C.Nonempty }
+  let mk (sA : (S κ C).State) : MI.State := (sA, s₀)
+  have hinit : MI.init.eval = (S κ C).init.eval.map mk := by
+    change ((S κ C).init >>= fun sA => pure (sA, s₀)).eval = _
+    rw [ProbComp.eval_bind]
+    simp only [ProbComp.eval_pure]
+    rfl
+  change (MI.run (probeOpenEnv n i κ z)).eval = _
+  rw [Machine.eval_run_eq_bind_closeEval, hinit, PMF.bind_map]
+  refine Eq.trans (congrArg (PMF.bind (S κ C).init.eval) (funext fun sA => ?_))
+    (PMF.bind_const _ _)
+  have hnone : s₀.onInput i (.queryOpen κ) = (none, s₀) := by
+    simp [s₀, AuthGMWState.onInput]
+  have hs : (MI.handle (.inl (i, .queryOpen κ))).run (mk sA) = pure (none, mk sA) := by
+    refine (execMachine_handle_inl_of_notMem (fAuthGMW n agCap).toProtocol S κ C hi
+      (.queryOpen κ) (mk sA)).trans ?_
+    change (fun p : Option AuthGMWOutput × AuthGMWState n => (p.1, (sA, p.2))) <$>
+      ProbOracleComp.sample (pure (s₀.onInput i (.queryOpen κ))) = _
+    rw [hnone, ProbOracleComp.sample_pure, map_pure]
+    rfl
+  dsimp only [Function.comp_apply, probeOpenEnv, queryParty]
+  rw [Machine.runFrom_bind, Machine.runFrom_query, hs, pure_bind, Machine.runFrom_pure,
+    Machine.closeEval_pure, PMF.pure_map]
+  simp
+
+private theorem sampled_advantage_forge_eq_one
+    (S : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBackQ 3) (AuthGMWBackR 3)
+      (AuthGMWOfDolevStrongRealQ 3) (AuthGMWOfDolevStrongRealR 3)) (κ : ℕ) :
+    Game.advantage
+      (Computational.sampled
+        (exec (forgeAuthGMW 3 id) (dummyAdversary 3 _ _) {0} (probeOpenEnv 3 1)) scalingDraw κ)
+      (Computational.sampled
+        (exec (fAuthGMWWord 3 agCap).toProtocol S {0} (probeOpenEnv 3 1)) scalingDraw κ) = 1 := by
+  have h1 : (1 : Fin 3) ∉ ({0} : Finset (Fin 3)) := by decide
+  simp only [Computational.sampled, scalingDraw, ProbComp.eval_pure, PMF.pure_bind,
+    eval_probeOpenEnv_forge 3 {0} h1 id, eval_probeOpenEnv_ideal 3 {0} h1 S,
+    id_eq, decide_true, Bool.true_xor]
+  cases (encUnary κ).headD false <;> simp [Game.advantage, Game.succProbability]
+
+/-- Refuted `Computational.EmulatesOn` and `Computational.ConcreteEmulates` witnesses: a single
+honest `queryOpen κ` call at `n = 3, t = 1, C = {0}` distinguishes `forgeAuthGMW 3 id` from
+`(fAuthGMWWord 3 agCap).toProtocol` with advantage `1` against every simulator `S`. -/
+private example :
+    let port := authGMWOfDolevStrongRealNetPort 3
+    ¬ Computational.EmulatesOn (authGMWPartyPort 3) port
+        (authGMWOfDolevStrongThresholdSource 3 1 port) (authGMWWordTarget 3 _ _)
+        (forgeAuthGMW 3 id) (fAuthGMWWord 3 agCap).toProtocol ∧
+      ¬ Computational.ConcreteEmulates
+        (authGMWOfDolevStrongThresholdRuntimeSource 3 1 port) (authGMWWordRuntimeTarget 3 port)
+        (forgeAuthGMW 3 id) (fAuthGMWWord 3 agCap).toProtocol (fun _ r => r)
+        (fun κ _ => authGMWWordErr 3 agCap κ) := by
+  intro port
+  have hD := authGMWOfDolevStrongThresholdSource_eligible_dummy 3 1
+  have hZ := isPPT_probeOpenEnv 3 1 port
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · obtain ⟨S, w⟩ := h _ hD
+    have hneg := w.close {0} (probeOpenEnv 3 1) ⟨hZ, .inl (by decide)⟩
+      scalingDraw isPPTOn_scalingDraw
+    exact not_negligible_const one_ne_zero (negligible_of_le hneg fun κ =>
+      (sampled_advantage_forge_eq_one S κ).ge)
+  · obtain ⟨S, w⟩ := h _ hD
+    obtain ⟨budget, _, _, hrun⟩ :=
+      Computational.exists_polyRuntimeSchedule hZ isPPTOn_scalingDraw (fun _ => 0) (.const 0)
+    have hle := w.bound 20 (budget 20) {0} (probeOpenEnv 3 1) scalingDraw
+      ⟨.inl (by decide), Nat.zero_le _, hrun 20⟩
+    rw [sampled_advantage_forge_eq_one S 20] at hle
+    exact not_lt_of_ge hle (by norm_num [authGMWWordErr, agCap])
+
+/-- Genuine `(κ, z)`-sensitivity of `probeOpenEnv` (including exact real-protocol evaluation at
+`C = ∅`), threshold-`t` rejections at `(3, 1)` and `(2, 0)`, zero-state `RuntimeBudget` rejections,
+and non-negligibility of `authGMWWordErr 3 (fun κ => 2 ^ κ)` (at least `15` for every `κ`, while
+`authGMWWordErr 1 (fun κ => 2 ^ κ) κ = 0`), showing why `PolynomiallyBounded cap` is required to
+deduce negligibility from `authGMWWordErr`. -/
+private example (b : Computational.RuntimeBudget) :
+    let p3 := authGMWOfDolevStrongRealNetPort 3
+    let p2 := authGMWOfDolevStrongRealNetPort 2
+    let D3 := dummyAdversary 3 (AuthGMWOfDolevStrongRealQ 3) (AuthGMWOfDolevStrongRealR 3)
+    let D2 := dummyAdversary 2 (AuthGMWOfDolevStrongRealQ 2) (AuthGMWOfDolevStrongRealR 2)
+    (exec (forgeAuthGMW 3 fun _ => 0) D3 {0} (probeOpenEnv 3 1) 0 []).eval = PMF.pure true ∧
+      (exec (forgeAuthGMW 3 fun _ => 0) D3 {0} (probeOpenEnv 3 1) 1 []).eval = PMF.pure false ∧
+      (exec (fAuthGMWWord 3 agCap).toProtocol agDSSim3 {0} (probeOpenEnv 3 1) 0 [false]).eval =
+        PMF.pure false ∧
+      (exec (fAuthGMWWord 3 agCap).toProtocol agDSSim3 {0} (probeOpenEnv 3 1) 0 [true]).eval =
+        PMF.pure true ∧
+      (exec agDSProto3 D3 ∅ (probeOpenEnv 3 0) 0 [false]).eval = PMF.pure false ∧
+      (exec agDSProto3 D3 ∅ (probeOpenEnv 3 0) 0 [true]).eval = PMF.pure true ∧
+      ¬ (authGMWOfDolevStrongThresholdSource 3 1 p3).Tests (authGMWPartyPort 3) p3
+        D3 {0, 1} (probeOpenEnv 3 2) ∧
+      ¬ (authGMWOfDolevStrongThresholdRuntimeSource 3 1 p3).tester 20 b
+        D3 {0, 1} (probeOpenEnv 3 2) scalingDraw ∧
+      ¬ (authGMWOfDolevStrongThresholdSource 2 0 p2).Tests (authGMWPartyPort 2) p2
+        D2 {0} (probeOpenEnv 2 1) ∧
+      ¬ (authGMWOfDolevStrongThresholdRuntimeSource 3 1 p3).tester 0
+        ⟨{ tapes := 1, states := 0, steps := 1 }, { tapes := 1, states := 1, steps := 1 }, 0, 0⟩
+        D3 {0} (probeOpenEnv 3 1) scalingDraw ∧
+      ¬ (authGMWOfDolevStrongThresholdRuntimeSource 3 1 p3).tester 0
+        ⟨{ tapes := 1, states := 1, steps := 1 }, { tapes := 1, states := 0, steps := 1 }, 0, 0⟩
+        D3 {0} (probeOpenEnv 3 1) scalingDraw ∧
+      (∀ κ, authGMWWordErr 1 (fun k => 2 ^ k) κ = 0) ∧
+      ¬ Negligible (authGMWWordErr 3 (fun k => 2 ^ k)) := by
+  intro p3 p2 D3 D2
+  have h1 : (1 : Fin 3) ∉ ({0} : Finset (Fin 3)) := by decide
+  have hreal (z : List Bool) :
+      (exec agDSProto3 D3 ∅ (probeOpenEnv 3 0) 0 z).eval = PMF.pure (z.headD false) := by
+    have h0 : advantage agDSProto3 (fAuthGMWWord 3 agCap).toProtocol D3
+        (compSim agDSSim3 D3) ∅ (probeOpenEnv 3 0) 0 z = 0 :=
+      nonpos_iff_eq_zero.mp ((advantage_authGMWWordOfDolevStrong_compSim_le 1 agCap D3
+        (.inl (by decide)) (probeOpenEnv 3 0) 0 z).trans_eq (by simp))
+    exact (Game.advantage_eq_zero_iff.mp h0).trans
+      (eval_probeOpenEnv_ideal 3 ∅ (by decide) (compSim agDSSim3 D3) 0 z)
+  have hbad3 : ¬ (({0, 1} : Finset (Fin 3)).card ≤ 1 ∨
+      ({0, 1} : Finset (Fin 3)) = Finset.univ) := by decide
+  have hbad2 : ¬ (({0} : Finset (Fin 2)).card ≤ 0 ∨
+      ({0} : Finset (Fin 2)) = Finset.univ) := by decide
+  refine ⟨(eval_probeOpenEnv_forge 3 {0} h1 (fun _ => 0) 0 []).trans (by simp),
+    (eval_probeOpenEnv_forge 3 {0} h1 (fun _ => 0) 1 []).trans (by simp),
+    by simpa using eval_probeOpenEnv_ideal 3 {0} h1 agDSSim3 0 [false],
+    by simpa using eval_probeOpenEnv_ideal 3 {0} h1 agDSSim3 0 [true],
+    hreal [false], hreal [true],
+    fun h => hbad3 h.2, fun h => hbad3 h.1, fun h => hbad2 h.2,
+    fun ⟨_, _, hr, _⟩ => Computational.not_withinEnvControlTime_zero_states hr,
+    fun ⟨_, _, _, hs, _⟩ => Computational.not_withinSamplerControlTime_zero_states hs,
+    fun κ => by simp [authGMWWordErr], fun hneg => ?_⟩
+  refine not_negligible_const (c := 15) (by norm_num) (negligible_of_le hneg fun κ => ?_)
+  have hpow : (2 : ℝ≥0) ^ κ * (2 : ℝ≥0)⁻¹ ^ (κ + 1) = (2 : ℝ≥0)⁻¹ := by
+    rw [pow_succ, ← mul_assoc, ← mul_pow]
+    norm_num
+  have hκ : (30 : ℝ≥0) ≤ ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) := by
+    exact_mod_cast (by omega : 30 ≤ 3 * (3 - 1) * (κ + 5))
+  calc (15 : ℝ≥0) = 30 * (2 : ℝ≥0)⁻¹ := by norm_num
+    _ ≤ ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) * ((2 : ℝ≥0) ^ κ * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) := by
+      rw [hpow]
+      exact mul_le_mul_of_nonneg_right hκ zero_le
+    _ = authGMWWordErr 3 (fun k => 2 ^ k) κ := by
+      dsimp only [authGMWWordErr]
+      push_cast
+      ring
+
+end CslibFrontierTests.Crypto.UCAuthGMWWordOfDolevStrong
+
+end
