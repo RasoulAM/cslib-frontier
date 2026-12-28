@@ -82,6 +82,8 @@ approximate arithmetic [CheonKimKimSong2017], and IND-CPA^D security for approxi
   additive/replicated threshold CKKS approximate decryption via `CKKS.decrypt`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecrypt` (interface lemma `ckksShamirDecrypt_eq`):
   1-round Shamir threshold CKKS approximate decryption absorbing `(n!) ^ 2` into `Δ`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.CKKSMeta`: public `ℓ_∞` message and error budget metadata
+  shared across threshold CKKS `IND-CPA^D` modules.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdDecPMF`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ckksThresholdIdealDecPMF`: real and plaintext-only ideal `n`-party
   flooded threshold CKKS decryption distributions returning `(out, (e_sm i)_{i ∈ C})`.
@@ -104,6 +106,8 @@ approximate arithmetic [CheonKimKimSong2017], and IND-CPA^D security for approxi
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_ckksThresholdFreshScheme_le`: paired
   approximate correctness and `IND-CPA^D` statistical-simulation step for
   `ckksThresholdFreshScheme`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.decide_closer_eq`: nearest-candidate integer decision helper
+  reused across threshold CKKS full-coalition and qualified-coalition distinguisher proofs.
 
 ## References
 
@@ -325,6 +329,20 @@ theorem ckks_shamir_decrypt_approx_error_le {d q k n B_e B_sm : ℕ} [Fact q.Pri
   exact hlag.trans hnum
 
 /-! ### 2. Single-Honest-Party Additive Flooding and IND-CPA^D Security (`C ⊂ Fin n`) -/
+
+/-- Public `ℓ_∞` message and error budget metadata shared across threshold CKKS `IND-CPA^D`
+modules. -/
+structure CKKSMeta where
+  /-- Coefficientwise `ℓ_∞` bound on the integer plaintext polynomial. -/
+  msgBd : ℕ
+  /-- Coefficientwise `ℓ_∞` bound on the integer phase error polynomial. -/
+  errBd : ℕ
+
+instance : DecidableEq CKKSMeta := fun a b =>
+  decidable_of_iff (a.msgBd = b.msgBd ∧ a.errBd = b.errBd) <| by
+    cases a
+    cases b
+    simp only [CKKSMeta.mk.injEq]
 
 /-- Real `n`-party additive threshold CKKS flooded decryption distribution for corrupt coalition
 `C`: draws independent uniform smudging polynomials `e_sm : Fin n → Negacyclic ℤ d` from
@@ -612,6 +630,32 @@ private example :
   refine (ckks_decrypt_approx_error_of_sum (B_e := 1) (B_sm := 2) (by decide) (by norm_num)
     {0, 1} s s_share hs ct m e e_sm target (CKKS.phase_encrypt _ _ _ _) hm he hsm hnw j).trans_lt
     (by norm_num [show ({0, 1} : Finset (Fin 3)).card = 2 by decide])
+
+/-- Given two candidate integers `x₀, x₁` separated by strictly more than `2 * B` and an integer
+error `e` with `|e| ≤ B`, `x + e` (for `x ∈ {x₀, x₁}`) is strictly closer to `x₁` than to `x₀` if
+and only if `x = x₁`. -/
+theorem decide_closer_eq {B x₀ x₁ x e : ℤ} (hsep : 2 * B < |x₁ - x₀|)
+    (he : |e| ≤ B) (hx : x = x₀ ∨ x = x₁) :
+    decide (|(x + e) - x₁| < |(x + e) - x₀|) = decide (x = x₁) := by
+  have hne : x₀ ≠ x₁ := fun h => by
+    simp only [h, sub_self, abs_zero] at hsep
+    linarith [abs_nonneg e]
+  have h0 : |x₁ - x₀| - |e| ≤ |x₀ + e - x₁| := by
+    have := abs_sub e (x₀ + e - x₁)
+    rw [show e - (x₀ + e - x₁) = x₁ - x₀ by ring] at this
+    linarith
+  have h1 : |x₁ - x₀| - |e| ≤ |x₁ + e - x₀| := by
+    have := abs_sub (x₁ + e - x₀) e
+    rw [show x₁ + e - x₀ - e = x₁ - x₀ by ring] at this
+    linarith
+  rcases hx with hx | hx
+  · rw [hx]
+    simp only [hne, decide_false, show |x₀ + e - x₀| = |e| by ring_nf, decide_eq_false_iff_not,
+      not_lt]
+    linarith
+  · rw [hx]
+    simp only [decide_true, show |x₁ + e - x₁| = |e| by ring_nf, decide_eq_true_eq]
+    linarith
 
 -- Witness 1b (joint-satisfiability instantiation): non-collapsed `d = 4, n = 3, k = 1, S = {0, 1}`,
 -- prime `q = 65537`, nonzero non-constant `s`, `m`, `e`, `e_sm`, and `Δ = 1000`, instantiating
