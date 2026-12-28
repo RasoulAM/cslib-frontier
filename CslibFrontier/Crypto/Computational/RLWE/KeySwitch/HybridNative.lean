@@ -46,7 +46,9 @@ directly:
    `rnsHybridKeySwitchResidues`, `rnsHybridRelinResidues`, `rnsHybridAutomorphKeySwitchResidues`):
    realizes `rnsDigitDecomp`, `rnsHybridKeySwitch`, `rnsHybridRelin`, and
    `rnsHybridAutomorphKeySwitch` with binary `qs`, `t`, `P`, `g` (reducing `g` modulo `2 * d`), and
-   unary degree `d` only, guarding `Nat.Coprime t P` on `d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t →`.
+   unary degree `d` only, failing closed to `(List.replicate d 0, List.replicate d 0)` when
+   `Nat.gcd t qs.prod ≠ 1`, and guarding `Nat.Coprime t P` on
+   `d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q →`.
 
 ## Scope
 
@@ -259,25 +261,32 @@ integer CRT limb modulo target modulus `M`. -/
       (valMinAbsResidue q (res * inv % q) % (M : ℤ)).toNat
 
 /-- Native RNS-CRT digit-decomposed special-modulus (`qs.prod * P`) hybrid key-switching with
-binary `qs`, `t`, `P` and unary degree `d`. -/
+binary `qs`, `t`, `P` and unary degree `d`, failing closed to `(List.replicate d 0,
+List.replicate d 0)` when `Nat.gcd t qs.prod ≠ 1`. -/
 @[expose] def rnsHybridKeySwitchResidues (d t P : ℕ) (qs : List ℕ)
     (ksk : List (List ℕ × List ℕ)) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
   let Q := qs.prod
-  hybridKeySwitchWithResidues d t P Q (rnsDigitDecompResidues d (Q * P) qs ct.1) ksk ct
+  if Nat.gcd t Q = 1 then
+    hybridKeySwitchWithResidues d t P Q (rnsDigitDecompResidues d (Q * P) qs ct.1) ksk ct
+  else (List.replicate d 0, List.replicate d 0)
 
 /-- Native RNS-CRT hybrid relinearization of a quadratic ciphertext `(c0, c1, c2)` over
-`qs.prod`. -/
+`qs.prod`, failing closed to `(List.replicate d 0, List.replicate d 0)` when
+`Nat.gcd t qs.prod ≠ 1`. -/
 @[expose] def rnsHybridRelinResidues (d t P : ℕ) (qs : List ℕ)
     (rlk : List (List ℕ × List ℕ)) (qct : List ℕ × List ℕ × List ℕ) : List ℕ × List ℕ :=
   let Q := qs.prod
-  let (c0, c1, c2) := qct
-  let negC1 := subResidues Q (List.replicate d 0) (padResidues d Q c1)
-  let negC2 := subResidues Q (List.replicate d 0) (padResidues d Q c2)
-  ctAddResidues Q (negC1, List.replicate d 0)
-    (rnsHybridKeySwitchResidues d t P qs rlk (negC2, padResidues d Q c0))
+  if Nat.gcd t Q = 1 then
+    let (c0, c1, c2) := qct
+    let negC1 := subResidues Q (List.replicate d 0) (padResidues d Q c1)
+    let negC2 := subResidues Q (List.replicate d 0) (padResidues d Q c2)
+    ctAddResidues Q (negC1, List.replicate d 0)
+      (rnsHybridKeySwitchResidues d t P qs rlk (negC2, padResidues d Q c0))
+  else (List.replicate d 0, List.replicate d 0)
 
 /-- Native RNS-CRT hybrid Galois substitution `τ_g` followed by hybrid key-switching, reducing `g`
-modulo `2 * d` (using `1` when `d = 0`) so `g` stays binary (`encNat`). -/
+modulo `2 * d` (using `1` when `d = 0`) so `g` stays binary (`encNat`), and inheriting the
+`Nat.gcd t qs.prod ≠ 1` fail-closed guard from `rnsHybridKeySwitchResidues`. -/
 @[expose] def rnsHybridAutomorphKeySwitchResidues (d t P g : ℕ) (qs : List ℕ)
     (autk : List (List ℕ × List ℕ)) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
   let Q := qs.prod
@@ -704,9 +713,10 @@ theorem rnsDigitDecompResidues_eq {k d M : ℕ} [NeZero M] (B : RNSBasis k)
     Int.coe_castRingHom, coeffs_rnsDigitDecomp, rnsCoeffCentered]
 
 /-- `rnsHybridKeySwitchResidues` agrees with `rnsHybridKeySwitch` on canonical residue lists,
-guarding `Nat.Coprime t P` on `d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t →`. -/
+including the `¬ Nat.Coprime t B.Q` fail-closed `0` branch, and guarding `Nat.Coprime t P` on
+`d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q →`. -/
 theorem rnsHybridKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k)
-    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t → Nat.Coprime t P)
+    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t P)
     (ksk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) :
     rnsHybridKeySwitchResidues d t P (List.ofFn B.q) (kskResidues ksk) (ctResidues ct) =
       ctResidues (rnsHybridKeySwitch B t P ksk ct) := by
@@ -714,28 +724,35 @@ theorem rnsHybridKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k)
   have hprod : (List.ofFn B.q).prod = B.Q := by
     rw [List.prod_ofFn]
     rfl
-  have hcop' : d ≠ 0 → B.Q ≠ 1 → P ≠ 0 → ¬ B.Q * P ∣ t → Nat.Coprime t P := fun hd hQ1 hP ht =>
-    hcop_t hd (fun hk0 => by
-      subst hk0
-      exact hQ1 rfl) hP ht
-  by_cases hP : P = 0
-  · subst hP
-    simp only [rnsHybridKeySwitchResidues, hprod, hybridKeySwitchWithResidues, ↓reduceIte,
-      ctResidues, padResidues_polyResidues, rnsHybridKeySwitch, hybridKeySwitchWith, modDownPoly,
-      bgvRNSModDownPolyInt, bgvRNSModDownInt, Nat.cast_zero, Int.ediv_zero, castPoly_mk_zero,
-      add_zero, Negacyclic.coeffs_zero]
+  by_cases hcopQ : Nat.Coprime t B.Q
+  · have hcop' : d ≠ 0 → B.Q ≠ 1 → P ≠ 0 → Nat.Coprime t P := fun hd hQ1 hP =>
+      hcop_t hd (fun hk0 => by
+        subst hk0
+        exact hQ1 rfl) hP hcopQ
+    by_cases hP : P = 0
+    · subst hP
+      simp only [rnsHybridKeySwitchResidues, hprod, show Nat.gcd t B.Q = 1 from hcopQ, ↓reduceIte,
+        hybridKeySwitchWithResidues, ctResidues, padResidues_polyResidues, rnsHybridKeySwitch,
+        ite_eq_left hcopQ, hybridKeySwitchWith, modDownPoly, bgvRNSModDownPolyInt, bgvRNSModDownInt,
+        Nat.cast_zero, Int.ediv_zero, castPoly_mk_zero, add_zero, Negacyclic.coeffs_zero]
+      rw [replicate_zero_eq_polyResidues (q := B.Q)]
+    have : NeZero (B.Q * P) := ⟨Nat.mul_ne_zero B.Q_ne_zero hP⟩
+    rw [rnsHybridKeySwitchResidues, rnsHybridKeySwitch]
+    dsimp only
+    rw [hprod, ite_eq_left (show Nat.gcd t B.Q = 1 from hcopQ), ite_eq_left hcopQ, ctResidues,
+      rnsDigitDecompResidues_eq B ct.mask]
+    exact hybridKeySwitchWithResidues_eq (fun hd hQ1 hP' _ _ => hcop' hd hQ1 hP')
+      (rnsDigitDecomp B ct.mask) ksk ct
+  · have hng : Nat.gcd t B.Q ≠ 1 := hcopQ
+    simp only [rnsHybridKeySwitchResidues, hprod, hng, ↓reduceIte, rnsHybridKeySwitch,
+      ctResidues, Ciphertext.mask_zero, Ciphertext.body_zero, Negacyclic.coeffs_zero]
     rw [replicate_zero_eq_polyResidues (q := B.Q)]
-  have : NeZero (B.Q * P) := ⟨Nat.mul_ne_zero B.Q_ne_zero hP⟩
-  rw [rnsHybridKeySwitchResidues]
-  dsimp only
-  rw [hprod, ctResidues, rnsDigitDecompResidues_eq B ct.mask]
-  exact hybridKeySwitchWithResidues_eq (fun hd hQ1 hP' _ ht => hcop' hd hQ1 hP' ht)
-    (rnsDigitDecomp B ct.mask) ksk ct
 
-/-- `rnsHybridRelinResidues` agrees with `rnsHybridRelin` on canonical residue lists, guarding
-`Nat.Coprime t P` on `d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t →`. -/
+/-- `rnsHybridRelinResidues` agrees with `rnsHybridRelin` on canonical residue lists, including the
+`¬ Nat.Coprime t B.Q` fail-closed `0` branch, and guarding `Nat.Coprime t P` on
+`d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q →`. -/
 theorem rnsHybridRelinResidues_eq {k d t P : ℕ} (B : RNSBasis k)
-    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t → Nat.Coprime t P)
+    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t P)
     (rlk : KeySwitchKey d (B.Q * P) k) (qct : QuadCiphertext (ZMod B.Q) d) :
     rnsHybridRelinResidues d t P (List.ofFn B.q) (kskResidues rlk) (quadCtResidues qct) =
       ctResidues (rnsHybridRelin B t P rlk qct) := by
@@ -743,19 +760,25 @@ theorem rnsHybridRelinResidues_eq {k d t P : ℕ} (B : RNSBasis k)
   have hprod : (List.ofFn B.q).prod = B.Q := by
     rw [List.prod_ofFn]
     rfl
-  simp only [rnsHybridRelinResidues, hprod, quadCtResidues, padResidues_polyResidues,
-    negResidues_polyResidues]
-  have hsw := rnsHybridKeySwitchResidues_eq B hcop_t rlk ⟨-qct.c2, qct.c0⟩
-  simp only [ctResidues, Negacyclic.coeffs_neg] at hsw
-  rw [hsw, replicate_zero_eq_polyResidues (q := B.Q), rnsHybridRelin]
-  have h1 := ctAddResidues_eq (⟨-qct.c1, 0⟩ : Ciphertext d B.Q)
-    (rnsHybridKeySwitch B t P rlk ⟨-qct.c2, qct.c0⟩)
-  simpa only [ctResidues, Negacyclic.coeffs_neg, Negacyclic.coeffs_zero] using h1
+  by_cases hcopQ : Nat.Coprime t B.Q
+  · simp only [rnsHybridRelinResidues, hprod, show Nat.gcd t B.Q = 1 from hcopQ, ↓reduceIte,
+      quadCtResidues, padResidues_polyResidues, negResidues_polyResidues]
+    have hsw := rnsHybridKeySwitchResidues_eq B hcop_t rlk ⟨-qct.c2, qct.c0⟩
+    simp only [ctResidues, Negacyclic.coeffs_neg] at hsw
+    rw [hsw, replicate_zero_eq_polyResidues (q := B.Q), rnsHybridRelin, ite_eq_left hcopQ]
+    have h1 := ctAddResidues_eq (⟨-qct.c1, 0⟩ : Ciphertext d B.Q)
+      (rnsHybridKeySwitch B t P rlk ⟨-qct.c2, qct.c0⟩)
+    simpa only [ctResidues, Negacyclic.coeffs_neg, Negacyclic.coeffs_zero] using h1
+  · have hng : Nat.gcd t B.Q ≠ 1 := hcopQ
+    simp only [rnsHybridRelinResidues, hprod, hng, ↓reduceIte, rnsHybridRelin,
+      ctResidues, Ciphertext.mask_zero, Ciphertext.body_zero, Negacyclic.coeffs_zero]
+    rw [replicate_zero_eq_polyResidues (q := B.Q)]
 
 /-- `rnsHybridAutomorphKeySwitchResidues` agrees with `rnsHybridAutomorphKeySwitch` on canonical
-residue lists, guarding `Nat.Coprime t P` on `d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t →`. -/
+residue lists, including the `¬ Nat.Coprime t B.Q` fail-closed `0` branch, and guarding
+`Nat.Coprime t P` on `d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q →`. -/
 theorem rnsHybridAutomorphKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k) (g : ℕ) (hg : Odd g)
-    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → ¬ B.Q * P ∣ t → Nat.Coprime t P)
+    (hcop_t : d ≠ 0 → k ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t P)
     (autk : KeySwitchKey d (B.Q * P) k) (ct : Ciphertext d B.Q) :
     rnsHybridAutomorphKeySwitchResidues d t P g (List.ofFn B.q) (kskResidues autk) (ctResidues ct) =
       ctResidues (rnsHybridAutomorphKeySwitch B t P g hg autk ct) := by
@@ -763,27 +786,34 @@ theorem rnsHybridAutomorphKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k) 
   have hprod : (List.ofFn B.q).prod = B.Q := by
     rw [List.prod_ofFn]
     rfl
-  cases d with
-  | zero =>
-    have hgal0 (p : Negacyclic (ZMod B.Q) 0) :
-        galoisAutomorphResidues 0 B.Q 1 (polyResidues p.coeffs) =
-          polyResidues (galoisAutomorph g hg p).coeffs := by
-      rw [galoisAutomorphResidues_polyResidues 1 (by decide)]
-      simp [polyResidues]
-    simp only [rnsHybridAutomorphKeySwitchResidues, hprod, ↓reduceIte, ctResidues, hgal0]
-    exact rnsHybridKeySwitchResidues_eq B hcop_t autk (ct.mapAut g hg)
-  | succ d =>
-    have hg' : Odd (g % (2 * (d + 1))) := by
-      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
-      exact Nat.odd_iff.mp hg
-    have hgal (p : Negacyclic (ZMod B.Q) (d + 1)) :
-        galoisAutomorphResidues (d + 1) B.Q (g % (2 * (d + 1))) (polyResidues p.coeffs) =
-          polyResidues (galoisAutomorph g hg p).coeffs := by
-      rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
-        galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
-    simp only [rnsHybridAutomorphKeySwitchResidues, hprod, Nat.succ_ne_zero, ↓reduceIte,
-      ctResidues, hgal]
-    exact rnsHybridKeySwitchResidues_eq B hcop_t autk (ct.mapAut g hg)
+  by_cases hcopQ : Nat.Coprime t B.Q
+  · rw [rnsHybridAutomorphKeySwitch, ite_eq_left hcopQ]
+    cases d with
+    | zero =>
+      have hgal0 (p : Negacyclic (ZMod B.Q) 0) :
+          galoisAutomorphResidues 0 B.Q 1 (polyResidues p.coeffs) =
+            polyResidues (galoisAutomorph g hg p).coeffs := by
+        rw [galoisAutomorphResidues_polyResidues 1 (by decide)]
+        simp [polyResidues]
+      simp only [rnsHybridAutomorphKeySwitchResidues, hprod, ↓reduceIte, ctResidues, hgal0]
+      exact rnsHybridKeySwitchResidues_eq B hcop_t autk (ct.mapAut g hg)
+    | succ d =>
+      have hg' : Odd (g % (2 * (d + 1))) := by
+        rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
+        exact Nat.odd_iff.mp hg
+      have hgal (p : Negacyclic (ZMod B.Q) (d + 1)) :
+          galoisAutomorphResidues (d + 1) B.Q (g % (2 * (d + 1))) (polyResidues p.coeffs) =
+            polyResidues (galoisAutomorph g hg p).coeffs := by
+        rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
+          galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
+      simp only [rnsHybridAutomorphKeySwitchResidues, hprod, Nat.succ_ne_zero, ↓reduceIte,
+        ctResidues, hgal]
+      exact rnsHybridKeySwitchResidues_eq B hcop_t autk (ct.mapAut g hg)
+  · have hng : Nat.gcd t B.Q ≠ 1 := hcopQ
+    simp only [rnsHybridAutomorphKeySwitchResidues, rnsHybridKeySwitchResidues, hprod, hng,
+      ↓reduceIte, rnsHybridAutomorphKeySwitch, ctResidues, Ciphertext.mask_zero,
+      Ciphertext.body_zero, Negacyclic.coeffs_zero]
+    rw [replicate_zero_eq_polyResidues (q := B.Q)]
 
 /-! ### 5. Uniform Polynomial-Time Turing Machine Certificates -/
 
@@ -1061,8 +1091,10 @@ theorem computableInPolyTime_rnsHybridKeySwitchResidues {α : Type} {enc : α �
     ComputableInPolyTime
       (fun x => rnsHybridKeySwitchResidues (d x) (t x) (P x) (qs x) (ksk x) (ct x))
       enc encCtResidues := by
-  have _ : ComputableInPolyTime (fun x => (qs x).prod) enc encNat :=
+  have hQ : ComputableInPolyTime (fun x => (qs x).prod) enc encNat :=
     ComputableInPolyTime.binary_prod.comp hqs
+  have _ : ComputableInPolyTime (fun x => Nat.gcd (t x) (qs x).prod) enc encNat :=
+    ComputableInPolyTime.binary_gcd' ht hQ
   realize_ppt [rnsHybridKeySwitchResidues]
 
 /-- `rnsHybridRelinResidues` is computable in polynomial time with unary `d` and binary `t`, `P`,
@@ -1080,8 +1112,10 @@ theorem computableInPolyTime_rnsHybridRelinResidues {α : Type} {enc : α ↪ Li
     ComputableInPolyTime
       (fun x => rnsHybridRelinResidues (d x) (t x) (P x) (qs x) (rlk x) (qct x))
       enc encCtResidues := by
-  have _ : ComputableInPolyTime (fun x => (qs x).prod) enc encNat :=
+  have hQ : ComputableInPolyTime (fun x => (qs x).prod) enc encNat :=
     ComputableInPolyTime.binary_prod.comp hqs
+  have _ : ComputableInPolyTime (fun x => Nat.gcd (t x) (qs x).prod) enc encNat :=
+    ComputableInPolyTime.binary_gcd' ht hQ
   realize_ppt [rnsHybridRelinResidues]
 
 /-- `rnsHybridAutomorphKeySwitchResidues` is computable in polynomial time with unary `d` and binary
@@ -1180,8 +1214,8 @@ private example :
     rnsHybridAutomorphKeySwitchResidues_eq B 3 hg (fun _ _ _ _ => by decide) kskQP ct77⟩
 
 -- W2: Boundary cases (`d = 0`, `k = 0`, `ℓ = 0`, `b = 0`, `P = 0`, `P = 1`, `t = 0`, `t = 1`,
--- `Q * P ∣ t`), including concrete `decide` checks of `signedPolyDecompResidues` at `b = 1`
--- (negative tie) and `b = 100` (huge binary bit-width).
+-- `Q * P ∣ t`, non-coprime `(t, Q)` fail-closed branch), including concrete `decide` checks of
+-- `signedPolyDecompResidues` at `b = 1` (negative tie) and `b = 100` (huge binary bit-width).
 private example :
     let B0 : RNSBasis 0 := ⟨Fin.elim0, fun i => i.elim0, fun i => i.elim0⟩
     let ct0 : Ciphertext 0 13 := ⟨Negacyclic.ofCoeffs Fin.elim0, Negacyclic.ofCoeffs Fin.elim0⟩
@@ -1199,6 +1233,12 @@ private example :
         polyResidues (modDownPoly 26 2 13 p26).coeffs ∧
       rnsDigitDecompResidues 2 1 [] [13, 64] = [] ∧
       rnsHybridKeySwitchResidues 0 2 2 (List.ofFn B0.q) [] ([], []) = ([], []) ∧
+      rnsHybridKeySwitchResidues 2 17 2 [17, 19] [([1, 2], [3, 4]), ([5, 6], [7, 8])]
+          ([9, 10], [11, 12]) = ([0, 0], [0, 0]) ∧
+      rnsHybridRelinResidues 2 17 2 [17, 19] [([1, 2], [3, 4]), ([5, 6], [7, 8])]
+          ([9, 10], [11, 12], [13, 14]) = ([0, 0], [0, 0]) ∧
+      rnsHybridAutomorphKeySwitchResidues 2 17 2 3 [17, 19] [([1, 2], [3, 4]), ([5, 6], [7, 8])]
+          ([9, 10], [11, 12]) = ([0, 0], [0, 0]) ∧
       hybridKeySwitchResidues 2 4 0 1 2 13 [([1, 2], [3, 4])] ([5, 6], [7, 8]) = ([0, 0], [7, 8]) ∧
       hybridKeySwitchResidues 2 0 2 0 1 13 [] ([1, 2], [3, 4]) = ([0, 0], [3, 4]) ∧
       hybridKeySwitchResidues 2 1 2 0 1 13 [] ([1, 2], [3, 4]) = ([0, 0], [3, 4]) ∧
@@ -1244,6 +1284,6 @@ private example :
     decide
   exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
     modDownPolyResidues_eq (fun _ _ _ hnd => absurd (by decide) hnd) p26,
-    by decide, by decide, hb0, h1, h2, by decide⟩
+    by decide, by decide, by decide, by decide, by decide, hb0, h1, h2, by decide⟩
 
 end Cslib.Crypto.RLWE
