@@ -10,12 +10,12 @@ module
 public import CslibFrontier.Crypto.Game.RepeatedInversion
 public import CslibFrontier.Crypto.Game.Inversion
 import CslibFrontier.Foundations.Data.Nat.LeastGreatest
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.RunLogAgree
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Repeated one-way inversion: the guessing step
@@ -210,8 +210,7 @@ theorem succProbability_repeatedIterateExperiment_le_sum (idx : Q → ℕ) (samp
   have hreal : ProbComp.eval (repeatedIterateExperiment idx sample f n d A) =
       D.map fun w => chainVerify f d (w.1.map f^[d]) (idx w.2.1.1) w.2.1.2 &&
         chainConsistent idx f d w.2.1.1 w.2.1.2 w.2.2 := by
-    rw [repeatedIterateExperiment, eval_forgeExperiment_eq, hD, PMF.map_bind]
-    simp only [chainKeyGen, pmf_norm]
+    simp only [repeatedIterateExperiment, eval_forgeExperiment_eq, hD, chainKeyGen, rhl_inline]
     rfl
   have hstep : ∀ g ∈ Finset.range (n * d),
       (D.map fun w => slotHit idx f d g w.1 w.2) true ≤ ProbComp.eval (inversionExperiment
@@ -221,9 +220,8 @@ theorem succProbability_repeatedIterateExperiment_le_sum (idx : Q → ℕ) (samp
     have hpd : g % d < d := Nat.mod_lt _ hd
     have hgn_add : g / d + (n - g / d - 1 + 1) = n := by omega
     have hrep := hgn_add ▸ ProbComp.eval_replicate_splice sample (g / d) (n - g / d - 1)
-    rw [hD, ← hrep]
-    simp only [inversionExperiment, slotInverter, ← ProbOracleComp.map_fst_eval_runLog, pmf_norm,
-      Function.comp_def]
+    simp only [hD, ← hrep, inversionExperiment, slotInverter,
+      ← ProbOracleComp.map_fst_eval_runLog, rhl_inline]
     refine PMF.bind_apply_mono_on_support _ _ fun x₀ _ => ?_
     refine PMF.bind_apply_mono_on_support _ _ fun front hfront => ?_
     refine PMF.bind_apply_mono_on_support _ _ fun back _ => ?_
@@ -234,7 +232,8 @@ theorem succProbability_repeatedIterateExperiment_le_sum (idx : Q → ℕ) (samp
     refine ⟨le_of_eq (ProbOracleComp.eval_runLog_apply_eq_of_agree
       (bad := fun q => idx q / d = g / d ∧ idx q % d ≤ g % d)
       (fun q hq => by rw [chainSlot_eq_of_not_below hlen back x₀ hq]) _ hzlog), ?_⟩
-    simpa [← hlen, hza, hzb] using hzf
+    rw [ite_eq_left ⟨hza, hzb⟩, beq_iff_eq]
+    rwa [← hlen, List.getD_eq_getElem?_getD, List.getElem?_append_right le_rfl, Nat.sub_self] at hzf
   have hle : (ProbComp.eval (repeatedIterateExperiment idx sample f n d A)) true ≤
       ∑ g ∈ Finset.range (n * d), ProbComp.eval (inversionExperiment (f^[g % d] <$> sample) f
         (slotInverter idx sample f n d g A)) true :=

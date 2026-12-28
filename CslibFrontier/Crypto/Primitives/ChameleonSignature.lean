@@ -670,16 +670,12 @@ theorem advantage_dlChameleonSigAdapt_sign_le (n : ℕ) (d : F.Desc)
       2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   cases hm : F.validPedersenMessageBool d m
-  · have hA (sig : List Bool) : dlChameleonSigAdapt F d sk.val.bits m₀ m sig = none := by
-      simp only [dlChameleonSigAdapt, hm, Bool.and_false, Bool.false_and, Bool.false_eq_true,
-        ↓reduceIte]
-    have hL : (ProbComp.eval ((·.bind (dlChameleonSigAdapt F d sk.val.bits m₀ m)) <$>
-        dlChameleonSigSign F S n d (F.encode d pk) ssk m₀)).bind D = D none := by
-      simp only [ProbComp.eval_map, PMF.bind_map, Function.comp_def]
-      refine (PMF.bind_congr_on_support _ _ _ fun o _ => ?_).trans (PMF.bind_const _ _)
-      cases o <;> simp only [Option.bind_none, Option.bind_some, hA]
-    rw [hL, dlChameleonSigSign_eq_pure_none_of_invalid_msg F S n d _ ssk m hm]
-    simp only [ProbComp.eval_pure, PMF.pure_bind, Game.advantage_self, zero_le]
+  · have hA (o : Option (List Bool)) :
+        o.bind (dlChameleonSigAdapt F d sk.val.bits m₀ m) = none := by
+      cases o <;> simp only [Option.bind_none, Option.bind_some, dlChameleonSigAdapt, hm,
+        Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    simp only [dlChameleonSigSign_eq_pure_none_of_invalid_msg F S n d _ ssk m hm, rhl_inline, hA,
+      PMF.bind_const, Game.advantage_self, zero_le]
   · have hpkNe := bne_iff_ne.mpr (encode_ne_zero_of_validKey F d hvalid)
     have hm₀B := (F.validPedersenMessageBool_eq_true_iff _ _).mpr hm₀
     obtain ⟨hskB, hskNe⟩ := validNonzero_bits F d (mt (ZMod.val_eq_zero sk).mp hvalid.1) sk.val_lt
@@ -716,7 +712,7 @@ theorem advantage_dlChameleonSigAdapt_sign_le (n : ℕ) (d : F.Desc)
     let fI := fun r' : ZMod (F.order d) => cont ((F.dlChameleonHash d).hash pk (ofBits m) r', r')
     have hmid : (PMF.uniformOfFintype (ZMod (F.order d))).bind fR =
         (PMF.uniformOfFintype (ZMod (F.order d))).bind fI := by
-      simpa only [fR, fI, pmf_norm] using congrArg (·.bind cont)
+      simpa only [fR, fI, rhl_inline] using congrArg (·.bind cont)
         ((F.dlChameleonHash d).eval_forge_pair_eq hvalid (ofBits m₀) (ofBits m))
     game_trans using [F.advantage_bind_sampleNonzeroExp_le n d fR, hmid,
       F.advantage_bind_sampleNonzeroExp_le n d fI]
@@ -1008,17 +1004,17 @@ theorem succProbability_dlChameleonSigEufCmaGame_le (gen : ℕ → ProbComp F.De
       Game.succProbability_bind_le_add_on_support _ fun keys hkeys => ?_
   have hpk := encode_ne_zero_of_validKey F d
     (F.validKey_of_mem_support_dlChameleonKeyGenProb n d hkv)
-  rw [eval_run_signingOracleOn_eq_map_pairOracle F S n d (F.encode d kv.1) keys.2
+  simp only [eval_run_signingOracleOn_eq_map_pairOracle F S n d (F.encode d kv.1) keys.2
       (F.isElem_encode d kv.1) hpk,
     ProbOracleComp.eval_runState (ProbOracleComp.simulate _ _),
     eval_run_dlChameleonBaseHandler F S n d (F.encode d kv.1) keys.2 (hbound n keys hkeys),
-    PMF.bind_map, PMF.bind_map]
+    rhl_inline]
   refine Game.succProbability_bind_le_add_on_support _ fun ⟨⟨mStar, sigStar⟩, log⟩ hout => ?_
   have hlog := valid_mem_log_of_run_dlChameleonPairOracle F S n d (F.encode d kv.1) keys.2 _ hout
-  dsimp only [Function.comp_apply]
   cases hwin : (!(log.map Prod.fst).contains mStar &&
       dlChameleonSigVerify F S d (F.encode d kv.1) keys.1 mStar sigStar)
-  · simp [Game.succProbability]
+  · simp only [Game.succProbability, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+      ENNReal.toNNReal_zero, zero_le]
   · simp only [dlChameleonSigVerify, Bool.and_eq_true] at hwin
     obtain ⟨hfresh, ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hmStar⟩, hrStar⟩, _⟩, hSver⟩⟩ := hwin
     set digestStar := F.encodePedersenCommit

@@ -11,8 +11,8 @@ public import CslibFrontier.Crypto.Primitives.IdealCipher.Compression
 public import Mathlib.Data.Fintype.Prod
 public import Cslib.Probability.PMF
 
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # The 64 PGV block-cipher compression functions: definitions and classification
@@ -321,7 +321,7 @@ omit [DecidableEq B] [Fintype B] in
 @[simp]
 theorem icRun_pgvQuery [Add B] (E : B → Equiv.Perm B) (v₀ : B) (s : PGVScheme) (p : B × B) :
     icRun E (pgvQuery v₀ s p) = PMF.pure (pgvCompress v₀ s E p) := by
-  simp [icRun, pgvQuery, pgvCompress, interp_norm, pmf_norm]
+  simp only [icRun, pgvQuery, pgvCompress, interp_norm, rhl_inline, evalPerm]
 
 /-! ### Winning with probability one -/
 
@@ -332,12 +332,9 @@ theorem collisionGame_eq_pure_true {H : (B → Equiv.Perm B) → B × B → B}
     (hrun : ∀ E, icRun E A = PMF.pure (out E))
     (hwin : ∀ E, (out E).1 ≠ (out E).2 ∧ H E (out E).1 = H E (out E).2) :
     collisionGame H A = PMF.pure true := by
-  have h : ∀ E : B → Equiv.Perm B, (interpret (sumHandler ProbComp.unifOracle
-      fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2)) A).map
-        (fun x => collides x.1 x.2 (H E x.1) (H E x.2)) = PMF.pure true := fun E => by
-    rw [show interpret _ A = icRun E A from rfl, hrun E, PMF.pure_map]
-    simp [collides, hwin E]
-  simp only [collisionGame, h, PMF.bind_const]
+  simp only [icRun] at hrun
+  simp only [collisionGame, hrun, rhl_inline, collides, hwin, ne_eq, not_false_eq_true, and_self,
+    decide_true, PMF.bind_const]
 
 /-- An iterated-hash adversary that, against every cipher, deterministically outputs a collision of
 messages of at most `L` blocks wins `pgvMDCollisionGame` with probability `1`. -/
@@ -347,9 +344,7 @@ theorem pgvMDCollisionGame_eq_pure_true [Add B] {v₀ h₀ : B} {s : PGVScheme} 
     (hwin : ∀ E, (out E).1 ≠ (out E).2 ∧ (out E).1.length ≤ L ∧ (out E).2.length ≤ L ∧
       pgvMD v₀ s E h₀ (out E).1 = pgvMD v₀ s E h₀ (out E).2) :
     pgvMDCollisionGame v₀ s h₀ L A = PMF.pure true := by
-  have h : ∀ E, decide ((out E).1 ≠ (out E).2 ∧ (out E).1.length ≤ L ∧ (out E).2.length ≤ L ∧
-      pgvMD v₀ s E h₀ (out E).1 = pgvMD v₀ s E h₀ (out E).2) = true :=
-    fun E => decide_eq_true (hwin E)
-  simp only [pgvMDCollisionGame, hrun, PMF.pure_map, h, PMF.bind_const]
+  simp only [pgvMDCollisionGame, hrun, rhl_inline, hwin, ne_eq, not_false_eq_true, and_self,
+    decide_true, PMF.bind_const]
 
 end Cslib.IdealCipher
