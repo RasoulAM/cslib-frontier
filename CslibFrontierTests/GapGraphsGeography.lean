@@ -8,7 +8,7 @@ module
 
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
-import CslibFrontier.Computability.Complexity.Problems.HittingSetGap
+import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
 import CslibFrontier.Computability.PCP.Approximation.GapLin
 import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 
@@ -17,7 +17,7 @@ import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 
 Minimization gap problems on a concrete objective; the values of small graphs; yes- and
 no-instances of the gap problems of MAX-E3SAT, maximum independent set, maximum clique, minimum
-vertex cover, and minimum hitting set at the constants of the hardness theorems. Small instances
+vertex cover, hitting set, and set cover at the constants of the hardness theorems. Small instances
 of Generalized Geography won and lost by the first player, including
 undeclared targets and revisits; members and non-members of `TQBFCNF`, including a formula with a
 free variable, and their images under the reduction to Generalized Geography.
@@ -86,8 +86,7 @@ private theorem nonempty_of_polyTimeReducible {α β : Type} {encA : α ↪ List
   let ⟨f, _, hyes, hno⟩ := h
   ⟨⟨f a, hyes ha⟩, ⟨f b, hno hb⟩⟩
 
-/-- Yes- and no-instances for `GapThreeSAT`, `GapIndependentSet`, `GapClique`,
-`GapVertexCover`, and `GapHittingSet`. -/
+/-- Yes- and no-instances for the SAT and graph gaps, and for the two incidence-system gaps. -/
 example :
     satFormula ∈ (GapThreeSAT s₀).yes ∧
     GapExactThreeSAT.contradiction ∈ (GapThreeSAT s₀).no ∧
@@ -96,7 +95,9 @@ example :
     ((∃ x, x ∈ (GapVertexCover (1 + 1 / (3 * 2 ^ 78))).yes) ∧
       ∃ x, x ∈ (GapVertexCover (1 + 1 / (3 * 2 ^ 78))).no) ∧
     ((∃ x, x ∈ (GapHittingSet (1 + 1 / (3 * 2 ^ 78))).yes) ∧
-      ∃ x, x ∈ (GapHittingSet (1 + 1 / (3 * 2 ^ 78))).no) := by
+      ∃ x, x ∈ (GapHittingSet (1 + 1 / (3 * 2 ^ 78))).no) ∧
+    ((∃ x, x ∈ (GapSetCover (1 + 1 / (3 * 2 ^ 78))).yes) ∧
+      ∃ x, x ∈ (GapSetCover (1 + 1 / (3 * 2 ^ 78))).no) := by
   refine ⟨satFormula_mem_yes.1, contradiction_mem_no.1,
     nonempty_of_polyTimeReducible (polyTimeReducible_GapThreeSAT_GapIndependentSet (by norm_num))
       satFormula_mem_yes.1 contradiction_mem_no.1,
@@ -108,7 +109,13 @@ example :
   obtain ⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩ :=
     nonempty_of_polyTimeReducible h satFormula_mem_yes contradiction_mem_no
   obtain ⟨hy, hn⟩ := VertexCover.mapsTo_toGapHittingSet (1 + 1 / (3 * 2 ^ 78))
-  exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩
+  obtain ⟨hcy, hcn⟩ := VertexCover.mapsTo_toSetCover_gap (1 + 1 / (3 * 2 ^ 78))
+  exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩,
+    ⟨_, hcy hyes⟩, ⟨_, hcn hno⟩⟩
+
+-- Repeated candidate values and repeated subsets keep separate incidence indices.
+example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
+    ⟨[0, 1, 2], [[0, 2], [0, 2], [1]]⟩ := rfl
 
 -- An empty subset makes every budget infeasible, but a zero budget gives no separation.
 example : (⟨⟨[], [[]]⟩, 1⟩ : HittingSetInstance) ∈ (GapHittingSet 2).no ∧

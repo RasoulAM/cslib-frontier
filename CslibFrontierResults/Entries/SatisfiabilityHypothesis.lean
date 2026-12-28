@@ -11,6 +11,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
+import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -581,6 +582,26 @@ register_result "sh-gap-hitting-set" where
     bounded-error seeded multitape solvers cannot run in time 2^O((n + 1)^p) times a polynomial \
     in the full encoding length for 0 < p < 1, where n counts ground-list entries. The clock \
     includes seed preparation and holds on every seed."
+
+register_result "sh-gap-set-cover" where
+  title := "Gap Set Cover candidate-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (incidence construction)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapSetCover_power_lower_bounds]
+  scope := "On coverable set systems, the promise separates optimum at most the budget from \
+    optimum at least (1 + 1/(3 · 2^78)) times the budget, with strict threshold separation. \
+    Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the full encoding length for \
+    0 < p < 1, where n counts candidate-set entries. The clock includes seed preparation and \
+    holds on every seed."
 
 register_result "sh-vertex-cover-search-approximation" where
   title := "Vertex Cover search approximation lower bounds under SH and randomized SH"
