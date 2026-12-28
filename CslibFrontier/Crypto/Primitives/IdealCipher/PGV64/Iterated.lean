@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Primitives.IdealCipher.PGV64.Basic
 
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
@@ -300,8 +299,8 @@ private theorem flag_step_good (hs : s.IsDecodable) {h₀ : B} (hT : h₀ ∈ T)
     (hmem : x ∈ (flagAnswer v₀ s T q (st, false)).support) (hx : x.2.2 = false) :
     WalkInv v₀ s h₀ T x.2.1 ∧ Ext st x.2.1 := by
   obtain ⟨k, pq⟩ := q
-  simp only [flagAnswer, withLatch_apply, PMF.monad_map_eq_map, IdealCipher.forgetfulAnswer,
-    PMF.map_comp, PMF.mem_support_map_iff, Function.comp_def] at hmem
+  simp only [flagAnswer, withLatch_apply, IdealCipher.forgetfulAnswer, rhl_inline,
+    PMF.mem_support_map_iff] at hmem
   obtain ⟨r, hr, rfl⟩ := hmem
   simp only [Bool.false_or] at hx ⊢
   cases pq with
@@ -357,8 +356,7 @@ private theorem flag_step_le (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable) (q : 
   classical
   obtain ⟨k, pq⟩ := q
   have hcard := card_valSet_le (v₀ := v₀) (s := s) (T := T) st
-  simp only [flagAnswer, withLatch_apply, PMF.monad_map_eq_map, IdealCipher.forgetfulAnswer,
-    PMF.map_comp, Function.comp_def, Bool.false_or]
+  simp only [flagAnswer, withLatch_apply, IdealCipher.forgetfulAnswer, rhl_inline, Bool.false_or]
   cases pq with
   | forward x =>
     cases hl : (st k).lookup x with
@@ -491,8 +489,10 @@ private theorem interpret_mdEval (E : B → Equiv.Perm B) (h : B) (M : List B) :
     interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2)) (mdEval v₀ s h M) =
       PMF.pure (pgvMD v₀ s E h M) := by
   induction M generalizing h with
-  | nil => simp [mdEval, interp_norm, pmf_norm]
-  | cons m M ih => simp [mdEval, interp_norm, pmf_norm, ih, pgvCompress]
+  | nil => simp only [mdEval, pgvMD, List.foldl_nil, interp_norm, rhl_inline]
+  | cons m M ih =>
+    simp only [mdEval, pgvMD, List.foldl_cons, interp_norm, rhl_inline, ih, pgvCompress,
+      evalPerm_forward]
 
 variable [Fintype B]
 
@@ -506,12 +506,12 @@ private theorem walk_of_mdEval (hs : s.IsDecodable) {h₀ : B} {T : Finset B} (h
   induction M generalizing h st with
   | nil =>
     intro x hx _
-    simp only [mdEval, interp_norm, pmf_norm, PMF.mem_support_pure_iff] at hx
+    simp only [mdEval, interp_norm, rhl_inline, PMF.mem_support_pure_iff] at hx
     subst hx
     rfl
   | cons m M ih =>
     intro x hx hxf
-    simp only [mdEval, interp_norm, pmf_norm, PMF.mem_support_bind_iff] at hx
+    simp only [mdEval, interp_norm, rhl_inline, PMF.mem_support_bind_iff] at hx
     obtain ⟨y, hy, hx⟩ := hx
     have hyf : y.2.2 = false := flag_eq_false_of_mem_support_run_interpret_withLatch hx hxf
     obtain ⟨st, b⟩ := st
@@ -542,7 +542,7 @@ private theorem uniform_le_of_flag (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable)
         interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2)) P] ≤
       ((n.choose 2 : ℝ) + n * ((T.card + 1 : ℕ) + 2 * n)) * (Fintype.card B : ℝ)⁻¹ := by
   have h_diff := (abs_sub_le_iff.mp (by
-    simpa only [PMF.bind_pure, Probability.PMF.monad_bind_eq_bind] using
+    simpa only [rhl_inline] using
       abs_sub_uniformPerm_forgetful_le hP (PMF.pure (α := Bool)) true)).1
   have hmap := OracleComp.run_interpret_withLatch_map_fst IdealCipher.forgetfulAnswer
     (fun st q a _ => freshHit v₀ s T st q a) P (fun _ => []) false
@@ -617,11 +617,9 @@ private theorem interpret_mdCollisionCheck (E : B → Equiv.Perm B) (h₀ : B) (
         pgvMD v₀ s E h₀ M.1 = pgvMD v₀ s E h₀ M.2)) := by
   unfold mdCollisionCheck
   split_ifs with hL
-  · simp [interp_norm, pmf_norm, interpret_mdEval, hL]
-  · simp only [interp_norm, pmf_norm]
-    congr 1
-    simp only [false_eq_decide_iff]
-    tauto
+  · simp only [interp_norm, rhl_inline, interpret_mdEval, hL, true_and]
+  · simp only [interp_norm, rhl_inline]
+    exact congrArg PMF.pure (decide_eq_false fun h => hL ⟨h.2.1, h.2.2.1⟩).symm
 
 private theorem walkInv_nil (h₀ : B) (T : Finset B) :
     WalkInv v₀ s h₀ T fun _ => [] := by
@@ -680,7 +678,7 @@ theorem pgvMD_collision_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodabl
       fun M => isQueryBounded_mdCollisionCheck (v₀ := v₀) (s := s) h₀ L M
   refine (uniform_le_of_flag (v₀ := v₀) hkey hs (T := {h₀}) hP ?_).trans (le_of_eq ?_)
   · intro x hx hx1
-    simp only [interp_norm, pmf_norm, PMF.mem_support_bind_iff] at hx
+    simp only [interp_norm, rhl_inline, PMF.mem_support_bind_iff] at hx
     obtain ⟨y, hy, hx⟩ := hx
     have hgood := run_good hs (Finset.mem_singleton_self h₀) _ (st₀ := fun _ => [])
       (fun _ => ⟨walkInv_nil h₀ _, fun _ _ _ h => h⟩) y hy
@@ -736,11 +734,9 @@ private theorem interpret_mdPreimageCheck (E : B → Equiv.Perm B) (h₀ : B) (L
       PMF.pure (decide (M ≠ [] ∧ M.length ≤ L ∧ pgvMD v₀ s E h₀ M = σ)) := by
   unfold mdPreimageCheck
   split_ifs with hL
-  · simp [interp_norm, pmf_norm, interpret_mdEval, hL]
-  · simp only [interp_norm, pmf_norm]
-    congr 1
-    simp only [false_eq_decide_iff]
-    tauto
+  · simp only [interp_norm, rhl_inline, interpret_mdEval, ne_eq, hL, not_false_eq_true, true_and]
+  · simp only [interp_norm, rhl_inline]
+    exact congrArg PMF.pure (decide_eq_false fun h => hL ⟨h.1, h.2.1⟩).symm
 
 variable [Fintype B]
 
@@ -782,7 +778,7 @@ theorem pgvMD_preimage_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable
       fun M => isQueryBounded_mdPreimageCheck (v₀ := v₀) (s := s) h₀ L σ M
   refine (uniform_le_of_flag (v₀ := v₀) hkey hs (T := {h₀, σ}) hP ?_).trans ?_
   · intro x hx hx1
-    simp only [interp_norm, pmf_norm, PMF.mem_support_bind_iff] at hx
+    simp only [interp_norm, rhl_inline, PMF.mem_support_bind_iff] at hx
     obtain ⟨y, hy, hx⟩ := hx
     have hgood := run_good hs (by simp) _ (st₀ := fun _ => [])
       (fun _ => ⟨walkInv_nil h₀ _, fun _ _ _ h => h⟩) y hy

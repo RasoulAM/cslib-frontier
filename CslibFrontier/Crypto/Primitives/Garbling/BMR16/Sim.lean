@@ -17,6 +17,7 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -404,34 +405,19 @@ theorem eval_map_envLabelsToWord_sampleTypedInputLabels (k : ℕ) (ms ks : List 
       (ProbComp.eval (sampleTypedInputLabels k ms ks Γ)).map (envLabelsToWord ms ks) =
         ProbComp.eval (sampleInputLabels k ms ks (sortsOf Γ))
   | [] => by
-      have h0 : ProbComp.eval (sampleTypedInputLabels k ms ks []) =
-          PMF.pure (PUnit.unit : Env (Label (sortMod ms) (sortKeyLen ks)) []) :=
-        ProbComp.eval_pure _
-      rw [h0]
-      simp only [sampleInputLabels, sortsOf, List.map_nil, List.mapM_nil, ProbComp.eval_pure,
-        PMF.map, Function.comp_def, envLabelsToWord]
-      exact PMF.pure_bind _ _
+      simp only [sampleInputLabels, sortsOf, List.map_nil, List.mapM_nil, envLabelsToWord,
+        rhl_inline]
+      exact PMF.map_const _ _
   | i :: Γ => by
-      have h1 : ProbComp.eval (sampleTypedInputLabels k ms ks (i :: Γ)) =
-          (ProbComp.eval (sampleTypedLabel k ms ks i)).bind fun L =>
-            (ProbComp.eval (sampleTypedInputLabels k ms ks Γ)).map fun E => Env.cons L E := by
-        change ProbComp.eval (do
-            let L ← sampleTypedLabel k ms ks i
-            let E ← sampleTypedInputLabels k ms ks Γ
-            return Env.cons L E) = _
-        simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map, Function.comp_def]
-      rw [h1, PMF.map_bind]
-      simp only [sampleInputLabels, sortsOf, List.map_cons, List.mapM_cons, ProbComp.eval_bind,
-        ProbComp.eval_pure]
-      rw [← eval_map_labelToWord_sampleTypedLabel k ms ks i, PMF.bind_map]
-      refine congrArg (PMF.bind _) (funext fun L => ?_)
-      rw [PMF.map_comp]
-      change (ProbComp.eval (sampleTypedInputLabels k ms ks Γ)).map
-          (fun E => labelToWord ms ks L :: envLabelsToWord ms ks E) =
-        (ProbComp.eval (sampleInputLabels k ms ks (sortsOf Γ))).bind
-          fun ws => PMF.pure (labelToWord ms ks L :: ws)
-      rw [← eval_map_envLabelsToWord_sampleTypedInputLabels k ms ks Γ, PMF.bind_map]
-      simp only [PMF.map, Function.comp_def]
+      simp only [sampleInputLabels, sortsOf, List.map_cons, List.mapM_cons, rhl_inline,
+        ← eval_map_labelToWord_sampleTypedLabel k ms ks i]
+      simp only [sampleTypedInputLabels, sampleTypedLabel, PMF.map, rhl_inline]
+      refine congrArg (PMF.bind _) (funext fun w => ?_)
+      rw [show List.mapM (fun s => sampleLabelWord k (sortModAt ms s) (sortKeyLenAt ks s))
+          (List.map Fin.val Γ) = sampleInputLabels k ms ks (sortsOf Γ) from rfl,
+        ← eval_map_envLabelsToWord_sampleTypedInputLabels k ms ks Γ]
+      simp only [PMF.map, rhl_inline]
+      exact congrArg (PMF.bind _) (funext fun E => PMF.pure_bind _ _)
 
 /-- Total number of modular residue samples drawn by `sampleTypedInputLabels`. -/
 @[expose] def inputLabelSampleCount (ks : List ℕ) {n : ℕ} (Γ : List (Fin n)) : ℕ :=
@@ -446,14 +432,10 @@ theorem closeTo_sampleTypedInputLabels (k : ℕ) (ms ks : List ℕ) :
   | [] => by
       have heq : ProbComp.eval (sampleTypedInputLabels k ms ks []) =
           PMF.uniformOfFintype (Env (Label (sortMod ms) (sortKeyLen ks)) []) := by
-        have h0 : ProbComp.eval (sampleTypedInputLabels k ms ks []) =
-            PMF.pure (PUnit.unit : Env (Label (sortMod ms) (sortKeyLen ks)) []) :=
-          ProbComp.eval_pure _
-        rw [h0]
-        ext x
-        change (PMF.pure PUnit.unit) x = (PMF.uniformOfFintype PUnit) x
-        cases x
-        simp [PMF.uniformOfFintype_apply]
+        ext ⟨⟩
+        change (ProbComp.eval (pure PUnit.unit)) .unit = (PMF.uniformOfFintype PUnit) .unit
+        simp only [rhl_inline, PMF.pure_apply_self, PMF.uniformOfFintype_apply, Fintype.card_unique,
+          Nat.cast_one, inv_one]
       rw [heq, inputLabelSampleCount]
       simp [CloseTo.refl]
   | i :: Γ => by
@@ -466,11 +448,8 @@ theorem closeTo_sampleTypedInputLabels (k : ℕ) (ms ks : List ℕ) :
       have hsmp : ProbComp.eval (sampleTypedInputLabels k ms ks (i :: Γ)) =
           (ProbComp.eval (sampleTypedLabel k ms ks i)).bind fun L =>
             (ProbComp.eval (sampleTypedInputLabels k ms ks Γ)).map fun E => (L, E) := by
-        change ProbComp.eval (do
-            let L ← sampleTypedLabel k ms ks i
-            let E ← sampleTypedInputLabels k ms ks Γ
-            return (L, E)) = _
-        simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map, Function.comp_def]
+        simp only [sampleTypedInputLabels, sampleTypedLabel, PMF.map, rhl_inline]
+        rfl
       rw [hunif, hsmp]
       refine ((closeTo_sampleTypedLabel k ms ks i).bind fun L _ =>
         (closeTo_sampleTypedInputLabels k ms ks Γ).map fun E => (L, E)).mono ?_
@@ -875,16 +854,9 @@ theorem closeTo_simWord_simulate (ms ks : ℕ → List ℕ)
     obtain ⟨hadmG, houtsG⟩ := admissibleGates_of_admissibleBMR k (ms k) ch hadm
     have h0 := closeTo_sampleSimTables_buildGates k (ms k) (ks k) ch.circuit.gates
       T.inSorts ch.circuit.outputs hadmG houtsG []
-    simp only [List.reverse_nil, List.nil_append] at h0
-    have hiterEq :
-        (ProbComp.eval (OracleComp.iterate ch.circuit.gates.length (simTablesStep k (ms k) (ks k))
-          ⟨ch.circuit.gates.map WordBMRGate.toShape, sortsOf T.inSorts, []⟩)).map
-          (fun st => st.tablesRev.reverse) =
-        ProbComp.eval (sampleSimTables k (ms k) (ks k) ch.circuit.shape) := by
-      rw [sortsOf_toTypedChallenge_inSorts]
-      simp only [sampleSimTables, WordBMRCircuit.shape, ProbComp.eval_bind, ProbComp.eval_pure,
-        PMF.map, Function.comp_def, List.length_map]
-    rw [hiterEq] at h0
+    rw [sortsOf_toTypedChallenge_inSorts] at h0
+    simp only [List.reverse_nil, List.nil_append, sampleSimTables, WordBMRCircuit.shape, PMF.map,
+      rhl_inline, List.length_map] at h0 ⊢
     exact h0
   refine (hA.bind fun A _ => hT.map fun tables => f A tables).mono ?_
   rw [Nat.cast_add, ENNReal.add_div]

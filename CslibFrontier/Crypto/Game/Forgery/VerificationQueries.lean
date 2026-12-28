@@ -19,6 +19,7 @@ import CslibFrontier.Languages.Probabilistic.UniformNat.LowerBound
 import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -250,8 +251,7 @@ theorem succProbability_vqForgeExperimentWithFreshness_mono
     (vqForgeExperimentWithFreshness keyGen signer verify fresh A).succProbability ≤
       (vqForgeExperimentWithFreshness keyGen signer verify fresh' A).succProbability := by
   apply Game.succProbability_mono
-  simp only [vqForgeExperimentWithFreshness, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbOracleComp.eval_runState]
+  simp only [vqForgeExperimentWithFreshness, rhl_inline, ProbOracleComp.eval_runState]
   refine PMF.bind_apply_mono_on_support _ true fun ⟨pk, sk⟩ _ => ?_
   let oracle (q : M ⊕ (M × Sig)) (st : VqOracleState M Sig × Bool) :
       PMF (forgeVqSpec M Sig q × (VqOracleState M Sig × Bool)) :=
@@ -265,19 +265,18 @@ theorem succProbability_vqForgeExperimentWithFreshness_mono
   let initial : VqOracleState M Sig × Bool := (⟨[], false⟩, false)
   have narrow := ProbOracleComp.runWith_map_state oracle
     (fun q st => (vqOracleWithFreshness signer verify fresh pk sk q st).eval)
-    Prod.fst (fun q st => by
-      simp only [oracle, PMF.map_comp, Function.comp_def, Prod.mk.eta]
-      exact PMF.map_id _)
+    Prod.fst (fun q st => by simp only [oracle, rhl_inline, Prod.mk.eta, PMF.map])
     (A pk) initial
   have broad := ProbOracleComp.runWith_map_state oracle
     (fun q st => (vqOracleWithFreshness signer verify fresh' pk sk q st).eval)
     broader (fun q st => by
       rcases q with m | ⟨m, σ⟩
-      · simp [oracle, broader, vqOracleWithFreshness, pmf_norm, PMF.map_comp, Function.comp_def]
+      · simp only [oracle, broader, vqOracleWithFreshness, rhl_inline, Bool.or_false]
       · cases hf : fresh m σ st.1.log
-        · simp [oracle, broader, vqOracleWithFreshness, hf, pmf_norm, Bool.or_assoc]
-        · simp [oracle, broader, vqOracleWithFreshness, hf, h m σ st.1.log hf, pmf_norm,
-            Bool.or_left_comm, Bool.or_comm]) (A pk) initial
+        · simp only [oracle, broader, vqOracleWithFreshness, hf, rhl_inline, Bool.and_false,
+            Bool.or_false, Bool.or_assoc]
+        · simp only [oracle, broader, vqOracleWithFreshness, hf, h m σ st.1.log hf, rhl_inline,
+            Bool.and_true, Bool.or_left_comm, Bool.or_comm, Bool.or_self]) (A pk) initial
   change ((ProbOracleComp.runWith _ (A pk) initial.1).bind fun x => PMF.pure x.2.won) true ≤
     ((ProbOracleComp.runWith _ (A pk) (broader initial)).bind fun x => PMF.pure x.2.won) true
   rw [← narrow, ← broad, PMF.bind_map, PMF.bind_map]
@@ -333,13 +332,11 @@ theorem eval_vqForgeExperimentWithFreshness_forgerToVq {PK SK M Sig : Type} [Inh
     (A : PK → ProbOracleComp (fun _ : M => Sig) (M × Sig)) :
     ProbComp.eval (vqForgeExperimentWithFreshness keyGen signer verify fresh (forgerToVq A)) =
       ProbComp.eval (forgeExperiment keyGen signer verify fresh A) := by
-  simp only [vqForgeExperimentWithFreshness, forgeExperiment, ProbOracleComp.runLogWith,
-    ProbComp.eval_bind, ProbComp.eval_pure]
+  simp only [vqForgeExperimentWithFreshness, forgeExperiment, ProbOracleComp.runLogWith, rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨pk, sk⟩ _ => ?_
   rw [ProbOracleComp.eval_runState, ProbOracleComp.eval_runState]
   dsimp only [forgerToVq]
-  rw [ProbOracleComp.runWith_bind, runWith_vqOracleWithFreshness_liftSigning, PMF.bind_map,
-    PMF.bind_bind]
+  simp only [ProbOracleComp.runWith_bind, runWith_vqOracleWithFreshness_liftSigning, rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨m, σ⟩, log⟩ _ => ?_
   simp [ProbOracleComp.runWith_query, vqOracleWithFreshness]
 
@@ -507,8 +504,7 @@ theorem eval_vqForgeExperiment_eq_freshMessage_of_unique
     (A : PK → ProbOracleComp (forgeVqSpec M Sig) Unit) :
     (vqForgeExperiment keyGen signer verify A).eval =
       (vqForgeExperimentWithFreshness keyGen signer verify freshMessage A).eval := by
-  simp only [vqForgeExperimentWithFreshness, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbOracleComp.eval_runState]
+  simp only [vqForgeExperimentWithFreshness, rhl_inline, ProbOracleComp.eval_runState]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨pk, sk⟩ hkeys => ?_
   let oracle (fresh : M → Sig → List (M × Sig) → Bool) (q : M ⊕ (M × Sig))
       (st : VqOracleState M Sig) := (vqOracleWithFreshness signer verify fresh pk sk q st).eval
@@ -578,18 +574,16 @@ private theorem eval_vqOracle_good_eq_sim {PK SK M Sig : Type} [Inhabited Sig] [
     dsimp only [vqOracle, vqOracleWithFreshness, vqPlantedSim, ProbOracleComp.logOracle,
       StateT.run]
     cases hprog : signer sk s.val m with
-    | none =>
-      simp [ProbComp.eval_pure]
+    | none => simp only [rhl_inline]
     | some program =>
-      simp only [ProbComp.eval_map, PMF.map_comp]
+      simp only [rhl_inline]
       refine PMF.map_congr_on_support (ProbComp.eval program) _ _ fun σ hσ => ?_
       have hv := hsign s.val m program hprog σ hσ
       simp [validVqLogPush, hv]
   | inr p =>
     rcases p with ⟨m, σ⟩
     simp only [Sum.isRight_inr, Bool.true_and] at hgood
-    simp only [vqOracle, vqOracleWithFreshness, vqPlantedSim, ProbComp.eval_pure, PMF.pure_map,
-      hgood, Bool.false_or]
+    simp only [vqOracle, vqOracleWithFreshness, vqPlantedSim, rhl_inline, hgood, Bool.false_or]
     by_cases hmem : (m, σ) ∈ s.val
     · simp [hmem, s.property (m, σ) hmem]
     · simp only [freshPair, hmem, not_false_eq_true, decide_true, Bool.and_true] at hgood
@@ -649,14 +643,12 @@ private theorem run_vqToForgerHandler_eq_plantedHandler {PK SK M Sig : Type} [In
       · cases q with
         | inl m =>
           simp only [Bool.false_eq_true, ↓reduceIte, Sum.isRight_inl, StateLens.zoom,
-            ProbOracleComp.PlantedOracleState.oracleStateLens, vqPlantedSim, PMF.monad_map_eq_map,
-            PMF.map_comp, Function.comp_def]
+            ProbOracleComp.PlantedOracleState.oracleStateLens, vqPlantedSim, rhl_inline]
           cases hprog : signer sk st.oracleState.val m with
           | none => simp [← hadmit, hprog]
           | some program =>
-            simp only [← hadmit, hprog, Option.isSome_some, ↓reduceIte,
-              ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.logOracle,
-              ProbComp.eval_map, PMF.map_comp, Function.comp_def]
+            simp only [← hadmit, hprog, Option.isSome_some, ↓reduceIte, rhl_inline,
+              ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.logOracle]
             refine PMF.map_congr_on_support (ProbComp.eval program) _ _ fun σ hσ => ?_
             simp [validVqLogPush, hsign st.oracleState.val m program hprog σ hσ]
         | inr p =>
@@ -723,8 +715,7 @@ theorem eval_vqForgeExperiment_le_mul_add_of_index {PK SK M Sig : Type} [Inhabit
       c * ProbComp.eval
           (forgeExperiment keyGen signer verify freshPair (vqToForgerOn admit index A)) true +
         ε := by
-  simp only [vqForgeExperimentWithFreshness, forgeExperiment, ProbComp.eval_bind,
-    ProbComp.eval_pure]
+  simp only [vqForgeExperimentWithFreshness, forgeExperiment, rhl_inline]
   refine PMF.bind_apply_le_mul_bind_apply_add_on_support (ProbComp.eval keyGen) ?_
   rintro ⟨pk, sk⟩ hkeys
   have hsign' := hsign (pk, sk) hkeys
@@ -766,8 +757,8 @@ theorem eval_vqForgeExperiment_le_mul_add_of_index {PK SK M Sig : Type} [Inhabit
     have hstep := run_vqToForgerHandler_eq_plantedHandler admit signer verify pk sk
       (hadmit (pk, sk) hkeys) hsign' (A pk) j
     rw [ProbOracleComp.runLogWith, ProbOracleComp.eval_runState] at hstep
-    rw [ProbOracleComp.runWith_bind, hstep, PMF.bind_map, PMF.bind_bind]
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_bind, Function.comp_def, W, sim, win]
+    simp only [ProbOracleComp.runWith_bind, hstep, ProbOracleComp.runWith_pure, rhl_inline, W, sim,
+      win]
   rw [hlhs_eq]
   exact le_mul_add_of_le_sum (PMF.toOuterMeasure_le_one _ _) hunion hrhs_ge hindex
 
@@ -979,12 +970,11 @@ private theorem eval_interpret_pure_run_interpret {D R S α β : Type} {spec : O
   have hfst := congrArg (PMF.map Prod.fst) (ProbOracleComp.runWith_readOnly
     (fun x (_ : Unit) => PMF.pure (f x))
     ((OracleComp.interpret (liftSampleSumHandler h) prog).run init) ())
-  simp only [PMF.map_comp, Function.comp_def, show (fun x : α × S => x) = id from rfl,
-    PMF.map_id] at hfst
+  simp only [rhl_inline, PMF.map] at hfst
   rw [ProbOracleComp.eval_interpret]
   simp only [ProbComp.eval_pure]
-  rw [← OracleComp.evalWith_eq_interpret, ← hfst, ProbOracleComp.runWith_run_interpret,
-    PMF.map_comp]
+  rw [← OracleComp.evalWith_eq_interpret, ← hfst, ProbOracleComp.runWith_run_interpret]
+  simp only [rhl_inline, PMF.map]
   rfl
 
 private theorem eval_run_vqMacToPrfAdversary_pure {D R : Type} [Inhabited R] [DecidableEq D]
@@ -994,13 +984,11 @@ private theorem eval_run_vqMacToPrfAdversary_pure {D R : Type} [Inhabited R] [De
         (vqOracle (Signer.ofSign fun g : D → R => fun m => pure (g m))
           (fun (_ : Unit) (g : D → R) m σ => decide (g m = σ)) () f)).run ⟨[], false⟩)).bind
         fun x => PMF.pure x.2.won := by
-  unfold vqMacToPrfAdversary
-  simp only [ProbOracleComp.run, OracleComp.interpret_bind, OracleComp.interpret_pure,
-    ProbComp.eval_bind, ProbComp.eval_pure]
+  simp only [vqMacToPrfAdversary, rhl_inline]
   congr 1
   trans (ProbOracleComp.runWith (validPrfVqStep f) (A ()) ⟨⟨[], false⟩, by simp⟩).map
       (fun x => (x.1, x.2.val))
-  · rw [eval_interpret_pure_run_interpret]
+  · rw [ProbOracleComp.run, eval_interpret_pure_run_interpret]
     have hsim := ProbOracleComp.runWith_map_state
       (oracle := validPrfVqStep f)
       (oracle' := coupleHandlerOracle vqMacToPrfHandler
@@ -1041,7 +1029,7 @@ theorem eval_realExperiment_vqMacToPrfAdversary {Key D R : Type} [Fintype Key] [
         (vqForgeExperiment (((), ·) <$> ProbComp.uniform Key)
           (Signer.ofSign fun k m => pure (F k m))
           (fun _ k m σ => decide (F k m = σ)) A) := by
-  simp only [PRF.realExperiment, vqForgeExperimentWithFreshness, pmf_norm]
+  simp only [PRF.realExperiment, vqForgeExperimentWithFreshness, rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun key _ => ?_
   rw [eval_run_vqMacToPrfAdversary_pure, ProbOracleComp.eval_runState, ProbOracleComp.eval_runState]
   congr 2
@@ -1078,10 +1066,9 @@ private theorem succProbability_forgeExperiment_uniformFunction_le {D R : Type} 
           (Signer.ofSign fun f m => pure (f m))
           (fun _ f m σ => decide (f m = σ)) freshMessage B) =
       ProbComp.eval (PRF.idealExperiment test) := by
-    simp only [forgeExperiment, PRF.idealExperiment, pmf_norm]
+    simp only [forgeExperiment, PRF.idealExperiment, test, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun f _ => ?_
-    dsimp only [test, ProbOracleComp.run]
-    simp only [OracleComp.interpret_bind, ProbComp.eval_bind]
+    rw [ProbOracleComp.run]
     rw [ProbOracleComp.eval_interpret, ProbOracleComp.interpret_simulateState_traceHandler]
     simp only [ProbOracleComp.interpret_query]
     rw [ProbOracleComp.runWith_traceHandler_eq_eval_runLog (fun x => pure (f x)) (fun q _ => [q]),
@@ -1107,7 +1094,7 @@ private theorem succProbability_forgeExperiment_uniformFunction_le {D R : Type} 
     · have hnone : cache.lookup m = none :=
         List.lookup_eq_none_iff.mpr fun e he => bne_iff_ne.mpr fun h => hfresh (h ▸ hinv e he)
       simp only [decide_eq_true hfresh, ↓reduceIte, ProbOracleComp.runWith_map,
-        ProbOracleComp.runWith_query, memoize_of_none _ _ _ hnone, Prod.map_fst, pmf_norm]
+        ProbOracleComp.runWith_query, memoize_of_none _ _ _ hnone, Prod.map_fst, rhl_inline]
       rw [PMF.bind_apply, tsum_eq_single σ fun r hr => by simp [hr]]
       simp [PMF.uniformOfFintype_apply]
     · simp [hfresh]

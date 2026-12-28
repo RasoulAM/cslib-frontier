@@ -184,16 +184,14 @@ private theorem runWith_idealWith_eq_bind_uniform [Fintype In] [DecidableEq In]
       | inl x =>
         have hcomp := congrArg (PMF.map fun (d, f) => (d, (s, f)))
           (RandomOracle.answer_complete dist (RandomOracle.ofList D) x)
-        simp only [Probability.PMF.monad_bind_eq_bind, PMF.map_bind, PMF.map_comp,
-          Function.comp_def, ← RandomOracle.memoize_map_ofList dist x D, PMF.bind_map] at hcomp
-        simp only [idealWith, eagerWith, relate, PMF.bind_map, PMF.map_comp, Function.comp_def]
-        exact hcomp
+        simpa only [idealWith, eagerWith, relate, ← RandomOracle.memoize_map_ofList dist x D,
+          rhl_inline, PMF.map] using hcomp
       | inr pq =>
         simp only [idealWith, eagerWith, relate, PMF.bind_map, Function.comp_def]
         rhl_swap left f to_front
         rfl) prog (s₀, []) trivial
   simp only [relate, RandomOracle.ofList_nil, RandomOracle.complete_empty, dist,
-    Probability.PMF.pi_uniformOfFintype, PMF.bind_map, Function.comp_def] at hsim
+    Probability.PMF.pi_uniformOfFintype, rhl_inline] at hsim
   rw [hsim]
   congr 1 with f : 1
   rw [ProbOracleComp.runWith_simulate_eta]
@@ -211,11 +209,9 @@ private theorem runWith_idealWith_eq_bind_uniform [Fintype In] [DecidableEq In]
     (fun q ⟨s, g⟩ hg => by
       subst hg
       cases q with
-      | inl x => simp [eagerWith, evalConst, ProbOracleComp.runWith_pure, PMF.pure_map]
+      | inl x => simp only [eagerWith, evalConst, ProbOracleComp.runWith_pure, rhl_inline]
       | inr pq =>
-        simp only [eagerWith, evalConst, ProbOracleComp.runWith_query, PMF.map_comp,
-          Function.comp_def]
-        exact PMF.map_id _)
+        simp only [eagerWith, evalConst, ProbOracleComp.runWith_query, rhl_inline, PMF.map_id'])
     prog (s₀, f) rfl
 
 private noncomputable def realForgetful (stateEquiv : State ≃ Digest × Tail)
@@ -294,8 +290,7 @@ private theorem idealWith_attachTails_eq_idealSplit [DecidableEq In]
           relabel_uniform stateEquiv.symm
           simp only [Equiv.apply_symm_apply])
     prog ([], [])
-  simpa only [relate, attachTails, PMF.pure_map, PMF.pure_bind, PMF.map_comp,
-    Function.comp_def] using hsim
+  simpa only [relate, attachTails, rhl_inline] using hsim
 
 omit [Fintype State] [DecidableEq State] [Nonempty State] in
 private lemma attachTails_badOut_le [Fintype Tail] [Nonempty Tail]
@@ -428,18 +423,18 @@ private theorem closeTo_realForgetful_idealSplit [DecidableEq In]
       | some y =>
         simp only [realForgetful, idealSplit,
           forgetfulAnswer_forward_of_some ((hG.2.1 x).trans hl),
-          Cslib.memoize_of_some _ _ _ _ hl, pmf_norm]
+          Cslib.memoize_of_some _ _ _ _ hl, rhl_inline]
         exact rhl_pure (Or.inl ⟨rfl, hG⟩)
       | none =>
         simp only [realForgetful, idealSplit,
           forgetfulAnswer_forward_of_none ((hG.2.1 x).trans hl),
-          Cslib.memoize_of_none _ _ _ hl, pmf_norm]
+          Cslib.memoize_of_none _ _ _ hl, rhl_inline]
         refine rhl_bind_same (PMF.uniformOfFintype State) fun y _ => rhl_pure ?_
         exact (em (BadPair encode k (P, (x, y) :: T))).symm.imp
           (fun hb => ⟨rfl, hG.cons_eval hencode hb⟩) id
     · by_cases hhit : QueryHitsBad encode k T pq
       · obtain ⟨hnone, hbad⟩ := hG.queryHitsBad_spec hhit
-        simp only [idealSplit, forgetfulAnswer_of_cachedAnswer_eq_none hnone, pmf_norm]
+        simp only [idealSplit, forgetfulAnswer_of_cachedAnswer_eq_none hnone, rhl_inline]
         refine rhl_prod fun _ _ _ hz => Or.inr ?_
         supp_cases hz with ⟨a, _, rfl⟩
         exact hbad a
@@ -448,12 +443,12 @@ private theorem closeTo_realForgetful_idealSplit [DecidableEq In]
         | some a =>
           simp only [realForgetful, idealSplit,
             forgetfulAnswer_of_cachedAnswer_eq_some (hCeq.trans hca),
-            forgetfulAnswer_of_cachedAnswer_eq_some hca, pmf_norm]
+            forgetfulAnswer_of_cachedAnswer_eq_some hca, rhl_inline]
           exact rhl_pure (Or.inl ⟨rfl, hG⟩)
         | none =>
           simp only [realForgetful, idealSplit,
             forgetfulAnswer_of_cachedAnswer_eq_none (hCeq.trans hca),
-            forgetfulAnswer_of_cachedAnswer_eq_none hca, pmf_norm]
+            forgetfulAnswer_of_cachedAnswer_eq_none hca, rhl_inline]
           refine rhl_bind_same (PMF.uniformOfFintype State) fun a _ => rhl_pure ?_
           exact (em (BadPair encode k (PermQuery.toCacheEntry ⟨pq, a⟩ :: P, T))).symm.imp
             (fun hb => ⟨rfl, hG.cons_perm hb⟩) id
@@ -558,7 +553,7 @@ private theorem idealSplit_bad_avg_le [Fintype Key] [Nonempty Key] [DecidableEq 
   rw [show ((PMF.uniformOfFintype Key).bind fun k =>
       (attachTails stateEquiv D).map fun T => (k, P, T)) =
     ((PMF.uniformOfFintype Key).bind fun k =>
-      (attachTails stateEquiv D).map (k, ·)).map fun u => (u.1, P, u.2) by simp only [pmf_norm],
+      (attachTails stateEquiv D).map (k, ·)).map fun u => (u.1, P, u.2) by simp only [rhl_inline],
     PMF.toOuterMeasure_map_apply]
   refine (MeasureTheory.measure_union_le
     (Prod.fst ⁻¹' {k : Key | ∃ e ∈ P, ∃ x : In, e.1 = encode k x})
@@ -603,7 +598,8 @@ private theorem closeTo_permPrfRealGame_realForgetful [Fintype Key] [Nonempty Ke
     congr 1
     funext q
     rcases q with _ | x | pq <;>
-      simp [hdl, OracleComp.interpret_map, evalPerm_forward, PMF.pure_map]
+      simp only [hdl, OracleComp.sumHandler, OracleComp.interpret_map,
+        ProbOracleComp.interpret_query, evalPerm_forward, rhl_inline]
   · rw [ProbOracleComp.runWith_simulate_eta]
     congr 2
     funext q c
@@ -634,17 +630,18 @@ private theorem permPrfIdealGame_eq_bind_uniform [Fintype In] [DecidableEq In]
       (OracleComp.sumHandler (Cslib.memoize fun _ : In => PMF.uniformOfFintype Digest)
         (fun q => StateT.lift (PMF.pure (evalPerm π q)))) Prod.snd
       (fun
-        | .inl _, ⟨_, _⟩ => by simp [idealWith, pmf_norm, PMF.map_id']
-        | .inr _, ⟨_, _⟩ => by simp [idealWith, hπ, StateT.lift, pmf_norm]) A ((), []))
-    rw [show (ProbOracleComp.runWith _ A []).map Prod.fst =
-        (ProbOracleComp.runWith (idealWith hπ) A ((), [])).map Prod.fst by
-      simpa only [pmf_norm] using hm.symm, runWith_idealWith_eq_bind_uniform hπ A ()]
+        | .inl _, ⟨_, _⟩ => by simp only [idealWith, OracleComp.sumHandler, rhl_inline, PMF.map_id']
+        | .inr _, ⟨_, _⟩ => by
+          simp only [idealWith, OracleComp.sumHandler, hπ, StateT.lift, rhl_inline])
+      A ((), []))
+    simp only [rhl_inline] at hm
+    rw [← hm, runWith_idealWith_eq_bind_uniform hπ A ()]
     congr 1 with f : 1
-    simpa only [hπ, pmf_norm, PMF.map_id', OracleComp.evalWith_eq_interpret] using
+    simpa only [hπ, rhl_inline, PMF.map_id', OracleComp.evalWith_eq_interpret] using
       congrArg (PMF.map Prod.fst)
         (ProbOracleComp.runWith_readOnly (fun q (_ : PUnit) => PMF.pure (evalPerm π q))
           (ProbOracleComp.simulate (evalConst f) A) ())
-  simp only [permPrfIdealGame, Probability.PMF.monad_bind_eq_bind, hstep]
+  simp only [permPrfIdealGame, rhl_inline, hstep]
   rhl_swap left f to_front
 
 private theorem closeTo_idealForgetful_permPrfIdealGame [Finite In] [DecidableEq In]
@@ -699,8 +696,8 @@ theorem permPrf_advantage_le [Fintype Key] [Nonempty Key] [DecidableEq In]
         ((Q_eval * Q_perm : ℕ) : ℝ≥0∞) * (Fintype.card Tail : ℝ≥0∞)⁻¹) := by
     rw [← show ((PMF.uniformOfFintype Key).bind fun _ =>
         (ProbOracleComp.runWith (idealSplit stateEquiv) A ([], [])).map Prod.fst) = G₂ by
-      rw [PMF.bind_const, ← idealWith_attachTails_eq_idealSplit stateEquiv A, PMF.map_bind]
-      exact congrArg (PMF.bind _) (funext fun z => (PMF.map_comp _ _ _).trans (PMF.map_const _ _))]
+      simp only [G₂, PMF.map, ← idealWith_attachTails_eq_idealSplit stateEquiv A, rhl_inline,
+        PMF.bind_const]]
     refine (Probability.CloseTo.bind_right_tsum (PMF.uniformOfFintype Key) fun k _ =>
       closeTo_realForgetful_idealSplit stateEquiv hencode k A [] [] []
         ⟨(fun h => by rcases h with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> nomatch h),

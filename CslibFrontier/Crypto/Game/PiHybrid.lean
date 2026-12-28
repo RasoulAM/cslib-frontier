@@ -16,6 +16,7 @@ import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
 import CslibFrontier.Computability.Probabilistic.Vector
 import CslibFrontier.Languages.Probabilistic.Traverse
 import CslibFrontier.Tactic.GameHop.HybridStep
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -71,8 +72,7 @@ theorem eval_piSlotDistinguisher {m : ℕ} {α : Fin m → Type}
     ProbComp.eval (p' >>= piSlotDistinguisher real ideal D j) =
       ProbComp.eval (OracleComp.pi
         (Function.update (Game.hybridFamily real ideal j.val) j p') >>= D) := by
-  rw [ProbComp.eval_bind, ProbComp.eval_bind, ← ProbComp.eval_bind_pi_update_of]
-  simp only [piSlotDistinguisher, pmf_norm]
+  simp only [piSlotDistinguisher, rhl_inline, ← ProbComp.eval_bind_pi_update_of]
 
 /-- Feeding the real coordinate `real j` into `piSlotDistinguisher` produces the `j`-th hybrid. -/
 theorem eval_piSlotDistinguisher_real {m : ℕ} {α : Fin m → Type}
@@ -126,24 +126,13 @@ theorem advantage_twoSlot_hybrid_le {α β γ : Type}
     Game.advantage
       (ProbComp.eval (A₁ >>= fun b => do let a ← B₀; D (combine a b)))
       (ProbComp.eval (B₁ >>= fun b => do let a ← B₀; D (combine a b))) := by
-  have h1 :
-      ProbComp.eval ((do let a ← A₀; let b ← A₁; return combine a b) >>= D) =
-        ProbComp.eval (A₀ >>= fun a => do let b ← A₁; D (combine a b)) := by
-    simp only [pmf_norm]
-  have hmid :
-      ProbComp.eval (B₀ >>= fun a => do let b ← A₁; D (combine a b)) =
-        ProbComp.eval (A₁ >>= fun b => do let a ← B₀; D (combine a b)) := by
-    simp only [pmf_norm]
-    exact PMF.bind_comm _ _ _
-  have h2 :
-      ProbComp.eval ((do let a ← B₀; let b ← B₁; return combine a b) >>= D) =
-        ProbComp.eval (B₁ >>= fun b => do let a ← B₀; D (combine a b)) := by
-    simp only [pmf_norm]
-    exact PMF.bind_comm _ _ _
-  rw [h1, h2]
+  simp only [rhl_inline]
   refine (Game.advantage_triangle _
-    (ProbComp.eval (B₀ >>= fun a => do let b ← A₁; D (combine a b))) _).trans ?_
-  rw [hmid]
+    ((ProbComp.eval B₀).bind fun a => (ProbComp.eval A₁).bind fun b =>
+      ProbComp.eval (D (combine a b))) _).trans (add_le_add_right ?_ _)
+  rhl_swap left b to_front
+  rhl_swap right b to_front
+  exact le_rfl
 
 /-- Strict-PPT efficiency certificate for `piSlotDistinguisher` on fixed-length `Fin m → β`
 tuples under `encFinFn m encB`. -/
@@ -188,13 +177,8 @@ theorem eval_mapM_range_eq_pi_map {d : ℕ} {α β : Type}
     (hslot : ∀ i : Fin d, ProbComp.eval (w i.val) = (ProbComp.eval (t i)).map enc) :
     ProbComp.eval ((List.range d).mapM w) =
       (ProbComp.eval (OracleComp.pi t)).map fun f => List.ofFn fun i => enc (f i) := by
-  rw [ProbComp.eval_mapM_range, ProbComp.eval_pi_eq_piFin]
-  have hpi : (PMF.piFin fun i : Fin d => ProbComp.eval (w i.val)) =
-      (PMF.piFin fun i : Fin d => ProbComp.eval (t i)).map fun f i => enc (f i) := by
-    rw [← PMF.piFin_map]
-    exact congrArg PMF.piFin (funext hslot)
-  rw [hpi, PMF.map_comp]
-  rfl
+  simp only [ProbComp.eval_mapM_range, ProbComp.eval_pi_eq_piFin, hslot, PMF.piFin_map,
+    rhl_inline]
 
 /-- Hybrid slot-update bridge relating a 3-way `i < j / i = j / i > j` `List.mapM` loop to
 `OracleComp.pi (Function.update (Game.hybridFamily tReal tSim j) ⟨j, hj⟩ tChal)`. -/
