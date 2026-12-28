@@ -736,8 +736,13 @@ class ReviewRecordTests(unittest.TestCase):
                        f"CLAIM review head={SHA} by=rev-b until=2026-11-25T05:30Z\n```\n"
                        "~~~text\nHOLD owner=rev-c until=2026-11-25T08:00Z reason=y\n~~~\n"
                        "Holding nothing here.", "2026-11-25T04:50:00Z", "example")
-        self.assertEqual(self.check(approve(), example),
-                         ([], ["example: Holding nothing here."]))
+        self.assertEqual(self.check(approve(), example), ([], []))
+        example_hold = post("Use this form:\n```\nHOLD owner=rev-b until=2026-11-25T08:00Z reason=x\n"
+                            "```\n~~~text\nHOLD owner=rev-c until=2026-11-25T08:00Z reason=y\n~~~\n"
+                            "Please hold off merging until #10 lands.",
+                            "2026-11-25T04:50:00Z", "example-hold")
+        self.assertEqual(self.check(approve(), example_hold),
+                         ([], ["example-hold: Please hold off merging until #10 lands."]))
         after = post("```\nnot closed\nHOLD owner=rev-b until=2026-11-25T08:00Z reason=x",
                      "2026-11-25T04:50:00Z")
         self.assertEqual(self.check(approve(), after)[0], [])
@@ -1024,8 +1029,7 @@ class ReviewRecordTests(unittest.TestCase):
         plural = post("Holds. None remain; the threshold holds.", "2026-11-25T04:25:00Z")
         refusals, advisories = self.check(before, approve(), malformed, prose, plural)
         self.assertEqual(refusals, [])
-        self.assertEqual(advisories, ["malformed: HOLD owner=rev-b until=tomorrow reason=x",
-                                      "prose: The hypotheses hold for every n."])
+        self.assertEqual(advisories, ["malformed: HOLD owner=rev-b until=tomorrow reason=x"])
         # Without an approval at the head, posts since the head was committed are listed.
         self.assertEqual(self.check(post("hold this", "2026-11-25T02:00:00Z", "old"),
                                     post("hold that", "2026-11-25T03:10:00Z", "new"))[1],
@@ -1033,6 +1037,292 @@ class ReviewRecordTests(unittest.TestCase):
         structured = post("HOLD owner=rev-b until=2026-11-25T04:10Z reason=expired",
                           "2026-11-25T04:05:00Z")
         self.assertEqual(self.check(approve(), structured), ([], []))
+
+    def test_mathematical_and_ordinary_prose_do_not_trigger_hold_advisories(self) -> None:
+        false_positives = (
+            "success means here that all entries of the projection hold, not only the requirements",
+            "`countQueries_lookupQ_le` and its siblings, hold for every oracle",
+            "The two theorems hold for every H.",
+            "The bound holds for all n; theorem holds for all n.",
+            "the two parties hold opposite control bits",
+            "slots 17 and 13 hold the zero and one success",
+            "...so the bounds hold for every positive modulus.",
+            "Holding your PR's naming to a rule that merged code does not follow would be unfair.",
+            "I did not build locally — two other reviews are holding the shared disk near its "
+            "floor — so elaboration of the strengthened definition against its downstream users "
+            "rests on CI.",
+            "Not enough disk space to hold the build outputs.",
+            "Hold on, let me check one more detail.",
+            "The invariants hold on every boundary node.",
+            "All invariants hold until the loop terminates.",
+            "This PR is no longer on hold; not on hold; no hold here.",
+            "No need to wait for CI; not waiting for human review.",
+            "HOLD-RELEASED by=rev-b",
+            "See `--hold-hubs`, `on hold`, `hold this PR`, `do not merge`, and `HOLD` in docs.",
+            "on `x` hold",
+            "do not `simp` merge",
+            "Multi-backtick `` `on hold` `` and `` `do not merge` `` in docs.",
+            "Do not equeue this.",
+            "See `ci-checks`, `lean-checks`, `source-checks`, `#123`, `PR #123`, and "
+            "`@SamuelSchlesinger`.",
+            "Thanks `@user_name` for checking `foo_bar`.",
+            "No need to wait for `ci-checks`; not waiting for `@SamuelSchlesinger`.",
+            "on ** hold",
+            "on * * hold",
+            "on __ hold",
+            "on `#123` hold",
+            "do not `ci-checks` merge",
+            "Checked `Foo.bar` holds for all inputs; no need to wait for upstream.",
+            "**Strength:** the bound holds for all n; hold for every positive modulus.",
+        )
+        for text in false_positives:
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "fp")
+                self.assertEqual(self.check(approve(), p), ([], []))
+
+    def test_verdict_sections_and_claims_exclude_prose_but_keep_explicit_holds(self) -> None:
+        verdict = post(
+            f"**APPROVE** at {SHA} by rev-a\n\n"
+            "I did not build locally — two other reviews are holding the shared disk near its "
+            "floor — so elaboration rests on CI.\n\n"
+            "Scope: whole\n"
+            "Callers: checked `Foo.bar` holds for all inputs\n"
+            "Nearest results: `Mathlib.Foo` holds; no need to wait for upstream\n"
+            "**Strength:** ...so the bounds hold for every positive modulus.\n"
+            "  Even a wrapped continuation line confirming the bounds hold for every n.\n"
+            "Proofs: `Foo.thm` holds for every n\n"
+            "Removals: none",
+            "2026-11-25T04:10:00Z",
+            "verdict",
+        )
+        claim = post(
+            f"CLAIM review head={SHA} by=rev-a until=2026-11-25T05:30Z",
+            "2026-11-25T04:05:00Z",
+            "claim",
+        )
+        claim_rel = post(
+            f"CLAIM-RELEASED head={SHA} by=rev-a reason=holding off for another reviewer",
+            "2026-11-25T04:08:00Z",
+            "claim-rel",
+        )
+        self.assertEqual(self.check(claim, claim_rel, verdict), ([], []))
+
+        # Standalone `**Strength:**` mathematical prose stays clean without suppressing
+        # record lines, while explicit holds inside labelled lines or immediately after `Removals:`
+        # (even without a blank line) ARE flagged as advisories.
+        standalone_record = post(
+            "**Strength:** the bound holds for all n; hold for every positive modulus.",
+            "2026-11-25T04:20:00Z",
+            "strength",
+        )
+        self.assertEqual(self.check(verdict, standalone_record), ([], []))
+
+        for trailer in (
+            "HOLD owner=source-check until=tomorrow reason=pending",
+            "HOLD: pending primary-source check.",
+            "Do not merge until #123 lands.",
+            "**Hold before queueing:** pending source check.",
+        ):
+            for removals_line in ("Removals: none", "- Removals: none"):
+                with self.subTest(removals=removals_line, trailer=trailer):
+                    post_after_removals = post(
+                        f"**APPROVE** at {SHA} by rev-a\n\n"
+                        "Scope: whole\n"
+                        "Callers: ok\n"
+                        "Nearest results: ok\n"
+                        "**Strength:** the bound holds for all n.\n"
+                        "Proofs: ok\n"
+                        f"{removals_line}\n"
+                        f"{trailer}",
+                        "2026-11-25T04:25:00Z",
+                        "after-removals",
+                    )
+                    self.assertEqual(
+                        self.check(post_after_removals),
+                        ([], [f"after-removals: {queue_pr._excerpt(trailer)}"]),
+                    )
+
+        for labelled_hold in (
+            "Proofs: HOLD — I noticed a gap, do not merge.",
+            "Callers: wait for #123 before merging.",
+            "Removals: none (HOLD until #123 lands)",
+        ):
+            with self.subTest(labelled_hold=labelled_hold):
+                comment = post(labelled_hold, "2026-11-25T04:25:00Z", "labelled")
+                self.assertEqual(
+                    self.check(verdict, comment),
+                    ([], [f"labelled: {labelled_hold}"]),
+                )
+
+        verdict_with_hold = post(
+            f"**APPROVE** at {SHA} by rev-a\n\n"
+            "Scope: whole\n"
+            "Callers: ok\n"
+            "Nearest results: ok\n"
+            "**Strength:** the bound holds for all n.\n"
+            "Proofs: ok\n"
+            "Removals: none\n\n"
+            "Please hold off on merging until #123 lands.",
+            "2026-11-25T04:25:00Z",
+            "verdict-hold",
+        )
+        self.assertEqual(
+            self.check(verdict_with_hold),
+            ([], ["verdict-hold: Please hold off on merging until #123 lands."]),
+        )
+
+        inline_header_hold = post(
+            f"**APPROVE** at {SHA} by rev-a (held until #7 lands)",
+            "2026-11-25T04:25:00Z",
+            "inline-hold",
+        )
+        self.assertEqual(
+            self.check(inline_header_hold),
+            ([], [f"inline-hold: **APPROVE** at {SHA} by rev-a (held until #7 lands)"]),
+        )
+
+        # Reviewer IDs containing hold words in `VERDICT_LINE` do not trigger false positives
+        # when `_verdict(post)` actually recognizes the first non-empty line as a verdict.
+        for reviewer_id in ("HOLD", "hold-bot", "`on-hold`"):
+            with self.subTest(reviewer_id=reviewer_id):
+                clean_verdict = post(
+                    f"**APPROVE** at {SHA} by {reviewer_id}\n\nScope: whole\nStrength: holds.",
+                    "2026-11-25T04:25:00Z",
+                    "hold-id",
+                )
+                self.assertEqual(self.check(clean_verdict), ([], []))
+
+        # A post starting with a fenced block (or prose line) before a verdict-shaped line
+        # is NOT recognized by `_verdict(post)` and must not strip `VERDICT_LINE`.
+        for body in (
+            "```text\nexample\n```\n**APPROVE** at aaaaaaa by HOLD",
+            "Note:\n**APPROVE** at aaaaaaa by HOLD",
+        ):
+            with self.subTest(body=body):
+                fake_verdict = post(body, "2026-11-25T04:25:00Z", "non-verdict")
+                self.assertEqual(
+                    self.check(verdict, fake_verdict),
+                    ([], ["non-verdict: **APPROVE** at aaaaaaa by HOLD"]),
+                )
+
+    def test_genuine_informal_holds_and_waits_are_caught_and_linear(self) -> None:
+        genuine_holds = (
+            "HOLD: waiting for #5",
+            "**HOLD** pending #12",
+            "don't merge",
+            "Do not merge until CI finishes.",
+            "Please don't queue this PR yet.",
+            "do not enqueue",
+            "avoid merging before #123",
+            "avoid enqueueing until #123 lands",
+            "pause queueing",
+            "please hold off on merging",
+            "hold off merging",
+            "hold back merging until #123 lands",
+            "hold this PR",
+            "hold queueing",
+            "holding the queue until CI finishes",
+            "this PR is on hold",
+            "put a hold on this",
+            "placed a hold on this PR",
+            "keeps a hold on merging",
+            "left a hold until CI passes",
+            "added a hold pending review",
+            "wait to merge",
+            "wait for #123 before merging",
+            "wait for `PR #123` before merging",
+            "waiting for CI",
+            "wait for @reviewer",
+            "hold for @reviewer",
+            "wait until @maintainer checks",
+            "wait until #123 lands",
+            "Wait until the lower PR lands.",
+            "This needs human review.",
+            "Human review is required before merge.",
+            "only merge after #123",
+            "Please hold this until I push the fix.",
+            "No. Please hold.",
+            "No. Please hold this until I push the fix.",
+            "I think not. Please hold.",
+            "  Please hold.",
+            "Not waiting for CI, but do not merge.",
+            # Target-like inline code spans
+            "Waiting for `ci-checks`.",
+            "Waiting for `lean-checks` to finish.",
+            "Hold for `ci-checks`.",
+            "Approved; hold until `ci-checks` passes.",
+            "Approved; wait until `lean-checks` is green.",
+            "Hold for `#123`.",
+            "Wait for `#123`.",
+            "Only merge after `#123`.",
+            "Waiting for `@SamuelSchlesinger`.",
+            "Hold for `source-checks`.",
+            "Waiting for `source-checks`.",
+            "Wait for `PR #123`.",
+            "Only merge after `PR #123`.",
+            # Markdown emphasis and list bullets
+            "**Hold:** pending source check.",
+            "**Please hold** until #123 lands.",
+            "**Hold** this PR until #123 lands.",
+            "**Hold** for CI.",
+            "**Wait** until #123 lands.",
+            "**Waiting** for CI.",
+            "**Do not** merge.",
+            "- Please hold.",
+            "- Hold until I push the fix.",
+            "* **Hold:** pending source check.",
+            "1. **Wait** until #123 lands.",
+            "__Hold:__ pending source check.",
+            "_Please hold_ until #123 lands.",
+            "_Wait_ for `@user_name`.",
+            # `without` blocking conditions
+            "Cannot merge without waiting for CI.",
+            "Can't queue without waiting for #123.",
+            "Don't approve without waiting for human review.",
+            "Do not proceed without waiting for @reviewer.",
+            # Common repo hold phrasings and article-prefixed targets
+            "Hold: pending primary-source check.",
+            "Hold — pending primary-source check.",
+            "Hold -- pending primary-source check.",
+            "Approved; Hold: pending source check.",
+            "Approved; Hold — pending source check.",
+            "Hold for primary-source check.",
+            "Hold for source check.",
+            "Hold for a primary-source check.",
+            "Hold on merging until #123 lands.",
+            "Hold on merging.",
+            "Holding on #123.",
+            "Approved; hold until the lower PR lands.",
+            "Approved; hold for the maintainer.",
+            "Approved; hold for the author.",
+            "Approved; wait for a review.",
+        )
+        for text in genuine_holds:
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "hold")
+                self.assertEqual(
+                    self.check(approve(), p),
+                    ([], [f"hold: {queue_pr._excerpt(text.strip())}"]),
+                )
+
+        # Structured HOLD still produces a blocking refusal (not an advisory).
+        structured = post(
+            "HOLD owner=rev-b until=2026-11-25T08:00Z reason=waiting on #123",
+            "2026-11-25T04:20:00Z",
+            "struct",
+        )
+        refusals, advisories = self.check(approve(), structured)
+        self.assertEqual(len(refusals), 1)
+        self.assertIn("HOLD owner=rev-b", refusals[0])
+        self.assertEqual(advisories, [])
+
+        # Linear-time smoke check on pathological backticks, emphasis runs, check names, and tokens.
+        self.assertFalse(queue_pr._is_free_text_hold("`a``b```c" * 5_000))
+        self.assertFalse(queue_pr._is_free_text_hold("*" * 50_000))
+        self.assertFalse(queue_pr._is_free_text_hold("_" * 50_000))
+        self.assertFalse(queue_pr._is_free_text_hold("`" + "a-" * 10_000 + "checks`"))
+        self.assertTrue(queue_pr._is_free_text_hold("HOLD " * 5_000))
+        self.assertFalse(queue_pr._is_free_text_hold("wait " * 5_000))
 
 
 class RecordAuthorTests(unittest.TestCase):
