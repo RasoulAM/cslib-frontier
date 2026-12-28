@@ -176,11 +176,11 @@ private theorem errors_of_weight_le {u : Payload} {c : CodeVectors}
     simpa [decodeVectors, modulation] using (decodeVectors_of_weight_le h0).1 0 h0
   refine ⟨fun j h => ?_, fun j h => ?_⟩
   · have := nearestErrors_encode_xor golayEncode_xor (t := 3)
-      (fun _ => seven_le_weight_golayEncode) (u.golay j) h
+      (fun _ h => Nat.le_of_succ_le (seven_le_weight_golayEncode h)) (u.golay j) h
     rw [encodeVectors, xor_xor_xor_cancel_left] at this
     rwa [golayErrors, hu]
   · have := nearestErrors_encode_xor hammingEncode_xor (t := 1)
-      (fun _ => three_le_weight_hammingEncode) (u.hamming j) h
+      (fun _ h => Nat.le_of_succ_le (three_le_weight_hammingEncode h)) (u.hamming j) h
     rw [encodeVectors, xor_xor_xor_cancel_left] at this
     rwa [hammingErrors, hu]
 
@@ -357,7 +357,7 @@ private theorem decodeFrame_zero_div_four (r : List Bool) :
   · have hm : (0, 6 + j) ∈ payloadOrder := FrameVectors.mem_bitList.2 (by omega)
     have h := FrameVectors.getD_toList (c := decodeVectors (deinterleave r)) hm
     rw [idxOf_payloadOrder_zero hj] at h
-    rw [decodeFrame, unpackBits, Nat.testBit_ofBits_lt _ _ (by omega), idxOf_bitOrder_zero _ hj, h]
+    rw [decodeFrame, unpackBits, testBit_unpackValue (by omega), idxOf_bitOrder_zero _ hj, h]
     simp [FrameVectors.bit, BitVec.getLsbD, add_comm]
   · have hlt := unpackBits_lt (receivedCount r)
       ((decodeVectors (deinterleave r)).toList payloadOrder) 0

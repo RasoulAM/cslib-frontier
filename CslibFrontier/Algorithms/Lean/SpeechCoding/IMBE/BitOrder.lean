@@ -6,6 +6,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.SpeechCoding.Interleaving
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Tables
 
 import CslibFrontier.Foundations.Data.List.IdxOf
@@ -127,28 +128,23 @@ theorem nodup_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) : (bitOrder L).
 
 /-- The encoder of the uncoded payload: the bits of the values `b 0, …, b (L + 2)` in the order of
 Section 7.1. -/
-def packBits (L : ℕ) (b : ℕ → ℕ) : List Bool := (bitOrder L).map fun p => (b p.1).testBit p.2
+def packBits (L : ℕ) (b : ℕ → ℕ) : List Bool := packValues (bitOrder L) b
 
 /-- The decoder of the uncoded payload: bit `j` of `b i` is read at its place in the order. A
 missing bit is read as zero. -/
 def unpackBits (L : ℕ) (u : List Bool) (i : ℕ) : ℕ :=
-  Nat.ofBits fun j : Fin (valueBits L i) => u.getD ((bitOrder L).idxOf (i, j.val)) false
+  unpackValue (bitOrder L) u i (valueBits L i)
 
 /-- The decoder reads a value that fits in its number of bits. -/
 theorem unpackBits_lt (L : ℕ) (u : List Bool) (i : ℕ) : unpackBits L u i < 2 ^ valueBits L i :=
-  Nat.ofBits_lt_two_pow _
+  BitVec.isLt _
 
 /-- **The decoder finds the values.** For `9 ≤ L ≤ 56`, if a value fits in its number of bits, the
 decoder reads it from the uncoded payload. -/
 theorem unpackBits_packBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {b : ℕ → ℕ} {i : ℕ}
     (hb : b i < 2 ^ valueBits L i) :
-    unpackBits L (packBits L b) i = b i := by
-  refine Nat.eq_of_testBit_eq fun j => ?_
-  rcases lt_or_ge j (valueBits L i) with hj | hj
-  · rw [unpackBits, Nat.testBit_ofBits_lt _ _ hj]
-    exact ForMathlib.List.getD_map_idxOf _ ((mem_bitOrder h9 h56).2 hj) _
-  · rw [unpackBits, Nat.testBit_ofBits_ge _ _ hj,
-      Nat.testBit_lt_two_pow (hb.trans_le (Nat.pow_le_pow_right Nat.two_pos hj))]
+    unpackBits L (packBits L b) i = b i :=
+  unpackValue_packValues (fun _ => (mem_bitOrder h9 h56).2) hb
 
 /-- **Every payload is a payload of values.** For a fixed `L` with `9 ≤ L ≤ 56`, the encoder gives
 any uncoded payload of 88 bits back from the values that the decoder reads for this `L`. With
@@ -159,7 +155,7 @@ theorem packBits_unpackBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {u : List 
   have h : packBits L (unpackBits L u) =
       (bitOrder L).map fun p => u.getD ((bitOrder L).idxOf p) false :=
     List.map_congr_left fun p hp => by
-      rw [unpackBits, Nat.testBit_ofBits_lt _ _ ((mem_bitOrder h9 h56).1 hp)]
+      rw [unpackBits, testBit_unpackValue ((mem_bitOrder h9 h56).1 hp)]
   rw [h, ForMathlib.List.map_getD_idxOf (nodup_bitOrder h9 h56)
     (hu.trans (length_bitOrder h9 h56).symm)]
 

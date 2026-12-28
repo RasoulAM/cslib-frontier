@@ -132,13 +132,31 @@ theorem nearestErrors_le (f : BitVec k → BitVec n) (v : BitVec n) (m : BitVec 
   simp only [hammingDist_equivBitVec_symm, BitVec.ofFin_toFin] at h
   rwa [nearestErrors, nearestMessage, BitVec.xor_comm, BitVec.xor_comm v]
 
-/-- For a linear encoder whose nonzero codewords have weight at least `2 * t + 1`, the decoder
-counts every error of weight at most `t` exactly. -/
+/-- The decoder takes the smallest of the nearest messages: its result is at most each message whose
+codeword is as near. -/
+theorem nearestMessage_le (f : BitVec k → BitVec n) (v : BitVec n) (m : BitVec k)
+    (h : weight (equivBitVec.symm (v ^^^ f m)) ≤ nearestErrors f v) : nearestMessage f v ≤ m := by
+  have hr := (isLeastNearestResult_leastNearest
+    (fun m : Fin (2 ^ k) => equivBitVec.symm (f (.ofFin m))) (equivBitVec.symm v)).2 m.toFin
+  simp only [hammingDist_equivBitVec_symm, BitVec.ofFin_toFin] at hr
+  exact hr.2 (by rwa [nearestErrors, nearestMessage] at h)
+
+/-- For a linear encoder whose nonzero codewords have weight at least `2 * t`, the decoder counts
+every error of weight at most `t` exactly, also if it does not correct the error. -/
 theorem nearestErrors_encode_xor (hadd : ∀ a b, f (a ^^^ b) = f a ^^^ f b)
-    (hw : ∀ m, m ≠ 0#k → 2 * t + 1 ≤ weight (equivBitVec.symm (f m)))
+    (hw : ∀ m, m ≠ 0#k → 2 * t ≤ weight (equivBitVec.symm (f m)))
     (m : BitVec k) {e : BitVec n} (he : weight (equivBitVec.symm e) ≤ t) :
     nearestErrors f (f m ^^^ e) = weight (equivBitVec.symm e) := by
-  rw [nearestErrors, nearestMessage_encode_xor hadd hw m he, xor_xor_cancel_comm]
+  have hle : nearestErrors f (f m ^^^ e) ≤ weight (equivBitVec.symm e) := by
+    simpa only [xor_xor_cancel_comm] using nearestErrors_le f (f m ^^^ e) m
+  refine hle.antisymm ?_
+  by_cases h : nearestMessage f (f m ^^^ e) = m
+  · rw [nearestErrors, h, xor_xor_cancel_comm]
+  · have h₁ := le_hammingDist_of_weight hadd hw h
+    have h₂ := hammingDist_triangle_left (equivBitVec.symm (f (nearestMessage f (f m ^^^ e))))
+      (equivBitVec.symm (f m)) (equivBitVec.symm (f m ^^^ e))
+    simp only [hammingDist_equivBitVec_symm, xor_xor_cancel_comm, nearestErrors] at h₁ h₂ hle ⊢
+    omega
 
 /-- **A perfect code.** If the nonzero codewords of a linear encoder have weight at least
 `2 * t + 1` and the balls of radius `t` around the `2 ^ k` codewords have `2 ^ n` words in all, the
