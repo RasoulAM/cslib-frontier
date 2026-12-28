@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.DiffieHellman
 public import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 public import CslibFrontier.Crypto.Protocols.UC.PortCodec
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Tactic.EncLen
 
 /-!
@@ -41,8 +42,11 @@ length clamping `clampCRS`, exponent constructor `crsOfExponents`, and binary co
   `Cslib.Crypto.Protocols.UC.computableInPolyTime_ddhCRS`: polynomial-time clamping and DDH-input
   CRS extraction.
 * `Cslib.Crypto.Protocols.UC.polyBounded_elemLenBound`,
-  `Cslib.Crypto.Protocols.UC.polyBounded_length_order`: polynomial bounds on `elemLenBound (d κ)`
-  and `|encNat (order (d κ))|` along any polynomial-time group description schedule `d`.
+  `Cslib.Crypto.Protocols.UC.polyBounded_length_order`,
+  `Cslib.Crypto.Protocols.UC.polynomiallyBounded_elemLenBound`,
+  `Cslib.Crypto.Protocols.UC.length_encNat_order_le_elemLenBound_succ`: polynomial and
+  element-length bounds on `elemLenBound (d κ)` and `|encNat (order (d κ))|` along any
+  polynomial-time group description schedule `d` (or pointwise on any group description).
 
 ## References
 
@@ -123,6 +127,42 @@ theorem polyBounded_length_order {n : ℕ} (F : PrimeOrderGroupFamily) {d : ℕ 
     fun_prop
   simpa using
     (PrimeOrderGroupFamily.computableInPolyTime_order_comp (hd.comp hκ)).polyBounded_length
+
+/-- `F.elemLenBound (d κ)` is `PolynomiallyBounded` in `κ` whenever `d` is computable in
+polynomial time from the unary security parameter. -/
+theorem polynomiallyBounded_elemLenBound (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hd : ComputableInPolyTime d encUnary F.encDesc) :
+    PolynomiallyBounded fun κ => F.elemLenBound (d κ) := by
+  obtain ⟨c, k, hck⟩ := (F.computableInPolyTime_elemLenBound hd).polyBounded_length.exists_le
+  exact polynomiallyBounded_iff_le.mpr ⟨c, k, fun κ => by
+    simpa only [encUnary_apply, List.length_replicate] using hck κ⟩
+
+/-- Because `F.encode desc` injects `F.Carrier desc` (of cardinality `F.order desc`) into bit
+strings of length at most `F.elemLenBound desc`, `F.order desc < 2 ^ (F.elemLenBound desc + 1)`
+and hence `(encNat (F.order desc)).length ≤ F.elemLenBound desc + 1`. -/
+theorem length_encNat_order_le_elemLenBound_succ (F : PrimeOrderGroupFamily) (desc : F.Desc) :
+    (encNat (F.order desc)).length ≤ F.elemLenBound desc + 1 := by
+  let B := F.elemLenBound desc
+  let f : F.Carrier desc → Σ k : Fin (B + 1), Fin k.val → Bool := fun x =>
+    ⟨⟨(F.encode desc x).length, Nat.lt_succ_of_le (F.length_encode_le_elemLenBound desc x)⟩,
+      fun i => (F.encode desc x).get i⟩
+  have hf : Function.Injective f := fun x y hxy => by
+    apply F.encode_injective desc
+    simpa [f] using congrArg (fun p : Σ k : Fin (B + 1), Fin k.val → Bool => List.ofFn p.2) hxy
+  have : Finite (F.Carrier desc) := Finite.of_injective f hf
+  have hcard :
+      Nat.card (F.Carrier desc) ≤ Fintype.card (Σ k : Fin (B + 1), Fin k.val → Bool) := by
+    rw [← Nat.card_eq_fintype_card]
+    exact Nat.card_le_card_of_injective f hf
+  rw [F.card_carrier desc] at hcard
+  have hsum : ∀ n : ℕ, ∑ k ∈ Finset.range n, 2 ^ k < 2 ^ n := fun n => by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ, pow_succ]
+      omega
+  refine length_encNat_le_of_lt_two_pow (hcard.trans_lt ?_)
+  simpa [Fintype.card_sigma, Fintype.card_fun, Fin.sum_univ_eq_sum_range] using hsum (B + 1)
 
 /-- Every canonical CRS triple fits within `elemLenBound`, so `clampCRS` leaves it unchanged. -/
 theorem clampCRS_crsOfExponents (F : PrimeOrderGroupFamily) (desc : F.Desc)

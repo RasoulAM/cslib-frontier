@@ -10,9 +10,13 @@ module
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Protocol
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCJointStateCRS.Realize
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -66,6 +70,17 @@ single static corruption set `C` across all `m` sessions, #1212, #8377, #5293):
    on `schnorrGroups` / `constD23` at `m = 2` for both `dummyAdversary` (`jucConcreteEnv`) and
    non-dummy `jucConcreteAdv` (`jucConcreteBoolEnv` over `boolPort`) across all four static
    corruption sets `C ⊆ Fin 2`.
+10. **`Profile.execCut` target hardening and separation tests (`ExecCut.lean`, `#10521`)**:
+    exercises every public definition and theorem of `ExecCut.lean` on a scaling `(κ, z)`-dependent
+    PPT environment (proved not bounded by any constant `WordInterface.requestCost`), instantiates
+    every `PolynomiallyBounded`-only cap theorem on a classical non-computable selector `dClassical`
+    between `d23` and `d23Gen4`, checks a stateful adversary failing both
+    `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, checks a reply-forwarding
+    environment failing `jucCRSExecCutSource` yet admitted by `jucCRSSource` and
+    `jucCRSExecCutTarget` (noting `OutputBounded` does not apply to `UCJointStateCRS`), checks the
+    `#10521` echo-doubling separation between `jucCRSTarget` and `jucCRSExecCutTarget`, and proves
+    `jucCRSProtocol` fails global `Machine.IsReplyBounded` despite unconditional
+    `protocolCap_jucCRSProtocol`.
 -/
 
 set_option linter.privateModule false
@@ -1378,5 +1393,602 @@ example :
               (hrb.liftRight (iL := WordInterface.net (fcomMultiPartyPort 2)))⟩⟩⟩
 
 end PPTWitnesses
+
+/-! ### 10. `Profile.execCut` target hardening and separation tests (`#10521`) -/
+
+section ExecCutTests
+
+open Turing.MultiTapeTM
+
+private def d23Gen4 : schnorrGroups.Desc :=
+  ⟨23, 11, 4, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+
+private noncomputable def dClassical (P : ℕ → Prop) (κ : ℕ) : schnorrGroups.Desc :=
+  @ite _ (P κ) (Classical.propDecidable _) d23 d23Gen4
+
+private theorem polynomiallyBounded_dClassical (P : ℕ → Prop) :
+    PolynomiallyBounded fun κ => schnorrGroups.elemLenBound (dClassical P κ) :=
+  polynomiallyBounded_iff_le.mpr
+    ⟨max (schnorrGroups.elemLenBound d23) (schnorrGroups.elemLenBound d23Gen4), 0, fun κ => by
+      unfold dClassical
+      split_ifs <;> simp⟩
+
+private def deliverCommitQuery (w : List Bool) : JucCRSRoutedQ 2 :=
+  .inr (.inl ⟨0, .deliverCommit ⟨w, []⟩⟩)
+
+private theorem length_deliverCommitQuery (w : List Bool) :
+    ((jucCRSRealNetPort 2).query (deliverCommitQuery w)).length = 2 * w.length + 6 := by
+  change (true :: false :: encProd (encFinEnum (Fin 2)) crsCommitRawNetPort.query
+    (0, .deliverCommit ⟨w, []⟩)).length = _
+  rw [List.length_cons, List.length_cons, length_encProd, encFinEnum_fin_apply]
+  change 2 * 0 + 1 + (true :: false :: encProd encBits encBits (w, [])).length + 1 + 1 = _
+  enc_len
+
+private theorem computable_deliverCommitQuery :
+    ComputableInPolyTime (fun w : List Bool => (jucCRSRealNetPort 2).query (deliverCommitQuery w))
+      encBits encBits := by
+  have hp : ComputableInPolyTime (fun w : List Bool => encProd encBits encBits (w, []))
+      encBits encBits :=
+    (ComputableInPolyTime.of_eq (f := fun p : List Bool × List Bool => encProd encBits encBits p)
+      (encIn := encProd encBits encBits) (encOut := encBits) fun _ => rfl).comp
+      ((by fun_prop : ComputableInPolyTime (fun w : List Bool => w) encBits encBits).prod
+        (.const ([] : List Bool)))
+  have hc : ComputableInPolyTime
+      (fun w : List Bool => [true, false, false, true, false] ++ w) encBits encBits := by
+    realize_ppt
+  exact hc.comp hp
+
+/-- Scaling `(κ, z)`-dependent environment sending a `deliverCommit` query whose payload has
+length `κ + z.length`. -/
+private def jucScalingEnv :
+    Environment 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (JucCRSRoutedQ 2) JucCRSRoutedR := fun κ z => do
+  let _ ← queryAdv (deliverCommitQuery (List.replicate κ true ++ z))
+  pure true
+
+private theorem jucScalingEnv_isPPT :
+    jucScalingEnv.IsPPT (fcomMultiPartyPort 2) (jucCRSRealNetPort 2) := by
+  let iface := WordInterface.exec (fcomMultiPartyPort 2) (jucCRSRealNetPort 2)
+  have hpay : ComputableInPolyTime (fun e : EnvParam => List.replicate e.secParam true ++ e.aux)
+      encEnvParam encBits := by
+    have hκ : ComputableInPolyTime (fun e : EnvParam => List.replicate e.secParam true)
+        encEnvParam encBits :=
+      (ComputableInPolyTime.of_eq (f := fun n : ℕ => List.replicate n true) (encIn := encUnary)
+        (encOut := encBits) fun _ => rfl).comp (by fun_prop)
+    have happ : ComputableInPolyTime (fun p : List Bool × List Bool => p.1 ++ p.2)
+        (encProd encBits encBits) encBits := by realize_ppt
+    exact happ.comp (hκ.prod (by fun_prop))
+  have hq := iface.isOraclePPTOn_lowerWith_query (input := encEnvParam)
+    (query := fun e : EnvParam =>
+      .inr (deliverCommitQuery (List.replicate e.secParam true ++ e.aux)))
+    (limit := EnvParam.replyBound) (.const (Sum.inr () : iface.Channel))
+    (computable_deliverCommitQuery.comp hpay) (by fun_prop)
+  exact ((IsOraclePPTOn.iff_encoded.mpr hq).map (.const true)).congr fun _ _ _ _ => by
+    simp only [jucScalingEnv, queryAdv, ProbOracleComp.lowerWith_bind,
+      ProbOracleComp.lowerWith_pure, map_eq_bind_pure_comp]
+    rfl
+
+private theorem jucScalingEnv_cost :
+    ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (fcomMultiPartyPort 2) (jucCRSRealNetPort 2)).requestCost
+        (jucScalingEnv κ z) (B (κ, z)) := by
+  refine ⟨fun p => 2 * (p.1 + p.2.length) + 7, by fun_prop, fun κ z => ?_⟩
+  refine ((OracleComp.IsCostBounded.query (Sum.inr (Sum.inr (deliverCommitQuery
+    (List.replicate κ true ++ z))))).bind (m := 0) fun _ => .pure true 0).mono ?_
+  change ((jucCRSRealNetPort 2).query (deliverCommitQuery (List.replicate κ true ++ z))).length +
+    1 + 0 ≤ _
+  rw [length_deliverCommitQuery, List.length_append, List.length_replicate]
+
+private theorem jucScalingEnv_not_constCost :
+    ¬ ∃ M : ℕ, ∀ κ z, OracleComp.IsCostBounded
+      (WordInterface.exec (fcomMultiPartyPort 2) (jucCRSRealNetPort 2)).requestCost
+      (jucScalingEnv κ z) M := by
+  rintro ⟨M, hM⟩
+  have h := (OracleComp.IsCostBounded.liftBind_iff.mp (hM M [])).1
+  change ((jucCRSRealNetPort 2).query (deliverCommitQuery (List.replicate M true ++ []))).length +
+    1 ≤ M at h
+  rw [length_deliverCommitQuery, List.length_append, List.length_replicate] at h
+  omega
+
+private def jucScalingDraw : Computational.Sampler := fun κ => pure (List.replicate κ true)
+
+private theorem jucScalingDraw_isPPT : IsPPTOn encUnary encBits jucScalingDraw :=
+  (ComputableInPolyTime.of_eq (f := fun n : ℕ => List.replicate n true) (encIn := encUnary)
+    (encOut := encBits) fun _ => rfl).isPPTOn
+
+/-- Reply-forwarding environment reading the `fcrs` backdoor and sending back the raw encoded reply
+as a `deliverCommit` payload. Note: `WordPKEScheme.OutputBounded` does not apply to
+`UCJointStateCRS`; this environment witnesses the strict inclusion
+`jucCRSExecCutSource ⊂ jucCRSSource` (it fails `HasPolyRequestCost` over untruncated replies yet is
+admitted by `jucCRSSource` and `jucCRSExecCutTarget` via `jucCRSSource_tests_dummy`). -/
+private def jucForwardEnv :
+    Environment 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (JucCRSRoutedQ 2) JucCRSRoutedR := fun _ _ => do
+  let r ← queryAdv (.inr (.inr (.inr ())))
+  let _ ← queryAdv (deliverCommitQuery ((jucCRSRealNetPort 2).reply r))
+  pure true
+
+private theorem jucForwardEnv_isPPT :
+    jucForwardEnv.IsPPT (fcomMultiPartyPort 2) (jucCRSRealNetPort 2) := by
+  let net := jucCRSRealNetPort 2
+  let iface := WordInterface.exec (fcomMultiPartyPort 2) net
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hq₁ := IsOraclePPTOn.iff_encoded.mpr <| iface.isOraclePPTOn_lowerWith_query
+    (query := fun _ : EnvParam => (.inr (.inr (.inr (.inr ()))) :
+      (Fin 2 × SubSessionInput (Fin 2) CommitmentInput) ⊕ JucCRSRoutedQ 2))
+    (.const (Sum.inr () : iface.Channel)) (.const _) hlim
+  have hq₂ := (IsOraclePPTOn.iff_encoded.mpr <| iface.isOraclePPTOn_lowerWith_query
+    (input := encProd encEnvParam (iface.reply (.inr (.inr (.inr (.inr ()))))))
+    (query := fun p : EnvParam × JucCRSRoutedR => .inr (deliverCommitQuery (net.reply p.2)))
+    (.const (Sum.inr () : iface.Channel))
+    (computable_deliverCommitQuery.comp
+      ((ComputableInPolyTime.of_eq (f := net.reply)
+        (encIn := iface.reply (.inr (.inr (.inr (.inr ()))))) (encOut := encBits) fun _ => rfl).comp
+        (.snd encEnvParam (iface.reply (.inr (.inr (.inr (.inr ()))))))))
+    (hlim.comp (.fst _ _))).map (ComputableInPolyTime.const (encOut := encBool) true)
+  exact (hq₁.bind_with hq₂).congr fun _ _ _ _ => by
+    simp only [jucForwardEnv, queryAdv, ProbOracleComp.lowerWith_bind,
+      ProbOracleComp.lowerWith_pure]
+    rfl
+
+private theorem jucForwardEnv_not_execCutSource (C : Finset (Fin 2)) :
+    ¬ (jucCRSExecCutSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+      (jucCRSRealNetPort 2) (dummyAdversary 2 (JucCRSRoutedQ 2) JucCRSRoutedR) C jucForwardEnv := by
+  rintro ⟨_, B, _, hB⟩
+  have h1 := (OracleComp.IsCostBounded.liftBind_iff.mp (hB 0 [])).2
+    (.inr (.inr (.inr ⟨List.replicate (B (0, []) + 1) true, [], []⟩)))
+  have h2 := (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+  change ((jucCRSRealNetPort 2).query (deliverCommitQuery
+    ((jucCRSRealNetPort 2).reply
+      (.inr (.inr (.inr ⟨List.replicate (B (0, []) + 1) true, [], []⟩)))))).length + 1 ≤ _ at h2
+  rw [length_deliverCommitQuery] at h2
+  have hlen : (List.replicate (B (0, []) + 1) true).length ≤
+      ((jucCRSRealNetPort 2).reply
+        (.inr (.inr (.inr ⟨List.replicate (B (0, []) + 1) true, [], []⟩)))).length := by
+    change _ ≤ (true :: true :: true :: encCRSTriple
+      ⟨List.replicate (B (0, []) + 1) true, [], []⟩).length
+    rw [List.length_cons, List.length_cons, List.length_cons, length_encCRSTriple]
+    dsimp only
+    omega
+  rw [List.length_replicate] at hlen
+  omega
+
+/-- Stateful strict-PPT adversary storing one bit per activation in `List Bool` and sending its
+full accumulated state inside `deliverCommit`, while replying with a single bit over `boolPort`.
+It fails both `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, yet is accepted by
+`jucCRSSource`, `jucCRSExecCutTarget`, and `isPPT_ideal_exec_jucCRS_compSim`. -/
+private def jucStashAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (JucCRSFullNetQ 2) CRSCommitFullNetR Bool Bool := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle b st := do
+      let _ ← ProbOracleComp.query (deliverCommitQuery st)
+      pure (b, b :: st) }
+
+private theorem jucStashAdv_isPPT : jucStashAdv.IsPPT (jucCRSRealNetPort 2) boolPort := by
+  let net := jucCRSRealNetPort 2
+  let iNet := WordInterface.net net
+  let Call := PPTParam 2 × (Unit × List Bool) × List Bool
+  let encCall := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+  have hb : ComputableInPolyTime (fun x : Call => boolPort.queryDecoder.decode x.2.1.2)
+      encCall encBool :=
+    boolPort.queryDecoder.computableInPolyTime.comp (by
+      unfold encCall encHandlerCall
+      fun_prop)
+  have hst : ComputableInPolyTime (fun x : Call => x.2.2) encCall encBits := by
+    unfold encCall encHandlerCall
+    fun_prop
+  have hlim : ComputableInPolyTime (fun x : Call => x.1.replyBound) encCall encUnary := by
+    unfold encCall encHandlerCall
+    fun_prop
+  have hcall := IsOraclePPTOn.iff_encoded.mpr <| iNet.isOraclePPTOn_lowerWith_query
+    (query := fun x : Call => deliverCommitQuery x.2.2) (.const ())
+    (computable_deliverCommitQuery.comp hst) hlim
+  have hf : ComputableInPolyTime
+      (fun p : Call × JucCRSRoutedR =>
+        (boolPort.reply (boolPort.queryDecoder.decode p.1.2.1.2),
+          boolPort.queryDecoder.decode p.1.2.1.2 :: p.1.2.2))
+      (encProd encCall net.reply) (encProd encBits encBits) := by
+    have hb' := hb.comp (.fst encCall net.reply)
+    have hcons : ComputableInPolyTime (fun p : Bool × List Bool => p.1 :: p.2)
+        (encProd encBool encBits) encBits := by realize_ppt
+    exact ((ComputableInPolyTime.of_eq (f := boolPort.reply) (encOut := encBits)
+      fun _ => rfl).comp hb').prod (hcons.comp (hb'.prod (hst.comp (.fst _ _))))
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits) []).isPPTOn
+    normalize := .snd (encPPTParam 2) encBits
+    growth := fun _ _ => 1
+    growth_poly := PolyBounded.const 1
+    handle := (hcall.map_with (f := fun x _ =>
+      (boolPort.reply (boolPort.queryDecoder.decode x.2.1.2),
+        boolPort.queryDecoder.decode x.2.1.2 :: x.2.2)) hf).congr fun x _ _ _ => by
+      simp only [wordHandle, jucStashAdv, Decoder.bits, StateT.run, ProbOracleComp.lowerWith,
+        ProbOracleComp.simulate_bind, ProbOracleComp.simulate_pure, map_eq_bind_pure_comp,
+        bind_assoc, pure_bind, Function.comp_apply]
+      rfl
+    preserve := fun _ _ _ _ hr => by
+      obtain ⟨_, hu, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hr
+      simp only [jucStashAdv, StateT.run, ProbOracleComp.lowerWith_bind,
+        ProbOracleComp.lowerWith_pure] at hu
+      obtain ⟨_, _, hp⟩ := OracleComp.mem_supportWith_freeMBind_iff.mp hu
+      rw [OracleComp.eq_of_mem_supportWith_pure hp]
+      exact Nat.le_refl _ }⟩
+
+private theorem jucStashAdv_isReplyBounded :
+    Machine.IsReplyBounded jucStashAdv (WordInterface.net (jucCRSRealNetPort 2))
+      (WordInterface.net boolPort) :=
+  ⟨fun _ => 1, PolyBounded.const 1, fun _ _ _ x _ => by
+    cases x.1 <;> simp only [WordInterface.net, boolPort, encBool_apply,
+      List.length_singleton, le_refl]⟩
+
+private theorem jucStashAdv_not_requestCostBounded :
+    ¬ AdversaryRequestCostBounded (jucCRSRealNetPort 2) boolPort jucStashAdv ∧
+      ¬ SteadyAdversaryAdmissible (jucCRSRealNetPort 2) boolPort jucStashAdv := by
+  have hnc : ¬ AdversaryRequestCostBounded (jucCRSRealNetPort 2) boolPort jucStashAdv := by
+    rintro ⟨budget, _, hbud⟩
+    let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    have h := (OracleComp.IsCostBounded.liftBind_iff.mp
+      (hbud p [] (List.replicate (budget p [] + 1) true))).1
+    change ((jucCRSRealNetPort 2).query
+      (deliverCommitQuery (List.replicate (budget p [] + 1) true))).length + 1 ≤ budget p [] at h
+    rw [length_deliverCommitQuery, List.length_replicate] at h
+    omega
+  exact ⟨hnc, fun hs => hnc hs.requestCostBounded⟩
+
+/-- `jucCRSProtocol` fails global `Machine.IsReplyBounded` because unreachable states can store an
+arbitrarily long `CRSTriple` returned verbatim by the `fcrs` backdoor, even though
+`protocolCap_jucCRSProtocol` holds unconditionally over reachable runs. -/
+private theorem jucCRSProtocol_not_isReplyBounded (C : Finset (Fin 2)) :
+    ¬ Machine.IsReplyBounded (jucCRSProtocol schnorrGroups constD23 2) WordInterface.empty
+        (WordInterface.protocol (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2)) := by
+  rintro ⟨bound, _, hbound⟩
+  let p : PPTParam 2 := ⟨0, 0, C⟩
+  let crs : CRSTriple := ⟨List.replicate (bound p + 1) true, [], []⟩
+  let st₀ : (jucCRSProtocol schnorrGroups constD23 2 p.secParam p.corrupted).State :=
+    (JucCRSState.empty 2, crs)
+  have h := hbound p (.inr (.inr (.inr ()))) st₀ (.inr (.inr crs), st₀)
+    (by
+      have heq : ((jucCRSProtocol schnorrGroups constD23 2 p.secParam p.corrupted).handle
+          (.inr (.inr (.inr ())))).run st₀ = pure (.inr (.inr crs), st₀) := by
+        simp only [jucCRSProtocol, compose, Machine.comp, hybridWrap, fcrs,
+          IdealFunctionality.toProtocol, StateT.run, StateT.lift, queryAdv,
+          ProbOracleComp.sample_pure, st₀]
+        rfl
+      rw [heq, ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _)
+  change ((jucCRSProtocolNetPort 2).reply (.inr (.inr crs))).length ≤ bound p at h
+  change (true :: true :: encCRSTriple crs).length ≤ bound p at h
+  rw [List.length_cons, List.length_cons, length_encCRSTriple] at h
+  simp only [crs, List.length_replicate] at h
+  omega
+
+-- Negative separation (#10521): `jucCRSExecCutTarget` strictly strengthens `jucCRSTarget`.
+private def jucBitsPort : WordPort (List Bool) (List Bool) :=
+  ⟨encBits, Decoder.bits, encBits, Decoder.bits⟩
+
+private def jucDoublingAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (JucCRSFullNetQ 2) CRSCommitFullNetR (List Bool) (List Bool) := fun _ _ =>
+  { State := PUnit
+    init := pure PUnit.unit
+    handle w _ := pure (w ++ w, PUnit.unit) }
+
+private theorem jucDoublingAdv_isPPT : jucDoublingAdv.IsPPT (jucCRSRealNetPort 2) jucBitsPort := by
+  let EArg := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+  have hdbl : ComputableInPolyTime
+      (fun x : PPTParam 2 × (Unit × List Bool) × List Bool =>
+        (x.2.1.2 ++ x.2.1.2, ([] : List Bool)))
+      EArg (encProd encBits encBits) := by
+    realize_ppt [EArg, encHandlerCall]
+  exact ⟨{
+    codec := fun _ _ => punitWordCodec
+    init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+    handle := hdbl.isOraclePPTOn.congr fun _ _ _ _ => rfl
+    normalize := ComputableInPolyTime.const []
+    growth := fun _ _ => 0
+    growth_poly := PolyBounded.const 0
+    preserve := fun _ _ _ _ hx => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
+      exact le_rfl }⟩
+
+private def jucFeedbackEnv :
+    Environment 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (List Bool) (List Bool) := fun κ _ => do
+  let _ ← OracleComp.iterate (κ + 1) (fun w => queryAdv w) [true]
+  pure true
+
+private theorem jucFeedbackEnv_isPPT :
+    jucFeedbackEnv.IsPPT (fcomMultiPartyPort 2) jucBitsPort := by
+  let iE := WordInterface.exec (fcomMultiPartyPort 2) jucBitsPort
+  let step (e : EnvParam) (w : List Bool) : FunctionOracleComp iE.Channel (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query
+      (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), w)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hstep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun p => step p.1 p.2) :=
+    IsOraclePPTOn.query_take (Sum.inr () : iE.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop)
+    (ComputableInPolyTime.const [true]) hstep
+    (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
+      hlim.polyBounded_length)
+    (fun _ _ next hnext => by
+      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
+  refine (hloop.map (.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
+  rw [jucFeedbackEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+    ProbOracleComp.simulate_pure, map_eq_bind_pure_comp, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  refine congrArg (fun p => p >>= fun _ => pure true)
+    (congrArg (fun f => OracleComp.iterate (e.secParam + 1) f [true]) (funext fun w => ?_))
+  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate,
+    ProbOracleComp.simulate_query]
+  rfl
+
+private theorem juc_two_pow_mul_le_of_repliesFitOn {ιI : Type} {I : ιI → Type}
+    {iI : WordInterface I}
+    {M : Machine I (execSpec 2 (SubSessionInput (Fin 2) CommitmentInput) CommitmentOutput
+      (List Bool) (List Bool))}
+    (hM : ∀ w s, ∃ s', (M.handle (.inr w)).run s = pure (w ++ w, s')) {L : ℕ}
+    (cont : List Bool → ProbOracleComp (execSpec 2 (SubSessionInput (Fin 2) CommitmentInput)
+      CommitmentOutput (List Bool) (List Bool)) Bool)
+    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State)
+    (hfit : RepliesFitOn M iI (WordInterface.exec (fcomMultiPartyPort 2) jucBitsPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+      (OracleComp.iterate k (fun u => queryAdv u) w >>= cont) s PUnit.unit) :
+    2 ^ k * w.length ≤ L := by
+  induction k generalizing w s with
+  | zero => omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    generalize hp : (queryAdv w >>= _) = prog at hfit
+    cases hfit with
+    | pure _ _ _ | coin _ => cases hp
+    | query fits next =>
+      cases hp
+      obtain ⟨s', hs'⟩ := hM w s
+      have hmem : ((w ++ w, s'), PUnit.unit) ∈ (ProbOracleComp.runWith
+          (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+          (ProbOracleComp.lowerWith iI 0 ((M.handle (.inr w)).run s)) PUnit.unit).support := by
+        rw [hs']
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hlen : (w ++ w).length ≤ L := fits _ hmem
+      rcases k.eq_zero_or_pos with rfl | hk
+      · simpa [two_mul] using hlen
+      · have h := ih hk (w ++ w) s' (next _ hmem)
+        rw [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at h
+        exact h
+
+private theorem juc_not_adversaryCap_feedbackEnv {NQ NR : Type} {net : WordPort NQ NR}
+    {S : Adversary 2 (List Bool) (List Bool) NQ NR} (C : Finset (Fin 2))
+    (hS : ∀ κ w s, ∃ s', ((S κ C).handle w).run s = pure (w ++ w, s')) :
+    ¬ Computational.AdversaryCap (fcomMultiPartyPort 2) net jucBitsPort S C jucFeedbackEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
+    fun_prop
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s₀, hs₀⟩ := (S κ C).init.eval.support_nonempty
+  have h := juc_two_pow_mul_le_of_repliesFitOn (M := liftAdversary (S κ C)) (fun w s => by
+      obtain ⟨s', hs'⟩ := hS κ w s
+      refine ⟨s', ?_⟩
+      simp only [liftAdversary, Machine.liftRight, StateT.run] at hs' ⊢
+      rw [hs', Machine.liftRightProgram_pure])
+    (fun _ => pure true) (κ + 1) κ.succ_pos [true] s₀
+    (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit s₀ hs₀)
+  simp only [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Classical non-computable selector test: every `PolynomiallyBounded`-only reply/protocol/exec
+cap theorem in `Certificates.lean` and `ExecCut.lean` applies directly to `dClassical P` for
+arbitrary `P : ℕ → Prop` without requiring
+`ComputableInPolyTime (dClassical P) encUnary schnorrGroups.encDesc`, alongside the shared
+`DualModeCRS.lean` `PrimeOrderGroupFamily` bounds. -/
+example (P : ℕ → Prop) (C : Finset (Fin 2)) :
+    let d := dClassical P
+    (∀ κ, (encNat (schnorrGroups.order (d κ))).length ≤ schnorrGroups.elemLenBound (d κ) + 1) ∧
+      PolynomiallyBounded (fun κ => schnorrGroups.elemLenBound (constD23 κ)) ∧
+      Machine.IsReplyBounded (jucCRSSim schnorrGroups d 2)
+          (WordInterface.net (fcomMultiIdealNetPort 2)) (WordInterface.net (jucCRSRealNetPort 2)) ∧
+      AdversaryRequestCostBounded (fcomMultiIdealNetPort 2) (jucCRSRealNetPort 2)
+        (jucCRSSim schnorrGroups d 2) ∧
+      Computational.ExecCap (fcomMultiPartyPort 2) (fcomMultiBackPort 2) (jucCRSRealNetPort 2)
+        (fcom.multiSession (Fin 2)).toProtocol (jucCRSSim schnorrGroups d 2) C jucScalingEnv ∧
+      Computational.ExecCap (fcomMultiPartyPort 2) (fcomMultiBackPort 2) boolPort
+        (fcom.multiSession (Fin 2)).toProtocol
+        (compSim (jucCRSSim schnorrGroups d 2) jucStashAdv) C jucConcreteBoolEnv ∧
+      Computational.ExecCap (fcomMultiPartyPort 2) (fcomMultiBackPort 2) (jucCRSRealNetPort 2)
+        (fcom.multiSession (Fin 2)).toProtocol
+        (compSim (jucCRSSim schnorrGroups d 2) (dummyAdversary 2 _ _)) C jucScalingEnv ∧
+      Computational.ProtocolCap (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2)
+        (jucCRSProtocol schnorrGroups d 2) jucStashAdv C jucConcreteBoolEnv ∧
+      Computational.ExecCap (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2) boolPort
+        (jucCRSProtocol schnorrGroups d 2) jucStashAdv C jucConcreteBoolEnv ∧
+      Computational.ExecCap (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2) (jucCRSRealNetPort 2)
+        (jucCRSProtocol schnorrGroups d 2) (dummyAdversary 2 _ _) C jucScalingEnv ∧
+      (Computational.Profile.execCut (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2) boolPort
+        (jucCRSProtocol schnorrGroups d 2)).Tests (fcomMultiPartyPort 2) boolPort jucStashAdv C
+          jucConcreteBoolEnv := by
+  have hB := polynomiallyBounded_dClassical P
+  have hcapS := Computational.ReplyCap.of_global jucConcreteBoolEnv C
+    (jucStashAdv_isReplyBounded.liftRight (iL := WordInterface.net (fcomMultiPartyPort 2)))
+  exact ⟨fun κ => length_encNat_order_le_elemLenBound_succ schnorrGroups (dClassical P κ),
+    polynomiallyBounded_elemLenBound schnorrGroups (d := constD23) (.const d23),
+    jucCRSSim_isReplyBounded schnorrGroups 2 hB,
+    adversaryRequestCostBounded_jucCRSSim schnorrGroups (dClassical P) 2,
+    execCap_fcomMultiSession_jucCRSSim schnorrGroups 2 hB C jucScalingEnv,
+    execCap_fcomMultiSession_compSim_jucCRSSim schnorrGroups 2 hB boolPort C _ hcapS,
+    execCap_fcomMultiSession_compSim_jucCRSSim_of_cost schnorrGroups 2 hB (jucCRSRealNetPort 2)
+      (Adversary.isPPT_dummyAdversary 2 _) C jucScalingEnv jucScalingEnv_cost,
+    protocolCap_jucCRSProtocol schnorrGroups 2 hB jucStashAdv C jucConcreteBoolEnv,
+    execCap_jucCRSProtocol schnorrGroups 2 hB boolPort C jucConcreteBoolEnv hcapS,
+    execCap_jucCRSProtocol_of_cost schnorrGroups 2 hB (jucCRSRealNetPort 2)
+      (Adversary.isPPT_dummyAdversary 2 _) C jucScalingEnv jucScalingEnv_cost,
+    (tests_profileExecCut_jucCRSProtocol_iff schnorrGroups 2 hB boolPort jucStashAdv C
+      jucConcreteBoolEnv).mpr ⟨jucConcreteBoolEnv_isPPT, trivial, hcapS⟩⟩
+
+/-- Positive non-vacuity and separation checks for `ExecCut.lean` over `schnorrGroups` at `m = 2`:
+- `jucScalingEnv` is admitted by `jucCRSExecCutSource`, `jucCRSSource`, and `jucCRSExecCutTarget`
+  and yields closed ideal execution `IsPPT encBool` via `isPPT_ideal_exec_fcomMultiSession`,
+  `isPPT_ideal_exec_jucCRS_dummy`, and `isPPT_ideal_exec_jucCRS_of_cost`;
+- `jucForwardEnv` fails `jucCRSExecCutSource` yet is admitted by `jucCRSSource` and
+  `jucCRSExecCutTarget`;
+- `jucStashAdv` fails `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, yet passes
+  `isPPT_ideal_exec_jucCRS_compSim` and `jucCRSWitness_execCut_of_ddh`;
+- `jucDoublingAdv` + `jucFeedbackEnv` is accepted by `jucCRSTarget` yet rejected by
+  `jucCRSExecCutTarget` and `jucCRSSource`;
+- `jucCRSDummyWitness_execCut_of_ddh`, `jucCRSWitness_execCut_of_ddh`,
+  `jucCRS_emulatesOn_execCut_admissible_of_ddh`, `jucCRS_emulatesOn_execCut_of_ddh`, and
+  `jucCRS_emulatesOn_profileExecCut_of_ddh` all instantiate with `Witness.isPPT_ideal_exec` on
+  `jucScalingDraw`. -/
+example (C : Finset (Fin 2)) :
+    (jucCRSExecCutSource 2 (jucCRSRealNetPort 2)).Eligible (jucCRSRealNetPort 2)
+        (dummyAdversary 2 (JucCRSRoutedQ 2) JucCRSRoutedR) ∧
+      (jucCRSExecCutSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (dummyAdversary 2 _ _) C jucScalingEnv ∧
+      (jucCRSSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (dummyAdversary 2 _ _) C jucScalingEnv ∧
+      (¬ ∃ M : ℕ, ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (fcomMultiPartyPort 2) (jucCRSRealNetPort 2)).requestCost
+        (jucScalingEnv κ z) M) ∧
+      (jucCRSSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (dummyAdversary 2 _ _) C jucForwardEnv ∧
+      ¬ (jucCRSExecCutSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (dummyAdversary 2 _ _) C jucForwardEnv ∧
+      (jucCRSTarget 2 (List Bool) (List Bool)).Tests (fcomMultiPartyPort 2) jucBitsPort
+        (compSim (jucCRSSim schnorrGroups constD23 2) jucDoublingAdv) C jucFeedbackEnv ∧
+      ¬ (jucCRSExecCutTarget 2 jucBitsPort).Tests (fcomMultiPartyPort 2) jucBitsPort
+        (compSim (jucCRSSim schnorrGroups constD23 2) jucDoublingAdv) C jucFeedbackEnv ∧
+      ¬ (jucCRSSource 2 jucBitsPort).Tests (fcomMultiPartyPort 2) jucBitsPort
+        jucDoublingAdv C jucFeedbackEnv ∧
+      IsPPT encBool (fun κ z => exec (fcom.multiSession (Fin 2)).toProtocol
+        (jucCRSSim schnorrGroups constD23 2) C jucScalingEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (fcom.multiSession (Fin 2)).toProtocol
+        (compSim (jucCRSSim schnorrGroups constD23 2) jucStashAdv) C jucConcreteBoolEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (fcom.multiSession (Fin 2)).toProtocol
+        (compSim (jucCRSSim schnorrGroups constD23 2) (dummyAdversary 2 _ _)) C jucScalingEnv κ z) ∧
+      IsPPTOn encUnary encBits jucScalingDraw ∧
+      (∀ {d : ℕ → schnorrGroups.Desc}, ComputableInPolyTime d encUnary schnorrGroups.encDesc →
+        schnorrGroups.DDH (fun n => PMF.pure (d n)) →
+        Computational.EmulatesOn (fcomMultiPartyPort 2) boolPort (jucCRSSource 2 boolPort)
+          (jucCRSExecCutTarget 2 boolPort) (jucCRSProtocol schnorrGroups d 2)
+          (fcom.multiSession (Fin 2)).toProtocol ∧
+        Computational.EmulatesOn (fcomMultiPartyPort 2) boolPort (jucCRSExecCutSource 2 boolPort)
+          (jucCRSExecCutTarget 2 boolPort) (jucCRSProtocol schnorrGroups d 2)
+          (fcom.multiSession (Fin 2)).toProtocol ∧
+        Computational.EmulatesOn (fcomMultiPartyPort 2) boolPort
+          (Computational.Profile.execCut (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2) boolPort
+            (jucCRSProtocol schnorrGroups d 2))
+          (jucCRSExecCutTarget 2 boolPort) (jucCRSProtocol schnorrGroups d 2)
+          (fcom.multiSession (Fin 2)).toProtocol) := by
+  have hd23 : ComputableInPolyTime constD23 encUnary schnorrGroups.encDesc := .const d23
+  have hsc : (jucCRSExecCutSource 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+      (jucCRSRealNetPort 2) (dummyAdversary 2 _ _) C jucScalingEnv :=
+    ⟨jucScalingEnv_isPPT, jucScalingEnv_cost⟩
+  have hcapS := Computational.ReplyCap.of_global jucConcreteBoolEnv C
+    (jucStashAdv_isReplyBounded.liftRight (iL := WordInterface.net (fcomMultiPartyPort 2)))
+  have hnotA := juc_not_adversaryCap_feedbackEnv (net := jucCRSRealNetPort 2)
+    (S := jucDoublingAdv) C fun _ w s => ⟨s, rfl⟩
+  have hnotC := juc_not_adversaryCap_feedbackEnv (net := fcomMultiIdealNetPort 2)
+    (S := compSim (jucCRSSim schnorrGroups constD23 2) jucDoublingAdv) C fun _ w s =>
+      ⟨(PUnit.unit, s.2), by
+        simp only [compSim, Machine.comp, jucDoublingAdv, StateT.run, Machine.runFrom_pure,
+          map_pure]
+        rfl⟩
+  exact ⟨jucCRSExecCutSource_eligible_dummy 2, hsc,
+    jucCRSSource_tests_of_execCutSource 2 _ (Adversary.isPPT_dummyAdversary 2 _) C hsc,
+    jucScalingEnv_not_constCost,
+    jucCRSSource_tests_dummy 2 C jucForwardEnv_isPPT,
+    jucForwardEnv_not_execCutSource C,
+    ⟨jucFeedbackEnv_isPPT, trivial⟩,
+    fun h => hnotC ((tests_jucCRSExecCutTarget_iff 2 jucBitsPort _ C _).mp h).2,
+    fun h => hnotA h.2.2,
+    isPPT_ideal_exec_jucCRS_dummy schnorrGroups 2 hd23 C jucScalingEnv_isPPT,
+    isPPT_ideal_exec_jucCRS_compSim schnorrGroups 2 hd23 boolPort jucStashAdv_isPPT C
+      jucConcreteBoolEnv_isPPT hcapS,
+    isPPT_ideal_exec_jucCRS_of_cost schnorrGroups 2 hd23 _ (Adversary.isPPT_dummyAdversary 2 _)
+      C hsc,
+    jucScalingDraw_isPPT,
+    fun hd hddh => ⟨jucCRS_emulatesOn_execCut_admissible_of_ddh schnorrGroups 2 hd boolPort hddh,
+      jucCRS_emulatesOn_execCut_of_ddh schnorrGroups 2 hd boolPort hddh,
+      jucCRS_emulatesOn_profileExecCut_of_ddh schnorrGroups 2 hd boolPort hddh⟩⟩
+
+/-- Direct witness-level `ExecCut` instantiation checking `jucCRSDummyWitness_execCut_of_ddh`,
+`jucCRSWitness_execCut_of_ddh`, `Witness.carry`, `Witness.isPPT_ideal_exec`,
+`isPPT_ideal_exec_fcomMultiSession`, `protocolCap_fcomMultiSession`,
+`fcomMultiSession_isReplyBounded`, `jucStashAdv_not_requestCostBounded`,
+`jucCRSProtocol_not_isReplyBounded`, and `jucScalingDraw`. -/
+example {d : ℕ → schnorrGroups.Desc} (hd : ComputableInPolyTime d encUnary schnorrGroups.encDesc)
+    (hddh : schnorrGroups.DDH (fun n => PMF.pure (d n))) (C : Finset (Fin 2)) :
+    (jucCRSExecCutTarget 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (jucCRSSim schnorrGroups d 2) C jucScalingEnv ∧
+      (jucCRSExecCutTarget 2 (jucCRSRealNetPort 2)).Tests (fcomMultiPartyPort 2)
+        (jucCRSRealNetPort 2) (jucCRSSim schnorrGroups d 2) C jucForwardEnv ∧
+      (jucCRSExecCutTarget 2 boolPort).Tests (fcomMultiPartyPort 2) boolPort
+        (compSim (jucCRSSim schnorrGroups d 2) jucStashAdv) C jucConcreteBoolEnv ∧
+      IsPPT encBool (fun κ z => exec (fcom.multiSession (Fin 2)).toProtocol
+        (jucCRSSim schnorrGroups d 2) C jucScalingEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (fcom.multiSession (Fin 2)).toProtocol
+        (jucCRSSim schnorrGroups d 2) C jucForwardEnv κ z) ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (jucCRSProtocol schnorrGroups d 2) (dummyAdversary 2 _ _) C
+          jucScalingEnv) jucScalingDraw κ)
+        (Computational.sampled (exec (fcom.multiSession (Fin 2)).toProtocol
+          (jucCRSSim schnorrGroups d 2) C jucScalingEnv) jucScalingDraw κ)) ∧
+      Computational.Close (exec (jucCRSProtocol schnorrGroups d 2) jucStashAdv C jucConcreteBoolEnv)
+        (exec (fcom.multiSession (Fin 2)).toProtocol
+          (compSim (jucCRSSim schnorrGroups d 2) jucStashAdv) C jucConcreteBoolEnv) ∧
+      ((jucCRSExecCutTarget 2 (jucCRSRealNetPort 2)).Eligible (jucCRSRealNetPort 2)
+          (jucCRSSim schnorrGroups d 2) ∧
+        (jucCRSExecCutTarget 2 boolPort).Eligible boolPort
+          (compSim (jucCRSSim schnorrGroups d 2) jucStashAdv)) ∧
+      (¬ AdversaryRequestCostBounded (jucCRSRealNetPort 2) boolPort jucStashAdv ∧
+        ¬ SteadyAdversaryAdmissible (jucCRSRealNetPort 2) boolPort jucStashAdv) ∧
+      (¬ Machine.IsReplyBounded (jucCRSProtocol schnorrGroups constD23 2) WordInterface.empty
+          (WordInterface.protocol (fcomMultiPartyPort 2) (jucCRSProtocolNetPort 2))) ∧
+      (jucDoublingAdv.IsPPT (jucCRSRealNetPort 2) jucBitsPort) ∧
+      Computational.ProtocolCap (fcomMultiPartyPort 2) (fcomMultiBackPort 2)
+        (fcom.multiSession (Fin 2)).toProtocol (jucCRSSim schnorrGroups d 2) C jucForwardEnv ∧
+      Machine.IsReplyBounded (fcom.multiSession (Fin 2)).toProtocol WordInterface.empty
+        (WordInterface.protocol (fcomMultiPartyPort 2) (fcomMultiBackPort 2)) := by
+  let wD := jucCRSDummyWitness_execCut_of_ddh schnorrGroups 2 hd hddh
+  let wA := jucCRSWitness_execCut_of_ddh schnorrGroups 2 hd boolPort hddh jucStashAdv
+    ⟨jucStashAdv_isPPT, trivial⟩
+  have hS := jucCRSSource_tests_dummy 2 C jucScalingEnv_isPPT
+  have hF := jucCRSSource_tests_dummy 2 C jucForwardEnv_isPPT
+  have hA : (jucCRSSource 2 boolPort).Tests (fcomMultiPartyPort 2) boolPort jucStashAdv C
+      jucConcreteBoolEnv :=
+    ⟨jucConcreteBoolEnv_isPPT, trivial, Computational.ReplyCap.of_global jucConcreteBoolEnv C
+      (jucStashAdv_isReplyBounded.liftRight (iL := WordInterface.net (fcomMultiPartyPort 2)))⟩
+  exact ⟨wD.carry C jucScalingEnv hS, wD.carry C jucForwardEnv hF, wA.carry C jucConcreteBoolEnv hA,
+    wD.isPPT_ideal_exec rfl
+      (fun h => ((Computational.Profile.tests_execCut_iff (fcomMultiPartyPort 2)
+        (fcomMultiBackPort 2) (jucCRSRealNetPort 2) (fcom.multiSession (Fin 2)).toProtocol
+        (jucCRSSim schnorrGroups d 2) C jucScalingEnv).mp h).2)
+      (WordPort.computable_partyIndex (fcomMultiInputPort 2)) (fcom_multiSession_isPPT 2).toProtocol
+      hS,
+    isPPT_ideal_exec_fcomMultiSession 2 _ (jucCRSSim_isPPT schnorrGroups 2 hd) C jucForwardEnv_isPPT
+      ((tests_jucCRSExecCutTarget_iff 2 _ _ C _).mp (wD.carry C jucForwardEnv hF)).2,
+    wD.close C jucScalingEnv hS jucScalingDraw jucScalingDraw_isPPT,
+    wA.close C jucConcreteBoolEnv hA,
+    ⟨wD.eligible, wA.eligible⟩,
+    jucStashAdv_not_requestCostBounded,
+    jucCRSProtocol_not_isReplyBounded C,
+    jucDoublingAdv_isPPT,
+    protocolCap_fcomMultiSession 2 _ C _,
+    fcomMultiSession_isReplyBounded 2⟩
+
+end ExecCutTests
 
 end CslibFrontierTests.Crypto.UCJointStateCRS

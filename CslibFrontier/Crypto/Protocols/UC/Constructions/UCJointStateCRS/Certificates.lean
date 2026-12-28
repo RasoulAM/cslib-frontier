@@ -33,8 +33,9 @@ exported reply and post-activation state fits a fixed polynomial bound in `PPTPa
 
 All results hold in this library's static-corruption, fixed-`m` (`m ≥ 1`, `[NeZero m]`),
 single-committer (`0 → 1`), pull-based, uniform strict-PPT word model; no equivalence with ITM UC
-[Canetti2020] is claimed. The only assumption on the setup is that `d : ℕ → F.Desc` is computable
-in polynomial time from the unary security parameter.
+[Canetti2020] is claimed. The PPT certificates assume only that `d : ℕ → F.Desc` is computable in
+polynomial time from the unary security parameter, while `jucCRSSim_isReplyBounded` requires only
+`PolynomiallyBounded fun κ => F.elemLenBound (d κ)`.
 
 ## Main definitions
 
@@ -44,6 +45,9 @@ in polynomial time from the unary security parameter.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.JointStateCRS.jucCRSSim_isReplyBounded`: every encoded reply exported
+  by `jucCRSSim F d m` is polynomially bounded whenever `κ ↦ F.elemLenBound (d κ)` is
+  `PolynomiallyBounded`.
 * `Cslib.Crypto.Protocols.UC.JointStateCRS.jucCRSSim_isPPT`: `jucCRSSim F d m` is uniform strict
   PPT over `fcomMultiIdealNetPort m` and `jucCRSRealNetPort m`.
 * `Cslib.Crypto.Protocols.UC.JointStateCRS.compSim_jucCRSSim_isPPT`: composing `jucCRSSim F d m`
@@ -159,16 +163,30 @@ private theorem length_encJucCRSSimState_handle_le (F : PrimeOrderGroupFamily) (
   rw [hst]
   exact length_encJucCRSSimState_sanitize_le (F.prime_order _).pos _ _
 
-private theorem jucCRSSim_isReplyBounded (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
-    (m : ℕ) [NeZero m] (hd : ComputableInPolyTime d encUnary F.encDesc) :
+/-- Every encoded reply exported by `jucCRSSim F d m` is polynomially bounded in the security
+parameter whenever `κ ↦ F.elemLenBound (d κ)` is `PolynomiallyBounded` (no
+`ComputableInPolyTime d encUnary F.encDesc` or DDH assumption required; `#1212`, `#8377`, `#5293`,
+`#10521`). -/
+theorem jucCRSSim_isReplyBounded (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (m : ℕ) [NeZero m] (hB : PolynomiallyBounded fun κ => F.elemLenBound (d κ)) :
     Machine.IsReplyBounded (jucCRSSim F d m)
-      (WordInterface.net (fcomMultiIdealNetPort m)) (WordInterface.net (jucCRSRealNetPort m)) :=
-  ⟨fun p => 5 * F.elemLenBound (d p.secParam) + (encNat (F.order (d p.secParam))).length + 8,
-    (((PolyBounded.const 5).mul (polyBounded_elemLenBound F hd)).add
-      (polyBounded_length_order F hd)).add (PolyBounded.const 8),
-    fun p q s x hx => length_crsCommitRealNetPort_reply_le
+      (WordInterface.net (fcomMultiIdealNetPort m)) (WordInterface.net (jucCRSRealNetPort m)) := by
+  obtain ⟨c, k, hck⟩ := polynomiallyBounded_iff_le.mp hB
+  refine ⟨fun p => 6 * F.elemLenBound (d p.secParam) + 9,
+    PolyBounded.of_forall_le (6 * c + 9) k fun p => ?_,
+    fun p q s x hx => (length_crsCommitRealNetPort_reply_le
       (jucCRSSimWith_handle_post F (d p.secParam) m p.corrupted _ _ q s x
-        (ProbOracleComp.support_lowerWith_subset _ _ _ hx)).1⟩
+        (ProbOracleComp.support_lowerWith_subset _ _ _ hx)).1).trans (by
+      have := length_encNat_order_le_elemLenBound_succ F (d p.secParam)
+      dsimp only
+      omega)⟩
+  have hκ : p.secParam ≤ (encPPTParam 2 p).length := by
+    enc_len [encPPTParam_apply, encPPTParamFields]
+  have hpow : (p.secParam + 1) ^ k ≤ ((encPPTParam 2 p).length + 1) ^ k :=
+    Nat.pow_le_pow_left (by omega) k
+  have h1 : 1 ≤ ((encPPTParam 2 p).length + 1) ^ k := Nat.one_le_pow _ _ (Nat.succ_pos _)
+  have hb := hck p.secParam
+  nlinarith
 
 /-! ### Sanitization computability and simulator `init` certificate -/
 
@@ -646,7 +664,8 @@ theorem compSim_jucCRSSim_isPPT (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
     (compSim (jucCRSSim F d m) A).IsPPT (fcomMultiIdealNetPort m) control := by
   obtain ⟨certA⟩ := hA
   exact certA.isPPT_comp_of_replyBounded_boundedState (jucCRSSimCertificate F m hd)
-    (jucCRSSim_isReplyBounded F m hd) (stateBound F d m) (polyBounded_stateBound F m hd)
+    (jucCRSSim_isReplyBounded F m (polynomiallyBounded_elemLenBound F hd))
+    (stateBound F d m) (polyBounded_stateBound F m hd)
     fun p q s y hy => by
       dsimp only [jucCRSSimCertificate, jucCRSSimWordCodec, WordCodec.ofDecoder]
       exact (length_encJucCRSSimState_handle_le F d p q s y hy).trans (le_max_left _ _)
