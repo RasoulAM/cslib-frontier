@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Combinatorics.Multigraph
 public import CslibFrontier.Foundations.Data.BitString.ZModSpace
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.EndpointIncidence
+import CslibFrontier.Foundations.Data.ZMod.TwoSum
 import Mathlib.Algebra.CharP.Two
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
 
@@ -39,6 +40,17 @@ multigraph (`Cslib.Multigraph.finrank_cutSpace_add_one`), and has the cycle / ev
 complement (`Cslib.Multigraph.orthogonal_cutSpace`,
 `Cslib.Multigraph.finrank_ker_incidenceMatrix_add_card`).
 
+There exists a set of edge IDs with prescribed odd-degree vertex set `T` exactly when every
+vertex set with an empty edge cut meets `T` in an even number of vertices
+(`Cslib.Multigraph.exists_incidenceMatrix_mulVec_indicator_iff`).
+This is an independent empty-cut formulation of unweighted parity-join feasibility.
+[Edmonds and Johnson (1973)][EdmondsJohnson1973] give related vertex parity congruences in
+§3, (3.6), and discuss feasibility by connected component on p. 123.
+Reducing each extra edge multiplicity modulo two gives the indicator of the selected edge IDs.
+Vertex sets with empty edge cuts are exactly unions of connected components, so the cut condition
+requires even terminal cardinality in each component. The Lean model admits loops as original
+edges, with zero contribution to degree parity.
+
 A set `S` that fewer than `e(G)` edges leave (`Cslib.Multigraph.minBalancedCut`) is not balanced,
 so it has fewer than a third or more than two thirds of the vertices. If moreover `S` has at most
 two thirds of the vertices, it has fewer than a third of them
@@ -63,6 +75,8 @@ degree lower bounds for Tseitin formulas in algebraic proof systems such as poly
 * `Cslib.Multigraph.mem_cutSpace_iff_exists_edgeCut`,
   `Cslib.Multigraph.cutSpace_eq_span_incidence`: `cutSpace ends` consists of the indicator vectors
   of edge cuts and is spanned by the vertex incidence vectors `incidence ends v`.
+* `Cslib.Multigraph.exists_incidenceMatrix_mulVec_indicator_iff`: feasibility of a prescribed
+  odd-degree boundary.
 * `Cslib.Multigraph.finrank_cutSpace_add_one`, `Cslib.Multigraph.orthogonal_cutSpace`,
   `Cslib.Multigraph.finrank_ker_incidenceMatrix_add_card`: on a connected multigraph, `cutSpace`
   has dimension `|V| - 1` and its orthogonal cycle space has dimension `|E| - |V| + 1`.
@@ -74,6 +88,7 @@ degree lower bounds for Tseitin formulas in algebraic proof systems such as poly
 * [E. Ben-Sasson, A. Wigderson, *Short proofs are narrow—resolution made
   simple*][BenSassonWigderson2001]
 * [R. Diestel, *Graph Theory*][Diestel2025], §1.9
+* [J. Edmonds, E. L. Johnson, *Matching, Euler tours and the Chinese postman*][EdmondsJohnson1973]
 -/
 
 public section
@@ -209,6 +224,68 @@ theorem mem_cutSpace_iff_exists_edgeCut {V E : Type*} [Fintype V] [Fintype E] [D
   rw [← hs, mulVecLin_apply]
   conv_lhs => rw [zmod_two_eq_indicator s]
   exact incidenceMatrix_transpose_mulVec_indicator ends _
+
+private theorem indicator_mem_ker_incidenceMatrix_transpose_iff {V E : Type*}
+    [Fintype V] [Fintype E] [DecidableEq V] (ends : E → Sym2 V) (S : Finset V) :
+    (fun v => if v ∈ S then 1 else 0) ∈ LinearMap.ker (incidenceMatrix ends).transpose.mulVecLin ↔
+      edgeCut ends S = ∅ := by
+  classical
+  rw [LinearMap.mem_ker, mulVecLin_apply, incidenceMatrix_transpose_mulVec_indicator]
+  constructor
+  · intro h
+    ext e
+    by_cases he : e ∈ edgeCut ends S
+    · simpa [he] using congrFun h e
+    · simp [he]
+  · intro h
+    ext e
+    simp [h]
+
+private theorem dotProduct_indicator_eq_zero_iff {V : Type*} [Fintype V] [DecidableEq V]
+    (S T : Finset V) :
+    (fun v => if v ∈ S then (1 : ZMod 2) else 0) ⬝ᵥ (fun v => if v ∈ T then 1 else 0) = 0 ↔
+      Even (S ∩ T).card := by
+  have hoverlap : (univ.filter fun v =>
+      (if v ∈ S then (1 : ZMod 2) else 0) ≠ 0 ∧
+        (if v ∈ T then (1 : ZMod 2) else 0) ≠ 0) = S ∩ T := by
+    ext v
+    by_cases hs : v ∈ S <;> by_cases ht : v ∈ T <;> simp [hs, ht]
+  rw [ForMathlib.dotProduct_zmodTwo_eq_zero_iff, hoverlap, even_iff_two_dvd]
+
+/-- A finite set of edge IDs with odd-degree vertex set `T` exists exactly when every vertex set
+with no crossing edge contains an even number of vertices of `T`. The incidence matrix computes
+degrees modulo two, so loops contribute zero and parallel edges remain independently selectable. -/
+theorem exists_incidenceMatrix_mulVec_indicator_iff {V E : Type*}
+    [Fintype V] [Fintype E] [DecidableEq V] [DecidableEq E] (ends : E → Sym2 V) (T : Finset V) :
+    (∃ F : Finset E, (incidenceMatrix ends).mulVec (fun e => if e ∈ F then 1 else 0) =
+      (fun v => if v ∈ T then 1 else 0)) ↔
+      ∀ S : Finset V, edgeCut ends S = ∅ → Even (S ∩ T).card := by
+  let t : V → ZMod 2 := fun v => if v ∈ T then 1 else 0
+  change (∃ F : Finset E, (incidenceMatrix ends).mulVec (fun e => if e ∈ F then 1 else 0) = t) ↔ _
+  have hrange : BitString.orthogonal (LinearMap.ker (incidenceMatrix ends).transpose.mulVecLin) =
+      LinearMap.range (incidenceMatrix ends).mulVecLin := by
+    simpa only [transpose_transpose] using
+      BitString.orthogonal_ker_mulVecLin (incidenceMatrix ends).transpose
+  calc
+    _ ↔ t ∈ LinearMap.range (incidenceMatrix ends).mulVecLin := by
+      rw [LinearMap.mem_range]
+      constructor
+      · rintro ⟨F, hF⟩
+        exact ⟨_, hF⟩
+      · rintro ⟨x, hx⟩
+        refine ⟨univ.filter (fun e => x e = 1), ?_⟩
+        rw [← zmod_two_eq_indicator x]
+        exact hx
+    _ ↔ _ := by
+      rw [← hrange, BitString.mem_orthogonal]
+      constructor
+      · intro h S hS
+        exact (dotProduct_indicator_eq_zero_iff S T).mp
+          (h _ ((indicator_mem_ker_incidenceMatrix_transpose_iff ends S).mpr hS))
+      · intro h s hs
+        rw [zmod_two_eq_indicator s] at hs ⊢
+        exact (dotProduct_indicator_eq_zero_iff _ T).mpr
+          (h _ ((indicator_mem_ker_incidenceMatrix_transpose_iff ends _).mp hs))
 
 /-- **Vertex-incidence spanning theorem**: `cutSpace ends` is spanned over `𝔽₂` by the indicator
 vectors of the non-loop vertex incidences `incidence ends v`. -/

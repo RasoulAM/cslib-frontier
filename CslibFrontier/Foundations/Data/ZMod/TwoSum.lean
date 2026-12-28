@@ -13,6 +13,7 @@ public import Mathlib.Algebra.Module.Defs
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.Data.ZMod.Defs
 import CslibFrontier.Foundations.Data.ZMod.Two
+import Mathlib.Algebra.Field.ZMod
 
 /-!
 # Finite sums with coefficients in `ZMod 2`
@@ -30,6 +31,8 @@ entries on the support of `a`.
   `a i ≠ 0`, cast to `ZMod 2`.
 * `Cslib.ForMathlib.dotProduct_zmodTwo_eq_sum_filter`: `x ⬝ᵥ a` is the sum of `x i` over the `i`
   with `a i ≠ 0`.
+* `Cslib.ForMathlib.dotProduct_zmodTwo_eq_zero_iff`: the dot product is zero exactly when the
+  number of indices where both vectors are nonzero is divisible by two.
 -/
 
 assert_not_exists Real
@@ -60,5 +63,12 @@ theorem sum_zmodTwo_eq_card_filter {α : Type*} (s : Finset α) (a : α → ZMod
 theorem dotProduct_zmodTwo_eq_sum_filter {ι : Type*} [Fintype ι] (x a : ι → ZMod 2) :
     x ⬝ᵥ a = ∑ i with a i ≠ 0, x i := by
   simp only [dotProduct, mul_comm (x _), ← smul_eq_mul, sum_zmodTwo_smul_eq_sum_filter]
+
+/-- Two binary vectors are orthogonal exactly when their supports overlap in an even number
+of indices. -/
+theorem dotProduct_zmodTwo_eq_zero_iff {ι : Type*} [Fintype ι] (x y : ι → ZMod 2) :
+    x ⬝ᵥ y = 0 ↔ 2 ∣ (univ.filter fun i => x i ≠ 0 ∧ y i ≠ 0).card := by
+  rw [dotProduct, sum_zmodTwo_eq_card_filter, ZMod.natCast_eq_zero_iff]
+  simp only [mul_ne_zero_iff]
 
 end Cslib.ForMathlib

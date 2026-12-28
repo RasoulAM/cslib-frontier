@@ -30,7 +30,8 @@ Exercises:
 3. `Cslib.Multigraph.CutSpace` (`incidenceMatrix_eq_endpointIncidence`,
    `cutSpace_eq_span_incidence`, `mem_cutSpace_iff_exists_edgeCut`, `finrank_cutSpace_add_one`,
    `orthogonal_cutSpace`, `finrank_ker_incidenceMatrix_add_card`) on a concrete connected
-   multigraph with parallel edges and a self-loop.
+   multigraph with parallel edges and a self-loop, plus odd-degree boundary feasibility on
+   connected and disconnected examples.
 4. `Cslib.Multidigraph` ↔ `Digraph` bridges (`toDigraph_arcSrc_arcTgt`, `arcMatrix_arcSrc_arcTgt`,
    `arborescenceEquivSubdigraph`, `isDipath_pmap_zip_tail`).
 5. `Cslib.BitString.BitVec` (`equivBitVec`, `getLsbD_equivBitVec`, `getElem_equivBitVec`,
@@ -174,6 +175,40 @@ private theorem cutSpace_and_cycleSpace_loopParallel :
     by omega, by omega, ?_, ?_, ?_⟩ <;>
     · rw [Multigraph.orthogonal_cutSpace, LinearMap.mem_ker]
       decide
+
+/-- Either parallel edge can be selected with the loop to realize terminals `{0, 1}`.
+Selecting every edge realizes the same terminals. -/
+private theorem parityJoin_loopParallel :
+    ∀ F ∈ ({ {0, 4}, {1, 4}, Finset.univ } : Finset (Finset (Fin 5))), ∀ v : Fin 3,
+      (Multigraph.incidenceMatrix loopParallelEnds).mulVec (fun e => if e ∈ F then 1 else 0) v =
+        (if v ∈ ({0, 1} : Finset (Fin 3)) then 1 else 0) := by
+  decide
+
+/-- Two terminals give even total cardinality, but the isolated terminal `2` obstructs a join. -/
+private theorem parityJoin_disconnected :
+    let ends : Fin 1 → Sym2 (Fin 3) := fun _ => s(0, 1)
+    ¬ ∃ F : Finset (Fin 1),
+      (Multigraph.incidenceMatrix ends).mulVec (fun e => if e ∈ F then 1 else 0) =
+        (fun v => if v ∈ ({0, 2} : Finset (Fin 3)) then 1 else 0) := by
+  intro ends h
+  have hEven := (Multigraph.exists_incidenceMatrix_mulVec_indicator_iff ends {0, 2}).mp h
+    {2} (by decide)
+  exact (by decide : ¬ Even (({2} : Finset (Fin 3)) ∩ {0, 2}).card) hEven
+
+/-- With no edge IDs or terminals, the empty set realizes the boundary. -/
+private theorem parityJoin_empty :
+    let ends : Fin 0 → Sym2 (Fin 3) := Fin.elim0
+    (∀ S : Finset (Fin 3), Multigraph.edgeCut ends S = ∅ → Even (S ∩ ∅).card) ∧
+      (Multigraph.incidenceMatrix ends).mulVec
+        (fun e => if e ∈ (∅ : Finset (Fin 0)) then 1 else 0) =
+        (fun v : Fin 3 => if v ∈ (∅ : Finset (Fin 3)) then 1 else 0) := by
+  intro ends
+  have h := (Multigraph.exists_incidenceMatrix_mulVec_indicator_iff ends ∅).mpr
+    (fun S _ => by simp)
+  obtain ⟨F, hF⟩ := h
+  have hEmpty : F = ∅ := Finset.eq_empty_of_isEmpty F
+  exact ⟨(Multigraph.exists_incidenceMatrix_mulVec_indicator_iff ends ∅).mp ⟨F, hF⟩,
+    hEmpty ▸ hF⟩
 
 /-! ### 4. `Multidigraph` ↔ `Digraph` bridges -/
 

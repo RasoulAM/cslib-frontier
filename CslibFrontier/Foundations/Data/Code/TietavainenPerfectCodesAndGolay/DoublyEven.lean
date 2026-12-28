@@ -15,7 +15,6 @@ public import Mathlib.LinearAlgebra.Span.Defs
 import CslibFrontier.Foundations.Data.ZMod.Two
 import CslibFrontier.Foundations.Data.ZMod.TwoSum
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.DotProductSpan
-import Mathlib.Algebra.Field.ZMod
 
 /-!
 # Doubly-even spans
@@ -46,20 +45,13 @@ public section
 
 namespace Cslib.Code.TietavainenGolay
 
-open Finset
-
-private lemma zmod2_dotProduct_eq_zero_iff {m : ℕ} (x y : Fin m → ZMod 2) :
-    dotProduct x y = 0 ↔ 2 ∣ (univ.filter fun i : Fin m => x i ≠ 0 ∧ y i ≠ 0).card := by
-  rw [dotProduct, ForMathlib.sum_zmodTwo_eq_card_filter, ZMod.natCast_eq_zero_iff]
-  simp only [mul_ne_zero_iff]
-
 /-- The sum of two orthogonal binary words of weight divisible by `4` has weight divisible by
 `4`. -/
 theorem four_dvd_codeWordWeight_add {m : ℕ} {x y : Fin m → ZMod 2}
     (hx : 4 ∣ codeWordWeight x) (hy : 4 ∣ codeWordWeight y)
     (hxy : dotProduct x y = 0) :
     4 ∣ codeWordWeight (x + y) := by
-  have h2 := (zmod2_dotProduct_eq_zero_iff x y).mp hxy
+  have h2 := (ForMathlib.dotProduct_zmodTwo_eq_zero_iff x y).mp hxy
   have hadd := codeWordWeight_add_zmod2 x y
   omega
 
