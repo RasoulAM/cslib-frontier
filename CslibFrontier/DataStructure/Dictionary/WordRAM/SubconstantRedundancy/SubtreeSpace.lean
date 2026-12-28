@@ -40,10 +40,11 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
 
 * `leaf_header_div_eq_subset`: identifies the quotient of a leaf node's packed minimap header by
   `leafSpillRadix P ^ leafN P` with the `subsetEquiv` rank of `ln.dom`.
-* `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`, `splitLeafRep_core_iff`,
-  `sharedRootPoolRep_core_iff`, `extractBTreeSlice_core_eq`, `rootNodeRep_core_iff`,
-  `rootStorageRep_core_iff`: component equivalences and root B+-tree slice extraction identity
-  between flat canonical predicates and projected `coreLayout` views.
+* `seed_span_core_eq`, `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`,
+  `splitLeafRep_core_iff`, `sharedRootPoolRep_core_iff`, `extractBTreeSlice_core_eq`,
+  `rootNodeRep_core_iff`, `rootStorageRep_core_iff`, `sub3_node_core_eq`: component equivalences,
+  primary-seed and level-3 mirrored-node extraction identities, and root B+-tree slice extraction
+  identity between flat canonical predicates and projected `coreLayout` views.
 * `rootForestPot_congr`: `rootForestPot` invariance under equal `toBits` views of the `rootMeta`
   and `rootPoolDir` ports (requiring only `U ≤ 2 ^ w`).
 * `treeMemRep_iff_treeStoreRep`: full equivalence between `Layout.TreeMemRep` and `TreeStoreRep`
@@ -180,7 +181,9 @@ theorem basic_widths_of_hU {w : ℕ}
   rw [canonicalSchedule_cap h]
   omega
 
-private theorem seed_span_core_eq {w fr base ℓ u : ℕ}
+/-- Extracting node `(ℓ, u)`'s hash seed from its projected primary `.seeds` span matches flat
+`extractNodeSeed` at `seedBaseOffOf P ℓ + u * P.nodeHashSeedBits ℓ` under `U ≤ 2 ^ w`. -/
+theorem seed_span_core_eq {w fr base ℓ u : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ fr)
     (hℓ : ℓ ≤ (canonicalSchedule h).depth) (hu : u < (canonicalSchedule h).numNodes ℓ)
@@ -976,7 +979,9 @@ private theorem staticTabsRep_core_iff {w fr base : ℕ}
     exact ⟨b1, b2, b3, b4, fun ℓ hℓ => (hdsc ℓ hℓ).symm.trans (a5 ℓ hℓ),
       dfsTabRep_congr_base (fun h3 M hM id3 => (hdfs h3 M hM id3).symm) a6⟩
 
-private theorem sub3_node_core_eq {w fr base j : ℕ}
+/-- Alignment between projected `.sub3Seed` and `.nodeMeta` spans of a level-`3+` node `(j, u)` and
+flat `sub3NodeOff` extraction when `sub3TotalBits P (leafSubBitsOf P) ≤ w`. -/
+theorem sub3_node_core_eq {w fr base j : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
     (hfr : base + totalSpaceWords h w ≤ fr)
     (hlen : sub3TotalBits (canonicalSchedule h) (leafSubBitsOf (canonicalSchedule h)) ≤ w)

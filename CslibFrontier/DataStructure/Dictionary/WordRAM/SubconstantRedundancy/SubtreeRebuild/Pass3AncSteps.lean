@@ -55,7 +55,10 @@ when `incMode = 1`) or inner slot `(jExt, ancestorAt jExt u₀, sExt)`. All writ
   certificate for `pass3AncLoopProg`.
 * `SubtreeRebuild.pass3Anc_root_slot_lt`, `SubtreeRebuild.pass3Anc_item_slot_inj`: level-1 slot
   bound and external-item target injectivity derived from `Pass3AncCtx`.
-* `SubtreeRebuild.pass3Anc_frame_fin`: transports `Pass3AncLoopPost`'s footprint, `rootPoolPot`,
+* `SubtreeRebuild.pass3Anc_slice_of_mod`, `SubtreeRebuild.pass3FinalizeRootFp_disj_node`,
+  `SubtreeRebuild.pass3Anc_frame_fin`: root B+-tree slice congruence across a `coreView` footprint
+  disjoint from `rootSpanWith h .seeds u₁ .btree`, disjointness of every node slot from
+  `pass3FinalizeRootFp`, and transport of `Pass3AncLoopPost`'s footprint, `rootPoolPot`,
   inner-slot invariants, and waiting-list postconditions across `pass3FinalizeRootFp h u₁ 0`.
 * `SubtreeRebuild.pass3AncLoop_spec`: paired `SeedsAndDescReady`, `Pass3AncLoopPre`, and
   `Memory.FramedTriple` (`cost ≤ 12 * len + (2386 + pass3AncWalkCost P ℓ₀) * extLen`) from
@@ -542,7 +545,9 @@ private theorem p3a_poolPot_of_anc {w base ℓ₀ u₁ : ℕ}
       (mul_add_le_of_lt ((Nat.add_lt_add_left (Finset.mem_range.mp hu) 2).trans_le h2n)) _))
     (fun _ _ => p3a_ancFp_empty h (.inr (.inr (.inr (.inr (.inr rfl))))) _)
 
-private theorem p3a_slice_of_mod {w base u₁ : ℕ}
+/-- Preserve `extractBTreeSlice` for root `u₁` across any `coreView` modification that does not
+resize `.rootMeta` or touch `rootSpanWith h .seeds u₁ .btree`. -/
+theorem pass3Anc_slice_of_mod {w base u₁ : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max}
     {F : StoreFootprint CoreRegion} {m m' : ℕ → ℕ}
     (hU : U ≤ 2 ^ w) (hu : u₁ < (canonicalSchedule h).numNodes 1)
@@ -967,7 +972,7 @@ private theorem p3a_writeRootExt_spec {incMode ins sc key q highV val : ℕ}
   dsimp only [p3aWriteRootExtProg]
   by_cases hinc : incMode = 1
   · obtain ⟨hins_le, hsl₀⟩ := hins hinc
-    have hseq := p3a_slice_of_mod hU hu hcm₁ (Set.notMem_empty _) fun _ hi hm =>
+    have hseq := pass3Anc_slice_of_mod hU hu hcm₁ (Set.notMem_empty _) fun _ hi hm =>
       hm.elim (fun ⟨hp, hj⟩ => p3a_root_ne_disj h hu hu (by decide) hp hj hi) fun h2 =>
         h2.elim (fun ⟨hp, hj⟩ => p3a_root_ne_disj h hu hu (by decide) hp hj hi)
           fun ⟨hp, _⟩ => nomatch hp
@@ -1199,7 +1204,7 @@ private theorem p3a_branch_inner
         Set.disjoint_left.mp (nodeSpan_disj_rootPoolVal h e.jExt u f hp') hi hj)
       (hnf_root .keys) (hnf_root .quots) hmid.root,
     p3a_keep_slice_skip (fun hm => Nat.ne_of_gt h2 (Finset.mem_filter.mp hm).2)
-      (p3a_slice_of_mod ctx.univ_le ctx.root_lt hcm (Set.notMem_empty _) (hnf_root .btree))
+      (pass3Anc_slice_of_mod ctx.univ_le ctx.root_lt hcm (Set.notMem_empty _) (hnf_root .btree))
       hmid.slice,
     fun j h2j hjlt => ?_, fun j h2j hjlt => ?_⟩
   · rcases eq_or_ne j e.jExt with rfl | hne
@@ -1259,7 +1264,7 @@ private theorem p3a_ext_dispatch
         (fun i _ => hwk_ne _ (by decide) (by decide) i)
         (fun i _ => hwk_ne _ (by decide) (by decide) i) hinv.root,
       fun hinc => by
-        rw [p3a_slice_of_mod ctx.univ_le ctx.root_lt hcm_w (Set.notMem_empty _)
+        rw [pass3Anc_slice_of_mod ctx.univ_le ctx.root_lt hcm_w (Set.notMem_empty _)
           (fun i _ => hwk_ne _ (by decide) (by decide) i)]
         exact hinv.slice hinc,
       fun j h2 hlt => p3a_keep_inner ctx h2 hlt (fun _ _ _ => Iff.rfl) hinv.wf hwf₁ hcm_w
@@ -1487,6 +1492,17 @@ private theorem p3a_inv_zero
         p3a_root_node_disj h ctx.root_lt h2 (hlt.le.trans hℓ₀) (Fin.isLt _) hp hj hi)
       (pass3Anc_waitAt_zero ctx j h2 hlt)⟩
 
+/-- Every node slot `(j, u, f)` is disjoint from `pass3FinalizeRootFp h u₁ opMode`. -/
+theorem pass3FinalizeRootFp_disj_node (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (u₁ opMode j u : ℕ) (f : NodeSlot) {i : ℕ}
+    (hi : i ∈ (nodeSpanWith h .seeds j u f).bits) :
+    i ∉ (pass3FinalizeRootFp h u₁ opMode).bits (nodeSpanWith h .seeds j u f).port := by
+  rintro (⟨hp, _⟩ | ⟨hp, _⟩ | ⟨_, hdir | ⟨hp, hpv⟩⟩)
+  · exact nodeSpan_port_ne_shared h j u f (.inr (.inr (.inl rfl))) hp.symm
+  · exact nodeSpan_port_ne_shared h j u f (.inr (.inr (.inl rfl))) hp.symm
+  · exact nodeSpan_port_ne_shared h j u f (.inr (.inr (.inr rfl))) hdir
+  · exact Set.disjoint_left.mp (nodeSpan_disj_rootPoolVal h j u f hp.symm) hpv hi
+
 /-- Transport `Pass3AncLoopPost`'s `coreView` footprint, `rootPoolPot`, inner-slot invariants, and
 waiting-list postconditions across a no-pop root finalization (`pass3FinalizeRootFp h u₁ 0`). -/
 theorem pass3Anc_frame_fin
@@ -1511,20 +1527,12 @@ theorem pass3Anc_frame_fin
       · exact .inr (.inl ⟨.hdr, .inl rfl, hp', hi⟩)
       · exact .inr (.inl ⟨.btree, .inr (.inl rfl), hp', hi⟩)
       · exact absurd h02 (by decide)) subset_rfl)
-  have hdisj (j : ℕ) (h2 : 2 ≤ j) (hd : j ≤ (canonicalSchedule h).depth) (u : ℕ)
-      (hu : u < (canonicalSchedule h).numNodes j) (f : NodeSlot) (i : ℕ)
-      (hi : i ∈ (nodeSpanWith h .seeds j u f).bits) :
-      i ∉ (pass3FinalizeRootFp h u₁ 0).bits (nodeSpanWith h .seeds j u f).port := by
-    rintro (⟨hp', hj⟩ | ⟨hp', hj⟩ | ⟨h02, _⟩)
-    · exact p3a_root_node_disj h ctx.root_lt h2 hd hu hp' hj hi
-    · exact p3a_root_node_disj h ctx.root_lt h2 hd hu hp' hj hi
-    · exact absurd h02 (by decide)
   exact ⟨hmod_t, p3a_poolPot_of_anc ctx.wf hwf hmod_t,
     fun j h2 hlt => p3a_keep_inner ctx h2 hlt (fun _ _ _ => Iff.rfl) hlp.wf hwf hmod
-      (fun f _ => hdisj j h2 (hlt.le.trans hℓ₀) _ (Fin.isLt _) f) (hlp.inner j h2 hlt),
+      (fun f _ _ hi => pass3FinalizeRootFp_disj_node h u₁ 0 j _ f hi) (hlp.inner j h2 hlt),
     fun j h2 hlt => let ⟨wl, hwr, hrest⟩ := hlp.wait j h2 hlt
       ⟨wl, pass3Anc_wait_of_mod h2 (hlt.le.trans hℓ₀) _ hmod (Set.notMem_empty _)
-        (hdisj j h2 (hlt.le.trans hℓ₀) _ (Fin.isLt _) .wait) hwr, hrest⟩⟩
+        (fun _ hi => pass3FinalizeRootFp_disj_node h u₁ 0 j _ .wait hi) hwr, hrest⟩⟩
 
 /-- Paired `SeedsAndDescReady`, `Pass3AncLoopPre`, and `Memory.FramedTriple` specification for
 `pass3AncLoopProg` starting from `pass3PrepRootExt_spec`'s post-state `s₁`. -/

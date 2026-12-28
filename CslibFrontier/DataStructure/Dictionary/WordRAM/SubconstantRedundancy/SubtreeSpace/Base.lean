@@ -58,7 +58,9 @@ and alternate seed banks share one disjointness proof.
   level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
   `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
   `subtreeLayoutWith`.
-* `nodeSpan_disj_rootPoolVal`, `rootPoolValSpan_fit`: disjointness of `rootPoolValSpan` from every
+* `nodeSpan_port_not_nonRep`, `nodeSpan_port_ne_shared`, `nodeSpan_disj_rootPoolVal`,
+  `rootPoolValSpan_fit`: node-slot exclusions from `nonRepStreamRegions` and shared regions,
+  disjointness of `rootPoolValSpan` from every
   `nodeSpanWith` slot occupying `CoreRegion.valStore`, and containment of `rootPoolValSpan` inside
   `CoreRegion.valStore`.
 * `coreSpan_disj_of_cb`: specializes the per-region disjointness callback of
@@ -72,8 +74,8 @@ and alternate seed banks share one disjointness proof.
 
 ## Implementation notes
 
-* Also exposes the small port-projection equation `nodeSpan_payload_port` for downstream footprint
-  and framing proofs.
+* Also exposes the small port-projection equations `nodeSpan_payload_port` and
+  `rootSpan_nonseed_port` for downstream footprint and framing proofs.
 
 ## References
 
@@ -264,6 +266,14 @@ theorem nodeSpan_payload_port (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) : (nodeSpanWith h .seeds ℓ u .payload).port = .valStore := by
   dsimp only [nodeSpanWith]
   split_ifs <;> rfl
+
+/-- Every non-seed level-1 root slot lives on `CoreRegion.rootMeta`. -/
+theorem rootSpan_nonseed_port (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (u₁ : ℕ) {f : RootSlot} (hf : f ≠ .seed) :
+    (rootSpanWith h .seeds u₁ f).port = .rootMeta := by
+  cases f with
+  | seed => exact (hf rfl).elim
+  | hdr | btree | keys | quots => rfl
 
 private theorem ico_disj_of_sep {a₁ l₁ a₂ l₂ : ℕ}
     (h : l₁ = 0 ∨ l₂ = 0 ∨ a₁ + l₁ ≤ a₂ ∨ a₂ + l₂ ≤ a₁) :
@@ -561,7 +571,8 @@ theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_max q_max)
   all_goals (rcases hsp with rfl | rfl <;>
     dsimp only [rootSpanWith, nodeSpanWith] at hp <;> (try split_ifs at hp) <;> cases hp)
 
-private theorem nodeSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Every primary-bank `nodeSpanWith` slot lies outside `nonRepStreamRegions`. -/
+theorem nodeSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (f : NodeSlot) :
     (nodeSpanWith h .seeds ℓ u f).port ∉ nonRepStreamRegions := by
   cases f <;> dsimp only [nodeSpanWith, nonRepStreamRegions] <;> (try split_ifs) <;>
@@ -573,7 +584,8 @@ private theorem rootSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_
   cases f <;>
     simp only [rootSpanWith, nonRepStreamRegions, Set.mem_ofPred_eq, CoreRegion.toFin] <;> decide
 
-private theorem nodeSpan_port_ne_shared (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- No primary-bank `nodeSpanWith` slot targets `.hdr`, `.tabs`, `.rootMeta`, or `.rootPoolDir`. -/
+theorem nodeSpan_port_ne_shared (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (f : NodeSlot) {rg : CoreRegion}
     (hrg : rg = .hdr ∨ rg = .tabs ∨ rg = .rootMeta ∨ rg = .rootPoolDir) :
     (nodeSpanWith h .seeds ℓ u f).port ≠ rg := by

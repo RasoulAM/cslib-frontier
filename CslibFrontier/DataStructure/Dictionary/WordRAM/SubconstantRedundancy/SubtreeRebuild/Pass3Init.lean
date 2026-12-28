@@ -54,8 +54,8 @@ Provides the `TreeMemRep`-free, parameter-free (`¬ReadsWidth`) subtree initiali
 
 ## Implementation notes
 
-* Also exposes `SubtreeRebuild.pass3_span_read_eq` for reuse across sibling subtree-rebuild
-  framing modules.
+* Also exposes `SubtreeRebuild.pass3_span_read_eq` and `SubtreeRebuild.pass3InitSubFp_port_empty`
+  for reuse across sibling subtree-rebuild framing modules.
 
 ## References
 
@@ -427,16 +427,25 @@ theorem pass3_span_read_eq {w base ℓ u : ℕ}
     (canonical_streamBase_add_eq (w := w) (base := base) h).le
     fun j hj => hout _ ⟨show p.off ≤ _ by omega, show _ < p.off + p.len by omega⟩
 
-private theorem p3i_initFp_port_empty (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- `pass3InitSubFp` is empty on every `CoreRegion` other than `.innerMeta`, `.sub3`, and
+`.leafSpill`. -/
+theorem pass3InitSubFp_port_empty (h : ValidRegime U V n R p_min q_min p_max q_max)
     {ℓ₀ : ℕ} {u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀)} {rg : CoreRegion}
-    (hrg : rg = .tabs ∨ rg = .seeds ∨ rg = .rootMeta ∨ rg = .rootPoolDir) (i : ℕ) :
+    (hne : rg ≠ .innerMeta ∧ rg ≠ .sub3 ∧ rg ≠ .leafSpill) (i : ℕ) :
     i ∉ (pass3InitSubFp h ℓ₀ u₀).bits rg := by
-  rintro ⟨j, _, _, v, _, f, hf, hp, _⟩
-  have hne : (nodeSpanWith h .seeds j v.val f).port ≠ rg := by
-    rcases hf with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
-      rcases hrg with rfl | rfl | rfl | rfl <;>
-      dsimp only [nodeSpanWith] <;> split_ifs <;> dsimp only <;> decide
-  exact hne hp
+  obtain ⟨h1, h2, h3⟩ := hne
+  rintro ⟨j, _, _, _, _, f, hf, hp, _⟩
+  rcases hf with rfl | ⟨hlt, rfl⟩ | ⟨_, rfl⟩
+  · dsimp only [nodeSpanWith] at hp
+    split_ifs at hp <;> exact h2 hp.symm
+  · dsimp only [nodeSpanWith] at hp
+    by_cases hj3 : 3 ≤ j
+    · rw [ite_eq_left hj3] at hp
+      exact h2 hp.symm
+    · rw [ite_eq_right hj3, ite_eq_left hlt] at hp
+      exact h1 hp.symm
+  · dsimp only [nodeSpanWith] at hp
+    split_ifs at hp <;> exact h3 hp.symm
 
 private theorem p3i_initFp_keep_desc {w base ℓ₀ : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max}
@@ -447,7 +456,7 @@ private theorem p3i_initFp_keep_desc {w base ℓ₀ : ℕ}
   obtain ⟨hd_lo, hd_hi⟩ := desc_in_tabs (canonicalSchedule h)
   exact hdesc.congr fun off hlo hhi =>
     readBitsAt_eq_of_coreView h .tabs hmod hfb_w (hd_lo.trans hlo) (hhi.trans hd_hi)
-      fun _ _ => p3i_initFp_port_empty h (.inl rfl) _
+      fun _ _ => pass3InitSubFp_port_empty h (rg := .tabs) (by decide) _
 
 private theorem p3i_nodeStep_widen {w base ℓ₀ j : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max}
@@ -571,7 +580,7 @@ private theorem p3i_mirror_tail {w base ℓ₀ j : ℕ}
           exact hf_ne rfl) hp) hi hi',
     fun h3 => (hp₂.copied h3).trans ?_⟩
   have hsd := pass3_span_read_eq h hwf₀ hwf₁ hmod₁ h2 hjd v.isLt .seed
-    fun _ _ => p3i_initFp_port_empty h (.inr (.inl rfl)) _
+    fun _ _ => pass3InitSubFp_port_empty h (rg := .seeds) (by decide) _
   dsimp only [nodeSpanWith, CoreRegion.toFin, coreStreamCut] at hsd
   rwa [← Nat.add_assoc] at hsd
 
@@ -907,15 +916,17 @@ private theorem p3i_inv_to_post {w base ℓ₀ : ℕ}
     fun v hv => (hf.leaf_done v hv).1,
     fun j h3 hjd v hv => ?_,
     rootForestPot_congr h hU le_rfl
-      (hf.mod.toBits_eq (Set.notMem_empty _) (p3i_initFp_port_empty h (.inr (.inr (.inl rfl)))))
-      (hf.mod.toBits_eq (Set.notMem_empty _) (p3i_initFp_port_empty h (.inr (.inr (.inr rfl))))),
+      (hf.mod.toBits_eq (Set.notMem_empty _)
+        (pass3InitSubFp_port_empty h (rg := .rootMeta) (by decide)))
+      (hf.mod.toBits_eq (Set.notMem_empty _)
+        (pass3InitSubFp_port_empty h (rg := .rootPoolDir) (by decide))),
     fun _ => Finset.sum_congr rfl fun u hu => congrArg (rootSlabPot _ _) <|
       readBitsAt_eq_of_coreView h .rootPoolDir hf.mod hpb_w (Nat.le_add_right _ _)
         (show rootPoolOff fe + (2 + u) * fe.ptrBits + fe.ptrBits ≤ rootPoolValOff fe from
           (Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left
             (Cslib.Tactic.StrideOmega.mul_add_le_of_lt
               ((Nat.add_lt_add_left (Finset.mem_range.mp hu) 2).trans_le h2n)) _))
-        fun _ _ => p3i_initFp_port_empty h (.inr (.inr (.inr rfl))) _⟩
+        fun _ _ => pass3InitSubFp_port_empty h (rg := .rootPoolDir) (by decide) _⟩
   rcases Nat.eq_or_lt_of_le hjd with rfl | hlt
   · exact (hf.leaf_done v hv).2 h3
   · exact (hf.inner_done j

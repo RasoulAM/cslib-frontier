@@ -41,6 +41,8 @@ and contiguous `k`-element chunking (`Finset.orderedChunkIndex`, `Finset.ordered
 * `Finset.image_orderedRank`: the image of `s` under `orderedRank s` is `Finset.range s.card`.
 * `Cslib.ForMathlib.Finset.orderedRank_lt_card`: every member `x ∈ s` has
   `Finset.orderedRank s x < s.card`.
+* `Cslib.ForMathlib.Finset.exists_orderedRank_eq`: every rank `r < s.card` is attained by
+  `Finset.orderedRank s` on some `x ∈ s`.
 * `Cslib.ForMathlib.Finset.card_filter_orderedRank`: filtering `s` by a decidable predicate on
   `Finset.orderedRank s` has the same cardinality as filtering `Finset.range s.card`.
 * `Cslib.ForMathlib.Finset.sum_rank_le_sum_range_of_antitoneOn`: an antitone function of descending
@@ -239,6 +241,13 @@ theorem sum_card_image_orderedChunkIndex_le {ι : Type*}
 end Finset
 
 namespace Cslib.ForMathlib.Finset
+
+/-- Every rank `r < s.card` is attained by `Finset.orderedRank s` on some `x ∈ s`. -/
+theorem exists_orderedRank_eq {α : Type*} [LinearOrder α] {s : Finset α} {r : ℕ}
+    (hr : r < s.card) :
+    ∃ x ∈ s, s.orderedRank x = r := by
+  have hm : r ∈ _root_.Finset.range s.card := _root_.Finset.mem_range.mpr hr
+  rwa [← _root_.Finset.image_orderedRank s, _root_.Finset.mem_image] at hm
 
 /-- Filtering `s` by a decidable predicate on `Finset.orderedRank s` has the same cardinality as
 filtering `Finset.range s.card` by that predicate. -/
