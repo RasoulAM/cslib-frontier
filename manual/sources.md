@@ -10548,6 +10548,14 @@ A monotone Boolean function has a largest coefficient in magnitude at degree zer
 [SpectralAntiConcentration](../CslibFrontier/Foundations/BooleanAnalysis/SpectralAntiConcentration.lean) corrects part (b) by counting the middle level in even dimensions, since only two of sixteen functions meet the printed condition on two bits.
 These results are registered in [ODonnellSpectralLp](../CslibFrontierResults/Entries/ODonnellSpectralLp.lean).
 §1.7, p. 34, Exercise 1.1(g), the Fourier expansion of the inner product mod 2 function `IP_{2n}(x, y) = (−1)^{x·y}`; [InnerProduct](../CslibFrontier/Foundations/BooleanAnalysis/InnerProduct.lean) computes all of its coefficients, with `x` the first and `y` the last `n` bits.
+§5.6, p. 134, Exercise 5.1 is proved in [IntegerThreshold](../CslibFrontier/Foundations/BooleanAnalysis/IntegerThreshold.lean) and registered in [ODonnellIntegerThreshold](../CslibFrontierResults/Entries/ODonnellIntegerThreshold.lean).
+Scaling until the minimum signed value exceeds the number of allowed characters lets us round down each coefficient while preserving all signs.
+This gives integer weights for every degree bound, including integer affine weights in degree one.
+§5.6, p. 134, Exercises 5.2, 5.3 and 5.6 are proved in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) and registered in [ODonnellLinearThreshold](../CslibFrontierResults/Entries/ODonnellLinearThreshold.lean).
+For Exercise 5.2(a) the affine form must avoid zero as on p. 114, since an identically zero form rounds to the constant +1.
+Antipodal pairs give the mean bounds, while Chow’s theorem and the odd part of a representative give the converse for balanced functions.
+Comparing opposite edges of each two-dimensional face orders influences by absolute weight.
+For a balanced LTF the weight at level one is at least 1/2, so some singleton coefficient has magnitude at least `1/√(2n)`, a lower bound for the corresponding influence.
 §5.1, p. 115, Proposition 5.6 and §5.6, p. 135, Exercise 5.10(b) both use Fourier truncation.
 [ThresholdApproximation](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/ThresholdApproximation.lean) rounds the degree-`k` part to signs, with relative Hamming error at most the Fourier weight above `k`.
 The weak sign-rounding equivalence handles zeros by a constant shift that preserves the degree bound.

@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 163 | 5 | 52 | 0 | 80 | **56.0%** | 54.4% |
 | Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 115 | 4 | 27 | 0 | 179 | **36.6%** | 27.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **410** | **9** | **113** | **0** | **295** | **50.7%** | **40.2%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 119 | 4 | 27 | 0 | 175 | **37.8%** | 28.0% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **414** | **9** | **113** | **0** | **291** | **51.1%** | **40.6%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 25 | 1 | 4 | 37 | **38.8%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 29 | 1 | 4 | 33 | **44.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **26 covered** (38.8% of formalizable; 25 direct, 1 source corrected), 4 partial, 37 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **30 covered** (44.8% of formalizable; 29 direct, 1 source corrected), 4 partial, 33 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -453,12 +453,12 @@ Audited 90 items (67 formalizable, 23 not reusable): **26 covered** (38.8% of fo
 | 5 §5.5 (Maj Least Stable), Majority Is Least Stable Conjecture | Theorem | 133 | **Not reusable.** Refuted conjecture (counterexample at `n = 5` by Gopi et al., explicitly noted in the arXiv edition); the suggested replacement conjecture remains open. |
 | 5 §5.5 (Gotsman-Linial Conj), Gotsman–Linial Conjecture | Theorem | 133 | **Not reusable.** Open conjecture on maximum total influence of degree-`k` PTFs (no proof known); cannot be formalized as a theorem. |
 | 5.37, Theorem 5.37 (Kane's total influence and noise sensitivity bound for PTFs) | Theorem | 134 | **Not located.** Kane's `√n · (2k log n)^{O(k log k)}` bound for degree-`k` PTFs is not located. |
-| Ex. 5.1, Integer-weight representations of LTFs and degree-d PTFs | Exercise | 134 | **Not located.** Perturbation to rational/integer coefficients for `IsPTF` is not located. |
-| Ex. 5.2, Constant-term sign and mean of an LTF | Exercise | 134 | **Not located.** Relation between `a_0 = 0`, `a_0 ≥ 0`, and `E[f]` for LTFs is not located. |
-| Ex. 5.3, Ordering of LTF weights matches ordering of coordinate influences | Exercise | 134 | **Not located.** Monotonicity of `Inf_i[f]` in `abs(a_i)` for LTFs is not located. |
+| Ex. 5.1, Integer-weight representations of LTFs and degree-d PTFs | Exercise | 134 | **Covered.** `Cslib.BitString.IsPTF.exists_int_affine_weights` and `Cslib.BitString.IsPTFOn.exists_int_coefficients` in [IntegerThreshold](../CslibFrontier/Foundations/BooleanAnalysis/IntegerThreshold.lean) give integer affine weights and integer coefficients on any allowed family of monomials, in particular all sets of size at most `d`. |
+| Ex. 5.2, Constant-term sign and mean of an LTF | Exercise | 134 | **Covered.** [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) proves (a) `expect_eq_zero_of_linear_threshold` for the strict representations of p. 114, (b) `expect_nonneg_of_affine_threshold` and `exists_negative_constant_balanced_threshold`, and (c) `IsPTF.exists_linear_threshold_of_expect_eq_zero`. |
+| Ex. 5.3, Ordering of LTF weights matches ordering of coordinate influences | Exercise | 134 | **Covered.** `Cslib.BitString.influence_le_of_abs_weight_le` in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) compares any two coordinates, including equal absolute weights. |
 | Ex. 5.4, Upper bound on the number of n-bit LTFs and degree-k PTFs | Exercise | 134 | **Not located.** Chow-parameter counting bound `2^{n^{k+1} + O(n)}` for PTFs is not located. |
 | Ex. 5.5, Homogenization of affine linear forms for Theorem 5.2 | Exercise | 134 | **Covered.** `Cslib.BitString.expect_signVal_none_mul_add_sum_eq` and `Cslib.BitString.expect_sq_le_two_mul_expect_abs_sq_of_mem_lowDegree_one` in [KhintchineKahane.lean](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKahane.lean). |
-| Ex. 5.6, Unbiased LTF has a coordinate with influence ≥ 1/(2√n) | Exercise | 134 | **Not located.** Elementary consequence of Theorem 5.2 (`W^{≤1} ≥ 1/2`) and Exercise 2.5(a); not stated separately. |
+| Ex. 5.6, Unbiased LTF has a coordinate with influence ≥ 1/√(2n) | Exercise | 134 | **Covered.** `Cslib.BitString.IsPTF.exists_le_influence_of_expect_eq_zero` in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) gives the printed bound `1/√(2n)` from the level-one weight. |
 | Ex. 5.7, Correlation distillation across Earth-Venus streams | Exercise | 134 | **Not located.** Multi-coordinate correlation estimation problem is not located. |
 | Ex. 5.8, Maximum Fourier coefficient of a random Boolean function | Exercise | 135 | **Not located.** High-probability `2 √n 2^{-n/2}` bound for random functions is not located. |
 | Ex. 5.9, Prove Theorem 5.8 | Exercise | 135 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.8 (`Cslib.BitString.IsPTF.eq_of_fourierCoeff_eq`) with no separate reusable statement. |
