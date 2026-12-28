@@ -9,12 +9,14 @@ module
 
 import CslibFrontier.MachineLearning.PACLearning.AgnosticLowerBound
 import CslibFrontier.MachineLearning.PACLearning.FundamentalTheorem
+import CslibFrontier.MachineLearning.PACLearning.LinearPseudoDimension
 import CslibFrontier.MachineLearning.PACLearning.NatarajanAgnostic
 import CslibFrontier.MachineLearning.PACLearning.NatarajanLowerBound
 import CslibFrontier.MachineLearning.PACLearning.NatarajanUpperBound
 import CslibFrontier.MachineLearning.PACLearning.PseudoDimension
 import CslibFrontierTests.NatarajanDimension
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.LinearAlgebra.FiniteDimensional.Basic
 import Mathlib.Tactic.Linarith
 
 /-! # Tests for Pollard pseudo-dimension, Natarajan, and PAC lower bounds -/
@@ -338,4 +340,118 @@ example {m : ℕ}
   omega
 
 end CslibFrontierTests.MachineLearning.PACLearning.AgnosticLowerBound
+end
+
+/-! ## MachineLearning/PACLearning/LinearPseudoDimension.lean -/
+
+section
+namespace CslibFrontierTests.MachineLearning.PACLearning.LinearPseudoDimension
+
+open Cslib.MachineLearning.PACLearning
+
+/-- Zero-subspace boundary witnesses on both `ℝ → ℝ` (infinite domain) and `Empty → ℝ`
+(empty domain), together with empty-tuple shattering. -/
+example :
+    pseudoDim ((⊥ : Submodule ℝ (ℝ → ℝ)) : Set (ℝ → ℝ)) = 0 ∧
+      pseudoDim ({0} : Set (ℝ → ℝ)) = 0 ∧
+      pseudoDim ((⊥ : Submodule ℝ (Empty → ℝ)) : Set (Empty → ℝ)) = 0 ∧
+      PseudoShatters ((⊥ : Submodule ℝ (ℝ → ℝ)) : Set (ℝ → ℝ)) Fin.elim0 Fin.elim0 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [pseudoDim_submodule, finrank_bot]
+    rfl
+  · rw [show ({0} : Set (ℝ → ℝ)) = ((⊥ : Submodule ℝ (ℝ → ℝ)) : Set (ℝ → ℝ)) by ext; simp,
+      pseudoDim_submodule, finrank_bot]
+    rfl
+  · rw [pseudoDim_submodule, finrank_bot]
+    rfl
+  · exact fun _ => ⟨0, Submodule.zero_mem _, fun i => i.elim0⟩
+
+/-- Two-parameter redundant linear parameterization `(a, b) ↦ (x ↦ (a + b) * x)` on `ℝ`:
+parameter dimension is `2`, while the actual function space is 1-dimensional. -/
+def redundantLinearForm : (ℝ × ℝ) →ₗ[ℝ] (ℝ → ℝ) where
+  toFun p x := (p.1 + p.2) * x
+  map_add' p q := funext fun x => by simp only [Prod.fst_add, Prod.snd_add, Pi.add_apply]; ring
+  map_smul' r p := funext fun x => by
+    simp only [Prod.smul_fst, Prod.smul_snd, smul_eq_mul, RingHom.id_apply, Pi.smul_apply]; ring
+
+/-- Redundant parameterization witness: `redundantLinearForm` has a 2-dimensional parameter space
+`ℝ × ℝ`, a 1-dimensional range `ℝ ∙ id`, and exact pseudo-dimension `1 < 2`. -/
+example :
+    Module.finrank ℝ (ℝ × ℝ) = 2 ∧
+      Module.finrank ℝ (LinearMap.range redundantLinearForm) = 1 ∧
+      pseudoDim (Set.range redundantLinearForm) = 1 := by
+  have hparam : Module.finrank ℝ (ℝ × ℝ) = 2 := by
+    rw [Module.finrank_prod, Module.finrank_self]
+  have hrange : LinearMap.range redundantLinearForm = ℝ ∙ (id : ℝ → ℝ) := by
+    apply le_antisymm
+    · rintro _ ⟨p, rfl⟩
+      exact Submodule.mem_span_singleton.mpr ⟨p.1 + p.2, funext fun x => rfl⟩
+    · rw [Submodule.span_singleton_le_iff_mem]
+      exact ⟨(1, 0), funext fun x => by simp [redundantLinearForm]⟩
+  have hid : (id : ℝ → ℝ) ≠ 0 := fun h => one_ne_zero (congrFun h (1 : ℝ))
+  have hdim : Module.finrank ℝ (LinearMap.range redundantLinearForm) = 1 := by
+    rw [hrange, finrank_span_singleton hid]
+  refine ⟨hparam, hdim, ?_⟩
+  rw [pseudoDim_range_linearMap, hdim]
+  rfl
+
+/-- Affine-line boundary witnesses: `![0, 1]` is pseudo-shattered, whereas repeated points
+`![0, 0]` and three distinct points `![0, 1, 2]` are not. -/
+example :
+    (∃ θ : Fin 2 → ℝ, PseudoShatters (Set.range affineLineForm) ![0, 1] θ) ∧
+      (¬ ∃ θ : Fin 2 → ℝ, PseudoShatters (Set.range affineLineForm) ![0, 0] θ) ∧
+      (¬ ∃ θ : Fin 3 → ℝ, PseudoShatters (Set.range affineLineForm) ![0, 1, 2] θ) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [exists_pseudoShatters_affineLine_iff]
+    refine ⟨le_rfl, fun i j hij => ?_⟩
+    fin_cases i <;> fin_cases j <;> simp_all
+  · rw [exists_pseudoShatters_affineLine_iff]
+    rintro ⟨-, hinj⟩
+    have h01 : (0 : Fin 2) = 1 := hinj (by simp)
+    exact absurd h01 (by decide)
+  · rw [exists_pseudoShatters_affineLine_iff]
+    rintro ⟨hle, -⟩
+    omega
+
+/-- `d = 0` boundary checks: `homogeneousForm 0` has pseudo-dimension `0` and `affineForm 0`
+(constant functions on `Fin 0 → ℝ`) has pseudo-dimension `1`. -/
+example :
+    pseudoDim (Set.range (homogeneousForm 0)) = 0 ∧
+      pseudoDim (Set.range (affineForm 0)) = 1 := by
+  constructor
+  · simpa using pseudoDim_range_homogeneousForm 0
+  · simpa using pseudoDim_range_affineForm 0
+
+/-- Infinite-dimensional sharpness witness: `⊤ : Submodule ℝ (ℕ → ℝ)` is not finite-dimensional
+and has `pseudoDim = ⊤`, showing `[FiniteDimensional ℝ H]` cannot be dropped from
+`pseudoDim_submodule`. -/
+example :
+    ¬ FiniteDimensional ℝ (⊤ : Submodule ℝ (ℕ → ℝ)) ∧
+      pseudoDim ((⊤ : Submodule ℝ (ℕ → ℝ)) : Set (ℕ → ℝ)) = ⊤ := by
+  have hnotfin : ¬ FiniteDimensional ℝ (⊤ : Submodule ℝ (ℕ → ℝ)) := by
+    intro hfin
+    have hfinPi : FiniteDimensional ℝ (ℕ → ℝ) :=
+      Module.Finite.equiv (Submodule.topEquiv (R := ℝ) (M := ℕ → ℝ))
+    let n : ℕ := Module.finrank ℝ (ℕ → ℝ) + 1
+    let v : Fin n → ℕ → ℝ := fun i => Pi.single i.val (1 : ℝ)
+    have hli : LinearIndependent ℝ v := by
+      refine Fintype.linearIndependent_iff.mpr fun c hc j => ?_
+      have hval := congrFun hc j.val
+      simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, v, Pi.single_apply,
+        Pi.zero_apply] at hval
+      have hsum : ∑ i : Fin n, c i * (if j.val = i.val then (1 : ℝ) else 0) = c j := by
+        rw [Finset.sum_eq_single j]
+        · simp
+        · intro i _ hij
+          have hne : j.val ≠ i.val := fun h => hij (Fin.ext h).symm
+          simp [hne]
+        · intro hj
+          exact absurd (Finset.mem_univ j) hj
+      exact hsum.symm.trans hval
+    have hle := hli.fintype_card_le_finrank
+    simp only [Fintype.card_fin, n] at hle
+    omega
+  exact ⟨hnotfin, pseudoDim_submodule_eq_top (⊤ : Submodule ℝ (ℕ → ℝ)) hnotfin⟩
+
+end CslibFrontierTests.MachineLearning.PACLearning.LinearPseudoDimension
 end
