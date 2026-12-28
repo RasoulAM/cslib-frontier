@@ -8,7 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Preprocess
+public import CslibFrontier.Computability.Complexity.Problems.STCON
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import Mathlib.Order.Minimal
+import CslibFrontier.Computability.Complexity.Parameterized.OCT.ClosureTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
+import CslibFrontier.Foundations.Data.BitString.Support
+import CslibFrontier.Tactic.PolyTime
 import Batteries.Data.Vector.Lemmas
 
 /-!
@@ -21,8 +27,13 @@ after each removal because two individually dispensable vertices can together
 meet every minimum separator.
 
 The procedure below keeps the original numbering, isolating bypassed vertices.
-It gives a reduction conditional on the supplied list. Constructing a small list
-and realizing the computation on a machine are separate tasks.
+The correctness, cardinality and polynomial-time conclusions use separate
+hypotheses on the supplied list. Constructing a small list is a separate task.
+
+## Main definitions
+
+* `Cslib.Complexity.OCT.Preprocess.PolyTime` requires a uniform multitape implementation
+  on a row-major table and two terminal masks.
 
 ## Main results
 
@@ -30,13 +41,17 @@ and realizing the computation on a machine are separate tasks.
   contain a minimum separator for every active pair.
 * `Cslib.Complexity.OCT.Preprocess.bypassCover_card_le` turns a cubic bound on the
   list into a cubic bound on the cover independently of correctness.
+* `Cslib.Complexity.OCT.Preprocess.PolyTime.bypassCover` implements the full reduction
+  given a polynomial-time list procedure.
 
 ## References
 
 Adapted from SiliconRaven's [OCT/Essential.lean][essential] and
-[OCT/EssentialBypass.lean][bypass].
+[OCT/EssentialBypass.lean][bypass]. The implementation uses the row-major layout of
+[OCT/EssentialCode.lean][encoding] and recomputes each torso from the original graph.
 
 [essential]: https://github.com/SiliconRaven/odd-cycle-transversal/blob/8be4150a4016b828457e43c7ce3eda03986eff50/OCT/Essential.lean
+[encoding]: https://github.com/SiliconRaven/odd-cycle-transversal/blob/8be4150a4016b828457e43c7ce3eda03986eff50/OCT/EssentialCode.lean
 [bypass]: https://github.com/SiliconRaven/odd-cycle-transversal/blob/8be4150a4016b828457e43c7ce3eda03986eff50/OCT/EssentialBypass.lean
 -/
 
@@ -223,5 +238,149 @@ private example : Spec (bypassCover (fun _ _ S _ => if S.card ≤ 1 then ∅ els
       intro Y hy _
       exact hs.trans (card_pos.mpr (ne_empty_iff_nonempty.mp fun e => h (e ▸ hy)))
   · exact mem_univ _
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
+
+/-- Words supplied to a cut-cover or essential-vertex procedure. -/
+structure CutInput where
+  /-- The directed adjacency matrix in row-major order. -/
+  matrix : List Bool
+  /-- The characteristic vector of the source set. Its length gives the order. -/
+  sources : List Bool
+  /-- The characteristic vector of the sink set. -/
+  sinks : List Bool
+
+/-- A row-major matrix and two masks. In the first two words each bit is tagged with
+`true` and the word ends with `false`. The last mask extends to the end of the input. -/
+enc_structure encCutInput : CutInput where
+  matrix : encBits,
+  sources : encBits,
+  sinks : encBits
+
+-- The original code packs the flattened rows followed by the packed masks.
+private example (e : Fin n → Fin n → Bool) (s t : List Bool) :
+    let pack := fun a b : List Bool => a.flatMap (fun x => [true, x]) ++ false :: b
+    encCutInput ⟨adjacencyMatrix e, s, t⟩ =
+      pack (List.ofFn (fun i => List.ofFn (e i))).flatten (pack s t) := by
+  simp [encCutInput_apply, encCutInputFields, encProd_apply, Encoding.delimit, adjacencyMatrix,
+    List.ofFn_eq_map, List.flatMap_def]
+
+/-- One polynomial-time multitape computation on triples of bit strings. It must
+return the exact membership mask on every square matrix with matching terminal
+masks, including the empty instance. Its answers on malformed triples are arbitrary. -/
+@[expose] def PolyTime (f : Procedure) : Prop :=
+  ∃ p : CutInput → List Bool, ComputableInPolyTime p encCutInput encBits ∧
+    ∀ n (E : Vector (Vector Bool n) n) (S T : Finset (Fin n)),
+      p ⟨adjacencyMatrix (fun i j => (E.get i).get j),
+        List.ofFn (fun i => decide (i ∈ S)), List.ofFn (fun i => decide (i ∈ T))⟩ =
+        List.ofFn (fun i => decide (i ∈ f n E S T))
+
+open Cslib.BitString
+
+private def liveBits (matrix live : List Bool) :=
+  let t := Closure.tableBits matrix (live.map (!·))
+  let n := live.length
+  (List.range n).flatMap fun i => (List.range n).map fun j =>
+    live.getD i false && live.getD j false && t.getD (i * n + j) false
+
+private theorem liveBits_eq (E : Vector (Vector Bool n) n) (L : Finset (Fin n)) :
+    liveBits (adjacencyMatrix (fun i j => (E.get i).get j)) (indicatorList L) =
+      adjacencyMatrix (fun i j => ((liveTable E L).get i).get j) := by
+  have h : (indicatorList L).map (!·) = List.ofFn (fun i => decide (i ∉ L)) := by
+    simp [indicatorList, List.map_ofFn, Function.comp_def]
+  simp only [liveBits, h, Closure.tableBits_eq]
+  simp only [length_indicatorList]
+  symm
+  apply adjacencyMatrix_eq_flatMap
+  intro i j
+  simp only [liveTable, Vector.get_ofFn, getD_indicatorList, getD_adjacencyMatrix]
+
+@[local fun_prop] private theorem liveBits_poly :
+    ComputableInPolyTime (fun q : List Bool × List Bool => liveBits q.1 q.2)
+      (encProd encBits encBits) encBits := by
+  apply (bits_encList_polyTime encBool).2.comp'
+  unfold liveBits
+  polytime
+
+-- Use the order as an out-of-range sentinel when no vertex can be removed.
+private def chosen (q : CutInput) (live listed : List Bool) :=
+  ((List.range live.length).find? fun i =>
+    live.getD i false && !(q.sources.getD i false || q.sinks.getD i false ||
+      listed.getD i false)).getD live.length
+
+private def nextBits (p : CutInput → List Bool) (q : CutInput) (live : List Bool) :=
+  let v := chosen q live (p ⟨liveBits q.matrix live, q.sources, q.sinks⟩)
+  live.set v false
+
+private theorem nextBits_poly {p : CutInput → List Bool}
+    (hp : ComputableInPolyTime p encCutInput encBits) :
+    ComputableInPolyTime (fun q : CutInput × List Bool => nextBits p q.1 q.2)
+      (encProd encCutInput encBits) encBits := by
+  apply (bits_encList_polyTime encBool).2.comp'
+  unfold nextBits chosen
+  apply listSetWithInput encBool
+  · exact (bits_encList_polyTime encBool).1.comp' (snd _ _)
+  · polytime
+  · polytime
+
+private theorem nextBits_eq {p : CutInput → List Bool}
+    (hp : ∀ n (E : Vector (Vector Bool n) n) (S T : Finset (Fin n)),
+      p ⟨adjacencyMatrix (fun i j => (E.get i).get j), indicatorList S, indicatorList T⟩ =
+        indicatorList (f n E S T))
+    (E : Vector (Vector Bool n) n) (S T L : Finset (Fin n)) :
+    nextBits p ⟨adjacencyMatrix (fun i j => (E.get i).get j), indicatorList S, indicatorList T⟩
+        (indicatorList L) = indicatorList (advance f E S T L) := by
+  let K := f n (liveTable E L) S T
+  have ht : (fun i : Fin n => (indicatorList L).getD i.val false &&
+      !((indicatorList S).getD i.val false || (indicatorList T).getD i.val false ||
+        (indicatorList K).getD i.val false)) =
+      fun i => decide (i ∈ L ∧ i ∉ S ∪ T ∪ K) := by
+    funext i
+    simp only [getD_indicatorList]
+    simp [Bool.and_assoc]
+  simp only [nextBits, liveBits_eq, hp, chosen, length_indicatorList,
+    ← List.map_coe_finRange_eq_range, List.find?_map, Function.comp_def, advance]
+  rw [ht]
+  cases (List.finRange n).find? (fun i => decide (i ∈ L ∧ i ∉ S ∪ T ∪ K)) with
+  | none => exact List.set_eq_of_length_le (length_indicatorList L).le
+  | some v => exact (indicatorList_erase L v).symm
+
+/-- Polynomial time is preserved by rebuilding the torso, selecting the least
+eligible index and erasing it once per vertex. This uses no promise on which
+vertices the list returns or on the number of terminals. -/
+theorem PolyTime.bypassCover (hf : PolyTime f) : PolyTime (bypassCover f) := by
+  obtain ⟨p, hp, spec⟩ := hf
+  have count : ComputableInPolyTime (fun q : CutInput => q.sources.length)
+      encCutInput encUnary := by polytime
+  have init : ComputableInPolyTime (fun q : CutInput => List.replicate q.sources.length true)
+      encCutInput encBits := count.of_enc_eq fun _ => rfl
+  refine ⟨_, iterateWith (step := nextBits p) id' count init (nextBits_poly hp)
+    count.polyBounded ?_, ?_⟩
+  · intro q k _
+    induction k with
+    | zero => exact List.length_replicate.le
+    | succ k ih =>
+      rw [Function.iterate_succ_apply']
+      simpa only [encBits_apply, nextBits, List.length_set] using
+        ih (by omega)
+  · intro n E S T
+    have hi : List.replicate n true = indicatorList (univ : Finset (Fin n)) := by
+      simp [indicatorList]
+    simp only [List.length_ofFn, hi]
+    let q : CutInput := ⟨adjacencyMatrix (fun i j => (E.get i).get j),
+      indicatorList S, indicatorList T⟩
+    suffices ∀ k, (nextBits p q)^[k] (indicatorList (univ : Finset (Fin n))) =
+        indicatorList ((advance f E S T)^[k] univ) from this n
+    intro k
+    induction k with
+    | zero => rfl
+    | succ k ih =>
+      rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih]
+      exact nextBits_eq spec E S T _
+
+-- Reading the source mask gives a uniform input-dependent procedure at every order.
+-- This witnesses the time constraint alone.
+private example : PolyTime (fun _ _ S _ => S) :=
+  ⟨CutInput.sources, by polytime, fun _ _ _ _ => rfl⟩
 
 end Cslib.Complexity.OCT.Preprocess
