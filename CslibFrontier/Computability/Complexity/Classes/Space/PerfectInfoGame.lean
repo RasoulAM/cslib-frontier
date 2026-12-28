@@ -12,8 +12,6 @@ public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Bits
 import CslibFrontier.Computability.Complexity.Classes.Alternation.MoveBlocks
 import CslibFrontier.Computability.Complexity.Classes.Alternation.Savitch
-import CslibFrontier.Computability.Complexity.Classes.Alternation.TQBF
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
 
@@ -272,8 +270,8 @@ private def verifier (q : α × List Bool) : Bool :=
     (none, [])).1.getD false
 
 /-- **The replay is a game verifier** of the instances on which the player `b x` has a winning
-strategy, with `2 * (n + 1) ^ 2` single-bit moves on instances of encoded length `n`, when an
-instance has no more candidate moves than its encoded length. -/
+strategy, with `q * (q + 1)` rounds of two single-bit moves, when an instance has no more than `q`
+candidate moves, evaluated at its encoded length. -/
 private theorem isGameVerifier_verifier {enc : α ↪ List Bool} {q : Polynomial ℕ}
     (hlen : ∀ x, (F.moves x).length ≤ q.eval (enc x).length) :
     IsGameVerifier enc (q * (q + 1)) (F.verifier b)
