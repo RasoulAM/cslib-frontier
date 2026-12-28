@@ -28,6 +28,8 @@ and time-invariant deterministic schemes (`Cslib.CellProbe.Scheme`), remaining f
   `Cslib.CellProbe.Scheme.probedCellsFrom`, `Cslib.CellProbe.Scheme.runSeq`,
   `Cslib.CellProbe.Scheme.seqProbes`, `Cslib.CellProbe.Scheme.probedCellsSeq`,
   `Cslib.CellProbe.Scheme.padCells`: execution, probe accounting, and cell padding on `Scheme`.
+* `Cslib.CellProbe.IndexedScheme.comap`: answer another operation signature by translating each
+  operation and post-processing its result at no probe cost.
 
 ## Main results
 
@@ -40,6 +42,9 @@ and time-invariant deterministic schemes (`Cslib.CellProbe.Scheme`), remaining f
   interval lifts of the frame and locality/replay theorems.
 * `Cslib.CellProbe.IndexedScheme.runInterval_eq_of_eq_on_cells`: generic read/write cell-set
   multi-step interval locality and replay.
+* `Cslib.CellProbe.IndexedScheme.runInterval_comap_snd`,
+  `Cslib.CellProbe.IndexedScheme.probesInterval_comap`: a translated scheme reaches the same memory
+  and makes the same probes as the original scheme on the translated operations.
 
 ## References
 
@@ -359,6 +364,65 @@ theorem seqProbes_padCells (h : cells ≤ cells') (D : IndexedScheme Op Result c
     (ops : List Op) :
     (D.padCells h).seqProbes ops = D.seqProbes ops :=
   D.probesInterval_padCells h 0 D.init ops
+
+/-! ### Operation translation -/
+
+section Comap
+
+variable {Op' : Type*} {Result' : Op' → Type}
+
+/-- Answer operations `o' : Op'` of another signature by running `D` on the translated operation
+`f o'` and post-processing its result with `g o'`. Post-processing is uncharged local computation,
+so the translated scheme has the same initial memory and makes the same probes as `D`. -/
+@[expose] def comap (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) : IndexedScheme Op' Result' cells w where
+  init := D.init
+  step t o' := g o' <$> D.step t (f o')
+
+@[simp, scoped grind =]
+theorem comap_init (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) : (D.comap f g).init = D.init :=
+  rfl
+
+@[simp, scoped grind =]
+theorem comap_step (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) (t : ℕ) (o' : Op') :
+    (D.comap f g).step t o' = g o' <$> D.step t (f o') :=
+  rfl
+
+/-- Running `D.comap f g` on `ops` reaches the same memory as running `D` on `ops.map f`. -/
+theorem runInterval_comap_snd (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) (t₀ : ℕ) (m : Mem cells w) (ops : List Op') :
+    ((D.comap f g).runInterval t₀ m ops).2 = (D.runInterval t₀ m (ops.map f)).2 := by
+  induction ops generalizing t₀ m with
+  | nil => rfl
+  | cons o ops ih =>
+    rw [List.map_cons, runInterval_cons, runInterval_cons, comap_step, ProbeTree.run_map]
+    exact ih _ _
+
+/-- Running `D.comap f g` on `ops` costs the same probes as running `D` on `ops.map f`. -/
+theorem probesInterval_comap (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) (t₀ : ℕ) (m : Mem cells w) (ops : List Op') :
+    (D.comap f g).probesInterval t₀ m ops = D.probesInterval t₀ m (ops.map f) := by
+  induction ops generalizing t₀ m with
+  | nil => rfl
+  | cons o ops ih =>
+    rw [List.map_cons, probesInterval_cons, probesInterval_cons, comap_step, ProbeTree.probes_map,
+      ProbeTree.run_map, ih]
+
+/-- `D.comap f g` and `D` reach the same memory on `ops` and `ops.map f`. -/
+theorem runSeq_comap_snd (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) (ops : List Op') :
+    ((D.comap f g).runSeq ops).2 = (D.runSeq (ops.map f)).2 :=
+  runInterval_comap_snd f g D 0 D.init ops
+
+/-- `D.comap f g` and `D` make the same number of probes on `ops` and `ops.map f`. -/
+theorem seqProbes_comap (f : Op' → Op) (g : (o' : Op') → Result (f o') → Result' o')
+    (D : IndexedScheme Op Result cells w) (ops : List Op') :
+    (D.comap f g).seqProbes ops = D.seqProbes (ops.map f) :=
+  probesInterval_comap f g D 0 D.init ops
+
+end Comap
 
 end IndexedScheme
 
