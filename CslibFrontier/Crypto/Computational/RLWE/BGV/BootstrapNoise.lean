@@ -204,7 +204,7 @@ returns `true` iff `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `m`. -/
   let ct_out := bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk ct_in
   return decide (decrypt (p ^ e) (castPoly s_out) ct_out ≠ m)
 
-/-! ### 2. Shared Private Tail, Margin, and Sub-Gaussian Helpers -/
+/-! ### 2. Shared Tail, Margin, and Sub-Gaussian Helpers -/
 
 /-- Derives `0 < q₀` from the worst-case BGV modulus-switching margin when `2 ≤ p` and `0 < e`. -/
 theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_in]

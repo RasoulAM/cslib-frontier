@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.PackedBootstrap
 public import CslibFrontier.Init
-public import CslibFrontier.Probability.IID
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.BGV.BootstrapNoise
@@ -39,14 +38,15 @@ for Halevi–Shoup packed SIMD BGV bootstrapping, together with both Beigel–Ta
 specializations (background: [BrakerskiGentryVaikuntanathan2014], [ChenHan2018],
 [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018], [Hoeffding1963], [Vershynin2018]):
 
-1. **Packed key sampling and decoding-error games** (`bgvPackedBootstrapKeyLaw`,
-   `bgvPackedBootstrapWithDecodeErrorGame`, `bgvPackedBootstrapDecodeErrorGame`,
-   `bgvPackedBootstrapChenHanDecodeErrorGame`): samples one `p ^ (e + r)`-scaled relinearization
-   key `rlk`, `n₁` baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`,
-   one conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk_s` encrypting
-   `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out`; runs `bgvPackedBootstrapWith`,
-   `bgvPackedBootstrap`, or `bgvPackedBootstrapChenHan` on a sampled input ciphertext encrypting
-   `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
+1. **Packed key sampling and decoding-error games** (`BgvPackedBootstrapKeys`,
+   `bgvPackedBootstrapKeyLaw`, `bgvPackedBootstrapWithDecodeErrorGame`,
+   `bgvPackedBootstrapDecodeErrorGame`, `bgvPackedBootstrapChenHanDecodeErrorGame`): samples one
+   `p ^ (e + r)`-scaled relinearization key `rlk`, `n₁ - 1` active baby-step rotation keys
+   `babyKeys` (filling slot `0` with zero), `n₂ - 1` active giant-step rotation keys `giantKeys`
+   (filling slot `0` with zero), one conjugation key `swapKey`, and a single packed bootstrapping
+   ciphertext `bk_s` encrypting `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out`; runs
+   `bgvPackedBootstrapWith`, `bgvPackedBootstrap`, or `bgvPackedBootstrapChenHan` on a sampled
+   input ciphertext encrypting `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
    `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `msg`.
 2. **Guarded seven-tail union bounds and sub-Gaussian specializations**
    (`succProbability_bgvPackedBootstrapWithDecodeErrorGame_le`,
@@ -97,8 +97,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law of the `p ^ (e + r)`-scaled
-  key tuple `(rlk, babyKeys, giantKeys, swapKey)` and single packed bootstrapping ciphertext `bk_s`.
+* `Cslib.Crypto.RLWE.BGV.BgvPackedBootstrapKeys`: named key bundle holding `rlk`, `babyKeys`,
+  `giantKeys`, `swapKey`, and the single packed bootstrapping ciphertext `bk_s`.
+* `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law over
+  `BgvPackedBootstrapKeys` sampling `rlk`, the active baby/giant rotation keys, `swapKey`, and
+  `bk_s` (filling unused slot-`0` rotation keys with zero).
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapWithDecodeErrorGame`: generic probabilistic
   decoding-error game running `bgvPackedBootstrapWith liftPoly` and `BGV.decrypt`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapDecodeErrorGame`: `@[expose]` Beigel–Tarui
@@ -157,35 +160,53 @@ open scoped NNReal
 
 /-! ### 1. Packed Key-Sampling Law and Decoding-Error Games -/
 
-/-- Joint sampling law of packed SIMD BGV bootstrapping keys
-`(rlk, babyKeys, giantKeys, swapKey, bk_s)` under secrets `(s_in, s_out)` at target modulus `Q` and
-extended plaintext modulus `p ^ (e + r)`: samples `rlk`, `babyKeys : Fin n₁ → _`,
-`giantKeys : Fin n₂ → _`, and `swapKey` via `RLWE.kskLaw` with `p ^ (e + r)`-scaled integer errors,
-and a single packed bootstrapping ciphertext `bk_s` encrypting `castPoly (q := p ^ (e + r)) s_in`
-under `castPoly s_out` via `BGV.encryptLaw`. -/
+/-- Named key bundle for packed SIMD BGV bootstrapping: one `p ^ (e + r)`-scaled relinearization
+key `rlk`, `n₁` baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`, one
+conjugation key `swapKey`, and one packed bootstrapping ciphertext `bk_s`. -/
+structure BgvPackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
+  /-- Relinearization key encrypting `s_out ^ 2` under `s_out`. -/
+  rlk : KeySwitchKey (2 ^ m) Q ksLen
+  /-- Baby-step Galois rotation keys for shifts `5 ^ j` (slot `0` unused). -/
+  babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q ksLen
+  /-- Giant-step Galois rotation keys for shifts `5 ^ (i * n₁)` (slot `0` unused). -/
+  giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q ksLen
+  /-- Conjugation Galois key for shift `2 * 2 ^ m - 1`. -/
+  swapKey : KeySwitchKey (2 ^ m) Q ksLen
+  /-- Packed bootstrapping ciphertext encrypting `castPoly s_in` mod `p ^ (e + r)` under `s_out`. -/
+  bk_s : Ciphertext (2 ^ m) Q
+
+/-- Joint sampling law of packed SIMD BGV bootstrapping keys (`BgvPackedBootstrapKeys`) under
+secrets `(s_in, s_out)` at target modulus `Q` and extended plaintext modulus `p ^ (e + r)`:
+samples `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`) and giant-step (`i + 1` for
+`i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and `Probability.PMF.pi` with
+`p ^ (e + r)`-scaled integer errors (filling unused slot-`0` keys deterministically with
+`⟨fun _ => ⟨0, 0⟩⟩` and ignoring `babyErrLaws 0` / `giantErrLaws 0`), and a single packed
+bootstrapping ciphertext `bk_s` encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out`
+via `BGV.encryptLaw`. -/
 @[expose] noncomputable def bgvPackedBootstrapKeyLaw {m : ℕ} (Q : ℕ) [NeZero Q]
     (p e r n₁ n₂ b ksLen : ℕ) (s_in s_out : Negacyclic ℤ (2 ^ m))
     (rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
     (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
     (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF (KeySwitchKey (2 ^ m) Q ksLen × (Fin n₁ → KeySwitchKey (2 ^ m) Q ksLen) ×
-      (Fin n₂ → KeySwitchKey (2 ^ m) Q ksLen) × KeySwitchKey (2 ^ m) Q ksLen ×
-      Ciphertext (2 ^ m) Q) := do
+    PMF (BgvPackedBootstrapKeys m Q n₁ n₂ ksLen) := do
   let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
   let scale : ZMod Q := (p ^ (e + r) : ZMod Q)
   let rlk ← kskLaw ksLen b ((rlkErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut (sOut ^ 2)
-  let babyKeys ← Probability.PMF.piFin fun j : Fin n₁ =>
-    kskLaw ksLen b (((babyErrLaws j).map (castPoly (q := Q))).map (scale • ·)) sOut
-      (galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) sOut)
-  let giantKeys ← Probability.PMF.piFin fun i : Fin n₂ =>
-    kskLaw ksLen b (((giantErrLaws i).map (castPoly (q := Q))).map (scale • ·)) sOut
-      (galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) sOut)
+  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
+    kskLaw ksLen b (((babyErrLaws ⟨j.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
+      sOut (galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) sOut)
+  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
+    kskLaw ksLen b (((giantErrLaws ⟨i.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
+      sOut (galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) sOut)
   let swapKey ← kskLaw ksLen b ((swapErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut
     (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) sOut)
   let bk_s ← encryptLaw (t := p ^ (e + r)) (bkErrLaw.map (castPoly (q := Q))) sOut
     (castPoly (q := p ^ (e + r)) s_in)
-  return (rlk, babyKeys, giantKeys, swapKey, bk_s)
+  return ⟨rlk,
+    fun j : Fin n₁ => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
+    fun i : Fin n₂ => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩,
+    swapKey, bk_s⟩
 
 /-- Generic probabilistic decoding-error game for Halevi–Shoup packed SIMD BGV bootstrapping
 parameterized by `liftPoly : ℕ → Polynomial ℤ`: samples `s_in ← secretInLaw`,
@@ -206,12 +227,12 @@ disagrees with `msg`. -/
     (msg : Negacyclic (ZMod (p ^ e)) (2 ^ m)) : Game := do
   let s_in ← secretInLaw
   let s_out ← secretOutLaw s_in
-  let (rlk, babyKeys, giantKeys, swapKey, bk_s) ←
+  let keys ←
     bgvPackedBootstrapKeyLaw Q p e r n₁ n₂ b ksLen s_in s_out rlkErrLaw babyErrLaws
       giantErrLaws swapErrLaw bkErrLaw
   let ct_in ← encryptLaw (t := p ^ e) (inErrLaw.map (castPoly (q := q_in))) (castPoly s_in) msg
   let ct_out := bgvPackedBootstrapWith liftPoly (q₀ := q₀) hm hp ζ₀ hζ₀ e r n₁ n₂ b ksLen
-    rlk babyKeys giantKeys swapKey bk_s ct_in
+    keys.rlk keys.babyKeys keys.giantKeys keys.swapKey keys.bk_s ct_in
   return decide (decrypt (p ^ e) (castPoly s_out) ct_out ≠ msg)
 
 /-- Probabilistic decoding-error game for Beigel–Tarui packed SIMD BGV bootstrapping
@@ -251,62 +272,6 @@ disagrees with `msg`. -/
     swapErrLaw bkErrLaw msg
 
 /-! ### 2. Private Active-Key Tail, Margin, and Game-Bind Helpers -/
-
-private theorem toOuterMeasure_piFin_scaledKskLaw_bind_le
-    {β : Type*} {d Q b ksLen kskBd : ℕ} [NeZero Q] (c : ℕ)
-    (s : Negacyclic (ZMod Q) d) :
-    ∀ {n : ℕ} (s_in : Fin n → Negacyclic (ZMod Q) d)
-      (errLaws : Fin n → PMF (Negacyclic ℤ d)) (δ : ℝ≥0)
-      (_ : ∀ j : Fin n,
-        (errLaws j).toOuterMeasure {e | ¬ ∀ idx, |e.coeffs idx| ≤ (kskBd : ℤ)} ≤ δ)
-      (ev : Set β) (cont : (Fin n → KeySwitchKey d Q ksLen) → PMF β) {errRest : ℝ≥0}
-      (_ : ∀ ks, (∀ j : Fin n, ∃ e : Fin ksLen → Negacyclic ℤ d,
-        IsKSK b s (s_in j) (ks j) (fun l => (c : ℤ) • e l) ∧
-          ∀ l idx, |(e l).coeffs idx| ≤ (kskBd : ℤ)) →
-        (cont ks).toOuterMeasure ev ≤ errRest),
-      ((Probability.PMF.piFin fun j =>
-        kskLaw ksLen b ((errLaws j).map fun e => castPoly (q := Q) ((c : ℤ) • e))
-          s (s_in j)).bind cont).toOuterMeasure ev ≤
-        (((n * ksLen : ℕ) : ℝ≥0) * δ + errRest : ℝ≥0)
-  | 0, _, _, _, _, _, cont, _, hgood => by
-      simpa [Probability.PMF.piFin] using hgood Fin.elim0 fun j => j.elim0
-  | n + 1, s_in, errLaws, δ, herr, ev, cont, errRest, hgood => by
-      simp only [Probability.PMF.piFin, pmf_norm, Function.comp_def]
-      refine (toOuterMeasure_scaledKskLaw_bind_le c (errLaws 0) s (s_in 0) (herr 0) ev _
-        (errRest := ((n * ksLen : ℕ) : ℝ≥0) * δ + errRest) fun k0 hk0 =>
-          toOuterMeasure_piFin_scaledKskLaw_bind_le c s (fun j => s_in j.succ)
-            (fun j => errLaws j.succ) δ (fun j => herr j.succ) ev _ fun ks hks =>
-              hgood (Fin.cons k0 ks) (Fin.cases hk0 hks)).trans_eq ?_
-      rw [Nat.succ_mul]
-      push_cast
-      ring
-
-private theorem toOuterMeasure_piFin_activeScaledKskLaw_bind_le
-    {β : Type*} {d Q b ksLen kskBd n : ℕ} [NeZero Q] (c : ℕ)
-    (s : Negacyclic (ZMod Q) d) (s_in : Fin n → Negacyclic (ZMod Q) d)
-    (errLaws : Fin n → PMF (Negacyclic ℤ d)) (δ : ℝ≥0)
-    (herr : ∀ j : Fin n, j.val ≠ 0 →
-      (errLaws j).toOuterMeasure {e | ¬ ∀ idx, |e.coeffs idx| ≤ (kskBd : ℤ)} ≤ δ)
-    (ev : Set β) (cont : (Fin n → KeySwitchKey d Q ksLen) → PMF β) {errRest : ℝ≥0}
-    (hgood : ∀ ks, (∀ j : Fin n, j.val ≠ 0 → ∃ e : Fin ksLen → Negacyclic ℤ d,
-      IsKSK b s (s_in j) (ks j) (fun l => (c : ℤ) • e l) ∧
-        ∀ l idx, |(e l).coeffs idx| ≤ (kskBd : ℤ)) →
-      (cont ks).toOuterMeasure ev ≤ errRest) :
-    ((Probability.PMF.piFin fun j =>
-      kskLaw ksLen b ((errLaws j).map fun e => castPoly (q := Q) ((c : ℤ) • e))
-        s (s_in j)).bind cont).toOuterMeasure ev ≤
-      ((((n - 1) * ksLen : ℕ) : ℝ≥0) * δ + errRest : ℝ≥0) := by
-  cases n with
-  | zero =>
-    simpa [Probability.PMF.piFin] using hgood Fin.elim0 fun j => j.elim0
-  | succ n' =>
-    simp only [Probability.PMF.piFin, pmf_norm, Function.comp_def,
-      Nat.add_sub_cancel]
-    exact Probability.PMF.toOuterMeasure_bind_le _ _ _ fun k0 =>
-      toOuterMeasure_piFin_scaledKskLaw_bind_le c s (fun j => s_in j.succ)
-        (fun j => errLaws j.succ) δ (fun j => herr j.succ (Nat.succ_ne_zero j.val)) ev _
-        fun ks hks => hgood (Fin.cons k0 ks) fun j hj =>
-          Fin.cases (fun h0 => (h0 rfl).elim) (fun j' _ => hks j') j hj
 
 private theorem cast_ksk_err
     {Q m p e r b ksLen kskBd : ℕ}
@@ -394,8 +359,8 @@ private theorem toOuterMeasure_bgvPackedBootstrapGame_bind_le
           giantErrLaws swapErrLaw bkErrLaw).bind fun keys =>
           (PMF.uniformOfFintype (Negacyclic (ZMod q_in) (2 ^ m))).bind fun a =>
             inErrLaw.bind fun e_in =>
-              PMF.pure (pred s_in s_out keys.1 keys.2.1 keys.2.2.1 keys.2.2.2.1 keys.2.2.2.2
-                a e_in)).toOuterMeasure ev ≤
+              PMF.pure (pred s_in s_out keys.rlk keys.babyKeys keys.giantKeys keys.swapKey
+                keys.bk_s a e_in)).toOuterMeasure ev ≤
       ((δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
         (((n₂ - 1) * ksLen : ℕ) : ℝ≥0) * δ_giant + (ksLen : ℝ≥0) * δ_swap + δ_bk : ℝ≥0) :
           ENNReal) := by
@@ -403,9 +368,10 @@ private theorem toOuterMeasure_bgvPackedBootstrapGame_bind_le
       err.map (fun x => ((p ^ (e + r) : ZMod Q) • castPoly (q := Q) x)) =
       err.map (fun x => castPoly (q := Q) (((p ^ (e + r) : ℕ) : ℤ) • x)) := fun err =>
     congrArg err.map (funext fun _ => by rw [← Nat.cast_pow, ← castPoly_smul_nat])
-  have hadd_eq : ∀ (a b c : ℝ≥0), ((a + b : ℝ≥0) : ENNReal) = (c : ENNReal) →
-      (a : ENNReal) + (b : ENNReal) = (c : ENNReal) := fun _ _ _ h => by
-    rw [← ENNReal.coe_add, h]
+  have hsum (n : ℕ) (δ : ℝ≥0) :
+      (∑ _ : Fin (n - 1), (ksLen : ℝ≥0) * δ) = (((n - 1) * ksLen : ℕ) : ℝ≥0) * δ := by
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_mul]
+    ring
   have hr : ((δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
       (((n₂ - 1) * ksLen : ℕ) : ℝ≥0) * δ_giant + (ksLen : ℝ≥0) * δ_swap + δ_bk : ℝ≥0) : ENNReal) =
       ↑(δ_s + ((ksLen : ℝ≥0) * δ_rlk + (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
@@ -417,37 +383,42 @@ private theorem toOuterMeasure_bgvPackedBootstrapGame_bind_le
   refine PMF.toOuterMeasure_bind_le _ _ _ fun s_out => ?_
   simp only [bgvPackedBootstrapKeyLaw, encryptLaw_map_castPoly, pmf_norm, hcast_smul]
   refine (toOuterMeasure_scaledKskLaw_bind_le (p ^ (e + r)) rlkErrLaw (castPoly s_out)
-    (castPoly s_out ^ 2) hrlk ev _
-    (errRest := (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
+    (castPoly s_out ^ 2) hrlk ev _ (errRest := (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
       (((n₂ - 1) * ksLen : ℕ) : ℝ≥0) * δ_giant + (ksLen : ℝ≥0) * δ_swap + δ_bk + δ_in)
     fun rlk hrlk_ok => ?_).trans_eq (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by ring))
-  refine (toOuterMeasure_piFin_activeScaledKskLaw_bind_le (p ^ (e + r)) (castPoly s_out)
-    (fun j : Fin n₁ => galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) (castPoly s_out))
-    babyErrLaws δ_baby hbaby ev _
+  refine (toOuterMeasure_pi_scaledKskLaw_bind_le (fun _ => b) (p ^ (e + r)) kskBd
+    (fun j : Fin (n₁ - 1) => babyErrLaws ⟨j.val + 1, by omega⟩) (fun _ => castPoly s_out)
+    (fun j => galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) (castPoly s_out))
+    (fun _ => δ_baby) (fun j => hbaby ⟨j.val + 1, by omega⟩ (Nat.succ_ne_zero _)) ev _
     (errRest := (((n₂ - 1) * ksLen : ℕ) : ℝ≥0) * δ_giant + (ksLen : ℝ≥0) * δ_swap + δ_bk + δ_in)
-    fun babyKeys hbaby_ok => ?_).trans_eq (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by ring))
-  refine (toOuterMeasure_piFin_activeScaledKskLaw_bind_le (p ^ (e + r)) (castPoly s_out)
-    (fun i : Fin n₂ => galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) (castPoly s_out))
-    giantErrLaws δ_giant hgiant ev _
-    (errRest := (ksLen : ℝ≥0) * δ_swap + δ_bk + δ_in)
-    fun giantKeys hgiant_ok => ?_).trans_eq (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by ring))
+    fun babyAct hbaby_ok => ?_).trans_eq
+    (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by simp only [hsum, add_assoc]))
+  refine (toOuterMeasure_pi_scaledKskLaw_bind_le (fun _ => b) (p ^ (e + r)) kskBd
+    (fun i : Fin (n₂ - 1) => giantErrLaws ⟨i.val + 1, by omega⟩) (fun _ => castPoly s_out)
+    (fun i => galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) (castPoly s_out))
+    (fun _ => δ_giant) (fun i => hgiant ⟨i.val + 1, by omega⟩ (Nat.succ_ne_zero _)) ev _
+    (errRest := (ksLen : ℝ≥0) * δ_swap + δ_bk + δ_in) fun giantAct hgiant_ok => ?_).trans_eq
+    (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by simp only [hsum, add_assoc]))
   refine (toOuterMeasure_scaledKskLaw_bind_le (p ^ (e + r)) swapErrLaw (castPoly s_out)
     (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (castPoly s_out))
     hswap ev _ (errRest := δ_bk + δ_in) fun swapKey hswap_ok => ?_).trans_eq
     (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by ring))
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_bk => ?_
-  refine ((PMF.toOuterMeasure_bind_le_add bkErrLaw _ _ ev (δ_in : ENNReal)
-    fun e_bk _ he_bk => ?_).trans
-      (add_le_add hbk le_rfl)).trans_eq (hadd_eq _ _ _ (by ring))
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-    ((PMF.toOuterMeasure_bind_le_add inErrLaw _ _ ev 0 fun e_in _ he_in => ?_).trans
-      (add_le_add hin le_rfl)).trans_eq (by simp)
-  have hnot := hgood s_in s_out rlk babyKeys giantKeys swapKey
+  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_bk =>
+    ((PMF.toOuterMeasure_bind_le_add bkErrLaw _ _ ev (δ_in : ENNReal) fun e_bk _ he_bk =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+        ((PMF.toOuterMeasure_bind_le_add inErrLaw _ _ ev 0 fun e_in _ he_in => ?_).trans
+          (add_le_add hin le_rfl)).trans_eq (by simp)).trans
+      (add_le_add hbk le_rfl)).trans_eq
+      ((ENNReal.coe_add _ _).symm.trans (congrArg (fun x : ℝ≥0 => (x : ENNReal)) (by ring)))
+  have hnot := hgood s_in s_out rlk
+    (fun j => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩)
+    (fun i => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩) swapKey
     (encrypt (p ^ (e + r)) (castPoly s_out) a_bk e_bk (castPoly (q := p ^ (e + r)) s_in))
-    a e_in (not_not.mp hs_ok)
-    (cast_ksk_err hrlk_ok)
-    (fun j hj => cast_ksk_err (hbaby_ok j hj))
-    (fun i hi => cast_ksk_err (hgiant_ok i hi))
+    a e_in (not_not.mp hs_ok) (cast_ksk_err hrlk_ok)
+    (fun j hj => cast_ksk_err (by simpa only [hj, ↓reduceDIte,
+      (Nat.sub_add_cancel (Nat.pos_of_ne_zero hj))] using hbaby_ok ⟨j.val - 1, by omega⟩))
+    (fun i hi => cast_ksk_err (by simpa only [hi, ↓reduceDIte,
+      (Nat.sub_add_cancel (Nat.pos_of_ne_zero hi))] using hgiant_ok ⟨i.val - 1, by omega⟩))
     (cast_ksk_err hswap_ok)
     ⟨e_bk, phase_encrypt (p ^ (e + r)) (castPoly s_out) a_bk e_bk _, not_not.mp he_bk⟩
     (not_not.mp he_in)
