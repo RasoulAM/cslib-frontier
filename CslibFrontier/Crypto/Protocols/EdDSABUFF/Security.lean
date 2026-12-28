@@ -33,6 +33,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -743,7 +744,7 @@ theorem oracle_map_cache {α β Digest : Type} [DecidableEq α] [DecidableEq β]
     (ROMSignature.oracle Digest a cache).map (Prod.map id (List.map (Prod.map φ id))) =
       ROMSignature.oracle Digest (φ a) (cache.map (Prod.map φ id)) := by
   have h := Cslib.memoize_map φ id (fun _ => PMF.uniformOfFintype Digest)
-    (fun _ => PMF.uniformOfFintype Digest) (fun _ => by simp [PMF.monad_map_eq_map, PMF.map_id])
+    (fun _ => PMF.uniformOfFintype Digest) (fun _ => by simp only [rhl_inline, PMF.map_id])
     a cache
   simpa only [ROMSignature.oracle, PMF.monad_map_eq_map, Prod.map_def, id_eq] using h
 
@@ -1515,12 +1516,9 @@ private lemma eddsaNR_signPrefix_eq_hvzk (ι : C ↪ ZMod q) (g : G) (x : (ZMod 
         let R₁ := S₁ • g - ι c₁ • ((x : ZMod q) • g)
         ((R₁, S₁), [((R₁, (x : ZMod q) • g, m), c₁)]) := by
   simp only [eddsaIdealTypedROMScheme, eddsaTypedROMScheme, schnorr, SigmaProtocol.linear,
-    OracleComp.interpret_map, OracleComp.interpret_query, StateT.run_map, PMF.monad_map_eq_map,
-    PMF.bind_map, id_eq]
-  dsimp only [Function.comp_def, StateT.run]
-  simp only [ROMSignature.oracle, memoize_of_none _ _ [] rfl, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, PMF.map_bind, PMF.pure_map, smul_eq_mul]
-  rw [PMF.bind_comm]
+    OracleComp.interpret_map, OracleComp.interpret_query, rhl_inline, id_eq]
+  simp only [StateT.run, ROMSignature.oracle, memoize_of_none _ _ [] rfl, rhl_inline, smul_eq_mul]
+  rhl_swap left a to_front
   refine congrArg (PMF.bind _) (funext fun c₁ => ?_)
   rw [PMF.map]
   refine (Probability.PMF.uniformOfFintype_bind_equiv
@@ -1647,8 +1645,7 @@ theorem eddsa_nr_rom_le {Aux : Type} (ι : C ↪ ZMod q) (g : G)
       arg 2
       ext p
       rw [← PMF.bind_bind, eddsaNR_signPrefix_eq_hvzk]
-      simp only [PMF.bind_bind, PMF.bind_map, Function.comp_def,
-        forgerWorldImpl_eddsaIdealTypedROMScheme]
+      simp only [rhl_inline, forgerWorldImpl_eddsaIdealTypedROMScheme]
     by_cases hg : g = 0
     · subst hg
       simp only [smul_zero, sub_self]
@@ -1662,7 +1659,7 @@ theorem eddsa_nr_rom_le {Aux : Type} (ι : C ↪ ZMod q) (g : G)
           else pure false) (eddsaNRFinish ι (0 : G) 0)
         (fun _ ⟨_, _⟩ _ => by
           dsimp only [eddsaNRFinish, ROMSignature.oracle]
-          split_ifs <;> first | rfl | simp [ProbOracleComp.runWith_pure, PMF.pure_map])
+          split_ifs <;> first | rfl | simp only [ProbOracleComp.runWith_pure, rhl_inline])
         (eddsaNRFinish_fresh_le ι 0 0)).trans (add_le_add_left (le_add_of_le_of_nonneg
           (mul_le_mul_of_nonneg_right (le_mul_of_one_le_left' one_le_two) zero_le) zero_le) _)
     · exact RandomOracle.twoChannelLazy_bind_unprogram_le (Ans := G × ZMod q)
@@ -1734,10 +1731,9 @@ private lemma eddsaBuffCollisionGame_unit_succProbability
     cases hlk : cache.lookup q with
     | some u =>
       cases u
-      simp [memoize_of_some _ _ _ _ hlk, PMF.monad_pure_eq_pure]
+      simp only [memoize_of_some _ _ _ _ hlk, rhl_inline]
     | none =>
-      simp [memoize_of_none _ _ _ hlk, Probability.PMF.uniformOfFintype_unit,
-        PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+      simp only [memoize_of_none _ _ _ hlk, Probability.PMF.uniformOfFintype_unit, rhl_inline]
   have hver : ∀ pk : ZMod 3, (schnorr ι₀ (1 : ZMod 3)).verify pk 0 () 0 = true := fun pk =>
     schnorr_accepts_iff.mpr (by
       simp only [smul_eq_mul, mul_one, zero_add, zero_eq_mul]
@@ -1747,8 +1743,7 @@ private lemma eddsaBuffCollisionGame_unit_succProbability
       (pure (pk₁, pk₂, m₁, m₂, ((0 : ZMod 3), (0 : ZMod 3)))) = PMF.pure true := by
     unfold eddsaBuffCollisionGame ROMSignature.oracle
     simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
-      runWith_liftRight_eddsaVerify, StateT.run, PMF.bind_map, Function.comp_def, PMF.pure_bind,
-      hmem, List.lookup_nil, PMF.map_bind, PMF.pure_map]
+      runWith_liftRight_eddsaVerify, StateT.run, hmem, List.lookup_nil, rhl_inline]
     split <;> simp [h1, h2, hne, hver]
   rw [hgame]
   apply NNReal.coe_injective

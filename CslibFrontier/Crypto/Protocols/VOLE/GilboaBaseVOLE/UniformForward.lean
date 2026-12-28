@@ -18,9 +18,8 @@ import CslibFrontier.Computability.Probabilistic.BoundedUniform
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Game.HybridInterval
 import CslibFrontier.Crypto.Primitives.PRG.Game
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -726,11 +725,7 @@ private theorem eval_wordGilboaPRG_realSlot (F : GilboaVOLEFamily) (n : ℕ) :
       let s ← BitString.sampleList (F.seedLen n)
       return F.wordG n s) =
       (ProbComp.eval (F.G n <$> ProbComp.uniform (F.Seed n))).map (F.R.encodeVec n) := by
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_map,
-    BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform,
-    PMF.bind_map, PMF.map_comp, Function.comp_def]
-  rw [show (fun x => PMF.pure (F.wordG n (List.ofFn x))) =
-      PMF.pure ∘ (fun x => F.wordG n (List.ofFn x)) from rfl, PMF.bind_pure_comp]
+  simp only [BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform, rhl_inline]
   relabel_uniform (F.seedEquiv n) with s
   simp [F.wordG_eq]
 
@@ -777,9 +772,9 @@ private theorem eval_wordGilboaPRGReduction_eq (F : GilboaVOLEFamily)
   refine congrArg (PMF.bind _) (funext fun | none => rfl | some j => ?_)
   by_cases hj : j < F.otFam.d n
   · simp only [hj, ↓reduceIte, ↓reduceDIte, gilboaToPRGDist, F.eval_wordGilboaPRGSample_eq n hj,
-      pmf_norm]
+      rhl_inline]
     refine congrArg (PMF.bind _) (funext fun kAct => congrArg (PMF.bind _) (funext fun trR => ?_))
-    simpa only [pmf_norm, typedRecvDist, typedDelta, typedU] using
+    simpa only [rhl_inline, typedRecvDist, typedDelta, typedU] using
       (Game.eval_piSlotDistinguisher _ _
         (fun opp => F.typedRecvDist D n (gilboaHybOut (F.pow2 n) (F.G n) (F.typedDelta δ n)
           (F.typedU u n) kAct trR opp)) ⟨j, hj⟩ (pure (F.R.decodeVec n (F.t n) vWord))).symm
@@ -790,16 +785,10 @@ theorem eval_wordGilboaSenderSim_eq (F : GilboaVOLEFamily) (n : ℕ) (u : List (
     ProbComp.eval (F.wordGilboaSenderSim n u) =
       (ProbComp.eval (gilboaSenderSim (F.G n) (F.otFam.simOTS n) (F.R.decodeVec n (F.t n) u))).map
         (F.encodeSenderView n) := by
-  unfold wordGilboaSenderSim gilboaSenderSim
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind,
-    F.otFam.eval_samplePairs_eq_uniform, PMF.bind_map]
-  refine congrArg (PMF.bind _) (funext fun k => ?_)
-  dsimp only [Function.comp_def]
-  have hsim : ProbComp.eval (F.otFam.wordSimOTS n (F.otFam.encodePairs n k)) =
-      ProbComp.eval (F.otFam.simOTS n k) := F.otFam.eval_wordSimOTS_eq n k
-  rw [hsim]
-  refine congrArg (PMF.bind _) (funext fun trS => ?_)
-  simp only [PMF.pure_map, F.R.wordCanonVec_eq, wordGilboaComputeV_eq, encodeSenderView]
+  simp only [wordGilboaSenderSim, gilboaSenderSim, F.otFam.eval_samplePairs_eq_uniform,
+    F.R.wordCanonVec_eq, wordGilboaComputeV_eq, encodeSenderView, rhl_inline]
+  exact congrArg (PMF.bind _) (funext fun k =>
+    congrArg (PMF.bind · _) (F.otFam.eval_wordSimOTS_eq n k))
 
 /-- Distributional equality of `wordGilboaReceiverSim` with `gilboaReceiverSim`. -/
 theorem eval_wordGilboaReceiverSim_eq (F : GilboaVOLEFamily) (n : ℕ) (δ : List Bool)
@@ -1215,24 +1204,10 @@ theorem negligible_corruptSenderAdvantage_of_randSeedOTSenderInd {F : GilboaVOLE
     (isPPTOn_gilboaWordToOTSenderDist hF hδ hu hD)
   refine negligible_of_le hRed fun n => ?_
   rw [gilboaBaseVole_eval_sender_real_eq, gilboaBaseVole_eval_sender_sim_eq]
-  have h1 : (PMF.uniformOfFintype (Fin (F.otFam.d n) → Bool → F.Seed n)).bind (fun k =>
-        ProbComp.eval ((F.otFam.ot n).exec k (F.typedDelta δ n) >>= fun r =>
-          gilboaToOTSenderDist (F.pow2 n) (F.G n) (F.typedDelta δ n) (F.typedU u n)
-            (F.typedSenderDist D n) k (r.senderTranscript, r.chosen))) =
-      F.otFam.otSenderRealGame δ (F.gilboaWordToOTSenderDist δ u D) n := by
-    simp only [BaseOTFamily.otSenderRealGame, gilboaWordToOTSenderDist,
-      BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, pmf_norm,
-      ProbComp.eval_uniform]
-    rfl
-  have h2 : (PMF.uniformOfFintype (Fin (F.otFam.d n) → Bool → F.Seed n)).bind (fun k =>
-        ProbComp.eval (F.otFam.simOTS n k >>= fun trS =>
-          gilboaToOTSenderDist (F.pow2 n) (F.G n) (F.typedDelta δ n) (F.typedU u n)
-            (F.typedSenderDist D n) k (trS, fun i => k i (F.typedDelta δ n i)))) =
-      F.otFam.otSenderIdealGame δ (F.gilboaWordToOTSenderDist δ u D) n := by
-    simp only [BaseOTFamily.otSenderIdealGame, typedDelta, gilboaWordToOTSenderDist,
-      BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, pmf_norm,
-      ProbComp.eval_uniform]
-  rw [h1, h2]
+  refine le_of_eq (congrArg₂ Game.advantage ?_ ?_) <;>
+    simp only [BaseOTFamily.otSenderRealGame, BaseOTFamily.otSenderIdealGame, typedDelta,
+      gilboaWordToOTSenderDist, BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn,
+      ProbComp.eval_uniform, rhl_inline]
 
 private theorem eval_gilboaWordPRG_hybrid_le (F : GilboaVOLEFamily) (δ : ℕ → List Bool)
     (u : ℕ → List (List Bool)) (D : ℕ → WordVOLECorr × WordGilboaReceiverView → ProbComp Bool)
@@ -1259,9 +1234,10 @@ private theorem eval_gilboaWordPRG_hybrid_le (F : GilboaVOLEFamily) (δ : ℕ �
       gilboaWordToPRGDist, BitRingFamily.decodeVec_encodeVec, PMF.bind_map, Function.comp_def]
     refine Game.eval_bind_sampleUniformInterval_elim n (PMF.uniformOfFintype (F.Seed n)) _ gPRG
       (fun _ => rfl) fun j => ?_
-    simp only [gilboaToPRGDist, gPRG, realS, idealS, j.isLt, ↓reduceDIte, ProbComp.eval_bind]
-    pmf_swap with kAct
-    pmf_swap with trR
+    simp only [gilboaToPRGDist, gPRG, realS, idealS, j.isLt, ↓reduceDIte]
+    rhl_swap left a after trR
+    simp only [ProbComp.eval_bind]
+    refine congrArg (PMF.bind _) (funext fun kAct => congrArg (PMF.bind _) (funext fun trR => ?_))
     simpa only [realS, idealS, ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_uniform,
         PMF.bind_map, Function.comp_def] using
       Game.eval_piSlotDistinguisher_real realS idealS
@@ -1275,9 +1251,10 @@ private theorem eval_gilboaWordPRG_hybrid_le (F : GilboaVOLEFamily) (δ : ℕ �
     refine Game.eval_bind_sampleUniformInterval_elim n
       (PMF.uniformOfFintype (Fin (F.t n) → F.R.Carrier n)) _ (fun j => gPRG (j + 1))
       (fun _ => rfl) fun j => ?_
-    simp only [gilboaToPRGDist, gPRG, realS, idealS, j.isLt, ↓reduceDIte, ProbComp.eval_bind]
-    pmf_swap with kAct
-    pmf_swap with trR
+    simp only [gilboaToPRGDist, gPRG, realS, idealS, j.isLt, ↓reduceDIte]
+    rhl_swap left a after trR
+    simp only [ProbComp.eval_bind]
+    refine congrArg (PMF.bind _) (funext fun kAct => congrArg (PMF.bind _) (funext fun trR => ?_))
     simpa only [realS, idealS, ProbComp.eval_bind, ProbComp.eval_uniform] using
       Game.eval_piSlotDistinguisher_ideal realS idealS
         (fun opp => F.typedRecvDist D n (gilboaHybOut (F.pow2 n) (F.G n) (F.typedDelta δ n)
@@ -1346,12 +1323,13 @@ theorem negligible_corruptReceiverAdvantage_of_randSeedOTRecvInd_of_exists_true
       have hRealEq : realG n = F.otFam.otRecvRealGame δ (F.gilboaWordToOTRecvDist δ u D) n := by
         dsimp only [realG]; rw [gilboaBaseVole_eval_recv_real_eq]
         simp only [BaseOTFamily.otRecvRealGame, gilboaWordToOTRecvDist,
-          BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, pmf_norm,
-          ProbComp.eval_uniform]; rfl
+          BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, rhl_inline,
+          ProbComp.eval_uniform]
+        rfl
       have hMidEq : F.otFam.otRecvIdealGame δ (F.gilboaWordToOTRecvDist δ u D) n = hybG n 0 := by
         dsimp only [hybG]; rw [Game.hybridFamily_zero, ← gilboaBaseVole_eval_recv_otSim_eq]
         simp only [BaseOTFamily.otRecvIdealGame, typedDelta, gilboaWordToOTRecvDist,
-          BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, pmf_norm,
+          BaseOTFamily.decodePairs_encodePairs, BaseOTFamily.decodeMsgs_ofFn, rhl_inline,
           ProbComp.eval_uniform]
       have hEndEq : hybG n (F.otFam.d n) = idealG n := by
         simpa only [hybG, idealG, Game.hybridFamily_self] using

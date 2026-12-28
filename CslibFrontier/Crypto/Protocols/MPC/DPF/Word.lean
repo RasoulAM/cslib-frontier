@@ -14,6 +14,7 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Foundations.Data.BitString.Neg
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -592,26 +593,17 @@ theorem eval_treeDPFKeyWord_depth_zero (generator : List Bool → List Bool)
     (hβ : (β κ).length = κ) :
     ProbComp.eval (treeDPFKeyWord generator b α β κ) =
       BitString.uniformList (κ + 0 * (κ + 2) + κ) := by
-  simp only [Nat.zero_mul, Nat.add_zero]
-  rw [BitString.uniformList_add]
-  simp only [treeDPFKeyWord, dpfGenTailWord, hα, List.range_zero, List.foldl_nil, List.nil_append,
-    ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, BitString.uniformList,
-    PMF.bind_map, PMF.map_comp, Function.comp_def]
-  have hshift (sB : BitString κ) :
-      ((PMF.uniformOfFintype (BitString κ)).bind fun sO =>
-        PMF.pure (List.ofFn sB ++ List.zipWith xor (List.zipWith xor (β κ) (List.ofFn sB))
-          (List.ofFn sO))) =
-      (PMF.uniformOfFintype (BitString κ)).map fun sO => List.ofFn sB ++ List.ofFn sO := by
+  simp only [Nat.zero_mul, Nat.add_zero, BitString.uniformList_add, treeDPFKeyWord, dpfGenTailWord,
+    hα, List.range_zero, List.foldl_nil, List.nil_append, BitString.eval_sampleList, rhl_inline]
+  cases b
+  case' true => rhl_swap left s₁ to_front
+  all_goals
+    simp only [Bool.false_eq_true, ↓reduceIte, BitString.uniformList, rhl_inline]
+    peel_binds sB
     relabel_uniform (Equiv.addLeft (BitString.ofList κ (β κ) + sB)) with sO
     rw [Function.comp_def, Equiv.coe_addLeft, ← BitString.ofFn_ofList hβ, BitString.ofList_ofFn,
       show (xor : Bool → Bool → Bool) = Bool.xor from rfl, ← BitString.ofFn_add,
       ← BitString.ofFn_add]
-  cases b
-  · peel_binds s₀
-    simpa only [Bool.false_eq_true, ↓reduceIte] using hshift s₀
-  · rw [PMF.bind_comm]
-    peel_binds s₁
-    simpa only [↓reduceIte] using hshift s₁
 
 private theorem dpfGenTailStep_foldl_prefix (generator : List Bool → List Bool)
     (par : ℕ × List Bool) :
@@ -691,8 +683,7 @@ theorem eval_treeDPFPirZMod2KeyWord_eq_take (generator : List Bool → List Bool
       (ProbComp.eval (treeDPFKeyWord generator b (fun j => α (j - 1))
         (fun j => if j = 0 then [] else true :: List.replicate (j - 1) false) (κ + 1))).map
         (fun w => w.take (κ + 1 + depth κ * (κ + 3) + 1)) := by
-  simp [treeDPFPirZMod2KeyWord, treeDPFKeyWord, ProbComp.eval_map, PMF.map_bind, PMF.map_comp,
-    Function.comp_def]
+  simp only [treeDPFPirZMod2KeyWord, treeDPFKeyWord, rhl_inline, Nat.add_one_ne_zero, ↓reduceIte]
 
 /-- `treeDPFPirZMod2KeyWord` denotes the encoded single-server query distribution of 2-server PIR
 (`TwoPartyDPF.toPIRScheme`) built on `treeDPF` over `ZMod 2` with `convBit0` and seed length
@@ -806,11 +797,9 @@ private theorem eval_assemble_bind_eq_stepAdv {κ : ℕ} (b : Bool) (prgOut : Bi
         rw [dpfGenTail_bitString_comm]
         rfl
     · simp only [Fin.val_succ, treeDPFStepAdv, Fin.cases_succ]
-      rw [show (ω'.val + 1) * (κ + 2) = (κ + 2) + ω'.val * (κ + 2) by ring,
-        BitString.uniformList_add, ← map_encodeDPFCW_uniform κ, PMF.bind_bind, PMF.bind_map]
+      simp only [show (ω'.val + 1) * (κ + 2) = (κ + 2) + ω'.val * (κ + 2) by ring,
+        BitString.uniformList_add, ← map_encodeDPFCW_uniform κ, rhl_inline]
       peel_binds cw₀
-      dsimp only [Function.comp_def]
-      rw [PMF.bind_map]
       convert eval_assemble_bind_eq_stepAdv b prgOut ω'
         (dpfStep (wordPRG generator κ) stB cw₀ a₀) αtl hα β
         (fun rest => f (encodeDPFCW cw₀ ++ rest)) using 1

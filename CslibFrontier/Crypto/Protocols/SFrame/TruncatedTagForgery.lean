@@ -22,8 +22,9 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -547,7 +548,7 @@ private theorem eval_real_muTruncTagToExtract
     ProbComp.eval_bind, hBase, hPRK, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
     ProbOracleComp.run_query, pure_bind, ProbComp.eval_replicateFin, PMF.pi_uniformOfFintype]
   conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with k baseKeys prks
+  peel_binds k baseKeys prks
   rw [Game.hybridFamily_step_real j k baseKeys prks (fun _ b => S.extract b S.extractLabel)]
 
 private theorem eval_ideal_muTruncTagToExtract
@@ -564,13 +565,13 @@ private theorem eval_ideal_muTruncTagToExtract
           (muTruncTagToExtract S sampleBaseKey samplePRK j A) true) =
       extractHybrid S A (j.val + 1) := by
   simp only [PRF.prfExperiment, ↓reduceIte, muTruncTagToExtract, extractHybrid, ProbComp.eval_map,
-    ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-    ProbOracleComp.runWith_query, ProbComp.eval_replicateFin, hBase, hPRK, PMF.pi_uniformOfFintype,
-    memoize, List.lookup_nil, ProbComp.eval_uniform, pmf_norm, PMF.map_id']
+    ProbOracleComp.eval_runState, runWith_norm, ProbComp.eval_replicateFin, hBase, hPRK,
+    PMF.pi_uniformOfFintype, memoize, List.lookup_nil, ProbComp.eval_uniform, pmf_norm, PMF.map_id']
   conv_rhs =>
     enter [2, baseKeys]
     rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with baseKeys prkJ prks
+  rhl_swap right value after values
+  peel_binds baseKeys prks prkJ
   rw [Game.hybridFamily_step_ideal j prkJ prks (fun i => S.extract (baseKeys i) S.extractLabel)]
 
 private noncomputable def expandHybrid [DecidableEq CTR] [DecidableEq AAD] [DecidableEq CT]
@@ -626,14 +627,13 @@ private theorem eval_real_muTruncTagToExpand
     ProbOracleComp.run_query, pure_bind, ProbComp.eval_replicateFin, hPRK, hEnc, hAuth, hSalt,
     PMF.pi_uniformOfFintype]
   conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with prkJ prks encKeys authKeys salts
-  have he1 := Game.hybridFamily_step_real j prkJ prks encKeys
-    (fun i p => (S.splitKey (S.expand p (S.keyLabel i))).1)
-  have he2 := fun i => congrFun (Game.hybridFamily_step_real j prkJ prks authKeys
-    (fun i p => (S.splitKey (S.expand p (S.keyLabel i))).2)) i
-  have he3 := Game.hybridFamily_step_real j prkJ prks salts
-    (fun i p => S.toSalt (S.expand p (S.saltLabel i)))
-  simp only [he1, he2, he3]
+  peel_binds prkJ prks encKeys authKeys salts
+  simp only [Game.hybridFamily_step_real j prkJ prks encKeys
+      (fun i p => (S.splitKey (S.expand p (S.keyLabel i))).1),
+    fun i => congrFun (Game.hybridFamily_step_real j prkJ prks authKeys
+      (fun i p => (S.splitKey (S.expand p (S.keyLabel i))).2)) i,
+    Game.hybridFamily_step_real j prkJ prks salts
+      (fun i p => S.toSalt (S.expand p (S.saltLabel i)))]
 
 private theorem eval_ideal_muTruncTagToExpand
     [DecidableEq CTR] [DecidableEq AAD] [DecidableEq CT] [DecidableEq ExpandLabel]
@@ -658,9 +658,8 @@ private theorem eval_ideal_muTruncTagToExpand
         (muTruncTagToExpand S samplePRK sampleEncKey sampleAuthKey sampleSalt j A) true) =
       expandHybrid S A (j.val + 1) := by
   simp only [PRF.prfExperiment, ↓reduceIte, muTruncTagToExpand, expandHybrid, ProbComp.eval_map,
-    ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-    ProbOracleComp.runWith_query, ProbComp.eval_replicateFin, hPRK, hEnc, hAuth, hSalt,
-    PMF.pi_uniformOfFintype, memoize, List.lookup_nil, List.lookup_cons,
+    ProbOracleComp.eval_runState, runWith_norm, ProbComp.eval_replicateFin, hPRK, hEnc, hAuth,
+    hSalt, PMF.pi_uniformOfFintype, memoize, List.lookup_nil, List.lookup_cons,
     beq_eq_false_iff_ne.mpr hLabelNe.symm, ProbComp.eval_uniform, pmf_norm, PMF.map_id']
   conv_rhs =>
     enter [2, prks]
@@ -668,16 +667,13 @@ private theorem eval_ideal_muTruncTagToExpand
     enter [2, ek, 2, encKeys]
     rw [PMF.bind_uniformOfFintype_update j]
     enter [2, ak, 2, authKeys]
-    rw [PMF.bind_uniformOfFintype_update j]
-  conv_rhs =>
-    simp only [PMF.bind_comm (PMF.uniformOfFintype (Fin u → _)) (PMF.uniformOfFintype EncKey),
-      PMF.bind_comm (PMF.uniformOfFintype (Fin u → _)) (PMF.uniformOfFintype AuthKey),
-      PMF.bind_comm (PMF.uniformOfFintype (Fin u → _)) (PMF.uniformOfFintype Salt)]
-    enter [2, ek, 2, ak]
-    rw [← PMF.bind_uniformOfFintype_comp hToSalt]
-  conv_rhs =>
-    rw [← PMF.bind_uniformOfFintype_comp_prod hSplitKey]
-  pmf_swap with kOut sOut prks encKeys authKeys salts
+    rw [PMF.bind_uniformOfFintype_update j, ← PMF.bind_uniformOfFintype_comp hToSalt]
+  rhl_swap right ek after values
+  rhl_swap right ak after ek
+  rhl_swap right a after ak
+  peel_binds prks encKeys authKeys salts
+  rw [← PMF.bind_uniformOfFintype_comp_prod hSplitKey]
+  peel_binds kOut sOut
   simp only [Game.hybridFamily_step_ideal j (S.splitKey kOut).1 encKeys (fun i =>
       (S.splitKey (S.expand (prks i) (S.keyLabel i))).1),
     fun i => congrFun (Game.hybridFamily_step_ideal j (S.splitKey kOut).2 authKeys
@@ -750,7 +746,8 @@ private theorem expandHybrid_u_eq_macHybrid_zero
     (A : MuTruncTagAdversary u CTR AAD PT CT τ) :
     expandHybrid S A u = macHybrid S A 0 := by
   simp only [expandHybrid, macHybrid, Game.hybridFamily_self, PMF.bind_const]
-  pmf_swap with encKeys salts authKeys
+  rhl_swap left salts before authKeys
+  peel_binds encKeys salts authKeys
   rw [← interpret_muTruncTagToMultiMAC S encKeys salts A (fun q => S.fullMac (authKeys q.1) q.2),
     ← OracleComp.evalWith_eq_interpret]
   symm
@@ -792,16 +789,16 @@ private theorem eval_real_muTruncTagToMAC
   conv_rhs =>
     enter [2, encKeys, 2, salts]
     rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with encKeys salts ak authKeys
+  rhl_swap right value to_front
+  peel_binds ak encKeys salts authKeys
   refine ProbOracleComp.runWith_map_fst_of_represent _ (lazyMacCacheOracle S
     (Function.update authKeys j ak) j.val) (fun c p => List.lookup p c) (fun ⟨i, x⟩ cache => ?_)
     (muTruncTagToMultiMAC S encKeys salts A) []
   simp only [StateT.run, muTruncTagMACHandler, lazyMacCacheOracle, memoize]
   split_ifs with hlt heq
   · cases List.lookup (i, x) cache <;>
-      simp [ProbOracleComp.run_sample, hTag, PMF.map_comp, Function.comp_def,
-        list_lookup_cons_eq_update]
-  · simp [heq, ProbOracleComp.run_map, ProbOracleComp.run_query]
+      simp only [rhl_inline, hTag, list_lookup_cons_eq_update, PMF.map]
+  · simp only [heq, Function.update_self, rhl_inline]
   · simp [heq]
 
 private def mergeMacCaches [DecidableEq AuthIn] (j : Fin u)
@@ -863,7 +860,7 @@ private theorem eval_ideal_muTruncTagToMAC
     ProbOracleComp.runWith_map, ProbOracleComp.runWith_simulateState, ProbComp.eval_replicateFin,
     hEnc, hSalt, hAuth, PMF.pi_uniformOfFintype, PMF.map_bind, PMF.bind_map, PMF.map_comp,
     Function.comp_def, Prod.map_fst]
-  pmf_swap with encKeys salts authKeys
+  peel_binds encKeys salts authKeys
   rw [show (fun _ => none) = mergeMacCaches j ([], []) from
     funext fun _ => by simp [mergeMacCaches]]
   refine ProbOracleComp.runWith_map_fst_of_represent _ (lazyMacCacheOracle S authKeys (j.val + 1))
@@ -1040,9 +1037,9 @@ private theorem runWith_memoize_enc_eq_lazyMac {D' : Type} [DecidableEq D'] [Dec
   · simp only [ProbOracleComp.runWith_query, memoize, lazyMacCacheOracle, i.isLt, ↓reduceIte,
       PMF.pure_bind, rep]
     cases hlook : List.lookup (enc (i, x)) c with
-    | some v => simp [pmf_norm]
+    | some v => simp only [rhl_inline]
     | none =>
-      simp only [pmf_norm, PMF.bind_bind, PMF.pure_bind, PMF.map]
+      simp only [rhl_inline, PMF.map]
       refine congrArg (PMF.bind _) (funext fun v => congrArg PMF.pure (Prod.ext rfl ?_))
       funext p
       by_cases hpq : p = (i, x)
@@ -1133,9 +1130,9 @@ private theorem runWith_bind_pure_of_simulation {Query : Type} {spec : Query →
       (ProbOracleComp.runWith oracle' prog (mapSt s)).bind (fun p => PMF.pure (out' p.2)) := by
   have h := ProbOracleComp.runWith_simulation_of_queries oracle oracle'
     (fun st => PMF.pure (mapSt st)) queryInv invariant preserve
-    (fun q st hq hst => by simpa [PMF.pure_map, PMF.pure_bind] using step q st hq hst)
+    (fun q st hq hst => by simpa only [rhl_inline] using step q st hq hst)
     prog s hprog hs
-  simpa [PMF.bind_bind, PMF.pure_bind, PMF.pure_map, hout] using
+  simpa only [rhl_inline, hout] using
     congrArg (fun μ => μ.bind fun p => PMF.pure (out' p.2)) h
 
 private theorem eval_muTruncTagRunWith_eq_vqForge
@@ -1175,7 +1172,7 @@ private theorem eval_muTruncTagRunWith_eq_vqForge
     · simp [muTruncTagOracleWith, proj, vqOracleWithFreshness, Signer.ofSign, pmf_norm,
         ProbOracleComp.runWith_query]
     · simp only [Sum.elim_inr, ProbOracleComp.runWith_query, muTruncTagOracleWith,
-        vqOracleWithFreshness, freshPair, ProbComp.eval_pure, pmf_norm,
+        vqOracleWithFreshness, freshPair, rhl_inline,
         decide_not_mem_log_eq_map_proj S hAuthInj salts st.log vq hst hq, proj]
 
 private theorem eval_vqForge_restrict {D : Type} [DecidableEq D] [Inhabited (BitVec τ)]
@@ -1193,8 +1190,8 @@ private theorem eval_vqForge_restrict {D : Type} [DecidableEq D] [Inhabited (Bit
     VqOracleState.mk (st.log.map (Prod.map (restrictEnc Q) id)) st.won) (·.won) (·.won)
     (fun _ => rfl) _ (fun st => ∀ e ∈ st.log, e.1 ∈ Q) ?_ ?_ B ⟨[], false⟩ hB (by simp)
   · rintro (m | ⟨m, σ⟩) st hq hst a st' hmem <;> simp only [vqOracleWithFreshness,
-      ProbOracleComp.logOracle_run, Signer.ofSign, ProbComp.eval_pure, ProbComp.eval_map,
-      PMF.mem_support_pure_iff, Prod.mk.injEq, pmf_norm] at hmem
+      ProbOracleComp.logOracle_run, Signer.ofSign, PMF.mem_support_pure_iff, Prod.mk.injEq,
+      rhl_inline] at hmem
     · exact hmem.2 ▸ fun e he => (List.mem_append.mp he).elim (hst e) (List.mem_singleton.mp · ▸ hq)
     · exact hmem.2 ▸ hst
   · rintro (m | ⟨m, σ⟩) st hq hst

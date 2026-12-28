@@ -12,7 +12,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -156,11 +156,8 @@ theorem eval_icGen_verify (F : Type) [CommRing F] [Fintype F] [DecidableEq F] (s
     (ProbComp.eval do
       let pair ← icGen F s
       return decide (pair.snd.Verify pair.fst)) true = 1 := by
-  have hdec : ∀ (y : F) (b : Fˣ),
-      decide ((⟨(b : F), s + y * (b : F)⟩ : CheckVec F).Verify ⟨s, y⟩) = true :=
-    fun _ _ => decide_eq_true rfl
-  simp only [icGen, bind_assoc, pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, hdec, PMF.bind_const, PMF.pure_apply, ↓reduceIte]
+  simp only [icGen, rhl_inline, CheckVec.Verify, decide_true, PMF.bind_const, PMF.pure_apply,
+    ↓reduceIte]
 
 /-- Distribution characterization of `R`'s view `(b, s + y * b)` in `icGen F s` as a
 uniform key `b ← Fˣ` paired with an independent uniform tag `c ← F`. -/
@@ -168,9 +165,10 @@ theorem eval_icGen_view_eq {F : Type} [Field F] [Fintype F] [DecidableEq F] (s :
     (ProbComp.eval (icGen F s)).map Prod.snd =
       (PMF.uniformOfFintype Fˣ).bind fun b =>
         (PMF.uniformOfFintype F).map fun c => (⟨(b : F), c⟩ : CheckVec F) := by
-  simp only [icGen, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.map_bind, PMF.pure_map]
-  pmf_swap with b
+  dsimp only [icGen]
+  rhl_swap left b to_front
+  simp only [ProbComp.eval_uniform, ProbComp.eval_pure]
+  refine congrArg (PMF.bind _) (funext fun b => ?_)
   relabel_uniform ((Equiv.mulRight₀ (b : F) b.ne_zero).trans (Equiv.addLeft s))
 
 /-- **Exact Receiver Privacy / Zero-Knowledge (single vector)**: for any two secrets
@@ -281,12 +279,8 @@ theorem eval_icBatchGen_verify (F : Type) (k : ℕ) [CommRing F] [Fintype F] [De
     (ProbComp.eval do
       let pair ← icBatchGen F k s
       return decide (BatchVerify pair.fst pair.snd)) true = 1 := by
-  have hdec : ∀ (masks : Fin k → F) (b : Fin k → Fˣ),
-      decide (BatchVerify (⟨s, masks⟩ : BatchSignature F k)
-        (fun j => ⟨(b j : F), s + masks j * (b j : F)⟩)) = true :=
-    fun _ _ => decide_eq_true (fun _ => rfl)
-  simp only [icBatchGen, bind_assoc, pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, hdec, PMF.bind_const, PMF.pure_apply, ↓reduceIte]
+  simp only [icBatchGen, rhl_inline, BatchVerify, CheckVec.Verify, implies_true, decide_true,
+    PMF.bind_const, PMF.pure_apply, ↓reduceIte]
 
 /-- Distribution characterization of `R`'s `k`-vector view in `icBatchGen F k s` as `k`
 independent uniform unit keys `b : Fin k → Fˣ` paired with uniform tags `c : Fin k → F`. -/
@@ -296,9 +290,10 @@ theorem eval_icBatchGen_view_eq {F : Type} [Field F] [Fintype F] [DecidableEq F]
       (PMF.uniformOfFintype (Fin k → Fˣ)).bind fun b =>
         (PMF.uniformOfFintype (Fin k → F)).map fun c =>
           (fun j : Fin k => (⟨(b j : F), c j⟩ : CheckVec F)) := by
-  simp only [icBatchGen, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.map_bind, PMF.pure_map]
-  pmf_swap with b
+  dsimp only [icBatchGen]
+  rhl_swap left b to_front
+  simp only [ProbComp.eval_uniform, ProbComp.eval_pure]
+  refine congrArg (PMF.bind _) (funext fun b => ?_)
   relabel_uniform (Equiv.piCongrRight fun j =>
     (Equiv.mulRight₀ (b j : F) (b j).ne_zero).trans (Equiv.addLeft s))
 
@@ -335,13 +330,10 @@ theorem eval_icBatchForgeUnitsAdvGame_le {F : Type} [Field F] [Fintype F] [Decid
     {k : ℕ} (s : F) (adv : BatchSignature F k → ProbComp (BatchSignature F k)) :
     (ProbComp.eval (icBatchForgeUnitsAdvGame F k s adv)) true ≤
       (((Fintype.card F - 1) ^ k : ℕ) : ℝ≥0∞)⁻¹ := by
-  simp only [icBatchForgeUnitsAdvGame, icBatchGen, bind_assoc, pure_bind,
-    ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  apply Cslib.Probability.PMF.bind_apply_le_on_support
-  intro masks _
-  rw [PMF.bind_comm]
-  apply Cslib.Probability.PMF.bind_apply_le_on_support
-  intro sig' _
+  simp only [icBatchForgeUnitsAdvGame, icBatchGen, rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left sig' before b
+  refine Cslib.Probability.PMF.bind_apply_le_on_support _ fun masks _ =>
+    Cslib.Probability.PMF.bind_apply_le_on_support _ fun sig' _ => ?_
   rw [Cslib.Probability.PMF.bind_pure_decide_apply_true]
   have hle := Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_le_of_subsingleton
     (@batch_forging_subsingleton F _ k ⟨s, masks⟩ sig')
@@ -411,9 +403,9 @@ theorem eval_dealerCheckTranscript_eq {F : Type} [CommRing F] [Fintype F]
       let s₁ ← $ᵗ F
       let y₁ ← $ᵗ F
       return (s₁ + y₁ * check.key - d * check.tag, d, (⟨s₁, y₁⟩ : Signature F))) := by
+  rhl_swap left d to_front
   simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  pmf_hoist (occ := 3) (PMF.uniformOfFintype F)
-  pmf_swap with d
+  refine congrArg (PMF.bind _) (funext fun d => ?_)
   relabel_uniform (· + d * sig.val) with s₀
   relabel_uniform (· + d * sig.mask) with y₀
   have hid : s₀ + y₀ * check.key =
