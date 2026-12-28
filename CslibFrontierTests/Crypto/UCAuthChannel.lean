@@ -8,8 +8,10 @@ module
 -- upstream: local-only (test)
 
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Concrete
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Invariant
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -42,7 +44,16 @@ Strict `module`-mode client exercising `UCAuthChannel` (`Defs.lean`, `Handlers.l
   (`authChannel_emulatesOn_admissible`, `authChannelWitness`, `authChannelDummyWitness`,
   `authChannelSource_eligible_dummy`, backed transitively by `isPPT_authChannelSim` and
   `isPPT_compSim_authChannelSim`) across all four static corruption sets `∅`, `{0}`, `{1}`, and
-  `{0, 1}`.
+  `{0, 1}`;
+* `Computational.Profile.execCut` target hardening (`UCAuthChannel/ExecCut.lean` and
+  `Functionality/Channel/ExecCut.lean`, `#10521`): every public profile, request-cost bound,
+  `ProtocolCap`/`ExecCap` theorem (including minimal `D.msg`-only and unbounded-length-domain
+  calls), closed `IsPPT` ideal/real output laws (including on a non-steady stateful
+  `AdversaryRequestCostBounded` adversary `saveWireAdv` separated from
+  `SteadyAdversaryAdmissible`), asymptotic and concrete (`PPTEnvBudget` and `RuntimeBudget`) dummy
+  and admissible witnesses into `authChannelExecCutTarget`, and the echo-doubling separation between
+  uncapped `authChannelSource`/`authChannelTarget` and hardened
+  `authChannelExecCutSource`/`authChannelExecCutTarget`.
 -/
 
 set_option linter.privateModule false
@@ -689,5 +700,564 @@ example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
     wD.carry C Z₀ hDummy, wD.close C Z₀ hDummy, wA.close C Z₀ hDummy⟩
 
 end ComputationalEmulation
+
+section ExecCut
+
+open Cslib.Crypto Cslib.Probability
+open scoped NNReal
+
+private abbrev bitsPort : WordPort (List Bool) (List Bool) :=
+  WordPort.ofDecoder .bits .bits
+
+private abbrev authIdealQ : Type := RoutedNetQ 2 AuthInput AuthBackdoor
+private abbrev authIdealR : Type := RoutedNetR (List Bool) (Option (List Bool))
+
+/-- Stateless, zero-network-query adversary doubling every incoming bit string `w ↦ w ++ w`. -/
+private def doubleAdv (NQ NR : Type) : Adversary 2 (List Bool) (List Bool) NQ NR :=
+  fun _ _ =>
+    { State := Unit
+      init := pure ()
+      handle := fun w _ => pure (w ++ w, ()) }
+
+private theorem doubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (doubleAdv NQ NR).IsPPT net bitsPort := by
+  let codec : WordCodec Unit := WordCodec.ofDecoder Decoder.unit
+  let iE := WordInterface.net bitsPort
+  have hbody : IsOraclePPTOn (Operation := (WordInterface.net net).Channel)
+      (encHandlerCall (encPPTParam 2) (encFinite iE.Channel) encBits)
+      (encProd encBits encBits)
+      (fun x : PPTParam 2 × (iE.Channel × List Bool) × List Bool =>
+        pure (x.2.1.2 ++ x.2.1.2, [])) :=
+    (show ComputableInPolyTime
+      (fun x : PPTParam 2 × (iE.Channel × List Bool) × List Bool => (x.2.1.2 ++ x.2.1.2, []))
+      (encHandlerCall (encPPTParam 2) (encFinite iE.Channel) encBits)
+      (encProd encBits encBits) by
+      unfold encHandlerCall
+      realize_ppt).isOraclePPTOn
+  refine ⟨{
+    codec := fun _ _ => codec
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (codec.enc ())).isPPTOn
+    handle := hbody.of_eq fun x => by
+      dsimp only [wordHandle, doubleAdv, StateT.run, codec, WordCodec.ofDecoder,
+        bitsPort, WordPort.ofDecoder]
+      rw [ProbOracleComp.lowerWith_pure, map_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hres => by
+      dsimp only [wordHandle] at hres
+      obtain ⟨y, hy, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+      obtain rfl := WordInterface.eq_of_mem_lowerWith_pure hy
+      exact Nat.le_add_right _ _ }⟩
+
+private theorem doubleAdv_steady {NQ NR : Type} (net : WordPort NQ NR) :
+    SteadyAdversaryAdmissible net bitsPort (doubleAdv NQ NR) where
+  steady := by
+    obtain ⟨c⟩ := doubleAdv_isPPT net
+    exact c.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton Unit)
+  sends := ⟨fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+
+/-- Strict-PPT environment iterating `κ + 1` sequential `queryAdv` calls starting from `[true]`. -/
+private def iterEchoEnv :
+    Environment 2 AuthInput (List Bool) (List Bool) (List Bool) :=
+  fun κ _ => (fun _ => true) <$>
+    OracleComp.iterate (κ + 1) (fun w => ProbOracleComp.query
+      (spec := execSpec 2 AuthInput (List Bool) (List Bool) (List Bool)) (Sum.inr w)) [true]
+
+private theorem iterEchoEnv_isPPT : iterEchoEnv.IsPPT authPartyPort bitsPort := by
+  let iE := WordInterface.exec authPartyPort bitsPort
+  have hrc : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    realize_ppt
+  have hcnt : ComputableInPolyTime (fun e : EnvParam => e.secParam + 1) encEnvParam encUnary := by
+    realize_ppt
+  have hq0 := iE.isOraclePPTOn_lowerWith_query
+    (query := fun pair : EnvParam × List Bool => Sum.inr pair.2)
+    (limit := fun pair => pair.1.replyBound)
+    (.const (Sum.inr () : iE.Channel))
+    (.snd encEnvParam encBits)
+    (hrc.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1)
+        (fun w => ProbOracleComp.lowerWith iE e.replyBound
+          (ProbOracleComp.query (spec := execSpec 2 AuthInput (List Bool) (List Bool) (List Bool))
+            (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth hcnt (.const [true])
+      (hq0.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hrc.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ := iE.exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [iterEchoEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_map, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  rfl
+
+private theorem repliesFitOn_query_inv {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)}
+    {q : ιE} {cont : E q → ProbOracleComp E α} {s0 : m.State} {s : State}
+    (h : RepliesFitOn m iI iE b L oracle (ProbOracleComp.query q >>= cont) s0 s) :
+    ∀ x ∈ (ProbOracleComp.runWith oracle
+        (ProbOracleComp.lowerWith iI b ((m.handle q).run s0)) s).support,
+      (iE.reply q x.1.1).length ≤ L ∧
+        RepliesFitOn m iI iE b L oracle (cont x.1.1) x.1.2 x.2 := by
+  generalize hp : (ProbOracleComp.query q >>= cont) = prog at h
+  cases h with
+  | pure _ _ _ => cases hp
+  | coin _ => cases hp
+  | query fits next =>
+    cases hp
+    exact fun x hx => ⟨fits x hx, next x hx⟩
+
+private theorem repliesFitOn_double_iter {NQ NR α : Type}
+    (net : WordPort NQ NR) (M : Machine (netSpec NQ NR) (netSpec (List Bool) (List Bool)))
+    (s : M.State) (hstep : ∀ w, (M.handle w).run s = pure (w ++ w, s))
+    (L k : ℕ) (w : List Bool)
+    (cont : List Bool → ProbOracleComp (execSpec 2 AuthInput (List Bool)
+      (List Bool) (List Bool)) α)
+    (hfit : RepliesFitOn (liftAdversary M)
+      (WordInterface.exec authPartyPort net) (WordInterface.exec authPartyPort bitsPort) 0 L
+      (fun _ _ => PMF.pure ([], ()))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query (Sum.inr u)) w >>= cont) s ()) :
+    (0 < k → 2 ^ k * w.length ≤ L) ∧
+      RepliesFitOn (liftAdversary M)
+        (WordInterface.exec authPartyPort net) (WordInterface.exec authPartyPort bitsPort) 0 L
+        (fun _ _ => PMF.pure ([], ()))
+        (cont (Nat.iterate (fun u => u ++ u) k w)) s () := by
+  induction k generalizing cont with
+  | zero =>
+    rw [OracleComp.iterate_zero, pure_bind] at hfit
+    exact ⟨fun h => absurd h (Nat.lt_irrefl 0), hfit⟩
+  | succ k ih =>
+    rw [OracleComp.iterate_succ, bind_assoc] at hfit
+    have hnext := (ih (fun u => ProbOracleComp.query (Sum.inr u) >>= cont) hfit).2
+    let wₖ := Nat.iterate (fun u => u ++ u) k w
+    let iI := WordInterface.exec authPartyPort net
+    let o : iI.Channel × List Bool → StateT Unit PMF (List Bool) := fun _ _ => PMF.pure ([], ())
+    have heval : ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0
+        (((liftAdversary (n := 2) (In := AuthInput) (Out := List Bool) M).handle
+          (Sum.inr wₖ)).run s)) () = PMF.pure ((wₖ ++ wₖ, s), ()) := by
+      rw [liftAdversary_handle_inr, hstep, Machine.liftRightProgram_pure]
+      change ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0 (pure (wₖ ++ wₖ, s))) () = _
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+    have hmem : ((wₖ ++ wₖ, s), ()) ∈ (ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0
+        (((liftAdversary (n := 2) (In := AuthInput) (Out := List Bool) M).handle
+          (Sum.inr wₖ)).run s)) ()).support :=
+      heval.symm ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
+    obtain ⟨hlen, hrest⟩ := repliesFitOn_query_inv hnext _ hmem
+    have hlen' : (wₖ ++ wₖ).length ≤ L := hlen
+    have hwk : ∀ j (u : List Bool), (Nat.iterate (fun v => v ++ v) j u).length = 2 ^ j * u.length :=
+      fun j => by
+        induction j with
+        | zero =>
+          intro u
+          simp only [Function.iterate_zero, id_eq, pow_zero, one_mul]
+        | succ j ihj =>
+          intro u
+          rw [Function.iterate_succ_apply, ihj, List.length_append, mul_add, pow_succ, mul_two,
+            add_mul]
+    refine ⟨fun _ => ?_, by simpa only [wₖ, Function.iterate_succ_apply'] using hrest⟩
+    rw [List.length_append, hwk k w] at hlen'
+    rw [pow_succ, mul_two, add_mul]
+    omega
+
+private theorem not_adversaryCap_of_double {NQ NR : Type} (net : WordPort NQ NR)
+    (Adv : Adversary 2 (List Bool) (List Bool) NQ NR) (C : Finset (Fin 2))
+    (hAdv : ∀ κ, ∃ s : (Adv κ C).State, s ∈ (Adv κ C).init.eval.support ∧
+      ∀ w, ((Adv κ C).handle w).run s = pure (w ++ w, s)) :
+    ¬ Computational.AdversaryCap authPartyPort net bitsPort Adv C iterEchoEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  have ht := ((tendsto_pow_const_div_const_pow_of_one_lt d (one_lt_two : (1 : ℝ) < 2)).comp
+    (Filter.tendsto_add_atTop_nat 1)).const_mul (c : ℝ)
+  rw [mul_zero] at ht
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp (ht.eventually (gt_mem_nhds (half_pos one_pos)))
+  have hκ0 : (c : ℝ) * (((κ + 1 : ℕ) : ℝ) ^ d / (2 : ℝ) ^ (κ + 1)) < 1 / 2 := hκR κ le_rfl
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by
+    have hpos : (0 : ℝ) < (2 : ℝ) ^ κ := pow_pos two_pos κ
+    rw [pow_succ, mul_div_assoc', div_lt_div_iff₀ (mul_pos hpos two_pos) two_pos, one_mul] at hκ0
+    exact_mod_cast (mul_lt_mul_iff_left₀ two_pos).mp hκ0
+  have hcapLe : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s, hs, hstep⟩ := hAdv κ
+  have hfit := hreach ⟨κ, 0, []⟩ Unit (fun _ _ => PMF.pure ([], ())) () s hs
+  rw [iterEchoEnv, map_eq_bind_pure_comp] at hfit
+  have hge := (repliesFitOn_double_iter net (Adv κ C) s hstep
+    (cap ⟨κ, 0, []⟩) (κ + 1) [true] _ hfit).1 (Nat.succ_pos κ)
+  simp only [List.length_singleton, mul_one, pow_succ] at hge
+  omega
+
+/-- Strict-PPT, constant-request-cost adversary that reads the wire, returns its previously saved
+encoded reply, and saves the newly received encoded reply (not `SteadyAdversaryAdmissible`). -/
+private def saveWireAdv :
+    ExecAdversary 2 AuthInput (List Bool)
+      (AuthChanNetQ ⊕ RoutedNetQ 2 SigInput SigBackQ)
+      (AuthChanNetR ⊕ RoutedNetR SigOutput SigBackR) (List Bool) (List Bool) :=
+  fun _ _ =>
+    { State := List Bool
+      init := pure []
+      handle := fun _ s => do
+        let r ← ProbOracleComp.query (spec := netSpec AuthChanRealQ AuthChanRealR)
+          (.inr (.inl (.inr .read)))
+        pure (s, authChannelRealNetPort.reply r) }
+
+private theorem saveWireAdv_isPPT : saveWireAdv.IsPPT authChannelRealNetPort bitsPort := by
+  let iN := WordInterface.net authChannelRealNetPort
+  let iE := WordInterface.net bitsPort
+  let EArg := encHandlerCall (encPPTParam 2) (encFinite iE.Channel) encBits
+  let q0 : AuthChanRealQ := .inr (.inl (.inr .read))
+  obtain ⟨bound, hbound_poly, hbound_le⟩ := iN.exists_polyBounded_reply_take (n := 2)
+  obtain ⟨c, d, hcd⟩ := hbound_poly.exists_le
+  have hq : IsOraclePPTOn (Operation := iN.Channel) EArg encBits fun x =>
+      iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0) :=
+    iN.isOraclePPTOn_lowerWith_query (.const (iN.channel q0)) (.const (iN.request q0)) (by
+      unfold EArg encHandlerCall
+      fun_prop)
+  have hmap : IsOraclePPTOn EArg (encProd encBits encBits) fun x =>
+      (fun w => (x.2.2, w)) <$> (iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0)) :=
+    hq.map_with (f := fun x w => (x.2.2, w)) (by realize_ppt)
+  have hfst := (ComputableInPolyTime.fst (encPPTParam 2) encBits).polyBounded_length
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      ([] : List Bool)).isPPTOn.congr fun _ => by
+        dsimp only [saveWireAdv]
+        simp only [map_pure]
+        rfl
+    handle := hmap.of_eq fun x => by
+      dsimp only [wordHandle, saveWireAdv, StateT.run, iN]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [Functor.map_map, ProbOracleComp.lowerWith_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun p _ => bound p
+    growth_poly := ((PolyBounded.const c).mul ((hfst.add (.const 1)).pow d)).mono fun x => hcd x.1
+    preserve := fun p _ _ y hy => ?_ }⟩
+  rw [wordHandle] at hy
+  dsimp only [saveWireAdv, StateT.run] at hy
+  rw [ProbOracleComp.lowerWith_bind] at hy
+  simp only [ProbOracleComp.lowerWith_pure] at hy
+  obtain ⟨z, hz, hyz⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  obtain ⟨r, hr, hzr⟩ := OracleComp.mem_supportWith_bind_iff.mp hz
+  rw [OracleComp.eq_of_mem_supportWith_pure hzr] at hyz
+  subst hyz
+  obtain ⟨u, hu, rfl⟩ := iN.exists_word_of_mem_support_lowerWith_query p.replyBound q0 hr
+  have hb := hbound_le p q0 u
+  rw [List.take_of_length_le hu] at hb
+  exact hb.trans (Nat.le_add_left _ _)
+
+private theorem saveWireAdv_costBounded :
+    AdversaryRequestCostBounded authChannelRealNetPort bitsPort saveWireAdv :=
+  ⟨fun _ _ => (authChannelRealNetPort.query (.inr (.inl (.inr .read)))).length + 1,
+    .const _, fun _ _ _ =>
+      ((OracleComp.IsCostBounded.query
+        (cost := (WordInterface.net authChannelRealNetPort).requestCost)
+        (Sum.inr (.inr (.inl (.inr .read))))).bind
+        fun _ => .pure _ 0).mono (le_of_eq (by
+          simp only [WordInterface.net, WordInterface.requestCost, Sum.elim_inr, Nat.add_zero]))⟩
+
+private theorem not_steady_saveWireAdv :
+    ¬ SteadyAdversaryAdmissible authChannelRealNetPort bitsPort saveWireAdv := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let s0 : (saveWireAdv 0 ∅).State := []
+  let L := ((cert.codec 0 ∅).enc s0).length + cert.growth ⟨0, 0, ∅⟩ []
+  let m := 2 * L + 1
+  let wireR (f : Fin m → Bool) : AuthChanRealR := .inr (.inl (.inr (some (List.ofFn f, []))))
+  let replyOf (f : Fin m → Bool) : List Bool := authChannelRealNetPort.reply (wireR f)
+  let cap := (Finset.univ : Finset (Fin m → Bool)).sup fun f => (replyOf f).length
+  have hlen : ∀ f : Fin m → Bool, ((cert.codec 0 ∅).enc (replyOf f)).length ≤ L := fun f => by
+    have hmem : (encBits [], (cert.codec 0 ∅).enc (replyOf f)) ∈ OracleComp.support
+        (wordHandle saveWireAdv (WordInterface.net authChannelRealNetPort)
+          (WordInterface.net bitsPort) cert.codec ⟨0, cap, ∅⟩ ((), [])
+          ((cert.codec 0 ∅).enc s0)) := by
+      rw [wordHandle, WordCodec.decode_enc]
+      dsimp only [saveWireAdv, StateT.run, s0]
+      rw [ProbOracleComp.lowerWith_bind]
+      refine OracleComp.mem_supportWith_map_iff.mpr ⟨([], replyOf f),
+        OracleComp.mem_supportWith_bind_iff.mpr ⟨wireR f,
+          (WordInterface.net authChannelRealNetPort).mem_support_lowerWith_query
+            (.inr (.inl (.inr .read))) (wireR f) cap
+            (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
+      rw [ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _
+    exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
+      (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
+  let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
+    let w := (cert.codec 0 ∅).enc (replyOf f)
+    (⟨w.length, Nat.lt_succ_of_le (hlen f)⟩, fun i => w.getD i false)
+  have hφ : Function.Injective φ := fun f₁ f₂ h => by
+    have hlenEq : ((cert.codec 0 ∅).enc (replyOf f₁)).length =
+        ((cert.codec 0 ∅).enc (replyOf f₂)).length := congrArg (fun x => x.1.val) h
+    have hw : (cert.codec 0 ∅).enc (replyOf f₁) = (cert.codec 0 ∅).enc (replyOf f₂) :=
+      List.ext_getElem hlenEq fun i hi _ => by
+        have hbit := congrFun (congrArg Prod.snd h) ⟨i, hi.trans_le (hlen f₁)⟩
+        simpa only [φ, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+          List.getElem?_eq_getElem (hlenEq ▸ hi), Option.getD_some] using hbit
+    have hrep := authChannelRealNetPort.reply.injective ((cert.codec 0 ∅).enc.injective hw)
+    exact List.ofFn_injective (Prod.mk.inj (Option.some.inj
+      (Sum.inr.inj (Sum.inl.inj (Sum.inr.inj hrep))))).1
+  have hcard := Fintype.card_le_of_injective φ hφ
+  simp only [Fintype.card_fun, Fintype.card_bool, Fintype.card_prod, Fintype.card_fin] at hcard
+  have hlt : L + 1 < 2 ^ (L + 1) := Nat.lt_pow_self (by decide)
+  have hmul : (L + 1) * 2 ^ L < 2 ^ m := by
+    have hm : 2 ^ m = 2 ^ (L + 1) * 2 ^ L := by
+      have he : m = (L + 1) + L := by omega
+      rw [he, pow_add]
+    rw [hm]
+    exact Nat.mul_lt_mul_of_pos_right hlt (pow_pos (show 0 < 2 by decide) L)
+  omega
+
+private def lenDom : ℕ → List Bool → Bool := fun κ w => decide (w.length ≤ κ)
+
+private theorem lenDom_poly :
+    ComputableInPolyTime (fun x : ℕ × List Bool => lenDom x.1 x.2)
+      (encProd encUnary encBits) encBool := by
+  realize_ppt [lenDom]
+
+private def testDomains : AuthChanDomains := { msg := lenDom, key := lenDom, sig := lenDom }
+
+private theorem testDomains_efficient : testDomains.Efficient :=
+  ⟨lenDom_poly, lenDom_poly, lenDom_poly, ⟨Polynomial.X, fun κ w hw => by
+    rcases hw with h | h | h <;> simp only [testDomains, lenDom, decide_eq_true_eq] at h <;>
+      simpa only [Polynomial.eval_X] using h⟩⟩
+
+private def onePingEnv : Environment 2 AuthInput (List Bool) (List Bool) (List Bool) :=
+  fun _ z => (fun _ => true) <$> queryAdv z
+
+private theorem onePingEnv_isPPT : onePingEnv.IsPPT authPartyPort bitsPort := by
+  let iE := WordInterface.exec authPartyPort bitsPort
+  exact (iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun e : EnvParam => (Sum.inr e.aux : (Fin 2 × AuthInput) ⊕ List Bool))
+    (.const (Sum.inr () : iE.Channel))
+    (show ComputableInPolyTime EnvParam.aux encEnvParam encBits by realize_ppt)
+    (show ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary by realize_ppt)
+    (iE.isOraclePPTOn_lowerWith_pure (.const (encOut := encBool) true))).of_eq fun _ => by
+      simp only [iE, onePingEnv, queryAdv, map_eq_bind_pure_comp, Function.comp_def]
+
+private theorem onePingEnv_cost : HasPolyRequestCost authPartyPort bitsPort onePingEnv :=
+  let iE := WordInterface.exec authPartyPort bitsPort
+  ⟨fun p => p.2.length + 1, by realize_ppt, fun _ z =>
+    (OracleComp.isCostBounded_map_iff _ _ _).mpr
+      (OracleComp.IsCostBounded.query (cost := iE.requestCost) (Sum.inr (Sum.inr z)))⟩
+
+/-- Positive exercise of every asymptotic and concrete (`PPTEnvBudget` and `RuntimeBudget`)
+`Profile.execCut` emulation theorem and witness across all `C : Finset (Fin 2)`,
+plus closed `IsPPT` dummy output law. -/
+example {Q R : Type} (control : WordPort Q R) (minCap : ℕ → ℕ) (C : Finset (Fin 2)) :
+    let D := testDomains
+    let Z₀ : Environment 2 AuthInput (List Bool) AuthChanRealQ AuthChanRealR :=
+      fun _ _ => pure true
+    (authChannelExecCutSource authChannelRealNetPort).Eligible authChannelRealNetPort
+        (dummyAdversary 2 AuthChanRealQ AuthChanRealR) ∧
+      Computational.EmulatesOn authPartyPort control
+        (authChannelExecCutSource control) (authChannelExecCutTarget D control)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol ∧
+      Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort control
+          (authChannelExecCutSource control) minCap)
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort control
+          (authChannelExecCutTarget D control) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (fun _ r => r) (fun _ _ => 0) ∧
+      Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofRuntime authPartyPort control
+          (authChannelExecCutSource control) minCap)
+        (Computational.ConcreteProfile.ofRuntime authPartyPort control
+          (authChannelExecCutTarget D control) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (fun _ r => r) (fun _ _ => 0) ∧
+      (authChannelExecCutTarget D authChannelRealNetPort).Tests authPartyPort
+        authChannelRealNetPort (authChannelSim D) C Z₀ ∧
+      (authChannelExecCutTarget D bitsPort).Tests authPartyPort bitsPort
+        (compSim (authChannelSim D) (doubleAdv AuthChanRealQ AuthChanRealR)) C onePingEnv ∧
+      Computational.ExecCap authPartyPort authBack authChannelRealNetPort
+        (fauth D.msg).toProtocol (authChannelSim D) C Z₀ ∧
+      IsPPT encBool (fun κ z => exec (fauth D.msg).toProtocol (authChannelSim D) C Z₀ κ z) ∧
+      Computational.ConcreteWitness
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort authChannelRealNetPort
+          (authChannelExecCutSource authChannelRealNetPort) minCap)
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort authChannelRealNetPort
+          (authChannelExecCutTarget D authChannelRealNetPort) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (dummyAdversary 2 AuthChanRealQ AuthChanRealR) (authChannelSim D)
+        (fun _ r => r) (fun _ _ => 0) ∧
+      Computational.ConcreteWitness
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort bitsPort
+          (authChannelExecCutSource bitsPort) minCap)
+        (Computational.ConcreteProfile.ofPPTBudget authPartyPort bitsPort
+          (authChannelExecCutTarget D bitsPort) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (doubleAdv AuthChanRealQ AuthChanRealR)
+        (compSim (authChannelSim D) (doubleAdv AuthChanRealQ AuthChanRealR))
+        (fun _ r => r) (fun _ _ => 0) ∧
+      Computational.ConcreteWitness
+        (Computational.ConcreteProfile.ofRuntime authPartyPort authChannelRealNetPort
+          (authChannelExecCutSource authChannelRealNetPort) minCap)
+        (Computational.ConcreteProfile.ofRuntime authPartyPort authChannelRealNetPort
+          (authChannelExecCutTarget D authChannelRealNetPort) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (dummyAdversary 2 AuthChanRealQ AuthChanRealR) (authChannelSim D)
+        (fun _ r => r) (fun _ _ => 0) ∧
+      Computational.ConcreteWitness
+        (Computational.ConcreteProfile.ofRuntime authPartyPort bitsPort
+          (authChannelExecCutSource bitsPort) minCap)
+        (Computational.ConcreteProfile.ofRuntime authPartyPort bitsPort
+          (authChannelExecCutTarget D bitsPort) minCap)
+        (compose (authChannelProtocol D) fsig.toProtocol) (fauth D.msg).toProtocol
+        (doubleAdv AuthChanRealQ AuthChanRealR)
+        (compSim (authChannelSim D) (doubleAdv AuthChanRealQ AuthChanRealR))
+        (fun _ r => r) (fun _ _ => 0) := by
+  intro D Z₀
+  have hD := testDomains_efficient
+  have hZ₀ : (authChannelExecCutSource authChannelRealNetPort).Tests authPartyPort
+      authChannelRealNetPort (dummyAdversary 2 AuthChanRealQ AuthChanRealR) C Z₀ :=
+    ⟨(ComputableInPolyTime.const (encIn := encEnvParam) (encOut := encBool)
+        true).isOraclePPTOn.congr fun _ _ _ _ => rfl,
+      fun _ => 0, .const 0, fun _ _ => .pure _ 0⟩
+  have hDbl : (authChannelExecCutSource bitsPort).Eligible bitsPort
+      (doubleAdv AuthChanRealQ AuthChanRealR) := ⟨doubleAdv_isPPT _, doubleAdv_steady _⟩
+  exact ⟨authChannelExecCutSource_eligible_dummy,
+    authChannel_emulatesOn_execCut_admissible D hD control,
+    authChannel_concreteEmulates_execCut_pptBudget D hD control minCap,
+    authChannel_concreteEmulates_execCut_runtime D hD control minCap,
+    (authChannelExecCutDummyWitness D hD).carry C Z₀ hZ₀,
+    (authChannelExecCutWitness D hD bitsPort hDbl).carry C onePingEnv
+      ⟨onePingEnv_isPPT, onePingEnv_cost⟩,
+    ((authChannelExecCutDummyWitness D hD).carry C Z₀ hZ₀).2,
+    isPPT_ideal_exec_authChannel_dummy_execCut D hD C hZ₀,
+    authChannelExecCutPPTBudgetDummyWitness D hD minCap,
+    authChannelExecCutPPTBudgetWitness D hD bitsPort minCap hDbl,
+    authChannelExecCutRuntimeDummyWitness D hD minCap,
+    authChannelExecCutRuntimeWitness D hD bitsPort minCap hDbl⟩
+
+/-- Minimal-hypothesis exercise: `D.msg`-only `AdversaryRequestCostBounded` (with unbounded `key`
+and `sig`), unconditional `protocolCap_fauth_of_length` (against `iterEchoEnv` lacking
+`HasPolyRequestCost`), arbitrary-`dom` `protocolCap_fauth_of_cost`/`execCap_fauth_of_cost` (with
+arbitrary `dom : ℕ → List Bool → Bool`), arbitrary-domain `protocolCap_authChannel_of_cost` and
+`execCap_authChannel_of_cost` (with arbitrary `D_arb : AuthChanDomains`), and non-steady
+`saveWireAdv` (rejected by `authChannelExecCutSource` yet accepted by `ExecCap` and closed
+`IsPPT` ideal/real output laws). -/
+example (C : Finset (Fin 2)) (dom : ℕ → List Bool → Bool) (D_arb : AuthChanDomains) :
+    let DmsgOnly : AuthChanDomains :=
+      { msg := lenDom, key := fun _ _ => true, sig := fun _ _ => true }
+    let D := testDomains
+    let allDom : ℕ → List Bool → Bool := fun _ _ => true
+    AdversaryRequestCostBounded authIdealNetPort authChannelRealNetPort
+        (authChannelSim DmsgOnly) ∧
+      AdversaryRequestCostBounded authIdealNetPort bitsPort
+        (compSim (authChannelSim DmsgOnly) saveWireAdv) ∧
+      Computational.ProtocolCap authPartyPort authBack (fauth lenDom).toProtocol
+        (doubleAdv authIdealQ authIdealR) C iterEchoEnv ∧
+      Computational.ProtocolCap authPartyPort authBack (fauth dom).toProtocol
+        (doubleAdv authIdealQ authIdealR) C onePingEnv ∧
+      Computational.ExecCap authPartyPort authBack bitsPort (fauth dom).toProtocol
+        (doubleAdv authIdealQ authIdealR) C onePingEnv ∧
+      IsPPT encBool (fun κ z =>
+        exec (fauth allDom).toProtocol (doubleAdv authIdealQ authIdealR) C onePingEnv κ z) ∧
+      ¬ (authChannelExecCutSource bitsPort).Eligible bitsPort saveWireAdv ∧
+      Computational.ProtocolCap authPartyPort authChanSubPort
+        (compose (authChannelProtocol D_arb) fsig.toProtocol) saveWireAdv C onePingEnv ∧
+      Computational.ExecCap authPartyPort authChanSubPort bitsPort
+        (compose (authChannelProtocol D_arb) fsig.toProtocol) saveWireAdv C onePingEnv ∧
+      Computational.ExecCap authPartyPort authBack bitsPort (fauth D.msg).toProtocol
+        (compSim (authChannelSim D) saveWireAdv) C onePingEnv ∧
+      IsPPT encBool (fun κ z => exec (fauth D.msg).toProtocol
+        (compSim (authChannelSim D) saveWireAdv) C onePingEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (compose (authChannelProtocol D) fsig.toProtocol)
+        saveWireAdv C onePingEnv κ z) := by
+  intro DmsgOnly D allDom
+  have hD := testDomains_efficient
+  have hmsg : ∃ ℓ : Polynomial ℕ, ∀ κ w, lenDom κ w → w.length ≤ ℓ.eval κ :=
+    ⟨Polynomial.X, fun _ _ hw => by
+      simpa only [lenDom, decide_eq_true_eq, Polynomial.eval_X] using hw⟩
+  have hall : ComputableInPolyTime (fun x : ℕ × List Bool => allDom x.1 x.2)
+      (encProd encUnary encBits) encBool := .const true
+  have hTest : (authChannelExecCutSource bitsPort).Tests authPartyPort bitsPort
+      saveWireAdv C onePingEnv := ⟨onePingEnv_isPPT, onePingEnv_cost⟩
+  exact ⟨adversaryRequestCostBounded_authChannelSim DmsgOnly hmsg,
+    (adversaryRequestCostBounded_authChannelSim DmsgOnly hmsg).compSim saveWireAdv_costBounded,
+    protocolCap_fauth_of_length hmsg (doubleAdv authIdealQ authIdealR) C iterEchoEnv,
+    protocolCap_fauth_of_cost dom bitsPort (doubleAdv_steady _).requestCostBounded C onePingEnv
+      onePingEnv_cost,
+    execCap_fauth_of_cost dom bitsPort (doubleAdv_isPPT _) (doubleAdv_steady _).requestCostBounded
+      C onePingEnv onePingEnv_cost,
+    isPPT_exec_fauth_of_cost hall bitsPort (doubleAdv_isPPT _)
+      (doubleAdv_steady _).requestCostBounded C onePingEnv onePingEnv_isPPT onePingEnv_cost,
+    fun h => not_steady_saveWireAdv h.2,
+    protocolCap_authChannel_of_cost D_arb bitsPort saveWireAdv_costBounded C onePingEnv
+      onePingEnv_cost,
+    execCap_authChannel_of_cost D_arb bitsPort saveWireAdv_isPPT saveWireAdv_costBounded
+      C onePingEnv onePingEnv_cost,
+    ⟨Computational.adversaryCap_compSim_of_cost authPartyPort authChannelRealNetPort
+        authIdealNetPort bitsPort (isPPT_authChannelSim D hD) saveWireAdv_isPPT
+        saveWireAdv_costBounded C onePingEnv onePingEnv_cost,
+      protocolCap_fauth_of_cost D.msg bitsPort
+        ((adversaryRequestCostBounded_authChannelSim D
+          (hD.dom_length.imp fun _ h κ w hw => h κ w (.inl hw))).compSim saveWireAdv_costBounded)
+        C onePingEnv onePingEnv_cost⟩,
+    isPPT_ideal_exec_authChannel_execCut D hD bitsPort saveWireAdv_isPPT saveWireAdv_costBounded
+      C hTest,
+    isPPT_real_exec_authChannel_execCut D hD bitsPort saveWireAdv_isPPT saveWireAdv_costBounded
+      C hTest⟩
+
+/-- Echo-doubling separation (`#10521`) across every static corruption set `C : Finset (Fin 2)`:
+uncapped `authChannelSource` and `authChannelTarget` accept `iterEchoEnv` with `doubleAdv` and
+`compSim (authChannelSim D) doubleAdv`, whereas hardened `authChannelExecCutSource` and
+`authChannelExecCutTarget` reject all three via `¬ Computational.AdversaryCap`. -/
+example (C : Finset (Fin 2)) :
+    let D := testDomains
+    let doubleReal := doubleAdv AuthChanRealQ AuthChanRealR
+    let doubleSim := doubleAdv authIdealQ authIdealR
+    let comp := compSim (authChannelSim D) doubleReal
+    (authChannelSource bitsPort).Tests authPartyPort bitsPort doubleReal C iterEchoEnv ∧
+      (authChannelTarget (List Bool) (List Bool)).Tests authPartyPort bitsPort
+        doubleSim C iterEchoEnv ∧
+      (authChannelTarget (List Bool) (List Bool)).Tests authPartyPort bitsPort
+        comp C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap authPartyPort authChannelRealNetPort bitsPort
+        doubleReal C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap authPartyPort authIdealNetPort bitsPort
+        doubleSim C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap authPartyPort authIdealNetPort bitsPort comp C iterEchoEnv ∧
+      ¬ (authChannelExecCutSource bitsPort).Tests authPartyPort bitsPort doubleReal C iterEchoEnv ∧
+      ¬ (authChannelExecCutTarget D bitsPort).Tests authPartyPort bitsPort doubleSim C iterEchoEnv ∧
+      ¬ (authChannelExecCutTarget D bitsPort).Tests authPartyPort bitsPort comp C iterEchoEnv := by
+  intro D doubleReal doubleSim comp
+  have hNoReal := not_adversaryCap_of_double authChannelRealNetPort doubleReal C
+    fun _ => ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoSim := not_adversaryCap_of_double authIdealNetPort doubleSim C
+    fun _ => ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoComp := not_adversaryCap_of_double authIdealNetPort comp C fun κ => by
+    obtain ⟨sSim, hsSim⟩ := (authChannelSim D κ C).init.eval.support_nonempty
+    refine ⟨((), sSim), ?_, fun _ => rfl⟩
+    simp only [comp, compSim, Machine.comp, doubleReal, doubleAdv, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.pure_bind]
+    exact (PMF.mem_support_bind_iff _ _ ((), sSim)).mpr
+      ⟨sSim, hsSim, (PMF.mem_support_pure_iff _ _).mpr rfl⟩
+  exact ⟨⟨iterEchoEnv_isPPT, trivial⟩, ⟨iterEchoEnv_isPPT, trivial⟩, ⟨iterEchoEnv_isPPT, trivial⟩,
+    hNoReal, hNoSim, hNoComp,
+    fun h => hNoReal (execCap_authChannel_of_cost D bitsPort
+      (doubleAdv_isPPT _) (doubleAdv_steady _).requestCostBounded C iterEchoEnv h.2).1,
+    fun h => hNoSim h.2.1,
+    fun h => hNoComp h.2.1⟩
+
+/-- Direct `authRouted_slot_msg_cases` exercise: a domain-rejected `.send` never populates an
+initially empty `slot.msg`. -/
+example (dom : ℕ → List Bool → Bool) (C : Finset (Fin 2)) (i : Fin 2) (w : List Bool)
+    (hreject : dom 0 w = false)
+    (hmsg : (authRouted dom C (.inl (i, .send w)) { secParam := 0 }).2.slot.msg = some w) :
+    False := by
+  rcases authRouted_slot_msg_cases dom C (.inl (i, .send w)) { secParam := 0 } w hmsg with
+    h | ⟨_, _, hd⟩
+  · cases h
+  · exact absurd (hreject.symm.trans hd) Bool.false_ne_true
+
+end ExecCut
 
 end CslibFrontierTests.Crypto.UCAuthChannel

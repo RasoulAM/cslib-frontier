@@ -7,10 +7,10 @@ Authors: Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Invariant
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Ports
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAuthChannel.Invariant
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -54,6 +54,10 @@ Removing the `SteadyAdversaryAdmissible` condition on general adversaries in
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.authChanObserve_bounds`,
+  `Cslib.Crypto.Protocols.UC.authWireStep_sig_le`, `Cslib.Crypto.Protocols.UC.authWireReply_le`:
+  per-step normalization, `fsig`-state growth, and reply-length bounds shared with
+  `CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/ExecCut.lean`.
 * `Cslib.Crypto.Protocols.UC.isPPT_authChannelSim`: `authChannelSim D` is uniform strict PPT from
   `authIdealNetPort` to `authChannelRealNetPort`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_authChannelSim`: `compSim (authChannelSim D) A` is
@@ -520,7 +524,9 @@ private theorem length_encAuthChanState_of_isClean {D : AuthChanDomains} {ℓ : 
   rw [length_encAuthChanState, length_encAuthState, hp.param]
   omega
 
-private theorem authChanObserve_bounds {D : AuthChanDomains} (κ : ℕ) (C : F2)
+/-- Observing the leaked word `w` leaves the simulated protocol state normalized for `D` and
+lengthens the encoded `fsig` state by at most `12`. -/
+theorem authChanObserve_bounds {D : AuthChanDomains} (κ : ℕ) (C : Finset (Fin 2))
     (w : Option (List Bool)) (p : AuthChanState) (e : SigState) :
     let res := authChanObserve D κ C w (p, e)
     res.1.IsClean D κ ∧ (encSigState res.2).length ≤ (encSigState e).length + 12 := by
@@ -541,103 +547,106 @@ private theorem authChanObserve_bounds {D : AuthChanDomains} (κ : ℕ) (C : F2)
       omega
     · exact ⟨hclean, Nat.le_add_right _ _⟩
 
-private theorem length_deliver_le_realQuery (m σ : List Bool) :
-    m.length + σ.length ≤
-      (authChannelRealNetPort.query (.inr (.inl (.inr (.deliver m σ))))).length := by
-  enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
-    authChanRawPort, authWirePort, WordPort.ofDecoder, AuthWireQ.equivSum,
-    Equiv.coe_fn_mk, Equiv.coe_toEmbedding, Function.Embedding.trans_apply, encWirePair]
-
-private theorem wireDeliverB_sig_le {D : AuthChanDomains} {ℓ : Polynomial ℕ}
-    (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
-    {κ : ℕ} {C : F2} {p : AuthChanState} {e : SigState} (m σ : List Bool)
-    (hp : p.IsClean D κ) :
-    (encSigState (wireDeliverB D κ C p e m σ).2).length ≤ (encSigState e).length +
-      8 * ℓ.eval κ +
-      8 * (authChannelRealNetPort.query (.inr (.inl (.inr (.deliver m σ))))).length + 24 := by
-  dsimp only [wireDeliverB]
-  by_cases h1 : (1 : Fin 2) ∈ C <;> simp only [h1, ↓reduceIte]
-  · omega
-  · cases hr : p.reg.slot.read with
-    | none =>
-      dsimp only
+private theorem sigScript_run_sig_le {σ : Type} {i : Fin 2} {t : SigScript σ} {e : SigState}
+    {B : ℕ} (hB : match t with
+      | .done _ => True
+      | .call x k => 8 * sigInputWordSize x + 12 ≤ B ∧
+          ∀ r, match k r with
+            | .done _ => True
+            | .call y k' => 8 * sigInputWordSize x + 8 * sigInputWordSize y + 24 ≤ B ∧
+                ∀ r', ∃ s', k' r' = .done s') :
+    (encSigState (t.run i e).2).length ≤ (encSigState e).length + B := by
+  cases t with
+  | done _ => exact Nat.le_add_right _ _
+  | call x k =>
+    have hx := length_encSigState_fsigOnInput_le i x e
+    cases hk : k (fsigOnInput i x e).1 with
+    | done _ =>
+      simp only [SigScript.run, hk]
+      have := hB.1
       omega
-    | some pk =>
-      dsimp only
+    | call y k' =>
+      have hy := length_encSigState_fsigOnInput_le i y (fsigOnInput i x e).2
+      have h2 := hB.2 (fsigOnInput i x e).1
+      rw [hk] at h2
+      obtain ⟨s', hs'⟩ := h2.2 (fsigOnInput i y (fsigOnInput i x e).2).1
+      simp only [SigScript.run, hk, hs']
+      have := h2.1
+      omega
+
+/-- Whenever any key in `p.reg.slot.msg` and any message in `p.pending` have length at most `L`,
+one wire activation from `p.clean D κ` lengthens the encoded `fsig` state by at most `8 * L + 24`
+plus eight times the encoded query length (no bound on `D.sig` needed). -/
+theorem authWireStep_sig_le (D : AuthChanDomains) {L κ : ℕ}
+    (C : Finset (Fin 2)) (wq : AuthWireQ) (p : AuthChanState) (e : SigState)
+    (hreg : ∀ pk, p.reg.slot.msg = some pk → pk.length ≤ L)
+    (hpend : ∀ m, p.pending = some m → m.length ≤ L) :
+    (encSigState (authWireStep D κ C wq (p.clean D κ, e)).2).length ≤
+      (encSigState e).length + 8 * L +
+        8 * (authChannelRealNetPort.query (.inr (.inl (.inr wq)))).length + 24 := by
+  dsimp only [authWireStep]
+  rw [Nat.add_assoc, Nat.add_assoc]
+  split_ifs
+  · exact Nat.le_add_right _ _
+  · refine sigScript_run_sig_le ?_
+    cases wq with
+    | read => trivial
+    | deliver m σ =>
+      dsimp only [AuthChanState.onWire, AuthChanState.onDeliver]
+      rcases hclReg : (p.clean D κ).reg.slot.read with _ | pk <;> try trivial
+      split_ifs <;> try trivial
+      have h1 : (p.clean D κ).reg.slot.msg = some pk :=
+        congrArg AuthSlot.msg (AuthSlot.eq_of_read hclReg)
+      dsimp only [AuthChanState.clean] at h1
+      split_ifs at h1
+      have hpk := hreg pk h1
+      have hq : m.length + σ.length ≤
+          (authChannelRealNetPort.query (.inr (.inl (.inr (.deliver m σ))))).length := by
+        enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
+          authChanRawPort, authWirePort, WordPort.ofDecoder, AuthWireQ.equivSum,
+          Equiv.coe_fn_mk, Equiv.coe_toEmbedding, Function.Embedding.trans_apply, encWirePair]
+      exact ⟨by dsimp only [sigInputWordSize]
+                omega, fun _ => trivial⟩
+    | tickSender =>
+      dsimp only [AuthChanState.onWire, AuthChanState.senderTick]
+      rcases hpm : (p.clean D κ).pending with _ | m <;> try trivial
       split_ifs
-      · have hpk :=
-          hℓ κ pk (.inr (.inl (hp.key pk (congrArg AuthSlot.msg (AuthSlot.eq_of_read hr)))))
-        have hs := length_encSigState_fsigOnInput_le 1 (.verify pk m σ) e
-        have hsz : sigInputWordSize (.verify pk m σ) = pk.length + m.length + σ.length := rfl
-        have hq := length_deliver_le_realQuery m σ
-        dsimp only
-        omega
-      · dsimp only
-        omega
+      · exact ⟨show 8 * 0 + 12 ≤ _ from by omega,
+          fun r => by rcases r with _ | (_ | _ | _) <;> trivial⟩
+      · trivial
+      · have hm := hpend m (Option.filter_eq_some_iff.mp hpm).1
+        refine ⟨by dsimp only [sigInputWordSize]
+                   omega, fun r => ?_⟩
+        rcases r with _ | (pk | _ | _) <;> try trivial
+        exact ⟨by dsimp only [sigInputWordSize]
+                  omega, fun _ => ⟨_, rfl⟩⟩
+    | tickReceiver =>
+      dsimp only [AuthChanState.onWire, AuthChanState.receiverTick]
+      cases (p.clean D κ).candidate <;> try trivial
+      split_ifs <;> try trivial
+      exact ⟨by dsimp only [sigInputWordSize]
+                omega, fun r => by rcases r with _ | (_ | _ | (_ | _)) <;> trivial⟩
 
-private theorem wireTickSenderB_sig_le {D : AuthChanDomains} {ℓ : Polynomial ℕ}
-    (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
-    {κ : ℕ} {C : F2} {p : AuthChanState} {e : SigState} (hp : p.IsClean D κ) :
-    (encSigState (wireTickSenderB D κ C p e).2).length ≤
-      (encSigState e).length + 8 * ℓ.eval κ + 24 := by
-  dsimp only [wireTickSenderB]
-  by_cases h0 : (0 : Fin 2) ∈ C <;> simp only [h0, ↓reduceIte]
-  · omega
-  · cases hpm : p.pending with
-    | none =>
-      dsimp only
-      omega
-    | some m =>
-      dsimp only
-      by_cases hk : p.keyed <;> simp only [hk, Bool.false_eq_true, ↓reduceIte]
-      · by_cases hw : p.wire.isNone <;> simp only [hw, Bool.false_eq_true, ↓reduceIte]
-        · cases e.sigOut <;> dsimp only <;> omega
-        · omega
-      · cases e.vk with
-        | none =>
-          dsimp only
-          omega
-        | some pk =>
-          have hm := hℓ κ m (.inl (hp.pending m hpm))
-          have hs := length_encSigState_fsigOnInput_le 0 (.sign m) e
-          have hsz : sigInputWordSize (.sign m) = m.length := rfl
-          dsimp only
-          omega
-
-private theorem authChanStep_wire_sig_le {D : AuthChanDomains} {ℓ : Polynomial ℕ}
-    (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
-    (κ : ℕ) (C : F2) (w : AuthWireQ) (p : AuthChanState) (e : SigState)
-    (hp : p.IsClean D κ) :
-    (encSigState (authWireStep D κ C w (p, e)).2).length ≤ (encSigState e).length +
-      8 * ℓ.eval κ +
-      8 * (authChannelRealNetPort.query (.inr (.inl (.inr w)))).length + 24 := by
-  rw [authWireStep_eq]
-  cases w with
+/-- Whenever any pair `(m, σ)` in `p.wire` satisfies `m.length ≤ L` and `σ.length ≤ L`, the encoded
+reply to a wire activation from `p.clean D κ` has length at most `3 * L + 6` (no bound on `D.key`
+needed). -/
+theorem authWireReply_le (D : AuthChanDomains) {L κ : ℕ}
+    (wq : AuthWireQ) (p : AuthChanState)
+    (hwire : ∀ m σ, p.wire = some (m, σ) → m.length ≤ L ∧ σ.length ≤ L) :
+    (authChannelRealNetPort.reply (.inr (.inl (.inr ((p.clean D κ).wireReply wq))))).length ≤
+      3 * L + 6 := by
+  cases wq with
+  | deliver _ _ | tickSender | tickReceiver =>
+    enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum, authChanRawPort,
+      authWirePort, WordPort.ofDecoder, AuthChanState.wireReply]
   | read =>
-    simp only [AuthWireQ.equivSum, Equiv.coe_fn_mk, Sum.elim_inl]
-    omega
-  | deliver m σ =>
-    simp only [AuthWireQ.equivSum, Equiv.coe_fn_mk, Sum.elim_inr, Sum.elim_inl]
-    exact wireDeliverB_sig_le hℓ m σ hp
-  | tickSender =>
-    simp only [AuthWireQ.equivSum, Equiv.coe_fn_mk, Sum.elim_inr, Sum.elim_inl]
-    have h := wireTickSenderB_sig_le hℓ (C := C) (e := e) hp
-    omega
-  | tickReceiver =>
-    simp only [AuthWireQ.equivSum, Equiv.coe_fn_mk, Sum.elim_inr]
-    dsimp only [wireTickReceiverB]
-    by_cases h1 : (1 : Fin 2) ∈ C <;> simp only [h1, ↓reduceIte]
-    · omega
-    · cases p.candidate with
-      | none =>
-        dsimp only
-        omega
-      | some m =>
-        dsimp only
-        split_ifs
-        · cases e.verifyOut <;> dsimp only <;> omega
-        · dsimp only
-          omega
+    cases hwr : (p.clean D κ).wire with
+    | none => enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
+        authChanRawPort, authWirePort, WordPort.ofDecoder, AuthChanState.wireReply, hwr]
+    | some pr =>
+      obtain ⟨hmL, hsL⟩ := hwire pr.1 pr.2 (Option.filter_eq_some_iff.mp hwr).1
+      enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
+        authChanRawPort, authWirePort, WordPort.ofDecoder, AuthChanState.wireReply, hwr]
 
 private theorem authChanSim_step_epilogue {D : AuthChanDomains} {ℓ : Polynomial ℕ}
     (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
@@ -693,6 +702,7 @@ private theorem authChanSim_step_auth_bounds (D : AuthChanDomains) {ℓ : Polyno
 private theorem authChanSim_step_wire_bounds (D : AuthChanDomains) {ℓ : Polynomial ℕ}
     (hℓ : ∀ κ w, D.msg κ w ∨ D.key κ w ∨ D.sig κ w → w.length ≤ ℓ.eval κ)
     (κ : ℕ) (C : F2) (wq : AuthWireQ) (s₀ s₁ : AuthChanSimState)
+    (hp1 : s₁.1.IsClean D κ)
     (hp' : (authChanStep D κ C (.inl (.inr wq)) s₁).2.1.IsClean D κ)
     (he1 : (encSigState s₁.2).length ≤ (encSigState s₀.2).length + 12) :
     let K := 8 * κ + 38 * ℓ.eval κ + 89
@@ -703,25 +713,11 @@ private theorem authChanSim_step_wire_bounds (D : AuthChanDomains) {ℓ : Polyno
       (encAuthChanSimState y.2).length ≤
         (encAuthChanSimState s₀).length +
           K * ((authChannelRealNetPort.query (.inr (.inl (.inr wq)))).length + 1) := by
-  have hcl := AuthChanState.clean_isClean D κ s₁.1
-  have he2 := authChanStep_wire_sig_le hℓ κ C wq (s₁.1.clean D κ) s₁.2 hcl
-  have hrepL : (authChannelRealNetPort.reply (.inr (.inl (.inr
-      ((s₁.1.clean D κ).wireReply wq))))).length ≤ 3 * ℓ.eval κ + 6 := by
-    cases wq with
-    | deliver _ _ | tickSender | tickReceiver =>
-      enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
-        authChanRawPort, authWirePort, WordPort.ofDecoder, AuthChanState.wireReply]
-    | read =>
-      cases hw : (s₁.1.clean D κ).wire with
-      | none =>
-        enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
-          authChanRawPort, authWirePort, WordPort.ofDecoder, AuthChanState.wireReply, hw]
-      | some pair =>
-        obtain ⟨hm, hs⟩ := hcl.wire pair.1 pair.2 hw
-        have hm' := hℓ κ pair.1 (.inl hm)
-        have hs' := hℓ κ pair.2 (.inr (.inr hs))
-        enc_len [authChannelRealNetPort, Computational.outerNetPort, WordPort.sum,
-          authChanRawPort, authWirePort, WordPort.ofDecoder, AuthChanState.wireReply, hw]
+  have he2 := authWireStep_sig_le D (κ := κ) C wq s₁.1 s₁.2
+    (fun pk h => hℓ κ pk (.inr (.inl (hp1.key pk h))))
+    (fun m h => hℓ κ m (.inl (hp1.pending m h)))
+  have hrepL := authWireReply_le D (κ := κ) wq s₁.1 fun m σ h =>
+    ⟨hℓ κ m (.inl (hp1.wire m σ h).1), hℓ κ σ (.inr (.inr (hp1.wire m σ h).2))⟩
   refine authChanSim_step_epilogue hℓ hp' he1 (M := 8) (C₀ := 8 * ℓ.eval κ + 24)
     ?_ le_rfl (by omega) ?_
   · dsimp only [authChanStep]
@@ -784,7 +780,7 @@ private theorem authChannelSim_step_bounds (D : AuthChanDomains) {ℓ : Polynomi
       (C := p.corrupted) a hp1 (authChanObserve D p.secParam p.corrupted w (s.1, s.2)).2)
     rcases a with (aq | wq) | sq
     · exact authChanSim_step_auth_bounds D hℓ p.secParam p.corrupted aq s _ hp' he1
-    · exact authChanSim_step_wire_bounds D hℓ p.secParam p.corrupted wq s _ hp' he1
+    · exact authChanSim_step_wire_bounds D hℓ p.secParam p.corrupted wq s _ hp1 hp' he1
     · exact authChanSim_step_sig_bounds D hℓ p.secParam p.corrupted sq s _ hp' he1
 
 end LengthBounds
