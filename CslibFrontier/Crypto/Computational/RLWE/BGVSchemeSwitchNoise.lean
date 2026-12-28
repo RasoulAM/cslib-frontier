@@ -20,7 +20,6 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
@@ -1388,7 +1387,7 @@ private example :
     (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
     (fun ω => Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1)
     (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs]; cases ω i <;> decide
+    fun ω _ i => by cases h : ω i <;> simp [h]
   have hsc := TFHE.toOuterMeasure_map_not_le_zero (PMF.uniformOfFintype Bool)
     (fun x => if x then (1 : ℤ) else -1) (fun e => |e| ≤ (1 : ℤ)) fun b _ => by cases b <;> decide
   exact ⟨by decide, succProbability_lweToBGVSlotsFailureGame_shift_eq_one
@@ -1444,11 +1443,11 @@ private example :
     (Probability.PMF.pi fun _ : Fin 8 => PMF.uniformOfFintype Bool)
     (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
     (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> norm_num
+    fun ω _ i => by cases h : ω i <;> simp [coin, h]
   have hksk := TFHE.toOuterMeasure_map_not_le_zero
     (Probability.PMF.pi fun _ : Fin 8 × Fin 6 => PMF.uniformOfFintype Bool)
     (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
-    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
+    fun ω _ j r => by cases h : ω (j, r) <;> simp [coin, h]
   have hbk : bkLaw.toOuterMeasure {err | ¬ ∀ k j i,
       |(err.1 k j).coeffs i| ≤ ((1 : ℕ) : ℤ) ∧ |(err.2 k j).coeffs i| ≤ ((1 : ℕ) : ℤ)} ≤ 0 := by
     simpa only [mul_zero, Real.toNNReal_zero, ENNReal.coe_zero] using
@@ -1536,11 +1535,11 @@ private example :
     (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
     (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
     (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> decide
+    fun ω _ i => by cases h : ω i <;> simp [coin, h]
   have hksk := TFHE.toOuterMeasure_map_not_le_zero
     (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
     (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
-    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
+    fun ω _ j r => by cases h : ω (j, r) <;> simp [coin, h]
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ne_eq, not_true_eq_false,
       lt_self_iff_false, ↓reduceIte] using
     succProbability_bgvEvalLUTFailureGame_le (m := 1) (t := 5) (q := q) (n := 0) (W := 0)
