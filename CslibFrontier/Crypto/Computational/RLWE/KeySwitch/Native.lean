@@ -274,10 +274,16 @@ theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :
     apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
   rw [hzero, subResidues_polyResidues, zero_sub]
 
-/-- `padResidues` is the identity on canonical `polyResidues p.coeffs`. -/
-theorem padResidues_polyResidues {d q : ℕ} [NeZero q] (p : Negacyclic (ZMod q) d) :
-    padResidues d q (polyResidues p.coeffs) = polyResidues p.coeffs := by
-  rw [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, Negacyclic.ofCoeffs_coeffs]
+/-- `padResidues` is the identity on canonical `polyResidues f` for every modulus `q : ℕ`. -/
+theorem padResidues_polyResidues {d q : ℕ} (f : Fin d → ZMod q) :
+    padResidues d q (polyResidues f) = polyResidues f := by
+  apply List.ext_getElem (by simp [padResidues, polyResidues]) fun i hi _ => ?_
+  have hid : i < d := by simpa [padResidues] using hi
+  simp only [padResidues, polyResidues, List.getElem_map, List.getElem_range, List.getElem_ofFn,
+    List.getD_eq_getElem?_getD, List.getElem?_ofFn, hid, ↓reduceDIte, Option.getD_some]
+  cases q with
+  | zero => exact Nat.mod_zero _
+  | succ q => exact Nat.mod_eq_of_lt (ZMod.val_lt _)
 
 /-- Mapping `Prod.fst` over `kskResidues ksk` yields the mask coefficient residue vectors. -/
 theorem kskResidues_map_fst {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) :
