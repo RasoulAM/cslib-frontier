@@ -1,0 +1,253 @@
+/-
+Copyright (c) 2026 Matthew Doty. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Matthew Doty
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Languages.Electrical.NetlistTolerance
+public import CslibFrontier.Languages.Electrical.Port
+public import Mathlib.Analysis.Convex.Basic
+import CslibFrontier.Foundations.Data.List.SortedAssoc
+
+/-!
+# Corners of a tolerance box
+
+A tolerance declaration (`Cslib.Electrical.Text.ToleranceDecl`) gives each parameter a range, so
+the admitted parameter values form a box. This module has the facts that let a check at the
+`2 ^ m` corners of the box decide a statement on the whole box.
+
+* A function of the parameter values that is affine in each parameter separately
+  (`ToleranceDecl.CoordAffine`) maps the box into every convex set that contains its values at the
+  corners (`ToleranceDecl.mem_of_forall_corner`). No monotonicity in a parameter is needed.
+* When each parameter sets at most one element, the branches of an instance depend on one
+  parameter in this way: at most one branch changes, and its stamp is affine in the parameter
+  (`ToleranceDecl.exists_variesAffinely`). A determinant of the modified nodal equations is then
+  affine in each parameter separately (`Cslib.LinearAlgebra.det_affine`), and so is every bordered
+  determinant that Cramer's rule uses for a voltage or a current.
+
+Two elements that share a parameter make such a determinant quadratic in it, and corners no longer
+suffice.
+
+## Main definitions
+
+* `Cslib.Electrical.Text.ToleranceDecl.corners`: the corners of the declared box.
+* `Cslib.Electrical.Text.ToleranceDecl.CoordAffine`: affine in each parameter separately.
+* `Cslib.Electrical.Text.ToleranceDecl.VariesAffinely`: a branch that depends on a number only
+  through its stamp, affinely.
+
+## Main results
+
+* `ToleranceDecl.admits_of_mem_corners`: the corners are admitted.
+* `ToleranceDecl.mem_of_forall_corner`: corners suffice.
+* `ToleranceDecl.substitute_check`: an admitted instance is well formed.
+* `ToleranceDecl.exists_variesAffinely`: one parameter changes at most one branch, affinely.
+
+The proofs do not follow a source.
+-/
+
+public section
+
+open Set
+
+namespace Cslib.Electrical
+
+namespace Text
+
+namespace ToleranceDecl
+
+/-- The corners of the declared box: every parameter at an end of its range. -/
+@[expose] def corners : ToleranceDecl → List (List ℚ)
+  | [] => [[]]
+  | t :: D => (corners D).flatMap fun θ => [t.lo :: θ, t.hi :: θ]
+
+/-- The corners are admitted when the ranges are ordered. -/
+theorem admits_of_mem_corners {D : ToleranceDecl} (hD : ∀ t ∈ D, t.lo ≤ t.hi)
+    {θ : List ℚ} (h : θ ∈ D.corners) : D.Admits θ := by
+  induction D generalizing θ with
+  | nil => simp_all [corners, Admits]
+  | cons t D ih =>
+    simp only [corners, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
+    have ht := hD t List.mem_cons_self
+    obtain ⟨θ, hθ, rfl | rfl⟩ := h <;>
+      exact .cons (by simp [ht]) (ih (fun t h => hD t (List.mem_cons_of_mem _ h)) hθ)
+
+/-- A function of parameter values that is affine in each parameter separately. -/
+@[expose] def CoordAffine (g : List ℚ → ℚ) : Prop :=
+  ∀ pre post x, g (pre ++ x :: post) = (1 - x) * g (pre ++ 0 :: post) + x * g (pre ++ 1 :: post)
+
+/-- **Corners suffice**: a function that is affine in each parameter separately maps the box into
+every convex set that contains its values at the corners. -/
+theorem mem_of_forall_corner {S : Set ℚ} (hS : Convex ℚ S) {D : ToleranceDecl}
+    {g : List ℚ → ℚ} (hg : CoordAffine g) (hc : ∀ θ ∈ D.corners, g θ ∈ S) {θ : List ℚ}
+    (hθ : D.Admits θ) : g θ ∈ S := by
+  induction hθ generalizing g with
+  | nil => exact hc _ (by simp [corners])
+  | @cons t x D θ hx _ ih =>
+    refine ih (g := fun θ => g (x :: θ)) (fun pre => hg (x :: pre)) fun θ hθ => ?_
+    have hmem : ∀ y ∈ [t.lo, t.hi], g (y :: θ) ∈ S := fun y hy =>
+      hc _ (List.mem_flatMap.2 ⟨θ, hθ, by simpa using hy⟩)
+    have h₁ := hmem t.lo (by simp)
+    have h₂ := hmem t.hi (by simp)
+    rcases (hx.1.trans hx.2).eq_or_lt with h | h
+    · rwa [show x = t.lo from le_antisymm (h ▸ hx.2) hx.1]
+    · have hd : 0 < t.hi - t.lo := sub_pos.2 h
+      have e : g (x :: θ) = ((t.hi - x) / (t.hi - t.lo)) • g (t.lo :: θ) +
+          ((x - t.lo) / (t.hi - t.lo)) • g (t.hi :: θ) := by
+        have hg' := hg [] θ
+        simp only [List.nil_append] at hg'
+        rw [hg' x, hg' t.lo, hg' t.hi, smul_eq_mul, smul_eq_mul]
+        field_simp
+        ring
+      rw [e]
+      exact hS h₁ h₂ (div_nonneg (sub_nonneg.2 hx.2) hd.le)
+        (div_nonneg (sub_nonneg.2 hx.1) hd.le) (by field_simp; ring)
+
+/-- When each parameter lists at most one element, one parameter value changes the value of at
+most one declared name, linearly. -/
+private theorem valueOf_insert {D : ToleranceDecl} (hD : ∀ t ∈ D, t.elems.length ≤ 1)
+    (pre post : List ℚ) :
+    (∀ x m, D.valueOf (pre ++ x :: post) m = D.valueOf (pre ++ 0 :: post) m) ∨
+      ∃ n ∈ D.names, ∃ k, ∀ x, D.valueOf (pre ++ x :: post) n = some (k * x) ∧
+        ∀ m ≠ n, D.valueOf (pre ++ x :: post) m = D.valueOf (pre ++ 0 :: post) m := by
+  induction D generalizing pre with
+  | nil => exact .inl fun x m => by simp [valueOf]
+  | cons t D ih =>
+    have ht := hD t List.mem_cons_self
+    cases pre with
+    | nil =>
+      rcases he : t.elems with _ | ⟨⟨n, k⟩, _ | _⟩
+      · exact .inl fun x m => by simp [valueOf, he]
+      · refine .inr ⟨n, by simp [names, he], k, fun x => ⟨by simp [valueOf, he], fun m hm => ?_⟩⟩
+        simp [valueOf, he, List.lookup_cons, beq_false_of_ne hm]
+      · simp [he] at ht
+    | cons y pre =>
+      rcases ih (fun t h => hD t (List.mem_cons_of_mem _ h)) pre with h | ⟨n, hn, k, h⟩
+      · exact .inl fun x m => by simp only [List.cons_append, valueOf, h x m]
+      · by_cases hl : (t.elems.lookup n).isSome
+        · obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.1 hl
+          refine .inl fun x m => ?_
+          by_cases hm : m = n
+          · subst hm; simp [valueOf, hk']
+          · simp only [List.cons_append, valueOf, (h x).2 m hm]
+        · rw [Option.not_isSome_iff_eq_none] at hl
+          refine .inr ⟨n, List.mem_append_right _ hn, k, fun x => ⟨?_, fun m hm => ?_⟩⟩
+          · simp only [List.cons_append, valueOf, hl, (h x).1]
+          · simp only [List.cons_append, valueOf, (h x).2 m hm]
+
+/-- A value given by admitted parameters of a declaration with positive ranges is positive. -/
+private theorem valueOf_pos {D : ToleranceDecl}
+    (hD : ∀ t ∈ D, 0 < t.lo ∧ ∀ e ∈ t.elems, 0 < e.2) {θ : List ℚ} (hθ : D.Admits θ)
+    {n : List Char} {v : ℚ} (h : D.valueOf θ n = some v) : 0 < v := by
+  induction hθ with
+  | nil => simp [valueOf] at h
+  | @cons t x D θ hx _ ih =>
+    obtain ⟨h₁, h₂⟩ := hD t List.mem_cons_self
+    simp only [valueOf] at h
+    split at h
+    · next k hk =>
+      cases h
+      exact mul_pos (h₂ _ (List.mem_of_lookup_eq_some hk)) (h₁.trans_le hx.1)
+    · exact ih (fun t h => hD t (List.mem_cons_of_mem _ h)) h
+
+variable {D : ToleranceDecl} {P : ParsedNetlist}
+
+/-- An admitted instance of an attached declaration is well formed. -/
+theorem substitute_check {θ₀ θ : List ℚ} (hP : P.netlist.check = true)
+    (hD : D.Declared P θ₀) (hθ : D.Admits θ) : (D.substitute θ P).netlist.check = true := by
+  obtain ⟨-, -, hpos, -, -⟩ := hD
+  simp only [Netlist.check, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hP ⊢
+  intro br hbr
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hbr
+  have hi' : i < P.netlist.branches.length := by simpa [substitute] using hi
+  have h := hP _ (List.getElem_mem hi')
+  simp only [substitute, List.getElem_mapIdx]
+  rcases hv : P.branchNames[i]?.bind (D.valueOf θ) with _ | v
+  · exact h
+  · obtain ⟨n, -, hn⟩ := Option.bind_eq_some_iff.1 hv
+    have hv0 := valueOf_pos (fun t ht => ⟨(hpos t ht).1, fun e he => ((hpos t ht).2.2 e he).1⟩)
+      hθ hn
+    refine ⟨h.1, ?_⟩
+    have h := h.2
+    simp only [Option.elim]
+    generalize P.netlist.branches[i].elem = e at h ⊢
+    cases e <;> simp_all [Element.withValue, Element.check]
+
+/-- A name that occurs at most once occurs at its first index. -/
+private theorem eq_idxOf_of_count {l : List (List Char)} {n : List Char} (h : l.count n ≤ 1)
+    {q : ℕ} (hq : l[q]? = some n) : q = l.idxOf n := by
+  obtain ⟨hql, hqn⟩ := List.getElem?_eq_some_iff.1 hq
+  have hi := List.idxOf_lt_length_of_mem (hqn ▸ List.getElem_mem hql)
+  by_contra hne
+  have h2 : List.Duplicate n l := by
+    rw [List.duplicate_iff_exists_distinct_get]
+    rcases Nat.lt_or_gt_of_ne hne with h | h
+    · exact ⟨⟨q, hql⟩, ⟨_, hi⟩, h, hqn.symm, (List.getElem_idxOf hi).symm⟩
+    · exact ⟨⟨_, hi⟩, ⟨q, hql⟩, h, (List.getElem_idxOf hi).symm, hqn.symm⟩
+  have h3 : 2 ≤ l.count n := by convert List.duplicate_iff_two_le_count.1 h2
+  omega
+
+/-- A branch that depends on `x` only through its stamp, affinely. -/
+structure VariesAffinely (B : ℚ → Branch) : Prop where
+  pos : ∀ x, (B x).pos = (B 0).pos
+  neg : ∀ x, (B x).neg = (B 0).neg
+  cp : ∀ x, (B x).elem.stamp.cp = (B 0).elem.stamp.cp
+  cn : ∀ x, (B x).elem.stamp.cn = (B 0).elem.stamp.cn
+  fV : ∀ x, (B x).elem.stamp.fV = (1 - x) * (B 0).elem.stamp.fV + x * (B 1).elem.stamp.fV
+  fI : ∀ x, (B x).elem.stamp.fI = (1 - x) * (B 0).elem.stamp.fI + x * (B 1).elem.stamp.fI
+  fC : ∀ x, (B x).elem.stamp.fC = (1 - x) * (B 0).elem.stamp.fC + x * (B 1).elem.stamp.fC
+  src : ∀ x, (B x).elem.stamp.src = (1 - x) * (B 0).elem.stamp.src + x * (B 1).elem.stamp.src
+
+private theorem VariesAffinely.of_const {B : ℚ → Branch} (h : ∀ x, B x = B 0) :
+    VariesAffinely B := by
+  constructor <;> intro x <;> rw [h x] <;> rw [h 1] <;> ring
+
+private theorem VariesAffinely.withValue (br : Branch) (k : ℚ) :
+    VariesAffinely fun x => { br with elem := br.elem.withValue (k * x) } := by
+  obtain ⟨p, n, e⟩ := br
+  cases e <;> constructor <;> intro x <;> simp only [Element.withValue, Element.stamp] <;> ring
+
+/-- With `x` in one parameter, every branch of an instance varies affinely with `x`, and at most
+one branch depends on `x`. -/
+theorem exists_variesAffinely (hD : ∀ t ∈ D, t.elems.length ≤ 1)
+    (hP : ∀ n ∈ D.names, P.branchNames.count n ≤ 1) {m : ℕ} (ps : Fin m → Port)
+    (pre post : List ℚ) (B : ℚ → ℕ → Branch)
+    (hB : ∀ x, B x = ((D.substitute (pre ++ x :: post) P).netlist.withPorts ps).branch) :
+    ∃ b, ∀ q, (q ≠ b → ∀ x, B x q = B 0 q) ∧ VariesAffinely fun x => B x q := by
+  have hout {q : ℕ} (hq : ¬ q < P.netlist.branches.length) (x : ℚ) : B x q = B 0 q := by
+    simp [hB, Netlist.branch, Netlist.withPorts, Netlist.portNode, substitute,
+      List.getD_eq_getElem?_getD, List.getElem?_append, hq]
+  have hin {q : ℕ} (hq : q < P.netlist.branches.length) (x : ℚ) : B x q =
+      (P.branchNames[q]?.bind (D.valueOf (pre ++ x :: post))).elim P.netlist.branches[q]
+        fun v => { P.netlist.branches[q] with elem := P.netlist.branches[q].elem.withValue v } := by
+    simp [hB, Netlist.branch, Netlist.withPorts, substitute, List.getD_eq_getElem?_getD,
+      List.getElem?_append, hq]
+  rcases valueOf_insert hD pre post with h | ⟨n, hn, k, h⟩
+  · have h' (q : ℕ) (x : ℚ) : B x q = B 0 q := by
+      by_cases hq : q < P.netlist.branches.length
+      · rw [hin hq, hin hq, funext (h x)]
+      · exact hout hq x
+    exact ⟨0, fun q => ⟨fun _ => h' q, .of_const (h' q)⟩⟩
+  · have hother {q : ℕ} (hq : P.branchNames[q]? ≠ some n) (x : ℚ) : B x q = B 0 q := by
+      by_cases hq' : q < P.netlist.branches.length
+      · rw [hin hq', hin hq']
+        rcases hm : P.branchNames[q]? with _ | m
+        · rfl
+        · simp only [Option.bind_some, (h x).2 m fun e => hq (e ▸ hm)]
+      · exact hout hq' x
+    refine ⟨P.branchNames.idxOf n, fun q =>
+      ⟨fun hq => hother fun e => hq (eq_idxOf_of_count (hP n hn) e), ?_⟩⟩
+    by_cases hq : P.branchNames[q]? = some n
+    · by_cases hq' : q < P.netlist.branches.length
+      · simp only [hin hq', hq, Option.bind_some, (h _).1, Option.elim]
+        exact .withValue _ k
+      · exact .of_const (hout hq')
+    · exact .of_const (hother hq)
+
+end ToleranceDecl
+
+end Text
+
+end Cslib.Electrical

@@ -8,11 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.LinearAlgebra.RowDeterminant
-public import CslibFrontier.Languages.Electrical.NetlistTolerance
-public import CslibFrontier.Languages.Electrical.Port
-import CslibFrontier.Foundations.Data.List.SortedAssoc
+public import CslibFrontier.Languages.Electrical.ToleranceCorners
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Analysis.Convex.Basic
 import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
 import Mathlib.LinearAlgebra.Matrix.ToLinearEquiv
 
@@ -49,10 +46,11 @@ the modified nodal equations with the supply left free and `v` and `i` imposed
 (`Netlist.crossDets`). Each declared resistance enters one row of these equations, affinely. So
 every such determinant is affine in each parameter separately, and so is `d (Y - supply)` for a
 bound `Y` and the denominator `d`. A function of this kind is positive on the box when it is
-positive at its corners. Hence, if `d` has one sign at all corners, the equations are regular on
-the whole box and the extreme supply voltages are attained at corners; no monotonicity in a
-parameter has to be assumed. The check evaluates the `2 ^ m` corners of `m` parameters exactly
-over `ℚ`, so its cost doubles with each parameter: it is meant for a handful of resistors.
+positive at its corners (`CslibFrontier.Languages.Electrical.ToleranceCorners`). Hence, if `d` has
+one sign at all corners, the equations are regular on the whole box and the extreme supply voltages
+are attained at corners; no monotonicity in a parameter has to be assumed. The check evaluates the
+`2 ^ m` corners of `m` parameters exactly over `ℚ`, so its cost doubles with each parameter: it is
+meant for a handful of resistors.
 
 This covers any linear network, with series and parallel parts, bridges, fixed bias sources and
 controlled sources; at DC a capacitor is open and an inductor is a short. It asks that each
@@ -64,7 +62,6 @@ in `ToleranceDecl`; voltages and pin currents are real.
 ## Main definitions
 
 * `Netlist.crossDets`, `Netlist.CrossingForm`, `Netlist.crossingForm`.
-* `ToleranceDecl.corners`.
 * `SwitchEdge` and `SwitchEdge.Admits`, `TurnsOn`, `TurnsOff`, `Crossing`.
 * `DCThreshold`, and its `Behavior`, `wellPosed`, `crossings`, `violations` and `check`.
 
@@ -177,32 +174,6 @@ private theorem crossingForm_eq : c.crossingForm supply pin =
     crossDets_getD (show 1 < 4 by decide), crossDets_getD (show 2 < 4 by decide),
     crossDets_getD (show 3 < 4 by decide)]
   simp
-
-/-- A bordered determinant: if `z` solves the first `n` equations with the last column as right
-side, the determinant is that of the equations times the residual of the last row. -/
-private theorem det_bordered {n : ℕ} (B : Matrix (Fin (n + 1)) (Fin (n + 1)) ℚ) (z : Fin n → ℚ)
-    (hz : ∀ r : Fin n, ∑ j : Fin n, B r.castSucc j.castSucc * z j = B r.castSucc (Fin.last n)) :
-    B.det = (B.submatrix Fin.castSucc Fin.castSucc).det *
-      (B (Fin.last n) (Fin.last n) - ∑ j : Fin n, B (Fin.last n) j.castSucc * z j) := by
-  have h := det_updateCol_sum B (Fin.last n) (Fin.snoc (fun j => -z j) 1 : Fin (n + 1) → ℚ)
-  rw [Fin.snoc_last, one_smul] at h
-  rw [← h, det_succ_column _ (Fin.last n), Finset.sum_eq_single (Fin.last n)]
-  · simp only [updateCol_self, Fin.sum_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last,
-      smul_eq_mul, one_mul, neg_mul, Finset.sum_neg_distrib, ← two_mul, pow_mul, neg_one_sq,
-      one_pow]
-    rw [mul_comm, Fin.succAbove_last]
-    congr 1
-    · congr 1
-      ext r j
-      simp [Fin.castSucc_ne_last]
-    · simp only [mul_comm (z _)]
-      ring
-  · intro r _ hr
-    obtain ⟨r, rfl⟩ := Fin.exists_castSucc_eq.2 hr
-    simp only [updateCol_self, Fin.sum_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last,
-      smul_eq_mul, one_mul, neg_mul, Finset.sum_neg_distrib, ← hz r, mul_comm (z _)]
-    simp
-  · simp
 
 /-- The matrix of the crossing equations. -/
 private abbrev crossMatrix (c : Netlist) (supply pin : Port) :
@@ -411,218 +382,15 @@ end Netlist
 
 namespace Text
 
-/-! ### Corners of a tolerance declaration -/
+/-! ### The crossing determinants over a tolerance box -/
 
 namespace ToleranceDecl
 
-/-- The corners of the declared box: every parameter at an end of its range. -/
-@[expose] def corners : ToleranceDecl → List (List ℚ)
-  | [] => [[]]
-  | t :: D => (corners D).flatMap fun θ => [t.lo :: θ, t.hi :: θ]
-
-/-- The corners are admitted when the ranges are ordered. -/
-private theorem admits_of_mem_corners {D : ToleranceDecl} (hD : ∀ t ∈ D, t.lo ≤ t.hi)
-    {θ : List ℚ} (h : θ ∈ D.corners) : D.Admits θ := by
-  induction D generalizing θ with
-  | nil => simp_all [corners, Admits]
-  | cons t D ih =>
-    simp only [corners, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
-    have ht := hD t List.mem_cons_self
-    obtain ⟨θ, hθ, rfl | rfl⟩ := h <;>
-      exact .cons (by simp [ht]) (ih (fun t h => hD t (List.mem_cons_of_mem _ h)) hθ)
-
-/-- A function of parameter values that is affine in each parameter separately. -/
-private def CoordAffine (g : List ℚ → ℚ) : Prop :=
-  ∀ pre post x, g (pre ++ x :: post) = (1 - x) * g (pre ++ 0 :: post) + x * g (pre ++ 1 :: post)
-
-/-- **Corners suffice**: a function that is affine in each parameter separately maps the box into
-every convex set that contains its values at the corners. -/
-private theorem mem_of_forall_corner {S : Set ℚ} (hS : Convex ℚ S) {D : ToleranceDecl}
-    {g : List ℚ → ℚ} (hg : CoordAffine g) (hc : ∀ θ ∈ D.corners, g θ ∈ S) {θ : List ℚ}
-    (hθ : D.Admits θ) : g θ ∈ S := by
-  induction hθ generalizing g with
-  | nil => exact hc _ (by simp [corners])
-  | @cons t x D θ hx _ ih =>
-    refine ih (g := fun θ => g (x :: θ)) (fun pre => hg (x :: pre)) fun θ hθ => ?_
-    have hmem : ∀ y ∈ [t.lo, t.hi], g (y :: θ) ∈ S := fun y hy =>
-      hc _ (List.mem_flatMap.2 ⟨θ, hθ, by simpa using hy⟩)
-    have h₁ := hmem t.lo (by simp)
-    have h₂ := hmem t.hi (by simp)
-    rcases (hx.1.trans hx.2).eq_or_lt with h | h
-    · rwa [show x = t.lo from le_antisymm (h ▸ hx.2) hx.1]
-    · have hd : 0 < t.hi - t.lo := sub_pos.2 h
-      have e : g (x :: θ) = ((t.hi - x) / (t.hi - t.lo)) • g (t.lo :: θ) +
-          ((x - t.lo) / (t.hi - t.lo)) • g (t.hi :: θ) := by
-        have hg' := hg [] θ
-        simp only [List.nil_append] at hg'
-        rw [hg' x, hg' t.lo, hg' t.hi, smul_eq_mul, smul_eq_mul]
-        field_simp
-        ring
-      rw [e]
-      exact hS h₁ h₂ (div_nonneg (sub_nonneg.2 hx.2) hd.le)
-        (div_nonneg (sub_nonneg.2 hx.1) hd.le) (by field_simp; ring)
-
-/-- When each parameter lists at most one element, one parameter value changes the value of at
-most one declared name, linearly. -/
-private theorem valueOf_insert {D : ToleranceDecl} (hD : ∀ t ∈ D, t.elems.length ≤ 1)
-    (pre post : List ℚ) :
-    (∀ x m, D.valueOf (pre ++ x :: post) m = D.valueOf (pre ++ 0 :: post) m) ∨
-      ∃ n ∈ D.names, ∃ k, ∀ x, D.valueOf (pre ++ x :: post) n = some (k * x) ∧
-        ∀ m ≠ n, D.valueOf (pre ++ x :: post) m = D.valueOf (pre ++ 0 :: post) m := by
-  induction D generalizing pre with
-  | nil => exact .inl fun x m => by simp [valueOf]
-  | cons t D ih =>
-    have ht := hD t List.mem_cons_self
-    cases pre with
-    | nil =>
-      rcases he : t.elems with _ | ⟨⟨n, k⟩, _ | _⟩
-      · exact .inl fun x m => by simp [valueOf, he]
-      · refine .inr ⟨n, by simp [names, he], k, fun x => ⟨by simp [valueOf, he], fun m hm => ?_⟩⟩
-        simp [valueOf, he, List.lookup_cons, beq_false_of_ne hm]
-      · simp [he] at ht
-    | cons y pre =>
-      rcases ih (fun t h => hD t (List.mem_cons_of_mem _ h)) pre with h | ⟨n, hn, k, h⟩
-      · exact .inl fun x m => by simp only [List.cons_append, valueOf, h x m]
-      · by_cases hl : (t.elems.lookup n).isSome
-        · obtain ⟨k', hk'⟩ := Option.isSome_iff_exists.1 hl
-          refine .inl fun x m => ?_
-          by_cases hm : m = n
-          · subst hm; simp [valueOf, hk']
-          · simp only [List.cons_append, valueOf, (h x).2 m hm]
-        · rw [Option.not_isSome_iff_eq_none] at hl
-          refine .inr ⟨n, List.mem_append_right _ hn, k, fun x => ⟨?_, fun m hm => ?_⟩⟩
-          · simp only [List.cons_append, valueOf, hl, (h x).1]
-          · simp only [List.cons_append, valueOf, (h x).2 m hm]
-
-/-- A value given by admitted parameters of a declaration with positive ranges is positive. -/
-private theorem valueOf_pos {D : ToleranceDecl}
-    (hD : ∀ t ∈ D, 0 < t.lo ∧ ∀ e ∈ t.elems, 0 < e.2) {θ : List ℚ} (hθ : D.Admits θ)
-    {n : List Char} {v : ℚ} (h : D.valueOf θ n = some v) : 0 < v := by
-  induction hθ with
-  | nil => simp [valueOf] at h
-  | @cons t x D θ hx _ ih =>
-    obtain ⟨h₁, h₂⟩ := hD t List.mem_cons_self
-    simp only [valueOf] at h
-    split at h
-    · next k hk =>
-      cases h
-      exact mul_pos (h₂ _ (List.mem_of_lookup_eq_some hk)) (h₁.trans_le hx.1)
-    · exact ih (fun t h => hD t (List.mem_cons_of_mem _ h)) h
-
 variable {D : ToleranceDecl} {P : ParsedNetlist}
-
-/-- An admitted instance of an attached declaration is well formed. -/
-private theorem substitute_check {θ₀ θ : List ℚ} (hP : P.netlist.check = true)
-    (hD : D.Declared P θ₀) (hθ : D.Admits θ) : (D.substitute θ P).netlist.check = true := by
-  obtain ⟨-, -, hpos, -, -⟩ := hD
-  simp only [Netlist.check, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hP ⊢
-  intro br hbr
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hbr
-  have hi' : i < P.netlist.branches.length := by simpa [substitute] using hi
-  have h := hP _ (List.getElem_mem hi')
-  simp only [substitute, List.getElem_mapIdx]
-  rcases hv : P.branchNames[i]?.bind (D.valueOf θ) with _ | v
-  · exact h
-  · obtain ⟨n, -, hn⟩ := Option.bind_eq_some_iff.1 hv
-    have hv0 := valueOf_pos (fun t ht => ⟨(hpos t ht).1, fun e he => ((hpos t ht).2.2 e he).1⟩)
-      hθ hn
-    refine ⟨h.1, ?_⟩
-    have h := h.2
-    simp only [Option.elim]
-    generalize P.netlist.branches[i].elem = e at h ⊢
-    cases e <;> simp_all [Element.withValue, Element.check]
-
-/-- A name that occurs once occurs at its first index. -/
-private theorem eq_idxOf_of_count {l : List (List Char)} {n : List Char} (h : l.count n = 1)
-    {q : ℕ} (hq : l[q]? = some n) : q = l.idxOf n := by
-  obtain ⟨hql, hqn⟩ := List.getElem?_eq_some_iff.1 hq
-  have hi := List.idxOf_lt_length_of_mem (hqn ▸ List.getElem_mem hql)
-  by_contra hne
-  have h2 : List.Duplicate n l := by
-    rw [List.duplicate_iff_exists_distinct_get]
-    rcases Nat.lt_or_gt_of_ne hne with h | h
-    · exact ⟨⟨q, hql⟩, ⟨_, hi⟩, h, hqn.symm, (List.getElem_idxOf hi).symm⟩
-    · exact ⟨⟨_, hi⟩, ⟨q, hql⟩, h, (List.getElem_idxOf hi).symm, hqn.symm⟩
-  have h3 : 2 ≤ l.count n := by convert List.duplicate_iff_two_le_count.1 h2
-  omega
-
-/-- A branch that depends on `x` only through its stamp, affinely. -/
-private structure VariesAffinely (B : ℚ → Branch) : Prop where
-  pos : ∀ x, (B x).pos = (B 0).pos
-  neg : ∀ x, (B x).neg = (B 0).neg
-  cp : ∀ x, (B x).elem.stamp.cp = (B 0).elem.stamp.cp
-  cn : ∀ x, (B x).elem.stamp.cn = (B 0).elem.stamp.cn
-  fV : ∀ x, (B x).elem.stamp.fV = (1 - x) * (B 0).elem.stamp.fV + x * (B 1).elem.stamp.fV
-  fI : ∀ x, (B x).elem.stamp.fI = (1 - x) * (B 0).elem.stamp.fI + x * (B 1).elem.stamp.fI
-  fC : ∀ x, (B x).elem.stamp.fC = (1 - x) * (B 0).elem.stamp.fC + x * (B 1).elem.stamp.fC
-  src : ∀ x, (B x).elem.stamp.src = (1 - x) * (B 0).elem.stamp.src + x * (B 1).elem.stamp.src
-
-private theorem VariesAffinely.of_const {B : ℚ → Branch} (h : ∀ x, B x = B 0) :
-    VariesAffinely B := by
-  constructor <;> intro x <;> rw [h x] <;> rw [h 1] <;> ring
-
-private theorem VariesAffinely.withValue (br : Branch) (k : ℚ) :
-    VariesAffinely fun x => { br with elem := br.elem.withValue (k * x) } := by
-  obtain ⟨p, n, e⟩ := br
-  cases e <;> constructor <;> intro x <;> simp only [Element.withValue, Element.stamp] <;> ring
-
-/-- With `x` in one parameter, every branch of an instance varies affinely with `x`, and at most
-one branch depends on `x`. -/
-private theorem exists_variesAffinely (hD : ∀ t ∈ D, t.elems.length ≤ 1)
-    (hP : ∀ n ∈ D.names, P.branchNames.count n = 1) {m : ℕ} (ps : Fin m → Port)
-    (pre post : List ℚ) (B : ℚ → ℕ → Branch)
-    (hB : ∀ x, B x = ((D.substitute (pre ++ x :: post) P).netlist.withPorts ps).branch) :
-    ∃ b, ∀ q, (q ≠ b → ∀ x, B x q = B 0 q) ∧ VariesAffinely fun x => B x q := by
-  have hout {q : ℕ} (hq : ¬ q < P.netlist.branches.length) (x : ℚ) : B x q = B 0 q := by
-    simp [hB, Netlist.branch, Netlist.withPorts, Netlist.portNode, substitute,
-      List.getD_eq_getElem?_getD, List.getElem?_append, hq]
-  have hin {q : ℕ} (hq : q < P.netlist.branches.length) (x : ℚ) : B x q =
-      (P.branchNames[q]?.bind (D.valueOf (pre ++ x :: post))).elim P.netlist.branches[q]
-        fun v => { P.netlist.branches[q] with elem := P.netlist.branches[q].elem.withValue v } := by
-    simp [hB, Netlist.branch, Netlist.withPorts, substitute, List.getD_eq_getElem?_getD,
-      List.getElem?_append, hq]
-  rcases valueOf_insert hD pre post with h | ⟨n, hn, k, h⟩
-  · have h' (q : ℕ) (x : ℚ) : B x q = B 0 q := by
-      by_cases hq : q < P.netlist.branches.length
-      · rw [hin hq, hin hq, funext (h x)]
-      · exact hout hq x
-    exact ⟨0, fun q => ⟨fun _ => h' q, .of_const (h' q)⟩⟩
-  · have hother {q : ℕ} (hq : P.branchNames[q]? ≠ some n) (x : ℚ) : B x q = B 0 q := by
-      by_cases hq' : q < P.netlist.branches.length
-      · rw [hin hq', hin hq']
-        rcases hm : P.branchNames[q]? with _ | m
-        · rfl
-        · simp only [Option.bind_some, (h x).2 m fun e => hq (e ▸ hm)]
-      · exact hout hq' x
-    refine ⟨P.branchNames.idxOf n, fun q =>
-      ⟨fun hq => hother fun e => hq (eq_idxOf_of_count (hP n hn) e), ?_⟩⟩
-    by_cases hq : P.branchNames[q]? = some n
-    · by_cases hq' : q < P.netlist.branches.length
-      · simp only [hin hq', hq, Option.bind_some, (h _).1, Option.elim]
-        exact .withValue _ k
-      · exact .of_const (hout hq')
-    · exact .of_const (hother hq)
-
-/-- The determinant of a matrix with at most one row that depends on `x`, affinely, is affine. -/
-private theorem det_affine {m : ℕ} (M : ℚ → Matrix (Fin m) (Fin m) ℚ) (r₀ : ℕ)
-    (h₁ : ∀ x (r : Fin m), (r : ℕ) ≠ r₀ → M x r = M 0 r)
-    (h₂ : ∀ x r, M x r = (1 - x) • M 0 r + x • M 1 r) (x : ℚ) :
-    (M x).det = (1 - x) * (M 0).det + x * (M 1).det := by
-  by_cases hr : r₀ < m
-  · have hu (x : ℚ) : M x = (M 0).updateRow ⟨r₀, hr⟩ (M x ⟨r₀, hr⟩) := by
-      ext r j
-      by_cases h : r = ⟨r₀, hr⟩
-      · subst h; simp
-      · rw [updateRow_ne h, h₁ x r fun e => h (Fin.ext e)]
-    rw [hu x, h₂ x, det_updateRow_add, det_updateRow_smul, det_updateRow_smul, ← hu 1,
-      updateRow_eq_self]
-  · have hu (x : ℚ) : M x = M 0 := funext fun r => h₁ x r fun e => hr (e ▸ r.isLt)
-    rw [hu x, hu 1]
-    ring
 
 /-- **The crossing determinants of the instances are affine in each parameter separately.** -/
 private theorem coordAffine_crossDet (hD : ∀ t ∈ D, t.elems.length ≤ 1)
-    (hP : ∀ n ∈ D.names, P.branchNames.count n = 1) (supply pin : Port) (v i s k : ℚ) :
+    (hP : ∀ n ∈ D.names, P.branchNames.count n ≤ 1) (supply pin : Port) (v i s k : ℚ) :
     CoordAffine fun θ => (D.substitute θ P).netlist.crossDet supply pin v i s k := by
   intro pre post x
   have hsize (x : ℚ) : ((D.substitute (pre ++ x :: post) P).netlist.withPorts
@@ -636,14 +404,17 @@ private theorem coordAffine_crossDet (hD : ∀ t ∈ D, t.elems.length ≤ 1)
   simp only [Netlist.crossDet_eq_det (hsize _)]
   refine det_affine (fun x => Matrix.of fun r j =>
     (D.substitute (pre ++ x :: post) P).netlist.crossEntry supply pin v i s k r j)
-    ((P.netlist.withPorts ![supply, pin]).nodes + b) ?_ ?_ x
-  · intro x r hr
-    funext j
-    simp only [Matrix.of_apply, Netlist.crossEntry, Netlist.fEntry, Netlist.bEntry, hsize, hnodes,
-      hnodes', Netlist.portNode, Branch.incidence, (hc _).pos x, (hc _).neg x]
-    split_ifs <;> first | rfl | rw [(hb _).1 (by omega) x]
-  · intro x r
-    funext j
+    ((P.netlist.withPorts ![supply, pin]).nodes + b) x (fun r hr => ?_) fun r _ => ?_
+  · have key (y : ℚ) : (Matrix.of fun r j : Fin ((P.netlist.withPorts ![supply, pin]).size + 1) =>
+        (D.substitute (pre ++ y :: post) P).netlist.crossEntry supply pin v i s k r j) r =
+        (Matrix.of fun r j : Fin ((P.netlist.withPorts ![supply, pin]).size + 1) =>
+          (D.substitute (pre ++ 0 :: post) P).netlist.crossEntry supply pin v i s k r j) r := by
+      funext j
+      simp only [Matrix.of_apply, Netlist.crossEntry, Netlist.fEntry, Netlist.bEntry, hsize,
+        hnodes, hnodes', Netlist.portNode, Branch.incidence, (hc _).pos y, (hc _).neg y]
+      split_ifs <;> first | rfl | rw [(hb _).1 (by omega) y]
+    exact ⟨key x, key 1⟩
+  · funext j
     simp only [Matrix.of_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul, Netlist.crossEntry,
       Netlist.fEntry, Netlist.bEntry, hsize, hnodes, hnodes', Netlist.portNode, Branch.incidence,
       (hc _).pos x, (hc _).neg x, (hc _).pos 1, (hc _).neg 1, (hc _).cp x, (hc _).cn x,
@@ -802,7 +573,7 @@ private theorem forall_admits {T : Set ℚ} (hT : Convex ℚ T)
     ToleranceDecl.coordAffine_crossDet h1 (fun n hn => by
       obtain ⟨t, ht, hm⟩ := List.mem_flatMap.1 hn
       obtain ⟨e, he, rfl⟩ := List.mem_map.1 hm
-      exact ((hD.2.2.1 t ht).2.2 _ he).2.1) _ _ v i s k
+      exact ((hD.2.2.1 t ht).2.2 _ he).2.1.le) _ _ v i s k
   set d₀ := (S.form P S.nominal).det
   have hfd (θ : List ℚ) : (S.form P θ).det = detAt S P 0 0 0 1 θ := by rw [form_eq]
   have hdet : 0 < d₀ * (S.form P θ).det := hfd θ ▸
