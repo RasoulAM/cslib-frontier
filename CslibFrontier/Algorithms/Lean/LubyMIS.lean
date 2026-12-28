@@ -15,7 +15,6 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Markov
 import CslibFrontier.Probability.UniformOrder
-import CslibFrontier.Tactic.SumRing
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -77,6 +76,9 @@ about the law `ProbComp.eval`.
   independent set.
 * `Invariant.maximal_iff`, `maximal_of_mem_support_lubyMIS`: the chosen set is maximal exactly
   when no vertex is live, which holds for every outcome after `k ≥ card V` phases.
+* `four_mul_expect_liveEdges_phase_add_le`: a refinement accounting for vertices that join
+  and the neighbourhood overlap along each live edge. The half bound is strict whenever a live
+  edge remains (`two_mul_expect_liveEdges_phase_lt`).
 * `two_mul_expect_liveEdges_phase_le`: one phase keeps at most half the live edges in expectation
   ([Wattenhofer2016], Lemma 7.14), from the counting form `two_mul_sum_liveEdges_step_le`.
 * `two_pow_mul_expect_liveEdges_run_le`: after `k` phases, at most `|E| / 2 ^ k` live edges
@@ -296,11 +298,13 @@ section Progress
 
 variable (s : State V)
 
-/-- The per-vertex accounting of [Wattenhofer2016], Lemma 7.14: if some live neighbour `u` of a
-live vertex `v` ranks least on `N(u) ∪ N(v)`, then `u` joins and `v` loses all its live edges, and
-at most one neighbour can rank least there. -/
+/-- Refine the per-vertex accounting of [Wattenhofer2016], Lemma 7.14. A live vertex `v` loses
+all its edges if it ranks least on its closed neighbourhood or some neighbour `u` ranks least on
+`N(u) ∪ N(v)`. These events are pairwise disjoint. -/
 private theorem degree_step_add_le (σ : Ranking V) (v : V) :
     (liveGraph G (step G s σ).live).degree v +
+        (if ∀ w ∈ insert v ((liveGraph G s.live).neighborFinset v), w ≠ v → σ v < σ w
+          then (liveGraph G s.live).degree v else 0) +
         ∑ u ∈ (liveGraph G s.live).neighborFinset v,
           (if ∀ w ∈ (liveGraph G s.live).neighborFinset u ∪ (liveGraph G s.live).neighborFinset v,
               w ≠ u → σ u < σ w then (liveGraph G s.live).degree v else 0) ≤
@@ -313,48 +317,167 @@ private theorem degree_step_add_le (σ : Ranking V) (v : V) :
     have hdeg0 : (liveGraph G (step G s σ).live).degree v = 0 := by
       rw [← SimpleGraph.card_neighborFinset_eq_degree, card_eq_zero, eq_empty_iff_forall_notMem]
       grind [SimpleGraph.mem_neighborFinset, ((SimpleGraph.mem_neighborFinset ..).1 hu).1.symm]
-    rw [hdeg0, zero_add, sum_eq_single_of_mem u hu, ite_eq_left hW]
+    have hwu : ¬ ∀ w ∈ insert v (H.neighborFinset v), w ≠ v → σ v < σ w := by
+      have hvu := (SimpleGraph.mem_neighborFinset ..).1 hu
+      exact fun h => lt_asymm (h u (mem_insert_of_mem hu) hvu.ne.symm)
+        (hW v (mem_union_left _ ((SimpleGraph.mem_neighborFinset ..).2 hvu.symm)) hvu.ne)
+    rw [hdeg0, ite_eq_right hwu, zero_add, zero_add, sum_eq_single_of_mem u hu, ite_eq_left hW]
     exact fun u' hu'' hne => ite_eq_right fun hW' =>
       lt_asymm (hW u' (mem_union_right _ hu'') hne) (hW' u (mem_union_right _ hu) hne.symm)
-  · rw [sum_eq_zero fun u hu => ite_eq_right fun hW => hex ⟨u, hu, hW⟩, add_zero,
-      ← SimpleGraph.card_neighborFinset_eq_degree, ← SimpleGraph.card_neighborFinset_eq_degree]
-    exact card_le_card fun _ _ => by grind [SimpleGraph.mem_neighborFinset, step_live_subset]
+  · rw [sum_eq_zero fun u hu => ite_eq_right fun hW => hex ⟨u, hu, hW⟩, add_zero]
+    split
+    · have hdeg0 : (liveGraph G (step G s σ).live).degree v = 0 := by
+        rw [← SimpleGraph.card_neighborFinset_eq_degree, card_eq_zero, eq_empty_iff_forall_notMem]
+        grind [SimpleGraph.mem_neighborFinset, G.ne_of_adj]
+      rw [hdeg0, zero_add]
+    · rw [add_zero, ← SimpleGraph.card_neighborFinset_eq_degree,
+        ← SimpleGraph.card_neighborFinset_eq_degree]
+      exact card_le_card fun _ _ => by grind [SimpleGraph.mem_neighborFinset, step_live_subset]
+
+private theorem sum_weight_least {S : Finset V} {u : V} (hu : u ∈ S) (k : ℕ) :
+    (∑ σ : Ranking V, if ∀ w ∈ S, w ≠ u → σ u < σ w then k else 0) =
+      Fintype.card (Ranking V) / S.card * k := by
+  rw [← sum_filter, sum_const, smul_eq_mul, Nat.div_eq_of_eq_mul_left
+    (Finset.card_pos.2 ⟨u, hu⟩) (card_filter_least_mul_card hu).symm]
+
+/-- Counting form of the refined edge bound. Each vertex and each oriented edge contribute
+with weights counting the rankings in which an endpoint ranks first on the relevant set.
+Both divisions are exact by `card_filter_least_mul_card`. -/
+theorem four_mul_sum_liveEdges_step_add_le :
+    let H := liveGraph G s.live
+    let N := Fintype.card (Ranking V)
+    4 * ∑ σ : Ranking V, liveEdges G (step G s σ) +
+        2 * ∑ v, N / (H.degree v + 1) * H.degree v +
+        ∑ v, ∑ u ∈ H.neighborFinset v,
+          N / #(H.neighborFinset u ∪ H.neighborFinset v) *
+            #(H.neighborFinset u ∩ H.neighborFinset v) ≤
+      2 * (N * liveEdges G s) := by
+  dsimp only
+  have hsum := sum_le_sum fun σ (_ : σ ∈ univ) =>
+    sum_le_sum fun v (_ : v ∈ univ) => degree_step_add_le G s σ v
+  set H := liveGraph G s.live
+  set N := Fintype.card (Ranking V)
+  set a : V → V → ℕ := fun u v => N / #(H.neighborFinset u ∪ H.neighborFinset v)
+  simp only [liveEdges, sum_add_distrib, SimpleGraph.sum_degrees_eq_twice_card_edges, ← mul_sum,
+    sum_const, card_univ, smul_eq_mul] at hsum ⊢
+  rw [show (∑ σ : Ranking V, ∑ v, _) = ∑ v, N / (H.degree v + 1) * H.degree v by
+    rw [sum_comm]
+    refine sum_congr rfl fun v _ => ?_
+    simpa only [card_insert_of_notMem (H.notMem_neighborFinset_self v),
+      SimpleGraph.card_neighborFinset_eq_degree] using
+      sum_weight_least (mem_insert_self v (H.neighborFinset v)) (H.degree v)] at hsum
+  rw [show (∑ σ : Ranking V, ∑ v, ∑ u ∈ H.neighborFinset v, _) =
+      ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v by
+    rw [sum_comm]
+    refine sum_congr rfl fun v _ => ?_
+    rw [sum_comm]
+    exact sum_congr rfl fun u hu =>
+      sum_weight_least (mem_union_right (H.neighborFinset u) hu) (H.degree v)] at hsum
+  have hsym (u v : V) : a u v = a v u := by dsimp only [a]; rw [union_comm]
+  have hsw : ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree u =
+      ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v := by
+    simp only [SimpleGraph.neighborFinset_eq_filter, sum_filter]
+    exact sum_comm.trans <| sum_congr rfl fun v _ => sum_congr rfl fun u _ =>
+      ite_congr (propext (H.adj_comm u v)) (fun _ => by rw [hsym u v]) fun _ => rfl
+  have htwo : 2 * (N * H.edgeFinset.card) = ∑ v, ∑ _u ∈ H.neighborFinset v, N := by
+    simp [SimpleGraph.card_neighborFinset_eq_degree, ← sum_mul,
+      H.sum_degrees_eq_twice_card_edges, mul_assoc, mul_comm N]
+  have h2 : 2 * (N * H.edgeFinset.card) +
+      ∑ v, ∑ u ∈ H.neighborFinset v, N / #(H.neighborFinset u ∪ H.neighborFinset v) *
+        #(H.neighborFinset u ∩ H.neighborFinset v) =
+      2 * ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v := by
+    calc
+      _ = ∑ v, ∑ u ∈ H.neighborFinset v, a u v * (H.degree u + H.degree v) := by
+        rw [htwo, ← sum_add_distrib]
+        refine sum_congr rfl fun v _ => ?_
+        rw [← sum_add_distrib]
+        refine sum_congr rfl fun u hu => ?_
+        have hc : #(H.neighborFinset u ∪ H.neighborFinset v) ∣ N :=
+          ⟨_, by rw [mul_comm]; exact (card_filter_least_mul_card (mem_union_right _ hu)).symm⟩
+        dsimp only [a]
+        conv_lhs => lhs; rw [← Nat.div_mul_cancel hc]
+        rw [← mul_add, card_union_add_card_inter, SimpleGraph.card_neighborFinset_eq_degree,
+          SimpleGraph.card_neighborFinset_eq_degree]
+      _ = _ := by simp only [mul_add, sum_add_distrib, hsw, two_mul]
+  linarith
 
 /-- **Edge removal** ([Wattenhofer2016], Lemma 7.14), counting form: summed over all rankings, a
 phase keeps at most half of the live edges. -/
 theorem two_mul_sum_liveEdges_step_le :
     2 * ∑ σ : Ranking V, liveEdges G (step G s σ) ≤
       Fintype.card (Ranking V) * liveEdges G s := by
-  have hsum := sum_le_sum fun σ (_ : σ ∈ univ) =>
-    sum_le_sum fun v (_ : v ∈ univ) => degree_step_add_le G s σ v
+  have h := four_mul_sum_liveEdges_step_add_le G s
+  dsimp only at h
+  omega
+
+private theorem mul_div_card_eq_cast {S : Finset V} {u : V} (hu : u ∈ S) (k : ℕ) :
+    (Fintype.card (Ranking V) : ℝ≥0∞) * ((k : ℝ≥0∞) / S.card) =
+      ↑(Fintype.card (Ranking V) / S.card * k) := by
+  have hpos := (Finset.card_pos.2 ⟨u, hu⟩).ne'
+  have hdvd : S.card ∣ Fintype.card (Ranking V) :=
+    ⟨_, by rw [Nat.mul_comm]; exact (card_filter_least_mul_card hu).symm⟩
+  conv_lhs => lhs; rw [← Nat.div_mul_cancel hdvd, Nat.cast_mul]
+  rw [Nat.cast_mul, mul_assoc, ENNReal.mul_div_cancel (by exact_mod_cast hpos) (by simp)]
+
+/-- One phase removes more than half the live edges in expectation whenever any are present.
+The first correction is twice the expected sum of the degrees of joining vertices. The second
+sums neighbourhood overlap over oriented live edges, retaining the intersection term in
+inclusion-exclusion. For a clique these corrections force the expected number left to zero. -/
+theorem four_mul_expect_liveEdges_phase_add_le :
+    let H := liveGraph G s.live
+    4 * ∑' t, ProbComp.eval (phase G s) t * (liveEdges G t : ℝ≥0∞) +
+        2 * ∑ v, (H.degree v : ℝ≥0∞) / (H.degree v + 1 : ℕ) +
+        ∑ v, ∑ u ∈ H.neighborFinset v,
+          (#(H.neighborFinset u ∩ H.neighborFinset v) : ℝ≥0∞) /
+            #(H.neighborFinset u ∪ H.neighborFinset v) ≤
+      2 * (liveEdges G s : ℝ≥0∞) := by
+  dsimp only
   set H := liveGraph G s.live
   set N := Fintype.card (Ranking V)
-  set a : V → V → ℕ := fun u v => (univ.filter fun σ : Ranking V =>
-    ∀ w ∈ H.neighborFinset u ∪ H.neighborFinset v, w ≠ u → σ u < σ w).card
-  simp only [liveEdges, sum_add_distrib, SimpleGraph.sum_degrees_eq_twice_card_edges, ← mul_sum,
-    sum_const, card_univ, smul_eq_mul] at hsum ⊢
-  rw [show (∑ σ : Ranking V, ∑ v, ∑ u ∈ H.neighborFinset v, _) =
-      ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v by
-    sum_ring [a, Finset.card_filter, ite_mul, one_mul, zero_mul]] at hsum
-  have hcard {u v} (huv : H.Adj u v) : a u v * (H.neighborFinset u ∪ H.neighborFinset v).card = N :=
-    card_filter_least_mul_card (mem_union_right _ ((SimpleGraph.mem_neighborFinset ..).2 huv.symm))
-  have hsym {u v} (huv : H.Adj u v) : a u v = a v u := Nat.eq_of_mul_eq_mul_right
-    (Nat.pos_of_mul_pos_left (lt_of_lt_of_eq Fintype.card_pos (hcard huv).symm))
-    ((hcard huv).trans <| by rw [union_comm, hcard huv.symm])
-  have hsw : ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree u =
-      ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v := by
-    simp only [SimpleGraph.neighborFinset_eq_filter, sum_filter]
-    exact sum_comm.trans <| sum_congr rfl fun v _ => sum_congr rfl fun u _ =>
-      ite_congr (propext (H.adj_comm u v)) (fun h => by rw [hsym h]) fun _ => rfl
-  have h2 : 2 * (N * H.edgeFinset.card) ≤ 2 * ∑ v, ∑ u ∈ H.neighborFinset v, a u v * H.degree v :=
-    (by simp [SimpleGraph.card_neighborFinset_eq_degree, ← sum_mul,
-        H.sum_degrees_eq_twice_card_edges, mul_assoc, mul_comm N] :
-      2 * (N * H.edgeFinset.card) = ∑ v, ∑ _u ∈ H.neighborFinset v, N).trans_le <|
-    (sum_le_sum fun v _ => sum_le_sum fun u hu =>
-      (hcard ((SimpleGraph.mem_neighborFinset ..).1 hu).symm).symm.le.trans <|
-        Nat.mul_le_mul_left _ (card_union_le (H.neighborFinset u) _)).trans_eq <| by
-      simp only [SimpleGraph.card_neighborFinset_eq_degree, mul_add, sum_add_distrib, hsw, two_mul]
-  linarith
+  have hN : (N : ℝ≥0∞) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
+  have hself : (N : ℝ≥0∞) * (∑ v, (H.degree v : ℝ≥0∞) / (H.degree v + 1 : ℕ)) =
+      ↑(∑ v, N / (H.degree v + 1) * H.degree v) := by
+    rw [Finset.mul_sum, Nat.cast_sum]
+    refine sum_congr rfl fun v _ => ?_
+    simpa only [card_insert_of_notMem (H.notMem_neighborFinset_self v),
+      SimpleGraph.card_neighborFinset_eq_degree] using
+      mul_div_card_eq_cast (mem_insert_self v (H.neighborFinset v)) (H.degree v)
+  have hcast : (N : ℝ≥0∞) * (∑ v, ∑ u ∈ H.neighborFinset v,
+        (#(H.neighborFinset u ∩ H.neighborFinset v) : ℝ≥0∞) /
+          #(H.neighborFinset u ∪ H.neighborFinset v)) =
+      ↑(∑ v, ∑ u ∈ H.neighborFinset v, N / #(H.neighborFinset u ∪ H.neighborFinset v) *
+        #(H.neighborFinset u ∩ H.neighborFinset v)) := by
+    simp only [Finset.mul_sum, Nat.cast_sum]
+    exact sum_congr rfl fun v _ => sum_congr rfl fun u hu =>
+      mul_div_card_eq_cast (mem_union_right (H.neighborFinset u) hu) _
+  simp only [eval_phase, Probability.PMF.tsum_map_mul, tsum_fintype,
+    Probability.PMF.uniformOfFintype_apply, ← Finset.mul_sum]
+  apply (ENNReal.mul_le_mul_iff_right hN (by simp)).mp
+  rw [mul_add, hcast, mul_add, mul_left_comm _ 2, hself, mul_left_comm _ 4,
+    ← mul_assoc _ _ (∑ _, _), ENNReal.mul_inv_cancel hN (by simp), one_mul, mul_left_comm _ 2]
+  exact_mod_cast four_mul_sum_liveEdges_step_add_le G s
+
+/-- The expected fraction of edges left by one phase is strictly below half on every
+nonempty live edge set. -/
+theorem two_mul_expect_liveEdges_phase_lt (he : 0 < liveEdges G s) :
+    2 * ∑' t, ProbComp.eval (phase G s) t * (liveEdges G t : ℝ≥0∞) < liveEdges G s := by
+  set H := liveGraph G s.live
+  obtain ⟨v, hv⟩ : ∃ v, 0 < H.degree v := by
+    by_contra! h
+    have hsum : 0 < ∑ v, H.degree v := by
+      rw [SimpleGraph.sum_degrees_eq_twice_card_edges]
+      exact Nat.mul_pos (by decide) he
+    exact hsum.ne' (sum_eq_zero fun v _ => Nat.eq_zero_of_le_zero (h v))
+  have h := four_mul_expect_liveEdges_phase_add_le G s
+  dsimp only at h
+  apply (ENNReal.mul_lt_mul_iff_right (by norm_num : (2 : ℝ≥0∞) ≠ 0) (by simp)).mp
+  rw [← mul_assoc, show (2 : ℝ≥0∞) * 2 = 4 by norm_num]
+  refine lt_of_lt_of_le (ENNReal.lt_add_right ?_ ?_) (le_self_add.trans h)
+  · exact ne_top_of_le_ne_top (ENNReal.mul_ne_top (by simp) (by simp))
+      (le_self_add.trans (le_self_add.trans h))
+  · refine mul_ne_zero (by norm_num) (ne_of_gt ?_)
+    refine lt_of_lt_of_le ?_ (single_le_sum_of_canonicallyOrdered (mem_univ v))
+    exact ENNReal.div_pos (by exact_mod_cast hv.ne') (by simp)
 
 /-- **Edge removal** ([Wattenhofer2016], Lemma 7.14): one phase of Luby's algorithm keeps at most
 half of the live edges in expectation. -/
