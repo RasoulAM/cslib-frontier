@@ -178,7 +178,7 @@ theorem index_of_value_eq {j : Fin 10} {i d : ℤ} (h : (reflectionTable j).valu
   exact index_getElem j ⟨n, hn⟩
 
 /-- No decoded reflection coefficient has a magnitude above `0.9844`. -/
-private theorem abs_le_of_value_eq {j : Fin 10} {i d : ℤ}
+theorem abs_le_of_value_eq {j : Fin 10} {i d : ℤ}
     (h : (reflectionTable j).value i = some d) :
     |d| ≤ 9844 := by
   have key : ∀ j : Fin 10, ∀ d ∈ (reflectionTable j).values, |d| ≤ 9844 := by decide +kernel
