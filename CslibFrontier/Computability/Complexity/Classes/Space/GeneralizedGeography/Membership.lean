@@ -25,7 +25,7 @@ block of `2 * B` single-bit moves, alternately chosen by the existential and the
 The bits of the player to move in the block (`Cslib.Complexity.moverBits`:
 the moves at even positions for the first player, at odd positions for the second) name the index
 of the arc taken, as the position of their first `true` bit
-(`Cslib.Complexity.GeneralizedGeography.choice`), and the other player's bits in the block do not
+(`Cslib.Complexity.choice`), and the other player's bits in the block do not
 matter. A move naming an arc that does not leave the token for an unvisited declared vertex loses
 (`Cslib.Complexity.GeneralizedGeography.legal`).
 
@@ -38,7 +38,6 @@ whose state grows by at most one vertex per block, polynomial-time in the graph 
 
 ## Main definitions
 
-* `Cslib.Complexity.GeneralizedGeography.choice`: the arc named by the bits of a move.
 * `Cslib.Complexity.GeneralizedGeography.legal`: a legal move.
 * `Cslib.Complexity.GeneralizedGeography.step`, `Cslib.Complexity.GeneralizedGeography.verifier`:
   the replay of a play.
@@ -75,21 +74,6 @@ open Turing.MultiTapeTM
 
 /-! ### Choosing an arc -/
 
-/-- The index of the arc named by the bits of a move: the position of their first `true` bit. -/
-def choice (bits : List Bool) : ℕ := bits.idxOf true
-
-/-- The bits naming the arc of index `i` among `B`. -/
-private def indicator (B i : ℕ) : List Bool :=
-  List.replicate i false ++ true :: List.replicate (B - i - 1) false
-
-private theorem length_indicator {B i : ℕ} (h : i < B) : (indicator B i).length = B := by
-  simp only [indicator, List.length_append, List.length_replicate, List.length_cons]
-  omega
-
-private theorem choice_indicator (B i : ℕ) : choice (indicator B i) = i := by
-  rw [choice, indicator, List.idxOf_append_of_notMem (by simp), List.idxOf_cons_self]
-  simp
-
 /-- The arc of index `i`, or `(0, 0)` past the last arc. -/
 def arc (G : Graph) (i : ℕ) : ℕ × ℕ := G.edges.getD i (0, 0)
 
@@ -121,10 +105,10 @@ theorem exists_legal_iff {G : Graph} {vis : List ℕ} {v : ℕ} {R : ℕ → Pro
     exact ⟨_, h₁ ▸ List.getElem_mem hi, h₂, h₃, arc_eq hi ▸ hR⟩
   · rintro ⟨w, hvw, hw, hwvis, hR⟩
     obtain ⟨i, hi, hiw⟩ := List.getElem_of_mem hvw
-    refine ⟨indicator G.edges.length i, length_indicator hi, ?_, ?_⟩
-    · rw [choice_indicator, legal_eq_true_iff]
+    refine ⟨choiceBits G.edges.length i, length_choiceBits hi, ?_, ?_⟩
+    · rw [choice_choiceBits, legal_eq_true_iff]
       exact ⟨hi, by simp [hiw, hw, hwvis]⟩
-    · rwa [choice_indicator, arc_eq hi, hiw]
+    · rwa [choice_choiceBits, arc_eq hi, hiw]
 
 /-- The second player's legal arcs are the moves of Generalized Geography. -/
 theorem forall_legal_iff {G : Graph} {vis : List ℕ} {v : ℕ} {R : ℕ → Prop} :
