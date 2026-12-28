@@ -21,7 +21,7 @@ import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop.UntilBad
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.Linarith
@@ -328,9 +328,7 @@ private theorem eval_merkleAliceRound0_map {N q : ℕ} (hle : q ≤ N) (Digest :
         PMF.pure (.aliceTags (fun r => H (a r, false)),
           some fun r => (H (a r, false), H (a r, true))) := by
   let _ : Nonempty (Fin q ↪ Fin N) := ⟨Fin.castLEEmb hle⟩
-  simp only [merkleAliceRound0, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_pure, ProbOracleComp.run_pi_query, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, PMF.pure_bind]
+  simp only [merkleAliceRound0, ProbOracleComp.run_pi_query, ProbComp.eval_uniform, rhl_inline]
 
 private theorem eval_merkleBobRound1_map {N q : ℕ} [NeZero N] {Digest : Type}
     [DecidableEq Digest] (H : Fin N × Bool → Digest) (tags : Fin q → Digest) :
@@ -339,11 +337,9 @@ private theorem eval_merkleBobRound1_map {N q : ℕ} [NeZero N] {Digest : Type}
         match findTagMatch tags (fun j => H (b j, false)) with
         | some j => PMF.pure (.bobReply (some (H (b j, false))), some (H (b j, true)))
         | none => PMF.pure (.bobReply none, none) := by
-  simp only [merkleBobRound1, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_pi_query, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
+  simp only [merkleBobRound1, ProbOracleComp.run_pi_query, ProbComp.eval_uniform, rhl_inline]
   refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun b _ => ?_
-  cases h : findTagMatch tags (fun j => H (b j, false)) <;>
-    simp [h, ProbOracleComp.run_map, ProbOracleComp.run_query, ProbComp.eval_pure]
+  cases findTagMatch tags (fun j => H (b j, false)) <;> simp [rhl_inline]
 
 private theorem execPrefix_merkle_one {N q : ℕ} [NeZero q] (hle : q ≤ N)
     {Digest : Type} [DecidableEq Digest] [Nonempty Digest]
@@ -435,21 +431,13 @@ private theorem merklePuzzles_bind_exec {N q : ℕ} [NeZero q] (hle : q ≤ N)
   let _ : Nonempty (Fin q ↪ Fin N) := ⟨Fin.castLEEmb hle⟩
   let _ : NeZero N := ⟨Nat.ne_of_gt (lt_of_lt_of_le (NeZero.pos q) hle)⟩
   rw [uniform_splitOracle_bind]
-  let g (hTag hKey : Fin N → Digest) : List (MerkleMsg q Digest) × Digest × Digest → PMF β :=
-    fun ⟨T', kA, kB⟩ => f ((splitOracleEquiv N Digest).symm (hTag, hKey)) T' kA kB
-  have hinner (hTag hKey : Fin N → Digest) :=
-    (PMF.bind_map
-      (ROMKeyAgreement.execPrefix (merklePuzzles N q hle Digest)
-        (merklePuzzles N q hle Digest).rounds le_rfl
-        ((splitOracleEquiv N Digest).symm (hTag, hKey)))
-      (fun ⟨T, vA, vB⟩ => (List.ofFn T,
-        (merklePuzzles N q hle Digest).aliceKey vA.lastState (List.ofFn T),
-        (merklePuzzles N q hle Digest).bobKey vB.lastState (List.ofFn T)))
-      (g hTag hKey)).symm.trans
-      (congrArg (·.bind (g hTag hKey)) (execPrefix_merklePuzzles_map hle hTag hKey))
-  simp only [g, Function.comp_def, PMF.bind_bind, PMF.pure_bind] at hinner
-  simp only [hinner]
-  pmf_swap
+  rhl_swap right hKey to_front
+  rhl_swap right hTag to_front
+  refine congrArg (PMF.bind _) (funext fun hTag =>
+    congrArg (PMF.bind _) (funext fun hKey => ?_))
+  simpa only [rhl_inline] using congrArg
+    (·.bind fun ⟨T', kA, kB⟩ => f ((splitOracleEquiv N Digest).symm (hTag, hKey)) T' kA kB)
+    (execPrefix_merklePuzzles_map hle hTag hKey)
 
 private theorem merklePuzzles_bind_exec_sample {N q : ℕ} [NeZero q] (hle : q ≤ N)
     {Digest β : Type} [Fintype Digest] [DecidableEq Digest] [Nonempty Digest]
@@ -829,19 +817,16 @@ private theorem merkle_bad_hit_prob_le {N q : ℕ} [NeZero N] [NeZero q] (hle : 
         (eve (merkleTranscript x.1.2.2 x.1.1 x.1.2.1) kRand) ((), false)) =
       μAll.bind fun x => (PMF.uniformOfFintype Digest).bind fun kRand =>
         μP.bind fun π => run π x kRand from by
-    trans μP.bind fun π => μAll.bind fun x => (PMF.uniformOfFintype Digest).bind fun kRand =>
-        run π x kRand
-    · drop_uniform ← with π
-      rw [← Cslib.Probability.PMF.uniformOfFintype_bind_equiv (permSampleEquiv N q Digest π)]
-      refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨⟨a, b, hTag⟩, hKey⟩ _ =>
-        Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun kRand _ => ?_
-      simp only [permSampleEquiv, permSampleTriEquiv, Equiv.prodCongr_apply, Prod.map_apply,
-        Equiv.coe_fn_mk, run, merkleTranscript_perm, targetIdx_perm,
-        show mkH (hTag ∘ π) (((Equiv.symm π).arrowCongr (Equiv.refl Digest)) hKey) =
-            fun q' => mkH hTag hKey (π q'.1, q'.2) from
-          funext fun ⟨_, c⟩ => by cases c <;> rfl]
-    · dsimp only [run]
-      pmf_swap]
+    rhl_swap right π to_front
+    drop_uniform ← with π
+    rw [← Cslib.Probability.PMF.uniformOfFintype_bind_equiv (permSampleEquiv N q Digest π)]
+    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨⟨a, b, hTag⟩, hKey⟩ _ =>
+      Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun kRand _ => ?_
+    simp only [permSampleEquiv, permSampleTriEquiv, Equiv.prodCongr_apply, Prod.map_apply,
+      Equiv.coe_fn_mk, run, merkleTranscript_perm, targetIdx_perm,
+      show mkH (hTag ∘ π) (((Equiv.symm π).arrowCongr (Equiv.refl Digest)) hKey) =
+          fun q' => mkH hTag hKey (π q'.1, q'.2) from
+        funext fun ⟨_, c⟩ => by cases c <;> rfl]]
   refine Cslib.Probability.PMF.toOuterMeasure_bind_le _ _ _ fun ⟨⟨a, b, hTag⟩, hKey⟩ =>
     Cslib.Probability.PMF.toOuterMeasure_bind_le _ _ _ fun kRand => ?_
   have hperm (π : Equiv.Perm (Fin N)) :
@@ -875,11 +860,11 @@ theorem merklePuzzles_eav_ror_le {N q : ℕ} [NeZero q] (hle : q ≤ N)
           pure (Function.update (mkH hTag hKey) (targetIdx hTag a b, true) kRand q')) := by
     rw [merkleRealGame, merklePuzzles_bind_exec_sample hle
       (fun H T kA _ => ProbComp.eval ((eve T kA).run fun q' => pure (H q')))]
-    dsimp only [μAll]
-    rw [← Cslib.Probability.PMF.uniformOfFintype_prod (α := MerkleTriple N q Digest)]
-    simp only [pmf_norm]
+    simp only [μAll, ← Cslib.Probability.PMF.uniformOfFintype_prod (α := MerkleTriple N q Digest),
+      rhl_inline]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ⟨a, b, hTag⟩ _ => ?_
-    rw [Cslib.Probability.PMF.bind_uniformOfFintype_update (targetIdx hTag a b), PMF.bind_comm]
+    rw [Cslib.Probability.PMF.bind_uniformOfFintype_update (targetIdx hTag a b)]
+    rhl_swap left values to_front
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun hKey _ =>
       Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun kRand _ => ?_
     simp only [Function.update_self]

@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.LinearHomomorphicSig.Security.Extraction
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -256,9 +256,7 @@ private theorem lhsCoCDHExactDesc_inner_reindexed (P : DecodablePairingGroupFami
   rw [hpk, lhsSimRevExactOracle_caller_indep]
   peel_binds out
   dsimp only [lhsCoCDHExtractLeaf]
-  conv_rhs =>
-    simp only [PMF.map]
-    rw [PMF.bind_comm]
+  rhl_swap right cs to_front
   peel_binds cs
   relabel_uniform (Equiv.addRight (fun j => cs j * β)) with es
   simp only [Function.comp_def, Equiv.coe_addRight, Pi.add_apply, add_sub_cancel_right]
@@ -296,20 +294,11 @@ private theorem lhsCoCDHExactDesc_step_rel (P : DecodablePairingGroupFamily)
   have hrel := runWith_lhsNoColl_simRev idLen hspec
     (adversary n (encLHSWordPublicKey P.G₀
       (lhsUniformPK P desc d (fun i => ys i • P.G₀.generator desc) α)))
-  have hrel' : (ProbOracleComp.runWith (lhsSimRevExactOracle P tagDim idLen
-        (lhsExactCaller P n desc d α β 0 ys))
-      (adversary n (encLHSWordPublicKey P.G₀
-        (lhsUniformPK P desc d (fun i => ys i • P.G₀.generator desc) α)))
-      ⟨[], [], [], false⟩) =
-    (ProbOracleComp.runWith (lhsNoCollOracle P desc d m (idLen n)
-        (fun i => ys i • P.G₀.generator desc) α)
-      (adversary n (encLHSWordPublicKey P.G₀
-        (lhsUniformPK P desc d (fun i => ys i • P.G₀.generator desc) α)))
-      (lhsRealInit P desc)).bind fun (a, st') =>
-        (lhsRealRelate P desc d m (fun i => ys i • P.G₀.generator desc) α β st').map
-          fun simSt => (a, simSt) := hrel.symm
-  simp_rw [hrel']
-  pmf_swap
+  simp_rw [← hrel]
+  simp only [rhl_inline, -Tactic.PRHL.bindAssocNamed]
+  rhl_swap right aVec to_front
+  rhl_swap right yMiss after simSt
+  rfl
 
 private theorem lhsCoCDHExactDesc_eq_reindexed (P : DecodablePairingGroupFamily)
     (dataDim tagDim idLen : ℕ → ℕ) (adversary : LHSAdversary) (n : ℕ) (desc : P.G₀.Desc) :
@@ -320,7 +309,7 @@ private theorem lhsCoCDHExactDesc_eq_reindexed (P : DecodablePairingGroupFamily)
   peel_binds α β
   simp_rw [lhsCoCDHExactDesc_inner_reindexed P tagDim idLen adversary n (dataDim n) (tagDim n)
     desc α β]
-  rw [PMF.bind_comm]
+  rhl_swap left ys to_front
   peel_binds ys
   exact lhsCoCDHExactDesc_step_rel P tagDim idLen adversary n (dataDim n) (tagDim n) rfl desc α β
     ys fun aVec out yMiss =>
@@ -372,31 +361,23 @@ private theorem lhsRealFillTags_map_tagMap_cons_none (P : DecodablePairingGroupF
         (lhsFillTagsMap P desc m st.hashTable fid (j :: js)) := by
   have : Fact (P.G₀.order desc).Prime := ⟨P.G₀.prime_order desc⟩
   let q := P.G₀.order desc
-  have hstep : ∀ y : ZMod q,
-      ((lhsRealFillTags P desc true fid js { st with
-          hashTable := ⟨fid, j, y • P.G₀.generator desc, true⟩ :: st.hashTable
-          seenIds := lhsInsertSeen fid st.seenIds }).map
-        fun p => lhsRealTagMap m p.2.hashTable) =
-      (PMF.uniformOfFintype (Fin m → ZMod q)).map fun yVec =>
-        lhsFillTagsMap P desc m st.hashTable fid (j :: js)
-          (Function.update yVec ⟨j, hj⟩ y) := by
-    intro y
-    let st1 : LHSRealState P desc := { st with
-      hashTable := ⟨fid, j, y • P.G₀.generator desc, true⟩ :: st.hashTable
-      seenIds := lhsInsertSeen fid st.seenIds }
-    have hinv1 := (lhsRealHashStep_preserves_hashInv hj hinv
-      (show (y • P.G₀.generator desc, st1) ∈ (lhsRealHashStep P desc true fid j st).support by
-        dsimp only [lhsRealHashStep]
-        rw [hlu]
-        simp [st1])).hashInv
-    rw [ih st1 hinv1]
-    exact congrArg (fun f => PMF.map f _) (funext fun yVec =>
-      lhsFillTagsMap_cons_update P desc fid m j hj js st hlu y yVec)
-  simp_rw [hstep]
   have hupd := PMF.iid_bind_update (PMF.uniformOfFintype (ZMod q)) ⟨j, hj⟩
   rw [PMF.iid_uniformOfFintype] at hupd
   conv_rhs => rw [← hupd]
-  pmf_swap
+  dsimp only [PMF.map]
+  simp only [rhl_inline, -Tactic.PRHL.bindAssocNamed]
+  rhl_swap right x to_front
+  peel_binds y
+  let st1 : LHSRealState P desc := { st with
+    hashTable := ⟨fid, j, y • P.G₀.generator desc, true⟩ :: st.hashTable
+    seenIds := lhsInsertSeen fid st.seenIds }
+  have hinv1 := (lhsRealHashStep_preserves_hashInv hj hinv
+    (show (y • P.G₀.generator desc, st1) ∈ (lhsRealHashStep P desc true fid j st).support by
+      dsimp only [lhsRealHashStep]
+      rw [hlu]
+      simp [st1])).hashInv
+  simpa only [st1, PMF.map, Function.comp_def,
+    lhsFillTagsMap_cons_update P desc fid m j hj js st hlu y] using ih st1 hinv1
 
 private theorem lhsRealFillTags_map_tagMap (P : DecodablePairingGroupFamily)
     (desc : P.G₀.Desc) (fid : List Bool) (m : ℕ) :
@@ -601,10 +582,10 @@ private theorem lhsInnerExtractGame_eq_bind_aBase_update (P : DecodablePairingGr
             (α * β) • P.G₀.generator desc) := by
   have : Fact (P.G₀.order desc).Prime := ⟨P.G₀.prime_order desc⟩
   dsimp only [lhsInnerExtractGame, lhsRealRelate, lhsExtractCtxPMF]
-  have hupd := PMF.iid_bind_update (PMF.uniformOfFintype (ZMod (P.G₀.order desc))) i₀
-  rw [PMF.iid_uniformOfFintype] at hupd
-  conv_lhs => rw [← hupd]
-  pmf_swap
+  conv_lhs => rw [← PMF.iid_uniformOfFintype, ← PMF.iid_bind_update _ i₀, PMF.iid_uniformOfFintype]
+  rhl_swap left y after cs
+  peel_binds aBase simHT cs
+  rfl
 
 private theorem sum_mul_update_eq {q d : ℕ} (w aBase : Fin d → ZMod q)
     (i₀ : Fin d) (z : ZMod q) :
@@ -890,21 +871,21 @@ private theorem half_le_succProbability_lhsInnerExtractGame_type1_coeff_hit
     (PMF.uniformOfFintype (Fin d → ZMod q)).bind fun aVec =>
       restPMF.bind fun mk =>
         (PMF.uniformOfFintype (Fin m → ZMod q)).map fun cs => ⟨aVec, mk, cs⟩
-  have hrewrite : lhsInnerExtractGame P tagDim n desc d m α β ys fg stR yMiss =
-      μ.bind fun ctx =>
-        (PMF.uniformOfFintype (ZMod q)).map fun cv =>
-          decide ((P.decode₀ desc (lhsExtractFromSim P tagDim
-            (lhsReindexedCaller P n desc d α β ys ctx.aVec)
-            (fg, lhsSimStateOfReal P desc d m (fun i => ys i • P.G₀.generator desc) α stR
-              (ctx.mkTable cv))
-            (List.ofFn fun j => (ctx.cs j).val)
-            (List.ofFn fun j => (yMiss j - ctx.cs j * β).val))).getD 0 =
-            (α * β) • P.G₀.generator desc) := by
-    dsimp only [lhsInnerExtractGame, lhsRealRelate, μ]
+  refine le_of_le_of_eq (half_le_succProbability_bind_of_linear μ
+    (fun ctx cv => decide ((P.decode₀ desc (lhsExtractFromSim P tagDim
+      (lhsReindexedCaller P n desc d α β ys ctx.aVec)
+      (fg, lhsSimStateOfReal P desc d m (fun i => ys i • P.G₀.generator desc) α stR
+        (ctx.mkTable cv))
+      (List.ofFn fun j => (ctx.cs j).val)
+      (List.ofFn fun j => (yMiss j - ctx.cs j * β).val))).getD 0 =
+      (α * β) • P.G₀.generator desc)) fun ctx hctx => ?_) (congrArg Game.succProbability ?_)
+  swap
+  · dsimp only [lhsInnerExtractGame, lhsRealRelate, μ, q]
     rw [hpmf]
-    pmf_swap
-  rw [hrewrite]
-  refine half_le_succProbability_bind_of_linear μ _ fun ctx hctx => ?_
+    peel_binds aVec mk
+    rhl_swap right cs to_front
+    peel_binds cs cv
+    rfl
   supp_cases hctx [μ] with ⟨aVec, mk, hmk, cs, -, rfl⟩
   let resolved0 := lhsReindexedResolved P n desc d m α β ys aVec (mk 0) fg.id cs yMiss
   let c0 : ZMod q := ∑ i : Fin d, tv.data i * aVec i +

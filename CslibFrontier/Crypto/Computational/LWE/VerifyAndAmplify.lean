@@ -49,7 +49,7 @@ import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.Product.Reindex
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Real.Pi.Bounds
@@ -865,53 +865,18 @@ theorem eval_amplifyTorusLWESolver_pi {n q g m width prec trials mVer : ℕ} [Ne
         ((List.ofFn C).find? fun cand =>
           verifyTorusLWECheck q g prec cand
             (List.ofFn fun i => torusGridSampleToList (V i))).getD (List.replicate n 0) := by
-  let sel (V : Fin mVer → (Fin n → ZMod q) × ZMod (q * 2 ^ g)) (C : Fin trials → List ℤ) :
-      List ℤ :=
-    ((List.ofFn C).find? fun cand => verifyTorusLWECheck q g prec cand
-      (List.ofFn fun i => torusGridSampleToList (V i))).getD (List.replicate n 0)
-  have hsplit : (PMF.pi fun _ : Fin (trials * m + mVer) => μ) =
-      (PMF.pi fun _ : Fin (trials * m) ⊕ Fin mVer => μ).map
-        (fun Y i => Y (finSumFinEquiv.symm i)) := by
-    simpa only [Equiv.symm_symm] using (pi_map_comp_equiv μ finSumFinEquiv.symm).symm
-  have hstage1 :
-      (PMF.pi fun _ : Fin (trials * m) ⊕ Fin mVer => μ).bind (fun Y =>
-        ProbComp.eval (amplifyTorusLWESolver n q g m width prec trials W
-          (List.ofFn fun i => torusGridSampleToList (Y (finSumFinEquiv.symm i))))) =
-      (PMF.pi fun _ : Fin (trials * m) => μ).bind fun Xblk =>
-        (PMF.pi fun _ : Fin mVer => μ).bind fun V =>
-          (PMF.piFin fun j : Fin trials =>
-            ProbComp.eval (rerandomizeTorusLWESolver n q g width W
-              (List.ofFn fun k : Fin m =>
-                torusGridSampleToList (Xblk (finProdFinEquiv (j, k)))))).map (sel V) := by
-    rw [← bind_pi_sum (fun _ : Fin (trials * m) ⊕ Fin mVer => μ)]
-    refine congrArg _ (funext fun Y => ?_)
-    simp only [amplifyTorusLWESolver, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_mapM_range, Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv,
-      Equiv.symm_apply_apply, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, sel]
-    refine congrArg (PMF.bind · _) (congrArg PMF.piFin (funext fun j => ?_))
-    rw [Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv
-      (f := fun i => torusGridSampleToList (Y (finSumFinEquiv.symm i))) j]
-    simp only [Equiv.symm_apply_apply]
-  have hstage2 :
-      (PMF.pi fun _ : Fin (trials * m) => μ).bind (fun Xblk =>
-        (PMF.pi fun _ : Fin mVer => μ).bind fun V =>
-          (PMF.piFin fun j : Fin trials =>
-            ProbComp.eval (rerandomizeTorusLWESolver n q g width W
-              (List.ofFn fun k : Fin m =>
-                torusGridSampleToList (Xblk (finProdFinEquiv (j, k)))))).map (sel V)) =
-      ((PMF.pi fun _ : Fin trials => PMF.pi fun _ : Fin m => μ).bind fun Bs =>
-        PMF.piFin fun j : Fin trials =>
-          ProbComp.eval (rerandomizeTorusLWESolver n q g width W
-            (List.ofFn fun k : Fin m => torusGridSampleToList (Bs j k)))).bind fun C =>
-        (PMF.pi fun _ : Fin mVer => μ).map fun V => sel V C := by
-    rw [← pi_map_finProdFinEquiv μ trials m, PMF.bind_map]
-    pmf_swap
-  rw [hsplit, PMF.bind_map]
-  refine hstage1.trans (hstage2.trans (congrArg (PMF.bind · _) ?_))
-  rw [← piFin_eq_pi]
-  exact (piFin_bind (fun _ : Fin trials => PMF.pi fun _ : Fin m => μ)
-    (fun _ B => ProbComp.eval (rerandomizeTorusLWESolver n q g width W
-      (List.ofFn fun k => torusGridSampleToList (B k))))).trans (piFin_const _ trials)
+  rw [← pi_map_comp_equiv μ finSumFinEquiv.symm, ← piFin_const, ← piFin_bind, piFin_eq_pi,
+    ← pi_map_finProdFinEquiv μ trials m]
+  simp only [rhl_inline]
+  rhl_swap right V before C
+  rw [← bind_pi_sum (fun _ : Fin (trials * m) ⊕ Fin mVer => μ)]
+  refine congrArg _ (funext fun Y => ?_)
+  simp only [amplifyTorusLWESolver, ProbComp.eval_mapM_range,
+    Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv, Equiv.symm_apply_apply, rhl_inline]
+  refine congrArg (PMF.bind · _) (congrArg PMF.piFin (funext fun j => ?_))
+  rw [Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv
+    (f := fun i => torusGridSampleToList (Y (finSumFinEquiv.symm i))) j]
+  simp only [Equiv.symm_apply_apply]
 
 /-- Union-bound verification failure probability across any finite candidate list
 `cands` containing at least one candidate matching the true secret `s` modulo `q`. -/

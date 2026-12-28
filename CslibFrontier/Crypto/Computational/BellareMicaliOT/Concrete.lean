@@ -17,7 +17,7 @@ import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 
@@ -706,8 +706,7 @@ private theorem bmOTZeroKeyReceiver_game_eq (F : DecodablePrimeOrderGroupFamily)
   by_cases hv : bmOTValidQuery F d (F.encode d ((cNat : ZMod (F.order d)) • g))
       ⟨F.encode d 0, F.encode d ((cNat : ZMod (F.order d)) • g)⟩ = true
   · simp only [g, hv, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, Bool.true_and, pmf_norm]
-  · simp only [g, hv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, Bool.false_and,
-      PMF.pure_bind]
+  · simp only [g, hv, Bool.false_eq_true, ↓reduceIte, Bool.false_and, rhl_inline]
 
 /-- Concrete fixed-group success lower bound for `bmOTZeroKeyReceiver`:
 `(F.order d)⁻¹ ≤ succProbability + 1 / 2 ^ n`. -/
@@ -802,8 +801,7 @@ private theorem bmOTZeroCRSEnv_real_eq (F : DecodablePrimeOrderGroupFamily) (d :
         PMF.pure (decide ((cNat : ZMod (F.order d)) = 0)) := by
   simp only [bmOTSemiHonestSenderRealGame, Game.withSetup, bmOTSetup, bmOTZeroCRSEnv,
     bmOTReceiverQuery, bmOTSenderRespond, F.encodeElGamalPublicKey_eq_encode, F.isElem_encode,
-    Bool.and_self, ↓reduceIte, bmOTValidQuery_bmOTReceiverMsgOf, ProbComp.eval_bind,
-    ProbComp.eval_pure, Bool.true_and, pmf_norm]
+    Bool.and_self, ↓reduceIte, bmOTValidQuery_bmOTReceiverMsgOf, Bool.true_and, rhl_inline]
   refine congrArg (PMF.bind _) (funext fun cNat => ?_)
   by_cases hc0 : (cNat : ZMod (F.order d)) = 0
   · have hbody : ∀ b r : ℕ,
@@ -848,10 +846,10 @@ private theorem bmOTZeroCRSEnv_ideal_eq_sample (F : DecodablePrimeOrderGroupFami
         ((uNat : ZMod (F.order d)) + (b : ZMod (F.order d)) * (r : ZMod (F.order d))) 1)
   simp only [bmOTSemiHonestSenderIdealGame, Game.withSetup, bmOTSetup, bmOTZeroCRSEnv,
     bmOTSemiHonestSenderSim, F.encodeElGamalPublicKey_eq_encode, F.isElem_encode, Bool.and_self,
-    Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, Bool.true_and,
-    Nat.cast_zero, zero_smul, Nat.cast_one, one_smul, bmOTZeroCRSEnv_encode_smul_eq_zero,
-    hu_eq, bmOTZeroCRSEnvIdealKernel, pmf_norm, PMF.bind_const]
-  pmf_swap
+    Bool.false_eq_true, ↓reduceIte, Bool.true_and, Nat.cast_zero, zero_smul, Nat.cast_one,
+    one_smul, bmOTZeroCRSEnv_encode_smul_eq_zero, hu_eq, bmOTZeroCRSEnvIdealKernel, PMF.bind_const,
+    rhl_inline]
+  rhl_swap left u before b
 
 private theorem bmOTZeroCRSEnv_ideal_advantage_unif (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (n : ℕ) :
@@ -869,14 +867,10 @@ private theorem bmOTZeroCRSEnv_ideal_advantage_unif (F : DecodablePrimeOrderGrou
     simp only [sub_add_cancel]
   have hstep : U.bind (fun c => U.bind fun u => bmOTZeroCRSEnvIdealKernel F d n c u) =
       U.bind fun c => U.bind fun u => PMF.pure (decide (c = 0) && decide (u = 1)) := by
-    calc U.bind (fun c => U.bind fun u => bmOTZeroCRSEnvIdealKernel F d n c u)
-      _ = U.bind (fun c => (ProbComp.eval (F.sampleExp n d)).bind fun b =>
-            (ProbComp.eval (F.sampleExp n d)).bind fun r => U.bind fun u =>
-              PMF.pure (decide (c = 0) &&
-                decide (u + (b : ZMod (F.order d)) * (r : ZMod (F.order d)) = 1))) := by
-            simp only [bmOTZeroCRSEnvIdealKernel]; pmf_swap
-      _ = U.bind fun c => U.bind fun u => PMF.pure (decide (c = 0) && decide (u = 1)) := by
-            simp [hr, PMF.bind_const]
+    dsimp only [bmOTZeroCRSEnvIdealKernel]
+    rhl_swap left u after r
+    simp only [U] at hr ⊢
+    simp [hr, PMF.bind_const]
   rw [bmOTZeroCRSEnv_ideal_eq_sample, ← hstep]
   exact F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_pair_le n d
     (bmOTZeroCRSEnvIdealKernel F d n)

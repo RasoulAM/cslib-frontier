@@ -15,7 +15,7 @@ import CslibFrontier.Crypto.Game.HybridInterval
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -198,8 +198,7 @@ private theorem eval_prfRealGame_eq_hybrid_zero (adversary : OracleDistinguisher
     · simp only [PMF.support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
       exact hmem.2 ▸ hc
   · intro q c hc
-    simp only [hybridOracle, Nat.sub_zero, StateT.lift, ProbComp.eval_pure,
-      PMF.monad_pure_eq_pure, PMF.monad_bind_eq_bind, PMF.pure_bind]
+    simp only [hybridOracle, Nat.sub_zero, StateT.lift, rhl_inline]
     split_ifs with hq
     · cases hlook : c.lookup q.2 with
       | some v =>
@@ -310,9 +309,8 @@ private theorem eval_hopRun_real (adversary : OracleDistinguisher) {n j : ℕ}
   · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
       ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure, cachedRandomFunctionOracle,
       cachedSamplerOracle, ProbComp.eval_memoize, BitString.eval_sampleList, hq, ↓reduceIte,
-      StateT.lift, ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-      PMF.pure_bind, PMF.bind_map, hybridOracle, evalBits, List.map_cons]
-    simp [PMF.map, PMF.bind_bind, Function.comp_def]
+      StateT.lift, hybridOracle, evalBits, List.map_cons, rhl_inline]
+    simp [PMF.map, Function.comp_def]
   · simp [hybridOracle, hq]
 
 /-- On the ideal side of hop `j`, the hop's own cache and the oracle's cache keep the same keys. -/
@@ -385,8 +383,7 @@ private theorem eval_hopRun_ideal (hbit : ∀ n, P.outLen n = 1) (adversary : Or
     | none =>
       have he : e.lookup q.2 = none := hkeys.1.1 hc
       rw [memoize_of_none _ _ _ hc, memoize_of_none _ _ _ he, memoize_of_none _ _ _ (hkeys.2.1 hc)]
-      simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        PMF.map_bind, PMF.pure_map, mergeCache, append_listXor_cons hsplit]
+      simp only [mergeCache, append_listXor_cons hsplit, rhl_inline]
       exact uniformList_bind_snoc_xor j p fun v =>
         (v ++ BitString.listXor (outLen n - (j + 1)) [evalBits P n q.2 keys, pad],
           (q.2, v) :: mergeCache (fun r w => r ++ [w.headD false ^^ p]) c e)
@@ -398,9 +395,8 @@ private theorem eval_hopReduction_real (adversary : OracleDistinguisher) (n : �
     ProbComp.eval (P.prfRealGame (hopReduction P outLen adversary) n) =
       (ProbComp.eval (ProbComp.sampleUniformInterval (outLen n) n)).bind fun j? =>
         j?.elim (PMF.pure false) (hybrid P outLen adversary n) := by
-  simp only [prfRealGame, hopReduction, parallelHopIndex, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, pmf_norm]
-  pmf_hoist ProbComp.eval (ProbComp.sampleUniformInterval (outLen n) n)
+  simp only [prfRealGame, hopReduction, parallelHopIndex, rhl_inline]
+  rhl_swap left x to_front
   refine Probability.PMF.bind_congr_on_support _ _ _ fun j? hj? => ?_
   cases j? with
   | none => simp
