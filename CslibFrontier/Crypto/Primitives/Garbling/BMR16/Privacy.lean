@@ -15,7 +15,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
-import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.EncLen
@@ -680,7 +679,8 @@ private theorem runWith_projRowLoop {State : Type} (hash : List Bool → List Bo
       intro start acc s0 hn
       have hxs : ((List.range (n + 1)).map fun r => ((start + r : ℕ) : ZMod (sortMod ms i))) =
           (start : ZMod _) :: (List.range n).map fun r => ((start + 1 + r : ℕ) : ZMod _) := by
-        simp [List.range_succ_eq_map, Nat.add_assoc, Nat.add_comm 1]
+        simp only [List.range_succ_eq_map, List.map_cons, Nat.add_zero, List.map_map,
+          Function.comp_def, Nat.add_assoc, Nat.add_comm 1]
       have hstart_lt : start < sortModAt ms i.val := by omega
       have hxCast : ((start : ZMod (sortMod ms i)) = v) ↔ start = v.val :=
         ⟨fun h => by rw [← h, ZMod.val_natCast_of_lt hstart_lt],
@@ -706,11 +706,10 @@ private theorem runWith_projRowLoop {State : Type} (hash : List Bool → List Bo
       rw [Nat.mod_eq_of_lt v.val_lt]
       by_cases hxv : start = v.val
       · rw [ite_eq_left hxv, ite_eq_left (hxCast.mpr hxv)]
-        simp only [ProbOracleComp.runWith_pure, ProbOracleComp.runWith_bind, PMF.pure_bind,
-          PMF.map_bind, PMF.pure_map, ← ofFn_tweakAt k gateIdx,
-          ← labelToWord_hashAt hash k ms ks (tweakAt k gateIdx) i W j]
+        simp only [ProbOracleComp.runWith_pure, ProbOracleComp.runWith_bind, rhl_inline,
+          ← ofFn_tweakAt k gateIdx, ← labelToWord_hashAt hash k ms ks (tweakAt k gateIdx) i W j]
         rw [ih (start + 1) _ s0 (by omega)]
-        simp only [PMF.map, Function.comp_def, hupd]
+        simp only [PMF.map, rhl_inline, hupd]
       · let q : BitString k × CCRInput (sortMod ms) (sortKeyLen ks) :=
           (tweakAt k gateIdx, ⟨i, j, W, (start : ZMod _) - v, φ (start : ZMod _) - φ v⟩)
         have haVal : q.2.a.val = (start + (sortModAt ms i.val - v.val)) % sortModAt ms i.val := by
@@ -725,11 +724,11 @@ private theorem runWith_projRowLoop {State : Type} (hash : List Bool → List Bo
             ZMod.val_natCast_of_lt hstart_lt, zmod_sub_val]
         rw [ite_eq_right hxv, ite_eq_right (mt hxCast.mp hxv)]
         simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
-          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hqWord, adOr, pmf_norm]
+          ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hqWord, adOr, rhl_inline]
         refine PMF.bind_congr_on_support _ _ _ fun ⟨raw, s1⟩ _ => ?_
         simp only [Prod.map_apply, id_eq, addModVec_zeroModVec_eq_labelToWord]
         rw [ih (start + 1) _ s1 (by omega)]
-        simp only [PMF.map, Function.comp_def, hupd, adOr, decodeReplyWord]
+        simp only [PMF.map, rhl_inline, hupd, adOr, decodeReplyWord]
   simpa only [projRowLoop, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
     PMF.map, Function.comp_def, Nat.zero_add, List.reverse_nil, List.nil_append, adOr] using
     hiter (sortModAt ms i.val) 0 [] s (by omega)
@@ -936,8 +935,7 @@ theorem eval_run_bmr16Reduction (ms ks : ℕ → List ℕ)
             (sampleTypedInputLabels k (ms k) (ks k) T.inSorts)).run (fun q => pure (O q))
         else
           (B k).guess state none) := by
-  simp only [bmr16Reduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [bmr16Reduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample, rhl_inline]
   refine congrArg _ (funext fun ⟨ch, state⟩ => ?_)
   dsimp only
   split_ifs with hadm
@@ -1008,9 +1006,8 @@ private theorem closeTo_bmr16Real_ccrReal (ms ks : ℕ → List ℕ)
           (fun V => (B k).guess state (some (viewToWord (ms k) (ks k) V))))
         (((offsetSampleCount (ms k) (ks k) + inputLabelSampleCount (ks k) T.inSorts : ℕ) : ℝ≥0∞) /
           2 ^ k) := by
-      have h := (closeTo_garbleWord_garble hash k (ms k) (ks k) ch hadm).symm.bind_left
-        fun V => ProbComp.eval ((B k).guess state (some V))
-      simpa only [BMR16.realGame, ProbComp.eval_bind, PMF.bind_map, Function.comp_def] using h
+      simpa only [BMR16.realGame, rhl_inline] using
+        (closeTo_garbleWord_garble hash k (ms k) (ks k) ch hadm).symm.bind_left _
     have hreal2 : CloseTo
         (BMR16.realGame (hashAt hash k (ms k) (ks k)) (tweakAt k) T.circuit T.input
           (fun V => (B k).guess state (some (viewToWord (ms k) (ks k) V))))
@@ -1067,9 +1064,8 @@ private theorem closeTo_bmr16Sim_ccrIdeal (ms ks : ℕ → List ℕ)
           (fun V => (B k).guess state (some (viewToWord (ms k) (ks k) V))))
         (((inputLabelSampleCount (ks k) T.inSorts +
             simTablesSampleCount (ms k) (ks k) T.circuit : ℕ) : ℝ≥0∞) / 2 ^ k) := by
-      have h := (closeTo_simWord_simulate ms ks hash k ch hadm).symm.bind_left
-        fun V => ProbComp.eval ((B k).guess state (some V))
-      simpa only [BMR16.simGame, ProbComp.eval_bind, PMF.bind_map, Function.comp_def] using h
+      simpa only [BMR16.simGame, rhl_inline] using
+        (closeTo_simWord_simulate ms ks hash k ch hadm).symm.bind_left _
     have hsim2 : CloseTo
         (BMR16.simGame (hashAt hash k (ms k) (ks k)) (tweakAt k) T.circuit T.input
           (fun V => (B k).guess state (some (viewToWord (ms k) (ks k) V))))

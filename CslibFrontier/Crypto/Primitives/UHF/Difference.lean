@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.ZMod
 public import CslibFrontier.Crypto.Primitives.UHF.Computational
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -95,12 +96,8 @@ theorem IsComputationalDUF.isComputationalUHF_of_zero_polyTime [∀ d, Decidable
   have hB : IsPPTOn (encProd encUnary encD) (encDifferenceGuess encM encBits) B := by
     realize_ppt [B]
   have heq (n : ℕ) : differenceGame setup valid H encY B n = collisionGame setup valid H A n := by
-    have hdiff (d : D) (k : K d) (guess : CollisionGuess M) :
-        encY d (H n d k guess.second - H n d k guess.first) = encY d 0 ↔
-          H n d k guess.first = H n d k guess.second := by
-      rw [Function.Embedding.apply_eq_iff_eq, sub_eq_zero, eq_comm]
-    simp only [differenceGame, collisionGame, Game.withSetup, B, ProbComp.eval_bind,
-      ProbComp.eval_map, PMF.bind_map, Function.comp_def, hdiff]
+    simp only [differenceGame, collisionGame, Game.withSetup, B, rhl_inline, sub_eq_zero,
+      Function.Embedding.apply_eq_iff_eq, eq_comm (b := H n _ _ (CollisionGuess.first _))]
   simpa only [heq] using hH.negligible_succProbability B hB
 
 /-- Computational difference unpredictability over canonically encoded residues implies

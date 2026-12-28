@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Crypto.Primitives.UHF.Finite
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
@@ -127,20 +126,12 @@ noncomputable def idealQueries [DecidableEq M] [Fintype Z] [Nonempty Z]
 theorem length_le_of_mem_support_idealQueries [DecidableEq M] [Fintype Z] [Nonempty Z]
     {A : Adversary M Z} {Q : ℕ} (hQ : A.IsQueryBounded Q) {ms : List M}
     (hms : ms ∈ (ProbComp.eval (idealQueries A)).support) : ms.length ≤ Q := by
-  rw [idealQueries, ProbComp.eval_map, PMF.mem_support_map_iff] at hms
+  simp only [idealQueries, rhl_inline, ProbOracleComp.eval_runState, ProbComp.eval_memoize,
+    ProbComp.eval_uniform, PMF.mem_support_map_iff] at hms
   rcases hms with ⟨⟨r, cache⟩, hmem, rfl⟩
-  simp only [ProbOracleComp.eval_runState, ProbComp.eval_memoize, ProbComp.eval_uniform] at hmem
   simpa only [List.length_map, List.length_nil, Nat.zero_add] using
     (RandomOracle.memoize_cache_bounds_prob (fun _ : M => PMF.uniformOfFintype Z) A (fun _ => 0) Q 0
       hQ (ProbOracleComp.QueriesSatisfy.of_forall (fun _ => le_rfl) A) [] cache r hmem).1
-
-/-- Law of `idealQueries A` in terms of `ProbOracleComp.runWith (memoize _)`. -/
-private theorem eval_idealQueries [DecidableEq M] [Fintype Z] [Nonempty Z] (A : Adversary M Z) :
-    ProbComp.eval (idealQueries A) =
-      (ProbOracleComp.runWith (memoize fun _ : M => PMF.uniformOfFintype Z) A
-        []).map fun z => z.2.map Prod.fst := by
-  simp only [idealQueries, ProbComp.eval_map, ProbOracleComp.eval_runState,
-    ProbComp.eval_memoize, ProbComp.eval_uniform]
 
 /-- Game 0 of the proof of Theorem 7.7 ([BonehShoup2023], Version 0.6, Section 7.3, pp. 263–264),
 a step toward equation (7.21): the real experiment of `A` against `hashThenPRF H F` has the same
@@ -149,8 +140,7 @@ theorem eval_realExperiment_hashThenPRF [Fintype K₁] [Nonempty K₁] [Fintype 
     (H : K₁ → M → Y) (F : K₂ → Y → Z) (A : Adversary M Z) :
     ProbComp.eval (realExperiment (hashThenPRF H F) A) =
       ProbComp.eval (realExperiment F (hashReduction H A)) := by
-  simp only [eval_realExperiment, hashReduction, interp_norm, rhl_inline, ProbComp.eval_uniform,
-    ProbOracleComp.interpret_simulate, hashThenPRF]
+  simp only [realExperiment, hashReduction, rhl_inline, ProbComp.eval_uniform, hashThenPRF]
   relabel_uniform (Equiv.prodComm _ _)
 
 /-- Evaluating a run of `hashReduction H A` samples a uniform hash key and answers `A` with the
@@ -170,7 +160,8 @@ theorem advantage_idealExperiment_hashReduction_le [Fintype K₁] [Nonempty K₁
     (Game.advantage (ProbComp.eval (idealExperiment (hashReduction H A)))
         (ProbComp.eval (idealExperiment A)) : ℝ≥0∞) ≤
       ProbComp.eval (UHF.multiQueryExperiment H (idealQueries A)) true := by
-  simp only [rhl_inline, UHF.multiQueryExperiment, eval_idealQueries, ProbComp.eval_uniform]
+  simp only [rhl_inline, UHF.multiQueryExperiment, idealQueries, ProbOracleComp.eval_runState,
+    ProbComp.eval_memoize, ProbComp.eval_uniform]
   rhl_swap right k to_front
   rw [PMF.bind_apply, Game.advantage_comm, ← Game.closeTo_iff_coe_advantage_le,
     eval_idealExperiment_eq_runWith_memoize, eval_idealExperiment,
@@ -237,14 +228,14 @@ theorem eval_realExperiment_collisionDistinguisher [Fintype K₁] [Nonempty K₁
     ProbComp.eval (realExperiment (hashThenPRF H F) (collisionDistinguisher m₀ m₁)) =
       (PMF.uniformOfFintype (K₁ × K₂)).bind fun k =>
         PMF.pure (decide (F k.2 (H k.1 m₀) = F k.2 (H k.1 m₁))) := by
-  simp only [eval_realExperiment, collisionDistinguisher, interp_norm, rhl_inline, hashThenPRF]
+  simp only [realExperiment, collisionDistinguisher, rhl_inline, ProbComp.eval_uniform, hashThenPRF]
 
 /-- Output distribution of `collisionDistinguisher m₀ m₁` in the ideal PRF experiment. -/
 theorem eval_idealExperiment_collisionDistinguisher [Fintype M] [DecidableEq M] [Fintype Z]
     [Nonempty Z] [DecidableEq Z] (m₀ m₁ : M) :
     ProbComp.eval (idealExperiment (collisionDistinguisher (Z := Z) m₀ m₁)) =
       (PMF.uniformOfFintype (M → Z)).bind fun f => PMF.pure (decide (f m₀ = f m₁)) := by
-  simp only [eval_idealExperiment, collisionDistinguisher, interp_norm, rhl_inline]
+  simp only [idealExperiment, collisionDistinguisher, rhl_inline, ProbComp.eval_uniform]
 
 /-- If `m₀ ≠ m₁` collide under `H` with probability `δ` over the uniform hash key, the two-query
 distinguisher `collisionDistinguisher m₀ m₁` achieves advantage at least `δ - 1 / |Z|` against

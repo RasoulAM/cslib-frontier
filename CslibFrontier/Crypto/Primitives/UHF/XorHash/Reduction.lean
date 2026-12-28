@@ -322,10 +322,9 @@ theorem isOraclePPT_xorHashWordMultiQueryReduction {ℓ blockWidth width Q : ℕ
     have _ := isOraclePPTOn_xorHashWordQueriesPad
     realize_oracle_ppt [xorHashWordValid]
   refine hpad.congr fun n _ _ oracle state => ?_
-  simp only [xorHashWordMultiQueryReduction, xorHashMultiQueryReduction,
+  simp only [xorHashWordMultiQueryReduction, xorHashMultiQueryReduction, rhl_inline,
     ProbOracleComp.simulate_bind, ProbOracleComp.simulate_sample, ProbOracleComp.simulate_mapM,
-    ProbOracleComp.simulate_map, ProbOracleComp.simulate_pure, ProbOracleComp.runWith_sample_bind,
-    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+    ProbOracleComp.simulate_map, ProbOracleComp.simulate_pure, ProbOracleComp.runWith_sample_bind]
   refine congrArg ((ProbComp.eval (A (n, n))).bind ·) (funext fun gs => ?_)
   set ms := (gs.take (Q n)).filter (xorHashWordValid (ℓ n) (blockWidth n))
   have hms : ∀ m ∈ ms, xorHashWordValid (ℓ n) (blockWidth n) m = true :=
@@ -446,11 +445,9 @@ theorem run_xorHashWordCollisionReduction (ℓ blockWidth width : ℕ → ℕ)
   refine bind_congr fun guess => ?_
   by_cases hfirst : xorHashWordValid (ℓ n) (blockWidth n) guess.first = true
   · by_cases hsecond : xorHashWordValid (ℓ n) (blockWidth n) guess.second = true
-    · simp only [hfirst, hsecond, Bool.and_self, ↓reduceIte, pure_bind, run_xorHashQueries,
-        xorHashWordFromTable]
-      congr 1
-      rw [decide_eq_decide]
-      simp only [true_and]
+    · simp only [hfirst, hsecond, Bool.and_self, ↓reduceIte, rhl_inline, run_xorHashQueries,
+        xorHashWordFromTable, true_and]
+      refine congrArg pure (decide_eq_decide.mpr ?_)
       exact and_congr_left' ⟨fun hne heq => hne (congrArg (decodeXorHashWord _ _) heq),
         fun hne heq => hne (eq_of_decodeXorHashWord_eq hfirst hsecond heq)⟩
     · simp only [hfirst, hsecond, Bool.and_false, Bool.false_eq_true, ↓reduceIte,

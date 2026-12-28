@@ -14,6 +14,7 @@ import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.WeightedCoupling
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -240,11 +241,10 @@ private theorem mdPhase2Blocks_weighted {M H B : Type} [DecidableEq M]
       (Fintype.card H : ℝ≥0∞) ^ (st.table.length + mdIndiffPending iv pf st) := by
   induction suf generalizing pref h st with
   | nil =>
-    simp only [mdIndiffPhase2Blocks, StateT.run_pure, PMF.monad_pure_eq_pure,
-      weightedSupportSum_pure, ite_eq_left_iff.mpr fun h' => absurd hc h']
-    exact hg (h, st) (by simp [mdIndiffPhase2Blocks, StateT.run_pure]) hc
+    simp only [mdIndiffPhase2Blocks, rhl_inline, weightedSupportSum_pure, ite_eq_left hc]
+    exact hg (h, st) (by simp only [mdIndiffPhase2Blocks, rhl_inline, PMF.mem_support_pure_iff]) hc
   | cons b bs ih =>
-    simp only [mdIndiffPhase2Blocks, StateT.run_bind, PMF.monad_bind_eq_bind]
+    simp only [mdIndiffPhase2Blocks, rhl_inline]
     refine (weightedSupportSum_bind_le _ _
       (fun y : H × MDIndiffCoupledState M H B => mdIndiffConsistent iv pf f y.2 ∧ y.1 = f (h, b))
       (fun x : H × MDIndiffCoupledState M H B => mdIndiffConsistent iv pf f x.2)
@@ -284,16 +284,15 @@ private theorem mdPhase2All_weighted {M H B : Type} [DecidableEq M]
       (Fintype.card H : ℝ≥0∞) ^ (st.table.length + mdIndiffPending iv pf st) := by
   induction ms generalizing st with
   | nil =>
-    have hp0 : mdIndiffPending iv pf st = 0 := by
-      unfold mdIndiffPending
-      rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
-      intro p hp hnone
-      have hlu := (List.lookup_eq_some_iff_mem
-        (List.nodup_iff_pairwise_ne.mpr (List.pairwise_map.mpr hc.2.1.cacheF_nodup))).mpr hp
-      exact List.not_mem_nil (hpend p.1 (by simp [hlu]) hnone)
-    simp [mdIndiffPhase2All, StateT.run_pure, hc, hp0]
+    have hp0 : mdIndiffPending iv pf st = 0 :=
+      List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun p hp hnone =>
+        List.not_mem_nil (hpend p.1 (Option.isSome_iff_exists.mpr ⟨p.2,
+          (List.lookup_eq_some_iff_mem (List.nodup_iff_pairwise_ne.mpr
+            (List.pairwise_map.mpr hc.2.1.cacheF_nodup))).mpr hp⟩) hnone))
+    simp only [mdIndiffPhase2All, rhl_inline, weightedSupportSum_pure, hc, ↓reduceIte, hp0,
+      add_zero, le_refl]
   | cons m ms ih =>
-    simp only [mdIndiffPhase2All, StateT.run_bind, PMF.monad_bind_eq_bind]
+    simp only [mdIndiffPhase2All, rhl_inline]
     refine (weightedSupportSum_bind_le _ _
       (fun y : H × MDIndiffCoupledState M H B => mdIndiffConsistent iv pf f y.2)
       (fun x : Unit × MDIndiffCoupledState M H B => mdIndiffConsistent iv pf f x.2)

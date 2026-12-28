@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Data.Fin.Tuple.Basic
 
 /-!
@@ -185,16 +186,12 @@ private theorem realGame_pprfLeafTest {κ n : ℕ} (hn : 0 < n)
   have hval (k : BitString κ) :
       pprfLeafTest hn R (packPPRF (ggmPuncture G k xStar).copath (GGM.evalBits G k xStar)) =
         true := by
-    rw [pprfLeafTest, pprfLeafBlockPair_packPPRF]
-    have hc := ggmPuncture_copath_last G m k xStar
-    have he := evalBits_last G m k xStar
-    simp only [Nat.succ_sub_one] at hc he ⊢
-    rw [hc, he]
+    simp only [pprfLeafTest, pprfLeafBlockPair_packPPRF, Nat.succ_sub_one,
+      ggmPuncture_copath_last, evalBits_last]
     cases hx : xStar ⟨m, Nat.lt_succ_self m⟩
     · exact (hR _).2
     · exact (hR _).1
-  simp only [pprfRealDist, PMF.bind_map, Function.comp_def, hval]
-  exact PMF.bind_const _ _
+  simp only [pprfRealDist, rhl_inline, hval, PMF.bind_const]
 
 private theorem idealGame_pprfLeafTest_le {κ n c : ℕ} (hn : 0 < n)
     (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xStar : BitString n)
@@ -203,15 +200,13 @@ private theorem idealGame_pprfLeafTest_le {κ n c : ℕ} (hn : 0 < n)
     ((pprfIdealDist G xStar).bind fun p =>
       PMF.pure (pprfLeafTest hn R (packPPRF p.fst.copath p.snd))) true ≤
       (c : ℝ≥0∞) / 2 ^ κ := by
-  rw [pprfIdealDist, PMF.bind_bind]
+  simp only [pprfIdealDist, rhl_inline, pprfLeafTest, pprfLeafBlockPair_packPPRF]
   refine PMF.bind_apply_le_on_support _ fun k _ => ?_
-  simp only [PMF.bind_map, Function.comp_def, pprfLeafTest, pprfLeafBlockPair_packPPRF]
   have h := PMF.bind_pure_decide_apply_true (PMF.uniformOfFintype (BitString κ))
     fun y => R ((ggmPuncture G k xStar).copath ⟨n - 1, by omega⟩) y = true
   simp only [Bool.decide_eq_true] at h
-  rw [h]
-  refine (PMF.toOuterMeasure_uniformOfFintype_le_div (A := c) (B := 2 ^ κ) (by positivity)
-    ?_).trans_eq (by simp)
+  refine h.trans_le ((PMF.toOuterMeasure_uniformOfFintype_le_div (A := c) (B := 2 ^ κ)
+    (by positivity) ?_).trans_eq (by simp only [Nat.cast_pow, Nat.cast_ofNat]))
   rw [BitString.card, mul_comm]
   exact Nat.mul_le_mul_right _ (hcard _)
 

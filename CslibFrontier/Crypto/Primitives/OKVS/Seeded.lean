@@ -288,7 +288,7 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
   let vals' : Fin C × Fin n → R := fun p => vals p.1 p.2
   have hfib := congrArg (PMF.map some)
     (PMF.uniformOfFintype_map_shifted_section_restrict f sMat hsMat_ri Q' vals')
-  rw [PMF.map_bind, PMF.map_comp] at hfib
+  simp only [rhl_inline] at hfib
   let eu : ({p : Fin C × Fin n // p ∉ Q'} → R) ≃ (Fin C → {i : Fin n // i ∉ Q} → R) :=
     { toFun := fun u c i => u ⟨(c, i.val), fun h => i.property (Finset.mem_product.mp h).2⟩
       invFun := fun u p => u p.val.1 ⟨p.val.2, fun h =>
@@ -305,7 +305,9 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
         fun i => ((fun p => if hp : p ∈ Q' then vals' p else u ⟨p, hp⟩) - f r) (c, i) := by
       intro c
       funext i
-      by_cases hi : i ∈ Q <;> simp [hi, Q', vals', eu, f, decodeMatAddHom]
+      by_cases hi : i ∈ Q <;> simp only [hi, Q', vals', eu, f, decodeMatAddHom, ↓reduceDIte,
+        Finset.mem_product, Finset.mem_univ, true_and, Pi.sub_apply, Equiv.coe_fn_mk,
+        AddMonoidHom.coe_mk, ZeroHom.coe_mk]
     simp only [hcol, hs, Option.map_some, Option.get_some]
     exact congrArg (fun x => PMF.pure (some x)) (funext fun c => add_comm _ (r c))
   let eT : {T : Fin C → Fin m → R // ∀ p ∈ Q', f T p = vals' p} ≃
@@ -346,28 +348,17 @@ theorem cosetEncodeMat_joint_uniform (O : SeededLinearOKVS K R Seed n m) {C : �
       invFun := fun w i col => w col i - vals i col
       left_inv := fun pad => funext fun i => funext fun col => add_sub_cancel_left _ _
       right_inv := fun w => funext fun col => funext fun i => add_sub_cancel _ _ }
-  have hstep1 :
-      ((PMF.uniformOfFintype (Fin n → Fin C → R)).bind fun pad =>
-        (PMF.uniformOfFintype (Fin C → Fin m → R)).map fun r =>
-          (O.cosetEncodeMat seed keys (fun col i => vals i col + pad i col) r, pad)) =
-      ((PMF.uniformOfFintype (Fin C → Fin n → R)).bind fun w =>
-        (PMF.uniformOfFintype (Fin C → Fin m → R)).map fun r =>
-          sMat (w - f r) + r).map fun T =>
-        (some T, fun i col => f T col i - vals i col) := by
-    simp only [PMF.map_bind, PMF.map_comp]
-    relabel_uniform ePad with pad
-    refine congrArg (PMF.map · _) (funext fun r => ?_)
-    have hT : O.cosetEncodeMat seed keys (fun col i => vals i col + pad i col) r =
-        some (sMat (ePad pad - f r) + r) := by
-      simp only [cosetEncodeMat, hok, ↓reduceDIte, cosetEncode]
-      refine congrArg some (funext fun col => ?_)
-      change (Option.map (r col + ·) (O.detEncode seed keys (ePad pad col - f r col))).get _ =
-        s (ePad pad col - f r col) + r col
-      simp [hs, add_comm]
-    have hfT : f (sMat (ePad pad - f r) + r) = ePad pad := by rw [hf_add, hfs, sub_add_cancel]
-    simp only [Function.comp_def, hT, hfT]
-    exact Prod.ext rfl (ePad.left_inv pad).symm
-  rw [hstep1, PMF.uniformOfFintype_bind_shifted_add_uniform f sMat]
+  rw [← congrArg (PMF.map fun T => (some T, fun i col => f T col i - vals i col))
+    (PMF.uniformOfFintype_bind_shifted_add_uniform f sMat)]
+  simp only [rhl_inline]
+  relabel_uniform ePad with pad
+  refine congrArg (PMF.map · _) (funext fun r => ?_)
+  have hT : O.cosetEncodeMat seed keys (fun col i => vals i col + pad i col) r =
+      some (sMat (ePad pad - f r) + r) := by
+    simp only [cosetEncodeMat, cosetEncode, hs, Option.map_some, Option.get_some]
+    exact congrArg some (funext fun col => add_comm _ (s (ePad pad col - f r col)))
+  have hfT : f (sMat (ePad pad - f r) + r) = ePad pad := by rw [hf_add, hfs, sub_add_cancel]
+  exact Prod.ext hT ((ePad.left_inv pad).symm.trans (congrArg ePad.symm hfT.symm))
 
 /-- **Seeded obliviousness**: sampling `seed ← O.seedDist`, a uniform mask `r : Fin m → R`, and
 uniform values `vals : Fin n → R` makes `(seed, cosetEncode seed keys vals r)` statistically
@@ -389,8 +380,7 @@ theorem closeTo_cosetEncode_uniform (O : SeededLinearOKVS K R Seed n m)
       (PMF.uniformOfFintype_bind_shifted_add_uniform
         (fun r : Fin m → R => fun i : Fin n => (O.okvsOfSeed seed).decode r (keys i)) s)]
     rhl_swap left vals to_front
-    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, cosetEncode, hs, Option.map_some,
-      Pi.sub_def, add_comm]
+    simp only [rhl_inline, cosetEncode, hs, Option.map_some, Pi.sub_def, add_comm]
     exact CloseTo.refl _
 
 end CosetUniformity

@@ -452,12 +452,9 @@ private theorem eval_simGate {n N b d : ℕ}
   cases g with
   | switch _ _ _ =>
     cases b0
-    · simp only [Switch.simGate, simGateDet, ProbComp.eval_pure]
-      exact (PMF.map_const _ _).symm
-    · simp [Switch.simGate, simGateDet, ProbComp.eval_uniform]
-  | _ =>
-    simp only [Switch.simGate, simGateDet, ProbComp.eval_pure]
-    exact (PMF.map_const _ _).symm
+    · simp only [Switch.simGate, simGateDet, PMF.map, rhl_inline, PMF.bind_const]
+    · simp only [Switch.simGate, simGateDet, PMF.map, rhl_inline, ProbComp.eval_uniform]
+  | _ => simp only [Switch.simGate, simGateDet, PMF.map, rhl_inline, PMF.bind_const]
 
 private def simGatesDet {n N b d : ℕ}
     (H : (Fin (d + 1) → ZMod (2 ^ (b + 1))) → ℕ → (Fin (d + 1) → ZMod (2 ^ (b + 1))))
@@ -482,8 +479,7 @@ private theorem eval_simGates {n N b d : ℕ}
         (PMF.uniformOfFintype (Fin gs.length → Fin (d + 1) → ZMod (2 ^ (b + 1)))).map
           (fun seeds => simGatesDet H col i gs bs A seeds)
   | _, [], [], _, _ => by
-    simp only [Switch.simGates, simGatesDet, ProbComp.eval_pure]
-    exact (PMF.map_const _ _).symm
+    simp only [Switch.simGates, simGatesDet, PMF.map, rhl_inline, PMF.bind_const]
   | _, [], _ :: _, _, hbs => by simp at hbs
   | _, _ :: _, [], _, hbs => by simp at hbs
   | i, g :: gs, b0 :: bs, A, hbs => by

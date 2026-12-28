@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.Product
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -123,8 +124,7 @@ independent key `k ~ pK` and emitting `(c.encode k s, k)`. -/
 /-- The key marginal of `authMsgKeyPMF c pS pK` is `pK`. -/
 @[simp] theorem authMsgKeyPMF_map_snd (c : AuthCode S M K) (pS : PMF S) (pK : PMF K) :
     (authMsgKeyPMF c pS pK).map Prod.snd = pK := by
-  simp only [authMsgKeyPMF, PMF.map_bind, PMF.map_comp, Function.comp_def, PMF.bind_const]
-  exact PMF.map_id pK
+  simpa only [authMsgKeyPMF, rhl_inline, PMF.bind_const, Function.id_def] using PMF.map_id pK
 
 /-- Pointwise real probability mass of `(m, k)` under `authMsgKeyPMF c pS pK`. -/
 theorem authMsgKeyPMF_apply_toReal [Fintype S] [DecidableEq M]
@@ -630,12 +630,10 @@ theorem entropies_of_isPairwiseIndependentHash [Finite S] [Fintype T]
   set pK := PMF.uniformOfFintype K
   set ρ := authMsgKeyPMF c.toAuthCode pS pK
   have hHK : PMF.entropy pK = 2 * Real.logb 2 (Fintype.card T) := by
-    rw [PMF.entropy_uniform, hcard, Nat.cast_pow, Real.logb_pow]
-    ring
+    rw [PMF.entropy_uniform, hcard, Nat.cast_pow, Real.logb_pow, Nat.cast_ofNat]
   have hρ_eq : ρ = (pS.bind fun s => pK.map (s, ·)).map
       (fun p : S × K => ((p.1, c.tag p.2 p.1), p.2)) := by
-    simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, PMF.map_bind, PMF.map_comp,
-      Function.comp_def]
+    simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, rhl_inline]
   have hinj : Function.Injective (fun p : S × K => ((p.1, c.tag p.2 p.1), p.2)) := by
     rintro ⟨s₁, k₁⟩ ⟨s₂, k₂⟩ h
     obtain ⟨h1, rfl⟩ := Prod.mk.inj h
@@ -644,12 +642,11 @@ theorem entropies_of_isPairwiseIndependentHash [Finite S] [Fintype T]
     rw [hρ_eq, PMF.entropy_map_of_injective _ hinj, PMF.entropy_prod]
   have hM_eq : ρ.map Prod.fst = pS.bind fun s => (PMF.uniformOfFintype T).map (s, ·) := by
     ext ⟨s, t⟩
-    rw [PMF.bind_map_prodMk_apply, PMF.uniformOfFintype_apply,
-      show ρ.map Prod.fst = pS.bind fun s' => pK.map fun k => (s', c.tag k s') by
-        simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, PMF.map_bind, PMF.map_comp,
-          Function.comp_def]]
+    simp only [ρ, authMsgKeyPMF, CartesianAuthCode.toAuthCode, rhl_inline,
+      PMF.bind_map_prodMk_apply, PMF.uniformOfFintype_apply]
     rw [PMF.bind_apply, tsum_eq_single s fun s' hs' => by
-      simp [PMF.map_apply, Prod.mk.injEq, Ne.symm hs']]
+      simp only [PMF.map_apply, Prod.mk.injEq, hs'.symm, false_and, ↓reduceIte, tsum_zero,
+        mul_zero]]
     congr 1
     rw [PMF.map_apply, ← impProb_of_isPairwiseIndependentHash c hh s t, impProb,
       PMF.toOuterMeasure_apply]

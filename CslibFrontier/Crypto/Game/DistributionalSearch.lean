@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game.Inversion
 public import CslibFrontier.Probability.Distributional.Search
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Inversion and prediction as distributional search
@@ -65,22 +66,17 @@ inversion experiment's success test, including for noninjective functions. -/
     (sample : PMF α) (f : α → β) (inverter : β → PMF α) :
     (inversionSearchProblem sample f).experiment inverter =
       inversionExperiment sample f inverter := by
-  classical
-  rw [DistributionalSearchProblem.experiment, inversionExperiment_eq_bind_map]
-  refine congrArg (PMF.bind sample) (funext fun x => ?_)
-  refine congrArg ((inverter (f x)).map ·) (funext fun answer => ?_)
-  exact Bool.eq_iff_iff.mpr (decide_eq_true_iff.trans beq_iff_eq.symm)
+  simp only [DistributionalSearchProblem.experiment, inversionExperiment, rhl_inline, PMF.map,
+    @beq_eq_decide β _ _ (Classical.decEq β)]
+  rfl
 
 /-- Distributional search reproduces the existing hidden-bit prediction experiment. -/
 @[simp] theorem experiment_predictionSearchProblem
     (sample : PMF α) (f : α → β) (h : α → Bool) (predictor : β → PMF Bool) :
     (predictionSearchProblem sample f h).experiment predictor =
       predictionExperiment sample f h predictor := by
-  classical
-  simp only [DistributionalSearchProblem.experiment, predictionExperiment,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.map, Function.comp_def]
-  refine congrArg (PMF.bind sample) (funext fun x => ?_)
-  refine congrArg (PMF.bind (predictor (f x))) (funext fun answer => congrArg PMF.pure ?_)
-  exact Bool.eq_iff_iff.mpr (decide_eq_true_iff.trans beq_iff_eq.symm)
+  simp only [DistributionalSearchProblem.experiment, predictionExperiment, rhl_inline, PMF.map,
+    @beq_eq_decide Bool _ _ (Classical.decEq Bool)]
+  rfl
 
 end Cslib.Crypto
