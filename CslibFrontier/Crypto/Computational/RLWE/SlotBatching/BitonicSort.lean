@@ -502,30 +502,6 @@ private theorem batchEquiv_wantMin_select_row {m t d e : ℕ} [Fact t.Prime] (hm
     map_slotMaskPoly, hlt, RingEquiv.apply_symm_apply]
   cases wantMinBit m d e asc col.val <;> split_ifs <;> simp [uP]
 
-private theorem eval_ltPoly_eq_ite {t : ℕ} [Fact t.Prime] (ht2 : t ≠ 2) (x : ZMod t) :
-    (ltPoly t).eval x = if x ≠ 0 ∧ x.val ≤ (t - 1) / 2 then 1 else 0 := by
-  by_cases hle : x.val ≤ (t - 1) / 2
-  · have h := eval_ltPoly_sub_eq_ite (a := (0 : ZMod t)) (b := x) (by simp) hle
-    rw [sub_zero, ZMod.val_zero] at h
-    by_cases h0 : x = 0
-    · simpa only [h0, ZMod.val_zero, lt_self_iff_false, ne_eq, not_true_eq_false, false_and,
-        ↓reduceIte] using h
-    · have hpos : 0 < x.val := Nat.pos_of_ne_zero fun hv =>
-        h0 (ZMod.val_injective t (by simpa using hv))
-      simpa only [h0, hle, hpos, ne_eq, not_false_eq_true, and_self, ↓reduceIte] using h
-  · have ⟨rk, hrk⟩ : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
-    have h0 : x ≠ 0 := fun hx => hle (by simp [hx])
-    have he := eval_eqPoly_sub x 0
-    simp only [sub_zero, eqPoly, Polynomial.eval_sub, Polynomial.eval_one, Polynomial.eval_pow,
-      Polynomial.eval_X, h0, ↓reduceIte] at he
-    have hpow : x ^ (t - 1) = 1 := (sub_eq_zero.mp he).symm
-    have hge : (t + 1) / 2 ≤ x.val := by
-      have := (Fact.out : t.Prime).two_le
-      omega
-    simp only [ltPoly, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_add,
-      Polynomial.eval_pow, Polynomial.eval_X, eval_signPoly_neg ht2 hge, hpow,
-      neg_add_cancel, mul_zero, hle, and_false, ↓reduceIte]
-
 private theorem batchEquiv_wantMin_select_row_perm {m t d e : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (he : e < m - 1) (hd : e < d)
     (asc : Bool) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2) :
@@ -557,7 +533,7 @@ private theorem batchEquiv_wantMin_select_row_perm {m t d e : ℕ} [Fact t.Prime
       map_aeval_zmod ((Pi.evalRingHom _ col).comp ((Pi.evalRingHom _ row).comp
         (batchEquiv hm ζ hprim).toRingHom)) _ _,
       map_sub, Pi.sub_apply, Pi.sub_apply, RingEquiv.apply_symm_apply, RingEquiv.apply_symm_apply,
-      eval_ltPoly_eq_ite ht2]
+      eval_ltPoly_eq_ite]
     simp only [rawLt, decide_eq_true_eq]
   have hlhs : batchEquiv hm ζ hprim ((batchEquiv hm ζ hprim).symm u + selM *
         ((batchEquiv hm ζ hprim).symm uP - (batchEquiv hm ζ hprim).symm u)) row col =
@@ -672,7 +648,9 @@ private theorem slotBitonicStageBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
       exact batchEquiv_wantMin_select_row hm ζ hprim he hd asc u row hr col,
     fun row => by
       obtain ⟨flag, hfl⟩ := batchEquiv_wantMin_select_row_perm hm ζ hprim he hd asc u row
-      exact ⟨flag, fun col => by rw [hmOut, hsel]; exact hfl col⟩⟩
+      refine ⟨flag, fun col => ?_⟩
+      rw [hmOut, hsel]
+      exact hfl col⟩
 
 private theorem slotBitonicStageBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B_s B : ℕ) (asc : Bool)

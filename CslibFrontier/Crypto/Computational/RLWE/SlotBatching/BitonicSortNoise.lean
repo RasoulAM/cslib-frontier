@@ -1090,7 +1090,7 @@ private example :
       (m := 2) (t := 17) (q := q) (b := 1) (ℓ := 513) (B_ksk := 5) (B_in := 5) (by decide) 9 hprim
       (fun _ => by rwa [mul_one]) (PMF.uniformOfFintype _) bitonicCoinLaw bitonicCoinLaw u true 1
       Negacyclic.abs_one_coeffs_le
-      ⟨⟨0, by decide⟩, ⟨0, by decide⟩, by
+      ⟨⟨1, by decide⟩, ⟨0, by decide⟩, by
         simp only [map_one, Pi.one_apply, mul_one, hqmod]
         decide⟩
       hdec htail (fun _ => htail)⟩
