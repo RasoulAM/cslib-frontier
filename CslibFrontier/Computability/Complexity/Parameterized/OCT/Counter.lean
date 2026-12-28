@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Logics.Propositional.CNF
+import CslibFrontier.Logics.Propositional.CNF.Eval
 
 /-!
 # A linear width-three encoding of a Boolean budget
@@ -23,10 +24,14 @@ of inputs. Thus the next column has at most half as many inputs, rounded up.
   to the auxiliary variables. Repeated occurrences count separately.
 * `Cslib.Complexity.OCT.Counter.width_formula` and
   `Cslib.Complexity.OCT.Counter.length_formula` bound clause width and formula length.
+* `Cslib.Complexity.OCT.Counter.emit_formula` identifies the stream of numerically named
+  clauses with the relabeled budget formula, including clause order and repeated literals.
 
 ## References
 
-Adapted from SiliconRaven's [OCT/Counter.lean][original].
+Adapted from SiliconRaven's [OCT/Counter.lean][original] and [OCT/TapeEmit.lean][emitter].
+
+[emitter]: https://github.com/SiliconRaven/odd-cycle-transversal/blob/8be4150a4016b828457e43c7ce3eda03986eff50/OCT/TapeEmit.lean
 
 [original]: https://github.com/SiliconRaven/odd-cycle-transversal/blob/8be4150a4016b828457e43c7ce3eda03986eff50/OCT/Counter.lean
 -/
@@ -131,7 +136,7 @@ private theorem splice_correct {d n m : Nat} {t : Task α} {q : Task (Wire α d)
       exact ⟨t, by rw [hb, ht]; exact ⟨h₁, hc⟩⟩
 
 /-- Four clauses, one for each pair of input values, enforce the output of a binary gate. -/
-private def gate (x y z : α) (op : Bool → Bool → Bool) : CNF α :=
+@[expose] def gate (x y z : α) (op : Bool → Bool → Bool) : CNF α :=
   [[(x, true), (y, true), (z, op false false)],
    [(x, true), (y, false), (z, op false true)],
    [(x, false), (y, true), (z, op true false)],
@@ -316,5 +321,139 @@ theorem sat_formula (xs : List α) (k : Nat) (a : α → Bool) :
 private example : ¬ ∃ b, CNF.eval (Sum.elim id b) (formula [true, true] 1) = true := by
   rw [sat_formula]
   decide
+
+/-- State of the numerical budget compiler. A pending low bit indicates that a column
+is being processed. With no pending bit a new comparison starts on the remaining inputs. -/
+structure Cursor where
+  /-- Remaining inputs of the current comparison or column. -/
+  xs : List ℕ
+  /-- Carries accumulated for the next column. -/
+  ys : List ℕ
+  /-- Wire of the pending low bit, if present. -/
+  low : Option ℕ
+  /-- Remaining comparison budget. -/
+  k : ℕ
+  /-- First wire number available to the next gadget. -/
+  next : ℕ
+
+/-- Advance one compiler step and emit its clauses in gate order. An empty comparison
+continues to emit no clauses. The first new wire is numbered from the cursor. -/
+@[expose] def Cursor.tick (s : Cursor) : Cursor × CNF ℕ :=
+  let x := s.xs.headD 0
+  let y := s.xs.tail.headD 0
+  let r := s.low.getD 0
+  let o := s.next
+  if s.low.isSome then
+    if s.xs.isEmpty then (⟨s.ys, [], none, s.k, o⟩, [])
+    else if s.xs.tail.isEmpty then
+      (⟨o :: s.ys, [], none, s.k, o + 1⟩, gate x r o Bool.and)
+    else
+      (⟨s.xs.tail.tail, (o + 4) :: s.ys, some (o + 3), s.k, o + 5⟩,
+        gate x y o Bool.xor ++ gate x y (o + 1) Bool.and ++
+        gate o r (o + 2) Bool.and ++ gate o r (o + 3) Bool.xor ++
+        gate (o + 1) (o + 2) (o + 4) Bool.or)
+  else
+    if s.xs.isEmpty then (s, [])
+    else if s.xs.tail.isEmpty then
+      (⟨[], [], none, 0, o⟩, if s.k = 0 then [[(x, false)]] else [])
+    else
+      (⟨s.xs, [], some o, s.k / 2, o + 1⟩, [[(o, decide (s.k % 2 = 0))]])
+
+/-- Concatenate the clauses emitted in the first twenty steps per input occurrence. -/
+@[expose] def emit (xs : List ℕ) (k o : ℕ) : CNF ℕ :=
+  chunks (20 * xs.length) ⟨xs, [], none, k, o⟩
+where
+  /-- Clauses emitted from an arbitrary intermediate cursor in a bounded prefix. -/
+  chunks (i : ℕ) (s : Cursor) : CNF ℕ :=
+    (List.range i).flatMap fun j => (((fun r : Cursor => r.tick.1)^[j] s).tick).2
+
+private theorem stream_succ (i : ℕ) (s : Cursor) :
+    emit.chunks (i + 1) s = s.tick.2 ++ emit.chunks i s.tick.1 := by
+  simp only [emit.chunks, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map,
+    Function.iterate_succ_apply, Function.iterate_zero_apply]
+
+private theorem stream_empty (i k o : ℕ) : emit.chunks i ⟨[], [], none, k, o⟩ = [] := by
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    rw [stream_succ]
+    exact ih
+
+private def wireName {n : ℕ} (a : α → ℕ) (o : ℕ) : Wire α n → ℕ :=
+  Sum.elim a (fun j => o + j.val)
+
+private theorem relabel_splice {d n m : ℕ} (h : d + n = m)
+    (a : α → ℕ) (o : ℕ) (F : CNF (Wire α d)) (G : CNF (Wire (Wire α d) n)) :
+    CNF.relabel (wireName a o) (splice h F G) =
+      CNF.relabel (wireName a o) F ++ CNF.relabel (wireName (wireName a o) (o + d)) G := by
+  subst m
+  unfold splice
+  change List.map _ (_ ++ _) = _
+  rw [List.map_append]
+  apply congrArg₂ (· ++ ·)
+  · refine (CNF.relabel_comp F _ _).trans ?_
+    apply congrArg (fun f => CNF.relabel f F)
+    funext i
+    cases i <;> rfl
+  · refine (CNF.relabel_comp G _ _).trans ?_
+    apply congrArg (fun f => CNF.relabel f G)
+    funext i
+    rcases i with (_ | _) | j
+    · rfl
+    · rfl
+    · simp [wireName, Nat.add_assoc]
+
+private def Task.cursor (a : α → ℕ) (o : ℕ) : Task α → Cursor
+  | .start xs k => ⟨xs.map a, [], none, k, o⟩
+  | .column xs ys r k => ⟨xs.map a, ys.map a, some (a r), k, o⟩
+
+private theorem stream_compile (i : ℕ) (a : α → ℕ) (o : ℕ) (t : Task α)
+    (n : ℕ) (hn : t.reserve ≤ n) (hi : t.reserve ≤ i) :
+    emit.chunks i (t.cursor a o) = CNF.relabel (wireName a o) (compile t n hn) := by
+  induction i generalizing α a o t n with
+  | zero =>
+    cases t with
+    | column => simp [Task.reserve] at hi
+    | start xs k =>
+      cases xs with
+      | nil =>
+        rw [compile]
+        rfl
+      | cons => simp [Task.reserve] at hi
+  | succ i ih =>
+    rcases t with ⟨xs, k⟩ | ⟨xs, ys, r, k⟩
+    · rcases xs with _ | ⟨x, _ | ⟨y, xs⟩⟩
+      · rw [compile]
+        exact stream_empty _ _ _
+      · cases k <;> rw [compile, stream_succ] <;>
+          simp [Task.cursor, Cursor.tick, stream_empty, CNF.relabel, Clause.relabel, wireName]
+      · rw [compile, relabel_splice, ← ih, stream_succ]
+        · simp only [Task.cursor, List.map_cons, List.map_map, Function.comp_def]
+          rfl
+        · simp [Task.reserve] at hi ⊢
+          omega
+    · rcases xs with _ | ⟨x, _ | ⟨y, xs⟩⟩
+      · rw [compile, ← ih, stream_succ]
+        · rfl
+        · simp [Task.reserve] at hi ⊢
+          omega
+      · rw [compile, relabel_splice, ← ih, stream_succ]
+        · simp only [Task.cursor, List.map_cons, List.map_map, Function.comp_def]
+          rfl
+        · simp [Task.reserve] at hi ⊢
+          omega
+      · rw [compile, relabel_splice, ← ih, stream_succ]
+        · simp only [Task.cursor, List.map_cons, List.map_map, Function.comp_def]
+          rfl
+        · simp [Task.reserve] at hi ⊢
+          omega
+
+/-- The bounded numerical emitter produces the budget clauses in order, starting auxiliary
+wire numbers at the chosen offset. The list identity needs no disjointness or injectivity. -/
+theorem emit_formula (xs : List α) (k o : ℕ) (a : α → ℕ) :
+    emit (xs.map a) k o = CNF.relabel (Sum.elim a (fun j => o + j.val)) (formula xs k) := by
+  unfold emit
+  rw [List.length_map]
+  exact stream_compile _ a o (.start xs k) _ (Nat.le_refl _) (Nat.le_refl _)
 
 end Cslib.Complexity.OCT.Counter
