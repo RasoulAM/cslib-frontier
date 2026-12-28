@@ -88,17 +88,6 @@ def IntState.toRat (p : ℕ) (s : IntState ι) : RatState ι where
   shape := of fun i j => (s.shape i j : ℚ) / 2 ^ p
   center := fun i => (s.center i : ℚ) / 2 ^ p
 
-/-- The new shape entry in fixed point in dimension `n`, from the old entry `s`, `v i`, `v j` and
-`σ`: `⌊(2n² + 3)((n + 1) σ s - 2 v i v j) / (2n²(n + 1) σ)⌋`. -/
-def newEntry (n σ vi vj s : ℤ) : ℤ :=
-  (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) / (2 * n ^ 2 * (n + 1) * σ)
-
-/-- The new center coordinate in fixed point in dimension `n`, from the old coordinate `x`, `v i`,
-`σ` and `twoP = 2ᵖ`: `x ∓ Nat.sqrt ⌊2ᵖ v i² / ((n + 1)² σ)⌋`, with `+` when `v i < 0`. -/
-def newCenter (twoP n σ x vi : ℤ) : ℤ :=
-  let t : ℤ := Nat.sqrt (twoP * vi ^ 2 / ((n + 1) ^ 2 * σ)).toNat
-  if vi < 0 then x + t else x - t
-
 /-- One step in fixed point, with `v = S a` and `σ = aᵀ S a`:
 `S' i j = ⌊(2n² + 3)((n + 1) σ S i j - 2 v i v j) / (2n²(n + 1) σ)⌋` and
 `X' i = X i ∓ Nat.sqrt ⌊2ᵖ v i² / ((n + 1)² σ)⌋`. -/
@@ -110,14 +99,6 @@ def intStep (p : ℕ) (s : IntState ι) (a : ι → ℤ) : IntState ι :=
     center := fun i => newCenter (2 ^ p) n σ (s.center i) (v i) }
 
 omit [DecidableEq ι] in
-private theorem toRat_mulVec (p : ℕ) (s : IntState ι) (a : ι → ℤ) :
-    (s.toRat p).shape *ᵥ (fun i => (a i : ℚ)) = fun i => ((s.shape *ᵥ a) i : ℚ) / 2 ^ p := by
-  ext i
-  simp only [IntState.toRat, mulVec, dotProduct, of_apply, Int.cast_sum, Int.cast_mul,
-    Finset.sum_div]
-  exact Finset.sum_congr rfl fun j _ => by ring
-
-omit [DecidableEq ι] in
 /-- **The fixed-point step is the rational step.** -/
 theorem toRat_intStep (p : ℕ) {s : IntState ι} {a : ι → ℤ}
     (hσ : 0 < a ⬝ᵥ (s.shape *ᵥ a)) :
@@ -126,54 +107,17 @@ theorem toRat_intStep (p : ℕ) {s : IntState ι} {a : ι → ℤ}
     by_contra h
     rw [not_nonempty_iff] at h
     simp at hσ)⟩
-  have hv := toRat_mulVec p s a
-  have hσQ : (fun i => (a i : ℚ)) ⬝ᵥ (fun i => ((s.shape *ᵥ a) i : ℚ) / 2 ^ p) =
-      ((a ⬝ᵥ (s.shape *ᵥ a) : ℤ) : ℚ) / 2 ^ p := by
-    simp only [dotProduct, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
-  simp only [IntState.toRat] at hv
-  simp only [step, IntState.toRat, intStep, newEntry, newCenter, RatState.mk.injEq]
-  unfold shapeQ centerQ
-  simp only [hv, hσQ]
-  generalize s.shape *ᵥ a = v at hσ ⊢
-  generalize a ⬝ᵥ v = σ at hσ ⊢
-  generalize Fintype.card ι = N at hn0 ⊢
-  have hσR : (0 : ℚ) < σ := by exact_mod_cast hσ
-  have hNR : (0 : ℚ) < N := by exact_mod_cast hn0
-  have h2 : (0 : ℚ) < 2 ^ p := by positivity
-  have hD : (0 : ℤ) < 2 * (N : ℤ) ^ 2 * ((N : ℤ) + 1) * σ := by positivity
+  have hv := mulVec_div_two_pow p s.shape a
+  have hσQ := dotProduct_div_two_pow p a (s.shape *ᵥ a)
+  simp only [step, IntState.toRat, intStep, shapeQ, RatState.mk.injEq, hv, hσQ]
   constructor
   · ext i j
-    simp only [of_apply, map_apply, Rat.roundDown]
-    rw [← Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ hD.le]
-    congr 2
-    simp only [Matrix.smul_apply, Matrix.sub_apply, vecMulVec_apply, of_apply, smul_eq_mul]
-    push_cast
-    field_simp
+    simp only [of_apply, map_apply, Matrix.smul_apply, Matrix.sub_apply, vecMulVec_apply,
+      smul_eq_mul]
+    exact newEntry_div_two_pow p hn0 hσ ((s.shape *ᵥ a) i) ((s.shape *ᵥ a) j) (s.shape i j)
   · ext i
-    have hu : ((v i : ℚ) / 2 ^ p / ((N : ℚ) + 1) < 0) ↔ v i < 0 := by
-      rw [div_div, div_neg_iff]
-      constructor
-      · rintro (⟨-, h⟩ | ⟨h, -⟩)
-        · exact absurd h (not_lt.2 (by positivity))
-        · exact_mod_cast h
-      · intro h
-        exact Or.inr ⟨by exact_mod_cast h, by positivity⟩
-    have hfl : ⌊((v i : ℚ) / 2 ^ p / ((N : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p)⌋₊ =
-        (2 ^ p * v i ^ 2 / (((N : ℤ) + 1) ^ 2 * σ)).toNat := by
-      have hq : ((v i : ℚ) / 2 ^ p / ((N : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p) =
-          ((2 ^ p * v i ^ 2 : ℤ) : ℚ) / ((((N : ℤ) + 1) ^ 2 * σ : ℤ) : ℚ) := by
-        rw [show (4 : ℚ) ^ p = 2 ^ p * 2 ^ p by rw [← mul_pow, show (2 : ℚ) * 2 = 4 by norm_num]]
-        push_cast
-        field_simp
-      rw [hq, ← Int.floor_toNat, Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ (by positivity)]
-    rw [hfl]
-    by_cases h : v i < 0
-    · simp only [h, hu.2 h, ite_true]
-      push_cast
-      ring
-    · simp only [h, mt hu.1 h, ite_false]
-      push_cast
-      ring
+    simp only [centerQ, hv, hσQ]
+    exact newCenter_div_two_pow p (Fintype.card ι) hσ (s.center i) ((s.shape *ᵥ a) i)
 
 /-! ### The run in fixed point -/
 
@@ -228,6 +172,58 @@ def intSearchFrom (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ
     (intViolated p A β E c).isNone ||
       intSearchFrom p A β E N (StoredState.ofIntState (intStep p s.toIntState (intCut p A β E c)))
 
+private def intSearchFromImpl (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ) (E : ℕ)
+    (N : ℕ) (s : StoredState ℤ k) : Bool :=
+  let twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+  let rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+  let bNum : Vector ℤ m := Vector.ofFn fun i => β i * twoP
+  let bDen : Vector ℤ m := Vector.replicate m (E : ℤ)
+  gridSearch p N rowsA bNum bDen s.shape s.center
+    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
+
+private theorem intSearchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ)
+    (E N : ℕ) (s : StoredState ℤ k) :
+    intSearchFromImpl p A β E N s = intSearchFrom p A β E N s := by
+  let twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+  have h2p : twoP = (2 : ℤ) ^ p := by
+    simp only [twoP, Nat.shiftLeft_eq]; push_cast; ring
+  let rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+  let bNum : Vector ℤ m := Vector.ofFn fun i => β i * twoP
+  let bDen : Vector ℤ m := Vector.replicate m (E : ℤ)
+  let stepState : Vector (Vector ℤ k) k → Vector ℤ k → Fin m →
+      Vector (Vector ℤ k) k × Vector ℤ k := fun S' X' idx =>
+    let st := StoredState.ofIntState (intStep p (StoredState.mk S' X').toIntState (A idx))
+    (st.shape, st.center)
+  have hviol : ∀ (S' : Vector (Vector ℤ k) k) (X' : Vector ℤ k),
+      ((List.finRange m).find? fun idx =>
+        decide (bNum[idx] < bDen[idx] * ∑ j : Fin k, rowsA[idx][j] * X'[j])) =
+      intViolated p A β E (StoredState.mk S' X').toIntState.center := by
+    intro S' X'
+    simp only [intViolated, bNum, bDen, rowsA, StoredState.toIntState, Fin.getElem_fin,
+      Vector.getElem_ofFn, Vector.getElem_replicate, Fin.eta, h2p]
+    congr 1
+  unfold intSearchFromImpl
+  exact gridSearch_eq p N rowsA bNum bDen s.shape s.center
+    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
+    stepState
+    (fun _ _ => rfl)
+    (fun rem S' X' => by
+      rw [intSearchFrom]
+      dsimp only
+      rw [hviol S' X']
+      cases hv : intViolated p A β E (StoredState.mk S' X').toIntState.center with
+      | none => simp
+      | some idx => simp [intCut, hv, stepState])
+    (fun S' X' idx _ => by
+      simp only [stepState, gridStep, StoredState.ofIntState, StoredState.toIntState, intStep,
+        mulVec, dotProduct, of_apply, Fintype.card_fin, rowsA, Fin.getElem_fin,
+        Vector.getElem_ofFn])
+
+@[local csimp]
+private theorem intSearchFrom_eq_intSearchFromImpl : @intSearchFrom = @intSearchFromImpl := by
+  funext m k p A β E N s
+  exact (intSearchFromImpl_eq p A β E N s).symm
+
 /-- Whether one of the first `N` centers of the run in fixed point solves the system. -/
 def intSearch (p N : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ) (E R : ℕ) : Bool :=
   intSearchFrom p A β E N (StoredState.ofIntState (intIterate p A β E R 0))
@@ -268,20 +264,7 @@ theorem intViolated_eq (hE : 0 < E) (X : Fin k → ℤ) :
   unfold intViolated violated
   congr 1
   funext i
-  have hE' : (0 : ℚ) < E := by exact_mod_cast hE
-  have h2 : (0 : ℚ) < 2 ^ p := by positivity
-  have hs : ∑ j, (A i j : ℚ) * ((X j : ℚ) / 2 ^ p) = ((∑ j, A i j * X j : ℤ) : ℚ) / 2 ^ p := by
-    push_cast
-    rw [Finset.sum_div]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  simp only [hs]
-  refine decide_eq_decide.2 ?_
-  rw [div_lt_div_iff₀ hE' h2, mul_comm _ (E : ℚ)]
-  constructor
-  · intro h
-    exact_mod_cast h
-  · intro h
-    exact_mod_cast h
+  exact decide_eq_decide.2 (scaled_lt_iff_div_lt_sum p hE (A i) X)
 
 /-- The fixed-point cut is the rational cut at the center `X / 2ᵖ`. -/
 theorem intCut_eq (hE : 0 < E) (X : Fin k → ℤ) :
@@ -343,16 +326,12 @@ theorem toRat_intIterate (hE : 0 < E) (hn : 2 ≤ Fintype.card (Fin k)) {N : ℕ
     have hcutEq := intCut_eq_of_toRat (A := A) (β := β) hE hs
     have hpos := dotProduct_mulVec_pos (hrun.posDef hn (by exact_mod_cast hR') hδR' le_rfl)
       (hcut l (by omega))
-    rw [← hcutEq, ← hs, toRat_mulVec] at hpos
+    rw [← hcutEq, ← hs] at hpos
+    simp only [IntState.toRat, mulVec_div_two_pow, dotProduct_div_two_pow] at hpos
     have hσ : 0 < intCut p A β E (intIterate p A β E R l).center ⬝ᵥ
         ((intIterate p A β E R l).shape *ᵥ intCut p A β E (intIterate p A β E R l).center) := by
       have h2 : (0 : ℚ) < 2 ^ p := by positivity
-      have : (0 : ℚ) < ((intCut p A β E (intIterate p A β E R l).center ⬝ᵥ
-          ((intIterate p A β E R l).shape *ᵥ intCut p A β E (intIterate p A β E R l).center) : ℤ) :
-            ℚ) / 2 ^ p := by
-        refine hpos.trans_eq ?_
-        simp only [dotProduct, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
-      exact_mod_cast (div_pos_iff_of_pos_right h2).1 this
+      exact_mod_cast (div_pos_iff_of_pos_right h2).1 hpos
     simp only [intIterate, iterate]
     rw [toRat_intStep p hσ, hcutEq, hs]
 
