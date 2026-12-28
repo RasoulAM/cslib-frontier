@@ -14,8 +14,11 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
+import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -109,6 +112,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.ValidEvalKeys`, `Cslib.Crypto.RLWE.BFV.ValidTag`,
   `Cslib.Crypto.RLWE.BFV.ValidPair`, `Cslib.Crypto.RLWE.BFV.ValidState`: evaluation-key, tag-only,
   ciphertext-message pair, and `IND-CPA^D` state invariants.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapMarginOk`: computable integer modulus-switching margin
+  predicate shared by bootstrapped BFV `IND-CPA^D` schemes.
 * `Cslib.Crypto.RLWE.BFV.bfvUnguardedScheme`, `Cslib.Crypto.RLWE.BFV.bfvAddWrapAttackAdv`:
   unguarded BFV scheme (without the budget gate) and concrete `1`-decryption-query attack
   adversary.
@@ -121,13 +126,22 @@ No `CslibFrontierResults/` entry is claimed.
   monotonicity of `bfvBudgetOk`, preservation of `ValidTag` and `ValidPair` across fresh encryption
   and homomorphic evaluation, and exact decryption correctness.
 * `Cslib.Crypto.RLWE.BFV.bfvLeveled_indCPADSmudgingContract`,
+  `Cslib.Crypto.RLWE.BFV.bfvExt_indCPADSmudgingContract`,
   `Cslib.Crypto.RLWE.BFV.bfvLeveled_tagContract`: zero-slack (`δ = 0`)
-  `INDCPADSmudgingContract`s for `bfvLeveledScheme` in the active and degenerate/out-of-budget
-  regimes.
+  `INDCPADSmudgingContract`s for `bfvLeveledScheme` and shared extension-scheme constructor in the
+  active and degenerate/out-of-budget regimes.
 * `Cslib.Crypto.RLWE.BFV.indCPADRealGame_bfvLeveled_eq_indCPAGame`,
   `Cslib.Crypto.RLWE.BFV.indCPADAdvantage_bfvLeveled_eq_indCPAAdvantage`,
   `Cslib.Crypto.RLWE.BFV.indCPADGuessGame_bfvLeveled_eq_indCPAGuessGame`: exact zero-slack
   equivalence between real `IND-CPA^D` and passive `IND-CPA` for arbitrary adversaries.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapMarginOk_of_le`,
+  `Cslib.Crypto.RLWE.BFV.hmargin_of_bfvBootstrapMarginOk`,
+  `Cslib.Crypto.RLWE.BFV.forall₂_entries`,
+  `Cslib.Crypto.RLWE.BFV.validTag_eval_unaryRefresh`,
+  `Cslib.Crypto.RLWE.BFV.validPair_eval_unaryRefresh`: shared bootstrapping margin and
+  unary-refresh `ValidTag` / `ValidPair` helpers reused by
+  `CslibFrontier/Crypto/Computational/RLWE/BFV/BootstrapINDCPAD.lean` and
+  `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrapINDCPAD.lean`.
 * `Cslib.Crypto.RLWE.BFV.decQueryBounded_bfvAddWrapAttackAdv`,
   `Cslib.Crypto.RLWE.BFV.indCPADAdvantage_bfvUnguarded_eq_one`: `1`-decryption-query bound and
   exact `indCPADAdvantage = 1` attack on `bfvUnguardedScheme`.
@@ -536,9 +550,62 @@ theorem validTag_eval {d t q m : ℕ} (P : LeveledParams q)
     rw [bfvEffectiveBudget_eq_self hf hok]
     exact ⟨rfl, hf, hok⟩
 
+private theorem gate_phase_and_noise_le_zero {d t q m : ℕ} [NeZero q] (ht0 : t = 0)
+    (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) {s : Negacyclic ℤ d}
+    {rlk : KeySwitchKey d q P.ksLen} {e_rlk : Fin P.ksLen → Negacyclic ℤ d}
+    {autk : Fin m → KeySwitchKey d q P.ksLen} {e_aut : Fin m → Fin P.ksLen → Negacyclic ℤ d}
+    (hkeys : P.ValidKeys auts s rlk e_rlk autk e_aut) (op : CircuitOp d t m)
+    (cts : Fin ((circuitSignature d t m).Arity op) → Ciphertext d q)
+    (ms : Fin ((circuitSignature d t m).Arity op) → Negacyclic (ZMod t) d)
+    (B : Fin ((circuitSignature d t m).Arity op) → ℕ)
+    (h : ∀ a, ∃ v : Negacyclic ℤ d,
+      PhaseRel t (castPoly s) (cts a) (plainLift (ms a)) v ∧ ∀ i, |v.coeffs i| ≤ B a) :
+    ∃ v : Negacyclic ℤ d,
+      PhaseRel t (castPoly s) (ctInterpretation P auts rlk autk op cts)
+        (plainLift (plainInterpretation auts op ms)) v ∧
+      ∀ i, |v.coeffs i| ≤ noiseInterpretation P op B := by
+  subst ht0
+  rcases op with (_ | _ | _) | j
+  · obtain ⟨v₁, hp₁, hv₁⟩ := h 0
+    obtain ⟨v₂, hp₂, hv₂⟩ := h 1
+    refine ⟨v₁ + v₂, ?_, fun i => (abs_add_le _ _).trans (by
+      dsimp only [noiseInterpretation]
+      rw [Nat.mod_zero]
+      have hq0 : (0 : ℤ) ≤ q := Nat.cast_nonneg q
+      push_cast
+      linarith [hv₁ i, hv₂ i, hq0])⟩
+    rw [ctInterpretation, materializeCiphertext_eq]
+    simp only [PhaseRel, delta, Nat.div_zero, Nat.cast_zero, zero_smul, zero_add] at hp₁ hp₂ ⊢
+    have hadd := congrArg₂ (· + ·) hp₁ hp₂
+    simp only [Ciphertext.phase, map_add] at hadd ⊢
+    change ((cts 0).body + (cts 1).body) - ((cts 0).mask + (cts 1).mask) * castPoly s =
+      castPoly v₁ + castPoly v₂
+    rw [← hadd, add_mul, sub_add_sub_comm]
+  · rw [ctInterpretation, materializeCiphertext_eq]
+    exact mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd (B 0) (B 1) P.hq_decomp s
+      hkeys.secret_le rlk e_rlk hkeys.rlk_isKSK hkeys.rlk_err_le (h 0) (h 1)
+  · exact ⟨0, by simp [ctInterpretation, materializeCiphertext_eq, PhaseRel], fun _ => by simp⟩
+  · obtain ⟨v, hp, hv⟩ := h 0
+    have hks := phase_automorphKeySwitch_noise_le P.b P.ksLen P.kskBd P.hq_decomp
+      (auts j).val (auts j).property.1 (castPoly s) (autk j) (e_aut j) (hkeys.aut_isKSK j)
+      (hkeys.aut_err_le j) (cts 0)
+    refine ⟨galoisAutomorph (auts j).val (auts j).property.1 v -
+        polyDecomp P.b P.ksLen (galoisAutomorph (auts j).val (auts j).property.1 (cts 0).mask) ⬝ᵥ
+          e_aut j, ?_, fun i => (abs_sub _ _).trans (by
+      have hg := abs_galoisAutomorph_le (auts j).property.1 (auts j).property.2 hv i
+      have hq0 : (0 : ℤ) ≤ q := Nat.cast_nonneg q
+      dsimp only [noiseInterpretation]
+      rw [Nat.mod_zero]
+      push_cast
+      linarith [hks.2 i, hg, hq0])⟩
+    rw [ctInterpretation, materializeCiphertext_eq]
+    simp only [PhaseRel, delta, Nat.div_zero, Nat.cast_zero, zero_smul, zero_add] at hp ⊢
+    rw [hks.1, hp, map_sub, mapPoly_galoisAutomorph]
+
 /-- Every supported homomorphic operation preserves `ValidPair` under `ValidEvalKeys`, delegating
-the single-gate phase and noise proof directly to `BFV.gate_phase_and_noise_le`. -/
-theorem validPair_eval {d t q m : ℕ} [NeZero t] [NeZero q] (P : LeveledParams q)
+the single-gate phase and noise proof to `BFV.gate_phase_and_noise_le` for `t > 0` (and handling
+`q = 0` via `bfvBudgetOk` and `t = 0` directly via `PhaseRel 0` preservation). -/
+theorem validPair_eval {d t q m : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     {pk : LeveledEvalKeys d q P.ksLen m} {s : Negacyclic ℤ d}
     (hk : ValidEvalKeys P auts pk s) (op : CircuitOp d t m)
@@ -548,6 +615,9 @@ theorem validPair_eval {d t q m : ℕ} [NeZero t] [NeZero q] (P : LeveledParams 
       (bfvLeveledEvalCt P auts freshBd pk op cs) := by
   have htag_in : List.Forall₂ (ValidTag freshBd) xs cs := hpair.imp fun _ _ h => h.1
   refine ⟨validTag_eval P auts freshBd pk op htag_in, ?_⟩
+  rcases Nat.eq_zero_or_pos q with rfl | hq_pos
+  · simp [bfvEffMsg, bfvEffectiveBudget, bfvBudgetOk]
+  have : NeZero q := ⟨hq_pos.ne'⟩
   rcases eval_step_eq P auts freshBd pk op htag_in with
     ⟨hp, hc⟩ | ⟨ys, ds, hy, hd, B', hfx, hfc, ht, hst, hp, hc⟩
   · simp [bfvEffMsg, hp, hc]
@@ -571,9 +641,16 @@ theorem validPair_eval {d t q m : ℕ} [NeZero t] [NeZero q] (P : LeveledParams 
       have hv := hpi.2
       rw [hxi, hci] at hv
       simpa only [B, List.getElem_map] using hv
-    obtain ⟨v, hph, hv⟩ := gate_phase_and_noise_le P auts hkeys op
-      (fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)
-      (fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) B harg
+    have hgate := Nat.eq_zero_or_pos t |>.elim
+      (fun ht0 => gate_phase_and_noise_le_zero ht0 P auts hkeys op
+        (fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)
+        (fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) B harg)
+      (fun ht_pos =>
+        let _ : NeZero t := ⟨ht_pos.ne'⟩
+        gate_phase_and_noise_le P auts hkeys op
+          (fun i => (ds[i.val]'(hd.symm ▸ i.isLt)).2)
+          (fun i => (ys[i.val]'(hy.symm ▸ i.isLt)).2) B harg)
+    obtain ⟨v, hph, hv⟩ := hgate
     have hle : noiseInterpretation P op B ≤ (match op with
         | .arith .mul | .arith (.const _) => (max · freshBd)
         | .arith .add | .automorph _ => id) (noiseInterpretation P op B) := by
@@ -607,6 +684,16 @@ theorem bfvLeveled_dec_eq_some {d t q m B : ℕ} [NeZero t] [NeZero q] (P : Leve
 
 /-! ### 4. Zero-Slack IND-CPA^D = IND-CPA Equivalence -/
 
+/-- Lift a pointwise `INDCPADEntry` invariant along `idxs.mapM (fun i => list[i]?) = some es`. -/
+theorem forall₂_entries {M Ct : Type} {R : M → Ct → Prop} {b : Bool}
+    {list es : List (INDCPADEntry M Ct)} {idxs : List ℕ}
+    (hmap : idxs.mapM (fun i => list[i]?) = some es)
+    (hall : ∀ ent ∈ list, R (if b then ent.msg1 else ent.msg0) ent.ct) :
+    List.Forall₂ R (es.map fun e' => if b then e'.msg1 else e'.msg0) (es.map INDCPADEntry.ct) :=
+  List.forall₂_iff_get.mpr ⟨by simp, fun i hi₁ _ => by
+    have hi : i < es.length := by simpa using hi₁
+    simpa using hall es[i] (mem_of_mapM_getElem? hmap es[i] (List.getElem_mem hi))⟩
+
 /-- Zero-slack (`δ = 0`) `INDCPADSmudgingContract` for `bfvLeveledScheme`. -/
 theorem bfvLeveled_indCPADSmudgingContract {d t q m : ℕ} [NeZero t] [NeZero q]
     (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
@@ -632,11 +719,7 @@ theorem bfvLeveled_indCPADSmudgingContract {d t q m : ℕ} [NeZero t] [NeZero q]
     simp only [List.mem_append, List.mem_singleton] at he
     rcases he with he | rfl
     · exact hst.2 e he
-    · have hfor : List.Forall₂ (ValidPair freshBd kp.sk)
-          (es.map fun e' => if b then e'.msg1 else e'.msg0) (es.map INDCPADEntry.ct) :=
-        List.forall₂_iff_get.mpr ⟨by simp, fun i hi₁ _ => by
-          have hi : i < es.length := by simpa using hi₁
-          simpa using hst.2 es[i] (mem_of_mapM_getElem? hmap es[i] (List.getElem_mem hi))⟩
+    · have hfor := forall₂_entries hmap hst.2
       have hres := validPair_eval P auts freshBd hst.1 op hfor
       cases b <;> simpa [bfvLeveledScheme] using hres
   dec b kp _ st idx e hst hget heq := by
@@ -773,6 +856,199 @@ theorem indCPADGuessGame_bfvLeveled_eq_indCPAGuessGame {d t q m : ℕ} [NeZero t
   refine congrArg (PMF.bind _) (funext fun b => ?_)
   rw [indCPADRealGame_bfvLeveled_eq_indCPAGame P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw
     hb]
+
+/-- Computable integer form of the BFV bootstrapping modulus-switching margin for `q_in = Q` and
+`∑ l, |s_l| ≤ d * secretBd`. The right-hand side uses `2 * Q * ((p ^ r - 1) / 2)` so the
+implication holds for both odd `p` and `p = 2`. -/
+@[expose] def bfvBootstrapMarginOk (d Q p e r secretBd B : ℕ) : Bool :=
+  decide (2 * (p ^ (e + r) * B + p ^ r * (Q % p ^ e) * (p ^ e - 1)) +
+    Q * (1 + d * secretBd) ≤ 2 * Q * ((p ^ r - 1) / 2))
+
+/-- `bfvBootstrapMarginOk` is antitone in the input noise bound `B`. -/
+theorem bfvBootstrapMarginOk_of_le {d Q p e r secretBd B₁ B₂ : ℕ}
+    (hle : B₁ ≤ B₂) (hm : bfvBootstrapMarginOk d Q p e r secretBd B₂ = true) :
+    bfvBootstrapMarginOk d Q p e r secretBd B₁ = true := by
+  simp only [bfvBootstrapMarginOk, decide_eq_true_eq] at hm ⊢
+  have hmul : p ^ (e + r) * B₁ ≤ p ^ (e + r) * B₂ := Nat.mul_le_mul_left _ hle
+  omega
+
+/-- `bfvBootstrapMarginOk` implies the rational `ℓ₁` modulus-switching margin for every
+`secretBd`-bounded integer secret `s`. -/
+theorem hmargin_of_bfvBootstrapMarginOk {d Q p e r secretBd B : ℕ} [NeZero Q]
+    {s : Negacyclic ℤ d} (hs : ∀ l : Fin d, |s.coeffs l| ≤ (secretBd : ℤ))
+    (hm : bfvBootstrapMarginOk d Q p e r secretBd B = true) :
+    (p ^ (e + r) : ℚ) / Q * B +
+      ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / Q +
+      (1 + ∑ l : Fin d, |(s.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ) := by
+  simp only [bfvBootstrapMarginOk, decide_eq_true_eq] at hm
+  have hQ : (0 : ℚ) < Q := Nat.cast_pos.mpr (NeZero.pos Q)
+  have hsum : ∑ l : Fin d, |(s.coeffs l : ℚ)| ≤ (d : ℚ) * secretBd :=
+    (Finset.sum_le_sum fun l _ =>
+      (by exact_mod_cast hs l : |(s.coeffs l : ℚ)| ≤ secretBd)).trans_eq (by simp)
+  have hmq : 2 * ((p ^ (e + r) : ℚ) * B + ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ)) +
+      Q * (1 + (d : ℚ) * secretBd) ≤ 2 * Q * (((p ^ r - 1) / 2 : ℕ) : ℚ) := by exact_mod_cast hm
+  have hle : 2 * Q * ((p ^ (e + r) : ℚ) / Q * B +
+      ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / Q +
+      (1 + (d : ℚ) * secretBd) / 2) ≤ 2 * Q * (((p ^ r - 1) / 2 : ℕ) : ℚ) := by
+    field_simp [hQ.ne']
+    linarith
+  linarith [le_of_mul_le_mul_left hle (by positivity)]
+
+/-- Shared zero-slack (`δ = 0`) `INDCPADSmudgingContract` constructor for any BFV scheme reusing
+`bfvLeveledScheme`'s encryption and exact decryption with an extra evaluation-key invariant. -/
+theorem bfvExt_indCPADSmudgingContract {d t q m : ℕ} (ht : d ≠ 0 → t ≠ 0)
+    {PK Op : Type} (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
+    (freshBd : ℕ) (toLeveled : PK → LeveledEvalKeys d q P.ksLen m)
+    (scheme : ApproxHEScheme (Option (ℕ × Negacyclic (ZMod t) d)) (Option (ℕ × Ciphertext d q))
+      PK (Negacyclic ℤ d) Op (Option (Negacyclic (ZMod t) d)))
+    (ValidExtra : PK → Negacyclic ℤ d → Prop)
+    (hinit : ∀ kp ∈ scheme.keyGen.support,
+      ValidEvalKeys P auts (toLeveled kp.pk) kp.sk ∧ ValidExtra kp.pk kp.sk)
+    (henc_pair : ∀ pk sk x ct, ValidEvalKeys P auts (toLeveled pk) sk →
+      ct ∈ (scheme.enc pk sk x).support → ValidPair freshBd sk x ct)
+    (heval : ∀ pk sk op xs cs, ValidEvalKeys P auts (toLeveled pk) sk → ValidExtra pk sk →
+      List.Forall₂ (ValidPair freshBd sk) xs cs →
+      ValidPair freshBd sk (scheme.evalPlain op xs) (scheme.evalCt pk op cs))
+    (hdec : ∀ sk ct, scheme.dec sk ct =
+      match ct with
+      | none => PMF.pure none
+      | some (_, c) => PMF.pure (some (decrypt t (castPoly sk) c))) :
+    INDCPADSmudgingContract scheme
+      (fun pk x => (bfvLeveledIdealDecComp freshBd (toLeveled pk) x).eval)
+      (fun pk sk b st => ValidEvalKeys P auts (toLeveled pk) sk ∧ ValidExtra pk sk ∧
+        ∀ ent ∈ st.entries, ValidPair freshBd sk (if b then ent.msg1 else ent.msg0) ent.ct) 0 := by
+  refine ⟨fun _ kp hkp => ⟨(hinit kp hkp).1, (hinit kp hkp).2, fun _ h => by simp at h⟩,
+    fun b kp _ st m₀ m₁ ct hst hct => ⟨hst.1, hst.2.1, fun ent hent =>
+      (List.mem_append.mp hent).elim (hst.2.2 ent) fun h =>
+        (List.mem_singleton.mp h) ▸ henc_pair kp.pk kp.sk _ ct hst.1 hct⟩,
+    fun b kp _ st op idxs es hst hmap => ⟨hst.1, hst.2.1, fun ent hent =>
+      (List.mem_append.mp hent).elim (hst.2.2 ent) fun h => by
+        rw [List.mem_singleton.mp h]
+        have hres := heval kp.pk kp.sk op _ _ hst.1 hst.2.1 (forall₂_entries hmap hst.2.2)
+        cases b <;> simpa using hres⟩,
+    fun b kp _ st idx ent hst hget heq => ?_⟩
+  have hp := hst.2.2 ent (List.mem_of_getElem? hget)
+  rw [heq, ite_self] at hp
+  have htag := hp.1
+  cases heff : bfvEffMsg t q freshBd ent.msg1 with
+  | none =>
+    simp only [ValidTag, heff] at htag
+    cases hct : ent.ct with
+    | none => simp [hdec, bfvLeveledIdealDecComp, heff, heq, CloseTo.refl]
+    | some _ => simp [hct] at htag
+  | some pr =>
+    cases hct : ent.ct with
+    | none => simp [ValidTag, heff, hct] at htag
+    | some p =>
+      simp only [ValidTag, heff, hct] at htag
+      rcases htag with ⟨_, _, hok⟩
+      have hv := hp.2
+      simp only [heff, hct] at hv
+      obtain ⟨v, hph, hvb⟩ := hv
+      rw [hdec, bfvLeveledIdealDecComp, heq, heff]
+      rcases Nat.eq_zero_or_pos d with rfl | hd
+      · have h0 : decrypt t (castPoly kp.sk) p.2 = pr.2 := Negacyclic.ext (funext fun i => i.elim0)
+        simp [h0]
+      · have : NeZero t := ⟨ht hd.ne'⟩
+        simp only [bfvBudgetOk, decide_eq_true_eq] at hok
+        have h1 : decrypt t (castPoly kp.sk) p.2 = pr.2 :=
+          decrypt_correct_of_nat_bound (castPoly kp.sk) p.2 pr.2 v hph hvb hok
+        simp [h1]
+
+/-- Generic `ValidTag` preservation for a unary refresh gate resetting budget to `outBd`. -/
+theorem validTag_eval_unaryRefresh {d t q : ℕ} (freshBd outBd : ℕ) (stepOk : ℕ → Bool)
+    (evalCt1 : ℕ × Ciphertext d q → Option (ℕ × Ciphertext d q))
+    (hout : ∀ B, freshBd ≤ B → bfvBudgetOk t q B = true → stepOk B = true →
+      freshBd ≤ outBd ∧ bfvBudgetOk t q outBd = true)
+    (hct_none : ∀ Bc ct, freshBd ≤ Bc → bfvBudgetOk t q Bc = true → stepOk Bc = false →
+      evalCt1 (Bc, ct) = none)
+    (hct_some : ∀ Bc ct, freshBd ≤ Bc → bfvBudgetOk t q Bc = true → stepOk Bc = true →
+      ∃ ct', evalCt1 (Bc, ct) = some (outBd, ct'))
+    {xs : List (Option (ℕ × Negacyclic (ZMod t) d))} {cs : List (Option (ℕ × Ciphertext d q))}
+    (hpair : List.Forall₂ (ValidTag freshBd) xs cs) :
+    ValidTag freshBd
+      (List.casesOn xs none fun x xs' => List.casesOn xs'
+        ((bfvEffMsg t q freshBd x).bind fun p => if stepOk p.1 then some (outBd, p.2) else none)
+        fun _ _ => none)
+      (List.casesOn cs none fun c cs' => List.casesOn cs' (c.bind evalCt1) fun _ _ => none) := by
+  cases hpair with
+  | nil => simp [ValidTag, bfvEffMsg]
+  | @cons x c xs' cs' hxc hrest =>
+    cases hrest with
+    | cons _ _ => simp [ValidTag, bfvEffMsg]
+    | nil =>
+      cases hx : bfvEffMsg t q freshBd x <;> cases c
+      · dsimp only
+        rw [hx]
+        simp [ValidTag, bfvEffMsg]
+      · simp only [ValidTag, hx] at hxc
+      · simp only [ValidTag, hx] at hxc
+      · rename_i xm cm
+        rcases xm with ⟨B, msg⟩
+        rcases cm with ⟨Bc, ct⟩
+        simp only [ValidTag, hx] at hxc
+        rw [hxc.1]
+        dsimp only
+        rw [hx]
+        cases hc : stepOk B
+        · simp [hct_none B ct hxc.2.1 hxc.2.2 hc, hc, ValidTag, bfvEffMsg]
+        · obtain ⟨ct', hct'⟩ := hct_some B ct hxc.2.1 hxc.2.2 hc
+          obtain ⟨hf_out, hok⟩ := hout B hxc.2.1 hxc.2.2 hc
+          have heff : bfvEffMsg t q freshBd (some (outBd, msg)) = some (outBd, msg) := by
+            simp [bfvEffMsg, bfvEffectiveBudget, Nat.max_eq_left hf_out, hok]
+          simp only [Option.bind_some, hc, ↓reduceIte, hct', ValidTag, heff, hf_out, hok, and_self]
+
+/-- Generic `ValidPair` preservation for a unary refresh gate resetting budget to `outBd`. -/
+theorem validPair_eval_unaryRefresh {d t q : ℕ} (freshBd outBd : ℕ) (s : Negacyclic ℤ d)
+    (stepOk : ℕ → Bool) (evalCt1 : ℕ × Ciphertext d q → Option (ℕ × Ciphertext d q))
+    (hout : ∀ B, freshBd ≤ B → bfvBudgetOk t q B = true → stepOk B = true →
+      freshBd ≤ outBd ∧ bfvBudgetOk t q outBd = true)
+    (hct_none : ∀ Bc ct, freshBd ≤ Bc → bfvBudgetOk t q Bc = true → stepOk Bc = false →
+      evalCt1 (Bc, ct) = none)
+    (hstep : ∀ B (msg : Negacyclic (ZMod t) d) ct, freshBd ≤ B → bfvBudgetOk t q B = true →
+      stepOk B = true →
+      (∃ v : Negacyclic ℤ d, PhaseRel t (castPoly s) ct (plainLift msg) v ∧
+        ∀ k : Fin d, |v.coeffs k| ≤ (B : ℤ)) →
+      ∃ ct' v', evalCt1 (B, ct) = some (outBd, ct') ∧
+        PhaseRel t (castPoly s) ct' (plainLift msg) v' ∧
+        ∀ k : Fin d, |v'.coeffs k| ≤ (outBd : ℤ))
+    {xs : List (Option (ℕ × Negacyclic (ZMod t) d))} {cs : List (Option (ℕ × Ciphertext d q))}
+    (hpair : List.Forall₂ (ValidPair freshBd s) xs cs) :
+    ValidPair freshBd s
+      (List.casesOn xs none fun x xs' => List.casesOn xs'
+        ((bfvEffMsg t q freshBd x).bind fun p => if stepOk p.1 then some (outBd, p.2) else none)
+        fun _ _ => none)
+      (List.casesOn cs none fun c cs' => List.casesOn cs' (c.bind evalCt1) fun _ _ => none) := by
+  cases hpair with
+  | nil => simp [ValidPair, ValidTag, bfvEffMsg]
+  | @cons x c xs' cs' hxc hrest =>
+    cases hrest with
+    | cons _ _ => simp [ValidPair, ValidTag, bfvEffMsg]
+    | nil =>
+      rcases hxc with ⟨htag, hv⟩
+      cases hx : bfvEffMsg t q freshBd x <;> cases c
+      · dsimp only
+        rw [hx]
+        simp [ValidPair, ValidTag, bfvEffMsg]
+      · simp only [ValidTag, hx] at htag
+      · simp only [ValidTag, hx] at htag
+      · rename_i xm cm
+        rcases xm with ⟨B, msg⟩
+        rcases cm with ⟨Bc, ct⟩
+        simp only [ValidTag, hx] at htag hv
+        rcases htag with ⟨hBeq, hf, hokB⟩
+        rw [hBeq] at *
+        dsimp only
+        rw [hx]
+        cases hc : stepOk B
+        · simp [hct_none B ct hf hokB hc, hc, ValidPair, ValidTag, bfvEffMsg]
+        · obtain ⟨ct', v', hct', hph', hv'⟩ := hstep B msg ct hf hokB hc hv
+          obtain ⟨hf_out, hok⟩ := hout B hf hokB hc
+          have heff : bfvEffMsg t q freshBd (some (outBd, msg)) = some (outBd, msg) := by
+            simp [bfvEffMsg, bfvEffectiveBudget, Nat.max_eq_left hf_out, hok]
+          simp only [Option.bind_some, hc, ↓reduceIte, hct', ValidPair, ValidTag, heff, hf_out,
+            hok, true_and]
+          exact ⟨v', hph', hv'⟩
 
 /-! ### 5. Sharpness: Exact `Adv = 1` Unguarded BFV Attack -/
 

@@ -27,22 +27,23 @@ import Mathlib.Tactic.Ring
 /-!
 # Probabilistic Decoding-Error Games for Packed SIMD BFV Bootstrapping
 
-Extends `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrap.lean` with a packed
-key-sampling law, a generic lifting-polynomial probabilistic decoding-error game
-(`bfvPackedBootstrapWithDecodeErrorGame`), guarded eight-tail union bounds, independent
-sub-Gaussian coefficient tail specializations, and exact `= 1` message-shift failure theorems for
-Halevi–Shoup packed SIMD BFV bootstrapping, together with both Beigel–Tarui and Chen–Han
-specializations (background: [ChenHan2018], [FanVercauteren2012], [GentryHaleviSmart2012],
-[HaleviShoup2014], [HaleviShoup2018], [Hoeffding1963], [Vershynin2018]):
+Extends `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrap.lean` with a generic
+lifting-polynomial probabilistic decoding-error game (`bfvPackedBootstrapWithDecodeErrorGame`),
+guarded eight-tail union bounds, independent sub-Gaussian coefficient tail specializations, and
+exact `= 1` message-shift failure theorems for Halevi–Shoup packed SIMD BFV bootstrapping,
+together with both Beigel–Tarui and Chen–Han specializations (background: [ChenHan2018],
+[FanVercauteren2012], [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018],
+[Hoeffding1963], [Vershynin2018]):
 
-1. **Packed key sampling and decoding-error games** (`bfvPackedBootstrapKeyLaw`,
-   `bfvPackedBootstrapWithDecodeErrorGame`, `bfvPackedBootstrapDecodeErrorGame`,
-   `bfvPackedBootstrapChenHanDecodeErrorGame`): samples one unscaled base-`2 ^ P.b` relinearization
-   key `rlk`, `n₁ - 1` active baby-step rotation keys `babyKeys` (filling slot `0` with zero),
-   `n₂ - 1` active giant-step rotation keys `giantKeys` (filling slot `0` with zero), one
-   conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk` encrypting
-   `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` into the shared
-   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle; runs
+1. **Packed decoding-error games** (`bfvPackedBootstrapWithDecodeErrorGame`,
+   `bfvPackedBootstrapDecodeErrorGame`, `bfvPackedBootstrapChenHanDecodeErrorGame`): draws keys via
+   `bfvPackedBootstrapKeyLaw` (re-exported from
+   `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrap.lean`, sampling one unscaled
+   base-`2 ^ P.b` relinearization key `rlk`, `n₁ - 1` active baby-step rotation keys `babyKeys`
+   (filling slot `0` with zero), `n₂ - 1` active giant-step rotation keys `giantKeys` (filling slot
+   `0` with zero), one conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk`
+   encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` into the shared
+   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle); runs
    `bfvPackedBootstrapWith`, `bfvPackedBootstrap`, or `bfvPackedBootstrapChenHan` on a sampled
    input ciphertext encrypting `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
    `BFV.decrypt (p ^ e) (castPoly s_out)` disagrees with `msg`.
@@ -95,9 +96,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over the shared
-  `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
-  keys, `swapKey`, and `bk` (filling unused slot-`0` rotation keys with zero).
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWithDecodeErrorGame`: generic probabilistic
   decoding-error game running `bfvPackedBootstrapWith liftPoly` and `BFV.decrypt`.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapDecodeErrorGame`: `@[expose]` Beigel–Tarui
@@ -154,38 +152,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial Probabilit
 open ProbabilityTheory
 open scoped NNReal
 
-/-! ### 1. Packed Key-Sampling Law and Decoding-Error Games -/
-
-/-- Joint sampling law of packed SIMD BFV bootstrapping keys (`PackedBootstrapKeys`) under
-secrets `(s_in, s_out)` at target modulus `Q`, gadget parameters `P`, and extended plaintext
-modulus `p ^ (e + r)`: samples unscaled `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`)
-and giant-step (`i + 1` for `i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and
-`Probability.PMF.pi` (filling unused slot-`0` keys deterministically with `⟨fun _ => ⟨0, 0⟩⟩` and
-ignoring `babyErrLaws 0` / `giantErrLaws 0`), and a single packed bootstrapping ciphertext `bk`
-encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` via `BFV.ciphertextLaw`. -/
-@[expose] noncomputable def bfvPackedBootstrapKeyLaw {m : ℕ} (Q : ℕ) [NeZero Q]
-    (p e r n₁ n₂ : ℕ) (P : LeveledParams Q) (s_in s_out : Negacyclic ℤ (2 ^ m))
-    (rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
-    (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
-    (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF (PackedBootstrapKeys m Q n₁ n₂ P.ksLen) := do
-  let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
-  let rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map (castPoly (q := Q))) sOut (sOut ^ 2)
-  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
-    kskLaw P.ksLen P.b ((babyErrLaws ⟨j.val + 1, by omega⟩).map (castPoly (q := Q)))
-      sOut (galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) sOut)
-  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
-    kskLaw P.ksLen P.b ((giantErrLaws ⟨i.val + 1, by omega⟩).map (castPoly (q := Q)))
-      sOut (galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) sOut)
-  let swapKey ← kskLaw P.ksLen P.b (swapErrLaw.map (castPoly (q := Q))) sOut
-    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) sOut)
-  let bk ← ciphertextLaw (PMF.pure sOut) (bkErrLaw.map (castPoly (q := Q)))
-    (castPoly (q := p ^ (e + r)) s_in)
-  return ⟨rlk,
-    fun j : Fin n₁ => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
-    fun i : Fin n₂ => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩,
-    swapKey, bk⟩
+/-! ### 1. Packed Decoding-Error Games -/
 
 /-- Generic probabilistic decoding-error game for Halevi–Shoup packed SIMD BFV bootstrapping
 parameterized by `liftPoly : ℕ → Polynomial ℤ`: samples `s_in ← secretInLaw`,

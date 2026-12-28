@@ -15,9 +15,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
 
 /-!
 # Unbounded-Depth Zero-Slack IND-CPA^D Equivalence for Bootstrapped BFV
@@ -30,7 +28,7 @@ and `r` noise-extraction digits, composing `CslibFrontier.Crypto.Computational.R
 with `CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledINDCPAD` without duplicating leveled
 operations or relinearization keys:
 
-1. **Bootstrapped BFV scheme** (`BootstrapEvalKeys`, `BootstrapOp`, `bfvBootstrapMarginOk`,
+1. **Bootstrapped BFV scheme** (`BootstrapEvalKeys`, `BootstrapOp`,
    `bfvBootstrapOutBudget`, `bfvBootstrapKeyGen`, `bfvBootstrapEvalPlain`, `bfvBootstrapEvalCt`,
    `bfvBootstrapScheme`, `bfvBootstrapIdealDecComp`): wraps `LeveledEvalKeys` with a
    per-coefficient bootstrapping key `bk : Fin d → Ciphertext d Q` (reusing `leveled.rlk`), extends
@@ -104,8 +102,8 @@ No `CslibFrontierResults/` entry is claimed.
   with a per-coefficient bootstrapping key `bk : Fin d → Ciphertext d Q`.
 * `Cslib.Crypto.RLWE.BFV.BootstrapOp`: operations extending `CircuitOp d t m` with unary
   in-place `.bootstrap`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapMarginOk`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapOutBudget`:
-  computable integer modulus-switching margin predicate and reset noise budget after bootstrapping.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapOutBudget`:
+  reset noise budget after bootstrapping.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapKeyGen`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapEvalPlain`,
   `Cslib.Crypto.RLWE.BFV.bfvBootstrapEvalCt`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapScheme`,
   `Cslib.Crypto.RLWE.BFV.bfvBootstrapIdealDecComp`: key generation (reusing `bfvLeveledKeyGen` and
@@ -179,43 +177,9 @@ inductive BootstrapOp (d t m : ℕ) : Type
   /-- Unary in-place self-bootstrapping refreshing the tracked noise budget. -/
   | bootstrap
 
-/-- Computable integer form of `bfvBootstrap_phase_and_noise_le`'s modulus-switching margin for
-`q_in = Q` and `∑ l, |s_l| ≤ d * secretBd`. The right-hand side uses `2 * Q * ((p ^ r - 1) / 2)`
-so the implication holds for both odd `p` and `p = 2`. -/
-@[expose] def bfvBootstrapMarginOk (d Q p e r secretBd B : ℕ) : Bool :=
-  decide (2 * (p ^ (e + r) * B + p ^ r * (Q % p ^ e) * (p ^ e - 1)) +
-    Q * (1 + d * secretBd) ≤ 2 * Q * ((p ^ r - 1) / 2))
-
 /-- Reset noise budget after bootstrapping: `max freshBd (bfvBootstrapNoise d Q p e r bkBd P)`. -/
 @[expose] def bfvBootstrapOutBudget (d Q p e r freshBd bkBd : ℕ) (P : LeveledParams Q) : ℕ :=
   max freshBd (bfvBootstrapNoise d Q p e r bkBd P)
-
-private theorem bfvBootstrapMarginOk_of_le {d Q p e r secretBd B₁ B₂ : ℕ}
-    (hle : B₁ ≤ B₂) (hm : bfvBootstrapMarginOk d Q p e r secretBd B₂ = true) :
-    bfvBootstrapMarginOk d Q p e r secretBd B₁ = true := by
-  simp only [bfvBootstrapMarginOk, decide_eq_true_eq] at hm ⊢
-  have hmul : p ^ (e + r) * B₁ ≤ p ^ (e + r) * B₂ := Nat.mul_le_mul_left _ hle
-  omega
-
-private theorem hmargin_of_bfvBootstrapMarginOk {d Q p e r secretBd B : ℕ} [NeZero Q]
-    {s : Negacyclic ℤ d} (hs : ∀ l : Fin d, |s.coeffs l| ≤ (secretBd : ℤ))
-    (hm : bfvBootstrapMarginOk d Q p e r secretBd B = true) :
-    (p ^ (e + r) : ℚ) / Q * B +
-      ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / Q +
-      (1 + ∑ l : Fin d, |(s.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ) := by
-  simp only [bfvBootstrapMarginOk, decide_eq_true_eq] at hm
-  have hQ : (0 : ℚ) < Q := Nat.cast_pos.mpr (NeZero.pos Q)
-  have hsum : ∑ l : Fin d, |(s.coeffs l : ℚ)| ≤ (d : ℚ) * secretBd :=
-    (Finset.sum_le_sum fun l _ =>
-      (by exact_mod_cast hs l : |(s.coeffs l : ℚ)| ≤ secretBd)).trans_eq (by simp)
-  have hmq : 2 * ((p ^ (e + r) : ℚ) * B + ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ)) +
-      Q * (1 + (d : ℚ) * secretBd) ≤ 2 * Q * (((p ^ r - 1) / 2 : ℕ) : ℚ) := by exact_mod_cast hm
-  have hle : 2 * Q * ((p ^ (e + r) : ℚ) / Q * B +
-      ((p ^ r * (Q % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / Q +
-      (1 + (d : ℚ) * secretBd) / 2) ≤ 2 * Q * (((p ^ r - 1) / 2 : ℕ) : ℚ) := by
-    field_simp [hQ.ne']
-    linarith
-  linarith [le_of_mul_le_mul_left hle (by positivity)]
 
 /-! ### 2. Bootstrapped BFV Scheme and Ideal Simulator -/
 
@@ -382,71 +346,50 @@ private theorem validPair_eval_bootstrap {d Q m : ℕ} [NeZero Q] (P : LeveledPa
     (hpair : List.Forall₂ (ValidPair freshBd s) xs cs) :
     ValidPair freshBd s (bfvBootstrapEvalPlain P p e r auts freshBd bkBd .bootstrap xs)
       (bfvBootstrapEvalCt P p e r auts freshBd bkBd pk .bootstrap cs) := by
-  cases hpair with
-  | nil => simp [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidPair, ValidTag, bfvEffMsg]
-  | @cons x c _ _ hxc hrest =>
-    cases hrest with
-    | cons _ _ => simp [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidPair, ValidTag, bfvEffMsg]
+  set B_out := bfvBootstrapOutBudget d Q p e r freshBd bkBd P
+  have hv := validPair_eval_unaryRefresh freshBd B_out s
+    (fun B => bfvBootstrapMarginOk d Q p e r P.secretBd B && bfvBudgetOk (p ^ e) Q B_out)
+    (fun ⟨B, ct⟩ =>
+      if bfvBootstrapMarginOk d Q p e r P.secretBd B && bfvBudgetOk (p ^ e) Q B_out then
+        some (B_out, bfvBootstrap p e r P pk.leveled.rlk pk.bk ct)
+      else none)
+    (fun _ _ _ hc => ⟨le_max_left _ _, (Bool.and_eq_true _ _ |>.mp hc).2⟩)
+    (fun _ _ _ _ hc => by simp [hc]) ?_ hpair
+  · cases xs with
     | nil =>
-      rcases hxc with ⟨htag, hv⟩
-      cases hx : bfvEffMsg (p ^ e) Q freshBd x <;> cases hc : c
-      · dsimp only [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidPair, ValidTag]
-        rw [hx]
-        simp [bfvEffMsg]
-      · simp [ValidTag, hx, hc] at htag
-      · simp [ValidTag, hx, hc] at htag
-      · rename_i xm cm
-        rcases xm with ⟨B, msg⟩
-        rcases cm with ⟨Bc, ct⟩
-        simp only [ValidTag, hx, hc] at htag hv
-        rcases htag with ⟨hBeq, hf, _⟩
-        rw [hBeq] at *
-        set B_out := bfvBootstrapOutBudget d Q p e r freshBd bkBd P
-        cases hcond : bfvBootstrapMarginOk d Q p e r P.secretBd B && bfvBudgetOk (p ^ e) Q B_out
-        · dsimp only [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidPair, ValidTag]
-          rw [hx]
-          dsimp only [Option.bind_some]
-          rw [hcond]
-          simp [bfvEffMsg]
-        · rw [Bool.and_eq_true] at hcond
-          rcases hcond with ⟨hm, hok_out⟩
-          have hm0 := bfvBootstrapMarginOk_of_le hf hm
-          have hres : ∃ v_out : Negacyclic ℤ d,
-              PhaseRel (p ^ e) (castPoly s) (bfvBootstrap p e r P pk.leveled.rlk pk.bk ct)
-                (plainLift msg) v_out ∧
-              ∀ k : Fin d, |v_out.coeffs k| ≤ (bfvBootstrapNoise d Q p e r bkBd P : ℤ) := by
-            by_cases hd : d = 0
-            · subst hd
-              exact ⟨0, by simp [PhaseRel, Negacyclic.ext_iff, funext_iff], fun k => k.elim0⟩
-            · obtain ⟨⟨e_rlk, _, hkeys⟩, ⟨e_bk, hbk, he_bk⟩⟩ := hbk_ok hm0 hok_out
-              obtain ⟨v_in, hph_in, hv_in⟩ := hv
-              exact bfvBootstrap_phase_and_noise_le (NeZero.pos Q)
-                (hp hd hm0 hok_out) (hdvd hd hm0 hok_out) P s s pk.leveled.rlk e_rlk
-                hkeys.secret_le hkeys.rlk_isKSK hkeys.rlk_err_le pk.bk e_bk hbk he_bk ct msg v_in
-                hph_in hv_in (hmargin_of_bfvBootstrapMarginOk hkeys.secret_le hm)
-          obtain ⟨v_out, hph_out, hv_out⟩ := hres
-          have hf_out : freshBd ≤ B_out := le_max_left _ _
-          have heff_out : bfvEffMsg (p ^ e) Q freshBd (some (B_out, msg)) = some (B_out, msg) := by
-            simp [bfvEffMsg, bfvEffectiveBudget, Nat.max_eq_left hf_out, hok_out]
-          have hpl : bfvBootstrapEvalPlain P p e r auts freshBd bkBd .bootstrap [x] =
-              some (B_out, msg) := by
-            dsimp only [bfvBootstrapEvalPlain]
-            rw [hx]
-            simp [B_out, hm, hok_out]
-          have hct : bfvBootstrapEvalCt P p e r auts freshBd bkBd pk .bootstrap [some (B, ct)] =
-              some (B_out, bfvBootstrap p e r P pk.leveled.rlk pk.bk ct) := by
-            simp [bfvBootstrapEvalCt, B_out, hm, hok_out]
-          rw [hpl, hct]
-          refine ⟨by simp [ValidTag, heff_out, hf_out, hok_out], ?_⟩
-          simp only [heff_out]
-          exact ⟨v_out, hph_out,
-            fun k => (hv_out k).trans (by exact_mod_cast le_max_right freshBd _)⟩
+      cases cs with
+      | nil => simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using hv
+      | cons c cs' =>
+        cases cs' <;> cases c <;> simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using hv
+    | cons x xs' =>
+      cases xs' <;> cases cs with
+      | nil => simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using hv
+      | cons c cs' =>
+        cases cs' <;> cases c <;> simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using hv
+  · intro B msg ct hf _ hcond ⟨v_in, hph_in, hv_in⟩
+    obtain ⟨hm, hok_out⟩ := Bool.and_eq_true _ _ |>.mp hcond
+    have hm0 := bfvBootstrapMarginOk_of_le hf hm
+    have hres : ∃ v_out : Negacyclic ℤ d,
+        PhaseRel (p ^ e) (castPoly s) (bfvBootstrap p e r P pk.leveled.rlk pk.bk ct)
+          (plainLift msg) v_out ∧
+        ∀ k : Fin d, |v_out.coeffs k| ≤ (bfvBootstrapNoise d Q p e r bkBd P : ℤ) := by
+      by_cases hd : d = 0
+      · subst hd
+        exact ⟨0, by simp [PhaseRel, Negacyclic.ext_iff, funext_iff], fun k => k.elim0⟩
+      · obtain ⟨⟨e_rlk, _, hkeys⟩, ⟨e_bk, hbk, he_bk⟩⟩ := hbk_ok hm0 hok_out
+        exact bfvBootstrap_phase_and_noise_le (NeZero.pos Q)
+          (hp hd hm0 hok_out) (hdvd hd hm0 hok_out) P s s pk.leveled.rlk e_rlk
+          hkeys.secret_le hkeys.rlk_isKSK hkeys.rlk_err_le pk.bk e_bk hbk he_bk ct msg v_in
+          hph_in hv_in (hmargin_of_bfvBootstrapMarginOk hkeys.secret_le hm)
+    obtain ⟨v_out, hph_out, hv_out⟩ := hres
+    exact ⟨_, v_out, by simp [hcond], hph_out,
+      fun k => (hv_out k).trans (by exact_mod_cast le_max_right freshBd _)⟩
 
 /-- Every operation in `BootstrapOp` preserves `ValidPair`: `.leveled` delegates directly to
 `BFV.validPair_eval`, and `.bootstrap` invokes `bfvBootstrap_phase_and_noise_le` whenever
 `d ≠ 0`, `bfvBootstrapMarginOk ... freshBd = true`, and the output budget passes `bfvBudgetOk`. -/
 theorem validBootstrapPair_eval {d Q m : ℕ} [NeZero Q] (P : LeveledParams Q)
-    (p e r : ℕ) [NeZero (p ^ e)] (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
+    (p e r : ℕ) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
     (freshBd bkBd : ℕ)
     (hp : d ≠ 0 → bfvBootstrapMarginOk d Q p e r P.secretBd freshBd = true →
       bfvBudgetOk (p ^ e) Q (bfvBootstrapOutBudget d Q p e r freshBd bkBd P) = true → p.Prime)
@@ -479,42 +422,29 @@ private theorem validTag_eval_bootstrapOp {d Q m : ℕ} (P : LeveledParams Q)
   cases op with
   | leveled lop => exact validTag_eval P auts freshBd pk.leveled lop hpair
   | bootstrap =>
-    match hpair with
-    | .cons (a := x) (b := c) hxc .nil =>
-      cases hx : bfvEffMsg (p ^ e) Q freshBd x <;> cases c
-      · dsimp only [bfvBootstrapEvalPlain, bfvBootstrapEvalCt]
-        rw [hx]
-        simp [ValidTag, bfvEffMsg]
-      · simp [ValidTag, hx] at hxc
-      · simp [ValidTag, hx] at hxc
-      · rename_i xm cm
-        rcases xm with ⟨B, msg⟩
-        rcases cm with ⟨Bc, ct⟩
-        simp only [ValidTag, hx] at hxc
-        rw [hxc.1]
-        set B_out := bfvBootstrapOutBudget d Q p e r freshBd bkBd P
-        by_cases hc : bfvBootstrapMarginOk d Q p e r P.secretBd B = true ∧
-            bfvBudgetOk (p ^ e) Q B_out = true
-        · have hf : freshBd ≤ B_out := le_max_left _ _
-          have he : bfvEffMsg (p ^ e) Q freshBd (some (B_out, msg)) = some (B_out, msg) := by
-            simp [bfvEffMsg, bfvEffectiveBudget, Nat.max_eq_left hf, hc.2]
-          simp [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidTag, hx, B_out, hc.1, hc.2, he, hf]
-        · dsimp only [bfvBootstrapEvalPlain, bfvBootstrapEvalCt]
-          rw [hx]
-          simp [ValidTag, bfvEffMsg, Bool.and_eq_true, B_out, hc]
-    | .nil | .cons _ (.cons _ _) =>
-      simp [bfvBootstrapEvalPlain, bfvBootstrapEvalCt, ValidTag, bfvEffMsg]
+    set B_out := bfvBootstrapOutBudget d Q p e r freshBd bkBd P
+    have ht := validTag_eval_unaryRefresh freshBd B_out
+      (fun B => bfvBootstrapMarginOk d Q p e r P.secretBd B && bfvBudgetOk (p ^ e) Q B_out)
+      (fun ⟨B, ct⟩ =>
+        if bfvBootstrapMarginOk d Q p e r P.secretBd B && bfvBudgetOk (p ^ e) Q B_out then
+          some (B_out, bfvBootstrap p e r P pk.leveled.rlk pk.bk ct)
+        else none)
+      (fun _ _ _ hc => ⟨le_max_left _ _, (Bool.and_eq_true _ _ |>.mp hc).2⟩)
+      (fun _ _ _ _ hc => by simp [hc])
+      (fun _ ct _ _ hc => ⟨bfvBootstrap p e r P pk.leveled.rlk pk.bk ct, by simp [hc]⟩) hpair
+    cases xs with
+    | nil =>
+      cases cs with
+      | nil => simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using ht
+      | cons c cs' =>
+        cases cs' <;> cases c <;> simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using ht
+    | cons x xs' =>
+      cases xs' <;> cases cs with
+      | nil => simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using ht
+      | cons c cs' =>
+        cases cs' <;> cases c <;> simpa [bfvBootstrapEvalPlain, bfvBootstrapEvalCt] using ht
 
 /-! ### 4. Zero-Slack IND-CPA^D = IND-CPA Equivalence -/
-
-private theorem forall₂_entries {M Ct : Type} {R : M → Ct → Prop} {b : Bool}
-    {list es : List (INDCPADEntry M Ct)} {idxs : List ℕ}
-    (hmap : idxs.mapM (fun i => list[i]?) = some es)
-    (hall : ∀ ent ∈ list, R (if b then ent.msg1 else ent.msg0) ent.ct) :
-    List.Forall₂ R (es.map fun e' => if b then e'.msg1 else e'.msg0) (es.map INDCPADEntry.ct) :=
-  List.forall₂_iff_get.mpr ⟨by simp, fun i hi₁ _ => by
-    have hi : i < es.length := by simpa using hi₁
-    simpa using hall es[i] (mem_of_mapM_getElem? hmap es[i] (List.getElem_mem hi))⟩
 
 /-- Zero-slack (`δ = 0`) `INDCPADSmudgingContract` for `bfvBootstrapScheme`: `herr` is guarded on
 `bfvBudgetOk (p ^ e) Q freshBd = true`, `hbk` is guarded on
@@ -542,31 +472,17 @@ theorem bfvBootstrap_indCPADSmudgingContract {d Q m : ℕ} [NeZero Q]
     INDCPADSmudgingContract
       (bfvBootstrapScheme P p e r auts freshBd bkBd secretLaw errLaw rlkErrLaw bkErrLaw autErrLaw)
       (fun pk x => (bfvBootstrapIdealDecComp p e freshBd pk x).eval)
-      (ValidBootstrapState P p e r auts freshBd bkBd) 0 where
-  init _ _ hkp := by
-    obtain ⟨hlev, hbk_ok⟩ := validBootstrapKeys_of_keyGen P p e r auts freshBd bkBd hs hrlk haut
-      hbk hkp
-    exact ⟨hlev, hbk_ok, fun _ h => by simp at h⟩
-  enc b kp _ st m₀ m₁ ct hst hct := by
-    refine ⟨hst.1, hst.2.1, fun ent hent => ?_⟩
-    rcases List.mem_append.mp hent with hent | hent
-    · exact hst.2.2 ent hent
-    · rw [List.mem_singleton.mp hent]
-      exact validPair_enc (secretLaw := secretLaw) (rlkErrLaw := rlkErrLaw) (autErrLaw := autErrLaw)
-        P auts freshBd herr kp.pk.leveled kp.sk _ hct
-  eval b kp _ st op idxs es hst hmap := by
-    refine ⟨hst.1, hst.2.1, fun ent hent => ?_⟩
-    rcases List.mem_append.mp hent with hent | hent
-    · exact hst.2.2 ent hent
-    · rw [List.mem_singleton.mp hent]
-      have hres := validBootstrapPair_eval P p e r auts freshBd bkBd hp hdvd hst.1 hst.2.1 op
-        (forall₂_entries hmap hst.2.2)
-      cases b <;> simpa [bfvBootstrapScheme] using hres
-  dec b kp hkp st idx ent hst hget heq := by
-    unfold bfvBootstrapScheme bfvBootstrapKeyGen at hkp
-    supp_cases hkp with ⟨kp₀, hkp₀, _, _, rfl⟩
-    exact (bfvLeveled_indCPADSmudgingContract (t := p ^ e) P auts freshBd secretLaw errLaw
-      rlkErrLaw autErrLaw hs herr hrlk haut).dec b kp₀ hkp₀ st idx ent ⟨hst.1, hst.2.2⟩ hget heq
+      (ValidBootstrapState P p e r auts freshBd bkBd) 0 :=
+  bfvExt_indCPADSmudgingContract (fun _ => NeZero.ne _) P auts freshBd BootstrapEvalKeys.leveled _
+    (fun pk sk => bfvBootstrapMarginOk d Q p e r P.secretBd freshBd = true →
+      bfvBudgetOk (p ^ e) Q (bfvBootstrapOutBudget d Q p e r freshBd bkBd P) = true →
+      ValidBootstrapEvalKeys P p e r auts bkBd pk sk)
+    (fun _ hkp => validBootstrapKeys_of_keyGen P p e r auts freshBd bkBd hs hrlk haut hbk hkp)
+    (fun pk sk _ _ _ hct => validPair_enc (secretLaw := secretLaw) (rlkErrLaw := rlkErrLaw)
+      (autErrLaw := autErrLaw) P auts freshBd herr pk.leveled sk _ hct)
+    (fun _ _ op _ _ hlev hbk_ok hpair =>
+      validBootstrapPair_eval P p e r auts freshBd bkBd hp hdvd hlev hbk_ok op hpair)
+    (fun _ _ => rfl)
 
 private theorem bfvBootstrap_tagContract {d Q m : ℕ} [NeZero Q]
     (P : LeveledParams Q) (p e r : ℕ)
