@@ -30,6 +30,9 @@ outer-measure identity.
   complement-symmetry identities.
 * `Cslib.Probability.PMF.mix_bind`, `Cslib.Probability.PMF.bind_mix`,
   `Cslib.Probability.PMF.mix_map`: kernel and pushforward linearity.
+* `Cslib.Probability.PMF.support_subset_mix_left`,
+  `Cslib.Probability.PMF.support_subset_mix_right`: component support inclusion for positive
+  mixture weights.
 * `Cslib.Probability.PMF.toOuterMeasure_mix`: event-probability linearity.
 -/
 
@@ -103,6 +106,20 @@ theorem bind_mix {ι : Type*} (μ : PMF ι) (γ : I) (p q : ι → PMF α) :
 theorem mix_map (γ : I) (p q : PMF α) (f : α → β) :
     (mix γ p q).map f = mix γ (p.map f) (q.map f) := by
   simpa only [PMF.map] using mix_bind γ p q (PMF.pure ∘ f)
+
+/-- A binary mixture with weight `0 < γ` contains the support of its first component. -/
+theorem support_subset_mix_left {γ : I} (hγ : (0 : ℝ) < γ) (p q : PMF α) :
+    p.support ⊆ (mix γ p q).support := fun a ha => by
+  rw [PMF.mem_support_iff, mix_apply]
+  have h1 : ENNReal.ofReal γ * p a ≠ 0 :=
+    mul_ne_zero (ENNReal.ofReal_pos.mpr hγ).ne' ((PMF.mem_support_iff p a).mp ha)
+  exact fun h => h1 (add_eq_zero.mp h).1
+
+/-- A binary mixture with weight `γ < 1` contains the support of its second component. -/
+theorem support_subset_mix_right {γ : I} (hγ : (γ : ℝ) < 1) (p q : PMF α) :
+    q.support ⊆ (mix γ p q).support := by
+  rw [mix_symm]
+  exact support_subset_mix_left (sub_pos.mpr hγ) q p
 
 /-- Event probabilities under a binary mixture are the weighted average of component event
 probabilities. -/

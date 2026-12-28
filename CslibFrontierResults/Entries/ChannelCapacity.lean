@@ -9,6 +9,7 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Probability.AdditiveChannel
+import CslibFrontier.Probability.ChannelInformationRadius
 
 /-!
 # Single-use information capacity of finite channels
@@ -68,3 +69,38 @@ register_result "memoryless-channel-capacity" where
     across a finite index set, generalizing CoverThomas2006, §7.9, Lemma 7.9.2, pp. 206–207. \
     This covers the inequality in (6.1) without claiming its equality characterization."
   corollaries := [Cslib.Probability.PMF.mutualInfo_piChannel_pi]
+
+register_result "channel-capacity-information-radius" where
+  title := "Finite channel capacity equals the KL information radius with a unique optimal \
+    output law"
+  topic := "probability"
+  sources := [
+    { paper := PolyanskiyWu2025,
+      theorem := "Theorem 5.4, Corollaries 5.5, 5.6, and 5.7",
+      locator := "CUP prepublication PDF (2024-08-16), §§5.2-5.3, \
+        printed pp. 94-96 (PDF pp. 119-121), eqs. (5.1)-(5.2)" }
+  ]
+  theorems := [
+    Cslib.Probability.PMF.exists_mutualInfo_channelJoint_eq_infoCapacity,
+    Cslib.Probability.PMF.support_subset_support_bind_of_mutualInfo_eq_infoCapacity,
+    Cslib.Probability.PMF.klDivBits_le_ofReal_infoCapacity_of_mutualInfo_eq,
+    Cslib.Probability.PMF.klDivBits_eq_ofReal_infoCapacity_of_mem_support,
+    Cslib.Probability.PMF.saddlePoint_klDivBits,
+    Cslib.Probability.PMF.bind_eq_of_mutualInfo_eq_infoCapacity,
+    Cslib.Probability.PMF.ofReal_infoCapacity_eq_iInf_iSup_klDivBits,
+    Cslib.Probability.PMF.existsUnique_iSup_klDivBits_eq_ofReal_infoCapacity
+  ]
+  review := .recorded
+  scope := "Single-use channel capacity on a finite nonempty input alphabet and finite output \
+    alphabet, measured in bits via `infoCapacity` and `klDivBits` (`ℝ≥0∞`). Some input law \
+    attains capacity; its induced output law dominates every row (including unused inputs), \
+    satisfies the saddle-point and KKT divergence bounds with equality on the optimizer's \
+    support, is the unique minimizer of the KL information radius over all output distributions \
+    (retaining `⊤` when a candidate misses support), and is shared by all maximizing priors."
+  corollaries := [
+    Cslib.Probability.PMF.ofReal_mutualInfo_channelJoint_add_klDivBits,
+    Cslib.Probability.PMF.ofReal_infoCapacity_le_iSup_klDivBits,
+    Cslib.Probability.PMF.infoCapacity_eq_of_klDivBits_le,
+    Cslib.Probability.PMF.iInf_iSup_klDivBits_ne_top,
+    Cslib.Probability.PMF.infoCapacity_eq_toReal_iInf_iSup_klDivBits
+  ]

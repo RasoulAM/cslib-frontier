@@ -8,6 +8,7 @@ module
 -- upstream: local-only (test driver)
 
 import CslibFrontier.Probability.AdditiveChannel
+import CslibFrontier.Probability.ChannelInformationRadius
 import CslibFrontier.Probability.MutualInformation.DirectSum
 import CslibFrontier.Probability.MutualInformation.KLBridge
 import CslibFrontier.Probability.SDPI.VectorChannel
@@ -26,6 +27,10 @@ example : klDivBits (PMF.pure true) (PMF.pure false) = ⊤ :=
 /-- Identical PMFs have zero KL divergence in bits. -/
 example (p : PMF Bool) : klDivBits p p = 0 :=
   klDivBits_self p
+
+/-- `klDivBits_eq_zero_iff` holds on arbitrary (not necessarily finite) alphabets. -/
+example (p q : PMF ℕ) : klDivBits p q = 0 ↔ p = q :=
+  klDivBits_eq_zero_iff
 
 /-- `condMutualInfo_eq_sum_mutualInfo` is defined once in `DirectSum` without ambiguity. -/
 example {Ω α β γ : Type*} [Fintype γ] [Finite α] [Finite β]
@@ -178,5 +183,135 @@ example :
   rw [piChannel_additiveChannel, (isWeaklySymmetric_additiveChannel _).mutualInfo_uniform,
     infoCapacity_additiveChannel_pi, entropy_pure, sub_zero, ZMod.card, Fintype.card_fin,
     Nat.cast_ofNat, Real.logb_self_eq_one one_lt_two, mul_one]
+
+/-- Helper evaluation for the concrete channel witnesses below: KL divergence in bits from a
+Boolean point mass to the uniform Boolean law is `1`. -/
+private theorem klDivBits_pure_uniform_bool (b : Bool) :
+    klDivBits (PMF.pure b) (uniformOfFintype Bool) = ENNReal.ofReal 1 := by
+  have hsupp : (PMF.pure b).support ⊆ (uniformOfFintype Bool).support := fun y _ => by
+    rw [PMF.mem_support_iff, uniformOfFintype_apply]
+    simp
+  have hreal : (klDivBits (PMF.pure b) (uniformOfFintype Bool)).toReal = 1 := by
+    rw [toReal_klDivBits_eq_sum hsupp, Fintype.sum_bool]
+    cases b <;> simp [PMF.pure_apply, uniformOfFintype_apply]
+  rw [← ENNReal.ofReal_toReal (klDivBits_ne_top_iff.mpr hsupp), hreal]
+
+/-- The 3-input deterministic channel `0 ↦ false, 1 ↦ false, 2 ↦ true` has capacity `1`,
+attained by two distinct priors that share the unique optimal output law `uniformOfFintype Bool`,
+while the uniform input on `Fin 3` is strictly suboptimal. -/
+example :
+    let W : Fin 3 → PMF Bool := fun i => PMF.pure (decide (i = 2))
+    let p₁ : PMF (Fin 3) := (uniformOfFintype Bool).map fun b => if b then 2 else 0
+    let p₂ : PMF (Fin 3) := (uniformOfFintype Bool).map fun b => if b then 2 else 1
+    p₁ ≠ p₂ ∧
+    infoCapacity W = 1 ∧
+    mutualInfo (channelJoint p₁ W) = infoCapacity W ∧
+    mutualInfo (channelJoint p₂ W) = infoCapacity W ∧
+    p₁.bind W = p₂.bind W ∧
+    mutualInfo (channelJoint (uniformOfFintype (Fin 3)) W) < infoCapacity W := by
+  intro W p₁ p₂
+  have hne : p₁ ≠ p₂ := by
+    intro h
+    have h0 := congrArg (fun q : PMF (Fin 3) => (q 0).toReal) h
+    have hp1 : (p₁ 0).toReal = 1 / 2 := by
+      simp [p₁, PMF.map_apply, uniformOfFintype_apply]
+    have hp2 : (p₂ 0).toReal = 0 := by
+      simp [p₂, PMF.map_apply]
+    linarith
+  have hbind₁ : p₁.bind W = uniformOfFintype Bool := by
+    rw [PMF.bind_map]
+    exact (congrArg (uniformOfFintype Bool).bind (funext fun b => by cases b <;> rfl)).trans
+      (PMF.bind_pure _)
+  have hbind₂ : p₂.bind W = uniformOfFintype Bool := by
+    rw [PMF.bind_map]
+    exact (congrArg (uniformOfFintype Bool).bind (funext fun b => by cases b <;> rfl)).trans
+      (PMF.bind_pure _)
+  have hmi₁ : mutualInfo (channelJoint p₁ W) = 1 := by
+    rw [mutualInfo_channelJoint_of_const_entropy (h := 0) (fun _ => entropy_pure _), hbind₁,
+      entropy_uniform, Fintype.card_bool, Nat.cast_ofNat, Real.logb_self_eq_one one_lt_two,
+      sub_zero]
+  have hmi₂ : mutualInfo (channelJoint p₂ W) = 1 := by
+    rw [mutualInfo_channelJoint_of_const_entropy (h := 0) (fun _ => entropy_pure _), hbind₂,
+      entropy_uniform, Fintype.card_bool, Nat.cast_ofNat, Real.logb_self_eq_one one_lt_two,
+      sub_zero]
+  have hcap : infoCapacity W = 1 := by
+    have hcert := (infoCapacity_eq_of_klDivBits_le p₁ (uniformOfFintype Bool) fun x => by
+      rw [hmi₁]
+      exact (klDivBits_pure_uniform_bool _).le).1
+    exact hcert.trans hmi₁
+  have hunif_lt : mutualInfo (channelJoint (uniformOfFintype (Fin 3)) W) < infoCapacity W := by
+    refine lt_of_le_of_ne (mutualInfo_channelJoint_le_infoCapacity _ W) fun heq => ?_
+    have huniq := bind_eq_of_mutualInfo_eq_infoCapacity heq (hmi₁.trans hcap.symm)
+    have ht := congrArg (fun q : PMF Bool => (q true).toReal) (huniq.trans hbind₁)
+    have hlhs : (((uniformOfFintype (Fin 3)).bind W) true).toReal = 1 / 3 := by
+      simp [W, PMF.bind_apply, tsum_fintype, uniformOfFintype_apply, PMF.pure_apply]
+    have hrhs : (uniformOfFintype Bool true).toReal = 1 / 2 := by
+      simp [uniformOfFintype_apply]
+    linarith
+  exact ⟨hne, hcap, hmi₁.trans hcap.symm, hmi₂.trans hcap.symm, hbind₁.trans hbind₂.symm, hunif_lt⟩
+
+/-- Missing-support output candidates yield `⊤` in the information radius of the `0, 0, 1`
+channel, while the minimax infimum over all output laws is finite and equals `ENNReal.ofReal 1`. -/
+example :
+    let W : Fin 3 → PMF Bool := fun i => PMF.pure (decide (i = 2))
+    (⨆ x : Fin 3, klDivBits (W x) (PMF.pure false)) = ⊤ ∧
+    (⨅ Q : PMF Bool, ⨆ x : Fin 3, klDivBits (W x) Q) ≠ ⊤ ∧
+    (⨅ Q : PMF Bool, ⨆ x : Fin 3, klDivBits (W x) Q) = ENNReal.ofReal 1 := by
+  intro W
+  have htop : (⨆ x : Fin 3, klDivBits (W x) (PMF.pure false)) = ⊤ := by
+    have h2 : klDivBits (W 2) (PMF.pure false) = ⊤ :=
+      klDivBits_eq_top_of_not_support_subset (by simp [W])
+    exact top_unique (h2 ▸ le_iSup (fun x : Fin 3 => klDivBits (W x) (PMF.pure false)) 2)
+  let p₁ : PMF (Fin 3) := (uniformOfFintype Bool).map fun b => if b then 2 else 0
+  have hbind₁ : p₁.bind W = uniformOfFintype Bool := by
+    rw [PMF.bind_map]
+    exact (congrArg (uniformOfFintype Bool).bind (funext fun b => by cases b <;> rfl)).trans
+      (PMF.bind_pure _)
+  have hmi₁ : mutualInfo (channelJoint p₁ W) = 1 := by
+    rw [mutualInfo_channelJoint_of_const_entropy (h := 0) (fun _ => entropy_pure _), hbind₁,
+      entropy_uniform, Fintype.card_bool, Nat.cast_ofNat, Real.logb_self_eq_one one_lt_two,
+      sub_zero]
+  have hcap : infoCapacity W = 1 :=
+    (infoCapacity_eq_of_klDivBits_le p₁ (uniformOfFintype Bool) fun x => by
+      rw [hmi₁]
+      exact (klDivBits_pure_uniform_bool _).le).1.trans hmi₁
+  exact ⟨htop, iInf_iSup_klDivBits_ne_top W,
+    (ofReal_infoCapacity_eq_iInf_iSup_klDivBits W).symm.trans (congrArg ENNReal.ofReal hcap)⟩
+
+/-- A constant channel has zero capacity, unique minimizing output law `PMF.pure false`, and
+infinite (`⊤`) KL radius at the missing-support candidate `PMF.pure true`. -/
+example :
+    let W : Bool → PMF Bool := fun _ => PMF.pure false
+    infoCapacity W = 0 ∧
+    (∀ Q : PMF Bool, (⨆ x : Bool, klDivBits (W x) Q) = ENNReal.ofReal (infoCapacity W) ↔
+      Q = PMF.pure false) ∧
+    (⨆ x : Bool, klDivBits (W x) (PMF.pure true)) = ⊤ := by
+  intro W
+  have hmi : mutualInfo (channelJoint (PMF.pure false) W) = 0 := by
+    rw [mutualInfo_channelJoint_of_const_entropy (h := 0) (fun _ => entropy_pure _),
+      PMF.bind_const, entropy_pure, sub_zero]
+  have hcap : infoCapacity W = 0 :=
+    (infoCapacity_eq_of_klDivBits_le (PMF.pure false) (PMF.pure false) fun _ => by
+      rw [klDivBits_self]
+      exact zero_le).1.trans hmi
+  have huniq : ∀ Q : PMF Bool,
+      (⨆ x : Bool, klDivBits (W x) Q) = ENNReal.ofReal (infoCapacity W) ↔ Q = PMF.pure false := by
+    intro Q
+    refine ⟨fun hQ => ?_, fun hQ => ?_⟩
+    · have hp : mutualInfo (channelJoint (PMF.pure false) W) = infoCapacity W :=
+        hmi.trans hcap.symm
+      exact (bind_eq_of_iSup_klDivBits_le hp hQ.le).symm.trans (PMF.bind_const _ _)
+    · rw [hQ, hcap, ENNReal.ofReal_zero]
+      exact le_antisymm (iSup_le fun _ => (klDivBits_self _).le) zero_le
+  have htop : (⨆ x : Bool, klDivBits (W x) (PMF.pure true)) = ⊤ := by
+    have h0 : klDivBits (W false) (PMF.pure true) = ⊤ :=
+      klDivBits_eq_top_of_not_support_subset (by simp [W])
+    exact top_unique (h0 ▸ le_iSup (fun x : Bool => klDivBits (W x) (PMF.pure true)) false)
+  exact ⟨hcap, huniq, htop⟩
+
+/-- The KL information radius is finite on a finite nonempty input alphabet even for an infinite
+output alphabet. -/
+example (W : Bool → PMF ℕ) : (⨅ Q : PMF ℕ, ⨆ x : Bool, klDivBits (W x) Q) ≠ ⊤ :=
+  iInf_iSup_klDivBits_ne_top W
 
 end CslibFrontierTests.Probability.MutualInformation

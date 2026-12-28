@@ -46,6 +46,10 @@ and total variation distance (`dist`):
 
 ## Main results
 
+* `Cslib.Probability.MutualInformation.klDivBits_eq_zero_iff`: definiteness of `klDivBits` on
+  arbitrary discrete alphabets.
+* `Cslib.Probability.MutualInformation.klDivBits_bind_le`: data processing inequality for
+  `klDivBits` under Markov kernels on countable types.
 * `Cslib.Probability.MutualInformation.pinsker_bits`: Pinsker's inequality in bits.
 * `Cslib.Probability.MutualInformation.condMutualInfo_eq_expected_klDivBits`: identity
   expressing conditional mutual information as expected conditional KL divergence in bits.
@@ -122,6 +126,20 @@ theorem klDivBits_eq_top_of_not_support_subset [Finite α] {p q : PMF α}
 theorem klDivBits_self (p : PMF α) : klDivBits p p = 0 := by
   let : MeasurableSpace α := ⊤
   simp [klDivBits, InformationTheory.klDiv_self]
+
+/-- Kullback-Leibler divergence in bits vanishes if and only if the two distributions are equal. -/
+theorem klDivBits_eq_zero_iff {p q : PMF α} : klDivBits p q = 0 ↔ p = q := by
+  let : MeasurableSpace α := ⊤
+  rw [klDivBits, ENNReal.div_eq_zero_iff, or_iff_left ENNReal.ofReal_ne_top,
+    InformationTheory.klDiv_eq_zero_iff, PMF.toMeasure_injective.eq_iff]
+
+/-- Data processing for `klDivBits`: passing two distributions on a countable type through a
+Markov kernel cannot increase their KL divergence in bits. -/
+theorem klDivBits_bind_le [Countable α] (p q : PMF α) (K : α → PMF β) :
+    klDivBits (p.bind K) (q.bind K) ≤ klDivBits p q := by
+  let : MeasurableSpace α := ⊤
+  let : MeasurableSpace β := ⊤
+  exact ENNReal.div_le_div_right (PMF.klDiv_toMeasure_bind_le p q K) _
 
 /-- Finite-sum formula for `(klDivBits p q).toReal` in bits (`Real.logb 2`). -/
 theorem toReal_klDivBits_eq_sum [Fintype α] {p q : PMF α} (h : p.support ⊆ q.support) :
