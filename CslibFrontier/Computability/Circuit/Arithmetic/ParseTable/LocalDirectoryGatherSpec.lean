@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalDirectoryGather
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalDirectoryLayout
-import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
 
 /-!
@@ -35,6 +34,10 @@ phases that do so, run in sequence, write them.
   frame, `stepEmitPre` writes `pre` of job `(b, s)` at the arena cursor and stores its `pre`,
   claim, `mid` and `post` cells.
 * `LocalDirectoryGather.stepEmitPre_preserves`: the loop-state registers it keeps.
+* `LocalDirectoryGather.GatherSpec.mem_hdr`, `LocalDirectoryGather.GatherSpec.mem_entry`: the
+  header words and the entry words in memory that agrees below the range frame;
+  `LocalDirectoryGather.GatherSpec.entry_end_le`, `LocalDirectoryGather.GatherSpec.record_bounds`
+  and `LocalDirectoryGather.GatherSpec.outFrame_le_recsBase` place the entries and the records.
 -/
 
 public section
@@ -245,7 +248,7 @@ variable (spec : GatherSpec w hdr0 baseTbl0 gcfg wcfg argTbl gateTbl prefBits ba
 include spec
 
 /-- The lane of job `(b, s)` is below `2 ^ rVal`, and its record ends before the arena. -/
-private theorem record_bounds (b : Fin gcfg.outB) (s : BitString gcfg.rVal) :
+theorem GatherSpec.record_bounds (b : Fin gcfg.outB) (s : BitString gcfg.rVal) :
     (BitString.equivFin gcfg.rVal s).val < gcfg.twoPowR ∧
       gcfg.recsBase + 12 * (b.val * gcfg.twoPowR + (BitString.equivFin gcfg.rVal s).val) + 12 ≤
         gcfg.arenaBase := by
@@ -256,7 +259,9 @@ private theorem record_bounds (b : Fin gcfg.outB) (s : BitString gcfg.rVal) :
   rw [Nat.succ_mul] at h
   exact ⟨hk, by omega⟩
 
-private theorem readGcfg {mem : ℕ → ℕ} (hBel : ∀ a, a < gcfg.outFrame → mem a = mem0 a)
+/-- In memory that agrees below the range frame with `mem0`, header word `k` is field `k` of
+`gcfg`. -/
+theorem GatherSpec.mem_hdr {mem : ℕ → ℕ} (hBel : ∀ a, a < gcfg.outFrame → mem a = mem0 a)
     (k v : ℕ) (hk : k < 23 := by decide) (hv : gcfg.toList[k]! = v := by rfl) :
     mem (hdr0 + k) = v := by
   have hk' : k < gcfg.toList.length := hk
@@ -264,17 +269,24 @@ private theorem readGcfg {mem : ℕ → ℕ} (hBel : ∀ a, a < gcfg.outFrame �
     getElem!_pos gcfg.toList k hk']
 
 /-- The entry of base `b` lies below the range frame. -/
-private theorem belowEntry (b : Fin gcfg.outB) : baseTbl0 + 7 * b.val + 7 ≤ gcfg.outFrame := by
+theorem GatherSpec.entry_end_le (b : Fin gcfg.outB) :
+    baseTbl0 + 7 * b.val + 7 ≤ gcfg.outFrame := by
   have := spec.belowBaseTbl
   have := Nat.mul_le_mul_left 7 b.isLt
   omega
 
-private theorem readBase {mem : ℕ → ℕ} (hBel : ∀ a, a < gcfg.outFrame → mem a = mem0 a)
+/-- In a layout with a base `b`, the range frame lies before the records. -/
+theorem GatherSpec.outFrame_le_recsBase (b : Fin gcfg.outB) : gcfg.outFrame ≤ gcfg.recsBase :=
+  spec.outLane.trans ((Nat.le_add_right ..).trans (spec.laneRecs b fun _ => false))
+
+/-- In memory that agrees below the range frame with `mem0`, word `k` of the entry of base `b`
+is word `k` of `baseEntries b`. -/
+theorem GatherSpec.mem_entry {mem : ℕ → ℕ} (hBel : ∀ a, a < gcfg.outFrame → mem a = mem0 a)
     (b : Fin gcfg.outB) (k v : ℕ) (hk : k < 7 := by decide)
     (hv : (baseEntries b).toList[k]! = v := by rfl) :
     mem (baseTbl0 + 7 * b.val + k) = v := by
   have hk' : k < (baseEntries b).toList.length := hk
-  have := belowEntry spec b
+  have := spec.entry_end_le b
   rw [hBel _ (by omega), (spec.baseMem b).get k hk', ← hv,
     getElem!_pos (baseEntries b).toList k hk']
 
@@ -296,16 +308,16 @@ private theorem emitLane_of_spec (b : Fin gcfg.outB) (s : BitString gcfg.rVal) {
   have := spec.outLane
   have hFitOut : Fits w gcfg.outFrame := hFitLane.of_le (by omega)
   have hFitHdr := hFitOut.of_le spec.belowHdr
-  have hFitEnt := hFitOut.of_le (belowEntry spec b)
+  have hFitEnt := hFitOut.of_le (spec.entry_end_le b)
   have hSeeds := spec.belowSeeds b
   exact stepEmitLane_exec (seeds := seeds b) z
     (congrArg _ (by simpa [BitString.lsbValue_ofFn] using
       (BitString.lowBits_lsbValue (List.ofFn s)).symm)) hH hB hS
-    (readGcfg spec hBel 6 gcfg.inputBase) (readGcfg spec hBel 7 gcfg.winCfgBase)
-    (readGcfg spec hBel 8 gcfg.outFrame) (readGcfg spec hBel 9 gcfg.winBuf)
-    (readGcfg spec hBel 10 gcfg.laneBuf) (readGcfg spec hBel 18 gcfg.rVal)
-    (readGcfg spec hBel 19 gcfg.prefZeros) (readBase spec hBel b 2 (baseEntries b).seedTblPtr)
-    ((readBase spec hBel b 3 (baseEntries b).seedCount).trans (spec.seedCount b))
+    (spec.mem_hdr hBel 6 gcfg.inputBase) (spec.mem_hdr hBel 7 gcfg.winCfgBase)
+    (spec.mem_hdr hBel 8 gcfg.outFrame) (spec.mem_hdr hBel 9 gcfg.winBuf)
+    (spec.mem_hdr hBel 10 gcfg.laneBuf) (spec.mem_hdr hBel 18 gcfg.rVal)
+    (spec.mem_hdr hBel 19 gcfg.prefZeros) (spec.mem_entry hBel b 2 (baseEntries b).seedTblPtr)
+    ((spec.mem_entry hBel b 3 (baseEntries b).seedCount).trans (spec.seedCount b))
     (fun _ => ⟨(spec.seedsMem b).frame fun a _ ha => hBel a (by
         rw [Block.pairWords_length] at ha; omega),
       .inl (by rw [Block.pairWords_length]; omega),
@@ -339,13 +351,13 @@ private theorem copyPre_of_spec {arCur : ℕ} (b : Fin gcfg.outB) (s : BitString
   rw [List.length_append] at hFitAr
   have hFitOut : Fits w gcfg.outFrame := hFitAr.of_le (by omega)
   obtain ⟨y, hy, ht0, hc1, hbits, hfr⟩ := stepCopyPre_exec
-    (tagPtr := (baseEntries b).baseTagPtr) z hH hB hA hO hC9 (readGcfg spec hBel 10 gcfg.laneBuf)
-    (by simpa using readBase spec hBel b 0 (baseEntries b).baseTagPtr)
-    ((readBase spec hBel b 1 (baseEntries b).baseTagLen).trans hTagLen)
+    (tagPtr := (baseEntries b).baseTagPtr) z hH hB hA hO hC9 (spec.mem_hdr hBel 10 gcfg.laneBuf)
+    (by simpa using spec.mem_entry hBel b 0 (baseEntries b).baseTagPtr)
+    ((spec.mem_entry hBel b 1 (baseEntries b).baseTagLen).trans hTagLen)
     ((spec.baseTagMem b).frame fun a _ ha => hBel a (by
       rw [List.length_map, ← hTagLen] at ha; omega)) hLane
     (.inl (by omega)) (.inl (by omega)) ((hFitOut.of_le spec.belowHdr).of_le (by omega))
-    ((hFitOut.of_le (belowEntry spec b)).of_le (by omega)) (hFitOut.of_le (by omega))
+    ((hFitOut.of_le (spec.entry_end_le b)).of_le (by omega)) (hFitOut.of_le (by omega))
     (hFitAr.of_le (by omega)) (by rwa [← Nat.add_assoc] at hFitAr)
   refine ⟨y, by rw [hTagLen]; exact hy, ht0, by rw [hc1, List.length_append, Nat.add_assoc],
     hbits, fun a ha => hfr a (by rw [List.length_append] at ha; omega)⟩
@@ -368,12 +380,12 @@ private theorem preRec_of_spec {arCur arEnd idx : ℕ} (b : Fin gcfg.outB) (s : 
         a = gcfg.recsBase + 12 * idx + 7 ∨ gcfg.recsBase + 12 * idx + 10 ≤ a →
         y.mem a = z.mem a := by
   subst hidx
-  have hRec := (record_bounds spec b s).2
+  have hRec := (spec.record_bounds b s).2
   have := spec.outLane; have := spec.belowHdr; have := spec.laneRecs b s
   have hFitOut : Fits w gcfg.outFrame := hFitAr.of_le (by omega)
   exact stepEmitPreRec_exec z hH hCR hI hO ht0 hc1
-    (by simpa using readGcfg spec hBel 0 gcfg.cABase) (readGcfg spec hBel 11 gcfg.midPtr)
-    (readGcfg spec hBel 12 gcfg.postPtr) (readGcfg spec hBel 22 gcfg.claimsSpan)
+    (by simpa using spec.mem_hdr hBel 0 gcfg.cABase) (spec.mem_hdr hBel 11 gcfg.midPtr)
+    (spec.mem_hdr hBel 12 gcfg.postPtr) (spec.mem_hdr hBel 22 gcfg.claimsSpan)
     (.inl (by omega)) (hFitOut.of_le (by omega)) (hFitAr.of_le (by omega))
     (spec.fitClaimsEnd b s) spec.fitMid spec.fitPost
 
@@ -420,9 +432,7 @@ theorem stepEmitPre_exec
         a < arCur ∨ arCur + pre.length ≤ a → y.mem a = z.mem a := by
   intro idx cell lane pre
   change Fits w (arCur + pre.length) at hFit
-  have hLen : pre.length ≥ (eLocalJobLane lane).length := by
-    simp only [pre, delimit_eLocalJobStatic, List.length_append, length_delimit]; omega
-  obtain ⟨hsLt, hRec⟩ := record_bounds spec b s
+  obtain ⟨hsLt, hRec⟩ := spec.record_bounds b s
   have hLR : gcfg.laneBuf + (eLocalJobLane lane).length ≤ gcfg.recsBase := spec.laneRecs b s
   have := spec.outLane
   have hFitAr : Fits w gcfg.arenaBase := hFit.of_le (by omega)
