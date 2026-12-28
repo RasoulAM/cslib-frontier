@@ -28,7 +28,7 @@ and `r` noise-extraction digits, composing `CslibFrontier.Crypto.Computational.R
 with `CslibFrontier.Crypto.Computational.RLWE.BFV.LeveledINDCPAD` without duplicating leveled
 operations or relinearization keys:
 
-1. **Bootstrapped BFV scheme** (`BootstrapEvalKeys`, `BootstrapOp`, `bfvBootstrapMarginOk`,
+1. **Bootstrapped BFV scheme** (`BootstrapEvalKeys`, `BootstrapOp`,
    `bfvBootstrapOutBudget`, `bfvBootstrapKeyGen`, `bfvBootstrapEvalPlain`, `bfvBootstrapEvalCt`,
    `bfvBootstrapScheme`, `bfvBootstrapIdealDecComp`): wraps `LeveledEvalKeys` with a
    per-coefficient bootstrapping key `bk : Fin d → Ciphertext d Q` (reusing `leveled.rlk`), extends
@@ -102,8 +102,8 @@ No `CslibFrontierResults/` entry is claimed.
   with a per-coefficient bootstrapping key `bk : Fin d → Ciphertext d Q`.
 * `Cslib.Crypto.RLWE.BFV.BootstrapOp`: operations extending `CircuitOp d t m` with unary
   in-place `.bootstrap`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapMarginOk`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapOutBudget`:
-  computable integer modulus-switching margin predicate and reset noise budget after bootstrapping.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapOutBudget`:
+  reset noise budget after bootstrapping.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapKeyGen`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapEvalPlain`,
   `Cslib.Crypto.RLWE.BFV.bfvBootstrapEvalCt`, `Cslib.Crypto.RLWE.BFV.bfvBootstrapScheme`,
   `Cslib.Crypto.RLWE.BFV.bfvBootstrapIdealDecComp`: key generation (reusing `bfvLeveledKeyGen` and
