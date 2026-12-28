@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 168 | 5 | 51 | 0 | 76 | **57.7%** | 56.0% |
+| Theorem | 309 | 9 | 2.9% | 300 | 169 | 5 | 51 | 0 | 75 | **58.0%** | 56.3% |
 | Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 127 | 4 | 26 | 0 | 168 | **40.3%** | 29.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **428** | **9** | **110** | **0** | **280** | **52.8%** | **42.0%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 127 | 4 | 27 | 0 | 167 | **40.3%** | 29.8% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **429** | **9** | **111** | **0** | **278** | **53.0%** | **42.1%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 43 | 1 | 1 | 22 | **65.7%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 44 | 1 | 2 | 20 | **67.2%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **44 covered** (65.7% of formalizable; 43 direct, 1 source corrected), 1 partial, 22 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **45 covered** (67.2% of formalizable; 44 direct, 1 source corrected), 2 partial, 20 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -426,7 +426,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **44 covered** (65.7% of fo
 | 5.15, Remark 5.15 (Third-moment simplification for bounded summands) | Lemma | 119 | **Not reusable.** One-line algebraic bound `∑ E[abs(X_i)^3] ≤ ε ∑ E[X_i^2] = ε` when `abs(X_i) ≤ ε` a.s.; expository remark. |
 | 5.16, Theorem 5.16 (L^1 norm of regular linear form close to √(2/π)) | Theorem | 119 | **Covered.** `Cslib.BitString.abs_expect_abs_sum_signVal_mul_sub_sqrt_two_div_pi_le` in [RegularLinearForm.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularLinearForm.lean) gives the dimension-independent bound `4ε` for arbitrary real weights of squared norm one with magnitudes at most `ε` (registered `odonnell-regular-linear-form-mean-absolute`). This direct Stein proof is independent of the nonuniform CDF assumption in Exercise 5.31(d). |
 | 5 §5.2 (Sheppard), Sheppard's Formula | Theorem | 120 | **Covered.** `ProbabilityTheory.integral_correlatedGaussian_indicator_Iic_mul` and `ProbabilityTheory.measureReal_correlatedGaussian_zero_mem_uIoc` in [Gaussian/Correlated.lean](../CslibFrontier/Foundations/Probability/Gaussian/Correlated.lean), and `ProbabilityTheory.measureReal_stdGaussian_zero_mem_uIoc_eq_arccos` in [Gaussian/Sheppard.lean](../CslibFrontier/Foundations/Probability/Gaussian/Sheppard.lean). |
-| 5.17, Theorem 5.17 (Noise stability of ε-regular unbiased LTFs) | Theorem | 121 | **Not located.** Quantitative 2D Berry–Esseen stability bound `abs(Stab_ρ[f] - (2/π) arcsin ρ) ≤ O(ε / √(1 - ρ^2))` for general regular LTFs is not located. |
+| 5.17, Theorem 5.17 (Noise stability of ε-regular unbiased LTFs) | Theorem | 121 | **Covered.** `Cslib.BitString.abs_noiseStability_signRound_sub_arcsin_le` in [RegularStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) gives error at most `1592ε/√(1−ρ²)` for all real unit vectors with coordinate magnitudes at most `ε` and `abs(ρ) < 1`, including the unbiased case. Ties round to +1. The proof uses conditional univariate comparisons (registered `odonnell-regular-threshold-noise-stability`). Exercise 5.33 is separate. |
 | 5.18, Theorem 5.18 (Monotonicity and arcsin bounds for Stab_ρ[Maj_n]) | Theorem | 121 | **Covered.** `Cslib.BitString.noiseStability_signVal_majority_succ_lt` in [MajorityFourier.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityFourier.lean) (registered `odonnell-majority-noise-stability-decreases`) and `Cslib.BitString.le_noiseStability_signVal_majority` and `Cslib.BitString.noiseStability_signVal_majority_le` in [MajorityStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityStability.lean) (registered `odonnell-majority-noise-stability-bounds`). |
 | 5 §5.2 (MIST preview), Majority Is Stablest Theorem (preview statement) | Theorem | 121 | **Not reusable.** Forward preview of the Majority Is Stablest Theorem, which is proved and tracked in Chapter 11 (§11.7, p. 327/368); excluded here to avoid double-counting. |
 | 5.19, Theorem 5.19 (Exact Fourier coefficients of Maj_n) | Theorem | 122 | **Covered.** `Cslib.BitString.fourierCoeff_signVal_majority_of_even` and `Cslib.BitString.fourierCoeff_signVal_majority_of_card_eq` in [MajorityFourier.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityFourier.lean) (registered `odonnell-majority-fourier-coefficients`). |
@@ -485,7 +485,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **44 covered** (65.7% of fo
 | Ex. 5.30, Prove Proposition 5.25 via the CLT | Exercise | 137 | **Not reusable.** Proof-completion exercise duplicating Proposition 5.25 (`Cslib.BitString.tendsto_levelWeight_one_hammingBall`) with no separate reusable statement. |
 | Ex. 5.31, Prove Theorem 5.16 via Berry–Esseen | Exercise | 137 | **Covered.** [TailIntegration.lean](../CslibFrontier/Probability/BitString/Rademacher/TailIntegration.lean) checks both tails in (a) inline. The first absolute moment error is at most `2(30εT + exp(−T²/2))` for `T ≥ 0`, hence `2(30√2 + 1)ε√(log(1/ε))` for `ε ≤ exp(−1)`. Part (d) deduces `8Cε` from the nonuniform Berry–Esseen estimate supplied in the question (registered `odonnell-tail-integral-regular-linear-form` for (b–d)). |
 | Ex. 5.32, Limiting noise stability Λ_ρ(μ) of Hamming balls | Exercise | 138 | **Not located.** Gaussian quadrant limit `Stab_ρ[f_n] → Λ_ρ(μ)` for biased Hamming balls is not located. |
-| Ex. 5.33, Multidimensional Berry–Esseen Theorem (Bentkus, Theorem 5.38) and Theorem 5.17 | Exercise | 138 | **Not located.** Multidimensional convex-set Berry–Esseen theorem (Theorem 5.38) and deduction of Theorem 5.17 are not located. |
+| Ex. 5.33, Multidimensional Berry–Esseen Theorem (Bentkus, Theorem 5.38) and Theorem 5.17 | Exercise | 138 | **Partial.** `Cslib.BitString.abs_correlatedSignSum_sub_gaussian_le` in [RegularStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) gives an unconditional comparison with the matching Gaussian on every measurable convex set for the specific correlated sign sums, with error `488ε/√(1−ρ²)` (registered `correlated-sign-convex-comparison`). Theorem 5.17 is proved directly. The inverse covariance calculation and deduction via the general Theorem 5.38 are separate. Theorem 5.38 remains open here. |
 | Ex. 5.34, Finite-input-length classes are vacuously uniformly noise-stable | Exercise | 138 | **Not reusable.** Trivial sanity-check exercise (`NS_δ[f] ≤ n δ` from Exercise 2.42) illustrating why Definition 5.34 is only interesting for infinite classes. |
 | Ex. 5.35, Robust edge-isoperimetric / weak FKN bound for I[f] ≤ 1 + δ | Exercise | 138 | **Covered.** `Cslib.BitString.exists_hammingDist_xor_div_le_of_totalInfluence_le` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) gives distance at most `δ` to a literal for balanced functions (registered `odonnell-robust-edge-isoperimetry`). |
 | Ex. 5.36, Optimality of Theorem 5.33's δ^2 log(1/δ) error term | Exercise | 138 | **Covered.** `Cslib.BitString.exists_tendsto_zero_levelWeight_one_ge_log` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) changes a dictator at one input for a sequence `δ → 0⁺`, obtaining the logarithmic term with factor `1/4` (registered `odonnell-improved-fkn-sharpness`). |

@@ -10434,6 +10434,18 @@ The cutoff `√(2 log(1/ε))` gives (c) with constant `2(30√2 + 1)` for `ε �
 Part (d) assumes the supplied nonuniform CDF estimate `C Σ |aᵢ|³/(1 + |t|³)`, needed only for nonnegative thresholds, and deduces error at most `8Cε`.
 [ODonnellTailIntegration](../CslibFrontierResults/Entries/ODonnellTailIntegration.lean) registers (b–d).
 The unconditional proof of Theorem 5.16 above is independent of that nonuniform estimate.
+For Theorem 5.17 (§5.2, p. 121), [RegularStability](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) proves that a homogeneous sign with unit weights bounded in magnitude by `ε` has noise stability within `1592ε/√(1−ρ²)` of `(2/π) arcsin ρ` for `|ρ| < 1`.
+This includes unbiased thresholds and also allows nonzero mean, with zero rounding to +1.
+Conditioning on the flipped coordinates gives two independent sums.
+[RademacherVariance](../CslibFrontier/Foundations/BooleanAnalysis/RademacherVariance.lean) compares each sum with a Gaussian of prescribed variance, and [RademacherQuadrant](../CslibFrontier/Foundations/BooleanAnalysis/RademacherQuadrant.lean) compares their joint event by integrating one coordinate at a time.
+Averaging the variance errors gives `368ε/√(1−ρ²)` for lower halfspace indicators at any common threshold.
+[ODonnellRegularStability](../CslibFrontierResults/Entries/ODonnellRegularStability.lean) registers the sign theorem.
+For the linear forms in Exercise 5.33 (§5.6, p. 138), the same argument gives a comparison on every measurable convex set in the plane.
+For each mask of flips the two independent sums enter as their sum and difference.
+Each section in these coordinates is an interval, so the one-dimensional comparison for arbitrary endpoints applies twice.
+The joint probability differs from the matching Gaussian probability by at most `488ε/√(1−ρ²)`.
+[CorrelatedSignConvex](../CslibFrontierResults/Entries/CorrelatedSignConvex.lean) registers this as an independent result for the specific sign sums.
+The general third-moment estimate in Theorem 5.38 remains open.
 For the 2/π Theorem (§5.4, pp. 127–129), [RegularLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) gives (5.16) with error `8ε` for functions valued in `[-1,1]` whose singleton coefficients have magnitude at most `ε`.
 When a Boolean function satisfies the same singleton bound and has degree-one weight at least `2/π − ε`, it disagrees with the sign of its degree-one part on at most a `23√ε` fraction of inputs, taking the sign of zero to be `+1` as on p. 113.
 The proof combines Theorem 5.16 with [Rademacher anti-concentration](../CslibFrontier/Foundations/BooleanAnalysis/RademacherBerryEsseen.lean) on a centered interval.

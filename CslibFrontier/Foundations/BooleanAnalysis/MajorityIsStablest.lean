@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.StableInfluence
 public import CslibFrontier.Foundations.Probability.Gaussian.Quadrant
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
+import CslibFrontier.Foundations.BooleanAnalysis.NoiseAffine
 import CslibFrontier.Foundations.BooleanAnalysis.Degree
 import CslibFrontier.Foundations.BooleanAnalysis.InvarianceNoise
 import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
@@ -918,26 +919,8 @@ theorem majorityIsStablest_of_expect_eq_zero {ρ ε : ℝ} (hρ0 : 0 ≤ ρ) (h�
     linarith [hinf i]
   have hstabg := h g hg01 hgmean hinfg
   have hstab_eq : noiseStability ρ g = 1 / 4 + 1 / 4 * noiseStability ρ f := by
-    rw [noiseStability_eq_sum, noiseStability_eq_sum,
-      ← sum_filter_add_sum_filter_not (univ : Finset (Finset ι)) (fun S => S ≠ ∅),
-      ← sum_filter_add_sum_filter_not (univ : Finset (Finset ι)) (fun S => S ≠ ∅)]
-    have hg0 : ∑ S with ¬ S ≠ ∅, ρ ^ #S * fourierCoeff g S ^ 2 = 1 / 4 := by
-      simp only [not_not]
-      rw [sum_eq_single ∅ (fun S hS hne => absurd (mem_filter.1 hS).2 hne) (by simp),
-        Finset.card_empty, pow_zero, one_mul, fourierCoeff_empty, hgmean]
-      norm_num
-    have hf0 : ∑ S with ¬ S ≠ ∅, ρ ^ #S * fourierCoeff f S ^ 2 = 0 := by
-      simp only [not_not]
-      rw [sum_eq_single ∅ (fun S hS hne => absurd (mem_filter.1 hS).2 hne) (by simp),
-        Finset.card_empty, pow_zero, one_mul, fourierCoeff_empty, hmean]
-      norm_num
-    have hnz : ∑ S with S ≠ ∅, ρ ^ #S * fourierCoeff g S ^ 2 =
-        1 / 4 * ∑ S with S ≠ ∅, ρ ^ #S * fourierCoeff f S ^ 2 := by
-      rw [mul_sum]
-      refine sum_congr rfl fun S hS => ?_
-      rw [hcoeff (mem_filter.1 hS).2]
-      ring
-    rw [hg0, hf0, hnz, add_zero, add_comm]
+    rw [hgf_eq, noiseStability_affine, hmean]
+    ring
   have heq_rhs : 4 * (1 / 2 - arccos ρ / (2 * π) + ε / 4) - 1 = 1 - 2 / π * arccos ρ + ε := by
     field_simp
     ring
