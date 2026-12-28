@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Union
@@ -73,6 +74,8 @@ gives the additive proxy, which feeds `succProbability_pbsDecodeErrorGame_le_of_
   `bkErrLawOfCoeff` and independent key-switching error laws under sub-Gaussian coordinate errors.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_pbsDecodeErrorGame_le_of_subgaussian`: exponential
   bound on the PBS decoding-error probability.
+* `Cslib.Crypto.RLWE.TFHE.toNNReal_mul_two_exp_le_of_le`: scales `Real.exp_le_half_pow` into an
+  `ℝ≥0` coercion bound for closed sub-Gaussian tail witnesses.
 
 ## References
 
@@ -365,5 +368,13 @@ private example {d q ℓ : ℕ} {Ω : Type*} [Fintype Ω] (b_g : ℕ) (S : Negac
   refine ⟨by simp [blindRotateVarianceBound], measure_mono_null (fun ω hω => ?_)
     (measure_empty (μ := (bkCoeffProductLaw μ).toOuterMeasure))⟩
   exact (not_le.2 ht (by simpa [blindRotateNoiseOfSample] using hω)).elim
+
+/-- Scales `Real.exp_le_half_pow` into `ℝ≥0` coercion form: if `0 ≤ c` and `x ≤ -n`, then
+`((c * (2 * exp x)).toNNReal : ℝ) ≤ c * (2 * (1 / 2) ^ n)`. -/
+theorem toNNReal_mul_two_exp_le_of_le {c x : ℝ} (hc : 0 ≤ c) (n : ℕ) (hx : x ≤ -(n : ℝ)) :
+    (Real.toNNReal (c * (2 * Real.exp x)) : ℝ) ≤ c * (2 * (1 / 2 : ℝ) ^ n) :=
+  (Real.coe_toNNReal _ (mul_nonneg hc (mul_nonneg zero_le_two (Real.exp_pos x).le))).trans_le <|
+    mul_le_mul_of_nonneg_left
+      (mul_le_mul_of_nonneg_left (Real.exp_le_half_pow n hx) zero_le_two) hc
 
 end Cslib.Crypto.RLWE.TFHE

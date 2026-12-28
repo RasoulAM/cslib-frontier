@@ -14,7 +14,6 @@ public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Event
@@ -38,9 +37,9 @@ evaluation (`rgswDFAEval`) and forward bootstrapped unbounded-length LWE DFA eva
 [Vershynin2018]):
 
 1. **Reverse-order RGSW `CMuxTree` DFA (`rgswDFAStreamLaw`, `rgswDFAFailureGame`,
-   `succProbability_rgswDFAFailureGame_le`, `succProbability_rgswDFAFailureGame_le_of_subgaussian`,
-   `succProbability_rgswDFAFailureGame_eq_one_of_ne`):** samples `L` independent vectors of `k`
-   RGSW bit encryptions via `Probability.PMF.piFin` and `TFHE.rgswVecLaw`, peels each layer via
+   `succProbability_rgswDFAFailureGame_le`,
+   `succProbability_rgswDFAFailureGame_le_of_subgaussian`):** samples `L` independent vectors of
+   `k` RGSW bit encryptions via `Probability.PMF.piFin` and `TFHE.rgswVecLaw`, peels each layer via
    `TFHE.toOuterMeasure_rgswVec_bind_le`, and specializes to independent sub-Gaussian coefficient
    error laws via `TFHE.bkErrLawOfCoeff_tail_subgaussian_le`.
 2. **Forward bootstrapped unbounded-length LWE DFA (`lweDFAFailureGame`,
@@ -58,41 +57,28 @@ evaluation (`rgswDFAEval`) and forward bootstrapped unbounded-length LWE DFA eva
   are mutually independent, and every upper bound pushes entrywise `ℓ_∞` tail bounds through the
   deterministic envelopes of `HomomorphicDFA`. No computational hardness assumptions, concrete
   deployment parameter sets, or asymptotic runtime claims are proved.
-* **Parameter constraints and guards:** both failure games carry `[NeZero d] [NeZero q]` with zero
-  short-circuit branches (`succProbability_lweDFAFailureGame_le` and `_le_of_subgaussian`
-  additionally carry `[NeZero A]`, while `succProbability_lweDFAFailureGame_shift_eq_one` derives
-  it from `a' : Fin A` and omits the dead `if L = 0` branch in `hdec`).
-  `succProbability_rgswDFAFailureGame_le` and `succProbability_rgswDFAFailureGame_eq_one_of_ne`
-  guard `hq_decomp` on `L ≠ 0 → k ≠ 0 →` and `hstream` on `k ≠ 0 →` (before `∀ t : Fin L`),
-  collapsing the RHS to `0` at `L = 0 ∨ k = 0` (keeping `hdec` unguarded since `2 * (q % 2) < q`
-  is needed even at `L = 0`). `succProbability_rgswDFAFailureGame_le_of_subgaussian` omits the
-  redundant `k ≠ 0 →` on `hsub` (since `lvl : Fin k` is empty at `k = 0`).
-  `succProbability_lweDFAFailureGame_le` guards `hq_g`,
-  `hq_ks`, `hmargin`, and `hksk` on `L ≠ 0 →`, `hbk` on `L ≠ 0 → n ≠ 0 →` (charging
-  `if n ≠ 0 then δ_bk else 0`), and `hs_in` on `L ≠ 0 → W < n →` (since
-  `BitString.weight s_in ≤ n`; `hin` is quantified directly over `∀ t : Fin L`), collapsing the RHS
-  to `0` at `L = 0` while keeping `hdec` unguarded (`2 * (P_tot - 1) * (q % P_tot) < q`).
-* **Exact `= 1` failure mechanisms:** `succProbability_lweDFAFailureGame_shift_eq_one` injects a
-  secret-independent additive error shift into one input LWE ciphertext, reaching exact failure
-  probability `1` against the true target `dfaRun step q₀ w`. For `rgswDFAFailureGame`, row `0` of
-  `rgswEncrypt` multiplies the encrypted bit by `-S`, so no `S`-independent shift turns
-  `rgswEncrypt S μ` into `rgswEncrypt S μ'`, whereas an `S`-independent body error `e₁` on the
-  trivial initial layer (`mask = 0`, `body = out st`) triggers exact `= 1` noise-overflow failure
-  against the true target (witnessed in `W1c`);
-  `rgswDFAFailureGame` additionally accepts `expected : Bool`, and
-  `succProbability_rgswDFAFailureGame_eq_one_of_ne` proves exact `= 1` target-mismatch failure
-  whenever `accept (dfaRun step q₀ w) ≠ expected` under zero-tail errors and `hdec`.
+* **Parameter constraints:** both failure games fix the target to `dfaRun step q₀ w` and carry
+  `[NeZero d] [NeZero q]`. `succProbability_rgswDFAFailureGame_le` collapses to `0` at
+  `L = 0 ∨ k = 0` while keeping `hdec` unguarded (`2 * (q % 2) < q`).
+  `succProbability_lweDFAFailureGame_le` adds `[NeZero A]` and collapses to `0` at `L = 0` (with
+  `hdec` unguarded and `hbk` charging `δ_bk` only when `n ≠ 0`);
+  `succProbability_lweDFAFailureGame_shift_eq_one` derives `[NeZero A]` from `a' : Fin A`.
+* **Exact `= 1` failure mechanisms:** `succProbability_lweDFAFailureGame_shift_eq_one` adds a
+  secret-independent multiple of `⌊q / (2 * (numStates * A))⌋` to one input LWE ciphertext error,
+  forcing failure probability `1` against `dfaRun step q₀ w`. For `rgswDFAFailureGame`, an
+  `S`-independent body error `e₁` on the trivial initial layer (`mask = 0`, `body = out st`)
+  triggers exact `= 1` noise-overflow failure against the true target (witnessed in `W1c`).
 * **Total-division convention:** sub-Gaussian specializations impose no positivity hypothesis on
   `σ_* : ℝ≥0`; at `σ = 0`, Lean's division-by-zero convention yields
   `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`, giving a valid trivial upper bound.
 * **Witnesses:** `W1a` gives closed `0`-binder `σ = 1` fair-coin `< 1` witnesses for both games
   on the 3-state binary divisibility-by-3 DFA (`q = 2 ^ 28`, `d = 32`, `n = 2`, `b = 1`, `ℓ = 28`,
-  `B = 5`, `s_in = ![true, false]`, `W = 1 < 2`); `W1b` gives closed `= 1` witnesses for both games
-  (target mismatch on `101₂` for `rgswDFAFailureGame`, single-symbol error shift `110₂ → 111₂` for
-  `lweDFAFailureGame`); `W1c` gives a closed `= 1` true-target RGSW noise-overflow witness on
-  `w = ![0]` (`L = 1`, `k = 1`, `q = 2 ^ 28`, `b = 1`, `ℓ = 28`) using `e₀ = 0` and an
-  `S`-independent body error `e₁` of constant term `2 ^ 27` at digit `27`; `W2` checks `L = 0`,
-  `k = 0`, and `W = 2 = n` (uniform `s_in`, `δ_s = 1`) boundaries collapsing to `≤ 0`.
+  `B = 5`, `s_in = ![true, false]`, `W = 1 < 2`); `W1b` gives a closed `= 1` single-symbol additive
+  plaintext-scaling error shift witness (`110₂ → 111₂`) for `lweDFAFailureGame`; `W1c` gives a
+  closed `= 1` true-target RGSW noise-overflow witness on `w = ![0]` (`L = 1`, `k = 1`,
+  `q = 2 ^ 28`, `b = 1`, `ℓ = 28`) using `e₀ = 0` and an `S`-independent body error `e₁` of
+  constant term `2 ^ 27` at digit `27`; `W2` checks `L = 0`, `k = 0`, and `W = 2 = n` (uniform
+  `s_in`, `δ_s = 1`) boundaries collapsing to `≤ 0`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -101,7 +87,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.rgswDFAStreamLaw`: product law over `L` RGSW-encrypted `k`-bit symbols
   built from `Probability.PMF.piFin` and `TFHE.rgswVecLaw`.
 * `Cslib.Crypto.RLWE.TFHE.rgswDFAFailureGame`: probabilistic decoding-failure game for
-  `rgswDFAEval` against target bit `expected`.
+  `rgswDFAEval` against `accept (dfaRun step q₀ w)`.
 * `Cslib.Crypto.RLWE.TFHE.lweDFAFailureGame`: probabilistic decoding-failure game for `lweDFAEval`
   with shared `TFHE.tfheEvalKeyLaw` across arbitrary stream length `L`.
 
@@ -111,14 +97,12 @@ No `CslibFrontierResults/` entry is claimed.
   `rgswDFAFailureGame`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_rgswDFAFailureGame_le_of_subgaussian`: sub-Gaussian
   specialization for `rgswDFAFailureGame`.
-* `Cslib.Crypto.RLWE.TFHE.succProbability_rgswDFAFailureGame_eq_one_of_ne`: exact `= 1` failure
-  for `rgswDFAFailureGame` under target mismatch and zero-tail errors.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_lweDFAFailureGame_le`: guarded stream-length-independent
   key-tail union bound for `lweDFAFailureGame`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_lweDFAFailureGame_le_of_subgaussian`: sub-Gaussian
   specialization for `lweDFAFailureGame`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_lweDFAFailureGame_shift_eq_one`: exact `= 1` failure for
-  `lweDFAFailureGame` under a single-symbol additive LWE error shift.
+  `lweDFAFailureGame` under a single-symbol additive plaintext-scaling error shift.
 
 ## References
 
@@ -162,19 +146,19 @@ open scoped NNReal ENNReal
 /-- Probabilistic decoding-failure game for reverse-order RGSW `CMuxTree` DFA evaluation
 (`rgswDFAEval`): samples `S ← sRLWELaw` and `stream ← rgswDFAStreamLaw b S w streamErrLaws`,
 decodes coefficient `0` of the final phase via `ZMod.modulusSwitch 2`, and outputs `true` iff it
-disagrees with `expected`. -/
+disagrees with `accept (dfaRun step q₀ w)`. -/
 @[expose] noncomputable def rgswDFAFailureGame {numStates d q ℓ k L : ℕ} [NeZero d] [NeZero q]
     (b : ℕ) (step : Fin numStates → Fin (2 ^ k) → Fin numStates) (q₀ : Fin numStates)
     (accept : Fin numStates → Bool) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (streamErrLaws : Fin L →
       PMF ((Fin k → Fin ℓ → Negacyclic ℤ d) × (Fin k → Fin ℓ → Negacyclic ℤ d)))
-    (w : Fin L → Fin (2 ^ k)) (expected : Bool) : Game := do
+    (w : Fin L → Fin (2 ^ k)) : Game := do
   let S ← sRLWELaw
   let stream ← rgswDFAStreamLaw b S w streamErrLaws
   let out : Fin numStates → ZMod q :=
     fun st => (((if accept st then 1 else 0) * (q / 2) : ℕ) : ZMod q)
   pure (decide (ZMod.modulusSwitch 2 (((rgswDFAEval b step q₀ out stream).phase S).coeffs 0) ≠
-    if expected then 1 else 0))
+    if accept (dfaRun step q₀ w) then 1 else 0))
 
 private theorem toOuterMeasure_rgswDFAStreamLaw_bind_le {d q ℓ k L : ℕ} [NeZero q]
     (b B_rgsw : ℕ) (S : Negacyclic (ZMod q) d) (w : Fin L → Fin (2 ^ k))
@@ -219,13 +203,13 @@ private theorem toOuterMeasure_rgswDFAFailureGame_le {numStates d q ℓ k L : �
     (accept : Fin numStates → Bool) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (streamErrLaws : Fin L →
       PMF ((Fin k → Fin ℓ → Negacyclic ℤ d) × (Fin k → Fin ℓ → Negacyclic ℤ d)))
-    (w : Fin L → Fin (2 ^ k)) (expected : Bool) (δ : Fin L → ℝ≥0)
+    (w : Fin L → Fin (2 ^ k)) (δ : Fin L → ℝ≥0)
     (hstream : k ≠ 0 → ∀ t, (streamErrLaws t).toOuterMeasure
       {err | ¬ ∀ lvl j i,
         |(err.1 lvl j).coeffs i| ≤ B_rgsw ∧ |(err.2 lvl j).coeffs i| ≤ B_rgsw} ≤ δ t)
     (hdec : 4 * rgswDFANoiseBound L k d b ℓ B_rgsw + 2 * (q % 2) < q)
-    (ev : Set Bool) (hev : decide (accept (dfaRun step q₀ w) ≠ expected) ∉ ev) :
-    (rgswDFAFailureGame b step q₀ accept sRLWELaw streamErrLaws w expected).toOuterMeasure ev ≤
+    (ev : Set Bool) (hev : false ∉ ev) :
+    (rgswDFAFailureGame b step q₀ accept sRLWELaw streamErrLaws w).toOuterMeasure ev ≤
       ((if L ≠ 0 ∧ k ≠ 0 then ∑ t : Fin L, δ t else 0 : ℝ≥0) : ℝ≥0∞) := by
   let g : Fin numStates → ZMod 2 := fun st => if accept st then 1 else 0
   have hdec' : 2 * 2 * rgswDFANoiseBound L k d b ℓ B_rgsw + 2 * (2 - 1) * (q % 2) < q := by omega
@@ -242,8 +226,7 @@ private theorem toOuterMeasure_rgswDFAFailureGame_le {numStates d q ℓ k L : �
         (∀ t lvl j i, |(e₁ t lvl j).coeffs i| ≤ B_rgsw)) :
       decide (ZMod.modulusSwitch 2 (((rgswDFAEval b step q₀
           (fun st => (((if accept st then 1 else 0) * (q / 2) : ℕ) : ZMod q))
-          stream).phase S).coeffs 0) ≠ if expected then 1 else 0) =
-        decide (accept (dfaRun step q₀ w) ≠ expected) := by
+          stream).phase S).coeffs 0) ≠ if accept (dfaRun step q₀ w) then 1 else 0) = false := by
     have hok := if hLk : L ≠ 0 ∧ k ≠ 0 then
         let ⟨e₀, e₁, hR, h0, h1⟩ := hgood hLk.1 hLk.2
         rgswDFAEval_decode_correct b B_rgsw hq_decomp S step q₀ g w stream e₀ e₁
@@ -253,8 +236,7 @@ private theorem toOuterMeasure_rgswDFAFailureGame_le {numStates d q ℓ k L : �
           (fun _ _ _ => 0) (fun _ _ _ => 0) (fun hL hk => (hLk ⟨hL, hk⟩).elim)
           (fun hL hk => (hLk ⟨hL, hk⟩).elim) (fun hL hk => (hLk ⟨hL, hk⟩).elim) hdec'
     rw [← hval, hok]
-    dsimp only [g]
-    by_cases h1 : accept (dfaRun step q₀ w) <;> by_cases h2 : expected <;> simp [h1, h2]
+    exact decide_eq_false (not_not.mpr rfl)
   simp only [rgswDFAFailureGame, pmf_norm]
   refine PMF.toOuterMeasure_bind_le sRLWELaw _ _ fun S => ?_
   by_cases hLk : L ≠ 0 ∧ k ≠ 0
@@ -280,12 +262,11 @@ theorem succProbability_rgswDFAFailureGame_le {numStates d q ℓ k L : ℕ}
       {err | ¬ ∀ lvl j i,
         |(err.1 lvl j).coeffs i| ≤ B_rgsw ∧ |(err.2 lvl j).coeffs i| ≤ B_rgsw} ≤ δ t)
     (hdec : 4 * rgswDFANoiseBound L k d b ℓ B_rgsw + 2 * (q % 2) < q) :
-    (rgswDFAFailureGame b step q₀ accept sRLWELaw streamErrLaws w
-        (accept (dfaRun step q₀ w))).succProbability ≤
+    (rgswDFAFailureGame b step q₀ accept sRLWELaw streamErrLaws w).succProbability ≤
       if L ≠ 0 ∧ k ≠ 0 then ∑ t : Fin L, δ t else 0 :=
   Game.succProbability_le_of_toOuterMeasure_true_le <|
     toOuterMeasure_rgswDFAFailureGame_le b B_rgsw hq_decomp step q₀ accept sRLWELaw streamErrLaws
-      w _ δ hstream hdec {true} (by simp)
+      w δ hstream hdec {true} (by simp)
 
 /-- Sub-Gaussian specialization for `rgswDFAFailureGame` using `bkErrLawOfCoeff_tail_subgaussian_le`
 on each symbol's RGSW error coefficients (imposing no positivity hypothesis on `σ : ℝ≥0`). -/
@@ -299,8 +280,8 @@ theorem succProbability_rgswDFAFailureGame_le_of_subgaussian {numStates d q ℓ 
       HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2) (μ t lvl idx).toMeasure)
     (w : Fin L → Fin (2 ^ k))
     (hdec : 4 * rgswDFANoiseBound L k d b ℓ B_rgsw + 2 * (q % 2) < q) :
-    (rgswDFAFailureGame b step q₀ accept sRLWELaw (fun t => bkErrLawOfCoeff val (μ t)) w
-        (accept (dfaRun step q₀ w))).succProbability ≤
+    (rgswDFAFailureGame b step q₀ accept sRLWELaw
+        (fun t => bkErrLawOfCoeff val (μ t)) w).succProbability ≤
       (L : ℝ≥0) * Real.toNNReal ((2 * k * ℓ * d : ℝ) *
         (2 * Real.exp (-((B_rgsw + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2)))) := by
   have h := succProbability_rgswDFAFailureGame_le b B_rgsw hq_decomp step q₀ accept sRLWELaw
@@ -313,29 +294,6 @@ theorem succProbability_rgswDFAFailureGame_le_of_subgaussian {numStates d q ℓ 
     simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using h
   · rw [ite_eq_right hLk] at h
     exact h.trans (by positivity)
-
-/-- Exact `= 1` failure theorem for `rgswDFAFailureGame`: when `accept (dfaRun step q₀ w) ≠
-expected`, `hdec` holds, and active stream errors stay within `B_rgsw` with zero tail probability,
-the failure probability is exactly `1`. -/
-theorem succProbability_rgswDFAFailureGame_eq_one_of_ne {numStates d q ℓ k L : ℕ}
-    [NeZero d] [NeZero q] (b B_rgsw : ℕ) (hq_decomp : L ≠ 0 → k ≠ 0 → q ≤ 2 ^ (ℓ * b))
-    (step : Fin numStates → Fin (2 ^ k) → Fin numStates) (q₀ : Fin numStates)
-    (accept : Fin numStates → Bool) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
-    (streamErrLaws : Fin L →
-      PMF ((Fin k → Fin ℓ → Negacyclic ℤ d) × (Fin k → Fin ℓ → Negacyclic ℤ d)))
-    (w : Fin L → Fin (2 ^ k)) (expected : Bool)
-    (hne : accept (dfaRun step q₀ w) ≠ expected)
-    (hstream : k ≠ 0 → ∀ t, (streamErrLaws t).toOuterMeasure
-      {err | ¬ ∀ lvl j i,
-        |(err.1 lvl j).coeffs i| ≤ B_rgsw ∧ |(err.2 lvl j).coeffs i| ≤ B_rgsw} ≤ 0)
-    (hdec : 4 * rgswDFANoiseBound L k d b ℓ B_rgsw + 2 * (q % 2) < q) :
-    (rgswDFAFailureGame b step q₀ accept sRLWELaw streamErrLaws w expected).succProbability = 1 :=
-  Game.succProbability_eq_one_of_toOuterMeasure_false_zero <| by
-    simpa only [Finset.sum_const_zero, ite_self, ENNReal.coe_zero] using
-      toOuterMeasure_rgswDFAFailureGame_le b B_rgsw hq_decomp step q₀ accept sRLWELaw
-        streamErrLaws w expected (fun _ => 0) hstream hdec {false}
-        (by simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, ne_eq, not_not, hne,
-          not_false_eq_true])
 
 /-! ### 2. Forward Bootstrapped Unbounded-Length LWE DFA Failure Bounds -/
 
@@ -587,9 +545,10 @@ theorem succProbability_lweDFAFailureGame_le_of_subgaussian {numStates A d q ℓ
       simpa only [Nat.cast_zero, mul_zero, zero_mul, Real.toNNReal_zero, Finset.sum_const,
         Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using h
 
-/-- Exact `= 1` noise-shift failure theorem for `lweDFAFailureGame`: shifting the input error law
-at a single index `i₀ : Fin L` by `((a' : ℤ) - (w i₀).val) * ⌊q / (2 * (numStates * A))⌋` forces
-exact failure probability `1` against the true target `dfaRun step q₀ w` whenever
+/-- Exact `= 1` additive plaintext-scaling error shift failure theorem for `lweDFAFailureGame`:
+shifting the input error law at a single index `i₀ : Fin L` by
+`((a' : ℤ) - (w i₀).val) * ⌊q / (2 * (numStates * A))⌋` forces exact failure probability `1`
+against the true target `dfaRun step q₀ w` whenever
 `dfaRun step q₀ (Function.update w i₀ a') ≠ dfaRun step q₀ w` and all error tails are `0`. -/
 theorem succProbability_lweDFAFailureGame_shift_eq_one {numStates A d q ℓ_br ℓ_ks n L : ℕ}
     [NeZero d] [NeZero q] (b_g b_ks B_rgsw B_lweks B_sym W : ℕ)
@@ -665,17 +624,6 @@ private def dfaMod3Step : Fin 3 → Fin 2 → Fin 3 :=
 private def dfaMod3Accept : Fin 3 → Bool := fun st => decide (st.val = 0)
 private def dfaCoin : Bool → ℤ := fun x => if x then 1 else -1
 
-private theorem dfa_scaledTail_le (c : ℝ) (hc : 0 ≤ c) :
-    (Real.toNNReal (c * (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)))) : ℝ) ≤
-      c / 131072 := by
-  have hexp : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ (1 / 2 : ℝ) ^ 18 :=
-    Real.exp_le_half_pow 18 (by norm_num)
-  refine (Real.coe_toNNReal _ (by positivity)).trans_le ?_
-  have h2 : 2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 131072 := by
-    norm_num at hexp ⊢
-    linarith
-  nlinarith
-
 private theorem dfaCoin_tail_zero :
     ((PMF.uniformOfFintype Bool).map dfaCoin).toOuterMeasure {e | ¬ |e| ≤ (1 : ℤ)} ≤ 0 := by
   rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
@@ -718,7 +666,7 @@ private example :
     let inErr := (PMF.uniformOfFintype Bool).map dfaCoin
     (rgswDFAFailureGame (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 3)
         1 dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-        (fun _ => rgswErr) w6 true).succProbability < 1 ∧
+        (fun _ => rgswErr) w6).succProbability < 1 ∧
       (lweDFAFailureGame (numStates := 3) (A := 2) (d := 32) (q := dfaQ) (ℓ_br := 28) (ℓ_ks := 28)
         (n := 2) (L := 3) 1 1 dfaMod3Step ⟨0, by decide⟩ (PMF.pure ![true, false])
         (PMF.uniformOfFintype _) bkErr kskErr (fun _ => inErr) w6).succProbability < 1 := by
@@ -728,16 +676,15 @@ private example :
       (PMF.uniformOfFintype Bool).toMeasure := Probability.PMF.hasSubgaussianMGF_fairBoolCoin
   have h1 : (rgswDFAFailureGame (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 3)
       1 dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-      (fun _ => rgswErr) w6 true).succProbability < 1 := by
-    have hacc : dfaMod3Accept (dfaRun dfaMod3Step ⟨0, by decide⟩ w6) = true := by decide
+      (fun _ => rgswErr) w6).succProbability < 1 := by
     have hle := succProbability_rgswDFAFailureGame_le_of_subgaussian
       (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 3) 1 5
       (fun _ _ => by decide) dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
       dfaCoin (fun _ _ _ => PMF.uniformOfFintype Bool) 1 (fun _ _ _ => hsub) w6 (by decide)
-    rw [hacc] at hle
     refine lt_of_le_of_lt hle ?_
     rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-    have ht := dfa_scaledTail_le 1792 (by norm_num)
+    have ht := toNNReal_mul_two_exp_le_of_le (c := 1792) (by norm_num) 18
+      (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
     norm_num at ht ⊢
     linarith [max_le ht (by norm_num : (0 : ℝ) ≤ 7 / 512)]
   have h2 : (lweDFAFailureGame (numStates := 3) (A := 2) (d := 32) (q := dfaQ) (ℓ_br := 28)
@@ -758,56 +705,47 @@ private example :
       (fun _ => by norm_num [pbsNoiseBound, dfaQ]) (by decide)
     refine lt_of_le_of_lt hle ?_
     rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-    have hbkT := dfa_scaledTail_le 3584 (by norm_num)
-    have hksT := dfa_scaledTail_le 896 (by norm_num)
-    have hinT := dfa_scaledTail_le 1 (by norm_num)
+    have hbkT := toNNReal_mul_two_exp_le_of_le (c := 3584) (by norm_num) 18
+      (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+    have hksT := toNNReal_mul_two_exp_le_of_le (c := 896) (by norm_num) 18
+      (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+    have hinT := toNNReal_mul_two_exp_le_of_le (c := 1) (by norm_num) 18
+      (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
     norm_num at hbkT hksT hinT ⊢
     linarith [max_le hbkT (by norm_num : (0 : ℝ) ≤ 7 / 256),
       max_le hksT (by norm_num : (0 : ℝ) ≤ 7 / 1024),
       max_le hinT (by norm_num : (0 : ℝ) ≤ 1 / 131072)]
   exact ⟨h1, h2⟩
 
--- W1b: Closed exact `= 1` witnesses for both games with `±1` coin errors (`B = 1`): target
--- mismatch (`w5 = 101₂` rejects vs `expected = true`) for `rgswDFAFailureGame`, and a
--- single-symbol error shift (`i₀ = 2, a' = 1`, `110₂ → 111₂`) for `lweDFAFailureGame`.
+-- W1b: Closed exact `= 1` single-symbol additive plaintext-scaling error shift witness for
+-- `lweDFAFailureGame` with `±1` coin errors (`B = 1`, `i₀ = 2, a' = 1`, `110₂ → 111₂`).
 private example :
     letI : NeZero dfaQ := ⟨by decide⟩
-    let w5 : Fin 3 → Fin 2 := ![1, 0, 1]
     let w6 : Fin 3 → Fin 2 := ![1, 1, 0]
     let shift (t : Fin 3) : ℤ :=
       if t = 2 then (((1 : Fin 2).val : ℤ) - ((w6 2).val : ℤ)) * (dfaQ / 12 : ℕ) else 0
-    let rgswErr := bkErrLawOfCoeff dfaCoin (fun (_ : Fin 1) (_ : RGSWCoeffIdx 32 28) =>
-      PMF.uniformOfFintype Bool)
     let bkErr := bkErrLawOfCoeff dfaCoin (fun (_ : Fin 2) (_ : RGSWCoeffIdx 32 28) =>
       PMF.uniformOfFintype Bool)
     let kskErr := (Probability.PMF.pi fun _ : Fin 32 × Fin 28 => PMF.uniformOfFintype Bool).map
       fun ω j r => dfaCoin (ω (j, r))
     let inErr := (PMF.uniformOfFintype Bool).map dfaCoin
-    (rgswDFAFailureGame (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 3)
-        1 dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-        (fun _ => rgswErr) w5 true).succProbability = 1 ∧
-      (lweDFAFailureGame (numStates := 3) (A := 2) (d := 32) (q := dfaQ) (ℓ_br := 28) (ℓ_ks := 28)
-        (n := 2) (L := 3) 1 1 dfaMod3Step ⟨0, by decide⟩ (PMF.pure ![true, false])
-        (PMF.uniformOfFintype _) bkErr kskErr
-        (fun t => inErr.map (shift t + ·)) w6).succProbability = 1 := by
-  intro w5 w6 shift rgswErr bkErr kskErr inErr
+    (lweDFAFailureGame (numStates := 3) (A := 2) (d := 32) (q := dfaQ) (ℓ_br := 28) (ℓ_ks := 28)
+      (n := 2) (L := 3) 1 1 dfaMod3Step ⟨0, by decide⟩ (PMF.pure ![true, false])
+      (PMF.uniformOfFintype _) bkErr kskErr
+      (fun t => inErr.map (shift t + ·)) w6).succProbability = 1 := by
+  intro w6 shift bkErr kskErr inErr
   have : NeZero dfaQ := ⟨by decide⟩
-  have h1 := succProbability_rgswDFAFailureGame_eq_one_of_ne
-    (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 3) 1 1
-    (fun _ _ => by decide) dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-    (fun _ => rgswErr) w5 true (by decide) (fun _ _ => dfaBkCoin_tail_zero) (by decide)
   have hs : (PMF.pure (![true, false] : Fin 2 → Bool)).toOuterMeasure
       {s | ¬ BitString.weight s ≤ 1} ≤ 0 := by
     rw [PMF.toOuterMeasure_pure_apply, ite_eq_right]
     simp only [Set.mem_ofPred_eq, not_not]
     decide
-  have h2 := succProbability_lweDFAFailureGame_shift_eq_one
+  exact succProbability_lweDFAFailureGame_shift_eq_one
     (numStates := 3) (A := 2) (d := 32) (q := dfaQ) (ℓ_br := 28) (ℓ_ks := 28) (n := 2) (L := 3)
     1 1 1 1 1 1 (by decide) (by decide) dfaMod3Step ⟨0, by decide⟩ (PMF.pure ![true, false])
     (PMF.uniformOfFintype _) bkErr kskErr (fun _ => inErr) w6 2 1 (by decide)
     (fun _ => hs) dfaBkCoin_tail_zero dfaKskCoin_tail_zero (fun _ => dfaCoin_tail_zero)
     (by norm_num [pbsNoiseBound, dfaQ]) (by decide)
-  exact ⟨h1, h2⟩
 
 -- W1c: Closed `= 1` true-target RGSW noise-overflow witness (`L = 1`, `k = 1`, `w = ![0]`,
 -- `q = 2 ^ 28`, `b = 1`, `ℓ = 28`): `ct₁ - ct₀` on the trivial `initLayer` has `mask = 0` and
@@ -822,8 +760,7 @@ private example :
     let w0 : Fin 1 → Fin 2 := ![0]
     (rgswDFAFailureGame (numStates := 3) (d := 32) (q := dfaQ) (ℓ := 28) (k := 1) (L := 1)
         1 dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-        (fun _ => PMF.pure (e₀, e₁)) w0
-        (dfaMod3Accept (dfaRun dfaMod3Step ⟨0, by decide⟩ w0))).succProbability = 1 := by
+        (fun _ => PMF.pure (e₀, e₁)) w0).succProbability = 1 := by
   intro e₀ e₁ w0
   have : NeZero dfaQ := ⟨by decide⟩
   let out : Fin 3 → ZMod dfaQ :=
@@ -850,8 +787,8 @@ private example :
       simp only [e₁, show j.val ≠ 27 from fun h => hj (Fin.ext h), ↓reduceIte,
         mul_zero, Negacyclic.coeffs_zero, Pi.zero_apply]
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  rw [show dfaMod3Accept (dfaRun dfaMod3Step ⟨0, by decide⟩ w0) = true by decide]
   simp only [rgswDFAFailureGame, rgswDFAStreamLaw, rgswVecLaw, Probability.PMF.piFin, pmf_norm]
+  rw [show dfaMod3Accept (dfaRun dfaMod3Step ⟨0, by decide⟩ w0) = true by decide]
   refine PMF.toOuterMeasure_bind_le _ _ _ fun S =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a₀ => PMF.toOuterMeasure_bind_le _ _ _ fun a₁ => ?_
   rw [PMF.toOuterMeasure_pure_apply, ite_eq_right]
@@ -895,10 +832,10 @@ private example :
     let inErr := (PMF.uniformOfFintype Bool).map dfaCoin
     (rgswDFAFailureGame (numStates := 3) (d := 32) (q := 2) (ℓ := 0) (k := 1) (L := 0)
         0 dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-        Fin.elim0 Fin.elim0 true).succProbability ≤ 0 ∧
+        Fin.elim0 Fin.elim0).succProbability ≤ 0 ∧
       (rgswDFAFailureGame (numStates := 3) (d := 32) (q := 2) (ℓ := 0) (k := 0) (L := 2)
         0 step₀ ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
-        (fun _ => e₀) (fun _ => ⟨0, by decide⟩) true).succProbability ≤ 0 ∧
+        (fun _ => e₀) (fun _ => ⟨0, by decide⟩)).succProbability ≤ 0 ∧
       (lweDFAFailureGame (numStates := 3) (A := 2) (d := 32) (q := 12) (ℓ_br := 0) (ℓ_ks := 0)
         (n := 2) (L := 0) 0 0 dfaMod3Step ⟨0, by decide⟩ (PMF.uniformOfFintype _)
         (PMF.uniformOfFintype _)
@@ -911,19 +848,14 @@ private example :
   intro step₀ e₀ bkErr kskErr inErr
   have : NeZero dfaQ := ⟨by decide⟩
   refine ⟨?_, ?_, ?_, ?_⟩
-  · have h := succProbability_rgswDFAFailureGame_le
+  · simpa using succProbability_rgswDFAFailureGame_le
       (numStates := 3) (d := 32) (q := 2) (ℓ := 0) (k := 1) (L := 0) 0 0
       (fun h _ => (h rfl).elim) dfaMod3Step ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
       Fin.elim0 Fin.elim0 (fun _ => 1) (fun _ t => t.elim0) (by decide)
-    rw [show dfaMod3Accept (dfaRun dfaMod3Step ⟨0, by decide⟩ Fin.elim0) = true by decide] at h
-    simpa using h
-  · have h := succProbability_rgswDFAFailureGame_le
+  · simpa using succProbability_rgswDFAFailureGame_le
       (numStates := 3) (d := 32) (q := 2) (ℓ := 0) (k := 0) (L := 2) 0 0
       (fun _ h => (h rfl).elim) step₀ ⟨0, by decide⟩ dfaMod3Accept (PMF.uniformOfFintype _)
       (fun _ => e₀) (fun _ => ⟨0, by decide⟩) (fun _ => 1) (fun h => (h rfl).elim) (by decide)
-    rw [show dfaMod3Accept (dfaRun step₀ ⟨0, by decide⟩ (fun _ : Fin 2 => ⟨0, by decide⟩)) =
-      true by decide] at h
-    simpa using h
   · simpa using succProbability_lweDFAFailureGame_le
       (numStates := 3) (A := 2) (d := 32) (q := 12) (ℓ_br := 0) (ℓ_ks := 0) (n := 2) (L := 0)
       0 0 0 0 0 0 (fun h => (h rfl).elim) (fun h => (h rfl).elim) dfaMod3Step ⟨0, by decide⟩
