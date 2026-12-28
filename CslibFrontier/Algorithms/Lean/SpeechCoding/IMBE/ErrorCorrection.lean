@@ -368,27 +368,19 @@ theorem decodeVectors_deinterleave_interleave (u : Payload) :
 
 /-- If all the wrong bits of the received frame are in three consecutive symbols, each vector has at
 most one error. The words `v` and `w` are the vector `j`, received and sent. -/
-private theorem weight_le_one_of_burst {r : List Bool} {c : CodeVectors} {s j n : ℕ}
+private theorem weight_xor_le_one {r : List Bool} {c : CodeVectors} {s j n : ℕ}
     (hr : ∀ p < 144, r.getD p false ≠ (interleave c).getD p false → s ≤ p / 2 ∧ p / 2 < s + 3)
     (hj : ∀ i < n, (j, i) ∈ channelOrder) {v w : BitVec n}
     (hv : ∀ i, v.getLsbD i = (deinterleave r).bit j i) (hw : ∀ i, w.getLsbD i = c.bit j i) :
     weight (equivBitVec.symm (v ^^^ w)) ≤ 1 := by
-  rw [weight_eq_hammingNorm, hammingNorm, Finset.card_le_one]
-  have hb (i : Fin n) (h : equivBitVec.symm (v ^^^ w) i ≠ 0) :=
-    hr (channelOrder.idxOf (j, i.val))
-      (length_channelOrder ▸ List.idxOf_lt_length_of_mem (hj i i.isLt)) (by
-        rw [interleave, FrameVectors.getD_toList (hj i i.isLt),
-          ← FrameVectors.bit_ofList (perm_channelOrder.mem_iff.1 (hj i i.isLt)), ← deinterleave,
-          ← hv, ← hw]
-        intro he
-        have he : v[i.val] = w[i.val] := by simpa using he
-        exact h (.trans (b := v[i.val] ^^ w[i.val]) (by simp) (by rw [he, Bool.xor_self]; rfl)))
-  intro a ha b hb'
-  by_contra hne
-  have h₁ := hb a (Finset.mem_filter.1 ha).2
-  have h₂ := hb b (Finset.mem_filter.1 hb').2
-  have := three_le_symbol_dist (hj a a.isLt) (hj b b.isLt) (Fin.val_ne_of_ne hne)
-  omega
+  refine weight_le_one_of_burst (s := s) (p := fun i => channelOrder.idxOf (j, i.val) / 2)
+    (fun i h => ?_)
+    fun a b hne => three_le_symbol_dist (hj a a.isLt) (hj b b.isLt) (Fin.val_ne_of_ne hne)
+  exact hr _ (length_channelOrder ▸ List.idxOf_lt_length_of_mem (hj i i.isLt)) (by
+    rw [interleave, FrameVectors.getD_toList (hj i i.isLt),
+      ← FrameVectors.bit_ofList (perm_channelOrder.mem_iff.1 (hj i i.isLt)), ← deinterleave,
+      ← hv, ← hw]
+    simpa using h)
 
 /-- **A burst of three symbols changes at most one bit of each protected vector.** If all the wrong
 bits among the 144 places of the received frame are in three consecutive symbols, from the symbol
@@ -397,9 +389,9 @@ theorem weight_xor_le_one_of_burst (c : CodeVectors) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 144, r.getD p false ≠ (interleave c).getD p false → s ≤ p / 2 ∧ p / 2 < s + 3) :
     (∀ j, weight (equivBitVec.symm ((deinterleave r).golay j ^^^ c.golay j)) ≤ 1) ∧
       ∀ j, weight (equivBitVec.symm ((deinterleave r).hamming j ^^^ c.hamming j)) ≤ 1 :=
-  ⟨fun j => weight_le_one_of_burst hr (fun i hi => mem_channelOrder.2 (.inl ⟨j.isLt, hi⟩))
+  ⟨fun j => weight_xor_le_one hr (fun i hi => mem_channelOrder.2 (.inl ⟨j.isLt, hi⟩))
       (fun i => by simp [FrameVectors.bit]) (fun i => by simp [FrameVectors.bit]),
-    fun j => weight_le_one_of_burst (j := j + 4) hr
+    fun j => weight_xor_le_one (j := j + 4) hr
       (fun i hi => mem_channelOrder.2 (.inr (.inl ⟨by omega, by omega, hi⟩)))
       (fun i => by simp [FrameVectors.bit]) (fun i => by simp [FrameVectors.bit])⟩
 

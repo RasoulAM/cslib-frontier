@@ -31,6 +31,8 @@ never changes more than `t` bits.
 
 * `Cslib.Code.XorLinear.le_hammingDist_of_weight`: from weights to distances.
 * `Cslib.Code.XorLinear.xor_xor_xor_cancel_left`: removing a known offset from a received word.
+* `Cslib.Code.XorLinear.weight_le_one_of_burst`: a burst changes at most one bit of a word whose
+  bits are far enough apart in the channel.
 * `Cslib.Code.XorLinear.decoded_iff_of_weight`: the message and the number of errors are unique
   within the correction radius.
 * `Cslib.Code.XorLinear.nearestMessage_encode_xor`: the decoder corrects `t` errors.
@@ -56,6 +58,18 @@ offset `x` from a received word `c ^^^ (x ^^^ m)` leaves the error `c` on the co
 theorem xor_xor_xor_cancel_left (x c m : BitVec n) : x ^^^ (c ^^^ (x ^^^ m)) = c ^^^ m := by
   rw [← BitVec.xor_assoc c, BitVec.xor_comm c, BitVec.xor_assoc x, ← BitVec.xor_assoc x x,
     BitVec.xor_self, BitVec.zero_xor]
+
+/-- If the bits of a word are at least `d` places apart in the channel, a burst of `d` places
+changes at most one of them. Bit `i` of the error `w` has the place `p i`. -/
+theorem weight_le_one_of_burst {w : BitString n} {p : Fin n → ℕ} {s d : ℕ}
+    (hw : ∀ i, w i → s ≤ p i ∧ p i < s + d)
+    (hp : ∀ i j, i ≠ j → p i + d ≤ p j ∨ p j + d ≤ p i) : weight w ≤ 1 := by
+  refine Finset.card_le_one.2 fun i hi j hj => ?_
+  by_contra hne
+  have := hw i (by simpa using hi)
+  have := hw j (by simpa using hj)
+  have := hp i j hne
+  omega
 
 /-- For a linear encoder, a lower bound on nonzero weights controls all pairwise distances. -/
 theorem le_hammingDist_of_weight (hadd : ∀ a b, f (a ^^^ b) = f a ^^^ f b) {δ : ℕ}
