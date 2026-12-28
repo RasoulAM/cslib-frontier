@@ -10538,6 +10538,13 @@ A monotone Boolean function has a largest coefficient in magnitude at degree zer
 [SpectralAntiConcentration](../CslibFrontier/Foundations/BooleanAnalysis/SpectralAntiConcentration.lean) corrects part (b) by counting the middle level in even dimensions, since only two of sixteen functions meet the printed condition on two bits.
 These results are registered in [ODonnellSpectralLp](../CslibFrontierResults/Entries/ODonnellSpectralLp.lean).
 §1.7, p. 34, Exercise 1.1(g), the Fourier expansion of the inner product mod 2 function `IP_{2n}(x, y) = (−1)^{x·y}`; [InnerProduct](../CslibFrontier/Foundations/BooleanAnalysis/InnerProduct.lean) computes all of its coefficients, with `x` the first and `y` the last `n` bits.
+§5.1, p. 115, Proposition 5.6 and §5.6, p. 135, Exercise 5.10(b) both use Fourier truncation.
+[ThresholdApproximation](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/ThresholdApproximation.lean) rounds the degree-`k` part to signs, with relative Hamming error at most the Fourier weight above `k`.
+The weak sign-rounding equivalence handles zeros by a constant shift that preserves the degree bound.
+For `0 < δ ≤ 1/2`, Proposition 3.3 at `k = ⌊1/δ⌋` bounds this error by three times the noise sensitivity at rate `δ`.
+[ParityPTF](../CslibFrontier/Foundations/BooleanAnalysis/ParityPTF.lean) shows that a function different from both signs of the parity on `S` has a Fourier coefficient of magnitude strictly less than one on `S`.
+Deleting this term preserves every sign, so taking `S` to be the full set gives degree at most `n−1`.
+Both results are registered in [ODonnellThresholdApproximation](../CslibFrontierResults/Entries/ODonnellThresholdApproximation.lean).
 §5.1, pp. 116–117, Definition 5.7 (the sparsity of a PTF representation `f = sgn(p)` is the number of terms of `p`), Theorem 5.10 and Corollary 5.11 (any PTF representation of `IP_{2n}` has sparsity at least `2^n`, since by Exercise 1.1 every Fourier coefficient of `IP_{2n}` has absolute value `2^{−n}`); [InnerProductPTF](../CslibFrontier/Foundations/BooleanAnalysis/InnerProductPTF.lean) states it in `Cslib.BitString.two_pow_le_card_dotProduct_fstBits_sndBits_of_nonneg_mul` for every family `T` outside which the coefficients of `p` vanish, under the weaker sign condition `IP_{2n} · p ≥ 0`, which also allows `IP_{2n} = −1` where `p = 0`.
 There the hypothesis `p ≠ 0` is needed for every `n` (`p = 0` and `T` empty meet the others); the book leaves `p ≢ 0` implicit, and for its representations with `sgn(0) = 1` it matters only for `n = 0`, where `IP_0 = 1`.
 §2.6, p. 64, Exercise 2.39 (`NS_δ[f] ≤ 2α` for all `δ ∈ [0, 1]`, for `f : {−1, 1}ⁿ → {−1, 1}` with `α = min(Pr[f = 1], Pr[f = −1])`).

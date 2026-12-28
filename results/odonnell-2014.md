@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 162 | 5 | 52 | 0 | 81 | **55.7%** | 54.0% |
+| Theorem | 309 | 9 | 2.9% | 300 | 163 | 5 | 52 | 0 | 80 | **56.0%** | 54.4% |
 | Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 114 | 4 | 28 | 0 | 179 | **36.3%** | 26.8% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **408** | **9** | **114** | **0** | **296** | **50.4%** | **40.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 115 | 4 | 27 | 0 | 179 | **36.6%** | 27.0% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **410** | **9** | **113** | **0** | **295** | **50.7%** | **40.2%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 25 | 1 | 4 | 37 | **38.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **24 covered** (35.8% of formalizable; 23 direct, 1 source corrected), 5 partial, 38 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **26 covered** (38.8% of formalizable; 25 direct, 1 source corrected), 4 partial, 37 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -413,7 +413,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **24 covered** (35.8% of fo
 | 5.3, Conjecture 5.3 (W^{≤1}[f] ≥ 2/π for every LTF) | Theorem | 115 | **Not reusable.** Open conjecture in analysis of Boolean functions with no known proof; cannot be formalized as a theorem. |
 | 5.4, Definition 5.4 (Polynomial threshold function of degree at most k) | Definition | 115 | **Covered.** `Cslib.BitString.IsPTF` and `Cslib.BitString.IsPTFOn` in [PolynomialThreshold.lean](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThreshold.lean). |
 | 5.5, Example 5.5 (4-bit equality as a degree-2 PTF) | Lemma | 115 | **Not reusable.** Concrete 4-bit illustrative example of a degree-2 PTF with no general reusable theorem. |
-| 5.6, Proposition 5.6 (Every function is (3 NS_δ)-close to a degree-1/δ PTF) | Theorem | 115 | **Not located.** Direct consequence of Propositions 3.3 and 3.31, not stated as a standalone `IsPTF` theorem. |
+| 5.6, Proposition 5.6 (Every function is (3 NS_δ)-close to a degree-1/δ PTF) | Theorem | 115 | **Covered.** `Cslib.BitString.exists_isPTF_hammingDist_div_le_noiseSensitivity` in [ThresholdApproximation.lean](../CslibFrontier/Computability/QueryComplexity/ApproximateDegree/ThresholdApproximation.lean) gives degree at most `⌊1/δ⌋` and relative Hamming error at most `3 NS_δ[f]` for `0 < δ ≤ 1/2`. |
 | 5.7, Definition 5.7 (PTF sparsity) | Definition | 116 | **Covered.** Captured via monomial support `T : Finset (Finset ι)` in `Cslib.BitString.IsPTFOn` in [PolynomialThreshold.lean](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThreshold.lean) and cardinality bounds in [InnerProductPTF.lean](../CslibFrontier/Foundations/BooleanAnalysis/InnerProductPTF.lean). |
 | 5.8, Theorem 5.8 (Chow's Theorem for degree-k PTFs) | Theorem | 116 | **Covered.** `Cslib.BitString.IsPTF.eq_of_fourierCoeff_eq` and `Cslib.BitString.IsPTFOn.eq_of_fourierCoeff_eq` in [PolynomialThreshold.lean](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThreshold.lean). |
 | 5.9, Theorem 5.9 (Gotsman-Linial: degree-k PTF has W^{≤k}[f] ≥ e^{-2k}) | Theorem | 116 | **Covered.** `Cslib.BitString.IsPTF.exp_neg_two_mul_le_sum_fourierCoeff_sq` in [PolynomialThresholdWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThresholdWeight.lean). |
@@ -462,7 +462,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **24 covered** (35.8% of fo
 | Ex. 5.7, Correlation distillation across Earth-Venus streams | Exercise | 134 | **Not located.** Multi-coordinate correlation estimation problem is not located. |
 | Ex. 5.8, Maximum Fourier coefficient of a random Boolean function | Exercise | 135 | **Not located.** High-probability `2 √n 2^{-n/2}` bound for random functions is not located. |
 | Ex. 5.9, Prove Theorem 5.8 | Exercise | 135 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.8 (`Cslib.BitString.IsPTF.eq_of_fourierCoeff_eq`) with no separate reusable statement. |
-| Ex. 5.10, Parity requires PTF degree n; every non-parity has PTF degree ≤ n-1 | Exercise | 135 | **Partial.** Part (a) is covered and registered via `Cslib.BitString.isPTF_parity_iff` and `Cslib.BitString.le_of_nonneg_mul_parity` in [ParityPTF.lean](../CslibFrontier/Foundations/BooleanAnalysis/ParityPTF.lean) (`minsky-papert-parity-ptf-degree`); part (b) is not formalized. |
+| Ex. 5.10, Only parity and its negation require PTF degree n | Exercise | 135 | **Covered.** [ParityPTF.lean](../CslibFrontier/Foundations/BooleanAnalysis/ParityPTF.lean) proves (a) via `Cslib.BitString.isPTF_parity_iff` and `le_of_nonneg_mul_parity`. For (b), `isPTF_card_sub_one_of_ne_parity` drops the full-set character when the function differs from both parity and its negation. |
 | Ex. 5.11, Degree-k PTF with W^{≤k}[f] < 2^{1-k} | Exercise | 135 | **Not located.** Upper-bound witness on `W^{≤k}` for Theorem 5.9 is not located. |
 | Ex. 5.12, Threshold-of-parities vs threshold-of-thresholds circuits | Exercise | 135 | **Not located.** Simulation and separation between depth-2 threshold circuits are not located. |
 | Ex. 5.13, PTF sparsity O(n s^3) for size-s DNFs | Exercise | 135 | **Not located.** Sparse PTF construction for DNFs via Theorem 5.12 is not located. |
