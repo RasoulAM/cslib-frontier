@@ -14,9 +14,9 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 163 | 5 | 52 | 0 | 80 | **56.0%** | 54.4% |
-| Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
-| Exercise | 440 | 115 | 26.1% | 325 | 119 | 4 | 27 | 0 | 175 | **37.8%** | 28.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **414** | **9** | **113** | **0** | **291** | **51.1%** | **40.6%** |
+| Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
+| Exercise | 440 | 115 | 26.1% | 325 | 120 | 4 | 26 | 0 | 175 | **38.2%** | 28.2% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **416** | **9** | **111** | **0** | **291** | **51.4%** | **40.8%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 29 | 1 | 4 | 33 | **44.8%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 31 | 1 | 2 | 33 | **47.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **30 covered** (44.8% of formalizable; 29 direct, 1 source corrected), 4 partial, 33 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **32 covered** (47.8% of formalizable; 31 direct, 1 source corrected), 2 partial, 33 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -449,7 +449,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **30 covered** (44.8% of fo
 | 5 §5.5 (Peres), Peres's Theorem | Theorem | 130 | **Covered.** `Cslib.BitString.IsPTF.noiseSensitivity_le_inv_sqrt_floor`, `Cslib.BitString.IsPTF.noiseSensitivity_le_sqrt_three_div_two_mul`, and `Cslib.BitString.isUniformlyNoiseStable_isPTF_one` in [Peres.lean](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) (registered `odonnell-peres-theorem`). |
 | 5.34, Definition 5.34 (Uniformly noise-stable class of Boolean functions) | Definition | 130 | **Covered.** `Cslib.BitString.IsUniformlyNoiseStable` in [Peres.lean](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) (registered `odonnell-peres-theorem`). |
 | 5.35, Theorem 5.35 (Noise sensitivity from total influence for closed classes) | Theorem | 131 | **Covered (source corrected).** `Cslib.BitString.noiseSensitivity_le_div_of_comp_add_comp_mem` and `Cslib.BitString.noiseSensitivity_le_div_of_totalInfluence_le` in [NoiseSensitivityInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/NoiseSensitivityInfluence.lean) (registered `odonnell-noise-sensitivity-from-total-influence`). Source correction: the printed hypothesis (closure under negation and variable identification) is false as stated (counterexample `{±χ_1}` on 1 bit with `A(1)=1`, `A(m)=0` for `m ≥ 2`); closure under adding dummy variables, used implicitly in the book's proof, is added. |
-| 5.36, Remark 5.36 (Explicit Peres constants 1/√floor(1/δ) and √(3/2) √δ) | Lemma | 132 | **Partial.** `Cslib.BitString.IsPTF.noiseSensitivity_le_inv_sqrt_floor` and `Cslib.BitString.IsPTF.noiseSensitivity_le_sqrt_three_div_two_mul` in [Peres.lean](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) (registered `odonnell-peres-theorem`) cover the first two bounds; the asymptotic `√δ + O(δ^{3/2})` refinement is not stated. |
+| 5.36, Remark 5.36 (Explicit Peres constants 1/√floor(1/δ) and √(3/2) √δ) | Lemma | 132 | **Covered.** [Peres](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) gives both leading bounds. [MajorityPeres](../CslibFrontier/Foundations/BooleanAnalysis/MajorityPeres.lean) proves `inv_sqrt_floor_inv_bounds`, `IsUnate.totalInfluence_le_sqrt_two_div_pi_mul` and `IsPTF.noiseSensitivity_le_sqrt_two_div_pi_mul`, giving the floor error ≤ δ√δ for 0 < δ ≤ 1 and the uniform LTF upper bound √(2/π)√δ(1+2δ) for 0 ≤ δ ≤ 1/2 (registered `odonnell-peres-theorem` and `odonnell-peres-small-noise`). |
 | 5 §5.5 (Maj Least Stable), Majority Is Least Stable Conjecture | Theorem | 133 | **Not reusable.** Refuted conjecture (counterexample at `n = 5` by Gopi et al., explicitly noted in the arXiv edition); the suggested replacement conjecture remains open. |
 | 5 §5.5 (Gotsman-Linial Conj), Gotsman–Linial Conjecture | Theorem | 133 | **Not reusable.** Open conjecture on maximum total influence of degree-`k` PTFs (no proof known); cannot be formalized as a theorem. |
 | 5.37, Theorem 5.37 (Kane's total influence and noise sensitivity bound for PTFs) | Theorem | 134 | **Not located.** Kane's `√n · (2k log n)^{O(k log k)}` bound for degree-`k` PTFs is not located. |
@@ -473,7 +473,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **30 covered** (44.8% of fo
 | Ex. 5.18, Power series of (1 - z^2)^{-1/2} and arcsin z including z = ±1 | Exercise | 136 | **Covered.** `Real.hasSum_centralBinom_div_four_pow_mul_pow_two_mul` and `Real.hasSum_arcsin` in [ArcsinSeries.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/ArcsinSeries.lean) (registered `odonnell-arcsin-series`). |
 | Ex. 5.19, Verify mean and covariance of bivariate sum (5.7) | Exercise | 136 | **Not reusable.** Routine 2x2 covariance calculation inside the proof sketch of Theorem 5.17 with no standalone theorem. |
 | Ex. 5.20, Prove Corollary 5.20 | Exercise | 136 | **Not reusable.** Proof-completion exercise duplicating Corollary 5.20 (`Cslib.BitString.fourierCoeff_signVal_majority_of_card_add_card`) with no separate reusable statement. |
-| Ex. 5.21, Monotonicity and maximum of abs(Maj_n^(S)) | Exercise | 136 | **Partial.** `Cslib.BitString.abs_fourierCoeff_signVal_majority_le_singleton` and `Cslib.BitString.abs_fourierCoeff_signVal_majority_le_of_card_le` in [MajorityFourier.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityFourier.lean) (registered `odonnell-majority-largest-coefficients`) prove the decrease and singleton maximum; the `√(2/(nπ))` asymptotic is not stated. |
+| Ex. 5.21, Monotonicity and maximum of abs(Maj_n^(S)) | Exercise | 136 | **Covered.** [MajorityFourier](../CslibFrontier/Foundations/BooleanAnalysis/MajorityFourier.lean) proves `abs_fourierCoeff_signVal_majority_le_of_card_le` and `abs_fourierCoeff_signVal_majority_le_singleton`. [MajorityPeres](../CslibFrontier/Foundations/BooleanAnalysis/MajorityPeres.lean) proves `fourierCoeff_signVal_majority_singleton_isEquivalent` for the asymptotic √(2/π)/√n along odd dimensions (registered `odonnell-majority-largest-coefficients` and `odonnell-majority-singleton-asymptotic`). |
 | Ex. 5.22, Prove Corollary 5.21 | Exercise | 136 | **Not reusable.** Proof-completion exercise duplicating Corollary 5.21 (`Cslib.BitString.levelWeight_signVal_majority_succ_lt`) with no separate reusable statement. |
 | Ex. 5.23, Prove Theorem 5.18 | Exercise | 136 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.18 (`Cslib.BitString.noiseStability_signVal_majority_le`) with no separate reusable statement. |
 | Ex. 5.24, Algebraic inequality (1 - (k+1)/n + k/n^2)^{-1/2} ≤ 1 + 2k/n | Exercise | 136 | **Not reusable.** One-step polynomial inequality inside the proof of Theorem 5.22 (already used as a helper in [MajorityStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityStability.lean)). |

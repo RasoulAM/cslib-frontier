@@ -17395,7 +17395,7 @@ register_result "odonnell-majority-largest-coefficients" where
   scope := "For n = 2m + 1 and majority read as signs, every coefficient is at most the \
     coefficient C(2m, m)/4^m on a singleton in absolute value, and the odd coefficients decrease \
     in size for odd |S| ≤ |T| ≤ m + 2, which contains the book's range |T| ≤ (n − 1)/2 = m. The \
-    asymptotic Maĵ_n({1}) ∼ √(2/(nπ)) is not covered."
+    asymptotic Maĵ_n({1}) ∼ √(2/(nπ)) is registered under odonnell-majority-singleton-asymptotic."
 
 register_result "odonnell-reverse-two-point-inequality-positive-exponents" where
   title := "Reverse two-point inequality for positive exponents"

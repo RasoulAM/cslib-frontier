@@ -12,6 +12,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
 import CslibFrontier.Foundations.BooleanAnalysis.Unate
 import CslibFrontier.Foundations.BooleanAnalysis.NoiseSensitivityInfluence
 import CslibFrontier.Foundations.BooleanAnalysis.Peres
+import CslibFrontier.Foundations.BooleanAnalysis.MajorityPeres
 
 /-!
 # Collected results: Peres's theorem and unate functions
@@ -155,8 +156,8 @@ register_result "odonnell-peres-theorem" where
   topic := "analysis of Boolean functions"
   sources := [
     { paper := ODonnell2014,
-      theorem := "Peres's Theorem (unnumbered), Remark 5.36 (first two sentences, without \
-        √δ + O(δ^(3/2))), and the uniform noise stability of LTFs after it (Definition 5.34)",
+      theorem := "Peres's Theorem (unnumbered), Remark 5.36 (global bounds), \
+        and the uniform noise stability of LTFs after it (Definition 5.34)",
       locator := "arXiv:2105.10386v1, §5.5, printed pp. 130 and 132" }
   ]
   theorems := [
@@ -173,13 +174,27 @@ register_result "odonnell-peres-theorem" where
   scope := "Linear threshold function means IsPTF 1 f on any finite coordinate type: f read \
     as signs is the sign of a real polynomial of degree at most one that vanishes nowhere on \
     the cube; the book's form sgn(a₀ + Σ aᵢxᵢ) with sgn(0) = 1 reduces to this by perturbing \
-    a₀ (printed p. 114), which is not proved here. For such f: NS_δ[f] ≤ 1/√⌊1/δ⌋ for \
+    a₀ (printed p. 114, see isPTF_iff_exists_signRound_weak). For such f, NS_δ[f] ≤ 1/√⌊1/δ⌋ for \
     0 < δ ≤ 1/2, the bound the first sentence of Remark 5.36 says the proof attains, and \
     NS_δ[f] ≤ √(3/2) √δ for 0 ≤ δ ≤ 1/2, the bound of its second sentence, which gives the \
     book's O(√δ). Hence the linear threshold functions on Fin n → Bool, over all n, are \
     uniformly noise-stable (Definition 5.34, printed p. 130) in IsUniformlyNoiseStable's form: \
     a real-valued ε with ε(δ) → 0 as δ → 0⁺ bounding NS_δ for δ ∈ (0, 1/2], where the book \
     takes ε : [0, 1/2] → [0, 1] (clamping ε to [0, 1] and the value NS_0 = 0 make these \
-    equivalent; not stated as a theorem). The remark's √δ + O(δ^(3/2)) for small δ is not \
-    covered, nor is its √(2/π) √δ + O(δ^(3/2)) refinement; tracked on \
-    https://github.com/cslib-community/cslib-frontier/issues/2131."
+    equivalent; not stated as a theorem)."
+
+register_result "odonnell-peres-small-noise" where
+  title := "Small-noise bounds for linear threshold functions"
+  topic := "analysis of Boolean functions"
+  sources := [
+    { paper := ODonnell2014, theorem := "Remark 5.36 (small-noise refinements)",
+      locator := "arXiv:2105.10386v1, §5.5, printed p. 132" }
+  ]
+  theorems := [
+    Cslib.BitString.inv_sqrt_floor_inv_bounds,
+    Cslib.BitString.IsUnate.totalInfluence_le_sqrt_two_div_pi_mul,
+    Cslib.BitString.IsPTF.noiseSensitivity_le_sqrt_two_div_pi_mul
+  ]
+  scope := "For 0 < δ ≤ 1 the floor bound 1/√⌊1/δ⌋ lies between √δ and √δ (1 + δ). \
+    For m ≥ 1 each unate function has total influence at most √(2/π) √m (1 + 1/m). \
+    For 0 ≤ δ ≤ 1/2 every LTF has NS_δ[f] ≤ √(2/π) √δ (1 + 2δ), uniformly in the dimension."
