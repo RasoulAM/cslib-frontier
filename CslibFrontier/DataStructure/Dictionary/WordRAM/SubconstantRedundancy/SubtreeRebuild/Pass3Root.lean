@@ -114,46 +114,6 @@ private abbrev p3r_reg (h : ValidRegime U V n R p_min q_min p_max q_max) (w base
   Set.Ico (canonicalTreeLayout h w base).fe.streamBase
     ((canonicalTreeLayout h w base).fe.streamBase + packedWords (layoutTotalBits h) 1 w)
 
-private theorem p3r_rootPool_mod {w base : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
-    {s s' : Memory.State} (hmod : Memory.Modifies (p3r_reg h w base) s s')
-    (hfr : base + totalSpaceWords h w ≤ s.frontier)
-    (hK1 : 1 ≤ (canonicalTreeLayout h w base).fe.slabSize)
-    (hdir_in : ∀ j, j ∈ G.bits .rootPoolDir)
-    (hval_in : ∀ j ∈ (rootPoolValSpan h).bits, j ∈ G.bits .valStore)
-    (hdisj : let pe := rootPoolEnv (canonicalTreeLayout h w base).fe
-      ∀ off width,
-        (off + width ≤ pe.dirBitOff ∨
-          (pe.dirBitOff + poolDirBits pe ≤ off ∧ off + width ≤ pe.valPoolBitOff) ∨
-          pe.valPoolBitOff + poolValBits pe ≤ off) →
-        readBitsAt pe.streamBase off width w s'.mem =
-          readBitsAt pe.streamBase off width w s.mem) :
-    ModifiesStore ⟨G.bits, ∅⟩ (coreView h w base s.mem) (coreView h w base s'.mem) := by
-  let P := canonicalSchedule h
-  let fe := (canonicalTreeLayout h w base).fe
-  let fe0 := canonicalRootForestEnv h 0 0 (forestBitOffOf P)
-  have hpo : (rootPoolEnv fe).dirBitOff = rootPoolOff fe0 := rfl
-  have hpv : (rootPoolEnv fe).valPoolBitOff = rootPoolValOff fe0 := rfl
-  have hpend : (rootPoolEnv fe).valPoolBitOff + poolValBits (rootPoolEnv fe) =
-      rootPoolValOff fe0 + P.rootValPoolCap * Nat.clog 2 P.valBound := rfl
-  have hdb : (rootPoolEnv fe).dirBitOff + poolDirBits (rootPoolEnv fe) = rootPoolValOff fe0 := by
-    change rootPoolOff fe + poolDirFields (rootPoolEnv fe) * fe.ptrBits = rootPoolValOff fe0
-    rw [poolDirFields_rootPoolEnv hK1]
-    rfl
-  refine coreModifies_of_stream_bits h G hmod hfr fun o _ hcb => ?_
-  have hd : o + 1 ≤ rootPoolOff fe0 ∨ rootPoolValOff fe0 ≤ o :=
-    hcb .rootPoolDir le_rfl le_rfl fun j _ _ => hdir_in j
-  have hv : o + 1 ≤ rootPoolValOff fe0 + 0 ∨
-      rootPoolValOff fe0 + 0 + P.rootValPoolCap * Nat.clog 2 P.valBound ≤ o :=
-    coreSpan_disj_of_cb h hcb (rootPoolValSpan h) (rootPoolValSpan_fit h) hval_in
-  refine hdisj o 1 ?_
-  change o + 1 ≤ (rootPoolEnv fe).dirBitOff ∨
-    ((rootPoolEnv fe).dirBitOff + poolDirBits (rootPoolEnv fe) ≤ o ∧
-      o + 1 ≤ (rootPoolEnv fe).valPoolBitOff) ∨
-    (rootPoolEnv fe).valPoolBitOff + poolValBits (rootPoolEnv fe) ≤ o
-  rw [hdb, hpend, hpo, hpv]
-  omega
-
 /-- Global bitstream offset and length alignment of `rootSpanWith h .seeds u₁ .btree`. -/
 theorem rootBTree_span_eq {w base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (u₁ : ℕ) :
@@ -443,8 +403,8 @@ private theorem rootPushZeroStep_spec {w base u₁ k j c : ℕ}
   obtain ⟨_, hhdr₁, _, _⟩ := pool_write_frame (fe := fe) rfl fun o wd _ hhi => hdis₁ o wd (.inl hhi)
   obtain ⟨_, _, hpool₂, hpot₂⟩ :=
     hdr_write_frame (V := V) (fe := fe) rfl fun o wd hlo => hdis₂ o wd (.inr hlo)
-  have hcm₁ := p3r_rootPool_mod h (rootPoolPreAllocFp h u₁) hm₁ (hfr₀.trans_eq hi.fr.symm)
-    hv.slabSize_ge (fun _ => .inr (.inl rfl)) (fun _ hx => .inr (.inr ⟨rfl, hx⟩)) hdis₁
+  have hcm₁ := coreModifies_of_rootPool h (rootPoolPreAllocFp h u₁) hm₁ (hfr₀.trans_eq hi.fr.symm)
+    (fun _ => .inr (.inl rfl)) (fun _ hx => .inr (.inr ⟨rfl, hx⟩)) hdis₁
   have hcm₂ := p3r_writeCount_mod h (Nat.lt_of_lt_of_le (Nat.zero_lt_succ 95) hv.w_ge) hu
     (hfr₀.trans_eq (hfr₁.trans hi.fr).symm) hm₂
     (hst₂.symm.trans (clientState_writeRootHdrGenProg fe (2 * u₁) (c + 1) s₁))
@@ -1354,8 +1314,8 @@ private theorem p3r_pop_mid {w base u₁ c1 opMode : ℕ}
   rw [Nat.add_sub_cancel] at hpot₂ hpool₂
   obtain ⟨_, hhdr₂, hsl₂, hkq₂⟩ :=
     pool_write_frame (fe := fe) rfl fun o wd _ hhi => hdis₂ o wd (.inl hhi)
-  have hcm₂ := p3r_rootPool_mod h (pass3FinalizeRootFp h u₁ opMode) hm₂
-    (hfr.trans_eq m₁.fr.symm) hv₁.slabSize_ge
+  have hcm₂ := coreModifies_of_rootPool h (pass3FinalizeRootFp h u₁ opMode) hm₂
+    (hfr.trans_eq m₁.fr.symm)
     (fun _ => .inr (.inr ⟨hop, .inl rfl⟩)) (fun _ hx => .inr (.inr ⟨hop, .inr ⟨rfl, hx⟩⟩)) hdis₂
   refine hpop_ft.call_eq (c₂ := 0) subset_rfl (Memory.FramedTriple.pure
     ⟨⟨hfr₂.trans m₁.fr, hwf₂, m₁.mod.trans hcm₂,

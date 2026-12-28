@@ -56,6 +56,8 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
   `NodeSlot`s of one node `(ℓ, u)` (`2 ≤ ℓ ≤ depth`), checked via single-bit agreement outside.
 * `congrTreeMemRep_nonwork`, `congrTreeMemRep_stream`: non-workspace and whole-bitstream
   preservation of both `TreeMemRep` and `rootForestPot` under `U ≤ 2 ^ w`.
+* `coreModifies_of_rootPool`: lifts a flat bitstream mutation preserving reads outside the shared
+  root-pool directory and value array into `ModifiesStore ⟨G.bits, ∅⟩` on `coreView`.
 
 ## Implementation notes
 
@@ -1442,6 +1444,47 @@ theorem congrTreeMemRep_stream {w base padCard : ℕ}
     (fun _ hhi => readBitsAt_congr_of_add_le hw_pos (hhi.trans hwth_le) hst)
     (fun _ _ hhi =>
       readBitsAt_congr_of_add_le hw_pos (hhi.trans (Nat.sub_le (layoutTotalBits h) 1)) hst)
+
+/-- Lift a flat bitstream mutation confined to the canonical `RootPool` directory and value array
+into `ModifiesStore ⟨G.bits, ∅⟩` on `coreView h w base`, for any footprint `G` covering all of
+`CoreRegion.rootPoolDir` and `(rootPoolValSpan h).bits` inside `CoreRegion.valStore`. -/
+theorem coreModifies_of_rootPool {w base : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
+    {s s' : Memory.State}
+    (hmod : Memory.Modifies
+      (Set.Ico (canonicalTreeLayout h w base).fe.streamBase
+        ((canonicalTreeLayout h w base).fe.streamBase + packedWords (layoutTotalBits h) 1 w))
+      s s')
+    (hfr : base + totalSpaceWords h w ≤ s.frontier)
+    (hdir_in : ∀ j, j ∈ G.bits .rootPoolDir)
+    (hval_in : ∀ j ∈ (rootPoolValSpan h).bits, j ∈ G.bits .valStore)
+    (hdisj : let pe := rootPoolEnv (canonicalTreeLayout h w base).fe
+      ∀ off width,
+        (off + width ≤ pe.dirBitOff ∨
+          (pe.dirBitOff + poolDirBits pe ≤ off ∧ off + width ≤ pe.valPoolBitOff) ∨
+          pe.valPoolBitOff + poolValBits pe ≤ off) →
+        readBitsAt pe.streamBase off width w s'.mem =
+          readBitsAt pe.streamBase off width w s.mem) :
+    ModifiesStore ⟨G.bits, ∅⟩ (coreView h w base s.mem) (coreView h w base s'.mem) := by
+  let P := canonicalSchedule h
+  let fe := (canonicalTreeLayout h w base).fe
+  let fe0 := canonicalRootForestEnv h 0 0 (forestBitOffOf P)
+  have hpo : (rootPoolEnv fe).dirBitOff = rootPoolOff fe0 := rfl
+  have hpend : (rootPoolEnv fe).valPoolBitOff + poolValBits (rootPoolEnv fe) =
+      rootPoolValOff fe0 + P.rootValPoolCap * Nat.clog 2 P.valBound := rfl
+  refine coreModifies_of_stream_bits h G hmod hfr fun o _ hcb => ?_
+  have hd : o + 1 ≤ rootPoolOff fe0 ∨ rootPoolValOff fe0 ≤ o :=
+    hcb .rootPoolDir le_rfl le_rfl fun j _ _ => hdir_in j
+  have hv : o + 1 ≤ rootPoolValOff fe0 + 0 ∨
+      rootPoolValOff fe0 + 0 + P.rootValPoolCap * Nat.clog 2 P.valBound ≤ o :=
+    coreSpan_disj_of_cb h hcb (rootPoolValSpan h) (rootPoolValSpan_fit h) hval_in
+  refine hdisj o 1 ?_
+  change o + 1 ≤ (rootPoolEnv fe).dirBitOff ∨
+    ((rootPoolEnv fe).dirBitOff + poolDirBits (rootPoolEnv fe) ≤ o ∧
+      o + 1 ≤ (rootPoolEnv fe).valPoolBitOff) ∨
+    (rootPoolEnv fe).valPoolBitOff + poolValBits (rootPoolEnv fe) ≤ o
+  rw [hpend, hpo]
+  omega
 
 /-! ## Section 6: Non-Vacuity Witness -/
 
