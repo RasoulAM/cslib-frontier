@@ -128,6 +128,11 @@ tracked under `#1212`.
 * `Cslib.Crypto.Protocols.UC.fMultiBCWord_isPPT`,
   `Cslib.Crypto.Protocols.UC.fMultiBCWord_exists_stepPolyBounded`: uniform strict-PPT certificate
   and degree-`1` `StepPolyBounded` certificate.
+* `Cslib.Crypto.Protocols.UC.MultiBCState.PayloadsBounded.init`,
+  `Cslib.Crypto.Protocols.UC.MultiBCState.PayloadsBounded.onInput`,
+  `Cslib.Crypto.Protocols.UC.MultiBCState.PayloadsBounded.onBackdoor`,
+  `Cslib.Crypto.Protocols.UC.MultiBCState.PayloadsBounded.routedPure`: initial establishment and
+  single-step reply-length and invariant-preservation bounds for `MultiBCState.PayloadsBounded`.
 * `Cslib.Crypto.Protocols.UC.fMultiBCWord_repliesFitOn`,
   `Cslib.Crypto.Protocols.UC.fMultiBCWord_replyCapOn`,
   `Cslib.Crypto.Protocols.UC.not_isReplyBounded_fMultiBCWord`: caller-independent reachable reply
@@ -1123,8 +1128,17 @@ private theorem length_optBits_le {B : ℕ} {o : Option (List Bool)}
     have hm := ho m rfl
     enc_len
 
-private theorem multiBC_onInput_reply_and_inv {n B : ℕ} [NeZero n] (i : Fin n)
-    (q : MultiBCInput n) {s : MultiBCState n} (hs : s.PayloadsBounded B) :
+/-- The initial state `MultiBCState.init c m C` satisfies `MultiBCState.PayloadsBounded B` whenever
+`m ≤ B`. -/
+theorem MultiBCState.PayloadsBounded.init {n c m B : ℕ} (hm : m ≤ B) (C : Finset (Fin n)) :
+    (MultiBCState.init c m C).PayloadsBounded B :=
+  ⟨hm, fun _ h => by simp [MultiBCState.init] at h⟩
+
+/-- A party-port step `MultiBCState.onInput` from a state satisfying
+`MultiBCState.PayloadsBounded B` encodes its reply on `multiBCPartyPort n` in at most
+`4 * B + 3 * n + 9` bits and preserves `MultiBCState.PayloadsBounded B`. -/
+theorem MultiBCState.PayloadsBounded.onInput {n B : ℕ} [NeZero n] {s : MultiBCState n}
+    (hs : s.PayloadsBounded B) (i : Fin n) (q : MultiBCInput n) :
     ((multiBCPartyPort n).reply (s.onInput i q).1).length ≤ 4 * B + 3 * n + 9 ∧
       (s.onInput i q).2.PayloadsBounded B := by
   rcases q with ⟨k, x⟩
@@ -1159,8 +1173,11 @@ private theorem multiBC_onInput_reply_and_inv {n B : ℕ} [NeZero n] (i : Fin n)
       · rwa [BroadcastState.onInput_outcome_eq]
   · exact ⟨Nat.zero_le _, hs⟩
 
-private theorem multiBC_onBackdoor_reply_and_inv {n B : ℕ} [NeZero n]
-    (q : MultiBCBackQ n) {s : MultiBCState n} (hs : s.PayloadsBounded B) :
+/-- A backdoor step `MultiBCState.onBackdoor` from a state satisfying
+`MultiBCState.PayloadsBounded B` encodes its reply on `multiBCBackPort n` in at most
+`4 * B + 3 * n + 9` bits and preserves `MultiBCState.PayloadsBounded B`. -/
+theorem MultiBCState.PayloadsBounded.onBackdoor {n B : ℕ} [NeZero n] {s : MultiBCState n}
+    (hs : s.PayloadsBounded B) (q : MultiBCBackQ n) :
     ((multiBCBackPort n).reply (s.onBackdoor q).1).length ≤ 4 * B + 3 * n + 9 ∧
       (s.onBackdoor q).2.PayloadsBounded B := by
   rcases q with ⟨k, bq⟩
@@ -1208,6 +1225,25 @@ private theorem multiBC_onBackdoor_reply_and_inv {n B : ℕ} [NeZero n]
       · split_ifs <;> exact hout
   · exact ⟨Nat.zero_le _, hs⟩
 
+/-- A statically routed pure step of `MultiBCState` from a state satisfying
+`MultiBCState.PayloadsBounded B` encodes its reply on `multiBCNetPort n` in at most
+`4 * B + 3 * n + 10` bits and preserves `MultiBCState.PayloadsBounded B`. -/
+theorem MultiBCState.PayloadsBounded.routedPure {n B : ℕ} [NeZero n] {s : MultiBCState n}
+    (hs : s.PayloadsBounded B) (C : Finset (Fin n))
+    (q : RoutedNetQ n (MultiBCInput n) (MultiBCBackQ n)) :
+    ((multiBCNetPort n).reply
+        (UC.routedPure C MultiBCState.onInput MultiBCState.onBackdoor q s).1).length ≤
+        4 * B + 3 * n + 10 ∧
+      (UC.routedPure C MultiBCState.onInput MultiBCState.onBackdoor q s).2.PayloadsBounded B := by
+  rcases q with ⟨i, x⟩ | bq
+  · rw [routedPure_inl]
+    split_ifs
+    · obtain ⟨hlen, hs'⟩ := hs.onInput i x
+      exact ⟨Nat.succ_le_succ hlen, hs'⟩
+    · exact ⟨Nat.succ_le_succ (Nat.zero_le _), hs⟩
+  · obtain ⟨hlen, hs'⟩ := hs.onBackdoor bq
+    exact ⟨Nat.succ_le_succ hlen, hs'⟩
+
 /-- Caller-independent reachable reply-length bound for `fMultiBCWord`: from any state satisfying
 `MultiBCState.PayloadsBounded B` (in particular `MultiBCState.init (cap κ) (msgCap κ) C` with
 `B = msgCap κ`), every reply along any caller program fits in `4 * B + 3 * n + 9` bits, with no
@@ -1228,8 +1264,8 @@ theorem fMultiBCWord_repliesFitOn (n : ℕ) [NeZero n] (cap msgCap : ℕ → ℕ
     dsimp only [IdealFunctionality.toProtocol, fMultiBCWord, StateT.run] at hy <;>
     rw [ProbOracleComp.sample_pure] at hy <;>
     obtain rfl := WordInterface.eq_of_mem_lowerWith_pure hy
-  · exact multiBC_onInput_reply_and_inv i x h0
-  · exact multiBC_onBackdoor_reply_and_inv bq h0
+  · exact h0.onInput i x
+  · exact h0.onBackdoor bq
 
 /-- Whenever `msgCap` is polynomially bounded, `(fMultiBCWord n cap msgCap).toProtocol` has a
 uniform `Computational.ReplyCapOn` for every static corruption set `C` and every caller `Z`
@@ -1247,7 +1283,7 @@ theorem fMultiBCWord_replyCapOn (n : ℕ) [NeZero n] (cap : ℕ → ℕ) {msgCap
   obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := s)).mp hs
   exact fMultiBCWord_repliesFitOn n cap msgCap e.secParam e.replyBound
     (c * (e.secParam + 1) ^ d) C oracle (Z e.secParam e.aux) _
-    ⟨hcd e.secParam, fun _ h => by simp [MultiBCState.init] at h⟩ t
+    (MultiBCState.PayloadsBounded.init (hcd e.secParam) C) t
 
 /-- Universal-state `Machine.IsReplyBounded` fails for `(fMultiBCWord n cap msgCap).toProtocol` for
 every `n ≥ 1`, `cap`, and `msgCap`, because `Machine.IsReplyBounded` quantifies over arbitrary
