@@ -45,9 +45,18 @@ strict-PPT output-law theorems.
   adversary with `AdversaryRequestCostBounded` (`#5293`) and every strict-PPT environment with a
   polynomial-time computable unary bound on its total `WordInterface.requestCost` (`#10521`),
   without `SteadyAdversaryAdmissible`.
+* `Cslib.Crypto.Protocols.UC.agmwClampedSimWord`: computable straight-line simulator wrapping
+  `authGMW2SimWord` with a stateless slot-index clamp at `6 * cap κ + 1` so encoded replies obey a
+  state-independent linear-in-query bound for downstream composition without
+  `SteadyAdversaryAdmissible`.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.agmwClampedSimWord_isPPT`,
+  `Cslib.Crypto.Protocols.UC.agmwClampedSimWord_reply_le`,
+  `Cslib.Crypto.Protocols.UC.eval_exec_agmwClampedSimWord_eq`: uniform strict-PPT certificate,
+  state-independent linear-in-query reply-length bound, and exact execution equivalence with
+  `authGMW2SimWord` against `fAuthGMWWord`.
 * `Cslib.Crypto.Protocols.UC.authGMW2_execCut_emulatesOn_of_syncBarrier`: intermediate
   synchronous-barrier `Computational.EmulatesOn` step for `authGMW2WordProtocol cap` targeting
   `(fAuthGMWWord 2 cap).toProtocol` from `authGMW2ExecCutSource control` to
@@ -70,8 +79,8 @@ All statements operate in this library's two-party, single-session, static-corru
 non-uniform advice. No equivalence with interactive Turing machine UC [Canetti2020] is claimed, and
 `#1212`, `#5293`, and `#10521` remain open.
 
-Internally, the witness composes `authGMW2SimWord cap` with `hybridSim` of a stateless subroutine
-adversary that clamps out-of-range `MulSpec` entries and AND-slot indices at or above
+The witness `agmwClampedSimWord` composes `authGMW2SimWord cap` with `hybridSim` of a stateless
+subroutine adversary that clamps out-of-range `MulSpec` entries and AND-slot indices at or above
 `6 * cap κ + 1` on `HComMulBackdoor.queryMul` and `HComAndBackdoor.queryAnd` replies. Because this
 wrapper is `SteadyAdversaryAdmissible`, `isPPT_compSim_authGMW2SimWord` and
 `SteadyAdversaryAdmissible.hybridSim` certify it strict PPT, while its `κ`-dependent linear reply
@@ -157,7 +166,13 @@ private def agmwClampSubAdv (cap : ℕ → ℕ) :
     init := pure PUnit.unit
     handle := fun q _ => (fun r => (agmwClampSubR (cap κ) q r, PUnit.unit)) <$> queryNet q }
 
-private def agmwClampedSimWord (cap : ℕ → ℕ) :
+/-- Library construction (no cited definition): computable straight-line simulator for
+`authGMW2WordProtocol cap` against `fAuthGMWWord 2 cap`, composing `authGMW2SimWord cap` with a
+stateless `hybridSim` wrapper that clamps out-of-range `MulSpec` entries and AND-slot indices at or
+above `6 * cap κ + 1` on `HComMulBackdoor.queryMul` and `HComAndBackdoor.queryAnd` replies. Kept
+non-exposed; callers use `agmwClampedSimWord_isPPT`, `agmwClampedSimWord_reply_le`, and
+`eval_exec_agmwClampedSimWord_eq` (`#1212`, `#5293`, `#10521`). -/
+def agmwClampedSimWord (cap : ℕ → ℕ) :
     ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput (AuthGMWBackQ 2) (AuthGMWBackR 2)
       AGMWRealQ AGMWRealR :=
   compSim (authGMW2SimWord cap) (hybridSim (agmwClampSubAdv cap))
@@ -381,7 +396,9 @@ private theorem agmwClampSubAdv_steady {cap : ℕ → ℕ}
       (hcomMulIdealNetPort.queryDecoder.decode req)).length + 1, by realize_ppt,
     fun _ _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)⟩
 
-private theorem agmwClampedSimWord_isPPT {cap : ℕ → ℕ}
+/-- Uniform strict-PPT certificate for `agmwClampedSimWord cap` over `authGMWIdealNetPort 2` and
+`agmwRealNetPort` whenever `cap` is polynomial-time computable from unary `κ` to binary `encNat`. -/
+theorem agmwClampedSimWord_isPPT {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
     (agmwClampedSimWord cap).IsPPT (authGMWIdealNetPort 2) agmwRealNetPort :=
   isPPT_compSim_authGMW2SimWord hcap
@@ -480,7 +497,12 @@ private theorem length_reply_agmwClampBackR_le (c : ℕ) (s : HComMulWordState)
       · exact length_clampAndVerified_le c sender a b idD
       · exact hle (r := .hcomAnd (some .aborted)) (by decide)
 
-private theorem agmwClampedSimWord_reply_le (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2))
+/-- State-independent linear-in-query reply-length bound for `agmwClampedSimWord cap`: from every
+(possibly unreachable) simulator state `s` and against arbitrary oracle replies, every supported
+reply to `q` encodes under `agmwRealNetPort` in at most
+`32 * (agmwRealNetPort.query q).length + 64 * (encNat (6 * cap κ + 1)).length + 140` bits (no
+computability or growth hypothesis on `cap`). -/
+theorem agmwClampedSimWord_reply_le (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2))
     (q : AGMWRealQ) (s : (agmwClampedSimWord cap κ C).State)
     {y : AGMWRealR × (agmwClampedSimWord cap κ C).State}
     (hy : y ∈ OracleComp.support (((agmwClampedSimWord cap κ C).handle q).run s)) :
@@ -706,17 +728,21 @@ private theorem eval_exec_fHComMul_clampSubAdv_eq (cap : ℕ → ℕ) (C : Finse
   · obtain rfl := (PMF.mem_support_pure_iff (HComMulState.init (6 * cap κ + 1) C) s).mp hs
     exact ⟨fun _ => rfl, fun _ _ _ h => (nomatch h), fun _ _ => trivial, fun _ _ _ h => (nomatch h)⟩
 
-private theorem eval_exec_agmwClampedSimWord_eq (cap : ℕ → ℕ) {Q R : Type}
+/-- Exact execution equivalence between `compSim (agmwClampedSimWord cap) A` and
+`compSim (authGMW2SimWord cap) A` against `(fAuthGMWWord 2 cap).toProtocol`, for every capacity
+schedule `cap`, arbitrary (possibly unbounded) adversary `A`, static corruption set `C`,
+environment `Z`, security parameter `κ`, and auxiliary input `z`. -/
+theorem eval_exec_agmwClampedSimWord_eq (cap : ℕ → ℕ) {Q R : Type}
     (A : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput AGMWCompNetQ AGMWCompNetR Q R)
     (C : Finset (Fin 2)) (Z : Environment 2 (AuthGMWInput 2) AuthGMWOutput Q R)
     (κ : ℕ) (z : List Bool) :
     (exec (fAuthGMWWord 2 cap).toProtocol (compSim (agmwClampedSimWord cap) A) C Z κ z).eval =
       (exec (fAuthGMWWord 2 cap).toProtocol (compSim (authGMW2SimWord cap) A) C Z κ z).eval := by
-  rw [exec_compSim, exec_compSim, agmwClampedSimWord, exec_compSim,
-    ← eval_exec_authGMW2Word_dummy_eq, ← exec_eq_exec_dummy, authGMW2WordProtocol,
-    eval_exec_compose_hybridSim, eval_exec_fHComMulWord_eq, eval_exec_fHComMul_clampSubAdv_eq,
-    ← eval_exec_fHComMulWord_eq, ← exec_compose_dummy, ← eval_exec_authGMW2Word_dummy_eq]
-  rfl
+  unfold agmwClampedSimWord
+  rw [exec_compSim, exec_compSim, exec_compSim, ← eval_exec_authGMW2Word_dummy_eq,
+    ← exec_eq_exec_dummy, authGMW2WordProtocol, eval_exec_compose_hybridSim,
+    eval_exec_fHComMulWord_eq, eval_exec_fHComMul_clampSubAdv_eq, ← eval_exec_fHComMulWord_eq,
+    ← exec_compose_dummy, ← authGMW2WordProtocol, ← eval_exec_authGMW2Word_dummy_eq]
 
 /-! ### Main `Profile.execCut` emulation and closed `IsPPT` theorems -/
 
