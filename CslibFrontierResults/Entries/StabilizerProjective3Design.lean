@@ -37,11 +37,13 @@ register_result "qubit-stabilizer-projective-3-design" where
     Cslib.Quantum.card_lagrangian_containing,
     Cslib.Quantum.card_lagrangianSubspace
   ]
-  review := .recorded
-  reviewNote := "Primary source KuengGross2015 arXiv:1510.02767v1 (SHA-256 c2485a15, §I.B–C \
-    Definition 1, Theorem 1, Theorem 2, Corollary 1(2) p. 2; §II.C Theorem 3 pp. 5–6; §III \
-    Proposition 2 Eq. (25) and Proof of Theorem 2 & Corollary 1 pp. 9–10) inspected for locator \
-    recording; awaits independent non-author six-point source check."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against KuengGross2015 \
+    arXiv:1510.02767v1 (SHA-256 c2485a15, §I.B-C Definition 1, Theorem 1, Theorem 2, Corollary \
+    1(2) p. 2; §II.C Theorem 3 pp. 5-6; §III Proposition 2 Eq. (25) p. 9; Proof of Corollary 1 p. \
+    10). Verified all 4 theorems, 5 corollaries, Projective3Design, and StabilizerNullity \
+    definitions; all 6 points match cleanly with every locator verified verbatim."
   scope := "Proves for every n : ℕ (including the trivial 1-state n = 0 case) that the uniform \
     ensemble over all 2^n ∏_{j=1}^n (2^j + 1) distinct n-qubit stabilizer states \
     (UnitStabilizerLabel n, counted by stabilizerStates_card and shown pairwise distinct up to \

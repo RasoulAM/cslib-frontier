@@ -31,6 +31,13 @@ register_result "odonnell-regularity-fourth-moment" where
     Cslib.BitString.sum_fourierCoeff_pow_four_sub_le_of_isFourierRegular,
     Cslib.BitString.pow_four_le_sum_fourierCoeff_pow_four_sub_of_not_isFourierRegular
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §6.1, Remark 6.3, Example 6.4 constant/parity cases, \
+    and Proposition 6.7, printed pp. 144-145): faithful. All five theorems match the cited \
+    statements, with the required 0 <= ε guard on Proposition 6.7(2) and uncovered Example 6.4 \
+    cases clearly documented."
   scope := "Every real function f on the cube (ι → Bool) over a finite coordinate type, with \
     IsFourierRegular ε f meaning |fourierCoeff f S| ≤ ε for every nonempty S (Definition 6.2). \
     Every f is (𝔼 x, |f x|)-regular; f is 0-regular exactly when it is constant; the character \
@@ -51,6 +58,12 @@ register_result "odonnell-spectral-norm-products-restrictions" where
     Cslib.BitString.sum_abs_fourierCoeff_mul_le,
     Cslib.BitString.sum_abs_fourierCoeff_piecewise_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, SHA-256 624b3357, §3.6, printed p. 86, Exercises 3.6 and 3.7(a): \
+    verified spectral 1-norm submultiplicativity and monotonicity under coordinate restriction \
+    J.piecewise x z for all real functions on finite cubes."
   scope := "Real functions f, g on the cube (ι → Bool) over a finite coordinate type, with \
     spectral norm ∑ S, |fourierCoeff f S|: the pointwise product fun x => f x * g x has spectral \
     norm at most the product of the spectral norms, and the restriction \
@@ -68,6 +81,13 @@ register_result "odonnell-small-bias-fools-spectral-norm" where
     Cslib.BitString.IsSmallBias.fools,
     Cslib.BitString.IsSmallBias.fools_sq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, SHA-256 624b3357, §6.4, printed p. 157, Lemma 6.38 and Corollary \
+    6.39 (with Definition 6.5 on p. 144): verified IsSmallBias, bias, Fools, and both fooling \
+    bounds for f and f^2; explicit 0 <= epsilon hypothesis is accurately explained for empty \
+    coordinate types."
   scope := "A distribution X : PMF (ι → Bool) over a finite coordinate type with \
     IsSmallBias ε X (|bias X S| ≤ ε for every nonempty S, the book's ε-biased density) and \
     0 ≤ ε, and any real f on the cube: |∑ x, (X x).toReal * f x − 𝔼 x, f x| ≤ \
@@ -88,6 +108,13 @@ register_result "odonnell-derandomized-blr-test" where
     Cslib.BitString.exists_hammingDist_xor_parityOn_le_of_le_derandomizedBLRAcceptance,
     Cslib.BitString.exists_hammingDist_xor_parityOn_le_of_one_sub_le_derandomizedBLRAcceptance
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §6.4 Theorem 6.44 and Remark 6.45, pp. 159-160): \
+    derandomizedBLRAcceptance and IsSmallBias match the Derandomized BLR Test, and all four \
+    theorems faithfully establish the spectral, correlation, distance, and explicit Remark 6.45 \
+    bounds."
   scope := "f : (ι → Bool) → Bool over a finite coordinate type, read as signs F = signVal ∘ f; \
     derandomizedBLRAcceptance X f is the probability, for x uniform and y ∼ X, that \
     (f x ^^ f y) = f (x + y); X satisfies IsSmallBias ε X with 0 ≤ ε. Spectral form: with \

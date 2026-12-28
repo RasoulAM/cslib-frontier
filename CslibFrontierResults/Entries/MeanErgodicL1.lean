@@ -27,6 +27,11 @@ register_result "mean-ergodic-theorem-l1" where
     Cslib.ForMathlib.MeasureTheory.MeasurePreserving.eLpNorm_birkhoffAverage_le
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in MeanErgodicL1.lean:134 and :62 are internally clean and non-vacuous, but \
+    EinsiedlerWard2011 (Springer GTM 259, doi:10.1007/978-0-85729-021-2) is paywalled and could \
+    not be inspected directly. Not yet verified."
   scope := "A measure-preserving map T, defined everywhere, of a finite measure space; the source \
     works with probability spaces (Definition 2.1), and finiteness cannot be dropped. f is \
     real-valued, as in the source's L¹_μ convention (p. 15); the complex-valued case \

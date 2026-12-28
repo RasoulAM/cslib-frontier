@@ -23,7 +23,14 @@ register_result "exhaustive-selector-cache-cardinality" where
         lines 561–583 (occurrence renaming at lines 337–342 and cache premises at lines 552–559)" }
   ]
   theorems := [Cslib.Logic.PL.CNF.SelectorCache.card_ge_two_pow]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Manoharan2026SatRenamingCache (SatRenamingCache.lean at commit \
+    a4b6be7d065ab797dac7c3460eab0f260081fbc7, SHA-256 ee81d4def787efdb, lines 337-342, 552-559, \
+    and 561-583). Verified SelectorCache.card_ge_two_pow matches \
+    SatRenamingCache.exponentialRenamedKeys with strictly weaker residual-only soundness premise \
+    and exact Finset.card >= 2^n conclusion."
   scope := "For every n, the cache on the anchored selector CNF family has at least 2^n distinct \
     keys if it contains the root key and both child keys for some unassigned selector at every \
     cached unfinished state. That selector can depend on the state. Equal keys on complete \

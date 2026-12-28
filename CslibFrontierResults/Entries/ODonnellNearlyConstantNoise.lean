@@ -21,6 +21,13 @@ register_result "odonnell-nearly-constant-noise-sensitivity" where
       locator := "arXiv:2105.10386v1, §2.6, printed p. 64" }
   ]
   theorems := [Cslib.BitString.noiseSensitivity_le_two_mul_min]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 64, Exercise 2.39): \
+    noiseSensitivity_le_two_mul_min matches Exercise 2.39 over any finite coordinate type (and \
+    extends to all delta <= 1), with relative Hamming distances to the two constant functions \
+    equal to Pr[f = -1] and Pr[f = 1] under signVal."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι and every real \
     δ ≤ 1, noiseSensitivity δ f ≤ 2 α, where α is the smaller of the two relative Hamming \
     distances hammingDist f (fun _ => b) / 2 ^ card ι to the constants b = false and \

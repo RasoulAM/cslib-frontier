@@ -41,10 +41,13 @@ register_result "murty-lemke-lcp-exponential-pivots" where
     Cslib.Algorithms.Lean.LCP.lemkeCone_nonneg_iff
   ]
   review := .recorded
-  reviewNote := "Checked Lemke1965 via HAL hal-01885823v1 (SHA-256 31088d1f, Management Science \
-    11(7) pp. 681–689, eqs. (9)–(11) and Theorem 4 on pp. 685–688 / PDF pp. 6–9); Murty1978 full \
-    text was not inspected on disk (left unverified). Awaits independent PR review; not human \
-    review."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    all seven theorems and seven corollaries in MurtyLemkeTrap were inspected and show no internal \
+    defects, but Murty (1978) is paywalled and Lemke (1965) could not be re-retrieved in this pass \
+    without bypassing an anti-bot gate on HAL (prior check verified Lemke1965 via HAL \
+    hal-01885823v1, SHA-256 31088d1f, Management Science 11(7) pp. 681-689, eqs. (9)-(11) and \
+    Theorem 4 on pp. 685-688 / PDF pp. 6-9). Not yet verified."
   scope := "Over any linearly ordered field K, Murty's parametric unit upper-triangular P-matrix \
     LCP family murtyLCP α n (M_α = (Simplex.avisChvatalMatrix α n)ᵀ, q_α(i) = -α^(n - 1 - i)) \
     has every principal minor equal to 1 > 0 (isPMatrix_murtyUpperMatrix) and unique solution \
@@ -76,9 +79,11 @@ register_result "kostreva-block-pivot-murty-lcp" where
     Cslib.Algorithms.Lean.LCP.kostrevaBlockRun_exact
   ]
   review := .recorded
-  reviewNote := "Kostreva1978 (DOI 10.1016/0024-3795(78)90083-6, LAA 21(3):207–215) and Murty1978 \
-    full texts were not inspected on disk (left unverified). Awaits independent PR review; not \
-    human review."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in PrincipalPivot.lean were inspected and show no internal defects, but \
+    Kostreva (1978) (LAA 21(3):207-215, DOI 10.1016/0024-3795(78)90083-6, ScienceDirect HTTP 403) \
+    and Murty (1978) (paywalled) could not be retrieved for direct verification. Not yet verified."
   scope := "Over any linearly ordered field K, Kostreva's simultaneous all-switches block \
     principal pivoting runner upperKostrevaBlockRun (sound for unit upper-triangular matrices via \
     upperKostrevaBlockRun_sound) started from the all-slack basis on murtyLCP α n (α > 0) \

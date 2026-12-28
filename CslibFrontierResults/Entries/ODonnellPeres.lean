@@ -28,6 +28,12 @@ register_result "odonnell-ltf-examples" where
     Cslib.BitString.isPTF_one_threshold,
     Cslib.BitString.isPTF_one_xor
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 61, Exercise 2.2): verified IsPTF 1 \
+    for threshold n j (covering majority, AND, OR, +/-1 under signVal) and literals b ^^ x i (+/- \
+    chi_i)."
   scope := "Linear threshold function means IsPTF 1: read as signs, the sign of a real \
     polynomial of Fourier degree at most one that vanishes nowhere on the cube. For all n and j, \
     the threshold function threshold n j on Fin n → Bool (true exactly when at least j bits are \
@@ -47,6 +53,13 @@ register_result "odonnell-unate-influence-degree-one-coefficient" where
     Cslib.BitString.abs_fourierCoeff_singleton_le_influence,
     Cslib.BitString.abs_fourierCoeff_singleton_eq_influence_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed = PDF p. 61, Exercise 2.5(a)). Verified \
+    abs_fourierCoeff_singleton_le_influence and abs_fourierCoeff_singleton_eq_influence_iff plus \
+    IsUnateIn, signVal, fourierCoeff, and influence; all 6 points match and scope accurately \
+    discloses omission of Exercise 2.5(b)."
   scope := "For a Boolean function f on any finite coordinate type, read as signs, and a \
     coordinate i: |f̂({i})| ≤ Inf_i[f], with equality if and only if f is unate in direction i \
     (IsUnateIn i f: raising bit i from false to true never lowers f, or never raises it, at \
@@ -63,6 +76,13 @@ register_result "odonnell-ltfs-are-unate" where
   theorems := [
     Cslib.BitString.IsPTF.isUnate
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 61, Exercise 2.6; Def 2.5 p. 44; Ex \
+    2.5 p. 61; §5.1 p. 113): IsPTF.isUnate matches Exercise 2.6 over any finite coordinate type, \
+    with IsPTF 1 equivalent to Def 2.5 via constant perturbation and IsUnate matching Ex 2.5 under \
+    signVal."
   scope := "Every linear threshold function (IsPTF 1 f: f read as signs is the sign of a \
     real polynomial of Fourier degree at most one that vanishes nowhere on the cube), on any \
     finite coordinate type, is unate in every direction (IsUnate f)."
@@ -82,6 +102,12 @@ register_result "odonnell-unate-total-influence" where
     Cslib.BitString.totalInfluence_le_sqrt_card_mul_of_antitone,
     Cslib.BitString.totalInfluence_le_sqrt_card_of_antitone
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed = PDF p. 63, Exercise 2.23). Verified all \
+    6 total-influence theorems in Monotone.lean together with IsUnate and totalInfluence; all 6 \
+    points match."
   scope := "A unate Boolean function on n coordinates (any finite coordinate type), read as \
     signs with variance σ², has total influence at most √(n σ²), hence at most √n; monotone \
     and antitone functions are unate, and the four monotone and antitone bounds are stated \
@@ -128,6 +154,12 @@ register_result "odonnell-peres-theorem" where
     Cslib.BitString.IsPTF.noiseSensitivity_le_inv_sqrt_floor,
     Cslib.BitString.isUniformlyNoiseStable_isPTF_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.5, Peres's Theorem, Definition 5.34, and Remark 5.36 \
+    first two sentences, printed pp. 130 and 132): faithful. Both bounds 1/√⌊1/δ⌋ and √(3/2)√δ and \
+    uniform noise stability of IsPTF 1 match, with all scope boundaries cleanly stated."
   scope := "Linear threshold function means IsPTF 1 f on any finite coordinate type: f read \
     as signs is the sign of a real polynomial of degree at most one that vanishes nowhere on \
     the cube; the book's form sgn(a₀ + Σ aᵢxᵢ) with sgn(0) = 1 reduces to this by perturbing \

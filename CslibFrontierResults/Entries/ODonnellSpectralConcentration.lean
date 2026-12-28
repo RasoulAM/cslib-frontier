@@ -25,6 +25,12 @@ register_result "odonnell-spectral-concentration-few-sets-and-approximation" whe
     Cslib.BitString.exists_card_le_sum_fourierCoeff_sq_le,
     Cslib.BitString.sum_fourierCoeff_sq_le_two_mul_add
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, SHA-256 624b3357, §3.6, printed p. 87, Exercises 3.16 and 3.17 \
+    (with Definition 3.28 on p. 79): verified both spectral concentration bounds, with Exercise \
+    3.17 stated in the stronger unconditional form on arbitrary collections T."
   scope := "Real functions f, g on the uniform cube over a finite coordinate type ι, with the \
     Fourier weight of f on a collection T of sets written ∑ S ∈ T, fourierCoeff f S ^ 2 and \
     ε-concentration on F (Definition 3.28, printed p. 79) meaning weight at most ε on Fᶜ. \

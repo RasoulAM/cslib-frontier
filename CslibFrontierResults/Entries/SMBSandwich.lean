@@ -30,6 +30,12 @@ register_result "smb-sandwich-lemma" where
     Cslib.ForMathlib.MeasureTheory.lintegral_mul_condLExp
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source CoverThomas2006 (Elements of Information Theory, 2nd ed., Wiley \
+    2006, DOI 10.1002/047174882X) is a paywalled textbook and could not be retrieved directly. \
+    Internal Lean inspection of ae_eventually_log_div_le, ae_eventually_log_div_condLExp_le, and \
+    corollaries found no defects. Not yet verified."
   scope := "First half (16.197): the source's block (X₀, …, Xₙ₋₁) of a finite-valued stationary \
     ergodic process and its k-th order Markov approximation pₖ of (16.180) are \
     generalized to any measurable random block Yₙ with countably many values on a finite \

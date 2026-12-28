@@ -22,6 +22,12 @@ register_result "thue-ternary-square-free-words" where
     { paper := Leech1957, theorem := unverified, locator := unverified }
   ]
   theorems := [Cslib.Word.exists_isSquareFree_length, Cslib.Word.infinite_setOf_isSquareFree]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    neither cited primary source, Thue1906 (no open-access scan of the 1906 Christiania original \
+    found) nor Leech1957 (Math. Gazette 41(338):277-278, DOI 10.2307/3610126, paywalled), could be \
+    retrieved directly. Internal Lean inspection found no defects. Not yet verified."
   scope := "Constructs arbitrarily long square-free words over Fin 3 (and proves the set of \
     ternary square-free words is infinite) by iterating Leech's 13-uniform cyclic morphism \
     (`IsSquareFree.flatMap_leechBlock`). Primary full texts of Thue1906 and Leech1957 were not \
@@ -54,6 +60,14 @@ register_result "bean-ehrenfeucht-mcnulty-unavoidable-patterns" where
       locator := "Section 3, pp. 284–285 (free letters in Definition 3.18, pp. 281–282)" }
   ]
   theorems := [Cslib.Word.isUnavoidable_iff_isBEMReducible]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BeanEhrenfeuchtMcNulty1979 (Pacific J. Math. 85(2):261-294, MSP PDF SHA-256 7087d67d, §0 pp. \
+    261-262, §3 Definition 3.18 pp. 281-282, Lemmas 3.20-3.21 pp. 282-284, Theorem 3.22 pp. \
+    284-285). Verified isUnavoidable_iff_isBEMReducible and all opened definitions in \
+    Avoidability.lean; all 6 points match and termination at [] vs 1-letter word is accurately \
+    disclosed in scope."
   scope := "Establishes that a finite pattern `w : List A` is unavoidable iff `w` reduces to `[]` \
     by iteratively deleting a free letter or identifying two distinct occurring letters. \
     Terminates reduction at `[]` (including the empty pattern) rather than at a 1-letter word as \

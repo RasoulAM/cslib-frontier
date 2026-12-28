@@ -26,6 +26,13 @@ register_result "odonnell-noise-concentration" where
     Cslib.BitString.le_of_sum_fourierCoeff_sq_le_mul_noiseSensitivity,
     Cslib.BitString.sum_fourierCoeff_sq_le_sub_noiseStability_div
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.1, printed p. 70, Proposition 3.3; Def 3.1 p. 69; \
+    §3.6, printed p. 86, Exercises 3.2-3.3): all four theorems in Concentration.lean match \
+    Proposition 3.3, optimality of 2/(1 - e^(-2)) (Exercise 3.2), and the real-valued \
+    generalization at c = 1, t = floor(1/delta) (Exercise 3.3)."
   scope := "For Boolean functions on finite cubes and 0 < δ ≤ 1/2, the Fourier weight above \
     degree t with δ(t+1) ≥ 1 is at most 2 NS_δ[f]/(1−exp(−2)) ≤ 3 NS_δ[f]. Even for δ = 1/n \
     on n+1 bits and t = n, no smaller universal constant works. For real functions, 0 < δ ≤ 1 \

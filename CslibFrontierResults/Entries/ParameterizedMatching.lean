@@ -37,6 +37,12 @@ register_result "baker-prev-encoding-equivalence" where
     prevEncode_eq_iff_isIsomorph,
     isIsomorph_iff_exists_perm
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source Baker1996 (JCSS 52(1):28-42, 1996, DOI 10.1006/jcss.1996.0003) is paywalled \
+    (ScienceDirect HTTP 403) and could not be retrieved. Lean statements and definitions in \
+    ParameterizedMatching/Basic.lean were inspected and show no internal defects. Not yet verified."
   scope := "Over arbitrary static alphabet σ and potentially distinct parameter alphabets α, β \
     with decidable parameter equality, pPrevEncode u = pPrevEncode v holds iff IsPMatch u v; \
     when α = β (finite or infinite), IsPMatch u v holds iff some global permutation \

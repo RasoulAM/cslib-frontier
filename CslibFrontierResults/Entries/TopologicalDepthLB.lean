@@ -32,7 +32,14 @@ register_result "bhv-correlation-decay-and-state-prep-time" where
     Cslib.Quantum.bhv_state_prep_time_linear_lb,
     Cslib.Quantum.bhv_ghz_time_lower_bound
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BravyiHastingsVerstraete2006 arXiv:quant-ph/0603121v1 (14 Mar 2006, SHA-256 06a2512c, pp. \
+    2-3). Verified all 4 theorems in TopologicalDepthLB.lean and LiebRobinson.lean helpers \
+    (LocalInteraction, unitaryEvol, bhvVelocity, connectedCorr, piProdState, ghzState); all 6 \
+    points match and the specializations to time-independent Hamiltonians and product initial \
+    states (chi = 0) are explicitly stated in title and scope."
   scope := "Continuous-time evolution U(t) = e^{-i t H} (unitaryEvol) under a time-independent \
     finite-range Hermitian LocalInteraction G q r J N_site on n q-level qudits over a finite \
     simple graph G : SimpleGraph (Fin n) of maximum degree at most Δ, with L2 operator norm. \

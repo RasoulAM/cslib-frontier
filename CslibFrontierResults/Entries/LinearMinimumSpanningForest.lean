@@ -20,6 +20,15 @@ register_result "khanna-putterman-song-linear-msf-comparisons" where
   theorems := [
     Cslib.Query.exists_msf_program_countQueries_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KhannaPuttermanSong2026 final.pdf at commit 0072335 \
+    (https://raw.githubusercontent.com/Louiealbp/DLMST/0072335/final.pdf, SHA-256 \
+    540d35c93648a61f): verified Section 1.1 p. 5 [PDF p. 7], Section 2 p. 11 [PDF p. 13], and \
+    Section 4 Theorem 4.1 p. 25 [PDF p. 27]. All 6 criteria pass: exact quantifier order for T*(m, \
+    n) = O(m) in FreeM (LEQuery E) over finite multigraphs with distinct weights, with \
+    running-time Theorem 1.1 / Corollary 4.2 kept open."
   scope := "One absolute constant C : ℕ such that for every finite multigraph \
     ends : E → Sym2 V with edge set S : Finset E (parallel edges, self-loops and disconnected \
     graphs allowed) there is a comparison program p : FreeM (LEQuery E) (Finset E), chosen \

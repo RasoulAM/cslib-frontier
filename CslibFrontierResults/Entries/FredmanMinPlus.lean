@@ -27,9 +27,13 @@ register_result "fredman-mergesort-min-plus-apsp-comparisons" where
     Cslib.Query.countQueries_fredmanAPSP_le
   ]
   review := .recorded
-  reviewNote := "Primary Fredman1976 (SIAM J. Comput. 5(1):83–89, 1976) full text is paywalled \
-    and was not inspected on disk (left unverified). Awaits independent PR review; not human \
-    review."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source Fredman1976 (SIAM J. Comput. 5(1):83-89, 1976, DOI 10.1137/0205006) is \
+    paywalled and could not be retrieved. Lean statements and FreeM (LEQuery (WithTop Int)) \
+    definitions in FredmanMinPlus.lean were inspected and show no internal defects; scope \
+    transparently notes pure uncharged arithmetic and the extra sqrt(log n) mergesort factor. Not \
+    yet verified."
   scope := "Uniform comparison-only variant in FreeM (LEQuery (WithTop ℤ)) after Fredman (1976) \
     for (min, +) matrix multiplication and all-pairs shortest paths (APSP) over \
     MinTropical (WithTop ℤ). Sorts block difference lists {A i k_r - A i k_s, B k_s j - B k_r j} \

@@ -24,6 +24,15 @@ register_result "gallager-humblet-spira-blue-rule-mst-uniqueness" where
     SimpleGraph.IsMST.eq_of_injOn,
     SimpleGraph.existsUnique_isMST_of_injOn
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GallagerHumbletSpira1983 ACM TOPLAS 5(1) Section 2 printed p. 68 [PDF p. 3] \
+    (https://users.ece.utexas.edu/~garg/resources/p66-gallager.pdf, SHA-256 fe9ff9f38e79e3e5): all \
+    6 criteria pass. IsMST.exists_sup_edge_of_isMOE strictly generalizes Property 1 to arbitrary \
+    subgraphs internal to S and ordered cancellative monoid weights without distinctness, and \
+    IsMOE.mem_edgeSet_of_isMST_of_injOn, IsMST.eq_of_injOn, and existsUnique_isMST_of_injOn match \
+    Property 2 under Set.InjOn w G.edgeSet."
   scope := "Undirected simple graphs G : SimpleGraph V over finite vertex types [Finite V] \
     (plus G.Connected for existence in SimpleGraph.existsUnique_isMST_of_injOn) with edge weights \
     w : Sym2 V → W in a linearly ordered cancellative additive commutative monoid W and \

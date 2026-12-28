@@ -95,6 +95,11 @@ register_result "truncated-hopcroft-karp-matching-approx" where
     Cslib.Algorithms.Lean.MaxFlow.EDCS.truncated_hk_approx
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source HopcroftKarp1973 (SIAM J. Comput. 2(4):225-231, 1973, DOI 10.1137/0202019) is \
+    paywalled and could not be retrieved. Lean theorem truncated_hk_approx and hkLoop definition \
+    were inspected and show no internal defects. Not yet verified."
   scope := "Pure combinatorial matching-approximation bound on arbitrary Fin m × Fin r bipartite \
     graphs: K iterations of Hopcroft–Karp maximal shortest-augmenting-path augmentation produce a \
     matching M₀ satisfying K * |M'| ≤ (K + 1) * |M₀| for every matching M'. HopcroftKarp1973 \

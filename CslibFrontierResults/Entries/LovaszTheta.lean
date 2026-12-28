@@ -27,6 +27,13 @@ register_result "lovasz-theta-sandwich" where
     SimpleGraph.lovaszTheta_le_chromaticNumber_compl,
     SimpleGraph.lovaszTheta_le_of_cliqueCover
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Knuth1994 \
+    arXiv:math/9312214 (EJC 1 (1994) #A1, §4 display (4.9) p. 8, with §1 (1.1) p. 5 and §5 (5.2) \
+    p. 8, SHA-256 b0ac4c3f): verified indepNum_le_lovaszTheta, \
+    lovaszTheta_le_chromaticNumber_compl, and lovaszTheta_le_of_cliqueCover match all 6 points \
+    with omitted kappa(G) clearly noted in scope."
   scope := "Any finite simple graph G : SimpleGraph V with [Finite V], where lovaszTheta G is the \
     unweighted infimum inf_{u, c} max_v 1 / ⟪c, u v⟫² over finite-dimensional orthonormal \
     representations u (orthogonal on distinct nonadjacent vertices) and unit handles c. The \
@@ -40,6 +47,12 @@ register_result "lovasz-theta-shannon-bound" where
     { paper := Lovasz1979Shannon, theorem := unverified, locator := unverified }
   ]
   theorems := [SimpleGraph.shannonCapacity_le_lovaszTheta]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source Lovasz1979Shannon (IEEE TIT 25(1):1-7, 1979, DOI \
+    10.1109/TIT.1979.1055985) is paywalled and could not be retrieved directly. Internal Lean \
+    inspection of shannonCapacity_le_lovaszTheta found no defects. Not yet verified."
   scope := "Any finite simple graph G : SimpleGraph V with [Finite V], where shannonCapacity G = \
     ⨆ k, α(strongPow G (k + 1))^(1/(k + 1)) equals lim α(Gᵏ)^(1/k) by Fekete's lemma \
     (SimpleGraph.tendsto_shannonCapacity). Proved via submultiplicativity \
@@ -54,6 +67,13 @@ register_result "lovasz-theta-complement-product" where
       locator := "arXiv:math/9312214, §23, display (23.2) with w = w' = 1" }
   ]
   theorems := [SimpleGraph.natCard_le_lovaszTheta_mul_lovaszTheta_compl]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Knuth1994 \
+    arXiv:math/9312214 (EJC 1 (1994) #A1, §23, p. 27, display (23.2), SHA-256 b0ac4c3f): verified \
+    IsOrthonormalRepresentation, lovaszTheta, and \
+    SimpleGraph.natCard_le_lovaszTheta_mul_lovaszTheta_compl match the unweighted specialization w \
+    = w' = 1 on all 6 points."
   scope := "Any finite simple graph G : SimpleGraph V with [Finite V], unweighted case w = w' = 1 \
     of Knuth1994 (23.2). Proved without semidefinite duality from the diagonal independent set \
     |V| ≤ α(G ⊠ Gᶜ) (Cslib.ForMathlib.SimpleGraph.natCard_le_indepNum_strongProd_compl), \
@@ -75,6 +95,13 @@ register_result "lovasz-shannon-capacity-pentagon" where
     SimpleGraph.tendsto_indepNum_strongPow_cycleGraph_five,
     Cslib.ForMathlib.SimpleGraph.lovaszTheta_cycleGraph_five
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary sources Lovasz1979Shannon (IEEE TIT 25(1):1-7, 1979) and Shannon1956 (IRE TIT \
+    2(3):8-19, 1956) for Theta(C_5) = sqrt(5) are paywalled and could not be retrieved directly. \
+    Knuth1994 arXiv:math/9312214 (§22 p. 26, SHA-256 b0ac4c3f) was verified directly for \
+    lovaszTheta_cycleGraph_five only; no internal Lean defects found. Not yet verified."
   scope := "Unconditional exact values for SimpleGraph.cycleGraph 5 on Fin 5: lower bound √5 ≤ \
     Θ(C₅) from Shannon's five-vertex independent set {(i, 2i mod 5)} in C₅ ⊠ C₅ and upper bound \
     ϑ(C₅) ≤ √5 from Lovász's three-dimensional umbrella pentagonUmbrella."
@@ -92,6 +119,13 @@ register_result "lovasz-theta-odd-cycles" where
     Cslib.ForMathlib.SimpleGraph.lovaszTheta_compl_cycleGraph_of_odd,
     Cslib.ForMathlib.SimpleGraph.lovaszTheta_cycleGraph_mul_compl_of_odd
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Knuth1994 \
+    arXiv:math/9312214 (EJC 1 (1994) #A1, §22 displays (22.2)-(22.12) pp. 25-26 and §23 p. 27, \
+    SHA-256 b0ac4c3f): verified all three odd-cycle theorems match on all 6 points. Kept at \
+    .recorded because co-cited Lovasz1979Shannon (IEEE TIT 25(1):1-7, 1979) is paywalled and could \
+    not be retrieved directly, so its source item remains unverified."
   scope := "All odd n ≥ 3 for SimpleGraph.cycleGraph n on Fin n: \
     ϑ(Cₙ) = n cos(π/n)/(1 + cos(π/n)), ϑ(Cₙᶜ) = (1 + cos(π/n))/cos(π/n), and \
     ϑ(Cₙ) ϑ(Cₙᶜ) = n. Proved elementarily without SDP duality via the 3D umbrella \

@@ -27,6 +27,12 @@ register_result "odonnell-property-distance" where
     Cslib.Hamming.isEpsFar_iff_lt_relDistToProperty,
     Cslib.Hamming.isEpsFar_iff_not_isEpsClose
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §1.6, Definition 1.29, printed p. 31): faithful. All \
+    five theorems in PropertyDistance.lean accurately capture minimum attainment, vanishing, \
+    ε-closeness, and ε-farness for nonempty properties on finite domains."
   scope := "For functions on any finite domain α (specializing to the Boolean cube ι → Bool via \
     relDist_bitString_eq and relDistToProperty_bitString_eq) and any nonempty property \
     P : Set (∀ a, β a) with witness hP : P.Nonempty: relDistToProperty f P hP = \

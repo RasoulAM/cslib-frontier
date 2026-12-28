@@ -46,6 +46,12 @@ register_result "odonnell-decision-tree-granularity" where
       locator := "arXiv:2105.10386v1, §3.2, printed p. 74" }
   ]
   theorems := [Cslib.DecisionTree.exists_fourierCoeff_eq_intCast_div_two_pow_depth]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.2 Proposition 3.16 fourth item p. 74, with \
+    Definition 3.10 p. 72): exists_fourierCoeff_eq_intCast_div_two_pow_depth proves every Fourier \
+    coefficient of an integer-valued decision tree of depth k lies in 2^(-k)*Z."
   scope := "For a finite coordinate type ι, a decision tree t : DecisionTree ι β with leaves in \
     any type β and g : β → ℤ, every Fourier coefficient of fun x => (g (t.eval x) : ℝ) is \
     z / 2 ^ t.depth for some integer z: the function is 2^(-k)-granular (Definition 3.10, \

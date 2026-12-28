@@ -41,6 +41,11 @@ register_result "odonnell-low-degree-projection-lq" where
   ]
   theorems := [Cslib.BitString.lpNorm_lowDegreePart_le,
     Cslib.BitString.lpNorm_lowDegreePart_le_of_le_two]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §10.4, printed p. 299, Proposition 10.37): verified \
+    both q >= 2 and 1 < q <= 2 low-degree projection L^q bounds."
   scope := "Real functions f on the uniform cube over any finite coordinate type, every k ∈ ℕ, \
     and f^{≤k} = ∑_{|S| ≤ k} f̂(S) χ_S: ‖f^{≤k}‖_q ≤ √(q − 1)^k ‖f‖_q for every real q ≥ 2, \
     and ‖f^{≤k}‖_q ≤ (1/√(q − 1))^k ‖f‖_q for every real 1 < q ≤ 2. Both ranges are also \
@@ -54,6 +59,12 @@ register_result "odonnell-low-degree-part-noise-lq" where
       locator := "arXiv:2105.10386v1, §10.4, printed p. 300" }
   ]
   theorems := [Cslib.BitString.lpNorm_lowDegreePart_le_noiseOp]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §10.4, printed p. 300, Lemma 10.38): verified \
+    ||f^{<=k}||_q <= (sqrt(q - 1) / rho)^k ||T_rho f||_q for q >= 2 and 0 < rho <= 1, specializing \
+    to Lemma 10.38 at q = 4."
   scope := "Real functions f on the uniform cube over any finite coordinate type, every k ∈ ℕ \
     and 0 < ρ ≤ 1: ‖f^{≤k}‖_q ≤ (√(q − 1)/ρ)^k ‖T_ρ f‖_q for every real q ≥ 2. The book \
     states only q = 4, ‖f^{≤k}‖_4 ≤ (√3/ρ)^k ‖T_ρ f‖_4, which is the instance q = 4."

@@ -21,6 +21,12 @@ register_result "odonnell-large-low-degree-fourier-coefficient" where
       locator := "arXiv:2105.10386v1, §9.6, printed p. 270" }
   ]
   theorems := [Cslib.BitString.exists_le_fourierCoeff_sq_of_le_expect_sub_expect_sq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.6, printed p. 270, Corollary 9.32): verified \
+    explicit low-degree bound |S| <= 8K and exp(-O(K^2)) squared Fourier coefficient lower bound \
+    for Var[f] >= 1/2."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     through signVal (false ↦ 1), with variance 𝔼 x, (signVal (f x) - 𝔼 y, signVal (f y))² at \
     least 1/2 and total influence at most K: some nonempty S with |S| ≤ 8 K has \

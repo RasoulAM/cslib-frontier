@@ -155,6 +155,13 @@ register_result "olson-erdos-heilbronn-subset-sums" where
     Cslib.Combinatorics.Additive.exists_zero_sum_free_subset_zmod
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    primary sources proving the sharp subset-sum bounds, Olson1968 (JCT 5(1):45-52, 1968, \
+    ScienceDirect HTTP 403) and DiasDaSilvaHamidoune1994 (BLMS 26(2):140-146, 1994, OUP \
+    paywalled), could not be retrieved directly. ErdosHeilbronn1964 (Renyi archive 1964-18.pdf, \
+    SHA-256 dbcd94f7) was verified for Theorem I (p. 149) and Conjectures 1-2 (p. 158); no \
+    internal Lean defects found. Not yet verified."
   scope := "Over any field of prime characteristic p, any finite subset A satisfies \
     |Σ(A)| >= min(p, floor((|A| + 1)^2 / 4) + 1) when 0 is excluded (proved via \
     AlonNathansonRuzsa1996 Theorem 3.3 applied to insert 0 A), and if 4p <= |A|^2 + 6 then \
@@ -310,6 +317,14 @@ register_result "ordered-field-tverberg-barany-rado-kirchberger" where
     Cslib.Combinatorics.OrderedFieldConvexity.exists_injective_no_tverberg_partition
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because 5 of \
+    8 cited primary sources (Tverberg1966, Barany1982, BaranyOnn1997, Rado1946, Wolfe1976), \
+    including the sole sources for Rado's centerpoint theorem and Wolfe's simplex theorem, are \
+    paywalled or unreachable and could not be retrieved directly. Three sources were verified \
+    directly: Kirchberger1903 (§III pp. 515-516, SHA-256 8ce13e30), Tverberg1981 (p. 321, SHA-256 \
+    98b117f1), and Sarkaria1992 (p. 317, SHA-256 4cbe2cd4); no internal Lean defects found. Not \
+    yet verified."
   scope := "Purely algebraic over every ordered field K (without Real, compactness, or square \
     roots): proves Wolfe's minimum-squared-distance simplex theorem, Kirchberger's strict \
     hyperplane separation theorem (with d + 1 sharpness), Bárány's Colorful Carathéodory \
@@ -333,6 +348,14 @@ register_result "shephard-stanley-zonotope-ehrhart-reciprocity-pick" where
     Cslib.Combinatorics.OrderedFieldConvexity.pick_lattice_triangle
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    Macdonald1971 (JLMS (2) 4(1):181-192, 1971, DOI 10.1112/jlms/s2-4.1.181), the sole cited \
+    source for card_zonotopeRelIntLatticePts_reciprocity, is paywalled and could not be retrieved \
+    directly. Three of four sources were retrieved and verified: Shephard1974 (Theorem (54) and \
+    (57), pp. 320-321, SHA-256 b5f7f36c), Stanley1991 (Lemma 2.1 and Theorem 2.2, pp. 557-558, \
+    SHA-256 de533c25), and Pick1899 (§1 pp. 311-314); no internal Lean defects found. Not yet \
+    verified."
   scope := "For any integer generator family V : Fin m -> Fin d -> Int (including non-unimodular, \
     parallel, zero, and low-rank families), proves |(t * Z(V)) ∩ Z^d| = L_Z(t) for all t : Nat \
     with minor-gcd coefficients, relative-interior reciprocity \
@@ -393,6 +416,11 @@ register_result "gaussian-poincare-and-smooth-max-bounds" where
     Cslib.Probability.Gaussian.integral_sup'_inner_stdGaussian_le
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in Poincare.lean:448, :648, and :694 are internally clean and non-vacuous, but \
+    Pisier1986 (Springer LNM 1206, doi:10.1007/BFb0076302) is paywalled and could not be inspected \
+    directly. Not yet verified."
   scope := "Under the standard d-dimensional Gaussian measure stdGaussian, proves the \
     bounded-gradient Gaussian Poincaré inequality Var f <= L^2 via Ornstein-Uhlenbeck \
     interpolation, its log-sum-exp smooth-max corollary Var(max_{w in S} <v_w, g>) <= L^2, \
@@ -439,7 +467,12 @@ register_result "delsarte-binary-krawtchouk-lp-bound" where
     { paper := Delsarte1972, theorem := unverified, locator := unverified },
     { paper := Delsarte1973, theorem := unverified, locator := unverified },
     { paper := MacWilliamsSloane1977, theorem := unverified, locator := unverified },
-    { paper := McElieceRodemichRumseyWelch1977, theorem := unverified, locator := unverified }
+    { paper := McElieceRodemichRumseyWelch1977,
+      theorem := "Delsarte-MacWilliams inequalities (2.1)-(2.4), Delsarte LP bound Theorem 1 / \
+        (3.1)-(3.3), (3.9), and Krawtchouk Christoffel-Darboux (A.16)",
+      locator := "IEEE Trans. IT 23(2), Mar 1977 (CaltechAUTHORS PDF MCEieeetit77a.pdf): §II pp. \
+        158-159 eqs. (2.1)-(2.4), §III p. 161 Thm 1 & eq. (3.9), App. A pp. 163-164 eqs. \
+        (A.4)-(A.16)" }
   ]
   theorems := [
     Cslib.Code.delsarte_lp_bound,
@@ -448,6 +481,13 @@ register_result "delsarte-binary-krawtchouk-lp-bound" where
     Cslib.Code.krawtchouk_christoffel_darboux
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against cited source \
+    McElieceRodemichRumseyWelch1977 (CaltechAUTHORS PDF MCEieeetit77a.pdf, SHA-256 ec007edd, §II \
+    pp. 158-159 eqs. (2.1)-(2.4), §III p. 161 Theorem 1 and eq. (3.9), App. A pp. 163-164 eq. \
+    (A.16)). Verified all 4 theorems in Krawtchouk.lean; all 6 points match. Kept at .recorded \
+    because co-cited sources Delsarte1972, Delsarte1973, and MacWilliamsSloane1977 were \
+    unavailable and remain unverified."
   scope := "Unrestricted binary codes C in (iota -> Bool): establishes Krawtchouk orthogonality, \
     symmetry, nonnegative linearization, the Christoffel-Darboux identity, MacWilliams-Delsarte \
     inequalities sum_j A_j(C) K_k(j; n) >= 0, and Delsarte's LP bound |C| <= f(0) / f_0 for \

@@ -25,6 +25,12 @@ register_result "odonnell-baby-switching" where
     Cslib.Logic.PL.CNF.rpProb_nonconstant_le,
     Cslib.Logic.PL.DNF.card_filter_firstTerm_update_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §4.4 p. 100 and §4.6 Exercise 4.19 p. 110, using \
+    Definition 4.15 p. 98): DNF/CNF nonconstancy bound 3*p*w and preimage bound <= w under rpProb \
+    p match the source cleanly, with w = 0 and endpoints p in {0, 1} included."
   scope := "For any DNF or CNF of width at most w, the probability of remaining nonconstant \
     under independent restrictions of free probability p in [0,1] is at most 3 p w. For a \
     satisfiable first unfalsified term, fixing any one of its free variables has a unique \

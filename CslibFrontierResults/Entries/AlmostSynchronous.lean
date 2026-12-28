@@ -25,6 +25,12 @@ register_result "almost-synchronous-projective-spectral-mixture" where
     Cslib.PCP.QuantumStrategy.partialTraceRight_pureState_ofSpectralCut,
     Cslib.PCP.QuantumStrategy.spectralCutDensity_isDensityMatrix
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vidick 2022 \
+    (arXiv:2103.02468v3, SHA-256 89e6584d, Thm. 3.1 pp. 11 and 14-16, eqs. (19)-(20)). Verified \
+    all three theorems in AlmostSynchronous.lean and Schmidt/SpectralRounding definitions match \
+    Theorem 3.1 with explicit bound 9*delta + 10*sqrt(2*delta)."
   scope := "A finite symmetric tensor-product strategy in its joint Schmidt basis, with arbitrary \
     finite outcome and question sets and a question law given by a PMF. The cut probabilities and \
     totally mixed component densities depend only on the original spectrum. The weighted reduced \
@@ -44,6 +50,12 @@ register_result "almost-synchronous-arbitrary-projective-spectral-mixture" where
     Cslib.PCP.QuantumStrategy.exists_alice_projective_spectral_mixture,
     Cslib.PCP.QuantumStrategy.exists_bob_projective_spectral_mixture
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vidick 2022 \
+    (arXiv:2103.02468v3, SHA-256 89e6584d, Corollary 3.2 p. 12). Verified \
+    exists_alice_projective_spectral_mixture and exists_bob_projective_spectral_mixture and \
+    synchronyDefect definitions match Corollary 3.2 with explicit bound 18*delta + 20*sqrt(delta)."
   scope := "Pure finite-dimensional tensor-product strategies with possibly unequal local \
     dimensions. For either party the spectrum and basis can be chosen before the question PMF. \
     A finite mixture of synchronous projective strategies on spectral subspaces recovers that \
@@ -58,6 +70,13 @@ register_result "almost-synchronous-correlation-mixture" where
       locator := "arXiv:2103.02468v3, pp. 12–13, equation (21)" }
   ]
   theorems := [Cslib.PCP.QuantumStrategy.exists_synchronous_correlation_mixture]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vidick 2022 \
+    (arXiv:2103.02468v3, SHA-256 89e6584d, Corollary 3.3 pp. 12-13, eq. (21)). Verified \
+    exists_synchronous_correlation_mixture and Naimark dilation definitions match Corollary 3.3 \
+    (strictly generalizing to arbitrary POVMs) with explicit bound 2*sqrt(2*delta) + \
+    4*sqrt(18*delta + 20*sqrt(delta))."
   scope := "Finite tensor-product strategies with arbitrary POVMs and possibly unequal local \
     dimensions. The mixture is chosen for a fixed question marginal before choosing the joint \
     law with that marginal on both sides. The projective components have normalized trace \

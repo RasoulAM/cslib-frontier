@@ -30,6 +30,12 @@ register_result "su2-euler-zyz-decomposition" where
     Cslib.Quantum.Synthesis.su2_euler_orthAxes
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    NielsenChuang2010 (DOI 10.1017/CBO9780511976667) is a paywalled textbook and could not be \
+    legally retrieved for direct verification. Lean statements and opened definitions in \
+    EulerSU2.lean were inspected with no internal defect found; locator remains null pending \
+    direct inspection of the printed book. Not yet verified."
   scope := "Proves that every single-qubit unitary gate U : Cslib.Quantum.Gate 1 factors as \
     e^{i φ} R_z(α) R_y(β) R_z(γ) (su2_euler_zyz), that every U ∈ SU(2) (det U = 1) factors as \
     R_z(α) R_y(β) R_z(γ) (su2_euler_zyz_of_det_one), and that every U ∈ SU(2) factors as \

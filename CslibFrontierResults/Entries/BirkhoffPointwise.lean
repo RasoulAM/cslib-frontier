@@ -25,6 +25,11 @@ register_result "birkhoff-pointwise-ergodic-theorem" where
     Cslib.ForMathlib.Ergodic.ae_tendsto_birkhoffAverage_integral
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in Pointwise.lean:265 and :314 are internally clean and non-vacuous, but \
+    EinsiedlerWard2011 (Springer GTM 259, doi:10.1007/978-0-85729-021-2) is paywalled and could \
+    not be inspected directly. Not yet verified."
   scope := "A measure-preserving map T, defined everywhere, of a finite measure space; the source \
     works with probability spaces (Definition 2.1). The ergodic clause is stated for probability \
     spaces, as in the source; Mathlib's Ergodic is equivalent to Definition 2.13 by \

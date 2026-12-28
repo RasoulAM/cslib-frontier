@@ -42,12 +42,15 @@ register_result "cuckoo-pseudoforest-and-capacitated-placement" where
     card_cuckooComponent_le_inducedEdgeCount_add_one
   ]
   review := .recorded
-  reviewNote := "Partially inspected on 2026-12-11 (not human review): PaghRodler2004 author \
-    journal preprint (https://rasmuspagh.net/papers/cuckoo-jour.pdf, SHA-256 0cf134009c3e5f75) \
-    and FotakisPaghSandersSpirakis2005 author-hosted journal PDF \
-    (https://www.rasmuspagh.net/papers/d-cuckoo-jour.pdf, SHA-256 998f6703b541a9f5) cover only \
-    the b = 1 / two-table model. Kept at .recorded because core b-capacitated Hall–Hakimi \
-    sources Hakimi1965 and DietzfelbingerWeidling2007 are paywalled/unavailable."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified \
+    FotakisPaghSandersSpirakis2005 (https://www.rasmuspagh.net/papers/d-cuckoo-jour.pdf, SHA-256 \
+    998f6703b541a9f5), PaghRodler2004 (https://rasmuspagh.net/papers/cuckoo-jour.pdf, SHA-256 \
+    0cf134009c3e5f75), and newly retrieved DietzfelbingerWeidling2007 TCS 380 (2007) Section 3.2 \
+    Fact 1 p. 53 \
+    (https://www.cs.princeton.edu/courses/archive/fall09/cos521/Handouts/BalancedAllocation.pdf, \
+    SHA-256 2a9e66999419c5d0). Blocked from full verification because Hakimi1965 (DOI \
+    10.1016/0016-0032(65)90340-6) is paywalled and unavailable; no internal Lean defects found."
   scope := "Zero-Real, computable finite combinatorial characterizations: 3-way Hall–Hakimi \
     equivalence for capacitated (d, b)-cuckoo hypergraph placement (isCapacitatedPlaceable_tfae), \
     computable connected-component pseudoforest equivalence for (2, 1)-cuckoo multigraphs \
@@ -197,9 +200,13 @@ register_result "even-shiloach-decremental-sssp-wordram" where
     Cslib.DataStructure.DynamicGraph.weightedReach_exactTruncatedDist
   ]
   review := .recorded
-  reviewNote := "Bibliographic metadata checked via CrossRef DOI 10.1145/322234.322235 on \
-    2026-12-11 (confirming official author order Yossi Shiloach and Shimon Even); kept at \
-    .recorded because EvenShiloach1981 (JACM 28(1)) is paywalled and was not inspected locally."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean Bellman uniqueness, reachability corollaries, evenShiloachImpl StateTransitionImpl \
+    certificate, and worst-case queryDist theorem were inspected and show no internal defects, but \
+    Shiloach and Even (1981) JACM 28(1):1-4 (CrossRef DOI 10.1145/322234.322235, confirming \
+    official author order Yossi Shiloach and Shimon Even) is paywalled and could not be inspected \
+    directly. Not yet verified."
   scope := "Certified WordRAM.StateTransitionImpl (evenShiloachImpl over Basis.exact, lifting via \
     StateTransitionImpl.toStandard) implementing decrementalSSSPSpec for directed \
     positively-weighted multigraphs with distance cap capD, using evenShiloachSpace n mCap = \

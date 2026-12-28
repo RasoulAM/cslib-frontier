@@ -25,6 +25,11 @@ register_result "odonnell-inner-product-fourier-spectrum" where
     Cslib.BitString.fourierCoeff_signVal_dotProduct_fstBits_sndBits,
     Cslib.BitString.abs_fourierCoeff_signVal_dotProduct_fstBits_sndBits
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §1.7, printed p. 34, Exercise 1.1(g)): verified exact \
+    Fourier coefficients (-1)^{S_x . S_y} / 2^n and flat magnitude 2^(-n) of IP_{2n}."
   scope := "The inner product modulo two fstBits z ⬝ᵥ sndBits z of the two halves of a string z \
     on Fin (n + n), read as signs through signVal (false ↦ 1, true ↦ −1); this is the book's \
     IP_{2n}(x, y) = (−1)^{x·y} with x the first n coordinates and y the last n. Its Fourier \
@@ -45,6 +50,12 @@ register_result "odonnell-inner-product-ptf-sparsity" where
     Cslib.BitString.two_pow_le_card_dotProduct_fstBits_sndBits_of_nonneg_mul,
     Cslib.BitString.IsPTFOn.two_pow_le_card_dotProduct_fstBits_sndBits
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.1, printed p. 117, Corollary 5.11): verified 2^n <= \
+    #T sparsity lower bound for both general nonzero sign-agreeing PTFs and nowhere-vanishing \
+    IsPTFOn representations of IP_{2n}."
   scope := "The inner product modulo two fstBits z ⬝ᵥ sndBits z of the two halves of a string z \
     on Fin (n + n), read as signs. If a real function p on the cube has Fourier coefficients \
     vanishing outside a family T of sets, p ≠ 0, and \

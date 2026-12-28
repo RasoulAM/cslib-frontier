@@ -29,6 +29,12 @@ register_result "smb-no-gap-lemma" where
     Cslib.Probability.condEntropy_antitone
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source CoverThomas2006 (Elements of Information Theory, 2nd ed., Wiley \
+    2006, DOI 10.1002/047174882X) is a paywalled textbook and could not be retrieved directly. \
+    Internal Lean inspection of antitone_tendsto_condEntropy_past and corollaries found no \
+    defects. Not yet verified."
   scope := "First half only, Hₖ ↘ H∞. The second half, H = H∞, is \
     entropyRate_eq_entropyInfinitePast (smb-no-gap-rate) for the two-sided process of a \
     StationarySource; it uses this lemma and nextLetterEntropy_eq_condEntropy, which \
