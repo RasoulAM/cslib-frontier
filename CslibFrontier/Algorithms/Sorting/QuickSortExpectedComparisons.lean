@@ -18,13 +18,12 @@ public import Mathlib.Data.Fintype.Prod
 import CslibFrontier.Foundations.GroupTheory.Perm.Last
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.UniformEval
-import CslibFrontier.Probability.Uniform
+import CslibFrontier.Probability.PMF.UniformBlockRanks
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Data.Fin.Rev
 import Mathlib.Data.Fin.Tuple.Sort
 import Mathlib.Data.List.NodupEquivFin
-import Mathlib.Logic.Equiv.Fintype
 import Mathlib.Data.Finset.Sort
 import Mathlib.Data.Nat.Factorial.Basic
 import Mathlib.GroupTheory.Perm.Basic
@@ -846,16 +845,6 @@ private theorem rank_le_rank_iff {l m : ℕ} {u : Fin l → Fin m} (hu : Functio
     (Tuple.monotone_sort u).strictMono_of_injective (hu.comp (Tuple.sort u).injective)
   simpa [rank] using (hmono.le_iff_le (a := rank u i) (b := rank u j)).symm
 
-private theorem rank_comp_perm {l m : ℕ} {u : Fin l → Fin m} (hu : Function.Injective u)
-    (c : Equiv.Perm (Fin l)) : rank (u ∘ c) = rank u * c := by
-  have hsort : Tuple.sort (u ∘ c) = c⁻¹ * Tuple.sort u := Equiv.ext fun i =>
-    (hu.comp c.injective) (congrFun (Tuple.unique_monotone (Tuple.monotone_sort (u ∘ c))
-      (f := u ∘ c) (τ := c⁻¹ * Tuple.sort u) (by
-        convert Tuple.monotone_sort u using 1
-        funext j
-        simp)) i)
-  simp [rank, hsort]
-
 /-- The relative orders of a uniform permutation on two disjoint blocks of positions are
 independent and uniform. -/
 private theorem uniformOfFintype_map_rank_pair {l h m : ℕ} (f : Fin l ↪ Fin m) (g : Fin h ↪ Fin m)
@@ -863,18 +852,22 @@ private theorem uniformOfFintype_map_rank_pair {l h m : ℕ} (f : Fin l ↪ Fin 
     (Cslib.Probability.PMF.uniformOfFintype (Equiv.Perm (Fin m))).map
         (fun τ : Equiv.Perm (Fin m) => (rank (τ ∘ f), rank (τ ∘ g))) =
       Cslib.Probability.PMF.uniformOfFintype (Equiv.Perm (Fin l) × Equiv.Perm (Fin h)) := by
-  refine Cslib.Probability.PMF.uniformOfFintype_map_of_mul_shift fun ⟨c, d⟩ =>
-    ⟨Equiv.mulRight (c.viaFintypeEmbedding f * d.viaFintypeEmbedding g), fun τ => ?_⟩
-  have hf (i : Fin l) : (c.viaFintypeEmbedding f * d.viaFintypeEmbedding g) (f i) = f (c i) := by
-    rw [Equiv.Perm.mul_apply, Equiv.Perm.viaFintypeEmbedding_apply_notMem_range d g
-      (fun ⟨j, hj⟩ => hfg i j hj.symm), Equiv.Perm.viaFintypeEmbedding_apply_image]
-  have hg (j : Fin h) : (c.viaFintypeEmbedding f * d.viaFintypeEmbedding g) (g j) = g (d j) := by
-    rw [Equiv.Perm.mul_apply, Equiv.Perm.viaFintypeEmbedding_apply_image,
-      Equiv.Perm.viaFintypeEmbedding_apply_notMem_range c f (fun ⟨i, hi⟩ => hfg i _ hi)]
-  rw [Prod.mk_mul_mk, ← rank_comp_perm (τ.injective.comp f.injective),
-    ← rank_comp_perm (τ.injective.comp g.injective)]
-  congr 2 <;> ext <;> simp only [Function.comp_apply, Equiv.coe_mulRight, Equiv.Perm.mul_apply τ,
-    hf, hg]
+  let n : Option Unit → ℕ := fun b => b.elim l (fun _ => h)
+  let pos : (Σ b, Fin (n b)) ↪ Fin m := by
+    refine ⟨fun ⟨b, i⟩ => match b with | none => f i | some _ => g i, ?_⟩
+    rintro ⟨a, i⟩ ⟨b, j⟩ hij
+    cases a <;> cases b
+    · exact congrArg (Sigma.mk none) (f.injective hij)
+    · exact (hfg i j hij).elim
+    · exact (hfg j i hij.symm).elim
+    · exact congrArg (Sigma.mk (some ())) (g.injective hij)
+  let split : ((b : Option Unit) → Equiv.Perm (Fin (n b))) ≃
+      Equiv.Perm (Fin l) × Equiv.Perm (Fin h) :=
+    Equiv.piOptionEquivProd.trans (Equiv.prodCongr (Equiv.refl _) (Equiv.piUnique _))
+  have he := congrArg (PMF.map split)
+    (Cslib.Probability.PMF.uniformOfFintype_map_block_ranks (β := Fin m) (n := n) pos)
+  rw [PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_map_equiv] at he
+  exact he
 
 /-- The position in `rest` of each entry of a duplicate-free sublist `sub`, with `m = rest.length`.
 -/
