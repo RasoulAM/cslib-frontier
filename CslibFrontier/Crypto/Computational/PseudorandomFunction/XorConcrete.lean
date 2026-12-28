@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.PseudorandomFunction
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
 import CslibFrontier.Probability.BitString.List
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete one-query PRF theorems for pointwise key-XOR
@@ -85,10 +85,8 @@ private theorem eval_bind_unifFin_run {Ω α : Type} (μ : PMF Ω)
           fun q => pure (f ω q.2))) =
       (ProbComp.eval (ProbComp.unifFin k)).bind fun x =>
         μ.bind fun ω => ProbComp.eval (ProbOracleComp.run (cont x) fun q => pure (f ω q.2)) := by
-  rw [PFunctor.FreeM.bind_eq_bind]
-  simp only [ProbOracleComp.run, OracleComp.interpret_bind, OracleComp.interpret_query,
-    OracleComp.sumHandler, ProbComp.eval_bind, ProbComp.eval_unifFin]
-  pmf_swap
+  simp only [PFunctor.FreeM.bind_eq_bind, ← ProbOracleComp.sample_unifFin, rhl_inline]
+  rhl_swap right ω to_front
 
 private theorem eval_bind_query_zero_run {Ω α : Type} (μ : PMF Ω)
     (f : Ω → List Bool → List Bool) (req : Unit × List Bool)
@@ -99,12 +97,9 @@ private theorem eval_bind_query_zero_run {Ω α : Type} (μ : PMF Ω)
         fun q => pure (f ω q.2))) =
       (μ.map fun ω => f ω req.2).bind fun r =>
         ProbComp.eval (ProbOracleComp.run (cont r) fun _ => pure []) := by
-  rw [PMF.bind_map]
-  refine congrArg (PMF.bind _) (funext fun ω => ?_)
-  rw [PFunctor.FreeM.bind_eq_bind]
-  simp only [OracleComp.interpret_bind, OracleComp.interpret_query, OracleComp.sumHandler,
-    ProbOracleComp.run, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-  exact ProbOracleComp.IsQueryBounded.eval_run_eq_of_zero (hzero _) _ (fun _ => pure [])
+  simp only [PFunctor.FreeM.bind_eq_bind, ← ProbOracleComp.query.eq_def, rhl_inline]
+  exact congrArg (PMF.bind _) (funext fun ω =>
+    ProbOracleComp.IsQueryBounded.eval_run_eq_of_zero (hzero _) _ (fun _ => pure []))
 
 /-- Exact law equality on any `1`-query oracle program between pointwise key-XOR `List.zipWith xor`
 under a uniform `n`-bit key and a uniform `(inLen n, n)` random function when `n ≤ inLen n`. -/
@@ -116,7 +111,7 @@ theorem eval_prfRealGame_zipWithXor_eq_ideal (inLen : ℕ → ℕ) {n : ℕ} (hF
       (PMF.uniformOfFintype (BitString (inLen n) → BitString n)).bind fun table =>
         ProbComp.eval (prog.run fun req => pure (randomFunctionOracle (inLen n) table req.2)) := by
   induction prog using OracleComp.induction with
-  | pure a => simp [ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.bind_const]
+  | pure a => simp only [rhl_inline, PMF.bind_const]
   | query_bind q cont ih =>
     rw [PFunctor.FreeM.bind_eq_bind] at hq
     obtain ⟨_, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hq

@@ -8,10 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.Encryption.Hybrid
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -140,7 +139,7 @@ private theorem eval_gameOn_kemToPKEAdversary (keyLen : ℕ → ℕ)
         let ct ← ProbComp.eval (encrypt n keys.1 (if bit then k₁ else k₀))
         ProbComp.eval (distinguisher n
           (encProd encBits (encProd encBits encBits) (keys.1, (k₀, ct))))) := by
-  simp only [pmf_norm, gameOn, kemToPKEAdversary, kemToPKEChoose, BitString.eval_sampleList,
+  simp only [rhl_inline, gameOn, kemToPKEAdversary, kemToPKEChoose, BitString.eval_sampleList,
     encProd_apply, encBits_apply, undelimit_delimit_append, dropDelimited_delimit_append,
     apply_ite ProbComp.eval]
   congr 1 with keys : 1
@@ -157,9 +156,8 @@ theorem eval_gameOn_kemToPKEAdversary_false (keyLen : ℕ → ℕ)
     ProbComp.eval (gameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length)
       keyGen encrypt (kemToPKEAdversary keyLen distinguisher) false n) =
       ProbComp.eval (kemRealGame keyGen (encryptKeyEncaps keyLen encrypt) distinguisher n) := by
-  rw [eval_gameOn_kemToPKEAdversary]
-  simp [kemRealGame, kemRealGameWith, encryptKeyEncaps, ProbComp.eval_bind,
-    BitString.eval_sampleList, PMF.bind_const]
+  simp only [eval_gameOn_kemToPKEAdversary, kemRealGame, kemRealGameWith, encryptKeyEncaps,
+    BitString.eval_sampleList, Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.bind_const]
 
 /-- The second PKE experiment is exactly the ideal KEM experiment: the retained key is
 independent of the key encrypted in the ciphertext. -/
@@ -171,10 +169,9 @@ theorem eval_gameOn_kemToPKEAdversary_true (keyLen : ℕ → ℕ)
       keyGen encrypt (kemToPKEAdversary keyLen distinguisher) true n) =
       ProbComp.eval
         (kemIdealGame keyLen keyGen (encryptKeyEncaps keyLen encrypt) distinguisher n) := by
-  rw [eval_gameOn_kemToPKEAdversary]
-  simp only [pmf_norm, kemIdealGame, kemIdealGameWith, kemRealGameWith, encryptKeyEncaps,
-    BitString.eval_sampleList, ↓reduceIte]
-  pmf_swap
+  simp only [eval_gameOn_kemToPKEAdversary, kemIdealGame, kemIdealGameWith, kemRealGameWith,
+    encryptKeyEncaps, BitString.eval_sampleList, ↓reduceIte, rhl_inline]
+  rhl_swap left k₀ after ct
 
 /-- Exact loss-one reduction for the encrypted-key KEM: a step toward [BonehShoup2023],
 Exercise 11.9(e), not the cited result, which is the asymptotic statement whose premise is

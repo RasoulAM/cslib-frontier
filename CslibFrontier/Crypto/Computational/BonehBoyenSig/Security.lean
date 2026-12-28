@@ -525,8 +525,7 @@ private theorem advantage_weakCmaCommit_ideal_le (P : BiDecodablePairingGroupFam
         fun (mStar, σWord) =>
           PMF.pure (decide ((∀ m ∈ msgs, m ≠ mStar) ∧ weakVerifyWord P pk mStar σWord = true))) =
       (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).bind fun r => kα (r : ZMod (P.G₀.order d)) := by
-    simp only [weakKeyGen, weakKeyGenPair, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind,
-      PMF.pure_bind]
+    simp only [weakKeyGen, weakKeyGenPair, rhl_inline]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun α hα => ?_
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun x hx => ?_
     obtain ⟨hα1, hαlt⟩ := P.G₀.mem_support_sampleNonzeroExp n d hα
@@ -776,10 +775,7 @@ private theorem succProbability_weakCmaIdealGame_le_qsdhIdealGame
   have hle : msgs.length ≤ deg n := hbound d hd (msgs, st) hcommit
   have hnotlt : ¬ deg n < msgs.length := Nat.not_lt.mpr hle
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-  change ((PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun α =>
-    (PMF.uniformOfFintype (ZMod (P.G₀.order d))ˣ).bind fun x =>
-      weakCmaIdealInner P A n d msgs st α x) true ≤ _
-  rw [PMF.bind_comm]
+  rhl_swap left x to_front
   refine (Cslib.Probability.PMF.bind_apply_mono_on_support _ true fun x _ => ?_).trans
     (PMF.uniformOfFintype_units_bind_le_uniformOfFintype
       (fun x => qsdhIdealInner P.toPairingGroupFamily deg A n d x msgs st) ?_)
