@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.Encryption.KEMFromPKE
 public import CslibFrontier.Crypto.Computational.Encryption.Hybrid.CCA
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -99,7 +99,7 @@ private theorem eval_cca2GameOn_kemToCCAAdversary (ctSpace : ℕ → List Bool �
         let ct ← ProbComp.eval (encrypt n keys.1 (if bit then k₁ else k₀))
         ProbComp.eval
           (kemCCAContinuation ctSpace decrypt distinguisher n keys.2 keys.1 k₀ ct)) := by
-  simp only [pmf_norm, cca2GameOn, kemToCCAAdversary, kemToPKEChoose, kemCCAContinuation,
+  simp only [rhl_inline, cca2GameOn, kemToCCAAdversary, kemToPKEChoose, kemCCAContinuation,
     ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_sample,
     BitString.eval_sampleList, encProd_apply, encBits_apply, apply_ite ProbComp.eval]
   congr 1 with keys : 1
@@ -121,9 +121,8 @@ theorem eval_cca2GameOn_kemToCCAAdversary_false (ctSpace : ℕ → List Bool →
       (kemToCCAAdversary keyLen distinguisher) false n) =
       ProbComp.eval (kemCCARealGame ctSpace keyGen (encryptKeyEncaps keyLen encrypt)
         decrypt distinguisher n) := by
-  rw [eval_cca2GameOn_kemToCCAAdversary]
-  simp [kemCCARealGame, kemRealGameWith, encryptKeyEncaps, ProbComp.eval_bind,
-    BitString.eval_sampleList, PMF.bind_const]
+  simp only [eval_cca2GameOn_kemToCCAAdversary, kemCCARealGame, kemRealGameWith, encryptKeyEncaps,
+    BitString.eval_sampleList, Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.bind_const]
 
 /-- The second chosen-message CCA experiment is the ideal KEM experiment. The same secret key,
 `ctSpace` guard, and ciphertext determine the oracle while the retained key is independent of the
@@ -139,10 +138,9 @@ theorem eval_cca2GameOn_kemToCCAAdversary_true (ctSpace : ℕ → List Bool → 
       (kemToCCAAdversary keyLen distinguisher) true n) =
       ProbComp.eval (kemCCAIdealGame ctSpace keyLen keyGen (encryptKeyEncaps keyLen encrypt)
         decrypt distinguisher n) := by
-  rw [eval_cca2GameOn_kemToCCAAdversary]
-  simp only [pmf_norm, kemCCAIdealGame, kemIdealGameWith, kemRealGameWith, encryptKeyEncaps,
-    BitString.eval_sampleList, ↓reduceIte]
-  pmf_swap
+  simp only [eval_cca2GameOn_kemToCCAAdversary, kemCCAIdealGame, kemIdealGameWith,
+    kemRealGameWith, encryptKeyEncaps, BitString.eval_sampleList, ↓reduceIte, rhl_inline]
+  rhl_swap left k₀ after ct
 
 /-- Loss one in the adaptive CCA experiment restricted to `ctSpace`. There is no correctness premise
 and no error term: the reduction preserves both output distributions. -/

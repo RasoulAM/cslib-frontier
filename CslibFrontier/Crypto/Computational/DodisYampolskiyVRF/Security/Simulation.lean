@@ -16,9 +16,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.RunState
 import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Data.ZMod.NatCast
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # `q`-DBDHI Reduction Distinguisher and Single-Guess Oracle Simulation
@@ -580,7 +581,7 @@ theorem eval_dyVrfToQDBDHIDistinguisher (P : PairingGroupFamily) (degree B : ℕ
             (ProbComp.eval (P.G₀.sampleExp n d)).bind fun rRaw =>
               qDbdhiCore P degree B A n d isReal xGuess (if rRaw = 0 then 1 else rRaw) α β := by
   dsimp only [dyVrfToQDBDHIDistinguisher, dyVrfSimWithGuess, qDbdhiCore]
-  simp only [apply_ite ProbComp.eval, ProbComp.eval_bind, ProbComp.eval_pure]
+  simp only [apply_ite ProbComp.eval, rhl_inline]
 
 private lemma runState_dyVrfOracle_bisim {α : Type} (P : PairingGroupFamily) (B : ℕ)
     (d : P.G₀.Desc) (hBq : B ≤ P.G₀.order d) (sk : WordSecretKey) (pk : WordPublicKey)
@@ -615,8 +616,7 @@ private lemma runState_dyVrfOracle_bisim {α : Type} (P : PairingGroupFamily) (B
           simp only [ProbComp.eval_pure] <;>
           exact Game.PRHL.rhl_pure
             (Or.inl ⟨hr, List.not_mem_cons_of_ne_of_not_mem (Ne.symm heq) hq, rfl⟩)
-    · simp only [hlt, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-        ProbComp.eval_pure]
+    · simp only [hlt, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, rhl_inline]
       exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, hq, rfl⟩)
   · rintro ⟨_, reqBits⟩ queried _ ⟨hq, hb⟩ z hz
     dsimp only [StateT.run, dyVrfOracle] at hz
@@ -964,47 +964,19 @@ private lemma qDbdhiCore_bind_beta_swap (A : VRFAdversary P) (n : ℕ) (d : P.G�
                 (qDbdhiInput P degree n d (s + (xGuess : ZMod (P.G₀.order d)))
                   (qDbdhiTarget P d isReal (s + (xGuess : ZMod (P.G₀.order d))) β)) xGuess r)
               choice.stateWord) := by
-  let q := P.G₀.order d
-  let α : ZMod q := s + (xGuess : ZMod q)
-  let δ : ZMod q := (r : ZMod q) * shiftedPolyVal q (B n) xGuess α
   -- Phase 1: unfold `qDbdhiCore` using the clean guard and public-key simulation identities.
-  have hL : ∀ β,
-      qDbdhiCore P degree B A n d isReal xGuess r (s + (xGuess : ZMod (P.G₀.order d))) β =
-      (ProbComp.eval
-        (((A.choose n d (dyWordPK P d δ s)).runState
-          (dyVrfSimOracle P (B n) d xGuess r
-            ((qDbdhiPowers P degree n d α).map (P.G₀.encode d)))).run false)).bind
-        fun (choice, aborted) =>
-          if aborted || !(choice.xStar < B n) || !(choice.xStar == xGuess) then PMF.pure false
-          else
-            ProbComp.eval (A.guess n
-              (dyVrfSimChallengeWord P B
-                (qDbdhiInput P degree n d α (qDbdhiTarget P d isReal α β)) xGuess r)
-              choice.stateWord) := by
-    intro β
-    dsimp only [qDbdhiCore, dyVrfSimRunWithR]
-    have hbadEq : dyVrfSimBad P B
-        (qDbdhiInput P degree n d α (qDbdhiTarget P d isReal α β)) xGuess = false := by
-      simpa only [dyVrfSimBad, qDbdhiInput, qDbdhiPowers] using
-        (qDbdhiCore_guard_eq P n d hdeg hx s).trans (decide_eq_false hnobad)
-    rw [hbadEq]
-    simp only [Bool.false_eq_true, ↓reduceIte, dyVrfSimAfterChoose, ProbComp.eval_bind]
-    rw [dyVrfSimPublicKey_eq P n d hdeg hx s (qDbdhiTarget P d isReal α β)]
-    peel_binds res
-    rcases res with ⟨choice, aborted⟩
-    by_cases hb : aborted || !(choice.xStar < B n) || !(choice.xStar == xGuess)
-    · simp only [hb, ↓reduceIte, ProbComp.eval_pure]
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte]
-      rfl
+  have hbad := (qDbdhiCore_guard_eq P n d hdeg hx s).trans (decide_eq_false hnobad)
+  have hpk := fun z => dyVrfSimPublicKey_eq P n d hdeg (r := r) hx s z
+  simp only [dyVrfSimBad, qDbdhiInput, qDbdhiPowers] at hbad hpk
+  simp only [qDbdhiCore, dyVrfSimRunWithR, dyVrfSimBad, hbad, Bool.false_eq_true, ↓reduceIte, hpk,
+    dyVrfSimAfterChoose, rhl_inline]
   -- Phase 2: commute the independent `β` draw past the query stage `A.choose`.
-  simp_rw [hL]
-  rw [PMF.bind_comm]
+  rhl_swap left res to_front
   peel_binds res
   rcases res with ⟨choice, aborted⟩
   by_cases hb : aborted || !(choice.xStar < B n) || !(choice.xStar == xGuess)
-  · simp only [hb, ↓reduceIte, PMF.bind_const]
+  · simp only [hb, ↓reduceIte, rhl_inline, PMF.bind_const]
   · simp only [hb, Bool.false_eq_true, ↓reduceIte]
-    rfl
 
 private lemma qDbdhiCore_eq_dyVrfCoreUnifAtGuess (A : VRFAdversary P) (n : ℕ) (d : P.G₀.Desc)
     (isReal : Bool) (hBq : B n ≤ P.G₀.order d) (hdeg : B n ≤ degree n) {xGuess : ℕ}
@@ -1098,27 +1070,14 @@ theorem qDbdhiSlice_advantage_le (P : PairingGroupFamily) {B degree : ℕ → �
   let q := P.G₀.order d
   have : Fact q.Prime := ⟨P.G₀.prime_order d⟩
   -- Phase 1: shift `α = s + xGuess` and replace the simulator core with `dyVrfCoreUnifAtGuess`.
-  have hshift :
-      ((PMF.uniformOfFintype (ZMod q)).bind fun r₀ =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-          (PMF.uniformOfFintype (ZMod q)).bind fun β =>
-            qDbdhiCore P degree B A n d isReal xGuess
-              (if r₀.val = 0 then 1 else r₀.val) α β) =
-      (PMF.uniformOfFintype (ZMod q)).bind fun s =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun r₀ =>
-          dyVrfCoreUnifAtGuess P B A n d isReal xGuess
-            ((if r₀ = 0 then (1 : ZMod q) else r₀) *
-              shiftedPolyVal q (B n) xGuess (s + (xGuess : ZMod q))) s := by
-    rw [PMF.bind_comm]
-    symm
-    relabel_uniform (fun s : ZMod q => s + (xGuess : ZMod q)) with s
-    peel_binds r₀
-    rw [qDbdhiCore_eq_dyVrfCoreUnifAtGuess P A n d isReal hBq hdeg hx s r₀, natCast_ite_val_eq_ite]
+  rhl_swap left α to_front
+  rhl_swap right s to_front
+  rw [← Probability.PMF.uniformOfFintype_bind_equiv (Equiv.addRight (xGuess : ZMod q))]
   -- Phase 2: for each good `s`, `f(s + xGuess) ≠ 0` so multiplying by nonzero `r₀` is `q⁻¹`-close
   -- to uniform `δ`.
-  rw [hshift, PMF.bind_comm (PMF.uniformOfFintype (ZMod q)) (PMF.uniformOfFintype (ZMod q))
-    (dyVrfCoreUnifAtGuess P B A n d isReal xGuess)]
   peel_binds s
+  simp_rw [Equiv.coe_addRight, qDbdhiCore_eq_dyVrfCoreUnifAtGuess P A n d isReal hBq hdeg hx s,
+    natCast_ite_val_eq_ite]
   by_cases hbad : ∃ j ∈ Finset.range (B n), s + (j : ZMod q) = 0
   · have hzero (f : ZMod q → ZMod q) :
         ((PMF.uniformOfFintype (ZMod q)).bind fun t =>

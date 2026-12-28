@@ -19,11 +19,11 @@ public import CslibFrontier.Crypto.Protocols.UndeniableSig
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -401,7 +401,7 @@ theorem eval_undeniableSampleElem (n : ℕ) (d : F.Desc) :
     ProbComp.eval (F.undeniableSampleElem n d) =
       (ProbComp.eval (F.sampleExp n d)).map fun y =>
         F.encode d ((y : ZMod (F.order d)) • F.generator d) := by
-  simp only [undeniableSampleElem, pmf_norm, F.smul_encode, ← PMF.bind_pure_comp]
+  simp only [undeniableSampleElem, rhl_inline, F.smul_encode, ← PMF.bind_pure_comp]
 
 /-- Output distribution of `undeniableConfirmChallenge` on a canonical message `encode d m`:
 a nonzero `sampleNonzeroExp` scalar `a`, an independent `sampleExp` blinding scalar `b`, and
@@ -415,7 +415,7 @@ theorem eval_undeniableConfirmChallenge (n : ℕ) (d : F.Desc) (m : F.Carrier d)
             (F.encScalar d (b : ZMod (F.order d)))
             (F.encode d (Protocols.UndeniableSig.challenge (F.generator d) m
               (a : ZMod (F.order d)) (b : ZMod (F.order d))))) := by
-  simp only [undeniableConfirmChallenge, F.isElem_encode, ↓reduceIte, pmf_norm,
+  simp only [undeniableConfirmChallenge, F.isElem_encode, ↓reduceIte, rhl_inline,
     ← PMF.bind_pure_comp, PrimeOrderGroupFamily.encScalar, Function.Embedding.coeFn_mk,
     Turing.MultiTapeTM.encNat_apply, ZMod.val_natCast, F.smul_encode, F.add_encode,
     Protocols.UndeniableSig.challenge]
@@ -510,7 +510,7 @@ theorem succProbability_undeniableConfirmSound_le (n : ℕ) (d : F.Desc) (m : F.
     (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun u =>
       (PMF.uniformOfFintype (ZMod (F.order d))).bind fun b => step (u : ZMod (F.order d)) b
   have hadv : Game.advantage (F.undeniableConfirmSoundGame n d m x zW D) exactGame ≤ 2 / 2 ^ n := by
-    simpa only [undeniableConfirmSoundGame, F.eval_undeniableConfirmChallenge, pmf_norm] using
+    simpa only [undeniableConfirmSoundGame, F.eval_undeniableConfirmChallenge, rhl_inline] using
       F.advantage_bind_sampleNonzeroExp_sampleExp_le n d step
   have hexact : Game.succProbability exactGame ≤ ((F.order d - 1 : ℕ) : ℝ≥0)⁻¹ := by
     refine F.succProbability_le_inv_order_pred d ?_
@@ -524,11 +524,12 @@ theorem succProbability_undeniableConfirmSound_le (n : ℕ) (d : F.Desc) (m : F.
             u • (z - sign x (μ • F.generator d)) + v • x • F.generator d := by
         simp only [Protocols.UndeniableSig.challenge, sign]; module
       simp only [exactGame, step]
-      rw [PMF.bind_comm, ← Probability.PMF.uniformOfFintype_bind_bind_sub_right _
+      rhl_swap left b to_front
+      rw [← Probability.PMF.uniformOfFintype_bind_bind_sub_right _
         (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)) * μ)]
       simp_rw [Protocols.UndeniableSig.challenge_smul_sub]
       refine PMF.bind_apply_le_on_support _ fun v _ => ?_
-      rw [PMF.bind_comm]
+      rhl_swap left respW to_front
       refine PMF.bind_apply_le_on_support _ fun respW _ => ?_
       cases hdec : F.decode d respW with
       | none =>
@@ -596,7 +597,7 @@ theorem succProbability_undeniableConfirmMultiSound_le (n : ℕ) (d : F.Desc) (m
       (((F.order d - 1 : ℕ) : ℝ≥0)⁻¹ + 2 / 2 ^ n) ^ k := by
   simp only [undeniableConfirmMultiRun, F.isElem_encode, ↓reduceIte]
   exact Game.succProbability_seqMultiRun_le _ (fun st' => by
-    simpa only [undeniableConfirmSoundGame, F.eval_undeniableConfirmChallenge, pmf_norm] using
+    simpa only [undeniableConfirmSoundGame, F.eval_undeniableConfirmChallenge, rhl_inline] using
       F.succProbability_undeniableConfirmSound_le n d m x hz
         fun p => Prod.fst <$> D (p.1, st', p.2)) k st
 
@@ -648,7 +649,7 @@ theorem succProbability_undeniableUUFNoOracleGame_le (setup : ℕ → PMF F.Desc
   unfold undeniableUUFNoOracleGame PrimeOrderGroupFamily.cdhWordGame Game.withSetup
   peel_binds d
   simp only [PrimeOrderGroupFamily.eval_schnorrSigKeyGen, F.eval_undeniableSampleElem,
-    ProbComp.eval_uniform, pmf_norm, F.isElem_and_some_beq_sign, sign, smul_smul]
+    ProbComp.eval_uniform, rhl_inline, F.isElem_and_some_beq_sign, sign, smul_smul]
   exact F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_pair_le n d fun α β =>
     (ProbComp.eval (A n (d, F.encode d (α • F.generator d),
       F.encode d (β • F.generator d)))).bind fun zW =>
@@ -722,7 +723,7 @@ theorem succProbability_undeniableConfirmForgeNoOracleGame_le (setup : ℕ → P
     rw [← mul_add, ← mul_add]
     refine mul_le_mul_of_nonneg_left ?_ zero_le
     simp only [WordConfirmNoOracleForger.toWordCDH,
-      PrimeOrderGroupFamily.eval_schnorrSigKeyGen, F.eval_undeniableSampleElem, pmf_norm,
+      PrimeOrderGroupFamily.eval_schnorrSigKeyGen, F.eval_undeniableSampleElem, rhl_inline,
       F.isElem_and_some_beq_sign]
     refine Probability.PMF.bind_apply_le_add_const_on_support _ true fun x _ =>
       Probability.PMF.bind_apply_le_add_const_on_support _ true fun y _ =>
@@ -738,7 +739,7 @@ theorem succProbability_undeniableConfirmForgeNoOracleGame_le (setup : ℕ → P
         fun p => A.respond n ⟨out.stateWord, p.2⟩)
       rw [Game.coe_succProbability_ennreal, ENNReal.coe_add, ENNReal.coe_inv
         (by exact_mod_cast (by omega : F.order d - 1 ≠ 0)), ENNReal.coe_natCast] at hsound
-      simpa only [undeniableConfirmSoundGame, pmf_norm] using hsound
+      simpa only [undeniableConfirmSoundGame, rhl_inline] using hsound
   have hord_top : ∑' d, setup n d * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ ≠ ⊤ :=
     ne_top_of_le_ne_top ENNReal.one_ne_top <|
       (tsum_le_tsum fun d => mul_le_mul_of_nonneg_left (ENNReal.inv_le_one.mpr
@@ -887,7 +888,7 @@ theorem succProbability_undeniableDisavowSound_le (n : ℕ) (d : F.Desc) (m : F.
           (PMF.uniformOfFintype (ZMod (F.order d))).bind fun b₂ => step u₁ b₁ u₂ b₂
   have hadv : Game.advantage (F.undeniableDisavowSoundGame n d m x D) exactGame ≤ 4 / 2 ^ n := by
     refine le_trans ?_ (by ring : (2 : ℝ≥0) / 2 ^ n + 2 / 2 ^ n = 4 / 2 ^ n).le
-    simp only [undeniableDisavowSoundGame, F.eval_undeniableConfirmChallenge, pmf_norm]
+    simp only [undeniableDisavowSoundGame, F.eval_undeniableConfirmChallenge, rhl_inline]
     game_trans using [F.advantage_bind_sampleNonzeroExp_sampleExp_le n d fun a₁ b₁ =>
         (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun a₂ =>
           (ProbComp.eval (F.sampleExp n d)).bind fun b₂ => step a₁ b₁ a₂ b₂,
@@ -899,11 +900,12 @@ theorem succProbability_undeniableDisavowSound_le (n : ℕ) (d : F.Desc) (m : F.
     refine PMF.bind_apply_le_on_support _ fun u₁ _ => ?_
     rw [← Probability.PMF.uniformOfFintype_bind_sub_right ((u₁ : ZMod (F.order d)) * μ)]
     refine PMF.bind_apply_le_on_support _ fun v₁ _ => ?_
-    rw [PMF.bind_comm, ← Probability.PMF.uniformOfFintype_bind_bind_sub_right _
+    rhl_swap left b₂ to_front
+    rw [← Probability.PMF.uniformOfFintype_bind_bind_sub_right _
       (fun u₂ : (ZMod (F.order d))ˣ => (u₂ : ZMod (F.order d)) * μ)]
     simp_rw [challenge_smul_sub]
     refine PMF.bind_apply_le_on_support _ fun v₂ _ => ?_
-    rw [PMF.bind_comm]
+    rhl_swap left res to_front
     refine PMF.bind_apply_le_on_support _ fun res _ => ?_
     cases h1 : F.decode d res.1 with
     | none => simp [undeniableDisavowCheck, isElem, h1, PMF.bind_const]
@@ -964,7 +966,7 @@ theorem succProbability_undeniableDisavowMultiSound_le (n : ℕ) (d : F.Desc) (m
       (((F.order d - 1 : ℕ) : ℝ≥0)⁻¹ + 4 / 2 ^ n) ^ k := by
   simp only [undeniableDisavowMultiRun, F.isElem_encode, ↓reduceIte]
   exact Game.succProbability_seqMultiRun_le _ (fun st' => by
-    simpa only [undeniableDisavowSoundGame, F.eval_undeniableConfirmChallenge, pmf_norm] using
+    simpa only [undeniableDisavowSoundGame, F.eval_undeniableConfirmChallenge, rhl_inline] using
       F.succProbability_undeniableDisavowSound_le n d m x fun p =>
         Prod.fst <$> D (p.1, st', p.2.1, p.2.2)) k st
 
@@ -1064,9 +1066,8 @@ private theorem undeniableBatchInvisSingleKeyNoOracleReal_adv_exact (setup : ℕ
       (F.toPrimeOrderGroupFamily.singleSecretMultiDDHRealGame setup count
         D.toSingleSecretMultiDDH n) ≤
       (1 + count n : ℝ≥0) / 2 ^ n := by
-  unfold undeniableBatchInvisSingleKeyNoOracleRealGame
-    PrimeOrderGroupFamily.singleSecretMultiDDHRealGame Game.withSetup
-  simp only [PMF.monad_bind_eq_bind]
+  simp only [undeniableBatchInvisSingleKeyNoOracleRealGame,
+    PrimeOrderGroupFamily.singleSecretMultiDDHRealGame, Game.withSetup, rhl_inline]
   refine Game.advantage_bind_le_nnreal (setup n) _ _ fun d => ?_
   have hmsgs :
       OracleComp.replicate (count n) (F.undeniableSampleElem n d) =
@@ -1085,12 +1086,12 @@ private theorem undeniableBatchInvisSingleKeyNoOracleReal_adv_exact (setup : ℕ
     simp only [undeniableSignWord_encode, Option.getD_some, sign, smul_smul]
   simp only [hmsgs, PrimeOrderGroupFamily.eval_schnorrSigKeyGen,
     PrimeOrderGroupFamily.multiDDHRealTupleLaw,
-    WordBatchInvisNoOracleDistinguisher.toSingleSecretMultiDDH, pmf_norm, List.map_map,
+    WordBatchInvisNoOracleDistinguisher.toSingleSecretMultiDDH, rhl_inline, List.map_map,
     List.map_ofFn, hsign]
   have hrep := F.advantage_sampleExp_replicate_le n d (count n)
     ((Nat.cast : ℕ → ZMod (F.order d)) <$> F.sampleExp n d)
     (fun k => by
-      simpa only [pmf_norm] using F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d k)
+      simpa only [rhl_inline] using F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_le n d k)
     fun α ys => ProbComp.eval (D ⟨n, d, F.encode d (α • F.generator d),
       ys.map fun y =>
         (F.encode d (y • F.generator d), F.encode d ((α * y) • F.generator d))⟩)
@@ -1105,9 +1106,8 @@ private theorem undeniableBatchInvisSingleKeyNoOracleRand_adv_exact (setup : ℕ
       (F.undeniableBatchInvisSingleKeyNoOracleRandGame setup count D n) ≤
         (1 + 2 * count n : ℝ≥0) / 2 ^ n := by
   rw [Game.advantage_comm]
-  unfold undeniableBatchInvisSingleKeyNoOracleRandGame
-    PrimeOrderGroupFamily.singleSecretMultiDDHRandomGame Game.withSetup
-  simp only [PMF.monad_bind_eq_bind]
+  simp only [undeniableBatchInvisSingleKeyNoOracleRandGame,
+    PrimeOrderGroupFamily.singleSecretMultiDDHRandomGame, Game.withSetup, rhl_inline]
   refine Game.advantage_bind_le_nnreal (setup n) _ _ fun d => ?_
   let pairSample : ProbComp (ZMod (F.order d) × ZMod (F.order d)) := do
     let a ← F.sampleExp n d
@@ -1123,15 +1123,13 @@ private theorem undeniableBatchInvisSingleKeyNoOracleRand_adv_exact (setup : ℕ
         OracleComp.replicate (count n) pairSample := by
     rw [← OracleComp.replicate_map]
     congr 1
-    simp only [undeniableSampleElem, pairSample, F.smul_encode, map_bind, map_pure, bind_assoc,
-      pure_bind]
+    simp only [undeniableSampleElem, pairSample, F.smul_encode, map_bind, rhl_inline]
   simp only [hsub, PrimeOrderGroupFamily.eval_schnorrSigKeyGen,
     PrimeOrderGroupFamily.multiDDHRandomTupleLaw,
-    WordBatchInvisNoOracleDistinguisher.toSingleSecretMultiDDH, pmf_norm, List.map_ofFn]
+    WordBatchInvisNoOracleDistinguisher.toSingleSecretMultiDDH, rhl_inline, List.map_ofFn]
   have hrep := F.advantage_sampleExp_replicate_le n d (count n) pairSample
     (fun k => by
-      rw [← PMF.uniformOfFintype_prod]
-      simpa only [pairSample, pmf_norm] using
+      simpa only [← PMF.uniformOfFintype_prod, pairSample, rhl_inline] using
         F.toPrimeOrderGroupFamily.advantage_bind_sampleExp_pair_le n d fun a b => k (a, b))
     fun α ps => ProbComp.eval (D ⟨n, d, F.encode d (α • F.generator d),
       ps.map fun p => (F.encode d (p.1 • F.generator d), F.encode d (p.2 • F.generator d))⟩)

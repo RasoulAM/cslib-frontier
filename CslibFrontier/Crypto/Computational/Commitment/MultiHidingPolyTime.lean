@@ -27,7 +27,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -388,8 +388,8 @@ private theorem chooseWordStep_revPrefix_suffix {α : Type} (cDist : List Bool �
   induction comp with
   | pure a =>
     intro st res hres
-    simp only [OracleComp.interpret, PFunctor.FreeM.liftM, StateT.run_pure,
-      PMF.monad_pure_eq_pure, PMF.mem_support_pure_iff] at hres
+    simp only [OracleComp.interpret, PFunctor.FreeM.liftM, rhl_inline,
+      PMF.mem_support_pure_iff] at hres
     subst hres
     exact ⟨[], rfl⟩
   | liftBind req cont ih =>
@@ -397,7 +397,7 @@ private theorem chooseWordStep_revPrefix_suffix {α : Type} (cDist : List Bool �
     rw [run_interpret_liftBind] at hres
     simp only [chooseWordStep] at hres
     split_ifs at hres with hlt heq
-    · simp only [PMF.bind_map, Function.comp_def, PMF.mem_support_bind_iff] at hres
+    · simp only [rhl_inline, PMF.mem_support_bind_iff] at hres
       obtain ⟨c, _, hres'⟩ := hres
       obtain ⟨extra, hex⟩ := ih c ⟨st.idx + 1, c :: st.revPrefix, st.target⟩ res hres'
       exact ⟨extra ++ [c], by simpa only [List.append_assoc, List.singleton_append] using hex⟩
@@ -422,8 +422,7 @@ private theorem guessWordStep_after {α : Type} (cDist : List Bool → PMF (List
     have hcut : ¬ idx < (if b then slot + 1 else slot) := by
       cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
     rw [run_interpret_liftBind, run_interpret_liftBind]
-    simp only [guessWordStep, hybridWordStep, hlt, hne, hcut, ↓reduceIte,
-      PMF.bind_map, Function.comp_def]
+    simp only [guessWordStep, hybridWordStep, hlt, hne, hcut, ↓reduceIte, rhl_inline]
     exact congrArg _ (funext fun c => ih c (idx + 1) (by omega))
 
 private theorem choose_then_guess_eq_hybrid {α : Type} (cDist : List Bool → PMF (List Bool))
@@ -443,16 +442,15 @@ private theorem choose_then_guess_eq_hybrid {α : Type} (cDist : List Bool → P
   induction comp with
   | pure a =>
     intro revPref _
-    simp only [OracleComp.interpret, PFunctor.FreeM.liftM, StateT.run_pure,
-      PMF.monad_pure_eq_pure, PMF.pure_bind, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-      PMF.bind_const, PMF.pure_map]
+    simp only [OracleComp.interpret, PFunctor.FreeM.liftM, Option.isSome_none, Bool.false_eq_true,
+      ↓reduceIte, rhl_inline, PMF.bind_const]
   | liftBind req cont ih =>
     intro revPref hle
     by_cases hlt : revPref.length < slot
     · have hcut : revPref.length < (if b then slot + 1 else slot) := by
         cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
       simp only [run_interpret_liftBind, chooseWordStep, hybridWordStep, hlt, hcut, ↓reduceIte,
-        pmf_norm]
+        rhl_inline]
       refine congrArg _ (funext fun c => ?_)
       have hih := ih c (c :: revPref) (by simp; omega)
       simp only [List.length_cons] at hih
@@ -474,10 +472,7 @@ private theorem choose_then_guess_eq_hybrid {α : Type} (cDist : List Bool → P
         ⟨slot + 1, revPref, some (undelimit req.2, dropDelimited req.2)⟩
         (by dsimp only; omega)
       simp only [run_interpret_liftBind, chooseWordStep, hybridWordStep, heq, Nat.lt_irrefl,
-        ↓reduceIte, PMF.pure_bind, PMF.bind_map, PMF.map_bind, Function.comp_def]
-      rw [hafter, PMF.pure_bind]
-      simp only [Option.getD_some, Option.isSome_some, ↓reduceIte, guessWordStep,
-        Nat.lt_irrefl, PMF.pure_bind]
+        ↓reduceIte, rhl_inline, hafter, Option.getD_some, Option.isSome_some, guessWordStep]
       have hmsg : (if slot < (if b then slot + 1 else slot) then dropDelimited req.2
           else undelimit req.2) = if b then dropDelimited req.2 else undelimit req.2 := by
         cases b <;> simp
@@ -511,8 +506,7 @@ private theorem runWith_liftBind_inl {Query σ α : Type} {spec : Query → Type
       (ProbComp.eval (ProbComp.unifFin m)).bind fun x =>
         ProbOracleComp.runWith O (cont x) s := by
   simp only [ProbOracleComp.runWith_eq_run_interpret, OracleComp.interpret, PFunctor.FreeM.liftM,
-    StateT.run_bind, StateT.run_lift, PMF.monad_bind_eq_bind,
-    PMF.bind_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, ProbComp.eval_unifFin]
+    rhl_inline, ProbComp.eval_unifFin]
   rfl
 
 private theorem runWith_liftBind_inr {Query σ α : Type} {spec : Query → Type}
@@ -542,13 +536,13 @@ private theorem eval_pauseAtSlot_eq_runWith_hybrid {K : Type}
   induction prog with
   | pure res =>
     intro idx slot _
-    simp only [pauseAtSlot, pmf_norm, PMF.bind_const]
+    simp only [pauseAtSlot, rhl_inline, PMF.bind_const]
     exact (PMF.pure_map Prod.fst (res, idx)).symm
   | liftBind q cont ih =>
     intro idx slot hle
     cases q with
     | inl m =>
-      simp only [pauseAtSlot, bind_assoc, ProbComp.eval_bind, runWith_liftBind_inl, PMF.map_bind]
+      simp only [pauseAtSlot, runWith_liftBind_inl, rhl_inline]
       exact congrArg _ (funext fun x => by
         simpa only [ProbComp.eval_bind] using ih x idx slot hle)
     | inr p =>
@@ -556,16 +550,14 @@ private theorem eval_pauseAtSlot_eq_runWith_hybrid {K : Type}
       · have hsub : slot - idx = (slot - (idx + 1)) + 1 := by omega
         have hcut : idx < (if b then slot + 1 else slot) := by
           cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
-        simp only [hsub, pauseAtSlot, bind_assoc, ProbComp.eval_bind, runWith_liftBind_inr,
-          hcut, ↓reduceIte, PMF.bind_map, PMF.map_bind, Function.comp_def]
+        simp only [hsub, pauseAtSlot, runWith_liftBind_inr, hcut, ↓reduceIte, rhl_inline]
         exact congrArg _ (funext fun c => by
           simpa only [ProbComp.eval_bind] using ih c (idx + 1) slot (by omega))
       · have heq : idx = slot := by omega
         subst heq
         have hsel : (if idx < (if b then idx + 1 else idx) then p.msg₁ else p.msg₀) =
             p.select b := by cases b <;> simp
-        simp only [Nat.sub_self, pauseAtSlot, pure_bind, ProbComp.eval_bind, runWith_liftBind_inr,
-          hsel, PMF.bind_map, PMF.map_bind, Function.comp_def]
+        simp only [Nat.sub_self, pauseAtSlot, runWith_liftBind_inr, hsel, rhl_inline]
         refine congrArg _ (funext fun c => ?_)
         have htail : ∀ (q' : ProbOracleComp (fun _ : MessagePair (List Bool) => List Bool) Bool)
             (j : ℕ), idx < j →
@@ -583,13 +575,12 @@ private theorem eval_pauseAtSlot_eq_runWith_hybrid {K : Type}
             cases qq with
             | inl m =>
               simpa only [ProbOracleComp.run, OracleComp.interpret, PFunctor.FreeM.liftM,
-                ProbComp.eval_bind, runWith_liftBind_inl, PMF.map_bind] using
+                runWith_liftBind_inl, rhl_inline] using
                 congrArg _ (funext fun x => ihq x j hj)
             | inr r =>
               have hnc : ¬ j < (if b then idx + 1 else idx) := by cases b <;> simp <;> omega
               simpa only [ProbOracleComp.run, OracleComp.interpret, PFunctor.FreeM.liftM,
-                ProbComp.eval_bind, runWith_liftBind_inr, hnc, ↓reduceIte, PMF.bind_map,
-                PMF.map_bind, Function.comp_def] using
+                runWith_liftBind_inr, hnc, ↓reduceIte, rhl_inline] using
                 congrArg _ (funext fun z => ihq z (j + 1) (by omega))
         exact htail (cont c) (idx + 1) (Nat.lt_succ_self idx)
 
@@ -613,12 +604,13 @@ private theorem eval_typed_slotHiding_eq_uniform {Key : Type} (S : CommitmentSch
       (PMF.uniformOfFintype (Fin (q + 1))).bind fun i =>
         multiCommitSlotGame S keyGen commit P n b i.val := by
   simp only [Scheme.hidingExperiment, lrExperiment, slotHidingReduction_choose_succ,
-    ↓reduceIte, pmf_norm, ProbComp.eval_unifFin, multiCommitSlotGame]
-  pmf_swap with i
+    ↓reduceIte, rhl_inline, ProbComp.eval_unifFin, multiCommitSlotGame]
+  rhl_swap left slot to_front
+  refine congrArg _ (funext fun i => ?_)
   refine congrArg _ (funext fun key => ?_)
   have hp := eval_pauseAtSlot_eq_runWith_hybrid (typedCommitmentScheme S keyGen commit n)
     key defaultMsg (P.toTyped S n key) b 0 i.val (Nat.zero_le _)
-  simp only [Nat.sub_zero, pmf_norm] at hp
+  simp only [Nat.sub_zero, rhl_inline] at hp
   have hguess : ∀ cont c,
       (slotHidingReduction (typedCommitmentScheme S keyGen commit n) defaultMsg (q + 1)
         (P.toTyped S n)).guess cont c =
@@ -654,10 +646,12 @@ private theorem eval_word_slotHiding_eq_uniform {Key : Type} (S : CommitmentSche
         if i.val < Q n then multiCommitSlotGame S keyGen commit P n b i.val
         else PMF.pure false := by
   simp only [CommitmentScheme.hidingGame, CommitmentScheme.hidingForKey, slotHidingReductionWord,
-    hvalid, and_true, ProbComp.eval_sampleDyadicIndex, pmf_norm]
-  pmf_swap with i
+    hvalid, and_true, rhl_inline]
+  rhl_swap left slot to_front
+  simp only [ProbComp.eval_sampleDyadicIndex, rhl_inline]
+  refine congrArg _ (funext fun i => ?_)
   by_cases hi : i.val < Q n
-  · simp only [hi, ↓reduceIte, multiCommitSlotGame, pmf_norm, BitString.eval_sampleList,
+  · simp only [hi, ↓reduceIte, multiCommitSlotGame, rhl_inline, BitString.eval_sampleList,
       Decoder.decode_enc, ProbOracleComp.eval_run_interpret_eq_runWith]
     refine congrArg _ (funext fun key => ?_)
     let cDist : List Bool → PMF (List Bool) :=
@@ -679,8 +673,8 @@ private theorem eval_word_slotHiding_eq_uniform {Key : Type} (S : CommitmentSche
         (slotChooseHandler commit n (S.encodeKey key) i.val req st)) =
         chooseWordStep cDist i.val := by
       funext req st
-      simp only [slotChooseHandler, chooseWordStep, cDist]
-      split_ifs <;> simp [pmf_norm, PMF.map_comp, Function.comp_def]
+      simp only [slotChooseHandler, chooseWordStep, cDist, apply_ite ProbComp.eval, PMF.map,
+        rhl_inline]
     rw [hch, runWith_runCoins_eq_interpret, runWith_runCoins_eq_interpret]
     have hmain := choose_then_guess_eq_hybrid cDist i.val b Decoder.bool.decode raw []
       (Nat.zero_le _)
@@ -688,22 +682,22 @@ private theorem eval_word_slotHiding_eq_uniform {Key : Type} (S : CommitmentSche
     rw [← hmain]
     refine congrArg _ (funext fun res => ?_)
     rw [← hcommit_eq n key]
-    simp only [cDist, PMF.bind_map, Function.comp_def]
+    simp only [cDist, rhl_inline]
     refine congrArg _ (funext fun co => ?_)
     cases res.2.target.isSome with
-    | false => simp [pmf_norm]
+    | false => simp [rhl_inline]
     | true =>
       have hgu : (fun req idx => ProbComp.eval
           (slotGuessHandler commit n (S.encodeKey key) i.val res.2.revPrefix.reverse co.1
             req idx)) =
           guessWordStep cDist i.val res.2.revPrefix.reverse co.1 := by
         funext req idx
-        simp only [slotGuessHandler, guessWordStep, cDist]
-        split_ifs <;> simp [pmf_norm, PMF.map_comp, Function.comp_def]
-      simp only [↓reduceIte, pmf_norm, ProbOracleComp.eval_run_interpret_eq_runWith, hgu,
+        simp only [slotGuessHandler, guessWordStep, cDist, apply_ite ProbComp.eval, PMF.map,
+          rhl_inline]
+      simp only [↓reduceIte, rhl_inline, ProbOracleComp.eval_run_interpret_eq_runWith, hgu,
         runWith_runCoins_eq_interpret, PMF.map]
       rfl
-  · simp only [hi, ↓reduceIte, pmf_norm, Decoder.decode_enc, Bool.false_eq_true, PMF.bind_const]
+  · simp only [hi, ↓reduceIte, rhl_inline, Decoder.decode_enc, Bool.false_eq_true, PMF.bind_const]
 
 /-- Exact dyadic-scaled hiding-advantage equality between `slotHidingReduction` and
 `slotHidingReductionWord` at security parameter `n`, whenever `(machine, c, d)` is a saved-coin

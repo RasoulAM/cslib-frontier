@@ -14,7 +14,6 @@ public import CslibFrontier.Probability.Entropy.Guessing
 public import Mathlib.Data.Fin.Tuple.Take
 public import Mathlib.Data.List.GetD
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Probability.Guessing.Leakage
 import CslibFrontier.Probability.PMF.Bind
@@ -23,8 +22,8 @@ import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.UniformIndex
 import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -204,12 +203,12 @@ theorem guessAdvantage_le_pure_maxPosteriorGuess [Fintype S] [DecidableEq S] [No
             (ProbComp.eval (B x)).bind fun s' => PMF.pure (decide (s' = s)) := by
     trans joint.bind fun z =>
         (ProbComp.eval (B z.1)).bind fun s' => PMF.pure (decide (s' = z.2))
-    · simp only [pmf_norm, joint, guessOutput]
+    · simp only [rhl_inline, joint, guessOutput]
     · conv_lhs => rw [← Probability.PMF.bind_conditionalSnd joint]
-      simp only [pmf_norm]
+      simp only [rhl_inline]
   rw [hrew A, hrew (fun x => pure (Probability.PMF.maxPosteriorGuess joint x))]
   refine Probability.PMF.bind_apply_mono_on_support _ true fun x _ => ?_
-  pmf_hoist (ProbComp.eval (A x))
+  rhl_swap left s' to_front
   refine Probability.PMF.bind_apply_le_on_support _ fun s' _ => ?_
   rw [Probability.PMF.bind_pure_decide_eq_apply_true]
   simpa using Probability.PMF.conditionalSnd_le_conditionalSnd_maxPosteriorGuess joint x s'
@@ -260,9 +259,9 @@ theorem guessAdvantage_bind_uniformOfFintype_fst_le [DecidableEq X] [Fintype Y] 
       (Fintype.card Y : ℝ≥0)⁻¹ := by
   rw [guessAdvantage, Game.succProbability_le_iff_apply_true_le,
     ENNReal.coe_inv (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_natCast]
-  simp only [pmf_norm, guessOutput]
+  simp only [rhl_inline, guessOutput]
   refine Probability.PMF.bind_apply_le_on_support p fun x _ => ?_
-  pmf_hoist (ProbComp.eval (A x))
+  rhl_swap left s' to_front
   refine Probability.PMF.bind_apply_le_on_support _ fun s' _ => ?_
   exact Probability.PMF.uniformOfFintype_bind_pure_apply_true_le fun y₁ hy₁ y₂ hy₂ =>
     (Prod.mk.inj ((of_decide_eq_true hy₁).symm.trans (of_decide_eq_true hy₂))).2
@@ -288,9 +287,7 @@ theorem guessAdvantage_uniformOfFintype_take_le (k m : ℕ)
     unfold guessAdvantage
     congr 1
     rw [Probability.PMF.uniformOfFintype_prod, ← Probability.PMF.uniformOfFintype_map_equiv e]
-    simp only [pmf_norm, guessOutput, htake]
-    pmf_swap with p s'
-    exact congrArg PMF.pure (decide_eq_decide.mpr e.symm_apply_eq.symm)
+    simp only [rhl_inline, guessOutput, htake, e.symm_apply_eq]
   rw [heq]
   simpa [BitString, one_div] using guessAdvantage_bind_uniformOfFintype_fst_le
     (uniformOfFintype (BitString k)) (fun x => e.symm <$> A x)
@@ -334,7 +331,7 @@ theorem listGuessAdvantage_le_mul_guessAdvantage [DecidableEq S] [Nonempty S] (s
   rw [listGuessAdvantage, Game.succProbability_le_iff_apply_true_le, ENNReal.coe_mul,
     ENNReal.coe_natCast, guessAdvantage, Game.succProbability,
     ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)]
-  simp only [pmf_norm, ProbComp.eval_unifFin, listGuessOutput, guessOutput, listGuessToGuess]
+  simp only [rhl_inline, ProbComp.eval_unifFin, listGuessOutput, guessOutput, listGuessToGuess]
   refine Probability.PMF.bind_apply_le_mul_bind_apply _ fun s => ?_
   refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun l hl => ?_
   have hlen : l.length ≤ Q := hB (info s) l hl
@@ -446,26 +443,15 @@ theorem roAdvantage_le_listGuessAdvantage [Fintype S] [DecidableEq S] [Fintype T
     roAdvantage sample info D ≤ listGuessAdvantage sample info (roToListGuess D) := by
   set G : X → T → (S → T) → Game := fun x t table =>
     ProbComp.eval ((D x t).run fun q => pure (table q))
-  have hreal : roRealOutput sample info D =
-      sample.bind fun s => (uniformOfFintype (S → T)).bind fun table =>
-        (uniformOfFintype T).bind fun t => G (info s) t (Function.update table s t) := by
-    unfold roRealOutput realOutput
-    pmf_swap with s
-    rw [Probability.PMF.bind_uniformOfFintype_update s (fun table => G (info s) (table s) table)]
-    simp only [Function.update_self]
-    pmf_swap
-  have hideal : roIdealOutput sample info D =
-      sample.bind fun s => (uniformOfFintype (S → T)).bind fun table =>
-        (uniformOfFintype T).bind fun t => G (info s) t table := by
-    unfold roIdealOutput idealOutput
-    pmf_swap
-  have hbad_law : listGuessOutput sample info (roToListGuess D) =
-      sample.bind fun s => (uniformOfFintype (S → T)).bind fun table =>
-        (uniformOfFintype T).bind fun t =>
-          ((ProbComp.eval ((D (info s) t).runLog fun q => pure (table q))).bind fun z =>
-            PMF.pure (decide (s ∈ z.2.map Prod.fst))) := by
-    simp only [pmf_norm, ProbComp.eval_uniform, listGuessOutput, roToListGuess]
-  rw [roAdvantage, listGuessAdvantage, hreal, hideal, hbad_law]
+  have hupd (s : S) :=
+    Probability.PMF.bind_uniformOfFintype_update s (fun table => G (info s) (table s) table)
+  simp only [G, Function.update_self] at hupd
+  simp only [roAdvantage, listGuessAdvantage, roRealOutput, realOutput, roIdealOutput, idealOutput,
+    listGuessOutput, roToListGuess, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left s to_front
+  rhl_swap right s to_front
+  simp_rw [hupd]
+  rhl_swap left values before value
   refine Game.advantage_bind_le_succProbability_bind sample _ _ _ fun s =>
     Game.bind_apply_le_add_bind_apply (uniformOfFintype (S → T)) _ _ _ true fun table =>
       Game.bind_apply_le_add_bind_apply (uniformOfFintype T) _ _ _ true fun t => ?_

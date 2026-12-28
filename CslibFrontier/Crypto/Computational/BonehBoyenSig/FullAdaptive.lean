@@ -22,7 +22,7 @@ import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformSubset
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.ENNRealToNNReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Ring
@@ -398,12 +398,6 @@ private theorem succProb_le_add_div_of_mass {g₁ g₂ : Game} {a b : ℕ} (hb :
   have : NeZero b := ⟨hb.ne'⟩
   ennreal_to_nnreal [Game.succProbability] using hmass
 
-private theorem bind_comm_two {α β γ δ : Type*} (p : PMF α) (q : PMF β) (r : PMF γ)
-    (f : α → β → γ → PMF δ) :
-    p.bind (fun a => q.bind fun b => r.bind fun c => f a b c) =
-      r.bind (fun c => p.bind fun a => q.bind fun b => f a b c) := by
-  pmf_swap
-
 /-- Unfolded `PMF.bind` form of `fullSufCmaGame`: draw uniform `(γ, x, y)`, run `A` against
 `fullSignProb`, and accept valid fresh `(m*, s*)` pairs. -/
 theorem fullSufCmaGame_eq (P : PairingGroupFamily) (desc : P.G₀.Desc)
@@ -426,11 +420,8 @@ theorem fullSufCmaGame_eq (P : PairingGroupFamily) (desc : P.G₀.Desc)
                   out.1 out.2 ∧ out ∉ log)) := by
   classical
   let _ : Inhabited (FullSig (P.G₀.Carrier desc) (P.G₀.order desc)) := ⟨⟨0, 0⟩⟩
-  unfold fullSufCmaGame
-  dsimp only
-  rw [eval_forgeExperiment_eq]
-  simp only [fullScheme, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind, PMF.map]
+  simp only [fullSufCmaGame, eval_forgeExperiment_eq, fullScheme, ProbComp.eval_uniform, PMF.map,
+    rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun γ _ =>
     PMF.bind_congr_on_support _ _ _ fun x _ =>
       PMF.bind_congr_on_support _ _ _ fun y _ =>
@@ -750,7 +741,7 @@ private theorem type1_tape_le_sdh {d qₛ : ℕ} (hq : qₛ ≤ d)
           c.2 = fullSignVal (simG₀ inp (ws.map Units.val).toFinset (μ : ZMod _))
             (x : ZMod (P.G₀.order desc)) (α : ZMod _) c.1 c.2.salt)
         (fun q st hinv a st' hmem => by
-          simp only [OracleComp.withSampleList, type1TapeStep, pmf_norm] at hmem
+          simp only [OracleComp.withSampleList, type1TapeStep, rhl_inline] at hmem
           supp_cases hmem
           intro c hc hxc
           rcases List.mem_append.mp hc with h1 | h2
@@ -803,16 +794,16 @@ theorem succProbability_fullType1Game_le_sdh {d qₛ : ℕ} (hq : qₛ ≤ d)
   refine (fullGame_le_saltOracle hA (type1SaltOracle P desc) _
     (fun g₀' x y m => by simpa [type1SaltOracle] using closeTo_fullSignProb_units g₀' y.ne_zero m)
     (isT1Win P desc)).trans (add_le_add ?_ le_rfl)
-  pmf_hoist (occ := 3) (PMF.uniformOfFintype (ZMod (P.G₀.order desc))ˣ)
+  rhl_swap left y to_front
   refine (PMF.bind_apply_mono_on_support _ true fun α _ => ?_).trans
     (PMF.uniformOfFintype_units_bind_le_uniformOfFintype _
       (sdhGame_zeroBranch_apply_true P desc (R := fun inp => fullType1ToSDH P desc d qₛ A inp)
         (by simp [fullType1ToSDH, SDHInput.setup])))
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod (P.G₀.order desc))ˣ)
+  rhl_swap left x to_front
   refine (PMF.bind_apply_mono_on_support _ true fun (x : (ZMod (P.G₀.order desc))ˣ) _ =>
     PMF.bind_apply_mono_on_support _ true fun γ _ =>
       (type1_presample_eq P desc hA γ (x : ZMod (P.G₀.order desc)) α).le).trans ?_
-  rw [bind_comm_two]
+  rhl_swap left ws to_front
   exact type1_tape_le_sdh P desc hq hA α
 
 private theorem type2_presample_split {qₛ : ℕ}
@@ -841,8 +832,7 @@ private theorem type2_presample_split {qₛ : ℕ}
       ProbComp.eval ((A pk).runLog (type2SaltOracle P desc pk.g₀' α y)) := by
     rw [eval_runLog_eq_runLogPMF]
     refine ProbOracleComp.runWith_map_state onOracle _ Prod.fst (fun m st => ?_) (A pk) ([], [])
-    simp only [onOracle, type2TapeStep, type2SaltOracle, ProbComp.eval_map, ProbComp.eval_uniform,
-      pmf_norm]
+    simp only [onOracle, type2TapeStep, type2SaltOracle, ProbComp.eval_uniform, rhl_inline]
     relabel_uniform ((Equiv.subRight m).trans
       (Equiv.mulRight₀ (y : ZMod (P.G₀.order desc))⁻¹ (inv_ne_zero y.ne_zero))) with w
   have hlog_inv (z) (hz : z ∈ μOn.support) := ProbOracleComp.runWith_invariant onOracle
@@ -864,9 +854,8 @@ private theorem type2_presample_split {qₛ : ℕ}
     ((hA pk).runWith_withSampleList_eq_online_suffix
       (PMF.uniformOfFintype (ZMod (P.G₀.order desc))) (0 : ZMod (P.G₀.order desc))
       (type2TapeStep P desc pk.g₀' α y) [] [])
-  simp only [List.nil_append, List.length_nil, Nat.add_zero, pmf_norm] at hR
-  rw [← hforget]
-  simp only [pmf_norm]
+  simp only [List.nil_append, List.length_nil, Nat.add_zero, rhl_inline] at hR
+  simp only [← hforget, rhl_inline]
   rw [hR]
   refine PMF.bind_apply_le_add_const_on_support μOn true fun ⟨out, log, used⟩ hz => ?_
   by_cases hwin : isT2Win P desc γ α y out log
@@ -951,16 +940,18 @@ theorem succProbability_fullType2Game_le_sdh {d qₛ : ℕ} (hq : qₛ ≤ d)
     (fun g₀' x y m => by simpa [type2SaltOracle] using closeTo_fullSignProb_uniform g₀' y.ne_zero m)
     (isT2Win P desc)).trans (add_le_add ?_ le_rfl)
   rw [← div_eq_mul_inv]
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod (P.G₀.order desc))ˣ)
+  rhl_swap left x to_front
   refine (PMF.bind_apply_le_add_const_on_support _ true fun α _ => ?_).trans
     (add_le_add (PMF.uniformOfFintype_units_bind_le_uniformOfFintype _
       (sdhGame_zeroBranch_apply_true P desc (R := fun inp => fullType2ToSDH P desc d qₛ A inp)
         (by simp [fullType2ToSDH, SDHInput.setup]))) le_rfl)
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod (P.G₀.order desc))ˣ)
+  rhl_swap left y to_front
   refine (PMF.bind_apply_le_add_const_on_support _ true fun y _ =>
     PMF.bind_apply_le_add_const_on_support _ true fun γ _ =>
       type2_presample_split P desc hA γ (α : ZMod (P.G₀.order desc)) y).trans
-    (add_le_add ((bind_comm_two _ _ _ _).symm ▸ type2_tape_le_sdh P desc hq hA α) le_rfl)
+    (add_le_add ?_ le_rfl)
+  rhl_swap left ws to_front
+  exact type2_tape_le_sdh P desc hq hA α
 
 end Type1AndType2
 

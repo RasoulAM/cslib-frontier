@@ -9,7 +9,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.GoldreichLevin.HardCore
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.PPT
@@ -105,13 +105,11 @@ private theorem eval_distinguishing_padDistinguisher (g : List Bool → List Boo
   have hdiv : (2 * k + spare) / 2 = k := by omega
   have hsub : 2 * k + spare - k = k + spare := by omega
   have hbit : (BitString.uniformList 1) = (PMF.uniformOfFintype Bool).map (fun b => [b]) := by
-    rw [BitString.uniformList_succ, BitString.uniformList_zero]
-    simp [PMF.map, Function.comp_def]
+    simp only [BitString.uniformList_succ, BitString.uniformList_zero, PMF.map, rhl_inline]
   constructor
   · simp only [distinguishingGame_eq_bind, hardCoreIdeal, generatorEnsemble, padDistinguisher,
-      BitString.eval_sampleList, hbit, pmf_norm]
-    rw [show 2 * k + spare = k + (k + spare) by omega, BitString.uniformList_add]
-    simp only [pmf_norm]
+      BitString.eval_sampleList, hbit, show 2 * k + spare = k + (k + spare) by omega,
+      BitString.uniformList_add k (k + spare), rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun v hv => ?_
     refine PMF.bind_congr_on_support _ _ _ fun z hz => ?_
     have hvl := BitString.length_of_mem_support_uniformList hv
@@ -121,10 +119,8 @@ private theorem eval_distinguishing_padDistinguisher (g : List Bool → List Boo
       rw [show (k + (k + spare)) / 2 = k by omega, List.take_left' hvl, List.drop_left' hvl]
     simp only [hpad]
   · simp only [distinguishingGame_eq_bind, padDistinguisher, BitString.eval_sampleList, hbit,
-      pmf_norm]
-    rw [BitString.uniformList_snoc, show 2 * k + spare = k + (k + spare) by omega,
-      BitString.uniformList_add]
-    simp only [pmf_norm]
+      BitString.uniformList_snoc, show 2 * k + spare = k + (k + spare) by omega,
+      BitString.uniformList_add k (k + spare), rhl_inline]
 
 /-- Exact concrete advantage identity between the Goldreich–Levin `hardCoreIdeal` hybrid and
 `BitString.uniformList (n + 1)` at length `n`, equating the distinguishing advantage of
@@ -220,9 +216,8 @@ private theorem eval_prgIdealGame_of_take {length : ℕ → ℕ} {adversary : Di
     {n k : ℕ} (hk : k ≤ length n) (hread : ∀ w, adversary n (w.take k) = adversary n w) :
     ProbComp.eval (prgIdealGame length adversary n) =
       (BitString.uniformList k).bind fun w => ProbComp.eval (adversary n w) := by
-  rw [eval_prgIdealGame, distinguishingGame_eq_bind, PMF.monad_bind_eq_bind,
-    ← BitString.uniformList_take hk, PMF.bind_map]
-  simp only [Function.comp_def, hread]
+  simp only [eval_prgIdealGame, distinguishingGame_eq_bind, ← BitString.uniformList_take hk,
+    rhl_inline, hread]
 
 /-- Running `adversary` in the real game of `truncPRG g` has the exact same law as running
 `truncPrefixDistinguisher adversary` in the real game of `g`. -/
@@ -323,9 +318,10 @@ private theorem invProb_le_adv_truncDistinguishers {g : List Bool → List Bool}
       PMF.bind_bind, PMF.bind_bind]
     refine PMF.bind_congr_on_support _ _ _ fun y hy => ?_
     have hy := BitString.length_of_mem_support_uniformList hy
-    simp only [truncDistinguisher2, List.take_left' hy, pmf_norm,
+    simp only [truncDistinguisher2, List.take_left' hy, rhl_inline,
       List.take_of_length_le (show (y ++ [_]).length ≤ n + 1 by simp [hy])]
-    pmf_swap with cand
+    rhl_swap left cand to_front
+    refine congrArg _ (funext fun cand => ?_)
     -- `D₂` accepts iff `A` inverted `y` and the coin matches the next output bit of `cand`.
     have hbit (b : Bool) : (decide (cand.length = n) && (List.take (n + 1) (g cand) == y ++ [b])) =
         (truncPRG g cand == y && ((g cand).getD n false == b)) := by
@@ -345,8 +341,7 @@ private theorem invProb_le_adv_truncDistinguishers {g : List Bool → List Bool}
   -- `A` inverts a uniform word.
   have hi1_le : ProbComp.eval (prgIdealGame length (truncDistinguisher1 g A) n) true ≤
       ProbComp.eval (prgRealGame g (truncDistinguisher2 g A) n) true := by
-    simp only [hi1, prgRealGame, truncDistinguisher2, ProbComp.eval_bind,
-      BitString.eval_sampleList, ProbComp.eval_pure]
+    simp only [hi1, prgRealGame, truncDistinguisher2, BitString.eval_sampleList, rhl_inline]
     calc ((BitString.uniformList n).bind fun y =>
           (ProbComp.eval (A n y)).map fun cand => truncPRG g cand == y) true
         = ∑' v, BitString.uniformList n v * ProbComp.eval (A n (truncPRG g v)) v := by

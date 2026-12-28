@@ -21,6 +21,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Proj
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.Negligible
@@ -403,7 +404,7 @@ theorem rerandomize_idealEncrypt_eq (N : ℕ) [NeZero N] (z r₀ : (ZMod N)ˣ) (
       idealEncrypt N z m := by
   conv_rhs => rw [idealEncrypt, ← rerandomize_idealEncryptUnit_eq N z r₀ m]
   simp only [idealEncrypt, idealEncryptUnit, PMF.map, Bool.false_eq_true, ↓reduceIte, one_mul,
-    mulCiphertexts, undelimit_encProd, ofBits_encNat, mulCiphertextsNat_unit_val, pmf_norm]
+    mulCiphertexts, undelimit_encProd, ofBits_encNat, mulCiphertextsNat_unit_val, rhl_inline]
 
 /-- Multiplying an ideal ciphertext by `z ^ b * s ^ 2` adds `b` to its plaintext: re-randomization
 absorbs the square `s ^ 2`, and `z ^ 2` when both `m` and `b` are set. -/
@@ -423,9 +424,9 @@ theorem idealEncryptUnit_mul_eq (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (b₁ b₂
       let c₂ ← idealEncryptUnit N z b₂
       pure (c₁ * c₂)) =
       idealEncryptUnit N z (b₁ ^^ b₂) := by
+  rhl_swap left c₂ to_front
   have h (r₂ : (ZMod N)ˣ) := idealEncryptUnit_map_mul N z r₂ b₁ b₂
-  simp only [idealEncryptUnit, PMF.map, pmf_norm] at h ⊢
-  rw [PMF.bind_comm]
+  simp only [idealEncryptUnit, PMF.map, rhl_inline] at h ⊢
   simp only [h, PMF.bind_const]
 
 /-- **Exercise 15.11** ([KatzLindell2020], p. 568, and Definition 15.14, second clause):
@@ -439,7 +440,7 @@ theorem idealEncrypt_mulCiphertexts_eq (N : ℕ) [NeZero N] (z : (ZMod N)ˣ) (b�
       idealEncrypt N z (b₁ ^^ b₂) := by
   conv_rhs => rw [idealEncrypt, ← idealEncryptUnit_mul_eq N z b₁ b₂]
   simp only [idealEncrypt, mulCiphertexts, undelimit_encProd, ofBits_encNat,
-    mulCiphertextsNat_unit_val, pmf_norm]
+    mulCiphertextsNat_unit_val, rhl_inline]
 
 /-- When `IsSquare y`, `idealEncryptUnit N y m` is independent of `m`. -/
 theorem idealEncryptUnit_of_isSquare (N : ℕ) [NeZero N] {y : (ZMod N)ˣ} (hy : IsSquare y)
@@ -465,10 +466,8 @@ theorem idealEncrypt_map_mulCiphertexts (N : ℕ) [NeZero N] (z s : (ZMod N)ˣ) 
     (idealEncrypt N z m).map (fun ct => mulCiphertexts (encProd encNat encNat (N, a)) ct
       (encNat ((if b then z else 1) * s ^ 2).val.val)) =
       idealEncrypt N z (m ^^ b) := by
-  rw [idealEncrypt, idealEncrypt, ← idealEncryptUnit_map_mul N z s m b, PMF.map_comp,
-    PMF.map_comp]
-  simp only [Function.comp_def, mulCiphertexts, undelimit_encProd, ofBits_encNat,
-    mulCiphertextsNat_unit_val]
+  simp only [idealEncrypt, ← idealEncryptUnit_map_mul N z s m b, mulCiphertexts,
+    undelimit_encProd, ofBits_encNat, mulCiphertextsNat_unit_val, rhl_inline]
 
 /-! ### Sampling statistical distance between `encrypt` and `idealEncrypt` -/
 
@@ -494,9 +493,8 @@ private theorem advantage_encrypt_idealEncrypt_le_nonUnits (d : ModulusDesc) (n 
         (encrypt n (encProd encNat encNat (d.p * d.q, y.val.val)) m)).bind k)
       ((idealEncrypt (d.p * d.q) y m).bind k) ≤
       1 / 2 ^ n + nonUnitFraction (d.p * d.q) := by
-  rw [encrypt, undelimit_encProd, dropDelimited_encProd, ofBits_encNat, ofBits_encNat]
-  simp only [idealEncrypt, idealEncryptUnit, pmf_norm]
-  simpa only [unitOrOne_val_coe_unit, nonUnitFraction,
+  simpa only [encrypt, undelimit_encProd, dropDelimited_encProd, ofBits_encNat, idealEncrypt,
+    idealEncryptUnit, rhl_inline, unitOrOne_val_coe_unit, nonUnitFraction,
     ciphertext_eq_unit_val (ZMod.val_coe_unit_coprime y) (ZMod.val_coe_unit_coprime _),
     ZMod.unitOfCoprime_val] using
     Game.advantage_sampleModNat_units_le_nonUnits (d.p * d.q) n
@@ -581,7 +579,7 @@ private theorem advantage_publicKeyGame_qrPublicKeyLaw_le_nonUnits {setup : ℕ 
     (fun d y _ _ _ _ => by
       simp only [idealEncrypt_of_isSquare (d.p * d.q) (Finset.mem_filter.mp y.property).2])
     fun bit => ?_).trans_eq (by ring)
-  simp only [Encryption.publicKeyGameOn, ↓reduceIte, qrRealEnsemble, pmf_norm]
+  simp only [Encryption.publicKeyGameOn, ↓reduceIte, qrRealEnsemble, rhl_inline]
   refine advantage_bind_le_add_mul_expectedNonUnitFraction (setup n) ModulusDesc.modulus _ 1 _ _
     fun d _ => ?_
   peel_binds y _
@@ -722,7 +720,7 @@ private theorem advantage_blumQR_ideal_le_nonUnits (gen : ℕ → ProbComp Modul
   refine advantage_bind_le_add_mul_expectedNonUnitFraction _ ModulusDesc.modulus _ 1 _ _
     fun d hd => ?_
   rw [← PMF.bind_const (PMF.uniformOfFintype (S d)) (blumIdealBody adversary n d b)]
-  simp only [blumQRDistinguisher, blumIdealBody, pmf_norm]
+  simp only [blumQRDistinguisher, blumIdealBody, rhl_inline]
   peel_binds y choice
   obtain ⟨s, hs⟩ := h d hd y
   have : Fact (1 < d.p * d.q) := ⟨d.one_lt_mul⟩
@@ -757,7 +755,7 @@ theorem advantage_blumGame_le_qr_nonUnits {gen : ℕ → ProbComp ModulusDesc} {
         1 / 2 ^ n +
           1 * expectedNonUnitFraction ((ProbComp.eval (gen n)).map ModulusDesc.modulus) := by
     simp only [Encryption.eval_game_eq_publicKeyGame, Encryption.publicKeyGame,
-      Encryption.publicKeyGameOn, ↓reduceIte, blumKeyGen, blumIdealBody, pmf_norm]
+      Encryption.publicKeyGameOn, ↓reduceIte, blumKeyGen, blumIdealBody, rhl_inline]
     refine advantage_bind_le_add_mul_expectedNonUnitFraction _ ModulusDesc.modulus _ 1 _ _
       fun d _ => ?_
     peel_binds choice
@@ -1001,7 +999,7 @@ theorem idealEncryptBits_eq_of_isSquare_of_length_eq (N : ℕ) [NeZero N] {y : (
     cases m₁ with
     | nil => simp at hlen
     | cons b₁ bs₁ =>
-      simp only [idealEncryptBits, List.mapM_cons, pmf_norm, idealEncrypt_of_isSquare N hy,
+      simp only [idealEncryptBits, List.mapM_cons, rhl_inline, idealEncrypt_of_isSquare N hy,
         show bs₀.mapM (idealEncrypt N y) = bs₁.mapM (idealEncrypt N y) from ih (Nat.succ.inj hlen)]
 
 /-- Statistical distance between `encryptBits` and `idealEncryptBits` is at most
@@ -1014,10 +1012,10 @@ private theorem advantage_encryptBits_idealEncryptBits_le_nonUnits (d : ModulusD
       ((idealEncryptBits (d.p * d.q) y bits).bind k) ≤
       (bits.length : ℝ≥0) * (1 / 2 ^ n + nonUnitFraction (d.p * d.q)) := by
   induction bits generalizing k with
-  | nil => simp [encryptBits, idealEncryptBits, pmf_norm]
+  | nil => simp [encryptBits, idealEncryptBits, rhl_inline]
   | cons b bs ih =>
     simp only [encryptBits, idealEncryptBits, List.mapM_cons, List.length_cons, Nat.cast_add,
-      Nat.cast_one, add_mul, one_mul, pmf_norm]
+      Nat.cast_one, add_mul, one_mul, rhl_inline]
     refine (Game.advantage_triangle _ _ _).trans
       ((add_le_add (advantage_encrypt_idealEncrypt_le_nonUnits d n y b _) ?_).trans_eq
         (add_comm ..))
@@ -1099,7 +1097,7 @@ theorem advantage_idealPublicKeyWordGame_le_qr_nonUnits (maxLen : ℕ → ℕ)
         simp only [validBoundedWords, Bool.and_eq_true, beq_iff_eq] at hv
         simp only [idealEncryptBits_eq_of_isSquare_of_length_eq (d.p * d.q)
           (Finset.mem_filter.mp y.property).2 hv.1]) fun bit => ?_).trans_eq (by ring)
-    simp only [Encryption.publicKeyGameOn, qrRealEnsemble, encryptWord, pmf_norm]
+    simp only [Encryption.publicKeyGameOn, qrRealEnsemble, encryptWord, rhl_inline]
     refine advantage_bind_le_add_mul_expectedNonUnitFraction (setup n) ModulusDesc.modulus _
       (maxLen n : ℝ≥0) _ _ fun d _ => ?_
     peel_binds y choice
@@ -1163,7 +1161,7 @@ theorem advantage_jacobiAttackAdversary_eq_one (d : ModulusDesc)
         PMF.pure bit := by
     simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
       jacobiAttackAdversary, pk, encrypt, undelimit_encProd, dropDelimited_encProd,
-      ofBits_encNat, pmf_norm]
+      ofBits_encNat, rhl_inline]
     refine (congrArg _ (funext fun r => congrArg PMF.pure (a₂ := bit) ?_)).trans
       (PMF.bind_const _ _)
     rw [ciphertext, powMod_of_ne_zero (NeZero.ne _)]

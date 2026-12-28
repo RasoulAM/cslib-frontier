@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Computational.LWE.Module.ControlUpTo
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Negligible.Dyadic
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -147,9 +147,8 @@ private theorem moduleLWE_realGame_eq_bind {m d n q : ℕ} [NeZero q]
     (D : Matrix (Fin m) (Fin d) (Fin n → ZMod q) → (Fin m → Fin n → ZMod q) → ProbComp Bool) :
     ModuleLWE.realGame sLaw eLaw D =
       (ModuleLWE.sampleLaw sLaw eLaw).bind fun p => ProbComp.eval (D p.1 p.2) := by
-  unfold ModuleLWE.realGame ModuleLWE.realExperiment ModuleLWE.sampleLaw
-  simp only [pmf_norm, ProbComp.eval_uniform]
-  refine congrArg sLaw.bind (funext fun s => PMF.bind_comm _ _ _)
+  simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, rhl_inline]
+  rhl_swap left A before e
 
 /-- Single-parameter concrete advantage equality comparing real scalar LWE encryption `lweCtLaw`
 of `m` against `uniformLWECtLaw n q` via one rank-`n`, degree-`1` `ModuleLWE` distinguisher call. -/
@@ -169,16 +168,11 @@ theorem lweCt_real_uniform_advantage_eq {n q : ℕ} [NeZero q] (sLaw : PMF (Fin 
         (PMF.uniformOfFintype
           (Matrix (Fin 1) (Fin n) (Fin 1 → ZMod q) × (Fin 1 → Fin 1 → ZMod q))).map
           fun p => shiftLWECt m (lwePairToCtEquiv n q p) := by
-    unfold uniformLWECtLaw
-    calc
-      (PMF.uniformOfFintype _).map (lwePairToCtEquiv n q)
-          = ((PMF.uniformOfFintype _).map eShift).map (lwePairToCtEquiv n q) := by
-              rw [PMF.uniformOfFintype_map_equiv eShift]
-      _ = (PMF.uniformOfFintype _).map fun p => shiftLWECt m (lwePairToCtEquiv n q p) := by
-              rw [PMF.map_comp]; rfl
-  rw [lweCtLaw_eq_moduleLWE_map, hunif, PMF.bind_map, PMF.bind_map,
-    ModuleLWE.advantage, moduleLWE_realGame_eq_bind, ModuleLWE.randomGame_eq]
-  rfl
+    simpa only [uniformLWECtLaw, eShift, Equiv.trans_apply, Equiv.apply_symm_apply,
+      shiftLWECtEquiv, Equiv.coe_fn_mk, rhl_inline] using
+      congrArg (PMF.map (lwePairToCtEquiv n q)) (PMF.uniformOfFintype_map_equiv eShift).symm
+  simp only [lweCtLaw_eq_moduleLWE_map, hunif, ModuleLWE.advantage, moduleLWE_realGame_eq_bind,
+    ModuleLWE.randomGame_eq, rhl_inline]
 
 /-- Concrete single-ciphertext, fixed-two-message symmetric advantage bound for scalar TFHE LWE
 encryption of `m₀` vs `m₁`, reducing to two rank-`n`, degree-`1` `ModuleLWE` calls. -/
@@ -496,9 +490,7 @@ theorem exists_withinModuleLWEControl_evalShift {q : ℕ → ℕ} [∀ κ, NeZer
 private theorem tfhe_distinguishingGame_map {α : Type} (μ : PMF α) (f : α → List Bool)
     (w : List Bool → ProbComp Bool) :
     distinguishingGame (μ.map f) w = Game.withSetup μ fun a => w (f a) := by
-  unfold distinguishingGame Game.withSetup
-  rw [PMF.bind_map]
-  rfl
+  simp only [distinguishingGame, Game.withSetup, rhl_inline]
 
 private theorem lweCtEnsemble_eq_map_shiftWord {n q : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     (sLaw : (κ : ℕ) → PMF (Fin (n κ) → ZMod (q κ))) (eLaw : (κ : ℕ) → PMF (ZMod (q κ)))
@@ -507,10 +499,8 @@ private theorem lweCtEnsemble_eq_map_shiftWord {n q : ℕ → ℕ} [∀ κ, NeZe
       (ModuleLWE.realEnsemble (fun _ => 1) n (fun _ => 1) q
         (fun κ => lweSecretLaw (sLaw κ)) (fun κ => lweErrorLaw (eLaw κ)) κ).map
         (shiftWord (q κ) [(m κ).val]) := by
-  unfold lweCtEnsemble ModuleLWE.realEnsemble
-  rw [lweCtLaw_eq_moduleLWE_map, PMF.map_comp, PMF.map_comp]
+  simp only [lweCtEnsemble, ModuleLWE.realEnsemble, lweCtLaw_eq_moduleLWE_map, rhl_inline]
   refine congrArg (PMF.map · _) (funext fun p => ?_)
-  dsimp only [Function.comp_apply]
   have henc : encodeLWECt (lwePairToCtEquiv (n κ) (q κ) p) = ModuleLWE.encodeSample p := by
     simp [encodeLWECt]
   rw [← henc, shiftWord_encodeLWECt]
@@ -538,10 +528,9 @@ private theorem rlweTestPolyEnsemble_eq_map_shiftWord {d q : ℕ → ℕ} [∀ �
     rlweTestPolyEnsemble d q sLaw eLaw f κ =
       (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q sLaw eLaw κ).map
         (shiftWord (q κ) (coeffResidues (testPoly (f κ)))) := by
-  unfold rlweTestPolyEnsemble rlweTestPolyLaw ModuleLWE.realEnsemble
-  rw [shiftCtLaw_eq_moduleLWE_map, PMF.map_comp, PMF.map_comp]
+  simp only [rlweTestPolyEnsemble, rlweTestPolyLaw, ModuleLWE.realEnsemble,
+    shiftCtLaw_eq_moduleLWE_map, rhl_inline]
   refine congrArg (PMF.map · _) (funext fun p => ?_)
-  dsimp only [Function.comp_apply]
   have heq :
       encodeCiphertext (shiftCt (testPoly (f κ)) (pairToCtEquiv (d κ) (q κ) p)) =
         ModuleLWE.encodeSample (shiftSample (testPoly (f κ)) p) := by
@@ -721,9 +710,8 @@ private theorem fourHop_approx_swap {d n q ℓ ℓ_ks prec : ℕ} (mCoeffs : Lis
       distinguishingGame src (fun ctW => do
         let ekW ← sampleApproxEvalKeyWord q prec d n ℓ ℓ_ks
         w (encProd encBits encBits (ekW, shiftWord q mCoeffs ctW))) := by
-  unfold distinguishingGame Game.withSetup
-  simp only [pmf_norm, ProbComp.eval_bind]
-  exact PMF.bind_comm _ _ _
+  simp only [distinguishingGame, Game.withSetup, rhl_inline]
+  rhl_swap right ekW to_front
 
 private theorem fourHop_exact_approx_le {d n q ℓ ℓ_ks prec : ℕ} [NeZero q] (mCoeffs : List ℕ)
     (src : PMF (List Bool)) (w : List Bool → ProbComp Bool) :
@@ -780,17 +768,13 @@ private theorem fourHop_evalKey_advantage_le
     rw [hReal, tfhe_distinguishingGame_map, tfhe_distinguishingGame_map]; rfl
   have hhyb_eq : hybridView = exactEkW.bind fun ekW =>
       mReal.map fun ctW => encProd encBits encBits (ekW, shiftWord q mCoeffs ctW) := by
-    simp only [hybridView, hHybrid, exactEkW, PMF.map_bind, PMF.bind_map, PMF.map_comp]
-    refine congrArg (uniformTFHEEvalKeyLaw _ _ _ _ _).bind (funext fun ek => ?_)
-    refine congrArg mReal.map (funext fun ctW => ?_)
-    dsimp only [Function.comp_apply, shiftSecondWord, encodeEvalAndWord]
-    rw [Decoder.decode_enc]
+    simp only [hybridView, hHybrid, exactEkW, shiftSecondWord, encodeEvalAndWord,
+      Decoder.decode_enc, rhl_inline]
   have hunif_eq : unifView = exactEkW.bind fun ekW =>
       mUnif.map fun ctW => encProd encBits encBits (ekW, shiftWord q mCoeffs ctW) := by
-    simp only [hUnif, exactEkW, PMF.bind_map]
-    refine congrArg (uniformTFHEEvalKeyLaw _ _ _ _ _).bind (funext fun ek => ?_)
-    conv_lhs => rw [← hmUnifShift, PMF.map_comp]
-    rfl
+    simp only [hUnif, exactEkW, encodeEvalAndWord, rhl_inline]
+    conv_lhs => rw [← hmUnifShift]
+    simp only [rhl_inline]
   have h2 : Game.advantage (distinguishingGame hybridView w)
       (distinguishingGame (approxView mReal) w) ≤
       (evalKeyResidueCount d n ℓ ℓ_ks : ℝ≥0) * ((1 / 2 : ℝ≥0) ^ prec) := by
@@ -830,8 +814,8 @@ private theorem tfheLweWithKeyEnsemble_eq_map_shiftSecondWord {d q ℓ ℓ_ks n 
     tfheLweWithKeyEnsemble d q ℓ ℓ_ks n b_g b_ks sInLaw sRLWELaw bkErrLaw kskErrLaw ctErrLaw m κ =
       (tfheLweKeyRealBaseEnsemble d q ℓ ℓ_ks n b_g b_ks sInLaw sRLWELaw bkErrLaw kskErrLaw
         ctErrLaw κ).map (shiftSecondWord (q κ) [(m κ).val]) := by
-  unfold tfheLweWithKeyEnsemble tfheLweWithKeyLaw tfheLweKeyRealBaseEnsemble lweErrorLaw
-  simp only [pmf_norm]
+  simp only [tfheLweWithKeyEnsemble, tfheLweWithKeyLaw, tfheLweKeyRealBaseEnsemble, lweErrorLaw,
+    rhl_inline]
   refine congrArg (sInLaw κ).bind (funext fun s_in => ?_)
   refine congrArg (sRLWELaw κ).bind (funext fun S => ?_)
   refine congrArg (tfheEvalKeyLaw (b_g κ) (b_ks κ) S s_in (bkErrLaw κ) (kskErrLaw κ)).bind
@@ -868,8 +852,7 @@ private theorem tfheRlweWithKeyEnsemble_eq_map_shiftSecondWord {d q ℓ ℓ_ks n
         f κ =
       (tfheRlweKeyRealBaseEnsemble d q ℓ ℓ_ks n b_g b_ks sInLaw sRLWELaw bkErrLaw kskErrLaw
         rlweErrLaw κ).map (shiftSecondWord (q κ) (coeffResidues (testPoly (f κ)))) := by
-  unfold tfheRlweWithKeyEnsemble tfheRlweWithKeyLaw tfheRlweKeyRealBaseEnsemble
-  simp only [pmf_norm]
+  simp only [tfheRlweWithKeyEnsemble, tfheRlweWithKeyLaw, tfheRlweKeyRealBaseEnsemble, rhl_inline]
   refine congrArg (sInLaw κ).bind (funext fun s_in => ?_)
   refine congrArg (sRLWELaw κ).bind (funext fun s_vec => ?_)
   refine congrArg (tfheEvalKeyLaw (b_g κ) (b_ks κ) (Negacyclic.ofCoeffs (s_vec 0)) s_in
@@ -1336,7 +1319,7 @@ theorem advantage_zeroDimWordDistinguisher_eq_one {q : ℕ → ℕ} [∀ κ, NeZ
         (zeroDimWordDistinguisher κ)) = 1 := by
   refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
   all_goals
-    supp_cases hb [distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, pmf_norm,
+    supp_cases hb [distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, rhl_inline,
       zeroDimWordDistinguisher_encodeLWECt]
   · simp [shiftLWECt, lweEncrypt, dotProduct]
   · simp [shiftLWECt, lweEncrypt, dotProduct, ZMod.val_natCast_of_lt (by omega : q κ / 2 < q κ),
@@ -1447,15 +1430,15 @@ theorem advantage_zeroMaskZeroNoiseWordDistinguisher_eq_half (κ : ℕ) :
           (lweCtEnsemble (fun _ => 1) (fun _ => 2) (fun _ => uniformBinarySecretLaw 1 2)
             (fun _ => PMF.pure 0) (fun _ => 0) κ) D).succProbability = 0 := by
     refine Game.succProbability_eq_zero_of_support fun b hb => ?_
-    supp_cases hb [D, distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, pmf_norm,
+    supp_cases hb [D, distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, rhl_inline,
       zeroMaskZeroNoiseWordDistinguisher_encodeLWECt] with ⟨_, _, a, rfl⟩
     by_cases hm : a 0 = 0 <;> simp [shiftLWECt, lweEncrypt, dotProduct, hm]
   have h1_succ :
       (distinguishingGame
           (lweCtEnsemble (fun _ => 1) (fun _ => 2) (fun _ => uniformBinarySecretLaw 1 2)
             (fun _ => PMF.pure 0) (fun _ => 1) κ) D).succProbability = 1 / 2 := by
-    unfold distinguishingGame Game.withSetup Game.succProbability lweCtEnsemble lweCtLaw
-    simp only [pmf_norm, PMF.bind_apply]
+    simp only [distinguishingGame, Game.withSetup, Game.succProbability, lweCtEnsemble, lweCtLaw,
+      rhl_inline, PMF.bind_apply]
     have hinner (s : Fin 1 → ZMod 2) :
         (∑' a : Fin 1 → ZMod 2, (PMF.uniformOfFintype (Fin 1 → ZMod 2)) a *
           (ProbComp.eval (D (encodeLWECt (shiftLWECt 1 (lweEncrypt s a 0))))) true) =
