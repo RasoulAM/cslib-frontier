@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Christian Reitwiessner, Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Christian Reitwiessner, Edward Lockhart, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Christian Reitwiessner, Samuel Schlesinger
+Authors: Christian Reitwiessner, Edward Lockhart, Samuel Schlesinger
 -/
 
 module
@@ -34,6 +34,9 @@ Division by an empty or all-zero divisor list returns `([], trim a)`, matching `
 * `Polynomial.CoeffList.powMod`: binary modular exponentiation.
 * `Polynomial.CoeffList.gcdStep`, `Polynomial.CoeffList.gcd`: iterative Euclidean GCD on
   coefficient lists over `K`.
+* `Cslib.ForMathlib.Polynomial.CoeffList.tracePolyModStep`,
+  `Cslib.ForMathlib.Polynomial.CoeffList.tracePolyMod`: iterative Frobenius trace polynomial
+  modulo a coefficient list.
 
 ## Main results
 
@@ -45,10 +48,22 @@ Division by an empty or all-zero divisor list returns `([], trim a)`, matching `
 * `Polynomial.CoeffList.mod_eq_nil_iff_dvd`: `mod a b = [] ↔ ofCoeffList b ∣ ofCoeffList a`.
 * `Polynomial.CoeffList.ofCoeffList_div_mul_of_dvd`: `div a b` is the exact quotient when
   `ofCoeffList b ∣ ofCoeffList a`.
-* `Polynomial.CoeffList.ofCoeffList_powMod`: `powMod base e m` computes `base ^ e % m` in `K[X]`.
+* `Polynomial.CoeffList.ofCoeffList_powMod`,
+  `Cslib.ForMathlib.Polynomial.CoeffList.isTrimmed_powMod`: `powMod base e m` is trimmed and
+  computes `base ^ e % m` in `K[X]`.
 * `Polynomial.CoeffList.ofCoeffList_gcd`, `Polynomial.CoeffList.ofCoeffList_gcd_dvd_left`,
   `Polynomial.CoeffList.ofCoeffList_gcd_dvd_right`, `Polynomial.CoeffList.dvd_ofCoeffList_gcd`:
   `gcd` computes `EuclideanDomain.gcd` in `K[X]` and satisfies the universal GCD divisibility laws.
+* `Cslib.ForMathlib.Polynomial.CoeffList.tracePolyMod_iterate_spec`,
+  `Cslib.ForMathlib.Polynomial.CoeffList.isTrimmed_tracePolyMod`,
+  `Cslib.ForMathlib.Polynomial.CoeffList.length_tracePolyMod_lt`,
+  `Cslib.ForMathlib.Polynomial.CoeffList.ofCoeffList_tracePolyMod`: trimmedness, length bound, and
+  polynomial correspondence for `tracePolyMod`.
+
+## References
+
+* [J. von zur Gathen and J. Gerhard, *Modern Computer Algebra*][vonZurGathenGerhard2013],
+  Chapter 14 (Exercise 14.16)
 -/
 
 public section
@@ -417,3 +432,80 @@ theorem ofCoeffList_gcd_ne_zero {a b : List K} (h : ofCoeffList a ≠ 0 ∨ ofCo
   exact h.elim (fun ha ⟨_, ha0⟩ => ha ha0) (fun hb ⟨hb0, _⟩ => hb hb0)
 
 end Polynomial.CoeffList
+
+namespace Cslib.ForMathlib.Polynomial.CoeffList
+
+open _root_.Polynomial _root_.Polynomial.CoeffList
+
+variable {K : Type*} [Field K] [DecidableEq K]
+
+/-- `Polynomial.CoeffList.powMod base e m` is trimmed. -/
+theorem isTrimmed_powMod (base : List K) (e : ℕ) (m : List K) :
+    IsTrimmed (powMod base e m) := by
+  rw [powMod]
+  split_ifs <;> exact isTrimmed_mod _ _
+
+/-! ### Frobenius trace polynomial modulo a coefficient list -/
+
+/-- One squaring-and-accumulating step of the Frobenius trace polynomial modulo `g`. -/
+@[expose] def tracePolyModStep (g : List K) (st : List K × List K) : List K × List K :=
+  (add st.1 st.2, mod (mul st.2 st.2) g)
+
+/-- Frobenius trace polynomial `∑_{k=0}^{m-1} (a * X)^(2^k) mod g` on little-endian coefficient
+lists (`[vonZurGathenGerhard2013]`, Exercise 14.16). -/
+@[expose] def tracePolyMod (m : ℕ) (a : K) (g : List K) : List K :=
+  ((tracePolyModStep g)^[m] ([], mod [0, a] g)).1
+
+/-- Loop invariant for `tracePolyModStep` iterations: trimmedness, exact polynomial
+correspondence (unconditional in `g`), and strict length bounds whenever `ofCoeffList g ≠ 0`. -/
+theorem tracePolyMod_iterate_spec (a : K) (g : List K) (k : ℕ) :
+    let st := (tracePolyModStep g)^[k] ([], mod [0, a] g)
+    IsTrimmed st.1 ∧
+      ofCoeffList st.1 = (∑ i ∈ Finset.range k, (C a * X) ^ (2 ^ i)) % ofCoeffList g ∧
+      ofCoeffList st.2 = (C a * X) ^ (2 ^ k) % ofCoeffList g ∧
+      (ofCoeffList g ≠ 0 → st.1.length < (trim g).length ∧ st.2.length < (trim g).length) := by
+  induction k with
+  | zero =>
+    simp only [Function.iterate_zero, id_eq]
+    refine ⟨isTrimmed_nil, by simp, ?_, fun hg =>
+      ⟨List.length_pos_of_ne_nil (mt (trim_eq_nil_iff g).1 hg), length_mod_lt hg⟩⟩
+    rw [ofCoeffList_mod, pow_zero, pow_one, mul_comm]
+    simp only [ofCoeffList_cons, ofCoeffList_nil, map_zero, zero_add, mul_zero, add_zero]
+  | succ k ih =>
+    obtain ⟨_, hp1, hp2, hlen⟩ := ih
+    dsimp only
+    rw [Function.iterate_succ_apply']
+    dsimp only [tracePolyModStep]
+    refine ⟨isTrimmed_add _ _, ?_, ?_, fun hg =>
+      ⟨(length_add_le _ _).trans_lt (max_lt (hlen hg).1 (hlen hg).2), length_mod_lt hg⟩⟩
+    · by_cases hg : ofCoeffList g = 0
+      · rw [ofCoeffList_add, hp1, hp2, hg, EuclideanDomain.mod_zero, EuclideanDomain.mod_zero,
+          EuclideanDomain.mod_zero, Finset.sum_range_succ]
+      · have hlt := (length_add_le _ _).trans_lt (max_lt (hlen hg).1 (hlen hg).2)
+        have hdeg : (ofCoeffList (add _ _)).degree < (ofCoeffList g).degree :=
+          ofCoeffList_trim g ▸ (isTrimmed_add _ _).degree_lt_of_length_lt (isTrimmed_trim g)
+            (mt (trim_eq_nil_iff g).1 hg) hlt
+        rw [← (Polynomial.mod_eq_self_iff hg).2 hdeg, ofCoeffList_add, hp1, hp2,
+          Polynomial.add_mod, Polynomial.mod_mod, Polynomial.mod_mod, ← Polynomial.add_mod,
+          Finset.sum_range_succ]
+    · rw [ofCoeffList_mod, ofCoeffList_mul, hp2, ← Polynomial.mul_mod, ← sq, ← pow_mul,
+        ← pow_succ]
+
+/-- `tracePolyMod m a g` is trimmed. -/
+theorem isTrimmed_tracePolyMod (m : ℕ) (a : K) (g : List K) :
+    IsTrimmed (tracePolyMod m a g) :=
+  (tracePolyMod_iterate_spec a g m).1
+
+/-- When `ofCoeffList g ≠ 0`, `tracePolyMod m a g` is strictly shorter than `trim g`. -/
+theorem length_tracePolyMod_lt (m : ℕ) (a : K) {g : List K} (hg : ofCoeffList g ≠ 0) :
+    (tracePolyMod m a g).length < (trim g).length :=
+  ((tracePolyMod_iterate_spec a g m).2.2.2 hg).1
+
+/-- `tracePolyMod m a g` represents
+`(∑ k ∈ Finset.range m, (C a * X) ^ (2 ^ k)) % ofCoeffList g` in `K[X]`. -/
+theorem ofCoeffList_tracePolyMod (m : ℕ) (a : K) (g : List K) :
+    ofCoeffList (tracePolyMod m a g) =
+      (∑ k ∈ Finset.range m, (C a * X) ^ (2 ^ k)) % ofCoeffList g :=
+  (tracePolyMod_iterate_spec a g m).2.1
+
+end Cslib.ForMathlib.Polynomial.CoeffList

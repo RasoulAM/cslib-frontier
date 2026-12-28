@@ -112,45 +112,7 @@ variable {F : Type u} [Field F] [DecidableEq F]
 (`[vonZurGathenGerhard2013]`, Exercise 14.16). -/
 @[expose]
 def tracePolyModCL (m : ℕ) (a : F) (g : List F) : List F :=
-  let step : List F × List F → List F × List F := fun st =>
-    (CoeffList.add st.1 st.2, CoeffList.mod (CoeffList.mul st.2 st.2) g)
-  (step^[m] ([], CoeffList.mod [0, a] g)).1
-
-private theorem ofCoeffList_tracePolyModCL (m : ℕ) (a : F) (g : List F) :
-    ofCoeffList (tracePolyModCL m a g) % ofCoeffList g =
-      (∑ k ∈ Finset.range m, (Polynomial.C a * Polynomial.X) ^ (2 ^ k)) % ofCoeffList g := by
-  let step : List F × List F → List F × List F := fun st =>
-    (CoeffList.add st.1 st.2, CoeffList.mod (CoeffList.mul st.2 st.2) g)
-  have hgo : ∀ (k : ℕ) (acc cur : List F) (j : ℕ),
-      ofCoeffList cur % ofCoeffList g = (Polynomial.C a * Polynomial.X) ^ (2 ^ j) % ofCoeffList g →
-      ofCoeffList (step^[k] (acc, cur)).1 % ofCoeffList g =
-        (ofCoeffList acc + ∑ r ∈ Finset.range k,
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + r))) % ofCoeffList g := by
-    intro k
-    induction k with
-    | zero => intro acc cur j _; simp
-    | succ k ih =>
-      intro acc cur j hcur
-      rw [Function.iterate_succ_apply]
-      dsimp only [step]
-      have hsq : ofCoeffList (CoeffList.mod (CoeffList.mul cur cur) g) % ofCoeffList g =
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + 1)) % ofCoeffList g := by
-        rw [ofCoeffList_mod, ofCoeffList_mul, Polynomial.mod_mod, Polynomial.mul_mod, hcur,
-          ← Polynomial.mul_mod, ← sq, ← pow_mul, ← pow_succ]
-      rw [ih (CoeffList.add acc cur) _ (j + 1) hsq, ofCoeffList_add]
-      have hsum : ∑ r ∈ Finset.range (k + 1),
-            (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + r)) =
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ j) +
-            ∑ r ∈ Finset.range k, (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + 1 + r)) := by
-        rw [Finset.sum_range_succ', add_comm]
-        simp only [add_zero, add_assoc, add_comm 1]
-      rw [hsum, ← add_assoc]
-      simp only [Polynomial.add_mod, hcur]
-  have h0 := hgo m [] (CoeffList.mod [0, a] g) 0 (by
-    rw [ofCoeffList_mod, Polynomial.mod_mod, mul_comm]
-    simp [ofCoeffList_cons])
-  simp only [ofCoeffList_nil, zero_add] at h0
-  exact h0
+  Cslib.ForMathlib.Polynomial.CoeffList.tracePolyMod m a g
 
 /-- Squarefree linear-factor part `gcd(p, X^q - X mod p)` of a univariate coefficient list `p`
 (`[vonZurGathenGerhard2013]`, §14.5). -/
@@ -545,7 +507,7 @@ private theorem card_cz_not_split_le [Fintype F] {r₁ r₂ : F} (hr : r₁ ≠ 
     have hev_tr (a r : F) (hrd : Polynomial.X - Polynomial.C r ∣ ofCoeffList g) :
         (ofCoeffList (czSplitPoly q a g)).eval r = algebraMap (ZMod 2) F (tr (a * r)) := by
       simp only [czSplitPoly, hodd, ↓reduceIte]
-      rw [← hev_mod (ofCoeffList (tracePolyModCL m a g)) r hrd, ofCoeffList_tracePolyModCL,
+      rw [tracePolyModCL, Cslib.ForMathlib.Polynomial.CoeffList.ofCoeffList_tracePolyMod,
         hev_mod _ r hrd, Polynomial.eval_finsetSum, ← htr]
       exact Finset.sum_congr rfl fun j _ => by simp
     have hcard_eq : (Finset.univ.filter same).card =
