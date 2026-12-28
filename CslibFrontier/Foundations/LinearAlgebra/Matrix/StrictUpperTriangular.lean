@@ -28,6 +28,10 @@ negation, differences and products, and `1 + E` then has determinant one.
 * `Matrix.IsStrictUpperTriangular.add`, `.neg`, `.sub`, `.mul`: closure properties.
 * `Matrix.IsStrictUpperTriangular.det_one_add`: `det (1 + E) = 1` for strictly upper triangular
   `E`.
+* `Cslib.ForMathlib.Matrix.isStrictUpperTriangular_pow_succ`: positive powers of a strictly upper
+  triangular matrix over a semiring remain strictly upper triangular.
+* `Cslib.ForMathlib.Matrix.strictUpper_pow_eq_zero`: every strictly upper triangular `m x m`
+  matrix over a semiring satisfies `E ^ m = 0`.
 -/
 
 public section
@@ -86,3 +90,41 @@ end IsStrictUpperTriangular
 end Triangular
 
 end Matrix
+
+namespace Cslib.ForMathlib.Matrix
+
+/-- Every positive power of a strictly upper triangular matrix over a semiring is strictly upper
+triangular. -/
+theorem isStrictUpperTriangular_pow_succ {V R : Type*} [Fintype V] [DecidableEq V] [Preorder V]
+    [Semiring R] {E : _root_.Matrix V V R} (hE : E.IsStrictUpperTriangular) (k : ℕ) :
+    (E ^ (k + 1)).IsStrictUpperTriangular := by
+  induction k with
+  | zero => simpa using hE
+  | succ k ih =>
+    rw [pow_succ]
+    exact ih.mul hE
+
+private theorem strictUpper_pow_apply_eq_zero {R : Type*} [Semiring R] {m : ℕ}
+    {E : _root_.Matrix (Fin m) (Fin m) R} (hE : E.IsStrictUpperTriangular) :
+    ∀ (k : ℕ) (i j : Fin m), j.val < i.val + k → (E ^ k) i j = 0
+  | 0, i, j, hij => by
+    simp only [pow_zero, _root_.Matrix.one_apply]
+    exact ite_eq_right (fun h => by subst h; omega)
+  | k + 1, i, j, hij => by
+    rw [pow_succ, _root_.Matrix.mul_apply]
+    refine Finset.sum_eq_zero fun t _ => ?_
+    by_cases htj : t < j
+    · rw [strictUpper_pow_apply_eq_zero hE k i t (by
+        have : t.val < j.val := htj
+        omega), zero_mul]
+    · rw [hE htj, mul_zero]
+
+/-- Every strictly upper triangular `m x m` matrix over a semiring is nilpotent of index at
+most `m`. -/
+theorem strictUpper_pow_eq_zero {R : Type*} [Semiring R] {m : ℕ}
+    {E : _root_.Matrix (Fin m) (Fin m) R} (hE : E.IsStrictUpperTriangular) :
+    E ^ m = 0 := by
+  ext i j
+  exact strictUpper_pow_apply_eq_zero hE m i j (by omega)
+
+end Cslib.ForMathlib.Matrix
