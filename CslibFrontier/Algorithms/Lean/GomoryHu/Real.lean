@@ -65,7 +65,8 @@ theorem exists_isGomoryHuTree_cutWeight_of_symm [Nonempty V] {W : V → V → K}
     (hWs : ∀ u v, W u v = W v u)
     (hWn : ∀ u v, 0 ≤ W u v) :
     ∃ T : SimpleGraph V, IsGomoryHuTree (cutWeight W) T :=
-  exists_isGomoryHuTree (cutWeight_compl_of_symm hWs) (isSubmodular_cutWeight_of_nonneg W hWn)
+  exists_isGomoryHuTree (cutWeight_compl_of_symm hWs)
+    (cutWeight_union_add_cutWeight_inter_le_of_nonneg W (fun u v _ => hWn u v))
 
 omit [IsStrictOrderedRing K] in
 /-- **Flow-equivalence of a Gomory–Hu tree** ([GomoryHu1961]): with each tree edge `uv` weighted

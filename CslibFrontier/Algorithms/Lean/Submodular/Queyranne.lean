@@ -936,7 +936,7 @@ theorem queyranne_cutWeight_spec {V β : Type} [DecidableEq V] [Fintype V]
     let res := queyranne (cutWeight W) vs
     IsNonTrivialCut res.cut ∧ res.val = cutWeight W res.cut ∧
       ∀ C : Finset V, IsNonTrivialCut C → cutWeight W res.cut ≤ cutWeight W C :=
-  queyranne_spec (cutWeight_union_add_cutWeight_inter_le_of_nonneg W hWnonneg)
+  queyranne_spec (cutWeight_union_add_cutWeight_inter_le_of_nonneg W (fun u v _ => hWnonneg u v))
     (fun X => cutWeight_compl_of_symm hWsym X) hV hcov
 
 /-- On natural-number weighted multigraphs (`IsMultigraph W`), the value returned by `queyranne`

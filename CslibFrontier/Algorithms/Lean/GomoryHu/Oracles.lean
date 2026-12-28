@@ -86,8 +86,8 @@ theorem isGomoryHuTree_gusfieldOutput (hW : IsMultigraph W)
     (hval : ∀ s t, s ≠ t → val s t = cutWeight W (C s t)) (r : Fin n) :
     IsGomoryHuTree (cutWeight W) (parentGraph (vget (gusfieldOutput C val r).parent)) := by
   rw [vget_gusfieldOutput_parent]
-  exact (gusfieldWithWeights_spec (cutWeight_compl' hW) (isSubmodular_cutWeight W) hC hval r 0
-    (List.nodup_finRange n) fun x _ => List.mem_finRange x).1
+  exact (gusfieldWithWeights_spec (cutWeight_compl' hW) (cutWeight_union_add_cutWeight_inter_le W)
+    hC hval r 0 (List.nodup_finRange n) fun x _ => List.mem_finRange x).1
 
 /-- For any correct oracle, the weight that `gusfieldOutput` records at a non-root vertex `u` is
 the minimum cut weight `λ(u, parent u)` ([Gusfield1990]). -/
@@ -97,8 +97,9 @@ theorem vget_gusfieldOutput_weight (hW : IsMultigraph W)
     ↑(vget (gusfieldOutput C val r).weight u) =
       minCutBetween W u (vget (gusfieldOutput C val r).parent u) := by
   rw [vget_gusfieldOutput_weight_eq, vget_gusfieldOutput_parent]
-  obtain ⟨hcut, hw⟩ := (gusfieldWithWeights_spec (cutWeight_compl' hW) (isSubmodular_cutWeight W)
-    hC hval r 0 (List.nodup_finRange n) fun x _ => List.mem_finRange x).2.2.2 u hu
+  obtain ⟨hcut, hw⟩ := (gusfieldWithWeights_spec (cutWeight_compl' hW)
+    (cutWeight_union_add_cutWeight_inter_le W) hC hval r 0 (List.nodup_finRange n)
+      fun x _ => List.mem_finRange x).2.2.2 u hu
   exact (congrArg Nat.cast hw).trans ((isMinCutBetween_cutWeight_iff W).mp hcut).2.2
 
 /-! ### The push–relabel oracle -/
