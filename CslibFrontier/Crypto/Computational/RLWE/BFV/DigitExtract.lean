@@ -96,8 +96,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.eval_polyEvalCircuit_noise`: `polyEvalCircuit` evaluates to
   `hornerNoise d t q P (B 0) f.natDegree` under `noiseInterpretation`.
 * `Cslib.Crypto.RLWE.BFV.hornerNoise_mono`: `hornerNoise` is monotone in its degree argument.
-* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`: zero-step `bfvDigitExtractWith` is the
-  identity on ciphertexts.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`,
+  `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_succ`: zero-step identity and single-step unfolding
+  equations for `bfvDigitExtractWith`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoiseWith_mono`: `bfvDigitExtractNoiseWith` is monotone in
   both its degree-bound family and input noise bound.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_phase_and_noise_le`: phase invariant and noise bound
@@ -367,6 +368,14 @@ noncomputable def bfvDigitExtractWith (liftPoly : ℕ → Polynomial ℤ) (d q p
 @[simp] theorem bfvDigitExtractWith_zero (liftPoly : ℕ → Polynomial ℤ) (d q p e : ℕ)
     (P : LeveledParams q) (rlk : KeySwitchKey d q P.ksLen) (ct : Ciphertext d q) :
     bfvDigitExtractWith liftPoly d q p e 0 P rlk ct = ct := by rfl
+
+/-- Single-step unfolding equation for generic BFV digit extraction. -/
+theorem bfvDigitExtractWith_succ (liftPoly : ℕ → Polynomial ℤ) (d q p e r : ℕ)
+    (P : LeveledParams q) (rlk : KeySwitchKey d q P.ksLen) (ct : Ciphertext d q) :
+    bfvDigitExtractWith liftPoly d q p e (r + 1) P rlk ct =
+      bfvDigitExtractWith liftPoly d q p e r P rlk
+        ((polyEvalCircuit d (p ^ (e + r + 1)) (Polynomial.X - liftPoly (e + r + 1))).eval
+          (ctInterpretation P Fin.elim0 rlk Fin.elim0) ![ct] 0) := by rfl
 
 /-- Generic computable worst-case `ℓ_∞` noise bound for `bfvDigitExtractWith`, composing
 `hornerNoise` at `degBd (e + r + 1)` across `r` steps. -/
