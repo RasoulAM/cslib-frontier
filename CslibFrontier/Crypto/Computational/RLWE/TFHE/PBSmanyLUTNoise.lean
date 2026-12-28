@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Crypto.Computational.RLWE.TFHE.Noise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
@@ -22,8 +21,6 @@ import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Probabilistic Decoding-Error Games for TFHE `PBSmanyLUT`
@@ -72,11 +69,11 @@ specializations, and exact `= 1` half-modulus shift failure theorems for both mu
   requirement is imposed anywhere; even and power-of-two moduli such as `q = 2 ^ 16` are supported
   directly.
 * **Boundary behavior:** games never short-circuit to `PMF.pure false` (including at `n = 0`).
-  The game definitions require only `[NeZero q]`; the two `pbsManyLUTDecodeErrorGame` upper-bound
-  theorems add `[NeZero d]` and `[NeZero p]`, the two linear-combination upper-bound theorems add
-  only `[NeZero d]` (`ZMod.modulusSwitch_scale_add_eq` needs no `[NeZero p]`), and the two
-  `_shift_eq_one` theorems add only `[NeZero d]` and derive `p ≠ 0` from `hpq : p ∣ q`. Upper
-  bounds collapse to `0` when `κ = 0 ∨ p = 1` (and when `w = 0` for the linear-combination game);
+  Both game definitions require `[NeZero q]` and `[NeZero p]` (preventing `p = 0` from collapsing
+  `ZMod.modulusSwitch 0` to `0` and `hbudget` to `0 < q`); all four upper-bound theorems add
+  `[NeZero d]`, and the two `_shift_eq_one` theorems add `[NeZero d]` and derive `NeZero p` from
+  `hpq : p ∣ q`. Upper bounds collapse to `0` when `κ = 0 ∨ p = 1` (and when `w = 0` for the
+  linear-combination game);
   `hq_g`, `hq_ks`, `hksk`, `hksk_supp`, and `hsub_ks` are all guarded on `n ≠ 0 →` because at
   `n = 0` `blindRotate` performs zero steps, `lweKeySwitch` reads zero digits of `ksk`, and the
   `δ_ksk` / `d * ℓ_ks` tail term drops to `0`. In `hbudget`, `q = 1` is already impossible when
@@ -307,7 +304,7 @@ and evaluation key `(bk, ksk) ← tfheEvalKeyLaw`; encrypts
 `m.val * (q / (2 * (d / κ))) + e_in`, runs `pbsManyLUT`, and reports `true` iff any output
 `r : Fin κ` fails to decode `outMsgs r` under `ZMod.modulusSwitch p`. -/
 @[expose] noncomputable def pbsManyLUTDecodeErrorGame {d q ℓ ℓ_ks n κ p : ℕ}
-    [NeZero q] (b_g b_ks : ℕ)
+    [NeZero q] [NeZero p] (b_g b_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaw : PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ → Negacyclic ℤ d) × (Fin n → Fin ℓ → Negacyclic ℤ d)))
@@ -323,7 +320,8 @@ and evaluation key `(bk, ksk) ← tfheEvalKeyLaw`; encrypts
     (((m.val : ℤ) * (q / (2 * (d / κ)) : ℕ) + e_in : ℤ) : ZMod q)
   let cts := pbsManyLUT b_g b_ks κ ek.bk ek.ksk fs ct_in
   pure (decide (∃ r : Fin κ,
-    ZMod.modulusSwitch p ((cts.get r).phase (binarySecret q s_in)) ≠ outMsgs r))
+    (⟨(ZMod.modulusSwitch p ((cts.get r).phase (binarySecret q s_in))).val,
+      ZMod.val_lt _⟩ : Fin p) ≠ ⟨(outMsgs r).val, ZMod.val_lt _⟩))
 
 /-- Single `κ`-independent four-tail union bound on `pbsManyLUTDecodeErrorGame`: collapses to `0`
 when `κ = 0 ∨ p = 1`, guards `hq_g`, `hq_ks`, and `hksk` on `n ≠ 0 →` (dropping `δ_ksk` at
@@ -371,11 +369,12 @@ theorem succProbability_pbsManyLUTDecodeErrorGame_le {d q ℓ ℓ_ks n κ p : �
       inErrLaw bkErrLaw kskErrLaw {s | ¬ BitString.weight s ≤ W} {e | ¬ |e| ≤ (B_in : ℤ)}
       δ_s δ_in δ_bk δ_ksk {true}
       (fun s_in _ a_in e_in ek => pure (decide (∃ r : Fin κ,
-        ZMod.modulusSwitch p
+        (⟨(ZMod.modulusSwitch p
           (((pbsManyLUT b_g b_ks κ ek.bk ek.ksk fs
             (lweEncrypt (binarySecret q s_in) a_in
               (((m.val : ℤ) * (q / (2 * (d / κ)) : ℕ) + e_in : ℤ) : ZMod q))).get r).phase
-            (binarySecret q s_in)) ≠ outMsgs r)))
+            (binarySecret q s_in))).val, ZMod.val_lt _⟩ : Fin p) ≠
+          ⟨(outMsgs r).val, ZMod.val_lt _⟩)))
       (hs hp1 hκ0) (hin hp1 hκ0) (hbk hp1 hκ0) (hksk hp1 hκ0)
       fun s_in S a_in e_in ek hs_in he_in ⟨e₀, e₁, hbk_ek, he₀, he₁⟩ hksk_opt => ?_
     let e_ksk : Fin d → Fin ℓ_ks → ℤ :=
@@ -402,7 +401,8 @@ theorem succProbability_pbsManyLUTDecodeErrorGame_le {d q ℓ ℓ_ks n κ p : �
   · rw [ite_eq_right hact]
     have hfalse (s_in) (cts : Vector (LWECiphertext n q) κ) :
         decide (∃ r : Fin κ,
-          ZMod.modulusSwitch p ((cts.get r).phase (binarySecret q s_in)) ≠ outMsgs r) = false :=
+          (⟨(ZMod.modulusSwitch p ((cts.get r).phase (binarySecret q s_in))).val,
+            ZMod.val_lt _⟩ : Fin p) ≠ ⟨(outMsgs r).val, ZMod.val_lt _⟩) = false :=
       decide_eq_false fun ⟨r, hr⟩ => hr <| by
         by_cases hp1 : p = 1
         · subst hp1
@@ -497,9 +497,10 @@ theorem succProbability_pbsManyLUTDecodeErrorGame_shift_eq_one {d q ℓ ℓ_ks n
           ((d / κ : ℕ) : ℚ) * ((q % 2 : ℕ) : ℚ)) / q + (1 + (W : ℚ)) / 2 →
       fs r₀ (m + (δ : ZMod (2 * (d / κ)))) = fs r₀ m)
     (hbudget : 2 * p * pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks < q) :
+    let _ : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
     (pbsManyLUTDecodeErrorGame b_g b_ks sInLaw sRLWELaw (errLaw.map (· + ((q / 2 : ℕ) : ℤ)))
       bkErrLaw kskErrLaw fs m outMsgs).succProbability = 1 := by
-  have : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
+  let _ : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
   have hκ_pos : 0 < κ := Nat.pos_of_dvd_of_pos hκ (NeZero.pos d)
   have hd'_pos : 0 < d / κ := Nat.div_pos (Nat.le_of_dvd (NeZero.pos d) hκ) hκ_pos
   let : NeZero (2 * (d / κ)) := ⟨by omega⟩
@@ -521,7 +522,8 @@ theorem succProbability_pbsManyLUTDecodeErrorGame_shift_eq_one {d q ℓ ℓ_ks n
     exact modulusSwitch_neg_scaled_add_eq (outMsgs r₀) hbd₀
       (by simpa [Nat.mod_eq_zero_of_dvd hpq] using hbudget)
   subst hct_eq
-  exact decide_eq_true ⟨r₀, hneg.symm ▸ hne₀.symm⟩
+  exact decide_eq_true
+    ⟨r₀, fun h => hne₀ ((ZMod.val_injective p (congrArg Fin.val h).symm).trans hneg)⟩
 
 /-! ### 3. Weighted Linear-Combination `PBSmanyLUT` Decoding-Error Game -/
 
@@ -530,7 +532,7 @@ samples secrets `(s_in, S)`, uniform mask `a_in`, input error `e_in`, and evalua
 `(bk, ksk)` via `tfheEvalKeyLaw`, evaluates `lweLinComb w (pbsManyLUT ...).get`, and reports
 `true` iff `ZMod.modulusSwitch p` fails to decode `outMsg`. -/
 @[expose] noncomputable def pbsManyLUTLinCombDecodeErrorGame {d q ℓ ℓ_ks n κ p : ℕ}
-    [NeZero q] (b_g b_ks : ℕ)
+    [NeZero q] [NeZero p] (b_g b_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaw : PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ → Negacyclic ℤ d) × (Fin n → Fin ℓ → Negacyclic ℤ d)))
@@ -545,14 +547,16 @@ samples secrets `(s_in, S)`, uniform mask `a_in`, input error `e_in`, and evalua
   let ct_in := lweEncrypt (binarySecret q s_in) a_in
     (((m.val : ℤ) * (q / (2 * (d / κ)) : ℕ) + e_in : ℤ) : ZMod q)
   let ct_out := lweLinComb w (pbsManyLUT b_g b_ks κ ek.bk ek.ksk fs ct_in).get
-  pure (decide (ZMod.modulusSwitch p (ct_out.phase (binarySecret q s_in)) ≠ outMsg))
+  pure (decide
+    ((⟨(ZMod.modulusSwitch p (ct_out.phase (binarySecret q s_in))).val, ZMod.val_lt _⟩ : Fin p) ≠
+      ⟨outMsg.val, ZMod.val_lt _⟩))
 
-/-- Single `κ`-independent four-tail union bound on `pbsManyLUTLinCombDecodeErrorGame`: collapses
-to `0` when `p = 1 ∨ ∀ r, w r = 0` (covering `κ = 0`, `w = 0`, and `p = 1`), guards `hq_g`,
-`hq_ks`, and `hksk` on `n ≠ 0 →` (dropping `δ_ksk` at `n = 0`), and constrains `fs r` only on
-active nonzero-weight slots `w r ≠ 0`. -/
+/-- Single `κ`-independent four-tail union bound on `pbsManyLUTLinCombDecodeErrorGame`: requires
+`[NeZero p]`, collapses to `0` when `p = 1 ∨ ∀ r, w r = 0` (covering `κ = 0`, `w = 0`, and
+`p = 1`), guards `hq_g`, `hq_ks`, and `hksk` on `n ≠ 0 →` (dropping `δ_ksk` at `n = 0`), and
+constrains `fs r` only on active nonzero-weight slots `w r ≠ 0`. -/
 theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_le {d q ℓ ℓ_ks n κ p : ℕ}
-    [NeZero d] [NeZero q] (b_g b_ks W B_in B_rgsw B_lweks : ℕ)
+    [NeZero d] [NeZero q] [NeZero p] (b_g b_ks W B_in B_rgsw B_lweks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaw : PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ → Negacyclic ℤ d) × (Fin n → Fin ℓ → Negacyclic ℤ d)))
@@ -594,14 +598,9 @@ theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_le {d q ℓ ℓ_ks n κ
       fs w m outMsg) true).toNNReal ≤ _
     rw [← PMF.toOuterMeasure_apply_singleton]
     unfold pbsManyLUTLinCombDecodeErrorGame
-    refine toOuterMeasure_tfheEvalKey_bind_guard_le b_g b_ks B_rgsw B_lweks sInLaw sRLWELaw
-      inErrLaw bkErrLaw kskErrLaw {s | ¬ BitString.weight s ≤ W} {e | ¬ |e| ≤ (B_in : ℤ)}
-      δ_s δ_in δ_bk δ_ksk {true}
-      (fun s_in _ a_in e_in ek => pure (decide (ZMod.modulusSwitch p
-        ((lweLinComb w (pbsManyLUT b_g b_ks κ ek.bk ek.ksk fs
-          (lweEncrypt (binarySecret q s_in) a_in
-            (((m.val : ℤ) * (q / (2 * (d / κ)) : ℕ) + e_in : ℤ) : ZMod q))).get).phase
-          (binarySecret q s_in)) ≠ outMsg)))
+    refine toOuterMeasure_tfheEvalKey_bind_guard_le (α_mask := Fin n → ZMod q) b_g b_ks B_rgsw
+      B_lweks sInLaw sRLWELaw inErrLaw bkErrLaw kskErrLaw {s | ¬ BitString.weight s ≤ W}
+      {e | ¬ |e| ≤ (B_in : ℤ)} δ_s δ_in δ_bk δ_ksk {true} _
       (hs hp1 hw) (hin hp1 hw) (hbk hp1 hw) (hksk hp1 hw)
       fun s_in S a_in e_in ek hs_in he_in ⟨e₀, e₁, hbk_ek, he₀, he₁⟩ hksk_opt => ?_
     let e_ksk : Fin d → Fin ℓ_ks → ℤ :=
@@ -633,14 +632,15 @@ theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_le {d q ℓ ℓ_ks n κ
       ↓reduceIte, le_refl]
   · rw [ite_eq_right hact]
     have hfalse (s_in) (cts : Fin κ → LWECiphertext n q) :
-        decide (ZMod.modulusSwitch p ((lweLinComb w cts).phase (binarySecret q s_in)) ≠ outMsg) =
-          false := decide_eq_false fun hne => hne <|
-      if hp1 : p = 1 then
-        (hp1 ▸ (Subsingleton.elim : ∀ a b : ZMod 1, a = b)) _ _
-      else
-        let hw0 : ∀ r, w r = 0 := fun r => by_contra fun hr => hact ⟨hp1, ⟨r, hr⟩⟩
-        by rw [show outMsg = 0 by simpa [hw0] using (hgm hp1).2.2.symm, phase_lweLinComb]
-           simp [hw0, ZMod.modulusSwitch]
+        decide ((⟨(ZMod.modulusSwitch p
+          ((lweLinComb w cts).phase (binarySecret q s_in))).val, ZMod.val_lt _⟩ : Fin p) ≠
+          ⟨outMsg.val, ZMod.val_lt _⟩) = false := decide_eq_false fun hne => hne <| by
+      by_cases hp1 : p = 1
+      · subst hp1
+        exact Subsingleton.elim _ _
+      · have hw0 : ∀ r, w r = 0 := fun r => by_contra fun hr => hact ⟨hp1, ⟨r, hr⟩⟩
+        rw [show outMsg = 0 by simpa [hw0] using (hgm hp1).2.2.symm, phase_lweLinComb]
+        simp [hw0, ZMod.modulusSwitch]
     suffices h : pbsManyLUTLinCombDecodeErrorGame b_g b_ks sInLaw sRLWELaw inErrLaw bkErrLaw
         kskErrLaw fs w m outMsg = PMF.pure false by simp [h, Game.succProbability, PMF.pure_apply]
     unfold pbsManyLUTLinCombDecodeErrorGame
@@ -652,7 +652,7 @@ theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_le {d q ℓ ℓ_ks n κ
 `succProbability_pbsManyLUTLinCombDecodeErrorGame_le` with `κ`-independent tail and unguarded
 variance proxies `σ_bk, σ_ks : ℝ≥0`. -/
 theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_le_of_subgaussian
-    {d q ℓ ℓ_ks n κ p : ℕ} [NeZero d] [NeZero q]
+    {d q ℓ ℓ_ks n κ p : ℕ} [NeZero d] [NeZero q] [NeZero p]
     {Ω_bk Ω_ks : Type*}
     [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
     [Finite Ω_ks] [MeasurableSpace Ω_ks] [MeasurableSingletonClass Ω_ks]
@@ -733,10 +733,11 @@ theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_shift_eq_one {d q ℓ �
     (hbudget :
       2 * p * ((∑ r : Fin κ, (w r).natAbs) *
         pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks) < q) :
+    let _ : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
     (pbsManyLUTLinCombDecodeErrorGame b_g b_ks sInLaw sRLWELaw
       (errLaw.map (· + ((q / 2 : ℕ) : ℤ))) bkErrLaw kskErrLaw fs w m outMsg).succProbability =
       1 := by
-  have : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
+  let _ : NeZero p := ⟨fun hp => NeZero.ne q (zero_dvd_iff.mp (hp ▸ hpq))⟩
   have hκ_pos : 0 < κ := Nat.pos_of_dvd_of_pos hκ (NeZero.pos d)
   have hd'_pos : 0 < d / κ := Nat.div_pos (Nat.le_of_dvd (NeZero.pos d) hκ) hκ_pos
   let : NeZero (2 * (d / κ)) := ⟨by omega⟩
@@ -766,7 +767,7 @@ theorem succProbability_pbsManyLUTLinCombDecodeErrorGame_shift_eq_one {d q ℓ �
     exact modulusSwitch_neg_scaled_add_eq outMsg hbd
       (by simpa [Nat.mod_eq_zero_of_dvd hpq] using hbudget)
   subst hct_eq
-  exact decide_eq_true (hneg.symm ▸ hne.symm)
+  exact decide_eq_true fun h => hne ((ZMod.val_injective p (congrArg Fin.val h).symm).trans hneg)
 
 /-! ### 4. Closed Witnesses -/
 

@@ -11,9 +11,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 public import CslibFrontier.Init
 
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
-
 /-!
 # TFHE Public Functional Key-Switching and Direct LWE Packing
 
@@ -33,13 +30,15 @@ coefficient packing and direct CRT-slot packing (background:
    `(∑ k, (cts k).phase s_in • f k) + castPoly e_out`, with key-switching noise bound
    `n * ℓ * d * (2 ^ b - 1) * B_ks` independent of `p`.
 3. **Horizontal coefficient packing** (`lwePackPubFuncKS`, `lwePackPubFuncKS_phase_and_noise_le`,
-   `lwePackPubFuncKS_decode_correct`): specializes `f k = X^k` for `p ≤ d`, packing `p` LWE
-   ciphertexts into coefficients `0, ..., p - 1` of one RLWE ciphertext with zero automorphism keys
-   and zero tree depth, plus coefficientwise `ZMod.modulusSwitch` recovery.
+   `lwePackPubFuncKS_decode_correct`): packs `p` LWE ciphertexts into coefficients `0, ..., p - 1`
+   of one RLWE ciphertext under an explicit `p ≤ d` guard (ruling out negacyclic wraparound) with
+   zero automorphism keys and zero tree depth, plus coefficientwise `ZMod.modulusSwitch` recovery.
 4. **Direct LWE-to-CRT-slot packing** (`slotBasisPoly`, `lwePackSlotsPubFuncKS`,
    `bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS`): specializes `f` to centered-lifted
-   `SlotBatching.batchEquiv` basis polynomials, directly producing a BFV ciphertext whose
-   `SlotBatching.batchEquiv` decryption recovers `u row col` in every SIMD slot for `t ∣ q`.
+   `SlotBatching.batchEquiv` basis polynomials under `[Fact t.Prime]`, `1 ≤ m`, and
+   `IsPrimitiveRoot ζ (2 * 2 ^ m)` (ruling out non-splitting or even/power-of-two moduli where
+   `2 ^ m` is non-invertible), directly producing a BFV ciphertext whose `SlotBatching.batchEquiv`
+   decryption recovers `u row col` in every SIMD slot for `t ∣ q`.
 
 ## Scope
 
@@ -71,10 +70,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitch`: materialized multi-input public functional
   key-switching operator with `p`-independent key-switching `ℓ_∞` noise bound
   `n * ℓ * d * (2 ^ b - 1) * B_ks`.
-* `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKS`: horizontal `LWE → RLWE` coefficient packing using
-  `negacyclicMonomial`.
+* `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKS`: horizontal `LWE → RLWE` coefficient packing guarded
+  by `p ≤ d`.
 * `Cslib.Crypto.RLWE.TFHE.slotBasisPoly`, `Cslib.Crypto.RLWE.TFHE.lwePackSlotsPubFuncKS`:
-  centered-lifted `SlotBatching.batchEquiv` basis polynomials and direct `LWE → CRT-slot` packing.
+  centered-lifted `SlotBatching.batchEquiv` basis polynomials and direct `LWE → CRT-slot` packing
+  guarded by `[Fact t.Prime]`, `1 ≤ m`, and `IsPrimitiveRoot ζ (2 * 2 ^ m)`.
 
 ## Main results
 
@@ -300,12 +300,13 @@ theorem pubFuncKeySwitchLinear {n d q ℓ p B_ks : ℕ} (b : ℕ)
 
 /-! ### 3. Application 1: Horizontal LWE-to-RLWE Coefficient Packing -/
 
-/-- Horizontal `LWE → RLWE` coefficient packing via `pubFuncKeySwitch`: packs `p` scalar LWE
-ciphertexts into coefficients `0, ..., p - 1` of one RLWE ciphertext (zero automorphism keys, zero
-tree depth). -/
-@[expose] def lwePackPubFuncKS {n d q ℓ p : ℕ} (b : ℕ) (pksk : PubFuncKSKey n d q ℓ)
+/-- Horizontal `LWE → RLWE` coefficient packing via `pubFuncKeySwitch`: guarded by `hp : p ≤ d`,
+packs `p` scalar LWE ciphertexts into coefficients `0, ..., p - 1` of one RLWE ciphertext with zero
+automorphism keys, zero tree depth, and no negacyclic wraparound. -/
+@[expose] def lwePackPubFuncKS {n d q ℓ p : ℕ} (hp : p ≤ d) (b : ℕ) (pksk : PubFuncKSKey n d q ℓ)
     (cts : Fin p → LWECiphertext n q) : Ciphertext d q :=
-  pubFuncKeySwitch b pksk cts fun k => negacyclicMonomial k.val
+  pubFuncKeySwitch b pksk cts fun k =>
+    Negacyclic.ofCoeffs fun r : Fin d => if r = k.castLE hp then 1 else 0
 
 /-- Coefficientwise phase identity and `p`-independent `ℓ_∞` noise bound for `lwePackPubFuncKS`
 when `p ≤ d` (guards `hq_pos`, `hq_decomp`, `hpksk`, and `he` on `n ≠ 0 → p ≠ 0 →`). -/
@@ -318,33 +319,30 @@ theorem lwePackPubFuncKS_phase_and_noise_le {n d q ℓ p B_ks : ℕ} (b : ℕ) (
     (cts : Fin p → LWECiphertext n q) :
     ∃ e_out : Negacyclic ℤ d,
       (∀ r : Fin d,
-        ((lwePackPubFuncKS b pksk cts).phase S).coeffs r =
+        ((lwePackPubFuncKS hp b pksk cts).phase S).coeffs r =
           (if hr : r.val < p then (cts ⟨r.val, hr⟩).phase s_in else 0) +
             (castPoly e_out).coeffs r) ∧
       ∀ r : Fin d, |e_out.coeffs r| ≤ ((n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
   obtain ⟨e_out, hph, hbd⟩ := pubFuncKeySwitch_phase_and_noise_le b hq_pos hq_decomp S s_in
-    pksk e hpksk he cts (fun k => negacyclicMonomial k.val)
+    pksk e hpksk he cts fun k =>
+      Negacyclic.ofCoeffs fun r : Fin d => if r = k.castLE hp then 1 else 0
   refine ⟨e_out, fun r => ?_, hbd⟩
   have hr_eq := congrArg (fun x => x.coeffs r) hph
   simp only [lwePackPubFuncKS, hr_eq, Negacyclic.coeffs_add, Negacyclic.coeffs_sum,
-    Negacyclic.coeffs_smul, Pi.add_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul,
-    coeffs_negacyclicMonomial]
+    Negacyclic.coeffs_smul, Pi.add_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
   congr 1
   by_cases hlt : r.val < p
   · rw [dite_eq_left hlt, Finset.sum_eq_single ⟨r.val, hlt⟩]
-    · have hk : r.val < d := lt_of_lt_of_le hlt hp
-      simp [Nat.mod_eq_of_lt hk, Nat.div_eq_of_lt hk]
+    · simp
     · intro k _ hk
-      have hkd : k.val < d := lt_of_lt_of_le k.isLt hp
-      have hne : k.val ≠ r.val := fun h => hk (Fin.ext h)
-      simp [Nat.mod_eq_of_lt hkd, hne]
+      have hne : r ≠ k.castLE hp := fun h => hk (Fin.ext (congrArg Fin.val h).symm)
+      simp [hne]
     · intro h
       exact absurd (Finset.mem_univ _) h
   · rw [dite_eq_right hlt]
     refine Finset.sum_eq_zero fun k _ => ?_
-    have hkd : k.val < d := lt_of_lt_of_le k.isLt hp
-    have hne : k.val ≠ r.val := by omega
-    simp [Nat.mod_eq_of_lt hkd, hne]
+    have hne : r ≠ k.castLE hp := fun h => hlt (by simp [h])
+    simp [hne]
 
 /-- Coefficientwise `ZMod.modulusSwitch` recovery for `lwePackPubFuncKS`: if `cts k` encrypts
 `⌊q / t⌋ * (μ k).val + e_in k` with `|e_in k| ≤ B_in` and `p ≤ d`, then switching every packed
@@ -362,7 +360,7 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
     (he_in : ∀ k : Fin p, |e_in k| ≤ B_in)
     (hdec : 2 * (t * (B_in + n * ℓ * d * (2 ^ b - 1) * B_ks) + (q % t) * (t - 1)) < q)
     (r : Fin d) :
-    ZMod.modulusSwitch t (((lwePackPubFuncKS b pksk cts).phase S).coeffs r) =
+    ZMod.modulusSwitch t (((lwePackPubFuncKS hp b pksk cts).phase S).coeffs r) =
       if hr : r.val < p then μ ⟨r.val, hr⟩ else 0 := by
   have hq_pos : 0 < q := Nat.zero_lt_of_lt hdec
   obtain ⟨e_out, hph, hbd⟩ := lwePackPubFuncKS_phase_and_noise_le b hp (fun _ _ => hq_pos)
@@ -393,39 +391,20 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
 /-! ### 4. Application 2: Direct LWE-to-CRT-Slot Packing -/
 
 /-- Centered integer lift of the `SlotBatching.batchEquiv` indicator polynomial for slot
-`(row, col)` (for `t ≠ 0`, every coefficient has magnitude at most `t / 2`). Public so that
-`lwePackSlotsPubFuncKS`'s `@[expose]` body elaborates downstream. -/
-@[expose] def slotBasisPoly {m t : ℕ} (ζ : ZMod t) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    Negacyclic ℤ (2 ^ m) :=
-  let target := slotIndex m row col
-  materializePoly (centerLiftPoly (negacyclicInvEval ζ fun j => if j = target then 1 else 0))
-
-private theorem slotBasisPoly_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+`(row, col)`, guarded by `[Fact t.Prime]`, `hm : 1 ≤ m`, and `hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)`
+so `t` is an odd splitting prime (`(2 ^ m : ZMod t)` is invertible and every indicator polynomial
+is nonzero with coefficients bounded by `t / 2`). -/
+@[expose] def slotBasisPoly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    slotBasisPoly ζ row col =
-      centerLiftPoly ((batchEquiv hm ζ hprim).symm
-        fun r c => if r = row ∧ c = col then 1 else 0) := by
-  simp only [slotBasisPoly, materializePoly_eq, batchEquiv_symm_apply]
-  congr 2
-  funext j
-  have hiff : (((slotIndexEquiv hm).symm j).1 = row ∧ ((slotIndexEquiv hm).symm j).2 = col) ↔
-      j = slotIndex m row col := by
-    constructor
-    · rintro ⟨hr, hc⟩
-      have h := congrArg (slotIndexEquiv hm)
-        (show (slotIndexEquiv hm).symm j = (row, col) from Prod.ext hr hc)
-      simpa only [Equiv.apply_symm_apply, slotIndexEquiv_apply] using h
-    · rintro rfl
-      have h : (slotIndexEquiv hm).symm (slotIndex m row col) = (row, col) := by
-        rw [← slotIndexEquiv_apply hm (row, col)]
-        exact (slotIndexEquiv hm).symm_apply_apply (row, col)
-      simp only [h, and_self]
-  exact if_congr hiff.symm rfl rfl
+    Negacyclic ℤ (2 ^ m) :=
+  materializePoly (centerLiftPoly ((batchEquiv hm ζ hprim).symm
+    fun r c => if r = row ∧ c = col then 1 else 0))
 
 /-- Direct `LWE → CRT-slot` packing via a single `pubFuncKeySwitch` call using
-`slotBasisPoly` images over `SlotBatching.slotIndexEquiv hm`. -/
-@[expose] def lwePackSlotsPubFuncKS {m n t q ℓ : ℕ} (hm : 1 ≤ m) (ζ : ZMod t) (b : ℕ)
-    (pksk : PubFuncKSKey n (2 ^ m) q ℓ)
+`slotBasisPoly` images over `SlotBatching.slotIndexEquiv hm`, guarded by `[Fact t.Prime]`,
+`hm : 1 ≤ m`, and `hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)`. -/
+@[expose] def lwePackSlotsPubFuncKS {m n t q ℓ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b : ℕ) (pksk : PubFuncKSKey n (2 ^ m) q ℓ)
     (cts : Fin 2 → Fin (2 ^ m / 2) → LWECiphertext n q) : Ciphertext (2 ^ m) q :=
   pubFuncKeySwitch b pksk
     (fun idx =>
@@ -433,19 +412,19 @@ private theorem slotBasisPoly_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ :
       cts rc.1 rc.2)
     (fun idx =>
       let rc := (slotIndexEquiv hm).symm idx
-      castPoly (slotBasisPoly ζ rc.1 rc.2))
+      castPoly (slotBasisPoly hm ζ hprim rc.1 rc.2))
 
 private theorem castPoly_sum_slotBasisPoly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) :
     castPoly (q := t)
         (∑ idx : Fin (2 ^ m),
           let rc := (slotIndexEquiv hm).symm idx
-          ((u rc.1 rc.2).val : ℤ) • slotBasisPoly ζ rc.1 rc.2) =
+          ((u rc.1 rc.2).val : ℤ) • slotBasisPoly hm ζ hprim rc.1 rc.2) =
       (batchEquiv hm ζ hprim).symm u := by
   apply (batchEquiv hm ζ hprim).injective
   rw [RingEquiv.apply_symm_apply]
   funext r c
-  simp only [map_sum, Finset.sum_apply, slotBasisPoly_eq hm ζ hprim, map_zsmul,
+  simp only [map_sum, Finset.sum_apply, slotBasisPoly, materializePoly_eq, map_zsmul,
     castPoly_centerLiftPoly, Pi.smul_apply, RingEquiv.apply_symm_apply]
   rw [Finset.sum_eq_single (slotIndexEquiv hm (r, c))]
   · rw [show (slotIndexEquiv hm).symm (slotIndexEquiv hm (r, c)) = (r, c) from
@@ -482,7 +461,7 @@ theorem bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS {m n t q ℓ B_ks B_in : �
     (he_in : ∀ row col, |e_in row col| ≤ B_in)
     (hdec : 2 * (t * (2 ^ m * (t / 2) * B_in + n * ℓ * 2 ^ m * (2 ^ b - 1) * B_ks)) < q) :
     batchEquiv hm ζ hprim
-        (BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ b pksk cts)) = u := by
+        (BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ hprim b pksk cts)) = u := by
   have hq_pos : 0 < q := Nat.zero_lt_of_lt hdec
   obtain ⟨e_ks, hph, hbd_ks⟩ := pubFuncKeySwitch_phase_and_noise_le b (fun _ _ => hq_pos)
     (fun hn _ => hq_decomp hn) S s_in pksk e (fun hn _ => hpksk hn) (fun hn _ => he hn)
@@ -491,18 +470,18 @@ theorem bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS {m n t q ℓ B_ks B_in : �
       cts rc.1 rc.2)
     (fun idx =>
       let rc := (slotIndexEquiv hm).symm idx
-      castPoly (slotBasisPoly ζ rc.1 rc.2))
+      castPoly (slotBasisPoly hm ζ hprim rc.1 rc.2))
   let m_int : Negacyclic ℤ (2 ^ m) :=
     ∑ idx : Fin (2 ^ m),
       let rc := (slotIndexEquiv hm).symm idx
-      ((u rc.1 rc.2).val : ℤ) • slotBasisPoly ζ rc.1 rc.2
+      ((u rc.1 rc.2).val : ℤ) • slotBasisPoly hm ζ hprim rc.1 rc.2
   let v_tot : Negacyclic ℤ (2 ^ m) :=
     (∑ idx : Fin (2 ^ m),
       let rc := (slotIndexEquiv hm).symm idx
-      e_in rc.1 rc.2 • slotBasisPoly ζ rc.1 rc.2) + e_ks
-  have hph_bfv : (lwePackSlotsPubFuncKS hm ζ b pksk cts).phase S =
+      e_in rc.1 rc.2 • slotBasisPoly hm ζ hprim rc.1 rc.2) + e_ks
+  have hph_bfv : (lwePackSlotsPubFuncKS hm ζ hprim b pksk cts).phase S =
       castPoly ((BFV.delta q t : ℤ) • m_int + v_tot) := by
-    rw [show (lwePackSlotsPubFuncKS hm ζ b pksk cts).phase S = _ from hph]
+    rw [show (lwePackSlotsPubFuncKS hm ζ hprim b pksk cts).phase S = _ from hph]
     simp only [m_int, v_tot, hphase_in, map_add, map_sum, Finset.smul_sum,
       ← add_assoc, ← Finset.sum_add_distrib]
     congr 1
@@ -512,17 +491,17 @@ theorem bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS {m n t q ℓ B_ks B_in : �
       Pi.smul_apply, Pi.add_apply, smul_eq_mul, Int.cast_add, Int.cast_mul, Int.coe_castRingHom]
     ring
   have hmod : q % t = 0 := Nat.mod_eq_zero_of_dvd hdvd
-  have hdec_int : BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ b pksk cts) =
+  have hdec_int : BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ hprim b pksk cts) =
       castPoly (q := t) m_int := by
     refine BFV.decrypt_correct_int S _ m_int v_tot hph_bfv fun r => ?_
     have hv_in : |(∑ idx : Fin (2 ^ m),
         let rc := (slotIndexEquiv hm).symm idx
-        e_in rc.1 rc.2 • slotBasisPoly ζ rc.1 rc.2).coeffs r| ≤
+        e_in rc.1 rc.2 • slotBasisPoly hm ζ hprim rc.1 rc.2).coeffs r| ≤
         (2 ^ m * (t / 2) * B_in : ℕ) := by
       refine (Negacyclic.abs_sum_coeffs_le Finset.univ _ r
         (B := fun _ => ((t / 2 : ℕ) : ℤ) * (B_in : ℤ)) fun idx _ => ?_).trans_eq ?_
-      · rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, mul_comm]
-        rw [slotBasisPoly_eq hm ζ hprim]
+      · rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, mul_comm,
+          slotBasisPoly, materializePoly_eq]
         exact mul_le_mul (abs_centerLiftPoly_le _ r) (he_in _ _) (abs_nonneg _)
           (Int.natCast_nonneg _)
       · simp [Nat.cast_mul, mul_assoc]
@@ -570,9 +549,11 @@ private example :
       let rc := (slotIndexEquiv (m := 2) (by decide)).symm k
       u rc.1 rc.2
     (∀ r : Fin (2 ^ 2),
-      ZMod.modulusSwitch 17 (((lwePackPubFuncKS 5 pksk ctsLin).phase S).coeffs r) = μLin r) ∧
+      ZMod.modulusSwitch 17 (((lwePackPubFuncKS le_rfl 5 pksk ctsLin).phase S).coeffs r) =
+        μLin r) ∧
     batchEquiv (m := 2) (by decide) 2 hprim
-      (BFV.decrypt 17 S (lwePackSlotsPubFuncKS (by decide) (2 : ZMod 17) 5 pksk cts)) = u := by
+      (BFV.decrypt 17 S (lwePackSlotsPubFuncKS (by decide) (2 : ZMod 17) hprim 5 pksk cts)) =
+        u := by
   let : Fact (Nat.Prime 17) := ⟨by decide⟩
   have hprim : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
     negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
@@ -646,7 +627,7 @@ private example (pksk₀ : PubFuncKSKey 0 1 0 0) (pksk₁ : PubFuncKSKey 1 1 0 0
         ∀ r : Fin 1, |e_out.coeffs r| ≤ ((1 * 0 * 1 * (2 ^ 0 - 1) * 0 : ℕ) : ℤ)) ∧
     batchEquiv (m := 1) le_rfl 2 hprim
       (BFV.decrypt 5 0
-        (lwePackSlotsPubFuncKS le_rfl (2 : ZMod 5) 0 pkskS
+        (lwePackSlotsPubFuncKS le_rfl (2 : ZMod 5) hprim 0 pkskS
           (fun _ _ => ⟨Fin.elim0, ((BFV.delta (5 * 2 ^ 4) 5 : ℤ) * 2 : ZMod (5 * 2 ^ 4))⟩))) =
       fun _ _ => (2 : ZMod 5) := by
   let : Fact (Nat.Prime 5) := ⟨by decide⟩

@@ -7,14 +7,15 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.Automorphic
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.Concrete
-import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixDiv
+import CslibFrontier.Crypto.Computational.RLWE.TFHE.PBSmanyLUTNoise
+import CslibFrontier.Crypto.Computational.RLWE.TFHE.PublicFuncKSNoise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixDivNoise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixMulNoise
 meta import CslibFrontier.Crypto.Computational.RLWE.TFHE.SignedPBS
+import CslibFrontier.Crypto.Computational.RLWE.TFHE.TreePBSNoise
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -22,8 +23,6 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Concrete Witnesses for TFHE Blind Rotation and Programmable Bootstrapping
@@ -82,6 +81,12 @@ External-module tests and multi-premise non-vacuity witnesses for
     for `tfheRadixAdd` and unit-limb `a 0` for `tfheRadixSub`, `tfheRadixLt`, `tfheRadixMul`,
     `tfheRadixMax`, `tfheSignedAdd`, `tfheSignedLt`, and `tfheRadixDivMod` (covering both
     `b_val ≠ 0` and totalized `b_val = 0`).
+11. **Parameter-guard regression witnesses (`section SoundnessGuardWitnesses`)**: exercises
+    `TreePFKSKey` divisibility (`B ∣ d`) with dead-zone-free `treeBlockPoly` / `treeLeafLUT`,
+    `treePBS_decode_correct`, and `treePBSFailureGame`; `lwePackPubFuncKS` (`p ≤ d`) and
+    `slotBasisPoly` / `lwePackSlotsPubFuncKS` (`IsPrimitiveRoot ζ (2 * 2 ^ m)` excluding
+    `t ∣ 2 ^ m`); and `pbsManyLUTLinCombDecodeErrorGame` (`[NeZero p]`) with `= 0` / `= 1`
+    active separation and `p = 1` / `w = 0` boundaries.
 -/
 
 set_option linter.privateModule false
@@ -1763,3 +1768,277 @@ example := witRadix_divMod ![1, 0] (by decide)
 example := witRadix_divMod ![0, 0] (by decide)
 
 end RadixNoiseWitnesses
+
+/-! ### 11. Parameter-Guard Regression Witnesses (`TreePBS`, `PublicFuncKS`, `PBSmanyLUTNoise`) -/
+
+section SoundnessGuardWitnesses
+
+open scoped NNReal
+
+-- TreePBS: dead-zone-free partition of unity at `B = 4 ∣ d = 8`, nonzero `treeLeafLUT` across
+-- `[0, 2 * d)`, and type-level exclusion of `B > d` (`4 ∤ 2`) and non-divisible `B < d` (`5 ∤ 8`).
+example :
+    (∀ r : Fin 8, (∑ j : Fin 4, (treeBlockPoly 4 8 64 (by decide) j).coeffs r) = 1) ∧
+    (∀ x : ZMod (2 * 8),
+      treeLeafLUT 4 8 (by decide) (fun j : Fin 4 => ((j.val + 1 : ℕ) : ZMod 64)) x ≠ 0) ∧
+    IsEmpty (TreePFKSKey 1 2 64 3 4) ∧
+    IsEmpty (TreePFKSKey 1 8 64 3 5) := by
+  refine ⟨fun r => ?_, fun x => ?_, ⟨fun k => absurd k.dvd (by decide)⟩,
+    ⟨fun k => absurd k.dvd (by decide)⟩⟩
+  · fin_cases r <;> decide
+  · fin_cases x <;> decide
+
+-- TreePBS / TreePBSNoise: external `k = 1, B = 2 ∣ d = 8` decoding and PBS count via `TreePFKSKey`,
+-- plus `k = 0, B = 1 ∣ d = 8` boundary witness for `treePBSFailureGame`.
+example (sRLWE₀ : PMF (Negacyclic (ZMod 16) 8)) :
+    let bk1 : Fin 0 → RGSWCiphertext 8 (2 ^ 16) 0 := Fin.elim0
+    let ksk1 : LWEKeySwitchKey 8 0 (2 ^ 16) 0 := ⟨fun _ => Fin.elim0⟩
+    let pfks1 : TreePFKSKey 0 8 (2 ^ 16) 0 2 := ⟨by decide, fun _ => ⟨Fin.elim0, ⟨Fin.elim0⟩⟩⟩
+    let tbl1 : (Fin 1 → Fin 2) → ZMod (2 ^ 16) := fun x =>
+      if x 0 = 0 then ((1 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16))
+      else ((3 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16))
+    let dig1 : Fin 1 → LWECiphertext 0 (2 ^ 16) := fun _ =>
+      ⟨Fin.elim0, ((6 * (2 ^ 16 / 16) : ℕ) : ZMod (2 ^ 16))⟩
+    (treePBSWithCount 0 0 0 bk1 ksk1 pfks1 dig1 tbl1).2 = 1 ∧
+    ZMod.modulusSwitch 4
+      ((treePBS 0 0 0 bk1 ksk1 pfks1 dig1 tbl1).phase (binarySecret (2 ^ 16) Fin.elim0)) =
+        (3 : ZMod 4) ∧
+    (treePBSFailureGame (n := 0) (d := 8) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 1) (k := 0)
+      (p := 4) (by decide) 16 0 0 0 (PMF.pure Fin.elim0) sRLWE₀ Fin.elim0
+      (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0)
+      (fun _ => PMF.pure (Fin.elim0, Fin.elim0)) Fin.elim0
+      (fun _ => ((3 * (16 / 4) : ℕ) : ZMod 16)) (3 : ZMod 4)).succProbability = 0 := by
+  intro bk1 ksk1 pfks1 tbl1 dig1
+  have hval6 : (6 : ZMod (2 * 8)).val = 6 := by decide
+  have hval3 : (3 : ZMod 4).val = 3 := by decide
+  have hflat1 : ∀ i : Fin 1, ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ 0 + (1 + (BitString.weight (Fin.elim0 : Fin 0 → Bool) : ℚ)) / 2 →
+      ((![1] : Fin 1 → Fin 2) i).val * (8 / 2) ≤ ((6 : ZMod (2 * 8)) + (δ : ZMod (2 * 8))).val ∧
+        ((6 : ZMod (2 * 8)) + (δ : ZMod (2 * 8))).val <
+          (((![1] : Fin 1 → Fin 2) i).val + 1) * (8 / 2) := by
+    intro i δ hδ
+    have hi : (![1] : Fin 1 → Fin 2) i = 1 := by
+      fin_cases i
+      rfl
+    rw [hi]
+    have hδ0 : δ = 0 := by
+      have habs : |(δ : ℚ)| ≤ 1 / 2 := by
+        simpa [show BitString.weight (Fin.elim0 : Fin 0 → Bool) = 0 by decide] using hδ
+      have ⟨hl, hr⟩ := abs_le.mp habs
+      have h1 : (-1 : ℤ) < δ := by exact_mod_cast (by linarith : (-1 : ℚ) < δ)
+      have h2 : δ < 1 := by exact_mod_cast (by linarith : (δ : ℚ) < 1)
+      omega
+    subst hδ0
+    decide
+  have hdec1 := treePBS_decode_correct (p := 4) 0 0 0 0 0 0
+    (fun _ hn => (hn rfl).elim) (fun _ h => h.elim (fun hn => (hn rfl).elim) (by omega))
+    (fun h2 => by omega) (1 : Negacyclic (ZMod (2 ^ 16)) 8) Fin.elim0 bk1 Fin.elim0 Fin.elim0
+    (fun _ i => Fin.elim0 i) (fun _ i => Fin.elim0 i) (fun _ i => Fin.elim0 i)
+    ksk1 (fun _ r => Fin.elim0 r) (fun _ h => h.elim (fun hn => (hn rfl).elim) (by omega))
+    (fun _ h => h.elim (fun hn => (hn rfl).elim) (by omega))
+    pfks1 (fun _ i => Fin.elim0 i) (fun _ r => Fin.elim0 r)
+    (fun h2 => by omega) (fun h2 => by omega) (fun h2 => by omega)
+    dig1 tbl1 ![1] (fun _ => (6 : ZMod (2 * 8))) (fun _ => (6 * (2 ^ 16 / 16) : ℕ)) (fun _ => 0)
+    (3 : ZMod 4) (fun _ => by simp [dig1, LWECiphertext.phase])
+    (fun _ => by
+      simp only [hval6]
+      norm_num) hflat1 (by simp [tbl1, hval3])
+    (by
+      simp only [treePBSNoiseBound, pbsNoiseBound]
+      norm_num)
+  have hgame0 := succProbability_treePBSFailureGame_le
+    (n := 0) (d := 8) (q := 16) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 1) (k := 0) (p := 4)
+    (by decide) 0 0 0 0 0 0 0 Fin.elim0 (PMF.pure Fin.elim0) sRLWE₀ Fin.elim0
+    (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0)
+    (fun _ => PMF.pure (Fin.elim0, Fin.elim0))
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim) (fun h => by omega)
+    Fin.elim0 (fun _ => ((3 * (16 / 4) : ℕ) : ZMod 16)) Fin.elim0 Fin.elim0 Fin.elim0 (3 : ZMod 4)
+    (fun i => i.elim0) (fun i => i.elim0) (by simp [hval3]) (by simp [treePBSNoiseBound])
+    0 Fin.elim0 0 0 (fun _ => 0)
+    (fun h => (h rfl).elim) (fun i => i.elim0) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun _ h => by omega)
+  have hcnt : (treePBSWithCount 0 0 0 bk1 ksk1 pfks1 dig1 tbl1).2 = 1 := by
+    rw [treePBSWithCount_snd]
+    decide
+  exact ⟨hcnt, hdec1, le_antisymm (by simpa using hgame0) zero_le⟩
+
+-- PublicFuncKS / PublicFuncKSNoise: full-capacity `p = d = 4` non-wrapping horizontal packing,
+-- `p = 0` game boundary, non-vanishing `slotBasisPoly` at `m = 2, t = 17, ζ = 2`, active
+-- `lwePackSlotsPubFuncKSFailureGame` at `m = 1, t = 5`, and universal exclusion of `t ∣ 2 ^ m`.
+example :
+    (∀ (m t : ℕ) [Fact t.Prime] (ζ : ZMod t), IsPrimitiveRoot ζ (2 * 2 ^ m) → ¬ (t ∣ 2 ^ m)) ∧
+    (letI : Fact (Nat.Prime 17) := ⟨by decide⟩
+      let hprim : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
+        negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
+      ∀ (row : Fin 2) (col : Fin (2 ^ 2 / 2)),
+        slotBasisPoly (m := 2) (t := 17) (by decide) 2 hprim row col ≠ 0) ∧
+    (let s_in : Fin 1 → ZMod 65 := ![3]
+      let S : Negacyclic (ZMod 65) 4 := Negacyclic.ofCoeffs ![1, 2, -1, 0]
+      let pksk : PubFuncKSKey 1 4 65 2 := pubFuncKSKeyEncrypt 4 S s_in (fun _ _ => 0) (fun _ _ => 0)
+      let μ : Fin 4 → ZMod 5 := ![1, 2, 3, 4]
+      let cts : Fin 4 → LWECiphertext 1 65 := fun k =>
+        lweEncrypt s_in ![((k.val + 1 : ℕ) : ZMod 65)]
+          ((((65 / 5 : ℕ) : ℤ) * ((μ k).val : ℤ) : ℤ) : ZMod 65)
+      (∀ r : Fin 4,
+        ZMod.modulusSwitch 5 (((lwePackPubFuncKS le_rfl 4 pksk cts).phase S).coeffs r) = μ r) ∧
+      (lwePackPubFuncKSFailureGame (n := 1) (d := 4) (q := 65) (ℓ := 2) (p := 0) (p_msg := 5)
+        (Nat.zero_le 4) 4 (PMF.pure s_in) (PMF.pure S) (PMF.pure 0) (PMF.pure 0)
+        Fin.elim0).succProbability = 0) ∧
+    (letI : Fact (Nat.Prime 5) := ⟨by decide⟩
+      let hprim : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
+        negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
+      (lwePackSlotsPubFuncKSFailureGame (m := 1) (n := 0) (t := 5) (q := 80) (ℓ := 0)
+        (by decide) (2 : ZMod 5) hprim 0 (PMF.pure Fin.elim0) (PMF.pure 1) (PMF.pure 0)
+        (PMF.pure 0) (fun r c => ((r.val + c.val + 1 : ℕ) : ZMod 5))).succProbability = 0) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro m t _ ζ hprim hdvd
+    have h2 : t = 2 := (Nat.prime_dvd_prime_iff_eq (Fact.out (p := t.Prime)) Nat.prime_two).mp
+      (Nat.Prime.dvd_of_dvd_pow (Fact.out (p := t.Prime)) hdvd)
+    subst h2
+    have hpos : 0 < 2 * 2 ^ m := Nat.mul_pos two_pos (pow_pos two_pos m)
+    have hlt : ζ.val < 2 := ZMod.val_lt ζ
+    have hζ : ζ = 0 ∨ ζ = 1 := by
+      rcases (by omega : ζ.val = 0 ∨ ζ.val = 1) with h | h
+      · exact Or.inl (ZMod.val_injective 2 h)
+      · exact Or.inr (ZMod.val_injective 2 h)
+    rcases hζ with rfl | rfl
+    · have h1 := hprim.pow_eq_one
+      rw [zero_pow hpos.ne'] at h1
+      exact zero_ne_one h1
+    · have hd := hprim.dvd_of_pow_eq_one 1 (pow_one 1)
+      have hge : 2 ≤ 2 * 2 ^ m := Nat.le_mul_of_pos_right 2 (pow_pos two_pos m)
+      exact absurd (Nat.le_of_dvd one_pos hd) (by omega)
+  · intro hprim row col h0
+    let : Fact (Nat.Prime 17) := ⟨by decide⟩
+    have h1 := congrArg (SlotBatching.batchEquiv (m := 2) (by decide) (2 : ZMod 17) hprim ∘
+        castPoly (q := 17)) h0
+    simp only [Function.comp_apply, map_zero, slotBasisPoly, materializePoly_eq,
+      castPoly_centerLiftPoly, RingEquiv.apply_symm_apply] at h1
+    have hval := congrFun (congrFun h1 row) col
+    simp at hval
+  · refine ⟨fun r => ?_, ?_⟩
+    · refine (lwePackPubFuncKS_decode_correct (ℓ := 2) (B_ks := 0) (B_in := 0) (t := 5) 4 le_rfl
+        (fun _ _ => by decide) (Negacyclic.ofCoeffs ![1, 2, -1, 0]) ![3]
+        (pubFuncKSKeyEncrypt (ℓ := 2) 4 (Negacyclic.ofCoeffs ![1, 2, -1, 0]) ![3]
+          (fun _ _ => 0) (fun _ _ => 0))
+        (fun _ _ => 0)
+        (fun _ _ => isPubFuncKSK_pubFuncKSKeyEncrypt 4 _ _ _ _)
+        (fun _ _ _ _ _ => by simp)
+        _ ![1, 2, 3, 4] (fun _ => 0)
+        (fun k => by simp [LWECiphertext.phase, lweEncrypt])
+        (fun _ => by simp) (by decide) r).trans ?_
+      simp
+    · have h0 := succProbability_lwePackPubFuncKSFailureGame_le
+        (n := 1) (d := 4) (q := 65) (ℓ := 2) (p := 0) (p_msg := 5) (B_ks := 0) (B_in := 0)
+        4 (Nat.zero_le 4) (fun h => (h rfl).elim) (PMF.pure ![3])
+        (PMF.pure (Negacyclic.ofCoeffs ![1, 2, -1, 0])) (PMF.pure 0) (PMF.pure 0) Fin.elim0
+        (fun h => (h rfl).elim) 0 0 (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+      exact le_antisymm (by simpa using h0) zero_le
+  · let : Fact (Nat.Prime 5) := ⟨by decide⟩
+    have hprim : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
+      negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
+    have h0 := succProbability_lwePackSlotsPubFuncKSFailureGame_le
+      (m := 1) (n := 0) (t := 5) (q := 80) (ℓ := 0) (B_ks := 0) (B_in := 0)
+      (by decide) (2 : ZMod 5) hprim (by decide) 0 (fun h => (h rfl).elim)
+      (PMF.pure Fin.elim0) (PMF.pure 1) (PMF.pure 0) (PMF.pure 0)
+      (fun r c => ((r.val + c.val + 1 : ℕ) : ZMod 5)) (by decide) 0 0
+      (fun h => (h rfl).elim) (by simp)
+    exact le_antisymm (by simpa using h0) zero_le
+
+-- PBSmanyLUTNoise: active `p = 4` `= 0` / `= 1` linear-combination separation at
+-- `d = 4, κ = 2, n = 0, q = 2 ^ 16` exercising the `[NeZero p]` guard externally.
+example (sRLWE₀ : PMF (Negacyclic (ZMod (2 ^ 16)) 4)) :
+    let fs : Fin 2 → ZMod (2 * (4 / 2)) → ZMod (2 ^ 16) :=
+      fun _ x => ((if x.val < 2 then (1 : ℤ) else -1) : ZMod (2 ^ 16)) *
+        ((2 ^ 16 / 4 : ℕ) : ZMod (2 ^ 16))
+    let w : Fin 2 → ℤ := ![1, 2]
+    let bk₀ : PMF ((Fin 0 → Fin 0 → Negacyclic ℤ 4) × (Fin 0 → Fin 0 → Negacyclic ℤ 4)) :=
+      PMF.pure (Fin.elim0, Fin.elim0)
+    let ksk₀ : PMF (Fin 4 → Fin 0 → ℤ) := PMF.pure fun _ => Fin.elim0
+    (pbsManyLUTLinCombDecodeErrorGame 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀
+      fs w 3 (1 : ZMod 4)).succProbability = 0 ∧
+    (pbsManyLUTLinCombDecodeErrorGame 0 0 (PMF.pure Fin.elim0) sRLWE₀
+      ((PMF.pure 0).map (· + ((2 ^ 16 / 2 : ℕ) : ℤ))) bk₀ ksk₀
+      fs w 3 (1 : ZMod 4)).succProbability = 1 := by
+  intro fs w bk₀ ksk₀
+  have hneg : ∀ r : Fin 2, IsNegacyclicLUT (4 / 2) (2 ^ 16) (fs r) := fun _ x => by
+    fin_cases x <;> decide
+  have hflat : ∀ r : Fin 2, ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ 2 * ((4 / 2 : ℕ) : ℚ) / (2 ^ 16 : ℕ) * (0 : ℕ) +
+          ((3 : ZMod (2 * (4 / 2))).val : ℚ) * (((2 ^ 16 : ℕ) % (2 * (4 / 2)) : ℕ) : ℚ) /
+            (2 ^ 16 : ℕ) + (1 + (0 : ℕ)) / 2 →
+      fs r ((3 : ZMod (2 * (4 / 2))) + (δ : ZMod (2 * (4 / 2)))) = fs r 3 := by
+    intro _ δ hδ
+    have ⟨hlo, hhi⟩ := abs_le.mp hδ
+    norm_num at hlo hhi
+    have h1 : (-1 : ℤ) < δ := by exact_mod_cast (by linarith : (-1 : ℚ) < δ)
+    have h2 : δ < 1 := by exact_mod_cast (by linarith : (δ : ℚ) < 1)
+    have h0 : δ = 0 := by omega
+    rw [h0]
+    simp
+  have h0 := succProbability_pbsManyLUTLinCombDecodeErrorGame_le
+    (d := 4) (q := 2 ^ 16) (ℓ := 0) (ℓ_ks := 0) (n := 0) (κ := 2) (p := 4)
+    0 0 0 0 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀ fs w ![-1, -1] 3 (1 : ZMod 4)
+    0 0 0 0 (fun _ _ => by decide) (fun _ _ h => (h rfl).elim) (fun _ _ h => (h rfl).elim)
+    (fun _ r _ => hneg r) (fun _ r _ => hflat r)
+    (fun _ => ⟨fun r _ => by fin_cases r <;> decide, by decide, by decide⟩)
+    (fun _ _ => by decide)
+    (fun _ _ => by
+      rw [PMF.toOuterMeasure_pure_apply]
+      simp [show BitString.weight (Fin.elim0 : Fin 0 → Bool) = 0 by decide])
+    (fun _ _ => by simp)
+    (fun _ _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ _ i => i.elim0)
+    (fun _ _ h => (h rfl).elim)
+  have h1 := succProbability_pbsManyLUTLinCombDecodeErrorGame_shift_eq_one
+    (d := 4) (q := 2 ^ 16) (ℓ := 0) (ℓ_ks := 0) (n := 0) (κ := 2) (p := 4)
+    0 0 0 0 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀
+    (by decide) (by decide) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun _ h => by
+      simp only [PMF.mem_support_pure_iff] at h
+      subst h
+      decide)
+    (fun _ h => by
+      simp only [PMF.mem_support_pure_iff] at h
+      subst h
+      simp)
+    (fun _ _ i => i.elim0) (fun h => (h rfl).elim)
+    fs w ![-1, -1] (fun r _ => hneg r) 3 (1 : ZMod 4)
+    (fun r _ => by fin_cases r <;> decide) (by decide) (by decide)
+    (fun r _ δ hδ => hflat r δ (by
+      have hqmod : ((2 ^ 16 : ℕ) % 2 : ℕ) = 0 := by decide
+      simpa [hqmod] using hδ))
+    (by decide)
+  exact ⟨le_antisymm (by simpa using h0) zero_le, h1⟩
+
+-- PBSmanyLUTNoise: `[NeZero p]` excludes `p = 0`, plus `p = 1` and `w = 0` boundary games.
+example (sRLWE₀ : PMF (Negacyclic (ZMod (2 ^ 16)) 4)) :
+    let fs : Fin 2 → ZMod (2 * (4 / 2)) → ZMod (2 ^ 16) := fun _ _ => 7
+    let bk₀ : PMF ((Fin 0 → Fin 0 → Negacyclic ℤ 4) × (Fin 0 → Fin 0 → Negacyclic ℤ 4)) :=
+      PMF.pure (Fin.elim0, Fin.elim0)
+    let ksk₀ : PMF (Fin 4 → Fin 0 → ℤ) := PMF.pure fun _ => Fin.elim0
+    IsEmpty (NeZero 0) ∧
+    (pbsManyLUTLinCombDecodeErrorGame 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀
+      fs ![1, 2] 3 (0 : ZMod 1)).succProbability = 0 ∧
+    (pbsManyLUTLinCombDecodeErrorGame 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀
+      fs 0 3 (0 : ZMod 4)).succProbability = 0 := by
+  intro fs bk₀ ksk₀
+  have hp1 := succProbability_pbsManyLUTLinCombDecodeErrorGame_le
+    (d := 4) (q := 2 ^ 16) (ℓ := 0) (ℓ_ks := 0) (n := 0) (κ := 2) (p := 1)
+    0 0 0 0 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀ fs ![1, 2] 0 3 (0 : ZMod 1)
+    0 0 0 0 (fun h => (h rfl).elim) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+  have hw0 := succProbability_pbsManyLUTLinCombDecodeErrorGame_le
+    (d := 4) (q := 2 ^ 16) (ℓ := 0) (ℓ_ks := 0) (n := 0) (κ := 2) (p := 4)
+    0 0 0 0 0 0 (PMF.pure Fin.elim0) sRLWE₀ (PMF.pure 0) bk₀ ksk₀ fs 0 0 3 (0 : ZMod 4)
+    0 0 0 0 (fun _ ⟨_, h⟩ => (h rfl).elim) (fun _ ⟨_, h⟩ => (h rfl).elim)
+    (fun _ ⟨_, h⟩ => (h rfl).elim) (fun _ _ h => (h rfl).elim) (fun _ _ h => (h rfl).elim)
+    (fun _ => ⟨fun _ h => (h rfl).elim, by simp, by simp⟩)
+    (fun _ ⟨_, h⟩ => (h rfl).elim) (fun _ ⟨_, h⟩ => (h rfl).elim)
+    (fun _ ⟨_, h⟩ => (h rfl).elim) (fun _ ⟨_, h⟩ => (h rfl).elim)
+    (fun _ ⟨_, h⟩ => (h rfl).elim)
+  exact ⟨⟨fun h => h.out rfl⟩, le_antisymm (by simpa using hp1) zero_le,
+    le_antisymm (by simpa using hw0) zero_le⟩
+
+end SoundnessGuardWitnesses

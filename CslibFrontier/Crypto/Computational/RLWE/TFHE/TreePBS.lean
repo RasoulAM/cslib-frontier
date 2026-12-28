@@ -28,16 +28,16 @@ with zero `circuitBootstrap` calls and no `Odd q` requirement (working for every
 including powers of two):
 
 1. **Disjoint-support block indicator polynomials and leaf LUTs** (`treeBlockPolyInt`,
-   `treeBlockPoly`, `treeLeafLUT`): partitions `[0, B * (d / B))` into `B` disjoint contiguous
-   blocks of width `d / B`, proves pairwise disjoint support and `IsNegacyclicLUT`, and reduces
-   block-sum rotation extraction directly to `TFHE.coeffs_zero_negacyclicMonomial_mul_testPoly`.
-2. **Encrypted `B`-way LWE packing and blind-rotation selection** (`treePackLWEs`,
-   `treeSelectLWE`, `treeSelectNoiseBound`): packs `B` scalar LWE ciphertexts into one RLWE
-   ciphertext using `B` `PrivFuncKS` keys targeting `treeBlockPoly B d j` (with
-   `materializeCiphertext` at every fold step). Pairwise disjoint block supports ensure input
-   noise `≤ B_in` contributes
-   `1 * B_in` rather than `B * B_in`; blind-rotating the packed accumulator via `blindRotateAcc` and
-   applying `sampleExtract` and `lweKeySwitch` produces purely additive selection noise.
+   `treeBlockPoly`, `treeLeafLUT`): under `B ∣ d` (and `[NeZero d]` for `treeLeafLUT`), partitions
+   `[0, d)` into `B` disjoint equal-width contiguous blocks of positive width `d / B` with zero
+   dead zone, proves `IsNegacyclicLUT`, and reduces block-sum rotation extraction directly to
+   `TFHE.coeffs_zero_negacyclicMonomial_mul_testPoly`.
+2. **Validated key bundle, encrypted `B`-way LWE packing, and blind-rotation selection**
+   (`TreePFKSKey`, `treePackLWEs`, `treeSelectLWE`, `treeSelectNoiseBound`): bundles `B ∣ d` with
+   `B` `PrivFuncKS` keys targeting `treeBlockPoly B d q dvd j`, packs `B` scalar LWE ciphertexts
+   into one RLWE ciphertext (with `materializeCiphertext` at every fold step), and blind-rotates
+   via `blindRotateAcc`. Pairwise disjoint block supports ensure input noise `≤ B_in` contributes
+   `1 * B_in` rather than `B * B_in`, producing purely additive selection noise.
 3. **Recursive `k`-digit `B`-ary `Tree-PBS`** (`treePBS`, `treePBSWithCount`, `treePBSNoiseBound`,
    `treePBS_correct`, `treePBS_decode_correct`): returns `⟨0, table Fin.elim0⟩` at `k = 0`, calls
    `pbs` with `treeLeafLUT` at `k = 1` (no `PrivFuncKS` keys needed), and folds `B` recursive
@@ -60,11 +60,12 @@ including powers of two):
   zero CMux steps), `hq_ks`, `hksk`, and `he_ksk` are guarded on `k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) →` (at
   `k = 1, n = 0`, `pbs` starts from mask `0` so `lweKeySwitch` reads zero digits), and `hq_pf`,
   `hpfks`, `hem`, and `heb` are guarded on `2 ≤ k →` (not used at `k = 0` or `k = 1`).
-  No `B ∣ d` divisibility hypothesis is required (non-power-of-two radices `B` work over `d = 2 ^ m`
-  whenever `0 < d / B`).
-  `treePBS_decode_correct` drops `hq_pos` and derives `NeZero q` from `hbudget`. Note that at
-  `k ≠ 0`, `idx` forces `0 < B`, and selector ciphertexts must carry a padded scale (e.g.
-  `⌊q / (2 * B)⌋`) keeping `m i + δ` inside block `idx i` in `[0, d)`.
+  Every block builder and `TreePFKSKey` requires `B ∣ d`, which under `[NeZero d]` implies
+  `0 < B`, `B ≤ d`, `0 < d / B`, and `B * (d / B) = d`, ruling out both over-radix collapse
+  (`B > d`) and non-divisible positive-half dead zones (`[B * (d / B), d)`).
+  `treePBS_decode_correct` drops `hq_pos` and derives `NeZero q` from `hbudget`. Note that
+  selector ciphertexts must carry a padded scale (e.g. `⌊q / (2 * B)⌋`) keeping `m i + δ` inside
+  block `idx i` in `[0, d)`.
 * Concrete witnesses verify `W1` (`k = 2, B = 2, d = 8, n = 2`, even modulus `q = 2 ^ 20`, `p = 4`,
   non-negacyclic table, nonzero `s_in`, `S`, masks, and key noise) and `W2` (`k = 0` at `q = 0`
   and `k = 1` with `n = 0`, `b_g = ℓ_br = b_ks = ℓ_ks = b_pf = ℓ_pf = 0`, `q = 2 ^ 16`).
@@ -77,8 +78,10 @@ No `CslibFrontierResults/` entry is claimed.
   `ZMod q` disjoint-support block indicator polynomials of width `d / B`.
 * `Cslib.Crypto.RLWE.TFHE.treeLeafLUT`: negacyclic lookup table mapping block `j` on `[0, d)` to
   `leaf j` and on `[d, 2 * d)` to `-leaf j`.
+* `Cslib.Crypto.RLWE.TFHE.TreePFKSKey`: `B ∣ d`-validated bundle of `B` private functional
+  key-switching keys targeting `treeBlockPoly B d q dvd j`.
 * `Cslib.Crypto.RLWE.TFHE.treePackLWEs`: materialized `B`-way LWE-to-RLWE packer via
-  `privFuncKeySwitch` targeting `treeBlockPoly B d j`.
+  `privFuncKeySwitch` over a `TreePFKSKey`.
 * `Cslib.Crypto.RLWE.TFHE.treeSelectLWE`: encrypted-accumulator blind-rotation selector returning a
   refreshed scalar LWE ciphertext.
 * `Cslib.Crypto.RLWE.TFHE.treeSelectNoiseBound`, `Cslib.Crypto.RLWE.TFHE.treePBSNoiseBound`:
@@ -92,9 +95,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.isNegacyclicLUT_treeLeafLUT`: `treeLeafLUT` satisfies `IsNegacyclicLUT`.
 * `Cslib.Crypto.RLWE.TFHE.sum_smul_treeBlockPoly_eq_testPoly`: the block-weighted sum equals
-  `testPoly (treeLeafLUT B d vals)` unconditionally (no `B ∣ d` needed).
+  `testPoly (treeLeafLUT B d hBd vals)` under `B ∣ d` and `[NeZero d]`.
 * `Cslib.Crypto.RLWE.TFHE.coeffs_zero_negacyclicMonomial_mul_treeBlockSum`: rotation by `X^{-x}`
-  for `x.val` in block `j` places `vals j` at coefficient `0`.
+  for `x.val` in block `j` places `vals j` at coefficient `0` under `B ∣ d`.
 * `Cslib.Crypto.RLWE.TFHE.treePackLWEs_phase_and_noise_le`: disjoint-support packing phase and
   `1 * B_in + B * (n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks` noise bound.
 * `Cslib.Crypto.RLWE.TFHE.treeSelectLWE_correct`: correctness and additive noise bound for
@@ -135,37 +138,49 @@ open Cslib Cslib.Crypto.RLWE Cslib.Negacyclic
 /-! ### 1. Disjoint-Support Block Indicator Polynomials and Leaf LUTs -/
 
 /-- Integer block indicator polynomial in `Negacyclic ℤ d` with coefficient `1` on
-`[j * (d / B), (j + 1) * (d / B))` and `0` elsewhere. Public so that `@[expose]` `treeBlockPoly`
-elaborates cleanly downstream. -/
-@[expose] def treeBlockPolyInt (B d : ℕ) (j : Fin B) : Negacyclic ℤ d :=
+`[j * (d / B), (j + 1) * (d / B))` and `0` elsewhere, guarded by `hBd : B ∣ d` so the `B` blocks
+partition `[0, d)` with zero dead zone. Public so that `@[expose]` `treeBlockPoly` elaborates
+cleanly downstream. -/
+@[expose] def treeBlockPolyInt (B d : ℕ) (hBd : B ∣ d) (j : Fin B) : Negacyclic ℤ d :=
   Negacyclic.ofCoeffs fun r : Fin d =>
-    if j.val * (d / B) ≤ r.val ∧ r.val < (j.val + 1) * (d / B) then 1 else 0
+    let hd := Nat.zero_lt_of_lt r.isLt
+    let hw := Nat.div_pos (Nat.le_of_dvd hd hBd) (Nat.pos_of_dvd_of_pos hBd hd)
+    let idx : Fin B :=
+      ⟨r.val / (d / B),
+        (Nat.div_lt_iff_lt_mul hw).mpr ((Nat.mul_div_cancel' hBd).symm ▸ r.isLt)⟩
+    if idx = j then 1 else 0
 
 /-- `ZMod q` block indicator polynomial in `Negacyclic (ZMod q) d` obtained by casting
-`treeBlockPolyInt B d j` modulo `q`. -/
-@[expose] def treeBlockPoly (B d q : ℕ) (j : Fin B) : Negacyclic (ZMod q) d :=
-  castPoly (treeBlockPolyInt B d j)
+`treeBlockPolyInt B d hBd j` modulo `q`. -/
+@[expose] def treeBlockPoly (B d q : ℕ) (hBd : B ∣ d) (j : Fin B) : Negacyclic (ZMod q) d :=
+  castPoly (treeBlockPolyInt B d hBd j)
 
-/-- Negacyclic lookup table `ZMod (2 * d) → ZMod q` mapping block `j` of width `d / B` on `[0, d)`
-to `leaf j` and its half-period shift on `[d, 2 * d)` to `-leaf j` (defaulting to `0` when
-`d / B = 0` or when an index falls outside `B` blocks). -/
-@[expose] def treeLeafLUT (B d : ℕ) {q : ℕ} (leaf : Fin B → ZMod q) : ZMod (2 * d) → ZMod q :=
+/-- Negacyclic lookup table `ZMod (2 * d) → ZMod q` guarded by `[NeZero d]` and `hBd : B ∣ d`,
+mapping block `j` of positive width `d / B` on `[0, d)` to `leaf j` and its half-period shift on
+`[d, 2 * d)` to `-leaf j` with no dead zone. -/
+@[expose] def treeLeafLUT (B d : ℕ) [NeZero d] (hBd : B ∣ d) {q : ℕ}
+    (leaf : Fin B → ZMod q) : ZMod (2 * d) → ZMod q :=
+  let _ : NeZero (2 * d) := ⟨Nat.mul_ne_zero two_ne_zero (NeZero.ne d)⟩
+  let hw :=
+    Nat.div_pos (Nat.le_of_dvd (NeZero.pos d) hBd) (Nat.pos_of_dvd_of_pos hBd (NeZero.pos d))
   fun x =>
-    if 0 < d / B then
-      if x.val < d then
-        if h : x.val / (d / B) < B then leaf ⟨x.val / (d / B), h⟩ else 0
-      else
-        if h : (x.val - d) / (d / B) < B then -leaf ⟨(x.val - d) / (d / B), h⟩ else 0
-    else 0
+    if hx : x.val < d then
+      leaf ⟨x.val / (d / B),
+        (Nat.div_lt_iff_lt_mul hw).mpr ((Nat.mul_div_cancel' hBd).symm ▸ hx)⟩
+    else
+      -leaf ⟨(x.val - d) / (d / B),
+        (Nat.div_lt_iff_lt_mul hw).mpr
+          ((Nat.mul_div_cancel' hBd).symm ▸
+            Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hx) (two_mul d ▸ ZMod.val_lt x))⟩
 
-/-- `treeLeafLUT` satisfies `IsNegacyclicLUT d q` for all `B`, `d`, `q`, and arbitrary `leaf`. -/
-theorem isNegacyclicLUT_treeLeafLUT {B d q : ℕ} (leaf : Fin B → ZMod q) :
-    IsNegacyclicLUT d q (treeLeafLUT B d leaf) := by
+/-- `treeLeafLUT` satisfies `IsNegacyclicLUT d q` for all `B ∣ d`, `[NeZero d]`, `q`, and
+arbitrary `leaf`. -/
+theorem isNegacyclicLUT_treeLeafLUT {B d q : ℕ} [NeZero d] (hBd : B ∣ d)
+    (leaf : Fin B → ZMod q) :
+    IsNegacyclicLUT d q (treeLeafLUT B d hBd leaf) := by
   intro x
-  rcases Nat.eq_zero_or_pos (d / B) with hw0 | hw
-  · simp [treeLeafLUT, hw0]
-  have hd : 0 < d := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hw
-  have : NeZero (2 * d) := ⟨by omega⟩
+  have hd : 0 < d := NeZero.pos d
+  have : NeZero (2 * d) := ⟨Nat.mul_ne_zero two_ne_zero (NeZero.ne d)⟩
   have hx : x.val < 2 * d := ZMod.val_lt x
   have hadd : (x + (d : ZMod (2 * d))).val = if x.val < d then x.val + d else x.val - d := by
     rw [ZMod.val_add, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : d < 2 * d)]
@@ -174,87 +189,64 @@ theorem isNegacyclicLUT_treeLeafLUT {B d q : ℕ} (leaf : Fin B → ZMod q) :
     · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
       omega
   unfold treeLeafLUT
-  simp only [hw, ↓reduceIte]
   by_cases h : x.val < d
-  · simp only [h, hadd, ↓reduceIte, show ¬ x.val + d < d by omega]
-    by_cases hc : x.val / (d / B) < B <;> simp [hc]
-  · simp only [h, hadd, ↓reduceIte, show x.val - d < d by omega]
-    by_cases hc : (x.val - d) / (d / B) < B <;> simp [hc]
+  · simp only [h, hadd, ↓reduceIte, ↓reduceDIte, show ¬ x.val + d < d by omega, Nat.add_sub_cancel]
+  · simp only [h, hadd, ↓reduceIte, ↓reduceDIte, show x.val - d < d by omega, neg_neg]
 
-private theorem block_mem_iff_div_eq {B d : ℕ} (hw : 0 < d / B) (j : Fin B) (r : ℕ) :
-    (j.val * (d / B) ≤ r ∧ r < (j.val + 1) * (d / B)) ↔ r / (d / B) = j.val := by
-  rw [Nat.div_eq_iff hw, Nat.succ_mul]
-  omega
-
-/-- Weighting `treeBlockPoly B d j` by `vals j` yields `testPoly (treeLeafLUT B d vals)`
-unconditionally (no `B ∣ d` assumption needed; indices outside `[0, B * (d / B))` vanish on both
-sides, and both sides are `0` when `d / B = 0`). -/
-theorem sum_smul_treeBlockPoly_eq_testPoly {B d q : ℕ} (vals : Fin B → ZMod q) :
-    (∑ j : Fin B, vals j • treeBlockPoly B d q j) = testPoly (treeLeafLUT B d vals) := by
+/-- Weighting `treeBlockPoly B d q hBd j` by `vals j` yields `testPoly (treeLeafLUT B d hBd vals)`
+under `[NeZero d]` and `hBd : B ∣ d`. -/
+theorem sum_smul_treeBlockPoly_eq_testPoly {B d q : ℕ} [NeZero d] (hBd : B ∣ d)
+    (vals : Fin B → ZMod q) :
+    (∑ j : Fin B, vals j • treeBlockPoly B d q hBd j) = testPoly (treeLeafLUT B d hBd vals) := by
   ext r
-  have hd : 0 < d := Nat.zero_lt_of_lt r.isLt
   have hcast_r : ((r.val : ZMod (2 * d)).val) = r.val := by
     rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by omega : r.val < 2 * d)]
   simp only [Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
     treeBlockPoly, coeffs_mapPoly, Int.coe_castRingHom, treeBlockPolyInt,
-    coeffs_testPoly, treeLeafLUT, hcast_r, r.isLt, ↓reduceIte, smul_eq_mul]
-  rcases Nat.eq_zero_or_pos (d / B) with hw0 | hw
-  · simp [hw0]
-  · simp only [hw, ↓reduceIte]
-    by_cases hdiv_lt : r.val / (d / B) < B
-    · let j₀ : Fin B := ⟨r.val / (d / B), hdiv_lt⟩
-      simp only [hdiv_lt, ↓reduceDIte]
-      rw [Finset.sum_eq_single_of_mem j₀ (Finset.mem_univ _) fun j _ hj => ?_]
-      · have hiff := (block_mem_iff_div_eq hw j₀ r.val).mpr rfl
-        rw [ite_eq_left hiff, Int.cast_one, mul_one]
-      · have hiff : ¬ (j.val * (d / B) ≤ r.val ∧ r.val < (j.val + 1) * (d / B)) := fun hmem =>
-          hj (Fin.ext ((block_mem_iff_div_eq hw j r.val).mp hmem).symm)
-        simp [hiff]
-    · simp only [hdiv_lt, ↓reduceDIte]
-      refine Finset.sum_eq_zero fun j _ => ?_
-      have hiff : ¬ (j.val * (d / B) ≤ r.val ∧ r.val < (j.val + 1) * (d / B)) := fun hmem =>
-        hdiv_lt (lt_of_eq_of_lt ((block_mem_iff_div_eq hw j r.val).mp hmem) j.isLt)
-      simp [hiff]
+    coeffs_testPoly, treeLeafLUT, hcast_r, r.isLt, ↓reduceDIte,
+    smul_eq_mul, apply_ite Int.cast, Int.cast_one, Int.cast_zero, mul_ite, mul_one, mul_zero,
+    Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
 
-/-- Rotating `∑ u, vals u • treeBlockPoly B d q u` by `X^{-x}` places `vals j` at coefficient `0`
-whenever `x.val` lies in block `j` (`j * (d / B) ≤ x.val < (j + 1) * (d / B)`, with no `B ∣ d`
-requirement). -/
-theorem coeffs_zero_negacyclicMonomial_mul_treeBlockSum {B d q : ℕ} [NeZero d]
+/-- Rotating `∑ u, vals u • treeBlockPoly B d q hBd u` by `X^{-x}` places `vals j` at coefficient
+`0` whenever `x.val` lies in block `j` (`j * (d / B) ≤ x.val < (j + 1) * (d / B)`). -/
+theorem coeffs_zero_negacyclicMonomial_mul_treeBlockSum {B d q : ℕ} [NeZero d] (hBd : B ∣ d)
     (vals : Fin B → ZMod q) (x : ZMod (2 * d)) (j : Fin B)
     (hlo : j.val * (d / B) ≤ x.val) (hhi : x.val < (j.val + 1) * (d / B)) :
     (negacyclicMonomial (2 * d - x.val) *
-      ∑ u : Fin B, vals u • treeBlockPoly B d q u).coeffs 0 = vals j := by
-  have hw : 0 < d / B := Nat.pos_of_ne_zero fun h0 => by
-    simp [h0] at hlo hhi
+      ∑ u : Fin B, vals u • treeBlockPoly B d q hBd u).coeffs 0 = vals j := by
+  have hw : 0 < d / B :=
+    Nat.div_pos (Nat.le_of_dvd (NeZero.pos d) hBd) (Nat.pos_of_dvd_of_pos hBd (NeZero.pos d))
   have hx_lt : x.val < d := lt_of_lt_of_le hhi (by
     calc (j.val + 1) * (d / B) ≤ B * (d / B) := Nat.mul_le_mul_right _ j.isLt
-      _ ≤ d := Nat.mul_div_le d B)
+      _ = d := Nat.mul_div_cancel' hBd)
+  have hhi' : x.val < j.val * (d / B) + d / B := by
+    simpa only [Nat.add_mul, one_mul] using hhi
   have hdiv : x.val / (d / B) = j.val :=
-    (block_mem_iff_div_eq hw j x.val).mp ⟨hlo, hhi⟩
+    (Nat.div_eq_iff hw).mpr ⟨hlo, by omega⟩
   rw [sum_smul_treeBlockPoly_eq_testPoly,
-    coeffs_zero_negacyclicMonomial_mul_testPoly _ (isNegacyclicLUT_treeLeafLUT vals)]
-  simp only [treeLeafLUT, hw, hx_lt, ↓reduceIte, hdiv, j.isLt, ↓reduceDIte]
+    coeffs_zero_negacyclicMonomial_mul_testPoly _ (isNegacyclicLUT_treeLeafLUT hBd vals)]
+  simp only [treeLeafLUT, hx_lt, ↓reduceDIte]
+  exact congrArg vals (Fin.ext hdiv)
 
-private theorem abs_sum_smul_treeBlockPolyInt_le {B d B_in : ℕ} (e_in : Fin B → ℤ)
+private theorem abs_sum_smul_treeBlockPolyInt_le {B d B_in : ℕ} (hBd : B ∣ d) (e_in : Fin B → ℤ)
     (he : ∀ j : Fin B, |e_in j| ≤ B_in) (r : Fin d) :
-    |(∑ j : Fin B, e_in j • treeBlockPolyInt B d j).coeffs r| ≤ (B_in : ℤ) := by
+    |(∑ j : Fin B, e_in j • treeBlockPolyInt B d hBd j).coeffs r| ≤ (B_in : ℤ) := by
   simp only [Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
-    treeBlockPolyInt, smul_eq_mul]
-  rcases Nat.eq_zero_or_pos (d / B) with hw0 | hw
-  · simp [hw0]
-  · by_cases hlt : r.val / (d / B) < B
-    · let j₀ : Fin B := ⟨r.val / (d / B), hlt⟩
-      have hmem (j : Fin B) :
-          (j.val * (d / B) ≤ r.val ∧ r.val < (j.val + 1) * (d / B)) ↔ j = j₀ :=
-        (block_mem_iff_div_eq hw j r.val).trans ⟨fun h => Fin.ext h.symm, fun h => h ▸ rfl⟩
-      rw [Finset.sum_eq_single_of_mem j₀ (Finset.mem_univ _) fun j _ hj => by
-        simp [(hmem j).not.mpr hj]]
-      simpa only [(hmem j₀).mpr rfl, and_self, ↓reduceIte, mul_one] using he j₀
-    · have hzero (j : Fin B) : ¬ (j.val * (d / B) ≤ r.val ∧ r.val < (j.val + 1) * (d / B)) :=
-        fun hmem => hlt (lt_of_eq_of_lt ((block_mem_iff_div_eq hw j r.val).mp hmem) j.isLt)
-      simp [hzero]
+    treeBlockPolyInt, smul_eq_mul, mul_ite, mul_one, mul_zero,
+    Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
+  exact he _
 
 /-! ### 2. Encrypted `B`-Way LWE Packing and Blind-Rotation Selection -/
+
+/-- Validated bundle of `B` private functional key-switching keys for `Tree-PBS` over
+`Negacyclic (ZMod q) d`, witnessing `B ∣ d` so the `B` block indicator polynomials
+`treeBlockPoly B d q dvd j` partition `[0, d)` into `B` equal-width blocks with zero dead zone. -/
+@[ext]
+structure TreePFKSKey (n d q ℓ_pf B : ℕ) where
+  /-- Divisibility witness ensuring `B` equal-width blocks partition `[0, d)`. -/
+  dvd : B ∣ d
+  /-- Private functional key-switching keys targeting `treeBlockPoly B d q dvd j`. -/
+  keys : Fin B → PrivFuncKSKey n d q ℓ_pf
 
 /-- Worst-case `ℓ_∞` noise bound for `treeSelectLWE`:
 `B_in + B * (n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks + pbsNoiseBound ...`. -/
@@ -263,22 +255,22 @@ private theorem abs_sum_smul_treeBlockPolyInt_le {B d B_in : ℕ} (e_in : Fin B 
   B_in + B * ((n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks) +
     pbsNoiseBound n d b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
 
-/-- Computable `B`-way LWE-to-RLWE packer: switches each `cts j` under `pfks j` and accumulates
-with `materializeCiphertext` at every fold step. -/
+/-- Computable `B`-way LWE-to-RLWE packer: switches each `cts j` under `pfks.keys j` and
+accumulates with `materializeCiphertext` at every fold step. -/
 @[expose] def treePackLWEs {n d q ℓ_pf B : ℕ} (b_pf : ℕ)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf) (cts : Fin B → LWECiphertext n q) :
+    (pfks : TreePFKSKey n d q ℓ_pf B) (cts : Fin B → LWECiphertext n q) :
     Ciphertext d q :=
   Fin.foldl B
     (fun acc j => materializeCiphertext (acc + materializeCiphertext (privFuncKeySwitch b_pf
-      (pfks j) (cts j))))
+      (pfks.keys j) (cts j))))
     ⟨0, 0⟩
 
-/-- Computable encrypted-accumulator blind-rotation selector: packs `cts` via `treePackLWEs`,
-blind-rotates the encrypted accumulator by `lweModSwitch (2 * d) ct_sel`, sample-extracts, and
-key-switches back to `s_in`. -/
+/-- Computable encrypted-accumulator blind-rotation selector: packs `cts` via `treePackLWEs` under
+a `B ∣ d`-validated `TreePFKSKey`, blind-rotates the encrypted accumulator by
+`lweModSwitch (2 * d) ct_sel`, sample-extracts, and key-switches back to `s_in`. -/
 @[expose] def treeSelectLWE {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ_br)
-    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : TreePFKSKey n d q ℓ_pf B)
     (cts : Fin B → LWECiphertext n q) (ct_sel : LWECiphertext n q) : LWECiphertext n q :=
   let ct_pack := materializeCiphertext (treePackLWEs b_pf pfks cts)
   let ct_ms := lweModSwitch (2 * d) ct_sel
@@ -286,16 +278,16 @@ key-switches back to `s_in`. -/
   materializeLWECt (lweKeySwitch b_ks ksk (sampleExtract acc))
 
 private theorem treePackLWEs_phase_eq {n d q ℓ_pf B : ℕ} (b_pf : ℕ)
-    (S : Negacyclic (ZMod q) d) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (S : Negacyclic (ZMod q) d) (pfks : TreePFKSKey n d q ℓ_pf B)
     (cts : Fin B → LWECiphertext n q) :
     (treePackLWEs b_pf pfks cts).phase S =
-      ∑ j : Fin B, (privFuncKeySwitch b_pf (pfks j) (cts j)).phase S := by
+      ∑ j : Fin B, (privFuncKeySwitch b_pf (pfks.keys j) (cts j)).phase S := by
   have hfold (m : ℕ) (hm : m ≤ B) :
       (Fin.foldl m (fun acc (j : Fin m) =>
         materializeCiphertext (acc + materializeCiphertext
-          (privFuncKeySwitch b_pf (pfks ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)
+          (privFuncKeySwitch b_pf (pfks.keys ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)
             (cts ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)))) ⟨0, 0⟩).phase S =
-      ∑ j : Fin m, (privFuncKeySwitch b_pf (pfks ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)
+      ∑ j : Fin m, (privFuncKeySwitch b_pf (pfks.keys ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)
         (cts ⟨j.val, lt_of_lt_of_le j.isLt hm⟩)).phase S := by
     induction m with
     | zero => simp [Fin.foldl_zero, Ciphertext.phase]
@@ -306,17 +298,17 @@ private theorem treePackLWEs_phase_eq {n d q ℓ_pf B : ℕ} (b_pf : ℕ)
   simpa [treePackLWEs] using hfold B le_rfl
 
 /-- **Disjoint-support packing phase and noise bound (`treePackLWEs_phase_and_noise_le`)**:
-because `treeBlockPolyInt B d j` have pairwise disjoint supports, input noise `≤ B_in` contributes
-`1 * B_in` rather than `B * B_in`, giving total error at most
+because `treeBlockPolyInt B d pfks.dvd j` have pairwise disjoint supports, input noise `≤ B_in`
+contributes `1 * B_in` rather than `B * B_in`, giving total error at most
 `B_in + B * (n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks`. -/
 theorem treePackLWEs_phase_and_noise_le {n d q ℓ_pf B : ℕ}
     (b_pf B_pfks B_in : ℕ) (hq_pos : B ≠ 0 → 0 < q) (hq_pf : B ≠ 0 → q ≤ 2 ^ (ℓ_pf * b_pf))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod q)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
     (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d)
     (hpfks : ∀ j : Fin B,
-      IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q j) (pfks j) (e_m j) (e_b j))
+      IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q pfks.dvd j) (pfks.keys j) (e_m j) (e_b j))
     (hem : ∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks)
     (heb : ∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)
     (cts : Fin B → LWECiphertext n q) (vals : Fin B → ZMod q) (e_in : Fin B → ℤ)
@@ -324,7 +316,7 @@ theorem treePackLWEs_phase_and_noise_le {n d q ℓ_pf B : ℕ}
     (hein : ∀ j : Fin B, |e_in j| ≤ B_in) :
     ∃ e_pack : Negacyclic ℤ d,
       (treePackLWEs b_pf pfks cts).phase S =
-        (∑ j : Fin B, vals j • treeBlockPoly B d q j) + castPoly e_pack ∧
+        (∑ j : Fin B, vals j • treeBlockPoly B d q pfks.dvd j) + castPoly e_pack ∧
       ∀ r : Fin d,
         |e_pack.coeffs r| ≤
           ((B_in + B * ((n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks) : ℕ) : ℤ) := by
@@ -332,10 +324,11 @@ theorem treePackLWEs_phase_and_noise_le {n d q ℓ_pf B : ℕ}
   · exact ⟨0, by simp [treePackLWEs, Ciphertext.phase], fun _ => by simp⟩
   have : NeZero q := ⟨(hq_pos hB.ne').ne'⟩
   let e_pf : Negacyclic ℤ d := ∑ j : Fin B, privFuncKSNoise b_pf (cts j) (e_m j) (e_b j)
-  let e_msg : Negacyclic ℤ d := ∑ j : Fin B, e_in j • treeBlockPolyInt B d j
+  let e_msg : Negacyclic ℤ d := ∑ j : Fin B, e_in j • treeBlockPolyInt B d pfks.dvd j
   refine ⟨e_msg + e_pf, ?_, ?_⟩
   · have hcast_smul (e : ℤ) (j : Fin B) :
-        (e : ZMod q) • treeBlockPoly B d q j = castPoly (e • treeBlockPolyInt B d j) := by
+        (e : ZMod q) • treeBlockPoly B d q pfks.dvd j =
+          castPoly (e • treeBlockPolyInt B d pfks.dvd j) := by
       ext r
       simp only [Negacyclic.coeffs_smul, Pi.smul_apply, treeBlockPoly, coeffs_mapPoly,
         Int.coe_castRingHom, smul_eq_mul, Int.cast_mul]
@@ -343,7 +336,7 @@ theorem treePackLWEs_phase_and_noise_le {n d q ℓ_pf B : ℕ}
     simp_rw [phase_privFuncKeySwitch b_pf (hq_pf hB.ne') S s_in _ _ _ _ (hpfks _), hcts, add_smul,
       hcast_smul, Finset.sum_add_distrib, ← map_sum, e_msg, e_pf, map_add, add_assoc]
   · intro r
-    have hmsg := abs_sum_smul_treeBlockPolyInt_le e_in hein r
+    have hmsg := abs_sum_smul_treeBlockPolyInt_le pfks.dvd e_in hein r
     have hpf : |e_pf.coeffs r| ≤ (B * ((n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks) : ℕ) := by
       calc |e_pf.coeffs r|
           ≤ ∑ j : Fin B, |(privFuncKSNoise b_pf (cts j) (e_m j) (e_b j)).coeffs r| := by
@@ -474,11 +467,12 @@ theorem treeSelectLWE_correct {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d] [N
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
     (hksk : IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
     (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
     (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d)
     (hpfks : ∀ j : Fin B,
-      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q j) (pfks j) (e_m j) (e_b j))
+      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q pfks.dvd j) (pfks.keys j)
+        (e_m j) (e_b j))
     (hem : ∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks)
     (heb : ∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)
     (cts : Fin B → LWECiphertext n q) (vals : Fin B → ZMod q) (e_in : Fin B → ℤ)
@@ -495,17 +489,16 @@ theorem treeSelectLWE_correct {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d] [N
         vals idx + (e_out : ZMod q) ∧
       |e_out| ≤ (treeSelectNoiseBound n d B b_pf ℓ_pf B_pfks b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
         B_in : ℕ) := by
-  have hB : 0 < B := Nat.zero_lt_of_lt idx.isLt
   obtain ⟨e_pack, hpack_ph, hpack_bd⟩ := treePackLWEs_phase_and_noise_le b_pf B_pfks B_in
     (fun _ => NeZero.pos q) (fun _ => hq_pf) S
     (binarySecret q s_in) pfks e_m e_b hpfks hem heb cts vals e_in hcts hein
   obtain ⟨e_out, hph, hbd⟩ := blindRotateAcc_select_correct b_g b_ks B_rgsw B_lweks
     (B_in + B * ((n + 1) * ℓ_pf * (2 ^ b_pf - 1) * B_pfks)) hq_g S s_in bk e₀ e₁ hbk he₀
     he₁ ksk e_ksk (treePackLWEs b_pf pfks cts)
-    (∑ j : Fin B, vals j • treeBlockPoly B d q j) e_pack (fun _ => hq_ks) (fun _ => hksk)
+    (∑ j : Fin B, vals j • treeBlockPoly B d q pfks.dvd j) e_pack (fun _ => hq_ks) (fun _ => hksk)
     (fun _ => he_ksk) hpack_ph hpack_bd ct_sel m μ_q tol
     (vals idx) hsel htol fun δ hδ =>
-      coeffs_zero_negacyclicMonomial_mul_treeBlockSum vals (m + (δ : ZMod (2 * d))) idx
+      coeffs_zero_negacyclicMonomial_mul_treeBlockSum pfks.dvd vals (m + (δ : ZMod (2 * d))) idx
         (hflat δ hδ).1 (hflat δ hδ).2
   refine ⟨e_out, ?_, ?_⟩
   · simpa only [treeSelectLWE, materializeLWECt_eq, materializeCiphertext_eq] using hph
@@ -530,14 +523,14 @@ private def treePBSGo {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Vector (LWECiphertext n q) kTot)
     (table : (Fin kTot → Fin B) → ZMod q) :
     ∀ (depth rem : ℕ), depth + rem = kTot → Vector (Fin B) depth → LWECiphertext n q
   | _, 0, h, pref => ⟨0, table fun i => pref[i.val]'(by omega)⟩
   | depth, 1, h, pref =>
       materializeLWECt (pbs b_g b_ks bk ksk
-        (treeLeafLUT B d fun j =>
+        (treeLeafLUT B d pfks.dvd fun j =>
           let full := pref.push j
           table fun i => full[i.val]'(by omega))
         (digits[depth]'(by omega)))
@@ -551,14 +544,14 @@ private def treePBSWithCountGo {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Vector (LWECiphertext n q) kTot)
     (table : (Fin kTot → Fin B) → ZMod q) :
     ∀ (depth rem : ℕ), depth + rem = kTot → Vector (Fin B) depth → LWECiphertext n q × ℕ
   | _, 0, h, pref => (⟨0, table fun i => pref[i.val]'(by omega)⟩, 0)
   | depth, 1, h, pref =>
       (materializeLWECt (pbs b_g b_ks bk ksk
-        (treeLeafLUT B d fun j =>
+        (treeLeafLUT B d pfks.dvd fun j =>
           let full := pref.push j
           table fun i => full[i.val]'(by omega))
         (digits[depth]'(by omega))), 1)
@@ -571,17 +564,19 @@ private def treePBSWithCountGo {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero
         1 + ∑ j : Fin B, (subs[j.val]'j.isLt).2)
 
 /-- Computable recursive `k`-digit `B`-ary `Tree-PBS` evaluator for an arbitrary lookup table
-`table : (Fin k → Fin B) → ZMod q` with no negacyclicity restriction and no `Odd q` requirement.
-Replaced at runtime by `treePBSImpl` via `@[csimp]` `treePBS_eq_treePBSImpl`. -/
+`table : (Fin k → Fin B) → ZMod q` with no negacyclicity restriction and no `Odd q` requirement,
+guarded by `pfks : TreePFKSKey n d q ℓ_pf B` (`B ∣ d`). Replaced at runtime by `treePBSImpl` via
+`@[csimp]` `treePBS_eq_treePBSImpl`. -/
 @[expose] def treePBS {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf) :
+    (pfks : TreePFKSKey n d q ℓ_pf B) :
     ∀ {k : ℕ}, (Fin k → LWECiphertext n q) → ((Fin k → Fin B) → ZMod q) → LWECiphertext n q
   | 0, _, table => ⟨0, table Fin.elim0⟩
   | 1, digits, table =>
-      materializeLWECt (pbs b_g b_ks bk ksk (treeLeafLUT B d (fun j => table ![j])) (digits 0))
+      materializeLWECt
+        (pbs b_g b_ks bk ksk (treeLeafLUT B d pfks.dvd (fun j => table ![j])) (digits 0))
   | _ + 2, digits, table =>
       let cts : Fin B → LWECiphertext n q := fun j =>
         treePBS b_g b_ks b_pf bk ksk pfks (Fin.tail digits) (fun rest => table (Fin.cons j rest))
@@ -594,11 +589,12 @@ blind-rotation / PBS invocations performed. Replaced at runtime by `treePBSWithC
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf) :
+    (pfks : TreePFKSKey n d q ℓ_pf B) :
     ∀ {k : ℕ}, (Fin k → LWECiphertext n q) → ((Fin k → Fin B) → ZMod q) → LWECiphertext n q × ℕ
   | 0, _, table => (⟨0, table Fin.elim0⟩, 0)
   | 1, digits, table =>
-      (materializeLWECt (pbs b_g b_ks bk ksk (treeLeafLUT B d (fun j => table ![j])) (digits 0)), 1)
+      (materializeLWECt
+        (pbs b_g b_ks bk ksk (treeLeafLUT B d pfks.dvd (fun j => table ![j])) (digits 0)), 1)
   | _ + 2, digits, table =>
       let subs := Vector.ofFn fun j : Fin B =>
         treePBSWithCount b_g b_ks b_pf bk ksk pfks (Fin.tail digits)
@@ -613,7 +609,7 @@ def treePBSImpl {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     {k : ℕ} (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q) :
     LWECiphertext n q :=
   match k, digits, table with
@@ -626,7 +622,7 @@ def treePBSWithCountImpl {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ_br)
     (ksk : LWEKeySwitchKey d n q ℓ_ks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     {k : ℕ} (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q) :
     LWECiphertext n q × ℕ :=
   match k, digits, table with
@@ -637,7 +633,7 @@ def treePBSWithCountImpl {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
 
 private theorem treePBSGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ_br)
-    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Fin kTot → LWECiphertext n q) (table : (Fin kTot → Fin B) → ZMod q) :
     ∀ (rem depth : ℕ) (h : depth + rem = kTot) (pref : Vector (Fin B) depth),
       treePBSGo b_g b_ks b_pf bk ksk pfks (Vector.ofFn digits) table depth rem h pref =
@@ -657,8 +653,9 @@ private theorem treePBSGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero d
       | zero =>
           intro depth h pref
           simp only [treePBSGo, treePBS, Vector.getElem_ofFn, Fin.val_zero, Nat.add_zero]
-          refine congrArg (fun f => materializeLWECt (pbs b_g b_ks bk ksk (treeLeafLUT B d f)
-            (digits ⟨depth, by omega⟩))) (funext fun j => congrArg table (funext fun i => ?_))
+          refine congrArg (fun f => materializeLWECt (pbs b_g b_ks bk ksk
+            (treeLeafLUT B d pfks.dvd f) (digits ⟨depth, by omega⟩)))
+            (funext fun j => congrArg table (funext fun i => ?_))
           rw [Vector.getElem_push]
           split_ifs with hlt
           · rfl
@@ -687,7 +684,7 @@ private theorem treePBSGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero d
 
 private theorem treePBSWithCountGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ_br)
-    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Fin kTot → LWECiphertext n q) (table : (Fin kTot → Fin B) → ZMod q) :
     ∀ (rem depth : ℕ) (h : depth + rem = kTot) (pref : Vector (Fin B) depth),
       treePBSWithCountGo b_g b_ks b_pf bk ksk pfks (Vector.ofFn digits) table depth rem h pref =
@@ -709,8 +706,9 @@ private theorem treePBSWithCountGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} 
           refine Prod.ext ?_ rfl
           simp only [treePBSWithCountGo, treePBSWithCount, Vector.getElem_ofFn, Fin.val_zero,
             Nat.add_zero]
-          refine congrArg (fun f => materializeLWECt (pbs b_g b_ks bk ksk (treeLeafLUT B d f)
-            (digits ⟨depth, by omega⟩))) (funext fun j => congrArg table (funext fun i => ?_))
+          refine congrArg (fun f => materializeLWECt (pbs b_g b_ks bk ksk
+            (treeLeafLUT B d pfks.dvd f) (digits ⟨depth, by omega⟩)))
+            (funext fun j => congrArg table (funext fun i => ?_))
           rw [Vector.getElem_push]
           split_ifs with hlt
           · rfl
@@ -767,7 +765,7 @@ private theorem treePBSWithCountGo_eq {n d q ℓ_br ℓ_ks ℓ_pf B kTot : ℕ} 
 /-- The ciphertext returned by `treePBSWithCount` equals `treePBS`. -/
 theorem treePBSWithCount_fst {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ_br)
-    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q) :
     (treePBSWithCount b_g b_ks b_pf bk ksk pfks digits table).1 =
       treePBS b_g b_ks b_pf bk ksk pfks digits table := by
@@ -782,7 +780,7 @@ theorem treePBSWithCount_fst {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
 /-- `treePBSWithCount` executes exactly `∑ i : Fin k, B ^ i.val` blind-rotation / PBS calls. -/
 theorem treePBSWithCount_snd {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
     (b_g b_ks b_pf : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ_br)
-    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (ksk : LWEKeySwitchKey d n q ℓ_ks) (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q) :
     (treePBSWithCount b_g b_ks b_pf bk ksk pfks digits table).2 = ∑ i : Fin k, B ^ i.val := by
   induction k with
@@ -809,7 +807,7 @@ private theorem treePBS_correct_one {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
     (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
     (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (digits : Fin 1 → LWECiphertext n q) (table : (Fin 1 → Fin B) → ZMod q)
     (idx : Fin 1 → Fin B) (m : Fin 1 → ZMod (2 * d)) (μ_q : Fin 1 → ℤ) (tol : Fin 1 → ℚ)
     (hct : ∀ i : Fin 1, (digits i).phase (binarySecret q s_in) = (μ_q i : ZMod q))
@@ -828,20 +826,20 @@ private theorem treePBS_correct_one {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero
       fin_cases i
       rfl)
   obtain ⟨e_out, hph, hbd⟩ := blindRotateAcc_select_correct b_g b_ks B_rgsw B_lweks 0 hq_g S
-    s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk ⟨0, testPoly (treeLeafLUT B d leaf)⟩
-    (testPoly (treeLeafLUT B d leaf)) 0
+    s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk ⟨0, testPoly (treeLeafLUT B d pfks.dvd leaf)⟩
+    (testPoly (treeLeafLUT B d pfks.dvd leaf)) 0
     (fun h => hq_ks (h.resolve_right (by simp)))
     (fun h => hksk (h.resolve_right (by simp)))
     (fun h => he_ksk (h.resolve_right (by simp)))
     (by simp [Ciphertext.phase]) (fun _ => by simp)
     (digits 0) (m 0) (μ_q 0) (tol 0) (table idx) (hct 0) (htol 0) fun δ hδ => by
-      rw [← sum_smul_treeBlockPoly_eq_testPoly leaf, ← hidx]
-      exact coeffs_zero_negacyclicMonomial_mul_treeBlockSum leaf
+      rw [← sum_smul_treeBlockPoly_eq_testPoly pfks.dvd leaf, ← hidx]
+      exact coeffs_zero_negacyclicMonomial_mul_treeBlockSum pfks.dvd leaf
         (m 0 + (δ : ZMod (2 * d))) (idx 0) (hflat 0 δ hδ).1 (hflat 0 δ hδ).2
   have hbr_eq : blindRotate b_g bk (lweModSwitch (2 * d) (digits 0)).mask
-      (lweModSwitch (2 * d) (digits 0)).body (testPoly (treeLeafLUT B d leaf)) =
+      (lweModSwitch (2 * d) (digits 0)).body (testPoly (treeLeafLUT B d pfks.dvd leaf)) =
       blindRotateAcc b_g bk (lweModSwitch (2 * d) (digits 0)).mask
-        (lweModSwitch (2 * d) (digits 0)).body ⟨0, testPoly (treeLeafLUT B d leaf)⟩ := by
+        (lweModSwitch (2 * d) (digits 0)).body ⟨0, testPoly (treeLeafLUT B d pfks.dvd leaf)⟩ := by
     rw [blindRotate_eq, blindRotateAcc_eq, Ciphertext.mulConst]
     simp
   exact ⟨e_out, by simpa only [treePBS, materializeLWECt_eq, pbs_eq, hbr_eq, leaf] using hph,
@@ -850,9 +848,9 @@ private theorem treePBS_correct_one {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero
 /-- **End-to-end `Tree-PBS` phase and noise theorem (`treePBS_correct`)**: evaluates any
 arbitrary table `table : (Fin k → Fin B) → ZMod q` on `k` radix-`B` LWE ciphertexts with purely
 additive noise `≤ treePBSNoiseBound`, working for every `q > 0` (including even / power-of-two `q`)
-and arbitrary radix `B` (no `B ∣ d` requirement). All key and modulus premises are guarded on
-`k ≠ 0 →` (`hq_g` on `k ≠ 0 → n ≠ 0 →`, `hq_ks`/`hksk`/`he_ksk` on `k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) →`,
-and `PrivFuncKS` premises on `2 ≤ k →`). -/
+and every radix `B ∣ d` witnessed by `pfks : TreePFKSKey`. All key and modulus premises are
+guarded on `k ≠ 0 →` (`hq_g` on `k ≠ 0 → n ≠ 0 →`, `hq_ks`/`hksk`/`he_ksk` on
+`k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) →`, and `PrivFuncKS` premises on `2 ≤ k →`). -/
 theorem treePBS_correct {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks : ℕ)
     (hq_pos : k ≠ 0 → 0 < q)
@@ -868,11 +866,12 @@ theorem treePBS_correct {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
     (hksk : k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) →
       IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
     (he_ksk : k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) → ∀ j r, |e_ksk j r| ≤ B_lweks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
     (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d)
     (hpfks : 2 ≤ k → ∀ j : Fin B,
-      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q j) (pfks j) (e_m j) (e_b j))
+      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q pfks.dvd j) (pfks.keys j)
+        (e_m j) (e_b j))
     (hem : 2 ≤ k → ∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks)
     (heb : 2 ≤ k → ∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)
     (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q)
@@ -952,11 +951,12 @@ theorem treePBS_decode_correct {n d q ℓ_br ℓ_ks ℓ_pf B k p : ℕ} [NeZero 
     (hksk : k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) →
       IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
     (he_ksk : k ≠ 0 → (n ≠ 0 ∨ 2 ≤ k) → ∀ j r, |e_ksk j r| ≤ B_lweks)
-    (pfks : Fin B → PrivFuncKSKey n d q ℓ_pf)
+    (pfks : TreePFKSKey n d q ℓ_pf B)
     (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
     (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d)
     (hpfks : 2 ≤ k → ∀ j : Fin B,
-      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q j) (pfks j) (e_m j) (e_b j))
+      IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q pfks.dvd j) (pfks.keys j)
+        (e_m j) (e_b j))
     (hem : 2 ≤ k → ∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks)
     (heb : 2 ≤ k → ∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)
     (digits : Fin k → LWECiphertext n q) (table : (Fin k → Fin B) → ZMod q)
@@ -999,11 +999,14 @@ private def wit1Ksk : LWEKeySwitchKey 8 2 wit1Q 10 :=
   ⟨fun j r => ⟨![1, 1], ![1, 1] ⬝ᵥ binarySecret wit1Q wit1SIn +
     (2 ^ (r.val * 2) : ZMod wit1Q) * wit1S.coeffs j + 1⟩⟩
 
-private def wit1Pfks : Fin 2 → PrivFuncKSKey 2 8 wit1Q 10 := fun j =>
-  { maskKeys := fun i =>
-      kskEncrypt 2 wit1S (binarySecret wit1Q wit1SIn i • treeBlockPoly 2 8 wit1Q j)
-        (fun _ => 1) (fun _ => wit1E)
-    bodyKey := kskEncrypt 2 wit1S (treeBlockPoly 2 8 wit1Q j) (fun _ => 1) (fun _ => wit1E) }
+private def wit1Pfks : TreePFKSKey 2 8 wit1Q 10 2 :=
+  ⟨by decide, fun j =>
+    { maskKeys := fun i =>
+        kskEncrypt 2 wit1S
+          (binarySecret wit1Q wit1SIn i • treeBlockPoly 2 8 wit1Q (by decide) j)
+          (fun _ => 1) (fun _ => wit1E)
+      bodyKey := kskEncrypt 2 wit1S (treeBlockPoly 2 8 wit1Q (by decide) j)
+        (fun _ => 1) (fun _ => wit1E) }⟩
 
 private def wit1Table : (Fin 2 → Fin 2) → ZMod wit1Q := fun x =>
   if x 0 = 0 ∧ x 1 = 0 then ((1 * (wit1Q / 4) : ℕ) : ZMod wit1Q)
@@ -1065,7 +1068,8 @@ private example :
       simp only [wit1Ksk, LWECiphertext.phase]
       ring
   have hpfks : ∀ j : Fin 2, IsPrivFuncKSK 2 wit1S (binarySecret wit1Q wit1SIn)
-      (treeBlockPoly 2 8 wit1Q j) (wit1Pfks j) (fun _ _ => wit1E) (fun _ => wit1E) := fun j =>
+      (treeBlockPoly 2 8 wit1Q wit1Pfks.dvd j) (wit1Pfks.keys j) (fun _ _ => wit1E)
+      (fun _ => wit1E) := fun j =>
     ⟨fun i => isKSK_kskEncrypt 2 wit1S _ _ _, isKSK_kskEncrypt 2 wit1S _ _ _⟩
   have hct : ∀ i : Fin 2,
       wit1Digit.phase (binarySecret wit1Q wit1SIn) =
@@ -1119,11 +1123,10 @@ private example :
     let ct0 : LWECiphertext 0 0 := ⟨Fin.elim0, 7⟩
     let bk0 : Fin 0 → RGSWCiphertext 8 0 0 := Fin.elim0
     let ksk0 : LWEKeySwitchKey 8 0 0 0 := ⟨fun _ => Fin.elim0⟩
-    let pfks0 : Fin 0 → PrivFuncKSKey 0 8 0 0 := Fin.elim0
+    let pfks0 : TreePFKSKey 0 8 0 0 1 := ⟨by decide, fun _ => ⟨Fin.elim0, ⟨Fin.elim0⟩⟩⟩
     let bk1 : Fin 0 → RGSWCiphertext 8 (2 ^ 16) 0 := Fin.elim0
     let ksk1 : LWEKeySwitchKey 8 0 (2 ^ 16) 0 := ⟨fun _ => Fin.elim0⟩
-    let pfks1 : Fin 2 → PrivFuncKSKey 0 8 (2 ^ 16) 0 := fun _ =>
-      ⟨Fin.elim0, ⟨Fin.elim0⟩⟩
+    let pfks1 : TreePFKSKey 0 8 (2 ^ 16) 0 2 := ⟨by decide, fun _ => ⟨Fin.elim0, ⟨Fin.elim0⟩⟩⟩
     let tbl1 : (Fin 1 → Fin 2) → ZMod (2 ^ 16) := fun x =>
       if x 0 = 0 then ((1 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16))
       else ((3 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16))
