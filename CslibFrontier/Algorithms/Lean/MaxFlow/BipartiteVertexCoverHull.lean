@@ -11,23 +11,32 @@ public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
+public import Mathlib.Order.UpperLower.Closure
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Tactic.Linarith
 
 /-!
 # The bipartite vertex cover polytope
 
-This independent formulation concerns the unit-box polytope. The unbounded cover dominant
-allows coordinates above one. Complementing the right coordinates turns each edge constraint
-into a comparison. Peeling off the smallest positive level preserves these comparisons.
+Complementing the right coordinates of the unit-box polytope turns each edge constraint into
+a comparison. Peeling off the smallest positive level preserves these comparisons.
+Clamping at one relates the unbounded cover dominant to the unit-box polytope. The weighted
+optimum over the dominant is attained by a cover indicator exactly for nonnegative prices.
+These are independent formulations.
 
 ## Main definitions
 
 * `vertexCoverIndicator` gives the zero-one coordinates of a cover.
 * `vertexCoverPolytope` gives the unit-box fractional covers.
+* `vertexCoverDominant` gives the nonnegative fractional covers with no upper bounds.
 
 ## Main results
 
 * `vertexCoverPolytope_eq_convexHull` identifies the polytope with the hull of cover indicators.
+* `vertexCoverDominant_eq_upperClosure_convexHull` identifies the dominant with the upward closure
+  of the hull of cover indicators.
+* `exists_weightedVertexCover_optimal_iff` characterizes prices for which a cover indicator
+  minimizes the weighted sum on the dominant.
 * `exists_maxMatching_min_fractionalVertexCover` gives the attained minimum total weight.
 
 ## References
@@ -51,6 +60,19 @@ open Classical in
 /-- Fractional vertex covers in the unit box, with an edge constraint on every graph edge. -/
 @[expose] def vertexCoverPolytope (G : L × R → Bool) : Set (L ⊕ R → ℝ) :=
   {x | (∀ i, x i ∈ Set.Icc 0 1) ∧ ∀ u v, G (u, v) = true → 1 ≤ x (.inl u) + x (.inr v)}
+
+/-- The nonnegative fractional vertex covers, with no upper bound on any coordinate. -/
+@[expose] def vertexCoverDominant (G : L × R → Bool) : Set (L ⊕ R → ℝ) :=
+  {x | (∀ i, 0 ≤ x i) ∧ ∀ u v, G (u, v) = true → 1 ≤ x (.inl u) + x (.inr v)}
+
+private theorem polytope_subset_dominant (G : L × R → Bool) :
+    vertexCoverPolytope G ⊆ vertexCoverDominant G :=
+  fun _ ⟨hx, he⟩ => ⟨fun i => (hx i).1, he⟩
+
+private theorem isUpperSet_vertexCoverDominant (G : L × R → Bool) :
+    IsUpperSet (vertexCoverDominant G) :=
+  fun _ _ hxy ⟨hx, he⟩ => ⟨fun i => (hx i).trans (hxy i),
+    fun u v huv => (he u v huv).trans (add_le_add (hxy (.inl u)) (hxy (.inr v)))⟩
 
 private theorem indicator_mem {G : L × R → Bool} {C : VertexCover L R}
     (hC : IsVertexCover G C) : vertexCoverIndicator C ∈ vertexCoverPolytope G := by
@@ -196,12 +218,91 @@ theorem vertexCoverPolytope_eq_convexHull [Finite L] [Finite R] (G : L × R → 
   · rintro _ ⟨C, hC, rfl⟩
     exact indicator_mem hC
 
+/-- The bipartite cover dominant is the upward closure of the convex hull of cover indicators. -/
+theorem vertexCoverDominant_eq_upperClosure_convexHull [Finite L] [Finite R]
+    (G : L × R → Bool) :
+    vertexCoverDominant G =
+      (upperClosure (convexHull ℝ (vertexCoverIndicator '' {C | IsVertexCover G C})) : Set _) := by
+  rw [← vertexCoverPolytope_eq_convexHull]
+  refine Set.Subset.antisymm ?_
+    (upperClosure_min (polytope_subset_dominant G) (isUpperSet_vertexCoverDominant G))
+  intro x ⟨hx, he⟩
+  refine mem_upperClosure.mpr ⟨fun i => min (x i) 1, ⟨?_, ?_⟩, fun i => min_le_left _ _⟩
+  · exact fun i => ⟨le_min (hx i) zero_le_one, min_le_right _ _⟩
+  · intro u v huv
+    simp only [add_min, min_add, le_min_iff]
+    exact ⟨⟨he u v huv, le_add_of_nonneg_right (hx (.inr v))⟩,
+      ⟨le_add_of_nonneg_left (hx (.inl u)), le_add_of_nonneg_right zero_le_one⟩⟩
+
 variable [Fintype L] [Fintype R]
 
 private theorem sum_vertexCoverIndicator (C : VertexCover L R) :
     ∑ i, vertexCoverIndicator C i = (C.size : ℝ) := by
   classical
   simp [Fintype.sum_sum_type, vertexCoverIndicator, VertexCover.size]
+
+private theorem weighted_lower_bound {G : L × R → Bool} (p : L ⊕ R → ℝ)
+    (hp : ∀ i, 0 ≤ p i) {b : ℝ}
+    (hbound : ∀ C, IsVertexCover G C → b ≤ ∑ i, p i * vertexCoverIndicator C i)
+    {x : L ⊕ R → ℝ} (hx : x ∈ vertexCoverDominant G) : b ≤ ∑ i, p i * x i := by
+  let total : ((L ⊕ R) → ℝ) →ₗ[ℝ] ℝ := ∑ i, p i • LinearMap.proj i
+  have htotal (y : L ⊕ R → ℝ) : total y = ∑ i, p i * y i := by
+    simp [total, LinearMap.sum_apply, smul_eq_mul]
+  rw [vertexCoverDominant_eq_upperClosure_convexHull] at hx
+  obtain ⟨y, hy, hyx⟩ := mem_upperClosure.mp hx
+  have hsubset : vertexCoverIndicator '' {C | IsVertexCover G C} ⊆ {z | b ≤ total z} := by
+    rintro _ ⟨C, hC, rfl⟩
+    simpa only [Set.mem_ofPred_eq, htotal] using hbound C hC
+  have hy' : b ≤ total y :=
+    convexHull_min hsubset (convex_halfSpace_ge total.isLinear b) hy
+  rw [htotal] at hy'
+  exact hy'.trans (sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hyx i) (hp i))
+
+/-- Every nonnegative price vector admits an actual cover whose indicator minimizes the
+weighted sum over the entire fractional cover dominant. -/
+private theorem exists_weightedVertexCover_optimal (G : L × R → Bool) (p : L ⊕ R → ℝ)
+    (hp : ∀ i, 0 ≤ p i) :
+    ∃ C, IsVertexCover G C ∧
+      ∀ x ∈ vertexCoverDominant G, (∑ i, p i * vertexCoverIndicator C i) ≤ ∑ i, p i * x i := by
+  classical
+  let : Finite (VertexCover L R) :=
+    Finite.of_injective (fun C : VertexCover L R => (C.left, C.right)) (by
+      rintro ⟨l, r⟩ ⟨l', r'⟩ h
+      cases h
+      rfl)
+  let := Fintype.ofFinite (VertexCover L R)
+  let covers := univ.filter (IsVertexCover G)
+  have hmem (C) : C ∈ covers ↔ IsVertexCover G C := by
+    simp [covers]
+  have hnonempty : covers.Nonempty :=
+    ⟨⟨univ, univ⟩, (hmem _).2 (fun u _ _ => Or.inl (mem_univ u))⟩
+  obtain ⟨C, hC, hmin⟩ :=
+    covers.exists_min_image (fun C => ∑ i, p i * vertexCoverIndicator C i) hnonempty
+  exact ⟨C, (hmem _).1 hC, fun _ hx => weighted_lower_bound p hp (fun D hD =>
+    hmin D ((hmem D).2 hD)) hx⟩
+
+/-- A cover indicator minimizes the weighted sum over the fractional cover dominant exactly
+when every vertex price is nonnegative. Raising a coordinate with negative price decreases cost. -/
+theorem exists_weightedVertexCover_optimal_iff (G : L × R → Bool) (p : L ⊕ R → ℝ) :
+    (∃ C, IsVertexCover G C ∧
+      ∀ x ∈ vertexCoverDominant G, (∑ i, p i * vertexCoverIndicator C i) ≤ ∑ i, p i * x i) ↔
+      ∀ i, 0 ≤ p i := by
+  classical
+  refine ⟨?_, exists_weightedVertexCover_optimal G p⟩
+  rintro ⟨C, hC, hmin⟩ i
+  let x := vertexCoverIndicator C
+  let bump (j : L ⊕ R) : ℝ := if j = i then 1 else 0
+  have hle : x ≤ x + bump := by
+    intro j
+    change x j ≤ x j + bump j
+    apply le_add_of_nonneg_right
+    dsimp only [bump]
+    split <;> first | exact zero_le_one | rfl
+  have hfeas := isUpperSet_vertexCoverDominant G hle (polytope_subset_dominant G (indicator_mem hC))
+  have hcost : (∑ j, p j * (x + bump) j) = (∑ j, p j * x j) + p i := by
+    simp only [Pi.add_apply, mul_add, sum_add_distrib, bump, mul_ite, mul_one, mul_zero,
+      sum_ite_eq', mem_univ, ite_true]
+  exact nonneg_of_le_add_right (hcost ▸ hmin (x + bump) hfeas)
 
 /-- A minimum vertex cover gives a feasible fractional cover of the same weight, and every
 fractional cover has at least that weight. -/
@@ -211,19 +312,13 @@ theorem IsMinVertexCover.fractional_optimal {G : L × R → Bool} {C : VertexCov
       (∑ i, vertexCoverIndicator C i) = (C.size : ℝ) ∧
       ∀ x ∈ vertexCoverPolytope G, (C.size : ℝ) ≤ ∑ i, x i := by
   refine ⟨indicator_mem hC.1, sum_vertexCoverIndicator C, ?_⟩
-  let total : ((L ⊕ R) → ℝ) →ₗ[ℝ] ℝ := ∑ i, LinearMap.proj i
-  have htotal (x : L ⊕ R → ℝ) : total x = ∑ i, x i := by
-    simp [total, LinearMap.sum_apply]
-  rw [vertexCoverPolytope_eq_convexHull]
-  have hbound : vertexCoverIndicator '' {D | IsVertexCover G D} ⊆
-      total ⁻¹' Set.Ici (C.size : ℝ) := by
-    rintro _ ⟨D, hD, rfl⟩
-    change (C.size : ℝ) ≤ total (vertexCoverIndicator D)
-    rw [htotal, sum_vertexCoverIndicator]
-    exact_mod_cast hC.2 D hD
   intro x hx
-  simpa only [Set.mem_preimage, Set.mem_Ici, htotal] using
-    convexHull_min hbound ((convex_Ici _).linear_preimage total) hx
+  refine (weighted_lower_bound (fun _ => 1) (fun _ => zero_le_one) ?_
+    (polytope_subset_dominant G hx)).trans_eq (by simp)
+  intro D hD
+  rw [show (∑ i, (1 : ℝ) * vertexCoverIndicator D i) = (D.size : ℝ) by
+    simpa only [one_mul] using sum_vertexCoverIndicator D]
+  exact_mod_cast hC.2 D hD
 
 /-- The minimum total fractional cover weight equals the maximum matching size, attained by
 the indicator of an actual vertex cover. -/
@@ -246,12 +341,52 @@ private example :
   · intro u v he
     exact (add_halves (1 : ℝ)).ge
 
+-- A saturated clamp can discard a feasible coordinate above one.
 private example :
-    (fun _ : Unit ⊕ Fin 0 => (2 : ℝ)) ∉
-      convexHull ℝ (vertexCoverIndicator '' {C | IsVertexCover (fun _ => false) C}) := by
+    (fun _ : Unit ⊕ Fin 0 => (2 : ℝ)) ∈ vertexCoverDominant (fun _ => false) ∧
+      (fun _ : Unit ⊕ Fin 0 => (2 : ℝ)) ∉
+        convexHull ℝ (vertexCoverIndicator '' {C | IsVertexCover (fun _ => false) C}) := by
+  refine ⟨⟨fun _ => zero_le_two, fun _ v => Fin.elim0 v⟩, ?_⟩
   rw [← vertexCoverPolytope_eq_convexHull]
   intro hx
   have hupper : (2 : ℝ) ≤ 1 := (hx.1 (.inl ())).2
   exact (not_le_of_gt one_lt_two) hupper
+
+-- A negative price on an isolated vertex prevents attainment even when there is an edge.
+private example :
+    let G : Bool × Unit → Bool := Prod.fst
+    let p : Bool ⊕ Unit → ℝ := Sum.elim (fun u => if u then 1 else -1) (fun _ => 1)
+    ¬ ∃ C, IsVertexCover G C ∧
+      ∀ x ∈ vertexCoverDominant G, (∑ i, p i * vertexCoverIndicator C i) ≤ ∑ i, p i * x i := by
+  dsimp only
+  rw [exists_weightedVertexCover_optimal_iff]
+  intro hp
+  have h := hp (Sum.inl false)
+  norm_num at h
+
+-- The cheaper endpoint alone attains the minimum cost on a single edge.
+private example :
+    let G : Unit × Unit → Bool := fun _ => true
+    let p : Unit ⊕ Unit → ℝ := Sum.elim (fun _ => 1) (fun _ => 2)
+    let C : VertexCover Unit Unit := ⟨{()}, ∅⟩
+    IsVertexCover G C ∧ (∑ i, p i * vertexCoverIndicator C i) = 1 ∧
+      ∀ x ∈ vertexCoverDominant G, (∑ i, p i * vertexCoverIndicator C i) ≤ ∑ i, p i * x i := by
+  dsimp only
+  have hcost : (∑ i, Sum.elim (fun _ : Unit => (1 : ℝ)) (fun _ : Unit => 2) i *
+      vertexCoverIndicator (⟨{()}, ∅⟩ : VertexCover Unit Unit) i) = 1 := by
+    simp [Fintype.sum_sum_type, vertexCoverIndicator]
+  refine ⟨fun u _ _ => Or.inl (by simp), hcost, fun x hx => ?_⟩
+  rw [hcost]
+  simp only [Fintype.sum_sum_type, Sum.elim_inl, Sum.elim_inr, Fintype.sum_unique, one_mul]
+  linarith [hx.1 (.inr ()), hx.2 () () rfl]
+
+-- Zero prices admit an optimal cover even when the graph has an edge.
+private example :
+    let G : Unit × Unit → Bool := fun _ => true
+    ∃ C, IsVertexCover G C ∧
+      ∀ x ∈ vertexCoverDominant G,
+        (∑ i, (0 : ℝ) * vertexCoverIndicator C i) ≤ ∑ i, (0 : ℝ) * x i :=
+  (exists_weightedVertexCover_optimal_iff (fun _ : Unit × Unit => true) (fun _ => 0)).2
+    (fun _ => le_rfl)
 
 end Cslib.Algorithms.Lean.MaxFlow
