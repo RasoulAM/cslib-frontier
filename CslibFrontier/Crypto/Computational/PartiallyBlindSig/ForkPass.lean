@@ -28,7 +28,7 @@ Abe–Okamoto scheme (`pbsWordROMScheme`) over a `PrimeOrderGroupFamily` `F`.
 
 1. **Transcripts, banks, and sampler**: `pbsSampledTranscript` samples simulated transcripts
    `(cm, tag, challenge, signature)` in strict PPT using `F.pbsSampleSignerCoins` and
-   `BitString.sampleList`, within `2 / F.order d + 3 / 2 ^ n` statistical distance of
+   `BitString.sampleList`, within `3 / F.order d + 3 / 2 ^ n` statistical distance of
    `pbsWordSimulate`.
 2. **Native forking pass (`pbsForkPass`)**: replays any guarded saved-coin machine
    `savedWordReplay`, programming simulated signing queries at `encPbsHashInput (cm, tag, msg)`
@@ -152,67 +152,53 @@ theorem isPPTOn_pbsSampledTranscript (F : PrimeOrderGroupFamily) :
     let sig : Protocols.PartiallyBlindSig.Signature (F.order d) := ⟨sc.u, sc.s, sc.d, delta⟩
     ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)
 
-/-- `pbsSampledSimulate` conversations stay within `2 / F.order d + 3 / 2 ^ n` of
+/-- `pbsSampledSimulate` conversations stay within `3 / F.order d + 3 / 2 ^ n` of
 `pbsWordSimulate`. -/
 theorem closeTo_simulateConversation_pbsSampledSimulate (F : PrimeOrderGroupFamily) (n : ℕ)
     (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d) (y : F.Carrier d × F.Carrier d) :
     CloseTo (simulateConversation (F.pbsWordSimulate d hm) y)
       (simulateConversation (pbsSampledSimulate F n d hm) y)
-      (2 / (F.order d : ℝ≥0) + 3 / 2 ^ n : ℝ≥0) := by
+      (3 / (F.order d : ℝ≥0) + 3 / 2 ^ n : ℝ≥0) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   unfold simulateConversation
   simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
   refine CloseTo.bind_right _ fun eps _ => CloseTo.bind_left ?_ _
+  let q := F.order d
   let x := Classical.choose (F.smul_generator_surjective d y.1)
-  let f : PbsSignerCoinsWord → (F.Carrier d × CommitPair (F.Carrier d)) × PbsSignatureWord :=
-    fun scW =>
-      let sc := F.decodePbsSignerCoins d scW
-      let delta := F.challengeEmbedding d hm eps - sc.s
-      let sig : Protocols.PartiallyBlindSig.Signature (F.order d) := ⟨sc.u, sc.s, sc.d, delta⟩
-      ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)
-  have h1 : CloseTo (F.pbsWordSimulate d hm y eps)
-      ((PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))).map
-        fun (u, omega, sigma) =>
-          let sig : Protocols.PartiallyBlindSig.Signature (F.order d) :=
-            ⟨u - omega * x, omega, sigma, F.challengeEmbedding d hm eps - omega⟩
-          ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig))
-      (F.order d : ℝ≥0∞)⁻¹ := by
-    have hu := (closeTo_uniformOfFintype_zmod_units (F.order d)).symm
-    convert hu.bind_left (fun u =>
-      (PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d))).map
-        fun (omega, sigma) =>
-          let sig : Protocols.PartiallyBlindSig.Signature (F.order d) :=
-            ⟨u - omega * x, omega, sigma, F.challengeEmbedding d hm eps - omega⟩
-          ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)) using 1
-    · simp only [pbsWordSimulate, PMF.bind_map, Function.comp_def, x]
-      relabel_uniform
-        (Equiv.refl ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d)))
-    · relabel_uniform
-        (Equiv.refl (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)))
-  have hbij :
-      ((PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))).map
-        fun (u, omega, sigma) =>
-          let sig : Protocols.PartiallyBlindSig.Signature (F.order d) :=
-            ⟨u - omega * x, omega, sigma, F.challengeEmbedding d hm eps - omega⟩
-          ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)) =
-      ((PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))).map
-        fun (rho, omega, sigma) => f (F.toPbsSignerCoinsWord d ⟨rho, omega, sigma⟩)) := by
-    relabel_uniform (⟨fun (u, omega, sigma) => (u - omega * x, omega, sigma),
-      fun (rho, omega, sigma) => (rho + omega * x, omega, sigma),
+  let α := Classical.choose (F.smul_generator_surjective d y.2)
+  let c₀ := F.challengeEmbedding d hm eps
+  let f (scW : PbsSignerCoinsWord) :
+      (F.Carrier d × CommitPair (F.Carrier d)) × PbsSignatureWord :=
+    let sc := F.decodePbsSignerCoins d scW
+    let sig : Protocols.PartiallyBlindSig.Signature q := ⟨sc.u, sc.s, sc.d, c₀ - sc.s⟩
+    ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)
+  let g (p : ZMod q × ZMod q × ZMod q) := f (F.toPbsSignerCoinsWord d ⟨p.1, p.2.1, p.2.2⟩)
+  let e : (ZMod q × ZMod q × ZMod q) ≃ (ZMod q × ZMod q × ZMod q) :=
+    ⟨fun (u, v, omega) => (u - omega * x, omega, v - (c₀ - omega) * α),
+      fun (rho, omega, sigma) => (rho + omega * x, sigma + (c₀ - omega) * α, omega),
       fun ⟨_, _, _⟩ => by simp only [sub_add_cancel],
-      fun ⟨_, _, _⟩ => by simp only [add_sub_cancel_right]⟩ :
-      (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)) ≃ _) with p
-    simp only [Equiv.coe_fn_mk, f, decodePbsSignerCoins_toWord]
-  have h2 : CloseTo
-      ((PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))).map
-        fun (rho, omega, sigma) => f (F.toPbsSignerCoinsWord d ⟨rho, omega, sigma⟩))
-      (pbsSampledSimulate F n d hm y eps)
-      ((F.order d : ℝ≥0)⁻¹ + 3 / 2 ^ n : ℝ≥0) := by
-    simpa only [pbsSampledSimulate, f, PMF.map_comp, Function.comp_def] using
+      fun ⟨_, _, _⟩ => by simp only [add_sub_cancel_right]⟩
+  have h1 : CloseTo (F.pbsWordSimulate d hm y eps)
+      ((PMF.uniformOfFintype (ZMod q × ZMod q × ZMod q)).map (g ∘ e))
+      ((q : ℝ≥0∞)⁻¹ + (q : ℝ≥0∞)⁻¹) := by
+    have hu := (closeTo_uniformOfFintype_zmod_units q).symm
+    convert hu.bind (fun u _ => hu.bind_left fun v =>
+      (PMF.uniformOfFintype (ZMod q)).map fun omega => g (e (u, v, omega))) using 1
+    · simp only [pbsWordSimulate, PMF.bind_map, Function.comp_def, g, f, e,
+        decodePbsSignerCoins_toWord, x, α, c₀, q]
+      relabel_uniform (Equiv.refl ((ZMod q)ˣ × (ZMod q)ˣ × ZMod q))
+    · relabel_uniform (Equiv.refl (ZMod q × ZMod q × ZMod q))
+  have hbij : (PMF.uniformOfFintype (ZMod q × ZMod q × ZMod q)).map (g ∘ e) =
+      (PMF.uniformOfFintype (ZMod q × ZMod q × ZMod q)).map g := by
+    relabel_uniform e
+  have h2 : CloseTo ((PMF.uniformOfFintype (ZMod q × ZMod q × ZMod q)).map g)
+      (pbsSampledSimulate F n d hm y eps) ((q : ℝ≥0)⁻¹ + 3 / 2 ^ n : ℝ≥0) := by
+    simpa only [pbsSampledSimulate, g, f, c₀, q, PMF.map_comp, Function.comp_def] using
       (F.closeTo_pbsSampleSignerCoins n d).map f
   refine (h1.trans (hbij ▸ h2)).mono (le_of_eq ?_)
   rw [← ENNReal.coe_natCast,
-    ← ENNReal.coe_inv (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero), ← ENNReal.coe_add]
+    ← ENNReal.coe_inv (Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero),
+    ← ENNReal.coe_add, ← ENNReal.coe_add]
   refine congrArg ((↑) : ℝ≥0 → ℝ≥0∞) (NNReal.eq ?_)
   push_cast
   ring
@@ -381,7 +367,10 @@ and return the fork index code (`0` on failure), challenge, and signature word. 
     (state.table.find? (fun entry => entry.point == point)).elim
       (answers.getD state.count [], state.count + 1, state.count + 1)
       fun entry => (entry.challenge, entry.tag, state.count)
-  let won := F.pbsVerifyWord d pk sigW challenge && !state.log.contains msg
+  let won := !(cmW.a == F.encode d 0) && !(cmW.b == F.encode d 0) &&
+    F.pbsSigCanonical d sigW &&
+    ((ofBits sigW.omega + ofBits sigW.delta) % F.order d == ofBits challenge % F.order d) &&
+    !state.log.contains msg
   (if won && 0 < tag && tag ≤ answers.length && tag ≤ queries then tag else 0,
     challenge, sigW)
 
@@ -479,8 +468,11 @@ theorem eval_pbsForkPass_of_raw (F : PrimeOrderGroupFamily) {m B : ℕ} (d : F.D
     (pbsTranscriptWords F d) Inhabited.default
     (fun word tr => (tr.signature, encPbsHashInput (tr.cm, tr.tag, word), tr.challenge))
     (fun _ rawSig ch =>
-      F.pbsVerifyWord d (F.encode d y.1)
-        (decodeCanonicalPbsSignatureWord rawSig) ch)
+      let sigW := decodeCanonicalPbsSignatureWord rawSig
+      let cmW := F.pbsReconCommitWord d (F.encode d y.1) (F.encode d y.2) sigW
+      !(cmW.a == F.encode d 0) && !(cmW.b == F.encode d 0) &&
+        F.pbsSigCanonical d sigW &&
+        ((ofBits sigW.omega + ofBits sigW.delta) % F.order d == ofBits ch % F.order d))
     (fun msg _ st => !st.log.contains msg)
     (pbsForkFinish F d (encPbsKeyPairWord (F.encode d y.1, F.encode d y.2))
       ((List.ofFn answers).map List.ofFn))
@@ -494,10 +486,11 @@ theorem eval_pbsForkPass_of_raw (F : PrimeOrderGroupFamily) {m B : ℕ} (d : F.D
       rfl)
     (fun msg rawSig ch => by
       have hce : F.challengeEmbedding d hm ch = (ofBits (List.ofFn ch) : ZMod (F.order d)) := rfl
-      rw [Bool.eq_iff_iff, F.pbsVerifyWord_eq_true_iff]
-      simp only [FiatShamir.check, pbsWordSigma, F.smul_encode, F.add_encode,
-        (F.encode_injective d).ne_iff, reconCommit, decodePbsSignature, Bool.and_eq_true,
-        decide_eq_true_eq, true_and, hce]
+      rw [Bool.eq_iff_iff]
+      simp only [FiatShamir.check, pbsWordSigma, F.pbsReconCommitWord_encode, toPbsCommitPairWord,
+        Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, (F.encode_injective d).ne_iff,
+        beq_iff_eq, ← ZMod.natCast_eq_natCast_iff' (c := F.order d), Nat.cast_add,
+        decodePbsSignature, decide_eq_true_eq, true_and, hce]
       tauto)
     (fun msg _ _ _ => Bool.eq_iff_iff.mpr (by simp [FiatShamir.check, forkNativeState]))
 

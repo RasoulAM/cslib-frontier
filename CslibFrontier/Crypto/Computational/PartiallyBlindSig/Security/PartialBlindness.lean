@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.PartiallyBlindSig.Scheme
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 
 /-!
@@ -29,9 +29,9 @@ malicious signers, together with a sharp boundary refutation showing that the sh
    distributions in the ideal blinding model (`0` advantage).
 2. **Concrete and asymptotic word-level partial blindness (`closeTo_pbsTwoSessionWordView`,
    `advantage_pbsTwoSessionWordGame_le`, `negligible_pbsTwoSessionWordGame`)**: with
-   `F.pbsSampleBlindingCoins n d`, the real view stays within statistical distance `8 / 2 ^ n` of
-   the ideal view, giving distinguishing advantage at most `16 / 2 ^ n` and negligible advantage
-   asymptotically.
+   `F.pbsSampleNonzeroBlindingCoins n d`, the real view stays within statistical distance
+   `12 / 2 ^ n` of the ideal view, giving distinguishing advantage at most `24 / 2 ^ n` and
+   negligible advantage asymptotically.
 3. **Shared-tag necessity (`not_partialBlindness_diffTag`)**: whenever `z₀ ≠ 0`, `z₁ ≠ 0`, and
    `z₀ ≠ z₁`, there exist `(pk, m₀, m₁, H, signer, D)` achieving exact distinguishing advantage `1`
    at every security parameter `n`.
@@ -55,7 +55,7 @@ malicious signers, together with a sharp boundary refutation showing that the sh
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.closeTo_pbsTwoSessionWordView`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_pbsTwoSessionWordGame_le`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.negligible_pbsTwoSessionWordGame`:
-  statistical-distance, concrete advantage (`≤ 16 / 2 ^ n`), and asymptotic negligibility bounds
+  statistical-distance, concrete advantage (`≤ 24 / 2 ^ n`), and asymptotic negligibility bounds
   against arbitrary concurrent signers.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.not_partialBlindness_diffTag`: exact advantage-`1`
   boundary refutation when the two sessions use distinct nonzero tags `z₀ ≠ z₁`.
@@ -73,11 +73,12 @@ directly by factoring the double sum via `Finset.sum_mul_sum` (`sessionPairMass_
   `(t₁, t₂)` and shifting `(t₃, t₄)` along the `b`-branch) shows each blinded challenge is
   individually uniform in `ZMod q` (`sum_wordBlindChallenge_eq`), so the output mass
   `(q : ℝ≥0∞)⁻¹ * (q : ℝ≥0∞)⁻¹` on `sigs = none` is independent of `(m₀, m₁)`.
-* When both transcripts pass `wordViewValid`, `pbsShiftBlindingCoins` maps raw blinding coins onto
-  `matchBlinding` with preimage count `0` (when `recon.a = 0`), `2` (when `recon.a = g`), or `1`
-  (otherwise) for any candidate canonical valid signature `SessionAcceptsSig`
-  (`sum_wordBlindChallenge_unblind_eq`), depending solely on `(pk, z, msg, H, sig)` so the joint
-  mass factors symmetrically in `(m₀, m₁)` (`sessionPairMass_symm`).
+* When both transcripts pass `wordViewValid`, `pbsIdealNonzeroBlindingCoins` assigns exact uniform
+  mass `(q ^ 2 * (q - 1) ^ 2)⁻¹` to the unique `matchBlinding` tuple for every candidate canonical
+  valid signature `SessionAcceptsSig` with non-identity commitments on both branches (and `0`
+  otherwise), with zero bias toward any group element (`sum_wordBlindChallenge_unblind_eq`),
+  depending solely on `(pk, z, msg, H, sig)` so the joint mass factors symmetrically in `(m₀, m₁)`
+  (`sessionPairMass_symm`).
 
 ## References
 
@@ -136,20 +137,18 @@ variable (F : DecodablePrimeOrderGroupFamily)
 
 private noncomputable def wordBlindChallenge (d : F.Desc) (pk z : F.Carrier d)
     (msg : List Bool) (H : List Bool → List Bool) (cm : CommitPair (F.Carrier d))
-    (bcRaw : BlindingCoins (F.order d)) : ZMod (F.order d) :=
+    (bc : BlindingCoins (F.order d)) : ZMod (F.order d) :=
   blindChallenge (fun a b z' m => ofBits (H (encPbsHashInput (F.toPbsCommitPairWord d ⟨a, b⟩,
-    F.encode d z', m)))) (F.generator d) pk z msg cm (F.pbsShiftBlindingCoins d pk cm bcRaw)
+    F.encode d z', m)))) (F.generator d) pk z msg cm bc
 
 private noncomputable def wordBlindChallengeWord (d : F.Desc) (pk z : F.Carrier d)
     (msg : List Bool) (H : List Bool → List Bool) (cm : CommitPair (F.Carrier d))
-    (bcRaw : BlindingCoins (F.order d)) : List Bool :=
-  (wordBlindChallenge F d pk z msg H cm bcRaw).val.bits
+    (bc : BlindingCoins (F.order d)) : List Bool :=
+  (wordBlindChallenge F d pk z msg H cm bc).val.bits
 
-private noncomputable def wordUnblind (d : F.Desc) (pk : F.Carrier d)
-    (cm : CommitPair (F.Carrier d)) (resp : PbsSignerRespWord)
-    (bcRaw : BlindingCoins (F.order d)) : PbsSignatureWord :=
-  F.toPbsSignatureWord d
-    (unblind (F.decodePbsSignerResp d resp) (F.pbsShiftBlindingCoins d pk cm bcRaw))
+private noncomputable def wordUnblind (d : F.Desc) (resp : PbsSignerRespWord)
+    (bc : BlindingCoins (F.order d)) : PbsSignatureWord :=
+  F.toPbsSignatureWord d (unblind (F.decodePbsSignerResp d resp) bc)
 
 private def wordViewValid (d : F.Desc) (pk z : F.Carrier d)
     (cm : CommitPair (F.Carrier d)) (e : List Bool) (resp : PbsSignerRespWord) : Bool :=
@@ -160,14 +159,14 @@ private noncomputable def wordViewSigs (d : F.Desc) (pk z : F.Carrier d)
     (r₀ r₁ : PbsSignerRespWord) (bc₀ bc₁ : BlindingCoins (F.order d))
     (swap : Bool) : Option (PbsSignatureWord × PbsSignatureWord) :=
   if wordViewValid F d pk z cm₀ c₀ r₀ && wordViewValid F d pk z cm₁ c₁ r₁ then
-    some (cond swap (wordUnblind F d pk cm₁ r₁ bc₁, wordUnblind F d pk cm₀ r₀ bc₀)
-      (wordUnblind F d pk cm₀ r₀ bc₀, wordUnblind F d pk cm₁ r₁ bc₁))
+    some (cond swap (wordUnblind F d r₁ bc₁, wordUnblind F d r₀ bc₀)
+      (wordUnblind F d r₀ bc₀, wordUnblind F d r₁ bc₁))
   else
     none
 
-/-- Ideal two-session adaptive concurrent partial blindness view using exact uniform blinding
-coins on `ZMod (F.order d)` shifted by `pbsShiftBlindingCoins` to guarantee non-identity
-`a`-commitments. -/
+/-- Ideal two-session adaptive concurrent partial blindness view using exact uniform non-identity
+blinding coins `pbsIdealNonzeroBlindingCoins` (realized by randomized nonzero shifts on both OR
+branches). -/
 @[expose] noncomputable def pbsTwoSessionWordIdealView (d : F.Desc) (pk z : F.Carrier d)
     (m₀ m₁ : List Bool) (H : List Bool → List Bool) {St₀ St₁ St₂ : Type}
     (signer : PbsWordBlindSigner (F.Carrier d) St₀ St₁ St₂) (b : Bool) :
@@ -180,12 +179,10 @@ coins on `ZMod (F.order d)` shifted by `pbsShiftBlindingCoins` to guarantee non-
   let ⟨first, cmFirst, st₀⟩ ← signer.init
   let msgFirst := if first then msg₁ else msg₀
   let msgSecond := if first then msg₀ else msg₁
-  let bcFirstRaw ← PMF.uniformOfFintype (BlindingCoins (F.order d))
-  let bcFirst := F.pbsShiftBlindingCoins d pk cmFirst bcFirstRaw
+  let bcFirst ← F.pbsIdealNonzeroBlindingCoins d pk z cmFirst
   let eFirst := (blindChallenge h (F.generator d) pk z msgFirst cmFirst bcFirst).val.bits
   let ⟨cmSecond, st₁⟩ ← signer.mid st₀ eFirst
-  let bcSecondRaw ← PMF.uniformOfFintype (BlindingCoins (F.order d))
-  let bcSecond := F.pbsShiftBlindingCoins d pk cmSecond bcSecondRaw
+  let bcSecond ← F.pbsIdealNonzeroBlindingCoins d pk z cmSecond
   let eSecond := (blindChallenge h (F.generator d) pk z msgSecond cmSecond bcSecond).val.bits
   let ⟨resp₀, resp₁, st₂⟩ ← signer.finish st₁ eSecond
   let (cm₀, cm₁) := if first then (cmSecond, cmFirst) else (cmFirst, cmSecond)
@@ -200,8 +197,9 @@ coins on `ZMod (F.order d)` shifted by `pbsShiftBlindingCoins` to guarantee non-
   return ⟨e₀, e₁, st₂, if ok then some (if b then (s₁, s₀) else (s₀, s₁)) else none⟩
 
 /-- Real word-level two-session adaptive concurrent partial blindness view with explicit session
-tags `(z₀, z₁)`, matching the `pbsShiftBlindingCoinsWord` blinding step of `pbsSignSessionHonest`
-and used to show both shared-tag blindness (`z₀ = z₁`) and the distinct-tag refutation. -/
+tags `(z₀, z₁)`, matching the `pbsSampleNonzeroBlindingCoins` blinding step of
+`pbsSignSessionHonest` and used to show both shared-tag blindness (`z₀ = z₁`) and the distinct-tag
+refutation. -/
 @[expose] noncomputable def pbsTwoSessionDiffTagWordView (n : ℕ) (d : F.Desc)
     (pk z₀ z₁ : F.Carrier d) (m₀ m₁ : List Bool) (H : List Bool → List Bool) {St₀ St₁ St₂ : Type}
     (signer : PbsWordBlindSigner (F.Carrier d) St₀ St₁ St₂) (b : Bool) :
@@ -213,17 +211,15 @@ and used to show both shared-tag blindness (`z₀ = z₁`) and the distinct-tag 
   let zSecond := if first then z₀ else z₁
   let msgFirst := if first then msg₁ else msg₀
   let msgSecond := if first then msg₀ else msg₁
-  let bcFirstRaw ← ProbComp.eval (F.pbsSampleBlindingCoins n d)
-  let bcFirst := F.pbsShiftBlindingCoinsWord d (F.encode d pk)
-    (F.toPbsCommitPairWord d cmFirst) bcFirstRaw
+  let bcFirst ← ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d (F.encode d pk)
+    (F.encode d zFirst) (F.toPbsCommitPairWord d cmFirst))
   let cm'First := F.pbsBlindCommitWord d (F.encode d pk) (F.encode d zFirst)
     (F.toPbsCommitPairWord d cmFirst) bcFirst
   let eFirst := F.pbsBlindChallengeWord d
     (H (encPbsHashInput (cm'First, F.encode d zFirst, msgFirst))) bcFirst
   let ⟨cmSecond, st₁⟩ ← signer.mid st₀ eFirst
-  let bcSecondRaw ← ProbComp.eval (F.pbsSampleBlindingCoins n d)
-  let bcSecond := F.pbsShiftBlindingCoinsWord d (F.encode d pk)
-    (F.toPbsCommitPairWord d cmSecond) bcSecondRaw
+  let bcSecond ← ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d (F.encode d pk)
+    (F.encode d zSecond) (F.toPbsCommitPairWord d cmSecond))
   let cm'Second := F.pbsBlindCommitWord d (F.encode d pk) (F.encode d zSecond)
     (F.toPbsCommitPairWord d cmSecond) bcSecond
   let eSecond := F.pbsBlindChallengeWord d
@@ -260,10 +256,10 @@ section MassAnalysis
 
 variable (d : F.Desc) (pk z : F.Carrier d)
 
-/-- Bijection showing that for fixed `(pk, z, msg, H, cm)`, the blinded challenge after
-`pbsShiftBlindingCoins` is uniformly distributed over `ZMod (F.order d)` when raw blinding coins
-are uniform: `pbsShiftBlindingCoins` depends only on `(t₁, t₂)`, so `(t₃, t₄)` still randomizes
-the `b`-commitment and challenge bijectively. -/
+/-- Bijection showing that for fixed `(pk, z, msg, H, cm)`, the blinded challenge under
+`pbsIdealNonzeroBlindingCoins` is uniformly distributed over `ZMod (F.order d)`: the non-identity
+condition `(a' ≠ 0 ∧ b' ≠ 0)` depends only on `(t₁, t₂, t₃ + α * t₄)`, while `t₄` randomizes
+`e = H(a', b', z, msg) - t₂ - t₄` bijectively. -/
 private noncomputable def blindChallengeEquiv (msg : List Bool) (H : List Bool → List Bool)
     (cm : CommitPair (F.Carrier d)) :
     BlindingCoins (F.order d) ≃
@@ -272,46 +268,29 @@ private noncomputable def blindChallengeEquiv (msg : List Bool) (H : List Bool �
   have hα : α • F.generator d = z := Classical.choose_spec (F.smul_generator_surjective d z)
   let h : CommitPair (F.Carrier d) → ZMod (F.order d) := fun cm' =>
     ofBits (H (encPbsHashInput (F.toPbsCommitPairWord d cm', F.encode d z, msg)))
-  let aShift : ZMod (F.order d) → ZMod (F.order d) → F.Carrier d := fun t₁ t₂ =>
-    cm.a + ((F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, 0, 0⟩).t₁ • F.generator d + t₂ • pk)
-  have hshift (t₁ t₂ t₃ t₄ : ZMod (F.order d)) :
-      blindCommit (F.generator d) pk z cm (F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, t₃, t₄⟩) =
-        ⟨aShift t₁ t₂, cm.b + (t₃ + α * t₄) • F.generator d⟩ := by
-    have ht : F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, t₃, t₄⟩ =
-        ⟨(F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, 0, 0⟩).t₁, t₂, t₃, t₄⟩ := by
-      dsimp only [pbsShiftBlindingCoins]
-      split_ifs <;> rfl
-    rw [ht]
+  have hcm (t₁ t₂ t₃ t₄ : ZMod (F.order d)) :
+      blindCommit (F.generator d) pk z cm ⟨t₁, t₂, t₃, t₄⟩ =
+        ⟨cm.a + t₁ • F.generator d + t₂ • pk, cm.b + (t₃ + α * t₄) • F.generator d⟩ := by
     ext
-    · simp only [blindCommit, aShift, add_assoc]
+    · rfl
     · simp only [blindCommit, ← hα]
       module
   { toFun := fun bc =>
       (bc.t₁, bc.t₂, bc.t₃ + α * bc.t₄, wordBlindChallenge F d pk z msg H cm bc)
     invFun := fun ⟨t₁, t₂, v, e⟩ =>
-      let t₄ := h ⟨aShift t₁ t₂, cm.b + v • F.generator d⟩ - t₂ - e
+      let t₄ := h ⟨cm.a + t₁ • F.generator d + t₂ • pk, cm.b + v • F.generator d⟩ - t₂ - e
       ⟨t₁, t₂, v - α * t₄, t₄⟩
     left_inv := fun ⟨t₁, t₂, t₃, t₄⟩ => by
-      have hh : wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, t₃, t₄⟩ =
-          h (blindCommit (F.generator d) pk z cm
-            (F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, t₃, t₄⟩)) - t₂ - t₄ := by
-        dsimp only [wordBlindChallenge, blindChallenge, pbsShiftBlindingCoins]
-        split_ifs <;> rfl
-      have ht₄ : h ⟨aShift t₁ t₂, cm.b + (t₃ + α * t₄) • F.generator d⟩ - t₂ -
-          wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, t₃, t₄⟩ = t₄ := by
-        rw [hh, hshift]
+      have ht₄ : h ⟨cm.a + t₁ • F.generator d + t₂ • pk, cm.b + (t₃ + α * t₄) • F.generator d⟩ -
+          t₂ - wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, t₃, t₄⟩ = t₄ := by
+        simp only [wordBlindChallenge, blindChallenge, hcm]
         ring
       ext <;> simp [ht₄]
     right_inv := fun ⟨t₁, t₂, v, e⟩ => by
-      let t₄ := h ⟨aShift t₁ t₂, cm.b + v • F.generator d⟩ - t₂ - e
+      let t₄ := h ⟨cm.a + t₁ • F.generator d + t₂ • pk, cm.b + v • F.generator d⟩ - t₂ - e
       have hv : v - α * t₄ + α * t₄ = v := sub_add_cancel _ _
       have he : wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, v - α * t₄, t₄⟩ = e := by
-        have hh : wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, v - α * t₄, t₄⟩ =
-            h (blindCommit (F.generator d) pk z cm
-              (F.pbsShiftBlindingCoins d pk cm ⟨t₁, t₂, v - α * t₄, t₄⟩)) - t₂ - t₄ := by
-          dsimp only [wordBlindChallenge, blindChallenge, pbsShiftBlindingCoins]
-          split_ifs <;> rfl
-        rw [hh, hshift, hv]
+        simp only [wordBlindChallenge, blindChallenge, hcm, hv]
         dsimp only [t₄]
         ring
       exact Prod.ext rfl (Prod.ext rfl (Prod.ext hv he)) }
@@ -320,140 +299,132 @@ private theorem sum_wordBlindChallenge_eq (msg : List Bool) (H : List Bool → L
     (cm : CommitPair (F.Carrier d)) (e : ZMod (F.order d)) :
     ∑ bc : BlindingCoins (F.order d),
       (if wordBlindChallenge F d pk z msg H cm bc = e then
-        (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc else 0) =
+        F.pbsIdealNonzeroBlindingCoins d pk z cm bc else 0) =
       (F.order d : ℝ≥0∞)⁻¹ := by
+  classical
+  set α := Classical.choose (F.smul_generator_surjective d z)
+  have hα : α • F.generator d = z := Classical.choose_spec (F.smul_generator_surjective d z)
+  obtain ⟨cA, hcA⟩ := F.smul_generator_surjective d cm.a
+  obtain ⟨cPK, hcPK⟩ := F.smul_generator_surjective d pk
+  obtain ⟨cB, hcB⟩ := F.smul_generator_surjective d cm.b
+  dsimp only at hcA hcPK hcB
+  let w : ℝ≥0∞ := ((((F.order d : ℝ≥0) ^ 2 * ((F.order d - 1 : ℕ) : ℝ≥0) ^ 2)⁻¹ : ℝ≥0))
+  let fA (t₁ t₂ : ZMod (F.order d)) : ℝ≥0∞ := if t₁ ≠ -cA - t₂ * cPK then 1 else 0
+  let fB (v : ZMod (F.order d)) : ℝ≥0∞ := if v ≠ -cB then 1 else 0
+  let fE (e' : ZMod (F.order d)) : ℝ≥0∞ := if e' = e then 1 else 0
   rw [Fintype.sum_equiv (blindChallengeEquiv F d pk z msg H cm) _
-    (fun p => if p.2.2.2 = e then (Fintype.card (BlindingCoins (F.order d)) : ℝ≥0∞)⁻¹ else 0)
-    (fun bc => by
-      by_cases h : wordBlindChallenge F d pk z msg H cm bc = e <;>
-        simp [h, PMF.uniformOfFintype_apply, blindChallengeEquiv])]
-  simp only [Fintype.sum_prod_type, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte,
-    Finset.sum_const, Finset.card_univ, ZMod.card, nsmul_eq_mul, card_blindingCoins, Nat.cast_pow]
-  have hq : (F.order d : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
-  have hqtop : (F.order d : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top _
-  rw [pow_succ, ENNReal.mul_inv (Or.inl (pow_ne_zero 3 hq)) (Or.inl (ENNReal.pow_ne_top hqtop)),
-    show (F.order d : ℝ≥0∞) * (F.order d * (F.order d *
-        (((F.order d : ℝ≥0∞) ^ 3)⁻¹ * (F.order d : ℝ≥0∞)⁻¹))) =
-      ((F.order d : ℝ≥0∞) ^ 3 * ((F.order d : ℝ≥0∞) ^ 3)⁻¹) * (F.order d : ℝ≥0∞)⁻¹ by ring,
-    ENNReal.mul_inv_cancel (pow_ne_zero 3 hq) (ENNReal.pow_ne_top hqtop), one_mul]
+    (fun p => fA p.1 p.2.1 * (fB p.2.2.1 * (fE p.2.2.2 * w)))]
+  · rw [show (∑ p : ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d),
+          fA p.1 p.2.1 * (fB p.2.2.1 * (fE p.2.2.2 * w))) =
+        (∑ t₁, ∑ t₂, fA t₁ t₂) * ((∑ v, fB v) * ((∑ e', fE e') * w)) by
+      simp only [Fintype.sum_prod_type, Finset.sum_mul]
+      simp only [Finset.mul_sum]]
+    simp only [fA, fB, fE, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte, one_mul]
+    have hcardNe (c : ZMod (F.order d)) :
+        (∑ x : ZMod (F.order d), if x ≠ c then (1 : ℝ≥0∞) else 0) =
+          ((F.order d - 1 : ℕ) : ℝ≥0∞) := by
+      rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, mul_one, Finset.filter_ne',
+        Finset.card_erase_of_mem (Finset.mem_univ c), Finset.card_univ, ZMod.card]
+    rw [Finset.sum_comm]
+    simp_rw [hcardNe, Finset.sum_const, Finset.card_univ, ZMod.card, nsmul_eq_mul]
+    have hq0 : (F.order d : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+    have hqm0 : ((F.order d - 1 : ℕ) : ℝ≥0) ≠ 0 :=
+      Nat.cast_ne_zero.mpr (Nat.sub_pos_of_lt (F.prime_order d).one_lt).ne'
+    simp only [w]
+    rw [← ENNReal.coe_natCast (F.order d), ← ENNReal.coe_natCast (F.order d - 1),
+      ← ENNReal.coe_mul, ← ENNReal.coe_mul, ← ENNReal.coe_mul, ← ENNReal.coe_inv hq0]
+    exact congrArg ((↑) : ℝ≥0 → ℝ≥0∞) (by field_simp)
+  · rintro ⟨t₁, t₂, t₃, t₄⟩
+    rw [F.pbsIdealNonzeroBlindingCoins_apply]
+    have hA : (blindCommit (F.generator d) pk z cm ⟨t₁, t₂, t₃, t₄⟩).a ≠ 0 ↔
+        t₁ ≠ -cA - t₂ * cPK := by
+      have ha : (blindCommit (F.generator d) pk z cm ⟨t₁, t₂, t₃, t₄⟩).a =
+          (cA + t₁ + t₂ * cPK) • F.generator d := by
+        simp only [blindCommit, ← hcA, ← hcPK, smul_smul, ← add_smul]
+      rw [ha, ne_eq, smul_eq_zero, or_iff_left (F.generator_ne_zero d)]
+      exact not_congr ⟨fun h => by linear_combination h, fun h => by linear_combination h⟩
+    have hB : (blindCommit (F.generator d) pk z cm ⟨t₁, t₂, t₃, t₄⟩).b ≠ 0 ↔
+        t₃ + α * t₄ ≠ -cB := by
+      have hb : (blindCommit (F.generator d) pk z cm ⟨t₁, t₂, t₃, t₄⟩).b =
+          (cB + (t₃ + α * t₄)) • F.generator d := by
+        rw [blindCommit, ← hcB, ← hα]
+        module
+      rw [hb, ne_eq, smul_eq_zero, or_iff_left (F.generator_ne_zero d)]
+      exact not_congr ⟨fun h => by linear_combination h, fun h => by linear_combination h⟩
+    have hαDef : Classical.choose (F.smul_generator_surjective d z) = α := rfl
+    simp only [blindChallengeEquiv, Equiv.coe_fn_mk, hαDef, hA, hB, fA, fB, fE]
+    by_cases he : wordBlindChallenge F d pk z msg H cm ⟨t₁, t₂, t₃, t₄⟩ = e
+    · simp only [he, ↓reduceIte, one_mul]
+      by_cases ha : t₁ = -cA - t₂ * cPK <;> by_cases hb : t₃ + α * t₄ = -cB <;>
+        simp only [ha, hb, ne_eq, not_true_eq_false, not_false_eq_true, and_self, and_false,
+          false_and, ↓reduceIte, ENNReal.coe_zero, one_mul, mul_zero, zero_mul, w]
+    · simp only [he, ↓reduceIte, zero_mul, mul_zero]
 
 /-- A word signature `sig` is accepted by a session on `(pk, z, msg, H)` when it is canonically
-encoded, has non-identity reconstructed `a`-commitment, and its decoded scalars satisfy
-`PartiallyBlindSig.verify`. -/
+encoded, has non-identity reconstructed commitments on both OR branches, and its decoded scalars
+satisfy `PartiallyBlindSig.verify`. -/
 private structure SessionAcceptsSig (msg : List Bool) (H : List Bool → List Bool)
     (sig : PbsSignatureWord) : Prop where
   canonical : F.toPbsSignatureWord d (F.decodePbsSignature d sig) = sig
   nonIdentityA : (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a ≠ 0
+  nonIdentityB : (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).b ≠ 0
   valid : verify (fun a b z' m => ofBits (H (encPbsHashInput
     (F.toPbsCommitPairWord d ⟨a, b⟩, F.encode d z', m)))) (F.generator d) pk z msg
     (F.decodePbsSignature d sig)
 
-/-- Exact blinding-coin probability mass for `sig` on `(pk, z, msg, H)`: `0` outside
-`SessionAcceptsSig`, `2 / q ^ 4` when `recon.a = g` (hit by both unshifted `bc*` and shifted
-`t₁* - 1`), and `1 / q ^ 4` otherwise, independent of `(cm, e, resp)`. -/
+/-- Exact unbiased blinding-coin probability mass for `sig` on `(pk, z, msg, H)`: `0` outside
+`SessionAcceptsSig` and uniform `(q ^ 2 * (q - 1) ^ 2)⁻¹` on every accepting signature,
+independent of `(cm, e, resp)` and with zero bias toward any commitment element. -/
 private noncomputable def sessionSigMass (msg : List Bool) (H : List Bool → List Bool)
     (sig : PbsSignatureWord) : ℝ≥0∞ :=
-  haveI : DecidableEq (F.Carrier d) := Classical.decEq _
   @ite ℝ≥0∞ (SessionAcceptsSig F d pk z msg H sig) (Classical.propDecidable _)
-    ((if (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a = F.generator d
-      then 2 else 1) * ((F.order d : ℝ≥0∞) ^ 4)⁻¹)
+    ((((F.order d : ℝ≥0) ^ 2 * ((F.order d - 1 : ℕ) : ℝ≥0) ^ 2)⁻¹ : ℝ≥0))
     0
-
-private theorem pbsShiftBlindingCoins_eq_matchBlinding_iff
-    {cm : CommitPair (F.Carrier d)} {e : ZMod (F.order d)} {resp : PbsSignerRespWord}
-    (hvv : ViewValid (F.generator d) pk z cm e (F.decodePbsSignerResp d resp))
-    {sig : PbsSignatureWord}
-    (hA0 : (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a ≠ 0)
-    (bcRaw : BlindingCoins (F.order d)) :
-    let bcStar := matchBlinding (F.decodePbsSignerResp d resp) (F.decodePbsSignature d sig)
-    F.pbsShiftBlindingCoins d pk cm bcRaw = bcStar ↔
-      bcRaw = bcStar ∨
-        ((reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a = F.generator d ∧
-          bcRaw = ⟨bcStar.t₁ - 1, bcStar.t₂, bcStar.t₃, bcStar.t₄⟩) := by
-  classical
-  set bcStar := matchBlinding (F.decodePbsSignerResp d resp) (F.decodePbsSignature d sig)
-  set A := (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a
-  have hA : cm.a + (bcStar.t₁ • F.generator d + bcStar.t₂ • pk) = A := by
-    simp only [A, reconCommit, bcStar, matchBlinding, hvv.commitA_eq]
-    module
-  have hpred : cm.a + ((bcStar.t₁ - 1) • F.generator d + bcStar.t₂ • pk) = A - F.generator d := by
-    rw [← hA, sub_smul, one_smul]
-    abel
-  dsimp only [pbsShiftBlindingCoins]
-  split_ifs with h0
-  · refine ⟨fun hEq => ?_, fun h => h.elim (fun h => absurd (hA.symm.trans (h ▸ h0)) hA0)
-      fun ⟨_, h⟩ => by subst h; ext <;> simp⟩
-    rcases bcRaw with ⟨t₁, t₂, t₃, t₄⟩
-    obtain ⟨ht₁, rfl, rfl, rfl⟩ := BlindingCoins.mk.inj hEq
-    rcases eq_sub_of_add_eq ht₁ with rfl
-    exact Or.inr ⟨sub_eq_zero.mp (hpred.symm.trans h0), rfl⟩
-  · exact ⟨Or.inl, fun h => h.elim id fun ⟨hAg, h⟩ =>
-      absurd (h ▸ hpred.trans (sub_eq_zero.mpr hAg)) h0⟩
 
 private theorem sum_wordBlindChallenge_unblind_eq (msg : List Bool) (H : List Bool → List Bool)
     (cm : CommitPair (F.Carrier d)) (e : ZMod (F.order d)) (resp : PbsSignerRespWord)
     (hv : wordViewValid F d pk z cm e.val.bits resp = true) (sig : PbsSignatureWord) :
     ∑ bc : BlindingCoins (F.order d),
-      (if wordBlindChallenge F d pk z msg H cm bc = e ∧ wordUnblind F d pk cm resp bc = sig then
-        (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc else 0) =
+      (if wordBlindChallenge F d pk z msg H cm bc = e ∧ wordUnblind F d resp bc = sig then
+        F.pbsIdealNonzeroBlindingCoins d pk z cm bc else 0) =
       sessionSigMass F d pk z msg H sig := by
   classical
-  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   have hvv : ViewValid (F.generator d) pk z cm e (F.decodePbsSignerResp d resp) := by
     simpa only [ofBits_bits, ZMod.natCast_zmod_val] using
-      ((F.pbsViewValidWord_eq_true_iff d pk z cm e.val.bits resp).mp hv).2.2.2.2
+      ((F.pbsViewValidWord_eq_true_iff d pk z cm e.val.bits resp).mp hv).2.2.2.2.2
   by_cases hsig : SessionAcceptsSig F d pk z msg H sig
   · set bcStar := matchBlinding (F.decodePbsSignerResp d resp) (F.decodePbsSignature d sig)
-    have hcond (bcRaw : BlindingCoins (F.order d)) :
-        (wordBlindChallenge F d pk z msg H cm bcRaw = e ∧
-          wordUnblind F d pk cm resp bcRaw = sig) ↔
-          bcRaw = bcStar ∨
-            ((reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a = F.generator d ∧
-              bcRaw = ⟨bcStar.t₁ - 1, bcStar.t₂, bcStar.t₃, bcStar.t₄⟩) :=
-      ⟨fun ⟨_, h2⟩ => (pbsShiftBlindingCoins_eq_matchBlinding_iff F d pk z hvv
-        hsig.nonIdentityA bcRaw).mp (eq_matchBlinding_of_unblind
-          (by simpa [wordUnblind] using congrArg (F.decodePbsSignature d) h2)),
-       fun h => by
-        have hsh := (pbsShiftBlindingCoins_eq_matchBlinding_iff F d pk z hvv
-          hsig.nonIdentityA bcRaw).mpr h
-        have hch := blindChallenge_matchBlinding hvv hsig.valid
-        exact ⟨by simpa only [wordBlindChallenge, hsh, bcStar] using hch,
-          by simp [wordUnblind, hsh, unblind_matchBlinding, hsig.canonical]⟩⟩
-    have hne : bcStar ≠ ⟨bcStar.t₁ - 1, bcStar.t₂, bcStar.t₃, bcStar.t₄⟩ := fun h =>
-      one_ne_zero (sub_eq_self.mp (congrArg BlindingCoins.t₁ h).symm)
-    by_cases hAg : (reconCommit (F.generator d) pk z (F.decodePbsSignature d sig)).a = F.generator d
-    · have hsplit (bcRaw : BlindingCoins (F.order d)) :
-          (if wordBlindChallenge F d pk z msg H cm bcRaw = e ∧
-              wordUnblind F d pk cm resp bcRaw = sig then
-            (PMF.uniformOfFintype (BlindingCoins (F.order d))) bcRaw else 0) =
-          (if bcRaw = bcStar then ((F.order d : ℝ≥0∞) ^ 4)⁻¹ else 0) +
-            (if bcRaw = ⟨bcStar.t₁ - 1, bcStar.t₂, bcStar.t₃, bcStar.t₄⟩ then
-              ((F.order d : ℝ≥0∞) ^ 4)⁻¹ else 0) := by
-        simp only [hcond, hAg, true_and, PMF.uniformOfFintype_apply, card_blindingCoins,
-          Nat.cast_pow]
-        by_cases h1 : bcRaw = bcStar <;>
-          by_cases h2 : bcRaw = ⟨bcStar.t₁ - 1, bcStar.t₂, bcStar.t₃, bcStar.t₄⟩ <;>
-          simp_all
-      simp_rw [hsplit]
-      simp [sessionSigMass, hsig, hAg, Finset.sum_add_distrib, two_mul]
-    · simp [sessionSigMass, hsig, hAg, hcond, PMF.uniformOfFintype_apply, card_blindingCoins]
+    have hcond (bc : BlindingCoins (F.order d)) :
+        (wordBlindChallenge F d pk z msg H cm bc = e ∧ wordUnblind F d resp bc = sig) ↔
+          bc = bcStar :=
+      ⟨fun ⟨_, h2⟩ => eq_matchBlinding_of_unblind
+        (by simpa [wordUnblind] using congrArg (F.decodePbsSignature d) h2),
+       fun h => h ▸ ⟨blindChallenge_matchBlinding hvv hsig.valid,
+         by simp [wordUnblind, bcStar, unblind_matchBlinding, hsig.canonical]⟩⟩
+    simp_rw [hcond]
+    simp only [Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte,
+      F.pbsIdealNonzeroBlindingCoins_apply, bcStar, blindCommit_matchBlinding hvv]
+    simp [sessionSigMass, hsig, hsig.nonIdentityA, hsig.nonIdentityB]
   · simp only [sessionSigMass, hsig, ↓reduceIte]
-    refine Finset.sum_eq_zero fun bc _ =>
-      ite_eq_right_iff.mpr fun ⟨he, hsig'⟩ => False.elim (hsig ?_)
-    subst hsig'
-    have hvv' := he ▸ hvv
-    have hrec : reconCommit (F.generator d) pk z
-        (unblind (F.decodePbsSignerResp d resp) (F.pbsShiftBlindingCoins d pk cm bc)) =
-        blindCommit (F.generator d) pk z cm (F.pbsShiftBlindingCoins d pk cm bc) := by
-      ext <;> simp only [reconCommit, unblind, blindCommit, hvv'.commitA_eq, hvv'.commitB_eq,
-        add_smul] <;> abel
-    refine ⟨by simp [wordUnblind], ?_, ?_⟩
-    · rw [wordUnblind, decodePbsSignature_toWord, hrec]
-      exact F.blindCommit_a_pbsShiftBlindingCoins_ne_zero d pk z cm bc
-    · rw [wordUnblind, decodePbsSignature_toWord, PartiallyBlindSig.verify, hrec]
-      have hch := hvv'.chal_eq
-      simp only [unblind, wordBlindChallenge, blindChallenge] at hch ⊢
-      linear_combination hch
+    refine Finset.sum_eq_zero fun bc _ => ?_
+    rw [F.pbsIdealNonzeroBlindingCoins_apply]
+    split_ifs with hcond hnz
+    · exfalso
+      obtain ⟨he, rfl⟩ := hcond
+      have hvv' := he ▸ hvv
+      have hrec : reconCommit (F.generator d) pk z
+          (unblind (F.decodePbsSignerResp d resp) bc) = blindCommit (F.generator d) pk z cm bc := by
+        ext <;> simp only [reconCommit, unblind, blindCommit, hvv'.commitA_eq, hvv'.commitB_eq,
+          add_smul] <;> abel
+      refine hsig ⟨by simp [wordUnblind], ?_, ?_, ?_⟩
+      · simpa [wordUnblind, hrec] using hnz.1
+      · simpa [wordUnblind, hrec] using hnz.2
+      · rw [wordUnblind, decodePbsSignature_toWord, PartiallyBlindSig.verify, hrec]
+        have hch := hvv'.chal_eq
+        simp only [unblind, wordBlindChallenge, blindChallenge] at hch ⊢
+        linear_combination hch
+    · rfl
+    · rfl
 
 private theorem wordBlindChallengeWord_eq_iff (msg : List Bool) (H : List Bool → List Bool)
     (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d)) (c : List Bool) :
@@ -471,26 +442,26 @@ private theorem sessionPairMass_symm (m₀ m₁ : List Bool) (H : List Bool → 
     (cm₀ cm₁ : CommitPair (F.Carrier d)) (c₀ c₁ : List Bool)
     (r₀ r₁ : PbsSignerRespWord) (sigs : Option (PbsSignatureWord × PbsSignatureWord)) :
     (∑' bc₀ : BlindingCoins (F.order d), ∑' bc₁ : BlindingCoins (F.order d),
-      (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₀ *
-        ((PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₁ *
+      F.pbsIdealNonzeroBlindingCoins d pk z cm₀ bc₀ *
+        (F.pbsIdealNonzeroBlindingCoins d pk z cm₁ bc₁ *
           (if wordBlindChallengeWord F d pk z m₀ H cm₀ bc₀ = c₀ ∧
               wordBlindChallengeWord F d pk z m₁ H cm₁ bc₁ = c₁ ∧
               wordViewSigs F d pk z cm₀ cm₁ c₀ c₁ r₀ r₁ bc₀ bc₁ false = sigs
            then (1 : ℝ≥0∞) else 0))) =
     (∑' bc₀ : BlindingCoins (F.order d), ∑' bc₁ : BlindingCoins (F.order d),
-      (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₀ *
-        ((PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₁ *
+      F.pbsIdealNonzeroBlindingCoins d pk z cm₀ bc₀ *
+        (F.pbsIdealNonzeroBlindingCoins d pk z cm₁ bc₁ *
           (if wordBlindChallengeWord F d pk z m₁ H cm₀ bc₀ = c₀ ∧
               wordBlindChallengeWord F d pk z m₀ H cm₁ bc₁ = c₁ ∧
               wordViewSigs F d pk z cm₀ cm₁ c₀ c₁ r₀ r₁ bc₀ bc₁ true = sigs
            then (1 : ℝ≥0∞) else 0))) := by
   have hfactor (P₀ P₁ : BlindingCoins (F.order d) → Prop) [DecidablePred P₀] [DecidablePred P₁] :
-      (∑' bc₀, ∑' bc₁, (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₀ *
-        ((PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₁ *
+      (∑' bc₀, ∑' bc₁, F.pbsIdealNonzeroBlindingCoins d pk z cm₀ bc₀ *
+        (F.pbsIdealNonzeroBlindingCoins d pk z cm₁ bc₁ *
           (if P₀ bc₀ ∧ P₁ bc₁ then (1 : ℝ≥0∞) else 0))) =
-        (∑ bc₀, if P₀ bc₀ then (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₀ else 0) *
+        (∑ bc₀, if P₀ bc₀ then F.pbsIdealNonzeroBlindingCoins d pk z cm₀ bc₀ else 0) *
           (∑ bc₁,
-            if P₁ bc₁ then (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₁ else 0) := by
+            if P₁ bc₁ then F.pbsIdealNonzeroBlindingCoins d pk z cm₁ bc₁ else 0) := by
     simp only [tsum_fintype, Finset.sum_mul_sum]
     refine Finset.sum_congr rfl fun bc₀ _ => Finset.sum_congr rfl fun bc₁ _ => ?_
     by_cases h0 : P₀ bc₀ <;> by_cases h1 : P₁ bc₁ <;> simp [h0, h1]
@@ -506,7 +477,7 @@ private theorem sessionPairMass_symm (m₀ m₁ : List Bool) (H : List Bool → 
           simp only [wordViewSigs, hok.1, hok.2, Bool.and_self, ↓reduceIte, Bool.cond_false,
             Bool.cond_true, Option.some.injEq, Prod.mk.injEq]
           have hrearr (a b c d : Prop) : (a ∧ b ∧ c ∧ d) ↔ (a ∧ c) ∧ (b ∧ d) := by tauto
-          simp_rw [and_comm (a := wordUnblind F d pk cm₁ r₁ _ = s₀), hrearr]
+          simp_rw [and_comm (a := wordUnblind F d r₁ _ = s₀), hrearr]
           rw [hfactor, hfactor,
             sum_wordBlindChallenge_unblind_eq F d pk z m₀ H cm₀
               (ofBits c₀) r₀ (hc₀.symm ▸ hok.1) s₀,
@@ -571,8 +542,8 @@ private theorem tsum_wordView_reorder (m₀ m₁ : List Bool) (H : List Bool →
                 signer.finish st₁ (if first then v.chal₀ else v.chal₁) y *
                   (@ite ℝ≥0∞ (st₂' = v.st) (Classical.propDecidable _) 1 0) *
                   ∑' bc₀ : BlindingCoins (F.order d), ∑' bc₁ : BlindingCoins (F.order d),
-                    (PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₀ *
-                      ((PMF.uniformOfFintype (BlindingCoins (F.order d))) bc₁ *
+                    F.pbsIdealNonzeroBlindingCoins d pk z cm₀ bc₀ *
+                      (F.pbsIdealNonzeroBlindingCoins d pk z cm₁ bc₁ *
                         (if wordBlindChallengeWord F d pk z ma H cm₀ bc₀ = v.chal₀ ∧
                             wordBlindChallengeWord F d pk z mb H cm₁ bc₁ = v.chal₁ ∧
                             wordViewSigs F d pk z cm₀ cm₁ v.chal₀ v.chal₁ r₀ r₁ bc₀ bc₁ b = v.sigs
@@ -588,8 +559,8 @@ private theorem tsum_wordView_reorder (m₀ m₁ : List Bool) (H : List Bool →
             (F.toPbsCommitPairWord d cm₀) c₀ r₀ &&
           F.pbsViewValidWord d (F.encode d pk) (F.encode d z)
             (F.toPbsCommitPairWord d cm₁) c₁ r₁ then
-        some (if b then (wordUnblind F d pk cm₁ r₁ bc₁, wordUnblind F d pk cm₀ r₀ bc₀)
-          else (wordUnblind F d pk cm₀ r₀ bc₀, wordUnblind F d pk cm₁ r₁ bc₁)) else none) =
+        some (if b then (wordUnblind F d r₁ bc₁, wordUnblind F d r₀ bc₀)
+          else (wordUnblind F d r₀ bc₀, wordUnblind F d r₁ bc₁)) else none) =
         wordViewSigs F d pk z cm₀ cm₁ c₀ c₁ r₀ r₁ bc₀ bc₁ b := by
     cases b <;> rfl
   have hP {cm₀ cm₁ e₀ e₁ r₀ r₁ bc₀ bc₁ st₂'} :
@@ -599,8 +570,8 @@ private theorem tsum_wordView_reorder (m₀ m₁ : List Bool) (H : List Bool →
                 (F.toPbsCommitPairWord d cm₀) e₀ r₀ &&
               F.pbsViewValidWord d (F.encode d pk) (F.encode d z)
                 (F.toPbsCommitPairWord d cm₁) e₁ r₁ then
-            some (if b then (wordUnblind F d pk cm₁ r₁ bc₁, wordUnblind F d pk cm₀ r₀ bc₀)
-              else (wordUnblind F d pk cm₀ r₀ bc₀, wordUnblind F d pk cm₁ r₁ bc₁)) else none⟩ ↔
+            some (if b then (wordUnblind F d r₁ bc₁, wordUnblind F d r₀ bc₀)
+              else (wordUnblind F d r₀ bc₀, wordUnblind F d r₁ bc₁)) else none⟩ ↔
         e₀ = c₀ ∧ e₁ = c₁ ∧ st₂' = st₂ ∧
           wordViewSigs F d pk z cm₀ cm₁ c₀ c₁ r₀ r₁ bc₀ bc₁ b = sigs := by
     simp only [PbsWordBlindnessView.mk.injEq, eq_comm (a := sigs), eq_comm (a := st₂),
@@ -648,13 +619,13 @@ theorem pbsTwoSessionWordIdealView_false_eq_true (d : F.Desc) (pk z : F.Carrier 
 
 /-! ### Word-level and asymptotic partial blindness -/
 
-/-- `pbsTwoSessionWordView` stays within statistical distance `8 / 2 ^ n` of
+/-- `pbsTwoSessionWordView` stays within statistical distance `12 / 2 ^ n` of
 `pbsTwoSessionWordIdealView`. -/
 theorem closeTo_pbsTwoSessionWordView (n : ℕ) (d : F.Desc) (pk z : F.Carrier d)
     (m₀ m₁ : List Bool) (H : List Bool → List Bool) {St₀ St₁ St₂ : Type}
     (signer : PbsWordBlindSigner (F.Carrier d) St₀ St₁ St₂) (b : Bool) :
     CloseTo (F.pbsTwoSessionWordView n d pk z m₀ m₁ H signer b)
-      (F.pbsTwoSessionWordIdealView d pk z m₀ m₁ H signer b) (8 / 2 ^ n : ℝ≥0) := by
+      (F.pbsTwoSessionWordIdealView d pk z m₀ m₁ H signer b) (12 / 2 ^ n : ℝ≥0) := by
   have hrew (bcW : PbsBlindingCoinsWord) (msg : List Bool) (cm : CommitPair (F.Carrier d)) :
       F.pbsBlindChallengeWord d (H (encPbsHashInput (F.pbsBlindCommitWord d (F.encode d pk)
         (F.encode d z) (F.toPbsCommitPairWord d cm) bcW, F.encode d z, msg))) bcW =
@@ -668,38 +639,40 @@ theorem closeTo_pbsTwoSessionWordView (n : ℕ) (d : F.Desc) (pk z : F.Carrier d
         (F.pbsBlindChallengeWord_cast d (H (encPbsHashInput
           (F.toPbsCommitPairWord d (blindCommit (F.generator d) pk z cm
             (F.decodePbsBlindingCoins d bcW)), F.encode d z, msg))) bcW)
-  have heq {α : Type} (f : BlindingCoins (F.order d) → PMF α) :
-      (PMF.uniformOfFintype (BlindingCoins (F.order d))).bind f =
-        (F.pbsIdealBlindingCoins d).bind fun bcW => f (F.decodePbsBlindingCoins d bcW) := by
-    simp [pbsIdealBlindingCoins, PMF.bind_map, Function.comp_def]
+  have heq {α : Type} (cm : CommitPair (F.Carrier d)) (f : BlindingCoins (F.order d) → PMF α) :
+      (F.pbsIdealNonzeroBlindingCoins d pk z cm).bind f =
+        ((F.pbsIdealNonzeroBlindingCoins d pk z cm).map (F.toPbsBlindingCoinsWord d)).bind
+          fun bcW => f (F.decodePbsBlindingCoins d bcW) := by
+    simp [PMF.bind_map, Function.comp_def]
   unfold pbsTwoSessionWordView pbsTwoSessionDiffTagWordView pbsTwoSessionWordIdealView
-  refine CloseTo.bind_right _ fun ⟨first, cmFirst, st₀⟩ _ => ?_
-  have hc := (F.closeTo_pbsSampleBlindingCoins n d).symm
-  rw [show ((8 / 2 ^ n : ℝ≥0) : ℝ≥0∞) = (4 / 2 ^ n : ℝ≥0) + (4 / 2 ^ n : ℝ≥0) from by
-    exact_mod_cast (by ring : (8 / 2 ^ n : ℝ≥0) = 4 / 2 ^ n + 4 / 2 ^ n)]
+  peel_binds p₀
+  rcases p₀ with ⟨first, cmFirst, st₀⟩
+  rw [show ((12 / 2 ^ n : ℝ≥0) : ℝ≥0∞) = (6 / 2 ^ n : ℝ≥0) + (6 / 2 ^ n : ℝ≥0) from by
+    exact_mod_cast (by ring : (12 / 2 ^ n : ℝ≥0) = 6 / 2 ^ n + 6 / 2 ^ n)]
   cases first <;>
-    · simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, hrew, F.pbsUnblindWord_eq,
-        F.decodePbsBlindingCoins_pbsShiftBlindingCoinsWord]
-      rw [heq]
-      refine hc.bind fun _ _ => CloseTo.bind_right _ fun _ _ => ?_
-      rw [heq]
-      exact hc.bind_left _
+    · simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, hrew, F.pbsUnblindWord_eq]
+      rw [heq cmFirst]
+      refine (F.closeTo_pbsSampleNonzeroBlindingCoins n d pk z cmFirst).symm.bind fun _ _ => ?_
+      peel_binds p₁
+      rcases p₁ with ⟨cmSecond, st₁⟩
+      rw [heq cmSecond]
+      exact (F.closeTo_pbsSampleNonzeroBlindingCoins n d pk z cmSecond).symm.bind_left _
 
 /-- **Interactive concurrent two-session partial blindness**: against any arbitrary stateful
 adaptive cheating signer scheduling both sessions in arbitrary interleaving on shared canonical `z`,
-swapping `(m₀, m₁)` induces advantage at most `16 / 2 ^ n` for every distinguisher `D`. -/
+swapping `(m₀, m₁)` induces advantage at most `24 / 2 ^ n` for every distinguisher `D`. -/
 theorem advantage_pbsTwoSessionWordGame_le (n : ℕ) (d : F.Desc) (pk z : F.Carrier d)
     (m₀ m₁ : List Bool) (H : List Bool → List Bool) {St₀ St₁ St₂ : Type}
     (signer : PbsWordBlindSigner (F.Carrier d) St₀ St₁ St₂)
     (D : PbsWordBlindnessView St₂ → Game) :
     Game.advantage (F.pbsTwoSessionWordGame n d pk z m₀ m₁ H signer D false)
         (F.pbsTwoSessionWordGame n d pk z m₀ m₁ H signer D true) ≤
-      (16 / 2 ^ n : ℝ≥0) := by
+      (24 / 2 ^ n : ℝ≥0) := by
   have hf := F.closeTo_pbsTwoSessionWordView n d pk z m₀ m₁ H signer false
   rw [F.pbsTwoSessionWordIdealView_false_eq_true d pk z m₀ m₁ H signer] at hf
-  have hsum : ((8 / 2 ^ n : ℝ≥0) : ℝ≥0∞) + ((8 / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
-      ((16 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-    exact_mod_cast (by ring : (8 / 2 ^ n : ℝ≥0) + 8 / 2 ^ n = 16 / 2 ^ n)
+  have hsum : ((12 / 2 ^ n : ℝ≥0) : ℝ≥0∞) + ((12 / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
+      ((24 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+    exact_mod_cast (by ring : (12 / 2 ^ n : ℝ≥0) + 12 / 2 ^ n = 24 / 2 ^ n)
   exact Game.advantage_bind_le_of_closeTo
     (hsum ▸ hf.trans (F.closeTo_pbsTwoSessionWordView n d pk z m₀ m₁ H signer true).symm) D
 
@@ -717,7 +690,7 @@ theorem negligible_pbsTwoSessionWordGame (d : ℕ → F.Desc)
         (F.pbsTwoSessionWordGame n (d n) (pk n) (z n) (m₀ n) (m₁ n) (H n) (signer n) (D n)
           true) := by
   negligible using (fun n => mod_cast F.advantage_pbsTwoSessionWordGame_le n (d n) (pk n) (z n)
-    (m₀ n) (m₁ n) (H n) (signer n) (D n) : ∀ n, (_ : ℝ) ≤ 16 / 2 ^ n)
+    (m₀ n) (m₁ n) (H n) (signer n) (D n) : ∀ n, (_ : ℝ) ≤ 24 / 2 ^ n)
 
 /-! ### Shared-tag boundary refutation -/
 
@@ -726,21 +699,23 @@ theorem negligible_pbsTwoSessionWordGame (d : ℕ → F.Desc)
   let p := (Decoder.bits.pair Decoder.bits).decode w
   if p.2 == delimit (F.encode d z₀) then [true] else []
 
-/-- Honest unit-key (`sk = 1`, `u = 1`) signer used in the distinct-tag linking refutation. -/
+/-- Honest unit-key (`sk = 1`, `u = 1`, `s = 1`, `d = 0`) signer used in the distinct-tag linking
+refutation. -/
 @[expose] noncomputable def pbsDiffTagSigner (d : F.Desc) :
     PbsWordBlindSigner (F.Carrier d) Unit (List Bool) Unit where
-  init := PMF.pure (false, ⟨F.generator d, 0⟩, ())
-  mid _ e₀ := PMF.pure (⟨F.generator d, 0⟩, e₀)
+  init := PMF.pure (false, ⟨F.generator d, F.generator d⟩, ())
+  mid _ e₀ := PMF.pure (⟨F.generator d, F.generator d⟩, e₀)
   finish e₀ e₁ :=
-    PMF.pure (F.pbsSignerRespondWord d [true] e₀ ⟨[true], [], []⟩,
-      F.pbsSignerRespondWord d [true] e₁ ⟨[true], [], []⟩, ())
+    PMF.pure (F.pbsSignerRespondWord d [true] e₀ ⟨[true], [true], []⟩,
+      F.pbsSignerRespondWord d [true] e₁ ⟨[true], [true], []⟩, ())
 
 /-- Distinguisher checking whether the first unblinded signature passes `pbsVerifyWord` under
-`pk = F.encode d (F.generator d)` and digest `[true]`. -/
-@[expose] noncomputable def pbsDiffTagDistinguisher (d : F.Desc)
+`pk = F.encode d (F.generator d)`, tag `z₀`, and digest `[true]`. -/
+@[expose] noncomputable def pbsDiffTagDistinguisher (d : F.Desc) (z₀ : F.Carrier d)
     (view : PbsWordBlindnessView Unit) : Game :=
   PMF.pure (match view.sigs with
-    | some (s₀, _) => F.pbsVerifyWord d (F.encode d (F.generator d)) s₀ [true]
+    | some (s₀, _) =>
+      F.pbsVerifyWord d (F.encode d (F.generator d)) (F.encode d z₀) s₀ [true]
     | none => false)
 
 /-- Explicit advantage-`1` distinct-tag linking witness for `pbsTwoSessionDiffTagWordView`
@@ -749,25 +724,25 @@ theorem advantage_pbsDiffTag_eq_one (n : ℕ) (d : F.Desc) {z₀ z₁ : F.Carrie
     (hz₀ : z₀ ≠ 0) (hz₁ : z₁ ≠ 0) (hz : z₀ ≠ z₁) :
     Game.advantage
       ((F.pbsTwoSessionDiffTagWordView n d (F.generator d) z₀ z₁ [] [] (F.pbsDiffTagHash d z₀)
-        (F.pbsDiffTagSigner d) false).bind (F.pbsDiffTagDistinguisher d))
+        (F.pbsDiffTagSigner d) false).bind (F.pbsDiffTagDistinguisher d z₀))
       ((F.pbsTwoSessionDiffTagWordView n d (F.generator d) z₀ z₁ [] [] (F.pbsDiffTagHash d z₀)
-        (F.pbsDiffTagSigner d) true).bind (F.pbsDiffTagDistinguisher d)) = 1 := by
+        (F.pbsDiffTagSigner d) true).bind (F.pbsDiffTagDistinguisher d z₀)) = 1 := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   have h1 : ofBits [true] = 1 := rfl
   have h0 : ofBits [] = 0 := rfl
-  have hsk1 : (ofBits [true] : ZMod (F.order d)) • F.generator d = F.generator d := by
-    simp [h1]
+  have hsk1 : (ofBits [true] : ZMod (F.order d)) • F.generator d = F.generator d := by simp [h1]
   have hscEq (zv : F.Carrier d) :
-      signerCommit (F.generator d) zv (F.decodePbsSignerCoins d ⟨[true], [], []⟩) =
-        ⟨F.generator d, 0⟩ := by
-    simp [signerCommit, decodePbsSignerCoins, h1, h0]
+      signerCommit (F.generator d) zv (F.decodePbsSignerCoins d ⟨[true], [true], []⟩) =
+        ⟨F.generator d, F.generator d⟩ := by simp [signerCommit, decodePbsSignerCoins, h1, h0]
   have hvalid {zv : F.Carrier d} (hzv : zv ≠ 0) (e : List Bool) :
       F.pbsViewValidWord d (F.encode d (F.generator d)) (F.encode d zv)
-        (F.toPbsCommitPairWord d ⟨F.generator d, 0⟩) e
-        (F.pbsSignerRespondWord d [true] e ⟨[true], [], []⟩) = true := by
+        (F.toPbsCommitPairWord d ⟨F.generator d, F.generator d⟩) e
+        (F.pbsSignerRespondWord d [true] e ⟨[true], [true], []⟩) = true := by
     rw [← hscEq zv, ← F.pbsSignerCommitWord_encode]
     exact F.pbsViewValidWord_honest d [true] (F.generator d) zv (F.generator_ne_zero d) hzv hsk1
-      ⟨[true], [], []⟩ (by simp [h1]) e
+      ⟨[true], [true], []⟩ (by simp [h1]) (by
+        rw [hscEq]
+        exact F.generator_ne_zero d) e
   have hH (cmW : PbsCommitPairWord) (zv : F.Carrier d) :
       F.pbsDiffTagHash d z₀ (encPbsHashInput (cmW, F.encode d zv, [])) =
         if zv = z₀ then [true] else [] := by
@@ -778,36 +753,38 @@ theorem advantage_pbsDiffTag_eq_one (n : ℕ) (d : F.Desc) {z₀ z₁ : F.Carrie
           (encPbsCommitPairWord cmW, delimit (F.encode d zv)))
     simp only [pbsDiffTagHash, hdec]
     simp [(F.encode_injective d).eq_iff]
-  have hver (eps : List Bool) (bcRaw : PbsBlindingCoinsWord) :
-      let bcW := F.pbsShiftBlindingCoinsWord d (F.encode d (F.generator d))
-        (F.toPbsCommitPairWord d ⟨F.generator d, 0⟩) bcRaw
-      F.pbsVerifyWord d (F.encode d (F.generator d))
-        (F.pbsUnblindWord d
-          (F.pbsSignerRespondWord d [true] (F.pbsBlindChallengeWord d eps bcW) ⟨[true], [], []⟩)
-          bcW) [true] =
-        decide ((ofBits eps : ZMod (F.order d)) = 1) := by
-    intro bcW
-    have ha : (blindCommit (F.generator d) (F.generator d) z₀
-        (signerCommit (F.generator d) z₀ (F.decodePbsSignerCoins d ⟨[true], [], []⟩))
-        (F.decodePbsBlindingCoins d bcW)).a ≠ 0 := by
-      simpa only [hscEq z₀, bcW, F.decodePbsBlindingCoins_pbsShiftBlindingCoinsWord] using
-        F.blindCommit_a_pbsShiftBlindingCoins_ne_zero d (F.generator d) z₀ ⟨F.generator d, 0⟩ _
-    obtain ⟨haNe, hcan, hch⟩ := (F.pbsVerifyWord_eq_true_iff d _ _ eps).mp
-      (F.pbsVerifyWord_unblind_honest d [true] (F.generator d) z₀ hsk1 ⟨[true], [], []⟩ bcW eps
-        ha).2
-    rw [Bool.eq_iff_iff, decide_eq_true_eq, F.pbsVerifyWord_eq_true_iff]
-    have h1' : (ofBits [true] : ZMod (F.order d)) = 1 := by simp [h1]
-    exact ⟨fun ⟨_, _, h⟩ => hch.symm.trans (h.trans h1'),
-      fun h => ⟨haNe, hcan, hch.trans (h.trans h1'.symm)⟩⟩
+  have hverTrue {bcW : PbsBlindingCoinsWord}
+      (hbc : bcW ∈ (ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d
+        (F.encode d (F.generator d)) (F.encode d z₀)
+        (F.toPbsCommitPairWord d ⟨F.generator d, F.generator d⟩))).support) :
+      F.pbsVerifyWord d (F.encode d (F.generator d)) (F.encode d z₀)
+        (F.pbsUnblindWord d (F.pbsSignerRespondWord d [true]
+          (F.pbsBlindChallengeWord d [true] bcW) ⟨[true], [true], []⟩) bcW) [true] = true := by
+    obtain ⟨ha, hb⟩ := F.blindCommit_ne_zero_of_mem_pbsSampleNonzeroBlindingCoins n d
+      (F.generator d) z₀ ⟨F.generator d, F.generator d⟩ hbc
+    rw [← hscEq z₀] at ha hb
+    exact (F.pbsVerifyWord_unblind_honest d [true] (F.generator d) z₀
+      (F.generator_ne_zero d) hz₀ hsk1 ⟨[true], [true], []⟩ bcW [true] ha hb).2
+  have hverFalse (bcW : PbsBlindingCoinsWord) :
+      F.pbsVerifyWord d (F.encode d (F.generator d)) (F.encode d z₀)
+        (F.pbsUnblindWord d (F.pbsSignerRespondWord d [true]
+          (F.pbsBlindChallengeWord d [] bcW) ⟨[true], [true], []⟩) bcW) [true] = false := by
+    rw [Bool.eq_false_iff]
+    intro hv
+    obtain ⟨-, -, -, -, hch⟩ := (F.pbsVerifyWord_eq_true_iff d _ _ _ _).mp hv
+    simp only [pbsUnblindWord_eq, decodePbsSignature_toWord,
+      decodePbsSignerResp_pbsSignerRespondWord, pbsBlindChallengeWord_cast,
+      unblind, signerRespond, decodePbsBlindingCoins, h0, h1, Nat.cast_zero, Nat.cast_one] at hch
+    exact zero_ne_one (by linear_combination hch : (0 : ZMod (F.order d)) = 1)
   have hgame (b : Bool) :
       (F.pbsTwoSessionDiffTagWordView n d (F.generator d) z₀ z₁ [] [] (F.pbsDiffTagHash d z₀)
-        (F.pbsDiffTagSigner d) b).bind (F.pbsDiffTagDistinguisher d) = PMF.pure (!b) := by
-    cases b <;>
-      simp only [pbsTwoSessionDiffTagWordView, pbsDiffTagSigner, pbsDiffTagDistinguisher, pmf_norm,
-        Bool.false_eq_true, ↓reduceIte, hH, hz.symm, hvalid hz₀, hvalid hz₁, Bool.and_self,
-        hver, h1, h0, Nat.cast_one, Nat.cast_zero, decide_true,
-        decide_eq_false (zero_ne_one : (0 : ZMod (F.order d)) ≠ 1),
-        PMF.bind_const, Bool.not_false, Bool.not_true]
+        (F.pbsDiffTagSigner d) b).bind (F.pbsDiffTagDistinguisher d z₀) = PMF.pure (!b) := by
+    cases b <;> simp only [pbsTwoSessionDiffTagWordView, pbsDiffTagSigner, pbsDiffTagDistinguisher,
+      pmf_norm, Bool.false_eq_true, ↓reduceIte, hH, hz.symm, hvalid hz₀, hvalid hz₁, Bool.and_self,
+      Bool.not_false, Bool.not_true]
+    · exact (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun bc₀ hbc₀ => by
+        simp only [hverTrue hbc₀, PMF.bind_const]).trans (PMF.bind_const _ _)
+    · simp only [hverFalse, PMF.bind_const]
   simp [hgame, Game.advantage, Game.succProbability]
 
 /-- **Necessity of the shared tag `z₀ = z₁` for partial blindness**: if session `0` uses nonzero
@@ -822,7 +799,7 @@ theorem not_partialBlindness_diffTag (d : F.Desc) {z₀ z₁ : F.Carrier d}
       Game.advantage
         ((F.pbsTwoSessionDiffTagWordView n d pk z₀ z₁ m₀ m₁ H signer false).bind D)
         ((F.pbsTwoSessionDiffTagWordView n d pk z₀ z₁ m₀ m₁ H signer true).bind D) = 1 :=
-  ⟨F.generator d, [], [], F.pbsDiffTagHash d z₀, F.pbsDiffTagSigner d, F.pbsDiffTagDistinguisher d,
-    fun n => F.advantage_pbsDiffTag_eq_one n d hz₀ hz₁ hz⟩
+  ⟨F.generator d, [], [], F.pbsDiffTagHash d z₀, F.pbsDiffTagSigner d,
+    F.pbsDiffTagDistinguisher d z₀, fun n => F.advantage_pbsDiffTag_eq_one n d hz₀ hz₁ hz⟩
 
 end Cslib.Crypto.DecodablePrimeOrderGroupFamily

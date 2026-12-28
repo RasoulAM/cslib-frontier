@@ -69,7 +69,7 @@ steps whose existential bounds `(tapes, states, C, D)` (raising `clock` to `D`) 
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.pbsTwoSession_indistinguishableWithin`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_pbsDiffTagAdversary_eq_one`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.not_pbsDiffTag_indistinguishableWithin`: concrete
-  concurrent two-session partial blindness (`≤ 16 / 2 ^ n`, arbitrary interleaving, no `ViewValid`
+  concurrent two-session partial blindness (`≤ 24 / 2 ^ n`, arbitrary interleaving, no `ViewValid`
   restriction) and exact `1` distinct-tag separation.
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_pbsConcreteForkCore`,
   `Cslib.Crypto.PrimeOrderGroupFamily.exists_computesInControlTimeOn_pbsConcreteForkingAdversary`,
@@ -110,10 +110,10 @@ open scoped ENNReal NNReal
 /-! ### Concrete error surface and `< 1` regime criteria -/
 
 /-- Non-extraction statistical and birthday slack for `pbsStaticInfoNativeROMScheme`:
-`(9 * q + 2) / 2 ^ n + (2 * q ^ 2 + 5 * q + 1) / 2 ^ m`. -/
+`(10 * q + 2) / 2 ^ n + (4 * q ^ 2 + 7 * q + 1) / 2 ^ m`. -/
 @[expose] noncomputable def pbsSlack (q n m : ℕ) : ℝ≥0 :=
-  ((9 * q + 2 : ℕ) : ℝ≥0) / (2 ^ n : ℝ≥0) +
-    ((2 * q ^ 2 + 5 * q + 1 : ℕ) : ℝ≥0) / (2 ^ m : ℝ≥0)
+  ((10 * q + 2 : ℕ) : ℝ≥0) / (2 ^ n : ℝ≥0) +
+    ((4 * q ^ 2 + 7 * q + 1 : ℕ) : ℝ≥0) / (2 ^ m : ℝ≥0)
 
 /-- Concrete ROM EUF-CMA error bound for `pbsStaticInfoNativeROMScheme` at query budget `q`,
 scalar-sampling parameter `n`, challenge width `m`, and discrete-logarithm advantage `ε_DL`:
@@ -121,16 +121,16 @@ scalar-sampling parameter `n`, challenge width `m`, and discrete-logarithm advan
 @[expose] noncomputable def pbsConcreteError (q n m : ℕ) (ε_DL : ℝ≥0) : ℝ≥0 :=
   pbsSlack q n m + NNReal.sqrt ((q + 1 : ℝ≥0) * (2 * ε_DL + 2 / (2 ^ n : ℝ≥0)))
 
-/-- Elementary threshold ensuring `pbsSlack q n m < 1`: `2 * (9 * q + 2) < 2 ^ n` gives `< 1 / 2`
-and `2 * (2 * q ^ 2 + 5 * q + 1) ≤ 2 ^ m` gives `≤ 1 / 2`. -/
-theorem pbsSlack_lt_one {q n m : ℕ} (hn : 2 * (9 * q + 2) < 2 ^ n)
-    (hm : 2 * (2 * q ^ 2 + 5 * q + 1) ≤ 2 ^ m) : pbsSlack q n m < 1 := by
-  have h1 : (((9 * q + 2 : ℕ) : ℝ≥0) / (2 ^ n : ℝ≥0)) < 1 / 2 := by
+/-- Elementary threshold ensuring `pbsSlack q n m < 1`: `2 * (10 * q + 2) < 2 ^ n` gives `< 1 / 2`
+and `2 * (4 * q ^ 2 + 7 * q + 1) ≤ 2 ^ m` gives `≤ 1 / 2`. -/
+theorem pbsSlack_lt_one {q n m : ℕ} (hn : 2 * (10 * q + 2) < 2 ^ n)
+    (hm : 2 * (4 * q ^ 2 + 7 * q + 1) ≤ 2 ^ m) : pbsSlack q n m < 1 := by
+  have h1 : (((10 * q + 2 : ℕ) : ℝ≥0) / (2 ^ n : ℝ≥0)) < 1 / 2 := by
     rw [div_lt_div_iff₀ (by positivity) (by positivity)]
-    exact_mod_cast (by omega : (9 * q + 2) * 2 < 1 * 2 ^ n)
-  have h2 : (((2 * q ^ 2 + 5 * q + 1 : ℕ) : ℝ≥0) / (2 ^ m : ℝ≥0)) ≤ 1 / 2 := by
+    exact_mod_cast (by omega : (10 * q + 2) * 2 < 1 * 2 ^ n)
+  have h2 : (((4 * q ^ 2 + 7 * q + 1 : ℕ) : ℝ≥0) / (2 ^ m : ℝ≥0)) ≤ 1 / 2 := by
     rw [div_le_div_iff₀ (by positivity) (by positivity)]
-    exact_mod_cast (by omega : (2 * q ^ 2 + 5 * q + 1) * 2 ≤ 1 * 2 ^ m)
+    exact_mod_cast (by omega : (4 * q ^ 2 + 7 * q + 1) * 2 ≤ 1 * 2 ^ m)
   refine (add_lt_add_of_lt_of_le h1 h2).trans_eq (by norm_num)
 
 /-- Elementary `< 1` regime for `pbsConcreteError` without `NNReal.sqrt` in the hypotheses. -/
@@ -433,7 +433,7 @@ theorem exists_withinDiscreteLogControl_pbsConcreteForkingAdversary (F : PrimeOr
 
 private theorem coe_pbsConcreteError (q n m : ℕ) (ε_DL : ℝ≥0) :
     (pbsConcreteError q n m ε_DL : ℝ) =
-      ((9 * q + 2 : ℕ) : ℝ) / 2 ^ n + ((2 * q ^ 2 + 5 * q + 1 : ℕ) : ℝ) / 2 ^ m +
+      ((10 * q + 2 : ℕ) : ℝ) / 2 ^ n + ((4 * q ^ 2 + 7 * q + 1 : ℕ) : ℝ) / 2 ^ m +
         √(((q : ℝ) + 1) * (2 * (ε_DL : ℝ) + 2 / 2 ^ n)) := by
   unfold pbsConcreteError pbsSlack
   push_cast
@@ -505,7 +505,7 @@ structure PbsWordBlindnessAdversary (F : DecodablePrimeOrderGroupFamily) (d : �
 
 /-- **Concrete word-level adaptive concurrent two-session partial blindness**: without any
 `ViewValid` hypothesis or sequential-scheduling restriction on the signer, any resource predicate
-`Within` enforcing matching info tags `z₀ = z₁` yields distinguishing advantage at most `16 / 2 ^ n`
+`Within` enforcing matching info tags `z₀ = z₁` yields distinguishing advantage at most `24 / 2 ^ n`
 (strictly `< 1` for `n ≥ 5`). -/
 theorem pbsTwoSession_indistinguishableWithin (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     {Resource : Type*} (Within : ℕ → Resource → PbsWordBlindnessAdversary F d → Prop)
@@ -513,7 +513,7 @@ theorem pbsTwoSession_indistinguishableWithin (F : DecodablePrimeOrderGroupFamil
     Game.IndistinguishableWithin
       (pbsTwoSessionWordExperiment F d · false)
       (pbsTwoSessionWordExperiment F d · true)
-      Within (fun n _ => (16 / 2 ^ n : ℝ≥0)) := by
+      Within (fun n _ => (24 / 2 ^ n : ℝ≥0)) := by
   intro n r adv hw
   have hz := hTag n r adv hw
   simpa only [pbsTwoSessionWordExperiment, ← hz, pbsTwoSessionWordView, pbsTwoSessionWordGame] using
@@ -534,7 +534,7 @@ theorem pbsTwoSession_indistinguishableWithin (F : DecodablePrimeOrderGroupFamil
   St₁ _ := List Bool
   St₂ _ := Unit
   signer n := F.pbsDiffTagSigner (d n)
-  distinguish n := F.pbsDiffTagDistinguisher (d n)
+  distinguish n := F.pbsDiffTagDistinguisher (d n) (z₀ n)
 
 /-- Exact distinguishing advantage `1` of `pbsDiffTagAdversary` whenever `z₀ n ≠ 0`, `z₁ n ≠ 0`,
 and `z₀ n ≠ z₁ n`. -/
@@ -615,16 +615,22 @@ theorem succProbability_wordEufCmaGame_pbsStaticInfoNativeROMScheme_le
     (fun y tape hcoins trs htrs answers default =>
       PrimeOrderGroupFamily.eval_pbsConcreteForkPass F.toPrimeOrderGroupFamily machine n clock q
         pkLen d hm y tape hcoins trs (by omega) answers default)
-  have hq_le : ((q + 2) * (q + q) : ℝ) / F.order d ≤ (q + 2) * (q + q) / 2 ^ width n :=
+  have hq_le : ((2 * q + 3) * (q + q) : ℝ) / F.order d ≤ (2 * q + 3) * (q + q) / 2 ^ width n :=
     div_le_div_of_nonneg_left (by positivity) (by positivity) (by exact_mod_cast hm)
   rw [← NNReal.coe_le_coe, PrimeOrderGroupFamily.coe_pbsConcreteError, heq]
-  have hδ : ((((3 * q + 2 : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ) =
-      (3 * q + 2 : ℝ) / 2 ^ n := by push_cast; ring
+  have hδ : ((((4 * q + 2 : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ) =
+      (4 * q + 2 : ℝ) / 2 ^ n := by
+    push_cast
+    ring
   rw [hδ] at hworld
-  have hnum1 : ((9 * q + 2 : ℕ) : ℝ) / 2 ^ n =
-      (q + q : ℝ) * (3 / 2 ^ n) + (3 * q + 2 : ℝ) / 2 ^ n := by push_cast; ring
-  have hnum2 : ((2 * q ^ 2 + 5 * q + 1 : ℕ) : ℝ) / 2 ^ width n =
-      ((q + 2) * (q + q) : ℝ) / 2 ^ width n + (q + 1 : ℝ) / 2 ^ width n := by push_cast; ring
+  have hnum1 : ((10 * q + 2 : ℕ) : ℝ) / 2 ^ n =
+      (q + q : ℝ) * (3 / 2 ^ n) + (4 * q + 2 : ℝ) / 2 ^ n := by
+    push_cast
+    ring
+  have hnum2 : ((4 * q ^ 2 + 7 * q + 1 : ℕ) : ℝ) / 2 ^ width n =
+      ((2 * q + 3) * (q + q) : ℝ) / 2 ^ width n + (q + 1 : ℝ) / 2 ^ width n := by
+    push_cast
+    ring
   change (Game.succProbability (eufCmaGame (F.pbsWordROMScheme d hm)
     (F.pbsDecodedForger d A)) : ℝ) ≤ _ at hforgery
   simp only [discreteLogGame] at hforgery ⊢
