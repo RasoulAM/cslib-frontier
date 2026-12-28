@@ -9,21 +9,17 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Communication.HiddenMatching.MatchingFourier
 
-/-! # Matching-inclusion Fourier identities and `L₁` bias bounds for Hidden Matching -/
+/-! # Matching-inclusion Fourier identities and `L₁` TVD-to-uniform bounds for Hidden Matching -/
 
 register_result "hidden-matching-fourier-bias-bounds" where
-  title := "Exact partial-matching inclusion identity and KKL-based Fourier L₁ bias bounds for \
-    Hidden Matching"
+  title := "Exact partial-matching inclusion identity and KKL-based Fourier L₁ TVD-to-uniform \
+    bounds for Hidden Matching"
   topic := "communication complexity"
   sources := [
     { paper := GavinskyKempeKerenidisRazDeWolf2007,
-      theorem := "Theorem 1, Lemma 5, and Lemma 6",
-      locator := "§1 p. 3 and §3 pp. 9–12 (arXiv:quant-ph/0611209v3; published STOC pagination \
-        unverified)" },
-    { paper := BarYossefJayramKerenidis2004,
-      theorem := "Section 2 and Theorem 5.1",
-      locator := "§2 pp. 5–6 and §5 pp. 10–12 (ECCC TR04-036; published STOC pagination \
-        unverified)" }
+      theorem := "Theorem 1 and Lemma 5",
+      locator := "arXiv:quant-ph/0611209v3: §1.1 p. 3 and §3.2 p. 12 (Theorem 1), §3.1 p. 10 \
+        (eq. (2) L₁ TVD), §3.1 p. 9 (Lemma 5)" }
   ]
   theorems := [
     Cslib.Communication.card_partialMatching,
@@ -31,18 +27,32 @@ register_result "hidden-matching-fourier-bias-bounds" where
     Cslib.Communication.prob_exists_edgeVertices_eq,
     Cslib.Communication.choose_div_choose_two_mul_le,
     Cslib.Communication.hm_set_expect_edge_sq_le,
-    Cslib.Communication.bhm_set_l1_bias_sq_le
+    Cslib.Communication.bhm_set_l1_bias_sq_le,
+    Cslib.Communication.partialMatching_expect_tvd_uniform_sq_le,
+    Cslib.Communication.exists_gamma_partialMatching_expect_tvd_uniform_le
   ]
   review := .recorded
-  reviewNote := "Awaiting independent non-author PR review against arXiv:quant-ph/0611209v3 and \
-    ECCC TR04-036 (published STOC pagination unverified); not human review."
+  reviewNote := "Updated Lean formalization to prove Gavinsky et al. Theorem 1 (full L₁ \
+    TVD-to-uniform bound with alpha = m / (2 * n) scaling, retaining all nonempty even and odd \
+    Fourier levels) alongside verified Lemma 5 (arXiv:quant-ph/0611209v3, SHA-256 \
+    6e623c66dae14063). Newly added Theorem 1 Lean proof and updated scope/sources await \
+    separate-context delta primary-source check; not human review."
   scope := "Proves the exact cardinality of ordered partial matchings PartialMatching n m, the \
-    exact matching-inclusion probability choose m k / choose (2 * n) (2 * k) for even subsets \
-    of size 2 * k (matching Gavinsky et al. Lemma 5), the ratio decay bound \
-    (k / (2 * n))^k for 2 * m ≤ n, the expected squared degree-2 edge-parity Fourier weight \
-    bound for HM_n (hm_set_expect_edge_sq_le), and the KKL/Level-k-based expected L₁ \
-    distinguishing bias bound for BHM_{n, m} (bhm_set_l1_bias_sq_le, matching Gavinsky et al. \
-    Theorem 1 for uniform sets A ⊆ {0, 1}^{2n} with 3 log(1 / α) ≤ √n). Note that \
-    Bar-Yossef–Jayram–Kerenidis §5 proves its HM_n lower bound combinatorially rather than via \
-    Fourier analysis; this module formalizes the combinatorial and Fourier-analytic bias core, \
-    not the end-to-end Yao/quantum one-way protocol separation itself."
+    exact matching-inclusion probability choose m k / choose (2 * n) (2 * k) for even subsets of \
+    size 2 * k with k ≤ m ≤ n (prob_exists_edgeVertices_eq formalizes the k ≤ m case of Gavinsky \
+    et al. Lemma 5, §3.1 p. 9, whereas the source also notes the zero-probability case for \
+    oversized endpoint sets k > m), the binomial ratio decay bound choose_div_choose_two_mul_le \
+    (via an internal alpha-retaining ratio bound (m * k / n ^ 2) ^ k = (2 * α * k / n) ^ k for \
+    1 ≤ k ≤ m and 2 * m ≤ n), the unconditional expected squared L₁ TVD-to-uniform bound on even \
+    input length N = 2 * n (partialMatching_expect_tvd_uniform_sq_le) retaining all nonempty \
+    Fourier modes (both even and odd |T|) and full m-scaling, and the even-input-length \
+    N = 2 * n specialization of Gavinsky et al. Theorem 1 \
+    (exists_gamma_partialMatching_expect_tvd_uniform_le, §1.1 p. 3 and §3.2 p. 12): there exists \
+    a universal constant γ > 0 (witnessed by γ = 1 / 18) such that for all 1 ≤ m with 2 * m ≤ n \
+    (matching density α = m / (2 * n) ∈ (0, 1 / 4]), c ≥ 1, |A| ≥ 2 ^ (2 * n - c), and \
+    c ≤ γ * ε * √(2 * n / α), the expected L₁ total variation distance E_M[‖p_M - U‖_tvd] \
+    (Eq. (2), §3.1 p. 10) is at most ε. Also preserves the degree-2 matching Fourier weight bound \
+    hm_set_expect_edge_sq_le and the strictly weaker complement-distinguishing L₁ bias bound \
+    bhm_set_l1_bias_sq_le. Formalizes the combinatorial and Fourier-analytic bias core for even \
+    input lengths N = 2 * n, not the end-to-end Yao/quantum one-way protocol separation \
+    (Theorem 2) or BJK04 Theorem 5.1."
