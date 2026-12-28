@@ -188,21 +188,14 @@ private theorem subtreePrePass_storeTriple_of {h : ValidRegime U V n R p_min q_m
     ((Nat.le_mul_of_pos_left n Nat.two_pos).trans h.two_mul_n_le_univ))
   have hinp : mkPrePassInput (fun i : Fin 93 => (s .cfg).mem (0 + i.val)) a = inp :=
     mkPrePassInput_eq h hcfg a
-  have hf92 : Fits w 92 := by
-    have h6 := packOffset_physPrefixLens h w
-    have h0 : physPrefixLens h w ⟨0, by decide⟩ = 95 := rfl
-    exact ((show 92 ≤ packOffset (physPrefixLens h w) 6 by omega).trans
-      (Nat.le_add_right _ _)).trans_lt (fits_fullSpaceWords (w := w) h (Nat.le_of_lt hU) hV.le).2
+  obtain ⟨hf95, hld⟩ := loadCfgSlice_of_cfgRep h (Nat.le_of_lt hU) hV.le 93 0 (by decide) hcfg
+  have hf92 : Fits w 92 := (by decide : 92 ≤ cfgWords).trans_lt hf95
   have hc0 : Fits w ((s .cfg).mem (0 + (0 : Fin 93).val) + 1) :=
     ((congrArg (· + 1) (hcfg.2 0 (by decide))).trans (Nat.sub_add_cancel hU1)).le.trans_lt hU
   have hc1 : Fits w ((s .cfg).mem (0 + (1 : Fin 93).val) + 1) :=
     ((congrArg (· + 1) (hcfg.2 1 (by decide))).trans (Nat.sub_add_cancel h.val_pos)).le.trans_lt hV
-  obtain ⟨hv_m, -, -, hpost₀⟩ := Memory.framedTriple_iff.mp hft
-  have hfr_w := (hQfr _ _ hpost₀).le
-  have hfr0 : ((Memory.spec 0).clientState ⟨(s .core).mem, (s .core).frontier⟩
-      (subtreePrePassGenProg (mkPrePassInput (fun i => (s .cfg).mem (0 + i.val)) a))).frontier ≤
-      (s .core).frontier := by
-    rwa [hinp, ← Cslib.WordRAM.Realization.clientState_width w]
+  obtain ⟨hfr0, hce_m, hof⟩ := onPort_core_step h hw hwf
+    (fun _ => subtreeStepModSet_lt_totalSpaceWords h) hft hQfr
   let q : (Fin 93 → ℕ) → Store.Prog coreSig PrePassOut := fun cv =>
     Store.onPort (σ := coreSig) CorePort.core rfl (subtreePrePassGenProg (mkPrePassInput cv a))
   have hce : Store.cost (subtreePrePass a) s =
@@ -211,18 +204,11 @@ private theorem subtreePrePass_storeTriple_of {h : ValidRegime U V n R p_min q_m
     change Store.cost ((loadCfgSlice 93 0).bind q) s = _
     rw [Store.cost_bind, hc_l, hr_l, hs_l]
     dsimp only [q]
-    rw [hinp, Store.cost_onPort (σ := coreSig) CorePort.core rfl w _ s hw.ge hv_m hfr_w,
-      ← memoryCost_eq_totalCost 0]
+    rw [hinp, hce_m]
   refine ⟨⟨hf92, hc0, hc1, hw,
-      hwf.frontier_fits, by rwa [← hinp] at hpre, hfr0⟩, hce, ?_⟩
-  have hld := loadCfgSlice_triple (w := w) 93 0 s ((by decide : 0 + 93 ≤ cfgWords).trans hcfg.1)
-    fun i hi => (hcfg.2 (0 + i) (show 0 + i < 95 by omega)).le.trans_lt
-      (canonicalCfgWord_fits h (Nat.le_of_lt hU) hV.le (0 + i))
-  have hof := Store.StoreTriple.of_framedTriple (σ := coreSig) CorePort.core rfl hw
-    (fun idx _ => hwf.mem_fits idx) hft (fun _ _ hp => (hQfr _ _ hp).le)
+      hwf.frontier_fits, by rwa [← hinp] at hpre, by rwa [← hinp] at hfr0⟩, hce, ?_⟩
   rw [← hinp] at hof
-  obtain ⟨hv, hcost, hms, hoth, hmod, hpost⟩ := Store.storeTriple_iff.mp hof
-  have hst_eq := (canonical_streamBase_add_eq (w := w) (base := 0) h).trans (Nat.zero_add _)
+  obtain ⟨hv, hcost, hms, hcfg', -, -, htail, hpost⟩ := Store.storeTriple_iff.mp hof
   rw [show subtreePrePass a = loadCfgSlice 93 0 >>= q from rfl]
   refine Store.StoreTriple.bind (σ := coreSig) (F := StoreFootprint.only {CorePort.core})
     (F₂ := StoreFootprint.only {CorePort.core}) (q := q) hld ?_
@@ -230,10 +216,7 @@ private theorem subtreePrePass_storeTriple_of {h : ValidRegime U V n R p_min q_m
       Set.mem_empty_iff_false] at hm)
     Set.Subset.rfl (fun _ => Set.Subset.rfl) Set.Subset.rfl le_rfl
   rintro cv s' ⟨rfl, rfl⟩
-  refine Store.storeTriple_iff.mpr ⟨hv, hcost, hms, hoth .cfg (by decide),
-    fun idx hlo hhi => hmod.mem_eq_of_not_mem hhi fun hm => Nat.not_lt_of_ge hlo ?_, hpost⟩
-  exact hm.elim (fun h1 => h1.2.trans_le ((Nat.le_add_right _ _).trans
-      ((Nat.le_add_right _ _).trans_eq hst_eq))) (fun h2 => h2.2.trans_eq hst_eq)
+  exact Store.storeTriple_iff.mpr ⟨hv, hcost, hms, hcfg', htail, hpost⟩
 
 /-- Level-`1` `Store.StoreTriple` for `subtreePrePass` at `base = 0` (arbitrary `cnts`, no root-pool
 push, preserving `CorePort.cfg` and `[totalSpaceWords h w, (s .core).frontier)`). -/

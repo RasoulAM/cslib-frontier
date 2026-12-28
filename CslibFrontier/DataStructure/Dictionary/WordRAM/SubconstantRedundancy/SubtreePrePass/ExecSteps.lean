@@ -56,7 +56,7 @@ the unified subtree pre-pass (separated to keep each module well below the file-
 
 * `realizesBounded_prePassRouteAndRecord`, `realizesBounded_prePassPhase2`,
   `realizesBounded_prePassTail`: uniform `RealizesBounded .exact` (`work = 0`) certificates.
-* `prePass_len_eq_card_of_nodup`, `prePass_rec_append_ok`, `prePass_del_iff_of_spec`,
+* `prePass_rec_append_ok`, `prePass_del_iff_of_spec`,
   `prePass_fbo_le_rootPoolOff`, `prePass_qmod_sub`, `prePass_leafFrame_mid`: shared emitted-list,
   deletion-flag, offset, and frame helpers.
 * `prePassRouteAndRecord_spec`, `prePassPhase2_spec`, `prePassTail_spec`: canonical
@@ -350,13 +350,6 @@ theorem realizesBounded_prePassTail :
 
 section Shared
 variable {U V n R p_min q_min p_max q_max : ℕ}
-
-/-- Length of an emitted-record list with duplicate-free keys equals its key-set cardinality. -/
-theorem prePass_len_eq_card_of_nodup {P : TreeSchedule} {l : List (EmittedRec P)}
-    {S : Finset (Fin P.paddedUniv)} (hnd : (l.map (·.key)).Nodup)
-    (hfs : (l.map (·.key)).toFinset = S) : l.length = S.card := by
-  have hc := congrArg Finset.card hfs
-  rwa [List.toFinset_card_of_nodup hnd, List.length_map] at hc
 
 /-- Concatenating two emitted-record lists with disjoint key sets and distinct `slotCodeLevel`s
 preserves key and code `Nodup` and unions their key sets. -/

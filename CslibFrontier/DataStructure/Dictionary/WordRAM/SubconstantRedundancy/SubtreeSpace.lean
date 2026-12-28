@@ -48,11 +48,18 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
   and `rootPoolDir` ports (requiring only `U ≤ 2 ^ w`).
 * `treeMemRep_iff_treeStoreRep`: full equivalence between `Layout.TreeMemRep` and `TreeStoreRep`
   on `(coreLayout h w base).get (ofMemStore w fr mem)`.
+* `readBitsAt_eq_of_coreView`: recovers equality of a `k ≤ w` `readBitsAt` slice inside one
+  `CoreRegion` from `ModifiesStore` on `coreView`.
 * `treeMemRep_of_node_slots`: preserves `TreeMemRep` and `rootForestPot` across memory
   mutations confined to the workspace `[workTmpHdrOffOf P, forestBitOffOf P)` and selected
   `NodeSlot`s of one node `(ℓ, u)` (`2 ≤ ℓ ≤ depth`), checked via single-bit agreement outside.
 * `congrTreeMemRep_nonwork`, `congrTreeMemRep_stream`: non-workspace and whole-bitstream
   preservation of both `TreeMemRep` and `rootForestPot` under `U ≤ 2 ^ w`.
+
+## Implementation notes
+
+* Also exposes `basic_widths_of_hU` (`0 < w`, `Nat.log 2 n < w`, and `ptrBitsOf P ≤ w` from
+  `U ≤ 2 ^ w` alone) for downstream framing and word-fit proofs.
 
 ## References
 
@@ -162,7 +169,8 @@ private theorem readBits_core_span {w fr base off k : ℕ}
     Nat.add_assoc (coreStreamCut h p.port.toFin.val)]
   rfl
 
-private theorem basic_widths_of_hU {w : ℕ}
+/-- Basic word-width bounds derived solely from `U ≤ 2 ^ w` (without bounding `V`). -/
+theorem basic_widths_of_hU {w : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) :
     0 < w ∧ Nat.log 2 n < w ∧ ptrBitsOf (canonicalSchedule h) ≤ w := by
   have hn2 := h.two_le_n
@@ -1253,6 +1261,21 @@ theorem treeMemRep_iff_treeStoreRep {w fr base padCard : ℕ}
 abbrev coreView (h : ValidRegime U V n R p_min q_min p_max q_max) (w base : ℕ) (mem : ℕ → ℕ) :
     AddressSpaceStore CoreRegion :=
   (coreLayout h w base).get (ofMemStore w (base + totalSpaceWords h w) mem)
+
+/-- Recover equality of a `k ≤ w` `readBitsAt` slice inside a single `CoreRegion` `r` from
+`ModifiesStore` on `coreView` (without requiring `Memory.WellFormed`). -/
+theorem readBitsAt_eq_of_coreView {w base off k : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {F : StoreFootprint CoreRegion} {mem mem' : ℕ → ℕ} (r : CoreRegion)
+    (hmod : ModifiesStore F (coreView h w base mem) (coreView h w base mem'))
+    (hkw : k ≤ w) (hlo : coreStreamCut h r.toFin.val ≤ off)
+    (hhi : off + k ≤ coreStreamCut h (r.toFin.val + 1))
+    (hout : ∀ j < k, off + j - coreStreamCut h r.toFin.val ∉ F.bits r) :
+    readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem' =
+      readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem :=
+  readBitsAt_eq_of_coreModifies (tot := layoutTotalBits h) h r hmod hkw hlo hhi
+    (hhi.trans (coreStreamCut_le_layoutTotalBits h _))
+    (canonical_streamBase_add_eq (w := w) (base := base) h).le hout
 
 private abbrev nodeWriteFp (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (S : Set NodeSlot) : StoreFootprint CoreRegion :=

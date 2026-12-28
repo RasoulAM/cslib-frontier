@@ -434,13 +434,6 @@ private theorem p3a_card_dom_eq {I m : ℕ} (tm : StorageTableMeta I m) :
       tm.inj_slots s₁ s₂ k hk (heq.symm.trans hk)
   exact h1.symm.trans ((congrArg Finset.card himg).trans h2)
 
-private theorem p3a_rootCountsOf_congr {fe : RootForestEnv} {m₁ m₂ : ℕ → ℕ} {u : ℕ}
-    (hc : u < fe.numRoots → readRootCount fe m₁ u = readRootCount fe m₂ u) :
-    rootCountsOf fe m₁ u = rootCountsOf fe m₂ u := by
-  by_cases hlt : u < fe.numRoots
-  · rw [rootCountsOf, rootCountsOf, ite_eq_left hlt, ite_eq_left hlt, hc hlt]
-  · rw [rootCountsOf, rootCountsOf, ite_eq_right hlt, ite_eq_right hlt]
-
 variable {U V n R p_min q_min p_max q_max w base ℓ₀ u₁ len extLen opMode : ℕ}
 variable {h : ValidRegime U V n R p_min q_min p_max q_max}
 variable {h2₀ : 2 ≤ ℓ₀} {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth}
@@ -918,7 +911,7 @@ private theorem p3a_finTail_inc {c1Ext : ℕ} {vs : ℕ → ℕ → ℕ} {s : Me
       rw [hins_t, wh.slice_eq, rootMapPrefix_congr fun i _ => (wh.kq_eq i).1]
       exact hsl
     · have hrc_eq : rootCountsOf fe t.mem = rootCountsOf fe s.mem :=
-        funext fun u => p3a_rootCountsOf_congr fun hlt => hoth (2 * u) (by omega) (by omega)
+        funext fun u => rootCountsOf_apply_congr fun hlt => hoth (2 * u) (by omega) (by omega)
       have hsi := sum_insCount_update hu' fun u hu₀ hne => (hho u hu₀ hne).2
       rw [hins_t] at hsi
       rw [memoryCost_bind', hrr, hrs, hri, hs₁e, memoryCost_writeRootHdrGenProg,
@@ -1159,7 +1152,7 @@ private theorem p3a_loopAndFin_spec
     obtain ⟨ek, eq'⟩ := hp.kq s hsc
     exact ⟨ek.trans fk, eq'.trans fq, fv⟩
   · have ha := ham fun u hu₂ hne => (hc0 u hu₂ hne).trans
-      (p3a_rootCountsOf_congr fun hlt => (hlp.hdr_eq u hlt).1.symm)
+      (rootCountsOf_apply_congr fun hlt => (hlp.hdr_eq u hlt).1.symm)
     have hsum : ∑ u ∈ Finset.range fe.numRoots, readRootInsCount fe s₂.mem u =
         ∑ u ∈ Finset.range fe.numRoots, readRootInsCount fe s₀.mem u :=
       Finset.sum_congr rfl fun u hu => (hlp.hdr_eq u (Finset.mem_range.mp hu)).2

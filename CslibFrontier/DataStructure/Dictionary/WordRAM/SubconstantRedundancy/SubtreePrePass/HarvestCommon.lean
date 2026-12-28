@@ -44,8 +44,8 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
   `NodeStoreSem.node_key_end_iff`, `harvest_nodeAt_of_inSubtree`,
   `harvest_nodeAt_range`: domain-witness, slot-prefix induction, and subtree-routing helpers.
 * `harvest_eleven_le_w`, `canonical_harvestItemBounds`, `harvest_decodeSlotOff_root_eq`,
-  `harvest_decodeSlotOff_inner_eq`, `HarvestedRecOk.mono_active`,
-  `HarvestedRecOk.congr_below_leaf`: width/layout bounds, canonical root/inner slot-offset
+  `harvest_decodeSlotOff_inner_eq`, `decodeSlotOff_leaf_eq`, `HarvestedRecOk.mono_active`,
+  `HarvestedRecOk.congr_below_leaf`: width/layout bounds, canonical root/inner/leaf slot-offset
   decoding, and below-leaf record transport.
 * `ItemWindowFrame.to_agreesStatic`, `ItemWindowFrame.snoc_emit`,
   `ItemWindowFrame.to_coreModifies`,
@@ -54,7 +54,8 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
   `.guard`, `.bridgeSeed`, and `.altSeeds` intact), preservation of `SharedRootPoolRep` (arbitrary
   `cnts` on `[0, 2 * P.numNodes 1)`), `RootSubtreeRep`, and `rootForestPot`, and the
   `RootSubtreeRep.focus` extractor.
-* `harvest_del_branch`, `harvest_readSubtreeRangeCap_canonical`, `HarvestRecsInv.empty_init`,
+* `harvest_del_branch`, `prePass_len_eq_card_of_nodup`, `harvest_readSubtreeRangeCap_canonical`,
+  `HarvestRecsInv.empty_init`,
   `HarvestRecsInv.map_pred`, `HarvestRecsInv.skip_del`, `HarvestRecsInv.res_le_cap`,
   `HarvestRecsInv.res_lt_cap`, `HarvestRecsInv.snoc_stage`, `HarvestRecsInv.to_stagePost`: shared
   loop-prefix and deletion-branch helpers.
@@ -333,6 +334,24 @@ theorem harvest_decodeSlotOff_inner_eq {w base ℓ₀ rootU1 u₀ ℓ rel sl : �
   simp only [mkCanonicalLevelDesc, ite_eq_left (Nat.one_le_of_lt h2), Nat.shiftLeft_eq]
   rfl
 
+/-- Evaluate canonical `decodeSlotOff` on a leaf-level slot code `(depth, rel, sl)`. -/
+theorem decodeSlotOff_leaf_eq {w base ℓ₀ rootU1 u₀ rel sl : ℕ} (mem : ℕ → ℕ)
+    (hrel : rel < 2 ^ ((canonicalSchedule h).idBits ℓ₀ / 4))
+    (hsl : sl < 2 ^ ((canonicalSchedule h).idBits ℓ₀ / 4)) :
+    let P := canonicalSchedule h
+    decodeSlotOff (mkCanonicalSlotDecodeCfg h w base ℓ₀ rootU1 u₀) mem
+        (packSlotCode (P.idBits ℓ₀ / 4) P.depth rel sl) =
+      leafSlotsBaseOffOf h +
+        ((subtreeBase P ℓ₀ u₀ P.depth + rel) * leafN P + sl) *
+          Spillover.memBits (leafX P) (leafN P) := by
+  intro P
+  obtain ⟨hs, hr, hℓ⟩ := slotCode_packSlotCode (ℓ := P.depth) hrel hsl
+  have hd2 : 2 ≤ P.depth := P.two_le_depth
+  dsimp only [decodeSlotOff, mkCanonicalSlotDecodeCfg]
+  rewrite [hℓ, hr, hs, ite_eq_right (by omega : ¬ P.depth ≤ 1),
+    ite_eq_right (Nat.lt_irrefl P.depth), ite_eq_left rfl, Nat.shiftLeft_eq]
+  rfl
+
 /-- Transport canonical `RootPoolRep` across writes preserving `[rootPoolOff, payloadBaseOffOf h)`.
 -/
 private theorem harvest_rootPoolRep_congr_below {w base : ℕ} {cnts : ℕ → ℕ} {vals : ℕ → ℕ → ℕ}
@@ -588,6 +607,12 @@ structure HarvestStagePost (h : ValidRegime U V n R p_min q_min p_max q_max)
     (recs.map (·.key)).toFinset = tgt ∧
     EmitPrefixOk h w base ℓ₀ hℓ₀ seeds u₀ s'.mem (acc₀ ++ recs) ∧
     ∀ r ∈ recs, HarvestedRecOk h w base ℓ₀ rootU1 u₀.val count1 lo hi chk valOf s'.mem r
+
+/-- Length of an emitted-record list with duplicate-free keys equals its key-set cardinality. -/
+theorem prePass_len_eq_card_of_nodup {P : TreeSchedule} {l : List (EmittedRec P)}
+    {S : Finset (Fin P.paddedUniv)} (hnd : (l.map (·.key)).Nodup)
+    (hfs : (l.map (·.key)).toFinset = S) : l.length = S.card := by
+  rw [← hfs, List.toFinset_card_of_nodup hnd, List.length_map]
 
 /-- A duplicate-free emitted prefix contained in `tgt` stays within `cap`. -/
 private theorem harvest_len_le_cap {P : TreeSchedule} {accLen cap : ℕ} {recs : List (EmittedRec P)}

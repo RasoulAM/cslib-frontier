@@ -50,8 +50,9 @@ subsequent `RootPool` layers.
 
 ## Main results
 
-* `RootPoolRep.rebound`, `RootPoolRep.congr`, `poolSlotOf_spec`: value-bound relabeling,
-  bitstream-slice congruence, and slot-resolution injectivity for `RootPoolRep`.
+* `RootPoolRep.rebound`, `RootPoolRep.of_dir_poolSlot`, `RootPoolRep.congr`, `poolSlotOf_spec`:
+  value-bound relabeling, directory-preserving value-array and bound update, bitstream-slice
+  congruence, and slot-resolution injectivity for `RootPoolRep`.
 * `RootPoolRep.slabCnt_lt_maxRootSlabs`, `RootPoolRep.sUsed_lt_maxPoolSlabs`: derived per-root and
   global active slab-count bounds under `RootPoolRep`.
 * `rootPool_coord_fit`, `dirRootTailPosIdx_inj`, `rootPool_dirFields_lt_pow`, `rootPool_two_lt_pow`,
@@ -448,10 +449,10 @@ theorem RootPoolRep.rebound {V V' : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ
       let ⟨h1, h2, h3, _⟩ := hrep.root_bounds u hu
       ⟨h1, h2, h3, hbd u hu⟩ }
 
-private theorem rootPoolRep_of_dir_congr {V : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
+private theorem rootPoolRep_of_dir_congr {V V' : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
     {vals vals' : ℕ → ℕ → ℕ} {mem mem' : ℕ → ℕ} (hrep : RootPoolRep V e counts vals mem)
     (hdir : ∀ idx < poolDirFields e, readDirField e mem' idx = readDirField e mem idx)
-    (hV : ∀ u₁ < e.numRoots, ∀ idx < counts u₁, vals' u₁ idx < V)
+    (hV : ∀ u₁ < e.numRoots, ∀ idx < counts u₁, vals' u₁ idx < V')
     (hslab : ∀ u₁ < e.numRoots, ∀ j < readDirField e mem (dirSlabCntIdx u₁), ∀ off < e.slabSize,
       readPoolSlot e mem' (readDirField e mem (dirRootSlabIdx e u₁ j) * e.slabSize + off) =
         vals' u₁ (j * e.slabSize + off))
@@ -459,7 +460,7 @@ private theorem rootPoolRep_of_dir_congr {V : ℕ} {e : RootPoolEnv} {counts : �
       ∀ ord < counts u₁ - readDirField e mem (dirSlabCntIdx u₁) * e.slabSize,
       readPoolSlot e mem' (e.poolCap - 1 - readDirField e mem (dirRootTailPosIdx e u₁ ord)) =
         vals' u₁ (readDirField e mem (dirSlabCntIdx u₁) * e.slabSize + ord)) :
-    RootPoolRep V e counts vals' mem' := by
+    RootPoolRep V' e counts vals' mem' := by
   have htu := rootPool_tUsed_le hrep
   have hd0 := hdir dirSUsedIdx (by wram_omega)
   have hd1 := hdir dirTUsedIdx (by wram_omega)
@@ -1061,6 +1062,30 @@ def poolWriteValGenProg : RootPoolEnv × (ℕ × (ℕ × ℕ)) → Memory.Prog U
       RootPoolRep V e counts vals s.mem ∧
       u₁ < e.numRoots ∧ idx < counts u₁ ∧ newVal < V
 
+/-- Transfer `RootPoolRep` from `(V, vals, mem)` to `(V', vals', mem')` when every directory field
+is unchanged, every new active value lies strictly below `V'`, and every active logical slot's
+`poolSlotOf` physical slot reads back `vals'`. -/
+theorem RootPoolRep.of_dir_poolSlot {V V' : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
+    {vals vals' : ℕ → ℕ → ℕ} {mem mem' : ℕ → ℕ} (hrep : RootPoolRep V e counts vals mem)
+    (hdir : ∀ idx < poolDirFields e, readDirField e mem' idx = readDirField e mem idx)
+    (hV : ∀ u₁ < e.numRoots, ∀ idx < counts u₁, vals' u₁ idx < V')
+    (hslot : ∀ u₁ < e.numRoots, ∀ idx < counts u₁,
+      readPoolSlot e mem' (poolSlotOf e mem u₁ idx) = vals' u₁ idx) :
+    RootPoolRep V' e counts vals' mem' := by
+  refine rootPoolRep_of_dir_congr hrep hdir hV
+    (fun u₂ hu₂ j hj off hoff => ?_) (fun u₂ hu₂ ord hord => ?_)
+  · obtain ⟨_, hqK, _, _⟩ := hrep.root_bounds u₂ hu₂
+    have hmul := Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := e.slabSize) hj
+    have hs' := hslot u₂ hu₂ (j * e.slabSize + off) (by omega)
+    dsimp only [poolSlotOf] at hs'
+    rwa [ite_eq_left (by omega), Nat.mul_comm j e.slabSize,
+      Nat.mul_add_div (Nat.zero_lt_of_lt hoff), Nat.mul_add_mod,
+      Nat.div_eq_of_lt hoff, Nat.add_zero, Nat.mod_eq_of_lt hoff, Nat.mul_comm e.slabSize j] at hs'
+  · obtain ⟨_, hqK, _, _⟩ := hrep.root_bounds u₂ hu₂
+    simpa only [poolSlotOf, ite_eq_right (Nat.not_lt_of_ge (Nat.le_add_right _ _)),
+      Nat.add_sub_cancel_left]
+      using hslot u₂ hu₂ (readDirField e mem (dirSlabCntIdx u₂) * e.slabSize + ord) (by omega)
+
 private theorem rootPoolRep_update_poolSlot {V : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}
     {vals : ℕ → ℕ → ℕ} {u₁ idx newVal : ℕ} {mem mem' : ℕ → ℕ}
     (hK : 1 ≤ e.slabSize) (hrep : RootPoolRep V e counts vals mem)
@@ -1082,22 +1107,14 @@ private theorem rootPoolRep_update_poolSlot {V : ℕ} {e : RootPoolEnv} {counts 
           (poolSlotOf_spec hrep hu₂ hidx₂).2.1, Function.update_self, Function.update_of_ne hi_ne]
     · rw [hother _ fun h => hu_ne (poolSlotOf_inj hK hrep hu₂ hidx₂ hu hidx h).1,
         (poolSlotOf_spec hrep hu₂ hidx₂).2.1, Function.update_of_ne hu_ne]
-  refine rootPoolRep_of_dir_congr hrep hdir (fun u₂ hu₂ i hi => ?_)
-    (fun u₂ hu₂ j hj off hoff => ?_) (fun u₂ hu₂ ord hord => ?_)
-  · rcases eq_or_ne u₂ u₁ with rfl | hu_ne
-    · rw [Function.update_self, Function.update_apply]
-      split_ifs <;> first | exact hval | exact (hrep.root_bounds u₂ hu₂).2.2.2 i hi
-    · simpa only [Function.update_of_ne hu_ne] using (hrep.root_bounds u₂ hu₂).2.2.2 i hi
-  · have hqK := (hrep.root_bounds u₂ hu₂).2.1
-    have hmul := Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := e.slabSize) hj
-    have hs' := hslot_eq u₂ hu₂ (j * e.slabSize + off) (by omega)
-    dsimp only [poolSlotOf] at hs'
-    rwa [ite_eq_left (by omega), Nat.mul_comm j e.slabSize, Nat.mul_add_div hK, Nat.mul_add_mod,
-      Nat.div_eq_of_lt hoff, Nat.add_zero, Nat.mod_eq_of_lt hoff, Nat.mul_comm e.slabSize j] at hs'
-  · have hqK := (hrep.root_bounds u₂ hu₂).2.1
-    simpa only [poolSlotOf, ite_eq_right (Nat.not_lt_of_ge (Nat.le_add_right _ _)),
-      Nat.add_sub_cancel_left]
-      using hslot_eq u₂ hu₂ (readDirField e mem (dirSlabCntIdx u₂) * e.slabSize + ord) (by omega)
+  refine hrep.of_dir_poolSlot hdir (fun u₂ hu₂ i hi => ?_) hslot_eq
+  obtain ⟨_, _, _, hvb⟩ := hrep.root_bounds u₂ hu₂
+  rcases eq_or_ne u₂ u₁ with rfl | hu_ne
+  · rw [Function.update_self, Function.update_apply]
+    split_ifs
+    · exact hval
+    · exact hvb i hi
+  · simpa only [Function.update_of_ne hu_ne] using hvb i hi
 
 /-- `Memory.FramedTriple` specification for `poolWriteValGenProg`. -/
 theorem poolWriteVal_framedTriple {w totalBits V : ℕ} {e : RootPoolEnv} {counts : ℕ → ℕ}

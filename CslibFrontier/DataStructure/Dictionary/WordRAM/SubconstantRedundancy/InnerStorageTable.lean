@@ -43,7 +43,8 @@ separation) into parameter-free `Memory.Prog` subroutines (`innerLocateGenProg`,
 
 ## Main results
 
-* `InnerTableMetaRep.congr`, `InnerTableRep.congr`: bitstream slice congruences.
+* `inner_slot_pay_le`, `InnerTableMetaRep.congr`, `InnerTableRep.congr`: slot payload endpoint bound
+  and bitstream slice congruences.
 * `InnerTableMetaRep.swarFindEqPre`, `swarFindEq_inner_eq_some`, `swarFindEq_inner_iff_mem_dom`,
   `swarFindEq_inner_eq_zero_iff`: `O(1)` SWAR lane-lookup bridge over `InnerTableMetaRep`
   matching `StorageTableMeta.locateSlot` and `k ∈ tm.dom`.
@@ -174,7 +175,8 @@ theorem InnerTableMetaRep.congr {e₀ e₁ : InnerTableEnv}
   cases hcap
   exact ⟨h.cap_le_pow, h.id_le_w.trans hw, h.two_cap_le_w.trans hw, fun i => hm ▸ h.lane_eq i⟩
 
-private theorem inner_slot_pay_le {e : InnerTableEnv} {i : ℕ} (hi : i < e.cap) :
+/-- Every slot `i < e.cap` ends within `[e.payloadBitOff, e.payloadBitOff + innerPayloadBits e)`. -/
+theorem inner_slot_pay_le {e : InnerTableEnv} {i : ℕ} (hi : i < e.cap) :
     e.payloadBitOff + i * (e.quotBits + e.valBits) + e.quotBits + e.valBits ≤
       e.payloadBitOff + innerPayloadBits e := by
   simpa only [Nat.add_assoc, innerSlotBits, innerPayloadBits, ← Nat.succ_mul] using

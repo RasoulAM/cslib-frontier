@@ -116,6 +116,10 @@ base offset `base` via `AddressSpace.packWithHeaderAt` and `AddressSpace.Code.to
   `ExecBounded w L` soundness (`26 + 3 * T` steps), and distributional `ExecCodeDistBounded w L`
   soundness (`26 + 3 * T` expected steps, `RepInv`-coupled along `decodePhysData`) with
   `PhysFlatFrame`.
+* `loadCfgSlice_of_cfgRep`, `subtreeStepModSet_lt_totalSpaceWords`, `onPort_core_step`:
+  `CfgRep`-based `cfgWords` word-fit plus `loadCfgSlice` triple, `base = 0` `subtreeStepModSet`
+  bound below `totalSpaceWords h w`, and shared `CorePort.core` `Store.onPort` lifter preserving
+  `cfg`, width, frontier, and `[totalSpaceWords h w, (s .core).frontier)`.
 
 ## References
 
@@ -1427,6 +1431,63 @@ theorem realizes_loadCfgSlice (m off : ℕ) :
     fun i => (hyout i).trans (congrFun (hr.symm.trans
       (Store.clientResult_width w (loadCfgSlice (m + 1) off) _).symm) i),
     fun j hj => hyfr j fun i => hj (Fin.castAdd (0 + 1) i)⟩
+
+/-- Under `CfgRep h w (s .cfg)` with `U ≤ 2 ^ w` and `V ≤ 2 ^ w`, `cfgWords` fits in `w` bits and
+`loadCfgSlice m off` satisfies its read-only `Store.StoreTriple` whenever `off + m ≤ cfgWords`. -/
+theorem loadCfgSlice_of_cfgRep {U V n R p_min q_min p_max q_max w : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w) (m off : ℕ) (hle : off + m ≤ cfgWords)
+    {s : AddressSpaceStore CorePort} (hcfg : CfgRep h w (s .cfg)) :
+    Fits w cfgWords ∧
+    Store.StoreTriple w s (loadCfgSlice m off) m (StoreFootprint.only ∅)
+      (fun c s' => c = (fun i : Fin m => (s .cfg).mem (off + i.val)) ∧ s' = s) :=
+  ⟨(physPrefixLens_le_fullSpaceWords h w ⟨0, by decide⟩).trans_lt
+      (fits_fullSpaceWords (w := w) h hU hV).2,
+   loadCfgSlice_triple (w := w) m off s (hle.trans hcfg.1) fun i hi =>
+     (hcfg.2 (off + i) (by omega)).le.trans_lt (canonicalCfgWord_fits h hU hV (off + i))⟩
+
+/-- Every word index in `subtreeStepModSet h w 0` lies strictly below `totalSpaceWords h w`. -/
+theorem subtreeStepModSet_lt_totalSpaceWords {U V n R p_min q_min p_max q_max w idx : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (hm : idx ∈ subtreeStepModSet h w 0) : idx < totalSpaceWords h w :=
+  have hst_eq := (canonical_streamBase_add_eq (w := w) (base := 0) h).trans (Nat.zero_add _)
+  hm.elim (fun h1 => h1.2.trans_le ((Nat.le_add_right _ _).trans
+    ((Nat.le_add_right _ _).trans_eq hst_eq))) (fun h2 => h2.2.trans_eq hst_eq)
+
+/-- Lift a frontier-preserving `Memory.FramedTriple` on `CorePort.core` whose footprint `M` lies in
+`[0, totalSpaceWords h w)` to a `Store.StoreTriple` preserving `CorePort.cfg`, port width, port
+frontier, and `[totalSpaceWords h w, (s .core).frontier)`, together with its width-`0` frontier
+bound and exact `Store.cost = memoryCost` identity. -/
+theorem onPort_core_step {U V n R p_min q_min p_max q_max w c : ℕ} {α : Type}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {s : AddressSpaceStore CorePort} {p : Memory.Prog α} {M : Set ℕ}
+    {Q : α → Memory.State → Prop}
+    (hw : (s .core).width = w) (hwf : Memory.WellFormed w ⟨(s .core).mem, (s .core).frontier⟩)
+    (hM : ∀ idx ∈ M, idx < totalSpaceWords h w)
+    (hft : Memory.FramedTriple w ⟨(s .core).mem, (s .core).frontier⟩ p c M Q)
+    (hQfr : ∀ r t, Q r t → t.frontier = (s .core).frontier) :
+    ((Memory.spec 0).clientState ⟨(s .core).mem, (s .core).frontier⟩ p).frontier ≤
+      (s .core).frontier ∧
+    Store.cost (Store.onPort (σ := coreSig) .core rfl p) s =
+      memoryCost p ⟨(s .core).mem, (s .core).frontier⟩ ∧
+    Store.StoreTriple w s (Store.onPort (σ := coreSig) .core rfl p) c
+      (StoreFootprint.only {.core}) fun r s' =>
+        s' .cfg = s .cfg ∧ (s' .core).width = w ∧ (s' .core).frontier = (s .core).frontier ∧
+        (∀ idx, totalSpaceWords h w ≤ idx → idx < (s .core).frontier →
+          (s' .core).mem idx = (s .core).mem idx) ∧
+        Q r ⟨(s' .core).mem, (s' .core).frontier⟩ := by
+  obtain ⟨hv_m, _, _, hq0⟩ := Memory.framedTriple_iff.mp hft
+  have hfr_w := (hQfr _ _ hq0).le
+  have hof := Store.StoreTriple.of_framedTriple (σ := coreSig) CorePort.core rfl hw
+    (fun idx _ => hwf.mem_fits idx) hft (fun r t hq => (hQfr r t hq).le)
+  obtain ⟨hv, hc, hms, hoth, hmod, hq⟩ := Store.storeTriple_iff.mp hof
+  refine ⟨by rwa [← Cslib.WordRAM.Realization.clientState_width w],
+    (Store.cost_onPort (σ := coreSig) CorePort.core rfl w p s hw.ge hv_m hfr_w).trans
+      (memoryCost_eq_totalCost 0 p _).symm,
+    Store.storeTriple_iff.mpr ⟨hv, hc, hms, hoth .cfg (by decide),
+      (hms.width_eq .core).trans hw, hms.frontier_eq .core (Set.notMem_empty _),
+      fun idx hlo hhi => hmod.mem_eq_of_not_mem hhi fun hm =>
+        Nat.not_lt_of_ge hlo (hM idx hm), hq⟩⟩
 
 end LoadCfgSlice
 

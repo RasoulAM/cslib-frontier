@@ -70,6 +70,11 @@ and alternate seed banks share one disjointness proof.
 * `TreeStoreRep.of_node_write`, `TreeStoreRep.of_rootForest_write`: store-level framing across
   single-node slot mutations and level-1 root-forest mutations.
 
+## Implementation notes
+
+* Also exposes the small port-projection equation `nodeSpan_payload_port` for downstream footprint
+  and framing proofs.
+
 ## References
 
 * [T. Li, J. Liang, H. Yu, and R. Zhou,
@@ -253,6 +258,12 @@ on `seedPort`. -/
       fe0.tableCap1 * fe0.fpBits⟩
   | .quots => ⟨.rootMeta, rootQuotArrOff fe0 + u₁ * (fe0.tableCap1 * fe0.quot1Bits),
       fe0.tableCap1 * fe0.quot1Bits⟩
+
+/-- Every node's `.payload` span lives on `CoreRegion.valStore`. -/
+theorem nodeSpan_payload_port (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (ℓ u : ℕ) : (nodeSpanWith h .seeds ℓ u .payload).port = .valStore := by
+  dsimp only [nodeSpanWith]
+  split_ifs <;> rfl
 
 private theorem ico_disj_of_sep {a₁ l₁ a₂ l₂ : ℕ}
     (h : l₁ = 0 ∨ l₂ = 0 ∨ a₁ + l₁ ≤ a₂ ∨ a₂ + l₂ ≤ a₁) :

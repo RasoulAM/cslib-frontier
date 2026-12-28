@@ -43,7 +43,7 @@ Extends `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ro
 * `RootStorage.rootHdr_read_congr`, `RootStorage.rootArr_read_congr`,
   `RootStorage.rootPool_mem_congr`, `RootStorage.rootMapPrefix_congr`,
   `RootStorage.of_rootMapPrefix_eq_some`, `RootStorage.rootMapPrefix_eq_some_iff`,
-  `RootStorage.rootCountsOf_congr`,
+  `RootStorage.rootCountsOf_apply_congr`, `RootStorage.rootCountsOf_congr`,
   `RootStorage.rootForestPot_eq_of_hdr_dir`, `RootStorage.RootStorageRep.count_eq_card_dom`,
   `RootStorage.RootStorageRep.congr`: header/array/pool/count/potential/representation congruence,
   root-array lookup characterization, and active-count vs. `StorageTable` domain-cardinality
@@ -163,6 +163,15 @@ theorem rootPool_mem_congr {V : ℕ} {fe : RootForestEnv} {counts : ℕ → ℕ}
   hpool.congr (fun _ _ => heq _ _ (Nat.le_add_right _ _))
     (fun _ _ => heq _ _ ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
 
+/-- Pointwise congruence of `rootCountsOf` at bucket `u` from matching `readRootCount` when
+`u < fe.numRoots`. -/
+theorem rootCountsOf_apply_congr {fe : RootForestEnv} {m₁ m₂ : ℕ → ℕ} {u : ℕ}
+    (hc : u < fe.numRoots → readRootCount fe m₁ u = readRootCount fe m₂ u) :
+    rootCountsOf fe m₁ u = rootCountsOf fe m₂ u := by
+  by_cases hlt : u < fe.numRoots
+  · rw [rootCountsOf, rootCountsOf, ite_eq_left hlt, ite_eq_left hlt, hc hlt]
+  · rw [rootCountsOf, rootCountsOf, ite_eq_right hlt, ite_eq_right hlt]
+
 /-- `rootCountsOf` depends only on `fe.ptrBits`-wide `readBitsAt` values inside
 `[fe.forestBitOff, rootSlicesOff fe)`. -/
 theorem rootCountsOf_congr {fe : RootForestEnv} {mem mem' : ℕ → ℕ}
@@ -170,9 +179,8 @@ theorem rootCountsOf_congr {fe : RootForestEnv} {mem mem' : ℕ → ℕ}
       readBitsAt fe.streamBase off fe.ptrBits fe.w mem' =
         readBitsAt fe.streamBase off fe.ptrBits fe.w mem) :
     rootCountsOf fe mem' = rootCountsOf fe mem :=
-  funext fun u => by
-    by_cases hu : u < fe.numRoots <;> simp only [rootCountsOf, hu, ↓reduceIte]
-    exact rootHdr_read_congr (Nat.mul_lt_mul_of_pos_left hu Nat.two_pos) hhdr
+  funext fun _ => rootCountsOf_apply_congr fun hu =>
+    rootHdr_read_congr (Nat.mul_lt_mul_of_pos_left hu Nat.two_pos) hhdr
 
 /-- `rootForestPot` depends only on `fe.ptrBits`-wide `readBitsAt` values in
 `[fe.forestBitOff, rootSlicesOff fe)` and `[rootPoolOff fe, rootPoolValOff fe)`. -/
