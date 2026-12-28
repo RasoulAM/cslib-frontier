@@ -167,24 +167,34 @@ shares and ciphertext error. -/
     (castPoly (centerLiftPoly m - (t : ℤ) • ∑ i : Fin n, e_sm i), fun i => e_sm i.val)
 
 /-- Exact threshold BGV plaintext recovery for every output supported by `bgvAdditiveDecPMF`:
-`BGV.decrypt t 0 ⟨0, comb⟩` recovers `m` whenever `2 * (t / 2 + t * B_e + n * t * B_sm) < q`. -/
+`BGV.decrypt t 0 ⟨0, comb⟩` recovers `m` whenever `2 * (t / 2 + t * B_e + n * t * B_sm) < q`. The
+error bound `he` is required only when `(t : ZMod q) ≠ 0`. -/
 theorem bgvAdditiveDecPMF_exact {d t q n B_e B_sm : ℕ} [NeZero t]
     (s : Negacyclic (ZMod q) d) (shares : Fin n → Negacyclic (ZMod q) d)
     (hs : ∑ i : Fin n, shares i = s) (C : Finset (Fin n))
     (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) (e : Negacyclic ℤ d)
     (hphase : ct.phase s = castPoly (centerLiftPoly m + (t : ℤ) • e))
-    (he : ∀ l : Fin d, |e.coeffs l| ≤ (B_e : ℤ))
+    (he : (t : ZMod q) ≠ 0 → ∀ l : Fin d, |e.coeffs l| ≤ (B_e : ℤ))
     (hq : 2 * (t / 2 + t * B_e + n * t * B_sm) < q)
     {comb : Negacyclic (ZMod q) d} {coins : (i : C) → Negacyclic ℤ d}
     (hy : (comb, coins) ∈ (bgvAdditiveDecPMF t C B_sm shares ct).support) :
     BGV.decrypt t 0 ⟨0, comb⟩ = m := by
   supp_cases hy [bgvAdditiveDecPMF] with ⟨e_sm, hsm, hcomb, _⟩
   rw [← hcomb]
-  exact bgv_decrypt_correct s shares hs ct (centerLiftPoly m + (t : ℤ) • e) m e_sm
-    hphase (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-    (BGV.abs_encrypt_phase_le m he)
-    (fun i l => (mem_support_polyUniformPMF d B_sm (e_sm i)).mp
-      ((mem_support_piFintype_iff _ _).mp hsm i) l) hq
+  by_cases htq : (t : ZMod q) = 0
+  · have hcast0 : ∀ v : Negacyclic ℤ d, castPoly (q := q) ((t : ℤ) • v) = 0 := fun v => by
+      rw [BGV.castPoly_smul_nat, htq, zero_smul]
+    refine BGV.decrypt_of_phase 0 _ (centerLiftPoly m) m ?_ (castPoly_centerLiftPoly m) fun l => ?_
+    · have hc := combine_scaled_eq Finset.univ (t : ℤ) s shares hs ct e_sm
+      simpa only [bgvPartial, partialScaled, hcast0, sub_zero, Ciphertext.phase, mul_zero] using
+        hc.trans (by rw [hphase, map_add, hcast0, hcast0, add_zero, sub_zero])
+    · have hm := abs_centerLiftPoly_le m l
+      omega
+  · exact bgv_decrypt_correct s shares hs ct (centerLiftPoly m + (t : ℤ) • e) m e_sm
+      hphase (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+      (BGV.abs_encrypt_phase_le m (he htq))
+      (fun i l => (mem_support_polyUniformPMF d B_sm (e_sm i)).mp
+        ((mem_support_piFintype_iff _ _).mp hsm i) l) hq
 
 /-- Single-honest-party `t`-scaled additive BGV flooding: for any proper corrupt coalition
 `C ≠ Finset.univ`, real and ideal decryption distributions are `CloseTo` within
@@ -200,7 +210,7 @@ theorem closeTo_bgvAdditiveDec_ideal {d t q n B_e B_sm : ℕ}
       ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) := by
   by_cases htq : (t : ZMod q) = 0
   · have hcast0 : ∀ v : Negacyclic ℤ d, castPoly (q := q) ((t : ℤ) • v) = 0 := fun v => by
-      rw [map_zsmul, ← Int.cast_smul_eq_zsmul (ZMod q), Int.cast_natCast, htq, zero_smul]
+      rw [BGV.castPoly_smul_nat, htq, zero_smul]
     have heq : bgvAdditiveDecPMF t C B_sm shares ct = bgvAdditiveIdealDecPMF t q C B_sm m := by
       unfold bgvAdditiveDecPMF bgvAdditiveIdealDecPMF
       refine congrArg (fun f => PMF.map f _) (funext fun e_sm => Prod.ext ?_ rfl)
@@ -350,14 +360,17 @@ optional budget-tagged ciphertext under the combined secret `∑ i, s i`. -/
 
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Full-Coalition Separation -/
 
-private theorem validAdditiveBGVPair_eval_aux (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
+/-- Preservation of `ValidAdditiveBGVPair` across all operations in `AdditiveRLWEOp`. The
+relinearization-key witness `hrlk` is required only when `op = .mul`, and its `ℓ_∞` error bound is
+required only when `(t : ZMod q) ≠ 0`. -/
+theorem validAdditiveBGVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) {pk : AdditiveRLWEPublicKey d q P.ksLen C}
-    {s : Fin n → Negacyclic ℤ d}
-    (hrlk : ∃ e_rlk : Fin P.ksLen → Negacyclic ℤ d,
+    {s : Fin n → Negacyclic ℤ d} (op : AdditiveRLWEOp)
+    (hrlk : op = .mul → ∃ e_rlk : Fin P.ksLen → Negacyclic ℤ d,
       IsKSK P.b (castPoly (∑ i : Fin n, s i)) (castPoly (∑ i : Fin n, s i) ^ 2) pk.rlk
         (fun j => (t : ℤ) • e_rlk j) ∧
       ((t : ZMod q) ≠ 0 → ∀ j : Fin P.ksLen, ∀ l : Fin d, |(e_rlk j).coeffs l| ≤ (P.kskBd : ℤ)))
-    (op : AdditiveRLWEOp) (ms : List (Option (AdditiveBGVMsg t P)))
+    (ms : List (Option (AdditiveBGVMsg t P)))
     (cts : List (Option (ℕ × Ciphertext d q)))
     (h : List.Forall₂ (ValidAdditiveBGVPair t P s) ms cts) :
     ValidAdditiveBGVPair t P s
@@ -393,7 +406,7 @@ private theorem validAdditiveBGVPair_eval_aux (t : ℕ) {d q n : ℕ} {C : Finse
           (fun _ => he₁) (fun _ => he₂))
       · exact hstep rfl (BGV.phase_sub_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
           (fun _ => he₁) (fun _ => he₂))
-      · obtain ⟨e_rlk, hk, herlk⟩ := hrlk
+      · obtain ⟨e_rlk, hk, herlk⟩ := hrlk rfl
         exact hstep rfl (BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk
           c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
     | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
@@ -401,28 +414,18 @@ private theorem validAdditiveBGVPair_eval_aux (t : ℕ) {d q n : ℕ} {C : Finse
     | _, _, some _, none, _, h2 | _, _, none, some _, _, h2 => exact h2.elim
   · cases op <;> simp only [additiveBGVEvalPlain, additiveBGVEvalCt, ValidAdditiveBGVPair]
 
-/-- Preservation of `ValidAdditiveBGVPair` across all operations in `AdditiveRLWEOp`. -/
-theorem validAdditiveBGVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
-    (P : AdditiveRLWEParams d q n) {pk : AdditiveRLWEPublicKey d q P.ksLen C}
-    {s : Fin n → Negacyclic ℤ d} (hpk : ValidAdditiveRLWEKeys t P pk s) (op : AdditiveRLWEOp)
-    (ms : List (Option (AdditiveBGVMsg t P))) (cts : List (Option (ℕ × Ciphertext d q)))
-    (h : List.Forall₂ (ValidAdditiveBGVPair t P s) ms cts) :
-    ValidAdditiveBGVPair t P s
-      (additiveBGVEvalPlain t P op ms) (additiveBGVEvalCt t P pk op cts) :=
-  let ⟨e_rlk, hk, herlk⟩ := hpk.2.2
-  validAdditiveBGVPair_eval_aux t P ⟨e_rlk, hk, fun _ => herlk⟩ op ms cts h
-
 /-- Paired exact decryption and single-honest-party `t`-scaled statistical simulation for
 `bgvAdditiveScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via
 `BGV.decrypt t 0 ⟨0, comb⟩`, and whenever `C ≠ Finset.univ`, real and ideal decryption
-distributions are `CloseTo` within `d * x.errBd / (2 * P.smudgeBd + 1)`. -/
+distributions are `CloseTo` within `d * x.errBd / (2 * P.smudgeBd + 1)`. The error bound `he` is
+required only when `(t : ZMod q) ≠ 0`. -/
 theorem bgvAdditiveScheme_dec_exact_and_closeTo_ideal (t : ℕ) {d q n : ℕ} [NeZero t]
     (P : AdditiveRLWEParams d q n) (C : Finset (Fin n))
     (secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
     (pk : AdditiveRLWEPublicKey d q P.ksLen C) (sk : Fin n → Negacyclic ℤ d)
     (x : AdditiveBGVMsg t P) (b : ℕ) (lct : Ciphertext d q) (e : Negacyclic ℤ d)
     (hph : lct.phase (castPoly (∑ i : Fin n, sk i)) = castPoly (centerLiftPoly x.msg + (t : ℤ) • e))
-    (he : ∀ l : Fin d, |e.coeffs l| ≤ (x.errBd : ℤ)) :
+    (he : (t : ZMod q) ≠ 0 → ∀ l : Fin d, |e.coeffs l| ≤ (x.errBd : ℤ)) :
     (∀ out ∈ ((bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw).dec sk
         (some (b, lct))).support,
       ∃ comb coins, out = some (comb, coins) ∧ BGV.decrypt t 0 ⟨0, comb⟩ = x.msg) ∧
@@ -438,7 +441,7 @@ theorem bgvAdditiveScheme_dec_exact_and_closeTo_ideal (t : ℕ) {d q n : ℕ} [N
     supp_cases hout with ⟨⟨comb, coins⟩, hy, rfl⟩
     exact ⟨comb, coins, rfl, bgvAdditiveDecPMF_exact _ _ hsum C lct x.msg e hph he
       (of_decide_eq_true x.admissible).2.2 hy⟩
-  · exact (closeTo_bgvAdditiveDec_ideal _ _ hsum C hC lct x.msg e hph (fun _ => he)).map some
+  · exact (closeTo_bgvAdditiveDec_ideal _ _ hsum C hC lct x.msg e hph he).map some
 
 /-- Adaptive `IND-CPA^D` statistical-simulation bound for collective-PK additive `n`-of-`n`
 threshold BGV for any proper corrupt coalition `C ≠ Finset.univ` and arbitrary positive modulus
@@ -462,35 +465,11 @@ theorem indCPADAdvantage_bgvAdditiveScheme_le (t : ℕ) {d q n : ℕ}
       indCPADSimAdvantage (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
         (bgvAdditiveIdealDec t P C) A +
         2 * (q_D : ℝ≥0) * (((d * P.maxErrBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0)) :=
-  let Inv (pk : AdditiveRLWEPublicKey d q P.ksLen C) (s : Fin n → Negacyclic ℤ d) : Prop :=
-    ((t : ZMod q) ≠ 0 → ∀ i l, |(s i).coeffs l| ≤ (P.secretBd : ℤ)) ∧
-    (∃ (a : Negacyclic (ZMod q) d) (e_pk : Fin n → Negacyclic ℤ d), pk.pk = collectivePK a (fun i =>
-        PublicKey.keyGenDet t (castPoly (s i)) a (castPoly (e_pk i))) ∧
-      ((t : ZMod q) ≠ 0 → ∀ i l, |(e_pk i).coeffs l| ≤ (P.pkErrBd : ℤ))) ∧
-    (∃ e_rlk : Fin P.ksLen → Negacyclic ℤ d,
-      IsKSK P.b (castPoly (∑ i : Fin n, s i)) (castPoly (∑ i : Fin n, s i) ^ 2) pk.rlk
-        (fun j => (t : ℤ) • e_rlk j) ∧
-      ((t : ZMod q) ≠ 0 → ∀ j l, |(e_rlk j).coeffs l| ≤ (P.kskBd : ℤ)))
   indCPADAdvantage_option_le (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
-    (bgvAdditiveIdealDec t P C) Inv (ValidAdditiveBGVPair t P)
+    (bgvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys t P) (ValidAdditiveBGVPair t P)
     AdditiveBGVMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
-    (fun _ hkp => by
-      by_cases htq : (t : ZMod q) = 0
-      · let _ : NeZero q := ⟨P.hq.ne'⟩
-        dsimp only [bgvAdditiveScheme, additiveRLWEKeyGen] at hkp
-        supp_cases hkp with ⟨s, _, a, e_pk, _, rlk, hrlk_mem, rfl⟩
-        obtain ⟨e', hrlk, he'⟩ := exists_isKSK_of_mem_support_kskLaw hrlk_mem
-        refine ⟨fun h => absurd htq h,
-          ⟨a, 0, by simp [PublicKey.keyGenDet, htq], fun h => absurd htq h⟩,
-          ⟨0, fun j => ?_, fun h => absurd htq h⟩⟩
-        obtain ⟨e, _, he_eq⟩ := (PMF.mem_support_map_iff _ _ _).mp (he' j)
-        have h0 : castPoly (q := q) ((t : ℤ) • e) = 0 := by
-          rw [map_zsmul, ← Int.cast_smul_eq_zsmul (ZMod q), Int.cast_natCast, htq, zero_smul]
-        simpa only [← he_eq, h0, Pi.zero_apply, smul_zero, map_zero] using hrlk j
-      · obtain ⟨hs', ⟨a, e_pk, hpk, hepk⟩, ⟨e_rlk, hk, hek⟩⟩ :=
-          validAdditiveRLWEKeys_of_mem_support t P C secretLaw pkErrLaw rlkErrLaw
-            (fun _ => hs htq) (fun _ _ => hpkErr htq) (fun h _ => hrlkErr h htq) hkp
-        exact ⟨fun _ => hs', ⟨a, e_pk, hpk, fun _ => hepk⟩, ⟨e_rlk, hk, fun _ => hek⟩⟩)
+    (fun _ hkp => validAdditiveRLWEKeys_of_mem_support t P C secretLaw pkErrLaw rlkErrLaw
+      (fun _ => hs) (fun _ => hpkErr) (fun h => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun pk s x _ hkeys hct => by
       dsimp only [bgvAdditiveScheme] at hct
@@ -503,12 +482,14 @@ theorem indCPADAdvantage_bgvAdditiveScheme_le (t : ℕ) {d q n : ℕ}
         rw [hpk_eq, hcast, ← map_sum, ← map_sum, PublicKey.phase_encryptDet_keyGenDet,
           htq, zero_smul, zero_add, smul_zero, add_zero]
       · have hcoll := collectivePK_encrypt_phase_and_noise_le t a s e_pk u e₀ e₁
-          (castPoly (centerLiftPoly x.msg)) _ (fun _ => rfl) (hs_bd htq) (he_pk htq)
+          (castPoly (centerLiftPoly x.msg)) _ (fun _ => rfl) (hs_bd htq) he_pk
           (hu htq u hu_mem) (hencErr htq e₀ he₀_mem) (hencErr htq e₁ he₁_mem)
         rw [← hpk_eq] at hcoll
         exact ⟨rfl, _, by rw [hcoll.1, map_add, add_comm],
           fun l => (hcoll.2 l).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
-    (fun _ _ op ms cts hpk h => validAdditiveBGVPair_eval_aux t P hpk.2.2 op ms cts h)
+    (fun _ _ op ms cts hpk h =>
+      validAdditiveBGVPair_eval t P op
+        (fun _ => hpk.2.2.imp fun _ ⟨hk, herlk⟩ => ⟨hk, fun _ => herlk⟩) ms cts h)
     (fun _ _ => CloseTo.refl _)
     (fun _ sk x ⟨_, lct⟩ _ hvp => by
       obtain ⟨_, e, hph, he⟩ := hvp
@@ -655,8 +636,11 @@ private example :
     fin_cases i <;> fin_cases l <;> decide
   have he_pk : ∀ i l, |(e_pk i).coeffs l| ≤ (1 : ℤ) := fun i l => by
     fin_cases i <;> fin_cases l <;> decide
-  have hpk : ValidAdditiveRLWEKeys 5 witAdditiveBGVParams pk s :=
-    ⟨hs_bd, ⟨a, e_pk, rfl, he_pk⟩, ⟨fun _ => e, isKSK_kskEncrypt 8 _ _ crsA _, fun _ => he⟩⟩
+  have hrlk : ∃ e_rlk : Fin 5 → Negacyclic ℤ 2,
+      IsKSK 8 (castPoly (∑ i : Fin 2, s i)) (castPoly (∑ i : Fin 2, s i) ^ 2) pk.rlk
+        (fun j => (5 : ℤ) • e_rlk j) ∧
+      ((5 : ZMod (2 ^ 40)) ≠ 0 → ∀ j : Fin 5, ∀ l : Fin 2, |(e_rlk j).coeffs l| ≤ (1 : ℤ)) :=
+    ⟨fun _ => e, isKSK_kskEncrypt 8 _ _ crsA _, fun _ _ => he⟩
   have hpair (m : AdditiveBGVMsg 5 witAdditiveBGVParams) (hm : m.errBd = 9) :
       ValidAdditiveBGVPair 5 witAdditiveBGVParams s (some m)
         (some (9, PublicKey.encryptDet 5 pkCol (castPoly e) (castPoly e) (castPoly e)
@@ -688,13 +672,13 @@ private example :
     dsimp only [additiveBGVEvalCt]
     rw [hmul]
     rfl
-  have hvp := validAdditiveBGVPair_eval 5 witAdditiveBGVParams hpk .mul _ _
+  have hvp := validAdditiveBGVPair_eval 5 witAdditiveBGVParams .mul (fun _ => hrlk) _ _
     (List.Forall₂.cons hp1 (List.Forall₂.cons hp2 List.Forall₂.nil))
   rw [hms, hct] at hvp
   obtain ⟨_, e_mul, hph, he_mul⟩ := hvp
   have hdec := bgvAdditiveScheme_dec_exact_and_closeTo_ideal 5 witAdditiveBGVParams {0}
     law law law law law pk s ⟨3434, witAdditiveBGVMsg1.msg * witAdditiveBGVMsg2.msg, hadm⟩
-    3434 _ e_mul hph he_mul
+    3434 _ e_mul hph (fun _ => he_mul)
   exact ⟨_, 3434, _, hms, hct, hdec.1, hdec.2 (by decide), by norm_num⟩
 
 -- W1a (IND-CPA^D bound) & W1b (full coalition): closed `0`-binder `IND-CPA^D` simulation bound

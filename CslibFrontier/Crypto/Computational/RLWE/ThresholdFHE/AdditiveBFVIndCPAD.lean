@@ -389,10 +389,14 @@ theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} [NeZero t] {C : Finset
     · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
     · next b hs =>
       cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      obtain ⟨hs_bd, _, e_rlk, hrlk, herlk⟩ := hpk
-      simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) x₁.errBd x₂.errBd
-          P.q_le_gadget (∑ i : Fin n, s i) (abs_sum_shares_le s hs_bd) pk.rlk e_rlk
+      simp only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq, true_and]
+      by_cases h1 : ((1 : ℕ) : ZMod q) = 0
+      · have hq1 : q = 1 := Nat.dvd_one.mp ((ZMod.natCast_eq_zero_iff 1 q).mp h1)
+        subst hq1
+        exact ⟨0, Negacyclic.ext (funext fun _ => Subsingleton.elim _ _), fun _ => by simp⟩
+      · obtain ⟨hs_bd, _, e_rlk, hrlk, herlk⟩ := hpk
+        exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) x₁.errBd x₂.errBd
+          P.q_le_gadget (∑ i : Fin n, s i) (abs_sum_shares_le s (hs_bd h1)) pk.rlk e_rlk
           (by simpa only [Nat.cast_one, one_smul] using hrlk) herlk
           ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩
     · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
@@ -451,20 +455,24 @@ theorem indCPADAdvantage_bfvAdditiveScheme_le (t : ℕ) {d q n : ℕ} [NeZero t]
     (bfvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys 1 P) (ValidAdditiveBFVPair t P)
     AdditiveBFVMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validAdditiveRLWEKeys_of_mem_support 1 P C secretLaw pkErrLaw rlkErrLaw
-      (fun _ => hs) (fun _ _ => hpkErr) (fun h _ => hrlkErr h) hkp)
+      (fun _ _ => hs) (fun _ _ => hpkErr) (fun h _ => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun pk s x _ hkeys hct => by
       dsimp only [bfvAdditiveScheme] at hct
       supp_cases hct with ⟨u, hu_mem, e₀, he₀_mem, e₁, he₁_mem, rfl⟩
       obtain ⟨hs_bd, ⟨a, e_pk, hpk_eq, he_pk⟩, _⟩ := hkeys
-      have hcoll := collectivePK_encrypt_phase_and_noise_le 1 a s e_pk u e₀ e₁
-        (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift x.msg)) _ (fun _ => rfl) hs_bd he_pk
-        (hu u hu_mem) (hencErr e₀ he₀_mem) (hencErr e₁ he₁_mem)
-      rw [← hpk_eq] at hcoll
-      refine ⟨rfl, _, ?_,
-        fun l => (hcoll.2 l).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩
-      rw [BFV.PhaseRel, map_add, add_comm]
-      simpa only [Nat.cast_one, one_smul] using hcoll.1)
+      by_cases h1 : ((1 : ℕ) : ZMod q) = 0
+      · have hq1 : q = 1 := Nat.dvd_one.mp ((ZMod.natCast_eq_zero_iff 1 q).mp h1)
+        subst hq1
+        exact ⟨rfl, 0, Negacyclic.ext (funext fun _ => Subsingleton.elim _ _), fun _ => by simp⟩
+      · have hcoll := collectivePK_encrypt_phase_and_noise_le 1 a s e_pk u e₀ e₁
+          (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift x.msg)) _ (fun _ => rfl) (hs_bd h1) he_pk
+          (hu u hu_mem) (hencErr e₀ he₀_mem) (hencErr e₁ he₁_mem)
+        rw [← hpk_eq] at hcoll
+        refine ⟨rfl, _, ?_,
+          fun l => (hcoll.2 l).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩
+        rw [BFV.PhaseRel, map_add, add_comm]
+        simpa only [Nat.cast_one, one_smul] using hcoll.1)
     (fun _ _ op ms cts hpk h => validAdditiveBFVPair_eval t P hpk op ms cts h)
     (fun _ _ => CloseTo.refl _)
     (fun pk sk x ⟨eb, lct⟩ _ hvp => by
@@ -608,7 +616,7 @@ private example :
   have hs_bd : ∀ i l, |(s i).coeffs l| ≤ (1 : ℤ) := fun i l => by
     fin_cases i <;> fin_cases l <;> decide
   have hpk : ValidAdditiveRLWEKeys 1 witAdditiveBFVParams pk s :=
-    ⟨hs_bd, ⟨a, e_pk, rfl, fun i l => by fin_cases i <;> fin_cases l <;> decide⟩,
+    ⟨fun _ => hs_bd, ⟨a, e_pk, rfl, fun i l => by fin_cases i <;> fin_cases l <;> decide⟩,
       ⟨fun _ => e,
         (by
           simpa only [Nat.cast_one, one_smul, witAdditiveBFVParams, pk] using
@@ -653,7 +661,7 @@ private example :
     rfl
   obtain ⟨e_rlk, hrlk, he_rlk⟩ := hpk.2.2
   obtain ⟨v, hph, hv⟩ := BFV.mul_phaseRel_le 8 5 1 (2 * 1) 9 9 witAdditiveBFVParams.q_le_gadget
-    (∑ i : Fin 2, s i) (abs_sum_shares_le s hpk.1) pk.rlk e_rlk
+    (∑ i : Fin 2, s i) (abs_sum_shares_le s hs_bd) pk.rlk e_rlk
     (by simpa [witAdditiveBFVParams] using hrlk) he_rlk
     ⟨_, hp1.2.choose_spec.1, hp1.2.choose_spec.2⟩ ⟨_, hp2.2.choose_spec.1, hp2.2.choose_spec.2⟩
   rw [show BFV.mulNoise 2 5 (2 ^ 40) 8 5 1 (2 * 1) 9 9 = 3308 from

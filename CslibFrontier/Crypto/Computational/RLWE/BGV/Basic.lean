@@ -256,7 +256,7 @@ theorem add_correct {d t q B₁ B₂ : ℕ} (s : Negacyclic (ZMod q) d)
 
 private theorem castPoly_zsmul_eq_zero_of_cast_eq_zero {d t q : ℕ} (htq : (t : ZMod q) = 0)
     (e : Negacyclic ℤ d) : castPoly (q := q) ((t : ℤ) • e) = 0 := by
-  rw [map_zsmul, ← Int.cast_smul_eq_zsmul (ZMod q), Int.cast_natCast, htq, zero_smul]
+  rw [castPoly_smul_nat, htq, zero_smul]
 
 private theorem phase_scaled_err_of_cast_eq_zero {d t q B : ℕ} {ph : Negacyclic (ZMod q) d}
     {m : Negacyclic (ZMod t) d} {u : Negacyclic ℤ d} (htq : (t : ZMod q) = 0)
@@ -270,11 +270,15 @@ private theorem phase_scaled_err_of_cast_eq_zero {d t q B : ℕ} {ph : Negacycli
     have := congrFun (congrArg Negacyclic.coeffs (hu.trans (castPoly_centerLiftPoly m).symm)) i
     simpa only [Negacyclic.coeffs_mapPoly, Int.coe_castRingHom] using this
   obtain ⟨k, hk⟩ := (ZMod.intCast_zmod_eq_zero_iff_dvd (u.coeffs i - (centerLiftPoly m).coeffs i)
-    t).mp (by push_cast; exact sub_eq_zero.mpr hm)
+    t).mp (by
+      push_cast
+      exact sub_eq_zero.mpr hm)
   have hsub : ((u.coeffs i - (centerLiftPoly m).coeffs i : ℤ) : ZMod q) = 0 := by
     rw [hk, Int.cast_mul, Int.cast_natCast, htq, zero_mul]
   simpa only [Negacyclic.coeffs_mapPoly, Int.coe_castRingHom] using
-    sub_eq_zero.mp (by push_cast at hsub; exact hsub)
+    sub_eq_zero.mp (by
+      push_cast at hsub
+      exact hsub)
 
 private theorem abs_carry_le_one {t B : ℕ} [NeZero t] {x : ℤ}
     (hx : |x| ≤ ((B + t / 2) / t : ℕ)) (hB : B ≤ 2 * (t / 2)) : |x| ≤ 1 :=

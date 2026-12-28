@@ -21,7 +21,8 @@ Provides scheme-agnostic statistical-simulation and full-coalition-necessity bui
 1-round additive `n`-of-`n` threshold RLWE schemes over arbitrary ciphertext moduli `q` (including
 power-of-two `q = 2 ^ k`, with no primality or factorial denominator clearing), designed to be
 shared across additive `n`-of-`n` threshold RLWE modules such as
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBFVIndCPAD.lean`. Background:
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBFVIndCPAD.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBGVIndCPAD.lean`. Background:
 threshold FHE decryption via noise smudging [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], and `IND-CPA^D` security [LiMicciancio2021].
 
@@ -211,11 +212,12 @@ relinearization key with `η`-scaled errors from `kskLaw`. -/
           ⟨⟨fun i => castPoly (s i.val), pk, rlk⟩, s⟩
 
 /-- Well-formedness and `ℓ_∞` error-bound invariant for secret shares `s`, `η`-scaled collective
-public key `pk.pk`, and `η`-scaled relinearization key `pk.rlk`. -/
+public key `pk.pk`, and `η`-scaled relinearization key `pk.rlk`. The secret-share bound is guarded
+by `(η : ZMod q) ≠ 0 →`. -/
 @[expose] def ValidAdditiveRLWEKeys (η : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) (pk : AdditiveRLWEPublicKey d q P.ksLen C)
     (s : Fin n → Negacyclic ℤ d) : Prop :=
-  (∀ i : Fin n, ∀ l : Fin d, |(s i).coeffs l| ≤ (P.secretBd : ℤ)) ∧
+  ((η : ZMod q) ≠ 0 → ∀ i : Fin n, ∀ l : Fin d, |(s i).coeffs l| ≤ (P.secretBd : ℤ)) ∧
   (∃ a : Negacyclic (ZMod q) d, ∃ e_pk : Fin n → Negacyclic ℤ d,
     pk.pk = collectivePK a (fun i =>
       PublicKey.keyGenDet η (castPoly (s i)) a (castPoly (e_pk i))) ∧
@@ -226,12 +228,13 @@ public key `pk.pk`, and `η`-scaled relinearization key `pk.rlk`. -/
     ∀ j : Fin P.ksLen, ∀ l : Fin d, |(e_rlk j).coeffs l| ≤ (P.kskBd : ℤ))
 
 /-- Every key pair in the support of `additiveRLWEKeyGen η` satisfies `ValidAdditiveRLWEKeys η`.
-Secret bounds are guarded by `n ≠ 0 →`, key-error bounds by `n ≠ 0 → (η : ZMod q) ≠ 0 →`, and
-relinearization-key error bounds by `P.ksLen ≠ 0 → (η : ZMod q) ≠ 0 →`. -/
+Secret bounds are guarded by `n ≠ 0 → (η : ZMod q) ≠ 0 →`, key-error bounds by
+`n ≠ 0 → (η : ZMod q) ≠ 0 →`, and relinearization-key error bounds by
+`P.ksLen ≠ 0 → (η : ZMod q) ≠ 0 →`. -/
 theorem validAdditiveRLWEKeys_of_mem_support (η : ℕ) {d q n : ℕ}
     (P : AdditiveRLWEParams d q n) (C : Finset (Fin n))
     (secretLaw pkErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (hs : n ≠ 0 → ∀ s ∈ secretLaw.support, ∀ l, |s.coeffs l| ≤ (P.secretBd : ℤ))
+    (hs : n ≠ 0 → (η : ZMod q) ≠ 0 → ∀ s ∈ secretLaw.support, ∀ l, |s.coeffs l| ≤ (P.secretBd : ℤ))
     (hpkErr : n ≠ 0 → (η : ZMod q) ≠ 0 →
       ∀ e ∈ pkErrLaw.support, ∀ l, |e.coeffs l| ≤ (P.pkErrBd : ℤ))
     (hrlkErr : P.ksLen ≠ 0 → (η : ZMod q) ≠ 0 →
@@ -246,7 +249,8 @@ theorem validAdditiveRLWEKeys_of_mem_support (η : ℕ) {d q n : ℕ}
   have hcoord : ∀ j, ∃ e : Negacyclic ℤ d, e ∈ rlkErrLaw.support ∧ (η : ℤ) • e = e' j :=
     fun j => (PMF.mem_support_map_iff _ _ _).mp (he' j)
   choose e_rlk he_rlk he_eq using hcoord
-  refine ⟨fun i => hs (Nat.ne_of_gt (Fin.pos i)) _ ((PMF.mem_support_piFin_iff _ s).mp hs_mem i),
+  refine ⟨fun hη i =>
+      hs (Nat.ne_of_gt (Fin.pos i)) hη _ ((PMF.mem_support_piFin_iff _ s).mp hs_mem i),
     ?_, ?_⟩
   · by_cases hη : (η : ZMod q) = 0
     · exact ⟨a, 0, by simp [PublicKey.keyGenDet, hη], fun _ _ => by simp⟩
