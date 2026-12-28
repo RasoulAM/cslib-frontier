@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Samuel Schlesinger
 -/
 
+import CslibFrontier.Computability.Circuit.Pi
 import CslibFrontier.Computability.MCSP.Magnification
 import CslibFrontier.Computability.MCSP.Magnification.MergeTree
 import CslibFrontier.Computability.MCSP.Magnification.MergeTree.Circuit
@@ -62,6 +63,170 @@ example : ComputableInPolyTime
         a.childStates)
     encMerge encMerge := by
   fun_prop
+
+-- Concrete positive and negative witnesses for `SolvesSearchMCSP 2 0`: the two size-0 functions
+-- on 2 inputs are the coordinate projections `x 0` and `x 1`, distinguished by truth-table entry
+-- at `![false, true]`, with certificates `[false, false]` and `[true, false]`.
+private def searchMCSP20Circuit : Circuit signature (2 ^ 2) (certLength 2 0) :=
+  Circuit.pi fun j : Fin (certLength 2 0) =>
+    if j.val = 0 then Circuit.wiring signature fun _ => BitString.equivFin 2 ![false, true]
+    else Circuit.oneGate (σ := signature) (Op.const false) Fin.elim0
+
+private theorem solvesSearchMCSP_searchMCSP20Circuit :
+    SolvesSearchMCSP 2 0 searchMCSP20Circuit := by
+  intro T hT
+  have hproj : ∃ i : Fin 2, (truthTable 2).symm T = fun x => x i := by
+    by_contra h
+    push Not at h
+    exact Nat.not_lt.2 hT (one_le_complexity_single h)
+  obtain ⟨i, hi⟩ := hproj
+  have hTval : T (BitString.equivFin 2 ![false, true]) = (i == 1) := by
+    have h := congrFun hi ![false, true]
+    rw [truthTable_symm_apply] at h
+    fin_cases i <;> simpa using h
+  have hout : List.ofFn (searchMCSP20Circuit.eval interpretation T) = [i == 1, false] := by
+    refine List.ext_getElem (by simp [certLength]) fun k hk _ => ?_
+    simp only [List.length_ofFn, certLength] at hk
+    match k with
+    | 0 => simp [searchMCSP20Circuit, hTval]
+    | 1 => simp [searchMCSP20Circuit, interpretation]
+    | k + 2 => omega
+  rw [hout]
+  fin_cases i
+  · refine ⟨by decide, fun x => ?_⟩
+    have hx : List.ofFn x = [x 0, x 1] := by
+      rw [List.ofFn_succ, List.ofFn_succ, List.ofFn_zero]
+      rfl
+    have hTx : Instance.function ⟨2, T, 0⟩ x = x 0 := congrFun hi x
+    rw [hx, hTx]
+    cases hx0 : x 0 <;> cases hx1 : x 1 <;> simpa [hx0, hx1] using
+      (by decide : evalCertificate 2 0 [false, false] [_, _] = _)
+  · refine ⟨by decide, fun x => ?_⟩
+    have hx : List.ofFn x = [x 0, x 1] := by
+      rw [List.ofFn_succ, List.ofFn_succ, List.ofFn_zero]
+      rfl
+    have hTx : Instance.function ⟨2, T, 0⟩ x = x 1 := congrFun hi x
+    rw [hx, hTx]
+    cases hx0 : x 0 <;> cases hx1 : x 1 <;> simpa [hx0, hx1] using
+      (by decide : evalCertificate 2 0 [true, false] [_, _] = _)
+
+example : SolvesSearchMCSP 2 0 searchMCSP20Circuit ∧
+    searchMCSP20Circuit.size = 1 ∧ searchMCSP20Circuit.depth ≤ 1 := by
+  refine ⟨solvesSearchMCSP_searchMCSP20Circuit, ?_, ?_⟩
+  · simp only [searchMCSP20Circuit, Circuit.size_pi]
+    decide
+  · refine Circuit.depth_pi_le _ fun j => ?_
+    split_ifs <;> simp
+
+-- Negative witness: a constant-certificate circuit fails `SolvesSearchMCSP 2 0` on `x ↦ x 1`.
+example : ¬ SolvesSearchMCSP 2 0
+    (Circuit.pi fun _ : Fin (certLength 2 0) =>
+      Circuit.oneGate (σ := signature) (Op.const false) Fin.elim0) := by
+  intro hsol
+  have ⟨_, heval⟩ := hsol (truthTable 2 fun x : BitString 2 => x 1)
+    (mk_truthTable_mem_iff.2 (by simp [complexity_single_proj]))
+  have hpt := heval ![false, true]
+  have hout : List.ofFn
+      ((Circuit.pi fun _ : Fin (certLength 2 0) =>
+        Circuit.oneGate (σ := signature) (Op.const false) Fin.elim0).eval interpretation
+          (truthTable 2 fun x : BitString 2 => x 1)) = [false, false] := by
+    refine List.ext_getElem (by simp [certLength]) fun k hk _ => ?_
+    simp only [List.length_ofFn, certLength] at hk
+    match k with
+    | 0 => simp [interpretation]
+    | 1 => simp [interpretation]
+    | k + 2 => omega
+  have hx : List.ofFn (![false, true] : BitString 2) = [false, true] := by
+    rw [List.ofFn_succ, List.ofFn_succ, List.ofFn_zero]
+    rfl
+  rw [hout, hx, Instance.function, Equiv.symm_apply_apply] at hpt
+  exact Bool.false_ne_true ((by decide : evalCertificate 2 0 [false, false] [false, true] = false)
+    ▸ hpt)
+
+-- Soundness bridge witness: decoding `searchMCSP20Circuit`'s output on `x ↦ x 1` via
+-- `readCertificate` and `Circuit.ofCode` yields a size-0 circuit computing `x ↦ x 1`.
+example :
+    let r := readCertificate 2 0
+      (List.ofFn (searchMCSP20Circuit.eval interpretation
+        (truthTable 2 fun x : BitString 2 => x 1)))
+    ∃ D : Circuit signature 2 1,
+      Circuit.ofCode 2 1 (r.1, [r.2]) = some D ∧
+      D.size ≤ 0 ∧
+      D.Computes interpretation (single fun x : BitString 2 => x 1) :=
+  solvesSearchMCSP_searchMCSP20Circuit.exists_circuit
+    (f := fun x : BitString 2 => x 1) (by simp [complexity_single_proj])
+
+-- Concrete decision circuit for `GapMCSP.yesSet (fun _ => 0)` at `n = 1` with explicit size
+-- and depth bounds: `(GapMCSP.yesSet (fun _ => 0)).slice 2 T = (!T i₀) && T i₁`.
+example : ∃ C : Circuit signature (2 ^ 1) 1,
+    C.Computes interpretation (single ((GapMCSP.yesSet fun _ => 0).slice (2 ^ 1))) ∧
+    C.size = 2 ∧ C.depth ≤ 2 := by
+  let i₀ : Fin (2 ^ 1) := BitString.equivFin 1 ![false]
+  let i₁ : Fin (2 ^ 1) := BitString.equivFin 1 ![true]
+  let C : Circuit signature (2 ^ 1) 1 :=
+    (Circuit.oneGate (σ := signature) Op.and id).comp
+      (Circuit.pi ![Circuit.oneGate (σ := signature) Op.not fun _ => i₀,
+        Circuit.wiring signature fun _ => i₁])
+  refine ⟨C, Circuit.computes_single_iff.2 fun T => ?_, by simp [C, Fin.sum_univ_two], ?_⟩
+  · rw [Bool.eq_iff_iff, GapMCSP.slice_yesSet_eq_true_iff]
+    have hC : C.eval interpretation T 0 = (!(T i₀) && T i₁) := by
+      simp [C, interpretation]
+    rw [hC, Bool.and_eq_true, Bool.not_eq_true']
+    constructor
+    · rintro ⟨h0, h1⟩
+      have heq : (truthTable 1).symm T = fun x : BitString 1 => x 0 := by
+        funext x
+        have hx : x = ![x 0] := funext fun j => by
+          fin_cases j
+          rfl
+        rw [hx, truthTable_symm_apply]
+        cases x 0
+        · simpa [i₀] using h0
+        · simpa [i₁] using h1
+      rw [heq, complexity_single_proj]
+    · intro hle
+      have hproj : ∃ i : Fin 1, (truthTable 1).symm T = fun x => x i := by
+        by_contra h
+        push Not at h
+        exact Nat.not_lt.2 hle (one_le_complexity_single h)
+      obtain ⟨i, hi⟩ := hproj
+      fin_cases i
+      refine ⟨?_, ?_⟩
+      · have h0 := congrFun hi ![false]
+        rw [truthTable_symm_apply] at h0
+        exact h0
+      · have h1 := congrFun hi ![true]
+        rw [truthTable_symm_apply] at h1
+        exact h1
+  · dsimp only [C]
+    refine (Circuit.depth_comp_le _ _).trans <|
+      Nat.add_le_add (Circuit.depth_oneGate _ _).le (Circuit.depth_pi_le (D := 1) _ fun j => ?_)
+    fin_cases j
+    · exact le_rfl
+    · exact Nat.zero_le 1
+
+-- Type-check witnesses for the strengthened simultaneous size-and-depth magnification API.
+example (hNP : NP encBits ⊆ PPolyOn encBits) :
+    ∃ c > 0, ∀ n s : ℕ, n ≤ s →
+      ∃ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C ∧
+        C.size ≤ 2 ^ n * c * (s + 1) ^ c ∧
+        C.depth ≤ c * (s + 1) ^ c :=
+  exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly hNP
+
+example (h : ∀ c > 0, ∃ n s : ℕ, n ≤ s ∧
+      ∀ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C →
+        2 ^ n * c * (s + 1) ^ c < C.size ∨ c * (s + 1) ^ c < C.depth) :
+    ¬ (NP encBits ⊆ PPolyOn encBits) ∧ P encBits ≠ NP encBits :=
+  ⟨not_NP_subset_PPoly_of_searchMCSP_hard_of_le h, P_ne_NP_of_searchMCSP_hard_of_le h⟩
+
+example (h : ∀ c > 0, ∃ (s : ℕ → ℕ) (n : ℕ),
+      ∀ C : Circuit signature (2 ^ n) 1,
+        C.Computes interpretation (single ((GapMCSP.yesSet s).slice (2 ^ n))) →
+        2 ^ n * c * (n + s n + 1) ^ c < C.size ∨ c * (n + s n + 1) ^ c < C.depth) :
+    ¬ (NP encBits ⊆ PPolyOn encBits) :=
+  not_NP_subset_PPoly_of_yesSet_size_depth_hard h
 
 end Cslib.MCSP.Tests.Magnification
 
