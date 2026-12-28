@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.WordRAM.Trace.StreamWriter
 public import CslibFrontier.Computability.WordRAM.Trace.JobChunks
 
+import CslibFrontier.Foundations.Data.BitString.List.Binary
+
 /-!
 # Net memory effect of one native job record
 
@@ -38,7 +40,7 @@ public section
 
 namespace Cslib.WordRAM.RegisterTrace.Jobs.Writer
 
-open Reg Algorithms.Lean.Huffman
+open Reg BitString
 
 private theorem foldPayload_reg (bits : List Bool) (x : Data 12) (r : Reg)
     (hc : r ≠ cursor) (hl : r ≠ len) (hp : r ≠ payload) :
@@ -80,7 +82,7 @@ bit in the payload register first) and closing it. -/
 leaving all other memory untouched. -/
 theorem recordData_mem (bits : List Bool) (x : Data 12) :
     (recordData bits x).mem = putBits (beginAddress x) (records (x.regs width) [bits]) x.mem := by
-  have hw := length_bitsOfNat (x.regs width) bits.length
+  have hw : (lowBits (x.regs width) bits.length).reverse.length = x.regs width := by simp
   obtain ⟨hb, hh, hcur, hlen, _⟩ := beginData_fields x
   obtain ⟨hm, _, hl⟩ := foldPayload_fields bits (beginData x)
   have hheader := foldPayload_reg bits (beginData x) header (by decide) (by decide) (by decide)
