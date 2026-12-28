@@ -42,6 +42,8 @@ formula (d), which is in `CslibFrontier.Foundations.Probability.Gaussian.Quadran
 ## Main results
 
 * `ProbabilityTheory.gaussianQuadrant_cdf_cdf`: `Λ_ρ(Φ t, Φ t') = P[z ≤ t, z' ≤ t']`.
+* `Cslib.ForMathlib.ProbabilityTheory.gaussianQuadrant_one_sub_cdf`:
+  the corresponding strict upper quadrant.
 * `ProbabilityTheory.gaussianQuadrant_eq_clamp_left`,
   `ProbabilityTheory.gaussianQuadrant_eq_clamp_right`, `ProbabilityTheory.gaussianQuadrant_mono`,
   `ProbabilityTheory.gaussianQuadrant_le_min`: clamping, monotonicity and the upper bound.
@@ -144,6 +146,46 @@ pair `(z, z')` [O'Donnell, Definition 11.77][ODonnell2014]. -/
 theorem gaussianQuadrant_cdf_cdf (ρ t t' : ℝ) :
     gaussianQuadrant ρ (Φ t) (Φ t') = (correlatedGaussian ρ).real {p | p.1 ≤ t ∧ p.2 ≤ t'} := by
   simp only [gaussianQuadrant_def, (strictMono_cdf_gaussianReal 0 one_ne_zero).le_iff_le]
+
+/-- Upper-tail form of the Gaussian quadrant [O'Donnell, Exercise 5.32][ODonnell2014].
+Negation exchanges the two quadrants up to their null boundaries. -/
+theorem _root_.Cslib.ForMathlib.ProbabilityTheory.gaussianQuadrant_one_sub_cdf
+    (ρ t t' : ℝ) :
+    gaussianQuadrant ρ (1 - Φ t) (1 - Φ t') =
+      (correlatedGaussian ρ).real {p | t < p.1 ∧ t' < p.2} := by
+  have := nullSingletonClass_gaussianReal (μ := 0) (v := 1) one_ne_zero
+  have hf : ∀ᵐ p ∂correlatedGaussian ρ, p.1 ≠ t := by
+    refine ae_of_ae_map (p := fun x => x ≠ t) measurable_fst.aemeasurable ?_
+    rw [correlatedGaussian_map_fst]
+    exact Measure.ae_ne _ _
+  have hs : ∀ᵐ p ∂correlatedGaussian ρ, p.2 ≠ t' := by
+    refine ae_of_ae_map (p := fun x => x ≠ t') measurable_snd.aemeasurable ?_
+    by_cases hρ : |ρ| ≤ 1
+    · rw [correlatedGaussian_map_snd hρ]
+      exact Measure.ae_ne _ _
+    -- Outside the correlation interval the second coordinate is ρ times the first.
+    have hz : ρ ≠ 0 := by rintro rfl; simp at hρ
+    have hroot : √(1 - ρ ^ 2) = 0 := sqrt_eq_zero_of_nonpos (by
+      nlinarith [not_le.mp hρ, sq_abs ρ])
+    have hm : (correlatedGaussian ρ).map Prod.snd = (gaussianReal 0 1).map (ρ * ·) := by
+      rw [← correlatedGaussian_map_fst ρ, Measure.map_map (by fun_prop) measurable_fst,
+        correlatedGaussian_def, Measure.map_map measurable_snd (by fun_prop),
+        Measure.map_map (by fun_prop) (by fun_prop)]
+      simp [Function.comp_def, hroot]
+    rw [hm]
+    refine (ae_map_iff (p := fun x : ℝ => x ≠ t') (f := (ρ * ·)) (by fun_prop)
+      (measurableSet_singleton t').compl).mpr ?_
+    filter_upwards [(gaussianReal 0 1).ae_ne (t' / ρ)] with x hx
+    exact fun he => hx ((eq_div_iff hz).2 ((mul_comm _ _).trans he))
+  have hS : MeasurableSet {p : ℝ × ℝ | p.1 ≤ -t ∧ p.2 ≤ -t'} :=
+    (measurableSet_Iic.preimage measurable_fst).inter (measurableSet_Iic.preimage measurable_snd)
+  conv_lhs => rw [← cdf_gaussianReal_neg one_ne_zero, ← cdf_gaussianReal_neg one_ne_zero,
+    gaussianQuadrant_cdf_cdf, ← correlatedGaussian_map_neg ρ,
+    map_measureReal_apply measurable_neg hS]
+  refine measureReal_congr (Filter.eventuallyEqSet_iff.2 ?_)
+  filter_upwards [hf, hs] with p hp hp'
+  simp only [mem_preimage, mem_ofPred_eq, Prod.fst_neg, Prod.snd_neg, neg_le_neg_iff]
+  grind
 
 /-- `Λ_ρ(α, β)` is nonnegative. -/
 theorem gaussianQuadrant_nonneg (ρ α β : ℝ) : 0 ≤ gaussianQuadrant ρ α β :=

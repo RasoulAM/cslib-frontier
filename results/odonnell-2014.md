@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 94 | 0 | 23 | 0 | 19 | **69.1%** | 62.7% |
 | Theorem | 309 | 9 | 2.9% | 300 | 171 | 6 | 50 | 0 | 73 | **59.0%** | 57.3% |
 | Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 129 | 4 | 27 | 0 | 165 | **40.9%** | 30.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **435** | **10** | **110** | **0** | **272** | **53.8%** | **42.7%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 130 | 4 | 27 | 0 | 164 | **41.2%** | 30.5% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **436** | **10** | **110** | **0** | **271** | **53.9%** | **42.8%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 50 | 2 | 1 | 14 | **77.6%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 51 | 2 | 1 | 13 | **79.1%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **52 covered** (77.6% of formalizable; 50 direct, 2 source corrected), 1 partial, 14 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **53 covered** (79.1% of formalizable; 51 direct, 2 source corrected), 1 partial, 13 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -484,7 +484,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **52 covered** (77.6% of fo
 | Ex. 5.29, Prove Proposition 5.24 | Exercise | 137 | **Not reusable.** Proof-completion exercise duplicating Proposition 5.24 (`Cslib.BitString.levelWeight_one_ite_forall_mem_eq`) with no separate reusable statement. |
 | Ex. 5.30, Prove Proposition 5.25 via the CLT | Exercise | 137 | **Not reusable.** Proof-completion exercise duplicating Proposition 5.25 (`Cslib.BitString.tendsto_levelWeight_one_hammingBall`) with no separate reusable statement. |
 | Ex. 5.31, Prove Theorem 5.16 via Berry–Esseen | Exercise | 137 | **Covered.** [TailIntegration.lean](../CslibFrontier/Probability/BitString/Rademacher/TailIntegration.lean) checks both tails in (a) inline. The first absolute moment error is at most `2(30εT + exp(−T²/2))` for `T ≥ 0`, hence `2(30√2 + 1)ε√(log(1/ε))` for `ε ≤ exp(−1)`. Part (d) deduces `8Cε` from the nonuniform Berry–Esseen estimate supplied in the question (registered `odonnell-tail-integral-regular-linear-form` for (b–d)). |
-| Ex. 5.32, Limiting noise stability Λ_ρ(μ) of Hamming balls | Exercise | 138 | **Not located.** Gaussian quadrant limit `Stab_ρ[f_n] → Λ_ρ(μ)` for biased Hamming balls is not located. |
+| Ex. 5.32, Limiting noise stability Λ_ρ(μ) of Hamming balls | Exercise | 138 | **Covered.** `Cslib.BitString.tendstoUniformlyOn_noiseStability_hammingBall` in [HammingBallStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallStability.lean) gives the strict upper-ball limit uniformly over all real thresholds and correlations in [−1, 1] at Gaussian mass `1 − Φ(t)` (registered `odonnell-hamming-ball-stability`). For the upper and lower identities, specialize `Cslib.ForMathlib.ProbabilityTheory.gaussianQuadrant_one_sub_cdf` and `ProbabilityTheory.gaussianQuadrant_cdf_cdf` in [Quadrant.lean](../CslibFrontier/Foundations/Probability/Gaussian/Quadrant.lean) to equal thresholds. |
 | Ex. 5.33, Multidimensional Berry–Esseen Theorem (Bentkus, Theorem 5.38) and Theorem 5.17 | Exercise | 138 | **Partial.** [CorrelatedSignMoments.lean](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignMoments.lean) proves the inverse factorization and quadratic form in (a)–(b) and bounds the sum of normalized third moments by `4ε/√(1 − ρ²)`. [RegularStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) proves Theorem 5.17 directly. `Cslib.BitString.abs_correlatedSignSum_sub_gaussian_le` in [RegularStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) gives an unconditional comparison with the matching Gaussian on every measurable convex set for the specific correlated sign sums, with error `488ε/√(1−ρ²)` (registered `correlated-sign-convex-comparison`). [CorrelatedSignReduction.lean](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignReduction.lean) gives the deduction in (c) assuming the finite bivariate convex-set bound. [ProductBerryEsseen.lean](../CslibFrontier/Foundations/Probability/ProductBerryEsseen.lean) gives the Euclidean third-moment bound for convex tests of independent normalized orthonormal projections of the sum, including single-direction slabs (registered `product-berry-esseen-convex`). [WhitenedBerryEsseen.lean](../CslibFrontier/Foundations/Probability/WhitenedBerryEsseen.lean) treats arbitrary invertible covariance for all slabs and for all measurable convex sets when the whitened sum has independent coordinates in some orthonormal basis (registered `whitened-berry-esseen-comparison`). Together with [ConvexTest.lean](../CslibFrontier/Foundations/Probability/ConvexTest.lean), it reduces the general bound to finite systems of weak linear inequalities for sums with identity covariance. That estimate and hence general Theorem 5.38 remain open here. |
 | Ex. 5.34, Finite-input-length classes are vacuously uniformly noise-stable | Exercise | 138 | **Not reusable.** Trivial sanity-check exercise (`NS_δ[f] ≤ n δ` from Exercise 2.42) illustrating why Definition 5.34 is only interesting for infinite classes. |
 | Ex. 5.35, Robust edge-isoperimetric / weak FKN bound for I[f] ≤ 1 + δ | Exercise | 138 | **Covered.** `Cslib.BitString.exists_hammingDist_xor_div_le_of_totalInfluence_le` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) gives distance at most `δ` to a literal for balanced functions (registered `odonnell-robust-edge-isoperimetry`). |
