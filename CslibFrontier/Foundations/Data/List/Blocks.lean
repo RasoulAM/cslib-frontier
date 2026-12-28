@@ -49,6 +49,8 @@ Small facts about list sums and lists of natural numbers.
   `Finset.sum_list_sum_comm`: sums and filtered counts over ranges and lists.
 * `List.flatMap_blockRange`, `List.flatMap_range_mul`, `List.sliceBlocks_iff_eq_flatten`:
   consecutive blocks.
+* `Cslib.ForMathlib.List.flatten_getD_of_length_eq`: block-indexed lookup into a flattened list of
+  equal-length blocks.
 * `List.bijective_residueIndex`, `List.sum_filter_mod`, `List.sum_residueClass`,
   `List.sum_length_filter_mod`, `List.length_residueClass_le`: residue classes.
 -/
@@ -250,3 +252,31 @@ theorem length_residueClass_le {J : ℕ} (hJ : 0 < J) (m g : ℕ) :
     _ = m / J + 1 := Finset.card_range _
 
 end List
+
+namespace Cslib.ForMathlib.List
+
+/-- Indexing into the flattening of equal-length blocks of width `w`. -/
+theorem flatten_getD_of_length_eq {α : Type*} (blocks : List (List α)) (w : ℕ)
+    (hlens : ∀ b ∈ blocks, b.length = w) (i j : ℕ) (hj : j < w) (d : α) :
+    blocks.flatten.getD (i * w + j) d = (blocks.getD i []).getD j d := by
+  have hflat_len : blocks.flatten.length = blocks.length * w := by
+    rw [List.length_flatten, List.map_eq_replicate_iff.mpr hlens]
+    simp
+  by_cases hi : i < blocks.length
+  · let L : Fin blocks.length → List α := fun g => blocks[g.val]
+    have hL : ∀ g : Fin blocks.length, (L g).length = w :=
+      fun g => hlens _ (List.getElem_mem g.isLt)
+    have hblocks : blocks = List.ofFn L :=
+      List.ext_getElem (by simp) fun k hk _ => by simp [L]
+    have hslice := (List.sliceBlocks_iff_eq_flatten L hL hflat_len).mpr (by rw [← hblocks]) ⟨i, hi⟩
+    have hget := congrArg (fun xs : List α => xs[j]?) hslice
+    rw [List.getElem?_take_of_lt hj, List.getElem?_drop] at hget
+    simp only [L, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some, hget]
+  · have hle : blocks.length ≤ i := Nat.le_of_not_lt hi
+    have hflat_le : blocks.flatten.length ≤ i * w + j := by
+      rw [hflat_len]
+      exact (Nat.mul_le_mul_right w hle).trans (Nat.le_add_right _ _)
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none hflat_le,
+      List.getElem?_eq_none hle, Option.getD_none, List.getElem?_nil]
+
+end Cslib.ForMathlib.List

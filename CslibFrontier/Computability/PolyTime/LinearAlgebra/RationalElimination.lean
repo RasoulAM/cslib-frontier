@@ -60,6 +60,7 @@ for exact rational elimination (`rationalElim`, `ratRref`, `ratRank`, `ratRowBas
 * `Cslib.LinearAlgebra.ratRowBasis_computableInPolyTime`
 * `Cslib.LinearAlgebra.ratKernelBasis_computableInPolyTime`
 * `Cslib.LinearAlgebra.ratSolve_computableInPolyTime`
+* `Cslib.LinearAlgebra.ratMatrixInvViaSolve_computableInPolyTime`
 -/
 
 public section
@@ -195,6 +196,20 @@ theorem RatTable.natAbs_num_and_den_lt_two_pow_enc {M : RatTable} {j : ℕ} {q :
   exact ⟨(natAbs_num_lt_two_pow_length_encRat q).trans_le
       (Nat.pow_le_pow_right (by omega) hq_len),
     (den_lt_two_pow_length_encRat q).trans_le (Nat.pow_le_pow_right (by omega) hq_len)⟩
+
+/-- Every entry `M.entry i j` of `M : RatTable` has numerator magnitude and denominator strictly
+below `2 ^ (RatTable.enc M).length`. -/
+theorem RatTable.natAbs_num_and_den_entry_lt_two_pow_enc (M : RatTable) (i j : ℕ) :
+    (M.entry i j).num.natAbs < 2 ^ (RatTable.enc M).length ∧
+      (M.entry i j).den < 2 ^ (RatTable.enc M).length := by
+  unfold Cslib.RowTable.entry
+  by_cases hj : j < (M.rows.getD i []).length
+  · rw [List.getD_eq_getElem _ _ hj]
+    exact RatTable.natAbs_num_and_den_lt_two_pow_enc (List.getElem_mem hj)
+  · rw [List.getD_eq_default _ _ (not_lt.mp hj)]
+    have hpos : 1 < 2 ^ (RatTable.enc M).length :=
+      Nat.one_lt_two_pow (by have := length_ratTableEnc_eq M; omega)
+    exact ⟨by positivity, hpos⟩
 
 /-- Upper bound on the framed list-of-rows encoding length of a well-formed `RowTable` from a
 uniform entry-encoding length bound `b`. -/
@@ -651,6 +666,33 @@ theorem ratSolve_computableInPolyTime :
             fun pc => Rat.divInt (st.table.entry pc.1 sys.matrix.numCols) st.pivotDet)
       LinearSystemInput.enc (encList encRat) := by polytime
   exact (allWithInput (unary_range' (by polytime)) (by polytime)).ite (by polytime) (by polytime)
+
+/-- `ratMatrixInvViaSolve` is computable in polynomial time on multi-tape Turing machines. -/
+@[fun_prop]
+theorem ratMatrixInvViaSolve_computableInPolyTime :
+    ComputableInPolyTime ratMatrixInvViaSolve RatTable.enc RatTable.enc := by
+  have hcol : ComputableInPolyTime
+      (fun p : RatTable × ℕ =>
+        (ratSolve ⟨p.1,
+          (List.range p.1.numRows).map fun i => if i = p.2 then 1 else 0⟩).solution.getD [])
+      (encProd RatTable.enc encUnary) (encList encRat) := by
+    have hrhs : ComputableInPolyTime
+        (fun p : RatTable × ℕ =>
+          (List.range p.1.numRows).map fun i => if i = p.2 then (1 : ℚ) else 0)
+        (encProd RatTable.enc encUnary) (encList encRat) := by
+      polytime
+    have hsys := LinearSystemInput.enc_mk_polyTime
+      (ComputableInPolyTime.fst RatTable.enc encUnary) hrhs
+    have hsol := LinearSolveResult.enc_solution_polyTime (ratSolve_computableInPolyTime.comp hsys)
+    exact ComputableInPolyTime.optionGetDWithInput hsol (ComputableInPolyTime.const [])
+  have hcols : ComputableInPolyTime
+      (fun M : RatTable => (List.range M.numRows).map fun j =>
+        (ratSolve ⟨M, (List.range M.numRows).map fun i => if i = j then 1 else 0⟩).solution.getD
+          [])
+      RatTable.enc (encList (encList encRat)) :=
+    ComputableInPolyTime.mapWithInput (by polytime) hcol
+  unfold ratMatrixInvViaSolve
+  polytime [RowTable.tabulate]
 
 end PolyTimeImpl
 
