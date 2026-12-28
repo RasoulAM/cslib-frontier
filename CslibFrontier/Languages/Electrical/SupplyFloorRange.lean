@@ -73,11 +73,6 @@ namespace Netlist
 
 variable (c : Netlist) (p q : ℕ)
 
-/-- The input values `v` are in the ranges `U`, one per port of `c`. A port without a range is at
-`0`. -/
-@[expose] def InputsWithin (U : List SignalRange) (v : Fin c.inputs → ℝ) : Prop :=
-  ∀ j : Fin c.inputs, v j ∈ (U.getD j default).toSet
-
 /-- **The supply holds up under the load, with inputs that vary within their ranges `U`**: from a
 start at rest with constant inputs in their ranges, the voltage from `p` to `q` stays above the
 floor for every load within its limits. The inputs `u k` and the load `w k` on `[τ k, τ (k + 1)]`

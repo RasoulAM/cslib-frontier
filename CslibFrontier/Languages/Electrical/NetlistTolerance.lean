@@ -256,6 +256,20 @@ theorem isSome_value?_of_substitute {D : ToleranceDecl} {θ : List ℚ} {P : Par
     cases h₂ : P.netlist.branches[b].elem <;>
     simp_all [Element.value?, Element.withValue]
 
+/-- The input port of a branch is the same in every instance. -/
+theorem substitute_stamp_input (D : ToleranceDecl) (θ : List ℚ) (P : ParsedNetlist) (b : ℕ) :
+    ((D.substitute θ P).netlist.branch b).elem.stamp.input =
+      (P.netlist.branch b).elem.stamp.input := by
+  have hl := (substitute_probes D θ P).2.2.2.2.2
+  by_cases hb : b < P.netlist.branches.length
+  · rw [Netlist.branch, List.getD_eq_getElem _ _ (hl ▸ hb), substitute_branch D θ P hb,
+      Netlist.branch, List.getD_eq_getElem _ _ hb]
+    cases P.branchNames[b]?.bind (D.valueOf θ) with
+    | none => rfl
+    | some v => exact (Element.stamp_ports_withValue _ v).2.2
+  · rw [Netlist.branch, List.getD_eq_default _ _ (by omega), Netlist.branch,
+      List.getD_eq_default _ _ (by omega)]
+
 /-- A name that no parameter lists gets no value. -/
 theorem valueOf_eq_none {D : ToleranceDecl} {θ : List ℚ} {n : List Char} (h : n ∉ D.names) :
     D.valueOf θ n = none := by

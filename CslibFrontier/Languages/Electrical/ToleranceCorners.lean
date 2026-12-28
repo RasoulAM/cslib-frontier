@@ -120,6 +120,12 @@ theorem CoordAffine.const_mul {g : List ℚ → ℚ} (a : ℚ) (hg : CoordAffine
   simp only [hg pre post x]
   ring
 
+/-- A finite sum of functions that are affine in each parameter separately is so. -/
+theorem CoordAffine.sum {ι : Type*} (s : Finset ι) {g : ι → List ℚ → ℚ}
+    (hg : ∀ i ∈ s, CoordAffine (g i)) : CoordAffine fun θ => ∑ i ∈ s, g i θ := fun pre post x => by
+  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+  exact Finset.sum_congr rfl fun i hi => hg i hi pre post x
+
 /-- **Corners decide a condition on a quotient.** Let the numerator `n` and the denominator `d` be
 affine in each parameter separately, and let `d₀ d` be positive at the corners. Then `d₀ d` is
 positive on the box, so `d` keeps its sign; and a convex set contains `n / d` on the box when it

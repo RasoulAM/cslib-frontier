@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.LinearAlgebra.InvariantEllipsoidCertificate
 public import CslibFrontier.Languages.Electrical.NetlistValueGains
+public import CslibFrontier.Languages.Electrical.SignalRange
 public import CslibFrontier.Languages.Electrical.SupplyFloor
 
 /-!
@@ -33,7 +34,6 @@ circuit is in `CslibFrontier.Languages.Electrical.SupplyFloorRange` and
 
 ## Main definitions
 
-* `Cslib.Electrical.SignalRange`: the range of an input signal.
 * `Cslib.Electrical.SupplyRangeCert`, `Cslib.Electrical.SupplyRangeCert.loop`,
   `Cslib.Electrical.SupplyRangeCert.check`: the certificate.
 
@@ -53,23 +53,6 @@ open Set Matrix Mathlib.Tactic.Matrix Cslib.LinearAlgebra
 open Cslib.LinearAlgebra.SectorLoop (affine affineRow affine_affineRow)
 
 namespace Cslib.Electrical
-
-/-- The range of an input signal. -/
-structure SignalRange where
-  /-- The least value. -/
-  lo : ℚ
-  /-- The greatest value. -/
-  hi : ℚ
-  deriving @[expose] DecidableEq, Repr
-
-instance : Inhabited SignalRange := ⟨⟨0, 0⟩⟩
-
-namespace SignalRange
-
-/-- The range as a set of real numbers. -/
-@[expose] def toSet (r : SignalRange) : Set ℝ := Icc (r.lo : ℝ) r.hi
-
-end SignalRange
 
 /-- An untrusted certificate that the voltage at a load stays above a floor, for sources and
 component values in ranges. -/
