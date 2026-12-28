@@ -55,14 +55,16 @@ both BGV (`c = t`) and BFV (`c = 1`) over the `2 × (2 ^ m / 2)` CRT slot encodi
      independent finite sub-Gaussian coordinate laws via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`
      without positivity side conditions on `σ_*`.
    - `succProbability_{bgv,bfv}BitonicSortDecodeErrorGame_shift_eq_one` establish exact failure
-     probability `1` with no divisibility assumption on `q` (for BGV, `hne` forces `¬ t ∣ q`) via
-     `BGV.phase_encrypt_add_shift` (scalar/unit-bounded shift `u_shift`) and exact `BFV.delta q t`-
-     scaled `plainLift` shift.
+     probability `1` with no divisibility assumption on `q` (for BGV, `hne` forces `¬ t ∣ q`) and no
+     half-range assumption on the shifted plaintext `u'`, via `BGV.phase_encrypt_add_shift` and
+     exact `BFV.delta q t`-scaled `plainLift` shift together with the unconditional
+     `{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort_perm` theorems.
 
 ## Scope
 
 * Reuses `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/BitonicSort.lean`
-  (`bgv_batchEquiv_decrypt_slotBitonicSort`, `bfv_batchEquiv_decrypt_slotBitonicSort`),
+  (`{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort`,
+  `{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort_perm`),
   `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Noise.lean`
   (`toOuterMeasure_scaledKskLaw_bind_le`, `toOuterMeasure_pi_scaledKskLaw_bind_le`), and
   `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean` (`toOuterMeasure_polyOfCoeffLaw_le`).
@@ -342,6 +344,50 @@ private theorem choose_bitonic_ksk_err {m q b ℓ c B_ksk : ℕ}
   · exact ⟨fun _ => 0, fun _ _ => 0, fun _ _ => 0, fun h => absurd h hm1, fun h => absurd h hm1,
       fun h => absurd h hm1, fun h => absurd h hm1, fun h => absurd h hm1, fun h => absurd h hm1⟩
 
+private theorem exists_ne_sort_of_perm {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (asc : Bool)
+    (u u' : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (out : Fin (2 ^ m / 2) → ZMod t)
+    (row : Fin 2) (col : Fin (2 ^ m / 2))
+    (hperm :
+      have hh : arity (m - 1) = 2 ^ m / 2 :=
+        (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+      (List.ofFn fun i : Fin (arity (m - 1)) => out (finCongr hh i)).Perm
+        (List.ofFn fun i : Fin (arity (m - 1)) => u' row (finCongr hh i)))
+    (hne :
+      have hh : arity (m - 1) = 2 ^ m / 2 :=
+        (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+      sort ZMod.val (m - 1) asc (fun i => u' row (finCongr hh i)) ((finCongr hh).symm col) ≠
+        sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col)) :
+    have hh : arity (m - 1) = 2 ^ m / 2 :=
+      (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+    ∃ c, out c ≠ sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i))
+      ((finCongr hh).symm c) := by
+  intro hh
+  by_contra hall
+  push Not at hall
+  let f := fun i : Fin (arity (m - 1)) => u row (finCongr hh i)
+  let f' := fun i : Fin (arity (m - 1)) => u' row (finCongr hh i)
+  have hfn : (fun i => out (finCongr hh i)) = sort ZMod.val (m - 1) asc f :=
+    funext fun i => (hall (finCongr hh i)).trans (by simp [f])
+  have hpm : (List.ofFn (sort ZMod.val (m - 1) asc f')).Perm
+      (List.ofFn (sort ZMod.val (m - 1) asc f)) := by
+    dsimp only at hperm
+    rw [hfn] at hperm
+    exact (sort_perm ZMod.val (m - 1) asc f').trans hperm.symm
+  let R (a b : ZMod t) : Prop := if asc then a.val ≤ b.val else b.val ≤ a.val
+  have hpw (g : Fin (arity (m - 1)) → ZMod t) :
+      (List.ofFn (sort ZMod.val (m - 1) asc g)).Pairwise R :=
+    List.pairwise_ofFn.mpr fun _ _ hij => by
+      have hs := sort_sorted ZMod.val (m - 1) asc g
+      cases asc <;> simpa only [R, Bool.false_eq_true, ↓reduceIte, Function.comp_apply] using
+        hs hij.le
+  have heq_l : List.ofFn (sort ZMod.val (m - 1) asc f') =
+      List.ofFn (sort ZMod.val (m - 1) asc f) :=
+    hpm.eq_of_pairwise (fun _ _ _ _ h1 h2 => by
+      cases asc <;> simp only [R, Bool.false_eq_true, ↓reduceIte] at h1 h2
+      · exact ZMod.val_injective t (le_antisymm h2 h1)
+      · exact ZMod.val_injective t (le_antisymm h1 h2)) (hpw f') (hpw f)
+  exact hne (congrFun (List.ofFn_inj.mp heq_l) ((finCongr hh).symm col))
+
 /-! ### 3. BGV Tail Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift Failure -/
 
 /-- Guarded tail union bound for `bgvBitonicSortDecodeErrorGame`: charges zero secret tail and
@@ -420,8 +466,9 @@ theorem succProbability_bgvBitonicSortDecodeErrorGame_le_of_subgaussian
     (fun hm1 => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hm1))
 
 /-- Exact `= 1` noise-shift failure for `bgvBitonicSortDecodeErrorGame` with no divisibility
-assumption on `q` (`hne` forces `¬ t ∣ q`): shifting `inErrLaw` by `((q / t : ℕ) : ℤ) • u_shift`
-(with `‖u_shift‖_∞ ≤ 1`) via `BGV.phase_encrypt_add_shift` moves the plaintext to
+assumption on `q` (`hne` forces `¬ t ∣ q`) and no half-range assumption on the shifted plaintext:
+shifting `inErrLaw` by `((q / t : ℕ) : ℤ) • u_shift` (with `‖u_shift‖_∞ ≤ 1`) via
+`BGV.phase_encrypt_add_shift` moves the plaintext to
 `u' row col = u row col - (q : ZMod t) * batchEquiv (castPoly u_shift) row col`, forcing failure
 probability `1` whenever `sort` disagrees on `u'` vs `u`. -/
 theorem succProbability_bgvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ B_ksk B_in : ℕ}
@@ -439,9 +486,6 @@ theorem succProbability_bgvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ 
       ∃ row col,
         sort ZMod.val (m - 1) asc (fun i => u' row (finCongr hh i)) ((finCongr hh).symm col) ≠
         sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col))
-    (hrng' : 1 < m → ∀ row col,
-      (u row col - (q : ZMod t) *
-        batchEquiv hm ζ hprim (castPoly (q := t) u_shift) row col).val ≤ (t - 1) / 2)
     (hdec : 2 * slotBitonicSortBGVNoise m t b ℓ B_ksk (t / 2 + t * B_in + q % t) < q)
     (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ 0)
     (hksk : 1 < m → kskErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ 0) :
@@ -474,13 +518,13 @@ theorem succProbability_bgvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ 
         choose_bitonic_ksk_err hrlk hF hB
       obtain ⟨hph, hmod, hv⟩ := BGV.phase_encrypt_add_shift (t := t) s a e u_shift he hu_shift _
       obtain ⟨row, col, hne_rc⟩ := hne
-      have hok := bgv_batchEquiv_decrypt_slotBitonicSort hm ζ hprim b ℓ B_ksk
+      have hperm := bgv_batchEquiv_decrypt_slotBitonicSort_perm hm ζ hprim b ℓ B_ksk
         (t / 2 + t * B_in + q % t) asc s rlk e_rlk rotFwd rotBwd eFwd eBwd hq_decomp
         hr1 hr2 hf1 hb1 hf2 hb2
         (BGV.encrypt t s a (e + ((q / t : ℕ) : ℤ) • u_shift) ((batchEquiv hm ζ hprim).symm u))
-        u' _ hph (hmod.trans hm_eq) hv hdec row (fun hm1 => hrng' hm1 row) col
+        u' _ hph (hmod.trans hm_eq) hv hdec row
       simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
-      exact ⟨row, col, hok.symm ▸ hne_rc⟩
+      exact ⟨row, exists_ne_sort_of_perm hm asc u u' _ row col hperm hne_rc⟩
   simpa only [bgvBitonicSortDecodeErrorGame, id, pmf_norm, mul_zero, add_zero, ite_self,
     ENNReal.coe_zero] using h
 
@@ -601,9 +645,9 @@ theorem succProbability_bfvBitonicSortDecodeErrorGame_le_of_subgaussian
     (fun hm1 => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hm1))
 
 /-- Exact `= 1` noise-shift failure for `bfvBitonicSortDecodeErrorGame` with no divisibility
-assumption on `q`: shifting `inErrLaw` by `BFV.delta q t • (plainLift m' - plainLift m)` shifts the
-encrypted plaintext from `u` to `u'`, forcing failure probability `1` whenever `sort` disagrees on
-`u'` vs `u`. -/
+assumption on `q` and no half-range assumption on `u'`: shifting `inErrLaw` by
+`BFV.delta q t • (plainLift m' - plainLift m)` shifts the encrypted plaintext from `u` to `u'`,
+forcing failure probability `1` whenever `sort` disagrees on `u'` vs `u`. -/
 theorem succProbability_bfvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ B_ksk B_s B_in : ℕ}
     [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (hq_decomp : 1 < m → q ≤ 2 ^ (ℓ * b))
@@ -615,7 +659,6 @@ theorem succProbability_bfvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ 
       ∃ row col,
         sort ZMod.val (m - 1) asc (fun i => u' row (finCongr hh i)) ((finCongr hh).symm col) ≠
         sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col))
-    (hrng' : 1 < m → ∀ row col, (u' row col).val ≤ (t - 1) / 2)
     (hdec : 2 * (t * slotBitonicSortBFVNoise m t q b ℓ B_ksk B_s B_in + (q % t) * (t - 1)) < q)
     (hs : 1 < m → secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (B_s : ℤ)} ≤ 0)
     (hin : inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ 0)
@@ -650,11 +693,18 @@ theorem succProbability_bfvBitonicSortDecodeErrorGame_shift_eq_one {m t q b ℓ 
           (BFV.encrypt t (castPoly s) a e ((batchEquiv hm ζ hprim).symm u')))) row col ≠
         sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col)))
     fun s rlk rotFwd rotBwd a e hPs hrlk hF hB he => by
+      obtain ⟨e_rlk, eFwd, eBwd, hr1, hr2, hf1, hb1, hf2, hb2⟩ :=
+        choose_bitonic_ksk_err hrlk hF hB
       obtain ⟨row, col, hne_rc⟩ := hne
-      have hok := bfv_sort_eq_of_scaled_ksk hm ζ hprim hq_decomp asc s a e rlk rotFwd rotBwd u'
-        hPs hrlk hF hB he hrng' hdec row col
+      have hperm := bfv_batchEquiv_decrypt_slotBitonicSort_perm hm ζ hprim b ℓ B_ksk B_s B_in asc
+        s rlk e_rlk rotFwd rotBwd eFwd eBwd hq_decomp hPs
+        (fun hm1 => by simpa only [Nat.cast_one, one_zsmul] using hr1 hm1) hr2
+        (fun hm1 r => by simpa only [Nat.cast_one, one_zsmul] using hf1 hm1 r)
+        (fun hm1 r => by simpa only [Nat.cast_one, one_zsmul] using hb1 hm1 r)
+        hf2 hb2 (BFV.encrypt t (castPoly s) a e ((batchEquiv hm ζ hprim).symm u')) u' e
+        (BFV.phase_encrypt t _ a e _) he hdec row
       simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
-      exact ⟨row, col, hok.symm ▸ hne_rc⟩
+      exact ⟨row, exists_ne_sort_of_perm hm asc u u' _ row col hperm hne_rc⟩
   simpa only [bfvBitonicSortDecodeErrorGame, pmf_norm, show ∀ s a e,
     BFV.encrypt t s a ((BFV.delta q t : ℤ) •
       (BFV.plainLift ((batchEquiv hm ζ hprim).symm u') -
@@ -1008,15 +1058,15 @@ private example :
   exact ⟨by simpa using hbgv, by simpa using hbfv⟩
 
 -- W3a (`= 1` BGV shift-failure witness at `m = 2, t = 17, ζ = 9, q = 2 ^ 513`, `q % 17 = 2 ≠ 0`):
--- shifting `u = ![5, 2] / ![7, 3]` by `((q / 17 : ℕ) : ℤ) • 1` yields half-range
--- `u' = ![3, 0] / ![5, 1]` with `sort u' ≠ sort u` and exact failure probability `1`.
+-- shifting `u = ![5, 2] / ![7, 1]` by `((q / 17 : ℕ) : ℤ) • 1` yields `u' = ![3, 0] / ![5, 16]`
+-- (row 1 leaving the half-range `≤ 8`) with `sort u' ≠ sort u` and exact failure probability `1`.
 private example :
     letI : Fact (Nat.Prime 17) := ⟨by decide⟩
     let hprim : IsPrimitiveRoot (9 : ZMod 17) (2 * 2 ^ 2) :=
       negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide)
     let u : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := fun row col =>
       if row.val = 0 then (![5, 2] : Fin 2 → ZMod 17) col
-      else (![7, 3] : Fin 2 → ZMod 17) col
+      else (![7, 1] : Fin 2 → ZMod 17) col
     let P (q : ℕ) [NeZero q] : Prop :=
       q % 17 ≠ 0 ∧
         (bgvBitonicSortDecodeErrorGame (m := 2) (t := 17) (q := q) (by decide) 9 hprim 1 513
@@ -1043,9 +1093,6 @@ private example :
       ⟨⟨0, by decide⟩, ⟨0, by decide⟩, by
         simp only [map_one, Pi.one_apply, mul_one, hqmod]
         decide⟩
-      (fun _ row col => by
-        simp only [map_one, Pi.one_apply, mul_one, hqmod]
-        fin_cases row <;> fin_cases col <;> decide)
       hdec htail (fun _ => htail)⟩
 
 -- W3b (`= 1` BFV shift-failure witness at `m = 2, t = 17, ζ = 9, q = 2 ^ 513`, `q % 17 = 2 ≠ 0`):
@@ -1084,7 +1131,6 @@ private example :
       (by decide) 9 hprim (fun _ => by rwa [mul_one])
       bitonicCoinLaw bitonicCoinLaw bitonicCoinLaw u u' true
       ⟨⟨0, by decide⟩, ⟨0, by decide⟩, by decide⟩
-      (fun _ row col => by fin_cases row <;> fin_cases col <;> decide)
       hdec (fun _ => htail) htail (fun _ => htail)⟩
 
 end Cslib.Crypto.RLWE.SlotBatching
