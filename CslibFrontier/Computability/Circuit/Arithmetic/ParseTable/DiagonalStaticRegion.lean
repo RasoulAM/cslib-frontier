@@ -11,7 +11,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.Diagonal
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.EntryPipeline
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalDirectoryGatherSpec
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.NativeClaimFieldTally
-import CslibFrontier.Computability.WordRAM.FrameTables
+public import CslibFrontier.Computability.WordRAM.FrameTables
 import CslibFrontier.Computability.WordRAM.LayoutPacking
 
 /-!
@@ -289,7 +289,7 @@ namespace StaticRegionInput
 variable (inp : StaticRegionInput)
 
 /-- The nine tables of the static region, in memory order. -/
-private def leafBlocks : List (List ℕ) :=
+@[expose] def leafBlocks : List (List ℕ) :=
   [inp.initTab, pairWords inp.stages, inp.scalars, inp.fieldTbl,
    pairWords inp.argTbl, pairWords inp.gateTbl, inp.prefBits.map Bool.toNat,
    BitFrame.Loop.tableWords inp.pinsBit, GuessFrame.Loop.tableWords inp.pinsGuess]
@@ -460,7 +460,7 @@ scratch. -/
    inp.seU]
 
 /-- The 95 header words. -/
-private def hdrWords : List ℕ :=
+@[expose] def hdrWords : List ℕ :=
   inp.tcfg.words ++ inp.acfg.words ++ inp.gcfg.toList ++ inp.wcfg.toList ++ inp.tallyCfg.words ++
     inp.cartierCfg.words ++ inp.pipeWords ++ [1, 0] ++ [1, 0, 0]
 
@@ -508,7 +508,8 @@ private theorem end_eq :
   simp only [rawWords, List.length_append, inp.hdrWords_length, inp.ptrs_length,
     allLayoutsPtr, layoutTblPtr, Nat.add_assoc]
 
-private theorem leaf_end (i : Fin 9) :
+/-- Each of the nine tables ends within the region. -/
+theorem leaf_end (i : Fin 9) :
     inp.tablePtr i + (inp.leafBlocks[i.val]'i.isLt).length ≤
       inp.topPtr + inp.rawWords.length :=
   inp.end_eq ▸
@@ -516,10 +517,76 @@ private theorem leaf_end (i : Fin 9) :
       ((Nat.le_add_right inp.layoutTblPtr inp.numLayouts).trans (Nat.le_add_right ..))
 
 /-- The scalars and the field table start where `tallyCfg` reads them. -/
-private theorem leaf_ptrs :
+theorem leaf_ptrs :
     inp.tablePtr 2 = inp.scanBase ∧ inp.tablePtr 3 = inp.scanBase + inp.scalars.length := by
   simp [tablePtr, leafPacked, packBlocks_ptrs_length, packBlocks_ptr_eq, leafBlocks, Nat.add_assoc,
     scanBase, scalarBlockStart, pairWords_length]
+
+private theorem layoutFns_getElem (lam : Fin inp.numLayouts) :
+    inp.layoutFns[lam.val]'(by rw [inp.layoutFns_length]; exact lam.isLt) =
+      fun p => (packOneLayout p (inp.baseObjs lam) (inp.seeds lam) (inp.halos lam)
+        (inp.recvs lam)).2 :=
+  List.getElem_ofFn ..
+
+private theorem ptr_eq (lam : Fin inp.numLayouts) :
+    (packLayouts inp.allLayoutsPtr inp.layoutFns).1[lam.val]'(by
+      rw [packLayouts_ptrs_length, inp.layoutFns_length]; exact lam.isLt) =
+      inp.layoutPtrs lam := by
+  rw [layoutPtrs, List.getElem?_eq_getElem (by rw [inp.ptrs_length]; exact lam.isLt),
+    Option.getD_some]
+  rfl
+
+/-- Layout `lam` lies at `layoutPtrs lam`, within the region. -/
+theorem layout_end (lam : Fin inp.numLayouts) :
+    inp.layoutPtrs lam + (packOneLayout (inp.layoutPtrs lam) (inp.baseObjs lam) (inp.seeds lam)
+      (inp.halos lam) (inp.recvs lam)).2.length ≤ inp.topPtr + inp.rawWords.length := by
+  have h := packLayouts_ptr_add_le inp.allLayoutsPtr inp.layoutFns
+    (by rw [inp.layoutFns_length]; exact lam.isLt)
+  dsimp only at h
+  rw [inp.ptr_eq lam, inp.layoutFns_getElem lam] at h
+  rwa [inp.end_eq]
+
+/-- The table of layout pointers lies within the region. -/
+theorem layoutTbl_end : inp.layoutTblPtr + inp.numLayouts ≤ inp.topPtr + inp.rawWords.length :=
+  inp.end_eq.symm ▸ Nat.le_add_right inp.allLayoutsPtr _
+
+/-- Memory that holds the region from `topPtr` holds the header there, table `i` at
+`tablePtr i`, the pointer to layout `lam` at `layoutTblPtr + lam` and layout `lam` at
+`layoutPtrs lam`. -/
+theorem rawWords_read {mem : ℕ → ℕ} (h : HoldsList inp.topPtr inp.rawWords mem) :
+    HoldsList inp.topPtr inp.hdrWords mem ∧
+    (∀ i : Fin 9, HoldsList (inp.tablePtr i) (inp.leafBlocks[i.val]'i.isLt) mem) ∧
+    ∀ lam : Fin inp.numLayouts, mem (inp.layoutTblPtr + lam.val) = inp.layoutPtrs lam ∧
+      HoldsList (inp.layoutPtrs lam) (packOneLayout (inp.layoutPtrs lam) (inp.baseObjs lam)
+        (inp.seeds lam) (inp.halos lam) (inp.recvs lam)).2 mem := by
+  simp only [rawWords, holdsList_append_iff, List.length_append, inp.hdrWords_length,
+    inp.ptrs_length, ← Nat.add_assoc] at h
+  obtain ⟨⟨⟨header, leaves⟩, pointers⟩, layouts⟩ := h
+  refine ⟨header, fun i => packBlocks_read_getD leaves i.isLt, fun lam => ⟨?_, ?_⟩⟩
+  · exact (pointers.get lam.val (by rw [inp.ptrs_length]; exact lam.isLt)).trans (inp.ptr_eq lam)
+  · have h := packLayouts_read (cur := inp.allLayoutsPtr) layouts (i := lam.val)
+      (by rw [inp.layoutFns_length]; exact lam.isLt)
+    dsimp only at h
+    rwa [inp.ptr_eq lam, inp.layoutFns_getElem lam] at h
+
+/-- Each word of the region is a header word, a word of one of the nine tables, a layout pointer
+or a word of a layout. -/
+theorem mem_rawWords {x : ℕ} (hx : x ∈ inp.rawWords) :
+    x ∈ inp.hdrWords ∨ x ∈ inp.leafBlocks.flatten ∨ ∃ lam : Fin inp.numLayouts,
+      x = inp.layoutPtrs lam ∨ x ∈ (packOneLayout (inp.layoutPtrs lam) (inp.baseObjs lam)
+        (inp.seeds lam) (inp.halos lam) (inp.recvs lam)).2 := by
+  simp only [rawWords, leafPacked, packBlocks_words, List.mem_append] at hx
+  rcases hx with ((hx | hx) | hx) | hx
+  · exact .inl hx
+  · exact .inr (.inl hx)
+  · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+    let lam : Fin inp.numLayouts := ⟨i, inp.ptrs_length ▸ hi⟩
+    exact .inr (.inr ⟨lam, .inl (inp.ptr_eq lam)⟩)
+  · obtain ⟨i, hi, h⟩ := packLayouts_mem_words hx
+    let lam : Fin inp.numLayouts := ⟨i, by rwa [inp.layoutFns_length] at hi⟩
+    dsimp only at h
+    rw [inp.ptr_eq lam, inp.layoutFns_getElem lam] at h
+    exact .inr (.inr ⟨lam, .inr h⟩)
 
 /-- The scalars and the field table, which follows them, lie in the static region. -/
 theorem table_end :
