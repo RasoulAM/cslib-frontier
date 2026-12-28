@@ -12,8 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.RNSArithmetic.CiphertextNa
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListProd
-import CslibFrontier.Foundations.Data.List.OfFnZip
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -29,10 +27,10 @@ over `RNSBasis k`:
    `RLWE.rnsMulRelinResidues` and `RLWE.bgvRNSModDownCtResidues`, matching `BGV.rnsMulModSwitch`
    whenever `d ≠ 0 → ¬ B.init.Q ∣ t → Nat.Coprime t (B.q (Fin.last k))` (covering `k = 0`, `d = 0`,
    `t = 0`, and all `B.init.Q ∣ t` unconditionally).
-2. **Unconditional CRT-lifted decryption** (`bgvRNSDecryptResidues`): computes limbwise phases,
-   CRT-lifts via `RLWE.rnsDecodePoly`, center-lifts modulo `qs.prod`, and reduces modulo `t` (using
-   `Int.natAbs` at `t = 0` to match `ZMod.val` on `ZMod 0`), agreeing unconditionally with
-   `BGV.rnsDecrypt` via `BGV.rnsDecrypt_eq` for all `k, d, t : ℕ` (including even `B.Q` midpoints).
+2. **Unconditional CRT-lifted decryption** (`bgvRNSDecryptResidues`): delegates to
+   `RLWE.rnsPhaseIntResidues` and reduces modulo `t` (using `Int.natAbs` at `t = 0` to match
+   `ZMod.val` on `ZMod 0`), agreeing unconditionally with `BGV.rnsDecrypt` via `BGV.rnsDecrypt_eq`
+   for all `k, d, t : ℕ` (including even `B.Q` midpoints).
 3. **Uniform polynomial-time certificates and witnesses**: `@[fun_prop]` `ComputableInPolyTime`
    certificates keeping all moduli, plaintext modulus `t`, and residues in binary `encNat` (only
    polynomial degree `d` uses unary `encUnary`), plus closed non-vacuity and boundary witnesses.
@@ -93,16 +91,12 @@ switch realizing `BGV.rnsMulModSwitch`. -/
     (ct₁ ct₂ : List (List ℕ) × List (List ℕ)) : List (List ℕ) × List (List ℕ) :=
   bgvRNSModDownCtResidues qs t (rnsMulRelinResidues d qs rlk ct₁ ct₂)
 
-/-- Native pure-RNS BGV decryption realizing `BGV.rnsDecrypt`: computes limbwise phases, CRT-lifts
-via `RLWE.rnsDecodePoly`, center-lifts modulo `qs.prod`, and reduces modulo `t` (using `Int.natAbs`
-at `t = 0` to match `ZMod.val` on `ZMod 0`). -/
+/-- Native pure-RNS BGV decryption realizing `BGV.rnsDecrypt`: delegates to
+`RLWE.rnsPhaseIntResidues` and reduces modulo `t` (using `Int.natAbs` at `t = 0` to match
+`ZMod.val` on `ZMod 0`). -/
 @[expose] def bgvRNSDecryptResidues (d t : ℕ) (qs : List ℕ) (s : List (List ℕ))
     (rct : List (List ℕ) × List (List ℕ)) : List ℕ :=
-  let ph := (qs.zip (s.zip (rct.1.zip rct.2))).map fun (q, s_i, a_i, b_i) =>
-    subResidues q b_i (negacyclicMulResidues d q a_i s_i)
-  let Q := qs.prod
-  (rnsDecodePoly d qs ph).map fun r =>
-    let z := valMinAbsResidue Q r
+  (rnsPhaseIntResidues d qs s rct).map fun z =>
     if t = 0 then z.natAbs else (z % (t : ℤ)).toNat
 
 /-- `bgvRNSMulModSwitchResidues` computes exact residue tables of `BGV.rnsMulModSwitch` whenever
@@ -125,37 +119,17 @@ theorem bgvRNSDecryptResidues_eq {k d t : ℕ} (B : RNSBasis k)
     (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
     bgvRNSDecryptResidues d t (List.ofFn B.q) (rnsPolyResidues B s) (rnsCtResidues B rct) =
       polyResidues (rnsDecrypt t B s rct).coeffs := by
-  have hph :
-      (((List.ofFn B.q).zip ((rnsPolyResidues B s).zip
-          ((rnsCtResidues B rct).1.zip (rnsCtResidues B rct).2))).map
-        fun (q, s_i, a_i, b_i) => subResidues q b_i (negacyclicMulResidues d q a_i s_i)) =
-        List.ofFn fun i : Fin k => polyResidues ((rct i).phase (s i)).coeffs := by
-    simp only [rnsPolyResidues, rnsCtResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
-    refine congrArg List.ofFn <| funext fun i => ?_
-    have : NeZero (B.q i) := ⟨B.q_ne_zero i⟩
-    have hmul : negacyclicMulResidues d (B.q i) (polyResidues (rct i).mask.coeffs)
-        (polyResidues (s i).coeffs) = polyResidues ((rct i).mask * s i).coeffs := by
-      simpa only [polyResidues, Negacyclic.coeffs_mul] using
-        negacyclicMulResidues_ofFn (B.q_pos i) (rct i).mask.coeffs (s i).coeffs
-    rw [Function.comp_apply, hmul, subResidues_polyResidues]
-    rfl
-  have hQ : (List.ofFn B.q).prod = B.Q := by
-    rw [List.prod_ofFn]
-    rfl
-  have : NeZero B.Q := ⟨B.Q_ne_zero⟩
   dsimp only [bgvRNSDecryptResidues]
-  rw [rnsDecrypt_eq, hph, rnsDecodePoly_eq, hQ, polyResidues, polyResidues, List.map_ofFn]
+  rw [rnsDecrypt_eq, rnsPhaseIntResidues_eq, polyResidues, List.map_ofFn]
   refine congrArg List.ofFn <| funext fun r => ?_
   dsimp only [Function.comp_apply, decrypt, Ciphertext.phase]
-  rw [valMinAbsResidue_val]
   cases t with
   | zero =>
-    simp only [↓reduceIte, zero_mul, sub_zero, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
-      coeffs_centerLiftPoly]
+    simp only [↓reduceIte, zero_mul, sub_zero, castPoly, coeffs_mapPoly, Int.coe_castRingHom]
     rfl
   | succ t =>
     simp only [Nat.succ_ne_zero, ↓reduceIte, zero_mul, sub_zero, castPoly, coeffs_mapPoly,
-      Int.coe_castRingHom, coeffs_centerLiftPoly, ← ZMod.val_intCast, Int.toNat_natCast]
+      Int.coe_castRingHom, ← ZMod.val_intCast, Int.toNat_natCast]
 
 /-! ### 2. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 
@@ -190,26 +164,16 @@ theorem computableInPolyTime_bgvRNSDecryptResidues {α : Type} {enc : α ↪ Lis
     (hrct : ComputableInPolyTime rct enc encRNSCtResidues) :
     ComputableInPolyTime (fun x => bgvRNSDecryptResidues (d x) (t x) (qs x) (s x) (rct x))
       enc (encList encNat) := by
-  have hph : ComputableInPolyTime
-      (fun x => rnsDecodePoly (d x) (qs x)
-        (((qs x).zip ((s x).zip ((rct x).1.zip (rct x).2))).map fun (q, s_i, a_i, b_i) =>
-          subResidues q b_i (negacyclicMulResidues (d x) q a_i s_i)))
-      enc (encList encNat) := by realize_ppt
-  have hQ : ComputableInPolyTime (fun x : α × ℕ => (qs x.1).prod) (encProd enc encNat) encNat :=
-    ComputableInPolyTime.binary_prod.comp (hqs.comp (ComputableInPolyTime.fst enc encNat))
-  have hz : ComputableInPolyTime (fun x : α × ℕ => valMinAbsResidue (qs x.1).prod x.2)
-      (encProd enc encNat) encIntBin :=
-    ComputableInPolyTime.valMinAbsResidue hQ (ComputableInPolyTime.snd enc encNat)
+  have hph := computableInPolyTime_rnsPhaseIntResidues hd hqs hs hrct
+  have hz := ComputableInPolyTime.snd enc encIntBin
   have hcoeff : ComputableInPolyTime
-      (fun x : α × ℕ =>
-        let z := valMinAbsResidue (qs x.1).prod x.2
-        if t x.1 = 0 then z.natAbs else (z % (t x.1 : ℤ)).toNat)
-      (encProd enc encNat) encNat := by
-    have ht0 : ComputableInPolyTime (fun x : α × ℕ => decide (t x.1 = 0))
-        (encProd enc encNat) encBool := by realize_ppt
+      (fun x : α × ℤ => if t x.1 = 0 then x.2.natAbs else (x.2 % (t x.1 : ℤ)).toNat)
+      (encProd enc encIntBin) encNat := by
+    have ht0 : ComputableInPolyTime (fun x : α × ℤ => decide (t x.1 = 0))
+        (encProd enc encIntBin) encBool := by realize_ppt
     have htrue := ComputableInPolyTime.intBin_natAbs.comp hz
     have hfalse := ComputableInPolyTime.intBin_emodNat' hz
-      (ht.comp (ComputableInPolyTime.fst enc encNat))
+      (ht.comp (ComputableInPolyTime.fst enc encIntBin))
     refine (ht0.ite' htrue hfalse).of_enc_eq fun x => ?_
     by_cases h : t x.1 = 0
     · simp [h]
