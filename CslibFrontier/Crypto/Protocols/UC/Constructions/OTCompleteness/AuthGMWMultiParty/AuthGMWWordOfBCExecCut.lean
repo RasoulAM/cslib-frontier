@@ -270,15 +270,9 @@ theorem isPPT_ideal_exec_authGMWWordOfBC_execCut (n : ℕ) [NeZero n] {cap : ℕ
       ∀ κ z, OracleComp.IsCostBounded
         (WordInterface.exec (authGMWPartyPort n) control).requestCost (Z κ z) (B (κ, z))) :
     IsPPT encBool (fun κ z =>
-      exec (fAuthGMWWord n cap).toProtocol (compSim (authGMWSimWordOfBC n cap) A) C Z κ z) := by
-  have hcapA := (hA.liftAdversary (party := authGMWPartyPort n)).replyCapOn_of_cost C Z hcost
-  have hZA := hZ.absorbAdversary_of_reachable hA C hcapA
-  have hcostZA := hasPolyRequestCost_absorbAdversary (authGMWPartyPort n)
-    (authGMWBCRealNetPort n) control hcostA C Z hcost
-  have hcaps := execCap_fAuthGMWWord_of_cost n cap (authGMWSimWordOfBC_isPPT n hcap) C _ hcostZA
-  exact (isPPT_exec_of_reachable (WordPort.computable_partyIndex (authGMWInputPort n))
-    (fAuthGMWWord_isPPT n hcap).toProtocol (authGMWSimWordOfBC_isPPT n hcap) hZA C
-    hcaps.1 hcaps.2).congr fun κ z => by rw [exec_compSim]
+      exec (fAuthGMWWord n cap).toProtocol (compSim (authGMWSimWordOfBC n cap) A) C Z κ z) :=
+  isPPT_ideal_exec_fAuthGMWWord_compSim_of_cost n hcap (authGMWSimWordOfBC_isPPT n hcap) hA hcostA
+    C hZ hcost
 
 /-- For every strict-PPT `AdversaryRequestCostBounded` adversary `A` (not requiring
 `SteadyAdversaryAdmissible`) and every strict-PPT environment `Z` with a uniform polynomial-time
