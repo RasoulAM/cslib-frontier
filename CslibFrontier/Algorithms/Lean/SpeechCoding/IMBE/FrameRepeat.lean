@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Frame
 
+import CslibFrontier.Algorithms.Lean.SpeechCoding.ErrorRate
 import Mathlib.Data.LawfulXor.Basic
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Linarith
@@ -149,7 +150,7 @@ end DecoderState
 
 /-- The decoder corrects at most three errors in each Golay vector: the Golay code is perfect. -/
 theorem golayErrors_le (c : CodeVectors) (j : Fin 4) : golayErrors c j ≤ 3 :=
-  nearestErrors_le_of_card golayEncode_xor (fun _ => seven_le_weight_golayEncode) (by decide) _
+  nearestErrors_golayEncode_le _
 
 /-- The decoder corrects at most one error in each Hamming vector: the Hamming code is perfect. -/
 theorem hammingErrors_le (c : CodeVectors) (j : Fin 3) : hammingErrors c j ≤ 1 :=
@@ -261,18 +262,21 @@ theorem errorRate_run_lt (s : DecoderState P) (h0 : 0 ≤ s.errorRate) (h : s.er
     obtain ⟨h0', h'⟩ := nextErrorRate_lt h0 h (totalErrors_le (deinterleave r))
     exact ih _ h0' h'
 
+/-- The estimate after a list of frames is a recursion on the numbers of corrected errors. -/
+private theorem errorRate_run (s : DecoderState P) (rs : List (List Bool)) :
+    (s.run decode rs).errorRate = rs.foldl
+      (fun x r => 0.95 * x + 0.000365 * (totalErrors (deinterleave r) : ℝ)) s.errorRate := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih => exact ih _
+
 /-- After `n` frames the estimate is at most `0.1095 + 0.95 ^ n (ε_R - 0.1095)`. -/
 private theorem errorRate_run_le (s : DecoderState P) (rs : List (List Bool)) :
     (s.run decode rs).errorRate ≤ 0.1095 + 0.95 ^ rs.length * (s.errorRate - 0.1095) := by
-  induction rs generalizing s with
-  | nil => simp
-  | cons r rs ih =>
-    have hT : (totalErrors (deinterleave r) : ℝ) ≤ 15 := by
-      exact_mod_cast totalErrors_le (deinterleave r)
-    have hp : (0 : ℝ) ≤ 0.95 ^ rs.length := by positivity
-    refine (ih _).trans ?_
-    simp only [errorRate_next, nextErrorRate, List.length_cons, pow_succ]
-    nlinarith
+  rw [errorRate_run]
+  refine foldl_affine_le (by norm_num) rs (fun r _ => ?_) _
+  have : (totalErrors (deinterleave r) : ℝ) ≤ 15 := by exact_mod_cast totalErrors_le _
+  linarith
 
 /-- **No muting in the first 31 frames.** From the estimate `0`, the decoder does not mute in any of
 the first 31 frames, whatever it receives. -/
@@ -291,12 +295,9 @@ theorem not_isMuted_run_of_length_le (s : DecoderState P) (h0 : s.errorRate = 0)
 private theorem errorRate_run_replicate (s : DecoderState P) {r : List Bool}
     (hr : totalErrors (deinterleave r) = 15) (n : ℕ) :
     (s.run decode (List.replicate n r)).errorRate = 0.1095 + 0.95 ^ n * (s.errorRate - 0.1095) := by
-  induction n generalizing s with
-  | zero => simp
-  | succ n ih =>
-    rw [List.replicate_succ, run_cons, ih, errorRate_next, nextErrorRate, hr, pow_succ]
-    push_cast
-    ring
+  rw [errorRate_run, foldl_affine_eq (L := 0.1095) _ (fun r' h => ?_), List.length_replicate]
+  rw [List.eq_of_mem_replicate h, hr]
+  norm_num
 
 /-- **The bound of 31 frames is sharp.** From any estimate of at least `0`, a frame with 15
 corrected errors, received 32 times, makes the decoder mute. Such a frame exists by
@@ -313,13 +314,8 @@ theorem isMuted_run_replicate (s : DecoderState P) (h0 : 0 ≤ s.errorRate) {r :
 private theorem errorRate_run_of_clean (s : DecoderState P) (rs : List (List Bool))
     (hrs : ∀ r ∈ rs, totalErrors (deinterleave r) = 0) :
     (s.run decode rs).errorRate = 0.95 ^ rs.length * s.errorRate := by
-  induction rs generalizing s with
-  | nil => simp
-  | cons r rs ih =>
-    rw [run_cons, ih _ fun r' h => hrs r' (List.mem_cons_of_mem r h), errorRate_next,
-      nextErrorRate, hrs r List.mem_cons_self, List.length_cons, pow_succ]
-    push_cast
-    ring
+  rw [errorRate_run, foldl_affine_eq (L := 0) _ fun r h => by simp [hrs r h]]
+  ring
 
 /-- **Five clean frames end the muting.** From an estimate of at most `0.1095`, which every estimate
 that the decoder reaches is by `errorRate_run_lt`, five or more frames in which the decoder corrects

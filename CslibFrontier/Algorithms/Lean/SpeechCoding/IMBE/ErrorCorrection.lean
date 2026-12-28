@@ -101,6 +101,11 @@ theorem seven_le_weight_golayEncode {u : BitVec 12} (hu : u ≠ 0) :
       (by decide +kernel) (by decide +kernel) u
   exact le_weight_of_le_weight_extendParity _ (le_weight_extendParity_of_four_dvd _ h5 h4)
 
+/-- The decoder corrects at most three errors in a word of the [23,12] Golay code: the code is
+perfect. -/
+theorem nearestErrors_golayEncode_le (w : BitVec 23) : nearestErrors golayEncode w ≤ 3 :=
+  nearestErrors_le_of_card golayEncode_xor (fun _ => seven_le_weight_golayEncode) (by decide) w
+
 /-- The four check bits of the [15,11] Hamming code: the sum of the rows of the right part of the
 generator matrix `g_H`. -/
 def hammingCheck (u : BitVec 11) : BitVec 4 :=

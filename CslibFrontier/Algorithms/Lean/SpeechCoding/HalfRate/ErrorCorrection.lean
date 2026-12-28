@@ -151,22 +151,22 @@ def channelOrder : List (ℕ × ℕ) :=
     (2, 8), (3, 4), (0, 9), (1, 14), (2, 7), (3, 3), (0, 8), (1, 13), (2, 6), (3, 2), (0, 7),
     (1, 12), (2, 5), (3, 1), (0, 6), (1, 11), (2, 4), (3, 0)]
 
-/-- In two consecutive symbols, each protected vector has at most three bits. -/
-private theorem card_window_le (s : ℕ) :
+/-- In two consecutive symbols, each protected vector has at most two bits. In three, the vector 0
+has at most four and the vector 1 at most three. -/
+private theorem card_window_le {k : ℕ} (hk : k = 2 ∨ k = 3) (s : ℕ) :
     (Finset.univ.filter fun i : Fin 24 => s ≤ channelOrder.idxOf (0, i.val) / 2 ∧
-      channelOrder.idxOf (0, i.val) / 2 < s + 2).card ≤ 3 ∧
+      channelOrder.idxOf (0, i.val) / 2 < s + k).card ≤ 2 * k - 2 ∧
     (Finset.univ.filter fun i : Fin 23 => s ≤ channelOrder.idxOf (1, i.val) / 2 ∧
-      channelOrder.idxOf (1, i.val) / 2 < s + 2).card ≤ 3 := by
+      channelOrder.idxOf (1, i.val) / 2 < s + k).card ≤ k := by
   rcases lt_or_ge s 36 with hs | hs
-  · revert s
-    decide +kernel
+  · rcases hk with rfl | rfl <;> revert s <;> decide +kernel
   · have h0 : ∀ i : Fin 24, channelOrder.idxOf (0, i.val) / 2 < 36 := by decide +kernel
     have h1 : ∀ i : Fin 23, channelOrder.idxOf (1, i.val) / 2 < 36 := by decide +kernel
     constructor
     · rw [Finset.filter_false_of_mem fun i _ => by have := h0 i; omega]
-      decide
+      exact Nat.zero_le _
     · rw [Finset.filter_false_of_mem fun i _ => by have := h1 i; omega]
-      decide
+      exact Nat.zero_le _
 
 /-- The bit `(j, n)` of the vectors is bit `n` of the vector `j`, for `j` up to 3. For a larger `j`
 it is that of the vector 3. -/
@@ -195,6 +195,26 @@ theorem deinterleave_interleave (c : FrameVectors 24 23) : deinterleave (interle
   · exact readVector_map _ (by decide +kernel) fun _ _ => rfl
   · exact readVector_map _ (by decide +kernel) fun _ _ => rfl
 
+/-- If all the wrong bits among the 72 places of the received frame are in `k` consecutive symbols,
+from the symbol `s`, where `k` is 2 or 3, then `c 0` has at most `2 * k - 2` errors and `c 1` at
+most `k`. -/
+theorem weight_xor_le_of_burst {k : ℕ} (hk : k = 2 ∨ k = 3) (u : FrameVectors 12 12) (r : List Bool)
+    (s : ℕ) (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
+      s ≤ p / 2 ∧ p / 2 < s + k) :
+    weight (equivBitVec.symm ((deinterleave r).v0 ^^^ (encodeVectors u).v0)) ≤ 2 * k - 2 ∧
+      weight (equivBitVec.symm ((deinterleave r).v1 ^^^ (encodeVectors u).v1)) ≤ k := by
+  have hl : channelOrder.length = 72 := by decide +kernel
+  have key {j n : ℕ} (hm : ∀ i < n, (j, i) ∈ channelOrder) :=
+    weight_readVector_xor_le (fun p => s ≤ p / 2 ∧ p / 2 < s + k) hm (hl ▸ hr)
+  have hd := deinterleave_interleave (encodeVectors u)
+  have h0 := key (j := 0) (n := 24) (by decide +kernel) |>.trans (card_window_le hk s).1
+  have h1 := key (j := 1) (n := 23) (by decide +kernel) |>.trans (card_window_le hk s).2
+  rw [show readVector channelOrder (interleave (encodeVectors u)) 0 24 = _ from
+    congrArg FrameVectors.v0 hd] at h0
+  rw [show readVector channelOrder (interleave (encodeVectors u)) 1 23 = _ from
+    congrArg FrameVectors.v1 hd] at h1
+  exact ⟨h0, h1⟩
+
 /-- **The decoder corrects a burst of two symbols.** If all the wrong bits among the 72 places of
 the received frame are in two consecutive symbols, from the symbol `s`, the decoder finds the
 vectors `u 0` and `u 1`. The other vectors have no protection. The received list `r` can have any
@@ -203,18 +223,9 @@ theorem decode_of_burst (u : FrameVectors 12 12) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + 2) :
     (decodeVectors (deinterleave r)).v0 = u.v0 ∧ (decodeVectors (deinterleave r)).v1 = u.v1 := by
-  have hl : channelOrder.length = 72 := by decide +kernel
-  have key {j n : ℕ} (hm : ∀ i < n, (j, i) ∈ channelOrder) :=
-    weight_readVector_xor_le (fun p => s ≤ p / 2 ∧ p / 2 < s + 2) hm (hl ▸ hr)
-  have hd := deinterleave_interleave (encodeVectors u)
-  have h0 := key (j := 0) (n := 24) (by decide +kernel) |>.trans (card_window_le s).1
-  have h1 := key (j := 1) (n := 23) (by decide +kernel) |>.trans (card_window_le s).2
-  rw [show readVector channelOrder (interleave (encodeVectors u)) 0 24 = _ from
-    congrArg FrameVectors.v0 hd] at h0
-  rw [show readVector channelOrder (interleave (encodeVectors u)) 1 23 = _ from
-    congrArg FrameVectors.v1 hd] at h1
-  have := decodeVectors_of_weight_le (u := u) (c := deinterleave r) h0
-  exact ⟨this.1, this.2 h1⟩
+  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) u r s hr
+  have := decodeVectors_of_weight_le (u := u) (c := deinterleave r) (h0.trans (by decide))
+  exact ⟨this.1, this.2 (h1.trans (by decide))⟩
 
 /-- The decoder counts up to four errors in the word `c 0` exactly. It corrects only three. -/
 theorem nearestErrors_extGolayEncode (u : BitVec 12) {e : BitVec 24}
