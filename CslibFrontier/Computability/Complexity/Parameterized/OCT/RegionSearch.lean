@@ -27,6 +27,7 @@ definite negative answer have distinct return values.
   returned assignment under the SAT promise.
 * `Cslib.Complexity.OCT.RegionSearch.run_bounds` bounds the query count and clause counts
   without assuming correct decisions.
+* `Cslib.Complexity.OCT.Fuel.run_cons` implements a single region by indexed SAT recovery.
 * `Cslib.Complexity.OCT.Fuel.run_iff` characterizes completion in terms of the reference
   trace, assuming agreement whenever the limited backend answers a promised query.
 
@@ -260,6 +261,35 @@ theorem run_iff (dec : SAT)
       (fun q hq => (agree dec q hq (h q hq)).symm)
     rw [← e]
     exact ite_eq_left (List.all_eq_true.mpr h)
+
+@[simp] theorem run_nil : run lim t G hw hh k n [] = some none := by
+  simp [run, RegionSearch.run]
+
+/-- For a backend on natural variable names, one recovery suffices to process the
+first region. Continue only after a definite negative answer. -/
+theorem run_cons (check : PL.CNF ℕ × ℕ → Option Bool) (J : Finset H) :
+    let test : Limited := fun u _ F => check (F.relabel Fin.val, u)
+    let extra := n - (CNF.labels (CNF.region G J)).length
+    let Q := RegionSearch.query G hw hh k J extra
+    let idx := SatSearch.index _ (CNF.labels_all _ (CNF.region_all G J hw hh).1) extra
+    run test t G hw hh k n (J :: rs) =
+      (SatSearch.recover (fun F => check (F, t))
+        ((CNF.labels (CNF.region G J)).length + extra) (Q.relabel Fin.val)).bind fun a =>
+        a.elim (run test t G hw hh k n rs) fun bs =>
+          some (some (CNF.recover G J (fun x => bs[(idx x).val]?.getD false))) := by
+  let extra := n - (CNF.labels (CNF.region G J)).length
+  let Q := RegionSearch.query G hw hh k J extra
+  let dec : SAT := fun _ F => (check (F.relabel Fin.val, t)).getD false
+  dsimp only
+  rw [SatSearch.recover_eq]
+  simp only [run, RegionSearch.run, RegionSearch.attempt, Function.comp_def]
+  rcases Option.eq_none_or_eq_some (SatSearch.search dec Q).answer with h | ⟨a, h⟩
+  all_goals
+    dsimp only [Q, extra, dec] at h
+    simp only [h, Option.map_none, Option.map_some, Option.isSome_none, Bool.false_eq_true,
+      Option.isSome_some, ↓reduceIte, List.all_append, List.all_map, Bool.and_eq_true,
+      List.all_eq_true, Function.comp_apply, ite_and]
+    split <;> simp_all
 
 -- At arity zero the empty list of regions requires no decision. The singleton list
 -- still tests satisfiability, so a backend that never answers produces a timeout.
