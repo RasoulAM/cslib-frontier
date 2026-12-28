@@ -34,6 +34,10 @@ namespace Cslib.Complexity.OCT.Weights
 
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime Transfer
 
+/-- Row-major lists with delimited rows and entries. Each entry pairs the delimited
+copy list with the original list, both storing delimited signed binary coefficients. -/
+abbrev encMinorTable := encList (encList (encProd (encList encIntBin) (encList encIntBin)))
+
 /-- Tabulate the two minors for each interior and each of the two ports per boundary
 vertex. Port numbers start after the full row block in each pattern. -/
 def minorTable (n w : ℕ) (label : Bool → ℕ → ℕ → ℤ) : List (List (List ℤ × List ℤ)) :=
@@ -99,8 +103,7 @@ theorem computableInPolyTime_minorTable {α : Type} {enc : α ↪ List Bool}
     (hn : ComputableInPolyTime n enc encUnary) (hw : ComputableInPolyTime w enc encUnary)
     (hl : ∀ rev, ComputableInPolyTime
       (fun p : TableIndex α => label p.ctx rev p.row p.col) (encTableIndex enc) encIntBin) :
-    ComputableInPolyTime (fun x => minorTable (n x) (w x) (label x)) enc
-      (encList (encList (encProd (encList encIntBin) (encList encIntBin)))) := by
+    ComputableInPolyTime (fun x => minorTable (n x) (w x) (label x)) enc encMinorTable := by
   have read (rev : Bool) : ComputableInPolyTime (fun q : TableIndex ((α × ℕ) × ℕ) =>
       label q.ctx.1.1 rev q.row q.col) (encTableIndex (encProd (encProd enc encUnary) encUnary))
       encIntBin :=
