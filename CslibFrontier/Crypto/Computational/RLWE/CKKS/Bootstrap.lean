@@ -96,6 +96,8 @@ No `CslibFrontierResults/` entry is claimed.
   error bound for any refreshed ciphertext within `E_boot` of `Δ_out * embedInt hd v_in`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksBootstrap_error_le`: end-to-end decryption error bound
   `E_msg / Δ_msg + ckksBootstrapErr / (Δ_out * Δ_msg)` under the no-wrap guard at level `ℓ_out`.
+* `Cslib.Crypto.RLWE.CKKS.chebSum_deg2_cos_sub_le`: uniform degree-2 Chebyshev approximation error
+  bound `t ^ 4 * (5 / 96)` for `y ↦ cos (α * y + β)` on `[-1, 1]` when `|α| + |β| ≤ t ≤ 1`.
 
 ## References
 
@@ -745,6 +747,31 @@ theorem decrypt_ckksBootstrap_error_le {m b s r ℓ_out q₀ B_v : ℕ} (hBv : 2
   exact decrypt_approx_of_refreshed_error_le hΔ_out hΔ_msg s_key _ v_in v_out z hph_out hv_in hz
     hE_out hnowrap j
 
+/-- Uniform degree-2 Chebyshev approximation error bound for `y ↦ cos (α * y + β)` on `[-1, 1]`
+using `![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0]`: whenever `|α| + |β| ≤ t` and `t ≤ 1`,
+the error is at most `t ^ 4 * (5 / 96)`. -/
+theorem chebSum_deg2_cos_sub_le (α β t y : ℝ) (hy : |y| ≤ 1)
+    (ht : |α| + |β| ≤ t) (ht1 : t ≤ 1) :
+    |chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin 4 → ℝ) y -
+      Real.cos (α * y + β)| ≤ t ^ 4 * (5 / 96) := by
+  let θ := α * y + β
+  have hcs : chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin 4 → ℝ) y =
+      1 - θ ^ 2 / 2 := by
+    change ∑ i : Fin 4, _ * (T ℝ (i.val : ℤ)).eval y = _
+    simp only [Fin.sum_univ_four, Fin.val_zero, Fin.val_one, Fin.val_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
+      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
+      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
+      zero_mul, add_zero]
+    ring
+  have hθ_bd : |θ| ≤ t := by
+    have htri := abs_add_le (α * y) β
+    rw [abs_mul] at htri
+    linarith [mul_le_mul_of_nonneg_left hy (abs_nonneg α)]
+  rw [hcs, abs_sub_comm]
+  exact (Real.cos_bound (hθ_bd.trans ht1)).trans
+    (by linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
+
 /-! ### Boundary and Joint-Satisfiability Witnesses -/
 
 private theorem pow2_step_ratio (k : ℕ) :
@@ -774,25 +801,15 @@ private theorem bootWitness_cheb_approx (y : ℝ) (hy : |y| ≤ 1) :
     |chebSum bootWitnessCoeffs y -
       Real.cos ((2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) /
         2 ^ 18)| ≤ 1 / (2 : ℝ) ^ 52 := by
-  let θ := (Real.pi / (2 : ℝ) ^ 15) * y + (-Real.pi / (2 : ℝ) ^ 19)
-  have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 = θ := by
-    simp only [θ, Nat.cast_pow, Nat.cast_ofNat]
+  have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 =
+      (Real.pi / (2 : ℝ) ^ 15) * y + (-Real.pi / (2 : ℝ) ^ 19) := by
+    simp only [Nat.cast_pow, Nat.cast_ofNat]
     ring
-  have hcs : chebSum bootWitnessCoeffs y = 1 - θ ^ 2 / 2 := by
-    change ∑ i : Fin 4, bootWitnessCoeffs i * (T ℝ (i.val : ℤ)).eval y = _
-    simp only [Fin.sum_univ_four, bootWitnessCoeffs, Fin.val_zero, Fin.val_one, Fin.val_two,
-      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
-      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
-      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
-      zero_mul, add_zero]
-    ring
-  rw [hθ, hcs, abs_sub_comm]
-  have hy' := abs_le.mp hy
-  have hθ_bd : |θ| ≤ 1 / (2 : ℝ) ^ 12 := by
-    rw [abs_le]
-    constructor <;> nlinarith [Real.pi_pos, Real.pi_lt_four]
-  exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
-    (by linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
+  rw [hθ]
+  exact (chebSum_deg2_cos_sub_le (Real.pi / (2 : ℝ) ^ 15) (-Real.pi / (2 : ℝ) ^ 19)
+    (1 / (2 : ℝ) ^ 12) y hy (by
+      rw [abs_of_pos (by positivity), abs_of_neg (by nlinarith [Real.pi_pos])]
+      nlinarith [Real.pi_lt_four]) (by norm_num)).trans (by norm_num)
 
 private theorem bootWitness_da_step (P : LeveledParams 2) (hb : P.b = 1) (hks : P.kskBound = 1)
     (hs : P.secretBound = 1) (hΔ : ∀ k, P.Δ k = (2 : ℝ) ^ 180)
