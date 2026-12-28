@@ -33,9 +33,9 @@ composing `CslibFrontier/Crypto/Computational/RLWE/RNSArithmetic/CiphertextNativ
    base extension reusing `RLWE.fastBconvCenteredResidues` matching `BFV.rnsExtend` whenever
    `d ≠ 0 → k ≠ 0 → p ≠ 0`.
 2. **Scale-and-round** (`bfvRNSScaleRoundResidues`): composes `RLWE.hpsComplexScalingModResidues`
-   and `RLWE.behzExactBconvSKCenteredResidues`, matching `BFV.rnsScaleRound` under minimal
-   degenerate-boundary and divisibility guards (`d = 0`, `k = 0`, `k' = 0`, `B'.q l ∣ t`,
-   `m_sk ∣ t`, and `B.Q ∣ B'.Q`).
+   and `RLWE.behzExactBconvSKCenteredResidues`, matching `BFV.rnsScaleRound` under guarded
+   degenerate-boundary and divisibility hypotheses (covering `d = 0`, `k = 0`, `k' = 0`, `t = 0`,
+   `B'.q l ∣ t`, `m_sk ∣ t`, and `B.Q ∣ B'.Q`).
 3. **Tensor multiplication and relinearized multiplication** (`bfvRNSTensorMulResidues`,
    `bfvRNSMulResidues`): reuses `bfvRNSExtendResidues`, `bfvRNSScaleRoundResidues`,
    `RLWE.rnsPolyMulResidues`, `RLWE.rnsPolyAddResidues`, `RLWE.rnsPolyNegResidues`, and
@@ -326,7 +326,7 @@ private theorem bfvRNSScaleRoundResidues_eq_aux {k k' d t prec m_sk : ℕ}
   · subst ht0
     have hw (xs) : hpsComplexScalingWResidues 0 prec (List.ofFn B.q) xs = 0 := by
       simp only [hpsComplexScalingWResidues, Nat.mul_zero, Nat.zero_mul, Nat.zero_add]
-      exact Nat.div_eq_of_lt (by have := Nat.two_pow_pos prec; omega)
+      exact Nat.div_eq_of_lt (by linarith [Nat.two_pow_pos prec])
     have hfb_r (p) : fastBconvCenteredResidues (List.ofFn B'.q) (List.replicate k' 0) p = 0 := by
       dsimp only [fastBconvCenteredResidues]
       rw [← List.ofFn_const k' 0, Cslib.ForMathlib.List.zip_ofFn]

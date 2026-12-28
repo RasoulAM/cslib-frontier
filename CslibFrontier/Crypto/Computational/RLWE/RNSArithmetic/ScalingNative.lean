@@ -64,8 +64,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.hpsComplexScalingWResidues_eq`: unconditional agreement with
   `hpsComplexScalingW`.
 * `Cslib.Crypto.RLWE.behzExactBconvSKCenteredResidues_eq_of_dvd`: exact agreement with
-  `behzExactBconvSKCentered` whenever `p ∣ B.Q` for nonzero `p`, all `m_sk : ℕ` (including
-  `m_sk = 0`), and arbitrary `r_sk_val : ℕ`.
+  `behzExactBconvSKCentered` whenever `p ∣ B.Q`, for all `m_sk : ℕ` (including `m_sk = 0`),
+  and arbitrary `r_sk_val : ℕ`.
 * `Cslib.Crypto.RLWE.behzExactBconvSKCenteredResidues_eq`: exact agreement with
   `behzExactBconvSKCentered` for nonzero `p` with `¬ p ∣ B.Q → m_sk ≠ 0` and
   `¬ p ∣ B.Q → Nat.Coprime B.Q m_sk`.
@@ -202,14 +202,15 @@ theorem hpsComplexScalingWResidues_eq {k : ℕ} (B : RNSBasis k) (t prec : ℕ)
   rw [← rns_dyadic_sum_eq B prec r, Int.cast_natCast, round_mul_div_two_pow]
 
 /-- `behzExactBconvSKCenteredResidues` computes `(behzExactBconvSKCentered B m_sk r r_sk p).val`
-whenever `p ∣ B.Q` for nonzero `p`, all `m_sk : ℕ` (including `m_sk = 0`), and arbitrary
-`r_sk_val : ℕ` and `r_sk : ZMod m_sk`. -/
-theorem behzExactBconvSKCenteredResidues_eq_of_dvd {k m_sk p : ℕ} [NeZero p]
+whenever `p ∣ B.Q`, for all `m_sk : ℕ` (including `m_sk = 0`), and arbitrary `r_sk_val : ℕ`
+and `r_sk : ZMod m_sk`. -/
+theorem behzExactBconvSKCenteredResidues_eq_of_dvd {k m_sk p : ℕ}
     (B : RNSBasis k) (hdvd : p ∣ B.Q) (r : ∀ i : Fin k, ZMod (B.q i))
     (r_sk_val : ℕ) (r_sk : ZMod m_sk) :
     behzExactBconvSKCenteredResidues (List.ofFn B.q) (List.ofFn fun i => (r i).val)
         m_sk r_sk_val p =
       (behzExactBconvSKCentered B m_sk r r_sk p).val := by
+  have : NeZero p := ⟨ne_zero_of_dvd_ne_zero B.Q_ne_zero hdvd⟩
   have hQ : (List.ofFn B.q).prod = B.Q := by
     rw [List.prod_ofFn]
     rfl
