@@ -8,6 +8,8 @@ module
 -- upstream: local-only (test)
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.JointStateSignature.Composed
+import CslibFrontier.Crypto.Protocols.UC.Constructions.JointStateSignature.Composed.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.RealizePPT
 
@@ -53,6 +55,24 @@ exercising `JointStateSignature.Composed`:
      passing uncapped `jucSigSource 2` to `jucSigTarget 2 Unit Unit` (`Profile.all`)
      as a valid `Computational.Witness` with advantage `0`, yet violating `ProtocolCap` on
      `fsig.multiSession (Fin 2)` and rejected by `jucSigExecCutTarget`.
+8. Plain-model `jucSigPlainProtocol 2 S` `Profile.execCut` hardening (#10521):
+   - exercises all 30 public declarations of `JointStateSignature.Composed.ExecCut` across all four
+     corruption sets `C ∈ {∅, {0}, {1}, {0, 1}}`, including `jucSigPlainProtocolNetPort`,
+     polymorphic `subNet` request-cost transport, minimal-hypothesis `*_of_childCap` real caps
+     (without `HasPolyRequestCost` or `S.EUFCMA`), `*_of_cost` real/ideal caps, asymptotic
+     `Witness` and `EmulatesOn` into `jucSigExecCutTarget` under abstract `S.EUFCMA`, zero-error
+     `0 ∈ C` concrete `PPTEnvBudget` and `RuntimeBudget` wrappers, and closed ideal/real `IsPPT`
+     output laws;
+   - `(κ, z)`-scaling environment `plainScalingEnv` proved not bounded by any constant
+     `requestCost`, paired with scaling sampler `plainScalingDraw` and distinct output laws on
+     `toyConstSig`;
+   - two non-steady adversaries failing `SteadyAdversaryAdmissible`: `plainStashKeyAdv`
+     (`AdversaryRequestCostBounded`, proved non-steady via finite-word pigeonhole) and
+     `plainEchoStateAdv` (failing both `AdversaryRequestCostBounded` and
+     `SteadyAdversaryAdmissible`, certified via `isPPT_ideal_exec_jucSigPlain_compSim`);
+   - `#10521` separation for `jucSigPlainProtocol 2 S` (`silentPlainUnitAdv` +
+     `fsigEchoDoublingSim` pass uncapped `jucSigTarget 2 Unit Unit` yet are rejected by
+     `jucSigExecCutTarget 2 plainUPort` on `(C = {0, 1}, jucPingEnv)`).
 -/
 
 namespace CslibFrontierTests.Crypto.UCJointStateComposed
@@ -1780,5 +1800,693 @@ example :
     fun h => not_protocolCap_fsigEchoDoublingSim h.2.2⟩
 
 end ExecCutHardening
+
+/-! ### 8. Plain-model `jucSigPlainProtocol` `Profile.execCut` hardening (#10521) -/
+
+section PlainExecCutHardening
+
+open Computational (Witness EmulatesOn ConcreteProfile sampled exists_polyPPTEnvSchedule
+  exists_polyRuntimeSchedule)
+
+private def plainUPort : WordPort Unit Unit := ⟨encUnit, Decoder.unit, encUnit, Decoder.unit⟩
+
+private def plainScalingDraw : ℕ → ProbComp (List Bool) := fun κ => pure (List.replicate κ true)
+
+private theorem plainScalingDraw_isPPT : IsPPTOn encUnary encBits plainScalingDraw :=
+  (show ComputableInPolyTime (fun κ => List.replicate κ true) encUnary encBits from
+    (ComputableInPolyTime.id' (encIn := encUnary)).of_enc_eq fun _ => rfl).isPPTOn
+
+/-- Two-query `(κ, z)`-scaling environment querying `sign (z ++ List.replicate κ true)` on session
+`0` and `.tickVerify`, then returning `(z ++ List.replicate κ true).headD false`. -/
+private def plainScalingEnv :
+    Environment 2 (SubSessionInput (Fin 2) SigInput) SigOutput
+      (JucPlainRoutedQ 2) JucPlainRoutedR := fun κ z => do
+  let msg := z ++ List.replicate κ true
+  let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+    (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign msg⟩))
+  let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _)
+    (.inr (.inr (.inr (.inr .tickVerify))))
+  pure (msg.headD false)
+
+private theorem length_jucParty_sign0 (w : List Bool) :
+    ((jucPartyPort 2).query ((0 : Fin 2), ⟨(0 : Fin 2), .sign w⟩)).length = w.length + 5 := by
+  change (false :: false :: true :: true :: false :: w).length = _
+  simp only [List.length_cons]
+
+private theorem plainScalingEnv_isPPT :
+    plainScalingEnv.IsPPT (jucPartyPort 2) (jucSigPlainNetPort 2) := by
+  let iE := WordInterface.exec (jucPartyPort 2) (jucSigPlainNetPort 2)
+  let msgOf (e : EnvParam) := e.aux ++ List.replicate e.secParam true
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hmsg : ComputableInPolyTime msgOf encEnvParam encBits :=
+    ComputableInPolyTime.bitsAppend (by fun_prop)
+      ((by fun_prop : ComputableInPolyTime (fun e : EnvParam => e.secParam)
+        encEnvParam encUnary).of_enc_eq fun _ => rfl)
+  have hq1 : IsOraclePPTOn (Operation := iE.Channel) encEnvParam encBits fun e =>
+      List.take e.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool)
+        (Sum.inl (), iE.request (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign (msgOf e)⟩))) :=
+    IsOraclePPTOn.query_take (Sum.inl ())
+      ((ComputableInPolyTime.bitsAppend (.const [false, false, true, true, false]) hmsg).of_enc_eq
+        fun _ => rfl) hlim
+  have hq2 := IsOraclePPTOn.query_take (Operation := iE.Channel) (Sum.inr ())
+    (.const (encIn := encEnvParam) (iE.request (.inr (.inr (.inr (.inr .tickVerify)))))) hlim
+  have hout : ComputableInPolyTime (fun p : EnvParam × List Bool => (msgOf p.1).headD false)
+      (encProd encEnvParam encBits) encBool :=
+    Decoder.bool.computableInPolyTime.comp (hmsg.comp (.fst encEnvParam encBits))
+  exact (hq1.seq (hq2.bind_with (second := fun e _ => pure ((msgOf e).headD false))
+    hout.isOraclePPTOn)).congr fun e _ o t => congrArg (fun p => ProbOracleComp.runWith o p t) (by
+      simp only [plainScalingEnv, msgOf, iE, ProbOracleComp.lowerWith, WordInterface.lowerQuery,
+        WordInterface.exec, WordInterface.sum, WordInterface.net, Sum.map_inl, Sum.map_inr,
+        Sum.elim_inl, Sum.elim_inr, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+        ProbOracleComp.simulate_pure, bind_map_left]
+      rfl)
+
+private theorem plainScalingEnv_cost :
+    HasPolyRequestCost (jucPartyPort 2) (jucSigPlainNetPort 2) plainScalingEnv := by
+  refine ⟨fun p => p.1 + p.2.length + 32, by realize_ppt, fun κ z => ?_⟩
+  refine ((OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ =>
+      OracleComp.IsCostBounded.pure _ 0).mono ?_
+  dsimp only [WordInterface.requestCost, WordInterface.exec, WordInterface.sum, WordInterface.net,
+    Sum.elim_inl, Sum.elim_inr]
+  rw [length_jucParty_sign0, List.length_append, List.length_replicate]
+  have ht : ((jucSigPlainNetPort 2).query (.inr (.inr (.inr .tickVerify)))).length ≤ 16 := by
+    decide
+  omega
+
+private theorem plainScalingEnv_not_const_cost (B : ℕ) :
+    ∃ κ z, ¬ OracleComp.IsCostBounded
+      (WordInterface.exec (jucPartyPort 2) (jucSigPlainNetPort 2)).requestCost
+      (plainScalingEnv κ z) B := by
+  refine ⟨B, [], fun h => ?_⟩
+  have h1 := (OracleComp.IsCostBounded.liftBind_iff.mp h).1
+  change ((jucPartyPort 2).query ((0 : Fin 2), ⟨(0 : Fin 2), .sign (List.replicate B true)⟩)).length
+    + 1 ≤ B at h1
+  rw [length_jucParty_sign0, List.length_replicate] at h1
+  omega
+
+private theorem verifyRoundEnv_cost :
+    HasPolyRequestCost (jucPartyPort 2) (jucSigPlainNetPort 2) verifyRoundEnv := by
+  refine ⟨fun _ => 256, .const 256, fun _ _ => ?_⟩
+  refine ((OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ =>
+      OracleComp.IsCostBounded.pure _ 0).mono ?_
+  dsimp only
+  decide
+
+private theorem verifyRoundEnv_drop_childCap (S : WordSignatureScheme) (C : Finset (Fin 2)) :
+    Computational.ReplyCap (fun k set => corruptRouter set (sigProtocol S k set))
+      WordInterface.empty sigPartyPort sigRealNetPort C
+      (Computational.innerTester (jucSigHybrid 2) C dropTickVerifyAdv verifyRoundEnv) :=
+  sigProtocolCap_of_noTickKeyGen S C _ fun κ z =>
+    verifyRoundEnv_inner_noTickKeyGen C κ z dropTickVerifyAdv fun q _ hq => by
+      rcases q with pr | jq | (sp | (_ | _ | _))
+      case inr.inr.inr.tickVerify => exact OracleComp.QueriesSatisfy.pure _
+      all_goals
+        exact (ProbOracleComp.QueriesSatisfy.query
+          (p := fun q => q ≠ Sum.inr (Sum.inr (Sum.inr SigNetQ.tickKeyGen))) hq).bind
+          fun _ => OracleComp.QueriesSatisfy.pure _
+
+private theorem jucPingEnv_cost : HasPolyRequestCost (jucPartyPort 2) plainUPort jucPingEnv := by
+  refine ⟨fun _ => 8, .const 8, fun _ _ => ?_⟩
+  refine ((OracleComp.IsCostBounded.query _).bind fun _ =>
+    OracleComp.IsCostBounded.pure _ 0).mono ?_
+  dsimp only
+  decide
+
+private theorem eval_exec_plainScalingEnv_toy (κ : ℕ) (z : List Bool) :
+    (exec (jucSigPlainProtocol 2 toyConstSig)
+      (dummyAdversary 2 (JucPlainRoutedQ 2) JucPlainRoutedR) ∅ plainScalingEnv κ z).eval =
+      PMF.pure ((z ++ List.replicate κ true).headD false) := by
+  rw [exec_dummyAdversary]
+  rfl
+
+/-- Strict-PPT, `AdversaryRequestCostBounded` adversary on `plainUPort` that polls `pollKey` on
+every activation and overwrites its state with the raw encoded reply word. It fails
+`SteadyAdversaryAdmissible` because its reachable state grows with `replyBound`. -/
+private def plainStashKeyAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) SigInput) SigOutput
+      (JucNetQ 2 ⊕ RoutedNetQ 2 SigInput SigNetQ) (Unit ⊕ RoutedNetR SigOutput Unit)
+      Unit Unit := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle _ _ := do
+      let r ← ProbOracleComp.query (spec := netSpec (JucPlainRoutedQ 2) JucPlainRoutedR)
+        (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .pollKey⟩))
+      pure ((), (jucSigPlainNetPort 2).reply r) }
+
+private theorem plainStashKeyAdv_isPPT :
+    plainStashKeyAdv.IsPPT (jucSigPlainNetPort 2) plainUPort := by
+  let net := jucSigPlainNetPort 2
+  let iN := WordInterface.net net
+  let EArg := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+  let q0 : JucPlainRoutedQ 2 := .inl ((0 : Fin 2), ⟨(0 : Fin 2), .pollKey⟩)
+  obtain ⟨bound, hbound_poly, hbound_le⟩ := iN.exists_polyBounded_reply_take (n := 2)
+  obtain ⟨c, d, hcd⟩ := hbound_poly.exists_le
+  have hq : IsOraclePPTOn (Operation := iN.Channel) EArg encBits fun x =>
+      iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0) :=
+    iN.isOraclePPTOn_lowerWith_query (.const ()) (.const (iN.request q0)) (by
+      unfold EArg encHandlerCall
+      fun_prop)
+  have hmap : IsOraclePPTOn EArg (encProd encBits encBits) fun x =>
+      (fun w => (([] : List Bool), w)) <$> (iN.reply q0 <$> ProbOracleComp.lowerWith iN
+        x.1.replyBound (ProbOracleComp.query (spec := netSpec _ _) q0)) :=
+    hq.map_with (f := fun _ w => ([], w)) (by realize_ppt)
+  have hfst := (ComputableInPolyTime.fst (encPPTParam 2) encBits).polyBounded_length
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits) []).isPPTOn
+    handle := hmap.of_eq fun x => by
+      dsimp only [wordHandle, plainStashKeyAdv, StateT.run, iN, net]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [Functor.map_map, ProbOracleComp.lowerWith_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun p _ => bound p
+    growth_poly := ((PolyBounded.const c).mul ((hfst.add (.const 1)).pow d)).mono fun x => hcd x.1
+    preserve := fun p _ _ y hy => ?_ }⟩
+  rw [wordHandle] at hy
+  dsimp only [plainStashKeyAdv, StateT.run] at hy
+  rw [ProbOracleComp.lowerWith_bind] at hy
+  obtain ⟨z, hz, hyz⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  obtain ⟨r, hr, hzr⟩ := OracleComp.mem_supportWith_bind_iff.mp hz
+  rw [ProbOracleComp.lowerWith_pure] at hzr
+  rw [OracleComp.eq_of_mem_supportWith_pure hzr] at hyz
+  subst hyz
+  obtain ⟨u, hu, rfl⟩ := iN.exists_word_of_mem_support_lowerWith_query p.replyBound q0 hr
+  have hb := hbound_le p q0 u
+  rw [List.take_of_length_le hu] at hb
+  exact hb.trans (Nat.le_add_left _ _)
+
+private theorem plainStashKeyAdv_costBounded :
+    AdversaryRequestCostBounded (jucSigPlainNetPort 2) plainUPort plainStashKeyAdv :=
+  ⟨fun _ _ => 6, .const 6, fun _ _ _ =>
+    ((OracleComp.IsCostBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0).mono <| by
+      dsimp only
+      decide⟩
+
+private theorem plainStashKeyAdv_not_steady :
+    ¬ SteadyAdversaryAdmissible (jucSigPlainNetPort 2) plainUPort plainStashKeyAdv := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let net := jucSigPlainNetPort 2
+  let s0 : (plainStashKeyAdv 0 ∅).State := []
+  let L := ((cert.codec 0 ∅).enc s0).length + cert.growth ⟨0, 0, ∅⟩ []
+  let m := 2 * L + 1
+  let keyR (f : Fin m → Bool) : JucPlainRoutedR := .inl (some (.key (List.ofFn f)))
+  let replyOf (f : Fin m → Bool) : List Bool := net.reply (keyR f)
+  let cap := (Finset.univ : Finset (Fin m → Bool)).sup fun f => (replyOf f).length
+  let req0 : (WordInterface.net plainUPort).Channel × List Bool := ((), [])
+  have hlen (f : Fin m → Bool) : ((cert.codec 0 ∅).enc (replyOf f)).length ≤ L := by
+    have hmem : (encUnit (), (cert.codec 0 ∅).enc (replyOf f)) ∈ OracleComp.support
+        (wordHandle plainStashKeyAdv (WordInterface.net net) (WordInterface.net plainUPort)
+          cert.codec ⟨0, cap, ∅⟩ req0 ((cert.codec 0 ∅).enc s0)) := by
+      rw [wordHandle, WordCodec.decode_enc]
+      dsimp only [plainStashKeyAdv, StateT.run, s0]
+      rw [ProbOracleComp.lowerWith_bind]
+      refine OracleComp.mem_supportWith_map_iff.mpr ⟨((), replyOf f),
+        OracleComp.mem_supportWith_bind_iff.mpr ⟨keyR f,
+          (WordInterface.net net).mem_support_lowerWith_query
+            (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .pollKey⟩)) (keyR f) cap
+            (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
+      rw [ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _
+    exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
+      (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
+  let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
+    let w := (cert.codec 0 ∅).enc (replyOf f)
+    (⟨w.length, Nat.lt_succ_of_le (hlen f)⟩, fun i => w.getD i false)
+  have hφ : Function.Injective φ := fun f₁ f₂ h => by
+    have hlenEq : ((cert.codec 0 ∅).enc (replyOf f₁)).length =
+        ((cert.codec 0 ∅).enc (replyOf f₂)).length := congrArg (fun x => x.1.val) h
+    have hw : (cert.codec 0 ∅).enc (replyOf f₁) = (cert.codec 0 ∅).enc (replyOf f₂) :=
+      List.ext_getElem hlenEq fun i hi _ => by
+        have hbit := congrFun (congrArg Prod.snd h) ⟨i, hi.trans_le (hlen f₁)⟩
+        simpa only [φ, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+          List.getElem?_eq_getElem (hlenEq ▸ hi), Option.getD_some] using hbit
+    have hdec := congrArg net.replyDecoder.decode ((cert.codec 0 ∅).enc.injective hw)
+    simp only [replyOf, keyR, net.replyDecoder.decode_enc, Sum.inl.injEq,
+      Option.some.injEq, SigOutput.key.injEq] at hdec
+    exact List.ofFn_injective hdec
+  have hcard := Fintype.card_le_of_injective φ hφ
+  simp only [Fintype.card_prod, Fintype.card_fun, Fintype.card_fin, Fintype.card_bool] at hcard
+  have hm : (L + 1) * 2 ^ L < 2 ^ m := calc
+    (L + 1) * 2 ^ L ≤ 2 ^ L * 2 ^ L := Nat.mul_le_mul_right _ Nat.lt_two_pow_self
+    _ = 2 ^ (2 * L) := by rw [← pow_add, two_mul]
+    _ < 2 ^ m := Nat.pow_lt_pow_right (by decide) (by omega)
+  omega
+
+/-- Strict-PPT adversary echoing its accumulated `List Bool` state inside a corrupted-party `sign`
+query while returning `()`. Unreachable states make it fail `AdversaryRequestCostBounded` and
+`SteadyAdversaryAdmissible`, yet on `jucPingEnv` its state stays `[]` and
+`isPPT_ideal_exec_jucSigPlain_compSim` certifies closed ideal strict PPT. -/
+private def plainEchoStateAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) SigInput) SigOutput
+      (JucNetQ 2 ⊕ RoutedNetQ 2 SigInput SigNetQ) (Unit ⊕ RoutedNetR SigOutput Unit)
+      Unit Unit := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle _ st := do
+      let _ ← ProbOracleComp.query (spec := netSpec (JucPlainRoutedQ 2) JucPlainRoutedR)
+        (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign st⟩))
+      pure ((), st) }
+
+private theorem plainEchoStateAdv_isPPT :
+    plainEchoStateAdv.IsPPT (jucSigPlainNetPort 2) plainUPort := by
+  let net := jucSigPlainNetPort 2
+  let iN := WordInterface.net net
+  let Call := PPTParam 2 × (Unit × List Bool) × List Bool
+  let EArg := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+  have hst : ComputableInPolyTime (fun x : Call => x.2.2) EArg encBits := by
+    unfold EArg encHandlerCall
+    fun_prop
+  have hlim : ComputableInPolyTime (fun x : Call => x.1.replyBound) EArg encUnary := by
+    unfold EArg encHandlerCall
+    fun_prop
+  have hreq : ComputableInPolyTime
+      (fun x : Call => net.query (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign x.2.2⟩))) EArg encBits :=
+    (ComputableInPolyTime.bitsAppend (.const [false, false, false, true, true, false])
+      hst).of_enc_eq fun _ => rfl
+  have hq : IsOraclePPTOn (Operation := iN.Channel) EArg encBits fun x =>
+      iN.reply (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign x.2.2⟩)) <$>
+        ProbOracleComp.lowerWith iN x.1.replyBound
+          (ProbOracleComp.query (spec := netSpec _ _)
+            (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign x.2.2⟩))) :=
+    iN.isOraclePPTOn_lowerWith_query (.const ()) hreq hlim
+  have hmap : IsOraclePPTOn EArg (encProd encBits encBits) _ :=
+    hq.map_with (f := fun x _ => (([] : List Bool), x.2.2)) (by realize_ppt)
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits) []).isPPTOn
+    handle := hmap.of_eq fun x => by
+      dsimp only [wordHandle, plainEchoStateAdv, StateT.run, iN, net]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [ProbOracleComp.lowerWith_pure, map_eq_bind_pure_comp]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun _ _ => 0
+    growth_poly := PolyBounded.const 0
+    preserve := fun _ _ _ _ hy => ?_ }⟩
+  obtain ⟨_, hz, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  dsimp only [plainEchoStateAdv, StateT.run] at hz
+  rw [ProbOracleComp.lowerWith_bind] at hz
+  obtain ⟨_, _, hp⟩ := OracleComp.mem_supportWith_freeMBind_iff.mp hz
+  rw [ProbOracleComp.lowerWith_pure] at hp
+  rw [OracleComp.eq_of_mem_supportWith_pure hp]
+  exact Nat.le_refl _
+
+private theorem plainEchoStateAdv_not_cost_not_steady :
+    ¬ AdversaryRequestCostBounded (jucSigPlainNetPort 2) plainUPort plainEchoStateAdv ∧
+      ¬ SteadyAdversaryAdmissible (jucSigPlainNetPort 2) plainUPort plainEchoStateAdv := by
+  have hnc : ¬ AdversaryRequestCostBounded (jucSigPlainNetPort 2) plainUPort plainEchoStateAdv := by
+    rintro ⟨budget, _, hbud⟩
+    let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    have h := (OracleComp.IsCostBounded.liftBind_iff.mp
+      (hbud p [] (List.replicate (budget p []) true))).1
+    change ((jucSigPlainNetPort 2).query
+      (.inl ((0 : Fin 2), ⟨(0 : Fin 2), .sign (List.replicate (budget p []) true)⟩))).length + 1 ≤
+      budget p [] at h
+    change (false :: false :: false :: true :: true :: false ::
+      List.replicate (budget p []) true).length + 1 ≤ budget p [] at h
+    simp only [List.length_cons, List.length_replicate] at h
+    omega
+  exact ⟨hnc, fun hs => hnc hs.requestCostBounded⟩
+
+private theorem plainEchoStateAdv_cap (C : Finset (Fin 2)) :
+    Computational.AdversaryCap (jucPartyPort 2) (jucSigPlainNetPort 2) plainUPort
+      plainEchoStateAdv C jucPingEnv := by
+  apply Computational.ReplyCap.of_global
+  exact Machine.IsReplyBounded.liftRight (iL := WordInterface.net (jucPartyPort 2))
+    ⟨fun _ => 0, .const 0, fun _ _ _ x _ => by
+      cases x.1
+      exact le_rfl⟩
+
+private theorem absorb_plainEchoStateAdv_ping_cost (C : Finset (Fin 2)) :
+    HasPolyRequestCost (jucPartyPort 2) (jucSigPlainNetPort 2)
+      (absorbAdversary C plainEchoStateAdv jucPingEnv) := by
+  refine ⟨fun _ => 16, .const 16, fun _ _ => ?_⟩
+  simp only [absorbAdversary, Machine.link, jucPingEnv, plainEchoStateAdv, liftAdversary,
+    Machine.liftRight, ProbOracleComp.sample_pure, pure_bind, Machine.runFrom_bind,
+    Machine.runFrom_query, Machine.runFrom_pure, StateT.run, Machine.liftRightProgram_bind,
+    Machine.liftRightProgram_query, Machine.liftRightProgram_pure, map_bind, map_pure, bind_assoc]
+  exact ((OracleComp.IsCostBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0).mono
+    (by decide)
+
+private def silentPlainUnitAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) SigInput) SigOutput
+      (JucNetQ 2 ⊕ RoutedNetQ 2 SigInput SigNetQ) (Unit ⊕ RoutedNetR SigOutput Unit)
+      Unit Unit := fun _ _ =>
+  { State := PUnit
+    init := pure ()
+    handle _ _ := pure ((), ()) }
+
+private def silentIdealUnitAdv :
+    ExecAdversary 2 (SubSessionInput (Fin 2) SigInput) SigOutput
+      (SubSessionBackdoor (Fin 2) SigBackQ) SigBackR Unit Unit := fun _ _ =>
+  { State := PUnit
+    init := pure ()
+    handle _ _ := pure ((), ()) }
+
+private theorem silentPlainUnitAdv_eligible :
+    (jucSigPlainExecCutSource 2 plainUPort).Eligible plainUPort silentPlainUnitAdv := by
+  have hppt : silentPlainUnitAdv.IsPPT (jucSigPlainNetPort 2) plainUPort := ⟨{
+    codec := fun _ _ => punitWordCodec
+    init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+    handle := (ComputableInPolyTime.const (([] : List Bool), ([] : List Bool))).isOraclePPTOn.congr
+      fun _ _ o t => congrArg (fun p => ProbOracleComp.runWith o p t) rfl
+    normalize := ComputableInPolyTime.const []
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hx => (OracleComp.mem_supportWith_map_iff.mp hx).elim
+      fun _ ⟨_, h⟩ => h ▸ le_rfl }⟩
+  obtain ⟨cert⟩ := hppt
+  exact ⟨⟨cert⟩, cert.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton PUnit),
+    fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+
+private theorem silentIdealUnitAdv_ppt_cost :
+    silentIdealUnitAdv.IsPPT (jucIdealNetPort 2) plainUPort ∧
+      AdversaryRequestCostBounded (jucIdealNetPort 2) plainUPort silentIdealUnitAdv :=
+  ⟨⟨{ codec := fun _ _ => punitWordCodec
+      init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+      handle := (ComputableInPolyTime.const
+        (([] : List Bool), ([] : List Bool))).isOraclePPTOn.congr
+        fun _ _ o t => congrArg (fun p => ProbOracleComp.runWith o p t) rfl
+      normalize := ComputableInPolyTime.const []
+      growth := fun _ _ => 0
+      growth_poly := .const 0
+      preserve := fun _ _ _ _ hx => (OracleComp.mem_supportWith_map_iff.mp hx).elim
+        fun _ ⟨_, h⟩ => h ▸ le_rfl }⟩,
+    fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+
+private theorem jucSig_compose_party_empty {NQ NR : Type} (Q : Protocol 2 SigInput SigOutput NQ NR)
+    (κ : ℕ) {C : Finset (Fin 2)} {i : Fin 2} (hiC : i ∉ C) (req : SubSessionInput (Fin 2) SigInput)
+    (j : JucState 2) (sq : (Q κ C).State)
+    (hQ : ((Q κ C).handle (.inl (i, sigPoll i))).run sq = pure (none, sq)) :
+    ((corruptRouter C (compose (jucSigHybrid 2) Q κ C)).handle (.inl (i, req))).run (j, sq) =
+      pure ((j.onParty none i req).1, (j.onParty none i req).2, sq) := by
+  dsimp only [corruptRouter, compose, hybridWrap, hybridWrapWith, jucSigHybrid, Machine.comp]
+  simp only [hiC, ↓reduceIte]
+  dsimp only [StateT.run]
+  uc_norm [queryParty]
+  simp only [hiC, ↓reduceIte]
+  rw [hQ]
+  uc_norm [Equiv.prodAssoc_apply]
+
+/-- Without network activations, `jucSigPlainProtocol 2 S` under `silentPlainUnitAdv` produces the
+exact same output law as `jucSigProtocol 2` under `silentUnitAdv` for every `S`, `C`, `Z`, `κ`, and
+`z` (the untouched `sigProtocol S` and `fsig` instances both answer `sigPoll i` with `none`). -/
+private theorem eval_exec_silentPlainUnitAdv_eq (S : WordSignatureScheme) (C : Finset (Fin 2))
+    (Z : Environment 2 (SubSessionInput (Fin 2) SigInput) SigOutput Unit Unit)
+    (κ : ℕ) (z : List Bool) :
+    (exec (jucSigPlainProtocol 2 S) silentPlainUnitAdv C Z κ z).eval =
+      (exec (jucSigProtocol 2) silentUnitAdv C Z κ z).eval := by
+  let P1 := corruptRouter C (jucSigPlainProtocol 2 S κ C)
+  let P2 := corruptRouter C (jucSigProtocol 2 κ C)
+  let M1 := (liftAdversary (n := 2) (In := SubSessionInput (Fin 2) SigInput) (Out := SigOutput)
+    (silentPlainUnitAdv κ C)).comp P1
+  let M2 := (liftAdversary (n := 2) (In := SubSessionInput (Fin 2) SigInput) (Out := SigOutput)
+    (silentUnitAdv κ C)).comp P2
+  let s0 : SigState := { signerCorrupt := decide ((0 : Fin 2) ∈ C) }
+  let s2 : M2.State := ((), {}, s0)
+  have hrun (keys : List Bool × List Bool) :
+      Prod.fst <$> M1.runFrom (Z κ z) ((), {}, {}, keys, false) =
+        Prod.fst <$> M2.runFrom (Z κ z) s2 := by
+    refine (map_eq_pure_bind _ _).trans (Eq.trans ?_ (map_eq_pure_bind _ _).symm)
+    refine Machine.runFrom_intertwine M1 M2 (fun _ => True)
+      (fun x y => x.2.1 = y.2.1 ∧ x.2.2 = ({}, keys, false) ∧ y.2.2 = s0) (Z κ z)
+      (.of_forall (fun q => by cases q <;> trivial) _) _ s2 ⟨rfl, rfl, rfl⟩
+      (fun p => pure p.1) (fun p => pure p.1) (fun _ _ _ _ => rfl) fun q x y k1 k2 _ hi hk => ?_
+    rcases x, y, hi with ⟨⟨⟨⟩, j, _⟩, ⟨⟨⟩, _, _⟩, rfl, rfl, rfl⟩
+    rcases q with ⟨i, req⟩ | ⟨⟩
+    · have hparty : ∃ r j', P1.handle (.inl (i, req)) (j, {}, keys, false) =
+          pure (r, j', {}, keys, false) ∧ P2.handle (.inl (i, req)) (j, s0) = pure (r, j', s0) := by
+        by_cases hiC : i ∈ C
+        · exact ⟨none, j, congrFun (corruptRouter_handle_inl_of_mem C _ hiC req) _,
+            congrFun (corruptRouter_handle_inl_of_mem C _ hiC req) _⟩
+        · refine ⟨(j.onParty none i req).1, (j.onParty none i req).2,
+            jucSig_compose_party_empty (sigProtocol S) κ hiC req j _ ?_,
+            jucSig_compose_party_empty fsig.toProtocol κ hiC req j _ ?_⟩
+          · dsimp only [sigProtocol, HybridFunctionality.close, HybridFunctionality.toMachine,
+              sigHybrid, sigResource, Machine.comp, StateT.run]
+            fin_cases i <;> uc_norm [sigPoll, SigSlots.onInput, SigSlots.onSigner,
+              SigSlots.onVerifier, queryAdv]
+          · dsimp only [IdealFunctionality.toProtocol, s0, fsig, StateT.run]
+            fin_cases i <;> uc_norm [sigPoll, fsigOnInput, SigSlots.onInput, SigSlots.onSigner,
+              SigSlots.onVerifier]
+      obtain ⟨r, j', hp1, hp2⟩ := hparty
+      dsimp only [M1, M2, Machine.comp, liftAdversary, Machine.liftRight, StateT.run, StateT.lift]
+      uc_norm
+      dsimp only [StateT.run]
+      refine (congrArg (· >>= _) hp1).trans (Eq.trans ?_ (congrArg (· >>= _) hp2).symm)
+      uc_norm [Equiv.prodAssoc_apply]
+      exact hk r ((), j', {}, keys, false) ((), j', s0) ⟨rfl, rfl, rfl⟩
+    · uc_norm [M1, M2, silentPlainUnitAdv, silentUnitAdv]
+      exact hk () ((), j, {}, keys, false) ((), j, s0) ⟨rfl, rfl, rfl⟩
+  let mk1 (keys : List Bool × List Bool) : M1.State := ((), {}, {}, keys, false)
+  have hi1 : M1.init.eval = (S.keyGen κ).eval.bind fun keys => PMF.pure (mk1 keys) := by
+    simp only [M1, P1, mk1, Machine.comp, liftAdversary, Machine.liftRight, silentPlainUnitAdv,
+      corruptRouter, jucSigPlainProtocol, compose, hybridWrap, jucSigHybrid, sigProtocol,
+      HybridFunctionality.close, HybridFunctionality.toMachine, sigHybrid, sigResource,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, PMF.bind_bind]
+  have hi2 : M2.init = pure s2 := by simp only [M2, P2, s2, s0, Machine.comp, liftAdversary,
+    Machine.liftRight, silentUnitAdv, corruptRouter, jucSigProtocol, compose, hybridWrap,
+    jucSigHybrid, IdealFunctionality.toProtocol, fsig, pure_bind]
+  change (Machine.closeProgram (M1.link (Z κ z))).eval =
+    (Machine.closeProgram (M2.link (Z κ z))).eval
+  simp only [Machine.link, Machine.closeProgram_bind, Machine.closeProgram_sample,
+    ProbComp.eval_bind, hi1, hi2, ProbComp.eval_pure, PMF.pure_bind]
+  rw [PMF.bind_bind]
+  have hc k : (Machine.closeProgram (Prod.fst <$> M1.runFrom (Z κ z) (mk1 k))).eval = _ :=
+    congrArg (fun p => (Machine.closeProgram p).eval) (hrun k)
+  simp only [PMF.pure_bind, hc, PMF.bind_const]
+
+-- (a) Port equation, dummy eligibility, polymorphic `subNet` request-cost transport, source
+-- discharge, and minimal-hypothesis `*_of_childCap` real caps (no `S.EUFCMA` or
+-- `HasPolyRequestCost` needed for `*_of_childCap`) across all four `C ⊆ Fin 2`.
+example (S : WordSignatureScheme) (C : Finset (Fin 2)) :
+    WordPort.sum (jucPartyPort 2) (jucSigPlainProtocolNetPort 2) = jucSigPlainNetPort 2 ∧
+    HasPolyRequestCost sigPartyPort (WordPort.sum sigPartyPort sigTickPort)
+      (absorbHybrid C (jucSigHybrid 2) plainScalingEnv) ∧
+    HasPolyRequestCost sigPartyPort (WordPort.sum sigPartyPort plainUPort)
+      (Computational.innerTester (jucSigHybrid 2) C
+        (dummyAdversary 2 _ _)
+        (fun _ _ => pure true)) ∧
+    Computational.ExecCap (jucPartyPort 2) (jucSigPlainProtocolNetPort 2) (jucSigPlainNetPort 2)
+      (jucSigPlainProtocol 2 S) dropTickVerifyAdv C verifyRoundEnv ∧
+    (jucSigPlainSource 2 S (jucSigPlainNetPort 2)).Tests (jucPartyPort 2) (jucSigPlainNetPort 2)
+      (dummyAdversary 2 _ _) C plainScalingEnv ∧
+    (∃ κ z, ¬ OracleComp.IsCostBounded
+      (WordInterface.exec (jucPartyPort 2) (jucSigPlainNetPort 2)).requestCost
+      (plainScalingEnv κ z) 42) := by
+  have hD := jucSigPlainExecCutSource_eligible_dummy 2
+  have hZ : (jucSigPlainExecCutSource 2 (jucSigPlainNetPort 2)).Tests (jucPartyPort 2)
+      (jucSigPlainNetPort 2) (dummyAdversary 2 _ _) C plainScalingEnv :=
+    ⟨plainScalingEnv_isPPT, plainScalingEnv_cost⟩
+  have hTrivCost : HasPolyRequestCost (jucPartyPort 2)
+      (Computational.outerNetPort (jucPartyPort 2) (jucTickPort 2) sigPartyPort plainUPort)
+      (fun _ _ => pure true) := ⟨fun _ => 0, .const 0, fun _ _ => .pure _ 0⟩
+  have hDumU := adversaryRequestCostBounded_dummyAdversary 2
+    (Computational.outerNetPort (jucPartyPort 2) (jucTickPort 2) sigPartyPort plainUPort)
+  have hChild := verifyRoundEnv_drop_childCap S C
+  have _ := protocolCap_jucSigPlainProtocol_of_childCap 2 S dropTickVerifyAdv C verifyRoundEnv
+    hChild
+  have _ := childProtocolCap_sigProtocol_innerTester_of_cost 2 S plainUPort
+    plainStashKeyAdv_costBounded C jucPingEnv_cost
+  exact ⟨rfl,
+    hasPolyRequestCost_absorbHybrid_jucSigHybrid 2 sigTickPort C plainScalingEnv
+      plainScalingEnv_cost,
+    hasPolyRequestCost_innerTester_jucSigHybrid 2 plainUPort _ hDumU C hTrivCost,
+    execCap_jucSigPlainProtocol_of_childCap 2 S (jucSigPlainNetPort 2) C
+      (dropTickVerifyAdv_cap C verifyRoundEnv) hChild,
+    jucSigPlainSource_tests_of_execCutSource 2 S (jucSigPlainNetPort 2) hD C hZ,
+    plainScalingEnv_not_const_cost 42⟩
+
+-- (b) All four `C ∈ {∅, {0}, {1}, {0, 1}}`: non-steady `plainStashKeyAdv` (cost-bounded) and
+-- `plainEchoStateAdv` (not cost-bounded), plus `silentIdealUnitAdv` and `jucSigPlainDummySim` —
+-- exercising every `*_of_cost` cap and every closed ideal/real `IsPPT` law without `S.EUFCMA` or
+-- `SteadyAdversaryAdmissible`, plus distinct `(κ, z)` output laws of `plainScalingEnv` on
+-- `toyConstSig`.
+example (S : WordSignatureScheme) (C : Finset (Fin 2)) :
+    ¬ SteadyAdversaryAdmissible (jucSigPlainNetPort 2) plainUPort plainStashKeyAdv ∧
+    (jucSigPlainSource 2 S plainUPort).Tests (jucPartyPort 2) plainUPort
+      plainStashKeyAdv C jucPingEnv ∧
+    Computational.ProtocolCap (jucPartyPort 2) (jucSigPlainProtocolNetPort 2)
+      (jucSigPlainProtocol 2 S) plainStashKeyAdv C jucPingEnv ∧
+    Computational.ExecCap (jucPartyPort 2) (jucSigPlainProtocolNetPort 2) plainUPort
+      (jucSigPlainProtocol 2 S) plainStashKeyAdv C jucPingEnv ∧
+    Computational.ProtocolCap (jucPartyPort 2) (jucBackPort 2)
+      (fsig.multiSession (Fin 2)).toProtocol silentIdealUnitAdv C jucPingEnv ∧
+    Computational.ExecCap (jucPartyPort 2) (jucBackPort 2) plainUPort
+      (fsig.multiSession (Fin 2)).toProtocol silentIdealUnitAdv C jucPingEnv ∧
+    Computational.ProtocolCap (jucPartyPort 2) (jucBackPort 2)
+      (fsig.multiSession (Fin 2)).toProtocol (jucSigPlainDummySim 2 S) C plainScalingEnv ∧
+    Computational.ExecCap (jucPartyPort 2) (jucBackPort 2) (jucSigPlainNetPort 2)
+      (fsig.multiSession (Fin 2)).toProtocol (jucSigPlainDummySim 2 S) C plainScalingEnv ∧
+    Computational.ProtocolCap (jucPartyPort 2) (jucBackPort 2)
+      (fsig.multiSession (Fin 2)).toProtocol
+      (compSim (jucSigPlainDummySim 2 S) plainStashKeyAdv) C jucPingEnv ∧
+    Computational.ExecCap (jucPartyPort 2) (jucBackPort 2) plainUPort
+      (fsig.multiSession (Fin 2)).toProtocol
+      (compSim (jucSigPlainDummySim 2 S) plainStashKeyAdv) C jucPingEnv ∧
+    IsPPT encBool (fun κ z => exec (fsig.multiSession (Fin 2)).toProtocol
+      silentIdealUnitAdv C jucPingEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fsig.multiSession (Fin 2)).toProtocol
+      (jucSigPlainDummySim 2 S) C plainScalingEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fsig.multiSession (Fin 2)).toProtocol
+      (compSim (jucSigPlainDummySim 2 S) plainEchoStateAdv) C jucPingEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fsig.multiSession (Fin 2)).toProtocol
+      (compSim (jucSigPlainDummySim 2 S) plainStashKeyAdv) C jucPingEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (jucSigPlainProtocol 2 S)
+      (dummyAdversary 2 (JucPlainRoutedQ 2) JucPlainRoutedR) C plainScalingEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (jucSigPlainProtocol 2 S)
+      plainStashKeyAdv C jucPingEnv κ z) ∧
+    ¬ AdversaryRequestCostBounded (jucSigPlainNetPort 2) plainUPort plainEchoStateAdv ∧
+    (exec (jucSigPlainProtocol 2 toyConstSig)
+      (dummyAdversary 2 _ _) ∅ plainScalingEnv 0 []).eval = PMF.pure false ∧
+    (exec (jucSigPlainProtocol 2 toyConstSig)
+      (dummyAdversary 2 _ _) ∅ plainScalingEnv 0 [true]).eval = PMF.pure true ∧
+    (exec (jucSigPlainProtocol 2 toyConstSig)
+      (dummyAdversary 2 _ _) ∅ plainScalingEnv 1 []).eval = PMF.pure true ∧
+    (exec (jucSigPlainProtocol 2 toyConstSig)
+      (dummyAdversary 2 _ _) ∅ plainScalingEnv 1 [false]).eval = PMF.pure false :=
+  ⟨plainStashKeyAdv_not_steady,
+    jucSigPlainSource_tests_of_cost 2 S plainUPort plainStashKeyAdv_isPPT
+      plainStashKeyAdv_costBounded C jucPingEnv_isPPT jucPingEnv_cost,
+    protocolCap_jucSigPlainProtocol_of_cost 2 S plainUPort plainStashKeyAdv_costBounded C
+      jucPingEnv_cost,
+    execCap_jucSigPlainProtocol_of_cost 2 S plainUPort plainStashKeyAdv_isPPT
+      plainStashKeyAdv_costBounded C jucPingEnv_cost,
+    protocolCap_multiSig_of_cost 2 plainUPort silentIdealUnitAdv_ppt_cost.2 C jucPingEnv_cost,
+    execCap_multiSig_of_cost 2 plainUPort silentIdealUnitAdv_ppt_cost.1
+      silentIdealUnitAdv_ppt_cost.2 C jucPingEnv_cost,
+    protocolCap_multiSig_jucSigPlainDummySim_of_cost 2 S C plainScalingEnv plainScalingEnv_cost,
+    execCap_multiSig_jucSigPlainDummySim_of_cost 2 S C plainScalingEnv plainScalingEnv_cost,
+    protocolCap_multiSig_compSim_plainDummySim_of_cost 2 S plainUPort plainStashKeyAdv_costBounded
+      C jucPingEnv_cost,
+    execCap_multiSig_compSim_plainDummySim_of_cost 2 S plainUPort plainStashKeyAdv_isPPT
+      plainStashKeyAdv_costBounded C jucPingEnv_cost,
+    isPPT_ideal_exec_multiSig_of_cost 2 plainUPort silentIdealUnitAdv_ppt_cost.1
+      silentIdealUnitAdv_ppt_cost.2 C jucPingEnv_isPPT jucPingEnv_cost,
+    isPPT_ideal_exec_jucSigPlain_dummy 2 S C plainScalingEnv_isPPT plainScalingEnv_cost,
+    isPPT_ideal_exec_jucSigPlain_compSim 2 S plainUPort plainEchoStateAdv_isPPT C jucPingEnv_isPPT
+      (plainEchoStateAdv_cap C) (absorb_plainEchoStateAdv_ping_cost C),
+    isPPT_ideal_exec_jucSigPlain_of_cost 2 S plainUPort plainStashKeyAdv_isPPT
+      plainStashKeyAdv_costBounded C jucPingEnv_isPPT jucPingEnv_cost,
+    isPPT_real_exec_jucSigPlain_dummy 2 S C plainScalingEnv_isPPT plainScalingEnv_cost,
+    isPPT_real_exec_jucSigPlain_of_cost 2 S plainUPort plainStashKeyAdv_isPPT
+      plainStashKeyAdv_costBounded C jucPingEnv_isPPT jucPingEnv_cost,
+    plainEchoStateAdv_not_cost_not_steady.1,
+    eval_exec_plainScalingEnv_toy 0 [], eval_exec_plainScalingEnv_toy 0 [true],
+    eval_exec_plainScalingEnv_toy 1 [], eval_exec_plainScalingEnv_toy 1 [false]⟩
+
+-- (c) Asymptotic `Profile.execCut` witnesses and `EmulatesOn` under abstract `S.EUFCMA` across all
+-- `C ∈ {∅, {0}, {1}, {0, 1}}`, instantiating `dummyAdversary` on `plainScalingEnv` and non-dummy
+-- `dropTickVerifyAdv` on `verifyRoundEnv`, and closing `IsPPT` via `Witness.isPPT_ideal_exec` and
+-- `Negligible` advantage on the scaling sampler `plainScalingDraw`.
+example (S : WordSignatureScheme) (hS : S.EUFCMA) (C : Finset (Fin 2)) :
+    (jucSigExecCutTarget 2 (jucSigPlainNetPort 2)).Tests (jucPartyPort 2) (jucSigPlainNetPort 2)
+      (jucSigPlainDummySim 2 S) C plainScalingEnv ∧
+    (jucSigExecCutTarget 2 (jucSigPlainNetPort 2)).Tests (jucPartyPort 2) (jucSigPlainNetPort 2)
+      (compSim (jucSigPlainDummySim 2 S) dropTickVerifyAdv) C verifyRoundEnv ∧
+    Negligible (fun κ => Game.advantage
+      (sampled (exec (jucSigPlainProtocol 2 S) dropTickVerifyAdv C plainScalingEnv)
+        plainScalingDraw κ)
+      (sampled (exec (fsig.multiSession (Fin 2)).toProtocol
+        (compSim (jucSigPlainDummySim 2 S) dropTickVerifyAdv) C plainScalingEnv)
+        plainScalingDraw κ)) ∧
+    (∃ T, (jucSigExecCutTarget 2 (jucSigPlainNetPort 2)).Tests (jucPartyPort 2)
+        (jucSigPlainNetPort 2) T C plainScalingEnv ∧
+      Computational.Close
+        (exec (jucSigPlainProtocol 2 S) dropTickVerifyAdv C plainScalingEnv)
+        (exec (fsig.multiSession (Fin 2)).toProtocol T C plainScalingEnv)) := by
+  have hDrop : (jucSigPlainExecCutSource 2 (jucSigPlainNetPort 2)).Eligible
+      (jucSigPlainNetPort 2) dropTickVerifyAdv :=
+    ⟨dropTickVerifyAdv_isPPT, dropTickVerifyAdv_admissible⟩
+  have hDumW := jucSigPlain_execCut_dummy_witness 2 S hS
+  have hAdmW := jucSigPlain_execCut_admissible_witness 2 S hS (jucSigPlainNetPort 2) hDrop
+  obtain ⟨T, hTW⟩ := jucSigPlain_emulatesOn_execCut_admissible 2 S hS (jucSigPlainNetPort 2) _ hDrop
+  have _ := hDumW.eligible
+  have _ := dropTickVerifyAdv_ne_dummy
+  have hEm : EmulatesOn (jucPartyPort 2) (jucSigPlainNetPort 2)
+      (jucSigPlainExecCutSource 2 (jucSigPlainNetPort 2))
+      (jucSigExecCutTarget 2 (jucSigPlainNetPort 2))
+      (jucSigPlainProtocol 2 S) (fsig.multiSession (Fin 2)).toProtocol :=
+    jucSigPlain_emulatesOn_execCut_admissible 2 S hS (jucSigPlainNetPort 2)
+  have _ := hEm
+  exact ⟨hDumW.carry C plainScalingEnv ⟨plainScalingEnv_isPPT, plainScalingEnv_cost⟩,
+    hAdmW.carry C verifyRoundEnv ⟨verifyRoundEnv_isPPT, verifyRoundEnv_cost⟩,
+    hAdmW.close C plainScalingEnv ⟨plainScalingEnv_isPPT, plainScalingEnv_cost⟩
+      plainScalingDraw plainScalingDraw_isPPT,
+    ⟨T, hTW.carry C plainScalingEnv ⟨plainScalingEnv_isPPT, plainScalingEnv_cost⟩,
+      hTW.close C plainScalingEnv ⟨plainScalingEnv_isPPT, plainScalingEnv_cost⟩⟩⟩
+
+-- (d) Zero-error corrupt-signer (`0 ∈ C`, covering both `{0}` and `{0, 1}`) concrete `PPTEnvBudget`
+-- and `RuntimeBudget` `Profile.execCut` wrappers on abstract `S` (no `S.EUFCMA`) with
+-- `plainScalingEnv` + `plainScalingDraw`, `minCap₁ κ = κ`, `minCap₂ κ = 0`.
+example (S : WordSignatureScheme) (C : Finset (Fin 2)) (h0 : (0 : Fin 2) ∈ C) (κ : ℕ) :
+    Game.advantage
+      (sampled (exec (jucSigPlainProtocol 2 S) dropTickVerifyAdv C plainScalingEnv)
+        plainScalingDraw κ)
+      (sampled (exec (fsig.multiSession (Fin 2)).toProtocol
+        (compSim (jucSigPlainDummySim 2 S) dropTickVerifyAdv) C plainScalingEnv)
+        plainScalingDraw κ) = 0 ∧
+    (∃ sim, Game.advantage
+      (sampled (exec (jucSigPlainProtocol 2 S) dropTickVerifyAdv C plainScalingEnv)
+        plainScalingDraw κ)
+      (sampled (exec (fsig.multiSession (Fin 2)).toProtocol sim C plainScalingEnv)
+        plainScalingDraw κ) = 0) := by
+  have hDrop : ((jucSigPlainExecCutSource 2 (jucSigPlainNetPort 2)).andTester
+      fun _ set _ => (0 : Fin 2) ∈ set).Eligible (jucSigPlainNetPort 2) dropTickVerifyAdv :=
+    ⟨dropTickVerifyAdv_isPPT, dropTickVerifyAdv_admissible⟩
+  have hmin : ∀ k : ℕ, 0 ≤ k := fun _ => Nat.zero_le _
+  have hP := jucSigPlain_corrupt_execCut_concreteWitness_ppt 2 S (jucSigPlainNetPort 2) id
+    (fun _ => 0) hmin dropTickVerifyAdv hDrop
+  obtain ⟨_, hPE⟩ := jucSigPlain_corrupt_execCut_concreteEmulates_ppt 2 S (jucSigPlainNetPort 2) id
+    (fun _ => 0) hmin dropTickVerifyAdv hDrop
+  obtain ⟨sim, hRE⟩ := jucSigPlain_corrupt_execCut_concreteEmulates_runtime 2 S
+    (jucSigPlainNetPort 2) id (fun _ => 0) hmin dropTickVerifyAdv hDrop
+  have hid : PolynomiallyBounded id := ⟨1, Filter.Eventually.of_forall fun k => by simp⟩
+  obtain ⟨bP, -, hminP, hWinP⟩ := exists_polyPPTEnvSchedule plainScalingEnv_isPPT
+    plainScalingDraw_isPPT id hid
+  obtain ⟨bR, -, hminR, hWinR⟩ := exists_polyRuntimeSchedule plainScalingEnv_isPPT
+    plainScalingDraw_isPPT id hid
+  have _ := hPE.carry κ (bP κ) C plainScalingEnv plainScalingDraw
+    ⟨⟨plainScalingEnv_cost, h0⟩, hminP κ, hWinP κ⟩
+  have hp := hP.bound κ (bP κ) C plainScalingEnv plainScalingDraw
+    ⟨⟨plainScalingEnv_cost, h0⟩, hminP κ, hWinP κ⟩
+  have hr := hRE.bound κ (bR κ) C plainScalingEnv plainScalingDraw
+    ⟨⟨plainScalingEnv_cost, h0⟩, hminR κ, hWinR κ⟩
+  exact ⟨le_antisymm (by simpa only [Pi.zero_apply] using hp) bot_le,
+    sim, le_antisymm (by simpa only [Pi.zero_apply] using hr) bot_le⟩
+
+-- (e) `#10521` separation for `jucSigPlainProtocol 2 S`: `fsigEchoDoublingSim` is a valid
+-- `Computational.Witness` from `jucSigPlainExecCutSource 2 plainUPort` to uncapped
+-- `jucSigTarget 2 Unit Unit` (`Profile.all`) against `silentPlainUnitAdv` (exact advantage `0` for
+-- every `S, C, Z, κ, z`, and `(silentPlainUnitAdv, {0, 1}, jucPingEnv)` is admitted), yet
+-- `jucSigExecCutTarget 2 plainUPort` rejects `(fsigEchoDoublingSim, {0, 1}, jucPingEnv)`.
+example (S : WordSignatureScheme) :
+    (jucSigPlainExecCutSource 2 plainUPort).Eligible plainUPort silentPlainUnitAdv ∧
+    (jucSigPlainExecCutSource 2 plainUPort).Tests (jucPartyPort 2) plainUPort
+      silentPlainUnitAdv {0, 1} jucPingEnv ∧
+    Witness (jucPartyPort 2) plainUPort
+      (jucSigPlainExecCutSource 2 plainUPort) (jucSigTarget 2 Unit Unit)
+      (jucSigPlainProtocol 2 S) (fsig.multiSession (Fin 2)).toProtocol
+      silentPlainUnitAdv fsigEchoDoublingSim ∧
+    ¬ (jucSigExecCutTarget 2 plainUPort).Tests (jucPartyPort 2) plainUPort
+      fsigEchoDoublingSim {0, 1} jucPingEnv :=
+  ⟨silentPlainUnitAdv_eligible,
+    ⟨jucPingEnv_isPPT, jucPingEnv_cost⟩,
+    { eligible := ⟨fsigEchoDoublingSim_isPPT, trivial⟩
+      carry _ _ h := ⟨h.1, trivial⟩
+      close C Z _ := Computational.Close.of_eval_eq fun κ z =>
+        (eval_exec_silentPlainUnitAdv_eq S C Z κ z).trans
+          (eval_exec_fsigEchoDoublingSim_eq C Z κ z) },
+    fun h => not_protocolCap_fsigEchoDoublingSim h.2.2⟩
+
+end PlainExecCutHardening
 
 end CslibFrontierTests.Crypto.UCJointStateComposed
