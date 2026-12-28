@@ -492,21 +492,21 @@ theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Ring M]
     (mulC : Ciphertext d q → Ciphertext d q → Ciphertext d q)
     (Inv : M → ℕ → Ciphertext d q → Prop)
     (op : AdditiveRLWEOp)
-    (hneg : op = .neg → ∀ m b₁ c₁ b, Inv m b₁ c₁ → rawStep .neg [b₁] = some b →
-      Inv (-m) b ((-1 : ZMod q) • c₁))
-    (hadd : op = .add → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
-      rawStep .add [b₁, b₂] = some b → Inv (m₁ + m₂) b (c₁ + c₂))
-    (hsub : op = .sub → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
-      rawStep .sub [b₁, b₂] = some b → Inv (m₁ - m₂) b (c₁ - c₂))
-    (hmul : op = .mul → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
-      rawStep .mul [b₁, b₂] = some b → Inv (m₁ * m₂) b (mulC c₁ c₂))
+    (hneg : op = .neg → ∀ m b₁ c₁ b, adm b₁ = true → adm b = true →
+      Inv m b₁ c₁ → rawStep .neg [b₁] = some b → Inv (-m) b ((-1 : ZMod q) • c₁))
+    (hadd : op = .add → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, adm b₁ = true → adm b₂ = true → adm b = true →
+      Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ → rawStep .add [b₁, b₂] = some b → Inv (m₁ + m₂) b (c₁ + c₂))
+    (hsub : op = .sub → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, adm b₁ = true → adm b₂ = true → adm b = true →
+      Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ → rawStep .sub [b₁, b₂] = some b → Inv (m₁ - m₂) b (c₁ - c₂))
+    (hmul : op = .mul → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, adm b₁ = true → adm b₂ = true → adm b = true →
+      Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ → rawStep .mul [b₁, b₂] = some b → Inv (m₁ * m₂) b (mulC c₁ c₂))
     (ms : List (Option (AdditiveAdmissibleMsg adm M)))
     (cts : List (Option (ℕ × Ciphertext d q)))
     (h : List.Forall₂ (ValidAdditivePair adm Inv) ms cts) :
     ValidAdditivePair adm Inv
       (additiveEvalPlain adm rawStep op ms) (additiveEvalCt adm rawStep mulC op cts) := by
   have hstep : ∀ (op' : AdditiveRLWEOp) (bs : List ℕ) (m : M) (c : Ciphertext d q),
-      (∀ b, rawStep op' bs = some b → Inv m b c) →
+      (∀ b, adm b = true → rawStep op' bs = some b → Inv m b c) →
       ValidAdditivePair adm Inv
         (match h : (rawStep op' bs).filter adm with
           | some b => some ⟨b, m, (Option.filter_eq_some_iff.mp h).2⟩
@@ -515,9 +515,9 @@ theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Ring M]
     intro op' bs m c hinv
     split
     next b hf =>
-      obtain ⟨hr, _⟩ := Option.filter_eq_some_iff.mp hf
+      obtain ⟨hr, hadm⟩ := Option.filter_eq_some_iff.mp hf
       simpa only [hf, Option.map_some, ValidAdditivePair, RLWE.materializeCiphertext_eq,
-        true_and] using hinv b hr
+        true_and] using hinv b hadm hr
     next hf =>
       simp only [hf, Option.map_none, ValidAdditivePair]
   rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
@@ -527,7 +527,8 @@ theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Ring M]
     | some x, some (b₁, c₁), h1 =>
       obtain ⟨rfl, hi₁⟩ := h1
       cases op <;> first | trivial |
-        exact hstep .neg [x.errBd] (-x.msg) ((-1 : ZMod q) • c₁) (hneg rfl _ _ _ · hi₁)
+        exact hstep .neg [x.errBd] (-x.msg) ((-1 : ZMod q) • c₁)
+          (hneg rfl _ _ _ · x.admissible · hi₁)
     | none, none, _ => cases op <;> trivial
     | some _, none, h1 | none, some _, h1 => exact h1.elim
   · rename_i a₁ b₁ a₂ b₂
@@ -537,12 +538,12 @@ theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Ring M]
       obtain ⟨rfl, hi₂⟩ := h2
       cases op
       · exact hstep .add [x₁.errBd, x₂.errBd] (x₁.msg + x₂.msg) (c₁ + c₂)
-          (hadd rfl _ _ _ _ _ _ · hi₁ hi₂)
+          (hadd rfl _ _ _ _ _ _ · x₁.admissible x₂.admissible · hi₁ hi₂)
       · exact hstep .sub [x₁.errBd, x₂.errBd] (x₁.msg - x₂.msg) (c₁ - c₂)
-          (hsub rfl _ _ _ _ _ _ · hi₁ hi₂)
+          (hsub rfl _ _ _ _ _ _ · x₁.admissible x₂.admissible · hi₁ hi₂)
       · trivial
       · exact hstep .mul [x₁.errBd, x₂.errBd] (x₁.msg * x₂.msg) (mulC c₁ c₂)
-          (hmul rfl _ _ _ _ _ _ · hi₁ hi₂)
+          (hmul rfl _ _ _ _ _ _ · x₁.admissible x₂.admissible · hi₁ hi₂)
     | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
     | some _, none, _, _, h1, _ | _, _, some _, none, _, h1
     | none, some _, _, _, h1, _ | _, _, none, some _, _, h1 => exact h1.elim

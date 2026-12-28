@@ -326,16 +326,16 @@ theorem validAdditiveBGVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (fun m b c => ∃ e : Negacyclic ℤ d,
       c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
       ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ)) op
-    (fun _ m _ c₁ b ⟨e₁, hp₁, he₁⟩ hb => by
+    (fun _ m _ c₁ b _ _ ⟨e₁, hp₁, he₁⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_neg_scaled_err_le _ c₁ m e₁ hp₁ fun _ => he₁)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_add_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_sub_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    (fun hop m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun hop m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       obtain ⟨e_rlk, hk, herlk⟩ := hrlk hop
       exact BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk

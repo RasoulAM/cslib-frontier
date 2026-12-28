@@ -378,16 +378,16 @@ theorem validBGVRefreshPair_eval (t B_u : ℕ) {d q n : ℕ} {C : Finset (Fin n)
     (fun m b c => ∃ e : Negacyclic ℤ d,
       c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
       ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ)) op
-    (fun _ m _ c₁ b ⟨e₁, hp₁, he₁⟩ hb => by
+    (fun _ m _ c₁ b _ _ ⟨e₁, hp₁, he₁⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_neg_scaled_err_le _ c₁ m e₁ hp₁ fun _ => he₁)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_add_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       exact BGV.phase_sub_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    (fun hop m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+    (fun hop m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
       cases Option.some.inj hb
       by_cases hq1 : q = 1
       · subst hq1
@@ -663,16 +663,16 @@ theorem validBFVRefreshPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (fun m b c => ∃ v : Negacyclic ℤ d,
       BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
       ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) op
-    (fun _ m _ c₁ b ⟨v₁, hp₁, hv₁⟩ hb => by
+    (fun _ m _ c₁ b _ _ ⟨v₁, hp₁, hv₁⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_neg_noise_le _ c₁ m v₁ hp₁ hv₁⟩)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_add_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
-    (fun hop m₁ m₂ b₁ b₂ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun hop m₁ m₂ b₁ b₂ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       by_cases hq1 : q = 1
       · subst hq1

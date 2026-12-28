@@ -289,16 +289,16 @@ theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (fun m b c => ∃ v : Negacyclic ℤ d,
       BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
       ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) op
-    (fun _ m _ c₁ b ⟨v₁, hp₁, hv₁⟩ hb => by
+    (fun _ m _ c₁ b _ _ ⟨v₁, hp₁, hv₁⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_neg_noise_le _ c₁ m v₁ hp₁ hv₁⟩)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_add_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
-    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       exact ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
-    (fun _ m₁ m₂ b₁ b₂ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+    (fun _ m₁ m₂ b₁ b₂ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
       cases Option.some.inj hb
       by_cases h1 : ((1 : ℕ) : ZMod q) = 0
       · have hq1 : q = 1 := Nat.dvd_one.mp ((ZMod.natCast_eq_zero_iff 1 q).mp h1)
