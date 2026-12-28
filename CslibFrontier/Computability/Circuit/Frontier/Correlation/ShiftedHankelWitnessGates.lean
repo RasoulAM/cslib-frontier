@@ -260,7 +260,7 @@ private theorem eventually_witness_cut {d : ℕ} (hd : 1 ≤ d) :
         (Fin.castAdd k ⁻¹' (Compiler.hiddenNetwork c I fun _ => Acc).readIn L).ncard = n / 2 ∧
         ((((Compiler.graph c).edgeCut L).ncard + 1) * d + d + 3 : ℕ) ≤
           (4999989 / 10000000 : ℝ) * n := by
-  filter_upwards [eventually_witness_width hd 32,
+  filter_upwards [eventually_witness_width hd 12,
     eventually_ge_atTop (Nat.log 2 d + 4)] with n hw hn
   intro k w a s σ I Acc c hfan hc hs hk ha hhalf hmiss
   let N := Compiler.hiddenNetwork c I fun _ => Acc
@@ -284,8 +284,8 @@ private theorem eventually_witness_cut {d : ℕ} (hd : 1 ≤ d) :
   obtain ⟨Q, hconn, hβ, hcard⟩ := Multigraph.CappedCompression.exists_unit_quotient
     (G := D.toMultigraph) (Compiler.connected c) (Compiler.maxDegreeLE le_rfl hfan) hsite
   rw [hsum] at hcard
-  have hV : Q.quotient.cycleRank + Nat.card Q.blocks ≤ 32 * n := by
-    have hk0 := Nat.mul_le_mul_right k (show 1 ≤ 600000 * d by omega)
+  have hV : Q.quotient.cycleRank + Nat.card Q.blocks ≤ 12 * n := by
+    have hk0 := Nat.mul_le_mul_right k (show 600000 ≤ 600000 * d by omega)
     have hsize : s ≤ w + 3 * (n + k) := by
       suffices (s : ℝ) ≤ w + 3 * (↑(n + k : ℕ) : ℝ) by exact_mod_cast this
       rcases le_or_gt 0 ((s : ℝ) - w - ↑(n + k : ℕ)) with h | h <;>

@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.Layouts.CompressionBl
 import CslibFrontier.Foundations.Data.List.Finset
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Combinatorics.SimpleGraph.Metric
 import Mathlib.SetTheory.Cardinal.NatCard
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -56,7 +57,8 @@ counts on connected blocks, this bounds the number of degree-three quotient bloc
 * `Cslib.Circuits.Frontier.Multigraph.CappedCompression.card_deg_three_le_of_connected`: in a
   connected subcubic multigraph, `#Q₃ ≤ 2 β₁ + #Q₁`.
 * `Cslib.Circuits.Frontier.Multigraph.CappedCompression.exists_unit_quotient` bounds the order
-  of a connected quotient by the cycle rank and the number of marked vertices.
+  of a connected quotient with `W` marks by `max(1, W, 2r + 4W/3 - 2)`, where `r` is the
+  cycle rank before compression.
 * `Cslib.Circuits.Frontier.Multigraph.CappedCompression.card_deg_three_add_le_of_two_le_deg`: in a
   loopless multigraph of minimum degree at least `2` with `2 |E| + b = 3 |V|`,
   `#Q₃ + b ≤ |V| + #Q₁`.
@@ -221,6 +223,22 @@ section DegreeThree
 
 variable {c : CappedCompression G w 3 M}
 
+/-- A degree-one or degree-two block could merge with any neighbour under the cut
+budget alone. Thus saturation forces the two weights together to exceed the cap. -/
+private theorem Saturated.lt_add_of_incident [Finite E] (hc : c.Saturated)
+    {x y : c.blocks} (hne : x ≠ y) {e : c.external} (hx : e ∈ c.quotient.incidenceSet x)
+    (hy : e ∈ c.quotient.incidenceSet y) (hd : (c.quotient.incidenceSet x).ncard ≤ 2) :
+    M < c.blockWeight x + c.blockWeight y := by
+  have hjoin : (G.edgeCut {v | v ∈ x.val} ∩ G.edgeCut {v | v ∈ y.val}).Nonempty :=
+    ⟨e.val, (c.edgeCut_block x).symm ▸ mem_image_of_mem Subtype.val hx,
+      (c.edgeCut_block y).symm ▸ mem_image_of_mem Subtype.val hy⟩
+  apply (hc _ x.property _ y.property (fun h => hne (Subtype.ext h)) hjoin).resolve_left
+  have hu := G.ncard_edgeCut_union_add (c.disjoint_of_ne hne) (toFinite _) (toFinite _)
+  have hd₁ := (c.ncard_incidenceSet_quotient x).symm.trans_le hd
+  have hd₂ := c.ncard_edgeCut_le y.val y.property
+  have hj := hjoin.ncard_pos
+  omega
+
 /-- **Low-degree blocks are scarce.** In a saturated budget-`3` compression with weight cap `M`,
 every block of quotient degree `1` or `2` is either heavy (`M / 2 < blockWeight B`) or sends an
 external edge to a heavy block. Since each heavy block has quotient degree at most `3`,
@@ -246,19 +264,8 @@ theorem Saturated.card_deg_one_two_mul_le [Fintype V] [Finite E] (hc : c.Saturat
         dsimp only [B']
         split_ifs with hs
         exacts [⟨fun h => c.quotient_loopless e (hs.trans h.symm), Or.inr rfl⟩, ⟨hs, Or.inl rfl⟩]
-      have hjoin : (G.edgeCut {v | v ∈ B.val} ∩ G.edgeCut {v | v ∈ B'.val}).Nonempty :=
-        ⟨e.val, (c.edgeCut_block B).symm ▸ mem_image_of_mem Subtype.val he,
-          (c.edgeCut_block B').symm ▸ mem_image_of_mem Subtype.val heB'⟩
-      refine ⟨e, he, B', Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_⟩, heB'⟩
-      rcases hc B.val B.property B'.val B'.property (fun h => hne (Subtype.ext h.symm)) hjoin with
-        hcut | hwt
-      · have hu := G.ncard_edgeCut_union_add (c.disjoint_of_ne hne.symm) (toFinite _) (toFinite _)
-        have hdB := (c.ncard_incidenceSet_quotient B).symm.trans_le hB.1.2
-        have hdB' := c.ncard_edgeCut_le B'.val B'.property
-        have hjpos := hjoin.ncard_pos
-        omega
-      · change M < c.blockWeight B + c.blockWeight B' at hwt
-        omega
+      have := hc.lt_add_of_incident hne.symm he heB' hB.1.2
+      exact ⟨e, he, B', Finset.mem_filter.mpr ⟨Finset.mem_univ _, by omega⟩, heB'⟩
     choose f hfB hfH using hex
     let incH : Finset c.external := H.biUnion fun B' => (c.quotient.incidenceSet B').toFinset
     have hmaps (B) (hB : B ∈ L \ H) : f B hB ∈ incH :=
@@ -427,28 +434,119 @@ theorem card_deg_three_le_of_connected [Finite V] [Finite E]
   simp only [hpos, Finset.filter_true, Finset.card_univ, ← Nat.card_eq_fintype_card] at hcard
   omega
 
-/-- **Compression preserving individual marks.** A connected subcubic graph admits a
-connected quotient of order at most twice the cycle rank plus eight times the mark count,
-allowing one vertex even for an unmarked tree. The cycle rank does not increase.
-Each block contains at most one mark, so a layout of the quotient can separate any exact
-number of marks without expanding a block. -/
+/-- Root the graph outside `B` and choose one edge towards the root per marked vertex.
+The chosen edges are distinct. Each has a marked endpoint, and each one chosen at a
+low-degree vertex has two. Thus the sum of marked degrees pays at least one per mark
+and a second unit per low-degree mark. Together with the degree count this gives
+average marked degree at least `5/3` whenever `B` is nonempty. -/
+private theorem marked_incidence_bound [Finite E] (hc : G.toSimpleGraph.Connected)
+    (B : Finset V) {u : V} (hu : u ∉ B)
+    (low : ∀ x ∈ B, (G.incidenceSet x).ncard ≤ 2 → ∀ y, G.toSimpleGraph.Adj x y → y ∈ B) :
+    5 * B.card ≤ 3 * ∑ x ∈ B, (G.incidenceSet x).ncard := by
+  classical
+  have := Fintype.ofFinite E
+  let d := fun x => (G.incidenceSet x).ncard
+  have step (x : B) : ∃ y, G.toSimpleGraph.Adj x.val y ∧
+      G.toSimpleGraph.dist y u < G.toSimpleGraph.dist x.val u := by
+    have ne : x.val ≠ u := fun h => hu (h ▸ x.property)
+    obtain ⟨_ | @⟨_, y, _, h, q⟩, hp⟩ := hc.exists_walk_length_eq_dist x.val u
+    · exact absurd rfl ne
+    · exact ⟨y, h, (SimpleGraph.dist_le q).trans_lt (by simp [← hp])⟩
+  choose p hp hd using step
+  choose g hg using fun x => (toSimpleGraph_adj.mp (hp x)).2
+  have inj : Function.Injective g := by
+    intro x y h
+    rcases Sym2.eq_iff.mp ((hg x).symm.trans ((congrArg G.ends h).trans (hg y))) with h | h
+    · exact Subtype.ext h.1
+    · have f := hd x
+      rw [h.2, h.1] at f
+      exact ((hd y).not_ge f.le).elim
+  let count (e : E) := (B.filter (fun x => e ∈ G.incidenceSet x)).card
+  have met (x : B) : 5 ≤ d x.val + 2 * count (g x) := by
+    have r := Sym2.eq_iff.mp (hg x)
+    have inc : g x ∈ G.incidenceSet x.val := r.imp (·.1) (·.2)
+    have m : x.val ∈ B.filter (fun j => g x ∈ G.incidenceSet j) :=
+      Finset.mem_filter.mpr ⟨x.property, inc⟩
+    by_cases h : d x.val ≤ 2
+    · have q : p x ∈ B.filter (fun j => g x ∈ G.incidenceSet j) :=
+        Finset.mem_filter.mpr ⟨low _ x.property h _ (hp x), r.symm.imp (·.1) (·.2)⟩
+      have htwo : 1 < count (g x) := Finset.one_lt_card_iff.mpr ⟨_, _, m, q, (hp x).ne⟩
+      have hpos : 0 < d x.val := (Set.ncard_pos (toFinite _)).mpr ⟨_, inc⟩
+      omega
+    · have hone : 0 < count (g x) := Finset.card_pos.mpr ⟨_, m⟩
+      omega
+  have cost : ∑ x : B, count (g x) ≤ ∑ x ∈ B, d x := by
+    calc
+      _ ≤ ∑ e, count e := by
+        rw [← Finset.sum_image (f := count) inj.injOn]
+        exact Finset.sum_le_univ_sum_of_nonneg fun _ => Nat.zero_le _
+      _ = _ := by
+        simp only [count, Finset.card_filter]
+        rw [Finset.sum_comm]
+        refine Finset.sum_congr rfl fun x _ => ?_
+        rw [← Finset.card_filter]
+        simpa [d, Finset.ext_iff] using (Set.ncard_eq_toFinset_card' (G.incidenceSet x)).symm
+  have h := Finset.sum_le_sum (s := Finset.univ) fun x _ => met x
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_coe, smul_eq_mul, Finset.sum_add_distrib,
+    ← Finset.mul_sum, show ∑ x : B, d x.val = ∑ x ∈ B, d x from Finset.sum_attach B d] at h
+  change _ ≤ 3 * ∑ x ∈ B, d x
+  omega
+
+/-- **Compression preserving individual marks.** A connected subcubic graph of cycle rank
+`r` with `W` marks admits a connected quotient of order at most `max(1, W, 2r + 4W/3 - 2)`.
+The first two terms allow a singleton or an entirely marked quotient. The cycle rank does
+not increase, and each block contains at most one mark. -/
 theorem exists_unit_quotient [Fintype V] [Finite E] (hconn : G.toSimpleGraph.Connected)
     (hdeg : G.MaxDegreeLE 3) (hw : ∀ v, w v ≤ 1) :
     ∃ c : CappedCompression G w 3 1, c.quotient.toSimpleGraph.Connected ∧
       c.quotient.cycleRank ≤ G.cycleRank ∧
-      Nat.card c.blocks ≤ max 1 (2 * G.cycleRank + 8 * ∑ v, w v) := by
+      (Nat.card c.blocks ≤ max 1 (∑ v, w v) ∨
+        3 * Nat.card c.blocks + 6 ≤ 6 * G.cycleRank + 4 * ∑ v, w v) := by
   classical
   obtain ⟨c, hc⟩ := exists_saturated hdeg hw
-  refine ⟨c, quotient_connected c.toCompressionBlocks hconn, c.quotient_cycleRank_le hconn, ?_⟩
+  have hq := quotient_connected c.toCompressionBlocks hconn
+  have hr := c.quotient_cycleRank_le hconn
+  refine ⟨c, hq, hr, ?_⟩
   by_cases two : 1 < Nat.card c.blocks
   case neg => omega
-  have hpos (B : c.blocks) := (c.incidenceSet_quotient_nonempty hconn two B).ncard_pos
-  have hcard := c.degree_partition_identities.1
-  simp only [hpos, Finset.filter_true, Finset.card_univ, ← Nat.card_eq_fintype_card] at hcard
-  have hlow := hc.card_deg_one_two_mul_le
-  simp only [show ∀ k : ℕ, (1 ≤ k ∧ k ≤ 2) ↔ k = 1 ∨ k = 2 by omega, Finset.filter_or] at hlow
-  rw [Finset.card_union_of_disjoint (Finset.disjoint_filter.mpr (by intros; omega))] at hlow
-  have hhigh := c.card_deg_three_le_of_connected hconn
+  let d (x : c.blocks) := (c.quotient.incidenceSet x).ncard
+  let B := Finset.univ.filter (fun x : c.blocks => c.blockWeight x = 1)
+  have wb : B.card = ∑ v, w v := by
+    rw [← c.sum_blockWeight_univ, Finset.card_filter]
+    refine Finset.sum_congr rfl fun x _ => ?_
+    have := c.blockWeight_le x
+    split <;> omega
+  have low (x : c.blocks) (dx : d x ≤ 2) {y : c.blocks} (xy : c.quotient.toSimpleGraph.Adj x y) :
+      x ∈ B ∧ y ∈ B := by
+    obtain ⟨ne, e, he⟩ := toSimpleGraph_adj.mp xy
+    have h := Sym2.eq_iff.mp he
+    have hwt := hc.lt_add_of_incident ne (e := e) (h.imp (·.1) (·.2)) (h.symm.imp (·.1) (·.2)) dx
+    have wx := c.blockWeight_le x
+    have wy := c.blockWeight_le y
+    simp only [B, Finset.mem_filter, Finset.mem_univ, true_and]
+    omega
+  by_cases h : ∀ x, x ∈ B
+  · have e : B = Finset.univ := Finset.eq_univ_of_forall h
+    rw [e, Finset.card_univ, ← Nat.card_eq_fintype_card] at wb
+    exact Or.inl (by omega)
+  push Not at h
+  obtain ⟨u, hu⟩ := h
+  have f := marked_incidence_bound hq B hu (fun x _ h y g => (low _ h g).2)
+  have all3 (x) (hx : x ∈ Bᶜ) : d x = 3 := by
+    by_contra a
+    have := Finite.one_lt_card_iff_nontrivial.mp two
+    obtain ⟨y, hy⟩ := hq.preconnected.exists_adj_of_nontrivial x
+    have : d x ≤ 3 := c.quotient_maxDegreeLE x
+    exact (Finset.mem_compl.mp hx) (low _ (by omega) hy).1
+  have tot : (∑ x ∈ B, d x) + Bᶜ.card * 3 = 2 * Nat.card c.external := by
+    have tt : ∑ x ∈ Bᶜ, d x = Bᶜ.card * 3 := by
+      rw [Finset.sum_congr rfl all3, Finset.sum_const, smul_eq_mul]
+    rw [← tt, Finset.sum_add_sum_compl]
+    exact c.quotient.sum_ncard_incidenceSet c.quotient_loopless
+  have z := (Finset.card_add_card_compl B).trans Nat.card_eq_fintype_card.symm
+  rw [cycleRank_eq_card_add_one_sub _ hq] at hr
+  right
+  dsimp only [d] at tot
   omega
 
 /-- **Degree-three count under minimum degree two.** When `G` is loopless with minimum degree at
