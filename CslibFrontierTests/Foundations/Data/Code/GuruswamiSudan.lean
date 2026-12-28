@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Mayank Rathee, Erik Demaine. All rights reserved.
+Copyright (c) 2026 Mayank Rathee, Erik Demaine, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Mayank Rathee, Erik Demaine
+Authors: Mayank Rathee, Erik Demaine, Samuel Schlesinger
 -/
 
 module
@@ -9,8 +9,12 @@ module
 
 import CslibFrontier.Computability.PolyTime.FieldOps.ListDecoding
 meta import CslibFrontier.Computability.PolyTime.FieldOps.ListDecoding
+import CslibFrontier.Computability.PolyTime.FieldOps.WeightedListDecoding
+meta import CslibFrontier.Computability.PolyTime.FieldOps.WeightedListDecoding
 import CslibFrontier.Foundations.Algebra.Polynomial.Bivariate
 import CslibFrontier.Foundations.Data.Code.GuruswamiSudan
+import CslibFrontier.Foundations.Data.Code.ListDecoding
+import CslibFrontier.Foundations.Data.Code.ListDecoding.ListRecovery
 import CslibFrontier.Foundations.Data.Code.ReedSolomon
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Data.Rat.Defs
@@ -691,7 +695,7 @@ end CslibFrontierTests.Foundations.Data.Code.GuruswamiSudan
 
 namespace CslibFrontierTests.Code
 
-open Cslib Cslib.Code Polynomial
+open Cslib Cslib.Code Finset Polynomial
 
 local instance : Fact (Nat.Prime 5) := ⟨by decide⟩
 
@@ -752,5 +756,192 @@ example : points5 ∈ reedSolomon points5 (2 - (0 : (ZMod 5)[X]).natDegree) := b
 /-- info: [[1]] -/
 #guard_msgs in
 #eval (FieldOps.zmodBinOps 3).gsDecode 3 1 1 [(0, 1), (1, 4), (2, 0)]
+
+/-! ### 9. Multi-symbol weighted soft-decision decoding and list recovery -/
+
+/-- Ten pairwise distinct `(x, y)` pairs over `ZMod 5` with two symbols at every point `x`
+(so `α` is NOT injective, while `(α i, w i)` IS injective), supporting both `X` and `X + 1`. -/
+private def multiAlpha5 : Fin 10 → ZMod 5 :=
+  ![0, 0, 1, 1, 2, 2, 3, 3, 4, 4]
+
+private def multiSym5 : Fin 10 → ZMod 5 :=
+  ![0, 1, 1, 2, 2, 3, 3, 4, 4, 0]
+
+private theorem multiPair5_injective :
+    Function.Injective fun i : Fin 10 => (multiAlpha5 i, multiSym5 i) := by
+  decide
+
+/-- Multi-symbol algebraic soft-decision decoding over `ZMod 5`: every evaluation point appears
+twice with distinct symbols (`¬ Function.Injective multiAlpha5`), yet
+`mem_guruswamiSudanWeighted_soft_iff` recovers both `X` and `X + 1` (score `10`) and rejects `0`
+(score `4`). -/
+example :
+    ¬ Function.Injective multiAlpha5 ∧
+    let wt : Fin 10 → ℕ := fun _ => 2
+    (X : (ZMod 5)[X]) ∈ guruswamiSudanWeighted multiAlpha5 multiSym5 (fun i => 1 * wt i) 2 9 ∧
+    (X + 1 : (ZMod 5)[X]) ∈ guruswamiSudanWeighted multiAlpha5 multiSym5 (fun i => 1 * wt i) 2 9 ∧
+    (0 : (ZMod 5)[X]) ∉ guruswamiSudanWeighted multiAlpha5 multiSym5 (fun i => 1 * wt i) 2 9 := by
+  refine ⟨fun hinj => absurd (hinj (a₁ := 0) (a₂ := 1) (by decide)) (by decide), ?_⟩
+  intro wt
+  have hT : (2 - 1) * ∑ i : Fin 10, wt i ^ 2 < 10 ^ 2 := by decide
+  have hiff := fun P =>
+    mem_guruswamiSudanWeighted_soft_iff (α := multiAlpha5) (w := multiSym5) (k := 2) (wt := wt)
+      (T := 10) (P := P) multiPair5_injective (by omega) hT
+  have hscoreX : ∑ i ∈ {i : Fin 10 | (X : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i},
+      wt i = 10 := by
+    have hfilt : ({i : Fin 10 | (X : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i} :
+        Finset (Fin 10)) = {0, 2, 4, 6, 8} := by
+      ext i
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, eval_X, Finset.mem_insert,
+        Finset.mem_singleton]
+      revert i
+      decide
+    rw [hfilt]
+    decide
+  have hscoreX1 : ∑ i ∈ {i : Fin 10 | (X + 1 : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i},
+      wt i = 10 := by
+    have hfilt : ({i : Fin 10 | (X + 1 : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i} :
+        Finset (Fin 10)) = {1, 3, 5, 7, 9} := by
+      ext i
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, eval_add, eval_X, eval_one,
+        Finset.mem_insert, Finset.mem_singleton]
+      revert i
+      decide
+    rw [hfilt]
+    decide
+  have hscore0 : ∑ i ∈ {i : Fin 10 | (0 : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i},
+      wt i = 4 := by
+    have hfilt : ({i : Fin 10 | (0 : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i} :
+        Finset (Fin 10)) = {0, 9} := by
+      ext i
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, eval_zero, Finset.mem_insert,
+        Finset.mem_singleton]
+      revert i
+      decide
+    rw [hfilt]
+    decide
+  have hX : (X : (ZMod 5)[X]).degree < (2 : ℕ) := by compute_degree!
+  have hX1 : (X + 1 : (ZMod 5)[X]).degree < (2 : ℕ) := by compute_degree!
+  refine ⟨?_, ?_, ?_⟩
+  · simpa [wt, hscoreX] using (hiff X).2 ⟨hX, by omega⟩
+  · simpa [wt, hscoreX1] using (hiff (X + 1)).2 ⟨hX1, by omega⟩
+  · intro hmem
+    have hle := ((hiff 0).1 (by simpa [wt] using hmem)).2
+    omega
+
+/-- Real-weight quantization corollary (`exists_guruswamiSudanWeighted_of_real_weights`, including a
+negative real weight) and Reed–Solomon list recovery (`isListRecoverable_reedSolomon_of_lt`,
+`isListRecoverable_reedSolomon`, `isListRecoverable_reedSolomon_one`,
+`isListRecoverable_one_iff_isListDecodable`) are non-vacuous on `ZMod 5`. -/
+example :
+    (∃ (mult : Fin 10 → ℕ) (D : ℕ),
+      #(guruswamiSudanWeighted multiAlpha5 multiSym5 mult 2 D) * (2 - 1) ≤ D ∧
+      (X : (ZMod 5)[X]) ∈ guruswamiSudanWeighted multiAlpha5 multiSym5 mult 2 D) ∧
+    IsListRecoverable (reedSolomon points5 2 : Set (Fin 5 → ZMod 5)) ((1 : ℝ) / 5) 2 7 ∧
+    IsListRecoverable (reedSolomon points5 2 : Set (Fin 5 → ZMod 5)) ((1 : ℝ) / 5) 2 30 ∧
+    IsListRecoverable (reedSolomon points5 1 : Set (Fin 5 → ZMod 5)) (4 / 5) 2 10 ∧
+    (IsListRecoverable (reedSolomon points5 2 : Set (Fin 5 → ZMod 5)) ((1 : ℝ) / 5) 1 7 ↔
+      IsListDecodable (reedSolomon points5 2 : Set (Fin 5 → ZMod 5)) ((1 : ℝ) / 5) 7) := by
+  let r : Fin 10 → ℝ := fun i => if i = 1 then -((1 : ℝ) / 2) else (1 : ℝ) / 2
+  have hsq : ∀ i : Fin 10, r i ^ 2 = ((1 : ℝ) / 2) ^ 2 := fun i => by
+    dsimp only [r]
+    split_ifs <;> norm_num
+  have hreal : Real.sqrt (((2 - 1 : ℕ) : ℝ) * ∑ i : Fin 10, r i ^ 2) < (5 : ℝ) / 2 := by
+    simp_rw [hsq]
+    rw [Real.sqrt_lt' (by norm_num)]
+    norm_num
+  obtain ⟨mult, D, hcard, hrec⟩ :=
+    exists_guruswamiSudanWeighted_of_real_weights (α := multiAlpha5) (w := multiSym5) (k := 2)
+      multiPair5_injective (by omega) (r := r) hreal
+  have hscore : (5 : ℝ) / 2 ≤
+      ∑ i ∈ {i : Fin 10 | (X : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i}, r i := by
+    have hfilt : ({i : Fin 10 | (X : (ZMod 5)[X]).eval (multiAlpha5 i) = multiSym5 i} :
+        Finset (Fin 10)) = {0, 2, 4, 6, 8} := by
+      ext i
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, eval_X, Finset.mem_insert,
+        Finset.mem_singleton]
+      revert i
+      decide
+    rw [hfilt]
+    norm_num [r]
+  have hlr2 := isListRecoverable_reedSolomon_of_lt (α := points5) (k := 2) (ℓ := 2) (e := 1)
+    points5_injective (by omega) (by decide)
+  have hsqrt : Real.sqrt (((2 - 1 : ℕ) : ℝ) * (2 : ℕ) / Fintype.card (Fin 5)) ≤ (7 : ℝ) / 10 :=
+    Real.sqrt_le_iff.2 ⟨by norm_num, by norm_num⟩
+  have hlrAsym := isListRecoverable_reedSolomon (α := points5) (k := 2) (ℓ := 2)
+    (ε := (1 : ℝ) / 10) (ρ := (1 : ℝ) / 5) points5_injective (by omega) (by norm_num)
+    (by linarith)
+  have hflAsym : ⌊(1 : ℝ) / (2 * ((1 : ℝ) / 10))⌋₊ = 5 := by
+    have : (1 : ℝ) / (2 * ((1 : ℝ) / 10)) = (5 : ℕ) := by norm_num
+    rw [this, Nat.floor_natCast]
+  rw [hflAsym] at hlrAsym
+  have hlr1 := isListRecoverable_reedSolomon_one (α := points5) (ℓ := 2) (ε := (1 : ℝ) / 5)
+    (ρ := 4 / 5) (by norm_num) (by norm_num)
+  have hfl : ⌊((2 : ℕ) : ℝ) / ((1 : ℝ) / 5)⌋₊ = 10 := by
+    have : ((2 : ℕ) : ℝ) / ((1 : ℝ) / 5) = (10 : ℕ) := by norm_num
+    rw [this, Nat.floor_natCast]
+  rw [hfl] at hlr1
+  exact ⟨⟨mult, D, hcard, hrec X (by compute_degree!) hscore⟩, by simpa using hlr2,
+    by simpa using hlrAsym, hlr1, isListRecoverable_one_iff_isListDecodable⟩
+
+-- Executable multi-symbol soft-decision decoding over ZMod 5: both X and X + 1 have score 10
+-- across ten (x, y) pairs with two symbols per x.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let pts : List (FieldOps.WeightedPoint ℕ) :=
+    [⟨0, 0, 2⟩, ⟨0, 1, 2⟩, ⟨1, 1, 2⟩, ⟨1, 2, 2⟩, ⟨2, 2, 2⟩,
+     ⟨2, 3, 2⟩, ⟨3, 3, 2⟩, ⟨3, 4, 2⟩, ⟨4, 4, 2⟩, ⟨4, 0, 2⟩]
+  let rows := (FieldOps.zmodBinOps 5).gsSoftDecode 5 2 10 pts
+  rows.length == 2 && rows.contains [0, 1] && rows.contains [1, 1]
+
+-- Non-uniform multi-symbol soft weights with non-canonical residue (6 ≡ 1 mod 5):
+-- X has score 3 + 3 + 2 + 2 = 10 ≥ 8 while X + 1 has score 3 < 8.
+/-- info: [[0, 1]] -/
+#guard_msgs in
+#eval
+  let pts : List (FieldOps.WeightedPoint ℕ) :=
+    [⟨0, 0, 3⟩, ⟨0, 1, 1⟩, ⟨1, 6, 3⟩, ⟨1, 2, 1⟩, ⟨2, 2, 2⟩, ⟨3, 3, 2⟩, ⟨4, 0, 1⟩]
+  (FieldOps.zmodBinOps 5).gsSoftDecode 5 2 8 pts
+
+-- Executable RS list recovery over ZMod 5 (n = 5, k = 2, ℓ = 2, e = 1), including a duplicate
+-- non-canonical symbol (6 ≡ 1 mod 5) at x = 1 that recoveryWeightedPoints deduplicates modulo norm.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let rpts : List (FieldOps.RecoveryPoint ℕ) :=
+    [⟨0, [0, 1]⟩, ⟨1, [1, 2, 6]⟩, ⟨2, [2, 3]⟩, ⟨3, [3, 4]⟩, ⟨4, [4, 2]⟩]
+  let rows := (FieldOps.zmodBinOps 5).rsListRecover 5 2 1 rpts
+  rows.length == 2 && rows.contains [0, 1] && rows.contains [1, 1]
+
+-- Support-only k = 1 soft-decision branch (T = 3 ≥ 1): non-canonical residue 6 ≡ 1 mod 5, multiple
+-- symbols at x = 0, and zero-weight observation at x = 2.
+/-- info: [[1]] -/
+#guard_msgs in
+#eval (FieldOps.zmodBinOps 5).gsSoftDecode 5 1 3
+  [⟨0, 1, 2⟩, ⟨0, 2, 1⟩, ⟨1, 6, 2⟩, ⟨2, 3, 0⟩]
+
+-- Support-only k = 1 list recovery (n = 3, e = 1): recovers both constant codewords 1 and 2.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let rows := (FieldOps.zmodBinOps 5).rsListRecover 5 1 1
+    [⟨0, [1, 2]⟩, ⟨1, [6, 3]⟩, ⟨2, [4, 2]⟩]
+  rows.length == 2 && rows.contains [1] && rows.contains [2]
+
+-- Impossible-threshold guard S₁ < T: returns [] immediately even for huge binary T = 10^20.
+/-- info: [] -/
+#guard_msgs in
+#eval (FieldOps.zmodBinOps 5).gsSoftDecode 5 2 (10 ^ 20) [⟨0, 1, 2⟩, ⟨1, 2, 3⟩]
+
+-- Kernel-verified boundary witnesses for S₁ < T guard and the k = 1, T = 0 support-only boundary
+-- (supportConstCandidates omits absent constants like [0] to avoid O(q) blowup).
+example :
+    FieldOps.softScale 2 (10 ^ 20) [⟨0, 1, 2⟩, ⟨1, 2, 3⟩] = 0 ∧
+    FieldOps.softDegreeBound 2 (10 ^ 20) [⟨0, 1, 2⟩, ⟨1, 2, 3⟩] = 0 ∧
+    (FieldOps.zmodBinOps 5).gsSoftDecode 5 2 100 [⟨0, 1, 2⟩, ⟨1, 2, 3⟩] = [] ∧
+    (FieldOps.zmodBinOps 5).gsSoftDecode 5 1 3 [⟨0, 1, 2⟩, ⟨0, 2, 1⟩, ⟨1, 6, 2⟩] = [[1]] ∧
+    (FieldOps.zmodBinOps 5).gsSoftDecode 5 1 0 [⟨0, 1, 2⟩] = [[1]] := by
+  decide
 
 end CslibFrontierTests.Code

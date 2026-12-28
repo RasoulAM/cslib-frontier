@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Mayank Rathee. All rights reserved.
+Copyright (c) 2026 Mayank Rathee, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Mayank Rathee
+Authors: Mayank Rathee, Samuel Schlesinger
 -/
 
 module
@@ -62,10 +62,19 @@ For Reed–Solomon codes of dimension `k ≥ 2`, the `noncomputable` decoder spe
 `Cslib.Code.guruswamiSudan` achieves algebraic list decoding up to the full Johnson radius
 `n * (k - 1) < (n - e) ^ 2` (`Cslib.Code.mem_guruswamiSudan_johnson_iff`), and asymptotically up to
 `δ = 1 - √ρ - ε` for every `ε > 0` with multiplicity depending only on `ε`
-(`Cslib.Code.exists_guruswamiSudan_of_eps`). As in `Cslib.Code.sudan`, both the interpolant
-(`Cslib.Code.Sudan.minDegPoly`) and root extraction in `F[X][Y]` (`Polynomial.roots`) are
-`noncomputable` mathematical specifications. See `FieldOps.ListDecoding` for the executable
-algorithm and its polynomial-time bound with unary field size.
+(`Cslib.Code.exists_guruswamiSudan_of_eps`). Generalizing root containment from distinct evaluation
+points `α` to pairwise distinct point-symbol pairs `(α i, w i)`
+(`Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.eval_eq_zero_of_pair_injective`) yields the
+multi-symbol weighted soft-decision specification `Cslib.Code.guruswamiSudanWeighted`
+([GuruswamiRudraSudan2019, §12.3, Theorem 12.3.1, Definition 12.3.2, and Exercise 12.13]): exact
+integer weight scaling (`Cslib.Code.guruswamiSudan_weighted_ineq`,
+`Cslib.Code.mem_guruswamiSudanWeighted_soft_iff`) and a real-weight quantization corollary
+(`Cslib.Code.exists_guruswamiSudanWeighted_of_real_weights`,
+`Cslib.Code.exists_guruswamiSudanWeighted_soft` for `Cslib.Code.softDecodingSet`). As in
+`Cslib.Code.sudan`, both the interpolant (`Cslib.Code.Sudan.minDegPoly`) and root extraction in
+`F[X][Y]` (`Polynomial.roots`) are `noncomputable` mathematical specifications. See
+`FieldOps.ListDecoding` and `FieldOps.WeightedListDecoding` for executable algorithms and
+polynomial-time bounds with unary field size.
 
 ## Main definitions
 
@@ -81,6 +90,10 @@ algorithm and its polynomial-time bound with unary field size.
   `Sudan.minDegPoly`.
 * `Cslib.Code.guruswamiSudan`: `noncomputable` mathematical specification of the Guruswami–Sudan
   list decoder for Reed–Solomon codes, via `GuruswamiSudan.interpolant` and `Polynomial.roots`.
+* `Cslib.Code.guruswamiSudanWeighted`: `noncomputable` multi-symbol weighted soft-decision
+  Guruswami–Sudan specification via `GuruswamiSudan.weightedInterpolant` and `Polynomial.roots`.
+* `Cslib.Code.softDecodingSet`: the soft-decoding target set of codewords with total symbol weight
+  at least `T` ([GuruswamiRudraSudan2019, Definition 12.3.2]).
 
 ## Main results
 
@@ -98,11 +111,14 @@ algorithm and its polynomial-time bound with unary field size.
   `Cslib.Code.GuruswamiSudan.exists_isInterpolant`,
   `Cslib.Code.GuruswamiSudan.exists_isInterpolant_of_lt`: existence of weighted and uniform
   multiplicity interpolants.
-* `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.eval_eq_zero`,
+* `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.eval_eq_zero_of_pair_injective`,
+  `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.X_sub_C_dvd_of_pair_injective`,
+  `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.mem_roots_of_pair_injective`,
+  `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.eval_eq_zero`,
   `Cslib.Code.GuruswamiSudan.IsWeightedInterpolant.X_sub_C_dvd`,
   `Cslib.Code.GuruswamiSudan.IsInterpolant.eval_eq_zero`,
   `Cslib.Code.GuruswamiSudan.IsInterpolant.X_sub_C_dvd`: root containment from weighted and uniform
-  agreement.
+  agreement (including multi-symbol pairs with repeated evaluation points).
 * `Cslib.Code.GuruswamiSudan.isWeightedInterpolant_weightedInterpolant`,
   `Cslib.Code.GuruswamiSudan.isInterpolant_interpolant`,
   `Cslib.Code.GuruswamiSudan.natDegree_weightedInterpolant_le`: correctness and least-`Y`-degree
@@ -112,13 +128,19 @@ algorithm and its polynomial-time bound with unary field size.
   soundness, and list-size bounds of `guruswamiSudan`.
 * `Cslib.Code.mem_guruswamiSudan_johnson_iff`, `Cslib.Code.exists_guruswamiSudan_of_eps`: list
   decoding up to the exact integer and asymptotic Johnson radii.
+* `Cslib.Code.guruswamiSudan_weighted_ineq`,
+  `Cslib.Code.mem_guruswamiSudanWeighted_iff_of_lt`,
+  `Cslib.Code.mem_guruswamiSudanWeighted_soft_iff`,
+  `Cslib.Code.exists_guruswamiSudanWeighted_of_real_weights`,
+  `Cslib.Code.exists_guruswamiSudanWeighted_soft`: exact integer and quantized real-weight
+  soft-decision Reed–Solomon decoding.
 
 ## References
 
 * [V. Guruswami and M. Sudan, *Improved Decoding of Reed–Solomon and Algebraic-Geometry Codes*]
   [GuruswamiSudan1999]
 * [V. Guruswami, A. Rudra, M. Sudan, *Essential Coding Theory*, draft of 26 August 2025,
-  §§12.2.3–12.2.4, pp. 253–259][GuruswamiRudraSudan2019]
+  §§12.2.3–12.2.4, §12.3, pp. 253–261, 269][GuruswamiRudraSudan2019]
 -/
 
 public section
@@ -278,6 +300,23 @@ theorem exists_isInterpolant (α w : ι → F)
   exists_isWeightedInterpolant (mult := fun _ => m) α w (by
     simpa [Finset.sum_const, smul_eq_mul] using hn)
 
+/-- **Closed-form constraint bound for weighted multiplicities.** For `d ≥ 1`, whenever
+`d * (∑ i, mult i ^ 2 + ∑ i, mult i) < (D + 1) * (D + 2)`, there are strictly more monomials of
+`(1, d)`-weighted degree at most `D` than shifted-derivative constraints. -/
+theorem sum_mul_succ_div_two_lt_card_monomials_of_lt {mult : ι → ℕ} {d D : ℕ} (hd : 1 ≤ d)
+    (h : d * (∑ i : ι, mult i ^ 2 + ∑ i : ι, mult i) < (D + 1) * (D + 2)) :
+    ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials d D) := by
+  refine Nat.lt_of_mul_lt_mul_left (a := 2 * d) ?_
+  have htwo : 2 * ∑ i : ι, mult i * (mult i + 1) / 2 =
+      ∑ i : ι, mult i ^ 2 + ∑ i : ι, mult i := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [← card_multPairs (mult i), two_mul_card_multPairs (mult i)]
+    ring
+  rw [show 2 * d * ∑ i : ι, mult i * (mult i + 1) / 2 =
+      d * (2 * ∑ i : ι, mult i * (mult i + 1) / 2) by ring, htwo]
+  exact h.trans_le (Sudan.add_one_mul_add_two_le_two_mul_mul_card_monomials hd D)
+
 /-- **Closed-form existence of a multiplicity-`m` interpolant.** For `d ≥ 1`, whenever
 `|ι| * d * m * (m + 1) < (D + 1) * (D + 2)`, there are strictly more monomials of `(1, d)`-weighted
 degree at most `D` than multiplicity-`m` constraints, so an interpolant exists. -/
@@ -297,31 +336,62 @@ theorem exists_isInterpolant_of_lt (α w : ι → F) (hd : 1 ≤ d)
 
 variable [DecidableEq F]
 
+/-- **Multi-symbol weighted multiplicity root containment.** With pairwise distinct point-symbol
+pairs `(α i, w i)` (allowing multiple distinct symbols at the same evaluation point), if `P` has
+`natDegree ≤ d` and `D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i`, then `Q.eval P = 0` for every
+weighted-multiplicity interpolant `Q`. -/
+theorem IsWeightedInterpolant.eval_eq_zero_of_pair_injective
+    (hpair : Function.Injective fun i => (α i, w i))
+    (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
+    (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : Q.eval P = 0 := by
+  classical
+  have hinjOn : Set.InjOn α (({i | P.eval (α i) = w i} : Finset ι) : Set ι) :=
+    fun i hi j hj hαij => by
+      have hi' : P.eval (α i) = w i := (mem_filter.1 (Finset.mem_coe.1 hi)).2
+      have hj' : P.eval (α j) = w j := (mem_filter.1 (Finset.mem_coe.1 hj)).2
+      exact hpair (Prod.ext hαij (hi'.symm.trans (hαij ▸ hj')))
+  exact by_contra fun hne => hagree.not_ge (((Finset.sum_le_sum fun i hi =>
+    (le_rootMultiplicity_iff hne).2
+      ((hQ.vanishes i).X_sub_C_pow_dvd_eval (mem_filter.1 hi).2)).trans
+    ((Finset.sum_image fun i hi j hj h => hinjOn hi hj h).symm.trans_le
+      (Cslib.ForMathlib.Polynomial.sum_rootMultiplicity_le_natDegree (Q.eval P) _))).trans
+    (hQ.weightedDegree_le.natDegree_eval_le hP))
+
+/-- Under the hypotheses of `IsWeightedInterpolant.eval_eq_zero_of_pair_injective`, `Y - C P`
+divides `Q`. -/
+theorem IsWeightedInterpolant.X_sub_C_dvd_of_pair_injective
+    (hpair : Function.Injective fun i => (α i, w i))
+    (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
+    (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : Y - C P ∣ Q :=
+  dvd_iff_isRoot.2 (hQ.eval_eq_zero_of_pair_injective hpair hP hagree)
+
+/-- Under the hypotheses of `IsWeightedInterpolant.eval_eq_zero_of_pair_injective`, `P` is a root
+of `Q`. -/
+theorem IsWeightedInterpolant.mem_roots_of_pair_injective
+    (hpair : Function.Injective fun i => (α i, w i))
+    (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
+    (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : P ∈ Q.roots :=
+  (Polynomial.mem_roots hQ.ne_zero).2 (hQ.eval_eq_zero_of_pair_injective hpair hP hagree)
+
 /-- **Weighted multiplicity root containment.** With distinct points `α`, if `P` has
 `natDegree ≤ d` and `D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i`, then `Q.eval P = 0` for every
 weighted-multiplicity interpolant `Q`. -/
 theorem IsWeightedInterpolant.eval_eq_zero (hα : Function.Injective α)
     (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
-    (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : Q.eval P = 0 := by
-  classical
-  exact by_contra fun hne => hagree.not_ge (((Finset.sum_le_sum fun i hi =>
-    (le_rootMultiplicity_iff hne).2
-      ((hQ.vanishes i).X_sub_C_pow_dvd_eval (mem_filter.1 hi).2)).trans
-    ((Finset.sum_image fun _ _ _ _ h => hα h).symm.trans_le
-      (Cslib.ForMathlib.Polynomial.sum_rootMultiplicity_le_natDegree (Q.eval P) _))).trans
-    (hQ.weightedDegree_le.natDegree_eval_le hP))
+    (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : Q.eval P = 0 :=
+  hQ.eval_eq_zero_of_pair_injective (fun _ _ h => hα (Prod.mk.inj h).1) hP hagree
 
 /-- Under the hypotheses of `IsWeightedInterpolant.eval_eq_zero`, `Y - C P` divides `Q`. -/
 theorem IsWeightedInterpolant.X_sub_C_dvd (hα : Function.Injective α)
     (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
     (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : Y - C P ∣ Q :=
-  dvd_iff_isRoot.2 (hQ.eval_eq_zero hα hP hagree)
+  hQ.X_sub_C_dvd_of_pair_injective (fun _ _ h => hα (Prod.mk.inj h).1) hP hagree
 
 /-- Under the hypotheses of `IsWeightedInterpolant.eval_eq_zero`, `P` is a root of `Q`. -/
 theorem IsWeightedInterpolant.mem_roots (hα : Function.Injective α)
     (hQ : IsWeightedInterpolant α w mult d D Q) {P : F[X]} (hP : P.natDegree ≤ d)
     (hagree : D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i) : P ∈ Q.roots :=
-  (Polynomial.mem_roots hQ.ne_zero).2 (hQ.eval_eq_zero hα hP hagree)
+  hQ.mem_roots_of_pair_injective (fun _ _ h => hα (Prod.mk.inj h).1) hP hagree
 
 /-- **Multiplicity root containment.** With distinct points `α`, if `P` has `natDegree ≤ d` and
 `D < m * #{i | P.eval (α i) = w i}`, then `Q.eval P = 0` for every multiplicity-`m` interpolant
@@ -606,5 +676,247 @@ theorem exists_guruswamiSudan_of_eps [Nonempty ι] (hα : Function.Injective α)
             show D + 2 = m * t + 1 by omega])).2 ⟨hP, Nat.lt_of_succ_le (hD1.trans_le
           (Nat.mul_le_mul_left m (Nat.ceil_le.2 (by
             cast_linarith [card_filter_eq_add_hammingDist (fun i => P.eval (α i)) w]))))⟩⟩⟩
+
+/-! ### Weighted soft-decision Guruswami–Sudan decoding -/
+
+/-- **`noncomputable` mathematical specification of the weighted soft-decision Guruswami–Sudan
+decoder** (after [GuruswamiSudan1999], [GuruswamiRudraSudan2019, §12.3, Theorem 12.3.1,
+Definition 12.3.2, and Exercise 12.13]): given evaluation points `α` and symbols `w` (allowing
+multiple distinct symbols at the same evaluation point), per-pair multiplicities `mult : ι → ℕ`,
+dimension `k`, and `(1, k - 1)`-weighted degree bound `D`, returns the roots `P ∈ F[X]` of
+`GuruswamiSudan.weightedInterpolant α w mult (k - 1) D` of degree less than `k` with weighted
+agreement `D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i`. -/
+noncomputable def guruswamiSudanWeighted (α w : ι → F) (mult : ι → ℕ) (k D : ℕ) : Finset F[X] :=
+  {P ∈ (GuruswamiSudan.weightedInterpolant α w mult (k - 1) D).roots.toFinset |
+    P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i}
+
+/-- Every polynomial returned by `guruswamiSudanWeighted` has degree less than `k` and weighted
+agreement strictly above `D`. -/
+theorem degree_lt_and_lt_sum_of_mem_guruswamiSudanWeighted {mult : ι → ℕ}
+    (h : P ∈ guruswamiSudanWeighted α w mult k D) :
+    P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
+  (mem_filter.1 h).2
+
+/-- The list size of `guruswamiSudanWeighted` is at most the `Y`-degree of the `noncomputable`
+weighted interpolant specification. -/
+theorem card_guruswamiSudanWeighted_le_natDegree {mult : ι → ℕ} :
+    #(guruswamiSudanWeighted α w mult k D) ≤
+      (GuruswamiSudan.weightedInterpolant α w mult (k - 1) D).natDegree :=
+  (card_filter_le _ _).trans (Polynomial.card_roots_toFinset_le _)
+
+/-- The list size of `guruswamiSudanWeighted` is always at most `D` (including `k = 1`). -/
+theorem card_guruswamiSudanWeighted_le {mult : ι → ℕ} :
+    #(guruswamiSudanWeighted α w mult k D) ≤ D :=
+  card_guruswamiSudanWeighted_le_natDegree.trans
+    (GuruswamiSudan.natDegree_weightedInterpolant_le_bound _ _ _ _ _)
+
+/-- **List size of the weighted Guruswami–Sudan decoder.** The list size `L` satisfies
+`L * (k - 1) ≤ D`, so at most `D / (k - 1)` polynomials are returned when `k ≥ 2`. -/
+theorem card_guruswamiSudanWeighted_mul_le {mult : ι → ℕ} :
+    #(guruswamiSudanWeighted α w mult k D) * (k - 1) ≤ D :=
+  (Nat.mul_le_mul_right _ card_guruswamiSudanWeighted_le_natDegree).trans
+    (GuruswamiSudan.weightedDegreeLE_weightedInterpolant α w mult (k - 1) D).natDegree_mul_le
+
+/-- **Completeness and soundness of weighted Guruswami–Sudan decoding from an interpolant.**
+With pairwise distinct point-symbol pairs `(α i, w i)`, `k ≥ 2`, and any weighted interpolant `Q₀`,
+`guruswamiSudanWeighted` lists exactly the polynomials of degree less than `k` with weighted
+agreement strictly exceeding `D`. -/
+theorem mem_guruswamiSudanWeighted_iff_of_exists {mult : ι → ℕ}
+    (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
+    (hex : ∃ Q₀, GuruswamiSudan.IsWeightedInterpolant α w mult (k - 1) D Q₀) :
+    P ∈ guruswamiSudanWeighted α w mult k D ↔
+      P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
+  ⟨degree_lt_and_lt_sum_of_mem_guruswamiSudanWeighted, fun ⟨hP1, hP2⟩ =>
+    mem_filter.2 ⟨Multiset.mem_toFinset.2
+      (GuruswamiSudan.IsWeightedInterpolant.mem_roots_of_pair_injective hpair
+        (GuruswamiSudan.isWeightedInterpolant_weightedInterpolant_of_exists α w (by omega) hex)
+        (by nat_degree) hP2), hP1, hP2⟩⟩
+
+/-- **Completeness and soundness of weighted Guruswami–Sudan decoding** from the exact monomial
+count inequality `∑ i, mult i * (mult i + 1) / 2 < #(Sudan.monomials (k - 1) D)`. -/
+theorem mem_guruswamiSudanWeighted_iff {mult : ι → ℕ}
+    (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
+    (hn : ∑ i : ι, mult i * (mult i + 1) / 2 < #(Sudan.monomials (k - 1) D)) :
+    P ∈ guruswamiSudanWeighted α w mult k D ↔
+      P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
+  mem_guruswamiSudanWeighted_iff_of_exists hpair hk
+    (GuruswamiSudan.exists_isWeightedInterpolant α w hn)
+
+/-- **Closed-form completeness and soundness of weighted Guruswami–Sudan decoding** under
+`(k - 1) * (∑ i, mult i ^ 2 + ∑ i, mult i) < (D + 1) * (D + 2)`. -/
+theorem mem_guruswamiSudanWeighted_iff_of_lt {mult : ι → ℕ}
+    (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
+    (hn : (k - 1) * (∑ i : ι, mult i ^ 2 + ∑ i : ι, mult i) < (D + 1) * (D + 2)) :
+    P ∈ guruswamiSudanWeighted α w mult k D ↔
+      P.degree < k ∧ D < ∑ i ∈ {i | P.eval (α i) = w i}, mult i :=
+  mem_guruswamiSudanWeighted_iff hpair hk
+    (GuruswamiSudan.sum_mul_succ_div_two_lt_card_monomials_of_lt (by omega) hn)
+
+/-- **Exact integer soft-decision parameter scaling** (generalizing `guruswamiSudan_johnson_ineq`,
+after [GuruswamiRudraSudan2019, §12.3, Theorem 12.3.1 & Exercise 12.13]). Whenever
+`d * S₂ < T ^ 2`, choosing `s = d * S₁ / (T ^ 2 - d * S₂) + 1` and `D = s * T - 1` yields
+`1 ≤ s`, `D + 1 = s * T`, and `d * (s ^ 2 * S₂ + s * S₁) < (D + 1) * (D + 2)`. -/
+theorem guruswamiSudan_weighted_ineq {d S₁ S₂ T : ℕ} (hT : d * S₂ < T ^ 2) :
+    let s := d * S₁ / (T ^ 2 - d * S₂) + 1
+    let D := s * T - 1
+    1 ≤ s ∧ D + 1 = s * T ∧ d * (s ^ 2 * S₂ + s * S₁) < (D + 1) * (D + 2) := by
+  intro s D
+  have hTpos : 0 < T := Nat.pos_of_ne_zero fun h => by simp [h] at hT
+  have hD1 : D + 1 = s * T := Nat.sub_add_cancel (Nat.mul_pos (Nat.succ_pos _) hTpos)
+  have hdiv : d * S₁ < s * (T ^ 2 - d * S₂) :=
+    (Nat.mul_comm s _).symm ▸ Nat.lt_mul_div_succ (d * S₁) (Nat.sub_pos_of_lt hT)
+  have hsq : s * (T ^ 2 - d * S₂) + s * (d * S₂) = s * T ^ 2 :=
+    (mul_add s _ _).symm.trans (congrArg (s * ·) (Nat.sub_add_cancel hT.le))
+  have hlin : d * S₁ + s * (d * S₂) < s * T ^ 2 := by omega
+  have hmul : s * (d * S₁ + s * (d * S₂)) < s * (s * T ^ 2) :=
+    Nat.mul_lt_mul_of_pos_left hlin (Nat.succ_pos _)
+  refine ⟨Nat.succ_pos _, hD1, ?_⟩
+  have hD2 : D + 2 = s * T + 1 := by omega
+  rw [hD1, hD2]
+  nlinarith
+
+/-- **Exact integer weighted soft-decision Reed–Solomon decoding** (algebraic step of
+[GuruswamiRudraSudan2019, §12.3, Theorem 12.3.1 & Exercise 12.13]). Given pairwise distinct pairs
+`(α i, w i)`, nonnegative integer weights `wt : ι → ℕ`, dimension `k ≥ 2`, and threshold `T` with
+`(k - 1) * ∑ i, wt i ^ 2 < T ^ 2`, scaling multiplicities by
+`s = (k - 1) * S₁ / (T ^ 2 - (k - 1) * S₂) + 1` with `D = s * T - 1` makes
+`guruswamiSudanWeighted` return exactly the polynomials of degree less than `k` with weighted
+agreement at least `T`. -/
+theorem mem_guruswamiSudanWeighted_soft_iff (hpair : Function.Injective fun i => (α i, w i))
+    (hk : 2 ≤ k) {wt : ι → ℕ} {T : ℕ} (hT : (k - 1) * ∑ i : ι, wt i ^ 2 < T ^ 2) :
+    let S₁ := ∑ i : ι, wt i
+    let S₂ := ∑ i : ι, wt i ^ 2
+    let s := (k - 1) * S₁ / (T ^ 2 - (k - 1) * S₂) + 1
+    let D := s * T - 1
+    P ∈ guruswamiSudanWeighted α w (fun i => s * wt i) k D ↔
+      P.degree < k ∧ T ≤ ∑ i ∈ {i | P.eval (α i) = w i}, wt i := by
+  intro S₁ S₂ s D
+  obtain ⟨hs, hD1, hineq⟩ := guruswamiSudan_weighted_ineq (d := k - 1) (S₁ := S₁) hT
+  have hsum : (k - 1) * (∑ i : ι, (s * wt i) ^ 2 + ∑ i : ι, s * wt i) < (D + 1) * (D + 2) := by
+    have hsq : ∑ i : ι, (s * wt i) ^ 2 = s ^ 2 * S₂ := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun i _ => by ring
+    have hlin : ∑ i : ι, s * wt i = s * S₁ := by rw [← Finset.mul_sum]
+    simpa only [hsq, hlin] using hineq
+  rw [mem_guruswamiSudanWeighted_iff_of_lt hpair hk hsum, ← Finset.mul_sum, ← Nat.succ_le_iff,
+    Nat.succ_eq_add_one, hD1, mul_le_mul_iff_right₀ hs]
+
+/-- The *soft-decoding target set* for a code `C : Set (ι → β)` with symbol weights
+`W : ι → β → ℝ` and threshold `T : ℝ` ([GuruswamiRudraSudan2019, Definition 12.3.2]): all
+codewords `c ∈ C` whose total symbol weight `∑ i, W i (c i)` is at least `T`. -/
+def softDecodingSet {β : Type*} (C : Set (ι → β)) (W : ι → β → ℝ) (T : ℝ) : Set (ι → β) :=
+  {c ∈ C | T ≤ ∑ i : ι, W i (c i)}
+
+/-- Membership in `softDecodingSet` unfolds to code membership and the total-weight threshold. -/
+@[simp, scoped grind =]
+theorem mem_softDecodingSet {β : Type*} {C : Set (ι → β)} {W : ι → β → ℝ} {T : ℝ} {c : ι → β} :
+    c ∈ softDecodingSet C W T ↔ c ∈ C ∧ T ≤ ∑ i : ι, W i (c i) :=
+  Iff.rfl
+
+/-- **Real-weight quantization corollary for soft-decision Guruswami–Sudan decoding** (algebraic
+step of [GuruswamiRudraSudan2019, Theorem 12.3.1 & Exercise 12.13], over arbitrary fields without
+`[Fintype F]`). Given pairwise distinct pairs `(α i, w i)`, real weights `r : ι → ℝ`,
+dimension `k ≥ 2`, and real threshold `T` with `√((k - 1) * ∑ i, r i ^ 2) < T`, quantizing
+`wt i = ⌊M * r i⌋₊` for a sufficiently large integer scale `M` yields integer multiplicities `mult`
+and weighted degree `D` such that `guruswamiSudanWeighted α w mult k D` has list size bounded by
+`D / (k - 1)` and contains every polynomial `P` of degree less than `k` with
+`T ≤ ∑_{P(α i) = w i} r i`. -/
+theorem exists_guruswamiSudanWeighted_of_real_weights
+    (hpair : Function.Injective fun i => (α i, w i)) (hk : 2 ≤ k)
+    {r : ι → ℝ} {T : ℝ}
+    (hT : Real.sqrt (((k - 1 : ℕ) : ℝ) * ∑ i : ι, r i ^ 2) < T) :
+    ∃ (mult : ι → ℕ) (D : ℕ),
+      #(guruswamiSudanWeighted α w mult k D) * (k - 1) ≤ D ∧
+      ∀ P : F[X], P.degree < k → T ≤ ∑ i ∈ {i | P.eval (α i) = w i}, r i →
+        P ∈ guruswamiSudanWeighted α w mult k D := by
+  set B : ℝ := Real.sqrt (((k - 1 : ℕ) : ℝ) * ∑ i : ι, r i ^ 2)
+  set n : ℕ := Fintype.card ι
+  have hδ : 0 < T - B := sub_pos.2 hT
+  set M : ℕ := ⌊(n : ℝ) / (T - B)⌋₊ + 1
+  have hMn : (n : ℝ) < (M : ℝ) * (T - B) := by
+    have hlt := Nat.lt_floor_add_one ((n : ℝ) / (T - B))
+    have hMcast : ((M : ℕ) : ℝ) = (⌊(n : ℝ) / (T - B)⌋₊ : ℝ) + 1 := by push_cast [M]; rfl
+    rw [hMcast]
+    exact (div_lt_iff₀ hδ).1 hlt
+  set wt : ι → ℕ := fun i => ⌊(M : ℝ) * r i⌋₊
+  set T_int : ℕ := ⌈(M : ℝ) * T⌉₊ - n
+  have hB0 : 0 ≤ B := Real.sqrt_nonneg _
+  have hMT_gt : (n : ℝ) < (M : ℝ) * T := by nlinarith [Nat.cast_nonneg (α := ℝ) M]
+  have hMT_le : n ≤ ⌈(M : ℝ) * T⌉₊ := Nat.le_of_lt (Nat.lt_ceil.2 hMT_gt)
+  have hTint_gt : (M : ℝ) * B < (T_int : ℝ) := by
+    rw [Nat.cast_sub hMT_le]
+    have hceil : (M : ℝ) * T ≤ (⌈(M : ℝ) * T⌉₊ : ℝ) := Nat.le_ceil _
+    linarith
+  have hS2_le : ((∑ i : ι, wt i ^ 2 : ℕ) : ℝ) ≤ (M : ℝ) ^ 2 * ∑ i : ι, r i ^ 2 := by
+    push_cast
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun i _ => ?_
+    by_cases hri : 0 ≤ r i
+    · have hfl : (wt i : ℝ) ≤ (M : ℝ) * r i := Nat.floor_le (mul_nonneg (Nat.cast_nonneg _) hri)
+      nlinarith [Nat.cast_nonneg (α := ℝ) (wt i)]
+    · have hwt0 : wt i = 0 := Nat.floor_eq_zero.2 (by nlinarith [Nat.cast_nonneg (α := ℝ) M])
+      rw [hwt0, Nat.cast_zero, zero_pow two_ne_zero]
+      positivity
+  have hBsq : B ^ 2 = ((k - 1 : ℕ) : ℝ) * ∑ i : ι, r i ^ 2 :=
+    Real.sq_sqrt (mul_nonneg (Nat.cast_nonneg _) (Finset.sum_nonneg fun i _ => sq_nonneg (r i)))
+  have hT_nat : (k - 1) * ∑ i : ι, wt i ^ 2 < T_int ^ 2 := by
+    exact_mod_cast (show (((k - 1 : ℕ) : ℝ) * ((∑ i : ι, wt i ^ 2 : ℕ) : ℝ)) < (T_int : ℝ) ^ 2 by
+      have h1 : ((k - 1 : ℕ) : ℝ) * ((∑ i : ι, wt i ^ 2 : ℕ) : ℝ) ≤ ((M : ℝ) * B) ^ 2 := by
+        rw [mul_pow, hBsq]
+        nlinarith [Nat.cast_nonneg (α := ℝ) (k - 1)]
+      have h2 : ((M : ℝ) * B) ^ 2 < (T_int : ℝ) ^ 2 := by
+        nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) M) hB0]
+      exact h1.trans_lt h2)
+  set S₁ := ∑ i : ι, wt i
+  set S₂ := ∑ i : ι, wt i ^ 2
+  set s := (k - 1) * S₁ / (T_int ^ 2 - (k - 1) * S₂) + 1
+  set D := s * T_int - 1
+  refine ⟨fun i => s * wt i, D, card_guruswamiSudanWeighted_mul_le, fun P hP hscore => ?_⟩
+  refine (mem_guruswamiSudanWeighted_soft_iff hpair hk hT_nat).2 ⟨hP, ?_⟩
+  have hceil_le : ⌈(M : ℝ) * T⌉₊ ≤ ∑ i ∈ {i | P.eval (α i) = w i}, wt i + n := by
+    refine Nat.ceil_le.2 ?_
+    push_cast
+    have hMscore : (M : ℝ) * T ≤ ∑ i ∈ {i | P.eval (α i) = w i}, (M : ℝ) * r i := by
+      rw [← Finset.mul_sum]
+      exact mul_le_mul_of_nonneg_left hscore (Nat.cast_nonneg _)
+    have hfl_sum : ∑ i ∈ {i | P.eval (α i) = w i}, (M : ℝ) * r i ≤
+        ∑ i ∈ {i | P.eval (α i) = w i}, ((wt i : ℝ) + 1) :=
+      Finset.sum_le_sum fun i _ => (Nat.lt_floor_add_one _).le
+    have hcard : (#({i | P.eval (α i) = w i} : Finset ι) : ℝ) ≤ (n : ℝ) :=
+      Nat.cast_le.2 (Finset.card_le_univ _)
+    rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, mul_one] at hfl_sum
+    linarith
+  omega
+
+/-- **Soft-decision Reed–Solomon decoding over finite fields** (algebraic step of
+[GuruswamiRudraSudan2019, Definition 12.3.2 & Theorem 12.3.1]). Given distinct evaluation points
+`α : ι → F`, dimension `k ≥ 2`, real symbol weights `W : ι → F → ℝ`, and threshold `T` with
+`√((k - 1) * ∑ i, ∑ y, W i y ^ 2) < T`, there exist multiplicities `mult : ι × F → ℕ` and weighted
+degree `D` such that `guruswamiSudanWeighted` has list size bounded by `D / (k - 1)` and recovers
+every codeword in `softDecodingSet (reedSolomon α k) W T`. -/
+theorem exists_guruswamiSudanWeighted_soft [Fintype F] (hα : Function.Injective α) (hk : 2 ≤ k)
+    {W : ι → F → ℝ} {T : ℝ}
+    (hT : Real.sqrt (((k - 1 : ℕ) : ℝ) * ∑ i : ι, ∑ y : F, W i y ^ 2) < T) :
+    ∃ (mult : ι × F → ℕ) (D : ℕ),
+      #(guruswamiSudanWeighted (fun p : ι × F => α p.1) Prod.snd mult k D) * (k - 1) ≤ D ∧
+      ∀ c ∈ softDecodingSet (reedSolomon α k : Set (ι → F)) W T,
+        ∃ P ∈ guruswamiSudanWeighted (fun p : ι × F => α p.1) Prod.snd mult k D,
+          (fun i => P.eval (α i)) = c := by
+  have hpair : Function.Injective fun p : ι × F => (α p.1, p.2) := fun p q h =>
+    Prod.ext (hα (Prod.mk.inj h).1) (Prod.mk.inj h).2
+  have hT' : Real.sqrt (((k - 1 : ℕ) : ℝ) * ∑ p : ι × F, W p.1 p.2 ^ 2) < T := by
+    simpa only [Fintype.sum_prod_type] using hT
+  obtain ⟨mult, D, hcard, hrec⟩ := exists_guruswamiSudanWeighted_of_real_weights hpair hk
+    (r := fun p : ι × F => W p.1 p.2) hT'
+  refine ⟨mult, D, hcard, fun c hc => ?_⟩
+  obtain ⟨P, hP, rfl⟩ := mem_reedSolomon.1 hc.1
+  have hsum : ∑ p ∈ {p : ι × F | P.eval (α p.1) = p.2}, W p.1 p.2 =
+      ∑ i : ι, W i (P.eval (α i)) := by
+    refine Finset.sum_bij (fun p _ => p.1) (fun _ _ => Finset.mem_univ _)
+      (fun p hp q hq heq => Prod.ext heq
+        ((mem_filter.1 hp).2.symm.trans (heq ▸ (mem_filter.1 hq).2)))
+      (fun i _ => ⟨(i, P.eval (α i)), mem_filter.2 ⟨Finset.mem_univ _, rfl⟩, rfl⟩)
+      (fun p hp => by rw [← (mem_filter.1 hp).2])
+  exact ⟨P, hrec P hP (hsum.symm ▸ hc.2), rfl⟩
 
 end Cslib.Code
