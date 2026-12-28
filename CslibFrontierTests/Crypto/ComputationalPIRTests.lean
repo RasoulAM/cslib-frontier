@@ -262,40 +262,48 @@ example :
 /-- Concrete positive and negative word-level execution check on `N = 77 = 7 * 11` (`z = 76`,
 Blum non-residue) over a `2 × 2` database `[false, true, true, false]` with column-1 query
 `[enc 0 = 1, enc 1 = 76]`: `gmMatrixAnswerWord` produces `[76, 1]` and `gmMatrixReconstructWord`
-recovers `true` for row 0 (`j = 1`) and `false` (distinct from row 0's bit) for row 1 (`j = 3`). -/
+recovers `some true` for row 0 (`j = 1`) and `some false` (distinct from row 0's bit) for row 1
+(`j = 3`), while rejecting same-length query and answer framing malleations, out-of-range indices,
+empty answers, and malformed secret keys. -/
 example :
     let sk := encProd encNat encNat (7, 11)
     let pk := encProd encNat encNat (77, 76)
     let q := encProd encBits encBits (pk, encList encBits [encNat 1, encNat 76])
+    let qMal := delimit pk ++ delimit (encNat 1) ++ (delimit (encNat 76)).dropLast ++ [true]
     let ans := gmMatrixAnswerWord 2 [false, true, true, false] q
+    let ansMal := delimit (encNat 76) ++ (delimit (encNat 1)).dropLast ++ [true]
     ans = encList encBits [encNat 76, encNat 1] ∧
-      gmMatrixReconstructWord 2 1 sk ans = true ∧
-      gmMatrixReconstructWord 2 3 sk ans = false := by
-  intro sk pk q ans
+      gmMatrixReconstructWord 2 1 sk ans = some true ∧
+      gmMatrixReconstructWord 2 3 sk ans = some false ∧
+      qMal ≠ q ∧ qMal.length = q.length ∧
+      gmMatrixAnswerWord 2 [false, true, true, false] qMal = [] ∧
+      ansMal ≠ ans ∧ ansMal.length = ans.length ∧
+      gmMatrixReconstructWord 2 1 sk ansMal = none ∧
+      gmMatrixReconstructWord 2 4 sk ans = none ∧
+      gmMatrixReconstructWord 2 1 sk [] = none ∧
+      gmMatrixReconstructWord 2 1 [] ans = none ∧
+      gmMatrixReconstructWord 2 1 [true] ans = none ∧
+      gmMatrixReconstructWord 2 1 [false] ans = none := by
+  intro sk pk q qMal ans ansMal
+  have hqMal_fr :
+      frames (dropDelimited qMal) = [encNat 1, encNat 76] := by
+    simp only [qMal, List.append_assoc, dropDelimited_delimit_append]
+    rw [frames_delimit_append, frames_of_ne_nil (by decide),
+      show dropDelimited ((delimit (encNat 76)).dropLast ++ [true]) = [] by decide, frames_nil]
+    decide
+  have hansMal_fr : frames ansMal = [encNat 76, encNat 1] := by
+    simp only [ansMal, List.append_assoc]
+    rw [frames_delimit_append, frames_of_ne_nil (by decide),
+      show dropDelimited ((delimit (encNat 1)).dropLast ++ [true]) = [] by decide, frames_nil]
+    decide
   have hans : ans = encList encBits [encNat 76, encNat 1] := by
-    simp only [ans, q, pk, gmMatrixAnswerWord, undelimit_encProd, dropDelimited_encProd,
-      encBits_apply, frames_encList, List.map_cons, List.map_nil, ofBits_encNat]
-    rfl
-  let k := GoldwasserMicali.KeyDesc.ofBlum blumModulus77 isBlumModulus_77
-  have hp : k.p = 7 := rfl
-  have hq : k.q = 11 := rfl
-  have hmod : k.modulus = 77 := rfl
-  have hz : k.z = 76 := rfl
-  refine ⟨hans, ?_, ?_⟩
-  · have h76 : GoldwasserMicali.ciphertext k.modulus k.z true 1 = 76 := by
-      simp [GoldwasserMicali.ciphertext, hmod, hz, powMod_of_ne_zero]
-    have hdec := k.decryptNat_ciphertext (r := 1) (by decide) true
-    rw [h76, hp, hq] at hdec
-    simpa only [gmMatrixReconstructWord, sk, hans, frames_encList, List.map_cons, List.map_nil,
-      encBits_apply, show 1 / 2 = 0 from rfl, List.getD_cons_zero,
-      GoldwasserMicali.decrypt_encProd] using hdec
-  · have h1 : GoldwasserMicali.ciphertext k.modulus k.z false 1 = 1 := by
-      simp [GoldwasserMicali.ciphertext, hmod, powMod_of_ne_zero]
-    have hdec := k.decryptNat_ciphertext (r := 1) (by decide) false
-    rw [h1, hp, hq] at hdec
-    simpa only [gmMatrixReconstructWord, sk, hans, frames_encList, List.map_cons, List.map_nil,
-      encBits_apply, show 3 / 2 = 1 from rfl, List.getD_cons_succ, List.getD_cons_zero,
-      GoldwasserMicali.decrypt_encProd] using hdec
+    simp only [ans, q, gmMatrixAnswerWord, undelimit_encProd_encBits, dropDelimited_encProd_encBits,
+      frames_encList]
+    decide
+  rw [hans]
+  simp only [sk, pk, q, qMal, ansMal, gmMatrixAnswerWord, gmMatrixReconstructWord, frames_encList,
+    hqMal_fr, hansMal_fr, frames_nil]
+  decide
 
 /-- Positive and boundary witness for removing the zero-error `hsize` premise: constant/fallback
 `blumModulus77` (`7.size = 3 < 4`) jointly satisfies every non-hardness premise (`hblum`,
