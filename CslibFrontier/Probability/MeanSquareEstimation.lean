@@ -44,6 +44,8 @@ formulas for best affine estimates for a probability measure.
 
 * `Cslib.Probability.eLpNorm_sub_condExp_le`: the conditional expectation has the least mean squared
   error among all functions of the observations.
+* `Cslib.Probability.ae_eq_condExp_of_eLpNorm_sub_le`: it is the only such function, up to null
+  sets.
 * `Cslib.Probability.linearError_lt_top_iff`, `Cslib.Probability.affineError_lt_top_iff`: finite
   mean squared error is equivalent to square-integrable coordinate residuals.
 * `Cslib.Probability.linearError_eq_lintegral`, `Cslib.Probability.affineError_eq_lintegral`: for
@@ -85,18 +87,35 @@ variable {Ω : Type*} {m₀ : MeasurableSpace Ω} {μ : Measure Ω}
 
 /-! ### The conditional expectation -/
 
+/-- The conditional expectation as a point `P` of the subspace of the functions of the observations,
+with the error orthogonal to this subspace. -/
+private theorem exists_mem_lpMeas_condExp {Ω E : Type*} {m m₀ : MeasurableSpace Ω}
+    {μ : Measure Ω} [IsFiniteMeasure μ] [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    [CompleteSpace E] (hm : m ≤ m₀) {Y : Ω → E} (hY : MemLp Y 2 μ) :
+    ∃ P ∈ lpMeas E ℝ m 2 μ, P =ᵐ[μ] μ[Y | m] ∧
+      ∀ W ∈ lpMeas E ℝ m 2 μ, ⟪hY.toLp Y - P, W⟫_ℝ = 0 :=
+  have : Fact (m ≤ m₀) := ⟨hm⟩
+  ⟨_, (lpMeas E ℝ m 2 μ).starProjection_apply_mem (hY.toLp Y),
+    hY.condExpL2_ae_eq_condExp (𝕜 := ℝ) hm, (lpMeas E ℝ m 2 μ).starProjection_inner_eq_zero _⟩
+
+/-- The squared error of `W` is that of the conditional expectation `P` and their distance. -/
+private theorem norm_sub_sq_eq_add {F : Type*} [NormedAddCommGroup F] [InnerProductSpace ℝ F]
+    {K : Submodule ℝ F} {y P W : F} (hP : P ∈ K) (h : ∀ W ∈ K, ⟪y - P, W⟫_ℝ = 0) (hW : W ∈ K) :
+    ‖y - W‖ ^ 2 = ‖y - P‖ ^ 2 + ‖P - W‖ ^ 2 := by
+  rw [← sub_add_sub_cancel y P W, norm_add_sq_real, h _ (K.sub_mem hP hW), mul_zero, add_zero]
+
 private theorem eLpNorm_sub_condExp_le_of_memLp {Ω E : Type*} {m m₀ : MeasurableSpace Ω}
     {μ : Measure Ω} [IsFiniteMeasure μ] [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     [CompleteSpace E] (hm : m ≤ m₀) {Y : Ω → E} (hY : MemLp Y 2 μ) :
     eLpNorm (Y - μ[Y | m]) 2 μ ≤ eLpNorm Y 2 μ := by
-  have : Fact (m ≤ m₀) := ⟨hm⟩
-  let K := lpMeas E ℝ m 2 μ
-  have hle : ‖hY.toLp Y - K.starProjection (hY.toLp Y)‖ ≤ ‖hY.toLp Y‖ := by
-    rw [K.starProjection_minimal]
-    exact (ciInf_le ⟨0, by rintro _ ⟨x, rfl⟩; exact norm_nonneg _⟩ (0 : K)).trans_eq (by simp)
-  have e : ⇑(hY.toLp Y - K.starProjection (hY.toLp Y)) =ᵐ[μ] Y - μ[Y | m] :=
-    (Lp.coeFn_sub _ _).trans (hY.coeFn_toLp.sub (hY.condExpL2_ae_eq_condExp (𝕜 := ℝ) hm))
-  rw [← eLpNorm_congr_ae e, ← eLpNorm_congr_ae hY.coeFn_toLp]
+  obtain ⟨P, hPm, hP, h⟩ := exists_mem_lpMeas_condExp hm hY
+  have hle : ‖hY.toLp Y - P‖ ≤ ‖hY.toLp Y‖ := by
+    refine le_of_sq_le_sq ?_ (norm_nonneg _)
+    have := norm_sub_sq_eq_add hPm h (zero_mem _)
+    rw [sub_zero] at this
+    exact this ▸ le_add_of_nonneg_right (sq_nonneg _)
+  rw [← eLpNorm_congr_ae ((Lp.coeFn_sub _ _).trans (hY.coeFn_toLp.sub hP)),
+    ← eLpNorm_congr_ae hY.coeFn_toLp]
   rwa [Lp.norm_def, Lp.norm_def, ENNReal.toReal_le_toReal (Lp.eLpNorm_ne_top _)
     (Lp.eLpNorm_ne_top _)] at hle
 
@@ -116,6 +135,56 @@ theorem eLpNorm_sub_condExp_le {Ω E : Type*} {m m₀ : MeasurableSpace Ω} {μ 
   refine (eLpNorm_congr_ae ?_).trans_le (eLpNorm_sub_condExp_le_of_memLp hm h)
   filter_upwards [condExp_sub hY hZi m, condExp_of_aestronglyMeasurable' hm hZ hZi] with ω h₁ h₂
   simp only [Pi.sub_apply, h₁, h₂, sub_sub_sub_cancel_right]
+
+/-- **The conditional expectation is the only best estimate**, up to null sets, if `Y` has a finite
+second moment. -/
+theorem ae_eq_condExp_of_eLpNorm_sub_le {Ω E : Type*} {m m₀ : MeasurableSpace Ω} {μ : Measure Ω}
+    [IsFiniteMeasure μ] [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E]
+    (hm : m ≤ m₀) {Y Z : Ω → E} (hY : MemLp Y 2 μ) (hZ : AEStronglyMeasurable[m] Z μ)
+    (h : eLpNorm (Y - Z) 2 μ ≤ eLpNorm (Y - μ[Y | m]) 2 μ) : Z =ᵐ[μ] μ[Y | m] := by
+  obtain ⟨P, hPm, hP, h0⟩ := exists_mem_lpMeas_condExp hm hY
+  have hYP := (Lp.coeFn_sub _ _).trans (hY.coeFn_toLp.sub hP)
+  have hZ2 : MemLp Z 2 μ := by
+    simpa using hY.sub ((memLp_iff_eLpNorm_of_ne_zero two_ne_zero).2 (h.trans_lt
+      ((eLpNorm_congr_ae hYP).symm.trans_lt (Lp.eLpNorm_lt_top _))))
+  have e := norm_sub_sq_eq_add hPm h0
+    (mem_lpMeas_iff_aestronglyMeasurable.2 (hZ.congr hZ2.coeFn_toLp.symm))
+  rw [← eLpNorm_congr_ae hYP, ← eLpNorm_congr_ae ((Lp.coeFn_sub _ _).trans
+    (hY.coeFn_toLp.sub hZ2.coeFn_toLp)), ← ENNReal.toReal_le_toReal (Lp.eLpNorm_ne_top _)
+    (Lp.eLpNorm_ne_top _), ← Lp.norm_def, ← Lp.norm_def] at h
+  have hz : ‖P - hZ2.toLp Z‖ ^ 2 ≤ 0 := by
+    linarith [pow_le_pow_left₀ (norm_nonneg _) h 2]
+  have hz := sub_eq_zero.1 (norm_eq_zero.1 (sq_eq_zero_iff.1 (hz.antisymm (sq_nonneg _))))
+  exact hZ2.coeFn_toLp.symm.trans (hz ▸ hP)
+
+/-- The error of the conditional expectation is orthogonal to it. -/
+theorem integral_inner_condExp {Ω E : Type*} {m m₀ : MeasurableSpace Ω} {μ : Measure Ω}
+    [IsFiniteMeasure μ] [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E]
+    (hm : m ≤ m₀) {Y : Ω → E} (hY : MemLp Y 2 μ) :
+    ∫ ω, ⟪Y ω, (μ[Y | m]) ω⟫_ℝ ∂μ = ∫ ω, ‖(μ[Y | m]) ω‖ ^ 2 ∂μ := by
+  obtain ⟨P, hPm, hP, h0⟩ := exists_mem_lpMeas_condExp hm hY
+  have h := h0 P hPm
+  rw [inner_sub_left, sub_eq_zero, real_inner_self_eq_norm_sq, norm_sq_eq_integral,
+    L2.inner_def] at h
+  refine (integral_congr_ae ?_).trans (h.trans (integral_congr_ae ?_))
+  · filter_upwards [hY.coeFn_toLp, hP] with ω h₁ h₂
+    rw [h₁, h₂]
+  · filter_upwards [hP] with ω h
+    rw [h]
+
+/-- The second moments of the conditional expectation and of its error add up to that of `Y`. -/
+theorem integral_norm_sq_eq_add_condExp {Ω E : Type*} {m m₀ : MeasurableSpace Ω} {μ : Measure Ω}
+    [IsFiniteMeasure μ] [NormedAddCommGroup E] [InnerProductSpace ℝ E] [CompleteSpace E]
+    (hm : m ≤ m₀) {Y : Ω → E} (hY : MemLp Y 2 μ) :
+    ∫ ω, ‖Y ω‖ ^ 2 ∂μ =
+      ∫ ω, ‖Y ω - (μ[Y | m]) ω‖ ^ 2 ∂μ + ∫ ω, ‖(μ[Y | m]) ω‖ ^ 2 ∂μ := by
+  obtain ⟨P, hPm, hP, h0⟩ := exists_mem_lpMeas_condExp hm hY
+  have e := norm_sub_sq_eq_add hPm h0 (zero_mem _)
+  simp only [sub_zero, norm_sq_eq_integral] at e
+  exact ((integral_congr_ae (hY.coeFn_toLp.fun_comp (‖·‖ ^ 2))).symm.trans e).trans
+    (congrArg₂ (· + ·) (integral_congr_ae
+      (((Lp.coeFn_sub _ _).trans (hY.coeFn_toLp.sub hP)).fun_comp (‖·‖ ^ 2)))
+      (integral_congr_ae (hP.fun_comp (‖·‖ ^ 2))))
 
 /-! ### Linear estimates -/
 
