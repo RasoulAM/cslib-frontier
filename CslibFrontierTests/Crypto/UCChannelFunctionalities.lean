@@ -10,8 +10,8 @@ module
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Certificates
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.ExecCut
-import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Simulation
-import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
+import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.MultiWordCertificates
+import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.MultiWordSim
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.PPT
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ChannelConcrete
 import CslibFrontier.Crypto.Protocols.UC.Functionality.KeyExchange
@@ -2314,3 +2314,470 @@ private theorem not_emulatesOn_execCut_tagWordSig :
     forgeTagCostEnv_tests
 
 end CslibFrontierTests.Crypto.UCSyncSigExecCut
+
+/-! ## Tests for multi-session shared-key `SyncSig` (`MultiWordProtocol`, `MultiWordCertificates`,
+`MultiWordSim`) -/
+
+namespace CslibFrontierTests.Crypto.UCMultiSyncSig
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Probability Turing.MultiTapeTM
+open Cslib.Crypto.Protocols.UC.DolevStrong
+  (MultiSyncSigIn multiSyncSigPartyPort multiSyncSigIdealNetPort fMultiSyncSigWord syncSigInFits)
+
+private abbrev tagS : WordSignatureScheme := UCSyncSig.tagWordSig
+private def pk0 : List Bool := [true]
+
+private theorem tagS_pk0_mem : (pk0, pk0) ∈ (tagS.keyGen 0).eval.support := by
+  simp [tagS, UCSyncSig.tagWordSig, pk0, encUnary_apply]
+
+private def mkBoundedKeys (n : ℕ) (C : Finset (Fin n)) : SyncSigBoundedKeys tagS n 0 where
+  keys i := if i ∈ C then ⟨[], []⟩ else ⟨pk0, pk0⟩
+  bounded i := by
+    by_cases hi : i ∈ C
+    · simp [hi]
+    · simpa [hi] using syncSigKeyBound_ge tagS tagS_pk0_mem
+
+private theorem tagS_signBatch_empty {n : ℕ} (k : MultiBCSid n) (i : Fin n) (sk : List Bool)
+    (pks : Fin n → Option (List Bool)) (prev : Finset (SyncSignedChain n)) :
+    signRoundBatch (taggedWordSig tagS k) k.sender i sk 0 pks prev ∅ = pure ∅ := by
+  have hvc : validSendChains (taggedWordSig tagS k) k.sender i 0 pks prev ∅ = ∅ :=
+    Finset.eq_empty_of_forall_notMem fun ch h => by
+      dsimp only [validSendChains] at h
+      exact Finset.notMem_empty ch (Finset.mem_of_mem_filter ch h)
+  simp [signRoundBatch, signRoundBatchM, validSendList, hvc, sortedFinsetList, assembleSignedBatch]
+
+private theorem tagS_signBatch_single {n : ℕ} (k : MultiBCSid n) (msg : List Bool)
+    (pks : Fin n → Option (List Bool)) (prev : Finset (SyncSignedChain n)) :
+    signRoundBatch (taggedWordSig tagS k) k.sender k.sender pk0 0 pks prev
+        {⟨msg, [k.sender]⟩} =
+      pure {⟨msg, [⟨k.sender, pk0 ++ tagSyncSigMsg k msg⟩]⟩} := by
+  have hvc : validSendChains (taggedWordSig tagS k) k.sender k.sender 0 pks prev
+      {⟨msg, [k.sender]⟩} = {⟨msg, [k.sender]⟩} := by
+    simp [validSendChains, Finset.filter_singleton, canSendFrom]
+  simp only [signRoundBatch, signRoundBatchM, validSendList, hvc, sortedFinsetList_singleton]
+  simp [taggedWordSig, tagS, UCSyncSig.tagWordSig, assembleSignedBatch, extendSignedChain]
+
+/-- Cross-session domain separation: a `taggedWordSig` signature and `SyncSignedChain` created in
+session `⟨0, 0⟩` verify in `⟨0, 0⟩` and fail in both `⟨1, 0⟩` (different `sid`) and `⟨0, 1⟩` (same
+`sid`, different `sender`). -/
+private theorem test_taggedWordSig_domain_separation :
+    let k00 : MultiBCSid 3 := ⟨0, 0⟩
+    let k10 : MultiBCSid 3 := ⟨1, 0⟩
+    let k01 : MultiBCSid 3 := ⟨0, 1⟩
+    let msg : List Bool := [true, false]
+    let sig := pk0 ++ tagSyncSigMsg k00 msg
+    let sc : SyncSignedChain 3 := ⟨msg, [⟨0, sig⟩]⟩
+    let pks : Fin 3 → Option (List Bool) := fun _ => some pk0
+    (taggedWordSig tagS k00).sign pk0 msg = pure sig ∧
+      (taggedWordSig tagS k00).verify pk0 msg sig = true ∧
+      (taggedWordSig tagS k10).verify pk0 msg sig = false ∧
+      (taggedWordSig tagS k01).verify pk0 msg sig = false ∧
+      sc.verify (taggedWordSig tagS k00) 0 pks 0 = true ∧
+      sc.verify (taggedWordSig tagS k10) 0 pks 0 = false := by
+  intro k00 k10 k01 msg sig sc pks
+  have hne10 : tagSyncSigMsg k00 msg ≠ tagSyncSigMsg k10 msg := fun h => by
+    have := (tagSyncSigMsg_injective h).1
+    simp [k00, k10] at this
+  have hne01 : tagSyncSigMsg k00 msg ≠ tagSyncSigMsg k01 msg := fun h => by
+    have := (tagSyncSigMsg_injective h).1
+    simp [k00, k01] at this
+  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [taggedWordSig, tagS, UCSyncSig.tagWordSig, sig]
+  · simp [taggedWordSig, tagS, UCSyncSig.tagWordSig, sig, hne10]
+  · simp [taggedWordSig, tagS, UCSyncSig.tagWordSig, sig, hne01]
+  · simp [SyncSignedChain.verify, sc, pks, taggedWordSig, tagS, UCSyncSig.tagWordSig, sig]
+  · simp [SyncSignedChain.verify, sc, pks, taggedWordSig, tagS, UCSyncSig.tagWordSig, sig, hne10]
+
+/-- Session-cap guards (`cap = 0` and `k.sid ≥ cap`), `C = ∅` injection rejection, per-session
+distinct rogue-key registration for a corrupted party, and `MultiBCTableWF` preservation on
+`fMultiSyncNet` and `multiSyncSigProtocolStep`. -/
+private theorem test_multiSyncNet_guards_and_rogue_keys :
+    let k00 : MultiBCSid 2 := ⟨0, 0⟩
+    let k10 : MultiBCSid 2 := ⟨1, 0⟩
+    let k20 : MultiBCSid 2 := ⟨2, 0⟩
+    let pkt : SyncSignedChain 2 := ⟨[true], []⟩
+    let sZero : MultiSyncNetState 2 (SyncSignedChain 2) := MultiSyncNetState.init 0 {1}
+    let sEmp : MultiSyncNetState 2 (SyncSignedChain 2) := MultiSyncNetState.init 2 ∅
+    let s0 : MultiSyncNetState 2 (SyncSignedChain 2) := MultiSyncNetState.init 2 {1}
+    let s1 := (s0.onInput 2 1 (k00, .registerKey [false, true])).2
+    let s2 := (s1.onInput 2 1 (k10, .registerKey [false, false])).2
+    let s3 := (s2.onBackdoor 2 (k00, .inject 0 pkt)).2
+    let bk := mkBoundedKeys 2 {1}
+    sZero.onInput 2 0 (k00, .readInbox) = (none, sZero) ∧
+      sZero.onBackdoor 2 (k00, .inspectKey 0) = (.key none, sZero) ∧
+      sZero.onBackdoor 2 (k00, .inspectParty 0) = (.partyView 0 false ∅, sZero) ∧
+      sZero.onBackdoor 2 (k00, .inject 0 pkt) = (.injected false, sZero) ∧
+      sZero.onBackdoor 2 (k00, .advanceRound) = (.advanced false, sZero) ∧
+      multiSyncSigProtocolStep tagS 2 4 {1} (.inl (0, (k20, .readInbox))) (bk, s0) =
+        pure (none, (bk, s0)) ∧
+      multiSyncSigProtocolStep tagS 2 4 {1} (.inr (.inl (k20, .publishKey 0))) (bk, s0) =
+        pure (.inl .ack, (bk, s0)) ∧
+      (sEmp.onBackdoor 2 (k00, .inject 0 pkt)).1 = .injected false ∧
+      (s3.getSession k00).pks 1 = some [false, true] ∧
+      (s3.getSession k10).pks 1 = some [false, false] ∧
+      MultiBCTableWF 2 s3.sessions ∧ s3.sessions.length ≤ 4 ∧
+      (fMultiSyncNet 2 2 (fun _ => 2) (SyncSignedChain 2)).toProtocol.PolyBounded 0 := by
+  intro k00 k10 k20 pkt sZero sEmp s0 s1 s2 s3 bk
+  have hwf1 : MultiBCTableWF 2 s1.sessions :=
+    MultiSyncNetState.wf_onInput 2 1 _ (MultiBCTableWF.nil 2)
+  have hwf2 : MultiBCTableWF 2 s2.sessions := MultiSyncNetState.wf_onInput 2 1 _ hwf1
+  have hwf3 : MultiBCTableWF 2 s3.sessions := MultiSyncNetState.wf_onBackdoor 2 _ hwf2
+  refine ⟨by simp [MultiSyncNetState.onInput, sZero, MultiSyncNetState.init],
+    by simp [MultiSyncNetState.onBackdoor, sZero, MultiSyncNetState.init, syncNetBackReject],
+    by simp [MultiSyncNetState.onBackdoor, sZero, MultiSyncNetState.init, syncNetBackReject],
+    by simp [MultiSyncNetState.onBackdoor, sZero, MultiSyncNetState.init, syncNetBackReject],
+    by simp [MultiSyncNetState.onBackdoor, sZero, MultiSyncNetState.init, syncNetBackReject],
+    by simp [multiSyncSigProtocolStep, s0, MultiSyncNetState.init, k20],
+    by simp [multiSyncSigProtocolStep, multiSyncSigNetQFits, multiSyncSigNetReject, s0,
+      MultiSyncNetState.init, k20],
+    by simp [MultiSyncNetState.onBackdoor, sEmp, MultiSyncNetState.init,
+      MultiSyncNetState.getSession, SyncNetState.onBackdoor, k00],
+    ?_, ?_, hwf3, hwf3.length_le, fMultiSyncNet_polyBounded 2 2 _ _⟩
+  · simp only [s3, s2, s1, MultiSyncNetState.getSession_onBackdoor,
+      MultiSyncNetState.getSession_onInput]
+    simp [s0, MultiSyncNetState.init, MultiSyncNetState.onInput, MultiSyncNetState.getSession,
+      SyncNetState.onBackdoor_pks, SyncNetState.onInput, SyncNetState.registerKey, k00, k10]
+  · simp only [s3, s2, s1, MultiSyncNetState.getSession_onBackdoor,
+      MultiSyncNetState.getSession_onInput]
+    simp [s0, MultiSyncNetState.init, MultiSyncNetState.onInput, MultiSyncNetState.getSession,
+      SyncNetState.onInput, SyncNetState.registerKey, k00, k10]
+
+/-- Payload-cap boundary: `msgCap = 0` rejects a 1-bit `sendRound` without mutating state while
+accepting an empty payload; at `msgCap = 1` with `C = {1}`, opaque `fMultiSyncNet` accepts a
+validly signed 2-bit injection (visible in corrupt party `1`'s raw `readInbox` after `advanceRound`)
+while honest party `0`'s `multiSyncSigProtocolStep` `readInbox` filters it out. -/
+private theorem test_multiSyncSig_msgCap_boundary :
+    let k : MultiBCSid 2 := ⟨0, 0⟩
+    let C : Finset (Fin 2) := {1}
+    let bk := mkBoundedKeys 2 C
+    let s0 : MultiSyncNetState 2 (SyncSignedChain 2) := MultiSyncNetState.init 1 C
+    let ch1 : SyncSigChain 2 (List Bool) := ⟨[true], [0]⟩
+    let sc1 : SyncSignedChain 2 := ⟨[true], [⟨0, pk0 ++ tagSyncSigMsg k [true]⟩]⟩
+    let bigPkt : SyncSignedChain 2 :=
+      ⟨[true, false], [⟨0, pk0 ++ tagSyncSigMsg k [true, false]⟩]⟩
+    let net1 := ((({ corrupt := C } : SyncNetState 2 (SyncSignedChain 2)).registerKey 0
+      pk0).onInput 1 0 (.sendRound 0 {sc1})).2
+    let s1 : MultiSyncNetState 2 (SyncSignedChain 2) := { s0 with sessions := [(k, net1)] }
+    let inj0 := s1.onBackdoor 1 (k, .inject 0 bigPkt)
+    let inj1 := inj0.2.onBackdoor 1 (k, .inject 1 bigPkt)
+    let adv := inj1.2.onBackdoor 1 (k, .advanceRound)
+    multiSyncSigProtocolStep tagS 1 0 C (.inl (0, (k, .sendRound 0 {ch1}))) (bk, s0) =
+        pure (none, (bk, s0)) ∧
+      (Prod.fst <$> multiSyncSigProtocolStep tagS 1 0 C
+        (.inl (0, (k, .sendRound 0 {⟨[], [0]⟩}))) (bk, s0)) = pure (some .ack) ∧
+      inj0.1 = .injected true ∧ inj1.1 = .injected true ∧ adv.1 = .advanced true ∧
+      bigPkt.verify (taggedWordSig tagS k) 0 (adv.2.getSession k).pks 0 = true ∧
+      bigPkt ∈ (adv.2.getSession k).prevInbox 1 ∧
+      (Prod.fst <$> multiSyncSigProtocolStep tagS 1 1 C
+        (.inl (0, (k, .readInbox))) (bk, adv.2)) = pure (some (.inbox 1 {ch1})) := by
+  intro k C bk s0 ch1 sc1 bigPkt net1 s1 inj0 inj1 adv
+  have h0C : (0 : Fin 2) ∉ C := by decide
+  have hne : C.Nonempty := ⟨1, by decide⟩
+  have hnet1 : net1 = {
+      corrupt := C, currentRound := 0, pks := Function.update (fun _ => none) 0 (some pk0)
+      ready := Function.update (fun _ => false) 0 true
+      outbox := Function.update (fun _ => ∅) 0 {sc1} } := by
+    simp [net1, SyncNetState.onInput, SyncNetState.registerKey, h0C]
+  let injF0 := Function.update (fun _ : Fin 2 => (∅ : Finset (SyncSignedChain 2))) 0 {bigPkt}
+  let injF1 := Function.update injF0 1 {bigPkt}
+  have hinj0 : inj0 = (.injected true,
+      { s0 with sessions := [(k, { net1 with injected := injF0 })] }) := by
+    simp [inj0, s1, s0, injF0, MultiSyncNetState.init, MultiSyncNetState.onBackdoor,
+      MultiSyncNetState.getSession, SyncNetState.onBackdoor, hnet1, hne, k,
+      Cslib.ForMathlib.List.upsertAssoc]
+  have hinj1 : inj1 = (.injected true,
+      { s0 with sessions := [(k, { net1 with injected := injF1 })] }) := by
+    simp [inj1, hinj0, s0, injF1, injF0, MultiSyncNetState.init, MultiSyncNetState.onBackdoor,
+      MultiSyncNetState.getSession, SyncNetState.onBackdoor, hnet1, hne, k,
+      Cslib.ForMathlib.List.upsertAssoc]
+  let netAdv : SyncNetState 2 (SyncSignedChain 2) := {
+    corrupt := C, currentRound := 1, pks := Function.update (fun _ => none) 0 (some pk0)
+    prevHonest := honestOutboxPkts C (Function.update (fun _ => ∅) 0 {sc1})
+    prevInjected := injF1 }
+  have hadv : adv = (.advanced true, { s0 with sessions := [(k, netAdv)] }) := by
+    simp [adv, hinj1, s0, MultiSyncNetState.init, MultiSyncNetState.onBackdoor,
+      MultiSyncNetState.getSession, SyncNetState.onBackdoor, hnet1, C, k, netAdv,
+      Cslib.ForMathlib.List.upsertAssoc]
+  have hget : adv.2.getSession k = netAdv := by simp [hadv, MultiSyncNetState.getSession]
+  refine ⟨by simp [multiSyncSigProtocolStep, syncSigInFits, ch1], ?_,
+    by simp [hinj0], by simp [hinj1], by simp [hadv], ?_, ?_, ?_⟩
+  · simp [multiSyncSigProtocolStep, syncSigInFits, syncSigProtocolStep, s0, MultiSyncNetState.init,
+      MultiSyncNetState.getSession, h0C, k, bk, mkBoundedKeys,
+      tagS_signBatch_single k [], filterSyncSigOut]
+  · simp [hget, netAdv, SyncSignedChain.verify, bigPkt, taggedWordSig, tagS, UCSyncSig.tagWordSig]
+  · simp [hget, netAdv, injF1, SyncNetState.prevInbox]
+  · simp only [multiSyncSigProtocolStep, h0C, not_false_eq_true, hadv, s0, MultiSyncNetState.init,
+      syncSigInFits, and_self, ↓reduceIte, syncSigProtocolStep, MultiSyncNetState.getSession,
+      List.lookup_cons, beq_self_eq_true, Option.getD_some, map_pure, Option.map_some,
+      filterSyncSigOut, k, Nat.zero_lt_one]
+    congr 3
+    ext ch
+    simp only [Finset.mem_filter, Finset.mem_image, verifiedInbox, netAdv, injF1, injF0,
+      one_ne_zero, ↓reduceIte, Nat.sub_self, SyncNetState.prevInbox, Finset.mem_union,
+      mem_honestOutboxPkts_iff, Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1),
+      Function.update_self, Finset.mem_singleton]
+    constructor
+    · rintro ⟨⟨sc, ⟨⟨p, hp, hsc⟩ | rfl, _⟩, rfl⟩, hlen⟩
+      · fin_cases p
+        · simp [show sc = sc1 by simpa using hsc, sc1, ch1, SyncSignedChain.toChain]
+        · exact absurd (by decide : (1 : Fin 2) ∈ C) hp
+      · simp [bigPkt, SyncSignedChain.toChain] at hlen
+    · rintro rfl
+      refine ⟨⟨sc1, ⟨Or.inl ⟨0, h0C, by simp⟩, ?_⟩, rfl⟩, by simp [ch1]⟩
+      simp [SyncSignedChain.verify, sc1, taggedWordSig, tagS, UCSyncSig.tagWordSig, k]
+
+/-- Non-vacuity of `multiSyncSigProtocol_isPPT`, `multiSyncSigSim_isPPT`, and
+`isPPT_compSim_multiSyncSigSim` on `tagWordSig` for degenerate `(n = 1, rounds = 0, cap = 0)`,
+polynomial `cap κ = κ + 1`, and super-polynomial `cap κ = 2 ^ κ` (witnessing that
+`PolynomiallyBounded cap` is not required). -/
+private theorem test_multiSyncSig_isPPT_poly_and_exp_cap :
+    (multiSyncSigProtocol tagS 1 0 (fun _ => 0) (fun _ => 0)).IsPPT
+        (multiSyncSigPartyPort 1) (multiSyncSigFullNetPort 1) ∧
+      (multiSyncSigProtocol tagS 2 2 (fun κ => κ + 1) id).IsPPT
+        (multiSyncSigPartyPort 2) (multiSyncSigFullNetPort 2) ∧
+      (multiSyncSigProtocol tagS 2 2 (fun κ => 2 ^ κ) (fun κ => 2 ^ κ)).IsPPT
+        (multiSyncSigPartyPort 2) (multiSyncSigFullNetPort 2) ∧
+      (multiSyncSigSim tagS 2 2 (fun κ => 2 ^ κ)).IsPPT
+        (multiSyncSigIdealNetPort 2) (multiSyncSigRealNetPort 2) ∧
+      (compSim (multiSyncSigSim tagS 2 2 (fun κ => 2 ^ κ))
+        (dummyAdversary 2 _ _)).IsPPT
+        (multiSyncSigIdealNetPort 2) (multiSyncSigRealNetPort 2) := by
+  have hlin : ComputableInPolyTime (fun κ : ℕ => κ + 1) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp (by realize_ppt)
+  have hexp : ComputableInPolyTime (fun κ : ℕ => 2 ^ κ) encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow
+  exact ⟨multiSyncSigProtocol_isPPT tagS 1 0 (.const 0) (.const 0),
+    multiSyncSigProtocol_isPPT tagS 2 2 hlin ComputableInPolyTime.unary_to_binary,
+    multiSyncSigProtocol_isPPT tagS 2 2 hexp hexp,
+    multiSyncSigSim_isPPT tagS 2 2 hexp,
+    isPPT_compSim_multiSyncSigSim tagS 2 2 hexp
+      (steadyAdversaryAdmissible_dummy 2 (multiSyncSigRealNetPort 2))⟩
+
+/-- External instantiation of the exported polynomial-time routing, guard, rejection, tagging, and
+`msgCap` inbox-filter certificates (plus `length_tagSyncSigMsg`). -/
+private theorem test_multiSyncSig_computable_helpers :
+    ComputableInPolyTime (fun p : MultiBCSid 2 × List Bool => tagSyncSigMsg p.1 p.2)
+        (encProd (encMultiBCSid 2) encBits) encBits ∧
+      ComputableInPolyTime (multiSyncSigFullNetQEquiv 2)
+        (multiSyncSigFullNetPort 2).query
+        (encProd (encMultiBCSid 2) (syncSigFullNetPort 2).query) ∧
+      ComputableInPolyTime
+        (fun p : (Finset (Fin 2) × ℕ) × MultiSyncSigFullNetQ 2 =>
+          multiSyncSigNetQFits p.1.1 p.1.2 p.2)
+        (encProd (encProd (encFinite (Finset (Fin 2))) encNat) (multiSyncSigFullNetPort 2).query)
+        encBool ∧
+      ComputableInPolyTime (multiSyncSigNetReject (n := 2))
+        (multiSyncSigFullNetPort 2).query (multiSyncSigFullNetPort 2).reply ∧
+      ComputableInPolyTime
+        (fun p : ℕ × SyncSigOut 2 (List Bool) => filterSyncSigOut p.1 p.2)
+        (encProd encNat (syncSigInPort 2).reply) (syncSigInPort 2).reply ∧
+      (tagSyncSigMsg (⟨0, 1⟩ : MultiBCSid 2) [true, false]).length =
+        2 * (encMultiBCSid 2 ⟨0, 1⟩).length + 3 :=
+  ⟨computable_tagSyncSigMsg 2, computable_multiSyncSigFullNetQEquiv 2,
+    computable_multiSyncSigNetQFits 2, computable_multiSyncSigNetReject 2,
+    computable_filterSyncSigOut 2, length_tagSyncSigMsg ⟨0, 1⟩ [true, false]⟩
+
+private theorem tagS_inbox_single {k : MultiBCSid 2} {msg : List Bool} (hm : msg.length ≤ 2)
+    (pks : Fin 2 → Option (List Bool)) (hpk : pks k.sender = some pk0)
+    (ob : Fin 2 → Finset (SyncSignedChain 2))
+    (hob : ∀ p, ob p = if p = k.sender then
+      {⟨msg, [⟨k.sender, pk0 ++ tagSyncSigMsg k msg⟩]⟩} else ∅) :
+    (((verifiedInbox (taggedWordSig tagS k) k.sender pks 1
+      (honestOutboxPkts ∅ ob ∪ ∅)).image SyncSignedChain.toChain).filter
+        fun ch => ch.msg.length ≤ 2) = {⟨msg, [k.sender]⟩} := by
+  ext ch
+  simp only [Finset.mem_filter, Finset.mem_image, verifiedInbox, one_ne_zero, ↓reduceIte,
+    Nat.sub_self, Finset.union_empty, mem_honestOutboxPkts_iff, Finset.notMem_empty,
+    not_false_eq_true, true_and, hob, Finset.mem_singleton]
+  constructor
+  · rintro ⟨⟨sc, ⟨⟨p, hp⟩, _⟩, rfl⟩, _⟩
+    by_cases hpe : p = k.sender
+    · simp only [hpe, ↓reduceIte, Finset.mem_singleton] at hp
+      simp [hp, SyncSignedChain.toChain]
+    · simp [hpe] at hp
+  · rintro rfl
+    refine ⟨⟨⟨msg, [⟨k.sender, pk0 ++ tagSyncSigMsg k msg⟩]⟩,
+      ⟨⟨k.sender, by simp⟩, ?_⟩, rfl⟩, hm⟩
+    simp [SyncSignedChain.verify, hpk, taggedWordSig, tagS, UCSyncSig.tagWordSig]
+
+private def twoSessEnv :
+    Environment 2 (MultiSyncSigIn 2) (SyncSigOut 2 (List Bool))
+      (MultiSyncSigRealQ 2) (SyncSigRealR 2) := fun _ _ => do
+  let k0 : MultiBCSid 2 := ⟨0, 0⟩
+  let k1 : MultiBCSid 2 := ⟨0, 1⟩
+  let _ ← queryParty 0 (k0, .sendRound 0 {⟨[true], [0]⟩})
+  let _ ← queryParty 1 (k0, .sendRound 0 ∅)
+  let _ ← queryParty 1 (k1, .sendRound 0 {⟨[false, true], [1]⟩})
+  let _ ← queryParty 0 (k1, .sendRound 0 ∅)
+  let _ ← queryAdv (.inr (.inr (.inr (k0, .advanceRound))))
+  let _ ← queryAdv (.inr (.inr (.inr (k1, .advanceRound))))
+  let r0 ← queryParty 1 (k0, .readInbox)
+  let r1 ← queryParty 0 (k1, .readInbox)
+  return decide (r0 = some (.inbox 1 {⟨[true], [0]⟩}) ∧
+    r1 = some (.inbox 1 {⟨[false, true], [1]⟩}))
+
+/-- Concrete two-session `C = ∅` execution delivering distinct payloads for distinct senders
+`⟨0, 0⟩` and `⟨0, 1⟩` without cross-talk (both real and simulated ideal worlds return
+`PMF.pure true`), plus `C = Finset.univ` exact equality and `closeTo_multiSyncSigReal_ideal` with a
+cross-session freeze witness at `C = {1}`. -/
+private theorem test_multiSyncSig_exec_and_coupling :
+    let cap : ℕ → ℕ := fun _ => 2
+    let mc : ℕ → ℕ := fun _ => 2
+    let dummy := dummyAdversary 2 (MultiSyncSigRealQ 2) (SyncSigRealR 2)
+    let k0 : MultiBCSid 2 := ⟨0, 0⟩
+    let k1 : MultiBCSid 2 := ⟨1, 0⟩
+    let keys1 := (mkBoundedKeys 2 {1}).keys
+    let fg : SyncSigForgery 2 := ⟨0, [false], pk0 ++ tagSyncSigMsg k0 [false]⟩
+    let latched : MultiSyncSigJointState 2 :=
+      { multiSyncSigJointInit {1} with latch := some ⟨k0, fg⟩ }
+    (exec (multiSyncSigProtocol tagS 2 1 cap mc) dummy ∅ twoSessEnv 0 []).eval = PMF.pure true ∧
+      (exec (fMultiSyncSigWord 2 1 cap mc).toProtocol
+        (compSim (multiSyncSigSim tagS 2 1 cap) dummy) ∅ twoSessEnv 0 []).eval = PMF.pure true ∧
+      (exec (multiSyncSigProtocol tagS 2 1 cap mc) dummy Finset.univ twoSessEnv 0 []).eval =
+        (exec (fMultiSyncSigWord 2 1 cap mc).toProtocol
+          (compSim (multiSyncSigSim tagS 2 1 cap) dummy) Finset.univ twoSessEnv 0 []).eval ∧
+      multiSyncSigFrozenStep tagS 1 2 2 {1} keys1 (.inl (0, (k1, .readInbox))) latched =
+        PMF.pure (none, latched) ∧
+      CloseTo
+        ((ProbOracleComp.runWith (multiSyncSigRealStep tagS 1 2 2 {1} keys1)
+          (twoSessEnv 0 []) (multiSyncSigJointInit {1})).map Prod.fst)
+        ((ProbOracleComp.runWith (multiSyncSigIdealStep tagS 1 2 2 {1} keys1)
+          (twoSessEnv 0 []) (multiSyncSigJointInit {1})).map Prod.fst)
+        ((ProbOracleComp.runWith (multiSyncSigFrozenStep tagS 1 2 2 {1} keys1)
+          (twoSessEnv 0 []) (multiSyncSigJointInit {1})).toOuterMeasure
+          {x | x.2.latch.isSome = true}) := by
+  intro cap mc dummy k0 k1 keys1 fg latched
+  have hreal : (exec (multiSyncSigProtocol tagS 2 1 cap mc) dummy ∅ twoSessEnv 0 []).eval =
+      PMF.pure true := by
+    rw [eval_exec_multiSyncSigReal_eq_joint]
+    have hkeys : (sampleHonestKeys tagS 2 0 ∅).eval = PMF.pure (fun _ => ⟨pk0, pk0⟩) := by
+      simp only [sampleHonestKeys, Finset.notMem_empty, ↓reduceIte, tagS, UCSyncSig.tagWordSig,
+        encUnary_apply, List.replicate_zero, map_pure, ProbComp.eval_pi_pure, pk0]
+    have hne : (⟨0, 1⟩ : MultiBCSid 2) ≠ ⟨0, 0⟩ := by decide
+    have h10 : (1 : Fin 2) ≠ 0 := by decide
+    have hall0 : ∀ i : Fin 2,
+        Function.update (Function.update (fun _ => false) (0 : Fin 2) true) 1 true i = true :=
+      fun i => by fin_cases i <;> rfl
+    have hall1 : ∀ i : Fin 2,
+        Function.update (Function.update (fun _ => false) (1 : Fin 2) true) 0 true i = true :=
+      fun i => by fin_cases i <;> rfl
+    have hs0 := tagS_signBatch_single (⟨0, 0⟩ : MultiBCSid 2) [true]
+    have hs1 := tagS_signBatch_single (⟨0, 1⟩ : MultiBCSid 2) [false, true]
+    have he0 := tagS_signBatch_empty (⟨0, 0⟩ : MultiBCSid 2)
+    have he1 := tagS_signBatch_empty (⟨0, 1⟩ : MultiBCSid 2)
+    dsimp only at hs0 hs1 he0 he1
+    have hf0 : syncSigInFits 2 (.sendRound 0 ({⟨[true], [0]⟩} : Finset (SyncSigChain 2 _))) =
+        true := by simp [syncSigInFits]
+    have hf1 : syncSigInFits 2 (.sendRound 0 ({⟨[false, true], [1]⟩} : Finset (SyncSigChain 2 _))) =
+        true := by simp [syncSigInFits]
+    have hfe : syncSigInFits 2 (.sendRound 0 (∅ : Finset (SyncSigChain 2 _))) = true := by
+      simp [syncSigInFits]
+    have hfr : syncSigInFits 2 (.readInbox : SyncSigIn 2 (List Bool)) = true := rfl
+    rw [hkeys, PMF.pure_bind]
+    simp only [twoSessEnv, queryParty, queryAdv, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, multiSyncSigRealStep,
+      multiSyncSigLiftJointStep, multiSyncSigJointInit, syncSigJointInit,
+      MultiSyncSigJointState.updateSession, syncSigRealStep, syncSigRoutedProtoStep,
+      syncSigProtocolStep, multiSyncSigNetQFits, multiSyncSigFullNetQEquiv, Equiv.coe_fn_mk,
+      routedPure_inr, SyncNetState.onInput, SyncNetState.onBackdoor, SyncNetState.registerKey,
+      Function.update_self, Function.update_of_ne hne, Function.update_of_ne hne.symm,
+      Finset.notMem_empty, not_false_eq_true, cap, mc, hf0, hf1, hfe, hfr, hs0, hs1, he0, he1,
+      hall0, hall1, map_pure, ProbComp.eval_pure, PMF.pure_map, PMF.pure_bind, decide_true,
+      ↓reduceIte, and_self, Nat.zero_lt_succ, Option.map_some, filterSyncSigOut,
+      implies_true, Function.update_of_ne h10, Function.update_of_ne h10.symm]
+    have hin0 := tagS_inbox_single (k := (⟨0, 0⟩ : MultiBCSid 2)) (msg := [true]) (by decide)
+      (Function.update (Function.update (fun _ => none) 0 (some pk0)) 1 (some pk0)) (by simp)
+      (Function.update (Function.update (fun _ => ∅) 0
+        {⟨[true], [⟨0, pk0 ++ tagSyncSigMsg (⟨0, 0⟩ : MultiBCSid 2) [true]⟩]⟩}) 1 ∅)
+      (fun p => by fin_cases p <;> simp)
+    have hin1 := tagS_inbox_single (k := (⟨0, 1⟩ : MultiBCSid 2)) (msg := [false, true]) (by decide)
+      (Function.update (Function.update (fun _ => none) 1 (some pk0)) 0 (some pk0)) (by simp)
+      (Function.update (Function.update (fun _ => ∅) 1
+        {⟨[false, true], [⟨1, pk0 ++ tagSyncSigMsg (⟨0, 1⟩ : MultiBCSid 2) [false, true]⟩]⟩}) 0 ∅)
+      (fun p => by fin_cases p <;> simp)
+    dsimp only at hin0 hin1
+    rw [Finset.union_empty] at hin0 hin1
+    simp [SyncNetState.prevInbox, hin0, hin1]
+  have hok : SyncSigKeysOk tagS 0 {1} keys1 := fun i hi => by
+    have hi' : i ≠ 1 := by simpa using hi
+    simpa [keys1, mkBoundedKeys, hi'] using tagS_pk0_mem
+  exact ⟨hreal,
+    (eval_exec_multiSyncSigProtocol_of_empty tagS 1 cap mc dummy twoSessEnv 0 []).symm.trans hreal,
+    eval_exec_multiSyncSigProtocol_of_univ tagS 1 cap mc dummy twoSessEnv 0 [],
+    by simp [multiSyncSigFrozenStep, latched, multiSyncSigExecDefault],
+    closeTo_multiSyncSigReal_ideal hok (twoSessEnv 0 [])⟩
+
+/-- Direct module-mode coverage of the exported key-bound, wire-length, step-unfolding, ideal-joint,
+and promoted single-session `SyncSig` interfaces (with no privileged imports). -/
+private theorem test_multiSyncSig_step_and_key_api :
+    let cap : ℕ → ℕ := fun _ => 2
+    let mc : ℕ → ℕ := fun _ => 2
+    let C : Finset (Fin 2) := {1}
+    let k0 : MultiBCSid 2 := ⟨0, 0⟩
+    let bk := mkBoundedKeys 2 C
+    let st : MultiSyncSigProtoState tagS 2 0 := (bk, MultiSyncNetState.init 2 C)
+    let nq : MultiSyncSigFullNetQ 2 := .inl (k0, .publishKey 0)
+    let q : (Fin 2 × MultiSyncSigIn 2) ⊕ MultiSyncSigRealQ 2 := .inr (.inr nq)
+    let sq : (Fin 2 × SyncSigIn 2 (List Bool)) ⊕ SyncSigRealQ 2 := .inl (0, .readInbox)
+    let sS : MultiSyncSigSimState tagS 2 0 := { keys := bk }
+    let l : MultiSyncSigLatch 2 := ⟨k0, ⟨0, [], []⟩⟩
+    (∃ c d, ∀ κ, syncSigKeyBound tagS κ = c * (κ + 1) ^ d) ∧
+      ComputableInPolyTime (syncSigKeyBound tagS) encUnary encUnary ∧
+      (∀ keys ∈ (sampleHonestKeys tagS 2 0 C).eval.support, SyncSigKeysBounded tagS 0 keys) ∧
+      SyncSigBoundedKeys.keys <$> sampleHonestKeysBounded tagS 2 0 C =
+        sampleHonestKeys tagS 2 0 C ∧
+      (multiSyncSigFullNetQEquiv 2 nq).1.sid < 2 ∧
+      2 * (encMultiBCSid 2 (multiSyncSigFullNetQEquiv 2 nq).1).length +
+        ((syncSigFullNetPort 2).query (multiSyncSigFullNetQEquiv 2 nq).2).length + 1 ≤
+        ((multiSyncSigFullNetPort 2).query nq).length ∧
+      (multiSyncSigProtocol tagS 2 1 cap mc 0 C).init =
+        (fun b => ((b, MultiSyncNetState.init 2 C) : MultiSyncSigProtoState tagS 2 0)) <$>
+          sampleHonestKeysBounded tagS 2 0 C ∧
+      ((multiSyncSigProtocol tagS 2 1 cap mc 0 C).handle (.inr nq)).run st =
+        ProbOracleComp.sample (multiSyncSigProtocolStep tagS 1 2 C (.inr nq) st) ∧
+      Machine.closeEval
+          (((corruptRouter C (multiSyncSigProtocol tagS 2 1 cap mc 0 C)).handle q).run st) =
+        (multiSyncSigRoutedProtoStep tagS 1 2 C bk.keys q st.2).eval.map
+          (fun r => (r.1, (bk, r.2))) ∧
+      (exec (fMultiSyncSigWord 2 1 cap mc).toProtocol
+          (multiSyncSigSim tagS 2 1 cap) C twoSessEnv 0 []).eval =
+        (sampleHonestKeys tagS 2 0 C).eval.bind (fun keys =>
+          (ProbOracleComp.runWith (multiSyncSigIdealStep tagS 1 2 2 C keys)
+            (twoSessEnv 0 []) (multiSyncSigJointInit C)).map Prod.fst) ∧
+      sS.getSession C k0 = { corrupt := C } ∧
+      multiSyncSigLiftIdealQ k0 (.inr .advanceRound) = .inr (k0, .advanceRound) ∧
+      l.session = k0 ∧
+      syncSigRealStep tagS 0 1 C bk.keys sq (syncSigJointInit C) =
+        syncSigIdealStep tagS 0 1 C bk.keys sq (syncSigJointInit C) ∧
+      (∀ a s', (a, s') ∈ (syncSigRealStep tagS 0 1 C bk.keys sq (syncSigJointInit C)).support →
+        ¬ s'.latch.isSome = true → SyncSigJointGood tagS 0 C bk.keys s') ∧
+      (Machine.closeEval ((execMachine (fSyncSigWord 2 0 1).toProtocol
+          (syncSigSim tagS 2 0 1) 0 C).runFrom (pure true)
+          (⟨bk.keys, { corrupt := C }⟩, { corrupt := C }))).map Prod.fst =
+        (ProbOracleComp.runWith
+          (fun u t => (syncSigEagerStep tagS 0 1 C bk.keys u t.1 t.2).eval)
+          (pure true) ({ corrupt := C }, { corrupt := C })).map Prod.fst := by
+  intro cap mc C k0 bk st nq q sq sS l
+  have hok : SyncSigKeysOk tagS 0 C bk.keys := fun i hi => by
+    have hi' : i ≠ 1 := by simpa [C] using hi
+    simpa [bk, mkBoundedKeys, C, hi'] using tagS_pk0_mem
+  have hg : SyncSigJointGood tagS 0 C bk.keys (syncSigJointInit C) :=
+    SyncSigJointGood.init tagS 0 C bk.keys
+  have _ := isOraclePPTOn_syncSigProtocolStep_party (m := 1) tagS 0 1
+  have _ := isOraclePPTOn_syncSigProtocolStep_net (m := 1) tagS 0 1
+  have _ := isOraclePPTOn_syncSigSim_handle (m := 1) tagS 0 1
+  exact ⟨exists_syncSigKeyBound_eq tagS, computable_syncSigKeyBound tagS,
+    fun _ hk => syncSigKeysBounded_of_mem_support hk,
+    keys_map_sampleHonestKeysBounded tagS 2 0 C,
+    multiSyncSigNetQFits_sid_lt (C := C) (by simp [multiSyncSigNetQFits, nq, k0, C]),
+    length_multiSyncSigFullNetQEquiv_le nq,
+    multiSyncSigProtocol_init_eq tagS 1 cap mc 0 C,
+    multiSyncSigProtocol_handle_eq tagS 1 cap mc C (.inr nq) st,
+    closeEval_corruptRouter_multiSyncSigProtocol tagS 1 cap mc C q st,
+    eval_exec_multiSyncSigIdeal_eq_joint tagS 1 cap mc 0 C twoSessEnv [],
+    rfl, rfl, rfl, syncSigRealStep_eq_syncSigIdealStep hg sq,
+    fun a s' hm hl' => syncSigRealStep_preserves_good hok sq _ hg
+      (by simp [syncSigJointInit]) a s' hm hl',
+    eval_runFrom_fSyncSigWord_syncSigSim tagS 0 1 0 C bk.keys (pure true)⟩
+
+end CslibFrontierTests.Crypto.UCMultiSyncSig

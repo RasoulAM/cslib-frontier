@@ -40,6 +40,8 @@ Consumed by `CslibFrontier/Crypto/Protocols/UC/Constructions/SyncSig/Realize.lea
   `Cslib.Crypto.Protocols.UC.syncSigNextIdeal`,
   `Cslib.Crypto.Protocols.UC.syncSigRoutedProtoStep`: joint real/ideal state and transition
   components.
+* `Cslib.Crypto.Protocols.UC.SyncSigJointGood`: unlatched coupling invariant relating the real
+  `fSyncNet` state, honest signing ledger, and ideal `fSyncSigWord` state.
 * `Cslib.Crypto.Protocols.UC.syncSigRealStep`,
   `Cslib.Crypto.Protocols.UC.syncSigIdealStep`,
   `Cslib.Crypto.Protocols.UC.syncSigFrozenStep`: noncomputable `PMF`-valued real, eager-ideal, and
@@ -51,6 +53,10 @@ Consumed by `CslibFrontier/Crypto/Protocols/UC/Constructions/SyncSig/Realize.lea
   `sampleHonestKeys` satisfy `SyncSigKeysOk`.
 * `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_syncSigProtocol`: step-level presentation of
   `corruptRouter C (syncSigProtocol ...)` in terms of `syncSigRoutedProtoStep`.
+* `Cslib.Crypto.Protocols.UC.SyncSigJointGood.init`,
+  `Cslib.Crypto.Protocols.UC.syncSigRealStep_eq_syncSigIdealStep`,
+  `Cslib.Crypto.Protocols.UC.syncSigRealStep_preserves_good`: initial invariant, single-step
+  real/ideal agreement, and unlatched invariant preservation (reused by multi-session coupling).
 * `Cslib.Crypto.Protocols.UC.closeTo_syncSigReal_ideal`: identical-until-bad statistical distance
   bound between `syncSigRealStep` and `syncSigIdealStep` controlled by `syncSigFrozenStep`.
 * `Cslib.Crypto.Protocols.UC.eval_exec_syncSigReal_eq_joint`,
@@ -244,25 +250,51 @@ theorem closeEval_corruptRouter_syncSigProtocol {n : ℕ} (S : WordSignatureSche
   if s.latch.isSome then PMF.pure (syncSigExecDefault q, s)
   else syncSigRealStep S sender rounds C keys q s
 
-private structure Good {n : ℕ} (S : WordSignatureScheme) (sender : Fin n) (C : Finset (Fin n))
+/-- Unlatched coupling invariant relating the real `fSyncNet` state, honest signing ledger, and
+ideal `fSyncSigWord` state of a `SyncSigJointState n` under fixed honest keys `keys`. -/
+structure SyncSigJointGood {n : ℕ} (S : WordSignatureScheme) (sender : Fin n) (C : Finset (Fin n))
     (keys : Fin n → SyncSigKeyPair) (s : SyncSigJointState n) : Prop where
+  /-- The real network state records static corruption set `C`. -/
   netCorrupt : s.net.corrupt = C
+  /-- The ideal state records static corruption set `C`. -/
   idealCorrupt : s.ideal.corrupt = C
+  /-- Real and ideal round counters agree. -/
   roundEq : s.net.currentRound = s.ideal.currentRound
+  /-- Real and ideal readiness flags agree. -/
   readyEq : s.net.ready = s.ideal.ready
+  /-- The tracked signing ledger matches the ideal signing ledger. -/
   signedEq : s.signed = s.ideal.signed
+  /-- Corrupted parties are never marked ready in `s.net`. -/
   corruptNotReady : ∀ i ∈ C, s.net.ready i = false
+  /-- Every honest party's directory slot is either empty or holds `(keys i).pk`. -/
   honestPk : ∀ i, i ∉ C → s.net.pks i = none ∨ s.net.pks i = some (keys i).pk
+  /-- Every honest party's key is registered once it is ready or after round `0`. -/
   honestPkSet : ∀ i, i ∉ C → (0 < s.net.currentRound ∨ s.net.ready i = true) →
     s.net.pks i = some (keys i).pk
+  /-- Every honest party's signed outbox strips to the ideal outbox and verifies in the current
+  round. -/
   honestOutbox : ∀ i, i ∉ C →
     (s.net.outbox i).image SyncSignedChain.toChain = s.ideal.outbox i ∧
       ∀ sc ∈ s.net.outbox i, sc.verify S sender s.net.pks s.net.currentRound = true
+  /-- Pending ideal injections stay empty between `advanceRound` activations. -/
   idealInjEmpty : s.ideal.injected = fun _ => ∅
+  /-- When no party is corrupted, no raw network packets are injected. -/
   emptyNoInj : C = ∅ → ∀ j, s.net.injected j = ∅
+  /-- After round `0`, every party's verified previous-round inbox strips to the ideal inbox. -/
   prevEq : 0 < s.net.currentRound → ∀ j,
     (verifiedInbox S sender s.net.pks s.net.currentRound (s.net.prevInbox j)).image
       SyncSignedChain.toChain = s.ideal.prevInbox j
+
+/-- `syncSigJointInit C` satisfies `SyncSigJointGood` for every key tuple `keys`. -/
+theorem SyncSigJointGood.init {n : ℕ} (S : WordSignatureScheme) (sender : Fin n)
+    (C : Finset (Fin n)) (keys : Fin n → SyncSigKeyPair) :
+    SyncSigJointGood S sender C keys (syncSigJointInit C) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ => Or.inl rfl,
+    fun _ _ h => by simp [syncSigJointInit] at h, fun _ _ => ⟨by simp [syncSigJointInit],
+      fun _ h => by simp [syncSigJointInit] at h⟩, rfl, fun _ _ => rfl,
+    fun h => by simp [syncSigJointInit] at h⟩
+
+private abbrev Good {n : ℕ} := @SyncSigJointGood n
 
 section UntilBad
 
@@ -336,7 +368,10 @@ private theorem syncSigRealStep_eq_ideal_party (hg : Good S sender C keys s) (i 
     · simp [hr, ← hg.roundEq, hg.prevEq (Nat.pos_of_ne_zero hr) i]
   | sendRound r chains => exact syncSigRealStep_eq_ideal_send hg hi r chains
 
-private theorem syncSigRealStep_eq_syncSigIdealStep (hg : Good S sender C keys s) (q : ExecQ n) :
+/-- On every state satisfying `SyncSigJointGood`, one activation of `syncSigRealStep` agrees
+identically with `syncSigIdealStep`. -/
+theorem syncSigRealStep_eq_syncSigIdealStep (hg : SyncSigJointGood S sender C keys s)
+    (q : (Fin n × SyncSigIn n (List Bool)) ⊕ SyncSigRealQ n) :
     syncSigRealStep S sender rounds C keys q s = syncSigIdealStep S sender rounds C keys q s := by
   rcases q with ⟨i, x⟩ | _ | ⟨⟨i⟩⟩ | ⟨i, x⟩ | bq
   · exact syncSigRealStep_eq_ideal_party hg i x
@@ -589,11 +624,15 @@ private theorem good_party_step (hk : SyncSigKeysOk S κ C keys) {net signed ide
       supp_pure_snd hr (b := some .ack) (y := net)
         (by simp [syncSigRoutedProtoStep, syncSigProtocolStep, hi, hc])] using hg
 
-private theorem syncSigRealStep_preserves_good (hk : SyncSigKeysOk S κ C keys) (q : ExecQ n)
-    (s : SyncSigJointState n) (hg : Good S sender C keys s) (hl : ¬ s.latch.isSome = true)
+/-- Under `SyncSigKeysOk`, every activation of `syncSigRealStep` that starts and ends unlatched
+preserves `SyncSigJointGood`. -/
+theorem syncSigRealStep_preserves_good (hk : SyncSigKeysOk S κ C keys)
+    (q : (Fin n × SyncSigIn n (List Bool)) ⊕ SyncSigRealQ n)
+    (s : SyncSigJointState n) (hg : SyncSigJointGood S sender C keys s)
+    (hl : ¬ s.latch.isSome = true)
     (a : SyncSigExecSpec n q) (s' : SyncSigJointState n)
     (hm : (a, s') ∈ (syncSigRealStep S sender rounds C keys q s).support)
-    (hl' : ¬ s'.latch.isSome = true) : Good S sender C keys s' := by
+    (hl' : ¬ s'.latch.isSome = true) : SyncSigJointGood S sender C keys s' := by
   obtain ⟨net, signed, ideal, latch⟩ := s
   obtain rfl : latch = none := Option.not_isSome_iff_eq_none.mp hl
   obtain ⟨⟨r, net'⟩, hr, heq⟩ := (PMF.mem_support_map_iff _ _ _).mp hm
@@ -640,11 +679,8 @@ theorem closeTo_syncSigReal_ideal {n rounds κ : ℕ} {S : WordSignatureScheme} 
         (syncSigJointInit C)).map Prod.fst)
       ((ProbOracleComp.runWith (syncSigFrozenStep S sender rounds C keys) P
         (syncSigJointInit C)).toOuterMeasure {x | x.2.latch.isSome = true}) := by
-  have hi₀ : Good S sender C keys (syncSigJointInit C) :=
-    ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ => Or.inl rfl,
-      fun _ _ h => by simp [syncSigJointInit] at h, fun _ _ => ⟨by simp [syncSigJointInit],
-        fun _ h => by simp [syncSigJointInit] at h⟩, rfl, fun _ _ => rfl,
-      fun h => by simp [syncSigJointInit] at h⟩
+  have hi₀ : SyncSigJointGood S sender C keys (syncSigJointInit C) :=
+    SyncSigJointGood.init S sender C keys
   have habs : ∀ q s, s.latch.isSome = true →
       ∀ x ∈ (syncSigRealStep S sender rounds C keys q s).support, x.2.latch.isSome = true :=
     fun _ _ hs _ hx => by

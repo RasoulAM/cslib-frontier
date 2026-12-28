@@ -37,8 +37,9 @@ step `syncSigEagerStep` directly over `sampleHonestKeys`. Also collects the shar
   `SyncNetState.registerKey`.
 * `Cslib.Crypto.Protocols.UC.mem_syncSigApplyInjections_injected`,
   `Cslib.Crypto.Protocols.UC.syncSigIdealAdvance_eq`: batch-injection and round-advance lemmas.
-* `Cslib.Crypto.Protocols.UC.eval_exec_fSyncSigWord_syncSigSim`: exact lazy-to-eager equivalence
-  for `fSyncSigWord` with `syncSigSim`.
+* `Cslib.Crypto.Protocols.UC.eval_runFrom_fSyncSigWord_syncSigSim`,
+  `Cslib.Crypto.Protocols.UC.eval_exec_fSyncSigWord_syncSigSim`: exact fixed-key and full
+  lazy-to-eager equivalence for `fSyncSigWord` with `syncSigSim`.
 
 ## References
 
@@ -78,7 +79,6 @@ private abbrev InjList (n : ℕ) := List (Fin n × SyncSigChain n (List Bool))
 private abbrev NetSt (n : ℕ) := SyncNetState n (SyncSignedChain n)
 private abbrev ChainSet (n : ℕ) := Finset (SyncSigChain n (List Bool))
 private abbrev SChainSet (n : ℕ) := Finset (SyncSignedChain n)
-private abbrev KeyMap (n : ℕ) := Fin n → SyncSigKeyPair
 private abbrev SimPair (n : ℕ) := SyncSigSimState n × SyncSigWordState n
 private abbrev ExecQ (n : ℕ) := (Fin n × SyncSigIn n (List Bool)) ⊕ SyncSigRealQ n
 
@@ -909,37 +909,58 @@ private theorem simKernel_step (q : ExecQ n) (s : SimPair n) (h : SimInv rounds 
   · exact simKernel_step_netParty S sender C h i x
   · exact simKernel_step_back S sender C h bq
 
-private theorem eval_exec_fSyncSigWord_eagerMachine {n : ℕ} (S : WordSignatureScheme)
-    (sender : Fin n) (rounds κ : ℕ) (C : Finset (Fin n))
-    (Z : Environment n (SyncSigIn n (List Bool)) (SyncSigOut n (List Bool))
-      (SyncSigRealQ n) (SyncSigRealR n)) (z : List Bool) :
-    (exec (fSyncSigWord n sender rounds).toProtocol (syncSigSim S n sender rounds) C Z κ z).eval =
-      ((eagerMachine S sender rounds κ C).run (Z κ z)).eval := by
-  refine (Machine.eval_run_eq_of_kernel (eagerMachine S sender rounds κ C)
-    (IdealM n S sender rounds κ C) (SimInv rounds C) (simKernel S sender C)
-    (fun q s hs => (simKernel_step S sender C q s hs).1)
-    (fun q s hs => (simKernel_step S sender C q s hs).2) ?_ ?_ (Z κ z)).symm
-  · have hpk0 : ∀ a : KeyMap n,
-        syncSigPksView C a 0 (fun _ => none) (fun _ => false) = fun _ => none := fun _ =>
-      funext fun _ => by simp [syncSigPksView]
-    simp only [eagerMachine, IdealM, execMachine, Machine.comp, liftAdversary, Machine.liftRight,
-      corruptRouter, IdealFunctionality.toProtocol, fSyncSigWord, syncSigSim, pure_bind,
-      ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_map, PMF.bind_bind,
-      PMF.pure_bind, Function.comp_def, simKernel, sampleMissingOutboxes, Bool.false_eq_true,
-      false_and, and_false, ↓reduceIte, ProbComp.eval_pi_pure, PMF.pure_map, mkEager, hpk0]
-    exact (PMF.bind_pure_comp _ _).symm
-  · intro s hs
-    have hinit : ((IdealM n S sender rounds κ C).init.eval : PMF (SimPair n)) =
-        (sampleHonestKeys S n κ C).eval.map (fun k => (⟨k, { corrupt := C }⟩, { corrupt := C })) :=
-      by simp [IdealM, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
-        IdealFunctionality.toProtocol, fSyncSigWord, syncSigSim]
-    obtain ⟨_, -, hseq⟩ := (PMF.mem_support_map_iff _ _ _).mp
-      (Eq.mp (congrArg (fun ν : PMF (SimPair n) => s ∈ ν.support) hinit) hs)
-    exact Eq.mp (congrArg (SimInv rounds C) hseq) ⟨rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩,
-      fun _ hb => Bool.noConfusion hb, fun _ _ => rfl, fun _ _ => Or.inl rfl,
-      fun _ _ hc => by simp at hc, fun _ _ => rfl⟩
-
 end LazyToEager
+
+/-- Fixed-key lazy-to-eager simulation equivalence: for every key tuple `keys` and program `P`,
+running `fSyncSigWord` with `syncSigSim` from initial state
+`(⟨keys, { corrupt := C }⟩, { corrupt := C })` matches running `syncSigEagerStep` directly from
+`({ corrupt := C }, { corrupt := C })`. -/
+theorem eval_runFrom_fSyncSigWord_syncSigSim {n : ℕ} {α : Type} (S : WordSignatureScheme)
+    (sender : Fin n) (rounds κ : ℕ) (C : Finset (Fin n)) (keys : Fin n → SyncSigKeyPair)
+    (P : ProbOracleComp (SyncSigExecSpec n) α) :
+    (Machine.closeEval
+      ((execMachine (fSyncSigWord n sender rounds).toProtocol
+        (syncSigSim S n sender rounds) κ C).runFrom P
+        (⟨keys, { corrupt := C }⟩, { corrupt := C }))).map Prod.fst =
+      (ProbOracleComp.runWith
+        (fun q t => (syncSigEagerStep S sender rounds C keys q t.1 t.2).eval)
+        P ({ corrupt := C }, { corrupt := C })).map Prod.fst := by
+  let s₀ : SimPair n := (⟨keys, { corrupt := C }⟩, { corrupt := C })
+  have hs₀ : SimInv rounds C s₀ :=
+    ⟨rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ hb => Bool.noConfusion hb, fun _ _ => rfl,
+      fun _ _ => Or.inl rfl, fun _ _ hc => by simp [s₀] at hc, fun _ _ => rfl⟩
+  have hpk0 : syncSigPksView C keys 0 (fun _ => none) (fun _ => false) = fun _ => none :=
+    funext fun _ => by simp [syncSigPksView]
+  have hk0 : simKernel S sender C s₀ =
+      PMF.pure ⟨keys, { corrupt := C }, { corrupt := C }⟩ := by
+    simp only [simKernel, s₀, sampleMissingOutboxes, Bool.false_eq_true, false_and, and_false,
+      ↓reduceIte, ProbComp.eval_pi_pure, PMF.pure_map, mkEager, hpk0]
+  have hker := congrArg (PMF.map Prod.fst)
+    (Machine.closeEval_runFrom_kernel (eagerMachine S sender rounds κ C)
+      (IdealM n S sender rounds κ C) (SimInv rounds C) (simKernel S sender C)
+      (fun q s hs => (simKernel_step S sender C q s hs).1)
+      (fun q s hs => (simKernel_step S sender C q s hs).2) P s₀ hs₀)
+  have hL := congrArg (PMF.map Prod.fst)
+    ((congrArg (fun μ : PMF (EagerState n) => μ.bind fun s₁ =>
+      Machine.closeEval ((eagerMachine S sender rounds κ C).runFrom P s₁)) hk0).trans
+      (PMF.pure_bind _ _))
+  have hR : ((Machine.closeEval ((IdealM n S sender rounds κ C).runFrom P s₀)).bind
+      fun y => (simKernel S sender C y.2).map fun s₁ => (y.1, s₁)).map Prod.fst =
+      (Machine.closeEval ((IdealM n S sender rounds κ C).runFrom P s₀)).map Prod.fst :=
+    (PMF.map_bind _ _ _).trans (congrArg (PMF.bind _) (funext fun y =>
+      (PMF.map_comp _ _ _).trans (PMF.bind_const _ (PMF.pure y.1))))
+  have hmap := ProbOracleComp.runWith_map_state
+    (fun q (t : NetSt n × WordSt n) => (syncSigEagerStep S sender rounds C keys q t.1 t.2).eval)
+    (fun q (t : EagerState n) =>
+      Machine.closeEval (((eagerMachine S sender rounds κ C).handle q).run t))
+    (fun t => (⟨keys, t.1, t.2⟩ : EagerState n))
+    (fun _ _ => by
+      simp only [eagerMachine, StateT.run, Machine.closeEval_sample, ProbComp.eval_map])
+    P ({ corrupt := C }, { corrupt := C })
+  exact (hL.symm.trans (hker.trans hR)).symm.trans <|
+    (congrArg (PMF.map Prod.fst) ((Machine.closeEval_runFrom _ _ _).trans hmap.symm)).trans
+      (PMF.map_comp _ _ _)
+
 /-- Exact lazy-to-eager simulation equivalence: ideal execution of `fSyncSigWord` with `syncSigSim`
 matches running `syncSigEagerStep` directly over `sampleHonestKeys` from initial state
 `({ corrupt := C }, { corrupt := C })`. -/
@@ -952,19 +973,17 @@ theorem eval_exec_fSyncSigWord_syncSigSim {n : ℕ} (S : WordSignatureScheme) (s
         (ProbOracleComp.runWith
           (fun q t => (syncSigEagerStep S sender rounds C keys q t.1 t.2).eval)
           (Z κ z) (({ corrupt := C }, { corrupt := C }))).map Prod.fst := by
-  rw [eval_exec_fSyncSigWord_eagerMachine, Machine.eval_run_eq_bind_closeEval]
-  simp only [eagerMachine, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
-  refine congrArg (PMF.bind _) (funext fun keys => ?_)
-  have hmap := ProbOracleComp.runWith_map_state
-    (fun q (t : NetSt n × WordSt n) => (syncSigEagerStep S sender rounds C keys q t.1 t.2).eval)
-    (fun q (t : EagerState n) =>
-      Machine.closeEval (((eagerMachine S sender rounds κ C).handle q).run t))
-    (fun t => (⟨keys, t.1, t.2⟩ : EagerState n))
-    (fun _ _ => by
-      simp only [eagerMachine, StateT.run, Machine.closeEval_sample, ProbComp.eval_map])
-    (Z κ z) ({ corrupt := C }, { corrupt := C })
-  exact (congrArg (PMF.map Prod.fst) ((Machine.closeEval_runFrom _ _ _).trans hmap.symm)).trans
-    (PMF.map_comp _ _ _)
+  change ((IdealM n S sender rounds κ C).run (Z κ z)).eval = _
+  rw [Machine.eval_run_eq_bind_closeEval]
+  have hinit : ((IdealM n S sender rounds κ C).init.eval : PMF (SimPair n)) =
+      (sampleHonestKeys S n κ C).eval.map (fun k => (⟨k, { corrupt := C }⟩, { corrupt := C })) := by
+    simp [IdealM, execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+      IdealFunctionality.toProtocol, fSyncSigWord, syncSigSim]
+  refine (congrArg (fun μ : PMF (SimPair n) => μ.bind fun s =>
+    (Machine.closeEval ((IdealM n S sender rounds κ C).runFrom (Z κ z) s)).map Prod.fst)
+    hinit).trans ((PMF.bind_map _ _ _).trans ?_)
+  exact congrArg (PMF.bind _) (funext fun keys =>
+    eval_runFrom_fSyncSigWord_syncSigSim S sender rounds κ C keys (Z κ z))
 
 end Cslib.Crypto.Protocols.UC
 
