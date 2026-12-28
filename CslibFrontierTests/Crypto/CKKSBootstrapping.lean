@@ -7,7 +7,7 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Computational.RLWE.CKKS
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.BootstrapFFTNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SparseBootstrap
 import Mathlib.Analysis.Real.Pi.Bounds
 
@@ -35,6 +35,10 @@ without `import all`:
    K_dense = 2`, `q₀ = 2 ^ 80`, `k = 1` saved double-angle level, `r_sp = 17 < 18`, `L_top = 21 <
    22`, decryption error `< 1 / 3` below `‖z j‖ = 1 / 2`) exercising
    `sparseBootstrap_level_saving` and `decrypt_ckksSparseBootstrap_error_le`.
+5. Concrete positive and `m = 1` boundary regression witnesses for `slotToCoeffFFT`,
+   `coeffToSlotHalfFFT`, `slotToCoeffFFTErrorGame`, and `coeffToSlotHalfFFTErrorGame`, verifying
+   the exact `±negacyclicMonomial (2 ^ m / 2)` (`±negacyclicX` at `m = 1`) shifts for both halves
+   and the `m = 2` multi-stage shared-diagonal FFT bounds.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKSBootstrapping
@@ -412,5 +416,372 @@ example :
     (by linarith [hnf.2, div_lt_div_of_pos_right hE (by positivity : 0 < (2 : ℝ) ^ 140 * 2 ^ 67)])⟩
 
 end SparseBootstrapWitnesses
+
+section BootstrapFFTRegressionWitnesses
+
+open Cslib Cslib.Negacyclic Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKS
+
+/-- Boundary `m = 1` (`d = 2, q = 257`) regression witness for `slotToCoeffFFT`: the upper-half
+branch multiplies by `negacyclicX`, combining `v16 = 16` and `v16 = 16` into phase
+`castPoly (ofCoeffs ![16, 16])` (with `X`-coefficient `16 ≠ 0`, strictly distinct from
+`castPoly (ofCoeffs ![32, 0])`), and satisfies `slotToCoeffFFT_phase_and_error_le`. -/
+example (b : ℕ) (rotPow : Fin (2 ^ 1 / 2) → KeySwitchKey 2 257 9)
+    (diagPt : Fin (1 - 1) → Fin (2 ^ 1 / 2) → Negacyclic ℤ 2) :
+    let s : Negacyclic (ZMod 257) 2 := 0
+    let v16 : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![16, 0]
+    let ct16 : Ciphertext 2 257 := ⟨0, castPoly v16⟩
+    let ctOut := slotToCoeffFFT (m := 1) b rotPow diagPt ct16 ct16
+    ctOut.phase s = castPoly (Negacyclic.ofCoeffs ![16, 16]) ∧
+    (ctOut.phase s).coeffs ⟨1, by decide⟩ = 16 ∧
+    ctOut.phase s ≠ castPoly (Negacyclic.ofCoeffs ![32, 0]) ∧
+    (∃ v_out : Negacyclic ℤ 2,
+      ctOut.phase s = castPoly v_out ∧
+      ∀ j : Fin (2 ^ 1 / 2),
+        ‖embedInt (pow_ne_zero 1 two_ne_zero) v_out j -
+            (16 : ℂ) * ((slotToCoeffMat 1 false).mulVec (fun _ => 1) +
+              (slotToCoeffMat 1 true).mulVec (fun _ => 1)) j‖ ≤ 0) := by
+  intro s v16 ct16 ctOut
+  have hph : ctOut.phase s = castPoly (Negacyclic.ofCoeffs ![16, 16]) := by
+    have hu : fftStageEval b rotPow (List.finRange (1 - 1)).reverse diagPt ct16 = ct16 := rfl
+    change (slotToCoeffFFT (m := 1) b rotPow diagPt ct16 ct16).phase s = _
+    unfold slotToCoeffFFT
+    dsimp only
+    rw [hu, materializeCiphertext_eq, Ciphertext.phase_add, Ciphertext.phase_mulConst]
+    ext i
+    fin_cases i <;> decide
+  have hne : ctOut.phase s ≠ castPoly (Negacyclic.ofCoeffs ![32, 0]) := by
+    rw [hph]
+    intro heq
+    have h1 := congrArg (fun p : Negacyclic (ZMod 257) 2 => p.coeffs ⟨1, by decide⟩) heq
+    exact absurd h1 (by decide)
+  have hv16_eq : v16 = (16 : Negacyclic ℤ 2) := by
+    ext i
+    fin_cases i <;> decide
+  have hbd := slotToCoeffFFT_phase_and_error_le (m := 1) (q := 257) ⟨b, 9, 0⟩ s rotPow
+    (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) (fun st => st.elim0) diagPt
+    (Δ_in := 16) (Δ_d := 1) (B_lo := 1) (B_hi := 1) (E_lo := 0) (E_hi := 0) (ε_diag := 0)
+    (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+    (fun st => st.elim0) ct16 ct16 v16 v16 (fun _ => 1) (fun _ => 1)
+    (by simp [ct16, s, Ciphertext.phase]) (by simp [ct16, s, Ciphertext.phase])
+    (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
+    (fun j => by
+      rw [hv16_eq]
+      simp [map_ofNat])
+    (fun j => by
+      rw [hv16_eq]
+      simp [map_ofNat])
+  refine ⟨hph, ?_, hne, ?_⟩
+  · rw [hph]
+    decide
+  · simpa [ctOut, fftStageErr] using hbd
+
+private theorem m1_zeroConj_phase (p : Negacyclic ℤ 2) :
+    (conjugate (pow_ne_zero 1 two_ne_zero) 1 9 (⟨fun _ => ⟨0, 0⟩⟩ : KeySwitchKey 2 257 9)
+        ⟨0, castPoly p⟩).phase 0 =
+      castPoly (galoisAutomorph 3 (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero)) p) := by
+  obtain ⟨hks_ph, _⟩ := phase_automorphKeySwitch_noise_le 1 9 0 (by decide) 3
+    (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero)) (0 : Negacyclic (ZMod 257) 2)
+    ⟨fun _ => ⟨0, 0⟩⟩ (fun _ => 0) (fun _ => by simp [Ciphertext.phase]) (fun _ _ => by simp)
+    ⟨0, castPoly p⟩
+  have hph0 : (⟨0, castPoly p⟩ : Ciphertext 2 257).phase 0 = castPoly p := by
+    simp [Ciphertext.phase]
+  change (automorphKeySwitch 1 9 3 _ ⟨fun _ => ⟨0, 0⟩⟩ ⟨0, castPoly p⟩).phase 0 = _
+  rw [hks_ph, hph0, ← mapPoly_galoisAutomorph (Int.castRingHom (ZMod 257)), ← castPoly]
+  simp
+
+/-- Boundary `m = 1` (`d = 2, q = 257`) lower-half regression witness for `coeffToSlotHalfFFT`:
+under a valid zero-noise conjugation key for `s = 0`, `hi = false` recovers `2 * c₀` for every
+`c₀, c₁ : ℤ`. -/
+example (rotPow : Fin (2 ^ 1 / 2) → KeySwitchKey 2 257 9)
+    (diagPt : Fin (1 - 1) → Fin (2 ^ 1 / 2) → Negacyclic ℤ 2) :
+    let ks : KeySwitchSpec := ⟨1, 9, 0⟩
+    let s : Negacyclic (ZMod 257) 2 := 0
+    let ck : KeySwitchKey 2 257 9 := ⟨fun _ => ⟨0, 0⟩⟩
+    ks.ValidConjKey (pow_ne_zero 1 two_ne_zero) s ck ∧
+    ∀ c₀ c₁ : ℤ,
+      let ct : Ciphertext 2 257 := ⟨0, castPoly (Negacyclic.ofCoeffs ![c₀, c₁])⟩
+      (coeffToSlotHalfFFT (m := 1) false ks.b rotPow ck diagPt ct).phase s =
+        castPoly (Negacyclic.ofCoeffs ![2 * c₀, 0]) := by
+  intro ks s ck
+  refine ⟨⟨by decide, fun _ => 0, fun _ => by simp [ck, s, Ciphertext.phase],
+    fun _ _ => by simp⟩, fun c₀ c₁ => ?_⟩
+  let p : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![c₀, c₁]
+  let ct : Ciphertext 2 257 := ⟨0, castPoly p⟩
+  have hu : fftStageEval ks.b rotPow (List.finRange (1 - 1)) diagPt ct = ct := rfl
+  change (coeffToSlotHalfFFT (m := 1) false ks.b rotPow ck diagPt ct).phase s = _
+  unfold coeffToSlotHalfFFT
+  rw [hu]
+  dsimp only
+  rw [ite_eq_right Bool.false_ne_true, materializeCiphertext_eq, Ciphertext.phase_add,
+    m1_zeroConj_phase p, show ct.phase s = castPoly p by simp [ct, s, Ciphertext.phase], ← map_add]
+  congr 1
+  ext i
+  fin_cases i
+  · simp [p, galoisAutomorph]
+    ring
+  · simp [p, galoisAutomorph, negacyclicMonomial]
+
+/-- Boundary `m = 1` (`d = 2, q = 257`) upper-half regression witness for `coeffToSlotHalfFFT`:
+under a valid zero-noise conjugation key for `s = 0`, `hi = true` applies `-negacyclicX` before
+conjugation to recover `2 * c₁` for every `c₀, c₁ : ℤ` (outputting `castPoly ![2, 0] ≠ 0` on
+`msgX = ofCoeffs ![0, 1]`). -/
+example (rotPow : Fin (2 ^ 1 / 2) → KeySwitchKey 2 257 9)
+    (diagPt : Fin (1 - 1) → Fin (2 ^ 1 / 2) → Negacyclic ℤ 2) :
+    let ks : KeySwitchSpec := ⟨1, 9, 0⟩
+    let s : Negacyclic (ZMod 257) 2 := 0
+    let ck : KeySwitchKey 2 257 9 := ⟨fun _ => ⟨0, 0⟩⟩
+    (∀ c₀ c₁ : ℤ,
+      let ct : Ciphertext 2 257 := ⟨0, castPoly (Negacyclic.ofCoeffs ![c₀, c₁])⟩
+      (coeffToSlotHalfFFT (m := 1) true ks.b rotPow ck diagPt ct).phase s =
+        castPoly (Negacyclic.ofCoeffs ![2 * c₁, 0])) ∧
+    (coeffToSlotHalfFFT (m := 1) true ks.b rotPow ck diagPt
+        ⟨0, castPoly (Negacyclic.ofCoeffs ![0, 1])⟩).phase s ≠ 0 := by
+  intro ks s ck
+  have hall : ∀ c₀ c₁ : ℤ,
+      let ct : Ciphertext 2 257 := ⟨0, castPoly (Negacyclic.ofCoeffs ![c₀, c₁])⟩
+      (coeffToSlotHalfFFT (m := 1) true ks.b rotPow ck diagPt ct).phase s =
+        castPoly (Negacyclic.ofCoeffs ![2 * c₁, 0]) := by
+    intro c₀ c₁
+    let p : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![c₀, c₁]
+    let ct : Ciphertext 2 257 := ⟨0, castPoly p⟩
+    have hu : fftStageEval ks.b rotPow (List.finRange (1 - 1)) diagPt ct = ct := rfl
+    have hmul : (-negacyclicMonomial (2 ^ 1 / 2) : Negacyclic ℤ 2) * p =
+        Negacyclic.ofCoeffs ![c₁, -c₀] := by
+      have hp : p = c₀ • (1 : Negacyclic ℤ 2) + c₁ • negacyclicX := by
+        ext i
+        rw [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Negacyclic.coeffs_smul]
+        fin_cases i <;> simp [p, negacyclicX]
+      rw [hp, show (2 ^ 1 / 2 : ℕ) = 1 from rfl, ← negacyclicX, mul_add, mul_smul_comm,
+        mul_smul_comm, neg_mul, mul_one, neg_mul, ← sq, negacyclicX_pow_d (d := 2), neg_neg]
+      ext i
+      rw [Negacyclic.coeffs_add, Negacyclic.coeffs_smul, Negacyclic.coeffs_smul,
+        Negacyclic.coeffs_neg]
+      fin_cases i <;> simp [negacyclicX]
+    have hshift :
+        materializeCiphertext (ct.mulConst (-negacyclicMonomial (2 ^ 1 / 2))) =
+        ⟨0, castPoly (Negacyclic.ofCoeffs ![c₁, -c₀])⟩ := by
+      rw [materializeCiphertext_eq]
+      change (⟨-negacyclicMonomial (2 ^ 1 / 2) * 0,
+        -negacyclicMonomial (2 ^ 1 / 2) * castPoly p⟩ : Ciphertext 2 257) = _
+      rw [mul_zero, ← mapPoly_negacyclicMonomial (Int.castRingHom (ZMod 257)), ← castPoly,
+        ← map_neg, ← map_mul, hmul]
+    change (coeffToSlotHalfFFT (m := 1) true ks.b rotPow ck diagPt ct).phase s = _
+    unfold coeffToSlotHalfFFT
+    rw [hu]
+    dsimp only
+    rw [ite_eq_left rfl, hshift, materializeCiphertext_eq, Ciphertext.phase_add,
+      m1_zeroConj_phase, show (⟨0, castPoly (Negacyclic.ofCoeffs ![c₁, -c₀])⟩ :
+        Ciphertext 2 257).phase s = castPoly (Negacyclic.ofCoeffs ![c₁, -c₀]) by
+        simp [s, Ciphertext.phase], ← map_add]
+    congr 1
+    ext i
+    fin_cases i
+    · simp [galoisAutomorph]
+      ring
+    · simp [galoisAutomorph, negacyclicMonomial]
+  refine ⟨hall, ?_⟩
+  rw [hall 0 1]
+  intro h0
+  have hc := congrArg (fun p : Negacyclic (ZMod 257) 2 => p.coeffs ⟨0, by decide⟩) h0
+  exact absurd hc (by decide)
+
+/-- Closed `m = 1` probabilistic error-game regression witness for `slotToCoeffFFTErrorGame`:
+under noiseless keys at `q = 257`, failure probability is `0` on matching `(![1], ![1])` and `1`
+when `zHi` is dropped (`![1]` vs `![0]`). -/
+example (sLaw : PMF (Negacyclic (ZMod 257) 2))
+    (rotErrLaw : {k : Fin (2 ^ 1 / 2) // k ∈ fftActiveRotSet 1} → PMF (Negacyclic ℤ 2)) :
+    let ks : KeySwitchSpec := ⟨1, 9, 0⟩
+    let v16 : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![16, 0]
+    (slotToCoeffFFTErrorGame (m := 1) (q := 257) ks sLaw rotErrLaw Fin.elim0
+      (PMF.pure v16) (PMF.pure v16) 16 ![1] ![1] (1 / 2)).succProbability = 0 ∧
+    (slotToCoeffFFTErrorGame (m := 1) (q := 257) ks sLaw rotErrLaw Fin.elim0
+      (PMF.pure v16) (PMF.pure v16) 16 ![1] ![0] (1 / 2)).succProbability = 1 := by
+  intro ks v16
+  have hv16_eq : v16 = (16 : Negacyclic ℤ 2) := by
+    ext i
+    fin_cases i <;> decide
+  have hv16 (j : Fin (2 ^ 1 / 2)) :
+      ‖embedInt (pow_ne_zero 1 two_ne_zero) v16 j - (16 : ℂ) * (![1] : Fin 1 → ℂ) j‖ ≤ 0 := by
+    fin_cases j
+    simp [hv16_eq, map_ofNat]
+  have hz1 (j : Fin (2 ^ 1 / 2)) : ‖(![1] : Fin 1 → ℂ) j‖ ≤ 1 := by
+    fin_cases j
+    simp
+  refine ⟨?_, ?_⟩
+  · have hle := succProbability_slotToCoeffFFTErrorGame_le (m := 1) (q := 257) ks
+      (fun h => absurd h (by decide)) sLaw rotErrLaw Fin.elim0 (PMF.pure v16) (PMF.pure v16)
+      (Δ_in := 16) (Δ_d := 1) (B_lo := 1) (B_hi := 1) (E_lo := 0) (E_hi := 0) (ε_diag := 0)
+      (ε_target := 1 / 2) (by norm_num) (fun h => absurd h (by decide)) (fun st => st.elim0)
+      ![1] ![1] hz1 hz1 (by norm_num [fftStageErr]) (by norm_num [fftStageErr]) (fun _ => 0) 0 0
+      (fun h => absurd h (by decide))
+      (by simpa [PMF.toOuterMeasure_pure_apply] using hv16)
+      (by simpa [PMF.toOuterMeasure_pure_apply] using hv16)
+    rw [ite_eq_right (by decide : ¬ 1 < 1)] at hle
+    exact le_antisymm (by simpa using hle) zero_le
+  · have heq := succProbability_slotToCoeffFFTErrorGame_eq_one (m := 1) (q := 257) ks
+      (fun h => absurd h (by decide)) sLaw rotErrLaw Fin.elim0 (PMF.pure v16) (PMF.pure v16)
+      (Δ_in := 16) (Δ_d := 1) (B_lo := 1) (B_hi := 1) (E_lo := 0) (E_hi := 0) (ε_diag := 0)
+      (ε_target := 1 / 2) (by norm_num) (fun h => absurd h (by decide)) (fun st => st.elim0)
+      ![1] ![1] ![1] ![0] hz1 hz1 (by norm_num [fftStageErr]) ⟨0, by decide⟩ (by
+        have hsum : ‖((slotToCoeffMat 1 false).mulVec (fun _ => (1 : ℂ)) +
+            (slotToCoeffMat 1 true).mulVec (fun _ => (1 : ℂ))) ⟨0, by decide⟩ -
+            ((slotToCoeffMat 1 false).mulVec (fun _ => (1 : ℂ)) +
+              (slotToCoeffMat 1 true).mulVec (fun _ => (0 : ℂ))) ⟨0, by decide⟩‖ = 1 := by
+          simp only [Pi.add_apply, Matrix.mulVec, dotProduct, slotToCoeffMat, Matrix.of_apply,
+            add_sub_add_left_eq_sub]
+          rw [show (Finset.univ : Finset (Fin (2 ^ 1 / 2))) = {⟨0, by decide⟩} by decide]
+          simp [norm_root]
+        dsimp only
+        rw [show (fun k : Fin (2 ^ 1 / 2) => (![1] : Fin 1 → ℂ) ⟨Cslib.Radix.bitRev 0 k.val, by
+              have := Cslib.Radix.bitRev_lt 0 k.val
+              omega⟩) = fun _ => 1 from funext fun k => Fin.cases rfl (fun i => i.elim0) k,
+          show (fun k : Fin (2 ^ 1 / 2) => (![0] : Fin 1 → ℂ) ⟨Cslib.Radix.bitRev 0 k.val, by
+              have := Cslib.Radix.bitRev_lt 0 k.val
+              omega⟩) = fun _ => 0 from funext fun k => Fin.cases rfl (fun i => i.elim0) k, hsum]
+        norm_num [fftStageErr])
+      (fun h => absurd h (by decide))
+      (fun _ hv => (Set.mem_singleton_iff.mp (PMF.support_pure v16 ▸ hv)) ▸ hv16)
+      (fun _ hv => (Set.mem_singleton_iff.mp (PMF.support_pure v16 ▸ hv)) ▸ hv16)
+    simpa using heq
+
+/-- Closed `m = 1` probabilistic error-game regression witness for `coeffToSlotHalfFFTErrorGame`:
+under noiseless keys at `q = 257`, `hi = true` fails with probability `0` on `msgX = ![0, 1]` and
+`1` against `0`. -/
+example (sLaw : PMF (Negacyclic (ZMod 257) 2))
+    (rotErrLaw : {k : Fin (2 ^ 1 / 2) // k ∈ fftActiveRotSet 1} → PMF (Negacyclic ℤ 2)) :
+    let ks : KeySwitchSpec := ⟨1, 9, 0⟩
+    let msgX : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![0, 1]
+    let vX : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![0, 16]
+    (coeffToSlotHalfFFTErrorGame (m := 1) (q := 257) true ks sLaw rotErrLaw (PMF.pure 0)
+      Fin.elim0 (PMF.pure vX) (16 * 2) msgX (1 / 2)).succProbability = 0 ∧
+    (coeffToSlotHalfFFTErrorGame (m := 1) (q := 257) true ks sLaw rotErrLaw (PMF.pure 0)
+      Fin.elim0 (PMF.pure vX) (16 * 2) 0 (1 / 2)).succProbability = 1 := by
+  intro ks msgX vX
+  have hvX_eq : vX = (16 : ℤ) • msgX := by
+    ext i
+    fin_cases i <;> decide
+  have hvX (j : Fin (2 ^ 1 / 2)) :
+      ‖embedInt (pow_ne_zero 1 two_ne_zero) vX j -
+        (16 : ℂ) * embedInt (pow_ne_zero 1 two_ne_zero) msgX j‖ ≤ 0 := by
+    rw [hvX_eq, map_zsmul, Pi.smul_apply, zsmul_eq_mul]
+    simp
+  have hhc : halfCoeffs (m := 1) true (mapPoly (Int.castRingHom ℝ) msgX) ⟨0, by decide⟩ = 1 := by
+    simp [halfCoeffs, msgX]
+  have hnwX : ∀ k : Fin (2 ^ 1 / 2), (16 * (1 : ℝ) ^ (1 - 1)) * ((2 ^ 1 : ℕ) : ℝ) *
+      ‖halfCoeffs (m := 1) true (mapPoly (Int.castRingHom ℝ) msgX) k‖ +
+      (2 * fftStageErr 1 ks.b ks.ℓ ks.noiseBound 16 1 0 0 0 (1 - 1) +
+        ((2 ^ 1 : ℕ) : ℝ) * (ks.ℓ : ℝ) * ((2 ^ 1 : ℕ) : ℝ) * ((2 ^ ks.b - 1 : ℕ) : ℝ) *
+          (ks.noiseBound : ℝ)) < ((257 : ℕ) : ℝ) / 2 := fun k => by
+    fin_cases k
+    rw [hhc, norm_one]
+    norm_num [ks, fftStageErr]
+  refine ⟨?_, ?_⟩
+  · have hle := succProbability_coeffToSlotHalfFFTErrorGame_le (m := 1) (q := 257) true ks
+      (by norm_num [ks]) sLaw rotErrLaw (PMF.pure 0) Fin.elim0 (PMF.pure vX)
+      (Δ_in := 16) (Δ_d := 1) (B_msg := 0) (E_in := 0) (ε_diag := 0) (ε_target := 1 / 2)
+      (by norm_num) (fun h => absurd h (by decide)) (fun st => st.elim0) msgX
+      (fun h => absurd h (by decide)) hnwX (by norm_num [ks, fftStageErr]) (fun _ => 0) 0 0
+      (fun h => absurd h (by decide))
+      (by simp [ks, PMF.toOuterMeasure_pure_apply])
+      (by simpa [PMF.toOuterMeasure_pure_apply] using hvX)
+    rw [ite_eq_right (by decide : ¬ 1 < 1)] at hle
+    exact le_antisymm (by simpa using hle) zero_le
+  · have heq := succProbability_coeffToSlotHalfFFTErrorGame_eq_one (m := 1) (q := 257) true ks
+      (by norm_num [ks]) sLaw rotErrLaw (PMF.pure 0) Fin.elim0 (PMF.pure vX)
+      (Δ_in := 16) (Δ_d := 1) (B_msg := 0) (E_in := 0) (ε_diag := 0) (ε_target := 1 / 2)
+      (by norm_num) (fun h => absurd h (by decide)) (fun st => st.elim0) msgX 0
+      (fun h => absurd h (by decide)) hnwX ⟨0, by decide⟩ (by
+        dsimp only
+        have hr0 : (⟨Cslib.Radix.bitRev 0 0, by decide⟩ : Fin (2 ^ 1 / 2)) = ⟨0, by decide⟩ := by
+          decide
+        have hhc0 : halfCoeffs (m := 1) true (mapPoly (Int.castRingHom ℝ) (0 : Negacyclic ℤ 2))
+            ⟨0, by decide⟩ = 0 := by
+          simp [halfCoeffs]
+        rw [hr0, hhc, hhc0, sub_zero, norm_one]
+        norm_num [ks, fftStageErr])
+      (fun h => absurd h (by decide))
+      (fun p hp i => by
+        have hp0 : p = 0 := Set.mem_singleton_iff.mp (PMF.support_pure (0 : Negacyclic ℤ 2) ▸ hp)
+        rw [hp0]
+        simp [ks])
+      (fun _ hv => (Set.mem_singleton_iff.mp (PMF.support_pure vX ▸ hv)) ▸ hvX)
+    simpa using heq
+
+/-- Positive `m = 2` (`d = 4, q = 2 ^ 50`) shared-diagonal FFT witness with nontrivial secret
+`witnessS = ![1, 0, -1, 1]` and nonzero noise `witnessE = ![1, 0, -1, 0]`, instantiating both
+`slotToCoeffFFT_phase_and_error_le` and `coeffToSlotHalfFFT_phase_and_error_le` (`hi = true`). -/
+example :
+    let ks : KeySwitchSpec := ⟨1, 50, 1⟩
+    let Δ : ℝ := 100000
+    let s : Negacyclic (ZMod (2 ^ 50)) 4 := castPoly witnessS
+    let a : Negacyclic (ZMod (2 ^ 50)) 4 := Negacyclic.ofCoeffs ![3, 5, 7, 11]
+    let rotPow : Fin 2 → KeySwitchKey 4 (2 ^ 50) 50 := fun k =>
+      kskEncrypt 1 s (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) s) (fun _ => a)
+        (fun _ => witnessE)
+    let ck : KeySwitchKey 4 (2 ^ 50) 50 :=
+      kskEncrypt 1 s (galoisAutomorph 7 (odd_two_mul_sub_one (pow_ne_zero 2 two_ne_zero)) s)
+        (fun _ => a) (fun _ => witnessE)
+    let diagF (st : Fin 1) (k : Fin 2) :=
+      encode (m := 2) (by decide) Δ fun j => fftStageMat 2 st j (j + k)
+    let diagC (st : Fin 1) (k : Fin 2) :=
+      encode (m := 2) (by decide) Δ fun j => (fftStageMat 2 st).conjTranspose j (j + k)
+    let msg : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![0, 0, 1, 0]
+    let ct := encrypt s a (encode (m := 2) (by decide) Δ (embedInt (pow_ne_zero 2 two_ne_zero) msg))
+      witnessE
+    let E_s := fftStageErr 2 ks.b ks.ℓ ks.noiseBound Δ Δ 1 6 2 1
+    (∃ v_s : Negacyclic ℤ 4,
+      (slotToCoeffFFT (m := 2) ks.b rotPow diagF ct ct).phase s = castPoly v_s ∧
+      ∀ j : Fin 2,
+        ‖embedInt (pow_ne_zero 2 two_ne_zero) v_s j - ((Δ * Δ : ℝ) : ℂ) *
+            ((slotToCoeffMat 2 false).mulVec (fun k => embedInt (pow_ne_zero 2 two_ne_zero) msg
+                ⟨Cslib.Radix.bitRev 1 k.val,
+                  lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩) +
+              (slotToCoeffMat 2 true).mulVec (fun k => embedInt (pow_ne_zero 2 two_ne_zero) msg
+                ⟨Cslib.Radix.bitRev 1 k.val,
+                  lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩)) j‖ ≤ E_s + E_s) ∧
+    (∃ v_c : Negacyclic ℤ 4,
+      (coeffToSlotHalfFFT (m := 2) true ks.b rotPow ck diagC ct).phase s = castPoly v_c ∧
+      ∀ k : Fin 2,
+        ‖embedInt (pow_ne_zero 2 two_ne_zero) v_c k - ((Δ * Δ : ℝ) : ℂ) * (4 : ℂ) *
+            halfCoeffs (m := 2) true (mapPoly (Int.castRingHom ℝ) msg)
+              ⟨Cslib.Radix.bitRev 1 k.val,
+                lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩‖ ≤
+          2 * E_s + (4 : ℝ) * 50 * 4 * 1 * 1) := by
+  intro ks Δ s a rotPow ck diagF diagC msg ct E_s
+  have he i : |witnessE.coeffs i| ≤ (1 : ℕ) := by fin_cases i <;> decide
+  have hrk : ∀ st : Fin 1, ∀ k ∈ fftStageDiags 2 st,
+      ∃ e : Fin 50 → Negacyclic ℤ 4,
+        IsKSK 1 s (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) s) (rotPow k) e ∧
+        ∀ j i, |(e j).coeffs i| ≤ 1 := fun _ k _ =>
+    ⟨fun _ => witnessE, isKSK_kskEncrypt 1 s _ (fun _ => a) (fun _ => witnessE), fun _ => he⟩
+  have hck : ks.ValidConjKey (pow_ne_zero 2 two_ne_zero) s ck :=
+    ⟨by norm_num [ks], fun _ => witnessE,
+      isKSK_kskEncrypt 1 s _ (fun _ => a) (fun _ => witnessE), fun _ => he⟩
+  have hmsg j : ‖embedInt (pow_ne_zero 2 two_ne_zero) msg j‖ ≤ 1 := by
+    have hX2 : msg = negacyclicMonomial 2 := by ext i; fin_cases i <;> decide
+    rw [hX2, embedInt_apply, mapPoly_negacyclicMonomial, canonicalEmbed_negacyclicMonomial,
+      norm_pow, norm_root, one_pow]
+  have hEin j : ‖embedInt (pow_ne_zero 2 two_ne_zero)
+      (encode (m := 2) (by decide) Δ (embedInt (pow_ne_zero 2 two_ne_zero) msg) + witnessE) j -
+      (Δ : ℂ) * embedInt (pow_ne_zero 2 two_ne_zero) msg j‖ ≤ 6 :=
+    (norm_embedInt_encode_add_sub_le_of_coeff_le (by decide) Δ (B := 1) _ witnessE
+      (fun i => by exact_mod_cast he i) j).trans (by norm_num)
+  have hS := slotToCoeffFFT_phase_and_error_le (m := 2) (q := 2 ^ 50) ks s rotPow
+    (fun _ => by positivity) (fun _ => by norm_num [ks]) hrk diagF (Δ_in := Δ) (Δ_d := Δ)
+    (B_lo := 1) (B_hi := 1) (E_lo := 6) (E_hi := 6) (ε_diag := 2)
+    (fun _ => by norm_num [Δ]) (fun _ => by norm_num [Δ])
+    (fun st k _ j =>
+      (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ _ j).trans_eq (by norm_num))
+    ct ct _ _ _ _ (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _)
+    (fun _ => hmsg) (fun _ => hmsg) hEin hEin
+  have hC := coeffToSlotHalfFFT_phase_and_error_le (m := 2) (q := 2 ^ 50) true ks s rotPow ck
+    hrk hck diagC (Δ_in := Δ) (Δ_d := Δ) (B_msg := 1) (E_in := 6) (ε_diag := 2)
+    (fun _ => by norm_num [Δ]) (fun _ => by norm_num [Δ])
+    (fun st k _ j =>
+      (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ _ j).trans_eq (by norm_num))
+    ct _ msg (phase_encrypt _ _ _ _) (fun _ => hmsg) hEin
+  exact ⟨by simpa [E_s, Δ] using hS, by simpa [E_s, Δ, ks] using hC⟩
+
+end BootstrapFFTRegressionWitnesses
 
 end CslibFrontierTests.Crypto.CKKSBootstrapping
