@@ -108,6 +108,15 @@ theorem Starts.of_frame {T : BlockTables K D} {mem mem' : ℕ → ℕ} {P : ℕ 
   | succ k =>
     exact root_frame T.grid c shapes T.port (T.inputLanes r k) n T.degrees N eq tables start
 
+/-- A predicate that holds at every address of the six public arrays read when a visit starts
+implies any weaker predicate there. -/
+theorem RootTables.mono {P Q : ℕ → Prop} {c : Cursor} {shapes n degree bits resolution : ℕ}
+    (tables : RootTables P c shapes n degree bits resolution) (h : ∀ a, P a → Q a) :
+    RootTables Q c shapes n degree bits resolution :=
+  ⟨fun a => h _ (tables.colors a), fun a => h _ (tables.offsets a),
+    fun a b => h _ (tables.targets a b), fun a b => h _ (tables.shifts a b),
+    fun a => h _ (tables.widths a), fun a b => h _ (tables.grid a b)⟩
+
 /-- The stored rows of an iteration survive any change of memory that keeps the rows. -/
 theorem Schedule.of_frame {T : BlockTables K D} {i t : Params} {mem mem' : ℕ → ℕ}
     {r shapes w low depth n base raw : ℕ} {c : Cursor}
