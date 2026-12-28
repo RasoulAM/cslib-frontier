@@ -212,7 +212,8 @@ private theorem length_setBank_le (s : ComAndSimWordState) (sender : Fin 2)
   (slen_setSimHCom_le s (length_encHCom2WordState_setBank_le s.simHCom sender hb)).trans
     (by omega)
 
-private theorem length_sampleBits_of_mem_eval_support {k : ℕ} {bs : List Bool}
+/-- Every bit list in the support of `(sampleBits k).eval` has length `k`. -/
+theorem length_sampleBits_of_mem_eval_support {k : ℕ} {bs : List Bool}
     (h : bs ∈ (ProbComp.eval (sampleBits k)).support) : bs.length = k := by
   rw [eval_sampleBits, PMF.mem_support_map_iff] at h
   rcases h with ⟨f, -, rfl⟩
