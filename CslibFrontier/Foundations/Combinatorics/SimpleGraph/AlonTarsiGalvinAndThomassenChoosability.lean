@@ -15,13 +15,13 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AlonTarsiGalvi
 import CslibFrontier.Foundations.Combinatorics.BipartiteStableMatching
 
 /-!
-# Alon–Tarsi List Coloring, ERT Bipartite Separations, Galvin–Dinitz, and Thomassen's Inductive Step
+# Graph List Coloring, Simple Bipartite List Edge Coloring, and Array List Selection
 
-Umbrella module re-exporting the purely algebraic and combinatorial formalization (zero `Real`
-dependency, checked by `assert_not_exists Real`) of list coloring, Alon–Tarsi orientations,
-Erdős–Rubin–Taylor bipartite separations, kernel-perfect orientations, Kőnig's bipartite
-edge-coloring theorem, and the inductive `(1, 1, 3, 5)` list-coloring step after Thomassen,
-together with Galvin's bipartite list edge-coloring theorem and Dinitz's list Latin square theorem:
+This module proves list edge-coloring upper bounds for bipartite pair sets with finite endpoint
+types and finite simple bipartite graphs. It also proves an independent array list-selection
+theorem with one color per cell and distinct colors within each row and column. Dinitz's problem
+motivates the array result. The module re-exports the algebraic and combinatorial developments
+listed below. The `assert_not_exists Real` guard checks that the module has no `Real` dependency.
 
 * `AlonTarsi`: `IsProperListColoring`, `IsSizeChoosable`, `IsChoosable`, `GraphOrientation`,
   `orientationPoly`, `eulerianSubdigraphs`, `evenEulerianCount`, `oddEulerianCount`,
@@ -36,20 +36,36 @@ together with Galvin's bipartite list edge-coloring theorem and Dinitz's list La
 * `Thomassen`: `IsThomassenReducible`, `thomassen_reducible_list_colorable`,
   `isChoosable_five_and_boundary_three_of_isThomassenReducible`, `wheelGraph`, `octahedronGraph`,
   `icosahedronGraph`, and `wheel_completeBipartite_octahedron_icosahedron_choosable`.
-* This module re-exports all four submodules and proves Galvin's `ch'(G) = Δ(G)` theorem on both
-  bipartite edge sets and bipartite `SimpleGraph`s (`galvin_bipartite_list_edgeColoring`,
-  `galvin_simpleGraph_edgeChoosable_maxDegree`, deriving the stable-matching kernel from
-  `Cslib.Combinatorics.exists_isStableBipartiteMatching`) and Dinitz's
-  `n × n` list Latin square theorem (`dinitz_list_latin_square`).
+
+The list edge-coloring proofs use the orientation and kernel argument from Galvin's proof
+[Galvin1995]. The stable-matching kernel comes from
+`Cslib.Combinatorics.exists_indexedStableBipartiteMatching`. Both bounds use a nonempty color
+type for the total maps on ambient pairs.
+
+Parallel edge copies are outside these graph models. A pair set contains each ordered endpoint
+pair at most once, and a `SimpleGraph` has at most one edge per unordered vertex pair. The
+line-graph orientation is antisymmetric, allowing at most one arc direction between two edge
+vertices. Two differently colored parallel copies would share both endpoints, so the two
+endpoint rules would give opposite arc directions.
+
+The independent array result selects one color from each finite list in an `n × n` array when
+every list has size at least `n`. Selections are distinct within each row and column. The color
+type may be empty when `n = 0`.
 
 ## Main results
 
-* `Cslib.Combinatorics.Choosability.galvin_bipartite_list_edgeColoring`: Galvin's bipartite list
-  edge-coloring theorem on `E : Finset (A × B)`.
-* `Cslib.Combinatorics.Choosability.galvin_simpleGraph_edgeChoosable_maxDegree`: Galvin's
-  `ch'(G) = Δ(G)` theorem on every finite bipartite `SimpleGraph V`.
-* `Cslib.Combinatorics.Choosability.dinitz_list_latin_square`: Dinitz's `n × n` list Latin
-  square theorem.
+* `Cslib.Combinatorics.Choosability.galvin_bipartite_list_edgeColoring`: For finite endpoint types
+  `A` and `B` and a nonempty color type, a list assignment on all of `A × B` with lists of size
+  at least `bipMaxDegree E` on `E : Finset (A × B)` admits a coloring on all of `A × B` that is
+  proper and respects the lists on `E`.
+* `Cslib.Combinatorics.Choosability.galvin_simpleGraph_edgeChoosable_maxDegree`: For a bipartite
+  `SimpleGraph` `G` on a finite vertex type `V` and a nonempty color type, a list assignment on
+  all unordered vertex pairs `Sym2 V` with lists of size at least `G.maxDegree` on the edges
+  admits a coloring on all of `Sym2 V` that is proper and respects the lists on the edges.
+* `Cslib.Combinatorics.Choosability.dinitz_list_latin_square`: Independent array list selection.
+  From an `n × n` array of finite lists of size at least `n`, select one color from each cell's
+  list so that colors are distinct within each row and column. The color type may be empty when
+  `n = 0`.
 
 ## References
 
@@ -98,7 +114,10 @@ private def galvinOrientation {A B : Type u} [DecidableEq A] [DecidableEq B]
     have hcne := hcol_prop _ e₁.property _ e₂.property (fun h => hne (Subtype.ext h)) hsh
     grind
 
-/-- Galvin's bipartite list edge-coloring theorem (`[Galvin1995]`) on `E : Finset (A × B)`. -/
+/-- Using Galvin's argument [Galvin1995], a bipartite pair set `E : Finset (A × B)` with finite
+endpoint types `A` and `B` admits a proper list edge coloring from a nonempty color type. The
+list assignment and the resulting coloring are total on `A × B`. Only edges in `E` need lists
+of size at least `bipMaxDegree E`, and only those edges must respect the lists and properness. -/
 theorem galvin_bipartite_list_edgeColoring {A B : Type u} [Fintype A] [Fintype B]
     [DecidableEq A] [DecidableEq B] {α : Type*} [Nonempty α]
     (E : Finset (A × B)) (L : A × B → Finset α)
@@ -109,37 +128,23 @@ theorem galvin_bipartite_list_edgeColoring {A B : Type u} [Fintype A] [Fintype B
   obtain ⟨col, hcol_lt, hcol_prop⟩ := konig_bipartite_edgeColoring E
   let D := galvinOrientation E col hcol_prop
   have hkp : D.IsKernelPerfect := fun S => by
-    let ES : Finset (A × B) := S.image Subtype.val
-    have hES_sub : ES ⊆ E := Finset.image_subset_iff.2 fun e _ => e.property
-    obtain ⟨M, ⟨hME, hM1, hM2⟩, hstab⟩ := exists_isStableBipartiteMatching ES
-      (ltA := fun a b₁ b₂ => col (a, b₁) < col (a, b₂))
-      (ltB := fun b a₁ a₂ => col (a₂, b) < col (a₁, b))
-      (fun _ _ => Nat.lt_irrefl _) (fun _ _ _ _ => Nat.lt_trans)
-      (fun a b₁ b₂ h1 h2 hne => Nat.lt_or_gt_of_ne <|
-        hcol_prop _ (hES_sub h1) _ (hES_sub h2) (fun h => hne (congrArg Prod.snd h)) (Or.inl rfl))
-      (fun _ _ _ _ h1 h2 => Nat.lt_trans h2 h1)
-      (fun b a₁ a₂ h1 h2 hne => (Nat.lt_or_gt_of_ne <|
-        hcol_prop _ (hES_sub h1) _ (hES_sub h2) (fun h => hne (congrArg Prod.fst h))
-          (Or.inr rfl)).symm)
-    refine ⟨S.filter fun e => e.val ∈ M, Finset.filter_subset _ S,
-      fun e₁ he₁ e₂ he₂ => by_contra fun h => ?_, fun e heS heK => ?_⟩
-    · have ⟨hne, hdir⟩ := of_decide_eq_true (Bool.eq_true_of_not_eq_false h)
-      have h1M := (Finset.mem_filter.1 he₁).2
-      have h2M := (Finset.mem_filter.1 he₂).2
-      rcases hdir with ⟨hf, _⟩ | ⟨hs, _⟩
-      · exact hne (Subtype.ext (Prod.ext hf (hM1 _ h1M _ h2M hf)))
-      · exact hne (Subtype.ext (Prod.ext (hM2 _ h1M _ h2M hs) hs))
-    · have heES : e.val ∈ ES := Finset.mem_image_of_mem Subtype.val heS
-      have heM : e.val ∉ M := fun h => heK (Finset.mem_filter.2 ⟨heS, h⟩)
-      rcases hstab e.val heES heM with ⟨b', hb'M, hlt⟩ | ⟨a', ha'M, hlt⟩
-      · obtain ⟨e', he'S, he'val⟩ := Finset.mem_image.1 (hME hb'M)
-        exact ⟨e', Finset.mem_filter.2 ⟨he'S, he'val.symm ▸ hb'M⟩,
-          decide_eq_true ⟨fun h => Nat.lt_irrefl (col e.val) (by rwa [← he'val, ← h] at hlt),
-            Or.inl ⟨(congrArg Prod.fst he'val).symm, by rwa [← he'val] at hlt⟩⟩⟩
-      · obtain ⟨e', he'S, he'val⟩ := Finset.mem_image.1 (hME ha'M)
-        exact ⟨e', Finset.mem_filter.2 ⟨he'S, he'val.symm ▸ ha'M⟩,
-          decide_eq_true ⟨fun h => Nat.lt_irrefl (col e.val) (by rwa [← he'val, ← h] at hlt),
-            Or.inr ⟨(congrArg Prod.snd he'val).symm, by rwa [← he'val] at hlt⟩⟩⟩
+    obtain ⟨M, hMS, hML, hMR, hstab⟩ := exists_indexedStableBipartiteMatching S
+      (fun e => e.val.fst) (fun e => e.val.snd)
+      (ltA := fun _ e f => col e.val < col f.val)
+      (ltB := fun _ e f => col f.val < col e.val)
+      (fun _ _ _ _ _ _ _ _ => Nat.lt_trans)
+      (fun e _ f _ hleft hne => Nat.lt_or_gt_of_ne <|
+        hcol_prop _ e.property _ f.property (fun h => hne (Subtype.ext h)) (Or.inl hleft))
+      (fun _ _ _ _ _ _ _ _ h₁ h₂ => Nat.lt_trans h₂ h₁)
+      (fun e _ f _ hright hne => (Nat.lt_or_gt_of_ne <|
+        hcol_prop _ e.property _ f.property (fun h => hne (Subtype.ext h)) (Or.inr hright)).symm)
+    refine ⟨M, hMS, fun e he f hf => by_contra fun h => ?_, fun e heS heM => ?_⟩
+    · obtain ⟨hne, ⟨hleft, _⟩ | ⟨hright, _⟩⟩ :=
+        of_decide_eq_true (Bool.eq_true_of_not_eq_false h)
+      · exact hne (hML he hf hleft)
+      · exact hne (hMR he hf hright)
+    · obtain ⟨f, hf, hpref⟩ := hstab e heS heM
+      exact ⟨f, hf, decide_eq_true ⟨fun h => heM (h ▸ hf), hpref⟩⟩
   obtain ⟨c_sub, hc_mem, hc_adj⟩ := (isSizeChoosable_of_isKernelPerfect D hkp).exists_listColoring
       (fun e : {e // e ∈ E} => L e.val) fun e => by
     have hle := Finset.card_le_card_of_injOn (fun e' : {e // e ∈ E} => col e'.val)
@@ -176,7 +181,10 @@ private lemma bipMaxDegree_le_of_mapsTo {A B : Type u} [Fintype A] [Fintype B]
       (Finset.card_le_card_of_injOn Prod.fst (fun p hp => by grind)
         fun _ _ _ _ _ => by grind).trans hTd)
 
-/-- Galvin's theorem (`ch'(G) = Δ(G)`, `[Galvin1995]`) on every finite bipartite `SimpleGraph V`. -/
+/-- Using Galvin's argument [Galvin1995], a bipartite simple graph `G` on a finite vertex type `V`
+admits a proper list edge coloring from a nonempty color type. The list assignment and the
+resulting coloring are total on the unordered vertex pairs `Sym2 V`. Only edges of `G` need lists
+of size at least `G.maxDegree`, and only those edges must respect the lists and properness. -/
 theorem galvin_simpleGraph_edgeChoosable_maxDegree {V : Type u} [Fintype V]
     {α : Type*} [Nonempty α] (G : SimpleGraph V) [DecidableRel G.Adj]
     (hbip : G.IsBipartite) (L : Sym2 V → Finset α)
@@ -212,8 +220,10 @@ theorem galvin_simpleGraph_edgeChoosable_maxDegree {V : Type u} [Fintype V]
     (fun h => hne (hs₁.symm.trans (h ▸ hs₂)))
     (by grind [part.valid (Finset.mem_filter.1 hp₁).2.1, part.valid (Finset.mem_filter.1 hp₂).2.1])
 
-/-- Dinitz's conjecture (`[Galvin1995]`): every `n × n` array of lists of size `≥ n` admits a
-Latin-square transversal. -/
+/-- Independent array list selection motivated by Dinitz's problem. From an `n × n` array of
+finite lists of size at least `n`, select one color from each cell's list so that the selected
+colors are distinct within each row and column. The color type may be empty when `n = 0`.
+See [Galvin1995] for background. -/
 theorem dinitz_list_latin_square {α : Type*} (n : ℕ)
     (L : Fin n → Fin n → Finset α) (hL : ∀ i j : Fin n, n ≤ (L i j).card) :
     ∃ M : Fin n → Fin n → α,
