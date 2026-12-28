@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.LinearAlgebra.Lagrange
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Order.Interval.Finset.Fin
 
 /-!
 # The value of a polynomial at any point from its values at the nodes
@@ -46,6 +48,8 @@ there is nothing to encode, so those clauses are proved separately, over `ZMod q
   [BonehShoup2023], in a module.
 * `Cslib.ForMathlib.Lagrange.eq_nodal_of_monic`: a monic polynomial of degree at most `#s` vanishing
   at `#s` distinct nodes is their nodal polynomial.
+* `Cslib.ForMathlib.Lagrange.eval_le_of_alternating`: alternating comparisons at decreasing
+  nodes imply a pointwise comparison on the whole ray to their right.
 
 ## References
 
@@ -126,5 +130,43 @@ theorem eq_nodal_of_monic (hv : Set.InjOn v s) {g : F[X]} (hg : g.Monic) (hd : g
     (hg.trans nodal_monic.symm)
   intro j hj
   rw [he j hj, eval_nodal_at_node hj]
+
+/-- Extrapolation preserves alternating inequalities. For degree at most `d`, compare two
+polynomials on `d + 1` strictly decreasing nodes. Start with `f ≤ g` at the largest node, then
+alternate the direction at each step. Then `f ≤ g` everywhere to the right of the nodes.
+Indeed the Lagrange weights there have alternating signs. -/
+theorem eval_le_of_alternating {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+    {d : ℕ} {w : Fin (d + 1) → K} (hw : StrictAnti w) {f g : K[X]}
+    (hf : f.natDegree ≤ d) (hg : g.natDegree ≤ d)
+    (h : ∀ i, (-1 : K) ^ i.val * f.eval (w i) ≤ (-1 : K) ^ i.val * g.eval (w i))
+    {x : K} (hx : w 0 ≤ x) : f.eval x ≤ g.eval x := by
+  have deg {p : K[X]} (hp : p.natDegree ≤ d) : p.degree < #(univ : Finset (Fin (d + 1))) := by
+    rw [card_univ, Fintype.card_fin]
+    exact degree_le_natDegree.trans_lt (Nat.cast_lt.mpr (Nat.lt_succ_of_le hp))
+  rw [eval_eq_sum_eval_basis_mul_eval hw.injective.injOn (deg hf),
+    eval_eq_sum_eval_basis_mul_eval hw.injective.injOn (deg hg)]
+  apply sum_le_sum
+  intro i _
+  have hsign : 0 ≤ (-1 : K) ^ i.val * (_root_.Lagrange.basis univ w i).eval x := by
+    have split : univ.erase i = Iio i ∪ Ioi i := by
+      ext j
+      simp
+    have disj : Disjoint (Iio i) (Ioi i) := disjoint_left.mpr fun _ hl hr =>
+      (not_lt.mpr (mem_Iio.mp hl).le) (mem_Ioi.mp hr)
+    rw [eval_basis, split, prod_union disj, ← mul_assoc, ← Fin.card_Iio i, ← prod_const,
+      ← prod_mul_distrib]
+    refine mul_nonneg (prod_nonneg fun j hj => ?_) (prod_nonneg fun j hj => ?_)
+    · rw [neg_one_mul]
+      exact neg_nonneg.mpr (div_nonpos_of_nonneg_of_nonpos
+        (sub_nonneg.mpr ((hw.antitone (Fin.zero_le j)).trans hx))
+        (sub_nonpos.mpr (hw (mem_Iio.mp hj)).le))
+    · exact div_nonneg (sub_nonneg.mpr ((hw.antitone (Fin.zero_le j)).trans hx))
+        (sub_nonneg.mpr (hw (mem_Ioi.mp hj)).le)
+  rcases neg_one_pow_eq_or K i.val with hi | hi
+  · simp only [hi, one_mul] at hsign
+    exact mul_le_mul_of_nonneg_left (by simpa only [hi, one_mul] using h i) hsign
+  · simp only [hi, neg_one_mul, neg_nonneg] at hsign
+    exact mul_le_mul_of_nonpos_left (by simpa only [hi, neg_one_mul, neg_le_neg_iff] using h i)
+      hsign
 
 end Cslib.ForMathlib.Lagrange
