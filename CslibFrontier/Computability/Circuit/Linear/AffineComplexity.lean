@@ -16,6 +16,7 @@ public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.Kronecker
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.LinearAlgebra.Matrix.Reindex
+import CslibFrontier.Computability.Circuit.Arithmetic.AffineCoeff
 import CslibFrontier.Computability.Circuit.FanIn
 import CslibFrontier.Computability.Circuit.Parallel
 import CslibFrontier.Tactic.FinsetCard
@@ -780,108 +781,26 @@ private def affineMapHom (φ : R →+* S) : (affineSignature R).Hom (affineSigna
   toFun o := ⟨o.arity, φ ∘ o.coeffs, φ o.const⟩
   arity_eq _ := rfl
 
-private def Program.affineCoeff :
-    {g : ℕ} → Program (affineSignature R) n g → Wire n g → Fin n → R
-  | _, .empty, .input i, j => if j = i then 1 else 0
-  | _, .empty, .gate k, _ => k.elim0
-  | _, .gate p _, .input i, j => p.affineCoeff (.input i) j
-  | _, .gate p line, .gate k, j =>
-    Fin.lastCases (∑ a, line.op.coeffs a * p.affineCoeff (line.wires a) j)
-      (fun k' => p.affineCoeff (.gate k') j) k
-
-private def Program.affineConst :
-    {g : ℕ} → Program (affineSignature R) n g → Wire n g → R
-  | _, .empty, .input _ => 0
-  | _, .empty, .gate k => k.elim0
-  | _, .gate p _, .input i => p.affineConst (.input i)
-  | _, .gate p line, .gate k =>
-    Fin.lastCases (∑ a, line.op.coeffs a * p.affineConst (line.wires a) + line.op.const)
-      (fun k' => p.affineConst (.gate k')) k
-
-private theorem Program.affineCoeff_castSucc {g : ℕ} (p : Program (affineSignature R) n g)
-    (line : Line (affineSignature R) n g) (w : Wire n g) (j : Fin n) :
-    (p.gate line).affineCoeff w.castSucc j = p.affineCoeff w j := by
-  cases w with
-  | input i => rfl
-  | gate k => simp [affineCoeff]
-
-private theorem Program.affineConst_castSucc {g : ℕ} (p : Program (affineSignature R) n g)
-    (line : Line (affineSignature R) n g) (w : Wire n g) :
-    (p.gate line).affineConst w.castSucc = p.affineConst w := by
-  cases w with
-  | input i => rfl
-  | gate k => simp [affineConst]
-
-private theorem Program.trace_eq_affine {g : ℕ}
-    (p : Program (affineSignature R) n g) (x : Fin n → R) (w : Wire n g) :
-    p.trace (affineInterpretation R) x w =
-      ∑ j, p.affineCoeff w j * x j + p.affineConst w := by
-  induction p with
-  | empty =>
-    cases w with
-    | input i =>
-      simp only [Program.trace_input, affineCoeff, affineConst, add_zero, ite_mul,
-        one_mul, zero_mul, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
-    | gate k => exact k.elim0
-  | gate p line ih =>
-    refine Wire.lastCases ?_ (fun w' => ?_) w
-    · rw [Program.trace_gate_last]
-      simp only [affineInterpretation, affineCoeff, affineConst, Fin.lastCases_last, ih,
-        mul_add, Finset.mul_sum, Finset.sum_add_distrib, Finset.sum_mul, mul_assoc]
-      rw [Finset.sum_comm, add_assoc]
-    · rw [Program.trace_gate_castSucc, Program.affineConst_castSucc]
-      simp_rw [Program.affineCoeff_castSucc]
-      exact ih w'
-
 private theorem Program.affineCoeff_mapOp {g : ℕ}
     (φ : R →+* S) (p : Program (affineSignature R) n g) (w : Wire n g) (j : Fin n) :
     (p.mapOp (affineMapHom φ)).affineCoeff w j = φ (p.affineCoeff w j) := by
-  induction p with
-  | empty =>
-    cases w with
-    | input i =>
-      by_cases h : j = i <;> simp [affineCoeff, h]
-    | gate k => exact k.elim0
-  | gate p line ih =>
-    obtain ⟨⟨k, a, b⟩, wires⟩ := line
-    refine Wire.lastCases ?_ (fun w' => ?_) w
-    · simp only [Program.mapOp_gate, affineCoeff, Fin.lastCases_last, Line.mapOp_op,
-        Line.mapOp_wires, map_sum, map_mul, ih]
-      rfl
-    · rw [Program.mapOp_gate, Program.affineCoeff_castSucc, Program.affineCoeff_castSucc]
-      exact ih w'
+  induction w using p.wire_induction with
+  | input i => simp [affineCoeff_input, Pi.single_apply, apply_ite φ]
+  | gate k ih =>
+    rw [affineCoeff_gate, affineCoeff_gate, lines_mapOp]
+    simp only [map_sum, map_mul, ← ih]
+    rfl
 
-private theorem Program.affineConst_mapOp {g : ℕ}
+private theorem Program.trace_zero_mapOp {g : ℕ}
     (φ : R →+* S) (p : Program (affineSignature R) n g) (w : Wire n g) :
-    (p.mapOp (affineMapHom φ)).affineConst w = φ (p.affineConst w) := by
-  induction p with
-  | empty =>
-    cases w with
-    | input _ => simp [affineConst]
-    | gate k => exact k.elim0
-  | gate p line ih =>
-    obtain ⟨⟨k, a, b⟩, wires⟩ := line
-    refine Wire.lastCases ?_ (fun w' => ?_) w
-    · simp only [Program.mapOp_gate, affineConst, Fin.lastCases_last, Line.mapOp_op,
-        Line.mapOp_wires, map_add, map_sum, map_mul, ih]
-      rfl
-    · rw [Program.mapOp_gate, Program.affineConst_castSucc, Program.affineConst_castSucc]
-      exact ih w'
-
-private theorem affineConst_output_eq {m : ℕ} (c : Circuit (affineSignature R) n m)
-    (M : Matrix (Fin m) (Fin n) R)
-    (hcomp : c.Computes (affineInterpretation R) (fun x => M *ᵥ x)) (o : Fin m) :
-    c.program.affineConst (c.outputs o) = 0 := by
-  have h0 := congrFun (hcomp 0) o
-  simpa [Circuit.eval, Program.trace_eq_affine, Matrix.mulVec_zero] using h0
-
-private theorem affineCoeff_output_eq {m : ℕ} (c : Circuit (affineSignature R) n m)
-    (M : Matrix (Fin m) (Fin n) R)
-    (hcomp : c.Computes (affineInterpretation R) (fun x => M *ᵥ x)) (o : Fin m) (j : Fin n) :
-    c.program.affineCoeff (c.outputs o) j = M o j := by
-  have hj := congrFun (hcomp (Pi.single j 1)) o
-  simpa [Circuit.eval, Program.trace_eq_affine, affineConst_output_eq c M hcomp o,
-    Matrix.mulVec_single_one, Pi.single_apply, mul_ite] using hj
+    (p.mapOp (affineMapHom φ)).trace (affineInterpretation S) 0 w =
+      φ (p.trace (affineInterpretation R) 0 w) := by
+  induction w using p.wire_induction with
+  | input i => simp
+  | gate k ih =>
+    rw [trace_gate, trace_gate, lines_mapOp]
+    simp only [affineInterpretation, map_add, map_sum, map_mul, ← ih]
+    rfl
 
 /-- Applying a semiring homomorphism entrywise to a matrix does not increase `linearComplexity`. -/
 theorem linearComplexity_map_le {O I : Type*} [Fintype O] [Fintype I]
@@ -893,9 +812,10 @@ theorem linearComplexity_map_le {O I : Type*} [Fintype O] [Fintype I]
   refine (linearComplexity_le_iff_of_equiv eO eI _ _).mpr
     ⟨c.mapOp (affineMapHom φ), (Circuit.fanInAtMost_mapOp (c := c) 2).mpr hfan,
       fun y => funext fun o => ?_, by rwa [multiarySize_mapOp]⟩
+  have h0 : c.program.trace (affineInterpretation R) 0 (c.outputs o) = 0 := by
+    simpa [Circuit.eval] using congrFun (hcomp 0) o
   exact (Program.trace_eq_affine (c.program.mapOp (affineMapHom φ)) y (c.outputs o)).trans <| by
-    simp only [Program.affineConst_mapOp, Program.affineCoeff_mapOp,
-      affineConst_output_eq c _ hcomp o, affineCoeff_output_eq c _ hcomp o,
+    simp only [Program.trace_zero_mapOp, Program.affineCoeff_mapOp, h0, hcomp.affineCoeff_outputs,
       map_zero, add_zero, Matrix.mulVec, dotProduct, Matrix.reindex_apply,
       Matrix.submatrix_apply, Matrix.map_apply]
 
@@ -952,7 +872,7 @@ private theorem Program.affineCoeff_eq_wireRef {g : ℕ}
   induction p with
   | empty =>
     cases w with
-    | input i => rfl
+    | input i => simp [wireRef, affineCoeff_input, Pi.single_apply]
     | gate k => exact k.elim0
   | gate p line ih =>
     refine Wire.lastCases ?_ (fun w' => ?_) w
@@ -961,7 +881,7 @@ private theorem Program.affineCoeff_eq_wireRef {g : ℕ}
       split_ifs with h2 h1
       · simp only [one_mul]
       · let i0 : Fin line.op.arity := ⟨0, by rw [h1]; decide⟩
-        simp only [Program.affineCoeff, Fin.lastCases_last]
+        simp only [Program.affineCoeff_gate_last, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
         have hsum : (∑ a : Fin line.op.arity, line.op.coeffs a * p.affineCoeff (line.wires a) j) =
             line.op.coeffs i0 * p.affineCoeff (line.wires i0) j := by
           rw [Finset.sum_eq_single i0]
@@ -979,15 +899,16 @@ private theorem Program.affineCoeff_eq_wireRef {g : ℕ}
             · rw [ite_eq_right hji, ite_eq_right hji, mul_zero]
           | inr ak =>
             rcases ak with ⟨a, k⟩; dsimp only
-            rw [Fin.lastCases_castSucc, mul_assoc]
-      · simp only [Program.affineCoeff, Fin.lastCases_last]
+            rw [show Wire.gate k.val.castSucc = (Wire.gate k.val : Wire n _).castSucc from rfl,
+              p.affineCoeff_castSucc, mul_assoc]
+      · simp only [Program.affineCoeff_gate_last, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
         exact Finset.sum_eq_zero fun a _ => absurd a.isLt (by omega)
     · have href : (p.gate line).wireRef w'.castSucc =
           Option.map (Sum.map id (Prod.map id
             fun k => ⟨k.val.castSucc, p.mem_multiaryGates_castSucc line k.property⟩))
             (p.wireRef w') := by
         cases w' <;> simp [Program.wireRef, Wire.lastCases]
-      rw [p.affineCoeff_castSucc line w' j, ih w', href]
+      rw [p.affineCoeff_castSucc line w', ih w', href]
       cases p.wireRef w' with
       | none => rfl
       | some s =>
@@ -995,7 +916,7 @@ private theorem Program.affineCoeff_eq_wireRef {g : ℕ}
         | inl ai => rfl
         | inr ak =>
           rcases ak with ⟨a, k⟩
-          exact congrArg (a * ·) (p.affineCoeff_castSucc line (.gate k.val) j).symm
+          exact congrArg (a * ·) (congrFun (p.affineCoeff_castSucc line (.gate k.val)) j).symm
 
 /-- Any matrix over a field whose rows each have at least two distinct nonzero entries has
 `M.rank ≤ linearComplexity M`. -/
@@ -1015,7 +936,7 @@ theorem rank_le_linearComplexity_of_two_nonzeros {K O I : Type*} [Field K]
     have h1' : M' o (eI i₁) ≠ 0 := by simpa [M', Matrix.reindex_apply] using h1
     have h2'' : M' o (eI i₂) ≠ 0 := by simpa [M', Matrix.reindex_apply] using h2'
     have hcoef (j) :=
-      (affineCoeff_output_eq c M' hcomp o j).symm.trans
+      (congrFun (hcomp.affineCoeff_outputs (M := M') o) j).symm.trans
         (c.program.affineCoeff_eq_wireRef (c.outputs o) j)
     cases hr : c.program.wireRef (c.outputs o) with
     | none => exact absurd (by simpa [hr] using hcoef (eI i₁)) h1'
@@ -1293,14 +1214,14 @@ private theorem stepState_eq {g : ℕ} (p : Program (affineSignature R) n g)
       (fun b => by
         have hne : (liftMultiary p line b).val ≠ Fin.last g := Fin.castSucc_ne_last b.val
         simp only [stepStateC, Matrix.of_apply, ha, ↓reduceDIte, hne, h2, prevMultiary_liftMultiary]
-        exact congrArg _ (p.affineCoeff_castSucc line (.gate b.val) j))
+        exact congrArg _ (congrFun (p.affineCoeff_castSucc line (.gate b.val)) j))
     rw [hsum]
     simp only [stepStateA, Matrix.of_apply, ha, ↓reduceDIte, h2, add_mul, Finset.sum_add_distrib,
       mul_assoc, ← Finset.mul_sum]
     have hgate : (p.gate line).affineCoeff (.gate (Fin.last g)) j =
         line.op.coeffs i0 * p.affineCoeff (line.wires i0) j +
         line.op.coeffs i1 * p.affineCoeff (line.wires i1) j := by
-      simp only [Program.affineCoeff, Fin.lastCases_last]
+      simp only [Program.affineCoeff_gate_last, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
       have heqF : (Finset.univ : Finset (Fin line.op.arity)) = {i0, i1} := by
         ext t
         simp only [Finset.mem_univ, Finset.mem_insert, Finset.mem_singleton, true_iff,
@@ -1318,7 +1239,7 @@ private theorem stepState_eq {g : ℕ} (p : Program (affineSignature R) n g)
       (fun b => by
         have hne : (liftMultiary p line b).val ≠ Fin.last g := Fin.castSucc_ne_last b.val
         simp only [stepStateC, Matrix.of_apply, ha, ↓reduceDIte, hne, prevMultiary_liftMultiary]
-        exact congrArg _ (p.affineCoeff_castSucc line (.gate b.val) j))
+        exact congrArg _ (congrFun (p.affineCoeff_castSucc line (.gate b.val)) j))
     rw [hsum]
     simp only [stepStateA, Matrix.of_apply, ha, ↓reduceDIte]
     have hcast :
@@ -1391,7 +1312,7 @@ theorem exists_acyclicStateSpace_of_linearComplexity {m n : ℕ}
     transferEq := by
       ext o j
       simp only [B, D, V, Matrix.of_apply, Matrix.add_apply, Matrix.mul_apply]
-      rw [← affineCoeff_output_eq c M hcomp o j, ← wireRef_sum_eq c.program (c.outputs o) j,
+      rw [← hcomp.affineCoeff_outputs o, ← wireRef_sum_eq c.program (c.outputs o) j,
         add_comm]
       congr 1
       exact Fintype.sum_equiv e.toEquiv _ _ fun _ => rfl

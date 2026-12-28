@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity
 public import Cslib.Computability.Circuit.Depth
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Computability.Circuit.Arithmetic.AffineCoeff
 import CslibFrontier.Computability.Circuit.Depth
 import CslibFrontier.Computability.Circuit.Linearize
 import CslibFrontier.Computability.Circuit.Program
@@ -93,16 +94,6 @@ variable {K : Type*} [Field K] {n g : ℕ}
 
 namespace Program
 
-/-- The coefficient of input `j` in the affine function computed at wire `w`. -/
-private def coeff (p : Program (affineSignature K) n g) (w : Wire n g) (j : Fin n) : K :=
-  p.trace (affineInterpretation K) (Pi.single j 1) w - p.trace (affineInterpretation K) 0 w
-
-private theorem coeff_gate (p : Program (affineSignature K) n g) (k : Fin g) (j : Fin n) :
-    p.coeff (.gate k) j = ∑ a, (p.lines k).op.coeffs a * p.coeff ((p.lines k).wires a) j := by
-  simp only [coeff, Program.trace_gate, affineInterpretation]
-  rw [add_sub_add_right_eq_sub, ← Finset.sum_sub_distrib]
-  exact Finset.sum_congr rfl fun a _ => (mul_sub _ _ _).symm
-
 /-- **Cutting a program.** Suppose a labelling `ψ` of the wires strictly increases along every
 wire read by a gate, except for the wires in `T`. Then, outside a set of at most `2 ^ ψ w` inputs,
 the coefficients at wire `w` are a fixed linear combination of the coefficients at the wires in
@@ -112,16 +103,16 @@ private theorem exists_coeff_decomp (p : Program (affineSignature K) n g)
     (hψ : ∀ k a, (p.lines k).wires a ∉ T → ψ ((p.lines k).wires a) < ψ (.gate k))
     (w : Wire n g) :
     ∃ (β : Wire n g → K) (S : Finset (Fin n)), S.card ≤ 2 ^ ψ w ∧
-      ∀ j ∉ S, p.coeff w j = ∑ u ∈ T, β u * p.coeff u j := by
+      ∀ j ∉ S, p.affineCoeff w j = ∑ u ∈ T, β u * p.affineCoeff u j := by
   classical
   induction w using p.wire_induction with
   | input i =>
     refine ⟨0, {i}, (Finset.card_singleton i).trans_le Nat.one_le_two_pow, fun j hj => ?_⟩
-    simp [coeff, Ne.symm (Finset.mem_singleton.not.1 hj)]
+    simp [affineCoeff_input, Finset.mem_singleton.not.1 hj]
   | gate k ih =>
     -- every argument decomposes with at most `2 ^ ψ (.gate k) / 2` exceptional inputs
     have harg (a) : ∃ (β : Wire n g → K) (S : Finset (Fin n)), S.card ≤ 2 ^ ψ (.gate k) / 2 ∧
-        ∀ j ∉ S, p.coeff ((p.lines k).wires a) j = ∑ u ∈ T, β u * p.coeff u j := by
+        ∀ j ∉ S, p.affineCoeff ((p.lines k).wires a) j = ∑ u ∈ T, β u * p.affineCoeff u j := by
       by_cases ha : (p.lines k).wires a ∈ T
       · -- a wire in `T` is its own decomposition
         refine ⟨Pi.single ((p.lines k).wires a) 1, ∅, Nat.zero_le _, fun j _ => ?_⟩
@@ -140,7 +131,7 @@ private theorem exists_coeff_decomp (p : Program (affineSignature K) n g)
           Nat.mul_le_mul_right _ (Program.fanInAtMost_iff.1 hfan k)
         _ ≤ 2 ^ ψ (.gate k) := Nat.mul_div_le _ _
     · simp only [Finset.mem_biUnion, Finset.mem_univ, true_and, not_exists] at hj
-      simp only [coeff_gate, Finset.sum_mul, mul_assoc]
+      simp only [affineCoeff_gate, Finset.sum_mul, mul_assoc]
       rw [Finset.sum_comm]
       exact Finset.sum_congr rfl fun a _ => by rw [h a j (hj a), Finset.mul_sum]
 
@@ -149,13 +140,6 @@ end Program
 namespace Circuit
 
 variable {m : ℕ}
-
-private theorem coeff_outputs {c : Circuit (affineSignature K) n m}
-    {A : Matrix (Fin m) (Fin n) K} (hc : c.Computes (affineInterpretation K) (A *ᵥ ·))
-    (o : Fin m) (j : Fin n) : c.program.coeff (c.outputs o) j = A o j := by
-  simpa only [Program.coeff, Circuit.eval, Function.comp_apply, mulVec_zero, Pi.zero_apply,
-    mulVec_single_one, sub_zero, col_apply] using
-    congrArg₂ (· - ·) (congrFun (hc (Pi.single j 1)) o) (congrFun (hc 0) o)
 
 /-- **Low-rank decomposition from a cut.** If a labelling `ψ` of the wires strictly increases along
 every wire read by a gate outside `T`, and is at most `D` at the outputs, then the matrix computed
@@ -169,8 +153,8 @@ private theorem rigidity_le_of_cut {c : Circuit (affineSignature K) n m}
     A.rigidity T.card ≤ m * 2 ^ D := by
   classical
   choose β S hS h using fun o => Program.exists_coeff_decomp c.program hfan T ψ hψ (c.outputs o)
-  let B : Matrix (Fin m) (Fin n) K := of fun o j => ∑ u ∈ T, β o u * c.program.coeff u j
-  have hB : B = (of fun o (u : T) => β o u) * (of fun (u : T) j => c.program.coeff u j) :=
+  let B : Matrix (Fin m) (Fin n) K := of fun o j => ∑ u ∈ T, β o u * c.program.affineCoeff u j
+  have hB : B = (of fun o (u : T) => β o u) * (of fun (u : T) j => c.program.affineCoeff u j) :=
     Matrix.ext fun o j => (Finset.sum_coe_sort T _).symm
   have hrank : B.rank ≤ T.card :=
     hB ▸ (rank_mul_le_right _ _).trans ((rank_le_card_height _).trans_eq (Fintype.card_coe T))
@@ -180,7 +164,7 @@ private theorem rigidity_le_of_cut {c : Circuit (affineSignature K) n m}
         refine Finset.sum_le_sum fun o _ => Finset.card_le_card fun j hj => ?_
         by_contra hjS
         simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hj
-        exact hj (by rw [← coeff_outputs hc o j, h o j hjS]; rfl)
+        exact hj (by rw [← hc.affineCoeff_outputs o, h o j hjS]; rfl)
     _ ≤ ∑ _o : Fin m, 2 ^ D :=
         Finset.sum_le_sum fun o _ => (hS o).trans (Nat.pow_le_pow_right two_pos (hD o))
     _ = m * 2 ^ D := by simp

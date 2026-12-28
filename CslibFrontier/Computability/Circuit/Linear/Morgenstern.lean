@@ -20,6 +20,7 @@ public import Mathlib.Data.Nat.Log
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 public import Mathlib.Order.Filter.AtTopBot.Basic
 public import Mathlib.RingTheory.RootsOfUnity.PrimitiveRoots
+import CslibFrontier.Computability.Circuit.Arithmetic.AffineCoeff
 import CslibFrontier.Computability.Circuit.Simps
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rigidity.AlmanWilliams
 import CslibFrontier.Tactic.LinarithCast
@@ -135,23 +136,6 @@ section MorgensternMinor
 
 variable {K : Type*} {n g : ℕ}
 
-/-- Linear coefficient of input `j` at wire `w` of an `affineSignature K` program. -/
-private def wireCoeff [Ring K] (p : Program (affineSignature K) n g) (w : Wire n g)
-    (j : Fin n) : K :=
-  p.trace (affineInterpretation K) (Pi.single j 1) w - p.trace (affineInterpretation K) 0 w
-
-private theorem wireCoeff_input [Ring K] (p : Program (affineSignature K) n g) (i j : Fin n) :
-    wireCoeff p (.input i) j = if i = j then 1 else 0 := by
-  simp [wireCoeff, Pi.single_apply]
-
-private theorem wireCoeff_gate [Ring K] (p : Program (affineSignature K) n g) (k : Fin g)
-    (j : Fin n) :
-    wireCoeff p (.gate k) j =
-      ∑ a, (p.lines k).op.coeffs a * wireCoeff p ((p.lines k).wires a) j := by
-  simp only [wireCoeff, Program.trace_gate, affineInterpretation]
-  rw [add_sub_add_right_eq_sub, ← Finset.sum_sub_distrib]
-  exact Finset.sum_congr rfl fun a _ => (mul_sub _ _ _).symm
-
 /-- `Wire.Before m w` holds when `w` is an input wire or a gate `.gate k` with `k < m`. -/
 private def Wire.Before {n g : ℕ} (m : ℕ) : Wire n g → Prop
   | .input _ => True
@@ -173,17 +157,17 @@ so its determinant has norm at most `1`. -/
 private theorem norm_det_wireMatrix_zero [NormedCommRing K] [NormOneClass K]
     (p : Program (affineSignature K) n g) (ws : Fin n → Wire n g)
     (hbefore : ∀ o, Wire.Before 0 (ws o)) :
-    ‖(Matrix.of fun o j => wireCoeff p (ws o) j).det‖ ≤ 1 := by
+    ‖(Matrix.of fun o j => p.affineCoeff (ws o) j).det‖ ≤ 1 := by
   have hex : ∀ o, ∃ i, ws o = .input i := fun o => by
     cases hw : ws o with
     | input i => exact ⟨i, rfl⟩
     | gate k => exact False.elim (Nat.not_lt_zero k (by simpa [hw, Wire.Before] using hbefore o))
   let idx : Fin n → Fin n := fun o => Classical.choose (hex o)
   have hws : ∀ o, ws o = .input (idx o) := fun o => Classical.choose_spec (hex o)
-  have hmat : (Matrix.of fun o j => wireCoeff p (ws o) j) =
+  have hmat : (Matrix.of fun o j => p.affineCoeff (ws o) j) =
       (1 : Matrix (Fin n) (Fin n) K).submatrix idx id := by
     ext o j
-    simp [hws o, wireCoeff_input, Matrix.one_apply]
+    simp [hws o, Program.affineCoeff_input, Pi.single_apply, Matrix.one_apply, eq_comm]
   rw [hmat]
   by_cases hinj : Function.Injective idx
   · let σ : Equiv.Perm (Fin n) :=
@@ -200,17 +184,17 @@ private theorem norm_det_wireMatrix_zero [NormedCommRing K] [NormOneClass K]
 /-- Multilinear expansion of the wire-coefficient determinant along a row `o₀` reading gate `km`. -/
 private theorem det_wireMatrix_expand_gate [CommRing K] (p : Program (affineSignature K) n g)
     (ws : Fin n → Wire n g) (o₀ : Fin n) (km : Fin g) (hws_o₀ : ws o₀ = .gate km) :
-    (Matrix.of fun o j => wireCoeff p (ws o) j).det =
+    (Matrix.of fun o j => p.affineCoeff (ws o) j).det =
       ∑ a, (p.lines km).op.coeffs a *
         (Matrix.of fun o j =>
-          wireCoeff p (Function.update ws o₀ ((p.lines km).wires a) o) j).det := by
-  set M : Matrix (Fin n) (Fin n) K := Matrix.of fun o j => wireCoeff p (ws o) j
+          p.affineCoeff (Function.update ws o₀ ((p.lines km).wires a) o) j).det := by
+  set M : Matrix (Fin n) (Fin n) K := Matrix.of fun o j => p.affineCoeff (ws o) j
   have hM_eq : M = M.updateRow o₀ (∑ a, (p.lines km).op.coeffs a •
-      fun j => wireCoeff p ((p.lines km).wires a) j) := by
+      fun j => p.affineCoeff ((p.lines km).wires a) j) := by
     ext o j
     by_cases ho : o = o₀
     · subst ho
-      simp [M, hws_o₀, wireCoeff_gate, Finset.sum_apply]
+      simp [M, hws_o₀, Program.affineCoeff_gate, Finset.sum_apply]
     · simp [M, ho]
   rw [congrArg Matrix.det hM_eq, det_updateRow_finset_sum]
   refine Finset.sum_congr rfl fun a _ => ?_
@@ -235,8 +219,8 @@ private theorem norm_det_wireMatrix_expand_le [NormedCommRing K]
     (o₀ : Fin n) (hws_o₀ : ws o₀ = .gate ⟨m, hm1⟩)
     (hbefore_other : ∀ o, o ≠ o₀ → Wire.Before m (ws o)) {Pm : ℝ}
     (ih : ∀ ws' : Fin n → Wire n g, (∀ o, Wire.Before m (ws' o)) →
-      ‖(Matrix.of fun o j => wireCoeff p (ws' o) j).det‖ ≤ Pm) :
-    ‖(Matrix.of fun o j => wireCoeff p (ws o) j).det‖ ≤
+      ‖(Matrix.of fun o j => p.affineCoeff (ws' o) j).det‖ ≤ Pm) :
+    ‖(Matrix.of fun o j => p.affineCoeff (ws o) j).det‖ ≤
       (∑ a, ‖(p.lines ⟨m, hm1⟩).op.coeffs a‖) * Pm := by
   let km : Fin g := ⟨m, hm1⟩
   have hbefore_arg : ∀ a, Wire.Before m ((p.lines km).wires a) := fun a => by
@@ -246,10 +230,10 @@ private theorem norm_det_wireMatrix_expand_le [NormedCommRing K]
   rw [det_wireMatrix_expand_gate p ws o₀ km hws_o₀]
   calc ‖∑ a, (p.lines km).op.coeffs a *
           (Matrix.of fun o j =>
-            wireCoeff p (Function.update ws o₀ ((p.lines km).wires a) o) j).det‖
+            p.affineCoeff (Function.update ws o₀ ((p.lines km).wires a) o) j).det‖
       ≤ ∑ a, ‖(p.lines km).op.coeffs a‖ *
           ‖(Matrix.of fun o j =>
-            wireCoeff p (Function.update ws o₀ ((p.lines km).wires a) o) j).det‖ :=
+            p.affineCoeff (Function.update ws o₀ ((p.lines km).wires a) o) j).det‖ :=
         (norm_sum_le _ _).trans (Finset.sum_le_sum fun _ _ => norm_mul_le _ _)
     _ ≤ ∑ a, ‖(p.lines km).op.coeffs a‖ * Pm := by
         refine Finset.sum_le_sum fun a _ => mul_le_mul_of_nonneg_left (ih _ fun o => ?_)
@@ -267,7 +251,7 @@ private theorem norm_det_wireMatrix_le_stage [NormedCommRing K] [NormOneClass K]
     (p : Program (affineSignature K) n g) :
     ∀ {m : ℕ} (_ : m ≤ g) (ws : Fin n → Wire n g),
       (∀ o, Wire.Before m (ws o)) →
-      ‖(Matrix.of fun o j => wireCoeff p (ws o) j).det‖ ≤
+      ‖(Matrix.of fun o j => p.affineCoeff (ws o) j).det‖ ≤
         ∏ k ∈ Finset.univ.filter (fun k : Fin g => (k : ℕ) < m),
           max (1 : ℝ) (∑ a, ‖(p.lines k).op.coeffs a‖) := by
   intro m
@@ -343,11 +327,8 @@ theorem Computes.norm_det_le_prod_max_one_sum_norm {K : Type*} [NormedCommRing K
     {n : ℕ} {c : Circuit (affineSignature K) n n} {A : Matrix (Fin n) (Fin n) K}
     (hc : c.Computes (affineInterpretation K) (A *ᵥ ·)) :
     ‖A.det‖ ≤ ∏ k : Fin c.size, max (1 : ℝ) (∑ a, ‖(c.program.lines k).op.coeffs a‖) := by
-  have hA : A = Matrix.of fun o j => wireCoeff c.program (c.outputs o) j := by
-    ext o j
-    have hcoeff := congrArg₂ (· - ·) (congrFun (hc (Pi.single j 1)) o) (congrFun (hc 0) o)
-    simpa only [wireCoeff, Circuit.eval, Function.comp_apply, mulVec_zero, Pi.zero_apply,
-      mulVec_single_one, sub_zero, col_apply, of_apply] using hcoeff.symm
+  have hA : A = Matrix.of fun o => c.program.affineCoeff (c.outputs o) :=
+    Matrix.ext fun o j => congrFun (hc.affineCoeff_outputs o).symm j
   have hbefore : ∀ o, Wire.Before c.size (c.outputs o) := fun o => by
     cases h : c.outputs o with
     | input _ => trivial
