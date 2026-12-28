@@ -48,6 +48,9 @@ the contraction stack and all reachable `ContractState`s bounded by a polynomial
 * `Cslib.Algorithms.Lean.Arborescence.minArborescenceDec`, `.minOutArborescenceDec`,
   `.maxBranchingDec`: decision languages for bounded-cost spanning in/out-arborescences and
   bounded-weight branchings.
+* `Cslib.Algorithms.Lean.Arborescence.findCycleListImpl`, `.cycleMaskListImpl`: `O(n + |f|)`
+  array-backed compiler implementations wired via `@[csimp]` to `findCycleList` and
+  `cycleMaskList`.
 
 ## Main results
 
@@ -297,6 +300,578 @@ when some `v ≠ r` has no valid candidate arc. -/
 @[expose] def cycleMaskList (n : ℕ) (f : List ℕ) (x0 : ℕ) : List Bool :=
   (List.range n).map fun y =>
     (List.range n).any fun k => (followParent f)^[k] x0 == y
+
+private theorem toArray_getD_eq_followParent (f : List ℕ) (x : ℕ) :
+    f.toArray.getD x 0 = followParent f x := by
+  by_cases h : x < f.length
+  · simp [followParent, Array.getD, h]
+  · simp only [followParent, Array.getD, List.size_toArray, h, ↓reduceDIte,
+      List.getD_eq_default _ _ (Nat.le_of_not_lt h)]
+
+private def cycleMaskLoop (arr : Array ℕ) : ℕ → ℕ → Array Bool → Array Bool
+  | 0, _, mask => mask
+  | rem + 1, cur, mask =>
+    let mask' := if h : cur < mask.size then mask.set cur true h else mask
+    cycleMaskLoop arr rem (arr.getD cur 0) mask'
+
+private theorem cycleMaskLoop_size (arr : Array ℕ) :
+    ∀ rem cur mask, (cycleMaskLoop arr rem cur mask).size = mask.size
+  | 0, _, _ => rfl
+  | rem + 1, cur, mask => by
+    dsimp only [cycleMaskLoop]
+    rw [cycleMaskLoop_size arr rem]
+    split_ifs <;> simp
+
+private theorem cycleMaskLoop_getElem (arr : Array ℕ) :
+    ∀ rem cur mask y (hy : y < mask.size),
+      (cycleMaskLoop arr rem cur mask)[y]'(cycleMaskLoop_size arr rem cur mask ▸ hy) =
+        (mask[y] || (List.range rem).any fun k => (fun v => arr.getD v 0)^[k] cur == y)
+  | 0, _, _, _, _ => by simp [cycleMaskLoop]
+  | rem + 1, cur, mask, y, hy => by
+    dsimp only [cycleMaskLoop]
+    let mask' := if h : cur < mask.size then mask.set cur true h else mask
+    have hsz : mask'.size = mask.size := by dsimp only [mask']; split_ifs <;> simp
+    have hmy : mask'[y]'(hsz ▸ hy) = (mask[y] || (cur == y)) := by
+      dsimp only [mask']
+      split_ifs with hcur
+      · by_cases hcy : cur = y
+        · subst hcy; simp
+        · simp [Array.getElem_set, hcy]
+      · have hcy : cur ≠ y := fun h => hcur (h ▸ hy)
+        simp [hcy]
+    refine (cycleMaskLoop_getElem arr rem (arr.getD cur 0) mask' y (hsz ▸ hy)).trans ?_
+    rw [hmy, List.range_succ_eq_map, List.any_cons, List.any_map, Bool.or_assoc]
+    simp only [Function.iterate_zero, id_eq, Function.comp_def, Function.iterate_succ_apply]
+
+/-- Array-backed `O(n + |f|)` compiler implementation of `cycleMaskList`. -/
+def cycleMaskListImpl (n : ℕ) (f : List ℕ) (x0 : ℕ) : List Bool :=
+  (cycleMaskLoop f.toArray n x0 (Array.replicate n false)).toList
+
+/-- Proved compiler replacement of `cycleMaskList` by `cycleMaskListImpl`. -/
+@[csimp] theorem cycleMaskList_eq_cycleMaskListImpl : @cycleMaskList = @cycleMaskListImpl := by
+  funext n f x0
+  have hstep : (fun v => f.toArray.getD v 0) = followParent f :=
+    funext (toArray_getD_eq_followParent f)
+  apply List.ext_getElem
+  · simp [cycleMaskList, cycleMaskListImpl, cycleMaskLoop_size]
+  · intro y hy1 _
+    have hy : y < n := by simpa [cycleMaskList] using hy1
+    have hy' : y < (Array.replicate n false).size := by simpa using hy
+    simp only [cycleMaskList, cycleMaskListImpl, List.getElem_map, List.getElem_range,
+      Array.getElem_toList, cycleMaskLoop_getElem f.toArray n x0 (Array.replicate n false) y hy',
+      Array.getElem_replicate, Bool.false_or, hstep]
+
+private def clampedStep (arr : Array ℕ) (N v : ℕ) : ℕ :=
+  if v < N then
+    let nxt := arr.getD v 0
+    if nxt < N then nxt else N
+  else 0
+
+private def walkCycleLoop (arr : Array ℕ) (N : ℕ) :
+    ℕ → ℕ → ℕ → Array ℕ → ℕ × ℕ × Array ℕ
+  | 0, cur, t, stamp => (cur, t, stamp)
+  | fuel + 1, cur, t, stamp =>
+    if h : cur < stamp.size then
+      if stamp[cur] == 0 then
+        walkCycleLoop arr N fuel (clampedStep arr N cur) (t + 1) (stamp.set cur t h)
+      else (cur, t, stamp)
+    else (cur, t, stamp)
+
+private def scanCycleLoop (arr : Array ℕ) (N n r : ℕ) : ℕ → ℕ → ℕ → ℕ
+  | 0, _, best => best
+  | rem + 1, cur, best =>
+    let best' := if cur < n && cur != r && cur < best then cur else best
+    scanCycleLoop arr N n r rem (clampedStep arr N cur) best'
+
+private def findCycleOuterLoop (arr : Array ℕ) (N n r : ℕ) :
+    ℕ → ℕ → ℕ → ℕ → Array ℕ → ℕ
+  | 0, _, _, best, _ => best
+  | rem + 1, start, nextTime, best, stamp =>
+    if stamp.getD start 0 != 0 then
+      findCycleOuterLoop arr N n r rem (start + 1) nextTime best stamp
+    else
+      let (entry, tEnd, stamp') := walkCycleLoop arr N (N + 1) start nextTime stamp
+      let entryStamp := stamp'.getD entry 0
+      let best' :=
+        if nextTime ≤ entryStamp && tEnd - entryStamp ≤ n then
+          scanCycleLoop arr N n r (tEnd - entryStamp) entry best
+        else best
+      findCycleOuterLoop arr N n r rem (start + 1) tEnd best' stamp'
+
+private def clampIdx (N v : ℕ) : ℕ :=
+  if v < N then v else N
+
+private def OnShortCycle (g : ℕ → ℕ) (n v : ℕ) : Prop :=
+  ∃ k < n, g^[k + 1] v = v
+
+private theorem clampedStep_lt (arr : Array ℕ) (N v : ℕ) : clampedStep arr N v < N + 1 := by
+  unfold clampedStep
+  dsimp only
+  split_ifs <;> omega
+
+private theorem clampIdx_followParent {f : List ℕ} {N : ℕ} (hf : f.length ≤ N)
+    (v : ℕ) : clampIdx N (followParent f v) = clampedStep f.toArray N (clampIdx N v) := by
+  by_cases hv : v < N
+  · simp only [clampIdx, clampedStep, hv, ↓reduceIte, toArray_getD_eq_followParent]
+  · have hdef : followParent f v = 0 := List.getD_eq_default f 0 (by omega)
+    simp only [clampIdx, clampedStep, hv, hdef, ↓reduceIte, Nat.lt_irrefl]
+    split_ifs <;> omega
+
+private theorem hasCycleFromList_iff_clamped {n N x : ℕ} {f : List ℕ} (hn : n ≤ N)
+    (hf : f.length ≤ N) (hx : x < n) :
+    hasCycleFromList n f x = true ↔ OnShortCycle (clampedStep f.toArray N) n x := by
+  have hiter : ∀ k, clampIdx N ((followParent f)^[k] x) = (clampedStep f.toArray N)^[k] x := by
+    intro k
+    induction k with
+    | zero => simp [clampIdx, show x < N by omega]
+    | succ k ih =>
+      rw [Function.iterate_succ_apply', Function.iterate_succ_apply',
+        clampIdx_followParent hf, ih]
+  simp only [hasCycleFromList, OnShortCycle, List.any_eq_true, List.mem_range, beq_iff_eq]
+  refine exists_congr fun k => and_congr_right fun _ => ?_
+  rw [← hiter (k + 1)]
+  unfold clampIdx
+  split_ifs <;> omega
+
+private theorem no_cycle_of_reaches_closed {g : ℕ → ℕ} {P : ℕ → Prop}
+    (hcl : ∀ v, P v → P (g v)) {v d : ℕ} (hv : ¬P v) (hd : P (g^[d] v)) :
+    ∀ k, 0 < k → g^[k] v ≠ v := by
+  have hreach : ∀ m, P (g^[m] (g^[d] v)) := by
+    intro m
+    induction m with
+    | zero => exact hd
+    | succ m ih => rw [Function.iterate_succ_apply']; exact hcl _ ih
+  intro k hk heq
+  have hmul : g^[d * k] v = v := Function.IsPeriodicPt.const_mul heq d
+  have hle : d ≤ d * k := Nat.le_mul_of_pos_right d hk
+  rw [← Nat.sub_add_cancel hle, Function.iterate_add_apply] at hmul
+  exact hv (hmul ▸ hreach (d * k - d))
+
+private theorem period_le_of_distinct_cycle {g : ℕ → ℕ} {c L a n : ℕ}
+    (hc : g^[L] c = c) (hdist : ∀ i < L, ∀ j < L, g^[i] c = g^[j] c → i = j) (ha : a < L) :
+    OnShortCycle g n (g^[a] c) ↔ L ≤ n := by
+  have hL : 0 < L := by omega
+  constructor
+  · rintro ⟨k, hk, hcyc⟩
+    by_contra hlt
+    have h1 : g^[k + 1 + a] c = g^[a] c := by rw [Function.iterate_add_apply, hcyc]
+    rw [← Function.IsPeriodicPt.iterate_mod_apply hc] at h1
+    have hmod := hdist ((k + 1 + a) % L) (Nat.mod_lt _ hL) a ha h1
+    have hdiv := Nat.div_add_mod (k + 1 + a) L
+    have hq_lt : (k + 1 + a) / L < 2 :=
+      Nat.div_lt_of_lt_mul (by simpa [Nat.mul_comm] using show k + 1 + a < L * 2 by omega)
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hq_lt with hq | hq
+    · rw [Nat.lt_one_iff.mp hq, Nat.mul_zero, hmod] at hdiv; omega
+    · rw [hq, Nat.mul_one, hmod] at hdiv; omega
+  · intro hle
+    refine ⟨L - 1, by omega, ?_⟩
+    rw [Nat.sub_add_cancel hL]
+    exact Function.IsPeriodicPt.apply_iterate hc a
+
+private theorem array_getD_set (st : Array ℕ) {i : ℕ} (hi : i < st.size) (t v : ℕ) :
+    (st.set i t hi).getD v 0 = if v = i then t else st.getD v 0 := by
+  by_cases hvi : v = i
+  · subst hvi; simp [Array.getD, hi]
+  · by_cases hv : v < st.size
+    · simp [Array.getD, hv, Ne.symm hvi, hvi]
+    · simp [Array.getD, hv, hvi]
+
+private def zeroCount (M : ℕ) (st : Array ℕ) : ℕ :=
+  ((Finset.range M).filter fun i => st.getD i 0 = 0).card
+
+private theorem zeroCount_le (M : ℕ) (st : Array ℕ) : zeroCount M st ≤ M :=
+  (Finset.card_le_card (Finset.filter_subset _ _)).trans_eq (Finset.card_range M)
+
+private theorem zeroCount_set_lt {M : ℕ} {st : Array ℕ} {i t : ℕ} (hiM : i < M)
+    (hi : i < st.size) (h0 : st[i] = 0) (ht : t ≠ 0) :
+    zeroCount M (st.set i t hi) < zeroCount M st := by
+  refine Finset.card_lt_card (Finset.ssubset_iff_of_subset (fun j hj => ?_) |>.mpr ⟨i, ?_, ?_⟩)
+  · simp only [Finset.mem_filter, Finset.mem_range, array_getD_set] at hj ⊢
+    refine ⟨hj.1, ?_⟩
+    by_cases hji : j = i
+    · exact absurd (by simpa [hji] using hj.2) ht
+    · simpa [hji] using hj.2
+  · simp [Finset.mem_filter, Finset.mem_range, hiM, Array.getD, hi, h0]
+  · simp [Finset.mem_filter, ht]
+
+private structure WalkInv (g : ℕ → ℕ) (N t0 start d : ℕ) (st0 st : Array ℕ) : Prop where
+  size : st.size = N + 1
+  old_eq : ∀ v < N + 1, st0.getD v 0 ≠ 0 → st.getD v 0 = st0.getD v 0
+  new_stamp : ∀ v < N + 1, st0.getD v 0 = 0 →
+    (st.getD v 0 = 0 ∧ ∀ j < d, g^[j] start ≠ v) ∨
+    ∃ j < d, g^[j] start = v ∧ st.getD v 0 = t0 + j
+  fresh : ∀ j < d, st0.getD (g^[j] start) 0 = 0
+  nodup : ∀ i < d, ∀ j < d, g^[i] start = g^[j] start → i = j
+
+private theorem walkInv_step {g : ℕ → ℕ} {N t0 start d : ℕ} {st0 st : Array ℕ}
+    (ht0 : 0 < t0) (hw : WalkInv g N t0 start d st0 st) {hcur : g^[d] start < st.size}
+    (h0 : st[g^[d] start]'hcur = 0) :
+    WalkInv g N t0 start (d + 1) st0 (st.set (g^[d] start) (t0 + d) hcur) := by
+  set cur := g^[d] start
+  have hcurN : cur < N + 1 := hw.size ▸ hcur
+  have hcur0 : st.getD cur 0 = 0 := by simpa [Array.getD, hcur] using h0
+  have hst0_cur : st0.getD cur 0 = 0 := by
+    by_contra hne
+    exact hne (hw.old_eq cur hcurN hne ▸ hcur0)
+  have hne_prev : ∀ j < d, g^[j] start ≠ cur :=
+    (hw.new_stamp cur hcurN hst0_cur).elim (fun h => h.2)
+      fun ⟨_, _, _, hst⟩ => by omega
+  refine ⟨by simp [hw.size], fun v hv hne => ?_, fun v hv hv0 => ?_, fun j hj => ?_,
+    fun i hi j hj hij => ?_⟩
+  · have hne_cur : v ≠ cur := fun h => hne (h ▸ hst0_cur)
+    rw [array_getD_set, ite_eq_right (fun h => absurd h hne_cur), hw.old_eq v hv hne]
+  · rw [array_getD_set]
+    by_cases hvc : v = cur
+    · exact .inr ⟨d, Nat.lt_succ_self d, hvc.symm, by simp [cur, hvc]⟩
+    · rw [ite_eq_right (fun h => absurd h hvc)]
+      rcases hw.new_stamp v hv hv0 with ⟨hs, hno⟩ | ⟨j, hj, heq, hst⟩
+      · exact .inl ⟨hs, fun j hj => by
+          rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | rfl
+          · exact hno j hlt
+          · exact Ne.symm hvc⟩
+      · exact .inr ⟨j, Nat.lt_succ_of_lt hj, heq, hst⟩
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | rfl
+    · exact hw.fresh j hlt
+    · exact hst0_cur
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hi' | rfl <;>
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | rfl
+    · exact hw.nodup i hi' j hj' hij
+    · exact absurd hij (hne_prev i hi')
+    · exact absurd hij.symm (hne_prev j hj')
+    · rfl
+
+private theorem walkCycleLoop_spec (arr : Array ℕ) (N t0 start : ℕ) (st0 : Array ℕ)
+    (ht0 : 0 < t0) (hstart : start < N + 1) :
+    ∀ fuel d st, zeroCount (N + 1) st ≤ fuel → WalkInv (clampedStep arr N) N t0 start d st0 st →
+      let res := walkCycleLoop arr N fuel ((clampedStep arr N)^[d] start) (t0 + d) st
+      ∃ d', d ≤ d' ∧ res.1 = (clampedStep arr N)^[d'] start ∧ res.2.1 = t0 + d' ∧
+        res.2.2.getD res.1 0 ≠ 0 ∧ WalkInv (clampedStep arr N) N t0 start d' st0 res.2.2
+  | 0, d, st, hz, hw => by
+    have hcurN : (clampedStep arr N)^[d] start < N + 1 :=
+      Set.MapsTo.iterate (s := Set.Iio (N + 1)) (fun u _ => clampedStep_lt arr N u) d hstart
+    have hne : st.getD ((clampedStep arr N)^[d] start) 0 ≠ 0 := fun h0 => by
+      have hpos : 0 < zeroCount (N + 1) st :=
+        Finset.card_pos.mpr ⟨_, Finset.mem_filter.mpr ⟨Finset.mem_range.mpr hcurN, h0⟩⟩
+      omega
+    exact ⟨d, le_rfl, rfl, rfl, hne, hw⟩
+  | fuel + 1, d, st, hz, hw => by
+    dsimp only [walkCycleLoop]
+    have hcur : (clampedStep arr N)^[d] start < st.size :=
+      hw.size.symm ▸ Set.MapsTo.iterate (s := Set.Iio (N + 1))
+        (fun u _ => clampedStep_lt arr N u) d hstart
+    simp only [hcur, ↓reduceDIte]
+    by_cases h0 : st[(clampedStep arr N)^[d] start]'hcur = 0
+    · simp only [h0, beq_self_eq_true, ↓reduceIte]
+      have hz' : zeroCount (N + 1) (st.set _ (t0 + d) hcur) ≤ fuel :=
+        Nat.le_of_lt_succ ((zeroCount_set_lt (hw.size ▸ hcur) hcur h0 (by omega)).trans_le hz)
+      have hw' := walkInv_step ht0 hw h0
+      have hstep : clampedStep arr N ((clampedStep arr N)^[d] start) =
+          (clampedStep arr N)^[d + 1] start := (Function.iterate_succ_apply' _ d start).symm
+      rw [hstep, show t0 + d + 1 = t0 + (d + 1) by omega]
+      obtain ⟨d', hd', h1, h2, h3, h4⟩ := walkCycleLoop_spec arr N t0 start st0 ht0 hstart
+        fuel (d + 1) _ hz' hw'
+      exact ⟨d', by omega, h1, h2, h3, h4⟩
+    · simp only [beq_eq_false_iff_ne.mpr h0, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨d, le_rfl, rfl, rfl, by simp [Array.getD, hcur, h0], hw⟩
+
+private theorem walkInv_closed {g : ℕ → ℕ} {N t0 start d : ℕ} {st0 st : Array ℕ}
+    (hg : ∀ v, g v < N + 1) (ht0 : 0 < t0)
+    (hcl : ∀ v < N + 1, st0.getD v 0 ≠ 0 → st0.getD (g v) 0 ≠ 0)
+    (hw : WalkInv g N t0 start d st0 st) (hcur : st.getD (g^[d] start) 0 ≠ 0) :
+    ∀ v < N + 1, st.getD v 0 ≠ 0 → st.getD (g v) 0 ≠ 0 := by
+  intro v hv hne
+  by_cases hv0 : st0.getD v 0 = 0
+  · rcases hw.new_stamp v hv hv0 with ⟨h0, _⟩ | ⟨j, hj, rfl, _⟩
+    · exact absurd h0 hne
+    · rw [← Function.iterate_succ_apply' g j start]
+      rcases Nat.lt_or_eq_of_le (Nat.succ_le_of_lt hj) with hj1 | hj1
+      · have hlt1 : g^[j + 1] start < N + 1 := by rw [Function.iterate_succ_apply']; exact hg _
+        rcases hw.new_stamp _ hlt1 (hw.fresh (j + 1) hj1) with ⟨_, hno⟩ | ⟨k, _, _, hst⟩
+        · exact absurd rfl (hno (j + 1) hj1)
+        · rw [hst]; omega
+      · exact hj1 ▸ hcur
+  · rw [hw.old_eq (g v) (hg v) (hcl v hv hv0)]
+    exact hcl v hv hv0
+
+private theorem walkInv_old_hit_no_cycle {g : ℕ → ℕ} {N n t0 start d : ℕ} {st0 st : Array ℕ}
+    (hg : ∀ v, g v < N + 1) (hstart : start < N + 1)
+    (hcl : ∀ v < N + 1, st0.getD v 0 ≠ 0 → st0.getD (g v) 0 ≠ 0)
+    (hw : WalkInv g N t0 start d st0 st)
+    (hcur_ne : st.getD (g^[d] start) 0 ≠ 0) (hcur_lt : st.getD (g^[d] start) 0 < t0)
+    {v : ℕ} (hv : v < N + 1) (hv0 : st0.getD v 0 = 0) (hv1 : st.getD v 0 ≠ 0) :
+    ¬OnShortCycle g n v := by
+  have hcurN : g^[d] start < N + 1 :=
+    Set.MapsTo.iterate (s := Set.Iio (N + 1)) (fun u _ => hg u) d hstart
+  have hcur0 : st0.getD (g^[d] start) 0 ≠ 0 := fun h0 =>
+    (hw.new_stamp _ hcurN h0).elim (fun h => hcur_ne h.1) fun ⟨_, _, _, hst⟩ => by omega
+  rcases hw.new_stamp v hv hv0 with ⟨h, _⟩ | ⟨j, hj, rfl, _⟩
+  · exact absurd h hv1
+  · rintro ⟨k, _, hk⟩
+    have hreach : g^[d - j] (g^[j] start) = g^[d] start := by
+      rw [← Function.iterate_add_apply, Nat.sub_add_cancel hj.le]
+    exact no_cycle_of_reaches_closed (P := fun u => u < N + 1 ∧ st0.getD u 0 ≠ 0)
+      (fun u hu => ⟨hg u, hcl u hu.1 hu.2⟩) (fun h => h.2 hv0)
+      ⟨hreach.symm ▸ hcurN, hreach ▸ hcur0⟩ (k + 1) (Nat.succ_pos k) hk
+
+private theorem walkInv_new_hit_cycle_iff {g : ℕ → ℕ} {N n t0 start d : ℕ} {st0 st : Array ℕ}
+    (hg : ∀ v, g v < N + 1) (hstart : start < N + 1)
+    (hlt : ∀ v < N + 1, st0.getD v 0 < t0)
+    (hw : WalkInv g N t0 start d st0 st) (hge : t0 ≤ st.getD (g^[d] start) 0) :
+    let c := g^[d] start
+    let L := t0 + d - st.getD c 0
+    (∀ a < L, st.getD (g^[a] c) 0 ≠ 0 ∧ (L ≤ n → OnShortCycle g n (g^[a] c))) ∧
+    (∀ v < N + 1, st0.getD v 0 = 0 → st.getD v 0 ≠ 0 → OnShortCycle g n v →
+      L ≤ n ∧ ∃ a < L, g^[a] c = v) := by
+  have ht0 : 0 < t0 := Nat.lt_of_le_of_lt (Nat.zero_le _) (hlt start hstart)
+  have hcN : g^[d] start < N + 1 :=
+    Set.MapsTo.iterate (s := Set.Iio (N + 1)) (fun u _ => hg u) d hstart
+  set c := g^[d] start
+  have hc0 : st0.getD c 0 = 0 := by
+    by_contra hne
+    have := hlt c hcN
+    rw [hw.old_eq c hcN hne] at hge
+    omega
+  rcases hw.new_stamp c hcN hc0 with ⟨h0, _⟩ | ⟨j₀, hj₀, hj₀_eq, hj₀_st⟩
+  · omega
+  set L := t0 + d - st.getD c 0
+  have hL : 0 < L := by omega
+  have hiter_c (a : ℕ) : g^[a] c = g^[a + j₀] start := by
+    rw [← hj₀_eq, ← Function.iterate_add_apply]
+  have hc_per : g^[L] c = c := by rw [hiter_c L, show L + j₀ = d by omega]
+  have hdist : ∀ i < L, ∀ j < L, g^[i] c = g^[j] c → i = j := fun i hi j hj hij => by
+    have := hw.nodup (i + j₀) (by omega) (j + j₀) (by omega) (by simpa [hiter_c] using hij)
+    omega
+  refine ⟨fun a ha => ⟨?_, fun hle => (period_le_of_distinct_cycle hc_per hdist ha).mpr hle⟩,
+    fun v hv hv0 hv1 hcyc => ?_⟩
+  · rw [hiter_c a]
+    have hlt_aj : g^[a + j₀] start < N + 1 :=
+      Set.MapsTo.iterate (s := Set.Iio (N + 1)) (fun u _ => hg u) (a + j₀) hstart
+    rcases hw.new_stamp _ hlt_aj (hw.fresh (a + j₀) (by omega)) with
+      ⟨_, hno⟩ | ⟨_, _, _, hst⟩
+    · exact absurd rfl (hno (a + j₀) (by omega))
+    · omega
+  · rcases hw.new_stamp v hv hv0 with ⟨h0, _⟩ | ⟨j, hj, rfl, _⟩
+    · exact absurd h0 hv1
+    · by_cases hlt' : j < j₀
+      · rcases hcyc with ⟨k, _, hk⟩
+        have hreach : g^[j₀ - j] (g^[j] start) = c := by
+          rw [← Function.iterate_add_apply, Nat.sub_add_cancel hlt'.le, hj₀_eq]
+        refine absurd hk (no_cycle_of_reaches_closed (P := fun u => ∃ a < L, g^[a] c = u)
+          (d := j₀ - j)
+          (fun u ⟨a, ha, hau⟩ => ⟨(a + 1) % L, Nat.mod_lt _ hL, by
+            rw [Function.IsPeriodicPt.iterate_mod_apply hc_per, Function.iterate_succ_apply', hau]⟩)
+          (fun ⟨a, ha, hau⟩ => by
+            rw [hiter_c a] at hau
+            have := hw.nodup (a + j₀) (by omega) j hj hau
+            omega)
+          ⟨0, hL, hreach.symm⟩ (k + 1) (Nat.succ_pos k))
+      · have ha : j - j₀ < L := by omega
+        have heq : g^[j - j₀] c = g^[j] start := by rw [hiter_c, Nat.sub_add_cancel (by omega)]
+        rw [← heq] at hcyc
+        exact ⟨(period_le_of_distinct_cycle hc_per hdist ha).mp hcyc, j - j₀, ha, heq⟩
+
+private theorem scanCycleLoop_spec (arr : Array ℕ) (N n r : ℕ) :
+    ∀ rem cur best,
+      let out := scanCycleLoop arr N n r rem cur best
+      out ≤ best ∧
+      (out = best ∨ ∃ a < rem, out = (clampedStep arr N)^[a] cur ∧ out < n ∧ out ≠ r) ∧
+      ∀ a < rem, (clampedStep arr N)^[a] cur < n → (clampedStep arr N)^[a] cur ≠ r →
+        out ≤ (clampedStep arr N)^[a] cur
+  | 0, _, _ => ⟨le_rfl, .inl rfl, fun _ h => nomatch h⟩
+  | rem + 1, cur, best => by
+    dsimp only [scanCycleLoop]
+    set best' := if cur < n && cur != r && cur < best then cur else best
+    have hb' : best' ≤ best := by
+      dsimp only [best']; split_ifs with h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at h; omega
+      · exact le_rfl
+    have hb'_case : best' = best ∨ (best' = cur ∧ cur < n ∧ cur ≠ r) := by
+      dsimp only [best']; split_ifs with h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at h
+        exact .inr ⟨rfl, h.1.1, h.1.2⟩
+      · exact .inl rfl
+    have hb'_cur : cur < n → cur ≠ r → best' ≤ cur := fun h1 h2 => by
+      dsimp only [best']; split_ifs with h
+      · exact le_rfl
+      · simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, not_and, not_lt] at h
+        exact h ⟨h1, h2⟩
+    obtain ⟨h1, h2, h3⟩ := scanCycleLoop_spec arr N n r rem (clampedStep arr N cur) best'
+    refine ⟨h1.trans hb', ?_, fun a ha hlt hne => ?_⟩
+    · rcases h2 with h2 | ⟨a, ha, heq, hlt, hne⟩
+      · rw [h2]
+        exact hb'_case.elim .inl fun ⟨heq, hlt, hne⟩ =>
+          .inr ⟨0, Nat.zero_lt_succ _, heq, heq ▸ hlt, heq ▸ hne⟩
+      · exact .inr ⟨a + 1, Nat.succ_lt_succ ha, by simpa [Function.iterate_succ_apply] using heq,
+          hlt, hne⟩
+    · cases a with
+      | zero => exact h1.trans (hb'_cur hlt hne)
+      | succ a =>
+        simp only [Function.iterate_succ_apply] at hlt hne ⊢
+        exact h3 a (Nat.lt_of_succ_lt_succ ha) hlt hne
+
+private structure OuterInv (g : ℕ → ℕ) (N n r start nextTime best : ℕ) (st : Array ℕ) : Prop where
+  size : st.size = N + 1
+  time_pos : 0 < nextTime
+  lt_time : ∀ v < N + 1, st.getD v 0 < nextTime
+  closed : ∀ v < N + 1, st.getD v 0 ≠ 0 → st.getD (g v) 0 ≠ 0
+  seen_prefix : ∀ x < start, st.getD x 0 ≠ 0
+  best_le : best ≤ n
+  best_hit : best < n → best ≠ r ∧ OnShortCycle g n best ∧ st.getD best 0 ≠ 0
+  best_min : ∀ v < n, v ≠ r → OnShortCycle g n v → st.getD v 0 ≠ 0 → best ≤ v
+
+private theorem walkInv_lt_time {g : ℕ → ℕ} {N t0 start d : ℕ} {st0 st : Array ℕ}
+    (hlt : ∀ v < N + 1, st0.getD v 0 < t0) (hw : WalkInv g N t0 start d st0 st) :
+    ∀ v < N + 1, st.getD v 0 < t0 + d := fun v hv => by
+  have hvlt := hlt v hv
+  by_cases hv0 : st0.getD v 0 = 0
+  · exact (hw.new_stamp v hv hv0).elim (fun h => by omega) fun ⟨_, _, _, _⟩ => by omega
+  · exact hw.old_eq v hv hv0 ▸ Nat.lt_of_lt_of_le hvlt (Nat.le_add_right t0 d)
+
+private theorem walkInv_seen_step {g : ℕ → ℕ} {N t0 start d : ℕ} {st0 st : Array ℕ}
+    (ht0 : 0 < t0) (hstN : start < N + 1) (hd : 0 < d) (h0 : st0.getD start 0 = 0)
+    (hseen : ∀ x < start, st0.getD x 0 ≠ 0) (hw : WalkInv g N t0 start d st0 st) :
+    ∀ x < start + 1, st.getD x 0 ≠ 0 := fun x hx =>
+  (Nat.lt_succ_iff_lt_or_eq.mp hx).elim
+    (fun hlt => hw.old_eq x (by omega) (hseen x hlt) ▸ hseen x hlt)
+    (fun heq => heq ▸ (hw.new_stamp start hstN h0).elim
+      (fun h => absurd rfl (h.2 0 hd)) fun ⟨_, _, _, _⟩ => by omega)
+
+private theorem walkInv_pos_steps {g : ℕ → ℕ} {N t0 start d : ℕ} {st0 st : Array ℕ}
+    (hstN : start < N + 1) (h0 : st0.getD start 0 = 0) (hw : WalkInv g N t0 start d st0 st)
+    (hcur_ne : st.getD (g^[d] start) 0 ≠ 0) : 0 < d := by
+  cases d with
+  | zero =>
+    exact absurd ((hw.new_stamp start hstN h0).elim (·.1) fun ⟨_, h, _⟩ => nomatch h) hcur_ne
+  | succ _ => exact Nat.succ_pos _
+
+private theorem outerInv_walk_step (arr : Array ℕ) {N n r start nextTime best : ℕ} {st : Array ℕ}
+    (hn : n ≤ N) (hstart : start < n) (h0 : st.getD start 0 = 0)
+    (hinv : OuterInv (clampedStep arr N) N n r start nextTime best st) :
+    let res := walkCycleLoop arr N (N + 1) start nextTime st
+    let entryStamp := res.2.2.getD res.1 0
+    let best' :=
+      if nextTime ≤ entryStamp && res.2.1 - entryStamp ≤ n then
+        scanCycleLoop arr N n r (res.2.1 - entryStamp) res.1 best
+      else best
+    OuterInv (clampedStep arr N) N n r (start + 1) res.2.1 best' res.2.2 := by
+  set g := clampedStep arr N
+  have hstN : start < N + 1 := by omega
+  obtain ⟨d, _, hentry, htEnd, hcur_ne, hw⟩ := walkCycleLoop_spec arr N nextTime start st
+    hinv.time_pos hstN (N + 1) 0 st (zeroCount_le (N + 1) st)
+    ⟨hinv.size, fun _ _ _ => rfl, fun _ _ hv0 => .inl ⟨hv0, fun _ h => (nomatch h)⟩,
+      fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
+  simp only [Function.iterate_zero, id_eq, Nat.add_zero] at hentry htEnd hcur_ne hw
+  dsimp only
+  rw [hentry] at hcur_ne ⊢
+  rw [htEnd]
+  set st' := (walkCycleLoop arr N (N + 1) start nextTime st).2.2
+  set es := st'.getD ((clampedStep arr N)^[d] start) 0
+  have hd := walkInv_pos_steps hstN h0 hw hcur_ne
+  have hmk {b : ℕ} (hb_le : b ≤ n)
+      (hb_hit : b < n → b ≠ r ∧ OnShortCycle g n b ∧ st'.getD b 0 ≠ 0)
+      (hb_min : ∀ v < n, v ≠ r → OnShortCycle g n v → st'.getD v 0 ≠ 0 → b ≤ v) :
+      OuterInv g N n r (start + 1) (nextTime + d) b st' :=
+    ⟨hw.size, Nat.lt_of_lt_of_le hinv.time_pos (Nat.le_add_right _ _),
+      walkInv_lt_time hinv.lt_time hw,
+      walkInv_closed (clampedStep_lt arr N) hinv.time_pos hinv.closed hw hcur_ne,
+      walkInv_seen_step hinv.time_pos hstN hd h0 hinv.seen_prefix hw, hb_le, hb_hit, hb_min⟩
+  have hold_hit : best < n → best ≠ r ∧ OnShortCycle g n best ∧ st'.getD best 0 ≠ 0 := fun hb =>
+    let ⟨h1, h2, h3⟩ := hinv.best_hit hb
+    ⟨h1, h2, hw.old_eq best (by omega) h3 ▸ h3⟩
+  split_ifs with hc
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    have hnew := walkInv_new_hit_cycle_iff (n := n) (clampedStep_lt arr N) hstN
+      hinv.lt_time hw hc.1
+    have hsc := scanCycleLoop_spec arr N n r (nextTime + d - es) (g^[d] start) best
+    refine hmk (hsc.1.trans hinv.best_le) (fun hlt => ?_) fun v hv hvr hcyc hv1 => ?_
+    · rcases hsc.2.1 with heq | ⟨a, ha, heq, _, hne⟩
+      · exact heq.symm ▸ hold_hit (heq ▸ hlt)
+      · exact ⟨hne, heq.symm ▸ (hnew.1 a ha).2 hc.2, heq.symm ▸ (hnew.1 a ha).1⟩
+    · by_cases hv0 : st.getD v 0 = 0
+      · obtain ⟨_, a, ha, rfl⟩ := hnew.2 v (by omega) hv0 hv1 hcyc
+        exact hsc.2.2 a ha hv hvr
+      · exact hsc.1.trans (hinv.best_min v hv hvr hcyc hv0)
+  · refine hmk hinv.best_le hold_hit fun v hv hvr hcyc hv1 => ?_
+    by_cases hv0 : st.getD v 0 = 0
+    · simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at hc
+      by_cases hge : nextTime ≤ es
+      · exact absurd ((walkInv_new_hit_cycle_iff (clampedStep_lt arr N) hstN
+          hinv.lt_time hw hge).2 v (by omega) hv0 hv1 hcyc).1 (hc hge)
+      · exact absurd hcyc (walkInv_old_hit_no_cycle (clampedStep_lt arr N) hstN hinv.closed hw
+          hcur_ne (by omega) (by omega) hv0 hv1)
+    · exact hinv.best_min v hv hvr hcyc hv0
+
+private theorem findCycleOuterLoop_spec (arr : Array ℕ) {N n r : ℕ} (hn : n ≤ N) :
+    ∀ rem start nextTime best st, start + rem = n →
+      OuterInv (clampedStep arr N) N n r start nextTime best st →
+      let res := findCycleOuterLoop arr N n r rem start nextTime best st
+      res ≤ n ∧
+      (res < n → res ≠ r ∧ OnShortCycle (clampedStep arr N) n res) ∧
+      ∀ v < n, v ≠ r → OnShortCycle (clampedStep arr N) n v → res ≤ v
+  | 0, start, _, best, st, hsum, hinv =>
+    ⟨hinv.best_le, fun hb => ⟨(hinv.best_hit hb).1, (hinv.best_hit hb).2.1⟩,
+      fun v hv hvr hcyc => hinv.best_min v hv hvr hcyc (hinv.seen_prefix v (by omega))⟩
+  | rem + 1, start, nextTime, best, st, hsum, hinv => by
+    by_cases h0 : st.getD start 0 = 0
+    · simpa only [findCycleOuterLoop, h0, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] using
+        findCycleOuterLoop_spec arr hn rem (start + 1) _ _ _ (by omega)
+          (outerInv_walk_step arr hn (by omega) h0 hinv)
+    · simpa only [findCycleOuterLoop, bne_iff_ne, ne_eq, h0, not_false_eq_true, ↓reduceIte] using
+        findCycleOuterLoop_spec arr hn rem (start + 1) nextTime best st (by omega)
+          ⟨hinv.size, hinv.time_pos, hinv.lt_time, hinv.closed, fun x hx =>
+            (Nat.lt_succ_iff_lt_or_eq.mp hx).elim (hinv.seen_prefix x) (· ▸ h0),
+            hinv.best_le, hinv.best_hit, hinv.best_min⟩
+
+/-- Array-backed `O(n + |f|)` timestamp-DFS compiler implementation of `findCycleList`. -/
+def findCycleListImpl (n r : ℕ) (f : List ℕ) : Option ℕ :=
+  if n == 0 then none
+  else
+    let arr := f.toArray
+    let N := max n arr.size
+    let best := findCycleOuterLoop arr N n r n 0 1 n (Array.replicate (N + 1) 0)
+    if best < n then some best else none
+
+/-- Proved compiler replacement of `findCycleList` by `findCycleListImpl`. -/
+@[csimp] theorem findCycleList_eq_findCycleListImpl : @findCycleList = @findCycleListImpl := by
+  funext n r f
+  unfold findCycleListImpl
+  by_cases hn0 : n = 0
+  · subst hn0; simp [findCycleList]
+  · simp only [beq_eq_false_iff_ne.mpr hn0, Bool.false_eq_true, ↓reduceIte]
+    set N := max n f.toArray.size
+    have hnN : n ≤ N := Nat.le_max_left _ _
+    have hfN : f.length ≤ N := by simp [N]
+    have hrep (v : ℕ) : (Array.replicate (N + 1) 0).getD v 0 = 0 := by
+      simp [Array.getD]
+    have hinit : OuterInv (clampedStep f.toArray N) N n r 0 1 n (Array.replicate (N + 1) 0) :=
+      ⟨by simp, Nat.one_pos, fun v _ => by simp [hrep],
+        fun v _ h => absurd (hrep v) h, fun _ h => (nomatch h), le_rfl,
+        fun h => absurd h (Nat.lt_irrefl n), fun v _ _ _ h => absurd (hrep v) h⟩
+    obtain ⟨hbest_le, hbest_hit, hbest_min⟩ := findCycleOuterLoop_spec f.toArray hnN n 0 1 n
+      (Array.replicate (N + 1) 0) (Nat.zero_add n) hinit
+    set best := findCycleOuterLoop f.toArray N n r n 0 1 n (Array.replicate (N + 1) 0)
+    split_ifs with hb
+    · obtain ⟨hbr, hbc⟩ := hbest_hit hb
+      rw [findCycleList, List.find?_eq_some_iff_append]
+      refine ⟨by simp [hbr, (hasCycleFromList_iff_clamped hnN hfN hb).mpr hbc],
+        List.range best, (List.range (n - best - 1)).map (· + (best + 1)), ?_, fun x hx => ?_⟩
+      · have hn_split : n = best + (1 + (n - best - 1)) := by omega
+        conv_lhs => rw [hn_split, List.range_add, List.range_add]
+        simp [List.range_one, Nat.add_comm]
+      · have hxlt : x < best := List.mem_range.mp hx
+        cases h : ((x != r) && hasCycleFromList n f x)
+        · simp
+        · simp only [Bool.and_eq_true, bne_iff_ne] at h
+          have := hbest_min x (by omega) h.1
+            ((hasCycleFromList_iff_clamped hnN hfN (by omega)).mp h.2)
+          omega
+    · rw [findCycleList, List.find?_eq_none]
+      intro x hx
+      have hxlt : x < n := List.mem_range.mp hx
+      simp only [Bool.and_eq_true, bne_iff_ne, not_and]
+      intro hxr hcyc
+      have := hbest_min x hxlt hxr ((hasCycleFromList_iff_clamped hnN hfN hxlt).mp hcyc)
+      omega
 
 /-- Subtraction-free sum `∑ y ∈ C \ {x}, c[y, f[y]]` for `x ∈ C`, and `0` outside `C`. -/
 @[expose] def otherCycleCostList (n : ℕ) (c : List (List ℤ)) (f : List ℕ)
@@ -1622,5 +2197,24 @@ theorem maxBranchingDec_mem_P :
     maxBranchingDec ∈ Cslib.Complexity.P encBranchingDecInstance :=
   ⟨maxBranchingDecide, computableInPolyTime_maxBranchingDecide,
     fun d => (maxBranchingDecide_eq_true_iff d).symm⟩
+
+/-! ### Kernel witnesses for compiler implementations -/
+
+private example : findCycleListImpl 0 0 [] = none := by decide +kernel
+private example : findCycleListImpl 1 0 [0] = none := by decide +kernel
+private example : findCycleListImpl 4 0 [0, 0, 1, 2] = none := by decide +kernel
+private example : findCycleListImpl 4 0 [0, 2, 3, 1] = some 1 := by decide +kernel
+private example : findCycleListImpl 4 0 [1, 2, 0, 2] = some 1 := by decide +kernel
+private example : findCycleListImpl 4 1 [0, 1, 1, 2] = some 0 := by decide +kernel
+private example : findCycleListImpl 2 0 [0, 2, 3, 1] = none := by decide +kernel
+private example : findCycleListImpl 3 0 [2] = some 2 := by decide +kernel
+private example : findCycleListImpl 2 1 [] = some 0 := by decide +kernel
+private example : findCycleListImpl 2 1 [99, 0] = some 0 := by decide +kernel
+private example : findCycleListImpl 1 5 [99] = none := by decide +kernel
+private example : cycleMaskListImpl 0 [] 0 = [] := by decide +kernel
+private example : cycleMaskListImpl 4 [0, 2, 3, 1] 1 = [false, true, true, true] := by
+  decide +kernel
+private example : cycleMaskListImpl 3 [2] 1 = [true, true, true] := by decide +kernel
+private example : cycleMaskListImpl 3 [99, 0] 0 = [true, false, false] := by decide +kernel
 
 end Cslib.Algorithms.Lean.Arborescence
