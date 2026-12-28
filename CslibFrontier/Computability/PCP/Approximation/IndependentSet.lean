@@ -294,13 +294,13 @@ Karp's graph of a formula with `m` clauses of three, not necessarily distinct, l
 `n = 3 m` vertices, a satisfiable formula has a cover of `2 m = (2 / 3) n` vertices, and if every
 assignment satisfies at most `s * m` clauses every cover has at least `(3 - s) m = (1 - s / 3) n`
 vertices, more than `L * n` for `2 / 3 ≤ L < 1 - s / 3`. -/
-theorem polyTimeReducible_GapExactThreeSAT_GapVertexCoverFraction {L : ℝ}
+theorem SAT.mapsTo_toIndependentSet_graph_vertexCoverFraction {L : ℝ}
     (hL : 2 / 3 ≤ L) (hLs : L < 1 - s / 3) :
-    PromiseProblem.PolyTimeReducible encCNF encGraph (GapExactThreeSAT s)
-      (GapVertexCoverFraction (2 / 3) L) := by
-  refine ⟨fun φ => (SAT.toIndependentSet φ).graph,
-    encIndependentSetInstance_graph_polyTime SAT.computableInPolyTime_toIndependentSet,
-    fun φ hφ => ?_, fun φ hφ => ?_⟩
+    Set.MapsTo (fun φ => (SAT.toIndependentSet φ).graph)
+      (GapExactThreeSAT s).yes (GapVertexCoverFraction (2 / 3) L).yes ∧
+    Set.MapsTo (fun φ => (SAT.toIndependentSet φ).graph)
+      (GapExactThreeSAT s).no (GapVertexCoverFraction (2 / 3) L).no := by
+  refine ⟨fun φ hφ => ?_, fun φ hφ => ?_⟩
   · obtain ⟨h3, hsat⟩ := yes_GapExactThreeSAT ▸ hφ
     simp only [GapVertexCoverFraction, Set.mem_ofPred_eq, SAT.vertexCoverNum_toIndependentSet h3,
       SAT.card_toFinset_vertices_toIndependentSet h3, Nat.cast_mul, Nat.cast_ofNat]
@@ -312,6 +312,16 @@ theorem polyTimeReducible_GapExactThreeSAT_GapVertexCoverFraction {L : ℝ}
       SAT.card_toFinset_vertices_toIndependentSet h3]
     exact ⟨hL, by cast_nlinarith [SAT.indepNum_toIndependentSet_le φ,
       CNF.length_pos_of_unsatVal_pos (by linarith : 0 < φ.unsatVal)]⟩
+
+/-- The exact-width formula graph gives a polynomial-time gap reduction to the fraction form
+of minimum vertex cover. -/
+theorem polyTimeReducible_GapExactThreeSAT_GapVertexCoverFraction {L : ℝ}
+    (hL : 2 / 3 ≤ L) (hLs : L < 1 - s / 3) :
+    PromiseProblem.PolyTimeReducible encCNF encGraph (GapExactThreeSAT s)
+      (GapVertexCoverFraction (2 / 3) L) :=
+  ⟨fun φ => (SAT.toIndependentSet φ).graph,
+    encIndependentSetInstance_graph_polyTime SAT.computableInPolyTime_toIndependentSet,
+    SAT.mapsTo_toIndependentSet_graph_vertexCoverFraction hL hLs⟩
 
 /-! ### Inapproximability -/
 

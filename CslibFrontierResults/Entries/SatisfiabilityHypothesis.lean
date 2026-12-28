@@ -561,6 +561,26 @@ register_result "sh-gap-vertex-cover" where
     0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
     and holds on every seed."
 
+register_result "sh-vertex-cover-search-approximation" where
+  title := "Vertex Cover search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique and Clique to Node Cover (formula graph background)",
+      locator := "pp. 97–98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.vertexCover_approximation_power_lower_bounds]
+  scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
+    deterministic algorithm returning a list of declared vertices that covers the graph and \
+    has length at most ρ times optimum in time 2^O((n + 1)^p) times a polynomial in the binary \
+    encoding length. Randomized SH gives the same bound with failure probability at most one \
+    third. Here n counts declared vertex entries. The clock includes seed preparation and \
+    holds on every seed."
+
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
   topic := "fine-grained complexity"
