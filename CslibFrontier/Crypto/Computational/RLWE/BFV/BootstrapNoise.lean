@@ -200,22 +200,6 @@ private theorem succProbability_bfvBootstrapWith_eq_zero_of_subsingleton
     simp [show ∀ x : Negacyclic (ZMod (p ^ e)) d, x = m from fun x => Subsingleton.elim x m]
   simp [Game.succProbability, hpure]
 
-private theorem hmargin_of_linf {d q_in p e r B_s B_in : ℕ} {s_in : Negacyclic ℤ d}
-    (hs : ∀ k, |s_in.coeffs k| ≤ (B_s : ℤ))
-    (hmargin :
-      (p ^ (e + r) : ℚ) / q_in * B_in +
-        ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
-        (1 + (d : ℚ) * B_s) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
-    (p ^ (e + r) : ℚ) / q_in * B_in +
-      ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
-      (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ) := by
-  have hsum : ∑ l : Fin d, |(s_in.coeffs l : ℚ)| ≤ (d : ℚ) * B_s :=
-    (Finset.sum_le_sum fun l _ => by
-      have hl : |(s_in.coeffs l : ℚ)| ≤ (B_s : ℚ) := by exact_mod_cast hs l
-      exact hl).trans_eq (by
-        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul])
-  linarith
-
 private theorem toOuterMeasure_bfvBootstrapGame_bind_le
     {d q_in Q p e r B_s B_in B_bk : ℕ} [NeZero q_in] [NeZero Q] (P : LeveledParams Q)
     (secretInLaw : PMF (Negacyclic ℤ d))

@@ -49,6 +49,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Probability.PMF.pi` and `kskLaw`.
 * `Cslib.Crypto.RLWE.toOuterMeasure_pi_kskLaw_bind_le`: `c = 1` specialization with uniform gadget
   bit-width `b`.
+* `Cslib.Crypto.RLWE.choose_active_scaledKsk_err`: extracts a total error-family selector bounded by
+  `kskBd` from per-active-index `c`-scaled `IsKSK` witnesses.
+* `Cslib.Crypto.RLWE.choose_active_ksk_err`: `c = 1` specialization for unscaled `IsKSK` witnesses.
 
 ## References
 
@@ -191,5 +194,44 @@ theorem toOuterMeasure_pi_kskLaw_bind_le {ι β : Type*} [Fintype ι] {d : ℕ}
       herr ev cont fun ks hks => hgood ks fun k => by
         obtain ⟨e, hk, hb⟩ := hks k
         exact ⟨e, by simpa only [Nat.cast_one, one_zsmul] using hk, hb⟩
+
+/-- Extracts a total error-family selector `e_all` bounded entrywise by `kskBd` from per-index
+`c`-scaled `IsKSK` witnesses restricted to active indices `P i` (filling inactive indices with
+`0`). -/
+theorem choose_active_scaledKsk_err
+    {ι : Type*} {Q d b ksLen kskBd : ℕ} (c : ℕ) {P : ι → Prop}
+    {s_out : Negacyclic (ZMod Q) d}
+    {t : ι → Negacyclic (ZMod Q) d} {keys : ι → KeySwitchKey d Q ksLen}
+    (h : ∀ i, P i → ∃ e_k : Fin ksLen → Negacyclic ℤ d,
+      IsKSK b s_out (t i) (keys i) (fun l => (c : ℤ) • e_k l) ∧
+        ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ)) :
+    ∃ e_all : ι → Fin ksLen → Negacyclic ℤ d,
+      (∀ i, P i → IsKSK b s_out (t i) (keys i) (fun l => (c : ℤ) • e_all i l)) ∧
+      (∀ i l k, |(e_all i l).coeffs k| ≤ (kskBd : ℤ)) := by
+  classical
+  choose e_all hph he using fun i : ι =>
+    show ∃ e_k : Fin ksLen → Negacyclic ℤ d,
+      (P i → IsKSK b s_out (t i) (keys i) (fun l => (c : ℤ) • e_k l)) ∧
+      ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ) from
+      if hi : P i then
+        let ⟨e_k, h1, h2⟩ := h i hi
+        ⟨e_k, fun _ => h1, h2⟩
+      else ⟨fun _ => 0, fun hp => absurd hp hi, fun _ _ => by simp⟩
+  exact ⟨e_all, hph, he⟩
+
+/-- Unscaled (`c = 1`) specialization of `choose_active_scaledKsk_err`. -/
+theorem choose_active_ksk_err
+    {ι : Type*} {Q d b ksLen kskBd : ℕ} {P : ι → Prop}
+    {s_out : Negacyclic (ZMod Q) d}
+    {t : ι → Negacyclic (ZMod Q) d} {keys : ι → KeySwitchKey d Q ksLen}
+    (h : ∀ i, P i → ∃ e_k : Fin ksLen → Negacyclic ℤ d,
+      IsKSK b s_out (t i) (keys i) e_k ∧ ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ)) :
+    ∃ e_all : ι → Fin ksLen → Negacyclic ℤ d,
+      (∀ i, P i → IsKSK b s_out (t i) (keys i) (e_all i)) ∧
+      (∀ i l k, |(e_all i l).coeffs k| ≤ (kskBd : ℤ)) := by
+  simpa only [Nat.cast_one, one_zsmul] using
+    choose_active_scaledKsk_err 1 fun i hi => by
+      obtain ⟨e_k, h1, h2⟩ := h i hi
+      exact ⟨e_k, by simpa only [Nat.cast_one, one_zsmul] using h1, h2⟩
 
 end Cslib.Crypto.RLWE

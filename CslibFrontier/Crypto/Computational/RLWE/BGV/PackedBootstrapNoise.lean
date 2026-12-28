@@ -38,13 +38,14 @@ for Halevi–Shoup packed SIMD BGV bootstrapping, together with both Beigel–Ta
 specializations (background: [BrakerskiGentryVaikuntanathan2014], [ChenHan2018],
 [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018], [Hoeffding1963], [Vershynin2018]):
 
-1. **Packed key sampling and decoding-error games** (`BgvPackedBootstrapKeys`,
-   `bgvPackedBootstrapKeyLaw`, `bgvPackedBootstrapWithDecodeErrorGame`,
-   `bgvPackedBootstrapDecodeErrorGame`, `bgvPackedBootstrapChenHanDecodeErrorGame`): samples one
-   `p ^ (e + r)`-scaled relinearization key `rlk`, `n₁ - 1` active baby-step rotation keys
-   `babyKeys` (filling slot `0` with zero), `n₂ - 1` active giant-step rotation keys `giantKeys`
-   (filling slot `0` with zero), one conjugation key `swapKey`, and a single packed bootstrapping
-   ciphertext `bk_s` encrypting `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out`; runs
+1. **Packed key sampling and decoding-error games** (`bgvPackedBootstrapKeyLaw`,
+   `bgvPackedBootstrapWithDecodeErrorGame`, `bgvPackedBootstrapDecodeErrorGame`,
+   `bgvPackedBootstrapChenHanDecodeErrorGame`): samples one `p ^ (e + r)`-scaled relinearization
+   key `rlk`, `n₁ - 1` active baby-step rotation keys `babyKeys` (filling slot `0` with zero),
+   `n₂ - 1` active giant-step rotation keys `giantKeys` (filling slot `0` with zero), one
+   conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk_s` encrypting
+   `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out` into the shared
+   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle; runs
    `bgvPackedBootstrapWith`, `bgvPackedBootstrap`, or `bgvPackedBootstrapChenHan` on a sampled
    input ciphertext encrypting `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
    `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `msg`.
@@ -97,11 +98,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.BgvPackedBootstrapKeys`: named key bundle holding `rlk`, `babyKeys`,
-  `giantKeys`, `swapKey`, and the single packed bootstrapping ciphertext `bk`.
-* `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law over
-  `BgvPackedBootstrapKeys` sampling `rlk`, the active baby/giant rotation keys, `swapKey`, and
-  `bk_s` (filling unused slot-`0` rotation keys with zero).
+* `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law over the shared
+  `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
+  keys, `swapKey`, and `bk_s` (filling unused slot-`0` rotation keys with zero).
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapWithDecodeErrorGame`: generic probabilistic
   decoding-error game running `bgvPackedBootstrapWith liftPoly` and `BGV.decrypt`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapDecodeErrorGame`: `@[expose]` Beigel–Tarui
@@ -160,22 +159,7 @@ open scoped NNReal
 
 /-! ### 1. Packed Key-Sampling Law and Decoding-Error Games -/
 
-/-- Named key bundle for packed SIMD BGV bootstrapping: one `p ^ (e + r)`-scaled relinearization
-key `rlk`, `n₁` baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`, one
-conjugation key `swapKey`, and one packed bootstrapping ciphertext `bk`. -/
-structure BgvPackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
-  /-- Relinearization key encrypting `s_out ^ 2` under `s_out`. -/
-  rlk : KeySwitchKey (2 ^ m) Q ksLen
-  /-- Baby-step Galois rotation keys for shifts `5 ^ j` (slot `0` unused). -/
-  babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q ksLen
-  /-- Giant-step Galois rotation keys for shifts `5 ^ (i * n₁)` (slot `0` unused). -/
-  giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q ksLen
-  /-- Conjugation Galois key for shift `2 * 2 ^ m - 1`. -/
-  swapKey : KeySwitchKey (2 ^ m) Q ksLen
-  /-- Packed bootstrapping ciphertext encrypting `castPoly s_in` mod `p ^ (e + r)` under `s_out`. -/
-  bk : Ciphertext (2 ^ m) Q
-
-/-- Joint sampling law of packed SIMD BGV bootstrapping keys (`BgvPackedBootstrapKeys`) under
+/-- Joint sampling law of packed SIMD BGV bootstrapping keys (`PackedBootstrapKeys`) under
 secrets `(s_in, s_out)` at target modulus `Q` and extended plaintext modulus `p ^ (e + r)`:
 samples `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`) and giant-step (`i + 1` for
 `i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and `Probability.PMF.pi` with
@@ -189,7 +173,7 @@ via `BGV.encryptLaw`. -/
     (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
     (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
     (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF (BgvPackedBootstrapKeys m Q n₁ n₂ ksLen) := do
+    PMF (PackedBootstrapKeys m Q n₁ n₂ ksLen) := do
   let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
   let scale : ZMod Q := (p ^ (e + r) : ZMod Q)
   let rlk ← kskLaw ksLen b ((rlkErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut (sOut ^ 2)
@@ -284,27 +268,6 @@ private theorem cast_ksk_err
       ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ) :=
   let ⟨e_k, h1, h2⟩ := h
   ⟨e_k, by simpa only [Nat.cast_pow] using h1, h2⟩
-
-private theorem choose_active_ksk_err
-    {Q m p e r n b ksLen kskBd : ℕ} {P : Fin n → Prop}
-    {s_out : Negacyclic (ZMod Q) (2 ^ m)}
-    {t : Fin n → Negacyclic (ZMod Q) (2 ^ m)} {keys : Fin n → KeySwitchKey (2 ^ m) Q ksLen}
-    (h : ∀ i, P i → ∃ e_k : Fin ksLen → Negacyclic ℤ (2 ^ m),
-      IsKSK b s_out (t i) (keys i) (fun l => (p ^ (e + r) : ℤ) • e_k l) ∧
-      ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ)) :
-    ∃ e_all : Fin n → Fin ksLen → Negacyclic ℤ (2 ^ m),
-      (∀ i, P i → IsKSK b s_out (t i) (keys i) (fun l => (p ^ (e + r) : ℤ) • e_all i l)) ∧
-      (∀ i l k, |(e_all i l).coeffs k| ≤ (kskBd : ℤ)) := by
-  classical
-  choose e_all hph he using fun i : Fin n =>
-    show ∃ e_k : Fin ksLen → Negacyclic ℤ (2 ^ m),
-      (P i → IsKSK b s_out (t i) (keys i) (fun l => (p ^ (e + r) : ℤ) • e_k l)) ∧
-      ∀ l k, |(e_k l).coeffs k| ≤ (kskBd : ℤ) from
-      if hi : P i then
-        let ⟨e_k, h1, h2⟩ := h i hi
-        ⟨e_k, fun _ => h1, h2⟩
-      else ⟨fun _ => 0, fun hp => absurd hp hi, fun _ _ => by simp⟩
-  exact ⟨e_all, hph, he⟩
 
 private theorem toOuterMeasure_bgvPackedBootstrapGame_bind_le
     {m q_in Q p e r n₁ n₂ b ksLen B_s B_in kskBd B_bk : ℕ} [NeZero q_in] [NeZero Q]
@@ -518,9 +481,13 @@ theorem succProbability_bgvPackedBootstrapWithDecodeErrorGame_le
         msg))
     fun s_in s_out rlk babyKeys giantKeys swapKey bk_s a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩
         hbaby_ok hgiant_ok ⟨e_sw, hsw_ok, he_sw⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => ?_
-  obtain ⟨e_baby, hbaby_ph, he_baby⟩ := choose_active_ksk_err hbaby_ok
-  obtain ⟨e_giant, hgiant_ph, he_giant⟩ :=
-    choose_active_ksk_err (P := fun i : Fin n₂ => i.val ≠ 0) hgiant_ok
+  obtain ⟨e_baby, hbaby_ph, he_baby⟩ := by
+    simpa only [Nat.cast_pow] using choose_active_scaledKsk_err (p ^ (e + r))
+      (by simpa only [Nat.cast_pow] using hbaby_ok)
+  obtain ⟨e_giant, hgiant_ph, he_giant⟩ := by
+    simpa only [Nat.cast_pow] using
+      choose_active_scaledKsk_err (p ^ (e + r)) (P := fun i : Fin n₂ => i.val ≠ 0)
+        (by simpa only [Nat.cast_pow] using hgiant_ok)
   have hdec := bgvPackedBootstrapWith_decrypt_eq hm hp ζ₀ hζ₀ (NeZero.pos q_in) hq₀ (hn hp1 he)
     (hlift hp1 he) (hdeg hp1 he) (hmod hp1 he) (fun _ => hcop hp1 he) (hQ_len hp1 he)
     s_in s_out hs_in rlk e_rlk (fun _ => hrlk_ok) (fun _ => he_rlk)
@@ -962,9 +929,13 @@ theorem succProbability_bgvPackedBootstrapWithDecodeErrorGame_shift_eq_one
       fun s_in s_out rlk babyKeys giantKeys swapKey bk_s a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩
           hbaby_ok hgiant_ok ⟨e_sw, hsw_ok, he_sw⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => ?_).trans
       (by simp)
-    obtain ⟨e_baby, hbaby_ph, he_baby⟩ := choose_active_ksk_err hbaby_ok
-    obtain ⟨e_giant, hgiant_ph, he_giant⟩ :=
-      choose_active_ksk_err (P := fun i : Fin n₂ => i.val ≠ 0) hgiant_ok
+    obtain ⟨e_baby, hbaby_ph, he_baby⟩ := by
+      simpa only [Nat.cast_pow] using choose_active_scaledKsk_err (p ^ (e + r))
+        (by simpa only [Nat.cast_pow] using hbaby_ok)
+    obtain ⟨e_giant, hgiant_ph, he_giant⟩ := by
+      simpa only [Nat.cast_pow] using
+        choose_active_scaledKsk_err (p ^ (e + r)) (P := fun i : Fin n₂ => i.val ≠ 0)
+          (by simpa only [Nat.cast_pow] using hgiant_ok)
     obtain ⟨hph, hm', hw⟩ := phase_encrypt_add_shift (castPoly (q := q_in) s_in) a e_in 1 he_in
       (fun k' => by
         rw [Negacyclic.coeffs_one]

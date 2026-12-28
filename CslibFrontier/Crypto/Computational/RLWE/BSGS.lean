@@ -68,6 +68,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.bsgsPoly`: plaintext BSGS diagonal polynomial action over a commutative ring.
 * `Cslib.Crypto.RLWE.totalSumsPoly`: `k`-step doubling rotation sum on `Negacyclic R (2 ^ m)`.
 * `Cslib.Crypto.RLWE.totalSumsCt`: `k`-step materialized homomorphic rotation-and-add doubling.
+* `Cslib.Crypto.RLWE.PackedBootstrapKeys`: scheme-agnostic key bundle (`rlk`, `babyKeys`,
+  `giantKeys`, `swapKey`, `bk`) shared by packed SIMD BFV and BGV bootstrapping.
 
 ## Main results
 
@@ -506,6 +508,23 @@ theorem totalSumsCt_phase_and_noise_le {m q : ℕ} (b ℓ η B_ksk B_in k : ℕ)
     abel
   · simp only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add]
     exact (abs_sub _ _).trans (add_le_add (abs_totalSumsPoly_le k he_in i) (hbd_ks i))
+
+/-! ### Packed Bootstrapping Key Bundle -/
+
+/-- Named key bundle for packed SIMD RLWE bootstrapping: one relinearization key `rlk`, `n₁`
+baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`, one conjugation key
+`swapKey`, and one packed bootstrapping ciphertext `bk`. -/
+structure PackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
+  /-- Relinearization key switching `s_out ^ 2` back to `s_out`. -/
+  rlk : KeySwitchKey (2 ^ m) Q ksLen
+  /-- Baby-step Galois rotation keys for shifts `5 ^ j` (slot `0` unused). -/
+  babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q ksLen
+  /-- Giant-step Galois rotation keys for shifts `5 ^ (i * n₁)` (slot `0` unused). -/
+  giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q ksLen
+  /-- Conjugation Galois key for shift `2 * 2 ^ m - 1`. -/
+  swapKey : KeySwitchKey (2 ^ m) Q ksLen
+  /-- Packed bootstrapping ciphertext encrypting `s_in` under `s_out`. -/
+  bk : Ciphertext (2 ^ m) Q
 
 /-! ### Positive, Boundary, and Negative Witnesses -/
 
