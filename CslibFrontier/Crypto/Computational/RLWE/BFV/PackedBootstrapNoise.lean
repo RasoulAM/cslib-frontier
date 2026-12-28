@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.BFV.PackedBootstrap
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
-import CslibFrontier.Crypto.Computational.RLWE.BFV.BootstrapNoise
 import CslibFrontier.Crypto.Computational.RLWE.GamePeel
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
@@ -36,13 +35,14 @@ Halevi–Shoup packed SIMD BFV bootstrapping, together with both Beigel–Tarui 
 specializations (background: [ChenHan2018], [FanVercauteren2012], [GentryHaleviSmart2012],
 [HaleviShoup2014], [HaleviShoup2018], [Hoeffding1963], [Vershynin2018]):
 
-1. **Packed key sampling and decoding-error games** (`BfvPackedBootstrapKeys`,
-   `bfvPackedBootstrapKeyLaw`, `bfvPackedBootstrapWithDecodeErrorGame`,
-   `bfvPackedBootstrapDecodeErrorGame`, `bfvPackedBootstrapChenHanDecodeErrorGame`): samples one
-   unscaled base-`2 ^ P.b` relinearization key `rlk`, `n₁ - 1` active baby-step rotation keys
-   `babyKeys` (filling slot `0` with zero), `n₂ - 1` active giant-step rotation keys `giantKeys`
-   (filling slot `0` with zero), one conjugation key `swapKey`, and a single packed bootstrapping
-   ciphertext `bk` encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out`; runs
+1. **Packed key sampling and decoding-error games** (`bfvPackedBootstrapKeyLaw`,
+   `bfvPackedBootstrapWithDecodeErrorGame`, `bfvPackedBootstrapDecodeErrorGame`,
+   `bfvPackedBootstrapChenHanDecodeErrorGame`): samples one unscaled base-`2 ^ P.b` relinearization
+   key `rlk`, `n₁ - 1` active baby-step rotation keys `babyKeys` (filling slot `0` with zero),
+   `n₂ - 1` active giant-step rotation keys `giantKeys` (filling slot `0` with zero), one
+   conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk` encrypting
+   `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` into the shared
+   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle; runs
    `bfvPackedBootstrapWith`, `bfvPackedBootstrap`, or `bfvPackedBootstrapChenHan` on a sampled
    input ciphertext encrypting `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
    `BFV.decrypt (p ^ e) (castPoly s_out)` disagrees with `msg`.
@@ -95,11 +95,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFV.BfvPackedBootstrapKeys`: named key bundle holding `rlk`, `babyKeys`,
-  `giantKeys`, `swapKey`, and the single packed bootstrapping ciphertext `bk`.
-* `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over
-  `BfvPackedBootstrapKeys` sampling `rlk`, the active baby/giant rotation keys, `swapKey`, and
-  `bk` (filling unused slot-`0` rotation keys with zero).
+* `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over the shared
+  `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
+  keys, `swapKey`, and `bk` (filling unused slot-`0` rotation keys with zero).
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapWithDecodeErrorGame`: generic probabilistic
   decoding-error game running `bfvPackedBootstrapWith liftPoly` and `BFV.decrypt`.
 * `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapDecodeErrorGame`: `@[expose]` Beigel–Tarui
@@ -158,22 +156,7 @@ open scoped NNReal
 
 /-! ### 1. Packed Key-Sampling Law and Decoding-Error Games -/
 
-/-- Named key bundle for packed SIMD BFV bootstrapping: one unscaled relinearization key `rlk`,
-`n₁` baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`, one conjugation
-key `swapKey`, and one packed bootstrapping ciphertext `bk`. -/
-structure BfvPackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
-  /-- Relinearization key switching `s_out ^ 2` back to `s_out`. -/
-  rlk : KeySwitchKey (2 ^ m) Q ksLen
-  /-- Baby-step Galois rotation keys for shifts `5 ^ j` (slot `0` unused). -/
-  babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) Q ksLen
-  /-- Giant-step Galois rotation keys for shifts `5 ^ (i * n₁)` (slot `0` unused). -/
-  giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) Q ksLen
-  /-- Conjugation Galois key for shift `2 * 2 ^ m - 1`. -/
-  swapKey : KeySwitchKey (2 ^ m) Q ksLen
-  /-- Packed bootstrapping ciphertext encrypting `castPoly s_in` mod `p ^ (e + r)` under `s_out`. -/
-  bk : Ciphertext (2 ^ m) Q
-
-/-- Joint sampling law of packed SIMD BFV bootstrapping keys (`BfvPackedBootstrapKeys`) under
+/-- Joint sampling law of packed SIMD BFV bootstrapping keys (`PackedBootstrapKeys`) under
 secrets `(s_in, s_out)` at target modulus `Q`, gadget parameters `P`, and extended plaintext
 modulus `p ^ (e + r)`: samples unscaled `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`)
 and giant-step (`i + 1` for `i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and
@@ -186,7 +169,7 @@ encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` via `BFV.ci
     (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
     (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
     (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF (BfvPackedBootstrapKeys m Q n₁ n₂ P.ksLen) := do
+    PMF (PackedBootstrapKeys m Q n₁ n₂ P.ksLen) := do
   let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
   let rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map (castPoly (q := Q))) sOut (sOut ^ 2)
   let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>

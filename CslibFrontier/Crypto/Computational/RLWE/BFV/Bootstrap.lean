@@ -96,6 +96,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.BFV.bfvModSwitch_phase_le`: phase identity and pointwise rational `ℓ_∞` noise
   bound (in terms of `|(v_in.coeffs i : ℚ)|`) for `ciphertextModSwitch (p ^ (e + r)) ct_in`.
+* `Cslib.Crypto.RLWE.BFV.hmargin_of_linf`: lifts a uniform `ℓ_∞` secret bound `B_s` into the
+  `ℓ₁`-norm modulus-switching margin for `bfvModSwitch_phase_le`.
 * `Cslib.Crypto.RLWE.BFV.bfvHomCoeffPhase_phase_and_noise_le`: `PhaseRel` invariant and `ℓ_∞`
   noise bound `bfvHomCoeffPhaseNoise d p e r B_bk` for `bfvHomCoeffPhase`.
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapNoise_eq_with`: identifies `bfvBootstrapNoise` with the
@@ -184,6 +186,24 @@ theorem bfvModSwitch_phase_le {d q_in p e r : ℕ}
     (c₁ * (v_in.coeffs i : ℚ) - c₂ * ((plainLift m).coeffs i : ℚ))
   rw [heq, Nat.cast_mul, mul_div_right_comm]
   linarith [mul_le_mul_of_nonneg_left h3 hc₂]
+
+/-- Lifts a uniform entrywise secret bound `|s_in.coeffs k| ≤ B_s` into the `ℓ₁`-norm
+modulus-switching margin for `bfvModSwitch_phase_le`. -/
+theorem hmargin_of_linf {d q_in p e r B_s B_in : ℕ} {s_in : Negacyclic ℤ d}
+    (hs : ∀ k, |s_in.coeffs k| ≤ (B_s : ℤ))
+    (hmargin :
+      (p ^ (e + r) : ℚ) / q_in * B_in +
+        ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
+        (1 + (d : ℚ) * B_s) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
+    (p ^ (e + r) : ℚ) / q_in * B_in +
+      ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
+      (1 + ∑ l : Fin d, |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ) := by
+  have hsum : ∑ l : Fin d, |(s_in.coeffs l : ℚ)| ≤ (d : ℚ) * B_s :=
+    (Finset.sum_le_sum fun l _ => by
+      have hl : |(s_in.coeffs l : ℚ)| ≤ (B_s : ℚ) := by exact_mod_cast hs l
+      exact hl).trans_eq (by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul])
+  linarith
 
 /-! ### Homomorphic Evaluation of Shifted Phase Coefficients -/
 
