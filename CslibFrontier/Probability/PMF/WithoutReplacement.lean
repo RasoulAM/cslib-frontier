@@ -16,6 +16,7 @@ public import Mathlib.Data.Finset.Powerset
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.Combinatorics.SmallSubsets
 import CslibFrontier.Foundations.GroupTheory.Perm.Counting
+import CslibFrontier.Probability.HoeffdingStep
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.UniformBridge
 import Mathlib.Tactic.FieldSimp
@@ -54,6 +55,7 @@ spaces:
 * `Cslib.Probability.PMF.hoeffding_without_replacement_ge`
 * `Cslib.Probability.PMF.hoeffding_without_replacement_le`
 * `Cslib.Probability.PMF.hoeffding_without_replacement_abs_sub_ge`
+* `Cslib.Probability.PMF.hoeffding_without_replacement_add_ge`
 
 ## References
 
@@ -257,7 +259,8 @@ private theorem mgf_without_replacement_le {V : Type*} [Fintype V] [Nonempty V]
   rw [hfactor]
   refine (pow_le_pow_left₀ (by positivity) h1coord t).trans
     ((Real.one_add_pow_le_exp (le_trans (by positivity) h1coord) t).trans_eq ?_)
-  congr 1; ring
+  congr 1
+  ring
 
 private theorem powersetCard_exp_markov {V : Type*} [Fintype V] [Nonempty V]
     (F : V → ℝ) (hF : ∀ x, F x ∈ Set.Icc (0 : ℝ) 1) {t : ℕ} (ht : t ≤ Fintype.card V)
@@ -351,6 +354,84 @@ theorem hoeffding_without_replacement_abs_sub_ge {V : Type*} [Fintype V]
       (Real.exp_le_exp.mpr (neg_le_neg (div_le_div_of_nonneg_left (by positivity)
         (by norm_num) (by norm_num))))
   linarith
+
+private theorem mgf_sub_mean_without_replacement_le {V : Type*} [Fintype V] [Nonempty V]
+    (F : V → ℝ) (hF : ∀ x, F x ∈ Set.Icc (0 : ℝ) 1) {t : ℕ}
+    (ht : t ≤ Fintype.card V) (s : ℝ) :
+    (∑ R ∈ (univ : Finset V).powersetCard t,
+        Real.exp (s * ((∑ x ∈ R, F x) - (𝔼 x : V, F x) * t))) /
+        ((Fintype.card V).choose t : ℝ) ≤
+      Real.exp (s ^ 2 * t / 8) := by
+  set m : ℝ := 𝔼 x : V, F x
+  have hconv : ConvexOn ℝ Set.univ (fun z : ℝ => Real.exp (s * (z - m * t))) :=
+    ⟨convex_univ, fun x _ y _ a b ha hb hab => by
+      have harg : s * (a * x + b * y - m * t) = a * (s * (x - m * t)) + b * (s * (y - m * t)) := by
+        calc s * (a * x + b * y - m * t)
+            = s * (a * x + b * y - (a + b) * (m * t)) := by rw [hab, one_mul]
+          _ = a * (s * (x - m * t)) + b * (s * (y - m * t)) := by ring
+      simpa only [smul_eq_mul, harg] using
+        convexOn_exp.2 (Set.mem_univ (s * (x - m * t))) (Set.mem_univ (s * (y - m * t)))
+          ha hb hab⟩
+  refine (hoeffding_without_replacement_convex F hconv ht).trans ?_
+  have hfactor :
+      (∑ w : Fin t → V, Real.exp (s * ((∑ i : Fin t, F (w i)) - m * t))) /
+          (Fintype.card V : ℝ) ^ t =
+        (𝔼 x : V, Real.exp (s * (F x - m))) ^ t := by
+    have hexp (w : Fin t → V) :
+        Real.exp (s * ((∑ i : Fin t, F (w i)) - m * t)) =
+          ∏ i : Fin t, Real.exp (s * (F (w i) - m)) := by
+      rw [← Real.exp_sum, ← Finset.mul_sum, Finset.sum_sub_distrib, Finset.sum_const,
+        Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm (t : ℝ) m]
+    simp_rw [hexp]
+    rw [← Fintype.prod_sum (fun (_ : Fin t) (x : V) => Real.exp (s * (F x - m))),
+      Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← div_pow,
+      Fintype.expect_eq_sum_div_card]
+  have h1 : (𝔼 x : V, Real.exp (s * (F x - m))) ≤ Real.exp (s ^ 2 / 8) := by
+    have h := sum_mul_exp_sub_mean_le (uniformOfFintype V) F (a := 0) (b := 1) (fun x _ => hF x) s
+    simp_rw [sum_uniformOfFintype_toReal_mul] at h
+    simpa only [m, sub_zero, one_pow, mul_one] using h
+  rw [hfactor]
+  refine (pow_le_pow_left₀ (Finset.expect_nonneg fun _ _ => by positivity) h1 t).trans_eq ?_
+  rw [← Real.exp_natCast_mul]
+  congr 1
+  ring
+
+/-- Additive Hoeffding upper tail for sampling without replacement from a finite set `V`
+([Hoeffding1963], Section 2, Theorem 2, eq. (2.6), and Section 6, Theorem 4): for `F : V → [0, 1]`,
+`t ≤ card V`, and `γ ≥ 0`,
+`Pr[∑ x ∈ R, F x ≥ (𝔼 x : V, F x) * t + t * γ] ≤ exp (-2 * t * γ ^ 2)`. -/
+theorem hoeffding_without_replacement_add_ge {V : Type*} [Fintype V] [Nonempty V]
+    (F : V → ℝ) (hF : ∀ x, F x ∈ Set.Icc (0 : ℝ) 1) {t : ℕ} (ht : t ≤ Fintype.card V)
+    {γ : ℝ} (hγ : 0 ≤ γ) :
+    let μ := (𝔼 x : V, F x) * t
+    ((uniformOfFinset ((univ : Finset V).powersetCard t)
+        (Finset.powersetCard_nonempty.mpr (ht.trans_eq Finset.card_univ.symm))).toOuterMeasure
+      {R | μ + t * γ ≤ ∑ x ∈ R, F x}).toReal ≤
+      Real.exp (-2 * t * γ ^ 2) := by
+  classical
+  intro μ
+  set s : ℝ := 4 * γ
+  have hs0 : 0 ≤ s := by positivity
+  rw [toOuterMeasure_uniformOfFinset_toReal, Finset.card_powersetCard, Finset.card_univ]
+  have hmarkov :
+      ((((univ : Finset V).powersetCard t).filter (fun R => μ + t * γ ≤ ∑ x ∈ R, F x)).card : ℝ) /
+          ((Fintype.card V).choose t : ℝ) ≤
+        Real.exp (-(s * (t * γ))) *
+          ((∑ R ∈ (univ : Finset V).powersetCard t,
+              Real.exp (s * ((∑ x ∈ R, F x) - μ))) / ((Fintype.card V).choose t : ℝ)) := by
+    rw [Finset.card_filter, Nat.cast_sum, mul_div_assoc', Finset.mul_sum]
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun R _ => ?_) (Nat.cast_nonneg _)
+    split_ifs with hR
+    · rw [Nat.cast_one, ← Real.exp_add]
+      exact Real.one_le_exp (by nlinarith [mul_le_mul_of_nonneg_left hR hs0])
+    · rw [Nat.cast_zero]
+      positivity
+  refine hmarkov.trans <| (mul_le_mul_of_nonneg_left
+    (mgf_sub_mean_without_replacement_le F hF ht s) (Real.exp_pos _).le).trans_eq ?_
+  rw [← Real.exp_add]
+  congr 1
+  simp only [s]
+  ring
 
 private example :
     let F : Fin 4 → ℝ := fun x => if x.val < 2 then 1 else 0
