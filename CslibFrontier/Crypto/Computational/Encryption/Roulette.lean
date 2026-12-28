@@ -17,7 +17,7 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -161,16 +161,12 @@ theorem succProbability_idealRouletteExperiment {K C : Type}
     (E : Cipher K (Fin 37) C) (sampleKey : ProbComp K)
     (A : C → ProbComp RouletteBet) :
     Pr[idealRouletteExperiment E sampleKey A] = 18 / 37 := by
-  have heval :
-      ProbComp.eval (idealRouletteExperiment E sampleKey A) =
-        (ProbComp.eval (sampleKey >>= fun k => E.encrypt k 0 >>= A)).bind fun bet =>
-          (PMF.uniformOfFintype (Fin 37)).map fun r => rouletteWin r bet := by
-    simp only [idealRouletteExperiment, ← bind_assoc, ProbComp.eval_uniform, pmf_norm]
-    pmf_swap
   have htrue :
       (ProbComp.eval (idealRouletteExperiment E sampleKey A)) true =
         ENNReal.ofReal (18 / 37) := by
-    rw [heval]
+    simp only [idealRouletteExperiment, ProbComp.eval_uniform, rhl_inline]
+    rhl_swap left r after bet
+    iterate 2 refine Probability.PMF.bind_apply_of_forall _ fun _ => ?_
     refine Probability.PMF.bind_apply_of_forall _ fun bet => ?_
     rw [← ENNReal.ofReal_toReal (PMF.apply_ne_top _ true)]
     exact congrArg ENNReal.ofReal (succProbability_uniform_rouletteWin bet)
@@ -217,11 +213,11 @@ private theorem eval_oneTimeExperiment_rouletteReduction {K C : Type}
       (rouletteReduction (ProbComp.uniform (Fin 37)) A) b) =
       ProbComp.eval (if b then idealRouletteExperiment E sampleKey A
         else rouletteExperiment E sampleKey A) := by
-  simp only [Cipher.oneTimeExperiment, lrExperiment, rouletteReduction, pmf_norm]
   cases b <;>
-    simp only [idealRouletteExperiment, rouletteExperiment, hvalid, Bool.false_eq_true, ↓reduceIte,
-      pmf_norm] <;>
-    pmf_swap
+    simp only [Cipher.oneTimeExperiment, lrExperiment, rouletteReduction, idealRouletteExperiment,
+      rouletteExperiment, MessagePair.select, hvalid, Bool.false_eq_true, ↓reduceIte,
+      Bool.cond_false, Bool.cond_true, rhl_inline] <;>
+    rhl_swap left r to_front
 
 /-- Display (2.7) ([BonehShoup2023], Section 2.2.4, p. 23, and cf. (2.8)): whenever `valid` admits
 every pair `(r, 0)` on `Fin 37`, `rouletteAdvantage` equals the semantic-security distinguishing
@@ -313,16 +309,10 @@ private theorem eval_demKeyGame_rouletteToDEMAdversary (width keyLen : ℕ → �
         (demKeyGame keyLen encryptSym (rouletteToDEMAdversary width A) b n) =
       (ProbComp.eval (ProbComp.sampleModNat (width n) 37)).bind
         (rouletteModGame keyLen encryptSym A n b) := by
-  simp only [demKeyGame, demKeyGameOn, rouletteToDEMAdversary, rouletteReduction,
-    ↓reduceIte, pmf_norm]
-  pmf_swap with x
-  have hlen :
-      (⟨(encUnary (x % 37)).length % 37, Nat.mod_lt _ (by decide)⟩ : Fin 37) =
-        ⟨x % 37, Nat.mod_lt _ (by decide)⟩ := by
-    apply Fin.ext
-    simp only [encUnary_apply, List.length_replicate]
-    exact Nat.mod_eq_of_lt (Nat.mod_lt x (by decide))
-  simp only [hlen, rouletteModGame, pmf_norm]
+  unfold rouletteModGame
+  simp only [demKeyGame, demKeyGameOn, rouletteToDEMAdversary, rouletteReduction, ↓reduceIte,
+    encUnary_apply, List.length_replicate, Nat.mod_mod, rhl_inline]
+  rhl_swap left r to_front
 
 private theorem eval_uniform_rouletteModGame (keyLen : ℕ → ℕ)
     (encryptSym : ℕ → List Bool → Fin 37 → ProbComp (List Bool))

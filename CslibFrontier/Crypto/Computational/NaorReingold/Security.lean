@@ -28,7 +28,7 @@ import CslibFrontier.Probability.UniversalHash.MultiSample
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -531,8 +531,8 @@ private theorem frontierLevelWithExpLaw_uniform_eq_multi (F : PrimeOrderGroupFam
   unfold frontierLevelWithExpLaw naorReingoldWordLevelTest
   rw [hpairLaw, iid_uniformOfFintype, ← PMF.uniformOfFintype_pi_map_comp_embedding emb,
     PMF.bind_map]
-  symm
-  pmf_swap with α
+  rhl_swap right α to_front
+  refine congrArg (PMF.bind _) (funext fun α => Eq.symm ?_)
   rw [← hpi]
   refine Eq.trans ?_ (interpret_wordFiltered_eq_memoize_map (m := m)
     ⟨List.ofFn, List.ofFn_injective⟩ valMap
@@ -593,27 +593,19 @@ private theorem eval_naorReingoldDescToDDHDistinguisher (F : PrimeOrderGroupFami
           frontierLevelWithExpLaw F d (inLen n) i.val (adv n d) (F.encode d u) (F.encode d v)
             (F.encode d w) (F.sampleModZModLaw (n + (F.encDesc d).length) d)
         else PMF.pure false := by
-  simp only [naorReingoldDescToDDHDistinguisher, ProbComp.eval_bind,
-    ProbComp.eval_sampleDyadicIndex, PMF.bind_map]
+  simp only [naorReingoldDescToDDHDistinguisher, ProbComp.eval_sampleDyadicIndex, rhl_inline]
   congr 1 with i : 1
   by_cases hk : i.val < inLen n
-  · simp only [Function.comp_apply, hk, ↓reduceIte, frontierLevelWithExpLaw, ProbComp.eval_bind,
-      ProbComp.eval_map, ProbOracleComp.eval_run_interpret_eq_runWith,
-      eval_replicate_sampleNaorReingoldExp_eq_iid F n (inLen n - (i.val + 1)) d, pmf_norm]
+  · simp only [hk, ↓reduceIte, frontierLevelWithExpLaw,
+      ProbOracleComp.eval_run_interpret_eq_runWith,
+      eval_replicate_sampleNaorReingoldExp_eq_iid F n (inLen n - (i.val + 1)) d, rhl_inline]
     congr 1 with suffix : 1
     refine congrArg (PMF.map Prod.fst)
       (congrArg (fun h => ProbOracleComp.runWith h _ []) (funext₂ fun request cache => ?_))
     by_cases hq : request.2.length = inLen n <;>
       simp [naorReingoldFrontierOracle, hq, sampleNaorReingoldPair,
         eval_sampleNaorReingoldExp_eq_map_val F n d, pmf_norm, PMF.map]
-  · simp [Function.comp_apply, hk]
-
-private theorem bind_ite_comm {α β γ : Type} (μ : PMF α) (ν : PMF γ) (p : γ → Prop)
-    [DecidablePred p] (f : α → γ → PMF β) (fallback : PMF β) :
-    (μ.bind fun a => ν.bind fun c => if p c then f a c else fallback) =
-      (ν.bind fun c => if p c then μ.bind fun a => f a c else fallback) := by
-  pmf_swap with c
-  by_cases hc : p c <;> simp [hc, PMF.bind_const]
+  · simp [hk]
 
 private theorem advantage_naorReingoldDescGame_le (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (inLen : ℕ → ℕ)
@@ -667,10 +659,10 @@ private theorem advantage_naorReingoldDescGame_le (F : PrimeOrderGroupFamily)
   have hApprox (law : (d : F.Desc) → PMF (F.Carrier d × F.Carrier d × F.Carrier d)) :
       Game.advantage (exactDDH law) ((setup n).bind fun d => (law d).bind fun (u, v, w) =>
         ProbComp.eval (naorReingoldDescToDDHDistinguisher F inLen adv n d u v w)) ≤ ε := by
-    simp only [exactDDH, avg, eval_naorReingoldDescToDDHDistinguisher F inLen adv n,
-      bind_ite_comm (law _), bind_ite_comm (setup n), frontierLevelWithExpLaw]
+    simp only [exactDDH, avg, eval_naorReingoldDescToDDHDistinguisher, frontierLevelWithExpLaw]
+    rhl_swap right i to_front
     peel_binds i
-    by_cases hk : i.val < inLen n <;> simp only [hk, ↓reduceIte, Game.advantage_self, zero_le]
+    by_cases hk : i.val < inLen n <;> [simp only [hk, ↓reduceIte]; simp [hk, PMF.bind_const]]
     peel_binds d t
     have hμ := closeTo_sampleModZModLaw F n d
     have hpair := hμ.bind fun σ _ => hμ.map fun τ => F.ddhFixedUWordRerandomize d
@@ -727,7 +719,7 @@ private theorem advantage_probNaorReingold_le (F : PrimeOrderGroupFamily)
       ((hμ.bind fun α₀ _ => (hμ.iid m).map (α₀, ·)).mono ?_) detRun)
   · simp only [ProbOracleComp.eval_interpret, eval_sampleNaorReingoldExp_eq_map_val F n d,
       eval_replicate_sampleNaorReingoldExp_eq_iid F n m d, pmf_norm]
-    pmf_swap with α₀ α
+    peel_binds α₀ α
     congr 1 with q : 1
     rcases q with _ | request
     · rfl
@@ -997,8 +989,7 @@ private theorem run_eager_bitStringTable_eq_presample {m ℓ Q : ℕ}
           simp [hq, step, h, memoize_of_none, memoize_of_some, pmf_norm, PMF.bind_const]
       · simp [hq, step, PMF.bind_const],
     ← hpre]
-  simp only [PMF.map_bind, PMF.iid_map, PMF.iid_eq_pi, PMF.map_comp, PMF.bind_map,
-    Function.comp_def, step]
+  simp only [PMF.iid_map, PMF.iid_eq_pi, step, rhl_inline]
   congr 1 with tbl : 1
   simp only [bitStringTableRun, ProbOracleComp.runWith_eq_run_interpret]
 
@@ -1186,8 +1177,7 @@ private theorem advantage_naorReingoldHashedReal_groupIdeal_eq (F : PrimeOrderGr
     · dsimp only [OracleComp.sumHandler, Function.comp_apply]
       by_cases hq : request.2.length = inLen n
       · simp only [hq, ↓reduceIte, OracleComp.interpret_map, ProbOracleComp.interpret_query,
-          PMF.monad_map_eq_map, PMF.pure_map, naorReingoldFunctionOracle,
-          List.take_of_length_le (hbound d hd _)]
+          naorReingoldFunctionOracle, List.take_of_length_le (hbound d hd _), rhl_inline]
       · simp [hq, PMF.monad_pure_eq_pure]
   unfold naorReingoldDescRealGame naorReingoldDescIdealGame
   simp only [naorReingoldHashedRealGame, naorReingoldHashedGroupIdealGame, PMF.monad_bind_eq_bind]

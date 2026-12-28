@@ -17,6 +17,7 @@ import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -655,8 +656,7 @@ private theorem advantage_vectorRelGame_ideal_le (setup : ℕ → PMF F.Desc) (l
     Game.advantage (F.vectorRelationGame setup len A n) (F.vectorRelIdealGame setup len A n) ≤
       (len n : ℝ≥0) / 2 ^ n := by
   classical
-  dsimp only [vectorRelationGame, vectorRelIdealGame]
-  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+  simp only [vectorRelationGame, vectorRelIdealGame, rhl_inline]
   refine Game.advantage_bind_le_nnreal (setup n) _ _ fun d => ?_
   have hrew : ((F.vectorIdealGensLaw d (len n)).map
       fun gens => List.ofFn fun j => F.encode d (gens j)).bind
@@ -691,8 +691,7 @@ private theorem advantage_dl_vectorRel_ideal_le (setup : ℕ → PMF F.Desc) (le
         (F.discreteLogGame setup (F.vectorRelationToDLAdversary len A) n) ≤
       2 * (len n : ℝ≥0) / 2 ^ n := by
   classical
-  dsimp only [vectorRelToDLIdealGame, discreteLogGame]
-  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+  simp only [vectorRelToDLIdealGame, discreteLogGame, rhl_inline]
   peel_binds d α
   set m := len n
   have hideal : ((PMF.uniformOfFintype (Fin m → ZMod (F.order d))).bind fun c =>
@@ -707,8 +706,7 @@ private theorem advantage_dl_vectorRel_ideal_le (setup : ℕ → PMF F.Desc) (le
     simp only [PMF.iid_uniformOfFintype]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun c _ =>
       Probability.PMF.bind_congr_on_support _ _ _ fun β _ => ?_
-    simp only [dlVecCont, F.vectorEmbedGensFromExps_ofFn, ZMod.natCast_zmod_val,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+    simp only [dlVecCont, F.vectorEmbedGensFromExps_ofFn, ZMod.natCast_zmod_val, rhl_inline]
   have hprob : ((ProbComp.eval (F.vectorRelationToDLAdversary len A n
         (d, F.encode d (α • F.generator d)))).bind fun guess =>
         PMF.pure (decide ((ofBits guess : ZMod (F.order d)) = α))) =
@@ -716,7 +714,7 @@ private theorem advantage_dl_vectorRel_ideal_le (setup : ℕ → PMF F.Desc) (le
         (PMF.iid (ProbComp.eval (F.sampleExp n d)) m).bind fun β =>
           F.dlVecCont d m n A α (fun j => (c j : ZMod (F.order d)))
             (fun j => (β j : ZMod (F.order d))) := by
-    simp only [vectorRelationToDLAdversary, dlVecCont, pmf_norm, ProbComp.eval_replicate_iid,
+    simp only [vectorRelationToDLAdversary, dlVecCont, rhl_inline, ProbComp.eval_replicate_iid,
       List.map_ofFn]
     simp_rw [← ZMod.val_natCast]
     rfl
@@ -762,10 +760,7 @@ private theorem vectorRelIdeal_embed_rew (d : F.Desc) (m n : ℕ) (A : F.VectorR
           PMF.pure (decide ((ofBits (F.vectorDLFromRelWord d (List.ofFn fun j => (c j).val)
             (List.ofFn fun j => (r j - c j * α).val) rel) : ZMod (F.order d)) = α))) := by
   intro U
-  conv_rhs =>
-    enter [2, r]
-    rw [PMF.bind_comm]
-  conv_rhs => rw [PMF.bind_comm]
+  rhl_swap right c to_front
   refine Probability.PMF.bind_congr_on_support _ _ _ fun c _ => ?_
   simpa only [F.vectorEmbedExps_smul_generator, Pi.add_def, Pi.neg_apply, neg_add_eq_sub,
     Pi.sub_apply] using

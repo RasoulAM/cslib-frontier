@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.KeyExchange
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -337,8 +337,7 @@ private theorem advantage_csidhRealGame_prob_ideal_le (setup : ℕ → PMF F.Des
     (adversary : Eavesdropper F.CSIDHTranscript F.CSIDHKey) (n : ℕ) :
     Game.advantage ((F.csidhKeyExchangeProb setup).realGame adversary n)
       ((F.csidhKeyExchange setup).realGame adversary n) ≤ 2 * F.sampleErr n := by
-  simpa only [KeyExchange.realGame, Game.withSetup, KeyExchange.realView,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind] using
+  simpa only [KeyExchange.realGame, Game.withSetup, KeyExchange.realView, rhl_inline] using
     F.advantage_bind_csidhKeyExchangeProb_le setup n
       (fun outcome => ProbComp.eval (adversary n ⟨outcome.transcript, outcome.aliceKey⟩))
 
@@ -350,8 +349,7 @@ private theorem advantage_csidhIdealGame_prob_ideal_le (setup : ℕ → PMF F.De
       ((F.csidhKeyExchangeProb setup).idealGame (fun _ => F.csidhIdealKey) adversary n)
       ((F.csidhKeyExchange setup).idealGame (fun _ => F.csidhIdealKey) adversary n) ≤
       2 * F.sampleErr n := by
-  simpa only [KeyExchange.idealGame, Game.withSetup, KeyExchange.idealView,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind] using
+  simpa only [KeyExchange.idealGame, Game.withSetup, KeyExchange.idealView, rhl_inline] using
     F.advantage_bind_csidhKeyExchangeProb_le setup n
       (fun outcome => (F.csidhIdealKey outcome.transcript).bind
         fun key => ProbComp.eval (adversary n ⟨outcome.transcript, key⟩))
@@ -448,11 +446,10 @@ theorem map_aliceView_csidhMitmExecution (d : F.Desc) :
 /-- Bob's view under the active MITM attack has the exact law of an honest execution. -/
 theorem map_bobView_csidhMitmExecution (d : F.Desc) :
     (F.csidhMitmExecution d).map CSIDHMitmOutcome.bobView = realView (F.csidhExecution d) := by
-  simp only [pmf_norm, csidhMitmExecution, realView, csidhExecution, PMF.bind_const]
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (F.Group d))
-  pmf_swap with a b
-  dsimp only [act]
-  rw [(F.space d).act_comm b a]
+  simp only [csidhMitmExecution, realView, csidhExecution, PMF.map, PMF.bind_const, rhl_inline]
+  rhl_swap left a' to_front
+  peel_binds a b
+  simp only [act, (F.space d).act_comm b a]
 
 /-! ### Negative attack witnesses (leaking-secret CSIDH & dummy non-vacuity) -/
 

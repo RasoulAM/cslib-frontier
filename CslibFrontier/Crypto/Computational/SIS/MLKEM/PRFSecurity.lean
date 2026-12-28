@@ -14,7 +14,7 @@ import CslibFrontier.Foundations.Data.BitString.List.Injectivity
 import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.BitString.List
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -344,10 +344,9 @@ theorem eval_prfRealGame_keyPRFReduction (κ : ℕ) :
       ProbComp.eval (gameOn (kpkePRF P F).IsMessagePair (kpkePRF P F).keyGen
         (kpkePRF P F).encrypt A b κ) := by
   rw [eval_gameOn_kpkePRF]
-  simp only [prfRealGame, keyPRFReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    run_queryNoise_prfOracle, pure_bind, kpkePRF, keyGenPRFWord, keyNoise,
-    BitString.eval_sampleList, pmf_norm]
-  exact PMF.bind_comm _ _ _
+  simp only [prfRealGame, keyPRFReduction, run_queryNoise_prfOracle, kpkePRF, keyGenPRFWord,
+    keyNoise, rhl_inline]
+  rhl_swap left matrix to_front
 
 /-- **The key-generation hop against a random function is G1**: the ideal PRF game of
 `keyPRFReduction P F A b` is the IND-CPA game of `kpkePRF P F` with challenge bit `b` and the key
@@ -364,10 +363,10 @@ theorem eval_prfIdealGame_keyPRFReduction (κ : ℕ) :
       Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _ (le_max_left _ _))
   rw [Finset.sum_const, Finset.card_range, smul_eq_mul,
     show 2 * (P κ).k * ((P κ).n * (2 * (P κ).η₁)) = L + L by simp only [L]; ring] at hread
-  simp only [prfIdealGame, keyPRFReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    run_queryNoise, pure_bind, ProbComp.eval_uniform, kpke, keyGenWord,
-    BitString.eval_sampleList, pmf_norm]
-  pmf_swap with matrix
+  simp only [prfIdealGame, keyPRFReduction, run_queryNoise, ProbComp.eval_uniform, kpke,
+    keyGenWord, BitString.eval_sampleList, rhl_inline]
+  rhl_swap left matrix to_front
+  congr 1 with matrix : 1
   rw [← BitString.uniformList_bind_split L L, ← hread, PMF.bind_map]
   rfl
 
@@ -378,14 +377,12 @@ theorem eval_prfRealGame_encPRFReduction (κ : ℕ) :
       ProbComp.eval (gameOn (kpkePRF P F).IsMessagePair (kpke P).keyGen
         (kpkePRF P F).encrypt A b κ) := by
   rw [eval_gameOn_kpkePRF, show (kpke P).keyGen κ = keyGenWord (P κ) κ from rfl]
-  simp only [prfRealGame, encPRFReduction, afterKeyPRF, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, BitString.eval_sampleList, pmf_norm]
-  pmf_swap with keys choice
+  simp only [prfRealGame, encPRFReduction, afterKeyPRF, rhl_inline]
+  rhl_swap left key after choice
+  refine congrArg _ (funext fun keys => congrArg _ (funext fun choice => ?_))
   by_cases hv : (kpke P).IsMessagePair κ keys.1 choice.msg₀ choice.msg₁
-  · simp only [hv, ↓reduceIte, ProbOracleComp.run_bind, run_queryNoise_prfOracle, pure_bind,
-      ProbOracleComp.run_sample, ProbComp.eval_bind, BitString.eval_sampleList, encNoise]
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure,
-      PMF.bind_const]
+  · simp only [hv, ↓reduceIte, run_queryNoise_prfOracle, encNoise, rhl_inline]
+  · simp only [hv, Bool.false_eq_true, ↓reduceIte, PMF.bind_const, rhl_inline]
 
 /-- **The encryption hop against a random function is G2**: the ideal PRF game of
 `encPRFReduction P A b` is the IND-CPA game of `kpke P` with challenge bit `b`. -/
@@ -417,17 +414,15 @@ theorem eval_prfIdealGame_encPRFReduction (κ : ℕ) :
       Finset.sum_const, Finset.card_range, smul_eq_mul, smul_eq_mul]
     rfl
   rw [hsum] at hread
-  simp only [prfIdealGame, encPRFReduction, gameOn, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbComp.eval_uniform, pmf_norm]
-  rw [show (kpke P).keyGen κ = keyGenWord (P κ) κ from rfl]
-  pmf_swap with keys choice
+  simp only [prfIdealGame, encPRFReduction, gameOn, ProbComp.eval_uniform,
+    show (kpke P).keyGen κ = keyGenWord (P κ) κ from rfl, rhl_inline]
+  rhl_swap left table after choice
+  refine congrArg _ (funext fun keys => congrArg _ (funext fun choice => ?_))
   by_cases hv : (kpke P).IsMessagePair κ keys.1 choice.msg₀ choice.msg₁
-  · simp only [hv, ↓reduceIte, ProbOracleComp.run_bind, run_queryNoise, pure_bind,
-      ProbOracleComp.run_sample, WordPKE.encrypt, BitString.eval_sampleList, pmf_norm]
-    rw [show (kpke P).coinLen κ = coinLength (P κ) from rfl, ← hread, PMF.bind_map]
+  · simp only [hv, ↓reduceIte, run_queryNoise, WordPKE.encrypt, BitString.eval_sampleList,
+      show (kpke P).coinLen κ = coinLength (P κ) from rfl, ← hread, rhl_inline]
     rfl
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure,
-      PMF.bind_const]
+  · simp only [hv, Bool.false_eq_true, ↓reduceIte, PMF.bind_const, rhl_inline]
 
 end Hybrids
 
