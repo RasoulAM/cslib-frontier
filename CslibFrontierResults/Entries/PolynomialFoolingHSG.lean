@@ -121,21 +121,32 @@ register_result "mod-composite-low-degree-fourier-growth" where
   topic := "analysis of Boolean functions"
   sources := [
     { paper := LeeLovettNareddyViola2026,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Theorem 1.2, Lemma 3.2 (via Lemma 3.4), and Lemma 3.3",
+      locator := "ECCC TR26-251 (2026-10-14), Section 1 pp. 2-3 and Section 3 pp. 10-15" }
   ]
   theorems := [
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modulus_reduction,
+    Cslib.Probability.ModCompositePolyPRG.levelOneNorm_twoPointMap_le,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_domain_reduction,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modLowDegree_le,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_bool_lowDegree_le
   ]
   review := .recorded
-  scope := "Clean-room formalization after the public ECCC TR26-251 abstract \
-    (LeeLovettNareddyViola2026; primary report PDF not locally inspected, no PDF theorem/page \
-    locators claimed). Proves via short-interval Lagrange interpolation, iterated discrete \
-    derivatives, modulus reduction, and domain reduction that for every modulus m ≥ 2 (prime or \
-    composite), alphabet 2 ≤ r ≤ m.minFac, degree d, and level k, every P ∈ modLowDegree r m ι d \
-    satisfies Cslib.Fourier.levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ (2 * m ^ 2 * d)) ^ k \
-    independently of |ι|, with specialization to lowDegree (ZMod m) ι d on the Boolean cube. \
-    Downstream PRG constructions are not included."
+  reviewNote := "Upgraded Lean statements in ModCompositePolyPRG/FourierGrowth/Bounds.lean to \
+    match LeeLovettNareddyViola2026 ECCC TR26-251 (2026-10-14, Section 1 pp. 2-3 and Section 3 \
+    pp. 10-15) Theorem 1.2 and Lemmas 3.2-3.4 across all 2 ≤ r ≤ m (with tightened modulus \
+    reduction); awaits a separate-context delta primary-source check before promotion to \
+    agentReviewed."
+  scope := "Formalizes Theorem 1.2 and Lemmas 3.2-3.4 of Lee, Lovett, Nareddy, and Viola \
+    (LeeLovettNareddyViola2026, ECCC TR26-251, Section 1 pp. 2-3 and Section 3 pp. 10-15) via \
+    short-interval Lagrange interpolation, iterated discrete derivatives, modulus reduction, and \
+    the two-point coordinate map twoPointMap. Proves levelOneNorm_twoPointMap_le (Lemma 3.4) and \
+    levelOneNorm_domain_reduction (Lemma 3.2) with factor (p * (r - 1) / (p - 1)) ^ k for all \
+    2 ≤ p ≤ m.minFac and nonzero r, levelOneNorm_modulus_reduction with base \
+    2 ^ d * B₀ + (2 ^ d - 1) * (p - 1) sharpening Lemma 3.3 for all 2 ≤ p and 1 ≤ B₀, and \
+    levelOneNorm_modLowDegree_le (Theorem 1.2) proving \
+    Cslib.Fourier.levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ \
+    (((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k for all nonzero m and r (covering all 2 ≤ r ≤ m, prime \
+    or composite, independently of |ι|), with specialization levelOneNorm_bool_lowDegree_le to \
+    (2 ^ (m ^ 2 * d) / m) ^ k for lowDegree (ZMod m) ι d on the Boolean cube. Downstream PRG \
+    constructions are not included."
