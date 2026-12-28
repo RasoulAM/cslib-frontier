@@ -10,12 +10,9 @@ module
 public import CslibFrontier.Probability.OptimalStopping.MatroidProphet
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
 import CslibFrontier.Probability.OptimalStopping.ProphetIID
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Coin
+import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.SupportTsum
-import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Tactic.Positivity
 
 /-!
 # Multiple-choice `k`-prophet inequality
@@ -129,7 +126,7 @@ theorem one_half_lt_magicianGamma {k : ℕ} (hk : 2 ≤ k) :
   rw [magicianGamma]
   have hsqrt : (2 : ℝ) < Real.sqrt ((k : ℝ) + 3) := by
     rw [Real.lt_sqrt (by norm_num)]
-    cast_linarith only [hk]
+    linarith [show (2 : ℝ) ≤ k by exact_mod_cast hk]
   linarith [one_div_lt_one_div_of_lt (by norm_num) hsqrt]
 
 /-- As the capacity `k → ∞`, Alaei's ratio `1 - 1 / √(k + 3)` tends to `1`. -/
@@ -184,16 +181,19 @@ private theorem qSplineDeriv_opt {R y : ℝ} (hR : 0 < R) (hy0 : 0 ≤ y) (hy1 :
     (y - qSplineDeriv R z) * (z + R - 2 * R * qSplineDeriv R z) ≤ 0 := by
   unfold qSplineDeriv
   split_ifs with h1 h2
-  · nlinarith
+  · exact mul_nonpos_of_nonneg_of_nonpos (by linarith) (by linarith)
   · rw [mul_div_cancel₀ _ (by positivity)]
     linarith
-  · nlinarith
+  · exact mul_nonpos_of_nonpos_of_nonneg (by linarith) (by linarith)
 
 /-- Variational lower bound: `y z + R y (1 - y) ≤ qSpline R z` for all `y ∈ [0, 1]`. -/
 private theorem affine_le_qSpline {R y : ℝ} (hR : 0 < R) (hy0 : 0 ≤ y) (hy1 : y ≤ 1) (z : ℝ) :
     y * z + R * y * (1 - y) ≤ qSpline R z := by
-  rw [qSpline_eq_tangent hR z]
-  nlinarith [qSplineDeriv_opt hR hy0 hy1 z, sq_nonneg (y - qSplineDeriv R z)]
+  rw [qSpline_eq_tangent hR z, ← sub_nonneg,
+    show qSplineDeriv R z * z + R * qSplineDeriv R z * (1 - qSplineDeriv R z) -
+        (y * z + R * y * (1 - y)) = R * (y - qSplineDeriv R z) ^ 2 -
+        (y - qSplineDeriv R z) * (z + R - 2 * R * qSplineDeriv R z) by ring]
+  exact sub_nonneg.mpr ((qSplineDeriv_opt hR hy0 hy1 z).trans (mul_nonneg hR.le (sq_nonneg _)))
 
 private theorem qSpline_nonneg {R : ℝ} (hR : 0 < R) (z : ℝ) : 0 ≤ qSpline R z := by
   simpa using affine_le_qSpline hR le_rfl zero_le_one z
@@ -212,7 +212,7 @@ private theorem qSpline_mono {R : ℝ} (hR : 0 < R) {z₁ z₂ : ℝ} (hz : z₁
     qSpline R z₁ ≤ qSpline R z₂ := by
   have hstep := qSpline_convex_step hR z₁ (z₂ - z₁)
   rw [add_sub_cancel] at hstep
-  nlinarith [(qSplineDeriv_mem_Icc hR z₁).1]
+  linarith [mul_nonneg (sub_nonneg.mpr hz) (qSplineDeriv_mem_Icc hR z₁).1]
 
 /-- Key finite-difference inequality for `qSpline`: for every `R > 0`, `a ≤ 1`, and `z ∈ ℝ`,
 `qSpline R (z + 1) - qSpline R z - a * qSplineDeriv R z ≤ (1 - a) + a² / (4R)`. -/
@@ -221,16 +221,16 @@ private theorem qSpline_diff_le {R a : ℝ} (hR : 0 < R) (ha1 : a ≤ 1) (z : �
   set y₀ := qSplineDeriv R z
   set y₁ := qSplineDeriv R (z + 1)
   obtain ⟨hy₁0, hy₁1⟩ := qSplineDeriv_mem_Icc hR (z + 1)
-  have hopt := qSplineDeriv_opt hR hy₁0 hy₁1 z
-  have hid : qSpline R (z + 1) - qSpline R z =
-      y₁ + (y₁ - y₀) * (z + R - 2 * R * y₀) - R * (y₁ - y₀) ^ 2 := by
-    rw [qSpline_eq_tangent hR (z + 1), qSpline_eq_tangent hR z]
-    ring
-  have hquad : a * (y₁ - y₀) - R * (y₁ - y₀) ^ 2 ≤ a ^ 2 / (4 * R) := by
-    rw [le_div_iff₀ (by positivity)]
-    nlinarith [sq_nonneg (2 * R * (y₁ - y₀) - a)]
-  have hprod : 0 ≤ (1 - a) * (1 - y₁) := mul_nonneg (sub_nonneg.mpr ha1) (sub_nonneg.mpr hy₁1)
-  linarith
+  have hquad : a * (y₁ - y₀) - R * (y₁ - y₀) ^ 2 ≤ a ^ 2 / (4 * R) :=
+    (le_div_iff₀ (by positivity)).mpr <| by
+      linarith [sq_nonneg (2 * R * (y₁ - y₀) - a),
+        show a ^ 2 - (a * (y₁ - y₀) - R * (y₁ - y₀) ^ 2) * (4 * R) =
+          (2 * R * (y₁ - y₀) - a) ^ 2 by ring]
+  rw [qSpline_eq_tangent hR (z + 1), qSpline_eq_tangent hR z]
+  linarith [qSplineDeriv_opt hR hy₁0 hy₁1 z, mul_nonneg (sub_nonneg.mpr ha1) (sub_nonneg.mpr hy₁1),
+    show (y₁ * (z + 1) + R * y₁ * (1 - y₁)) - (y₀ * z + R * y₀ * (1 - y₀)) - a * y₀ -
+        ((1 - a) + (a * (y₁ - y₀) - R * (y₁ - y₀) ^ 2)) =
+      (y₁ - y₀) * (z + R - 2 * R * y₀) - (1 - a) * (1 - y₁) by ring]
 
 /-- Global quadratic upper envelope: `qSpline R z ≤ (z + R)² / (4R)` for all `R > 0` and `z`. -/
 private theorem qSpline_le_sq {R : ℝ} (hR : 0 < R) (z : ℝ) :
@@ -240,7 +240,7 @@ private theorem qSpline_le_sq {R : ℝ} (hR : 0 < R) (z : ℝ) :
   · positivity
   · exact le_rfl
   · rw [le_div_iff₀ (by positivity)]
-    nlinarith [sq_nonneg (z - R)]
+    linarith [sq_nonneg (z - R), show (z + R) ^ 2 - z * (4 * R) = (z - R) ^ 2 by ring]
 
 /-- Closed-form spline verification for Alaei's `γ = 1 - 1 / √(k + 3)` for every `k ≥ 2`. -/
 private theorem exists_qSpline_params {k : ℕ} (hk : 2 ≤ k) :
@@ -250,64 +250,43 @@ private theorem exists_qSpline_params {k : ℕ} (hk : 2 ≤ k) :
       qSpline R (a * k - ((k : ℝ) - 1)) ≤ 1 - magicianGamma k := by
   set s : ℝ := Real.sqrt ((k : ℝ) + 3)
   have hs_sq : s ^ 2 = (k : ℝ) + 3 := Real.sq_sqrt (by positivity)
-  have hs_ge_sq : (5 : ℝ) ≤ s ^ 2 := by cast_linarith only [hk, hs_sq]
-  have hs_pos : 0 < s := Real.sqrt_pos.mpr (by positivity)
-  have hs_sub1 : 0 < s - 1 := by nlinarith
-  set γ : ℝ := magicianGamma k
-  have hγ_eq : γ = 1 - 1 / s := rfl
+  have hs_ge : (20 / 9 : ℝ) ≤ s :=
+    Real.le_sqrt_of_sq_le (by linarith [show (2 : ℝ) ≤ k by exact_mod_cast hk])
+  have hs_pos : 0 < s := by linarith
+  have hs_sub1 : 0 < s - 1 := by linarith
   let a : ℝ := 1 - 1 / (2 * s) - 1 / (2 * s ^ 2)
   let R : ℝ := (2 * s + 1) ^ 2 * (s - 1) / (8 * s ^ 2)
-  have ha_sub_γ : a - γ = (s - 1) / (2 * s ^ 2) := by
-    dsimp only [a]
-    rw [hγ_eq]
-    field_simp
-    ring
-  have ha_ge : γ ≤ a := sub_nonneg.mp (ha_sub_γ ▸ by positivity)
+  have ha_ge : magicianGamma k ≤ a := by
+    have : a - magicianGamma k = (s - 1) / (2 * s ^ 2) := by
+      dsimp only [a, magicianGamma]
+      field_simp
+      ring
+    linarith [show (0 : ℝ) ≤ (s - 1) / (2 * s ^ 2) by positivity]
   have ha_le : a ≤ 1 := by
     linarith [show (0 : ℝ) ≤ 1 / (2 * s) + 1 / (2 * s ^ 2) by positivity]
   have hR_pos : 0 < R := by positivity
-  have hdiff : (1 - a) + a ^ 2 / (4 * R) = 1 - γ := by
+  have hdiff : (1 - a) + a ^ 2 / (4 * R) = 1 - magicianGamma k := by
     have hs1 : s - 1 ≠ 0 := hs_sub1.ne'
     have h2s1 : 2 * s + 1 ≠ 0 := by linarith
-    dsimp only [a, R]
-    rw [hγ_eq]
+    dsimp only [a, R, magicianGamma]
     field_simp
     ring
   refine ⟨a, R, ha_ge, ha_le, hR_pos, hdiff.le, (qSpline_le_sq hR_pos _).trans ?_⟩
-  let z : ℝ := a * k - ((k : ℝ) - 1)
-  have hz_add_R : z + R = (4 * s ^ 2 + 9 * s + 11) / (8 * s ^ 2) := by
+  rw [magicianGamma, sub_sub_cancel, div_le_div_iff₀ (by positivity) hs_pos]
+  have hgap : 4 * R * 1 - s * (a * k - ((k : ℝ) - 1) + R) ^ 2 =
+      (112 * s ^ 4 - 72 * s ^ 3 - 265 * s ^ 2 - 230 * s - 121) / (64 * s ^ 3) := by
     have hk_eq : (k : ℝ) = s ^ 2 - 3 := by linarith
-    dsimp only [z, a, R]
+    dsimp only [a, R]
     rw [hk_eq]
     field_simp
     ring
-  change (z + R) ^ 2 / (4 * R) ≤ 1 - γ
-  rw [hγ_eq, sub_sub_cancel, div_le_div_iff₀ (by positivity) hs_pos]
-  have hLHS_RHS : 4 * R * 1 - s * (z + R) ^ 2 =
-      (112 * s ^ 4 - 72 * s ^ 3 - 265 * s ^ 2 - 230 * s - 121) / (64 * s ^ 3) := by
-    rw [hz_add_R]
-    dsimp only [R]
-    field_simp
-    ring
-  have hpoly_pos : 0 ≤ 112 * s ^ 4 - 72 * s ^ 3 - 265 * s ^ 2 - 230 * s - 121 := by
-    set u : ℝ := s ^ 2 - 5
-    have hu : 0 ≤ u := by linarith
-    have hs2 : s ^ 2 = u + 5 := by linarith
-    have hA_eq : 112 * s ^ 4 - 265 * s ^ 2 - 121 = 112 * u ^ 2 + 855 * u + 1354 := by
-      rw [show s ^ 4 = (s ^ 2) ^ 2 by ring, hs2]
-      ring
-    have hdiff_sq : (112 * s ^ 4 - 265 * s ^ 2 - 121) ^ 2 - ((72 * s ^ 2 + 230) * s) ^ 2 =
-        12544 * u ^ 4 + 186336 * u ^ 3 + 923441 * u ^ 2 + 1542440 * u + 92816 := by
-      rw [show s ^ 4 = (s ^ 2) ^ 2 by ring, mul_pow, hs2]
-      ring
-    have hsq : ((72 * s ^ 2 + 230) * s) ^ 2 ≤ (112 * s ^ 4 - 265 * s ^ 2 - 121) ^ 2 := by
-      have hpos : 0 ≤ 12544 * u ^ 4 + 186336 * u ^ 3 + 923441 * u ^ 2 + 1542440 * u + 92816 := by
-        positivity
-      linarith
-    have hB : (72 * s ^ 2 + 230) * s ≤ 112 * s ^ 4 - 265 * s ^ 2 - 121 :=
-      (le_abs_self _).trans (abs_le_of_sq_le_sq hsq (hA_eq ▸ by positivity))
-    linarith
-  linarith [show 0 ≤ 4 * R * 1 - s * (z + R) ^ 2 from hLHS_RHS ▸ by positivity]
+  have hpoly : 0 ≤ 112 * s ^ 4 - 72 * s ^ 3 - 265 * s ^ 2 - 230 * s - 121 := by
+    have ht : 0 ≤ s - 20 / 9 := sub_nonneg.mpr hs_ge
+    rw [show 112 * s ^ 4 - 72 * s ^ 3 - 265 * s ^ 2 - 230 * s - 121 =
+        2719 / 6561 + 1780130 / 729 * (s - 20 / 9) + 69485 / 27 * (s - 20 / 9) ^ 2 +
+          8312 / 9 * (s - 20 / 9) ^ 3 + 112 * (s - 20 / 9) ^ 4 by ring]
+    positivity
+  linarith [show 0 ≤ 4 * R * 1 - s * (a * k - ((k : ℝ) - 1) + R) ^ 2 from hgap ▸ by positivity]
 
 /-! ### The `γ`-conservative magician on `Fin (k + 1)` -/
 
@@ -346,17 +325,15 @@ noncomputable def magicianDist {n : ℕ} (k : ℕ) (γ : ℝ) (x : Fin n → ℝ
 
 private theorem prefixSum_succ {n : ℕ} (x : Fin n → ℝ) {i : ℕ} (hi : i < n) :
     prefixSum x (i + 1) = prefixSum x i + x ⟨i, hi⟩ := by
-  rw [prefixSum, prefixSum,
-    show x ⟨i, hi⟩ = ∑ j : Fin n, if j = ⟨i, hi⟩ then x j else 0 by simp,
-    ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rcases lt_trichotomy j.val i with hlt | heq | hgt
-  · have hne : j ≠ ⟨i, hi⟩ := Fin.ne_of_val_ne hlt.ne
-    simp [hlt, Nat.lt_succ_of_lt hlt, hne]
-  · obtain rfl : j = ⟨i, hi⟩ := Fin.ext heq
-    simp
-  · have hne : j ≠ ⟨i, hi⟩ := Fin.ne_of_val_ne hgt.ne'
-    simp [not_lt.mpr hgt.le, not_lt.mpr (Nat.succ_le_of_lt hgt), hne]
+  rw [prefixSum, prefixSum, ← Finset.sum_filter, ← Finset.sum_filter,
+    show Finset.univ.filter (fun j : Fin n => j.val < i + 1) =
+        insert ⟨i, hi⟩ (Finset.univ.filter fun j : Fin n => j.val < i) by
+      ext j
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert, Fin.ext_iff]
+      omega,
+    Finset.sum_insert (by simp only [Finset.mem_filter, lt_self_iff_false, and_false,
+      not_false_eq_true]),
+    add_comm]
 
 private theorem prefixSum_of_ge {n : ℕ} (x : Fin n → ℝ) {i : ℕ} (hi : ¬ (i < n)) :
     prefixSum x (i + 1) = prefixSum x i := by
@@ -374,13 +351,8 @@ private theorem prefixSum_top {n : ℕ} (x : Fin n → ℝ) :
   Finset.sum_congr rfl fun j _ => by simp [j.isLt]
 
 private theorem prefixSum_mono {n : ℕ} {x : Fin n → ℝ} (hx : ∀ j, 0 ≤ x j)
-    {s₁ s₂ : ℕ} (hs : s₁ ≤ s₂) : prefixSum x s₁ ≤ prefixSum x s₂ := by
-  refine Finset.sum_le_sum fun j _ => ?_
-  split_ifs with h1 h2
-  · exact le_rfl
-  · omega
-  · exact hx j
-  · exact le_rfl
+    {s₁ s₂ : ℕ} (hs : s₁ ≤ s₂) : prefixSum x s₁ ≤ prefixSum x s₂ :=
+  Finset.sum_le_sum fun j _ => by split_ifs <;> first | omega | exact le_rfl | exact hx j
 
 private theorem prefixSum_nonneg {n : ℕ} {x : Fin n → ℝ} (hx : ∀ j, 0 ≤ x j) (i : ℕ) :
     0 ≤ prefixSum x i := by
@@ -391,11 +363,8 @@ private theorem prefixSum_le_sum {n : ℕ} {x : Fin n → ℝ} (hx : ∀ j, 0 �
   Finset.sum_le_sum fun j _ => by split_ifs <;> [exact le_rfl; exact hx j]
 
 private theorem min_sub_min_le {a b c : ℝ} (hab : a ≤ b) : min b c - min a c ≤ b - a := by
-  rcases le_total a c with hac | hca
-  · rcases le_total b c with hbc | hcb
-    · rw [min_eq_left hbc, min_eq_left hac]
-    · rw [min_eq_right hcb, min_eq_left hac]; linarith
-  · rw [min_eq_right (hca.trans hab), min_eq_right hca]; linarith
+  rw [sub_le_iff_le_add, add_min]
+  exact min_le_min (by linarith) (by linarith)
 
 private theorem mul_magicianOpenProb {k : ℕ} (γ : ℝ) (p : Fin (k + 1) → ℝ)
     {s : Fin (k + 1)} (hs : s.val < k) :
@@ -500,26 +469,18 @@ private theorem stopLoss_magicianDist_zero {n k : ℕ} (γ : ℝ) (x : Fin n →
 private theorem stopLoss_last {k : ℕ} (hk : 1 ≤ k) (p : Fin (k + 1) → ℝ) :
     stopLoss p (k - 1) = p ⟨k, Nat.lt_succ_self k⟩ := by
   rw [stopLoss, Finset.sum_eq_single ⟨k, Nat.lt_succ_self k⟩]
-  · rw [show k - (k - 1) = 1 by omega]; simp
+  · simp [show k - (k - 1) = 1 by omega]
   · intro j _ hj
-    have hlt : j.val < k := lt_of_le_of_ne (Nat.lt_succ_iff.mp j.isLt) fun hv => hj (Fin.ext hv)
-    rw [Nat.sub_eq_zero_of_le (by omega)]
-    simp
+    have hne : j.val ≠ k := Fin.val_ne_of_ne hj
+    simp [Nat.sub_eq_zero_of_le (show j.val ≤ k - 1 by omega)]
   · simp
 
 private theorem stopLoss_sub_succ {k : ℕ} (p : Fin (k + 1) → ℝ) (hsum : ∑ j, p j = 1) (s : ℕ) :
     stopLoss p s - stopLoss p (s + 1) = 1 - prefixSum p (s + 1) := by
-  have hdiff : stopLoss p s - stopLoss p (s + 1) =
-      ∑ j : Fin (k + 1), if j.val < s + 1 then 0 else p j := by
-    rw [stopLoss, stopLoss, ← Finset.sum_sub_distrib]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    rw [← sub_mul, natCast_sub_sub_succ]
-    split_ifs <;> first | omega | simp
-  have hpart : prefixSum p (s + 1) + ∑ j : Fin (k + 1), (if j.val < s + 1 then 0 else p j) =
-      ∑ j, p j := by
-    rw [prefixSum, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun j _ => by split_ifs <;> simp
-  linarith
+  rw [← hsum, stopLoss, stopLoss, prefixSum, ← Finset.sum_sub_distrib, ← Finset.sum_sub_distrib]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [← sub_mul, natCast_sub_sub_succ]
+  split_ifs <;> first | omega | simp
 
 /-- Exact one-step recurrence for the stop-loss potential under `magicianStep`. -/
 private theorem stopLoss_magicianStep {k : ℕ} (γ x : ℝ) (p : Fin (k + 1) → ℝ) (s : ℕ) :
@@ -532,27 +493,25 @@ private theorem stopLoss_magicianStep {k : ℕ} (γ x : ℝ) (p : Fin (k + 1) �
       ∑ j : Fin (k + 1), ((j.val - s : ℕ) : ℝ) * f j.val := by
     simp only [stopLoss, magicianStep, ← Finset.sum_sub_distrib]
     exact Finset.sum_congr rfl fun j _ => by ring
-  rw [h1, Fin.sum_univ_succ, Fin.sum_univ_castSucc]
-  have h0 : (((0 : Fin (k + 1)).val - s : ℕ) : ℝ) *
-      (if 0 < (0 : Fin (k + 1)).val then f ((0 : Fin (k + 1)).val - 1) else 0) = 0 := by simp
-  have hlast : (((Fin.last k).val - s : ℕ) : ℝ) * f (Fin.last k).val = 0 := by simp [f]
-  rw [h0, zero_add, hlast, add_zero, ← Finset.sum_sub_distrib]
+  rw [h1, Fin.sum_univ_succ, Fin.sum_univ_castSucc,
+    show (((0 : Fin (k + 1)).val - s : ℕ) : ℝ) *
+      (if 0 < (0 : Fin (k + 1)).val then f ((0 : Fin (k + 1)).val - 1) else 0) = 0 by simp,
+    show (((Fin.last k).val - s : ℕ) : ℝ) * f (Fin.last k).val = 0 by simp [f],
+    zero_add, add_zero, ← Finset.sum_sub_distrib]
   have hfin : ∑ j : Fin k,
       ((((j.succ.val - s : ℕ) : ℝ) * if 0 < j.succ.val then f (j.succ.val - 1) else 0) -
         ((j.castSucc.val - s : ℕ) : ℝ) * f j.castSucc.val) =
-      ∑ j : Fin k, if s ≤ j.val then f j.val else 0 := by
+      ∑ j ∈ Finset.Ico s k, f j := by
+    rw [← show (Finset.range k).filter (s ≤ ·) = Finset.Ico s k by ext j; simp [and_comm],
+      Finset.sum_filter, ← Fin.sum_univ_eq_sum_range]
     refine Finset.sum_congr rfl fun j _ => ?_
     simp only [Fin.val_succ, Nat.zero_lt_succ, ↓reduceIte, Nat.add_sub_cancel, Fin.val_castSucc]
     rw [← sub_mul, ← Nat.succ_sub_succ j.val s, natCast_sub_sub_succ]
     split_ifs <;> first | omega | simp
-  rw [hfin, Fin.sum_univ_eq_sum_range (fun j => if s ≤ j then f j else 0) k, ← Finset.sum_filter,
-    show (Finset.range k).filter (s ≤ ·) = Finset.Ico s k by ext j; simp [and_comm]]
+  rw [hfin]
   split_ifs with hsk
-  · have hcongr : ∑ j ∈ Finset.Ico s k, f j =
-        x * ∑ j ∈ Finset.Ico s k, (min (prefixSum p (j + 1)) γ - min (prefixSum p j) γ) := by
-      rw [Finset.mul_sum]
-      exact Finset.sum_congr rfl fun j hj => by simp [f, (Finset.mem_Ico.mp hj).2]
-    rw [hcongr, Finset.sum_Ico_sub (fun j => min (prefixSum p j) γ) hsk.le]
+  · rw [← Finset.sum_Ico_sub (fun j => min (prefixSum p j) γ) hsk.le, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j hj => by simp [f, (Finset.mem_Ico.mp hj).2]
   · rw [Finset.Ico_eq_empty_of_le (not_lt.mp hsk), Finset.sum_empty]
 
 /-- Unconditional upper bound on `stopLoss (magicianStep k γ x p) 0`. -/
@@ -588,17 +547,16 @@ private theorem stopLoss_magicianStep_succ_le {k : ℕ} {γ x : ℝ} (hx0 : 0 �
       max (stopLoss p (s + 1))
         ((1 - x) * stopLoss p (s + 1) + x * (stopLoss p s - (1 - γ))) := by
   have h := stopLoss_magicianStep γ x p (s + 1)
-  have hsub := stopLoss_sub_succ p hsum s
   split_ifs at h with hsk
   · rcases le_total γ (prefixSum p (s + 1)) with hγle | hltγ
     · rw [min_eq_right (hγle.trans (prefixSum_mono hp hsk.le)), min_eq_right hγle, sub_self,
         mul_zero] at h
       exact le_max_of_le_left (by linarith)
-    · have hle : min (prefixSum p k) γ - min (prefixSum p (s + 1)) γ ≤ γ - prefixSum p (s + 1) := by
-        rw [min_eq_left hltγ]
+    · have hle : min (prefixSum p k) γ - min (prefixSum p (s + 1)) γ ≤
+          stopLoss p s - stopLoss p (s + 1) - (1 - γ) := by
+        rw [min_eq_left hltγ, stopLoss_sub_succ p hsum s]
         linarith [min_le_right (prefixSum p k) γ]
-      have hmul := mul_le_mul_of_nonneg_left hle hx0
-      exact le_max_of_le_right (by nlinarith)
+      exact le_max_of_le_right (by linarith [mul_le_mul_of_nonneg_left hle hx0])
   · exact le_max_of_le_left (by linarith)
 
 /-- Inductive super-solution bound for `stopLoss (magicianDist k γ x i) s` via `qSpline`. -/
@@ -608,43 +566,39 @@ private theorem stopLoss_magicianDist_le_qSpline {n k : ℕ} {γ a R : ℝ}
     {x : Fin n → ℝ} (hx0 : ∀ i, 0 ≤ x i) (hx1 : ∀ i, x i ≤ 1) :
     ∀ (i : ℕ) (s : ℕ),
       stopLoss (magicianDist k γ x i) s ≤ qSpline R (a * prefixSum x i - s)
-  | 0, s => by
-      rw [stopLoss_magicianDist_zero]
-      exact qSpline_nonneg hR _
+  | 0, s => (stopLoss_magicianDist_zero γ x s).le.trans (qSpline_nonneg hR _)
   | i + 1, s => by
       have ha0 : 0 ≤ a := hγ0.trans ha_ge
       obtain ⟨hnn, hsum⟩ := magicianDist_valid k γ hx0 hx1 i
       by_cases hi : i < n
-      · rw [show magicianDist k γ x (i + 1) =
-            magicianStep k γ (x ⟨i, hi⟩) (magicianDist k γ x i) by simp [magicianDist, hi],
-          prefixSum_succ x hi]
-        set t : ℝ := prefixSum x i
-        set xi : ℝ := x ⟨i, hi⟩
-        have hxi0 : 0 ≤ xi := hx0 ⟨i, hi⟩
-        have hxi1 : xi ≤ 1 := hx1 ⟨i, hi⟩
+      · rw [show magicianDist k γ x (i + 1) = magicianStep k γ (x ⟨i, hi⟩) (magicianDist k γ x i)
+            from dite_eq_left hi, prefixSum_succ x hi]
+        let xi : ℝ := x ⟨i, hi⟩
         cases s with
         | zero =>
+          have hstep :=
+            stopLoss_magicianStep_zero_le (k := k) hγ0 (hx0 ⟨i, hi⟩) (magicianDist k γ x i)
           have h0 := stopLoss_magicianDist_zero_le (k := k) hγ0 hx0 i
-          have hstep := stopLoss_magicianStep_zero_le (k := k) hγ0 hxi0 (magicianDist k γ x i)
-          have hlin := mul_le_mul_of_nonneg_right ha_ge (add_nonneg (prefixSum_nonneg hx0 i) hxi0)
+          have hlin :=
+            mul_le_mul_of_nonneg_right ha_ge (add_nonneg (prefixSum_nonneg hx0 i) (hx0 ⟨i, hi⟩))
           simpa using (hstep.trans (by linarith)).trans (id_le_qSpline hR _)
         | succ s =>
-          have ih1 :=
-            stopLoss_magicianDist_le_qSpline (k := k) hγ0 ha_ge ha_le hR hdiff hx0 hx1 i s
-          have ih2 :=
-            stopLoss_magicianDist_le_qSpline (k := k) hγ0 ha_ge ha_le hR hdiff hx0 hx1 i (s + 1)
-          have hrec := stopLoss_magicianStep_succ_le (k := k) (γ := γ) hxi0 hnn hsum s
-          set z : ℝ := a * t - ((s + 1 : ℕ) : ℝ)
-          rw [show a * (t + xi) - ((s + 1 : ℕ) : ℝ) = z + a * xi by dsimp [z]; push_cast; ring]
-          rw [show a * t - (s : ℝ) = z + 1 by dsimp [z]; push_cast; ring] at ih1
-          refine hrec.trans (max_le (ih2.trans (qSpline_mono hR (by nlinarith))) ?_)
-          have h1 := mul_le_mul_of_nonneg_left ih2 (sub_nonneg.mpr hxi1)
-          have h2 := mul_le_mul_of_nonneg_left (sub_le_sub_right ih1 (1 - γ)) hxi0
+          have ih := stopLoss_magicianDist_le_qSpline (k := k) hγ0 ha_ge ha_le hR hdiff hx0 hx1 i
+          have ih1 := ih s
+          have ih2 := ih (s + 1)
+          set z : ℝ := a * prefixSum x i - ((s + 1 : ℕ) : ℝ)
+          rw [show a * (prefixSum x i + xi) - ((s + 1 : ℕ) : ℝ) = z + a * xi by
+            dsimp only [z]; ring]
+          rw [show a * prefixSum x i - (s : ℝ) = z + 1 by dsimp only [z]; push_cast; ring] at ih1
+          refine (stopLoss_magicianStep_succ_le (k := k) (γ := γ) (hx0 ⟨i, hi⟩) hnn hsum s).trans
+            (max_le (ih2.trans (qSpline_mono hR (by linarith [mul_nonneg ha0 (hx0 ⟨i, hi⟩)]))) ?_)
+          have h1 := mul_le_mul_of_nonneg_left ih2 (sub_nonneg.mpr (hx1 ⟨i, hi⟩))
+          have h2 := mul_le_mul_of_nonneg_left (sub_le_sub_right ih1 (1 - γ)) (hx0 ⟨i, hi⟩)
           have h3 := mul_le_mul_of_nonneg_left
             (show qSpline R (z + 1) - qSpline R z - (1 - γ) ≤ a * qSplineDeriv R z by
-              linarith [qSpline_diff_le hR ha_le z]) hxi0
+              linarith [qSpline_diff_le hR ha_le z]) (hx0 ⟨i, hi⟩)
           linarith [qSpline_convex_step hR z (a * xi)]
-      · rw [show magicianDist k γ x (i + 1) = magicianDist k γ x i by simp [magicianDist, hi],
+      · rw [show magicianDist k γ x (i + 1) = magicianDist k γ x i from dite_eq_right hi,
           prefixSum_of_ge x hi]
         exact stopLoss_magicianDist_le_qSpline (k := k) hγ0 ha_ge ha_le hR hdiff hx0 hx1 i s
 
@@ -660,12 +614,13 @@ theorem magicianDist_last_le {n k : ℕ} (hk : 1 ≤ k) {x : Fin n → ℝ}
   · rw [← stopLoss_last (le_refl 1) (magicianDist 1 (magicianGamma 1) x i)]
     have h0 := stopLoss_magicianDist_zero_le (k := 1) hγ0 hx0 i
     simp only [Nat.sub_self, Nat.cast_one, magicianGamma_one] at hsub_sum h0 ⊢
-    nlinarith
+    linarith
   · obtain ⟨a, R, ha_ge, ha_le, hR, hdiff, hend⟩ := exists_qSpline_params hk2
     rw [← stopLoss_last hk (magicianDist k (magicianGamma k) x i)]
     refine (stopLoss_magicianDist_le_qSpline hγ0 ha_ge ha_le hR hdiff hx0 hx1 i (k - 1)).trans ?_
     rw [Nat.cast_sub hk, Nat.cast_one]
-    exact (qSpline_mono hR (by nlinarith [hγ0.trans ha_ge])).trans hend
+    have hmul := mul_le_mul_of_nonneg_left hsub_sum (hγ0.trans ha_ge)
+    exact (qSpline_mono hR (sub_le_sub_right hmul _)).trans hend
 
 /-- **Alaei's `γ`-conservative magician marginal guarantee**: at every step `i`, the marginal
 probability that the magician opens box `i` equals `magicianGamma k = 1 - 1 / √(k + 3)`. -/
@@ -841,12 +796,10 @@ private theorem tsum_piFin_mul_indep {α : Type} {n : ℕ} (p : Fin n → PMF α
     (F : (Fin n → α) → ℝ≥0∞) (G : α → ℝ≥0∞)
     (hF : ∀ t₁ t₂ : Fin n → α, (∀ j, j ≠ i → t₁ j = t₂ j) → F t₁ = F t₂) :
     ∑' t, piFin p t * (F t * G (t i)) = (∑' t, piFin p t * F t) * ∑' a, p i a * G a := by
-  have hP : piFintype p = piFin p := by
-    rw [piFintype_eq_map_piFin p (Equiv.refl _)]
-    exact PMF.map_id _
   have h := tsum_piFintype_decouple p i (fun t a => F t * G a) fun t _ z => by
     rw [hF _ t fun j hj => Function.update_of_ne hj _ _]
-  rw [hP] at h
+  rw [show piFintype p = piFin p from
+    (piFintype_eq_map_piFin p (Equiv.refl _)).trans (PMF.map_id _)] at h
   rw [h, ← ENNReal.tsum_mul_right]
   refine tsum_congr fun t => ?_
   rw [← piFin_map_eval p i, tsum_map_mul, ← ENNReal.tsum_mul_left, ← ENNReal.tsum_mul_left]
@@ -1001,21 +954,19 @@ private theorem ite_card_step {k a : ℕ} (s : Fin (k + 1)) (cs : Fin (k + 1) �
         else 0) := by
   simp only [Bool.and_eq_true]
   rcases eq_or_ne a s.val with rfl | h1
-  · have hzero (X : ℝ≥0∞) :
-        (if s.val = s.val - 1 then (1 : ℝ≥0∞) else 0) * (if 0 < s.val then X else 0) = 0 := by
-      cases h : s.val <;> simp
-    rw [Fin.cast_val_eq_self, hzero, add_zero, ite_eq_left rfl, one_mul]
+  · rw [Fin.cast_val_eq_self, ite_eq_left rfl, one_mul,
+      show (if s.val = s.val - 1 then (1 : ℝ≥0∞) else 0) * _ = 0 by cases s.val <;> simp,
+      add_zero]
     by_cases hp : s.val < k ∧ cs s = true ∧ acc = true <;> simp [hp]
   · rw [ite_eq_right h1, zero_mul, zero_add]
     rcases eq_or_ne (a + 1) s.val with h2 | h2
-    · have hpos : 0 < s.val := by omega
-      obtain rfl : a = s.val - 1 := by omega
-      rw [ite_eq_left rfl, one_mul, ite_eq_left hpos]
+    · obtain rfl : a = s.val - 1 := by omega
+      rw [ite_eq_left rfl, one_mul, ite_eq_left (by omega : 0 < s.val)]
       by_cases hp : s.val - 1 < k ∧ cs (s.val - 1 : ℕ) = true ∧ acc = true <;> simp [hp, h1, h2]
-    · rw [ite_eq_right (by by_cases hp : a < k ∧ cs a = true ∧ acc = true <;> simp [hp, h1, h2])]
-      rcases Nat.eq_zero_or_pos s.val with h | h
-      · simp [h]
+    · rw [ite_eq_right (by split_ifs <;> omega)]
+      by_cases hpos : 0 < s.val
       · rw [ite_eq_right (by omega : a ≠ s.val - 1), zero_mul]
+      · simp [hpos]
 
 /-- **Alaei's multiple-choice `k`-prophet inequality** ([Alaei2014]): for every capacity `k ≥ 1`,
 every `n : ℕ`, and all independent nonnegative distributions `μ : Fin n → PMF ℝ≥0` (with no
@@ -1029,149 +980,131 @@ theorem exists_multiProphet_bound {n k : ℕ} (hk : 1 ≤ k) (μ : Fin n → PMF
   classical
   let xE : Fin n → ℝ≥0∞ := fun i => (piFin μ).toOuterMeasure {w | i ∈ optSubset k w}
   let x : Fin n → ℝ := fun i => (xE i).toReal
-  have hxE_le1 (i : Fin n) : xE i ≤ 1 := toOuterMeasure_le_one _ _
   have hx0 (i : Fin n) : 0 ≤ x i := ENNReal.toReal_nonneg
-  have hx1 (i : Fin n) : x i ≤ 1 := by ennreal_to_real using hxE_le1 i
+  have hx1 (i : Fin n) : x i ≤ 1 :=
+    ENNReal.toReal_one ▸ ENNReal.toReal_mono ENNReal.one_ne_top (toOuterMeasure_le_one _ _)
   have hx_sum : ∑ i : Fin n, x i ≤ k := by
-    have hsumE : ∑ i : Fin n, xE i ≤ k := by
-      simp only [xE, toOuterMeasure_eq_tsum_mul_indicator,
-        ← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable), ← Finset.mul_sum]
-      refine tsum_mul_le_of_forall_le _ fun w => ?_
+    rw [← ENNReal.toReal_sum fun i _ => toOuterMeasure_ne_top _ _]
+    refine ENNReal.toReal_le_of_le_ofReal (Nat.cast_nonneg k) ?_
+    rw [ENNReal.ofReal_natCast]
+    simp only [toOuterMeasure_eq_tsum_mul_indicator, ← Finset.mul_sum,
+      ← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
+    exact tsum_mul_le_of_support _ fun w _ => by
       simpa [Set.indicator_apply, Finset.filter_mem_eq_inter] using (optSubset_spec k w).1
-    ennreal_to_real using hsumE
-  have hitem (i : Fin n) : ∃ (acc : ℝ≥0 × Bool → Bool) (coin : PMF Bool),
-      (withCoin coin (μ i)).toOuterMeasure {o | acc o = true} = xE i ∧
-      ∑' w, piFin μ w * (if i ∈ optSubset k w then (w i : ℝ≥0∞) else 0) ≤
-        ∑' o, withCoin coin (μ i) o * (if acc o then (o.1 : ℝ≥0∞) else 0) := by
-    by_cases h0 : xE i = 0
-    · refine ⟨fun _ => false, PMF.pure false, by simp [h0], ?_⟩
-      have hdisj := (PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp h0
-      refine (tsum_eq_zero_iff.mpr fun w => ?_).trans_le zero_le
-      by_cases hm : i ∈ optSubset k w
-      · simp [(PMF.apply_eq_zero_iff _ _).mpr (Set.disjoint_right.mp hdisj hm)]
-      · simp [hm]
-    · obtain ⟨τ, coin, hacc⟩ := exists_tieAccept_eq (μ i) (pos_iff_ne_zero.mpr h0) (hxE_le1 i)
-      exact ⟨tieAccept τ, coin, hacc, exAnte_threshold_ge μ i _ τ coin hacc⟩
-  choose acc tieCoin hacc_prob hacc_val using hitem
+  choose acc tieCoin hacc_prob hacc_val using fun i : Fin n =>
+    show ∃ (acc : ℝ≥0 × Bool → Bool) (coin : PMF Bool),
+        (withCoin coin (μ i)).toOuterMeasure {o | acc o = true} = xE i ∧
+        ∑' w, piFin μ w * (if i ∈ optSubset k w then (w i : ℝ≥0∞) else 0) ≤
+          ∑' o, withCoin coin (μ i) o * (if acc o then (o.1 : ℝ≥0∞) else 0) by
+      by_cases h0 : xE i = 0
+      · refine ⟨fun _ => false, PMF.pure false, by simp [h0], (tsum_mul_le_of_support _ fun w hw =>
+          (ite_eq_right (Set.disjoint_left.mp
+            ((PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp h0) hw)).le).trans zero_le⟩
+      · obtain ⟨τ, coin, hacc⟩ :=
+          exists_tieAccept_eq (μ i) (pos_iff_ne_zero.mpr h0) (toOuterMeasure_le_one _ _)
+        exact ⟨tieAccept τ, coin, hacc, exAnte_threshold_ge μ i _ τ coin hacc⟩
   set γ : ℝ := magicianGamma k
   let p : ℕ → Fin (k + 1) → ℝ := magicianDist k γ x
-  have hp_valid (m : ℕ) := magicianDist_valid k γ hx0 hx1 m
-  have hq (m : ℕ) (s : Fin (k + 1)) := magicianOpenProb_mem_Icc γ (hp_valid m).1 s
+  let q m s := magicianOpenProb k γ (p m) s
+  have hp_valid m := magicianDist_valid k γ hx0 hx1 m
+  have hq m s := magicianOpenProb_mem_Icc γ (hp_valid m).1 s
   let cfg : ItemConfig n k := ⟨acc, tieCoin, fun i s => coin ⟨_, hq i.val s⟩⟩
-  have hcoin (i : Fin n) (s : Fin (k + 1)) (g : ℝ≥0 × Bool → ℝ≥0∞) :
-      itemExp μ cfg i (fun v b ci =>
-          if s.val < k ∧ ci s = true ∧ cfg.acc i (v, b) = true then g (v, b) else 0) =
-        ENNReal.ofReal (magicianOpenProb k γ (p i.val) s) *
+  let pol b c := magicianPolicy cfg b c
+  let hit i (s : Fin (k + 1)) (v : ℝ≥0) (b : Bool) (ci : Fin (k + 1) → Bool) : Prop :=
+    s.val < k ∧ ci s = true ∧ cfg.acc i (v, b) = true
+  have hcoin i (s : Fin (k + 1)) (g : ℝ≥0 × Bool → ℝ≥0∞) :
+      itemExp μ cfg i (fun v b ci => if hit i s v b ci then g (v, b) else 0) =
+        ENNReal.ofReal (q i.val s) *
           ∑' o, withCoin (tieCoin i) (μ i) o * if acc i o then g o else 0 := by
     by_cases hsk : s.val < k
-    · simp only [hsk, true_and, itemExp_coin_acc, cfg, p, coin_apply, ↓reduceIte]
-    · simp [hsk, itemExp_const, magicianOpenProb]
-  have hprob (i : Fin n) (s : Fin (k + 1)) :
-      itemExp μ cfg i (fun v b ci =>
-          if s.val < k ∧ ci s = true ∧ cfg.acc i (v, b) = true then 1 else 0) =
-        ENNReal.ofReal (magicianOpenProb k γ (p i.val) s * x i) := by
-    have hofReal_x : ENNReal.ofReal (x i) = xE i :=
-      ENNReal.ofReal_toReal (toOuterMeasure_ne_top _ _)
-    rw [hcoin i s fun _ => 1, ENNReal.ofReal_mul (hq _ _).1, hofReal_x,
+    · simp only [hit, hsk, true_and, itemExp_coin_acc, cfg, q, p, coin_apply, ↓reduceIte]
+    · simp only [hit, hsk, false_and, ↓reduceIte, itemExp_const, q, magicianOpenProb,
+        ENNReal.ofReal_zero, zero_mul]
+  have hprob i (s : Fin (k + 1)) :
+      itemExp μ cfg i (fun v b ci => if hit i s v b ci then 1 else 0) =
+        ENNReal.ofReal (q i.val s * x i) := by
+    rw [hcoin i s fun _ => 1, ENNReal.ofReal_mul (hq _ _).1,
+      show ENNReal.ofReal (x i) = xE i from ENNReal.ofReal_toReal (toOuterMeasure_ne_top _ _),
       ← hacc_prob i, toOuterMeasure_eq_tsum_mul_indicator]
-    exact congrArg _ (tsum_congr fun o => by cases h : acc i o <;> simp [h])
+    simp only [q, p, Set.indicator_apply, Set.mem_ofPred_eq, Pi.one_apply]
   open Fin.NatCast in
   have hcard_dist : ∀ (m : ℕ) (hm : m ≤ n) (s : Fin (k + 1)),
-      jointExp μ cfg (fun w b c =>
-        if (detKRunAux k (magicianPolicy cfg b c) w m hm).card = s.val then 1 else 0) =
-        ENNReal.ofReal (p m s) := by
-    intro m
+      jointExp μ cfg (fun w b c => if (detKRunAux k (pol b c) w m hm).card = s.val then 1 else 0) =
+        ENNReal.ofReal (p m s) := fun m => by
     induction m with
     | zero =>
-      intro hm s
+      intro _ s
       simp only [detKRunAux, Finset.card_empty, p, magicianDist, eq_comm (a := 0)]
       split_ifs <;> simp [jointExp_const]
     | succ m ih =>
       intro hm s
-      obtain ⟨i₀, rfl⟩ : ∃ i₀ : Fin n, i₀.val = m := ⟨⟨m, hm⟩, rfl⟩
-      set u : Fin (k + 1) := ((s.val - 1 : ℕ) : Fin (k + 1))
-      have hu : u.val = s.val - 1 := Fin.val_cast_of_lt (by omega)
-      conv_lhs =>
-        arg 3
-        ext w b c
-        rw [card_detKRunAux_succ]
-        exact ite_card_step s (c i₀) (cfg.acc i₀ (w i₀, b i₀))
-      simp_rw [← hu, Fin.cast_val_eq_self]
+      let i₀ : Fin n := ⟨m, hm⟩
+      let u : Fin (k + 1) := ⟨s.val - 1, by omega⟩
+      have hstep w b c := (congrArg (fun a => if a = s.val then (1 : ℝ≥0∞) else 0)
+        (card_detKRunAux_succ k (pol b c) w m hm)).trans
+        (ite_card_step s (c i₀) (cfg.acc i₀ (w i₀, b i₀)))
+      simp_rw [hstep, show ((s.val - 1 : ℕ) : Fin (k + 1)) = u from Fin.cast_val_eq_self u]
       rw [jointExp_add,
-        jointExp_prefixCard_mul μ cfg i₀ s.val
-          (fun v b ci => if s.val < k ∧ ci s = true ∧ cfg.acc i₀ (v, b) = true then 0 else 1),
-        jointExp_prefixCard_mul μ cfg i₀ u.val (fun v b ci => if 0 < s.val then
-          if u.val < k ∧ ci u = true ∧ cfg.acc i₀ (v, b) = true then 1 else 0 else 0),
+        jointExp_prefixCard_mul μ cfg i₀ s.val (fun v b ci => if hit i₀ s v b ci then 0 else 1),
+        jointExp_prefixCard_mul μ cfg i₀ u.val
+          (fun v b ci => if 0 < s.val then if hit i₀ u v b ci then 1 else 0 else 0),
         ih, ih, itemExp_ite_compl, hprob]
-      have hqx (t : Fin (k + 1)) : 0 ≤ magicianOpenProb k γ (p i₀) t * x i₀ :=
-        mul_nonneg (hq _ t).1 (hx0 i₀)
-      have hstay : 0 ≤ 1 - magicianOpenProb k γ (p i₀) s * x i₀ :=
-        sub_nonneg.mpr ((mul_le_of_le_one_left (hx0 i₀) (hq _ s).2).trans (hx1 i₀))
-      rw [show p (i₀.val + 1) s = magicianStep k γ (x i₀) (p i₀) s by
-            simp [p, magicianDist, i₀.isLt],
-        magicianStep_eq_stay_add_advance]
+      have hqx t := mul_nonneg (hq i₀.val t).1 (hx0 i₀)
+      rw [show p (i₀.val + 1) s = _ from congrFun (dite_eq_left i₀.isLt) s,
+        magicianStep_eq_stay_add_advance,
+        show ((s.val - 1 : ℕ) : Fin (k + 1)) = u from Fin.cast_val_eq_self u,
+        ENNReal.ofReal_add (mul_nonneg ((hp_valid _).1 s)
+          (sub_nonneg.mpr ((mul_le_of_le_one_left (hx0 i₀) (hq _ s).2).trans (hx1 i₀))))
+          (by split_ifs <;> first | exact le_rfl | exact mul_nonneg ((hp_valid _).1 u) (hqx u))]
       by_cases hpos : 0 < s.val
-      · simp only [hpos, ite_true, hprob]
-        rw [ENNReal.ofReal_add (mul_nonneg ((hp_valid _).1 s) hstay)
-            (mul_nonneg ((hp_valid _).1 u) (hqx u)), ENNReal.ofReal_mul ((hp_valid _).1 u),
-          ENNReal.ofReal_mul ((hp_valid _).1 s), ENNReal.ofReal_sub _ (hqx s), ENNReal.ofReal_one]
-      · simp only [hpos, ite_false, itemExp_const, mul_zero, add_zero]
-        rw [ENNReal.ofReal_mul ((hp_valid _).1 s), ENNReal.ofReal_sub _ (hqx s), ENNReal.ofReal_one]
-  have hitem_eq (i : Fin n) :
-      jointExp μ cfg (fun w b c =>
-          if i ∈ detKRun k (magicianPolicy cfg b c) w then (w i : ℝ≥0∞) else 0) =
-        ENNReal.ofReal γ *
-          ∑' o, withCoin (tieCoin i) (μ i) o * (if acc i o then (o.1 : ℝ≥0∞) else 0) := by
-    have hdecomp (w : Fin n → ℝ≥0) (b : Fin n → Bool) (c : Fin n → Fin (k + 1) → Bool) :
-        (if i ∈ detKRun k (magicianPolicy cfg b c) w then (w i : ℝ≥0∞) else 0) =
-          ∑ s : Fin (k + 1),
-            (if (detKRunAux k (magicianPolicy cfg b c) w i.val i.isLt.le).card = s.val then 1
-              else 0) *
-              (if s.val < k ∧ c i s = true ∧ cfg.acc i (w i, b i) = true then (w i : ℝ≥0∞)
-                else 0) := by
-      have hle := detKRunAux_card_le k (magicianPolicy cfg b c) w i.val i.isLt.le
-      rw [Finset.sum_eq_single
-        ((detKRunAux k (magicianPolicy cfg b c) w i.val i.isLt.le).card : Fin (k + 1))]
-      · rw [Fin.val_cast_of_lt (Nat.lt_succ_of_le hle)]
-        simp [detKRun_eq_detKRunAux, mem_detKRunAux_iff, magicianPolicy]
-      · intro t _ ht
-        rw [ite_eq_right_iff.mpr fun h => (ht (by rw [h, Fin.cast_val_eq_self])).elim, zero_mul]
-      · simp
-    simp_rw [hdecomp]
-    rw [jointExp_sum, Finset.sum_congr rfl fun s _ => by
-      rw [jointExp_prefixCard_mul μ cfg i s.val (fun v b ci =>
-          if s.val < k ∧ ci s = true ∧ cfg.acc i (v, b) = true then (v : ℝ≥0∞) else 0),
-        hcard_dist, hcoin i s fun o => o.1,
-        ← mul_assoc, ← ENNReal.ofReal_mul ((hp_valid _).1 s)],
-      ← Finset.sum_mul, ← ENNReal.ofReal_sum_of_nonneg fun s _ =>
-        mul_nonneg ((hp_valid _).1 s) (hq _ s).1, magician_openProb_eq hk hx0 hx1 hx_sum]
-  have hrand_ge :
-      ENNReal.ofReal γ * expectedOpt (uniformMatroid (Fin n) k) μ ≤
-        ∑' bc, coinTablePMF cfg bc * expectedDetKWeight k (magicianPolicy cfg bc.1 bc.2) μ := by
-    have havg :
-        ∑' bc, coinTablePMF cfg bc * expectedDetKWeight k (magicianPolicy cfg bc.1 bc.2) μ =
-          ∑ i, jointExp μ cfg (fun w b c =>
-            if i ∈ detKRun k (magicianPolicy cfg b c) w then (w i : ℝ≥0∞) else 0) := by
-      rw [← jointExp_sum]
-      simp only [jointExp, expectedDetKWeight, Finset.sum_ite_mem, Finset.univ_inter,
-        ← ENNReal.tsum_mul_left]
-      rw [tsum_comm]
-      exact tsum_congr fun w => tsum_congr fun bc => by ring
-    have hopt_eq : expectedOpt (uniformMatroid (Fin n) k) μ =
-        ∑ i : Fin n, ∑' w, piFin μ w * (if i ∈ optSubset k w then (w i : ℝ≥0∞) else 0) := by
-      rw [expectedOpt, piFintype_eq_map_piFin μ (Equiv.refl (Fin n)), tsum_map_mul,
-        ← Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
-      refine tsum_congr fun w => ?_
-      rw [← Finset.mul_sum, Finset.sum_ite_mem, Finset.univ_inter]
-      simpa using congrArg (fun r : ℝ≥0 => piFin μ w * (r : ℝ≥0∞)) (optSubset_spec k w).2.symm
-    rw [havg, hopt_eq, Finset.mul_sum]
-    simp_rw [hitem_eq]
-    exact Finset.sum_le_sum fun i _ => by gcongr; exact hacc_val i
+      · simp only [hpos, ↓reduceIte, hprob, q, p, i₀, u, ENNReal.ofReal_mul ((hp_valid _).1 s),
+          ENNReal.ofReal_mul ((hp_valid _).1 u), ENNReal.ofReal_sub _ (hqx s), ENNReal.ofReal_one]
+      · simp only [hpos, ↓reduceIte, itemExp_const, mul_zero, add_zero, ENNReal.ofReal_zero, q, p,
+          i₀, ENNReal.ofReal_mul ((hp_valid _).1 s), ENNReal.ofReal_sub _ (hqx s),
+          ENNReal.ofReal_one]
   obtain ⟨bc, -, hmax⟩ := Finset.exists_max_image Finset.univ
     (fun bc : (Fin n → Bool) × (Fin n → Fin (k + 1) → Bool) =>
-      expectedDetKWeight k (magicianPolicy cfg bc.1 bc.2) μ) Finset.univ_nonempty
-  exact ⟨magicianPolicy cfg bc.1 bc.2,
-    hrand_ge.trans (tsum_mul_le_of_forall_le _ fun bc' => hmax bc' (Finset.mem_univ bc'))⟩
+      expectedDetKWeight k (pol bc.1 bc.2) μ) Finset.univ_nonempty
+  refine ⟨pol bc.1 bc.2, ?_⟩
+  calc ENNReal.ofReal γ * expectedOpt (uniformMatroid (Fin n) k) μ
+    _ = ∑ i, ENNReal.ofReal γ *
+          ∑' w, piFin μ w * (if i ∈ optSubset k w then (w i : ℝ≥0∞) else 0) := by
+        rw [← Finset.mul_sum, expectedOpt, piFintype_eq_map_piFin μ (Equiv.refl _), tsum_map_mul,
+          ← Summable.tsum_finsetSum fun _ _ => CompleteLattice.summable]
+        exact congrArg _ (tsum_congr fun w => by
+          rw [← Finset.mul_sum, Finset.sum_ite_mem, Finset.univ_inter]
+          simpa using congrArg (fun r : ℝ≥0 => piFin μ w * (r : ℝ≥0∞)) (optSubset_spec k w).2.symm)
+    _ ≤ ∑ i, jointExp μ cfg fun w b c =>
+          if i ∈ detKRun k (pol b c) w then (w i : ℝ≥0∞) else 0 := by
+        refine Finset.sum_le_sum fun i _ => ?_
+        have hdec w b c : (if i ∈ detKRun k (pol b c) w then (w i : ℝ≥0∞) else 0) =
+            ∑ s : Fin (k + 1),
+              (if (detKRunAux k (pol b c) w i.val i.isLt.le).card = s.val then 1 else 0) *
+                if hit i s (w i) (b i) (c i) then (w i : ℝ≥0∞) else 0 := by
+          let s₀ : Fin (k + 1) := ((detKRunAux k (pol b c) w i.val i.isLt.le).card : Fin (k + 1))
+          have hs₀ : s₀.val = (detKRunAux k (pol b c) w i.val i.isLt.le).card :=
+            Fin.val_cast_of_lt (Nat.lt_succ_of_le (detKRunAux_card_le k (pol b c) w _ _))
+          rw [Finset.sum_eq_single s₀
+            (fun t _ ht => by
+              simp only [← hs₀, Fin.ext_iff.not.mp ht.symm, ↓reduceIte, zero_mul])
+            fun h => absurd (Finset.mem_univ _) h]
+          simp [hit, pol, detKRun_eq_detKRunAux, mem_detKRunAux_iff, magicianPolicy, hs₀, s₀]
+        simp_rw [hdec]
+        rw [jointExp_sum, Finset.sum_congr rfl fun s _ => by
+            rw [jointExp_prefixCard_mul μ cfg i s.val
+                (fun v b ci => if hit i s v b ci then v else 0),
+              hcard_dist, hcoin i s fun o => o.1, ← mul_assoc,
+              ← ENNReal.ofReal_mul ((hp_valid _).1 s)],
+          ← Finset.sum_mul, ← ENNReal.ofReal_sum_of_nonneg fun s _ =>
+            mul_nonneg ((hp_valid _).1 s) (hq _ s).1, magician_openProb_eq hk hx0 hx1 hx_sum]
+        exact mul_le_mul_right (hacc_val i) _
+    _ = ∑' bc, coinTablePMF cfg bc * expectedDetKWeight k (pol bc.1 bc.2) μ := by
+        rw [← jointExp_sum]
+        simp only [jointExp, expectedDetKWeight, Finset.sum_ite_mem, Finset.univ_inter,
+          ← ENNReal.tsum_mul_left]
+        exact tsum_comm.trans (tsum_congr fun w => tsum_congr fun bc => mul_left_comm _ _ _)
+    _ ≤ expectedDetKWeight k (pol bc.1 bc.2) μ :=
+        tsum_mul_le_of_support _ fun bc' _ => hmax bc' (Finset.mem_univ _)
 
 /-- **Multiple-choice `k`-prophet inequality for arbitrary arrival orders**: for any finite ground
 set `E`, capacity `k ≥ 1`, independent nonnegative distributions `μ : E → PMF ℝ≥0`, and arrival
