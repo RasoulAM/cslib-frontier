@@ -249,7 +249,8 @@ theorem isLeast_delSub_common_target {α : Type*} [DecidableEq α] (x y : List �
 /-! ### 3. Pattern matching distance and fresh-guard reduction to edit distance -/
 
 /-- Pattern matching distance from a pattern `p` to a text `t`: the minimum unit-cost edit distance
-`editDist Costs.unit p x` over all contiguous substrings `x <:+: t`. -/
+`editDist Costs.unit p x` over all contiguous substrings `x <:+: t`. Compiled code lowers via
+`@[csimp]` to `patternDistImpl`, Sellers' `O(|p| * |t|)` dynamic program. -/
 @[nospecialize, noinline] def patternDist {α : Type*} [DecidableEq α] (p t : List α) : ℕ :=
   (t.factorList.map (editDist Costs.unit p)).min?.getD p.length
 
@@ -282,6 +283,265 @@ theorem isLeast_patternDist {α : Type*} [DecidableEq α] (p t : List α) :
   refine ⟨exists_infix_editDist_eq_patternDist p t, ?_⟩
   rintro c ⟨x, hx, rfl⟩
   exact patternDist_le_of_infix hx
+
+private def prefixEditDist {α : Type*} [DecidableEq α] : List α → List α → ℕ
+  | [], _ => 0
+  | _ :: u, [] => u.length + 1
+  | a :: u, b :: v =>
+    min ((if a = b then 0 else 1) + prefixEditDist u v)
+      (min (prefixEditDist u (b :: v) + 1) (prefixEditDist (a :: u) v + 1))
+termination_by u v => u.length + v.length
+
+private theorem prefixEditDist_le_of_prefix {α : Type*} [DecidableEq α] :
+    ∀ (u v y : List α), y <+: v → prefixEditDist u v ≤ editDist Costs.unit u y
+  | [], _, _, _ => by simp [prefixEditDist]
+  | a :: u, [], y, hy => by
+    obtain rfl := List.prefix_nil.mp hy
+    simp [prefixEditDist, editDist_nil_right, Costs.unit]
+  | a :: u, b :: v, [], _ => by
+    have ih := prefixEditDist_le_of_prefix u (b :: v) [] List.nil_prefix
+    rw [prefixEditDist, editDist_cons_nil]
+    simp only [Costs.unit_del]
+    omega
+  | a :: u, b :: v, c :: y, hy => by
+    obtain ⟨hcb, hy'⟩ := List.cons_prefix_cons.mp hy
+    subst hcb
+    have h1 := prefixEditDist_le_of_prefix u v y hy'
+    have h2 := prefixEditDist_le_of_prefix u (c :: v) (c :: y) hy
+    have h3 := prefixEditDist_le_of_prefix (a :: u) v y hy'
+    rw [prefixEditDist, editDist_cons_cons]
+    simp only [Costs.unit_del, Costs.unit_ins, Costs.unit_sub]
+    split_ifs <;> omega
+termination_by u v => u.length + v.length
+
+private theorem exists_prefix_editDist_le {α : Type*} [DecidableEq α] :
+    ∀ (u v : List α), ∃ y, y <+: v ∧ editDist Costs.unit u y ≤ prefixEditDist u v
+  | [], _ => ⟨[], List.nil_prefix, by simp [prefixEditDist]⟩
+  | a :: u, [] => ⟨[], List.nil_prefix, by
+      simp [prefixEditDist, editDist_nil_right, Costs.unit]
+      omega⟩
+  | a :: u, b :: v => by
+    obtain ⟨y₁, hy₁, h₁⟩ := exists_prefix_editDist_le u v
+    obtain ⟨y₂, hy₂, h₂⟩ := exists_prefix_editDist_le u (b :: v)
+    obtain ⟨y₃, hy₃, h₃⟩ := exists_prefix_editDist_le (a :: u) v
+    rw [prefixEditDist]
+    by_cases h12 : (if a = b then 0 else 1) + prefixEditDist u v ≤
+        min (prefixEditDist u (b :: v) + 1) (prefixEditDist (a :: u) v + 1)
+    · refine ⟨b :: y₁, List.cons_prefix_cons.mpr ⟨rfl, hy₁⟩, ?_⟩
+      have hle := editDist_cons_cons_le (Costs.unit (α := α)) a b u y₁
+      simp only [Costs.unit_sub] at hle
+      split_ifs at hle h12 ⊢ <;> omega
+    · by_cases h23 : prefixEditDist u (b :: v) + 1 ≤ prefixEditDist (a :: u) v + 1
+      · refine ⟨y₂, hy₂, ?_⟩
+        have hle := editDist_cons_left_le (Costs.unit (α := α)) a u y₂
+        simp only [Costs.unit_del] at hle
+        omega
+      · refine ⟨b :: y₃, List.cons_prefix_cons.mpr ⟨rfl, hy₃⟩, ?_⟩
+        have hle := editDist_cons_right_le (Costs.unit (α := α)) b (a :: u) y₃
+        simp only [Costs.unit_ins] at hle
+        omega
+termination_by u v => u.length + v.length
+
+private def sellersStepLoop {α : Type*} [DecidableEq α] (pArr : Array α) (b : α) :
+    (rem : ℕ) → rem ≤ pArr.size → ℕ → ℕ → (dp : Array ℕ) → dp.size = pArr.size + 1 → Array ℕ
+  | 0, _, _, _, dp, _ => dp
+  | rem + 1, hrem, diag, prev, dp, hdp =>
+    let idx := pArr.size - rem
+    have hidx : idx < dp.size := hdp ▸ Nat.lt_succ_of_le (Nat.sub_le pArr.size rem)
+    let cur := dp[idx]'hidx
+    let cost := if pArr[rem]'(Nat.lt_of_succ_le hrem) = b then diag else diag + 1
+    let val := min cost (min (prev + 1) (cur + 1))
+    let dp' := dp.set idx val hidx
+    sellersStepLoop pArr b rem (Nat.le_of_succ_le hrem) cur val dp'
+      ((Array.size_set hidx).trans hdp)
+
+private theorem size_sellersStepLoop {α : Type*} [DecidableEq α] (pArr : Array α) (b : α) :
+    ∀ (rem : ℕ) (hrem : rem ≤ pArr.size) (diag prev : ℕ) (dp : Array ℕ)
+      (hdp : dp.size = pArr.size + 1),
+      (sellersStepLoop pArr b rem hrem diag prev dp hdp).size = pArr.size + 1
+  | 0, _, _, _, _, hdp => hdp
+  | rem + 1, _, _, _, _, _ => size_sellersStepLoop pArr b rem _ _ _ _ _
+
+private theorem sellersStepLoop_getElem {α : Type*} [DecidableEq α] (p v : List α) (b : α) :
+    ∀ (rem : ℕ) (hrem : rem ≤ p.toArray.size) (diag prev : ℕ) (dp : Array ℕ)
+      (hdp : dp.size = p.toArray.size + 1),
+      diag = prefixEditDist (p.drop rem) v →
+      prev = prefixEditDist (p.drop rem) (b :: v) →
+      (∀ k (hk : k ≤ p.length - rem),
+        dp[k]'(by simp [hdp]; omega) = prefixEditDist (p.drop (p.length - k)) (b :: v)) →
+      (∀ k (hk : k ≤ p.length), p.length - rem < k →
+        dp[k]'(by simp [hdp]; omega) = prefixEditDist (p.drop (p.length - k)) v) →
+      ∀ k (hk : k ≤ p.length),
+        (sellersStepLoop p.toArray b rem hrem diag prev dp hdp)[k]'(by
+          rw [size_sellersStepLoop]; simp; omega) =
+          prefixEditDist (p.drop (p.length - k)) (b :: v)
+  | 0, _, _, _, _, _, _, _, hlo, _, k, hk => hlo k (by omega)
+  | rem + 1, hrem, diag, prev, dp, hdp, hdiag, hprev, hlo, hhi, k, hk => by
+    have hrm : rem < p.length := by simpa using hrem
+    have hidx : p.length - (p.length - rem) = rem := by omega
+    have hcur : dp[p.toArray.size - rem]'(by omega) = prefixEditDist (p.drop rem) v := by
+      simpa [hidx] using hhi (p.length - rem) (by omega) (by omega)
+    have hdrop : p.drop rem = p[rem]'hrm :: p.drop (rem + 1) := List.drop_eq_getElem_cons hrm
+    have hpa : p.toArray[rem]'(by omega) = p[rem]'hrm := by simp [List.getElem_toArray]
+    have hval :
+        min (if p.toArray[rem]'(by omega) = b then diag else diag + 1)
+          (min (prev + 1) (dp[p.toArray.size - rem]'(by omega) + 1)) =
+          prefixEditDist (p.drop rem) (b :: v) := by
+      rw [hdrop, prefixEditDist, ← hdiag, ← hprev, hcur, hdrop, hpa]
+      split_ifs <;> omega
+    refine sellersStepLoop_getElem p v b rem (by omega) _ _ _ _ hcur hval ?_ ?_ k hk
+    · intro k' hle
+      by_cases hkeq : k' = p.length - rem
+      · subst hkeq
+        simpa [Array.getElem_set_self, hidx] using hval
+      · have hne : p.toArray.size - rem ≠ k' := by
+          rw [List.size_toArray]
+          omega
+        rw [Array.getElem_set_ne _ _ hne]
+        exact hlo k' (by omega)
+    · intro k' hk' hgt
+      have hne : p.toArray.size - rem ≠ k' := by
+        rw [List.size_toArray]
+        omega
+      rw [Array.getElem_set_ne _ _ hne]
+      exact hhi k' hk' (by omega)
+
+private def sellersOuter {α : Type*} [DecidableEq α] (pArr tArr : Array α) :
+    (j : ℕ) → j ≤ tArr.size → (dp : Array ℕ) → dp.size = pArr.size + 1 → ℕ → ℕ
+  | 0, _, _, _, best => best
+  | j + 1, hj, dp, hdp, best =>
+    if best = 0 then 0
+    else
+      let dp' :=
+        sellersStepLoop pArr (tArr[j]'(Nat.lt_of_succ_le hj)) pArr.size (Nat.le_refl _) 0 0 dp hdp
+      have hdp' : dp'.size = pArr.size + 1 :=
+        size_sellersStepLoop pArr _ pArr.size (Nat.le_refl _) 0 0 dp hdp
+      sellersOuter pArr tArr j (Nat.le_of_succ_le hj) dp' hdp'
+        (min best (dp'[pArr.size]'(hdp' ▸ Nat.lt_succ_self pArr.size)))
+
+private theorem sellersOuter_spec {α : Type*} [DecidableEq α] (p t : List α) :
+    ∀ (j : ℕ) (hj : j ≤ t.toArray.size) (dp : Array ℕ) (hdp : dp.size = p.toArray.size + 1)
+      (best : ℕ),
+      (∀ k (hk : k ≤ p.length),
+        dp[k]'(by simp [hdp]; omega) = prefixEditDist (p.drop (p.length - k)) (t.drop j)) →
+      let out := sellersOuter p.toArray t.toArray j hj dp hdp best
+      out ≤ best ∧
+      (∀ r < j, out ≤ prefixEditDist p (t.drop r)) ∧
+      (out = best ∨ ∃ r < j, out = prefixEditDist p (t.drop r))
+  | 0, _, _, _, best, _ => ⟨le_rfl, (fun _ h => nomatch h), Or.inl rfl⟩
+  | j + 1, hj, dp, hdp, best, hcol => by
+    unfold sellersOuter
+    split_ifs with hbest
+    · exact ⟨by omega, fun _ _ => Nat.zero_le _, Or.inl hbest.symm⟩
+    · have hjt : j < t.length := by simpa using hj
+      have hdrop : t.drop j = t[j]'hjt :: t.drop (j + 1) := List.drop_eq_getElem_cons hjt
+      have hta : t.toArray[j]'(by omega) = t[j]'hjt := by simp [List.getElem_toArray]
+      set dp' := sellersStepLoop p.toArray (t.toArray[j]'(Nat.lt_of_succ_le hj))
+        p.toArray.size (Nat.le_refl _) 0 0 dp hdp
+      have hcol' : ∀ k (hk : k ≤ p.length),
+          dp'[k]'(by rw [size_sellersStepLoop]; simp; omega) =
+            prefixEditDist (p.drop (p.length - k)) (t.drop j) := by
+        intro k hk
+        rw [hdrop]
+        simpa only [dp', hta] using
+          sellersStepLoop_getElem p (t.drop (j + 1)) (t[j]'hjt) p.toArray.size (Nat.le_refl _)
+            0 0 dp hdp (by simp [prefixEditDist]) (by simp [prefixEditDist])
+            (fun k' hk0 => by
+              simp only [List.size_toArray] at hk0
+              obtain rfl : k' = 0 := by omega
+              simpa [prefixEditDist] using hcol 0 (Nat.zero_le _))
+            (fun k' hk' _ => hcol k' hk') k hk
+      have hval : dp'[p.toArray.size]'(by rw [size_sellersStepLoop]; omega) =
+          prefixEditDist p (t.drop j) := by
+        simpa using hcol' p.length le_rfl
+      obtain ⟨hle_min, hle_lt, hor⟩ := sellersOuter_spec p t j (by omega) dp' _ _ hcol'
+      refine ⟨hle_min.trans (Nat.min_le_left _ _), ?_, ?_⟩
+      · intro r hr
+        by_cases hrj : r < j
+        · exact hle_lt r hrj
+        · obtain rfl : r = j := by omega
+          exact hle_min.trans ((Nat.min_le_right _ _).trans_eq hval)
+      · rcases hor with heq | ⟨r, hr, hreq⟩
+        · rcases min_choice best (dp'[p.toArray.size]'(by rw [size_sellersStepLoop]; omega)) with
+              hm | hm
+          · exact Or.inl (heq.trans hm)
+          · exact Or.inr ⟨j, Nat.lt_succ_self j, heq.trans (hm.trans hval)⟩
+        · exact Or.inr ⟨r, Nat.lt_succ_of_lt hr, hreq⟩
+
+/-- Sellers' `O(|p| * |t|)` dynamic program computing `patternDist p t` in `O(|p|)` working DP
+space using a single in-place column array. -/
+def patternDistImpl {α : Type*} [DecidableEq α] (p t : List α) : ℕ :=
+  if p.isEmpty then
+    0
+  else if t.isEmpty then
+    p.length
+  else
+    let pArr := p.toArray
+    let tArr := t.toArray
+    let dp := Array.ofFn fun i : Fin (pArr.size + 1) => i.val
+    sellersOuter pArr tArr tArr.size (Nat.le_refl _) dp Array.size_ofFn pArr.size
+
+/-- Compiled code lowers `patternDist` directly to `patternDistImpl`. -/
+@[csimp] theorem patternDist_eq_patternDistImpl : @patternDist = @patternDistImpl := by
+  funext α _ p t
+  unfold patternDistImpl
+  split_ifs with hp ht
+  · obtain rfl := List.isEmpty_iff.mp hp
+    have h0 := patternDist_le_of_infix (p := []) (t := t) List.nil_infix
+    exact Nat.eq_zero_of_le_zero (h0.trans_eq (editDist_nil_nil _))
+  · obtain rfl := List.isEmpty_iff.mp ht
+    obtain ⟨x, hx, hdist⟩ := exists_infix_editDist_eq_patternDist p []
+    obtain rfl := List.infix_nil.mp hx
+    simpa [editDist_nil_right, Costs.unit] using hdist.symm
+  · have hcol0 : ∀ k (hk : k ≤ p.length),
+        (Array.ofFn fun i : Fin (p.toArray.size + 1) => i.val)[k]'(by simp; omega) =
+          prefixEditDist (p.drop (p.length - k)) (t.drop t.toArray.size) := by
+      intro k hk
+      rw [Array.getElem_ofFn]
+      have htd : t.drop t.toArray.size = [] := by simp
+      have hlen : (p.drop (p.length - k)).length = k := by
+        rw [List.length_drop]
+        omega
+      rw [htd]
+      cases hpd : p.drop (p.length - k) <;> simp_all [prefixEditDist]
+    obtain ⟨hle_len, hle_lt, hor⟩ :=
+      sellersOuter_spec p t t.toArray.size (Nat.le_refl _)
+        (Array.ofFn fun i : Fin (p.toArray.size + 1) => i.val) Array.size_ofFn
+        p.toArray.size hcol0
+    apply Nat.le_antisymm
+    · rcases hor with heq | ⟨r, _, hreq⟩
+      · rw [heq]
+        have hnil : patternDist p t ≤ editDist Costs.unit p [] :=
+          patternDist_le_of_infix List.nil_infix
+        simpa [editDist_nil_right, Costs.unit] using hnil
+      · obtain ⟨y, hy, hyle⟩ := exists_prefix_editDist_le p (t.drop r)
+        have hinf : y <:+: t :=
+          List.infix_iff_prefix_suffix.mpr ⟨t.drop r, hy, List.drop_suffix r t⟩
+        exact (patternDist_le_of_infix hinf).trans (hyle.trans hreq.symm.le)
+    · obtain ⟨x, hx, hdist⟩ := exists_infix_editDist_eq_patternDist p t
+      obtain ⟨v, hxv, hvt⟩ := List.infix_iff_prefix_suffix.mp hx
+      have hv_eq : v = t.drop (t.length - v.length) := List.suffix_iff_eq_drop.mp hvt
+      rw [← hdist]
+      by_cases hlt : t.length - v.length < t.toArray.size
+      · exact (hle_lt _ hlt).trans (prefixEditDist_le_of_prefix p (t.drop _) x (hv_eq ▸ hxv))
+      · have hv_nil : v = [] := List.eq_nil_of_length_eq_zero (by
+          have := hvt.length_le
+          simp only [List.size_toArray] at hlt
+          omega)
+        subst hv_nil
+        obtain rfl := List.prefix_nil.mp hxv
+        simpa [editDist_nil_right, Costs.unit] using hle_len
+
+private example : patternDistImpl ([] : List ℕ) ([] : List ℕ) = 0 := by decide +kernel
+private example : patternDistImpl ([] : List ℕ) [1, 2, 3] = 0 := by decide +kernel
+private example : patternDistImpl [1, 2, 3] ([] : List ℕ) = 3 := by decide +kernel
+private example : patternDistImpl [1, 2] [0, 1, 2, 0] = 0 := by decide +kernel
+private example : patternDistImpl [1, 2, 3] [0, 1, 9, 3, 4] = 1 := by decide +kernel
+private example : patternDistImpl [0, 0, 0] [1, 1, 1, 1] = 3 := by decide +kernel
+private example : patternDistImpl [1, 2, 3, 4, 5] [2, 4] = 3 := by decide +kernel
+private example : patternDistImpl [1, 1, 2, 1] [2, 1, 1, 1, 2, 2] = 1 := by decide +kernel
+private example : patternDist [1, 2, 3] [0, 1, 9, 3, 4] = 1 := by decide +kernel
+private example : patternDist [1, 2, 3, 4, 5] [2, 4] = 3 := by decide +kernel
 
 /-- Pattern matching distance is zero iff `p` occurs as a contiguous factor of `t`. -/
 @[simp] theorem patternDist_eq_zero_iff {α : Type*} [DecidableEq α] {p t : List α} :
