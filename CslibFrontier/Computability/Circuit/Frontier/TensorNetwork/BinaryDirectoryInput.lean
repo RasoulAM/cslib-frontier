@@ -16,6 +16,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryD
 `recvList` reads raw headers and slices even on malformed tapes.
 `recvList_eq_cleanList` identifies the result once the directory widths
 agree with a layout that fits. The unused suffix is arbitrary.
+`length_recvList_le` bounds its length by the announced widths.
 -/
 
 public section
@@ -48,5 +49,15 @@ theorem recvList_eq_cleanList (L : Level n d r) (x : NumberedPosition n r)
   · rw [width, lowBits_eq_ofFn_equivFin_symm, Equiv.symm_apply_apply]
   · rw [FieldTape.unpackPrefix_eq_sliceBits]
     exact (ofFn_sliceBits_of_le rec.2 (((layout (width rec)).slice a).endpoint.trans fits)).symm
+
+/-- **The length of a received list.** The terminal position `x` receives, for each of its
+`d + d` half-arcs `a`, a `q`-bit directory word and at most `width rec a` payload bits. -/
+theorem length_recvList_le (L : Level n d r) (x : NumberedPosition n r) (rec : Rec n d r q size) :
+    (recvList L x rec).length ≤
+      ∑ i : Fin (d + d), (q + width rec (L.halfArc x (finSumFinEquiv.symm i))) := by
+  rw [recvList, List.length_flatten, List.map_ofFn, List.sum_ofFn]
+  refine Finset.sum_le_sum fun i _ => ?_
+  simp only [Function.comp_apply, List.length_append, List.length_ofFn, List.length_take]
+  exact Nat.add_le_add_left (Nat.min_le_left ..) _
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.DirectoryTape

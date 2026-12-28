@@ -176,7 +176,7 @@ private theorem decodeCompactRecipe_core (label : K → ℕ)
 grid, when their input widths agree under translation: their output widths agree under
 translation, and the first has a bank into `scalar` at a terminal position when the second has one
 at its translate. -/
-private theorem shift_of_layouts (s : BitString r)
+theorem shift_of_layouts (s : BitString r)
     {F₁ F₂ : Level (B.outputBases t n) (2 ^ B.degrees.headD B.port) r}
     {h₁ : VertexIteration B r t L F₁} {h₂ : VertexIteration B r t L F₂} {M₁ : F₁.Network K}
     {M₂ : F₂.Network K} {tape₁ tape₂ : B.IterationTape r t n}
