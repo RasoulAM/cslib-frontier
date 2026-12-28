@@ -1,0 +1,558 @@
+/-
+Copyright (c) 2026 Vincent Liew. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Vincent Liew
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitLocalJob
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalLayout
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorMatrixTally
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryDirectoryInput
+import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorDirectoryTally
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PrivateWeight
+import CslibFrontier.Foundations.Data.List.GetD
+import CslibFrontier.Foundations.Data.List.Lookup
+
+/-!
+# The local guard sum of the free verifier diagram
+
+The public verifier guesses two arrays: the exponent claims of every terminal position, and the
+guard bits, which hold the admission bits of a selection tape and a directory record. This file
+shows that the number of wiring records of the free verifier diagram is, modulo `q`, the sum over
+both arrays of the evaluated claim totals times the private weight of the local jobs that the
+guesses issue (`NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum`).
+
+The coefficient clock of the augmented free diagram gives the wiring count. The width-level plan
+`BlockTables.widthIteration` writes its value as a sum over the decoded summands, and
+`DirectoryTape.sum_value_eq_directoryTally` turns this sum into a tally over admitted tapes,
+public directories and claim assignments. Two facts about the local jobs
+`NativeLocalJob.orbitLocalJob` feed it. On a clean directory, the verdict count of a job is the
+terminal tensor entry for its claim (`Recipe.tensor_eq_portRecipeCounts`); the owner leads of its
+lane are the port leads, and its compact head decodes to the recipe of the summand. A job whose
+verdict accepts some witness checks the departure widths of its received directory blocks, so
+directories that disagree with the summand widths count zero. Finally the residue evaluator
+reduces the scalar monomials modulo `q`, and the flat guard array is split into the admission bits
+and the directory record.
+
+## Main definitions
+
+* `NativeLocalJob.decodedLevel`: the terminal level of the decoded summand.
+* `NativeLocalJob.flatAdmitBits`, `NativeLocalJob.flatDirectoryRec`: the admission bits and the
+  directory record of the flat guard array.
+
+## Main results
+
+* `NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum`: the wiring count modulo `q` is
+  the flat guard sum of the local jobs.
+
+## References
+
+* [OpenAI, *Circuit Lower Bounds for Hamiltonian Cycle and the Permanent*,
+  §14.3, proof of Theorem 14.1(2), “Checking the private counts” (pp. 62–63)]
+  [OpenAI2026HamiltonianPermanent]
+-/
+
+public section
+
+namespace Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
+
+open Turing Turing.SignedReplay.PrivateBatch Turing.MultiTapeTM Universal
+open Cslib.WordRAM Cslib.WordRAM.RegisterTrace Cslib.WordRAM.RegisterTrace.Compiler
+open Cslib.WordRAM.RegisterTrace.Compiler.PairSweep
+open Cslib.WordRAM.RegisterTrace.Compiler.PublicCount
+open Cslib.WordRAM.RegisterTrace.Compiler.VerifierDiagram
+open Cslib.WordRAM.RegisterTrace.Compiler.LinkerWords
+open Cslib.WordRAM.RegisterTrace.Compiler.Butterfly
+open Cslib.WordRAM.RegisterTrace.Compiler.Butterfly.Clock
+open Cslib.WordRAM.RegisterTrace.Jobs Cslib.WordRAM.RegisterTrace.Jobs.Writer
+open Cslib.WordRAM.Probe.NativeTraceCheck
+open Cslib.Circuits.Frontier.ShrinkPacking Cslib.Circuits.Frontier.ShrinkPacking.Recipe
+open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane
+open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables
+open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock
+open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ShrinkVertexStep
+open Cslib.Circuits.Arithmetic.ParseTable.CompressorClaims
+open Cslib.Circuits.Arithmetic.ParseTable.RecordWords
+open Cslib.Circuits.Arithmetic.ParseTable.RecordWords.NativeLinked
+
+/-! ### The decoded level -/
+
+/-- **The terminal level of the decoded summand** of the width-level plan of the level `L` and
+the widths `width`. A rejected tape (`none`) reads the level of an arbitrary summand. -/
+@[expose] noncomputable def decodedLevel {K D : Type} [CommSemiring K] [Nontrivial K] [Fintype D]
+    [DecidableEq D] (T : BlockTables K D) (v : T.Valid) {r depth n : ℕ}
+    (L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r depth))
+    (width : BinaryLane.Arc n (2 ^ T.degrees.headD T.port) (T.inputLanes r depth) → ℕ)
+    (idx : Option (T.widthIteration v r depth L width).Index) :
+    Level (T.outputBases depth n) (2 ^ T.degrees.headD T.port) r :=
+  (T.widthIteration v r depth L width).final
+    (idx.getD (Classical.choice (T.widthIteration_selects v r depth L width).nonempty))
+
+/-! ### The flat guard array -/
+
+/-- The admission bits: the first `G` bits of the flat guard array `cB`. -/
+@[expose] def flatAdmitBits (G outB deg r qDir Rc : ℕ)
+    (cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1) : BitString G :=
+  fun i => cB ((i.castAdd (outB * deg * 2 ^ r * qDir)).castAdd Rc) 0
+
+/-- The directory record of the flat guard array: the `qDir` bits of each arc `a`, at the
+number of `a` after the admission bits, and the payload, the last `Rc` bits. -/
+@[expose] def flatDirectoryRec (G outB deg r qDir Rc : ℕ)
+    (cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1) :
+    DirectoryTape.Rec outB deg r qDir Rc :=
+  (fun a j => cB ((Fin.natAdd G (finProdFinEquiv (arcNumber outB deg r a, j))).castAdd Rc) 0,
+    fun i => cB (Fin.natAdd (G + outB * deg * 2 ^ r * qDir) i) 0)
+
+/-- The flat guard array is the admission bits together with the directory record. -/
+private noncomputable def flatGuardEquiv (G outB deg r qDir Rc : ℕ) :
+    (Fin (guardBitCount G outB deg r qDir Rc) → BitString 1) ≃
+      BitString G × DirectoryTape.Rec outB deg r qDir Rc :=
+  let E := outB * deg * 2 ^ r
+  have h1 : (Fin (G + E * qDir + Rc) → BitString 1) ≃
+      BitString (G + E * qDir) × BitString Rc :=
+    (Equiv.arrowCongr finSumFinEquiv.symm (Equiv.funUnique (Fin 1) Bool)).trans
+      (Equiv.sumArrowEquivProdArrow _ _ _)
+  have h2 : BitString (G + E * qDir) ≃ BitString G × BitString (E * qDir) :=
+    (Equiv.arrowCongr finSumFinEquiv.symm (Equiv.refl Bool)).trans
+      (Equiv.sumArrowEquivProdArrow _ _ _)
+  have h3 : BitString (E * qDir) ≃ (BinaryLane.Arc outB deg r → BitString qDir) :=
+    ((Equiv.arrowCongr finProdFinEquiv.symm (Equiv.refl Bool)).trans
+      (Equiv.curry (Fin E) (Fin qDir) Bool)).trans
+        (Equiv.arrowCongr (arcNumber outB deg r).symm (Equiv.refl _))
+  (h1.trans (Equiv.prodCongr (h2.trans (Equiv.prodCongr (Equiv.refl _) h3)) (Equiv.refl _))).trans
+    (Equiv.prodAssoc _ _ _)
+
+/-- **The residue and flat reindexing step.** Let `k` be the tally, over admitted tapes `c`,
+public directories `dir` and claim assignments, of the products of the local counts `count`
+weighted by the scalar monomials of the claim totals. Let `eval` reduce these monomials modulo
+`q` (`hred`), and let the private weight of each job bit string `bits c dir u claim` be its count
+whenever `c` is admitted and `dir` is public (`hw`). Then `k` modulo `q` is the flat guard sum
+over the claim array `cA` and the guard array `cB` of the evaluated totals times the private
+weight of the jobs, listed in the order `pos` of the positions. -/
+private theorem cast_eq_flatGuardSum {q : ℕ} {K : Type*} [CommSemiring K] {scalars : ℕ}
+    {scalar : Fin scalars → K} {eval : (Fin scalars → ℕ) → ℕ}
+    {G outB deg r qDir Rc digits : ℕ}
+    (hred : CompressorMatrix.ReducesTo scalar (fun t => (eval t : ZMod q))
+      (Fintype.card (NumberedPosition outB r) * (2 ^ digits - 1) + 1))
+    (admit : BitString G → Prop) [DecidablePred admit]
+    (count : BitString G → DirectoryTape.Rec outB deg r qDir Rc → NumberedPosition outB r →
+      Claim scalars digits → ℕ)
+    (bits : BitString G → DirectoryTape.Rec outB deg r qDir Rc → NumberedPosition outB r →
+      Claim scalars digits → List Bool)
+    (n : ℕ) (P : Desc)
+    (hw : ∀ c, admit c → ∀ dir, DirectoryTape.PubOK dir → ∀ u claim,
+      privateWeight n P [bits c dir u claim] = count c dir u claim)
+    (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) (k : ℕ)
+    (hk : (k : K) = ∑ c, if admit c then ∑ dir, if DirectoryTape.PubOK dir then
+      ∑ claims : NumberedPosition outB r → Claim scalars digits,
+        (∏ u, (count c dir u (claims u) : K)) * ∏ i, scalar i ^ ∑ u, (claims u i).val
+      else 0 else 0) :
+    (k : ZMod q) =
+      ((∑ cA : Fin (scalars * (outB * 2 ^ r)) → BitString digits,
+          ∑ cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1,
+            if admit (flatAdmitBits G outB deg r qDir Rc cB) ∧
+                DirectoryTape.PubOK (flatDirectoryRec G outB deg r qDir Rc cB) then
+              (eval (totals (guessedClaims cA)) : ℤ) * privateWeight n P (List.ofFn fun idx =>
+                bits (flatAdmitBits G outB deg r qDir Rc cB)
+                  (flatDirectoryRec G outB deg r qDir Rc cB) (pos.symm idx)
+                  (guessedClaims cA idx))
+            else 0 : ℤ) : ZMod q) := by
+  classical
+  refine (hred.directoryTally admit DirectoryTape.PubOK
+    (fun c dir claims => ∏ u, count c dir u (claims u))
+    (fun c dir claims => privateWeight n P (List.ofFn fun idx =>
+      bits c dir (pos.symm idx) (claims (pos.symm idx))))
+    (fun c hc dir hdir claims => ?_) (Nat.lt_succ_self _) k
+    (by simpa only [Nat.cast_prod, totals] using hk)).trans ?_
+  · rw [privateWeight_ofFn, Nat.cast_prod]
+    exact Fintype.prod_equiv pos.symm _ _ fun idx => hw c hc dir hdir _ _
+  push_cast
+  rw [Finset.sum_comm]
+  simp only [Finset.ite_sum_zero]
+  conv_lhs => rw [← Fintype.sum_prod_type']
+  refine (Fintype.sum_equiv (flatGuardEquiv G outB deg r qDir Rc) _ _ fun cB => ?_).symm
+  refine Fintype.sum_equiv (guessedClaimsEquiv scalars digits pos) _ _ fun cA => ?_
+  simp only [totals_guessedClaims pos, guessedClaimsEquiv_apply, ite_and,
+    Equiv.apply_symm_apply]
+  rw [mul_comm]
+  rfl
+
+/-! ### The departure headers -/
+
+/-- The `k`-th block parsed from a clean list has as header the width of the `k`-th
+departure. -/
+private theorem lsbValue_parseBlocks_cleanList {n d r q : ℕ} (L : Level n d r)
+    {w : BinaryLane.Arc n d r → ℕ} (hq : ∀ e, w e < 2 ^ q) (x : NumberedPosition n r)
+    (words : (e : BinaryLane.Arc n d r) → BitString (w e)) (k : Fin d) :
+    BitString.lsbValue ((DirectoryTape.parseBlocks q (d + d)
+      (DirectoryTape.cleanList q L w x words)).getD k.val ⟨[], []⟩).header =
+      w ((x.1, k), x.2) := by
+  rw [DirectoryTape.parseBlocks_cleanList L x (fun _ => hq _),
+    show k.val = (Fin.castAdd d k).val from rfl, List.getD_ofFn]
+  change BitString.lsbValue (BitString.lowBits q (w (L.halfArc x
+    (finSumFinEquiv.symm (Fin.castAdd d k))))) = _
+  rw [finSumFinEquiv_symm_apply_castAdd]
+  exact BitString.lsbValue_lowBits (hq _)
+
+/-- Under the public check, the `k`-th block parsed from the received list of a position has as
+header the guessed width of the `k`-th departure. -/
+private theorem lsbValue_parseBlocks_recvList {n d r q Rc : ℕ} (L : Level n d r)
+    (x : NumberedPosition n r) (rec : DirectoryTape.Rec n d r q Rc)
+    (pub : DirectoryTape.PubOK rec) (k : Fin d) :
+    BitString.lsbValue ((DirectoryTape.parseBlocks q (d + d)
+      (DirectoryTape.recvList L x rec)).getD k.val ⟨[], []⟩).header =
+      DirectoryTape.width rec ((x.1, k), x.2) := by
+  rw [DirectoryTape.recvList_eq_cleanList L x rec rfl pub.1]
+  exact lsbValue_parseBlocks_cleanList L (fun e => (BitString.equivFin q (rec.1 e)).isLt) x _ k
+
+/-! ### The owner leads of an orbit lane -/
+
+/-- **The owner leads of an orbit lane are the port leads.** Let the literal advice of the
+augmented free diagram be `advice`, let `2 ^ low ≤ root ^ 10` (`hlow`), and let the summand `j` have
+banks at the terminal position `x` and at the cursor-zero position of its base. Then the lead that
+`ownerLeads` with the cursor-zero lead `bucketLeadC` gives each owner of `x`, on the seeds, the
+shift and the literal windows of `orbitLocalJobLane` at the layouts of `j`, is its port lead. -/
+private theorem getD_ownerLeads_orbitLocalJobLane {K D : Type} [CommSemiring K] [Fintype D]
+    [DecidableEq D] {T : BlockTables K D} {v : T.Valid} {card : ℕ} (scalar : Fin card → K)
+    {r depth : ℕ}
+    {L : Level (T.inputLanes r depth) (2 ^ T.degrees.headD T.port) (T.inputLanes r depth)}
+    {N : L.Network K} {I : Type}
+    {F : I → Level (T.outputBases depth (T.inputLanes r depth)) (2 ^ T.degrees.headD T.port) r}
+    {M : (i : I) → (F i).Network K} {paths : (i : I) → VertexIteration T r depth L (F i)}
+    {dec : SelectionDecoder (T.IterationTape r depth (T.inputLanes r depth)) I}
+    (fixed : ∀ i, (paths i).MatchesGridWords T v N (M i) (dec.write i))
+    (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
+    (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
+    (family : PublicControl.Family) (alu : ExactArithmetic.Family)
+    {rV w n t : ℕ} (p : List (Instruction .exact rV)) (s : Registers rV)
+    (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (dst : Fin 23) (hrV : 1 ≤ rV) (ht2 : 2 ≤ t) (hfit : WriterFits rV (w + 1) n t)
+    (checker innerProcessor : Desc) (src R : ℕ)
+    (hn : 4096 ≤ n) (hh : 2 * ((Cslib.Encoding.delimit (eDesc checker)).length + 1) ≤ n)
+    (hp : 16 * (eDesc innerProcessor).length + 64 ≤ n)
+    (hcap : checkerWordCount (augmentedGraphCircuit emit addr sel cmp family alu w n t p s adviceV
+      dst hfit) n + processorCount (w + 1) n t ≤ R)
+    {sz : ℕ} (ν : Param (n * 2) sz n →₀ ℕ) (origStartRow : List ℕ)
+    (hstart : ∀ c : Fin (rV + 2),
+      origStartRow.getD c.val 0 = (RowAdjacency.columnAt c).observe (some (.next s)))
+    {wc low clock mLit root kBus : ℕ} (hm : mLit ≤ 2 ^ wc)
+    (hb : ∀ a < mLit, Fits wc (freeDiagramInput (2 * n - 1) (augmentedFreeDiagram emit addr sel
+      cmp family alu w n t p s adviceV dst (by omega) hfit checker innerProcessor src R hn hh hp
+      hcap) ν a))
+    (hlow : 2 ^ low ≤ root ^ 10) (start : PublicWiring.Row 115 kBus) (j : I)
+    (x : NumberedPosition (T.outputBases depth (T.inputLanes r depth)) r)
+    (bank₀ : ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed j)).prepared
+      (RecordFamily.original _)).ScalarBank (x.1, 0) scalar)
+    (bank : ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed j)).prepared
+      (RecordFamily.original _)).ScalarBank x scalar)
+    (owner : {u // (paths j).place u = x}) :
+    let lane := orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p s.pc
+      origStartRow adviceV dst (Cslib.Encoding.delimit (eDesc checker)).length R wc sz low clock
+      mLit ν (paths j).layouts x
+    let advice := literalAdvice mLit hm (freeDiagramInput (2 * n - 1) (augmentedFreeDiagram emit
+      addr sel cmp family alu w n t p s adviceV dst (by omega) hfit checker innerProcessor src R
+      hn hh hp hcap) ν) hb
+    (ownerLeads bucketLeadC (bucketConsts (T.inputLanes r depth) low clock kBus wc mLit start)
+      ((orbitSeedTable (laneOrders canonicalOrders) scalar fixed x.1).getD
+        (BitString.lsbValue (paths j).layouts.flatten) []) lane.shift
+      (lane.windowParams.map (evalOptionWindowLits emit addr sel cmp family alu p dst
+        (Cslib.Encoding.delimit (eDesc checker)) (Cslib.Encoding.delimit (eDesc innerProcessor))
+        root))).getD
+      (((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed j)).bundle
+        (laneOrders canonicalOrders) _ (AddrOrder.original _) x bank).owners owner) (false, []) =
+      portLead (T.inputLanes r depth) low clock kBus wc advice start owner.val := by
+  intro lane advice
+  rw [show mLit = advice.length by simp [advice, literalAdvice]]
+  obtain ⟨hi, hcur, hlane⟩ := owner_eq_orbitSeedTable _ _ fixed
+    (laneOrders_laneInvariant canonicalOrders).shrinkOwnersShift j x ⟨j, rfl, ⟨bank₀⟩⟩ bank owner
+  refine getD_ownerLeads_bucketLeadC advice start hi owner.val hcur
+    (fun _ => (congrArg BitString.lsbValue hlane).trans (BitString.lsbValue_ofFn _)) fun hzero => ?_
+  dsimp only [lane, orbitLocalJobLane]
+  rw [List.getD_map_of_lt _ _ none _ (by rwa [List.length_map]),
+    List.getD_map_of_lt _ _ (⟨0, []⟩ : OwnerSeed) _ hi, ite_eq_left (hcur.trans hzero)]
+  dsimp only [evalOptionWindowLits, Option.elim]
+  rw [min_eq_right (a := root ^ 10), hlane, BitString.lsbValue_ofFn]
+  · exact augmentedBucketLiterals_eq emit addr sel cmp family alu p dst s adviceV hrV ht2 hfit
+      checker innerProcessor src R hn hh hp hcap ν origStartRow hstart hm hb
+      ((numberedButterflyPosition (T.inputLanes r depth)).symm owner.val).2
+  · exact (LiteralSlices.count_le ..).trans hlow
+
+/-! ### The verdict count of a local job -/
+
+/-- **The verdict count of a local job.** Let the halo words of `j` read as the bits `halo`
+(`hhalo`), let the departure headers of its received bits be the last registers of its compact
+head run on `halo` (`hdep`), let its head decode to `R` on `halo` (`hR`), and let its witness cap
+and its clock be at most `root ^ 10` and `root ^ 40` for its root (`hcap`, `hclock`). Then the
+witnesses that `localJobVerdict` accepts are the witnesses of `capBin` bits that the recipe verdict
+of `R` accepts with the owner verdict of the owner plan of `j` at the clock `clockBin`. -/
+private theorem card_localJobVerdict {cat : CompactCatalog} {d : ℕ} {bucket relay : Desc}
+    {emit : EventOutput.Family} {addr : PublicWiring.AddressFamily}
+    {sel : PublicWiring.SelectFamily} {cmp : RowAdjacency.Family}
+    {family : PublicControl.Family} {alu : ExactArithmetic.Family}
+    {rV : ℕ} {p : List (Instruction .exact rV)} {dst : Fin 23}
+    (j : LocalJob) {halo : List Bool} (hhalo : j.haloWords.map (fun x => decide (x ≠ 0)) = halo)
+    (hdep : ∀ k : Fin d, BitString.lsbValue ((DirectoryTape.parseBlocks j.static.base.qDir
+      (d + d) j.recv).getD k.val ⟨[], []⟩).header = (runCompactRegs (j.static.base.root ^ 10)
+        halo j.static.base.head.1).getD (j.static.base.head.1.length - d + k.val) 0)
+    {R : LocalRecipe}
+    (hR : decodeCompactRecipe cat j.static.base.root j.static.base.head halo = R)
+    (hcap : j.static.base.capBin ≤ j.static.base.root ^ 10)
+    (hclock : j.static.base.clockBin ≤ j.static.base.root ^ 40) :
+    Nat.card {g : BitString (localJobLen j) //
+        localJobVerdict cat d bucket relay emit addr sel cmp family alu p dst
+          (j, List.ofFn g) = true} =
+      Nat.card {g : BitString j.static.base.capBin //
+        recipeVerdict R (ownerVerdict bucket relay j.static.base.clockBin
+          (ownerPlan bucketLeadC j.static.base.consts R j.static.base.seeds j.static.lane.shift
+            (j.static.lane.windowParams.map (evalOptionWindowLits emit addr sel cmp family alu p
+              dst j.static.base.checkerHdr j.static.base.procHdr j.static.base.root))))
+          j.static.base.capBin j.claims ((DirectoryTape.parseBlocks j.static.base.qDir (d + d)
+            j.recv).map DirectoryTape.Block.payload).flatten (List.ofFn g) = true} := by
+  obtain ⟨⟨base, lane⟩, claims, haloWords, recv⟩ := j
+  dsimp only at hhalo hdep hR hcap hclock ⊢
+  have hok : departureWidthsOK d base.head.1.length (runCompactRegs (base.root ^ 10) halo
+      base.head.1) (DirectoryTape.parseBlocks base.qDir (d + d) recv) = true :=
+    List.all_eq_true.mpr fun k _ => beq_iff_eq.mpr (hdep k)
+  have hov : ownerVerdictRoot bucket relay base.clockBin base.root =
+      ownerVerdict bucket relay base.clockBin :=
+    funext fun p' => funext (ownerVerdictRoot_eq _ _ hclock p')
+  refine Nat.card_congr (Equiv.subtypeEquiv
+    (Equiv.cast (congrArg BitString (show localJobLen _ = _ from min_eq_right hcap))) fun g => ?_)
+  have hg : ∀ {a b : ℕ} (h : a = b) (x : BitString a),
+      List.ofFn (Equiv.cast (congrArg BitString h) x) = List.ofFn x := by
+    rintro _ _ rfl _
+    rfl
+  rw [hg (show localJobLen _ = _ from min_eq_right hcap)]
+  generalize List.ofFn g = w'
+  unfold localJobVerdict
+  dsimp only
+  rw [hhalo, hok, Bool.true_and, hR, min_eq_right hcap, hov]
+
+/-- **The departure headers of a counted local job.** If the verdict of `j` accepts some witness,
+then the departure header of every block `k < d` of its received bits is the register
+`progLen - d + k` of its compact head run on its halo bits `halo` (`hhalo`). -/
+private theorem departure_of_card_ne_zero {cat : CompactCatalog} {d : ℕ} {bucket relay : Desc}
+    {emit : EventOutput.Family} {addr : PublicWiring.AddressFamily}
+    {sel : PublicWiring.SelectFamily} {cmp : RowAdjacency.Family}
+    {family : PublicControl.Family} {alu : ExactArithmetic.Family}
+    {rV : ℕ} {p : List (Instruction .exact rV)} {dst : Fin 23}
+    (j : LocalJob) {halo : List Bool} (hhalo : j.haloWords.map (fun x => decide (x ≠ 0)) = halo)
+    (hne : Nat.card {g : BitString (localJobLen j) //
+      localJobVerdict cat d bucket relay emit addr sel cmp family alu p dst
+        (j, List.ofFn g) = true} ≠ 0) (k : Fin d) :
+    BitString.lsbValue ((DirectoryTape.parseBlocks j.static.base.qDir (d + d) j.recv).getD k.val
+      ⟨[], []⟩).header = (runCompactRegs (j.static.base.root ^ 10) halo
+        j.static.base.head.1).getD (j.static.base.head.1.length - d + k.val) 0 := by
+  obtain ⟨⟨base, lane⟩, claims, haloWords, recv⟩ := j
+  obtain ⟨⟨g, hg⟩⟩ := (Nat.card_ne_zero.mp hne).1
+  dsimp only at hhalo hg ⊢
+  subst hhalo
+  exact beq_iff_eq.mp (List.all_eq_true.mp ((Bool.and_eq_true ..).mp hg).1 k
+    (List.mem_finRange k))
+
+/-! ### The coefficient identity -/
+
+/-- The halo words of a job, read back as bits. -/
+private theorem map_decide_map_toNat (bits : List Bool) :
+    (bits.map Bool.toNat).map (fun w => decide (w ≠ 0)) = bits := by
+  simp [Function.comp_def]
+
+/-- **The local guard sum of the free verifier diagram.** Let `N` be the coefficient clock of
+the augmented free diagram, and let the width-level plan `plan` of the padded butterfly level
+`Lp` expand it into the summand networks `M i` (`hd`, `hval`), whose directory widths are below
+`2 ^ qDir` (`hMwidth`) and whose directory layouts have extent at most `Rc` (`hMext`). Let every
+summand have a scalar bank at every terminal position (`bank`), let the old checks be ready
+(`hBReady`, `hRReady`), and let `root ^ 10` dominate the compile ceiling, `2 ^ low` and the
+witness cap `padded`, and `root ^ 40` the clock `m`. Let the hidden fields of every recipe fit in
+`padded` bits and the claims in `digits` bits. Let the private weight of every issued job be its
+verdict count, and let `eval` reduce the scalar monomials modulo `q`. Then the number of wiring
+records of the verifier diagram, modulo `q`, is the sum over the claim array `cA` and the guard
+array `cB` that admit a tape and a public directory, of the evaluated claim totals times the
+private weight of the encoded local jobs, listed in the order `pos`. -/
+theorem freeDiagramCoefficient_eq_localGuardFlatSum
+    {q : ℕ} {K D : Type} [CommRing K] [Nontrivial K] [Fintype D] [DecidableEq D]
+    (T : BlockTables K D) (v : T.Valid) (e : D ≃ Fin (Fintype.card D)) {card : ℕ}
+    (scalar : Fin card → K) (label : K → ℕ) (hlabel : ∀ i, label (scalar i) = i.val)
+    {bucketTapes relayTapes : ℕ} {BQ RQ : Type} [Fintype BQ] [Fintype RQ]
+    (eBucket : BQ ↪ ℕ) (eRelay : RQ ↪ ℕ)
+    (bucketMachine : MultiTapeTM bucketTapes Bool BQ)
+    (relayMachine : MultiTapeTM relayTapes Bool RQ)
+    {bucketThreshold relayThreshold : ℕ}
+    (hBucket : VerifiesOldBucket bucketThreshold bucketMachine)
+    (hRelay : VerifiesOldRelay relayThreshold relayMachine)
+    (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
+    (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
+    (family : PublicControl.Family) (alu : ExactArithmetic.Family)
+    {rV : ℕ} (w n t : ℕ) (p : List (Instruction .exact rV)) (s : Registers rV)
+    (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (dst : Fin 23) (hrV : 1 ≤ rV) (ht2 : 2 ≤ t) (hfit : WriterFits rV (w + 1) n t)
+    (checker innerProcessor : Desc) (src R : ℕ)
+    (hn : 4096 ≤ n) (hh : 2 * ((Cslib.Encoding.delimit (eDesc checker)).length + 1) ≤ n)
+    (hp : 16 * (eDesc innerProcessor).length + 64 ≤ n)
+    (origStartRow : List ℕ)
+    (hstart : ∀ c : Fin (rV + 2),
+      origStartRow.getD c.val 0 = (RowAdjacency.columnAt c).observe (some (.next s)))
+    (P_loc : Desc) :
+    let C := augmentedGraphCircuit emit addr sel cmp family alu w n t p s adviceV dst hfit
+    let Nl := nativeLayout C (checkerCircuitBase checker innerProcessor src n)
+    let links := 2 * (PairSweep.consumerLayout C Nl.consumers).count +
+      processorCount (w + 1) n t * (n / 8)
+    let free := augmentedFreeSiteCount rV (w + 1) n t s.pc C.size
+    ∀ (hcap : checkerWordCount C n + processorCount (w + 1) n t ≤ R)
+      {wc sz r depth low clock m root Wd qDir Rc digits padded : ℕ}
+      (ν : Param (n * 2) sz n →₀ ℕ)
+      (hhigh : 2 ≤ T.inputLanes r depth) (hdeg : 2 ≤ 2 ^ T.degrees.headD T.port)
+      (hop : Fits wc (maxOperand (NativeLinked.program.map Jobs.Instruction.native)))
+      (hspace : Fits wc (NativeVerifier.space sz n (2 * n - 1) R))
+      (hqν : ∀ a, Fits wc (ν a))
+      (hclock : pathTicks wc sz n (2 * n - 1) R (links + free) ≤ clock),
+      let F_aug := augmentedFreeDiagram emit addr sel cmp family alu w n t p s adviceV dst
+        (by omega) hfit checker innerProcessor src R hn hh hp hcap
+      let m_lit := (NativeVerifier.packedLayout sz n (2 * n - 1) R).leaves
+      let hm_lit : m_lit ≤ 2 ^ wc :=
+        Nat.le_of_lt (Fits.of_le hspace (adviceLength_bounds wc sz n (2 * n - 1) R 0).1)
+      let hb_lit : ∀ a < m_lit, Fits wc (freeDiagramInput (2 * n - 1) F_aug ν a) := fun a _ =>
+        diagramImage.fits_of_space wc (2 * n - 1) F_aug.endpointSlot F_aug.diagram.literal ν
+          (Fits.of_le (NativeVerifier.records_fit hspace)
+            ((Nat.le_mul_of_pos_right R (show 0 < 2 * n - 1 by omega)).trans
+              (Nat.le_mul_of_pos_right _ (by decide)))) hspace hqν a
+      let adviceC := literalAdvice m_lit hm_lit (freeDiagramInput (2 * n - 1) F_aug ν) hb_lit
+      ∀ (hcapC : adviceC.length + clock ≤ 2 ^ (T.inputLanes r depth + low))
+      (cmpC : RowAdjacency.Family) (controlC : PublicControl.Family)
+      (aluC : ExactArithmetic.Family),
+      let N := freeCoefficientClock (R := K) F_aug ν hhigh hdeg clock adviceC hcapC
+        cmpC controlC aluC
+      let kBus := RowAdjacency.busWidth 115 wc 0 clock
+      let xStart := start wc sz n (2 * n - 1) R (links + free) 0
+        (freeDiagramInput (2 * n - 1) F_aug ν)
+      let startRow := PublicBuses.initialRow kBus (⟨0, xStart.regs⟩ : Registers 115)
+      let W0 := PhysicalBucket.inputPortSize (T.inputLanes r depth) low 115 kBus wc
+      let Lp := paddedButterflyLevel hhigh (2 ^ T.degrees.headD T.port)
+      let plan := T.widthIteration v r depth Lp N.width
+      let rep := widthRep T v Lp N.width
+      ∀ (M : (i : plan.Index) → (plan.final i).Network K)
+        (hd : T.IterationDecision v r depth Lp N plan.Index plan.final M plan.paths plan.decoder)
+        (fixed : ∀ i, (plan.paths i).MatchesGridWords T v N (M i) (plan.decoder.write i))
+        (hval : N.value = ∑ i, (M i).value)
+        (bound : ∀ i, TapeFits T e T.fieldGrowth r depth (T.inputLanes r depth) Wd
+          (plan.decoder.write i))
+        (hMwidth : ∀ i e', (M i).width e' < 2 ^ qDir)
+        (hMext : ∀ i, (DirectoryTape.layout (M i).width).extent ≤ Rc)
+        (bank : ∀ i y, ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
+          (fixed i)).prepared (RecordFamily.original _)).ScalarBank y scalar)
+        (profile : NativeLinked.BorderBucketBounds m (T.inputLanes r depth) low kBus wc)
+        (hBReady : bucketThreshold ≤ m) (hRReady : relayThreshold ≤ m)
+        (hCompile : compileCeiling T depth W0 Wd ≤ root ^ 10)
+        (hClockRoot : m ≤ root ^ 40) (hCapRoot : padded ≤ root ^ 10),
+        2 ^ low ≤ root ^ 10 →
+        (∀ i x, ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
+            (fixed i)).extract (laneOrders canonicalOrders) x (bank i x)).recipe.hidden ≤
+              padded) →
+        (∀ i x z bits c', ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords
+            (fixed i)).prepared (RecordFamily.original _)).claim x (bank i x) z bits c' <
+              2 ^ digits) →
+        let G := guessBitCharge T T.fieldGrowth r depth (T.inputLanes r depth) Wd
+        let outB := T.outputBases depth (T.inputLanes r depth)
+        let decode := (chargedDecoder T e T.fieldGrowth plan.decoder bound).read
+        let admit : BitString G → Prop := fun c => (decode c).isSome
+        let lam : BitString G → List (List Bool) :=
+          fun c => (decode c).elim [] fun j => (plan.paths j).layouts
+        let finalAt := fun c => decodedLevel T v Lp N.width (decode c)
+        let job := fun c u recv (claim : Claim card digits) =>
+          orbitLocalJob e scalar fixed rep emit addr sel cmp family alu w n t p s.pc origStartRow
+            adviceV dst checker innerProcessor Wd root m padded qDir R wc sz low clock kBus m_lit
+            startRow ν (lam c) c u recv claim
+        let count := fun c u recv claim =>
+          Nat.card {g : BitString (localJobLen (job c u recv claim)) //
+            localJobVerdict (numberedCatalog label T) (2 ^ T.degrees.headD T.port)
+              (desc eBucket eBit bucketMachine) (desc eRelay eBit relayMachine)
+              emit addr sel cmp family alu p dst (job c u recv claim, List.ofFn g) = true}
+        ∀ (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) (eval : (Fin card → ℕ) → ℕ),
+        (∀ c, admit c → ∀ dir : DirectoryTape.Rec outB (2 ^ T.degrees.headD T.port) r qDir Rc,
+          DirectoryTape.PubOK dir → ∀ u claim,
+            privateWeight n P_loc
+              [eLocalJob (job c u (DirectoryTape.recvList (finalAt c) u dir) claim)] =
+              count c u (DirectoryTape.recvList (finalAt c) u dir) claim) →
+        CompressorMatrix.ReducesTo scalar (fun t => (eval t : ZMod q))
+          (Fintype.card (NumberedPosition outB r) * (2 ^ digits - 1) + 1) →
+        let Dg := verifierDiagram (src := src) (augmentedExteriorSpec w n t s) hn hh hp
+          (augmentedReadOutputIndex rV (w + 1) n t)
+          (augmentedReadOutputIndex_injective rV (w + 1) n t) hcap
+        ((wiringRecords sz (diagramWords Dg) ν).card : ZMod q) =
+          ((∑ cA : Fin (card * (outB * 2 ^ r)) → BitString digits,
+              ∑ cB : Fin (guardBitCount G outB (2 ^ T.degrees.headD T.port) r qDir Rc) →
+                  BitString 1,
+                if admit (flatAdmitBits G outB (2 ^ T.degrees.headD T.port) r qDir Rc cB) ∧
+                    DirectoryTape.PubOK
+                      (flatDirectoryRec G outB (2 ^ T.degrees.headD T.port) r qDir Rc cB) then
+                  (eval (totals (guessedClaims cA)) : ℤ) * privateWeight n P_loc
+                    (List.ofFn fun idx =>
+                      let c := flatAdmitBits G outB (2 ^ T.degrees.headD T.port) r qDir Rc cB
+                      let dir := flatDirectoryRec G outB (2 ^ T.degrees.headD T.port) r qDir Rc cB
+                      eLocalJob (job c (pos.symm idx)
+                        (DirectoryTape.recvList (finalAt c) (pos.symm idx) dir)
+                        (guessedClaims cA idx)))
+                else 0 : ℤ) : ZMod q) := by
+  intro C Nl links free hcap wc sz r depth low clock m root Wd qDir Rc digits padded ν
+    hhigh hdeg hop hspace hqν hclock F_aug m_lit hm_lit hb_lit adviceC hcapC cmpC controlC aluC
+    N kBus xStart startRow W0 Lp plan rep M hd fixed hval bound hMwidth hMext bank profile
+    hBReady hRReady hCompile hClockRoot hCapRoot hLowRoot hFitsHid hClaimWidth
+    G outB decode admit lam finalAt job count pos eval hLoc hred Dg
+  obtain ⟨-, hmemC, hdense⟩ := literalAdvice_spec hm_lit hb_lit
+    (fun a ha => diagramImage.zero (2 * n - 1) F_aug.endpointSlot F_aug.diagram.literal ν
+      F_aug.endpoint_tape_le a (by
+        simpa only [m_lit, NativeVerifier.packedLayout, Nat.add_assoc] using ha))
+  have hN_W0 : ∀ a, N.width a ≤ W0 := fun a => paddedButterflyWidth_le W0 a
+  have hlam (c j) (hj : decode c = some j) : lam c = (plan.paths j).layouts := by simp [lam, hj]
+  have hdep_regs (c j) (hj : decode c = some j) (u) := by
+    have h := runCompactRegs_summandCompactHead_departure e (laneOrders canonicalOrders) scalar
+      fixed bound hd u (fun _ => rfl) hN_W0 ((le_max_left ..).trans hCompile) hj
+      (layouts_widthRep T v Lp N.width j)
+    rwa [← hlam c j hj] at h
+  refine cast_eq_flatGuardSum hred admit
+    (fun c dir u claim => count c u (DirectoryTape.recvList (finalAt c) u dir) claim)
+    (fun c dir u claim => eLocalJob (job c u (DirectoryTape.recvList (finalAt c) u dir) claim))
+    n P_loc hLoc pos _ ?_
+  refine (cast_card_wiringRecords_diagramWords_eq_freeCoefficientClock_value (R₀ := K)
+    emit addr sel cmp family alu w n t p s adviceV dst (by omega) hfit checker innerProcessor src
+    R hn hh hp hcap ν hhigh hdeg hop hspace hqν clock adviceC hcapC cmpC controlC aluC
+    hclock (hmemC.trans (start_mem ..).symm)).trans ?_
+  change N.value = _
+  rw [hval, (chargedDecoder T e T.fieldGrowth plan.decoder bound).sum_read]
+  refine DirectoryTape.sum_value_eq_directoryTally M hMwidth hMext decode admit (fun _ => Iff.rfl)
+    finalAt (fun c j hj => by simp [finalAt, hj, decodedLevel, plan]) scalar count ?_ ?_
+  · -- On a clean directory, the local verdict counts the corresponding tensor entries.
+    intro c j hj u words
+    set bund := (NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed j)).bundle
+      (laneOrders canonicalOrders) _ (AddrOrder.original _) u (bank j u)
+    have hRec := decodeCompactRecipe_orbitCompactHead e scalar fixed label hlabel bound hd u
+      (fun _ => rfl) hN_W0 hCompile hj (layouts_widthRep T v Lp N.width j) (bank _ _) (bank j u)
+    rw [← hlam c j hj] at hRec
+    rw [Recipe.tensor_eq_portRecipeCounts (K := K) hhigh hdeg cmpC controlC aluC
+      adviceC hcapC startRow eBucket eRelay hBucket hRelay profile hBReady hRReady hdense bund.rep
+      (getD_ownerLeads_orbitLocalJobLane scalar fixed emit addr sel cmp family alu p s adviceV dst
+        hrV ht2 hfit checker innerProcessor src R hn hh hp hcap ν origStartRow hstart hm_lit hb_lit
+        hLowRoot startRow j u (bank j (u.1, 0)) (bank j u))
+      words (hFitsHid j u) (fun z => hClaimWidth j u z words)]
+    refine Finset.sum_congr rfl fun claim _ => ?_
+    congr 2
+    refine Eq.trans ?_ (card_localJobVerdict
+      (job c u (DirectoryTape.cleanList qDir (plan.final j) (M j).width u words) claim)
+      (map_decide_map_toNat _) (fun k => (lsbValue_parseBlocks_cleanList (plan.final j)
+        (hMwidth j) u words k).trans ((hdep_regs c j hj u).2 k).symm) hRec hCapRoot
+      hClockRoot).symm
+    dsimp only [job, orbitLocalJob, orbitLocalJobBase]
+    rw [hlam c j hj, DirectoryTape.flatten_parseBlocks_cleanList (plan.final j) u
+      (fun _ => hMwidth j _) words]
+    rfl
+  · -- Every counted witness checks the departure widths of its directory.
+    intro c j hj u rec claim hpub hne k
+    exact (lsbValue_parseBlocks_recvList (finalAt c) u rec hpub k).symm.trans
+      ((departure_of_card_ne_zero (job c u (DirectoryTape.recvList (finalAt c) u rec) claim)
+        (map_decide_map_toNat _) hne k).trans
+        ((hdep_regs c j hj u).2 k))
+
+end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
