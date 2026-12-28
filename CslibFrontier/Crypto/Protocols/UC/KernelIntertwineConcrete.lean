@@ -78,8 +78,12 @@ per external query and `1` per private sample) and `EmulatesDummyWithin`.
 * `Cslib.Crypto.Protocols.UC.kernel_exact_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.UC.kernel_indistinguishableWithin`: exact (`0`-error, arbitrary `Within`)
   and approximate (`ε₀ κ + q * δ κ`) machine `Game.IndistinguishableWithin` transfers.
-* `Cslib.Crypto.Protocols.UC.closeTo_closeEval_corruptRouter_kernel`: static-corruption routing
-  preserves `δ`-approximate kernel intertwining.
+* `Cslib.Crypto.Protocols.UC.keep_corruptRouter_of_keep`,
+  `Cslib.Crypto.Protocols.UC.closeTo_closeEval_corruptRouter_kernel`,
+  `Cslib.Crypto.Protocols.UC.eq_closeEval_corruptRouter_kernel`,
+  `Cslib.Crypto.Protocols.UC.eval_exec_eq_of_kernel`: static-corruption routing preserves state
+  invariants and exact / `δ`-approximate kernel intertwining, yielding exact `exec` equality for
+  arbitrary adversaries and environments.
 * `Cslib.Crypto.Protocols.UC.kernel_ucDummy_exact_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.UC.kernel_ucDummy_indistinguishableWithin`,
   `Cslib.Crypto.Protocols.UC.kernel_ucGame_indistinguishableWithin`,
@@ -265,7 +269,9 @@ section Protocols
 
 variable {n : ℕ} {In Out NetQ NetR : Type}
 
-private theorem keep_corruptRouter_of_keep (C : Finset (Fin n))
+/-- Static-corruption routing `corruptRouter C` preserves any state invariant `Inv` maintained by
+every activation of `P₁`. -/
+theorem keep_corruptRouter_of_keep (C : Finset (Fin n))
     (P₁ : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR))
     (Inv : P₁.State → Prop)
     (keep : ∀ q (s₁ : P₁.State), Inv s₁ →
@@ -356,7 +362,9 @@ theorem closeTo_closeEval_corruptRouter_kernel (C : Finset (Fin n))
       (fun s₂ => closeEval_corruptRouter_inr_inr C P₂ q s₂)
     exact hL.symm ▸ hR.symm ▸ (step (.inr q) s₁ hs).map _
 
-private theorem eq_closeEval_corruptRouter_kernel (C : Finset (Fin n))
+/-- Static-corruption routing `corruptRouter C` preserves exact (`0`-error) state-kernel
+intertwining along a preserved invariant `Inv`. -/
+theorem eq_closeEval_corruptRouter_kernel (C : Finset (Fin n))
     (P₁ P₂ : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR))
     (Inv : P₁.State → Prop) (K : P₁.State → PMF P₂.State)
     (step : ∀ q (s₁ : P₁.State), Inv s₁ →
@@ -368,6 +376,30 @@ private theorem eq_closeEval_corruptRouter_kernel (C : Finset (Fin n))
       (K s₁).bind fun s₂ => Machine.closeEval (((corruptRouter C P₂).handle q).run s₂) :=
   eq_of_closeTo_zero <| closeTo_closeEval_corruptRouter_kernel C P₁ P₂ Inv K
     (fun q' s₁' hs' => step q' s₁' hs' ▸ CloseTo.refl _) q s₁ hs
+
+/-- **Exact (`0`-error) UC execution equality from a state kernel:** two protocols related by an
+exact state kernel `K` on a preserved invariant `Inv` induce identical output distributions
+`(exec π₁ A C Z κ z).eval = (exec π₂ A C Z κ z).eval` for every adversary `A` and environment `Z`.
+-/
+theorem eval_exec_eq_of_kernel {π₁ π₂ : Protocol n In Out NetQ NetR}
+    {AdvQ AdvR : Type} (A : ExecAdversary n In Out NetQ NetR AdvQ AdvR)
+    (C : Finset (Fin n)) (Z : Environment n In Out AdvQ AdvR) (κ : ℕ) (z : List Bool)
+    (Inv : (π₁ κ C).State → Prop) (K : (π₁ κ C).State → PMF (π₂ κ C).State)
+    (init : (π₁ κ C).init.eval.bind K = (π₂ κ C).init.eval)
+    (hinitInv : ∀ s₁ ∈ (π₁ κ C).init.eval.support, Inv s₁)
+    (step : ∀ q (s₁ : (π₁ κ C).State), Inv s₁ →
+      ((Machine.closeEval (((π₁ κ C).handle q).run s₁)).bind fun y => (K y.2).map (y.1, ·)) =
+        (K s₁).bind fun s₂ => Machine.closeEval (((π₂ κ C).handle q).run s₂))
+    (keep : ∀ q (s₁ : (π₁ κ C).State), Inv s₁ →
+      ∀ y ∈ (Machine.closeEval (((π₁ κ C).handle q).run s₁)).support, Inv y.2) :
+    (exec π₁ A C Z κ z).eval = (exec π₂ A C Z κ z).eval := by
+  rw [exec_eq_exec_dummy π₁, exec_eq_exec_dummy π₂, exec_dummyAdversary, exec_dummyAdversary]
+  exact (Machine.eval_run_eq_of_kernel (corruptRouter C (π₂ κ C)) (corruptRouter C (π₁ κ C))
+    Inv K
+    (fun q s₁ hs =>
+      (eq_closeEval_corruptRouter_kernel C (π₁ κ C) (π₂ κ C) Inv K step q s₁ hs).symm)
+    (fun q s₁ hs y hy => keep_corruptRouter_of_keep C (π₁ κ C) Inv keep q s₁ hs hy)
+    init.symm hinitInv (absorbAdversary C A Z κ z)).symm
 
 /-- **Exact (`0`-error) UC dummy-adversary `Game.IndistinguishableWithin` transfer:** protocols
 related by an exact state kernel on an invariant `Inv` are `0`-indistinguishable in `ucDummyGame`
@@ -387,17 +419,10 @@ theorem kernel_ucDummy_exact_indistinguishableWithin {π₁ π₂ : Protocol n I
       UCTest n In Out (RoutedNetQ n In NetQ) (RoutedNetR Out NetR) → Prop) :
     Game.IndistinguishableWithin (ucDummyGame π₁) (ucDummyGame π₂)
       Within (fun _ _ => 0) := fun κ _ test _ => by
-  have heq := Machine.eval_run_eq_of_kernel
-    (corruptRouter test.corrupted (π₂ κ test.corrupted))
-    (corruptRouter test.corrupted (π₁ κ test.corrupted))
-    (Inv κ test.corrupted) (K κ test.corrupted)
-    (fun q s₁ hs => (eq_closeEval_corruptRouter_kernel test.corrupted (π₁ κ test.corrupted)
-      (π₂ κ test.corrupted) (Inv κ test.corrupted) (K κ test.corrupted)
-      (step κ test.corrupted) q s₁ hs).symm)
-    (fun q s₁ hs y hy => keep_corruptRouter_of_keep test.corrupted (π₁ κ test.corrupted)
-      (Inv κ test.corrupted) (keep κ test.corrupted) q s₁ hs hy)
-    (init κ test.corrupted).symm (hinitInv κ test.corrupted) (test.env κ test.aux)
-  rw [ucDummyGame, ucDummyGame, ucGame, ucGame, exec_dummyAdversary, exec_dummyAdversary, heq]
+  have heq := eval_exec_eq_of_kernel (dummyAdversary n _ _) test.corrupted test.env κ test.aux
+    (Inv κ test.corrupted) (K κ test.corrupted) (init κ test.corrupted) (hinitInv κ test.corrupted)
+    (step κ test.corrupted) (keep κ test.corrupted)
+  rw [ucDummyGame, ucDummyGame, ucGame, ucGame, heq]
   simp
 
 /-- **Exact (`0`-error) UC `EmulatesDummyWithin` realization from a state kernel:** the dummy
