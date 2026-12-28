@@ -7,24 +7,26 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Polynomial.Modular
 public import CslibFrontier.Crypto.Computational.RLWE.PublicKey
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CKKS
 public import CslibFrontier.Init
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Gcd
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListProd
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Product
+import CslibFrontier.Foundations.Algebra.LargeChar
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.Data.Nat.Prime.Factorial
+import Mathlib.LinearAlgebra.Lagrange
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -40,22 +42,23 @@ Shamir threshold RLWE public-key encryption scheme on top of
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [FanVercauteren2012],
 [BrakerskiGentryVaikuntanathan2014], [CheonKimKimSong2017]):
 
-1. **Word-level Shamir sharing and PPT key generation** (`evalPolyRes`, `shamirShareWord`,
+1. **Word-level Shamir sharing and PPT key generation** (`shamirShareWord`,
    `encShamirCorruptShares`, `passiveShamirKeyGen`, `shamirShareWord_eq`,
    `isPPTOn_passiveShamirKeyGen`, `eval_passiveShamirKeyGen`): evaluates degree-`k` Shamir sharing
-   polynomials modulo `q` in uniform polynomial time using a flat row-major randomness list
-   `rsFlat` of length `k * d` (coefficient `j` of masking term `m` at index `m * d + j`), matching
-   `ThresholdFHE.shamirShare` on `polyResidues`. `passiveShamirKeyGen` runs `F.keyGen`, samples
-   `k κ * d κ` masking residues via `ProbComp.sampleModNat`, and exposes the corrupt parties'
-   shares in the auxiliary slot of `(encShamirCorruptShares corr, pk)` paired with the secret key
-   `sk`.
+   polynomials modulo `q` in uniform polynomial time via `Polynomial.evalCoeffListMod` using a flat
+   row-major randomness list `rsFlat` of length `k * d` (coefficient `j` of masking term `m` at
+   index `m * d + j`), matching `ThresholdFHE.shamirShare` on `polyResidues`. `passiveShamirKeyGen`
+   runs `F.keyGen`, samples `k κ * d κ` masking residues via `ProbComp.sampleModNat`, and exposes
+   the corrupt parties' shares in the auxiliary slot of `(encShamirCorruptShares corr, pk)` paired
+   with the secret key `sk`.
 2. **Exact `≤ k`-share uniformity and unrestricted `IND-CPA` from `DecisionModuleLWEWith`**
-   (`uniformOfFintype_map_shamirShare_restrict`,
+   (`uniformOfFintype_map_shamirShare_restrict`, `closeTo_shamirCorruptView_uniform`,
    `passiveShamir_indCPAOf_of_decisionModuleLWEWith`): lifts
    `Shamir.uniformOfFintype_map_restrict_share_pi` to `Negacyclic (ZMod q) d` for prime `q > n`
-   and `C.card ≤ k`, bounds the approximate masking sampler within `2 / 2 ^ κ` of an independent
-   corrupt-share sampler via `ProbComp.closeTo_replicate_sampleModNat_add_size`, and composes
-   `PublicKey.Family.pk_indistinguishable` with
+   and `C.card ≤ k`, proves word-level corrupt-share statistical closeness within `1 / 2 ^ κ` of
+   uniform for any prime `q`, duplicate-free `C` of length `≤ k`, and `i + 1 < q` (without
+   requiring `k + 1 < q`, covering one-time-pad cases such as `q = 2, k = 1, C = [0]`), and
+   composes `PublicKey.Family.pk_indistinguishable` with
    `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable` to obtain unrestricted
    `Encryption.INDCPAOf` with no new hardness assumption.
 3. **Fresh Shamir threshold decryption for BFV, BGV, and CKKS** (`shamir_bfv_decrypt_encryptDet`,
@@ -66,11 +69,11 @@ Shamir threshold RLWE public-key encryption scheme on top of
 4. **`(k + 1)`-corruption secret recovery and exact `Adv = 1` break** (`lagrangeWeightMod`,
    `reconstructShamirWord`, `reconstructShamirWord_eq`, `shamirCorruptAdversary`,
    `isPPT_shamirCorruptAdversary`, `advantage_shamirCorruptAdversary_eq_one`,
-   `not_indCPAOf_passiveShamir_of_corrupt_gt_threshold`): reconstructs `s` modulo prime `q > n`
+   `not_indCPAOf_passiveShamir_of_corrupt_gt_threshold`): reconstructs `s` modulo prime `q`
    in uniform polynomial time via Lagrange interpolation at `0` (proved through
    `ThresholdFHE.sum_lagrangeInt_smul_shamirShare` and `BinaryGcd.natCast_modInv_eq_inv`), giving a
-   uniform strict PPT adversary achieving exact `Game.advantage = 1` when `k + 1 ≤ (C κ).length`
-   and `4 * (η * pkNoiseBound) + 2 < q`.
+   uniform strict PPT adversary achieving exact `Game.advantage = 1` when `k + 1 ≤ (C κ).length`,
+   `∀ i ∈ C κ, i + 1 < F.q κ`, and `4 * (η * pkNoiseBound) + 2 < q`.
 
 ## Scope
 
@@ -105,10 +108,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.evalPolyRes`: Horner evaluation of a residue list modulo `q`
-  (returning `0` at `q = 0`).
-* `Cslib.Crypto.RLWE.PublicKey.shamirShareWord`: word-level coefficientwise Shamir share using a
-  flat row-major randomness list of length `k * d`.
+* `Cslib.Crypto.RLWE.PublicKey.shamirShareWord`: word-level coefficientwise Shamir share using
+  `Polynomial.evalCoeffListMod` and a flat row-major randomness list of length `k * d`.
 * `Cslib.Crypto.RLWE.PublicKey.decodeShamirRand`: unpacks a flat row-major randomness list into
   coordinatewise `Shamir.Randomness` vectors.
 * `Cslib.Crypto.RLWE.PublicKey.encShamirCorruptShares`: bit-string encoding of a list of
@@ -124,7 +125,6 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.PublicKey.shamirShareWord_eq`,
-  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_evalPolyRes`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_shamirShareWord`: exact correspondence with
   `ThresholdFHE.shamirShare` and uniform polynomial-time realizability.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveShamirKeyGen`,
@@ -182,52 +182,14 @@ open scoped ENNReal NNReal
 
 /-! ### 1. Word-Level Shamir Sharing and PPT Key Generation -/
 
-/-- Horner evaluation of the polynomial with residue coefficients `cs` at `x` modulo `q`
-(returning `0` at `q = 0` so intermediate states remain bounded by `q`). -/
-@[expose] def evalPolyRes (q x : ℕ) (cs : List ℕ) : ℕ :=
-  cs.reverse.foldl (fun acc c => if q = 0 then 0 else (c + x * acc) % q) 0
-
-private theorem evalPolyRes_lt {q : ℕ} (hq : 0 < q) (x : ℕ) (cs : List ℕ) :
-    evalPolyRes q x cs < q := by
-  have hstep : ∀ (l : List ℕ) (acc : ℕ), acc < q →
-      l.foldl (fun acc c => if q = 0 then 0 else (c + x * acc) % q) acc < q := by
-    intro l
-    induction l with
-    | nil => exact fun _ h => h
-    | cons c l ih =>
-      intro acc _
-      exact ih _ (by
-        simp only [hq.ne', ↓reduceIte]
-        exact Nat.mod_lt _ hq)
-  exact hstep cs.reverse 0 hq
-
-private theorem evalPolyRes_cast {q : ℕ} [NeZero q] (x : ℕ) (cs : List ℕ) :
-    ((evalPolyRes q x cs : ℕ) : ZMod q) =
-      ∑ m ∈ Finset.range cs.length, ((cs.getD m 0 : ℕ) : ZMod q) * (x : ZMod q) ^ m := by
-  have hfold : ∀ l : List ℕ,
-      ((l.foldr (fun c acc => (c + x * acc) % q) 0 : ℕ) : ZMod q) =
-        ∑ m ∈ Finset.range l.length, ((l.getD m 0 : ℕ) : ZMod q) * (x : ZMod q) ^ m := by
-    intro l
-    induction l with
-    | nil => simp
-    | cons c l ih =>
-      simp only [List.foldr_cons, List.length_cons, ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul,
-        ih, Finset.sum_range_succ', pow_zero, mul_one, List.getD_cons_zero, List.getD_cons_succ,
-        Finset.mul_sum]
-      rw [add_comm]
-      refine congrArg (· + (c : ZMod q)) (Finset.sum_congr rfl fun m _ => ?_)
-      rw [pow_succ']
-      ring
-  have hfun : (fun acc c => if q = 0 then 0 else (c + x * acc) % q) =
-      (fun acc c => (c + x * acc) % q) := funext fun _ => funext fun _ => ite_eq_right (NeZero.ne q)
-  rw [evalPolyRes, hfun, List.foldl_reverse, hfold]
-
 /-- Word-level coefficientwise `(k + 1)`-of-`n` Shamir share of secret residues `s` at party `i`
-(evaluation point `i + 1`) modulo `q`, using a flat row-major randomness list `rsFlat` of length
-`k * d` where term `m` (`0 ≤ m < k`) of coordinate `j` (`0 ≤ j < d`) sits at index `m * d + j`. -/
+(evaluation point `i + 1`) modulo `q`, using `Polynomial.evalCoeffListMod` and a flat row-major
+randomness list `rsFlat` of length `k * d` where term `m` (`0 ≤ m < k`) of coordinate `j`
+(`0 ≤ j < d`) sits at index `m * d + j`. -/
 @[expose] def shamirShareWord (d q k : ℕ) (s rsFlat : List ℕ) (i : ℕ) : List ℕ :=
   (List.range d).map fun j =>
-    evalPolyRes q (i + 1) (s.getD j 0 :: (List.range k).map fun m => rsFlat.getD (m * d + j) 0)
+    Polynomial.evalCoeffListMod q (i + 1)
+      (s.getD j 0 :: (List.range k).map fun m => rsFlat.getD (m * d + j) 0)
 
 /-- Flat row-major randomness list `rsFlat` decoded into per-coordinate Shamir tail coefficient
 vectors (`term m` of `coordinate j` read at index `m * d + j`). -/
@@ -235,6 +197,28 @@ vectors (`term m` of `coordinate j` read at index `m * d + j`). -/
     (hkn : k < n) (hnq : n < q) [Fact q.Prime] :
     Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq) :=
   fun j m => ((rsFlat.getD (m.val * d + j.val) 0 : ℕ) : ZMod q)
+
+private theorem shamirShareWord_eq_polyResidues {d q k : ℕ} [NeZero q]
+    (s rsFlat : List ℕ) (i : ℕ) :
+    shamirShareWord d q k s rsFlat i =
+      polyResidues fun j : Fin d =>
+        ((s.getD j.val 0 : ℕ) : ZMod q) +
+          ((i + 1 : ℕ) : ZMod q) *
+            ∑ t : Fin k, ((rsFlat.getD (t.val * d + j.val) 0 : ℕ) : ZMod q) *
+              ((i + 1 : ℕ) : ZMod q) ^ t.val := by
+  apply List.ext_getElem (by simp [shamirShareWord, polyResidues]) fun j hj _ => ?_
+  have hjd : j < d := by simpa [shamirShareWord] using hj
+  simp only [shamirShareWord, polyResidues, List.getElem_map, List.getElem_range,
+    List.getElem_ofFn]
+  rw [← ZMod.val_natCast_of_lt (Polynomial.evalCoeffListMod_lt_modulus _ _)]
+  refine congrArg ZMod.val ?_
+  rw [Polynomial.natCast_evalCoeffListMod, Polynomial.eval_ofCoeffList, List.map_cons,
+    Polynomial.evalCoeffList_cons,
+    Polynomial.evalCoeffList_map_eq_sum_range (Nat.cast (R := ZMod q)) 0 Nat.cast_zero _ _
+      (n := k) (by simp), ← Fin.sum_univ_eq_sum_range]
+  refine congrArg (((s.getD j 0 : ℕ) : ZMod q) + ((i + 1 : ℕ) : ZMod q) * ·)
+    (Finset.sum_congr rfl fun t _ => ?_)
+  simp [List.getD_eq_getElem?_getD, t.isLt]
 
 /-- `shamirShareWord` agrees with `polyResidues` of `ThresholdFHE.shamirShare` on decoded secret
 and flat row-major randomness lists. -/
@@ -244,56 +228,17 @@ theorem shamirShareWord_eq {d q k n : ℕ} [Fact q.Prime] (hkn : k < n) (hnq : n
       polyResidues
         (ThresholdFHE.shamirShare hkn hnq (decodeShamirRand d q k rsFlat hkn hnq)
           (decodePolyResidues d q s) i).coeffs := by
-  apply List.ext_getElem (by simp [shamirShareWord, polyResidues]) fun j hj _ => ?_
-  have hjd : j < d := by simpa [shamirShareWord] using hj
-  simp only [shamirShareWord, List.getElem_map, List.getElem_range, polyResidues,
-    List.getElem_ofFn]
-  rw [← ZMod.val_natCast_of_lt (evalPolyRes_lt (NeZero.pos q) _ _)]
-  refine congrArg ZMod.val ?_
-  rw [evalPolyRes_cast]
+  rw [shamirShareWord_eq_polyResidues]
+  refine congrArg polyResidues (funext fun j => ?_)
   simp only [ThresholdFHE.shamirShare, Negacyclic.coeffs_ofCoeffs, Shamir.share,
     Shamir.zmodShamirParams, Shamir.Polynomial.sharingPolynomial_eval, decodePolyResidues]
-  have hlen : (s.getD j 0 :: (List.range k).map fun m => rsFlat.getD (m * d + j) 0).length =
-      k + 1 := by simp
-  rw [hlen, Finset.sum_range_succ']
-  simp only [pow_zero, mul_one, List.getD_cons_zero, List.getD_cons_succ]
-  rw [add_comm]
-  refine congrArg (((s.getD j 0 : ℕ) : ZMod q) + ·) ?_
+  refine congrArg (((s.getD j.val 0 : ℕ) : ZMod q) + ·) ?_
   symm
   change ((i.val + 1 : ℕ) : ZMod q) *
       (Shamir.Polynomial.tailPolynomial k
-        (fun m : Fin k => ((rsFlat.getD (m.val * d + j) 0 : ℕ) : ZMod q))).eval
+        (fun m : Fin k => ((rsFlat.getD (m.val * d + j.val) 0 : ℕ) : ZMod q))).eval
           ((i.val + 1 : ℕ) : ZMod q) = _
-  rw [Shamir.Polynomial.eval_tailPolynomial, Finset.mul_sum, ← Fin.sum_univ_eq_sum_range]
-  refine Finset.sum_congr rfl fun m _ => ?_
-  have hget : ((List.range k).map fun m' => rsFlat.getD (m' * d + j) 0).getD m.val 0 =
-      rsFlat.getD (m.val * d + j) 0 := by
-    simp [List.getD_eq_getElem?_getD, m.isLt]
-  rw [hget, pow_succ']
-  ring
-
-/-- `evalPolyRes` is computable in uniform polynomial time on binary `(q, x)` and residue list
-`cs`. -/
-theorem computableInPolyTime_evalPolyRes :
-    ComputableInPolyTime (fun p : (ℕ × ℕ) × List ℕ => evalPolyRes p.1.1 p.1.2 p.2)
-      (encProd (encProd encNat encNat) (encList encNat)) encNat :=
-  ComputableInPolyTime.foldlWith_nat_le (encA := encNat) (encL := encList encNat)
-    (encP := encProd encNat encNat)
-    (par := fun p : (ℕ × ℕ) × List ℕ => p.1)
-    (list := fun p : (ℕ × ℕ) × List ℕ => p.2.reverse)
-    (init := fun _ : (ℕ × ℕ) × List ℕ => 0)
-    (bound := fun p : (ℕ × ℕ) × List ℕ => p.1.1)
-    (step := fun (qx : ℕ × ℕ) acc c => if qx.1 = 0 then 0 else (c + qx.2 * acc) % qx.1)
-    (by realize_ppt) (by realize_ppt) (ComputableInPolyTime.const 0) (by realize_ppt)
-    (ComputableInPolyTime.ite_decide
-      (by polytime : ComputableInPolyTime (fun p : ((ℕ × ℕ) × ℕ) × ℕ => decide (p.1.1.1 = 0))
-        (encProd (encProd (encProd encNat encNat) encNat) encNat) encBool)
-      (ComputableInPolyTime.const 0) (by realize_ppt))
-    (fun _ => Nat.zero_le _) fun p _ _ _ _ => by
-      by_cases hq : p.1.1 = 0
-      · simp [hq]
-      · simp only [hq, ↓reduceIte]
-        exact (Nat.mod_lt _ (Nat.pos_of_ne_zero hq)).le
+  rw [Shamir.Polynomial.eval_tailPolynomial]
 
 /-- `shamirShareWord` is computable in uniform polynomial time for unary `(d, k)` and binary
 `(q, i)` and residue lists `(s, rsFlat)`. -/
@@ -306,7 +251,6 @@ theorem computableInPolyTime_shamirShareWord {d q k : ℕ → ℕ}
         shamirShareWord (d p.1) (q p.1) (k p.1) p.2.1 p.2.2.1 p.2.2.2)
       (encProd encUnary (encProd (encList encNat) (encProd (encList encNat) encNat)))
       (encList encNat) := by
-  have _ := computableInPolyTime_evalPolyRes
   realize_ppt [shamirShareWord]
 
 /-- Bit-string encoding of a list of static-passive corrupt Shamir shares: framed list (`encList`)
@@ -452,111 +396,113 @@ private theorem flat_uniform_map_eq {m d q : ℕ} [NeZero q] {α : Type*}
     e, finProdFinEquiv, Equiv.trans_apply, Equiv.curry_apply]
   exact congrArg ZMod.val (congrArg _ (Fin.ext (by simp [Nat.mul_comm, Nat.add_comm])))
 
-private theorem closeTo_shamirCorruptView_uniform_zero {F : Family} {k n : ℕ → ℕ}
-    {C : ℕ → List ℕ} {κ : ℕ} (hprime : Nat.Prime (F.q κ)) (hkn : k κ < n κ) (hnq : n κ < F.q κ)
-    (hC_lt : ∀ i ∈ C κ, i < n κ) (hd : F.d κ = 0) (s : Negacyclic (ZMod (F.q κ)) (F.d κ)) :
-    let : Fact (F.q κ).Prime := ⟨hprime⟩
-    CloseTo
-      ((ProbComp.eval (OracleComp.replicate (k κ * F.d κ)
-          (ProbComp.sampleModNat (κ + k κ * F.d κ + (F.q κ).size) (F.q κ)))).map fun rsFlat =>
-        encShamirCorruptShares ((C κ).attach.map fun i =>
-          (i.val, polyResidues (ThresholdFHE.shamirShare hkn hnq
-            (decodeShamirRand (F.d κ) (F.q κ) (k κ) rsFlat hkn hnq) s
-            ⟨i.val, hC_lt i.val i.property⟩).coeffs)))
-      ((PMF.uniformOfFintype (Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ))).map fun v =>
-        encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
-          ((C κ)[idx.val], polyResidues (v idx))))
-      (1 / 2 ^ κ) := by
-  let : Fact (F.q κ).Prime := ⟨hprime⟩
-  have hnil : ∀ f : Fin (F.d κ) → ZMod (F.q κ), polyResidues f = [] := fun f => by
-    simp [polyResidues, hd]
-  have hL : (fun rsFlat => encShamirCorruptShares ((C κ).attach.map fun i =>
-      (i.val, polyResidues (ThresholdFHE.shamirShare hkn hnq
-        (decodeShamirRand (F.d κ) (F.q κ) (k κ) rsFlat hkn hnq) s
-        ⟨i.val, hC_lt i.val i.property⟩).coeffs))) =
-      fun _ => encShamirCorruptShares ((C κ).map fun i => (i, [])) := funext fun _ => by simp [hnil]
-  have hR : (fun v : Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ) =>
-      encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
-        ((C κ)[idx.val], polyResidues (v idx)))) =
-      fun _ => encShamirCorruptShares ((C κ).map fun i => (i, [])) := funext fun _ => by
-    refine congrArg encShamirCorruptShares (List.ext_getElem (by simp) fun _ _ _ => ?_)
-    simp [hnil]
-  simp only [hL, hR, PMF.map, Function.comp_def]
-  rw [PMF.bind_const, PMF.bind_const]
-  exact fun _ => le_add_of_nonneg_right zero_le
+private theorem uniformOfFintype_map_shamirCorruptTable {d q k : ℕ} [Fact q.Prime]
+    (C : List ℕ) (hC_lt : ∀ i ∈ C, i + 1 < q) (hC_nd : C.Nodup) (hC_le : C.length ≤ k)
+    (s : List ℕ) :
+    (PMF.uniformOfFintype (Fin k → Fin d → ZMod q)).map
+      (fun w (idx : Fin C.length) (j : Fin d) =>
+        ((s.getD j.val 0 : ℕ) : ZMod q) +
+          ((C[idx.val] + 1 : ℕ) : ZMod q) *
+            ∑ t : Fin k, w t j * ((C[idx.val] + 1 : ℕ) : ZMod q) ^ t.val) =
+    PMF.uniformOfFintype (Fin C.length → Fin d → ZMod q) := by
+  let pts : Fin C.length → ZMod q := fun idx => ((C[idx.val] + 1 : ℕ) : ZMod q)
+  have hpts_inj : Function.Injective pts := fun a b hab => by
+    have hmod := (ZMod.natCast_eq_natCast_iff' _ _ _).mp hab
+    rw [Nat.mod_eq_of_lt (hC_lt _ (List.getElem_mem a.isLt)),
+      Nat.mod_eq_of_lt (hC_lt _ (List.getElem_mem b.isLt))] at hmod
+    exact (List.nodup_iff_injective_getElem.mp hC_nd) (Nat.succ.inj hmod)
+  have hpts_ne : ∀ idx, pts idx ≠ 0 := fun idx h0 =>
+    Nat.not_dvd_of_pos_of_lt (Nat.succ_pos _) (hC_lt _ (List.getElem_mem idx.isLt))
+      ((ZMod.natCast_eq_zero_iff _ _).mp h0)
+  let φ : (Fin k → Fin d → ZMod q) →+ (Fin C.length → Fin d → ZMod q) :=
+    { toFun := fun w idx j => pts idx * ∑ t : Fin k, w t j * pts idx ^ t.val
+      map_zero' := by
+        ext
+        simp
+      map_add' := fun _ _ => by
+        ext
+        simp [add_mul, Finset.sum_add_distrib, mul_add] }
+  have hsurj : Function.Surjective φ := fun y => by
+    let p (j : Fin d) := Lagrange.interpolate Finset.univ pts fun idx => y idx j * (pts idx)⁻¹
+    refine ⟨fun t j => (p j).coeff t.val, funext fun idx => funext fun j => ?_⟩
+    have hm_pos : 0 < C.length := Nat.pos_of_ne_zero (Fin.pos idx).ne'
+    have hdeg : (p j).degree < (C.length : WithBot ℕ) := by
+      simpa only [Finset.card_univ, Fintype.card_fin] using
+        Lagrange.degree_interpolate_lt (s := Finset.univ)
+          (fun idx => y idx j * (pts idx)⁻¹) hpts_inj.injOn
+    have hnat : (p j).natDegree < k := by
+      by_cases hp0 : p j = 0
+      · rw [hp0, Polynomial.natDegree_zero]
+        exact lt_of_lt_of_le hm_pos hC_le
+      · exact lt_of_lt_of_le ((Polynomial.natDegree_lt_iff_degree_lt hp0).mpr hdeg) hC_le
+    change pts idx * ∑ t : Fin k, (p j).coeff t.val * pts idx ^ t.val = y idx j
+    rw [Fin.sum_univ_eq_sum_range (fun t => (p j).coeff t * pts idx ^ t) k,
+      ← Polynomial.eval_eq_sum_range' hnat,
+      Lagrange.eval_interpolate_at_node _ hpts_inj.injOn (Finset.mem_univ idx),
+      mul_comm (y idx j), ← mul_assoc, mul_inv_cancel₀ (hpts_ne idx), one_mul]
+  have h1 := PMF.uniformOfFintype_map_addHom φ hsurj
+  have h2 := PMF.uniformOfFintype_map_add_left
+    (fun (_ : Fin C.length) (j : Fin d) => ((s.getD j.val 0 : ℕ) : ZMod q))
+  exact (PMF.map_comp _ _ _).symm.trans ((congrArg _ h1).trans h2)
 
-/-- **Statistical uniformity of the approximate corrupt-share view**: for any secret `s` and
-duplicate-free corrupt list `C κ` of length `≤ k κ` with indices `< n κ < q κ` (prime `q κ`),
-sampling `k κ * F.d κ` masking residues via `ProbComp.sampleModNat` yields corrupt Shamir shares
-within statistical distance `1 / 2 ^ κ` of uniform `Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ)`
-encoded via `encShamirCorruptShares`. -/
-theorem closeTo_shamirCorruptView_uniform (F : Family) (k n : ℕ → ℕ) (C : ℕ → List ℕ) (κ : ℕ)
-    (hprime : Nat.Prime (F.q κ)) (hkn : k κ < n κ) (hnq : n κ < F.q κ)
-    (hC_lt : ∀ i ∈ C κ, i < n κ) (hC_nd : F.d κ ≠ 0 → (C κ).Nodup)
-    (hC_le : F.d κ ≠ 0 → (C κ).length ≤ k κ)
-    (s : Negacyclic (ZMod (F.q κ)) (F.d κ)) :
+/-- **Statistical uniformity of the approximate corrupt-share view**: for any secret residue list
+`s` and duplicate-free corrupt list `C κ` of length `≤ k κ` with `i + 1 < F.q κ` (prime `F.q κ`,
+with no `k κ + 1 < F.q κ` requirement), sampling `k κ * F.d κ` masking residues via
+`ProbComp.sampleModNat` yields corrupt `shamirShareWord` shares within statistical distance
+`1 / 2 ^ κ` of uniform `Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ)` encoded via
+`encShamirCorruptShares`. -/
+theorem closeTo_shamirCorruptView_uniform (F : Family) (k : ℕ → ℕ) (C : ℕ → List ℕ) (κ : ℕ)
+    (hprime : Nat.Prime (F.q κ))
+    (hC_lt : ∀ i ∈ C κ, i + 1 < F.q κ) (hC_nd : F.d κ ≠ 0 → (C κ).Nodup)
+    (hC_le : F.d κ ≠ 0 → (C κ).length ≤ k κ) (s : List ℕ) :
     let : Fact (F.q κ).Prime := ⟨hprime⟩
     CloseTo
       ((ProbComp.eval (OracleComp.replicate (k κ * F.d κ)
           (ProbComp.sampleModNat (κ + k κ * F.d κ + (F.q κ).size) (F.q κ)))).map fun rsFlat =>
-        encShamirCorruptShares ((C κ).attach.map fun i =>
-          (i.val, polyResidues (ThresholdFHE.shamirShare hkn hnq
-            (decodeShamirRand (F.d κ) (F.q κ) (k κ) rsFlat hkn hnq) s
-            ⟨i.val, hC_lt i.val i.property⟩).coeffs)))
+        encShamirCorruptShares ((C κ).map fun i =>
+          (i, shamirShareWord (F.d κ) (F.q κ) (k κ) s rsFlat i)))
       ((PMF.uniformOfFintype (Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ))).map fun v =>
         encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
           ((C κ)[idx.val], polyResidues (v idx))))
       (1 / 2 ^ κ) := by
   let : Fact (F.q κ).Prime := ⟨hprime⟩
   by_cases hd : F.d κ = 0
-  · exact closeTo_shamirCorruptView_uniform_zero hprime hkn hnq hC_lt hd s
-  let Cset : Finset (Fin (n κ)) :=
-    (List.ofFn fun idx : Fin (C κ).length =>
-      (⟨(C κ)[idx.val], hC_lt _ (List.getElem_mem _)⟩ : Fin (n κ))).toFinset
-  let cEquiv : Fin (C κ).length ≃ Cset :=
-    Equiv.ofBijective
-      (fun idx => ⟨⟨(C κ)[idx.val], hC_lt _ (List.getElem_mem _)⟩, by simp [Cset]⟩)
-      ⟨fun a b h => (List.nodup_iff_injective_getElem.mp (hC_nd hd))
-          (congrArg (fun x : Cset => x.val.val) h),
-        fun ⟨_, hx⟩ => by
-          obtain ⟨idx, rfl⟩ := by simpa [Cset] using hx
-          exact ⟨idx, rfl⟩⟩
-  have hcard : Cset.card ≤ k κ :=
-    (Fintype.card_coe Cset).symm.le.trans
-      ((Fintype.card_congr cEquiv.symm).le.trans ((Fintype.card_fin _).le.trans (hC_le hd)))
+  · have hL : (fun rsFlat => encShamirCorruptShares ((C κ).map fun i =>
+        (i, shamirShareWord (F.d κ) (F.q κ) (k κ) s rsFlat i))) =
+        fun _ => encShamirCorruptShares ((C κ).map fun i => (i, [])) :=
+      funext fun _ => by simp [shamirShareWord, hd]
+    have hR : (fun v : Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ) =>
+        encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
+          ((C κ)[idx.val], polyResidues (v idx)))) =
+        fun _ => encShamirCorruptShares ((C κ).map fun i => (i, [])) := funext fun _ =>
+      congrArg encShamirCorruptShares (List.ext_getElem (by simp) fun _ _ _ => by
+        simp [polyResidues, hd])
+    simp only [hL, hR, PMF.map, Function.comp_def, PMF.bind_const]
+    exact fun _ => le_add_of_nonneg_right zero_le
   let g (m : Fin (k κ) → Fin (F.d κ) → ℕ) : List Bool :=
-    encShamirCorruptShares ((C κ).attach.map fun i =>
-      (i.val, polyResidues (ThresholdFHE.shamirShare hkn hnq
-        (fun j t => ((m t j : ℕ) : ZMod (F.q κ))) s ⟨i.val, hC_lt i.val i.property⟩).coeffs))
+    encCorruptTable (C κ) fun idx j =>
+      ((s.getD j.val 0 : ℕ) : ZMod (F.q κ)) +
+        (((C κ)[idx.val] + 1 : ℕ) : ZMod (F.q κ)) *
+          ∑ t : Fin (k κ), ((m t j : ℕ) : ZMod (F.q κ)) *
+            (((C κ)[idx.val] + 1 : ℕ) : ZMod (F.q κ)) ^ t.val
+  have heq_g : (fun rsFlat => encShamirCorruptShares ((C κ).map fun i =>
+        (i, shamirShareWord (F.d κ) (F.q κ) (k κ) s rsFlat i))) =
+      fun rsFlat => g fun t j => rsFlat.getD (t.val * F.d κ + j.val) 0 := funext fun rsFlat =>
+    congrArg encShamirCorruptShares (List.ext_getElem (by simp) fun idx _ _ => by
+      simp only [List.getElem_map, List.getElem_ofFn, shamirShareWord_eq_polyResidues])
   have hclose :=
     (ProbComp.closeTo_replicate_sampleModNat_add_size (k κ * F.d κ) κ (F.q κ)).symm.map
       (fun rsFlat => g fun t j => rsFlat.getD (t.val * F.d κ + j.val) 0)
-  rw [PMF.map_comp] at hclose
-  have hcomm : (PMF.uniformOfFintype (Fin (k κ) → Fin (F.d κ) → ZMod (F.q κ))).map
+  rw [PMF.map_comp, Function.comp_def, flat_uniform_map_eq g] at hclose
+  have hunif : (PMF.uniformOfFintype (Fin (k κ) → Fin (F.d κ) → ZMod (F.q κ))).map
       (fun w => g fun t j => (w t j).val) =
-      (PMF.uniformOfFintype (Cset → Negacyclic (ZMod (F.q κ)) (F.d κ))).map
-        (fun tbl => encCorruptTable (C κ) fun idx => (tbl (cEquiv idx)).coeffs) := by
-    have hsh := congrArg (PMF.map fun tbl : Cset → Negacyclic (ZMod (F.q κ)) (F.d κ) =>
-      encCorruptTable (C κ) fun idx => (tbl (cEquiv idx)).coeffs)
-      (uniformOfFintype_map_shamirShare_restrict hkn hnq Cset (fun _ => hcard) s)
-    rw [PMF.map_comp] at hsh
-    rw [← hsh]
-    relabel_uniform (Equiv.piComm fun _ _ => ZMod (F.q κ))
-    simp only [g, encCorruptTable, ZMod.natCast_zmod_val, Function.comp_def]
-    refine congrArg encShamirCorruptShares (List.ext_getElem (by simp) fun idx hidx _ => ?_)
-    simp only [List.getElem_map, List.getElem_attach, List.getElem_ofFn]
-    rfl
-  have htEq : (PMF.uniformOfFintype (Cset → Negacyclic (ZMod (F.q κ)) (F.d κ))).map
-      (fun tbl idx => (tbl (cEquiv idx)).coeffs) =
-      PMF.uniformOfFintype (Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ)) :=
-    PMF.uniformOfFintype_map_equiv
-      ((Equiv.arrowCongr cEquiv.symm (Equiv.refl _)).trans
-        (Equiv.piCongrRight fun _ => Negacyclic.coeffsEquiv))
-  have hcomp := congrArg (PMF.map (encCorruptTable (C κ))) htEq
-  rw [PMF.map_comp] at hcomp
-  rw [Function.comp_def, flat_uniform_map_eq g, hcomm] at hclose
-  rw [show (fun v => encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
-      ((C κ)[idx.val], polyResidues (v idx)))) = encCorruptTable (C κ) from rfl, ← hcomp]
+      (PMF.uniformOfFintype (Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ))).map
+        (encCorruptTable (C κ)) := by
+    simpa only [PMF.map_comp, g, Function.comp_def, ZMod.natCast_zmod_val] using
+      congrArg (PMF.map (encCorruptTable (C κ)))
+        (uniformOfFintype_map_shamirCorruptTable (d := F.d κ) (q := F.q κ) (k := k κ)
+          (C κ) hC_lt (hC_nd hd) (hC_le hd) s)
+  rw [← heq_g, hunif] at hclose
   exact hclose
 
 private theorem closeTo_idealShamirAux_uniform (F : Family) (C : ℕ → List ℕ) (κ : ℕ) :
@@ -598,25 +544,26 @@ private theorem passiveShamirKeyGen_fst_eq_ideal_of_triv (F : Family) (k : ℕ �
           let aux ← sampleIdealShamirAux F C κ
           return encProd encBits encBits (aux, pk)) := by
   rcases htriv with hd0 | hC0
-  · simp only [passiveShamirKeyGen, sampleIdealShamirAux, shamirShareWord, hd0, pmf_norm,
+  · have hsh : ∀ s rs i, shamirShareWord 0 (F.q κ) (k κ) s rs i = [] := fun _ _ _ => by
+      simp [shamirShareWord]
+    simp only [passiveShamirKeyGen, sampleIdealShamirAux, hd0, hsh, pmf_norm,
       PMF.map, PMF.bind_bind, PMF.pure_bind, List.range_zero, List.map_nil, Nat.mul_zero,
       OracleComp.replicate_zero]
     refine congrArg (PMF.bind (F.keyGen κ).eval) (funext fun x => congrArg PMF.pure ?_)
     refine congrArg (fun l => encProd encBits encBits (encShamirCorruptShares l, x.1)) ?_
     exact List.ext_getElem (by simp) fun idx hidx _ => by
       simp [List.getElem?_eq_getElem (by simpa using hidx)]
-  · simp only [passiveShamirKeyGen, sampleIdealShamirAux, shamirShareWord, hC0, pmf_norm,
+  · simp only [passiveShamirKeyGen, sampleIdealShamirAux, hC0, pmf_norm,
       PMF.map, PMF.bind_bind, PMF.pure_bind, List.length_nil, List.range_zero, List.map_nil,
-      Nat.zero_mul, OracleComp.replicate_zero]
-    exact congrArg (PMF.bind (F.keyGen κ).eval) (funext fun _ => PMF.bind_const _ _)
+      Nat.zero_mul, OracleComp.replicate_zero, PMF.bind_const]
 
 /-- **Static-passive chosen-message security of `(k + 1)`-of-`n` Shamir threshold RLWE
 public-key encryption**: under the same rank-one one-sample and two-sample `DecisionModuleLWEWith`
-assumptions as `PublicKey.Family` (no new hardness assumption), with prime `q κ > n κ > k κ`,
-duplicate-free corrupt set `C κ` of size `≤ k κ` with indices `< n κ`, `η` coprime to `q`, and
-uniform strict PPT samplers, `(passiveShamirKeyGen F k C, encryptWithAuxKey F)` satisfies
-unrestricted `Encryption.INDCPAOf`. -/
-theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k n : ℕ → ℕ}
+assumptions as `PublicKey.Family` (no new hardness assumption), with prime `F.q κ`, duplicate-free
+corrupt list `C κ` of length `≤ k κ` with `i + 1 < F.q κ` (without requiring `k κ + 1 < F.q κ`),
+`η` coprime to `q`, and uniform strict PPT samplers,
+`(passiveShamirKeyGen F k C, encryptWithAuxKey F)` satisfies unrestricted `Encryption.INDCPAOf`. -/
+theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k : ℕ → ℕ}
     {C : ℕ → List ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat)
@@ -627,9 +574,7 @@ theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k n : ℕ 
     (hE1 : IsPPTOn encUnary (encList encNat) F.sampleE1)
     (hcop : ∀ κ, Nat.Coprime (F.η κ) (F.q κ))
     (hprime : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → Nat.Prime (F.q κ))
-    (hkn : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → k κ < n κ)
-    (hnq : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → n κ < F.q κ)
-    (hC_lt : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → ∀ i ∈ C κ, i < n κ)
+    (hC_lt : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → ∀ i ∈ C κ, i + 1 < F.q κ)
     (hC_nd : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → (C κ).Nodup)
     (hC_le : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → (C κ).length ≤ k κ)
     (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw)
@@ -660,18 +605,16 @@ theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k n : ℕ 
       · rw [passiveShamirKeyGen_fst_eq_ideal_of_triv F k C κ htriv]
         exact fun _ => le_add_of_nonneg_right zero_le
       push Not at htriv
-      rw [eval_passiveShamirKeyGen F k n C κ (hprime κ htriv.1 htriv.2) (hkn κ htriv.1 htriv.2)
-          (hnq κ htriv.1 htriv.2) (hC_lt κ htriv.1 htriv.2), F.eval_keyGen κ]
-      simp only [post, pmf_norm, PMF.map_bind, PMF.pure_map]
+      simp only [passiveShamirKeyGen, post, pmf_norm, Family.eval_keyGen, Decoder.decode_enc,
+        PMF.map_bind, PMF.bind_bind, PMF.pure_bind, PMF.pure_map]
       refine (CloseTo.bind_right (ε := 2 / 2 ^ κ) _ fun aL _ =>
         CloseTo.bind_right (ε := 2 / 2 ^ κ) _ fun sL _ =>
         CloseTo.bind_right (ε := 2 / 2 ^ κ) _ fun eL _ => ?_).mono (by simp)
       let pk := encodeCiphertext (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) sL)
         (decodePolyResidues (F.d κ) (F.q κ) aL) (decodePolyResidues (F.d κ) (F.q κ) eL))
-      have h1 := closeTo_shamirCorruptView_uniform F k n C κ (hprime κ htriv.1 htriv.2)
-        (hkn κ htriv.1 htriv.2) (hnq κ htriv.1 htriv.2) (hC_lt κ htriv.1 htriv.2)
-        (fun _ => hC_nd κ htriv.1 htriv.2) (fun _ => hC_le κ htriv.1 htriv.2)
-        (decodePolyResidues (F.d κ) (F.q κ) sL)
+      have h1 := closeTo_shamirCorruptView_uniform F k C κ (hprime κ htriv.1 htriv.2)
+        (hC_lt κ htriv.1 htriv.2) (fun _ => hC_nd κ htriv.1 htriv.2)
+        (fun _ => hC_le κ htriv.1 htriv.2) sL
       have h12 := (h1.trans (closeTo_idealShamirAux_uniform F C κ).symm).map
         (fun aux => encProd encBits encBits (aux, pk))
       simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind] at h12
@@ -918,13 +861,6 @@ private theorem lagrangeWeightMod_num_den_cast {q n : ℕ} [Fact q.Prime] (hnq :
     rw [hl, hprod_eq fun j : Fin n => ((j.val : ZMod q) - (i.val : ZMod q))]
     simp [ThresholdRSA.lagrangeDenom, Int.cast_prod, Int.cast_sub, Int.cast_natCast]
 
-private theorem natCast_factorial_ne_zero {q n : ℕ} [Fact q.Prime] (hnq : n < q) :
-    (Nat.factorial n : ZMod q) ≠ 0 := by
-  intro h0
-  have hle := (Nat.Prime.dvd_factorial (Fact.out : q.Prime)).mp
-    ((ZMod.natCast_eq_zero_iff (Nat.factorial n) q).mp h0)
-  omega
-
 /-- Exact modular specification of `lagrangeWeightMod`: over prime `q > n`, it equals
 `(n! : ZMod q)⁻¹ * (ThresholdRSA.lagrangeInt n S i : ZMod q)`. -/
 theorem lagrangeWeightMod_eq {q n : ℕ} [Fact q.Prime] (hnq : n < q)
@@ -938,7 +874,8 @@ theorem lagrangeWeightMod_eq {q n : ℕ} [Fact q.Prime] (hnq : n < q)
   let i : Fin n := ⟨p.1, hlt p hp⟩
   let others := corr.filter fun x => x.1 != p.1
   obtain ⟨hnum_cast, hden_cast⟩ := lagrangeWeightMod_num_den_cast hnq corr hnd hlt p hp
-  have hfact_ne := natCast_factorial_ne_zero hnq
+  have hfact_ne : (Nat.factorial n : ZMod q) ≠ 0 :=
+    CharZeroOrGt.factorial_ne_zero (Or.inr (by rwa [ZMod.ringChar_zmod_n])) le_rfl
   have hden_ne : (ThresholdRSA.lagrangeDenom n S i : ZMod q) ≠ 0 := by
     intro h0
     obtain ⟨c, hc⟩ := ThresholdRSA.lagrangeDenom_dvd_delta n S i
@@ -991,7 +928,8 @@ theorem reconstructShamirWord_eq {d q k n : ℕ} [Fact q.Prime] (hkn : k < n) (h
     have hc : S.card = corr.length := by
       rw [List.toFinset_card_of_nodup hnd_fin, List.length_map, List.length_attach]
     omega
-  have hfact_ne := natCast_factorial_ne_zero hnq
+  have hfact_ne : (Nat.factorial n : ZMod q) ≠ 0 :=
+    CharZeroOrGt.factorial_ne_zero (Or.inr (by rwa [ZMod.ringChar_zmod_n])) le_rfl
   have hrec := congrArg ((Nat.factorial n : ZMod q)⁻¹ • ·)
     (ThresholdFHE.sum_lagrangeInt_smul_shamirShare hkn hnq r s S hS_card)
   rw [smul_smul, inv_mul_cancel₀ hfact_ne, one_smul, Finset.smul_sum] at hrec
@@ -1145,16 +1083,15 @@ private theorem corrupt_shares_phase_eq {d q η k n : ℕ} [Fact q.Prime]
   simp only [map_sub, map_add, map_mul, BGV.castPoly_smul_nat, castPoly_centerLiftPoly]
 
 /-- **Exact `Adv = 1` `(k + 1)`-corruption break**: when `k κ + 1 ≤ (C κ).length` with duplicate-
-free indices `< n κ < q κ`, prime `q κ`, `1 ≤ F.d κ`, and (when `(F.η κ : ZMod (F.q κ)) ≠ 0`)
-sampler supports bounded by `B_s, B_e, B_u, B_e'` satisfying
+free indices satisfying `i + 1 < F.q κ`, prime `F.q κ`, `1 ≤ F.d κ`, and (when
+`(F.η κ : ZMod (F.q κ)) ≠ 0`) sampler supports bounded by `B_s, B_e, B_u, B_e'` satisfying
 `4 * (F.η κ * pkNoiseBound (F.d κ) B_s B_e B_u B_e') + 2 < F.q κ`,
 `shamirCorruptAdversary F` distinguishes `bit = false` from `bit = true` with exact advantage
 `1`. -/
-theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k n : ℕ → ℕ} {C : ℕ → List ℕ}
+theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k : ℕ → ℕ} {C : ℕ → List ℕ}
     {B_s B_e B_u B_e' : ℕ} (κ : ℕ)
-    (hprime : Nat.Prime (F.q κ)) (hkn : k κ < n κ) (hnq : n κ < F.q κ)
-    (hd_pos : 1 ≤ F.d κ)
-    (hC_lt : ∀ i ∈ C κ, i < n κ) (hC_nd : (C κ).Nodup)
+    (hprime : Nat.Prime (F.q κ)) (hd_pos : 1 ≤ F.d κ)
+    (hC_lt : ∀ i ∈ C κ, i + 1 < F.q κ) (hC_nd : (C κ).Nodup)
     (hC_ge : k κ + 1 ≤ (C κ).length)
     (hs_supp : (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleS κ)).support,
       ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_s)
@@ -1174,12 +1111,21 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k n : ℕ → ℕ}
       (ProbComp.eval (Encryption.game (passiveShamirKeyGen F k C) (encryptWithAuxKey F)
         (shamirCorruptAdversary F) true κ)) = 1 := by
   let : Fact (F.q κ).Prime := ⟨hprime⟩
+  let n : ℕ → ℕ := fun κ' => F.q κ' - 1
+  have hnq : n κ < F.q κ := Nat.sub_lt hprime.pos Nat.one_pos
+  have hC_lt' : ∀ i ∈ C κ, i < n κ := fun i hi => Nat.lt_sub_of_add_lt (hC_lt i hi)
+  have hkn : k κ < n κ := by
+    have hle := Finset.card_le_card (fun i hi =>
+      Finset.mem_range.mpr (hC_lt' i (List.mem_toFinset.mp hi)) :
+        (C κ).toFinset ⊆ Finset.range (n κ))
+    rw [List.toFinset_card_of_nodup hC_nd, Finset.card_range] at hle
+    omega
   have hgame : ∀ bit : Bool,
       ProbComp.eval (Encryption.game (passiveShamirKeyGen F k C) (encryptWithAuxKey F)
         (shamirCorruptAdversary F) bit κ) = PMF.pure bit := by
     intro bit
     simp only [Encryption.game, Encryption.gameOn, ↓reduceIte,
-      eval_passiveShamirKeyGen F k n C κ hprime hkn hnq hC_lt, pmf_norm, shamirCorruptAdversary,
+      eval_passiveShamirKeyGen F k n C κ hprime hkn hnq hC_lt', pmf_norm, shamirCorruptAdversary,
       Decoder.decode_enc, encryptWithAuxKey_encProd, Family.eval_encrypt]
     refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
       PMF.bind_eq_pure_of_forall_mem_support fun sL hsL =>
@@ -1194,7 +1140,7 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k n : ℕ → ℕ}
       centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e1L) -
       centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e0L) *
         centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) sL))
-    rw [corrupt_shares_phase_eq hkn hnq (C κ) hC_lt hC_nd hC_ge aL sL eL rsFlat uL e0L e1L _,
+    rw [corrupt_shares_phase_eq hkn hnq (C κ) hC_lt' hC_nd hC_ge aL sL eL rsFlat uL e0L e1L _,
       show Decoder.nat.list.decode
           (if bit then encList encNat [F.q κ / 2] else encList encNat []) =
           if bit then [F.q κ / 2] else [] by
@@ -1220,33 +1166,38 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k n : ℕ → ℕ}
   rw [hgame false, hgame true]
   simp [Game.advantage, Game.succProbability]
 
-/-- Refutation of `Encryption.INDCPAOf` whenever at least `k κ + 1` distinct parties are corrupted
-at every security parameter `κ` under the `4 * (η * pkNoiseBound) + 2 < q` noise budget. -/
-theorem not_indCPAOf_passiveShamir_of_corrupt_gt_threshold {F : Family} {k n : ℕ → ℕ}
-    {C : ℕ → List ℕ} {B_s B_e B_u B_e' : ℕ}
+/-- Refutation of `Encryption.INDCPAOf` whenever at least `k κ + 1` distinct parties with
+`i + 1 < F.q κ` are corrupted at every security parameter `κ` under the
+`4 * (η * pkNoiseBound) + 2 < q` noise budget. -/
+theorem not_indCPAOf_passiveShamir_of_corrupt_gt_threshold {F : Family} {k : ℕ → ℕ}
+    {C : ℕ → List ℕ} {B_s B_e B_u B_e' : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat)
-    (hprime : ∀ κ, Nat.Prime (F.q κ)) (hkn : ∀ κ, k κ < n κ) (hnq : ∀ κ, n κ < F.q κ)
-    (hd_pos : ∀ κ, 1 ≤ F.d κ)
-    (hC_lt : ∀ κ, ∀ i ∈ C κ, i < n κ) (hC_nd : ∀ κ, (C κ).Nodup)
+    (hprime : ∀ κ, Nat.Prime (F.q κ)) (hd_pos : ∀ κ, 1 ≤ F.d κ)
+    (hC_lt : ∀ κ, ∀ i ∈ C κ, i + 1 < F.q κ) (hC_nd : ∀ κ, (C κ).Nodup)
     (hC_ge : ∀ κ, k κ + 1 ≤ (C κ).length)
     (hs_supp : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleS κ)).support,
-      ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_s)
+      ∀ j : Fin (F.d κ),
+        |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_s κ)
     (he_supp : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleEPk κ)).support,
-      ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e)
+      ∀ j : Fin (F.d κ),
+        |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e κ)
     (hu_supp : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleU κ)).support,
-      ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_u)
+      ∀ j : Fin (F.d κ),
+        |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_u κ)
     (he0_supp : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleE0 κ)).support,
-      ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e')
+      ∀ j : Fin (F.d κ),
+        |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e' κ)
     (he1_supp : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 → ∀ l ∈ (ProbComp.eval (F.sampleE1 κ)).support,
-      ∀ j : Fin (F.d κ), |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e')
+      ∀ j : Fin (F.d κ),
+        |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e' κ)
     (hbudget : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 →
-      4 * (F.η κ * pkNoiseBound (F.d κ) B_s B_e B_u B_e') + 2 < F.q κ) :
+      4 * (F.η κ * pkNoiseBound (F.d κ) (B_s κ) (B_e κ) (B_u κ) (B_e' κ)) + 2 < F.q κ) :
     ¬ Encryption.INDCPAOf encBits (passiveShamirKeyGen F k C) (encryptWithAuxKey F) := by
   intro hind
   have hneg := hind (shamirCorruptAdversary F) (isPPT_shamirCorruptAdversary hd hq)
   exact not_negligible_const (by norm_num : (1 : ℝ≥0) ≠ 0) (hneg.congr fun κ =>
-    advantage_shamirCorruptAdversary_eq_one κ (hprime κ) (hkn κ) (hnq κ) (hd_pos κ)
+    advantage_shamirCorruptAdversary_eq_one κ (hprime κ) (hd_pos κ)
       (hC_lt κ) (hC_nd κ) (hC_ge κ) (hs_supp κ) (he_supp κ) (hu_supp κ) (he0_supp κ)
       (he1_supp κ) (hbudget κ))
 
@@ -1415,20 +1366,20 @@ private example :
     subst hl
     fin_cases j <;> simp [decodePolyResidues]
   have hp17 : Nat.Prime 17 := by norm_num
-  exact ⟨advantage_shamirCorruptAdversary_eq_one (n := fun _ => 3) (B_s := 1) (B_e := 0)
+  exact ⟨advantage_shamirCorruptAdversary_eq_one (B_s := 1) (B_e := 0)
       (B_u := 1) (B_e' := 0) 0 hp17 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (fun _ => hbin) (fun _ => hzero) (fun _ => hbin) (fun _ => hzero)
+      (fun _ => hbin) (fun _ => hzero) (fun _ => hbin) (fun _ => hzero)
       (fun _ => hzero) (fun _ => by norm_num [pkNoiseBound]),
-    not_indCPAOf_passiveShamir_of_corrupt_gt_threshold (n := fun _ => 3) (B_s := 1) (B_e := 0)
-      (B_u := 1) (B_e' := 0) (ComputableInPolyTime.const 2) (ComputableInPolyTime.const 17)
-      (fun _ => hp17) (fun _ => by decide)
+    not_indCPAOf_passiveShamir_of_corrupt_gt_threshold (B_s := fun _ => 1) (B_e := fun _ => 0)
+      (B_u := fun _ => 1) (B_e' := fun _ => 0) (ComputableInPolyTime.const 2)
+      (ComputableInPolyTime.const 17) (fun _ => hp17)
       (fun _ => by
         dsimp only [F]
         decide)
       (fun _ => by
         dsimp only [F]
         decide)
-      (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide)
       (fun _ _ => hbin) (fun _ _ => hzero) (fun _ _ => hbin) (fun _ _ => hzero) (fun _ _ => hzero)
       (fun _ _ => by norm_num [pkNoiseBound])⟩
 
