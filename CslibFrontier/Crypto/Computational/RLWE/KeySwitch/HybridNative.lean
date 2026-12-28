@@ -349,8 +349,8 @@ theorem signedBalancedDigit_eq_intDecomp {b ℓ : ℕ} (x : ℤ) (j : Fin ℓ) :
       (Radix.intDecomp_one_base x j).symm
   by_cases hb1 : b = 1
   · subst hb1
-    have hpow := Radix.intDecomp_castSucc_eq_ediv (B := 2) (by decide) x j
-    simp only [Nat.reduceDiv, Nat.sub_self, Nat.cast_zero, zero_mul, add_zero] at hpow
+    have hpow := Radix.intDecomp_castSucc_eq_ediv 2 x j
+    simp only [Nat.reduceSub, Nat.reduceDiv, Nat.cast_zero, zero_mul, add_zero] at hpow
     rw [signedBalancedDigit, ite_eq_right Nat.one_ne_zero, ite_eq_left rfl, pow_one, hpow]
     by_cases hle : x.natAbs.size ≤ j.val
     · rw [ite_eq_left hle]
@@ -367,7 +367,8 @@ theorem signedBalancedDigit_eq_intDecomp {b ℓ : ℕ} (x : ℤ) (j : Fin ℓ) :
     · rw [ite_eq_right hle, Nat.min_eq_left (by omega : j.val ≤ x.natAbs.size)]
       exact valMinAbsResidue_emod (B := 2) (x / ((2 ^ j.val : ℕ) : ℤ))
   · have hb2 : 2 ≤ b := by omega
-    have hB4 : 4 ≤ 2 ^ b := by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hb2
+    have hB3 : 3 ≤ 2 ^ b :=
+      Nat.le_trans (by decide : 3 ≤ 4) (by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hb2)
     rw [signedBalancedDigit, ite_eq_right hb0, ite_eq_right hb1]
     by_cases hlt : x.natAbs.size < b
     · rw [ite_eq_left hlt]
@@ -377,30 +378,29 @@ theorem signedBalancedDigit_eq_intDecomp {b ℓ : ℕ} (x : ℤ) (j : Fin ℓ) :
         exact Fin.cases (by simp [Radix.intDecomp, valMinAbs_of_size_lt hlt]) (fun i => by
           simp only [Fin.val_succ, Nat.succ_ne_zero, ↓reduceIte, Radix.intDecomp,
             Fin.castSucc_succ, Fin.cons_succ, valMinAbs_of_size_lt hlt, sub_self, Int.zero_ediv]
-          exact (Radix.intDecomp_zero (2 ^ b) i).symm) j
-    · rw [ite_eq_right hlt, Radix.intDecomp_castSucc_eq_ediv (dvd_pow_self 2 hb0) x j]
+          exact (Radix.intDecomp_zero (2 ^ b) i.castSucc).symm) j
+    · rw [ite_eq_right hlt, Radix.intDecomp_castSucc_eq_ediv (2 ^ b) x j]
       by_cases hbig : (x.natAbs.size + b - 1) / b < j.val
       · rw [ite_eq_left hbig]
         set m := (x.natAbs.size + b - 1) / b
-        have hdm : m * b + (x.natAbs.size + b - 1) % b = x.natAbs.size + b - 1 := by
-          simpa [mul_comm] using Nat.div_add_mod (x.natAbs.size + b - 1) b
         have hmb : x.natAbs.size ≤ m * b := by
+          have h1 : m * b + (x.natAbs.size + b - 1) % b = x.natAbs.size + b - 1 := by
+            simpa [mul_comm] using Nat.div_add_mod (x.natAbs.size + b - 1) b
           have := Nat.mod_lt (x.natAbs.size + b - 1) (by omega : 0 < b)
           omega
         have hxle : |x| ≤ ((2 ^ b : ℕ) : ℤ) ^ m := by
           rw [← Int.natCast_natAbs, ← Nat.cast_pow, ← pow_mul, mul_comm b m]
           exact_mod_cast (Nat.lt_size_self x.natAbs).le.trans (Nat.pow_le_pow_right (by decide) hmb)
-        rw [Radix.signedCarry_eq_zero_of_lt hB4 m x hxle j.val hbig]
+        rw [Radix.signedCarry_eq_zero_of_lt hB3 m x hxle j.val hbig]
         simp
-      · have hble : b ≤ x.natAbs.size := by omega
-        have hjble : j.val * b ≤ 2 * x.natAbs.size :=
+      · have hjble : j.val * b ≤ 2 * x.natAbs.size :=
           (Nat.mul_le_mul_right b (by omega : j.val ≤ (x.natAbs.size + b - 1) / b)).trans
             ((Nat.div_mul_le_self (x.natAbs.size + b - 1) b).trans (by omega))
-        dsimp only
-        rw [ite_eq_right hbig, Nat.min_eq_left hble, Nat.min_eq_left hjble,
-          mul_comm j.val b, pow_mul,
-          ← Nat.pow_div (by omega : 1 ≤ b) (by decide : 0 < 2), pow_one]
+        have h2b : 2 ^ b = 2 * 2 ^ (b - 1) := by rw [← pow_succ', show b - 1 + 1 = b by omega]
         have : NeZero (2 ^ b) := ⟨by positivity⟩
+        simp only [ite_eq_right hbig, Nat.min_eq_left (by omega : b ≤ x.natAbs.size),
+          Nat.min_eq_left hjble]
+        rw [mul_comm j.val b, pow_mul, show (2 ^ b - 1) / 2 = 2 ^ (b - 1) - 1 by omega]
         exact valMinAbsResidue_emod (B := 2 ^ b) _
 
 private theorem signedPolyDecompResidues_aux {d q : ℕ} [NeZero q] (b ℓ : ℕ)
@@ -1187,7 +1187,8 @@ private example :
     let ct0 : Ciphertext 0 13 := ⟨Negacyclic.ofCoeffs Fin.elim0, Negacyclic.ofCoeffs Fin.elim0⟩
     let p77 : Negacyclic (ZMod 77) 2 := Negacyclic.ofCoeffs ![13, 64]
     let p26 : Negacyclic (ZMod (13 * 2)) 2 := Negacyclic.ofCoeffs ![5, 7]
-    signedPolyDecompResidues 2 77 1 3 (polyResidues p77.coeffs) = [[1, 1], [0, 1], [1, 0]] ∧
+    signedPolyDecompResidues 2 77 1 5 (polyResidues p77.coeffs) =
+        [[1, 1], [0, 1], [1, 0], [1, 0], [0, 1]] ∧
       signedPolyDecompResidues 2 77 100 2 (polyResidues p77.coeffs) = [[13, 64], [0, 0]] ∧
       signedPolyDecompResidues 2 77 0 2 (polyResidues p77.coeffs) = [[0, 0], [0, 0]] ∧
       signedPolyDecompResidues 0 77 2 2 [] = [[], []] ∧

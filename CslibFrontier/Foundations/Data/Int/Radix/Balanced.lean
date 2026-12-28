@@ -35,16 +35,16 @@ balanced digits.
 ## Main results
 
 * `Cslib.Radix.intDecomp_recomp`: for `1 ≤ d`, `∑ ℓ, b ^ ℓ * intDecomp b d x ℓ = x`.
-* `Cslib.Radix.intDecomp_zero`, `Cslib.Radix.intDecomp_one_base`: non-top limbs vanish for `x = 0`
-  (for any base `B`) and for base `1`.
+* `Cslib.Radix.intDecomp_zero`, `Cslib.Radix.intDecomp_one_base`: all limbs vanish for `x = 0`
+  (for any base `B` and length `d`), and non-top limbs vanish for base `1`.
 * `Cslib.Radix.intDecomp_abs_le`: every limb is at most `intDecompLimbBound b d M` in absolute
   value when `|x| ≤ M` and `1 ≤ b`.
 * `Cslib.Radix.intDecomp_castSucc_mem_Ioc`, `Cslib.Radix.abs_intDecomp_castSucc_le`: for
   `b ≠ 0`, twice a limb below the top one lies in `(-b, b]`, so its absolute value is at most
   `b / 2`.
 * `Cslib.Radix.intDecomp_castSucc_eq_ediv`, `Cslib.Radix.signedCarry_eq_zero_of_lt`: closed-form
-  carry quotient formula (for any even `B`, including `B = 0`) and carry vanishing bound (for
-  `4 ≤ B`).
+  carry quotient formula (for every `B : ℕ`, including `B = 0`, `B = 1`, and odd bases) and carry
+  vanishing bound (for `3 ≤ B`).
 * `Cslib.Radix.intDecomp_last_eq_zero_iff`: for `2 ≤ b`, the top limb of `intDecomp b (d + 1) x`
   is `0` if and only if
   `-((b - 1) / 2) * (b ^ d - 1) ≤ (b - 1) * x ≤ (b / 2) * (b ^ d - 1)`.
@@ -197,12 +197,16 @@ theorem intDecomp_last_eq_zero_iff {b : ℕ} (hb : 2 ≤ b) (d : ℕ) (x : ℤ) 
       lt_of_mul_lt_mul_left (by linarith) hP.le
     omega
 
-/-- Every non-top limb of `intDecomp B (ℓ + 1) 0` is `0` for every base `B : ℕ`. -/
+/-- Every limb of `intDecomp B d 0` is `0` for every base `B : ℕ` and length `d : ℕ`. -/
 theorem intDecomp_zero (B : ℕ) :
-    ∀ {ℓ : ℕ} (j : Fin ℓ), intDecomp B (ℓ + 1) 0 j.castSucc = 0
+    ∀ {d : ℕ} (j : Fin d), intDecomp B d 0 j = 0
   | 0, j => j.elim0
-  | _ + 1, j => Fin.cases (by simp [intDecomp])
-      (fun i => by simpa [intDecomp, Fin.castSucc_succ] using intDecomp_zero B i) j
+  | 1, j => by
+    have : j = 0 := Subsingleton.elim _ _
+    subst this
+    simp [intDecomp]
+  | _ + 2, j => Fin.cases (by simp [intDecomp])
+      (fun i => by simpa [intDecomp] using intDecomp_zero B i) j
 
 /-- Every non-top limb of `intDecomp 1 (ℓ + 1) x` is `0`. -/
 theorem intDecomp_one_base :
@@ -222,47 +226,43 @@ private theorem geom_step_eq {B : ℕ} (hB : 2 ≤ B) (r : ℕ) :
   rw [pow_succ']
   linear_combination
 
-private theorem valMinAbs_step_eq_ediv_add {B : ℕ} (heven : 2 ∣ B) (x : ℤ) :
-    (x - (x : ZMod B).valMinAbs) / (B : ℤ) = (x + ((B / 2 - 1 : ℕ) : ℤ)) / (B : ℤ) := by
+private theorem valMinAbs_step_eq_ediv_add (B : ℕ) (x : ℤ) :
+    (x - (x : ZMod B).valMinAbs) / (B : ℤ) = (x + (((B - 1) / 2 : ℕ) : ℤ)) / (B : ℤ) := by
   by_cases hB0 : B = 0
   · subst hB0
     simp only [Nat.cast_zero, Int.ediv_zero]
-  have hB : 2 ≤ B := by
-    obtain ⟨m, rfl⟩ := heven
-    omega
   have : NeZero B := ⟨hB0⟩
   have hBpos : (0 : ℤ) < B := by omega
   have hnn := Int.emod_nonneg x hBpos.ne'
   have hlt := Int.emod_lt_of_pos x hBpos
   have hx := Int.mul_ediv_add_emod x (B : ℤ)
-  have hB2 : 2 * (B / 2) = B := by omega
-  have hhm : ((B / 2 - 1 : ℕ) : ℤ) = (B / 2 : ℕ) - 1 := by omega
+  have hsum : B / 2 + (B - 1) / 2 = B - 1 := by omega
   have hBpos' : (B : ℤ) ≠ 0 := hBpos.ne'
   by_cases h : x % (B : ℤ) ≤ (B / 2 : ℕ)
   · have hv : (x : ZMod B).valMinAbs = x % (B : ℤ) :=
       (ZMod.valMinAbs_spec (x : ZMod B) (x % (B : ℤ))).mpr ⟨by simp, by omega, by omega⟩
-    have hz : (x % (B : ℤ) + ((B / 2 - 1 : ℕ) : ℤ)) / (B : ℤ) = 0 :=
+    have hz : (x % (B : ℤ) + (((B - 1) / 2 : ℕ) : ℤ)) / (B : ℤ) = 0 :=
       Int.ediv_eq_zero_of_lt (by omega) (by omega)
     rw [hv, show x - x % B = B * (x / B) by linarith,
-      show x + (B / 2 - 1 : ℕ) = B * (x / B) + (x % B + (B / 2 - 1 : ℕ)) by linarith,
+      show x + ((B - 1) / 2 : ℕ) = B * (x / B) + (x % B + ((B - 1) / 2 : ℕ)) by linarith,
       Int.mul_ediv_cancel_left _ hBpos', Int.mul_add_ediv_left _ _ hBpos', hz, add_zero]
   · have hv : (x : ZMod B).valMinAbs = x % (B : ℤ) - B :=
       (ZMod.valMinAbs_spec (x : ZMod B) (x % (B : ℤ) - B)).mpr
         ⟨by
           rw [Int.cast_sub, Int.cast_natCast, ZMod.natCast_self, sub_zero]
           simp, by omega, by omega⟩
-    have hz : (x % (B : ℤ) + ((B / 2 - 1 : ℕ) : ℤ) - B) / (B : ℤ) = 0 :=
+    have hz : (x % (B : ℤ) + (((B - 1) / 2 : ℕ) : ℤ) - B) / (B : ℤ) = 0 :=
       Int.ediv_eq_zero_of_lt (by omega) (by omega)
     rw [hv, show x - (x % B - B) = B * (x / B + 1) by linarith,
-      show x + (B / 2 - 1 : ℕ) = B * (x / B + 1) + (x % B + (B / 2 - 1 : ℕ) - B) by linarith,
+      show x + ((B - 1) / 2 : ℕ) = B * (x / B + 1) + (x % B + ((B - 1) / 2 : ℕ) - B) by linarith,
       Int.mul_ediv_cancel_left _ hBpos', Int.mul_add_ediv_left _ _ hBpos', hz, add_zero]
 
-/-- Closed-form formula for any non-top limb of `intDecomp B (ℓ + 1) x` for any even `B : ℕ`
-(including `B = 0`). -/
-theorem intDecomp_castSucc_eq_ediv {B : ℕ} (heven : 2 ∣ B) :
+/-- Closed-form formula for any non-top limb of `intDecomp B (ℓ + 1) x` for every `B : ℕ`
+(including `B = 0`, `B = 1`, and odd bases). -/
+theorem intDecomp_castSucc_eq_ediv (B : ℕ) :
     ∀ {ℓ : ℕ} (x : ℤ) (j : Fin ℓ),
       intDecomp B (ℓ + 1) x j.castSucc =
-        (((x + ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ j.val - 1) / (B - 1) : ℕ) : ℤ)) /
+        (((x + (((B - 1) / 2 : ℕ) : ℤ) * (((B ^ j.val - 1) / (B - 1) : ℕ) : ℤ)) /
           ((B ^ j.val : ℕ) : ℤ)) : ZMod B).valMinAbs
   | 0, _, j => j.elim0
   | _ + 1, x, j => Fin.cases (by simp [intDecomp]) (fun i => by
@@ -271,65 +271,63 @@ theorem intDecomp_castSucc_eq_ediv {B : ℕ} (heven : 2 ∣ B) :
         simp only [intDecomp, Fin.castSucc_succ, Fin.cons_succ, Nat.cast_zero, Int.ediv_zero,
           intDecomp_zero, Fin.val_succ, zero_pow (Nat.succ_ne_zero _), Int.cast_zero,
           ZMod.valMinAbs_zero]
-      have hB : 2 ≤ B := by
-        obtain ⟨m, rfl⟩ := heven
-        omega
+      by_cases hB1 : B = 1
+      · subst hB1
+        rw [intDecomp_one_base]
+        simp [Subsingleton.elim _ (0 : ZMod 1)]
+      have hB : 2 ≤ B := by omega
       have hBpos : (0 : ℤ) < B := by omega
       simp only [intDecomp, Fin.castSucc_succ, Fin.cons_succ]
-      rw [intDecomp_castSucc_eq_ediv heven _ i, valMinAbs_step_eq_ediv_add heven x,
+      rw [intDecomp_castSucc_eq_ediv B _ i, valMinAbs_step_eq_ediv_add B x,
         ← Int.add_mul_ediv_right _ _ hBpos.ne',
-        show x + ((B / 2 - 1 : ℕ) : ℤ) +
-          ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ i.val - 1) / (B - 1) : ℕ) : ℤ) * (B : ℤ) =
-          x + ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ (i.val + 1) - 1) / (B - 1) : ℕ) : ℤ) by
+        show x + (((B - 1) / 2 : ℕ) : ℤ) +
+          (((B - 1) / 2 : ℕ) : ℤ) * (((B ^ i.val - 1) / (B - 1) : ℕ) : ℤ) * (B : ℤ) =
+          x + (((B - 1) / 2 : ℕ) : ℤ) * (((B ^ (i.val + 1) - 1) / (B - 1) : ℕ) : ℤ) by
           rw [← geom_step_eq hB i.val]
           push_cast
           linear_combination,
         Int.ediv_ediv_of_nonneg hBpos.le]
       simp only [Fin.val_succ, pow_succ', Nat.cast_mul]) j
 
-/-- For `4 ≤ B`, the closed-form balanced base-`B` carry quotient at limb `r > k` vanishes
+/-- For `3 ≤ B`, the closed-form balanced base-`B` carry quotient at limb `r > k` vanishes
 whenever `|y| ≤ B ^ k`. -/
-theorem signedCarry_eq_zero_of_lt {B : ℕ} (hB4 : 4 ≤ B) :
-    ∀ k (y : ℤ), |y| ≤ ((B : ℕ) : ℤ) ^ k → ∀ r, k < r →
-      (y + ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ r - 1) / (B - 1) : ℕ) : ℤ)) /
-        ((B ^ r : ℕ) : ℤ) = 0
-  | 0, y, hy, r, hr => by
-    set g := (B ^ r - 1) / (B - 1)
-    have hmul : (B - 1) * g = B ^ r - 1 :=
-      Nat.mul_div_cancel' (by simpa using Nat.sub_dvd_pow_sub_pow B 1 r)
-    have hpr : B ≤ B ^ r := by simpa using Nat.pow_le_pow_right (by omega : 1 ≤ B) hr
-    have h1 : 2 * ((B / 2 - 1) * g) ≤ (B - 2) * g := by
-      simpa [mul_assoc] using Nat.mul_le_mul_right g (show 2 * (B / 2 - 1) ≤ B - 2 by omega)
-    have h2 : 1 ≤ g := Nat.div_pos (by omega) (by omega)
-    have hsub : (B - 2) * g + g = B ^ r - 1 := by
-      rw [← add_one_mul, show B - 2 + 1 = B - 1 by omega, hmul]
-    have h3 : (1 : ℤ) ≤ ((B / 2 - 1 : ℕ) : ℤ) * (g : ℤ) := by
-      exact_mod_cast Nat.mul_le_mul (show 1 ≤ B / 2 - 1 by omega) h2
-    have hltZ : ((B / 2 - 1 : ℕ) : ℤ) * (g : ℤ) + 1 < ((B ^ r : ℕ) : ℤ) := by
-      exact_mod_cast (by omega : (B / 2 - 1) * g + 1 < B ^ r)
-    have ⟨_, _⟩ := abs_le.mp (pow_zero (B : ℤ) ▸ hy)
-    exact Int.ediv_eq_zero_of_lt (by linarith) (by linarith)
-  | _ + 1, _, _, 0, hr => by omega
-  | k + 1, y, hy, r' + 1, hr => by
-    have hBpos : (0 : ℤ) < B := by omega
-    have ⟨h1, h2⟩ := abs_le.mp (pow_succ' (B : ℤ) k ▸ hy)
-    have hhalf : ((B / 2 - 1 : ℕ) : ℤ) < (B : ℤ) := by omega
-    have hy' : |(y + ((B / 2 - 1 : ℕ) : ℤ)) / (B : ℤ)| ≤ (B : ℤ) ^ k := abs_le.mpr
-      ⟨(Int.le_ediv_iff_mul_le hBpos).mpr (by linarith),
-       Int.lt_add_one_iff.mp <| (Int.ediv_lt_iff_lt_mul hBpos).mpr
-         (by linarith [add_mul ((B : ℤ) ^ k) 1 (B : ℤ),
-           mul_comm (B : ℤ) ((B : ℤ) ^ k), one_mul (B : ℤ)])⟩
-    have heq :
-        (y + ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ (r' + 1) - 1) / (B - 1) : ℕ) : ℤ)) /
-          ((B ^ (r' + 1) : ℕ) : ℤ) =
-        ((y + ((B / 2 - 1 : ℕ) : ℤ)) / (B : ℤ) +
-          ((B / 2 - 1 : ℕ) : ℤ) * (((B ^ r' - 1) / (B - 1) : ℕ) : ℤ)) /
-          ((B ^ r' : ℕ) : ℤ) := by
-      rw [← Int.add_mul_ediv_right _ _ hBpos.ne', Int.ediv_ediv_of_nonneg hBpos.le,
-        ← geom_step_eq (by omega) r', pow_succ', Nat.cast_mul]
-      congr 1
-      push_cast
-      linear_combination
-    exact heq ▸ signedCarry_eq_zero_of_lt hB4 k _ hy' r' (by omega)
+theorem signedCarry_eq_zero_of_lt {B : ℕ} (hB3 : 3 ≤ B) (k : ℕ) (y : ℤ)
+    (hy : |y| ≤ ((B : ℕ) : ℤ) ^ k) (r : ℕ) (hr : k < r) :
+    (y + (((B - 1) / 2 : ℕ) : ℤ) * (((B ^ r - 1) / (B - 1) : ℕ) : ℤ)) /
+      ((B ^ r : ℕ) : ℤ) = 0 := by
+  set g := (B ^ r - 1) / (B - 1)
+  set h := (B - 1) / 2
+  have hmul : (B - 1) * g = B ^ r - 1 :=
+    Nat.mul_div_cancel' (by simpa using Nat.sub_dvd_pow_sub_pow B 1 r)
+  have hpr : B * B ^ k ≤ B ^ r := by
+    rw [← pow_succ']
+    exact Nat.pow_le_pow_right (by omega : 1 ≤ B) hr
+  have hpk : 1 ≤ B ^ k := Nat.one_le_pow k B (by omega)
+  have hBm1 : (0 : ℕ) < B - 1 := by omega
+  have hloN : B ^ k ≤ h * g := Nat.le_of_mul_le_mul_left (c := B - 1) (by
+    have h1 : (B - 1) * B ^ k ≤ B ^ r - 1 := by
+      have : (B - 1) * B ^ k + B ^ k = B * B ^ k := by
+        rw [← add_one_mul, show B - 1 + 1 = B by omega]
+      omega
+    calc (B - 1) * B ^ k ≤ B ^ r - 1 := h1
+      _ = 1 * ((B - 1) * g) := by rw [one_mul, hmul]
+      _ ≤ h * ((B - 1) * g) := Nat.mul_le_mul_right _ (by omega : 1 ≤ h)
+      _ = (B - 1) * (h * g) := mul_left_comm h (B - 1) g) hBm1
+  have hhiN : B ^ k + h * g < B ^ r := Nat.lt_of_mul_lt_mul_left (a := B - 1) (by
+    have hsplit : (B - 1) * B ^ r = (B / 2) * B ^ r + h * B ^ r := by
+      rw [← add_mul, show B / 2 + h = B - 1 by omega]
+    have h1 : (B - 1) * B ^ k < (B / 2) * B ^ r :=
+      calc (B - 1) * B ^ k < B * B ^ k := Nat.mul_lt_mul_of_pos_right (by omega) (by omega)
+        _ = 1 * (B * B ^ k) := by rw [one_mul]
+        _ ≤ (B / 2) * B ^ r := Nat.mul_le_mul (by omega : 1 ≤ B / 2) hpr
+    have hmul_hg : (B - 1) * (h * g) = h * (B ^ r - 1) := by
+      rw [mul_left_comm, hmul]
+    have hsub : h * (B ^ r - 1) < h * B ^ r :=
+      Nat.mul_lt_mul_of_pos_left (Nat.sub_lt (Nat.pow_pos (by omega)) Nat.one_pos) (by omega)
+    rw [mul_add, hmul_hg, hsplit]
+    omega)
+  have ⟨hy1, hy2⟩ := abs_le.mp hy
+  exact Int.ediv_eq_zero_of_lt (by linarith [show (B : ℤ) ^ k ≤ (h : ℤ) * g by exact_mod_cast hloN])
+    (by linarith [show (B : ℤ) ^ k + (h : ℤ) * g < ((B ^ r : ℕ) : ℤ) by exact_mod_cast hhiN])
 
 end Cslib.Radix
