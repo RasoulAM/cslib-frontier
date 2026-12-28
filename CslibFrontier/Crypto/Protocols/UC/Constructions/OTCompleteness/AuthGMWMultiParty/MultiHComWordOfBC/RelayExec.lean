@@ -320,7 +320,7 @@ end MultiHComBCRelay
 
 open MultiHComBCRelay in
 /-- Intermediate step of `#1212` (exact execution equality in this library's pull-based word-port
-model, not ITM UC [Canetti2020]; both protocols retain unconditional synchronous abort via
+model, not ITM UC [Canetti2020]; both protocols retain `C.Nonempty`-gated synchronous abort via
 `MultiHComHybridWordState.setAbortAll` and ideal pairwise `fHCom2Word` slots, and
 `multiHComWordProtocolOfBC` retains an ideal `fMultiBCWord` slot `0`): the explicit-broadcast
 protocol under the dummy adversary has the same output distribution as the shared-transcript

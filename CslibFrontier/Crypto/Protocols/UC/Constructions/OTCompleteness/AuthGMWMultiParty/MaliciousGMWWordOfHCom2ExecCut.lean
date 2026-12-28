@@ -51,7 +51,7 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
 * **Synchronous barriers and implicit broadcast (#1212):** the protocol is the one of the
   `_of_syncBarrier` theorems, with the monolithic `finalizeWire` and `abort` steps and the shared
   public transcript of `authGMWHybridWord`, and with the implicit authenticated broadcast and
-  unconditional synchronous abort of `multiHComHybridWord`. The module docstring of
+  `Cset.Nonempty`-gated synchronous abort of `multiHComHybridWord`. The module docstring of
   `AuthGMWMultiParty.MaliciousGMWWordOfHCom2` lists these stand-ins.
 * **Hybrid model (#1212):** the pairwise `fHCom2Word` and `fHComMulWord` sessions are ideal
   functionalities, not realizations of them.

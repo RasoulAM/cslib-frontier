@@ -64,7 +64,7 @@ All definitions and equivalences hold in this library's static-corruption, pull-
 (`Execution.lean`, `MultiSession.lean`) for every `n : ℕ`, capacity schedule `cap`, adversary `A`,
 static corruption set `C`, environment `Z`, security parameter `κ`, and auxiliary word `z`, with no
 query bounds. They retain `MultiHComProtocol.lean`'s two synchronous hybrid abstractions: implicit
-non-equivocating authenticated broadcast (`MultiHComHybridWordState.pub`) and unconditional
+non-equivocating authenticated broadcast (`MultiHComHybridWordState.pub`) and `C.Nonempty`-gated
 synchronous abort (`MultiHComHybridWordState.setAbortAll`). No equivalence with interactive Turing
 machine UC [Canetti2020] is claimed.
 
@@ -157,13 +157,16 @@ structure MultiHComHybridWordState (n : ℕ) : Type where
     (i : Fin n) (p : MultiHComPartyWordState n) : MultiHComHybridWordState n :=
   { st with party := Function.update st.party i p }
 
-/-- Record `sender` as aborted on every honest party `i ∉ C`. -/
+/-- Record `sender` as aborted on every honest party `i ∉ C` when `C.Nonempty`; no-op when
+`C = ∅`. -/
 @[expose] def MultiHComHybridWordState.setAbortAll {n : ℕ} (C : Finset (Fin n)) (sender : Fin n)
     (st : MultiHComHybridWordState n) : MultiHComHybridWordState n :=
-  { st with
-    party := fun i =>
-      if i ∈ C then st.party i
-      else { st.party i with aborted := sender :: (st.party i).aborted } }
+  if C.Nonempty then
+    { st with
+      party := fun i =>
+        if i ∈ C then st.party i
+        else { st.party i with aborted := sender :: (st.party i).aborted } }
+  else st
 
 /-- Word-state counterpart of `allAckMask`. -/
 @[expose] def MultiHComPubWordState.allAckMask {n : ℕ} (pub : MultiHComPubWordState n)
@@ -382,7 +385,7 @@ mirroring `multiHComPairSubs n cap`. -/
 
 /-- Association-list word-state counterpart of `multiHComHybrid n cap`. Retains the implicit
 non-equivocating authenticated broadcast transcript (`MultiHComHybridWordState.pub`) and
-unconditional synchronous abort (`MultiHComHybridWordState.setAbortAll`). -/
+`C.Nonempty`-gated synchronous abort (`MultiHComHybridWordState.setAbortAll`). -/
 @[expose] def multiHComHybridWord (n : ℕ) (cap : ℕ → ℕ) :
     MultiHybridProtocol (pairCount n) n (MultiHComInput n) (MultiHComOutput n)
       (MultiHComNetQ n) MultiHComNetR HComInput HComOutput := fun κ C => {
@@ -417,13 +420,15 @@ private theorem toHybridState_setAbortAll {n : ℕ} (C : Finset (Fin n)) (sender
     (st : MultiHComHybridWordState n) :
     (st.setAbortAll C sender).toHybridState =
       { st.toHybridState with party := setAbortAll C sender st.toHybridState.party } := by
-  refine MultiHComHybridState.ext (funext fun i => ?_) rfl
-  dsimp only [MultiHComHybridWordState.toHybridState, MultiHComHybridWordState.setAbortAll,
-    setAbortAll]
-  split_ifs
+  dsimp only [MultiHComHybridWordState.setAbortAll, setAbortAll]
+  split_ifs with hC
+  · refine MultiHComHybridState.ext (funext fun i => ?_) rfl
+    dsimp only [MultiHComHybridWordState.toHybridState]
+    split_ifs
+    · rfl
+    · exact MultiHComPartyState.ext rfl rfl rfl rfl rfl rfl rfl rfl
+        (contains_cons_eq_functionUpdate sender (st.party i).aborted)
   · rfl
-  · exact MultiHComPartyState.ext rfl rfl rfl rfl rfl rfl rfl rfl
-      (contains_cons_eq_functionUpdate sender (st.party i).aborted)
 
 private theorem toPartyState_cons_mask {n : ℕ} (p : MultiHComPartyWordState n)
     (mk : ℕ × Fin n × ℕ) (r : Bool) :

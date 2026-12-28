@@ -179,7 +179,9 @@ theorem handle_private {q : MultiHComNetQ n} (hq : q.bcKey = none)
       cases extractPairOpened _ res <;> simp only [map_pure, MultiHComHybridWordState.updParty]
     · rfl
     · rfl
-  | abort s => rfl
+  | abort s =>
+    dsimp only [netHandleWord, MultiHComHybridWordState.setAbortAll]
+    split_ifs <;> rfl
 
 /-- A commitment that is not deliverable on the given transcript is not delivered. -/
 theorem handle_unready {q : MultiHComNetQ n} (hf : forwardable κ pub q = false) :

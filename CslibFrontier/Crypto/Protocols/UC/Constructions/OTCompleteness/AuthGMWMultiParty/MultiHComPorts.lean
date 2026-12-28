@@ -434,10 +434,9 @@ theorem length_reply_multiHComBackPort_le (q : MultiHComBackdoor n) (s : MultiHC
     all_goals
       enc_len [encMultiHComBackdoor_apply, multiHComBackdoorEquiv, encMultiHComOutput_apply,
         multiHComOutputEquiv, Equiv.coe_fn_mk]
-  | deliverCommit _ _ _ | deliverOpen _ _ _ =>
+  | deliverCommit _ _ _ | deliverOpen _ _ _ | abort _ =>
     dsimp only [MultiHComState.stepBackdoor]
     split_ifs <;> simp
-  | abort _ => simp [MultiHComState.stepBackdoor]
 
 end Lengths
 

@@ -374,12 +374,13 @@ end Frames
 
 /-- Initial subroutine state of `authGMWProtocol 3 cap` at `(κ, C12)`. -/
 private def authGMWSub0 (cap : ℕ → ℕ) (κ : ℕ) : AuthGMWSubState 3 cap κ C12 :=
-  Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+  Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C12.Nonempty))
     (fun e => HComMulState.init (authGMWPairCap cap κ)
       (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C12))
 
 @[local simp] private theorem authGMWSub0_zero (cap : ℕ → ℕ) (κ : ℕ) :
-    authGMWSub0 cap κ 0 = MultiHComState.init 3 (authGMWMultiCap 3 cap κ) := rfl
+    authGMWSub0 cap κ 0 =
+      MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C12.Nonempty) := rfl
 
 @[local simp] private theorem authGMWSub0_succ (cap : ℕ → ℕ) (κ : ℕ) (e : Fin (pairCount 3)) :
     authGMWSub0 cap κ e.succ = HComMulState.init (authGMWPairCap cap κ)
@@ -1482,7 +1483,7 @@ theorem runs_envCollusionPrefixStart {cap : ℕ → ℕ} {κ : ℕ} (hcap : 3 �
     {P : AuthGMWHybridState 3 → AuthGMWSubState 3 cap κ C12 → Prop}
     (hrest : ∀ st sub, W2tInv cap κ a b st sub → AuthGMWRunsUnit cap κ C12 st sub rest P) :
     AuthGMWRunsUnit cap κ C12 {}
-      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C12.Nonempty))
         (fun e => HComMulState.init (authGMWPairCap cap κ)
           (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C12)))
       (do

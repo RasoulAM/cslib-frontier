@@ -15,6 +15,8 @@ public import CslibFrontier.Crypto.Protocols.UC.RuntimeConcrete
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.Bounds
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordRealize
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -32,10 +34,14 @@ This is an intermediate call-bounded, static-corruption, fixed-party-count (`n �
 word-port UC composition step:
 * `authGMWWordProtocolOfHCom2` inherits the implicit authenticated broadcast and
   synchronous-barrier stand-ins of `authGMWHybridWord` and `multiHComHybridWord`.
-* Source-profile emulation (`authGMWOfHCom2DummySource`) restricts the dummy-adversary class
-  to `dummyAdversary` over `authGMWOfHCom2RealNetPort`, and target profiles leave `ExecCap`
-  uncapped (`authGMWOfHCom2Target`). Unresolved scope tracked under `#1212`, `#5293`, and
+* Source-profile emulation (`authGMWOfHCom2Source`) admits every `SteadyAdversaryAdmissible`
+  adversary over any control port `control : WordPort Q R` (including `dummyAdversary` and
+  non-canonical pass-through adversaries with distinct state types), and target profiles leave
+  `ExecCap` uncapped (`authGMWOfHCom2Target`). Unresolved scope tracked under `#1212`, `#5293`, and
   `#10521`.
+* Slot `0` (`multiHComWordProtocol`) and `fMultiHComWord` gate `abort` on `C.Nonempty`, matching
+  `authGMWHybridWord` and `fAuthGMWWord` so uncorrupted (`C = ∅`) executions cannot suffer
+  unilateral slot-`0` abort poisoning.
 * No equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 
 ## Main definitions
@@ -52,30 +58,34 @@ word-port UC composition step:
 * `Cslib.Crypto.Protocols.UC.authGMWSubFamilyOfHCom2`,
   `Cslib.Crypto.Protocols.UC.authGMWWordProtocolOfHCom2`,
   `Cslib.Crypto.Protocols.UC.authGMWWordSimOfHCom2`
-* `Cslib.Crypto.Protocols.UC.authGMWOfHCom2DummySource`,
+* `Cslib.Crypto.Protocols.UC.authGMWOfHCom2Source`,
   `Cslib.Crypto.Protocols.UC.authGMWOfHCom2Target`,
-  `Cslib.Crypto.Protocols.UC.authGMWOfHCom2DummyRuntimeSource`,
+  `Cslib.Crypto.Protocols.UC.authGMWOfHCom2RuntimeSource`,
   `Cslib.Crypto.Protocols.UC.authGMWOfHCom2RuntimeTarget`,
-  `Cslib.Crypto.Protocols.UC.authGMWOfHCom2DummySource_eligible`
+  `Cslib.Crypto.Protocols.UC.authGMWOfHCom2Source_eligible_dummy`
 
 ## Main theorems
 
 * `Cslib.Crypto.Protocols.UC.authGMWHybridWord_isPPT_compose`: `authGMWHybridWord` composed with
   any strict-PPT subroutine family is strict PPT, via `composeHetFamily_isPPT_of_steady`.
 * `Cslib.Crypto.Protocols.UC.authGMWWordProtocolOfHCom2_isPPT`: uniform strict-PPT certificate
-  for `authGMWWordProtocolOfHCom2`.
-* `Cslib.Crypto.Protocols.UC.authGMWWordSimOfHCom2_isPPT`: uniform strict-PPT simulator
-  certificate via `Adversary.IsPPT.singleSlotSim`.
+  for `authGMWWordProtocolOfHCom2` via `authGMWHybridWord_isPPT_compose`.
+* `Cslib.Crypto.Protocols.UC.authGMWWordSimOfHCom2_isPPT`,
+  `Cslib.Crypto.Protocols.UC.isPPT_compSim_authGMWWordSimOfHCom2`: uniform strict-PPT simulator
+  certificates for `authGMWWordSimOfHCom2` and its compilation with any `SteadyAdversaryAdmissible`
+  adversary.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWWordSimOfHCom2`:
   `SteadyAdversaryAdmissible` certificate for `authGMWWordSimOfHCom2` via
   `SteadyAdversaryAdmissible.singleSlotSim`.
 * `Cslib.Crypto.Protocols.UC.advantage_authGMWWordProtocolOfHCom2_compSim_le`,
   `Cslib.Crypto.Protocols.UC.negligible_authGMWOfHCom2_err`,
   `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2DummyConcreteWitness`,
-  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_concreteEmulates_dummy`
+  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_concreteWitness`,
+  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_concreteEmulates`
 * `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2DummyWitness`,
-  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_dummy`,
-  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_emulatesOn_authGMWProtocol_dummy`
+  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2Witness`,
+  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_admissible`,
+  `Cslib.Crypto.Protocols.UC.authGMWWordOfHCom2_emulatesOn_authGMWProtocol_admissible`
 
 ## References
 
@@ -172,13 +182,13 @@ the synchronous-barrier / implicit-broadcast stand-ins of `authGMWHybridWord` an
   singleSlotSim (AuthGMWInput n) AuthGMWOutput (AuthGMWNetQ n) AuthGMWNetR
     (multiHComSimWord n (authGMWMultiCap n cap))
 
-/-- Intermediate `#1212` dummy-adversary source profile over `authGMWOfHCom2RealNetPort n`. -/
-@[expose] def authGMWOfHCom2DummySource (n : ℕ) [NeZero n] :
+/-- Intermediate `#1212` source profile over `authGMWOfHCom2RealNetPort n` and control port
+`control`, admitting all `SteadyAdversaryAdmissible` adversaries (`#5293`). -/
+@[expose] def authGMWOfHCom2Source (n : ℕ) [NeZero n] {Q R : Type} (control : WordPort Q R) :
     Computational.Profile n (AuthGMWInput n) AuthGMWOutput
-      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n)
-      (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n) where
+      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n) Q R where
   network := authGMWOfHCom2RealNetPort n
-  adversary A := A = dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n)
+  adversary := SteadyAdversaryAdmissible (authGMWOfHCom2RealNetPort n) control
   tester _ _ _ := True
 
 /-- Uncapped intermediate `#1212` target profile over `authGMWRealNetPort n` (`#10521`). -/
@@ -187,13 +197,14 @@ the synchronous-barrier / implicit-broadcast stand-ins of `authGMWHybridWord` an
       (AuthGMWCompNetQ n) (AuthGMWCompNetR n) AdvQ AdvR :=
   Computational.Profile.all (authGMWRealNetPort n)
 
-/-- Concrete `RuntimeBudget` dummy-adversary source profile over `authGMWOfHCom2RealNetPort n`. -/
-@[expose] def authGMWOfHCom2DummyRuntimeSource (n : ℕ) [NeZero n] :
+/-- Concrete `RuntimeBudget` source profile over `authGMWOfHCom2RealNetPort n` and control port
+`control` with reply-cap floor `0` (`#5293`, `#11047`). -/
+@[expose] def authGMWOfHCom2RuntimeSource (n : ℕ) [NeZero n] {Q R : Type}
+    (control : WordPort Q R) :
     Computational.ConcreteProfile n (AuthGMWInput n) AuthGMWOutput
-      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n)
-      (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n) Computational.RuntimeBudget :=
-  Computational.ConcreteProfile.ofRuntime (authGMWPartyPort n)
-    (authGMWOfHCom2RealNetPort n) (authGMWOfHCom2DummySource n) fun _ => 0
+      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n) Q R Computational.RuntimeBudget :=
+  Computational.ConcreteProfile.ofRuntime (authGMWPartyPort n) control
+    (authGMWOfHCom2Source n control) fun _ => 0
 
 /-- Concrete `RuntimeBudget` uncapped target profile over `control`. -/
 @[expose] def authGMWOfHCom2RuntimeTarget (n : ℕ) [NeZero n] {Q R : Type}
@@ -203,11 +214,13 @@ the synchronous-barrier / implicit-broadcast stand-ins of `authGMWHybridWord` an
   Computational.ConcreteProfile.ofRuntime (authGMWPartyPort n) control
     (authGMWOfHCom2Target n Q R) fun _ => 0
 
-/-- Eligibility of `dummyAdversary` in `authGMWOfHCom2DummySource n`. -/
-theorem authGMWOfHCom2DummySource_eligible (n : ℕ) [NeZero n] :
-    (authGMWOfHCom2DummySource n).Eligible (authGMWOfHCom2RealNetPort n)
+/-- Eligibility of `dummyAdversary` in `authGMWOfHCom2Source n (authGMWOfHCom2RealNetPort n)`. -/
+theorem authGMWOfHCom2Source_eligible_dummy (n : ℕ) [NeZero n] :
+    (authGMWOfHCom2Source n (authGMWOfHCom2RealNetPort n)).Eligible
+      (authGMWOfHCom2RealNetPort n)
       (dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n)) :=
-  ⟨Adversary.isPPT_dummyAdversary n (authGMWOfHCom2RealNetPort n), rfl⟩
+  ⟨Adversary.isPPT_dummyAdversary n (authGMWOfHCom2RealNetPort n),
+    steadyAdversaryAdmissible_dummy n (authGMWOfHCom2RealNetPort n)⟩
 
 /-! ### Strict-PPT certification of `authGMWWordProtocolOfHCom2` and `authGMWWordSimOfHCom2` -/
 
@@ -256,6 +269,17 @@ theorem authGMWWordSimOfHCom2_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
   Adversary.IsPPT.singleSlotSim (authGMWPartyPort n) (authGMWNetPort n)
     (authGMWSubPartyPort n) (multiHComCompNetPort n) (multiHComBackPort n)
     (fun _ => hcomMulBackPort) (multiHComSimWord_isPPT n (computable_authGMWMultiCap n hcap))
+
+/-- Every `SteadyAdversaryAdmissible` adversary `A` over `authGMWOfHCom2RealNetPort n` compiles
+via `authGMWWordSimOfHCom2 n cap` to a uniform strict-PPT simulator against
+`authGMWRealNetPort n`. -/
+theorem isPPT_compSim_authGMWWordSimOfHCom2 (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {Q R : Type} {control : WordPort Q R}
+    {A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n) Q R}
+    (hA : SteadyAdversaryAdmissible (authGMWOfHCom2RealNetPort n) control A) :
+    (compSim (authGMWWordSimOfHCom2 n cap) A).IsPPT (authGMWRealNetPort n) control :=
+  hA.isPPT_compSim (authGMWWordSimOfHCom2_isPPT n hcap)
 
 /-- `authGMWWordSimOfHCom2 n cap` is `SteadyAdversaryAdmissible` against `authGMWRealNetPort n`
 under control port `authGMWOfHCom2RealNetPort n` whenever `cap` is computable in polynomial time
@@ -309,14 +333,15 @@ theorem advantage_authGMWWordProtocolOfHCom2_compSim_le (n : ℕ) (cap : ℕ →
   rw [advantage_compSim_dummy] at h1
   exact h1
 
-/-- Concrete `RuntimeBudget`-indexed `Computational.ConcreteWitness` for `dummyAdversary` over
-`authGMWOfHCom2RealNetPort n`, targeting `authGMWWordProtocol n cap` over
-`(fHCom2Word, fHComMulWord)` with dummy-adversary-only source `authGMWOfHCom2DummyRuntimeSource`,
-uncapped target `authGMWOfHCom2RuntimeTarget`, and inherited synchronous-barrier /
-implicit-broadcast stand-ins (`#1212`, `#5293`, `#10521`). -/
+/-- Concrete `RuntimeBudget`-indexed `Computational.ConcreteWitness` pairing `dummyAdversary`
+directly with `authGMWWordSimOfHCom2 n cap` over `authGMWOfHCom2RealNetPort n`, targeting
+`authGMWWordProtocol n cap` over `(fHCom2Word, fHComMulWord)` with uncapped target
+`authGMWOfHCom2RuntimeTarget` and inherited synchronous-barrier / implicit-broadcast stand-ins
+(`#1212`, `#5293`, `#10521`). No `SteadyAdversaryAdmissible` premise is required. -/
 theorem authGMWWordOfHCom2DummyConcreteWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
-    Computational.ConcreteWitness (authGMWOfHCom2DummyRuntimeSource n)
+    Computational.ConcreteWitness
+      (authGMWOfHCom2RuntimeSource n (authGMWOfHCom2RealNetPort n))
       (authGMWOfHCom2RuntimeTarget n (authGMWOfHCom2RealNetPort n))
       (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap)
       (dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
@@ -329,24 +354,38 @@ theorem authGMWWordOfHCom2DummyConcreteWitness (n : ℕ) [NeZero n] {cap : ℕ �
       (dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n)) C Z κ z
     rwa [advantage_compSim_dummy] at h
 
+/-- Concrete `RuntimeBudget`-indexed `Computational.ConcreteWitness` pairing any
+`authGMWOfHCom2Source`-eligible (`SteadyAdversaryAdmissible`) adversary `A` over control port
+`control` with `compSim (authGMWWordSimOfHCom2 n cap) A`, targeting `authGMWWordProtocol n cap`
+with uncapped target `authGMWOfHCom2RuntimeTarget` and inherited synchronous-barrier /
+implicit-broadcast stand-ins (`#1212`, `#5293`, `#10521`). -/
+theorem authGMWWordOfHCom2_concreteWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {Q R : Type} (control : WordPort Q R)
+    {A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n) Q R}
+    (hA : (authGMWOfHCom2Source n control).Eligible control A) :
+    Computational.ConcreteWitness (authGMWOfHCom2RuntimeSource n control)
+      (authGMWOfHCom2RuntimeTarget n control)
+      (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap)
+      A (compSim (authGMWWordSimOfHCom2 n cap) A) (fun _ b => b)
+      (fun κ _ => ((n * authGMWMultiCap n cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) where
+  eligible := ⟨isPPT_compSim_authGMWWordSimOfHCom2 n hcap hA.2, trivial⟩
+  carry _ _ _ _ _ h := h
+  bound κ _ C Z draw _ := Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z _ =>
+    advantage_authGMWWordProtocolOfHCom2_compSim_le n cap A C Z κ z
+
 /-- Concrete `RuntimeBudget`-indexed `Computational.ConcreteEmulates` step for
 `authGMWWordProtocolOfHCom2 n cap` realizing `authGMWWordProtocol n cap` over
-`(fHCom2Word, fHComMulWord)` with dummy-adversary-only source `authGMWOfHCom2DummyRuntimeSource`,
-uncapped target `authGMWOfHCom2RuntimeTarget`, and inherited synchronous-barrier /
-implicit-broadcast stand-ins (`#1212`, `#5293`, `#10521`). -/
-theorem authGMWWordOfHCom2_concreteEmulates_dummy (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encNat) :
-    Computational.ConcreteEmulates (authGMWOfHCom2DummyRuntimeSource n)
-      (authGMWOfHCom2RuntimeTarget n (authGMWOfHCom2RealNetPort n))
+`(fHCom2Word, fHComMulWord)` with `SteadyAdversaryAdmissible` source
+`authGMWOfHCom2RuntimeSource`, uncapped target `authGMWOfHCom2RuntimeTarget`, and inherited
+synchronous-barrier / implicit-broadcast stand-ins (`#1212`, `#5293`, `#10521`). -/
+theorem authGMWWordOfHCom2_concreteEmulates (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {Q R : Type} (control : WordPort Q R) :
+    Computational.ConcreteEmulates (authGMWOfHCom2RuntimeSource n control)
+      (authGMWOfHCom2RuntimeTarget n control)
       (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap) (fun _ b => b)
       (fun κ _ => ((n * authGMWMultiCap n cap κ : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) :=
-  fun _ hA => by
-    dsimp only [authGMWOfHCom2DummyRuntimeSource, authGMWOfHCom2DummySource,
-      Computational.ConcreteProfile.ofRuntime] at hA
-    rcases hA with ⟨_, hEq⟩
-    change _ = dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n) at hEq
-    subst hEq
-    exact ⟨authGMWWordSimOfHCom2 n cap, authGMWWordOfHCom2DummyConcreteWitness n hcap⟩
+  fun _ hA => ⟨_, authGMWWordOfHCom2_concreteWitness n hcap control hA⟩
 
 /-- The statistical error `n * authGMWMultiCap n cap κ * 2⁻¹ ^ (κ + 1)` of
 `advantage_authGMWWordProtocolOfHCom2_compSim_le` is negligible whenever `cap` is polynomially
@@ -361,12 +400,12 @@ theorem negligible_authGMWOfHCom2_err (n : ℕ) {cap : ℕ → ℕ}
   simpa only [pow_succ, inv_pow, ← mul_assoc] using
     (Cslib.PolynomiallyBounded.negligible_mul_inv_two_pow hmul).mul_const (2 : ℝ≥0)⁻¹
 
-/-- Intermediate `#1212` dummy-adversary `Computational.Witness` targeting
-`authGMWWordProtocol n cap`. -/
+/-- Intermediate `#1212` direct dummy-adversary `Computational.Witness` targeting
+`authGMWWordProtocol n cap` (no `SteadyAdversaryAdmissible` premise required). -/
 theorem authGMWWordOfHCom2DummyWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap) :
     Computational.Witness (authGMWPartyPort n) (authGMWOfHCom2RealNetPort n)
-      (authGMWOfHCom2DummySource n)
+      (authGMWOfHCom2Source n (authGMWOfHCom2RealNetPort n))
       (authGMWOfHCom2Target n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
       (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap)
       (dummyAdversary n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
@@ -374,45 +413,57 @@ theorem authGMWWordOfHCom2DummyWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
   (authGMWWordOfHCom2DummyConcreteWitness n hcap).toWitness_runtime (.const 0) fun _ _ =>
     negligible_authGMWOfHCom2_err n hpb
 
-/-- Intermediate `#1212` dummy-adversary `Computational.EmulatesOn` theorem for
-`authGMWWordProtocolOfHCom2 n cap` realizing `authGMWWordProtocol n cap` over
-`(fHCom2Word, fHComMulWord)` with dummy-adversary-only source `authGMWOfHCom2DummySource n`,
-uncapped target `authGMWOfHCom2Target n`, and inherited synchronous-barrier /
-implicit-broadcast stand-ins (unresolved scope tracked under `#1212`, `#5293`, and
-`#10521`). -/
-theorem authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_dummy (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap) :
-    Computational.EmulatesOn (authGMWPartyPort n) (authGMWOfHCom2RealNetPort n)
-      (authGMWOfHCom2DummySource n)
-      (authGMWOfHCom2Target n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
-      (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap) :=
-  fun _ hA => by
-    dsimp only [authGMWOfHCom2DummySource] at hA
-    rcases hA with ⟨_, rfl⟩
-    exact ⟨authGMWWordSimOfHCom2 n cap, authGMWWordOfHCom2DummyWitness n hcap hpb⟩
+/-- Intermediate `#1212` uniform strict-PPT `Computational.Witness` pairing any
+`authGMWOfHCom2Source`-eligible adversary `A` over control port `control` with
+`compSim (authGMWWordSimOfHCom2 n cap) A`, targeting `authGMWWordProtocol n cap`. -/
+theorem authGMWWordOfHCom2Witness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap)
+    {Q R : Type} (control : WordPort Q R)
+    {A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWOfHCom2CompNetQ n) (AuthGMWOfHCom2CompNetR n) Q R}
+    (hA : (authGMWOfHCom2Source n control).Eligible control A) :
+    Computational.Witness (authGMWPartyPort n) control
+      (authGMWOfHCom2Source n control) (authGMWOfHCom2Target n Q R)
+      (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap)
+      A (compSim (authGMWWordSimOfHCom2 n cap) A) :=
+  (authGMWWordOfHCom2_concreteWitness n hcap control hA).toWitness_runtime (.const 0) fun _ _ =>
+    negligible_authGMWOfHCom2_err n hpb
 
-/-- Intermediate `#1212` dummy-adversary `Computational.EmulatesOn` theorem for
+/-- Intermediate `#1212` `Computational.EmulatesOn` theorem for
+`authGMWWordProtocolOfHCom2 n cap` realizing `authGMWWordProtocol n cap` over
+`(fHCom2Word, fHComMulWord)` with `SteadyAdversaryAdmissible` source
+`authGMWOfHCom2Source n control`, uncapped target `authGMWOfHCom2Target n Q R`, and inherited
+synchronous-barrier / implicit-broadcast stand-ins (unresolved scope tracked under `#1212`,
+`#5293`, and `#10521`). -/
+theorem authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_admissible (n : ℕ) [NeZero n]
+    {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap)
+    {Q R : Type} (control : WordPort Q R) :
+    Computational.EmulatesOn (authGMWPartyPort n) control
+      (authGMWOfHCom2Source n control) (authGMWOfHCom2Target n Q R)
+      (authGMWWordProtocolOfHCom2 n cap) (authGMWWordProtocol n cap) :=
+  fun _ hA => ⟨_, authGMWWordOfHCom2Witness n hcap hpb control hA⟩
+
+/-- Intermediate `#1212` `Computational.EmulatesOn` theorem for
 `authGMWWordProtocolOfHCom2 n cap` realizing `authGMWProtocol n cap` over
-`(fHCom2Word, fHComMulWord)` with dummy-adversary-only source `authGMWOfHCom2DummySource n`,
-uncapped target `authGMWOfHCom2Target n`, and inherited synchronous-barrier /
-implicit-broadcast stand-ins (unresolved scope tracked under `#1212`, `#5293`, and
-`#10521`). -/
-theorem authGMWWordOfHCom2_emulatesOn_authGMWProtocol_dummy (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap) :
-    Computational.EmulatesOn (authGMWPartyPort n) (authGMWOfHCom2RealNetPort n)
-      (authGMWOfHCom2DummySource n)
-      (authGMWOfHCom2Target n (AuthGMWOfHCom2RealQ n) (AuthGMWOfHCom2RealR n))
+`(fHCom2Word, fHComMulWord)` with `SteadyAdversaryAdmissible` source
+`authGMWOfHCom2Source n control`, uncapped target `authGMWOfHCom2Target n Q R`, and inherited
+synchronous-barrier / implicit-broadcast stand-ins (unresolved scope tracked under `#1212`,
+`#5293`, and `#10521`). -/
+theorem authGMWWordOfHCom2_emulatesOn_authGMWProtocol_admissible (n : ℕ) [NeZero n]
+    {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encNat) (hpb : PolynomiallyBounded cap)
+    {Q R : Type} (control : WordPort Q R) :
+    Computational.EmulatesOn (authGMWPartyPort n) control
+      (authGMWOfHCom2Source n control) (authGMWOfHCom2Target n Q R)
       (authGMWWordProtocolOfHCom2 n cap) (authGMWProtocol n cap) :=
-  fun _ hA => by
-    dsimp only [authGMWOfHCom2DummySource] at hA
-    rcases hA with ⟨_, rfl⟩
-    have w := authGMWWordOfHCom2DummyWitness n hcap hpb
-    exact ⟨authGMWWordSimOfHCom2 n cap, {
+  fun A hA =>
+    let w := authGMWWordOfHCom2Witness n hcap hpb control hA
+    ⟨compSim (authGMWWordSimOfHCom2 n cap) A, {
       eligible := w.eligible
       carry := w.carry
       close := fun C Z hZ => (w.close C Z hZ).trans
         (Computational.Close.of_eval_eq fun κ z =>
-          eval_exec_authGMWWordProtocol_eq n cap (authGMWWordSimOfHCom2 n cap) C Z κ z) }⟩
+          eval_exec_authGMWWordProtocol_eq n cap (compSim (authGMWWordSimOfHCom2 n cap) A) C Z κ z)
+    }⟩
 
 /-! ### Checked non-vacuity and boundary witnesses -/
 
@@ -457,6 +508,7 @@ private example :
 concrete `(Z, draw)` pair without assuming `hZ`. -/
 private example :
     let cap : ℕ → ℕ := fun κ => κ + 2
+    let port1 := authGMWOfHCom2RealNetPort 1
     let Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput
         (AuthGMWOfHCom2RealQ 3) (AuthGMWOfHCom2RealR 3) := fun _ z => pure (z.headD false)
     let draw : Computational.Sampler := fun κ => pure (encUnary κ)
@@ -464,15 +516,21 @@ private example :
         (authGMWPartyPort 3) (authGMWOfHCom2CompNetPort 3)) ∧
       ((authGMWWordProtocolOfHCom2 1 fun _ => 0).IsPPT
         (authGMWPartyPort 1) (authGMWOfHCom2CompNetPort 1)) ∧
-      Adversary.IsPPT (authGMWWordSimOfHCom2 1 fun _ => 0)
-        (authGMWRealNetPort 1) (authGMWOfHCom2RealNetPort 1) ∧
-      Computational.EmulatesOn (authGMWPartyPort 1) (authGMWOfHCom2RealNetPort 1)
-        (authGMWOfHCom2DummySource 1)
+      Adversary.IsPPT (authGMWWordSimOfHCom2 1 fun _ => 0) (authGMWRealNetPort 1) port1 ∧
+      (authGMWOfHCom2Source 1 port1).Eligible port1 (dummyAdversary 1 _ _) ∧
+      Computational.ConcreteEmulates (authGMWOfHCom2RuntimeSource 1 port1)
+        (authGMWOfHCom2RuntimeTarget 1 port1)
+        (authGMWWordProtocolOfHCom2 1 fun _ => 0) (authGMWWordProtocol 1 fun _ => 0)
+        (fun _ b => b)
+        (fun κ _ => ((1 * authGMWMultiCap 1 (fun _ => 0) κ : ℕ) : ℝ≥0) *
+          (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+      Computational.EmulatesOn (authGMWPartyPort 1) port1
+        (authGMWOfHCom2Source 1 port1)
         (authGMWOfHCom2Target 1 (AuthGMWOfHCom2RealQ 1) (AuthGMWOfHCom2RealR 1))
         (authGMWWordProtocolOfHCom2 1 fun _ => 0)
         (authGMWWordProtocol 1 fun _ => 0) ∧
-      Computational.EmulatesOn (authGMWPartyPort 1) (authGMWOfHCom2RealNetPort 1)
-        (authGMWOfHCom2DummySource 1)
+      Computational.EmulatesOn (authGMWPartyPort 1) port1
+        (authGMWOfHCom2Source 1 port1)
         (authGMWOfHCom2Target 1 (AuthGMWOfHCom2RealQ 1) (AuthGMWOfHCom2RealR 1))
         (authGMWWordProtocolOfHCom2 1 fun _ => 0) (authGMWProtocol 1 fun _ => 0) ∧
       Negligible (fun κ => Game.advantage
@@ -481,6 +539,7 @@ private example :
         (Computational.sampled (fun κ z => exec (authGMWWordProtocol 3 cap)
           (authGMWWordSimOfHCom2 3 cap) ∅ Z κ z) draw κ)) := by
   let cap : ℕ → ℕ := fun κ => κ + 2
+  let port1 := authGMWOfHCom2RealNetPort 1
   let Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput
       (AuthGMWOfHCom2RealQ 3) (AuthGMWOfHCom2RealR 3) := fun _ z => pure (z.headD false)
   let draw : Computational.Sampler := fun κ => pure (encUnary κ)
@@ -495,9 +554,83 @@ private example :
   exact ⟨authGMWWordProtocolOfHCom2_isPPT 3 hcap,
     authGMWWordProtocolOfHCom2_isPPT 1 (.const 0),
     authGMWWordSimOfHCom2_isPPT 1 (.const 0),
-    authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_dummy 1 (.const 0) (.const 0),
-    authGMWWordOfHCom2_emulatesOn_authGMWProtocol_dummy 1 (.const 0) (.const 0),
+    authGMWOfHCom2Source_eligible_dummy 1,
+    authGMWWordOfHCom2_concreteEmulates 1 (.const 0) port1,
+    authGMWWordOfHCom2_emulatesOn_authGMWWordProtocol_admissible 1 (.const 0) (.const 0) port1,
+    authGMWWordOfHCom2_emulatesOn_authGMWProtocol_admissible 1 (.const 0) (.const 0) port1,
     (authGMWWordOfHCom2DummyWitness 3 hcap hpb).close ∅ Z ⟨hZ, trivial⟩ draw hdraw⟩
+
+private def boolStatePassThroughAdv (n : ℕ) (Q R : Type) : Adversary n Q R Q R :=
+  fun _ _ =>
+    { State := Bool
+      init := pure false
+      handle := fun q _ => (fun r => (r, false)) <$> ProbOracleComp.query q }
+
+private theorem boolStatePassThroughAdv_steadyAdmissible (n : ℕ) {Q R : Type}
+    (port : WordPort Q R) :
+    SteadyAdversaryAdmissible port port (boolStatePassThroughAdv n Q R) := by
+  refine .of_decoder Decoder.bool (.const false) ?_ 1 1 ?_ ?_
+  · refine ((port.isOraclePPTOn_netCall (input := encProd (encProd (encPPTParam n) encBool)
+        port.query) (q := fun x : (PPTParam n × Bool) × Q => x.2)
+        (limit := fun x => x.1.1.replyBound) (by realize_ppt) (by realize_ppt)).map
+        (f := fun r => (r, false)) (by realize_ppt)).congr fun _ _ _ _ => by
+      simp only [StateT.run, queryNet, ProbOracleComp.lowerWith_map]
+      rfl
+  · intro _ _ _ s y _
+    cases y.2 <;> cases s <;> exact Nat.le_add_right _ _
+  · intro _ _ q _
+    dsimp only [StateT.run, ProbOracleComp.query]
+    refine ((OracleComp.isCostBounded_map_iff _ _ _).mpr (.query (Sum.inr q))).mono ?_
+    change (port.query q).length + 1 ≤ 1 * (_ + (port.query q).length + 1) ^ 1
+    rw [one_mul, pow_one]
+    omega
+
+/- Positive witness for non-singleton source eligibility: `boolStatePassThroughAdv`
+(`State := Bool`) is intensionally distinct from `dummyAdversary` (`State := PUnit`), yet is
+eligible in `authGMWOfHCom2Source` and `authGMWOfHCom2RuntimeSource` and compiles via
+`authGMWWordOfHCom2_emulatesOn_authGMWProtocol_admissible`. -/
+private example :
+    let port := authGMWOfHCom2RealNetPort 3
+    let A := boolStatePassThroughAdv 3 (AuthGMWOfHCom2RealQ 3) (AuthGMWOfHCom2RealR 3)
+    A ≠ dummyAdversary 3 (AuthGMWOfHCom2RealQ 3) (AuthGMWOfHCom2RealR 3) ∧
+      (authGMWOfHCom2Source 3 port).Eligible port A ∧
+      (authGMWOfHCom2RuntimeSource 3 port).adversary A ∧
+      ∃ S, Computational.Witness (authGMWPartyPort 3) port (authGMWOfHCom2Source 3 port)
+        (authGMWOfHCom2Target 3 (AuthGMWOfHCom2RealQ 3) (AuthGMWOfHCom2RealR 3))
+        (authGMWWordProtocolOfHCom2 3 fun _ => 2) (authGMWProtocol 3 fun _ => 2) A S := by
+  intro port A
+  have hSteady : SteadyAdversaryAdmissible port port A :=
+    boolStatePassThroughAdv_steadyAdmissible 3 port
+  obtain ⟨c, _⟩ := hSteady.steady
+  have hElig : (authGMWOfHCom2Source 3 port).Eligible port A := ⟨⟨c⟩, hSteady⟩
+  refine ⟨fun hEq => ?_, hElig, hElig,
+    authGMWWordOfHCom2_emulatesOn_authGMWProtocol_admissible 3 (.const 2) (.const 2) port A hElig⟩
+  have hCard : Fintype.card Bool = Fintype.card PUnit :=
+    Fintype.card_congr (Equiv.cast (congrArg Machine.State (congrFun (congrFun hEq 0) ∅)))
+  norm_num at hCard
+
+/- Positive and negative boundary witness for `C.Nonempty`-gated slot-`0` `abort` at `n = 3`:
+at `C = ∅`, `MultiHComNetQ.abort 0` and `MultiHComBackdoor.abort 0` are no-ops (honest party `1`
+observes `none`, not `some .aborted`), whereas at `C = {2}` both mark sender `0` aborted. -/
+private example :
+    let C0 : Finset (Fin 3) := ∅
+    let C2 : Finset (Fin 3) := {2}
+    let st0 : MultiHComHybridWordState 3 := {}
+    let stEmpty := st0.setAbortAll C0 0
+    let stCor := st0.setAbortAll C2 0
+    let fEmpty :=
+      ((MultiHComWordState.init 2 (decide C0.Nonempty)).stepBackdoor (.abort (0 : Fin 3))).2
+    let fCor :=
+      ((MultiHComWordState.init 2 (decide C2.Nonempty)).stepBackdoor (.abort (0 : Fin 3))).2
+    MultiHComProtocolWord.netHandleWord 0 2 C0 (.abort 0) st0 = pure (.ack, st0) ∧
+      stEmpty = st0 ∧
+      ((stEmpty.party 1).stepInput 2 1 (.queryCommit 0 0)).1 = none ∧
+      (fEmpty.stepInput (1 : Fin 3) (.queryCommit 0 0)).1 = none ∧
+      ((stCor.party 1).stepInput 2 1 (.queryCommit 0 0)).1 = some .aborted ∧
+      (fCor.stepInput (1 : Fin 3) (.queryCommit 0 0)).1 = some .aborted := by
+  simp [MultiHComProtocolWord.netHandleWord, MultiHComHybridWordState.setAbortAll,
+    MultiHComPartyWordState.stepInput, MultiHComWordState.init,
+    MultiHComWordState.stepBackdoor, MultiHComWordState.stepInput]
 
 /- Off-index reply boundary on the `n = 3` (`pairCount 3 = 3`) `authGMWWordSimOfHCom2` adapter: a
 matching tail reply at `e₀.succ` preserves its encoded word (distinct from the fallback), whereas a

@@ -462,7 +462,7 @@ theorem AuthGMWRunsUnit.foldlM_range {cap : ℕ → ℕ} {κ : ℕ} {C : Finset 
 
 private theorem authGMWInit_eval_eq (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 3)) :
     let sub0 : AuthGMWSubState 3 cap κ C :=
-      Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+      Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C.Nonempty))
         (fun e => HComMulState.init (authGMWPairCap cap κ)
           (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C))
     (AuthGMWR3 cap κ C).init.eval = PMF.pure (authGMWMkSt {} sub0) := by
@@ -488,7 +488,7 @@ theorem eval_exec_of_authGMWRunsProb (cap : ℕ → ℕ) (κ : ℕ) (C : Finset 
     (env : Environment 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWRealQ 3) (AuthGMWRealR 3))
     (z : List Bool) (p : ℝ≥0∞)
     (h : AuthGMWRunsProb cap κ C {}
-      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C.Nonempty))
         (fun e => HComMulState.init (authGMWPairCap cap κ)
           (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C)))
       (env κ z) p) :
@@ -718,7 +718,7 @@ structure AuthGMWSubWF (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 3))
 /-- Initial subroutine state satisfies `AuthGMWSubWF`. -/
 theorem authGMWSubWF_init (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 3)) :
     AuthGMWSubWF cap κ C
-      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C.Nonempty))
         (fun e => HComMulState.init (authGMWPairCap cap κ)
           (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C))) :=
   ⟨fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ => rfl⟩

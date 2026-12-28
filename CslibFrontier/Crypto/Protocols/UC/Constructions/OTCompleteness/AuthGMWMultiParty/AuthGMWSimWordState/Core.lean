@@ -129,7 +129,7 @@ abbrev PairMapWord (n : ℕ) : Type := Fin (pairCount n) → HComMulWordState
 
 /-- Initial word state for `(n, κ, c, C)`, mirroring `AuthGMWSim.initState`. -/
 @[expose] def init (n κ c : ℕ) (C : Finset (Fin n)) : AuthGMWSimWordState n :=
-  { mh := MultiHComWordState.init (mpGMWMultiStride n κ * c)
+  { mh := MultiHComWordState.init (mpGMWMultiStride n κ * c) (decide C.Nonempty)
     hm := fun e => HComMulWordState.init (1 + mpGMWPairStride κ * c) (edgeCorrupt C e) }
 
 /-! ### Shadow `MultiHComWordState` and `HComMulWordState` helpers -/

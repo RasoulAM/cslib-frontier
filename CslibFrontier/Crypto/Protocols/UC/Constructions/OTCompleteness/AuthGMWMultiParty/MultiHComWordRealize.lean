@@ -22,7 +22,7 @@ import CslibFrontier.Crypto.Negligible.Dyadic
 
 Intermediate `#1212` step module (falls short of unrestricted `Computational.Realizes` and of an
 explicit-`fbc`, point-to-point-channel realization: `multiHComHybridWord` retains implicit
-non-equivocating authenticated broadcast via `MultiHComHybridWordState.pub` and unconditional
+non-equivocating authenticated broadcast via `MultiHComHybridWordState.pub` and `C.Nonempty`-gated
 synchronous abort via `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`,
 `multiHComSource` restricts general adversaries to `SteadyAdversaryAdmissible`, and
 `multiHComTarget` is uncapped without `ExecCap`; `#1212`, `#5293`, and `#10521` remain open).
@@ -59,11 +59,12 @@ functionalities. No equivalence to interactive Turing machine UC [Canetti2020] i
   than composing explicit `fbc` from
   `CslibFrontier/Crypto/Protocols/UC/Functionality/Broadcast.lean`; strictly stronger than pairwise
   `fHCom2Word` plus point-to-point channels for `n ≥ 3`), and
-  (2) *unconditional synchronous abort* via `MultiHComNetQ.abort` /
+  (2) *`C.Nonempty`-gated synchronous abort* via `MultiHComNetQ.abort` /
   `MultiHComHybridWordState.setAbortAll` (marking `sender` aborted for every honest party `i ∉ C`
-  simultaneously, even when `C = ∅`, matching `fMultiHCom`'s unconditional `abort`;
-  already-delivered outputs persist). Aside from `setAbortAll` (which prepends `sender` to `aborted`
-  for every `i ∉ C`), each party's local state in `MultiHComHybridWordState.party` is read and
+  simultaneously when `C.Nonempty` and acting as a no-op when `C = ∅`, matching `fMultiHCom`'s
+  `canAbort`-gated `abort`; already-delivered outputs persist). Aside from `setAbortAll` (which
+  prepends `sender` to `aborted` for every `i ∉ C` when `C.Nonempty`), each party's local state in
+  `MultiHComHybridWordState.party` is read and
   updated only by that party's own honest activations (`i ∉ C`), and
   `MultiHComPubWordState.allAckMask` / `MultiHComPubWordState.canDeliverCommit` read only `pub`
   without branching on `C`, while `ackMask`, `sampleChallenge`, `respondCheck`, and `verifyCheck`
@@ -230,7 +231,7 @@ theorem multiHComSource_eligible_dummy (n : ℕ) [NeZero n] :
 /-! ### Concrete statistical simulation and `RuntimeBudget`-indexed emulation steps -/
 
 /-- Intermediate `#1212` step (retaining `multiHComHybridWord`'s implicit non-equivocating
-authenticated broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+authenticated broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`):
 statistical closeness within `multiHComErr n cap C κ` between `multiHComWordProtocol n cap` (with
 `dummyAdversary`) and `(fMultiHComWord n cap).toProtocol` (with `multiHComSimWord n cap`) for every
@@ -250,7 +251,7 @@ theorem closeTo_exec_multiHComWord_dummy {n : ℕ} (cap : ℕ → ℕ) (C : Fins
   exact closeTo_exec_multiHCom_dummy cap C Z κ z
 
 /-- Intermediate `#1212` step (retaining `multiHComHybridWord`'s implicit non-equivocating
-authenticated broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+authenticated broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`): exact
 zero-error `PMF` execution equality between `multiHComWordProtocol n cap` (with `dummyAdversary`)
 and `(fMultiHComWord n cap).toProtocol` (with `multiHComSimWord n cap`) whenever
@@ -281,7 +282,7 @@ private theorem advantage_multiHComWord_dummy_le {n : ℕ} (cap : ℕ → ℕ) (
   exact advantage_multiHCom_dummy_le cap C Z κ z
 
 /-- Intermediate `#1212` step (retaining `multiHComHybridWord`'s implicit non-equivocating
-authenticated broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+authenticated broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`):
 concrete pointwise distinguishing advantage bound `≤ multiHComErr n cap C κ` between
 `multiHComWordProtocol n cap` with any adversary `A` and `(fMultiHComWord n cap).toProtocol` with
@@ -301,7 +302,7 @@ theorem advantage_multiHComWord_compSim_le {n : ℕ} (cap : ℕ → ℕ) {Q R : 
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes` and of an
 explicit-`fbc` realization: `multiHComHybridWord` retains implicit non-equivocating authenticated
-broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`;
 restricts general adversaries to `SteadyAdversaryAdmissible`, `#5293`, and leaves
 `multiHComTarget` uncapped without `ExecCap`, `#10521`; pull-based word-port model, not ITM UC
@@ -330,7 +331,7 @@ theorem multiHCom_concreteWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes` and of an
 explicit-`fbc` realization: `multiHComHybridWord` retains implicit non-equivocating authenticated
-broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`;
 restricts general adversaries to `SteadyAdversaryAdmissible`, `#5293`, and leaves
 `multiHComTarget` uncapped without `ExecCap`, `#10521`; pull-based word-port model, not ITM UC
@@ -362,7 +363,7 @@ theorem negligible_multiHCom_global_err (n : ℕ) {cap : ℕ → ℕ}
 
 /-- Intermediate step of `#1212` (falls short of an explicit-`fbc` realization and of a capped
 target: `multiHComHybridWord` retains implicit non-equivocating authenticated broadcast
-`MultiHComHybridWordState.pub` and unconditional synchronous abort
+`MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`;
 `multiHComTarget` is uncapped without `ExecCap`, `#10521`; pull-based word-port model, not ITM UC
 [Canetti2020]; `#1212` remains open): designated uniform strict-PPT `Computational.Witness` pairing
@@ -386,7 +387,7 @@ theorem multiHComDummyWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes` and of an
 explicit-`fbc` realization: `multiHComHybridWord` retains implicit non-equivocating authenticated
-broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`;
 restricts general adversaries to `SteadyAdversaryAdmissible`, `#5293`, and leaves
 `multiHComTarget` uncapped without `ExecCap`, `#10521`; pull-based word-port model, not ITM UC
@@ -410,7 +411,7 @@ theorem multiHComWitness (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes` and of an
 explicit-`fbc` realization: `multiHComHybridWord` retains implicit non-equivocating authenticated
-broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort
+broadcast `MultiHComHybridWordState.pub` and `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` over pairwise `fHCom2Word (multiHComPairCap n cap)`;
 restricts general adversaries to `SteadyAdversaryAdmissible`, `#5293`, and leaves
 `multiHComTarget` uncapped without `ExecCap`, `#10521`; pull-based word-port model, not ITM UC

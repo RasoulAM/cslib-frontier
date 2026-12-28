@@ -61,9 +61,9 @@ intermediate steps toward #1212 (which remains open), and prove neither
 
 * **Implicit broadcast and synchronous abort (inherited from `multiHComHybridWord`).** The outer
   hybrid stores an implicit non-equivocating authenticated broadcast transcript in
-  `MultiHComHybridWordState.pub` (not an explicit `fbc` hybrid) and applies an unconditional
-  synchronous abort `MultiHComHybridWordState.setAbortAll` on `MultiHComNetQ.abort` (even when
-  `C = ∅`, matching `fMultiHComWord`'s unconditional `MultiHComBackdoor.abort`). Witness and
+  `MultiHComHybridWordState.pub` (not an explicit `fbc` hybrid) and applies a `C.Nonempty`-gated
+  synchronous abort `MultiHComHybridWordState.setAbortAll` on `MultiHComNetQ.abort` (no-op when
+  `C = ∅`, matching `fMultiHComWord`'s `canAbort`-gated `MultiHComBackdoor.abort`). Witness and
   emulation theorem names carry the `_of_implicitBroadcast` suffix to reflect this boundary.
 * **Hybrid functionality and inline channels.** The only remaining ideal subroutine is local
   (non-global) `fot Bool` in dynamic-SID sessions nested beneath each unordered pair
@@ -218,7 +218,7 @@ embedded onto each unordered pair `(pair0 e, pair1 e)` of distinct parties in `F
 /-- Computable `n`-party word-state globally consistent XOR-homomorphic commitment protocol over
 pairwise bidirectional ideal 1-out-of-2 bit OT (`fot Bool`), plugging `multiHComPairSubsOfBitOT`
 into `multiHComHybridWord n cap`. Inherits `multiHComHybridWord`'s implicit non-equivocating
-authenticated broadcast (`MultiHComHybridWordState.pub`) and unconditional synchronous abort
+authenticated broadcast (`MultiHComHybridWordState.pub`) and `C.Nonempty`-gated synchronous abort
 (`MultiHComHybridWordState.setAbortAll`), plus inline authenticated channels inside
 `hComBitOTWordProtocol` and `stringOTWordProtocol`. -/
 @[expose] def multiHComWordProtocolOfBitOT (n : ℕ) (cap : ℕ → ℕ) :
@@ -430,7 +430,7 @@ theorem advantage_multiHComWordOfBitOT_pairs_le {n : ℕ} (cap : ℕ → ℕ)
   simp only [ε, Nat.cast_mul, mul_assoc]
 
 /-- Intermediate `#1212` step (retaining `multiHComHybridWord`'s implicit non-equivocating
-authenticated broadcast `MultiHComHybridWordState.pub`, unconditional synchronous abort
+authenticated broadcast `MultiHComHybridWordState.pub`, `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, and inline authenticated channels inside the pairwise
 bit-OT commitment sessions): sharp pointwise distinguishing advantage bound between
 `multiHComWordProtocolOfBitOT n cap` (with `dummyAdversary`) and `(fMultiHComWord n cap).toProtocol`
@@ -510,7 +510,7 @@ theorem negligible_multiHComWordOfBitOTErr (n : ℕ) {cap : ℕ → ℕ}
 /-! ### 4. Concrete and asymptotic uniform strict-PPT UC emulation -/
 
 /-- Intermediate step toward `#1212` (retains implicit authenticated broadcast
-`MultiHComHybridWordState.pub`, unconditional synchronous abort
+`MultiHComHybridWordState.pub`, `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, and inline authenticated channels over pairwise
 bidirectional `fot Bool`; uncapped `multiHComTarget`, `#10521`; pull-based word-port model, not ITM
 UC [Canetti2020], neither `Computational.Realizes` nor `Computational.BoundedEmulation`):
@@ -533,7 +533,7 @@ theorem multiHComWordOfBitOT_dummyConcreteWitness_of_implicitBroadcast (n : ℕ)
       (pointwiseErr_le_global n cap C κ)
 
 /-- Intermediate step toward `#1212` (retains implicit authenticated broadcast
-`MultiHComHybridWordState.pub`, unconditional synchronous abort
+`MultiHComHybridWordState.pub`, `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, and inline authenticated channels over pairwise
 bidirectional `fot Bool`; adversaries restricted to `SteadyAdversaryAdmissible`, `#5293`; uncapped
 `multiHComTarget`, `#10521`; pull-based word-port model, not ITM UC [Canetti2020], neither

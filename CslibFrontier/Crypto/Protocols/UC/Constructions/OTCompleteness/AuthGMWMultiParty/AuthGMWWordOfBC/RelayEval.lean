@@ -260,7 +260,7 @@ abbrev SlotStates : Type := (j : Fin (pairCount n + 2)) → (absBCSubFamily n ca
 /-- Initial state of `authGMWSubFamily n cap` at `(κ, C)`. -/
 @[expose] def initSub : AuthGMWSubState n cap κ C :=
   Fin.cons (α := fun j => (authGMWSubFamily n cap j κ C).State)
-    (MultiHComState.init n (authGMWMultiCap n cap κ))
+    (MultiHComState.init n (authGMWMultiCap n cap κ) (decide C.Nonempty))
     fun e => HComMulState.init (authGMWPairCap cap κ)
       (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C)
 

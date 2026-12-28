@@ -86,9 +86,9 @@ synchronous stand-ins inherited from both `authGMWHybridWord` and `multiHComHybr
 5. `multiHComHybridWord` (session `0` of `authGMWWordProtocolOfHCom2`) retains implicit
    non-equivocating authenticated broadcast via `MultiHComHybridWordState.pub` (rather than an
    explicit `fbc` subroutine; strictly stronger than pairwise `fHCom2Word` plus point-to-point
-   channels for `n ≥ 3`) and unconditional synchronous abort via `MultiHComNetQ.abort` and
+   channels for `n ≥ 3`) and `Cset.Nonempty`-gated synchronous abort via `MultiHComNetQ.abort` and
    `MultiHComHybridWordState.setAbortAll` (marking a sender aborted for every honest party
-   simultaneously, even when `Cset = ∅`).
+   simultaneously when `Cset.Nonempty`, and acting as a no-op when `Cset = ∅`).
 
 Further restrictions (unresolved scope under #1212, #5285, #5293, #10521, and #11047):
 * **Hybrid model (#1212):** the protocol runs over `pairCount n` ideal pairwise
@@ -407,7 +407,7 @@ theorem negligible_maliciousGMWWordOfHCom2Err (n wIn wOut : ℕ)
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, and uncapped target `#10521`;
 not ITM UC [Canetti2020]): `Computational.RuntimeBudget`-indexed `Computational.ConcreteWitness`
 pairing `dummyAdversary` directly with `maliciousGMWWordDummySimOfHCom2 n wIn wOut C` against
@@ -436,7 +436,7 @@ theorem maliciousGMWWordOfHCom2DummyConcreteWitness_of_syncBarrier (n wIn wOut :
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, `SteadyAdversaryAdmissible`
 gate `#5293`, and uncapped target `#10521`; not ITM UC [Canetti2020]):
 `Computational.RuntimeBudget`-indexed `Computational.ConcreteWitness` pairing any
@@ -465,7 +465,7 @@ theorem maliciousGMWWordOfHCom2_concreteWitness_of_syncBarrier (n wIn wOut : ℕ
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, `SteadyAdversaryAdmissible`
 gate `#5293`, and uncapped target `#10521`; not ITM UC [Canetti2020]):
 `Computational.RuntimeBudget`-indexed concrete emulation of
@@ -487,7 +487,7 @@ theorem maliciousGMWWordOfHCom2_concreteEmulates_of_syncBarrier (n wIn wOut : �
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, and uncapped target `#10521`;
 not ITM UC [Canetti2020]): asymptotic strict-PPT `Computational.Witness` pairing `dummyAdversary`
 directly with `maliciousGMWWordDummySimOfHCom2 n wIn wOut C` against
@@ -509,7 +509,7 @@ theorem maliciousGMWWordOfHCom2DummyWitness_of_syncBarrier (n wIn wOut : ℕ) [N
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, `SteadyAdversaryAdmissible`
 gate `#5293`, and uncapped target `#10521`; not ITM UC [Canetti2020]): asymptotic strict-PPT
 `Computational.Witness` pairing any `maliciousGMWWordOfHCom2Source`-eligible adversary `A` with
@@ -530,7 +530,7 @@ theorem maliciousGMWWordOfHCom2Witness_of_syncBarrier (n wIn wOut : ℕ) [NeZero
 
 /-- Intermediate synchronous-barrier step of `#1212` (falls short of unrestricted
 `Computational.Realizes`: ideal pairwise `fHCom2Word` and `fHComMulWord` hybrids,
-synchronous-barrier `authGMWHybridWord` and implicit-broadcast / unconditional-abort
+synchronous-barrier `authGMWHybridWord` and implicit-broadcast / synchronous-abort
 `multiHComHybridWord` stand-ins, fixed `(n, wIn, wOut, C)` `#5285`, `SteadyAdversaryAdmissible`
 gate `#5293`, and uncapped target `#10521`; not ITM UC [Canetti2020]): asymptotic strict-PPT
 emulation of `fsfe (MPC.circuitFunctionality n wIn wOut C)` by

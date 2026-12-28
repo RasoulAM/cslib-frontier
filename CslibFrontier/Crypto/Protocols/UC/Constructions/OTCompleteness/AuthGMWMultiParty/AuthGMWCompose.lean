@@ -175,7 +175,7 @@ claim; `#1212` remains open): `multiHComProtocolOfFot n cap` UC-realizes `fMulti
 the bidirectional pairwise 1-out-of-2 bit-OT (`fot Bool`) hybrid model whenever
 `Cslib.PolynomiallyBounded cap`. Retains `multiHComHybrid`'s *implicit* shared-state
 non-equivocating authenticated broadcast abstraction `MultiHComHybridState.pub` (not an explicit
-`fbc` subroutine) and unconditional synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`),
+`fbc` subroutine) and `C.Nonempty`-gated synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`),
 together with `hComHybrid0`'s authenticated-channel outer-network wire guards. -/
 public theorem realizes_multiHCom_of_fot {n : ℕ} {cap : ℕ → ℕ}
     (hcap : Cslib.PolynomiallyBounded cap) :
@@ -331,7 +331,7 @@ Inherits `authGMWHybrid`'s monolithic synchronous `AuthGMWNetQ.finalizeWire` and
 `C.Nonempty`-gated `AuthGMWNetQ.abort` barriers, `i ∈ C` branching in `authGMWPartyCanFinalize`,
 implicit `mpGMWPairLinIn` relay in `authGMWCheckPeerWire`, and shared `AuthGMWHybridState.pub`
 sync/open transcript; `multiHComHybrid`'s implicit non-equivocating broadcast
-`MultiHComHybridState.pub` (not an explicit `fbc` subroutine) and unconditional
+`MultiHComHybridState.pub` (not an explicit `fbc` subroutine) and `C.Nonempty`-gated
 `MultiHComNetQ.abort` / `setAbortAll`; and `hComHybrid0`'s authenticated-channel outer-network wire
 guards. -/
 public theorem realizes_authGMW_of_fot_syncBarrier {n : ℕ} {cap : ℕ → ℕ}
@@ -424,7 +424,7 @@ UC port model (no `Adversary.IsPPT` or `Computational.EmulatesOn` claim) from pa
 barriers, `i ∈ C` branching in `authGMWPartyCanFinalize`, implicit `mpGMWPairLinIn` relay in
 `authGMWCheckPeerWire`, and shared `AuthGMWHybridState.pub` transcript; `multiHComHybrid`'s implicit
 non-equivocating broadcast `MultiHComHybridState.pub` (not an explicit `fbc` subroutine) and
-unconditional `MultiHComNetQ.abort` / `setAbortAll`; and `hComHybrid0`'s authenticated-channel
+`C.Nonempty`-gated `MultiHComNetQ.abort` / `setAbortAll`; and `hComHybrid0`'s authenticated-channel
 outer-network wire guards. -/
 public theorem realizes_maliciousGMW_of_fot_syncBarrier (n wIn wOut : ℕ)
     (C : Cslib.Circuits.Circuit Cslib.Circuits.Boolean.signature (n * wIn) (n * wOut)) :

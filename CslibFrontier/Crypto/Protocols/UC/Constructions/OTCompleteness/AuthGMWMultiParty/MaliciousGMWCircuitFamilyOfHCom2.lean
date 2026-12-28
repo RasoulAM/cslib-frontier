@@ -48,8 +48,8 @@ machine UC ([Canetti2020]). Concretely:
   handlers and shared public transcripts of `authGMWHybridWord` (`AuthGMWNetQ.finalizeWire`,
   `Finset.Nonempty`-gated `AuthGMWNetQ.abort`, cross-party checks, and `AuthGMWHybridState.pub`)
   and `multiHComHybridWord` (implicit authenticated broadcast via `MultiHComHybridWordState.pub`
-  and unconditional synchronous `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`),
-  not an explicit `fbc` subroutine.
+  and `C.Nonempty`-gated synchronous `MultiHComNetQ.abort` /
+  `MultiHComHybridWordState.setAbortAll`), not an explicit `fbc` subroutine.
 * **Adversary admissibility:** `maliciousGMWCircuitFamilyOfHCom2Source` and
   `maliciousGMWCircuitFamilyOfHCom2RuntimeSource` gate real-world adversaries by
   `SteadyAdversaryAdmissible` because `authGMWWordSimOfHCom2` embeds `multiHComSimWord`. Under

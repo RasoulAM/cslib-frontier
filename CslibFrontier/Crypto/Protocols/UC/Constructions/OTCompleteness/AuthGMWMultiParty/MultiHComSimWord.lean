@@ -467,8 +467,8 @@ private theorem allOut_handleOuterWord {n : ℕ} (κ c : ℕ) (C : Finset (Fin n
     refine allOut_deliver_branch (P := sender ∈ C) ?_ h0
     exact hcons (by enc_len [length_encSimState, encList_cons, netQPayloadLen])
   | abort sender =>
-    exact allOut_bind fun _ => allOut_pure
-      (hcons (by enc_len [length_encSimState, encList_cons, netQPayloadLen]))
+    exact allOut_ite (allOut_bind fun _ => allOut_pure
+      (hcons (by enc_len [length_encSimState, encList_cons, netQPayloadLen]))) (allOut_pure h0)
 
 private theorem length_simState_update_hm_le {n : ℕ} (κ Q : ℕ) (s : MultiHComSimWordState n)
     (e : Fin (pairCount n)) (st' : HCom2WordState) {d : ℕ}
@@ -654,12 +654,15 @@ private theorem isCostBounded_handleOuterWord {n : ℕ} [NeZero n] (κ c : ℕ) 
   | deliverCommit r sender slot => exact isCostBounded_outer_deliverCommit κ c C s r sender slot hQ
   | deliverOpen r sender ids => exact isCostBounded_outer_deliverOpen κ c C s r sender ids hQ
   | abort sender =>
-    refine isCostBounded_queryNet_le port _ (b := 0) (fun _ => .pure _ 0) ?_
-    have hp := (netQPayloadLen_le (.abort sender)).trans hQ
-    dsimp only [netQPayloadLen] at hp
-    change (encSum (multiHComPartyPort n).query (encMultiHComBackdoor n)
-      (.inr (.abort sender))).length + 1 + 0 ≤ _
-    enc_len [encMultiHComBackdoor_apply, multiHComBackdoorEquiv, Equiv.coe_fn_mk]
+    dsimp only [handleOuterWord]
+    split_ifs
+    · refine isCostBounded_queryNet_le port _ (b := 0) (fun _ => .pure _ 0) ?_
+      have hp := (netQPayloadLen_le (.abort sender)).trans hQ
+      dsimp only [netQPayloadLen] at hp
+      change (encSum (multiHComPartyPort n).query (encMultiHComBackdoor n)
+        (.inr (.abort sender))).length + 1 + 0 ≤ _
+      enc_len [encMultiHComBackdoor_apply, multiHComBackdoorEquiv, Equiv.coe_fn_mk]
+    · exact .pure _ _
 
 private theorem isCostBounded_handleSimWord {n : ℕ} [NeZero n] (κ c : ℕ) (C : Finset (Fin n))
     (q : MultiHComRealQ n) (s : MultiHComSimWordState n) :

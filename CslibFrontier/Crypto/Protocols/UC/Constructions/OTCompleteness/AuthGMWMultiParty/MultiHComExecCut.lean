@@ -59,9 +59,9 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
 * **Implicit broadcast and synchronous abort (#1212):** `multiHComHybridWord` keeps its control
   messages in the shared write-once transcript `MultiHComHybridWordState.pub`, which acts as a
   non-equivocating authenticated broadcast, and aborts all honest parties at once through
-  `MultiHComHybridWordState.setAbortAll`, whatever the corruption set. Neither is realized from
-  `fbc` or from point-to-point channels. The suffix `_of_implicitBroadcast` marks the witnesses and
-  the emulation theorem that depend on these two stand-ins.
+  `MultiHComHybridWordState.setAbortAll` when `C.Nonempty` (no-op when `C = ∅`). Neither is
+  realized from `fbc` or from point-to-point channels. The suffix `_of_implicitBroadcast` marks the
+  witnesses and the emulation theorem that depend on these two stand-ins.
 * **Hybrid model (#1212):** the pairwise `fHCom2Word (multiHComPairCap n cap)` sessions are ideal
   functionalities, not realizations of them.
 * **Adversaries (#5293):** `SteadyAdversaryAdmissible`, as in `multiHComSource`.

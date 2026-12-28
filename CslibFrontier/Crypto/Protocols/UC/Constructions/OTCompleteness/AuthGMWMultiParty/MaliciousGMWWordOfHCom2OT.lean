@@ -74,7 +74,8 @@ interactive Turing machine UC [Canetti2020] is claimed.
   stand-ins inherited from `authGMWHybridWord` (monolithic `AuthGMWNetQ.finalizeWire` and
   `AuthGMWNetQ.abort` steps, branching on the corruption set, implicit relay of the input owner's
   linear-opening check, and a shared write-once public transcript) and from `multiHComHybridWord`
-  (implicit non-equivocating broadcast and unconditional synchronous abort).
+  (implicit non-equivocating broadcast and `Cset.Nonempty`-gated synchronous abort, no-op when
+  `Cset = ∅`).
 * **Hybrid functionalities (`#1212`).** `fHCom2Word` and `fot Bool` are ideal and local to each
   pairwise session. Authenticated channels inside the string-OT and committed-AND layers are
   modelled inline, as described in `AuthGMWMultiParty.AuthGMWWordOfHCom2OT`.

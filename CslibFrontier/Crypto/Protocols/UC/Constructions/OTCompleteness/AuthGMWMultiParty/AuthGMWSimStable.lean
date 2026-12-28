@@ -1206,7 +1206,7 @@ theorem PivotStable.mkRealMH_eq_of_eq (hS : PivotStable κ c C (pivot C hH) s s'
   refine MultiHComState.ext (funext fun k => ?_)
   by_cases hk : k = pivot C hH
   · subst hk
-    refine MultiHComBank.ext ?_ hb0 ?_ ?_ ?_ ?_ <;> simp [mkRealMH, liftMH, hmh]
+    refine MultiHComBank.ext ?_ hb0 ?_ ?_ ?_ ?_ ?_ <;> simp [mkRealMH, liftMH, hmh]
   · simp [mkRealMH, liftMH, Function.update_of_ne hk, hmh]
 
 /-- `mkRealMH` after `mhSetOpened` on any party `k`. -/
@@ -1219,7 +1219,7 @@ theorem PivotStable.mkRealMH_setOpened (hS : PivotStable κ c C (pivot C hH) s s
   refine MultiHComState.ext (funext fun j => ?_)
   by_cases hj : j = pivot C hH
   · subst hj
-    refine MultiHComBank.ext ?_ (by rw [hb0, mhSetOpened_bits]) ?_ ?_ ?_ ?_ <;>
+    refine MultiHComBank.ext ?_ (by rw [hb0, mhSetOpened_bits]) ?_ ?_ ?_ ?_ ?_ <;>
       (by_cases hk : pivot C hH = k <;> simp [mkRealMH, liftMH, mhSetOpened, hmh, hk])
   · by_cases hjk : j = k
     · subst hjk
@@ -1236,7 +1236,8 @@ theorem PivotStable.mkRealMH_upd_other (hS : PivotStable κ c C (pivot C hH) s s
   refine MultiHComState.ext (funext fun j => ?_)
   by_cases hj : j = pivot C hH
   · subst hj
-    refine MultiHComBank.ext ?_ (by simpa [Function.update_of_ne hk.symm] using hb0) ?_ ?_ ?_ ?_ <;>
+    refine MultiHComBank.ext ?_ (by simpa [Function.update_of_ne hk.symm] using hb0)
+        ?_ ?_ ?_ ?_ ?_ <;>
       simp [mkRealMH, liftMH, hmh, Function.update_of_ne hk.symm]
   · by_cases hjk : j = k
     · subst hjk

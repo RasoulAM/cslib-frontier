@@ -76,8 +76,9 @@ machine UC [Canetti2020] is claimed. The remaining restrictions are:
   outer hybrid stores control messages in the shared write-once transcript
   `MultiHComHybridWordState.pub` (acting as a non-equivocating authenticated broadcast, not an
   explicit `fbc` hybrid) and aborts all honest parties simultaneously via
-  `MultiHComHybridWordState.setAbortAll` on `MultiHComNetQ.abort` (even when `C = ∅`, matching
-  `fMultiHComWord`). Witness and emulation theorem names carry the `_of_implicitBroadcast` suffix.
+  `MultiHComHybridWordState.setAbortAll` on `MultiHComNetQ.abort` when `C.Nonempty` (no-op when
+  `C = ∅`, matching `fMultiHComWord`'s `canAbort`-gated `MultiHComBackdoor.abort`). Witness and
+  emulation theorem names carry the `_of_implicitBroadcast` suffix.
 * **Hybrid functionality and inline channels:** the only remaining ideal subroutine is local
   (non-global) pairwise bidirectional `fot Bool` in dynamic-SID sessions nested beneath each
   unordered pair `(pair0 e, pair1 e)` (no ideal commitment or string-OT functionality remains).

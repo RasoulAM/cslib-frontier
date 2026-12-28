@@ -17,11 +17,11 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 
 Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, a point-to-point-channel realization, and interactive Turing
-machine UC [Canetti2020]: `multiHComHybridWordOfBC` still retains unconditional synchronous abort
-via `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, keeps ideal `fMultiBCWord` and
-pairwise `fHCom2Word` hybrid slots, restricts general adversaries to `SteadyAdversaryAdmissible`
-(`#5293`), and targets the uncapped profile `multiHComTarget` without `Computational.ExecCap`
-(`#10521`); `#1212`, `#5293`, and `#10521` remain open).
+machine UC [Canetti2020]: `multiHComHybridWordOfBC` still retains `C.Nonempty`-gated synchronous
+abort via `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, keeps ideal
+`fMultiBCWord` and pairwise `fHCom2Word` hybrid slots, restricts general adversaries to
+`SteadyAdversaryAdmissible` (`#5293`), and targets the uncapped profile `multiHComTarget` without
+`Computational.ExecCap` (`#10521`); `#1212`, `#5293`, and `#10521` remain open).
 
 This module proves concrete `Computational.RuntimeBudget`-indexed (`Computational.ConcreteEmulates`)
 and asymptotic (`Computational.EmulatesOn`) uniform strict-PPT emulation steps for
@@ -50,9 +50,9 @@ interactive Turing machine UC [Canetti2020] is proved. The `_of_syncAbort` suffi
 and emulation theorems that retain the embedded synchronous-abort step.
 
 * **Synchronous abort remains (`#1212`).** `MultiHComNetQ.abort` still marks the sender aborted for
-  all honest parties at once (`MultiHComHybridWordState.setAbortAll`), even when `C = ∅`, matching
-  the unconditional `abort` of `fMultiHCom`. Only the shared broadcast transcript
-  `MultiHComHybridWordState.pub` is replaced; abort is not derived from `fMultiBCWord`.
+  all honest parties at once (`MultiHComHybridWordState.setAbortAll`) when `C.Nonempty` (no-op when
+  `C = ∅`), matching the `canAbort`-gated `abort` of `fMultiHCom`. Only the shared broadcast
+  transcript `MultiHComHybridWordState.pub` is replaced; abort is not derived from `fMultiBCWord`.
 * **Hybrid model (`#1212`).** Slot `0` (`fMultiBCWord`) and slots `e.succ` (pairwise
   `fHCom2Word (multiHComPairCap n cap)`) remain ideal functionalities, including their
   sender-identity guards (authenticated broadcast and authenticated pairwise links).
@@ -173,7 +173,7 @@ private theorem sampled_advantage_le_global {n : ℕ} (cap : ℕ → ℕ) {Q R :
   Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z _ =>
     (h z).trans (multiHComErr_le_global n cap C κ)
 
-/-- Intermediate step of `#1212` (retains unconditional synchronous abort
+/-- Intermediate step of `#1212` (retains `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll` and ideal `fMultiBCWord` plus pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids; pull-based word-port model, not ITM UC
 [Canetti2020], and neither `Computational.Realizes` nor `Computational.BoundedEmulation`; `#1212`
@@ -195,8 +195,8 @@ theorem advantage_multiHComWordOfBC_compSim_le {n : ℕ} (cap : ℕ → ℕ) {Q 
   exact h
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
-`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
+`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
 `Computational.ExecCap` `#10521`; constant `n ≥ 1`, static corruption, pull-based word-port model;
@@ -221,8 +221,8 @@ theorem multiHComOfBC_concreteWitness_of_syncAbort (n : ℕ) [NeZero n] {cap : �
     sampled_advantage_le_global cap C Z draw κ (advantage_multiHComWordOfBC_compSim_le cap A C Z κ)
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
-`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
+`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
 `Computational.ExecCap` `#10521`; constant `n ≥ 1`, static corruption, pull-based word-port model;
@@ -242,8 +242,8 @@ theorem multiHComOfBC_concreteEmulates_of_syncAbort (n : ℕ) [NeZero n] {cap : 
 /-! ### Asymptotic emulation steps -/
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
-`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
+`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids, and leaves `multiHComTarget` uncapped without
 `Computational.ExecCap` `#10521`; constant `n ≥ 1`, static corruption, uniform strict-PPT
 auxiliary-input samplers, pull-based word-port model; `#1212` remains open): asymptotic uniform
@@ -264,8 +264,8 @@ theorem multiHComOfBCDummyWitness_of_syncAbort (n : ℕ) [NeZero n] {cap : ℕ �
     sampled_advantage_le_global cap C Z draw κ (advantage_multiHComWordOfBC_dummy_le cap C Z κ)
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
-`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
+`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
 `Computational.ExecCap` `#10521`; constant `n ≥ 1`, static corruption, uniform strict-PPT
@@ -286,8 +286,8 @@ theorem multiHComOfBCWitness_of_syncAbort (n : ℕ) [NeZero n] {cap : ℕ → �
     fun _ _ => negligible_multiHCom_global_err n hcapPoly
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
-`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
+`Computational.BoundedEmulation`, and ITM UC [Canetti2020]: retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` over ideal explicit `fMultiBCWord` and pairwise
 `fHCom2Word (multiHComPairCap n cap)` hybrids, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
 `Computational.ExecCap` `#10521`; constant `n ≥ 1`, static corruption, uniform strict-PPT

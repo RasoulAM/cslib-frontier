@@ -279,7 +279,8 @@ private example (C : Circuit Boolean.signature (2 * 1) (2 * 1)) (κ : ℕ) (z : 
       exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
     let cap := gmwCap 2 1 1 C
     let M := corruptRouter Cset (authGMWProtocol 2 cap κ Cset)
-    let s0 : MultiHComState 2 := MultiHComState.init 2 (authGMWMultiCap 2 cap κ)
+    let s0 : MultiHComState 2 :=
+      MultiHComState.init 2 (authGMWMultiCap 2 cap κ) (decide Cset.Nonempty)
     let sub0 : AuthGMWSubState 2 cap κ Cset := Fin.cases s0 fun e =>
       HComMulState.init (authGMWPairCap cap κ)
         (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) Cset)

@@ -100,8 +100,8 @@ open):
 * **Synchronous abort remains (`#1212`).** Only the shared broadcast transcript
   `MultiHComHybridWordState.pub` is replaced by explicit `fMultiBCWord` slot `0`.
   `MultiHComNetQ.abort` still marks the sender aborted for all honest parties simultaneously via
-  `MultiHComHybridWordState.setAbortAll`, even when `C = ∅`, matching `fMultiHCom`; abort is not
-  derived from `fMultiBCWord`.
+  `MultiHComHybridWordState.setAbortAll` when `C.Nonempty` (no-op when `C = ∅`), matching
+  `fMultiHCom`; abort is not derived from `fMultiBCWord`.
 * **Hybrid model (`#1212`).** Slot `0`
   (`fMultiBCWord n (multiHComBCCap n cap) multiHComBCMsgCap`) and slots `Fin.succ e` (pairwise
   `fHCom2Word (multiHComPairCap n cap)`) remain ideal functionalities, including their
@@ -529,8 +529,8 @@ private theorem protocolOfBC_step_le {n : ℕ} [NeZero n] (cap : ℕ → ℕ) (�
     exact ⟨hlen.trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2 (Nat.le_succ _)) _), hs'⟩
 
 /-- Real-side `Computational.ExecCap` for `multiHComWordProtocolOfBC n cap` (over explicit ideal
-`fMultiBCWord` slot `0` and pairwise `fHCom2Word` slots, retaining unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll`): for every strict-PPT `AdversaryRequestCostBounded`
+`fMultiBCWord` slot `0` and pairwise `fHCom2Word` slots, retaining `C.Nonempty`-gated synchronous
+abort (`MultiHComHybridWordState.setAbortAll`): for every strict-PPT `AdversaryRequestCostBounded`
 adversary `A` (requiring neither `SteadyAdversaryAdmissible` nor a call-count bound), every
 environment `Z` with a polynomial-time computable unary `WordInterface.requestCost` bound (no
 strict-PPT assumption on `Z`), every static corruption set `C`, and every capacity schedule
@@ -577,7 +577,7 @@ theorem execCap_multiHComWordProtocolOfBC_of_cost (n : ℕ) [NeZero n] (cap : �
 
 /-- Synchronous-abort explicit-broadcast hybrid-model step of `#1212` (restrictions as in the module
 docstring: explicit ideal `fMultiBCWord` slot `0` and pairwise
-`fHCom2Word (multiHComPairCap n cap)` slots, retained unconditional synchronous abort
+`fHCom2Word (multiHComPairCap n cap)` slots, retained `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, and polynomial-time unary environment `requestCost` bound
 `#10521`; neither `Computational.BoundedEmulation` nor `Computational.Realizes` nor ITM UC
 [Canetti2020]): `multiHComSimWordOfBC n cap` simulates `dummyAdversary` for every static corruption
@@ -597,7 +597,7 @@ theorem multiHComWordOfBC_execCut_dummy_witness_of_syncAbort (n : ℕ) [NeZero n
 
 /-- Synchronous-abort explicit-broadcast hybrid-model step of `#1212` (restrictions as in the module
 docstring: explicit ideal `fMultiBCWord` slot `0` and pairwise
-`fHCom2Word (multiHComPairCap n cap)` slots, retained unconditional synchronous abort
+`fHCom2Word (multiHComPairCap n cap)` slots, retained `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, `SteadyAdversaryAdmissible` `#5293`, and polynomial-time
 unary environment `requestCost` bound `#10521`; neither `Computational.BoundedEmulation` nor
 `Computational.Realizes` nor ITM UC [Canetti2020]): `compSim (multiHComSimWordOfBC n cap) A`
@@ -624,7 +624,7 @@ theorem multiHComWordOfBC_execCut_admissible_witness_of_syncAbort (n : ℕ) [NeZ
 
 /-- Synchronous-abort explicit-broadcast hybrid-model step of `#1212` (restrictions as in the module
 docstring: explicit ideal `fMultiBCWord` slot `0` and pairwise
-`fHCom2Word (multiHComPairCap n cap)` slots, retained unconditional synchronous abort
+`fHCom2Word (multiHComPairCap n cap)` slots, retained `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`, `SteadyAdversaryAdmissible` `#5293`, and polynomial-time
 unary environment `requestCost` bound `#10521`; neither `Computational.BoundedEmulation` nor
 `Computational.Realizes` nor ITM UC [Canetti2020]): uniform strict-PPT emulation of
@@ -678,7 +678,7 @@ theorem isPPT_ideal_exec_multiHComWordOfBC_of_cost (n : ℕ) [NeZero n] {cap : �
 environment `Z` with a polynomial-time computable unary `WordInterface.requestCost` bound, one
 uniform closed strict-PPT machine in `(1^κ, z)` realizes the output law of the untruncated real
 execution of `multiHComWordProtocolOfBC n cap` (over explicit ideal `fMultiBCWord` slot `0` and
-pairwise `fHCom2Word` slots, retaining unconditional synchronous abort
+pairwise `fHCom2Word` slots, retaining `C.Nonempty`-gated synchronous abort
 `MultiHComHybridWordState.setAbortAll`) with `A` (`#10521`, `#1212`; word-port model, not ITM UC
 [Canetti2020]). Neither `SteadyAdversaryAdmissible`, nor a call-count bound, nor
 `PolynomiallyBounded cap` is required. -/

@@ -31,7 +31,8 @@ top-level single-step discharge `closeTo_step_multiHCom` (`MultiHComChallengeSte
 incorporating `MultiHComSteps.lean`, `MultiHComNetSteps.lean`, and `MultiHComDeliverySteps.lean`)
 into the statistical UC realization of `fMultiHCom n cap` by `multiHComProtocol n cap`—over
 pairwise `fHCom2` sessions together with the implicit non-equivocating authenticated broadcast and
-unconditional synchronous abort embedded in `MultiHComHybridState`—in this library's call-bounded,
+`C.Nonempty`-gated synchronous abort embedded in `MultiHComHybridState`, in this library's
+call-bounded,
 static-corruption, pull-based UC port model (`Execution.lean`, `DummyAdversary.lean`,
 `MultiSession.lean`).
 
@@ -65,11 +66,11 @@ static-corruption, pull-based UC port model (`Execution.lean`, `DummyAdversary.l
     latch a single globally visible value, ruling out equivocation (essential for `n ≥ 3`
     cross-verifier consistency and strictly stronger than pairwise `fHCom2` plus point-to-point
     authenticated channels).
-  * *Unconditional synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`):* `abort sender` flips
-    `aborted sender := true` for every honest party `i ∉ C` simultaneously and unconditionally
-    (even when `C = ∅`, matching `fMultiHCom` and `fHCom`'s synchronous-abort convention;
-    already-delivered outputs persist). Pairwise `fHCom2` aborts or failed consistency checks
-    instead suppress `canDeliverCommit` / delivery without setting `aborted`.
+  * *`C.Nonempty`-gated synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`):* when
+    `C.Nonempty`, `abort sender` flips `aborted sender := true` for every honest party `i ∉ C`
+    simultaneously (matching `fMultiHCom`'s `canAbort`-gated synchronous abort; already-delivered
+    outputs persist), and when `C = ∅` it is a no-op. Pairwise `fHCom2` aborts or failed
+    consistency checks instead suppress `canDeliverCommit` / delivery without setting `aborted`.
 * **Call-budget scope:** `RealizesWithin` and `Realizes` bound oracle and coin calls of unbounded
   adversaries, environments, and simulators rather than Turing-machine runtime; no equivalence
   with interactive Turing machine UC ([Canetti2020]) is claimed, and strict-PPT
@@ -211,18 +212,19 @@ theorem multiHComSim_polyBounded (n : ℕ) (cap : ℕ → ℕ) :
       all_goals cases extractPairOpened _ (pairSubQueryReply s.hm _ _ hne _) <;>
         first | exact .pure _ 2 | exact h1 _ fun _ => .pure _ 0 |
           exact hq _ fun _ => hq _ (b := 0) fun _ => .pure _ 0
-    · exact h1 _ fun _ => .pure _ 0
+    · split_ifs <;> first | exact .pure _ 2 | exact h1 _ fun _ => .pure _ 0
   · exact .pure _ 2
 
 private theorem multiHComInv_init {n : ℕ} (κ c : ℕ) (C : Finset (Fin n)) :
     MultiHComInv κ c C
       { hm := fun _ => HCom2State.init ((n * (κ + 1) + 1) * c) }
-      (MultiHComState.init n c) := by
+      (MultiHComState.init n c (decide C.Nonempty)) := by
   constructor <;> simp [HCom2State.init, MultiHComState.init, realBits, equivocating, pairSubBit]
 
 private theorem multiHComTotalBudget_init_le {n : ℕ} (κ c : ℕ) (C : Finset (Fin n)) :
     multiHComTotalBudget κ c C
-        ({ hm := fun _ => HCom2State.init ((n * (κ + 1) + 1) * c) }, MultiHComState.init n c) ≤
+        ({ hm := fun _ => HCom2State.init ((n * (κ + 1) + 1) * c) },
+          MultiHComState.init n c (decide C.Nonempty)) ≤
       if (Finset.univ \ C).card ≤ 1 then 0
       else ((C.card * c : ℕ) : ℝ≥0∞) * ((2 : ℝ≥0∞) ^ (κ + 1))⁻¹ := by
   dsimp only [multiHComTotalBudget]
@@ -239,7 +241,7 @@ private theorem multiHComTotalBudget_init_le {n : ℕ} (κ c : ℕ) (C : Finset 
 private theorem mkRealMultiHCom_init {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin n))
     (ω : MaskCoins n κ (cap κ)) :
     let s₀ : MultiHComSimState n := { hm := fun _ => HCom2State.init (multiHComPairCap n cap κ) }
-    mkRealMultiHCom κ (cap κ) C ω (s₀, MultiHComState.init n (cap κ)) =
+    mkRealMultiHCom κ (cap κ) C ω (s₀, MultiHComState.init n (cap κ) (decide C.Nonempty)) =
       ({}, fun _ => HCom2State.init (multiHComPairCap n cap κ)) := by
   intro s₀
   refine Prod.ext (MultiHComHybridState.ext (funext fun i => ?_) rfl) (funext fun e =>
@@ -257,7 +259,7 @@ private theorem mkRealMultiHCom_init {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ) (C
 private theorem eval_idealInit_eq {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin n)) :
     (execMachine (fMultiHCom n cap).toProtocol (multiHComSim n cap) κ C).init.eval =
       PMF.pure ({ hm := fun _ => HCom2State.init (multiHComPairCap n cap κ) },
-        MultiHComState.init n (cap κ)) := by
+        MultiHComState.init n (cap κ) (decide C.Nonempty)) := by
   uc_norm! [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
     IdealFunctionality.toProtocol, fMultiHCom, multiHComSim]
 
@@ -357,7 +359,7 @@ theorem emulatesDummyWithin_multiHCom (n : ℕ) (cap : ℕ → ℕ) :
 /-- Concrete statistical UC realization of `fMultiHCom n cap` by `multiHComProtocol n cap` with
 straight-line simulator overhead `compSimPoly (Polynomial.C 2)` for arbitrary `cap : ℕ → ℕ`, in the
 call-bounded, static-corruption `multiHComHybrid` model (pairwise `fHCom2` plus implicit
-non-equivocating authenticated broadcast via `MultiHComHybridState.pub` and unconditional
+non-equivocating authenticated broadcast via `MultiHComHybridState.pub` and `C.Nonempty`-gated
 synchronous abort via `MultiHComNetQ.abort` / `setAbortAll`; see the module docstring). -/
 theorem realizesWithin_multiHCom (n : ℕ) (cap : ℕ → ℕ) :
     RealizesWithin (multiHComProtocol n cap) (fMultiHCom n cap) (compSimPoly (Polynomial.C 2))
@@ -369,7 +371,7 @@ for every polynomially bounded capacity schedule `cap : ℕ → ℕ`, in the cal
 static-corruption `multiHComHybrid` model: beyond pairwise `fHCom2` sessions, `multiHComProtocol`
 embeds implicit non-equivocating authenticated broadcast (`MultiHComHybridState.pub`, latching
 globally consistent `pubAckMask`, `challenge`, `response`, and `pubVer` rather than composing `fbc`)
-and unconditional synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`). -/
+and `C.Nonempty`-gated synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`). -/
 theorem realizes_multiHCom {n : ℕ} {cap : ℕ → ℕ} (hcap : PolynomiallyBounded cap) :
     Realizes (multiHComProtocol n cap) (fMultiHCom n cap) := by
   refine (realizesWithin_multiHCom n cap).emulates fun _ _ => ?_
@@ -382,7 +384,7 @@ theorem realizes_multiHCom {n : ℕ} {cap : ℕ → ℕ} (hcap : PolynomiallyBou
 call-bounded, static-corruption UC model. This replaces only the pairwise `fHCom2` subroutines and
 retains `multiHComHybrid`'s implicit non-equivocating authenticated broadcast
 (`MultiHComHybridState.pub`, latching globally consistent `pubAckMask`, `challenge`, `response`,
-and `pubVer` rather than composing `fbc`) and unconditional synchronous abort
+and `pubVer` rather than composing `fbc`) and `C.Nonempty`-gated synchronous abort
 (`MultiHComNetQ.abort` / `setAbortAll`). -/
 theorem realizes_multiHCom_of_hCom2 {n : ℕ} {NQ NR : Type} {cap : ℕ → ℕ}
     (hcap : PolynomiallyBounded cap) (π : Protocol 2 HComInput HComOutput NQ NR)

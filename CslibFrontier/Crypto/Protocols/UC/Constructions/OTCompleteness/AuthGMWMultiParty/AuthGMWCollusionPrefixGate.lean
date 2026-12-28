@@ -472,7 +472,7 @@ initial state of `authGMWProtocol 3 cap` (as used by `eval_exec_of_authGMWRunsPr
 `CollusionInv cap κ a b 0 0`. -/
 theorem runs_envCollusionPrefix {cap : ℕ → ℕ} {κ : ℕ} (hcap : 3 ≤ cap κ) (a b : Bool) :
     AuthGMWRunsUnit cap κ C12 {}
-      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ))
+      (Fin.cases (MultiHComState.init 3 (authGMWMultiCap 3 cap κ) (decide C12.Nonempty))
         (fun e => HComMulState.init (authGMWPairCap cap κ)
           (pairCorrupt (pair0 e) (pair1 e) (pair0_ne_pair1 e) C12)))
       (do

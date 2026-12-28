@@ -1184,48 +1184,55 @@ theorem closeTo_step_multiHCom_outer_abort {n : ℕ} {β : Type} (cap : ℕ → 
           (multiHComSim n cap) κ C).handle
           (.inr (.inr (.outer (.abort sender))))).run (s, sF))).bind k₂)
       (multiHComTotalBudget κ (cap κ) C (s, sF)) := by
-  let s' : MultiHComSimState n := { s with aborted := Function.update s.aborted sender true }
-  let sF' : MultiHComState n := (sF.stepBackdoor (.abort sender)).2
-  have hbk : ∀ j, sF'.bank j =
-      if j = sender then { sF.bank sender with aborted := true } else sF.bank j := fun j => by
-    by_cases hj : j = sender <;> simp [sF', MultiHComState.stepBackdoor, hj]
-  have hbits : ∀ j, (sF'.bank j).bits = (sF.bank j).bits := fun j => by grind
-  have hop : ∀ j, (sF'.bank j).opened = (sF.bank j).opened := fun j => by grind
-  have hcd : ∀ j, (sF'.bank j).comDelivered = (sF.bank j).comDelivered := fun j => by grind
-  have hod : ∀ j, (sF'.bank j).openDelivered = (sF.bank j).openDelivered := fun j => by grind
-  have hInv' : MultiHComInv κ (cap κ) C s' sF' :=
-    { hInv with
-      capF := fun j => by grind [hInv.capF]
-      idealComDel := fun j r id hc => hbits j ▸ hInv.idealComDel j r id (hcd j ▸ hc)
-      idealOpen := fun j ids v hv =>
-        have h0 := hInv.idealOpen j ids v (hop j ▸ hv)
-        ⟨by simpa [MultiHComBank.allCommitted, hbits] using h0.1, hbits j ▸ h0.2⟩
-      idealOpenDel := fun j r ids ho => hop j ▸ hInv.idealOpenDel j r ids (hod j ▸ ho)
-      dataCom := fun j id hj hdc => hbits j ▸ hInv.dataCom j id hj hdc
-      openSent := fun j ids hj hos => hop j ▸ hInv.openSent j ids hj hos
-      comDelSync := fun r j id hr => by grind [hInv.comDelSync]
-      openDelSync := fun r j ids hr => by grind [hInv.openDelSync]
-      abortedSync := fun j => by grind [Function.update_apply, hInv.abortedSync]
-      honBits := fun e role hrole slot => (hInv.honBits e role hrole slot).trans
-        (congrArg Option.isSome (realBits_congr_f_meta κ (cap κ) s hbits _ _ slot)).symm
-      honOpened := fun e role hrole slots v hv => by
-        simpa [hop] using hInv.honOpened e role hrole slots v hv
-      corruptBitWitness := fun j hj id b hb => hInv.corruptBitWitness j hj id b (hbits j ▸ hb)
-      corruptComMatch := fun j hj id r hr hc =>
-        hbits j ▸ hInv.corruptComMatch j hj id r hr (hcd j ▸ hc) }
-  exact closeTo_step_outer_of_det cap κ C (.abort sender) (r := .ack) (s' := s') (sF' := sF')
-    (fun ω => by
-      dsimp only [multiHComRealNetStep, mkRealMultiHCom]
-      dsimp only [sF'] at hop hcd hod
-      exact congrArg PMF.pure (Prod.ext rfl (mkRealMultiHCom_eq rfl
-        (fun j hj => by simp [setAbortAll, mkRealParty, hj])
-        (fun j hj => by
-          simp only [setAbortAll, mkRealParty, hj, ↓reduceIte]
-          exact MultiHComPartyState.ext (hbits j).symm (funext fun _ => by simp [hop]) rfl rfl
-            (funext fun _ => (realMaskBit_congr_f_meta κ (cap κ) s hbits ω _).symm) rfl
-            (funext fun _ => by simp [hcd]) (funext fun _ => by simp [hod, hop])
-            (funext fun _ => by grind [Function.update_apply]))
-        (mkRealHm_congr rfl fun _ _ sl => (realBits_congr_f_meta κ (cap κ) s hbits ω _ sl).symm))))
-    rfl hInv' le_rfl hk
+  by_cases hC : C.Nonempty
+  · let s' : MultiHComSimState n := { s with aborted := Function.update s.aborted sender true }
+    let sF' : MultiHComState n := (sF.stepBackdoor (.abort sender)).2
+    have hca : (sF.bank sender).canAbort = true := by simp [hInv.canAbortF sender, hC]
+    have hbk : ∀ j, sF'.bank j =
+        if j = sender then { sF.bank sender with aborted := true } else sF.bank j := fun j => by
+      by_cases hj : j = sender <;> simp [sF', MultiHComState.stepBackdoor, hca, hj]
+    have hbits : ∀ j, (sF'.bank j).bits = (sF.bank j).bits := fun j => by grind
+    have hop : ∀ j, (sF'.bank j).opened = (sF.bank j).opened := fun j => by grind
+    have hcd : ∀ j, (sF'.bank j).comDelivered = (sF.bank j).comDelivered := fun j => by grind
+    have hod : ∀ j, (sF'.bank j).openDelivered = (sF.bank j).openDelivered := fun j => by grind
+    have hInv' : MultiHComInv κ (cap κ) C s' sF' :=
+      { hInv with
+        capF := fun j => by grind [hInv.capF]
+        canAbortF := fun j => by grind [hInv.canAbortF]
+        idealComDel := fun j r id hc => hbits j ▸ hInv.idealComDel j r id (hcd j ▸ hc)
+        idealOpen := fun j ids v hv =>
+          have h0 := hInv.idealOpen j ids v (hop j ▸ hv)
+          ⟨by simpa [MultiHComBank.allCommitted, hbits] using h0.1, hbits j ▸ h0.2⟩
+        idealOpenDel := fun j r ids ho => hop j ▸ hInv.idealOpenDel j r ids (hod j ▸ ho)
+        dataCom := fun j id hj hdc => hbits j ▸ hInv.dataCom j id hj hdc
+        openSent := fun j ids hj hos => hop j ▸ hInv.openSent j ids hj hos
+        comDelSync := fun r j id hr => by grind [hInv.comDelSync]
+        openDelSync := fun r j ids hr => by grind [hInv.openDelSync]
+        abortedSync := fun j => by grind [Function.update_apply, hInv.abortedSync]
+        honBits := fun e role hrole slot => (hInv.honBits e role hrole slot).trans
+          (congrArg Option.isSome (realBits_congr_f_meta κ (cap κ) s hbits _ _ slot)).symm
+        honOpened := fun e role hrole slots v hv => by
+          simpa [hop] using hInv.honOpened e role hrole slots v hv
+        corruptBitWitness := fun j hj id b hb => hInv.corruptBitWitness j hj id b (hbits j ▸ hb)
+        corruptComMatch := fun j hj id r hr hc =>
+          hbits j ▸ hInv.corruptComMatch j hj id r hr (hcd j ▸ hc) }
+    exact closeTo_step_outer_of_det cap κ C (.abort sender) (r := .ack) (s' := s') (sF' := sF')
+      (fun ω => by
+        dsimp only [multiHComRealNetStep, mkRealMultiHCom]
+        dsimp only [sF'] at hop hcd hod
+        exact congrArg PMF.pure (Prod.ext rfl (mkRealMultiHCom_eq rfl
+          (fun j hj => by simp [setAbortAll, hC, mkRealParty, hj])
+          (fun j hj => by
+            simp only [setAbortAll, hC, mkRealParty, hj, ↓reduceIte]
+            exact MultiHComPartyState.ext (hbits j).symm (funext fun _ => by simp [hop]) rfl rfl
+              (funext fun _ => (realMaskBit_congr_f_meta κ (cap κ) s hbits ω _).symm) rfl
+              (funext fun _ => by simp [hcd]) (funext fun _ => by simp [hod, hop])
+              (funext fun _ => by grind [Function.update_apply]))
+          (mkRealHm_congr rfl fun _ _ sl =>
+            (realBits_congr_f_meta κ (cap κ) s hbits ω _ sl).symm))))
+      (by simp [multiHComIdealNetStep, hC, s', sF']) hInv' le_rfl hk
+  · exact closeTo_step_outer_of_det cap κ C (.abort sender) (r := .ack) (s' := s) (sF' := sF)
+      (fun ω => by simp [multiHComRealNetStep, mkRealMultiHCom, setAbortAll, hC])
+      (by simp [multiHComIdealNetStep, hC]) hInv le_rfl hk
 
 end Cslib.Crypto.Protocols.UC

@@ -66,8 +66,8 @@ assumption. No equivalence with interactive Turing machine UC [Canetti2020] is c
   direct corruption-set branching, implicit relay of the input owner's `mpGMWPairLinIn` check, and
   shared write-once public transcript (`AuthGMWHybridState.pub`), together with
   `multiHComHybridWord`'s implicit non-equivocating authenticated broadcast
-  (`MultiHComHybridWordState.pub`, not an explicit broadcast subroutine) and unconditional
-  synchronous abort (`MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, even when
+  (`MultiHComHybridWordState.pub`, not an explicit broadcast subroutine) and `C.Nonempty`-gated
+  synchronous abort (`MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, no-op when
   `C = ∅`). Realizing the subroutines over bit OT removes none of these.
 * **Hybrid functionality and inline channels (`#1212`):** the only ideal subroutine is local
   (non-global) `fot Bool`, in nested dynamic-SID sessions beneath each unordered pair

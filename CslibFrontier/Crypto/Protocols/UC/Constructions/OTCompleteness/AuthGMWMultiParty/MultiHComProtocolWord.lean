@@ -72,7 +72,7 @@ publicly imported from `MultiHComSimWord.Ports`, reusing `multiHComPartyPort` fr
 3. **Model boundary:** only the word-state protocol and its pairwise `fHCom2Word` hybrid network
    are certified here (no word-state simulator or `Computational.EmulatesOn` theorem is proved in
    this module). `multiHComHybridWord` retains `MultiHComProtocol.lean`'s implicit non-equivocating
-   authenticated broadcast (`MultiHComHybridWordState.pub`) and unconditional synchronous abort
+   authenticated broadcast (`MultiHComHybridWordState.pub`) and `C.Nonempty`-gated synchronous abort
    (`MultiHComHybridWordState.setAbortAll`) in this library's static-corruption, pull-based
    word-port UC model; no equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 
@@ -134,9 +134,10 @@ private theorem length_setAbortAll_le {n : ℕ} (C : Finset (Fin n)) (sender : F
     (encMultiHComHybridWordState n (st.setAbortAll C sender)).length ≤
       (encMultiHComHybridWordState n st).length + 4 * n * (2 * n + 1) := by
   have hp := length_setAbortAll_party_le C sender st
-  rw [length_encHybrid, length_encHybrid]
-  change 2 * (encFinFn n (encMultiHComPartyWordState n) (st.setAbortAll C sender).party).length +
-      (encMultiHComPubWordState n st.pub).length + 1 ≤ _
+  have hpub : (st.setAbortAll C sender).pub = st.pub := by
+    dsimp only [MultiHComHybridWordState.setAbortAll]
+    split_ifs <;> rfl
+  rw [length_encHybrid, length_encHybrid, hpub]
   nlinarith
 
 private abbrev hybridGrowthConst (n : ℕ) : ℕ := 4 * n * (2 * n + 1) + 128

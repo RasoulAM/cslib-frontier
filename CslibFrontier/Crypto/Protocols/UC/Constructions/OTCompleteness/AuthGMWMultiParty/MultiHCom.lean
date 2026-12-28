@@ -109,6 +109,8 @@ structure MultiHComBank (n : ℕ) : Type where
   openDelivered : List ℕ × Fin n → Bool := fun _ => false
   /-- Sticky abort flag for this sender's bank (already-delivered outputs persist). -/
   aborted : Bool := false
+  /-- Whether backdoor `.abort` is enabled (`decide C.Nonempty` captured at initialization). -/
+  canAbort : Bool := false
 
 /-- Whether every slot in `ids` has been committed in bank `bk`. -/
 def MultiHComBank.allCommitted {n : ℕ} (bk : MultiHComBank n) (ids : List ℕ) : Bool :=
@@ -120,9 +122,10 @@ structure MultiHComState (n : ℕ) : Type where
   /-- Globally consistent commitment bank owned by each sender. -/
   bank : Fin n → MultiHComBank n
 
-/-- Initial `MultiHComState` with slot capacity `c` in every sender's bank. -/
-def MultiHComState.init (n c : ℕ) : MultiHComState n :=
-  { bank := fun _ => { cap := c } }
+/-- Initial `MultiHComState` with slot capacity `c` and abort capability `canAbort` in every
+sender's bank. -/
+def MultiHComState.init (n c : ℕ) (canAbort : Bool := false) : MultiHComState n :=
+  { bank := fun _ => { cap := c, canAbort := canAbort } }
 
 /-- Pure party-port step of `fMultiHCom n cap`. -/
 def MultiHComState.stepInput {n : ℕ} (i : Fin n) (x : MultiHComInput n) (s : MultiHComState n) :
@@ -183,15 +186,18 @@ def MultiHComState.stepBackdoor {n : ℕ} (q : MultiHComBackdoor n) (s : MultiHC
     else (none, s)
   | .abort sender =>
     let bk := s.bank sender
-    (none, { bank := Function.update s.bank sender { bk with aborted := true } })
+    if bk.canAbort then
+      (none, { bank := Function.update s.bank sender { bk with aborted := true } })
+    else (none, s)
 
 /-- Ideal `n`-party globally consistent XOR-homomorphic bit-commitment functionality
-`fMultiHCom n cap`. -/
+`fMultiHCom n cap`. Backdoor `.abort` is enabled only when `C.Nonempty` (`canAbort` captured at
+initialization); under `C = ∅`, backdoor `.abort` is a no-op. -/
 def fMultiHCom (n : ℕ) (cap : ℕ → ℕ) :
     IdealFunctionality n (MultiHComInput n) (MultiHComOutput n)
       (MultiHComBackdoor n) (Option (MultiHComOutput n)) where
   State := MultiHComState n
-  init κ _ := pure (MultiHComState.init n (cap κ))
+  init κ C := pure (MultiHComState.init n (cap κ) (decide C.Nonempty))
   onInput i x s := pure (s.stepInput i x)
   onBackdoor q s := pure (s.stepBackdoor q)
 

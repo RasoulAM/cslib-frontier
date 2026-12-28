@@ -39,7 +39,6 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Tactic.NormNum
 
 /-!
 # UC commitment and RO commitment PPT tests
@@ -1287,7 +1286,7 @@ private example :
 
 /-- Concrete ideal `fMultiHCom` execution trace (`n = 3`) plus `n = 1` isolated-party boundary. -/
 private example :
-    (let s0 : MultiHComState 3 := MultiHComState.init 3 2
+    (let s0 : MultiHComState 3 := MultiHComState.init 3 2 true
      let s1 := (s0.stepInput 0 (.commit 0 true)).2
      let s2 := (s1.stepInput 0 (.commit 1 false)).2
      let s3 := (s2.stepBackdoor (.deliverCommit 0 0 2)).2
@@ -1333,7 +1332,7 @@ private example :
     let hm1 := applySenderAllPeers (0 : Fin 2) (.commit (multiHComDataSlot 2 0 0) true)
       (fun _ => HCom2State.init (multiHComPairCap 2 cap 0))
     let s0 : MultiHComSimState 2 := { hm := hm1 }
-    let sF0 := MultiHComState.init 2 1
+    let sF0 := MultiHComState.init 2 1 true
     let e01 := findPair (0 : Fin 2) 1 (by decide)
     pairSubBit hm1 0 1 (by decide) 0 = some true ∧
       Machine.closeEval (((execMachine (fMultiHCom 2 cap).toProtocol
@@ -1360,9 +1359,9 @@ private example :
 `firstHonest`, `alive`) and `equivocating` witness (`n = 2` vs `n = 3`, `C = {0}`). -/
 private example :
     let init2 : MultiHComIdealState 2 :=
-      ({ hm := fun _ => HCom2State.init 3 }, MultiHComState.init 2 1)
+      ({ hm := fun _ => HCom2State.init 3 }, MultiHComState.init 2 1 true)
     let s3 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-    let init3 : MultiHComIdealState 3 := (s3, MultiHComState.init 3 1)
+    let init3 : MultiHComIdealState 3 := (s3, MultiHComState.init 3 1 true)
     let hmEq : MultiHComSubState 3 :=
       fun e =>
         if e = findPair (0 : Fin 3) 1 (by decide) then
@@ -1412,7 +1411,7 @@ private example :
 `mkRealHm`, `mkRealMultiHCom`, and `multiHComKernel` checks (`n = 3`, `κ = 0`, `C = {0}`). -/
 private example (ω : MaskCoins 3 0 1) :
     let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-    let sF0 := MultiHComState.init 3 1
+    let sF0 := MultiHComState.init 3 1 true
     let e01 := findPair (0 : Fin 3) 1 (by decide)
     realMaskBit 0 1 s0 sF0 ω ⟨0, 0, 0, 0⟩ = false ∧
       realBits 0 1 s0 sF0 ω 1 (multiHComMaskSlot 0 0 (0 : Fin 3) 0) = none ∧
@@ -1428,13 +1427,14 @@ private example (ω : MaskCoins 3 0 1) :
 /-- Concrete `MultiHComInv` witness when only honest party `1`'s committed bits may vary from
 `MultiHComState.init 3 1`. -/
 private theorem test_init_multiHComInv (sF : MultiHComState 3)
-    (hcap : ∀ j, (sF.bank j).cap = 1) (hbits0 : (sF.bank 0).bits = fun _ => none)
+    (hcap : ∀ j, (sF.bank j).cap = 1) (hcanAb : ∀ j, (sF.bank j).canAbort = true)
+    (hbits0 : (sF.bank 0).bits = fun _ => none)
     (hcd : ∀ j, (sF.bank j).comDelivered = fun _ => false)
     (hop : ∀ j, (sF.bank j).opened = fun _ => none)
     (hod : ∀ j, (sF.bank j).openDelivered = fun _ => false)
     (hab : ∀ j, (sF.bank j).aborted = false) :
     MultiHComInv 0 1 ({0} : Finset (Fin 3)) { hm := fun _ => HCom2State.init 4 } sF :=
-  { capF := hcap, capHm := fun _ _ => rfl
+  { capF := hcap, canAbortF := fun j => by simp [hcanAb j], capHm := fun _ _ => rfl
     hmCorruptOpen := fun _ _ _ _ _ h => by cases h
     hmComDel := fun _ _ _ h => by cases h
     hmOpenDel := fun _ _ _ h => by cases h
@@ -1467,7 +1467,7 @@ private theorem test_init_multiHComInv (sF : MultiHComState 3)
 coupling discharges (`party`, `routedParty`, `subNet`) on `n = 3`, `C = {0}`. -/
 private example :
     let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-    let sF0 := MultiHComState.init 3 1
+    let sF0 := MultiHComState.init 3 1 true
     let cap : ℕ → ℕ := fun κ => κ + 1
     let e01 := findPair (0 : Fin 3) 1 (by decide)
     let k₁P : Option (MultiHComOutput 3) × MultiHComRealState 3 →
@@ -1500,8 +1500,8 @@ private example :
             (multiHComSim 3 cap) 0 {0}).handle
             (.inr (.inr (.sub e01 (.inl (0, .commit 0 true)))))).run (s0, sF0))).bind k₂R)
         (multiHComTotalBudget 0 1 {0} (s0, sF0)) := by
-  have hInv := test_init_multiHComInv (MultiHComState.init 3 1) (fun _ => rfl) rfl
-    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  have hInv := test_init_multiHComInv (MultiHComState.init 3 1 true) (fun _ => rfl) (fun _ => rfl)
+    rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
   refine ⟨hInv, ?_, ?_, ?_⟩
   · exact closeTo_step_multiHCom_party (fun κ => κ + 1) 0 {0} 0 (.commit 0 true) _ _ hInv _ _
       fun r st'' _ => by
@@ -1524,7 +1524,7 @@ private example :
 (including non-vacuous honest `.commitData 1 0` on `sF1`) for `n = 3`, `κ = 0`, `C = {0}`. -/
 private example :
     let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-    let sF0 := MultiHComState.init 3 1
+    let sF0 := MultiHComState.init 3 1 true
     let sF1 : MultiHComState 3 :=
       { sF0 with
         bank := Function.update sF0.bank 1
@@ -1554,14 +1554,15 @@ private example :
             (multiHComSim 3 cap) 0 ({0} : Finset (Fin 3))).handle
             (.inr (.inr (.outer q)))).run (s0, sF0))).bind k₂)
         (multiHComTotalBudget 0 1 ({0} : Finset (Fin 3)) (s0, sF0))) := by
-  let sF0 := MultiHComState.init 3 1
+  let sF0 := MultiHComState.init 3 1 true
   let sF1 : MultiHComState 3 :=
     { sF0 with
       bank := Function.update sF0.bank 1
         { sF0.bank 1 with bits := Function.update (sF0.bank 1).bits 0 (some false) } }
-  have hInv := test_init_multiHComInv sF0 (fun _ => rfl) rfl
+  have hInv := test_init_multiHComInv sF0 (fun _ => rfl) (fun _ => rfl) rfl
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
   have hInv1 := test_init_multiHComInv sF1
+    (fun j => by by_cases hj : j = 1 <;> simp [sF1, sF0, MultiHComState.init, hj])
     (fun j => by by_cases hj : j = 1 <;> simp [sF1, sF0, MultiHComState.init, hj])
     (by simp [sF1, sF0, MultiHComState.init, show (0 : Fin 3) ≠ 1 from by decide])
     (fun j => by by_cases hj : j = 1 <;> simp [sF1, sF0, MultiHComState.init, hj])
@@ -1594,7 +1595,7 @@ private example :
 `closeTo_step_multiHCom` on `n = 3`, `κ = 0`, `C = {0}`. -/
 private example :
     let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-    let sF0 := MultiHComState.init 3 1
+    let sF0 := MultiHComState.init 3 1 true
     let cap : ℕ → ℕ := fun κ => κ + 1
     let ck : CheckKey 3 := ⟨0, 0, 1, 0⟩
     let k₁R : MultiHComRealR 3 × MultiHComRealState 3 → PMF (MultiHComRealR 3) :=
@@ -1612,8 +1613,8 @@ private example :
             (.inr (.inr (.outer q)))).run (s0, sF0))).bind k₂R)
         (multiHComTotalBudget 0 1 ({0} : Finset (Fin 3)) (s0, sF0))) := by
   let s0 : MultiHComSimState 3 := { hm := fun _ => HCom2State.init 4 }
-  let sF0 := MultiHComState.init 3 1
-  have hInv := test_init_multiHComInv sF0 (fun _ => rfl) rfl
+  let sF0 := MultiHComState.init 3 1 true
+  have hInv := test_init_multiHComInv sF0 (fun _ => rfl) (fun _ => rfl) rfl
     (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
   have hk : ∀ (r : MultiHComRealR 3) (st'' : MultiHComIdealState 3),
       MultiHComInv 0 1 ({0} : Finset (Fin 3)) st''.1 st''.2 →
@@ -1695,19 +1696,21 @@ private example
     realizes_multiHCom_of_hCom2 hcap (fHCom2 _).toProtocol (fHCom2_polyBounded _) (Emulates.refl _)⟩
 
 /-- Checked honest-run completeness witnesses for `n = 3` (`κ = 1`, XOR `true`) and `n = 2`
-(`κ = 0`, XOR `false`), plus duplicate-commit overwrite rejection and abort propagation on
-`fMultiHCom 3`. -/
+(`κ = 0`, XOR `false`), plus duplicate-commit overwrite rejection and `canAbort`-gated abort
+propagation (positive at `canAbort = true`, no-op at `canAbort = false`) on `fMultiHCom 3`. -/
 private example :
     (exec (multiHComProtocol 3 fun _ => 4) (dummyAdversary 3 _ _) ∅
         (honestMultiHComEnv 3 0 2 0 2 true false) 1 []).eval = PMF.pure true ∧
       (exec (multiHComProtocol 2 fun _ => 2) (dummyAdversary 2 _ _) ∅
         (honestMultiHComEnv 2 0 1 0 1 true true) 0 []).eval = PMF.pure true ∧
-      (let s0 := MultiHComState.init 3 2
+      (let s0 := MultiHComState.init 3 2 true
        let s1 := (s0.stepInput 0 (.commit 0 true)).2
        let s2 := (s1.stepInput 0 (.commit 0 false)).2
        let s3 := (s2.stepBackdoor (.abort 0)).2
+       let sNoAb := MultiHComState.init 3 2 false
        (s2.bank 0).bits 0 = some true ∧
-         (s3.stepInput 1 (.queryCommit 0 0)).1 = some .aborted) := by
+         (s3.stepInput 1 (.queryCommit 0 0)).1 = some .aborted ∧
+         ((sNoAb.stepBackdoor (.abort 0)).2.stepInput 1 (.queryCommit 0 0)).1 = none) := by
   refine ⟨eval_exec_multiHCom_honest_complete (fun _ => 4) 0 2 true false 1 []
       (by decide) (by omega) (by omega) (by omega),
     eval_exec_multiHCom_honest_complete (fun _ => 2) 0 1 true true 0 []

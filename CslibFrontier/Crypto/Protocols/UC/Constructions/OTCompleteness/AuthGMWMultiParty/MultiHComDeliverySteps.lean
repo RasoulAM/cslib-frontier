@@ -191,6 +191,7 @@ private theorem inv_of_corrupt_bank_update {n : ℕ} {κ c : ℕ} {C : Finset (F
   have hne : ∀ o ∉ C, sF'.bank o = sF.bank o := fun o ho => by grind
   { hInv with
     capF := fun j => by grind [hInv.capF]
+    canAbortF := fun j => by grind [hInv.canAbortF]
     idealOpen := fun j ids v hv => by grind [hInv.idealOpen]
     idealComDel := fun j r' id' hc => by grind [hInv.idealComDel]
     idealOpenDel := fun j r' ids ho => by grind [hInv.idealOpenDel]
@@ -234,6 +235,7 @@ private theorem inv_of_backdoor_del_update {n : ℕ} {κ c : ℕ} {C : Finset (F
   have hoEq : ∀ j, (sF'.bank j).opened = (sF.bank j).opened := fun j => by grind
   { hInv with
     capF := fun j => by grind [hInv.capF]
+    canAbortF := fun j => by grind [hInv.canAbortF]
     idealOpen := fun j ids v hv =>
       have h0 := hInv.idealOpen j ids v (hoEq j ▸ hv)
       ⟨by simpa [MultiHComBank.allCommitted, hbEq j] using h0.1, (hbEq j).symm ▸ h0.2⟩

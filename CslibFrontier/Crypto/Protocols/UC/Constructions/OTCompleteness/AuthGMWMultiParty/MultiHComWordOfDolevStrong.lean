@@ -19,8 +19,8 @@ import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 
 Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, a point-to-point-channel realization, and interactive Turing
-machine UC [Canetti2020]: `multiHComHybridWordOfBC` still retains unconditional synchronous abort
-via `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, keeps local ideal
+machine UC [Canetti2020]: `multiHComHybridWordOfBC` still retains `C.Nonempty`-gated synchronous
+abort via `MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, keeps local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word` hybrids for fixed `(n, t)` with
 `C.card ≤ t ∨ C = Finset.univ`, restricts general adversaries to `SteadyAdversaryAdmissible`
 (`#5293`), and targets the uncapped profile `multiHComTarget` without `Computational.ExecCap`
@@ -68,9 +68,9 @@ corruption-threshold restriction.
   `MultiHComHybridWordState.pub` nor `fMultiBCWord` remains: all four one-bit consistency-check
   phases (`ackMask`, `challenge`, `response`, `pubVer`) travel through
   `DolevStrong.multiDSWordProtocol` in slot `0`. However, `MultiHComNetQ.abort` still marks the
-  sender aborted for every honest party at once (`MultiHComHybridWordState.setAbortAll`), even when
-  `C = ∅`, matching the unconditional `abort` of `fMultiHCom` and `fMultiHComWord`; abort is not
-  derived from Dolev–Strong broadcast.
+  sender aborted for every honest party at once (`MultiHComHybridWordState.setAbortAll`) when
+  `C.Nonempty` (no-op when `C = ∅`), matching the `canAbort`-gated `abort` of `fMultiHCom` and
+  `fMultiHComWord`; abort is not derived from Dolev-Strong broadcast.
 * **Remaining ideal hybrids (`#1212`).** Slot `0` runs the paired-state
   `DolevStrong.multiDSWordProtocol`, execution-equal to `DolevStrong.multiDSHybrid` composed with
   the local (simulator-emulated, non-global) ideal
@@ -252,8 +252,9 @@ pairwise `fHCom2Word` sessions `multiHComPairSubsWord n cap` on slots `e.succ`. 
 /-- Library construction (intermediate step of `#1212`): `multiHComHybridWordOfBC n cap` composed
 with `DolevStrong.multiDSWordProtocol` in slot `0` (execution-equal to `DolevStrong.multiDSHybrid`
 over local ideal `DolevStrong.fMultiSyncSigWord`) and pairwise ideal `fHCom2Word` sessions on slots
-`e.succ`. No ideal broadcast functionality or shared broadcast transcript remains; the unconditional
-synchronous abort of `MultiHComNetQ.abort` (`MultiHComHybridWordState.setAbortAll`) remains. -/
+`e.succ`. No ideal broadcast functionality or shared broadcast transcript remains; the
+`C.Nonempty`-gated synchronous abort of `MultiHComNetQ.abort`
+(`MultiHComHybridWordState.setAbortAll`, no-op when `C = ∅`) remains. -/
 @[expose] def multiHComWordProtocolOfDolevStrong (n t : ℕ) (cap : ℕ → ℕ) :
     Protocol n (MultiHComInput n) (MultiHComOutput n)
       (MultiHComOfDolevStrongCompNetQ n) (MultiHComOfDolevStrongCompNetR n) :=
@@ -462,8 +463,8 @@ private theorem sampled_advantage_le_global {n : ℕ} (t : ℕ) (cap : ℕ → �
   Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z _ =>
     (h z).trans (multiHComErr_le_global n cap C κ)
 
-/-- Intermediate step of `#1212` (no broadcast stand-in; retains unconditional synchronous abort
-`MultiHComHybridWordState.setAbortAll` and local ideal `DolevStrong.fMultiSyncSigWord` plus
+/-- Intermediate step of `#1212` (no broadcast stand-in; retains `C.Nonempty`-gated synchronous
+abort `MultiHComHybridWordState.setAbortAll` and local ideal `DolevStrong.fMultiSyncSigWord` plus
 pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids; pull-based word-port model, not ITM UC
 [Canetti2020], and neither `Computational.Realizes` nor `Computational.BoundedEmulation`; `#1212`
 remains open): for every `n : ℕ` (including `n = 0`), threshold `t : ℕ`, capacity schedule `cap`,
@@ -485,7 +486,7 @@ theorem advantage_multiHComWordOfDolevStrong_compSim_le {n : ℕ} (t : ℕ) (cap
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, but retains
-unconditional synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
+`C.Nonempty`-gated synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids for
 fixed `(n, t)` with `n ≥ 1` and `C.card ≤ t ∨ C = Finset.univ`, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
@@ -514,7 +515,7 @@ theorem multiHComWordOfDolevStrong_concreteWitness_of_syncAbort_of_card_le (n t 
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, but retains
-unconditional synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
+`C.Nonempty`-gated synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids for
 fixed `(n, t)` with `n ≥ 1` and `C.card ≤ t ∨ C = Finset.univ`, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
@@ -537,7 +538,7 @@ theorem multiHComWordOfDolevStrong_concreteEmulates_of_syncAbort_of_card_le (n t
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, but retains
-unconditional synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
+`C.Nonempty`-gated synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids for
 fixed `(n, t)` with `n ≥ 1` and `C.card ≤ t ∨ C = Finset.univ`, and leaves `multiHComTarget`
 uncapped without `Computational.ExecCap` `#10521`; uniform strict-PPT auxiliary-input samplers;
@@ -561,7 +562,7 @@ theorem multiHComWordOfDolevStrongDummyWitness_of_syncAbort_of_card_le (n t : �
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, but retains
-unconditional synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
+`C.Nonempty`-gated synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids for
 fixed `(n, t)` with `n ≥ 1` and `C.card ≤ t ∨ C = Finset.univ`, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without
@@ -584,7 +585,7 @@ theorem multiHComWordOfDolevStrongWitness_of_syncAbort_of_card_le (n t : ℕ) [N
 
 /-- Intermediate step of `#1212` (falls short of unrestricted `Computational.Realizes`,
 `Computational.BoundedEmulation`, and ITM UC [Canetti2020]: no broadcast stand-in, but retains
-unconditional synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
+`C.Nonempty`-gated synchronous abort `MultiHComHybridWordState.setAbortAll` over local ideal
 `DolevStrong.fMultiSyncSigWord` and pairwise `fHCom2Word (multiHComPairCap n cap)` hybrids for
 fixed `(n, t)` with `n ≥ 1` and `C.card ≤ t ∨ C = Finset.univ`, restricts general adversaries to
 `SteadyAdversaryAdmissible` `#5293`, and leaves `multiHComTarget` uncapped without

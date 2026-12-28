@@ -136,7 +136,7 @@ abbrev IdealState (n : ℕ) : Type := AuthGMWSimState n × AuthGMWState n
 
 /-- Initial simulator state for `(n, κ, c, C)`. -/
 @[expose] def initState (n κ c : ℕ) (C : Finset (Fin n)) : AuthGMWSimState n :=
-  { mh := MultiHComState.init n (mpGMWMultiStride n κ * c)
+  { mh := MultiHComState.init n (mpGMWMultiStride n κ * c) (decide C.Nonempty)
     hm := fun e => HComMulState.init (1 + mpGMWPairStride κ * c) (edgeCorrupt C e) }
 
 /-- Read a committed bit from `fMultiHCom`, defaulting to `false` when uncommitted. -/

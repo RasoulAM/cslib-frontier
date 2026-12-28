@@ -329,6 +329,7 @@ private theorem mkRealMH_upd_meta {c : ℕ} (hI : Inv κ c C hH s sF)
     (hbm : ∀ k id b, (s.mh.bank k).bits id = some b → (mh'.bank k).bits id = some b)
     (sd : Fin n) (f : MultiHComBank n → MultiHComBank n)
     (hfb : ∀ bk, (f bk).bits = bk.bits)
+    (hca : ∀ bk, (f bk).canAbort = bk.canAbort)
     (hfm : ∀ bk₁ bk₂, bk₁.cap = bk₂.cap → bk₁.comDelivered = bk₂.comDelivered →
       bk₁.opened = bk₂.opened → bk₁.openDelivered = bk₂.openDelivered →
       bk₁.aborted = bk₂.aborted →
@@ -345,18 +346,21 @@ private theorem mkRealMH_upd_meta {c : ℕ} (hI : Inv κ c C hH s sF)
   by_cases hk0 : k = pivot C hH
   · subst hk0
     obtain ⟨hc, hcd, hop, hod, hab⟩ := mkRealMH_meta κ c C (pivot C hH) s sF ω (pivot C hH)
+    have hca0 := mkRealMH_canAbort κ c C (pivot C hH) s sF ω (pivot C hH)
     by_cases hks : pivot C hH = sd
     · subst hks
       obtain ⟨c1, c2, c3, c4, c5⟩ := hfm _ _ hc hcd hop hod hab
-      refine MultiHComBank.ext ?_ ?_ ?_ ?_ ?_ ?_
+      refine MultiHComBank.ext ?_ ?_ ?_ ?_ ?_ ?_ ?_
       · simpa [mkRealMH, liftMH, hmh] using c1
       · simp only [Function.update_self, hfb, ← hb0]
       · simpa [mkRealMH, liftMH, hmh] using c2
       · simpa [mkRealMH, liftMH, hmh] using c3
       · simpa [mkRealMH, liftMH, hmh] using c4
       · simpa [mkRealMH, liftMH, hmh] using c5
+      · simp [mkRealMH, liftMH, hmh, hca]
     · obtain ⟨hc', hcd', hop', hod', hab'⟩ :=
         mkRealMH_meta κ c C (pivot C hH) { s with mh := mh' } sF ω (pivot C hH)
+      have hca' := mkRealMH_canAbort κ c C (pivot C hH) { s with mh := mh' } sF ω (pivot C hH)
       have hbk0 : s.mh.bank (pivot C hH) = ({ s with mh := mh' }.mh.bank (pivot C hH)) := by
         rw [hmh]
         dsimp only
@@ -370,6 +374,7 @@ private theorem mkRealMH_upd_meta {c : ℕ} (hI : Inv κ c C hH s sF)
         ((hop.trans (congrArg MultiHComBank.opened hbk0)).trans hop'.symm)
         ((hod.trans (congrArg MultiHComBank.openDelivered hbk0)).trans hod'.symm)
         ((hab.trans (congrArg MultiHComBank.aborted hbk0)).trans hab'.symm)
+        ((hca0.trans (congrArg MultiHComBank.canAbort hbk0)).trans hca'.symm)
   · by_cases hks : k = sd
     · subst hks
       dsimp only [mkRealMH, liftMH]
@@ -448,6 +453,7 @@ private theorem step_sub_mh_backdoor_upd (hI : Inv κ (cap κ) C hH s sF)
       (none, { bank := Function.update mh.bank sd (f (mh.bank sd)) }) else (none, mh))
     (hcap : (f (s.mh.bank sd)).cap = (s.mh.bank sd).cap)
     (hfb : ∀ bk, (f bk).bits = bk.bits)
+    (hca : ∀ bk, (f bk).canAbort = bk.canAbort)
     (hopen : (f (s.mh.bank sd)).opened = (s.mh.bank sd).opened)
     (hcd : g (s.mh.bank sd) = true → ∀ r id, (f (s.mh.bank sd)).comDelivered (id, r) = true →
       (s.mh.bank sd).comDelivered (id, r) = true ∨ ((s.mh.bank sd).bits id).isSome = true)
@@ -463,7 +469,7 @@ private theorem step_sub_mh_backdoor_upd (hI : Inv κ (cap κ) C hH s sF)
     refine step_sub_mh_finish hI (.inr bq) (by simp [routedPure_inr, hstep, hgs]) hM hbm
       (fun i _ => hbk i) (fun k _ => hbo k) fun ω => ?_
     simp only [routedPure_inr, hstep, hg ω, ite_eq_left hgs]
-    exact Prod.ext rfl (mkRealMH_upd_meta hI (fun i _ => hbk i) hbm sd f hfb hfm rfl ω)
+    exact Prod.ext rfl (mkRealMH_upd_meta hI (fun i _ => hbk i) hbm sd f hfb hca hfm rfl ω)
   · exact step_sub_mh_noop hI (.inr bq) (by simp [routedPure_inr, hstep, hgs])
       fun ω => by simp [routedPure_inr, hstep, hg ω, hgs]
 
@@ -487,8 +493,8 @@ private theorem step_sub_mh_backdoor (hI : Inv κ (cap κ) C hH s sF)
       (fun bk => { bk with comDelivered := Function.update bk.comDelivered (id, r) true })
       (fun bk => decide (r ≠ sd) && !bk.aborted && (bk.bits id).isSome)
       (fun ω => by simp [(mkRealMH_meta κ (cap κ) C (pivot C hH) s sF ω sd).2.2.2.2,
-        mkRealMH_bits_isSome]) (fun _ => rfl) rfl (fun _ => rfl) rfl (fun hg r' id' hd => ?_)
-      fun _ _ a b c d e => by simp [a, b, c, d, e]
+        mkRealMH_bits_isSome]) (fun _ => rfl) rfl (fun _ => rfl) (fun _ => rfl) rfl
+      (fun hg r' id' hd => ?_) fun _ _ a b c d e => by simp [a, b, c, d, e]
     by_cases hp : (id', r') = (id, r)
     · cases hp
       exact .inr (Bool.and_eq_true_iff.mp hg).2
@@ -499,11 +505,12 @@ private theorem step_sub_mh_backdoor (hI : Inv κ (cap κ) C hH s sF)
       (fun bk => decide (r ≠ sd) && !bk.aborted && (bk.opened ids).isSome)
       (fun ω => by
         obtain ⟨_, _, hop, _, hab⟩ := mkRealMH_meta κ (cap κ) C (pivot C hH) s sF ω sd
-        simp [hop, hab]) (fun _ => rfl) rfl (fun _ => rfl) rfl (fun _ _ _ hd => .inl hd)
-      fun _ _ a b c d e => by simp [a, b, c, d, e]
+        simp [hop, hab]) (fun _ => rfl) rfl (fun _ => rfl) (fun _ => rfl) rfl
+      (fun _ _ _ hd => .inl hd) fun _ _ a b c d e => by simp [a, b, c, d, e]
   | abort sd =>
     exact step_sub_mh_backdoor_upd hI (.abort sd) sd (fun bk => { bk with aborted := true })
-      (fun _ => true) (fun _ => rfl) (fun _ => rfl) rfl (fun _ => rfl) rfl (fun _ _ _ hd => .inl hd)
+      (fun bk => bk.canAbort) (fun ω => mkRealMH_canAbort κ (cap κ) C (pivot C hH) s sF ω sd)
+      (fun _ => rfl) rfl (fun _ => rfl) (fun _ => rfl) rfl (fun _ _ _ hd => .inl hd)
       (fun _ _ a b c d _ => by simp [a, b, c, d])
 
 /-- Discharge `StepOK` for a direct `fMultiHCom n` subroutine query. -/

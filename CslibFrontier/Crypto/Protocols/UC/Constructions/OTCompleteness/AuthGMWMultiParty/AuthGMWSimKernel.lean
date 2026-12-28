@@ -832,7 +832,7 @@ theorem mkRealSnap_init (κ c : ℕ) (C : Finset (Fin n)) (h₀ : Fin n) (ω : C
     by_cases hk : k = h₀
     · subst hk
       rw [Function.update_self]
-      exact MultiHComBank.ext rfl (funext fun _ => rfl) rfl rfl rfl rfl
+      exact MultiHComBank.ext rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl
     · exact Function.update_of_ne hk _ _
   · dsimp only [mkRealSnap, mkRealHMEdge, liftEdge]
     cases pairIndex (pair0 e) (pair1 e) (pair0_ne_pair1 e) h₀ with
@@ -904,6 +904,12 @@ theorem mkRealMH_meta (κ c : ℕ) (C : Finset (Fin n)) (h₀ : Fin n)
       bk.opened = (s.mh.bank k).opened ∧ bk.openDelivered = (s.mh.bank k).openDelivered ∧
       bk.aborted = (s.mh.bank k).aborted :=
   liftMH_meta κ c C h₀ s sF ω s.mh k
+
+/-- `mkRealMH` preserves `canAbort` on every bank. -/
+theorem mkRealMH_canAbort (κ c : ℕ) (C : Finset (Fin n)) (h₀ : Fin n)
+    (s : AuthGMWSimState n) (sF : AuthGMWState n) (ω : Coins n κ c) (k : Fin n) :
+    ((mkRealMH κ c C h₀ s sF ω).bank k).canAbort = (s.mh.bank k).canAbort := by
+  by_cases hk : k = h₀ <;> simp [mkRealMH, liftMH, hk]
 
 /-- `mhReply` on `mkRealMH` equals `mhReply` on `s.mh` for every input. -/
 theorem mhReply_mkRealMH (κ c : ℕ) (C : Finset (Fin n)) (h₀ : Fin n)

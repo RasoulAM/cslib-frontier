@@ -103,8 +103,8 @@ implicit-broadcast stand-ins:
   direct corruption-set branching, implicit relay of the input owner's `mpGMWPairLinIn` check, and
   shared write-once public transcript (`AuthGMWHybridState.pub`), together with
   `multiHComHybridWord`'s implicit non-equivocating authenticated broadcast
-  (`MultiHComHybridWordState.pub`, not an explicit broadcast subroutine) and unconditional
-  synchronous abort (`MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, even when
+  (`MultiHComHybridWordState.pub`, not an explicit broadcast subroutine) and `C.Nonempty`-gated
+  synchronous abort (`MultiHComNetQ.abort` / `MultiHComHybridWordState.setAbortAll`, no-op when
   `C = ∅`).
 * **Local hybrid functionalities and inline channels (`#1212`):** `pairCount n` local ideal
   pairwise `fHCom2Word` sessions (inside `multiHComWordProtocol` on session `0`) and, on each of the

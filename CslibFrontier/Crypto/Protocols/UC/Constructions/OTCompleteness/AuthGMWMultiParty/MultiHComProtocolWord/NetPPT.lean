@@ -194,21 +194,24 @@ theorem length_setAbortAll_party_le {n : ℕ} (C : Finset (Fin n)) (sender : Fin
     (st : MultiHComHybridWordState n) :
     (encFinFn n (encMultiHComPartyWordState n) (st.setAbortAll C sender).party).length ≤
       (encFinFn n (encMultiHComPartyWordState n) st.party).length + 2 * n * (2 * n + 1) := by
-  have hstep (i : Fin n) : 2 * (encMultiHComPartyWordState n
-        ((st.setAbortAll C sender).party i)).length + 1 ≤
-      (2 * (encMultiHComPartyWordState n (st.party i)).length + 1) + 2 * (2 * n + 1) := by
-    have hs : sender.val < n := sender.isLt
-    dsimp only [MultiHComHybridWordState.setAbortAll]
-    split_ifs
-    · exact Nat.le_add_right _ _
-    · rw [length_encParty, length_encParty, encList_cons]
-      enc_len [encFinEnum_fin_apply]
-  have hsum := (Finset.sum_le_sum (s := (Finset.univ : Finset (Fin n))) fun i _ =>
-    hstep i).trans_eq Finset.sum_add_distrib
-  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-    smul_eq_mul, ← length_encFinFn, ← length_encFinFn] at hsum
-  refine hsum.trans_eq (congrArg _ ?_)
-  rw [Nat.mul_left_comm, Nat.mul_assoc]
+  dsimp only [MultiHComHybridWordState.setAbortAll]
+  split_ifs with hC
+  · have hstep (i : Fin n) : 2 * (encMultiHComPartyWordState n
+          (if i ∈ C then st.party i
+            else { st.party i with aborted := sender :: (st.party i).aborted })).length + 1 ≤
+        (2 * (encMultiHComPartyWordState n (st.party i)).length + 1) + 2 * (2 * n + 1) := by
+      have hs : sender.val < n := sender.isLt
+      split_ifs
+      · exact Nat.le_add_right _ _
+      · rw [length_encParty, length_encParty, encList_cons]
+        enc_len [encFinEnum_fin_apply]
+    have hsum := (Finset.sum_le_sum (s := (Finset.univ : Finset (Fin n))) fun i _ =>
+      hstep i).trans_eq Finset.sum_add_distrib
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      smul_eq_mul, ← length_encFinFn, ← length_encFinFn] at hsum
+    refine hsum.trans_eq (congrArg _ ?_)
+    rw [Nat.mul_left_comm, Nat.mul_assoc]
+  · exact Nat.le_add_right _ _
 
 /-- Querying a single pairwise `fHCom2Word` subroutine has request cost bounded linearly in the
 query length. -/
@@ -273,16 +276,21 @@ theorem isCostBounded_qAllPeers {n : ℕ} [NeZero n] (sender : Fin n) (x : HComI
     (hst : ComputableInPolyTime st encIn (encMultiHComHybridWordState n)) :
     ComputableInPolyTime (fun a => (st a).setAbortAll (C a) (sender a))
       encIn (encMultiHComHybridWordState n) := by
-  have hpt : ComputableInPolyTime
-      (fun a => fun i : Fin n =>
-        if i ∈ C a then (st a).party i
-        else { (st a).party i with aborted := sender a :: ((st a).party i).aborted })
-      encIn (encFinFn n (encMultiHComPartyWordState n)) :=
+  have hne : ComputableInPolyTime (fun a => decide (C a).Nonempty) encIn encBool :=
+    (ComputableInPolyTime.of_finite (fun S : Finset (Fin n) => decide S.Nonempty)).comp hC
+  let partyFn (a : γ) (i : Fin n) : MultiHComPartyWordState n :=
+    if i ∈ C a then (st a).party i
+    else { (st a).party i with aborted := sender a :: ((st a).party i).aborted }
+  have hpt : ComputableInPolyTime partyFn encIn (encFinFn n (encMultiHComPartyWordState n)) :=
     ComputableInPolyTime.finFn fun i => by
       have hi : ComputableInPolyTime (fun _ : γ => i) encIn (encFinEnum (Fin n)) := .const i
       realize_ppt
-  exact encMultiHComHybridWordState_mk_polyTime n hpt
-    (encMultiHComHybridWordState_pub_polyTime n hst)
+  have hset : ComputableInPolyTime
+      (fun a => ({ party := partyFn a, pub := (st a).pub } : MultiHComHybridWordState n))
+      encIn (encMultiHComHybridWordState n) :=
+    encMultiHComHybridWordState_mk_polyTime n hpt (encMultiHComHybridWordState_pub_polyTime n hst)
+  exact (ComputableInPolyTime.ite_decide hne hset hst).of_enc_eq fun a => by
+    simp only [MultiHComHybridWordState.setAbortAll, partyFn]
 
 /-- `multiHComPairCap n cap` is computable in polynomial time from unary `κ` to binary `encNat`
 whenever `cap` is. -/

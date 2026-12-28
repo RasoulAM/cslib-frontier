@@ -93,9 +93,9 @@ certificates (`Protocol.IsPPT`, `Adversary.IsPPT`, and `IsPPT`).
   `Finset.Nonempty`-gated `AuthGMWNetQ.abort` barriers, direct corruption-set branching, implicit
   relay of the input owner's `mpGMWPairLinIn` check, and a shared write-once public transcript
   `AuthGMWHybridState.pub`) and from `multiHComHybridWord` (implicit non-equivocating authenticated
-  broadcast `MultiHComHybridWordState.pub` and unconditional synchronous abort via
-  `MultiHComNetQ.abort` and `MultiHComHybridWordState.setAbortAll`, even when `Cset = ∅`). Realizing
-  the subroutines over bit OT removes none of these.
+  broadcast `MultiHComHybridWordState.pub` and `Cset.Nonempty`-gated synchronous abort via
+  `MultiHComNetQ.abort` and `MultiHComHybridWordState.setAbortAll`, no-op when `Cset = ∅`).
+  Realizing the subroutines over bit OT removes none of these.
 * **Hybrid functionality and inline channels (`#1212`).** The only ideal subroutine is local
   (non-global) `fot Bool`, in nested dynamic-SID sessions beneath each unordered pair
   `(pair0 e, pair1 e)`. Both directions occur: `pair0 e → pair1 e`, and `pair1 e → pair0 e` through

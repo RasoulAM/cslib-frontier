@@ -232,10 +232,12 @@ structure MultiHComSimState (n : ℕ) : Type where
           | none => pure (.ack, s)
         else pure (.ack, s)
       else pure (.ack, s)
-    | .abort sender => do
-      let _ ← queryNet (NetR := RoutedNetR (MultiHComOutput n) (Option (MultiHComOutput n)))
-        (.inr (.abort sender))
-      pure (.ack, { s with aborted := Function.update s.aborted sender true })
+    | .abort sender =>
+      if C.Nonempty then do
+        let _ ← queryNet (NetR := RoutedNetR (MultiHComOutput n) (Option (MultiHComOutput n)))
+          (.inr (.abort sender))
+        pure (.ack, { s with aborted := Function.update s.aborted sender true })
+      else pure (.ack, s)
   { State := MultiHComSimState n
     init := pure { hm := fun _ => HCom2State.init (multiHComPairCap n cap κ) }
     handle
@@ -422,8 +424,10 @@ theorem closeEval_multiHComIdeal_subNet {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ)
       else PMF.pure (.ack, (s, sF))
     else PMF.pure (.ack, (s, sF))
   | .abort sender =>
-    PMF.pure (.ack, ({ s with aborted := Function.update s.aborted sender true },
-      (sF.stepBackdoor (.abort sender)).2))
+    if C.Nonempty then
+      PMF.pure (.ack, ({ s with aborted := Function.update s.aborted sender true },
+        (sF.stepBackdoor (.abort sender)).2))
+    else PMF.pure (.ack, (s, sF))
 
 private theorem runWith_idealNet_inl {n : ℕ} {α : Type} (cap : ℕ → ℕ)
     (C : Finset (Fin n)) {i : Fin n} (hi : i ∈ C) (x : MultiHComInput n)
@@ -525,6 +529,8 @@ theorem closeEval_multiHComIdeal_net {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ) (C
         exact hp _ _ _
     · simp only [dite_eq_right hne]
       exact hp _ _ _
-  · uc_norm! [ProbOracleComp.runWith_bind, runWith_idealNet_inr, ProbOracleComp.runWith_pure]
+  · split_ifs
+    · uc_norm! [ProbOracleComp.runWith_bind, runWith_idealNet_inr, ProbOracleComp.runWith_pure]
+    · exact hp _ _ _
 
 end Cslib.Crypto.Protocols.UC

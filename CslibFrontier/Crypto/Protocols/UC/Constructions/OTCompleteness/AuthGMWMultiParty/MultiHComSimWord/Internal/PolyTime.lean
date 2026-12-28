@@ -661,8 +661,15 @@ private theorem oppt_deliverOpen (n : ℕ) [NeZero n] {cap : ℕ → ℕ} :
 private theorem oppt_abort (n : ℕ) [NeZero n] {cap : ℕ → ℕ} :
     OuterOPPT n (encFinEnum (Fin n)) fun x =>
       handleOuterWord x.1.param.secParam (cap x.1.param.secParam) x.1.param.corrupted
-        (.abort x.2) x.1.state :=
-  (multiHComIdealNetPort n).lowerWith_queryPure (by realize_ppt) (by realize_ppt) (by realize_ppt)
+        (.abort x.2) x.1.state := by
+  have hne : ComputableInPolyTime (fun x : SimCtx n × Fin n => decide x.1.param.corrupted.Nonempty)
+      (encProd (encSimCtx n) (encFinEnum (Fin n))) encBool :=
+    (ComputableInPolyTime.of_finite (fun S : Finset (Fin n) => decide S.Nonempty)).comp
+      (by realize_ppt)
+  refine (multiHComIdealNetPort n).lowerWith_cond hne ?_
+    ((multiHComIdealNetPort n).lowerWith_pure (by realize_ppt))
+  exact (multiHComIdealNetPort n).lowerWith_queryPure (by realize_ppt) (by realize_ppt)
+    (by realize_ppt)
 
 private theorem oppt_handleOuterWord (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :

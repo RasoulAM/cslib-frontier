@@ -232,6 +232,7 @@ exists). -/
 structure MultiHComInv {n : ℕ} (κ c : ℕ) (C : Finset (Fin n))
     (s : MultiHComSimState n) (sF : MultiHComState n) : Prop where
   capF : ∀ i, (sF.bank i).cap = c
+  canAbortF : ∀ i, (sF.bank i).canAbort = decide C.Nonempty
   capHm : ∀ e role, ((s.hm e).bank role).cap = (n * (κ + 1) + 1) * c
   hmCorruptOpen : ∀ e role, pairEmb (pair0 e) (pair1 e) (pair0_ne_pair1 e) role ∈ C →
     ∀ slots v, ((s.hm e).bank role).opened slots = some v →

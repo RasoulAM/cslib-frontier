@@ -62,11 +62,11 @@ broadcast abstraction with explicit `fbc` composition would be tracked under `#1
   parties writing via `ackMask`, `sampleChallenge`, `respondCheck`, and `verifyCheck` latch a
   single globally visible value, ruling out equivocation (essential for `n ≥ 3` cross-verifier
   consistency and strictly stronger than pairwise `fHCom2` plus point-to-point channels).
-* **Unconditional synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`):** `abort sender` flips
-  `aborted sender := true` for every honest party `i ∉ C` simultaneously and unconditionally (even
-  when `C = ∅`, matching `fMultiHCom` and `fHCom`'s synchronous-abort convention; already-delivered
-  outputs persist). Pairwise `fHCom2` aborts or failed consistency checks instead suppress
-  `canDeliverCommit` / delivery without setting `aborted`.
+* **`C.Nonempty`-gated synchronous abort (`MultiHComNetQ.abort` / `setAbortAll`):** when
+  `C.Nonempty`, `abort sender` flips `aborted sender := true` for every honest party `i ∉ C`
+  simultaneously (matching `fMultiHCom`'s `canAbort`-gated synchronous abort; already-delivered
+  outputs persist), and when `C = ∅` it is a no-op. Pairwise `fHCom2` aborts or failed consistency
+  checks instead suppress `canDeliverCommit` / delivery without setting `aborted`.
 
 ## Main definitions
 
@@ -255,11 +255,14 @@ def canDeliverCommit {n : ℕ} (κ : ℕ) (pub : MultiHComPubState n) (sender : 
         let vk : VerKey n := ⟨j, ⟨sender, id, k, t⟩⟩
         pub.pubAckMask vk && pub.pubVer vk
 
-/-- Set `aborted sender := true` on every honest party `i ∉ C`. -/
+/-- Set `aborted sender := true` on every honest party `i ∉ C` when `C.Nonempty`; no-op when
+`C = ∅`. -/
 def setAbortAll {n : ℕ} (C : Finset (Fin n)) (sender : Fin n)
     (pt : Fin n → MultiHComPartyState n) : Fin n → MultiHComPartyState n :=
-  fun i => if i ∈ C then pt i
-    else { pt i with aborted := Function.update (pt i).aborted sender true }
+  if C.Nonempty then
+    fun i => if i ∈ C then pt i
+      else { pt i with aborted := Function.update (pt i).aborted sender true }
+  else pt
 
 /-- Extract the opened bit from a pairwise `fHCom2` `queryOpen` reply matching `ids`. -/
 def extractPairOpened (ids : List ℕ) : Option HComOutput → Option Bool
@@ -439,7 +442,7 @@ def multiHComNetHandle {n : ℕ} (κ c : ℕ) (C : Finset (Fin n)) (q : MultiHCo
 
 /-- Multi-session hybrid protocol targeting `fMultiHCom n cap` from `pairCount n` pairwise `fHCom2`
 subroutine sessions, using `MultiHComHybridState.pub` as an implicit non-equivocating authenticated
-broadcast transcript and `setAbortAll` for unconditional synchronous abort. -/
+broadcast transcript and `setAbortAll` for `C.Nonempty`-gated synchronous abort. -/
 def multiHComHybrid (n : ℕ) (cap : ℕ → ℕ) :
     MultiHybridProtocol (pairCount n) n (MultiHComInput n) (MultiHComOutput n)
       (MultiHComNetQ n) MultiHComNetR HComInput HComOutput := fun κ C => {

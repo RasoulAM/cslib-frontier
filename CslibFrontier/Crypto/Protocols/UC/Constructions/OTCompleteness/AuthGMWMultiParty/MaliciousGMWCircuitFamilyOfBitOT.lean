@@ -99,8 +99,8 @@ model, with no computational hardness assumption. No equivalence with interactiv
   the input owner's `mpGMWPairLinIn` check, and the shared write-once transcript
   `AuthGMWHybridState.pub`) and from `multiHComHybridWord` (implicit non-equivocating authenticated
   broadcast via `MultiHComHybridWordState.pub`, not an explicit broadcast subroutine, and
-  unconditional synchronous abort via `MultiHComNetQ.abort` /
-  `MultiHComHybridWordState.setAbortAll`, even when `Cset = ∅`).
+  `Cset.Nonempty`-gated synchronous abort via `MultiHComNetQ.abort` /
+  `MultiHComHybridWordState.setAbortAll`, no-op when `Cset = ∅`).
 * **Local hybrid functionality and inline channels (`#1212`):** the only ideal subroutine is local
   (non-global) `fot Bool`, in nested dynamic-SID sessions beneath each unordered pair
   `(pair0 e, pair1 e)`. Both directions occur: `pair0 e → pair1 e`, and `pair1 e → pair0 e` through

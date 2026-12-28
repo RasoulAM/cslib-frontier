@@ -285,9 +285,11 @@ def handleOuterWord {n : ℕ} (κ c : ℕ) (C : Finset (Fin n)) (q : MultiHComNe
         let _ ← queryNet (NetR := IdealR n) (.inr (.deliverOpen sender ids r))
         pure (.ack, s')
     else pure (.ack, s)
-  | .abort sender => do
-    let _ ← queryNet (NetR := IdealR n) (.inr (.abort sender))
-    pure (.ack, { s with aborted := sender :: s.aborted })
+  | .abort sender =>
+    if decide C.Nonempty then do
+      let _ ← queryNet (NetR := IdealR n) (.inr (.abort sender))
+      pure (.ack, { s with aborted := sender :: s.aborted })
+    else pure (.ack, s)
 
 /-- Word-state handler for statically routed real-network queries `MultiHComRealQ n`. -/
 def handleSimWord {n : ℕ} (κ c : ℕ) (C : Finset (Fin n)) (q : MultiHComRealQ n)
@@ -608,7 +610,8 @@ private theorem handleOuter_map_state {n : ℕ} (cap : ℕ → ℕ) (κ : ℕ) (
       lookup_cons_eq_functionUpdate]
   | abort sender =>
     dsimp only [handleOuterWord, MultiHComSimWordState.toSimState]
-    simp only [bind_assoc, pure_bind, map_bind, map_pure, Prod.map_apply, id_eq,
+    by_cases hC : C.Nonempty <;> simp only [hC, decide_true, decide_false, Bool.false_eq_true,
+      ↓reduceIte, bind_assoc, pure_bind, map_bind, map_pure, Prod.map_apply, id_eq,
       MultiHComSimWordState.toSimState, contains_cons_eq_functionUpdate]
 
 /-- Every activation of `handleSimWord` agrees with `multiHComSim` under `toSimState`, issuing the

@@ -141,6 +141,7 @@ private theorem inv_party_bank_update {n : ℕ} {κ c : ℕ} {C : Finset (Fin n)
     (hcap : bk'.cap = (sF.bank i).cap) (hcomDel : bk'.comDelivered = (sF.bank i).comDelivered)
     (hopDel : bk'.openDelivered = (sF.bank i).openDelivered)
     (hab : bk'.aborted = (sF.bank i).aborted)
+    (hcanAb : bk'.canAbort = (sF.bank i).canAbort)
     (hidealOpen : ∀ ids v, bk'.opened ids = some v →
       bk'.allCommitted ids = true ∧ v = xorBits bk'.bits ids)
     (hidealComDel : ∀ r id, bk'.comDelivered (id, r) = true → (bk'.bits id).isSome = true)
@@ -156,6 +157,7 @@ private theorem inv_party_bank_update {n : ℕ} {κ c : ℕ} {C : Finset (Fin n)
     MultiHComInv κ c C s { bank := Function.update sF.bank i bk' } :=
   { hInv with
     capF := fun j => by grind [Function.update_apply, hInv.capF]
+    canAbortF := fun j => by grind [Function.update_apply, hInv.canAbortF]
     idealOpen := fun j ids v hv => by grind [Function.update_apply, hInv.idealOpen]
     idealComDel := fun j r id hc => by grind [Function.update_apply, hInv.idealComDel]
     idealOpenDel := fun j r ids ho => by grind [Function.update_apply, hInv.idealOpenDel]
@@ -293,7 +295,7 @@ private theorem closeTo_step_party_honest_bank_upd {n : ℕ} {β : Type} (cap : 
     let ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs
     Option.isSome_iff_exists.mpr ⟨b, h a b hb⟩
   closeTo_step_party_honest cap κ C hi x (sF' := ⟨Function.update sF.bank i bk'⟩) (r := none)
-    (inv_party_bank_update hInv hi rfl rfl rfl rfl hidealOpen
+    (inv_party_bank_update hInv hi rfl rfl rfl rfl rfl hidealOpen
       (fun r id hc => isSomeMono hbitsMono (hInv.idealComDel i r id hc))
       (fun r ids ho => isSomeMono hopMono (hInv.idealOpenDel i r ids ho))
       (fun id hdc =>

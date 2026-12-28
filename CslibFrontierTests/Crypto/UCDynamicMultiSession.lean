@@ -7,7 +7,6 @@ Authors: Samuel Schlesinger, Phillipp Schoppmann, Jonathan Katz
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.MultiWordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.MultiExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfDolevStrongExecCut
 import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSession
@@ -3017,7 +3016,7 @@ private theorem eval_probeCommitEnv_ideal (n : ℕ) (C : Finset (Fin n)) {i : Fi
     (exec (fMultiHComWord n mhCap).toProtocol S C (probeCommitEnv n i sender) κ z).eval =
       PMF.pure (z.headD false) := by
   let MI := execMachine (fMultiHComWord n mhCap).toProtocol S κ C
-  let s₀ : MultiHComWordState := MultiHComWordState.init (mhCap κ)
+  let s₀ : MultiHComWordState := MultiHComWordState.init (mhCap κ) (decide C.Nonempty)
   let mk (sA : (S κ C).State) : MI.State := (sA, s₀)
   have hinit : MI.init.eval = (S κ C).init.eval.map mk := by
     change (pure s₀ >>= fun sP => (S κ C).init >>= fun sA => pure (sA, sP)).eval = _

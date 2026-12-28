@@ -184,6 +184,8 @@ private theorem computable_findPair_elim {n : ℕ} {γ β : Type} {eg : γ ↪ L
           hed
       realize_ppt [HComMulWordState.init, HComAndWordState.init, HCom2WordState.init,
         HComWordState.init, mpGMWPairStride]
+  have hcanAb : ComputableInPolyTime (fun a => decide (C a).Nonempty) eg encBool :=
+    (ComputableInPolyTime.of_finite (fun S : Finset (Fin n) => decide S.Nonempty)).comp hC
   realize_ppt [init, MultiHComWordState.init, mpGMWMultiStride]
 
 /-! ### Shadow subroutine and `PairMapWord` helpers -/
