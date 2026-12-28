@@ -10598,6 +10598,14 @@ Deleting this term preserves every sign, so taking `S` to be the full set gives 
 Both results are registered in [ODonnellThresholdApproximation](../CslibFrontierResults/Entries/ODonnellThresholdApproximation.lean).
 §5.1, pp. 116–117, Definition 5.7 (the sparsity of a PTF representation `f = sgn(p)` is the number of terms of `p`), Theorem 5.10 and Corollary 5.11 (any PTF representation of `IP_{2n}` has sparsity at least `2^n`, since by Exercise 1.1 every Fourier coefficient of `IP_{2n}` has absolute value `2^{−n}`); [InnerProductPTF](../CslibFrontier/Foundations/BooleanAnalysis/InnerProductPTF.lean) states it in `Cslib.BitString.two_pow_le_card_dotProduct_fstBits_sndBits_of_nonneg_mul` for every family `T` outside which the coefficients of `p` vanish, under the weaker sign condition `IP_{2n} · p ≥ 0`, which also allows `IP_{2n} = −1` where `p = 0`.
 There the hypothesis `p ≠ 0` is needed for every `n` (`p = 0` and `T` empty meet the others); the book leaves `p ≢ 0` implicit, and for its representations with `sgn(0) = 1` it matters only for `n = 0`, where `IP_0 = 1`.
+§5.1, p. 117, Theorem 5.12 and Corollary 5.13 use the Fourier one-norm `A`.
+[SparseApproximation](../CslibFrontier/Probability/BitString/SparseApproximation.lean) samples signed characters with probabilities proportional to absolute Fourier coefficients.
+[Hoeffding’s inequality](../CslibFrontier/Probability/Concentration.lean) and a union bound give strict uniform error below `δ` for any real target, `δ > 0` and any `s ≥ 4nA²/δ²` samples.
+The zero target, excluded in the book, needs no terms.
+For a Boolean target, `δ = 1` gives a strict PTF and a majority of exactly `⌈4nA²⌉` possibly repeated signed parities.
+Both statements use positive dimension as in the sampling argument.
+At `n = 0` the bound permits zero samples, which cannot approximate the constant one to strict error below one.
+[ODonnellSparseApproximation](../CslibFrontierResults/Entries/ODonnellSparseApproximation.lean) registers both results.
 §2.6, p. 64, Exercise 2.39 (`NS_δ[f] ≤ 2α` for all `δ ∈ [0, 1]`, for `f : {−1, 1}ⁿ → {−1, 1}` with `α = min(Pr[f = 1], Pr[f = −1])`).
 [Noise](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean) proves it for every `δ ≤ 1`, with `α` written as the relative Hamming distance to the nearer constant, as for Theorem 2.39 in [EdgeIsoperimetry](../CslibFrontier/Foundations/BooleanAnalysis/EdgeIsoperimetry.lean), and also bounds `NS_δ[f]` by twice the distance to either constant.
 §9.6, p. 270, Corollary 9.32: if `Var[f] ≥ 1/2`, some `S` with `0 < |S| ≤ O(I[f])` has squared Fourier coefficient at least exp(−O(I[f]²)), proved by taking `ε = 1/8` in Friedgut's Junta Theorem (p. 269), whose spectral half comes from the proof of Theorem 9.28 (pp. 268–269); and Remark 9.33: if `Var[f] < 1/2`, the squared empty coefficient is at least `1/2`.

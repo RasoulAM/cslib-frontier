@@ -647,36 +647,12 @@ private theorem exists_hoeffding_sample {ι : Type*} [Fintype ι]
     (hprob : 2 * (Fintype.card X : ℝ) * Real.exp (-(T : ℝ) * η ^ 2 / 2) < 1) :
     ∃ idx : Fin T → ι, ∀ x : X,
       |(∑ t : Fin T, g (idx t) x) / T - ∑ i, μ i * g i x| ≤ η := by
-  classical
-  let q : PMF ι := ⟨fun i => ENNReal.ofReal (μ i), by
-    simpa [← ENNReal.ofReal_sum_of_nonneg fun i _ => hμ0 i, hμ1] using
-      hasSum_fintype fun i : ι => ENNReal.ofReal (μ i)⟩
-  let P : PMF (Fin T → ι) := Cslib.Probability.PMF.pi fun _ : Fin T => q
-  let bad (x : X) : Set (Fin T → ι) :=
-    {idx | η < |(∑ t : Fin T, g (idx t) x) / T - ∑ i, μ i * g i x|}
-  have hbad (x : X) :
-      P.toOuterMeasure (bad x) ≤ ENNReal.ofReal (2 * Real.exp (-(T : ℝ) * η ^ 2 / 2)) :=
-    (P.toOuterMeasure.mono (s₁ := bad x) (s₂ := {idx | η ≤ |(∑ t : Fin T, g (idx t) x) / T -
-        ∑ i, (q i).toReal * g i x|}) fun _ hidx => by
-      simpa only [Set.mem_ofPred_eq,
-          show ∀ i, (q i).toReal = μ i from fun i => ENNReal.toReal_ofReal (hμ0 i)]
-        using (show η < _ from hidx).le).trans <|
-      (Cslib.Probability.PMF.pi_abs_sum_div_sub_sum_mul_ge_le (m := T) hT q
-        (fun i => g i x) (fun i => hg i x) hη.le).trans_eq (by
-        congr 3
-        ring)
-  have hunion : P.toOuterMeasure (⋃ x : X, bad x) < 1 := by
-    have hle : P.toOuterMeasure (⋃ x : X, bad x) ≤
-        ∑ _x : X, ENNReal.ofReal (2 * Real.exp (-(T : ℝ) * η ^ 2 / 2)) :=
-      (MeasureTheory.measure_iUnion_le bad).trans <|
-        (tsum_fintype _).le.trans (Finset.sum_le_sum fun x _ => hbad x)
-    ennreal_to_real at hle ⊢
-    simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul] at hle
-    linarith
-  obtain ⟨idx, hidx⟩ : (⋃ x : X, bad x)ᶜ.Nonempty := Set.nonempty_compl.2 fun h =>
-    (h ▸ (by simpa only [PMF.toOuterMeasure_apply, Set.indicator_univ] using P.tsum_coe :
-      P.toOuterMeasure Set.univ = 1) ▸ hunion).false
-  exact ⟨idx, fun x => not_lt.1 fun hlt => hidx (Set.mem_iUnion.2 ⟨x, hlt⟩)⟩
+  let q : PMF ι := PMF.ofFintype (fun i => ENNReal.ofReal (μ i)) (by
+    rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hμ0 i), hμ1, ENNReal.ofReal_one])
+  obtain ⟨idx, hidx⟩ := Cslib.Probability.PMF.exists_samples_close hT q
+    (fun x i => g i x) (fun x i => hg i x) hη.le (by simpa only [neg_mul] using hprob)
+  refine ⟨idx, fun x => ?_⟩
+  simpa only [q, PMF.ofFintype_apply, ENNReal.toReal_ofReal (hμ0 _)] using (hidx x).le
 
 omit [Nonempty X] in
 /-- Carathéodory reduction for nonnegative linear combinations in `X → ℝ`: any nonnegative
