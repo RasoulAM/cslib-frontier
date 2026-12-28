@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.BitString.Counter
 public import CslibFrontier.Foundations.Data.BitString.List.Binary
 
 import CslibFrontier.Foundations.Data.BitString.Binary
+import CslibFrontier.Foundations.Data.Nat.Clog
 import CslibFrontier.Tactic.LinarithCast
 
 /-!
@@ -35,12 +36,23 @@ never expands its input by more than a vanishing fraction over the fixed-length 
 
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.pairsToBits`,
   `Cslib.Algorithms.Lean.LempelZiv.LZ78.bitsToPairs`: the bit code of (pointer, symbol) pairs.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.PointersLt`: the dictionary-bounds invariant on pairs.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.encodeBits`,
   `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodeBits`: the LZ78 bit code.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.bitsToPairsImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodeBitsImpl`: single-pass and array-backed compiler
+  implementations of `bitsToPairs` and `decodeBits` (no formal running-time theorem is claimed).
 
 ## Main results
 
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.bitsToPairs_pointersLt`: every pair list accepted by
+  `bitsToPairs` satisfies `PointersLt`.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.pairsToBits_of_bitsToPairs`: re-encoding any pair list
+  accepted by `bitsToPairs` recovers the exact input bitstring.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodeBits_encodeBits`: the bit code is lossless.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.bitsToPairs_eq_bitsToPairsImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodeBits_eq_decodeBitsImpl`: proved `@[csimp]`
+  replacements of `bitsToPairs` and `decodeBits`.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.length_encodeBits`: the exact length.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.length_encodeBits_le`: at most
   `c (⌈log₂ c⌉ + ⌈log₂ k⌉)`.
@@ -117,14 +129,63 @@ theorem length_pairsToBits (e : α ≃ Fin k) (i : ℕ) (ps : List (ℕ × α)) 
     omega
 
 /-- The pointers are in range: the pair at position `i` points below `i + 1`. -/
-private def PointersLt : ℕ → List (ℕ × α) → Prop
+def PointersLt : ℕ → List (ℕ × α) → Prop
   | _, [] => True
   | i, (j, _) :: ps => j < i + 1 ∧ PointersLt (i + 1) ps
+
+/-- The empty pair list has in-range pointers at every position. -/
+@[simp] theorem pointersLt_nil (i : ℕ) : PointersLt i ([] : List (ℕ × α)) := trivial
+
+/-- Cons characterization of `PointersLt`. -/
+@[simp] theorem pointersLt_cons (i j : ℕ) (a : α) (ps : List (ℕ × α)) :
+    PointersLt i ((j, a) :: ps) ↔ j < i + 1 ∧ PointersLt (i + 1) ps :=
+  Iff.rfl
+
+/-- Every pair list accepted by `bitsToPairs` satisfies `PointersLt`. -/
+theorem bitsToPairs_pointersLt (e : α ≃ Fin k) (fuel i : ℕ) (bs : List Bool)
+    {ps : List (ℕ × α)} (h : bitsToPairs e fuel i bs = some ps) : PointersLt i ps := by
+  induction fuel generalizing i bs ps with
+  | zero => simp [bitsToPairs] at h
+  | succ fuel ih =>
+    dsimp only [bitsToPairs] at h
+    split_ifs at h with hnil hlen hj hv
+    · obtain rfl := Option.some.inj h
+      simp
+    · rcases Option.map_eq_some_iff.1 h with ⟨ps', hps', rfl⟩
+      exact (pointersLt_cons i _ _ _).2 ⟨hj, ih (i + 1) (bs.drop _) hps'⟩
+
+/-- Re-encoding any pair list accepted by `bitsToPairs` recovers the exact input bitstring. -/
+theorem pairsToBits_of_bitsToPairs (e : α ≃ Fin k) (fuel i : ℕ) (bs : List Bool)
+    {ps : List (ℕ × α)} (h : bitsToPairs e fuel i bs = some ps) : pairsToBits e i ps = bs := by
+  induction fuel generalizing i bs ps with
+  | zero => simp [bitsToPairs] at h
+  | succ fuel ih =>
+    dsimp only [bitsToPairs] at h
+    split_ifs at h with hnil hlen hj hv
+    · obtain rfl := Option.some.inj h
+      simp [pairsToBits, hnil]
+    · rcases Option.map_eq_some_iff.1 h with ⟨ps', hps', rfl⟩
+      have hwlen : (bs.take (Nat.clog 2 (i + 1))).length = Nat.clog 2 (i + 1) :=
+        List.length_take_of_le (by omega)
+      have hblen : ((bs.drop (Nat.clog 2 (i + 1))).take (Nat.clog 2 k)).length = Nat.clog 2 k :=
+        List.length_take_of_le (by simp only [List.length_drop]; omega)
+      have htake_w :
+          lowBits (Nat.clog 2 (i + 1)) (lsbValue (bs.take (Nat.clog 2 (i + 1)))) =
+            bs.take (Nat.clog 2 (i + 1)) := by
+        simpa only [hwlen] using lowBits_lsbValue (bs.take (Nat.clog 2 (i + 1)))
+      have htake_b :
+          lowBits (Nat.clog 2 k)
+              (lsbValue ((bs.drop (Nat.clog 2 (i + 1))).take (Nat.clog 2 k))) =
+            (bs.drop (Nat.clog 2 (i + 1))).take (Nat.clog 2 k) := by
+        simpa only [hblen] using
+          lowBits_lsbValue ((bs.drop (Nat.clog 2 (i + 1))).take (Nat.clog 2 k))
+      simp only [pairsToBits, Equiv.apply_symm_apply, Fin.val_mk, htake_w, htake_b,
+        ih (i + 1) (bs.drop _) hps', ← List.drop_drop, List.append_assoc, List.take_append_drop]
 
 private theorem pointersLt_encodePhrases [DecidableEq α] (dict ws : List (List α))
     (ht : IsTreeStructured dict ws) : PointersLt dict.length (encodePhrases dict ws) := by
   induction ws generalizing dict with
-  | nil => simp [encodePhrases, PointersLt]
+  | nil => simp [encodePhrases]
   | cons w ws ih =>
     obtain ⟨⟨q, hq, a, rfl⟩, ht⟩ := (isTreeStructured_cons _ _ _).1 ht
     simp only [encodePhrases, List.getLast?_concat, List.dropLast_concat, PointersLt]
@@ -271,5 +332,109 @@ theorem exists_length_encodeBits_le [DecidableEq α] (e : α ≃ Fin k) (hk : 2 
       exact length_encodeBits_le_mul_one_add e hk x h.1 h.2
     · simp only [h, ↓reduceIte]
       cast_nlinarith only [length_encodeBits_le_mul_add e hk x, length_parse_le x]
+
+/-! ## Compiled bit-stream decoder -/
+
+private def readLsb : ℕ → List Bool → ℕ → ℕ → ℕ × List Bool
+  | 0, bs, _, acc => (acc, bs)
+  | _ + 1, [], _, acc => (acc, [])
+  | n + 1, bit :: bs, pow2, acc =>
+    readLsb n bs (pow2 + pow2) (if bit then acc + pow2 else acc)
+
+private theorem readLsb_eq (n : ℕ) (bs : List Bool) (pow2 acc : ℕ) :
+    readLsb n bs pow2 acc = (acc + pow2 * lsbValue (bs.take n), bs.drop n) := by
+  induction n generalizing bs pow2 acc with
+  | zero => simp [readLsb, lsbValue]
+  | succ n ih =>
+    rcases bs with _ | ⟨bit, bs⟩
+    · simp [readLsb, lsbValue]
+    · simp only [readLsb, ih, List.take_succ_cons, lsbValue, List.drop_succ_cons]
+      cases bit <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.toNat_false, Bool.toNat_true] <;> ring_nf
+
+private def bitsToPairsLoop (e : α ≃ Fin k) (b : ℕ) :
+    ℕ → ℕ → ℕ → ℕ → ℕ → List Bool → List (ℕ × α) → Option (List (ℕ × α))
+  | 0, _, _, _, _, _, _ => none
+  | fuel + 1, i, w, cap, rem, bs, acc =>
+    if bs.isEmpty then some acc.reverse
+    else if w + b ≤ rem then
+      let (j, bs1) := readLsb w bs 1 0
+      if j < i + 1 then
+        let (v, bs2) := readLsb b bs1 1 0
+        if hv : v < k then
+          let nextI := i + 1
+          let (nextW, nextCap) := if nextI < cap then (w, cap) else (w + 1, cap + cap)
+          bitsToPairsLoop e b fuel nextI nextW nextCap (rem - (w + b)) bs2
+            ((j, e.symm ⟨v, hv⟩) :: acc)
+        else none
+      else none
+    else none
+
+private theorem bitsToPairsLoop_eq (e : α ≃ Fin k) (fuel : ℕ) :
+    ∀ (i w cap rem : ℕ) (bs : List Bool) (acc : List (ℕ × α)),
+      w = Nat.clog 2 (i + 1) → cap = 2 ^ w → rem = bs.length →
+      bitsToPairsLoop e (Nat.clog 2 k) fuel i w cap rem bs acc =
+        (bitsToPairs e fuel i bs).map (acc.reverse ++ ·) := by
+  induction fuel with
+  | zero => intro _ _ _ _ _ _ _ _ _; rfl
+  | succ fuel ih =>
+    intro i w cap rem bs acc hw hcap hrem
+    subst hw hcap hrem
+    dsimp only [bitsToPairsLoop, bitsToPairs]
+    rcases bs with _ | ⟨hd, tl⟩
+    · simp
+    · simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.cons_ne_nil]
+      set bs := hd :: tl
+      set w := Nat.clog 2 (i + 1)
+      set b := Nat.clog 2 k
+      by_cases hlen : w + b ≤ bs.length
+      · simp only [hlen, ↓reduceIte, readLsb_eq, Nat.zero_add, Nat.one_mul]
+        by_cases hj : lsbValue (bs.take w) < i + 1
+        · simp only [hj, ↓reduceIte]
+          by_cases hv : lsbValue ((bs.drop w).take b) < k
+          · simp only [hv, ↓reduceDIte]
+            have hdrop : (bs.drop w).drop b = bs.drop (w + b) := by
+              rw [List.drop_drop, Nat.add_comm]
+            have hnext :
+                (if i + 1 < 2 ^ w then (w, 2 ^ w) else (w + 1, 2 ^ w + 2 ^ w)) =
+                (Nat.clog 2 (i + 1 + 1), 2 ^ Nat.clog 2 (i + 1 + 1)) := by
+              rw [Cslib.ForMathlib.Nat.clog_succ Nat.one_lt_two]
+              split_ifs
+              · rfl
+              · simp only [w, Nat.pow_succ, Nat.mul_two]
+            rw [hnext, ih (i + 1) _ _ _ _ _ rfl rfl (by rw [hdrop, List.length_drop])]
+            simp only [hdrop, Option.map_map]
+            congr 1
+            funext ps
+            simp [List.reverse_cons, List.append_assoc]
+          · simp [hv]
+        · simp [hj]
+      · simp [hlen]
+
+/-- Compiler implementation of `bitsToPairs` that tracks the remaining bit count and incremental
+pointer width `⌈log₂ (i + 1)⌉` while consuming each codeword in a single tail-recursive pass. -/
+def bitsToPairsImpl (e : α ≃ Fin k) (fuel i : ℕ) (bs : List Bool) : Option (List (ℕ × α)) :=
+  let w := Nat.clog 2 (i + 1)
+  bitsToPairsLoop e (Nat.clog 2 k) fuel i w (2 ^ w) bs.length bs []
+
+/-- Proved compiler replacement of `bitsToPairs` by `bitsToPairsImpl`. -/
+@[csimp] theorem bitsToPairs_eq_bitsToPairsImpl : @bitsToPairs = @bitsToPairsImpl := by
+  funext α k e fuel i bs
+  rw [bitsToPairsImpl, bitsToPairsLoop_eq e fuel i _ _ _ bs [] rfl rfl rfl]
+  simp
+
+/-- Compiler implementation of `decodeBits` combining `bitsToPairsImpl` with `decodeImpl` while
+measuring `bs.length` once. -/
+def decodeBitsImpl (e : α ≃ Fin k) (bs : List Bool) : Option (List α) :=
+  let len := bs.length
+  (bitsToPairsLoop e (Nat.clog 2 k) (len + 1) 0 0 1 len bs []).map decodeImpl
+
+/-- Proved compiler replacement of `decodeBits` by `decodeBitsImpl`. -/
+@[csimp] theorem decodeBits_eq_decodeBitsImpl : @decodeBits = @decodeBitsImpl := by
+  funext α k e bs
+  dsimp only [decodeBits, decodeBitsImpl]
+  rw [bitsToPairsLoop_eq e (bs.length + 1) 0 0 1 bs.length bs [] (by decide) rfl rfl,
+    decode_eq_decodeImpl]
+  simp
 
 end Cslib.Algorithms.Lean.LempelZiv.LZ78
