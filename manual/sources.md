@@ -2599,6 +2599,14 @@ Also checked against the text of the authors' PDF on 2026-12-23: §8.1 "Analysis
 Also checked against the same text on 2026-12-23: the Notes and References of Chapter 8, p. 128, state that deciding stability for the system (8.16), p. 124, is NP-hard.
 [BoxLyapunovCompleteness.lean](../CslibFrontier/Algorithms/LinearAlgebra/BoxLyapunovCompleteness.lean) cites this only as background; the hardness is not formalized, and by itself it says nothing about the number of sub-boxes of a certificate.
 
+<a id="boylecgiks2019"></a>
+## boylecgiks2019
+
+Elette Boyle, Geoffroy Couteau, Niv Gilboa, Yuval Ishai, Lisa Kohl, Peter Rindal and Peter Scholl.
+"Efficient Two-Round OT Extension and Silent Non-Interactive Secure Computation."
+*Proceedings of the 2019 ACM SIGSAC Conference on Computer and Communications Security (CCS 2019)*, 291–308, ACM, 2019 (bibliography key `BoyleCGIKS2019`). https://doi.org/10.1145/3319535.3354255 . Bibliographic metadata comes from `references.bib`; the published proceedings PDF was not inspected firsthand on disk in this pass, so no internal figure, section, or theorem locators are attributed here.
+Cited as background for the silent-compatible `F_COT` ideal interface and transcript-emitting `COTRealization` design in [CorrelatedOT.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT.lean), [CorrelatedOT/Basic.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT/Basic.lean), and [CorrelatedOT/Realization.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT/Realization.lean) (mirroring the `F_sVOLE` realization pattern of [VOLE/Realization.lean](../CslibFrontier/Crypto/Protocols/VOLE/Realization.lean) under the COT/VOLE role swap; concrete silent/LPN-based COT protocols realizing `COTRealization` are left to separate modules).
+
 <a id="boylechandrangilboaguptaishaikumarrathee2021"></a>
 ## boylechandrangilboaguptaishaikumarrathee2021
 
@@ -2614,6 +2622,7 @@ Elette Boyle, Geoffroy Couteau, Niv Gilboa, Yuval Ishai, Lisa Kohl and Peter Sch
 *Advances in Cryptology -- CRYPTO 2019*, LNCS 11694, 489–518, Springer, 2019 (bibliography key `BoyleCouteauGilboaIshaiKohlScholl2019`). https://doi.org/10.1007/978-3-030-26954-8_16 . Bibliographic metadata checked via Crossref (`10.1007/978-3-030-26954-8_16`) on 2026-12-09 UTC.
 Full version PDF inspected firsthand on disk via open-access HAL mirror `https://hal.science/hal-03373123v1` (86 pp.) on 2026-12-09 UTC (re-checked 2026-12-12 UTC).
 Verified §3.3 (pp. 15–16, Definition 6, Definition 7, Remark 8, Remark 9), §4.1 (pp. 17–18, Definitions 10–12), §5.1 (pp. 24–25, Construction `G_sVOLE` / Fig. 3, Theorem 24), and §5.2 (pp. 26–27, Construction `G_OT` / Fig. 4, Definition 25, Theorem 26).
+Also cited by [CorrelatedOT/HashedROT.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT/HashedROT.lean) (via [VOLE/PCG.lean](../CslibFrontier/Crypto/Protocols/VOLE/PCG.lean)) for the §5.2 Fig. 4 role-swapped subfield-VOLE to hashed random-OT bridge (`cotToVOLE`, `cotHashToROT_correct`, `cotHashToROT_idealCOT_sender_indistinguishable`), inheriting the documented ideal-correlation and one-bit `CorrelationRobust` gap relative to full Theorem 26.
 
 <a id="boylegilboaishai2016"></a>
 ## boylegilboaishai2016
@@ -5959,6 +5968,7 @@ Oded Goldreich.
 *Foundations of Cryptography, Volume 2: Basic Applications*.
 Cambridge University Press, 2004. https://doi.org/10.1017/CBO9780511721656 . Author's chapter listing and draft availability: https://www.wisdom.weizmann.ac.il/~oded/foc-vol2.html . Author page checked; the full published chapter was not independently audited here.
 Cited by [GMW2PC/Protocol.lean](../CslibFrontier/Crypto/Protocols/UC/Constructions/GMW2PC/Protocol.lean) for the textbook presentation in §7.3.3–7.3.4 (Constructions 7.3.7 and 7.3.9, Proposition 7.3.10, Theorem 7.3.11, pp. 643–649), §7.5.2.3 (Construction 7.5.10, p. 706), and §7.5.2.4 (Theorem 7.5.12, p. 707) using the locators recorded in [CircuitEval.lean](../CslibFrontier/Crypto/Protocols/MPC/CircuitEval.lean) and [PolyTime.lean](../CslibFrontier/Crypto/Protocols/MPC/PolyTime.lean), with disclosed deviations to the De Morgan basis and to two 1-out-of-2 bit-OTs (party `0` as sender in both; `.and` share formulas matching `q = 2` of `MPC.shareMulFromOTOut` in [OTMultiplication.lean](../CslibFrontier/Crypto/Protocols/MPC/OTMultiplication.lean), `.or` adding linear `a ⊕ b` via `a ∨ b = a ⊕ b ⊕ (a ∧ b)`, cf. `twoPartyMulProtocol` in [SharedMul.lean](../CslibFrontier/Crypto/Protocols/MPC/SharedMul.lean) and [bs23](#bs23) Exercises 23.4–23.5, pp. 1093–1094), and referenced at chapter level as background (without attributing `F_ZK^Ω` oracle-output authentication or unverified subsection locators) by [MaliciousGMW/HybridModel.lean](../CslibFrontier/Crypto/Protocols/MPC/MaliciousGMW/HybridModel.lean), [MaliciousGMW.lean](../CslibFrontier/Crypto/Protocols/MPC/MaliciousGMW.lean), and [MaliciousGMW/ActiveSeparation.lean](../CslibFrontier/Crypto/Protocols/MPC/MaliciousGMW/ActiveSeparation.lean).
+Also cited at definition level (locator not verified) by [CorrelatedOT/TwoBatchClient.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT/TwoBatchClient.lean) via `Cslib.Crypto.Protocols.MPC.PerfectSemiHonestPrivateProper` for exact `PMF`-equality proper-coalition semi-honest privacy with unrestricted `ProbComp` simulators (differing from computational PPT simulation in Goldreich).
 
 <a id="goldreich98frag"></a>
 ## goldreich98frag
@@ -7136,6 +7146,7 @@ Zero-localization and first-zero theorems work on `(0, ∞)` (with alternating-s
 Yuval Ishai, Joe Kilian, Kobbi Nissim and Erez Petrank.
 "Extending Oblivious Transfers Efficiently."
 *Advances in Cryptology – CRYPTO 2003*, Lecture Notes in Computer Science 2729, 145–161, Springer, 2003. https://doi.org/10.1007/978-3-540-45146-4_9 . Inspected on 2026-11-15 in the IACR archive copy of the CRYPTO 2003 version (https://www.iacr.org/archive/crypto2003/27290145/27290145.pdf, read through the Wayback Machine snapshot of 2026-08-21; 17 pages with the LNCS page numbers 145–161; SHA-256 `b1336e811da8a24c4c0fc66904dda4c61aa0283e7d146638c66c8917856ff9ae`): Theorem 2 (p. 147); §2.1 on the random oracle, hybrid-model reductions and black-box reductions (pp. 149–150); §2.2, the functionality `ot^m_ℓ` (p. 151); Fig. 1, the protocol with a semi-honest receiver (p. 152); §3.1, the perfect simulator for a malicious sender and the statistical simulator for a semi-honest receiver in the random-oracle model, with Lemma 1 (pp. 152–154); §5, Definition 1 (correlation robustness of an efficiently computable `h : {0,1}* → {0,1}`) and the discussion that replaces the random oracle of Fig. 1 by a correlation robust `h` for bit transfers, hashing `u` in place of `(j, u)`, with footnote 10 and Theorem 3 (p. 157); and Appendix A, the stand-alone definition of secure two-party computation against a non-adaptive adversary (p. 160).
+Also cited by [CorrelatedOT/HashedROT.lean](../CslibFrontier/Crypto/Protocols/OT/CorrelatedOT/HashedROT.lean) for §5 Definition 1 (p. 157) via `Cslib.Crypto.CorrelationRobust`.
 
 <a id="ilango2020focs"></a>
 ## ilango2020focs
