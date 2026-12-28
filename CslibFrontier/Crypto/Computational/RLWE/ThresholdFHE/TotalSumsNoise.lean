@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CollectiveAutKeyNoise
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.TotalSums
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
@@ -19,7 +20,6 @@ import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.NumberTheory.Primality.Pratt
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Linarith
@@ -72,8 +72,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `ThresholdFHE.CollectiveTotalSumKeys`, `ThresholdFHE.collectiveAutKeyLaw`,
-  `ThresholdFHE.collectiveTotalSumsRotKeysLaw`, `ThresholdFHE.collectiveTotalSumKeysLaw`
+* `ThresholdFHE.CollectiveTotalSumKeys`, `ThresholdFHE.collectiveTotalSumsRotKeysLaw`,
+  `ThresholdFHE.collectiveTotalSumKeysLaw`
 * `ThresholdFHE.totalSumBfvDecodeErrorGame`, `ThresholdFHE.totalSumBgvDecodeErrorGame`,
   `ThresholdFHE.totalSumsCkksDecodeErrorGame`
 * `ThresholdFHE.shamirTotalSumBfvDecodeErrorGame`,
@@ -145,17 +145,6 @@ structure CollectiveTotalSumKeys (m q ℓ : ℕ) where
   /-- Row-swap conjugation key (`2 * 2 ^ m - 1`). -/
   swapKey : KeySwitchKey (2 ^ m) q ℓ
 
-/-- Sampling law for a 1-round collective Galois automorphism key at noise scale `η` and odd
-exponent `k`: draws a common uniform mask `a` and per-party errors `e ← errLaw`, then aggregates
-`collectiveAutKeyShare` via `collectiveAutKey`. -/
-@[expose] noncomputable def collectiveAutKeyLaw {d q ℓ n : ℕ} [NeZero q]
-    (η b k : ℕ) (hk : Odd k) (s : Fin n → Negacyclic (ZMod q) d)
-    (errLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) : PMF (KeySwitchKey d q ℓ) := do
-  let a ← PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)
-  let e ← errLaw
-  pure (collectiveAutKey a fun i =>
-    collectiveAutKeyShare η b k hk a (s i) fun j => castPoly (e i j))
-
 /-- Independent sampling law for `m - 1` power-of-two collective rotation keys at noise scale `η`
 and exponents `kRot`. -/
 @[expose] noncomputable def collectiveTotalSumsRotKeysLaw {m q ℓ n : ℕ} [NeZero q]
@@ -178,44 +167,6 @@ at exponents `5 ^ (2 ^ r)` and one independent row-swap conjugation key at `2 * 
     (odd_two_mul_two_pow_sub_one m) s swapErrLaw
   pure ⟨rotKeys, swapKey⟩
 
-private def IsCollectiveAutKey {d q ℓ n : ℕ} (η b k : ℕ) (hk : Odd k) (B_e : ℕ)
-    (s : Fin n → Negacyclic (ZMod q) d) (key : KeySwitchKey d q ℓ) : Prop :=
-  ∃ (a : Fin ℓ → Negacyclic (ZMod q) d) (e : Fin n → Fin ℓ → Negacyclic ℤ d),
-    key = collectiveAutKey a (fun i =>
-      collectiveAutKeyShare η b k hk a (s i) fun j => castPoly (e i j)) ∧
-    ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e : ℤ)
-
-private theorem toOuterMeasure_collectiveAutKeyLaw_bad_le {d q ℓ n B_e : ℕ} [NeZero q]
-    (η b k : ℕ) (hk : Odd k) (s : Fin n → Negacyclic (ZMod q) d)
-    (errLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) {δ : ℝ≥0}
-    (herr : n ≠ 0 ∧ ℓ ≠ 0 →
-      errLaw.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e : ℤ)} ≤ δ) :
-    (collectiveAutKeyLaw η b k hk s errLaw).toOuterMeasure
-      {key | ¬ IsCollectiveAutKey η b k hk B_e s key} ≤
-      ((if n = 0 ∨ ℓ = 0 then 0 else δ : ℝ≥0) : ℝ≥0∞) := by
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_
-  by_cases h0 : n = 0 ∨ ℓ = 0
-  · refine (PMF.toOuterMeasure_bind_le errLaw _ _ (error := 0) fun e => ?_).trans_eq (by simp [h0])
-    have hok : IsCollectiveAutKey η b k hk B_e s (collectiveAutKey a fun i =>
-        collectiveAutKeyShare η b k hk a (s i) fun j => castPoly (e i j)) :=
-      ⟨a, e, rfl, fun i j => by
-        rcases h0 with rfl | rfl
-        · exact i.elim0
-        · exact j.elim0⟩
-    change (PMF.pure _).toOuterMeasure {key | ¬ IsCollectiveAutKey η b k hk B_e s key} ≤ 0
-    rw [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq, ite_eq_right (not_not.mpr hok)]
-  · push Not at h0
-    refine (toOuterMeasure_bind_tail_le errLaw _
-      (fun e => ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e : ℤ)) _ (err := 0) (herr h0)
-      fun e he => ?_).trans_eq (by simp [h0.1, h0.2])
-    have hmem : collectiveAutKey a (fun i =>
-        collectiveAutKeyShare η b k hk a (s i) fun j => castPoly (e i j)) ∉
-        {key | ¬ IsCollectiveAutKey η b k hk B_e s key} := not_not.mpr ⟨a, e, rfl, he⟩
-    change (PMF.pure _).toOuterMeasure {key | ¬ IsCollectiveAutKey η b k hk B_e s key} ≤
-      ((0 : ℝ≥0) : ℝ≥0∞)
-    rw [PMF.toOuterMeasure_pure_apply, ite_eq_right hmem]
-    rfl
-
 private theorem toOuterMeasure_collectiveTotalSumsRotKeysLaw_bind_le {m q ℓ n B_e : ℕ} [NeZero q]
     (η b : ℕ) (kRot : Fin (m - 1) → ℕ) (hkRot : ∀ r, Odd (kRot r))
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
@@ -227,23 +178,14 @@ private theorem toOuterMeasure_collectiveTotalSumsRotKeysLaw_bind_le {m q ℓ n 
       (cont rotKeys).toOuterMeasure ev ≤ errRest) :
     ((collectiveTotalSumsRotKeysLaw η b kRot hkRot s rotErrLaw).bind cont).toOuterMeasure ev ≤
       (((if m ≤ 1 ∨ n = 0 ∨ ℓ = 0 then 0 else ((m - 1 : ℕ) : ℝ≥0) * δ_rot) +
-        errRest : ℝ≥0) : ℝ≥0∞) := by
-  refine toOuterMeasure_bind_tail_le _ cont
-    (fun rks => ∀ r, IsCollectiveAutKey η b (kRot r) (hkRot r) B_e s (rks r)) ev ?_ hgood
-  refine (MeasureTheory.OuterMeasure.mono _ (fun _ h => not_forall.mp h)).trans
-    ((Probability.PMF.toOuterMeasure_pi_exists_le _ fun r =>
-      {key | ¬ IsCollectiveAutKey η b (kRot r) (hkRot r) B_e s key}).trans ?_)
-  refine (Finset.sum_le_sum fun r _ => toOuterMeasure_collectiveAutKeyLaw_bad_le η b (kRot r)
-    (hkRot r) s (rotErrLaw r) fun ⟨hn, hℓ⟩ => hrot ⟨by
+        errRest : ℝ≥0) : ℝ≥0∞) :=
+  (toOuterMeasure_pi_collectiveAutKeyLaw_bind_le η b kRot hkRot s rotErrLaw ev cont
+    (fun ⟨hn, hℓ, _⟩ r => hrot ⟨by
       have := r.isLt
-      omega, hn, hℓ⟩ r).trans_eq ?_
-  by_cases htriv : m ≤ 1 ∨ n = 0 ∨ ℓ = 0
-  · rcases htriv with hm1 | hn0 | hℓ0
+      omega, hn, hℓ⟩ r) hgood).trans_eq (by
+    by_cases hm1 : m ≤ 1
     · simp [hm1, show m - 1 = 0 by omega]
-    · simp [hn0]
-    · simp [hℓ0]
-  · push Not at htriv
-    simp [show ¬ m ≤ 1 by omega, htriv.2.1, htriv.2.2, ENNReal.coe_mul, ENNReal.coe_natCast]
+    · by_cases h0 : n = 0 ∨ ℓ = 0 <;> simp [hm1, h0])
 
 private theorem toOuterMeasure_encSmudg_bind_le {d q n : ℕ} [NeZero q]
     (vLaw : PMF (Negacyclic ℤ d)) (smudgLaw : PMF (Fin n → Negacyclic ℤ d))
@@ -309,7 +251,9 @@ private theorem toOuterMeasure_totalSumKeys_enc_le {m q ℓ n B_e : ℕ} [NeZero
   refine (toOuterMeasure_collectiveTotalSumsRotKeysLaw_bind_le η b _ _ s rotErrLaw ev _
     hrot fun rotKeys hrot' => toOuterMeasure_bind_tail_le _ _
       (IsCollectiveAutKey η b (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) B_e s) ev
-      (toOuterMeasure_collectiveAutKeyLaw_bad_le η b _ _ s swapErrLaw hswap)
+      (δ := if n = 0 ∨ ℓ = 0 then 0 else δ_swap)
+      ((toOuterMeasure_collectiveAutKeyLaw_bad_le η b _ _ s swapErrLaw
+        fun ⟨hn, hℓ, _⟩ => hswap ⟨hn, hℓ⟩).trans_eq (by simp))
       fun swapKey hswap' => by
         choose a_rot e_rot hrot_eq he_rot using hrot'
         obtain ⟨a_swap, e_swap, hswap_eq, he_swap⟩ := hswap'
@@ -363,17 +307,6 @@ private theorem bfv_shift_sum_ne {m t : ℕ} (hm : 1 ≤ m)
   have h0 := congrFun (congrFun heq 0) ⟨0, halfDim_pos hm⟩
   simp only [Pi.add_apply, Finset.sum_add_distrib, add_eq_left] at h0
   exact hδu h0
-
-private theorem bgv_castPoly_shift_mu {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
-    {ζ : ZMod t} (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (v : Negacyclic ℤ (2 ^ m))
-    (hmod : castPoly (q := t) v = (batchEquiv hm ζ hprim).symm u - (q : ZMod t) • castPoly 1) :
-    castPoly (q := t) v = (batchEquiv hm ζ hprim).symm (u - fun _ _ => (q : ZMod t)) := by
-  have hq : (batchEquiv hm ζ hprim).symm (fun _ _ => (q : ZMod t)) =
-      (q : ZMod t) • (1 : Negacyclic (ZMod t) (2 ^ m)) := by
-    change (batchEquiv hm ζ hprim).symm (q : Fin 2 → Fin (2 ^ m / 2) → ZMod t) = _
-    rw [map_natCast, Nat.cast_smul_eq_nsmul (ZMod t) q, nsmul_eq_mul, mul_one]
-  simpa only [map_one, map_sub, hq] using hmod
 
 private theorem totalSum_bgv_shift_sum {m t q : ℕ} (hm : 1 ≤ m)
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) :
@@ -431,24 +364,6 @@ private theorem ckks_embedInt_add_shift {m B_v shift : ℕ} {Δ ε_m : ℝ} (hΔ
     simpa only [Nat.cast_pow, Nat.cast_ofNat] using
       CKKS.norm_embedInt_le (pow_ne_zero m two_ne_zero) e_in
         (fun idx => by exact_mod_cast he_in idx) j))
-
-private theorem bfv_shift_phase_eq {m t q B_v : ℕ} [Fact t.Prime] (hm : 1 ≤ m) {ζ : ZMod t}
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (s : Negacyclic (ZMod q) (2 ^ m))
-    (a_in : Negacyclic (ZMod q) (2 ^ m)) (v_in : Negacyclic ℤ (2 ^ m))
-    (u δu : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
-    (hv : ∀ idx, |(v_in - (BFV.delta q t : ℤ) •
-      BFV.plainLift ((batchEquiv hm ζ hprim).symm δu)).coeffs idx| ≤ (B_v : ℤ)) :
-    let m1 := (batchEquiv hm ζ hprim).symm u
-    let m2 := (batchEquiv hm ζ hprim).symm δu
-    let v0 := v_in - (BFV.delta q t : ℤ) • BFV.plainLift m2
-    let vEff := v0 - ((q % t : ℕ) : ℤ) • BFV.addWrap m1 m2
-    (BFV.encrypt t s a_in v_in m1).phase s =
-      castPoly ((BFV.delta q t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm (u + δu)) + vEff)
-      ∧ ∀ idx, |vEff.coeffs idx| ≤ ((B_v + q % t : ℕ) : ℤ) := by
-  intro m1 m2 v0 vEff
-  obtain ⟨hph, hv_eff⟩ := BFV.phase_encrypt_add_shift (q := q) s a_in v0 hv m1 m2
-  rw [sub_add_cancel, ← map_add] at hph
-  exact ⟨hph, hv_eff⟩
 
 private theorem ckks_shift_sum_norm {m shift : ℕ} {Δ : ℝ} (hΔ : 0 < Δ)
     (z : Fin (2 ^ m / 2) → ℂ) :
@@ -615,7 +530,7 @@ theorem succProbability_totalSumBfvDecodeErrorGame_shift_eq_one {m t q ℓ n b B
       (toOuterMeasure_shift_le_zero (α := Negacyclic ℤ (2 ^ m)) vLaw shift hv_supp)
       (toOuterMeasure_bad_le_zero_of_supp hsm_supp)
       fun a_rot e_rot a_swap e_swap a_in v_in e_sm he_rot he_swap hv' hsm' => by
-        obtain ⟨hph, hv_eff⟩ := bfv_shift_phase_eq hm hprim (∑ i, s i) a_in v_in u δu hv'
+        obtain ⟨hph, hv_eff⟩ := batchEquiv_bfv_shift_phase_eq hm hprim (∑ i, s i) a_in v_in u δu hv'
         have hok : batchEquiv hm ζ hprim
             (bfvDecrypt t Finset.univ _ fun i => bfvPartial _ (s i) (e_sm i)) =
             fun _ _ => ∑ r, ∑ c, (u + δu) r c :=
@@ -805,7 +720,7 @@ theorem succProbability_totalSumBgvDecodeErrorGame_shift_eq_one {m t q ℓ n b B
             centerLiftPoly mIn + (t : ℤ) • (v_in - ((q / t : ℕ) : ℤ) • 1) - ((q % t : ℕ) : ℤ) • 1
           obtain ⟨hph, hmod, hv_eff⟩ := BGV.phase_encrypt_add_shift (q := q) (∑ i, s i) a_in
             (v_in - ((q / t : ℕ) : ℤ) • 1) 1 hv' Negacyclic.abs_one_coeffs_le mIn
-          have hmu := bgv_castPoly_shift_mu hm hprim u vEff hmod
+          have hmu := batchEquiv_bgv_shift_mu hm hprim u vEff hmod
           have hok : batchEquiv hm ζ hprim
               (bgvDecrypt t Finset.univ _ fun i => bgvPartial t _ (s i) (e_sm i)) =
               fun _ _ => (∑ r, ∑ c, u r c) - (q : ZMod t) * (2 ^ m : ZMod t) :=
@@ -1175,7 +1090,8 @@ theorem succProbability_shamirTotalSumBfvDecodeErrorGame_shift_eq_one
         (toOuterMeasure_shift_le_zero (α := Negacyclic ℤ (2 ^ m)) vLaw shift hv_supp)
         (toOuterMeasure_bad_le_zero_of_supp hsm_supp)
         fun a_rot e_rot a_swap e_swap a_in v_in e_sm he_rot he_swap hv' hsm' => by
-          obtain ⟨hph, hv_eff⟩ := bfv_shift_phase_eq hm hprim (∑ i, s i) a_in v_in u δu hv'
+          obtain ⟨hph, hv_eff⟩ := batchEquiv_bfv_shift_phase_eq hm hprim (∑ i, s i) a_in v_in u δu
+            hv'
           have hok : batchEquiv hm ζ hprim
               (shamirBfvDecrypt t hcop S _ fun i =>
                 shamirPartial n 1 _ (shamirShare hkn hnq r (∑ i, s i) i) (e_sm i)) =
@@ -1398,7 +1314,7 @@ theorem succProbability_shamirTotalSumBgvDecodeErrorGame_shift_eq_one
                 ((q % t : ℕ) : ℤ) • 1
             obtain ⟨hph, hmod, hv_eff⟩ := BGV.phase_encrypt_add_shift (q := q) (∑ i, s i) a_in
               (v_in - ((q / t : ℕ) : ℤ) • 1) 1 hv' Negacyclic.abs_one_coeffs_le mIn
-            have hmu := bgv_castPoly_shift_mu hm hprim u vEff hmod
+            have hmu := batchEquiv_bgv_shift_mu hm hprim u vEff hmod
             have hok : batchEquiv hm ζ hprim
                 (shamirBgvDecrypt t hcop S _ fun i =>
                   shamirPartial n (t : ℤ) _ (shamirShare hkn hnq r (∑ i, s i) i) (e_sm i)) =

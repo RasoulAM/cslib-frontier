@@ -84,6 +84,9 @@ No `CslibFrontierResults/` entry is claimed.
   canonical-embedding error bound for `RLWE.bsgsDiag` under exact pre-rotated integer diagonals.
 * `Cslib.Crypto.RLWE.CKKS.bsgsDiag_approx_phase_and_error_le`: phase and canonical-embedding
   error bound for `RLWE.bsgsDiag` when `preDiag i j` approximates `M_target` within `ε_diag`.
+* `Cslib.Crypto.RLWE.CKKS.bsgs_ckks_msg_shift_bd`,
+  `Cslib.Crypto.RLWE.CKKS.bsgs_ckks_mulVec_shift`: canonical-embedding triangle bound and
+  matrix-image shift norm for additive `(shift : ℤ) • 1` plaintext shifts.
 
 ## References
 
@@ -442,6 +445,31 @@ theorem bsgsDiag_approx_phase_and_error_le {m q n₁ n₂ : ℕ} (hn : n₂ * n�
   simp only [add_assoc, ← add_mul, e, Equiv.trans_apply] at herr_r
   simp only [map_add, Pi.add_apply, hmsg_eq, ← sub_add_eq_add_sub, bsgsDiagApproxErrBound]
   exact (norm_add_le _ _).trans (by linarith [hmv, herr_r])
+
+/-- Triangle bound on the canonical embedding norm of `msg + (shift : ℤ) • 1`. -/
+theorem bsgs_ckks_msg_shift_bd {m shift : ℕ} {B_msg : ℝ} (msg : Negacyclic ℤ (2 ^ m))
+    (hmsg : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) msg j‖ ≤ B_msg)
+    (j : Fin (2 ^ m / 2)) : ‖embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j‖ ≤
+      B_msg + (shift : ℝ) := by
+  rw [zsmul_eq_mul, mul_one, Int.cast_natCast, map_add, Pi.add_apply, map_natCast, Pi.natCast_apply]
+  exact (norm_add_le _ _).trans (add_le_add (hmsg j) (by simp))
+
+/-- Norm of the CKKS matrix-image shift induced by adding `(shift : ℤ) • 1` to `msg`. -/
+theorem bsgs_ckks_mulVec_shift {m shift : ℕ} {Δ : ℝ} (hΔ : 0 < Δ)
+    (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) (msg : Negacyclic ℤ (2 ^ m))
+    (r : Fin (2 ^ m / 2)) :
+    ‖M.mulVec (fun j => embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j /
+        (Δ : ℂ)) r -
+      M.mulVec (fun j => embedInt (pow_ne_zero m two_ne_zero) msg j / (Δ : ℂ)) r‖ =
+      (shift : ℝ) / Δ * ‖M.mulVec (fun _ => (1 : ℂ)) r‖ := by
+  have hfun : (fun j => embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j /
+      (Δ : ℂ)) = (fun j => embedInt (pow_ne_zero m two_ne_zero) msg j / (Δ : ℂ)) +
+      ((shift : ℂ) / (Δ : ℂ)) • (fun _ => (1 : ℂ)) := funext fun j => by
+    rw [zsmul_eq_mul, mul_one, Int.cast_natCast, map_add, Pi.add_apply, map_natCast,
+      Pi.natCast_apply, add_div]
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, mul_one]
+  rw [hfun, Matrix.mulVec_add, Pi.add_apply, add_sub_cancel_left, Matrix.mulVec_smul, Pi.smul_apply,
+    smul_eq_mul, norm_mul, norm_div, Complex.norm_natCast, Complex.norm_of_nonneg hΔ.le]
 
 /-! ### 3. Concrete Non-Circulant Witness (`m = 3`, `N = 4` Slots, `n₁ = n₂ = 2`) -/
 
