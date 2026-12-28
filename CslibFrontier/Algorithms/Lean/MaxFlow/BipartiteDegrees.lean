@@ -42,7 +42,9 @@ open scoped BigOperators
 
 variable {L R : Type*} [DecidableEq L] [DecidableEq R]
 
-private theorem sum_degree_indicators [Fintype L] [Fintype R] {A : Type*} [AddCommMonoidWithOne A]
+/-- Row and column sums of a bipartite edge indicator are the corresponding vertex degrees,
+cast into the additive monoid of the entries. -/
+theorem sum_degree_indicators [Fintype L] [Fintype R] {A : Type*} [AddCommMonoidWithOne A]
     (M : Finset (L × R)) :
     (∀ i : L, (∑ j : R, if (i, j) ∈ M then 1 else 0 : A) = (M.filter fun p => p.1 = i).card) ∧
     (∀ j : R, (∑ i : L, if (i, j) ∈ M then 1 else 0 : A) = (M.filter fun p => p.2 = j).card) := by
