@@ -50,6 +50,10 @@ Background algebraic definitions follow [Barto and Kozik][BartoKozik2012],
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_var_eval_wnuSig_one`: every formal term over the unary
+  idempotent signature `wnuSig 1` evaluates as a variable projection.
+* `Cslib.Logic.Polymorphism.IdemAlg.isSimple_of_isPolynomiallyComplete`: every polynomially
+  complete idempotent algebra is simple.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsSpecialWNUTerm.quotAlg`: descent of special WNU terms to
   congruence quotients.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCentralSubalg.preimage`: pullback of central subuniverses
@@ -123,6 +127,19 @@ relation symbols. -/
     A.eval (wnuTerm m) x = A.op (wnuOp m) x := by
   simp only [wnuTerm, Functions.term, eval, Term.realize_func, funMap_toStructure, Term.realize_var]
 
+/-- Every formal term over the unary idempotent signature `wnuSig 1` evaluates as a projection to
+some single variable. -/
+theorem exists_var_eval_wnuSig_one {α κ : Type*} (A : IdemAlg (wnuSig 1) α)
+    (t : (wnuSig 1).toLanguage.Term κ) :
+    ∃ i : κ, ∀ v : κ → α, A.eval t v = v i := by
+  induction t with
+  | var i => exact ⟨i, fun _ => rfl⟩
+  | @func _ f ts ih =>
+    rcases f with ⟨rfl⟩
+    obtain ⟨i, hi⟩ := ih 0
+    exact ⟨i, fun v => (congrArg (A.op ⟨rfl⟩) (funext fun j => Fin.eq_zero j ▸ hi v)).trans
+      (A.op_idem _ _)⟩
+
 /-! ### Central subuniverses, polynomial completeness, and prime linear WNU -/
 
 /-- `C` is a *central subuniverse* of `A` if `C` is an absorbing subalgebra of `A` and for every
@@ -146,6 +163,31 @@ by a formal term with parameters in `α`. -/
 of `A`. -/
 @[expose] def IsPolynomiallyComplete {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : Prop :=
   ∀ (k : ℕ) (f : (Fin k → α) → α), A.IsPolyOp f
+
+/-- Every polynomially complete idempotent algebra is simple (any congruence identifying distinct
+`a ≠ b` relates `a` to any `c` via a unary polynomial mapping `a ↦ a` and `b ↦ c`). -/
+theorem isSimple_of_isPolynomiallyComplete {sig : AlgSig} {α : Type*}
+    {A : IdemAlg sig α} (hPC : A.IsPolynomiallyComplete) :
+    A.IsSimple := by
+  classical
+  intro θ hθ
+  refine or_iff_not_imp_left.mpr fun hid => ?_
+  obtain ⟨⟨a, b⟩, hab, hne⟩ : ∃ p : α × α, p ∈ θ ∧ p.1 ≠ p.2 := by
+    by_contra hall
+    push Not at hall
+    exact hid <| Set.ext fun ⟨x, y⟩ => ⟨fun h => hall (x, y) h, fun h => h ▸ hθ.1.refl x⟩
+  have hac (c : α) : (a, c) ∈ θ := by
+    obtain ⟨t, ht⟩ := hPC 1 (fun x => if x 0 = a then a else c)
+    have hmem := hθ.2.eval_mem t (x := Sum.elim (fun _ => (a, b)) fun z => (z, z))
+      (Sum.rec (fun _ => hab) hθ.1.refl)
+    have hside {d : α} (f : α × α → α) (hf1 : f (a, b) = d) (hf2 : ∀ z, f (z, z) = z) :
+        A.eval t (f ∘ Sum.elim (fun _ : Fin 1 => (a, b)) fun z => (z, z)) =
+          if d = a then a else c :=
+      (congrArg (A.eval t) (funext (Sum.rec (fun _ => hf1) hf2))).trans (ht fun _ => d)
+    rw [eval_prod, hside Prod.fst rfl fun _ => rfl, hside Prod.snd rfl fun _ => rfl,
+      ite_eq_left rfl, ite_eq_right hne.symm] at hmem
+    exact hmem
+  exact Set.eq_univ_of_forall fun ⟨x, y⟩ => hθ.1.trans (hθ.1.symm (hac x)) (hac y)
 
 /-- `A : IdemAlg (wnuSig m) α` is a *prime linear WNU* algebra if `2 ≤ m` and `α` is in bijection
 with `ZMod p` for a prime `p` transporting `A.op (wnuOp m)` to coordinatewise sum `∑ i, e (x i)`

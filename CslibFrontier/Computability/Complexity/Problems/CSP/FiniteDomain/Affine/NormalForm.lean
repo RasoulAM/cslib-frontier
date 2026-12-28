@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.List.Basic
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
 import CslibFrontier.Foundations.Data.ZMod.PrimeSplitting
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Algebra.Module.ZMod
@@ -25,7 +26,7 @@ equations `PrimeEquation κ` (without auxiliary variables).
 
 When `R` is empty, the inconsistent constant equation `0 ≡ 1 (mod 2)` defines `R`. When `R` is
 nonempty with base point `c ∈ R`, translating yields an additive subgroup
-`H = {x | x + c ∈ R}`. For each distinct prime `q`, multiplying by `a * Q` where
+`H = {x | c + x ∈ R}`. For each distinct prime `q`, multiplying by `a * Q` where
 `Q = ∏ r ∈ (univ.image m).erase q, r` and `a * Q ≡ 1 (mod q)` (coprime / Chinese-remainder
 idempotent splitting) projects `H` onto its `q`-isotypic component inside `H`. Viewing each
 `q`-component as a `ZMod q`-subspace and applying `Submodule.exists_le_ker_of_notMem` separates
@@ -112,7 +113,7 @@ end
 
 namespace Cslib.Complexity.FinCSP
 
-open Cslib.ForMathlib.ZMod
+open Cslib.ForMathlib.AddSubgroup Cslib.ForMathlib.ZMod
 
 theorem exists_separating_primeEquation_of_nonempty {κ : Type*} [Finite κ] (m : κ → ℕ)
     [∀ k, Fact (m k).Prime] {R : Set (∀ k : κ, ZMod (m k))}
@@ -122,20 +123,12 @@ theorem exists_separating_primeEquation_of_nonempty {κ : Type*} [Finite κ] (m 
   classical
   let _ := Fintype.ofFinite κ
   let H : AddSubgroup (∀ k : κ, ZMod (m k)) :=
-    { carrier := {x | x + c ∈ R}
-      zero_mem' := by simpa using hc
-      add_mem' := fun {x y} hx hy => by
-        change x + y + c ∈ R
-        rw [show x + y + c = (x + c) - c + (y + c) by abel]
-        exact hR _ hx _ hc _ hy
-      neg_mem' := fun {x} hx => by
-        change -x + c ∈ R
-        rw [show -x + c = c - (x + c) + c by abel]
-        exact hR _ hc _ hx _ hc }
-  obtain ⟨q, hq_mem, hq_not⟩ : ∃ q ∈ Finset.univ.image m, primeProj m q (a - c) ∉ H := by
+    shiftAddSubgroup (fun x y z hx hy hz => hR x hx y hy z hz) hc
+  obtain ⟨q, ⟨k₀, rfl⟩, hq_not⟩ : ∃ q ∈ Set.range m, primeProj m q (a - c) ∉ H := by
     by_contra! h
-    exact ha (by simpa [H] using (mem_addSubgroup_iff_forall_primeProj m H (a - c)).mpr h)
-  obtain ⟨k₀, _, rfl⟩ := Finset.mem_image.mp hq_mem
+    exact ha (by
+      simpa [H] using
+        (mem_addSubgroup_iff_forall_primeProj m (Set.finite_range m) H (a - c)).mpr h)
   let ι := {k : κ // m k = m k₀}
   let emb : (ι → ZMod (m k₀)) →+ (∀ k : κ, ZMod (m k)) :=
     { toFun := fun v k =>
@@ -186,7 +179,8 @@ theorem exists_separating_primeEquation_of_nonempty {κ : Type*} [Finite κ] (m 
     exact i.property
   · refine (hholds x).mpr (LinearMap.mem_ker.mp (hker ?_))
     simp only [W, AddSubgroup.mem_toZModSubmodule, AddSubgroup.mem_comap, hemb_proj]
-    exact primeProj_mem_of_addSubgroup m H (m k₀) (show x - c ∈ H by simpa [H] using hx)
+    exact primeProj_mem_of_addSubgroup m (Set.finite_range m) H (m k₀)
+      (show x - c ∈ H by simpa [H] using hx)
 
 end Cslib.Complexity.FinCSP
 

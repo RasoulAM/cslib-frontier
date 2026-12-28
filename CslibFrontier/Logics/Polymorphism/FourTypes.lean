@@ -72,6 +72,9 @@ Definitions are provided by `CslibFrontier.Logics.Polymorphism.Absorption.Binary
 * `Cslib.Logic.Polymorphism.IdemAlg.isCentralSubalg_leftCenter_of_isBinAbsFree`: every left center
   of a left-total subalgebra relation from a finite Taylor algebra into a binary-absorption-free
   algebra is a central subuniverse.
+* `Cslib.Logic.Polymorphism.IdemAlg.subdirect_linked_eq_univ_of_binAbs_centralFree`: every linked
+  subdirect subalgebra relation between finite central-free Taylor algebras with
+  binary-absorption-free left factor equals `Set.univ`.
 * `Cslib.Logic.Polymorphism.IdemAlg.zhuk_four_types_of_specialWNU`: four-type structure theorem
   for finite nontrivial special-WNU algebras.
 
@@ -154,10 +157,6 @@ theorem isCentralSubalg_leftCenter_of_isBinAbsFree {sig : AlgSig}
         hdiag
     exact not_centerEdge_long_path hB hR hR1 (fun _ => a) fun _ => ⟨ha, ha, hmem⟩
 
-end
-
-/-! ### Internal simple non-PC branch helpers -/
-
 /-- Every linked subdirect subalgebra relation between finite central-free Taylor algebras with
 binary-absorption-free left factor equals `Set.univ`. -/
 theorem subdirect_linked_eq_univ_of_binAbs_centralFree {sig : AlgSig}
@@ -175,6 +174,10 @@ theorem subdirect_linked_eq_univ_of_binAbs_centralFree {sig : AlgSig}
     (fun hQ hQ1 hne => by_contra fun hneU =>
       hCB _ hne hneU (isCentralSubalg_leftCenter_of_isBinAbsFree htB hA hQ hQ1))
     hR hsub hlink
+
+end
+
+/-! ### Internal simple non-PC branch helpers -/
 
 /-- For a homomorphism `g : A.pow r → A` on a finite Taylor algebra that is both
 binary-absorption-free and central-free, the locus where `g` ignores coordinate `j` is either `∅`

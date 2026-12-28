@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Group.Subgroup.Defs
-public import Mathlib.Data.Fintype.Defs
+public import Mathlib.Data.Set.Finite.Basic
 public import Mathlib.Data.ZMod.Basic
 import Mathlib.Algebra.BigOperators.Pi
 import Mathlib.Algebra.Field.ZMod
@@ -18,11 +18,12 @@ import Mathlib.Data.Nat.GCD.BigOperators
 /-!
 # Prime-isotypic splitting of additive subgroups of products of prime fields
 
-For a finite index type `κ` and prime moduli `m : κ → ℕ` (allowing repeated primes and empty `κ`),
-every additive subgroup `H : AddSubgroup (∀ k : κ, ZMod (m k))` splits into its prime-isotypic
-components: projecting `x ∈ H` onto the coordinates of modulus `q`
-(`Cslib.ForMathlib.ZMod.primeProj m q x`) stays in `H` via Chinese-remainder multiplication by
-`a * Q` where `Q = ∏ r ∈ (Finset.univ.image m).erase q, r` and `a * Q ≡ 1 (mod q)`.
+For an arbitrary index type `κ` and prime moduli `m : κ → ℕ` with finite range
+`(Set.range m).Finite` (allowing repeated primes, empty `κ`, and infinite `κ`), every additive
+subgroup `H : AddSubgroup (∀ k : κ, ZMod (m k))` splits into its prime-isotypic components:
+projecting `x ∈ H` onto the coordinates of modulus `q` (`Cslib.ForMathlib.ZMod.primeProj m q x`)
+stays in `H` via Chinese-remainder multiplication by `a * Q` where `Q = ∏ r ∈ hm.toFinset.erase q,
+r` and `a * Q ≡ 1 (mod q)`.
 
 ## Main definitions
 
@@ -53,22 +54,21 @@ def primeProj {κ : Type*} (m : κ → ℕ) (q : ℕ) (x : ∀ k : κ, ZMod (m k
     primeProj m q x k = if m k = q then x k else 0 :=
   (rfl)
 
-/-- Every additive subgroup of a finite product of prime fields is closed under projection onto
-the coordinates of any modulus `q`. -/
-theorem primeProj_mem_of_addSubgroup {κ : Type*} [Finite κ] (m : κ → ℕ)
-    [∀ k, Fact (m k).Prime] (H : AddSubgroup (∀ k : κ, ZMod (m k))) (q : ℕ)
+/-- Every additive subgroup of a product of prime fields whose moduli take only finitely many
+distinct values is closed under projection onto the coordinates of any modulus `q`. -/
+theorem primeProj_mem_of_addSubgroup {κ : Type*} (m : κ → ℕ)
+    [∀ k, Fact (m k).Prime] (hm : (Set.range m).Finite)
+    (H : AddSubgroup (∀ k : κ, ZMod (m k))) (q : ℕ)
     {x : ∀ k : κ, ZMod (m k)} (hx : x ∈ H) :
     primeProj m q x ∈ H := by
   by_cases hq : ∃ k, m k = q
   · obtain ⟨k₀, hk₀⟩ := hq
     have hq_prime : q.Prime := hk₀ ▸ (Fact.out : (m k₀).Prime)
     have : Fact q.Prime := ⟨hq_prime⟩
-    classical
-    let := Fintype.ofFinite κ
-    let S : Finset ℕ := (Finset.univ.image m).erase q
+    let S : Finset ℕ := hm.toFinset.erase q
     let Q : ℕ := ∏ r ∈ S, r
     have hcop : Q.Coprime q := Nat.Coprime.prod_left fun r hr => by
-      rcases Finset.mem_image.mp (Finset.mem_of_mem_erase hr) with ⟨k, _, rfl⟩
+      rcases hm.mem_toFinset.mp (Finset.mem_of_mem_erase hr) with ⟨k, rfl⟩
       exact (Nat.coprime_primes (Fact.out : (m k).Prime) hq_prime).mpr (Finset.ne_of_mem_erase hr)
     have hQne : (Q : ZMod q) ≠ 0 := by
       rw [Ne, ZMod.natCast_eq_zero_iff]
@@ -85,7 +85,7 @@ theorem primeProj_mem_of_addSubgroup {κ : Type*} [Finite κ] (m : κ → ℕ)
           simpa using (ZMod.natCast_eq_natCast_iff (a * Q) 1 (m k)).mpr (hk ▸ hmod)
         rw [h1, one_mul]
       · have hkS : m k ∈ S :=
-          Finset.mem_erase.mpr ⟨hk, Finset.mem_image_of_mem m (Finset.mem_univ k)⟩
+          Finset.mem_erase.mpr ⟨hk, hm.mem_toFinset.mpr ⟨k, rfl⟩⟩
         have h0 : ((a * Q : ℕ) : ZMod (m k)) = 0 :=
           (ZMod.natCast_eq_zero_iff (a * Q) (m k)).mpr
             (dvd_mul_of_dvd_right (Finset.dvd_prod_of_mem id hkS) a)
@@ -95,17 +95,18 @@ theorem primeProj_mem_of_addSubgroup {κ : Type*} [Finite κ] (m : κ → ℕ)
       simp [primeProj_apply, show m k ≠ q from fun h => hq ⟨k, h⟩]
     exact h0 ▸ H.zero_mem
 
-/-- Membership in an additive subgroup of a finite product of prime fields is equivalent to
-membership of all its prime-isotypic projections. -/
-theorem mem_addSubgroup_iff_forall_primeProj {κ : Type*} [Fintype κ] (m : κ → ℕ)
-    [∀ k, Fact (m k).Prime] (H : AddSubgroup (∀ k : κ, ZMod (m k)))
+/-- Membership in an additive subgroup of a product of prime fields whose moduli take only finitely
+many distinct values is equivalent to membership of all its prime-isotypic projections. -/
+theorem mem_addSubgroup_iff_forall_primeProj {κ : Type*} (m : κ → ℕ)
+    [∀ k, Fact (m k).Prime] (hm : (Set.range m).Finite)
+    (H : AddSubgroup (∀ k : κ, ZMod (m k)))
     (x : ∀ k : κ, ZMod (m k)) :
-    x ∈ H ↔ ∀ q ∈ Finset.univ.image m, primeProj m q x ∈ H := by
-  refine ⟨fun hx q _ => primeProj_mem_of_addSubgroup m H q hx, fun h => ?_⟩
-  have hsum : (∑ q ∈ Finset.univ.image m, primeProj m q x) = x := by
+    x ∈ H ↔ ∀ q ∈ Set.range m, primeProj m q x ∈ H := by
+  refine ⟨fun hx q _ => primeProj_mem_of_addSubgroup m hm H q hx, fun h => ?_⟩
+  have hsum : (∑ q ∈ hm.toFinset, primeProj m q x) = x := by
     ext k
-    simp [primeProj_apply, Finset.sum_apply]
-  exact hsum ▸ H.sum_mem h
+    simp [primeProj_apply, Finset.sum_apply, hm.mem_toFinset]
+  exact hsum ▸ H.sum_mem fun q hq => h q (hm.mem_toFinset.mp hq)
 
 end Cslib.ForMathlib.ZMod
 

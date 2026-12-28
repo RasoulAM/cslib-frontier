@@ -362,17 +362,10 @@ theorem IsAbsorbingInBy.preimage {sig : AlgSig} {α β : Type*}
       f (A.op g x) = B.op g (f ∘ x))
     {k : ℕ} {t : sig.toLanguage.Term (Fin k)} {T : Set β}
     (hT : B.IsAbsorbingInBy t T Set.univ) :
-    A.IsAbsorbingInBy t (f ⁻¹' T) Set.univ := by
-  have heval : ∀ (u : sig.toLanguage.Term (Fin k)) (z : Fin k → α),
-      f (A.eval u z) = B.eval u (f ∘ z) := fun u z => by
-    induction u with
-    | var _ => rfl
-    | func g _ ih =>
-      simp only [Term.realize_func, funMap_toStructure, hf]
-      exact congrArg (B.op g) (funext ih)
-  exact ⟨fun n g z hz => by simpa only [Set.mem_preimage, hf] using hT.1 n g (f ∘ z) hz,
+    A.IsAbsorbingInBy t (f ⁻¹' T) Set.univ :=
+  ⟨fun n g z hz => by simpa only [Set.mem_preimage, hf] using hT.1 n g (f ∘ z) hz,
     isSubalg_univ _, Set.subset_univ _, fun z j _ hz => by
-      simpa only [Set.mem_preimage, heval] using hT.2.2.2 (f ∘ z) j (fun _ => trivial) hz⟩
+      simpa only [Set.mem_preimage, map_eval f hf] using hT.2.2.2 (f ∘ z) j (fun _ => trivial) hz⟩
 
 /-- The direct product of two absorption-free idempotent algebras is absorption-free. -/
 theorem IsAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
