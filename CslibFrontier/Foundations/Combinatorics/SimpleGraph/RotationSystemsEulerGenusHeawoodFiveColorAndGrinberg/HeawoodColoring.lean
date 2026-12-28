@@ -13,6 +13,7 @@ public import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
 
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Connectivity.WalkTransport
 import CslibFrontier.Foundations.Combinatorics.SimpleGraph.RotationSystemsEulerGenusHeawoodFiveColorAndGrinberg.HeawoodCrossing
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
 import Mathlib.Tactic.Linarith
 
@@ -233,13 +234,12 @@ theorem heawood_planar_five_colorable (G : SimpleGraph V) [DecidableRel G.Adj]
           refine Finset.card_bij (fun k _ => v_of k) (fun k _ => hv_mem k)
             (fun i hi j hj => hv_inj i j (Finset.mem_range.mp hi) (Finset.mem_range.mp hj))
             (fun w hw => ?_)
-          obtain ⟨k, hk⟩ := (mem_permOrbitFinset_iff R.rot d0 ⟨(v, w.val),
-            (Finset.mem_filter.mp hw).2⟩).mp (R.rot_single_orbit d0 _ rfl)
-          exact ⟨k % p, Finset.mem_range.mpr (Nat.mod_lt k
-            (Function.minimalPeriod_pos_of_mem_periodicPts (R.rot.injective.mem_periodicPts d0))),
-            Subtype.ext (congrArg (·.snd)
-              ((Function.IsPeriodicPt.iterate_mod_apply Function.iterate_minimalPeriod k).trans
-                hk))⟩
+          obtain ⟨k, hk, hkd⟩ :=
+            ForMathlib.Equiv.Perm.SameCycle.exists_iterate_lt_minimalPeriod
+              ((mem_permOrbitFinset_iff_sameCycle R.rot d0 ⟨(v, w.val),
+                (Finset.mem_filter.mp hw).2⟩).mp (R.rot_single_orbit d0 _ rfl))
+              (R.rot.injective.mem_periodicPts d0)
+          exact ⟨k, Finset.mem_range.mpr hk, Subtype.ext (congrArg (·.snd) hkd)⟩
         have hcol_ne : ∀ i j, i < 5 → j < 5 → i ≠ j → col (v_of i) ≠ col (v_of j) :=
           fun i j hi hj hij h =>
             hij (hv_inj i j (by omega) (by omega) (hcol_inj (hv_mem i) (hv_mem j) h))

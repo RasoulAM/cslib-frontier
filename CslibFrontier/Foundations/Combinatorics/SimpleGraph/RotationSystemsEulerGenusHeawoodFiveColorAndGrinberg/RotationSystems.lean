@@ -13,6 +13,7 @@ public import Mathlib.Combinatorics.SimpleGraph.Dart
 public import Mathlib.Combinatorics.SimpleGraph.Finite
 public import Mathlib.GroupTheory.Perm.Cycle.Basic
 
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
 import Mathlib.Tactic.Lemma
@@ -169,6 +170,12 @@ lemma mem_permOrbitFinset_iff_sameCycle (σ : Equiv.Perm α) (x y : α) :
   rw [Equiv.Perm.sameCycle_iff_bounded]
   simp only [permOrbitFinset, Finset.mem_image, Finset.mem_univ, true_and]
   exact ⟨fun ⟨k, hk⟩ => ⟨k.val, k.isLt, hk⟩, fun ⟨k, hk, h⟩ => ⟨⟨k, hk⟩, h⟩⟩
+
+/-- An orbit has as many points as the period of its base point. -/
+lemma card_permOrbitFinset (σ : Equiv.Perm α) (x : α) :
+    (permOrbitFinset σ x).card = Function.minimalPeriod σ x := by
+  rw [← ForMathlib.Equiv.Perm.ncard_sameCycle, ← Set.ncard_coe_finset]
+  exact congrArg Set.ncard (Set.ext fun y => mem_permOrbitFinset_iff_sameCycle σ x y)
 
 lemma mem_permOrbitFinset_iff (σ : Equiv.Perm α) (x y : α) :
     y ∈ permOrbitFinset σ x ↔ ∃ k : ℕ, σ^[k] x = y := by

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Certificate
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
 import CslibFrontier.Foundations.GroupTheory.Perm.ListCycles
 
@@ -84,11 +85,9 @@ theorem mem_cycleWord_iff {G : Graph} {c : RotationCertificate}
   · exact ((r.sameCycle_iff _ _).mp ⟨k, by
       rw [zpow_natCast, ← Equiv.Perm.iterate_eq_pow]
       exact (Dart.indexEquiv G).injective (Fin.ext hk)⟩).symm
-  · obtain ⟨k, hk⟩ := ((r.sameCycle_iff _ _).mpr he.symm).exists_nat_pow_eq
-    exact ⟨k % Function.minimalPeriod r.rotate d, List.mem_range.mpr
-      (Nat.mod_lt _ (Function.minimalPeriod_pos_of_mem_periodicPts
-        (r.rotate.injective.mem_periodicPts d))),
-      by rw [Function.iterate_mod_minimalPeriod_eq, Equiv.Perm.iterate_eq_pow, hk]⟩
+  · obtain ⟨k, hk, hke⟩ := ForMathlib.Equiv.Perm.SameCycle.exists_iterate_lt_minimalPeriod
+      ((r.sameCycle_iff _ _).mpr he.symm) (r.rotate.injective.mem_periodicPts d)
+    exact ⟨k, List.mem_range.mpr hk, congrArg Dart.index hke⟩
 
 /-- Every entry of an accepted cycle word is the index of an actual dart in its endpoint
 fiber. Malformed out-of-range table values therefore cannot occur in such a word. -/

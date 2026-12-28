@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Foundations.GroupTheory.Perm.InsertAfter
 public import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
 public import Mathlib.Dynamics.PeriodicPts.Lemmas
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Data.List.Basic
-import Mathlib.GroupTheory.Perm.Cycle.Factors
 import Mathlib.SetTheory.Cardinal.NatCard
 
 /-!
@@ -495,15 +495,11 @@ from the other in strictly fewer than `Fintype.card α` iterates. -/
 theorem sameCycle_iff_bounded {α : Type*} [Fintype α]
     (f : Equiv.Perm α) (d e : α) :
     f.SameCycle d e ↔ ∃ k < Fintype.card α, f^[k] d = e := by
-  classical
   refine ⟨fun h => ?_, fun ⟨k, _, he⟩ =>
     ⟨(k : ℤ), by simpa only [zpow_natCast, Equiv.Perm.iterate_eq_pow] using he⟩⟩
-  by_cases hd : d ∈ f.supportFinset
-  · obtain ⟨k, hk, he⟩ := h.exists_pow_eq_of_mem_supportFinset hd
-    exact ⟨k, hk.trans_le (Finset.card_le_univ _), by
-      simpa only [Equiv.Perm.iterate_eq_pow] using he⟩
-  · exact ⟨0, Fintype.card_pos_iff.mpr ⟨d⟩,
-      h.eq_of_left (Equiv.Perm.notMem_supportFinset_iff.mp hd)⟩
+  obtain ⟨k, hk, he⟩ := Cslib.ForMathlib.Equiv.Perm.SameCycle.exists_iterate_lt_minimalPeriod
+    h (f.injective.mem_periodicPts d)
+  exact ⟨k, hk.trans_le Function.minimalPeriod_le_card, he⟩
 
 /-- The five possible first-return paths through two removed points. In each case the
 retained endpoint is exactly the twice-`removeNone` successor; the two three-step cases
