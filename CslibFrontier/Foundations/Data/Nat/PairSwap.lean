@@ -35,4 +35,25 @@ theorem pairSwap_lt_two_mul {n m : ℕ} (h : n < 2 * m) : pairSwap n < 2 * m := 
   unfold pairSwap
   split_ifs <;> omega
 
+/-- Both numbers of a pair have the same half. -/
+theorem pairSwap_div_two (n : ℕ) : pairSwap n / 2 = n / 2 := by
+  unfold pairSwap
+  split_ifs <;> omega
+
+/-- The other number of a pair has the other parity. -/
+theorem pairSwap_mod_two_eq_zero_iff (n : ℕ) : pairSwap n % 2 = 0 ↔ ¬n % 2 = 0 := by
+  unfold pairSwap
+  split_ifs <;> omega
+
+/-- The other number of the pair, among the numbers below `2 * m`. -/
+@[expose] def pairSwapFin {m : ℕ} (j : Fin (2 * m)) : Fin (2 * m) :=
+  ⟨pairSwap j, pairSwap_lt_two_mul j.isLt⟩
+
+@[simp] theorem pairSwapFin_pairSwapFin {m : ℕ} (j : Fin (2 * m)) :
+    pairSwapFin (pairSwapFin j) = j :=
+  Fin.ext (pairSwap_pairSwap _)
+
+theorem pairSwapFin_ne {m : ℕ} (j : Fin (2 * m)) : pairSwapFin j ≠ j :=
+  fun h => pairSwap_ne _ (congrArg Fin.val h)
+
 end Cslib.ForMathlib.Nat
