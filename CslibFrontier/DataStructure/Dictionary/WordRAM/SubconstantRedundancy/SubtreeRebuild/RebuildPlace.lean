@@ -37,8 +37,9 @@ fullness, waiting-list semantics, and `canonSubtreeWaitEntries` agreement for ev
 ## Main results
 
 * `SubtreeRebuild.rebuild_lc1_info`, `SubtreeRebuild.rebuild_root_slot_surj`,
-  `SubtreeRebuild.rebuild_itemLvl_bounds`, `SubtreeRebuild.rebuild_itemLvl_sub`: storage-level and
-  level-1 root-item characterizations from `Pass1Post`.
+  `SubtreeRebuild.rebuild_itemLvl_bounds`, `SubtreeRebuild.rebuild_itemLvl_sub`,
+  `SubtreeRebuild.rebuild_itemLvl_anc`: storage-level, level-1 root-item, and strict-ancestor
+  characterizations from `Pass1Post`.
 * `SubtreeRebuild.rebuild_mk_p3sub_ctx`, `SubtreeRebuild.rebuild_low_across_init`: relocated
   low-bit transport across `pass3InitSubFp` and `Pass3SubCtx` assembly.
 * `SubtreeRebuild.rebuild_subFp_ge2_empty`, `SubtreeRebuild.rebuild_subFp_disj_hdr`,
@@ -462,6 +463,45 @@ theorem rebuild_itemLvl_sub {extLvl : ℕ → ℕ} (h1 : 1 ≤ ℓ₀)
     · rw [hlv]
       exact ⟨fun _ => hanti (by omega : P.depth - j + 1 ≤ P.depth - ℓ₀ + 1) _ hke,
         fun _ => hlt0.trans_le h0j⟩
+
+/-- Strict-ancestor characterization of `rebuildItemLvl` at `2 ≤ ℓ₀ ≤ depth` for `j < ℓ₀`. -/
+theorem rebuild_itemLvl_anc {j : ℕ} {extLvl : ℕ → ℕ} (h2 : 2 ≤ ℓ₀) (hj : j < ℓ₀)
+    (hxk_img : Finset.univ.image xk = g.activeAt S ℓ₀ hℓ₀ u₀)
+    (hp1 : Pass1Post h w 0 scheme g ℓ₀ hℓ₀ u₀ xk oldCode highVal s₀ c1 s_p1)
+    (k : Fin len) :
+    let P := canonicalSchedule h
+    let Uext := rebuildUext g xk h2
+    let lv := rebuildItemLvl P ℓ₀ (canonicalItemBuf h w 0) s_p1.mem extLvl k.val
+    (lv = j ↔ k ∈ Uext ∧ extLvl (Uext.orderedRank k) = j) ∧
+    (lv < j ↔ k ∈ Uext ∧ extLvl (Uext.orderedRank k) < j) := by
+  intro P Uext lv
+  have hℓ₀' : ℓ₀ ≤ P.depth := hℓ₀
+  have hanti {r₁ r₂ : ℕ} (hle : r₁ ≤ r₂) (hr₂ : r₂ ≤ P.depth) :=
+    canonUnplacedDown_antitone P g xk hle hr₂
+  rcases rbs_classify (Nat.one_le_of_lt h2) hxk_img hp1 k with
+      ⟨h0, _, _, _, _, _, _, hl, _⟩ |
+      ⟨m, _, h0m, hltm, _, _, _, hb, _, _, _, _, _, hl, _⟩ |
+      ⟨hℓ1, _⟩ | ⟨_, hke, _, _, hl, hs⟩
+  · have hlv : lv = P.depth := by
+      dsimp only [lv, rebuildItemLvl]
+      rw [hl, ite_eq_left le_rfl]
+    have hne : k ∉ Uext := fun hk => h0 (hanti (by omega : 1 ≤ P.depth - ℓ₀ + 1) _ hk)
+    rw [hlv]
+    exact ⟨⟨fun h' => by omega, fun h' => (hne h'.1).elim⟩,
+      ⟨fun h' => by omega, fun h' => (hne h'.1).elim⟩⟩
+  · have hlv : lv = m := by
+      dsimp only [lv, rebuildItemLvl]
+      rw [hl, ite_eq_left hltm.le]
+    have hne : k ∉ Uext := fun hk => hb (hanti (by omega : P.depth - m + 1 ≤ P.depth - ℓ₀ + 1) _ hk)
+    rw [hlv]
+    exact ⟨⟨fun h' => by omega, fun h' => (hne h'.1).elim⟩,
+      ⟨fun h' => by omega, fun h' => (hne h'.1).elim⟩⟩
+  · omega
+  · have hlv : lv = extLvl (Uext.orderedRank k) := by
+      dsimp only [lv, rebuildItemLvl]
+      rw [hl, ite_eq_right (Nat.not_succ_le_self _), hs]
+    rw [hlv]
+    exact ⟨⟨fun h' => ⟨hke, h'⟩, And.right⟩, ⟨fun h' => ⟨hke, h'⟩, And.right⟩⟩
 
 /-! ## Section 2: Relocated Low Bits and `Pass3SubCtx` Construction -/
 

@@ -26,7 +26,8 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
 
 1. **Active waiting-list invariants**: `WaitListActiveInv` (with `WaitListActiveInv.remove`,
    `WaitListActiveInv.pop`, and `WaitListActiveInv.eq_empty_of_nil`),
-   `AncWaitAt` (with `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`, and `AncWaitAt.of_empty`),
+   `AncWaitOk` and `AncWaitAt` (with `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`, and
+   `AncWaitAt.of_empty`),
    and `AncWaitDisj` (with `AncWaitDisj.of_outside`) track filtered strict-ancestor waiting lists
    in exact `List.filter` order relative to an entry memory `mem_in`.
 2. **Early-exit strict-ancestor waiting-list walk (`drainAncWalkGenProg`)**: a
@@ -54,9 +55,10 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
 
 ## Main definitions
 
-* `SubtreePrePass.WaitListActiveInv`, `SubtreePrePass.AncWaitAt`, `SubtreePrePass.AncWaitDisj`:
-  active waiting-list domain/lookup invariant modulo a drained set `D`, strict-ancestor filtered
-  waiting-list invariant, and disjointness from all strict-ancestor waiting-list slices.
+* `SubtreePrePass.WaitListActiveInv`, `SubtreePrePass.AncWaitOk`, `SubtreePrePass.AncWaitAt`,
+  `SubtreePrePass.AncWaitDisj`: active waiting-list domain/lookup invariant modulo a drained set
+  `D`, fixed-witness and existential strict-ancestor filtered waiting-list invariants, and
+  disjointness from all strict-ancestor waiting-list slices.
 * `SubtreePrePass.DrainWalkOut`, `SubtreePrePass.encDrainWalkOut`,
   `SubtreePrePass.drainAncWalkGenProg`, `SubtreePrePass.DrainAncWalkPre`,
   `SubtreePrePass.DrainWalkPost`: 3-word walk output record, faithful register encoding,
@@ -263,6 +265,27 @@ private theorem WaitListActiveInv.notMem_of_le
 
 end WaitListInv
 
+/-- Fixed-witness body of `AncWaitAt`: representation, `WaitListActiveInv`, and exact `List.filter`
+order relative to entry memory `mem_in` for `wl` at strict ancestor `(m, P.ancestorAt hm_lt.le u₀)`
+(`2 ≤ m < ℓ₀`). -/
+@[expose] def AncWaitOk (h : ValidRegime U V n R p_min q_min p_max q_max) (w base ℓ₀ : ℕ)
+    (hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth) (seeds : (canonicalSchedule h).SeedAssignment)
+    (S_dom : Finset (Fin (canonicalSchedule h).paddedUniv))
+    (sl : Fin (canonicalSchedule h).paddedUniv → ℕ) (u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀))
+    (m : ℕ) (h2m : 2 ≤ m) (hm_lt : m < ℓ₀)
+    (D : Finset (Fin (canonicalSchedule h).paddedUniv)) (mem_in mem : ℕ → ℕ)
+    (wl : WaitingList ((canonicalSchedule h).idBits m) ((canonicalSchedule h).idBits (m - 1))
+      ((canonicalSchedule h).waitCap m)) : Prop :=
+  let P := canonicalSchedule h
+  let uM := P.ancestorAt hm_lt.le u₀
+  let wem := nodeWaitEnv P w (canonicalTreeLayout h w base).mm.streamBase m uM.val
+  WaitingListRep wem wl mem ∧
+  WaitListActiveInv seeds S_dom sl m h2m (hm_lt.le.trans hℓ₀) uM D wl ∧
+  ∀ wl_in : WaitingList (P.idBits m) (P.idBits (m - 1)) (P.waitCap m),
+    WaitingListRep wem wl_in mem_in →
+    wl.entries = wl_in.entries.filter fun p =>
+      decide (p.1 ∉ D.image (seeds.idAt m (Nat.one_le_of_lt h2m) (hm_lt.le.trans hℓ₀)))
+
 /-- Representation, `WaitListActiveInv`, and exact `List.filter` order relative to entry memory
 `mem_in` for the waiting list at strict ancestor `(m, P.ancestorAt hm_lt.le u₀)` (`2 ≤ m < ℓ₀`). -/
 @[expose] def AncWaitAt (h : ValidRegime U V n R p_min q_min p_max q_max) (w base ℓ₀ : ℕ)
@@ -271,16 +294,7 @@ end WaitListInv
     (sl : Fin (canonicalSchedule h).paddedUniv → ℕ) (u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀))
     (m : ℕ) (h2m : 2 ≤ m) (hm_lt : m < ℓ₀)
     (D : Finset (Fin (canonicalSchedule h).paddedUniv)) (mem_in mem : ℕ → ℕ) : Prop :=
-  let P := canonicalSchedule h
-  let uM := P.ancestorAt hm_lt.le u₀
-  let wem := nodeWaitEnv P w (canonicalTreeLayout h w base).mm.streamBase m uM.val
-  ∃ wl : WaitingList (P.idBits m) (P.idBits (m - 1)) (P.waitCap m),
-    WaitingListRep wem wl mem ∧
-    WaitListActiveInv seeds S_dom sl m h2m (hm_lt.le.trans hℓ₀) uM D wl ∧
-    ∀ wl_in : WaitingList (P.idBits m) (P.idBits (m - 1)) (P.waitCap m),
-      WaitingListRep wem wl_in mem_in →
-      wl.entries = wl_in.entries.filter fun p =>
-        decide (p.1 ∉ D.image (seeds.idAt m (Nat.one_le_of_lt h2m) (hm_lt.le.trans hℓ₀)))
+  ∃ wl, AncWaitOk h w base ℓ₀ hℓ₀ seeds S_dom sl u₀ m h2m hm_lt D mem_in mem wl
 
 /-- Ordered disjointness of `[off, off + width)` from every strict-ancestor waiting-list slice
 `(m, P.ancestorAt hm_lt.le u₀)` with `2 ≤ m < ℓ₀`. -/

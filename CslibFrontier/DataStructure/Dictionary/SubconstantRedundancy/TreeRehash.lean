@@ -49,9 +49,11 @@ expected-work bounds, and Word-RAM realization remain out of scope here and are 
 
 ## Main results
 
-* `TreeSchedule.TreeState.PreSpliceValid.of_singleKey_diff`: discharges the off-subtree,
+* `TreeSchedule.TreeState.PreSpliceValid.of_singleKey_diff`,
+  `TreeSchedule.TreeState.PreSpliceValid.of_insertFresh`: discharges the off-subtree,
   off-ancestor `PreSpliceValid` obligations when `(d', storeLvl')` agrees with `(d, storeLvl)` away
-  from a single key routed through `(ℓ₀, u₀)`.
+  from a single key routed through `(ℓ₀, u₀)`, and builds `PreSpliceValid` directly for inserting a
+  fresh key routed through `(ℓ₀, u₀)` at level `1`.
 * `TreeSchedule.TreeState.PreSpliceValid.congr_outside`: transfers `PreSpliceValid` across states
   agreeing on seeds outside `InSubtree ℓ₀ u₀` and on all components outside `InSubtree ℓ₀ u₀` and
   off `u₀`'s strict ancestor path.
@@ -892,7 +894,9 @@ theorem PreSpliceValid.of_singleKey_diff
         hwf.wait_lookup_eq j hj2 hj w y hy'
           (hsl_eq y (hne_q hj hsub_w hanc (SeedAssignment.mem_activeAt_iff.mp hy').2) ▸ hsly) }
 
-private theorem PreSpliceValid.of_insertFresh
+/-- Build `PreSpliceValid` for inserting a fresh key `x` routed through `(ℓ₀, u₀)` with provisional
+storage level `1`. -/
+theorem PreSpliceValid.of_insertFresh
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     {st : P.TreeState} {d : P.PaddedDict} {storeLvl : Fin P.paddedUniv → ℕ}
     (hwf : st.WellFormedPadded scheme d storeLvl)

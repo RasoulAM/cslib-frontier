@@ -1089,26 +1089,6 @@ private theorem prePass_nHigh_succ_le_workMax {P : TreeSchedule} {ℓ₀ : ℕ}
   change P.nHigh ℓ₀ + 1 ≤ P.nHigh 1 + 2 * P.delta 1
   omega
 
-private theorem prePass_extTabValid_snoc_fresh {P : TreeSchedule} {dec : SlotDecodeCfg}
-    {ℓ₀ cntOld k : ℕ} {mem : ℕ → ℕ} (h2₀ : 2 ≤ ℓ₀) (hk : k + 1 ≤ 2 * P.delta ℓ₀ + 2)
-    (hv : ExtTabValid P dec ℓ₀ cntOld k mem) (hlast : readExtEntry dec mem k = ⟨1, cntOld, 0, 0⟩) :
-    ExtTabValid P dec ℓ₀ (cntOld + 1) (k + 1) mem := by
-  have hl : readExtSlotLvl dec mem k = 1 := congrArg ExtEntry.jExt hlast
-  have hs : readExtSlotIdx dec mem k = cntOld := congrArg ExtEntry.sExt hlast
-  refine ⟨hk, fun i hi => ?_, fun i₁ h1 i₂ h2 hle hse => ?_⟩
-  · rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
-    · obtain ⟨a1, a2, a3, a4⟩ := hv.entry_valid i hlt
-      exact ⟨a1, a2, fun hm => (a3 hm).trans (Nat.lt_succ_self _), a4⟩
-    · exact ⟨by omega, by omega, fun _ => by omega, fun h2 => by omega⟩
-  · rcases Nat.lt_succ_iff_lt_or_eq.mp h1 with h1' | rfl <;>
-      rcases Nat.lt_succ_iff_lt_or_eq.mp h2 with h2' | rfl
-    · exact hv.entry_inj i₁ h1' i₂ h2' hle hse
-    · obtain ⟨_, _, hc, _⟩ := hv.entry_valid i₁ h1'
-      exact absurd (hse.trans hs) (Nat.ne_of_lt (hc (hle.trans hl)))
-    · obtain ⟨_, _, hc, _⟩ := hv.entry_valid i₂ h2'
-      exact absurd (hse.symm.trans hs) (Nat.ne_of_lt (hc (hle.symm.trans hl)))
-    · rfl
-
 private theorem prePass_drainedEmitRecs_props {P : TreeSchedule} {ℓ₀ : ℕ}
     (valOf : Fin P.paddedUniv → Fin P.valBound) (ys : List (Fin P.paddedUniv))
     (hlen_qb : ys.length ≤ 2 ^ (P.idBits ℓ₀ / 4)) :

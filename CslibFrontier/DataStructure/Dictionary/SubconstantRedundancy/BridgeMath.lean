@@ -59,9 +59,11 @@ and `SubtreeRebuild` under `#5349`):
   `card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced`: level-`1` node-seed concentration on the
   relaxed bridge window `[nLow 1 - 2 * delta 1, nHigh 1]`.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.leafDom_eq_of_wellFormedPadded`,
+  `mem_waitDom_iff_any`, `waitEntriesOf_eq`, `storeLvlOfWaitEntries_eq`,
   `storeLvl_eq_of_waitEntries`, `waitEntriesOf_rawOverwrite`, `waitEntriesOf_normalInsertFresh`,
   `waitEntriesOf_deleteAndGetQuotient`, `waitEntriesOf_normalDeleteMem`,
-  `waitEntriesOf_deletePrefix_eq`, `stepWaitDeleteAt_eq_of_ne_ancestor`: scheme-independent
+  `waitEntriesOf_deletePrefix_eq`, `stepWaitDeleteAt_eq_of_ne_ancestor`,
+  `mem_of_stepWaitDeleteAt`: scheme-independent
   recovery, frame, and update laws for leaf domains, storage levels, and waiting lists.
 
 ## References
@@ -840,13 +842,21 @@ variable (g : P.SeedAssignment) (we : WaitEntries)
 
 variable {P} {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
 
-private theorem mem_waitDom_iff_any {I_cur I_prev cap : ℕ}
+/-- Membership in `wl.dom` expressed as `List.any` over the raw `(ℕ × ℕ)` waiting-list entries. -/
+theorem mem_waitDom_iff_any {I_cur I_prev cap : ℕ}
     (wl : WaitingList I_cur I_prev cap) (k : Fin (2 ^ I_cur)) :
     k ∈ wl.dom ↔ (wl.entries.map fun p => (p.1.val, p.2.val)).any (·.1 == k.val) = true := by
   rw [wl.mem_dom_iff, List.any_eq_true]
   simp only [List.mem_map, Prod.exists, beq_iff_eq]
   exact ⟨fun ⟨a, b, hp, h⟩ => ⟨a.val, b.val, ⟨a, b, hp, rfl⟩, by grind⟩,
     fun ⟨_, _, ⟨a, b, hp, h⟩, hk⟩ => ⟨a, b, hp, Fin.ext (by grind)⟩⟩
+
+/-- Evaluate `waitEntriesOf P st` at a valid node `(j, u)` with `2 ≤ j ≤ P.depth`. -/
+theorem waitEntriesOf_eq (st : P.TreeState) {j : ℕ} (h2 : 2 ≤ j) (hj : j ≤ P.depth)
+    (u : Fin (P.numNodes j)) :
+    waitEntriesOf P st j u.val =
+      (st.nodeWait j h2 hj u).entries.map fun p => (p.1.val, p.2.val) :=
+  dite_eq_left (And.intro h2 (And.intro hj u.isLt))
 
 private theorem find?_waitListRaw {I_cur I_prev cap : ℕ}
     (wl : WaitingList I_cur I_prev cap) (k : Fin (2 ^ I_cur)) :
@@ -927,6 +937,58 @@ theorem stepWaitDeleteAt_eq_of_ne_ancestor (we : WaitEntries) :
         exact (ite_eq_right hnot).trans
           (stepWaitDeleteAt_eq_of_ne_ancestor we (P.parentNode (m + 1) u₀) _ u hne_p)
 
+/-- `stepWaitDeleteAt` only drops entries; every surviving entry was already in `we ℓ v`. -/
+theorem mem_of_stepWaitDeleteAt (we : WaitEntries) :
+    ∀ (m u zId ℓ v : ℕ) {p : ℕ × ℕ}, p ∈ stepWaitDeleteAt P we m u zId ℓ v → p ∈ we ℓ v
+  | 0, _, _, _, _, _, hp | 1, _, _, _, _, _, hp => hp
+  | m + 2, u, zId, ℓ, v, _, hp => by
+    dsimp only [stepWaitDeleteAt] at hp
+    split_ifs at hp with hu
+    · cases hf : (we (m + 2) u).find? (·.1 == zId) with
+      | some q =>
+        rcases q with ⟨_, _⟩
+        rw [hf] at hp
+        dsimp only at hp
+        split_ifs at hp
+        · exact mem_of_stepWaitDeleteAt we (m + 1) _ _ ℓ v (List.mem_filter.mp hp).1
+        · exact mem_of_stepWaitDeleteAt we (m + 1) _ _ ℓ v hp
+      | none =>
+        rw [hf] at hp
+        dsimp only at hp
+        cases hl : we (m + 2) u with
+        | nil =>
+          rw [hl] at hp
+          exact hp
+        | cons q _ =>
+          rcases q with ⟨_, _⟩
+          rw [hl] at hp
+          dsimp only at hp
+          split_ifs at hp
+          · exact mem_of_stepWaitDeleteAt we (m + 1) _ _ ℓ v (List.mem_filter.mp hp).1
+          · exact mem_of_stepWaitDeleteAt we (m + 1) _ _ ℓ v hp
+    · exact hp
+
+/-- Characterize `storeLvlOfWaitEntries P g we x` as `k` (`1 ≤ k ≤ P.depth`) whenever `x`'s
+level-`m` ID occurs in `we m (g.nodeAt m hm x).val` iff `k < m` for every `2 ≤ m ≤ P.depth`. -/
+theorem storeLvlOfWaitEntries_eq {g : P.SeedAssignment} {we : WaitEntries}
+    {x : Fin P.paddedUniv} {k : ℕ} (h1 : 1 ≤ k) (hk : k ≤ P.depth)
+    (hiff : ∀ m (h2 : 2 ≤ m) (hm : m ≤ P.depth),
+      (we m (g.nodeAt m hm x).val).any
+        (·.1 == (g.idAt m (Nat.one_le_of_lt h2) hm x).val) = true ↔ k < m) :
+    k = storeLvlOfWaitEntries P g we x := by
+  have hfilt : ((Finset.Icc 2 P.depth).filter fun m =>
+      if hm : 2 ≤ m ∧ m ≤ P.depth then
+        !(we m (g.nodeAt m hm.2 x).val).any (·.1 == (g.idAt m (by omega) hm.2 x).val)
+      else false) = Finset.Icc 2 k := by
+    ext m
+    simp only [Finset.mem_filter, Finset.mem_Icc]
+    split_ifs with hm
+    · rw [Bool.not_eq_true', Bool.eq_false_iff, Ne, hiff m hm.1 hm.2]
+      omega
+    · omega
+  rw [storeLvlOfWaitEntries, hfilt, Nat.card_Icc]
+  omega
+
 private theorem nodeDom_deleteAndGetQuotient_of_lt (st' : P.TreeState)
     {ℓ j : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth) (u : Fin (P.numNodes ℓ))
     (zId : Fin (2 ^ P.idBits ℓ)) (h1j : 1 ≤ j) (hj : j ≤ P.depth) (hlt : ℓ < j)
@@ -983,26 +1045,12 @@ theorem leafDom_eq_of_wellFormedPadded (u : Fin (P.numNodes P.depth)) :
   have := (waitEntriesOf_not_any_iff_le hwf P.two_le_depth le_rfl hx_S).mp (hid ▸ hmf)
   exact ⟨x, ⟨hx, by omega⟩, hid⟩
 
-private theorem storeLvl_filter_eq_Icc {x : Fin P.paddedUniv} (hx : x ∈ Sd) :
-    ((Finset.Icc 2 P.depth).filter fun m =>
-      if hm : 2 ≤ m ∧ m ≤ P.depth then
-        !(wSt m (st.seeds.nodeAt m hm.2 x).val).any
-          (·.1 == (st.seeds.idAt m (by omega) hm.2 x).val)
-      else false) = Finset.Icc 2 (sl x) := by
-  have := hwf.storeLvl_bounds x hx
-  ext m
-  simp only [Finset.mem_filter, Finset.mem_Icc]
-  split_ifs with hm
-  · rw [Bool.not_eq_true', waitEntriesOf_not_any_iff_le hwf hm.1 hm.2 hx]
-    omega
-  · omega
-
 /-- Under `WellFormedPadded`, `sl x` equals `storeLvlOfWaitEntries` for every `x ∈ Sd`. -/
 theorem storeLvl_eq_of_waitEntries {x : Fin P.paddedUniv} (hx : x ∈ Sd) :
-    sl x = storeLvlOfWaitEntries P st.seeds wSt x := by
-  have := hwf.storeLvl_bounds x hx
-  rw [storeLvlOfWaitEntries, storeLvl_filter_eq_Icc hwf hx, Nat.card_Icc]
-  omega
+    sl x = storeLvlOfWaitEntries P st.seeds wSt x :=
+  have ⟨h1, hk⟩ := hwf.storeLvl_bounds x hx
+  storeLvlOfWaitEntries_eq h1 hk fun _ h2 hm => by
+    rw [← not_le, ← waitEntriesOf_not_any_iff_le hwf h2 hm hx, Bool.eq_false_iff, Ne, not_not]
 
 /-- Exact `waitEntriesOf` transition for `normalInsertFresh`. -/
 theorem waitEntriesOf_normalInsertFresh (x : Fin P.paddedUniv) (v : Fin P.valBound) (hf : x ∉ Sd)

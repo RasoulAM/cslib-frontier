@@ -53,9 +53,11 @@ normal-path / prefix-delete / frame transitions) in
 
 * `extractWaitList_congr`, `extractWaitList_of_rep`, `extractWaitEntries_of_treeMemRep`: bitstream
   congruence and exact `WaitingListRep` / `TreeMemRep` recovery into `waitEntriesOf`.
-* `canonLeafKey_le_iff`, `canonLeafKey_injOn`, `pairwise_canonLeafSortedList`,
-  `list_ofFn_eq_canonLeafSortedList`: lexicographic comparison, injectivity, strict leaf-key
-  ordering, and uniqueness of canonical leaf-sorted listings.
+* `canonLeafKey_le_iff`, `canonLeafKey_injOn`, `mem_canonLeafSortedList_iff`,
+  `pairwise_canonLeafSortedList`, `list_ofFn_eq_canonLeafSortedList`,
+  `of_list_ofFn_eq_canonLeafSortedList`: lexicographic comparison, injectivity, exact membership,
+  strict leaf-key ordering, and uniqueness (plus converse injectivity and image) of canonical
+  leaf-sorted listings.
 * `canonUnplacedDown_antitone`, `canonUnplacedDown_eq_empty_of_card_le`: monotonicity and
   under-capacity vanishing of bottom-up overflow sets.
 * `mem_rawWaitFromSorted_iff`, `length_rawWaitFromSorted`,
@@ -227,6 +229,22 @@ theorem mem_activeAt_of_mem_canonLeafSortedList {P : TreeSchedule} {g : P.SeedAs
   cases hpk
   exact hex.choose_spec.1
 
+/-- Under `canonLeafKey` injectivity on `g.activeAt S lvl0 hlvl0 u₀`, `canonLeafSortedList` contains
+precisely the active keys of `(lvl0, u₀)`. -/
+theorem mem_canonLeafSortedList_iff {P : TreeSchedule} {g : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {lvl0 : ℕ} {hlvl0 : lvl0 ≤ P.depth}
+    {u₀ : Fin (P.numNodes lvl0)}
+    (hinj_key : Set.InjOn (canonLeafKey P g) (g.activeAt S lvl0 hlvl0 u₀))
+    {x : Fin P.paddedUniv} :
+    x ∈ canonLeafSortedList P g S lvl0 hlvl0 u₀ ↔ x ∈ g.activeAt S lvl0 hlvl0 u₀ := by
+  refine ⟨mem_activeAt_of_mem_canonLeafSortedList, fun hx => ?_⟩
+  rw [canonLeafSortedList, List.mem_filterMap]
+  refine ⟨canonLeafKey P g x, (Finset.mem_sort _).mpr (Finset.mem_image_of_mem _ hx), ?_⟩
+  have hex : ∃ y ∈ g.activeAt S lvl0 hlvl0 u₀, canonLeafKey P g y = canonLeafKey P g x :=
+    ⟨x, hx, rfl⟩
+  rw [dite_eq_left hex]
+  exact congrArg some (hinj_key hex.choose_spec.1 hx hex.choose_spec.2)
+
 /-- `canonLeafSortedList` is strictly increasing with respect to `canonLeafKey`. -/
 theorem pairwise_canonLeafSortedList (P : TreeSchedule) (g : P.SeedAssignment)
     (S : Finset (Fin P.paddedUniv)) (lvl0 : ℕ) (hlvl0 : lvl0 ≤ P.depth)
@@ -270,19 +288,34 @@ theorem list_ofFn_eq_canonLeafSortedList {P : TreeSchedule} {g : P.SeedAssignmen
       hne (hinj_key ((hmem_ofFn _).mp (List.mem_ofFn.mpr ⟨⟨i, hi⟩, rfl⟩))
         ((hmem_ofFn _).mp (List.mem_ofFn.mpr ⟨⟨j, hj⟩, rfl⟩)) hke)
     omega
-  have hmem_can : ∀ x, x ∈ canonLeafSortedList P g S lvl0 hlvl0 u₀ ↔ x ∈ A := fun x => by
-    refine ⟨mem_activeAt_of_mem_canonLeafSortedList, fun hx => ?_⟩
-    rw [canonLeafSortedList, List.mem_filterMap]
-    refine ⟨canonLeafKey P g x, (Finset.mem_sort _).mpr (Finset.mem_image_of_mem _ hx), ?_⟩
-    have hex : ∃ y ∈ A, canonLeafKey P g y = canonLeafKey P g x := ⟨x, hx, rfl⟩
-    rw [dite_eq_left hex]
-    exact congrArg some (hinj_key hex.choose_spec.1 hx hex.choose_spec.2)
   have hp_can := pairwise_canonLeafSortedList P g S lvl0 hlvl0 u₀
   have hperm : (List.ofFn xk).Perm (canonLeafSortedList P g S lvl0 hlvl0 u₀) :=
     (List.perm_ext_iff_of_nodup (hp_ofFn.imp fun h he => Nat.ne_of_lt h (congrArg _ he))
       (hp_can.imp fun h he => Nat.ne_of_lt h (congrArg _ he))).mpr fun x =>
-      (hmem_ofFn x).trans (hmem_can x).symm
+      (hmem_ofFn x).trans (mem_canonLeafSortedList_iff hinj_key).symm
   exact hperm.eq_of_pairwise (fun _ _ _ _ h1 h2 => (Nat.lt_asymm h1 h2).elim) hp_ofFn hp_can
+
+/-- Conversely to `list_ofFn_eq_canonLeafSortedList`, any listing `xk` with
+`List.ofFn xk = canonLeafSortedList P g S lvl0 hlvl0 u₀` is injective and, under `canonLeafKey`
+injectivity on `g.activeAt S lvl0 hlvl0 u₀`, has image `g.activeAt S lvl0 hlvl0 u₀`. -/
+theorem of_list_ofFn_eq_canonLeafSortedList {P : TreeSchedule} {g : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {lvl0 len : ℕ} {hlvl0 : lvl0 ≤ P.depth}
+    {u₀ : Fin (P.numNodes lvl0)} {xk : Fin len → Fin P.paddedUniv}
+    (hinj_key : Set.InjOn (canonLeafKey P g) (g.activeAt S lvl0 hlvl0 u₀))
+    (hofFn : List.ofFn xk = canonLeafSortedList P g S lvl0 hlvl0 u₀) :
+    Function.Injective xk ∧ Finset.univ.image xk = g.activeAt S lvl0 hlvl0 u₀ := by
+  have hnd : (List.ofFn xk).Nodup := by
+    rw [hofFn]
+    exact (pairwise_canonLeafSortedList P g S lvl0 hlvl0 u₀).imp fun h he =>
+      Nat.ne_of_lt h (congrArg _ he)
+  refine ⟨fun i j he => ?_, Finset.ext fun x => ?_⟩
+  · have hi : i.val < (List.ofFn xk).length := i.isLt.trans_eq (List.length_ofFn (f := xk)).symm
+    have hj : j.val < (List.ofFn xk).length := j.isLt.trans_eq (List.length_ofFn (f := xk)).symm
+    have hge : (List.ofFn xk)[i.val]'hi = (List.ofFn xk)[j.val]'hj := by
+      rwa [List.getElem_ofFn, List.getElem_ofFn]
+    exact Fin.ext ((List.Nodup.getElem_inj_iff hnd).mp hge)
+  · rw [Finset.mem_image, ← mem_canonLeafSortedList_iff hinj_key, ← hofFn, List.mem_ofFn]
+    exact ⟨fun ⟨i, _, hi⟩ => ⟨i, hi⟩, fun ⟨i, hi⟩ => ⟨i, Finset.mem_univ i, hi⟩⟩
 
 /-- Canonical bottom-up overflow set after placing the first `rem` levels from `P.depth` upward. -/
 @[expose] noncomputable def canonUnplacedDown (P : TreeSchedule) (g : P.SeedAssignment) {len : ℕ}

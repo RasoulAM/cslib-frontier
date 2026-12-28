@@ -51,20 +51,21 @@ and alternate seed banks share one disjointness proof.
 
 * `rootPoolVal_add_eq`, `rootOff_shift`: `payloadBaseOffOf` endpoint of `rootPoolValSpan` and
   translation of canonical root-forest section offsets from `forestBitOff = 0`.
-* `nodeSpanWith_disjoint`, `rootSpanWith_disjoint`, `rootSpan_disj_nodeSpan`, `nodeSpanWith_fit`,
-  `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
-  `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: pairwise disjointness of distinct node
-  and level-1 root slots sharing a `CoreRegion`, region containment for every node and
-  level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
-  `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
-  `subtreeLayoutWith`.
-* `nodeSpan_port_not_nonRep`, `nodeSpan_port_ne_shared`, `nodeSpan_disj_rootPoolVal`,
-  `rootPoolValSpan_fit`: node-slot exclusions from `nonRepStreamRegions` and shared regions,
-  disjointness of `rootPoolValSpan` from every
-  `nodeSpanWith` slot occupying `CoreRegion.valStore`, and containment of `rootPoolValSpan` inside
-  `CoreRegion.valStore`.
+* `seed_slot_disj`, `nodeSpanWith_disjoint`, `rootSpanWith_disjoint`, `rootSpan_disj_nodeSpan`,
+  `nodeSpanWith_fit`, `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
+  `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: pairwise disjointness of distinct seed
+  slots and distinct node and level-1 root slots sharing a `CoreRegion`, region containment for
+  every node and level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner
+  and leaf `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted
+  along `subtreeLayoutWith`.
+* `nodeSpan_port_not_nonRep`, `rootSpan_port_not_nonRep`, `nodeSpan_port_ne_shared`,
+  `nodeSpan_disj_rootPoolVal`, `rootPoolValSpan_fit`: port exclusions from `nonRepStreamRegions`
+  and shared regions, disjointness of `rootPoolValSpan` from every `nodeSpanWith` slot occupying
+  `CoreRegion.valStore`, and containment of `rootPoolValSpan` inside `CoreRegion.valStore`.
 * `coreSpan_disj_of_cb`: specializes the per-region disjointness callback of
   `Layout.coreModifies_of_stream_bits` to a fitted `BitSpan CoreRegion` inside a footprint.
+* `resolve_spec`, `offSpine_resolve_spec`, `hdr_tabs_of_toBits`: subtree and off-spine slot
+  resolution specifications, and `toBits`-level transfer of header and `StaticTabsRep` invariants.
 * `SubtreeRep.congr_state`, `SubtreeRep.iff_forall_inSubtree`: subtree-local `TreeState` congruence
   and flat `InSubtree` characterization of `SubtreeRep`.
 * `RootSubtreeRep.focus`: zipper equivalence decomposing `RootSubtreeRep` at the level-1 ancestor
@@ -302,7 +303,8 @@ private theorem cum_slot_disj (f : ℕ → ℕ) {ℓ₁ ℓ₂ u₁ u₂ c₁ c�
   · have he := level_slot_end_le f (b := 0) hgt hu₂ hf₂
     exact ico_disj_of_sep (by omega)
 
-private theorem seed_slot_disj (P : TreeSchedule) {ℓ₁ ℓ₂ u₁ u₂ : ℕ}
+/-- Distinct in-range `(ℓ, u)` nodes occupy disjoint hash-seed bit intervals inside a seed bank. -/
+theorem seed_slot_disj (P : TreeSchedule) {ℓ₁ ℓ₂ u₁ u₂ : ℕ}
     (h₁ : ℓ₁ ≤ P.depth) (h₂ : ℓ₂ ≤ P.depth)
     (hu₁ : u₁ < P.numNodes ℓ₁) (hu₂ : u₂ < P.numNodes ℓ₂) (hne : ℓ₁ ≠ ℓ₂ ∨ u₁ ≠ u₂) :
     Disjoint
@@ -578,7 +580,8 @@ theorem nodeSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_ma
   cases f <;> dsimp only [nodeSpanWith, nonRepStreamRegions] <;> (try split_ifs) <;>
     simp only [Set.mem_ofPred_eq, CoreRegion.toFin] <;> decide
 
-private theorem rootSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Every primary-bank `rootSpanWith` slot lies outside `nonRepStreamRegions`. -/
+theorem rootSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
     (u₁ : ℕ) (f : RootSlot) :
     (rootSpanWith h .seeds u₁ f).port ∉ nonRepStreamRegions := by
   cases f <;>
@@ -821,7 +824,9 @@ theorem coreSpan_disj_of_cb (h : ValidRegime U V n R p_min q_min p_max q_max)
 
 /-! ### Recursive slot resolution and `BitLayout` constructors -/
 
-private theorem resolve_spec {P : TreeSchedule} :
+/-- Resolving a `SubtreeSlot` from `(l, u)` yields an in-range descendant `(j, v)` in
+`P.InSubtree l u`. -/
+theorem resolve_spec {P : TreeSchedule} :
     ∀ {l : ℕ} (s : SubtreeSlot P l) (_ : l ≤ P.depth) (u : Fin (P.numNodes l)),
       let (j, v, _) := s.resolve u
       l ≤ j ∧ j ≤ P.depth ∧ ∃ hv : v < P.numNodes j, P.InSubtree l u j ⟨v, hv⟩
@@ -886,7 +891,9 @@ private theorem resolve_span_disj (h : ValidRegime U V n R p_min q_min p_max q_m
   obtain ⟨a₂, b₂, hv₂, -⟩ := q₂
   exact nodeSpanWith_disjoint h hsp (h2₁.trans a₁) b₁ (h2₂.trans a₂) b₂ hv₁ hv₂ hne
 
-private theorem offSpine_resolve_spec {P : TreeSchedule} {l₀ : ℕ} (hl : l₀ ≤ P.depth)
+/-- Resolving an `OffSpineSlot` yields an in-range node under its branching child whose
+level-`(k.lvl + 1)` ancestor diverges from `u₀`'s spine. -/
+theorem offSpine_resolve_spec {P : TreeSchedule} {l₀ : ℕ} (hl : l₀ ≤ P.depth)
     (u₀ : Fin (P.numNodes l₀)) (k : OffSpineSlot P l₀ u₀) :
     let c := P.childNodeEquiv k.lvl (P.ancestorAt k.hlt.le u₀, k.branch)
     let (m, x, _) := k.slot.resolve c
@@ -1606,7 +1613,9 @@ private theorem node_fp_views_eq (h : ValidRegime U V n R p_min q_min p_max q_ma
           (nodeSpanWith h .seeds ℓ u.val f).len by omega,
         Set.mem_ofPred_eq.mpr (Set.mem_univ _), (Nat.add_sub_of_le ha).symm⟩
 
-private theorem hdr_tabs_of_toBits {P : TreeSchedule} {w padCard sc₁ sc₂ : ℕ}
+/-- Transfer the `TreeStoreRep` header predicate and `StaticTabsRep` across equal `toBits` views of
+`.hdr` and `.tabs` and equal sentinel counts. -/
+theorem hdr_tabs_of_toBits {P : TreeSchedule} {w padCard sc₁ sc₂ : ℕ}
     {scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)}
     {h₁ h₂ t₁ t₂ : AddressSpace} (hsc : sc₂ = sc₁)
     (hh : h₂.toBits = h₁.toBits) (ht : t₂.toBits = t₁.toBits)

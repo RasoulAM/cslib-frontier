@@ -40,6 +40,13 @@ helpers consumed by `SubtreePrePass.Exec`.
 * `prePass_ft_eq_info`, `prePass_pool_rep_of_bf`, `prePass_forest_congr_of_mid`,
   `prePass_wait_congr`: shared cost/result, pool, potential, and waiting-list transport helpers.
 * `prePass_push_caps`: root-pool push capacity bounds and `cntOld < 2 ^ descFieldBits P`.
+* `prePass_extTabValid_snoc_fresh`: extends `ExtTabValid` by appending the fresh root-pool entry
+  `⟨1, cntOld, 0, 0⟩` at index `k`.
+
+## Implementation notes
+
+* Also exposes the pointwise unfolding lemmas `prePassCounts_self` and `prePassCounts_ne` for
+  `prePassCounts`.
 
 ## References
 
@@ -70,6 +77,46 @@ private abbrev pdSt {α : Type} (s : Memory.State) (p : Memory.Prog α) : Memory
 @[expose] def prePassCounts (fe : RootForestEnv) (op u₁ : ℕ) (mem : ℕ → ℕ) : ℕ → ℕ :=
   if op = 1 then Function.update (rootCountsOf fe mem) u₁ (readRootCount fe mem u₁ + 1)
   else rootCountsOf fe mem
+
+/-- Value of `prePassCounts` at root `u₁ < fe.numRoots`. -/
+theorem prePassCounts_self {fe : RootForestEnv} {op u₁ : ℕ} {mem : ℕ → ℕ}
+    (hu : u₁ < fe.numRoots) :
+    prePassCounts fe op u₁ mem u₁ =
+      readRootCount fe mem u₁ + (if op = 1 then 1 else 0) := by
+  dsimp only [prePassCounts]
+  by_cases hop : op = 1
+  · rw [ite_eq_left hop, ite_eq_left hop, Function.update_self]
+  · rw [ite_eq_right hop, ite_eq_right hop, Nat.add_zero, rootCountsOf, ite_eq_left hu]
+
+/-- Value of `prePassCounts` at any bucket `u ≠ u₁`. -/
+theorem prePassCounts_ne {fe : RootForestEnv} {op u₁ u : ℕ} {mem : ℕ → ℕ} (hne : u ≠ u₁) :
+    prePassCounts fe op u₁ mem u = rootCountsOf fe mem u := by
+  dsimp only [prePassCounts]
+  by_cases hop : op = 1
+  · rw [ite_eq_left hop, Function.update_of_ne hne]
+  · rw [ite_eq_right hop]
+
+/-- Extend `ExtTabValid` from `(cntOld, k)` to `(cntOld + 1, k + 1)` when `extTab[k]` holds the
+fresh level-1 root-pool entry `⟨1, cntOld, 0, 0⟩`. -/
+theorem prePass_extTabValid_snoc_fresh {P : TreeSchedule} {dec : SlotDecodeCfg}
+    {ℓ₀ cntOld k : ℕ} {mem : ℕ → ℕ} (h2₀ : 2 ≤ ℓ₀) (hk : k + 1 ≤ 2 * P.delta ℓ₀ + 2)
+    (hv : ExtTabValid P dec ℓ₀ cntOld k mem) (hlast : readExtEntry dec mem k = ⟨1, cntOld, 0, 0⟩) :
+    ExtTabValid P dec ℓ₀ (cntOld + 1) (k + 1) mem := by
+  have hl : readExtSlotLvl dec mem k = 1 := congrArg ExtEntry.jExt hlast
+  have hs : readExtSlotIdx dec mem k = cntOld := congrArg ExtEntry.sExt hlast
+  refine ⟨hk, fun i hi => ?_, fun i₁ h1 i₂ h2 hle hse => ?_⟩
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
+    · obtain ⟨a1, a2, a3, a4⟩ := hv.entry_valid i hlt
+      exact ⟨a1, a2, fun hm => (a3 hm).trans (Nat.lt_succ_self _), a4⟩
+    · exact ⟨by omega, by omega, fun _ => by omega, fun h2 => by omega⟩
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp h1 with h1' | rfl <;>
+      rcases Nat.lt_succ_iff_lt_or_eq.mp h2 with h2' | rfl
+    · exact hv.entry_inj i₁ h1' i₂ h2' hle hse
+    · obtain ⟨_, _, hc, _⟩ := hv.entry_valid i₁ h1'
+      exact absurd (hse.trans hs) (Nat.ne_of_lt (hc (hle.trans hl)))
+    · obtain ⟨_, _, hc, _⟩ := hv.entry_valid i₂ h2'
+      exact absurd (hse.symm.trans hs) (Nat.ne_of_lt (hc (hle.symm.trans hl)))
+    · rfl
 
 private abbrev mkDrainEnv (e : PrePassEnv) (dec : SlotDecodeCfg) (em : EmitCoordEnv) :
     DrainWaitEnv :=
