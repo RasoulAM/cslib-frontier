@@ -30,6 +30,8 @@ matrix, then projects permutation matrices to the allowed edges of the original 
 
 * `Cslib.Algorithms.Lean.MaxFlow.matchingIndicator_mem_matchingPolytope_iff`: an indicator is
   feasible exactly when its edges form a matching.
+* `Cslib.Algorithms.Lean.MaxFlow.convex_matchingPolytope`: the feasible fractional matchings
+  form a convex set.
 * `Cslib.Algorithms.Lean.MaxFlow.matchingPolytope_eq_convexHull`: feasible matrices are the
   convex hull of all matching indicators, for arbitrary finite left and right vertex types.
 
@@ -100,7 +102,8 @@ private theorem sum_convexCombination_le_one {ι : Type*} [Fintype ι] {f g : ι
   simpa only [mul_one] using
     add_le_add (mul_le_mul_of_nonneg_left hf ha) (mul_le_mul_of_nonneg_left hg hb)
 
-private theorem convex_matchingPolytope (G : L × R → Bool) :
+/-- The fractional bipartite matching polytope is convex. -/
+theorem convex_matchingPolytope (G : L × R → Bool) :
     Convex ℝ (matchingPolytope G) := by
   intro x ⟨hx, hzx, hrx, hcx⟩ y ⟨hy, hzy, hry, hcy⟩ a b ha hb hab
   refine ⟨fun i j => add_nonneg (mul_nonneg ha (hx i j)) (mul_nonneg hb (hy i j)),
