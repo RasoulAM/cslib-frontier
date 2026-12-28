@@ -66,19 +66,25 @@ noncomputable def capDescent : PositionDescent (DescentRow P) ℕ :=
 
 variable {read p N ζBits ηBits c margin base low M₀ tokens admits K}
 
+/-- The starts do not change the rows of the descent. -/
+theorem capDescent_row (root : DescentRow P) :
+    (capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).row root =
+      (cappedDescent read p N ζBits ηBits c margin base low M₀ tokens admits).row root := by
+  funext rs
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [PositionDescent.row, ih]
+    rfl
+
 /-- The starts do not change the steps of the descent. -/
 private theorem capDescent_stepN (root : DescentRow P) (n : ℕ) (z : ℕ × PositionDescent.Node) :
     ((capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).tour root).stepN n z =
       ((cappedDescent read p N ζBits ηBits c margin base low M₀ tokens admits).tour root).stepN
         n z := by
-  have hrow : (capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).row root =
-      (cappedDescent read p N ζBits ηBits c margin base low M₀ tokens admits).row root := by
-    funext rs
-    induction rs with
-    | nil => rfl
-    | cons r rs ih =>
-      simp only [PositionDescent.row, ih]
-      rfl
+  have hrow := capDescent_row (read := read) (p := p) (N := N) (ζBits := ζBits) (ηBits := ηBits)
+    (c := c) (margin := margin) (base := base) (low := low) (M₀ := M₀) (tokens := tokens)
+    (admits := admits) (K := K) root
   have hstep : (capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).step root =
       (cappedDescent read p N ζBits ηBits c margin base low M₀ tokens admits).step root := by
     funext z
