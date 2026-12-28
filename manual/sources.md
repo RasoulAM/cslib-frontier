@@ -5680,6 +5680,18 @@ Hana Galperin and Avi Wigderson.
 *Information and Control* 56(3), 183–198, 1983 (bibliography key `GalperinWigderson1983`). https://doi.org/10.1016/S0019-9958(83)80004-7 . Bibliographic metadata only was checked; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
 Cited as background on circuit-succinct representations in [SuccinctNFA/Basic.lean](../CslibFrontier/Computability/Automata/SuccinctNFA/Basic.lean) and [SuccinctNFA/Complexity.lean](../CslibFrontier/Computability/Automata/SuccinctNFA/Complexity.lean).
 
+<a id="galvin1995"></a>
+## galvin1995
+
+Fred Galvin.
+"The List Chromatic Index of a Bipartite Multigraph."
+*Journal of Combinatorial Theory, Series B* 63(1), 153–158, 1995 (bibliography key `Galvin1995`). https://doi.org/10.1006/jctb.1995.1011 . The Volume A coordinator checked the [published PDF](https://kostochk.web.illinois.edu/math581/galvin.pdf) at Corollary 2.2 (p. 155, kernel list-coloring bound), Theorem 4.1 (p. 156, multichoosability starting from a proper edge coloring, with both arc directions on parallel edges), and Corollary 4.2 (p. 157, Dinitz).
+The [indexed list edge-coloring bound](../CslibFrontier/Foundations/Combinatorics/SimpleGraph/AlonTarsiGalvinAndThomassenChoosability.lean) uses the kernel and orientation arguments to select one color per edge ID, obtaining its common palette from two uniform endpoint degree bounds by indexed Kőnig coloring.
+The [one-color kernel argument](../CslibFrontier/Foundations/Combinatorics/SimpleGraph/AlonTarsiGalvinAndThomassenChoosability/KonigAndKernels.lean) follows the method of Bondy–Boppana–Siegel as used in Section 2.
+It selects one color per vertex from lists larger than the local outdegree and specializes to simple-graph orientations.
+The pair and simple-graph bounds specialize this degree-bound result, and the array list-selection theorem cites Dinitz as motivation.
+Multichoosability is outside the formalized scope.
+
 <a id="gardner2002"></a>
 ## gardner2002
 

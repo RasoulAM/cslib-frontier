@@ -15,12 +15,12 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AlonTarsiGalvi
 import CslibFrontier.Foundations.Combinatorics.BipartiteStableMatching
 
 /-!
-# Graph List Coloring, Simple Bipartite List Edge Coloring, and Array List Selection
+# Graph List Coloring, Indexed Bipartite List Edge Coloring, and Array List Selection
 
-This module proves list edge-coloring upper bounds for bipartite pair sets with finite endpoint
-types and finite simple bipartite graphs. It also proves an independent array list-selection
-theorem with one color per cell and distinct colors within each row and column. Dinitz's problem
-motivates the array result. The module re-exports the algebraic and combinatorial developments
+This module proves a list edge-coloring bound for finite sets of bipartite edge IDs, allowing
+parallel edges and arbitrary endpoint types, with specializations to pair sets and simple graphs.
+It also proves independent array list selection with one color per cell and distinct colors
+within each row and column, motivated by Dinitz's problem. The module re-exports the developments
 listed below. The `assert_not_exists Real` guard checks that the module has no `Real` dependency.
 
 * `AlonTarsi`: `IsProperListColoring`, `IsSizeChoosable`, `IsChoosable`, `GraphOrientation`,
@@ -37,16 +37,11 @@ listed below. The `assert_not_exists Real` guard checks that the module has no `
   `isChoosable_five_and_boundary_three_of_isThomassenReducible`, `wheelGraph`, `octahedronGraph`,
   `icosahedronGraph`, and `wheel_completeBipartite_octahedron_icosahedron_choosable`.
 
-The list edge-coloring proofs use the orientation and kernel argument from Galvin's proof
-[Galvin1995]. The stable-matching kernel comes from
-`Cslib.Combinatorics.exists_indexedStableBipartiteMatching`. Both bounds use a nonempty color
-type for the total maps on ambient pairs.
-
-Parallel edge copies are outside these graph models. A pair set contains each ordered endpoint
-pair at most once, and a `SimpleGraph` has at most one edge per unordered vertex pair. The
-line-graph orientation is antisymmetric, allowing at most one arc direction between two edge
-vertices. Two differently colored parallel copies would share both endpoints, so the two
-endpoint rules would give opposite arc directions.
+The indexed proof adapts the orientation argument of Galvin [Galvin1995], Theorem 4.1.
+It obtains a common palette from the endpoint degree bounds by indexed Kőnig coloring and
+selects one color per edge. Galvin's Theorem 4.1 starts from a proper edge coloring and gives
+multichoosability. The two opposite endpoint orders give both arc directions on parallel edges.
+Kernels come from `Cslib.Combinatorics.exists_indexedStableBipartiteMatching`.
 
 The independent array result selects one color from each finite list in an `n × n` array when
 every list has size at least `n`. Selections are distinct within each row and column. The color
@@ -54,6 +49,9 @@ type may be empty when `n = 0`.
 
 ## Main results
 
+* `Cslib.Combinatorics.Choosability.galvin_bipartite_indexed_list_edgeColoring`: A finite set
+  of bipartite edge IDs of incidence degree at most `Δ` on either side admits a proper edge
+  coloring from lists of size at least `Δ`. A nonempty color type allows a total map on the IDs.
 * `Cslib.Combinatorics.Choosability.galvin_bipartite_list_edgeColoring`: For finite endpoint types
   `A` and `B` and a nonempty color type, a list assignment on all of `A × B` with lists of size
   at least `bipMaxDegree E` on `E : Finset (A × B)` admits a coloring on all of `A × B` that is
@@ -85,34 +83,72 @@ namespace Cslib.Combinatorics.Choosability
 
 universe u
 
-private def bipLineGraph {A B : Type u} (E : Finset (A × B)) : SimpleGraph {e // e ∈ E} where
-  Adj e₁ e₂ := e₁ ≠ e₂ ∧ (e₁.val.fst = e₂.val.fst ∨ e₁.val.snd = e₂.val.snd)
-  symm := ⟨fun _ _ h => ⟨h.left.symm, h.right.imp Eq.symm Eq.symm⟩⟩
-  loopless := ⟨fun _ h => h.left rfl⟩
-
-private def galvinOrientation {A B : Type u} [DecidableEq A] [DecidableEq B]
-    (E : Finset (A × B)) (col : A × B → ℕ)
-    (hcol_prop : ∀ e₁ ∈ E, ∀ e₂ ∈ E, e₁ ≠ e₂ →
-      (e₁.fst = e₂.fst ∨ e₁.snd = e₂.snd) → col e₁ ≠ col e₂) :
-    GraphOrientation (bipLineGraph E) where
-  arc e₁ e₂ := decide (e₁ ≠ e₂ ∧
-    ((e₁.val.fst = e₂.val.fst ∧ col e₁.val < col e₂.val) ∨
-     (e₁.val.snd = e₂.val.snd ∧ col e₂.val < col e₁.val)))
-  arc_irrefl _ := by simp
-  arc_antisymm e₁ e₂ h := by
-    have ⟨hne, hd⟩ := of_decide_eq_true h
-    simp only [decide_eq_false_iff_not, not_and]
-    intro _ hc
-    rcases hd with ⟨hf1, _⟩ | ⟨hs1, _⟩ <;> rcases hc with ⟨hf2, _⟩ | ⟨hs2, _⟩
-    · omega
-    · exact hne (Subtype.ext (Prod.ext hf1 hs2.symm))
-    · exact hne (Subtype.ext (Prod.ext hf2.symm hs1))
-    · omega
-  adj_iff_arc e₁ e₂ := by
-    simp only [decide_eq_true_eq, bipLineGraph]
-    refine ⟨fun ⟨hne, hsh⟩ => ?_, by grind⟩
-    have hcne := hcol_prop _ e₁.property _ e₂.property (fun h => hne (Subtype.ext h)) hsh
-    grind
+/-- Galvin's orientation argument [Galvin1995], Theorem 4.1, yields a list edge coloring
+of a finite set `E` of bipartite edge IDs from lists of size at least `Δ`. Each endpoint
+on either side is incident to at most `Δ` IDs. Distinct IDs may have the same two endpoints.
+The indexed Kőnig coloring supplies the common palette, and the proof selects one color per
+edge. The nonempty color type allows a total coloring on the ambient IDs. -/
+theorem galvin_bipartite_indexed_list_edgeColoring {ι A B α : Type*}
+    [DecidableEq A] [DecidableEq B] [Nonempty α]
+    (E : Finset ι) (left : ι → A) (right : ι → B) (Δ : ℕ) (L : ι → Finset α)
+    (hleft : ∀ a, (E.filter fun e => left e = a).card ≤ Δ)
+    (hright : ∀ b, (E.filter fun e => right e = b).card ≤ Δ)
+    (hL : ∀ e ∈ E, Δ ≤ (L e).card) :
+    ∃ c : ι → α, (∀ e ∈ E, c e ∈ L e) ∧
+      ∀ e ∈ E, ∀ f ∈ E, e ≠ f → (left e = left f ∨ right e = right f) → c e ≠ c f := by
+  classical
+  obtain ⟨col, hcol_lt, hcol_prop⟩ :=
+    (bipartite_indexed_edgeColoring_iff E left right Δ).2 ⟨hleft, hright⟩
+  let arc (e f : ι) : Prop :=
+    (left e = left f ∧ col e < col f) ∨ (right e = right f ∧ col f < col e)
+  have hkp (S : Finset ι) (hSE : S ⊆ E) : ∃ M : Finset ι, M ⊆ S ∧
+      (∀ e ∈ M, ∀ f ∈ M, ¬ arc e f) ∧ (∀ e ∈ S, e ∉ M → ∃ f ∈ M, arc e f) := by
+    obtain ⟨M, hMS, hML, hMR, hstab⟩ := exists_indexedStableBipartiteMatching S left right
+      (ltA := fun _ e f => col e < col f) (ltB := fun _ e f => col f < col e)
+      (fun _ _ _ _ _ _ _ _ => Nat.lt_trans)
+      (fun e he f hf h hne => Nat.lt_or_gt_of_ne <|
+        hcol_prop e (hSE he) f (hSE hf) hne (Or.inl h))
+      (fun _ _ _ _ _ _ _ _ h₁ h₂ => Nat.lt_trans h₂ h₁)
+      (fun e he f hf h hne => (Nat.lt_or_gt_of_ne <|
+        hcol_prop e (hSE he) f (hSE hf) hne (Or.inr h)).symm)
+    refine ⟨M, hMS, ?_, hstab⟩
+    intro e he f hf h
+    rcases h with ⟨hl, hlt⟩ | ⟨hr, hlt⟩
+    · exact (Nat.ne_of_lt hlt) (congrArg col (hML he hf hl))
+    · exact (Nat.ne_of_lt hlt).symm (congrArg col (hMR he hf hr))
+  obtain ⟨c, hc_mem, hc_arc⟩ := exists_listColoring_of_kernelPerfect E arc hkp L fun e he => by
+    -- Colors of out-neighbors lie in the common palette with the color of e removed.
+    let _ : DecidablePred (arc e) := fun _ => Classical.propDecidable _
+    have hle := Finset.card_le_card_of_injOn col
+      (s := E.filter (arc e)) (t := (Finset.range Δ).erase (col e))
+      (fun f hf => by
+        obtain ⟨hfE, h⟩ := Finset.mem_filter.1 hf
+        refine Finset.mem_erase.2 ⟨?_, Finset.mem_range.2 (hcol_lt f hfE)⟩
+        rcases h with ⟨_, hlt⟩ | ⟨_, hlt⟩
+        · exact (Nat.ne_of_lt hlt).symm
+        · exact Nat.ne_of_lt hlt)
+      (fun f hf g hg hc => by
+        obtain ⟨hfE, haf⟩ := Finset.mem_filter.1 (Finset.mem_coe.1 hf)
+        obtain ⟨hgE, hag⟩ := Finset.mem_filter.1 (Finset.mem_coe.1 hg)
+        by_contra hne
+        apply hcol_prop f hfE g hgE hne _ hc
+        -- On opposite sides the colors lie strictly on opposite sides of the color of e.
+        rcases haf with ⟨hfl, hlt⟩ | ⟨hfr, hlt⟩ <;>
+          rcases hag with ⟨hgl, hgt⟩ | ⟨hgr, hgt⟩
+        · exact Or.inl (hfl.symm.trans hgl)
+        · omega
+        · omega
+        · exact Or.inr (hfr.symm.trans hgr))
+    have hpalette := Finset.card_erase_add_one (Finset.mem_range.2 (hcol_lt e he))
+    rw [Finset.card_range] at hpalette
+    exact (Nat.add_le_add_right hle 1).trans (hpalette.trans_le (hL e he))
+  refine ⟨c, hc_mem, fun e he f hf hne hsh => ?_⟩
+  rcases Nat.lt_or_gt_of_ne (hcol_prop e he f hf hne hsh) with hlt | hlt <;>
+    rcases hsh with hl | hr
+  · exact hc_arc e he f hf (Or.inl ⟨hl, hlt⟩)
+  · exact (hc_arc f hf e he (Or.inr ⟨hr.symm, hlt⟩)).symm
+  · exact (hc_arc f hf e he (Or.inl ⟨hl.symm, hlt⟩)).symm
+  · exact hc_arc e he f hf (Or.inr ⟨hr, hlt⟩)
 
 /-- Using Galvin's argument [Galvin1995], a bipartite pair set `E : Finset (A × B)` with finite
 endpoint types `A` and `B` admits a proper list edge coloring from a nonempty color type. The
@@ -124,62 +160,44 @@ theorem galvin_bipartite_list_edgeColoring {A B : Type u} [Fintype A] [Fintype B
     (hL : ∀ e ∈ E, bipMaxDegree E ≤ (L e).card) :
     ∃ c : A × B → α, (∀ e ∈ E, c e ∈ L e) ∧
       ∀ e₁ ∈ E, ∀ e₂ ∈ E, e₁ ≠ e₂ → (e₁.fst = e₂.fst ∨ e₁.snd = e₂.snd) → c e₁ ≠ c e₂ := by
-  classical
-  obtain ⟨col, hcol_lt, hcol_prop⟩ := konig_bipartite_edgeColoring E
-  let D := galvinOrientation E col hcol_prop
-  have hkp : D.IsKernelPerfect := fun S => by
-    obtain ⟨M, hMS, hML, hMR, hstab⟩ := exists_indexedStableBipartiteMatching S
-      (fun e => e.val.fst) (fun e => e.val.snd)
-      (ltA := fun _ e f => col e.val < col f.val)
-      (ltB := fun _ e f => col f.val < col e.val)
-      (fun _ _ _ _ _ _ _ _ => Nat.lt_trans)
-      (fun e _ f _ hleft hne => Nat.lt_or_gt_of_ne <|
-        hcol_prop _ e.property _ f.property (fun h => hne (Subtype.ext h)) (Or.inl hleft))
-      (fun _ _ _ _ _ _ _ _ h₁ h₂ => Nat.lt_trans h₂ h₁)
-      (fun e _ f _ hright hne => (Nat.lt_or_gt_of_ne <|
-        hcol_prop _ e.property _ f.property (fun h => hne (Subtype.ext h)) (Or.inr hright)).symm)
-    refine ⟨M, hMS, fun e he f hf => by_contra fun h => ?_, fun e heS heM => ?_⟩
-    · obtain ⟨hne, ⟨hleft, _⟩ | ⟨hright, _⟩⟩ :=
-        of_decide_eq_true (Bool.eq_true_of_not_eq_false h)
-      · exact hne (hML he hf hleft)
-      · exact hne (hMR he hf hright)
-    · obtain ⟨f, hf, hpref⟩ := hstab e heS heM
-      exact ⟨f, hf, decide_eq_true ⟨fun h => heM (h ▸ hf), hpref⟩⟩
-  obtain ⟨c_sub, hc_mem, hc_adj⟩ := (isSizeChoosable_of_isKernelPerfect D hkp).exists_listColoring
-      (fun e : {e // e ∈ E} => L e.val) fun e => by
-    have hle := Finset.card_le_card_of_injOn (fun e' : {e // e ∈ E} => col e'.val)
-      (s := Finset.univ.filter fun e' => D.arc e e' = true)
-      (t := (Finset.range (bipMaxDegree E)).erase (col e.val))
-      (fun e' he' => Finset.mem_erase.2 ⟨by
-          have := of_decide_eq_true (Finset.mem_filter.1 he').2
-          grind,
-        Finset.mem_range.2 (hcol_lt _ e'.property)⟩)
-      (fun e₁ h1 e₂ h2 hc => by_contra fun hne => hcol_prop _ e₁.property _ e₂.property
-        (fun h => hne (Subtype.ext h)) (by
-          have ⟨_, d1⟩ := of_decide_eq_true (Finset.mem_filter.1 (Finset.mem_coe.1 h1)).2
-          have ⟨_, d2⟩ := of_decide_eq_true (Finset.mem_filter.1 (Finset.mem_coe.1 h2)).2
-          grind) hc)
-    have := Finset.card_erase_add_one (Finset.mem_range.2 (hcol_lt _ e.property))
-    have := Finset.card_range (bipMaxDegree E)
-    have := hL e.val e.property
-    grind [GraphOrientation.arcOutdeg]
-  exact ⟨fun e => if he : e ∈ E then c_sub ⟨e, he⟩ else ‹Nonempty α›.some,
-    fun e he => by simp [he, hc_mem ⟨e, he⟩], fun e₁ he₁ e₂ he₂ hne hsh => by
-      simpa only [he₁, he₂, ↓reduceDIte] using
-        hc_adj ⟨e₁, he₁⟩ ⟨e₂, he₂⟩ ⟨fun h => hne (congrArg Subtype.val h), hsh⟩⟩
+  obtain ⟨hleft, hright⟩ := (bipMaxDegree_le_iff (E := E)).1 le_rfl
+  exact galvin_bipartite_indexed_list_edgeColoring E Prod.fst Prod.snd (bipMaxDegree E) L
+    hleft hright hL
+
+-- These two IDs have the same endpoints and saturate both degree bounds.
+private example : ∃ c : ℕ → ℕ, (∀ e ∈ Finset.range 2, c e ∈ Finset.range 2) ∧ c 0 ≠ c 1 := by
+  have hdegree (a : ℕ) : ((Finset.range 2).filter fun _ => (0 : ℕ) = a).card ≤ 2 :=
+    (Finset.card_filter_le _ _).trans_eq (Finset.card_range 2)
+  obtain ⟨c, hc, hne⟩ := galvin_bipartite_indexed_list_edgeColoring
+    (Finset.range 2) (fun _ => (0 : ℕ)) (fun _ => (0 : ℕ)) 2 (fun _ => Finset.range 2)
+    hdegree hdegree (fun _ _ => (Finset.card_range 2).ge)
+  exact ⟨c, hc, hne 0 (by decide) 1 (by decide) (by decide) (Or.inl rfl)⟩
+
+-- The same parallel IDs cannot both use the only color in a shared singleton list.
+private example : ¬ ∃ c : ℕ → ℕ, (∀ e ∈ Finset.range 2, c e ∈ ({0} : Finset ℕ)) ∧
+    c 0 ≠ c 1 := by
+  rintro ⟨c, hc, hne⟩
+  exact hne ((Finset.mem_singleton.1 (hc 0 (by decide))).trans
+    (Finset.mem_singleton.1 (hc 1 (by decide))).symm)
+
+-- The empty edge set admits a total coloring at degree zero.
+private example : ∃ c : ℕ → Unit, ∀ e ∈ (∅ : Finset ℕ), c e ∈ (∅ : Finset Unit) := by
+  obtain ⟨c, hc, _⟩ := galvin_bipartite_indexed_list_edgeColoring
+    (∅ : Finset ℕ) id id 0 (fun _ => (∅ : Finset Unit)) (by simp) (by simp) (by simp)
+  exact ⟨c, hc⟩
 
 private lemma bipMaxDegree_le_of_mapsTo {A B : Type u} [Fintype A] [Fintype B]
     [DecidableEq A] [DecidableEq B] {E : Finset (A × B)} {d : ℕ}
     (hA : ∀ a : A, ∃ T : Finset B, T.card ≤ d ∧ ∀ p ∈ E, p.fst = a → p.snd ∈ T)
     (hB : ∀ b : B, ∃ T : Finset A, T.card ≤ d ∧ ∀ p ∈ E, p.snd = b → p.fst ∈ T) :
     bipMaxDegree E ≤ d :=
-  max_le
-    (Finset.sup_le fun a _ => let ⟨_, hTd, hm⟩ := hA a
+  bipMaxDegree_le_iff.2
+    ⟨fun a => let ⟨_, hTd, hm⟩ := hA a
       (Finset.card_le_card_of_injOn Prod.snd (fun p hp => by grind)
-        fun _ _ _ _ _ => by grind).trans hTd)
-    (Finset.sup_le fun b _ => let ⟨_, hTd, hm⟩ := hB b
+        fun _ _ _ _ _ => by grind).trans hTd,
+    fun b => let ⟨_, hTd, hm⟩ := hB b
       (Finset.card_le_card_of_injOn Prod.fst (fun p hp => by grind)
-        fun _ _ _ _ _ => by grind).trans hTd)
+        fun _ _ _ _ _ => by grind).trans hTd⟩
 
 /-- Using Galvin's argument [Galvin1995], a bipartite simple graph `G` on a finite vertex type `V`
 admits a proper list edge coloring from a nonempty color type. The list assignment and the
