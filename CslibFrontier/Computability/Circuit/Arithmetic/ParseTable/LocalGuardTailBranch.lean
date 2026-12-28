@@ -85,7 +85,7 @@ private abbrev rPtr (rAdm rCartier : ℕ) : Fin (totalRegs rAdm rCartier) :=
   callerReg rAdm rCartier ⟨3, by dsimp only [qRegs]; omega⟩
 
 /-- 8-register bank for Stages 1 and 2 (the two packed draws). -/
-@[expose] def bankGuess (rAdm rCartier : ℕ) : Fin 8 ↪ Fin (totalRegs rAdm rCartier) :=
+def bankGuess (rAdm rCartier : ℕ) : Fin 8 ↪ Fin (totalRegs rAdm rCartier) :=
   ⟨fun j => callerReg rAdm rCartier ⟨5 + j.val, by have := j.isLt; dsimp only [qRegs]; omega⟩,
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
 
@@ -95,22 +95,22 @@ private def bankIssue (rAdm rCartier : ℕ) : Fin 9 ↪ Fin (totalRegs rAdm rCar
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
 
 /-- 16-register bank for Stage 6 (the tally). -/
-@[expose] def bankTally (rAdm rCartier : ℕ) : Fin 16 ↪ Fin (totalRegs rAdm rCartier) :=
+def bankTally (rAdm rCartier : ℕ) : Fin 16 ↪ Fin (totalRegs rAdm rCartier) :=
   ⟨fun j => callerReg rAdm rCartier ⟨22 + j.val, by have := j.isLt; dsimp only [qRegs]; omega⟩,
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
 
 /-- 48-register bank for Stage 4 (`LocalDirectoryGather.code`). -/
-@[expose] def bankGather (rAdm rCartier : ℕ) : Fin 48 ↪ Fin (totalRegs rAdm rCartier) :=
+def bankGather (rAdm rCartier : ℕ) : Fin 48 ↪ Fin (totalRegs rAdm rCartier) :=
   ⟨fun j => callerReg rAdm rCartier ⟨38 + j.val, by have := j.isLt; dsimp only [qRegs]; omega⟩,
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
 
 /-- `rAdm`-register bank for Stage 3 (the admission code). -/
-@[expose] def bankAdm (rAdm rCartier : ℕ) : Fin rAdm ↪ Fin (totalRegs rAdm rCartier) :=
+def bankAdm (rAdm rCartier : ℕ) : Fin rAdm ↪ Fin (totalRegs rAdm rCartier) :=
   ⟨fun j => callerReg rAdm rCartier ⟨86 + j.val, by have := j.isLt; dsimp only [qRegs]; omega⟩,
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
 
 /-- `rCartier`-register bank for Stage 7 (the entry test). -/
-@[expose] def bankEntry (rAdm rCartier : ℕ) : Fin rCartier ↪ Fin (totalRegs rAdm rCartier) :=
+def bankEntry (rAdm rCartier : ℕ) : Fin rCartier ↪ Fin (totalRegs rAdm rCartier) :=
   ⟨fun j => callerReg rAdm rCartier
       ⟨86 + rAdm + j.val, by have := j.isLt; dsimp only [qRegs]; omega⟩,
    fun _ _ h => Fin.ext (by have := congrArg Fin.val h; simp [callerReg] at this; omega)⟩
@@ -119,19 +119,27 @@ private def bankIssue (rAdm rCartier : ℕ) : Fin 9 ↪ Fin (totalRegs rAdm rCar
     (rTopHdr rAdm rCartier).val = 61 := rfl
 @[local simp] private theorem rTmp_val (rAdm rCartier : ℕ) : (rTmp rAdm rCartier).val = 62 := rfl
 @[local simp] private theorem rPtr_val (rAdm rCartier : ℕ) : (rPtr rAdm rCartier).val = 64 := rfl
+/-- The draws' bank starts at register `66` of the job column. -/
+@[simp] theorem bankGuess_val (rAdm rCartier : ℕ) (j : Fin 8) :
+    (bankGuess rAdm rCartier j).val = 66 + j.val := by
+  simp [bankGuess, callerReg]; omega
 @[local simp] private theorem bankIssue_val (rAdm rCartier : ℕ) (j : Fin 9) :
     (bankIssue rAdm rCartier j).val = 74 + j.val := by
   simp [bankIssue, callerReg]; omega
-@[local simp] private theorem bankTally_val (rAdm rCartier : ℕ) (j : Fin 16) :
+/-- The tally's bank starts at register `83` of the job column. -/
+@[simp] theorem bankTally_val (rAdm rCartier : ℕ) (j : Fin 16) :
     (bankTally rAdm rCartier j).val = 83 + j.val := by
   simp [bankTally, callerReg]; omega
-@[local simp] private theorem bankGather_val (rAdm rCartier : ℕ) (j : Fin 48) :
+/-- The gather's bank starts at register `99` of the job column. -/
+@[simp] theorem bankGather_val (rAdm rCartier : ℕ) (j : Fin 48) :
     (bankGather rAdm rCartier j).val = 99 + j.val := by
   simp [bankGather, callerReg]; omega
-@[local simp] private theorem bankAdm_val (rAdm rCartier : ℕ) (j : Fin rAdm) :
+/-- The admission code's bank starts at register `147` of the job column. -/
+@[simp] theorem bankAdm_val (rAdm rCartier : ℕ) (j : Fin rAdm) :
     (bankAdm rAdm rCartier j).val = 147 + j.val := by
   simp [bankAdm, callerReg]; omega
-@[local simp] private theorem bankEntry_val (rAdm rCartier : ℕ) (j : Fin rCartier) :
+/-- The entry test's bank starts at register `147 + rAdm` of the job column. -/
+@[simp] theorem bankEntry_val (rAdm rCartier : ℕ) (j : Fin rCartier) :
     (bankEntry rAdm rCartier j).val = 147 + rAdm + j.val := by
   simp [bankEntry, callerReg]; omega
 
