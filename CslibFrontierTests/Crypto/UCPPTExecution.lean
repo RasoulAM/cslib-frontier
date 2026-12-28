@@ -2108,7 +2108,7 @@ private theorem fsfeFamily_runFrom_liftNet_preserves_none {n : ℕ} {wIn wOut : 
             cases x with
             | query => exact hs
             | input v =>
-              dsimp only [SFEFamilyState.input, SFEState.input]
+              dsimp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.input]
               split_ifs <;> simp [hne, s0, hs]
         · refine ⟨.inl none, s, ?_, hs⟩
           rw [corruptRouter_handle_inr_inl_of_notMem Cset _ hi]
@@ -2158,7 +2158,8 @@ private theorem eval_exec_fsfeFamily_advThenPollOutput {n : ℕ} {wIn wOut : ℕ
       have ht' := h target
       rw [hnone] at ht'
       cases ht'
-    dsimp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?]
+    dsimp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.partyOutput,
+      SFEState.eval?]
     simp only [hna, ↓reduceDIte, Option.map_none]
     split_ifs <;> rfl
   let sNext : (execMachine F S κ Cset).State := (sA, sP)

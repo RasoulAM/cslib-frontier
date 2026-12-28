@@ -1813,8 +1813,9 @@ private example (κ : ℕ) (x : Fin 2 → BitString (κ + 1)) (target : Fin 2) (
   have hκ3 : s3.secParam = 2 := rfl
   have hout : (SFEFamilyState.input w w bitwiseAndOrFamily 0 .query s3).1 =
       some (.output [true, false, false]) := by
-    simp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?, hd3, hs3,
-      ↓reduceIte, Option.isSome_some, implies_true, ↓reduceDIte, Option.get_some, Option.map_some]
+    simp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.partyOutput,
+      SFEState.eval?, hd3, hs3, ↓reduceIte, Option.isSome_some, implies_true, ↓reduceDIte,
+      Option.get_some, Option.map_some]
     rw [congrArg (fun k => circuitFamilyEval 2 (w k) (w k) (bitwiseAndOrFamily k) xLit 0) hκ3]
     exact congrArg (fun v => some (SFEOutput.output v))
       (show circuitFamilyEval 2 3 3 (bitwiseAndOrFamily 2) xLit 0 = [true, false, false] by decide)

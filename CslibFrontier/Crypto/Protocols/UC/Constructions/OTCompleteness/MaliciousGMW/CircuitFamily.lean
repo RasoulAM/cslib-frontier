@@ -17,6 +17,7 @@ import CslibFrontier.Crypto.Protocols.UC.Machine.Simulate
 import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Uniform Boolean Circuit-Family Ideal SFE with Abort
@@ -100,6 +101,7 @@ fixed-circuit `ComputableInPolyTime.of_finite` / `Decoder.finite` state and circ
 * `Cslib.Crypto.Protocols.UC.circuitFamilyEval`: raw `List Bool` evaluation of a typed De Morgan
   circuit via `Cslib.Complexity.evalCircuitOutputs` and `Cslib.BitString.listBlock`.
 * `Cslib.Crypto.Protocols.UC.SFEFamilyState`, `Cslib.Crypto.Protocols.UC.SFEFamilyState.Valid`,
+  `Cslib.Crypto.Protocols.UC.SFEFamilyState.inputWith`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.input`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.backdoor`,
   `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily`: state, reachable validity invariant, transitions,
@@ -128,6 +130,9 @@ fixed-circuit `ComputableInPolyTime.of_finite` / `Decoder.finite` state and circ
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.input_query_of_not_allSubmitted`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.backdoor_deliver_of_not_allSubmitted`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.input_query_of_aborted`,
+  `Cslib.Crypto.Protocols.UC.SFEFamilyState.Valid.inputWith`,
+  `Cslib.Crypto.Protocols.UC.SFEFamilyState.Valid.backdoor`,
+  `Cslib.Crypto.Protocols.UC.SFEFamilyState.inputWith_congr`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.valid_of_mem_support_execMachine`: wrong-length
   rejection, pre-submission silence, abort readout, and reachable validity/monotonicity.
 * `Cslib.Crypto.Protocols.UC.SFEFamilyState.input_ofTyped`,
@@ -136,13 +141,16 @@ fixed-circuit `ComputableInPolyTime.of_finite` / `Decoder.finite` state and circ
   `Cslib.Crypto.Protocols.UC.eval_exec_fsfeCircuitFamily_ofTyped`: exact step-level and
   execution-level fixed-`κ` bridges to `fsfe (MPC.circuitFunctionality n (wIn κ) (wOut κ) (C κ))`.
 * `Cslib.Crypto.Protocols.UC.length_sfeFamilyPartyPort_reply`,
-  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_le_of_valid`: exact party reply length and
-  `O(κ + n * wIn κ)` encoded-state bound on valid states.
+  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_le_of_valid`,
+  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_inputWith_le`: exact party reply length,
+  `O(κ + n * wIn κ)` encoded-state bound on valid states, and per-step input state growth.
 * `Cslib.Crypto.Protocols.UC.computable_bitString_apply`,
   `Cslib.Crypto.Protocols.UC.computable_bitString_update_true`: polynomial-time `encBitString`
   indexing and single-bit `true` update.
-* `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isPPT`: uniform strict-PPT certificate over
-  `(sfeFamilyPartyPort n, sfeBackPort n)`.
+* `Cslib.Crypto.Protocols.UC.SFEFamilyState.computable_inputWith`,
+  `Cslib.Crypto.Protocols.UC.SFEFamilyState.isPPT_of_inputWith`,
+  `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isPPT`: shared polynomial-time input-step and
+  uniform strict-PPT certificates over `(sfeFamilyPartyPort n, sfeBackPort n)`.
 * `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_repliesFitOn`,
   `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_replyCap`,
   `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isReplyBounded_iff`: reachable reply-length bounds,
@@ -233,22 +241,49 @@ structure SFEFamilyState.Valid {n : ℕ} (wIn : ℕ → ℕ) (κ : ℕ) (s : SFE
   /-- Every stored party input has exact length `wIn κ`. -/
   inputs_length : ∀ i v, s.sfe.inputs i = some v → v.length = wIn κ
 
-/-- Pure party-port step of `fsfeCircuitFamily`. On `.input val`, accepts `val` via
-`SFEState.input` only when `val.length = wIn s.secParam`; wrong-length inputs are ignored as
-`(none, s)` without locking party `i`'s slot. On `.query`, returns `SFEState.partyOutput` for
-`circuitFamilyEval` at `s.secParam`. -/
+/-- Party step of secure function evaluation with abort, with outputs given by
+`eval κ : (Fin n → List Bool) → Fin n → List Bool`. On `.input val`, a word of length
+`wIn s.secParam` is recorded by `SFEState.input` (write-once), and any other word is ignored
+without using up party `i`'s input. On `.query`, returns `SFEState.partyOutput`. -/
+@[expose] def SFEFamilyState.inputWith {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (x : SFEInput (List Bool)) (s : SFEFamilyState n) :
+    Option (SFEOutput (List Bool)) × SFEFamilyState n :=
+  match x with
+  | .input val =>
+    if val.length = wIn s.secParam then
+      let r := SFEState.input (eval s.secParam) i (.input val) s.sfe
+      (r.1, { s with sfe := r.2 })
+    else (none, s)
+  | .query => (s.sfe.partyOutput (eval s.secParam) i, s)
+
+/-- `SFEFamilyState.inputWith` on `.input val` delegates to `SFEState.input` when
+`val.length = wIn s.secParam`, and otherwise returns `(none, s)`. -/
+@[simp] theorem SFEFamilyState.inputWith_input {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (val : List Bool) (s : SFEFamilyState n) :
+    SFEFamilyState.inputWith wIn eval i (.input val) s =
+      if val.length = wIn s.secParam then
+        let r := SFEState.input (eval s.secParam) i (.input val) s.sfe
+        (r.1, { s with sfe := r.2 })
+      else (none, s) := rfl
+
+/-- `SFEFamilyState.inputWith` on `.query` returns `SFEState.partyOutput` without changing `s`. -/
+@[simp] theorem SFEFamilyState.inputWith_query {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (s : SFEFamilyState n) :
+    SFEFamilyState.inputWith wIn eval i .query s =
+      (s.sfe.partyOutput (eval s.secParam) i, s) := rfl
+
+/-- Pure party-port step of `fsfeCircuitFamily`, instantiating `SFEFamilyState.inputWith` at
+`circuitFamilyEval`. On `.input val`, accepts `val` via `SFEState.input` only when
+`val.length = wIn s.secParam`; wrong-length inputs are ignored as `(none, s)` without locking party
+`i`'s slot. On `.query`, returns `SFEState.partyOutput` for `circuitFamilyEval` at `s.secParam`. -/
 @[expose] def SFEFamilyState.input {n : ℕ} (wIn wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
     (i : Fin n) (x : SFEInput (List Bool)) (s : SFEFamilyState n) :
     Option (SFEOutput (List Bool)) × SFEFamilyState n :=
-  let f := circuitFamilyEval n (wIn s.secParam) (wOut s.secParam) (C s.secParam)
-  match x with
-  | .input val =>
-    if val.length = wIn s.secParam then
-      let r := SFEState.input f i (.input val) s.sfe
-      (r.1, { s with sfe := r.2 })
-    else (none, s)
-  | .query => (s.sfe.partyOutput f i, s)
+  SFEFamilyState.inputWith wIn (fun κ => circuitFamilyEval n (wIn κ) (wOut κ) (C κ)) i x s
 
 /-- Pure backdoor step of `fsfeCircuitFamily`, delegating to `SFEState.backdoor` on `s.sfe` and
 leaving `s.secParam` unchanged. -/
@@ -287,7 +322,7 @@ theorem SFEFamilyState.input_of_length_ne {n : ℕ} (wIn wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
     (i : Fin n) {val : List Bool} {s : SFEFamilyState n} (hne : val.length ≠ wIn s.secParam) :
     SFEFamilyState.input wIn wOut C i (.input val) s = (none, s) := by
-  simp only [SFEFamilyState.input, hne, ↓reduceIte]
+  simp only [SFEFamilyState.input, SFEFamilyState.inputWith, hne, ↓reduceIte]
 
 /-- Pre-submission silence: while some party has not submitted and no abort has occurred, polling
 any party returns `none` without changing state. -/
@@ -299,8 +334,8 @@ theorem SFEFamilyState.input_query_of_not_allSubmitted {n : ℕ} (wIn wOut : ℕ
   have hnot : ¬ ∀ k : Fin n, (s.sfe.inputs k).isSome := fun h => by
     have := h j
     simp [hj] at this
-  simp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?, hnot, ↓reduceDIte,
-    Option.map_none, hab, Bool.false_eq_true, ↓reduceIte, ite_self]
+  simp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.partyOutput, SFEState.eval?,
+    hnot, ↓reduceDIte, Option.map_none, hab, Bool.false_eq_true, ↓reduceIte, ite_self]
 
 /-- Early delivery rejection: while some party has not submitted, `SFEBackdoor.deliver i` returns
 `.ack` without modifying the state. -/
@@ -322,7 +357,8 @@ theorem SFEFamilyState.input_query_of_aborted {n : ℕ} (wIn wOut : ℕ → ℕ)
     (i : Fin n) {s : SFEFamilyState n} (hdel : s.sfe.delivered i = false)
     (hab : s.sfe.aborted = true) :
     SFEFamilyState.input wIn wOut C i .query s = (some .aborted, s) := by
-  simp only [SFEFamilyState.input, SFEState.partyOutput, hdel, hab, Bool.false_eq_true, ↓reduceIte]
+  simp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.partyOutput, hdel, hab,
+    Bool.false_eq_true, ↓reduceIte]
 
 private theorem input_secParam {n : ℕ} (wIn wOut : ℕ → ℕ)
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
@@ -331,23 +367,29 @@ private theorem input_secParam {n : ℕ} (wIn wOut : ℕ → ℕ)
   cases x with
   | query => rfl
   | input val =>
-    dsimp only [SFEFamilyState.input]
+    dsimp only [SFEFamilyState.input, SFEFamilyState.inputWith]
     split_ifs <;> rfl
 
-private theorem backdoor_secParam {n : ℕ} (q : SFEBackdoor n) (s : SFEFamilyState n) :
-    (SFEFamilyState.backdoor q s).2.secParam = s.secParam := rfl
+private theorem backdoor_frame {n : ℕ} (q : SFEBackdoor n) (s : SFEFamilyState n) :
+    (SFEFamilyState.backdoor q s).2.secParam = s.secParam ∧
+      (SFEFamilyState.backdoor q s).2.sfe.inputs = s.sfe.inputs := by
+  cases q with
+  | query | abort => exact ⟨rfl, rfl⟩
+  | deliver i =>
+    dsimp only [SFEFamilyState.backdoor, SFEState.backdoor]
+    split_ifs <;> exact ⟨rfl, rfl⟩
 
 private def stepRel {n : ℕ} (wIn : ℕ → ℕ) (κ : ℕ) (s s' : SFEFamilyState n) : Prop :=
   (s.Valid wIn κ → s'.Valid wIn κ) ∧ SFEState.Monotone s.sfe s'.sfe
 
-private theorem stepRel_input {n : ℕ} (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
+private theorem stepRel_inputWith {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
     (κ : ℕ) (i : Fin n) (x : SFEInput (List Bool)) (s : SFEFamilyState n) :
-    stepRel wIn κ s (SFEFamilyState.input wIn wOut C i x s).2 := by
+    stepRel wIn κ s (SFEFamilyState.inputWith wIn eval i x s).2 := by
   cases x with
   | query => exact ⟨id, SFEState.Monotone.refl _⟩
   | input val =>
-    dsimp only [SFEFamilyState.input, SFEState.input]
+    dsimp only [SFEFamilyState.inputWith, SFEState.input]
     split_ifs with hlen hnone
     · refine ⟨fun hv => ⟨hv.secParam_eq, fun j v hj => ?_⟩,
         ⟨fun j v hj => ?_, fun _ h => h, fun h => h⟩⟩
@@ -383,6 +425,39 @@ private theorem stepRel_backdoor {n : ℕ} (wIn : ℕ → ℕ) (κ : ℕ)
     exact ⟨fun hv => ⟨hv.secParam_eq, hv.inputs_length⟩,
       ⟨fun _ _ h => h, fun _ h => h, fun _ => rfl⟩⟩
 
+/-- `SFEFamilyState.inputWith` preserves `SFEFamilyState.Valid wIn κ`. -/
+theorem SFEFamilyState.Valid.inputWith {n : ℕ} {wIn : ℕ → ℕ} {κ : ℕ}
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (x : SFEInput (List Bool)) {s : SFEFamilyState n} (hs : s.Valid wIn κ) :
+    (SFEFamilyState.inputWith wIn eval i x s).2.Valid wIn κ :=
+  (stepRel_inputWith wIn eval κ i x s).1 hs
+
+/-- `SFEFamilyState.backdoor` preserves `SFEFamilyState.Valid wIn κ`. -/
+theorem SFEFamilyState.Valid.backdoor {n : ℕ} {wIn : ℕ → ℕ} {κ : ℕ}
+    (q : SFEBackdoor n) {s : SFEFamilyState n} (hs : s.Valid wIn κ) :
+    (SFEFamilyState.backdoor q s).2.Valid wIn κ :=
+  ⟨(backdoor_frame q s).1.trans hs.secParam_eq,
+    fun i v hi => hs.inputs_length i v ((backdoor_frame q s).2 ▸ hi)⟩
+
+/-- Two evaluation functions that agree on all length-`wIn κ` party input tables induce identical
+`SFEFamilyState.inputWith` transitions on every `SFEFamilyState.Valid wIn κ` state. -/
+theorem SFEFamilyState.inputWith_congr {n : ℕ} {wIn : ℕ → ℕ} {κ : ℕ}
+    {eval₁ eval₂ : ℕ → (Fin n → List Bool) → Fin n → List Bool}
+    (h : ∀ x, (∀ j, (x j).length = wIn κ) → ∀ i, eval₁ κ x i = eval₂ κ x i)
+    (i : Fin n) (x : SFEInput (List Bool)) {s : SFEFamilyState n} (hs : s.Valid wIn κ) :
+    SFEFamilyState.inputWith wIn eval₁ i x s = SFEFamilyState.inputWith wIn eval₂ i x s := by
+  cases x with
+  | input val => rfl
+  | query =>
+    refine Prod.ext ?_ rfl
+    dsimp only [SFEFamilyState.inputWith, SFEState.partyOutput, SFEState.eval?]
+    split_ifs with hdel hall
+    · have hget (j : Fin n) : ((s.sfe.inputs j).get (hall j)).length = wIn κ :=
+        hs.inputs_length j _ (Option.some_get (hall j)).symm
+      rw [hs.secParam_eq]
+      exact congrArg (fun v => some (SFEOutput.output v)) (h _ hget i)
+    all_goals rfl
+
 /-- Reachable validity and write-once monotonicity: across any program run against
 `execMachine (fsfeCircuitFamily n wIn wOut C).toProtocol S κ Cset` from a `Valid wIn κ` state
 `sP₀`, every supported final functionality state `sP₁` remains `Valid wIn κ` and satisfies
@@ -412,7 +487,7 @@ theorem SFEFamilyState.valid_of_mem_support_execMachine {n : ℕ} {AdvQ AdvR α 
           have hr' : r' = SFEFamilyState.input wIn wOut C i x s' :=
             Machine.mem_support_closeEval_pure.mp (show r' ∈ (Machine.closeEval
               (pure (SFEFamilyState.input wIn wOut C i x s'))).support from hr)
-          exact show stepRel wIn κ s' r'.2 from hr' ▸ stepRel_input wIn wOut C κ i x s'
+          exact show stepRel wIn κ s' r'.2 from hr' ▸ stepRel_inputWith wIn _ κ i x s'
         · let s' : SFEFamilyState n := s
           let r' : SFEBackdoorReply n × SFEFamilyState n := r
           have hr' : r' = SFEFamilyState.backdoor bq s' :=
@@ -462,7 +537,8 @@ theorem SFEFamilyState.input_ofTyped {n : ℕ} (wIn wOut : ℕ → ℕ)
       (r.1.map sfeOutputOfBitString, SFEFamilyState.ofTyped κ r.2) := by
   cases x with
   | input v =>
-    dsimp only [sfeInputOfBitString, SFEFamilyState.input, SFEFamilyState.ofTyped, SFEState.input]
+    dsimp only [sfeInputOfBitString, SFEFamilyState.input, SFEFamilyState.inputWith,
+      SFEFamilyState.ofTyped, SFEState.input]
     simp only [List.length_ofFn, ↓reduceIte, Option.isNone_map]
     split_ifs
     · refine Prod.ext rfl (congrArg (SFEFamilyState.mk κ) ?_)
@@ -473,8 +549,8 @@ theorem SFEFamilyState.input_ofTyped {n : ℕ} (wIn wOut : ℕ → ℕ)
     · rfl
   | query =>
     refine Prod.ext ?_ rfl
-    dsimp only [sfeInputOfBitString, SFEFamilyState.input, SFEFamilyState.ofTyped,
-      SFEState.input, SFEState.partyOutput]
+    dsimp only [sfeInputOfBitString, SFEFamilyState.input, SFEFamilyState.inputWith,
+      SFEFamilyState.ofTyped, SFEState.input, SFEState.partyOutput]
     split_ifs with hdel hab
     · by_cases hall : ∀ j : Fin n, (s.inputs j).isSome
       · have hall' : ∀ j : Fin n, ((s.inputs j).map List.ofFn).isSome := fun j => by
@@ -799,13 +875,15 @@ theorem length_encSFEFamilyState_le_of_valid {n : ℕ} {wIn : ℕ → ℕ} {κ :
     ring
   omega
 
-private theorem length_encSFEFamilyState_input_le {n : ℕ} [NeZero n] (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
+/-- One party step of `SFEFamilyState.inputWith` increases the encoded state length by at most
+`4` times the encoded request length. -/
+theorem length_encSFEFamilyState_inputWith_le {n : ℕ} [NeZero n] (wIn : ℕ → ℕ)
+    (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool)
     (q : Fin n × SFEInput (List Bool)) (s : SFEFamilyState n) :
-    (encSFEFamilyState n (SFEFamilyState.input wIn wOut C q.1 q.2 s).2).length ≤
+    (encSFEFamilyState n (SFEFamilyState.inputWith wIn eval q.1 q.2 s).2).length ≤
       (encSFEFamilyState n s).length + 4 * ((sfeFamilyPartyPort n).query q).length := by
   rcases q with ⟨i, (v | _)⟩
-  · dsimp only [SFEFamilyState.input, SFEState.input]
+  · dsimp only [SFEFamilyState.inputWith, SFEState.input]
     split_ifs
     · have hupd := length_encFinFn_update_le (encSilentOption encBits) s.sfe.inputs i (some v)
         (growth := v.length + 1) (by simp)
@@ -817,17 +895,6 @@ private theorem length_encSFEFamilyState_input_le {n : ℕ} [NeZero n] (wIn wOut
       omega
     all_goals exact Nat.le_add_right _ _
   · exact Nat.le_add_right _ _
-
-private theorem length_encSFEFamilyState_backdoor {n : ℕ} (q : SFEBackdoor n)
-    (s : SFEFamilyState n) :
-    (encSFEFamilyState n (SFEFamilyState.backdoor q s).2).length =
-      (encSFEFamilyState n s).length := by
-  cases q with
-  | query => rfl
-  | deliver _ =>
-    dsimp only [SFEFamilyState.backdoor, SFEState.backdoor]
-    split_ifs <;> simp only [length_encSFEFamilyState]
-  | abort => simp only [SFEFamilyState.backdoor, SFEState.backdoor, length_encSFEFamilyState]
 
 /-! ### Uniform strict-PPT certificate (no `of_finite` on states, circuits, or status replies) -/
 
@@ -880,25 +947,11 @@ private theorem computable_sfe_submitted {n : ℕ} {α : Type} {encIn : α ↪ L
     {ins : α → Fin n → Option (List Bool)}
     (hins : ComputableInPolyTime ins encIn (encFinFn n (encSilentOption encBits))) :
     ComputableInPolyTime (fun a i => (ins a i).isSome) encIn (encBitString n) := by
-  have hmap : ComputableInPolyTime (fun a => (List.ofFn (ins a)).map Option.isSome)
-      encIn encBits :=
-    mapToBitsWithInput (ofFn_finFn hins) (snd encIn (encSilentOption encBits)).optionIsSome
-  refine hmap.of_enc_eq fun a => ?_
+  refine (mapToBitsWithInput (f := fun _ (x : Option (List Bool)) => x.isSome)
+    (ofFn_finFn hins) (snd encIn (encSilentOption encBits)).optionIsSome).of_enc_eq fun a => ?_
   change List.ofFn (fun i => (ins a i).isSome) = (List.ofFn (ins a)).map Option.isSome
   rw [List.map_ofFn]
   rfl
-
-private theorem computable_sfeFamily_mk {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
-    {s : α → SFEFamilyState n} {ins : α → Fin n → Option (List Bool)}
-    {del : α → Fin n → Bool} {ab : α → Bool}
-    (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
-    (hins : ComputableInPolyTime ins encIn (encFinFn n (encSilentOption encBits)))
-    (hdel : ComputableInPolyTime del encIn (encBitString n))
-    (hab : ComputableInPolyTime ab encIn encBool) :
-    ComputableInPolyTime (fun a => SFEFamilyState.mk (s a).secParam ⟨ins a, del a, ab a⟩)
-      encIn (encSFEFamilyState n) :=
-  encSFEFamilyState_mk_polyTime n (encSFEFamilyState_secParam_polyTime n hs)
-    (encSFEBitsState_mk_polyTime n hins hdel hab)
 
 private theorem computable_sfe_allSubmitted {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
     {t : α → SFEState n (List Bool)}
@@ -912,90 +965,6 @@ private theorem computable_sfe_allSubmitted {n : ℕ} {α : Type} {encIn : α �
   apply Bool.eq_iff_iff.mpr
   simp [List.all_eq_true, List.mem_ofFn, SFEState.allSubmitted]
 
-private theorem computable_circuitFamilyEval {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
-    {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
-    (hwOut : ComputableInPolyTime wOut encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {s : α → SFEFamilyState n} {idx : α → Fin n}
-    (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
-    (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n))) :
-    ComputableInPolyTime
-      (fun a => circuitFamilyEval n (wIn (s a).secParam) (wOut (s a).secParam) (C (s a).secParam)
-        (fun j => ((s a).sfe.inputs j).getD []) (idx a))
-      encIn encBits := by
-  have hκ := encSFEFamilyState_secParam_polyTime n hs
-  have hins := ofFn_finFn (encSFEBitsState_inputs_polyTime n (encSFEFamilyState_sfe_polyTime n hs))
-  have hwords : ComputableInPolyTime
-      (fun a => (List.ofFn (s a).sfe.inputs).map fun o => o.getD [])
-      encIn (encList encBits) := by realize_ppt
-  have hflat : ComputableInPolyTime
-      (fun a => (List.ofFn fun j => ((s a).sfe.inputs j).getD []).flatten) encIn encBits :=
-    (bitsFlatten hwords).of_enc_eq fun a => by
-      simp only [encBits_apply, List.map_ofFn, Function.comp_def]
-  have heval := Cslib.Complexity.computableInPolyTime_evalCircuitOutputs (hC.comp hκ) hflat
-  have hi := finVal hidx
-  have hw : ComputableInPolyTime (fun a => wOut (s a).secParam) encIn encUnary := hwOut.comp hκ
-  exact bitsTakeWithInput (bitsDropWithInput heval (by realize_ppt)) hw
-
-private theorem computable_sfeFamily_query {n : ℕ} [NeZero n] {α : Type} {encIn : α ↪ List Bool}
-    {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
-    (hwOut : ComputableInPolyTime wOut encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {s : α → SFEFamilyState n} {idx : α → Fin n}
-    (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
-    (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n))) :
-    ComputableInPolyTime
-      (fun a => (SFEFamilyState.input wIn wOut C (idx a) .query (s a)).1)
-      encIn (sfeFamilyPartyPort n).reply := by
-  have ht := encSFEFamilyState_sfe_polyTime n hs
-  have hdel := computable_bitString_apply (encSFEBitsState_delivered_polyTime n ht) hidx
-  have hout := (optionSome (encSilentOption encBits)).comp
-    ((optionSome encBits).comp (computable_circuitFamilyEval hwOut hC hs hidx))
-  refine (hdel.ite' ((computable_sfe_allSubmitted ht).ite' hout (const none))
-    ((encSFEBitsState_aborted_polyTime n ht).ite' (const (some none)) (const none))).of_enc_eq
-    fun a => ?_
-  dsimp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?]
-  cases (s a).sfe.delivered (idx a)
-  · cases (s a).sfe.aborted <;> rfl
-  · by_cases hsome : ∀ j : Fin n, ((s a).sfe.inputs j).isSome
-    · have hget : (fun j => ((s a).sfe.inputs j).getD []) =
-          fun j => ((s a).sfe.inputs j).get (hsome j) := funext fun j => by
-        obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (hsome j)
-        simp [hv]
-      rw [dite_eq_left hsome, (SFEState.allSubmitted_eq_true _).mpr hsome]
-      simp only [↓reduceIte, Option.map_some, Function.comp_apply, hget]
-      rfl
-    · have ha := Bool.eq_false_iff.mpr fun h => hsome ((SFEState.allSubmitted_eq_true _).mp h)
-      rw [dite_eq_right hsome, ha]
-      rfl
-
-private theorem computable_sfeFamily_submit {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
-    {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
-    (hwIn : ComputableInPolyTime wIn encUnary encNat)
-    {s : α → SFEFamilyState n} {idx : α → Fin n} {val : α → List Bool}
-    (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
-    (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n)))
-    (hval : ComputableInPolyTime val encIn encBits) :
-    ComputableInPolyTime
-      (fun a => (SFEFamilyState.input wIn wOut C (idx a) (.input (val a)) (s a)).2)
-      encIn (encSFEFamilyState n) := by
-  have ht := encSFEFamilyState_sfe_polyTime n hs
-  have hins := encSFEBitsState_inputs_polyTime n ht
-  have hlen : ComputableInPolyTime (fun a => decide ((val a).length = wIn (s a).secParam))
-      encIn encBool := by realize_ppt
-  have hsome : ComputableInPolyTime (fun a => some (val a)) encIn (encSilentOption encBits) := by
-    realize_ppt
-  have hupd := computable_sfeFamily_mk hs (finFn_update hins hidx hsome)
-    (encSFEBitsState_delivered_polyTime n ht) (encSFEBitsState_aborted_polyTime n ht)
-  refine (hlen.ite' ((finFn_apply' hins hidx).optionIsNone.ite' hupd hs) hs).of_enc_eq fun a =>
-    congrArg (encSFEFamilyState n) ?_
-  dsimp only [SFEFamilyState.input, SFEState.input]
-  by_cases h : (val a).length = wIn (s a).secParam <;>
-    cases ((s a).sfe.inputs (idx a)).isNone <;> simp [h]
-
 private theorem computable_sfeFamily_deliver {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
     {s : α → SFEFamilyState n} {idx : α → Fin n}
     (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
@@ -1003,43 +972,79 @@ private theorem computable_sfeFamily_deliver {n : ℕ} {α : Type} {encIn : α �
     ComputableInPolyTime (fun a => (SFEFamilyState.backdoor (.deliver (idx a)) (s a)).2)
       encIn (encSFEFamilyState n) := by
   have ht := encSFEFamilyState_sfe_polyTime n hs
-  have hdel := computable_sfeFamily_mk hs (encSFEBitsState_inputs_polyTime n ht)
-    (computable_bitString_update_true (encSFEBitsState_delivered_polyTime n ht) hidx)
-    (encSFEBitsState_aborted_polyTime n ht)
+  have hdel := encSFEFamilyState_mk_polyTime n (encSFEFamilyState_secParam_polyTime n hs)
+    (encSFEBitsState_mk_polyTime n (encSFEBitsState_inputs_polyTime n ht)
+      (computable_bitString_update_true (encSFEBitsState_delivered_polyTime n ht) hidx)
+      (encSFEBitsState_aborted_polyTime n ht))
   refine ((computable_sfe_allSubmitted ht).ite'
     ((encSFEBitsState_aborted_polyTime n ht).ite' hs hdel) hs).of_enc_eq fun a =>
     congrArg (encSFEFamilyState n) ?_
   dsimp only [SFEFamilyState.backdoor, SFEState.backdoor]
-  by_cases h1 : (s a).sfe.allSubmitted = true <;> by_cases h2 : (s a).sfe.aborted = true <;>
-    simp [h1, h2]
+  by_cases h1 : (s a).sfe.allSubmitted = true <;>
+    by_cases h2 : (s a).sfe.aborted = true <;> simp [h1, h2]
 
-private theorem computable_sfeFamilyState_input (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
+/-- The party step `SFEFamilyState.inputWith` is computable in polynomial time whenever every
+party's evaluation is. The input width needs only a binary output, because a wrong-length input is
+rejected and an accepted one is paid for by the request word. -/
+theorem SFEFamilyState.computable_inputWith (n : ℕ) [NeZero n] {wIn : ℕ → ℕ}
+    {eval : ℕ → (Fin n → List Bool) → Fin n → List Bool}
     (hwIn : ComputableInPolyTime wIn encUnary encNat)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
-    ComputableInPolyTime
-      (fun p : (Fin n × SFEInput (List Bool)) × SFEFamilyState n =>
-        Function.uncurry (SFEFamilyState.input wIn wOut C) p.1 p.2)
+    (heval : ∀ i, ComputableInPolyTime (fun p : ℕ × (Fin n → List Bool) => eval p.1 p.2 i)
+      (encProd encUnary (encFinFn n encBits)) encBits) :
+    ComputableInPolyTime (fun p : (Fin n × SFEInput (List Bool)) × SFEFamilyState n =>
+        SFEFamilyState.inputWith wIn eval p.1.1 p.1.2 p.2)
       (encProd (sfeFamilyPartyPort n).query (encSFEFamilyState n))
       (encProd (sfeFamilyPartyPort n).reply (encSFEFamilyState n)) := by
-  let encIn := encProd (sfeFamilyPartyPort n).query (encSFEFamilyState n)
-  have hq : ComputableInPolyTime Prod.fst encIn
+  let encS := encSFEFamilyState n
+  have hq : ComputableInPolyTime Prod.fst (encProd (sfeFamilyPartyPort n).query encS)
       (encProd (encFinEnum (Fin n)) sfeFamilyInputPort.query) := by realize_ppt
-  have hs : ComputableInPolyTime Prod.snd encIn (encSFEFamilyState n) := by realize_ppt
-  have hopt : ComputableInPolyTime (fun ((_, x), _) => sfeInputEquiv (List Bool) x)
-      encIn (encSilentOption encBits) := hq.snd'.of_enc_eq fun _ => rfl
-  have hquery := (computable_sfeFamily_query (computable_wOut_of_code n hC) hC hs hq.fst').prod hs
-  have hsub := computable_sfeFamily_submit (wOut := wOut) (C := C) hwIn
-    (hs.comp (fst encIn encBits)) (hq.fst'.comp (fst encIn encBits)) (snd encIn encBits)
-  refine (optionElimWithInput
-    (body := fun ((i, _), s) v => (none, (SFEFamilyState.input wIn wOut C i (.input v) s).2))
-    hopt hquery ((const (encOut := (sfeFamilyPartyPort n).reply) none).prod hsub)).of_enc_eq
-    fun ⟨⟨_, x⟩, _⟩ => congrArg _ ?_
+  refine hq.fst'.finite_cases
+    (branch := fun i p => SFEFamilyState.inputWith wIn eval i p.1.2 p.2) fun i => ?_
+  have hs := ComputableInPolyTime.id' (encIn := encS)
+  have ht := encSFEFamilyState_sfe_polyTime n hs
+  have hx : ComputableInPolyTime (fun s : SFEFamilyState n => fun j => (s.sfe.inputs j).getD [])
+      encS (encFinFn n encBits) := finFn fun j => by realize_ppt
+  have hdel := computable_bitString_apply (encSFEBitsState_delivered_polyTime n ht) (const i)
+  have hout := (optionSome (encSilentOption encBits)).comp ((optionSome encBits).comp
+    ((heval i).comp ((encSFEFamilyState_secParam_polyTime n hs).prod hx)))
+  have hquery : ComputableInPolyTime (fun s : SFEFamilyState n =>
+      s.sfe.partyOutput (eval s.secParam) i) encS (sfeFamilyPartyPort n).reply := by
+    refine (hdel.ite' ((computable_sfe_allSubmitted ht).ite' hout (const none))
+      ((by realize_ppt : ComputableInPolyTime (fun s : SFEFamilyState n => s.sfe.aborted)
+        encS encBool).ite' (const (some none)) (const none))).of_enc_eq fun s => ?_
+    dsimp only [SFEState.partyOutput, SFEState.eval?]
+    by_cases hall : ∀ j : Fin n, (s.sfe.inputs j).isSome
+    · rw [dite_eq_left hall, (SFEState.allSubmitted_eq_true _).mpr hall]
+      simp only [Option.get_eq_getD (fallback := [])]
+      split_ifs <;> rfl
+    · rw [dite_eq_right hall,
+        Bool.eq_false_iff.mpr fun h => hall ((SFEState.allSubmitted_eq_true _).mp h)]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      split_ifs <;> rfl
+  let submit : SFEFamilyState n × List Bool → SFEFamilyState n := fun (s, v) =>
+    if v.length = wIn s.secParam then
+      if (s.sfe.inputs i).isNone then
+        { s with sfe := { s.sfe with inputs := Function.update s.sfe.inputs i (some v) } }
+      else s
+    else s
+  have hsubmit : ComputableInPolyTime submit (encProd encS encBits) encS := by
+    have _ : ComputableInPolyTime (fun p : SFEFamilyState n × List Bool =>
+        Function.update p.1.sfe.inputs i (some p.2)) (encProd encS encBits)
+        (encFinFn n (encSilentOption encBits)) :=
+      finFn_update (by realize_ppt) (const i) (by realize_ppt)
+    dsimp only [submit]
+    realize_ppt
+  refine (optionElimWithInput (body := fun p v => (none, submit (p.2, v)))
+    (hq.snd'.of_enc_eq fun p => rfl : ComputableInPolyTime
+      (fun p => sfeInputEquiv (List Bool) p.1.2) _ (encSilentOption encBits))
+    ((hquery.prod hs).comp (snd _ _))
+    ((const none).prod (hsubmit.comp (((snd _ _).comp (fst _ _)).prod (snd _ _))))).of_enc_eq
+      fun ⟨⟨_, x⟩, s⟩ => congrArg _ ?_
   cases x with
   | query => rfl
   | input _ =>
-    simp only [Function.uncurry, sfeInputEquiv, Equiv.coe_fn_mk, Option.elim_some,
-      SFEFamilyState.input, SFEState.input]
+    dsimp only [submit, sfeInputEquiv, Equiv.coe_fn_mk, Option.elim_some,
+      SFEFamilyState.inputWith, SFEState.input]
     split_ifs <;> rfl
 
 private theorem computable_sfeFamilyState_backdoor (n : ℕ) [NeZero n] :
@@ -1047,32 +1052,29 @@ private theorem computable_sfeFamilyState_backdoor (n : ℕ) [NeZero n] :
       (fun p : SFEBackdoor n × SFEFamilyState n => SFEFamilyState.backdoor p.1 p.2)
       (encProd (sfeBackPort n).query (encSFEFamilyState n))
       (encProd (sfeBackPort n).reply (encSFEFamilyState n)) := by
-  let encIn := encProd (sfeBackPort n).query (encSFEFamilyState n)
-  let encR := (sfeBackPort n).reply
-  have hs : ComputableInPolyTime Prod.snd encIn (encSFEFamilyState n) := by realize_ppt
+  have hs : ComputableInPolyTime Prod.snd
+      (encProd (sfeBackPort n).query (encSFEFamilyState n)) (encSFEFamilyState n) := by realize_ppt
   have ht := encSFEFamilyState_sfe_polyTime n hs
-  have hopt : ComputableInPolyTime (fun p => sfeBackdoorEquiv n p.1) encIn
-      (encSilentOption (encSilentOption (encFinEnum (Fin n)))) :=
-    (fst _ _).of_enc_eq fun p => (sfeBackPort_query_apply n p.1).symm
-  have hstat : ComputableInPolyTime (fun p => SFEBackdoorReply.status p.2.sfe.status) encIn encR :=
+  have hstat : ComputableInPolyTime (fun p : SFEBackdoor n × SFEFamilyState n =>
+      SFEBackdoorReply.status p.2.sfe.status) _ (sfeBackPort n).reply :=
     ((optionSome _).comp ((computable_sfe_submitted (encSFEBitsState_inputs_polyTime n ht)).prod
       ((encSFEBitsState_delivered_polyTime n ht).prod
         (encSFEBitsState_aborted_polyTime n ht)))).of_enc_eq fun p =>
       sfeBackPort_reply_status n p.2.sfe.status
-  have hsM := hs.comp (fst encIn (encSilentOption (encFinEnum (Fin n))))
   have habort : ComputableInPolyTime (fun ((_, s), _) =>
       ({ secParam := s.secParam, sfe := { s.sfe with aborted := true } } : SFEFamilyState n))
-      (encProd encIn (encSilentOption (encFinEnum (Fin n)))) (encSFEFamilyState n) := by realize_ppt
-  have hdel := computable_sfeFamily_deliver (hsM.comp (fst _ (encFinEnum (Fin n)))) (snd _ _)
-  have hinner := optionElimWithInput
-    (body := fun ((_, s), _) i => (SFEFamilyState.backdoor (.deliver i) s).2)
-    (snd _ _) habort hdel
-  refine (optionElimWithInput
-    (body := fun (_, s) o => (SFEBackdoorReply.ack,
+      (encProd (encProd (sfeBackPort n).query (encSFEFamilyState n))
+        (encSilentOption (encFinEnum (Fin n)))) (encSFEFamilyState n) := by realize_ppt
+  refine (optionElimWithInput (body := fun (_, s) o => (SFEBackdoorReply.ack,
       o.elim (SFEFamilyState.backdoor .abort s).2
         fun i => (SFEFamilyState.backdoor (.deliver i) s).2))
-    hopt (hstat.prod hs) ((const (encOut := encR) .ack).prod hinner)).of_enc_eq
-    fun ⟨q, s⟩ => congrArg _ ?_
+    ((fst _ _).of_enc_eq fun p => (sfeBackPort_query_apply n p.1).symm :
+      ComputableInPolyTime (fun p => sfeBackdoorEquiv n p.1) _ _)
+    (hstat.prod hs) ((const (encOut := (sfeBackPort n).reply) .ack).prod
+      (optionElimWithInput (snd _ _) habort
+        (computable_sfeFamily_deliver
+          (hs.comp ((fst _ _).comp (fst _ (encFinEnum (Fin n))))) (snd _ _))))).of_enc_eq
+      fun ⟨q, s⟩ => congrArg _ ?_
   cases q with
   | query | abort => rfl
   | deliver _ =>
@@ -1081,6 +1083,50 @@ private theorem computable_sfeFamilyState_backdoor (n : ℕ) [NeZero n] :
     split_ifs <;> rfl
 
 end PolyTime
+
+/-- Every `SFEFamilyState`-based ideal functionality whose party step is
+`SFEFamilyState.inputWith wIn eval` (initializing `{ secParam := κ }` and delegating backdoors to
+`SFEFamilyState.backdoor`) is uniform strict PPT over `(sfeFamilyPartyPort n, sfeBackPort n)`
+whenever `wIn` is computable in polynomial time from unary `κ` to binary `encNat` and every
+party's evaluation map `eval` is computable in polynomial time. -/
+theorem SFEFamilyState.isPPT_of_inputWith (n : ℕ) [NeZero n] {wIn : ℕ → ℕ}
+    {eval : ℕ → (Fin n → List Bool) → Fin n → List Bool}
+    (hwIn : ComputableInPolyTime wIn encUnary encNat)
+    (heval : ∀ i, ComputableInPolyTime (fun p : ℕ × (Fin n → List Bool) => eval p.1 p.2 i)
+      (encProd encUnary (encFinFn n encBits)) encBits) :
+    IdealFunctionality.IsPPT
+      { State := SFEFamilyState n
+        init := fun κ _ => pure { secParam := κ }
+        onInput := fun i x s => pure (SFEFamilyState.inputWith wIn eval i x s)
+        onBackdoor := fun q s => pure (SFEFamilyState.backdoor q s) }
+      (sfeFamilyPartyPort n) (sfeBackPort n) := by
+  refine ⟨{
+    stateCodec := WordCodec.ofDecoder (sfeFamilyStateDecoder n)
+    init := isPPTOn_iff_encoded.mp (encSFEFamilyState_mk_polyTime n
+      (ComputableInPolyTime.fst encUnary (encFinite (Finset (Fin n))))
+      (ComputableInPolyTime.const ({} : SFEState n (List Bool)))).isPPTOn
+    onInput := IdealFunctionality.wordStep_isPPTOn (sfeFamilyStateDecoder n)
+      (fun p : (Fin n × SFEInput (List Bool)) × SFEFamilyState n =>
+        SFEFamilyState.inputWith wIn eval p.1.1 p.1.2 p.2)
+      _ (fun _ _ => rfl) (SFEFamilyState.computable_inputWith n hwIn heval)
+    onBackdoor := IdealFunctionality.wordStep_isPPTOn (sfeFamilyStateDecoder n)
+      (fun p : SFEBackdoor n × SFEFamilyState n => SFEFamilyState.backdoor p.1 p.2)
+      _ (fun _ _ => rfl) (computable_sfeFamilyState_backdoor n)
+    normalize := (sfeFamilyStateDecoder n).computableInPolyTime.encoding_comp
+    growth := fun req =>
+      4 * ((sfeFamilyPartyPort n).query ((sfeFamilyPartyPort n).queryDecoder.decode req)).length
+    growth_poly := (PolyBounded.const 4).mul
+      (sfeFamilyPartyPort n).queryDecoder.computableInPolyTime.polyBounded_length
+    preserve_onInput := fun _ s res hres => by
+      dsimp only [StateT.run] at hres
+      supp_cases hres
+      exact length_encSFEFamilyState_inputWith_le wIn eval _ s
+    preserve_onBackdoor := fun req s res hres => by
+      dsimp only [StateT.run] at hres
+      supp_cases hres
+      have hfr := backdoor_frame ((sfeBackPort n).queryDecoder.decode req) s
+      change (encSFEFamilyState n _).length ≤ (encSFEFamilyState n s).length + _
+      simp only [length_encSFEFamilyState, hfr.1, hfr.2, Nat.le_add_right] }⟩
 
 /-- **Uniform strict-PPT certificate for `fsfeCircuitFamily`:** for every fixed `n ≥ 1`
 (`[NeZero n]`), whenever `wIn` is polynomial-time computable from unary `κ` to binary `encNat` and
@@ -1094,31 +1140,16 @@ theorem fsfeCircuitFamily_isPPT (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
     (hwIn : ComputableInPolyTime wIn encUnary encNat)
     (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
     (fsfeCircuitFamily n wIn wOut C).IsPPT (sfeFamilyPartyPort n) (sfeBackPort n) := by
-  let party := sfeFamilyPartyPort n
-  refine ⟨{
-    stateCodec := WordCodec.ofDecoder (sfeFamilyStateDecoder n)
-    init := isPPTOn_iff_encoded.mp (encSFEFamilyState_mk_polyTime n
-      (ComputableInPolyTime.fst encUnary (encFinite (Finset (Fin n))))
-      (ComputableInPolyTime.const ({} : SFEState n (List Bool)))).isPPTOn
-    onInput := IdealFunctionality.wordStep_isPPTOn (sfeFamilyStateDecoder n)
-      (fun p : (Fin n × SFEInput (List Bool)) × SFEFamilyState n =>
-        Function.uncurry (SFEFamilyState.input wIn wOut C) p.1 p.2)
-      (Function.uncurry (fsfeCircuitFamily n wIn wOut C).onInput)
-      (fun _ _ => rfl) (computable_sfeFamilyState_input n hwIn hC)
-    onBackdoor := IdealFunctionality.wordStep_isPPTOn (sfeFamilyStateDecoder n)
-      (fun p : SFEBackdoor n × SFEFamilyState n => SFEFamilyState.backdoor p.1 p.2)
-      (fsfeCircuitFamily n wIn wOut C).onBackdoor (fun _ _ => rfl)
-      (computable_sfeFamilyState_backdoor n)
-    normalize := (sfeFamilyStateDecoder n).computableInPolyTime.encoding_comp
-    growth := fun req => 4 * (party.query (party.queryDecoder.decode req)).length
-    growth_poly := (PolyBounded.const 4).mul
-      party.queryDecoder.computableInPolyTime.polyBounded_length
-    preserve_onInput := fun _ (s : SFEFamilyState n) result hres => by
-      obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := result)).mp hres
-      exact length_encSFEFamilyState_input_le wIn wOut C _ s
-    preserve_onBackdoor := fun _ (s : SFEFamilyState n) result hres => by
-      obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := result)).mp hres
-      exact (length_encSFEFamilyState_backdoor _ s).le.trans (Nat.le_add_right _ _) }⟩
+  refine SFEFamilyState.isPPT_of_inputWith n hwIn fun i => ?_
+  have hκ := ComputableInPolyTime.fst encUnary (encFinFn n encBits)
+  have heval := Cslib.Complexity.computableInPolyTime_evalCircuitOutputs (hC.comp hκ)
+    (ComputableInPolyTime.bitsFlatten
+      (ComputableInPolyTime.ofFn_finFn (ComputableInPolyTime.snd encUnary (encFinFn n encBits))))
+  have hw : ComputableInPolyTime (fun p : ℕ × (Fin n → List Bool) => wOut p.1)
+      (encProd encUnary (encFinFn n encBits)) encUnary := (computable_wOut_of_code n hC).comp hκ
+  have hi : ComputableInPolyTime (fun p : ℕ × (Fin n → List Bool) => i.val * wOut p.1)
+      (encProd encUnary (encFinFn n encBits)) encUnary := by realize_ppt
+  exact ComputableInPolyTime.bitsTakeWithInput (ComputableInPolyTime.bitsDropWithInput heval hi) hw
 
 /-! ### Reachable reply-length bounds and global `Machine.IsReplyBounded` boundary -/
 
@@ -1130,10 +1161,11 @@ private theorem length_party_reply_input_le {n : ℕ} [NeZero n] (wIn wOut : ℕ
   rw [length_sfeFamilyPartyPort_reply]
   cases x with
   | input v =>
-    dsimp only [SFEFamilyState.input, SFEState.input]
+    dsimp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.input]
     split_ifs <;> simp
   | query =>
-    dsimp only [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?]
+    dsimp only [SFEFamilyState.input, SFEFamilyState.inputWith, SFEState.partyOutput,
+      SFEState.eval?]
     split_ifs <;> simp [length_circuitFamilyEval]
 
 /-- Reachable reply-length bound for statically routed `fsfeCircuitFamily`: starting from any state
@@ -1199,7 +1231,7 @@ theorem fsfeCircuitFamily_repliesFitOn (n : ℕ) [NeZero n] (wIn wOut : ℕ → 
         (SFEFamilyState.backdoor bq s').2))) at hy
     obtain rfl := WordInterface.eq_of_mem_lowerWith_pure hy
     have hr := length_sfeBackPort_reply_le n (SFEFamilyState.backdoor bq s').1
-    refine ⟨?_, (backdoor_secParam bq s').trans hs'⟩
+    refine ⟨?_, (backdoor_frame bq s').1.trans hs'⟩
     change (encSum (sfeFamilyPartyPort n).reply (sfeBackPort n).reply (Sum.inr _)).length ≤ _
     enc_len
 

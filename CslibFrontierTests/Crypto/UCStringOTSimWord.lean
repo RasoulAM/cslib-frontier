@@ -7,8 +7,10 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Circuit.Pi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.PolyTimeSFE
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.DynExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.WordExecCut
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
@@ -1703,3 +1705,372 @@ example (len : ℕ → ℕ) (hlen : ComputableInPolyTime len encUnary encUnary) 
     fun h => hnc ((tests_stringOTWordExecCutTarget_iff hlen.polynomiallyBounded _ _ C _).mp h).2⟩
 
 end CslibFrontierTests.Crypto.UCStringOTWordExecCut
+
+namespace CslibFrontierTests.Crypto.UCPolyTimeOTCompleteness
+
+/-! ## Secure evaluation of polynomial-time functions over oblivious transfer -/
+
+open Cslib Cslib.Circuits Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Probability
+open Turing.MultiTapeTM
+
+private def width (κ : ℕ) : ℕ := κ + 1
+
+private theorem width_polyTime : ComputableInPolyTime width encUnary encUnary := by
+  unfold width
+  realize_ppt
+
+/-- Two parties of input width `κ + 1` receive each other's input reversed. -/
+private def exchange (p : ℕ × List Bool) : List Bool := p.2.reverse
+
+private theorem exchange_polyTime :
+    ComputableInPolyTime exchange (encProd encUnary encBits) encBits := by
+  unfold exchange
+  realize_ppt
+
+/-- Two parties of input width `κ + 1` both receive the inner product of their inputs. -/
+private def innerProduct (p : ℕ × List Bool) : List Bool :=
+  List.replicate 2
+    ((List.zipWith and (p.2.take (p.1 + 1)) (p.2.drop (p.1 + 1))).count true % 2 == 1)
+
+private theorem innerProduct_polyTime :
+    ComputableInPolyTime innerProduct (encProd encUnary encBits) encBits := by
+  unfold innerProduct
+  realize_ppt
+
+/-- All `n` parties receive the parity and the conjunction of all input bits, and whether more than
+`κ` of them are set. -/
+private def tally (n : ℕ) (p : ℕ × List Bool) : List Bool :=
+  (List.replicate n
+    [p.2.count true % 2 == 1, p.2.all _root_.id, decide (p.1 < p.2.count true)]).flatten
+
+private theorem tally_polyTime (n : ℕ) :
+    ComputableInPolyTime (tally n) (encProd encUnary encBits) encBits := by
+  unfold tally
+  realize_ppt
+
+private theorem const_polyTime (c : ℕ) :
+    ComputableInPolyTime (fun _ : ℕ => c) encUnary encUnary := .const c
+
+-- Outputs follow the block layout. The last bit of `tally` depends on `κ` as well as on the input.
+example :
+    polyTimeSFEEval 2 3 (fun u => exchange (2, u)) ![[true, false, false], [true, true, false]] =
+      ![[false, true, true], [false, false, true]] ∧
+    polyTimeSFEEval 2 1 (fun u => innerProduct (2, u)) ![[true, true, false], [true, false, true]] =
+      ![[true], [true]] ∧
+    polyTimeSFEEval 3 3 (fun u => tally 3 (1, u)) ![[true, true], [true, false], [true, true]] =
+      (fun _ => [true, false, true]) ∧
+    polyTimeSFEEval 3 3 (fun u => tally 3 (5, u)) ![[true, true], [true, false], [true, true]] =
+      (fun _ => [true, false, false]) := by decide
+
+-- A short output of `F` is padded with `false`, and surplus output is dropped.
+example :
+    polyTimeSFEEval 2 2 (fun _ => [true, true, true]) ![[], []] = ![[true, true], [true, false]] ∧
+    polyTimeSFEEval 2 1 (fun _ => [true, true, true]) ![[], []] = ![[true], [true]] ∧
+    polyTimeSFEEval 2 0 (fun _ => [true]) ![[], []] = ![[], []] := by decide
+
+/-! ### Behavior of the ideal functionality -/
+
+private abbrev IdealQ := RoutedNetQ 2 (SFEInput (List Bool)) (SFEBackdoor 2)
+
+private abbrev IdealR := RoutedNetR (SFEOutput (List Bool)) (SFEBackdoorReply 2)
+
+private abbrev Session :=
+  ProbOracleComp (execSpec 2 (SFEInput (List Bool)) (SFEOutput (List Bool)) IdealQ IdealR)
+
+private def ask (i : Fin 2) (x : SFEInput (List Bool)) : Session (Option (SFEOutput (List Bool))) :=
+  ProbOracleComp.query (spec := execSpec 2 _ _ IdealQ IdealR) (.inl (i, x))
+
+private def tell (q : SFEBackdoor 2) : Session IdealR :=
+  ProbOracleComp.query (spec := execSpec 2 _ _ IdealQ IdealR) (.inr (.inr q))
+
+/-- Both parties submit after party `0` tried a word of the wrong length. Delivery is ignored before
+the last input, a second input is ignored, and an abort after delivery to party `0` leaves party `0`
+with its output. -/
+private def session : Environment 2 (SFEInput (List Bool)) (SFEOutput (List Bool)) IdealQ IdealR :=
+  fun _ _ => do
+    let _ ← ask 0 (.input [true])
+    let _ ← ask 0 (.input [true, false])
+    let _ ← tell (.deliver 0)
+    let early ← ask 0 .query
+    let _ ← ask 1 (.input [true, false])
+    let _ ← ask 1 (.input [false, false])
+    let undelivered ← ask 0 .query
+    let _ ← tell (.deliver 0)
+    let _ ← tell .abort
+    let out₀ ← ask 0 .query
+    let out₁ ← ask 1 .query
+    pure (early.isNone && undelivered.isNone && match out₀, out₁ with
+      | some (.output v), some .aborted => v == [false, true]
+      | _, _ => false)
+
+private theorem eval_session (z : List Bool) :
+    (exec (fsfePolyTime 2 width width exchange).toProtocol (dummyAdversary 2 _ _) ∅ session
+      1 z).eval = PMF.pure true := by
+  rw [exec_dummyAdversary, Machine.run]
+  let M := corruptRouter ∅ ((fsfePolyTime 2 width width exchange).toProtocol 1 ∅)
+  let mkSt (s : SFEFamilyState 2) : M.State := s
+  let step (i : Fin 2) (x : SFEInput (List Bool)) (s : SFEFamilyState 2) :=
+    SFEFamilyState.inputWith width
+      (fun κ => polyTimeSFEEval 2 (width κ) fun u => exchange (κ, u)) i x s
+  have hinit : M.init = pure (mkSt { secParam := 1 }) := rfl
+  have hp (i x) (s : SFEFamilyState 2) :
+      (M.handle (.inl (i, x))).run (mkSt s) = pure ((step i x s).1, mkSt (step i x s).2) := by
+    dsimp only [M]
+    rw [corruptRouter_handle_inl_of_notMem ∅ _ (Finset.notMem_empty _)]
+    exact ProbOracleComp.sample_pure _
+  have hb (q : SFEBackdoor 2) (s : SFEFamilyState 2) :
+      (M.handle (.inr (.inr q))).run (mkSt s) =
+        pure (Sum.inr (SFEFamilyState.backdoor q s).1,
+          mkSt (SFEFamilyState.backdoor q s).2) := rfl
+  have hlink : M.link (session 1 z) = pure true := by
+    simp only [Machine.link, hinit, ProbOracleComp.sample_pure, pure_bind, session, ask, tell,
+      Machine.runFrom_bind, Machine.runFrom_query, Machine.runFrom_pure, hp, hb, map_pure]
+    exact congrArg pure (by decide)
+  change (Machine.closeProgram (M.link (session 1 z))).eval = PMF.pure true
+  rw [hlink, Machine.closeProgram_pure, ProbComp.eval_pure]
+
+-- The same session against a compiled uniform circuit family has the same output law.
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (2 * width κ) (2 * width κ),
+    ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode ∧
+    ∀ z, (exec (fsfeCircuitFamily 2 width width C).toProtocol (dummyAdversary 2 _ _) ∅ session
+      1 z).eval = PMF.pure true :=
+  have ⟨C, hcode, _, hexec⟩ := exists_circuitFamily_eval_exec_eq_fsfePolyTime 2 width_polyTime
+    width_polyTime exchange_polyTime
+  ⟨C, hcode, fun z => (hexec _ _ _ _ z).trans (eval_session z)⟩
+
+-- A wrong-length input changes nothing, for any evaluation function and state.
+example {n : ℕ} (eval : ℕ → (Fin n → List Bool) → Fin n → List Bool) (i : Fin n)
+    (s : SFEFamilyState n) :
+    SFEFamilyState.inputWith width eval i (.input []) s = (none, s) := by
+  simp [width]
+
+/-! ### The two functionalities differ on unreachable states -/
+
+private def notCircuit : Circuit Boolean.signature (1 * 1) (1 * 1) := Circuit.oneGate .not _root_.id
+
+private theorem notCircuit_eval : ∀ x j, notCircuit.eval Boolean.interpretation x j =
+    ((List.ofFn x).map not).getD j.val false := by decide
+
+-- On inputs of the declared width the two evaluations agree, and executions agree for every `κ`.
+example (Z : Environment 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) Unit Unit)
+    (A : ExecAdversary 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) (SFEBackdoor 1)
+      (SFEBackdoorReply 1) Unit Unit) (Cset : Finset (Fin 1)) (κ : ℕ) (z : List Bool) :
+    (∀ b, circuitFamilyEval 1 1 1 notCircuit ![[b]] 0 =
+      polyTimeSFEEval 1 1 (List.map not) ![[b]] 0) ∧
+    (exec (fsfeCircuitFamily 1 (fun _ => 1) (fun _ => 1) fun _ => notCircuit).toProtocol
+      A Cset Z κ z).eval =
+      (exec (fsfePolyTime 1 (fun _ => 1) (fun _ => 1) fun p => p.2.map not).toProtocol
+        A Cset Z κ z).eval :=
+  ⟨fun _ => circuitFamilyEval_eq_polyTimeSFEEval notCircuit_eval (by simp) 0,
+    eval_exec_fsfeCircuitFamily_eq_fsfePolyTime κ notCircuit_eval A Cset Z z⟩
+
+-- Fixed-`κ` agreement suffices even when circuits at `κ' ≠ κ` differ from `F`.
+example (Z : Environment 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) Unit Unit)
+    (A : ExecAdversary 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) (SFEBackdoor 1)
+      (SFEBackdoorReply 1) Unit Unit) (Cset : Finset (Fin 1)) (z : List Bool) :
+    let Cdiff : (κ : ℕ) → Circuit Boolean.signature (1 * 1) (1 * 1) :=
+      fun κ => if κ = 0 then notCircuit else Circuit.id Boolean.signature 1
+    (Cdiff 1).eval Boolean.interpretation (fun _ => false) 0 ≠ true ∧
+    (exec (fsfeCircuitFamily 1 (fun _ => 1) (fun _ => 1) Cdiff).toProtocol
+      A Cset Z 0 z).eval =
+      (exec (fsfePolyTime 1 (fun _ => 1) (fun _ => 1) fun p => p.2.map not).toProtocol
+        A Cset Z 0 z).eval :=
+  ⟨by decide, eval_exec_fsfeCircuitFamily_eq_fsfePolyTime 0 notCircuit_eval A Cset Z z⟩
+
+-- `SFEFamilyState.Valid` is preserved by `inputWith` and `backdoor`, and `inputWith_congr`
+-- requires agreement only at the valid state's `κ` and width `wIn κ`.
+example :
+    let s0 : SFEFamilyState 1 := { secParam := 2 }
+    let s1 := (SFEFamilyState.inputWith (fun κ => κ + 1) (fun _ x _ => x 0) 0
+      (.input [true, false, true]) s0).2
+    let s2 := (SFEFamilyState.backdoor .abort s1).2
+    s2.Valid (fun κ => κ + 1) 2 ∧
+    SFEFamilyState.inputWith (fun κ => κ + 1)
+        (fun κ x i => if κ = 2 then x i else []) 0 .query s2 =
+      SFEFamilyState.inputWith (fun κ => κ + 1) (fun _ x i => x i) 0 .query s2 := by
+  intro s0 s1 s2
+  have hv0 : s0.Valid (fun κ => κ + 1) 2 := ⟨rfl, fun _ _ h => nomatch h⟩
+  have hv2 : s2.Valid (fun κ => κ + 1) 2 := (hv0.inputWith _ 0 _).backdoor .abort
+  exact ⟨hv2,
+    SFEFamilyState.inputWith_congr (fun _ _ _ => by simp only [↓reduceIte]) 0 .query hv2⟩
+
+-- If a two-bit input is planted in the state, the party steps disagree. Equality of executions
+-- therefore cannot be strengthened to equality of the functionalities.
+example :
+    let s : SFEFamilyState 1 := ⟨0, ⟨fun _ => some [true, true], fun _ => true, false⟩⟩
+    SFEFamilyState.input (fun _ => 1) (fun _ => 1) (fun _ => notCircuit) 0 .query s =
+      (some (.output [true]), s) ∧
+    SFEFamilyState.inputWith (fun _ => 1) (fun _ => polyTimeSFEEval 1 1 (List.map not)) 0 .query s =
+      (some (.output [false]), s) := by
+  have hC : circuitFamilyEval 1 1 1 notCircuit (fun _ => [true, true]) 0 = [true] := by decide
+  have hF : polyTimeSFEEval 1 1 (List.map not) (fun _ => [true, true]) 0 = [false] := by decide
+  simp [SFEFamilyState.input, SFEState.partyOutput, SFEState.eval?, hC, hF]
+
+/-! ### Strict PPT -/
+
+example (i : Fin 2) : ComputableInPolyTime (fun p : ℕ × (Fin 2 → List Bool) =>
+    polyTimeSFEEval 2 (width p.1) (fun u => exchange (p.1, u)) p.2 i)
+    (encProd encUnary (encFinFn 2 encBits)) encBits :=
+  computable_polyTimeSFEEval width_polyTime exchange_polyTime i
+
+-- The party step is polynomial time for other evaluation functions, here with outputs reversed,
+-- and yields a uniform strict-PPT `IdealFunctionality`.
+example : ComputableInPolyTime (fun p : (Fin 2 × SFEInput (List Bool)) × SFEFamilyState 2 =>
+    SFEFamilyState.inputWith width
+      (fun κ x i => (polyTimeSFEEval 2 (width κ) (fun u => exchange (κ, u)) x i).reverse)
+      p.1.1 p.1.2 p.2)
+    (encProd (sfeFamilyPartyPort 2).query (encSFEFamilyState 2))
+    (encProd (sfeFamilyPartyPort 2).reply (encSFEFamilyState 2)) ∧
+  IdealFunctionality.IsPPT
+    { State := SFEFamilyState 2
+      init := fun κ _ => pure { secParam := κ }
+      onInput := fun i x s => pure (SFEFamilyState.inputWith width
+        (fun κ x i => (polyTimeSFEEval 2 (width κ) (fun u => exchange (κ, u)) x i).reverse)
+        i x s)
+      onBackdoor := fun q s => pure (SFEFamilyState.backdoor q s) }
+    (sfeFamilyPartyPort 2) (sfeBackPort 2) := by
+  have heval : ∀ i, ComputableInPolyTime (fun p : ℕ × (Fin 2 → List Bool) =>
+      (polyTimeSFEEval 2 (width p.1) (fun u => exchange (p.1, u)) p.2 i).reverse)
+      (encProd encUnary (encFinFn 2 encBits)) encBits := fun i => by
+    have _ := computable_polyTimeSFEEval width_polyTime exchange_polyTime i
+    realize_ppt
+  exact ⟨SFEFamilyState.computable_inputWith 2
+      (ComputableInPolyTime.unary_to_binary.comp width_polyTime) heval,
+    SFEFamilyState.isPPT_of_inputWith 2
+      (ComputableInPolyTime.unary_to_binary.comp width_polyTime) heval⟩
+
+example : (fsfePolyTime 2 width (fun _ => 1) innerProduct).IsPPT (sfeFamilyPartyPort 2)
+    (sfeBackPort 2) :=
+  fsfePolyTime_isPPT 2 (ComputableInPolyTime.unary_to_binary.comp width_polyTime)
+    (const_polyTime 1) innerProduct_polyTime
+
+/-! ### Protocols for concrete polynomial-time functions -/
+
+/-- Party `i` submits a `κ + 1`-bit input and polls once. -/
+private def pollEnv (n : ℕ) (i : Fin n) {Q R : Type} :
+    Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) Q R := fun κ _ => do
+  let _ ← ProbOracleComp.query (spec := execSpec n _ _ Q R)
+    (.inl (i, .input (List.replicate (κ + 1) true)))
+  let o ← ProbOracleComp.query (spec := execSpec n _ _ Q R) (.inl (i, .query))
+  pure o.isSome
+
+private theorem pollEnv_input_polyTime (n : ℕ) [NeZero n] (i : Fin n) :
+    ComputableInPolyTime (fun κ : ℕ => (sfeFamilyPartyPort n).query
+      (i, .input (List.replicate (κ + 1) true))) encUnary encBits :=
+  ((ComputableInPolyTime.const (encOut := encFinEnum (Fin n)) i).prod
+    (((ComputableInPolyTime.optionSome encBits).comp width_polyTime.encoding_comp).of_enc_eq
+      (encD := sfeFamilyInputPort.query)
+      (g := fun κ : ℕ => .input (List.replicate (κ + 1) true)) fun _ => rfl)).encoding_comp
+
+private theorem pollEnv_isPPT (n : ℕ) [NeZero n] (i : Fin n) {Q R : Type} (ctl : WordPort Q R) :
+    (pollEnv n i).IsPPT (sfeFamilyPartyPort n) ctl := by
+  let iE := WordInterface.exec (sfeFamilyPartyPort n) ctl
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hκ : ComputableInPolyTime EnvParam.secParam encEnvParam encUnary := by fun_prop
+  have hsubmit := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ())
+    ((pollEnv_input_polyTime n i).comp hκ) hlim
+  have hpoll := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ())
+    (.const ((sfeFamilyPartyPort n).query (i, .query))) hlim
+  have _ := (sfeFamilyPartyPort n).replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      ((sfeFamilyPartyPort n).replyDecoder.decode p.2).isSome)
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (hsubmit.seq (hpoll.bind_with
+    (second := fun _ u => pure ((sfeFamilyPartyPort n).replyDecoder.decode u).isSome)
+    hfin.isOraclePPTOn)).congr fun e _ o t => by
+      apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+      simp only [pollEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+        ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+        bind_map_left, iE, WordInterface.exec, WordInterface.sum, WordInterface.net,
+        Sum.map_inl, Sum.elim_inl]
+      rfl
+
+private theorem pollEnv_hasPolyRequestCost (n : ℕ) [NeZero n] (i : Fin n) {Q R : Type}
+    (ctl : WordPort Q R) : HasPolyRequestCost (sfeFamilyPartyPort n) ctl (pollEnv n i) := by
+  have _ : ComputableInPolyTime (fun p : ℕ × List Bool => (sfeFamilyPartyPort n).query
+      (i, .input (List.replicate (p.1 + 1) true))) (encProd encUnary encBits) encBits :=
+    (pollEnv_input_polyTime n i).comp (.fst encUnary encBits)
+  exact ⟨fun p => ((sfeFamilyPartyPort n).query
+      (i, .input (List.replicate (p.1 + 1) true))).length + 1 +
+      ((((sfeFamilyPartyPort n).query (i, .query)).length + 1) + 0),
+    by realize_ppt, fun _ _ => (OracleComp.IsCostBounded.query _).bind fun _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+
+-- Two-party inner product over bit OT alone: the circuits and the simulator are fixed before the
+-- corruption set, the polling environment is admitted, and the real execution is strict PPT.
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (2 * width κ) (2 * 1),
+    (maliciousGMW2CircuitFamilyProtocolOfBitOT width (fun _ => 1) C).IsPPT (sfeFamilyPartyPort 2)
+      maliciousGMW2CircuitFamilyOfBitOTCompNetPort ∧
+    ∀ Cset : Finset (Fin 2),
+      Computational.Close
+        (exec (maliciousGMW2CircuitFamilyProtocolOfBitOT width (fun _ => 1) C)
+          (dummyAdversary 2 _ _) Cset (pollEnv 2 1))
+        (exec (fsfePolyTime 2 width (fun _ => 1) innerProduct).toProtocol
+          (maliciousGMW2CircuitFamilyDummySimOfBitOT width (fun _ => 1) C) Cset (pollEnv 2 1)) ∧
+      IsPPT encBool (fun κ z =>
+        exec (maliciousGMW2CircuitFamilyProtocolOfBitOT width (fun _ => 1) C)
+          (dummyAdversary 2 _ _) Cset (pollEnv 2 1) κ z) := by
+  obtain ⟨C, -, hπ, -, hdummy, h⟩ :=
+    exists_maliciousGMW2OfBitOT_emulatesOn_fsfePolyTime_of_syncBarrier width_polyTime
+      (const_polyTime 1) innerProduct_polyTime
+  have hZ := And.intro (pollEnv_isPPT 2 1 maliciousGMW2CircuitFamilyOfBitOTRealNetPort)
+    (pollEnv_hasPolyRequestCost 2 1 maliciousGMW2CircuitFamilyOfBitOTRealNetPort)
+  exact ⟨C, hπ, fun Cset => ⟨hdummy.close Cset _ hZ, (((h _).2 _
+    maliciousGMW2CircuitFamilyOfBitOTSource_eligible_dummy).2 Cset _ hZ).1⟩⟩
+
+-- The negligible error and the concrete witness of the two-party theorem for `exchange`, whose
+-- output width grows with `κ`, over the trivial control port.
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (2 * width κ) (2 * width κ),
+    Negligible (fun κ => maliciousGMW2CircuitFamilyOfBitOTErr width width C κ (κ ^ 3 + 7)) ∧
+    Computational.ConcreteWitness
+      (maliciousGMW2CircuitFamilyOfBitOTCallSource maliciousGMW2CircuitFamilyOfBitOTRealNetPort)
+      (maliciousGMWCircuitFamilyCallTarget 2 maliciousGMW2CircuitFamilyOfBitOTRealNetPort)
+      (maliciousGMW2CircuitFamilyProtocolOfBitOT width width C)
+      (fsfePolyTime 2 width width exchange).toProtocol (dummyAdversary 2 _ _)
+      (compSim (maliciousGMW2CircuitFamilyDummySimOfBitOT width width C) (dummyAdversary 2 _ _))
+      (fun _ q => q) (maliciousGMW2CircuitFamilyOfBitOTErr width width C) := by
+  obtain ⟨C, -, -, herr, -, h⟩ :=
+    exists_maliciousGMW2OfBitOT_emulatesOn_fsfePolyTime_of_syncBarrier width_polyTime
+      width_polyTime exchange_polyTime
+  exact ⟨C, herr _ (by fun_prop), ((h _).2 _
+    maliciousGMW2CircuitFamilyOfBitOTSource_eligible_dummy).1⟩
+
+-- Three-party `tally` over bit OT with implicit broadcast, for every corruption set (including
+-- `{2}`, which is not downward closed).
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * width κ) (3 * 3),
+    ∀ Cset : Finset (Fin 3),
+      Computational.Close
+        (exec (maliciousGMWCircuitFamilyProtocolOfBitOT 3 width (fun _ => 3) C)
+          (dummyAdversary 3 _ _) Cset (pollEnv 3 0))
+        (exec (fsfePolyTime 3 width (fun _ => 3) (tally 3)).toProtocol
+          (maliciousGMWCircuitFamilySimOfBitOT 3 width (fun _ => 3) C) Cset (pollEnv 3 0)) ∧
+      IsPPT encBool (fun κ z =>
+        exec (maliciousGMWCircuitFamilyProtocolOfBitOT 3 width (fun _ => 3) C)
+          (dummyAdversary 3 _ _) Cset (pollEnv 3 0) κ z) := by
+  obtain ⟨C, -, -, -, hdummy, h⟩ :=
+    exists_maliciousGMWOfBitOT_emulatesOn_fsfePolyTime_of_syncBarrier 3 width_polyTime
+      (const_polyTime 3) (tally_polyTime 3)
+  have hZ := And.intro (pollEnv_isPPT 3 0 (maliciousGMWCircuitFamilyOfBitOTRealNetPort 3))
+    (pollEnv_hasPolyRequestCost 3 0 (maliciousGMWCircuitFamilyOfBitOTRealNetPort 3))
+  exact ⟨C, fun Cset => ⟨hdummy.close Cset _ hZ, (((h _).2 _
+    (maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy 3)).2 Cset _ hZ).1⟩⟩
+
+-- Over ideal authenticated GMW the real and ideal output laws are equal for every environment, and
+-- the protocol realizes `tally` without restrictions on adversaries. One party is allowed.
+example (n : ℕ) [NeZero n] {Q R : Type} (ctl : WordPort Q R) :
+    ∃ C : (κ : ℕ) → Circuit Boolean.signature (n * width κ) (n * 3),
+      let π := maliciousGMWCircuitFamilyProtocol n width (fun _ => 3) C
+      let F := fsfePolyTime n width (fun _ => 3) (tally n)
+      Computational.Realizes π F (sfeFamilyPartyPort n) ctl (gmwAuthComposeNetPort n)
+        (sfeBackPort n) ∧
+      Computational.BoundedEmulation (sfeFamilyPartyPort n) ctl (gmwAuthComposeNetPort n)
+        (sfeBackPort n) π F.toProtocol ∧
+      ∀ A Cset (Z : Environment n _ _ Q R) κ z, (exec π A Cset Z κ z).eval =
+        (exec F.toProtocol (compSim (maliciousGMWCircuitFamilySim n width (fun _ => 3) C) A)
+          Cset Z κ z).eval := by
+  obtain ⟨C, -, hexec, h⟩ := exists_maliciousGMW_boundedEmulation_fsfePolyTime n width_polyTime
+    (const_polyTime 3) (tally_polyTime n)
+  exact ⟨C, (h ctl).2.1, (h ctl).1, hexec⟩
+
+end CslibFrontierTests.Crypto.UCPolyTimeOTCompleteness
