@@ -11,6 +11,7 @@ public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Tables
 public import CslibFrontier.Foundations.Analysis.Fourier.DiscreteCosine
 public import Mathlib.Data.Rat.Init
 
+import CslibFrontier.Algorithms.Lean.SpeechCoding.TableQuantizer
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -320,26 +321,18 @@ private theorem gainLevel_succ (b : ℕ) (hb : b + 1 < 64) :
 distance between two levels. -/
 theorem abs_gainLevel_quantizeGain_sub_le_of_mem {x : ℝ} (hlo : gainLevel 0 ≤ x)
     (hhi : x ≤ gainLevel 63) : |gainLevel (quantizeGain x) - x| ≤ 0.285482 := by
-  have key : ∀ n (hn : n < 64), x ≤ gainLevel ⟨n, hn⟩ →
-      ∃ b : Fin 64, |gainLevel b - x| ≤ 0.285482 := by
-    intro n
-    induction n with
-    | zero =>
-      intro hn h
-      refine ⟨0, ?_⟩
-      rw [show gainLevel 0 = x from le_antisymm hlo h]
-      norm_num
-    | succ n ih =>
-      intro hn h
-      by_cases h' : x ≤ gainLevel ⟨n, by omega⟩
-      · exact ih _ h'
-      push Not at h'
-      have h2 := (gainLevel_succ n hn).2
-      by_cases hm : x - gainLevel ⟨n, by omega⟩ ≤ 0.285482
-      · exact ⟨⟨n, by omega⟩, by rw [abs_le]; constructor <;> linarith⟩
-      · exact ⟨⟨n + 1, hn⟩, by rw [abs_le]; constructor <;> linarith⟩
-  obtain ⟨b, hb⟩ := key 63 (by norm_num) hhi
-  exact (abs_gainLevel_quantizeGain_sub_le x b).trans hb
+  obtain ⟨i, hi, h0, h1⟩ :=
+    exists_le_le_succ (f := fun i => ((gainLevels.getD i 0 : ℚ) : ℝ)) (n := 62) hlo hhi
+  have h2 := (gainLevel_succ i (by omega)).2
+  change gainLevel ⟨i, by omega⟩ ≤ x at h0
+  change x ≤ gainLevel ⟨i + 1, by omega⟩ at h1
+  rcases le_total (x - gainLevel ⟨i, by omega⟩) 0.285482 with h | h
+  · refine (abs_gainLevel_quantizeGain_sub_le x ⟨i, by omega⟩).trans ?_
+    rw [abs_le]
+    constructor <;> linarith
+  · refine (abs_gainLevel_quantizeGain_sub_le x ⟨i + 1, by omega⟩).trans ?_
+    rw [abs_le]
+    constructor <;> linarith
 
 /-! ### The coder -/
 
