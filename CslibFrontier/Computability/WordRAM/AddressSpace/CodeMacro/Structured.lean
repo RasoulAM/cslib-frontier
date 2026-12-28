@@ -43,6 +43,9 @@ library infrastructure and stays independent of `CslibFrontier.DataStructure`.
 
 * `Cslib.WordRAM.AddressSpace.CodeExecPeak.exists_eq_post`: extracts a single deterministic exit
   state and peak-frontier vector from a `CodeExecPeak` derivation.
+* `Cslib.WordRAM.AddressSpace.codeExecPeak_fixed_eq`: extracts the deterministic exit state and
+  peak-frontier vector over a non-resizable signature, pinning both exit and peak frontiers to the
+  entry frontiers.
 * `Cslib.WordRAM.AddressSpace.CodeMacro.Sound.compileCode_execPeak`: structured deterministic
   lifting of `CodeExecPeak` through `CodeMacro.compileCode` under `CondLowering.direct`.
 * `Cslib.WordRAM.AddressSpace.CodeMacro.Sound.compileCode_execDist`: structured distributional
@@ -98,6 +101,24 @@ theorem CodeExecPeak.exists_eq_post {ι : Type u₁} [DecidableEq ι] {σ : Addr
   | mono _ hpost hb ih =>
     obtain ⟨y, p, hy, he⟩ := ih
     exact ⟨y, p, hpost y p hy, he.mono (fun _ _ h => h) hb⟩
+
+/-- Extract a single deterministic exit state and peak-frontier vector from a `CodeExecPeak`
+derivation over a non-resizable signature (`canGrow = false` and `canShrink = false` on every
+address space), recording that both exit and peak frontiers equal the entry frontiers. -/
+theorem codeExecPeak_fixed_eq {ι : Type u₁} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {B : Basis} {r w bound : ℕ} {c : Code σ B r} {x : Data ι r}
+    {post : Data ι r → (ι → ℕ) → Prop}
+    (hfix : ∀ t, (σ t).canGrow = false ∧ (σ t).canShrink = false)
+    (hc : CodeExecPeak w c x post bound) :
+    ∃ y pk, post y pk ∧
+      (∀ t, (y.addressSpaces t).frontier = (x.addressSpaces t).frontier) ∧
+      (∀ t, pk t = (x.addressSpaces t).frontier) ∧
+      CodeExecPeak w c x (fun z p => z = y ∧ p = pk) bound := by
+  obtain ⟨y, pk, hpost, heq⟩ := hc.exists_eq_post
+  obtain ⟨_, _, ⟨_, _, _, hpk⟩, hle⟩ :=
+    heq.program_halts.frontier_le_of_not_canGrow.exists_post
+  exact ⟨y, pk, hpost, fun t => heq.frontier_eq (fun _ _ h => h.1) (hfix t).1 (hfix t).2,
+    fun t => (congrFun hpk.symm t).trans (hle t (hfix t).1).2, heq⟩
 
 namespace CodeMacro.Sound
 

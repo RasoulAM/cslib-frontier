@@ -49,6 +49,7 @@ This module is original infrastructure and stays independent of `CslibFrontier.D
   `Cslib.WordRAM.AddressSpace.CodeExecDist.branch`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_pure`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_potential`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_bounded`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.lift_bind`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_geometric_map`: derived structured combinators and
@@ -290,6 +291,27 @@ theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
   (h₁.seq (μ₂ := fun _ => μ) (T₂ := fun _ => T₂) fun _ hz =>
     (PMF.mem_support_pure_iff _ _).mp hz ▸ h₂).congr_dist
     (PMF.pure_bind y _) (by simp only [Cslib.Probability.PMF.tsum_pure_mul, le_rfl])
+
+/-- Sequential composition telescoping an expected-potential bound in `ℝ≥0∞` across `μ₁` without
+subtraction or finiteness premises (including when potentials or step bounds equal `⊤`). -/
+theorem seq_potential {μ₂ : Data ι r → PMF (Data ι r)} {T₂ Φ₁ Φ₂ : Data ι r → ℝ≥0∞}
+    {R₁ B₂ : ℝ≥0∞}
+    (h₁ : CodeExecDist w c₁ x peakBound T₁ μ₁)
+    (h₂ : ∀ y ∈ μ₁.support, CodeExecDist w c₂ y peakBound (T₂ y) (μ₂ y))
+    (hp₁ : T₁ + ∑' y, μ₁ y * Φ₁ y ≤ R₁)
+    (hp₂ : ∀ y ∈ μ₁.support, T₂ y + ∑' z, μ₂ y z * Φ₂ z ≤ Φ₁ y + B₂) :
+    CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + ∑' y, μ₁ y * T₂ y) (μ₁.bind μ₂) ∧
+      (T₁ + ∑' y, μ₁ y * T₂ y) + ∑' z, (μ₁.bind μ₂) z * Φ₂ z ≤ R₁ + B₂ := by
+  refine ⟨h₁.seq h₂, ?_⟩
+  calc (T₁ + ∑' y, μ₁ y * T₂ y) + ∑' z, (μ₁.bind μ₂) z * Φ₂ z
+      = T₁ + ∑' y, μ₁ y * (T₂ y + ∑' z, μ₂ y z * Φ₂ z) := by
+        rw [Cslib.Probability.PMF.tsum_bind_mul, add_assoc]
+        simp only [mul_add, tsum_add]
+    _ ≤ T₁ + ∑' y, μ₁ y * (Φ₁ y + B₂) :=
+        add_le_add le_rfl (Cslib.Probability.PMF.tsum_mul_mono_support μ₁ hp₂)
+    _ = (T₁ + ∑' y, μ₁ y * Φ₁ y) + B₂ := by
+        simp only [mul_add, tsum_add, Cslib.Probability.PMF.tsum_mul_const, add_assoc]
+    _ ≤ R₁ + B₂ := add_le_add hp₁ le_rfl
 
 /-- Sequence a randomized step whose intermediate distribution projects onto `μ_θ` via `ext` with a
 deterministic continuation indexed solely by the extracted value `ext y`. -/

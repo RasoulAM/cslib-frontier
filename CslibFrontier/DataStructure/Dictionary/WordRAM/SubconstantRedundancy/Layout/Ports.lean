@@ -136,7 +136,8 @@ open Cslib.Probability (trinomialDeg trinomialStep)
 open Cslib.Probability.PMF (LoopStateInv RepInv mem_support_loopExit)
 open Cslib.WordRAM
 open Cslib.WordRAM.AddressSpace
-  (CodeExecDist CodeExecPeak HasPackHeaderAt PackExitRelAt PackRegs embedFlat embedFlat_regs_apply
+  (CodeExecDist CodeExecPeak HasPackHeaderAt PackExitRelAt PackRegs codeExecPeak_fixed_eq
+    embedFlat embedFlat_regs_apply
     embedFlat_regs_of_notMem embedPeak_apply_self hasPackHeader_packBank packBank packBank_frontier
     packDecodeAt packOffset packWithHeaderAt packWithHeaderAt_execDist packWithHeaderAt_execPeak
     packWithHeaderAt_not_readsWidth prependBank prependMem prependMem_add prependMem_lt
@@ -1069,21 +1070,6 @@ theorem CoreFlatRegs.loadCfgWidth_core {U V n R p_min q_min p_max q_max r_c r_p 
     funext fun p => (Classical.em (p ∈ Set.range CorePort.toPhys)).elim
       (fun ⟨q, hq⟩ => hq ▸ CorePort.toPhys_injective.extend_apply _ _ q)
       (Function.extend_apply' _ _ p)⟩
-
-private theorem codeExecPeak_fixed_eq {ι : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
-    {B : Basis} {r w bound : ℕ} {c : AddressSpace.Code σ B r} {x : AddressSpace.Data ι r}
-    {post : AddressSpace.Data ι r → (ι → ℕ) → Prop}
-    (hfix : ∀ t, (σ t).canGrow = false ∧ (σ t).canShrink = false)
-    (hc : CodeExecPeak w c x post bound) :
-    ∃ y pk, post y pk ∧
-      (∀ t, (y.addressSpaces t).frontier = (x.addressSpaces t).frontier) ∧
-      (∀ t, pk t = (x.addressSpaces t).frontier) ∧
-      CodeExecPeak w c x (fun z p => z = y ∧ p = pk) bound := by
-  obtain ⟨y, pk, hpost, heq⟩ := hc.exists_eq_post
-  obtain ⟨_, _, ⟨_, _, _, hpk⟩, hle⟩ :=
-    heq.program_halts.frontier_le_of_not_canGrow.exists_post
-  exact ⟨y, pk, hpost, fun t => heq.frontier_eq (fun _ _ h => h.1) (hfix t).1 (hfix t).2,
-    fun t => (congrFun hpk.symm t).trans (hle t (hfix t).1).2, heq⟩
 
 private theorem codeExecDist_tighten_fixed {ι : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
     {B : Basis} {r w : ℕ} {c : AddressSpace.Code σ B r} {x : AddressSpace.Data ι r}
