@@ -15,7 +15,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.UniformNat.Support
@@ -241,9 +240,8 @@ theorem succProbability_eufCmaExperiment_trapdoorForger_eq_one
       ProbComp.eval ((scheme ch (pure (hk, td)) base).eufCmaExperiment
         (trapdoorForger ch td m₀ m₁)) = PMF.pure true := by
     simp only [Signature.Scheme.eufCmaExperiment, forgeExperiment, trapdoorForger, scheme,
-      ProbOracleComp.runLogWith, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure, ProbOracleComp.logOracle_run,
-      Signer.ofSign_apply, ProbComp.eval_uniform, pmf_norm]
+      ProbOracleComp.runLogWith, ProbOracleComp.logOracle_run, Signer.ofSign_apply,
+      ProbComp.eval_uniform, rhl_inline]
     refine (PMF.bind_congr_on_support _ _ _ fun bkeys hbkeys => ?_).trans (PMF.bind_const _ _)
     refine (PMF.bind_congr_on_support _ _ _ fun r₀ _ => ?_).trans (PMF.bind_const _ _)
     refine (PMF.bind_congr_on_support _ _ _ fun σ₀ hσ₀ => ?_).trans (PMF.bind_const _ _)
@@ -480,7 +478,7 @@ theorem advantage_dlChameleonSigAdapt_sign_le (n : ℕ) (d : F.Desc)
       (ProbComp.eval (F.sampleExp n d)).bind fun r =>
         cont ((F.dlChameleonHash d).hash pk (ofBits m₀) r,
           (F.dlChameleonHash d).forge sk (ofBits m₀) r (ofBits m)) := by
-    simp only [dlChameleonSigSign, dlChameleonSigAdapt, cont, pmf_norm]
+    simp only [dlChameleonSigSign, dlChameleonSigAdapt, cont, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
     simp only [encodePedersenCommit_encode, dlChameleonHash]
     refine PMF.bind_congr_on_support _ _ _ fun σ _ => ?_
@@ -490,7 +488,7 @@ theorem advantage_dlChameleonSigAdapt_sign_le (n : ℕ) (d : F.Desc)
       (ProbComp.eval (dlChameleonSigSign F S n d (F.encode d pk) ssk m)).bind D =
       (ProbComp.eval (F.sampleExp n d)).bind fun r' =>
         cont ((F.dlChameleonHash d).hash pk (ofBits m) r', r') := by
-    simp only [dlChameleonSigSign, cont, pmf_norm]
+    simp only [dlChameleonSigSign, cont, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun r' hr' => ?_
     have hlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr'
     simp only [encodePedersenCommit_encode, dlChameleonHash, ZMod.val_natCast_of_lt hlt]
@@ -660,7 +658,7 @@ private theorem eval_run_signingOracleOn_eq_map_pairOracle (n : ℕ) (d : F.Desc
     (step := by
       rintro ⟨⟨⟩, msg⟩ log
       dsimp only [dlChameleonPairOracle, SignatureScheme.signingOracleOn, dlChameleonSigSign]
-      split_ifs <;> simp [pmf_norm])
+      split_ifs <;> simp only [rhl_inline, List.map_cons])
     program []
   simpa using hsim.symm
 
@@ -690,11 +688,11 @@ private theorem eval_run_dlChameleonBaseHandler (n : ℕ) (d : F.Desc) (encPk ss
       · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
           ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
           WordSignatureScheme.signingOracle, SignatureScheme.signingOracleOf,
-          SignatureScheme.signingOracleOn, ↓reduceIte, pmf_norm]
+          SignatureScheme.signingOracleOn, ↓reduceIte, rhl_inline]
         refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
         refine PMF.bind_congr_on_support _ _ _ fun σ hσ => ?_
         simp [ofBits_bits, List.take_of_length_le (hbound _ σ hσ)]
-      · simp only [ProbOracleComp.runWith_pure, pmf_norm])
+      · simp only [ProbOracleComp.runWith_pure, rhl_inline])
     program []
   simpa using hsim.symm
 
