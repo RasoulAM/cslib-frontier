@@ -1,0 +1,337 @@
+name: Nightly crypto test vectors
+
+# Runs executable `CslibFrontier/Crypto/` specifications against SHA-256-pinned external
+# test-vector suites (C2SP Wycheproof, OpenSSL/Python differential fuzzing, NIST ACVP
+# symmetric suites, and IETF RFC/CFRG protocol suites) via `lake env lean --run` (zero
+# `native_decide`).
+#
+# Supply-chain invariant: all external test-vector repositories are fetched strictly as
+# DATA ONLY (`-c core.symlinks=false`, `--no-checkout`, commit-SHA + per-file SHA-256
+# verified by `scripts/crypto_vectors/fetch_and_verify.py`), and no script or binary from
+# any fetched vector repository is ever executed.
+on:
+  schedule:
+    - cron: "47 7 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Vector job to run"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - wycheproof
+          - diff-fuzz
+          - acvp-symmetric
+          - rfc-protocols
+
+permissions:
+  contents: read
+
+env:
+  CACHE_RECOVERY_GENERATION: ${{ vars.CACHE_RECOVERY_GENERATION || '0' }}
+  COMPLEXITYLIB_CACHE_URLS: ${{ vars.COMPLEXITYLIB_CACHE_URLS }}
+  DISABLE_CACHE_RESTORE: ${{ vars.DISABLE_CACHE_RESTORE }}
+  LAKE_NO_CACHE: ${{ vars.DISABLE_CACHE_RESTORE == 'true' || vars.DISABLE_CACHE_RESTORE == '1' }}
+  MATHLIB_NO_CACHE_ON_UPDATE: ${{ (vars.DISABLE_CACHE_RESTORE == 'true' || vars.DISABLE_CACHE_RESTORE == '1') && '1' || '0' }}
+
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}-${{
+      github.event_name == 'workflow_dispatch' && github.run_id || github.event_name
+    }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' }}
+
+jobs:
+  vectors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - wycheproof
+          - diff-fuzz
+          - acvp-symmetric
+          - rfc-protocols
+    steps:
+      - name: Check suite filter
+        id: filter
+        env:
+          INPUT_SUITE: ${{ inputs.suite || 'all' }}
+          MATRIX_SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          case "$INPUT_SUITE" in
+            all|wycheproof|diff-fuzz|acvp-symmetric|rfc-protocols)
+              ;;
+            *)
+              echo "ERROR: unrecognized suite input '$INPUT_SUITE'" >&2
+              exit 1
+              ;;
+          esac
+          if [ "$INPUT_SUITE" = "all" ] || [ "$INPUT_SUITE" = "$MATRIX_SUITE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.filter.outputs.run == 'true'
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Reclaim unused hosted-runner SDK space
+        if: steps.filter.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          SDK_CLEANUP_MIN_GIB: ${{ vars.SDK_CLEANUP_MIN_GIB }}
+        run: scripts/ci/prepare-runner.sh
+
+      - name: Restore .lake/packages from the Actions cache
+        id: packages-cache
+        if: >-
+          steps.filter.outputs.run == 'true' &&
+          vars.DISABLE_CACHE_RESTORE != 'true' && vars.DISABLE_CACHE_RESTORE != '1'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ./.lake/packages
+          key: lake-packages-${{ env.CACHE_RECOVERY_GENERATION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('./lean-toolchain') }}-${{ hashFiles('./lake-manifest.json') }}
+
+      - name: Restore .lake/build from the Actions cache
+        if: >-
+          steps.filter.outputs.run == 'true' &&
+          vars.DISABLE_CACHE_RESTORE != 'true' && vars.DISABLE_CACHE_RESTORE != '1'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ./.lake/build
+          key: lake-build-${{ env.CACHE_RECOVERY_GENERATION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('./lean-toolchain') }}-${{ hashFiles('./lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: lake-build-${{ env.CACHE_RECOVERY_GENERATION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('./lean-toolchain') }}-${{ hashFiles('./lake-manifest.json') }}
+
+      - uses: ./.github/actions/install-lean
+        if: steps.filter.outputs.run == 'true'
+
+      - name: Restore Mathlib cache with retries
+        id: mathlib-cache
+        if: >-
+          steps.filter.outputs.run == 'true' &&
+          vars.DISABLE_CACHE_RESTORE != 'true' && vars.DISABLE_CACHE_RESTORE != '1' &&
+          !(steps.packages-cache.outcome == 'success' &&
+            steps.packages-cache.outputs.cache-hit == 'true')
+        timeout-minutes: 10
+        run: python3 -B scripts/cache/get_mathlib.py --lean-action
+
+      - name: Restore build outputs from the remote cache
+        if: >-
+          steps.filter.outputs.run == 'true' &&
+          vars.DISABLE_CACHE_RESTORE != 'true' && vars.DISABLE_CACHE_RESTORE != '1'
+        timeout-minutes: 10
+        run: scripts/cache/get-missing.sh
+
+      - name: Build CslibFrontier.Crypto targets for suite
+        if: steps.filter.outputs.run == 'true'
+        env:
+          MATRIX_SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          case "$MATRIX_SUITE" in
+            wycheproof)
+              lake build \
+                CslibFrontier.Crypto.Primitives.ByteString.BigEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.LittleEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.Xor \
+                CslibFrontier.Crypto.Primitives.Hash.SHA2 \
+                CslibFrontier.Crypto.Primitives.Hash.HMAC \
+                CslibFrontier.Crypto.Primitives.KDF.HKDF \
+                CslibFrontier.Crypto.Primitives.BlockCipher.AES.Cipher \
+                CslibFrontier.Crypto.Primitives.BlockCipher.AES.Canright \
+                CslibFrontier.Crypto.Primitives.StreamCipher.ChaCha20 \
+                CslibFrontier.Crypto.Primitives.MAC.Poly1305 \
+                CslibFrontier.Crypto.Primitives.AEAD.ChaCha20Poly1305 \
+                CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIV \
+                CslibFrontier.Crypto.Protocols.AEAD.Chunked.C2SP \
+                CslibFrontier.Crypto.Protocols.Scrypt.ROMix \
+                CslibFrontier.Crypto.Primitives.Curves.Curve25519 \
+                CslibFrontier.Crypto.Primitives.Curves.Ed25519 \
+                CslibFrontier.Crypto.Protocols.EdDSABUFF.Taxonomy \
+                CslibFrontier.Crypto.Primitives.Curves.P256 \
+                CslibFrontier.Crypto.Primitives.Curves.P384 \
+                CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Concrete.X25519Group \
+                CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.Concrete.P256Group \
+                CslibFrontier.Crypto.Protocols.KEM.MLKEM.ByteEncoding \
+                CslibFrontier.Crypto.Computational.MLDSA.FIPS204
+              ;;
+            diff-fuzz)
+              lake build \
+                CslibFrontier.Crypto.Primitives.ByteString.BigEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.LittleEndian \
+                CslibFrontier.Crypto.Primitives.Hash.SHA2 \
+                CslibFrontier.Crypto.Primitives.Hash.HMAC \
+                CslibFrontier.Crypto.Primitives.Hash.MGF1 \
+                CslibFrontier.Crypto.Primitives.Hash.Keccak \
+                CslibFrontier.Crypto.Primitives.Hash.Keccak.SHAKE128 \
+                CslibFrontier.Crypto.Primitives.KDF.HKDF \
+                CslibFrontier.Crypto.Primitives.BlockCipher.AES.Cipher \
+                CslibFrontier.Crypto.Primitives.StreamCipher.ChaCha20 \
+                CslibFrontier.Crypto.Primitives.MAC.Poly1305 \
+                CslibFrontier.Crypto.Primitives.AEAD.ChaCha20Poly1305 \
+                CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIV \
+                CslibFrontier.Crypto.Protocols.Scrypt.ROMix \
+                CslibFrontier.Crypto.Protocols.Argon2.BLAKE2b \
+                CslibFrontier.Crypto.Primitives.Curves.Curve25519 \
+                CslibFrontier.Crypto.Primitives.Curves.Ed25519
+              ;;
+            acvp-symmetric)
+              lake build \
+                CslibFrontier.Crypto.Primitives.Hash.SHA2 \
+                CslibFrontier.Crypto.Primitives.Hash.Keccak \
+                CslibFrontier.Crypto.Primitives.Hash.Keccak.SHAKE128 \
+                CslibFrontier.Crypto.Primitives.Hash.HMAC \
+                CslibFrontier.Crypto.Primitives.KDF.HKDF \
+                CslibFrontier.Crypto.Primitives.BlockCipher.AES.Cipher \
+                CslibFrontier.Crypto.Primitives.BlockCipher.Modes \
+                CslibFrontier.Crypto.Primitives.BlockCipher.CBCMAC \
+                CslibFrontier.Crypto.Computational.CMAC \
+                CslibFrontier.Crypto.Primitives.ByteString.BigEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.LittleEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.Bits \
+                CslibFrontier.Crypto.Primitives.ByteString.Xor \
+                CslibFrontier.Crypto.Primitives.PRG.CtrDrbg.Basic \
+                CslibFrontier.Crypto.Protocols.AEAD.Committing.Polyval \
+                CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIV \
+                CslibFrontier.Crypto.Protocols.AEAD.XAES256GCM \
+                CslibFrontier.Crypto.Protocols.Argon2.BLAKE2b \
+                CslibFrontier.Crypto.Protocols.Argon2.Spec \
+                CslibFrontier.Crypto.Protocols.Scrypt.ROMix
+              ;;
+            rfc-protocols)
+              lake build \
+                CslibFrontier.Crypto.Primitives.Hash.SHA2 \
+                CslibFrontier.Crypto.Primitives.Hash.HMAC \
+                CslibFrontier.Crypto.Primitives.KDF.HKDF \
+                CslibFrontier.Crypto.Primitives.BlockCipher.AES.Cipher \
+                CslibFrontier.Crypto.Primitives.AEAD.ChaCha20Poly1305 \
+                CslibFrontier.Crypto.Primitives.ByteString.Ascii \
+                CslibFrontier.Crypto.Primitives.ByteString.BigEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.LittleEndian \
+                CslibFrontier.Crypto.Primitives.ByteString.Xor \
+                CslibFrontier.Crypto.Primitives.Curves.Curve25519 \
+                CslibFrontier.Crypto.Primitives.Curves.Ed25519 \
+                CslibFrontier.Crypto.Primitives.Curves.Ristretto255 \
+                CslibFrontier.Crypto.Primitives.Curves.P256 \
+                CslibFrontier.Crypto.Primitives.Curves.HashToCurve \
+                CslibFrontier.Crypto.Protocols.AEAD.Committing.Polyval \
+                CslibFrontier.Crypto.Protocols.SFrame.Spec \
+                CslibFrontier.Crypto.Protocols.ECVRF.Spec \
+                CslibFrontier.Crypto.Protocols.EdDSABUFF.Taxonomy \
+                CslibFrontier.Crypto.Protocols.FROST \
+                CslibFrontier.Crypto.Protocols.PAKE.OPAQUE.Protocol \
+                CslibFrontier.Crypto.Protocols.Messaging.MLS \
+                CslibFrontier.Crypto.Protocols.HPKE.Spec \
+                CslibFrontier.Crypto.Protocols.OHTTP.Chunked \
+                CslibFrontier.Crypto.Protocols.OPRF.RFC9497.Spec \
+                CslibFrontier.Crypto.Protocols.PrivacyPass.Spec
+              ;;
+            *)
+              echo "ERROR: unknown matrix suite '$MATRIX_SUITE'" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Run Wycheproof and PQC vector suites
+        if: steps.filter.outputs.run == 'true' && matrix.suite == 'wycheproof'
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/crypto-vectors-out"
+          WP="${RUNNER_TEMP}/wycheproof"
+          mkdir -p "$OUT"
+          python3 -B scripts/crypto_vectors/fetch_and_verify.py wycheproof \
+            --pin scripts/crypto_vectors/wycheproof_pin.json \
+            --dest "$WP"
+          python3 -B scripts/crypto_vectors/extract_cobblestone.py "$WP/testvectors_v1" "$OUT"
+          lake env lean --run scripts/crypto_vectors/Harness_Wycheproof.lean \
+            "$WP/testvectors_v1" "$OUT/wycheproof_results.json" all "$OUT"
+          lake env lean --run scripts/crypto_vectors/Harness_MLKEM.lean \
+            "$WP/testvectors_v1" "$OUT/mlkem_results.json"
+          lake env lean --run scripts/crypto_vectors/Harness_MLDSA.lean \
+            "$WP/testvectors_v1" "$OUT/mldsa_results.json" 1 2
+
+      - name: Run OpenSSL and Python differential fuzz suites
+        if: steps.filter.outputs.run == 'true' && matrix.suite == 'diff-fuzz'
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/crypto-vectors-out"
+          mkdir -p "$OUT"
+          if ! python3 -B -c "import cryptography" 2>/dev/null; then
+            sudo apt-get update && sudo apt-get install --no-install-recommends -y python3-cryptography
+          fi
+          python3 -B scripts/crypto_vectors/gen_diff_fuzz.py "$OUT/diff_fuzz_vectors.json"
+          lake env lean --run scripts/crypto_vectors/Harness_DiffFuzz.lean \
+            "$OUT/diff_fuzz_vectors.json" "$OUT/diff_fuzz_results.json"
+
+      - name: Run NIST ACVP symmetric vector suites
+        if: steps.filter.outputs.run == 'true' && matrix.suite == 'acvp-symmetric'
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/crypto-vectors-out"
+          ACVP="${RUNNER_TEMP}/acvp"
+          RFC="${RUNNER_TEMP}/rfc-vectors"
+          mkdir -p "$OUT/vectors"
+          python3 -B scripts/crypto_vectors/fetch_and_verify.py acvp-rfc \
+            --pin scripts/crypto_vectors/acvp_rfc_pin.json \
+            --acvp-dest "$ACVP" \
+            --rfc-dest "$RFC" \
+            --group symmetric
+          python3 -B scripts/crypto_vectors/extract_acvp_rfc.py \
+            --acvp-dir "$ACVP/gen-val/json-files" \
+            --rfc-dir "$RFC" \
+            --out-dir "$OUT/vectors" \
+            --group symmetric
+          lake env lean --run scripts/crypto_vectors/SymmetricRunner.lean \
+            "$OUT/vectors/symmetric.tsv" "$OUT/symmetric_results.json"
+
+      - name: Run IETF RFC and CFRG protocol vector suites
+        if: steps.filter.outputs.run == 'true' && matrix.suite == 'rfc-protocols'
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/crypto-vectors-out"
+          ACVP="${RUNNER_TEMP}/acvp"
+          RFC="${RUNNER_TEMP}/rfc-vectors"
+          mkdir -p "$OUT/vectors"
+          python3 -B scripts/crypto_vectors/fetch_and_verify.py acvp-rfc \
+            --pin scripts/crypto_vectors/acvp_rfc_pin.json \
+            --acvp-dest "$ACVP" \
+            --rfc-dest "$RFC" \
+            --group protocols
+          python3 -B scripts/crypto_vectors/extract_acvp_rfc.py \
+            --acvp-dir "$ACVP/gen-val/json-files" \
+            --rfc-dir "$RFC" \
+            --out-dir "$OUT/vectors" \
+            --group protocols
+          lake env lean --run scripts/crypto_vectors/ProtocolsRunner.lean \
+            "$OUT/vectors/protocols.tsv" "$OUT/protocols_results.json"
+
+      - name: Summarize vector results and gate on unexpected regressions
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          python3 -B scripts/crypto_vectors/fetch_and_verify.py summarize \
+            --results-dir "${RUNNER_TEMP}/crypto-vectors-out" \
+            --allowlist scripts/crypto_vectors/known_failures.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --strict
+
+      - name: Upload vector reports
+        if: always() && steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crypto-vectors-${{ matrix.suite }}
+          path: ${{ runner.temp }}/crypto-vectors-out/*_results.json
+          if-no-files-found: ignore
+          retention-days: 14
