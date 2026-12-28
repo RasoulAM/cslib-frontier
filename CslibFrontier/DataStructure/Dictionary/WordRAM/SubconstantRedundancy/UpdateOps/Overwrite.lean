@@ -762,8 +762,7 @@ private theorem overwriteCoordOne_spec
   have hro_pre : RootOverwritePre w
       (tl.fe, ⟨c1.node.val, c1.id.val, c1.quot.val, vNew.val⟩) s :=
     ⟨U, V, n, R, p_min, q_min, p_max, q_max, layoutTotalBits h, vals, h, hv_rf, hcore,
-      hcore.fe_eq ▸ c1.node.isLt, hcore.fe_eq ▸ c1.id.isLt,
-      c1.quot.isLt.trans_le (Nat.le_pow_clog Nat.one_lt_two _),
+      hcore.fe_eq ▸ c1.node.isLt, hcore.fe_eq ▸ c1.id.isLt, c1.quot.isLt,
       lt_of_lt_of_eq vNew.isLt (canonicalSchedule_valBound h)⟩
   refine ⟨⟨hrq_pre, fun _ => hrq_st.symm ▸ hro_pre, fun hnot => hrq_st.symm ▸
       (overwriteSub2_spec hU hV hfr hwf hrep hwfp x (hmiss_lvl hnot) vNew).1⟩, ?_⟩

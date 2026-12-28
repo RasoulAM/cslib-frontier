@@ -361,7 +361,7 @@ structure RootOverwriteArgs where
   rootIdx : ℕ
   /-- Root-local fingerprint key `k < 2 ^ fe.fpBits`. -/
   key : ℕ
-  /-- Replacement quotient `qNew < 2 ^ fe.quot1Bits`. -/
+  /-- Replacement quotient `qNew < (canonicalSchedule h).quotUniv 1`. -/
   quot : ℕ
   /-- Replacement value `vNew < V`. -/
   val : ℕ
@@ -801,7 +801,8 @@ def rootOverwriteGenProg : RootForestEnv × RootOverwriteArgs → Memory.Prog Un
     else
       pure ()
 
-/-- Admissibility domain for `rootOverwriteGenProg`. -/
+/-- Admissibility domain for `rootOverwriteGenProg`, enforcing the canonical level-1 quotient
+bound `args.quot < (canonicalSchedule h).quotUniv 1`. -/
 @[expose] def RootOverwritePre (w : ℕ) : RootForestEnv × RootOverwriteArgs → Memory.State → Prop
   | (fe, args), s =>
     ∃ U V n R p_min q_min p_max q_max totalBits vals,
@@ -810,7 +811,7 @@ def rootOverwriteGenProg : RootForestEnv × RootOverwriteArgs → Memory.Prog Un
         RootForestCoreRep h fe vals s.mem ∧
         args.rootIdx < fe.numRoots ∧
         args.key < 2 ^ fe.fpBits ∧
-        args.quot < 2 ^ fe.quot1Bits ∧
+        args.quot < (canonicalSchedule h).quotUniv 1 ∧
         args.val < V
 
 private theorem rootOverwrite_hit_rep {U V n R p_min q_min p_max q_max idx : ℕ}
@@ -983,7 +984,9 @@ theorem realizesBounded_rootOverwriteGen :
     exact Nat.one_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 0 < 96) hv.w_ge).ne'
   · obtain ⟨_, V, _, _, _, _, _, _, t, _, _, hv, hcore, hu, hk, hq_lt, _⟩ := h
     obtain ⟨_, hst, hres, _, htc⟩ := rootLookup_hit hv hcore hu hk hc
-    exact hst.symm ▸ hres.symm ▸ ⟨t, V, hv, hu, htc, hq_lt⟩
+    exact hst.symm ▸ hres.symm ▸ ⟨t, V, hv, hu, htc,
+      (congrArg (2 ^ RootForestEnv.quot1Bits ·) hcore.fe_eq).symm ▸
+        hq_lt.trans_le (Nat.le_pow_clog Nat.one_lt_two _)⟩
   · obtain ⟨_, V, _, _, _, _, _, _, t, _, _, hv, hcore, hu, hk, _, _⟩ := h
     obtain ⟨_, hst, _, _, _⟩ := rootLookup_hit hv hcore hu hk hc
     rw [hst, writeRootQuotGenProg, rootQuotSlotOffProg, pure_bind, clientState_writeBitsAtGenProg]
