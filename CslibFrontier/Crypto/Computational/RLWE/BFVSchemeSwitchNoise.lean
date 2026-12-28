@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
 public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.LinearNoise
 public import CslibFrontier.Init
 
-import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
+import CslibFrontier.Crypto.Computational.RLWE.CoeffExpansionNoise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
@@ -243,27 +243,7 @@ expansion keys via `CoeffExpansion.expandKSKLaw`, and bootstrapping/LWE key-swit
     ek.bk ek.ksk f expKeys diagSameC2S diagCrossC2S ct
   pure (decide (batchEquiv hm ζ hprim (BFV.decrypt t s out) ≠ g))
 
-/-! ### 2. Shared Private Key-Law Peeling Helper -/
-
-private theorem toOuterMeasure_expandKSKLaw_bind_le
-    {m q b_pk ℓ_pk B_exp : ℕ} [NeZero q] (s : Negacyclic (ZMod q) (2 ^ m))
-    (expErrLaw : PMF (Negacyclic ℤ (2 ^ m))) (δ_exp errRest : ℝ≥0)
-    (hexp : expErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_exp : ℤ)} ≤ δ_exp)
-    (ev : Set Bool) (cont : ExpandKey m m q ℓ_pk → PMF Bool)
-    (hgood : ∀ expKeys, IsExpandKey le_rfl b_pk s expKeys B_exp →
-      (cont expKeys).toOuterMeasure ev ≤ errRest) :
-    ((expandKSKLaw le_rfl ℓ_pk b_pk (expErrLaw.map (castPoly (q := q))) s).bind
-        cont).toOuterMeasure ev ≤
-      (((m * ℓ_pk : ℝ≥0) * δ_exp + errRest : ℝ≥0) : ℝ≥0∞) := by
-  have hsum : (∑ _r : Fin m, (ℓ_pk : ℝ≥0) * δ_exp) = (m * ℓ_pk : ℝ≥0) * δ_exp := by
-    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc]
-  simp only [expandKSKLaw, PMF.bind_map]
-  rw [← hsum]
-  exact toOuterMeasure_pi_kskLaw_bind_le (ι := Fin m) b_pk B_exp (fun _ => expErrLaw)
-    (fun _ => s) (fun r => stepAutomorph le_rfl r s) (fun _ => δ_exp) (fun _ => hexp) ev _
-    fun ks hks => hgood (ExpandKey.mk ks) hks
-
-/-! ### 3. Forward `bfvSlotsToLWE` Failure Bounds -/
+/-! ### 2. Forward `bfvSlotsToLWE` Failure Bounds -/
 
 /-- General tail union bound for `bfvSlotsToLWEFailureGame`: bounds the probability that any
 extracted LWE ciphertext exceeds noise budget `B_out` (with `bfvSlotsToLWENoiseBound ≤ B_out`) by
@@ -433,10 +413,10 @@ private theorem toOuterMeasure_lweToBFVSlotsGame_le
   dsimp only
   simp only [lweToBFVSlotsFailureGame, pmf_norm, add_assoc]
   refine PMF.toOuterMeasure_bind_le sRLWELaw _ _ fun s =>
-    (toOuterMeasure_expandKSKLaw_bind_le s expErrLaw δ_exp
-      ((∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
+    (toOuterMeasure_expandKSKLaw_bind_le le_rfl s expErrLaw (δ_exp := δ_exp)
+      (errRest := (∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
         (∑ i : Fin (n₂ - 1), (ℓ : ℝ≥0) * δ_giant i) + (ℓ : ℝ≥0) * δ_swap +
-        ∑ r : Fin (2 ^ m), δ_in r) hexp ev _ fun expKeys hexpK =>
+        ∑ r : Fin (2 ^ m), δ_in r) (fun _ => hexp) ev _ fun expKeys hexpK =>
     SlotBatching.toOuterMeasure_bfvFullLinearKeyLaw_bind_le s babyErrLaw giantErrLaw swapErrLaw
       δ_baby δ_giant δ_swap (∑ r : Fin (2 ^ m), δ_in r) hbaby hgiant hswap ev _
       fun babyKeys giantKeys swapKey
@@ -820,8 +800,9 @@ private theorem toOuterMeasure_bfvEvalLUTFailureGame_le
       ((m * ℓ_pk : ℝ≥0) * δ_exp + (if n ≠ 0 then δ_bk else 0) + δ_ksk) hbaby hgiant hswap ev _
       fun babyKeys giantKeys swapKey ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩
         ⟨e_swap, hs_k, hs_b⟩ =>
-    (toOuterMeasure_expandKSKLaw_bind_le s expErrLaw δ_exp ((if n ≠ 0 then δ_bk else 0) + δ_ksk)
-      hexp ev _ fun expKeys hexpK => by
+    (toOuterMeasure_expandKSKLaw_bind_le le_rfl s expErrLaw (δ_exp := δ_exp)
+      (errRest := (if n ≠ 0 then δ_bk else 0) + δ_ksk) (fun _ => hexp) ev _
+      fun expKeys hexpK => by
       by_cases hn0 : n = 0
       · subst hn0
         rw [ite_eq_right (not_not.mpr rfl), zero_add]
@@ -1371,8 +1352,8 @@ private example :
     funext r c
     fin_cases r <;> fin_cases c <;> rfl
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  simp only [bfvSlotsToLWEFailureGame, bfvFullLinearKeyLaw, pmf_norm, hzeroU, map_zero,
-    Pi.zero_apply, ZMod.val_zero, Nat.cast_zero, Int.cast_zero, mul_zero, zero_add]
+  simp only [bfvSlotsToLWEFailureGame, bfvFullLinearKeyLaw, fullLinearKeyLaw, pmf_norm, hzeroU,
+    map_zero, Pi.zero_apply, ZMod.val_zero, Nat.cast_zero, Int.cast_zero, mul_zero, zero_add]
   refine PMF.toOuterMeasure_bind_le _ _ _ fun s =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a =>
     PMF.toOuterMeasure_bind_le _ _ _ fun babyAct =>

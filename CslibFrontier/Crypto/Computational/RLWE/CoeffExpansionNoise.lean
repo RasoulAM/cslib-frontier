@@ -81,6 +81,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CoeffExpansion.toOuterMeasure_expandKSKLaw_bind_le`: tail union bound
+  peeling `expandKSKLaw` in a `PMF.bind` for arbitrary `hm : m ≤ m'` and codomain `β`.
 * `Cslib.Crypto.RLWE.CoeffExpansion.succProbability_expandDecodeErrorGame_le`: general tail union
   bound `(m * ℓ) * δ_ksk + δ_0` on `expandDecodeErrorGame.succProbability` at the true expanded
   constant plaintexts.
@@ -135,6 +137,31 @@ runs `expand`, and outputs `true` iff some `j : Fin (2 ^ m)` fails to decrypt to
     ⟨a, a * z + queryScale q Q m • castPoly (BFV.plainLift s_plain) + castPoly e_0⟩
   return decide (∃ j : Fin (2 ^ m), BFV.decrypt q z (expand hm b ksks ct_s j) ≠ expected j)
 
+/-- Peels `expandKSKLaw` in a `PMF.bind` tail bound for arbitrary `hm : m ≤ m'` and continuation
+codomain `β`: if `expErrLaw` exceeds `ℓ_∞` bound `B_exp` with probability at most `δ_exp` (guarded
+on `m ≠ 0 →`) and `cont expKeys` triggers `ev` with probability at most `errRest` whenever
+`IsExpandKey hm b_pk s expKeys B_exp`, then the total probability is at most
+`(m * ℓ_pk) * δ_exp + errRest`. -/
+theorem toOuterMeasure_expandKSKLaw_bind_le {β : Type*}
+    {m m' q b_pk ℓ_pk B_exp : ℕ} (hm : m ≤ m') [NeZero q]
+    (s : Negacyclic (ZMod q) (2 ^ m'))
+    (expErrLaw : PMF (Negacyclic ℤ (2 ^ m'))) {δ_exp errRest : ℝ≥0}
+    (hexp : m ≠ 0 → expErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_exp : ℤ)} ≤ δ_exp)
+    (ev : Set β) (cont : ExpandKey m m' q ℓ_pk → PMF β)
+    (hgood : ∀ expKeys, IsExpandKey hm b_pk s expKeys B_exp →
+      (cont expKeys).toOuterMeasure ev ≤ errRest) :
+    ((expandKSKLaw hm ℓ_pk b_pk (expErrLaw.map (castPoly (q := q))) s).bind
+        cont).toOuterMeasure ev ≤
+      ((m * ℓ_pk : ℝ≥0) * δ_exp + errRest : ℝ≥0) := by
+  have hsum : (∑ _r : Fin m, (ℓ_pk : ℝ≥0) * δ_exp) = (m * ℓ_pk : ℝ≥0) * δ_exp := by
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc]
+  simp only [expandKSKLaw, PMF.bind_map]
+  rw [← hsum]
+  exact RLWE.toOuterMeasure_pi_kskLaw_bind_le (ι := Fin m) b_pk B_exp (fun _ => expErrLaw)
+    (fun _ => s) (fun r => stepAutomorph hm r s) (fun _ => δ_exp)
+    (fun r => hexp (Nat.ne_of_gt (Nat.zero_lt_of_lt r.isLt))) ev _
+    fun ks hks => hgood (ExpandKey.mk ks) hks
+
 private theorem toOuterMeasure_expandGame_le {m m' q Q ℓ B_ksk : ℕ} (hm : m ≤ m') [NeZero Q]
     (b : ℕ) (secretLaw : PMF (Negacyclic (ZMod Q) (2 ^ m')))
     (kskErrLaw inErrLaw : PMF (Negacyclic ℤ (2 ^ m')))
@@ -154,21 +181,14 @@ private theorem toOuterMeasure_expandGame_le {m m' q Q ℓ B_ksk : ℕ} (hm : m 
         ev ≤
       (((m * ℓ : ℝ≥0) * δ_ksk + δ_0 : ℝ≥0) : ℝ≥0∞) := by
   simp only [expandDecodeErrorGame, pmf_norm]
-  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun z => ?_
-  simp only [expandKSKLaw, PMF.bind_map]
-  have hsum : (∑ _r : Fin m, (ℓ : ℝ≥0) * δ_ksk) = (m * ℓ : ℝ≥0) * δ_ksk := by
-    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc]
-  rw [← hsum]
-  refine RLWE.toOuterMeasure_pi_kskLaw_bind_le (ι := Fin m) b B_ksk
-    (fun _ => kskErrLaw) (fun _ => z) (fun r => stepAutomorph hm r z) (fun _ => δ_ksk)
-    (fun r => hksk (Nat.ne_of_gt (Nat.zero_lt_of_lt r.isLt))) ev _ (errRest := δ_0)
-    fun ks hks => ?_
+  refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun z =>
+    toOuterMeasure_expandKSKLaw_bind_le hm z kskErrLaw hksk ev _ fun ksks hks => ?_
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
     (Probability.PMF.toOuterMeasure_bind_le_add inErrLaw _ badIn ev 0 fun e_0 _ he_0 => ?_).trans
       (by simpa only [add_zero] using hin)
-  have hnot : decide (∃ j : Fin (2 ^ m), BFV.decrypt q z (expand hm b (ExpandKey.mk ks)
+  have hnot : decide (∃ j : Fin (2 ^ m), BFV.decrypt q z (expand hm b ksks
       ⟨a, a * z + queryScale q Q m • castPoly (BFV.plainLift s_plain) + castPoly e_0⟩ j) ≠
-        expected j) ∉ ev := hgood z (ExpandKey.mk ks) a e_0 hks he_0
+        expected j) ∉ ev := hgood z ksks a e_0 hks he_0
   simp only [PMF.toOuterMeasure_pure_apply, ite_eq_right hnot, le_rfl]
 
 /-! ### 2. General, Sub-Gaussian, and Amplified Noise-Shift Theorems -/
