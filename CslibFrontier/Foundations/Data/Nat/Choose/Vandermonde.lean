@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Data.Nat.Choose.Basic
 import CslibFrontier.Foundations.Data.Nat.Factorial
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Nat.Choose.Vandermonde
 
 /-!
@@ -30,7 +29,8 @@ when `N + K ≤ R K` (`Cslib.ForMathlib.Nat.add_choose_le_three_mul_pow`), from
 
 * `Cslib.ForMathlib.Nat.prod_choose_le_choose_sum`: Vandermonde's inequality.
 * `Cslib.ForMathlib.Nat.choose_le_choose_add_add`,
-  `Cslib.ForMathlib.Nat.choose_le_add_choose_of_le`: monotonicity.
+  `Cslib.ForMathlib.Nat.choose_le_add_choose_of_le`,
+  `Cslib.ForMathlib.Nat.choose_le_choose_succ`: monotonicity.
 * `Cslib.ForMathlib.Nat.add_choose_le_three_mul_pow`: `C(N + K, K) ≤ (3 R) ^ K` when
   `N + K ≤ R K`.
 -/
@@ -54,6 +54,14 @@ theorem choose_le_add_choose_of_le {N D K : ℕ} (hD : D ≤ K) : N.choose D ≤
   calc N.choose D ≤ (N + (K - D)).choose (D + (K - D)) := choose_le_choose_add_add _ _ _
     _ = (N + (K - D)).choose K := by rw [Nat.add_sub_cancel' hD]
     _ ≤ (N + K).choose K := Nat.choose_le_choose _ (by omega)
+
+/-- `C(n, k) ≤ C(n, k + 1)` for `2 * k + 1 ≤ n`. -/
+theorem choose_le_choose_succ {n k : ℕ} (h : 2 * k + 1 ≤ n) :
+    n.choose k ≤ n.choose (k + 1) := by
+  have e := Nat.choose_succ_right_eq n k
+  refine Nat.le_of_mul_le_mul_right ?_ (Nat.succ_pos k)
+  rw [e]
+  exact Nat.mul_le_mul_left _ (by omega)
 
 /-- **Vandermonde's inequality**: a product of binomial coefficients is at most the binomial
 coefficient of the sums. -/
