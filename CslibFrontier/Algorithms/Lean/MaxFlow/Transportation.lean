@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Algebra.Order.Monoid.Defs
+public import Mathlib.Data.Fintype.Fin
 import CslibFrontier.Algorithms.Lean.MaxFlow.MinCostFlow
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.MarginalSums
 import Mathlib.Algebra.BigOperators.Fin
@@ -27,12 +28,14 @@ duality via minimum-cost flow.
 ## Main definitions
 
 * `IsIntegralTransportPlan`: a natural matrix with prescribed row and column sums.
+* `minCostTransport`: computes a plan and prices for identical natural margins and integer costs.
 
 ## Main results
 
 * `exists_integralTransportPlan`: feasibility from equal total margins.
 * `IsIntegralTransportPlan.dualValue_le_cost`: weak duality for any plan and feasible prices.
 * `exists_minCost_integralTransportPlan`: a minimizing plan and prices attaining its cost.
+* `minCostTransport_correct`: the computed plan is feasible and optimal, with tight feasible prices.
 
 ## References
 
@@ -132,20 +135,18 @@ private theorem integralTransportPlan_of_flow [Zero W] {c : A → B → W}
       zero_sub, transportationNetwork, Sum.elim_inr, ← Nat.cast_sum, neg_inj, Nat.cast_inj] at h
     exact h
 
-/-- With equal total supply and demand, there is an integral plan minimizing cost among all
-integral plans with those margins. Feasible prices attain the minimum as their margin-weighted
-value. -/
-theorem exists_minCost_integralTransportPlan [AddCommGroup W] [LinearOrder W] [IsOrderedAddMonoid W]
-    (c : A → B → W) (h : ∑ i, p i = ∑ j, q j) :
-    ∃ (M : A → B → ℕ) (y : A → W) (z : B → W),
-      IsIntegralTransportPlan p q M ∧
+private theorem transportCertificate_of_compSlackness
+    [AddCommGroup W] [LinearOrder W] [IsOrderedAddMonoid W]
+    {c : A → B → W} {f : (transportationNetwork p q c).Flow} {π : A ⊕ B → W}
+    (hslack : (transportationNetwork p q c).CompSlackness f π) :
+    let M := fun i j => f (.inl i) (.inr j)
+    let y := fun i => -π (.inl i)
+    let z := fun j => π (.inr j)
+    IsIntegralTransportPlan p q M ∧
       (∀ N : A → B → ℕ, IsIntegralTransportPlan p q N →
         (∑ i, ∑ j, M i j • c i j) ≤ ∑ i, ∑ j, N i j • c i j) ∧
       (∀ i j, y i + z j ≤ c i j) ∧
       (∑ i, ∑ j, M i j • c i j) = (∑ i, p i • y i) + ∑ j, q j • z j := by
-  obtain ⟨M₀, hM₀⟩ := exists_integralTransportPlan h
-  obtain ⟨f, π, -, hslack⟩ := CostNetwork.exists_isMinCost_of_feasible
-    ⟨transportationFlow c hM₀⟩
   have hM := integralTransportPlan_of_flow f
   have hprice i j : -π (.inl i) + π (.inr j) ≤ c i j := by
     have hlt : f (.inl i) (.inr j) < (transportationNetwork p q c).cap (.inl i) (.inr j) :=
@@ -164,9 +165,77 @@ theorem exists_minCost_integralTransportPlan [AddCommGroup W] [LinearOrder W] [I
     rw [sub_nonpos] at hb
     have heq := le_antisymm (le_sub_iff_add_le.mpr hb) (by simpa [neg_add_eq_sub] using hprice i j)
     rw [heq, neg_add_eq_sub]
-  refine ⟨_, _, _, hM, ?_, hprice, hcost⟩
+  refine ⟨hM, ?_, hprice, hcost⟩
   intro N hN
   exact hcost.le.trans (hN.dualValue_le_cost hprice)
+
+/-- With equal total supply and demand, there is an integral plan minimizing cost among all
+integral plans with those margins. Feasible prices attain the minimum as their margin-weighted
+value. -/
+theorem exists_minCost_integralTransportPlan [AddCommGroup W] [LinearOrder W] [IsOrderedAddMonoid W]
+    (c : A → B → W) (h : ∑ i, p i = ∑ j, q j) :
+    ∃ (M : A → B → ℕ) (y : A → W) (z : B → W),
+      IsIntegralTransportPlan p q M ∧
+      (∀ N : A → B → ℕ, IsIntegralTransportPlan p q N →
+        (∑ i, ∑ j, M i j • c i j) ≤ ∑ i, ∑ j, N i j • c i j) ∧
+      (∀ i j, y i + z j ≤ c i j) ∧
+      (∑ i, ∑ j, M i j • c i j) = (∑ i, p i • y i) + ∑ j, q j • z j := by
+  obtain ⟨M₀, hM₀⟩ := exists_integralTransportPlan h
+  obtain ⟨f, π, -, hslack⟩ := CostNetwork.exists_isMinCost_of_feasible
+    ⟨transportationFlow c hM₀⟩
+  exact ⟨_, _, _, transportCertificate_of_compSlackness hslack⟩
+
+/-- A transport plan and its two families of dual prices. -/
+structure MinCostTransportOutput (n : ℕ) where
+  /-- Number of units shipped from each supplier to each receiver. -/
+  plan : Fin n → Fin n → ℕ
+  /-- Price at each supplier. -/
+  supplyPrice : Fin n → ℤ
+  /-- Price at each receiver. -/
+  demandPrice : Fin n → ℤ
+
+private def diagonalTransportationFlow {n : ℕ} (w : Fin n → ℕ) (c : Fin n → Fin n → ℤ) :
+    (transportationNetwork w w c).Flow :=
+  transportationFlow c (M := fun i j => if i = j then w i else 0) {
+    row_sum i := by simp
+    col_sum j := by simp
+  }
+
+private def transportationVertices (n : ℕ) : List (Fin n ⊕ Fin n) :=
+  (List.finRange n).map Sum.inl ++ (List.finRange n).map Sum.inr
+
+/-- Compute a minimum-cost integral transport plan with `w` as both margins and integer arc
+costs `c`. Start from the diagonal plan and cancel negative residual cycles. -/
+def minCostTransport {n : ℕ} (w : Fin n → ℕ) (c : Fin n → Fin n → ℤ) :
+    MinCostTransportOutput n :=
+  let out := CostNetwork.cycleCancelInt (transportationNetwork w w c)
+    (transportationVertices n) (diagonalTransportationFlow w c)
+  { plan := fun i j => out.flow (.inl i) (.inr j)
+    supplyPrice := fun i => -out.potential (.inl i)
+    demandPrice := fun j => out.potential (.inr j) }
+
+/-- The computed plan meets both margins and minimizes cost. The computed supplier and receiver
+prices are feasible and their margin-weighted sum equals the cost of the plan. -/
+theorem minCostTransport_correct {n : ℕ} (w : Fin n → ℕ) (c : Fin n → Fin n → ℤ) :
+    let out := minCostTransport w c
+    IsIntegralTransportPlan w w out.plan ∧
+      (∀ N : Fin n → Fin n → ℕ, IsIntegralTransportPlan w w N →
+        (∑ i, ∑ j, out.plan i j • c i j) ≤ ∑ i, ∑ j, N i j • c i j) ∧
+      (∀ i j, out.supplyPrice i + out.demandPrice j ≤ c i j) ∧
+      (∑ i, ∑ j, out.plan i j • c i j) =
+        (∑ i, w i • out.supplyPrice i) + ∑ j, w j • out.demandPrice j := by
+  have hvs : ∀ v, v ∈ transportationVertices n := by
+    intro v
+    cases v <;> simp [transportationVertices]
+  obtain ⟨_, hslack, _, _⟩ := CostNetwork.cycleCancelInt_correct hvs
+    (diagonalTransportationFlow w c)
+  exact transportCertificate_of_compSlackness hslack
+
+-- Repeated margins of two and a signed cross cost make the diagonal plan strictly suboptimal.
+private example :
+    let out := minCostTransport (fun _ : Fin 2 => 2) (fun i j => if i = j then 3 else -1)
+    out.plan 0 0 = 0 ∧ out.plan 0 1 = 2 ∧ out.plan 1 0 = 2 ∧ out.plan 1 1 = 0 := by
+  decide
 
 -- One supplier ships one unit to each receiver, with a rebate on the first shipment.
 private example :

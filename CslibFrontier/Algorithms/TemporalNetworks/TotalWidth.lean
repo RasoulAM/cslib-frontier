@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.MaxFlow.Transportation
 public import CslibFrontier.Algorithms.TemporalNetworks.WindowNetwork
+meta import CslibFrontier.Algorithms.Lean.MaxFlow.Transportation
 import CslibFrontier.Algorithms.ShortestPaths.PotentialAssignment
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.Group.Int -- shake: keep (ordered additive monoid instance on ℤ)
@@ -22,12 +23,21 @@ the least permutation cost is the greatest total width of attained decoupling wi
 For natural weights on events, the minimum integral transport cost with those weights
 as both margins equals the greatest weighted width of attained windows.
 
+## Main definitions
+
+* `weightedWidthValue`: computes the minimum integral transport cost for the supplied integer
+  costs, with the event weights as both margins. This cost is the greatest attained weighted
+  width when the costs are finite lower-to-upper shortest distances in the window network,
+  as specified by `weightedWidthValue_correct`.
+
 ## Main results
 
 * `exists_perm_isGreatest_totalWidth`: a least-cost permutation with shortest-distance costs
   and an attained greatest total width.
 * `exists_transport_isGreatest_weightedWidth`: a least-cost integral transport plan with
   shortest-distance costs and an attained greatest weighted width.
+* `weightedWidthValue_correct`: the computed value is the greatest attained weighted width
+  when the supplied costs are lower-to-upper shortest distances in the endpoint network.
 
 ## References
 
@@ -118,6 +128,31 @@ theorem exists_transport_isGreatest_weightedWidth {V ι : Type*} [Fintype V] [De
     (fun i => some (.inl i)) (fun i => some (.inr i)) w c hc
   exact ⟨e, c, X, he, hc, hX, hmin, (weightedWidths_eq owner D w).symm ▸ hbest⟩
 
+/-- Compute the minimum integral transport cost for the supplied integer costs, using the
+natural event weights as both margins. When the costs are finite lower-to-upper shortest
+distances in the window network, this value is the greatest attained weighted width of
+integer decoupling windows, by `weightedWidthValue_correct`. -/
+def weightedWidthValue {n : ℕ} (w : Fin n → ℕ) (c : Fin n → Fin n → ℤ) : ℤ :=
+  let out := Lean.MaxFlow.minCostTransport w c
+  ∑ i, ∑ j, out.plan i j • c i j
+
+/-- With finite lower-to-upper shortest distances as costs, `weightedWidthValue` gives the
+greatest weighted width of attained integer decoupling windows. -/
+theorem weightedWidthValue_correct {ι : Type*} [DecidableEq ι] {n : ℕ}
+    (owner : Option (Fin n) → ι) (w : Fin n → ℕ)
+    {D : Option (Fin n) → Option (Fin n) → WithTop ℤ}
+    {e : Option (Fin n ⊕ Fin n) → Option (Fin n ⊕ Fin n) → WithTop ℤ}
+    (he : IsShortestDistanceMatrix (windowNetwork owner D) e) (c : Fin n → Fin n → ℤ)
+    (hc : ∀ i j, e (some (.inl i)) (some (.inr j)) = ↑(c i j)) :
+    IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
+      (∑ i, w i • (U (some i) - L (some i))) = a} (weightedWidthValue w c) := by
+  obtain ⟨X, hX, hmin, hbest⟩ := he.exists_transport_isGreatest_sum_nsmul_sub
+    (fun i => some (.inl i)) (fun i => some (.inr i)) w c hc
+  obtain ⟨hplan, hopt, _, _⟩ := Lean.MaxFlow.minCostTransport_correct w c
+  have hvalue : weightedWidthValue w c = ∑ i, ∑ j, X i j • c i j :=
+    le_antisymm (hopt X hX) (hmin _ hplan)
+  rwa [← hvalue, ← weightedWidths_eq owner D w] at hbest
+
 private def twoEventCosts (i j : Option (Fin 2)) : WithTop ℤ :=
   if j = none ∨ i = j then 0 else if i = none then 4 else 1
 
@@ -152,6 +187,54 @@ private theorem twoEvent_totalWidth :
   rwa [le_antisymm hupper hlower] at hbest
 
 private def twoEventWeights (i : Fin 2) : ℕ := if i = 0 then 2 else 1
+
+private def twoEventEndpoints : List (Option (Fin 2 ⊕ Fin 2)) :=
+  [none, some (.inl 0), some (.inl 1), some (.inr 0), some (.inr 1)]
+
+private def twoEventDisconnectedCosts (i j : Option (Fin 2)) : WithTop ℤ :=
+  if i = none ∨ j = none then if i = j then 0 else ⊤ else twoEventCosts i j
+
+private def twoEventEndpointClosure :=
+  close (windowNetwork id twoEventDisconnectedCosts) twoEventEndpoints
+
+private def twoEventEndpointDistances : Option (Fin 2 ⊕ Fin 2) → Option (Fin 2 ⊕ Fin 2) →
+    WithTop ℤ :=
+  match twoEventEndpointClosure with
+  | .inl _ => fun _ _ => ⊤
+  | .inr e => zeroDiag e
+
+private theorem twoEventEndpointDistances_shortest :
+    IsShortestDistanceMatrix (windowNetwork id twoEventDisconnectedCosts)
+      twoEventEndpointDistances := by
+  have hr : twoEventEndpointClosure.isRight = true := by decide
+  cases hc : twoEventEndpointClosure with
+  | inl k => simp [hc] at hr
+  | inr e =>
+    simp only [twoEventEndpointDistances, hc]
+    exact isShortestDistanceMatrix_zeroDiag_of_close_eq_inr (by decide) hc
+
+private def twoEventCrossCosts (i j : Fin 2) : ℤ := if i = j then 2 else 1
+
+-- Both events lie outside the reference component, but the cross costs are finite.
+private example :
+    (∀ i, twoEventEndpointDistances (some (.inl i)) none = ⊤ ∧
+      twoEventEndpointDistances none (some (.inr i)) = ⊤) ∧
+    IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none id twoEventDisconnectedCosts C ∧
+      HasTimeWindows none C L U ∧ (∑ i, (2 : ℕ) • (U (some i) - L (some i))) = a}
+      (weightedWidthValue (fun _ => 2) twoEventCrossCosts) :=
+  ⟨by decide, weightedWidthValue_correct id (fun _ => 2) twoEventEndpointDistances_shortest
+    twoEventCrossCosts (by decide)⟩
+
+-- With equal priorities of two, the computed value uses the cheaper off-diagonal routes.
+/-- info: 4 -/
+#guard_msgs in
+#eval weightedWidthValue (fun _ => 2) twoEventCrossCosts
+
+-- The evaluator also handles zero margins and an empty event type.
+/-- info: (0, 0) -/
+#guard_msgs in
+#eval (weightedWidthValue (fun _ => 0) twoEventCrossCosts,
+  weightedWidthValue (fun _ : Fin 0 => 2) (fun _ _ => 0))
 
 -- The weighted optimum is attained by [0, 2] and [1, 1].
 private example :
