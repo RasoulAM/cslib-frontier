@@ -228,7 +228,7 @@ theorem sum_sq_reconstruct_sub {L : ℕ} (hL : 6 ≤ L) (T : Fin L → ℝ) (g :
   have hpos : 0 < blockLength L i := by unfold blockLength; omega
   have hT (j) : T (blockEquiv L ⟨i, j⟩) = idct (blockCoeff T i) j := by rw [blockCoeff, idct_dct]
   simp only [reconstruct_blockEquiv, hT, hsub]
-  rw [sum_sq_eq_dct, dct_idct]
+  rw [sum_sq_idct]
   congr 1
   rw [← sum_filter_add_sum_filter_not univ (fun k : Fin (blockLength L i) => (k : ℕ) = 0)]
   congr 1
@@ -272,7 +272,7 @@ private theorem sum_sq_reconstruct_sub_le {L : ℕ} (hL : 6 ≤ L) {T : Fin L �
           refine sum_le_sum fun i _ => mul_le_mul_of_nonneg_right ?_ (sq_nonneg _)
           exact_mod_cast (by unfold blockLength; omega : blockLength L i ≤ (L + 5) / 6)
       _ = (((L + 5) / 6 : ℕ) : ℝ) * (6 * ∑ m, dctWeight m * (g m - gain hL T m) ^ 2) := by
-          rw [← mul_sum, sum_sq_eq_dct, dct_idct]; norm_num
+          rw [← mul_sum, sum_sq_idct]; norm_num
       _ ≤ _ := by
           have hm (m : Fin 6) : dctWeight m * (g m - gain hL T m) ^ 2 ≤ dctWeight m * δ m ^ 2 :=
             mul_le_mul_of_nonneg_left (sq_le_sq' (abs_le.1 (hg m)).1 (abs_le.1 (hg m)).2)
@@ -418,15 +418,10 @@ theorem sum_sq_decode_encode_sub_le {L : ℕ} (hL : 6 ≤ L) (T : Fin L → ℝ)
 
 private theorem dct_one {n : ℕ} (k : Fin n) :
     dct (fun _ => (1 : ℝ)) k = if (k : ℕ) = 0 then 1 else 0 := by
-  have h : (fun _ : Fin n => (1 : ℝ)) = idct (fun k => if (k : ℕ) = 0 then 1 else 0) := by
-    funext j
-    rw [idct, sum_eq_single ⟨0, j.pos⟩]
-    · simp [dctWeight, dctCos]
-    · intro k _ hk
-      have : (k : ℕ) ≠ 0 := fun h => hk (Fin.ext h)
-      simp [this]
-    · simp
-  rw [h, dct_idct]
+  have h : (fun _ : Fin n => (1 : ℝ)) = idct (Pi.single ⟨0, k.pos⟩ 1) :=
+    funext fun j => (idct_single_zero _ 1 j).symm
+  rw [h, dct_idct, Pi.single_apply]
+  simp only [Fin.ext_iff]
 
 private theorem inRange_zero {B : ℕ} {Δ : ℝ} (h : 0 ≤ Δ) : InRange B Δ 0 := by
   intro _

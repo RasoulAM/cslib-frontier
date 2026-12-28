@@ -7,13 +7,8 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
-public import CslibFrontier.Init
-public import Mathlib.Algebra.Order.BigOperators.Group.Finset
-public import Mathlib.Algebra.Order.Floor.Semiring
-public import Mathlib.Algebra.Order.Archimedean.Real.Basic
-public import Mathlib.Order.Interval.Finset.Nat
+public import CslibFrontier.Algorithms.Lean.SpeechCoding.SpectralInterpolation
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
-import Mathlib.Analysis.Convex.Combination
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -90,8 +85,7 @@ theorem predictionCoeff_le (L : ℕ) : predictionCoeff L ≤ 0.7 := by
 /-- The logarithms for a frame with `L'` harmonics, interpolated at harmonic `l` of a frame with `L`
 harmonics, as in (52) to (54). -/
 @[expose] noncomputable def resample (L' L : ℕ) (x : ℕ → ℝ) (l : ℕ) : ℝ :=
-  let k : ℝ := L' / L * l
-  (1 - (k - ⌊k⌋₊)) * extendAmplitudes L' x ⌊k⌋₊ + (k - ⌊k⌋₊) * extendAmplitudes L' x (⌊k⌋₊ + 1)
+  interpolate (extendAmplitudes L' x) (L' / L * l)
 
 /-- The prediction for a frame with `L` harmonics from the logarithms `x` for the previous frame
 with `L'` harmonics, as in (54) and (77). -/
@@ -101,8 +95,11 @@ with `L'` harmonics, as in (54) and (77). -/
 
 private theorem resample_sub (L' L : ℕ) (x y : ℕ → ℝ) (l : ℕ) :
     resample L' L x l - resample L' L y l = resample L' L (x - y) l := by
-  simp only [resample, extendAmplitudes, Pi.sub_apply]
-  split_ifs <;> ring
+  rw [resample, resample, resample, ← interpolate_sub]
+  congr 1
+  ext n
+  simp only [extendAmplitudes, Pi.sub_apply]
+  split_ifs <;> simp
 
 /-- The prediction for a difference is the difference of the predictions. -/
 theorem predict_sub (L' L : ℕ) (x y : ℕ → ℝ) (l : ℕ) :
@@ -119,15 +116,11 @@ private def SpreadLE (L : ℕ) (d : ℕ → ℝ) (w : ℝ) : Prop :=
 private theorem resample_mem {L' : ℕ} (hL : 1 ≤ L') (L : ℕ) {d : ℕ → ℝ} {a b : ℝ} (ha : a ≤ 0)
     (hb : 0 ≤ b) (h : ∀ l ∈ Icc 1 L', d l ∈ Set.Icc a b) (l : ℕ) :
     resample L' L d l ∈ Set.Icc a b := by
-  have he (l : ℕ) : extendAmplitudes L' d l ∈ Set.Icc a b := by
-    unfold extendAmplitudes
-    split_ifs with hl
-    · exact ⟨ha, hb⟩
-    · exact h _ (mem_Icc.2 ⟨le_min (Nat.one_le_iff_ne_zero.2 hl) hL, min_le_right _ _⟩)
-  have hk : (0 : ℝ) ≤ L' / L * l := by positivity
-  have h₀ := sub_nonneg.2 (Nat.floor_le hk)
-  have h₁ := sub_nonneg.2 (sub_left_le_of_le_add (Nat.lt_floor_add_one ((L' : ℝ) / L * l)).le)
-  exact convex_Icc a b (he _) (he _) h₁ h₀ (sub_add_cancel _ _)
+  refine interpolate_mem_Icc (by positivity) fun l => ?_
+  unfold extendAmplitudes
+  split_ifs with hl
+  · exact ⟨ha, hb⟩
+  · exact h _ (mem_Icc.2 ⟨le_min (Nat.one_le_iff_ne_zero.2 hl) hL, min_le_right _ _⟩)
 
 /-- The prediction shrinks the interval by the coefficient: interpolation stays in it, and the mean,
 which is subtracted, is in it too. -/
@@ -136,12 +129,10 @@ private theorem SpreadLE.predict_mul {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L
   obtain ⟨a, b, ha, hb, hw, h⟩ := h
   have hr := resample_mem hL' L ha hb h
   have hρ := predictionCoeff_nonneg L
-  have hL₀ : (L : ℝ) ≠ 0 := by exact_mod_cast (Nat.one_le_iff_ne_zero.1 hL)
-  set m := ∑ i ∈ Icc 1 L, (L : ℝ)⁻¹ • resample L' L d i with hm
-  have hm' : m ∈ Set.Icc a b := (convex_Icc a b).sum_mem (fun _ _ => by positivity)
-    (by simp [hL₀]) fun i _ => hr i
+  set m := (∑ i ∈ Icc 1 L, resample L' L d i) / L with hm
+  have hm' : m ∈ Set.Icc a b := mean_mem_Icc hL fun i _ => hr i
   have e (l : ℕ) : predict L' L d l = predictionCoeff L * (resample L' L d l - m) := by
-    rw [predict, hm, ← smul_sum, smul_eq_mul]
+    rw [predict, hm]
     ring
   refine ⟨predictionCoeff L * (a - m), predictionCoeff L * (b - m),
     mul_nonpos_of_nonneg_of_nonpos hρ (by linarith [hm'.1]),

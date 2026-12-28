@@ -28,7 +28,8 @@ in the first coefficients.
 ## Main results
 
 * `Cslib.DiscreteTime.idct_dct`, `Cslib.DiscreteTime.dct_idct`: each undoes the other.
-* `Cslib.DiscreteTime.sum_sq_eq_dct`: Parseval's identity.
+* `Cslib.DiscreteTime.sum_sq_eq_dct`, `Cslib.DiscreteTime.sum_sq_idct`: Parseval's identity, from a
+  signal and from its coefficients.
 * `Cslib.DiscreteTime.sum_dctCos_mul_dctCos`: the cosines are orthogonal.
 
 ## References
@@ -74,6 +75,11 @@ theorem idct_smul (r : ℝ) (a : Fin n → ℝ) : idct (r • a) = r • idct a 
 /-- The inverse transform preserves differences. -/
 theorem idct_sub (a b : Fin n → ℝ) : idct (a - b) = idct a - idct b := by
   rw [sub_eq_add_neg, ← neg_one_smul ℝ b, idct_add, idct_smul, neg_one_smul, ← sub_eq_add_neg]
+
+/-- The inverse transform of a single coefficient at the index zero is constant. -/
+theorem idct_single_zero (hn : 0 < n) (r : ℝ) (j : Fin n) : idct (Pi.single ⟨0, hn⟩ r) j = r := by
+  rw [idct, sum_eq_single ⟨0, hn⟩ (fun k _ hk => by simp [hk]) (by simp)]
+  simp [dctWeight, dctCos]
 
 /-- **Orthogonality of the cosines.** -/
 theorem sum_dctCos_mul_dctCos (k l : Fin n) :
@@ -136,5 +142,10 @@ theorem sum_sq_eq_dct (x : Fin n → ℝ) : ∑ j, x j ^ 2 = n * ∑ k, dctWeigh
     _ = ∑ k, dctWeight k * dct x k * ∑ j, x j * dctCos k j := by
       simp_rw [idct, mul_sum]; rw [sum_comm]; congr! 2; ring
     _ = _ := by simp_rw [h, mul_sum]; congr! 1; ring
+
+/-- The energy of an inverse transform, from its coefficients. -/
+theorem sum_sq_idct (c : Fin n → ℝ) :
+    ∑ j, idct c j ^ 2 = n * ∑ k, dctWeight k * c k ^ 2 := by
+  rw [sum_sq_eq_dct, dct_idct]
 
 end Cslib.DiscreteTime
