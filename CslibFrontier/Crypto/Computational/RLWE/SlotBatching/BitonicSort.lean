@@ -55,9 +55,13 @@ theorems and in both `*_sorted` corollaries, where `hph`, `hmu` in BGV, `hv`, an
 guarded on `1 < m →` since `Fin (2 ^ 1 / 2)` is a subsingleton). The four decryption/permutation
 theorems still require `hph`, `hmu` (BGV), `hv`, and `hdec` at `m = 1` to recover the single slot
 value. For `1 < m`, `slotBitonicSort{BGV,BFV}_phase_and_noise_le` restrict both rows to the
-half-range `(u row col).val ≤ (t - 1) / 2` required by `bgvLt` / `bfvLt`, whereas the six
-single-row theorems (`{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort{,_sorted,_perm}`) require
-half-range only on the queried `row`. Closed non-degenerate `t = 17` witnesses live in
+half-range `(u row col).val ≤ (t - 1) / 2` required by `bgvLt` / `bfvLt`, whereas the four
+single-row exact-sort and sortedness theorems
+(`{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort{,_sorted}`) require half-range only on the queried
+`row`, and the two permutation theorems (`{bgv,bfv}_batchEquiv_decrypt_slotBitonicSort_perm`)
+require no half-range assumption at all (since for odd prime `t`, `ltPoly` induces a
+disjoint-transposition swap layer on any pair of distinct slot values). Closed non-degenerate
+`t = 17` witnesses live in
 `CslibFrontierTests.Crypto.BGV` (`m = 3`) and `CslibFrontierTests.Crypto.BFV` (`m = 2`).
 Probabilistic noise models, RNS scaling, bootstrapping between layers, and sorting across the two
 hypercube rows are out of scope.
@@ -95,7 +99,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_slotBitonicSort_sorted`,
   `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_slotBitonicSort_perm`: BGV phase/noise
   invariant, exact agreement with `Cslib.BitonicSort.sort`, `Monotone`/`Antitone` order, and
-  `List.Perm` preservation across both rows.
+  unconditional `List.Perm` preservation across both rows.
 * `Cslib.Crypto.RLWE.SlotBatching.slotBitonicSortBFV_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_slotBitonicSort`,
   `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_slotBitonicSort_sorted`,
@@ -498,6 +502,82 @@ private theorem batchEquiv_wantMin_select_row {m t d e : ℕ} [Fact t.Prime] (hm
     map_slotMaskPoly, hlt, RingEquiv.apply_symm_apply]
   cases wantMinBit m d e asc col.val <;> split_ifs <;> simp [uP]
 
+private theorem batchEquiv_wantMin_select_row_perm {m t d e : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
+    (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (he : e < m - 1) (hd : e < d)
+    (asc : Bool) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2) :
+    let uP : Fin 2 → Fin (2 ^ m / 2) → ZMod t := fun r c =>
+      u r ⟨partner e c.val, partner_lt_halfDim hm he c⟩
+    let selM := (batchEquiv hm ζ hprim).symm (fun _ c =>
+        if wantMinBit m d e asc c.val then 1 else 0) +
+      castPoly (q := t) (slotMaskPoly hm ζ hprim fun c =>
+        if wantMinBit m d e asc c.val then -1 else 1) *
+        Polynomial.aeval ((batchEquiv hm ζ hprim).symm uP - (batchEquiv hm ζ hprim).symm u)
+          (ltPoly t)
+    ∃ flag : ℕ → Bool, ∀ col : Fin (2 ^ m / 2),
+      batchEquiv hm ζ hprim ((batchEquiv hm ζ hprim).symm u + selM *
+          ((batchEquiv hm ζ hprim).symm uP - (batchEquiv hm ζ hprim).symm u)) row col =
+        swapLayer e flag (slotRowFn u row) col.val := by
+  intro uP selM
+  have ht2 : t ≠ 2 := ne_two_of_isPrimitiveRoot hprim
+  have ⟨rk, hrk⟩ : Odd t := (Fact.out : t.Prime).odd_of_ne_two ht2
+  let rawLt (a b : ZMod t) : Bool := decide (b - a ≠ 0 ∧ (b - a).val ≤ (t - 1) / 2)
+  refine ⟨fun l => if hl : l < 2 ^ m / 2 then
+    wantMinBit m d e asc l != rawLt (u row ⟨l, hl⟩)
+      (u row ⟨partner e l, partner_lt_halfDim hm he ⟨l, hl⟩⟩) else false, fun col => ?_⟩
+  have hp : partner e col.val < 2 ^ m / 2 := partner_lt_halfDim hm he col
+  have hlt : batchEquiv hm ζ hprim (Polynomial.aeval
+      ((batchEquiv hm ζ hprim).symm uP - (batchEquiv hm ζ hprim).symm u) (ltPoly t)) row col =
+      if rawLt (u row col) (uP row col) then 1 else 0 := by
+    rw [show batchEquiv hm ζ hprim (Polynomial.aeval _ _) row col =
+        (ltPoly t).eval (batchEquiv hm ζ hprim _ row col) from
+      map_aeval_zmod ((Pi.evalRingHom _ col).comp ((Pi.evalRingHom _ row).comp
+        (batchEquiv hm ζ hprim).toRingHom)) _ _,
+      map_sub, Pi.sub_apply, Pi.sub_apply, RingEquiv.apply_symm_apply, RingEquiv.apply_symm_apply,
+      eval_ltPoly_eq_ite]
+    simp only [rawLt, decide_eq_true_eq]
+  have hlhs : batchEquiv hm ζ hprim ((batchEquiv hm ζ hprim).symm u + selM *
+        ((batchEquiv hm ζ hprim).symm uP - (batchEquiv hm ζ hprim).symm u)) row col =
+      if (wantMinBit m d e asc col.val != rawLt (u row col) (uP row col)) then
+        u row ⟨partner e col.val, hp⟩ else u row col := by
+    simp only [selM, map_add, map_mul, map_sub, Pi.add_apply, Pi.mul_apply, Pi.sub_apply,
+      map_slotMaskPoly, hlt, RingEquiv.apply_symm_apply]
+    cases wantMinBit m d e asc col.val <;> cases rawLt (u row col) (uP row col) <;> simp [uP]
+  rw [hlhs, swapLayer, swapSource, apply_ite (slotRowFn u row),
+    show slotRowFn u row col.val = u row col by simp [slotRowFn, col.isLt],
+    show slotRowFn u row (partner e col.val) = u row ⟨partner e col.val, hp⟩ by
+      simp [slotRowFn, hp]]
+  by_cases hEq : u row col = u row ⟨partner e col.val, hp⟩
+  · split_ifs <;> simp [hEq]
+  · have hlt_flip : rawLt (u row ⟨partner e col.val, hp⟩) (u row col) =
+        !rawLt (u row col) (u row ⟨partner e col.val, hp⟩) := by
+      set x : ZMod t := u row ⟨partner e col.val, hp⟩ - u row col
+      have hx0 : x ≠ 0 := sub_ne_zero.mpr (Ne.symm hEq)
+      have hxv : 1 ≤ x.val := Nat.pos_of_ne_zero fun h => hx0 ((ZMod.val_eq_zero x).mp h)
+      have hnv : (-x).val = t - x.val := by simp only [ZMod.neg_val, hx0, ↓reduceIte]
+      simp only [rawLt, show u row col - u row ⟨partner e col.val, hp⟩ = -x by ring,
+        neg_ne_zero.mpr hx0, ne_eq, not_false_eq_true, true_and, hnv,
+        show u row ⟨partner e col.val, hp⟩ - u row col ≠ 0 from hx0]
+      change decide (t - x.val ≤ (t - 1) / 2) = !decide (x.val ≤ (t - 1) / 2)
+      rw [Bool.eq_iff_iff, Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not]
+      have := ZMod.val_lt x
+      omega
+    cases hbt : col.val.testBit e
+    · simp only [show low e col.val = col.val by simp [low, hbt], col.isLt, ↓reduceDIte]
+      rfl
+    · have hlow : low e col.val = partner e col.val := by simp [low, partner, hbt]
+      have hwm : wantMinBit m d e asc (partner e col.val) = !wantMinBit m d e asc col.val := by
+        simp only [wantMinBit, show (partner e col.val).testBit e = false by
+            simp only [partner, hbt, ↓reduceIte, Nat.testBit_sub_two_pow hbt,
+              decide_eq_false (not_not.mpr rfl), Bool.and_false],
+          hbt, show dirFn (m - 1) asc d (partner e col.val) = dirFn (m - 1) asc d col.val by
+            simp only [dirFn, ← hlow, testBit_low_eq_of_lt hd]]
+        cases dirFn (m - 1) asc d col.val <;> rfl
+      simp only [hlow, hp, ↓reduceDIte,
+        show (⟨partner e (partner e col.val), partner_lt_halfDim hm he ⟨partner e col.val, hp⟩⟩
+          : Fin (2 ^ m / 2)) = col from Fin.ext (partner_partner e col.val), hwm, hlt_flip]
+      cases wantMinBit m d e asc col.val <;> cases rawLt (u row col) (uP row col) <;>
+        simp [uP] at *
+
 private theorem slotBitonicStageBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B : ℕ) (asc : Bool)
     (d e : ℕ) (he : e < m - 1) (hd : e < d) (hq_pos : 0 < q) (hq : q ≤ 2 ^ (ℓ * b))
@@ -524,7 +604,9 @@ private theorem slotBitonicStageBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
       (∀ row, (∀ col, (u row col).val ≤ (t - 1) / 2) →
         ∀ col, u' row col =
           swapLayer e (cmpFlag ZMod.val (dirFn (m - 1) asc) d e (slotRowFn u row))
-            (slotRowFn u row) col.val) := by
+            (slotRowFn u row) col.val) ∧
+      (∀ row, ∃ flag : ℕ → Bool, ∀ col,
+        u' row col = swapLayer e flag (slotRowFn u row) col.val) := by
   have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two (ne_two_of_isPrimitiveRoot hprim)
   obtain ⟨vP, hpP, hmP, hvP⟩ := partnerCtBGV_phase_and_noise_le hm ζ hprim b ℓ B_ksk B e he
     hq_pos hq s (rotFwd ⟨e, he⟩) (rotBwd ⟨e, he⟩) (eFwd ⟨e, he⟩) (eBwd ⟨e, he⟩)
@@ -552,16 +634,23 @@ private theorem slotBitonicStageBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
       simp [Ciphertext.phase]) hpP hph rfl hmP hmu
     (fun i => (Negacyclic.abs_add_coeffs_le (abs_slotMaskPoly_le hm ζ hprim _) hs_bd i).trans_eq
       (by simp [Nat.cast_add, Nat.cast_mul, mul_assoc])) hvP hv
-  refine ⟨batchEquiv hm ζ hprim (castPoly (q := t) vOut), vOut,
-    by simpa only [slotBitonicStageBGV, he, ↓reduceDIte] using hpOut,
-    (RingEquiv.symm_apply_apply _ _).symm, hvOut, fun row hr col => ?_⟩
-  rw [hmOut, show castPoly (q := t) (m0 + m1 * vLt) =
+  have hsel : castPoly (q := t) (m0 + m1 * vLt) =
       (batchEquiv hm ζ hprim).symm (fun _ col => if wantMinBit m d e asc col.val then 1 else 0) +
       castPoly (q := t) m1 * Polynomial.aeval ((batchEquiv hm ζ hprim).symm
         (fun row col => u row ⟨partner e col.val, partner_lt_halfDim hm he col⟩) -
-        (batchEquiv hm ζ hprim).symm u) (ltPoly t) by
-    rw [map_add, castPoly_slotMaskPoly, hs_m]]
-  exact batchEquiv_wantMin_select_row hm ζ hprim he hd asc u row hr col
+        (batchEquiv hm ζ hprim).symm u) (ltPoly t) := by
+    rw [map_add, castPoly_slotMaskPoly, hs_m]
+  refine ⟨batchEquiv hm ζ hprim (castPoly (q := t) vOut), vOut,
+    by simpa only [slotBitonicStageBGV, he, ↓reduceDIte] using hpOut,
+    (RingEquiv.symm_apply_apply _ _).symm, hvOut,
+    fun row hr col => by
+      rw [hmOut, hsel]
+      exact batchEquiv_wantMin_select_row hm ζ hprim he hd asc u row hr col,
+    fun row => by
+      obtain ⟨flag, hfl⟩ := batchEquiv_wantMin_select_row_perm hm ζ hprim he hd asc u row
+      refine ⟨flag, fun col => ?_⟩
+      rw [hmOut, hsel]
+      exact hfl col⟩
 
 private theorem slotBitonicStageBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B_s B : ℕ) (asc : Bool)
@@ -592,7 +681,9 @@ private theorem slotBitonicStageBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
       (∀ row, (∀ col, (u row col).val ≤ (t - 1) / 2) →
         ∀ col, u' row col =
           swapLayer e (cmpFlag ZMod.val (dirFn (m - 1) asc) d e (slotRowFn u row))
-            (slotRowFn u row) col.val) := by
+            (slotRowFn u row) col.val) ∧
+      (∀ row, ∃ flag : ℕ → Bool, ∀ col,
+        u' row col = swapLayer e flag (slotRowFn u row) col.val) := by
   have hodd : Odd t := (Fact.out : t.Prime).odd_of_ne_two (ne_two_of_isPrimitiveRoot hprim)
   obtain ⟨vP, hpP, hvP⟩ := partnerCtBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk B e he
     hq_pos hq (castPoly s) (rotFwd ⟨e, he⟩) (rotBwd ⟨e, he⟩) (eFwd ⟨e, he⟩) (eBwd ⟨e, he⟩)
@@ -608,8 +699,9 @@ private theorem slotBitonicStageBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Pri
   obtain ⟨vOut, hpOut, hvOut⟩ := BFV.bfvSelect_phase_and_noise_le hq_pos hq s hs rlk e_rlk hrlk
     he_rlk _ _ ct _ _ _ _ _ _ hpSel hpP hph
     (fun i => by simpa only [Int.natCast_emod, Int.natAbs_natCast, zero_add] using hvSel i) hvP hv
-  refine ⟨batchEquiv hm ζ hprim _, vOut, ?_, hvOut, fun row hr col =>
-    batchEquiv_wantMin_select_row hm ζ hprim he hd asc u row hr col⟩
+  refine ⟨batchEquiv hm ζ hprim _, vOut, ?_, hvOut,
+    fun row hr col => batchEquiv_wantMin_select_row hm ζ hprim he hd asc u row hr col,
+    fun row => batchEquiv_wantMin_select_row_perm hm ζ hprim he hd asc u row⟩
   rw [RingEquiv.symm_apply_apply]
   simpa only [slotBitonicStageBFV, he, ↓reduceDIte, materializeCiphertext_eq,
     materializePoly_eq] using hpOut
@@ -694,6 +786,32 @@ private theorem cmpRun_cons_row_eq {m t : ℕ} (hm : 1 ≤ m) (asc : Bool) (p : 
       simpa only [slotRowFn, hw', ↓reduceDIte] using hu1 ⟨w, hw'⟩)
     col.val (Nat.lt_of_lt_of_eq col.isLt hh)
 
+private theorem perm_of_swapLayer {m t e : ℕ} (hm : 1 ≤ m) (he : e < m - 1) (flag : ℕ → Bool)
+    (u u1 : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2)
+    (hu1 : ∀ col : Fin (2 ^ m / 2), u1 row col = swapLayer e flag (slotRowFn u row) col.val) :
+    have hh : arity (m - 1) = 2 ^ m / 2 :=
+      (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+    (List.ofFn fun i : Fin (arity (m - 1)) => u1 row (finCongr hh i)).Perm
+      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) := by
+  intro hh
+  obtain ⟨π, hπ⟩ := exists_perm_stage (m := m - 1) (sch := [(0, e)]) (by simpa)
+    (fun _ => flag) (slotRowFn u row) 1 (by simp)
+  let σ : Equiv.Perm (Fin (arity (m - 1))) :=
+    (finCongr (arity_eq_two_pow (m - 1))).trans (π.trans (finCongr (arity_eq_two_pow (m - 1))).symm)
+  have hfn : (fun i : Fin (arity (m - 1)) => u1 row (finCongr hh i)) =
+      (fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) ∘ σ := by
+    funext i
+    have h1 := hu1 (finCongr hh i)
+    have h2 := hπ (finCongr (arity_eq_two_pow (m - 1)) i)
+    have hlt : (π (finCongr (arity_eq_two_pow (m - 1)) i)).val < 2 ^ m / 2 :=
+      Nat.lt_of_lt_of_eq (π _).isLt (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+    rw [h1, show swapLayer e flag (slotRowFn u row) (finCongr hh i).val =
+        slotRowFn u row (π (finCongr (arity_eq_two_pow (m - 1)) i)).val from h2]
+    simp only [slotRowFn, hlt, ↓reduceDIte, Function.comp_apply, σ]
+    exact congrArg (u row) (Fin.ext rfl)
+  rw [hfn]
+  exact Equiv.Perm.ofFn_comp_perm σ _
+
 private theorem slotBitonicRunBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk : ℕ) (asc : Bool)
     (s : Negacyclic (ZMod q) (2 ^ m)) (rlk : KeySwitchKey (2 ^ m) q ℓ)
@@ -722,27 +840,35 @@ private theorem slotBitonicRunBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime
         castPoly (q := t) v' = (batchEquiv hm ζ hprim).symm u' ∧
         (∀ i, |v'.coeffs i| ≤ (slotBitonicRunBGVNoise m t b ℓ B_ksk sch.length B : ℤ)) ∧
         (∀ row, (sch ≠ [] → ∀ col, (u row col).val ≤ (t - 1) / 2) →
-          ∀ col, u' row col = cmpRun ZMod.val (dirFn (m - 1) asc) sch (slotRowFn u row) col.val)
+          ∀ col, u' row col = cmpRun ZMod.val (dirFn (m - 1) asc) sch (slotRowFn u row) col.val) ∧
+        (∀ row,
+          have hh : arity (m - 1) = 2 ^ m / 2 :=
+            (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+          (List.ofFn fun i : Fin (arity (m - 1)) => u' row (finCongr hh i)).Perm
+            (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)))
   | [], _, _, u, v, _, _, _, _, _, _, _, _, _, hph, hmu, hv =>
-    ⟨u, v, hph, hmu, hv, fun row _ col => by simp [cmpRun, slotRowFn, col.isLt]⟩
+    ⟨u, v, hph, hmu, hv, fun row _ col => by simp [cmpRun, slotRowFn, col.isLt],
+      fun _ => List.Perm.refl _⟩
   | p :: rest, B, ct, u, v, hsch, hq_pos, hq, hrlk, he_rlk, hrotF, hrotB, heF, heB,
       hph, hmu, hv => by
     have hne : p :: rest ≠ [] := List.cons_ne_nil _ _
     obtain ⟨hd, he⟩ := hsch p List.mem_cons_self
-    obtain ⟨u1, v1, hp1, hm1, hv1, hu1⟩ := slotBitonicStageBGV_phase_and_noise_le hm ζ hprim b ℓ
-      B_ksk B asc p.1 p.2 he hd (hq_pos hne) (hq hne) s rlk e_rlk rotFwd rotBwd eFwd eBwd
+    obtain ⟨u1, v1, hp1, hm1, hv1, hu1, hfl1⟩ := slotBitonicStageBGV_phase_and_noise_le hm ζ hprim
+      b ℓ B_ksk B asc p.1 p.2 he hd (hq_pos hne) (hq hne) s rlk e_rlk rotFwd rotBwd eFwd eBwd
       (hrlk hne) (he_rlk hne) (hrotF hne) (hrotB hne) (heF hne) (heB hne) ct u v hph hmu hv
-    obtain ⟨u', v', hp', hm', hv', hu'⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ
+    obtain ⟨u', v', hp', hm', hv', hu', hpm'⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ
       B_ksk asc s rlk e_rlk rotFwd rotBwd eFwd eBwd rest (slotBitonicStageBGVNoise m t b ℓ B_ksk B)
       _ u1 v1 (fun q hq' => hsch q (List.mem_cons_of_mem _ hq'))
       (fun _ => hq_pos hne) (fun _ => hq hne) (fun _ => hrlk hne) (fun _ => he_rlk hne)
       (fun _ => hrotF hne) (fun _ => hrotB hne) (fun _ => heF hne) (fun _ => heB hne) hp1 hm1 hv1
-    refine ⟨u', v', hp', hm', hv', fun row hr col => ?_⟩
-    have hr1 : ∀ c, (u1 row c).val ≤ (t - 1) / 2 := fun c => by
-      rw [hu1 row (hr hne) c, swapLayer_val_eq_minmax hm he hd asc u row c]
-      split_ifs <;> exact hr hne _
-    exact (hu' row (fun _ => hr1) col).trans (cmpRun_cons_row_eq hm asc p rest
-      (fun q hq' => (hsch q (List.mem_cons_of_mem _ hq')).2) u u1 row (hu1 row (hr hne)) col)
+    refine ⟨u', v', hp', hm', hv', fun row hr col => ?_, fun row => ?_⟩
+    · have hr1 : ∀ c, (u1 row c).val ≤ (t - 1) / 2 := fun c => by
+        rw [hu1 row (hr hne) c, swapLayer_val_eq_minmax hm he hd asc u row c]
+        split_ifs <;> exact hr hne _
+      exact (hu' row (fun _ => hr1) col).trans (cmpRun_cons_row_eq hm asc p rest
+        (fun q hq' => (hsch q (List.mem_cons_of_mem _ hq')).2) u u1 row (hu1 row (hr hne)) col)
+    · obtain ⟨flag, hfl⟩ := hfl1 row
+      exact (hpm' row).trans (perm_of_swapLayer hm he flag u u1 row hfl)
 
 private theorem slotBitonicRunBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B_s : ℕ) (asc : Bool)
@@ -774,27 +900,36 @@ private theorem slotBitonicRunBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime
           (BFV.plainLift ((batchEquiv hm ζ hprim).symm u')) v' ∧
         (∀ i, |v'.coeffs i| ≤ (slotBitonicRunBFVNoise m t q b ℓ B_ksk B_s sch.length B : ℤ)) ∧
         (∀ row, (sch ≠ [] → ∀ col, (u row col).val ≤ (t - 1) / 2) →
-          ∀ col, u' row col = cmpRun ZMod.val (dirFn (m - 1) asc) sch (slotRowFn u row) col.val)
+          ∀ col, u' row col = cmpRun ZMod.val (dirFn (m - 1) asc) sch (slotRowFn u row) col.val) ∧
+        (∀ row,
+          have hh : arity (m - 1) = 2 ^ m / 2 :=
+            (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
+          (List.ofFn fun i : Fin (arity (m - 1)) => u' row (finCongr hh i)).Perm
+            (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)))
   | [], _, _, u, v, _, _, _, _, _, _, _, _, _, _, hph, hv =>
-    ⟨u, v, hph, hv, fun row _ col => by simp [cmpRun, slotRowFn, col.isLt]⟩
+    ⟨u, v, hph, hv, fun row _ col => by simp [cmpRun, slotRowFn, col.isLt],
+      fun _ => List.Perm.refl _⟩
   | p :: rest, B, ct, u, v, hsch, hq_pos, hq, hs, hrlk, he_rlk, hrotF, hrotB, heF, heB,
       hph, hv => by
     let hn := List.cons_ne_nil p rest
     obtain ⟨hd, he⟩ := hsch p List.mem_cons_self
-    obtain ⟨u1, v1, hp1, hv1, hu1⟩ := slotBitonicStageBFV_phase_and_noise_le hm ζ hprim b ℓ
+    obtain ⟨u1, v1, hp1, hv1, hu1, hfl1⟩ := slotBitonicStageBFV_phase_and_noise_le hm ζ hprim b ℓ
       B_ksk B_s B asc p.1 p.2 he hd (hq_pos hn) (hq hn) s (hs hn) rlk e_rlk rotFwd rotBwd eFwd
       eBwd (hrlk hn) (he_rlk hn) (hrotF hn) (hrotB hn) (heF hn) (heB hn) ct u v hph hv
-    obtain ⟨u', v', hp', hv', hu'⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk B_s
-      asc s rlk e_rlk rotFwd rotBwd eFwd eBwd rest (slotBitonicStageBFVNoise m t q b ℓ B_ksk B_s B)
-      _ u1 v1 (fun q hq' => hsch q (List.mem_cons_of_mem _ hq')) (fun _ => hq_pos hn)
-      (fun _ => hq hn) (fun _ => hs hn) (fun _ => hrlk hn) (fun _ => he_rlk hn)
-      (fun _ => hrotF hn) (fun _ => hrotB hn) (fun _ => heF hn) (fun _ => heB hn) hp1 hv1
-    refine ⟨u', v', hp', hv', fun row hr col => ?_⟩
-    have hr1 : ∀ c, (u1 row c).val ≤ (t - 1) / 2 := fun c => by
-      rw [hu1 row (hr hn) c, swapLayer_val_eq_minmax hm he hd asc u row c]
-      split_ifs <;> exact hr hn _
-    exact (hu' row (fun _ => hr1) col).trans (cmpRun_cons_row_eq hm asc p rest
-      (fun q hq' => (hsch q (List.mem_cons_of_mem _ hq')).2) u u1 row (hu1 row (hr hn)) col)
+    obtain ⟨u', v', hp', hv', hu', hpm'⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ
+      B_ksk B_s asc s rlk e_rlk rotFwd rotBwd eFwd eBwd rest
+      (slotBitonicStageBFVNoise m t q b ℓ B_ksk B_s B) _ u1 v1
+      (fun q hq' => hsch q (List.mem_cons_of_mem _ hq')) (fun _ => hq_pos hn) (fun _ => hq hn)
+      (fun _ => hs hn) (fun _ => hrlk hn) (fun _ => he_rlk hn) (fun _ => hrotF hn)
+      (fun _ => hrotB hn) (fun _ => heF hn) (fun _ => heB hn) hp1 hv1
+    refine ⟨u', v', hp', hv', fun row hr col => ?_, fun row => ?_⟩
+    · have hr1 : ∀ c, (u1 row c).val ≤ (t - 1) / 2 := fun c => by
+        rw [hu1 row (hr hn) c, swapLayer_val_eq_minmax hm he hd asc u row c]
+        split_ifs <;> exact hr hn _
+      exact (hu' row (fun _ => hr1) col).trans (cmpRun_cons_row_eq hm asc p rest
+        (fun q hq' => (hsch q (List.mem_cons_of_mem _ hq')).2) u u1 row (hu1 row (hr hn)) col)
+    · obtain ⟨flag, hfl⟩ := hfl1 row
+      exact (hpm' row).trans (perm_of_swapLayer hm he flag u u1 row hfl)
 
 private theorem schedule_ne_nil_imp {m : ℕ} (h : schedule (m - 1) ≠ []) : 1 < m := by
   by_contra hm1
@@ -823,23 +958,6 @@ private theorem mem_schedule_lt {m : ℕ} {p : ℕ × ℕ} (hp : p ∈ schedule 
     p.2 < p.1 ∧ p.2 < m - 1 := by
   have hm' := mem_schedule hp
   exact ⟨hm'.1, lt_of_lt_of_le hm'.1 hm'.2⟩
-
-private theorem perm_of_decrypt_eq {m t : ℕ} (hm : 1 ≤ m) (asc : Bool)
-    (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2) (out : Fin (2 ^ m / 2) → ZMod t)
-    (heq : ∀ col,
-      have hh : arity (m - 1) = 2 ^ m / 2 :=
-        (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
-      out col = sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i))
-        ((finCongr hh).symm col)) :
-    have hh : arity (m - 1) = 2 ^ m / 2 :=
-      (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
-    (List.ofFn fun i : Fin (arity (m - 1)) => out (finCongr hh i)).Perm
-      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) := by
-  intro hh
-  rw [show (fun i : Fin (arity (m - 1)) => out (finCongr hh i)) =
-      sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) from
-    funext fun i => (heq (finCongr hh i)).trans (by simp)]
-  exact sort_perm ZMod.val (m - 1) asc _
 
 private theorem sorted_of_decrypt_eq {m t : ℕ} (hm : 1 ≤ m) (asc : Bool)
     (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (row : Fin 2) (out : Fin (2 ^ m / 2) → ZMod t)
@@ -892,8 +1010,8 @@ theorem slotBitonicSortBGV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm :
       ∀ i, |v'.coeffs i| ≤ (slotBitonicSortBGVNoise m t b ℓ B_ksk B : ℤ) := by
   intro hh
   let i := @schedule_ne_nil_imp m
-  obtain ⟨u', v', hp', hm', hv', hu'⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ B_ksk
-    asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+  obtain ⟨u', v', hp', hm', hv', hu', -⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ
+    B_ksk asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
     (fun _ => mem_schedule_lt) (hq_pos ∘ i) (hq ∘ i) (hrlk ∘ i) (he_rlk ∘ i) (hrotF ∘ i)
     (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hmu hv
   have hu_eq : u' = fun row col =>
@@ -936,8 +1054,8 @@ theorem bgv_batchEquiv_decrypt_slotBitonicSort {m t q : ℕ} [Fact t.Prime] (hm 
       sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col) := by
   intro hh
   let i := @schedule_ne_nil_imp m
-  obtain ⟨u', v', hp', hm', hv', hu'⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ B_ksk
-    asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+  obtain ⟨u', v', hp', hm', hv', hu', -⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ
+    B_ksk asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
     (fun _ => mem_schedule_lt) (fun _ => by omega) (hq ∘ i) (hrlk ∘ i) (he_rlk ∘ i) (hrotF ∘ i)
     (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hmu hv
   rw [slotBitonicSortBGV, BGV.decrypt_of_phase s _ v' _ hp' hm' (fun j => by
@@ -988,8 +1106,8 @@ theorem bgv_batchEquiv_decrypt_slotBitonicSort_sorted {m t q : ℕ} [Fact t.Prim
     have hsub : ∀ i j : Fin (2 ^ 1 / 2), i = j := fun i j => Fin.ext (by omega)
     cases asc <;> exact fun i j _ => hsub i j ▸ le_rfl
 
-/-- Permutation corollary for `slotBitonicSortBGV`: row `row` is a permutation of its input row,
-assuming half-range only on `row`. -/
+/-- Unconditional permutation corollary for `slotBitonicSortBGV`: row `row` is a permutation of
+its input row for all slot values `u` (no half-range assumption). -/
 theorem bgv_batchEquiv_decrypt_slotBitonicSort_perm {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B : ℕ) (asc : Bool)
     (s : Negacyclic (ZMod q) (2 ^ m)) (rlk : KeySwitchKey (2 ^ m) q ℓ)
@@ -1011,19 +1129,29 @@ theorem bgv_batchEquiv_decrypt_slotBitonicSort_perm {m t q : ℕ} [Fact t.Prime]
     (v : Negacyclic ℤ (2 ^ m)) (hph : ct.phase s = castPoly v)
     (hmu : castPoly (q := t) v = (batchEquiv hm ζ hprim).symm u)
     (hv : ∀ i, |v.coeffs i| ≤ (B : ℤ))
-    (hdec : 2 * slotBitonicSortBGVNoise m t b ℓ B_ksk B < q)
-    (row : Fin 2) (hrng : 1 < m → ∀ col, (u row col).val ≤ (t - 1) / 2) :
+    (hdec : 2 * slotBitonicSortBGVNoise m t b ℓ B_ksk B < q) (row : Fin 2) :
     have hh : arity (m - 1) = 2 ^ m / 2 :=
       (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
     (List.ofFn fun i : Fin (arity (m - 1)) =>
       batchEquiv hm ζ hprim
         (BGV.decrypt t s (slotBitonicSortBGV hm ζ hprim b ℓ rlk rotFwd rotBwd asc ct))
         row (finCongr hh i)).Perm
-      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) :=
-  perm_of_decrypt_eq hm asc u row _ fun col =>
-    bgv_batchEquiv_decrypt_slotBitonicSort hm ζ hprim b ℓ B_ksk B asc
-      s rlk e_rlk rotFwd rotBwd eFwd eBwd hq hrlk he_rlk hrotF hrotB heF heB
-      ct u v hph hmu hv hdec row hrng col
+      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) := by
+  intro hh
+  let i := @schedule_ne_nil_imp m
+  obtain ⟨u', v', hp', hm', hv', -, hpm'⟩ := slotBitonicRunBGV_phase_and_noise_le hm ζ hprim b ℓ
+    B_ksk asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+    (fun _ => mem_schedule_lt) (fun _ => by omega) (hq ∘ i) (hrlk ∘ i) (he_rlk ∘ i) (hrotF ∘ i)
+    (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hmu hv
+  have hdec' : batchEquiv hm ζ hprim
+      (BGV.decrypt t s (slotBitonicSortBGV hm ζ hprim b ℓ rlk rotFwd rotBwd asc ct)) row =
+      u' row := funext fun col => by
+    rw [slotBitonicSortBGV, BGV.decrypt_of_phase s _ v' _ hp' hm' (fun j => by
+        have := hv' j
+        rw [length_schedule, ← slotBitonicSortBGVNoise] at this
+        omega),
+      RingEquiv.apply_symm_apply]
+  simpa only [hdec'] using hpm' row
 
 /-- Phase invariant and noise bound for full oblivious packed SIMD bitonic sort in BFV
 (`slotBitonicSortBFV`), with all key, modulus, and secret hypotheses guarded on `1 < m →`. -/
@@ -1062,8 +1190,8 @@ theorem slotBitonicSortBFV_phase_and_noise_le {m t q : ℕ} [Fact t.Prime] (hm :
       ∀ i, |v'.coeffs i| ≤ (slotBitonicSortBFVNoise m t q b ℓ B_ksk B_s B : ℤ) := by
   intro hh
   let i := @schedule_ne_nil_imp m
-  obtain ⟨u', v', hp', hv', hu'⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk B_s
-    asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+  obtain ⟨u', v', hp', hv', hu', -⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk
+    B_s asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
     (fun _ => mem_schedule_lt) (hq_pos ∘ i) (hq ∘ i) (hs ∘ i) (hrlk ∘ i) (he_rlk ∘ i) (hrotF ∘ i)
     (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hv
   have hu_eq : u' = fun row col =>
@@ -1110,8 +1238,8 @@ theorem bfv_batchEquiv_decrypt_slotBitonicSort {m t q : ℕ} [Fact t.Prime] (hm 
       sort ZMod.val (m - 1) asc (fun i => u row (finCongr hh i)) ((finCongr hh).symm col) := by
   intro hh
   let i := @schedule_ne_nil_imp m
-  obtain ⟨u', v', hp', hv', hu'⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk B_s
-    asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+  obtain ⟨u', v', hp', hv', hu', -⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk
+    B_s asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
     (fun _ => mem_schedule_lt) (fun _ => by omega) (hq ∘ i) (hs ∘ i) (hrlk ∘ i) (he_rlk ∘ i)
     (hrotF ∘ i) (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hv
   rw [slotBitonicSortBFV, BFV.decrypt_correct_int (castPoly s) _
@@ -1171,8 +1299,8 @@ theorem bfv_batchEquiv_decrypt_slotBitonicSort_sorted {m t q : ℕ} [Fact t.Prim
     have hsub : ∀ i j : Fin (2 ^ 1 / 2), i = j := fun i j => Fin.ext (by omega)
     cases asc <;> exact fun i j _ => hsub i j ▸ le_rfl
 
-/-- Permutation corollary for `slotBitonicSortBFV`: row `row` is a permutation of its input row,
-assuming half-range only on `row`. -/
+/-- Unconditional permutation corollary for `slotBitonicSortBFV`: row `row` is a permutation of
+its input row for all slot values `u` (no half-range assumption). -/
 theorem bfv_batchEquiv_decrypt_slotBitonicSort_perm {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ B_ksk B_s B : ℕ) (asc : Bool)
     (s : Negacyclic ℤ (2 ^ m)) (rlk : KeySwitchKey (2 ^ m) q ℓ)
@@ -1197,18 +1325,34 @@ theorem bfv_batchEquiv_decrypt_slotBitonicSort_perm {m t q : ℕ} [Fact t.Prime]
     (hph : BFV.PhaseRel t (castPoly s) ct (BFV.plainLift ((batchEquiv hm ζ hprim).symm u)) v)
     (hv : ∀ i, |v.coeffs i| ≤ (B : ℤ))
     (hdec : 2 * (t * slotBitonicSortBFVNoise m t q b ℓ B_ksk B_s B + (q % t) * (t - 1)) < q)
-    (row : Fin 2) (hrng : 1 < m → ∀ col, (u row col).val ≤ (t - 1) / 2) :
+    (row : Fin 2) :
     have hh : arity (m - 1) = 2 ^ m / 2 :=
       (arity_eq_two_pow _).trans (pow_one 2 ▸ Nat.pow_div hm two_pos).symm
     (List.ofFn fun i : Fin (arity (m - 1)) =>
       batchEquiv hm ζ hprim
         (BFV.decrypt t (castPoly s) (slotBitonicSortBFV hm ζ hprim b ℓ rlk rotFwd rotBwd asc ct))
         row (finCongr hh i)).Perm
-      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) :=
-  perm_of_decrypt_eq hm asc u row _ fun col =>
-    bfv_batchEquiv_decrypt_slotBitonicSort hm ζ hprim b ℓ B_ksk B_s B asc
-      s rlk e_rlk rotFwd rotBwd eFwd eBwd hq hs hrlk he_rlk hrotF hrotB heF heB
-      ct u v hph hv hdec row hrng col
+      (List.ofFn fun i : Fin (arity (m - 1)) => u row (finCongr hh i)) := by
+  intro hh
+  let i := @schedule_ne_nil_imp m
+  obtain ⟨u', v', hp', hv', -, hpm'⟩ := slotBitonicRunBFV_phase_and_noise_le hm ζ hprim b ℓ B_ksk
+    B_s asc s rlk e_rlk rotFwd rotBwd eFwd eBwd (schedule (m - 1)) B ct u v
+    (fun _ => mem_schedule_lt) (fun _ => by omega) (hq ∘ i) (hs ∘ i) (hrlk ∘ i) (he_rlk ∘ i)
+    (hrotF ∘ i) (hrotB ∘ i) (heF ∘ i) (heB ∘ i) hph hv
+  have hdec' : batchEquiv hm ζ hprim
+      (BFV.decrypt t (castPoly s) (slotBitonicSortBFV hm ζ hprim b ℓ rlk rotFwd rotBwd asc ct))
+      row = u' row := funext fun col => by
+    rw [slotBitonicSortBFV, BFV.decrypt_correct_int (castPoly s) _
+        (BFV.plainLift ((batchEquiv hm ζ hprim).symm u')) v' hp' fun j => by
+        have h1 := mul_le_mul_of_nonneg_left (hv' j) (Int.natCast_nonneg t)
+        rw [length_schedule, ← slotBitonicSortBFVNoise] at h1
+        have h2 := mul_le_mul_of_nonneg_left
+          (BFV.abs_plainLift_le ((batchEquiv hm ζ hprim).symm u') j) (Int.natCast_nonneg (q % t))
+        have hq' : 2 * ((t : ℤ) * (slotBitonicSortBFVNoise m t q b ℓ B_ksk B_s B : ℤ) +
+            ((q % t : ℕ) : ℤ) * ((t - 1 : ℕ) : ℤ)) < (q : ℤ) := by exact_mod_cast hdec
+        omega,
+      BFV.castPoly_plainLift, RingEquiv.apply_symm_apply]
+  simpa only [hdec'] using hpm' row
 
 /-! ### 4. Degenerate Boundary Witness -/
 
