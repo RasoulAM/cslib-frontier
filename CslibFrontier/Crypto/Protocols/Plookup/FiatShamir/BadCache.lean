@@ -444,7 +444,7 @@ public theorem isValidAlgQueryWord_spec (P : PairingGroupFamily) (desc : P.G₀.
     intro p hp
     have hbp := hall p hp
     simp only [isValidKZGAlgRepWord, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hbp
-    exact hbp
+    exact ⟨hbp.1.1.1.1 ▸ hbp.1.1.1.2, hbp.2⟩
   refine ⟨hrep, ?_⟩
   cases aq with
   | beta _ commF commH1 commH2 csF csH1 csH2 | gamma _ commF commH1 commH2 csF csH1 csH2 =>
@@ -463,36 +463,52 @@ public theorem isValidAlgQueryWord_spec (P : PairingGroupFamily) (desc : P.G₀.
         (hrep (commZ, csZ) (by simp [PlookupFSAlgQuery.commitPairs])).1,
         (hrep (commQ, csQ) (by simp [PlookupFSAlgQuery.commitPairs])).1⟩
 
-/-- Unpack `IsValidPlookupAlgCommits` into per-pair representations and validity of all four
-derived challenge algebraic queries. -/
+/-- Unpack `IsValidPlookupAlgCommits` into per-pair representations and, on valid
+length-`(tSrs + 1)` encoded SRS tables, canonicalized commitment validity and
+`isValidAlgQueryWord` for all four derived challenge algebraic queries of
+`alg.canonicalize (P.G₀.order desc)`. -/
 public theorem isValidPlookupAlgCommits_spec (P : PairingGroupFamily) (desc : P.G₀.Desc)
     (tSrs : ℕ) (powers : List (List Bool)) (pubBytes : List Bool) (alg : PlookupFSAlgProof)
     (hrep : IsValidPlookupAlgCommits P desc tSrs powers
       alg.toCommit₁ alg.toCommit₂ alg.toCommit₃) :
     (∀ p ∈ alg.commitPairs, IsValidKZGAlgebraicRep P desc tSrs powers p.1 p.2) ∧
-      let (q1, q2, q3, q4) := alg.toChallengeAlgQueries pubBytes
-      isValidAlgQueryWord P desc tSrs powers q1 = true ∧
-        isValidAlgQueryWord P desc tSrs powers q2 = true ∧
-        isValidAlgQueryWord P desc tSrs powers q3 = true ∧
-        isValidAlgQueryWord P desc tSrs powers q4 = true := by
+      (powers.length = tSrs + 1 →
+        (∀ e ∈ powers, e ∈ Set.range (P.G₀.encode desc)) →
+        let alg' := alg.canonicalize (P.G₀.order desc)
+        IsValidPlookupAlgCommits P desc tSrs powers
+            alg'.toCommit₁ alg'.toCommit₂ alg'.toCommit₃ ∧
+          let (q1, q2, q3, q4) := alg'.toChallengeAlgQueries pubBytes
+          isValidAlgQueryWord P desc tSrs powers q1 = true ∧
+            isValidAlgQueryWord P desc tSrs powers q2 = true ∧
+            isValidAlgQueryWord P desc tSrs powers q3 = true ∧
+            isValidAlgQueryWord P desc tSrs powers q4 = true) := by
   rcases hrep with ⟨hF, hH1, hH2, hZ, hQ⟩
   have hrep1 : ∀ p ∈ alg.commitPairs, IsValidKZGAlgebraicRep P desc tSrs powers p.1 p.2 := by
     intro p hp
     simp only [PlookupFSAlgProof.commitPairs, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl <;> assumption
-  have hpair : ∀ {comm : List Bool} {cs : List ℕ},
+  refine ⟨hrep1, fun hlen hp => ?_⟩
+  have hqPos : 0 < P.G₀.order desc := (P.G₀.prime_order desc).pos
+  have hcan : ∀ {comm : List Bool} {cs : List ℕ},
       IsValidKZGAlgebraicRep P desc tSrs powers comm cs →
-      isValidKZGAlgRepWord P desc tSrs powers comm cs = true := fun h => by
+      IsValidKZGAlgebraicRep P desc tSrs powers comm (canonNatCoeffs (P.G₀.order desc) cs) ∧
+        isValidKZGAlgRepWord P desc tSrs powers comm (canonNatCoeffs (P.G₀.order desc) cs) =
+          true := by
+    intro comm cs h
+    have hclen := (length_canonNatCoeffs_le (P.G₀.order desc) cs).trans h.1
+    have hmsm := h.2.trans (groupMsmWord_canonNatCoeffs P.G₀ desc cs powers hp).symm
+    refine ⟨⟨hclen, hmsm⟩, ?_⟩
     simp only [isValidKZGAlgRepWord, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-    exact h
-  dsimp only [PlookupFSAlgProof.toChallengeAlgQueries]
-  refine ⟨hrep1, ?_, ?_, ?_, ?_⟩ <;>
-    simp only [isValidAlgQueryWord, PlookupFSAlgQuery.commitPairs, List.all_cons, List.all_nil,
-      Bool.and_true, Bool.and_eq_true]
-  · exact ⟨hpair hF, hpair hH1, hpair hH2⟩
-  · exact ⟨hpair hF, hpair hH1, hpair hH2⟩
-  · exact ⟨hpair hF, hpair hH1, hpair hH2, hpair hZ⟩
-  · exact ⟨hpair hF, hpair hH1, hpair hH2, hpair hZ, hpair hQ⟩
+    exact ⟨⟨⟨⟨hlen, hlen.symm ▸ hclen⟩, all_lt_canonNatCoeffs hqPos cs⟩,
+      getLast?_canonNatCoeffs_bne_zero _ cs⟩, hmsm⟩
+  refine ⟨⟨(hcan hF).1, (hcan hH1).1, (hcan hH2).1, (hcan hZ).1, (hcan hQ).1⟩, ?_⟩
+  dsimp only [PlookupFSAlgProof.toChallengeAlgQueries, PlookupFSAlgProof.canonicalize]
+  simp only [isValidAlgQueryWord, PlookupFSAlgQuery.commitPairs, List.all_cons, List.all_nil,
+    Bool.and_true, Bool.and_eq_true]
+  exact ⟨⟨(hcan hF).2, (hcan hH1).2, (hcan hH2).2⟩,
+    ⟨(hcan hF).2, (hcan hH1).2, (hcan hH2).2⟩,
+    ⟨(hcan hF).2, (hcan hH1).2, (hcan hH2).2, (hcan hZ).2⟩,
+    ⟨(hcan hF).2, (hcan hH1).2, (hcan hH2).2, (hcan hZ).2, (hcan hQ).2⟩⟩
 
 /-- Two algebraic queries share the same algebraic polynomials `(f, h₁, h₂)` over `ZMod q`. -/
 @[expose] public def sameFH1H2 (q : ℕ) (a b : PlookupFSAlgQuery) : Prop :=
