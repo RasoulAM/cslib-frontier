@@ -15,10 +15,14 @@ import CslibFrontier.Crypto.Protocols.UC.Composition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.Certificates
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Functionality.CoinTossing
 import CslibFrontier.Crypto.Protocols.UC.Functionality.CoinTossingConcrete
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Commitment
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -1316,3 +1320,538 @@ example (Z : Environment 2 CoinTossInput CoinTossOutput
 end CslibFrontierTests.Crypto.UCCoinTossingComposedConcrete
 
 end ConcreteComposedCoinTossing
+
+section CoinTossingExecCutTests
+
+namespace CslibFrontierTests.Crypto.UCCoinTossingExecCut
+
+open Cslib Cslib.Crypto.Protocols.UC Cslib.Probability Turing.MultiTapeTM Cslib.ForMathlib
+
+private noncomputable def ctScalingDraw : ℕ → ProbComp (List Bool) :=
+  BitString.sampleList
+
+private theorem ctScalingDraw_isPPT : IsPPTOn encUnary encBits ctScalingDraw :=
+  isPPTOn_sampleList
+
+private abbrev CtRealAdvQ := RoutedNetQ 2 CoinTossInput CoinTossFullNetQ
+private abbrev CtRealAdvR := RoutedNetR CoinTossOutput CoinTossFullNetR
+
+private def ctProbeStep (_ : Unit) :
+    ProbOracleComp (execSpec 2 CoinTossInput CoinTossOutput CtRealAdvQ CtRealAdvR) Unit := do
+  let _ ← queryAdv (In := CoinTossInput) (Out := CoinTossOutput) (.inr (.inl .readBit))
+  pure ()
+
+private def ctScalingEnv :
+    Environment 2 CoinTossInput CoinTossOutput CtRealAdvQ CtRealAdvR :=
+  fun _ z => do
+    let _ ← queryParty (Out := CoinTossOutput) (AdvQ := CtRealAdvQ) (AdvR := CtRealAdvR) 0 .toss
+    let _ ← queryParty (Out := CoinTossOutput) (AdvQ := CtRealAdvQ) (AdvR := CtRealAdvR) 1 .toss
+    let _ ← OracleComp.iterate z.length ctProbeStep ()
+    let out ← queryParty (Out := CoinTossOutput) (AdvQ := CtRealAdvQ) (AdvR := CtRealAdvR) 0 .query
+    return decide (out = some (.coin true)) != z.headD false
+
+private theorem lowerWith_iterate_ctProbe (limit n : ℕ) :
+    ProbOracleComp.lowerWith (WordInterface.exec coinTossPartyPort coinTossRealNetPort) limit
+      (OracleComp.iterate n ctProbeStep ()) =
+      OracleComp.iterate n (fun _ => (fun _ => ()) <$> (List.take limit <$> ProbOracleComp.query
+        (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+        ((Sum.inr () : Unit ⊕ Unit),
+          (WordInterface.exec coinTossPartyPort coinTossRealNetPort).request
+            (.inr (.inr (.inl .readBit)))))) () := by
+  induction n with
+  | zero =>
+    rw [OracleComp.iterate_zero, ProbOracleComp.lowerWith_pure]
+    rfl
+  | succ n ih =>
+    rw [OracleComp.iterate_succ, OracleComp.iterate_succ, ProbOracleComp.lowerWith_bind, ih]
+    congr 1
+
+private theorem ctProbeStep_isPPT :
+    IsOraclePPTOn (Operation := Unit ⊕ Unit) (encProd encEnvParam encUnit) encUnit
+      (fun pair => (fun _ => ()) <$> (List.take pair.1.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+        ((Sum.inr () : Unit ⊕ Unit),
+          (WordInterface.exec coinTossPartyPort coinTossRealNetPort).request
+            (.inr (.inr (.inl .readBit)))))) := by
+  let rq := (WordInterface.exec coinTossPartyPort coinTossRealNetPort).request
+    (.inr (.inr (.inl .readBit)))
+  have hq : IsOraclePPTOn (Operation := Unit ⊕ Unit) (encProd encEnvParam encUnit) encBits
+      (fun pair : EnvParam × Unit => List.take pair.1.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+        ((Sum.inr () : Unit ⊕ Unit), rq)) :=
+    IsOraclePPTOn.query_take_with (opEncoding := encFinite (Unit ⊕ Unit))
+      (ComputableInPolyTime.const (encOut := encFinite (Unit ⊕ Unit)) (Sum.inr () : Unit ⊕ Unit))
+      (ComputableInPolyTime.const rq) (by realize_ppt)
+  exact hq.map (ComputableInPolyTime.const ())
+
+private theorem ctScalingEnv_isPPT :
+    ctScalingEnv.IsPPT coinTossPartyPort coinTossRealNetPort := by
+  let iE := WordInterface.exec coinTossPartyPort coinTossRealNetPort
+  have hQ0 : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      iE.reply (.inl (0, .toss)) <$> iE.lowerQuery e.replyBound (.inl (0, .toss)) :=
+    iE.isOraclePPTOn_lowerWith_query (ComputableInPolyTime.const _)
+      (ComputableInPolyTime.const _) (by realize_ppt)
+  have hQ1 : IsOraclePPTOn (encProd encEnvParam encBits) encBits fun p : EnvParam × List Bool =>
+      iE.reply (.inl (1, .toss)) <$> iE.lowerQuery p.1.replyBound (.inl (1, .toss)) :=
+    iE.isOraclePPTOn_lowerWith_query (ComputableInPolyTime.const _)
+      (ComputableInPolyTime.const _) (by realize_ppt)
+  have hLoop := ((IsOraclePPTOn.iterateWith_spec (initial := fun _ : EnvParam => ())
+    (count := fun e : EnvParam => e.aux.length)
+    (step := fun e _ => (fun _ => ()) <$> (List.take e.replyBound <$>
+      ProbOracleComp.query (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+        ((Sum.inr () : Unit ⊕ Unit), iE.request (.inr (.inr (.inl .readBit))))))
+    (by realize_ppt) (ComputableInPolyTime.const ()) ctProbeStep_isPPT
+    (fun _ _ _ => True) (fun _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
+    (size := fun _ => (encUnit ()).length) (PolyBounded.const _)
+    (fun _ _ _ _ _ => le_rfl)).1.preprocess
+      ((ComputableInPolyTime.fst encEnvParam encBits).comp
+        (ComputableInPolyTime.fst (encProd encEnvParam encBits) encBits)))
+  have _ : Finite CoinTossOutput := finite_coinTossOutput
+  have hQ0q : IsOraclePPTOn (encProd (encProd (encProd encEnvParam encBits) encBits) encUnit)
+      (encFinite (Option CoinTossOutput))
+      fun p : ((EnvParam × List Bool) × List Bool) × Unit =>
+        iE.lowerQuery p.1.1.1.replyBound (.inl (0, .query)) := by
+    refine ((iE.isOraclePPTOn_lowerWith_query
+      (input := encProd (encProd (encProd encEnvParam encBits) encBits) encUnit)
+      (query := fun _ => .inl (0, .query)) (limit := fun p => p.1.1.1.replyBound)
+      (ComputableInPolyTime.const _) (ComputableInPolyTime.const _) (by realize_ppt)).map
+      ((ComputableInPolyTime.of_finite (id : Option CoinTossOutput → Option CoinTossOutput)
+        (encIn := coinTossPartyPort.reply) (encOut := encFinite (Option CoinTossOutput))).comp
+        coinTossPartyPort.replyDecoder.computableInPolyTime)).congr fun _ _ _ _ => ?_
+    dsimp only [Function.comp_def, id_eq]
+    rw [Functor.map_map,
+      show (fun a => coinTossPartyPort.replyDecoder.decode ((iE.reply (.inl (0, .query))) a)) =
+        id from funext fun x => coinTossPartyPort.replyDecoder.decode_enc x, id_map]
+    dsimp only [ProbOracleComp.lowerWith]
+    rw [ProbOracleComp.simulate_query]
+  have hprog : IsOraclePPTOn encEnvParam encBool (fun e : EnvParam => do
+      let _ ← iE.reply (.inl (0, .toss)) <$> iE.lowerQuery e.replyBound (.inl (0, .toss))
+      let _ ← iE.reply (.inl (1, .toss)) <$> iE.lowerQuery e.replyBound (.inl (1, .toss))
+      let _ ← OracleComp.iterate e.aux.length
+        (fun _ => (fun _ => ()) <$> (List.take e.replyBound <$>
+          ProbOracleComp.query (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+            ((Sum.inr () : Unit ⊕ Unit), iE.request (.inr (.inr (.inl .readBit)))))) ()
+      let out ← iE.lowerQuery e.replyBound (.inl (0, .query))
+      pure (decide (out = some (.coin true)) != e.aux.headD false)) :=
+    hQ0.bind_with (hQ1.bind_with (hLoop.bind_with
+      (hQ0q.map_with (f := fun p out => decide (out = some (.coin true)) != p.1.1.1.aux.headD false)
+        (by realize_ppt))))
+  refine hprog.congr fun e _ _ _ => ?_
+  simp only [ctScalingEnv, queryParty, ProbOracleComp.lowerWith_bind,
+    ProbOracleComp.lowerWith_pure, lowerWith_iterate_ctProbe, iE]
+  rfl
+
+private theorem ge_of_isQueryBounded_iterate_ctProbe_bind (n M : ℕ)
+    (k : Unit → ProbOracleComp (execSpec 2 CoinTossInput CoinTossOutput CtRealAdvQ CtRealAdvR) Bool)
+    (h : OracleComp.IsQueryBounded (OracleComp.iterate n ctProbeStep () >>= k) M) : n ≤ M := by
+  induction n generalizing M with
+  | zero => exact Nat.zero_le M
+  | succ n ih =>
+    rw [OracleComp.iterate_succ_bind] at h
+    simp only [ctProbeStep, queryAdv, bind_assoc, pure_bind] at h
+    obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+    change 1 ≤ M at hle
+    have hrest := ih (M - 1) (by
+      simpa only [PFunctor.FreeM.bind_eq_bind, pure_bind] using hcont default)
+    omega
+
+/-- Non-vacuity: `ctScalingEnv` requires queries growing at least linearly with `z.length`, so no
+constant query bound covers `ctScalingEnv κ z`. -/
+theorem ctScalingEnv_not_constQueryBounded :
+    ¬ ∃ K : ℕ, ∀ κ z, OracleComp.IsQueryBounded (ctScalingEnv κ z) K := by
+  rintro ⟨K, hK⟩
+  have hz := hK 0 (List.replicate (K + 1) false)
+  dsimp only [ctScalingEnv, queryParty] at hz
+  obtain ⟨_, hc1⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hz
+  obtain ⟨_, hc2⟩ := OracleComp.IsCostBounded.liftBind_iff.mp (hc1 none)
+  have hc2' : OracleComp.IsQueryBounded
+      (OracleComp.iterate (List.replicate (K + 1) false).length ctProbeStep () >>= fun _ =>
+        ProbOracleComp.query (.inl (0, .query)) >>= fun out =>
+          pure (decide (out = some (.coin true)) !=
+            (List.replicate (K + 1) false).headD false)) (K - 1 - 1) := by
+    simpa only [PFunctor.FreeM.bind_eq_bind, pure_bind] using hc2 none
+  rw [List.length_replicate] at hc2'
+  have hge := ge_of_isQueryBounded_iterate_ctProbe_bind (K + 1) (K - 1 - 1) _ hc2'
+  omega
+
+/-- Exercise profile eligibility, dummy test admission, unconditional `ProtocolCap`, `fcoin_isPPT`,
+and global reply bounds on `ctScalingEnv` for every `C : Finset (Fin 2)`. -/
+theorem coinTossing_execCut_scaling_caps (C : Finset (Fin 2)) :
+    (coinTossExecCutSource coinTossRealNetPort).Eligible coinTossRealNetPort
+      (dummyAdversary 2 _ _) ∧
+    (coinTossExecCutSource coinTossRealNetPort).Tests coinTossPartyPort coinTossRealNetPort
+      (dummyAdversary 2 _ _) C ctScalingEnv ∧
+    Computational.ProtocolCap coinTossPartyPort coinTossProtocolNetPort coinTossProtocol
+      (dummyAdversary 2 _ _) C ctScalingEnv ∧
+    Computational.ProtocolCap coinTossPartyPort coinTossBackPort fcoin.toProtocol
+      coinTossSim C ctScalingEnv ∧
+    fcoin.IsPPT coinTossPartyPort coinTossBackPort ∧
+    Machine.IsReplyBounded coinTossProtocol WordInterface.empty
+      (WordInterface.protocol coinTossPartyPort coinTossProtocolNetPort) ∧
+    Machine.IsReplyBounded fcoin.toProtocol WordInterface.empty
+      (WordInterface.protocol coinTossPartyPort coinTossBackPort) :=
+  ⟨coinTossExecCutSource_eligible_dummy,
+    coinTossExecCutSource_tests_dummy C ctScalingEnv_isPPT,
+    protocolCap_coinTossProtocol _ C _,
+    protocolCap_fcoin _ C _,
+    fcoin_isPPT,
+    coinTossProtocol_isReplyBounded,
+    fcoin_isReplyBounded⟩
+
+/-- Exercise finite-control `ExecCap` theorems across arbitrary finite-reply control ports
+`[Finite RF] (ctlFin : WordPort QF RF)` and static corruption sets `C : Finset (Fin 2)`. -/
+theorem coinTossing_execCut_finiteControl_caps {QF RF : Type} [Finite RF]
+    (ctlFin : WordPort QF RF) (C : Finset (Fin 2))
+    (AFin : ExecAdversary 2 CoinTossInput CoinTossOutput CoinTossFullNetQ CoinTossFullNetR QF RF)
+    (SFin : ExecAdversary 2 CoinTossInput CoinTossOutput
+      CoinTossBackdoor (Option CoinTossStatus) QF RF)
+    (ZFin : Environment 2 CoinTossInput CoinTossOutput QF RF) :
+    Computational.ExecCap coinTossPartyPort coinTossProtocolNetPort ctlFin
+      coinTossProtocol AFin C ZFin ∧
+    Computational.ExecCap coinTossPartyPort coinTossBackPort ctlFin
+      fcoin.toProtocol SFin C ZFin :=
+  ⟨execCap_coinTossProtocol_of_finiteControl ctlFin AFin C ZFin,
+    execCap_fcoin_of_finiteControl ctlFin SFin C ZFin⟩
+
+/-- Exercise general `ExecCut` dummy/adversary witnesses, concrete witnesses, and closed
+strict-PPT execution output laws across arbitrary `(ctl, A, C, Z)`. -/
+theorem coinTossing_execCut_witness_variants {Q R : Type} (ctl : WordPort Q R)
+    (C : Finset (Fin 2))
+    (A : ExecAdversary 2 CoinTossInput CoinTossOutput CoinTossFullNetQ CoinTossFullNetR Q R)
+    (Z : Environment 2 CoinTossInput CoinTossOutput Q R)
+    (hA : (coinTossExecCutSource ctl).Eligible ctl A)
+    (hZ : (coinTossExecCutSource ctl).Tests coinTossPartyPort ctl A C Z) :
+    Computational.Witness coinTossPartyPort coinTossRealNetPort
+      (coinTossExecCutSource coinTossRealNetPort) (coinTossExecCutTarget coinTossRealNetPort)
+      coinTossProtocol fcoin.toProtocol (dummyAdversary 2 _ _) coinTossSim ∧
+    Computational.Witness coinTossPartyPort ctl
+      (coinTossExecCutSource ctl) (coinTossExecCutTarget ctl)
+      coinTossProtocol fcoin.toProtocol A (compSim coinTossSim A) ∧
+    Computational.ConcreteWitness (coinTossExecCutRuntimeSource ctl)
+      (coinTossExecCutRuntimeTarget ctl) coinTossProtocol fcoin.toProtocol
+      A (compSim coinTossSim A) (fun _ b => b) (fun _ _ => 0) ∧
+    IsPPT encBool (fun κ z => exec fcoin.toProtocol (compSim coinTossSim A) C Z κ z) ∧
+    IsPPT encBool (fun κ z => exec coinTossProtocol A C Z κ z) :=
+  ⟨coinToss_execCut_dummy_witness,
+    coinToss_execCut_witness ctl hA,
+    coinToss_execCut_concreteWitness ctl hA,
+    isPPT_ideal_exec_coinToss_execCut ctl hA C hZ,
+    isPPT_real_exec_coinToss_execCut ctl hA C hZ⟩
+
+/-- Exercise `ExecCut` emulation, `BoundedEmulation`, concrete `RuntimeBudget` emulation,
+and closed strict-PPT execution laws on `(ctScalingDraw, ctScalingEnv)` for every static
+corruption set `C : Finset (Fin 2)`. -/
+theorem coinTossing_execCut_scaling_emulation (C : Finset (Fin 2)) :
+    IsPPT encBool (fun κ z =>
+      exec fcoin.toProtocol (compSim coinTossSim (dummyAdversary 2 _ _)) C ctScalingEnv κ z) ∧
+    IsPPT encBool (fun κ z =>
+      exec coinTossProtocol (dummyAdversary 2 _ _) C ctScalingEnv κ z) ∧
+    Computational.EmulatesOn coinTossPartyPort coinTossRealNetPort
+      (coinTossExecCutSource coinTossRealNetPort) (coinTossExecCutTarget coinTossRealNetPort)
+      coinTossProtocol fcoin.toProtocol ∧
+    Computational.ConcreteEmulates (coinTossExecCutRuntimeSource coinTossRealNetPort)
+      (coinTossExecCutRuntimeTarget coinTossRealNetPort) coinTossProtocol fcoin.toProtocol
+      (fun _ b => b) (fun _ _ => 0) ∧
+    (∃ S, Computational.Witness coinTossPartyPort coinTossRealNetPort
+        (Computational.Profile.execCut coinTossPartyPort coinTossProtocolNetPort
+          coinTossRealNetPort coinTossProtocol)
+        (coinTossExecCutTarget coinTossRealNetPort) coinTossProtocol fcoin.toProtocol
+        (dummyAdversary 2 _ _) S ∧
+      IsPPT encBool (fun κ z =>
+        exec coinTossProtocol (dummyAdversary 2 _ _) C ctScalingEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec fcoin.toProtocol S C ctScalingEnv κ z)) ∧
+    (∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+      ∀ κ, (coinTossExecCutRuntimeSource coinTossRealNetPort).tester
+        κ (budget κ) (dummyAdversary 2 _ _) C ctScalingEnv ctScalingDraw ∧
+      (coinTossExecCutRuntimeTarget coinTossRealNetPort).tester
+        κ (budget κ) coinTossSim C ctScalingEnv ctScalingDraw ∧
+      (coinTossExecCutRuntimeTarget coinTossRealNetPort).tester
+        κ (budget κ) (compSim coinTossSim (dummyAdversary 2 _ _)) C
+        ctScalingEnv ctScalingDraw) := by
+  have hElig := coinTossExecCutSource_eligible_dummy
+  have hTests := coinTossExecCutSource_tests_dummy C ctScalingEnv_isPPT
+  obtain ⟨S, hW, hPPT⟩ := (coinToss_boundedEmulation coinTossRealNetPort).exists_efficient_exec
+    (dummyAdversary 2 _ _) hElig.1
+  obtain ⟨budget, hpoly, _, hWithin⟩ := Computational.exists_polyRuntimeSchedule ctScalingEnv_isPPT
+    ctScalingDraw_isPPT (fun _ => 0) (by fun_prop)
+  exact ⟨isPPT_ideal_exec_coinToss_execCut coinTossRealNetPort hElig C hTests,
+    isPPT_real_exec_coinToss_execCut coinTossRealNetPort hElig C hTests,
+    coinToss_execCut_emulatesOn coinTossRealNetPort,
+    coinToss_execCut_concreteEmulates coinTossRealNetPort,
+    ⟨S, hW, hPPT C ctScalingEnv
+      ⟨ctScalingEnv_isPPT, hTests.2.2, protocolCap_coinTossProtocol _ C _⟩⟩,
+    budget, hpoly, fun κ => ⟨⟨⟨trivial, hTests.2.2⟩, Nat.zero_le _, hWithin κ⟩,
+      ⟨(coinToss_execCut_dummy_witness.carry C ctScalingEnv hTests).2,
+        Nat.zero_le _, hWithin κ⟩,
+      ⟨((coinToss_execCut_witness coinTossRealNetPort hElig).carry C ctScalingEnv hTests).2,
+        Nat.zero_le _, hWithin κ⟩⟩⟩
+
+/-! ### `#10521` echo-doubling separation: uncapped `coinTossTarget` accepts, `execCut` rejects -/
+
+private def ctBitsPort : WordPort (List Bool) (List Bool) :=
+  WordPort.ofDecoder Decoder.bits Decoder.bits
+
+private def ctDoublingAdv :
+    ExecAdversary 2 CoinTossInput CoinTossOutput CoinTossFullNetQ CoinTossFullNetR
+      (List Bool) (List Bool) :=
+  fun _ _ =>
+    { State := Unit
+      init := pure ()
+      handle := fun w () => pure (w ++ w, ()) }
+
+private theorem ctDoublingAdv_isPPT :
+    ctDoublingAdv.IsPPT coinTossRealNetPort ctBitsPort := by
+  let iE := WordInterface.net ctBitsPort
+  have hHandle : IsOraclePPTOn (Operation := (WordInterface.net coinTossRealNetPort).Channel)
+      (encHandlerCall (encPPTParam 2) (encFinite iE.Channel) encBits) (encProd encBits encBits)
+      (fun x => wordHandle (fun κ C => ctDoublingAdv κ C)
+        (WordInterface.net coinTossRealNetPort) iE (fun _ _ => punitWordCodec)
+        x.1 x.2.1 x.2.2) := by
+    have hdet : ComputableInPolyTime
+        (fun x : PPTParam 2 × (iE.Channel × List Bool) × List Bool =>
+          let w := ctBitsPort.queryDecoder.decode x.2.1.2
+          (w ++ w, ([] : List Bool)))
+        (encHandlerCall (encPPTParam 2) (encFinite iE.Channel) encBits)
+        (encProd encBits encBits) := by
+      have _ := ctBitsPort.queryDecoder.computableInPolyTime
+      realize_ppt
+    refine hdet.isPPTOn.isOraclePPTOn.congr fun x _ _ _ => ?_
+    dsimp only [wordHandle, ctDoublingAdv, StateT.run]
+    rw [ProbOracleComp.runWith_sample, ProbComp.eval_pure, PMF.pure_map,
+      ProbOracleComp.lowerWith_pure, map_pure, ProbOracleComp.runWith_pure]
+    dsimp only
+    have hrep : iE.reply (iE.decodeQuery x.2.1.1 x.2.1.2)
+        (iE.decodeQuery x.2.1.1 x.2.1.2 ++ iE.decodeQuery x.2.1.1 x.2.1.2) =
+        iE.decodeQuery x.2.1.1 x.2.1.2 ++ iE.decodeQuery x.2.1.1 x.2.1.2 :=
+      encBits_apply _
+    have hdec : iE.decodeQuery x.2.1.1 x.2.1.2 = ctBitsPort.queryDecoder.decode x.2.1.2 := rfl
+    have hcod : punitWordCodec.enc () = ([] : List Bool) := rfl
+    rw [hrep, hdec, hcod]
+  refine ⟨{
+    codec := fun _ _ => punitWordCodec
+    init := by
+      have hconst : IsPPTOn (encPPTParam 2) encBits fun _ : PPTParam 2 => pure ([] : List Bool) :=
+        by realize_ppt
+      refine hconst.congr fun _ => ?_
+      dsimp only [ctDoublingAdv, punitWordCodec]
+      rw [map_pure]
+      rfl
+    handle := hHandle
+    normalize := by realize_ppt [punitWordCodec]
+    growth := fun _ => 0
+    growth_poly := PolyBounded.const 0
+    preserve := fun _ _ _ result hmem => by
+      dsimp only [wordHandle, ctDoublingAdv, StateT.run] at hmem
+      rw [ProbOracleComp.lowerWith_pure, map_pure] at hmem
+      have hEq : result = (_, punitWordCodec.enc ()) := Set.mem_singleton_iff.mp hmem
+      rw [hEq]
+      exact Nat.zero_le _ }⟩
+
+private def ctFeedbackStep (w : List Bool) :
+    ProbOracleComp (execSpec 2 CoinTossInput CoinTossOutput (List Bool) (List Bool)) (List Bool) :=
+  queryAdv (In := CoinTossInput) (Out := CoinTossOutput) w
+
+private def ctFeedbackEnv :
+    Environment 2 CoinTossInput CoinTossOutput (List Bool) (List Bool) :=
+  fun κ _ => (fun _ => true) <$> OracleComp.iterate (κ + 1) ctFeedbackStep [true]
+
+private theorem ctFeedbackEnv_isPPT :
+    ctFeedbackEnv.IsPPT coinTossPartyPort ctBitsPort := by
+  let iE := WordInterface.exec coinTossPartyPort ctBitsPort
+  have hreq : ComputableInPolyTime
+      (fun pair : EnvParam × List Bool => iE.request (.inr pair.2))
+      (encProd encEnvParam encBits) encBits := by
+    rw [show (fun pair : EnvParam × List Bool => iE.request (.inr pair.2)) = Prod.snd from
+      funext fun pair => encBits_apply pair.2]
+    realize_ppt
+  have hStep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun pair : EnvParam × List Bool =>
+        List.take pair.1.replyBound <$> ProbOracleComp.query
+          (spec := fun _ : iE.Channel × List Bool => List Bool)
+          (iE.channel (.inr pair.2), iE.request (.inr pair.2))) :=
+    IsOraclePPTOn.query_take_with (opEncoding := encFinite iE.Channel)
+      (ComputableInPolyTime.const (iE.channel (.inr []))) hreq (by realize_ppt)
+  have hSize : PolyBounded (fun e : EnvParam => (encEnvParam e).length)
+      (fun e => 1 + e.replyBound) :=
+    ((PolyBounded.const 1).add PolyBounded.self).mono fun e => by
+      have : e.replyBound ≤ (encEnvParam e).length := by enc_len [encEnvParam_apply]
+      omega
+  have hIter : IsOraclePPTOn (Operation := iE.Channel) encEnvParam encBits
+      (fun e : EnvParam => OracleComp.iterate (e.secParam + 1)
+        (fun w : List Bool => List.take e.replyBound <$> ProbOracleComp.query
+          (spec := fun _ : iE.Channel × List Bool => List Bool)
+          (iE.channel (.inr w), iE.request (.inr w))) [true]) := by
+    refine (IsOraclePPTOn.iterateWith_spec (initial := fun _ : EnvParam => [true])
+      (count := fun e : EnvParam => e.secParam + 1) (by realize_ppt)
+      (ComputableInPolyTime.const [true]) hStep
+      (fun e _ w => w.length ≤ 1 + e.replyBound)
+      (fun _ => by simp) (fun e _ _ _ w hw hmem => ?_)
+      (size := fun e => 1 + e.replyBound) hSize
+      (fun e _ w _ h => by simpa [encBits_apply] using h)).1
+    rw [OracleComp.mem_supportWith_map_iff] at hmem
+    obtain ⟨w', -, rfl⟩ := hmem
+    exact (List.length_take_le _ _).trans (Nat.le_add_left _ _)
+  have hDrop : IsOraclePPTOn (Operation := iE.Channel) encEnvParam encBool fun e : EnvParam =>
+      (fun _ => true) <$> OracleComp.iterate (e.secParam + 1)
+        (fun w : List Bool => List.take e.replyBound <$> ProbOracleComp.query
+          (spec := fun _ : iE.Channel × List Bool => List Bool)
+          (iE.channel (.inr w), iE.request (.inr w))) [true] :=
+    hIter.map (ComputableInPolyTime.const true)
+  refine hDrop.congr fun e _ _ _ => ?_
+  have hlo : ∀ k w,
+      ProbOracleComp.lowerWith iE e.replyBound (OracleComp.iterate k ctFeedbackStep w) =
+      OracleComp.iterate k (fun u => List.take e.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool)
+        (iE.channel (.inr u), iE.request (.inr u))) w := by
+    intro k
+    induction k with
+    | zero =>
+      intro w
+      rw [OracleComp.iterate_zero, OracleComp.iterate_zero, ProbOracleComp.lowerWith_pure]
+    | succ k ih =>
+      intro w
+      rw [OracleComp.iterate_succ, OracleComp.iterate_succ, ProbOracleComp.lowerWith_bind, ih]
+      congr 1
+  simp [ctFeedbackEnv, ProbOracleComp.lowerWith_map, hlo, iE]
+
+private theorem ct_two_pow_mul_le_of_repliesFitOn
+    {ιI : Type} {I : ιI → Type} {iI : WordInterface I}
+    {m : Machine I (execSpec 2 CoinTossInput CoinTossOutput (List Bool) (List Bool))}
+    {L : ℕ} {State : Type}
+    (oracle : iI.Channel × List Bool → StateT State PMF (List Bool))
+    (hm : ∀ (w : List Bool) (s0 : m.State) (s : State),
+      ProbOracleComp.runWith oracle (ProbOracleComp.lowerWith iI 0
+        ((m.handle (.inr w)).run s0)) s = PMF.pure ((w ++ w, s0), s))
+    (k : ℕ) (w : List Bool) (s0 : m.State) (s : State)
+    (hfit : RepliesFitOn m iI (WordInterface.exec coinTossPartyPort ctBitsPort) 0 L oracle
+      (OracleComp.iterate (k + 1) ctFeedbackStep w) s0 s) :
+    w.length * 2 ^ (k + 1) ≤ L := by
+  induction k generalizing w s0 s with
+  | zero =>
+    rw [OracleComp.iterate_succ_bind] at hfit
+    simp only [ctFeedbackStep, queryAdv] at hfit
+    cases hfit with
+    | query fits _ =>
+      have hmem : ((w ++ w, s0), s) ∈ (ProbOracleComp.runWith oracle
+          (ProbOracleComp.lowerWith iI 0 ((m.handle (.inr w)).run s0)) s).support := by
+        rw [hm w s0 s]
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hlen := fits ((w ++ w, s0), s) hmem
+      simp only [WordInterface.exec, WordInterface.sum, WordInterface.net,
+        ctBitsPort, WordPort.ofDecoder, Decoder.bits, encBits_apply, List.length_append] at hlen
+      omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind] at hfit
+    dsimp only [ctFeedbackStep, queryAdv] at hfit
+    cases hfit with
+    | query _ next =>
+      have hmem : ((w ++ w, s0), s) ∈ (ProbOracleComp.runWith oracle
+          (ProbOracleComp.lowerWith iI 0 ((m.handle (.inr w)).run s0)) s).support := by
+        rw [hm w s0 s]
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hsub := ih (w ++ w) s0 s (by
+        simpa only [PFunctor.FreeM.bind_eq_bind, pure_bind] using next ((w ++ w, s0), s) hmem)
+      rw [List.length_append] at hsub
+      calc w.length * 2 ^ (k + 2) = (w.length + w.length) * 2 ^ (k + 1) := by ring
+        _ ≤ L := hsub
+
+private theorem repliesFitOn_of_map {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
+    {iI : WordInterface I} {iE : WordInterface E} {m : Machine I E}
+    {limit L : ℕ} {State : Type} {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)}
+    {α β : Type} (f : α → β) {p : ProbOracleComp E α} {s0 : m.State} {s : State}
+    (h : RepliesFitOn m iI iE limit L oracle (f <$> p) s0 s) :
+    RepliesFitOn m iI iE limit L oracle p s0 s := by
+  induction p using OracleComp.induction generalizing s0 s with
+  | pure a => exact .pure _ _ _
+  | query_bind q cont ih =>
+    rcases q with k | q
+    · cases h with
+      | coin next => exact .coin fun a => ih a (next a)
+    · cases h with
+      | query fits next => exact .query fits fun x hx => ih x.1.1 (next x hx)
+
+private theorem ct_not_adversaryCap_doubling {NQ NR : Type}
+    {net : WordPort (RoutedNetQ 2 CoinTossInput NQ) (RoutedNetR CoinTossOutput NR)}
+    (A : ExecAdversary 2 CoinTossInput CoinTossOutput NQ NR (List Bool) (List Bool))
+    (C : Finset (Fin 2))
+    (hm : ∀ (κ : ℕ) (w : List Bool) (s0 : (liftAdversary (A κ C)).State) (s : Unit),
+      ProbOracleComp.runWith (fun _ => StateT.lift (PMF.pure []))
+        (ProbOracleComp.lowerWith (WordInterface.exec coinTossPartyPort net) 0
+          (((liftAdversary (A κ C)).handle (.inr w)).run s0)) s = PMF.pure ((w ++ w, s0), s)) :
+    ¬ Computational.AdversaryCap coinTossPartyPort net ctBitsPort A C ctFeedbackEnv := by
+  rintro ⟨cap, hcap, hfit⟩
+  obtain ⟨c₀, d₀, hbound⟩ := hcap.polyBounded.exists_le
+  have hpow : ∀ κ : ℕ, 2 ^ (κ + 1) ≤ c₀ * (2 * κ + 12) ^ d₀ := by
+    intro κ
+    let e : EnvParam := ⟨κ, 0, []⟩
+    obtain ⟨s0, hs0⟩ := PMF.support_nonempty (liftAdversary (A κ C)).init.eval
+    have hf := hfit e Unit (fun _ => StateT.lift (PMF.pure [])) () s0 hs0
+    dsimp only [ctFeedbackEnv] at hf
+    have hmul : 1 * 2 ^ (κ + 1) ≤ cap e :=
+      ct_two_pow_mul_le_of_repliesFitOn (fun _ => StateT.lift (PMF.pure []))
+        (hm κ) κ [true] s0 () (repliesFitOn_of_map (fun _ => true) hf)
+    have hmul' : 2 ^ (κ + 1) ≤ cap e := by simpa using hmul
+    have henc : (encEnvParam e).length + 1 ≤ 2 * κ + 12 := by
+      simp only [e]
+      enc_len [encEnvParam_apply]
+    exact hmul'.trans ((hbound e).trans
+      (Nat.mul_le_mul_left c₀ (Nat.pow_le_pow_left henc d₀)))
+  have hev := eventually_mul_add_one_pow_lt_pow ((c₀ : ℝ) * 12 ^ d₀) d₀ (by norm_num : (1 : ℝ) < 2)
+  obtain ⟨n, hn⟩ := hev.exists
+  have hleR : ((2 ^ (n + 1) : ℕ) : ℝ) ≤ (c₀ : ℝ) * ((2 * (n : ℝ) + 12) ^ d₀) := by
+    exact_mod_cast hpow n
+  push_cast at hleR
+  have h2 : (2 * (n : ℝ) + 12) ^ d₀ ≤ (12 : ℝ) ^ d₀ * ((n : ℝ) + 1) ^ d₀ := by
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ (by positivity) (by linarith) d₀
+  have hpow2 : (2 : ℝ) ^ n ≤ (2 : ℝ) ^ (n + 1) := by
+    rw [pow_succ]
+    nlinarith [pow_pos (by norm_num : (0 : ℝ) < 2) n]
+  nlinarith
+
+/-- `#10521` separation for every `C : Finset (Fin 2)`: uncapped `coinTossTarget` accepts the
+echo-doubling composition `(compSim coinTossSim ctDoublingAdv, ctFeedbackEnv)`, and
+`ProtocolCap` holds unconditionally, whereas `coinTossExecCutTarget` and `coinTossExecCutSource`
+reject it due to failure of `Computational.AdversaryCap`. -/
+theorem coinTossing_echoDoubling_separation (C : Finset (Fin 2)) :
+    (coinTossTarget (List Bool) (List Bool)).Eligible ctBitsPort
+      (compSim coinTossSim ctDoublingAdv) ∧
+    (coinTossTarget (List Bool) (List Bool)).Tests coinTossPartyPort ctBitsPort
+      (compSim coinTossSim ctDoublingAdv) C ctFeedbackEnv ∧
+    (coinTossExecCutSource ctBitsPort).Eligible ctBitsPort ctDoublingAdv ∧
+    Computational.ProtocolCap coinTossPartyPort coinTossProtocolNetPort coinTossProtocol
+      ctDoublingAdv C ctFeedbackEnv ∧
+    Computational.ProtocolCap coinTossPartyPort coinTossBackPort fcoin.toProtocol
+      (compSim coinTossSim ctDoublingAdv) C ctFeedbackEnv ∧
+    ¬ (coinTossExecCutTarget ctBitsPort).Tests coinTossPartyPort ctBitsPort
+      (compSim coinTossSim ctDoublingAdv) C ctFeedbackEnv ∧
+    ¬ (coinTossExecCutSource ctBitsPort).Tests coinTossPartyPort ctBitsPort
+      ctDoublingAdv C ctFeedbackEnv := by
+  have hReal : ¬ Computational.AdversaryCap coinTossPartyPort coinTossRealNetPort ctBitsPort
+      ctDoublingAdv C ctFeedbackEnv :=
+    ct_not_adversaryCap_doubling ctDoublingAdv C fun κ w s0 s => by
+      rcases s0 with ⟨⟩
+      dsimp only [liftAdversary, Machine.liftRight, ctDoublingAdv, StateT.run]
+      change ProbOracleComp.runWith _ (ProbOracleComp.lowerWith _ 0 (pure (w ++ w, ()))) s = _
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  have hIdeal : ¬ Computational.AdversaryCap coinTossPartyPort coinTossIdealNetPort ctBitsPort
+      (compSim coinTossSim ctDoublingAdv) C ctFeedbackEnv :=
+    ct_not_adversaryCap_doubling (compSim coinTossSim ctDoublingAdv) C fun κ w s0 s => by
+      rcases s0 with ⟨⟨⟩, sS⟩
+      dsimp only [liftAdversary, Machine.liftRight, compSim, Machine.comp, ctDoublingAdv,
+        StateT.run]
+      rw [Machine.runFrom_pure, map_pure]
+      change ProbOracleComp.runWith _ (ProbOracleComp.lowerWith _ 0 (pure (w ++ w, ((), sS)))) s = _
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  exact ⟨⟨isPPT_compSim_coinTossSim ctBitsPort ctDoublingAdv_isPPT, trivial⟩,
+    ⟨ctFeedbackEnv_isPPT, trivial⟩,
+    ⟨ctDoublingAdv_isPPT, trivial⟩,
+    protocolCap_coinTossProtocol _ C _,
+    protocolCap_fcoin _ C _,
+    fun h => hIdeal h.2.1,
+    fun h => hReal h.2.2⟩
+
+end CslibFrontierTests.Crypto.UCCoinTossingExecCut
+
+end CoinTossingExecCutTests
