@@ -11,11 +11,12 @@ import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Collect
 meta import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Collect
 
 /-!
-# Shared HM signatures
+# Shared HM signatures and validated static routing
 
-Check aliasing in a compacted type, fresh relocation between uses, and
-small end-to-end calls of the minimum-writing program, including the
-source-order transfer from the last successful solve.
+Check aliasing in a compacted type, fresh relocation between uses, small
+end-to-end calls of the minimum-writing program (including the source-order
+transfer from the last successful solve), and strict backward-only `.fvar`
+validation in `RoundTable.network`.
 -/
 
 -- No public fixtures.
@@ -308,5 +309,113 @@ example :
       RoundTable.refresh_unsat_of_not_lcAt table (by decide)⟩
 
 end RegressionWitnesses
+
+section RoutingRegressionWitnesses
+
+open Cslib.PRAM
+open Cslib.LambdaCalculus.LocallyNameless.Stlc
+
+-- Out-of-bounds, self, and forward `.fvar` references must be rejected (`none`).
+private def rsHijack : List Region := [.fvar 99, .abs (.bvar 0)]
+private def rsSelf : List Region := [.fvar 99]
+private def rsSelfZero : List Region := [.fvar 0]
+private def rsForward : List Region := [.fvar 1, .abs (.bvar 0)]
+private def rsBackward : List Region := [.abs (.bvar 0), .fvar 0]
+
+#guard (RoundTable.network 1 rsHijack ⟨1, by decide⟩).isNone
+#guard (RoundTable.network 0 rsSelf ⟨0, by decide⟩).isNone
+#guard (RoundTable.network 0 rsSelfZero ⟨0, by decide⟩).isNone
+#guard (RoundTable.network 1 rsForward ⟨1, by decide⟩).isNone
+#guard (RoundTable.network 1 rsBackward ⟨1, by decide⟩).isSome
+
+-- Malformed plans with non-backward `.fvar` wires fail closed before PRAM execution.
+#guard (Batch.run Kernel.minCrcw 0 1 ⟨[.fvar 99], .abs (.bvar 0)⟩).isNone
+#guard (Batch.run Kernel.minCrcw 0 1 ⟨[.fvar 0], .abs (.bvar 0)⟩).isNone
+#guard (Batch.run Kernel.minCrcw 0 1 ⟨[.fvar 1, .abs (.bvar 0)], .abs (.bvar 0)⟩).isNone
+#guard (Batch.run Kernel.minCrcw 0 1 ⟨[.abs (.bvar 0)], .fvar 0⟩).isSome
+#guard (Batch.inspect Kernel.minCrcw 0 1 ⟨[.fvar 99], .abs (.bvar 0)⟩).isNone
+#guard (Batch.inspect Kernel.minCrcw 0 1 ⟨[.fvar 0], .abs (.bvar 0)⟩).isNone
+#guard (Batch.inspect Kernel.minCrcw 0 1 ⟨[.fvar 1, .abs (.bvar 0)], .abs (.bvar 0)⟩).isNone
+#guard (Batch.inspect Kernel.minCrcw 0 1 ⟨[.abs (.bvar 0)], .fvar 0⟩).isSome
+
+example : RoundTable.network 1 rsHijack ⟨1, by decide⟩ = none := by
+  rw [← Option.not_isSome_iff_eq_none, RoundTable.network_isSome_iff]
+  exact fun h => absurd (h ⟨0, by decide⟩ 99 (by simp [rsHijack, Region.reads])) (by decide)
+
+example : RoundTable.network 0 rsSelf ⟨0, by decide⟩ = none := by
+  rw [← Option.not_isSome_iff_eq_none, RoundTable.network_isSome_iff]
+  exact fun h => absurd (h ⟨0, by decide⟩ 99 (by simp [rsSelf, Region.reads])) (by decide)
+
+example : RoundTable.network 0 rsSelfZero ⟨0, by decide⟩ = none := by
+  rw [← Option.not_isSome_iff_eq_none, RoundTable.network_isSome_iff]
+  exact fun h => absurd (h ⟨0, by decide⟩ 0 (by simp [rsSelfZero, Region.reads])) (by decide)
+
+example : RoundTable.network 1 rsForward ⟨1, by decide⟩ = none := by
+  rw [← Option.not_isSome_iff_eq_none, RoundTable.network_isSome_iff]
+  exact fun h => absurd (h ⟨0, by decide⟩ 1 (by simp [rsForward, Region.reads])) (by decide)
+
+private theorem rsBackward_ordered : Plan.Each (Region.Scoped 0) 0 rsBackward := by
+  dsimp only [rsBackward]
+  rw [Plan.each_cons, Plan.each_cons]
+  refine ⟨Nat.zero_lt_one, Nat.zero_lt_one, ?_⟩
+  intro i r h
+  cases h
+
+example : ((RoundTable.network 1 rsBackward ⟨1, by decide⟩).get
+    (Option.isSome_iff_exists.mpr
+      (RoundTable.exists_network ⟨1, by decide⟩ rsBackward_ordered))).last =
+    ⟨1, by decide⟩ :=
+  RoundTable.network_last (Option.some_get _).symm
+
+-- Valid backward DAG `[λx. x, .fvar 0]` builds a valid wiring, preserves backward-only
+-- wire sources, refreshes rows accurately, and advances `Wiring.tick` across both levels.
+example :
+    ∃ net, RoundTable.network 1 rsBackward ⟨1, by decide⟩ = some net ∧
+      net.last = ⟨1, by decide⟩ ∧
+      net.Realizes rsBackward (RoundTable.input 1 rsBackward).get ∧
+      (∀ i w, net.route i = some w → w.source.val < (net.owner i).val) ∧
+      (∀ (table : ℕ → Slot 1),
+        net.rows (RoundTable.input 1 rsBackward).get table =
+          (RoundTable.join 1 rsBackward
+            (fun j => RoundTable.refresh table (rsBackward.get j))).get) ∧
+      (∀ {M w P k : ℕ} (flags : Block rsBackward.length M)
+        (scan work : Block (RoundTable.volume 1 rsBackward) M) (mem : Memory M w),
+        RoundTable.volume 1 rsBackward ≤ P → M ≤ 2 ^ w →
+        Disjoint (Set.range scan.cell) (Set.range work.cell) →
+        Wiring.Pending rsBackward k flags mem → ∀ (rule : WriteRule),
+        (net.tick flags scan work : Program P).FramedSpec rule mem
+          (Set.range scan.cell ∪ Set.range work.cell ∪ Set.range flags.cell)
+          (Wiring.tickLimit rsBackward.length (RoundTable.volume 1 rsBackward) M)
+          (Wiring.Pending rsBackward (k + 1) flags)) := by
+  obtain ⟨net, hn⟩ := RoundTable.exists_network (b := 1) ⟨1, by decide⟩ rsBackward_ordered
+  refine ⟨net, hn, RoundTable.network_last hn,
+    RoundTable.realizes rsBackward_ordered hn, fun _ _ hw => RoundTable.source_lt_owner hn hw,
+    RoundTable.update_rows hn, ?_⟩
+  intro M w P k flags scan work mem lanes width apart old rule
+  exact Wiring.tick_spec rsBackward_ordered (RoundTable.realizes rsBackward_ordered hn)
+    lanes width apart old rule
+
+-- Hypothesis-tightness witness: `ord : Plan.Each (Region.Scoped 0) 0 rs` cannot be dropped
+-- from `RoundTable.realizes` even when `RoundTable.network` succeeds (`[.bvar 0]` has no
+-- `.fvar` reads so routing succeeds, yet loose `.bvar 0` has no valid locally closed layout).
+private def rsLooseBvar : List Region := [.bvar 0]
+
+example :
+    ∃ net, RoundTable.network 0 rsLooseBvar ⟨0, by decide⟩ = some net ∧
+      ¬ net.Realizes rsLooseBvar (RoundTable.input 0 rsLooseBvar).get := by
+  have his : (RoundTable.network 0 rsLooseBvar ⟨0, by decide⟩).isSome := by
+    rw [RoundTable.network_isSome_iff]
+    intro j id hid
+    have hjlt : j.val < 1 := by simpa only [rsLooseBvar, List.length_singleton] using j.isLt
+    have hj : j = ⟨0, by decide⟩ := Fin.ext (Nat.lt_one_iff.mp hjlt)
+    subst hj
+    cases hid
+  obtain ⟨net, hn⟩ := Option.isSome_iff_exists.mp his
+  refine ⟨net, hn, fun hreal => ?_⟩
+  obtain ⟨v, _⟩ := hreal.valid (fun _ => Slot.blank 0)
+  cases (v.job ⟨0, by decide⟩).layout.src with
+  | bound lookup _ => cases lookup
+
+end RoutingRegressionWitnesses
 
 end CslibFrontierTests.HindleyMilnerGraph

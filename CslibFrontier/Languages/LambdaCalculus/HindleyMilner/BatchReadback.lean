@@ -53,16 +53,16 @@ variable {rule : WriteRule} (machine : ∀ n, Kernel rule n) (n b : ℕ) (p : Pl
 /-- Run one batch and expose the syntax ports in the returned memory. -/
 @[expose] def inspect : Option Inspection :=
   let k := machine (p.rowCount n b)
-  let net := p.wiring n b
-  (p.invoke n b k).map fun out =>
-    let v := k.verdict net out.memory
-    ⟨⟨v, out.usage⟩, views b (p.jobs n) (output k.solver.layout out.memory),
-      match v with
-      | .complete _ => emit k out.memory
-      | _ => fun _ => none⟩
+  (p.wiring n b).bind fun net =>
+    ((k.batch net).run rule (k.start net (input b (p.jobs n)).get)).map fun out =>
+      let v := k.verdict net out.memory
+      ⟨⟨v, out.usage⟩, views b (p.jobs n) (output k.solver.layout out.memory),
+        match v with
+        | .complete _ => emit k out.memory
+        | _ => fun _ => none⟩
 
 theorem inspect_answer : (inspect machine n b p).map Inspection.answer = run machine n b p := by
-  simp only [inspect, run, Option.map_map, Function.comp_def]
+  simp only [inspect, run, Option.map_bind, Option.map_map, Function.comp_def]
 
 variable {Base : Type u} {X : Type v} {e : Expr} {g : Signature} {out : Inspection}
   {Δ : List (Mono Base X)} {a : Mono Base X} {loc : Graph.Index e}
@@ -74,18 +74,19 @@ theorem Inspection.ran (ok : inspect machine n b p = some out) :
 
 theorem Inspection.work (ok : inspect machine n b p = some out) :
     out.answer.usage.work ≤ (machine (p.rowCount n b)).workers * out.answer.usage.time := by
-  obtain ⟨res, ran, rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨net, _, hmap⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨res, ran, rfl⟩ := Option.map_eq_some_iff.mp hmap
   have cap := (machine (p.rowCount n b)).capacity_solver
-  unfold Plan.invoke at ran
   simpa only [max_eq_right (show 1 ≤ (machine (p.rowCount n b)).workers by omega)]
     using (Program.work_bounds ran).2
 
 theorem Inspection.collect_work {req : List Graph.Address} {labels : Labels}
     (ok : inspect machine n b p = some out) (got : out.collect req = some labels) :
     labels.usage.work ≤ (machine (p.rowCount n b)).workers * labels.usage.time := by
-  obtain ⟨res, _, rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨net, _, hmap⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨res, _, rfl⟩ := Option.map_eq_some_iff.mp hmap
   dsimp only at got
-  cases h : (machine (p.rowCount n b)).verdict (p.wiring n b) res.memory with
+  cases h : (machine (p.rowCount n b)).verdict net res.memory with
   | complete =>
     rw [h] at got
     exact emit_work got
@@ -96,17 +97,21 @@ theorem Inspection.collect_work {req : List Graph.Address} {labels : Labels}
 theorem Inspection.no_transfer (ok : inspect machine n b p = some out)
     (failed : ∀ g, out.answer.verdict ≠ .complete g) (req : List Graph.Address) :
     out.collect req = none := by
-  obtain ⟨res, _, rfl⟩ := Option.map_eq_some_iff.mp ok
+  obtain ⟨net, _, hmap⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨res, _, rfl⟩ := Option.map_eq_some_iff.mp hmap
   dsimp only at failed ⊢
-  cases v : (machine (p.rowCount n b)).verdict (p.wiring n b) res.memory with
+  cases v : (machine (p.rowCount n b)).verdict net res.memory with
   | complete g => exact (failed g v).elim
   | rejected | exhausted => rfl
 
 theorem inspect_correct [DecidableEq Base] (eq : plan n e = some p)
     (ok : inspect machine n b p = some out) (done : out.answer.verdict = .complete g) :
     Graph.Views.Correct.{u, v} out.views p n Base := by
-  obtain ⟨res, ran, rfl⟩ := Option.map_eq_some_iff.mp ok
-  exact views_correct eq ran done
+  obtain ⟨net, hw, hmap⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨res, hrun, rfl⟩ := Option.map_eq_some_iff.mp hmap
+  have ran : p.invoke n b (machine (p.rowCount n b)) = some res := by
+    simp only [Plan.invoke, hw, hrun, Option.bind_some]
+  exact views_correct eq hw ran done
 
 theorem inspect_iff (eq : plan Δ.length e = some p) (idx : Graph.index Δ.length e = some loc)
     (ok : inspect machine Δ.length b p = some out)

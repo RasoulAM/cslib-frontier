@@ -119,15 +119,16 @@ theorem realize {a : Mono Base X} (ok : Region.Types db [] (rs.get j) a) :
 end LastSolve
 
 theorem views_correct [DecidableEq Base] {k : Kernel rule (p.rowCount n b)}
+    {net : Wiring (p.jobs n).length (p.rowCount n b) b}
     {out : Result k.memory k.width} {g : Signature}
-    (eq : plan n e = some p)
+    (eq : plan n e = some p) (hw : p.wiring n b = some net)
     (ran : p.invoke n b k = some out)
-    (done : k.verdict (p.wiring n b) out.memory = .complete g) :
+    (done : k.verdict net out.memory = .complete g) :
     Graph.Views.Correct.{u, v} (views b (p.jobs n)
       (output k.solver.layout out.memory)) p n Base := by
   constructor
   · intro Y i r found a
-    obtain ⟨h⟩ := lastSolve (Base := Base) eq ran done Y
+    obtain ⟨h⟩ := lastSolve (Base := Base) eq hw ran done Y
     have hi := (List.getElem?_eq_some_iff.mp found).choose
     have get : (p.jobs n)[i]? = some r := by
       rwa [Plan.jobs, List.getElem?_append_left hi]
@@ -141,13 +142,13 @@ theorem views_correct [DecidableEq Base] {k : Kernel rule (p.rowCount n b)}
     rw [List.get_eq_getElem, job]
     exact (solved a).symm
   · rintro Y i r get τ ⟨w, address, valid⟩
-    obtain ⟨h⟩ := lastSolve (Base := Base) eq ran done Y
+    obtain ⟨h⟩ := lastSolve (Base := Base) eq hw ran done Y
     obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp get
     simp only [views, dite_eq_left hi, Option.some.injEq] at address
     subst w
     exact h.annotated ⟨i, hi⟩ valid
   · intro Y i r get a possible
-    obtain ⟨h⟩ := lastSolve (Base := Base) eq ran done Y
+    obtain ⟨h⟩ := lastSolve (Base := Base) eq hw ran done Y
     obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp get
     obtain ⟨τ, valid, root⟩ := h.realize ⟨i, hi⟩ possible
     exact ⟨τ, ⟨_, by simp only [views, dite_eq_left hi], valid⟩, root⟩
