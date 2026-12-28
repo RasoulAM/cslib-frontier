@@ -78,7 +78,7 @@ theorem idct_sub (a b : Fin n → ℝ) : idct (a - b) = idct a - idct b := by
   rw [sub_eq_add_neg, ← neg_one_smul ℝ b, idct_add, idct_smul, neg_one_smul, ← sub_eq_add_neg]
 
 /-- The inverse transform of a single coefficient at the index zero is constant. -/
-theorem idct_single_zero (hn : 0 < n) (r : ℝ) (j : Fin n) : idct (Pi.single ⟨0, hn⟩ r) j = r := by
+theorem idct_single_zero {hn : 0 < n} (r : ℝ) (j : Fin n) : idct (Pi.single ⟨0, hn⟩ r) j = r := by
   rw [idct, sum_eq_single ⟨0, hn⟩ (fun k _ hk => by simp [hk]) (by simp)]
   simp [dctWeight, dctCos]
 

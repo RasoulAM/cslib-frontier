@@ -79,9 +79,11 @@ register_result "lpc10-nonvoiced-burst" where
     authoring fleet, not human review), in a context separate from the code review, checked all \
     registered statements, the definitions, the tables and the entry at commit d323a124de57 \
     against the page images of the standard. Record: \
-    https://github.com/cslib-community/cslib-frontier/pull/23454#issuecomment-8128955708 \
-    It then checked the later changes at commit b1e4028d2b10. Record: \
-    https://github.com/cslib-community/cslib-frontier/pull/23454#issuecomment-8128971139"
+    https://github.com/cslib-community/cslib-frontier/pull/23454#issuecomment-8128955708 It then \
+    checked the later changes at commit b1e4028d2b10. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23454#issuecomment-8128971139 It then \
+    checked the weaker hypothesis of the theorem at commit 1db907c15c62. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23708#issuecomment-8138757052"
   scope := "The tables are those of the standard; the theorem is not stated there. If all wrong \
     bits of a nonvoiced frame are among four consecutive ones, the receiver finds the voicing \
     decision and the four most significant bits of the amplitude and of RC(1) to RC(4). The least \

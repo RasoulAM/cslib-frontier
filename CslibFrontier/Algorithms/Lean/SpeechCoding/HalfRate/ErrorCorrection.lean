@@ -196,22 +196,22 @@ theorem deinterleave_interleave (c : FrameVectors 24 23) : deinterleave (interle
   · exact readVector_map _ (by decide +kernel) fun _ _ => rfl
 
 /-- If all the wrong bits among the 72 places of the received frame are in `k` consecutive symbols,
-from the symbol `s`, where `k` is 2 or 3, then `c 0` has at most `2 * k - 2` errors and `c 1` at
-most `k`. -/
-theorem weight_xor_le_of_burst {k : ℕ} (hk : k = 2 ∨ k = 3) (u : FrameVectors 12 12) (r : List Bool)
-    (s : ℕ) (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
+from the symbol `s`, where `k` is 2 or 3 and `c` is the sent frame, then the received `c.v0` has at
+most `2 * k - 2` errors and the received `c.v1` at most `k`. -/
+theorem weight_xor_le_of_burst {k : ℕ} (hk : k = 2 ∨ k = 3) (c : FrameVectors 24 23) (r : List Bool)
+    (s : ℕ) (hr : ∀ p < 72, r.getD p false ≠ (interleave c).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + k) :
-    weight (equivBitVec.symm ((deinterleave r).v0 ^^^ (encodeVectors u).v0)) ≤ 2 * k - 2 ∧
-      weight (equivBitVec.symm ((deinterleave r).v1 ^^^ (encodeVectors u).v1)) ≤ k := by
+    weight (equivBitVec.symm ((deinterleave r).v0 ^^^ c.v0)) ≤ 2 * k - 2 ∧
+      weight (equivBitVec.symm ((deinterleave r).v1 ^^^ c.v1)) ≤ k := by
   have hl : channelOrder.length = 72 := by decide +kernel
   have key {j n : ℕ} (hm : ∀ i < n, (j, i) ∈ channelOrder) :=
     weight_readVector_xor_le (fun p => s ≤ p / 2 ∧ p / 2 < s + k) hm (hl ▸ hr)
-  have hd := deinterleave_interleave (encodeVectors u)
+  have hd := deinterleave_interleave c
   have h0 := key (j := 0) (n := 24) (by decide +kernel) |>.trans (card_window_le hk s).1
   have h1 := key (j := 1) (n := 23) (by decide +kernel) |>.trans (card_window_le hk s).2
-  rw [show readVector channelOrder (interleave (encodeVectors u)) 0 24 = _ from
+  rw [show readVector channelOrder (interleave c) 0 24 = _ from
     congrArg FrameVectors.v0 hd] at h0
-  rw [show readVector channelOrder (interleave (encodeVectors u)) 1 23 = _ from
+  rw [show readVector channelOrder (interleave c) 1 23 = _ from
     congrArg FrameVectors.v1 hd] at h1
   exact ⟨h0, h1⟩
 
@@ -223,7 +223,7 @@ theorem decode_of_burst (u : FrameVectors 12 12) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + 2) :
     (decodeVectors (deinterleave r)).v0 = u.v0 ∧ (decodeVectors (deinterleave r)).v1 = u.v1 := by
-  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) u r s hr
+  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) _ r s hr
   have := decodeVectors_of_weight_le (u := u) (c := deinterleave r) (h0.trans (by decide))
   exact ⟨this.1, this.2 (h1.trans (by decide))⟩
 

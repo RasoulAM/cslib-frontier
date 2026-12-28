@@ -169,17 +169,19 @@ private theorem four_le_dist : ∀ p ∈ nonvoicedOrder, ∀ q ∈ nonvoicedOrde
       nonvoicedOrder.idxOf q + 4 ≤ nonvoicedOrder.idxOf p := by
   decide +kernel
 
-/-- **A burst of errors in a nonvoiced frame.** If all wrong bits are among four consecutive ones,
-the receiver finds the voicing decision and the four most significant bits of every code. -/
+/-- **A burst of errors in a nonvoiced frame.** If all wrong bits of the 54 are among four
+consecutive ones, the receiver finds the voicing decision and the four most significant bits of
+every code. -/
 theorem receive_encode_of_burst (x : Nonvoiced) (sync : Bool) {e : ℕ → Bool} {s : ℕ}
-    (he : ∀ n, e n → s ≤ n ∧ n < s + 4) :
+    (he : ∀ n < 54, e n → s ≤ n ∧ n < s + 4) :
     receivedVoicing (fun n => x.encode sync n ^^ e n) =
         (if x.transition then .transition else .unvoiced) ∧
       ∀ j, receivedData (fun n => x.encode sync n ^^ e n) j = x.data j := by
+  have hl : nonvoicedOrder.length = 54 := by decide +kernel
   constructor
   · have hm : ∀ b : Fin 7, (0, b.val) ∈ nonvoicedOrder := by decide +kernel
     have h1 := weight_le_one_of_burst (w := fun b : Fin 7 => e (nonvoicedOrder.idxOf (0, b.val)))
-      (fun _ => he _)
+      (fun b => he _ (hl ▸ List.idxOf_lt_length_of_mem (hm b)))
       fun a b hne => four_le_dist _ (hm a) _ (hm b) rfl (by simp) (Fin.val_ne_of_ne hne) (.inl rfl)
     rw [← equivBitVec.symm_apply_apply (fun b : Fin 7 => _), ← toNat_cpop_eq_weight] at h1
     obtain ⟨hu, ht⟩ := decodeVoicing_of_cpop_le_one h1
@@ -194,7 +196,8 @@ theorem receive_encode_of_burst (x : Nonvoiced) (sync : Bool) {e : ℕ → Bool}
     have hm : ∀ (j : Fin 5) (b : Fin 8), (j.val + 1, b.val + 1) ∈ nonvoicedOrder := by
       decide +kernel
     have h1 := weight_le_one_of_burst
-      (w := fun b : Fin 8 => e (nonvoicedOrder.idxOf (j.val + 1, b.val + 1))) (fun _ => he _)
+      (w := fun b : Fin 8 => e (nonvoicedOrder.idxOf (j.val + 1, b.val + 1)))
+      (fun b => he _ (hl ▸ List.idxOf_lt_length_of_mem (hm j b)))
       fun a b hne => four_le_dist _ (hm j a) _ (hm j b) rfl (by dsimp only; omega)
         (by simpa using Fin.val_ne_of_ne hne) (.inr (by simp))
     have := nearestMessage_encode_xor protect_xor (t := 1)

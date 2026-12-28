@@ -249,7 +249,7 @@ theorem abs_logAmplitudes_code_le {L : ℕ → ℕ} (hL : ∀ t, 1 ≤ L t) (c :
       · exact abs_decode_le _ _ _
       · norm_num) h ht hl
   have h2 := abs_gain_le (γ₀ := γ₀) (fun t => gainLevel (c t).gain)
-    (fun t => abs_gainLevel_le (c t).gain) t
+    (fun t => abs_gainLevel_le (c (t + 1)).gain) t
   rw [abs_le] at h1 h2 ⊢
   constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
 

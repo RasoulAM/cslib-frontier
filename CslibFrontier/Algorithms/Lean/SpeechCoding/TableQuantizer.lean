@@ -13,7 +13,6 @@ public import Mathlib.Data.Fintype.Defs
 
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Finset.Max
-import Mathlib.Tactic.Ring
 
 /-!
 # Quantizers given by a table

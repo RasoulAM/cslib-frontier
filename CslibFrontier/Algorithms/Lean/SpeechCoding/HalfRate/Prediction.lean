@@ -183,9 +183,9 @@ theorem abs_logAmplitudes_sub_le {t : ℕ} (ht : t ≠ 0) (l : ℕ) :
   constructor <;> linarith [hd.1, hd.2, hm.1, hm.2]
 
 omit hL h in
-/-- **The gain stays bounded.** If no differential gain is more than `D` in absolute value, the gain
-of frame `t` is at most `2 D` plus `0.5 ^ t` times the first gain. -/
-theorem abs_gain_le {D : ℝ} (hΔ : ∀ t, |Δ t| ≤ D) (t : ℕ) :
+/-- **The gain stays bounded.** If no differential gain after frame zero is more than `D` in
+absolute value, the gain of frame `t` is at most `2 D` plus `0.5 ^ t` times the first gain. -/
+theorem abs_gain_le {D : ℝ} (hΔ : ∀ t, |Δ (t + 1)| ≤ D) (t : ℕ) :
     |gain γ₀ Δ t| ≤ 2 * D + 0.5 ^ t * |γ₀| := by
   induction t with
   | zero => simpa [gain] using (abs_nonneg _).trans (hΔ 0)
@@ -193,7 +193,7 @@ theorem abs_gain_le {D : ℝ} (hΔ : ∀ t, |Δ t| ≤ D) (t : ℕ) :
     rw [gain, pow_succ']
     refine (abs_add_le _ _).trans ?_
     rw [abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 0.5)]
-    linarith [hΔ (t + 1)]
+    linarith [hΔ t]
 
 omit h in
 /-- **The decoded logarithms stay bounded.** Let the residuals after frame zero be at most `A` in

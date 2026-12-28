@@ -413,7 +413,7 @@ theorem sum_sq_decode_encode_sub_le {L : ℕ} (hL : 6 ≤ L) (T : Fin L → ℝ)
 private theorem dct_one {n : ℕ} (k : Fin n) :
     dct (fun _ => (1 : ℝ)) k = if (k : ℕ) = 0 then 1 else 0 := by
   have h : (fun _ : Fin n => (1 : ℝ)) = idct (Pi.single ⟨0, k.pos⟩ 1) :=
-    funext fun j => (idct_single_zero _ 1 j).symm
+    funext fun j => (idct_single_zero 1 j).symm
   rw [h, dct_idct, Pi.single_apply]
   simp only [Fin.ext_iff]
 

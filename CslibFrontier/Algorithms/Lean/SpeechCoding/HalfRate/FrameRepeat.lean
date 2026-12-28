@@ -163,7 +163,7 @@ theorem four_le_errors₀_or_decode_of_burst (u : FrameVectors 12 12) (r : List 
       s ≤ p / 2 ∧ p / 2 < s + 3) :
     4 ≤ errors₀ (deinterleave r) ∨
       (decodeVectors (deinterleave r)).v0 = u.v0 ∧ (decodeVectors (deinterleave r)).v1 = u.v1 := by
-  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inr rfl) u r s hr
+  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inr rfl) _ r s hr
   rw [errors₀_eq h0]
   refine (le_or_gt 4 _).imp_right fun h => ?_
   have := decodeVectors_of_weight_le (u := u) (c := deinterleave r) (Nat.le_of_lt_succ h)
@@ -174,7 +174,7 @@ private theorem errors_le_two_of_burst (u : FrameVectors 12 12) (r : List Bool) 
     (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + 2) :
     errors₀ (deinterleave r) ≤ 2 ∧ errors₁ (deinterleave r) ≤ 2 := by
-  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) u r s hr
+  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) _ r s hr
   exact ⟨(errors₀_eq (h0.trans (by decide))).trans_le h0,
     (errors₁_le_weight (decode_of_burst u r s hr).1).trans h1⟩
 

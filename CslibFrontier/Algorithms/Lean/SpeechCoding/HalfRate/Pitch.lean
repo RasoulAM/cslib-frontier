@@ -7,7 +7,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Tables
-public import Mathlib.Analysis.Real.Pi.Bounds
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 import CslibFrontier.Algorithms.Lean.SpeechCoding.TableQuantizer
 import Mathlib.Algebra.Order.Floor.Semifield
 import Mathlib.Tactic.FieldSimp
@@ -164,7 +164,6 @@ theorem abs_frequency_sub_le {ω : ℝ} (h1 : 2 * π / 123.125 ≤ ω) (h2 : ω 
   have hπ := pi_pos
   have hf0 : frequency 0 = 2 * π * (49971 / 10 ^ 6) := by simp [frequency, pitchTable]
   have hfn : frequency 119 = 2 * π * (8125 / 10 ^ 6) := by simp [frequency, pitchTable]
-  have hω : 0 ≤ ω := le_trans (by positivity) h1
   have hs (i : ℕ) (hi : i < 119) :
       frequency i - frequency (i + 1) ≤ 2 * 0.009 * frequency (i + 1) := by
     have h : ∀ i < 119, 1000 * (pitchTable.getD i (0, 0)).2 ≤
