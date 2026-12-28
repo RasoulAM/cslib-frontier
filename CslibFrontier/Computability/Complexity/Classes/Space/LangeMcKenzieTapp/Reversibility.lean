@@ -26,10 +26,22 @@ every `(k + 1)`-tape binary `MultiTapeTM` `M` and empty-input answer `emptyAns`
    ever clamps the input head against the sentinels on any input (empty or non-empty, halting or
    diverging).
 
+## Main definitions
+
+* `Cslib.Complexity.LangeMcKenzieTapp.lmtTargetMoves`: target-state-determined input-head and
+  work-head move vector of `lmtTM M emptyAns`.
+* `Cslib.Complexity.LangeMcKenzieTapp.lmtTargetPre`: exact local inverse of `lmtTr`.
+
 ## Main results
 
+* `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_moves_eq`: every transition of `lmtTM M emptyAns`
+  performs the move vector `lmtTargetMoves` determined by its target state.
+* `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_pre_eq`: `lmtTargetPre` recovers the exact pre-state
+  and pre-write work symbols of every transition of `lmtTM M emptyAns`.
 * `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_runFrom_nil`: exact 2-step execution of `lmtTM` on the
   empty input `[]`.
+* `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_halt_iff`: a transition of `lmtTM M emptyAns` halts
+  (and equivalently emits output) iff the pre-state is `.haltFinal ans`.
 * `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_output_none_of_isSome`: running transitions of
   `lmtTM M emptyAns` emit no output.
 * `Cslib.Complexity.LangeMcKenzieTapp.lmtTM_isReversible`: `(lmtTM M emptyAns).IsReversible`.
@@ -82,7 +94,8 @@ private theorem moves_pairWorkAction_zero (dIn : SignType)
     · simp only [pairWorkAction_castAdd, hd]
     · simp only [pairWorkAction_natAdd, hm])
 
-private noncomputable def lmtTargetMoves (M : MultiTapeTM (k + 1) Bool State) :
+/-- Target-state-determined input-head and work-head move vector of `lmtTM M emptyAns`. -/
+noncomputable def lmtTargetMoves (M : MultiTapeTM (k + 1) Bool State) :
     Option (LmtState (k + 1) State M) → SignType × (Fin ((k + 1) + (k + 1)) → SignType)
   | some (.peekTest _) => (0, singleMoveVec 0 .pos)
   | some (.scanEnter (.invRetTrue i none)) =>
@@ -132,7 +145,9 @@ private theorem lmtTargetMoves_scanExit (M : MultiTapeTM (k + 1) Bool State)
         simp only [lmtTargetMoves, hneLast, ↓reduceIte]
     · rfl
 
-private theorem lmtTM_moves_eq (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
+/-- Every transition of `lmtTM M emptyAns` performs the move vector `lmtTargetMoves` determined
+by its target state. -/
+theorem lmtTM_moves_eq (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
     (q : LmtState (k + 1) State M) (inp : Option Bool)
     (w : Fin ((k + 1) + (k + 1)) → Option Bool) :
     (((lmtTM M emptyAns).tr q inp w).inputTape,
@@ -191,7 +206,7 @@ variable {k : ℕ} {State : Type} [Fintype State]
 
 open scoped Classical in
 /-- Exact inverse of `lmtTr`: given `(nextState, output, inp, postW)`, recovers `(q, w)`. -/
-private noncomputable def lmtTargetPre (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
+@[expose] noncomputable def lmtTargetPre (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
     (st' : Option (LmtState (k + 1) State M)) (out : Option Bool) (inp : Option Bool)
     (postW : Fin ((k + 1) + (k + 1)) → Option Bool) :
     LmtState (k + 1) State M × (Fin ((k + 1) + (k + 1)) → Option Bool) :=
@@ -440,7 +455,9 @@ private theorem lmtTM_pre_eq_enterChild (M : MultiTapeTM (k + 1) Bool State) (em
   · rw [ite_eq_right hmat]
     simp only [noopAct, Option.getD_none, lmtTargetPre, hmat, ↓reduceIte]
 
-private theorem lmtTM_pre_eq (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
+/-- `lmtTargetPre` recovers the exact pre-state and pre-write work symbols of every transition of
+`lmtTM M emptyAns`. -/
+theorem lmtTM_pre_eq (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
     (q : LmtState (k + 1) State M) (inp : Option Bool)
     (w : Fin ((k + 1) + (k + 1)) → Option Bool) :
     lmtTargetPre M emptyAns ((lmtTM M emptyAns).tr q inp w).state
@@ -762,7 +779,9 @@ private theorem lmtTM_noInputClamp (M : MultiTapeTM (k + 1) Bool State) (emptyAn
         exact lmtInv_step M emptyAns hne ih
     exact lmtInv_noInputClamp M emptyAns (hinv t)
 
-private theorem lmtTM_halt_iff (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
+/-- A transition of `lmtTM M emptyAns` halts (and equivalently emits output) iff the pre-state
+is `.haltFinal ans`. -/
+theorem lmtTM_halt_iff (M : MultiTapeTM (k + 1) Bool State) (emptyAns : Bool)
     (q : LmtState (k + 1) State M) (inp : Option Bool)
     (w : Fin ((k + 1) + (k + 1)) → Option Bool) :
     (((lmtTM M emptyAns).tr q inp w).state = none ↔ ∃ ans, q = .haltFinal ans) ∧
