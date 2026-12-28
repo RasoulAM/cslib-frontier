@@ -11,6 +11,7 @@ public import Cslib.Computability.Circuit.Simulation
 public import CslibFrontier.Computability.Circuit.Boolean.Encoding
 public import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LinearSpaceArith
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 import Mathlib.Tactic.GCongr
 
@@ -35,6 +36,8 @@ size, without making a claim about the complexity of the functions those circuit
 * `Cslib.Circuits.Boolean.length_encList_encGate_le`: a gate-list length bound parameterized by a
   uniform bound on encoded wire references.
 * `Cslib.Circuits.Boolean.length_encCode_le`: a bound in the input, output and gate counts.
+* `Cslib.Circuits.Boolean.polyBounded_encCode_bound`: quadratic `PolyBounded` wrapper matching
+  `length_encCode_le` for circuit-code folds.
 -/
 
 public section
@@ -114,6 +117,11 @@ theorem exists_polynomiallyBounded_length_encCircuit (m : ℕ) {q g : ℕ → �
   rw [encCircuit_apply, length_encProd]
   simp only [encUnary_apply, List.length_replicate]
   exact (Nat.add_le_add_left (length_encCode_le c.2) _).trans (by gcongr)
+
+/-- Quadratic `PolyBounded` wrapper matching `length_encCode_le` for circuit-code folds. -/
+theorem polyBounded_encCode_bound {α : Type*} {size M : α → ℕ} (hM : PolyBounded size M) :
+    PolyBounded size (fun a => 2 * M a * (23 + 8 * M a) + 1 + M a * (2 * M a + 1)) := by
+  growth_poly
 
 end Boolean
 
