@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Algorithms.Lean.Dijkstra.Native.Domain
 public import CslibFrontier.Computability.WordRAM.Realization.Structure
-import CslibFrontier.Algorithms.WordRAM.Dijkstra.ListEncode
-import CslibFrontier.Computability.WordRAM.Realization.LoopCongr
 import CslibFrontier.Tactic.Realize
 import Mathlib.Tactic.FinCases
 
@@ -908,11 +906,6 @@ theorem boundedLoop_realizes : Realizes .exact
         ((spec n K V).clientHistory ((M.dijkstraFramed hV hT hA adj).abs s)
           (boundedDijkstra [(src, 0)]))
 
-private theorem startDist_realizes : Realizes .exact
-    (fun d : StepData => do write (d.table.base + d.rounds) 1; pure 0) stepDataWords wordWords
-    (fun w d _ => Fits w (d.table.base + d.rounds) ∧ Fits w 1) (fun _ _ => 0) := by
-  realize; all_goals first | exact h.1 | exact h.2
-
 /-- **Uniform native realization of the bounded search from one vertex**, on a graph anywhere in
 memory, for any `NativeMethods`. The field `rounds` holds the vertex. -/
 theorem boundedSearch_realizes : Realizes .exact
@@ -922,36 +915,39 @@ theorem boundedSearch_realizes : Realizes .exact
     (appendWords M.handleWords stepDataWords) (WordEncoding.encode (α := Unit))
     M.searchSafe (fun _ _ => 0) := by
   let enc9 := appendWords stepDataWords wordWords
-  refine ((bindRight M.handleWords (liftRight M.handleWords startDist_realizes)
+  refine ((bindRight M.handleWords (constRight M.handleWords stepDataWords zero_realizes)
     (seqRight M.handleWords
-      (reindexRight M.handleWords enc9 M.realizes_insert (fun p => ⟨p.1.rounds, p.2⟩) ![7, 8])
+      (reindexRight M.handleWords enc9 M.target_realizes
+        (fun p => ⟨p.1.table, p.1.rounds, p.2, p.2⟩) ![0, 1, 7, 8, 8])
       (reindexRight M.handleWords enc9 M.boundedLoop_realizes
         (fun p => ⟨p.1.table, p.1.n, p.1.offsets, p.1.edges, p.1.n⟩)
         ![0, 1, 2, 3, 4, 5, 6, 2]))).congr fun d => ?_).consequence_valid ?_
   · unfold boundedSearchWord
-    simp only [PFunctor.FreeM.bind_eq_bind, bind_assoc, pure_bind]
+    simp only [PFunctor.FreeM.bind_eq_bind, pure_bind]
   · rintro w ⟨e, ⟨T, n, off, eds, r⟩⟩ s _ _ -
       ⟨n', K, V, hV, hT, hA, adj, src, hn, hr, hf, hb, hfit, hv⟩
     dsimp only at hn hr hT hA hf hb hv ⊢
     subst hn hr
     let D := M.dijkstraFramed hV hT hA adj
     have hsrc := src.isLt
-    have hv' : (spec n K V).ValidHistory (D.abs s) ((spec n K V).clientHistory (D.abs s)
-        (setDist src 0 >>= fun _ => queue (.insert src 0) >>= fun _ => boundedLoop n)) := hv
-    obtain ⟨hi, hk, hrest⟩ := start_safe D.toRefinement src (boundedLoop n)
-      (M.insert e src.val 0) rfl (M.insert_eq hV src 0).symm s hf hb hv'
     have hroom : Fits w (s.frontier + (M.framed hV).room s) :=
       hf.2.2.2.of_le (Nat.add_le_add_left (Nat.le_add_right ..) _)
-    refine ⟨⟨?_, ?_⟩, M.table_write_op hV hf.1 hroom hsrc hT.length_eq
-      (hf.2.2.1.mono_right Finset.subset_union_left) (fun u => .insert u 0) ?_, ?_⟩
-    · have ha : T.base + src ∈ T.footprint :=
-        Block.mem_footprint.mpr (Block.owns_add (hT.length_eq ▸ hsrc))
-      exact hroom.of_le ((D.lt_frontier hf (Finset.mem_union_right _
-        (Finset.mem_union_left _ ha))).le.trans (Nat.le_add_right ..))
-    · have h0 : 0 < V := hv'.1.2
-      exact hT.value_fits.of_le h0
-    · exact hv'.2.1
-    · exact ⟨n, K, V, hV, hT, hA, adj, rfl, hi, hk, hfit, hrest⟩
+    have hTl : T.base + n ≤ s.frontier := hT.length_eq ▸ hf.2.1.1
+    rw [boundedDijkstra, StateTransitionSpec.clientHistory_bind,
+      StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hv
+    obtain ⟨_, _, hstate, hinv⟩ := D.toRefinement.simulates_client (seed [(src, 0)]) hf hv.1
+    have hseed : relaxTarget (M.insert e) (M.decreaseKey e) T src 0 0 =
+        link D.methods (seed [(src, 0)]) :=
+      relaxTarget_eq_seed (M.framed hV).methods (M.insert e) (M.decreaseKey e)
+        (M.insert_eq hV) (M.decreaseKey_eq hV) (K := K) (V := V) T ⟨off, eds⟩ src 0 0
+    rw [← hseed, clientState_width w] at hstate hinv
+    simp only [client_simps]
+    refine ⟨trivial, ⟨n, hsrc, K, hV, hf.1, hroom, hf.2.1.1, hT.length_eq,
+      hf.2.2.1.mono_right Finset.subset_union_left, hroom.of_le (by dsimp only; omega),
+      seed_valid_queue src 0 hv.1⟩, ?_⟩
+    refine ⟨n, K, V, hV, hT, hA, adj, rfl, hinv, fun v k hk => ?_, hfit, hstate ▸ hv.2⟩
+    exact client_keys (D.abs s) (seed [(src, 0)]) hv.1 hb v k
+      ((congrFun (congrArg Prod.fst hstate) v).symm.trans hk)
 
 end NativeMethods
 

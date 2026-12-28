@@ -304,6 +304,15 @@ noncomputable def ckksAbs {m : ℕ} (P : LeveledParams m)
   materializeCiphertext
     (mulRescale P rlk ℓ (ckksDropLevels P (3 * k) (ℓ + 1) ct) (ckksIterSign P rlk k (ℓ + 1) ct))
 
+/-- `ckksAbs` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + 3 * k]`. -/
+theorem ckksAbs_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (k ℓ : ℕ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * k)))
+    (h : ∀ j, ℓ + 1 ≤ j → j ≤ ℓ + 1 + 3 * k → rlk₁ j = rlk₂ j) :
+    ckksAbs P rlk₁ k ℓ ct = ckksAbs P rlk₂ k ℓ ct := by
+  simp only [ckksAbs, mulRescale, h (ℓ + 1) le_rfl (by omega),
+    ckksIterSign_congr_rlk P k (ℓ + 1) ct fun j hlo hhi => h j (by omega) (by omega)]
+
 /-- Canonical-embedding error bound tracked along `ckksAbs` from input error `E`. -/
 @[expose] noncomputable def ckksAbsErr {m : ℕ} (P : LeveledParams m) (k ℓ : ℕ) (E : ℝ) : ℝ :=
   mulRescaleErr P ℓ 1 1 (dropLevelsErr P 1 (3 * k) (ℓ + 1) E) (ckksIterSignErr P k (ℓ + 1) E)
@@ -373,6 +382,14 @@ noncomputable def ckksCompareSwap {m : ℕ} (P : LeveledParams m)
   let h : ℓ + 1 + 3 * (k + 1) = ℓ + (1 + 3 * (k + 1)) := add_assoc _ _ _
   (materializeCiphertext (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_a) - d),
     materializeCiphertext (ckksDropLevels P (1 + 3 * (k + 1)) ℓ (congrArg P.q h ▸ ct_b) + d))
+
+/-- `ckksCompareSwap` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + 3 * (k + 1)]`. -/
+theorem ckksCompareSwap_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (k ℓ : ℕ)
+    (ct_a ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + 3 * (k + 1))))
+    (h : ∀ j, ℓ + 1 ≤ j → j ≤ ℓ + 1 + 3 * (k + 1) → rlk₁ j = rlk₂ j) :
+    ckksCompareSwap P rlk₁ k ℓ ct_a ct_b = ckksCompareSwap P rlk₂ k ℓ ct_a ct_b := by
+  simp only [ckksCompareSwap, ckksRelu_congr_rlk P k ℓ _ h]
 
 /-- Canonical-embedding error bound tracked along `ckksCompareSwap` from input errors `E_a, E_b`.
 -/
@@ -549,6 +566,26 @@ noncomputable def ckksTournamentMax {m : ℕ} (P : LeveledParams m)
       (Vector.ofFn (cts'.get ∘ Fin.natAdd (BitonicSort.arity r)))
     materializeCiphertext (ckksDropLevels P step ℓ b +
       ckksRelu P rlk k ℓ (congrArg P.q (add_assoc _ _ _).symm ▸ materializeCiphertext (a - b)))
+
+/-- `ckksTournamentMax` depends on `rlk` only at active levels
+`[ℓ + 1, ℓ + r * (1 + 3 * (k + 1))]`. -/
+theorem ckksTournamentMax_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (k ℓ r : ℕ)
+    (cts : Vector (Ciphertext (2 ^ m) (P.q (ℓ + r * (1 + 3 * (k + 1))))) (BitonicSort.arity r))
+    (h : ∀ j, ℓ + 1 ≤ j → j ≤ ℓ + r * (1 + 3 * (k + 1)) → rlk₁ j = rlk₂ j) :
+    ckksTournamentMax P rlk₁ k ℓ r cts = ckksTournamentMax P rlk₂ k ℓ r cts := by
+  induction r generalizing ℓ with
+  | zero => rfl
+  | succ r ih =>
+    simp only [ckksTournamentMax,
+      ih (ℓ + (1 + 3 * (k + 1))) _ fun j hlo hhi =>
+        h j (by omega) (by
+          rw [Nat.succ_mul]
+          omega),
+      ckksRelu_congr_rlk P k ℓ _ fun j hlo hhi =>
+        h j hlo (by
+          rw [Nat.succ_mul]
+          omega)]
 
 /-- Canonical-embedding error bound tracked along `ckksTournamentMax` from uniform input error `E`.
 -/
@@ -971,6 +1008,56 @@ noncomputable def ckksBitonicSort {m : ℕ} (P : LeveledParams m)
     let right := ckksBitonicSort P rlk k (ℓ + (r + 1) * step) r false
       (Vector.ofFn (cts'.get ∘ Fin.natAdd (BitonicSort.arity r)))
     ckksBitonicMerge P rlk k ℓ (r + 1) ascending (Vector.ofFn (Fin.append left.get right.get))
+
+/-- `ckksBitonicSort` depends on `rlk` only at active levels
+`[ℓ + 1, ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))]`. -/
+theorem ckksBitonicSort_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (k ℓ r : ℕ)
+    (ascending : Bool)
+    (cts : Vector (Ciphertext (2 ^ m)
+      (P.q (ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))))) (BitonicSort.arity r))
+    (h : ∀ j, ℓ + 1 ≤ j → j ≤ ℓ + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) →
+      rlk₁ j = rlk₂ j) :
+    ckksBitonicSort P rlk₁ k ℓ r ascending cts = ckksBitonicSort P rlk₂ k ℓ r ascending cts := by
+  have hmerge : ∀ (r' ℓ' : ℕ) (asc : Bool)
+      (v : Vector (Ciphertext (2 ^ m) (P.q (ℓ' + r' * (1 + 3 * (k + 1))))) (BitonicSort.arity r')),
+      (∀ j, ℓ' + 1 ≤ j → j ≤ ℓ' + r' * (1 + 3 * (k + 1)) → rlk₁ j = rlk₂ j) →
+      ckksBitonicMerge P rlk₁ k ℓ' r' asc v = ckksBitonicMerge P rlk₂ k ℓ' r' asc v := by
+    intro r'
+    induction r' with
+    | zero =>
+      intros
+      rfl
+    | succ r' ih =>
+      intro ℓ' asc v hk
+      have hlayer (ct_a ct_b : Ciphertext (2 ^ m)
+          (P.q (ℓ' + r' * (1 + 3 * (k + 1)) + 1 + 3 * (k + 1)))) :
+          ckksCompareSwap P rlk₁ k (ℓ' + r' * (1 + 3 * (k + 1))) ct_a ct_b =
+            ckksCompareSwap P rlk₂ k (ℓ' + r' * (1 + 3 * (k + 1))) ct_a ct_b :=
+        ckksCompareSwap_congr_rlk P k (ℓ' + r' * (1 + 3 * (k + 1))) ct_a ct_b fun j hlo hhi =>
+          hk j (by omega) (by
+            rw [Nat.succ_mul]
+            omega)
+      simp only [ckksBitonicMerge, ckksBitonicCompareLayer, hlayer,
+        ih ℓ' asc _ fun j hlo hhi => hk j hlo (by
+          rw [Nat.succ_mul]
+          omega)]
+  induction r generalizing ℓ ascending with
+  | zero => rfl
+  | succ r ih =>
+    have hstep : BitonicSort.numBitonicLayers (r + 1) * (1 + 3 * (k + 1)) =
+        (r + 1) * (1 + 3 * (k + 1)) + BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1)) := by
+      simp only [BitonicSort.numBitonicLayers_succ]
+      ring
+    have hhi_sub (j : ℕ) (hlo : ℓ + (r + 1) * (1 + 3 * (k + 1)) + 1 ≤ j)
+        (hhi : j ≤ ℓ + (r + 1) * (1 + 3 * (k + 1)) +
+          BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))) :
+        rlk₁ j = rlk₂ j := h j (by omega) (by omega)
+    rw [ckksBitonicSort, ckksBitonicSort]
+    dsimp only
+    rw [ih (ℓ + (r + 1) * (1 + 3 * (k + 1))) true _ hhi_sub,
+      ih (ℓ + (r + 1) * (1 + 3 * (k + 1))) false _ hhi_sub]
+    exact hmerge (r + 1) ℓ ascending _ fun j hlo hhi => h j hlo (by omega)
 
 /-- Canonical-embedding error bound tracked along `ckksBitonicSort` from uniform input error `E`.
 -/

@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.PrefixFre
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.UntilBad.Quadratic
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -214,8 +215,7 @@ private theorem mdIndiffPhase2All_eq_foldlM {M H B : Type} [DecidableEq M]
   induction ms generalizing st with
   | nil => rfl
   | cons m ms ih =>
-    simp only [mdIndiffPhase2All, List.foldlM_cons, StateT.run_bind, StateT.run_map, pmf_norm]
-    exact congrArg (PMF.bind _) (funext fun y => ih y.2)
+    simp only [mdIndiffPhase2All, List.foldlM_cons, rhl_inline, ih]
 
 /-- Two-phase coupled execution starting from state `st`. -/
 @[expose] noncomputable def mdIndiffCoupledFrom {M H B : Type} [DecidableEq M]
@@ -295,34 +295,27 @@ private theorem mdIndiffPhase1_map_state_P {M H B : Type} [DecidableEq M]
   unfold mdIndiffPhase1Handler simPrefixFreeMD
   dsimp only
   cases ht : st.table.lookup p with
-  | some y => simp [PMF.pure_map]
+  | some y => simp only [interp_norm, rhl_inline]
   | none =>
     cases htr : st.tree p.1 with
     | none =>
       simp only [mdIndiffStepNonLeaf, mdIndiffUpdateTree, htr, interp_norm,
-        ProbComp.eval_uniform, pmf_norm]
-      rfl
+        ProbComp.eval_uniform, PMF.map, rhl_inline]
     | some pref =>
       cases hinv : pfInv (pref ++ [p.2]) with
       | none =>
         simp only [mdIndiffStepNonLeaf, mdIndiffUpdateTree, htr, hinv, interp_norm,
-          ProbComp.eval_uniform, pmf_norm]
+          ProbComp.eval_uniform, PMF.map, rhl_inline]
         rfl
       | some m =>
-        simp only [hinv, interp_norm, pmf_norm]
+        simp only [hinv, interp_norm, rhl_inline]
         cases hc : st.cacheF.lookup m with
         | some y =>
-          dsimp only [StateT.run]
-          rw [RandomOracle.answer_of_some (fun _ => PMF.uniformOfFintype H)
-            (RandomOracle.ofList st.cacheF) m y hc]
-          simp only [pmf_norm]
+          simp only [StateT.run, RandomOracle.answer_of_some _ (RandomOracle.ofList st.cacheF) m y
+            hc, rhl_inline]
         | none =>
-          dsimp only [StateT.run]
-          rw [RandomOracle.answer_of_none (fun _ => PMF.uniformOfFintype H)
-            (RandomOracle.ofList st.cacheF) m hc]
-          simp only [mdIndiffStepLeafMiss, pmf_norm]
-          congr 1 with y : 1
-          exact Prod.ext rfl (Prod.ext (RandomOracle.ofList_cons st.cacheF m y) rfl)
+          simp only [StateT.run, RandomOracle.answer_of_none _ (RandomOracle.ofList st.cacheF) m hc,
+            mdIndiffStepLeafMiss, RandomOracle.ofList_cons, PMF.map, rhl_inline]
 
 private theorem mdIndiffPhase1_map_state {M H B : Type} [DecidableEq M]
     [Fintype H] [Nonempty H] [DecidableEq H] [DecidableEq B]
@@ -338,22 +331,18 @@ private theorem mdIndiffPhase1_map_state {M H B : Type} [DecidableEq M]
     (fun q st => ?_) D (mdIndiffCoupledInit iv)
   rcases q with n | (m | p)
   · simp only [mdIndiffPhase1Handler, indiffIdealHandler, sumHandler, StateT.lift, PMF.map,
-      pmf_norm]
+      rhl_inline]
     rfl
   · unfold mdIndiffPhase1Handler indiffIdealHandler
     dsimp only [sumHandler, indiffLazyUniformRO]
     cases hc : st.cacheF.lookup m with
     | some z =>
-      rw [RandomOracle.answer_of_some (fun _ => PMF.uniformOfFintype H)
-        (RandomOracle.ofList st.cacheF) m z hc]
-      simp only [pmf_norm]
+      simp only [RandomOracle.answer_of_some _ (RandomOracle.ofList st.cacheF) m z hc, rhl_inline]
       rfl
     | none =>
-      rw [RandomOracle.answer_of_none (fun _ => PMF.uniformOfFintype H)
-        (RandomOracle.ofList st.cacheF) m hc]
-      simp only [mdIndiffStepHMiss, pmf_norm]
-      congr 1 with z : 1
-      exact Prod.ext rfl (Prod.ext (RandomOracle.ofList_cons st.cacheF m z) rfl)
+      simp only [RandomOracle.answer_of_none _ (RandomOracle.ofList st.cacheF) m hc,
+        mdIndiffStepHMiss, RandomOracle.ofList_cons, PMF.map, rhl_inline]
+      rfl
   · exact mdIndiffPhase1_map_state_P iv pfInv p st
 
 theorem mdIndiffCoupledRun_map_fst {M H B : Type} [DecidableEq M]
@@ -364,8 +353,8 @@ theorem mdIndiffCoupledRun_map_fst {M H B : Type} [DecidableEq M]
       indiffIdealGame (indiffLazyUniformRO M H) (simPrefixFreeMD iv pfInv) D := by
   unfold mdIndiffCoupledRun mdIndiffCoupledFrom indiffIdealGame
   rw [indiffCoupledFrom_map_fst _ fun st₁ => (mdIndiffPhase2All iv pf pfInv st₁.hQueries).run st₁]
-  have h := congrArg (PMF.map Prod.fst) (mdIndiffPhase1_map_state iv pfInv D)
-  simpa only [indiffLazyUniformRO, pmf_norm] using h
+  simpa only [indiffLazyUniformRO, rhl_inline] using
+    congrArg (PMF.map Prod.fst) (mdIndiffPhase1_map_state iv pfInv D)
 
 /-! ### Quadratic bad-event bound for Phase 1 + Phase 2 -/
 

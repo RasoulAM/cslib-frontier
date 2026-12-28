@@ -732,21 +732,18 @@ register_result "cairo-hunsberger-rizzi-checker" where
     { paper := CairoHunsbergerRizzi2018, theorem := "Algorithm 1", locator := "Section 3" }
   ]
   theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.reductionCheck_eq_true_iff,
     Cslib.Algorithms.TemporalNetworks.STNU.reductionCheck_iff
   ]
-  review := .agentReviewed
-  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
-    Claude (Opus 5.6), 2026-12-26, at commit 74467b4ecd4628d9fb842ed08ad0653ad7705037, \
-    recorded on #23046 \
-    (https://github.com/cslib-community/cslib-frontier/pull/23046#issuecomment-8106919567). \
-    It compared the program and the statement with Sections 2 and 3 and Algorithms 1 to 3 of \
-    the source, and ran the source's pseudocode on small networks. A later check found the \
-    program and the statement unchanged at commit c5d982c788122f7e367adcf55f5a9cc05a84f578."
-  scope := "Correctness of the answers, for the hypotheses of the entry \
-    cairo-hunsberger-rizzi-upper-case-reduction, with numbered time-points and links. The \
-    program corrects the printed pseudocode, whose search for a link starts from the lower-case \
-    edge of that link too, and whose repair of the potential does not stop when there is a \
-    negative loop; the module docstring lists the differences. The nearest time-point is \
+  review := .recorded
+  scope := "Correctness of the answers, for numbered time-points and links. STNU.reductionCheck \
+    validates well-formedness (positive lower bounds, ordered bounds, distinct contingent targets) \
+    and executable activations at runtime and runs a fail-closed round loop (returning false on \
+    fuel exhaustion), giving the unconditional characterization reductionCheck_eq_true_iff as well \
+    as reductionCheck_iff under the hypotheses of cairo-hunsberger-rizzi-upper-case-reduction. \
+    The program also corrects the printed pseudocode, whose search for a link starts from the \
+    lower-case edge of that link too, and whose repair of the potential does not stop when there \
+    is a negative loop; the module docstring lists the differences. The nearest time-point is \
     found by looking at all of them. The entry cairo-hunsberger-rizzi-running-time has the \
     source's running time."
 

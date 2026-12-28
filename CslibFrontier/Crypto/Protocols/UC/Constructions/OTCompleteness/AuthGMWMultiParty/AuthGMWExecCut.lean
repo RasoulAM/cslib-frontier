@@ -82,7 +82,8 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
   `Cslib.Crypto.Protocols.UC.authGMWWord_execCut_admissible_witness_of_syncBarrier`,
   `Cslib.Crypto.Protocols.UC.authGMWWord_emulatesOn_execCut_admissible_of_syncBarrier`:
   witnesses and emulation into the execution-capped target.
-* `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_authGMWWord_execCut`,
+* `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_fAuthGMWWord_compSim_of_cost`,
+  `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_authGMWWord_execCut`,
   `Cslib.Crypto.Protocols.UC.isPPT_real_exec_authGMWWord_execCut`: strict-PPT output laws of the
   untruncated ideal and real executions.
 
@@ -268,6 +269,32 @@ theorem authGMWWord_emulatesOn_execCut_admissible_of_syncBarrier (n : ℕ) [NeZe
   fun _ hA => ⟨_, authGMWWord_execCut_admissible_witness_of_syncBarrier n hcap hpoly control hA⟩
 
 /-! ### Strict-PPT output laws of the untruncated executions -/
+
+/-- Strict-PPT output law of the untruncated ideal execution of `(fAuthGMWWord n cap).toProtocol`
+with `compSim S A`, absorbing `A` into `Z` along `exec_compSim` without requiring
+`SteadyAdversaryAdmissible` (`#1212`, `#10521`). -/
+theorem isPPT_ideal_exec_fAuthGMWWord_compSim_of_cost (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {NetQ NetR Q R : Type}
+    {realNet : WordPort (RoutedNetQ n (AuthGMWInput n) NetQ) (RoutedNetR AuthGMWOutput NetR)}
+    {control : WordPort Q R}
+    {S : ExecAdversary n (AuthGMWInput n) AuthGMWOutput (AuthGMWBackQ n) (AuthGMWBackR n)
+      (RoutedNetQ n (AuthGMWInput n) NetQ) (RoutedNetR AuthGMWOutput NetR)}
+    {A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput NetQ NetR Q R}
+    (hS : S.IsPPT (authGMWIdealNetPort n) realNet) (hA : A.IsPPT realNet control)
+    (hcostA : AdversaryRequestCostBounded realNet control A) (C : Finset (Fin n))
+    {Z : Environment n (AuthGMWInput n) AuthGMWOutput Q R}
+    (hZ : Z.IsPPT (authGMWPartyPort n) control)
+    (hcost : ∃ B : ℕ × List Bool → ℕ,
+      ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (authGMWPartyPort n) control).requestCost (Z κ z) (B (κ, z))) :
+    IsPPT encBool (fun κ z => exec (fAuthGMWWord n cap).toProtocol (compSim S A) C Z κ z) :=
+  have hcaps := execCap_fAuthGMWWord_of_cost n cap hS C _
+    (hasPolyRequestCost_absorbAdversary (authGMWPartyPort n) realNet control hcostA C Z hcost)
+  (isPPT_exec_of_reachable (WordPort.computable_partyIndex (authGMWInputPort n))
+    (fAuthGMWWord_isPPT n hcap).toProtocol hS (hZ.absorbAdversary_of_reachable hA C
+      ((hA.liftAdversary (party := authGMWPartyPort n)).replyCapOn_of_cost C Z hcost))
+    C hcaps.1 hcaps.2).congr fun _ _ => congrArg ProbComp.eval (exec_compSim _ _ _ _ _ _ _).symm
 
 /-- Under `authGMWExecCutSource`, one uniform closed strict-PPT machine in `(1^κ, z)` realizes the
 output law of the untruncated ideal execution of `fAuthGMWWord n cap` with

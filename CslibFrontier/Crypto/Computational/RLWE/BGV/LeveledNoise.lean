@@ -34,7 +34,8 @@ sharpness (background: [BrakerskiGentryVaikuntanathan2014], [GentryHaleviSmart20
 1. **Key-sampling law and leveled decoding-error game** (`bgvLeveledKeyLaw`,
    `bgvLeveledDecodeErrorGame`): samples an integer secret `s_int`, per-level `t`-scaled
    relinearization keys for active multiplication levels `1, ..., L` via `RLWE.kskLaw` (filling the
-   unused level-`0` slot with a noiseless `kskEncrypt`), and `m` fresh top-level BGV encryptions of
+   unused level-`0` slot with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`), and `m` fresh
+   top-level BGV encryptions of
    `inputs : Fin m → Negacyclic (ZMod t) d` via `BGV.encryptLaw` (zero-padded via
    `Cslib.ForMathlib.Fin.zeroPadNat`); evaluates `c.evalCt P rlk cts`, decrypts at level `ℓ`, and
    reports whether the result disagrees with `expected`.
@@ -67,7 +68,7 @@ sharpness (background: [BrakerskiGentryVaikuntanathan2014], [GentryHaleviSmart20
   BGV games).
 * Only active multiplication levels `1, ..., L` are sampled in `bgvLeveledKeyLaw`, since
   `Circuit.evalCt` never reads a relinearization key at bottom output level `0`; the unused
-  level-`0` slot is populated deterministically with a noiseless `kskEncrypt`. When `m = 0`, no
+  level-`0` slot is populated with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`. When `m = 0`, no
   fresh inputs are sampled, so `hfresh_bd`, `hin`, and `hsub_in` are guarded by `m ≠ 0 →`; when
   `L = 0`, no relinearization keys are sampled, so `hrlk` and `hsub_rlk` are guarded by `L ≠ 0 →`.
   The secret-norm tail `hs` is inherited from `BGV.circuit_eval_phase_and_noise_le`.
@@ -140,8 +141,9 @@ with integer error polynomials from `rlkErrLaw`. -/
       (rlkErrLaw.map fun e => castPoly (q := P.q (j.val + 1)) ((t : ℤ) • e)) s (s ^ 2)
 
 /-- Probabilistic decoding-error game for leveled BGV circuit evaluation: samples `s_int` from
-`secretLaw`, relinearization keys for levels `1, ..., L` from `bgvLeveledKeyLaw` (with noiseless
-`kskEncrypt` at unused level `0`), and `m` fresh top-level BGV encryptions of `inputs` via
+`secretLaw`, relinearization keys for levels `1, ..., L` from `bgvLeveledKeyLaw` (with the
+zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩` at unused level `0`), and `m` fresh top-level BGV
+encryptions of `inputs` via
 `BGV.encryptLaw` (zero-padded for `idx ≥ m`); evaluates `c.evalCt P rlk cts`, decrypts at level
 `ℓ`, and outputs `true` iff the result differs from `expected`. -/
 @[expose] noncomputable def bgvLeveledDecodeErrorGame {d t L ℓ m : ℕ} (P : LeveledParams d t L)
@@ -156,7 +158,7 @@ with integer error polynomials from `rlkErrLaw`. -/
           (inputs idx)).map fun ctsFin =>
         let rlk : ∀ j : ℕ, KeySwitchKey d (P.q j) (P.ksLen j) := fun j =>
           match j with
-          | 0 => kskEncrypt (P.b 0) (castPoly s_int) ((castPoly s_int) ^ 2) 0 0
+          | 0 => ⟨fun _ => ⟨0, 0⟩⟩
           | k + 1 => if h : k < L then rlkFin ⟨k, h⟩ else ⟨fun _ => 0⟩
         let cts : ℕ → Ciphertext d (P.q L) := fun idx =>
           if h : idx < m then ctsFin ⟨idx, h⟩ else encrypt t (castPoly s_int) 0 0 0
@@ -187,10 +189,11 @@ private theorem bgvLeveled_decrypt_eq {d t L ℓ m B_in : ℕ} (P : LeveledParam
         castPoly (centerLiftPoly (inputs' idx) + (t : ℤ) • e_in idx))
     (he_in : ∀ idx i, |(e_in idx).coeffs i| ≤ (B_in : ℤ))
     (c : Circuit d t L ℓ) (hfresh_bd : m ≠ 0 → t / 2 + t * B_in ≤ P.freshBd)
-    (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ)) :
+    (hdec : 2 * c.noiseBound P < (P.q ℓ : ℝ))
+    (rlk0 : KeySwitchKey d (P.q 0) (P.ksLen 0)) :
     let rlk : ∀ j : ℕ, KeySwitchKey d (P.q j) (P.ksLen j) := fun j =>
       match j with
-      | 0 => kskEncrypt (P.b 0) (castPoly s_int) ((castPoly s_int) ^ 2) 0 0
+      | 0 => rlk0
       | k + 1 => if h : k < L then rlkFin ⟨k, h⟩ else ⟨fun _ => 0⟩
     let cts : ℕ → Ciphertext d (P.q L) := fun idx =>
       if h : idx < m then ctsFin ⟨idx, h⟩ else encrypt t (castPoly s_int) 0 0 0
@@ -199,38 +202,43 @@ private theorem bgvLeveled_decrypt_eq {d t L ℓ m B_in : ℕ} (P : LeveledParam
   intro rlk cts
   have : NeZero t := ⟨(Nat.lt_of_lt_of_le (by decide : 0 < 2) P.ht).ne'⟩
   have : NeZero (P.q ℓ) := ⟨P.q_ne_zero (circuit_level_le c)⟩
+  let rlkG : ∀ j : ℕ, KeySwitchKey d (P.q j) (P.ksLen j)
+    | 0 => kskEncrypt (P.b 0) (castPoly s_int) ((castPoly s_int) ^ 2) 0 0
+    | k + 1 => rlk (k + 1)
+  have hct_eq : ∀ {ℓ'} (c' : Circuit d t L ℓ'), c'.evalCt P rlk cts = c'.evalCt P rlkG cts :=
+    fun c' => by induction c' <;> simp only [Circuit.evalCt, rlkG, *]
   let e_rlk' : ∀ j : ℕ, Fin (P.ksLen j) → Negacyclic ℤ d
     | 0 => 0
     | k + 1 => if h : k < L then e_rlk ⟨k, h⟩ else fun _ => 0
-  have hvalid_rlk : P.ValidRelinKeys s_int rlk e_rlk' :=
-    ⟨fun j hj => by
-      cases j with
-      | zero => simpa only [rlk, e_rlk', Pi.zero_apply, show (fun _ : Fin (P.ksLen 0) =>
+  have hvalid_rlk : P.ValidRelinKeys s_int rlkG e_rlk' :=
+    ⟨fun
+      | 0, _ => by
+        simpa only [rlkG, e_rlk', Pi.zero_apply, show (fun _ : Fin (P.ksLen 0) =>
           (t : ℤ) • (0 : Negacyclic ℤ d)) = 0 from funext fun _ => smul_zero _] using
           isKSK_kskEncrypt (P.b 0) (castPoly s_int) ((castPoly s_int) ^ 2) 0 0
-      | succ k => simpa only [rlk, e_rlk', Nat.lt_of_succ_le hj, ↓reduceDIte] using
+      | k + 1, hj => by
+        simpa only [rlkG, rlk, e_rlk', Nat.lt_of_succ_le hj, ↓reduceDIte] using
           hrlk_ksk ⟨k, Nat.lt_of_succ_le hj⟩,
-     fun j hj => by
-      cases j with
-      | zero => exact fun _ _ => by simp [e_rlk']
-      | succ k =>
-          exact fun r i => by
-            simpa only [e_rlk', Nat.lt_of_succ_le hj, ↓reduceDIte] using
-              he_rlk ⟨k, Nat.lt_of_succ_le hj⟩ r i⟩
-  have hvalid_fresh : P.ValidFreshInputs s_int (zeroPadNat inputs') cts := fun idx => by
-    by_cases h : idx < m
-    · exact ⟨centerLiftPoly (inputs' ⟨idx, h⟩) + (t : ℤ) • e_in ⟨idx, h⟩,
+     fun
+      | 0, _ => fun _ _ => by simp [e_rlk']
+      | k + 1, hj => fun r i => by
+        simpa only [e_rlk', Nat.lt_of_succ_le hj, ↓reduceDIte] using
+          he_rlk ⟨k, Nat.lt_of_succ_le hj⟩ r i⟩
+  have hvalid_fresh : P.ValidFreshInputs s_int (zeroPadNat inputs') cts := fun idx =>
+    if h : idx < m then
+      ⟨centerLiftPoly (inputs' ⟨idx, h⟩) + (t : ℤ) • e_in ⟨idx, h⟩,
         by simpa only [cts, h, ↓reduceDIte] using hcts_ph ⟨idx, h⟩,
         by simp only [zeroPadNat_of_lt _ h, map_add, castPoly_centerLiftPoly,
           castPoly_smul_self, add_zero],
         fun i => (abs_encrypt_phase_le (inputs' ⟨idx, h⟩) (he_in ⟨idx, h⟩) i).trans
           (by exact_mod_cast hfresh_bd (Nat.ne_of_gt (Nat.zero_lt_of_lt h)))⟩
-    · exact ⟨0, by simp only [cts, h, ↓reduceDIte, phase_encrypt,
+    else ⟨0, by simp only [cts, h, ↓reduceDIte, phase_encrypt,
         show centerLiftPoly (0 : Negacyclic (ZMod t) d) = 0 from
           Negacyclic.ext (funext fun _ => by simp), smul_zero, add_zero],
         by simp only [zeroPadNat_of_not_lt _ h, map_zero], fun _ => by simp⟩
-  obtain ⟨v, hph, hmod, hv⟩ := circuit_eval_phase_and_noise_le P s_int hs rlk e_rlk' hvalid_rlk
+  obtain ⟨v, hph, hmod, hv⟩ := circuit_eval_phase_and_noise_le P s_int hs rlkG e_rlk' hvalid_rlk
     (zeroPadNat inputs') cts hvalid_fresh c
+  rw [hct_eq c]
   exact decrypt_of_phase (castPoly (q := P.q ℓ) s_int) _ v _ hph hmod fun i => by
     exact_mod_cast (show (2 : ℝ) * |(v.coeffs i : ℝ)| < (P.q ℓ : ℝ) by linarith [hv i])
 
@@ -571,5 +579,45 @@ private example :
   rw [PMF.toOuterMeasure_map_apply]
   simpa only [δ_e, Set.preimage_ofPred_eq, add_sub_cancel_left, Nat.cast_ofNat] using
     witness_coin_support_zero
+
+/-- Level-`0` relinearization-key isolation witness: `bgvLeveledDecodeErrorGame` is definitionally
+equal to the game body filling unused level `0` with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`,
+while `bgvLeveledKeyLaw` emits genuine `t`-scaled `IsKSK` relinearization keys at every active
+level `1, ..., L`. -/
+private example {d t L ℓ m : ℕ} (P : LeveledParams d t L)
+    (s_int : Negacyclic ℤ d) (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
+    (inputs : Fin m → Negacyclic (ZMod t) d) (c : Circuit d t L ℓ)
+    (expected : Negacyclic (ZMod t) d) :
+    (letI : NeZero (P.q L) := ⟨P.q_ne_zero (Nat.le_refl L)⟩
+     bgvLeveledDecodeErrorGame P secretLaw inErrLaw rlkErrLaw inputs c expected =
+       secretLaw.bind fun s_int =>
+         (bgvLeveledKeyLaw P s_int rlkErrLaw).bind fun rlkFin =>
+           (Probability.PMF.pi fun idx : Fin m =>
+             encryptLaw (t := t) (inErrLaw.map (castPoly (q := P.q L))) (castPoly s_int)
+               (inputs idx)).map fun ctsFin =>
+             let rlk : ∀ j : ℕ, KeySwitchKey d (P.q j) (P.ksLen j) := fun j =>
+               match j with
+               | 0 => ⟨fun _ => ⟨0, 0⟩⟩
+               | k + 1 => if h : k < L then rlkFin ⟨k, h⟩ else ⟨fun _ => 0⟩
+             let cts : ℕ → Ciphertext d (P.q L) := fun idx =>
+               if h : idx < m then ctsFin ⟨idx, h⟩ else encrypt t (castPoly s_int) 0 0 0
+             decide (decrypt t (castPoly (q := P.q ℓ) s_int) (c.evalCt P rlk cts) ≠ expected)) ∧
+    (∀ rlkFin ∈ (bgvLeveledKeyLaw P s_int rlkErrLaw).support, ∀ j : Fin L,
+      letI : NeZero (P.q (j.val + 1)) := ⟨P.q_ne_zero (Nat.succ_le_of_lt j.isLt)⟩
+      ∃ e : Fin (P.ksLen (j.val + 1)) → Negacyclic ℤ d,
+        IsKSK (P.b (j.val + 1)) (castPoly (q := P.q (j.val + 1)) s_int)
+          ((castPoly (q := P.q (j.val + 1)) s_int) ^ 2) (rlkFin j) (fun r => (t : ℤ) • e r) ∧
+        ∀ r, e r ∈ rlkErrLaw.support) := by
+  refine ⟨rfl, fun rlkFin hmem j => ?_⟩
+  have : ∀ k : Fin L, NeZero (P.q (k.val + 1)) :=
+    fun k => ⟨P.q_ne_zero (Nat.succ_le_of_lt k.isLt)⟩
+  rw [bgvLeveledKeyLaw] at hmem
+  have hj := (Probability.PMF.mem_support_pi_iff _ rlkFin).mp hmem j
+  rw [show (fun e : Negacyclic ℤ d => castPoly (q := P.q (j.val + 1)) ((t : ℤ) • e)) =
+      (castPoly (q := P.q (j.val + 1))) ∘ ((t : ℤ) • ·) from rfl, ← PMF.map_comp] at hj
+  obtain ⟨e, hksk, he⟩ := exists_isKSK_of_mem_support_kskLaw hj
+  choose e' he' hsmul using fun r => (PMF.mem_support_map_iff _ _ _).mp (he r)
+  exact ⟨e', by simpa only [show e = fun r => (t : ℤ) • e' r from funext fun r => (hsmul r).symm]
+    using hksk, he'⟩
 
 end Cslib.Crypto.RLWE.BGV

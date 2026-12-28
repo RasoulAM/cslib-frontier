@@ -37,14 +37,7 @@ register_result "odonnell-affine-partitions" where
     Cslib.BitString.SubcubePartition.IsPartition.exists_affinePartition,
     Cslib.MachineLearning.UniformLearning.kmCode_learns_affinePartition
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
-    arXiv:2105.10386v1 Section 3.6 Exercise 3.26 printed pp. 87-88 (with Proposition 3.16 p. 74 \
-    and Theorem 3.38 p. 83, SHA-256 624b33577351086b): all 6 criteria pass. All six theorems and \
-    six corollaries across AffinePartition.lean, ParityPartition.lean, and AffineLearning.lean \
-    (paired with isOraclePPTOn_kmCode in CircuitLearning.lean) faithfully formalize parts (a), \
-    (b), and (c)."
+  review := .recorded
   scope := "Ordinary trees test independent coordinate rows. Linear tests give a partition \
     of size at most the leaf count and codimension at most the depth, even for dependent rows. \
     Subcube partitions fix coordinates. For s affine cells of codimension at most k the \

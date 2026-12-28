@@ -21,6 +21,7 @@ namespace CslibFrontierTests.Algorithms.Lean.MaxFlow.EDCS
 
 open Cslib.Algorithms.Lean.MaxFlow
 open Cslib.Algorithms.Lean.MaxFlow.EDCS
+open Cslib.Algorithms.Lean.Matroid (bipartiteEdges mem_bipartiteEdges)
 
 public section
 
@@ -35,7 +36,7 @@ theorem extremal_one_witness :
       IsMaxMatching (extremalGraph 1) M_G ∧ M_G.card = 3 ∧
       IsMaxMatching (extremalSubgraph 1) M_H ∧ M_H.card = 2 ∧
       (∀ M, IsMatching (extremalGraph 1) M → 2 * 2 * M.card ≤ (2 * 3 + 2) * M_H.card) ∧
-      (edgeSet (extremalSubgraph 1)).card ≤ 3 * M_G.card := by
+      (bipartiteEdges (extremalSubgraph 1)).card ≤ 3 * M_G.card := by
   obtain ⟨hEDCS, ⟨M_G, hMG, hcardG⟩, ⟨M_H, hMH, hcardH⟩⟩ := edcs_extremal_three_half_tight 1
   exact ⟨hEDCS, M_G, M_H, hMG, hcardG, hMH, hcardH,
     fun _ hM => edcs_matching_approx hEDCS (by decide : 2 ≤ 3) hMH hM,
@@ -75,39 +76,41 @@ theorem truncated_hk_witness :
 /-- Concrete lazy-epoch witness: starting from a tight `3/2`-approximate matching `M₀` of size `4`
 on a `6`-edge matching graph `G₀` (`Fin 7 × Fin 7`), applying either `d = 1` edge insertion
 (`G_ins`, inserting `(6, 6)`) or `d = 1` edge deletion (`G_del`, deleting `(3, 3)` so
-`M₀ ∩ edgeSet G_del = M_del` has size `3`) with `p = 1, q = 4` certifies both
-`IsMatching G_curr (M₀ ∩ edgeSet G_curr)` and the tight Gupta–Peng bound
-`6 * |M'| ≤ 12 * |M₀ ∩ edgeSet G_curr|`. -/
+`M₀ ∩ bipartiteEdges G_del = M_del` has size `3`) with `p = 1, q = 4` certifies both
+`IsMatching G_curr (M₀ ∩ bipartiteEdges G_curr)` and the tight Gupta–Peng bound
+`6 * |M'| ≤ 12 * |M₀ ∩ bipartiteEdges G_curr|`. -/
 theorem epoch_approx_witness :
     let G₀ : Fin 7 × Fin 7 → Bool := fun ⟨u, v⟩ => decide (u = v ∧ u.val < 6)
     let M₀ : Finset (Fin 7 × Fin 7) := {(0, 0), (1, 1), (2, 2), (3, 3)}
     let G_ins : Fin 7 × Fin 7 → Bool := fun p => G₀ p || decide (p = (6, 6))
     let G_del : Fin 7 × Fin 7 → Bool := fun p => G₀ p && decide (p ≠ (3, 3))
     let M_del : Finset (Fin 7 × Fin 7) := {(0, 0), (1, 1), (2, 2)}
-    M₀ ∩ edgeSet G_ins = M₀ ∧
-      IsMatching G_ins (M₀ ∩ edgeSet G_ins) ∧
-      (edgeSet G_ins \ edgeSet G₀).card = 1 ∧ (edgeSet G₀ \ edgeSet G_ins).card = 0 ∧
+    M₀ ∩ bipartiteEdges G_ins = M₀ ∧
+      IsMatching G_ins (M₀ ∩ bipartiteEdges G_ins) ∧
+      (bipartiteEdges G_ins \ bipartiteEdges G₀).card = 1 ∧
+      (bipartiteEdges G₀ \ bipartiteEdges G_ins).card = 0 ∧
       (∀ M' : Finset (Fin 7 × Fin 7), IsMatching G_ins M' →
         2 * (4 - 1) * M'.card ≤ 4 * 3 * M₀.card) ∧
-    M₀ ∩ edgeSet G_del = M_del ∧
-      IsMatching G_del (M₀ ∩ edgeSet G_del) ∧
-      (edgeSet G_del \ edgeSet G₀).card = 0 ∧ (edgeSet G₀ \ edgeSet G_del).card = 1 ∧
+    M₀ ∩ bipartiteEdges G_del = M_del ∧
+      IsMatching G_del (M₀ ∩ bipartiteEdges G_del) ∧
+      (bipartiteEdges G_del \ bipartiteEdges G₀).card = 0 ∧
+      (bipartiteEdges G₀ \ bipartiteEdges G_del).card = 1 ∧
       (∀ M' : Finset (Fin 7 × Fin 7), IsMatching G_del M' →
         2 * (4 - 1) * M'.card ≤ 4 * 3 * M_del.card) := by
   intro G₀ M₀ G_ins G_del M_del
   have hM0 : IsMatching G₀ M₀ := by decide
   have hM0_card : M₀.card = 4 := by decide
-  have hG0_card : (edgeSet G₀).card = 6 := by decide
-  have hIns_eq : M₀ ∩ edgeSet G_ins = M₀ := by decide
-  have hDel_eq : M₀ ∩ edgeSet G_del = M_del := by decide
-  have hIns_add : (edgeSet G_ins \ edgeSet G₀).card = 1 := by decide
-  have hIns_del : (edgeSet G₀ \ edgeSet G_ins).card = 0 := by decide
-  have hDel_add : (edgeSet G_del \ edgeSet G₀).card = 0 := by decide
-  have hDel_del : (edgeSet G₀ \ edgeSet G_del).card = 1 := by decide
+  have hG0_card : (bipartiteEdges G₀).card = 6 := by decide
+  have hIns_eq : M₀ ∩ bipartiteEdges G_ins = M₀ := by decide
+  have hDel_eq : M₀ ∩ bipartiteEdges G_del = M_del := by decide
+  have hIns_add : (bipartiteEdges G_ins \ bipartiteEdges G₀).card = 1 := by decide
+  have hIns_del : (bipartiteEdges G₀ \ bipartiteEdges G_ins).card = 0 := by decide
+  have hDel_add : (bipartiteEdges G_del \ bipartiteEdges G₀).card = 0 := by decide
+  have hDel_del : (bipartiteEdges G₀ \ bipartiteEdges G_del).card = 1 := by decide
   have hEp0 : ∀ M'' : Finset (Fin 7 × Fin 7), IsMatching G₀ M'' → 2 * M''.card ≤ 3 * M₀.card := by
     intro M'' hM''
-    have hsub : M'' ⊆ edgeSet G₀ := fun e he =>
-      Finset.mem_filter.mpr ⟨Finset.mem_univ _, hM''.1 e he⟩
+    have hsub : M'' ⊆ bipartiteEdges G₀ := fun e he =>
+      mem_bipartiteEdges.mpr (hM''.1 e he)
     have hle := Finset.card_le_card hsub
     omega
   obtain ⟨hMins, hAins⟩ := epoch_approx_preserved (G₀ := G₀) (G_curr := G_ins) (M₀ := M₀)
@@ -120,8 +123,8 @@ theorem epoch_approx_witness :
 /-- Concrete dynamic in-epoch `delete (0, 0)` + `insert (0, 0)` witness for
 `epoch_approx_preserved_of_subset`: after lazily deleting `(0, 0)` from `M₀` and re-inserting
 `(0, 0)` into the graph (`G_reins = G₀`), the lazily maintained matching `M_curr = M₀ \ {(0, 0)}`
-is a strict subset of `M₀ ∩ edgeSet G_reins` (`M_curr ≠ M₀ ∩ edgeSet G_reins`), yet satisfies the
-combined update budget (`M_curr ⊆ M₀ ∩ edgeSet G_reins`,
+is a strict subset of `M₀ ∩ bipartiteEdges G_reins` (`M_curr ≠ M₀ ∩ bipartiteEdges G_reins`),
+yet satisfies the combined update budget (`M_curr ⊆ M₀ ∩ bipartiteEdges G_reins`,
 `|M₀| + |E(G_reins) \ E(G₀)| = 4 ≤ 3 + 2 = |M_curr| + d`) and certifies both
 `IsMatching G_reins M_curr` and the tight factor-`2` Gupta–Peng bound at `d = 2`, `p = 1`,
 `q = 2`. -/
@@ -131,18 +134,18 @@ theorem epoch_approx_reinsert_witness :
     let G_del : Fin 4 × Fin 4 → Bool := fun p => G₀ p && decide (p ≠ (0, 0))
     let G_reins : Fin 4 × Fin 4 → Bool := fun p => G_del p || decide (p = (0, 0))
     let M_curr : Finset (Fin 4 × Fin 4) := {(1, 1), (2, 2), (3, 3)}
-    M_curr ⊆ M₀ ∩ edgeSet G_reins ∧
-      M_curr ≠ M₀ ∩ edgeSet G_reins ∧
+    M_curr ⊆ M₀ ∩ bipartiteEdges G_reins ∧
+      M_curr ≠ M₀ ∩ bipartiteEdges G_reins ∧
       IsMatching G_reins M_curr ∧
       (∀ M' : Finset (Fin 4 × Fin 4), IsMatching G_reins M' →
         1 * (2 - 1) * M'.card ≤ 2 * 1 * M_curr.card) := by
   intro G₀ M₀ G_del G_reins M_curr
   have hM0 : IsMatching G₀ M₀ := by decide
-  have hsub : M_curr ⊆ M₀ ∩ edgeSet G_reins := by decide
-  have hne : M_curr ≠ M₀ ∩ edgeSet G_reins := by decide
+  have hsub : M_curr ⊆ M₀ ∩ bipartiteEdges G_reins := by decide
+  have hne : M_curr ≠ M₀ ∩ bipartiteEdges G_reins := by decide
   have hM0_card : M₀.card = 4 := by decide
   have hMcurr_card : M_curr.card = 3 := by decide
-  have hadd : (edgeSet G_reins \ edgeSet G₀).card = 0 := by decide
+  have hadd : (bipartiteEdges G_reins \ bipartiteEdges G₀).card = 0 := by decide
   have hEp0 : ∀ M'' : Finset (Fin 4 × Fin 4), IsMatching G₀ M'' → 1 * M''.card ≤ 1 * M₀.card := by
     intro M'' hM''
     have hle := hM''.card_le_card_left
@@ -156,24 +159,25 @@ theorem epoch_approx_reinsert_witness :
 
 /-- Hypothesis-tightness witness for `hM₀ : IsMatching G₀ M₀` in `epoch_approx_preserved` at
 `d = 0`, `p = 1`, `q = 2`:
-1. Without vertex-disjointness (`M_bad ⊆ edgeSet G₁` sharing left vertex `0`), lazy pruning
-   `M_bad ∩ edgeSet G₁` fails `IsMatching G₁`.
+1. Without vertex-disjointness (`M_bad ⊆ bipartiteEdges G₁` sharing left vertex `0`), lazy
+   pruning `M_bad ∩ bipartiteEdges G₁` fails `IsMatching G₁`.
 2. Without graph membership (`IsMatching (fun _ => true) M_off` vertex-disjoint of size `2` outside
-   `edgeSet G₂`, where `G₂` has a single edge `(0, 0)`), every initial-epoch hypothesis holds yet
-   `M_off ∩ edgeSet G₂ = ∅` violates the preserved approximation bound against `M' = {(0, 0)}`. -/
+   `bipartiteEdges G₂`, where `G₂` has a single edge `(0, 0)`), every initial-epoch hypothesis
+   holds yet `M_off ∩ bipartiteEdges G₂ = ∅` violates the preserved approximation bound against
+   `M' = {(0, 0)}`. -/
 theorem not_epoch_approx_without_isMatching :
     let G₁ : Fin 2 × Fin 2 → Bool := fun ⟨u, _⟩ => decide (u = 0)
     let M_bad : Finset (Fin 2 × Fin 2) := {(0, 0), (0, 1)}
     let G₂ : Fin 3 × Fin 3 → Bool := fun p => decide (p = (0, 0))
     let M_off : Finset (Fin 3 × Fin 3) := {(1, 1), (2, 2)}
     let M' : Finset (Fin 3 × Fin 3) := {(0, 0)}
-    (M_bad ⊆ edgeSet G₁ ∧
+    (M_bad ⊆ bipartiteEdges G₁ ∧
        (∀ M'' : Finset (Fin 2 × Fin 2), IsMatching G₁ M'' → 1 * M''.card ≤ 1 * M_bad.card) ∧
-       ¬ IsMatching G₁ (M_bad ∩ edgeSet G₁)) ∧
+       ¬ IsMatching G₁ (M_bad ∩ bipartiteEdges G₁)) ∧
     (IsMatching (fun _ => true) M_off ∧
        (∀ M'' : Finset (Fin 3 × Fin 3), IsMatching G₂ M'' → 2 * M''.card ≤ 1 * M_off.card) ∧
        IsMatching G₂ M' ∧
-       ¬ (2 * (2 - 1) * M'.card ≤ 2 * 1 * (M_off ∩ edgeSet G₂).card)) := by
+       ¬ (2 * (2 - 1) * M'.card ≤ 2 * 1 * (M_off ∩ bipartiteEdges G₂).card)) := by
   intro G₁ M_bad G₂ M_off M'
   refine ⟨⟨by decide, fun M'' hM'' => ?_, by decide⟩,
     ⟨by decide, fun M'' hM'' => ?_, by decide, by decide⟩⟩
@@ -181,10 +185,10 @@ theorem not_epoch_approx_without_isMatching :
     have hcard : M_bad.card = 2 := by decide
     have hfin : Fintype.card (Fin 2) = 2 := by decide
     omega
-  · have hsub : M'' ⊆ edgeSet G₂ := fun e he =>
-      Finset.mem_filter.mpr ⟨Finset.mem_univ _, hM''.1 e he⟩
+  · have hsub : M'' ⊆ bipartiteEdges G₂ := fun e he =>
+      mem_bipartiteEdges.mpr (hM''.1 e he)
     have hle := Finset.card_le_card hsub
-    have hG2 : (edgeSet G₂).card = 1 := by decide
+    have hG2 : (bipartiteEdges G₂).card = 1 := by decide
     have hMoff : M_off.card = 2 := by decide
     omega
 

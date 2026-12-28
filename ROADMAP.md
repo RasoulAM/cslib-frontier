@@ -56,8 +56,6 @@ The size labels describe prerequisite breadth, not staffing or calendar estimate
 - **Bulatov–Zhuk: the finite-domain CSP dichotomy — optional, very large**: For every fixed finite constraint language, prove its CSP is in P or NP-complete, following the tractability route of either [Bulatov](https://arxiv.org/abs/1703.03021) or [Zhuk](https://arxiv.org/abs/1704.01914v11), not both.
   The tractability algorithm has a native polynomial bound, with template-dependent constants kept separate from instance size.
   Special cases and reductions are milestones, not the full dichotomy.
-- **QIP = PSPACE — optional, large**: Following [Jain–Ji–Upadhyay–Watrous](https://cs.uwaterloo.ca/~watrous/Papers/QIPequalsPSPACE.pdf), prove both inclusions for polynomial-time quantum interactive proofs with a uniform verifier, unrestricted prover strategies and explicit completeness and soundness gaps.
-  The upper bound needs a polynomial-space matrix multiplicative-weights argument with controlled precision; quantum circuit simulation alone does not provide it.
 - **MIP\* = RE — optional, large integration project; exceptional if rebuilt from scratch**: Prove the characterization of RE in [Ji–Natarajan–Vidick–Wright–Yuen, v4](https://arxiv.org/abs/2001.04383v4) as a native class equality, with finite-dimensional tensor-product strategies, their supremum over unbounded finite dimensions and a uniform polynomial-time verifier.
   Distinguish classical MIP from commuting-operator models.
   Follow the foundation-first route of [#6149](https://github.com/cslib-community/cslib-frontier/issues/6149); the Apache-2.0 [MIPRE formalization](https://github.com/vidick/MIPRE-formalization) is a reference, not vendored.

@@ -369,6 +369,11 @@ theorem renyiDiv_discreteGaussian_int_eq {σ α : ℝ} (hσ : 0 < σ) (hα : 1 <
   have hpi : Real.pi ≠ 0 := Real.pi_pos.ne'
   field_simp [hpi, hσ.ne']
 
+/-- Adding centered discrete Gaussian noise `N_ℤ(0, σ²)` to `q x` produces `N_ℤ(q x, σ²)`. -/
+theorem addNoise_discreteGaussian {D : Type*} (q : D → ℤ) {σ : ℝ} (hσ : 0 < σ) (x : D) :
+    addNoise q (discreteGaussian σ hσ 0) x = discreteGaussian σ hσ (q x) := by
+  rw [addNoise_eq_map, discreteGaussian_map_add, zero_add]
+
 /-- **1-D discrete Gaussian zCDP mechanism** [CanonneKamathSteinke2020, Theorem 4]: adding centered
 discrete Gaussian noise `N_ℤ(0, σ²)` (`σ > 0`) to an integer-valued query `q` of sensitivity `Δ`
 over arbitrary `(D, Adj)` satisfies `(Δ² / (2 σ²))`-zCDP. -/
@@ -377,14 +382,7 @@ theorem zeroConcentratedDP_addNoise_discreteGaussian {D : Type*} {Adj : D → D 
     (hq : Sensitivity Adj (fun x => (q x : ℝ)) Δ) :
     ZeroConcentratedDP Adj (addNoise q (discreteGaussian σ hσ 0)) (Δ ^ 2 / (2 * σ ^ 2)) := by
   refine ⟨by positivity, fun x y hxy α hα => ?_⟩
-  have hadd (z : D) : addNoise q (discreteGaussian σ hσ 0) z = discreteGaussian σ hσ (q z) := by
-    ext r
-    rw [addNoise_apply]
-    have h := congrFun (congrArg DFunLike.coe (discreteGaussian_map_add σ hσ 0 (q z))) r
-    rw [zero_add, Probability.PMF.map_apply_eq_of_unique _ (a₀ := r - q z) (by omega)
-      fun _ _ heq => by omega] at h
-    exact h
-  rw [hadd x, hadd y]
+  rw [addNoise_discreteGaussian q hσ x, addNoise_discreteGaussian q hσ y]
   refine (renyiDiv_discreteGaussian_int_le hσ hα (q x) (q y)).trans ?_
   have hsq : ((q x : ℝ) - q y) ^ 2 ≤ Δ ^ 2 := by
     rw [← sq_abs]

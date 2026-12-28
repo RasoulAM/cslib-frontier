@@ -535,7 +535,8 @@ theorem isMonotonic_maxFlowRep : SeededRepFn.IsMonotonic maxFlowRep := by
     obtain ⟨Xv', hsXv', hvXv', hXv'_top⟩ := exists_cutWeight_eq_minRealCutBetween G'.weight hsv
     have hXv' : cutWeight G'.weight Xv' = maxFlowRep G' s v :=
       WithTop.coe_injective (hXv'_top.trans (coe_maxFlowRep_of_ne G' hsv).symm)
-    have hsub := cutWeight_union_add_cutWeight_inter_le_of_nonneg G'.weight G'.weight_nonneg Xw Xv'
+    have hsub := cutWeight_union_add_cutWeight_inter_le_of_nonneg G'.weight
+      (fun u v _ => G'.weight_nonneg u v) Xw Xv'
     have hinter : maxFlowRep G' s w ≤ cutWeight G'.weight (Xw ∩ Xv') :=
       WithTop.coe_le_coe.mp
         ((coe_maxFlowRep_of_ne G' hsw).trans_le

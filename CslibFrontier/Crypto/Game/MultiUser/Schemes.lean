@@ -15,6 +15,7 @@ public import CslibFrontier.Crypto.Game.MultiUser
 public import CslibFrontier.Crypto.Game.MultiUser.Forgery
 public import CslibFrontier.Crypto.Game.MultiUser.Sample
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -248,8 +249,7 @@ theorem INDCPA.indcpaMU {E : SymmetricCipher} (h : E.INDCPA) {users : ℕ → �
 theorem eval_singleForgeGame_ciForgeSpec (E : SymmetricCipher) (adversary : CIAdversary) (n : ℕ) :
     ProbComp.eval (E.ciForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (E.ciGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, ciForgeSpec, ciGame, ProbComp.eval_bind,
-    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  simp only [MUForgeSpec.singleForgeGame, ciForgeSpec, ciGame, rhl_inline]
   congr 1 with k : 1
   change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
     (ProbComp.eval (((adversary n []).runState (E.ciEncryptionOracle n k)).run [])).bind _
@@ -382,8 +382,7 @@ namespace WordSignatureScheme
 theorem eval_singleForgeGame_eufForgeSpec (S : WordSignatureScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (S.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (S.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte,
-    ProbComp.eval_bind]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte, rhl_inline]
   congr 1 with keys : 1
   change (ProbComp.eval (((adversary n keys.1).runState _).run [])).bind _ =
     (ProbComp.eval (((adversary n keys.1).runState (S.signingOracle keys.2)).run [])).bind _
@@ -488,8 +487,7 @@ namespace SignatureScheme
 theorem eval_singleForgeGame_eufForgeSpec (S : SignatureScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (S.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (S.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte,
-    ProbComp.eval_bind]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte, rhl_inline]
   congr 1 with keys : 1
   change (ProbComp.eval (((adversary n keys.1).runState _).run [])).bind _ =
     (ProbComp.eval (((adversary n keys.1).runState (S.signingOracle n keys.2)).run [])).bind _
@@ -598,8 +596,7 @@ namespace MACScheme
 theorem eval_singleForgeGame_sufForgeSpec (M : MACScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (M.sufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (M.sufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, sufForgeSpec, sufCmaGame, ProbComp.eval_bind,
-    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  simp only [MUForgeSpec.singleForgeGame, sufForgeSpec, sufCmaGame, rhl_inline]
   congr 1 with sk : 1
   change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
     (ProbComp.eval (((adversary n []).runState (M.signingPairOracle n sk)).run [])).bind _
@@ -711,8 +708,7 @@ theorem SUFCMA.sufCmaMU {M : MACScheme} (h : M.SUFCMA) {users : ℕ → ℕ}
 theorem eval_singleForgeGame_eufForgeSpec (M : MACScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (M.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (M.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ProbComp.eval_bind,
-    ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, rhl_inline]
   congr 1 with sk : 1
   change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
     (ProbComp.eval (((adversary n []).runState (M.signingOracle n sk)).run [])).bind _
@@ -831,7 +827,7 @@ theorem eval_singleSampleGame_kemRealChallenge (keyGen : ℕ → ProbComp (List 
     (encaps : ℕ → List Bool → ProbComp (List Bool × List Bool)) (D : Distinguisher) (n : ℕ) :
     ProbComp.eval (singleSampleGame (kemRealChallenge keyGen encaps) D n) =
       ProbComp.eval (kemRealGame keyGen encaps D n) := by
-  simp [singleSampleGame, kemRealChallenge, kemRealGame, kemRealGameWith, ProbComp.eval_bind]
+  simp only [singleSampleGame, kemRealChallenge, kemRealGame, kemRealGameWith, rhl_inline]
 
 /-- `singleSampleGame (kemIdealChallenge keyLen keyGen encaps)` matches `kemIdealGame`. -/
 theorem eval_singleSampleGame_kemIdealChallenge (keyLen : ℕ → ℕ)
@@ -839,8 +835,8 @@ theorem eval_singleSampleGame_kemIdealChallenge (keyLen : ℕ → ℕ)
     (encaps : ℕ → List Bool → ProbComp (List Bool × List Bool)) (D : Distinguisher) (n : ℕ) :
     ProbComp.eval (singleSampleGame (kemIdealChallenge keyLen keyGen encaps) D n) =
       ProbComp.eval (kemIdealGame keyLen keyGen encaps D n) := by
-  simp [singleSampleGame, kemIdealChallenge, kemIdealGame, kemIdealGameWith, kemRealGameWith,
-    ProbComp.eval_bind]
+  simp only [singleSampleGame, kemIdealChallenge, kemIdealGame, kemIdealGameWith, kemRealGameWith,
+    rhl_inline]
 
 /-- Real multi-user KEM IND-CPA experiment with `users n` independent KEM instances, lifted
 directly through `muSampleGame`. -/

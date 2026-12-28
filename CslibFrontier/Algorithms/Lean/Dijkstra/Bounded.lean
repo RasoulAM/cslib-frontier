@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.Dijkstra.Client
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import CslibFrontier.Foundations.Data.Finset.Update
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -43,10 +43,16 @@ open Cslib.DataStructure Cslib.DataStructure.PriorityQueue
 
 variable {n K V : ℕ}
 
-/-- Reach the given vertices at the given distances. -/
+/-- Reach the given vertices at the given distances: an unreached vertex is inserted into the queue,
+and a reached vertex whose distance improves has its key decreased. -/
 def seed : List (Fin n × ℕ) → (spec n K V).Client Unit
   | [] => pure ()
-  | (v, d) :: l => setDist v d >>= fun _ => queue (.insert v d) >>= fun _ => seed l
+  | (v, d) :: l => relaxDist v d >>= fun _ => seed l
+
+/-- Seeding a single entry `(v, d)` relaxes `v` to distance `d`. -/
+theorem seed_singleton (v : Fin n) (d : ℕ) :
+    seed (K := K) (V := V) [(v, d)] = relaxDist v d := by
+  simp [seed]
 
 /-- One round: extract a vertex of least key, and relax the edges out of it if its distance is below
 its bound. The answer is the number of rounds left, `0` if the queue was empty. -/
@@ -302,43 +308,75 @@ private theorem boundedLoop_runs (hβ : ∀ u, (adj u).head? = some (u, β u))
             Finset.compl_insert, add_mul, pot, zero_mul]
           omega)⟩
 
-private theorem seed_runs (hV : K < V) (pU : ℕ) (l : List (Fin n × ℕ)) :
-    ∀ dm : Dictionary.State n, (l.map (·.1)).Nodup → (∀ e ∈ l, dm e.1 = none ∧ e.2 ≤ K) →
-      ∃ dm' : Dictionary.State n, (∀ v d, dm' v = some d ↔ (v, d) ∈ l ∨ dm v = some d) ∧
-        ClientRuns rate pU 0 (syncQ ∅ dm, dm, adj) (seed (K := K) (V := V) l)
-          (syncQ ∅ dm', dm', adj)
-          (l.length * (rate .distance + (rate .insert - pU))) := by
+private theorem seed_runs (hV : K < V) (l : List (Fin n × ℕ)) :
+    ∀ dm : Dictionary.State n, (∀ e ∈ l, e.2 ≤ K) →
+      unreached (scanMap 0 l dm) ≤ unreached dm ∧
+      unreached dm - unreached (scanMap 0 l dm) ≤ l.length ∧
+      ClientRuns rate (rate .insert) 0 (syncQ ∅ dm, dm, adj) (seed (K := K) (V := V) l)
+        (syncQ ∅ (scanMap 0 l dm), scanMap 0 l dm, adj)
+        (2 * l.length * rate .distance +
+          (l.length - (unreached dm - unreached (scanMap 0 l dm))) * rate .decreaseKey) := by
   induction l with
-  | nil => exact fun dm _ _ => ⟨dm, by simp, by simpa [seed] using ClientRuns.pure rate _⟩
+  | nil => exact fun dm _ => by simpa [seed, scanMap] using ClientRuns.pure rate _
   | cons e l ih =>
-    intro dm hn he
+    intro dm hlK
     obtain ⟨v, d⟩ := e
-    rw [List.map_cons, List.nodup_cons] at hn
-    have hne (x) : (v, x) ∉ l := fun hx => hn.1 (List.mem_map_of_mem (f := (·.1)) hx)
-    obtain ⟨hv, hd⟩ := he _ List.mem_cons_self
-    obtain ⟨dm', h, hr⟩ := ih (Function.update dm v (some d)) hn.2 fun e he' => by
-      have : e.1 ≠ v := fun h => hne e.2 (h ▸ he')
-      rw [Function.update_of_ne this]
-      exact he e (List.mem_cons_of_mem _ he')
-    refine ⟨dm', fun x y => (h x y).trans ?_,
-      (ClientRuns.setDist_insert rate (Finset.notMem_empty v) hv
-      hd (by dsimp only at hd; omega) hr).mono rate (by
-        rw [List.length_cons, Nat.add_one_mul, Nat.add_zero]; omega)⟩
-    rcases eq_or_ne x v with rfl | hx
-    · simp [hne, hv, eq_comm]
-    · simp [hx]
+    let dm₁ : Dictionary.State n := Function.update dm v (relaxOpt d (dm v))
+    obtain ⟨hle, hdiff, hrest⟩ := ih dm₁ fun e he => hlK e (List.mem_cons_of_mem _ he)
+    have hdK : d ≤ K := hlK (v, d) List.mem_cons_self
+    have hscan : scanMap 0 ((v, d) :: l) dm = scanMap 0 l dm₁ := by simp [scanMap, dm₁]
+    have hunr : unreached dm₁ + (if dm v = none then 1 else 0) = unreached dm := by
+      rcases hdm : dm v with _ | dv
+      · simpa only [dm₁, hdm, relaxOpt, ↓reduceIte, unreached] using
+          Finset.card_filter_apply_update_of_neg_of_pos (Finset.mem_univ v)
+            (fun _ o => o = none) dm (some d) (by simp) hdm
+      · simpa only [dm₁, hdm, relaxOpt, reduceCtorEq, ↓reduceIte, Nat.add_zero, unreached] using
+          congrArg Finset.card (Finset.filter_apply_update_of_iff Finset.univ
+            (fun _ o => o = none) dm (some (min d dv)) (by simp [hdm]))
+    have hrun := (relaxDist_runs rate (pU := rate .insert) (pQ := 0) ∅ dm adj
+      (fun h => absurd h (Finset.notMem_empty v)) hdK (by omega)).bind rate hrest
+    rw [hscan]
+    refine ⟨by split_ifs at hunr <;> omega,
+      by simp only [List.length_cons]; split_ifs at hunr <;> omega, hrun.mono rate ?_⟩
+    have hdec : (if dm v = none then rate .insert + 0 - rate .insert else rate .decreaseKey) =
+        (1 - if dm v = none then 1 else 0) * rate .decreaseKey := by split_ifs <;> simp
+    have hsub : (1 - if dm v = none then 1 else 0) +
+        (l.length - (unreached dm₁ - unreached (scanMap 0 l dm₁))) =
+        l.length + 1 - (unreached dm - unreached (scanMap 0 l dm₁)) := by
+      split_ifs at hunr ⊢ <;> omega
+    rw [hdec, List.length_cons, ← hsub]
+    nlinarith
+
+private theorem unreached_scanMap_empty (l : List (Fin n × ℕ)) :
+    unreached (Dictionary.empty n) - unreached (scanMap 0 l (Dictionary.empty n)) =
+      (l.map (·.1)).toFinset.card := by
+  have hfilter : (Finset.univ.filter fun v => scanMap 0 l (Dictionary.empty n) v = none) =
+      (l.map (·.1)).toFinsetᶜ := Finset.ext fun v => by
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_compl, List.mem_toFinset,
+      List.mem_map, Prod.exists]
+    refine ⟨fun hnone ⟨_, d, hm, rfl⟩ => ?_, fun hnot => ?_⟩
+    · obtain ⟨_, -, hw⟩ := scanMap_edge (du := 0) (dm := Dictionary.empty n) hm
+      exact absurd (hnone.symm.trans hw) (by simp)
+    · rcases h : scanMap 0 l (Dictionary.empty n) v with _ | w
+      · rfl
+      · exact (of_scanMap h).elim (fun e => nomatch e) fun ⟨d, hm, _⟩ => absurd ⟨v, d, hm, rfl⟩ hnot
+  have hcard : (l.map (·.1)).toFinset.card ≤ n := by simpa using (l.map (·.1)).toFinset.card_le_univ
+  simp only [unreached, hfilter, Finset.card_compl, Fintype.card_fin, Dictionary.empty,
+    Finset.filter_true, Finset.card_univ]
+  omega
 
 end Proof
 
 /-- **The search is correct, and its operations are few.** Let the first edge out of each vertex `u`
-be a loop of weight `β u`. Start from an empty queue and an empty distance map, with the vertices in
+be a loop of weight `β u`. Start from an empty queue and an empty distance map, with the entries of
 `l` at distances at most `K`, and let every edge out of a vertex keep a distance below the bound of
 the vertex at most `K`. Then every operation is admissible. The distances found are at most those in
 `l`, belong to walks that respect the bounds, and are closed under the edges out of vertices below
-their bound. There are at most `n` insertions and extractions, and at most one key decrease for each
-edge. -/
+their bound. There are at most `n` insertions and extractions, at most one key decrease for each
+duplicate vertex in `l` and each edge, and at most two distance-map operations for each entry of `l`
+and each edge. -/
 theorem boundedDijkstra_spec {adj : AdjacencyList.State n} {β : Fin n → ℕ} {l : List (Fin n × ℕ)}
-    (hβ : ∀ u, (adj u).head? = some (u, β u)) (hl : (l.map (·.1)).Nodup) (hlK : ∀ e ∈ l, e.2 ≤ K)
+    (hβ : ∀ u, (adj u).head? = some (u, β u)) (hlK : ∀ e ∈ l, e.2 ≤ K)
     (hK : ∀ u v c, (v, c) ∈ adj u → β u + c ≤ K + 1) (hV : K < V) (rate : OpKind → ℕ) :
     let s : (spec n K V).State := (IndexedMinPQ.empty n, Dictionary.empty n, adj)
     let p : (spec n K V).Client Unit := boundedDijkstra l
@@ -348,34 +386,31 @@ theorem boundedDijkstra_spec {adj : AdjacencyList.State n} {β : Fin n → ℕ} 
       (∀ v d, dist v = some d → Passes adj β l v d) ∧
       (∀ u v d c, dist u = some d → d < β u → (v, c) ∈ adj u → ∃ d' ≤ d + c, dist v = some d') ∧
       (((spec n K V).clientHistory s p).map fun o => rate (kind o)).sum ≤
-        n * rate .insert + n * rate .extractMin + (∑ v, (adj v).length) * rate .decreaseKey +
-          (n + 2 * ∑ v, (adj v).length) * rate .distance +
+        n * rate .insert + n * rate .extractMin +
+          (l.length - (l.map (·.1)).toFinset.card + ∑ v, (adj v).length) * rate .decreaseKey +
+          (2 * l.length + 2 * ∑ v, (adj v).length) * rate .distance +
           (2 * n + ∑ v, (adj v).length) * rate .graph := by
   intro s p
-  obtain ⟨dm, hdm, hs⟩ := seed_runs (adj := adj) (K := K) (V := V) rate hV (rate .insert) l
-    (Dictionary.empty n) hl fun e he => ⟨rfl, hlK e he⟩
-  replace hdm (v d) : dm v = some d ↔ (v, d) ∈ l := by simpa [Dictionary.empty] using hdm v d
+  let dm := scanMap 0 l (Dictionary.empty n)
+  obtain ⟨-, -, hs⟩ := seed_runs (adj := adj) (K := K) (V := V) rate hV l (Dictionary.empty n) hlK
+  have hmem {v d} (hd : dm v = some d) : (v, d) ∈ l :=
+    (of_scanMap hd).elim (fun e => nomatch e) fun ⟨_, hc, h⟩ => by simpa [h] using hc
   obtain ⟨T, dist, h, hout, hr⟩ := boundedLoop_runs (l := l) rate hβ hK hV (rate .insert) n ∅ dm
-    ⟨by simp, fun hd => .seed ((hdm _ _).mp hd), fun hd => hlK _ ((hdm _ _).mp hd),
-      fun hd => ⟨_, le_rfl, (hdm _ _).mpr hd⟩, by simp, by simp⟩ (by simp)
+    ⟨by simp, fun hd => .seed (hmem hd), fun hd => hlK _ (hmem hd),
+      fun hd => by simpa only [Nat.zero_add] using scanMap_edge (du := 0) hd,
+      by simp, by simp⟩ (by simp)
   have hs₀ : s = (syncQ ∅ (Dictionary.empty n), Dictionary.empty n, adj) :=
     Prod.ext (funext fun _ => by simp [s, syncQ, IndexedMinPQ.empty, Dictionary.empty]) rfl
   obtain ⟨hv, hst, hw⟩ := hs₀ ▸ hs.bind rate hr
   refine ⟨dist, hv, hst, fun _ _ => h.start, fun _ _ => h.passes, fun u v d c hd hβ hc => ?_, ?_⟩
   · refine h.closed (by_contra fun hu => ?_) hd hβ hc
     simp [hout u hu] at hd
-  · have hln : l.length ≤ n := by simpa using hl.length_le_card
-    have hsum : ∑ v ∈ (∅ : Finset (Fin n))ᶜ, (adj v).length = ∑ v, (adj v).length := by simp
-    have := Nat.mul_le_mul_right (rate .distance) hln
+  · have hsum : ∑ v ∈ (∅ : Finset (Fin n))ᶜ, (adj v).length = ∑ v, (adj v).length := by simp
     have h₀ : pot (rate .insert) 0 s = rate .insert * n := by
       simp [s, pot, unreached, Dictionary.empty]
-    replace hw : (((spec n K V).clientHistory s p).map fun o => rate (kind o)).sum ≤
-        l.length * (rate .distance + (rate .insert - rate .insert)) +
-          (n * (rate .extractMin + 2 * rate .graph) +
-            (∑ v ∈ (∅ : Finset (Fin n))ᶜ, (adj v).length) * edgeRate rate (rate .insert) 0) +
-              pot (rate .insert) 0 s :=
-      (Nat.le_add_right _ _).trans hw
-    rw [h₀, hsum] at hw
+    replace hw := (Nat.le_add_right _ _).trans hw
+    rw [weight, show (seed l >>= fun _ => boundedLoop n) = p from rfl,
+      unreached_scanMap_empty, h₀, hsum] at hw
     simp only [edgeRate, add_zero, Nat.sub_self] at hw
     nlinarith
 

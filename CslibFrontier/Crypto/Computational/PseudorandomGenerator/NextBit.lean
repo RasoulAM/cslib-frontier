@@ -16,9 +16,10 @@ import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Crypto.Primitives.PRG.NextBit
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Yao's next-bit theorem for uniform pseudorandom generators
@@ -110,13 +111,9 @@ theorem uniformList_bind_take_getD {α : Type*} (m i : ℕ) (hi : i < m)
   have hm : m = i + ((m - (i + 1)) + 1) := by omega
   simp_rw [getD_eq_headD_drop]
   rw [hm]
-  simpa only using (BitString.uniformList_bind_split i ((m - (i + 1)) + 1)
-    (fun front back => k front (back.headD false))).trans (by
-      refine congrArg _ (funext fun front => ?_)
-      rw [BitString.uniformList_succ, PMF.bind_bind]
-      refine congrArg _ (funext fun bit => ?_)
-      rw [PMF.bind_map]
-      simp only [Function.comp_def, List.headD_cons, PMF.bind_const])
+  simpa only [BitString.uniformList_succ, rhl_inline, List.headD_cons, PMF.bind_const] using
+    BitString.uniformList_bind_split i ((m - (i + 1)) + 1)
+      (fun front back => k front (back.headD false))
 
 /-- For any predictor `f` that sees only the first `i < m` bits of a uniform `m`-bit word, the
 indicator that its guess equals bit `i` is a fair coin. -/
@@ -304,24 +301,14 @@ private theorem eval_wordNextBitPredictor_ofFn {length : ℕ → ℕ}
     ProbComp.eval (wordNextBitPredictor length adversary n (List.ofFn x)) =
       PRG.nextBitPredictor (fun bits : BitString (length n) =>
         ProbComp.eval (adversary n (List.ofFn bits))) i x := by
-  unfold wordNextBitPredictor
-  simp only [List.length_ofFn, i.isLt, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_uniform,
-    BitString.eval_sampleList, ProbComp.eval_pure, PRG.nextBitPredictor, PRG.guessOfDistinguisher,
-    PMF.monad_bind_eq_bind]
+  simp only [wordNextBitPredictor, List.length_ofFn, i.isLt, ↓reduceIte, ProbComp.eval_uniform,
+    BitString.eval_sampleList, PRG.nextBitPredictor, PRG.guessOfDistinguisher, rhl_inline]
   refine congrArg _ (funext fun r => ?_)
-  have hmap := uniformList_map_suffix_eq_uniformOfFintype i x r
-  have hstep :
-      (BitString.uniformList (length n - (i.val + 1))).bind (fun suffix =>
-          (ProbComp.eval (adversary n (List.ofFn x ++ r :: suffix))).bind fun a =>
-            PMF.pure (if a = true then r else !r)) =
-        ((BitString.uniformList (length n - (i.val + 1))).map
-            (fun suffix => List.ofFn x ++ r :: suffix)).bind
-          (fun w => (ProbComp.eval (adversary n w)).map fun a => if a = true then r else !r) := by
-    rw [PMF.bind_map]
-    refine congrArg _ (funext fun suffix => ?_)
-    exact (PMF.bind_pure_comp _ _).symm
-  rw [hstep, hmap, PMF.bind_map]
-  simp only [Function.comp_def, PMF.map_bind]
+  have h := congrArg
+    (PMF.bind · fun w => (ProbComp.eval (adversary n w)).map fun a => if a = true then r else !r)
+    (uniformList_map_suffix_eq_uniformOfFintype i x r)
+  rw [PMF.bind_map, PMF.bind_map] at h
+  exact h
 
 private noncomputable def wordNextBitStepGame (generator : List Bool → List Bool) (length : ℕ → ℕ)
     (adversary : Distinguisher) (n : ℕ) (i : Fin (length n)) : Game :=
@@ -404,10 +391,9 @@ theorem guessingAdvantage_nextBitPredictionGame_wordNextBitPredictor
           wordNextBitStepGame generator length adversary n ⟨i.val, hi⟩
         else
           PMF.uniformOfFintype Bool := by
-    simp only [nextBitPredictionGame, hpos, ↓reduceDIte, pmf_norm]
-    pmf_swap with i
-    simp only [i.isLt, ↓reduceDIte, wordNextBitStepGame]
-    rfl
+    simp only [nextBitPredictionGame, hpos, Fin.isLt, ↓reduceDIte, wordNextBitStepGame, PMF.map,
+      rhl_inline]
+    rhl_swap left i to_front
   apply NNReal.coe_injective
   rw [hgame, guessingAdvantage_uniform_ite_fin _ le_rfl,
     sum_wordNextBitStepGame_sub_half hlen adversary n, NNReal.coe_div, NNReal.coe_natCast]
@@ -465,11 +451,10 @@ theorem eval_prgIdealGame_nextBitDistinguisher (length : ℕ → ℕ)
       PMF.uniformOfFintype Bool := by
   rw [eval_prgIdealGame, distinguishingGame_eq_bind]
   by_cases hl : 0 < length n
-  · simp only [nextBitDistinguisher, hl, ↓reduceIte, ProbComp.eval_sampleDyadicIndex, pmf_norm]
-    rw [← PMF.bind_const (PMF.uniformOfFintype (Fin (dyadicSize (length n - 1))))
-      (PMF.uniformOfFintype Bool)]
-    pmf_swap with i
-    by_cases hi : i.val < length n
+  · simp only [nextBitDistinguisher, hl, ↓reduceIte, rhl_inline]
+    rhl_swap left i to_front
+    drop_uniform with i
+    by_cases hi : i < length n
     · simp only [hi, ↓reduceIte, pmf_norm]
       exact uniformList_bind_take_getD_eq_uniform_bool hi
         (fun w => ProbComp.eval (predictor n w))
@@ -497,20 +482,20 @@ theorem advantage_nextBitDistinguisher_eq (generator : List Bool → List Bool)
         (PMF.uniformOfFintype (Fin (dyadicSize (length n - 1)))).bind fun i =>
           if hi : i.val < length n then stepGame ⟨i.val, hi⟩ else PMF.uniformOfFintype Bool := by
     rw [eval_prgRealGame, distinguishingGame_eq_bind]
-    simp only [nextBitDistinguisher, hpos, ↓reduceIte, ProbComp.eval_sampleDyadicIndex, pmf_norm]
-    pmf_swap with i
+    simp only [nextBitDistinguisher, hpos, ↓reduceIte, rhl_inline]
+    rhl_swap left i to_front
+    simp only [ProbComp.eval_sampleDyadicIndex, PMF.bind_map, Function.comp_def]
+    refine congrArg (PMF.bind _) (funext fun i => ?_)
     by_cases hi : i.val < length n
-    · simp only [hi, ↓reduceIte, ↓reduceDIte, stepGame, generatorEnsemble, pmf_norm]
-      rfl
+    · simp only [hi, ↓reduceIte, ↓reduceDIte, stepGame, generatorEnsemble, PMF.map, rhl_inline]
     · simp only [hi, ↓reduceIte, ↓reduceDIte, ProbComp.eval_uniform, PMF.bind_const]
   have hpred :
       nextBitPredictionGame generator length predictor n =
         (PMF.uniformOfFintype (Fin (length n))).bind fun i =>
           if hi : i.val < length n then stepGame ⟨i.val, hi⟩ else PMF.uniformOfFintype Bool := by
-    simp only [nextBitPredictionGame, hpos, ↓reduceDIte, pmf_norm]
-    pmf_swap with i
-    simp only [i.isLt, ↓reduceDIte, stepGame, Fin.eta]
-    rfl
+    simp only [nextBitPredictionGame, hpos, Fin.isLt, ↓reduceDIte, stepGame, Fin.eta, PMF.map,
+      rhl_inline]
+    rhl_swap left i to_front
   have hLD : length n ≤ dyadicSize (length n - 1) := by
     have hlt := Probability.lt_dyadicSize (length n - 1)
     omega
@@ -804,9 +789,9 @@ theorem eval_prgIdealGame_twoStageNextBitDistinguisher {σ : Type} (length : ℕ
     ProbComp.eval (prgIdealGame length (twoStageNextBitDistinguisher length adversary) n) =
       PMF.uniformOfFintype Bool := by
   rw [eval_prgIdealGame, distinguishingGame_eq_bind]
-  simp only [pmf_norm, eval_twoStageNextBitDistinguisher_eq]
-  rw [← PMF.bind_const (ProbComp.eval ((adversary n).choose ())) (PMF.uniformOfFintype Bool)]
-  pmf_swap with p
+  simp only [eval_twoStageNextBitDistinguisher_eq, rhl_inline]
+  rhl_swap left p to_front
+  drop_uniform with p
   by_cases hi : p.1 < length n
   · simp only [hi, ↓reduceIte]
     exact uniformList_bind_take_getD_eq_uniform_bool hi
@@ -822,12 +807,8 @@ theorem eval_prgRealGame_twoStageNextBitDistinguisher {σ : Type}
       ProbComp.eval (nextBitExperiment generator length (adversary n) n) := by
   rw [eval_prgRealGame, distinguishingGame_eq_bind, generatorEnsemble]
   simp only [nextBitExperiment, eval_twoStageNextBitDistinguisher_eq, BitString.eval_sampleList,
-    pmf_norm]
-  pmf_swap with p seed
-  by_cases hi : p.1 < length n
-  · simp only [hi, ↓reduceIte, pmf_norm]
-    rfl
-  · simp only [hi, ↓reduceIte, ProbComp.eval_uniform]
+    apply_ite ProbComp.eval, ProbComp.eval_uniform, PMF.map, rhl_inline]
+  rhl_swap left p to_front
 
 /-- Exact zero-loss quantitative identity between Attack Game 3.2 and PRG distinguishing for
 `twoStageNextBitDistinguisher`. -/

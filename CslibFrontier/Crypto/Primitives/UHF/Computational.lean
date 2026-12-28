@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -206,14 +207,9 @@ theorem multiQueryGame_collisionPairToBatch (setup : ℕ → ProbComp D)
     (A : ℕ × D → ProbComp (CollisionGuess M)) (n : ℕ) :
     multiQueryGame setup valid H (fun p => collisionPairToBatch (A p)) n =
       collisionGame setup valid H A n := by
-  simp only [multiQueryGame, collisionGame, Game.withSetup, collisionPairToBatch,
-    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
-  congr 1
-  funext d
-  congr 1
-  funext pair
-  congr 1
-  funext k
+  simp only [multiQueryGame, collisionGame, Game.withSetup, collisionPairToBatch, rhl_inline]
+  refine congrArg _ (funext fun d => congrArg _ (funext fun pair =>
+    congrArg _ (funext fun k => ?_)))
   refine congrArg PMF.pure (decide_eq_decide.mpr ?_)
   simp only [List.mem_cons, List.not_mem_nil, or_false]
   refine ⟨?_, fun ⟨hne, hv, hv', hc⟩ =>
@@ -273,9 +269,8 @@ theorem succProbability_multiQueryGame_le_of_isUniversalHash
       ∀ ms ∈ (ProbComp.eval (A (n, d))).support, ms.length ≤ Q) :
     Game.succProbability (multiQueryGame setup valid H A n) ≤ (Q.choose 2 : ℝ≥0) * ε := by
   refine Game.succProbability_withSetup_le (ProbComp.eval (setup n)) _ fun d hd => ?_
-  ennreal_to_nnreal [Experiment.succProbability, Game.succProbability, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, multiQueryExperiment,
-    ← valid_collision_iff_hashOn_eq] using
+  ennreal_to_nnreal [Experiment.succProbability, Game.succProbability, ProbComp.eval_uniform,
+    multiQueryExperiment, ← valid_collision_iff_hashOn_eq, rhl_inline] using
     eval_multiQueryExperiment_le (isUniversalHash_hashOn _ (valid n d) (H n d) (hH d hd)) (hA d hd)
 
 /-- Computational UHF security implies multi-query UHF security (Boneh–Shoup Lemma 7.1,

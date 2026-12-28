@@ -40,6 +40,7 @@ and framed with `encList`.
   membership, duplicate-free, and singleton lemmas for the canonical listing.
 * `Turing.MultiTapeTM.length_encSortedFinset`, `Turing.MultiTapeTM.length_encSortedFinset_empty`,
   `Turing.MultiTapeTM.length_encSortedFinset_subset`,
+  `Turing.MultiTapeTM.sum_le_mul_encSortedFinset`,
   `Turing.MultiTapeTM.length_encSortedFinset_union_le`,
   `Turing.MultiTapeTM.length_encSortedFinset_insert_le`,
   `Turing.MultiTapeTM.length_encSortedFinset_image_le`,
@@ -177,6 +178,16 @@ theorem length_encSortedFinset_subset {α : Type} (enc : α ↪ List Bool)
     (encSortedFinset enc s).length ≤ (encSortedFinset enc t).length := by
   rw [length_encSortedFinset, length_encSortedFinset]
   exact Finset.sum_le_sum_of_subset h
+
+/-- Any nonnegative sum over a subset `s ⊆ u` whose summands are bounded by `K` times the framed
+element encoding length is at most `K * (encSortedFinset enc u).length`. -/
+theorem sum_le_mul_encSortedFinset {α : Type} (enc : α ↪ List Bool)
+    {s u : Finset α} (hsub : s ⊆ u) (f : α → ℕ) (K : ℕ)
+    (hf : ∀ x ∈ s, f x ≤ K * (2 * (enc x).length + 1)) :
+    ∑ x ∈ s, f x ≤ K * (encSortedFinset enc u).length :=
+  (Finset.sum_le_sum hf).trans <| by
+    rw [← Finset.mul_sum, ← length_encSortedFinset]
+    exact Nat.mul_le_mul_left K (length_encSortedFinset_subset enc hsub)
 
 /-- Subadditivity of `encSortedFinset` encoded length under union. -/
 theorem length_encSortedFinset_union_le {α : Type} [DecidableEq α] (enc : α ↪ List Bool)

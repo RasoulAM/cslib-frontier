@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Computational.PseudorandomGenerator
 import CslibFrontier.Crypto.Computational.GGM.Security
 import CslibFrontier.Crypto.Computational.ProgrammablePRF.SmallDomainEfficiency
 import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Algebra.Ring.BooleanRing
@@ -108,8 +108,7 @@ private theorem run_paddingHandler (n : ℕ) (msk : SmallDomainKey)
   by_cases hvalid : (smallDomainPRF generator binBits ballBits).valid n request.2 = true
   · simp only [paddingHandler, paddingAnswer, hvalid, ↓reduceIte, ProbOracleComp.run_map,
       ProbOracleComp.run_query, map_pure, List.headD_eq_head?_getD, List.head?_take, one_ne_zero]
-  · simp only [paddingHandler, paddingAnswer, hvalid, Bool.false_eq_true, ↓reduceIte,
-      ProbOracleComp.run_pure]
+  · simp only [paddingHandler, paddingAnswer, hvalid, Bool.false_eq_true, ↓reduceIte, rhl_inline]
 
 private theorem eval_run_paddingReduction (adversary : OracleDistinguisher) (n : ℕ)
     (oracle : List Bool → List Bool) :
@@ -118,8 +117,7 @@ private theorem eval_run_paddingReduction (adversary : OracleDistinguisher) (n :
       (ProbComp.eval ((smallDomainPRF generator binBits ballBits).gen n)).bind fun msk =>
         ProbComp.eval ((adversary n []).run fun request =>
           pure (paddingAnswer generator binBits ballBits n msk oracle request)) := by
-  simp only [paddingReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_simulate, run_paddingHandler, ProbComp.eval_bind]
+  simp only [paddingReduction, run_paddingHandler, rhl_inline]
 
 /-- The law of key generation of Figure 2. -/
 private theorem eval_smallDomainGen (n : ℕ) :
@@ -158,10 +156,9 @@ private theorem eval_prfRealGame_paddingReduction (adversary : OracleDistinguish
       simp only [paddingAnswer, hvalid, ↓reduceIte, prfOracle, hlength]
       rfl
     · simp only [paddingAnswer, hvalid, Bool.false_eq_true, ↓reduceIte]
-  simp only [prfRealGame, ProgrammablePRF.prfRealGame, id_eq, ProbComp.eval_bind,
-    BitString.eval_sampleList, eval_run_paddingReduction, hanswer, eval_smallDomainGen,
-    PMF.bind_bind, PMF.pure_bind, PMF.bind_const]
-  exact PMF.bind_comm _ _ _
+  simp only [prfRealGame, ProgrammablePRF.prfRealGame, id_eq, BitString.eval_sampleList,
+    eval_run_paddingReduction, hanswer, eval_smallDomainGen, PMF.bind_const, rhl_inline]
+  rhl_swap left puncturable to_front
 
 /-! ### The ideal experiment -/
 
@@ -261,17 +258,11 @@ private theorem eval_prfIdealGame_paddingReduction (adversary : OracleDistinguis
     refine congrArg (PMF.bind _) (funext fun table => ?_)
     exact congrArg ProbComp.eval (OracleCodec.run_adapt _ _ _)
   rw [hideal]
-  simp only [prfIdealGame, id_eq, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_paddingReduction, horacle]
-  have hmask (msk : SmallDomainKey) :
-      (PMF.uniformOfFintype (BitString (m + 1) → BitString (m + 1))).bind (fun table =>
-        answer fun q (_ : Fin 1) => c msk q ^^ table (g q) 0) =
-      (PMF.uniformOfFintype ({x : List Bool // valid x = true} → BitString 1)).bind answer := by
-    rw [← uniformOfFintype_map_xor_firstBit hg (c msk), PMF.bind_map]
-    rfl
-  pmf_hoist ProbComp.eval ((smallDomainPRF generator binBits ballBits).gen (m + 1))
+  simp only [prfIdealGame, id_eq, ProbComp.eval_uniform, eval_run_paddingReduction, horacle,
+    rhl_inline]
+  rhl_swap left msk to_front
   drop_uniform with msk
-  exact hmask msk
+  simp only [← uniformOfFintype_map_xor_firstBit hg (c msk), answer, rhl_inline]
 
 /-! ### Efficiency -/
 

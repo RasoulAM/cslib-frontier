@@ -191,21 +191,26 @@ private theorem period_toneOmega {I : ℕ} (hI : HasFrequency I) :
   rw [toneOmega]
   field_simp
 
+private theorem period_toneOmega_lt {I : ℕ} (hI : HasFrequency I) :
+    2 * π / toneOmega I < 123.5 := by
+  have h : (67 : ℝ) ≤ (toneParams I).fundamental := by exact_mod_cast (toneParams_bounds hI).1
+  rw [period_toneOmega hI, div_lt_iff₀ (by linarith)]
+  linarith
+
+/-- The full-rate vocoder encodes each tone via the unclamped equation (45) floor without saturating
+at the upper clamp `207`. -/
+theorem encodePitch_toneOmega_eq_floor {I : ℕ} (hI : HasFrequency I) :
+    encodePitch (toneOmega I) = ⌊4 * π / toneOmega I - 39⌋₊ :=
+  encodePitch_eq_floor (period_toneOmega_lt hI)
+
 private theorem encodePitch_toneOmega {I : ℕ} (hI : HasFrequency I) :
     encodePitch (toneOmega I) = toneCode I := by
   have h : 4 * π / toneOmega I - 39 = ((16000 / (toneParams I).fundamental - 39 : ℚ) : ℝ) := by
     rw [show 4 * π / toneOmega I = 2 * (2 * π / toneOmega I) by ring, period_toneOmega hI]
     push_cast
     ring
-  rw [encodePitch, h, toneCode, ← Int.floor_toNat, ← Int.floor_toNat, Rat.floor_cast]
-
-/-- The full-rate vocoder has a pitch code for each tone. -/
-theorem encodePitch_toneOmega_le {I : ℕ} (hI : HasFrequency I) :
-    encodePitch (toneOmega I) ≤ 207 := by
-  refine encodePitch_le ?_
-  have h : (67 : ℝ) ≤ (toneParams I).fundamental := by exact_mod_cast (toneParams_bounds hI).1
-  rw [period_toneOmega hI, div_le_iff₀ (by linarith)]
-  linarith
+  rw [encodePitch_toneOmega_eq_floor hI, h, toneCode, ← Int.floor_toNat,
+    ← Int.floor_toNat, Rat.floor_cast]
 
 private theorem le_period_toneOmega {I : ℕ} (hI : HasFrequency I) :
     19.5 ≤ 2 * π / toneOmega I := by
@@ -217,12 +222,12 @@ private theorem le_period_toneOmega {I : ℕ} (hI : HasFrequency I) :
 
 private theorem harmonicCount_toneOmega {I : ℕ} (hI : HasFrequency I) :
     harmonicCount (toneOmega I) = 9254 * (toneCode I / 4 + 10) / 10000 := by
-  rw [harmonicCount_eq (le_period_toneOmega hI), encodePitch_toneOmega hI]
+  rw [harmonicCount_eq (le_period_toneOmega hI) (period_toneOmega_lt hI), encodePitch_toneOmega hI]
 
 /-- The full-rate decoder finds the number of harmonics that the full-rate encoder computes. -/
 theorem harmonicCount_decodePitch_toneOmega {I : ℕ} (hI : HasFrequency I) :
     harmonicCount (decodePitch (encodePitch (toneOmega I))) = harmonicCount (toneOmega I) :=
-  harmonicCount_decodePitch_of_div_eq (le_period_toneOmega hI) rfl
+  harmonicCount_decodePitch_of_div_eq (le_period_toneOmega hI) (period_toneOmega_lt hI) rfl
 
 /-- **The harmonics of the full-rate decoder are near the tone.** The frequency is quantized by the
 pitch code. The harmonics of the decoded frequency, in Hz, are within 43 Hz of the tone. -/

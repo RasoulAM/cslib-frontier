@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Primitives.ChameleonHashConcrete
 import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -192,10 +193,7 @@ theorem eval_dlChameleonPublicKeyGenProb (gen : ℕ → ProbComp F.Desc) (n : �
     ProbComp.eval (F.dlChameleonPublicKeyGenProb gen n) =
       F.dlChameleonPublicKeyDistProb (fun m => ProbComp.eval (gen m)) n := by
   simp only [dlChameleonPublicKeyGenProb, dlChameleonPublicKeyDistProb, dlChameleonKeyGenProb,
-    pmf_norm]
-  refine PMF.bind_congr_on_support _ _ _ fun d _ =>
-    PMF.bind_congr_on_support _ _ _ fun sk _ => ?_
-  simp [F.smul_encode]
+    rhl_inline, F.smul_encode]
 
 /-- `dlChameleonPublicKeyGenProb` is uniformly strict PPT whenever `gen` is. -/
 @[program_certificate]
@@ -219,10 +217,9 @@ theorem eval_dlChameleonWordKeyGenProb (n : ℕ) (d : F.Desc) :
     ProbComp.eval (F.dlChameleonWordKeyGenProb n d) =
       (ProbComp.eval (F.dlChameleonKeyGenProb n d)).map fun kv =>
         (encProd F.encDesc encBits (d, F.encode d kv.1), kv.2.val.bits) := by
-  simp only [dlChameleonWordKeyGenProb, dlChameleonKeyGenProb, pmf_norm]
+  simp only [dlChameleonWordKeyGenProb, dlChameleonKeyGenProb, rhl_inline]
   refine PMF.bind_congr_on_support _ _ _ fun sk hsk => ?_
-  have hlt := (F.mem_support_sampleNonzeroExp n d hsk).2
-  simp [F.smul_encode, ZMod.val_natCast_of_lt hlt]
+  simp only [F.smul_encode, ZMod.val_natCast_of_lt (F.mem_support_sampleNonzeroExp n d hsk).2]
 
 /-- `dlChameleonWordKeyGenProb` is uniformly strict PPT in `(n, d)`. -/
 @[program_certificate]
@@ -246,13 +243,8 @@ theorem closeTo_dlChameleonKeyGenProb_dlValidKeyDist (n : ℕ) (d : F.Desc) :
     CloseTo (ProbComp.eval (F.dlChameleonKeyGenProb n d)) (F.dlValidKeyDist d)
       (1 / 2 ^ n : ℝ≥0) := by
   rw [F.dlValidKeyDist_eq_map_units d]
-  have hlaw : ProbComp.eval (F.dlChameleonKeyGenProb n d) =
-      ((ProbComp.eval (F.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (F.order d))).map
-        fun sk => (sk • F.generator d, sk) := by
-    simp only [dlChameleonKeyGenProb, ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_comp]
-    rfl
-  rw [hlaw]
-  exact (F.closeTo_sampleNonzeroExp_units n d).map _
+  convert (F.closeTo_sampleNonzeroExp_units n d).map (fun sk => (sk • F.generator d, sk)) using 1
+  simp only [dlChameleonKeyGenProb, PMF.map, rhl_inline]
 
 /-- Replacing `dlChameleonKeyGenProb n d` by `dlValidKeyDist d` changes any Boolean game
 continuation by at most `1 / 2 ^ n`. -/
@@ -315,7 +307,7 @@ theorem advantage_dlChameleon_sampleExp_forge_le (n : ℕ) (d : F.Desc)
   have hmid :
       (PMF.uniformOfFintype (ZMod (F.order d))).bind fReal =
         (PMF.uniformOfFintype (ZMod (F.order d))).bind fIdeal := by
-    simpa [fReal, fIdeal, pmf_norm] using
+    simpa only [fReal, fIdeal, rhl_inline] using
       congrArg (·.bind D) ((F.dlChameleonHash d).eval_forge_pair_eq hvalid m₀ m₁)
   have hideal : Game.advantage ((PMF.uniformOfFintype (ZMod (F.order d))).bind fIdeal)
       ((ProbComp.eval (F.sampleExp n d)).bind fun r' => fIdeal r') ≤ 1 / 2 ^ n := by
@@ -401,8 +393,7 @@ private theorem advantage_dlChameleonValidCollisionGameProb_ideal_le (setup : �
     (adversary : ℕ → List Bool → ProbComp WordDLCollision) (n : ℕ) :
     Game.advantage (F.dlChameleonValidCollisionGameProb setup adversary n)
       (F.dlChameleonValidCollisionGameIdeal setup adversary n) ≤ 1 / 2 ^ n := by
-  unfold dlChameleonValidCollisionGameProb dlChameleonValidCollisionGameIdeal
-  simp only [PMF.monad_bind_eq_bind]
+  simp only [dlChameleonValidCollisionGameProb, dlChameleonValidCollisionGameIdeal, rhl_inline]
   peel_binds d
   exact F.advantage_bind_dlChameleonKeyGenProb_le n d fun kv =>
     F.dlWordKeyCollisionGame d kv.1 adversary n
@@ -598,7 +589,7 @@ theorem succProbability_collisionGameFor_dlChameleonWordHash_le_discreteLogGame
         Game.succProbability (F.dlChameleonValidCollisionGameProb setup liftedAdv n) := by
     simp only [Game.succProbability, collisionGameFor, Game.withSetup, collisionExperiment,
       dlChameleonPublicKeyDistProb, dlChameleonValidCollisionGameProb, dlWordKeyCollisionGame,
-      liftedAdv, hinv, pmf_norm]
+      liftedAdv, hinv, rhl_inline]
     refine ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) <|
       PMF.bind_apply_mono_on_support _ true fun d _ =>
         PMF.bind_apply_mono_on_support _ true fun kv _ =>
@@ -611,7 +602,7 @@ theorem succProbability_collisionGameFor_dlChameleonWordHash_le_discreteLogGame
       F.discreteLogGame setup (F.dlChameleonToDLAdversary liftedAdv) n =
         F.discreteLogGame setup (F.dlChameleonWordHashToDLAdversary adversary) n := by
     simp only [discreteLogGame, dlChameleonToDLAdversary, dlChameleonWordHashToDLAdversary,
-      liftedAdv, hinv, pmf_norm]
+      liftedAdv, hinv, rhl_inline]
   exact hle.trans (hdl ▸ F.succProbability_dlChameleonValidCollisionGameProb_le_discreteLogGame
     setup liftedAdv n)
 

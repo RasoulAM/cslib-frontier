@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 public import CslibFrontier.Languages.Probabilistic.Sharing
 public import Mathlib.Data.Nat.Log
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Bit composition for arithmetic garbling over `ℤ/p^k`
@@ -164,20 +165,14 @@ theorem eval_activeShares {m : ℕ} [NeZero m] (c : Fin m → R) (s : ι → R) 
   have hshift : (fun b => activeShares c s z b) = fun b => v + b := rfl
   apply ProbComp.eq_eval_sampleAdditiveShares_of_sum_of_map_init
   · intro t ht
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
-      PMF.support_pure, Set.mem_singleton_iff] at ht
+    simp only [rhl_inline, PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff] at ht
     obtain ⟨b, hb, rfl⟩ := ht
     rw [sum_activeShares, ProbComp.sum_sampleAdditiveShares key hb]
-  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.sampleAdditiveShares,
-      ProbComp.eval_map, ProbComp.eval_uniform, hshift]
-    have hcomp : (ProbComp.initOfShares m ∘ fun b => v + b) ∘ ProbComp.completeShares m key =
-        (ProbComp.initOfShares m v + ·) := by
-      funext init
-      simp only [Function.comp_apply]
-      funext k
-      simp [ProbComp.initOfShares]
-    change PMF.map _ ((PMF.map _ _).bind (PMF.pure ∘ fun b => v + b)) = _
-    rw [PMF.bind_pure_comp, PMF.map_comp, PMF.map_comp]
-    rw [hcomp, PMF.uniformOfFintype_map_add_left]
+  · have hcomp (init : Fin (m - 1) → ι → R) :
+        ProbComp.initOfShares m (v + ProbComp.completeShares m key init) =
+          ProbComp.initOfShares m v + init := funext fun k => by
+      simp only [ProbComp.initOfShares, Pi.add_apply, ProbComp.completeShares_castLE]
+    simpa only [ProbComp.sampleAdditiveShares, ProbComp.eval_uniform, hshift, rhl_inline, hcomp,
+      PMF.map] using PMF.uniformOfFintype_map_add_left (ProbComp.initOfShares m v)
 
 end Cslib.Crypto.Garbling.Arithmetic

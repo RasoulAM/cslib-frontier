@@ -284,6 +284,68 @@ noncomputable def ckksSilu {m : ℕ} (P : LeveledParams m)
     (congrArg P.q (show ℓ + r_exp + r_inv + 4 = (ℓ + 1) + r_exp + r_inv + 3 by omega) ▸ ct_x)
   RLWE.materializeCiphertext (mulRescale P rlk ℓ ct_drop ct_sig)
 
+private theorem ckksScaledSigmoid_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r_exp r_inv : ℕ) (c α : ℝ) (ℓ : ℕ)
+    (ct_u : Ciphertext (2 ^ m) (P.q (ℓ + r_exp + r_inv + 3)))
+    (h : r_inv ≠ 0 → ∀ k,
+        (ℓ + 2 ≤ k ∧ k ≤ ℓ + r_inv + 1) ∨ (ℓ + r_inv + 3 ≤ k ∧ k ≤ ℓ + r_inv + r_exp + 2) →
+      rlk₁ k = rlk₂ k) :
+    ckksScaledSigmoid P rlk₁ r_exp r_inv c α ℓ ct_u =
+      ckksScaledSigmoid P rlk₂ r_exp r_inv c α ℓ ct_u := by
+  cases r_inv with
+  | zero => rfl
+  | succ s =>
+    have hs := h s.succ_ne_zero
+    simp only [ckksScaledSigmoid,
+      ckksExp_congr_rlk P r_exp (ℓ + 1 + (s + 1) + 1) _ fun k hlo hhi =>
+        hs k (Or.inr ⟨by omega, by omega⟩),
+      ckksInv_congr_rlk P (s + 1) (ℓ + 1) _ fun k hlo hhi =>
+        hs k (Or.inl ⟨by omega, by omega⟩)]
+
+/-- `ckksSigmoid` depends on `rlk` only at active levels
+`[ℓ + 2, ℓ + r_inv + 1] ∪ [ℓ + r_inv + 3, ℓ + r_inv + r_exp + 2]` when `r_inv ≠ 0` (never reading
+gap level `ℓ + r_inv + 2`). -/
+theorem ckksSigmoid_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r_exp r_inv : ℕ) (c : ℝ) (ℓ : ℕ)
+    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r_exp + r_inv + 3)))
+    (h : r_inv ≠ 0 → ∀ k,
+        (ℓ + 2 ≤ k ∧ k ≤ ℓ + r_inv + 1) ∨ (ℓ + r_inv + 3 ≤ k ∧ k ≤ ℓ + r_inv + r_exp + 2) →
+      rlk₁ k = rlk₂ k) :
+    ckksSigmoid P rlk₁ r_exp r_inv c ℓ ct_x = ckksSigmoid P rlk₂ r_exp r_inv c ℓ ct_x :=
+  ckksScaledSigmoid_congr_rlk P r_exp r_inv c c ℓ ct_x h
+
+/-- `ckksTanh` depends on `rlk` only at active levels
+`[ℓ + 2, ℓ + r_inv + 1] ∪ [ℓ + r_inv + 3, ℓ + r_inv + r_exp + 2]` when `r_inv ≠ 0` (never reading
+gap level `ℓ + r_inv + 2`). -/
+theorem ckksTanh_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r_exp r_inv : ℕ) (c : ℝ) (ℓ : ℕ)
+    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r_exp + r_inv + 3)))
+    (h : r_inv ≠ 0 → ∀ k,
+        (ℓ + 2 ≤ k ∧ k ≤ ℓ + r_inv + 1) ∨ (ℓ + r_inv + 3 ≤ k ∧ k ≤ ℓ + r_inv + r_exp + 2) →
+      rlk₁ k = rlk₂ k) :
+    ckksTanh P rlk₁ r_exp r_inv c ℓ ct_x = ckksTanh P rlk₂ r_exp r_inv c ℓ ct_x := by
+  simp only [ckksTanh, ckksScaledSigmoid_congr_rlk P r_exp r_inv c (2 * c) ℓ _ h]
+
+/-- `ckksSilu` depends on `rlk` only at `{ℓ + 1}` when `r_inv = 0`, and at
+`{ℓ + 1} ∪ [ℓ + 3, ℓ + r_inv + 2] ∪ [ℓ + r_inv + 4, ℓ + r_inv + r_exp + 3]` when `r_inv ≠ 0`
+(never reading gap levels `ℓ + 2` or `ℓ + r_inv + 3`). -/
+theorem ckksSilu_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r_exp r_inv : ℕ) (c : ℝ) (ℓ : ℕ)
+    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r_exp + r_inv + 4)))
+    (h : ∀ k, k = ℓ + 1 ∨
+        (r_inv ≠ 0 ∧ ((ℓ + 3 ≤ k ∧ k ≤ ℓ + r_inv + 2) ∨
+          (ℓ + r_inv + 4 ≤ k ∧ k ≤ ℓ + r_inv + r_exp + 3))) →
+      rlk₁ k = rlk₂ k) :
+    ckksSilu P rlk₁ r_exp r_inv c ℓ ct_x = ckksSilu P rlk₂ r_exp r_inv c ℓ ct_x := by
+  simp only [ckksSilu, mulRescale, h (ℓ + 1) (Or.inl rfl),
+    ckksSigmoid_congr_rlk P r_exp r_inv c (ℓ + 1) _ fun hr k hk =>
+      h k (Or.inr ⟨hr, hk.imp (fun ⟨a, b⟩ => ⟨by omega, by omega⟩)
+        (fun ⟨a, b⟩ => ⟨by omega, by omega⟩)⟩)]
+
 /-- Canonical-embedding `ℓ_∞` error bound for the shared scaled-sigmoid evaluator
 `α * invApprox r_inv (c * (1 + expApprox r_exp (-u)))` from level `ℓ + r_exp + r_inv + 3` to `ℓ`. -/
 @[expose] noncomputable def ckksScaledSigmoidErr {m : ℕ} (P : LeveledParams m)

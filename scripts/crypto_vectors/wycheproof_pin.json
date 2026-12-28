@@ -1,0 +1,156 @@
+{
+  "source_repo": "https://github.com/C2SP/wycheproof",
+  "commit": "cb2308fa39a7451e03405ef4796d62dc9924d82d",
+  "license": "Apache-2.0",
+  "license_file_sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+  "data_only_fetch": true,
+  "vector_files": {
+    "testvectors_v1/chacha20_poly1305_test.json": {
+      "sha256": "fe61d25f90e1bde4461d00eafe61049e5f29bd999f36b766df9cda90906ad53d",
+      "bytes": 241127,
+      "numberOfTests": 325,
+      "algorithm": "CHACHA20-POLY1305",
+      "schema": "aead_test_schema_v1.json"
+    },
+    "testvectors_v1/chacha20_counter_test.json": {
+      "sha256": "9d6f49de8bbcd75f97c41911f8132a44b8b968fcf50129ee7fada261b6f75f01",
+      "bytes": 29405,
+      "numberOfTests": 42,
+      "algorithm": "CHACHA20",
+      "schema": "stream_cipher_test_schema.json"
+    },
+    "testvectors_v1/aes_gcm_siv_test.json": {
+      "sha256": "d96e4f8c0db1a5e3b395907120f9d417d599507e7a08a1f60babff09ae276a8d",
+      "bytes": 130868,
+      "numberOfTests": 202,
+      "algorithm": "AES-GCM-SIV",
+      "schema": "aead_test_schema_v1.json"
+    },
+    "testvectors_v1/aes_cbc_pkcs5_test.json": {
+      "sha256": "e45234427e10cf91f27324e52afe8c00906f294dbae061535e2ae13dd300a46a",
+      "bytes": 97235,
+      "numberOfTests": 216,
+      "algorithm": "AES-CBC-PKCS5",
+      "schema": "ind_cpa_test_schema_v1.json"
+    },
+    "testvectors_v1/hmac_sha256_test.json": {
+      "sha256": "2d201cfa61d1bf95e6f5d07d96634b4a348b31e8eaa277ad7c8d09677b7a743f",
+      "bytes": 69111,
+      "numberOfTests": 174,
+      "algorithm": "HMACSHA256",
+      "schema": "mac_test_schema_v1.json"
+    },
+    "testvectors_v1/hmac_sha512_test.json": {
+      "sha256": "b6c90477bdb4a6fc8ee3d1f7b2c0b69a8dfffab34718abaa6cabd71cc2ba1207",
+      "bytes": 88023,
+      "numberOfTests": 174,
+      "algorithm": "HMACSHA512",
+      "schema": "mac_test_schema_v1.json"
+    },
+    "testvectors_v1/hkdf_sha256_test.json": {
+      "sha256": "bb2b462a38b251cb52a2aede706d6d4b62b26864f4e80c95497507ddb07c5f1e",
+      "bytes": 92505,
+      "numberOfTests": 86,
+      "algorithm": "HKDF-SHA-256",
+      "schema": "hkdf_test_schema_v1.json"
+    },
+    "testvectors_v1/hkdf_sha512_test.json": {
+      "sha256": "bb9a21f4e86041caf5d7792b030349f8ff289087f195b2fbc0fc0afc39deca6f",
+      "bytes": 141660,
+      "numberOfTests": 83,
+      "algorithm": "HKDF-SHA-512",
+      "schema": "hkdf_test_schema_v1.json"
+    },
+    "testvectors_v1/pbkdf2_hmacsha256_test.json": {
+      "sha256": "1bf37af2cefe40c829ee9ecebb3505bb6424be8824bc97aa3e1c2076e860d192",
+      "bytes": 27868,
+      "numberOfTests": 60,
+      "algorithm": "PBKDF2-HMACSHA256",
+      "schema": "pbkdf_test_schema.json"
+    },
+    "testvectors_v1/ed25519_test.json": {
+      "sha256": "ea80ffebac085e21cb9d3e903e7fa2b448d96702da5b31f061d0b83b430b74b3",
+      "bytes": 172628,
+      "numberOfTests": 210,
+      "algorithm": "EDDSA",
+      "schema": "eddsa_verify_schema_v1.json"
+    },
+    "testvectors_v1/x25519_test.json": {
+      "sha256": "35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d",
+      "bytes": 253890,
+      "numberOfTests": 518,
+      "algorithm": "XDH",
+      "schema": "xdh_comp_schema_v1.json"
+    },
+    "testvectors_v1/ecdh_secp256r1_ecpoint_test.json": {
+      "sha256": "648f16d077caf2400d02331ca51f44744c72c799830c8d0595d0b18b6dd9f886",
+      "bytes": 200088,
+      "numberOfTests": 355,
+      "algorithm": "ECDH",
+      "schema": "ecdh_ecpoint_test_schema_v1.json"
+    },
+    "testvectors_v1/ecdh_secp384r1_ecpoint_test.json": {
+      "sha256": "ffa7835fe1de359dff762c8f1272b98acebd5578e2f855d969051ff956c6dca3",
+      "bytes": 549253,
+      "numberOfTests": 790,
+      "algorithm": "ECDH",
+      "schema": "ecdh_ecpoint_test_schema_v1.json"
+    },
+    "testvectors_v1/mldsa_44_verify_test.json": {
+      "sha256": "f70759c95146ff3057ae9708438f6e8d25ba822e3af11d2e87bb20d9a9c39d0e",
+      "bytes": 1082507,
+      "numberOfTests": 180,
+      "algorithm": "ML-DSA-44",
+      "schema": "mldsa_verify_schema.json"
+    },
+    "testvectors_v1/mldsa_65_verify_test.json": {
+      "sha256": "1ca235f61928421a173a171780beb00264ae9155dc33c52a11e1766cc7979034",
+      "bytes": 1664284,
+      "numberOfTests": 210,
+      "algorithm": "ML-DSA-65",
+      "schema": "mldsa_verify_schema.json"
+    },
+    "testvectors_v1/mldsa_87_verify_test.json": {
+      "sha256": "54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14",
+      "bytes": 2590324,
+      "numberOfTests": 241,
+      "algorithm": "ML-DSA-87",
+      "schema": "mldsa_verify_schema.json"
+    },
+    "testvectors_v1/c2sp_chunked_encryption_aes_128_gcm_test.json": {
+      "sha256": "2e0a512c47bfae6efd0b59644ab72f3dd7e80e4f74d6642c2c10427a02b095db",
+      "bytes": 66666,
+      "numberOfTests": 35,
+      "algorithm": "Cobblestone-128",
+      "schema": "c2sp_chunked_encryption_schema.json"
+    },
+    "testvectors_v1/c2sp_chunked_encryption_aes_256_gcm_test.json": {
+      "sha256": "0f8e35568d59649fb55fb0e5602dc678dc8910d6822beef4945aee0b5994ef05",
+      "bytes": 68644,
+      "numberOfTests": 35,
+      "algorithm": "Cobblestone-256",
+      "schema": "c2sp_chunked_encryption_schema.json"
+    },
+    "testvectors_v1/mlkem_512_encaps_test.json": {
+      "sha256": "85a69664f2e8243f5085f01fb22f9635b100b16a8935cf2b2ac94c127511a20c",
+      "bytes": 696597,
+      "numberOfTests": 261,
+      "algorithm": "ML-KEM",
+      "schema": "mlkem_encaps_test_schema.json"
+    },
+    "testvectors_v1/mlkem_768_encaps_test.json": {
+      "sha256": "9d4381f94c40853bba430245b94968b7390d9175aacd9f1ae4e250a71c78b713",
+      "bytes": 987465,
+      "numberOfTests": 265,
+      "algorithm": "ML-KEM",
+      "schema": "mlkem_encaps_test_schema.json"
+    },
+    "testvectors_v1/mlkem_1024_encaps_test.json": {
+      "sha256": "da41e8daf57e40a6b334a722e3f56067817352f5583fdb2434da1a2cd611358e",
+      "bytes": 1323251,
+      "numberOfTests": 269,
+      "algorithm": "ML-KEM",
+      "schema": "mlkem_encaps_test_schema.json"
+    }
+  }
+}

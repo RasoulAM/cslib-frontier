@@ -8,10 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.MLDSA.RandomXof
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # The public-key hash in seeded ML-DSA
@@ -167,17 +167,12 @@ theorem uniformPrefixes_publicKeyHash (base : Xofs) (s : Level) (seed : FixedByt
     (base.uniformPrefixes a b).bind fun H =>
       (PMF.uniformOfFintype (FixedBytes 64)).map fun v =>
         (H.keyGen s seed).map (fun keys => (keys.publicKey, v.toList)) := by
-  let U := PMF.uniformOfFintype (Xofs.PrefixTable a b)
-  have tables : base.uniformPrefixes a b = U.bind fun t₁ =>
-      U.map fun t₂ =>
-        ⟨Xofs.installPrefixTable base.h128 t₁, Xofs.installPrefixTable base.h256 t₂⟩ := by
-    rw [Xofs.uniformPrefixes_eq_independentTables]
-    exact PMF.bind_comm U U _
-  rw [tables]
-  simp only [pmf_norm]
+  simp only [Xofs.uniformPrefixes_eq_independentTables, rhl_inline]
+  rhl_swap left x to_front
+  rhl_swap right x to_front
   congr 1
   funext t
-  simpa only [pub, Option.map_map, Function.comp_def] using
+  simpa only [pub, Option.map_map, PMF.map, Function.comp_def] using
     table_publicKeyHash ({base with h128 := Xofs.installPrefixTable base.h128 t}) s seed ha hb
 
 private theorem uniform_hash_hit (pk : List Byte) :
@@ -205,13 +200,13 @@ theorem uniformPrefixes_publicKeyPrefix_le (base : Xofs) (s : Level) {a b : ℕ}
       PMF.pure (decide (H.h256.readBytes keys.publicKey 64 = keys.publicKey.take 64))) true ≤
       (2 ^ 512 : ℝ≥0∞)⁻¹ := by
   unfold Xofs.keyExperiment
-  rw [PMF.bind_comm]
+  rhl_swap left seed to_front
   apply PMF.bind_apply_le_on_support
   intro seed _
   let test (result : Option (List Byte × List Byte)) :=
     result.any fun p => decide (p.2 = p.1.take 64)
   have eq := congrArg (PMF.map test) (uniformPrefixes_publicKeyHash base s seed ha hb)
-  simp only [pmf_norm] at eq
+  simp only [rhl_inline] at eq
   have realize (H : Xofs) :
       PMF.pure (test ((H.keyGen s seed).map fun k =>
         (k.publicKey, H.h256.readBytes k.publicKey 64))) =

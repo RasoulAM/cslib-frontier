@@ -22,7 +22,7 @@ import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -653,11 +653,7 @@ private theorem runLog_update_le_hit_add (H₀ : HardQuery q C Idx → TweakOut 
           hhit (decide_eq_true (List.mem_map.mpr ⟨p, hp, hpeq⟩))
       simp [hhit, hμ]
   have hsecond : (pV.bind fun v => μ₀.bind fun z => PMF.pure (win v z)) true ≤ (q : ℝ≥0∞)⁻¹ := by
-    have hcomm : (pV.bind fun v => μ₀.bind fun z => PMF.pure (win v z)) =
-        μ₀.bind fun z => pV.map fun v => win v z := by
-      pmf_swap with z
-      rfl
-    rw [hcomm]
+    rhl_swap left z to_front
     exact PMF.bind_apply_le_on_support μ₀ fun z _ => tweak_guess_prob_le g hg xprv.sk z.fst
   exact (PMF.bind_apply_le_add_on_support pV true fun v _ => hpoint v).trans
     (add_le_add le_rfl hsecond)
@@ -1180,7 +1176,7 @@ theorem exists_hdToPRFPrefix_isOraclePPTOn (F : PrimeOrderGroupFamily)
     obtain ⟨a, ha, rfl⟩ := hst
     supp_cases ha [hdSampleParent] with ⟨skNat, -, rfl⟩
     exact congrArg Prod.fst hmk.1
-  · simp [hdToPRFPrefix, hdToPRFDistinguisher, bind_assoc]
+  · simp only [hdToPRFPrefix, hdToPRFDistinguisher, rhl_inline]
 
 private theorem length_hdPRFInput {b idxLen : ℕ} {pkWord : List Bool}
     (hpklen : pkWord.length ≤ b) (idx : BitString idxLen) :
@@ -1286,17 +1282,16 @@ private theorem eval_prfRealGame_hdToPRF (F : PrimeOrderGroupFamily)
           (hdToPRFDistinguisher F desc bound tweakLen ccLen idxLen ℓ indices A) n) =
       distinguishingGame
         (hdRealChildren F desc bound tweakLen idxLen ℓ family indices n) (A n) := by
-  simp only [prfRealGame, hdRealChildren, distinguishingGame_eq_bind, ProbComp.eval_bind,
-    BitString.eval_sampleList, ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.bind_bind,
-    PMF.pure_bind]
+  simp only [prfRealGame, hdRealChildren, distinguishingGame_eq_bind, BitString.eval_sampleList,
+    rhl_inline]
   rw [PMF.bind_congr_on_support _ _ _ fun cc hcc =>
     eval_run_hdToPRFDistinguisher F desc bound tweakLen ccLen idxLen ℓ indices A n hbound
       (prfOracle family ((2 * bound n + 1) + idxLen n) cc) fun q hq => by
         simp only [prfOracle, hq, ↓reduceIte]
         exact hlen cc q (BitString.length_of_mem_support_uniformList hcc) hq]
-  pmf_swap with skNat
-  refine PMF.bind_congr_on_support _ _ _ fun cc _ =>
-    congrArg (fun l => ProbComp.eval (A n (encHDMultiChildSample ⟨_, l⟩))) ?_
+  rhl_swap left skNat to_front
+  peel_binds skNat cc
+  refine congrArg (fun l => ProbComp.eval (A n (encHDMultiChildSample ⟨_, l⟩))) ?_
   rw [show (fun ch? : Option (ExtPubKey (F.Carrier (desc n)) (List Bool)) =>
         ch?.map fun ch => HDChildWord.mk (F.encode (desc n) ch.pk) ch.chainCode) =
       id ∘ Option.map (fun ch => HDChildWord.mk (F.encode (desc n) ch.pk) ch.chainCode) from rfl,
@@ -1341,12 +1336,13 @@ private theorem eval_prfIdealGame_hdToPRF (F : PrimeOrderGroupFamily)
       distinguishingGame (hdIdealPRFChildren F desc tweakLen ccLen ℓ n) (A n) := by
   classical
   simp only [prfIdealGame, hdIdealPRFChildren, distinguishingGame_eq_bind, ProbComp.eval_bind,
-    ProbComp.eval_uniform, PMF.monad_bind_eq_bind]
+    ProbComp.eval_uniform, PMF.monad_bind_eq_bind, PMF.bind_bind]
   rw [PMF.bind_congr_on_support _ _ _ fun table _ =>
     eval_run_hdToPRFDistinguisher F desc bound tweakLen ccLen idxLen ℓ indices A n hbound
       (randomFunctionOracle ((2 * bound n + 1) + idxLen n) table) fun q hq => by
         simp only [randomFunctionOracle, hq, ↓reduceIte, List.length_ofFn, le_rfl]]
-  pmf_swap with skNat
+  rhl_swap left skNat to_front
+  refine congrArg (PMF.bind _) (funext fun skNat => ?_)
   set d := desc n
   set pk : F.Carrier d := (skNat : ZMod (F.order d)) • F.generator d
   have hpull : (PMF.uniformOfFintype
@@ -1402,26 +1398,14 @@ private theorem closeTo_hdIdealOne (F : PrimeOrderGroupFamily) (d : F.Desc) {pk 
     (Cslib.Probability.closeTo_uniform_sampleModNat tLen (F.order d)).symm.bind_left
       (fun delta => (BitString.uniformList cLen).map (slot (pk + delta • F.generator d)))
 
-private theorem distinguishingGame_bind_iid_filterMap {α : Type} (μ : PMF α)
-    (step : α → PMF (Option HDChildWord)) (word : α → List Bool) (k : ℕ)
-    (D : List Bool → ProbComp Bool) :
-    distinguishingGame
-        (μ.bind fun a => (PMF.iid (step a) k).map fun ch =>
-          encHDMultiChildSample ⟨word a, (List.ofFn ch).filterMap id⟩) D =
-      μ.bind fun a => (PMF.iid (step a) k).bind fun ch =>
-        ProbComp.eval (D (encHDMultiChildSample ⟨word a, (List.ofFn ch).filterMap id⟩)) := by
-  rw [distinguishingGame_eq_bind]
-  exact (PMF.bind_bind _ _ _).trans (congrArg (PMF.bind _) (funext fun _ => PMF.bind_map _ _ _))
-
 private theorem advantage_hdIdealPRF_ideal_le (F : PrimeOrderGroupFamily) (desc : ℕ → F.Desc)
     (tweakLen ccLen ℓ : ℕ → ℕ) (A : Crypto.Distinguisher) (n : ℕ) :
     Game.advantage
         (distinguishingGame (hdIdealPRFChildren F desc tweakLen ccLen ℓ n) (A n))
         (distinguishingGame (hdIdealChildren F desc ccLen ℓ n) (A n)) ≤
       (ℓ n : ℝ≥0) * ((F.order (desc n) : ℝ≥0) / 2 ^ tweakLen n) := by
-  rw [hdIdealPRFChildren, hdIdealChildren,
-    distinguishingGame_bind_iid_filterMap _ _ _ (ℓ n) (A n),
-    distinguishingGame_bind_iid_filterMap _ _ _ (ℓ n) (A n)]
+  simp only [hdIdealPRFChildren, hdIdealChildren, distinguishingGame_eq_bind,
+    PMF.monad_bind_eq_bind, Cslib.Tactic.PRHL.pmfBindBindNamed, PMF.bind_map, Function.comp_def]
   refine Game.advantage_bind_le_of_support _ _ _ fun skNat hsk => ?_
   set d := desc n
   set pk : F.Carrier d := (skNat : ZMod (F.order d)) • F.generator d

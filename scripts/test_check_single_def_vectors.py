@@ -1186,6 +1186,122 @@ class SingleDefVectorsTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing_security_file", err)
 
+    def test_base_fast_path_skips_untouched_non_lean_changes(self) -> None:
+        self.write(
+            "results/standards-fast.md",
+            "| Item | Canonical constant | Security theorem | Test vector |\n"
+            "|---|---|---|---|\n"
+            "| BrokenLegacy | `Cslib.Crypto.NoSuch.fn` | `NoSuchThm` "
+            "| [Missing.lean](../CslibFrontierTests/Crypto/Missing.lean) `vec` |\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "add legacy standards file")
+        base_sha = self.git("rev-parse", "HEAD").strip()
+
+        # Unrelated docs-only change hits the fast path without auditing untouched standards rows.
+        self.write("README_NOTES.md", "unrelated edit\n")
+        code, out, err = self.run_main("--base", base_sha)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("0 verified", out)
+
+    def test_base_per_entry_prefilter_skips_untouched_rows_when_unrelated_lean_changes(self) -> None:
+        from unittest.mock import patch
+
+        self.write(
+            "results/standards-prefilter.md",
+            "| Item | Canonical constant | Security theorem | Test vector |\n"
+            "|---|---|---|---|\n"
+            "| UntouchedBroken | `Cslib.Crypto.NoSuch.fn` | `NoSuchThm` "
+            "| [Missing.lean](../CslibFrontierTests/Crypto/Missing.lean) `vec` |\n"
+            "| DemoRow | `Cslib.Crypto.DemoHash.hash` | `Cslib.Crypto.DemoHash.hash_collision_bound` "
+            "| [DemoHash.lean](../CslibFrontierTests/Crypto/DemoHash.lean) `vec_empty` |\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "add prefilter standards file")
+        base_sha = self.git("rev-parse", "HEAD").strip()
+
+        # Touching an unrelated library Lean file enters the per-entry pre-filter and must
+        # skip `UntouchedBroken` before calling `audit_entry`.
+        self.write(
+            "CslibFrontier/Algorithms/UnrelatedHelper.lean",
+            "module\npublic def helper : Nat := 1\n",
+        )
+        with patch.object(csdv, "audit_entry", wraps=csdv.audit_entry) as spy:
+            code, out, err = self.run_main("--base", base_sha)
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("0 verified", out)
+            self.assertEqual(spy.call_count, 0)
+
+        # Touching the spec file referenced by `DemoRow` audits ONLY `DemoRow`, still skipping
+        # `UntouchedBroken` before `audit_entry`.
+        spec_path = self.root / "CslibFrontier/Crypto/Primitives/DemoHash.lean"
+        spec_path.write_text(spec_path.read_text(encoding="utf-8") + "\n-- touched\n", encoding="utf-8")
+        with patch.object(csdv, "audit_entry", wraps=csdv.audit_entry) as spy:
+            code, out, err = self.run_main("--base", base_sha)
+            self.assertEqual((code, err), (0, ""))
+            audited_items = [call.args[1].item for call in spy.call_args_list]
+            self.assertIn("DemoRow", audited_items)
+            self.assertNotIn("UntouchedBroken", audited_items)
+
+    def test_base_ignores_transitive_non_crypto_deps_and_grandfathers_preexisting_failures(self) -> None:
+        from unittest.mock import patch
+
+        self.write(
+            "CslibFrontier/Foundations/SharedBits.lean",
+            "module\npublic def bitHelper : Nat := 1\n",
+        )
+        self.write(
+            "CslibFrontier/Crypto/Primitives/DemoHash.lean",
+            "module\n"
+            "-- upstream: candidate\n"
+            "public import CslibFrontier.Init\n"
+            "public import CslibFrontier.Foundations.SharedBits\n"
+            "public section\n"
+            "namespace Cslib.Crypto.DemoHash\n"
+            "def hash (xs : List Nat) : Nat := xs.length + bitHelper - 1\n"
+            "theorem hash_collision_bound (xs : List Nat) : hash xs = xs.length := by omega\n"
+            "end Cslib.Crypto.DemoHash\n",
+        )
+        # Pre-existing broken row whose test file transitively imports Foundations/SharedBits
+        # via DemoHash, plus a missing security theorem that already fails at base_sha.
+        self.write(
+            "results/standards-ratchet-base.md",
+            "| Item | Canonical constant | Security theorem | Test vector |\n"
+            "|---|---|---|---|\n"
+            "| LegacyBroken | `Cslib.Crypto.DemoHash.hash` | `Cslib.Crypto.DemoHash.missing_preexisting` "
+            "| [DemoHash.lean](../CslibFrontierTests/Crypto/DemoHash.lean) `vec_empty` |\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-qm", "add shared foundations dep and preexisting broken row")
+        base_sha = self.git("rev-parse", "HEAD").strip()
+
+        # 1. Editing a transitive Foundations/ module must NOT trigger auditing Crypto standards rows.
+        shared = self.root / "CslibFrontier/Foundations/SharedBits.lean"
+        shared.write_text(shared.read_text(encoding="utf-8") + "\n-- unrelated foundations edit\n", encoding="utf-8")
+        with patch.object(csdv, "audit_entry", wraps=csdv.audit_entry) as spy:
+            code, out, err = self.run_main("--base", base_sha)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(spy.call_count, 0)
+
+        # 2. Editing the referenced Crypto spec file triggers auditing `LegacyBroken`, but its
+        # pre-existing failure on `base_sha` is grandfathered (baselined) so `--base` still passes.
+        spec = self.root / "CslibFrontier/Crypto/Primitives/DemoHash.lean"
+        spec.write_text(spec.read_text(encoding="utf-8") + "\n-- touched crypto spec\n", encoding="utf-8")
+        code, out, err = self.run_main("--base", base_sha)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("1 baselined", out)
+
+        # 3. Introducing a NEW violation (breaking the vector proof) must still fail `--base`.
+        test_file = self.root / "CslibFrontierTests/Crypto/DemoHash.lean"
+        test_file.write_text(
+            test_file.read_text(encoding="utf-8").replace("by decide", "by sorry"),
+            encoding="utf-8",
+        )
+        code, _, err = self.run_main("--base", base_sha)
+        self.assertEqual(code, 1)
+        self.assertIn("sorry_in_vector_test", err)
+        self.assertNotIn("missing_preexisting", err)
+
 
 if __name__ == "__main__":
     unittest.main()

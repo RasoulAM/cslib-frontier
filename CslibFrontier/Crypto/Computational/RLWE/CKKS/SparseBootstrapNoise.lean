@@ -317,14 +317,9 @@ theorem succProbability_ckksSparseBootstrapErrorGame_le {m b s r ℓ_out q₀ B_
       (∑ j : Fin (2 ^ (m' + 1) / 2), (ksC2s.ℓ : ℝ≥0) * δ_rotC2s j) +
       (ksC2s.ℓ : ℝ≥0) * δ_ck + (∑ j : Fin (2 ^ (m' + 1) / 2), (ksS2c.ℓ : ℝ≥0) * δ_rotS2c j)
     refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-    rw [show δ_sd + δ_sp + (ksD2s.ℓ : ℝ≥0) * δ_d2s + (ksS2d.ℓ : ℝ≥0) * δ_s2d + δ_in +
-          (∑ k : Fin (ℓ_out + r + b + s + 1 + 1), (P.ksLen k.val : ℝ≥0) * δ_rlk k) +
-          (∑ j : Fin (2 ^ (m' + 1) / 2), (ksC2s.ℓ : ℝ≥0) * δ_rotC2s j) +
-          (ksC2s.ℓ : ℝ≥0) * δ_ck + (∑ j : Fin (2 ^ (m' + 1) / 2), (ksS2c.ℓ : ℝ≥0) * δ_rotS2c j) =
-        δ_sd + (δ_sp + ((ksD2s.ℓ : ℝ≥0) * δ_d2s + (ksS2d.ℓ : ℝ≥0) * δ_s2d + S_bt)) by
-          simp only [S_bt]
-          abel,
-      ENNReal.coe_add, ENNReal.coe_add]
+    refine (?_ : _ ≤ (δ_sd : ℝ≥0∞) + ((δ_sp : ℝ≥0∞) +
+      (((ksD2s.ℓ : ℝ≥0) * δ_d2s + (ksS2d.ℓ : ℝ≥0) * δ_s2d + S_bt : ℝ≥0) : ℝ≥0∞))).trans_eq
+      (by simp only [S_bt, ENNReal.coe_add, add_assoc])
     simp only [ckksSparseBootstrapErrorGame]
     refine (Probability.PMF.toOuterMeasure_bind_le_add sDenseLaw _ _ {true} _
       fun s_d _ hsd_ok => ?_).trans (add_le_add (hsd hm) le_rfl)
@@ -343,7 +338,11 @@ theorem succProbability_ckksSparseBootstrapErrorGame_le {m b s r ℓ_out q₀ B_
       0 δ_in δ_rlk δ_rotC2s δ_ck δ_rotS2c
       (by simp only [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq, not_not.mp hsd_ok,
         implies_true, not_true_eq_false, ↓reduceIte, ENNReal.coe_zero, le_rfl])
-      (hin hm) (hrlk hm) hrotC2s (hck hm) hrotS2c fun sd keys a v_in hkeys hv_ok => by
+      (hin hm) (hrlk hm) hrotC2s (hck hm) hrotS2c
+      (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+        simp only [pred, ckksSparseBootstrap_congr_rlk P ek (fun k _ hk _ => hrlk k hk)
+          hrotC hckC hrotS])
+      fun sd keys a v_in hkeys hv_ok => by
         by_cases hsd_eq : sd = s_d
         · subst hsd_eq
           obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
@@ -357,9 +356,8 @@ theorem succProbability_ckksSparseBootstrapErrorGame_le {m b s r ℓ_out q₀ B_
             hno, Bool.false_eq_true, le_rfl]
         · simp only [hsd_eq, ↓reduceIte, pmf_norm, PMF.toOuterMeasure_pure_apply,
             Set.mem_singleton_iff, Bool.false_eq_true, le_rfl]
-    have hbt' := (ENNReal.coe_toNNReal (by
-      rw [PMF.toOuterMeasure_apply_singleton]
-      exact PMF.apply_ne_top _ _)).symm.trans_le (ENNReal.coe_le_coe.mpr hbt)
+    have hbt' := (ENNReal.coe_toNNReal (PMF.toOuterMeasure_apply_singleton _ _ ▸
+      PMF.apply_ne_top _ _)).symm.trans_le (ENNReal.coe_le_coe.mpr hbt)
     simpa only [pred, pmf_norm, eq_self, ↓reduceIte, zero_add, S_bt, add_assoc] using hbt'
 
 /-- Exponential decoding-failure bound for `ckksSparseBootstrapErrorGame` under independent
@@ -549,6 +547,9 @@ theorem succProbability_ckksSparseBootstrapErrorGame_eq_one {m b s r ℓ_out q�
     (fun sd keys a v_in => if sd = s_d then pure (pred sd keys a v_in) else pure true)
     (fun _ h => (Set.mem_singleton_iff.mp ((PMF.support_pure s_d) ▸ h)) ▸ hsd_supp s_d hsd_m)
     (fun _ hv => not_not.mpr (hin_supp _ hv)) hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp
+    (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+      simp only [pred, ckksSparseBootstrap_congr_rlk P ek (fun k _ hk _ => hrlk k hk)
+        hrotC hckC hrotS])
     fun sd keys a v_in hkeys hv_ok => by
       by_cases hsd_eq : sd = s_d
       · subst hsd_eq

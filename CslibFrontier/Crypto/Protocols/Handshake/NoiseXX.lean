@@ -19,6 +19,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Noise Protocol Framework (Noise XX) Handshake Core
@@ -647,38 +648,28 @@ theorem noiseXX_forwardSecrecy_adv_le [DecidableEq G]
         (ProbComp.eval (ddhRealExperiment q S.g (S.noiseXXFSToDDH sampleExp A ideal))) ≤ 2 * δ := by
     refine Game.closeTo_iff_advantage_le.mp ?_
     simp only [noiseXXFSExperiment, ddhRealExperiment, noiseXXFSToDDH, ProbComp.eval_uniform,
-      pmf_norm]
-    pmf_hoist (ProbComp.eval sampleExp)
+      rhl_inline]
+    rhl_swap right sR to_front
+    rhl_swap right sI to_front
     cases ideal <;>
       simpa only [Bool.false_eq_true, ↓reduceIte, two_mul, ENNReal.coe_add] using
         hExp.bind fun _ _ => hExp.bind_left _
-  have hSplit (ideal : Bool) : ProbComp.eval (S.idealSEStage sampleExp A ideal) =
-      (if ideal then
-        KeyDerivation.idealOutput (PMF.uniformOfFintype K) (fun _ => ())
-          (PMF.uniformOfFintype (K × K))
-          (fun _ keys => ProbComp.eval (S.noiseXXFSToSplitKDF sampleExp A keys))
-      else
-        KeyDerivation.realOutput (PMF.uniformOfFintype K) (fun _ => ()) S.splitOp
-          (fun _ keys => ProbComp.eval (S.noiseXXFSToSplitKDF sampleExp A keys))) := by
-    cases ideal with
-    | false =>
-      simp only [idealSEStage, KeyDerivation.realOutput, noiseXXFSToSplitKDF, buildFromSE, split,
-        Bool.false_eq_true, ↓reduceIte, ProbComp.eval_uniform, pmf_norm]
-      pmf_hoist (occ := 3) (PMF.uniformOfFintype K)
-    | true =>
-      simp only [idealSEStage, KeyDerivation.idealOutput, PMF.bind_const, noiseXXFSToSplitKDF,
-        buildFromSE, ↓reduceIte, ProbComp.eval_uniform, pmf_norm]
-      pmf_swap
   rw [Experiment.advantage]
   game_trans [ProbComp.eval (ddhRealExperiment q S.g (S.noiseXXFSToDDH sampleExp A false)),
     ProbComp.eval (S.idealSEStage sampleExp A false),
     ProbComp.eval (S.idealSEStage sampleExp A true),
     ProbComp.eval (ddhRealExperiment q S.g (S.noiseXXFSToDDH sampleExp A true))]
-    using [hExpHop false, S.noiseXX_fourHop_adv_le hg sampleExp hExp A false,
-      by simp only [hSplit false, hSplit true, Bool.false_eq_true, ↓reduceIte]; exact le_rfl,
+    using [hExpHop false, S.noiseXX_fourHop_adv_le hg sampleExp hExp A false, _,
       Game.advantage_comm _ _ ▸ S.noiseXX_fourHop_adv_le hg sampleExp hExp A true,
       Game.advantage_comm _ _ ▸ hExpHop true]
-  exact le_of_eq (by simp only [KeyDerivation.advantage]; ring)
+  · simp only [idealSEStage, buildFromSE, split, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_uniform, rhl_inline, PMF.bind_const]
+    rhl_swap left ckSE to_front
+    rhl_swap right kRand to_front
+    exact le_rfl
+  · simp only [KeyDerivation.advantage, KeyDerivation.realOutput, KeyDerivation.idealOutput,
+      noiseXXFSToSplitKDF, buildFromSE, ProbComp.eval_uniform, rhl_inline, PMF.bind_const]
+    exact le_of_eq (by ring)
 
 end ForwardSecrecy
 

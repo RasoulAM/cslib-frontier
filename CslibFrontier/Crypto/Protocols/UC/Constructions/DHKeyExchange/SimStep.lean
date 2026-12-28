@@ -27,10 +27,11 @@ and plain polynomial-time / strict-PPT certificates for each pure and sampling s
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.encDhExps`,
-  `Cslib.Crypto.Protocols.UC.encDuplexState`, `Cslib.Crypto.Protocols.UC.encDhSimState`,
+  `Cslib.Crypto.Protocols.UC.encDuplexState`, `Cslib.Crypto.Protocols.UC.duplexStateDecoder`,
+  `Cslib.Crypto.Protocols.UC.encDhSimState`,
   `Cslib.Crypto.Protocols.UC.dhSimStateDecoder`, `Cslib.Crypto.Protocols.UC.dhSimWordCodec`:
   `enc_structure` binary encodings (reusing `encAuthSlot` and `authSlotDecoder` from
-  `CslibFrontier/Crypto/Protocols/UC/Functionality/Channel/PPT.lean`), total decoder, and
+  `CslibFrontier/Crypto/Protocols/UC/Functionality/Channel/PPT.lean`), total decoders, and
   `WordCodec` for `DhSimState`.
 * `Cslib.Crypto.Protocols.UC.dhFlushSlots`, `Cslib.Crypto.Protocols.UC.optQueryBackdoor`:
   two-slot representation of `dhFlushBackdoor` and optional single lowered backdoor query.
@@ -75,7 +76,8 @@ unary `encUnary`), framed `encAuthSlot d.slot0`, and unframed `encAuthSlot d.slo
 enc_structure encDuplexState : DuplexState where
   secParam : encNat, slot0 : encAuthSlot, slot1 : encAuthSlot
 
-private def duplexStateDecoder : Decoder encDuplexState :=
+/-- Total polynomial-time decoder for `encDuplexState`. -/
+def duplexStateDecoder : Decoder encDuplexState :=
   (Decoder.pair Decoder.nat (Decoder.pair authSlotDecoder authSlotDecoder)).map
     (fun (secParam, slot0, slot1) => { secParam, slot0, slot1 })
     (fun d => (d.secParam, d.slot0, d.slot1))

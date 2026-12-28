@@ -20,7 +20,7 @@ import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Game.RepeatedInversion.SlotBound
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 
@@ -406,8 +406,7 @@ private theorem eval_slotInverter_eq_branch (f : List Bool → List Bool) {D n g
     split_ifs <;> first | omega | simp
   simp only [slotInverter, hashChainBranch, Nat.div_eq_of_lt hg, Nat.mod_eq_of_lt hg,
     Nat.sub_zero, Nat.sub_self, OracleComp.replicate_zero, toRepeatedForger,
-    List.map_nil, List.nil_append, List.getD_cons_zero, ProbOracleComp.run_bind,
-    ProbOracleComp.run_pure, pmf_norm]
+    List.map_nil, List.nil_append, List.getD_cons_zero, rhl_inline]
   rw [hst, ProbOracleComp.runState_lift]
   simp only [pmf_norm, show (default : List Bool) = [] from rfl, horacle]
   refine PMF.bind_congr_on_support _ _ _ fun (out : ℕ × List Bool) _ => ?_
@@ -449,25 +448,22 @@ theorem succProbability_hashChainAuthGame_le {f : List Bool → List Bool}
       simpa only [one_mul] using succProbability_repeatedIterateExperiment_le_sum
         (fun q : Unit × List Bool => chainIdx (d n) (hashChainRequestStep q))
         (BitString.sampleList n) f 1 hD (toRepeatedForger n adversary)) ?_
-    let branch (g : ℕ) : Game :=
-      ProbComp.eval (inversionExperiment (BitString.sampleList n) f
-        (if g < d n then hashChainBranch f (d n) n g adversary else fun _ => pure []))
-    have hcomm : ProbComp.eval (inversionGame f (hashChainInverter f d adversary) n) =
-        (PMF.uniformOfFintype (Fin (dyadicSize (d n)))).bind fun g => branch g.val := by
-      simp only [inversionGame, inversionExperiment, hashChainInverter, branch,
-        ProbComp.eval_sampleDyadicIndex, BitString.eval_sampleList, pmf_norm]
-      pmf_swap with g
-      split_ifs <;> simp [hashChainBranch, pmf_norm]
-    rw [hcomm, Game.succProbability_uniform, Fintype.card_fin,
-      mul_div_cancel₀ _ (by exact_mod_cast (dyadicSize_pos (d n)).ne'),
-      Fin.sum_univ_eq_sum_range (fun g => Game.succProbability (branch g))]
+    simp only [inversionGame, inversionExperiment, hashChainInverter, BitString.eval_sampleList,
+      rhl_inline]
+    rhl_swap right g to_front
+    rw [ProbComp.eval_sampleDyadicIndex, PMF.bind_map, Game.succProbability_uniform,
+      Fintype.card_fin, mul_div_cancel₀ _ (by exact_mod_cast (dyadicSize_pos (d n)).ne')]
+    refine le_trans ?_ (Fin.sum_univ_eq_sum_range (fun g => Game.succProbability
+      ((BitString.uniformList n).bind fun x => (if g < d n then
+        hashChainBranch f (d n) n g adversary (f x) else pure []).eval.bind
+          fun x' => PMF.pure (f x' == f x))) _).ge
     refine (Finset.sum_congr rfl fun g hg => ?_).trans_le
       (Finset.sum_le_sum_of_subset (Finset.range_mono (lt_dyadicSize (d n)).le))
     have hg' : g < d n := Finset.mem_range.mp hg
-    simp only [branch, hg', ↓reduceIte, Nat.mod_eq_of_lt hg', Experiment.succProbability]
+    simp only [hg', ↓reduceIte, Nat.mod_eq_of_lt hg', Experiment.succProbability,
+      eval_map_iterate_sampleList hf hlen, eval_slotInverter_eq_branch f hD hg' adversary,
+      rhl_inline]
     congr 1
-    simp only [inversionExperiment, pmf_norm, eval_map_iterate_sampleList hf hlen,
-      BitString.eval_sampleList, eval_slotInverter_eq_branch f hD hg' adversary]
     exact PMF.bind_congr_on_support _ _ _ fun c _ =>
       PMF.bind_congr_on_support _ _ _ fun z _ =>
         congrArg PMF.pure (Bool.eq_iff_iff.mpr (by simp [beq_iff_eq]))

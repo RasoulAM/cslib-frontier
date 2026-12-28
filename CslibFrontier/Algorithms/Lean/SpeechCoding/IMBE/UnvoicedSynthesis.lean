@@ -12,10 +12,6 @@ public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.VoicedSynthesis
 public import Mathlib.Analysis.Fourier.ZMod
 public import Mathlib.Data.ZMod.ValMinAbs
 import CslibFrontier.Foundations.Analysis.Fourier.ZMod
-import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Dynamics.PeriodicPts.Defs
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.LinearCombination
 
 /-!
 # Unvoiced speech synthesis in the IMBE vocoder
@@ -162,7 +158,7 @@ the 209 samples of the sum there. -/
 /-- The spectrum of the unvoiced speech, equations (119), (120) and (124): the scaled noise in the
 bands of the unvoiced harmonics, and zero elsewhere. -/
 @[expose] noncomputable def unvoicedSpectrum (u : ℤ → ℝ) (γ : ℝ) (f : SynthesisFrame) (m : ℤ) : ℂ :=
-  let l := harmonic f.fundamental |m|
+  let l := ((harmonic f.fundamental |m|).getD 0).toNat
   if |m| ∈ bins f.fundamental 1 (f.count + 1) ∧ f.voiced l = false then
     scaledNoise (noiseTransform u) f.fundamental γ (f.amplitude l) l m
   else 0
@@ -277,7 +273,8 @@ private theorem sum_norm_unvoicedSpectrum_sq (hω : 0 < f.fundamental) {l : ℕ}
         scaledNoise (noiseTransform u) f.fundamental γ (f.amplitude l) l m else 0 := by
     have h1 : m ∈ bins f.fundamental 1 (f.count + 1) := bins_subset _ hl hm
     have h2 : |m| = m := abs_of_pos (pos_of_mem_bins hω h1)
-    simp only [unvoicedSpectrum, h2, harmonic_eq_of_mem_bins hm, h1, true_and]
+    simp only [unvoicedSpectrum, h2, harmonic_eq_some_natCast_iff.2 hm, Option.getD_some,
+      Int.toNat_natCast, h1, true_and]
   rw [sum_congr rfl fun m hm => by rw [hS m hm]]
   split_ifs with hv
   · exact sum_norm_scaledNoise_sq (hu hv) _ _

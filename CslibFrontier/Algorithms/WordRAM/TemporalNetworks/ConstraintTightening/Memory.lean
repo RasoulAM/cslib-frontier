@@ -23,15 +23,11 @@ namespace Cslib.Algorithms.WordRAM.ConstraintTightening
 open Cslib.DataStructure Cslib.WordRAM
 open Cslib.WordRAM.Signed (encodeDist)
 open Cslib.ForMathlib.Nat
+-- `back j` is the arc in the other direction: the other number of the pair of `j`.
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_pairSwapFin → back_back,
+  pairSwapFin_ne → back_ne
 
 variable {n m : ℕ}
-
-/-- The arc in the other direction. -/
-def back (j : Fin (2 * m)) : Fin (2 * m) := ⟨pairSwap j, pairSwap_lt_two_mul j.isLt⟩
-
-@[simp] theorem back_back (j : Fin (2 * m)) : back (back j) = j := Fin.ext (pairSwap_pairSwap _)
-
-theorem back_ne (j : Fin (2 * m)) : back j ≠ j := fun h => pairSwap_ne _ (congrArg Fin.val h)
 
 /-- A graph as arrays: the tails of the arcs, the arcs from every vertex, and where these start in
 the array of all arcs. -/

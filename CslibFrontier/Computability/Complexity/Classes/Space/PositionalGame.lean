@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.Complexity.Classes.Space.PerfectInfoGame
 public import CslibFrontier.GameTheory.Positional.Basic
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
 import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Tactic.PolyTime
 

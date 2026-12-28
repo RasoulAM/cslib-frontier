@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecificLimits.Normed
+import CslibFrontier.MachineLearning.ReinforcementLearning.MDP
 
 /-!
 # Infinitely Repeated Prisoner's Dilemma, Reputations, and Whitewashing
@@ -25,7 +26,8 @@ Reputation Systems"*, Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSa
   [FriedmanResnickSami2007, §27.2, p. 680] verbatim: `π(C, C) = 1`, `π(D, D) = 0`, `π(D, C) = 2`,
   and `π(C, D) = -1`, with social welfare `2`, `0`, and `1` on `(C, C)`, `(D, D)`, and asymmetric
   outcomes `(D, C)` / `(C, D)` respectively.
-* **Normalized discounted payoff (`discountedPayoff`):** `(1 - δ) * ∑' t, δ ^ t * u t` for
+* **Normalized discounted payoff (`discountedPayoff`):** imported from
+  `CslibFrontier.MachineLearning.ReinforcementLearning.MDP`, `(1 - δ) * ∑' t, δ ^ t * u t` for
   `0 ≤ δ < 1` [FriedmanResnickSami2007, §27.2, p. 681], satisfying `discountedPayoff δ (fun _ => c)
   = c` (Exercise 27.1, p. 696) and the one-step Bellman decomposition `discountedPayoff_cons`.
 * **Subgame-perfect Nash equilibrium (`IsSPNE`) and one-shot deviation principle
@@ -67,15 +69,13 @@ Reputation Systems"*, Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSa
 
 * `Cslib.GameTheory.Reputation.PDAction`, `pdPayoff`, `pdWelfare`, `PDRound`, `PDHistory`,
   `PDStrategy`
-* `Cslib.GameTheory.Reputation.discountedPayoff`, `contPayoff₁`, `contPayoff₂`, `NoOneShotDev`,
-  `IsSPNE`
+* `Cslib.GameTheory.Reputation.contPayoff₁`, `contPayoff₂`, `NoOneShotDev`, `IsSPNE`
 * `Cslib.GameTheory.Reputation.grim`, `naiveGrim₁`, `naiveGrim₂`, `titForTat₁`, `titForTat₂`
 * `Cslib.GameTheory.Reputation.personalizedGrimDevPayoff`, `honestEntryPayoff`,
   `oneShotWhitewashPayoff`, `ReputationStanding`, `pydAction`, `pydNextStanding`, `pydContValue`
 
 ## Main results
 
-* `Cslib.GameTheory.Reputation.discountedPayoff_const`: Exercise 27.1.
 * `Cslib.GameTheory.Reputation.isSPNE_iff_noOneShotDev`: one-shot deviation characterization of
   SPNE.
 * `Cslib.GameTheory.Reputation.isSPNE_grim_iff`: `(grim, grim)` SPNE iff `1 / 2 ≤ δ`.
@@ -97,6 +97,8 @@ Reputation Systems"*, Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSa
 public section
 
 namespace Cslib.GameTheory.Reputation
+
+open Cslib.MachineLearning.ReinforcementLearning
 
 /-! ### Stage Prisoner's Dilemma -/
 
@@ -132,38 +134,7 @@ theorem pdWelfare_eq_two_iff (a b : PDAction) :
     pdWelfare a b = 2 ↔ a = .cooperate ∧ b = .cooperate := by
   cases a <;> cases b <;> norm_num [pdWelfare, pdPayoff]
 
-/-! ### Normalized discounted average payoffs -/
-
-/-- Normalized discounted average payoff `(1 - δ) * ∑_{t=0}^∞ δ^t u_t`
-[FriedmanResnickSami2007, §27.2, p. 681]. -/
-noncomputable def discountedPayoff (δ : ℝ) (u : ℕ → ℝ) : ℝ :=
-  (1 - δ) * ∑' t : ℕ, δ ^ t * u t
-
-theorem summable_pow_mul_of_bdd {δ B : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {u : ℕ → ℝ}
-    (hu : ∀ t, |u t| ≤ B) : Summable fun t : ℕ => δ ^ t * u t := by
-  refine Summable.of_norm_bounded ((summable_geometric_of_lt_one hδ₀ hδ₁).mul_left B) fun t => ?_
-  rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (pow_nonneg hδ₀ t), mul_comm]
-  exact mul_le_mul_of_nonneg_right (hu t) (pow_nonneg hδ₀ t)
-
-/-- **Exercise 27.1** ([FriedmanResnickSami2007, p. 696]): if the stage payoff is constant `c`,
-then the normalized discounted average payoff equals `c`. -/
-@[simp]
-theorem discountedPayoff_const {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (c : ℝ) :
-    discountedPayoff δ (fun _ => c) = c := by
-  have hne : 1 - δ ≠ 0 := sub_ne_zero.mpr hδ₁.ne'
-  rw [discountedPayoff, tsum_mul_right, tsum_geometric_of_lt_one hδ₀ hδ₁, ← mul_assoc,
-    mul_inv_cancel₀ hne, one_mul]
-
-/-- One-step Bellman decomposition of `discountedPayoff` on bounded streams. -/
-theorem discountedPayoff_cons {δ B : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {u : ℕ → ℝ}
-    (hu : ∀ t, |u t| ≤ B) :
-    discountedPayoff δ u = (1 - δ) * u 0 + δ * discountedPayoff δ (fun t => u (t + 1)) := by
-  have hsum := summable_pow_mul_of_bdd hδ₀ hδ₁ hu
-  have htail : (fun t : ℕ => δ ^ (t + 1) * u (t + 1)) = fun t => δ * (δ ^ t * u (t + 1)) :=
-    funext fun _ => by ring
-  rw [discountedPayoff, hsum.tsum_eq_zero_add, pow_zero, one_mul, htail, tsum_mul_left,
-    discountedPayoff]
-  ring
+/-! ### Helper for one-step stream payoffs -/
 
 private theorem discountedPayoff_ite_zero {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (a c : ℝ) :
     discountedPayoff δ (fun t => if t = 0 then a else c) = (1 - δ) * a + δ * c := by
@@ -171,24 +142,6 @@ private theorem discountedPayoff_ite_zero {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁
     split_ifs <;> linarith [abs_nonneg a, abs_nonneg c]
   rw [discountedPayoff_cons hδ₀ hδ₁ hbd]
   simp [discountedPayoff_const hδ₀ hδ₁]
-
-theorem discountedPayoff_le_of_forall_le {δ B : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {u v : ℕ → ℝ}
-    (hu : ∀ t, |u t| ≤ B) (hv : ∀ t, |v t| ≤ B) (huv : ∀ t, u t ≤ v t) :
-    discountedPayoff δ u ≤ discountedPayoff δ v :=
-  mul_le_mul_of_nonneg_left
-    ((summable_pow_mul_of_bdd hδ₀ hδ₁ hu).tsum_le_tsum
-      (fun t => mul_le_mul_of_nonneg_left (huv t) (pow_nonneg hδ₀ t))
-      (summable_pow_mul_of_bdd hδ₀ hδ₁ hv))
-    (by linarith)
-
-theorem abs_discountedPayoff_le {δ B : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {u : ℕ → ℝ}
-    (hu : ∀ t, |u t| ≤ B) : |discountedPayoff δ u| ≤ B := by
-  have hB : 0 ≤ B := (abs_nonneg _).trans (hu 0)
-  refine abs_le.mpr ⟨?_, ?_⟩
-  · simpa [discountedPayoff_const hδ₀ hδ₁] using discountedPayoff_le_of_forall_le hδ₀ hδ₁
-      (fun _ => by simp [abs_of_nonneg hB]) hu fun t => (abs_le.mp (hu t)).1
-  · simpa [discountedPayoff_const hδ₀ hδ₁] using discountedPayoff_le_of_forall_le hδ₀ hδ₁
-      hu (fun _ => by simp [abs_of_nonneg hB]) fun t => (abs_le.mp (hu t)).2
 
 /-! ### Public histories, continuation payoffs, and the one-shot deviation principle -/
 

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.SharpTwoSAT
+import CslibFrontier.Computability.Complexity.FineGrained.Bounds
 import CslibFrontier.Computability.Complexity.FineGrained.ThreeOccurrenceReduction
 import CslibFrontier.Computability.Complexity.Problems.SharpTwoSATParity
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
@@ -92,13 +93,9 @@ private theorem computableInPolyTime_promisedParityQuery (odd : Bool) :
 
 private theorem size_promisedParityQuery (odd : Bool) (φ : CNF ℕ) :
     (((promisedParityQuery odd φ).val.numVars + (promisedParityQuery odd φ).val.length : ℕ)
-      + 1 : ℝ) ≤ ((3300 : ℕ) + 1 : ℝ) * (fullCNFSize φ + 1 : ℝ) ^ (1 : ℝ) := by
-  rw [Real.rpow_one]
-  have h := size_splitParityQuery odd φ
-  exact_mod_cast (show (splitParityQuery odd φ).numVars +
-    (splitParityQuery odd φ).length + 1 ≤ (3300 + 1) * (fullCNFSize φ + 1) by
-      dsimp only [fullCNFSize]
-      omega)
+      + 1 : ℝ) ≤ ((3300 : ℕ) + 1 : ℝ) * (fullCNFSize φ + 1 : ℝ) ^ (1 : ℝ) :=
+  add_one_le_mul_rpow_one_of_le_mul_add <|
+    (size_splitParityQuery odd φ).trans (Nat.add_le_add_left (by decide) _)
 
 private theorem sub_promisedParityQuery (φ : CNF ℕ) :
     SharpTwoSAT (promisedParityQuery false φ).val - SharpTwoSAT (promisedParityQuery true φ).val =
@@ -125,10 +122,9 @@ theorem SharpSH.not_computableInPowerExpTime_sharpTwoSAT_threeOccurrence
       promisedParityQuery odd) encCNF encNat fullCNFSize p
     simpa only [one_mul] using hsolver.comp_polyTime (computableInPolyTime_promisedParityQuery odd)
       (K := 3300) (size_promisedParityQuery odd) zero_le_one hp.le
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0)
-    ComputableInPolyTime.binary_sub
   have hpost : ComputableInPowerExpTime (fun xy : ℕ × ℕ => xy.1 - xy.2)
-      (encProd encNat encNat) encNat (fun _ => 0) 0 := ⟨0, e, by simpa using he⟩
+      (encProd encNat encNat) encNat (fun _ => 0) 0 :=
+    ComputableInPowerExpTime.of_computableInPolyTime ComputableInPolyTime.binary_sub
   have hsum := hpost.comp ((hcount false).prod (hcount true)) (b := 0) (K := 0)
     (fun _ => by simp) (by norm_num)
   apply hSH p hp hp₁

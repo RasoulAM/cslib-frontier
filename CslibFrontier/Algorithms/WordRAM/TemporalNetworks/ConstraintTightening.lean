@@ -106,6 +106,8 @@ open Cslib.ForMathlib.SimpleGraph (IsChordal IsPerfectEliminationOrder
   isPerfectEliminationOrder_iff_fin)
 open Cslib.WordRAM.Signed (encodeDist encodeDist_top)
 open EntryRemoval (HT Bd bd_top bd_zero)
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_pairSwapFin → back_back,
+  pairSwapFin_ne → back_ne
 
 /-- The graph whose edges join the tails of the arcs `j` and `back j`. -/
 @[expose] def arcGraph {n m : ℕ} (tail : Fin (2 * m) → Fin n) : SimpleGraph (Fin n) where

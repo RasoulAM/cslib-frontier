@@ -168,6 +168,36 @@ private def toRPN : Proposition ℕ → List PropToken
   | .or A B => toRPN A ++ toRPN B ++ [.conn .or]
   | .imp A B => toRPN A ++ toRPN B ++ [.conn .imp]
 
+/-- Tail-recursive work-stack traversal emitting RPN tokens right-to-left into `acc`. -/
+private def toRPNLoop : List (Proposition ℕ) → List PropToken → List PropToken
+  | [], acc => acc
+  | .atom v :: rest, acc => toRPNLoop rest (.atom v :: acc)
+  | .falsum :: rest, acc => toRPNLoop rest (.conn .falsum :: acc)
+  | .and A B :: rest, acc => toRPNLoop (B :: A :: rest) (.conn .and :: acc)
+  | .or A B :: rest, acc => toRPNLoop (B :: A :: rest) (.conn .or :: acc)
+  | .imp A B :: rest, acc => toRPNLoop (B :: A :: rest) (.conn .imp :: acc)
+termination_by work => (work.map Proposition.size).sum
+decreasing_by all_goals simp only [List.map_cons, List.sum_cons, Proposition.size]; omega
+
+private theorem toRPNLoop_eq (work : List (Proposition ℕ)) (acc : List PropToken) :
+    toRPNLoop work acc = work.reverse.flatMap toRPN ++ acc := by
+  induction work, acc using toRPNLoop.induct with
+  | case1 acc => simp [toRPNLoop]
+  | case2 v rest acc ih => simp [toRPNLoop, ih, toRPN]
+  | case3 rest acc ih => simp [toRPNLoop, ih, toRPN]
+  | case4 A B rest acc ih => simp [toRPNLoop, ih, toRPN, List.append_assoc]
+  | case5 A B rest acc ih => simp [toRPNLoop, ih, toRPN, List.append_assoc]
+  | case6 A B rest acc ih => simp [toRPNLoop, ih, toRPN, List.append_assoc]
+
+/-- Linear-time, tail-recursive compiler implementation of `toRPN`. -/
+private def toRPNImpl (F : Proposition ℕ) : List PropToken :=
+  toRPNLoop [F] []
+
+@[local csimp]
+private theorem toRPN_eq_toRPNImpl : @toRPN = @toRPNImpl := by
+  funext F
+  simpa [toRPNImpl] using (toRPNLoop_eq [F] []).symm
+
 private theorem length_toRPN (F : Proposition ℕ) : (toRPN F).length = F.size := by
   induction F with
   | atom _ | falsum => rfl
@@ -217,7 +247,8 @@ private theorem toRPN_injective : Function.Injective toRPN :=
 
 /-- Postfix (Reverse Polish Notation) bit-string encoding of `Proposition ℕ`: each formula is
 encoded as the framed list of its RPN tokens, keeping encoded bit-length additive across
-subformulas. -/
+subformulas. Compiled execution serializes tokens in linear time and constant call-stack depth via
+an explicit work-stack traversal proved equal to the structural RPN specification. -/
 def encProposition : Proposition ℕ ↪ List Bool :=
   ⟨fun F => encList encPropToken (toRPN F),
     fun _ _ h => toRPN_injective ((encList encPropToken).injective h)⟩
@@ -731,5 +762,35 @@ theorem computableInPolyTime_cnfToProposition :
       rw [length_encProposition_and]
       dsimp only [id_eq] at h2 ⊢
       omega⟩
+
+/-! ### Concrete serialization and round-trip witnesses -/
+
+private example : toRPNImpl (.atom 7) = [.atom 7] := by
+  simp only [toRPNImpl, toRPNLoop]
+
+private example : toRPNImpl .falsum = [.conn .falsum] := by
+  simp only [toRPNImpl, toRPNLoop]
+
+private example :
+    toRPNImpl (.and (.and (.atom 0) (.atom 1)) (.atom 2)) =
+      [.atom 0, .atom 1, .conn .and, .atom 2, .conn .and] := by
+  simp only [toRPNImpl, toRPNLoop]
+
+private example :
+    toRPNImpl (.imp (.atom 0) (.or (.atom 1) (.imp (.atom 2) .falsum))) =
+      [.atom 0, .atom 1, .atom 2, .conn .falsum, .conn .imp, .conn .or, .conn .imp] := by
+  simp only [toRPNImpl, toRPNLoop]
+
+private example :
+    toRPNImpl (.imp (.and (.atom 3) (.atom 4)) (.imp (.atom 5) (.atom 6))) =
+      [.atom 3, .atom 4, .conn .and, .atom 5, .atom 6, .conn .imp, .conn .imp] := by
+  simp only [toRPNImpl, toRPNLoop]
+
+private example :
+    let φ : CNF ℕ := [[(0, true), (1, false)], [(2, true)]]
+    evalRPN (toRPNImpl (cnfToProposition φ)) = cnfToProposition φ := by
+  simp only [cnfToProposition, clauseToProposition, literalToProposition, List.foldl_cons,
+    List.foldl_nil, ↓reduceIte, Bool.false_eq_true, toRPNImpl, toRPNLoop, evalRPN, evalRPNStack,
+    evalRPNStep, applyConn, List.headD_cons]
 
 end Cslib.Logic.PL

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Alexandre Rademaker. All rights reserved.
+Copyright (c) 2026 Matthew Doty, Alexandre Rademaker. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Alexandre Rademaker
+Authors: Matthew Doty, Alexandre Rademaker
 -/
 
 module

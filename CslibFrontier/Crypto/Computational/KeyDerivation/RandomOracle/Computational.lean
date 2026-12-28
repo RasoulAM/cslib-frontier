@@ -21,7 +21,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.Oracle.QueryBounds
 import CslibFrontier.Computability.Probabilistic.UniformNat.ModIndex
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.RandomOracle.QueryHit
 import CslibFrontier.Languages.Probabilistic.UniformNat.LowerBound
@@ -29,6 +28,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Computational random-oracle key derivation via lazy simulation
@@ -242,9 +242,9 @@ theorem length_le_of_mem_support_lazyROToListGuess {X S T : ℕ → Type}
     {l : List (S n)}
     (hl : l ∈ (ProbComp.eval (lazyROToListGuess decS encT sampleT D n x)).support) :
     l.length ≤ Q := by
-  simp only [lazyROToListGuess, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hl
-  obtain ⟨t, ht, ⟨_, cache⟩, hrun, rfl⟩ := hl
-  exact (List.length_filterMap_le _ cache).trans
+  simp only [lazyROToListGuess, rhl_inline, PMF.mem_support_bind_iff] at hl
+  obtain ⟨t, ht, ⟨_, cache⟩, hrun, hl⟩ := hl
+  exact ((PMF.mem_support_pure_iff _ _).mp hl ▸ List.length_filterMap_le _ cache).trans
     (length_le_of_mem_runState_cachedSamplerOracle (hQ t ht) hrun)
 
 section LazyEquivalence
@@ -309,11 +309,10 @@ private theorem idealLazy_listGuessOutput_eq_eager {X S T : ℕ → Type}
       listGuessOutput (sample n) (info n)
         (roToListGuess (toRODistinguisher decS encT D n)) := by
   refine congrArg ((sample n).bind ·) (funext fun s => ?_)
-  rw [idealLazyListLaw_eq_memoize hdecS]
-  simp only [roToListGuess, ProbComp.eval_uniform, pmf_norm]
-  rw [PMF.bind_comm]
+  simp only [idealLazyListLaw_eq_memoize hdecS, roToListGuess, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap right t to_front
   refine congrArg ((uniformOfFintype (T n)).bind ·) (funext fun t => ?_)
-  simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using
+  simpa only [PMF.map, rhl_inline] using
     RandomOracle.runWith_memoize_mem_eq_eager_runLog
       (toRODistinguisher decS encT D n (info n s) t) s
 
@@ -326,7 +325,7 @@ private theorem closeTo_idealLazyListLaw_eval_lazyROToListGuess {X S T : ℕ →
     CloseTo (idealLazyListLaw decS encT D n x)
       (ProbComp.eval (lazyROToListGuess decS encT sampleT D n x))
       (((Q + 1 : ℕ) : ℝ≥0∞) * εT) := by
-  simp only [idealLazyListLaw, lazyROToListGuess, pmf_norm, ProbOracleComp.eval_runState,
+  simp only [idealLazyListLaw, lazyROToListGuess, rhl_inline, ProbOracleComp.eval_runState,
     eval_cachedSamplerOracle]
   refine (CloseTo.bind hcloseT fun t ht =>
     CloseTo.map ((hQ t ht).closeTo_runWith ?_ []) _).mono
@@ -382,9 +381,8 @@ theorem roAdvantage_toRODistinguisher_le_listGuessAdvantage {X S T : ℕ → Typ
   refine (roAdvantage_le_listGuessAdvantage (sample n) (info n) _).trans_eq <|
     congrArg Game.succProbability ?_
   rw [← idealLazy_listGuessOutput_eq_eager hdecS encT sample info D n]
-  refine congrArg ((sample n).bind ·) (funext fun s => ?_)
-  simp only [idealLazyListLaw, lazyROToListGuess, ProbOracleComp.eval_runState,
-    eval_cachedSamplerOracle, hunif, PMF.map, pmf_norm]
+  simp only [listGuessOutput, idealLazyListLaw, lazyROToListGuess, ProbOracleComp.eval_runState,
+    eval_cachedSamplerOracle, hunif, PMF.map, rhl_inline]
 
 /-- **The lazy list-guessing wrapper is efficient**: `lazyROToListGuess decS encT sampleT D` is
 uniform strict PPT whenever `(n, w) ↦ (decS n w).isSome` is computable in polynomial time,
@@ -414,7 +412,7 @@ theorem isPPT_lazyROToListGuess {X S T : ℕ → Type}
   refine ((hsampleT.preprocess (ComputableInPolyTime.sigmaFst encUnary encX)).keep_input.bind
     (hrun.map (f := fun r : Bool × List (List Bool × List Bool) => r.2.map Prod.fst)
       (by fun_prop))).congr fun p => ?_
-  simp only [lazyROToListGuess, PMF.map, pmf_norm]
+  simp only [lazyROToListGuess, PMF.map, rhl_inline]
   refine congrArg ((ProbComp.eval (sampleT p.1)).bind ·) (funext fun t =>
     PMF.bind_congr_on_support _ _ _ fun ⟨_, cache⟩ hrc => congrArg PMF.pure ?_)
   have hv := valid_of_mem_runState_cachedSamplerOracle _ _ _ hrc
@@ -467,7 +465,7 @@ theorem isPPT_lazyROToGuess {X S T : ℕ → Type}
         (ComputableInPolyTime.getElem? (.snd' (.fst' .id')) (.snd' .id'))
         (hdefault.comp (getN.comp (.fst' .id')))))).congr fun p => by
     simp only [lazyROToGuess, PMF.map, List.getD_eq_getElem?_getD, List.getElem?_map,
-      Option.getD_map, pmf_norm]
+      Option.getD_map, rhl_inline]
 
 /-- **Concrete singleton-guessing inequality of Theorem 8.10** ([BonehShoup2023], §8.10.2,
 pp. 331–332), accounting for fair-coin index and digest sampling: when `sampleT n` is within
@@ -496,7 +494,7 @@ theorem roAdvantage_toRODistinguisher_le_mul_guessAdvantage_add {X S T : ℕ →
   simp only [listGuessAdvantage, guessAdvantage, Game.succProbability, ← ENNReal.coe_le_coe]
   push_cast [ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
     ENNReal.coe_div (pow_ne_zero _ two_ne_zero)]
-  simp only [listGuessOutput, guessOutput, lazyROToGuess, pmf_norm]
+  simp only [listGuessOutput, guessOutput, lazyROToGuess, rhl_inline]
   refine PMF.bind_apply_le_mul_bind_apply_add_on_support (sample n) fun s hs =>
     PMF.bind_apply_le_mul_bind_apply_add_on_support _ fun l hl => ?_
   by_cases hmem : s ∈ l
@@ -575,9 +573,8 @@ theorem SecretGuessHard.negligible_roAdvantage_bitString {X : ℕ → Type}
   let sampleT (n : ℕ) := BitString.ofList (outLen n) <$> BitString.sampleList (outLen n)
   have hsampleT_eval (n : ℕ) :
       ProbComp.eval (sampleT n) = uniformOfFintype (BitString (outLen n)) := by
-    simp only [sampleT, ProbComp.eval_map, BitString.eval_sampleList, BitString.uniformList,
-      PMF.map_comp, Function.comp_def, BitString.ofList_ofFn]
-    exact PMF.map_id _
+    simp only [sampleT, BitString.eval_sampleList, BitString.uniformList, rhl_inline,
+      BitString.ofList_ofFn, show (fun x : BitString (outLen n) => x) = id from rfl, PMF.map_id]
   exact hguess.negligible_roAdvantage (sampleT := sampleT) (defaultS := fun _ _ => false)
     (fun n w s => by
       simpa [OracleCodec.bitString, encBitString_apply] using

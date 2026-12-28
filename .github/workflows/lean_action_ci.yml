@@ -208,6 +208,28 @@ jobs:
           set -e
           BASE=$(bash scripts/ci/comparison_base.sh)
           python3 -B scripts/check_foundations_layering.py --base "$BASE"
+      # Enforce single-definition correspondence between `results/standards-*.md` test vectors and
+      # canonical `CslibFrontier/` declarations on touched standards or Lean files (#18209).
+      # Sources only: no Lean.
+      - name: "Single-definition standards vectors ratchet"
+        if: github.event_name == 'pull_request'
+        env:
+          RECORDED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -e
+          BASE=$(bash scripts/ci/comparison_base.sh)
+          python3 -B scripts/check_single_def_vectors.py --base "$BASE"
+      # Keep public `CslibFrontier/Crypto/` signatures on canonical `ℝ≥0` / `Pr[...]` /
+      # `Game.advantage` spelling without leaking `ENNReal`, raw `ProbComp.eval ... true`, or
+      # `StateT.lift` on newly introduced declarations (#18209). Sources only: no Lean.
+      - name: "Crypto game spelling ratchet"
+        if: github.event_name == 'pull_request'
+        env:
+          RECORDED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -e
+          BASE=$(bash scripts/ci/comparison_base.sh)
+          python3 -B scripts/check_game_spelling.py --base "$BASE"
       # The API documentation (docbuild/) and the guide (guide/) are separate Lake projects that
       # share the library's toolchain and `.lake/packages`, so their lockfiles must follow the root
       # pins. Checking here makes a root cslib or Mathlib bump without matching lockfile updates
@@ -1356,6 +1378,16 @@ jobs:
         run: |
           BASE=$(bash scripts/ci/comparison_base.sh)
           python3 -B scripts/check_quality_pass.py --event "$GITHUB_EVENT_PATH" --base "$BASE" --github
+      # Advisory only: flag newly added public `CslibFrontier/Crypto/` security games lacking a
+      # checked negative witness or documented exemption (#18209). Sources only: no Lean.
+      - name: "Negative witness coverage (advisory)"
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          RECORDED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BASE=$(bash scripts/ci/comparison_base.sh)
+          python3 -B scripts/check_negative_witnesses.py --base "$BASE" --advisory
       # Not advisory: a title outside the `AGENTS.md` format fails this job, which `ci-checks` does
       # not need. Reads the current title through the API, since a re-run reuses the original event
       # payload. `pr-title.yml` runs the same check when a title is edited (#13766).

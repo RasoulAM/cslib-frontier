@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CKKS
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirIndCPAD
 public import CslibFrontier.Init
 
@@ -16,7 +17,6 @@ import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum.Prime
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Single-Honest-Party Statistical Simulation for Shamir Threshold CKKS
@@ -40,8 +40,9 @@ Background: Shamir secret sharing [Shamir1979], integer Lagrange denominator cle
    participant `h ∈ S` with `h ∉ C`, shifting only `e_sm h` by `lagrangeQuot n S h • e` absorbs
    `(n!) ^ 2 • e` exactly, giving `CloseTo` distance `d * |lagrangeQuot n S h| * B_e /
    (2 * B_sm + 1)`.
-3. Linear-evaluation Shamir threshold CKKS scheme (`ShamirCKKSParams`, `ShamirMeta`,
+3. Linear-evaluation Shamir threshold CKKS scheme (`ShamirCKKSParams`,
    `ShamirLinearOp`, `ShamirMsg`, `shamirStep`, `shamirEvalPlain`, `shamirEvalCt`,
+   reusing `CKKSMeta` from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CKKS.lean`,
    `ckksShamirScheme`, `ckksShamirIdealDec`, `ShamirValidPair`, `shamirValidPair_enc`,
    `shamirValidPair_eval`, `ckksShamirScheme_dec_error_le`,
    `indCPADAdvantage_ckksShamirScheme_le`, `indCPADAdvantage_ckksShamirScheme_le_factorial_sq`):
@@ -89,7 +90,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecPMF`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirIdealDecPMF`: real and plaintext-only flooded Shamir
   threshold CKKS decryption distributions.
-* `Cslib.Crypto.RLWE.ThresholdFHE.ShamirCKKSParams`, `Cslib.Crypto.RLWE.ThresholdFHE.ShamirMeta`,
+* `Cslib.Crypto.RLWE.ThresholdFHE.ShamirCKKSParams`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ShamirLinearOp`, `Cslib.Crypto.RLWE.ThresholdFHE.ShamirMsg`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirRawStep`, `Cslib.Crypto.RLWE.ThresholdFHE.shamirStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.shamirAdmissible`,
@@ -308,14 +309,6 @@ structure ShamirCKKSParams (q k n : ℕ) where
   /-- Uniform box smudging radius of each participant. -/
   smudgeBd : ℕ
 
-/-- Public `ℓ_∞` message and error budget metadata. -/
-structure ShamirMeta where
-  /-- Coefficientwise `ℓ_∞` bound on the integer plaintext polynomial. -/
-  msgBd : ℕ
-  /-- Coefficientwise `ℓ_∞` bound on the integer phase error polynomial. -/
-  errBd : ℕ
-  deriving DecidableEq
-
 /-- Homomorphic linear operations supported by the Shamir threshold CKKS scheme. -/
 inductive ShamirLinearOp : Type
   /-- Homomorphic addition of two ciphertexts. -/
@@ -327,13 +320,13 @@ inductive ShamirLinearOp : Type
 
 /-- Admissibility of metadata: `freshErrBd ≤ errBd ≤ maxErrBd` and no wrap-around of the
 `(n!) ^ 2`-scaled, Lagrange-weighted combined phase. -/
-@[expose] def shamirAdmissible {q k n : ℕ} (P : ShamirCKKSParams q k n) (u : ShamirMeta) : Bool :=
+@[expose] def shamirAdmissible {q k n : ℕ} (P : ShamirCKKSParams q k n) (u : CKKSMeta) : Bool :=
   decide (P.freshErrBd ≤ u.errBd ∧ u.errBd ≤ P.maxErrBd ∧
     2 * (Nat.factorial n ^ 2 * (u.msgBd + u.errBd) + lagrangeAbsSum n P.S * P.smudgeBd) < q)
 
 /-- Metadata transition before admissibility gating. -/
 @[expose] def shamirRawStep {q k n : ℕ} (P : ShamirCKKSParams q k n) :
-    ShamirLinearOp → List ShamirMeta → Option ShamirMeta
+    ShamirLinearOp → List CKKSMeta → Option CKKSMeta
   | .add, [u₁, u₂] => some ⟨u₁.msgBd + u₂.msgBd, u₁.errBd + u₂.errBd⟩
   | .sub, [u₁, u₂] => some ⟨u₁.msgBd + u₂.msgBd, u₁.errBd + u₂.errBd⟩
   | .mulInt c, [u] => some ⟨c.natAbs * u.msgBd, max P.freshErrBd (c.natAbs * u.errBd)⟩
@@ -341,13 +334,13 @@ inductive ShamirLinearOp : Type
 
 /-- Admissibility-gated metadata transition. -/
 @[expose] def shamirStep {q k n : ℕ} (P : ShamirCKKSParams q k n) (op : ShamirLinearOp)
-    (us : List ShamirMeta) : Option ShamirMeta :=
+    (us : List CKKSMeta) : Option CKKSMeta :=
   (shamirRawStep P op us).filter (shamirAdmissible P)
 
 /-- An integer plaintext polynomial certified to match admissible metadata. -/
 structure ShamirMsg {q k n : ℕ} (P : ShamirCKKSParams q k n) (d : ℕ) where
   /-- Public `ℓ_∞` message and error metadata. -/
-  info : ShamirMeta
+  info : CKKSMeta
   /-- Underlying integer negacyclic plaintext polynomial. -/
   poly : Negacyclic ℤ d
   /-- Coefficientwise bound matching `info.msgBd`. -/
@@ -365,7 +358,7 @@ instance {q k n d : ℕ} {P : ShamirCKKSParams q k n} : DecidableEq (ShamirMsg P
 inadmissible output metadata. -/
 @[expose] def shamirEvalPlain {q k n d : ℕ} (P : ShamirCKKSParams q k n) (op : ShamirLinearOp)
     (inputs : List (Option (ShamirMsg P d))) : Option (ShamirMsg P d) :=
-  let mk (op' : ShamirLinearOp) (us : List ShamirMeta) (p : Negacyclic ℤ d)
+  let mk (op' : ShamirLinearOp) (us : List CKKSMeta) (p : Negacyclic ℤ d)
       (hp : ∀ info, shamirRawStep P op' us = some info → ∀ i, |p.coeffs i| ≤ (info.msgBd : ℤ)) :
       Option (ShamirMsg P d) :=
     match h : shamirStep P op' us with
@@ -394,8 +387,8 @@ inadmissible output metadata. -/
 /-- Homomorphic ciphertext evaluation applying the same `shamirStep` gate as `shamirEvalPlain`
 and materializing the output ciphertext. -/
 @[expose] def shamirEvalCt {q k n d : ℕ} (P : ShamirCKKSParams q k n) (op : ShamirLinearOp)
-    (inputs : List (Option (ShamirMeta × Ciphertext d q))) :
-    Option (ShamirMeta × Ciphertext d q) :=
+    (inputs : List (Option (CKKSMeta × Ciphertext d q))) :
+    Option (CKKSMeta × Ciphertext d q) :=
   match op, inputs with
   | .add, [some c₁, some c₂] =>
       (shamirStep P .add [c₁.1, c₂.1]).map fun info =>
@@ -416,7 +409,7 @@ errors from `errorIntLaw`; evaluation uses `shamirEvalPlain` and `shamirEvalCt`;
 @[expose] noncomputable def ckksShamirScheme {d q k n : ℕ} [Fact q.Prime]
     (P : ShamirCKKSParams q k n) (C : Finset (Fin n))
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d)) :
-    ApproxHEScheme (Option (ShamirMsg P d)) (Option (ShamirMeta × Ciphertext d q))
+    ApproxHEScheme (Option (ShamirMsg P d)) (Option (CKKSMeta × Ciphertext d q))
       ((i : C) → Negacyclic (ZMod q) d)
       (Negacyclic (ZMod q) d × (Fin d → Shamir.Randomness (Shamir.zmodShamirParams P.hkn P.hnq)))
       ShamirLinearOp (Option (Negacyclic ℤ d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))) where
@@ -446,7 +439,7 @@ errors from `errorIntLaw`; evaluation uses `shamirEvalPlain` and `shamirEvalCt`;
 /-- Tracked phase invariant pairing an optional message with an optional tagged ciphertext under
 the dealer secret `s`. -/
 @[expose] def ShamirValidPair {d q k n : ℕ} (P : ShamirCKKSParams q k n) (s : Negacyclic (ZMod q) d)
-    (msg : Option (ShamirMsg P d)) (ct : Option (ShamirMeta × Ciphertext d q)) : Prop :=
+    (msg : Option (ShamirMsg P d)) (ct : Option (CKKSMeta × Ciphertext d q)) : Prop :=
   match msg, ct with
   | none, none => True
   | some x, some c => c.1 = x.info ∧ ∃ e : Negacyclic ℤ d,
@@ -461,7 +454,7 @@ theorem shamirValidPair_enc {d q k n : ℕ} [Fact q.Prime] (P : ShamirCKKSParams
     (herr : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
     (pk : (i : C) → Negacyclic (ZMod q) d)
     (sk : Negacyclic (ZMod q) d × (Fin d → Shamir.Randomness (Shamir.zmodShamirParams P.hkn P.hnq)))
-    (msg : Option (ShamirMsg P d)) {ct : Option (ShamirMeta × Ciphertext d q)}
+    (msg : Option (ShamirMsg P d)) {ct : Option (CKKSMeta × Ciphertext d q)}
     (hct : ct ∈ ((ckksShamirScheme P C secretLaw errorIntLaw).enc pk sk msg).support) :
     ShamirValidPair P sk.1 msg ct := by
   cases msg with
@@ -477,7 +470,7 @@ theorem shamirValidPair_enc {d q k n : ℕ} [Fact q.Prime] (P : ShamirCKKSParams
 /-- Preservation of `ShamirValidPair` across every `ShamirLinearOp`. -/
 theorem shamirValidPair_eval {d q k n : ℕ} (P : ShamirCKKSParams q k n)
     (s : Negacyclic (ZMod q) d) (op : ShamirLinearOp) (ms : List (Option (ShamirMsg P d)))
-    (cts : List (Option (ShamirMeta × Ciphertext d q)))
+    (cts : List (Option (CKKSMeta × Ciphertext d q)))
     (h : List.Forall₂ (ShamirValidPair P s) ms cts) :
     ShamirValidPair P s (shamirEvalPlain P op ms) (shamirEvalCt P op cts) := by
   rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
@@ -550,7 +543,7 @@ theorem ckksShamirScheme_dec_error_le {d q k n : ℕ} [Fact q.Prime] (P : Shamir
     (C : Finset (Fin n)) (secretLaw : PMF (Negacyclic (ZMod q) d))
     (errorIntLaw : PMF (Negacyclic ℤ d))
     (sk : Negacyclic (ZMod q) d × (Fin d → Shamir.Randomness (Shamir.zmodShamirParams P.hkn P.hnq)))
-    (x : ShamirMsg P d) (c : ShamirMeta × Ciphertext d q)
+    (x : ShamirMsg P d) (c : CKKSMeta × Ciphertext d q)
     (hv : ShamirValidPair P sk.1 (some x) (some c))
     {out : Option (Negacyclic ℤ d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))}
     (hout : out ∈ ((ckksShamirScheme P C secretLaw errorIntLaw).dec sk (some c)).support) :
@@ -578,7 +571,7 @@ theorem indCPADAdvantage_ckksShamirScheme_le {d q k n : ℕ} [Fact q.Prime]
     (P : ShamirCKKSParams q k n) (C : Finset (Fin n)) (h : Fin n) (hhS : h ∈ P.S) (hhC : h ∉ C)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
     (herr : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
-    (A : INDCPADAdversary (Option (ShamirMsg P d)) (Option (ShamirMeta × Ciphertext d q))
+    (A : INDCPADAdversary (Option (ShamirMsg P d)) (Option (CKKSMeta × Ciphertext d q))
       ((i : C) → Negacyclic (ZMod q) d) ShamirLinearOp
       (Option (Negacyclic ℤ d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
@@ -610,7 +603,7 @@ theorem indCPADAdvantage_ckksShamirScheme_le_factorial_sq {d q k n : ℕ} [Fact 
     (P : ShamirCKKSParams q k n) (C : Finset (Fin n)) (hSC : ¬ P.S ⊆ C)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
     (herr : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
-    (A : INDCPADAdversary (Option (ShamirMsg P d)) (Option (ShamirMeta × Ciphertext d q))
+    (A : INDCPADAdversary (Option (ShamirMsg P d)) (Option (CKKSMeta × Ciphertext d q))
       ((i : C) → Negacyclic (ZMod q) d) ShamirLinearOp
       (Option (Negacyclic ℤ d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
@@ -634,7 +627,7 @@ outputs whether `v` is strictly closer to `n! * x₁.poly.coeffs j` than to
 `n! * x₀.poly.coeffs j`. -/
 @[expose] noncomputable def shamirQualifiedDistinguisher {d q k n : ℕ} (P : ShamirCKKSParams q k n)
     (C : Finset (Fin n)) (x₀ x₁ : ShamirMsg P d) (j : Fin d) :
-    INDCPADAdversary (Option (ShamirMsg P d)) (Option (ShamirMeta × Ciphertext d q))
+    INDCPADAdversary (Option (ShamirMsg P d)) (Option (CKKSMeta × Ciphertext d q))
       ((i : C) → Negacyclic (ZMod q) d) ShamirLinearOp
       (Option (Negacyclic ℤ d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))) :=
   fun pk => do
@@ -704,22 +697,24 @@ private theorem indCPADRealGame_shamirQualifiedDistinguisher {d q k n : ℕ} [Fa
       (hv : v = (Nat.factorial n : ℤ) * ((if b then x₁ else x₀).poly.coeffs j + ej)) :
       decide (|v - (Nat.factorial n : ℤ) * x₁.poly.coeffs j| <
         |v - (Nat.factorial n : ℤ) * x₀.poly.coeffs j|) = b := by
-    have key (y t : ℤ) : |(Nat.factorial n : ℤ) * (y + ej) - (Nat.factorial n : ℤ) * t| =
-        (Nat.factorial n : ℤ) * |y - t + ej| := by
-      rw [show (Nat.factorial n : ℤ) * (y + ej) - (Nat.factorial n : ℤ) * t =
-        (Nat.factorial n : ℤ) * (y - t + ej) by ring, abs_mul, abs_of_pos hF]
-    have h0 := abs_sub ej (x₀.poly.coeffs j - x₁.poly.coeffs j + ej)
-    have h1 := abs_sub (x₁.poly.coeffs j - x₀.poly.coeffs j + ej) ej
-    rw [show ej - (x₀.poly.coeffs j - x₁.poly.coeffs j + ej) =
-      x₁.poly.coeffs j - x₀.poly.coeffs j by ring] at h0
-    rw [add_sub_cancel_right] at h1
-    rw [hv, key, key]
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte, sub_self, zero_add, decide_eq_false_iff_not,
-        not_lt]
-      exact mul_le_mul_of_nonneg_left (by linarith) hF.le
-    · simp only [↓reduceIte, sub_self, zero_add, decide_eq_true_eq]
-      exact mul_lt_mul_of_pos_left (by linarith) hF
+    have hsep' : 2 * ((Nat.factorial n : ℤ) * P.freshErrBd) <
+        |(Nat.factorial n : ℤ) * x₁.poly.coeffs j -
+          (Nat.factorial n : ℤ) * x₀.poly.coeffs j| := by
+      rw [← mul_sub, abs_mul, abs_of_pos hF]
+      nlinarith
+    have he' : |(Nat.factorial n : ℤ) * ej| ≤ (Nat.factorial n : ℤ) * P.freshErrBd := by
+      rw [abs_mul, abs_of_pos hF]
+      exact mul_le_mul_of_nonneg_left hej hF.le
+    have hne : x₀.poly.coeffs j ≠ x₁.poly.coeffs j := fun h => by
+      simp only [h, sub_self, abs_zero] at hsep
+      linarith [Int.natCast_nonneg P.freshErrBd]
+    have hclose := decide_closer_eq hsep' he'
+      (x := (Nat.factorial n : ℤ) * (if b then x₁ else x₀).poly.coeffs j) (by cases b <;> simp)
+    rw [hv, mul_add]
+    rw [show decide ((Nat.factorial n : ℤ) * (if b then x₁ else x₀).poly.coeffs j =
+        (Nat.factorial n : ℤ) * x₁.poly.coeffs j) = b by
+      cases b <;> simp [Nat.factorial_ne_zero n, hne]] at hclose
+    exact hclose
   have hsome : (if b then some x₁ else some x₀) = some (if b then x₁ else x₀) := by
     cases b <;> rfl
   unfold indCPADRealGame shamirQualifiedDistinguisher
@@ -791,9 +786,9 @@ private example (secretLaw : PMF (Negacyclic (ZMod 65537) 2))
     (errorIntLaw : PMF (Negacyclic ℤ 2)) :
     let s : Negacyclic (ZMod 65537) 2 := Negacyclic.ofCoeffs ![1, -1]
     let r : Fin 2 → Shamir.Randomness (Shamir.zmodShamirParams witP.hkn witP.hnq) := fun _ _ => 7
-    let c₁ : ShamirMeta × Ciphertext 2 65537 := (witX.info,
+    let c₁ : CKKSMeta × Ciphertext 2 65537 := (witX.info,
       CKKS.encrypt s (Negacyclic.ofCoeffs ![5, 9]) witX.poly (Negacyclic.ofCoeffs ![1, -1]))
-    let c₂ : ShamirMeta × Ciphertext 2 65537 := (witY.info,
+    let c₂ : CKKSMeta × Ciphertext 2 65537 := (witY.info,
       CKKS.encrypt s (Negacyclic.ofCoeffs ![2, 3]) witY.poly (Negacyclic.ofCoeffs ![0, 1]))
     shamirEvalPlain witP (.mulInt 3) [shamirEvalPlain witP .add [some witX, some witY]] = none ∧
     ∃ x c, shamirEvalPlain witP (.mulInt 2) [shamirEvalPlain witP .add [some witX, some witY]] =
@@ -840,7 +835,7 @@ private example (secretLaw : PMF (Negacyclic (ZMod 65537) 2))
 -- `1`-decryption-query adversary has real advantage within
 -- `2 * 1 * (2 * 6 * 4 / 201) = 96 / 201 < 1` of its simulated-decryption advantage.
 private example (secretLaw : PMF (Negacyclic (ZMod 65537) 2))
-    (A : INDCPADAdversary (Option (ShamirMsg witP 2)) (Option (ShamirMeta × Ciphertext 2 65537))
+    (A : INDCPADAdversary (Option (ShamirMsg witP 2)) (Option (CKKSMeta × Ciphertext 2 65537))
       ((i : ({0} : Finset (Fin 3))) → Negacyclic (ZMod 65537) 2) ShamirLinearOp
       (Option (Negacyclic ℤ 2 × ((i : ↥(({0} : Finset (Fin 3)) ∩ witP.S)) → Negacyclic ℤ 2))))
     (hA : DecQueryBounded A 1) :

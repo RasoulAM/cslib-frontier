@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+public import CslibFrontier.Computability.PolyTime.GaloisRingArithmetic.Basic
 public import CslibFrontier.Foundations.FieldTheory.Finite.BinaryFieldTable
 public import Mathlib.Algebra.Polynomial.CoeffList
 public import Mathlib.LinearAlgebra.Lagrange
@@ -29,6 +30,9 @@ Interpolation reuses the Galois-ring coefficient-list implementation at precisio
 converting the coefficient words at the input and extracting low bits at the output.
 The same conversion allows Horner evaluation directly on the interpolator's output.
 
+* `Cslib.BinaryField.map_monicOf_bits` and `Cslib.BinaryField.galoisBinaryEquiv` identify the
+  precision-1 Galois ring over `tail.map Bool.toNat` with
+  `AdjoinRoot (polyOfBits (tail ++ [true]))`.
 * `Cslib.BinaryField.eval_interpolateWords` gives agreement at distinct decoded nodes.
 * `Cslib.BinaryField.length_of_mem_interpolateWords` and
   `Cslib.BinaryField.encodedLength_interpolateWords` give the coefficient word width and total
@@ -55,7 +59,9 @@ private theorem polyOfBits_eq_coeffSum (word : List Bool) :
       ∑ i ∈ range word.length, C (BitString.bitEquiv.symm (word.getD i false)) * X ^ i := by
   simpa only [aeval_X_left_apply, smul_eq_C_mul] using aeval_polyOfBits (X : (ZMod 2)[X]) word
 
-private theorem map_monicOf_bits (tail : List Bool) :
+/-- Mapping the integer monic polynomial of `tail.map Bool.toNat` modulo `2` yields
+`polyOfBits (tail ++ [true])`. -/
+theorem map_monicOf_bits (tail : List Bool) :
     (GaloisRingArith.monicOf (tail.map Bool.toNat)).map (Int.castRingHom (ZMod 2)) =
       polyOfBits (tail ++ [true]) := by
   rw [GaloisRingArith.map_monicOf, polyOfBits_append, polyOfBits_eq_coeffSum tail]
@@ -69,7 +75,9 @@ private theorem map_monicOf_bits (tail : List Bool) :
   rw [List.getD_map]
   rfl
 
-private noncomputable def galoisBinaryEquiv (tail : List Bool) :
+/-- `ZMod 2`-algebra equivalence identifying the precision-1 Galois ring
+`GaloisRingArith.Ring 1 (tail.map Bool.toNat)` with `AdjoinRoot (polyOfBits (tail ++ [true]))`. -/
+@[expose] noncomputable def galoisBinaryEquiv (tail : List Bool) :
     GaloisRingArith.Ring 1 (tail.map Bool.toNat) ≃ₐ[ZMod 2]
       AdjoinRoot (polyOfBits (tail ++ [true])) :=
   AdjoinRoot.algEquivOfEq (ZMod 2) _ _ (map_monicOf_bits tail)

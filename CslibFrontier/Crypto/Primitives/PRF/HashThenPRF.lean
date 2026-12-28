@@ -149,7 +149,7 @@ theorem eval_realExperiment_hashThenPRF [Fintype K₁] [Nonempty K₁] [Fintype 
     (H : K₁ → M → Y) (F : K₂ → Y → Z) (A : Adversary M Z) :
     ProbComp.eval (realExperiment (hashThenPRF H F) A) =
       ProbComp.eval (realExperiment F (hashReduction H A)) := by
-  simp only [eval_realExperiment, hashReduction, interp_norm, pmf_norm, ProbComp.eval_uniform,
+  simp only [eval_realExperiment, hashReduction, interp_norm, rhl_inline, ProbComp.eval_uniform,
     ProbOracleComp.interpret_simulate, hashThenPRF]
   relabel_uniform (Equiv.prodComm _ _)
 
@@ -237,16 +237,14 @@ theorem eval_realExperiment_collisionDistinguisher [Fintype K₁] [Nonempty K₁
     ProbComp.eval (realExperiment (hashThenPRF H F) (collisionDistinguisher m₀ m₁)) =
       (PMF.uniformOfFintype (K₁ × K₂)).bind fun k =>
         PMF.pure (decide (F k.2 (H k.1 m₀) = F k.2 (H k.1 m₁))) := by
-  rw [eval_realExperiment, collisionDistinguisher]
-  simp only [interp_norm, pmf_norm, hashThenPRF]
+  simp only [eval_realExperiment, collisionDistinguisher, interp_norm, rhl_inline, hashThenPRF]
 
 /-- Output distribution of `collisionDistinguisher m₀ m₁` in the ideal PRF experiment. -/
 theorem eval_idealExperiment_collisionDistinguisher [Fintype M] [DecidableEq M] [Fintype Z]
     [Nonempty Z] [DecidableEq Z] (m₀ m₁ : M) :
     ProbComp.eval (idealExperiment (collisionDistinguisher (Z := Z) m₀ m₁)) =
       (PMF.uniformOfFintype (M → Z)).bind fun f => PMF.pure (decide (f m₀ = f m₁)) := by
-  rw [eval_idealExperiment, collisionDistinguisher]
-  simp only [interp_norm, pmf_norm]
+  simp only [eval_idealExperiment, collisionDistinguisher, interp_norm, rhl_inline]
 
 /-- If `m₀ ≠ m₁` collide under `H` with probability `δ` over the uniform hash key, the two-query
 distinguisher `collisionDistinguisher m₀ m₁` achieves advantage at least `δ - 1 / |Z|` against

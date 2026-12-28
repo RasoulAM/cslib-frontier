@@ -48,6 +48,7 @@ plan carries the block decisions, the private words with their fixed-grid certif
 * `BlockTables.WidthIteration` and `BlockTables.WidthIteration.Selects`: the data of an iterated
   expansion fixed by the input widths, and the statement that it expands every input network
   with these widths.
+* `BlockTables.widthIteration`: one plan, chosen for given input widths.
 
 ## Main results
 
@@ -57,6 +58,8 @@ plan carries the block decisions, the private words with their fixed-grid certif
   `BlockTables.fieldGrowth` per block.
 * `BlockTables.exists_widthIteration_selects`: any number of blocks can be planned from the input
   widths alone.
+* `BlockTables.widthIteration_selects`: the chosen plan selects the expansion of every input
+  network with the given widths.
 -/
 
 @[expose] public section
@@ -423,5 +426,21 @@ theorem exists_widthIteration_selects [Nontrivial K] (v : B.Valid) (r t : ℕ) {
       refine .cons (Nat.cast_nonneg _) (by unfold WidthNetwork.energy; positivity)
         ((le_div_iff₀ hd).2 ?_) (energy j) (paths j k)
       exact_mod_cast (B.positions_eq n (B.inputLanes r t)).symm.le
+
+/-- **One width-level plan** for the root level `L` and the input widths `w`, chosen by
+`exists_widthIteration_selects`. It depends on no tensor value. -/
+@[no_expose] noncomputable def widthIteration [Nontrivial K] (v : B.Valid) (r t : ℕ) {n : ℕ}
+    (L : Level n (2 ^ B.degrees.headD B.port) (B.inputLanes r t))
+    (w : Arc n (2 ^ B.degrees.headD B.port) (B.inputLanes r t) → ℕ) :
+    B.WidthIteration r t L :=
+  (B.exists_widthIteration_selects v r t L w).choose
+
+/-- The plan `widthIteration` selects the weighted expansion of every input network with the
+widths `w`. -/
+theorem widthIteration_selects [Nontrivial K] (v : B.Valid) (r t : ℕ) {n : ℕ}
+    (L : Level n (2 ^ B.degrees.headD B.port) (B.inputLanes r t))
+    (w : Arc n (2 ^ B.degrees.headD B.port) (B.inputLanes r t) → ℕ) :
+    (B.widthIteration v r t L w).Selects v w :=
+  (B.exists_widthIteration_selects v r t L w).choose_spec
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables

@@ -43,6 +43,7 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
 * `NodeStoreSem.exists_of_mem_dom`, `NodeStoreSem.slot_key_succ_iff`,
   `NodeStoreSem.node_key_end_iff`, `harvest_nodeAt_of_inSubtree`,
   `harvest_nodeAt_range`: domain-witness, slot-prefix induction, and subtree-routing helpers.
+* `NodeStoreSem.congr_ancestors`: transports `NodeStoreSem` across ancestor-agreeing seed changes.
 * `harvest_eleven_le_w`, `canonical_harvestItemBounds`, `harvest_decodeSlotOff_root_eq`,
   `harvest_decodeSlotOff_inner_eq`, `decodeSlotOff_leaf_eq`, `HarvestedRecOk.mono_active`,
   `HarvestedRecOk.congr_below_leaf`: width/layout bounds, canonical root/inner/leaf slot-offset
@@ -154,6 +155,33 @@ theorem NodeStoreSem.exists_of_mem_dom (hsem : NodeStoreSem seeds S_dom sl valOf
   obtain ⟨x, hxf, hxk⟩ := Finset.mem_image.mp (hsem.dom_eq ▸ hk)
   obtain ⟨hxa, hxs⟩ := Finset.mem_filter.mp hxf
   exact ⟨x, hxa, hxs, hxk⟩
+
+/-- Transport `NodeStoreSem` across a seed change agreeing on all ancestors of `(j, v)` (including
+`(j, v)` itself). -/
+theorem NodeStoreSem.congr_ancestors
+    (hsem : NodeStoreSem seeds S_dom sl valOf h1j hjd v dom qry) {seeds' : P.SeedAssignment}
+    (hanc : ∀ (i : ℕ) (hi : i ≤ j),
+      seeds'.seed i (hi.trans hjd) (P.ancestorAt hi v) =
+        seeds.seed i (hi.trans hjd) (P.ancestorAt hi v)) :
+    NodeStoreSem seeds' S_dom sl valOf h1j hjd v dom qry := by
+  have hact : seeds'.activeAt S_dom j hjd v = seeds.activeAt S_dom j hjd v :=
+    TreeSchedule.SeedAssignment.activeAt_congr_ancestors S_dom hjd v fun i hi => hanc i hi.le
+  have hcoord {x : Fin P.paddedUniv} (hx : seeds.nodeAt j hjd x = v) :
+      seeds'.levelCoordEquiv j h1j hjd x = seeds.levelCoordEquiv j h1j hjd x :=
+    (TreeSchedule.SeedAssignment.levelCoordEquiv_congr_ancestors h1j hjd v
+      (fun i hi => (hanc i hi).symm) x hx).symm
+  refine ⟨?_, fun x hx hsl => ?_⟩
+  · rw [hsem.dom_eq, hact]
+    exact Finset.image_congr fun x hx => (congrArg TreeSchedule.LevelCoord.id
+      (hcoord (mem_activeAt_iff.mp (Finset.mem_filter.mp hx).1).2)).symm
+  · have hx' := Eq.mp (congrArg (x ∈ ·) hact) hx
+    have hc := hcoord (mem_activeAt_iff.mp hx').2
+    have hid : seeds'.idAt j h1j hjd x = seeds.idAt j h1j hjd x :=
+      congrArg TreeSchedule.LevelCoord.id hc
+    have hqt : seeds'.quotAt j h1j hjd x = seeds.quotAt j h1j hjd x :=
+      congrArg TreeSchedule.LevelCoord.quot hc
+    rw [hid, hqt]
+    exact hsem.query_eq x hx' hsl
 
 /-- One-slot step for a `prev ∨ in-node-prefix` key predicate when slot `k` holds `x`'s ID. -/
 theorem NodeStoreSem.slot_key_succ_iff (hsem : NodeStoreSem seeds S_dom sl valOf h1j hjd v dom qry)

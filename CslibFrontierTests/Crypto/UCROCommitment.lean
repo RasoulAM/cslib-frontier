@@ -1280,7 +1280,7 @@ private theorem roExecCutIdealEnv_cost :
   omega
 
 /-- Positive non-vacuity (`#10521`): instantiates every `ExecCap` theorem, `Profile.execCut`
-witness, `EmulatesOn` law, `tests_roCommitExecCutTarget_iff`, and closed `IsPPT` output law
+witness, `EmulatesOn` law, `tests_fcomExecCutTarget_iff`, and closed `IsPPT` output law
 against the genuinely `(κ, z)`-scaling `roExecCutEnv` and scaling sampler `roExecCutDraw`. -/
 theorem roExecCut_positive_nonvacuity (C : Finset (Fin 2)) :
     let D := dummyAdversary 2 ROCommitRoutedQ ROCommitRoutedR
@@ -1306,8 +1306,8 @@ theorem roExecCut_positive_nonvacuity (C : Finset (Fin 2)) :
     IsPPT encBool (fun κ z => exec fcom.toProtocol (compSim (roCommitSim id id) D)
       C roExecCutEnv κ z) ∧
     IsPPT encBool (fun κ z => exec (roCommitProtocol id id) D C roExecCutEnv κ z) ∧
-    (∃ Sim, (roCommitExecCutTarget roCommitRealNetPort).Eligible roCommitRealNetPort Sim ∧
-      (roCommitExecCutTarget roCommitRealNetPort).Tests fcomPartyPort roCommitRealNetPort
+    (∃ Sim, (fcomExecCutTarget roCommitRealNetPort).Eligible roCommitRealNetPort Sim ∧
+      (fcomExecCutTarget roCommitRealNetPort).Tests fcomPartyPort roCommitRealNetPort
         Sim C roExecCutEnv ∧
       Computational.Close (exec (roCommitProtocol id id) D C roExecCutEnv)
         (exec fcom.toProtocol Sim C roExecCutEnv) ∧ Negligible (fun κ => Game.advantage
@@ -1337,11 +1337,11 @@ theorem roExecCut_positive_nonvacuity (C : Finset (Fin 2)) :
       roExecCutEnv_cost, isPPT_ideal_exec_roCommit_execCut hp roCommitRealNetPort hD C htest,
     isPPT_real_exec_roCommit_execCut hp roCommitRealNetPort hD C htest,
     Sim, w.eligible, hT, hclose, hclose roExecCutDraw roExecCutDraw_isPPT, ?_⟩
-  have hSimCap : (roCommitExecCutTarget roCommitRealNetPort).Tests fcomPartyPort roCommitRealNetPort
+  have hSimCap : (fcomExecCutTarget roCommitRealNetPort).Tests fcomPartyPort roCommitRealNetPort
       Sim C roExecCutEnv →
       Computational.ExecCap fcomPartyPort fcomBackPort roCommitRealNetPort fcom.toProtocol Sim C
         roExecCutEnv := fun h =>
-    ⟨((tests_roCommitExecCutTarget_iff roCommitRealNetPort Sim C roExecCutEnv).mp h).2,
+    ⟨((tests_fcomExecCutTarget_iff roCommitRealNetPort Sim C roExecCutEnv).mp h).2,
       protocolCap_fcom Sim C roExecCutEnv⟩
   exact w.isPPT_ideal_exec rfl hSimCap
     (WordPort.computable_partyIndex (valComInputPort Decoder.bool))
@@ -1760,11 +1760,11 @@ private theorem eval_exec_fcom_forgedProbeEnv
   exact (Cslib.Probability.PMF.bind_congr_on_support _ _ _ hconst).trans (PMF.bind_const _ _)
 
 /-- Forged-protocol refutation (`#10521`): `forgedRoCommitProtocol` fails `Computational.EmulatesOn`
-into both `roCommitExecCutTarget` (from `roCommitExecCutSource`) and uncapped `roCommitTarget`
+into both `fcomExecCutTarget` (from `roCommitExecCutSource`) and uncapped `roCommitTarget`
 (from `roCommitSource`). -/
 theorem forgedRoCommitProtocol_refutes_emulatesOn :
     ¬ Computational.EmulatesOn fcomPartyPort roCommitRealNetPort
-        (roCommitExecCutSource roCommitRealNetPort) (roCommitExecCutTarget roCommitRealNetPort)
+        (roCommitExecCutSource roCommitRealNetPort) (fcomExecCutTarget roCommitRealNetPort)
         forgedRoCommitProtocol fcom.toProtocol ∧
     ¬ Computational.EmulatesOn fcomPartyPort roCommitRealNetPort
         (roCommitSource roCommitRealNetPort) (roCommitTarget ROCommitRoutedQ ROCommitRoutedR)
@@ -1791,7 +1791,7 @@ theorem forgedRoCommitProtocol_refutes_emulatesOn :
     simp only [Game.advantage, Game.succProbability, hreal, hideal, PMF.pure_apply]
     norm_num
   have h1 : ¬ Computational.EmulatesOn fcomPartyPort roCommitRealNetPort
-      (roCommitExecCutSource roCommitRealNetPort) (roCommitExecCutTarget roCommitRealNetPort)
+      (roCommitExecCutSource roCommitRealNetPort) (fcomExecCutTarget roCommitRealNetPort)
       forgedRoCommitProtocol fcom.toProtocol := by
     intro hEm
     obtain ⟨Sim, w⟩ := hEm D roCommitExecCutSource_eligible_dummy
@@ -1950,7 +1950,7 @@ private theorem ro_not_adversaryCap_feedbackEnv {NQ NR : Type} {net : WordPort N
   omega
 
 /-- Negative `#10521` separation: `roDoublingAdv` is eligible for `roCommitExecCutSource` and
-uncapped `roCommitTarget` accepts `roFeedbackEnv`, whereas `roCommitExecCutTarget` rejects
+uncapped `roCommitTarget` accepts `roFeedbackEnv`, whereas `fcomExecCutTarget` rejects
 `compSim (roCommitSim id id) roDoublingAdv` on `roFeedbackEnv` (`¬ AdversaryCap`), so
 `roCommitExecCutSource` rejects `roFeedbackEnv` too. Also confirms `roCommitSim` is not globally
 `Machine.IsReplyBounded`. -/
@@ -1958,7 +1958,7 @@ theorem roExecCut_feedbackEnv_separation (C : Finset (Fin 2)) :
     let Sim := compSim (roCommitSim id id) roDoublingAdv
     (roCommitExecCutSource roBitsPort).Eligible roBitsPort roDoublingAdv ∧
     (roCommitTarget (List Bool) (List Bool)).Tests fcomPartyPort roBitsPort Sim C roFeedbackEnv ∧
-    ¬ (roCommitExecCutTarget roBitsPort).Tests fcomPartyPort roBitsPort Sim C roFeedbackEnv ∧
+    ¬ (fcomExecCutTarget roBitsPort).Tests fcomPartyPort roBitsPort Sim C roFeedbackEnv ∧
     ¬ (roCommitExecCutSource roBitsPort).Tests fcomPartyPort roBitsPort roDoublingAdv C
         roFeedbackEnv ∧
     ¬ Machine.IsReplyBounded (roCommitSim id id)
@@ -1968,13 +1968,13 @@ theorem roExecCut_feedbackEnv_separation (C : Finset (Fin 2)) :
   have hSalt : ∀ᶠ κ : ℕ in Filter.atTop, κ ≤ id κ := Filter.Eventually.of_forall fun _ => le_rfl
   have hA : (roCommitExecCutSource roBitsPort).Eligible roBitsPort roDoublingAdv :=
     ⟨roDoublingAdv_isPPT, roDoublingAdv_steady⟩
-  have hrej : ¬ (roCommitExecCutTarget roBitsPort).Tests fcomPartyPort roBitsPort Sim C
+  have hrej : ¬ (fcomExecCutTarget roBitsPort).Tests fcomPartyPort roBitsPort Sim C
       roFeedbackEnv := fun h =>
     ro_not_adversaryCap_feedbackEnv C (fun κ w s => ⟨s, by
       simp only [Sim, compSim, Machine.comp, roDoublingAdv, StateT.run, Machine.runFrom_pure,
         map_pure]
       rfl⟩)
-      ((tests_roCommitExecCutTarget_iff roBitsPort Sim C roFeedbackEnv).mp h).2
+      ((tests_fcomExecCutTarget_iff roBitsPort Sim C roFeedbackEnv).mp h).2
   have hnoRB : ¬ Machine.IsReplyBounded (roCommitSim id id)
       (WordInterface.net fcomIdealNetPort) (WordInterface.net roCommitRealNetPort) := by
     rintro ⟨bound, -, hbound⟩

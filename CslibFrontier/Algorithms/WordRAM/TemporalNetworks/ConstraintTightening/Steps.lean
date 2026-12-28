@@ -26,6 +26,8 @@ open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
 open Cslib.WordRAM.Signed (encodeDist)
 open EntryRemoval (HT rd wr cl foldLoop Bd Room cle cadd cadd_eq cle_eq fit_add)
 open Cslib.ForMathlib.Nat (pairSwap_lt_two_mul)
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_pairSwapFin → back_back,
+  pairSwapFin_ne → back_ne
 
 variable {n m : ℕ}
 

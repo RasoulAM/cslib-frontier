@@ -31,6 +31,8 @@ length of its output.
 * `Cslib.Complexity.ComputableInPowerExpTime.of_polyBounded_time`: absorb a polynomial
   clock overhead into the same exponent power.
 * `Cslib.Complexity.ComputableInPowerExpTime.prod`: pair two outputs at a common power.
+* `Cslib.Complexity.ComputableInPowerExpTime.of_computableInPolyTime`: use a polynomial-time
+  computation at any exponent power with exponential coefficient zero.
 * `Cslib.Complexity.DecidableInPowerExpTime.mono_measure`: enlarge the instance parameter.
 * `Cslib.Complexity.DecidableInPowerExpTime.of_reduction`: transfer along a reduction with an
   exponential time bound and a power bound on the target parameter.
@@ -56,6 +58,14 @@ factors, for some constants `C` and `e`, where `L` is the length of the encoded 
     (encOut : β ↪ List Bool) (μ : α → ℕ) (p : ℝ) : Prop :=
   ∃ C e : ℕ, ComputableInTimeO f encIn encOut
     fun a => (2 : ℝ) ^ (C * (μ a + 1 : ℝ) ^ p) * ((encIn a).length + 1) ^ e
+
+/-- A polynomial-time computation has a power-exponential clock with exponential coefficient
+zero for every parameter and exponent power. -/
+theorem ComputableInPowerExpTime.of_computableInPolyTime {f : α → β} {p : ℝ}
+    (hf : ComputableInPolyTime f encA encB) :
+    ComputableInPowerExpTime f encA encB μA p := by
+  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := μA) hf
+  exact ⟨0, e, by simpa only [Nat.cast_zero, zero_mul] using he⟩
 
 /-- Decidability in time `2 ^ (C * (μ a + 1) ^ p) * (L + 1) ^ e` up to constant factors, for some
 constants `C` and `e`, with `L` the length of the encoded input. -/
@@ -168,9 +178,8 @@ theorem ComputableInPowerExpTime.comp_polyTime {f : α → β} {g : β → γ} {
     (hsize : ∀ a, (μB (f a) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μA a + 1 : ℝ) ^ b)
     (hb : 0 ≤ b) (hp : 0 ≤ p) :
     ComputableInPowerExpTime (g ∘ f) encA encC μA (b * p) := by
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hf
   rw [← max_eq_right (mul_nonneg hb hp)]
-  exact hg.comp ⟨0, e, by simpa [ComputableInExpTime] using he⟩ hsize hp
+  exact hg.comp (ComputableInPowerExpTime.of_computableInPolyTime hf) hsize hp
 
 /-- If a many-one reduction takes time exponential in the `q`th power of its source parameter,
 times a polynomial in input length, and has parameter blowup `O((μA + 1) ^ b)`, then a target
@@ -195,9 +204,8 @@ theorem DecidableInPowerExpTime.of_polyTime_reduction {f : α → β} {b p : ℝ
     (hsize : ∀ a, (μB (f a) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μA a + 1 : ℝ) ^ b)
     (hb : 0 ≤ b) (hp : 0 ≤ p) (h : DecidableInPowerExpTime B encB μB p) :
     DecidableInPowerExpTime A encA μA (b * p) := by
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hf
   rw [← max_eq_right (mul_nonneg hb hp)]
-  exact h.of_reduction ⟨0, e, by simpa [ComputableInExpTime] using he⟩ hmem hsize hp
+  exact h.of_reduction (ComputableInPowerExpTime.of_computableInPolyTime hf) hmem hsize hp
 
 /-- Along a polynomial-time many-one reduction with linear parameter bound
 `μB (f a) ≤ K * μA a + K`, a target solver at power `p ≥ 0` gives a source solver at the same
@@ -208,6 +216,6 @@ theorem DecidableInPowerExpTime.of_polyTime_linear_reduction {f : α → β} {p 
     (h : DecidableInPowerExpTime B encB μB p) :
     DecidableInPowerExpTime A encA μA p := by
   simpa only [one_mul] using h.of_polyTime_reduction hf hmem (K := K) (b := 1)
-    (fun a => (Real.rpow_one _).symm ▸ by cast_nlinarith [hsize a]) zero_le_one hp
+    (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hsize a)) zero_le_one hp
 
 end Cslib.Complexity

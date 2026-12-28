@@ -7,10 +7,13 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordExecCut
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordOfHCom2OT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordExecCutBridge
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordExecCutProtocolBridge
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
+import CslibFrontier.Crypto.Protocols.UC.RuntimeRunFits
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -31,32 +34,25 @@ strict-PPT output laws (`IsPPT encBool`) for both untruncated closed executions 
   polynomial-time computable bound on total per-run `WordInterface.requestCost`
   (`HasPolyRequestCost`), independent of adversary, simulator, protocol, and corruption set `C`.
 * **Cap independence on `fHComMulWord` and `hComMulWordProtocolOfHCom2OT`:** Because
-  `eval_exec_fHComMulWord_eq` equates the exact execution traces of `fHComMulWord cap` and
-  `fHComMul cap`, and the encoded reply lengths of both `fHComMul cap` and
-  `hComMulWordProtocolOfHCom2OT cap` along any cost-bounded trace satisfy `cap`-independent bounds
-  (`repliesFitOn_of_fHComMulWord_empty` and
-  `exists_repliesFitOn_of_hComMulWordProtocolOfHCom2OT_empty`),
-  `execCap_fHComMulWord_of_cost` and `execCap_hComMulWordProtocolOfHCom2OT_of_cost` hold for every
-  capacity schedule `cap : ℕ → ℕ` without any computability or growth hypothesis on `cap`, and
-  require only `AdversaryRequestCostBounded`.
+  `execCap_fHComMulWord_of_cost` (publicly re-exported from `HComMulWordExecCut`) and
+  `exists_repliesFitOn_of_hComMulWordProtocolOfHCom2OT_empty` establish `cap`-independent reply
+  bounds along any cost-bounded trace, `execCap_hComMulWordProtocolOfHCom2OT_of_cost` holds for
+  every capacity schedule `cap : ℕ → ℕ` without any computability or growth hypothesis on `cap`,
+  and requires only `AdversaryRequestCostBounded`.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.hComMulOfHCom2OTExecCutSource`: simulator-independent source profile
-  combining `SteadyAdversaryAdmissible` adversaries with `HasPolyRequestCost` environments.
-* `Cslib.Crypto.Protocols.UC.hComMulExecCutTarget`: `Computational.Profile.execCut`-hardened
-  ideal target profile for `(fHComMulWord cap).toProtocol`.
-* `Cslib.Crypto.Protocols.UC.hComMulExecCutCallTarget`: `hComMulExecCutTarget` with a trivial call
-  index `ℕ`, for call-indexed concrete emulation into the execution-capped target.
+  combining `SteadyAdversaryAdmissible` adversaries with `HasPolyRequestCost` environments (paired
+  with `hComMulExecCutTarget` and `hComMulExecCutCallTarget`, publicly re-exported from
+  `HComMulWordExecCut`).
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.execCap_fHComMulWord_of_cost`: ideal-side `Computational.ExecCap`
-  for any `Adversary.IsPPT` and `AdversaryRequestCostBounded` simulator over arbitrary
-  `cap : ℕ → ℕ`.
 * `Cslib.Crypto.Protocols.UC.execCap_hComMulWordProtocolOfHCom2OT_of_cost`: real-side
   `Computational.ExecCap` for any `Adversary.IsPPT` and `AdversaryRequestCostBounded` adversary
-  over arbitrary `cap : ℕ → ℕ`.
+  over arbitrary `cap : ℕ → ℕ` (paired with ideal-side `execCap_fHComMulWord_of_cost`, publicly
+  re-exported from `HComMulWordExecCut`).
 * `Cslib.Crypto.Protocols.UC.hComMulWordOfHCom2OT_execCut_admissible_witness`,
   `Cslib.Crypto.Protocols.UC.hComMulWordOfHCom2OT_execCut_dummy_witness`,
   `Cslib.Crypto.Protocols.UC.hComMulWordOfHCom2OT_emulatesOn_execCut_admissible`:
@@ -93,60 +89,7 @@ noncomputable def hComMulOfHCom2OTExecCutSource {Q R : Type} (control : WordPort
         ∀ κ z, OracleComp.IsCostBounded
           (WordInterface.exec hcomMulPartyPort control).requestCost (Z κ z) (B (κ, z)) }
 
-/-- Library definition (no cited definition): `Computational.Profile.execCut`-hardened ideal
-target profile for `(fHComMulWord cap).toProtocol` at control port `control` (#10521). Excludes
-simulators violating ideal-side `ExecCap` and supplies the target-side reply caps required by
-`Computational.Witness.isPPT_ideal_exec`. -/
-def hComMulExecCutTarget (cap : ℕ → ℕ) {Q R : Type} (control : WordPort Q R) :
-    Computational.Profile 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR Q R :=
-  Computational.Profile.execCut hcomMulPartyPort hcomMulBackPort control
-    (fHComMulWord cap).toProtocol
-
-/-- Library definition (no cited definition): `hComMulExecCutTarget cap control` with a trivial call
-index `ℕ`, for call-indexed concrete emulation into the execution-capped target. Every admitted test
-is strict PPT and carries `Computational.ExecCap` on the untruncated ideal execution (#10521). -/
-def hComMulExecCutCallTarget (cap : ℕ → ℕ) {Q R : Type} (control : WordPort Q R) :
-    Computational.ConcreteProfile 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR
-      Q R ℕ where
-  adversary := (hComMulExecCutTarget cap control).Eligible control
-  tester _ _ S C Z _ := (hComMulExecCutTarget cap control).Tests hcomMulPartyPort control S C Z
-
-/-! ### 2. `cap`-independent `fHComMulWord` reply bounds and `ExecCap` -/
-
-private theorem protocolCap_fHComMulWord (cap : ℕ → ℕ) {Q R : Type}
-    {S : ExecAdversary 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR Q R}
-    (C : Finset (Fin 2)) (Z : Environment 2 HComMulInput HComMulOutput Q R)
-    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
-      ∀ κ z, OracleComp.IsCostBounded
-        (WordInterface.exec hcomMulPartyPort hcomMulIdealNetPort).requestCost
-        (absorbAdversary C S Z κ z) (B (κ, z))) :
-    Computational.ProtocolCap hcomMulPartyPort hcomMulBackPort
-      (fHComMulWord cap).toProtocol S C Z := by
-  obtain ⟨B, hB, hZ⟩ := hcost
-  refine ⟨fun e => 64 * B (e.secParam, e.aux) + 258, by realize_ppt,
-    fun e State oracle sO s₀ hs₀ => ?_⟩
-  exact repliesFitOn_of_fHComMulWord_empty (absorbAdversary C S Z e.secParam e.aux)
-    hs₀ (hZ e.secParam e.aux) sO
-
-/-- For an `AdversaryRequestCostBounded` strict-PPT simulator `S` and an environment `Z` of
-polynomially bounded request cost, the untruncated ideal execution of
-`(fHComMulWord cap).toProtocol` carries the full `Computational.ExecCap` for an arbitrary
-`cap : ℕ → ℕ` (no computability or growth hypothesis on `cap`, and no
-`SteadyAdversaryAdmissible` requirement on `S`). -/
-theorem execCap_fHComMulWord_of_cost (cap : ℕ → ℕ) {Q R : Type} {control : WordPort Q R}
-    {S : ExecAdversary 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR Q R}
-    (hS : S.IsPPT hcomMulIdealNetPort control)
-    (hScost : AdversaryRequestCostBounded hcomMulIdealNetPort control S)
-    (C : Finset (Fin 2)) (Z : Environment 2 HComMulInput HComMulOutput Q R)
-    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
-      ∀ κ z, OracleComp.IsCostBounded
-        (WordInterface.exec hcomMulPartyPort control).requestCost (Z κ z) (B (κ, z))) :
-    Computational.ExecCap hcomMulPartyPort hcomMulBackPort control
-      (fHComMulWord cap).toProtocol S C Z :=
-  ⟨(hS.liftAdversary (party := hcomMulPartyPort)).replyCapOn_of_cost C Z hcost,
-    protocolCap_fHComMulWord cap C Z
-      (hasPolyRequestCost_absorbAdversary hcomMulPartyPort hcomMulIdealNetPort control
-        hScost C Z hcost)⟩
+/-! ### 2. `cap`-independent `hComMulWordProtocolOfHCom2OT` `ExecCap` -/
 
 /-- For an `AdversaryRequestCostBounded` strict-PPT adversary `A` and an environment `Z` of
 polynomially bounded request cost, the untruncated real execution of
@@ -175,6 +118,88 @@ theorem execCap_hComMulWordProtocolOfHCom2OT_of_cost (cap : ℕ → ℕ) {Q R : 
   exact hfit (absorbAdversary C A Z e.secParam e.aux) hs₀ (hZ e.secParam e.aux) sO
 
 /-! ### 3. Cost-bounded OT hybrid closeness -/
+
+private theorem cap_eval_le_of_poly {cap : EnvParam → ℕ} {c d κ rc₀ auxLen : ℕ}
+    (hcd : ∀ x, (encUnary (cap x)).length ≤ c * ((encEnvParam x).length + 1) ^ d)
+    {z : List Bool} (hz : z.length ≤ auxLen) :
+    cap ⟨κ, rc₀, z⟩ ≤ c * (4 * κ + 4 * rc₀ + 2 * auxLen + 17) ^ d := by
+  have hle : (encEnvParam ⟨κ, rc₀, z⟩).length + 1 ≤ 4 * κ + 4 * rc₀ + 2 * auxLen + 17 := by
+    enc_len [encEnvParam_apply, encEnvParamFields]
+  have hcap : cap ⟨κ, rc₀, z⟩ ≤ c * ((encEnvParam ⟨κ, rc₀, z⟩).length + 1) ^ d := by
+    simpa only [encUnary_apply, List.length_replicate] using hcd ⟨κ, rc₀, z⟩
+  exact hcap.trans (Nat.mul_le_mul_left c (Nat.pow_le_pow_left hle d))
+
+private theorem exists_polyReplyCap_hComMulWordOfHCom2OT {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat)
+    {Q R : Type} (control : WordPort Q R)
+    {A : ExecAdversary 2 HComMulInput HComMulOutput HComMulOfHCom2OTCompNetQ
+      HComMulOfHCom2OTCompNetR Q R}
+    (hA : (hComMulOfHCom2OTSource control).Eligible control A)
+    (C : Finset (Fin 2)) (Z : Environment 2 HComMulInput HComMulOutput Q R)
+    (hZ : Z.IsPPT hcomMulPartyPort control)
+    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec hcomMulPartyPort control).requestCost (Z κ z) (B (κ, z)))
+    {draw : Computational.Sampler} (hdraw : IsPPTOn encUnary encBits draw) :
+    ∃ rc : ℕ → ℕ, PolynomiallyBounded rc ∧
+      (absorbAdversary C A Z).IsPPT hcomMulPartyPort hComMulOfHCom2OTRealNetPort ∧
+      ∀ κ z, z ∈ (draw κ).eval.support →
+        (∀ s ∈ (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).init.eval.support,
+          RunFits (WordInterface.exec hcomMulPartyPort hComMulOfHCom2OTRealNetPort)
+            (fun q st => Machine.closeEval
+              (((corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).handle q).run st))
+            (rc κ) (absorbAdversary C A Z κ z) s) ∧
+        (∀ s ∈ (execMachine (hComMulWordProtocolOfHCom2 cap)
+            hComMulWordSlotSimOfOT κ C).init.eval.support,
+          RunFits (WordInterface.exec hcomMulPartyPort hComMulOfHCom2OTRealNetPort)
+            (fun q st => Machine.closeEval
+              (((execMachine (hComMulWordProtocolOfHCom2 cap)
+                hComMulWordSlotSimOfOT κ C).handle q).run st))
+            (rc κ) (absorbAdversary C A Z κ z) s) := by
+  let Zabs := absorbAdversary C A Z
+  have hcostAbs := hasPolyRequestCost_absorbAdversary hcomMulPartyPort
+    hComMulOfHCom2OTRealNetPort control hA.2.requestCostBounded C Z hcost
+  have hZabs : Zabs.IsPPT hcomMulPartyPort hComMulOfHCom2OTRealNetPort :=
+    hZ.absorbAdversary_of_reachable hA.1 C
+      ((hA.1.liftAdversary (party := hcomMulPartyPort)).replyCapOn_of_cost C Z hcost)
+  obtain ⟨rb₀, hrb₀, _, hrun₀⟩ := Computational.exists_polyRuntimeSchedule hZabs hdraw (fun _ => 0)
+    (.const 0)
+  obtain ⟨cap₁, hcap₁P, hfit₁⟩ := ((hComMulWordProtocolOfHCom2OT_isPPT hcap).corruptRouter
+    (WordPort.computable_partyIndex hcomMulIn)).replyCapOn_of_cost C Zabs hcostAbs
+  have hS₀adm := steadyAdversaryAdmissible_hComMulWordSlotSimOfOT
+  obtain ⟨certS₀, _⟩ := hS₀adm.steady
+  have hS₀ppt : hComMulWordSlotSimOfOT.IsPPT
+      hComMulOfHCom2RealNetPort hComMulOfHCom2OTRealNetPort := ⟨certS₀⟩
+  obtain ⟨capS₀, hcapS₀P, hfitS₀⟩ :=
+    (hS₀ppt.liftAdversary (party := hcomMulPartyPort)).replyCapOn_of_cost C Zabs hcostAbs
+  have hcostAbs2 := hasPolyRequestCost_absorbAdversary hcomMulPartyPort hComMulOfHCom2RealNetPort
+    hComMulOfHCom2OTRealNetPort hS₀adm.requestCostBounded C Zabs hcostAbs
+  obtain ⟨cap₂, hcap₂P, hfit₂⟩ := ((hComMulWordProtocolOfHCom2_isPPT hcap).corruptRouter
+    (WordPort.computable_partyIndex hcomMulIn)).replyCapOn_of_cost C _ hcostAbs2
+  obtain ⟨c₂, d₂, hcd₂⟩ := hcap₂P.polyBounded_length.exists_le
+  let L₂ : ℕ → ℕ := fun κ => c₂ * (4 * κ + 4 * 0 + 2 * (rb₀ κ).auxLen + 17) ^ d₂
+  obtain ⟨c₁, d₁, hcd₁⟩ := hcap₁P.polyBounded_length.exists_le
+  obtain ⟨cS₀, dS₀, hcdS₀⟩ := hcapS₀P.polyBounded_length.exists_le
+  let rc : ℕ → ℕ := fun κ =>
+    max (c₁ * (4 * κ + 4 * 0 + 2 * (rb₀ κ).auxLen + 17) ^ d₁)
+      (cS₀ * (4 * κ + 4 * L₂ κ + 2 * (rb₀ κ).auxLen + 17) ^ dS₀)
+  have hrcP : PolynomiallyBounded rc := by
+    have haux := hrb₀.auxLen_poly
+    fun_prop
+  refine ⟨rc, hrcP, hZabs, fun κ z hz => ⟨fun s hs => ?_, fun s hs => ?_⟩⟩
+  · exact RunFits.of_repliesFitOn_empty
+      ((hfit₁ ⟨κ, 0, z⟩ _ (fun _ _ => pure (default, ())) () s hs).mono_cap
+        ((cap_eval_le_of_poly hcd₁ ((hrun₀ κ).2.2 z hz)).trans (le_max_left _ _)))
+  · have hz₀ : z.length ≤ (rb₀ κ).auxLen := (hrun₀ κ).2.2 z hz
+    obtain ⟨hsA, hsP⟩ := mem_support_execMachine_init hs
+    have hfit2_rf := RunFits.of_sample_bind (RunFits.of_repliesFitOn_empty
+      ((hfit₂ ⟨κ, 0, z⟩ _ (fun _ _ => pure (default, ())) () s.2 hsP).mono_cap
+        (cap_eval_le_of_poly hcd₂ hz₀))) s.1 hsA
+    rw [← bind_pure_comp] at hfit2_rf
+    exact RunFits.of_comp_reachable
+      ((hfitS₀ ⟨κ, L₂ κ, z⟩ _ _ s.2 s.1 hsA).mono_cap
+        ((cap_eval_le_of_poly hcdS₀ hz₀).trans (le_max_right _ _)))
+      (RunFits.of_bind hfit2_rf).1
 
 private theorem close_hComMulWordOfHCom2OT_of_cost {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) (hcapPoly : PolynomiallyBounded cap)
@@ -227,28 +252,6 @@ private theorem close_hComMulWordOfHCom2OT_of_cost {cap : ℕ → ℕ}
 
 /-! ### 4. Execution-capped witnesses and emulation -/
 
-private theorem execCap_fHComMulWord_compSim_of_cost (cap : ℕ → ℕ)
-    (hcap : ComputableInPolyTime cap encUnary encNat) {Q R : Type} (control : WordPort Q R)
-    {A : ExecAdversary 2 HComMulInput HComMulOutput HComMulOfHCom2OTCompNetQ
-      HComMulOfHCom2OTCompNetR Q R}
-    (hA : (hComMulOfHCom2OTExecCutSource control).Eligible control A)
-    (C : Finset (Fin 2)) (Z : Environment 2 HComMulInput HComMulOutput Q R)
-    (hcost : HasPolyRequestCost hcomMulPartyPort control Z) :
-    Computational.ExecCap hcomMulPartyPort hcomMulBackPort control (fHComMulWord cap).toProtocol
-      (compSim (hComMulWordSimOfHCom2OT cap) A) C Z := by
-  refine ⟨((isPPT_compSim_hComMulWordSimOfHCom2OT hcap hA.2).liftAdversary
-      (party := hcomMulPartyPort)).replyCapOn_of_cost C Z hcost, ?_⟩
-  change Computational.ReplyCap _ _ _ _ _
-    (absorbAdversary C (compSim (hComMulWordSimOfHCom2OT cap) A) Z)
-  rw [absorbAdversary_compSim]
-  exact protocolCap_fHComMulWord cap C (absorbAdversary C A Z)
-    (hasPolyRequestCost_absorbAdversary hcomMulPartyPort hcomMulIdealNetPort
-      hComMulOfHCom2OTRealNetPort
-      (steadyAdversaryAdmissible_hComMulWordSimOfHCom2OT hcap).requestCostBounded
-      C (absorbAdversary C A Z)
-      (hasPolyRequestCost_absorbAdversary hcomMulPartyPort hComMulOfHCom2OTRealNetPort control
-        hA.2.requestCostBounded C Z hcost))
-
 /-- Intermediate step of `#1212` (two-party, static-corruption, pull-based word-port UC over
 ideal `(fHCom2Word, fot Bool)` with inline authenticated channels, restricting adversaries to
 `SteadyAdversaryAdmissible` `#5293` and environments to `HasPolyRequestCost` `#10521`; neither
@@ -269,7 +272,9 @@ theorem hComMulWordOfHCom2OT_execCut_admissible_witness {cap : ℕ → ℕ}
       (compSim (hComMulWordSimOfHCom2OT cap) A) where
   eligible := ⟨isPPT_compSim_hComMulWordSimOfHCom2OT hcap hA.2, trivial⟩
   carry C Z hTests :=
-    ⟨hTests.1, execCap_fHComMulWord_compSim_of_cost cap hcap control hA C Z hTests.2⟩
+    ⟨hTests.1, execCap_fHComMulWord_of_cost cap (isPPT_compSim_hComMulWordSimOfHCom2OT hcap hA.2)
+      ((steadyAdversaryAdmissible_hComMulWordSimOfHCom2OT hcap).requestCostBounded.compSim
+        hA.2.requestCostBounded) C Z hTests.2⟩
   close C Z hTests :=
     close_hComMulWordOfHCom2OT_of_cost hcap hcapPoly control hA C Z hTests.1 hTests.2
 
@@ -325,7 +330,9 @@ theorem isPPT_ideal_exec_hComMulWordOfHCom2OT_execCut {cap : ℕ → ℕ}
     (hTests : (hComMulOfHCom2OTExecCutSource control).Tests hcomMulPartyPort control A C Z) :
     IsPPT encBool fun κ z =>
       exec (fHComMulWord cap).toProtocol (compSim (hComMulWordSimOfHCom2OT cap) A) C Z κ z :=
-  let hCap := execCap_fHComMulWord_compSim_of_cost cap hcap control hA C Z hTests.2
+  let hCap := execCap_fHComMulWord_of_cost cap (isPPT_compSim_hComMulWordSimOfHCom2OT hcap hA.2)
+    ((steadyAdversaryAdmissible_hComMulWordSimOfHCom2OT hcap).requestCostBounded.compSim
+      hA.2.requestCostBounded) C Z hTests.2
   isPPT_exec_of_reachable (WordPort.computable_partyIndex hcomMulIn)
     (fHComMulWord_isPPT hcap).toProtocol
     (isPPT_compSim_hComMulWordSimOfHCom2OT hcap hA.2) hTests.1 C hCap.1 hCap.2

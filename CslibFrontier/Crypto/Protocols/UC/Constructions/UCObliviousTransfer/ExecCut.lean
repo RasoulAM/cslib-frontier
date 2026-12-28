@@ -643,13 +643,6 @@ private def pvwOTHybridCertificate (F : DecodablePrimeOrderGroupFamily) {d : ℕ
     rw [hst]
     exact (length_encPVWState_sanitize_le (F.prime_order _).pos _ _).trans (Nat.le_add_left _ _)
 
-private theorem elemLenBound_poly (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
-    (hd : ComputableInPolyTime d encUnary F.encDesc) :
-    Cslib.PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ) :=
-  PolyBounded.polynomiallyBounded <| by
-    simpa only [encUnary_apply, List.length_replicate, Function.id_def] using
-      (F.toPrimeOrderGroupFamily.computableInPolyTime_elemLenBound hd).polyBounded_length
-
 private theorem pvwOTHybrid_isReplyBounded (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
     (hB : Cslib.PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ)) :
     Machine.IsReplyBounded (pvwOTHybrid F d) (WordInterface.net crsPort) hybridI :=
@@ -989,7 +982,7 @@ theorem pvwOT_execCut_dummy_witness (F : DecodablePrimeOrderGroupFamily) {d : �
       (pvwOTSource pvwOTRealNetPort) (pvwOTExecCutTarget pvwOTRealNetPort)
       (pvwOTProtocol F d) (fot Bool).toProtocol (dummyAdversary 2 _ _) (pvwOTSim F d) :=
   (pvwOTDummyWitness_of_ddh F hd hddh).mono id (fun _ _ hZ => hZ)
-    fun C Z hZ _ => ⟨hZ.1, execCap_fot_pvwOTSim C F (elemLenBound_poly F hd) Z⟩
+    fun C Z hZ _ => ⟨hZ.1, execCap_fot_pvwOTSim C F (polynomiallyBounded_elemLenBound _ hd) Z⟩
 
 /-- Under DDH, `compSim (pvwOTSim F d) A` simulates every strict-PPT adversary `A` into
 `pvwOTExecCutTarget`, for every corruption set and every test of `pvwOTSource` (`#1212`, `#10521`;
@@ -1005,7 +998,8 @@ theorem pvwOT_execCut_admissible_witness (F : DecodablePrimeOrderGroupFamily) {d
       (pvwOTProtocol F d) (fot Bool).toProtocol A (compSim (pvwOTSim F d) A) :=
   (pvwOTWitness_of_ddh F hd control hddh A ⟨hA, trivial⟩).mono id (fun _ _ hZ => hZ)
     fun C _ hZ _ =>
-      ⟨hZ.1, execCap_fot_compSim_pvwOTSim control C F (elemLenBound_poly F hd) hZ.2.2⟩
+      ⟨hZ.1,
+        execCap_fot_compSim_pvwOTSim control C F (polynomiallyBounded_elemLenBound _ hd) hZ.2.2⟩
 
 /-- Under DDH, `pvwOTProtocol F d` emulates `fot Bool` from `pvwOTExecCutSource` into
 `pvwOTExecCutTarget`, for every control port and corruption set (`#1212`, `#10521`; not ITM UC
@@ -1052,7 +1046,7 @@ theorem isPPT_real_exec_pvwOT_execCut (F : DecodablePrimeOrderGroupFamily) {d : 
     (hZ : (pvwOTSource control).Tests fotBoolPartyPort control A C Z) :
     IsPPT encBool (exec (pvwOTProtocol F d) A C Z) :=
   isPPT_exec_of_reachable (WordPort.computable_partyIndex _) (pvwOTProtocol_isPPT F hd) hA hZ.1 C
-    hZ.2.2 (protocolCap_pvwOTProtocol F (elemLenBound_poly F hd) A C Z)
+    hZ.2.2 (protocolCap_pvwOTProtocol F (polynomiallyBounded_elemLenBound _ hd) A C Z)
 
 /-- The output law of the untruncated ideal execution with `compSim (pvwOTSim F d) A` is realized
 by one strict-PPT machine in `(1^κ, z)`, for every strict-PPT adversary and every test of
@@ -1061,7 +1055,8 @@ theorem isPPT_ideal_exec_pvwOT_execCut (F : DecodablePrimeOrderGroupFamily) {d :
     (hd : ComputableInPolyTime d encUnary F.encDesc) (hA : A.IsPPT pvwOTRealNetPort control)
     (hZ : (pvwOTSource control).Tests fotBoolPartyPort control A C Z) :
     IsPPT encBool (exec (fot Bool).toProtocol (compSim (pvwOTSim F d) A) C Z) :=
-  have hcap := execCap_fot_compSim_pvwOTSim control C F (elemLenBound_poly F hd) hZ.2.2
+  have hcap :=
+    execCap_fot_compSim_pvwOTSim control C F (polynomiallyBounded_elemLenBound _ hd) hZ.2.2
   isPPT_exec_of_reachable (WordPort.computable_partyIndex _) fotBool_isPPT.toProtocol
     (isPPT_compSim_pvwOTSim F hd control hA) hZ.1 C hcap.1 hcap.2
 
@@ -1125,7 +1120,8 @@ theorem pvwOT_execCut_concreteWitness_of_ddhAdvantage_le (F : DecodablePrimeOrde
     ⟨isPPT_compSim_pvwOTSim F hd control hA, trivial⟩
     (fun κ r C Z draw h h0 => hddh κ r C Z draw h0 h.1 h.2)
     fun _ _ C _ _ h _ =>
-      ⟨⟨h.1.1, execCap_fot_compSim_pvwOTSim control C F (elemLenBound_poly F hd) h.1.2.2⟩, h.2⟩
+      ⟨⟨h.1.1, execCap_fot_compSim_pvwOTSim control C F
+        (polynomiallyBounded_elemLenBound _ hd) h.1.2.2⟩, h.2⟩
 
 /-- For a corrupt sender (`0 ∈ C`), concrete emulation into `pvwOTExecCutTarget` with statistical
 error `q⁻¹ + 6 / 2 ^ κ`, where `q = F.order (d κ)`, and no hardness assumption (`#1212`, `#10521`).
@@ -1146,7 +1142,8 @@ theorem pvwOT_execCut_concreteEmulates_corruptSender (F : DecodablePrimeOrderGro
   refine ⟨compSim (pvwOTSim F d) A, ⟨isPPT_compSim_pvwOTSim F hd control hA.1, trivial⟩,
     fun _ _ C _ _ h =>
       ⟨⟨h.2.1.1,
-        execCap_fot_compSim_pvwOTSim control C F (elemLenBound_poly F hd) h.2.1.2.2⟩, h.2.2⟩,
+        execCap_fot_compSim_pvwOTSim control C F
+          (polynomiallyBounded_elemLenBound _ hd) h.2.1.2.2⟩, h.2.2⟩,
     fun κ _ C Z draw h => ?_⟩
   refine (pvwOT_corruptSender_indistinguishableWithin F d h.1 A (Resource := Unit)
     (fun _ _ _ => True) κ () (Z, draw) trivial).trans ?_

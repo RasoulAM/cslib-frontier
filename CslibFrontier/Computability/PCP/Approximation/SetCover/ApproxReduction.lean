@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.Promise.Reduction
-public import CslibFrontier.Computability.Complexity.Problems.SetCover
+public import CslibFrontier.Computability.Complexity.Problems.SetCover.Gap
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Foundations.Data.Rat.Approximation
@@ -160,17 +160,6 @@ end ApproxPreservingReducible
 
 /-! ### Set Cover optimization problems and gap promise problems -/
 
-private theorem coverIndices_isCover_of_isCoverList {S : SetSystem} {I : List ℕ}
-    (hI : S.isCoverList I = true) :
-    S.IsCover (Finset.univ.filter fun i : Fin S.sets.length => (i : ℕ) ∈ I.toFinset) :=
-  fun u hu =>
-    let ⟨i, hiI, hi, hui⟩ := ((S.isCoverList_eq_true_iff I).1 hI).2 u hu
-    ⟨⟨i, hi⟩, Finset.mem_filter.2 ⟨Finset.mem_univ _, List.mem_toFinset.2 hiI⟩, hui⟩
-
-private theorem card_coverIndices_le_length (S : SetSystem) (I : List ℕ) :
-    (Finset.univ.filter fun i : Fin S.sets.length => (i : ℕ) ∈ I.toFinset).card ≤ I.length :=
-  (card_filter_mem_le_card I.toFinset).trans (List.toFinset_card_le I)
-
 /-- Minimization problem view of unweighted Set Cover with index-list witnesses. -/
 @[expose] noncomputable def minSetCover : MinOptProblem SetSystem (List ℕ) where
   IsValid := SetSystem.Coverable
@@ -178,8 +167,7 @@ private theorem card_coverIndices_le_length (S : SetSystem) (I : List ℕ) :
   cost _ I := (I.length : ℝ)
   opt S := (S.optCoverSize : ℝ)
   opt_le S I _ hI := by
-    exact_mod_cast (SetSystem.optCoverSize_le (coverIndices_isCover_of_isCoverList hI)).trans
-      (card_coverIndices_le_length S I)
+    exact_mod_cast SetSystem.optCoverSize_le_length_of_isCoverList hI
   exists_opt S hS := by
     obtain ⟨C, hC, hcard⟩ := SetSystem.exists_isCover_optCoverSize hS
     refine ⟨(C.image Fin.val).toList, (S.isCoverList_eq_true_iff _).2 ⟨?_, ?_⟩, ?_⟩
@@ -236,18 +224,6 @@ private theorem minWeightedSetCover_exists_opt (W : WeightedSetSystem) (hW : W.C
   opt_le W I _ hI := by exact minWeightedSetCover_opt_le W I hI
   exists_opt W hW := by exact minWeightedSetCover_exists_opt W hW
 
-/-- Unweighted Set Cover gap problem with instance-dependent threshold ratio `r : SetSystem → ℝ`,
-restricted to coverable set systems: yes-instances satisfy `optCoverSize x.system ≤ x.budget`,
-while no-instances satisfy `x.budget < r x.system * x.budget ≤ optCoverSize x.system`. -/
-@[expose] noncomputable def GapSetCoverFn (r : SetSystem → ℝ) : PromiseProblem SetCoverInstance :=
-  (PromiseProblem.gapMin (fun x : SetCoverInstance => (x.system.optCoverSize : ℝ))
-    (fun x => (x.budget : ℝ))
-    (fun x => r x.system * x.budget)).restrict {x | x.system.Coverable}
-
-/-- Unweighted Set Cover gap problem at constant ratio `r`. -/
-@[expose] noncomputable def GapSetCover (r : ℝ) : PromiseProblem SetCoverInstance :=
-  GapSetCoverFn (fun _ => r)
-
 /-- Weighted Set Cover gap problem with instance-dependent threshold ratio
 `r : WeightedSetSystem → ℝ`, restricted to coverable weighted set systems. -/
 @[expose] noncomputable def GapWeightedSetCoverFn (r : WeightedSetSystem → ℝ) :
@@ -260,18 +236,6 @@ while no-instances satisfy `x.budget < r x.system * x.budget ≤ optCoverSize x.
 @[expose] noncomputable def GapWeightedSetCover (r : ℝ) :
     PromiseProblem WeightedSetCoverInstance :=
   GapWeightedSetCoverFn (fun _ => r)
-
-theorem mem_yes_GapSetCoverFn {r : SetSystem → ℝ} {x : SetCoverInstance} :
-    x ∈ (GapSetCoverFn r).yes ↔ x.system.Coverable ∧ x.system.optCoverSize ≤ x.budget := by
-  simp only [GapSetCoverFn, PromiseProblem.yes_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_yes_gapMin, Set.mem_ofPred_eq, Nat.cast_le, and_comm]
-
-theorem mem_no_GapSetCoverFn {r : SetSystem → ℝ} {x : SetCoverInstance} :
-    x ∈ (GapSetCoverFn r).no ↔
-      x.system.Coverable ∧ r x.system * x.budget ≤ x.system.optCoverSize ∧
-        (x.budget : ℝ) < r x.system * x.budget := by
-  simp only [GapSetCoverFn, PromiseProblem.no_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_no_gapMin, Set.mem_ofPred_eq, and_comm, and_left_comm]
 
 theorem mem_yes_GapWeightedSetCoverFn {r : WeightedSetSystem → ℝ}
     {x : WeightedSetCoverInstance} :

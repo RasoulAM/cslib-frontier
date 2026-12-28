@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism.Native
 public import CslibFrontier.Crypto.Computational.RLWE.RGSW
 public import CslibFrontier.Crypto.Computational.RLWE.Tensor
+import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -300,15 +301,6 @@ theorem negacyclicInnerResidues_castPoly {d q ℓ : ℕ} [NeZero q]
   congr 1
   simp only [innerPoly, Negacyclic.coeffs_sum, Negacyclic.coeffs_mul]
 
-private theorem digit_mod_min_size (v b s : ℕ) :
-    (v >>> s) % 2 ^ min v.size b = (v / 2 ^ s) % 2 ^ b := by
-  rw [Nat.shiftRight_eq_div_pow]
-  rcases le_or_gt v.size b with hle | hgt
-  · rw [Nat.min_eq_left hle]
-    have hv : v / 2 ^ s < 2 ^ v.size := (Nat.div_le_self v _).trans_lt (Nat.lt_size_self v)
-    rw [Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt (hv.trans_le (Nat.pow_le_pow_right (by omega) hle))]
-  · rw [Nat.min_eq_right hgt.le]
-
 /-- `polyDecompResidues` agrees with `castPoly (polyDecomp b ℓ a j)` on canonical residue lists
 for every modulus `q : ℕ`. -/
 theorem polyDecompResidues_eq {d q : ℕ} (b ℓ : ℕ) (a : Negacyclic (ZMod q) d) :
@@ -322,7 +314,7 @@ theorem polyDecompResidues_eq {d q : ℕ} (b ℓ : ℕ) (a : Negacyclic (ZMod q)
   simp only [polyDecompResidues, polyVecResidues, polyResidues, List.getElem_map,
     List.getElem_range, List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
     hid, ↓reduceDIte, Option.getD_some, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
-    coeffs_polyDecomp, Int.cast_natCast, digit_mod_min_size]
+    coeffs_polyDecomp, Int.cast_natCast, Radix.digit_mod_min_size]
   have hmod : (a.coeffs ⟨i, hid⟩).val % q = (a.coeffs ⟨i, hid⟩).val := by
     cases q with
     | zero => exact Nat.mod_zero _

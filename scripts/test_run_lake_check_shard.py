@@ -89,7 +89,21 @@ class RealRepoPartitionTests(unittest.TestCase):
         self.assertEqual(set(flattened), set(modules))
         self.assertEqual(shard_runner.SHARDS[-1].name, "core-other")
         self.assertTrue(shard_runner.SHARDS[-1].is_catch_all)
-        self.assertEqual(len(shard_runner.SHARDS), 20)
+        self.assertEqual(len(shard_runner.SHARDS), 22)
+        self.assertFalse(
+            any(
+                m == "CslibFrontier.Computability.PCP.TwoProverGame"
+                or m.startswith("CslibFrontier.Computability.PCP.TwoProverGame.")
+                for m in buckets["computability-comm-pcp"]
+            )
+        )
+        self.assertFalse(
+            any(
+                m == "CslibFrontier.Foundations.Quantum"
+                or m.startswith("CslibFrontier.Foundations.Quantum.")
+                for m in buckets["foundations-other"]
+            )
+        )
 
 
 class SyntheticPartitionTests(unittest.TestCase):
@@ -156,6 +170,79 @@ class SyntheticPartitionTests(unittest.TestCase):
         buckets_missing["logics"].clear()
         errors_missing = shard_runner.verify_partition(modules, buckets_missing)
         self.assertTrue(any("missing from partition" in e for e in errors_missing))
+
+    def test_pcp_games_quantum_splits_and_tightened_caps(self):
+        names = [spec.name for spec in shard_runner.SHARDS]
+        self.assertEqual(
+            names.index("computability-pcp-games") + 1,
+            names.index("computability-comm-pcp"),
+        )
+        self.assertEqual(
+            names.index("foundations-quantum") + 1,
+            names.index("foundations-other"),
+        )
+
+        # TwoProverGame routes to computability-pcp-games; other PCP stays in comm-pcp.
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Computability.PCP.TwoProverGame"),
+            "computability-pcp-games",
+        )
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Computability.PCP.TwoProverGame.Foo"),
+            "computability-pcp-games",
+        )
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Computability.PCP.GapTheorem"),
+            "computability-comm-pcp",
+        )
+        self.assertEqual(
+            shard_runner.assign_module(
+                "CslibFrontier.Computability.PCP.TwoProverGameExtra.Foo"
+            ),
+            "computability-comm-pcp",
+        )
+
+        # Foundations.Quantum routes to foundations-quantum; other Foundations stays in foundations-other.
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Foundations.Quantum"),
+            "foundations-quantum",
+        )
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Foundations.Quantum.Foo"),
+            "foundations-quantum",
+        )
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Foundations.Analysis.Foo"),
+            "foundations-other",
+        )
+        self.assertEqual(
+            shard_runner.assign_module("CslibFrontier.Foundations.QuantumExtra.Foo"),
+            "foundations-other",
+        )
+
+        # Verify tightened batch caps for OOM headroom (#21808).
+        cc_spec = shard_runner.SHARD_BY_NAME["computability-complexity-classes"]
+        self.assertEqual(cc_spec.max_batch_modules, 250)
+        self.assertEqual(cc_spec.paranoid_max_batch_modules, 220)
+        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=False), 250)
+        self.assertEqual(cc_spec.effective_max_batch_modules(paranoid=True), 220)
+
+        pcp_games_spec = shard_runner.SHARD_BY_NAME["computability-pcp-games"]
+        self.assertEqual(pcp_games_spec.max_batch_modules, 300)
+        self.assertEqual(pcp_games_spec.paranoid_max_batch_modules, 250)
+
+        comm_pcp_spec = shard_runner.SHARD_BY_NAME["computability-comm-pcp"]
+        self.assertEqual(comm_pcp_spec.max_batch_modules, 400)
+
+        quantum_spec = shard_runner.SHARD_BY_NAME["foundations-quantum"]
+        self.assertEqual(quantum_spec.max_batch_modules, 350)
+        self.assertEqual(quantum_spec.paranoid_max_batch_modules, 250)
+
+        crypto_other_spec = shard_runner.SHARD_BY_NAME["crypto-protocols-other"]
+        self.assertEqual(crypto_other_spec.max_batch_modules, 320)
+        self.assertEqual(crypto_other_spec.paranoid_max_batch_modules, 240)
+        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=False), 320)
+        self.assertEqual(crypto_other_spec.effective_max_batch_modules(paranoid=True), 240)
 
     def test_chunk_modules_balances_batches(self):
         mods = [f"M{i}" for i in range(10)]

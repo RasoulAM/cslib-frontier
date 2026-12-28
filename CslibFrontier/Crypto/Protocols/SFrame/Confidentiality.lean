@@ -15,8 +15,9 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.UniformPi
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Multi-User Real-or-Random Confidentiality for RFC 9605 SFrame (`mu-IND$-CPA`)
@@ -520,9 +521,9 @@ private theorem eval_real_sframeMuCpaToExtract [DecidableEq CTR] [DecidableEq Ex
     ProbOracleComp.run_query, pure_bind, ProbComp.eval_replicateFin, hBase, hPRK,
     PMF.pi_uniformOfFintype]
   conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with k baseKeys prks
-  have heff := Game.hybridFamily_step_real j k baseKeys prks (fun _ b => S.extract b S.extractLabel)
-  simp only [congrFun heff]
+  peel_binds k baseKeys prks
+  simp only [congrFun (Game.hybridFamily_step_real j k baseKeys prks
+    (fun _ b => S.extract b S.extractLabel))]
 
 private theorem eval_ideal_sframeMuCpaToExtract [DecidableEq CTR] [DecidableEq ExtractLabel]
     [Fintype BaseKey] [Nonempty BaseKey] [Fintype PRK] [Nonempty PRK]
@@ -537,17 +538,16 @@ private theorem eval_ideal_sframeMuCpaToExtract [DecidableEq CTR] [DecidableEq E
           (sframeMuCpaToExtract S sampleBaseKey samplePRK j A) true) =
       cpaExtractHybrid S A (j.val + 1) := by
   simp only [PRF.prfExperiment, ↓reduceIte, sframeMuCpaToExtract, cpaExtractHybrid,
-    ProbComp.eval_map, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbComp.eval_replicateFin, hBase,
-    hPRK, PMF.pi_uniformOfFintype, memoize, List.lookup_nil,
-    ProbComp.eval_uniform, pmf_norm, PMF.map_id']
+    ProbComp.eval_map, ProbOracleComp.eval_runState, runWith_norm, ProbComp.eval_replicateFin,
+    hBase, hPRK, PMF.pi_uniformOfFintype, memoize, List.lookup_nil, ProbComp.eval_uniform, pmf_norm,
+    PMF.map_id']
   conv_rhs =>
     enter [2, baseKeys]
     rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with baseKeys prkJ prks
-  have heff := Game.hybridFamily_step_ideal j prkJ prks
-    (fun i => S.extract (baseKeys i) S.extractLabel)
-  simp only [congrFun heff]
+  rhl_swap right value after values
+  peel_binds baseKeys prks prkJ
+  simp only [congrFun (Game.hybridFamily_step_ideal j prkJ prks
+    (fun i => S.extract (baseKeys i) S.extractLabel))]
 
 private noncomputable def cpaExpandHybrid [DecidableEq CTR]
     [Fintype PRK] [Nonempty PRK] [Fintype AEADKey] [Nonempty AEADKey]
@@ -592,12 +592,11 @@ private theorem eval_real_sframeMuCpaToExpand [DecidableEq CTR] [DecidableEq Exp
     ProbOracleComp.run_query, pure_bind, ProbComp.eval_replicateFin, hPRK, hKey, hSalt,
     PMF.pi_uniformOfFintype]
   conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with prkJ prks aeadKeys salts
-  have he1 := Game.hybridFamily_step_real j prkJ prks aeadKeys
-    (fun i p => S.toAeadKey (S.expand p (S.keyLabel i)))
-  have he2 := Game.hybridFamily_step_real j prkJ prks salts
-    (fun i p => S.toSalt (S.expand p (S.saltLabel i)))
-  simp only [he1, he2]
+  peel_binds prkJ prks aeadKeys salts
+  simp only [Game.hybridFamily_step_real j prkJ prks aeadKeys
+      (fun i p => S.toAeadKey (S.expand p (S.keyLabel i))),
+    Game.hybridFamily_step_real j prkJ prks salts
+      (fun i p => S.toSalt (S.expand p (S.saltLabel i)))]
 
 private theorem eval_ideal_sframeMuCpaToExpand [DecidableEq CTR] [DecidableEq ExpandLabel]
     [Fintype PRK] [Nonempty PRK] [Fintype KeyOut] [Nonempty KeyOut]
@@ -615,30 +614,22 @@ private theorem eval_ideal_sframeMuCpaToExpand [DecidableEq CTR] [DecidableEq Ex
     ProbComp.eval (PRF.prfExperiment samplePRK S.expand
         (sframeMuCpaToExpand S samplePRK sampleAeadKey sampleSalt j A) true) =
       cpaExpandHybrid S A (j.val + 1) := by
-  have hbeq : (S.saltLabel j == S.keyLabel j) = false := beq_eq_false_iff_ne.mpr hLabelNe.symm
   simp only [PRF.prfExperiment, ↓reduceIte, sframeMuCpaToExpand, cpaExpandHybrid,
-    ProbComp.eval_map, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbComp.eval_replicateFin, hPRK,
-    hKey, hSalt, PMF.pi_uniformOfFintype, memoize, List.lookup_nil,
-    List.lookup_cons, hbeq, ProbComp.eval_uniform, pmf_norm, PMF.map_id']
+    ProbComp.eval_map, ProbOracleComp.eval_runState, runWith_norm, ProbComp.eval_replicateFin, hPRK,
+    hKey, hSalt, PMF.pi_uniformOfFintype, memoize, List.lookup_nil, List.lookup_cons,
+    beq_eq_false_iff_ne.mpr hLabelNe.symm, ProbComp.eval_uniform, pmf_norm, PMF.map_id']
   conv_rhs =>
     enter [2, prks]
-    rw [PMF.bind_uniformOfFintype_update j]
-    enter [2, k, 2, aeadKeys]
-    rw [PMF.bind_uniformOfFintype_update j]
-  conv_rhs =>
-    simp only [PMF.bind_comm (PMF.uniformOfFintype (Fin u → _)) (PMF.uniformOfFintype AEADKey),
-      PMF.bind_comm (PMF.uniformOfFintype (Fin u → _)) (PMF.uniformOfFintype Salt)]
-    enter [2, k]
-    rw [← PMF.bind_uniformOfFintype_comp hToSalt]
-  conv_rhs =>
-    rw [← PMF.bind_uniformOfFintype_comp hToKey]
-  pmf_swap with kOut sOut prks aeadKeys salts
-  have he1 := Game.hybridFamily_step_ideal j (S.toAeadKey kOut) aeadKeys
-    (fun i => S.toAeadKey (S.expand (prks i) (S.keyLabel i)))
-  have he2 := Game.hybridFamily_step_ideal j (S.toSalt sOut) salts
-    (fun i => S.toSalt (S.expand (prks i) (S.saltLabel i)))
-  simp only [he1, he2]
+    rw [PMF.bind_uniformOfFintype_update j, ← PMF.bind_uniformOfFintype_comp hToKey]
+    enter [2, kOut, 2, aeadKeys]
+    rw [PMF.bind_uniformOfFintype_update j, ← PMF.bind_uniformOfFintype_comp hToSalt]
+  rhl_swap right kOut after values
+  rhl_swap right a after kOut
+  peel_binds prks aeadKeys salts kOut sOut
+  simp only [Game.hybridFamily_step_ideal j (S.toAeadKey kOut) aeadKeys
+      (fun i => S.toAeadKey (S.expand (prks i) (S.keyLabel i))),
+    Game.hybridFamily_step_ideal j (S.toSalt sOut) salts
+      (fun i => S.toSalt (S.expand (prks i) (S.saltLabel i)))]
 
 private def aeadHybridOracle [DecidableEq CTR]
     (S : SFrameAeadScheme u BaseKey ExtractLabel PRK ExpandLabel KeyOut AEADKey Salt CTR Nonce
@@ -810,7 +801,8 @@ theorem eval_real_sframeMuCpaToBaseAead [DecidableEq CTR] [DecidableEq Nonce]
     ProbOracleComp.runWith_pure, ProbComp.eval_replicateFin, hSalt, PMF.pi_uniformOfFintype,
     pmf_norm]
   conv_rhs => rw [PMF.bind_uniformOfFintype_update j]
-  pmf_swap with k aeadKeys salts
+  refine congrArg (PMF.bind _) (funext fun k => congrArg (PMF.bind _) (funext fun aeadKeys =>
+    congrArg (PMF.bind _) (funext fun salts => ?_)))
   refine runWith_sframeMuCpaBaseHandler_eq S aeadKeys (Function.update aeadKeys j k) salts sampleCt
     j j.val _ (fun q st hq hseen => ?_) hCtr
   simp only [aeadHybridOracle, StateT.run, sframeMuCpaBaseHandler]
@@ -822,15 +814,17 @@ theorem eval_real_sframeMuCpaToBaseAead [DecidableEq CTR] [DecidableEq Nonce]
       cases h1 : st.ok <;> cases h2 : S.validMsg q.pt <;> simp_all
     by_cases hlt : q.user.val < j.val
     · have hne : q.user ≠ j := fun h => by subst h; exact Nat.lt_irrefl _ hlt
-      simp [hlt, hne, pmf_norm, ProbOracleComp.runWith_sample]
+      simp only [hlt, ↓reduceIte, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+        ProbOracleComp.runWith_pure, rhl_inline, Prod.map_apply, id_eq, List.filter_cons,
+        decide_eq_false hne, Bool.false_eq_true]
     · by_cases heq : q.user = j
       · subst heq
         have hnf := nonce_not_mem_filter_map hNonceInj (salts q.user) q.user q.ctr hq st.seen hseen
           hfresh
         simp [hvalid, hnf, pmf_norm, ProbOracleComp.runWith_query]
       · simp [hlt, heq, pmf_norm, ProbOracleComp.runWith_pure]
-  · simp only [hadm, Bool.false_eq_true, ↓reduceIte]
-    simp [pmf_norm, ProbOracleComp.runWith_pure]
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, rhl_inline, ProbOracleComp.runWith_pure,
+      Prod.map_apply, id_eq]
 
 /-- Against `baseIndDollarIdeal`, `sframeMuCpaToBaseAead j A` evaluates to `cpaAeadHybrid (j+1)`. -/
 theorem eval_ideal_sframeMuCpaToBaseAead [DecidableEq CTR] [DecidableEq Nonce]
@@ -875,8 +869,8 @@ theorem eval_ideal_sframeMuCpaToBaseAead [DecidableEq CTR] [DecidableEq Nonce]
           have hne : q.user.val ≠ j.val := fun h => heq (Fin.ext h)
           omega
         simp [hlt, heq, hgt, pmf_norm, ProbOracleComp.runWith_pure]
-  · simp only [hadm, Bool.false_eq_true, ↓reduceIte]
-    simp [pmf_norm, ProbOracleComp.runWith_pure]
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, rhl_inline, ProbOracleComp.runWith_pure,
+      Prod.map_apply, id_eq]
 
 /-- **Multi-User SFrame `mu-IND$-CPA` Confidentiality Reduction**:
 under unique `(KID, CTR)` pairs, domain-separated key/salt labels `S.keyLabel j ≠ S.saltLabel j`,

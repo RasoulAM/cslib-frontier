@@ -354,6 +354,49 @@ noncomputable def ckksInvSqrt {m : ℕ} (P : LeveledParams m)
       let ct_b₀ := RLWE.materializeCiphertext (ct_x - c1)
       ckksWilkesLoop P rlk s ℓ c1 ct_b₀
 
+/-- At `r = 0`, `ckksInvSqrt` returns `ckksScalar P ℓ 1` regardless of `rlk` and `ct_x`. -/
+theorem ckksInvSqrt_zero {m : ℕ} (P : LeveledParams m)
+    (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
+    (ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * 0))) :
+    ckksInvSqrt P rlk 0 ℓ ct_x = ckksScalar P ℓ 1 := by
+  rfl
+
+private theorem ckksWilkesLoop_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (s ℓ : ℕ) (ct_a ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 2 * (s + 1))))
+    (h : ∀ k, k = ℓ + 1 ∨ (ℓ + 3 ≤ k ∧ k ≤ ℓ + 2 * (s + 1)) → rlk₁ k = rlk₂ k) :
+    ckksWilkesLoop P rlk₁ s ℓ ct_a ct_b = ckksWilkesLoop P rlk₂ s ℓ ct_a ct_b := by
+  induction s with
+  | zero =>
+    simp only [ckksWilkesLoop, ckksWilkesStepA, mulRescale, h (ℓ + 1) (Or.inl rfl)]
+  | succ s ih =>
+    simp only [ckksWilkesLoop, ckksWilkesStepA, mulRescale,
+      h (ℓ + 2 * (s + 1) + 1) (Or.inr ⟨by omega, by omega⟩),
+      h (ℓ + 2 * (s + 1) + 1 + 1) (Or.inr ⟨by omega, by omega⟩)]
+    exact ih _ _ fun k hk => h k (hk.imp id fun ⟨hlo, hhi⟩ => ⟨hlo, by omega⟩)
+
+/-- `ckksSqrt` depends on `rlk` only at active levels `{ℓ + 1} ∪ [ℓ + 3, ℓ + 2 * r]` when `r ≠ 0`
+(never reading the gap level `ℓ + 2`). -/
+theorem ckksSqrt_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r)))
+    (h : r ≠ 0 → ∀ k, k = ℓ + 1 ∨ (ℓ + 3 ≤ k ∧ k ≤ ℓ + 2 * r) → rlk₁ k = rlk₂ k) :
+    ckksSqrt P rlk₁ r ℓ ct_x = ckksSqrt P rlk₂ r ℓ ct_x := by
+  cases r with
+  | zero => rfl
+  | succ s => exact ckksWilkesLoop_congr_rlk P s ℓ _ _ (h s.succ_ne_zero)
+
+/-- `ckksInvSqrt` depends on `rlk` only at active levels `{ℓ + 1} ∪ [ℓ + 3, ℓ + 2 * r]` when
+`r ≠ 0` (never reading the gap level `ℓ + 2`). -/
+theorem ckksInvSqrt_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r)))
+    (h : r ≠ 0 → ∀ k, k = ℓ + 1 ∨ (ℓ + 3 ≤ k ∧ k ≤ ℓ + 2 * r) → rlk₁ k = rlk₂ k) :
+    ckksInvSqrt P rlk₁ r ℓ ct_x = ckksInvSqrt P rlk₂ r ℓ ct_x := by
+  cases r with
+  | zero => rfl
+  | succ s => exact ckksWilkesLoop_congr_rlk P s ℓ _ _ (h s.succ_ne_zero)
+
 /-- Canonical-embedding `ℓ_∞` error bound tracked along the `s + 1` remaining rounds of the
 Wilkes--Goldschmidt loop from level `ℓ + 2 * (s + 1)` to level `ℓ`. -/
 @[expose] noncomputable def ckksWilkesLoopErr {m : ℕ} (P : LeveledParams m) :

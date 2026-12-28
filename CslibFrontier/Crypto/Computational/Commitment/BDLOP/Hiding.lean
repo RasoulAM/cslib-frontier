@@ -20,7 +20,7 @@ import CslibFrontier.Crypto.Computational.SIS.Module.ApproximateSampling
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -101,7 +101,7 @@ hiding for systematic BDLOP commitments under `DecisionModuleLWEWith`:
   blocks in theorem statements.
 * The concrete and ensemble equivalences rely on explicit bijections (`bdlopRightSplitEquiv`,
   `bdlopRealEquiv`, `bdlopTargetEquiv`, and `bdlopComShiftEquiv`) applied via `relabel_uniform`
-  and `pmf_swap`.
+  and `rhl_swap`.
 
 ## References
 
@@ -371,17 +371,17 @@ private theorem bdlopHidingGame_eq_moduleLWE_realGame [NeZero q]
         let A₁₁ ← ProbComp.uniform (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q))
         D (bdlopFromLWESample m A₁₁ A_lwe b_lwe)) := by
   unfold bdlopHidingGame ModuleLWE.realGame bdlopCombineError
-  simp only [ModuleLWE.eval_realExperiment, pmf_norm, ProbComp.eval_uniform]
+  simp only [ModuleLWE.eval_realExperiment, PMF.map, rhl_inline, ProbComp.eval_uniform]
   rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
-    arg 2
-    ext A₁₁
+    enter [2, A₁₁]
     rw [uniform_bdlopReal_bind A₁₁]
-  have huni : PMF.uniformOfFintype (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q)) =
-      PMF.uniformOfFintype (Fin n_b → Fin l → Fin d → ZMod q) := rfl
-  conv_rhs => rw [huni]
-  pmf_swap
-  exact congrArg (fun x => ProbComp.eval (D x)) (bdlopHiding_algebra _ _ m _ _ _)
+  rhl_swap right A₁₁ to_front
+  rhl_swap right A after A₁₁
+  rhl_swap right s after e
+  exact congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+    congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+      congrArg (fun x => ProbComp.eval (D x)) (bdlopHiding_algebra _ _ m _ _ _))))))
 
 private theorem bdlopUniformGame_eq_moduleLWE_randomGame [NeZero q]
     (m : Fin l → Fin d → ZMod q)
@@ -391,7 +391,7 @@ private theorem bdlopUniformGame_eq_moduleLWE_randomGame [NeZero q]
         let A₁₁ ← ProbComp.uniform (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q))
         D (bdlopFromLWESample m A₁₁ A_lwe b_lwe)) := by
   unfold bdlopUniformGame ModuleLWE.randomGame
-  simp only [ModuleLWE.eval_randomExperiment, pmf_norm, ProbComp.eval_uniform]
+  simp only [ModuleLWE.eval_randomExperiment, rhl_inline, ProbComp.eval_uniform]
   rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2
@@ -405,10 +405,8 @@ private theorem bdlopUniformGame_eq_moduleLWE_randomGame [NeZero q]
     arg 2
     ext A₁₁
     rw [uniform_bdlopReal_bind A₁₁]
-  have huni : PMF.uniformOfFintype (Matrix (Fin n_b) (Fin l) (Fin d → ZMod q)) =
-      PMF.uniformOfFintype (Fin n_b → Fin l → Fin d → ZMod q) := rfl
-  conv_rhs => rw [huni]
-  pmf_swap
+  rhl_swap right A₁₁ to_front
+  rfl
 
 /-- **Concrete Non-Adaptive BDLOP Hiding Advantage Bound from Decision Module-LWE**: for any
 distinguisher `D` and pre-key fixed message `m`, the hiding advantage under exact-uniform
@@ -743,17 +741,17 @@ private theorem bdlopHidingEnsemble_eq_cont
           (ModuleLWE.sampleLaw (r₃Law κ) (bdlopCombineError (r₁Law κ) (r₂Law κ))).map fun pair =>
             bdlopMkView (n_b κ) (l κ) (k_s κ) (d κ) (q κ) (m κ) A₁₁ pair.1 pair.2 := by
   unfold bdlopHidingEnsemble bdlopSystematicKeyLaw ModuleLWE.sampleLaw bdlopCombineError
-  simp only [pmf_norm, Function.comp_def]
+  simp only [PMF.map, rhl_inline]
   rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
-    arg 2
-    ext A₁₁
+    enter [2, A₁₁]
     rw [uniform_bdlopReal_bind A₁₁]
-  simp only [bdlopMkView, pmf_norm, ← PMF.bind_pure_comp, Function.comp_def]
-  pmf_swap
-  refine congrArg PMF.pure (congrArg (encProd encBits encBits) (Prod.ext ?_ ?_))
-  · exact congrArg encodeBDLOPKey rfl
-  · exact congrArg encodeBDLOPCom (congrArg Prod.snd (bdlopHiding_algebra _ _ (m κ) _ _ _))
+  simp only [bdlopMkView, rhl_inline]
+  rhl_swap right secret after error
+  refine congrArg _ (funext fun _ => congrArg _ (funext fun _ =>
+    congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg _ (funext fun _ => ?_)))))
+  exact congrArg (fun p => PMF.pure (encProd encBits encBits p)) (Prod.ext rfl
+    (congrArg encodeBDLOPCom (congrArg Prod.snd (bdlopHiding_algebra _ _ (m κ) _ _ _))))
 
 private theorem eval_bdlopHidingWordProc_bind_map
     (m : (κ : ℕ) → Fin (l κ) → Fin (d κ) → ZMod (q κ)) (κ : ℕ)
@@ -774,9 +772,9 @@ private theorem eval_bdlopHidingWordProc_bind_map
       ProbComp.eval (BDLOP.bdlopHidingWordProc (fun _ => n_b κ) (fun _ => l κ) (fun _ => k_s κ)
         (fun _ => d κ) (fun _ => q κ) (fun _ => polyVecResidues (m κ)) κ
         (ModuleLWE.encodeSample (p.1, p.2))) := rfl
-  simp_rw [hev, eval_bdlopHidingWordProc]
-  simp only [← PMF.bind_pure_comp, Function.comp_def]
-  pmf_swap
+  simp only [hev, eval_bdlopHidingWordProc]
+  rhl_swap right pair to_front
+  rfl
 
 /-- Pointwise `CloseTo` bridge between `bdlopHidingEnsemble` and `BDLOP.bdlopHidingWordProc`
 applied to `ModuleLWE.realEnsemble` at security parameter `κ`. -/
@@ -840,7 +838,7 @@ private theorem bdlopUniformEnsemble_eq_cont (κ : ℕ)
             (Fin (n_b κ + l κ) → Fin (d κ) → ZMod (q κ)))).map fun pair =>
             bdlopMkView (n_b κ) (l κ) (k_s κ) (d κ) (q κ) m A₁₁ pair.1 pair.2 := by
   unfold bdlopUniformEnsemble bdlopSystematicKeyLaw
-  simp only [pmf_norm, Function.comp_def]
+  simp only [rhl_inline]
   rw [← uniform_bdlopRightSplit_bind]
   conv_lhs =>
     arg 2
@@ -854,9 +852,8 @@ private theorem bdlopUniformEnsemble_eq_cont (κ : ℕ)
     arg 2
     ext A₁₁
     rw [uniform_bdlopReal_bind A₁₁]
-  simp only [bdlopMkView, pmf_norm, ← PMF.bind_pure_comp, Function.comp_def,
-    ← PMF.uniformOfFintype_prod]
-  pmf_swap
+  simp only [bdlopMkView, PMF.map, rhl_inline, ← PMF.uniformOfFintype_prod]
+  rfl
 
 /-- Pointwise `CloseTo` bridge between `BDLOP.bdlopHidingWordProc` applied to
 `ModuleLWE.uniformEnsemble` and `bdlopUniformEnsemble` at security parameter `κ`. -/
@@ -1124,12 +1121,12 @@ private theorem distinguishingGame_bdlopHidingEnsemble_zero_adaptive
     distinguishingGame (bdlopHidingEnsemble n_b l k_s d q r₁Law r₂Law r₃Law 0 κ)
         (bdlopAdaptiveHidingDistinguisher l d q A bit κ) =
       bdlopAdaptiveHidingGame n_b l k_s d q r₁Law r₂Law r₃Law A bit κ := by
-  unfold bdlopHidingEnsemble bdlopAdaptiveHidingDistinguisher bdlopAdaptiveHidingGame
-  rw [distinguishingGame_eq_bind]
-  simp only [pmf_norm, Function.comp_def, Decoder.decode_enc, bdlopShiftComWord_encodeBDLOPCom,
+  simp only [bdlopHidingEnsemble, bdlopAdaptiveHidingDistinguisher, bdlopAdaptiveHidingGame,
+    distinguishingGame_eq_bind, rhl_inline, Decoder.decode_enc, bdlopShiftComWord_encodeBDLOPCom,
     Pi.zero_apply]
-  refine congrArg _ (funext fun key => ?_)
-  pmf_swap
+  rhl_swap left choice after key
+  refine congrArg _ (funext fun key => congrArg _ (funext fun choice =>
+    congrArg _ (funext fun r₁ => congrArg _ (funext fun r₂ => congrArg _ (funext fun r₃ => ?_)))))
   have hcom (r : Fin (n_b κ + (l κ + k_s κ)) → Fin (d κ) → ZMod (q κ))
       (m : Fin (l κ) → Fin (d κ) → ZMod (q κ)) :
       BDLOPCommitment.mk (bdlopCommit key r 0).t₁ ((bdlopCommit key r 0).t₂ + m) =
@@ -1144,11 +1141,10 @@ private theorem distinguishingGame_bdlopUniformEnsemble_adaptive
     distinguishingGame (bdlopUniformEnsemble n_b l k_s d q κ)
         (bdlopAdaptiveHidingDistinguisher l d q A bit κ) =
       bdlopAdaptiveUniformGame n_b l k_s d q A κ := by
-  unfold bdlopUniformEnsemble bdlopAdaptiveHidingDistinguisher bdlopAdaptiveUniformGame
-  rw [distinguishingGame_eq_bind]
-  simp only [pmf_norm, Function.comp_def, Decoder.decode_enc, bdlopShiftComWord_encodeBDLOPCom]
+  simp only [bdlopUniformEnsemble, bdlopAdaptiveHidingDistinguisher, bdlopAdaptiveUniformGame,
+    distinguishingGame_eq_bind, rhl_inline, Decoder.decode_enc, bdlopShiftComWord_encodeBDLOPCom]
+  rhl_swap left choice after key
   refine congrArg _ (funext fun key => ?_)
-  rw [PMF.bind_comm]
   refine congrArg _ (funext fun choice => ?_)
   exact uniform_bdlopComShift_bind
     (bdlopMsgOfResidues (l κ) (d κ) (q κ) (choice.toMessagePair.select bit))

@@ -512,8 +512,8 @@ theorem exists_gomoryHu_program :
       (ghMain (n, r.val))).mem := congrArg Memory.State.mem hmem
   rw [List.take_of_length_le (by rw [List.length_finRange])] at hcells
   obtain ⟨htree, hroot, hwroot, hside⟩ :=
-    gusfieldWithWeights_spec (cutWeight_compl' hW) (isSubmodular_cutWeight W) hC hval r 0
-      (List.nodup_finRange n) (fun x _ => List.mem_finRange x)
+    gusfieldWithWeights_spec (cutWeight_compl' hW) (cutWeight_union_add_cutWeight_inter_le W)
+      hC hval r 0 (List.nodup_finRange n) (fun x _ => List.mem_finRange x)
   refine ⟨y, steps, _, (gusfieldWithWeights C val r 0 (List.finRange n)).1, hruns, hhalt, ?_,
     fun u => hymem ▸ (hcells u).1, hroot, htree, hymem ▸ (hcells r).2.trans hwroot, fun u hur => ?_⟩
   · have := Nat.one_le_pow 6 (n + 1) (Nat.succ_pos n)

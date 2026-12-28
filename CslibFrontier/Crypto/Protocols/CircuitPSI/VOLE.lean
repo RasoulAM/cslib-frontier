@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Algebra.Field.ZMod -- shake: keep
 import Mathlib.Tactic.NormNum.Prime -- shake: keep
 
@@ -763,15 +763,13 @@ theorem circuitPSIVole_eqMux_closeTo_idealOut1_of_opprf {OpOut β : Type}
       exact CloseTo.refl _
   have hclose : CloseTo (μ.map fun s => (⟨s.rTag, s.rPay, getOutR s.opOut⟩ : EqMuxOutSample F p C'))
       idealμ εOpprf := by
-    rw [show idealμ = (PMF.uniformOfFintype _).bind fun rTag => (PMF.uniformOfFintype _).bind
-        fun rPay => (PMF.uniformOfFintype _).map fun fresh => ⟨rTag, rPay, ans rTag rPay fresh⟩ by
-      dsimp only [idealμ]
-      pmf_swap]
-    simp only [μ, ans, pmf_norm]
+    simp only [μ, idealμ, ans, rhl_inline]
+    rhl_swap right rTag to_front
+    rhl_swap right rPay after rTag
     peel_binds rTag rPay
     simpa only [uniform_packOpprfBinAns,
       ← packOpprfBinAns_opprfAnsFn S deriveQueryKey seed senderIn recvIn hSLen dummies,
-      PMF.map, Function.comp_def, pmf_norm] using
+      PMF.map, rhl_inline] using
       (hOpprf rTag rPay).bind_left fun outR => PMF.pure (⟨rTag, rPay, outR⟩ : EqMuxOutSample F p C')
   have hideal : idealμ.toOuterMeasure {s | badEqMuxOut S seed senderIn recvIn s.rTag s.rPay s.outR}
       ≤ (p.numBins : ℝ≥0∞) / Fintype.card F := by
@@ -1028,58 +1026,48 @@ theorem circuitPSIVole_sender_nprom_bound
   let rG := senderRealGame S deriveQueryKey baseOkvs progOkvs senderIn recvIn D
   let iG := senderIdealGame (nS := nS) (mBase := mBase) (mProg := mProg) S deriveQueryKey
     baseSeedComp progSeedComp senderIn recvIn D
-  have hreal_eq : Game.runOracleDistinguisher (Cslib.memoize fun _ => PMF.uniformOfFintype F)
-      (circuitPSIVoleRealSender S deriveQueryKey nS C' baseOkvs progOkvs senderIn recvIn) D =
-      S.seedDist.bind fun seed =>
-        (PMF.uniformOfFintype (Fin p.numBins → F)).bind fun dummies => rG seed dummies := by
-    simp only [Game.runOracleDistinguisher, circuitPSIVoleRealSender, circuitPSIVoleRealJoint,
-      idealEqMuxDist, rG, senderRealGame, senderViewOfRs, pmf_norm]
-    rfl
-  have hideal_eq : Game.runOracleDistinguisher (Cslib.memoize fun _ => PMF.uniformOfFintype F)
-      (MPC.twoPartyIdealNPROM (circuitPSIFunctionalityComp (F := F) S C' cseedComp) 0
-        (circuitPSIVoleSimSender (ID := ID) (F := F) (CSeed := CSeed) p C' mBase mProg
-          baseSeedComp progSeedComp) senderIn recvIn) D =
-      S.seedDist.bind fun seed =>
-        (PMF.uniformOfFintype (Fin p.numBins → F)).bind fun dummies => iG seed dummies := by
-    simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealNPROM, MPC.twoPartyIdealPROM,
-      MPC.NPROMSimulator.toPROM, circuitPSIFunctionalityComp_eval S cseedComp hcseed,
-      circuitPSIFunctionality, circuitPSIVoleSimSender, OPPRF.rsOpprfSimSender, iG,
-      senderIdealGame, senderViewOfRs, MPC.twoPartyTuple_zero, Fin.isValue, Prod.map,
-      ProbOracleComp.runWith_map, ProbOracleComp.runWith_sample, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbComp.eval_pure, List.append_nil, pmf_norm, PMF.bind_const]
-    refine congrArg (PMF.bind _) (funext fun seed => ?_)
-    pmf_swap
-  rw [Game.oracleDistAdvantage, hreal_eq, hideal_eq]
+  rw [Game.oracleDistAdvantage]
   refine Game.advantage_le_min_one_toNNReal (CloseTo.symm ?_)
-  refine (peel_good_cuckoo_closeTo S deriveQueryKey senderIn recvIn hValid.2.2.1 hValid.2.2.2
+  have hpeel := peel_good_cuckoo_closeTo S deriveQueryKey senderIn recvIn hValid.2.2.1 hValid.2.2.2
     (hColl senderIn recvIn hValid) rG iG
     (ε := ((p.numBins : ℝ≥0∞) / Fintype.card F +
       OPPRF.rsOpprfCorrectBound (C' + 1) baseOkvs progOkvs) + baseOkvs.failBound)
-    fun seed table hPlace hInj dummies hDum hrBinInj => ?_).mono (le_of_eq (by
-      simp only [circuitPSIVoleCorrectBound, circuitPSIHybridBound, hValid.2.1]
-      ac_rfl))
-  refine CloseTo.trans (ν := senderHop1Game S deriveQueryKey baseOkvs progOkvs senderIn recvIn D
-      seed dummies) ?_ ?_
-  · have hcore := realJoint_eqMux_closeTo_idealOut1 S deriveQueryKey baseOkvs progOkvs senderIn
-      recvIn hValid seed table hPlace hInj dummies hDum hrBinInj
-      (senderDistPost (nS := nS) S deriveQueryKey senderIn D seed)
-    refine Eq.mpr (congrArg (CloseTo (rG seed dummies) · _) ?_) hcore
-    simp only [senderHop1Game, senderDistPost, Game.runOracleDistinguisher,
-      OPPRF.rsOpprfRealSenderView, pmf_norm]
-    refine congrArg (PMF.bind _) (funext fun rTag =>
-      congrArg (PMF.bind _) (funext fun rPay => by rw [PMF.bind_comm]))
-  · dsimp only [iG, senderHop1Game, senderIdealGame]
-    peel_binds rTag rPay out₀
-    refine (Game.closeTo_iff_coe_advantage_le.mpr ((ENNReal.coe_le_coe.mpr
-      (OPPRF.rsOpprf_ideal_receiver_marginal_privacy_nprom_bound (C := C' + 1) baseOkvs progOkvs
-        baseSeedComp progSeedComp hbaseSeed hprogSeed
-        (circuitPSIVoleSenderIn S deriveQueryKey nS C' seed senderIn rTag rPay)
-        (opprfReceiverQueries S deriveQueryKey seed recvIn dummies)
-        (by simpa only [opprfReceiverQueries, hPlace]) qD
-        (fun v => D (senderViewOfRs senderIn seed rTag rPay out₀ v,
-          (out₀, idealOut1Fn S seed senderIn recvIn out₀))) (fun _ => hD _))).trans
-      ((ENNReal.coe_toNNReal (lt_of_le_of_lt (min_le_right _ _) ENNReal.one_lt_top).ne).le.trans
-        (min_le_left _ _)))).symm
+    fun seed table hPlace hInj dummies hDum hrBinInj => by
+    refine CloseTo.trans (ν := senderHop1Game S deriveQueryKey baseOkvs progOkvs senderIn recvIn D
+        seed dummies) ?_ ?_
+    · convert realJoint_eqMux_closeTo_idealOut1 S deriveQueryKey baseOkvs progOkvs senderIn
+        recvIn hValid seed table hPlace hInj dummies hDum hrBinInj
+        (senderDistPost (nS := nS) S deriveQueryKey senderIn D seed) using 1
+      · rfl
+      · simp only [senderHop1Game, senderDistPost, Game.runOracleDistinguisher,
+          OPPRF.rsOpprfRealSenderView, rhl_inline]
+        rhl_swap right out₀ before r
+    · dsimp only [iG, senderHop1Game, senderIdealGame]
+      peel_binds rTag rPay out₀
+      refine (Game.closeTo_iff_coe_advantage_le.mpr ((ENNReal.coe_le_coe.mpr
+        (OPPRF.rsOpprf_ideal_receiver_marginal_privacy_nprom_bound (C := C' + 1) baseOkvs progOkvs
+          baseSeedComp progSeedComp hbaseSeed hprogSeed
+          (circuitPSIVoleSenderIn S deriveQueryKey nS C' seed senderIn rTag rPay)
+          (opprfReceiverQueries S deriveQueryKey seed recvIn dummies)
+          (by simpa only [opprfReceiverQueries, hPlace]) qD
+          (fun v => D (senderViewOfRs senderIn seed rTag rPay out₀ v,
+            (out₀, idealOut1Fn S seed senderIn recvIn out₀))) (fun _ => hD _))).trans
+        ((ENNReal.coe_toNNReal (lt_of_le_of_lt (min_le_right _ _) ENNReal.one_lt_top).ne).le.trans
+          (min_le_left _ _)))).symm
+  convert hpeel using 1
+  · simp only [Game.runOracleDistinguisher, circuitPSIVoleRealSender, circuitPSIVoleRealJoint,
+      idealEqMuxDist, rG, senderRealGame, senderViewOfRs, pmf_norm]
+    rfl
+  · simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealPROM,
+      MPC.NPROMSimulator.toPROM, circuitPSIFunctionalityComp_eval S cseedComp hcseed,
+      circuitPSIFunctionality, circuitPSIVoleSimSender, OPPRF.rsOpprfSimSender, iG,
+      senderIdealGame, senderViewOfRs, MPC.twoPartyTuple_zero, Fin.isValue, Prod.map,
+      ProbOracleComp.runWith_map, ProbOracleComp.runWith_sample, ProbComp.eval_uniform,
+      List.append_nil, PMF.bind_const, id_eq, rhl_inline]
+    rhl_swap right out₀ before rTag
+    rfl
+  · simp only [circuitPSIVoleCorrectBound, circuitPSIHybridBound, hValid.2.1]
+    ac_rfl
 
 end RingTheorems
 
@@ -1231,60 +1219,51 @@ theorem circuitPSIVole_receiver_prom_bound
   let rG := receiverRealGame S deriveQueryKey baseOkvs progOkvs senderIn recvIn D
   let iG := receiverIdealGame S deriveQueryKey baseOkvs progOkvs baseSeedComp progSeedComp
     senderIn recvIn D
-  have hreal_eq : Game.runOracleDistinguisher (Cslib.memoize fun _ => PMF.uniformOfFintype F)
-      (circuitPSIVoleRealReceiver S deriveQueryKey nS C' baseOkvs progOkvs senderIn recvIn) D =
-      S.seedDist.bind fun seed =>
-        (PMF.uniformOfFintype (Fin p.numBins → F)).bind fun dummies => rG seed dummies := by
-    simp only [Game.runOracleDistinguisher, circuitPSIVoleRealReceiver, circuitPSIVoleRealJoint,
-      OPPRF.rsOpprfRealReceiver, idealEqMuxDist, rG, receiverRealGame, receiverWrapDist,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbComp.eval_uniform, pmf_norm]
-    rfl
-  have hideal_eq : Game.runOracleDistinguisher (Cslib.memoize fun _ => PMF.uniformOfFintype F)
-      (MPC.twoPartyIdealPROM (circuitPSIFunctionalityComp (F := F) S C' cseedComp) 1
-        (circuitPSIVoleSimReceiver S deriveQueryKey nS C' baseOkvs progOkvs
-          baseSeedComp progSeedComp) senderIn recvIn) D =
-      S.seedDist.bind fun seed =>
-        (PMF.uniformOfFintype (Fin p.numBins → F)).bind fun dummies => iG seed dummies := by
-    simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealPROM,
-      circuitPSIFunctionalityComp_eval S cseedComp hcseed, circuitPSIFunctionality,
-      circuitPSIVoleSimReceiver, OPPRF.rsOpprfSimReceiver, iG, receiverIdealGame, receiverPost,
-      MPC.twoPartyTuple_one, Fin.isValue, ProbOracleComp.runWith_sample, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbComp.eval_pure, List.nil_append, ← PMF.uniformOfFintype_prod,
-      pmf_norm, PMF.bind_const]
-    exact congrArg (PMF.bind _) (funext fun _ => PMF.bind_comm _ _ _)
-  rw [Game.oracleDistAdvantage, hreal_eq, hideal_eq]
+  rw [Game.oracleDistAdvantage]
   refine Game.advantage_le_min_one_toNNReal (CloseTo.symm ?_)
-  refine (peel_good_cuckoo_closeTo S deriveQueryKey senderIn recvIn hValid.2.2.1 hValid.2.2.2
+  have hpeel := peel_good_cuckoo_closeTo S deriveQueryKey senderIn recvIn hValid.2.2.1 hValid.2.2.2
     (hColl senderIn recvIn hValid) rG iG
     (ε := (OPPRF.rsOpprfReceiverBound (C' + 1) baseOkvs progOkvs qD : ℝ≥0∞) +
       (p.numBins : ℝ≥0∞) / Fintype.card F)
-    fun seed table hPlace hInj dummies hDum hrBinInj => ?_).mono
-    (le_of_eq (by
-      simp only [circuitPSIHybridBound, hValid.2.1]
-      ac_rfl))
-  let h1 := receiverHop1Game S deriveQueryKey baseOkvs progOkvs baseSeedComp progSeedComp
-    senderIn recvIn D seed dummies
-  refine CloseTo.trans (ν := h1) ?_ ((receiverJoint_good_closeTo S deriveQueryKey senderIn recvIn
-    hValid.2.2.1 seed table hPlace hInj dummies hDum).bind_left _)
-  rw [show h1 = receiverIdealOpprfGame S deriveQueryKey baseOkvs progOkvs baseSeedComp progSeedComp
-      senderIn recvIn D seed dummies by
-    simp only [h1, receiverHop1Game, receiverIdealOpprfGame, receiverPost, receiverWrapDist,
-      Game.runOracleDistinguisher, MPC.twoPartyIdealPROM, OPPRF.rsOpprfFunctionality,
-      MPC.twoPartyTuple, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ← PMF.uniformOfFintype_prod,
-      uniform_packOpprfBinAns, pmf_norm]
-    simp_rw [unpack_rsOpprfIdealOut_eq_opprfAnsFn S deriveQueryKey seed senderIn recvIn hValid.2.1
-      dummies, packOpprfBinAns_opprfAnsFn S deriveQueryKey seed senderIn recvIn hValid.2.1 dummies]
-    pmf_swap]
-  dsimp only [rG, receiverRealGame, receiverIdealOpprfGame]
-  peel_binds rTag rPay
-  exact (Game.closeTo_iff_coe_advantage_le.mpr (ENNReal.coe_le_coe.mpr
-    (OPPRF.rsOpprf_ideal_sender_privacy_prom_bound (C := C' + 1) baseOkvs progOkvs baseSeedComp
-      progSeedComp hbaseSeed hprogSeed _ _
-      ⟨circuitPSIVoleSenderIn_keys_injective S deriveQueryKey seed senderIn recvIn hValid.1
-        hValid.2.1 hInj rTag rPay, by simpa only [opprfReceiverQueries, hPlace]⟩ qD _
-      fun _ => by simpa only [receiverWrapDist, zero_add] using
-        (ProbOracleComp.IsQueryBounded.sample _).bind fun _ => hD _))).symm
+    fun seed table hPlace hInj dummies hDum hrBinInj => by
+    let h1 := receiverHop1Game S deriveQueryKey baseOkvs progOkvs baseSeedComp progSeedComp
+      senderIn recvIn D seed dummies
+    refine CloseTo.trans (ν := h1) ?_ ((receiverJoint_good_closeTo S deriveQueryKey senderIn recvIn
+      hValid.2.2.1 seed table hPlace hInj dummies hDum).bind_left _)
+    rw [show h1 = receiverIdealOpprfGame S deriveQueryKey baseOkvs progOkvs baseSeedComp
+        progSeedComp senderIn recvIn D seed dummies by
+      simp only [h1, receiverHop1Game, receiverIdealOpprfGame, receiverPost, receiverWrapDist,
+        Game.runOracleDistinguisher, MPC.twoPartyIdealPROM, OPPRF.rsOpprfFunctionality,
+        MPC.twoPartyTuple_one, Fin.isValue, ProbComp.eval_uniform, ProbOracleComp.runWith_bind,
+        ProbOracleComp.runWith_sample, ← PMF.uniformOfFintype_prod, uniform_packOpprfBinAns,
+        rhl_inline]
+      simp_rw [unpack_rsOpprfIdealOut_eq_opprfAnsFn S deriveQueryKey seed senderIn recvIn hValid.2.1
+        dummies, packOpprfBinAns_opprfAnsFn S deriveQueryKey seed senderIn recvIn hValid.2.1
+        dummies]
+      rhl_swap right a to_front]
+    dsimp only [rG, receiverRealGame, receiverIdealOpprfGame]
+    peel_binds rTag rPay
+    exact (Game.closeTo_iff_coe_advantage_le.mpr (ENNReal.coe_le_coe.mpr
+      (OPPRF.rsOpprf_ideal_sender_privacy_prom_bound (C := C' + 1) baseOkvs progOkvs baseSeedComp
+        progSeedComp hbaseSeed hprogSeed _ _
+        ⟨circuitPSIVoleSenderIn_keys_injective S deriveQueryKey seed senderIn recvIn hValid.1
+          hValid.2.1 hInj rTag rPay, by simpa only [opprfReceiverQueries, hPlace]⟩ qD _
+        fun _ => by simpa only [receiverWrapDist, zero_add] using
+          (ProbOracleComp.IsQueryBounded.sample _).bind fun _ => hD _))).symm
+  convert hpeel using 1
+  · simp only [Game.runOracleDistinguisher, circuitPSIVoleRealReceiver, circuitPSIVoleRealJoint,
+      OPPRF.rsOpprfRealReceiver, idealEqMuxDist, rG, receiverRealGame, receiverWrapDist,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbComp.eval_uniform, pmf_norm]
+    rfl
+  · simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealPROM,
+      circuitPSIFunctionalityComp_eval S cseedComp hcseed, circuitPSIFunctionality,
+      circuitPSIVoleSimReceiver, OPPRF.rsOpprfSimReceiver, iG, receiverIdealGame, receiverPost,
+      MPC.twoPartyTuple_one, Fin.isValue, ProbOracleComp.runWith_sample, ProbComp.eval_uniform,
+      List.nil_append, ← PMF.uniformOfFintype_prod, PMF.bind_const, rhl_inline]
+    rhl_swap right out₀ before dummies
+    rfl
+  · simp only [circuitPSIHybridBound, hValid.2.1]
+    ac_rfl
 
 end FieldTheorems
 

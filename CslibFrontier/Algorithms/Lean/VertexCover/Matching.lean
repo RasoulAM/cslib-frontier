@@ -91,6 +91,19 @@ theorem endpoints_eq_flatMap (M : List (V × V)) :
   | nil => rfl
   | cons e M ih => simp only [endpoints, List.flatMap_cons, List.cons_append, List.nil_append, ih]
 
+/-- Mapping both ends of each edge maps the endpoint list in the same order. -/
+theorem endpoints_map {W : Type*} (f : V → W) (M : List (V × V)) :
+    endpoints (M.map (Prod.map f f)) = (endpoints M).map f := by
+  simp only [endpoints_eq_flatMap, List.flatMap_map, List.map_flatMap, List.map_cons,
+    List.map_nil, Prod.map_fst, Prod.map_snd]
+
+/-- If the endpoint list has no duplicates, every edge has distinct endpoints. -/
+theorem ne_of_mem_of_nodup_endpoints {M : List (V × V)} (hnd : (endpoints M).Nodup)
+    {e : V × V} (he : e ∈ M) : e.1 ≠ e.2 := by
+  rw [endpoints_eq_flatMap, List.nodup_flatMap] at hnd
+  intro h
+  exact (List.nodup_cons.mp (hnd.1 e he)).1 (h ▸ List.mem_cons_self)
+
 /-- A vertex is an endpoint of `M` when it is an endpoint of some edge of `M`. -/
 theorem mem_endpoints {M : List (V × V)} {v : V} :
     v ∈ endpoints M ↔ ∃ e ∈ M, v = e.1 ∨ v = e.2 := by
@@ -105,6 +118,13 @@ theorem length_endpoints (M : List (V × V)) : (endpoints M).length = 2 * M.leng
 theorem two_mul_length_eq_of_endpoints_perm {M : List (V × V)} {O : List V}
     (h : (endpoints M).Perm O) : 2 * M.length = O.length :=
   (length_endpoints M).symm.trans h.length_eq
+
+/-- Edge lists with permuted endpoint lists have equal lengths. -/
+theorem length_eq_of_endpoints_perm {M N : List (V × V)}
+    (h : (endpoints M).Perm (endpoints N)) : M.length = N.length := by
+  have hlen := two_mul_length_eq_of_endpoints_perm h
+  rw [length_endpoints] at hlen
+  omega
 
 /-- `endpoints` distributes over concatenation. -/
 theorem endpoints_append (M N : List (V × V)) :

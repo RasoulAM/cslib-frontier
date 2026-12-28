@@ -11,6 +11,7 @@ public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.LinearAlgebra.Matrix.Defs
+import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 import Mathlib.Analysis.Convex.Birkhoff
 
 /-!
@@ -47,6 +48,7 @@ public section
 namespace Cslib.Algorithms.Lean.MaxFlow
 
 open Finset Matrix
+open Cslib.Algorithms.Lean.Matroid (bipartiteEdges mem_bipartiteEdges)
 
 variable {L R : Type*}
 
@@ -54,6 +56,20 @@ variable {L R : Type*}
 @[expose] def matchingIndicator [DecidableEq L] [DecidableEq R]
     (M : Finset (L × R)) : Matrix L R ℝ :=
   Matrix.of fun i j => if (i, j) ∈ M then 1 else 0
+
+/-- The indicator of `M` vanishes on nonedges of `G` exactly when every pair in `M` is an edge. -/
+theorem matchingIndicator_support_iff [DecidableEq L] [DecidableEq R]
+    (G : L × R → Bool) (M : Finset (L × R)) :
+    (∀ i j, G (i, j) = false → matchingIndicator M i j = 0) ↔
+      (∀ e ∈ M, G e = true) := by
+  constructor
+  · intro hz ⟨i, j⟩ hm
+    cases h : G (i, j)
+    · simpa [matchingIndicator, hm] using hz i j h
+    · rfl
+  · intro he i j hz
+    have hm : (i, j) ∉ M := fun hm => Bool.false_ne_true (hz.symm.trans (he _ hm))
+    simp [matchingIndicator, hm]
 
 /-- The feasible fractional matchings of `G`, with unit capacity at each vertex. -/
 @[expose] def matchingPolytope [Fintype L] [Fintype R]
@@ -81,18 +97,13 @@ theorem matchingIndicator_mem_matchingPolytope_iff [DecidableEq L] [DecidableEq 
     sum_indicator_le_one_iff _
   constructor
   · intro ⟨_, hz, hr, hc⟩
-    refine ⟨?_, fun i => (row i).1 (hr i), fun i k j => (col j).1 (hc j) i k⟩
-    intro ⟨i, j⟩ hm
-    cases h : G (i, j)
-    · simpa [matchingIndicator, hm] using hz i j h
-    · rfl
+    exact ⟨(matchingIndicator_support_iff G M).mp hz,
+      fun i => (row i).1 (hr i), fun i k j => (col j).1 (hc j) i k⟩
   · intro ⟨he, hr, hc⟩
-    refine ⟨?_, ?_, fun i => (row i).2 (hr i), fun j => (col j).2 (fun i k => hc i k j)⟩
-    · intro i j
-      exact ite_nonneg zero_le_one le_rfl
-    · intro i j hz
-      have hm : (i, j) ∉ M := fun hm => Bool.false_ne_true (hz.symm.trans (he _ hm))
-      simp [matchingIndicator, hm]
+    refine ⟨?_, (matchingIndicator_support_iff G M).mpr he,
+      fun i => (row i).2 (hr i), fun j => (col j).2 (fun i k => hc i k j)⟩
+    intro i j
+    exact ite_nonneg zero_le_one le_rfl
 
 private theorem sum_convexCombination_le_one {ι : Type*} [Fintype ι] {f g : ι → ℝ}
     {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) (hab : a + b = 1)
@@ -165,10 +176,10 @@ theorem matchingPolytope_eq_convexHull (G : L × R → Bool) :
     refine convexHull_mono ?_ hx'
     rintro _ ⟨_, ⟨σ, rfl⟩, rfl⟩
     let M : Finset (L × R) :=
-      univ.filter fun e => G e = true ∧ σ (.inl e.1) = .inr e.2
+      (bipartiteEdges G).filter fun e => σ (.inl e.1) = .inr e.2
     have mem_M (i : L) (j : R) :
         (i, j) ∈ M ↔ G (i, j) = true ∧ σ (.inl i) = .inr j := by
-      simp [M]
+      rw [mem_filter, mem_bipartiteEdges]
     refine ⟨M, ?_, ?_⟩
     · refine ⟨fun ⟨i, j⟩ h => ((mem_M i j).1 h).1, ?_, ?_⟩
       · intro i j k hj hk

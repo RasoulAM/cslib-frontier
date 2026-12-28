@@ -49,7 +49,7 @@ REV_HOME_BASE = CACHE_BASE / "rev-homes"
 REV_HOME_MAX_AGE_S, EXIT_OK, EXIT_WITHHELD = 6 * 3600, 0, 4
 CLAUDE_REVIEW_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob")
 MAX_DIFF_CHARS, MAX_CHANGED_FILES = 180_000, 80
-MAX_ADVISORY_CHARS, MAX_AUDIT_PACKET_CHARS, MAX_TACTICS_CHARS = 12_000, 18_000, 14_000
+MAX_ADVISORY_CHARS, MAX_AUDIT_PACKET_CHARS, MAX_TACTICS_CHARS, MAX_TRAP_CARDS_CHARS = 12_000, 18_000, 14_000, 12_000
 _MANAGED_MCP_DIRS = {"darwin": "/Library/Application Support/ClaudeCode", "win32": r"C:\Program Files\ClaudeCode"}
 _FORBIDDEN_SYMLINK_PREFIXES: tuple[str, ...] = (
     "CslibFrontier/", "CslibFrontierResults/", "CslibFrontierTests/",
@@ -89,15 +89,71 @@ def utc_now_iso() -> str:
 
 
 def rubrics_fingerprint(rubrics_dir: Path | str) -> str:
-    """Short SHA-256 fingerprint over all Markdown files in `rubrics_dir`."""
+    """Short SHA-256 fingerprint over all Markdown files in `rubrics_dir` and `traps/`."""
     d = Path(rubrics_dir)
     files = sorted(d.glob("*.md")) if d.is_dir() else []
+    traps_dir = d / "traps"
+    if traps_dir.is_dir():
+        files.extend(sorted(traps_dir.glob("*.md")))
     if not files:
         raise FileNotFoundError(f"no rubric markdown files found in {d}")
     h = hashlib.sha256()
     for p in files:
         h.update(p.relative_to(d).as_posix().encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
     return h.hexdigest()[:16]
+
+
+def select_trap_cards(rubrics_dir: Path | str, changed_paths: Sequence[str], *, angle: str = "faithfulness") -> str:
+    """Load matching trusted area trap cards from `<rubrics_dir>/traps/` for `changed_paths`."""
+    if not changed_paths or angle not in ("faithfulness", "proof-and-automation"):
+        return ""
+    traps_dir = (Path(rubrics_dir) / "traps").resolve()
+    if not traps_dir.is_dir():
+        return ""
+    wanted: list[str] = []
+    def _add(name: str) -> None:
+        if name not in wanted:
+            wanted.append(name)
+    for raw in changed_paths:
+        p = raw.replace("\\", "/").lstrip("./")
+        if not p.endswith(".lean"):
+            continue
+        if angle == "faithfulness":
+            if (
+                p.startswith(("CslibFrontier/Crypto/Protocols/UC/", "CslibFrontier/Crypto/Protocols/",
+                              "CslibFrontierTests/Crypto/Protocols/UC/"))
+                or "/MPC/" in p
+            ):
+                _add("uc-mpc-and-protocols.md")
+            if p.startswith(("CslibFrontier/Crypto/", "CslibFrontierTests/Crypto/")) and not p.startswith(
+                ("CslibFrontier/Crypto/Protocols/UC/", "CslibFrontierTests/Crypto/Protocols/UC/")
+            ):
+                _add("crypto-and-concrete-security.md")
+            if p.startswith((
+                "CslibFrontier/GameTheory/", "CslibFrontier/Privacy/",
+                "CslibFrontier/MachineLearning/", "CslibFrontier/Probability/",
+                "CslibFrontier/Computability/Distributed/", "CslibFrontier/Logics/",
+            )):
+                _add("specs-junk-and-parsers.md")
+            elif p.startswith(("CslibFrontier/Algorithms/", "CslibFrontier/DataStructure/", "CslibFrontier/Computability/")):
+                _add("executable-runtime.md")
+        elif angle == "proof-and-automation":
+            if p.startswith((
+                "CslibFrontier/Algorithms/", "CslibFrontier/DataStructure/",
+                "CslibFrontier/Computability/", "CslibFrontier/Crypto/",
+                "CslibFrontier/Logics/",
+            )):
+                _add("executable-runtime.md")
+    blocks: list[str] = []
+    for name in wanted:
+        card = (traps_dir / name)
+        if card.is_symlink() or not card.is_file() or not card.resolve().is_relative_to(traps_dir):
+            continue
+        blocks.append(card.read_text(encoding="utf-8").strip())
+    if not blocks:
+        return ""
+    body, _ = _truncate("\n\n".join(blocks), MAX_TRAP_CARDS_CHARS, "area trap cards")
+    return f"\n## Area trap cards (from trusted checkout - not author-provided)\n\n{body}\n"
 
 
 # --- Trust-boundary verification, subprocess helpers, and module loading ---
@@ -1119,7 +1175,8 @@ def evaluate_coverage(
 def execute_review_round(
     *, head_sha: str, rubrics_dir: Path, shared_context: str, advisory_bundle: dict[str, Any],
     context_meta: dict[str, Any] | None = None, shadow: bool = False, fail_fast: bool = True,
-    requested_angle: str | None = None, invoke_fn: Callable[[str, ReviewPrompt], dict[str, Any]],
+    requested_angle: str | None = None, changed_paths: Sequence[str] = (),
+    invoke_fn: Callable[[str, ReviewPrompt], dict[str, Any]],
 ) -> dict[str, Any]:
     """Execute one stateless 4-angle phased review round."""
     rubrics_version = rubrics_fingerprint(rubrics_dir)
@@ -1132,6 +1189,9 @@ def execute_review_round(
         rctx = (advisory_bundle.get("audit_packets") or "" if angle == "faithfulness" else
                 ("\n## Shipped tactics reference (from trusted checkout — not author-provided)\n\n" + advisory_bundle["tactics_reference"] + "\n"
                  if angle == "proof-and-automation" and advisory_bundle.get("tactics_reference") else ""))
+        trap_ctx = select_trap_cards(rubrics_dir, changed_paths, angle=angle)
+        if trap_ctx:
+            rctx = rctx + trap_ctx
         res = invoke_fn(angle, build_prompt(rubrics_dir, angle, shared_context, make_verdict_marker(), rubric_context=rctx))
         v, verdict = (res.get("verdict_obj") or {}), (res.get("verdict_obj") or {}).get("verdict") or "error"
         results[angle] = {
@@ -1348,6 +1408,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     outcome = execute_review_round(
         head_sha=head_sha, rubrics_dir=rubrics_dir, shared_context=shared_ctx, advisory_bundle=advisory,
         context_meta=ctx_meta, shadow=args.shadow, fail_fast=not args.no_fail_fast, requested_angle=args.angle,
+        changed_paths=changed_paths,
         invoke_fn=lambda angle, prompt: invoke_angle(
             angle, prompt, cwd=tree, provider=args.reviewer, model=args.model, trusted_root=trusted_root,
             rubrics_dir=rubrics_dir, dep_dirs=dep_dirs, use_bwrap=use_bwrap, timeout=args.timeout,

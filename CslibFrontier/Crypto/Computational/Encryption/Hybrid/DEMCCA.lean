@@ -16,6 +16,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 
 /-!
@@ -251,23 +252,19 @@ private theorem eval_run_hybridDEMContinuation (E : SymmetricCipher)
     (fun request => encSilentOption encBits (decrypt n sk request.2)) []
     (run_hybridDEMHandler_before E ctSpace decaps decBound n sk ctK k bit hdec)
     (adversary.choose n pk)
-  simp only [pmf_norm, hybridDEMContinuation, cca2GameOn, OracleComp.interpret_bind,
-    StateT.run_bind]
-  rw [hchoose]
-  simp only [pmf_norm]
+  simp only [hybridDEMContinuation, cca2GameOn, OracleComp.interpret_bind, hchoose, rhl_inline]
   apply PMF.bind_congr_on_support
   intro choice hchoice
   by_cases hvalid : (choice.1.msg₀.length == n && choice.1.msg₁.length == n) = true
-  · simp only [pmf_norm, hvalid, ↓reduceIte, OracleComp.interpret_bind, StateT.run_bind,
-      OracleComp.interpret_map, ProbOracleComp.interpret_query, StateT.run_map]
+  · simp only [hvalid, ↓reduceIte, OracleComp.interpret_bind, OracleComp.interpret_map,
+      ProbOracleComp.interpret_query, rhl_inline]
     have henc : (E.oneTimeCCAOracle n k bit
         (false, encProd encBits encBits (choice.1.msg₀, choice.1.msg₁))).run [] =
         (do let ct ← E.encrypt n k (if bit then choice.1.msg₁ else choice.1.msg₀)
             return (ct, [ct])) := by
       simp [StateT.run, SymmetricCipher.oneTimeCCAOracle, encProd_apply, encBits_apply,
         undelimit_delimit_append, dropDelimited_delimit_append, hvalid]
-    rw [henc]
-    simp only [pmf_norm]
+    simp only [henc, rhl_inline]
     apply PMF.bind_congr_on_support
     intro ct hmem
     have hlen : (if bit then choice.1.msg₁ else choice.1.msg₀).length = n := by
@@ -280,15 +277,12 @@ private theorem eval_run_hybridDEMContinuation (E : SymmetricCipher)
         encSilentOption encBits (decrypt n sk request.2)) [ct]
       (run_hybridDEMHandler_after E ctSpace decaps decBound n sk ctK k ct bit hdec)
       (adversary.guess n choice.1.state (encProd encBits encBits (ctK, ct)))
-    rw [hguess]
-    simp only [PMF.bind_map, Function.comp_def]
+    simp only [hguess, rhl_inline]
     congr 5
     funext request s
     unfold cca2Phase2Oracle
     split_ifs <;> rfl
-  · simp only [hvalid]
-    change (PMF.pure (false, ([] : List (List Bool)))).bind (fun a => PMF.pure a.1) = _
-    exact PMF.pure_bind _ _
+  · simp only [hvalid, Bool.false_eq_true, ↓reduceIte, OracleComp.interpret_pure, rhl_inline]
 
 /-- Exact, loss-one DEM game identity. Bounds apply only to keys in the actual symmetric key
 sampler's support and to valid `n`-bit encryption inputs. Neither uniform encoded keys nor KEM
@@ -307,21 +301,15 @@ theorem eval_hybridDEMGame (E : SymmetricCipher)
       ProbComp.eval (E.ccaOneTimeGame
         (hybridToOneTimeCCAAdversary E ctSpace keyGen encaps decaps ctBound decBound
           adversary) bit n) := by
-  symm
   simp only [hybridDEMGame, SymmetricCipher.ccaOneTimeGame, hybridToOneTimeCCAAdversary,
-    runWith_norm, pmf_norm]
-  rw [PMF.bind_comm]
-  apply PMF.bind_congr_on_support
-  intro keys _
-  rw [PMF.bind_comm]
-  apply PMF.bind_congr_on_support
-  intro encapsulated _
-  apply PMF.bind_congr_on_support
-  intro k hk
-  simpa only [ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbOracleComp.eval_run_interpret_eq_runWith] using
-    eval_run_hybridDEMContinuation E ctSpace decaps ctBound decBound adversary bit n keys.1 keys.2
-      encapsulated.2 k (hct k hk) (hdec k hk)
+    runWith_norm, rhl_inline]
+  rhl_swap left k to_front
+  refine PMF.bind_congr_on_support _ _ _ fun k hk =>
+    PMF.bind_congr_on_support _ _ _ fun keys _ =>
+      PMF.bind_congr_on_support _ _ _ fun encapsulated _ => ?_
+  simpa only [ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline] using
+    (eval_run_hybridDEMContinuation E ctSpace decaps ctBound decBound adversary bit n keys.1 keys.2
+      encapsulated.2 k (hct k hk) (hdec k hk)).symm
 
 /-- Native bounded-read implementation of the canonical forwarding handler. -/
 @[fun_prop]

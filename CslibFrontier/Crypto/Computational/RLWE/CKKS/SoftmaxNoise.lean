@@ -199,7 +199,11 @@ theorem succProbability_ckksSoftmaxDecodeErrorGame_le {m r_exp r_inv ℓ : ℕ} 
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {true} _ δ_s
       ((if decide (r_inv ≠ 0) = true then
           ((m - 1 : ℕ) : ℝ≥0) * (P.ksLen (ℓ + 1 + r_inv) : ℝ≥0) * δ_rot
-        else 0) + δ_in) δ_rlk (hs hm0) (hrlk hm0) fun s_key rlk hkeys => ?_).trans_eq (by
+        else 0) + δ_in) δ_rlk (hs hm0) (hrlk hm0)
+      (fun _ _ _ h => by
+        simp only [ckksSoftmax_congr_rlk P r_exp r_inv ℓ _ c _ fun k hlo hhi =>
+          h k hlo (by omega)])
+      fun s_key rlk hkeys => ?_).trans_eq (by
           simp only [decide_eq_true_eq, ENNReal.coe_add]
           ac_rfl)
     rw [if_congr (iff_of_eq decide_eq_true_eq.symm) rfl rfl]
@@ -333,6 +337,9 @@ theorem succProbability_ckksSoftmaxDecodeErrorGame_shift_eq_one {m r_exp r_inv �
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
     (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
+    (fun _ _ _ h => by
+      simp only [ckksSoftmax_congr_rlk P r_exp r_inv ℓ _ c _ fun k hlo hhi =>
+        h k hlo (by omega)])
     fun s_key rlk hkeys => ?_).trans_eq (by simp)
   rw [if_congr (iff_of_eq decide_eq_true_eq.symm) rfl rfl]
   refine (toOuterMeasure_powFiveRot_bind_le (lvl := ℓ + 1 + r_inv) P (decide (r_inv ≠ 0)) s_key

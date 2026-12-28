@@ -15,7 +15,7 @@ public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Probability.BitString.SubsetSum.Matrix
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -176,11 +176,9 @@ theorem closeTo_mul_add_binaryTrapdoor_uniform (n mbar w : ℕ)
       (Equiv.prodCongrRight fun Abar => Equiv.addRight (Abar * S.map (Int.cast : ℤ → ZMod (2 ^ w))))
   simp only [PMF.uniformOfFintype_map_equiv] at hpoint
   convert CloseTo.bind_right μ fun S _ => hpoint S using 1
-  · simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
-    pmf_swap with S Abar B
-    rw [show (B + S).map (Int.cast : ℤ → ZMod (2 ^ w)) = B.map Int.cast + S.map Int.cast from
-      _root_.Matrix.ext fun _ _ => Int.cast_add _ _, _root_.Matrix.mul_add]
-    rfl
+  · simp only [PMF.map, rhl_inline, _root_.Matrix.map_add Int.cast Int.cast_add,
+      _root_.Matrix.mul_add, Equiv.prodCongrRight, Equiv.coe_fn_mk, Equiv.coe_addRight]
+    rhl_swap left S to_front
   · exact (PMF.bind_const _ _).symm
 
 private def cbdTail (k : ℕ) (bits : Fin (2 * k + 1) → Bool) : ℤ :=
@@ -192,7 +190,8 @@ private theorem eval_sampleCenteredBinomial_succ (k : ℕ) :
         (p.1.toNat : ℤ) + cbdTail k p.2 := by
   rw [ProbComp.eval_sampleCenteredBinomial_eq_map, show 2 * (k + 1) = (2 * k + 1) + 1 by omega,
     BitString.uniformList_succ, BitString.uniformList, ← PMF.uniformOfFintype_prod]
-  pmf_swap with b bits
+  simp only [rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun b => congrArg (PMF.map · _) (funext fun bits => ?_))
   cases b <;> simp [cbdTail, add_comm, add_sub_assoc]
 
 private theorem eval_replicateFin_of_eval_map {α β : Type} [Fintype α] [Nonempty α]
@@ -262,8 +261,7 @@ theorem closeTo_genTrap_fst_uniform (n mbar w : ℕ) {η : ℕ} (hη : 1 ≤ η)
       (Equiv.arrowProdEquivProdArrow _ _ _).symm).trans
       (Equiv.piCongrRight fun _ => (Equiv.sumArrowEquivProdArrow _ _ _).symm)
   convert (closeTo_mul_sampleTrapdoorMatrix_uniform n mbar w hη).map assemble using 1
-  · simp only [genTrap, ProbComp.eval_bind, ProbComp.eval_pure, eval_sampleMatrix, PMF.map_bind,
-      PMF.map_comp, PMF.pure_map, Function.comp_def, assemble, taggedMatrix, taggedRightBlock]
+  · simp only [genTrap, eval_sampleMatrix, rhl_inline, assemble, taggedMatrix, taggedRightBlock]
     rfl
   · exact (PMF.uniformOfFintype_map_equiv assemble).symm
 

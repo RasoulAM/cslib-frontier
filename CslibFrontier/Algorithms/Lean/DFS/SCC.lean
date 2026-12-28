@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.DFS.TopologicalSort
+public import CslibFrontier.Foundations.Data.KeyedVector
 import Cslib.Foundations.Relation.Preserves
 import CslibFrontier.Foundations.Data.Finset.ApplyUpdate
 import CslibFrontier.Foundations.Data.List.Finset
@@ -33,18 +34,33 @@ connected component. Moreover, emitted components appear in forward topological 
 condensation DAG: every edge `u → v` goes from a component of index `i` to a component of index
 `j` with `i ≤ j`.
 
+For compiled execution, `Cslib.Algorithms.Lean.DFS.transposeAdjImpl` computes reversed adjacency
+lists in a `Cslib.lookupKeyVec` flat `Vector` table instead of chaining `Function.update` closures
+across every arc, and the `@[csimp]` theorem
+`Cslib.Algorithms.Lean.DFS.transposeAdj_eq_transposeAdjImpl` replaces `transposeAdj` with it in
+compiled code. Because Lean's compiler eta-expands top-level functions returning `V → List V`,
+separate queries to `transposeAdj` rebuild that table; `sccsImpl` and
+`@[csimp] Cslib.Algorithms.Lean.DFS.sccs_eq_sccsImpl` materialize the table once before passing its
+lookup closure to `peelSCCs`. The logical definitions, their lemmas, and kernel reduction are
+unchanged.
+
 ## Main definitions
 
 * `Cslib.Algorithms.Lean.DFS.IsSCCCondensation`: specification of a duplicate-free partition of `V`
   into nonempty `StronglyConnected` classes ordered topologically.
-* `Cslib.Algorithms.Lean.DFS.transposeAdj`: transpose adjacency lists.
-* `Cslib.Algorithms.Lean.DFS.peelSCCs`, `Cslib.Algorithms.Lean.DFS.sccs`: Kosaraju's second pass
-  and two-pass SCC decomposition.
+* `Cslib.Algorithms.Lean.DFS.transposeAdj`, `Cslib.Algorithms.Lean.DFS.transposeAdjImpl`: transpose
+  adjacency lists and their `Cslib.lookupKeyVec`-backed compiler implementation.
+* `Cslib.Algorithms.Lean.DFS.peelSCCs`, `Cslib.Algorithms.Lean.DFS.sccs`,
+  `Cslib.Algorithms.Lean.DFS.sccsImpl`: Kosaraju's second pass, two-pass SCC decomposition, and
+  single-table compiler implementation.
 * `Cslib.Algorithms.Lean.DFS.indexComponentsAux`, `Cslib.Algorithms.Lean.DFS.indexComponents`: map
   each vertex to its component's topological index.
 
 ## Main results
 
+* `Cslib.Algorithms.Lean.DFS.transposeAdj_eq_transposeAdjImpl`,
+  `Cslib.Algorithms.Lean.DFS.sccs_eq_sccsImpl`: proved compiler replacements eliminating
+  `Function.update` closure chains.
 * `Cslib.Algorithms.Lean.DFS.sum_length_transposeAdj`: total length of transpose adjacency lists
   equals `outDegreeSum adj vs`.
 * `Cslib.Algorithms.Lean.DFS.isSCCCondensation_sccs`: when `vs` lists every vertex, `sccs adj vs`
@@ -154,6 +170,43 @@ theorem sum_length_transposeAdj [Fintype V] (adj : V → List V) (vs : List V) :
 
 end Transpose
 
+private def transposeVec [DecidableEq V] (keys : List V) (adj : V → List V) (vs : List V) :
+    Vector (List V) keys.length :=
+  vs.foldl (fun vec u => (adj u).foldl (fun vec v => consBucket keys vec v u) vec)
+    (Vector.replicate keys.length [])
+
+/-- `Cslib.lookupKeyVec`-backed compiler implementation of `transposeAdj` that tabulates reversed
+adjacency lists in a flat `Vector` instead of chaining `Function.update` closures. Because Lean's
+compiler eta-expands top-level functions returning `V → List V`, separate queries to `transposeAdj`
+rebuild the table; `sccsImpl` materializes the table once and reuses it across `peelSCCs`. -/
+@[no_expose] def transposeAdjImpl [DecidableEq V] (adj : V → List V) (vs : List V) :
+    V → List V :=
+  let keys := (vs.flatMap adj).eraseDups
+  lookupKeyVec keys (transposeVec keys adj vs) (fun _ => [])
+
+/-- Proved compiler replacement of `transposeAdj` by `transposeAdjImpl`. -/
+@[csimp] theorem transposeAdj_eq_transposeAdjImpl : @transposeAdj = @transposeAdjImpl := by
+  funext V _ adj vs
+  dsimp only [transposeAdj, transposeAdjImpl, transposeVec]
+  set keys := (vs.flatMap adj).eraseDups
+  have hinit : lookupKeyVec keys (Vector.replicate keys.length ([] : List V)) (fun _ => []) =
+      fun _ => [] := lookupKeyVec_replicate keys []
+  rw [← hinit]
+  nth_rw 2 [hinit]
+  rw [← List.attach_map_subtype_val vs, List.foldl_map, List.foldl_map]
+  refine List.foldl_hom (fun vec => lookupKeyVec keys vec (fun _ => []))
+    (g₁ := fun vec (u : {u // u ∈ vs}) =>
+      (adj u.val).foldl (fun vec v => consBucket keys vec v u.val) vec)
+    (g₂ := fun rev (u : {u // u ∈ vs}) =>
+      (adj u.val).foldl (fun rev v => Function.update rev v (u.val :: rev v)) rev)
+    fun vec ⟨u, hu⟩ => ?_
+  rw [← List.attach_map_subtype_val (adj u), List.foldl_map, List.foldl_map]
+  exact List.foldl_hom (fun vec => lookupKeyVec keys vec (fun _ => []))
+    (g₁ := fun vec (v : {v // v ∈ adj u}) => consBucket keys vec v.val u)
+    (g₂ := fun rev (v : {v // v ∈ adj u}) => Function.update rev v.val (u :: rev v.val))
+    fun vec ⟨v, hv⟩ => (lookupKeyVec_consBucket keys vec (fun _ => [])
+      (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨u, hu, hv⟩)) u).symm
+
 /-- `outDegreeSum` is additive over list concatenation. -/
 theorem outDegreeSum_append (g : V → List V) (a b : List V) :
     outDegreeSum g (a ++ b) = outDegreeSum g a + outDegreeSum g b := by
@@ -174,6 +227,19 @@ def peelSCCs [DecidableEq V] (revAdj : V → List V) (k : ℕ) :
 order from a vertex list `vs`. -/
 def sccs [DecidableEq V] (adj : V → List V) (vs : List V) : List (List V) :=
   peelSCCs (transposeAdj adj vs) vs.length ∅ (topologicalSort adj vs)
+
+/-- `Cslib.lookupKeyVec`-backed compiler implementation of `sccs` that builds the transposed
+adjacency table once before running Kosaraju's second pass. -/
+@[no_expose] def sccsImpl [DecidableEq V] (adj : V → List V) (vs : List V) : List (List V) :=
+  let keys := (vs.flatMap adj).eraseDups
+  let revVec := transposeVec keys adj vs
+  peelSCCs (lookupKeyVec keys revVec (fun _ => [])) vs.length ∅ (topologicalSort adj vs)
+
+/-- Proved compiler replacement of `sccs` by `sccsImpl`. -/
+@[csimp] theorem sccs_eq_sccsImpl : @sccs = @sccsImpl := by
+  funext V _ adj vs
+  rw [sccs, transposeAdj_eq_transposeAdjImpl]
+  rfl
 
 section KosarajuProof
 

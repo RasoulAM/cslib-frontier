@@ -21,7 +21,7 @@ import CslibFrontier.Tactic.StrideOmega.Facts
 
 Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
 Algorithm 4 (`Rehash`) in Section 5.5 and Section 5.6). Defines the canonical `CoreRegion`
-footprints `rebuildFp` and `preRebuildFp`, the Pass-1 cost formula `rebuildPass1Cost`,
+footprints `rebuildFp` and `preRebuildFp`, the worst-case and amortized rebuild cost formulas,
 pointwise footprint inclusions into `rootSubtreeWriteFp` and `subtreeWriteFp`, and reusable
 `coreView` framing helpers (including `Memory.WellFormed`-free transfers for pre-rebuild states)
 shared across the subtree-rebuild stages and full-tree splice.
@@ -29,8 +29,11 @@ shared across the subtree-rebuild stages and full-tree splice.
 ## Main definitions
 
 * `SubtreeRebuild.rebuildFp`, `SubtreeRebuild.preRebuildFp`: non-resizing `CoreRegion` footprints
-  for subtree rebuild and for the preceding pre-pass-plus-sampling transition from `s_pre` to `s₀`.
-* `SubtreeRebuild.rebuildPass1Cost`: worst-case Pass-1 sort-and-assign cost bound.
+  for `subtreeRebuild` and for the preceding pre-pass-plus-sampling transition from `s_pre` to `s₀`.
+* `SubtreeRebuild.rebuildPass1Cost`, `SubtreeRebuild.rebuildBaseCost`,
+  `SubtreeRebuild.rebuildLvl1Cost`, `SubtreeRebuild.rebuildLvl1PoolAmortCost`,
+  `SubtreeRebuild.rebuildLvl1ForestAmortCost`, `SubtreeRebuild.rebuildGe2Cost`,
+  `SubtreeRebuild.rebuildGe2ForestAmortCost`: worst-case and amortized store-operation cost bounds.
 
 ## Main results
 
@@ -42,25 +45,28 @@ shared across the subtree-rebuild stages and full-tree splice.
   `SubtreeRebuild.preAllocFp_sub_rebuildFp`, `SubtreeRebuild.pass3InitFp_sub_rebuildFp`,
   `SubtreeRebuild.pass3SubFp_sub_rebuildFp`, `SubtreeRebuild.pass3FinFp_sub_rebuildFp`,
   `SubtreeRebuild.pass3AncFp_sub_rebuildFp`: footprint inclusions.
-* `SubtreeRebuild.rebuild_ready_of_mod`, `SubtreeRebuild.rebuild_mm_of_mod`,
+* `SubtreeRebuild.rebuild_clmul_of_mod`, `SubtreeRebuild.rebuild_ready_of_mod`,
+  `SubtreeRebuild.rebuild_mm_of_mod`, `SubtreeRebuild.rebuild_choose_of_mod`,
   `SubtreeRebuild.rebuild_item_of_mod`, `SubtreeRebuild.rebuild_ext_of_mod`,
   `SubtreeRebuild.rebuild_rootHdr_of_mod`, `SubtreeRebuild.rebuild_rootMeta_of_mod`,
   `SubtreeRebuild.rebuild_dir_of_mod`, `SubtreeRebuild.rebuild_poolSlot_of_mod`,
   `SubtreeRebuild.rebuild_pool_of_mod`, `SubtreeRebuild.rebuild_leafSub_of_mod`,
   `SubtreeRebuild.rebuild_inner_of_mod`, `SubtreeRebuild.rebuild_leaf_of_mod`,
-  `SubtreeRebuild.rebuild_inner_low_of_mod`, `SubtreeRebuild.rebuild_leaf_low_of_mod`,
-  `SubtreeRebuild.rebuild_rootPool_counts_eq`: shared `coreView` framing and root-header helpers.
+  `SubtreeRebuild.rebuild_innerMeta_of_mod`, `SubtreeRebuild.rebuild_inner_low_of_mod`,
+  `SubtreeRebuild.rebuild_leaf_low_of_mod`, `SubtreeRebuild.rebuild_rootPool_counts_eq`:
+  shared `coreView` framing and root-header helpers.
 
 ## Implementation notes
 
 * Every `nodeSpanWith` quantifier in `rebuildFp` and `preRebuildFp` is guarded by
   `2 ≤ j ∧ j ≤ P.depth`. At `ℓ₀ = 1`, `preRebuildFp` omits `.rootPoolDir`, `rootPoolValSpan`, and
   `.rootMeta`, allowing only `rootSpanWith h .seeds u₁ .seed` at the root.
-* `rebuild_mm_of_mod`, `rebuild_rootHdr_of_mod`, `rebuild_rootMeta_of_mod`,
-  `rebuild_dir_of_mod`, `rebuild_poolSlot_of_mod`, `rebuild_pool_of_mod`,
-  `rebuild_inner_of_mod`, `rebuild_leaf_of_mod`, `rebuild_inner_low_of_mod`, and
-  `rebuild_leaf_low_of_mod` require no `Memory.WellFormed` premise so they apply directly from
-  `s_pre.mem`; only `rebuild_ready_of_mod`, `rebuild_item_of_mod`, `rebuild_ext_of_mod`, and
+* `rebuild_clmul_of_mod`, `rebuild_mm_of_mod`, `rebuild_choose_of_mod`, `rebuild_rootHdr_of_mod`,
+  `rebuild_rootMeta_of_mod`, `rebuild_dir_of_mod`, `rebuild_poolSlot_of_mod`,
+  `rebuild_pool_of_mod`, `rebuild_inner_of_mod`, `rebuild_leaf_of_mod`,
+  `rebuild_innerMeta_of_mod`, `rebuild_inner_low_of_mod`, and `rebuild_leaf_low_of_mod` require no
+  `Memory.WellFormed` premise so they apply directly from `s_pre.mem`; only
+  `rebuild_ready_of_mod`, `rebuild_item_of_mod`, `rebuild_ext_of_mod`, and
   `rebuild_leafSub_of_mod` take `Memory.WellFormed`.
 * Also exposes the small `.valStore` payload-span alignment helpers
   `SubtreeRebuild.rebuild_inner_pay_eq` and `SubtreeRebuild.rebuild_leaf_pay_eq`.
@@ -141,6 +147,52 @@ empty unless `ℓ₀ = 1 ∧ opMode ≤ 2`. -/
 @[expose] def rebuildPass1Cost (P : TreeSchedule) (ℓ₀ len : ℕ) : ℕ :=
   2912 * (∑ j ∈ Finset.Icc ℓ₀ P.depth, subtreeCount P ℓ₀ j * P.nFloor j) +
     len * ∑ j ∈ Finset.Icc (max 2 ℓ₀) P.depth, pass1EdgeCost P j
+
+/-- Shared Pass-1 plus Pass-3-init cost bound `2912 * S + len * E + pass3InitSubCost P ℓ₀`. -/
+@[expose] def rebuildBaseCost (P : TreeSchedule) (ℓ₀ len : ℕ) : ℕ :=
+  rebuildPass1Cost P ℓ₀ len + pass3InitSubCost P ℓ₀
+
+/-- Worst-case `Store.cost` bound for `subtreeRebuild` at `ℓ₀ = 1` (`opMode ∈ {0, 1, 2, 3}`; any
+`opMode ≥ 3` uses the `opMode = 3` no-push/no-pop branch). -/
+@[expose] def rebuildLvl1Cost (P : TreeSchedule) (len opMode : ℕ) : ℕ :=
+  let B := rebuildBaseCost P 1 len
+  let K := P.rootSlabSize
+  let qB := P.idBits 1 / 4
+  let c1 := len - P.branchFactor 1 * P.nLow 2
+  match opMode with
+  | 0 => B + 158 + 76 * len + (46 * K + 2412) * c1
+  | 1 => B + 287 + 46 * K + 80 * 2 ^ qB + 962 * len + 2362 * c1
+  | 2 => B + 243 + 36 * K + 80 * 2 ^ qB + 962 * len + 2362 * c1
+  | _ => B + 235 + 80 * 2 ^ qB + 962 * len + 2362 * c1
+
+/-- Amortized `Store.cost` bound against `100 * rootPoolPot` at `ℓ₀ = 1` (any `opMode ≥ 3` uses
+the `opMode = 3` no-push/no-pop branch). -/
+@[expose] def rebuildLvl1PoolAmortCost (P : TreeSchedule) (len opMode : ℕ) : ℕ :=
+  let B := rebuildBaseCost P 1 len
+  let qB := P.idBits 1 / 4
+  let c1 := len - P.branchFactor 1 * P.nLow 2
+  match opMode with
+  | 0 => B + 158 + 76 * len + 2566 * c1
+  | 1 => B + 441 + 80 * 2 ^ qB + 962 * len + 2362 * c1
+  | 2 => B + 435 + 80 * 2 ^ qB + 962 * len + 2362 * c1
+  | _ => B + 235 + 80 * 2 ^ qB + 962 * len + 2362 * c1
+
+/-- Amortized `Store.cost` bound against `rootForestPot` at `ℓ₀ = 1` (with
+`+ 2500 * readRootInsCount` retained on the left-hand side; any `opMode ≥ 3` uses the
+`opMode = 3` no-push/no-pop branch). -/
+@[expose] def rebuildLvl1ForestAmortCost (P : TreeSchedule) (len opMode : ℕ) : ℕ :=
+  rebuildLvl1PoolAmortCost P len opMode + 2500 * (len - P.branchFactor 1 * P.nLow 2)
+
+/-- Worst-case `Store.cost` bound for `subtreeRebuild` at `2 ≤ ℓ₀ ≤ depth`, `opMode ∈ {1, 2, 3}`. -/
+@[expose] def rebuildGe2Cost (P : TreeSchedule) (ℓ₀ len extLen : ℕ) : ℕ :=
+  rebuildBaseCost P ℓ₀ len + 291 + 80 * 2 ^ (P.idBits ℓ₀ / 4) + 974 * len +
+    (2676 + pass3AncWalkCost P ℓ₀) * extLen + 2362 * P.tableCap 1
+
+/-- Amortized `Store.cost` bound against `prePassForestPot` → `rootForestPot` at
+`2 ≤ ℓ₀ ≤ depth`, `opMode ∈ {1, 2, 3}`. -/
+@[expose] def rebuildGe2ForestAmortCost (P : TreeSchedule) (ℓ₀ len extLen : ℕ) : ℕ :=
+  rebuildBaseCost P ℓ₀ len + 281 + 80 * 2 ^ (P.idBits ℓ₀ / 4) + 974 * len +
+    (5176 + pass3AncWalkCost P ℓ₀) * extLen
 
 section Footprints
 
@@ -370,7 +422,9 @@ section CoreFrame
 
 variable {U V n R p_min q_min p_max q_max : ℕ}
 
-private theorem rebuild_clmul_of_mod {w base : ℕ}
+/-- `Memory.WellFormed`-free preservation of `ClmulTabRep` across a `coreView` modification leaving
+`.clmul` untouched. -/
+theorem rebuild_clmul_of_mod {w base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     {F : StoreFootprint CoreRegion} {m m' : ℕ → ℕ}
     (hmod : ModifiesStore F (coreView h w base m) (coreView h w base m'))
@@ -427,6 +481,28 @@ theorem rebuild_mm_of_mod {w base : ℕ}
   exact minimapTablesRep_congr_w (sb₁ := sb) (sb₂ := sb) hmm.toValid (fun _ _ hk ha hb =>
     readBitsAt_eq_of_coreView h .tabs hmod hk (hm_lo.trans ha) (hb.trans hend)
       (fun _ _ => htab _)) hmm
+
+/-- `Memory.WellFormed`-free preservation of `ChooseTabRep` when `.tabs` is untouched. -/
+theorem rebuild_choose_of_mod {w base : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
+    {F : StoreFootprint CoreRegion} {m m' : ℕ → ℕ}
+    (hmod : ModifiesStore F (coreView h w base m) (coreView h w base m'))
+    (htab : ∀ i, i ∉ F.bits .tabs)
+    (hch : ChooseTabRep (canonicalTreeLayout h w base).mm (canonicalTreeLayout h w base).mmRep
+      (chooseTabOffOf (canonicalSchedule h)) m) :
+    ChooseTabRep (canonicalTreeLayout h w base).mm (canonicalTreeLayout h w base).mmRep
+      (chooseTabOffOf (canonicalSchedule h)) m' := by
+  let P := canonicalSchedule h
+  let sb := (canonicalTreeLayout h w base).mm.streamBase
+  obtain ⟨c0, c1, c2, _⟩ := tabs_prefix_order P
+  have hc_hi : elemTabOffOf P ≤ seedRegionOffOf P :=
+    (Nat.le_add_right (elemTabOffOf P) _).trans <|
+      (Nat.le_add_right (mmActOffOf P) _).trans <|
+      (Nat.le_add_right (mmBufOffOf P) _).trans <|
+      (Nat.le_add_right (descBaseOffOf P) _).trans (desc_in_tabs P).2
+  exact chooseTabRep_congr_w (sb₁ := sb) (sb₂ := sb) h hU (fun _ _ hk ha hb =>
+    readBitsAt_eq_of_coreView h .tabs hmod hk ((c0.trans (c1.trans c2)).trans ha)
+      (hb.trans hc_hi) (fun _ _ => htab _)) hch
 
 /-- Preserve `readItemTuple` for `i < workMaxSubtreeItems P` when `.items` is untouched. -/
 theorem rebuild_item_of_mod {w base i : ℕ}
@@ -696,6 +772,40 @@ theorem rebuild_leaf_of_mod {w base : ℕ}
     rwa [hg .spillHdr (Or.inr (Or.inl rfl))]
   · dsimp only
     rwa [hg .payload (Or.inr (Or.inr rfl))]
+
+/-- `Memory.WellFormed`-free preservation of `InnerTableMetaRep` when `(j, v)`'s `.nodeMeta` span
+is untouched. -/
+theorem rebuild_innerMeta_of_mod {w base j : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (h2 : 2 ≤ j) (hlt : j < (canonicalSchedule h).depth)
+    (v : Fin ((canonicalSchedule h).numNodes j))
+    {tm : StorageTableMeta ((canonicalSchedule h).idBits j) ((canonicalSchedule h).tableCap j)}
+    {F : StoreFootprint CoreRegion} {m m' : ℕ → ℕ}
+    (hmod : ModifiesStore F (coreView h w base m) (coreView h w base m'))
+    (hout : ∀ i ∈ (nodeSpanWith h .seeds j v.val .nodeMeta).bits,
+      i ∉ F.bits (nodeSpanWith h .seeds j v.val .nodeMeta).port)
+    (hmr : InnerTableMetaRep
+      (nodeInnerTableEnv h w (canonicalTreeLayout h w base).mm.streamBase j v.val) tm m) :
+    InnerTableMetaRep
+      (nodeInnerTableEnv h w (canonicalTreeLayout h w base).mm.streamBase j v.val) tm m' := by
+  let sb := (canonicalTreeLayout h w base).mm.streamBase
+  let ie := nodeInnerTableEnv h w sb j v.val
+  let p := nodeSpanWith h .seeds j v.val .nodeMeta
+  obtain ⟨hoff, hlen⟩ := nodeSpan_inner_nodeMeta_eq h .seeds w sb hlt v.val
+  have hfit : coreStreamCut h p.port.toFin.val + p.off + p.len ≤
+      coreStreamCut h (p.port.toFin.val + 1) :=
+    nodeSpanWith_fit h (Or.inl rfl) h2 hlt.le v.isLt .nodeMeta
+  have hoff' : coreStreamCut h p.port.toFin.val + p.off = ie.metaBitOff := hoff
+  have hlen' : p.len = innerMetaBits ie := hlen
+  have hmw : innerMetaBits ie ≤ w :=
+    (Nat.mul_le_mul_right _ (Nat.le_mul_of_pos_left _ Nat.two_pos)).trans hmr.two_cap_le_w
+  have hrd : readBitsAt ie.streamBase ie.metaBitOff (innerMetaBits ie) ie.w m' =
+      readBitsAt ie.streamBase ie.metaBitOff (innerMetaBits ie) ie.w m :=
+    readBitsAt_eq_of_coreView h p.port hmod hmw (by omega) (by omega) fun t ht =>
+      hout _ (show p.off ≤ ie.metaBitOff + t - coreStreamCut h p.port.toFin.val ∧
+        ie.metaBitOff + t - coreStreamCut h p.port.toFin.val < p.off + p.len by omega)
+  exact InnerTableMetaRep.congr (e₀ := ie) (e₁ := ie) (tm := tm) (mem₀ := m) (mem₁ := m')
+    le_rfl rfl rfl hmr hrd
 
 /-- Align inner node `(j, u)`'s `.payload` span with `nodeInnerTableEnv` on `.valStore`. -/
 theorem rebuild_inner_pay_eq {w base j : ℕ}

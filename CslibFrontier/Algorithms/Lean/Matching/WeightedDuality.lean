@@ -108,18 +108,6 @@ private theorem countP_endpoints_eq_two_mul_inside_add_cut (B : Finset α) (M : 
       Sym2.lift_mk]
     by_cases h1 : e.1 ∈ B <;> by_cases h2 : e.2 ∈ B <;> simp [h1, h2] <;> omega
 
-omit [DecidableEq α] in
-/-- Every edge of a matching whose endpoints are duplicate-free has distinct endpoints. -/
-private theorem ne_of_mem_of_nodup_endpoints {M : List (α × α)} (hnd : (endpoints M).Nodup)
-    {e : α × α} (he : e ∈ M) : e.1 ≠ e.2 := by
-  induction M with
-  | nil => cases he
-  | cons f M ih =>
-    simp only [endpoints, List.nodup_cons, List.mem_cons, not_or] at hnd
-    rcases List.mem_cons.mp he with rfl | he
-    · exact hnd.1.1
-    · exact ih hnd.2.2 he
-
 variable {n : ℕ}
 
 /-- Exact vertex-incidence identity for a perfect matching `M` on `Fin n` and any vertex set `B`:
@@ -449,13 +437,10 @@ variable {α : Type*}
 @[expose] def liftEdges (O : List α) (M : List (Fin O.length × Fin O.length)) : List (α × α) :=
   M.map fun e => (O[e.1], O[e.2])
 
+/-- Lifting edges maps each endpoint to its entry in the vertex list. -/
 theorem endpoints_liftEdges (O : List α) (M : List (Fin O.length × Fin O.length)) :
-    endpoints (liftEdges O M) = (endpoints M).map fun i => O[i] := by
-  induction M with
-  | nil => rfl
-  | cons e M ih =>
-    simp only [liftEdges, List.map_cons, endpoints]
-    rw [← liftEdges, ih]
+    endpoints (liftEdges O M) = (endpoints M).map fun i => O[i] :=
+  endpoints_map (fun i : Fin O.length => O[i]) M
 
 /-- Pushing forward a perfect matching on `Fin O.length` produces a perfect matching on `O`. -/
 theorem endpoints_liftEdges_perm {O : List α} {M : List (Fin O.length × Fin O.length)}

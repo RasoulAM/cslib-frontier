@@ -31,30 +31,28 @@ register_result "imbe-harmonic-fit" where
   ]
   corollaries := [
     Cslib.IMBE.eq_amplitude_of_window_nonneg,
-    Cslib.IMBE.voicing_mem_Icc
+    Cslib.IMBE.voicing_mem_Icc,
+    Cslib.IMBE.harmonic_eq_some_natCast_iff,
+    Cslib.IMBE.synthetic_neg
   ]
-  review := .agentReviewed
-  reviewNote := "Independent non-author agent fable-source-checker-139 (Claude Fable 5.2, \
-    authoring fleet, not human review), in a context separate from the code review, checked \
-    the statements and definitions on 2026-12-26 against TIA-102.BABA and against Griffin and \
-    Lim, read as page images, and tested them numerically with the window of Annex C. Accepted \
-    deviations: sums over bins in place of the integrals of Griffin and Lim, and an arbitrary \
-    spectrum and window. Evidence: \
-    https://github.com/cslib-community/cslib-frontier/pull/22757#issuecomment-8085564650"
+  review := .recorded
   scope := "The spectrum of a frame is compared with multiples of the moved transform of the \
-    window, one multiple for each harmonic. The theorem says that the amplitudes (28) of the \
-    standard have the least squared error in the bands of any consecutive harmonics. Griffin \
-    and Lim state this for integrals over frequency, and the standard has the sums over bins \
-    that are used here. The corollaries are not in the sources. The first says that no other \
-    amplitudes have the least error, for a nonnegative window that is supported on the 221 \
-    samples of the standard and not zero, and for bands at least one bin wide. The window of \
-    Annex C and the fundamental frequencies of the standard satisfy this, which was checked \
-    outside Lean. The second says that the voicing measure is between 0 and 1. Correction: the \
-    denominator of equation (36) is printed with the spectrum at the frequency ω, in a sum over \
-    the bins m. It is read as the spectrum at m, as in (35). The spectrum is \
-    an arbitrary sequence, so the transform (29) of the speech is not used. The estimation of \
-    the pitch, the threshold for the voicing measure and the estimation of the spectral \
-    amplitudes that are coded are not included."
+    window, one multiple for each harmonic, with signed harmonic assignment (returning none when \
+    the fundamental frequency is not positive) and Hermitian conjugate-symmetric synthesis across \
+    negative-frequency DFT bins. The theorem says that the amplitudes (28) of the standard have \
+    the least squared error in the bands of any consecutive harmonics. Griffin and Lim state \
+    this for integrals over frequency, and the standard has the sums over bins that are used \
+    here. The corollaries are not in the sources. They show that no other amplitudes have the \
+    least error (for a nonnegative window supported on the 221 samples of the standard and not \
+    zero, with bands at least one bin wide), that the voicing measure is between 0 and 1, that \
+    harmonic assigns a bin to nonnegative harmonic l iff it lies in bins ω l (l + 1), and that \
+    synthetic satisfies Hermitian conjugate symmetry across signed DFT bins. The window of Annex \
+    C and the fundamental frequencies of the standard satisfy the window and width conditions, \
+    which was checked outside Lean. Correction: the denominator of equation (36) is printed with \
+    the spectrum at the frequency ω, in a sum over the bins m. It is read as the spectrum at m, \
+    as in (35). The spectrum is an arbitrary sequence, so the transform (29) of the speech is not \
+    used. The estimation of the pitch, the threshold for the voicing measure and the estimation \
+    of the spectral amplitudes that are coded are not included."
 
 register_result "imbe-pitch-error" where
   title := "The pitch error function of the Project 25 IMBE vocoder"

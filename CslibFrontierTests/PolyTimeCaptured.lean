@@ -39,8 +39,8 @@ open Turing.MultiTapeTM
 
 variable {α β : Type} {enc : α ↪ List Bool} {encOut : β ↪ List Bool}
 
--- `bool_and'` and `bool_or'` discharge captured Boolean conjunctions and disjunctions in both
--- `fun_prop` and `polytime`.
+-- `bool_and'`, `bool_or'`, and `bool_xor'` discharge captured Boolean conjunctions, disjunctions,
+-- and exclusive disjunctions in both `fun_prop` and `polytime`.
 example (p q r : α → Bool)
     (hp : ComputableInPolyTime p enc encBool)
     (hq : ComputableInPolyTime q enc encBool)
@@ -58,6 +58,19 @@ example (p q : α → Bool)
   fail_if_success (clear hp; polytime)
   fail_if_success (clear hq; polytime)
   polytime
+
+example (p q : α → Bool)
+    (hp : ComputableInPolyTime p enc encBool)
+    (hq : ComputableInPolyTime q enc encBool) :
+    ComputableInPolyTime (fun a => p a ^^ q a) enc encBool ∧
+    ComputableInPolyTime (fun a => xor (p a) (!(q a))) enc encBool := by
+  refine ⟨?_, ?_⟩
+  · fail_if_success (clear hp; fun_prop (config := { maxTransitionDepth := 0 }))
+    fail_if_success (clear hq; fun_prop (config := { maxTransitionDepth := 0 }))
+    fun_prop (config := { maxTransitionDepth := 0 })
+  · fail_if_success (clear hp; polytime)
+    fail_if_success (clear hq; polytime)
+    polytime
 
 -- `bitsHeadDWithInput` resolves `encBits` and `encBool` without `ListEncoding` synthesis,
 -- including inside Boolean `if` guards with unconstrained `?encC`.

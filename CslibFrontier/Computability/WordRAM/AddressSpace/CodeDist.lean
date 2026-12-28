@@ -48,7 +48,9 @@ This module is original infrastructure and stays independent of `CslibFrontier.D
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loopUntil_exit`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.branch`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const_exists`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_pure`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_potential`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_bounded`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.lift_bind`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_geometric_map`: derived structured combinators and
@@ -283,6 +285,24 @@ theorem seq_const {μ₂ : Data ι r → PMF (Data ι r)} {T₂ : Data ι r → 
     CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + B₂) (μ₁.bind μ₂) :=
   (h₁.seq h₂).mono (add_le_add le_rfl (Cslib.Probability.PMF.tsum_mul_le_of_support μ₁ hB₂))
 
+/-- Sequential composition choosing a continuation distribution with a support-local predicate `Q`
+and uniform expected-time bound `B₂` on `μ₁.support`. -/
+theorem seq_const_exists {B₂ : ℝ≥0∞} {Q : Data ι r → PMF (Data ι r) → Prop}
+    (h₁ : CodeExecDist w c₁ x peakBound T₁ μ₁)
+    (h₂ : ∀ y ∈ μ₁.support, ∃ μ₂, CodeExecDist w c₂ y peakBound B₂ μ₂ ∧ Q y μ₂) :
+    ∃ μ₂ : Data ι r → PMF (Data ι r),
+      CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + B₂) (μ₁.bind μ₂) ∧
+      ∀ y ∈ μ₁.support, Q y (μ₂ y) := by
+  classical
+  let k (y : Data ι r) := if hy : y ∈ μ₁.support then (h₂ y hy).choose else PMF.pure y
+  have hk (y : Data ι r) (hy : y ∈ μ₁.support) :
+      CodeExecDist w c₂ y peakBound B₂ (k y) ∧ Q y (k y) := by
+    dsimp only [k]
+    rw [dite_eq_left hy]
+    exact (h₂ y hy).choose_spec
+  exact ⟨k, h₁.seq_const (T₂ := fun _ => B₂) (B₂ := B₂)
+    (fun y hy => (hk y hy).1) (fun _ _ => le_rfl), fun y hy => (hk y hy).2⟩
+
 /-- Sequential composition when the first stage produces a point mass `PMF.pure y`. -/
 theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
     (h₂ : CodeExecDist w c₂ y peakBound T₂ μ) :
@@ -290,6 +310,27 @@ theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
   (h₁.seq (μ₂ := fun _ => μ) (T₂ := fun _ => T₂) fun _ hz =>
     (PMF.mem_support_pure_iff _ _).mp hz ▸ h₂).congr_dist
     (PMF.pure_bind y _) (by simp only [Cslib.Probability.PMF.tsum_pure_mul, le_rfl])
+
+/-- Sequential composition telescoping an expected-potential bound in `ℝ≥0∞` across `μ₁` without
+subtraction or finiteness premises (including when potentials or step bounds equal `⊤`). -/
+theorem seq_potential {μ₂ : Data ι r → PMF (Data ι r)} {T₂ Φ₁ Φ₂ : Data ι r → ℝ≥0∞}
+    {R₁ B₂ : ℝ≥0∞}
+    (h₁ : CodeExecDist w c₁ x peakBound T₁ μ₁)
+    (h₂ : ∀ y ∈ μ₁.support, CodeExecDist w c₂ y peakBound (T₂ y) (μ₂ y))
+    (hp₁ : T₁ + ∑' y, μ₁ y * Φ₁ y ≤ R₁)
+    (hp₂ : ∀ y ∈ μ₁.support, T₂ y + ∑' z, μ₂ y z * Φ₂ z ≤ Φ₁ y + B₂) :
+    CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + ∑' y, μ₁ y * T₂ y) (μ₁.bind μ₂) ∧
+      (T₁ + ∑' y, μ₁ y * T₂ y) + ∑' z, (μ₁.bind μ₂) z * Φ₂ z ≤ R₁ + B₂ := by
+  refine ⟨h₁.seq h₂, ?_⟩
+  calc (T₁ + ∑' y, μ₁ y * T₂ y) + ∑' z, (μ₁.bind μ₂) z * Φ₂ z
+      = T₁ + ∑' y, μ₁ y * (T₂ y + ∑' z, μ₂ y z * Φ₂ z) := by
+        rw [Cslib.Probability.PMF.tsum_bind_mul, add_assoc]
+        simp only [mul_add, tsum_add]
+    _ ≤ T₁ + ∑' y, μ₁ y * (Φ₁ y + B₂) :=
+        add_le_add le_rfl (Cslib.Probability.PMF.tsum_mul_mono_support μ₁ hp₂)
+    _ = (T₁ + ∑' y, μ₁ y * Φ₁ y) + B₂ := by
+        simp only [mul_add, tsum_add, Cslib.Probability.PMF.tsum_mul_const, add_assoc]
+    _ ≤ R₁ + B₂ := add_le_add hp₁ le_rfl
 
 /-- Sequence a randomized step whose intermediate distribution projects onto `μ_θ` via `ext` with a
 deterministic continuation indexed solely by the extracted value `ext y`. -/

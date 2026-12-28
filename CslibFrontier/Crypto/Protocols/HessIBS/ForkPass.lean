@@ -19,7 +19,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -536,14 +536,12 @@ theorem runWith_evalH2Tape_eq_presample [Fintype G] [Nonempty G] [Fintype H] [No
   | liftBind q cont n _ ih =>
       rcases q with id | pt
       · simp only [OracleComp.run_interpret_bind, OracleComp.run_interpret_query, twoOnline,
-          pmf_norm, Sum.elim_inl, Nat.add_zero]
+          rhl_inline, Sum.elim_inl, Nat.add_zero]
         rw [PMF.bind_congr_on_support _ _ _ fun qh _ => ih qh.1 qh.2]
-        conv_rhs =>
-          arg 2
-          ext h2
-          rw [evalH2Tape_query_inl_bind]
-          simp only [runWith_norm, pmf_norm]
-        pmf_swap
+        rhl_swap left h2 to_front
+        refine congrArg (PMF.bind _) (funext fun h2 => ?_)
+        rw [evalH2Tape_query_inl_bind]
+        simp only [runWith_norm, rhl_inline]
       · simp only [OracleComp.run_interpret_bind, OracleComp.run_interpret_query, twoOnline,
           pmf_norm]
         change _ = (PMF.uniformOfFintype (Fin (n + 1) → H)).bind fun h2 =>

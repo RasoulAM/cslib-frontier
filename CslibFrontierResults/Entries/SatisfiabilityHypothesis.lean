@@ -11,6 +11,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
+import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -542,6 +543,24 @@ register_result "sh-gap-independent-set-clique" where
     for 0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
     and holds on every seed."
 
+register_result "sh-independent-set-search-approximation" where
+  title := "Independent Set search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique (formula graph background)", locator := "p. 97" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.independentSet_approximation_power_lower_bounds]
+  scope := "For any retained fraction ρ > 1 − 1/(3 · 2^77) and power 0 < p < 1, SH rules out a \
+    deterministic graph-only algorithm returning a vertex mask for an independent set of size at \
+    least ρ times optimum in time 2^O((n + 1)^p) times a polynomial in the encoding length. \
+    Randomized SH gives the same bound with failure probability at most one third. Here n counts \
+    declared vertex entries. The clock includes seed preparation and holds on every seed."
+
 register_result "sh-gap-vertex-cover" where
   title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
@@ -581,6 +600,66 @@ register_result "sh-gap-hitting-set" where
     bounded-error seeded multitape solvers cannot run in time 2^O((n + 1)^p) times a polynomial \
     in the full encoding length for 0 < p < 1, where n counts ground-list entries. The clock \
     includes seed preparation and holds on every seed."
+
+register_result "sh-hitting-set-search-approximation" where
+  title := "Hitting Set search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (incidence construction background)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.hittingSet_approximation_power_lower_bounds]
+  scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
+    deterministic algorithm returning a list of declared ground elements meeting every subset \
+    with length at most ρ times optimum, in time 2^O((n + 1)^p) times a polynomial in the encoding \
+    length. Randomized SH gives the same bound with failure probability at most one third. The \
+    input is a feasible set system without a budget, n counts ground-list entries, and the clock \
+    includes seed preparation and holds on every seed."
+
+register_result "sh-gap-set-cover" where
+  title := "Gap Set Cover candidate-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (incidence construction)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapSetCover_power_lower_bounds]
+  scope := "On coverable set systems, the promise separates optimum at most the budget from \
+    optimum at least (1 + 1/(3 · 2^78)) times the budget, with strict threshold separation. \
+    Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the full encoding length for \
+    0 < p < 1, where n counts candidate-set entries. The clock includes seed preparation and \
+    holds on every seed."
+
+register_result "sh-set-cover-search-approximation" where
+  title := "Set Cover search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (incidence construction background)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.setCover_approximation_power_lower_bounds]
+  scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
+    deterministic algorithm returning a covering list of binary candidate indices of length \
+    at most ρ times optimum on coverable systems in time 2^O((n + 1)^p) times a polynomial \
+    in the encoding length. Randomized SH gives the same bound with failure probability at \
+    most one third. Here n counts candidate-set entries. The clock includes seed preparation \
+    and holds on every seed."
 
 register_result "sh-vertex-cover-search-approximation" where
   title := "Vertex Cover search approximation lower bounds under SH and randomized SH"

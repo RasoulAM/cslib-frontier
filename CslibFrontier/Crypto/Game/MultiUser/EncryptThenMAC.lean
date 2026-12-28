@@ -449,16 +449,18 @@ private theorem runWith_etmMUToMACMUHandler (E : SymmetricCipher) (M : MACScheme
       (hmacLen.symm ▸ hu)
     by_cases hlen : ((decodeMultiKeyRequest req.2).2.length == n) = true
     · simp only [hu, decide_true, hlen, Bool.and_self, ↓reduceIte, hzip, undelimit_encProd_encBits,
-        dropDelimited_encProd_encBits, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-        ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-        decodeMultiKeyRequest_encode, hkmGet, pmf_norm, Function.comp_def]
+        dropDelimited_encProd_encBits, decodeMultiKeyRequest_encode, hkmGet, runWith_norm,
+        rhl_inline]
       refine PMF.bind_congr_on_support _ _ _ fun c hc => ?_
       have hcLen : c.length = M.msgLen n := hctLen n _ hkeMem _ (beq_iff_eq.mp hlen) c hc
-      simp only [hcLen, beq_self_eq_true, ↓reduceIte, pmf_norm, Function.comp_def]
+      simp only [hcLen, beq_self_eq_true, ↓reduceIte, rhl_inline]
       refine PMF.bind_congr_on_support _ _ _ fun tag htag => ?_
-      simp [List.take_of_length_le (htagBound _ hkmMem c hcLen tag htag), macLogToEtMLog]
-    · simp [hu, hlen, ProbOracleComp.runWith_pure, pmf_norm]
-  · simp [hu, ProbOracleComp.runWith_pure, pmf_norm]
+      simp only [List.take_of_length_le (htagBound _ hkmMem c hcLen tag htag), macLogToEtMLog,
+        Option.elim_some, List.map_cons]
+    · simp only [hu, decide_true, hlen, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+        runWith_norm, rhl_inline, Option.elim_none]
+  · simp only [hu, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, runWith_norm,
+      rhl_inline]
 
 /-- **Tight multi-user INT-CTXT-to-SUF-CMA reduction**: the multi-user ciphertext-integrity
 success probability of `encryptThenMAC E M hctLen` is at most the multi-user SUF-CMA forgery
@@ -481,14 +483,9 @@ theorem succProbability_ciMUGame_encryptThenMAC_le (E : SymmetricCipher) (M : MA
           (ProbComp.eval (OracleComp.replicate (users n) (M.keyGen n))).map fun macKeys =>
             List.zipWith (fun ke km => (([] : List Bool), encProd encBits encBits (ke, km)))
               encKeys macKeys := by
-    have hkey : (encryptThenMAC E M hctLen).ciForgeSpec.keyGen n = do
-        let ke ← E.keyGen n
-        let km ← M.keyGen n
-        return (([] : List Bool), encProd encBits encBits (ke, km)) := by
-      simp only [rhl_inline, SymmetricCipher.ciForgeSpec, encryptThenMAC, map_eq_bind_pure_comp]
-    rw [hkey]
-    exact eval_replicate_pair (E.keyGen n) (M.keyGen n)
-      (fun ke km => (([] : List Bool), encProd encBits encBits (ke, km))) (users n)
+    simpa only [rhl_inline, SymmetricCipher.ciForgeSpec, encryptThenMAC,
+      map_eq_bind_pure_comp] using eval_replicate_pair (E.keyGen n) (M.keyGen n)
+        (fun ke km => (([] : List Bool), encProd encBits encBits (ke, km))) (users n)
   have hrepMAC := ProbComp.eval_replicate_map
     (source := M.keyGen n) (encoded := M.sufForgeSpec.keyGen n)
     (encode := fun km => (([] : List Bool), km)) (by simp [MACScheme.sufForgeSpec]) (users n)
@@ -503,7 +500,7 @@ theorem succProbability_ciMUGame_encryptThenMAC_le (E : SymmetricCipher) (M : MA
   rw [ProbOracleComp.eval_runState, ProbOracleComp.eval_runState,
     ← runWith_etmMUToMACMUHandler E M hctLen users tagBound encKeys macKeys hencLen hmacLen
       hencMem hmacMem htagBound (adversary n [])]
-  simp only [SymmetricCipher.ciForgeSpec, MACScheme.sufForgeSpec, pmf_norm, Function.comp_def]
+  simp only [SymmetricCipher.ciForgeSpec, MACScheme.sufForgeSpec, rhl_inline]
   refine Game.succProbability_bind_mono_on_support _ fun ⟨⟨target, ct⟩, logs⟩ _ => ?_
   by_cases ht : target < users n
   · have hzip : (List.zipWith (fun ke km => (([] : List Bool), encProd encBits encBits (ke, km)))

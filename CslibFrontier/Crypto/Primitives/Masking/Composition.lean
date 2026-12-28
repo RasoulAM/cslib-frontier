@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.Masking.Basic
 
 import CslibFrontier.Tactic.FinsetCard
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Non-Adaptive Compositional Wiring Steps for Masking Gadgets
@@ -131,8 +132,7 @@ output sharing as the input of `G₂`, and exposes `G₁`'s wires, the intermedi
 theorem UnaryGadget.outputDist_seq {F : Type*} {d : ℕ} {W₁ W₂ : Type*}
     (G₁ : UnaryGadget F d W₁) (G₂ : UnaryGadget F d W₂) (a : Sharing F d) :
     (G₁.seq G₂).outputDist a = (G₁.outputDist a).bind G₂.outputDist := by
-  simp only [UnaryGadget.outputDist, UnaryGadget.seq, PMF.map_bind, PMF.map_comp, PMF.bind_map]
-  rfl
+  simp only [UnaryGadget.outputDist, UnaryGadget.seq, rhl_inline]
 
 /-- Refresh-protected fan-out: passes input `a` directly as the first argument of a binary gadget
 `G` and a refreshed copy `R(a)` as the second argument, exposing all wires of `R`, the refreshed
@@ -150,9 +150,8 @@ intermediate sharing, and all wires of `G`. -/
 theorem BinaryGadget.outputDist_fanoutWithRefresh {F : Type*} {d : ℕ} {W_R W_G : Type*}
     (R : UnaryGadget F d W_R) (G : BinaryGadget F d W_G) (a : Sharing F d) :
     (G.fanoutWithRefresh R).outputDist a = (R.outputDist a).bind (G.outputDist a) := by
-  simp only [UnaryGadget.outputDist, BinaryGadget.fanoutWithRefresh, PMF.map_bind, PMF.map_comp,
-    PMF.bind_map]
-  rfl
+  simp only [UnaryGadget.outputDist, BinaryGadget.outputDist, BinaryGadget.fanoutWithRefresh,
+    rhl_inline]
 
 private noncomputable def seqFirst {W₁ W₂ : Type*} {d : ℕ} (O : Finset (SeqWire W₁ W₂ d)) :
     Finset W₁ :=
@@ -222,26 +221,12 @@ private theorem observe_twoStage_eq {F : Type*} {d : ℕ} {W₁ W₂ : Type*}
       (p₁.map (GadgetTrace.observe (seqFirst O_int) (seqMid O_int ∪ J))).bind fun v₁ =>
         (sim₂ (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v₁.output)).map
           (combineSeqView v₁) := by
-  simp only [PMF.map_bind, PMF.map_comp]
-  have hinner : ∀ tr₁ : GadgetTrace F d W₁,
-      (step₂ tr₁.output).map
-          (GadgetTrace.observe O_int O_out ∘ fun tr₂ => ⟨SeqWire.eval tr₁ tr₂, tr₂.output⟩) =
-        (sim₂ (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right
-            (tr₁.observe (seqFirst O_int) (seqMid O_int ∪ J)).output)).map
-          (combineSeqView (tr₁.observe (seqFirst O_int) (seqMid O_int ∪ J))) := by
-    intro tr₁
-    have hfun : (GadgetTrace.observe O_int O_out ∘ fun tr₂ => ⟨SeqWire.eval tr₁ tr₂, tr₂.output⟩) =
-        combineSeqView (J := J) (tr₁.observe (seqFirst O_int) (seqMid O_int ∪ J)) ∘
-          GadgetTrace.observe (seqSecond O_int) O_out := by
-      funext tr₂
-      exact (combineSeqView_observe O_int O_out J tr₁ tr₂).symm
-    rw [hfun, ← PMF.map_comp]
-    exact congrArg (PMF.map (combineSeqView (tr₁.observe (seqFirst O_int) (seqMid O_int ∪ J))))
-      (hsim₂ tr₁.output)
-  simp_rw [hinner]
-  exact (PMF.bind_map p₁ (GadgetTrace.observe (seqFirst O_int) (seqMid O_int ∪ J))
-    (fun v₁ => (sim₂ (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v₁.output)).map
-      (combineSeqView v₁))).symm
+  simp only [rhl_inline]
+  refine congrArg (PMF.bind p₁) (funext fun tr₁ => ?_)
+  have h := congrArg (PMF.map (combineSeqView (tr₁.observe (seqFirst O_int) (seqMid O_int ∪ J))))
+    (hsim₂ tr₁.output)
+  simp only [rhl_inline, combineSeqView_observe] at h
+  exact h
 
 /-- Intermediate non-adaptive, glitch-free composition step: sequential composition of two `t`-NI
 unary gadgets is `t`-NI. -/
@@ -432,9 +417,7 @@ theorem outputDist_wireBinary {F : Type*} {d : ℕ} {W_a W_b W_G : Type*}
       (G_a.outputDist a).bind fun ya =>
         (G_b.outputDist b).bind fun yb =>
           G.outputDist ya yb := by
-  simp only [UnaryGadget.outputDist, BinaryGadget.outputDist, wireBinary, PMF.map_bind,
-    PMF.map_comp, PMF.bind_map]
-  rfl
+  simp only [UnaryGadget.outputDist, BinaryGadget.outputDist, wireBinary, rhl_inline]
 
 private noncomputable def wbLeft {W_a W_b W_G : Type*} {d : ℕ}
     (O : Finset (WireBinaryWire W_a W_b W_G d)) : Finset W_a :=
@@ -530,37 +513,14 @@ private theorem observe_wireBinary_eq {F : Type*} {d : ℕ} {W_a W_b W_G : Type*
           (sim_g (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v_a.output)
             (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v_b.output)).map
             (combineWireBinaryView v_a v_b) := by
-  let obsA := GadgetTrace.observe (F := F) (wbLeft O_int) (wbMidLeft O_int ∪ J_a)
-  let obsB := GadgetTrace.observe (F := F) (wbRight O_int) (wbMidRight O_int ∪ J_b)
-  let cont : ProbeView F (wbLeft O_int) (wbMidLeft O_int ∪ J_a) →
-      ProbeView F (wbRight O_int) (wbMidRight O_int ∪ J_b) →
-      PMF (ProbeView F O_int O_out) := fun v_a v_b =>
-    (sim_g (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v_a.output)
-      (Finset.restrict₂ (π := fun _ => F) Finset.subset_union_right v_b.output)).map
-      (combineWireBinaryView v_a v_b)
-  simp only [UnaryGadget.observe, BinaryGadget.observe, wireBinary, PMF.map_bind, PMF.map_comp]
-  have hinner : ∀ (tr_a : GadgetTrace F d W_a) (tr_b : GadgetTrace F d W_b),
-      (G.eval tr_a.output tr_b.output).map
-          (GadgetTrace.observe O_int O_out ∘ fun tr_g =>
-            ⟨WireBinaryWire.eval tr_a tr_b tr_g, tr_g.output⟩) =
-        cont (obsA tr_a) (obsB tr_b) := by
-    intro tr_a tr_b
-    have hfun : (GadgetTrace.observe O_int O_out ∘ fun tr_g =>
-          ⟨WireBinaryWire.eval tr_a tr_b tr_g, tr_g.output⟩) =
-        combineWireBinaryView (J_a := J_a) (J_b := J_b) (obsA tr_a) (obsB tr_b) ∘
-          GadgetTrace.observe (wbTop O_int) O_out := by
-      funext tr_g
-      exact (combineWireBinaryView_observe O_int O_out J_a J_b tr_a tr_b tr_g).symm
-    rw [hfun, ← PMF.map_comp]
-    exact congrArg (PMF.map (combineWireBinaryView (obsA tr_a) (obsB tr_b)))
-      (hsim_g tr_a.output tr_b.output)
-  simp_rw [hinner]
-  have hmid : ∀ tr_a : GadgetTrace F d W_a,
-      (G_b.eval b).bind (fun tr_b => cont (obsA tr_a) (obsB tr_b)) =
-        ((G_b.eval b).map obsB).bind (cont (obsA tr_a)) := fun tr_a =>
-    (PMF.bind_map (G_b.eval b) obsB (cont (obsA tr_a))).symm
-  simp_rw [hmid]
-  exact (PMF.bind_map (G_a.eval a) obsA (fun v_a => ((G_b.eval b).map obsB).bind (cont v_a))).symm
+  simp only [UnaryGadget.observe, BinaryGadget.observe, wireBinary, rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun tr_a => congrArg (PMF.bind _) (funext fun tr_b => ?_))
+  have h := congrArg (PMF.map (combineWireBinaryView
+    (tr_a.observe (wbLeft O_int) (wbMidLeft O_int ∪ J_a))
+    (tr_b.observe (wbRight O_int) (wbMidRight O_int ∪ J_b))))
+    (hsim_g tr_a.output tr_b.output)
+  simp only [BinaryGadget.observe, rhl_inline, combineWireBinaryView_observe] at h
+  exact h
 
 /-- Intermediate non-adaptive, glitch-free parallel binary `t`-PINI wiring step (motivated by
 Cassiers and Standaert; not a registered adaptive or glitch-extended endpoint, tracked in `#18294`):

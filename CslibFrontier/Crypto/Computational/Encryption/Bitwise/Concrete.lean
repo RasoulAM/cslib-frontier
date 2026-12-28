@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Game.HybridInterval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -137,9 +137,7 @@ theorem eval_gameOn_singleToWordAdversary
       (if bit then ([b₁] : List Bool) else [b₀]) = [if bit then b₁ else b₀] := by
     cases bit <;> rfl
   rw [hbit]
-  simp only [bitwiseEncrypt, List.mapM_cons, List.mapM_nil, ProbComp.eval_map,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.map_bind,
-    PMF.pure_map, frames_encList]
+  simp only [bitwiseEncrypt, List.mapM_cons, List.mapM_nil, rhl_inline, frames_encList]
   rfl
 
 /-- Asymptotic single-bit converse for `bitwiseEncrypt`: whenever `valid` admits all `1`-bit pairs
@@ -355,9 +353,9 @@ private theorem eval_game_bitwiseToSingleInterval
         split?.elim (PMF.pure false) fun split =>
           ProbComp.eval (game keyGen encrypt
             (bitwiseToSingleAt valid encrypt maxLen adversary split) bit n) := by
-  dsimp only [game, gameOn, bitwiseToSingleInterval]
-  simp only [↓reduceIte, ProbComp.eval_bind, PMF.bind_bind]
-  pmf_swap with split?
+  simp only [game, gameOn, bitwiseToSingleInterval, ↓reduceIte, rhl_inline]
+  rhl_swap left split? to_front
+  refine congrArg (PMF.bind _) (funext fun split? => ?_)
   cases split? with
   | none =>
     simp only [Option.elim_none, Option.getD_none,
@@ -541,16 +539,10 @@ theorem advantage_game_bitwiseEncrypt_lengthDiff_eq_one
     (keyGen : ℕ → ProbComp (List Bool × List Bool))
     (encrypt : ℕ → List Bool → Bool → ProbComp (List Bool)) (n : ℕ) :
     advantage (game keyGen (bitwiseEncrypt encrypt) lengthDiffWordAdversary) n = 1 := by
-  have h0 : ProbComp.eval (game keyGen (bitwiseEncrypt encrypt)
-      lengthDiffWordAdversary false n) = PMF.pure true := by
-    simp [game, gameOn, lengthDiffWordAdversary, bitwiseEncrypt,
-      ProbComp.eval_map, frames_encList, PMF.map, Function.comp_def, PMF.bind_const]
-  have h1 : ProbComp.eval (game keyGen (bitwiseEncrypt encrypt)
-      lengthDiffWordAdversary true n) = PMF.pure false := by
-    simp [game, gameOn, lengthDiffWordAdversary, bitwiseEncrypt,
-      ProbComp.eval_map, frames_encList, PMF.map, Function.comp_def, PMF.bind_const]
-  unfold advantage
-  rw [h0, h1, Game.advantage_pure_of_ne (by decide)]
+  simp only [advantage, game, gameOn, lengthDiffWordAdversary, bitwiseEncrypt, List.mapM_cons,
+    List.mapM_nil, Bool.false_eq_true, ↓reduceIte, frames_encList, List.length_map,
+    List.length_nil, List.length_cons, PMF.map, rhl_inline, PMF.bind_const]
+  exact Game.advantage_pure_of_ne (by decide)
 
 /-- Unrestricted `INDCPAOf encBits` fails for `bitwiseEncrypt encrypt` on every `(keyGen, encrypt)`
 via the unequal-length pair `([], [false])`. -/

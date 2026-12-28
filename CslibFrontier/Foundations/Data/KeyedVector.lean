@@ -21,11 +21,14 @@ only once, and `Cslib.prependKeyVec` extends a table by prepending a fresh key.
 
 * `Cslib.lookupKeyVec`: look up a key in a `keys`-indexed `Vector` with fallback `d0`.
 * `Cslib.prependKeyVec`: prepend an entry to a `keys`-indexed `Vector`.
+* `Cslib.consBucket`: prepend an element to a key's list bucket in a `keys`-indexed `Vector`.
 
 ## Main results
 
 * `Cslib.lookupKeyVec_of_lt`: in-bounds lookup reads `vals[keys.idxOf z]`.
 * `Cslib.lookupKeyVec_set`: updating `vals` at `keys.idxOf v` corresponds to `Function.update`.
+* `Cslib.lookupKeyVec_consBucket`: consing onto a bucket at `k ∈ keys` corresponds to
+  `Function.update` with `v :: _`.
 * `Cslib.lookupKeyVec_replicate`: a constant `Vector.replicate` table evaluates to the constant.
 * `Cslib.lookupKeyVec_prepend`: prepending `(x, d0 x)` for `x` outside `keys` preserves lookup.
 * `Cslib.lookupKeyVec_ofFn_update`: pointwise `Vector.ofFn` updates commute with lookup.
@@ -50,6 +53,14 @@ def prependKeyVec {V α : Type*} (keys : List V) (vals : Vector α keys.length)
     if _ : i.val = 0 then vx
     else vals[i.val - 1]'(by have hi := i.isLt; simp only [List.length_cons] at hi; omega)
 
+/-- Cons `v` onto the bucket of `k` in a materialized `keys`-indexed `Vector` of lists, leaving the
+vector unchanged when `k` does not occur in `keys`. Binds `keys.idxOf k` once so hits scan `keys`
+only once. -/
+@[inline] def consBucket {V α : Type*} [DecidableEq V] (keys : List V)
+    (vec : Vector (List α) keys.length) (k : V) (v : α) : Vector (List α) keys.length :=
+  let idx := keys.idxOf k
+  if h : idx < keys.length then vec.set idx (v :: vec[idx]) else vec
+
 /-- On a key `z` whose first index lies within `keys`, `lookupKeyVec` reads `vals[keys.idxOf z]`. -/
 theorem lookupKeyVec_of_lt {V α : Type*} [DecidableEq V] (keys : List V)
     (vals : Vector α keys.length) (d0 : V → α) {z : V} (hz : keys.idxOf z < keys.length) :
@@ -71,6 +82,16 @@ theorem lookupKeyVec_set {V α : Type*} [DecidableEq V] (keys : List V)
     · exact Vector.getElem_set_ne hv hx fun heq =>
         hxv ((List.idxOf_inj (List.idxOf_lt_length_iff.1 hx)).1 heq.symm)
     · rfl
+
+/-- Consing `v` onto the bucket of an active key `k ∈ keys` updates the represented bucket function
+at `k` by prepending `v`. -/
+theorem lookupKeyVec_consBucket {V α : Type*} [DecidableEq V] (keys : List V)
+    (vec : Vector (List α) keys.length) (d0 : V → List α) {k : V} (hk : k ∈ keys) (v : α) :
+    lookupKeyVec keys (consBucket keys vec k v) d0 =
+      Function.update (lookupKeyVec keys vec d0) k (v :: lookupKeyVec keys vec d0 k) := by
+  have hlt : keys.idxOf k < keys.length := List.idxOf_lt_length_iff.2 hk
+  simp only [consBucket, hlt, ↓reduceDIte, lookupKeyVec_set keys vec d0 hlt,
+    lookupKeyVec_of_lt keys vec d0 hlt]
 
 /-- A `Vector.replicate` table with matching constant fallback evaluates everywhere to `c`. -/
 theorem lookupKeyVec_replicate {V α : Type*} [DecidableEq V] (keys : List V) (c : α) :

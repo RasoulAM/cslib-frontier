@@ -7,7 +7,7 @@
 
   M.tiles(document.getElementById("tiles"), [
     ["Priority landmarks", stats.landmarks, "Ordered queue in ROADMAP.md"],
-    ["Optional mega-projects", stats.optional, "Babai GI · CSP · QIP · MIP*"],
+    ["Optional mega-projects", stats.optional, "Babai GI · CSP · MIP*"],
     ["Active programs", stats.programs, "Cross-cutting tracks"],
     ["Area roadmap files", stats.areas, "Under roadmap/*.md"],
     ["Open directions", stats.directions, "Scoped target theorems"],

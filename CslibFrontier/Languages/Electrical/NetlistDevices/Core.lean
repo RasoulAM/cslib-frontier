@@ -40,6 +40,9 @@ the netlist printer or certificate checker.
 
 Model and device lines may appear anywhere before `.end` outside `.subckt` definitions; the
 remaining lines are read by `Cslib.Electrical.Text.parse` or `Cslib.Electrical.Text.parseHier`.
+In `Cslib.Electrical.Text.parseHierDevices`, when the top level has a subcircuit call (`X`),
+top-level device names and terminal nodes may not contain `.` (matching
+`Cslib.Electrical.Text.checkDeck`).
 Linear node numbers come first, followed by device-only node names in order of first appearance
 (`Cslib.Electrical.Text.ParsedDeviceNetlist.nodeNames`). Temperature (`.temp`, `.options`) is not
 modelled (nominal `27 °C`, `GMIN = 10⁻¹²`).
@@ -336,16 +339,34 @@ kind. (The linear netlist's own names are checked by `resolve`.) -/
     else l
   | [] => l
 
-/-- **The hierarchical reader with devices**, with the files `files` for `.include`. -/
+/-- **The hierarchical reader with devices**, with the files `files` for `.include`. When the top
+level contains a subcircuit call, top-level device names and terminal nodes may not contain `.`,
+matching `Cslib.Electrical.Text.checkDeck`. -/
 @[expose] def parseHierDevices (files : List (List Char × String)) (s : String) :
     Except String ParsedDeviceNetlist :=
   match expandIncludes (files.map (·.1)) files.length files (lines s.toList).tail with
   | .error e => .error e
   | .ok ls =>
     let p := splitDev false ls
-    readDevices (match flattenLines p.2 with
-      | .ok cs => resolve cs
-      | .error e => .error e) (p.1.map mapDevGnd)
+    match hcards (p.2.map mapGnd) with
+    | .error e => .error e
+    | .ok hs =>
+      match group none hs with
+      | .error e => .error e
+      | .ok d =>
+        match checkDeck d with
+        | .error e => .error e
+        | .ok _ =>
+          match expand (d.defs.map (lower ·.name)) (d.defs.length + 1) d.defs Env.top d.top with
+          | .error e => .error e
+          | .ok cs =>
+            match readDevices (resolve cs) (p.1.map mapDevGnd) with
+            | .error e => .error e
+            | .ok P =>
+              if d.top.any HItem.isInst &&
+                  !(P.devices.all fun c => isDotFree c.name && c.nodes.all isDotFree) then
+                .error "`.` in a name of a netlist with subcircuit calls"
+              else .ok P
 
 /-! ### The circuit -/
 
@@ -383,5 +404,81 @@ branches of the devices with ngspice's laws. -/
   nonlinear := P.devicesOf.flatMap Device.branches
 
 end ParsedDeviceNetlist
+
+/-! ### Kernel witnesses for hierarchical device dot-hygiene -/
+
+private example :
+    (match parseHierDevices []
+      "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nD.X1.D1 1 0 dm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model nm nmos\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nM.X1.M1 1 2 0 0 nm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nD1 X1.p 0 dm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nD1 0 X1.p dm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model nm nmos\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nM1 X1.p 1 0 0 nm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model nm nmos\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nM1 1 X1.p 0 0 nm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model nm nmos\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nM1 1 2 X1.p 0 nm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices []
+      "t\n.model nm nmos\n.subckt s a\nR1 a p 100\n.ends\nX1 1 s\nM1 1 2 0 X1.p nm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (match parseHierDevices [("inc.lib".toList, "X1 1 s\n")]
+      "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\n.include inc.lib\nD1 X1.p 0 dm\n.end\n" with
+    | .error e => e == "`.` in a name of a netlist with subcircuit calls"
+    | .ok _ => false) = true := by
+  decide +kernel
+
+private example :
+    (parseHierDevices []
+      "t\n.model d.m d\n.model n.m nmos\n.subckt s a b\nR1 a p 100\nR2 p b 100\n.ends\n\
+      X1 1 2 s\nD1 2 gnd d.m\nM1 2 1 0 gnd n.m\n.end\n").toBool = true := by
+  decide +kernel
+
+private example :
+    (parseHierDevices []
+      "t\n.model dm d\n.subckt s a\nR1 a p 100\n.ends\nD.1 a.b 0 dm\n.end\n").toBool = true := by
+  decide +kernel
 
 end Cslib.Electrical.Text

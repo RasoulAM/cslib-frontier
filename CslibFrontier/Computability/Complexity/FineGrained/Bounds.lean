@@ -40,6 +40,8 @@ without mentioning a machine or error model.
 * `Cslib.Complexity.le_two_mul_mul_of_le_mul_add`: absorb an additive constant into an envelope.
 * `Cslib.Complexity.reduction_add_time_le`: combine reduction and target runtimes while
   retaining the target's exponential envelope and the polynomial input-length factor.
+* `Cslib.Complexity.add_one_le_mul_rpow_one_of_le_mul_add`: express a linear parameter
+  bound in the form required by the power transfer.
 * `Cslib.Complexity.power_reduction_envelope_le`,
   `Cslib.Complexity.two_rpow_mul_rpow_le_of_le_mul_rpow`: combine power bounds and
   account for polynomial parameter blowup.
@@ -48,6 +50,12 @@ without mentioning a machine or error model.
 public section
 
 namespace Cslib.Complexity
+
+/-- An additive linear bound on natural parameters fits the real-power envelope at power one. -/
+theorem add_one_le_mul_rpow_one_of_le_mul_add {m n K : ℕ} (h : m ≤ K * n + K) :
+    (m + 1 : ℝ) ≤ (K + 1 : ℝ) * (n + 1 : ℝ) ^ (1 : ℝ) := by
+  rw [Real.rpow_one]
+  exact_mod_cast (show m + 1 ≤ (K + 1) * (n + 1) by nlinarith [h])
 
 /-- An additive linear bound on a natural parameter splits its exponential at rate `δ ≥ 0` into a
 constant factor and an exponential at rate `c * δ`. -/

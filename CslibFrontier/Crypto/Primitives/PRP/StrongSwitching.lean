@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Oracle.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Bidirectional switching against the forgetful sampler
@@ -72,8 +73,7 @@ theorem eval_strongIdealExperiment (A : StrongAdversary D) :
       (PMF.uniformOfFintype (Equiv.Perm D)).bind fun π =>
         OracleComp.interpret
           (OracleComp.sumHandler ProbComp.unifOracle fun q => PMF.pure (evalPerm π q)) A := by
-  simp only [strongIdealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbOracleComp.eval_run, ProbComp.eval_pure]
+  simp only [strongIdealExperiment, ProbComp.eval_uniform, ProbOracleComp.eval_run, rhl_inline]
 
 variable [Nonempty D]
 
@@ -91,8 +91,8 @@ theorem advantage_strongIdealExperiment_forgetful_le {A : StrongAdversary D} {Q 
     ← ProbOracleComp.coinLaw_bind_runWith_fixCoins, PMF.map_bind]
   refine Game.advantage_bind_le _ _ _ fun ω => ?_
   rw [Game.coe_advantage, div_eq_mul_inv]
-  simpa only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal,
-    Probability.PMF.monad_bind_eq_bind, PMF.bind_pure, OracleComp.runWith_eq_run_interpret] using
+  simpa only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal, rhl_inline,
+    OracleComp.runWith_eq_run_interpret] using
       abs_sub_uniformPerm_forgetful_le (ProbOracleComp.isQueryBounded_fixCoins hQ ω) PMF.pure true
 
 /-- When `|D| = 1` (`[Subsingleton D]`), `strongIdealExperiment` and `forgetfulAnswer` induce
@@ -108,20 +108,16 @@ theorem eval_strongIdealExperiment_eq_forgetful_of_subsingleton [Subsingleton D]
     intro q c _
     have hconst : (fun p : D × Cache D => (p.1, ())) = Function.const (D × Cache D) (d₀, ()) :=
       funext fun p => Prod.ext (Subsingleton.elim _ _) rfl
-    rw [hconst, PMF.map_const]
-    simp [StateT.lift]
+    simp only [hconst, PMF.map_const, StateT.lift, rhl_inline]
   have hfst := ProbOracleComp.runWith_map_fst_of_invariant forgetfulAnswer
     (fun (_ : PermQuery D) => (StateT.lift (PMF.pure d₀) : StateT Unit PMF D))
     (fun _ => ()) (fun _ => True) (fun _ _ _ _ _ _ => trivial) hstep A [] trivial
-  rw [ProbOracleComp.runWith_lift, OracleComp.evalWith_eq_interpret,
-    ProbOracleComp.interpret_pure_eq_eval_run, PMF.map_comp] at hfst
   have hperm : ∀ π : Equiv.Perm D, (fun q : PermQuery D => evalPerm π q) = fun _ => d₀ :=
     fun _ => funext fun _ => Subsingleton.elim _ _
-  have hideal : ProbComp.eval (strongIdealExperiment A) =
-      ProbComp.eval (A.run fun _ => pure d₀) := by
-    simp only [strongIdealExperiment, ProbComp.eval_bind, hperm, PMF.bind_const]
-  rw [hideal, hfst,
-    show (Prod.fst ∘ fun a : Bool => (a, ())) = id from rfl, PMF.map_id]
+  rw [hfst]
+  simp only [strongIdealExperiment, hperm, ProbOracleComp.runWith_lift,
+    OracleComp.evalWith_eq_interpret, ProbOracleComp.interpret_pure_eq_eval_run,
+    rhl_inline, PMF.map, PMF.bind_const]
 
 end Cslib.Crypto.PRP
 
@@ -160,8 +156,9 @@ theorem advantage_strongAdaptiveInverseHitTest {D : Type} [Fintype D] [Decidable
       Game.succProbability
         (ProbComp.eval (strongIdealExperiment (strongAdaptiveInverseHitTest x₀ step))) = 0 :=
     Game.succProbability_eq_zero_of_support <| by
-      simp [strongIdealExperiment, strongAdaptiveInverseHitTest, evalPerm, Equiv.symm_apply_eq,
-        hstep]
+      simp only [strongIdealExperiment, strongAdaptiveInverseHitTest, rhl_inline, evalPerm,
+        Equiv.symm_apply_eq, hstep, decide_false, PMF.bind_const, PMF.support_pure,
+        Set.mem_singleton_iff, imp_self, implies_true]
   have hforg :
       (ProbOracleComp.runWith forgetfulAnswer
         (strongAdaptiveInverseHitTest x₀ step) []).map Prod.fst =
@@ -173,16 +170,9 @@ theorem advantage_strongAdaptiveInverseHitTest {D : Type} [Fintype D] [Decidable
         (PMF.uniformOfFintype D).map (fun x => (x, (x, step y) :: [(x₀, y)])) :=
       fun y => forgetfulAnswer_inverse_of_none (by simp [invLookup, hstep y])
     simp only [strongAdaptiveInverseHitTest, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hf, PMF.bind_map,
-      PMF.map_bind, Function.comp_def]
-    have hinner : (fun y : D =>
-        (forgetfulAnswer (PermQuery.inverse (step y)) [(x₀, y)]).bind
-          fun p => PMF.map Prod.fst (PMF.pure (decide (p.1 = x₀), p.2))) =
-        fun _ => (PMF.uniformOfFintype D).map (fun x => decide (x = x₀)) := by
-      funext y
-      rw [hi y]
-      simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
-    rw [hinner, PMF.bind_const]
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hf, hi, rhl_inline, PMF.map]
+    exact PMF.bind_const (PMF.uniformOfFintype D)
+      ((PMF.uniformOfFintype D).bind fun x => PMF.pure (decide (x = x₀)))
   rw [← NNReal.coe_inj, Game.coe_advantage, hideal, hforg, NNReal.coe_zero, zero_sub, abs_neg,
     abs_of_nonneg (NNReal.coe_nonneg _), NNReal.coe_inv,
     NNReal.coe_natCast, Game.coe_succProbability, Probability.PMF.map_decide_eq_apply_true,

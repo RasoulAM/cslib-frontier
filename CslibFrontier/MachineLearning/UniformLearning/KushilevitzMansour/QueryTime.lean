@@ -435,7 +435,7 @@ private theorem search_failure_le (f : BitString n → ℚ) (hf : ∀ x, |(f x :
     (uniform_not_accurate_prefix_le hf hd' hm)
   intro ω h hω
   apply h
-  refine isHeavyList_boundedBuckets (lt_of_lt_of_le (by positivity) hm) f hf hτ
+  refine isHeavyList_boundedBuckets f hf hτ
     ?_ ?_ ω (l := (List.finRange n).reverse) ?_ hω.1
   · rw [mul_comm]
     exact le_trans (by norm_num : (5 : ℝ) ≤ 8)

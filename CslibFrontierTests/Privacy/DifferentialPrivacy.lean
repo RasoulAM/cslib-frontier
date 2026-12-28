@@ -20,6 +20,7 @@ import CslibFrontier.Privacy.DifferentialPrivacy.PackingCharacterization
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivatePAC
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivateSQ
 import CslibFrontier.Privacy.DifferentialPrivacy.RandomizedResponse
+import CslibFrontier.Privacy.DifferentialPrivacy.SmallDB
 import CslibFrontier.Privacy.DifferentialPrivacy.SmallUniverse
 import CslibFrontier.Privacy.DifferentialPrivacy.StabilityHistogram
 import CslibFrontierTests.StatisticalQuery
@@ -1776,3 +1777,77 @@ example :
   linarith
 
 end CslibFrontierTests.Privacy.PrivateSQ
+
+/-!
+# The SmallDB algorithm (Vadhan 2016, §4.1 Theorem 4.1)
+
+* Concrete non-vacuous cube-root regime (`|X| = 2`, `|Q| = 4`, `n = 1000`, `ε = 1`, `β = 1 / 10`):
+  `smallDB` is `(1, 0)`-private under `HammingAdjacent` and answers all `4` counting queries via a
+  synthetic dataset with uniform error `< 1 / 2` except with probability at most `1 / 10`.
+-/
+
+namespace CslibFrontierTests.Privacy.SmallDB
+
+open Cslib Cslib.Privacy
+open scoped ENNReal
+
+example {ι : Type} [Fintype ι] [Nonempty ι] (hn : 1000 ≤ Fintype.card ι)
+    (q : Fin 4 → Bool → ℝ) (hq0 : ∀ j b, 0 ≤ q j b) (hq1 : ∀ j b, q j b ≤ 1) :
+    ∃ m : ℕ,
+      DifferentiallyPrivate HammingAdjacent (smallDB (ι := ι) q m 1) 1 0 ∧
+      ∀ x : ι → Bool,
+        (smallDB q m 1 x).toOuterMeasure
+          {y | ∃ j : Fin 4, (1 / 2 : ℝ) < |queryAvg (q j) y - queryAvg (q j) x|} ≤
+          ENNReal.ofReal (1 / 10) := by
+  have hX : 2 ≤ Fintype.card Bool := by simp
+  have hnR : (1000 : ℝ) ≤ Fintype.card ι := by exact_mod_cast hn
+  obtain ⟨m, _, hdp, hacc⟩ := smallDB_cube_root_accuracy
+    (ι := ι) (X := Bool) (Q := Fin 4)
+    hX q hq0 hq1 (ε := 1) one_pos (β := 1 / 10) (by norm_num)
+  refine ⟨m, hdp, fun x => ?_⟩
+  refine ((smallDB q m 1 x).toOuterMeasure.mono fun y hy => ?_).trans (hacc x)
+  obtain ⟨j, hj⟩ := hy
+  refine ⟨j, lt_of_le_of_lt ?_ hj⟩
+  have hlog2 : Real.log 2 < 1 := by
+    rw [Real.log_lt_iff_lt_exp (by norm_num)]
+    linarith [Real.exp_one_gt_d9]
+  have hlog8 : Real.log 8 < 3 := by
+    rw [show (8 : ℝ) = (2 : ℝ) ^ (3 : ℕ) by norm_num, Real.log_pow]
+    push_cast; linarith
+  have hlog10 : Real.log 10 < 3 := by
+    rw [Real.log_lt_iff_lt_exp (by norm_num)]
+    have h2 : (2.7 : ℝ) < Real.exp 1 := by linarith [Real.exp_one_gt_d9]
+    have hpow : Real.exp 3 = Real.exp 1 ^ 3 := by
+      rw [show (3 : ℝ) = ((3 : ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
+    rw [hpow]
+    nlinarith [sq_nonneg (Real.exp 1)]
+  have hα_lt : ((Real.log (2 * Fintype.card (Fin 4)) * Real.log (Fintype.card Bool)) /
+      (1 * Fintype.card ι)) ^ (1 / 3 : ℝ) < 1 / 5 := by
+    have hbase_le : (Real.log (2 * Fintype.card (Fin 4)) * Real.log (Fintype.card Bool)) /
+        (1 * Fintype.card ι) < (1 / 5 : ℝ) ^ 3 := by
+      simp only [Fintype.card_fin, Fintype.card_bool, Nat.cast_ofNat, one_mul]
+      rw [show (2 : ℝ) * 4 = 8 by norm_num, div_lt_iff₀ (by linarith)]
+      have hprod : Real.log 8 * Real.log 2 < 3 * 1 :=
+        mul_lt_mul' hlog8.le hlog2 (Real.log_nonneg (by norm_num)) (by norm_num)
+      nlinarith
+    calc ((Real.log (2 * Fintype.card (Fin 4)) * Real.log (Fintype.card Bool)) /
+          (1 * Fintype.card ι)) ^ (1 / 3 : ℝ)
+        < ((1 / 5 : ℝ) ^ 3) ^ (1 / 3 : ℝ) :=
+          Real.rpow_lt_rpow (by
+            simp only [Fintype.card_fin, Fintype.card_bool, Nat.cast_ofNat, one_mul]
+            exact div_nonneg (mul_nonneg (Real.log_nonneg (by norm_num))
+              (Real.log_nonneg (by norm_num))) (by linarith)) hbase_le (by norm_num)
+      _ = 1 / 5 := by
+          rw [show ((1 / 5 : ℝ) ^ 3) = (1 / 5 : ℝ) ^ (3 : ℝ) by exact_mod_cast rfl,
+            ← Real.rpow_mul (by norm_num), show (3 : ℝ) * (1 / 3) = 1 by norm_num, Real.rpow_one]
+  simp only [Fintype.card_bool, Fintype.card_fin, Nat.cast_ofNat, one_mul,
+    one_div_one_div] at hα_lt ⊢
+  have htail : 2 * (Real.log 2 + Real.log 10) / (Fintype.card ι : ℝ) ≤ 2 * (1 + 3) / 1000 := by
+    calc 2 * (Real.log 2 + Real.log 10) / (Fintype.card ι : ℝ)
+        ≤ 2 * (1 + 3) / (Fintype.card ι : ℝ) := by
+          gcongr
+      _ ≤ 2 * (1 + 3) / 1000 :=
+          div_le_div_of_nonneg_left (by norm_num) (by norm_num) hnR
+  linarith
+
+end CslibFrontierTests.Privacy.SmallDB

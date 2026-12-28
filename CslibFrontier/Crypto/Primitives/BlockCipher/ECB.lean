@@ -201,14 +201,8 @@ private theorem map_uniform_perm_map_eq [Fintype D] {m₀ m₁ : List D} (h₀ :
     refine List.ext_getElem (by simp [hlen]) fun i hi₁ hi₂ => ?_
     have := congrArg (· ⟨i, by simpa using hi₂⟩) hτ
     simpa [x, y, smul_apply] using this.symm
-  calc (PMF.uniformOfFintype (Equiv.Perm D)).map (fun π : Equiv.Perm D => m₀.map ⇑π)
-      = ((PMF.uniformOfFintype (Equiv.Perm D)).map (Equiv.mulRight τ)).map
-          (fun π : Equiv.Perm D => m₀.map ⇑π) := by rw [PMF.uniformOfFintype_map_equiv]
-    _ = (PMF.uniformOfFintype (Equiv.Perm D)).map (fun π : Equiv.Perm D => m₁.map ⇑π) := by
-      rw [PMF.map_comp, hm]
-      congr 1
-      funext π
-      simp [Function.comp_def]
+  conv_lhs => rw [← PMF.uniformOfFintype_map_equiv (Equiv.mulRight τ)]
+  simp only [rhl_inline, hm, List.map_map, Equiv.coe_mulRight, Equiv.Perm.coe_mul]
 
 /-- **Theorem 4.1, equation (4.3)** ([BonehShoup2023], pp. 104–105): for the ECB cipher of a
 block cipher `E` over finite types, with challenge pairs restricted to sequences of at most `ℓ`
@@ -230,7 +224,8 @@ theorem advantage_eq_two_mul_prpAdvantage [Fintype Key] [Nonempty Key] [Fintype 
         (ProbComp.uniform (Equiv.Perm D)) (distinctAdmissible ℓ) A false) :=
     Cipher.eval_oneTimeExperiment_eq_of_ciphertextDist_eq _ _ _ (fun m₀ m₁ h => by
       simp only [distinctAdmissible, decide_eq_true_eq] at h
-      simpa [Cipher.ciphertextDist, Cipher.ecb, PMF.map, Function.comp_def] using
+      simpa only [Cipher.ciphertextDist, Cipher.ecb, ProbComp.eval_uniform, PMF.map,
+        rhl_inline] using
         map_uniform_perm_map_eq h.2.2.1 h.2.2.2 h.1) A b false
   have hideal : ProbComp.eval (PRP.idealExperiment (reduction ℓ A)) =
       PMF.uniformOfFintype Bool := by

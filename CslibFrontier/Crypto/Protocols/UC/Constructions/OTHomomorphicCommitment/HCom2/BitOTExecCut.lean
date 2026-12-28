@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.BitOTWordRealize
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2WordExecCut
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 
@@ -23,7 +24,11 @@ the uncapped `Cslib.Crypto.Protocols.UC.hCom2Target` with
 `Cslib.Crypto.Protocols.UC.hCom2BitOTExecCutSource` to a unary-encoded polynomially bounded
 `Cslib.Crypto.Protocols.UC.WordInterface.requestCost` bound (#10521, #1212). Reuses
 `Cslib.Crypto.Protocols.UC.adversaryRequestCostBounded_hCom2BitOTSimWord` from
-`HCom2.BitOTWordRealize` without duplicating simulator cost bounds.
+`HCom2.BitOTWordRealize` and the shared target `Cslib.Crypto.Protocols.UC.hCom2BitOTExecCutTarget`,
+ideal-side caps (`Cslib.Crypto.Protocols.UC.execCap_fHCom2Word_of_cost`,
+`Cslib.Crypto.Protocols.UC.execCap_fHCom2Word_compSim_of_cost`), and ideal-side output law
+(`Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_fHCom2Word_compSim_of_cost`) from `HCom2WordExecCut`
+without duplicating simulator cost or ideal-side reply bounds.
 
 ## Main definitions
 
@@ -31,8 +36,8 @@ the uncapped `Cslib.Crypto.Protocols.UC.hCom2Target` with
   for `Cslib.Crypto.Protocols.UC.fHCom2Word` over `Cslib.Crypto.Protocols.UC.HCom2BitOTCompNetQ`,
   keeping the steady adversary class of `Cslib.Crypto.Protocols.UC.hCom2BitOTSource` and adding
   the unary `Cslib.Crypto.Protocols.UC.WordInterface.requestCost` polynomial bound on environments.
-- `Cslib.Crypto.Protocols.UC.hCom2BitOTExecCutTarget`:
-  `Cslib.Crypto.Protocols.UC.Computational.Profile.execCut` target for
+- `Cslib.Crypto.Protocols.UC.hCom2BitOTExecCutTarget` (publicly re-exported from
+  HCom2WordExecCut): `Cslib.Crypto.Protocols.UC.Computational.Profile.execCut` target for
   `Cslib.Crypto.Protocols.UC.fHCom2Word`.
 
 ## Main results
@@ -132,51 +137,6 @@ remaining agnostic to both `hCom2BitOTWordProtocol` and `hCom2BitOTSimWord`. -/
             IsCostBounded (WordInterface.exec hcomPartyPort control).requestCost
               (Z κ z) (B (κ, z)) }
 
-/-- Exec-cut target profile for `fHCom2Word` under `Computational.Profile.execCut`. -/
-@[expose] public noncomputable def hCom2BitOTExecCutTarget (cap : ℕ → ℕ) {Q R : Type}
-    (control : WordPort Q R) :
-    Computational.Profile 2 HComInput HComOutput HCom2Backdoor (Option HComOutput) Q R :=
-  Computational.Profile.execCut hcomPartyPort hcom2BackPort control (fHCom2Word cap).toProtocol
-
-private theorem execCap_fHCom2Word_of_cost {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encUnary)
-    {Q R : Type} {control : WordPort Q R}
-    {S : ExecAdversary 2 HComInput HComOutput HCom2Backdoor (Option HComOutput) Q R}
-    (hS : S.IsPPT hCom2IdealNetPort control)
-    (hScost : AdversaryRequestCostBounded hCom2IdealNetPort control S)
-    (C : Finset (Fin 2)) (Z : Environment 2 HComInput HComOutput Q R)
-    (hcost : ∃ B, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
-      ∀ (κ : ℕ) (z : List Bool),
-        IsCostBounded (WordInterface.exec hcomPartyPort control).requestCost (Z κ z) (B (κ, z))) :
-    Computational.ExecCap hcomPartyPort hcom2BackPort control (fHCom2Word cap).toProtocol S C Z :=
-  ⟨Machine.IsPPTFamily.replyCapOn_of_cost hS.liftAdversary C Z hcost,
-    Machine.IsPPTFamily.replyCapOn_of_cost
-      ((IdealFunctionality.IsPPT.toProtocol
-        (fHCom2Word_isPPT (ComputableInPolyTime.unary_to_binary.comp hcap))).corruptRouter
-        (WordPort.computable_partyIndex hcomIn))
-      C (absorbAdversary C S Z)
-      (hasPolyRequestCost_absorbAdversary hcomPartyPort hCom2IdealNetPort control hScost C Z hcost)⟩
-
-private theorem execCap_fHCom2Word_compSim_of_cost {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encUnary)
-    {Q R : Type} {control : WordPort Q R}
-    {A : ExecAdversary 2 HComInput HComOutput HCom2BitOTCompNetQ HCom2BitOTCompNetR Q R}
-    (hA : SteadyAdversaryAdmissible hCom2BitOTRoutedNetPort control A)
-    (C : Finset (Fin 2)) (Z : Environment 2 HComInput HComOutput Q R)
-    (hcost : ∃ B, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
-      ∀ (κ : ℕ) (z : List Bool),
-        IsCostBounded (WordInterface.exec hcomPartyPort control).requestCost (Z κ z) (B (κ, z))) :
-    Computational.ExecCap hcomPartyPort hcom2BackPort control (fHCom2Word cap).toProtocol
-      (compSim (hCom2BitOTSimWord cap) A) C Z := by
-  have hS := execCap_fHCom2Word_of_cost hcap (hCom2BitOTSimWord_isPPT hcap)
-    (adversaryRequestCostBounded_hCom2BitOTSimWord cap) C (absorbAdversary C A Z)
-    (hasPolyRequestCost_absorbAdversary hcomPartyPort hCom2BitOTRoutedNetPort control
-      hA.requestCostBounded C Z hcost)
-  refine ⟨Machine.IsPPTFamily.replyCapOn_of_cost
-      (isPPT_compSim_hCom2BitOTSimWord hcap hA).liftAdversary C Z hcost, ?_⟩
-  rw [Computational.ProtocolCap, absorbAdversary_compSim]
-  exact hS.right
-
 /-- For an `AdversaryRequestCostBounded` strict-PPT adversary `A` and an environment of polynomially
 bounded `WordInterface.requestCost`, `hCom2BitOTWordProtocol cap` satisfies full
 `Computational.ExecCap`. Does not require `SteadyAdversaryAdmissible`. -/
@@ -219,7 +179,7 @@ public theorem hCom2BitOTWord_execCut_dummy_witness {cap : ℕ → ℕ}
       (hCom2BitOTSimWord cap) :=
   { eligible := ⟨hCom2BitOTSimWord_isPPT hcap, trivial⟩
     carry := fun C Z hZ =>
-      ⟨hZ.left, execCap_fHCom2Word_of_cost hcap (hCom2BitOTSimWord_isPPT hcap)
+      ⟨hZ.left, execCap_fHCom2Word_of_cost cap (hCom2BitOTSimWord_isPPT hcap)
         (adversaryRequestCostBounded_hCom2BitOTSimWord cap) C Z hZ.right⟩
     close := fun C Z hZ => (hCom2BitOTWord_dummyWitness hcap).close C Z ⟨hZ.left, trivial⟩ }
 
@@ -242,7 +202,9 @@ public theorem hCom2BitOTWord_execCut_admissible_witness {cap : ℕ → ℕ}
       A (compSim (hCom2BitOTSimWord cap) A) :=
   { eligible := ⟨isPPT_compSim_hCom2BitOTSimWord hcap hA.right, trivial⟩
     carry := fun C Z hZ =>
-      ⟨hZ.left, execCap_fHCom2Word_compSim_of_cost hcap hA.right C Z hZ.right⟩
+      ⟨hZ.left, execCap_fHCom2Word_compSim_of_cost cap (hCom2BitOTSimWord_isPPT hcap)
+        (adversaryRequestCostBounded_hCom2BitOTSimWord cap) hA.left hA.right.requestCostBounded
+        C Z hZ.right⟩
     close := fun C Z hZ =>
       (hCom2BitOTWord_admissibleWitness hcap control hA).close C Z ⟨hZ.left, trivial⟩ }
 
@@ -272,11 +234,10 @@ public theorem isPPT_ideal_exec_hCom2BitOTWord_execCut {cap : ℕ → ℕ}
     (hZ : (hCom2BitOTExecCutSource control).Tests hcomPartyPort control A C Z) :
     Cslib.Probability.IsPPT encBool fun κ z =>
       exec (fHCom2Word cap).toProtocol (compSim (hCom2BitOTSimWord cap) A) C Z κ z :=
-  have hcaps := execCap_fHCom2Word_compSim_of_cost hcap hA.right C Z hZ.right
-  isPPT_exec_of_reachable (WordPort.computable_partyIndex hcomIn)
-    (IdealFunctionality.IsPPT.toProtocol
-      (fHCom2Word_isPPT (ComputableInPolyTime.unary_to_binary.comp hcap)))
-    (isPPT_compSim_hCom2BitOTSimWord hcap hA.right) hZ.left C hcaps.left hcaps.right
+  isPPT_ideal_exec_fHCom2Word_compSim_of_cost
+    (ComputableInPolyTime.unary_to_binary.comp hcap)
+    (hCom2BitOTSimWord_isPPT hcap) (adversaryRequestCostBounded_hCom2BitOTSimWord cap)
+    hA.left hA.right.requestCostBounded C hZ.left hZ.right
 
 /-- Closed untruncated real-world execution output law for `hCom2BitOTWordProtocol cap` and
 `A` under `hCom2BitOTExecCutSource` (#10521, #5293). -/

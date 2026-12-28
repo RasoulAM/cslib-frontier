@@ -7,9 +7,11 @@ Authors: Vincent Liew
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.Lean.Huffman.Kraft
 public import CslibFrontier.Computability.WordRAM.Record
 public import CslibFrontier.Computability.WordRAM.Structured
+public import CslibFrontier.Foundations.Data.BitString.List.Binary
+
+import CslibFrontier.Foundations.Data.BitString.List.LowBits
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
 import Mathlib.Tactic.FinCases
 
@@ -215,38 +217,44 @@ private def closeSetupData (x : Data 12) : Data 12 :=
 /-- The native state after writing the length. -/
 def closeData (x : Data 12) : Data 12 := writeLength (x.regs width) (closeSetupData x)
 
-open Algorithms.Lean.Huffman
+open BitString
 
 private theorem value_length_digit (q : ℕ) : (decide (q % 2 = 1)).toNat = q % 2 := by
   rcases Nat.mod_two_eq_zero_or_one q with h | h <;> simp [h]
 
 private theorem writeLength_mem (k : ℕ) (x : Data 12)
     (hptr : x.regs ptr = x.regs header + k) :
-    (writeLength k x).mem = putBits (x.regs header) (bitsOfNat k (x.regs scratch)) x.mem := by
+    (writeLength k x).mem = putBits (x.regs header) (lowBits k (x.regs scratch)).reverse x.mem := by
   induction k generalizing x with
-  | zero => rw [bitsOfNat_zero]; rfl
+  | zero => rfl
   | succ k ih =>
     have hp : (digitData x).regs ptr = (digitData x).regs header + k := by
       wram_simp [digitData, hptr]
       omega
-    rw [writeLength, ih (digitData x) hp, bitsOfNat_succ, putBits_snoc, length_bitsOfNat,
-      value_length_digit]
+    have hdigits : (lowBits (k + 1) (x.regs scratch)).reverse =
+        (lowBits k (x.regs scratch / 2)).reverse ++ [decide (x.regs scratch % 2 = 1)] := by
+      simp only [lowBits, List.range_succ_eq_map, List.map_cons, List.map_map, Function.comp_def,
+        Nat.testBit_succ, Nat.testBit_zero, List.reverse_cons]
+    rw [writeLength, ih (digitData x) hp, hdigits, putBits_snoc, List.length_reverse,
+      length_lowBits, value_length_digit]
     have ha : x.regs ptr - 1 = x.regs header + k := by omega
     wram_simp [digitData, ha]
 
 /-- The record's length cells hold the most-significant-bit-first encoding of the length
 modulo `2 ^ width`. Every other memory cell retains its previous value. -/
 theorem closeData_mem (x : Data 12) :
-    (closeData x).mem = putBits (x.regs header) (bitsOfNat (x.regs width) (x.regs len)) x.mem := by
+    (closeData x).mem =
+      putBits (x.regs header) (lowBits (x.regs width) (x.regs len)).reverse x.mem := by
   unfold closeData
   rw [writeLength_mem _ _ (by wram_simp [closeSetupData])]
   wram_simp [closeSetupData]
 
 /-- If the length fits the header width, the written bits decode to the original length. -/
 theorem closeData_header_of_lt (x : Data 12) (h : x.regs len < 2 ^ x.regs width) :
-    ∃ bits : List Bool, bits.length = x.regs width ∧ natOfBits bits = x.regs len ∧
+    ∃ bits : List Bool, bits.length = x.regs width ∧ binaryValue bits = x.regs len ∧
       (closeData x).mem = putBits (x.regs header) bits x.mem :=
-  ⟨bitsOfNat (x.regs width) (x.regs len), length_bitsOfNat _ _, natOfBits_bitsOfNat h,
+  ⟨(lowBits (x.regs width) (x.regs len)).reverse, by simp,
+    by rw [binaryValue_reverse_lowBits, Nat.mod_eq_of_lt h],
     closeData_mem x⟩
 
 /-- Opening a record writes its one bit, advances the payload address past the header and
@@ -316,15 +324,13 @@ theorem closeCode_exec (w : ℕ) (x : Data 12) (hone : x.regs one = 1) (h1 : Fit
     exact h1
   · intro j hj
     rw [closeData_mem, putBits]
-    have hlen : (bitsOfNat (x.regs width) (x.regs len)).length = x.regs width :=
-      length_bitsOfNat _ _
+    let bits := (lowBits (x.regs width) (x.regs len)).reverse
+    have hlen : bits.length = x.regs width := by simp [bits]
     have hmem := writeWords_add_fin x.mem (x.regs header)
-      (fun i : Fin (bitsOfNat (x.regs width) (x.regs len)).length =>
-        (bitsOfNat (x.regs width) (x.regs len))[i.val].toNat)
-      ⟨j, by omega⟩
+      (fun i : Fin bits.length => bits[i.val].toNat) ⟨j, by omega⟩
     dsimp only at hmem
     rw [hmem]
-    cases (bitsOfNat (x.regs width) (x.regs len))[j]'(by omega) <;> simp [fits_zero, h1]
+    cases bits[j]'(by omega) <;> simp [fits_zero, h1]
 
 /-- Record allocation leaves the pending payload independent of the cursor and header. -/
 theorem begin_set_payload (x : Data 12) (v : ℕ) :

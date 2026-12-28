@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
+public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Protocols.UC.PortCodec
 
 /-!
@@ -32,10 +33,13 @@ polynomial-time or security claim.
 
 * `Cslib.Crypto.Protocols.UC.RepliesFitOn.bind`: bind rule along the supported outcomes of
   `Machine.runFrom`.
+* `Cslib.Crypto.Protocols.UC.RepliesFitOn.of_eval_run_eq`: transport `RepliesFitOn` between closed
+  machines (`OracleSpec.empty`) with identical output distributions on all `Bool`-valued programs.
 * `Cslib.Crypto.Protocols.UC.RepliesFitPost.pure`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.query`,
   `Cslib.Crypto.Protocols.UC.RepliesFitPost.bind`,
   `Cslib.Crypto.Protocols.UC.RepliesFitPost.sample_bind`,
-  `Cslib.Crypto.Protocols.UC.RepliesFitPost.mono`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.map`:
+  `Cslib.Crypto.Protocols.UC.RepliesFitPost.mono`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.map`,
+  `Cslib.Crypto.Protocols.UC.RepliesFitPost.pi_const`:
   rules for the Hoare triple.
 * `Cslib.Crypto.Protocols.UC.ActivationBounds.query_fits`: one call to a machine with
   `ActivationBounds`.
@@ -77,6 +81,81 @@ theorem RepliesFitOn.bind {ιI ιE α β State : Type} {I : ιI → Type} {E : �
     rw [Machine.runFrom_bind, Machine.runFrom_query, ProbOracleComp.lowerWith_bind,
       ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff]
     exact ⟨x, hx, hy⟩
+
+private def checkFits {ιE : Type} {E : ιE → Type} (iE : WordInterface E) (L : ℕ) {α : Type} :
+    ProbOracleComp E α → ProbOracleComp E Bool
+  | .pure _ => pure true
+  | .liftBind (.inl k) cont =>
+    ProbOracleComp.sample (ProbComp.unifFin k) >>= fun a => checkFits iE L (cont a)
+  | .liftBind (.inr q) cont =>
+    ProbOracleComp.query q >>= fun r =>
+      if (iE.reply q r).length ≤ L then checkFits iE L (cont r) else pure false
+
+private theorem repliesFitOn_iff_checkFits {ιE α State : Type} {E : ιE → Type}
+    (M : Machine OracleSpec.empty E) (iE : WordInterface E) (b L : ℕ)
+    (oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool))
+    (prog : ProbOracleComp E α) (s₀ : M.State) (sO : State) :
+    RepliesFitOn M WordInterface.empty iE b L oracle prog s₀ sO ↔
+      ∀ sF, (false, sF) ∉ (Machine.closeEval (M.runFrom (checkFits iE L prog) s₀)).support := by
+  induction prog generalizing s₀ with
+  | pure a =>
+    simp only [checkFits, Machine.runFrom_pure, Machine.mem_support_closeEval_pure, Prod.mk.injEq,
+      Bool.false_eq_true, false_and, not_false_eq_true, implies_true, iff_true]
+    exact .pure a s₀ sO
+  | liftBind op cont ih =>
+    cases op with
+    | inl k =>
+      simp only [checkFits, Machine.runFrom_bind, Machine.runFrom_sample, bind_map_left,
+        Machine.mem_support_closeEval_bind, Machine.closeEval_sample, not_exists, not_and]
+      refine ⟨fun h sF a _ => ?_, fun h => .coin fun a => (ih a s₀).mpr fun sF =>
+        h sF a (by simp [ProbComp.eval_unifFin])⟩
+      cases h with
+      | coin next => exact (ih a s₀).mp (next a) sF
+    | inr q =>
+      simp only [checkFits, Machine.runFrom_bind, Machine.runFrom_query,
+        Machine.mem_support_closeEval_bind, not_exists, not_and, Prod.forall]
+      constructor
+      · intro h sF r s₁ hr
+        cases h with
+        | query hfit hnext =>
+          have hx : ((r, s₁), sO) ∈ (ProbOracleComp.runWith oracle
+              (ProbOracleComp.lowerWith WordInterface.empty b ((M.handle q).run s₀)) sO).support :=
+            runWith_lowerWith_empty _ _ _ _ ▸
+              (PMF.mem_support_map_iff _ _ _).mpr ⟨(r, s₁), hr, rfl⟩
+          simpa only [hfit _ hx, ↓reduceIte] using (ih r s₁).mp (hnext _ hx) sF
+      · intro h
+        have hfit : ∀ {r s₁}, (r, s₁) ∈ (Machine.closeEval ((M.handle q).run s₀)).support →
+            (iE.reply q r).length ≤ L := fun {r s₁} hr => by
+          by_contra hgt
+          exact h s₁ r s₁ hr (by
+            simp only [hgt, ↓reduceIte, Machine.runFrom_pure, Machine.mem_support_closeEval_pure])
+        refine .query (fun x hx => ?_) (fun x hx => ?_) <;>
+          rw [runWith_lowerWith_empty, PMF.mem_support_map_iff] at hx <;>
+          rcases hx with ⟨⟨r, s₁⟩, hr, rfl⟩
+        · exact hfit hr
+        · exact (ih r s₁).mpr fun sF => by simpa only [hfit hr, ↓reduceIte] using h sF r s₁ hr
+
+/-- Transport `RepliesFitOn` between two closed machines (`OracleSpec.empty`) that induce the same
+output distribution on every `Bool`-valued caller program. -/
+theorem RepliesFitOn.of_eval_run_eq {ιE α State : Type} {E : ιE → Type}
+    {M₁ M₂ : Machine OracleSpec.empty E} {iE : WordInterface E} {b L : ℕ}
+    {oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool)}
+    {prog : ProbOracleComp E α} {s₁ : M₁.State} {sO : State}
+    (heq : ∀ p : ProbOracleComp E Bool, (M₁.run p).eval = (M₂.run p).eval)
+    (hs₁ : s₁ ∈ M₁.init.eval.support)
+    (h₂ : ∀ s₂ ∈ M₂.init.eval.support,
+      RepliesFitOn M₂ WordInterface.empty iE b L oracle prog s₂ sO) :
+    RepliesFitOn M₁ WordInterface.empty iE b L oracle prog s₁ sO := by
+  refine (repliesFitOn_iff_checkFits M₁ iE b L oracle prog s₁ sO).mpr fun sF hF => ?_
+  have hf : false ∈ (M₁.run (checkFits iE L prog)).eval.support := by
+    rw [Machine.eval_run_eq_bind_closeEval, PMF.mem_support_bind_iff]
+    exact ⟨s₁, hs₁, (PMF.mem_support_map_iff _ _ _).mpr ⟨(false, sF), hF, rfl⟩⟩
+  rw [heq, Machine.eval_run_eq_bind_closeEval, PMF.mem_support_bind_iff] at hf
+  obtain ⟨s₂, hs₂, hmap⟩ := hf
+  rw [PMF.mem_support_map_iff] at hmap
+  obtain ⟨⟨_, sF'⟩, hF', hfst⟩ := hmap
+  cases hfst
+  exact (repliesFitOn_iff_checkFits M₂ iE b L oracle prog s₂ sO).mp (h₂ s₂ hs₂) sF' hF'
 
 /-- A Hoare triple for a caller program `prog` run against the machine `m` from state `s₀` under
 the import prefix `b`: every reply of `m` fits in `L` bits, for every import oracle, and every
@@ -147,6 +226,20 @@ theorem map {prog : ProbOracleComp E α} {f : α → β} {s₀ : m.State}
     RepliesFitPost m iI iE b L (f <$> prog) s₀ post := by
   rw [← bind_pure_comp]
   exact h.bind fun _ _ => .pure
+
+/-- Running a finite family of state-preserving programs with `OracleComp.pi` fits and preserves
+the state whenever each component does. -/
+theorem pi_const {s₀ : m.State} :
+    ∀ {k : ℕ} {α : Fin k → Type} {progs : ∀ i, ProbOracleComp E (α i)} {val : ∀ i, α i},
+      (∀ i, RepliesFitPost m iI iE b L (progs i) s₀ fun a s => a = val i ∧ s = s₀) →
+      RepliesFitPost m iI iE b L (OracleComp.pi progs) s₀ fun f s => f = val ∧ s = s₀
+  | 0, _, _, _, _ => .pure ⟨funext fun i => i.elim0, rfl⟩
+  | _ + 1, _, _, _, h =>
+    (h 0).bind fun _ s₁ ⟨ha, hs⟩ => by
+      subst hs
+      exact RepliesFitPost.map <|
+        (pi_const fun i => h i.succ).mono fun _ _ ⟨hf, hs'⟩ =>
+          ⟨funext fun i => Fin.cases ha (fun j => congrFun hf j) i, hs'⟩
 
 end RepliesFitPost
 

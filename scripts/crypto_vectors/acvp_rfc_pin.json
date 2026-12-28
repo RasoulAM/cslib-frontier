@@ -1,0 +1,178 @@
+{
+  "schema_version": "1.0",
+  "pinned_at": "2026-12-23T17:15:32Z",
+  "fetch_policy": "DATA_ONLY (-c core.symlinks=false, sparse-checkout JSON/text vectors only, zero script/binary execution)",
+  "repositories": {
+    "usnistgov/ACVP-Server": {
+      "url": "https://github.com/usnistgov/ACVP-Server.git",
+      "commit_sha": "3adf0837732eab0f801b387692b2db2166687208",
+      "license": "US Public Domain (17 U.S.C. 105; NIST Software Disclaimer)",
+      "suites": {
+        "ACVP-AES-CBC-1.0": {
+          "internalProjection_sha256": "b6d11e684b279a384f27f4f711319dc2542bbe55f568bd8f11d5567a1df4a1df"
+        },
+        "ACVP-AES-CFB128-1.0": {
+          "internalProjection_sha256": "a7f6788047c981589a86e6831b6e7e0546fa730ae384051b5b16830e4c983a8b"
+        },
+        "ACVP-AES-CTR-1.0": {
+          "internalProjection_sha256": "22cd3bb1666cc14231e5435a2f0c163e83c70a65ba353284828975a983a46a59"
+        },
+        "ACVP-AES-ECB-1.0": {
+          "internalProjection_sha256": "a804bbe1b4efbb775ec5a365245739ffaedad50f43d91b07ede26733e0f3b256"
+        },
+        "ACVP-AES-GCM-1.0": {
+          "internalProjection_sha256": "0703118c1f751f32cdb8d32b8e54d5f80eb9bbe7bb99b83a6b0221cb40b34f0e"
+        },
+        "ACVP-AES-GCM-SIV-1.0": {
+          "internalProjection_sha256": "a355e8dd185700f046a802511af5928fd9f04ffd792cab77ab60122a946036cd"
+        },
+        "ACVP-AES-OFB-1.0": {
+          "internalProjection_sha256": "185d4c824a65650481f8d62047f9b67198330f17a47b44985231439ac763c2e5"
+        },
+        "CMAC-AES-1.0": {
+          "internalProjection_sha256": "85d9ed8665bd9d676815a8fe41326738e099e966260422187e0453643448411f"
+        },
+        "HMAC-SHA2-256-2.0": {
+          "internalProjection_sha256": "a9d0734b93aee71bc6f30b47daab782fd96b39688afe4fbddb009e99402ec989"
+        },
+        "HMAC-SHA2-512-2.0": {
+          "internalProjection_sha256": "ea6e03f012d5237b95421b7d50c504f8ab010c4f7f18cd46fe61d8912d3442a0"
+        },
+        "KDA-HKDF-Sp800-56Cr2": {
+          "internalProjection_sha256": "8a31c66049aa816d93f7e200898a4bb484c0814ce5bc2bc9e7249c86e79ded50"
+        },
+        "SHA2-256-1.0": {
+          "internalProjection_sha256": "a7e0bf4f5c661f1787b343bf3ae1a809b1e62f8fb2c8a627791510d03a570a6c"
+        },
+        "SHA2-512-1.0": {
+          "internalProjection_sha256": "2b514c517a2ef150d240efc52fdb2c4127925f0b4291b5a5b9153515e0ec7478"
+        },
+        "SHA3-224-2.0": {
+          "internalProjection_sha256": "9ae4b1480d15526b29498d442125dfcfe80d74fe74c1b56fa840b1fae702ae34"
+        },
+        "SHA3-256-2.0": {
+          "internalProjection_sha256": "dba4689436c7e440e61dc517210def3e8e09e50c0e9eff29ea66d89bdd0f2c63"
+        },
+        "SHA3-384-2.0": {
+          "internalProjection_sha256": "e9eae46bd676dc82e911dcc3af92ef0093e0118615b62ab431086fce47574396"
+        },
+        "SHA3-512-2.0": {
+          "internalProjection_sha256": "b0521468a178f7fd362d63319aa69b708885d08f0c71cee99ac70729f5bdf64b"
+        },
+        "SHAKE-128-FIPS202": {
+          "internalProjection_sha256": "1cbebb33db1f7e86ca265f89705dfac95cf90e8e0807b378e088af42cd0ae5db"
+        },
+        "SHAKE-256-FIPS202": {
+          "internalProjection_sha256": "a9348d17e009cad62a2baa70160353f5bca936a27116f60dd5811f39b91c6991"
+        },
+        "ctrDRBG-1.0": {
+          "internalProjection_sha256": "14eb93563e234a4483f8d2b441192350f44db392880048a18292de909dbfa89c"
+        }
+      }
+    },
+    "cfrg/draft-irtf-cfrg-hpke": {
+      "url": "https://github.com/cfrg/draft-irtf-cfrg-hpke.git",
+      "commit_sha": "b1f7cb0cdeab6906c61b3d6574e8bdfdbe1cd3fb",
+      "license": "IETF Trust Legal Provisions (BSD-3-Clause for Code Components)",
+      "files": {
+        "test-vectors.json": "61fc662f01996cd06d713dacf5e133167bd309a1f329442d53f1e21a47b3ede6"
+      }
+    },
+    "C2SP/CCTV": {
+      "url": "https://github.com/C2SP/CCTV.git",
+      "commit_sha": "b88c4b206254ac543df240097e0f1fcc6a664821",
+      "license": "CC0-1.0 / Apache-2.0 (C2SP Community Cryptography Test Vectors)",
+      "files": {
+        "ed25519/LICENSE": "9fe727c21f00a770a683a4c8491bf24203ec839628bad09b026258c5afc17076",
+        "ed25519/ed25519vectors.json": "b38e84caf3e7e89170ff520292dbeae421b0a794c27408ce5ce973018fe3d7f9"
+      }
+    },
+    "mlswg/mls-implementations": {
+      "url": "https://github.com/mlswg/mls-implementations.git",
+      "commit_sha": "66e31c515528f7e69c4ad440fcedb733f4b0bf33",
+      "license": "IETF MLS WG Interop Test Vectors (IETF Trust / BSD)",
+      "files": {
+        "test-vectors/key-schedule.json": "05aa9a68bd2538ace72d8c53375984cc728ef62220ebf314df675708546d97a7",
+        "test-vectors/tree-math.json": "27f04891f56106593b74b674445f01b845e173953770c084deb2f8cf5592e2fc"
+      }
+    },
+    "BLAKE2/BLAKE2": {
+      "url": "https://github.com/BLAKE2/BLAKE2.git",
+      "commit_sha": "ed1974ea83433eba7b2d95c5dcd9ac33cb847913",
+      "license": "CC0-1.0 OR Apache-2.0 OR OpenSSL",
+      "files": {
+        "testvectors/blake2b-kat.txt": "82fcb3cabe8ff6e1452849e3b2a26a3631f1e2b51beb62ffb537892d2b3e364f"
+      }
+    },
+    "sframe-wg/sframe": {
+      "url": "https://github.com/sframe-wg/sframe.git",
+      "commit_sha": "3d07d8ffb23795cd7acc188bd8910dce0c5aa253",
+      "license": "IETF Trust Legal Provisions (BSD-3-Clause for Code Components)",
+      "files": {
+        "test-vectors/test-vectors.json": "b72415dba019cd5e3625ab10e5c2400e82d0024d8f77475b74103810d51491a0"
+      }
+    }
+  },
+  "rfc_documents": {
+    "rfc5869.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc5869.txt",
+      "bytes": 25854,
+      "sha256": "7a40eb3835b35fc947eb12a2ed614db079d43b26e50dbc537c31fba16397089c",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc7914.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc7914.txt",
+      "bytes": 29222,
+      "sha256": "df55932f8b6a5d271f36a634d91a25903724e189ba6c120bf7257cd47f10b197",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9106.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9106.txt",
+      "bytes": 37228,
+      "sha256": "855c06f060379e34285e83a217e9069b5c72e161a1e54df9af5cd88dbb231f31",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9380.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9380.txt",
+      "bytes": 359795,
+      "sha256": "a2e6ab02b2117d6f52ac293020857752972b2e23ae005c33f612e40436ff4b6d",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9381.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9381.txt",
+      "bytes": 103163,
+      "sha256": "92a2c66888e73ee1ed05a331ec6eeb33a14ea4251e16c23c979be81a8e2d2d0a",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9496.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9496.txt",
+      "bytes": 55548,
+      "sha256": "d875c6e703827da487eae8f0656fd25e4a278f1dcb0f06041669adad27c03ff3",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9497.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9497.txt",
+      "bytes": 119096,
+      "sha256": "95160517617374655fe23af2c6cec311eae326deb7689239f97641fd5a560432",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9578.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9578.txt",
+      "bytes": 92434,
+      "sha256": "bc3cb0d503f6998813ea6c9815031865beb255e00cb194d725a5c4012c3f2c83",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9591.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9591.txt",
+      "bytes": 106995,
+      "sha256": "fd8366795c833348d552e6a4141e8bf413310940fd50af484283207716d1a6a7",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    },
+    "rfc9807.txt": {
+      "url": "https://www.rfc-editor.org/rfc/rfc9807.txt",
+      "bytes": 152656,
+      "sha256": "424103278391d8955713ea8b3a85509e5178fab536be42144b99d298458acc03",
+      "license": "IETF Trust Legal Provisions (Simplified BSD License for Code Components)"
+    }
+  }
+}

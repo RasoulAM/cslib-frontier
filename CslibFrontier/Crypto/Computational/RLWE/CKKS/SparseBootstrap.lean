@@ -75,6 +75,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.sparseEncapsulate_phase_and_quot_le`: raised phase
   `castPoly ((v_in + e_encap) + q₀ • I)` with `|e_encap.coeffs i| ≤ B_d2s + B_s2d` and
   `|I.coeffs i| ≤ (h_sp + 1) / 2` under `2 * (B_v + B_d2s) < q₀`.
+* `Cslib.Crypto.RLWE.CKKS.ckksSparseBootstrap_congr_rlk`: key-locality lemma showing
+  `ckksSparseBootstrap` depends on `rlk` only at active levels
+  `ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1` with `k ≠ ℓ_out + r + s + 1`.
 * `Cslib.Crypto.RLWE.CKKS.ckksSparseBootstrap_phase_and_error_le`: exact integer phase and
   slotwise canonical-embedding error bound (`ckksSparseBootstrapErr`) for `ckksSparseBootstrap`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksSparseBootstrap_error_le`: end-to-end decryption error
@@ -212,6 +215,22 @@ noncomputable def ckksSparseBootstrap {m b s r ℓ_out q₀ : ℕ} (P : LeveledP
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ m) q₀) : Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksBootstrapFromRaised P keys diags c (sparseEncapsulate ek ct_in)
+
+/-- `ckksSparseBootstrap` depends on `rlk` only at active levels
+`ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1` with `k ≠ ℓ_out + r + s + 1` (and identical
+`CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksSparseBootstrap_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksD2s ksS2d ksC2s ksS2c : KeySwitchSpec}
+    (ek : SparseEncapKeys m q₀ (P.q (ℓ_out + r + b + s + 1)) ksD2s ksS2d)
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, ℓ_out + 1 ≤ k → k ≤ ℓ_out + r + b + s + 1 → k ≠ ℓ_out + r + s + 1 →
+      k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksSparseBootstrap P ek k₁ diags c ct_in = ckksSparseBootstrap P ek k₂ diags c ct_in :=
+  ckksBootstrapFromRaised_congr_rlk P hrlk hrotC hckC hrotS diags c _
 
 /-- Total worst-case canonical-embedding error bound for `ckksSparseBootstrap` relative to
 `Δ_out * embedInt hd v_in` at level `ℓ_out` (meaningful for `1 ≤ m`). -/

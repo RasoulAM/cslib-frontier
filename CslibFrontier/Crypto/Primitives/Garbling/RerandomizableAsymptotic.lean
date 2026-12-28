@@ -11,8 +11,8 @@ public import CslibFrontier.Crypto.Primitives.Garbling.Efficient
 public import CslibFrontier.Crypto.Primitives.Garbling.Rerandomizable
 public import CslibFrontier.Foundations.Data.BitString.List
 import CslibFrontier.Foundations.Data.BitString.List.Injectivity
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -89,7 +89,7 @@ state (`RerandReductionState`) are encoded via `enc_structure` and linked to sin
 All three word-to-finite reduction bridges (`eval_rerandWordExperiment_*`) factor through a single
 private projection lemma (`eval_rerandWordExperiment_of_onSome`) handling both the real (`b = true`)
 and ideal (`b = false`) branches uniformly, and view-law proofs normalize `ProbComp.eval` binds via
-the `pmf_norm` simp set.
+the `rhl_inline` simp set.
 
 ## References
 
@@ -965,14 +965,13 @@ private theorem rerandWordView_eq_map (k : ℕ) (q : Query Fn) (hx : q.input.len
         W.toWordRerandView := by
   cases b with
   | true =>
-    dsimp only [rerandWordView, RerandomizableGarbling.rerandRealView]
-    simp only [↓reduceIte, pmf_norm, BitString.eval_sampleList, BitString.uniformList,
-      ProbComp.eval_uniform]
+    simp only [rerandWordView, RerandomizableGarbling.rerandRealView, ↓reduceIte, rhl_inline,
+      BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun r' => congrArg PMF.pure ?_))
     exact WordRerandView.ext rfl rfl (W.permInputWords_encodeWords_gb_ofFn k q.fn r r' q.input hx)
   | false =>
     dsimp only [rerandWordView, RerandomizableGarbling.rerandIdealView]
-    simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, BitString.eval_sampleList,
+    simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, BitString.eval_sampleList,
       BitString.uniformList, ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun s => congrArg PMF.pure ?_))
     exact WordRerandView.ext rfl rfl (W.encodeWords_gb_ofFn k q.fn s q.input hx)
@@ -989,19 +988,17 @@ private theorem explainGbWordView_eq_map (rc : W.RandomnessComposition) (k : ℕ
         W.toWordExplainGbView := by
   cases b with
   | true =>
-    dsimp only [explainGbWordView, RerandomizableGarbling.explainGbRealView,
-      RerandomizableGarbling.explainGbFixedRealView]
-    simp only [↓reduceIte, pmf_norm, BitString.eval_sampleList, BitString.uniformList,
-      ProbComp.eval_uniform]
+    simp only [explainGbWordView, RerandomizableGarbling.explainGbRealView,
+      RerandomizableGarbling.explainGbFixedRealView, ↓reduceIte, rhl_inline,
+      BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun r' => congrArg PMF.pure ?_))
     have hec := BitString.ofFn_ofList (rc.explainGb_length k q.fn (List.ofFn r) (List.ofFn r')
       List.length_ofFn List.length_ofFn)
     exact WordExplainGbView.ext (W.encodeWords_gb_ofFn k q.fn r q.input hx) rfl rfl hec.symm
   | false =>
-    dsimp only [explainGbWordView, RerandomizableGarbling.explainGbIdealView,
-      RerandomizableGarbling.explainGbFixedIdealView]
-    simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, BitString.eval_sampleList,
-      BitString.uniformList, ProbComp.eval_uniform]
+    simp only [explainGbWordView, RerandomizableGarbling.explainGbIdealView,
+      RerandomizableGarbling.explainGbFixedIdealView, Bool.false_eq_true, ↓reduceIte, rhl_inline,
+      BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun s => congrArg PMF.pure ?_))
     exact WordExplainGbView.ext (W.encodeWords_gb_ofFn k q.fn r q.input hx) rfl rfl rfl
 
@@ -1019,7 +1016,7 @@ private theorem explainRerandWordView_eq_map (rc : W.RandomnessComposition) (k :
   | true =>
     dsimp only [explainRerandWordView, RerandomizableGarbling.explainRerandRealView,
       RerandomizableGarbling.explainRerandFixedRealView]
-    simp only [↓reduceIte, pmf_norm, BitString.eval_sampleList, BitString.uniformList,
+    simp only [↓reduceIte, rhl_inline, BitString.eval_sampleList, BitString.uniformList,
       ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun r₁ =>
       congrArg _ (funext fun r₂ => congrArg PMF.pure ?_)))
@@ -1030,7 +1027,7 @@ private theorem explainRerandWordView_eq_map (rc : W.RandomnessComposition) (k :
   | false =>
     dsimp only [explainRerandWordView, RerandomizableGarbling.explainRerandIdealView,
       RerandomizableGarbling.explainRerandFixedIdealView]
-    simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, BitString.eval_sampleList,
+    simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, BitString.eval_sampleList,
       BitString.uniformList, ProbComp.eval_uniform]
     refine congrArg _ (funext fun r => congrArg _ (funext fun r₁ =>
       congrArg _ (funext fun s => congrArg PMF.pure ?_)))
@@ -1057,15 +1054,13 @@ private theorem eval_rerandWordExperiment_of_onSome {V : Type} (k : ℕ)
             ProbComp.eval ((W.toFinite k p.1.fn).rerandIdealExperiment ()
               (BitString.ofList (W.inLen p.1.fn) p.1.input) (R p))
         else ProbComp.eval (D.guess p.2 none) := by
-  dsimp only [rerandWordExperiment]
-  simp only [ProbComp.eval_bind, bind_assoc, pure_bind]
+  simp only [rerandWordExperiment, rhl_inline]
   refine congrArg _ (funext fun p => ?_)
   by_cases hv : p.1.input.length = W.inLen p.1.fn
-  · cases b <;>
-      simp [hv, RerandomizableGarbling.rerandRealExperiment,
-        RerandomizableGarbling.rerandIdealExperiment, W.rerandWordView_eq_map k p.1 hv,
-        Function.comp_def, hR p hv]
-  · simp [hv]
+  · cases b <;> simp only [hv, ↓reduceIte, Bool.false_eq_true, Option.elim_some,
+      RerandomizableGarbling.rerandRealExperiment, RerandomizableGarbling.rerandIdealExperiment,
+      W.rerandWordView_eq_map k p.1 hv, rhl_inline, hR p hv]
+  · simp only [hv, ↓reduceIte, Option.elim_none]
 
 /-- Equality bridging `explainGbReductionWord` to `RerandomizableGarbling.explainGbReduction`
 across both the real (`b = true`) and ideal (`b = false`) rerandomization-privacy experiments. -/
@@ -1103,7 +1098,7 @@ private theorem eval_explainRerandReductionLeft_eq (rc : W.RandomnessComposition
         (W.toFiniteInvertible hinv k f) () (fun view => D (W.toWordExplainRerandView view)) v) := by
   dsimp only [RerandomizableGarbling.explainRerandReductionLeft,
     toWordRerandView, toWordExplainRerandView, toFinite, toFiniteInvertible]
-  simp only [pmf_norm, BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
+  simp only [rhl_inline, BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
   refine congrArg _ (funext fun s => ?_)
   rw [BitString.ofFn_ofList (hinv.unexplainGb_length k f (List.ofFn v.coins)
     (List.ofFn s) List.length_ofFn List.length_ofFn)]
@@ -1123,7 +1118,7 @@ private theorem eval_explainRerandReductionRight_eq (k : ℕ) (f : Fn)
         D (W.toWordExplainRerandView view)) v) := by
   dsimp only [RerandomizableGarbling.explainRerandReductionRight,
     toWordRerandView, toWordExplainRerandView, toFinite]
-  simp only [pmf_norm, BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
+  simp only [rhl_inline, BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform]
 
 private theorem toWordRerandView_injective {k : ℕ} {f : Fn} :
     Function.Injective (W.toWordRerandView (k := k) (f := f)) := by
@@ -1304,13 +1299,12 @@ private theorem eval_explainGbWordExperiment_eq_reduction
         (RerandomizableGarbling.eval_explainGbIdealExperiment ()
           (BitString.ofList (W.inLen p.1.fn) p.1.input)
           (fun view => (D k).guess p.2 (some (W.toWordExplainGbView view))))
-    · rw [ProbComp.eval_bind, W.explainGbWordView_eq_map rc k p.1 hv true]
-      simp only [↓reduceIte, PMF.bind_map]
+    · simp only [rhl_inline, W.explainGbWordView_eq_map rc k p.1 hv true, ↓reduceIte]
       exact (ProbComp.eval_bind _ _).symm.trans
         (RerandomizableGarbling.eval_explainGbRealExperiment (W.toFiniteRC rc k p.1.fn)
           (W.toFiniteInvertible hinv k p.1.fn) () (BitString.ofList (W.inLen p.1.fn) p.1.input)
           (fun view => (D k).guess p.2 (some (W.toWordExplainGbView view))))
-  · simp [hv]
+  · simp only [hv, ↓reduceIte]
 
 private theorem eval_explainRerandWordExperiment_true_eq_left
     (rc : W.RandomnessComposition) (hinv : W.WordInvertible rc)
@@ -1324,8 +1318,7 @@ private theorem eval_explainRerandWordExperiment_true_eq_left
   simp only [explainRerandWordExperiment, ProbComp.eval_bind, ↓reduceIte]
   refine congrArg _ (funext fun p => ?_)
   split_ifs with hv
-  · rw [ProbComp.eval_bind, W.explainRerandWordView_eq_map rc k p.1 hv true]
-    simp only [↓reduceIte, PMF.bind_map]
+  · simp only [rhl_inline, W.explainRerandWordView_eq_map rc k p.1 hv true, ↓reduceIte]
     exact (ProbComp.eval_bind _ _).symm.trans
       (RerandomizableGarbling.eval_explainRerandRealExperiment (W.toFiniteRC rc k p.1.fn)
         (W.toFiniteInvertible hinv k p.1.fn)

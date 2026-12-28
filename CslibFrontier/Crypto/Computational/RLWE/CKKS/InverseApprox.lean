@@ -220,6 +220,29 @@ noncomputable def ckksInv {m : ℕ} (P : LeveledParams m)
       let acc₀ := ckksOne P (ℓ + s + 1)
       ckksInvLoop P rlk s ℓ acc₀ (acc₀ - ct_x)
 
+/-- `ckksInv` depends on `rlk` only at active levels `[ℓ + 1, ℓ + r]`. -/
+theorem ckksInv_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + r → rlk₁ k = rlk₂ k) :
+    ckksInv P rlk₁ r ℓ ct_x = ckksInv P rlk₂ r ℓ ct_x := by
+  cases r with
+  | zero => rfl
+  | succ s =>
+    have hloop : ∀ (t : ℕ) (acc y : Ciphertext (2 ^ m) (P.q (ℓ + t + 1))),
+        (∀ k, ℓ + 1 ≤ k → k ≤ ℓ + t + 1 → rlk₁ k = rlk₂ k) →
+        ckksInvLoop P rlk₁ t ℓ acc y = ckksInvLoop P rlk₂ t ℓ acc y := by
+      intro t
+      induction t with
+      | zero =>
+        intro acc y hk
+        simp only [ckksInvLoop, mulRescale, hk (ℓ + 1) le_rfl (by omega)]
+      | succ t ih =>
+        intro acc y hk
+        simp only [ckksInvLoop, mulRescale, hk (ℓ + t + 2) (by omega) (by omega)]
+        exact ih _ _ fun k hlo hhi => hk k hlo (by omega)
+    exact hloop s _ _ fun k hlo hhi => h k hlo (by omega)
+
 /-- Canonical-embedding `ℓ_∞` error bound for `ckksInv P rlk r ℓ ct_x`. -/
 @[expose] noncomputable def ckksInvErr {m : ℕ} (P : LeveledParams m) (M_y : ℝ) :
     ℕ → ℕ → ℝ → ℝ
@@ -402,6 +425,16 @@ noncomputable def ckksDiv {m : ℕ} (P : LeveledParams m)
     (r ℓ : ℕ) (ct_a : Ciphertext (2 ^ m) (P.q (ℓ + 1)))
     (ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   RLWE.materializeCiphertext (mulRescale P rlk ℓ ct_a (ckksInv P rlk r (ℓ + 1) ct_b))
+
+/-- `ckksDiv` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + r]`. -/
+theorem ckksDiv_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct_a : Ciphertext (2 ^ m) (P.q (ℓ + 1)))
+    (ct_b : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + 1 + r → rlk₁ k = rlk₂ k) :
+    ckksDiv P rlk₁ r ℓ ct_a ct_b = ckksDiv P rlk₂ r ℓ ct_a ct_b := by
+  simp only [ckksDiv, mulRescale, h (ℓ + 1) le_rfl (by omega),
+    ckksInv_congr_rlk P r (ℓ + 1) ct_b fun k hlo hhi => h k (by omega) (by omega)]
 
 /-- Canonical-embedding `ℓ_∞` error bound for `ckksDiv`. -/
 @[expose] noncomputable def ckksDivErr {m : ℕ} (P : LeveledParams m)

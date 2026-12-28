@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.Degree
 public import CslibFrontier.Foundations.BooleanAnalysis.Mobius
 public import Mathlib.Algebra.CharP.Defs
+import CslibFrontier.Foundations.Data.BitString.Sign.CharTwo
 import CslibFrontier.Foundations.Data.BitString.Support.Equiv
 import Mathlib.Algebra.CharP.Two
 
@@ -44,6 +45,8 @@ The statements hold over every commutative ring `R` of characteristic two (`[Cha
   vanishes exactly when it has an even number of true points with support in the set.
 * `Cslib.BitString.totalDegree_bitVal_eq_card_iff`: Corollary 6.22.
 * `Cslib.BitString.totalDegree_bitVal_le_totalDegree_signVal`: Proposition 6.23.
+* `Cslib.BitString.totalDegree_bitVal_xor_le`: over characteristic two, XOR preserves the maximum
+  of the total degrees.
 
 ## Usage
 
@@ -141,5 +144,20 @@ theorem totalDegree_bitVal_le_totalDegree_signVal [Finite ι] (f : (ι → Bool)
   rw [← cast_subsetMobius_bitVal ℝ (fun T => f fun i => decide (i ∈ T))] at hR
   rw [← cast_subsetMobius_bitVal R (fun T => f fun i => decide (i ∈ T)),
     Int.cast_eq_zero.1 hR, Int.cast_zero]
+
+omit [Fintype ι] [DecidableEq ι] in
+/-- Over a commutative ring of characteristic two, the XOR of two Boolean functions has total
+degree at most the maximum of their total degrees. -/
+theorem totalDegree_bitVal_xor_le [Finite ι] [CharP R 2] {f g : (ι → Bool) → Bool} {df dg : ℕ}
+    (hf : totalDegree (fun x => bitVal R (f x)) ≤ df)
+    (hg : totalDegree (fun x => bitVal R (g x)) ≤ dg) :
+    totalDegree (fun x => bitVal R (xor (f x) (g x))) ≤ max df dg := by
+  rw [totalDegree_le_iff_mem_lowDegree] at hf hg ⊢
+  have hsum : (fun x => bitVal R (xor (f x) (g x))) =
+      (fun x => bitVal R (f x)) + (fun x => bitVal R (g x)) :=
+    funext fun x => bitVal_xor_of_char_two (f x) (g x)
+  rw [hsum]
+  exact Submodule.add_mem _ (lowDegree_mono (le_max_left _ _) hf)
+    (lowDegree_mono (le_max_right _ _) hg)
 
 end Cslib.BitString

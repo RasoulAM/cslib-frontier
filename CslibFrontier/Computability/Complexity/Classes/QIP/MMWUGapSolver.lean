@@ -20,7 +20,7 @@ import Mathlib.Tactic.Ring
 /-!
 # Perturbed-Oracle and Matrix-Polynomial MMWU SDP Gap Solver for 3-Message `QIP`
 
-Single-instance, finite-dimensional step toward uniform `QIP ⊆ PSPACE` (see `ROADMAP.md`),
+Single-instance, finite-dimensional step in the proof of `QIP = PSPACE`,
 building directly on `CslibFrontier.Computability.Complexity.Classes.QIP.MatrixWeightsSDP`,
 `CslibFrontier.Foundations.LinearAlgebra.Matrix.MMWU`, and
 `CslibFrontier.Foundations.LinearAlgebra.Matrix.MatrixSign` (after [AroraHazanKale2012],
@@ -48,9 +48,13 @@ complexity over `Cslib.Complexity.QIP` / `UniformInteractiveVerifier`; its defin
 * `Cslib.Quantum.qip3ApproxTrace_isValid_of_perturbed` certifies validity when `expTrunc` and
   `newtonSchulzSign` are themselves evaluated with additive `L2Operator` rounding errors.
 
-Bridging uniform `UniformInteractiveVerifier` families to `QIPVerifier 3` and implementing the
-finite-precision matrix arithmetic inside uniform `NC` / polynomial-space machines remain open
-follow-up steps toward `QIP ⊆ PSPACE`.
+Finite-precision Gaussian-dyadic arithmetic, recursive polynomial-space evaluation, the multi-round
+compression oracle lift, and the full `QIP = PSPACE` equalities are proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU`,
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.Space`,
+`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.CompressOracle`, and
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`; uniform `NC` circuit-depth bounds and
+uniform `QIP(m) = QIP(3)` gate compilation are outside their scope.
 
 ## Main definitions
 

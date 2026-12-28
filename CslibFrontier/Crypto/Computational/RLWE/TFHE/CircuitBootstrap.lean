@@ -81,6 +81,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.isRGSW_circuitBootstrap`: end-to-end `IsRGSW` correctness and
   input-independent noise bound for `circuitBootstrap` under `Odd q` and the quarter-modulus
   modulus-switching margin.
+* `Cslib.Crypto.RLWE.TFHE.rgswCMux_circuitBootstrap_zero_mask`: zero-mask `rgswCMux` elimination
+  of `cbk.pfksMask` and `|S| ≤ B_S` using `B_S = 0` and guarding `em1` on `n ≠ 0 →`.
 * `Cslib.Crypto.RLWE.TFHE.circuitBootstrap_cmuxTree_correct`: end-to-end `cmuxTree` selection
   correctness driven by `k` LWE selector ciphertexts.
 
@@ -377,6 +379,51 @@ theorem circuitBootstrap_modSwitch_lt_d {n d q B_in : ℕ} [NeZero d]
       rw [ZMod.val_intCast, Int.emod_eq_of_lt (by omega) (by omega)]
     simp [show (μ_ms : ZMod (2 * d)).val < d by omega]
 
+private theorem circuitBoot_row_phase_le {n d q ℓ_br : ℕ} [NeZero d]
+    (b_br b_out ℓ_out B_br B_in : ℕ) (hq_odd : Odd q) (hq_br : q ≤ 2 ^ (ℓ_br * b_br))
+    {S : Negacyclic ℤ d} {s_in : Fin n → Bool}
+    {bk : Fin n → RGSWCiphertext d q ℓ_br}
+    {e_br0 e_br1 : Fin n → Fin ℓ_br → Negacyclic ℤ d}
+    (hbk : ∀ i, IsRGSW b_br (castPoly S) (if s_in i then 1 else 0) (bk i) (e_br0 i) (e_br1 i))
+    (he_br0 : ∀ i j r, |(e_br0 i j).coeffs r| ≤ B_br)
+    (he_br1 : ∀ i j r, |(e_br1 i j).coeffs r| ≤ B_br)
+    (ct : LWECiphertext n q) (bit : Bool) (v : ℤ)
+    (hct : ct.phase (binarySecret q s_in) =
+      (if bit then ((q / 4 : ℕ) : ZMod q) else -((q / 4 : ℕ) : ZMod q)) + (v : ZMod q))
+    (hv : |v| ≤ B_in)
+    (hmargin : d * (4 * B_in + q % 4) + q * (1 + BitString.weight s_in) < d * q) :
+    let ct' := lweModSwitch (2 * d) ct
+    ∀ j : Fin ℓ_out,
+      let half : ZMod q := (2 : ZMod q)⁻¹ * (2 ^ (j.val * b_out) : ZMod q)
+      let lwe := sampleExtract
+        (blindRotate b_br bk ct'.mask ct'.body (testPoly (constSignLUT d q half)))
+      ∃ e_br : Negacyclic ℤ d,
+        (LWECiphertext.mk lwe.mask (lwe.body + half)).phase (castPoly S).coeffs =
+          (if bit then (2 ^ (j.val * b_out) : ZMod q) else 0) + (e_br.coeffs 0 : ZMod q) ∧
+        |e_br.coeffs 0| ≤ (n * (2 * ℓ_br * d * (2 ^ b_br - 1 : ℕ) * B_br) : ℕ) := by
+  have : NeZero q := ⟨hq_odd.pos.ne'⟩
+  obtain ⟨μ', hμ'_ph, hμ'_lt⟩ :=
+    circuitBootstrap_modSwitch_lt_d hq_odd.pos s_in ct bit v hct hv hmargin
+  intro ct' j
+  dsimp only
+  let half : ZMod q := (2 : ZMod q)⁻¹ * (2 ^ (j.val * b_out) : ZMod q)
+  obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_blindRotate_testPoly_coeff0 b_br B_br hq_br (castPoly S)
+    s_in bk e_br0 e_br1 hbk he_br0 he_br1 ct'.mask ct'.body
+    (constSignLUT d q half) (isNegacyclicLUT_constSignLUT half)
+  refine ⟨e_br, ?_, hbr_bd 0⟩
+  have hse := phase_sampleExtract (castPoly S)
+    (blindRotate b_br bk ct'.mask ct'.body (testPoly (constSignLUT d q half)))
+  rw [hbr_ph, ← LWECiphertext.phase, hμ'_ph, coeffs_mapPoly, Int.coe_castRingHom] at hse
+  have hlut : constSignLUT d q half μ' + half =
+      if bit then (2 ^ (j.val * b_out) : ZMod q) else 0 := by
+    cases bit
+    · simp [constSignLUT, show ¬ μ'.val < d by simpa using hμ'_lt]
+    · simp only [constSignLUT, show μ'.val < d by simpa using hμ'_lt, ↓reduceIte, half]
+      linear_combination (2 ^ (j.val * b_out) : ZMod q) *
+        ZMod.coe_mul_inv_eq_one 2 (Nat.coprime_two_left.mpr hq_odd)
+  simp only [LWECiphertext.phase] at hse ⊢
+  linear_combination hse + hlut
+
 /-- **Circuit bootstrapping correctness (`isRGSW_circuitBootstrap`)**: under `[NeZero d]`,
 `Odd q`, gadget coverage `q ≤ 2 ^ (ℓ_br * b_br)` and `q ≤ 2 ^ (ℓ_pf * b_pf)`, bounded
 key-bundle errors, and the quarter-modulus modulus-switching margin, `circuitBootstrap` produces a
@@ -408,35 +455,15 @@ theorem isRGSW_circuitBootstrap {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
       (∀ j r, |(e₁ j).coeffs r| ≤
         circuitBootNoiseBound n d b_br ℓ_br B_br B_S b_pf ℓ_pf B_pf) := by
   have : NeZero q := ⟨hq_odd.pos.ne'⟩
-  obtain ⟨μ, hμ_ph, hμ_lt⟩ :=
-    circuitBootstrap_modSwitch_lt_d hq_odd.pos s_in ct bit v hct hv hmargin
-  let ct' := lweModSwitch (2 * d) ct
-  let half (j : Fin ℓ_out) : ZMod q := (2 : ZMod q)⁻¹ * (2 ^ (j.val * b_out) : ZMod q)
   let row (j : Fin ℓ_out) : LWECiphertext d q :=
+    let ct' := lweModSwitch (2 * d) ct
+    let half : ZMod q := (2 : ZMod q)⁻¹ * (2 ^ (j.val * b_out) : ZMod q)
     let lwe := sampleExtract
-      (blindRotate b_br cbk.bk ct'.mask ct'.body (testPoly (constSignLUT d q (half j))))
-    ⟨lwe.mask, lwe.body + half j⟩
-  have hrow_ex (j : Fin ℓ_out) : ∃ e_br : Negacyclic ℤ d,
-      (row j).phase (castPoly S).coeffs =
-        (if bit then (2 ^ (j.val * b_out) : ZMod q) else 0) + (e_br.coeffs 0 : ZMod q) ∧
-      |e_br.coeffs 0| ≤ (n * (2 * ℓ_br * d * (2 ^ b_br - 1 : ℕ) * B_br) : ℕ) := by
-    obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_blindRotate_testPoly_coeff0 b_br B_br hq_br (castPoly S)
-      s_in cbk.bk e_br0 e_br1 hcbk.1 he_br0 he_br1 ct'.mask ct'.body
-      (constSignLUT d q (half j)) (isNegacyclicLUT_constSignLUT (half j))
-    refine ⟨e_br, ?_, hbr_bd 0⟩
-    have hse := phase_sampleExtract (castPoly S)
-      (blindRotate b_br cbk.bk ct'.mask ct'.body (testPoly (constSignLUT d q (half j))))
-    rw [hbr_ph, ← LWECiphertext.phase, hμ_ph, coeffs_mapPoly, Int.coe_castRingHom] at hse
-    have hlut : constSignLUT d q (half j) μ + half j =
-        if bit then (2 ^ (j.val * b_out) : ZMod q) else 0 := by
-      cases bit
-      · simp [constSignLUT, show ¬ μ.val < d by simpa using hμ_lt]
-      · simp only [constSignLUT, show μ.val < d by simpa using hμ_lt, ↓reduceIte, half]
-        linear_combination (2 ^ (j.val * b_out) : ZMod q) *
-          ZMod.coe_mul_inv_eq_one 2 (Nat.coprime_two_left.mpr hq_odd)
-    simp only [row, LWECiphertext.phase] at hse ⊢
-    linear_combination hse + hlut
-  choose e_br he_br_ph he_br_bd using hrow_ex
+      (blindRotate b_br cbk.bk ct'.mask ct'.body (testPoly (constSignLUT d q half)))
+    ⟨lwe.mask, lwe.body + half⟩
+  choose e_br he_br_ph he_br_bd using
+    circuitBoot_row_phase_le b_br b_out ℓ_out B_br B_in hq_odd hq_br hcbk.1 he_br0 he_br1
+      ct bit v hct hv hmargin
   have hbd (j : Fin ℓ_out) (P : Negacyclic ℤ d) (hP : ∀ r, |P.coeffs r| ≤ (max 1 B_S : ℕ))
       (em : Fin d → Fin ℓ_pf → Negacyclic ℤ d) (eb : Fin ℓ_pf → Negacyclic ℤ d)
       (hem : ∀ i j r, |(em i j).coeffs r| ≤ B_pf) (heb : ∀ j r, |(eb j).coeffs r| ≤ B_pf)
@@ -466,6 +493,79 @@ theorem isRGSW_circuitBootstrap {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
       simpa using (hS r).trans (Int.ofNat_le.mpr (le_max_right 1 B_S))) em0 eb0 hem0 heb0 r
   · exact fun j r => hbd j 1 (fun r => by
       by_cases hr : r.val = 0 <;> simp [Negacyclic.coeffs_one, hr]) em1 eb1 hem1 heb1 r
+
+/-- **Zero-mask `rgswCMux` circuit bootstrapping (`rgswCMux_circuitBootstrap_zero_mask`)**: on
+zero-mask inputs `⟨0, p₀⟩` and `⟨0, p₁⟩`, `rgswCMux` annihilates `c_bit.maskPart`, so the output
+equals `rgswCMux` on a zero-mask RGSW ciphertext encrypting `if bit then 1 else 0` under
+`castPoly S` with `ec0 = 0` and `|ec1| ≤ circuitBootNoiseBound ... 0 ...`, requiring no bound on
+`S` or `cbk.pfksMask` (and guarding `em1` on `n ≠ 0 →`). -/
+theorem rgswCMux_circuitBootstrap_zero_mask {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
+    (b_br b_pf b_out ℓ_out B_br B_pf B_in : ℕ) (hq_odd : Odd q)
+    (hq_br : q ≤ 2 ^ (ℓ_br * b_br)) (hq_pf : q ≤ 2 ^ (ℓ_pf * b_pf))
+    (s_in : Fin n → Bool) (S : Negacyclic ℤ d)
+    (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
+    (e_br0 e_br1 : Fin n → Fin ℓ_br → Negacyclic ℤ d)
+    (em1 : Fin d → Fin ℓ_pf → Negacyclic ℤ d) (eb1 : Fin ℓ_pf → Negacyclic ℤ d)
+    (hbk : ∀ i, IsRGSW b_br (castPoly S) (if s_in i then 1 else 0) (cbk.bk i) (e_br0 i) (e_br1 i))
+    (he_br0 : ∀ i j r, |(e_br0 i j).coeffs r| ≤ B_br)
+    (he_br1 : ∀ i j r, |(e_br1 i j).coeffs r| ≤ B_br)
+    (hpb : IsPrivFuncKSK b_pf (castPoly S) (castPoly S).coeffs 1 cbk.pfksBody em1 eb1)
+    (hem1 : n ≠ 0 → ∀ i j r, |(em1 i j).coeffs r| ≤ B_pf)
+    (heb1 : ∀ j r, |(eb1 j).coeffs r| ≤ B_pf)
+    (ct_sgn : LWECiphertext n q) (bit : Bool) (v : ℤ)
+    (hct : ct_sgn.phase (binarySecret q s_in) =
+      (if bit then ((q / 4 : ℕ) : ZMod q) else -((q / 4 : ℕ) : ZMod q)) + (v : ZMod q))
+    (hv : |v| ≤ B_in)
+    (hmargin : d * (4 * B_in + q % 4) + q * (1 + BitString.weight s_in) < d * q)
+    (p₀ p₁ : Negacyclic (ZMod q) d) :
+    ∃ (c' : RGSWCiphertext d q ℓ_out) (ec1 : Fin ℓ_out → Negacyclic ℤ d),
+      rgswCMux b_out ℓ_out (circuitBootstrap b_br b_pf b_out ℓ_out cbk ct_sgn)
+        ⟨0, p₀⟩ ⟨0, p₁⟩ = rgswCMux b_out ℓ_out c' ⟨0, p₀⟩ ⟨0, p₁⟩ ∧
+      IsRGSW b_out (castPoly S) (if bit then 1 else 0) c' 0 ec1 ∧
+      ∀ j r, |(ec1 j).coeffs r| ≤
+        circuitBootNoiseBound n d b_br ℓ_br B_br 0 b_pf ℓ_pf B_pf := by
+  have : NeZero q := ⟨hq_odd.pos.ne'⟩
+  let row (j : Fin ℓ_out) : LWECiphertext d q :=
+    let ct' := lweModSwitch (2 * d) ct_sgn
+    let half : ZMod q := (2 : ZMod q)⁻¹ * (2 ^ (j.val * b_out) : ZMod q)
+    let lwe := sampleExtract
+      (blindRotate b_br cbk.bk ct'.mask ct'.body (testPoly (constSignLUT d q half)))
+    ⟨lwe.mask, lwe.body + half⟩
+  choose e_br he_br_ph he_br_bd using
+    circuitBoot_row_phase_le b_br b_out ℓ_out B_br B_in hq_odd hq_br hbk he_br0 he_br1
+      ct_sgn bit v hct hv hmargin
+  let c' : RGSWCiphertext d q ℓ_out :=
+    { maskPart := fun j => ⟨0, (2 ^ (j.val * b_out) : ZMod q) •
+        (-(if bit then 1 else 0) * castPoly S)⟩
+      bodyPart := fun j => privFuncKeySwitch b_pf cbk.pfksBody (row j) }
+  refine ⟨c', fun j => (e_br j).coeffs 0 • 1 + privFuncKSNoise b_pf (row j) em1 eb1, ?_,
+    ⟨fun j => by simp [c', Ciphertext.phase], fun j => ?_⟩, fun j r => ?_⟩
+  · have hdec0 : polyDecomp b_out ℓ_out (0 : Negacyclic (ZMod q) d) = fun _ => 0 := by
+      ext j r
+      simp
+    simp [rgswCMux_eq, rgswExternalProduct_eq, hdec0, c', circuitBootstrap, row]
+  · rw [phase_privFuncKeySwitch b_pf hq_pf _ _ _ cbk.pfksBody em1 eb1 hpb (row j),
+      he_br_ph j, add_smul, map_add, mapPoly_smul, Int.coe_castRingHom, map_one]
+    cases bit <;> simp [add_assoc]
+  · have hpf : |(privFuncKSNoise b_pf (row j) em1 eb1).coeffs r| ≤
+        ((d + 1) * ℓ_pf * (2 ^ b_pf - 1 : ℕ) * B_pf : ℕ) := by
+      by_cases hn : n = 0
+      · subst hn
+        have hmask0 : (row j).mask = 0 := by
+          ext i
+          simp [row, blindRotate_eq, sampleExtract_mask]
+        rw [show privFuncKSNoise b_pf (row j) em1 eb1 = privFuncKSNoise b_pf (row j) 0 eb1 by
+          simp [privFuncKSNoise, hmask0, Radix.digit_eq_div_pow_mod]]
+        exact abs_privFuncKSNoise_le b_pf B_pf (row j) 0 eb1 (fun _ _ _ => by simp) heb1 r
+      · exact abs_privFuncKSNoise_le b_pf B_pf (row j) em1 eb1 (hem1 hn) heb1 r
+    have h1le : |(1 : Negacyclic ℤ d).coeffs r| ≤ (max 1 0 : ℕ) := by
+      by_cases hr : r.val = 0 <;> simp [Negacyclic.coeffs_one, hr]
+    have h2' := abs_mul ((e_br j).coeffs 0) ((1 : Negacyclic ℤ d).coeffs r) ▸
+      mul_le_mul (he_br_bd j) h1le (abs_nonneg _) (Int.natCast_nonneg _)
+    simp only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+      smul_eq_mul, circuitBootNoiseBound, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] at hpf h2' ⊢
+    linarith [abs_add_le ((e_br j).coeffs 0 * (1 : Negacyclic ℤ d).coeffs r)
+      ((privFuncKSNoise b_pf (row j) em1 eb1).coeffs r)]
 
 /-! ### 4. End-to-End Wiring into `RLWE.cmuxTree` -/
 

@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UndeniableSig
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Confirmation soundness and challenge hiding for undeniable signatures
@@ -126,19 +127,10 @@ theorem undeniableParallelCheat_succProbability_honest (k : ℕ → ℕ) {n : �
       undeniableParallelCheatGame g μ x z k (fun n cs i => sign (x n) (cs i)) n true =
         ((q n : ℝ≥0∞)⁻¹) ^ k n := by
     rw [undeniableParallelCheatGame]
-    simp_rw [← PMF.bind_pure_comp]
-    rw [PMF.bind_comm]
+    rhl_swap left b to_front
     refine Probability.PMF.bind_apply_of_forall _ fun b => ?_
-    have hfun : (fun a : Fin (k n) → ZMod (q n) => decide ((fun i =>
-        sign (x n) (challenge (g n) (μ n • g n) (a i) (b i))) =
-          fun i => challenge (x n • g n) (z n) (a i) (b i))) =
-        fun a : Fin (k n) → ZMod (q n) =>
-          decide (∀ i, sign (x n) (challenge (g n) (μ n • g n) (a i) (b i)) =
-            challenge (x n • g n) (z n) (a i) (b i)) :=
-      funext fun a => decide_eq_decide.mpr funext_iff
-    dsimp only [Function.comp_def]
-    rw [← Function.comp_def PMF.pure, PMF.bind_pure_comp, hfun]
-    exact map_decide_forall_sign_challenge_eq (g n) (μ n • g n) (x n) hz (k n) b
+    simpa only [PMF.map, rhl_inline, funext_iff] using
+      map_decide_forall_sign_challenge_eq (g n) (μ n • g n) (x n) hz (k n) b
   simp [Game.succProbability, heq]
 
 end Soundness

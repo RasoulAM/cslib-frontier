@@ -11,12 +11,12 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Primitives.OKVS
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.ZeroError
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.NatDegree
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -163,25 +163,22 @@ theorem not_indistinguishableWithin_obliviousGame_of_fixed_values {K R Resource 
   let pred : (Fin (m κ₀) → R) → Bool := fun P => decide ((O κ₀).decode P (keys κ₀ i₀) = v₀ i₀)
   have hreal : obliviousGame (fun κ ks => encodeDist ((O κ).rowMatrix ks) (Rinv κ ks)) valDist
       (obliviousPredAdversary keys κ₀ pred) κ₀ = PMF.pure true := by
-    simp only [obliviousGame, obliviousPredAdversary, pmf_norm, hval, ↓reduceDIte]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun P hP => congrArg PMF.pure ?_
-    simp [pred, encodeDist_correct (O κ₀) (keys κ₀) hR v₀ P hP i₀]
+    simp only [obliviousGame, obliviousPredAdversary, rhl_inline, hval, ↓reduceDIte]
+    exact PMF.bind_eq_pure_of_forall_mem_support fun P hP =>
+      congrArg PMF.pure (decide_eq_true (encodeDist_correct (O κ₀) (keys κ₀) hR v₀ P hP i₀))
   have hmap : (PMF.uniformOfFintype (Fin (m κ₀) → R)).map
       (fun P => (O κ₀).decode P (keys κ₀ i₀)) = PMF.uniformOfFintype R := by
-    rw [← encodeDist_uniform_of_uniform_values ((O κ₀).rowMatrix (keys κ₀)) (Rinv κ₀ (keys κ₀)),
-      PMF.map_bind]
     have hrow (v : Fin (n κ₀) → R) :
         (encodeDist ((O κ₀).rowMatrix (keys κ₀)) (Rinv κ₀ (keys κ₀)) v).map
           (fun P => (O κ₀).decode P (keys κ₀ i₀)) = PMF.pure (v i₀) :=
       PMF.map_eq_pure_iff.mpr fun P hP => congrFun ((mem_support_encodeDist_iff hR v P).1 hP) i₀
-    simp_rw [hrow]
-    rw [show (fun v : Fin (n κ₀) → R => PMF.pure (v i₀)) = PMF.pure ∘ fun v => v i₀ from rfl,
-      PMF.bind_pure_comp]
+    simp only [← encodeDist_uniform_of_uniform_values ((O κ₀).rowMatrix (keys κ₀))
+      (Rinv κ₀ (keys κ₀)), rhl_inline, hrow]
     exact PMF.uniformOfFintype_pi_map_eval i₀
   have hideal :
       (obliviousIdealGame (obliviousPredAdversary (R := fun _ => R) (m := m) keys κ₀ pred) κ₀)
         true ≤ (((Fintype.card R : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by
-    simp only [obliviousIdealGame, obliviousPredAdversary, pmf_norm, ↓reduceDIte]
+    simp only [obliviousIdealGame, obliviousPredAdversary, rhl_inline, ↓reduceDIte]
     rw [show (fun P : Fin (m κ₀) → R => PMF.pure (pred P)) =
         PMF.pure ∘ ((fun y => decide (y = v₀ i₀)) ∘ (fun P => (O κ₀).decode P (keys κ₀ i₀)))
         from rfl,
@@ -218,17 +215,14 @@ theorem not_indistinguishableWithin_obliviousGame_of_peelingEncode {K F Resource
   obtain ⟨j₀, hj₀⟩ := hslot
   have hreal : obliviousGame enc (fun κ _ => PMF.uniformOfFintype (Fin (n κ) → F))
       (obliviousPredAdversary keys κ₀ fun P => decide (P j₀ = 0)) κ₀ = PMF.pure true := by
-    simp only [obliviousGame, obliviousPredAdversary, pmf_norm, ↓reduceDIte]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun v _ => by
-      rw [henc v, PMF.pure_bind]
-      have hz : hpeel.peelingEncode v j₀ = 0 := by
-        rw [PeelingOrder.peelingEncode, Finset.sum_apply]
-        exact Finset.sum_eq_zero fun i _ => Pi.single_eq_of_ne (fun h => hj₀ ⟨hpeel.σ i, h.symm⟩) _
-      simp [hz]
+    simp only [obliviousGame, obliviousPredAdversary, ↓reduceDIte, henc, rhl_inline]
+    refine PMF.bind_eq_pure_of_forall_mem_support fun v _ => congrArg PMF.pure (decide_eq_true ?_)
+    rw [PeelingOrder.peelingEncode, Finset.sum_apply]
+    exact Finset.sum_eq_zero fun i _ => Pi.single_eq_of_ne (fun h => hj₀ ⟨hpeel.σ i, h.symm⟩) _
   have hideal : (obliviousIdealGame
       (obliviousPredAdversary (R := fun _ => F) (m := m) keys κ₀ fun P => decide (P j₀ = 0))
         κ₀) true ≤ (((Fintype.card F : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by
-    simp only [obliviousIdealGame, obliviousPredAdversary, pmf_norm, ↓reduceDIte]
+    simp only [obliviousIdealGame, obliviousPredAdversary, rhl_inline, ↓reduceDIte]
     rw [show (fun P : Fin (m κ₀) → F => PMF.pure (decide (P j₀ = 0))) =
         PMF.pure ∘ ((fun y => decide (y = 0)) ∘ (fun P => P j₀)) from rfl,
       PMF.bind_pure_comp, ← PMF.map_comp _ (PMF.uniformOfFintype (Fin (m κ₀) → F)) _,
@@ -304,7 +298,7 @@ theorem not_succWithin_encodeCorrectnessFailGame_of_colliding_keys {K R : ℕ �
     pure ⟨keys κ, if h : κ = κ₀ then fun i => if i = h ▸ i₀ then 1 else 0 else 0⟩
   have h1 : Game.succProbability (encodeCorrectnessFailGame O Rinv adv κ₀) = 1 := by
     refine Game.succProbability_eq_one_iff.mpr ?_
-    simp only [encodeCorrectnessFailGame, adv, pmf_norm]
+    simp only [encodeCorrectnessFailGame, adv, rhl_inline]
     refine PMF.bind_eq_pure_of_forall_mem_support fun P _ => congrArg PMF.pure (decide_eq_true ?_)
     by_contra! hall
     have h0 := hall i₀
@@ -387,7 +381,7 @@ theorem succProbability_sparseRankFailGame_singleton_eq (F : ℕ → Type*) {K :
       rw [hdot, hz, zero_mul] at h1
       exact zero_ne_one h1
   refine Game.succProbability_eq_iff_apply_true_eq.mpr ?_
-  simp only [sparseRankFailGame, pmf_norm, ← PMF.toOuterMeasure_apply_singleton,
+  simp only [sparseRankFailGame, rhl_inline, ← PMF.toOuterMeasure_apply_singleton,
     PMF.toOuterMeasure_map_apply]
   rw [show (fun w : K κ → Fin (m κ) → F κ =>
         @decide (¬ Function.Surjective ((sparseOKVS (hashSet κ) w).rowMatrix (keys κ)).mulVec)
@@ -419,7 +413,7 @@ private theorem not_succWithin_sparseRankFailGame_of_unsolvable (F : ℕ → Typ
   let adv : ∀ κ, ProbComp (Fin (n κ) → K κ) := fun κ => pure (keys κ)
   have h1 : Game.succProbability (sparseRankFailGame F hashSet adv κ₀) = 1 :=
     Game.succProbability_eq_one_iff.mpr <| by
-      simp only [sparseRankFailGame, adv, pmf_norm]
+      simp only [sparseRankFailGame, adv, rhl_inline]
       exact PMF.map_eq_pure_iff.mpr fun w _ =>
         @decide_eq_true _ (Classical.propDecidable _) (hfail w)
   exact Game.SuccWithin.not_of_lt κ₀ r₀ adv hWithin (h1 ▸ hε)
@@ -532,10 +526,8 @@ theorem indistinguishableWithin_slackEvalGame {K F State : ℕ → Type*} {Resou
       (fun _ _ => 0) := by
   refine Game.indistinguishableWithin_zero_of_eq fun κ r adv hw => ?_
   refine PMF.bind_congr_on_support _ _ _ fun ⟨q, st⟩ hmem => ?_
-  dsimp only
-  rw [← encodeDist_decode_pi_eq_uniform (O κ) q.keys (Rinv κ q.keys) q.vals
-      (hspan κ r adv hw q st hmem), PMF.bind_map]
-  rfl
+  simp only [← encodeDist_decode_pi_eq_uniform (O κ) q.keys (Rinv κ q.keys) q.vals
+    (hspan κ r adv hw q st hmem), rhl_inline]
 
 /-- **Polynomial OKVS concrete slack uniformity:** with `n κ + t κ ≤ m κ`, `vandermondeOKVS` has
 `0` distinguishing advantage whenever `q.evalKeys` are injective and disjoint from `q.keys`. -/
@@ -581,12 +573,8 @@ theorem indistinguishableWithin_slackConstEvalGame {K F State : ℕ → Type*} {
       (fun _ _ => 0) := by
   refine Game.indistinguishableWithin_zero_of_eq fun κ r adv hw => ?_
   refine PMF.bind_congr_on_support _ _ _ fun ⟨q, st⟩ hmem => ?_
-  dsimp only
   obtain ⟨hR, a₀, i₀, hhit, hxs⟩ := hspec κ r adv hw q st hmem
-  rw [← bind_encodeDist_const_decode_pi_eq_uniform (O κ) q.keys hR hhit hxs, PMF.bind_bind]
-  refine congrArg (PMF.bind _) (funext fun c => ?_)
-  rw [PMF.bind_map]
-  rfl
+  simp only [← bind_encodeDist_const_decode_pi_eq_uniform (O κ) q.keys hR hhit hxs, rhl_inline]
 
 private theorem ideal_slack_update_le {K F : ℕ → Type*} {n t : ℕ → ℕ}
     [∀ κ, Fintype (F κ)] [∀ κ, Nonempty (F κ)]
@@ -596,7 +584,7 @@ private theorem ideal_slack_update_le {K F : ℕ → Type*} {n t : ℕ → ℕ}
       {s : F κ₀ | pred₀ (Function.update f a₁ s) = true}.Subsingleton) :
     (slackEvalIdealGame (slackPredAdversary q κ₀ pred₀) κ₀) true ≤
       (((Fintype.card (F κ₀) : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by
-  simp only [slackEvalIdealGame, slackPredAdversary, pmf_norm, ↓reduceDIte]
+  simp only [slackEvalIdealGame, slackPredAdversary, rhl_inline, ↓reduceDIte]
   rw [show (fun u : Fin (t κ₀) → F κ₀ => PMF.pure (pred₀ u)) = PMF.pure ∘ pred₀ from rfl,
     PMF.bind_pure_comp, ← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
   refine (PMF.toOuterMeasure_uniformOfFintype_pi_le_of_update a₁ (pred₀ ⁻¹' {true}) fun f =>
@@ -624,7 +612,7 @@ theorem not_indistinguishableWithin_slackEvalGame_vandermonde_rateOne {F Resourc
   let pred : (Fin (t κ₀) → F) → Bool := fun u => decide (u i₀ = 0)
   have hreal : slackEvalRealGame (fun κ => vandermondeOKVS F (n κ)) Rinv
       (slackPredAdversary q κ₀ pred) κ₀ = PMF.pure true := by
-    simp only [slackEvalRealGame, slackPredAdversary, pmf_norm, ↓reduceDIte]
+    simp only [slackEvalRealGame, slackPredAdversary, rhl_inline, ↓reduceDIte]
     refine PMF.bind_eq_pure_of_forall_mem_support fun P hP => congrArg PMF.pure ?_
     have hmul : ((vandermondeOKVS F (n κ₀)).rowMatrix (q κ₀).keys) *ᵥ P = 0 := by
       simpa only [hvals] using (mem_support_encodeDist_iff hR (q κ₀).vals P).1 hP
@@ -658,8 +646,9 @@ theorem not_indistinguishableWithin_slackEvalGame_of_colliding_evalKeys {K F : �
     ¬ Game.IndistinguishableWithin (slackEvalRealGame O Rinv) slackEvalIdealGame Within ε := by
   let pred : (Fin (t κ₀) → F κ₀) → Bool := fun u => decide (u a₀ = u a₁)
   have hreal : slackEvalRealGame O Rinv (slackPredAdversary q κ₀ pred) κ₀ = PMF.pure true := by
-    simp only [slackEvalRealGame, slackPredAdversary, pmf_norm, ↓reduceDIte]
-    exact PMF.bind_eq_pure_of_forall_mem_support fun P _ => congrArg PMF.pure (by simp [pred, hcol])
+    simp only [slackEvalRealGame, slackPredAdversary, rhl_inline, ↓reduceDIte]
+    exact PMF.bind_eq_pure_of_forall_mem_support fun P _ =>
+      congrArg PMF.pure (decide_eq_true (congrArg ((O κ₀).decode P) hcol))
   have hideal := ideal_slack_update_le q pred a₁ fun f s₁ hs₁ s₂ hs₂ => by
     simp only [Set.mem_ofPred_eq, pred, decide_eq_true_eq, Function.update_of_ne hne,
       Function.update_self] at hs₁ hs₂
@@ -740,7 +729,7 @@ theorem not_indistinguishableWithin_slackEvalGame_vandermonde_insufficientSlack
     exact one_ne_zero heq
   have hreal : slackEvalRealGame (fun κ => vandermondeOKVS F (n κ + 1)) Rinv
       (slackPredAdversary q κ₀ pred) κ₀ = PMF.pure true := by
-    simp only [slackEvalRealGame, slackPredAdversary, pmf_norm, ↓reduceDIte]
+    simp only [slackEvalRealGame, slackPredAdversary, rhl_inline, ↓reduceDIte]
     refine PMF.bind_eq_pure_of_forall_mem_support fun P hP => congrArg PMF.pure ?_
     have hmul : ((vandermondeOKVS F (n κ₀ + 1)).rowMatrix (q κ₀).keys) *ᵥ P = 0 := by
       simpa only [hvals] using (mem_support_encodeDist_iff hR (q κ₀).vals P).1 hP

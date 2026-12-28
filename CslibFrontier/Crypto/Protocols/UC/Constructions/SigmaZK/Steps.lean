@@ -29,7 +29,8 @@ Internal proof machinery for `CslibFrontier/Crypto/Protocols/UC/Constructions/Si
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.SigmaZKInternal.exec_real_eq_runWith`,
+* `Cslib.Crypto.Protocols.UC.SigmaZKInternal.closeEval_sigmaZKProtocol_handle`,
+  `Cslib.Crypto.Protocols.UC.SigmaZKInternal.exec_real_eq_runWith`,
   `Cslib.Crypto.Protocols.UC.SigmaZKInternal.exec_ideal_eq_runWith`.
 -/
 
@@ -579,6 +580,14 @@ private theorem idealOracle_eq_idealStep [DecidableRel cfg.rel] [DecidableEq X] 
             (fzkMembership_onBackdoor_deliver_eq cfg sf)]
           exact PMF.pure_map _ _
       | _ => exact PMF.pure_map _ _
+
+/-- Single-step closed evaluation of the corruption-routed real protocol `sigmaZKProtocol cfg`
+equals `realStep cfg κ C`. -/
+theorem closeEval_sigmaZKProtocol_handle [DecidableRel cfg.rel] [DecidableEq X] [DecidableEq T]
+    [DecidableEq Z] (κ : ℕ) (C : Finset (Fin 2)) (q : ExecQ W X T E Z) (s : RealState cfg κ) :
+    Machine.closeEval (((corruptRouter C (sigmaZKProtocol cfg κ C)).handle q).run s) =
+      realStep cfg κ C q s :=
+  realOracle_eq_realStep cfg κ C q s
 
 /-- Real dummy-adversary execution equals `ProbOracleComp.runWith (realStep cfg κ C)`. -/
 theorem exec_real_eq_runWith [DecidableRel cfg.rel] [DecidableEq X] [DecidableEq T]

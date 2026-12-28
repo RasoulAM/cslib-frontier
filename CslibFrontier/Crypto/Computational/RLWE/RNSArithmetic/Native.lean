@@ -425,13 +425,36 @@ theorem bgvRNSModDownResidues_eq {k t q_last : ℕ} (B' : RNSBasis k)
       Int.toNat_natCast, ← ZMod.val_mul]
     simp [bgvRNSModDown]
 
-/-- `bgvRNSModDownPolyResidues` computes the canonical limb residue lists of `bgvRNSModDownPoly`. -/
+/-- `bgvRNSModDownPolyResidues` computes the canonical limb residue lists of `bgvRNSModDownPoly`
+whenever `d ≠ 0 → ¬ B'.Q ∣ t → Nat.Coprime t q_last` (covering `k = 0`, `d = 0`, `t = 0`, and all
+`B'.Q ∣ t` unconditionally). -/
 theorem bgvRNSModDownPolyResidues_eq {k d t q_last : ℕ} (B' : RNSBasis k)
-    (hcop_Q : Nat.Coprime B'.Q q_last) (hcop_t : Nat.Coprime t q_last)
+    (hcop_Q : Nat.Coprime B'.Q q_last)
+    (hcop_t : d ≠ 0 → ¬ B'.Q ∣ t → Nat.Coprime t q_last)
     (r : ∀ i : Fin k, Negacyclic (ZMod (B'.q i)) d) (c_last : Negacyclic (ZMod q_last) d) :
     bgvRNSModDownPolyResidues (List.ofFn B'.q) (List.ofFn fun i => polyResidues (r i).coeffs)
         t q_last (polyResidues c_last.coeffs) =
       List.ofFn fun i => polyResidues (bgvRNSModDownPoly B' t q_last r c_last i).coeffs := by
+  by_cases hd0 : d = 0
+  · subst hd0
+    simp only [bgvRNSModDownPolyResidues, polyResidues, List.ofFn_zero, List.zip_nil_right,
+      List.map_nil, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
+    exact congrArg List.ofFn (funext fun _ => rfl)
+  by_cases hdvd : B'.Q ∣ t
+  · simp only [bgvRNSModDownPolyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn,
+      bgvRNSModDownPoly, bgvRNSModDown, polyResidues, Function.comp_def]
+    refine congrArg List.ofFn <| funext fun i => ?_
+    have : NeZero (B'.q i) := ⟨B'.q_ne_zero i⟩
+    have hq_dvd_t : B'.q i ∣ t := (B'.q_dvd_Q i).trans hdvd
+    have ht_zero : (t : ZMod (B'.q i)) = 0 := (ZMod.natCast_eq_zero_iff t _).mpr hq_dvd_t
+    obtain ⟨m, hm⟩ := Int.natCast_dvd_natCast.mpr hq_dvd_t
+    have hcop_i : Nat.Coprime q_last (B'.q i) := (hcop_Q.coprime_dvd_left (B'.q_dvd_Q i)).symm
+    have hinv_i : BinaryGcd.modInv q_last (B'.q i) = ((q_last : ZMod (B'.q i))⁻¹).val :=
+      BinaryGcd.modInv_eq_zmod_inv_val (B'.q_pos i) hcop_i
+    refine congrArg List.ofFn <| funext fun j => ?_
+    rw [ht_zero, zero_mul, add_zero, hinv_i, hm, mul_assoc, Int.add_mul_emod_self_left,
+      Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
+      Int.toNat_natCast, ← ZMod.val_mul]
   dsimp only [bgvRNSModDownPolyResidues]
   rw [Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
   refine congrArg List.ofFn <| funext fun i => ?_
@@ -439,7 +462,8 @@ theorem bgvRNSModDownPolyResidues_eq {k d t q_last : ℕ} (B' : RNSBasis k)
   rw [polyResidues, polyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn, polyResidues]
   refine congrArg List.ofFn <| funext fun j => ?_
   have hscalar := congrArg (fun l => l.getD i.val 0)
-    (bgvRNSModDownResidues_eq B' hcop_Q hcop_t (fun l => (r l).coeffs j) (c_last.coeffs j))
+    (bgvRNSModDownResidues_eq B' hcop_Q (hcop_t hd0 hdvd)
+      (fun l => (r l).coeffs j) (c_last.coeffs j))
   simpa [bgvRNSModDownResidues, bgvRNSModDownPoly, Cslib.ForMathlib.List.zip_ofFn,
     List.getD_eq_getElem?_getD, i.isLt] using hscalar
 
@@ -702,7 +726,7 @@ private example :
     rnsDecodePoly_rnsPolyMulResidues B a b, hab,
     by rw [rnsEncodeScalar_eq, fastBconvResidues_eq],
     by rw [rnsEncodeScalar_eq, fastBconvCenteredResidues_eq],
-    hmd, bgvRNSModDownPolyResidues_eq B.init B.coprime_init_Q_last (by decide) _ _,
+    hmd, bgvRNSModDownPolyResidues_eq B.init B.coprime_init_Q_last (fun _ _ => by decide) _ _,
     by decide, bgvModSwitchPolyResidues_eq a⟩
 
 -- Witness 2: Non-coprime moduli `[6, 10]` violate CRT reconstruction (`rnsDecodeScalar` is always

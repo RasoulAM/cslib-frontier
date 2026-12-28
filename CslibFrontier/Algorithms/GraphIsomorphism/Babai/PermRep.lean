@@ -51,6 +51,11 @@ set and transversal-sifting consumer tracked under the same issue.
   `ComputableInPolyTime` operations (`id`, `applyNat`, `comp`, `inv`, `isValid`).
 * `PermGroupGen` (`encPermGroupGen`): concrete generator lists with subgroup semantics
   `PermGroupGen.toSubgroup`.
+* `PermSizeBound` (`PermSizeBound.mono`, `PermSizeBound.of_encFinPerm`,
+  `PermSizeBound.of_mem_permGroupGen`, `PermSizeBound.id`, `PermSizeBound.inv`,
+  `PermSizeBound.comp`, `PermSizeBound.enc_length_le`): reusable encoded-size invariant on
+  `FinPerm` closed under `FinPerm.id`, `FinPerm.inv`, and left-dominant `FinPerm.comp`, used for
+  polynomial-time iteration bounds in `schreierOrbit` and downstream Schreier-Sims modules.
 * `SchreierEntry` (`encSchreierEntry`), `schreierOrbit`, and `orbitPoints`: deterministic
   bounded-BFS Schreier transversal storing one explicit coset representative per reached orbit
   point (rather than parent-pointer tree edges), certified duplicate-free
@@ -325,6 +330,65 @@ theorem mem_toSubgroup_of_mem_gens {G : PermGroupGen} (hG : G.Valid) {g : FinPer
   Subgroup.subset_closure ⟨g, hg, rfl⟩
 
 end PermGroupGen
+
+/-! ### Reusable encoded-size invariant for `FinPerm` -/
+
+/-- Uniform size bound `≤ M` on a concrete permutation `p`'s degree, image length, and image
+entries, ensuring `(encFinPerm p).length` stays quadratically bounded in `M`. -/
+@[expose] def PermSizeBound (M : ℕ) (p : FinPerm) : Prop :=
+  p.deg ≤ M ∧ p.img.length ≤ M ∧ ∀ v ∈ p.img, v ≤ M
+
+namespace PermSizeBound
+
+/-- `PermSizeBound` is monotone in the upper bound `M`. -/
+theorem mono {M N : ℕ} {p : FinPerm} (hp : PermSizeBound M p) (hMN : M ≤ N) :
+    PermSizeBound N p :=
+  ⟨hp.1.trans hMN, hp.2.1.trans hMN, fun v hv => (hp.2.2 v hv).trans hMN⟩
+
+/-- Any concrete permutation satisfies `PermSizeBound` at its own encoded length. -/
+theorem of_encFinPerm (p : FinPerm) : PermSizeBound (encFinPerm p).length p := by
+  have hdeg := encFinPerm_deg_length_le p
+  have himg := encFinPerm_img_length_le p
+  refine ⟨by enc_len at hdeg, (length_le_length_encList encUnary p.img).trans himg, fun v hv => ?_⟩
+  have hv' := (SizedListEncoding.length_elem_le (encA := encUnary) (encL := encList encUnary)
+    p.img v hv).trans himg
+  enc_len at hv'
+
+/-- Every generator in `G.gens` satisfies `PermSizeBound` at `(encPermGroupGen G).length`. -/
+theorem of_mem_permGroupGen {G : PermGroupGen} {g : FinPerm} (hg : g ∈ G.gens) :
+    PermSizeBound (encPermGroupGen G).length g :=
+  (of_encFinPerm g).mono <|
+    (SizedListEncoding.length_elem_le (encA := encFinPerm) (encL := encList encFinPerm)
+      G.gens g hg).trans (encPermGroupGen_gens_length_le G)
+
+/-- `FinPerm.id n` satisfies `PermSizeBound M` whenever `n ≤ M`. -/
+theorem id {M n : ℕ} (hn : n ≤ M) : PermSizeBound M (FinPerm.id n) :=
+  ⟨hn, by simpa only [FinPerm.id, List.length_range] using hn,
+    fun _ hv => (List.mem_range.1 hv).le.trans hn⟩
+
+/-- Inversion `FinPerm.inv` preserves `PermSizeBound M`. -/
+theorem inv {M : ℕ} {p : FinPerm} (hp : PermSizeBound M p) : PermSizeBound M p.inv :=
+  ⟨hp.1, by simpa only [FinPerm.inv, List.length_map, List.length_range] using hp.1, fun _ hv =>
+    let ⟨_, _, h⟩ := List.mem_map.1 hv
+    h ▸ List.idxOf_le_length.trans hp.2.1⟩
+
+/-- Composition `p.comp q` satisfies `PermSizeBound M` whenever the left factor `p` does,
+regardless of `q` (even on malformed right factors). -/
+theorem comp {M : ℕ} {p : FinPerm} (hp : PermSizeBound M p) (q : FinPerm) :
+    PermSizeBound M (p.comp q) :=
+  ⟨hp.1, by simpa only [FinPerm.comp, List.length_map, List.length_range] using hp.1, fun _ hv =>
+    let ⟨_, _, h⟩ := List.mem_map.1 hv
+    h ▸ List.getD_le_of_forall_le hp.2.2 _⟩
+
+/-- `PermSizeBound M p` yields an explicit quadratic upper bound on `(encFinPerm p).length`. -/
+theorem enc_length_le {M : ℕ} {p : FinPerm} (hp : PermSizeBound M p) :
+    (encFinPerm p).length ≤ 2 * M + 1 + M * (2 * M + 1) := by
+  have himg : (encList encUnary p.img).length ≤ M * (2 * M + 1) :=
+    length_encList_unary_le hp.2.1 hp.2.2
+  have hdeg : p.deg ≤ M := hp.1
+  enc_len [encFinPerm_apply, encFinPermFields]
+
+end PermSizeBound
 
 /-! ### Certified BFS Schreier transversal -/
 
@@ -612,38 +676,9 @@ private theorem computableInPolyTime_schreierStep :
       · enc_len [encList_append]
       · omega)
 
-private def SchreierSizeBound (G : PermGroupGen) (w : FinPerm) : Prop :=
-  w.deg ≤ (encPermGroupGen G).length ∧
-    w.img.length ≤ (encPermGroupGen G).length ∧
-    ∀ v ∈ w.img, v ≤ (encPermGroupGen G).length
-
-private theorem finPerm_comp_sizeBound {G : PermGroupGen} {s w : FinPerm}
-    (hs : s ∈ G.gens ++ G.gens.map FinPerm.inv) : SchreierSizeBound G (s.comp w) := by
-  have hgen : ∀ g ∈ G.gens, SchreierSizeBound G g := fun g hg => by
-    have hL := (SizedListEncoding.length_elem_le (encA := encFinPerm) (encL := encList encFinPerm)
-      G.gens g hg).trans (encPermGroupGen_gens_length_le G)
-    have hdeg := encFinPerm_deg_length_le g
-    have himg := (encFinPerm_img_length_le g).trans hL
-    refine ⟨by enc_len at hdeg,
-      (length_le_length_encList encUnary g.img).trans himg, fun v hv => ?_⟩
-    have hv' := SizedListEncoding.length_elem_le (encA := encUnary) (encL := encList encUnary)
-      g.img v hv
-    enc_len at hv'
-  have hs' : s.deg ≤ (encPermGroupGen G).length ∧ ∀ v ∈ s.img, v ≤ (encPermGroupGen G).length := by
-    rcases List.mem_append.1 hs with hg | hinv
-    · exact ⟨(hgen s hg).1, (hgen s hg).2.2⟩
-    · obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hinv
-      exact ⟨(hgen g hg).1, fun _ hv =>
-        let ⟨_, _, h⟩ := List.mem_map.1 hv
-        h ▸ List.idxOf_le_length.trans (hgen g hg).2.1⟩
-  exact ⟨hs'.1, by simpa only [FinPerm.comp, List.length_map, List.length_range] using hs'.1,
-    fun _ hv =>
-      let ⟨_, _, h⟩ := List.mem_map.1 hv
-      h ▸ List.getD_le_of_forall_le hs'.2 _⟩
-
 private theorem encList_schreierEntry_length_le (G : PermGroupGen) {acc : List SchreierEntry}
     (hnd : (acc.map SchreierEntry.point).Nodup)
-    (hacc : ∀ e ∈ acc, e.point < G.deg ∧ SchreierSizeBound G e.witness) :
+    (hacc : ∀ e ∈ acc, e.point < G.deg ∧ PermSizeBound (encPermGroupGen G).length e.witness) :
     (encList encSchreierEntry acc).length ≤
       (encPermGroupGen G).length *
         (2 * (4 * (encPermGroupGen G).length + 2 +
@@ -658,11 +693,9 @@ private theorem encList_schreierEntry_length_le (G : PermGroupGen) {acc : List S
         let ⟨e, he, h⟩ := List.mem_map.1 hy
         h ▸ (hacc e he).1
   refine length_encList_le_mul encSchreierEntry (hlen.trans hdegL) fun e he => ?_
-  obtain ⟨hpt, hw_deg, hw_len, hw_mem⟩ := hacc e he
-  have himg : (encList encUnary e.witness.img).length ≤ L * (2 * L + 1) :=
-    length_encList_unary_le hw_len hw_mem
-  have hptL : e.point ≤ L := hpt.le.trans hdegL
-  enc_len [encSchreierEntry_apply, encSchreierEntryFields, encFinPerm_apply, encFinPermFields]
+  have hw := (hacc e he).2.enc_length_le
+  have hptL : e.point ≤ L := (hacc e he).1.le.trans hdegL
+  enc_len [encSchreierEntry_apply, encSchreierEntryFields]
 
 /-- `schreierOrbit` is computable in polynomial time on `PermGroupGen × ℕ`. -/
 theorem computableInPolyTime_schreierOrbit :
@@ -676,16 +709,17 @@ theorem computableInPolyTime_schreierOrbit :
     (init := fun p : PermGroupGen × ℕ => schreierInit p.1 p.2) (step := schreierStep)
     (by polytime) (by polytime) hinit computableInPolyTime_schreierStep
     (fun p _ acc => (acc.map SchreierEntry.point).Nodup ∧
-      ∀ e ∈ acc, e.point < p.1.deg ∧ SchreierSizeBound p.1 e.witness)
+      ∀ e ∈ acc, e.point < p.1.deg ∧ PermSizeBound (encPermGroupGen p.1).length e.witness)
     (fun p => schreierInit_inv fun _ => by
       have h := encPermGroupGen_deg_length_le p.1
-      have hdegL : p.1.deg ≤ (encPermGroupGen p.1).length := by enc_len at h
-      exact ⟨hdegL, (by simpa only [FinPerm.id, List.length_range] using hdegL),
-        fun v hv => (List.mem_range.1 hv).le.trans hdegL⟩)
+      exact PermSizeBound.id (by enc_len at h))
     (fun p _ acc _ hinv => foldl_schreierInsert_inv hinv.1 hinv.2 fun c hc => by
       obtain ⟨_, _, hs⟩ := List.mem_flatMap.1 hc
-      obtain ⟨_, hsmem, rfl⟩ := List.mem_map.1 hs
-      exact finPerm_comp_sizeBound hsmem)
+      obtain ⟨s, hsmem, rfl⟩ := List.mem_map.1 hs
+      rcases List.mem_append.1 hsmem with hg | hinv'
+      · exact (PermSizeBound.of_mem_permGroupGen hg).comp _
+      · obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hinv'
+        exact (PermSizeBound.of_mem_permGroupGen hg).inv.comp _)
     (size := fun p =>
       let L := (encPermGroupGen p.1).length
       L * (2 * (4 * L + 2 + L * (2 * L + 1)) + 1))

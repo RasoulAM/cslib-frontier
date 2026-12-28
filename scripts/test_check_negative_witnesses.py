@@ -601,6 +601,122 @@ class NegativeWitnessesTests(unittest.TestCase):
         self.assertIn("Cslib.Crypto.Demo.cpaGame₀", err)
         self.assertIn("Cslib.Crypto.Demo.indExperiment1", err)
 
+    def test_rejects_contradictory_premises_and_uninhabited_binders(self) -> None:
+        bad_witnesses = [
+            "theorem w_false_binder (h : False) : Game.succProbability (toyForgingGame 0) = 1 := False.elim h",
+            "theorem w_anon_false_binder (_ : False) : Game.succProbability (toyForgingGame 0) = 1 := by trivial",
+            "theorem w_implicit_false {h : False} : Game.succProbability (toyForgingGame 0) = 1 := False.elim h",
+            "theorem w_inst_false [False] : Game.succProbability (toyForgingGame 0) = 1 := by trivial",
+            "theorem w_conj_false (h : 0 < n ∧ False) : Game.succProbability (toyForgingGame 0) = 1 := False.elim h.2",
+            "theorem w_zero_lt_zero (h : 0 < 0) : Game.succProbability (toyForgingGame 0) = 1 := by omega",
+            "theorem w_not_true (h : ¬ True) : Game.succProbability (toyForgingGame 0) = 1 := False.elim (h trivial)",
+            "theorem w_false_imp : False → Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_dep_false_imp : (_ : False) → Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_unicode_false_imp : (h₀ : False) → Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_unicode_empty_imp : (α : Empty) → Game.succProbability (toyForgingGame 0) = 1 := Empty.elim",
+            "theorem w_unicode_fin0_imp : (κ : Fin 0) → Game.succProbability (toyForgingGame 0) = 1 := Fin.elim0",
+            "theorem w_conj_false_imp : (0 < n ∧ False) → Game.succProbability (toyForgingGame 0) = 1 := fun h => False.elim h.2",
+            "theorem w_forall_false : ∀ (_ : False), Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_forall_bare_false : ∀ _ : False, Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_forall_bare_paren_false : ∀ h : (False), Game.succProbability (toyForgingGame 0) = 1 := False.elim",
+            "theorem w_forall_bare_paren_lt : ∀ h : (0 < 0), Game.succProbability (toyForgingGame 0) = 1 := by omega",
+            "theorem w_forall_bare_paren_not_true : ∀ h : (¬ True), Game.succProbability (toyForgingGame 0) = 1 := fun h => False.elim (h trivial)",
+            "theorem w_forall_bare_paren_conj : ∀ h : (0 < n ∧ False), Game.succProbability (toyForgingGame 0) = 1 := fun h => False.elim h.2",
+            "theorem w_forall_bare_paren_fin0 : ∀ x : (Fin 0), Game.succProbability (toyForgingGame 0) = 1 := Fin.elim0",
+            "theorem w_forall_bare_paren_eq_conj : ∀ h : (0 = 1) ∧ P, Game.succProbability (toyForgingGame 0) = 1 := fun h => by omega",
+            "theorem w_forall_imp_false : ∀ n : Nat, False → Game.succProbability (toyForgingGame n) = 1 := fun _ => False.elim",
+            "theorem w_let_imp_false : let n := 0; False → Game.succProbability (toyForgingGame n) = 1 := False.elim",
+            "theorem w_and_imp_false : True ∧ (False → Game.succProbability (toyForgingGame 0) = 1) := ⟨trivial, False.elim⟩",
+            "theorem w_toy_fin0 (x : Fin 0) : Game.succProbability (toyForgingGame x) = 1 := Fin.elim0 x",
+            "theorem w_toy_fin0_imp : Fin 0 → Game.succProbability (toyForgingGame 0) = 1 := Fin.elim0",
+            "theorem w_toy_empty (x : Empty) : Game.succProbability (toyForgingGame x) = 1 := Empty.elim x",
+            "theorem w_toy_empty_imp : Empty → Game.succProbability (toyForgingGame 0) = 1 := Empty.elim",
+            "theorem w_toy_pempty (x : PEmpty) : Game.succProbability (toyForgingGame x) = 1 := PEmpty.elim x",
+        ]
+        for thm in bad_witnesses:
+            with self.subTest(thm=thm):
+                self.write(
+                    "CslibFrontier/Crypto/UnclosedToy/Security.lean",
+                    HEADER
+                    + "def toyForgingGame (adv : Nat) : Game := PMF.pure false\n"
+                    + thm + "\n"
+                    + "end Cslib.Crypto.Demo\n",
+                )
+                code, _, err = self.run_main("--base", self.base_sha)
+                self.assertEqual(code, 1, f"contradictory/uninhabited witness falsely accepted: {thm}")
+                self.assertIn("toyForgingGame", err)
+
+        # Legitimate data binders named `h`, algebraic hypotheses, arrows, zero-bound functions,
+        # `Fin 1` / `Unit.unit` auxiliaries, and `P → False` refutations still pass.
+        good_witnesses = [
+            "theorem w_pos_hyp (n : Nat) (hn : 0 < n) : Game.succProbability (toyForgingGame n) = 1 := rfl",
+            "theorem w_prime_hyp (p : Nat) (hp : Nat.Prime p) : Game.succProbability (toyForgingGame p) = 1 := rfl",
+            "theorem w_data_binder_h (h : ∀ κ : Nat, Nat) : Game.succProbability (toyForgingGame (h 0)) = 1 := rfl",
+            "theorem w_alg_hyp (hA : ¬ ∃ t : Nat, t + 1 = 0) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_card_hyp (h : n + 1 ≤ m) : Game.succProbability (toyForgingGame n) = 1 := rfl",
+            "theorem w_dep_arrow : (n : Nat) → Game.succProbability (toyForgingGame n) = 1 := fun _ => rfl",
+            "theorem w_val_arrow : Nat → Game.succProbability (toyForgingGame 0) = 1 := fun _ => rfl",
+            "theorem w_zero_bound : ¬ Game.IndistinguishableWithin (fun _ => toyForgingGame 0) (fun _ => PMF.pure false) Within (fun _ _ => 0) := id",
+            "theorem w_fin1_stage (i : Fin 1) : Game.succProbability (toyForgingGame i.val) = 1 := rfl",
+            "theorem w_unit_aux : Game.succProbability (toyForgingGame (let _ := Unit.unit; 0)) = 1 := rfl",
+            "theorem w_ex_falso_fn (f : (h : False) → True) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_forall_ex_falso_fn : ∀ f : (h : False) → True, Game.succProbability (toyForgingGame 0) = 1 := fun _ => rfl",
+            "theorem w_forall_fin0_fn : ∀ f : (i : Fin 0) → Nat, Game.succProbability (toyForgingGame 0) = 1 := fun _ => rfl",
+            "theorem w_forall_empty_implicit_fn : ∀ f : {x : Empty} → Nat, Game.succProbability (toyForgingGame 0) = 1 := fun _ => rfl",
+            "theorem w_forall_inst_false_fn : ∀ f : [False] → Nat, Game.succProbability (toyForgingGame 0) = 1 := fun _ => rfl",
+            "theorem w_zero_dim_vec (v : Fin 0 → Nat) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_empty_finset (s : Finset Empty) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_or_prec (P Q : Prop) (h : P ∨ Q ∧ False) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_imp_prec_rhs (P Q : Prop) (h : P → Q ∧ False) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_imp_prec_lhs (P Q : Prop) (h : False ∧ P → Q) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_iff_prec (P Q : Prop) (h : P ↔ Q ∧ False) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_neg_exists (P : Nat → Prop) (h : ¬ ∃ x : Nat, P x ∧ 0 = 1) : Game.succProbability (toyForgingGame 0) = 1 := rfl",
+            "theorem w_refutation : Game.Indistinguishable (fun _ => toyForgingGame 0) (fun _ => PMF.pure false) → False := id",
+        ]
+        for thm in good_witnesses:
+            with self.subTest(good=thm):
+                self.write(
+                    "CslibFrontier/Crypto/UnclosedToy/Security.lean",
+                    HEADER
+                    + "def toyForgingGame (adv : Nat) : Game := PMF.pure false\n"
+                    + thm + "\n"
+                    + "end Cslib.Crypto.Demo\n",
+                )
+                code, out, err = self.run_main("--base", self.base_sha)
+                self.assertEqual((code, err), (0, ""), f"valid witness rejected: {thm}")
+                self.assertIn("passed", out)
+
+    def test_advisory_mode_reports_findings_and_exits_zero(self) -> None:
+        self.write(
+            "CslibFrontier/Crypto/AdvisoryOnly/Security.lean",
+            HEADER
+            + "def unwitnessedAdvGame (adv : Nat) : Game := PMF.pure false\n"
+            + "end Cslib.Crypto.Demo\n",
+        )
+        # Default ratchet mode fails with exit 1 on unwitnessed games.
+        code, _, err = self.run_main("--base", self.base_sha)
+        self.assertEqual(code, 1)
+        self.assertIn("unwitnessedAdvGame", err)
+
+        # Advisory mode prints the missing-witness notice and exits 0.
+        code, out, err = self.run_main("--base", self.base_sha, "--advisory")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("advisory", out)
+        self.assertIn("unwitnessedAdvGame", out)
+
+        # Git errors still fail non-zero in advisory mode.
+        with self.assertRaises(SystemExit):
+            self.run_main("--base", "nonexistent-ref-for-test", "--advisory")
+
+        # Parse errors also still exit 1 in advisory mode.
+        self.write(
+            "CslibFrontier/Crypto/AdvisoryOnly/BrokenComment.lean",
+            "/- unclosed block comment\n",
+        )
+        code, _, err = self.run_main("--base", self.base_sha, "--advisory")
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR:", err)
+
 
 if __name__ == "__main__":
     unittest.main()

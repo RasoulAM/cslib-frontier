@@ -84,7 +84,8 @@ No `CslibFrontierResults/` entry is claimed.
   `ℓ_∞` noise bound for `bgvRNSModDownCt`.
 * `Cslib.Crypto.RLWE.BGV.rnsMulModSwitch_phase_and_noise_le`: combined phase, residue, and noise
   bounds for `rnsMulModSwitch`.
-* `Cslib.Crypto.RLWE.BGV.rnsDecrypt_correct`, `Cslib.Crypto.RLWE.BGV.rnsDecrypt_rnsEncrypt`,
+* `Cslib.Crypto.RLWE.BGV.rnsDecrypt_eq`, `Cslib.Crypto.RLWE.BGV.rnsDecrypt_correct`,
+  `Cslib.Crypto.RLWE.BGV.rnsDecrypt_rnsEncrypt`,
   `Cslib.Crypto.RLWE.BGV.rnsDecrypt_rnsModSwitch`,
   `Cslib.Crypto.RLWE.BGV.rnsDecrypt_rnsMulModSwitch`: decryption correctness for bounded-noise,
   fresh, modulus-switched, and multiplied-and-switched RNS-BGV ciphertexts.
@@ -149,6 +150,15 @@ noncomputable def rnsDecrypt {k d : ℕ} (t : ℕ) (B : RNSBasis k)
     (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (rct : ∀ i : Fin k, Ciphertext d (B.q i)) : Negacyclic (ZMod t) d :=
   decrypt t 0 ⟨0, (rnsPolyEquiv B d).symm fun i => (rct i).phase (s i)⟩
+
+/-- Unfolding interface lemma for `rnsDecrypt`. -/
+theorem rnsDecrypt_eq {k d : ℕ} (t : ℕ) (B : RNSBasis k)
+    (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
+    (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
+    rnsDecrypt t B s rct =
+      decrypt t 0 ⟨0, (rnsPolyEquiv B d).symm fun i => (rct i).phase (s i)⟩ := by
+  unfold rnsDecrypt
+  rfl
 
 /-! ### 2. Phase Identities and Noise Bounds -/
 

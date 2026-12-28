@@ -15,6 +15,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.Dot
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Prime
 import CslibFrontier.Computability.Complexity.AffineDisperser.PolyTime
@@ -49,13 +50,6 @@ open Turing.MultiTapeTM ComputableInPolyTime
 open Cslib.BitString (listDot)
 
 /-! ### Local `fun_prop` and size-bound helpers -/
-
-@[local fun_prop]
-private theorem polyTime_xor {α : Type} {enc : α ↪ List Bool} {a b : α → Bool}
-    (ha : ComputableInPolyTime a enc encBool) (hb : ComputableInPolyTime b enc encBool) :
-    ComputableInPolyTime (fun x => a x ^^ b x) enc encBool :=
-  (of_finite (fun p : Bool × Bool => p.1 ^^ p.2)
-    (encIn := encProd encBool encBool) (encOut := encBool)).comp (ha.prod hb)
 
 @[local fun_prop]
 private theorem polyTime_bitsIsEmpty {α : Type} {enc : α ↪ List Bool} {l : α → List Bool}

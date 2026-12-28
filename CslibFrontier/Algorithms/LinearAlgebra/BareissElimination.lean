@@ -47,9 +47,10 @@ equivalent to the minor-scaled Bareiss–Jordan matrix `Matrix.bareissMatrix` fr
   column-by-column fraction-free Bareiss–Jordan integer elimination, with array-backed `@[csimp]`
   implementations.
 * `rationalElim`, `rationalElimImpl`, `ratRref`, `ratRank`, `ratRowBasis`, `ratKernelBasis`,
-  `augmentRatTable`, `augmentRatTableImpl`, `ratSolve`, `ratSolveImpl`: rational reduced row
-  echelon form, exact rank, linearly independent row and kernel bases, and canonical linear system
-  solving with certified inconsistency and array-backed `@[csimp]` implementations.
+  `augmentRatTable`, `augmentRatTableImpl`, `ratSolve`, `ratSolveImpl`, `ratMatrixInvViaSolve`:
+  rational reduced row echelon form, exact rank, linearly independent row and kernel bases,
+  canonical linear system solving with certified inconsistency and array-backed `@[csimp]`
+  implementations, and columnwise matrix inversion via `ratSolve`.
 * `stageEntryBound`: uniform Hadamard/factorial bound on intermediate integer entries and output
   rational numerators and denominators.
 
@@ -60,9 +61,10 @@ equivalent to the minor-scaled Bareiss–Jordan matrix `Matrix.bareissMatrix` fr
 * `rationalElim_spec`, `ratRref_isReducedRowEchelon`, `ratRank_eq`: `rationalElim` produces a
   genuine `Matrix.IsPivotedBy` / `Matrix.IsReducedRowEchelon` matrix over `ℚ` preserving row space
   and rank, with linearly independent spanning row and kernel bases.
-* `ratSolve_spec`, `ratSolve_ofMatrix_eq_inv_mulVec`: `ratSolve` returns a canonical solution
-  vector iff `A *ᵥ x = b` is consistent, and returns `some (List.ofFn (M⁻¹ *ᵥ b))` for invertible
-  `M`.
+* `ratSolve_spec`, `ratSolve_ofMatrix_eq_inv_mulVec`, `ratMatrixInvViaSolve_entry`: `ratSolve`
+  returns a canonical solution vector iff `A *ᵥ x = b` is consistent, returns
+  `some (List.ofFn (M⁻¹ *ᵥ b))` for invertible `M`, and yields exact matrix inverse entries via
+  `ratMatrixInvViaSolve`.
 * `bareissInv_entry_bound`, `size_stageEntryBound_le`, `rationalElim_entry_bounds`,
   `ratSolve_entry_bounds`: polynomial Hadamard/factorial entry magnitude and `Nat.size`
   bit-length bounds for all intermediate states and rational outputs.
@@ -2264,5 +2266,38 @@ theorem ratSolve_entry_bounds (sys : LinearSystemInput) {b : ℕ}
   obtain ⟨c, _, rfl⟩ := List.mem_map.mp hq
   simpa only [one_mul] using find?_zip_divInt_bounds hinv (M := B) hbd (c := c)
     (j := ⟨sys.matrix.numCols, Nat.lt_succ_self _⟩) 1 (by decide) (d := 0) (by simpa using h1B)
+
+/-- Invert a rational square matrix `M : RatTable` via column-by-column `ratSolve`. -/
+@[expose] def ratMatrixInvViaSolve (M : RatTable) : RatTable :=
+  let m := M.numRows
+  let cols : List (List ℚ) := (List.range m).map fun j =>
+    let rhs : List ℚ := (List.range m).map fun i => if i = j then 1 else 0
+    (ratSolve ⟨M, rhs⟩).solution.getD []
+  RowTable.tabulate m m fun i j => (cols.getD j []).getD i 0
+
+/-- Every `(i, j)` entry of `ratMatrixInvViaSolve T` equals `M⁻¹ i j` whenever `T` is a
+well-formed `m × m` `RatTable` representing a nonsingular matrix `M`. -/
+theorem ratMatrixInvViaSolve_entry {m : ℕ} (M : _root_.Matrix (Fin m) (Fin m) ℚ)
+    (hM : M.det ≠ 0) (T : RatTable) (hTr : T.numRows = m) (hTc : T.numCols = m)
+    (hTwf : T.WellFormed) (hT : ∀ i j : Fin m, T.entry i.val j.val = M i j)
+    (i j : Fin m) :
+    (ratMatrixInvViaSolve T).entry i.val j.val = M⁻¹ i j := by
+  have hTeq : T = RowTable.ofMatrix M :=
+    RowTable.eq_of_wellFormed_of_entry_eq hTwf (RowTable.wellFormed_ofMatrix M) hTr hTc
+      fun r hr c hc => by
+        rw [RowTable.entry_ofMatrix_of_lt M (hTr ▸ hr) (hTc ▸ hc)]
+        exact hT ⟨r, hTr ▸ hr⟩ ⟨c, hTc ▸ hc⟩
+  subst hTeq
+  simp only [ratMatrixInvViaSolve, RowTable.numRows_ofMatrix,
+    RowTable.entry_tabulate_of_lt _ i.isLt j.isLt, List.getD_eq_getElem?_getD,
+    List.getElem?_map, List.getElem?_range j.isLt, Option.map_some, Option.getD_some]
+  rw [ratSolve_ofMatrix_eq_inv_mulVec M hM]
+  simp only [Option.getD_some, List.getElem?_ofFn, i.isLt, ↓reduceDIte, _root_.Matrix.mulVec,
+    dotProduct]
+  rw [Finset.sum_eq_single j
+    (fun r _ hne => by
+      simp [List.getD_eq_getElem?_getD, r.isLt, Fin.val_ne_of_ne hne])
+    (fun hm => (hm (Finset.mem_univ j)).elim)]
+  simp [List.getD_eq_getElem?_getD, j.isLt]
 
 end Cslib.LinearAlgebra

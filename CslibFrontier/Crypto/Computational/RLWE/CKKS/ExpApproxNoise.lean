@@ -39,8 +39,8 @@ squaring (`ckksRepeatSquare`) and exponential approximation (`ckksExp`) on top o
    `CKKS.ckksWindowRelinKeyLaw` from
    `CslibFrontier/Crypto/Computational/RLWE/CKKS/RelinWindowNoise.lean`
    directly on the exact active relinearization-key window `[ℓ + 1, ℓ + r]` when `r = s + 1`, and
-   skip relinearization-key sampling entirely when `r = 0` (filling deterministically with
-   noiseless `kskEncrypt`).
+   skip relinearization-key sampling entirely when `r = 0` (filling deterministically with the
+   zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`).
 2. **Union bounds and sub-Gaussian specializations**
    (`succProbability_ckksRepeatSquareErrorGame_le`,
    `succProbability_ckksRepeatSquareErrorGame_le_of_subgaussian`,
@@ -130,7 +130,7 @@ exceeds `ε_out` from `z j ^ 2 ^ r`. -/
   do
     let s_key ← secretLaw
     let rlk ← match r, rlkErrLaw with
-      | 0, _ => (pure (fun _ => kskEncrypt P.b 0 0 0 0) :
+      | 0, _ => (pure (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) :
           PMF ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)))
       | s + 1, rlkErrLaw => ckksWindowRelinKeyLaw P ℓ s s_key rlkErrLaw
     let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + r))) (2 ^ m))
@@ -156,7 +156,7 @@ relinearization keys at `r = 0` and samples the exact active window `Fin (s + 1)
   do
     let s_key ← secretLaw
     let rlk ← match r, rlkErrLaw with
-      | 0, _ => (pure (fun _ => kskEncrypt P.b 0 0 0 0) :
+      | 0, _ => (pure (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) :
           PMF ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)))
       | s + 1, rlkErrLaw => ckksWindowRelinKeyLaw P ℓ s s_key rlkErrLaw
     let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + r + 1))) (2 ^ m))
@@ -271,7 +271,7 @@ theorem succProbability_ckksRepeatSquareErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤
       PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         (PMF.toOuterMeasure_bind_le_add inErrLaw _ _ {true} 0 fun e_in _ he_ok => ?_).trans
           (by simpa only [add_zero] using hin)
-    have hno := hno_of s_key (fun _ => kskEncrypt P.b 0 0 0 0) a e_in
+    have hno := hno_of s_key (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) a e_in
       (fun h => absurd rfl h) (not_not.mp he_ok)
     simp only [Nat.add_zero] at hno
     simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq]
@@ -280,7 +280,11 @@ theorem succProbability_ckksRepeatSquareErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤
     have hr : s + 1 ≠ 0 := Nat.succ_ne_zero s
     rw [ite_eq_right hr]
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {true} _ δ_s δ_in δ_rlk
-      (hs hr) (hrlk hr) fun s_key rlk hkeys => ?_).trans_eq (by
+      (hs hr) (hrlk hr)
+      (fun _ _ _ h => by
+        simp only [fun ct => ckksRepeatSquare_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+          h k hlo (by omega)])
+      fun s_key rlk hkeys => ?_).trans_eq (by
         push_cast
         ac_rfl)
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -375,7 +379,7 @@ theorem succProbability_ckksRepeatSquareErrorGame_shift_eq_one {m r ℓ : ℕ}
       PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 0)).ne' inErrLaw shift z hin _
           fun e_in hE => ?_
-    have hex := hex_of s_key (fun _ => kskEncrypt P.b 0 0 0 0) a e_in
+    have hex := hex_of s_key (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) a e_in
       (fun h => absurd rfl h) hE
     simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_false_iff_not]
     exact (ite_eq_right (not_not.mpr hex)).le
@@ -384,6 +388,9 @@ theorem succProbability_ckksRepeatSquareErrorGame_shift_eq_one {m r ℓ : ℕ}
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hs hr))
       (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk hr k))
+      (fun _ _ _ h => by
+        simp only [fun ct => ckksRepeatSquare_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+          h k hlo (by omega)])
       fun s_key rlk hkeys => ?_).trans_eq ?_
     · refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1))).ne' inErrLaw shift z hin _
@@ -438,14 +445,18 @@ theorem succProbability_ckksExpErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
       PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         (PMF.toOuterMeasure_bind_le_add inErrLaw _ _ {true} 0 fun e_in _ he_ok => ?_).trans
           (by simpa only [add_zero] using hin)).trans (add_le_add hs le_rfl)
-    have hno := hno_of s_key (fun _ => kskEncrypt P.b 0 0 0 0) a e_in
+    have hno := hno_of s_key (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) a e_in
       (fun _ => not_not.mp hs_ok) (fun h => absurd rfl h) (not_not.mp he_ok)
     simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq]
     exact (ite_eq_right hno).le
   | succ s =>
     have hr : s + 1 ≠ 0 := Nat.succ_ne_zero s
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {true} _ δ_s δ_in δ_rlk
-      hs (hrlk hr) fun s_key rlk hkeys => ?_).trans_eq (by
+      hs (hrlk hr)
+      (fun _ _ _ h => by
+        simp only [fun ct => ckksExp_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+          h k hlo (by omega)])
+      fun s_key rlk hkeys => ?_).trans_eq (by
         push_cast
         ac_rfl)
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -552,7 +563,7 @@ theorem succProbability_ckksExpErrorGame_shift_eq_one {m r ℓ : ℕ}
           (fun i => (x i : ℂ)) hin _ fun e_in hE => ?_).trans
       (by simpa only [add_zero, ENNReal.coe_zero] using
         ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
-    have hex := hex_of s_key (fun _ => kskEncrypt P.b 0 0 0 0) a e_in
+    have hex := hex_of s_key (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) a e_in
       (fun _ => not_not.mp hs_ok) (fun h => absurd rfl h) hE
     simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_false_iff_not]
     exact (ite_eq_right (not_not.mpr hex)).le
@@ -561,6 +572,9 @@ theorem succProbability_ckksExpErrorGame_shift_eq_one {m r ℓ : ℕ}
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
       (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
       (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk hr k))
+      (fun _ _ _ h => by
+        simp only [fun ct => ckksExp_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+          h k hlo (by omega)])
       fun s_key rlk hkeys => ?_).trans_eq ?_
     · refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1) + 1)).ne' inErrLaw shift

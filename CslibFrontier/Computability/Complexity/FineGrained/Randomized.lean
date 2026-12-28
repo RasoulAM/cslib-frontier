@@ -556,12 +556,14 @@ theorem SolvesPromiseInExpTime.solvesWithErrorInExpTime {Q : PromiseProblem α} 
     SolvesWithErrorInExpTime Q enc E μ δ :=
   ((solvesWithErrorInExpTime_deterministic_iff hδ).mpr h).mono_error (ErrorModel.deterministic_le E)
 
-private theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
+/-- Compose a seeded computation with deterministic preprocessing, including the cost of
+writing the reduced input and carrying the seed to the original computation. -/
+theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
     {r : α → β} {P XTime : α → ℝ} {YTime : β → ℝ} {e k : ℕ} {C : ℝ}
     {ℓ Tℓ Sℓ : β → ℕ} {V : β × List Bool → γ} {Tv Sv : β × List Bool → ℕ}
     (hr : ComputableInTimeO r enc encB P)
     (hP : ∀ a, ((enc a).length : ℝ) + 1 ≤ P a) (hX : ∀ a, 1 ≤ XTime a)
-    (hC : 0 ≤ C) (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
+    (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
     (hℓ : ComputableInOWithOutput ℓ encB encUnary Tℓ Sℓ)
     (hV : ComputableInOWithOutput V (encProd encB encBits) encOut Tv Sv)
     (ht : ∀ b w, w.length = ℓ b → ((encB b).length + Tℓ b + Tv (b, w) : ℝ) ≤
@@ -578,7 +580,8 @@ private theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
     (hr.comp (ComputableInOWithOutput.fst enc encBits)).prod
     (ComputableInOWithOutput.snd enc encBits)
   let A : ℝ := 2 * c + 1
-  let M : ℝ := (1 + k * C * (2 * l + 1) ^ e + k) * A ^ (e + 1)
+  let coefficient : ℝ := max C 0
+  let M : ℝ := (1 + k * coefficient * (2 * l + 1) ^ e + k) * A ^ (e + 1)
   let K : ℝ := (12 + 4 * cℓ) * (M + 1)
   refine ⟨_, _, _, _, ⌈K⌉₊, hℓ.comp hr, hV.comp hpair, ?_⟩
   intro a w hw
@@ -592,8 +595,10 @@ private theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
       (by gcongr; dsimp only [A]; linarith)
   have hlen : ((encB (r a)).length : ℝ) ≤ l * (A * P a + 1) :=
     (by exact_mod_cast hl a : ((encB (r a)).length : ℝ) ≤ l * (t a + 1)).trans (by gcongr)
-  have hsum := reduction_add_time_le (one_le_mul_of_one_le_of_one_le hA hP1) (hX a) hC hlen
-    (hXY a) (ht (r a) w hw)
+  have hcoefficient : YTime (r a) ≤ coefficient * XTime a :=
+    (hXY a).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (zero_le_one.trans (hX a)))
+  have hsum := reduction_add_time_le (one_le_mul_of_one_le_of_one_le hA hP1) (hX a)
+    (le_max_right C 0) hlen hcoefficient (ht (r a) w hw)
   have hsum' : A * P a + ((encB (r a)).length + Tℓ (r a) + Tv (r a, w) : ℝ) ≤ M * B := by
     convert hsum using 1
     dsimp only [M, B]
@@ -639,12 +644,12 @@ theorem SolvesWithErrorInTimeO.of_promiseReduction {X : PromiseProblem α} {Y : 
     (hr : ComputableInTimeO r enc encB P)
     (hyes : ∀ a ∈ X.yes, r a ∈ Y.yes) (hno : ∀ a ∈ X.no, r a ∈ Y.no)
     (hP : ∀ a, ((enc a).length : ℝ) + 1 ≤ P a) (hX : ∀ a, 1 ≤ XTime a)
-    (hC : 0 ≤ C) (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
+    (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
     (hY : SolvesWithErrorInTimeO Y encB E fun b => YTime b * ((encB b).length + 1) ^ e) :
     SolvesWithErrorInTimeO X enc E fun a => XTime a * (P a) ^ (e + 1) := by
   obtain ⟨ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, hYyes, hYno⟩ := hY
   obtain ⟨Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht'⟩ :=
-    exists_reducedSeedClock hr hP hX hC hXY hℓ hV ht
+    exists_reducedSeedClock hr hP hX hXY hℓ hV ht
   exact ⟨ℓ ∘ r, _, Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht',
     fun a ha => hYyes (r a) (hyes a ha), fun a ha => hYno (r a) (hno a ha)⟩
 
@@ -655,13 +660,13 @@ theorem ComputesWithErrorInTimeO.of_reduction {γ : Type} [DecidableEq γ] {encO
     {f : β → γ} {r : α → β} {P XTime : α → ℝ} {YTime : β → ℝ} {e : ℕ} {C ε : ℝ}
     (hr : ComputableInTimeO r enc encB P)
     (hP : ∀ a, ((enc a).length : ℝ) + 1 ≤ P a) (hX : ∀ a, 1 ≤ XTime a)
-    (hC : 0 ≤ C) (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
+    (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
     (hY : ComputesWithErrorInTimeO f encB encOut ε fun b =>
       YTime b * ((encB b).length + 1) ^ e) :
     ComputesWithErrorInTimeO (f ∘ r) enc encOut ε fun a => XTime a * (P a) ^ (e + 1) := by
   obtain ⟨ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, herr⟩ := hY
   obtain ⟨Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht'⟩ :=
-    exists_reducedSeedClock hr hP hX hC hXY hℓ hV ht
+    exists_reducedSeedClock hr hP hX hXY hℓ hV ht
   exact ⟨ℓ ∘ r, _, Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht', fun a => herr (r a)⟩
 
 /-- Transfer of `SolvesWithErrorInExpTime` along a linear-parameter polynomial-time promise
@@ -688,7 +693,7 @@ theorem SolvesWithErrorInExpTime.of_promiseReduction {X : PromiseProblem α} {Y 
   simpa only [pow_mul] using hY.of_promiseReduction hR hyes hno hL
     (XTime := fun a => (2 : ℝ) ^ (c * δ * μA a)) (C := (2 : ℝ) ^ (δ * c))
     (fun _ => Real.one_le_rpow (by norm_num) (by positivity))
-    (by positivity) (fun a => two_rpow_le_two_rpow_mul_of_le_mul_add hδ (hμ a))
+    (fun a => two_rpow_le_two_rpow_mul_of_le_mul_add hδ (hμ a))
 
 /-- Transfer of `SolvesWithErrorInSubexpTime` along a linear-parameter promise reduction. -/
 theorem SolvesWithErrorInSubexpTime.of_promiseReduction {X : PromiseProblem α}

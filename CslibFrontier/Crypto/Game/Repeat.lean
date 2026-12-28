@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Repeat
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Ring
 
 /-!
@@ -63,9 +63,10 @@ theorem advantage_replicate_iid_le {α : Type} (count : ℕ)
       (count : ℝ≥0) * c := by
   induction count generalizing k with
   | zero =>
-      simp [OracleComp.replicate_zero, PMF.iid, List.ofFn_zero]
+      simp only [OracleComp.replicate_zero, PMF.iid, List.ofFn_zero, rhl_inline, advantage_self,
+        Nat.cast_zero, zero_mul, le_refl]
   | succ m ih =>
-      simp only [OracleComp.replicate_succ, PMF.iid, pmf_norm, Function.comp_def, List.ofFn_succ]
+      simp only [OracleComp.replicate_succ, PMF.iid, rhl_inline, List.ofFn_succ]
       refine (advantage_triangle _
         (μ.bind fun x =>
           (ProbComp.eval (OracleComp.replicate m prog)).bind fun xs => k (x :: xs)) _).trans ?_
@@ -108,16 +109,17 @@ theorem succProbability_seqMultiRun_le {σ : Type}
     succProbability (ProbComp.eval (seqMultiRun step k st)) ≤ p ^ k := by
   induction k generalizing st with
   | zero =>
-      simp [seqMultiRun, ProbComp.eval_pure, succProbability]
+      simp only [seqMultiRun, rhl_inline, succProbability, PMF.pure_apply_self,
+        ENNReal.toNNReal_one, pow_zero, le_refl]
   | succ k ih =>
       refine Game.succProbability_le_iff_apply_true_le.mpr <|
         (le_trans (b := (ProbComp.eval (Prod.fst <$> step st)) true * (p : ENNReal) ^ k) ?_ ?_)
-      · simp only [seqMultiRun, ProbComp.eval_bind, ProbComp.eval_map, PMF.bind_apply]
-        conv_rhs => rw [← PMF.bind_pure_comp, PMF.bind_apply, ← ENNReal.tsum_mul_right]
-        refine tsum_le_tsum fun r => ?_
-        rcases r with ⟨_ | _, st'⟩
-        · simp [ProbComp.eval_pure]
-        · simp only [↓reduceIte, Function.comp_apply, PMF.pure_apply_self, mul_one]
+      · simp only [seqMultiRun, rhl_inline, PMF.map, PMF.bind_apply, ← ENNReal.tsum_mul_right]
+        refine tsum_le_tsum fun ⟨b, st'⟩ => ?_
+        cases b
+        · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.pure_apply,
+            Bool.true_eq_false, mul_zero, zero_mul, le_refl]
+        · simp only [↓reduceIte, PMF.pure_apply_self, mul_one]
           exact mul_le_mul_of_nonneg_left
             (by simpa only [ENNReal.coe_pow] using
               Game.succProbability_le_iff_apply_true_le.mp (ih st')) zero_le
@@ -134,29 +136,18 @@ theorem succProbability_seqMultiRun_ge {σ : Type}
     p ^ k ≤ succProbability (ProbComp.eval (seqMultiRun step k st)) := by
   refine le_succProbability_iff_le_apply_true.mpr ?_
   induction k generalizing st with
-  | zero => simp [seqMultiRun, ProbComp.eval_pure]
+  | zero => simp only [seqMultiRun, rhl_inline, pow_zero, ENNReal.coe_one, PMF.pure_apply_self,
+      le_refl]
   | succ k ih =>
-      have hpst : (p : ENNReal) ≤ (ProbComp.eval (Prod.fst <$> step st)) true :=
-        le_succProbability_iff_le_apply_true.mp (hstep st)
       rw [ENNReal.coe_pow, pow_succ']
-      calc (p : ENNReal) * (p : ENNReal) ^ k
-          ≤ (ProbComp.eval (Prod.fst <$> step st)) true * (p : ENNReal) ^ k :=
-            mul_le_mul_of_nonneg_right hpst zero_le
-        _ = ∑' r : Bool × σ, (ProbComp.eval (step st)) r *
-              (if r.1 = true then (p : ENNReal) ^ k else 0) := by
-            simp only [ProbComp.eval_map, ← PMF.bind_pure_comp, PMF.bind_apply,
-              ← ENNReal.tsum_mul_right]
-            refine tsum_congr fun r => ?_
-            rcases r with ⟨_ | _, _⟩ <;> simp [PMF.pure_apply]
-        _ ≤ ∑' r : Bool × σ, (ProbComp.eval (step st)) r *
-              (if r.1 = true then (ProbComp.eval (seqMultiRun step k r.2)) true else 0) :=
-            tsum_le_tsum fun r => mul_le_mul_of_nonneg_left (by
-              rcases r with ⟨_ | _, st'⟩
-              · simp
-              · simpa only [↓reduceIte, ENNReal.coe_pow] using ih st') zero_le
-        _ = (ProbComp.eval (seqMultiRun step (k + 1) st)) true := by
-            simp only [seqMultiRun, ProbComp.eval_bind, PMF.bind_apply]
-            refine tsum_congr fun r => ?_
-            rcases r with ⟨_ | _, _⟩ <;> simp [ProbComp.eval_pure, PMF.pure_apply]
+      refine (mul_le_mul_of_nonneg_right
+        (le_succProbability_iff_le_apply_true.mp (hstep st)) zero_le).trans ?_
+      simp only [seqMultiRun, rhl_inline, PMF.map, PMF.bind_apply, ← ENNReal.tsum_mul_right]
+      refine tsum_le_tsum fun ⟨b, st'⟩ => ?_
+      cases b
+      · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.pure_apply,
+          Bool.true_eq_false, mul_zero, zero_mul, le_refl]
+      · simp only [↓reduceIte, PMF.pure_apply_self, mul_one]
+        exact mul_le_mul_of_nonneg_left (by simpa only [ENNReal.coe_pow] using ih st') zero_le
 
 end Cslib.Crypto.Game

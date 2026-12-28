@@ -23,8 +23,9 @@ import Mathlib.Tactic.Linarith
 /-!
 # `AM[poly] ⊆ QIP`, `IP ⊆ QIP`, and `PSPACE ⊆ QIP`
 
-This module proves intermediate inclusions toward the open `QIP = PSPACE` landmark
-(`ROADMAP.md`): every polynomial-round public-coin Arthur–Merlin game
+This module proves the classical-to-quantum inclusions supplying the `PSPACE ⊆ QIP` direction of
+`QIP = PSPACE` (`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`): every
+polynomial-round public-coin Arthur–Merlin game
 (`Cslib.Complexity.AMPolyGameClass`, `Cslib.Complexity.AMPolyRounds`) is simulated by a
 polynomial-time uniform quantum interactive proof (`Cslib.Quantum.UniformInteractiveVerifier`) over
 a single-qubit message register, giving:
@@ -39,9 +40,11 @@ a single-qubit message register, giving:
   `Cslib.Complexity.AMPolyRounds_subset_QIP`), proved directly from the library's uniform quantum
   interactive proof model [Watrous2008, §VI.1, pp. 25–26].
 
-These results are unregistered intermediate milestone steps (not recorded in
-`CslibFrontierResults/`) on the path to `QIP = PSPACE`; the reverse inclusion `QIP ⊆ PSPACE`
-remains open.
+The matching upper bound and full equalities `Cslib.Complexity.QIP_eq_PSPACE` and
+`Cslib.Complexity.PromiseQIP_eq_promiseClass_PSPACE` (along with the full-input-generated
+counterparts `Cslib.Complexity.QIPInput_eq_PSPACE` and
+`Cslib.Complexity.PromiseQIPInput_eq_promiseClass_PSPACE`) are proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`.
 
 ## Model conventions
 
@@ -1893,7 +1896,7 @@ theorem AMPolyGameClass_subset_QIP (π : ℕ → List GamePlayer) :
     linarith
 
 /-- **`AM[k(n)] ⊆ QIP`**: every alternating polynomial-round Arthur–Merlin class is contained in
-`QIP` (unregistered intermediate step toward `QIP = PSPACE`). -/
+`QIP`. -/
 theorem AMPolyRounds_subset_QIP (k : ℕ → ℕ) : AMPolyRounds enc k ⊆ QIP enc :=
   AMPolyGameClass_subset_QIP _
 
@@ -1901,8 +1904,9 @@ theorem AMPolyRounds_subset_QIP (k : ℕ → ℕ) : AMPolyRounds enc k ⊆ QIP e
 `Cslib.Complexity.IP_subset_AMPolyRounds`
 (`CslibFrontier.Computability.Complexity.Classes.IP.Games.Oracle`, following
 [GoldwasserSipser1986], §4.2, pp. 64–67 as mapped in
-`CslibFrontier.Computability.Complexity.Classes.IP.Games.PolyRounds`). This is an unregistered
-intermediate step toward `QIP = PSPACE` (`ROADMAP.md`), where `QIP ⊆ PSPACE` remains open. -/
+`CslibFrontier.Computability.Complexity.Classes.IP.Games.PolyRounds`). Combined with
+`PSPACE_subset_IP`, this supplies the `PSPACE ⊆ QIP` direction of `QIP = PSPACE`
+(`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`). -/
 theorem IP_subset_QIP : IP enc ⊆ QIP enc := by
   intro A hA
   obtain ⟨k, _, hk⟩ := IP_subset_AMPolyRounds hA
@@ -1910,8 +1914,10 @@ theorem IP_subset_QIP : IP enc ⊆ QIP enc := by
 
 /-- **`PSPACE ⊆ QIP`**: every language in `PSPACE` has a quantum interactive proof, via Shamir's
 theorem `Cslib.Complexity.PSPACE_subset_IP`
-(`CslibFrontier.Computability.Complexity.Classes.IP.Shamir`, [Shamir1992]). This is an unregistered
-intermediate step toward `QIP = PSPACE` (`ROADMAP.md`), where `QIP ⊆ PSPACE` remains open. -/
+(`CslibFrontier.Computability.Complexity.Classes.IP.Shamir`, [Shamir1992]). The matching upper bound
+and full equalities `Cslib.Complexity.QIP_eq_PSPACE` and
+`Cslib.Complexity.PromiseQIP_eq_promiseClass_PSPACE` are proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`. -/
 theorem PSPACE_subset_QIP : PSPACE enc ⊆ QIP enc :=
   fun _ hA => IP_subset_QIP (PSPACE_subset_IP enc hA)
 

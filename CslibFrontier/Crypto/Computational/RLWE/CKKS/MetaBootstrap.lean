@@ -83,6 +83,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrap_congr_rlk`: key-locality lemma showing
+  `ckksMetaBootstrap` depends on `rlk` only at active levels
+  `ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1` with `k ≠ ℓ_out + r + s + 1`.
 * `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrapStep_phase_and_error_le`: residual phase and
   canonical-embedding error bound for `ckksMetaBootstrapStep` (guarded on `1 ≤ m →`).
 * `Cslib.Crypto.RLWE.CKKS.ckksMetaBootstrap_phase_and_error_le`: iterated phase and error bound
@@ -234,6 +237,28 @@ applications of `ckksMetaBootstrapStep` with per-step amplification factors `M`,
       (fun i => M i.castSucc) (fun i => diagsStep i.castSucc) (fun i => cStep i.castSucc) ct_in
     ckksMetaBootstrapStep P keys (diagsStep (Fin.last t)) (cStep (Fin.last t))
       K (M (Fin.last t)) ct_in ct_prev
+
+/-- `ckksMetaBootstrap` depends on `rlk` only at active levels
+`ℓ_out + 1 ≤ k ≤ ℓ_out + r + b + s + 1` with `k ≠ ℓ_out + r + s + 1` (and identical
+`CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksMetaBootstrap_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, ℓ_out + 1 ≤ k → k ≤ ℓ_out + r + b + s + 1 → k ≠ ℓ_out + r + s + 1 →
+      k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (K : ℕ) (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
+    (t : ℕ) (M : Fin t → ℕ) (diagsStep : Fin t → BootstrapDiags m)
+    (cStep : Fin t → Fin (2 ^ (b + s)) → ℝ) (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksMetaBootstrap P k₁ K diags0 c0 t M diagsStep cStep ct_in =
+      ckksMetaBootstrap P k₂ K diags0 c0 t M diagsStep cStep ct_in := by
+  induction t with
+  | zero => exact ckksBootstrap_congr_rlk P hrlk hrotC hckC hrotS diags0 c0 ct_in
+  | succ t ih =>
+    simp only [ckksMetaBootstrap, ckksMetaBootstrapStep,
+      ih (fun i => M i.castSucc) (fun i => diagsStep i.castSucc) (fun i => cStep i.castSucc),
+      ckksBootstrap_congr_rlk P hrlk hrotC hckC hrotS]
 
 /-- Final-step canonical-embedding error bound for `t`-step `ckksMetaBootstrap`. -/
 @[expose] noncomputable def ckksMetaBootstrapErr {m : ℕ} (P : LeveledParams m)

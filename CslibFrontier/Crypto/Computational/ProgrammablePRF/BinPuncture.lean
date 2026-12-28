@@ -13,7 +13,7 @@ public import CslibFrontier.Probability.BallsIntoBins
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Pointwise
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -352,10 +352,7 @@ private theorem closeTo_punctureInBin (n : ℕ) (key : List Bool) (t c : Fin (2 
       rw [hballs, List.map_eq_nil_iff, List.eq_nil_iff_forall_not_mem]
       intro i hi
       exact hS ⟨i, by simpa using hi⟩
-    rw [dite_eq_right hS]
-    simp only [punctureInBin]
-    rw [ite_eq_left hnil]
-    simp only [ProbComp.eval_pure, PMF.pure_map]
+    simp only [dite_eq_right hS, punctureInBin, ite_eq_left hnil, rhl_inline]
     exact (CloseTo.refl _).mono (by simp)
 
 /-- **Real versus Alt for a fixed key.** For a fixed GGM key and bin `t`, the challenge of the
@@ -401,7 +398,7 @@ theorem closeTo_binPunctureRealGame_altGame {σ : Type}
     have hsum := CloseTo.bind_right_tsum (uniformList n) fun key _ =>
       (closeTo_realChallenge generator binBits ballBits n key t).bind_left
         fun o => ProbComp.eval ((adversary n).guess state o)
-    simp only [pmf_norm] at hsum
+    simp only [rhl_inline] at hsum
     simp only [ProbComp.eval_bind, BitString.eval_sampleList]
     refine hsum.mono (le_of_eq ?_)
     simp only [mul_add, tsum_add, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
@@ -463,16 +460,10 @@ theorem eval_pprfSelectiveRealGame_binPunctureSelective {σ : Type}
   have hpad : ∀ ball ∈ (uniformList (ballBits n)).support, (padTo n ball).length = n :=
     fun ball hball => length_padTo ((length_of_mem_support_uniformList hball).trans_le ha)
   by_cases hlen : target.length = binBits n
-  · rw [PMF.bind_congr_on_support (uniformList (ballBits n)) _
-      (fun ball => (uniformList n).bind fun key =>
-        ProbComp.eval ((adversary n).guess state
-          (some ⟨ggmPunctureWord generator key (padTo n ball),
-            offsetFor (binBits n) (binaryValue target) (eval generator key (padTo n ball))⟩)))
-      fun ball hball => by
-        simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind,
-          BitString.eval_sampleList]]
-    simp only [hlen, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList]
-    exact PMF.bind_comm _ _ _
+  · conv_rhs => simp only [hlen, ↓reduceIte, BitString.eval_sampleList, rhl_inline]
+    rhl_swap right ball to_front
+    exact PMF.bind_congr_on_support _ _ _ fun ball hball => by
+      simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList]
   · rw [PMF.bind_congr_on_support (uniformList (ballBits n)) _ (fun _ => PMF.pure false)
       fun ball hball => by
         simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind,
@@ -497,19 +488,13 @@ theorem eval_pprfSelectiveIdealGame_binPunctureSelective {σ : Type}
     fun ball hball => length_padTo ((length_of_mem_support_uniformList hball).trans_le ha)
   by_cases hlen : target.length = binBits n
   · have ht : binaryValue target < 2 ^ binBits n := hlen ▸ binaryValue_lt_two_pow target
-    rw [PMF.bind_congr_on_support (uniformList (ballBits n)) _
-      (fun ball => (uniformList n).bind fun key => (uniformList (binBits n)).bind fun offset =>
-        ProbComp.eval ((adversary n).guess state
-          (some ⟨ggmPunctureWord generator key (padTo n ball), offset⟩)))
-      fun ball hball => by
-        simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind,
-          BitString.eval_sampleList]
-        congr 1
-        funext key
-        rw [← uniformList_map_offsetFor hb ht, PMF.bind_map]
-        rfl]
-    simp only [hlen, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList]
-    pmf_swap
+    conv_rhs => simp only [hlen, ↓reduceIte, BitString.eval_sampleList, rhl_inline]
+    rhl_swap right ball to_front
+    refine PMF.bind_congr_on_support _ _ _ fun ball hball => ?_
+    simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList]
+    congr 1 with key : 1
+    rw [← uniformList_map_offsetFor hb ht, PMF.bind_map]
+    rfl
   · rw [PMF.bind_congr_on_support (uniformList (ballBits n)) _ (fun _ => PMF.pure false)
       fun ball hball => by
         simp only [hpad ball hball, hlen, ↓reduceIte, ProbComp.eval_bind,

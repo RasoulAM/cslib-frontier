@@ -8,9 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Init.StageInv
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Init.StaticTables
-import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Init.StageStep
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
@@ -37,8 +37,9 @@ dictionary ([LiLiangYuZhou2024], `arXiv:2310.20536v1`, Section 5.5, Algorithm 4)
 * `exists_writeHdr_core`: parameter-free, `¬ReadsWidth` header writer storing `sentCount = P.cap`
   in `[0, sentCountBitsOf P)` and `padCard = 1` in `[sentCountBitsOf P, sentCountBitsOf P + 1)`
   while preserving `StaticInitPost`.
-* `loopPrologue_nrw`, `loopPrologue_exec`: width-blindness and `33`-step `Layout.CoreStep`
-  specification for `loopPrologueCode`.
+* `loopPrologue_nrw`, `loopPrologue_exec`, `LoopRegsAt.inc_step`: width-blindness and `33`-step
+  `Layout.CoreStep` specification for `loopPrologueCode`, plus the `1`-step root-index increment
+  advancing `LoopRegsAt` from `k` to `k + 1`.
 * `exists_stageInit_core`: parameter-free, `¬ReadsWidth` level-`1` sentinel-staging emitter (no
   explicit `U` or `V` bound and no `Fits w (U + n)`; `x.Bounded w` and `LoopRegsAt` imply weak
   `U ≤ 2 ^ w` via `tmp[9]` and `Fits w (coreWords h w)` via `tmp[0]`), running in at most
@@ -415,6 +416,31 @@ theorem loopPrologue_exec {U V n R p_min q_min p_max q_max r m w : ℕ}
         _ _).trans (ht i),
       (Function.update_of_ne (htmp.ne (Fin.ne_of_val_ne (by decide : 15 ≠ 17))) _ _).trans h15,
       (Function.update_of_ne (htmp.ne (Fin.ne_of_val_ne (by decide : 16 ≠ 17))) _ _).trans h16,
+      by rw [AddressSpace.Data.set_regs, Function.update_self]⟩⟩
+
+/-- Increment `tmp[17]` from `k` to `k + 1` via `tmp[16] = 1` in one `CoreStep`, transporting
+`LoopRegsAt` from `x` whenever `q` agrees with `x` on `tmp[0..18)`. -/
+theorem LoopRegsAt.inc_step {U V n R p_min q_min p_max q_max r m w k : ℕ}
+    {h : ValidRegime U V n R p_min q_min p_max q_max} {tmp : Fin m → Fin r} {hm : 18 ≤ m}
+    {x q : AddressSpace.Data CorePort r} (hregs : LoopRegsAt h w tmp hm k x)
+    (htmp : Function.Injective tmp) (hq : q.Bounded w) (hfit : Fits w (k + 1))
+    (hkp : ∀ j (hj : j < 18), q.regs (tmp ⟨j, by omega⟩) = x.regs (tmp ⟨j, by omega⟩)) :
+    let r17 : Fin r := tmp ⟨17, by omega⟩
+    CoreStep w (coreWords h w) tmp
+      (.op (.exactBin .add r17 r17 (tmp ⟨16, by omega⟩))) q (q.set r17 (k + 1)) 1 ∧
+    LoopRegsAt h w tmp hm (k + 1) (q.set r17 (k + 1)) := by
+  intro r17
+  have hne (j : ℕ) (hj : j < 17) :
+      (q.set r17 (k + 1)).regs (tmp ⟨j, by omega⟩) = x.regs (tmp ⟨j, by omega⟩) :=
+    (Function.update_of_ne (htmp.ne (Fin.ne_of_val_ne (Nat.ne_of_lt hj))) _ _).trans
+      (hkp j (Nat.lt_succ_of_lt hj))
+  exact ⟨CoreStep.of_reg (L := coreWords h w) (tmp := tmp) hq
+      (CodeExecPeak.exactBin (f := .add) (d := r17) (i := r17) (j := tmp ⟨16, by omega⟩)
+        (v := k + 1) (congrArg some (congrArg₂ (· + ·) ((hkp 17 (by decide)).trans hregs.u1_eq)
+          ((hkp 16 (by decide)).trans hregs.one_eq))) hfit)
+      rfl (fun _ hi => Function.update_of_ne (hi ⟨17, by omega⟩).symm _ _),
+    ⟨fun i => (hne i.val (by omega)).trans (hregs.cfg_eq i),
+      (hne 15 (by decide)).trans hregs.zero_eq, (hne 16 (by decide)).trans hregs.one_eq,
       by rw [AddressSpace.Data.set_regs, Function.update_self]⟩⟩
 
 private theorem stageArgs_enc_eq {U V n R p_min q_min p_max q_max r m w u1 : ℕ}

@@ -10,6 +10,7 @@ module
 import CslibFrontier.Algorithms.Lean.Huffman.Entropy
 import CslibFrontier.Algorithms.Lean.Huffman.TwoQueue
 import CslibFrontier.Algorithms.WordRAM.Huffman
+import CslibFrontier.Foundations.Data.BitString.List.Binary
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -29,6 +30,7 @@ namespace CslibFrontierTests.Huffman
 open Cslib.WordRAM
 open Cslib.Algorithms.Lean.Huffman
 open Cslib.Algorithms.WordRAM.Huffman
+open Cslib.BitString
 
 /-! ## 1. Classic CLRS Figure 16.5 six-symbol example (`a:45, b:13, c:12, d:16, e:9, f:5`) -/
 
@@ -161,11 +163,11 @@ private meta def kraftDemoLen : Fin 4 → ℕ
     some (.branch (.leaf 0) (.leaf 1))
 
 -- External-`module` transparency and kernel reduction checks (ordinary public imports, no
--- `import all`): `bitsOfNat`, `natOfBits`, `kraftAssign`, and `treeOfCodebook` reduce
+-- `import all`): the binary conversions, `kraftAssign`, and `treeOfCodebook` reduce
 -- definitionally in the kernel, distinguishing left/right branch orientation.
 example :
-    bitsOfNat 3 5 = [true, false, true] ∧
-    natOfBits [true, false, true] = 5 ∧
+    (lowBits 3 5).reverse = [true, false, true] ∧
+    binaryValue [true, false, true] = 5 ∧
     (kraftAssign 3 (fun i : Fin 4 => match i with | 0 => 1 | 1 => 2 | 2 => 3 | 3 => 3) 0
       [0, 1, 2, 3]).map Prod.snd =
       [[false], [true, false], [true, true, false], [true, true, true]] ∧
@@ -175,6 +177,10 @@ example :
     treeOfCodebook [(0, [false]), (1, [true])] = some (.branch (.leaf 0) (.leaf 1)) ∧
     treeOfCodebook [(0, [true]), (1, [false])] = some (.branch (.leaf 1) (.leaf 0)) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+-- The total assignment still truncates an out-of-range offset, including at width zero.
+example : kraftAssign 2 (fun _ : ℕ => 2) 5 [0] = [(0, [false, true])] ∧
+    kraftAssign 0 (fun _ : ℕ => 0) 5 [0] = [(0, [])] := by decide
 
 -- External-`module` elimination/refutation and public `kraftAssign_spec` instantiation:
 -- `kraftAssign_spec` certifies pairwise prefix-incomparability on `[0, 1]` with `ℓ = fun _ => 1`

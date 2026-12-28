@@ -19,7 +19,7 @@ import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete Security, Parameter Regimes, and Separations for Subfield-VOLE `MPC.KOS15` (`#11047`)
@@ -556,35 +556,25 @@ private lemma kos15MaliciousReceiver_support_le {m κ w : ℕ} {F : Type}
       PMF.pure (decide (kos15Check Δ
         (kos15SenderMatrix Δ cols.tMain cols.uMain cols.tPad cols.uPad) χ y.1 y.2))
   obtain ⟨yMax, hyMax⟩ := exists_det_response_bind_le (PMF.uniformOfFintype (Fin m → F)) respond g
-  calc
-    _ = ((PMF.uniformOfFintype (Fin m → F)).bind fun χ =>
-          (ProbComp.eval (respond χ)).bind (g χ)) true := by
-          rw [← Probability.PMF.uniformOfFintype_prod]
-          congr 1
-          simp only [g, hdis, true_and, pmf_norm, Function.comp_def]
-          pmf_swap
-    _ ≤ ((PMF.uniformOfFintype (Fin m → F)).bind fun χ => g χ (yMax χ)) true := hyMax
-    _ = ((PMF.uniformOfFintype ((Fin κ → Bool) × (Fin m → F))).bind fun p =>
-          PMF.pure (decide (kos15Check p.1
-            (kos15SenderMatrix p.1 cols.tMain cols.uMain cols.tPad cols.uPad) p.2
-            (yMax p.2).1 (yMax p.2).2))) true := by
-          rw [← Probability.PMF.uniformOfFintype_prod]
-          congr 1
-          simp only [g, pmf_norm, Function.comp_def]
-          pmf_swap
-    _ = (PMF.uniformOfFintype ((Fin κ → Bool) × (Fin m → F))).toOuterMeasure
-          {p | kos15Check p.1 (kos15SenderMatrix p.1 cols.tMain cols.uMain cols.tPad cols.uPad)
-            p.2 (yMax p.2).1 (yMax p.2).2} :=
-        Cslib.Probability.PMF.bind_pure_decide_apply_true _ _
-    _ ≤ ((kos15SoundnessError w (Fintype.card F) : ℝ≥0) : ℝ≥0∞) := by
-        rw [← ENNReal.ofReal_coe_nnreal,
-          ENNReal.le_ofReal_iff_toReal_le (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _)
-            (NNReal.coe_nonneg _)]
-        refine (kos15SubfieldVOLE_maliciousReceiver_soundness_of_forall_disagree hdis
-          (fun χ => (yMax χ).1) (fun χ => (yMax χ).2)).trans_eq ?_
-        rw [kos15SoundnessError]
-        push_cast
-        simp only [zpow_neg, zpow_natCast, inv_pow]
+  simp only [← Probability.PMF.uniformOfFintype_prod, hdis, true_and, rhl_inline]
+  rhl_swap left a after y
+  refine hyMax.trans ?_
+  dsimp only [g]
+  rhl_swap left Δ to_front
+  refine Eq.trans_le ?_ (?_ : (PMF.uniformOfFintype ((Fin κ → Bool) × (Fin m → F))).toOuterMeasure
+      {p | kos15Check p.1 (kos15SenderMatrix p.1 cols.tMain cols.uMain cols.tPad cols.uPad)
+        p.2 (yMax p.2).1 (yMax p.2).2} ≤ _)
+  · rw [← Cslib.Probability.PMF.bind_pure_decide_apply_true,
+      ← Probability.PMF.uniformOfFintype_prod]
+    simp only [rhl_inline]
+  · rw [← ENNReal.ofReal_coe_nnreal,
+      ENNReal.le_ofReal_iff_toReal_le (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _)
+        (NNReal.coe_nonneg _)]
+    refine (kos15SubfieldVOLE_maliciousReceiver_soundness_of_forall_disagree hdis
+      (fun χ => (yMax χ).1) (fun χ => (yMax χ).2)).trans_eq ?_
+    rw [kos15SoundnessError]
+    push_cast
+    simp only [zpow_neg, zpow_natCast, inv_pow]
 
 /-- Intermediate concrete base-OT-hybrid adaptive malicious-receiver consistency-check soundness
 step for the column-wise `GF(2) ⊆ F` subfield-VOLE variant toward `#11047` (original; open under
@@ -1174,20 +1164,15 @@ theorem advantage_kos15SubfieldVOLENoPadSenderRealSim_eq (m κ : ℕ → ℕ) (F
   classical
   have hreal : kos15SubfieldVOLENoPadSenderCheckRealGame m κ F r
       (kos15NoPadSimDistAdv m κ F) n = PMF.pure true := by
-    simp only [kos15SubfieldVOLENoPadSenderCheckRealGame, kos15NoPadSimDistAdv, ProbComp.eval_pure,
-      PMF.pure_bind, PMF.bind_bind]
+    simp only [kos15SubfieldVOLENoPadSenderCheckRealGame, kos15NoPadSimDistAdv, rhl_inline]
     simp [kos15LinComb, PMF.bind_const]
   have hsim :
       kos15SubfieldVOLESenderCheckSimGame m κ F (kos15NoPadSimDistAdv m κ F) n =
         (PMF.uniformOfFintype (F n)).map fun v => decide (v = 0) := by
     simp only [kos15SubfieldVOLESenderCheckSimGame, kos15SubfieldVOLEMaliciousSenderCheckSim_eq,
-      kos15NoPadSimDistAdv, ProbComp.eval_pure, PMF.pure_bind, PMF.bind_bind]
-    trans (PMF.uniformOfFintype (Fin (κ n) → Fin (m n) → Bool)).bind (fun _ =>
-      (PMF.uniformOfFintype (Fin (κ n) → F n)).bind fun _ =>
-        (PMF.uniformOfFintype (F n)).bind fun xCheck => PMF.pure (decide (xCheck = 0)))
-    · rfl
-    · simp only [PMF.bind_const]
-      rfl
+      kos15NoPadSimDistAdv, rhl_inline]
+    exact (PMF.bind_const _ _).trans
+      (PMF.bind_const _ ((PMF.uniformOfFintype (F n)).map fun v => decide (v = 0)))
   have hsimTrue :
       (kos15SubfieldVOLESenderCheckSimGame m κ F (kos15NoPadSimDistAdv m κ F) n) true =
         (((Fintype.card (F n) : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) := by

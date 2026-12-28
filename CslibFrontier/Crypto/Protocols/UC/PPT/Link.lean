@@ -66,6 +66,7 @@ the specified caller reaches only replies covered by an efficiently computable c
   deterministic step, state-invariant induction, and frozen-observation reply-window invariance for
   `RepliesFitOn`.
 * `Cslib.Crypto.Protocols.UC.mem_support_lowerWith_empty_of_mem_closeProgram`,
+  `Cslib.Crypto.Protocols.UC.mem_closeEval_of_mem_lowerWith_empty`,
   `Cslib.Crypto.Protocols.UC.runWith_empty_eq_map_run`: closed-program support and empty-oracle
   evaluation correspondence with `ProbOracleComp.runWith`.
 * `Cslib.Crypto.Protocols.UC.Machine.comp_handle_of_pure`,
@@ -550,6 +551,29 @@ theorem mem_support_lowerWith_empty_of_mem_closeProgram {α : Type} (rb : ℕ)
     rw [runWith_lowerWith_empty, PMF.mem_support_map_iff]
     exact ⟨x, hx, rfl⟩
   exact ProbOracleComp.mem_support_of_mem _ hmem
+
+/-- Converse to `mem_support_lowerWith_empty_of_mem_closeProgram`: any outcome in the lowered
+oracle support of an empty-oracle computation lies in its `Machine.closeEval` support. -/
+theorem mem_closeEval_of_mem_lowerWith_empty {α : Type} {b : ℕ}
+    {p : ProbOracleComp OracleSpec.empty α} {x : α}
+    (hx : x ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty b p)) :
+    x ∈ (Machine.closeEval p).support := by
+  induction p with
+  | pure a =>
+    change x ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty b (pure a)) at hx
+    change x ∈ (Machine.closeEval (pure a)).support
+    rw [ProbOracleComp.lowerWith_pure] at hx
+    rw [Machine.closeEval_pure, PMF.mem_support_pure_iff]
+    exact OracleComp.eq_of_mem_supportWith_pure hx
+  | liftBind op cont ih =>
+    rcases op with k | e
+    · have heq : PFunctor.FreeM.liftBind (Sum.inl k : ℕ ⊕ Empty) cont =
+          (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont) := rfl
+      rw [heq, ProbOracleComp.lowerWith_bind, ProbOracleComp.lowerWith_sample] at hx
+      obtain ⟨u, _, hu⟩ := OracleComp.mem_supportWith_bind_iff.mp hx
+      rw [heq, Machine.closeEval_bind, Machine.closeEval_sample, PMF.mem_support_bind_iff]
+      exact ⟨u, by simp [ProbComp.eval_unifFin], ih u hu⟩
+    · exact e.elim
 
 /-- Running a closed `FunctionOracleComp WordInterface.empty.Channel` program against any stateful
 function oracle leaves the oracle state untouched and agrees with evaluating

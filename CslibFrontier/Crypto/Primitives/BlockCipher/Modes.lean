@@ -11,6 +11,7 @@ public import CslibFrontier.Probability.IID
 public import Mathlib.Data.Fintype.Perm
 import CslibFrontier.Probability.BitString.Collision
 import CslibFrontier.Probability.PMF.EventBind
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Ring
 /-!
 # Symmetric block-cipher modes of operation, collision lemmas, and mode separations
@@ -403,7 +404,7 @@ theorem uniformBlocks_zero : uniformBlocks (n := n) 0 = PMF.pure [] := by
 theorem uniformBlocks_succ (k : ℕ) :
     uniformBlocks (n := n) (k + 1) =
       (PMF.uniformOfFintype (BitString n)).bind fun u => (uniformBlocks k).map (u :: ·) := by
-  simp [uniformBlocks, PMF.iid, PMF.map_bind, PMF.map_comp, Function.comp_def, List.ofFn_succ]
+  simp only [uniformBlocks, PMF.iid, rhl_inline, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ]
 
 /-- Reading `k` independent uniform `n`-bit blocks as a function on `Fin k` and converting via
   `List.ofFn` equals `uniformBlocks k`. -/
@@ -435,18 +436,11 @@ theorem map_zipWith_uniformBlocks :
         uniformBlocks ms.length
   | [] => by simp
   | m :: ms => by
-    calc (uniformBlocks (m :: ms).length).map (fun us => List.zipWith (· + ·) us (m :: ms))
-        = (PMF.uniformOfFintype (BitString n)).bind fun u =>
-            ((uniformBlocks ms.length).map fun us => List.zipWith (· + ·) us ms).map
-              ((u + m) :: ·) := by
-          simp only [List.length_cons, uniformBlocks_succ, PMF.map_bind, PMF.map_comp,
-            Function.comp_def, List.zipWith_cons_cons]
-      _ = (PMF.uniformOfFintype (BitString n)).bind fun u =>
-            (uniformBlocks ms.length).map ((u + m) :: ·) := by
-          rw [map_zipWith_uniformBlocks ms]
-      _ = uniformBlocks (m :: ms).length := by
-          rw [PMF.uniformOfFintype_bind_add_right m fun u => (uniformBlocks ms.length).map (u :: ·),
-            List.length_cons, uniformBlocks_succ]
+    rw [List.length_cons, uniformBlocks_succ]
+    conv_rhs =>
+      rw [← PMF.uniformOfFintype_bind_add_right m fun u => (uniformBlocks ms.length).map (u :: ·),
+        ← map_zipWith_uniformBlocks ms]
+    simp only [rhl_inline, List.zipWith_cons_cons]
 
 /-- XORing a fixed block sequence `ms` into the uniform block draws paired with an independent
   uniform IV leaves the joint `(iv, blocks)` distribution invariant. -/
@@ -456,10 +450,8 @@ theorem map_iv_uniformBlocks_zipWith (ms : List (BitString n)) :
       (fun p => (p.1, List.zipWith (· + ·) p.2 ms)) =
       (PMF.uniformOfFintype (BitString n)).bind fun iv =>
         (uniformBlocks (n := n) ms.length).map (iv, ·) := by
-  rw [PMF.map_bind]
-  refine congrArg _ (funext fun iv => ?_)
   conv_rhs => rw [← map_zipWith_uniformBlocks ms]
-  simp only [PMF.map_comp, Function.comp_def]
+  simp only [rhl_inline]
 
 /-- **Lazy-sampled multi-block chain collision lemma**: when the initial chaining block `iv` and
   the `bs.length` step outputs are drawn independently and uniformly from `BitString n`, the outer
@@ -489,7 +481,7 @@ theorem toOuterMeasure_badChain_le :
       have hmap : (uniformBlocks (n := n) (bs.length + 1)).map (iv, ·) =
           ((PMF.uniformOfFintype (BitString n)).bind fun u =>
             (uniformBlocks (n := n) bs.length).map (u, ·)).map fun q => (iv, q.1 :: q.2) := by
-        simp only [uniformBlocks_succ, PMF.map_bind, PMF.map_comp, Function.comp_def]
+        simp only [uniformBlocks_succ, rhl_inline]
       have hiv' : iv + b ∉ ks := hiv
       rw [hmap, PMF.toOuterMeasure_map_apply]
       refine le_trans (MeasureTheory.measure_mono fun q => ?_)

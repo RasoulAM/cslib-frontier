@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Quantum.PhaseCode
 public import CslibFrontier.Computability.Circuit.Quantum.Parallel
+public import CslibFrontier.Foundations.Quantum.Register
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Polar
 
 /-!
@@ -41,8 +42,11 @@ qubits that start in the zero state, and its erasure gates are qubits that the v
   for the verifier-and-message and message-and-prover blocks of a joint `v + w + p`-qubit register.
 * `Cslib.Quantum.interactionCircuit`, `Cslib.Quantum.interactionAcceptProb`: shared fixed-instance
   alternating circuit and acceptance probability from an arbitrary computational-basis initial
-  state, with a nonempty verifier-private register supplying the output qubit (used by
-  `UniformInteractiveVerifier` here).
+  state, with a nonempty verifier-private register supplying the output qubit (used by both
+  `UniformInteractiveVerifier` here and `InputUniformInteractiveVerifier` in
+  `CslibFrontier/Computability/Complexity/Classes/QIP/InputUniform.lean`).
+* `Cslib.Quantum.turnUnitary`: unitary of one verifier turn on the product of the private and
+  message registers, shared by the finite-dimensional bridges of both verifier models.
 * `Cslib.Quantum.UniformInteractiveVerifier`: polynomial-time generation of a verifier's
   register widths and sequence of circuits from the unary input length.
 * `Cslib.Quantum.UniformInteractiveVerifier.interaction`: alternating verifier and prover
@@ -132,6 +136,17 @@ theorem interactionAcceptProb_le_one (v w : ℕ) (hv : 0 < v)
     interactionAcceptProb v w hv exchangeTurns finalTurn init strategy ≤ 1 := by
   refine (measureProb_le_measureProb_univ _ _).trans_eq ?_
   rw [measureProb_univ, Circuit.norm_run, one_pow]
+
+/-- Unitary of a `PhaseGateCode` verifier turn on `v` private and `w` message qubits, reindexed
+from `Fin (v + w) → Bool` onto `(Fin v → Bool) × (Fin w → Bool)` via `Fin.appendEquiv`. -/
+@[expose] noncomputable def turnUnitary (v w : ℕ) (gs : List PhaseGateCode) :
+    Matrix.unitaryGroup ((Fin v → Bool) × (Fin w → Bool)) ℂ :=
+  reindexUnitary (Fin.appendEquiv v w).symm (Circuit.ofPhaseCodes (v + w) gs).matrix
+
+/-- The empty `PhaseGateCode` turn acts as the identity unitary. -/
+theorem turnUnitary_nil (v w : ℕ) : turnUnitary v w [] = 1 := by
+  apply Subtype.ext
+  simp [turnUnitary, Circuit.ofPhaseCodes, reindexUnitary_coe, Matrix.submatrix_one_equiv]
 
 /-- Uniform verifier: widths and all circuit turns are computed in polynomial time from the
 unary input length, so the number of turns is polynomially bounded. Qubit zero belongs to the

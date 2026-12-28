@@ -15,7 +15,8 @@ import CslibFrontier.Computability.Complexity.Classes.QIP.Parallelization.Intern
 /-!
 # Single-Instance Finite-Dimensional Perfect Completeness for QIP Verifiers
 
-Single-instance finite-dimensional step toward `QIP = PSPACE` (`ROADMAP.md`) and uniform
+Single-instance finite-dimensional step supporting `QIP = PSPACE` (proved in
+`CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE`) and uniform
 `QIP(m, a, b) ⊆ QIP(3, 1, ε)` (related prior issue #12378, marked not planned on 2026-12-21);
 this module does not prove uniform gate compilation over `UniformInteractiveVerifier`, the
 uniform complexity-class statement `QIP(3) = QIP`, or `QIP ⊆ PSPACE`. It formalizes, for one
@@ -50,6 +51,10 @@ verifier with completeness `1` and soundness `(1 - (a - b)² / (m + 2)²) ^ k`.
 
 ## Main results
 
+* `Cslib.Quantum.mem_toPerfectCompleteness_acc`,
+  `Cslib.Quantum.toPerfectCompleteness_step_le_apply`,
+  `Cslib.Quantum.toPerfectCompleteness_step_last_apply`: accepting-set and exact matrix-entry
+  formulas for `toPerfectCompleteness`.
 * `Cslib.Quantum.toPerfectCompleteness_completeness`: exact acceptance
   `(√(a t p) + √((1 - a)(1 - t p)))²` from any prover for `V` (`1 ≤ m`).
 * `Cslib.Quantum.toPerfectCompleteness_perfect`,
@@ -204,6 +209,70 @@ private theorem toPerfectCompleteness_step_last (ht : m / 2 + 1 < (m + 2) / 2 + 
     (toPerfectCompleteness V a ha0 ha1).step ⟨m / 2 + 1, ht⟩ =
       liftFlag VReg MReg (rotA a ha0 ha1) * permUnitary (finEquiv VReg MReg) := by
   simp only [toPerfectCompleteness, show ¬ m / 2 + 1 ≤ m / 2 by omega, ↓reduceDIte]
+
+/-- Initial private state of `toPerfectCompleteness V a`. -/
+@[simp] theorem toPerfectCompleteness_v0 (V : QIPVerifier m VReg MReg) (a : ℝ)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) :
+    (toPerfectCompleteness V a ha0 ha1).v0 = (false, false, V.v0) := by rfl
+
+/-- Initial message state of `toPerfectCompleteness V a`. -/
+@[simp] theorem toPerfectCompleteness_m0 (V : QIPVerifier m VReg MReg) (a : ℝ)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) :
+    (toPerfectCompleteness V a ha0 ha1).m0 = (false, V.v0, V.m0) := by rfl
+
+/-- Membership in the accepting set of `toPerfectCompleteness V a`: both flag qubits are `false`. -/
+@[simp] theorem mem_toPerfectCompleteness_acc (V : QIPVerifier m VReg MReg) (a : ℝ)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (A Q : Bool) (v : VReg) :
+    (A, Q, v) ∈ (toPerfectCompleteness V a ha0 ha1).acc ↔ A = false ∧ Q = false := by
+  simp [toPerfectCompleteness, and_comm]
+
+/-- Matrix entries of step `t` (`t.val ≤ m / 2`) of `toPerfectCompleteness V a` in terms of
+`V.step` and `V.acc`. -/
+theorem toPerfectCompleteness_step_le_apply (V : QIPVerifier m VReg MReg) (a : ℝ)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (t : Fin ((m + 2) / 2 + 1)) (ht : t.val ≤ m / 2)
+    (A Q : Bool) (v : VReg) (d : Bool) (w : VReg) (mm : MReg)
+    (A' Q' : Bool) (v' : VReg) (d' : Bool) (w' : VReg) (mm' : MReg) :
+    ((toPerfectCompleteness V a ha0 ha1).step t :
+        Matrix ((Bool × Bool × VReg) × (Bool × VReg × MReg))
+          ((Bool × Bool × VReg) × (Bool × VReg × MReg)) ℂ)
+      ((A, Q, v), (d, w, mm)) ((A', Q', v'), (d', w', mm')) =
+    let rA := if t.val = m / 2 then xor A (decide (w ∈ V.acc) && d) else A
+    let rv := if t.val = m / 2 then w else v
+    let rw' := if t.val = m / 2 then v else w
+    if rA = A' ∧ Q = Q' ∧ d = d' ∧ rw' = w' then
+      (V.step ⟨t.val, Nat.lt_succ_of_le ht⟩ : Matrix _ _ ℂ) (rv, mm) (v', mm')
+    else 0 := by
+  rcases t with ⟨t, ht'⟩
+  dsimp only at ht ⊢
+  rw [toPerfectCompleteness_step_le ht ht']
+  by_cases hmid : t = m / 2
+  · simp only [hmid, ↓reduceIte, permUnitary_mul_apply, accSwapEquiv, Equiv.coe_fn_symm_mk,
+      liftStep_apply, Matrix.one_apply, Prod.mk.injEq, ite_mul, one_mul, zero_mul]
+  · simp only [hmid, ↓reduceIte, one_mul, liftStep_apply, Matrix.one_apply, Prod.mk.injEq,
+      ite_mul, zero_mul]
+
+/-- Matrix entries of the final step `t` (`m / 2 < t.val`) of `toPerfectCompleteness V a`. -/
+theorem toPerfectCompleteness_step_last_apply (V : QIPVerifier m VReg MReg) (a : ℝ)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (t : Fin ((m + 2) / 2 + 1)) (ht : m / 2 < t.val)
+    (A Q : Bool) (v : VReg) (d : Bool) (w : VReg) (mm : MReg)
+    (A' Q' : Bool) (v' : VReg) (d' : Bool) (w' : VReg) (mm' : MReg) :
+    ((toPerfectCompleteness V a ha0 ha1).step t :
+        Matrix ((Bool × Bool × VReg) × (Bool × VReg × MReg))
+          ((Bool × Bool × VReg) × (Bool × VReg × MReg)) ℂ)
+      ((A, Q, v), (d, w, mm)) ((A', Q', v'), (d', w', mm')) =
+    if Q = xor d' A' ∧ v = v' ∧ d = Q' ∧ w = w' ∧ mm = mm' then
+      if A && A' then -(Real.sqrt (1 - a) : ℂ)
+      else if A || A' then (Real.sqrt a : ℂ)
+      else (Real.sqrt (1 - a) : ℂ)
+    else 0 := by
+  have hteq : t = ⟨m / 2 + 1, by omega⟩ := Fin.ext (by
+    dsimp only
+    omega)
+  rw [hteq, toPerfectCompleteness_step_last, mul_permUnitary_apply]
+  simp only [liftFlag, flagEquiv, finEquiv, rotA, reindexUnitary_coe, kronUnitary_coe,
+    OneMemClass.coe_one, submatrix_apply, Equiv.coe_fn_mk, Equiv.coe_fn_symm_mk,
+    kroneckerMap_apply, of_apply, Matrix.one_apply, Prod.mk.injEq, and_assoc, mul_ite, mul_one,
+    mul_zero]
 
 variable (VReg MReg PReg) in
 /-- `((A, Q), ((v, m), ((d, w), p))) ↦ (((A, Q, v), (d, w, m)), p)`. -/

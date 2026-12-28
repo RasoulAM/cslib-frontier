@@ -1290,6 +1290,57 @@ class TestEndToEndCLI(unittest.TestCase):
                     self.assertEqual(gc, "0")
                     self.assertEqual(maint, "false")
 
+    def test_select_trap_cards_and_fingerprint(self) -> None:
+        rdir = ROOT / "review" / "rubrics"
+        crypto_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Crypto/Foo.lean"], angle="faithfulness")
+        self.assertIn("Area trap cards (from trusted checkout", crypto_ctx)
+        self.assertIn("Cryptography and concrete security", crypto_ctx)
+        self.assertNotIn("UC, MPC, and interactive protocols", crypto_ctx)
+
+        uc_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Crypto/Protocols/UC/Bar.lean"], angle="faithfulness")
+        self.assertIn("UC, MPC, and interactive protocols", uc_ctx)
+
+        proto_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Crypto/Protocols/AEAD/X.lean"], angle="faithfulness")
+        self.assertIn("UC, MPC, and interactive protocols", proto_ctx)
+        self.assertIn("Cryptography and concrete security", proto_ctx)
+
+        test_crypto_ctx = rp.select_trap_cards(rdir, ["CslibFrontierTests/Crypto/GPVSamplePre.lean"], angle="faithfulness")
+        self.assertIn("Cryptography and concrete security", test_crypto_ctx)
+
+        dist_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Computability/Distributed/Quorum.lean"], angle="faithfulness")
+        self.assertIn("Specifications, Lean junk values, and parsers", dist_ctx)
+
+        gt_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/GameTheory/Baz.lean"], angle="faithfulness")
+        self.assertIn("Specifications, Lean junk values, and parsers", gt_ctx)
+
+        algo_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Algorithms/Qux.lean"], angle="proof-and-automation")
+        self.assertIn("Executable and computable runtime blowups", algo_ctx)
+        logics_ctx = rp.select_trap_cards(rdir, ["CslibFrontier/Logics/Propositional/Parser.lean"], angle="proof-and-automation")
+        self.assertIn("Executable and computable runtime blowups", logics_ctx)
+        self.assertEqual(rp.select_trap_cards(rdir, ["CslibFrontierTests/GameTheory/Foo.lean"], angle="proof-and-automation"), "")
+
+        self.assertEqual(rp.select_trap_cards(rdir, ["README.md"], angle="faithfulness"), "")
+        self.assertEqual(rp.select_trap_cards(rdir, ["CslibFrontier/Crypto/Foo.lean"], angle="reuse-and-scope"), "")
+
+        inv, calls = _make_mock_invoker({})
+        rp.execute_review_round(
+            head_sha="b" * 40, rubrics_dir=rdir, shared_context="ctx",
+            advisory_bundle={"shared_text": "", "tactics_reference": "", "audit_packets": ""},
+            changed_paths=["CslibFrontier/Crypto/Foo.lean"], invoke_fn=inv,
+        )
+        by_angle = {a: str(p) for a, p in calls}
+        self.assertIn("Cryptography and concrete security", by_angle["faithfulness"])
+        self.assertNotIn("Cryptography and concrete security", by_angle["reuse-and-scope"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tcopy = Path(tmp) / "rubrics"
+            shutil.copytree(rdir, tcopy)
+            fp1 = rp.rubrics_fingerprint(tcopy)
+            card = tcopy / "traps" / "crypto-and-concrete-security.md"
+            card.write_text(card.read_text(encoding="utf-8") + "\n<!-- tweak -->\n", encoding="utf-8")
+            fp2 = rp.rubrics_fingerprint(tcopy)
+            self.assertNotEqual(fp1, fp2)
+
 
 if __name__ == "__main__":
     unittest.main()

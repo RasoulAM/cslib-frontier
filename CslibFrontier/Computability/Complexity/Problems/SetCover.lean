@@ -252,6 +252,20 @@ private theorem isCoverList_toFinset_iff (S : SetSystem) {I : List ℕ}
       (encProd encSetSystem (encList encUnary)) encBool := by
   fun_prop [isCoverList]
 
+/-- Cover checking also takes polynomial time when the certificate indices are binary. -/
+@[fun_prop]
+theorem computableInPolyTime_isCoverList_binary :
+    ComputableInPolyTime (fun p : SetSystem × List ℕ => p.1.isCoverList p.2)
+      (encProd encSetSystem (encList encNat)) encBool := by
+  let encCover := encProd encSetSystem (encList encNat)
+  have hlength : ComputableInPolyTime (fun p : SetSystem × List ℕ => p.1.sets.length)
+      encCover encNat := length_list_binary' (by fun_prop)
+  have hget : ComputableInPolyTime
+      (fun p : ((SetSystem × List ℕ) × ℕ) × ℕ => p.1.1.1.sets.getD p.2 [])
+      (encProd (encProd encCover encNat) encNat) (encList encNat) :=
+    listGetD_binary [] (by fun_prop) (by fun_prop)
+  fun_prop [isCoverList]
+
 /-- The minimum number of sets needed to cover `S` when `S.Coverable` holds (and `0` otherwise). -/
 noncomputable def optCoverSize (S : SetSystem) : ℕ :=
   open Classical in
@@ -357,6 +371,15 @@ theorem card_filter_mem_le_card {n : ℕ} (I : Finset ℕ) :
     (Finset.univ.filter fun i : Fin n => (i : ℕ) ∈ I).card ≤ I.card :=
   Finset.card_le_card_of_injOn Fin.val
     (fun _ hi => (Finset.mem_filter.1 hi).2) (fun _ _ _ _ h => Fin.ext h)
+
+/-- A feasible index list has length at least the minimum cover size, even when indices
+repeat. -/
+theorem SetSystem.optCoverSize_le_length_of_isCoverList {S : SetSystem} {I : List ℕ}
+    (hI : S.isCoverList I = true) : S.optCoverSize ≤ I.length := by
+  have hb := (S.isCoverList_eq_true_iff I).1 hI
+  have hC := (S.isCoverList_toFinset_iff hb.1).1 hI
+  exact (S.optCoverSize_le hC).trans
+    ((card_filter_mem_le_card I.toFinset).trans (List.toFinset_card_le I))
 
 private theorem filter_image_val_eq {n : ℕ} (C : Finset (Fin n)) :
     Finset.univ.filter (fun i : Fin n => (i : ℕ) ∈ C.image Fin.val) = C := by

@@ -198,6 +198,11 @@ variable {D : Type*}
 noncomputable def addNoise (q : D → ℤ) (noise : PMF ℤ) (x : D) : PMF ℤ :=
   noise.map (q x + ·)
 
+/-- Pushforward defining equation for `addNoise`. -/
+theorem addNoise_eq_map (q : D → ℤ) (noise : PMF ℤ) (x : D) :
+    addNoise q noise x = noise.map (q x + ·) := by
+  rfl
+
 /-- The noisy answer is `r` exactly when the noise is `r - q x`. -/
 theorem addNoise_apply (q : D → ℤ) (noise : PMF ℤ) (x : D) (r : ℤ) :
     addNoise q noise x r = noise (r - q x) :=

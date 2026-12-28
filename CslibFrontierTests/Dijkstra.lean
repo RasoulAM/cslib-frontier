@@ -7,14 +7,15 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-import CslibFrontier.Algorithms.Lean.Dijkstra.Cost
 import CslibFrontier.Algorithms.Lean.Dijkstra.Native.Binary
+import Mathlib.Tactic.FinCases
 
 /-! Runs of Dijkstra's algorithm as a client of the priority-queue, distance-map and graph
 interfaces, over the word-RAM memory oracle, and through the bounded-source and native binary
-endpoints, including concrete distances, exact operation/memory costs, boundary cases (edgeless,
-sparse, singleton, unreachable, empty queue, zero-degree scan, invalid-edge fallback, oversized
-word bound), and nonvacuity of correctness and cost theorems. -/
+endpoints, including concrete distances, duplicate-seed `boundedDijkstra` admissibility and
+pointwise-minimum optimality, exact operation/memory costs, boundary cases (edgeless, sparse,
+singleton, unreachable, empty queue, zero-degree scan, invalid-edge fallback, oversized word
+bound), and nonvacuity of correctness and cost theorems. -/
 
 set_option linter.privateModule false
 
@@ -104,6 +105,86 @@ example : ∃ b, (spec 3 15 16).CostHoare (charge fun _ _ => 2) (· = init graph
   exact ⟨_, hf graph 15 16 (by decide) (by decide) _ fun _ _ => by
     rw [show Nat.log 2 graph.n = 1 from Nat.log_eq_of_pow_le_of_lt_pow (by decide) (by decide)]⟩
 
+/-! ### Bounded multi-source client and duplicate-seed regressions -/
+
+section BoundedDuplicateSeeds
+
+/-- Two-vertex bounded graph: each vertex starts with its self-loop bound `(u, 10)`, and vertex `0`
+has an outgoing edge `(1, 1)` to vertex `1`. -/
+def boundedAdj : AdjacencyList.State 2
+  | 0 => [(0, 10), (1, 1)]
+  | 1 => [(1, 10)]
+
+/-- Initial state `(empty, empty, boundedAdj)` for `boundedDijkstra` at `K = 20, V = 21`. -/
+def boundedInit : (spec 2 20 21).State :=
+  (IndexedMinPQ.empty 2, Dictionary.empty 2, boundedAdj)
+
+theorem boundedAdj_spec {l : List (Fin 2 × ℕ)} (hlK : ∀ e ∈ l, e.2 ≤ 20) :
+    ∃ dist : Dictionary.State 2,
+      (spec 2 20 21).ValidHistory boundedInit
+        ((spec 2 20 21).clientHistory boundedInit (boundedDijkstra l)) ∧
+      (spec 2 20 21).clientState boundedInit (boundedDijkstra l) =
+        (IndexedMinPQ.empty 2, dist, boundedAdj) ∧
+      (∀ v d, (v, d) ∈ l → ∃ d' ≤ d, dist v = some d') ∧
+      (∀ v d, dist v = some d → Passes boundedAdj (fun _ => 10) l v d) := by
+  have hβ : ∀ u : Fin 2, (boundedAdj u).head? = some (u, 10) := fun u => by fin_cases u <;> rfl
+  have hK : ∀ (u v : Fin 2) (c : ℕ), (v, c) ∈ boundedAdj u → 10 + c ≤ 20 + 1 := fun u v c hc => by
+    fin_cases u <;> fin_cases v <;> simp only [boundedAdj, List.mem_cons, Prod.mk.injEq,
+      List.not_mem_nil, or_false] at hc <;> omega
+  obtain ⟨dist, hv, hst, hstart, hpass, -, -⟩ :=
+    boundedDijkstra_spec (V := 21) (l := l) hβ hlK hK (by decide) (fun _ => 1)
+  exact ⟨dist, hv, hst, hstart, hpass⟩
+
+/-- Duplicate seeds `[(0, 0), (0, 5)]` (shorter distance first, worse duplicate second):
+`seed` queries `getDist 0`, ignores `(0, 5)` without issuing a second `.insert`, preserves
+`ValidHistory`, and keeps `dist 0 = some 0` (`dist 1 = some 1`). -/
+example :
+    (spec 2 20 21).ValidHistory boundedInit
+      ((spec 2 20 21).clientHistory boundedInit (boundedDijkstra [(0, 0), (0, 5)])) ∧
+      (let (q, dist, _) := (spec 2 20 21).clientState boundedInit (boundedDijkstra [(0, 0), (0, 5)])
+      q = IndexedMinPQ.empty 2 ∧ dist = ![some 0, some 1]) :=
+  ⟨(boundedAdj_spec (by decide)).choose_spec.1, by decide +kernel⟩
+
+/-- Duplicate seeds `[(0, 5), (0, 0)]` (worse distance first, shorter duplicate second):
+`seed` queries `getDist 0`, lowers `0` to `0` via `.decreaseKey 0 0`, preserves `ValidHistory`,
+and finishes with `dist 0 = some 0` (`dist 1 = some 1`). -/
+example :
+    (spec 2 20 21).ValidHistory boundedInit
+      ((spec 2 20 21).clientHistory boundedInit (boundedDijkstra [(0, 5), (0, 0)])) ∧
+      (((spec 2 20 21).clientHistory boundedInit (seed [(0, 5), (0, 0)])).map kind =
+        [.distance, .distance, .insert, .distance, .distance, .decreaseKey] ∧
+      let (q, dist, _) := (spec 2 20 21).clientState boundedInit (boundedDijkstra [(0, 5), (0, 0)])
+      q = IndexedMinPQ.empty 2 ∧ dist = ![some 0, some 1]) :=
+  ⟨(boundedAdj_spec (by decide)).choose_spec.1, by decide +kernel⟩
+
+/-- Equal duplicate seeds `[(0, 3), (0, 3)]`: the second `(0, 3)` is a no-op after `getDist 0`,
+`ValidHistory` holds, and `dist 0 = some 3` (`dist 1 = some 4`). -/
+example :
+    (spec 2 20 21).ValidHistory boundedInit
+      ((spec 2 20 21).clientHistory boundedInit (boundedDijkstra [(0, 3), (0, 3)])) ∧
+      (((spec 2 20 21).clientHistory boundedInit (seed [(0, 3), (0, 3)])).map kind =
+        [.distance, .distance, .insert, .distance] ∧
+      let (q, dist, _) := (spec 2 20 21).clientState boundedInit (boundedDijkstra [(0, 3), (0, 3)])
+      q = IndexedMinPQ.empty 2 ∧ dist = ![some 3, some 4]) :=
+  ⟨(boundedAdj_spec (by decide)).choose_spec.1, by decide +kernel⟩
+
+/-- Multi-vertex duplicate seed list of length `4 > 2` (so `(l.map Prod.fst).Nodup` is `False`):
+`boundedDijkstra_spec` applies without any `Nodup` hypothesis and certifies `ValidHistory`,
+pointwise-minimum seed optimality, and `Passes`. -/
+example :
+    let l : List (Fin 2 × ℕ) := [(0, 4), (1, 9), (0, 0), (0, 5)]
+    ¬(l.map Prod.fst).Nodup ∧
+    ∃ dist : Dictionary.State 2,
+      (spec 2 20 21).ValidHistory boundedInit
+        ((spec 2 20 21).clientHistory boundedInit (boundedDijkstra l)) ∧
+      (spec 2 20 21).clientState boundedInit (boundedDijkstra l) =
+        (IndexedMinPQ.empty 2, dist, boundedAdj) ∧
+      (∀ v d, (v, d) ∈ l → ∃ d' ≤ d, dist v = some d') ∧
+      (∀ v d, dist v = some d → Passes boundedAdj (fun _ => 10) l v d) :=
+  ⟨by decide, boundedAdj_spec (by decide)⟩
+
+end BoundedDuplicateSeeds
+
 /-! ### Memory-oracle client -/
 
 section MemoryClient
@@ -181,6 +262,17 @@ example :
       ((), ⟨Function.update (Function.update malformedMemory 10 8) 20 7, 30⟩,
         [Cslib.DataStructure.Memory.Op.read 3, .read 5, .read 6, .read 10, .write 10 8,
           .write 20 7]) := by
+  rfl
+
+/-- `boundedSearchWord` reads the tentative-distance cell before inserting the source vertex. -/
+example :
+    (Cslib.DataStructure.Memory.spec 5).runClient ⟨fun _ => 0, 30⟩
+      (Native.boundedSearchWord (pure none)
+        (fun v k => Cslib.DataStructure.Memory.write (20 + v) k)
+        (fun v k => Cslib.DataStructure.Memory.write (21 + v) k) ⟨10, 1⟩
+        ⟨⟨3, 2⟩, ⟨5, 2⟩⟩ 1 0) =
+      ((), ⟨Function.update (Function.update (fun _ => 0) 10 1) 20 0, 30⟩,
+        [Cslib.DataStructure.Memory.Op.read 10, .write 10 1, .write 20 0]) := by
   rfl
 
 end NativeSource

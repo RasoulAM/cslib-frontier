@@ -66,28 +66,40 @@ register_result "varian-system-reliability-equilibria-and-welfare" where
     corner standalone optima xBar i = 0 as well as interior first-order optima via \
     isStandaloneOpt_of_hasDerivAt. isPureNash_weakestLinkGame_iff explicitly records \
     [Nontrivial ι] (|ι| ≥ 2) for the [0, inf_i xBar i] continuum, since |ι| = 1 admits only \
-    xBar i₀; Fact 4 covers both effort (zOpt ≤ xOpt) and probability of success (R.prob zOpt ≤ \
-    R.prob xOpt unconditionally and strictly R.prob zOpt < R.prob xOpt at interior total-effort \
-    optima xOpt > 0 with DifferentiableAt ℝ R.prob xOpt, without requiring monotonicity of prob or \
-    an explicit FOC hypothesis); Fact 5 is proved on equilibrium system \
+    xBar i₀; Fact 4 covers both effort (zOpt ≤ xOpt) and probability of success: given \
+    [Nontrivial ι] (|ι| ≥ 2), positive unit costs (∀ i, 0 < R.unitCost i), positive aggregate \
+    valuation (0 < ∑ i, R.val i), and the two standalone social optima zOpt and xOpt, both \
+    zOpt ≤ xOpt and R.prob zOpt ≤ R.prob xOpt need no interiority or monotonicity premise, while \
+    strictly R.prob zOpt < R.prob xOpt additionally assumes an interior total-effort optimum \
+    0 < xOpt with DifferentiableAt ℝ R.prob xOpt (without requiring monotonicity of R.prob or an \
+    explicit FOC hypothesis); Fact 5 is proved on equilibrium system \
     reliability prob (totalEffort _) and prob (weakestLink _) across sub-populations S ⊆ T via \
     SystemReliabilitySpec.restrict; Fact 9 covers both §7.2 mutual strict liability \
     (weakestLinkStrictLiabilityGame, using budget-balanced 1 / (|ι| - 1) cross-compensation that \
-    reduces identically to Varian's two-agent eqs. (7)-(11) for |ι| = 2, achieving social \
-    optimality under balanced valuation-cost ratios v_1 * c_1 = v_2 * c_2 and strictly \
-    underproviding effort with strictly higher social cost in every pure Nash equilibrium under \
-    asymmetric ratios) and the negligence due-care rule (weakestLinkNegligenceGame). \
+    reduces identically to Varian's two-agent eqs. (7)-(11) for |ι| = 2: given [Nontrivial ι] and \
+    positive unit costs, balanced strict-liability valuation-cost ratios (v_1 * c_1 = v_2 * c_2 \
+    for |ι| = 2) make any social optimum zOpt a pure Nash equilibrium; under asymmetric ratios, \
+    positive unit costs, and 0 < zOpt with HasDerivAt R.prob P' zOpt satisfying the interior \
+    social FOC (∑ i, R.val i) * P' = ∑ i, R.unitCost i, fun _ => zOpt is not pure Nash; and under \
+    asymmetric ratios, positive unit costs, strict concavity of R.prob on [0, ∞), and a positive \
+    differentiable social optimum 0 < zOpt with DifferentiableAt ℝ R.prob zOpt, every pure Nash \
+    equilibrium strictly underprovides effort with strictly higher social cost, since asymmetry \
+    alone permits a zero-effort social optimum zOpt = 0 that is also pure Nash) and the negligence \
+    due-care rule (weakestLinkNegligenceGame, making fun _ => zOpt pure Nash for any social \
+    optimum zOpt under 0 ≤ R.val i, 0 ≤ R.unitCost i, and R.prob zOpt ≤ 1). \
     SystemReliabilitySpec places no condition on prob: the pure-Nash results for Facts 1, 2, 3, \
     5, 7, and 8 assume prob strictly concave on [0, ∞) and positive valuations; Fact 5 also \
     assumes prob nondecreasing; in Fact 9, none of the mutual strict-liability theorems \
     (isPureNash_weakestLinkStrictLiabilityGame_iff, \
     isPureNash_weakestLinkStrictLiabilityGame_of_ratio_eq, \
     not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt, \
-    weakestLink_lt_socialOpt_of_isPureNash_strictLiability) assume valuation positivity (with \
-    0 < ∑ i, R.val i derived automatically in \
-    weakestLink_lt_socialOpt_of_isPureNash_strictLiability from strict concavity, positive unit \
-    costs, and the interior social optimum zOpt > 0 with DifferentiableAt ℝ R.prob zOpt, without \
-    standalone strict-liability optima or an explicit FOC); and \
+    weakestLink_lt_socialOpt_of_isPureNash_strictLiability) assume valuation positivity \
+    (isPureNash_weakestLinkStrictLiabilityGame_iff assumes [Nontrivial ι], strict concavity, \
+    positive unit costs, and standalone strict-liability optima xHat, while 0 < ∑ i, R.val i is \
+    derived automatically in weakestLink_lt_socialOpt_of_isPureNash_strictLiability from strict \
+    concavity, positive unit costs, and the positive differentiable social optimum 0 < zOpt with \
+    DifferentiableAt ℝ R.prob zOpt, without standalone strict-liability optima or an explicit \
+    FOC); and \
     exists_eq_single_of_isPureNash_bestShotGame assumes prob strictly concave and positive unit \
     costs. \
     Original robust ((∑ i, c_i) / c_min) / |ι| Price-of-Anarchy bounds are kept separate from \

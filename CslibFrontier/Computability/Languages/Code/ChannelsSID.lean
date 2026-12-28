@@ -425,25 +425,80 @@ theorem flatten_take_editFactorsList : ∀ (e : SIDPattern α) (L : List (List �
       · simp [Nat.add_comm x.length]
 
 /-- A segment of the outputs for a finite factorization is the output for the segment of the
-factorization under some admissible pattern. -/
-theorem exists_flatten_segment_editFactorsList [Inhabited α] {bs : List SIDBound}
-    {e : SIDPattern α} (he : e.IsAdmissible bs) (L : List (List α)) {s p : ℕ} (hp : 0 < p)
-    (hsp : s + p ≤ L.length) : ∃ e' : SIDPattern α, e'.IsAdmissible bs ∧
+factorization under some pattern, for any property of patterns that is preserved by dropping a
+prefix and by `cut`. -/
+theorem exists_flatten_segment_editFactorsList_of [Inhabited α] {P : SIDPattern α → Prop}
+    (hadd : ∀ e : SIDPattern α, ∀ o, P e → P fun k => e (k + o))
+    (hcut : ∀ e : SIDPattern α, ∀ n, P e → P (e.cut n)) {e : SIDPattern α} (he : P e)
+    (L : List (List α)) {s p : ℕ} (hp : 0 < p) (hsp : s + p ≤ L.length) :
+    ∃ e' : SIDPattern α, P e' ∧
       WordSchema.fin (((editFactorsList e L).drop s).take p).flatten =
         e'.edit (.fin ((L.drop s).take p).flatten) := by
   set e₁ : SIDPattern α := fun k => e (k + (L.take s).flatten.length)
-  have he₁ : e₁.IsAdmissible bs := he.comp_add _
+  have he₁ : P e₁ := hadd _ _ he
   rw [drop_editFactorsList, flatten_take_editFactorsList _ _ _ (by simp; omega)]
   by_cases hl : s + p = L.length
   · refine ⟨e₁, he₁, ?_⟩
     have hc : 0 < p ∧ p = (L.drop s).length := ⟨hp, by simp; omega⟩
     split_ifs
     · rfl
-  · refine ⟨e₁.cut ((L.drop s).take p).flatten.length, he₁.of_le (cut_le _ _), ?_⟩
+  · refine ⟨e₁.cut ((L.drop s).take p).flatten.length, hcut _ _ he₁, ?_⟩
     have hc : ¬(0 < p ∧ p = (L.drop s).length) := fun h => hl (by simp at h; omega)
     rw [edit_cut]
     split_ifs
     rw [List.append_nil]
+
+/-- A segment of the outputs for a finite factorization is the output for the segment of the
+factorization under some admissible pattern. -/
+theorem exists_flatten_segment_editFactorsList [Inhabited α] {bs : List SIDBound}
+    {e : SIDPattern α} (he : e.IsAdmissible bs) (L : List (List α)) {s p : ℕ} (hp : 0 < p)
+    (hsp : s + p ≤ L.length) : ∃ e' : SIDPattern α, e'.IsAdmissible bs ∧
+      WordSchema.fin (((editFactorsList e L).drop s).take p).flatten =
+        e'.edit (.fin ((L.drop s).take p).flatten) :=
+  exists_flatten_segment_editFactorsList_of (fun _ o h => h.comp_add o)
+    (fun _ n h => h.of_le (cut_le n _)) he L hp hsp
+
+/-- Splitting a pattern along a factorization with nonempty factors: the output factorization
+takes from the output the part produced by each input factor (the words inserted at a factor
+boundary go to the later factor, those after the end of a finite word to the last factor), and
+every block of it is the output of the corresponding block of input factors under some pattern,
+for any property of patterns that is preserved by dropping a prefix and by `cut`. -/
+theorem exists_split [Inhabited α] {P : SIDPattern α → Prop}
+    (hadd : ∀ e : SIDPattern α, ∀ o, P e → P fun k => e (k + o))
+    (hcut : ∀ e : SIDPattern α, ∀ n, P e → P (e.cut n)) {e : SIDPattern α} (he : P e)
+    {φ : WordSchema (List α)} (hφ : φ.Forall (· ≠ [])) (hφne : φ ≠ .fin []) :
+    ∃ φ' : WordSchema (List α), φ'.flatten = e.edit φ.flatten ∧ φ.SameIndex φ' ∧
+      ∀ s p, φ.IsBlock s p → ∃ e' : SIDPattern α, P e' ∧
+        (φ'.segment s p).flatten = e'.edit (φ.segment s p).flatten := by
+  cases φ with
+  | fin L =>
+    have hL : 0 < L.length := List.length_pos_iff.mpr fun h => hφne (h ▸ rfl)
+    refine ⟨.fin (editFactorsList e L), ?_,
+      by simp [WordSchema.SameIndex, length_editFactorsList], fun s p hb => ?_⟩
+    · have := flatten_take_editFactorsList e L L.length le_rfl
+      rw [List.take_of_length_le (by simp [length_editFactorsList]), List.take_length] at this
+      simp [this, hL, edit, WordSchema.flatten]
+    · cases p with
+      | none => exact hb.elim
+      | some p =>
+        obtain ⟨e', he', h⟩ := exists_flatten_segment_editFactorsList_of hadd hcut he L hb.1 hb.2
+        exact ⟨e', he', by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
+  | inf f =>
+    have hne : ∀ k, f k ≠ [] := hφ
+    refine ⟨.inf (e.editFactors f), flatten_editFactors e hne ▸
+      congrArg _ (WordSchema.flatten_inf_of_forall_ne_nil hne).symm, trivial, fun s p _ => ?_⟩
+    cases p with
+    | some p =>
+      have h : WordSchema.fin (((e.editFactors f).drop s).take p).flatten =
+          (cut ((f.drop s).take p).flatten.length fun k => e (k + f.cumLen s)).edit
+            (.fin ((f.drop s).take p).flatten) := by
+        rw [edit_cut, drop_editFactors, flatten_take_editFactors]
+      exact ⟨_, hcut _ _ (hadd _ _ he), by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
+    | none =>
+      have hd : ∀ k, (f.drop s) k ≠ [] := fun k => by rw [get_drop]; exact hne _
+      refine ⟨fun k => e (k + f.cumLen s), hadd _ _ he, ?_⟩
+      simp only [WordSchema.segment]
+      rw [drop_editFactors, flatten_editFactors _ hd, WordSchema.flatten_inf_of_forall_ne_nil hd]
 
 end SIDPattern
 
@@ -567,14 +622,6 @@ theorem not_preservesFiniteness_sid (h : ¬SIDBound.LimitsDeletions bs) :
     (fun k _ => by simp [e, SIDEdit.apply])] at this
   simp [WordSchema.IsFin] at this
 
-omit [Inhabited α] in
-/-- Concatenation of word schemata is associative when the first factor is finite. -/
-private theorem fin_append_assoc (u : List α) :
-    ∀ v w : WordSchema α, .fin u ++ v ++ w = .fin u ++ (v ++ w)
-  | .fin x, .fin z => congrArg WordSchema.fin (List.append_assoc u x z)
-  | .fin x, .inf t => congrArg WordSchema.inf (append_append_ωSequence u x t)
-  | .inf _, _ => rfl
-
 /-- `𝒫₂`: errors inside a context are errors of the whole word, shifted past the left context
 and truncated after the changed part. -/
 theorem isContextIndependent_sid (bs : List SIDBound) :
@@ -586,7 +633,7 @@ theorem isContextIndependent_sid (bs : List SIDBound) :
   | fin x =>
     refine ⟨(e.truncate x.length).shiftRight u.length,
       (he.of_le (SIDPattern.truncate_le _ _)).shiftRight _, ?_⟩
-    rw [fin_append_assoc, fin_append_assoc, SIDPattern.edit_shiftRight,
+    rw [WordSchema.fin_append_assoc, WordSchema.fin_append_assoc, SIDPattern.edit_shiftRight,
       SIDPattern.edit_truncate]
   | inf s =>
     obtain rfl : w = .fin [] := hv.resolve_left id
@@ -600,58 +647,26 @@ theorem hasAdmissibleFactorizations_sid (bs : List SIDBound) :
     (sid bs : Channel α).HasAdmissibleFactorizations := by
   intro y y' hy Y hY φ hφY hφne hφy
   obtain ⟨e, he, rfl⟩ := mem_outputs_sid.mp hy
-  have hout : ∀ x ∈ Y, ∀ e' : SIDPattern α, e'.IsAdmissible bs →
-      ∀ x', WordSchema.fin x' = e'.edit (.fin x) → WordSchema.fin x' ∈ (sid bs).outputsOf Y :=
-    fun x hx e' he' x' hx' => Set.mem_biUnion hx (mem_outputs_sid.mpr ⟨e', he', hx'⟩)
-  cases φ with
-  | fin L =>
-    subst hφy
-    have hL : 0 < L.length := List.length_pos_iff.mpr fun h => hφne (h ▸ rfl)
-    refine ⟨.fin (SIDPattern.editFactorsList e L), fun x' hx' => ?_, ?_,
-      by simp [WordSchema.SameIndex, SIDPattern.length_editFactorsList],
-      fun _ _ _ s p hb => ?_⟩
-    · obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx'
-      rw [SIDPattern.length_editFactorsList] at hj
-      obtain ⟨e', he', h⟩ := SIDPattern.exists_flatten_segment_editFactorsList he L
-        (s := j) (p := 1) Nat.one_pos (by omega)
-      rw [List.take_one_drop_eq_of_lt_length (by simpa [SIDPattern.length_editFactorsList]),
-        List.take_one_drop_eq_of_lt_length hj] at h
-      exact hout _ (hφY _ (List.getElem_mem hj)) e' he' _ (by simpa using h)
-    · have := SIDPattern.flatten_take_editFactorsList e L L.length le_rfl
-      rw [List.take_of_length_le (by simp [SIDPattern.length_editFactorsList]),
-        List.take_length] at this
-      simp [this, hL, SIDPattern.edit, WordSchema.flatten]
-    · cases p with
-      | none => exact hb.elim
-      | some p =>
-        obtain ⟨e', he', h⟩ := SIDPattern.exists_flatten_segment_editFactorsList he L hb.1 hb.2
-        exact ⟨e', he', by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
-  | inf f =>
-    have hne : ∀ k, f k ≠ [] := fun k h0 => hY (h0 ▸ hφY k)
-    obtain rfl : y = .inf f.flatten :=
-      hφy.symm.trans (WordSchema.flatten_inf_of_forall_ne_nil hne)
-    have hseg : ∀ s p, ∃ e' : SIDPattern α, e'.IsAdmissible bs ∧
-        WordSchema.fin (((e.editFactors f).drop s).take p).flatten =
-          e'.edit (.fin ((f.drop s).take p).flatten) := fun s p => by
-      refine ⟨SIDPattern.cut ((f.drop s).take p).flatten.length (fun k => e (k + f.cumLen s)),
-        (he.comp_add _).of_le (SIDPattern.cut_le _ _), ?_⟩
-      rw [SIDPattern.edit_cut, SIDPattern.drop_editFactors,
-        SIDPattern.flatten_take_editFactors]
-    refine ⟨.inf (e.editFactors f), fun k => ?_, SIDPattern.flatten_editFactors e hne, trivial,
-      fun _ _ _ s p _ => ?_⟩
-    · obtain ⟨e', he', h⟩ := hseg k 1
-      rw [take_one, take_one] at h
-      exact hout _ (hφY k) e' he' _ (by simpa [get_drop] using h)
-    · cases p with
-      | some p =>
-        obtain ⟨e', he', h⟩ := hseg s p
-        exact ⟨e', he', by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
-      | none =>
-        refine ⟨fun k => e (k + f.cumLen s), he.comp_add _, ?_⟩
-        simp only [WordSchema.segment, WordSchema.schema_atTime]
-        rw [SIDPattern.drop_editFactors,
-          SIDPattern.flatten_editFactors _ (f := f.drop s) fun k => hne _,
-          WordSchema.flatten_inf_of_forall_ne_nil (f := f.drop s) fun k => hne _]
+  have hφ : φ.Forall (· ≠ []) := by
+    rcases φ with (L | f)
+    · exact fun x hx h => hY (h ▸ hφY x hx)
+    · exact fun k h => hY (h ▸ hφY k)
+  subst hφy
+  obtain ⟨φ', hflat, hidx, hseg⟩ := SIDPattern.exists_split (fun _ o h => h.comp_add o)
+    (fun _ n h => h.of_le (SIDPattern.cut_le n _)) he hφ hφne
+  refine ⟨φ', ?_, hflat, hidx, fun _ _ _ s p hb => ?_⟩
+  swap
+  · simpa only [sid, WordSchema.schema_atTime] using hseg s p hb
+  have := WordSchema.forall_of_segment_one
+    (R := fun a b => ∃ e' : SIDPattern α, e'.IsAdmissible bs ∧ b = e'.edit a) hidx hφY
+    fun j hb => hseg j (some 1) hb
+  rcases φ' with (L' | f')
+  · exact fun x' hx' => by
+      obtain ⟨x, hx, e', he', h⟩ := this x' hx'
+      exact Set.mem_biUnion hx (mem_outputs_sid.mpr ⟨e', he', h⟩)
+  · exact fun k => by
+      obtain ⟨x, hx, e', he', h⟩ := this k
+      exact Set.mem_biUnion hx (mem_outputs_sid.mpr ⟨e', he', h⟩)
 
 /-- **[JurgensenKonstantinidis1997, Theorem 4.1]** on finite and right-infinite word schemata:
 every SID channel is a P-channel, under the chapter's assumption `m < l` for its bounds

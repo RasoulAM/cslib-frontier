@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.B
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.BitString.Cut
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.Linear
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Fold
+import CslibFrontier.Foundations.Data.BitString.List.Binary
 import CslibFrontier.Tactic.Degree
 
 /-!
@@ -47,7 +48,7 @@ public section
 
 namespace Cslib.WordRAM.RegisterTrace.Jobs
 
-open Algorithms.Lean.Huffman Turing.MultiTapeTM
+open BitString Turing.MultiTapeTM
 
 /-- The arguments of `readChunk`: a raw chunk with its header width, payload cap and record
 limit. -/
@@ -82,7 +83,7 @@ The header is capped at `cap + 1`, which rejects exactly the headers above `cap`
 private def cursorNext (w cap : ℕ) (c : ChunkCursor) : Option ChunkCursor :=
   if c.rest.headD false then
     let rest := c.rest.tail
-    let len := min (cap + 1) (natOfBits (rest.take w))
+    let len := min (cap + 1) (binaryValue (rest.take w))
     let data := rest.drop w
     if w ≤ rest.length ∧ len ≤ cap ∧ len ≤ data.length then
       some ⟨data.drop len, c.jobs ++ [data.take len]⟩
@@ -94,15 +95,15 @@ private def parserFinish (o : Option ChunkCursor) : Option (List (List Bool)) :=
 
 private theorem cursorNext_true (w cap : ℕ) (rest : List Bool) (jobs : List (List Bool)) :
     cursorNext w cap ⟨true :: rest, jobs⟩ =
-      let len := natOfBits (rest.take w)
+      let len := binaryValue (rest.take w)
       let data := rest.drop w
       if w ≤ rest.length ∧ len ≤ cap ∧ len ≤ data.length then
         some ⟨data.drop len, jobs ++ [data.take len]⟩
       else none := by
   simp only [cursorNext, List.headD_cons, List.tail_cons, ite_true]
-  by_cases hcap : natOfBits (rest.take w) ≤ cap
+  by_cases hcap : binaryValue (rest.take w) ≤ cap
   · simp [Nat.min_eq_right (hcap.trans (Nat.le_succ _)), hcap]
-  · simp [Nat.min_eq_left (show cap + 1 ≤ natOfBits (rest.take w) by omega), hcap]
+  · simp [Nat.min_eq_left (show cap + 1 ≤ binaryValue (rest.take w) by omega), hcap]
 
 private theorem parserFinish_foldl (w cap fuel : ℕ) (rest : List Bool)
     (jobs : List (List Bool)) :
@@ -120,7 +121,7 @@ private theorem parserFinish_foldl (w cap fuel : ℕ) (rest : List Bool)
       simp only [readChunk]
       split
       · rw [ih]
-        cases readChunk w cap fuel ((rest.drop w).drop (natOfBits (rest.take w))) <;>
+        cases readChunk w cap fuel ((rest.drop w).drop (binaryValue (rest.take w))) <;>
           simp [List.append_assoc]
       · rw [List.foldl_fixed' (fun _ => rfl)]
         rfl
@@ -161,7 +162,7 @@ private theorem cursorNext_degree :
   have hsome : ComputableInDegree some eChunkCursor (encSilentOption eChunkCursor) 1 1 :=
     ComputableInDegree.optionSome
   have hcandidate : ComputableInDegree (fun p : ChunkInput × ChunkCursor =>
-      let len := min (p.1.cap + 1) (BitString.binaryValue (p.2.rest.tail.take p.1.width))
+      let len := min (p.1.cap + 1) (binaryValue (p.2.rest.tail.take p.1.width))
       let data := p.2.rest.tail.drop p.1.width
       (⟨data.drop len, p.2.jobs ++ [data.take len]⟩ : ChunkCursor))
       (encProd eChunkInput eChunkCursor) eChunkCursor 1 1 :=
@@ -172,7 +173,6 @@ private theorem cursorNext_degree :
   refine (ComputableInDegree.ite_le hhead hp (hsome.comp hcur) (by decide) (by decide)).of_enc_eq
     fun p => ?_
   simp only [cursorNext, Function.comp_apply, Bool.and_eq_true, decide_eq_true_eq]
-  rfl
 
 /- A step never lengthens the encoded cursor: a record moves its start bit, header and
 payload out of the unread bits, and adds only the framed payload to the jobs. -/

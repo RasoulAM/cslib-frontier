@@ -28,6 +28,8 @@ open TemporalNetworks.IncrementalPathConsistency (localRun tightenLocal)
 open Cslib.WordRAM.Signed (encodeDist)
 open EntryRemoval (HT rd wr cl Bd bd_zero Room cle cadd_eq cle_eq)
 open Cslib.ForMathlib.Nat (pairSwap pairSwap_lt_two_mul)
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_pairSwapFin → back_back,
+  pairSwapFin_ne → back_ne
 
 variable {n m w M : ℕ} {g : Arrays n m} {s : Memory.State}
 

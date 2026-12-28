@@ -34,7 +34,23 @@ register_result "odonnell-hamming-ball-degree-one-limit" where
     x ∈ {−1, 1}ⁿ, with x : Fin n → Bool read through signVal (false ↦ 1). As n → ∞, \
     E[f_n] → 1 − Φ(t), the book's complementary cdf, and W¹[f_n] → φ(t)², for the standard \
     Gaussian density φ and cdf Φ. Limits only, with no rate of convergence. The restatement \
-    W¹[f_n] → U(α)² through the Gaussian isoperimetric function (Definition 5.26) is not stated."
+    W¹[f_n] → U(α)² is registered under odonnell-hamming-ball-level-one-sharpness."
+
+register_result "odonnell-hamming-ball-level-one-sharpness" where
+  title := "Hamming balls asymptotically attain the sharp Level-1 bound"
+  topic := "analysis of Boolean functions"
+  sources := [
+    { paper := ODonnell2014, theorem := "Proposition 5.25 (restatement) and Remark 5.28",
+      locator := "arXiv:2105.10386v1, §5.4, printed pp. 125–126" }
+  ]
+  theorems := [
+    Cslib.BitString.tendsto_hammingBall_of_volume,
+    Cslib.BitString.eventually_levelWeight_one_hammingBall_gt
+  ]
+  scope := "For 0 < α < 1 the threshold −Φ⁻¹(α) gives Hamming balls of volume tending to α \
+    and degree-one weight tending to U(α)². For every ε > 0, for all sufficiently small α > 0 \
+    and then all sufficiently large dimensions, their weight exceeds (1 − ε) times the sharp \
+    upper bound 2β² ln(1/β) at their actual volume β. The dimension cutoff may depend on α."
 
 register_result "odonnell-normalized-sign-sum-mean-absolute-limit" where
   title := "The mean absolute normalized sum of random signs tends to √(2/π)"

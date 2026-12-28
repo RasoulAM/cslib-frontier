@@ -11,14 +11,16 @@ public import CslibFrontier.Foundations.Data.BitString.List.Binary
 import Mathlib.Data.List.OfFn
 
 /-!
-# Injectivity and bit-access lemmas for fixed-width low-order bits
+# Decoding and accessing fixed-width low-order bits
 
-Two naturals below `2 ^ w` with the same `w` low-order bits (`lowBits`) are equal, and the `i`-th
-element of `lowBits w v` inside the width `w` is `v.testBit i`. Encodings that write a bounded
-number into a fixed-width field use these to encode and decode fields uniquely.
+Reading the `w` low-order bits (`lowBits`) most significant first recovers the input modulo
+`2 ^ w`. Two naturals below `2 ^ w` with the same low bits are equal, and the `i`-th element
+of `lowBits w v` inside the width `w` is `v.testBit i`.
 
 ## Main results
 
+* `Cslib.BitString.binaryValue_reverse_lowBits`: decoding the low bits in MSB-first order
+  recovers the residue modulo `2 ^ w`.
 * `Cslib.BitString.lowBits_injective_of_lt`: `lowBits w` is injective below `2 ^ w`.
 * `Cslib.BitString.getD_lowBits`: `(lowBits w v).getD i false = v.testBit i` for `i < w`.
 * `Cslib.BitString.lowBits_succ_one`: `lowBits (v + 1) 1 = [true] ++ List.replicate v false`.
@@ -27,6 +29,12 @@ number into a fixed-width field use these to encode and decode fields uniquely.
 public section
 
 namespace Cslib.BitString
+
+/-- Reading the low `w` bits most significant first recovers the input modulo `2 ^ w`. -/
+theorem binaryValue_reverse_lowBits (w a : ℕ) :
+    binaryValue (lowBits w a).reverse = a % 2 ^ w := by
+  rw [← lowBits_mod_two_pow w a, ← binaryWord_reverse_eq_lowBits (Nat.mod_lt _ (Nat.two_pow_pos w)),
+    List.reverse_reverse, binaryValue_binaryWord]
 
 /-- `lowBits w` is injective on naturals strictly below `2 ^ w`. -/
 theorem lowBits_injective_of_lt {w a b : ℕ} (ha : a < 2 ^ w) (hb : b < 2 ^ w)

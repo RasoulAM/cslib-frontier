@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Johannes Bausch. All rights reserved.
+Copyright (c) 2026 Johannes Bausch, Troy Lee, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Johannes Bausch
+Authors: Johannes Bausch, Troy Lee, Samuel Schlesinger
 -/
 
 module
@@ -27,6 +27,18 @@ Basic monotonicity, additive, doubling, and squaring inequalities for the floor 
   `m ≤ k ^ 2 → Nat.log2 m ≤ 2 * Nat.log2 k + 1`.
 * `Nat.log2_add_two_of_exp_bound`: logarithmic bound from `L ≤ (n + 2) * (C * 2 ^ (e * w))`.
 * `Nat.size_sub_one_le_iff`: `(a - 1).size ≤ b ↔ a ≤ 2 ^ b`.
+* `Cslib.ForMathlib.Nat.log_two_mul_add_one_le`: doubling and adding one increases `Nat.log 2`
+  by at most one.
+* `Cslib.ForMathlib.Nat.log_two_add_one_le`: halving a positive number decreases `Nat.log 2` by at
+  least one.
+
+## References
+
+* `Cslib.ForMathlib.Nat.log_two_mul_add_one_le` and `Cslib.ForMathlib.Nat.log_two_add_one_le`
+  are adapted from Troy Lee's Apache-2.0 Lean 4 formalization [Lee2026GraphIso]
+  (`https://github.com/troyjlee/graph-iso-lean`, commit
+  `70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a`, [Potential.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/Recursion/Potential.lean)),
+  stated directly for `Nat.log 2`.
 -/
 
 public section
@@ -110,3 +122,20 @@ theorem size_sub_one_le_iff (a b : ℕ) : (a - 1).size ≤ b ↔ a ≤ 2 ^ b := 
   | succ a => rw [Nat.add_sub_cancel, Nat.size_le]; omega
 
 end Nat
+
+namespace Cslib.ForMathlib.Nat
+
+/-- Doubling and adding one increases `Nat.log 2` by at most one. -/
+theorem log_two_mul_add_one_le (x : ℕ) : Nat.log 2 (2 * x + 1) ≤ Nat.log 2 x + 1 := by
+  have h := Nat.log_div_base 2 (2 * x + 1)
+  rw [show (2 * x + 1) / 2 = x by omega] at h
+  omega
+
+/-- Halving a positive number decreases `Nat.log 2` by at least one. -/
+theorem log_two_add_one_le {x n : ℕ} (hx : 1 ≤ x) (h : 2 * x ≤ n) :
+    Nat.log 2 x + 1 ≤ Nat.log 2 n := by
+  have hmul : Nat.log 2 (x * 2) = Nat.log 2 x + 1 := Nat.log_mul_base one_lt_two (by omega)
+  rw [← hmul]
+  exact Nat.log_mono_right (by omega)
+
+end Cslib.ForMathlib.Nat

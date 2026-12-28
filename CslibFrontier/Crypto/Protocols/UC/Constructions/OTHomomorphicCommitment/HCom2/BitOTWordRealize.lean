@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.BitOTWordRealize
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.Core
-import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.BitOTExecCut
@@ -18,12 +17,9 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.H
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.PairSim
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.SimWord.PPT
 import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
-import CslibFrontier.Crypto.Protocols.UC.PPT.MultiSessionSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Crypto.Protocols.UC.PPT.SwapTransport
-import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
-import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -218,53 +214,6 @@ theorem isPPT_compSim_hCom2BitOTSimWord {cap : ℕ → ℕ}
     (compSim (hCom2BitOTSimWord cap) A).IsPPT hCom2IdealNetPort control :=
   hA.isPPT_compSim (hCom2BitOTSimWord_isPPT hcap)
 
-private theorem adversaryRequestCostBounded_hCom2_pairSim
-    (S : Fin 2 → ExecAdversary 2 HComInput HComOutput HComBackdoor (Option HComOutput)
-      (RoutedNetQ 2 HComInput HComBitOTCompNetQ) (RoutedNetR HComOutput HComBitOTCompNetR))
-    (hS : ∀ j : Fin 2,
-      AdversaryRequestCostBounded hComIdealNetPort hComBitOTRoutedNetPort (S j)) :
-    AdversaryRequestCostBounded hCom2RealNetPort hCom2BitOTRoutedNetPort
-      (multiHybridSim (In := HComInput) (Out := HComOutput) (NetQ := Empty) (NetR := Empty) S) := by
-  choose b hb hs using hS
-  have hdrop : ComputableInPolyTime
-      (fun x : PPTParam 2 × List Bool => (x.1, dropDelimited x.2.tail))
-      (encProd (encPPTParam 2) encBits) (encProd (encPPTParam 2) encBits) := by
-    realize_ppt
-  have hp : ComputableInPolyTime (fun x : PPTParam 2 × List Bool =>
-      (hcomPartyPort.query (hcomPartyPort.queryDecoder.decode x.2.tail)).length + 2)
-      (encProd (encPPTParam 2) encBits) encUnary := by
-    have := hcomPartyPort.queryDecoder.computableInPolyTime.encoding_comp
-    realize_ppt
-  refine ⟨fun p w =>
-      (b 0 p (dropDelimited w.tail) + b 1 p (dropDelimited w.tail)) * 5 +
-        ((hcomPartyPort.query (hcomPartyPort.queryDecoder.decode w.tail)).length + 2),
-    (by
-      have h0 := (hb 0).comp hdrop.polyBounded_length
-      have h1 := (hb 1).comp hdrop.polyBounded_length
-      have hp' := hp.polyBounded
-      growth_poly [h0, h1, hp']),
-    fun p w s => ?_⟩
-  rcases w with _ | ⟨_ | _, u⟩
-  · exact (OracleComp.isCostBounded_run_lift_map s).mpr
-      ((OracleComp.IsCostBounded.query _).mono (Nat.le_add_left _ _))
-  · exact (OracleComp.isCostBounded_run_lift_map s).mpr
-      ((OracleComp.IsCostBounded.query _).mono (Nat.le_add_left _ _))
-  · let j := (WordPort.finDecoder 2).decode (undelimit u)
-    have hscale (q : RoutedNetQ 2 HComInput HComBackdoor) :
-        (hCom2RealNetPort.query (.inr (.sub j q))).length + 1 ≤
-          ((hComIdealNetPort.query q).length + 1) * 5 := by
-      have hj : j.val < 2 := j.isLt
-      change (true :: encProd (encFinEnum (Fin 2)) hComIdealNetPort.query (j, q)).length + 1 ≤ _
-      enc_len [encFinEnum_fin_apply]
-    refine (isCostBounded_liftPkgMultiSubNet (multiReplyPkg 2 HComOutput (Option HComOutput)) j
-      hComIdealNetPort hCom2RealNetPort 5 hscale
-      ((OracleComp.isCostBounded_map_iff _ _ _).mpr
-        (hs j p (dropDelimited u) (s j)))).mono ?_
-    refine (Nat.mul_le_mul_right 5 ?_).trans (Nat.le_add_right _ _)
-    exact (Fin.forall_fin_two.mpr ⟨Nat.le_add_right _ _, Nat.le_add_left _ _⟩ :
-      ∀ k : Fin 2, b k p (dropDelimited u) ≤
-        b 0 p (dropDelimited u) + b 1 p (dropDelimited u)) j
-
 /-- `hCom2BitOTSimWord cap` satisfies `AdversaryRequestCostBounded` over
 `(hCom2IdealNetPort, hCom2BitOTRoutedNetPort)` for every capacity schedule `cap`, allowing it to be
 composed as a caller against any strict-PPT outer simulator with a state-independent linear reply
@@ -273,7 +222,7 @@ theorem adversaryRequestCostBounded_hCom2BitOTSimWord (cap : ℕ → ℕ) :
     AdversaryRequestCostBounded hCom2IdealNetPort hCom2BitOTRoutedNetPort
       (hCom2BitOTSimWord cap) :=
   steadyAdversaryAdmissible_hCom2Sim.requestCostBounded.compSim
-    (adversaryRequestCostBounded_hCom2_pairSim _
+    (adversaryRequestCostBounded_hCom2_multiHybridSim hComBitOTRealNetPort _
       (Fin.forall_fin_two.mpr
         ⟨adversaryRequestCostBounded_hComBitOTSimWord cap,
           (adversaryRequestCostBounded_hComBitOTSimWord cap).embedDummySim hcomIn

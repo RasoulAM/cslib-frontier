@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WordRAM.Trace.JobIssuance
-public import CslibFrontier.Algorithms.Lean.Huffman.Kraft
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.PrivateBatch
+public import CslibFrontier.Foundations.Data.BitString.List.Binary
+
+import CslibFrontier.Foundations.Data.BitString.List.LowBits
 
 /-!
 # Fixed-size bit chunks for private jobs
@@ -61,12 +63,13 @@ public section
 
 namespace Cslib.WordRAM.RegisterTrace.Jobs
 
-open Algorithms.Lean.Huffman
+open BitString
 
-/-- Unpadded start, length and payload records, in public order. -/
+/-- Unpadded start, length and payload records, in public order. Each header contains the
+low `w` bits of the payload length, most significant bit first. -/
 @[expose] def records (w : ℕ) : List (List Bool) → List Bool
   | [] => []
-  | j :: js => true :: bitsOfNat w j.length ++ j ++ records w js
+  | j :: js => true :: (lowBits w j.length).reverse ++ j ++ records w js
 
 /-- The records of a concatenation are the concatenated records. -/
 @[simp] theorem records_append (w : ℕ) (xs ys : List (List Bool)) :
@@ -174,7 +177,7 @@ A truncated length, an overlong payload or a nonzero padding suffix rejects. -/
   | _, false :: bs => if bs.all (!·) then some [] else none
   | 0, true :: _ => none
   | fuel + 1, true :: bs => do
-    let len := natOfBits (bs.take w)
+    let len := binaryValue (bs.take w)
     let data := bs.drop w
     if w ≤ bs.length ∧ len ≤ cap ∧ len ≤ data.length then
       let tail ← readChunk w cap fuel (data.drop len)
@@ -198,10 +201,10 @@ private theorem readChunk_records (w cap : ℕ) (hw : cap < 2 ^ w) (js : List (L
     | succ fuel =>
       have hlen := hj j (by simp)
       have htail := ih fuel (by simpa using hf) (fun x hx => hj x (by simp [hx]))
-      have hbits := natOfBits_bitsOfNat (hlen.trans_lt hw)
+      have hwidth : (lowBits w j.length).reverse.length = w := by simp
       simp only [records, List.cons_append, List.append_assoc, readChunk,
-        List.take_left' (length_bitsOfNat w j.length),
-        List.drop_left' (length_bitsOfNat w j.length), hbits, List.length_append, length_bitsOfNat,
+        List.take_left' hwidth, List.drop_left' hwidth, binaryValue_reverse_lowBits,
+        Nat.mod_eq_of_lt (hlen.trans_lt hw), List.length_append, hwidth,
         Nat.le_add_right, hlen, and_self, ↓reduceIte, List.drop_left, htail, List.take_left,
         Option.bind_eq_bind, Option.bind_some, pure]
 

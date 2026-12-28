@@ -369,13 +369,6 @@ private theorem isDeletion_flatten_eraseSeq [Inhabited α] (D : Set ℕ) {f : ω
 
 /-! ### `δ(m, l)` is a P-channel -/
 
-/-- Concatenation of word schemata is associative when the first factor is finite. -/
-private theorem WordSchema.fin_append_assoc (u : List α) :
-    ∀ v w : WordSchema α, .fin u ++ v ++ w = .fin u ++ (v ++ w)
-  | .fin x, .fin z => congrArg WordSchema.fin (List.append_assoc u x z)
-  | .fin x, .inf t => congrArg WordSchema.inf (append_append_ωSequence u x t)
-  | .inf _, _ => rfl
-
 namespace Channel
 
 private theorem deletion_fin_eraseFactors {m l : ℕ} {D : Set ℕ} (hD : IsWindowed m l D)

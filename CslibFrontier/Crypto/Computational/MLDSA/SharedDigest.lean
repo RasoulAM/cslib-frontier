@@ -15,7 +15,7 @@ import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Sum
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # The ML-DSA key-only game with shared classical matrix and commitment oracles
@@ -487,11 +487,10 @@ private theorem tape_run {s : Level} {α : Type} (program : OracleComp (Both s) 
   rintro (k | p) ⟨⟨m, t⟩, d⟩
   · cases h : m.lookup k <;>
       simp only [StateT.run, withSampleList, handler, sumHandler, memoize, h, bind_pure_comp,
-        map_pure, interpret_pure, stepAt, RandomOracle.memoizeSum_inl, pmf_norm, Function.comp_def]
+        interpret_pure, stepAt, RandomOracle.memoizeSum_inl, rhl_inline]
     all_goals exact PMF.pure_map _ _
   · simp only [StateT.run, withSampleList, handler, sumHandler, interpret_map, interpret_query,
-      stepAt, RandomOracle.memoizeSum_inr, memoize_digest, Functor.map_map, pmf_norm,
-      Function.comp_def]
+      stepAt, RandomOracle.memoizeSum_inr, memoize_digest, Functor.map_map, rhl_inline]
     exact PMF.map_comp ..
 
 private theorem run_both {s : Level} {α : Type} {program : OracleComp (Both s) α} {Q : ℕ}
@@ -512,7 +511,7 @@ private theorem run_both {s : Level} {α : Type} {program : OracleComp (Both s) 
     rcases state with ⟨m, d⟩
     rcases q with k | p
     · cases h : m.lookup k <;>
-        simp only [stepAt, RandomOracle.memoizeSum_inl, memoize, h, pmf_norm, PMF.bind_const]
+        simp only [stepAt, RandomOracle.memoizeSum_inl, memoize, h, PMF.bind_const, rhl_inline]
     · simp only [stepAt, RandomOracle.memoizeSum_inr, PMF.bind_const]
   simp only [online] at hp
   rw [← hp, PMF.map_bind]
@@ -546,17 +545,17 @@ private theorem fixed_le {Coins : Type} (s : Level) (adv : Forger s Coins) (r : 
         ModuleSIS.SelfTarget.game (expandDigest s) (compressedSelfTargetRadius s.params 13)
           (PMF.pure r) (solver s adv) (systematic s A t) true := by
   simp only [trial, eval_runDigest, run_interpret_bind, ModuleSIS.SelfTarget.game, solver,
-    fullKey_systematic, interpret_map, StateT.run_map, pmf_norm, Function.comp_def]
+    fullKey_systematic, interpret_map, rhl_inline]
   apply Probability.PMF.bind_apply_mono_on_support
   rintro ⟨f, cache⟩ _
   cases ho : opening s f with
   | none =>
-    simp only [verify, ho, ite_self, run_interpret_pure, pmf_norm, PMF.pure_apply,
+    simp only [verify, ho, ite_self, run_interpret_pure, PMF.pure_apply, rhl_inline,
       Bool.true_eq_false, ↓reduceIte, zero_le]
   | some o =>
     simp only [verify, length_encodePublic, FixedBytes.length_toList, ite_true, ho, extract,
       ModuleSIS.SelfTarget.product, product_witness s r.seed A t f o, run_interpret_bind,
-      run_interpret_query, run_interpret_pure, pmf_norm]
+      run_interpret_query, run_interpret_pure, rhl_inline]
     apply Probability.PMF.bind_apply_mono_on_support
     rintro ⟨d, _⟩ _
     by_cases he : d.toList = o.signature.digest
@@ -582,7 +581,7 @@ private theorem trial_eq_online {Coins : Type} (s : Level) (Q : ℕ) (adv : Forg
       onlineTrial s adv r rho A t ([(rho, A)], []) := by
   let bytes := encodePublic s rho.toList t
   simpa only [trial, eval_runDigest, runForger, onlineTrial, matrixDigestOracle, bytes,
-    run_interpret_bind, pmf_norm, Function.comp_def] using
+    run_interpret_bind, rhl_inline] using
     congrArg (fun μ => PMF.bind μ fun x : Forgery × DigestCache s =>
       ((interpret (Protocols.ROMSignature.oracle (Digest s))
         (verify s bytes A x.1)).run x.2).map Prod.fst)
@@ -673,8 +672,7 @@ theorem observeRaw_eq {Coins : Type} (s : Level) (coins : ProbComp Coins)
   have h := congrArg (PMF.map Prod.fst) (run_raw (adv bytes r >>= rawVerifier s bytes A) mc [])
   simp only [PMF.map_comp, Function.comp_def, List.map_nil] at h
   refine h.trans ?_
-  simp only [interpret_bind, rawVerifier_point, StateT.run_bind, PMF.monad_bind_eq_bind,
-    onlineTrial, pointForger, PMF.map_bind]
+  simp only [interpret_bind, rawVerifier_point, onlineTrial, pointForger, rhl_inline]
   refine congrArg (PMF.bind _) (funext fun ⟨f, m, d⟩ => ?_)
   rw [matrixDigestOracle, RandomOracle.run_interpret_memoizeSum_liftRight, PMF.map_comp,
     funext₂ (memoize_digest s)]
@@ -692,7 +690,7 @@ theorem instances_eq_sample (s : Level) :
       let t ← PMF.uniformOfFintype (Fin s.params.k → Poly)
       return systematic s A t) := by
   rw [instances, ← PMF.uniformOfFintype_map_equiv (rightBlock s), ← PMF.uniformOfFintype_prod]
-  simp only [PMF.map_comp, pmf_norm, systematic, Function.comp_def]
+  simp only [systematic, rhl_inline]
   rfl
 
 /-- The real Module-LWE challenge with the explicit distinguisher reproduces the entire
@@ -707,11 +705,9 @@ theorem keyOnlyGame_eq_moduleLWE_realGame {Coins : Type} (s : Level) (Q : ℕ)
   apply MatrixOracle.realKeyGame_eq_realGame_of_planted
   intro A t
   simp only [MatrixOracle.planted, observe, distinguisher, distinguisherFromSaved, sampleSaved,
-    ProbComp.eval_bind,
-    ProbComp.eval_pure, eval_sampleBytes, ProbComp.eval_replicateFin,
-    MatrixOracle.eval_sampleMatrix,
-    ← PMF.iid_eq_pi, pmf_norm, trial_eq_online s Q adv hQ]
-  exact PMF.bind_comm ..
+    eval_sampleBytes, ProbComp.eval_replicateFin, MatrixOracle.eval_sampleMatrix, ← PMF.iid_eq_pi,
+    trial_eq_online s Q adv hQ, rhl_inline]
+  rhl_swap left r to_front
 
 private theorem random_le_selfTarget {Coins : Type} (s : Level) (saved : ProbComp (Saved s Coins))
     (adv : Forger s Coins) :
@@ -720,11 +716,11 @@ private theorem random_le_selfTarget {Coins : Type} (s : Level) (saved : ProbCom
         (compressedSelfTargetRadius s.params 13) saved.eval
         (solver s adv))) true := by
   simp only [ModuleLWE.randomGame, ModuleLWE.eval_randomExperiment, distinguisherFromSaved,
-    ProbComp.eval_bind, instances_eq_sample, ModuleSIS.SelfTarget.game, pmf_norm]
+    instances_eq_sample, ModuleSIS.SelfTarget.game, rhl_inline]
   refine Probability.PMF.bind_apply_mono_on_support _ _ fun A _ =>
     Probability.PMF.bind_apply_mono_on_support _ _ fun t _ =>
       Probability.PMF.bind_apply_mono_on_support _ _ fun r _ => ?_
-  simpa only [ModuleSIS.SelfTarget.game, pmf_norm] using fixed_le s adv r A t
+  simpa only [ModuleSIS.SelfTarget.game, rhl_inline] using fixed_le s adv r A t
 
 /-- Replay the two forgeries on a Hermite right block. Each of the two tapes has `Q + 1`
 independent FIPS digests, and both runs use the same adversary coins and matrix tape. -/
@@ -746,9 +742,8 @@ private theorem eval_hermite {Coins : Type} (s : Level) (Q : ℕ) (saved : ProbC
   have tape : ProbComp.eval (replicateFin (Q + 1) (sampleBytes (digestBytes s))) =
       PMF.uniformOfFintype _ := by
     simp only [ProbComp.eval_replicateFin, eval_sampleBytes, PMF.pi_uniformOfFintype]
-  simp only [ModuleSIS.hermiteExperiment, instances, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, kernelSolver, ModuleSIS.SelfTarget.eval_reduction
-      _ _ _ _ _ _ tape, PMF.bind_map, Function.comp_def]
+  simp only [ModuleSIS.hermiteExperiment, instances, ProbComp.eval_uniform, kernelSolver,
+    ModuleSIS.SelfTarget.eval_reduction _ _ _ _ _ _ tape, rhl_inline]
   rfl
 
 private theorem real_le_moduleLWE_add_fork {Coins : Type} (s : Level) (Q : ℕ)
@@ -822,7 +817,7 @@ theorem keyOnly_le_moduleLWE_add_fork_fairMatrices {Coins : Type} (s : Level) (Q
       (ENNReal.ofReal δ) := by
     rw [keyOnlyGame_eq_moduleLWE_realGame s Q coins adv bounded]
     simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, distinguisher,
-      distinguisherFromSaved, saved, sampleSaved, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+      distinguisherFromSaved, saved, sampleSaved, rhl_inline, -Tactic.PRHL.bindAssocNamed]
     iterate 5 refine CloseTo.bind_right _ fun _ _ => ?_
     rw [ProbComp.eval_replicateFin, MatrixOracle.eval_sampleMatrix, PMF.pi_uniformOfFintype]
     exact (closeTo_of_dist_le_ofReal

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Combinatorics.Multigraph.MinimumSpanningForest
 public import CslibFrontier.Foundations.GroupTheory.Perm.CycleOrder
 import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Circular lists of edge ends, merged along a forest
@@ -44,6 +45,7 @@ Vishkin), and the Euler tour of a forest is the case `G = ∅`.
 * `Cslib.Multigraph.IsListing.exists_of_isCyclicSucc`: lists from a cyclic successor.
 * `Cslib.Multigraph.IsListing.mul_swap`: joining two lists.
 * `Cslib.Multigraph.IsListing.mul`: merging along a forest.
+* `Cslib.Multigraph.IsListing.label_spec`: one leader per list labels the classes.
 
 ## References
 
@@ -257,6 +259,55 @@ theorem mul (h : IsListing ends G pt D next) (hD : D.Finite)
     · simp [he, haT]
     · simp [he]
   rwa [hmul, hset] at hfinal
+
+/-- **Component labels from list leaders.** Let `lead` send every stored entry to an
+entry of its list, the same for all entries of the list, and let every end of an edge of
+`G` have a stored entry. Label a vertex with a stored entry by the vertex of the leader
+of its list, and every other vertex by itself. Then labels are their own labels, and two
+vertices have the same label exactly when `G` joins them. -/
+theorem label_spec (h : IsListing ends G pt D next) {lead : δ → δ}
+    (hlead : ∀ d ∈ D, next.SameCycle d (lead d))
+    (hconst : ∀ d ∈ D, ∀ d', next.SameCycle d d' → lead d' = lead d)
+    (hD : ∀ e ∈ G, ∀ v ∈ ends e, ∃ d ∈ D, pt d = v)
+    {label : V → V} (hlab : ∀ d ∈ D, label (pt d) = pt (lead d))
+    (hiso : ∀ v, (∀ d ∈ D, pt d ≠ v) → label v = v) :
+    (∀ v, label (label v) = label v) ∧ ∀ v v', label v = label v' ↔ Joins ends G v v' := by
+  have hmem (d : δ) (hd : d ∈ D) : lead d ∈ D :=
+    (SameCycle.iff_of_forall_apply_iff h.apply_mem_iff (hlead d hd)).1 hd
+  -- a vertex with an entry and a vertex without one
+  have hmixed (v v' : V) (hv : ∃ d ∈ D, pt d = v) (hv' : ∀ d ∈ D, pt d ≠ v') :
+      label v ≠ label v' ∧ ¬Joins ends G v v' := by
+    obtain ⟨d, hd, rfl⟩ := hv
+    refine ⟨fun heq => hv' _ (hmem d hd) ?_, fun hj => ?_⟩
+    · rw [← hlab d hd, heq, hiso v' hv']
+    · obtain ⟨e, he, hmem'⟩ := hj.symm.exists_mem_of_ne fun heq => hv' d hd heq.symm
+      obtain ⟨d', hd', hpt⟩ := hD e he v' hmem'
+      exact hv' d' hd' hpt
+  refine ⟨fun v => ?_, fun v v' => ?_⟩
+  · by_cases hv : ∃ d ∈ D, pt d = v
+    · obtain ⟨d, hd, rfl⟩ := hv
+      rw [hlab d hd, hlab _ (hmem d hd), hconst d hd _ (hlead d hd)]
+    · have hself := hiso v fun d hd hpt => hv ⟨d, hd, hpt⟩
+      rw [hself, hself]
+  · by_cases hv : ∃ d ∈ D, pt d = v <;> by_cases hv' : ∃ d ∈ D, pt d = v'
+    · obtain ⟨d, hd, rfl⟩ := hv
+      obtain ⟨d', hd', rfl⟩ := hv'
+      rw [hlab d hd, hlab d' hd', ← h.sameCycle_iff hd hd']
+      constructor
+      · intro heq
+        have hc := (h.sameCycle_iff (hmem d hd) (hmem d' hd')).2 (heq ▸ Joins.refl _)
+        exact ((hlead d hd).trans hc).trans (hlead d' hd').symm
+      · intro hc
+        rw [hconst d hd d' hc]
+    · have := hmixed v v' hv fun d hd hpt => hv' ⟨d, hd, hpt⟩
+      exact iff_of_false this.1 this.2
+    · have := hmixed v' v hv' fun d hd hpt => hv ⟨d, hd, hpt⟩
+      exact iff_of_false (fun heq => this.1 heq.symm) fun hj => this.2 hj.symm
+    · rw [hiso v fun d hd hpt => hv ⟨d, hd, hpt⟩, hiso v' fun d hd hpt => hv' ⟨d, hd, hpt⟩]
+      refine ⟨fun heq => heq ▸ Joins.refl _, fun hj => by_contra fun hne => ?_⟩
+      obtain ⟨e, he, hmem'⟩ := hj.exists_mem_of_ne hne
+      obtain ⟨d, hd, hpt⟩ := hD e he v hmem'
+      exact hv ⟨d, hd, hpt⟩
 
 end IsListing
 

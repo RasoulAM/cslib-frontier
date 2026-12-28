@@ -164,13 +164,6 @@ private abbrev simPaddedDec {m rounds cS dS : ℕ}
   syncSigPaddedDecoder (encSyncSigSimRaw m) SyncSigSimState.keys SyncSigSimState.net
     (syncSigSimRawDecoder m) rounds cS dS hpad
 
-private theorem polyBounded_decodeQuery {n : ℕ} {Q R : Type} (port : WordPort Q R) :
-    PolyBounded (fun pair : PPTParam n × List Bool =>
-        (encProd (encPPTParam n) encBits pair).length)
-      (fun pair => (port.query (port.queryDecoder.decode pair.2)).length) :=
-  port.queryDecoder.computableInPolyTime.polyBounded_length.comp (g := Prod.snd)
-    (ComputableInPolyTime.snd (encPPTParam n) encBits).polyBounded_length
-
 /-! ### Strict-PPT certificate for `syncSigProtocol` -/
 
 private theorem oppt_proto_readInbox {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
@@ -380,7 +373,8 @@ theorem syncSigProtocol_isPPT (S : WordSignatureScheme) (n : ℕ) [NeZero n]
     let iE := WordInterface.protocol party netP
     let qBound (w : List Bool) := (party.query (party.queryDecoder.decode w)).length +
       (netP.query (netP.queryDecoder.decode w)).length
-    have hqP := (polyBounded_decodeQuery (n := m + 1) party).add (polyBounded_decodeQuery netP)
+    have hqP := (party.polyBounded_decodeQuery (encPPTParam (m + 1))).add
+      (netP.polyBounded_decodeQuery (encPPTParam (m + 1)))
     have hlow := proto_lowerWith_handle S sender rounds
     refine ⟨{
       codec := fun _ _ => WordCodec.ofDecoder dProto
@@ -747,7 +741,7 @@ theorem syncSigSim_isPPT (S : WordSignatureScheme) (n : ℕ) [NeZero n]
     let port := syncSigIdealNetPort (m + 1)
     let realP := syncSigRealNetPort (m + 1)
     have hraw := oppt_sim_handle S sender rounds
-    have hqP := polyBounded_decodeQuery (n := m + 1) realP
+    have hqP := realP.polyBounded_decodeQuery (encPPTParam (m + 1))
     have hbP : PolyBounded
         (fun pair : PPTParam (m + 1) × List Bool =>
           (encProd (encPPTParam (m + 1)) encBits pair).length)

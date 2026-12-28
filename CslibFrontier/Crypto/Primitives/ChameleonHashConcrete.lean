@@ -14,9 +14,9 @@ public import CslibFrontier.Crypto.Primitives.ChameleonHash
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 
@@ -134,11 +134,9 @@ theorem trapdoorRealGame_eq_idealGame [Fintype Rand] [Nonempty Rand]
     (hvalid : ∀ pk sk, (pk, sk) ∈ (keygen n).support → ch.ValidKey pk sk)
     (adv : ℕ → TwoStage Key (MessagePair Msg) (Out × Rand) Bool State) :
     ch.trapdoorRealGame keygen adv n = ch.trapdoorIdealGame keygen adv n := by
-  unfold trapdoorRealGame trapdoorIdealGame
-  refine PMF.bind_congr_on_support (keygen n) _ _ fun ⟨pk, sk⟩ hkey => ?_
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨msgPair, st⟩ _ => ?_
-  simpa [pmf_norm] using congrArg
-    (·.bind fun p => ProbComp.eval ((adv n).guess st p))
+  refine PMF.bind_congr_on_support (keygen n) _ _ fun ⟨pk, sk⟩ hkey =>
+    PMF.bind_congr_on_support _ _ _ fun ⟨msgPair, st⟩ _ => ?_
+  simpa only [rhl_inline] using congrArg (·.bind fun p => ProbComp.eval ((adv n).guess st p))
     (ch.eval_forge_pair_eq (hvalid pk sk hkey) msgPair.msg₀ msgPair.msg₁)
 
 /-- **Concrete zero-error trapdoor indistinguishability**: for every resource type and
@@ -281,16 +279,13 @@ theorem dlWordTrapdoorRealGame_ideal_eq (setup : ℕ → PMF F.Desc)
       Bool (List Bool))
     (n : ℕ) :
     F.dlWordTrapdoorRealGameIdeal setup adv n = F.dlWordTrapdoorIdealGameIdeal setup adv n := by
-  unfold dlWordTrapdoorRealGameIdeal dlWordTrapdoorIdealGameIdeal
-  refine PMF.bind_congr_on_support (setup n) _ _ fun d _ => ?_
-  refine PMF.bind_congr_on_support (F.dlValidKeyDist d) _ _ fun ⟨pk, sk⟩ hkey => ?_
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨msgPair, st⟩ _ => ?_
+  refine PMF.bind_congr_on_support (setup n) _ _ fun d _ =>
+    PMF.bind_congr_on_support (F.dlValidKeyDist d) _ _ fun ⟨pk, sk⟩ hkey =>
+      PMF.bind_congr_on_support _ _ _ fun ⟨msgPair, st⟩ _ => ?_
   have hv := F.mem_support_dlValidKeyDist_iff.mp hkey
-  have hmap := congrArg
-    (fun q => q.map (Prod.map (F.encode d) (fun r : ZMod (F.order d) => r.val.bits)))
+  simpa only [rhl_inline] using congrArg
+    (·.bind fun p => ProbComp.eval ((adv n).guess st (F.encode d p.1, p.2.val.bits)))
     ((F.dlChameleonHash d).eval_forge_pair_eq hv (ofBits msgPair.msg₀) (ofBits msgPair.msg₁))
-  simpa [pmf_norm, Function.comp_def] using
-    congrArg (·.bind fun p => ProbComp.eval ((adv n).guess st p)) hmap
 
 /-- **Concrete zero-error ideal-sampling word-level trapdoor indistinguishability**: across any
 group setup `setup` under exact `PMF.uniformOfFintype` / `dlValidKeyDist` sampling,
@@ -468,7 +463,7 @@ theorem succProbability_dlChameleonCollisionGame_ideal_le_discreteLogGame (setup
       Game.succProbability
         (F.discreteLogGame setup (F.dlChameleonToDLAdversary adversary) n) := by
   simp only [Game.succProbability, dlChameleonCollisionGameIdeal, dlWordKeyCollisionGame,
-    discreteLogGame, dlChameleonToDLAdversary, dlExtractCollisionWord, pmf_norm]
+    discreteLogGame, dlChameleonToDLAdversary, dlExtractCollisionWord, rhl_inline]
   refine ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) ?_
   refine PMF.bind_apply_mono_on_support _ true fun d _ => ?_
   refine PMF.bind_apply_mono_on_support _ true fun α _ => ?_
@@ -526,7 +521,7 @@ theorem exists_withinControlProfile_dlChameleonToDLAdversary :
       (ComputableInPolyTime.id' (encIn := F.encDiscreteLogInput)) hprep hextract
   refine ⟨kGlue, sGlue, c, d, hc, hd, fun n B adv hA => ?_⟩
   refine (hpp n B (fun p => adv p.1 p.2) hA).congr fun x => ?_
-  simp only [dlChameleonToDLAdversary, ProbComp.eval_bind, ProbComp.eval_pure]
+  simp only [dlChameleonToDLAdversary, rhl_inline]
 
 open Probability.ControlTime in
 /-- **Concrete finite-control `SuccWithin` transfer (`loss = 1`)** for the uniform-exponent
@@ -569,7 +564,7 @@ theorem dlValidKeyDist_bind_true_le_two_mul (d : F.Desc)
       = ∑' sk : {sk : ZMod (F.order d) // sk ≠ 0},
           ((Fintype.card {sk : ZMod (F.order d) // sk ≠ 0} : ℕ) : ENNReal)⁻¹ *
             p (sk.val • F.generator d) true := by
-        simp [dlValidKeyDist, pmf_norm, PMF.bind_apply, PMF.uniformOfFintype_apply]
+        simp only [dlValidKeyDist, rhl_inline, PMF.bind_apply, PMF.uniformOfFintype_apply]
     _ ≤ ∑' sk : {sk : ZMod (F.order d) // sk ≠ 0}, 2 * g sk.val :=
         CompleteLattice.summable.tsum_le_tsum (fun sk => by
           simpa [g, mul_assoc] using mul_le_mul_of_nonneg_right hinv (by simp))
@@ -678,8 +673,8 @@ theorem succProbability_dlWordKeyCollisionGame_trapdoorCollider_eq_one (d : F.De
     refine ⟨⟨by omega, by rfl⟩, ⟨by omega, by rfl⟩,
       ⟨by omega, by decide⟩, ⟨by omega, by rw [hr]⟩, Or.inl (by decide), ?_⟩
     simpa [h0, h1, hr] using hhash
-  exact Game.succProbability_eq_one_of_support (by
-    simp [dlWordKeyCollisionGame, dlWordTrapdoorCollider, pmf_norm, hcoll])
+  simp only [dlWordKeyCollisionGame, dlWordTrapdoorCollider, rhl_inline, Nat.zero_bits,
+    Nat.one_bits, hcoll, Game.succProbability_pure_true]
 
 /-- Computable distinguisher probing `ValidKey` on `dlChameleonHash`: requests messages `⟨0, 1⟩`
 and tests whether the returned hash equals `(F.dlChameleonHash d).hash pk 1 r'`. -/
@@ -730,9 +725,11 @@ theorem advantage_trapdoor_dlInvalidKeyDistinguisher_eq_one (d : F.Desc)
       ((F.dlChameleonHash d).trapdoorIdealGame (fun _ => PMF.pure (pk, sk))
         (F.dlInvalidKeyDistinguisher d) n) = 1 := by
   exact Game.advantage_eq_one_of_support Bool.false_ne_true
-    (by simp [ChameleonHash.trapdoorRealGame, dlInvalidKeyDistinguisher,
-      F.dl_hash_zero_ne_forge_one d hbad, pmf_norm])
-    (by simp [ChameleonHash.trapdoorIdealGame, dlInvalidKeyDistinguisher, pmf_norm])
+    (fun b hb => by simpa only [ChameleonHash.trapdoorRealGame, dlInvalidKeyDistinguisher,
+      rhl_inline, F.dl_hash_zero_ne_forge_one d hbad, decide_false, PMF.bind_const,
+      PMF.mem_support_pure_iff] using hb)
+    (fun b hb => by simpa only [ChameleonHash.trapdoorIdealGame, dlInvalidKeyDistinguisher,
+      rhl_inline, decide_true, PMF.bind_const, PMF.mem_support_pure_iff] using hb)
 
 end PrimeOrderGroupFamily
 

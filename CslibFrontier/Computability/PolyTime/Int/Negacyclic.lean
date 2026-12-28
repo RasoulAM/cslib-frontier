@@ -23,12 +23,14 @@ canonical modular semantics require positive modulus.
 ## Main definitions
 
 * `negacyclicMulResidues`: total multiplication of binary-natural coefficient lists.
+* `negacyclicMulIntResidues`: total exact integer multiplication of signed binary coefficient lists.
 
 ## Main results
 
 * `getD_negacyclicMulResidues`, `mem_negacyclicMulResidues_lt`: indexed coefficient formula and
   canonical range bound for positive moduli.
-* `computableInPolyTime_negacyclicMulResidues`, `computableInPolyTime_negacyclicMulResidues'`:
+* `computableInPolyTime_negacyclicMulResidues`, `computableInPolyTime_negacyclicMulResidues'`,
+  `computableInPolyTime_negacyclicMulIntResidues`:
   plain certificates for all unary dimensions, binary moduli, and framed binary coefficient lists.
 -/
 
@@ -43,6 +45,12 @@ Short lists are zero-padded; excess coefficients are ignored. -/
 @[expose] def negacyclicMulResidues (n q : ℕ) (a b : List ℕ) : List ℕ :=
   let c := mulZJet (2 * n) ((a.take n).map Int.ofNat) ((b.take n).map Int.ofNat)
   (List.range n).map fun i => ((c.getD i 0 - c.getD (n + i) 0) % (q : ℤ)).toNat
+
+/-- Exact integer negacyclic polynomial multiplication modulo `X ^ d + 1`, reusing `mulZJet`.
+Short lists are zero-padded and entries beyond index `d - 1` are ignored. -/
+@[expose] def negacyclicMulIntResidues (d : ℕ) (a b : List ℤ) : List ℤ :=
+  let c := mulZJet (2 * d) (a.take d) (b.take d)
+  (List.range d).map fun i => c.getD i 0 - c.getD (d + i) 0
 
 /-- Output length is the requested dimension, including the empty dimension. -/
 @[simp] theorem length_negacyclicMulResidues (n q : ℕ) (a b : List ℕ) :
@@ -103,5 +111,21 @@ dimension and binary modulus is polynomial-time. -/
       enc (encList encNat) := by
   simpa only [Function.comp_def] using
     computableInPolyTime_negacyclicMulResidues.comp ((hn.prod hq).prod (ha.prod hb))
+
+/-- `negacyclicMulIntResidues` is computable in uniform polynomial time with unary `d` and signed
+binary integer coefficient lists. -/
+@[fun_prop] theorem computableInPolyTime_negacyclicMulIntResidues {α : Type} {enc : α ↪ List Bool}
+    {d : α → ℕ} {a b : α → List ℤ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (ha : ComputableInPolyTime a enc (encList encIntBin))
+    (hb : ComputableInPolyTime b enc (encList encIntBin)) :
+    ComputableInPolyTime (fun x => negacyclicMulIntResidues (d x) (a x) (b x))
+      enc (encList encIntBin) := by
+  have _ : ComputableInPolyTime
+      (fun x => mulZJet (2 * d x) ((a x).take (d x)) ((b x).take (d x)))
+      enc (encList encIntBin) :=
+    computableInPolyTime_mulZJet (by polytime) (by polytime) (by polytime)
+  unfold negacyclicMulIntResidues
+  fun_prop
 
 end Cslib

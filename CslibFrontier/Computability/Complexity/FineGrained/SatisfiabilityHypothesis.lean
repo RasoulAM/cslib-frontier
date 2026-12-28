@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.FineGrained.PowerTime
 import CslibFrontier.Computability.Complexity.FineGrained.Bounds
 import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Basic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -168,9 +167,9 @@ theorem SH.not_decidableInPowerExpTime_of_linear_reduction (hSH : SH)
   have hcomp : ComputableInPolyTime reduce encCNF enc :=
     ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3)
       hf (ComputableInPolyTime.const _)
-  obtain ⟨d, hd⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hcomp
   refine hSH.not_decidableInPowerExpTime_of_reduction (q := 0) (b := 1)
-    zero_lt_one zero_lt_one hp (by simpa using hp1) ⟨0, d, by simpa using hd⟩ ?_ ?_
+    zero_lt_one zero_lt_one hp (by simpa using hp1)
+    (ComputableInPowerExpTime.of_computableInPolyTime hcomp) ?_ ?_
   · intro φ
     dsimp only [reduce]
     split_ifs with hw

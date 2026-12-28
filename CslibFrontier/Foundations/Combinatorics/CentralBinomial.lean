@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
+Copyright (c) 2026 Samuel Schlesinger, Troy Lee. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Troy Lee
 -/
 
 module
@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.Nat.Choose.Central -- shake: keep
 public import Mathlib.Data.Nat.Choose.Central
 public import Mathlib.Data.Fintype.Powerset
 public import Mathlib.Data.Fintype.Card
+import CslibFrontier.Foundations.Data.Nat.Choose
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Data.Nat.Choose.Sum
 
@@ -33,6 +34,8 @@ binomial coefficients), are at most `6 / 10` of all sets when `100 (t + 1)² ≤
 * `Cslib.choose_half_sq_mul_le`: `C(n, ⌊n/2⌋)² (n + 1) ≤ 4 ^ n`.
 * `Cslib.choose_le_choose_of_le_of_le_half`: `C(n, k) ≤ C(n, a)` for `k ≤ a ≤ n / 2`, binomial
   coefficients below half increase.
+* `Cslib.two_mul_choose_le`: `2 * C(a, j) ≤ C(m, t)` for `2 * a ≤ m`, `j ≤ t`, `1 ≤ t`, and
+  `2 * t ≤ m`.
 * `Cslib.ten_mul_card_filter_card_le_le`: few sets are much larger than half.
 * `Cslib.four_mul_two_pow_le_mul_choose_sub`: `4 · 2 ^ n ≤ 5 (n + 1) C(n, ⌈n/2⌉ - s)` when
   `1 ≤ s` and `100 s² ≤ n + 1`, a binomial coefficient near the middle is large.
@@ -41,6 +44,10 @@ binomial coefficients), are at most `6 / 10` of all sets when `100 (t + 1)² ≤
 
 * [R. Smolensky, *Algebraic methods in the theory of lower bounds for Boolean circuit
   complexity*][Smolensky1987]
+* `Cslib.two_mul_choose_le` is adapted from Troy Lee's Apache-2.0 Lean 4 formalization
+  [Lee2026GraphIso] (`https://github.com/troyjlee/graph-iso-lean`, commit
+  `70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a`, [Pullback.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/Recursion/Pullback.lean)),
+  reusing `Nat.pow_mul_choose_le_choose_mul` and `Cslib.choose_le_choose_of_le_of_le_half`.
 -/
 
 public section
@@ -128,6 +135,22 @@ theorem choose_le_choose_of_le_of_le_half {n k a : ℕ} (hka : k ≤ a) (ha : a 
   induction hka using Nat.decreasingInduction with
   | self => exact le_rfl
   | of_succ j hj ih => exact (Nat.choose_le_succ_of_lt_half_left (by omega)).trans ih
+
+/-- Half-domain binomial inequality: `2 * C(a, j) ≤ C(m, t)` for `2 * a ≤ m`, `j ≤ t`,
+`1 ≤ t`, and `2 * t ≤ m`. -/
+theorem two_mul_choose_le {a j t m : ℕ} (ha : 2 * a ≤ m) (hj : j ≤ t) (ht1 : 1 ≤ t)
+    (ht : 2 * t ≤ m) :
+    2 * a.choose j ≤ m.choose t := by
+  rcases Nat.eq_zero_or_pos j with rfl | hj0
+  · rw [Nat.choose_zero_right, mul_one]
+    calc 2 ≤ m := by omega
+      _ = m.choose 1 := (Nat.choose_one_right m).symm
+      _ ≤ m.choose t := choose_le_choose_of_le_of_le_half ht1 (by omega)
+  · calc 2 * a.choose j ≤ 2 ^ j * a.choose j :=
+          Nat.mul_le_mul_right _ (Nat.pow_le_pow_right Nat.two_pos hj0)
+      _ ≤ (2 * a).choose j := Nat.pow_mul_choose_le_choose_mul (q := 2) (by decide) a j
+      _ ≤ m.choose j := Nat.choose_le_choose j ha
+      _ ≤ m.choose t := choose_le_choose_of_le_of_le_half hj (by omega)
 
 /-- **A binomial coefficient near the middle is large**: when `1 ≤ s` and
 `100 s² ≤ n + 1`, the coefficient `C(n, ⌈n/2⌉ - s)` is at least `4 · 2 ^ n / (5 (n + 1))`. The

@@ -17,6 +17,7 @@ import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
 import CslibFrontier.Computability.Probabilistic.Sampling.BitString
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.PolyTimeHelpers
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.Growth
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Tactic.EncLen
@@ -765,15 +766,6 @@ private theorem queriesSatisfy_hComWrap (cap : ℕ → ℕ) (κ : ℕ) (C : Fins
           (encNat q.1).length ≤ 4 * κ + protoReqLen w)
       (q := (sid, Sum.inr rq))
       (hsid.trans (hreq.trans (Nat.le_add_left _ _)))).bind fun _ => .pure _
-
-private theorem mem_support_lowerWith_stateMap {ιI σ α β : Type} {I : ιI → Type}
-    {iI : WordInterface I} {lim : ℕ} {f : α → β} {m : StateT σ (ProbOracleComp I) α}
-    {s : σ} {y : β × σ}
-    (hy : y ∈ OracleComp.support (ProbOracleComp.lowerWith iI lim ((f <$> m).run s))) :
-    ∃ z ∈ OracleComp.support (ProbOracleComp.lowerWith iI lim (m.run s)), (f z.1, z.2) = y := by
-  rw [StateT.run_map, ProbOracleComp.lowerWith_map] at hy
-  obtain ⟨⟨a, s'⟩, hz, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
-  exact ⟨(a, s'), hz, rfl⟩
 
 private theorem step_corruptRouter_fotFixedLen {len : ℕ → ℕ}
     {certOT : PPTCertificate (fotFixedLen len).toProtocol WordInterface.empty

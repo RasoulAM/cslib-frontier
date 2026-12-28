@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "description": "Explicitly tracked known vector failures so nightly runs still fail immediately on any new regression. Remove entries as soon as the underlying specification fix merges.",
+  "known_failures": [
+    {
+      "suite": "chacha20_counter_test.json",
+      "case_ids": ["40", "41", "42"],
+      "reason": "Cslib.Crypto.ChaCha20.chacha20Encrypt currently reduces the 32-bit block counter modulo 2^32 instead of rejecting 32-bit counter overflow."
+    }
+  ]
+}

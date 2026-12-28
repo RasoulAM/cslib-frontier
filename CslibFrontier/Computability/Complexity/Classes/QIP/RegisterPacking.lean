@@ -18,9 +18,10 @@ import Mathlib.Tactic.Ring
 Round halving (`Cslib.Quantum.halveVerifier`) and perfect completeness
 (`Cslib.Quantum.toPerfectCompleteness`) both add `Bool` flags to a verifier's private register and
 use a message register of the form `Bool × VReg × MReg`. This module gives the `Fin` indexings used
-by polynomial-space entry-oracle lifts for these transformations (such as round compression in
-`CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.CompressOracle`), with every
-flag in a low-order bit.
+by both polynomial-space entry-oracle lifts, with every flag in a low-order bit:
+
+* `CslibFrontier.Computability.Complexity.Classes.QIP.FixedPointMMWU.CompressOracle` (halving);
+* `CslibFrontier.Computability.Complexity.Classes.QIP.PSPACE` (perfect completeness).
 
 ## Main definitions
 

@@ -15,7 +15,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.GameHop.UntilBad
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -201,8 +201,8 @@ theorem hashedVolePSIRealJoint_eq_bind_core [Fintype F] (O : LinearOKVS K F m) (
     hashedVolePSIRealJoint (Digest := Digest) O H encode Y X =
       (voleIdealDist F m).bind (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X) := by
   simp only [hashedVolePSIRealJoint]
-  pmf_swap
-  exact (hashedVolePSIOfVoleCore_eq O H encode Y X _).symm
+  rhl_swap left c to_front
+  exact congrArg _ (funext fun c => (hashedVolePSIOfVoleCore_eq O H encode Y X c).symm)
 
 /-- Joint real execution of hashed and shuffled VOLE-PSI instantiated over an arbitrary
 `VOLERealization V`. -/
@@ -453,44 +453,32 @@ theorem hashedVolePSI_fsVoleReceiver_nprom_bound {TrR : Type}
     (ProbComp.eval (fsVoleCorruptReceiverIdeal F simR))
     (fun _ hp => valid_of_mem_support_fsVoleCorruptReceiverIdeal hp) hEnc proj _ D (εMid := 0)
     ?_).trans_eq (add_zero _)
-  suffices hmid :
-      Game.runOracleDistinguisher (Cslib.memoize dist)
-          ((ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).bind fun (c, trR) =>
-            (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X c).map fun e =>
-              ((proj e trR, idealOut), e.cache)) D =
-        Game.runOracleDistinguisher (Cslib.memoize dist)
-          (MPC.twoPartyIdealNPROM (hashedVolePSIFunctionality (K := K) (nY := nY)) 1
-            (hashedVolePSIFullSenderSim (Digest := Digest) O H simR) Y X) D by
-    rw [hmid, Game.advantage_self]
-  trans (ProbComp.eval (encode Y)).bind fun _ =>
-    Game.runOracleDistinguisher (Cslib.memoize dist)
-      (MPC.twoPartyIdealNPROM (hashedVolePSIFunctionality (K := K) (nY := nY)) 1
-        (hashedVolePSIFullSenderSim (Digest := Digest) O H simR) Y X) D
-  · simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj,
-      MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM, ProbOracleComp.runWith_map, Prod.map,
-      hashedVolePSIFunctionality, hashedVolePSIFullSenderSim, MPC.twoPartyTuple_one,
-      ProbComp.eval_pure, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-      ProbComp.eval_uniform, ProbOracleComp.runWith_pure, pmf_norm, Function.comp_def,
-      List.append_nil, id_eq]
-    pmf_swap with P
-    let F_cont : (F × (Fin m → F)) × TrR × (Fin m → F) → Game := fun ((Δ, w), trR, A) =>
-      (ProbOracleComp.runWith (Cslib.memoize dist)
-        ((X.map fun x => (x, O.decode (voleAdjustReceiver w A Δ) x - Δ * H x)).mapM
-          fun q => ProbOracleComp.query (spec := fun _ : K × F => Digest) q) []).bind
-        fun r₁ => (ProbOracleComp.runWith (Cslib.memoize dist)
-          (D (⟨⟨X, (Δ, w), A⟩, trR⟩, idealOut)) r₁.2).map Prod.fst
-    trans ((ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).map
-      (fun p => (p.1.receiverView, p.2, voleCommitWitness P p.1.u))).bind F_cont
-    · rw [PMF.bind_map]
-      refine congrArg (PMF.bind _) (funext fun ⟨c, trR⟩ =>
-        congrArg (PMF.bind _) (funext fun ⟨_, cache₁⟩ => ?_))
-      dsimp only [F_cont, Function.comp_def]
-      rw [PMF.bind_const]
-      exact RandomOracle.runWith_memoize_discard_prog dist (receiverEvalProg O c Y) _ cache₁
-    · rw [fsVoleCorruptReceiverIdeal_otp_mask simR P]
-      simp only [F_cont, pmf_norm, Function.comp_def]
-      rfl
-  · exact PMF.bind_const _ _
+  refine le_of_eq ((congrArg (Game.advantage _) ?_).trans (Game.advantage_self _))
+  refine Eq.trans ?_ (PMF.bind_const (ProbComp.eval (encode Y)) _)
+  simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj,
+    MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM, ProbOracleComp.runWith_map, Prod.map,
+    hashedVolePSIFunctionality, hashedVolePSIFullSenderSim, MPC.twoPartyTuple_one,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbComp.eval_uniform,
+    ProbOracleComp.runWith_pure, PMF.map, rhl_inline, List.append_nil, id_eq]
+  rhl_swap left P to_front
+  refine congrArg (PMF.bind _) (funext fun P => ?_)
+  let F_cont : (F × (Fin m → F)) × TrR × (Fin m → F) → Game := fun ((Δ, w), trR, A) =>
+    (ProbOracleComp.runWith (Cslib.memoize dist)
+      ((X.map fun x => (x, O.decode (voleAdjustReceiver w A Δ) x - Δ * H x)).mapM
+        fun q => ProbOracleComp.query (spec := fun _ : K × F => Digest) q) []).bind
+      fun r₁ => (ProbOracleComp.runWith (Cslib.memoize dist)
+        (D (⟨⟨X, (Δ, w), A⟩, trR⟩, idealOut)) r₁.2).map Prod.fst
+  trans ((ProbComp.eval (fsVoleCorruptReceiverIdeal F simR)).map
+    (fun p => (p.1.receiverView, p.2, voleCommitWitness P p.1.u))).bind F_cont
+  · rw [PMF.bind_map]
+    refine congrArg (PMF.bind _) (funext fun ⟨c, trR⟩ =>
+      congrArg (PMF.bind _) (funext fun ⟨_, cache₁⟩ => ?_))
+    dsimp only [F_cont, Function.comp_def]
+    rw [PMF.bind_const]
+    exact RandomOracle.runWith_memoize_discard_prog dist (receiverEvalProg O c Y) _ cache₁
+  · rw [fsVoleCorruptReceiverIdeal_otp_mask simR P]
+    simp only [F_cont, PMF.map, rhl_inline]
+    rfl
 
 end FsVoleReceiverPrivacy
 
@@ -519,7 +507,6 @@ theorem hashedVolePSI_fsVoleSender_nprom_bound {TrS : Type}
         ((nY * X.length : ℕ) : ℝ≥0) / Fintype.card Digest +
           (qD : ℝ≥0) / Fintype.card F + εColl Y X) := by
   intro Y X ⟨hXnd, hEnc, hColl⟩ qD D hD
-  let dist := fun _ : K × F => PMF.uniformOfFintype Digest
   let proj : HashedVolePSIExec K F Digest m → TrS →
       HashedVolePSIFullReceiverView K F Digest TrS m nY :=
     fun e trS => ⟨⟨Y, e.store, e.vole.senderView, e.tags⟩, trS⟩
@@ -530,42 +517,20 @@ theorem hashedVolePSI_fsVoleSender_nprom_bound {TrS : Type}
   let D' : TrS → HashedVolePSIReceiverView K F Digest m nY × (Finset K × PUnit) →
       ProbOracleComp (fun _ : K × F => Digest) Bool :=
     fun trS r => D (⟨r.1, trS⟩, r.2)
-  let idealOut : Finset K × PUnit.{1} := (X.toFinset ∩ Finset.univ.image Y, PUnit.unit)
-  have hmid_eq :
-      Game.runOracleDistinguisher (Cslib.memoize dist)
-          ((ProbComp.eval (fsVoleCorruptSenderIdeal F simS)).bind fun (c, trS) =>
-            (hashedVolePSIOfVoleCore (Digest := Digest) O H encode Y X c).map fun e =>
-              ((proj e trS, idealOut), e.cache)) D =
-        (ProbComp.eval (encode Y)).bind fun P =>
-          (ProbComp.eval simS).bind fun out =>
-            (PMF.uniformOfFintype F).bind fun Δ =>
-              hashedVolePSISenderMidGame O H Y X P out.u out.v Δ (D' out.transcript) := by
-    simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj, idealOut,
-      fsVoleCorruptSenderIdeal, hashedVolePSISenderMidGame, D', VOLECorrelation.senderView,
-      voleSample, ProbComp.eval_uniform, pmf_norm, Function.comp_def]
-    pmf_swap
-  have hsim_eq : Game.runOracleDistinguisher (Cslib.memoize dist)
-      (MPC.twoPartyIdealNPROM (hashedVolePSIFunctionality (K := K) (nY := nY)) 0
-        (hashedVolePSIFullReceiverSim (Digest := Digest) O encode simS) Y X) D =
-      (ProbComp.eval (encode Y)).bind fun P =>
-        (ProbComp.eval simS).bind fun out =>
-          (ProbOracleComp.runWith (Cslib.memoize dist)
-            (hashedVolePSIReceiverSimFixed O Y (X.toFinset ∩ Finset.univ.image Y) X.length
-              P out.u out.v) []).bind fun r =>
-            (ProbOracleComp.runWith (Cslib.memoize dist)
-              (D' out.transcript (r.1, idealOut)) r.2).map Prod.fst := by
-    simp only [Game.runOracleDistinguisher, MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM,
-      ProbOracleComp.runWith_map, Prod.map, hashedVolePSIFunctionality,
-      hashedVolePSIFullReceiverSim, MPC.twoPartyTuple_zero, ProbComp.eval_pure,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
-      D', idealOut, pmf_norm, Function.comp_def, List.append_nil, id_eq]
-    rfl
-  rw [Game.advantage_comm, ← Game.closeTo_iff_advantage_le, hmid_eq, hsim_eq]
+  rw [Game.advantage_comm, ← Game.closeTo_iff_advantage_le]
+  simp only [Game.runOracleDistinguisher, hashedVolePSIOfVoleCore_eq, proj,
+    fsVoleCorruptSenderIdeal, VOLECorrelation.senderView, voleSample, ProbComp.eval_uniform,
+    MPC.twoPartyIdealPROM, MPC.NPROMSimulator.toPROM, ProbOracleComp.runWith_map, Prod.map,
+    hashedVolePSIFunctionality, hashedVolePSIFullReceiverSim, MPC.twoPartyTuple_zero,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
+    PMF.map, rhl_inline, List.append_nil, id_eq]
+  rhl_swap left P to_front
   let badP : Set (Fin m → F) := {P | ∃ x ∈ X, x ∉ Finset.univ.image Y ∧ O.decode P x = H x}
   let δ : ℝ≥0∞ := (((qD : ℝ≥0) / Fintype.card F : ℝ≥0) : ℝ≥0∞)
   refine (CloseTo.bind_of_bad (ProbComp.eval (encode Y)) badP (δ := δ) fun P hP hgood =>
     CloseTo.bind_right (ProbComp.eval simS) fun out _ => ?_).mono ?_
-  · simpa [δ, ENNReal.coe_div (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)] using
+  · simpa [δ, hashedVolePSISenderMidGame, D', voleSample, PMF.map, rhl_inline,
+      ENNReal.coe_div (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)] using
       hashedVolePSI_sender_fixed_closeTo O H Y X P out.u out.v hXnd (hEnc P hP)
         (fun x hx hnot heq => hgood ⟨x, hx, hnot, heq⟩) (D' out.transcript) (fun _ => hD _)
   · rw [ENNReal.coe_add, add_comm]

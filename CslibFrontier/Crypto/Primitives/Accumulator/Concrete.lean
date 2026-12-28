@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Primitives.Accumulator.Basic
 public import CslibFrontier.Crypto.Primitives.Accumulator.VectorCommitment
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete Security Games, Transfers, and Separations for Accumulators and Vector Commitments
@@ -310,12 +311,8 @@ theorem succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA
         (rt.root, rt.exponent)) <$> adv m p)
       ε := by
   intro n r adv hadv
-  have hbound := hsrsa n r (fun m p => (fun f =>
-    let rt := guoExtractRoot p (H m) f
-    (rt.root, rt.exponent)) <$> adv m p) hadv
-  simpa [strongRSAGame, Game.withSetup] using
-    (succProbability_guoUniversalAccumulator_le_strongRSAGame setup (H n) (fun _ => adv n)
-      n).trans (by simpa [strongRSAGame, Game.withSetup] using hbound)
+  exact (succProbability_guoUniversalAccumulator_le_strongRSAGame setup (H n) (fun _ => adv n)
+    n).trans (by simpa only [strongRSAGame, Game.withSetup, rhl_inline] using hsrsa n r _ hadv)
 
 /-- Concrete `Game.SuccWithin` bound for `guoUniversalAccumulator.nonMemSoundnessGame` under
 `strongRSAGame`. -/
@@ -351,7 +348,7 @@ theorem succWithin_guoUniversalAccumulator_nonMemSoundness_of_strongRSA
   exact hlift.trans <|
     succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H hsrsa n r
       (fun m p => (guoUniversalAccumulator (setup m) (H m)).nonMemToUniversalForgery p <$> adv m p)
-      (by simpa [Functor.map_map, Function.comp_def] using hadv)
+      (by simpa only [Functor.map_map, rhl_inline] using hadv)
 
 /-- Concrete `Game.SuccWithin` bound for `guoUniversalAccumulator.memSoundnessGame` under
 `strongRSAGame` whenever `H n` is injective and prime-valued. -/
@@ -397,7 +394,7 @@ theorem succWithin_guoUniversalAccumulator_memSoundness_of_strongRSA
   exact hlift.trans <|
     succWithin_guoUniversalAccumulator_universalSoundness_of_strongRSA setup H hsrsa n r
       (fun m p => (guoUniversalAccumulator (setup m) (H m)).memToUniversalForgery p <$> adv m p)
-      (by simpa [Functor.map_map, Function.comp_def] using hadv)
+      (by simpa only [Functor.map_map, rhl_inline] using hadv)
 
 /-- Concrete `Game.SuccWithin` bound for `merkleDynamicAccumulator.memSoundnessGame` from
 `collisionGameFor keyDist H (fun _ _ _ => true)`. -/
@@ -416,9 +413,8 @@ theorem succWithin_merkleDynamicAccumulator_memSoundness_of_collision
   intro n r adv hadv
   refine (succProbability_merkleDynamicAccumulator_memSoundnessGame_le
     (keyDist n) H (enc n) n (adv n)).trans ?_
-  simpa [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
-    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
-    Function.comp_def, isCollisionFor_eq_isCollision] using hCR n r _ hadv
+  simpa only [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
+    isCollisionFor_eq_isCollision, id_eq, rhl_inline] using hCR n r _ hadv
 
 /-- Concrete `Game.SuccWithin` position-binding bound for `merkleVC` from `collisionGameFor`. -/
 theorem succWithin_merkleVC_positionBinding_of_collision
@@ -434,9 +430,8 @@ theorem succWithin_merkleVC_positionBinding_of_collision
       (fun n r adv => Within n r fun m k => merkleVCExtractCollision H k <$> adv m k) ε := by
   intro n r adv hadv
   refine (succProbability_merkleVC_positionBindingGame_le (keyDist n) H (q n) n (adv n)).trans ?_
-  simpa [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
-    ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
-    Function.comp_def, isCollisionFor_eq_isCollision] using hCR n r _ hadv
+  simpa only [collisionGameFor, Game.withSetup, collisionExperiment, Game.witnessSearch,
+    isCollisionFor_eq_isCollision, id_eq, rhl_inline] using hCR n r _ hadv
 
 /-- Concrete `Game.SuccWithin` position-binding bound for `catalanoFioreVC` from root-extraction
 search over `CFParams.Valid` setup distributions. -/

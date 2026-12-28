@@ -13,10 +13,9 @@ public import CslibFrontier.Crypto.Computational.PuncturablePRF.Security
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 
@@ -223,22 +222,17 @@ private theorem eval_pprfWrapper_eq {I₂ σ : Type} (generator : List Bool → 
       (fun k => ⟨(adversary k).choose, fun st pc => (adversary k).guess st (proj pc)⟩)
       n challenge) := by
   rw [eval_pprfHopDistinguisher]
-  simp only [pprfHopGlue, pprfPost, pmf_norm]
-  pmf_hoist (ProbComp.eval (Cslib.ProbComp.sampleDyadicIndex (inLen n)))
+  simp only [pprfHopGlue, pprfPost, rhl_inline, -Tactic.PRHL.bindAssocNamed]
+  rhl_swap left depth to_front
   refine congrArg _ (funext fun depth => ?_)
   by_cases hdepth : depth < inLen n
   · simp only [hdepth, true_and, ↓reduceIte, ProbComp.eval_bind]
     refine congrArg _ (funext fun ⟨xStar, state⟩ => ?_)
     by_cases hlen : xStar.length = inLen n
-    · cases idealLeaf
-      · simp only [hlen, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-          PMF.pure_bind, PMF.bind_bind, Option.getD_some, Option.isSome_some, Bool.true_and,
-          PMF.bind_pure]
-      · simp only [hlen, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-          PMF.pure_bind, PMF.bind_bind, Option.getD_some, Option.isSome_some, Bool.true_and,
-          PMF.bind_pure]
-    · simp only [hlen, ↓reduceIte, ProbComp.eval_pure, PMF.pure_bind,
-        Option.isSome_none, Bool.false_and, PMF.bind_const]
+    · cases idealLeaf <;>
+        simp only [hlen, Bool.false_eq_true, ↓reduceIte, Option.getD_some, Option.isSome_some,
+          Bool.true_and, rhl_inline, -Tactic.PRHL.bindAssocNamed]
+    · simp only [hlen, ↓reduceIte, Option.isSome_none, Bool.false_and, PMF.bind_const, rhl_inline]
   · simp only [hdepth, false_and, ↓reduceIte, ProbComp.eval_pure, PMF.pure_bind,
       Option.isSome_none, Bool.false_and, PMF.bind_const]
 
@@ -717,8 +711,8 @@ theorem advantage_pprfCopath_zeroDoubler (n : ℕ) :
         (ProbComp.eval (pprfCopathIdealGame id zeroCopathAdversary (m + 1)) true).toReal =
           (1 / 2 : ℝ) ^ (m + 1) := by
       simp only [pprfCopathIdealGame, zeroCopathAdversary, id_eq, List.length_replicate, ↓reduceIte,
-        OracleComp.replicate_succ, pmf_norm, BitString.eval_sampleList, List.head?_cons,
-        PMF.bind_const, Option.some.injEq]
+        OracleComp.replicate_succ, rhl_inline, -Tactic.PRHL.bindAssocNamed,
+        BitString.eval_sampleList, List.head?_cons, PMF.bind_const, Option.some.injEq]
       exact eval_bind_uniformList_decide_replicate_eq (m + 1)
     simp only [Game.coe_advantage, Game.coe_succProbability, hreal, ENNReal.toReal_one, hideal]
     exact abs_of_nonneg (sub_nonneg.mpr (pow_le_one₀ (by norm_num) (by norm_num)))

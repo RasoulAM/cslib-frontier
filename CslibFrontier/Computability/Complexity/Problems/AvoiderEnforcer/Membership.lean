@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.AvoiderEnforcer.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Space
 import CslibFrontier.Computability.Complexity.Classes.Space.PositionalGame
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
 import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Tactic.PolyTime
 

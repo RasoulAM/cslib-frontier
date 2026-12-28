@@ -22,10 +22,10 @@ steps are certified as word programs in
 adds the reply- and state-size bounds and assembles the certificate.
 
 The simulator sanitizes its state on every entry and exit of an activation (`sanitizePVWSimState`):
-stored words are clamped to `F.elemLenBound`, and stored exponents are reduced modulo the group
-order. Hence every reply it exports and every state it reaches after an activation has size
-polynomial in the security parameter, from every state, so `pvwOTSim F d` composes with every
-strict-PPT adversary with no admissibility condition on the adversary.
+stored words are clamped to `Cslib.Crypto.PrimeOrderGroupFamily.elemLenBound`, and exponents
+are reduced modulo the group order. Hence every reply it exports and every state it reaches after
+an activation has size polynomial in the security parameter, from every state, so `pvwOTSim F d`
+composes with every strict-PPT adversary with no admissibility condition on the adversary.
 
 ## Model boundary
 
@@ -252,10 +252,7 @@ theorem isPPT_compSim_pvwOTSim (F : DecodablePrimeOrderGroupFamily) {d : ℕ →
     (hA : A.IsPPT pvwOTRealNetPort ctl) :
     (compSim (pvwOTSim F d) A).IsPPT fotBoolIdealNetPort ctl := by
   obtain ⟨certA⟩ := hA
-  have hB : Cslib.PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ) :=
-    PolyBounded.polynomiallyBounded <| by
-      simpa only [encUnary_apply, List.length_replicate, Function.id_def] using
-        (F.toPrimeOrderGroupFamily.computableInPolyTime_elemLenBound hd).polyBounded_length
+  have hB := polynomiallyBounded_elemLenBound _ hd
   exact certA.isPPT_comp_of_replyBounded_boundedState (pvwOTSimCertificate F hd)
     (pvwOTSim_isReplyBounded F hB) (pvwStateBound F d) (polyBounded_pvwStateBound F hd)
     fun p q s y hy => (length_encPVWSimState_handle_le F d p q s y hy).trans (le_max_left _ _)

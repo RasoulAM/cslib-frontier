@@ -1,0 +1,261 @@
+/-
+Copyright (c) 2026 Vincent Liew. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Vincent Liew
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDecisionVisit
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDartForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeDartAddressForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeInteriorForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeOrderedForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativePortForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeLinkedForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeTerminalAdmissionForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeTerminalForms
+import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.NativeLinkForms
+
+/-!
+# Layout expressions for the rows of a weighted iteration
+
+A weighted iteration runs each visit in one register row, `NativeDecidingGraph.Block.rowState`.
+The row of a visit depends only on the fourteen public registers `NativeBlock.Visit.inputs` of
+the row writer: the base count, the countdown, the shape table, the cursor, the next refresh
+index, the row address and the terminal suffix. This file shows that every word of such a row is
+a layout expression in those fourteen registers. That is the premise under which
+`NativeBlock.Visit.write_linked` and `LayoutExpression.Bank.write_counted` give a fixed program
+writing the row.
+
+The registers of a visit are the banks of its levels, then the refresh admission and the writer
+of the refreshed network. The child bank of a terminal level is an expression in the node count,
+the lane span, the graph addresses and the cursor base, and
+`NativeBlock.RegisterForms.interiorBank` extends it to an interior level. The refresh banks are
+`NativeBlock.RegisterForms.terminalAdmissionBank` and `NativeBlock.RegisterForms.portBank`. A
+linked row adds the banks of the graph link into the next block,
+`NativeBlock.RegisterForms.routeBank`.
+
+## Main definitions
+
+* `NativeDecidingGraph.Block.visitWords`: the row of a visit, as a function of the row writer's
+  registers: the linked row at the visit's depth, or the last row.
+
+## Main results
+
+* `NativeDecidingGraph.Block.visit_forms`: every word of `visitWords` is a layout expression in
+  `NativeBlock.Visit.inputs`.
+-/
+
+public section
+
+namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeDecidingGraph.Block
+
+open WordRAM Geometry ShrinkVertexStep NativeBlock RegisterForms LayoutExpression
+
+section Forms
+
+variable {α : Type*} {A : Subsemiring (α → ℕ)}
+
+/-- The lane span of a block with remaining degrees `js` is a fixed multiple of the span of
+its `r` suffix bits. -/
+private theorem laneSpan (port : ℕ) (js : List ℕ) {r : α → ℕ} (hr : Word A fun x => 2 ^ r x) :
+    Word A fun x => 2 ^ laneBits port (r x) js := by
+  rw [show (fun x => 2 ^ laneBits port (r x) js) = fun x => 2 ^ laneBits port 0 js * 2 ^ r x from
+    funext fun _ => by rw [laneBits_eq, pow_add]]
+  exact (Word.literal _).mul hr
+
+/-- One shrink by degree `2 ^ next` multiplies the lane span by a fixed factor. -/
+private theorem shrinkSpan (next : ℕ) {tail : α → ℕ} (ht : Word A fun x => 2 ^ tail x) :
+    Word A fun x => 2 ^ shrinkBits next (tail x) := by
+  simp only [shrinkBits, pow_add]
+  exact (Word.literal _).mul ((Word.literal _).mul ((Word.literal _).mul ht))
+
+/-- The child bank of a terminal level, both dart passes and both scatters, is an expression in
+the node count, the lane span, the graph addresses and the cursor base. -/
+private theorem terminalChild (k₁ k₂ j out : ℕ) (flag : Bool) {G : α → Tables}
+    {n r base : α → ℕ} (hg : GraphData (A := A) G) (hn : Word A n)
+    (lanes : Word A fun x => 2 ^ r x) (hb : Word A base) :
+    Columns A fun x =>
+      NativeTerminalChild.arenaRegs k₁ k₂ (n x) j (r x) out (base x) (G x) flag := by
+  have a := arenaData j out (n := n) (r := r) (hn.mul lanes) hb
+  have count : Word A _ := a.count
+  have widths : Word A _ := a.widths
+  have routes : Word A _ := a.routes
+  have slots : Word A _ := a.slots
+  have v : Word A fun x => n x * 2 ^ tagBits (2 ^ j) * 2 ^ r x :=
+    (hn.mul (Word.literal _)).mul lanes
+  have src := (dartAddresses a.ranks v count).2
+  have second := src.add count
+  have dst := (dartAddresses second v count).2
+  have field := slots.add (Word.literal 5)
+  dsimp only [NativeTerminalChild.arenaRegs, Data.banks]
+  refine Columns.append (Columns.append ?_ ?_) (Columns.append ?_ ?_)
+  · exact dartBank k₁ j out flag (fun _ _ => 0) hg hn lanes v count slots a.desc a.ranks
+  · exact dartBank k₂ j out flag (fun _ _ => 0) hg hn lanes v count slots a.desc second
+  all_goals
+    dsimp only [StridedScatter.initial]
+    repeat' first | assumption | apply Word.literal | apply Columns.constant | apply Columns.cons
+
+/-- The arguments of one slot orientation are expressions in the node count, the lane span and
+the three table addresses. -/
+private theorem slotBank (j out : ℕ) (first : Bool) {n r wb table dst : α → ℕ}
+    (hn : Word A n) (lanes : Word A fun x => 2 ^ r x) (hw : Word A wb) (ht : Word A table)
+    (hd : Word A dst) :
+    Columns A fun x =>
+      NativeSlotTable.arguments (n x) j (r x) out first (wb x) (table x) (dst x) := by
+  have m : Word A fun x => bundleCount (n x) j (r x) * (3 * quarter (2 ^ j)) :=
+    (((hn.mul (Word.literal _)).mul (Word.literal _)).mul lanes).mul (Word.literal _)
+  have v : Word A fun x => n x * 2 ^ tagBits (2 ^ j) * 2 ^ r x :=
+    (hn.mul (Word.literal _)).mul lanes
+  intro i
+  by_cases inside : i.val - 29 < 9
+  · simp only [NativeSlotTable.arguments, inside, ↓reduceDIte]
+    generalize (⟨i.val - 29, inside⟩ : Fin 9) = col
+    fin_cases col <;> first
+      | exact Word.literal _
+      | exact (m.mul (Word.literal _)).add (v.mul (Word.literal _))
+      | exact m.mul (Word.literal _)
+      | exact ht.add (Word.literal _)
+      | exact hw
+      | exact ht
+      | exact hd
+  · simp only [NativeSlotTable.arguments, inside, ↓reduceDIte]
+    exact Word.literal _
+
+/-- The deciding bank of a level, before its child banks. It reads every address of the cursor
+but the width cap. -/
+private theorem prefix_forms {K : Type} (S : ShrinkGrid K) (k j out : ℕ) {c : α → Cursor}
+    {n r shapes : α → ℕ} (hg : GraphData (A := A) fun x => (c x).graph)
+    (hb : Word A fun x => (c x).base) (hw : Word A fun x => (c x).widths)
+    (hq : Word A fun x => (c x).guesses) (hn : Word A n) (lanes : Word A fun x => 2 ^ r x)
+    (hs : Word A shapes) :
+    Columns A fun x => (initial k S (c x) (n x) j (r x) out (shapes x) (fun _ => 0)).regs := by
+  have a := arenaData j out (n := n) (r := r) (hn.mul lanes) hb
+  have motifs : Word A _ := a.motifs
+  have wb := Word.add a.desc (motifs.mul (Word.literal 4))
+  have table := wb.add (motifs.mul (Word.literal 8))
+  have m : Word A fun x => bundleCount (n x) j (r x) * (3 * quarter (2 ^ j)) :=
+    (((hn.mul (Word.literal _)).mul (Word.literal _)).mul lanes).mul (Word.literal _)
+  dsimp only [initial, NativeDecidingSlots.start, NativeSelectedSlots.initial, Data.banks]
+  refine Columns.append (graphAdmissionBank S k j out (fun _ _ => 0) hg hn lanes hb hw hq hs)
+    (Columns.append (Columns.append (Columns.append ?_ ?_) ?_)
+      (Columns.append (a := 39) (b := 39) ?_ ?_))
+  · exact Columns.constant _
+  · exact Columns.cons wb (Columns.cons m (Columns.constant _))
+  · exact Columns.cons table (Columns.constant _)
+  all_goals exact slotBank j out _ hn lanes wb table a.slots
+
+/-- The banks of all levels of a block are expressions in the node count, the span of the suffix
+lanes, the shape table and the cursor. -/
+private theorem args_forms {K : Type} (S : ShrinkGrid K) (i t : Params) (port : ℕ)
+    (js : List ℕ) (j : ℕ) {c : α → Cursor} {n suffix shapes : α → ℕ}
+    (hc : CursorData (A := A) c) (hn : Word A n) (lanes : Word A fun x => 2 ^ suffix x)
+    (hs : Word A shapes) :
+    Columns A fun x => args S i t port (suffix x) (shapes x) js (n x) j (c x) := by
+  induction js generalizing c n j with
+  | nil =>
+    have span : Word A fun x => 2 ^ (port + suffix x) := by
+      simp only [pow_add]
+      exact (Word.literal _).mul lanes
+    have bank (flag : Bool) := terminalChild t.left t.right j (2 ^ port) flag hc.graph hn span
+      hc.base
+    simp only [args, Terminal.state, Data.banks]
+    exact Columns.append
+      (prefix_forms S t.k j _ hc.graph hc.base hc.widths hc.guesses hn span hs)
+      (Columns.append (bank false) (bank true))
+  | cons next js ih =>
+    have span := shrinkSpan next (laneSpan port js lanes)
+    have volume := hn.mul span
+    have adv := advanceData S.fieldFactor j next hn volume hc.base hc.guesses hc.widthBound
+    have bank (flag : Bool) := interiorBank i.left i.right j next (fun x => (c x).graph)
+      (fun _ => flag) (hn.mul (Word.literal _))
+      (terminalChild i.left i.right j (2 ^ next) flag hc.graph hn span hc.base)
+    simp only [args, Interior.state, Data.banks]
+    exact Columns.append (Columns.append
+      (prefix_forms S i.k j _ hc.graph hc.base hc.widths hc.guesses hn span hs)
+      (Columns.append (bank false) (bank true))) (ih next adv (hn.mul (Word.literal _)))
+
+variable {K D : Type} [Fintype D] (T : BlockTables K D)
+
+/-- The registers of a visit with empty memory are expressions in the frame's base count, span of
+the suffix lanes, refresh index, shape table and cursor. -/
+private theorem decision_bank (i t : Params) {f : α → FrameLayout}
+    (n : Word A fun x => (f x).n) (lanes : Word A fun x => 2 ^ (f x).suffix)
+    (raw : Word A fun x => (f x).raw) (shapes : Word A fun x => (f x).shapes)
+    (c : CursorData (A := A) fun x => (f x).cursor) :
+    Columns A fun x => (initialState T i t (f x) (fun _ => 0)).regs := by
+  obtain ⟨nodes, arena⟩ := finalArenaData T.port (T.degrees.headD T.port) T.degrees.tail n
+    (n.mul lanes) c.base
+  have limit : Word A fun x => middleBound T (f x) := by
+    dsimp only [middleBound]
+    exact (Word.literal _).mul (c.widthBound.add (Word.literal 1))
+  dsimp only [initialState, Data.banks]
+  refine Columns.append (Columns.append (args_forms T.grid i t T.port T.degrees.tail
+    (T.degrees.headD T.port) c n lanes shapes) ?_) ?_
+  · exact terminalAdmissionBank T.port (T.degrees.headD T.port) T.degrees.tail T.resolution
+      T.power (2 ^ T.degrees.headD T.port) T.portCharge (Fintype.card D) T.portRate
+      (fun _ _ => 0) n lanes c.base limit raw
+  · exact portBank T.port (2 ^ T.degrees.headD T.port) (Fintype.card D) T.resolution T.power
+      (T.slots (.inl ())).val (fun _ _ => 0) (Word.mul nodes lanes) lanes arena.widths
+      arena.routes raw
+
+end Forms
+
+variable {K D : Type} [Fintype D] (T : BlockTables K D)
+
+/-- The lanes after the block of a visit followed by `k s` further visits. -/
+private theorem inputLanes_forms (k : Visit.State → ℕ) (h : Scalar Visit.inputs k) :
+    Scalar Visit.inputs fun s => T.inputLanes s.suffix (k s) := by
+  simp_rw [BlockTables.inputLanes_eq]
+  exact (h.mul (Scalar.literal _)).add (Scalar.input 13)
+
+/-- The row of a visit, from the registers `Visit.inputs s` of the row writer. With `link` it is
+the row of a visit followed by `s.remaining + 1` further visits, whose link banks hold the
+arguments of the graph link into the next block. Without `link` it is the last row, whose link
+banks are zero. -/
+@[expose] def visitWords (i t : Params) (link : Bool) (s : Visit.State) :
+    Fin (rowSize T i t) → ℕ :=
+  if link then (rowState T i t (Visit.layout T s (s.remaining + 1))
+    (some (T.inputLanes s.suffix s.remaining)) (fun _ => 0)).regs
+  else (rowState T i t (Visit.layout T s 0) none (fun _ => 0)).regs
+
+/-- Every word of a linked or last row is a layout expression in the fourteen registers of the
+row writer. -/
+theorem visit_forms (i t : Params) (link : Bool) : Bank Visit.inputs (visitWords T i t link) := by
+  have read (j : Fin 14) := Scalar.input (env := Visit.inputs) j
+  have n : Scalar Visit.inputs Visit.State.n := read 0
+  have c : CursorData (A := scalars Visit.inputs) Visit.State.cursor :=
+    ⟨⟨read 7, read 8, read 9, read 10⟩, read 3, read 4, read 5, read 6⟩
+  have core (h : Visit.State → ℕ) (hs : Scalar Visit.inputs h) : Bank Visit.inputs
+      fun s => (initialState T i t (Visit.layout T s (h s)) (fun _ => 0)).regs :=
+    decision_bank (A := scalars Visit.inputs) (f := fun s => Visit.layout T s (h s)) T i t n
+      (inputLanes_forms T h hs).pow2 (read 11) (read 2) c
+  unfold visitWords
+  cases link with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, rowState, Data.banks]
+    exact Bank.append (core _ (Scalar.literal 0)) (Bank.constant _)
+  | true =>
+    simp only [↓reduceIte, rowState, Data.banks]
+    let f (s : Visit.State) := Visit.layout T s (s.remaining + 1)
+    have suffix : Scalar Visit.inputs fun s => (f s).suffix :=
+      inputLanes_forms T _ ((read 1).add (Scalar.literal 1))
+    obtain ⟨-, work, -, -⟩ := linkedData (A := scalars Visit.inputs) T.port
+      (T.degrees.headD T.port) (T.degrees.headD T.port) (Fintype.card D) T.degrees.tail
+      (fun s => (f s).raw) n (n.mul suffix.pow2) (read 3)
+    have next : Scalar Visit.inputs fun s => T.nextBases s.n := by
+      rw [show (fun s : Visit.State => T.nextBases s.n) = fun s => s.n * T.nextBases 1 from
+        funext fun s => T.nextBases_eq_mul_one s.n]
+      exact n.mul (Scalar.literal _)
+    have tail := laneSpan (A := scalars Visit.inputs) T.port T.degrees.tail
+      (inputLanes_forms T Visit.State.remaining (read 1)).pow2
+    have darts := next.mul (Scalar.literal (2 ^ T.degrees.headD T.port))
+    have frontier : Scalar Visit.inputs fun s => (f s).frontier T := work.frontier
+    refine Bank.append (core _ ((read 1).add (Scalar.literal 1))) ?_
+    exact routeBank (T.degrees.headD T.port) next
+      (shrinkSpan (T.degrees.headD T.port) tail) work.route frontier
+      (frontier.add darts) ((frontier.add darts).add darts)
+
+end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeDecidingGraph.Block

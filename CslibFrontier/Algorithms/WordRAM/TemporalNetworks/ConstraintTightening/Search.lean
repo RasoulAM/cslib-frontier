@@ -22,6 +22,8 @@ namespace Cslib.Algorithms.WordRAM.ConstraintTightening
 open TemporalNetworks.IncrementalPathConsistency (State tag localSearch)
 open Cslib.Algorithms.Lean.MaximumCardinalitySearch (count)
 open EntryRemoval (Bd bd_top bd_zero)
+open Cslib.ForMathlib.Nat renaming pairSwapFin → back, pairSwapFin_pairSwapFin → back_back,
+  pairSwapFin_ne → back_ne
 
 variable {n m : ℕ} {g : Arrays n m}
 

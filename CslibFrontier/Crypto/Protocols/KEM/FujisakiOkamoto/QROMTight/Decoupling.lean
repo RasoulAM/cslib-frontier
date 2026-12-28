@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.SqrtExpect
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -239,21 +240,17 @@ theorem advantage_foQrom_real_fb_le [DecidableEq CT]
     (Game.advantage (foQromGame S step A b) (foQromFbGame S step A b) : ℝ) ≤
       2 * (A.queryBound : ℝ) / Real.sqrt (Fintype.card M) := by
   classical
-  have hreal : foQromGame S step A b =
-      (ProbComp.eval S.pke.keyGen).bind fun ⟨pk, sk⟩ => S.coinTable.bind fun G =>
-        (ProbComp.eval S.sampleMsg).bind fun mStar => (ProbComp.eval S.sampleKey).bind fun kRand =>
-          (ProbComp.eval S.sampleMsg).bind fun fb => (S.keyTable (M × CT)).bind fun H =>
-            let cStar := encT S.pke G pk mStar
-            let ch : KEM.Challenge PK CT K := ⟨pk, cStar, if b then kRand else H (mStar, cStar)⟩
-            fixedOracleGame step (A.alg ch) (A.norm_init ch).le
-              (foRealOracle S ⟨sk, pk, fb⟩ cStar G H) (A.acc ch) := by
-    unfold foQromGame Scheme.keyGenNotBot
-    pmf_swap
-  rw [hreal, foQromFbGame]
+  have h0 : 0 ≤ 2 * (A.queryBound : ℝ) / Real.sqrt (Fintype.card M) :=
+    div_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg _)) (Real.sqrt_nonneg _)
+  refine (Real.le_toNNReal_iff_coe_le h0).mp ?_
+  unfold foQromGame Scheme.keyGenNotBot foQromFbGame
+  rhl_swap left H after kRand
+  rhl_swap left s after kRand
   simp_rw [foQromGame_swap_keyTables S step A b]
   peel_binds keys G mStar kRand H Hq
   rw [hmsg]
-  exact advantage_foQrom_real_fb_pointwise S step A b keys.1 keys.2 G H Hq mStar kRand
+  exact (Real.le_toNNReal_iff_coe_le h0).mpr
+    (advantage_foQrom_real_fb_pointwise S step A b keys.1 keys.2 G H Hq mStar kRand)
 
 omit [Fintype M] [Fintype CT] in
 private theorem foFbOracle_swap_eq_coupled [DecidableEq M] [DecidableEq CT]
@@ -298,8 +295,8 @@ theorem foQromFbGame_eq_coupled [DecidableEq M] [DecidableEq CT]
     foQromFbGame S step A b = foQromCoupledGame S step A b := by
   obtain ⟨mDefault⟩ := ‹Nonempty M›
   unfold foQromFbGame foQromCoupledGame
-  pmf_hoist (ProbComp.eval S.sampleMsg)
-  pmf_hoist (ProbComp.eval S.sampleKey)
+  rhl_swap left mStar to_front
+  rhl_swap left kRand to_front
   peel_binds kRand mStar keys G
   let cStar := encT S.pke G keys.1 mStar
   let pred : CT → Bool := fun c => decide (c ≠ cStar ∧ (decT S.pke G keys.1 keys.2 c).isSome)
@@ -340,12 +337,7 @@ private theorem pi_coin_mix [Fintype M] [Finite R]
       ((Cslib.Probability.PMF.coin (p m)).bind fun f => if f then μBad m else μGood m) =
         (μGood m).bind fun g => (μBad m).bind fun b =>
           (Cslib.Probability.PMF.coin (p m)).map fun f => if f then b else g := by
-    have hsw : ((μGood m).bind fun g => (μBad m).bind fun b =>
-          (Cslib.Probability.PMF.coin (p m)).map fun f => if f then b else g) =
-        (Cslib.Probability.PMF.coin (p m)).bind fun f => (μGood m).bind fun g =>
-          (μBad m).bind fun b => PMF.pure (if f then b else g) := by
-      pmf_swap
-    rw [hsw]
+    rhl_swap right f to_front
     congr 1 with f
     cases f <;> simp
   simp_rw [hcoord, Cslib.Probability.PMF.pi_bind, Cslib.Probability.PMF.pi_map]

@@ -20,7 +20,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -605,11 +605,10 @@ theorem pqxdh_classical_keyInd_adv_le
     using [_, le_rfl, _, le_rfl, _]
   · refine (Game.closeTo_iff_advantage_le (ε := (if useOPK then 3 else 2) * δ)).mp ?_
     simp only [pqxdhClassicalKeyIndExperiment, ddhRealExperiment, pqxdhClassicalToDDH,
-      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_uniform, pmf_norm, smul_smul]
-    pmf_hoist (occ := 2) (PMF.uniformOfFintype (ZMod q))
-    peel_binds ekA
-    pmf_hoist (occ := 3) (PMF.uniformOfFintype (ZMod q))
-    peel_binds spkB
+      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_uniform, rhl_inline, smul_smul]
+    rhl_swap left ekA to_front
+    rhl_swap left spkB after ekA
+    peel_binds ekA spkB
     simpa only [mul_comm _ ekA] using closeTo_three_scalars sampleExp hExp useOPK _
   · refine (Game.closeTo_iff_advantage_le (ε := 2 * δ)).mp ?_
     simp only [eval_ddhRandomExperiment, PRF.realExperiment, pqxdhClassicalToDualPRF,
@@ -623,9 +622,9 @@ theorem pqxdh_classical_keyInd_adv_le
       (CloseTo.symm ?_)
     simp only [pqxdhClassicalKeyIndExperiment, PRF.eval_idealExperiment_eq_runWith_memoize,
       pqxdhClassicalToDualPRF, memoize, List.lookup, ↓reduceIte, ProbComp.eval_uniform,
-      runWith_norm, pmf_norm]
-    pmf_hoist (occ := 4) (PMF.uniformOfFintype (ZMod q))
-    pmf_hoist (occ := 3) (PMF.uniformOfFintype (ZMod q))
+      runWith_norm, rhl_inline]
+    rhl_swap left spkB to_front
+    rhl_swap left ekA to_front
     exact closeTo_five_scalars sampleExp hExp useOPK _
   · exact le_of_eq (by cases useOPK <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> ring)
 
@@ -770,25 +769,23 @@ theorem pqxdh_pq_keyInd_adv_le
         (S.pqKem.cpaExperiment ($ᵗ K_PQ) (S.pqxdhPQToKEMCPA sampleExp useOPK A) true) +
       PRF.advantage S.pqxdhPQDualPRFFn (S.pqxdhPQToDualPRF sampleExp useOPK A) +
       (if useOPK then 10 else 8) * δ := by
-  have hMid : ProbComp.eval (S.pqKem.cpaExperiment ($ᵗ K_PQ)
-        (S.pqxdhPQToKEMCPA sampleExp useOPK A) true) =
-      ProbComp.eval (PRF.realExperiment S.pqxdhPQDualPRFFn
-        (S.pqxdhPQToDualPRF sampleExp useOPK A)) := by
-    simp only [KEM.cpaExperiment, pqxdhPQToKEMCPA, PRF.realExperiment, pqxdhPQToDualPRF,
-      pqxdhPQDualPRFFn, ↓reduceIte, ProbComp.eval_uniform, runWith_norm, pmf_norm]
-    pmf_swap
   simp only [Experiment.advantage, PRF.advantage]
   game_trans [
     ProbComp.eval (S.pqKem.cpaExperiment ($ᵗ K_PQ) (S.pqxdhPQToKEMCPA sampleExp useOPK A) false),
     ProbComp.eval (S.pqKem.cpaExperiment ($ᵗ K_PQ) (S.pqxdhPQToKEMCPA sampleExp useOPK A) true),
-    _,
     ProbComp.eval (PRF.idealExperiment (S.pqxdhPQToDualPRF sampleExp useOPK A))]
-    using [_, le_rfl, hMid, le_rfl, _]
+    using [_, le_rfl, _, _]
   · refine (Game.closeTo_iff_advantage_le (ε := (if useOPK then 5 else 4) * δ)).mp ?_
     simp only [pqxdhPQKeyIndExperiment, KEM.cpaExperiment, pqxdhPQToKEMCPA, Bool.false_eq_true,
       ↓reduceIte, ProbComp.eval_uniform, pmf_norm]
     peel_binds pksk ctss
     exact closeTo_five_scalars sampleExp hExp useOPK _
+  · refine le_of_eq (congrArg (Game.advantage · _) (?_ : _ = ProbComp.eval
+      (PRF.realExperiment S.pqxdhPQDualPRFFn (S.pqxdhPQToDualPRF sampleExp useOPK A))))
+    simp only [KEM.cpaExperiment, pqxdhPQToKEMCPA, ↓reduceIte, ProbComp.eval_uniform, rhl_inline]
+    rhl_swap left key to_front
+    simp only [PRF.realExperiment, pqxdhPQToDualPRF, pqxdhPQDualPRFFn, ProbComp.eval_uniform,
+      runWith_norm, pmf_norm]
   · refine (Game.closeTo_iff_advantage_le (ε := (if useOPK then 5 else 4) * δ)).mp
       (CloseTo.symm ?_)
     simp only [pqxdhPQKeyIndExperiment, PRF.eval_idealExperiment_eq_runWith_memoize,

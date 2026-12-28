@@ -13,7 +13,10 @@ import CslibFrontier.Computability.PolyTime.FieldOps.WeightedListDecoding
 meta import CslibFrontier.Computability.PolyTime.FieldOps.WeightedListDecoding
 import CslibFrontier.Computability.PolyTime.FieldOps.ListDecodingBinary
 meta import CslibFrontier.Computability.PolyTime.FieldOps.ListDecodingBinary
+import CslibFrontier.Computability.PolyTime.FieldOps.BinaryExtListDecoding
+meta import CslibFrontier.Computability.PolyTime.FieldOps.BinaryExtListDecoding
 import CslibFrontier.Foundations.Algebra.Polynomial.Bivariate
+import CslibFrontier.Foundations.FieldTheory.Finite.RabinCertificate
 import CslibFrontier.Foundations.Data.Code.GuruswamiSudan
 import CslibFrontier.Foundations.Data.Code.ListDecoding
 import CslibFrontier.Foundations.Data.Code.ListDecoding.ListRecovery
@@ -1129,5 +1132,182 @@ example :
     omega⟩
 
 end ListDecodingBinaryTests
+
+/-! ### 11. Deterministic `F_{2^r}` Reed-Solomon list decoders (`FieldOps.BinaryExtListDecoding`) -/
+
+section BinaryExtListDecodingTests
+
+/-- Lower coefficients of the irreducible `GF(16)` modulus `x^4 + x + 1` (code `19`). -/
+private def tail16 : List Bool := [true, true, false, false]
+
+/-- Lower coefficients of the irreducible AES `GF(256)` modulus `x^8 + x^4 + x^3 + x + 1`
+(code `283`). -/
+private def tail256 : List Bool := [true, true, false, true, true, false, false, false]
+
+private theorem irred_tail16 : Irreducible (polyOfBits (tail16 ++ [true])) := by
+  have hbits : polyOfBits (tail16 ++ [true]) = polyOfCode 19 := by
+    rw [← polyOfBits_bits]
+    rfl
+  rw [hbits]
+  exact (isIrreducibleCode_iff 19).mp (by decide)
+
+private theorem irred_tail256 : Irreducible (polyOfBits (tail256 ++ [true])) := by
+  have hbits : polyOfBits (tail256 ++ [true]) = polyOfCode 283 := by
+    rw [← polyOfBits_bits]
+    rfl
+  rw [hbits]
+  exact irreducible_polyOfCode_of_rabin_pow2 (e := 3) (m := 283) (rHalf := 94) (u := 19) (v := 81)
+    (by decide) (by rw [natDegree_polyOfCode (by decide)]; decide)
+    (by decide) (by decide) (by decide)
+
+local instance : Fact (Irreducible (polyOfBits (tail16 ++ [true]))) := ⟨irred_tail16⟩
+local instance : Fact (Irreducible (polyOfBits (tail256 ++ [true]))) := ⟨irred_tail256⟩
+
+-- `GF(16)` (`x^4 + x + 1`): deterministic Sudan (`m = 1`, `n = 5`, `k = 2`, `e = 1`) recovers
+-- `α * X + (α^2 + 1)` despite a non-canonical coordinate `[3, 2, 5, 0] ≡ [1, 0, 1, 0]` and an error
+-- at `x = α^3`.
+/-- info: [[[1, 0, 1, 0], [0, 1, 0, 0]]] -/
+#guard_msgs in
+#eval FieldOps.sudanDecodeGF2 tail16 2 1
+  [([0, 0, 0, 0], [3, 2, 5, 0]),
+   ([1, 0, 0, 0], [1, 1, 1, 0]),
+   ([0, 1, 0, 0], [1, 0, 0, 0]),
+   ([0, 0, 1, 0], [1, 0, 1, 1]),
+   ([0, 0, 0, 1], [0, 0, 0, 0])]
+
+-- `GF(16)`: deterministic Guruswami-Sudan (`n = 5`, `k = 2`, `e = 2`, strictly beyond Sudan's
+-- `2 * 5 * 1 < 9` threshold) recovers both `0` and `α * X` without randomness.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let rows := FieldOps.gsDecodeGF2 tail16 2 2
+    [([0, 0, 0, 0], [0, 0, 0, 0]),
+     ([1, 0, 0, 0], [0, 0, 0, 0]),
+     ([0, 1, 0, 0], [0, 0, 0, 0]),
+     ([0, 0, 1, 0], [0, 0, 0, 1]),
+     ([0, 0, 0, 1], [1, 1, 0, 0])]
+  rows.length == 2 &&
+    rows.contains [[0, 0, 0, 0], [0, 0, 0, 0]] &&
+    rows.contains [[0, 0, 0, 0], [0, 1, 0, 0]]
+
+-- `GF(16)`: deterministic multi-symbol weighted soft-decision decoding (`k = 2`, `T = 8`) recovers
+-- `X + α` across multiple symbols at `x = 0` and `x = 1`, including non-canonical `[3, 1, 0, 0]`.
+/-- info: [[[0, 1, 0, 0], [1, 0, 0, 0]]] -/
+#guard_msgs in
+#eval FieldOps.gsSoftDecodeGF2 tail16 2 8
+  [⟨[0, 0, 0, 0], [0, 1, 0, 0], 3⟩,
+   ⟨[0, 0, 0, 0], [0, 0, 0, 0], 1⟩,
+   ⟨[1, 0, 0, 0], [3, 1, 0, 0], 3⟩,
+   ⟨[1, 0, 0, 0], [1, 0, 0, 0], 1⟩,
+   ⟨[0, 1, 0, 0], [0, 0, 0, 0], 2⟩,
+   ⟨[0, 0, 1, 0], [0, 1, 1, 0], 2⟩,
+   ⟨[0, 0, 0, 1], [1, 1, 1, 1], 1⟩]
+
+-- `GF(16)`: deterministic Reed-Solomon list recovery (`n = 5`, `k = 2`, `l = 2`, `e = 1`) recovers
+-- both `X` and `X + 1`, deduplicating non-canonical `[2, 1, 0, 0] ≡ α` at `x = α`.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let rpts : List (FieldOps.RecoveryPoint (List ℕ)) :=
+    [⟨[0, 0, 0, 0], [[0, 0, 0, 0], [1, 0, 0, 0]]⟩,
+     ⟨[1, 0, 0, 0], [[1, 0, 0, 0], [0, 0, 0, 0]]⟩,
+     ⟨[0, 1, 0, 0], [[0, 1, 0, 0], [1, 1, 0, 0], [2, 1, 0, 0]]⟩,
+     ⟨[0, 0, 1, 0], [[0, 0, 1, 0], [1, 0, 1, 0]]⟩,
+     ⟨[0, 0, 0, 1], [[0, 0, 0, 1], [1, 1, 1, 1]]⟩]
+  let rows := FieldOps.rsListRecoverGF2 tail16 2 1 rpts
+  rows.length == 2 &&
+    rows.contains [[0, 0, 0, 0], [1, 0, 0, 0]] &&
+    rows.contains [[1, 0, 0, 0], [1, 0, 0, 0]]
+
+-- `GF(256)` (AES polynomial `x^8 + x^4 + x^3 + x + 1`): deterministic Sudan (`n = 5`, `k = 2`,
+-- `e = 1`) recovers `α * X + 1` using only the 8 power-basis Frobenius-trace samples, exercising
+-- modular reduction `α * α^7 = α^4 + α^3 + α + 1`.
+/-- info: [[[1, 0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0, 0, 0]]] -/
+#guard_msgs in
+#eval FieldOps.sudanDecodeGF2 tail256 2 1
+  [([0, 0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0]),
+   ([1, 0, 0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0, 0]),
+   ([0, 1, 0, 0, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0, 0, 0]),
+   ([0, 0, 0, 0, 0, 0, 0, 1], [0, 1, 0, 1, 1, 0, 0, 0]),
+   ([0, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0])]
+
+-- `GF(256)` (AES polynomial): deterministic Guruswami-Sudan (`n = 5`, `k = 2`, `e = 2`) recovers
+-- both `0` and `α * X` without enumerating `256` field elements.
+/-- info: true -/
+#guard_msgs in
+#eval
+  let rows := FieldOps.gsDecodeGF2 tail256 2 2
+    [([0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]),
+     ([1, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]),
+     ([0, 1, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]),
+     ([0, 0, 0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 0, 0, 1]),
+     ([0, 0, 0, 0, 0, 0, 0, 1], [1, 1, 0, 1, 1, 0, 0, 0])]
+  rows.length == 2 &&
+    rows.contains
+      [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]] &&
+    rows.contains
+      [[0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0, 0, 0]]
+
+-- Kernel-verified `decide` witnesses over `GF(16)` and `GF(256)`: `k = 1` support-only decoding
+-- (including non-canonical coordinates and `k = 1, T = 0`), list recovery at `k = 1`, and the
+-- impossible-threshold guard `T = 10 ^ 20`.
+example :
+    FieldOps.sudanDecodeGF2 tail16 1 1
+      [([0, 0, 0, 0], [0, 1, 0, 0]), ([1, 0, 0, 0], [2, 3, 0, 0]), ([0, 1, 0, 0], [1, 0, 0, 0])] =
+      [[[0, 1, 0, 0]]] ∧
+    FieldOps.gsDecodeGF2 tail16 1 1
+      [([0, 0, 0, 0], [0, 1, 0, 0]), ([1, 0, 0, 0], [2, 3, 0, 0]), ([0, 1, 0, 0], [1, 0, 0, 0])] =
+      [[[0, 1, 0, 0]]] ∧
+    FieldOps.gsSoftDecodeGF2 tail16 1 3
+      [⟨[0, 0, 0, 0], [0, 1, 0, 0], 2⟩, ⟨[0, 0, 0, 0], [1, 0, 0, 0], 1⟩,
+       ⟨[1, 0, 0, 0], [2, 3, 0, 0], 2⟩, ⟨[0, 1, 0, 0], [0, 0, 1, 0], 0⟩] =
+      [[[0, 1, 0, 0]]] ∧
+    FieldOps.rsListRecoverGF2 tail16 1 1
+      [⟨[0, 0, 0, 0], [[0, 1, 0, 0], [1, 0, 0, 0]]⟩,
+       ⟨[1, 0, 0, 0], [[2, 3, 0, 0], [0, 0, 1, 0]]⟩,
+       ⟨[0, 1, 0, 0], [[0, 0, 0, 1], [0, 1, 0, 0]]⟩] =
+      [[[0, 1, 0, 0]]] ∧
+    FieldOps.sudanDecodeGF2 tail16 1 2 [([0, 0, 0, 0], [0, 1, 0, 0])] = [[[0, 1, 0, 0]]] ∧
+    FieldOps.gsSoftDecodeGF2 tail16 2 (10 ^ 20) [⟨[0, 0, 0, 0], [1, 0, 0, 0], 2⟩] = [] ∧
+    FieldOps.sudanDecodeGF2 tail256 1 1
+      [([0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 1, 1, 0, 0, 0]),
+       ([1, 0, 0, 0, 0, 0, 0, 0], [2, 0, 0, 3, 5, 0, 0, 0]),
+       ([0, 1, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0])] =
+      [[[0, 0, 0, 1, 1, 0, 0, 0]]] := by
+  decide
+
+-- Non-vacuous theorem-level witnesses over `GF(16)` and `GF(256)`: deterministic `≠ none`
+-- bivariate root finding and list-size bounds instantiate cleanly under `irred_tail16` and
+-- `irred_tail256`.
+example :
+    (FieldOps.gf2Ops tail16).rrRootsOfSamples (2 ^ tail16.length)
+        (FieldOps.gf2BasisSamples tail16.length) [] 2 ≠ none ∧
+    (FieldOps.gf2Ops tail256).rrRootsOfSamples (2 ^ tail256.length)
+        (FieldOps.gf2BasisSamples tail256.length) [] 2 ≠ none ∧
+    (FieldOps.sudanDecodeGF2 tail16 2 1
+      [([0, 0, 0, 0], [1, 0, 1, 0]), ([1, 0, 0, 0], [1, 1, 1, 0]),
+       ([0, 1, 0, 0], [1, 0, 0, 0]), ([0, 0, 1, 0], [1, 0, 1, 1]),
+       ([0, 0, 0, 1], [0, 0, 0, 0])]).length ≤ 3 ∧
+    (FieldOps.sudanDecodeGF2 tail256 2 1
+      [([0, 0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0]),
+       ([1, 0, 0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0, 0]),
+       ([0, 1, 0, 0, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0, 0, 0]),
+       ([0, 0, 0, 0, 0, 0, 0, 1], [0, 1, 0, 1, 1, 0, 0, 0]),
+       ([0, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0])]).length ≤ 3 := by
+  have h16 := FieldOps.length_sudanDecodeGF2_mul_le (tail := tail16) 2 1
+    [([0, 0, 0, 0], [1, 0, 1, 0]), ([1, 0, 0, 0], [1, 1, 1, 0]),
+     ([0, 1, 0, 0], [1, 0, 0, 0]), ([0, 0, 1, 0], [1, 0, 1, 1]),
+     ([0, 0, 0, 1], [0, 0, 0, 0])]
+  have h256 := FieldOps.length_sudanDecodeGF2_mul_le (tail := tail256) 2 1
+    [([0, 0, 0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0]),
+     ([1, 0, 0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0, 0]),
+     ([0, 1, 0, 0, 0, 0, 0, 0], [1, 0, 1, 0, 0, 0, 0, 0]),
+     ([0, 0, 0, 0, 0, 0, 0, 1], [0, 1, 0, 1, 1, 0, 0, 0]),
+     ([0, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0])]
+  simp only [List.length_cons, List.length_nil] at h16 h256
+  exact ⟨FieldOps.gf2Ops_rrRootsOfSamples_ne_none tail16 [] 2,
+    FieldOps.gf2Ops_rrRootsOfSamples_ne_none tail256 [] 2, by omega, by omega⟩
+
+end BinaryExtListDecodingTests
 
 end CslibFrontierTests.Code

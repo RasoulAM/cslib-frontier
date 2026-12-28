@@ -20,7 +20,7 @@ import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Foundations.NumberTheory.Primality.EulerLiars
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -580,24 +580,20 @@ private theorem pSubgroupIdealGame_ouDistinguisher_inner (d : ModulusDesc)
           ProbComp.eval (adversary.guess n choice.state ct)
       else
         PMF.pure false := by
-  have hpk : ∀ x : Subgroup.zpowers g.val,
-      (pSubgroupChallengeOf d g x.val).toPublicKey =
-        publicKeyOf (modulus d.p d.q) (g.val.val : ZMod (modulus d.p d.q)).val
-          ((publicHUnit d.p d.q g.val).val : ZMod (modulus d.p d.q)).val := fun _ => rfl
-  simp_rw [hpk]
-  pmf_swap with choice
+  simp only [pSubgroupChallengeOf, PSubgroupChallenge.toPublicKey]
+  rhl_swap left choice to_front
+  peel_binds choice
   by_cases hvalid : validMessages n
       (publicKeyOf (modulus d.p d.q) (g.val.val : ZMod (modulus d.p d.q)).val
         ((publicHUnit d.p d.q g.val).val : ZMod (modulus d.p d.q)).val)
       choice.msg₀ choice.msg₁ = true
   · let m := if b then choice.msg₁ else choice.msg₀
     let gMem : Subgroup.zpowers g.val := ⟨g.val, Subgroup.mem_zpowers g.val⟩
-    simp only [hvalid, ↓reduceIte, pSubgroupChallengeOf]
-    simp_rw [show (if b = true then choice.msg₁ else choice.msg₀) = m from rfl]
-    simp_rw [mul_powMod_unit_val d g.val _ m]
-    rw [PMF.bind_map]
+    simp only [hvalid, ↓reduceIte, rhl_inline]
+    simp_rw [show (if b = true then choice.msg₁ else choice.msg₀) = m from rfl,
+      mul_powMod_unit_val d g.val _ m]
     relabel_uniform (Equiv.mulLeft (gMem ^ m)) with x
-  · simp only [Bool.eq_false_iff.mpr hvalid, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
+  · simp only [Bool.eq_false_iff.mpr hvalid, Bool.false_eq_true, ↓reduceIte, rhl_inline,
       PMF.bind_const]
 
 private theorem pSubgroupIdealGame_ouDistinguisher_indep (setup : ℕ → PMF ModulusDesc)
@@ -619,20 +615,20 @@ private theorem advantage_publicKeyGameOn_pSubgroupReal_le
       (pSubgroupRealGame (fun k => ProbComp.eval (gen k)) (ouDistinguisher adversary bit) n) ≤
       3 / 2 ^ n := by
   simp only [Encryption.publicKeyGameOn, publicKeyLaw, encrypt, pSubgroupRealGame, ouDistinguisher,
-    pSubgroupChallengeOf, PSubgroupChallenge.toPublicKey, pmf_norm]
+    pSubgroupChallengeOf, PSubgroupChallenge.toPublicKey, rhl_inline]
   peel_binds d g
   simp only [isValidOUPublicKey_of_mem_validBaseUnits d g.property, ↓reduceIte,
     undelimit_publicKeyOf, dropDelimited_publicKeyOf, undelimit_encProd, dropDelimited_encProd,
-    ofBits_encNat, pmf_norm]
+    ofBits_encNat, rhl_inline]
   simp_rw [show powMod (modulus d.p d.q) (g.val.val : ZMod _).val (modulus d.p d.q) =
       ((publicHUnit d.p d.q g.val).val : ZMod _).val from powMod_unit_val d g.val _]
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Subgroup.zpowers (publicHUnit d.p d.q g.val)))]
+  rhl_swap right choice to_front
   peel_binds choice
   by_cases hv : validMessages n (publicKeyOf (modulus d.p d.q) (g.val.val : ZMod _).val
       ((publicHUnit d.p d.q g.val).val : ZMod _).val) choice.msg₀ choice.msg₁ = true
   · simp only [hv, ↓reduceIte]
     exact advantage_encrypt_subgroup_le d g (hsize d d_mem) adversary choice.state _
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const,
+  · simp only [hv, Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.bind_const,
       Game.advantage_self, zero_le]
 
 /-- Concrete IND-CPA advantage bound for Okamoto–Uchiyama encryption in terms of the `p`-subgroup

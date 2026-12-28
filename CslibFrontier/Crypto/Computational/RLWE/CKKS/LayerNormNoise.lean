@@ -30,11 +30,11 @@ CKKS evaluators `ckksRmsNorm` and `ckksLayerNorm` from
    `succProbability_ckksRmsNormDecodeErrorGame_le_of_subgaussian`,
    `succProbability_ckksRmsNormDecodeErrorGame_shift_eq_one`): short-circuits `m = 0` to
    `pure false`; samples the exact `2 * r + 1` active relinearization-key levels via
-   `ckksWindowRelinKeyLaw` and `toOuterMeasure_sparseRelin_bind_le` (only `{ℓ + 1}` at `r = 0`, and
-   `{ℓ + 1, ℓ + 2} ∪ {ℓ + 4, ..., ℓ + 2 * r + 1} ∪ {ℓ + 2 * r + 3}` at `r = s + 1`, filling unread
-   gaps `ℓ + 3` and `ℓ + 2 * r + 2` with `PMF.pure 0`); samples power-of-5 rotation keys at level
-   `ℓ + 2 * r + 2` only when `r ≠ 0`; and proves exact `= 1` failure under a real-embedded input
-   noise shift for all `r : ℕ`.
+   `ckksSparseRelinKeyLaw` and `toOuterMeasure_sparseRelin_bind_le` (only `{ℓ + 1}` at `r = 0`, and
+   `{ℓ + 1, ℓ + 2} ∪ {ℓ + 4, ..., ℓ + 2 * r + 1} ∪ {ℓ + 2 * r + 3}` at `r = s + 1`, filling all
+   inactive and gap levels with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`); samples power-of-5
+   rotation keys at level `ℓ + 2 * r + 2` only when `r ≠ 0`; and proves exact `= 1` failure under a
+   real-embedded input noise shift for all `r : ℕ`.
 2. **CKKS LayerNorm decoding-error game** (`ckksLayerNormDecodeErrorGame`,
    `succProbability_ckksLayerNormDecodeErrorGame_le`,
    `succProbability_ckksLayerNormDecodeErrorGame_le_of_subgaussian`,
@@ -48,7 +48,7 @@ CKKS evaluators `ckksRmsNorm` and `ckksLayerNorm` from
 
 * All bounds feed entrywise `ℓ_∞` tail events into the deterministic canonical-embedding envelopes
   `decrypt_ckksRmsNorm_error_le` and `decrypt_ckksLayerNorm_error_le`, reusing
-  `CKKS.RelinWindowNoise` (`ckksWindowRelinKeyLaw`, `toOuterMeasure_sparseRelin_bind_le`,
+  `CKKS.RelinWindowNoise` (`ckksSparseRelinKeyLaw`, `toOuterMeasure_sparseRelin_bind_le`,
   `toOuterMeasure_powFiveRot_bind_le`, `toOuterMeasure_enc_no_err_le`,
   `toOuterMeasure_enc_shift_zero`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
   `toOuterMeasure_embed_poly_le`) and `ThresholdFHE.Noise` (`toOuterMeasure_bad_le_zero_of_supp`).
@@ -110,111 +110,50 @@ namespace Cslib.Crypto.RLWE.CKKS
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. Shared Sparse Relin-Window and Rotation-Key Helpers -/
+/-! ### 1. Shared Sparse Relin-Schedule Congruence Helper -/
 
-private def rmsRelinToWin (s : ℕ) (k : Fin (2 * (s + 1) + 1)) : Fin (2 * (s + 1) + 2 + 1) :=
-  if k.val = 0 then ⟨0, by omega⟩
-  else if k.val = 1 then ⟨1, by omega⟩
-  else if k.val < 2 * (s + 1) then ⟨k.val + 1, by omega⟩
-  else ⟨2 * (s + 1) + 2, by omega⟩
-
-private theorem toOuterMeasure_rmsRelin_bind_le {m r ℓ : ℕ} (P : LeveledParams m)
-    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (rlkErrLaw : Fin (2 * r + 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (ev : Set Bool)
-    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
-      PMF Bool)
-    (δ_s err : ℝ≥0) (δ_rlk : Fin (2 * r + 1) → ℝ≥0)
-    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
-    (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
-      δ_rlk k)
-    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
-      (cont s_key rlk).toOuterMeasure ev ≤ err) :
-    (secretLaw.bind fun s_key =>
-      (match r, rlkErrLaw with
-      | 0, rlkErrLaw => ckksWindowRelinKeyLaw P ℓ 0 s_key rlkErrLaw
-      | s + 1, rlkErrLaw =>
-          ckksWindowRelinKeyLaw P ℓ (2 * (s + 1) + 2) s_key fun k : Fin (2 * (s + 1) + 2 + 1) =>
-            if h0 : k.val = 0 then rlkErrLaw ⟨0, by omega⟩
-            else if h1 : k.val = 1 then rlkErrLaw ⟨1, by omega⟩
-            else if _h2 : k.val = 2 then PMF.pure 0
-            else if _hl1 : k.val = 2 * (s + 1) + 1 then PMF.pure 0
-            else if _hl2 : k.val = 2 * (s + 1) + 2 then rlkErrLaw ⟨2 * (s + 1), by omega⟩
-            else rlkErrLaw ⟨k.val - 1, by omega⟩).bind fun rlk =>
-      cont s_key rlk).toOuterMeasure ev ≤
-      (δ_s + err + ∑ k : Fin (2 * r + 1),
-        (P.ksLen (if k.val = 0 then ℓ + 1
-          else if k.val = 1 then ℓ + 2
-          else if k.val < 2 * r then ℓ + 2 + k.val
-          else ℓ + 2 * r + 3) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
-  cases r with
-  | zero =>
-    refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw rlkErrLaw id
-      (fun j hj => absurd ⟨j, rfl⟩ hj) (fun _ => rfl) ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq
-      ?_
-    congr 2
-  | succ s =>
-    refine (toOuterMeasure_sparseRelin_bind_le P secretLaw rlkErrLaw _ (rmsRelinToWin s) ?_ ?_
-      ev cont δ_s err δ_rlk hs hrlk hgood).trans_eq ?_
-    · intro j hj
-      by_cases h0 : j.val = 0
-      · refine absurd ⟨⟨0, by omega⟩, Fin.ext ?_⟩ hj
-        rw [rmsRelinToWin, ite_eq_left rfl]
-        exact h0.symm
-      · by_cases h1 : j.val = 1
-        · refine absurd ⟨⟨1, by omega⟩, Fin.ext ?_⟩ hj
-          rw [rmsRelinToWin, ite_eq_right one_ne_zero, ite_eq_left rfl]
-          exact h1.symm
-        · by_cases hl : j.val = 2 * (s + 1) + 2
-          · refine absurd ⟨⟨2 * (s + 1), by omega⟩, Fin.ext ?_⟩ hj
-            simp only [rmsRelinToWin, show 2 * (s + 1) ≠ 0 by omega,
-              show 2 * (s + 1) ≠ 1 by omega, lt_self_iff_false, ↓reduceIte]
-            exact hl.symm
-          · by_cases h2 : j.val = 2
-            · simp only [h2, show (2 : ℕ) ≠ 0 by omega, show (2 : ℕ) ≠ 1 by omega, ↓reduceDIte]
-            · by_cases hl1 : j.val = 2 * (s + 1) + 1
-              · simp only [hl1, show 2 * (s + 1) + 1 ≠ 0 by omega,
-                  show 2 * (s + 1) + 1 ≠ 1 by omega, show 2 * (s + 1) + 1 ≠ 2 by omega, ↓reduceDIte]
-              · refine absurd ⟨⟨j.val - 1, by omega⟩, ?_⟩ hj
-                simp only [rmsRelinToWin, show j.val - 1 ≠ 0 by omega, show j.val - 1 ≠ 1 by omega,
-                  show j.val - 1 < 2 * (s + 1) by omega, ↓reduceIte, Fin.ext_iff]
-                omega
-    · intro k
-      dsimp only [rmsRelinToWin]
-      by_cases h0 : k.val = 0
-      · simp only [h0, ↓reduceIte, ↓reduceDIte]
-        exact congrArg rlkErrLaw (Fin.ext h0.symm)
-      · by_cases h1 : k.val = 1
-        · simp only [h1, one_ne_zero, ↓reduceIte, ↓reduceDIte]
-          exact congrArg rlkErrLaw (Fin.ext h1.symm)
-        · by_cases hlt : k.val < 2 * (s + 1)
-          · simp only [h0, h1, hlt, ↓reduceIte, show k.val + 1 ≠ 0 by omega,
-              show k.val + 1 ≠ 1 by omega, show k.val + 1 ≠ 2 by omega,
-              show k.val + 1 ≠ 2 * (s + 1) + 1 by omega,
-              show k.val + 1 ≠ 2 * (s + 1) + 2 by omega, ↓reduceDIte]
-            exact congrArg rlkErrLaw (Fin.ext (Nat.add_sub_cancel k.val 1))
-          · have hk : k.val = 2 * (s + 1) := by omega
-            rw [ite_eq_right h0, ite_eq_right h1, ite_eq_right hlt]
-            simp only [show 2 * (s + 1) + 2 ≠ 0 by omega, show 2 * (s + 1) + 2 ≠ 1 by omega,
-              show 2 * (s + 1) + 2 ≠ 2 by omega, show 2 * (s + 1) + 2 ≠ 2 * (s + 1) + 1 by omega,
-              ↓reduceDIte]
-            exact congrArg rlkErrLaw (Fin.ext hk.symm)
-    · congr 2
-      refine Finset.sum_congr rfl fun k _ => ?_
-      dsimp only [rmsRelinToWin]
-      split_ifs with h0 h1 hlt <;> simp [*, show ℓ + 1 + (k.val + 1) = ℓ + 2 + k.val by omega,
-        show ℓ + 1 + (2 * (s + 1) + 2) = ℓ + 2 * (s + 1) + 3 by omega]
+private theorem rmsRelin_level_eq {m : ℕ} (P : LeveledParams m) (r ℓ : ℕ)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (h : ∀ k : Fin (2 * r + 1),
+      rlk₁ (if k.val = 0 then ℓ + 1
+        else if k.val = 1 then ℓ + 2
+        else if k.val < 2 * r then ℓ + 2 + k.val
+        else ℓ + 2 * r + 3) =
+      rlk₂ (if k.val = 0 then ℓ + 1
+        else if k.val = 1 then ℓ + 2
+        else if k.val < 2 * r then ℓ + 2 + k.val
+        else ℓ + 2 * r + 3))
+    (k : ℕ)
+    (hk : k = ℓ + 1 ∨
+      (r ≠ 0 ∧ (k = ℓ + 2 ∨ (ℓ + 4 ≤ k ∧ k ≤ ℓ + 2 * r + 1) ∨ k = ℓ + 2 * r + 3))) :
+    rlk₁ k = rlk₂ k := by
+  have hcast : ∀ {a b : ℕ}, a = b → rlk₁ a = rlk₂ a → rlk₁ b = rlk₂ b := by
+    rintro _ _ rfl hab
+    exact hab
+  rcases hk with rfl | ⟨hr, rfl | ⟨hlo, hhi⟩ | rfl⟩
+  · exact hcast (by simp) (h ⟨0, by omega⟩)
+  · exact hcast (by simp) (h ⟨1, by omega⟩)
+  · exact hcast (by
+      have h0 : k - (ℓ + 2) ≠ 0 := by omega
+      have h1 : k - (ℓ + 2) ≠ 1 := by omega
+      have hlt : k - (ℓ + 2) < 2 * r := by omega
+      simp only [h0, h1, hlt, ↓reduceIte]
+      omega) (h ⟨k - (ℓ + 2), by omega⟩)
+  · exact hcast (by
+      have h0 : 2 * r ≠ 0 := by omega
+      have h1 : 2 * r ≠ 1 := by omega
+      simp only [h0, h1, lt_self_iff_false, ↓reduceIte]) (h ⟨2 * r, by omega⟩)
 
 /-! ### 2. CKKS RMSNorm Decoding-Error Game -/
 
 open Classical in
 /-- Probabilistic approximate decoding-error game for `ckksRmsNorm`: returns `pure false` at
-`m = 0`; samples `s_key`, the `2 * r + 1` active relinearization keys via `ckksWindowRelinKeyLaw`
+`m = 0`; samples `s_key`, the `2 * r + 1` active relinearization keys via `ckksSparseRelinKeyLaw`
 (`{ℓ + 1}` at `r = 0`, and `{ℓ + 1, ℓ + 2} ∪ {ℓ + 4, ..., ℓ + 2 * r + 1} ∪ {ℓ + 2 * r + 3}` at
-`r = s + 1`, with unread gaps `ℓ + 3` and `ℓ + 2 * r + 2` carrying deterministic `PMF.pure 0`),
-conditional rotation keys on `Fin (m - 1)` at level `ℓ + 2 * r + 2` when `r ≠ 0`, a uniform fresh
-mask, and an input error at level `ℓ + 2 * r + 3`; evaluates `ckksRmsNorm` and returns `true` iff
-some slot decrypts further than `ε_out` from `rmsNorm ε x j`. -/
+`r = s + 1`, filling all inactive and gap levels with the zero-secret dummy key
+`⟨fun _ => ⟨0, 0⟩⟩`), conditional rotation keys on `Fin (m - 1)` at level `ℓ + 2 * r + 2` when
+`r ≠ 0`, a uniform fresh mask, and an input error at level `ℓ + 2 * r + 3`; evaluates `ckksRmsNorm`
+and returns `true` iff some slot decrypts further than `ε_out` from `rmsNorm ε x j`. -/
 @[expose] noncomputable def ckksRmsNormDecodeErrorGame {m : ℕ} (P : LeveledParams m) (r ℓ : ℕ)
     (secretLaw inErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rlkErrLaw : Fin (2 * r + 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -230,18 +169,13 @@ some slot decrypts further than `ε_out` from `rmsNorm ε x j`. -/
     let _ : NeZero (P.q ℓ_top) := ⟨(P.q_pos ℓ_top).ne'⟩
     do
       let s_key ← secretLaw
-      let rlkLaw : PMF ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :=
-        match r, rlkErrLaw with
-        | 0, rlkErrLaw => ckksWindowRelinKeyLaw P ℓ 0 s_key rlkErrLaw
-        | t + 1, rlkErrLaw =>
-            ckksWindowRelinKeyLaw P ℓ (2 * (t + 1) + 2) s_key fun k : Fin (2 * (t + 1) + 2 + 1) =>
-              if h0 : k.val = 0 then rlkErrLaw ⟨0, by omega⟩
-              else if h1 : k.val = 1 then rlkErrLaw ⟨1, by omega⟩
-              else if _h2 : k.val = 2 then PMF.pure 0
-              else if _hl1 : k.val = 2 * (t + 1) + 1 then PMF.pure 0
-              else if _hl2 : k.val = 2 * (t + 1) + 2 then rlkErrLaw ⟨2 * (t + 1), by omega⟩
-              else rlkErrLaw ⟨k.val - 1, by omega⟩
-      let rlk ← rlkLaw
+      let rlk ← ckksSparseRelinKeyLaw P
+        (fun k : Fin (2 * r + 1) =>
+          if k.val = 0 then ℓ + 1
+          else if k.val = 1 then ℓ + 2
+          else if k.val < 2 * r then ℓ + 2 + k.val
+          else ℓ + 2 * r + 3)
+        s_key rlkErrLaw
       let rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q ℓ_rot) (P.ksLen ℓ_rot) ←
         if decide (r ≠ 0) then
           Probability.PMF.pi fun i : Fin (m - 1) =>
@@ -314,9 +248,13 @@ theorem succProbability_ckksRmsNormDecodeErrorGame_le {m r ℓ : ℕ} (P : Level
     unfold ckksRmsNormDecodeErrorGame
     rw [dite_eq_right hm0, ite_eq_right hm0]
     simp only [Bind.bind, Pure.pure]
-    refine (toOuterMeasure_rmsRelin_bind_le (ℓ := ℓ) P secretLaw rlkErrLaw {true} _ δ_s
+    refine (toOuterMeasure_sparseRelin_bind_le P _ secretLaw rlkErrLaw {true} _ δ_s
       ((if decide (r ≠ 0) then ((m - 1 : ℕ) : ℝ≥0) * (P.ksLen (ℓ + 2 * r + 2) : ℝ≥0) * δ_rot
-        else 0) + δ_in) δ_rlk (hsec hm0) (hrlk hm0) ?_).trans_eq ?_
+        else 0) + δ_in) δ_rlk (hsec hm0) (hrlk hm0)
+      (fun _ _ _ h => by
+        simp only [fun rotKeys ct_x =>
+          ckksRmsNorm_congr_rlk P r ℓ rotKeys s ε ct_x (rmsRelin_level_eq P r ℓ h)]) ?_).trans_eq
+      ?_
     · intro s_key rlk hkeys
       refine toOuterMeasure_powFiveRot_bind_le (lvl := ℓ + 2 * r + 2) P (decide (r ≠ 0)) s_key
         rotErrLaw {true} δ_rot δ_in (fun hm1 hr => hrot hm1 (of_decide_eq_true hr)) _
@@ -458,9 +396,12 @@ theorem succProbability_ckksRmsNormDecodeErrorGame_shift_eq_one {m r ℓ : ℕ} 
   unfold ckksRmsNormDecodeErrorGame
   rw [dite_eq_right hm0]
   simp only [Bind.bind, Pure.pure]
-  refine (toOuterMeasure_rmsRelin_bind_le (ℓ := ℓ) P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
+  refine (toOuterMeasure_sparseRelin_bind_le P _ secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsec)
-    (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k)) ?_).trans_eq ?_
+    (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
+    (fun _ _ _ h => by
+      simp only [fun rotKeys ct_x =>
+        ckksRmsNorm_congr_rlk P r ℓ rotKeys s ε ct_x (rmsRelin_level_eq P r ℓ h)]) ?_).trans_eq ?_
   · intro s_key rlk hkeys
     refine (toOuterMeasure_powFiveRot_bind_le (lvl := ℓ + 2 * r + 2) P (decide (r ≠ 0)) s_key
       rotErrLaw {false} 0 0
@@ -482,7 +423,8 @@ theorem succProbability_ckksRmsNormDecodeErrorGame_shift_eq_one {m r ℓ : ℕ} 
 open Classical in
 /-- Probabilistic approximate decoding-error game for `ckksLayerNorm`: returns `pure false` at
 `m = 0`; samples `s_key`, the same `2 * r + 1` active relinearization keys via
-`ckksWindowRelinKeyLaw`, mean-centering rotation keys on `Fin (m - 1)` at level `ℓ + 2 * r + 4`,
+`ckksSparseRelinKeyLaw` (filling all inactive and gap levels with the zero-secret dummy key
+`⟨fun _ => ⟨0, 0⟩⟩`), mean-centering rotation keys on `Fin (m - 1)` at level `ℓ + 2 * r + 4`,
 conditional RMSNorm rotation keys on `Fin (m - 1)` at level `ℓ + 2 * r + 2` when `r ≠ 0`, a
 uniform fresh mask, and an input error at level `ℓ + 2 * r + 4`; evaluates `ckksLayerNorm` and
 returns `true` iff some slot decrypts further than `ε_out` from `layerNorm ε x j`. -/
@@ -501,18 +443,13 @@ returns `true` iff some slot decrypts further than `ε_out` from `layerNorm ε x
     let _ : NeZero (P.q ℓ_top) := ⟨(P.q_pos ℓ_top).ne'⟩
     do
       let s_key ← secretLaw
-      let rlkLaw : PMF ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :=
-        match r, rlkErrLaw with
-        | 0, rlkErrLaw => ckksWindowRelinKeyLaw P ℓ 0 s_key rlkErrLaw
-        | t + 1, rlkErrLaw =>
-            ckksWindowRelinKeyLaw P ℓ (2 * (t + 1) + 2) s_key fun k : Fin (2 * (t + 1) + 2 + 1) =>
-              if h0 : k.val = 0 then rlkErrLaw ⟨0, by omega⟩
-              else if h1 : k.val = 1 then rlkErrLaw ⟨1, by omega⟩
-              else if _h2 : k.val = 2 then PMF.pure 0
-              else if _hl1 : k.val = 2 * (t + 1) + 1 then PMF.pure 0
-              else if _hl2 : k.val = 2 * (t + 1) + 2 then rlkErrLaw ⟨2 * (t + 1), by omega⟩
-              else rlkErrLaw ⟨k.val - 1, by omega⟩
-      let rlk ← rlkLaw
+      let rlk ← ckksSparseRelinKeyLaw P
+        (fun k : Fin (2 * r + 1) =>
+          if k.val = 0 then ℓ + 1
+          else if k.val = 1 then ℓ + 2
+          else if k.val < 2 * r then ℓ + 2 + k.val
+          else ℓ + 2 * r + 3)
+        s_key rlkErrLaw
       let rotKeysMean : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q ℓ_top) (P.ksLen ℓ_top) ←
         Probability.PMF.pi fun i : Fin (m - 1) =>
           let sk : Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m) := castPoly s_key
@@ -598,10 +535,14 @@ theorem succProbability_ckksLayerNormDecodeErrorGame_le {m r ℓ : ℕ} (P : Lev
     unfold ckksLayerNormDecodeErrorGame
     rw [dite_eq_right hm0, ite_eq_right hm0]
     simp only [Bind.bind, Pure.pure]
-    refine (toOuterMeasure_rmsRelin_bind_le (ℓ := ℓ) P secretLaw rlkErrLaw {true} _ δ_s
+    refine (toOuterMeasure_sparseRelin_bind_le P _ secretLaw rlkErrLaw {true} _ δ_s
       (((m - 1 : ℕ) : ℝ≥0) * (P.ksLen (ℓ + 2 * r + 4) : ℝ≥0) * δ_rotM +
         ((if decide (r ≠ 0) then ((m - 1 : ℕ) : ℝ≥0) * (P.ksLen (ℓ + 2 * r + 2) : ℝ≥0) * δ_rotR
-          else 0) + δ_in)) δ_rlk (hsec hm0) (hrlk hm0) ?_).trans_eq ?_
+          else 0) + δ_in)) δ_rlk (hsec hm0) (hrlk hm0)
+      (fun _ _ _ h => by
+        simp only [fun rotM rotR ct_x =>
+          ckksLayerNorm_congr_rlk P r ℓ rotM rotR s ε ct_x (rmsRelin_level_eq P r ℓ h)])
+      ?_).trans_eq ?_
     · intro s_key rlk hkeys
       refine (toOuterMeasure_powFiveRot_bind_le (lvl := ℓ + 2 * r + 4) P true s_key rotMeanErrLaw
         {true} δ_rotM ((if decide (r ≠ 0) then ((m - 1 : ℕ) : ℝ≥0) * (P.ksLen (ℓ + 2 * r + 2) : ℝ≥0)
@@ -770,9 +711,13 @@ theorem succProbability_ckksLayerNormDecodeErrorGame_shift_eq_one {m r ℓ : ℕ
   unfold ckksLayerNormDecodeErrorGame
   rw [dite_eq_right hm0]
   simp only [Bind.bind, Pure.pure]
-  refine (toOuterMeasure_rmsRelin_bind_le (ℓ := ℓ) P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
+  refine (toOuterMeasure_sparseRelin_bind_le P _ secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsec)
-    (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k)) ?_).trans_eq ?_
+    (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
+    (fun _ _ _ h => by
+      simp only [fun rotM rotR ct_x =>
+        ckksLayerNorm_congr_rlk P r ℓ rotM rotR s ε ct_x (rmsRelin_level_eq P r ℓ h)]) ?_).trans_eq
+    ?_
   · intro s_key rlk hkeys
     refine (toOuterMeasure_powFiveRot_bind_le (lvl := ℓ + 2 * r + 4) P true s_key rotMeanErrLaw
       {false} 0 0 (fun hm1 _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrotM hm1)) _
@@ -818,5 +763,120 @@ private example (P₀ : LeveledParams 0) (r ℓ : ℕ)
       (fun h _ => hm0 h) (fun h _ => hm0 h) hm0 (fun j => j.elim0) 0 0 0 0 (fun _ => 0)
       hm0 hm0 (fun h _ => hm0 h) (fun h => absurd h (by decide))
       (fun h _ => absurd h (by decide))) zero_le⟩
+
+-- Relinearization-key isolation witness (`r = 2` exercises all four schedule branches and both
+-- separated internal gap levels `3` and `6`, plus `r = 0`), active `IsKSK` support at `1` and `4`,
+-- and direct definitional coupling to `ckksRmsNormDecodeErrorGame` and
+-- `ckksLayerNormDecodeErrorGame`.
+open Classical in
+private example {m : ℕ} (hm0 : m ≠ 0) (P : LeveledParams m) (r ℓ : ℕ)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (secretLaw inErrLaw rotMeanErrLaw rotRmsErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : Fin (2 * r + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErr2 : Fin (2 * 2 + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErr0 : Fin (2 * 0 + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (s ε : ℝ) (x : Fin (2 ^ m / 2) → ℝ) (ε_out : ℝ) :
+    let rlkLaw (r' ℓ' : ℕ) (sk : Negacyclic ℤ (2 ^ m))
+        (err : Fin (2 * r' + 1) → PMF (Negacyclic ℤ (2 ^ m))) :=
+      ckksSparseRelinKeyLaw P
+        (fun k : Fin (2 * r' + 1) =>
+          if k.val = 0 then ℓ' + 1
+          else if k.val = 1 then ℓ' + 2
+          else if k.val < 2 * r' then ℓ' + 2 + k.val
+          else ℓ' + 2 * r' + 3)
+        sk err
+    (∀ k ∈ ({0, 3, 6, 8} : Set ℕ),
+      (rlkLaw 2 0 s_key rlkErr2).map (fun rlk => rlk k) = PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ k ∈ ({0, 2, 3} : Set ℕ),
+      (rlkLaw 0 0 s_key rlkErr0).map (fun rlk => rlk k) = PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ rlk ∈ (rlkLaw 2 0 s_key rlkErr2).support,
+      let _ : NeZero (P.q 1) := ⟨(P.q_pos 1).ne'⟩
+      let _ : NeZero (P.q 4) := ⟨(P.q_pos 4).ne'⟩
+      (∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (rlk 1) e ∧
+        ∀ j, e j ∈ (rlkErr2 ⟨0, by decide⟩).support) ∧
+      (∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (rlk 4) e ∧
+        ∀ j, e j ∈ (rlkErr2 ⟨2, by decide⟩).support)) ∧
+    (let hm : 1 ≤ m := Nat.pos_of_ne_zero hm0
+     let ℓ_rot := ℓ + 2 * r + 2
+     let ℓ_top := ℓ + 2 * r + 3
+     let _ : NeZero (P.q ℓ_rot) := ⟨(P.q_pos ℓ_rot).ne'⟩
+     let _ : NeZero (P.q ℓ_top) := ⟨(P.q_pos ℓ_top).ne'⟩
+     ckksRmsNormDecodeErrorGame P r ℓ secretLaw inErrLaw rlkErrLaw rotRmsErrLaw s ε x ε_out =
+       do
+         let s_key ← secretLaw
+         let rlk ← rlkLaw r ℓ s_key rlkErrLaw
+         let rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q ℓ_rot) (P.ksLen ℓ_rot) ←
+           if decide (r ≠ 0) then
+             Probability.PMF.pi fun i : Fin (m - 1) =>
+               let sk : Negacyclic (ZMod (P.q ℓ_rot)) (2 ^ m) := castPoly s_key
+               kskLaw (P.ksLen ℓ_rot) P.b (rotRmsErrLaw.map (castPoly (q := P.q ℓ_rot))) sk
+                 (galoisAutomorph (Nat.powMod 5 (2 ^ i.val) (2 * 2 ^ m))
+                   (odd_powMod_five m (2 ^ i.val)) sk)
+           else
+             PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
+         let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m))
+         let e_in ← inErrLaw
+         let ct_x := encrypt (castPoly (q := P.q ℓ_top) s_key) a
+           (encode hm (P.Δ ℓ_top) (fun j => (x j : ℂ))) e_in
+         let ct_out := ckksRmsNorm P rlk r ℓ rotKeys s ε ct_x
+         pure (decide (∃ j : Fin (2 ^ m / 2),
+           ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+             (castPoly (q := P.q ℓ) s_key) ct_out j - (rmsNorm ε x j : ℂ)‖))) ∧
+    (let hm : 1 ≤ m := Nat.pos_of_ne_zero hm0
+     let ℓ_rms := ℓ + 2 * r + 2
+     let ℓ_top := ℓ + 2 * r + 4
+     let _ : NeZero (P.q ℓ_rms) := ⟨(P.q_pos ℓ_rms).ne'⟩
+     let _ : NeZero (P.q ℓ_top) := ⟨(P.q_pos ℓ_top).ne'⟩
+     ckksLayerNormDecodeErrorGame P r ℓ secretLaw inErrLaw rlkErrLaw rotMeanErrLaw rotRmsErrLaw
+         s ε x ε_out =
+       do
+         let s_key ← secretLaw
+         let rlk ← rlkLaw r ℓ s_key rlkErrLaw
+         let rotKeysMean : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q ℓ_top) (P.ksLen ℓ_top) ←
+           Probability.PMF.pi fun i : Fin (m - 1) =>
+             let sk : Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m) := castPoly s_key
+             kskLaw (P.ksLen ℓ_top) P.b (rotMeanErrLaw.map (castPoly (q := P.q ℓ_top))) sk
+               (galoisAutomorph (Nat.powMod 5 (2 ^ i.val) (2 * 2 ^ m))
+                 (odd_powMod_five m (2 ^ i.val)) sk)
+         let rotKeysRms : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q ℓ_rms) (P.ksLen ℓ_rms) ←
+           if decide (r ≠ 0) then
+             Probability.PMF.pi fun i : Fin (m - 1) =>
+               let sk : Negacyclic (ZMod (P.q ℓ_rms)) (2 ^ m) := castPoly s_key
+               kskLaw (P.ksLen ℓ_rms) P.b (rotRmsErrLaw.map (castPoly (q := P.q ℓ_rms))) sk
+                 (galoisAutomorph (Nat.powMod 5 (2 ^ i.val) (2 * 2 ^ m))
+                   (odd_powMod_five m (2 ^ i.val)) sk)
+           else
+             PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
+         let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m))
+         let e_in ← inErrLaw
+         let ct_x := encrypt (castPoly (q := P.q ℓ_top) s_key) a
+           (encode hm (P.Δ ℓ_top) (fun j => (x j : ℂ))) e_in
+         let ct_out := ckksLayerNorm P rlk r ℓ rotKeysMean rotKeysRms s ε ct_x
+         pure (decide (∃ j : Fin (2 ^ m / 2),
+           ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+             (castPoly (q := P.q ℓ) s_key) ct_out j - (layerNorm ε x j : ℂ)‖))) := by
+  intro rlkLaw
+  have hinj : Function.Injective (fun k : Fin (2 * 2 + 1) =>
+      if k.val = 0 then 0 + 1 else if k.val = 1 then 0 + 2
+      else if k.val < 2 * 2 then 0 + 2 + k.val else 0 + 2 * 2 + 3) := by
+    intro a b h
+    dsimp only at h
+    apply Fin.ext
+    split_ifs at h <;> omega
+  refine ⟨?_, ?_, fun rlk hmem => ⟨?_, ?_⟩, ?_, ?_⟩
+  · rintro k (rfl | rfl | rfl | rfl) <;>
+      exact ckksSparseRelinKeyLaw_map_off_schedule P _ s_key rlkErr2 _ fun ⟨v, hv⟩ => by
+        dsimp only
+        split_ifs <;> omega
+  · rintro k (rfl | rfl | rfl) <;>
+      exact ckksSparseRelinKeyLaw_map_off_schedule P _ s_key rlkErr0 _ fun ⟨v, hv⟩ => by
+        dsimp only
+        split_ifs <;> omega
+  · exact exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw P hinj s_key rlkErr2 hmem
+      ⟨0, by decide⟩
+  · exact exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw P hinj s_key rlkErr2 hmem
+      ⟨2, by decide⟩
+  · simp only [ckksRmsNormDecodeErrorGame, hm0, ↓reduceDIte, rlkLaw]
+  · simp only [ckksLayerNormDecodeErrorGame, hm0, ↓reduceDIte, rlkLaw]
 
 end Cslib.Crypto.RLWE.CKKS

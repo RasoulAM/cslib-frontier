@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Quantum.QROM.GamePlaying
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Ring
 
 /-!
@@ -386,24 +386,15 @@ theorem foQrom_resample_coinTable {V W : Type} [Fintype M] [Fintype CT] [Fintype
             let ch : KEM.Challenge PK CT K := ⟨pk, cStar, if b then kRand else H (mStar, cStar)⟩
             fixedOracleGame step (A.alg ch) (A.norm_init ch).le
               (mk cStar (Function.update G mStar rStar) H Hq) (A.acc ch) := by
-  calc _ = (ProbComp.eval S.sampleMsg).bind fun mStar => S.coinTable.bind fun G =>
-            (S.keyTable (M × CT)).bind fun H => (S.keyTable CT).bind fun Hq =>
-              (ProbComp.eval S.sampleKey).bind fun kRand =>
-                let cStar := S.pke.encDet pk mStar (G mStar)
-                let ch : KEM.Challenge PK CT K :=
-                  ⟨pk, cStar, if b then kRand else H (mStar, cStar)⟩
-                fixedOracleGame step (A.alg ch) (A.norm_init ch).le
-                  (mk cStar G H Hq) (A.acc ch) := by
-        simp only [encT]
-        pmf_swap
-    _ = _ := by
-        peel_binds mStar
-        exact bind_coinTable_update S mStar (fun G rStar =>
-          (S.keyTable (M × CT)).bind fun H => (S.keyTable CT).bind fun Hq =>
-            (ProbComp.eval S.sampleKey).bind fun kRand =>
-              let cStar := S.pke.encDet pk mStar rStar
-              let ch : KEM.Challenge PK CT K := ⟨pk, cStar, if b then kRand else H (mStar, cStar)⟩
-              fixedOracleGame step (A.alg ch) (A.norm_init ch).le (mk cStar G H Hq) (A.acc ch))
+  simp only [encT]
+  rhl_swap left mStar to_front
+  peel_binds mStar
+  exact bind_coinTable_update S mStar (fun G rStar =>
+    (S.keyTable (M × CT)).bind fun H => (S.keyTable CT).bind fun Hq =>
+      (ProbComp.eval S.sampleKey).bind fun kRand =>
+        let cStar := S.pke.encDet pk mStar rStar
+        let ch : KEM.Challenge PK CT K := ⟨pk, cStar, if b then kRand else H (mStar, cStar)⟩
+        fixedOracleGame step (A.alg ch) (A.norm_init ch).le (mk cStar G H Hq) (A.acc ch))
 
 end TableSwaps
 

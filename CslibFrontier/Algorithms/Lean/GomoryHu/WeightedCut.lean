@@ -40,7 +40,6 @@ tree with `|V| - 1` maximum flow computations, without the contractions of Gomor
 
 ## Main results
 
-* `Cslib.WeightedCut.isSubmodular_cutWeight`: the cut function is submodular.
 * `Cslib.WeightedCut.isMinCutBetween_cutWeight_iff`: minimum `s`–`t` cuts of the cut function are
   the sets containing `s`, missing `t`, of weight `λ(s, t)`.
 * `Cslib.Algorithms.Lean.GomoryHu.exists_isGomoryHuTree_cutWeight`: the **Gomory–Hu theorem**: every
@@ -66,16 +65,6 @@ namespace Cslib.WeightedCut
 open Cslib.Algorithms.Lean.Submodular Cslib.Algorithms.Lean.GomoryHu
 
 variable {V : Type*} [Fintype V] [DecidableEq V]
-
-/-- The cut function of a non-negative weight matrix over an ordered additive monoid is
-submodular. -/
-theorem isSubmodular_cutWeight_of_nonneg {M : Type*} [AddCommMonoid M] [PartialOrder M]
-    [IsOrderedAddMonoid M] (W : V → V → M) (hW : ∀ u v, 0 ≤ W u v) : IsSubmodular (cutWeight W) :=
-  cutWeight_union_add_cutWeight_inter_le_of_nonneg W hW
-
-/-- The cut function of a weight matrix is submodular. -/
-theorem isSubmodular_cutWeight (W : V → V → ℕ) : IsSubmodular (cutWeight W) :=
-  isSubmodular_cutWeight_of_nonneg W fun _ _ => Nat.zero_le _
 
 /-- The minimum `s`–`t` cuts of the cut function are the sets containing `s` and missing `t`
 whose weight is `λ(s, t)`. -/
@@ -103,7 +92,7 @@ the vertices in which for every edge `uv`, the side of `T - uv` containing `u` i
 cut of `W`. The edges of `T` need not be edges of `W`. -/
 theorem exists_isGomoryHuTree_cutWeight [Nonempty V] {W : V → V → ℕ} (hW : IsMultigraph W) :
     ∃ T : SimpleGraph V, IsGomoryHuTree (cutWeight W) T :=
-  exists_isGomoryHuTree (cutWeight_compl' hW) (isSubmodular_cutWeight W)
+  exists_isGomoryHuTree (cutWeight_compl' hW) (cutWeight_union_add_cutWeight_inter_le W)
 
 /-- **Flow-equivalence of a Gomory–Hu tree** ([GomoryHu1961]): with each tree edge `uv` weighted
 by `λ(u, v)`, the minimum `s`–`t` cut weight `λ(s, t)` is the least weight of an edge on the

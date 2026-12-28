@@ -25,7 +25,7 @@ import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -380,9 +380,8 @@ theorem run_twinDHKEMEncapsWordProb (keyLen : ℕ → ℕ) (n : ℕ) (d : F.Desc
       (fun y : ℕ =>
         F.twinDHKEMEncapsWord d H X₁ X₂ (y : ZMod (F.order d))) <$>
         F.toPrimeOrderGroupFamily.sampleExp n d := by
-  simp only [twinDHKEMEncapsWordProb, twinDHKEMEncapsWord, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure,
-    bind_pure_comp, F.smul_encode, twinDHKEMROAnswer_encTwinOracleQuery,
+  simp only [twinDHKEMEncapsWordProb, twinDHKEMEncapsWord, bind_pure_comp, F.smul_encode,
+    twinDHKEMROAnswer_encTwinOracleQuery, rhl_inline,
     List.take_of_length_le (by simp only [List.length_ofFn, le_refl] :
       (List.ofFn (H _)).length ≤ keyLen n)]
 
@@ -400,10 +399,9 @@ theorem run_twinDHKEMEncapsWordProb (keyLen : ℕ → ℕ) (n : ℕ) (d : F.Desc
       ↓reduceIte, ProbOracleComp.run_pure, twinDHKEMDecapsWord, Option.map_none]
   | some Y =>
     obtain rfl := F.encode_eq_of_decode_eq_some hdec
-    simp only [twinDHKEMDecapsFunctionOracle, F.isElem_encode, ↓reduceIte,
-      ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure,
-      F.smul_encode, twinDHKEMROAnswer_encTwinOracleQuery, ProbOracleComp.run_pure, pure_bind,
-      twinDHKEMDecapsWord, F.decode_encode, Option.map_some,
+    simp only [twinDHKEMDecapsFunctionOracle, F.isElem_encode, ↓reduceIte, F.smul_encode,
+      twinDHKEMROAnswer_encTwinOracleQuery, twinDHKEMDecapsWord, F.decode_encode, Option.map_some,
+      rhl_inline,
       List.take_of_length_le (by simp only [List.length_ofFn, le_refl] :
         (List.ofFn (H _)).length ≤ keyLen n)]
 
@@ -824,8 +822,7 @@ private theorem run_routeToTwinRO (d : F.Desc) {m : ℕ}
     · cases F.decode d (twinOracleQueryDecoder.decode w).base <;>
         cases F.decode d (twinOracleQueryDecoder.decode w).first <;>
         cases F.decode d (twinOracleQueryDecoder.decode w).second <;>
-        simp only [ProbOracleComp.run_map, ProbOracleComp.run_query, ProbOracleComp.run_pure,
-          map_pure]
+        simp only [rhl_inline]
     · simp only [ProbOracleComp.run_pure]
   · dsimp only [routeToTwinRO, twinDHKEMCCAWordAnswer, twinDHKEMDecapsWord]
     cases hdec : F.decode d w with
@@ -970,9 +967,8 @@ private theorem simWordHandler_invariant (keyLen : ℕ → ℕ) (n : ℕ) (d : F
       exact (by simpa [hq] using hmem : a = [] ∧ table' = table).2 ▸ hinv
     | some q =>
       obtain ⟨-, hb, hf, hs⟩ := F.decodeTwinQuery_eq_some hq
-      simp only [hq, Option.isSome_some, ↓reduceIte, hb, hf, hs, ProbOracleComp.run_bind,
-        run_queryTwinDHWord_real, twinDHOraclePred_encode, ProbOracleComp.run_sample,
-        ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind] at hmem
+      simp only [hq, Option.isSome_some, ↓reduceIte, hb, hf, hs, run_queryTwinDHWord_real,
+        twinDHOraclePred_encode, rhl_inline] at hmem
       rcases mem_support_simLookup hmem with rfl | ⟨k, hk, rfl⟩
       · exact hinv
       · refine List.forall_mem_cons.mpr ⟨⟨hk, ?_⟩, hinv⟩
@@ -1042,10 +1038,9 @@ private theorem simWordHandler_step (keyLen : ℕ → ℕ) (n : ℕ) (d : F.Desc
     | none => simp [ProbOracleComp.runWith_pure]
     | some q =>
       obtain ⟨-, hb, hf, hs⟩ := F.decodeTwinQuery_eq_some hq
-      simp only [Option.isSome_some, ↓reduceIte, hb, hf, hs, ProbOracleComp.run_bind,
-        run_queryTwinDHWord_real, twinDHOraclePred_encode, ProbOracleComp.run_sample,
-        ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, ProbOracleComp.runWith_map,
-        ProbOracleComp.runWith_query]
+      simp only [Option.isSome_some, ↓reduceIte, hb, hf, hs, run_queryTwinDHWord_real,
+        twinDHOraclePred_encode, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+        rhl_inline]
       refine hlookup rfl (fun _ => ⟨rfl, rfl⟩) fun _ => ?_
       cases hro : TwinDH.realTwinDHOracle (F.order d) (F.generator d)
           (x₁ • F.generator d) (x₂ • F.generator d) q with
@@ -1155,9 +1150,8 @@ private theorem advantage_twinDHKEMCCAWordIdealGame_le (setup : ℕ → PMF F.De
       Game.succProbability
         (F.strongTwinDHWordGame setup (F.twinDHKEMToStrongTwinDHWord keyLen adversary) n) := by
   simp only [twinDHKEMCCAWordIdealGame, strongTwinDHWordGame, strongTwinDHWordExperiment,
-    twinDHKEMToStrongTwinDHWord, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_pure, BitString.eval_sampleList, ProbComp.eval_uniform,
-    BitString.uniformList, pmf_norm]
+    twinDHKEMToStrongTwinDHWord, BitString.eval_sampleList, ProbComp.eval_uniform,
+    BitString.uniformList, rhl_inline]
   refine Game.advantage_bind_le_succProbability_bind (setup n) _ _ _ fun d =>
     Game.bind_apply_le_add_bind_apply _ _ _ _ true fun x₁ =>
       Game.bind_apply_le_add_bind_apply _ _ _ _ true fun x₂ =>
@@ -1186,7 +1180,7 @@ private theorem advantage_twinDHKEMCCAWordIdealGame_le (setup : ℕ → PMF F.De
     | false =>
       simp only [twinDHKEMCCAWordGameGivenExps, twinDHKEMEncapsWord, Bool.false_eq_true,
         ↓reduceIte, g, hrun, ProbComp.eval_uniform]
-      rw [PMF.bind_comm]
+      rhl_swap left random to_front
       exact congrArg law.bind (funext fun key => by
         simpa only [Probability.PMF.monad_bind_eq_bind, law] using
           RandomOracle.interpret_prob_eq_lazy (fun _ => law)
@@ -1199,10 +1193,9 @@ private theorem advantage_twinDHKEMCCAWordIdealGame_le (setup : ℕ → PMF F.De
         by simp only [point, smul_smul, mul_comm y x₁, mul_comm y x₂]
       simp only [twinDHKEMCCAWordGameGivenExps, twinDHKEMEncapsWord, ↓reduceIte, PMF.bind_const, g,
         hpt, hrun, ProbComp.eval_uniform]
-      simpa only [Probability.PMF.monad_bind_eq_bind, law, prog, OracleComp.interpret_bind,
-        ProbOracleComp.interpret_query, PMF.pure_bind, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_query, RandomOracle.answer_of_none _ (fun _ => none) point rfl,
-        PMF.map_bind, PMF.bind_map, Function.comp_def] using
+      simpa only [law, prog, OracleComp.interpret_bind, ProbOracleComp.interpret_query,
+        ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+        RandomOracle.answer_of_none _ (fun _ => none) point rfl, rhl_inline] using
         RandomOracle.interpret_prob_eq_lazy (fun _ => law) prog
   rw [hgame true, hgame false]
   simp only [↓reduceIte, Bool.false_eq_true]
@@ -1234,11 +1227,11 @@ theorem twinDHKEMCCAWordGameAt_eq (keyLen : ℕ → ℕ)
                   ProbComp.eval ((adversary n challenge).run fun req =>
                     pure (F.twinDHKEMCCAWordAnswer d H
                       (x₁ : ZMod (F.order d)) (x₂ : ZMod (F.order d)) out.ciphertext req)) := by
-  have hsub : instQ = F.fintypeTwinQuery d := Subsingleton.elim _ _
-  subst hsub
+  obtain rfl : instQ = F.fintypeTwinQuery d := Subsingleton.elim _ _
   simp only [twinDHKEMCCAWordGameAt, twinDHKEMKeyGenWordProb, F.smul_encode,
-    F.run_twinDHKEMEncapsWordProb, twinDHKEMEncapsWord, pmf_norm]
-  pmf_swap
+    F.run_twinDHKEMEncapsWordProb, twinDHKEMEncapsWord, rhl_inline]
+  rhl_swap right H to_front
+  peel_binds H x₁ x₂ y random
   congr 2
   funext ⟨op, w⟩
   cases op with

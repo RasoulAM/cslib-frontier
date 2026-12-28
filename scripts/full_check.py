@@ -68,6 +68,10 @@ STEPS = (
          ('python3 -B scripts/check_reduction_witnesses.py --check-gap-ratchet --base "$BASE"',)),
     Step("Foundations layering ratchet",
          ('python3 -B scripts/check_foundations_layering.py --base "$BASE"',)),
+    Step("Single-definition standards vectors ratchet",
+         ('python3 -B scripts/check_single_def_vectors.py --base "$BASE"',)),
+    Step("Crypto game spelling ratchet",
+         ('python3 -B scripts/check_game_spelling.py --base "$BASE"',)),
     Step("Documentation pins", ("python3 -B scripts/check_docs.py --config-only",)),
     Step("Playground Lean declaration links",
          ("python3 -B -m unittest discover -s tools/playground -p 'test_*.py'",)),
@@ -219,6 +223,8 @@ CI_ONLY = {
         "advisory; reads the pull request event in `pr-notices`. Run `scripts/check_pr_names.py --pr N`",
     "Quality pass notice (advisory)":
         "advisory; reads the pull request event in `pr-notices`. Run `scripts/check_quality_pass.py --pr N`",
+    "Negative witness coverage (advisory)":
+        "advisory; never fails the job. Run `scripts/check_negative_witnesses.py --base REF --advisory` to see it",
     "PR title":
         "pull requests only; reads the pull request title through the GitHub API in `pr-notices`",
     "Unused private and pure-lemma imports (advisory)":
@@ -295,6 +301,11 @@ ADVISORY_STEPS = (
         ('python3 -B scripts/check_quality_pass.py --file "$PR_BODY" --base "$BASE"',),
         requires="pr_body",
         pr_commands=('python3 -B scripts/check_quality_pass.py --pr "$PR_NUMBER" --base "$BASE"',),
+    ),
+    AdvisoryStep(
+        "Negative witness coverage",
+        "Negative witness coverage (advisory)",
+        ('python3 -B scripts/check_negative_witnesses.py --base "$BASE" --advisory',),
     ),
 )
 

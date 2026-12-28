@@ -287,9 +287,8 @@ private lemma evalIdealSlot_map_funState
           FunState Key In Out))) =
       funEvalIdeal slot x ⟨fkeys st.keys, fcaches fun i => (st.caches.lookup i).getD []⟩ := by
   simp only [evalIdealSlot, funEvalIdeal, hread]
-  cases ((st.caches.lookup slot).getD []).lookup x with
-  | some y => simp only [pmf_norm]
-  | none => simp only [pmf_norm, ProbComp.eval_uniform, lookup_caches_update, hupd]
+  cases ((st.caches.lookup slot).getD []).lookup x <;>
+    simp only [rhl_inline, ProbComp.eval_uniform, lookup_caches_update, hupd]
 
 omit [DecidableEq In] [Fintype Out] [Nonempty Out] in
 private lemma evalRealSlot_map_funState (keyGen : ProbComp Key) (eval : Key → In → Out)
@@ -305,9 +304,7 @@ private lemma evalRealSlot_map_funState (keyGen : ProbComp Key) (eval : Key → 
           FunState Key In Out))) =
       funEvalReal keyGen eval slot x ⟨fkeys (Oracle.Table.ofList st.keys), fcaches st.caches⟩ := by
   simp only [evalRealSlot, funEvalReal, hread]
-  cases st.keys.lookup slot with
-  | some k => simp only [pmf_norm]
-  | none => simp only [pmf_norm, Oracle.Table.ofList_cons, hupd]
+  cases st.keys.lookup slot <;> simp only [rhl_inline, Oracle.Table.ofList_cons, hupd]
 
 private lemma eval_hybridExp_eq_fun (keyGen : ProbComp Key) (eval : Key → In → Out)
     (P : ProbOracleComp (fun _ : MultiKeyPrfQuery In => Out) Bool) (k : ℕ) :
@@ -326,8 +323,7 @@ private lemma eval_hybridExp_eq_fun (keyGen : ProbComp Key) (eval : Key → In �
     (oracle := fun qry st => (hybridOracle keyGen eval k qry st).eval)
     (oracle' := funHybridOracle keyGen eval k) toFunState hstep P ⟨[], []⟩
   simp only [toFunState, Oracle.Table.ofList_nil, List.lookup_nil, Option.getD_none] at hmap
-  simp only [hybridExp, ProbComp.eval_map, ProbOracleComp.eval_runState, ← hmap, PMF.map_comp,
-    Function.comp_def]
+  simp only [hybridExp, ProbOracleComp.eval_runState, ← hmap, rhl_inline]
 
 private def reprIdealFun (s : ℕ) (st : MultiKeyPrfState Key In Out × List (In × Out)) :
     FunState Key In Out :=
@@ -344,35 +340,33 @@ private lemma eval_redSlot_ideal (keyGen : ProbComp Key) (eval : Key → In → 
     ProbOracleComp.eval_runState, rhl_inline]
   have hstep : ∀ qry st,
       (((fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')) <$>
-        (((redHandler keyGen eval s qry).run st.1).runState O).run st.2).eval).map
+        ((redHandler keyGen eval s qry st.1).runState O).run st.2).eval).map
           (fun (a, st') => (a, reprIdealFun s st')) =
         funHybridOracle keyGen eval (s + 1) qry (reprIdealFun s st) := by
     intro qry ⟨st, tbl⟩
-    simp only [StateT.run, redHandler, funHybridOracle, reprIdealFun]
-    split_ifs with hlt hlt1 heq <;> try omega
-    · simp only [ProbOracleComp.runState_sample, StateT.lift, pmf_norm]
-      simpa only [PMF.map, Function.comp_def] using
+    dsimp only [redHandler, funHybridOracle, reprIdealFun]
+    by_cases hlt : qry.slot < s
+    · simpa only [hlt, Nat.lt_succ_of_lt hlt, ↓reduceIte, PMF.map, rhl_inline] using
         evalIdealSlot_map_funState Oracle.Table.ofList (fun f => Function.update f s tbl)
           qry.slot qry.input st (Function.update_of_ne (Nat.ne_of_lt hlt) _ _)
           (fun _ => Function.update_comm (Nat.ne_of_lt hlt) _ _ _)
-    · subst heq
-      change (((fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')) <$>
-          (((ProbOracleComp.query qry.input >>= fun y => pure (y, st)).runState O).run
-            tbl)).eval).map _ = _
-      simp only [rhl_inline]
-      simp only [StateT.run, O, memoize, funEvalIdeal, Function.update_self]
-      cases tbl.lookup qry.input with
-      | some y => simp only [pmf_norm]
-      | none => simp only [pmf_norm, ProbComp.eval_uniform, Function.update_idem]
-    · simp only [ProbOracleComp.runState_sample, StateT.lift, pmf_norm]
-      simpa only [PMF.map, Function.comp_def, id_eq] using
-        evalRealSlot_map_funState keyGen eval id
-          (fun cs => Function.update (fun i => (cs.lookup i).getD []) s tbl)
-          qry.slot qry.input st rfl (fun _ => rfl)
+    · by_cases heq : qry.slot = s
+      · subst heq
+        simp only [Nat.lt_irrefl, Nat.lt_succ_self, ↓reduceIte, rhl_inline]
+        simp only [StateT.run, O, memoize, funEvalIdeal, Function.update_self]
+        cases tbl.lookup qry.input <;>
+          simp only [rhl_inline, ProbComp.eval_uniform, Function.update_idem]
+      · have hgt : ¬ qry.slot < s + 1 := fun h =>
+          heq (Nat.eq_of_le_of_lt_succ (Nat.not_lt.mp hlt) h)
+        simpa only [hlt, heq, hgt, ↓reduceIte, PMF.map, id_eq, rhl_inline] using
+          evalRealSlot_map_funState keyGen eval id
+            (fun cs => Function.update (fun i => (cs.lookup i).getD []) s tbl)
+            qry.slot qry.input st rfl (fun _ => rfl)
   have hmap := ProbOracleComp.runWith_map_state _ _ (reprIdealFun s) hstep P (⟨[], []⟩, [])
   simp only [reprIdealFun, Oracle.Table.ofList_nil, List.lookup_nil, Option.getD_none,
     Function.update_eq_self] at hmap
   simp only [← hmap, O, ProbOracleComp.eval_runState, rhl_inline, PMF.map]
+  rfl
 
 private noncomputable def keyROPkg (eval : Key → In → Out) (s : ℕ) :
     OraclePkg (RandomOracle.ROSpec ℕ Key) (fun _ : MultiKeyPrfQuery In => Out)
@@ -442,8 +436,7 @@ private lemma eval_redSlot_real_fixed (keyGen : ProbComp Key) (eval : Key → In
         (Oracle.Table.get_set_of_ne _ k heq) (fun _ => Oracle.Table.set_comm _ heq _ _)
   have hmap := ProbOracleComp.runWith_map_state _ _ (reprRealFun s k) hstep P ⟨[], []⟩
   simp only [reprRealFun, Oracle.Table.ofList_nil, List.lookup_nil, Option.getD_none] at hmap
-  rw [← hmap, PMF.map_comp]
-  rfl
+  simp only [← hmap, PMF.map, rhl_inline]
 
 private lemma eval_redSlot_real (keyGen : ProbComp Key) (eval : Key → In → Out) (s : ℕ)
     (P : ProbOracleComp (fun _ : MultiKeyPrfQuery In => Out) Bool) :
@@ -570,14 +563,14 @@ private example :
     have hreal : (multiKeyPrfExperiment (pure ()) evalZero P2 false).eval = PMF.pure true := by
       simp only [multiKeyPrfExperiment, Bool.false_eq_true, ↓reduceIte, P2, rhl_inline]
       simp only [StateT.run, evalRealSlot, evalZero, List.lookup_nil, List.lookup_cons,
-        show (1 == 0) = false by decide, Bool.not_false, Bool.and_true, pmf_norm]
+        show (1 == 0) = false by decide, Bool.not_false, Bool.and_true, rhl_inline]
     have hideal : (multiKeyPrfExperiment (pure ()) evalZero P2 true).eval =
         (PMF.uniformOfFintype Bool).bind fun a =>
           (PMF.uniformOfFintype Bool).map fun b => !a && !b := by
       simp only [multiKeyPrfExperiment, ↓reduceIte, P2, rhl_inline]
       simp only [StateT.run, evalIdealSlot, List.lookup_nil, Option.getD_none, List.filter_nil,
-        List.lookup_cons, show (1 == 0) = false by decide, pmf_norm, ProbComp.eval_uniform]
-      rfl
+        List.lookup_cons, show (1 == 0) = false by decide, ProbComp.eval_uniform, PMF.map,
+        rhl_inline]
     have hmass : ((PMF.uniformOfFintype Bool).bind fun a =>
         (PMF.uniformOfFintype Bool).map fun b => !a && !b) true = 1 / 4 := by
       rw [PMF.bind_apply, tsum_bool]

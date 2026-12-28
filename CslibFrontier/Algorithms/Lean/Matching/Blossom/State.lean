@@ -126,15 +126,9 @@ theorem PairMatched.unique_right {V : Type*} {M : List (V × V)} (hnd : (endpoin
 
 theorem PairMatched.ne {V : Type*} {M : List (V × V)} (hnd : (endpoints M).Nodup)
     {a b : V} (h : PairMatched M a b) : a ≠ b := by
-  induction M with
-  | nil => cases h with | inl h => cases h | inr h => cases h
-  | cons e M ih =>
-    simp only [endpoints, List.nodup_cons, List.mem_cons, not_or] at hnd
-    rcases h with h | h <;> rcases List.mem_cons.mp h with he | hM
-    · subst he; exact hnd.1.1
-    · exact ih hnd.2.2 (Or.inl hM)
-    · subst he; exact Ne.symm hnd.1.1
-    · exact ih hnd.2.2 (Or.inr hM)
+  rcases h with h | h
+  · exact ne_of_mem_of_nodup_endpoints hnd h
+  · exact Ne.symm (ne_of_mem_of_nodup_endpoints hnd h)
 
 /-- Find the matched partner of vertex `x` in an undirected edge list `M`, if any. -/
 @[expose] def findMatchedPartner {V : Type*} [DecidableEq V] (M : List (V × V)) (x : V) :

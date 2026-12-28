@@ -107,10 +107,11 @@ base offset `base` via `AddressSpace.packWithHeaderAt` and `AddressSpace.Code.to
   `base`, `w`-fitting prefix `pre : Fin base → ℕ`, trailing memory `rest`, and bounded
   width-`w` seven-port store with canonical frontiers `physPortWords h w`.
 * `emitCfgWords_not_readsWidth`, `emitCfgWords_exec`, `loadCfgWidth_not_readsWidth`,
-  `loadCfgWidth_exec`, `CoreFlatRegs.loadCfgWidth_core`, `loadCfgSlice_run`, `loadCfgSlice_triple`,
-  `realizes_loadCfgSlice`: width-blindness and step-bounded soundness of the shared `cfg` loaders,
-  the shared `CoreFlatRegs` prologue and `CorePort` projection setup, and the run, `StoreTriple`,
-  and `Store.Realizes` (`work = 0`) contracts for `loadCfgSlice`.
+  `loadCfgWidth_exec`, `CoreFlatRegs.loadCfgWidth_core`, `coreSig_peak_eq`, `loadCfgSlice_run`,
+  `loadCfgSlice_triple`, `realizes_loadCfgSlice`: width-blindness and step-bounded soundness of
+  the shared `cfg` loaders, the shared `CoreFlatRegs` prologue and `CorePort` projection setup,
+  the pointwise `coreSig` `Store.peak` invariance lemma, and the run, `StoreTriple`, and
+  `Store.Realizes` (`work = 0`) contracts for `loadCfgSlice`.
 * `compilePhysToFlat_not_readsWidth`, `compilePhysToFlat_execBounded`,
   `compilePhysToFlat_execDist`: CPU-width-blindness (`¬ReadsWidth`) preservation, deterministic
   `ExecBounded w L` soundness (`26 + 3 * T` steps), and distributional `ExecCodeDistBounded w L`
@@ -135,7 +136,8 @@ open Cslib.Probability (trinomialDeg trinomialStep)
 open Cslib.Probability.PMF (LoopStateInv RepInv mem_support_loopExit)
 open Cslib.WordRAM
 open Cslib.WordRAM.AddressSpace
-  (CodeExecDist CodeExecPeak HasPackHeaderAt PackExitRelAt PackRegs embedFlat embedFlat_regs_apply
+  (CodeExecDist CodeExecPeak HasPackHeaderAt PackExitRelAt PackRegs codeExecPeak_fixed_eq
+    embedFlat embedFlat_regs_apply
     embedFlat_regs_of_notMem embedPeak_apply_self hasPackHeader_packBank packBank packBank_frontier
     packDecodeAt packOffset packWithHeaderAt packWithHeaderAt_execDist packWithHeaderAt_execPeak
     packWithHeaderAt_not_readsWidth prependBank prependMem prependMem_add prependMem_lt
@@ -1069,21 +1071,6 @@ theorem CoreFlatRegs.loadCfgWidth_core {U V n R p_min q_min p_max q_max r_c r_p 
       (fun ⟨q, hq⟩ => hq ▸ CorePort.toPhys_injective.extend_apply _ _ q)
       (Function.extend_apply' _ _ p)⟩
 
-private theorem codeExecPeak_fixed_eq {ι : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
-    {B : Basis} {r w bound : ℕ} {c : AddressSpace.Code σ B r} {x : AddressSpace.Data ι r}
-    {post : AddressSpace.Data ι r → (ι → ℕ) → Prop}
-    (hfix : ∀ t, (σ t).canGrow = false ∧ (σ t).canShrink = false)
-    (hc : CodeExecPeak w c x post bound) :
-    ∃ y pk, post y pk ∧
-      (∀ t, (y.addressSpaces t).frontier = (x.addressSpaces t).frontier) ∧
-      (∀ t, pk t = (x.addressSpaces t).frontier) ∧
-      CodeExecPeak w c x (fun z p => z = y ∧ p = pk) bound := by
-  obtain ⟨y, pk, hpost, heq⟩ := hc.exists_eq_post
-  obtain ⟨_, _, ⟨_, _, _, hpk⟩, hle⟩ :=
-    heq.program_halts.frontier_le_of_not_canGrow.exists_post
-  exact ⟨y, pk, hpost, fun t => heq.frontier_eq (fun _ _ h => h.1) (hfix t).1 (hfix t).2,
-    fun t => (congrFun hpk.symm t).trans (hle t (hfix t).1).2, heq⟩
-
 private theorem codeExecDist_tighten_fixed {ι : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
     {B : Basis} {r w : ℕ} {c : AddressSpace.Code σ B r} {x : AddressSpace.Data ι r}
     {peakBound : ι → ℕ} {T : ℝ≥0∞} {μ : PMF (AddressSpace.Data ι r)}
@@ -1345,6 +1332,13 @@ private theorem cons_cfg_eq (f : ℕ → ℕ) (m off : ℕ) :
   funext (Fin.cases (by simp only [Fin.cons_zero, Fin.val_zero, Nat.add_zero]) fun i => by
     simp only [Fin.cons_succ, Fin.val_succ, Nat.add_assoc, Nat.add_comm 1 i.val])
 
+/-- Because `coreSig` marks `.cfg` read-only and `.core` fixed-size read-write, every
+`Store.Prog coreSig` keeps pointwise `Store.peak` equal to the initial port frontier. -/
+theorem coreSig_peak_eq {α : Type} (p : Store.Prog coreSig α)
+    (s : AddressSpaceStore CorePort) (t : CorePort) :
+    Store.peak p s t = (s t).frontier :=
+  Store.peak_eq_of_not_canGrow p s (by cases t <;> rfl)
+
 /-- Exact result, state, unit-charge cost (`m`), and peak-frontier equations for `loadCfgSlice`. -/
 theorem loadCfgSlice_run (m off : ℕ) (s : AddressSpaceStore CorePort) :
     (Store.spec coreSig 0).clientResult s (loadCfgSlice m off) =
@@ -1355,10 +1349,10 @@ theorem loadCfgSlice_run (m off : ℕ) (s : AddressSpaceStore CorePort) :
   induction m generalizing off with
   | zero => exact ⟨funext fun i => i.elim0, rfl, rfl, fun _ => rfl⟩
   | succ m ih =>
-    obtain ⟨hr, hs, hc, hp⟩ := ih (off + 1)
+    obtain ⟨hr, hs, hc, -⟩ := ih (off + 1)
     let k : (Fin m → ℕ) → Store.Prog coreSig (Fin (m + 1) → ℕ) :=
       fun rest => pure (Fin.cons ((s .cfg).mem off) rest)
-    refine ⟨?_, ?_, ?_, fun t => ?_⟩
+    refine ⟨?_, ?_, ?_, coreSig_peak_eq _ s⟩
     · change (Store.spec coreSig 0).clientResult s (loadCfgSlice m (off + 1) >>= k) = _
       rw [StateTransitionSpec.clientResult_bind, hr]
       exact cons_cfg_eq (s .cfg).mem m off
@@ -1368,11 +1362,6 @@ theorem loadCfgSlice_run (m off : ℕ) (s : AddressSpaceStore CorePort) :
     · change 1 + Store.cost ((loadCfgSlice m (off + 1)).bind k) s = m + 1
       rw [Store.cost_bind, hc]
       change 1 + (m + 0) = m + 1
-      omega
-    · change max (s t).frontier (Store.peak ((loadCfgSlice m (off + 1)).bind k) s t) =
-        (s t).frontier
-      rw [Store.peak_bind, hp t, hs]
-      change max (s t).frontier (max (s t).frontier (s t).frontier) = (s t).frontier
       omega
 
 /-- Read-only `Store.StoreTriple` (`cost = m`, empty footprint) for `loadCfgSlice m off`. -/
