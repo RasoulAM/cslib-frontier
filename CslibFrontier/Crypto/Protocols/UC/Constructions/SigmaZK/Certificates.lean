@@ -52,6 +52,8 @@ Internal state-codec, invariant, pure-helper, and branch-computability lemmas li
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.SigmaZKParams.IsPPT.sim_isPPTOn`: uncurried uniform strict-PPT form
+  of `SigmaZKParams.IsPPT.sim`.
 * `Cslib.Crypto.Protocols.UC.sigmaZKSim_isPPT`: `(sigmaZKSim cfg simComp).IsPPT` unconditionally
   for any total decoders and `cfg.IsPPT`.
 * `Cslib.Crypto.Protocols.UC.sigmaZKAdversaryAdmissible_dummy`,
@@ -94,6 +96,19 @@ structure SigmaZKParams.IsPPT {W X T E Z : Type} (cfg : SigmaZKParams W X T E Z)
   /-- Running the challenge-conditioned HVZK simulator `simComp` is uniform strict PPT. -/
   sim : SigmaProtocol.Simulator.IsPPT (sigmaZKEncoding encX encT encE encZ) simComp
 
+/-- Uncurried uniform strict-PPT form of `SigmaZKParams.IsPPT.sim` over
+`encProd encUnary (encProd encX encE)`. -/
+theorem SigmaZKParams.IsPPT.sim_isPPTOn {W X T E Z : Type} {cfg : SigmaZKParams W X T E Z}
+    {simComp : ℕ → X → E → ProbComp (T × Z)}
+    {encX : X ↪ List Bool} {encT : T ↪ List Bool}
+    {encE : E ↪ List Bool} {encZ : Z ↪ List Bool}
+    (h : cfg.IsPPT simComp encX encT encE encZ) :
+    IsPPTOn (encProd encUnary (encProd encX encE)) (encProd encT encZ)
+      (fun p => simComp p.1 p.2.1 p.2.2) :=
+  h.sim.congr_enc (fun p => ⟨p.1, p.2.1, p.2.2⟩) (fun _ => rfl) fun _ => by
+    rw [ProbComp.eval_map, PMF.map_comp]
+    rfl
+
 /-! ### Simulator `PPTCertificate` and composed simulator certificate -/
 
 section Certs
@@ -117,32 +132,6 @@ private theorem computable_verify {cfg : SigmaZKParams W X T E Z}
     ComputableInPolyTime.of_eq fun _ => rfl
   exact (hf.comp hprep).of_enc_eq fun p =>
     congrArg encBool (hreal p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2).symm
-
-private theorem isPPTOn_simComp {simComp : ℕ → X → E → ProbComp (T × Z)}
-    (hsim : SigmaProtocol.Simulator.IsPPT (sigmaZKEncoding encX encT encE encZ) simComp) :
-    IsPPTOn (encProd encUnary (encProd encX encE)) (encProd encT encZ)
-      (fun p => simComp p.1 p.2.1 p.2.2) :=
-  hsim.congr_enc (fun p => ⟨p.1, p.2.1, p.2.2⟩) (fun _ => rfl) fun p => by
-    rw [ProbComp.eval_map, PMF.map_comp]
-    rfl
-
-private noncomputable def mkSimBounds {cfg : SigmaZKParams W X T E Z}
-    {simComp : ℕ → X → E → ProbComp (T × Z)} (decX : Decoder encX) (decW : Decoder encW)
-    (h : cfg.IsPPT simComp encX encT encE encZ) :
-    SimBounds cfg simComp decX decW encT encE encZ :=
-  have hc := h.sampleChallenge.length_le
-  have hs := (isPPTOn_simComp h.sim).length_le
-  have hx :=
-    (zkIdealNetPort decX decW).replyDecoder.computableInPolyTime.polyBounded_length.exists_le
-  { cc := hc.choose
-    dc := hc.choose_spec.choose
-    hc := fun κ e he => by simpa using hc.choose_spec.choose_spec κ e he
-    cs := hs.choose
-    ds := hs.choose_spec.choose
-    hs := fun κ x e tz htz => hs.choose_spec.choose_spec (κ, x, e) tz htz
-    cx := hx.choose
-    dx := hx.choose_spec.choose
-    hx := hx.choose_spec.choose_spec }
 
 private theorem queryPayloadPred_decode (decX : Decoder encX) (decW : Decoder encW)
     (decT : Decoder encT) (decE : Decoder encE) (decZ : Decoder encZ) (cq dq : ℕ)
@@ -183,7 +172,7 @@ private theorem sigmaZKSimCertificate_handle (cfg : SigmaZKParams W X T E Z)
   have _ := computable_rawToPadded (encX := encX) (encT := encT) (encE := encE) (encZ := encZ)
     padK ds
   exact (((isOraclePPTOn_sigmaZKSim_step decX decW decT decE decZ cfg
-      (computable_verify h.verify) h.sampleChallenge (isPPTOn_simComp h.sim)).preprocess
+      (computable_verify h.verify) h.sampleChallenge h.sim_isPPTOn).preprocess
       (input := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits)
       (prepare := fun x : PPTParam 2 × (Unit × List Bool) × List Bool =>
         ⟨x.1, realP.queryDecoder.decode x.2.1.2, wc.decode x.2.2⟩)
@@ -243,7 +232,7 @@ private noncomputable def sigmaZKSimCertificate (cfg : SigmaZKParams W X T E Z)
     PPTCertificate (sigmaZKSim cfg simComp)
       (WordInterface.net (zkIdealNetPort decX decW))
       (WordInterface.net (sigmaZKRealNetPort decX decW decT decE decZ)) :=
-  let B := mkSimBounds decX decW h
+  let B := SimBounds.ofIsPPT decX decW h.sampleChallenge h.sim_isPPTOn
   let realP := sigmaZKRealNetPort decX decW decT decE decZ
   let hqb := realP.queryDecoder.computableInPolyTime.polyBounded_length.exists_le
   let cq := hqb.choose
@@ -366,7 +355,7 @@ theorem isPPT_compSim_sigmaZKSim {AdvQ AdvR : Type}
   obtain ⟨a, hsteady⟩ := hA.steady
   obtain ⟨sendCap, hsendPoly, hsend⟩ := hA.sends
   let d := sigmaZKSimCertificate cfg simComp decX decW decT decE decZ h
-  let B := mkSimBounds decX decW h
+  let B := SimBounds.ofIsPPT decX decW h.sampleChallenge h.sim_isPPTOn
   have hbg := computable_simBounds_growth B (enc := encProd (encPPTParam 2) encBits)
     (fp := Prod.fst) (fmw := fun x : PPTParam 2 × List Bool => sendCap x.1.secParam x.2)
     (by polytime) (by polytime)
