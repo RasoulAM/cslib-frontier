@@ -14,6 +14,7 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Probability.SubGaussian
@@ -76,6 +77,8 @@ gives the additive proxy, which feeds `succProbability_pbsDecodeErrorGame_le_of_
   bound on the PBS decoding-error probability.
 * `Cslib.Crypto.RLWE.TFHE.toNNReal_mul_two_exp_le_of_le`: scales `Real.exp_le_half_pow` into an
   `ℝ≥0` coercion bound for closed sub-Gaussian tail witnesses.
+* `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_map_not_le_zero`: zero-mass bound for events outside the
+  pointwise image of a `PMF`'s support.
 
 ## References
 
@@ -376,5 +379,14 @@ theorem toNNReal_mul_two_exp_le_of_le {c x : ℝ} (hc : 0 ≤ c) (n : ℕ) (hx :
   (Real.coe_toNNReal _ (mul_nonneg hc (mul_nonneg zero_le_two (Real.exp_pos x).le))).trans_le <|
     mul_le_mul_of_nonneg_left
       (mul_le_mul_of_nonneg_left (Real.exp_le_half_pow n hx) zero_le_two) hc
+
+/-- If `good (f x)` holds for every `x ∈ μ.support`, then `μ.map f` assigns outer measure `≤ 0`
+to `{y | ¬ good y}`. -/
+theorem toOuterMeasure_map_not_le_zero {α β : Type*} (μ : PMF α) (f : α → β)
+    (good : β → Prop) (h : ∀ x ∈ μ.support, good (f x)) :
+    (μ.map f).toOuterMeasure {y | ¬ good y} ≤ (0 : ℝ≥0) :=
+  (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ hy hbad =>
+    let ⟨x, hx, hfx⟩ := (PMF.mem_support_map_iff _ _ _).mp hy
+    hbad (hfx ▸ h x hx)).le
 
 end Cslib.Crypto.RLWE.TFHE

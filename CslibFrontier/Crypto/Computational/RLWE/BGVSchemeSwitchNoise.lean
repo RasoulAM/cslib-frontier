@@ -16,11 +16,9 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
 import CslibFrontier.Crypto.Computational.RLWE.CoeffExpansionNoise
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
@@ -74,19 +72,13 @@ slotwise LUT evaluation `bgvEvalLUT` (background: [BrakerskiGentryVaikuntanathan
   envelopes of `BGVSchemeSwitch`; variance-based propagation across switching stages is out of
   scope.
 * **Parameter constraints and guards:** the three game definitions carry `[NeZero q]` solely for
-  `PMF.uniformOfFintype`, with no short-circuit branches.
-  `succProbability_lweToBGVSlotsFailureGame_le`,
-  `succProbability_lweToBGVSlotsFailureGame_le_of_subgaussian`,
-  `succProbability_lweToBGVSlotsFailureGame_shift_eq_one`,
-  `succProbability_bgvEvalLUTFailureGame_le`, and
-  `succProbability_bgvEvalLUTFailureGame_le_of_subgaussian` derive `NeZero q` directly from `hdec`.
-  `bgvSlotsToLWEFailureGame` keeps `B_out` as an explicit threshold parameter so analysis-only noise
-  parameters stay out of the game definition. In `bgvEvalLUTFailureGame`, at `n = 0` blind rotation
-  performs `0` RGSW steps and ignores `bk`, `b_g`, and `ℓ_g`, so `hq_g` and `hbk` are guarded by
-  `n ≠ 0 →` and the RHS charges `if n ≠ 0 then δ_bk else 0` (while `ksk` and `hq_ks` stay active
-  since `2 ^ m ≥ 2`). The binary-secret Hamming-weight bound `W` enters `hflat` via
-  `(1 + (W : ℝ)) / 2`, so `hs_in` is guarded by `W < n →` and the RHS charges
-  `if W < n then δ_s else 0`.
+  `PMF.uniformOfFintype`, with no short-circuit branches. `bgvSlotsToLWEFailureGame` keeps `B_out`
+  as an explicit threshold parameter so analysis-only noise parameters stay out of the game
+  definition. In `bgvEvalLUTFailureGame`, at `n = 0` blind rotation performs `0` RGSW steps and
+  ignores `bk`, `b_g`, and `ℓ_g`, so `hq_g` and `hbk` are guarded by `n ≠ 0 →` and the RHS charges
+  `if n ≠ 0 then δ_bk else 0` (while `ksk` and `hq_ks` stay active since `2 ^ m ≥ 2`). The
+  binary-secret Hamming-weight bound `W` enters `hflat` via `(1 + (W : ℝ)) / 2`, so `hs_in` is
+  guarded by `W < n →` and the RHS charges `if W < n then δ_s else 0`.
 * **Total-division convention:** sub-Gaussian theorems require no positivity hypothesis on
   `σ_* : ℝ≥0`; at `σ = 0`, Lean's division-by-zero convention yields
   `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`, giving a valid trivial upper bound.
@@ -548,20 +540,9 @@ theorem succProbability_lweToBGVSlotsFailureGame_le_of_subgaussian
         ((n₁ - 1 : ℕ) : ℝ≥0) * ((ℓ : ℝ≥0) * tail B_ksk σ_baby) +
         ((n₂ - 1 : ℕ) : ℝ≥0) * ((ℓ : ℝ≥0) * tail B_ksk σ_giant) +
         (ℓ : ℝ≥0) * tail B_ksk σ_swap + ((2 ^ m : ℕ) : ℝ≥0) * scalarTail B_in σ_in := by
-  have hin (r : Fin (2 ^ m)) : ((μ_in r).map val_in).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤
-      Real.toNNReal (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_in : ℝ) ^ 2))) := by
-    rw [PMF.toOuterMeasure_map_apply,
-      ← ENNReal.ofReal_toReal (Probability.PMF.toOuterMeasure_ne_top _ _)]
-    refine ENNReal.ofReal_le_ofReal ?_
-    have hsub : val_in ⁻¹' {e | ¬ |e| ≤ (B_in : ℤ)} ⊆
-        {x | ((B_in + 1 : ℕ) : ℝ) ≤ |(val_in x : ℝ)|} := fun x hx => by
-      change ((B_in + 1 : ℕ) : ℝ) ≤ |(val_in x : ℝ)|
-      have hlt : (B_in : ℤ) < |val_in x| := lt_of_not_ge hx
-      exact_mod_cast show (B_in : ℤ) + 1 ≤ |val_in x| by omega
-    refine (ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _)
-      (MeasureTheory.OuterMeasure.mono _ hsub)).trans ?_
-    simpa only [NNReal.coe_pow] using Probability.PMF.toOuterMeasure_abs_ge_toReal_le (μ_in r)
-      (fun x => (val_in x : ℝ)) (σ_in ^ 2) (Nat.cast_nonneg (B_in + 1)) (hsub_in r)
+  have hin (r : Fin (2 ^ m)) :=
+    Probability.PMF.toOuterMeasure_map_abs_gt_le_of_subgaussian (μ_in r) val_in σ_in B_in
+      (hsub_in r)
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
     succProbability_lweToBGVSlotsFailureGame_le hm hq_odd hq_cop ζ hprim b_pk ℓ_pk B_exp b ℓ n₁ n₂
       B_ksk B_d B_in hn hq_pk hq_lin sRLWELaw _ _ _ _ _ diagSame diagCross hSame_mod hCross_mod
@@ -1147,44 +1128,6 @@ private theorem bgvLut_hflat (r : Fin 2) (c : Fin 4) (δ : ℤ) (hbd : |(δ : �
       · revert r c
         decide)
 
-private theorem bgvLut_scaledTail_le (c : ℝ) (hc : 0 ≤ c) :
-    (Real.toNNReal (c * (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)))) : ℝ) ≤
-      c / 131072 := by
-  have hexp : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ (1 / 2 : ℝ) ^ 18 :=
-    Real.exp_le_half_pow 18 (by norm_num)
-  refine (Real.coe_toNNReal _ (by positivity)).trans_le ?_
-  have h2 : 2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 131072 := by
-    norm_num at hexp ⊢
-    linarith
-  nlinarith
-
-private theorem bgvLut_unitTail_le :
-    (Real.toNNReal (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))) : ℝ) ≤
-      1 / 131072 := by
-  simpa only [one_mul, one_div] using bgvLut_scaledTail_le 1 (by norm_num)
-
-private theorem bgvCoinPoly2_tail_zero :
-    ((Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool).map fun ω =>
-      Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1).toOuterMeasure
-      {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ 0 := by
-  rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-  rw [PMF.mem_support_map_iff] at he
-  obtain ⟨ω, _, rfl⟩ := he
-  exact hbad fun i => by
-    dsimp only [Negacyclic.coeffs_ofCoeffs]
-    cases ω i <;> decide
-
-private theorem bgvCoinKsk24_tail_zero :
-    ((Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool).map
-      fun ω j r => if ω (j, r) then (1 : ℤ) else -1).toOuterMeasure
-      {err | ¬ ∀ j r, |err j r| ≤ (1 : ℤ)} ≤ 0 := by
-  rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-  rw [PMF.mem_support_map_iff] at he
-  obtain ⟨ω, _, rfl⟩ := he
-  exact hbad fun j r => by
-    dsimp only
-    split_ifs <;> norm_num
-
 -- W1a: Closed non-degenerate sub-Gaussian `< 1` witness for `bgvEvalLUTFailureGame` at `m = 3`
 -- (`d = 8, h = 4, n₁ = n₂ = 2`), `t = 17`, `ζ = 3`, odd `q = 17 * 2 ^ 52 + 3` (`q % 17 = 3`,
 -- coprime to `17`, non-unit pre-twist `(-(q % 17))⁻¹ = 11`), `b = 10, ℓ = 6`, `n = 1`, `W = 1`,
@@ -1255,9 +1198,12 @@ private example :
       bsgsKsFactor, bgvLutQ])
   refine ⟨hmod3, lt_of_le_of_lt hle ?_⟩
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := bgvLut_unitTail_le
-  have h2 := bgvLut_scaledTail_le 96 (by norm_num)
-  have h3 := bgvLut_scaledTail_le 48 (by norm_num)
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 1) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+  have h2 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 96) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+  have h3 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 48) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 h2 h3 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 131072),
     max_le h2 (by norm_num : (0 : ℝ) ≤ 3 / 4096),
@@ -1302,7 +1248,8 @@ private example :
   refine ⟨by norm_num [B_out, bgvSlotsToLWENoiseBound, bsgsKsFactor, bgvLutQ],
     lt_of_le_of_lt hle ?_⟩
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := bgvLut_unitTail_le
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 1) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 131072)]
 
@@ -1348,7 +1295,8 @@ private example :
       bgvLutQ])
   refine lt_of_le_of_lt hle ?_
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := bgvLut_unitTail_le
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 1) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 131072)]
 
@@ -1436,12 +1384,13 @@ private example :
   have hcop : Nat.Coprime (2 ^ 25 + 1) 5 := by
     rw [Nat.coprime_comm, (by decide : Nat.Prime 5).coprime_iff_not_dvd, Nat.dvd_iff_mod_eq_zero]
     decide
-  have hsc : ((PMF.uniformOfFintype Bool).map fun x => if x then (1 : ℤ) else -1).toOuterMeasure
-      {e | ¬ |e| ≤ (1 : ℤ)} ≤ 0 := by
-    rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-    rw [PMF.mem_support_map_iff] at he
-    obtain ⟨b, _, rfl⟩ := he
-    exact hbad (by cases b <;> decide)
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1)
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs]; cases ω i <;> decide
+  have hsc := TFHE.toOuterMeasure_map_not_le_zero (PMF.uniformOfFintype Bool)
+    (fun x => if x then (1 : ℤ) else -1) (fun e => |e| ≤ (1 : ℤ)) fun b _ => by cases b <;> decide
   exact ⟨by decide, succProbability_lweToBGVSlotsFailureGame_shift_eq_one
     (m := 1) (t := 5) (q := 2 ^ 25 + 1) (by decide) hodd hcop 2
     (negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide))
@@ -1449,27 +1398,8 @@ private example :
     _ (fun _ => _) (fun _ => _) _ (fun _ => _) _ _
     (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _)
     (fun _ _ _ => abs_centerLiftPoly_le _ _) (fun _ _ _ => abs_centerLiftPoly_le _ _)
-    ![1, 4] ![2, 4] (by decide) (by decide) bgvCoinPoly2_tail_zero (fun _ => bgvCoinPoly2_tail_zero)
-    (fun _ => bgvCoinPoly2_tail_zero) bgvCoinPoly2_tail_zero (fun _ => hsc)⟩
-
-private theorem bgvLut_coin8_tails_zero :
-    let coin : Bool → ℤ := fun x => if x then 1 else -1
-    ((Probability.PMF.pi fun _ : Fin 8 => PMF.uniformOfFintype Bool).map
-      fun ω => Negacyclic.ofCoeffs fun r => coin (ω r)).toOuterMeasure
-      {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ 0 ∧
-    ((Probability.PMF.pi fun _ : Fin 8 × Fin 6 => PMF.uniformOfFintype Bool).map
-      fun ω j r => coin (ω (j, r))).toOuterMeasure
-      {err | ¬ ∀ j r, |err j r| ≤ (1 : ℤ)} ≤ 0 :=
-  ⟨(Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ he hbad =>
-      let ⟨ω, _, hω⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-      hbad fun i => hω ▸ by
-        dsimp only [Negacyclic.coeffs_ofCoeffs]
-        cases ω i <;> norm_num).le,
-   (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun _ he hbad =>
-      let ⟨ω, _, hω⟩ := (PMF.mem_support_map_iff _ _ _).mp he
-      hbad fun j r => hω ▸ by
-        dsimp only
-        cases ω (j, r) <;> norm_num).le⟩
+    ![1, 4] ![2, 4] (by decide) (by decide) hpoly (fun _ => hpoly)
+    (fun _ => hpoly) hpoly (fun _ => hsc)⟩
 
 -- Negative `= 1` true-target noise-shift failure witness for `bgvEvalLUTFailureGame`: at `m = 3`
 -- (`d = 8, h = 4, n₁ = n₂ = 2`), `t = 17`, `ζ = 3`, odd `q = bgvLutQ = 17 * 2 ^ 52 + 3`
@@ -1510,7 +1440,15 @@ private example :
   have : Fact (Nat.Prime 17) := ⟨by decide⟩
   have : NeZero bgvLutQ := ⟨by norm_num [bgvLutQ]⟩
   obtain ⟨hodd, hmod3, hcop⟩ := bgvLut_q_props
-  obtain ⟨hpoly, hksk⟩ := bgvLut_coin8_tails_zero
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 8 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> norm_num
+  have hksk := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 8 × Fin 6 => PMF.uniformOfFintype Bool)
+    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
+    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
   have hbk : bkLaw.toOuterMeasure {err | ¬ ∀ k j i,
       |(err.1 k j).coeffs i| ≤ ((1 : ℕ) : ℤ) ∧ |(err.2 k j).coeffs i| ≤ ((1 : ℕ) : ℤ)} ≤ 0 := by
     simpa only [mul_zero, Real.toNNReal_zero, ENNReal.coe_zero] using
@@ -1594,6 +1532,15 @@ private example :
   have hcop : Nat.Coprime q 5 := by
     rw [Nat.coprime_comm, (by decide : Nat.Prime 5).coprime_iff_not_dvd, Nat.dvd_iff_mod_eq_zero]
     decide
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> decide
+  have hksk := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
+    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
+    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ne_eq, not_true_eq_false,
       lt_self_iff_false, ↓reduceIte] using
     succProbability_bgvEvalLUTFailureGame_le (m := 1) (t := 5) (q := q) (n := 0) (W := 0)
@@ -1610,9 +1557,8 @@ private example :
       (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _)
       (fun _ _ _ => abs_centerLiftPoly_le _ _) (fun _ _ _ => abs_centerLiftPoly_le _ _)
       (fun r c => ⟨0, by fin_cases r <;> fin_cases c <;> simp⟩) (fun _ _ _ _ => rfl) (by decide)
-      1 0 (fun _ => 0) (fun _ => 0) 0 0 1 0 (fun h => by omega) bgvCoinPoly2_tail_zero
-      (fun _ => bgvCoinPoly2_tail_zero) (fun _ => bgvCoinPoly2_tail_zero) bgvCoinPoly2_tail_zero
-      bgvCoinPoly2_tail_zero (fun h => (h rfl).elim) bgvCoinKsk24_tail_zero
+      1 0 (fun _ => 0) (fun _ => 0) 0 0 1 0 (fun h => by omega) hpoly
+      (fun _ => hpoly) (fun _ => hpoly) hpoly hpoly (fun h => (h rfl).elim) hksk
 
 -- W2b: Boundary witness at `m = 1, n₁ = 1, n₂ = 1` (zero baby/giant keys), `t = 5, ζ = 2`,
 -- `q = 2 ^ 25 + 1` (`q % 5 = 3 ≠ 0`), and `σ = 0` (hypothesis-dischargeability only: at `σ = 0`,

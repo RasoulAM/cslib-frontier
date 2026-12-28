@@ -34,7 +34,7 @@ transformed slot vector over the `2 × (2 ^ m / 2)` CRT slot encoding (`batchEqu
 [FanVercauteren2012], [GentryHaleviSmart2012], [GentryHaleviSmart2012b], [Hoeffding1963],
 [SmartVercauteren2014], [Vershynin2018]):
 
-1. **Evaluation-key law and decoding-error game** (`bfvFullLinearKeyLaw`,
+1. **Evaluation-key law and decoding-error game** (`fullLinearKeyLaw`,
    `bfvFullLinearDecodeErrorGame`): samples an RLWE secret `s` from `sRLWELaw`, a uniform mask `a`
    and input noise `v` from `inErrLaw`, and the `(n₁ - 1) + (n₂ - 1) + 1` active baby-step
    (`τ_{5 ^ (j + 1)}`), giant-step (`τ_{5 ^ ((i + 1) * n₁)}`), and row-swap (`τ_{2 * 2 ^ m - 1}`)
@@ -63,7 +63,7 @@ transformed slot vector over the `2 × (2 ^ m / 2)` CRT slot encoding (`batchEqu
   `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Noise.lean` (`toOuterMeasure_kskLaw_bind_le`,
   `toOuterMeasure_pi_kskLaw_bind_le`) and `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean`
   (`toOuterMeasure_polyOfCoeffLaw_le`) without re-implementing `kskLaw` tail peeling.
-* `bfvFullLinearKeyLaw` samples only the `(n₁ - 1) + (n₂ - 1) + 1` active key-switching keys
+* `fullLinearKeyLaw` samples only the `(n₁ - 1) + (n₂ - 1) + 1` active key-switching keys
   (`Fin (n₁ - 1)` baby-step keys at shifts `5 ^ (j + 1)`, `Fin (n₂ - 1)` giant-step keys at shifts
   `5 ^ ((i + 1) * n₁)`, and one row-swap key at `2 * 2 ^ m - 1`) via `Probability.PMF.pi` and fills
   the unused shift-`0` slots deterministically with `⟨fun _ => ⟨0, 0⟩⟩`, since `rotStep` skips key
@@ -83,17 +83,14 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.SlotBatching.FullLinearKeys`: bundle of baby-step, giant-step, and row-swap
   key-switching keys for `fullLinear`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinearKeyLaw`: product distribution over baby-step,
-  giant-step, and row-swap `c`-scaled key-switching keys for `fullLinear`.
-* `Cslib.Crypto.RLWE.SlotBatching.bfvFullLinearKeyLaw`: `c = 1` specialization for BFV.
+  giant-step, and row-swap `c`-scaled key-switching keys for `fullLinear` (`c = 1` for BFV).
 * `Cslib.Crypto.RLWE.SlotBatching.bfvFullLinearDecodeErrorGame`: probabilistic decoding-error game
   for packed BFV `fullLinear` against target slot vector `expected`.
 
 ## Main results
 
 * `Cslib.Crypto.RLWE.SlotBatching.toOuterMeasure_fullLinearKeyLaw_bind_le`: tail union bound
-  peeling `fullLinearKeyLaw` in a `PMF.bind`.
-* `Cslib.Crypto.RLWE.SlotBatching.toOuterMeasure_bfvFullLinearKeyLaw_bind_le`: `c = 1`
-  specialization peeling `bfvFullLinearKeyLaw` in a `PMF.bind`.
+  peeling `fullLinearKeyLaw` in a `PMF.bind` (`c = 1` for BFV).
 * `Cslib.Crypto.RLWE.SlotBatching.succProbability_bfvFullLinearDecodeErrorGame_le`: general
   four-source tail union bound on decoding failure.
 * `Cslib.Crypto.RLWE.SlotBatching.succProbability_bfvFullLinearDecodeErrorGame_le_of_subgaussian`:
@@ -235,63 +232,9 @@ theorem toOuterMeasure_fullLinearKeyLaw_bind_le
         · exact hga_b _ k l⟩
     hsw
 
-/-- Unscaled (`c = 1`) BFV specialization of `fullLinearKeyLaw` for `fullLinear` under RLWE
-secret `s`. -/
-@[expose] noncomputable def bfvFullLinearKeyLaw {m q : ℕ} [NeZero q] (b ℓ n₁ n₂ : ℕ)
-    (s : Negacyclic (ZMod q) (2 ^ m))
-    (babyErrLaw : Fin (n₁ - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (giantErrLaw : Fin (n₂ - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (swapErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF ((Fin n₁ → KeySwitchKey (2 ^ m) q ℓ) ×
-      (Fin n₂ → KeySwitchKey (2 ^ m) q ℓ) × KeySwitchKey (2 ^ m) q ℓ) :=
-  (fullLinearKeyLaw 1 b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw).map fun k =>
-    (k.babyKeys, k.giantKeys, k.swapKey)
-
-/-- Peels `bfvFullLinearKeyLaw` in a `PMF.bind` tail bound: `c = 1` specialization of
-`toOuterMeasure_fullLinearKeyLaw_bind_le`. -/
-theorem toOuterMeasure_bfvFullLinearKeyLaw_bind_le
-    {m q b ℓ n₁ n₂ B_ksk : ℕ} [NeZero q] (s : Negacyclic (ZMod q) (2 ^ m))
-    (babyErrLaw : Fin (n₁ - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (giantErrLaw : Fin (n₂ - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (swapErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (δ_baby : Fin (n₁ - 1) → ℝ≥0) (δ_giant : Fin (n₂ - 1) → ℝ≥0) (δ_swap errRest : ℝ≥0)
-    (hbaby : ∀ j, (babyErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_baby j)
-    (hgiant :
-      ∀ i, (giantErrLaw i).toOuterMeasure {e | ¬ ∀ r, |e.coeffs r| ≤ (B_ksk : ℤ)} ≤ δ_giant i)
-    (hswap : swapErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_swap)
-    {β : Type*} (ev : Set β)
-    (cont : (Fin n₁ → KeySwitchKey (2 ^ m) q ℓ) × (Fin n₂ → KeySwitchKey (2 ^ m) q ℓ) ×
-      KeySwitchKey (2 ^ m) q ℓ → PMF β)
-    (hgood : ∀ babyKeys giantKeys swapKey,
-      (∃ e_baby : Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m),
-        (∀ j : Fin n₁, j.val ≠ 0 →
-          IsKSK b s (galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) s) (babyKeys j) (e_baby j)) ∧
-        (∀ j k i, |(e_baby j k).coeffs i| ≤ B_ksk)) →
-      (∃ e_giant : Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m),
-        (∀ i : Fin n₂, i.val * n₁ ≠ 0 →
-          IsKSK b s (galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) s) (giantKeys i)
-            (e_giant i)) ∧
-        (∀ i k l, |(e_giant i k).coeffs l| ≤ B_ksk)) →
-      (∃ e_swap : Fin ℓ → Negacyclic ℤ (2 ^ m),
-        IsKSK b s (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) s) swapKey
-          e_swap ∧
-        (∀ j i, |(e_swap j).coeffs i| ≤ B_ksk)) →
-      (cont (babyKeys, giantKeys, swapKey)).toOuterMeasure ev ≤ errRest) :
-    ((bfvFullLinearKeyLaw b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw).bind cont).toOuterMeasure
-        ev ≤
-      ((∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
-        (∑ i : Fin (n₂ - 1), (ℓ : ℝ≥0) * δ_giant i) + (ℓ : ℝ≥0) * δ_swap + errRest : ℝ≥0) := by
-  simp only [bfvFullLinearKeyLaw, PMF.bind_map]
-  exact toOuterMeasure_fullLinearKeyLaw_bind_le 1 s babyErrLaw giantErrLaw swapErrLaw δ_baby
-    δ_giant δ_swap errRest hbaby hgiant hswap ev _ fun keys hb hg hsw =>
-      hgood keys.babyKeys keys.giantKeys keys.swapKey
-        (by simpa only [Nat.cast_one, one_zsmul] using hb)
-        (by simpa only [Nat.cast_one, one_zsmul] using hg)
-        (by simpa only [Nat.cast_one, one_zsmul] using hsw)
-
 /-- Probabilistic decoding-error game for packed BFV `fullLinear`: samples an RLWE secret `s` from
 `sRLWELaw`, a uniform ciphertext mask `a`, input noise `v` from `inErrLaw`, and evaluation keys from
-`bfvFullLinearKeyLaw`; encrypts `(batchEquiv hm ζ hprim).symm u`, applies `fullLinear` with integer
+`fullLinearKeyLaw 1`; encrypts `(batchEquiv hm ζ hprim).symm u`, applies `fullLinear` with integer
 diagonal lifts `diagSame` and `diagCross`, decrypts via `BFV.decrypt t s` and `batchEquiv`, and
 outputs `true` iff the decoded slot array differs from `expected`. -/
 @[expose] noncomputable def bfvFullLinearDecodeErrorGame {m t q : ℕ} [Fact t.Prime] [NeZero q]
@@ -307,10 +250,9 @@ outputs `true` iff the decoded slot array differs from `expected`. -/
   let s ← sRLWELaw
   let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
   let v ← inErrLaw
-  let ⟨babyKeys, giantKeys, swapKey⟩ ←
-    bfvFullLinearKeyLaw b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
+  let keys ← fullLinearKeyLaw 1 b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
   let ct := BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)
-  let out := fullLinear b ℓ n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ct
+  let out := fullLinear b ℓ n₁ n₂ keys.babyKeys keys.giantKeys keys.swapKey diagSame diagCross ct
   pure (decide (batchEquiv hm ζ hprim (BFV.decrypt t s out) ≠ expected))
 
 /-! ### 2. Shared Private Tail Helper -/
@@ -360,18 +302,22 @@ private theorem toOuterMeasure_bfvFullLinearGame_le {m t q : ℕ} [Fact t.Prime]
       (((∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
         ((∑ i : Fin (n₂ - 1), (ℓ : ℝ≥0) * δ_giant i) + (ℓ : ℝ≥0) * δ_swap) : ℝ≥0) : ENNReal)
       fun v _ hv => ?_).trans (add_le_add hin le_rfl)
-  refine (toOuterMeasure_bfvFullLinearKeyLaw_bind_le s babyErrLaw giantErrLaw swapErrLaw δ_baby
-      δ_giant δ_swap 0 hbaby hgiant hswap ev _ fun babyKeys giantKeys swapKey
+  refine (toOuterMeasure_fullLinearKeyLaw_bind_le 1 s babyErrLaw giantErrLaw swapErrLaw δ_baby
+      δ_giant δ_swap 0 hbaby hgiant hswap ev _ fun keys
         ⟨e_baby, hbaby_ksk, hbaby_bd⟩ ⟨e_giant, hgiant_ksk, hgiant_bd⟩
         ⟨e_swap, hswap_ksk, hswap_bd⟩ => by
-      have hdec : batchEquiv hm ζ hprim (BFV.decrypt t s (fullLinear b ℓ n₁ n₂ babyKeys giantKeys
-          swapKey diagSame diagCross (BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)))) =
+      have hdec : batchEquiv hm ζ hprim (BFV.decrypt t s (fullLinear b ℓ n₁ n₂ keys.babyKeys
+          keys.giantKeys keys.swapKey diagSame diagCross
+          (BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)))) =
           fun row col => ∑ row' : Fin 2, (M row row').mulVec (u row') col :=
         funext fun row => funext fun col =>
-          bfv_batchEquiv_decrypt_fullLinear hm ζ hprim hn hq s babyKeys e_baby hbaby_bd
-            giantKeys e_giant hgiant_bd hbaby_ksk hgiant_ksk
-            swapKey e_swap hswap_ksk hswap_bd M diagSame diagCross hSame_mod hCross_mod hSame_bd
-            hCross_bd _ u v (BFV.phase_encrypt t s a v _) (not_not.mp hv) hmargin row col
+          bfv_batchEquiv_decrypt_fullLinear hm ζ hprim hn hq s keys.babyKeys e_baby hbaby_bd
+            keys.giantKeys e_giant hgiant_bd
+            (by simpa only [Nat.cast_one, one_zsmul] using hbaby_ksk)
+            (by simpa only [Nat.cast_one, one_zsmul] using hgiant_ksk)
+            keys.swapKey e_swap (by simpa only [Nat.cast_one, one_zsmul] using hswap_ksk) hswap_bd
+            M diagSame diagCross hSame_mod hCross_mod hSame_bd hCross_bd _ u v
+            (BFV.phase_encrypt t s a v _) (not_not.mp hv) hmargin row col
       rw [PMF.toOuterMeasure_pure_apply, hdec, ite_eq_right hev, ENNReal.coe_zero]).trans_eq ?_
   simp only [add_zero, add_assoc]
 

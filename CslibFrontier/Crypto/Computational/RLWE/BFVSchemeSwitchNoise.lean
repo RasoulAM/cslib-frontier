@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
@@ -38,7 +37,7 @@ end-to-end slotwise LUT evaluation `bfvEvalLUT` (background: [ChenDaiKimSong2021
 [SmartVercauteren2014], [Vershynin2018]):
 
 1. **Failure games** (`bfvSlotsToLWEFailureGame`, `lweToBFVSlotsFailureGame`,
-   `bfvEvalLUTFailureGame`): reuse `SlotBatching.bfvFullLinearKeyLaw`,
+   `bfvEvalLUTFailureGame`): reuse `SlotBatching.fullLinearKeyLaw 1`,
    `CoeffExpansion.expandKSKLaw`, and `TFHE.tfheEvalKeyLaw` conditional on sampled secrets
    `(s, s_in)` (sampling only the `(n₁ - 1) + (n₂ - 1) + 1` active BSGS/swap keys, so `n₁ ≤ 1` and
    `n₂ ≤ 1` incur no dead shift-`0` tail terms).
@@ -148,7 +147,7 @@ open scoped NNReal ENNReal
 
 open Classical in
 /-- Probabilistic noise-budget failure game for `bfvSlotsToLWE`: samples RLWE secret `s`, uniform
-mask `a`, input error `v`, and active BSGS/swap keys from `SlotBatching.bfvFullLinearKeyLaw`,
+mask `a`, input error `v`, and active BSGS/swap keys from `SlotBatching.fullLinearKeyLaw 1`,
 encrypts `(batchEquiv hm ζ hprim).symm u`, runs `bfvSlotsToLWE`, and returns `true` iff some
 extracted LWE ciphertext has no integer error `e_r` within `B_out` around
 `BFV.delta q t * (u ((slotIndexEquiv hm).symm r)).val` modulo `q`. -/
@@ -165,10 +164,9 @@ extracted LWE ciphertext has no integer error `e_r` within `B_out` around
   let s ← sRLWELaw
   let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
   let v ← inErrLaw
-  let ⟨babyKeys, giantKeys, swapKey⟩ ←
-    bfvFullLinearKeyLaw b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
+  let keys ← fullLinearKeyLaw 1 b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
   let ct := BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)
-  let cts := bfvSlotsToLWE b babyKeys giantKeys swapKey diagSame diagCross ct
+  let cts := bfvSlotsToLWE b keys.babyKeys keys.giantKeys keys.swapKey diagSame diagCross ct
   pure (decide (∃ r : Fin (2 ^ m), ¬ ∃ e_r : ℤ,
     cts[r.val].phase s.coeffs =
       ((BFV.delta q t : ℤ) *
@@ -179,7 +177,7 @@ extracted LWE ciphertext has no integer error `e_r` within `B_out` around
 open Classical in
 /-- Probabilistic decoding-failure game for `lweToBFVSlots`: samples RLWE secret `s`, `m` Galois
 expansion keys via `CoeffExpansion.expandKSKLaw`, active BSGS/swap keys via
-`SlotBatching.bfvFullLinearKeyLaw`, `2 ^ m` independent uniform LWE masks, and `2 ^ m` independent
+`SlotBatching.fullLinearKeyLaw 1`, `2 ^ m` independent uniform LWE masks, and `2 ^ m` independent
 integer LWE input errors from `inErrLaw`, runs `lweToBFVSlots`, decrypts via `BFV.decrypt t s` and
 `batchEquiv`, and returns `true` iff the decoded slots differ from `expected`. -/
 @[expose] noncomputable def lweToBFVSlotsFailureGame {m t q : ℕ} [Fact t.Prime] [NeZero q]
@@ -195,18 +193,18 @@ integer LWE input errors from `inErrLaw`, runs `lweToBFVSlots`, decrypts via `BF
     (w : Fin (2 ^ m) → ZMod t) (expected : Fin 2 → Fin (2 ^ m / 2) → ZMod t) : Game := do
   let s ← sRLWELaw
   let expKeys ← expandKSKLaw le_rfl ℓ_pk b_pk (expErrLaw.map (castPoly (q := q))) s
-  let ⟨babyKeys, giantKeys, swapKey⟩ ←
-    bfvFullLinearKeyLaw b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
+  let keys ← fullLinearKeyLaw 1 b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
   let a ← Probability.PMF.iid (PMF.uniformOfFintype (Fin (2 ^ m) → ZMod q)) (2 ^ m)
   let eIn ← Probability.PMF.piFin inErrLaw
   let cts : Vector (LWECiphertext (2 ^ m) q) (2 ^ m) := Vector.ofFn fun r =>
     ⟨a r, a r ⬝ᵥ s.coeffs + ((BFV.delta q t : ℤ) * ((w r).val : ℤ) + eIn r : ZMod q)⟩
-  let out := lweToBFVSlots b_pk b expKeys babyKeys giantKeys swapKey diagSame diagCross cts
+  let out := lweToBFVSlots b_pk b expKeys keys.babyKeys keys.giantKeys keys.swapKey diagSame
+    diagCross cts
   pure (decide (batchEquiv hm ζ hprim (BFV.decrypt t s out) ≠ expected))
 
 open Classical in
 /-- End-to-end probabilistic decoding-failure game for `bfvEvalLUT`: samples `(s, s_in)`, fresh
-uniform mask `a`, input error `v`, active BSGS/swap keys via `SlotBatching.bfvFullLinearKeyLaw`,
+uniform mask `a`, input error `v`, active BSGS/swap keys via `SlotBatching.fullLinearKeyLaw 1`,
 expansion keys via `CoeffExpansion.expandKSKLaw`, and bootstrapping/LWE key-switching keys via
 `TFHE.tfheEvalKeyLaw`, encrypts `(batchEquiv hm ζ hprim).symm u`, runs `bfvEvalLUT`, and returns
 `true` iff the decrypted slot vector differs from `g`. -/
@@ -232,13 +230,12 @@ expansion keys via `CoeffExpansion.expandKSKLaw`, and bootstrapping/LWE key-swit
   let s_in ← sInLaw
   let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
   let v ← inErrLaw
-  let ⟨babyKeys, giantKeys, swapKey⟩ ←
-    bfvFullLinearKeyLaw b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
+  let keys ← fullLinearKeyLaw 1 b ℓ n₁ n₂ s babyErrLaw giantErrLaw swapErrLaw
   let expKeys ← expandKSKLaw le_rfl ℓ_pk b_pk (expErrLaw.map (castPoly (q := q))) s
   let ek ← tfheEvalKeyLaw b_g b_ks s s_in bkErrLaw kskErrLaw
   let ct := BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)
-  let out := bfvEvalLUT b b_g b_ks b_pk babyKeys giantKeys swapKey diagSameS2C diagCrossS2C
-    ek.bk ek.ksk f expKeys diagSameC2S diagCrossC2S ct
+  let out := bfvEvalLUT b b_g b_ks b_pk keys.babyKeys keys.giantKeys keys.swapKey diagSameS2C
+    diagCrossS2C ek.bk ek.ksk f expKeys diagSameC2S diagCrossC2S ct
   pure (decide (batchEquiv hm ζ hprim (BFV.decrypt t s out) ≠ g))
 
 /-! ### 2. Forward `bfvSlotsToLWE` Failure Bounds -/
@@ -282,16 +279,18 @@ theorem succProbability_bfvSlotsToLWEFailureGame_le {m t q : ℕ} [Fact t.Prime]
       (((∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
         ((∑ i : Fin (n₂ - 1), (ℓ : ℝ≥0) * δ_giant i) + (ℓ : ℝ≥0) * δ_swap) : ℝ≥0) : ℝ≥0∞)
       fun v _ hv => ?_).trans (add_le_add hin le_rfl)
-  refine (SlotBatching.toOuterMeasure_bfvFullLinearKeyLaw_bind_le s babyErrLaw giantErrLaw
-      swapErrLaw δ_baby δ_giant δ_swap 0 hbaby hgiant hswap {true} _ fun babyKeys giantKeys swapKey
+  refine (SlotBatching.toOuterMeasure_fullLinearKeyLaw_bind_le 1 s babyErrLaw giantErrLaw
+      swapErrLaw δ_baby δ_giant δ_swap 0 hbaby hgiant hswap {true} _ fun keys
         ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩ ⟨e_swap, hs_k, hs_b⟩ => by
-      have hmid := bfvSlotsToLWE_phase_and_noise_le hm ζ hprim hn hq s babyKeys e_baby hb_k hb_b
-        giantKeys e_giant hg_k hg_b swapKey e_swap hs_k hs_b diagSame diagCross hSame_mod
+      have hmid := bfvSlotsToLWE_phase_and_noise_le hm ζ hprim hn hq s keys.babyKeys e_baby
+        (by simpa only [Nat.cast_one, one_zsmul] using hb_k) hb_b keys.giantKeys e_giant
+        (by simpa only [Nat.cast_one, one_zsmul] using hg_k) hg_b keys.swapKey e_swap
+        (by simpa only [Nat.cast_one, one_zsmul] using hs_k) hs_b diagSame diagCross hSame_mod
         hCross_mod hSame_bd hCross_bd (BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)) u
         (BFV.plainLift ((batchEquiv hm ζ hprim).symm u)) v (BFV.phase_encrypt t s a v _)
         (BFV.castPoly_plainLift _) (BFV.abs_plainLift_le _) (not_not.mp hv)
       have hall : ∀ r : Fin (2 ^ m), ∃ e_r : ℤ,
-          (bfvSlotsToLWE b babyKeys giantKeys swapKey diagSame diagCross
+          (bfvSlotsToLWE b keys.babyKeys keys.giantKeys keys.swapKey diagSame diagCross
             (BFV.encrypt t s a v ((batchEquiv hm ζ hprim).symm u)))[r.val].phase s.coeffs =
             ((BFV.delta q t : ℤ) *
               ((u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2).val : ℤ) +
@@ -415,20 +414,21 @@ private theorem toOuterMeasure_lweToBFVSlotsGame_le
       (errRest := (∑ j : Fin (n₁ - 1), (ℓ : ℝ≥0) * δ_baby j) +
         (∑ i : Fin (n₂ - 1), (ℓ : ℝ≥0) * δ_giant i) + (ℓ : ℝ≥0) * δ_swap +
         ∑ r : Fin (2 ^ m), δ_in r) (fun _ => hexp) ev _ fun expKeys hexpK =>
-    SlotBatching.toOuterMeasure_bfvFullLinearKeyLaw_bind_le s babyErrLaw giantErrLaw swapErrLaw
+    SlotBatching.toOuterMeasure_fullLinearKeyLaw_bind_le 1 s babyErrLaw giantErrLaw swapErrLaw
       δ_baby δ_giant δ_swap (∑ r : Fin (2 ^ m), δ_in r) hbaby hgiant hswap ev _
-      fun babyKeys giantKeys swapKey
-        ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩ ⟨e_swap, hs_k, hs_b⟩ =>
+      fun keys ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩ ⟨e_swap, hs_k, hs_b⟩ =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_).trans_eq (by simp only [add_assoc])
   refine (PMF.toOuterMeasure_bind_le_add _ _ {eIn | ¬ ∀ r, |eIn r| ≤ (B_in : ℤ)} ev 0
       fun eIn _ heIn => ?_).trans (by simpa only [add_zero] using hbad_in)
-  have hEq : batchEquiv hm ζ hprim (BFV.decrypt t s (lweToBFVSlots b_pk b expKeys babyKeys
-      giantKeys swapKey diagSame diagCross (Vector.ofFn fun r =>
+  have hEq : batchEquiv hm ζ hprim (BFV.decrypt t s (lweToBFVSlots b_pk b expKeys keys.babyKeys
+      keys.giantKeys keys.swapKey diagSame diagCross (Vector.ofFn fun r =>
         ⟨a r, a r ⬝ᵥ s.coeffs + ((BFV.delta q t : ℤ) * ((w r).val : ℤ) + eIn r : ZMod q)⟩))) =
       fun row col => w (slotIndex m row col) :=
     funext fun row => funext fun col =>
       bfv_batchEquiv_decrypt_lweToBFVSlots hm hq_odd ζ hprim hn hq_pk hq_lin s expKeys hexpK
-        babyKeys e_baby hb_k hb_b giantKeys e_giant hg_k hg_b swapKey e_swap hs_k hs_b
+        keys.babyKeys e_baby (by simpa only [Nat.cast_one, one_zsmul] using hb_k) hb_b
+        keys.giantKeys e_giant (by simpa only [Nat.cast_one, one_zsmul] using hg_k) hg_b
+        keys.swapKey e_swap (by simpa only [Nat.cast_one, one_zsmul] using hs_k) hs_b
         diagSame diagCross hSame_mod hCross_mod hSame_bd hCross_bd _ w eIn
         (fun r => by simp [LWECiphertext.phase]) (not_not.mp heIn) hdec row col
   rw [PMF.toOuterMeasure_pure_apply, hEq, ite_eq_right hev]
@@ -531,20 +531,9 @@ theorem succProbability_lweToBFVSlotsFailureGame_le_of_subgaussian
         ((n₁ - 1 : ℕ) : ℝ≥0) * ((ℓ : ℝ≥0) * tail B_ksk σ_baby) +
         ((n₂ - 1 : ℕ) : ℝ≥0) * ((ℓ : ℝ≥0) * tail B_ksk σ_giant) +
         (ℓ : ℝ≥0) * tail B_ksk σ_swap + ((2 ^ m : ℕ) : ℝ≥0) * scalarTail B_in σ_in := by
-  have hin (r : Fin (2 ^ m)) : ((μ_in r).map val_in).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤
-      Real.toNNReal (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_in : ℝ) ^ 2))) := by
-    rw [PMF.toOuterMeasure_map_apply,
-      ← ENNReal.ofReal_toReal (Probability.PMF.toOuterMeasure_ne_top _ _)]
-    refine ENNReal.ofReal_le_ofReal ?_
-    have hsub : val_in ⁻¹' {e | ¬ |e| ≤ (B_in : ℤ)} ⊆
-        {x | ((B_in + 1 : ℕ) : ℝ) ≤ |(val_in x : ℝ)|} := fun x hx => by
-      change ((B_in + 1 : ℕ) : ℝ) ≤ |(val_in x : ℝ)|
-      have hlt : (B_in : ℤ) < |val_in x| := lt_of_not_ge hx
-      exact_mod_cast show (B_in : ℤ) + 1 ≤ |val_in x| by omega
-    refine (ENNReal.toReal_mono (Probability.PMF.toOuterMeasure_ne_top _ _)
-      (MeasureTheory.OuterMeasure.mono _ hsub)).trans ?_
-    simpa only [NNReal.coe_pow] using Probability.PMF.toOuterMeasure_abs_ge_toReal_le (μ_in r)
-      (fun x => (val_in x : ℝ)) (σ_in ^ 2) (Nat.cast_nonneg (B_in + 1)) (hsub_in r)
+  have hin (r : Fin (2 ^ m)) :=
+    Probability.PMF.toOuterMeasure_map_abs_gt_le_of_subgaussian (μ_in r) val_in σ_in B_in
+      (hsub_in r)
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
     succProbability_lweToBFVSlotsFailureGame_le hm hq_odd ζ hprim b_pk ℓ_pk B_exp b ℓ n₁ n₂
       B_ksk B_d B_in hn hq_pk hq_lin sRLWELaw _ _ _ _ _ diagSame diagCross hSame_mod hCross_mod
@@ -793,22 +782,25 @@ private theorem toOuterMeasure_bfvEvalLUTFailureGame_le
         ((ℓ : ℝ≥0) * δ_swap +
           ((m * ℓ_pk : ℝ≥0) * δ_exp + ((if n ≠ 0 then δ_bk else 0) + δ_ksk)))) : ℝ≥0) : ℝ≥0∞)
       fun v _ hv => ?_).trans (add_le_add hin le_rfl)
-  refine (SlotBatching.toOuterMeasure_bfvFullLinearKeyLaw_bind_le s babyErrLaw giantErrLaw
+  refine (SlotBatching.toOuterMeasure_fullLinearKeyLaw_bind_le 1 s babyErrLaw giantErrLaw
       swapErrLaw δ_baby δ_giant δ_swap
       ((m * ℓ_pk : ℝ≥0) * δ_exp + (if n ≠ 0 then δ_bk else 0) + δ_ksk) hbaby hgiant hswap ev _
-      fun babyKeys giantKeys swapKey ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩
+      fun keys ⟨e_baby, hb_k, hb_b⟩ ⟨e_giant, hg_k, hg_b⟩
         ⟨e_swap, hs_k, hs_b⟩ =>
     (toOuterMeasure_expandKSKLaw_bind_le le_rfl s expErrLaw (δ_exp := δ_exp)
       (errRest := (if n ≠ 0 then δ_bk else 0) + δ_ksk) (fun _ => hexp) ev _
       fun expKeys hexpK => by
+      have hb_k' := by simpa only [Nat.cast_one, one_zsmul] using hb_k
+      have hg_k' := by simpa only [Nat.cast_one, one_zsmul] using hg_k
+      have hs_k' := by simpa only [Nat.cast_one, one_zsmul] using hs_k
       by_cases hn0 : n = 0
       · subst hn0
         rw [ite_eq_right (not_not.mpr rfl), zero_add]
         exact PMF.toOuterMeasure_bind_le _ _ _ fun bk =>
           toOuterMeasure_bfvEvalLUT_ksk_le (B_rgsw := B_rgsw) hm hq_odd ζ hprim hn hq_lin
             (by simpa only [mul_one] using Nat.lt_two_pow_self.le : q ≤ 2 ^ (q * 1)) hq_ks hq_pk
-            s s_in a v (not_not.mp hv) babyKeys e_baby hb_k hb_b giantKeys e_giant hg_k hg_b
-            swapKey e_swap hs_k hs_b expKeys hexpK Fin.elim0 Fin.elim0 Fin.elim0
+            s s_in a v (not_not.mp hv) keys.babyKeys e_baby hb_k' hb_b keys.giantKeys e_giant
+            hg_k' hg_b keys.swapKey e_swap hs_k' hs_b expKeys hexpK Fin.elim0 Fin.elim0 Fin.elim0
             (fun k => k.elim0) (fun k => k.elim0) (fun k => k.elim0)
             diagSameS2C diagCrossS2C diagSameC2S diagCrossC2S hSameS2C_mod hCrossS2C_mod
             hSameS2C_bd hCrossS2C_bd hSameC2S_mod hCrossC2S_mod hSameC2S_bd hCrossC2S_bd
@@ -819,11 +811,11 @@ private theorem toOuterMeasure_bfvEvalLUTFailureGame_le
         exact (toOuterMeasure_rgswVec_bind_le b_g B_rgsw s (fun i => if s_in i then 1 else 0)
           bkErrLaw δ_bk δ_ksk ev _ (hbk hn0) fun bk ⟨e₀, e₁, hbk_k, he₀, he₁⟩ =>
             toOuterMeasure_bfvEvalLUT_ksk_le (B_rgsw := B_rgsw) hm hq_odd ζ hprim hn hq_lin
-              (hq_g hn0) hq_ks hq_pk s s_in a v (not_not.mp hv) babyKeys e_baby hb_k hb_b
-              giantKeys e_giant hg_k hg_b swapKey e_swap hs_k hs_b expKeys hexpK bk e₀ e₁ hbk_k
-              he₀ he₁ diagSameS2C diagCrossS2C diagSameC2S diagCrossC2S hSameS2C_mod hCrossS2C_mod
-              hSameS2C_bd hCrossS2C_bd hSameC2S_mod hCrossC2S_mod hSameC2S_bd hCrossC2S_bd
-              f hf mSlot u gActual g tol hfg htol hflat
+              (hq_g hn0) hq_ks hq_pk s s_in a v (not_not.mp hv) keys.babyKeys e_baby hb_k' hb_b
+              keys.giantKeys e_giant hg_k' hg_b keys.swapKey e_swap hs_k' hs_b expKeys hexpK bk e₀
+              e₁ hbk_k he₀ he₁ diagSameS2C diagCrossS2C diagSameC2S diagCrossC2S hSameS2C_mod
+              hCrossS2C_mod hSameS2C_bd hCrossS2C_bd hSameC2S_mod hCrossC2S_mod hSameC2S_bd
+              hCrossC2S_bd f hf mSlot u gActual g tol hfg htol hflat
               hdec kskErrLaw δ_ksk hksk ev hev _ (fun _ => rfl)).trans_eq
           (by rw [ENNReal.coe_add])).trans_eq (by simp only [add_assoc])).trans_eq
     (by simp only [add_assoc])
@@ -1225,17 +1217,6 @@ private example :
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 16384),
     max_le h2 (by norm_num : (0 : ℝ) ≤ 1 / 131072)]
 
-private theorem coinPoly2_tail_zero :
-    ((Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool).map fun ω =>
-      Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1).toOuterMeasure
-      {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ 0 := by
-  rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-  rw [PMF.mem_support_map_iff] at he
-  obtain ⟨ω, _, rfl⟩ := he
-  exact hbad fun i => by
-    dsimp only [Negacyclic.coeffs_ofCoeffs]
-    cases ω i <;> decide
-
 -- W1b: Closed exact `= 1` noise-shift failure witness for `lweToBFVSlotsFailureGame` at `m = 1`
 -- (`d = 2, h = 1, n₁ = 1, n₂ = 1`), `t = 5`, `ζ = 2`, odd `q = 2 ^ 25 + 1` (`q % 5 = 3 ≠ 0`),
 -- fair `±1` coin errors (`B = 1`), shifting `w = ![1, 4]` to `w' = ![2, 4]`.
@@ -1263,12 +1244,13 @@ private example :
         (fun row col => w (slotIndex 1 row col))).succProbability = 1 := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have hodd : Odd (2 ^ 25 + 1) := ⟨2 ^ 24, by decide⟩
-  have hsc : ((PMF.uniformOfFintype Bool).map fun x => if x then (1 : ℤ) else -1).toOuterMeasure
-      {e | ¬ |e| ≤ (1 : ℤ)} ≤ 0 := by
-    rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-    rw [PMF.mem_support_map_iff] at he
-    obtain ⟨b, _, rfl⟩ := he
-    exact hbad (by cases b <;> decide)
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1)
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs]; cases ω i <;> decide
+  have hsc := TFHE.toOuterMeasure_map_not_le_zero (PMF.uniformOfFintype Bool)
+    (fun x => if x then (1 : ℤ) else -1) (fun e => |e| ≤ (1 : ℤ)) fun b _ => by cases b <;> decide
   exact ⟨by decide, succProbability_lweToBFVSlotsFailureGame_shift_eq_one
     (m := 1) (t := 5) (q := 2 ^ 25 + 1) (by decide) hodd 2
     (negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide))
@@ -1276,8 +1258,8 @@ private example :
     _ (fun _ => _) (fun _ => _) _ (fun _ => _) _ _
     (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _)
     (fun _ _ _ => abs_centerLiftPoly_le _ _) (fun _ _ _ => abs_centerLiftPoly_le _ _)
-    ![1, 4] ![2, 4] (by decide) (by decide) coinPoly2_tail_zero (fun _ => coinPoly2_tail_zero)
-    (fun _ => coinPoly2_tail_zero) coinPoly2_tail_zero (fun _ => hsc)⟩
+    ![1, 4] ![2, 4] (by decide) (by decide) hpoly (fun _ => hpoly)
+    (fun _ => hpoly) hpoly (fun _ => hsc)⟩
 
 -- W2: Boundary witness at `m = 1, n₁ = 1, n₂ = 1` (zero baby/giant keys), `t = 5, ζ = 2`,
 -- `q = 2 ^ 25 + 1` (`q % 5 = 3 ≠ 0`), and `σ = 0` (hypothesis-dischargeability only: at `σ = 0`,
@@ -1345,7 +1327,7 @@ private example :
     funext r c
     fin_cases r <;> fin_cases c <;> rfl
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  simp only [bfvSlotsToLWEFailureGame, bfvFullLinearKeyLaw, fullLinearKeyLaw, pmf_norm, hzeroU,
+  simp only [bfvSlotsToLWEFailureGame, fullLinearKeyLaw, pmf_norm, hzeroU,
     map_zero, Pi.zero_apply, ZMod.val_zero, Nat.cast_zero, Int.cast_zero, mul_zero, zero_add]
   refine PMF.toOuterMeasure_bind_le _ _ _ fun s =>
     PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -1372,17 +1354,6 @@ private example :
     exact absurd h1 (by decide)
   rw [PMF.toOuterMeasure_pure_apply, ite_eq_right (fun h =>
     absurd hbad (decide_eq_false_iff_not.mp (Set.mem_singleton_iff.mp h)))]
-
-private theorem coinKsk24_tail_zero :
-    ((Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool).map
-      fun ω j r => if ω (j, r) then (1 : ℤ) else -1).toOuterMeasure
-      {err | ¬ ∀ j r, |err j r| ≤ (1 : ℤ)} ≤ 0 := by
-  rw [Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ fun e he hbad => ?_]
-  rw [PMF.mem_support_map_iff] at he
-  obtain ⟨ω, _, rfl⟩ := he
-  exact hbad fun j r => by
-    dsimp only
-    split_ifs <;> norm_num
 
 -- Negative witness for `bfvEvalLUTFailureGame`: target mismatch `g = ![![1], ![0]] ≠ 0` against
 -- the constant-zero negacyclic LUT at `m = 1, n = 1, n₁ = n₂ = 1, t = 5, q = 2 ^ 25 + 1`
@@ -1424,6 +1395,15 @@ private example :
         (fun x : Bool => if x then (1 : ℤ) else -1)
         (fun (_ : Fin 1) (_ : RGSWCoeffIdx 2 4) => PMF.uniformOfFintype Bool) 1 0
         fun _ _ => by simp
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> decide
+  have hksk := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
+    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
+    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero, ne_eq,
       not_false_eq_true, one_ne_zero, ↓reduceIte] using
@@ -1441,9 +1421,8 @@ private example :
       (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _)
       (fun _ _ _ => abs_centerLiftPoly_le _ _) (fun _ _ _ => abs_centerLiftPoly_le _ _)
       (fun r c => ⟨0, by fin_cases r <;> fin_cases c <;> simp⟩) (fun _ _ _ _ => rfl) (by decide)
-      {false} (by decide) 0 (fun _ => 0) (fun _ => 0) 0 0 0 0 coinPoly2_tail_zero
-      (fun _ => coinPoly2_tail_zero) (fun _ => coinPoly2_tail_zero) coinPoly2_tail_zero
-      coinPoly2_tail_zero (fun _ => hbk) coinKsk24_tail_zero
+      {false} (by decide) 0 (fun _ => 0) (fun _ => 0) 0 0 0 0 hpoly
+      (fun _ => hpoly) (fun _ => hpoly) hpoly hpoly (fun _ => hbk) hksk
 
 -- Boundary witness for the `n ≠ 0` guards in `succProbability_bfvEvalLUTFailureGame_le`:
 -- at `n = 0, b_g = 0, ℓ_g = 0, δ_bk = 1` (constant-zero LUT, `m = 1, t = 5, q = 2 ^ 25 + 1`),
@@ -1476,6 +1455,15 @@ private example :
   intro q hprim coin polyLaw bkLaw kskLaw s2cS s2cC c2sS c2sC
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have hodd : Odd q := ⟨2 ^ 24, by decide⟩
+  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
+    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
+    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
+    fun ω _ i => by dsimp only [Negacyclic.coeffs_ofCoeffs, coin]; cases ω i <;> decide
+  have hksk := TFHE.toOuterMeasure_map_not_le_zero
+    (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
+    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
+    fun ω _ j r => by dsimp only [coin]; cases ω (j, r) <;> norm_num
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ne_eq, not_true_eq_false, ↓reduceIte] using
     succProbability_bfvEvalLUTFailureGame_le (m := 1) (t := 5) (q := q) (n := 0)
       (b := 10) (ℓ := 4) (n₁ := 1) (n₂ := 1) (b_g := 0) (ℓ_g := 0) (b_ks := 10) (ℓ_ks := 4)
@@ -1491,8 +1479,7 @@ private example :
       (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _)
       (fun _ _ _ => abs_centerLiftPoly_le _ _) (fun _ _ _ => abs_centerLiftPoly_le _ _)
       (fun r c => ⟨0, by fin_cases r <;> fin_cases c <;> simp⟩) (fun _ _ _ _ => rfl) (by decide)
-      0 (fun _ => 0) (fun _ => 0) 0 0 1 0 coinPoly2_tail_zero
-      (fun _ => coinPoly2_tail_zero) (fun _ => coinPoly2_tail_zero) coinPoly2_tail_zero
-      coinPoly2_tail_zero (fun h => (h rfl).elim) coinKsk24_tail_zero
+      0 (fun _ => 0) (fun _ => 0) 0 0 1 0 hpoly
+      (fun _ => hpoly) (fun _ => hpoly) hpoly hpoly (fun h => (h rfl).elim) hksk
 
 end Cslib.Crypto.RLWE.BFVSchemeSwitch
