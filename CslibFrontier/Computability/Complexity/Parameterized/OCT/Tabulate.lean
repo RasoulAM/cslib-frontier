@@ -11,7 +11,9 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Closure
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Compression
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.PortBlocking
+public import Mathlib.Data.Finset.Sort
 public import Mathlib.Logic.Equiv.Fin.Basic
+import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Data.List.NodupEquivFin
 
 /-!
@@ -61,13 +63,51 @@ theorem ofFn_onList [Fintype U] [DecidableEq U] (l : List U) (nd : l.Nodup)
     rw [List.getElem_ofFn]
     rfl
 
+/-- Restricting the input order to the retained vertices simply filters the input list. -/
+theorem ofFn_retained [Fintype U] [DecidableEq U] (l : List U) (nd : l.Nodup)
+    (all : l.toFinset = Finset.univ) (Z : Finset U) :
+    let e := onList l nd all
+    let _ := LinearOrder.lift' e.symm e.symm.injective
+    (List.ofFn (Fintype.orderIsoFinOfCardEq ↥Z rfl)).map Subtype.val =
+      l.filter fun i => decide (i ∈ Z) := by
+  intro e inst
+  let a := Fintype.orderIsoFinOfCardEq ↥Z rfl
+  have he : StrictMono e := by
+    intro i j hij
+    change e.symm (e i) < e.symm (e j)
+    simpa using hij
+  have hs : l.SortedLT := (ofFn_onList l nd all) ▸ he.sortedLT_ofFn
+  rw [List.map_ofFn]
+  apply ((Subtype.val_strictMono _).comp a.strictMono).sortedLT_ofFn.eq_of_mem_iff
+    (hs.pairwise.filter _).sortedLT
+  intro x
+  have hx : x ∈ l := List.mem_toFinset.mp (all.symm ▸ Finset.mem_univ x)
+  rw [List.mem_ofFn, List.mem_filter, and_iff_right hx, decide_eq_true_eq]
+  exact ⟨fun ⟨i, hi⟩ => hi ▸ (a i).property, fun h =>
+    ⟨a.symm ⟨x, h⟩, congrArg Subtype.val (a.apply_symm_apply _)⟩⟩
+
 /-- Concatenate two enumerations, putting the left summand first. -/
 @[expose] def sumEnum (a : Fin n ≃ U) (b : Fin m ≃ P) : Fin (n + m) ≃ U ⊕ P :=
   finSumFinEquiv.symm.trans (a.sumCongr b)
 
+private theorem ofFn_sumEnum (a : Fin n ≃ U) (b : Fin m ≃ P) :
+    List.ofFn (sumEnum a b) = (List.ofFn a).map Sum.inl ++ (List.ofFn b).map Sum.inr := by
+  rw [List.ofFn_add, List.map_ofFn, List.map_ofFn]
+  change (List.ofFn fun i => sumEnum a b (Fin.castAdd m i)) ++ _ = _
+  simp only [sumEnum, Equiv.trans_apply, finSumFinEquiv_symm_apply_castAdd,
+    finSumFinEquiv_symm_apply_natAdd, Equiv.sumCongr_apply, Sum.map_inl, Sum.map_inr,
+    Function.comp_def]
+
 /-- Enumerate both labels of each boundary vertex consecutively, false before true. -/
 @[expose] def portEnum (w : Fin m ≃ W) : Fin (m * 2) ≃ W × Bool :=
   finProdFinEquiv.symm.trans (w.prodCongr finTwoEquiv)
+
+/-- The port numbering is the row-major list product with the two Boolean labels. -/
+theorem ofFn_portEnum (w : Fin m ≃ W) : List.ofFn (portEnum w) = List.ofFn w ×ˢ [false, true] := by
+  refine (List.flatMap_ofFn_prod (fun i j => (w i, finTwoEquiv j))).symm.trans ?_
+  change _ = (List.ofFn w).flatMap (fun x => [false, true].map (Prod.mk x))
+  rw [List.ofFn_eq_map (f := ⇑w), List.flatMap_map]
+  rfl
 
 /-- Test an original or copy row without comparing boundary labels. -/
 instance [DecidableEq H] (G : Digraph (PortVertex W H)) [DecidableRel G.Adj] :
@@ -105,6 +145,14 @@ abbrev dim (W H : Type*) [Fintype W] [Fintype H] :=
 @[expose] def vertices (G : Instance W H) (hg : Enumerates G) : Fin (dim W H) ≃ PortVertex W H :=
   let ports := portEnum (onList G.w hg.wnodup hg.wtotal)
   sumEnum (onList G.h hg.hnodup hg.htotal) (sumEnum ports ports)
+
+/-- The index order lists the interior, then both port blocks in boundary order. -/
+theorem ofFn_vertices (G : Instance W H) (hg : Enumerates G) :
+    List.ofFn (vertices G hg) = G.h.map Sum.inl ++
+      ((G.w ×ˢ [false, true]).map (fun p => Sum.inr (Sum.inl p)) ++
+       (G.w ×ˢ [false, true]).map (fun p => Sum.inr (Sum.inr p))) := by
+  simp only [vertices, ofFn_sumEnum, ofFn_portEnum, ofFn_onList, List.map_append, List.map_map,
+    Function.comp_def]
 
 /-- Exactly the discarded interior vertices may be internal to a torso segment. -/
 @[expose] def omitted (Z : Finset H) : PortVertex W H → Bool
