@@ -897,6 +897,109 @@ class RepoIndex:
         return [d for d in candidates if matches(d)]
 
 
+class _GitRefRepoIndex(RepoIndex):
+    """Read-only `RepoIndex` view at a historical git ref `ref`.
+
+    Untouched files (`rel not in touched`) are served directly from `root` to avoid redundant
+    `git show` invocations; files in `touched` are read from `git show <ref>:<rel>`.
+    """
+
+    def __init__(self, root: Path, ref: str, touched: set[str]) -> None:
+        super().__init__(root)
+        self._ref = ref
+        self._touched = touched
+        self._text_cache: dict[str, str | None] = {}
+        self._direct_imports_cache: dict[str, set[str]] = {}
+        self._reachable_cache: dict[str, set[str]] = {}
+
+    def _read_text(self, rel_path: str) -> str | None:
+        if rel_path in self._text_cache:
+            return self._text_cache[rel_path]
+        if rel_path in self._touched:
+            shown = _git(self.root, "show", f"{self._ref}:{rel_path}")
+            text = shown.stdout if shown.returncode == 0 else None
+        else:
+            path = (self.root / rel_path).resolve()
+            try:
+                path.relative_to(self.root)
+            except ValueError:
+                text = None
+            else:
+                text = (
+                    path.read_text(encoding="utf-8")
+                    if path.is_file() and not path.is_symlink()
+                    else None
+                )
+        self._text_cache[rel_path] = text
+        return text
+
+    def load_file(self, rel_path: str) -> ParsedLeanFile | None:
+        if rel_path in self._file_cache:
+            return self._file_cache[rel_path]
+        text = self._read_text(rel_path)
+        if text is None:
+            return None
+        parsed = parse_lean_file(rel_path, text)
+        self._file_cache[rel_path] = parsed
+        self._direct_imports_cache[rel_path] = set(parsed.imports)
+        return parsed
+
+    def direct_imports(self, rel_path: str) -> set[str]:
+        if rel_path in self._direct_imports_cache:
+            return self._direct_imports_cache[rel_path]
+        text = self._read_text(rel_path)
+        if text is None:
+            self._direct_imports_cache[rel_path] = set()
+            return self._direct_imports_cache[rel_path]
+        try:
+            imports = set(parse_lean_file(rel_path, text).imports)
+        except ValueError:
+            imports = {m.group(1) for m in _IMPORT_LINE_RE.finditer(text)}
+        self._direct_imports_cache[rel_path] = imports
+        return imports
+
+    def reachable_modules(self, start_file: str) -> set[str]:
+        if start_file in self._reachable_cache:
+            return self._reachable_cache[start_file]
+        seen: set[str] = set()
+        queue = list(self.direct_imports(start_file))
+        while queue:
+            mod = queue.pop()
+            if mod in seen:
+                continue
+            seen.add(mod)
+            if mod.startswith(("CslibFrontier.", "CslibFrontierTests.")):
+                for nxt in self.direct_imports(_module_to_path(mod)):
+                    if nxt not in seen:
+                        queue.append(nxt)
+        self._reachable_cache[start_file] = seen
+        return seen
+
+    def imports_reach_module(self, start_file: str, target_file: str) -> bool:
+        return _path_to_module(target_file) in self.reachable_modules(start_file)
+
+    def _ensure_library_index(self) -> None:
+        if self._library_indexed:
+            return
+        self._library_indexed = True
+        listed = _git(self.root, "ls-tree", "-r", "--name-only", self._ref, "--", "CslibFrontier")
+        if listed.returncode != 0:
+            return
+        for rel in sorted(listed.stdout.splitlines()):
+            if not rel.endswith(".lean"):
+                continue
+            try:
+                loaded = self.load_file(rel)
+            except ValueError:
+                continue
+            if loaded is None:
+                continue
+            for decl in loaded.decls:
+                if decl.full_name:
+                    self._by_full[decl.full_name].append(decl)
+                    self._by_short[decl.short_name].append(decl)
+
+
 def _ident_pattern(token: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w'.!?]){re.escape(token)}(?![\w'!?])")
 
@@ -1614,9 +1717,17 @@ def audit_repository(
     if base_ref is not None:
         cmp_base = comparison_base(resolved_root, base_ref)
         touched = changed_paths(resolved_root, cmp_base)
+        if not touched:
+            return standards_files, []
         touched_lib_lean = tuple(
             sorted(p for p in touched if p.endswith(".lean") and p.startswith("CslibFrontier/"))
         )
+        touched_any_lean = any(
+            p.endswith(".lean") and p.startswith(("CslibFrontier/", "CslibFrontierTests/"))
+            for p in touched
+        )
+        if not touched_any_lean and not set(standards_files).intersection(touched):
+            return standards_files, []
 
     index = RepoIndex(resolved_root)
     base_decls_cache: dict[str, list[LeanDecl]] = {}
@@ -1650,6 +1761,7 @@ def audit_repository(
         return False
 
     base_map = baseline or {}
+    base_index: _GitRefRepoIndex | None = None
     audits: list[EntryAudit] = []
 
     def _entry_sig(e: StandardsEntry) -> tuple:
@@ -1672,54 +1784,56 @@ def audit_repository(
         text = (resolved_root / md_rel).read_text(encoding="utf-8")
         entries = parse_standards_text(resolved_root, md_rel, text)
         base_sigs: set[tuple] = set()
-        if cmp_base is not None and touched is not None and md_rel in touched:
-            shown = _git(resolved_root, "show", f"{cmp_base}:{md_rel}")
-            if shown.returncode == 0:
-                base_sigs = {
-                    _entry_sig(e)
-                    for e in parse_standards_text(resolved_root, md_rel, shown.stdout)
-                }
+        base_entries_by_key: dict[str, StandardsEntry] = {}
+        if cmp_base is not None and touched is not None:
+            if md_rel in touched:
+                shown = _git(resolved_root, "show", f"{cmp_base}:{md_rel}")
+                if shown.returncode == 0:
+                    base_entries = parse_standards_text(resolved_root, md_rel, shown.stdout)
+                    base_sigs = {_entry_sig(e) for e in base_entries}
+                    base_entries_by_key = {e.key: e for e in base_entries}
+            else:
+                base_entries_by_key = {e.key: e for e in entries}
         for entry in entries:
-            result = audit_entry(index, entry)
             if touched is not None:
-                lean_related: set[str] = set()
-                if entry.spec_file:
-                    lean_related.add(entry.spec_file)
-                if result.resolved_spec_file:
-                    lean_related.add(result.resolved_spec_file)
-                lean_related.update(m for m, _ in entry.module_decls)
-                lean_related.update(entry.security_files)
-                lean_related.update(result.resolved_security_files)
-                all_test_files: set[str] = set(entry.test_files)
-                if entry.test_file:
-                    all_test_files.add(entry.test_file)
-                lean_related.update(all_test_files)
-                for tf in all_test_files:
-                    for mod in index.direct_imports(tf):
-                        if mod.startswith(("CslibFrontier.", "CslibFrontierTests.")):
-                            lean_related.add(_module_to_path(mod))
-                    for mod in index.reachable_modules(tf):
-                        if (
-                            mod.startswith(("CslibFrontier.", "CslibFrontierTests."))
-                            and mod not in _GENERIC_CRYPTO_DEPS
-                            and not mod.startswith(_GENERIC_CRYPTO_PREFIXES)
-                        ):
-                            lean_related.add(_module_to_path(mod))
-                lean_touched = bool(lean_related.intersection(touched))
-                if not lean_touched and touched_lib_lean:
-                    implicit_names: list[str] = []
-                    if entry.spec_constant and not entry.spec_file:
-                        implicit_names.append(entry.spec_constant)
-                    if entry.security_theorems and not entry.security_files:
-                        implicit_names.extend(entry.security_theorems)
-                    if implicit_names:
-                        name_tuple = tuple(implicit_names)
-                        lean_touched = any(
-                            _touched_file_declares(rel, name_tuple) for rel in touched_lib_lean
-                        )
                 row_touched = entry.standards_file in touched and _entry_sig(entry) not in base_sigs
-                if not (lean_touched or row_touched):
-                    continue
+                if not row_touched:
+                    pre_lean: set[str] = set()
+                    if entry.spec_file:
+                        pre_lean.add(entry.spec_file)
+                    pre_lean.update(m for m, _ in entry.module_decls)
+                    pre_lean.update(entry.security_files)
+                    all_test_files_pre: set[str] = set(entry.test_files)
+                    if entry.test_file:
+                        all_test_files_pre.add(entry.test_file)
+                    pre_lean.update(all_test_files_pre)
+                    lean_touched_pre = bool(pre_lean.intersection(touched))
+                    if not lean_touched_pre and all_test_files_pre:
+                        for tf in all_test_files_pre:
+                            for mod in index.direct_imports(tf):
+                                if mod.startswith(("CslibFrontier.", "CslibFrontierTests.")):
+                                    pre_lean.add(_module_to_path(mod))
+                            for mod in index.reachable_modules(tf):
+                                if _is_specific_crypto_dep(mod) or mod.startswith(
+                                    "CslibFrontierTests.Crypto."
+                                ):
+                                    pre_lean.add(_module_to_path(mod))
+                        lean_touched_pre = bool(pre_lean.intersection(touched))
+                    if not lean_touched_pre and touched_lib_lean:
+                        implicit_names_pre: list[str] = []
+                        if entry.spec_constant and not entry.spec_file:
+                            implicit_names_pre.append(entry.spec_constant)
+                        if entry.security_theorems and not entry.security_files:
+                            implicit_names_pre.extend(entry.security_theorems)
+                        if implicit_names_pre:
+                            name_tuple_pre = tuple(implicit_names_pre)
+                            lean_touched_pre = any(
+                                _touched_file_declares(rel, name_tuple_pre)
+                                for rel in touched_lib_lean
+                            )
+                    if not lean_touched_pre:
+                        continue
+            result = audit_entry(index, entry)
             if result.status == "failed" and entry.key in base_map:
                 result = EntryAudit(
                     entry=result.entry,
@@ -1731,6 +1845,41 @@ def audit_repository(
                     verification_modes=result.verification_modes,
                     violations=result.violations,
                 )
+            elif (
+                result.status == "failed"
+                and cmp_base is not None
+                and touched is not None
+                and entry.key in base_entries_by_key
+            ):
+                if base_index is None:
+                    base_index = _GitRefRepoIndex(resolved_root, cmp_base, touched)
+                base_audit = audit_entry(base_index, base_entries_by_key[entry.key])
+                preexisting = {(v.code, v.message) for v in base_audit.violations}
+                new_violations = [
+                    v for v in result.violations if (v.code, v.message) not in preexisting
+                ]
+                if not new_violations:
+                    result = EntryAudit(
+                        entry=result.entry,
+                        status="baselined",
+                        resolved_constant=result.resolved_constant,
+                        resolved_spec_file=result.resolved_spec_file,
+                        resolved_security_files=result.resolved_security_files,
+                        verified_vectors=result.verified_vectors,
+                        verification_modes=result.verification_modes,
+                        violations=result.violations,
+                    )
+                elif len(new_violations) < len(result.violations):
+                    result = EntryAudit(
+                        entry=result.entry,
+                        status="failed",
+                        resolved_constant=result.resolved_constant,
+                        resolved_spec_file=result.resolved_spec_file,
+                        resolved_security_files=result.resolved_security_files,
+                        verified_vectors=result.verified_vectors,
+                        verification_modes=result.verification_modes,
+                        violations=new_violations,
+                    )
             audits.append(result)
     return standards_files, audits
 
