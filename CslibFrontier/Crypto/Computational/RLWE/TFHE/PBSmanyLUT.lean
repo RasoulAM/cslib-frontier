@@ -25,10 +25,13 @@ arbitrary moduli `q` (including even and power-of-two moduli; no `Odd q` require
 [ChillottiLigierOrfilaTap2021], [GentrySahaiWaters2013]):
 
 1. **Interleaved multi-LUT test polynomial** (`manyLUTTestPoly`,
+   `coeffs_manyLUTTestPoly_of_ge`,
    `coeffs_negacyclicMonomial_mul_manyLUTTestPoly`): stores `fs (j % κ) (j / κ)` at coefficient
-   `j` (materialized via `RLWE.materializePoly`), so rotating by `X^{-(κ * v)}` places `fs r v`
-   at coefficient `r` simultaneously for all `r : Fin κ`.
-2. **Single-blind-rotation multi-LUT PBS** (`pbsManyLUT`, `pbsManyLUT_phase`,
+   `j` for `j < κ * (d / κ)` and zero-pads trailing indices `j ≥ κ * (d / κ)` (materialized via
+   `RLWE.materializePoly`), so rotating by `X^{-(κ * v)}` when `κ ∣ d` places `fs r v` at
+   coefficient `r` simultaneously for all `r : Fin κ`.
+2. **Single-blind-rotation multi-LUT PBS** (`pbsManyLUT`, `pbsManyLUT_of_not_dvd`,
+   `pbsManyLUT_phase`,
    `pbsManyLUT_correct`, `pbsManyLUT_decode_correct`, `pbsManyLUT_one_eq_tfhePBS`,
    `pbsManyLUT_linComb_correct`): modulus-switches once to `2 * (d / κ)`, lifts exponents by `κ`
    to `ZMod (2 * d)`, executes `1` `blindRotate` (materialized via `RLWE.materializeCiphertext`),
@@ -56,9 +59,9 @@ arbitrary moduli `q` (including even and power-of-two moduli; no `Odd q` require
   `pbsManyLUT` trades domain resolution (`2 * (d / κ)` instead of `2 * d`) for arbitrary moduli
   `q` (including powers of two) and zero extra noise beyond `pbsNoiseBound`.
 * **Sharp boundaries and derived instances:** `pbsManyLUT` short-circuits to an empty/zero
-  `Vector` outside `0 < κ ∧ κ ≤ d`. When `κ ≤ d` and `¬ (κ ∣ d)`, `pbsManyLUT` still executes a
-  blind rotation, but no theorem here covers that non-dividing case. Under `[NeZero d]` and
-  `hκ : κ ∣ d`, both `κ ≠ 0` and `d / κ ≠ 0` follow automatically. `pbsManyLUT_phase` states
+  `Vector` outside `0 < κ ∧ κ ≤ d ∧ κ ∣ d`, avoiding non-homomorphic exponent lifting and tail
+  wraparound whenever `¬ (κ ∣ d)`. Under `[NeZero d]` and `hκ : κ ∣ d`, both `κ ≠ 0` and
+  `d / κ ≠ 0` follow automatically. `pbsManyLUT_phase` states
   negacyclicity per output `r` (so callers using only a subset of slots need not constrain unused
   tables). `pbsManyLUT_phase`, `pbsManyLUT_correct`, and `pbsManyLUT_linComb_correct` guard
   `hq_g`, `hq_ks`, `hksk`, and `he_ksk` on `n ≠ 0 →` (at `n = 0`, `blindRotate` performs zero
@@ -82,6 +85,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.coeffs_manyLUTTestPoly_of_ge`,
+  `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_of_not_dvd`: zero-padding of trailing `manyLUTTestPoly`
+  coefficients `j ≥ κ * (d / κ)` and zero-ciphertext short-circuiting of `pbsManyLUT` when
+  `¬ (κ ∣ d)`.
 * `Cslib.Crypto.RLWE.TFHE.coeffs_negacyclicMonomial_mul_manyLUTTestPoly`: rotating
   `manyLUTTestPoly κ fs` by `X^{-(κ * v)}` extracts `fs r v` at coefficient `r` (assuming
   negacyclicity for that single `r`).
@@ -130,13 +137,22 @@ private theorem phase_rotExtract {d q : ℕ} (k : Fin d) (S : Negacyclic (ZMod q
 
 /-- Materialized interleaved test polynomial packing `κ` lookup tables
 `fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q` into `Negacyclic (ZMod q) d` by placing
-`fs (j % κ) (j / κ)` at coefficient `j` (returning `0` when `κ = 0`). -/
+`fs (j % κ) (j / κ)` at coefficient `j` for `j < κ * (d / κ)` and zero-padding trailing
+coefficients `j ≥ κ * (d / κ)` (returning `0` when `κ = 0`). -/
 @[expose] def manyLUTTestPoly {d q : ℕ} (κ : ℕ)
     (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q) : Negacyclic (ZMod q) d :=
   materializePoly (Negacyclic.ofCoeffs fun j : Fin d =>
-    if hκ : 0 < κ then
-      fs ⟨j.val % κ, Nat.mod_lt _ hκ⟩ ((j.val / κ : ℕ) : ZMod (2 * (d / κ)))
+    if h : 0 < κ ∧ j.val < κ * (d / κ) then
+      fs ⟨j.val % κ, Nat.mod_lt _ h.1⟩ ((j.val / κ : ℕ) : ZMod (2 * (d / κ)))
     else 0)
+
+/-- Trailing coefficients `j ≥ κ * (d / κ)` of `manyLUTTestPoly κ fs` are zero-padded rather than
+wrapping into the negated second half `[d / κ, 2 * (d / κ))` when `¬ (κ ∣ d)`. -/
+theorem coeffs_manyLUTTestPoly_of_ge {d q κ : ℕ}
+    (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q) (j : Fin d) (hj : κ * (d / κ) ≤ j.val) :
+    (manyLUTTestPoly κ fs).coeffs j = 0 := by
+  simp only [manyLUTTestPoly, materializePoly_eq, Negacyclic.coeffs_ofCoeffs,
+    Nat.not_lt.mpr hj, and_false, ↓reduceDIte]
 
 private theorem div_pos_of_dvd {d κ : ℕ} [NeZero d] (hκ : κ ∣ d) : 0 < κ ∧ 0 < d / κ :=
   ⟨Nat.pos_of_dvd_of_pos hκ (NeZero.pos d),
@@ -157,9 +173,12 @@ theorem coeffs_negacyclicMonomial_mul_manyLUTTestPoly {d q κ : ℕ} [NeZero d] 
   have hlow (t : ℕ) (ht : t < d / κ) :
       (negacyclicMonomial (2 * d - κ * t) * manyLUTTestPoly κ fs).coeffs i =
         fs r (t : ZMod (2 * (d / κ))) := by
+    have hlt_d : i.val + κ * t < d := by nlinarith [r.isLt]
+    have hlt_mul : i.val + κ * t < κ * (d / κ) := hd_eq.symm ▸ hlt_d
     rw [coeffs_negacyclicMonomial_two_mul_sub_mul (by nlinarith : κ * t ≤ d),
-      dite_eq_left (by nlinarith [r.isLt] : i.val + κ * t < d)]
-    simp only [manyLUTTestPoly, materializePoly_eq, hκ_pos, ↓reduceDIte, Negacyclic.coeffs_ofCoeffs]
+      dite_eq_left hlt_d]
+    simp only [manyLUTTestPoly, materializePoly_eq, Negacyclic.coeffs_ofCoeffs, hκ_pos, hlt_mul,
+      and_self, ↓reduceDIte]
     have hrmod : (⟨(i.val + κ * t) % κ, Nat.mod_lt _ hκ_pos⟩ : Fin κ) = r :=
       Fin.ext (by simp [i, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt r.isLt])
     have hrdiv : (i.val + κ * t) / κ = t := by
@@ -220,13 +239,13 @@ private theorem liftExp_dot_binarySecret {d κ n : ℕ} [NeZero d] (hκ : κ ∣
 tables `fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q` on one scalar LWE ciphertext using `1`
 `lweModSwitch`, `1` `blindRotate` (materialized via `materializeCiphertext`), `κ` direct-index
 `Cslib.rotMatrix` row extractions, and `κ` `lweKeySwitch` calls (materialized via
-`materializeLWECt` inside a `Vector`). Short-circuits to `⟨0, 0⟩` entries outside `0 < κ ∧ κ ≤ d`.
-Works for all moduli `q` (including even and power-of-two moduli). -/
+`materializeLWECt` inside a `Vector`). Short-circuits to `⟨0, 0⟩` entries outside
+`0 < κ ∧ κ ≤ d ∧ κ ∣ d`. Works for all moduli `q` (including even and power-of-two moduli). -/
 @[expose] def pbsManyLUT {d q ℓ ℓ_ks n : ℕ} (b_g b_ks κ : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q) (ct_in : LWECiphertext n q) :
     Vector (LWECiphertext n q) κ :=
-  if h : 0 < κ ∧ κ ≤ d then
+  if h : 0 < κ ∧ κ ≤ d ∧ κ ∣ d then
     let ct_ms := lweModSwitch (2 * (d / κ)) ct_in
     let a_lift : Fin n → ZMod (2 * d) := fun i => ((κ * (ct_ms.mask i).val : ℕ) : ZMod (2 * d))
     let b_lift : ZMod (2 * d) := ((κ * ct_ms.body.val : ℕ) : ZMod (2 * d))
@@ -234,10 +253,18 @@ Works for all moduli `q` (including even and power-of-two moduli). -/
     Vector.ofFn fun r : Fin κ =>
       materializeLWECt
         (lweKeySwitch b_ks ksk
-          ⟨rotMatrix acc.mask.coeffs ⟨r.val, lt_of_lt_of_le r.isLt h.2⟩,
-           acc.body.coeffs ⟨r.val, lt_of_lt_of_le r.isLt h.2⟩⟩)
+          ⟨rotMatrix acc.mask.coeffs ⟨r.val, lt_of_lt_of_le r.isLt h.2.1⟩,
+           acc.body.coeffs ⟨r.val, lt_of_lt_of_le r.isLt h.2.1⟩⟩)
   else
     Vector.ofFn fun _ : Fin κ => ⟨0, 0⟩
+
+/-- When `¬ (κ ∣ d)`, `pbsManyLUT` short-circuits to a zero-ciphertext `Vector` instead of running
+blind rotation under a non-homomorphic exponent lift. -/
+theorem pbsManyLUT_of_not_dvd {d q ℓ ℓ_ks n : ℕ} (b_g b_ks κ : ℕ) (hndvd : ¬ (κ ∣ d))
+    (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q) (ct_in : LWECiphertext n q) :
+    pbsManyLUT b_g b_ks κ bk ksk fs ct_in = Vector.ofFn fun _ : Fin κ => ⟨0, 0⟩ := by
+  simp only [pbsManyLUT, hndvd, and_false, ↓reduceDIte]
 
 /-- Joint phase and worst-case noise theorem for `pbsManyLUT`: for any `q > 0` (no `Odd q`
 requirement) and `κ ∣ d`, each output `r : Fin κ` whose table `fs r` is negacyclic encrypts
@@ -267,7 +294,7 @@ theorem pbsManyLUT_phase {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ 
           fs r (μ_ms : ZMod (2 * (d / κ))) + (e_out r : ZMod q) ∧
         |e_out r| ≤ (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks : ℕ) := by
   obtain ⟨hκ_pos, _⟩ := div_pos_of_dvd hκ
-  have hcond : 0 < κ ∧ κ ≤ d := ⟨hκ_pos, Nat.le_of_dvd (NeZero.pos d) hκ⟩
+  have hcond : 0 < κ ∧ κ ≤ d ∧ κ ∣ d := ⟨hκ_pos, Nat.le_of_dvd (NeZero.pos d) hκ, hκ⟩
   obtain ⟨μ_ms, hms_ph, hms_bd⟩ := phase_lweModSwitch_error_le (NeZero.pos q) s_in ct_in μ_q hct
   set ct_ms := lweModSwitch (2 * (d / κ)) ct_in
   set a_lift : Fin n → ZMod (2 * d) := fun i => liftExp hκ (ct_ms.mask i)
@@ -277,7 +304,7 @@ theorem pbsManyLUT_phase {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ 
     rw [show b_lift - a_lift ⬝ᵥ binarySecret (2 * d) s_in = liftExp hκ (μ_ms : ZMod (2 * (d / κ)))
       by rw [liftExp_dot_binarySecret hκ, ← LWECiphertext.phase, hms_ph], val_liftExp hκ]
   set acc := blindRotate b_g bk a_lift b_lift (manyLUTTestPoly κ fs)
-  let rIdx (r : Fin κ) : Fin d := ⟨r.val, lt_of_lt_of_le r.isLt hcond.2⟩
+  let rIdx (r : Fin κ) : Fin d := ⟨r.val, lt_of_lt_of_le r.isLt hcond.2.1⟩
   by_cases hn : n = 0
   · subst hn
     refine ⟨μ_ms, fun _ => 0, hms_ph, hms_bd, fun r hfsr => ⟨?_, by simp⟩⟩
@@ -414,15 +441,15 @@ theorem pbsManyLUT_one_eq_tfhePBS {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks 
     (f : ZMod (2 * d) → ZMod q) (ct_in : LWECiphertext n q) :
     (pbsManyLUT b_g b_ks 1 bk ksk (fun _ x => f (x.val : ZMod (2 * d))) ct_in).get
         ⟨0, Nat.one_pos⟩ = pbs b_g b_ks bk ksk f ct_in := by
-  have hcond : (0 : ℕ) < 1 ∧ 1 ≤ d := ⟨Nat.one_pos, NeZero.pos d⟩
+  have hcond : (0 : ℕ) < 1 ∧ 1 ≤ d ∧ 1 ∣ d := ⟨Nat.one_pos, NeZero.pos d, one_dvd d⟩
   have hval (y : ZMod q) :
       ((ZMod.modulusSwitch (2 * (d / 1)) y).val : ZMod (2 * d)) = ZMod.modulusSwitch (2 * d) y := by
     rw [show 2 * (d / 1) = 2 * d by rw [Nat.div_one], ZMod.natCast_zmod_val]
   have htp : manyLUTTestPoly 1 (fun _ x => f (x.val : ZMod (2 * d))) = testPoly f := by
     ext j
     have hj : j.val < 2 * d := lt_of_lt_of_le j.isLt (Nat.le_mul_of_pos_left d two_pos)
-    simp only [manyLUTTestPoly, materializePoly_eq, Nat.one_pos, ↓reduceDIte,
-      Negacyclic.coeffs_ofCoeffs, Nat.div_one, ZMod.val_natCast,
+    simp only [manyLUTTestPoly, materializePoly_eq, Nat.one_pos, Nat.div_one, one_mul, j.isLt,
+      and_self, ↓reduceDIte, Negacyclic.coeffs_ofCoeffs, ZMod.val_natCast,
       Nat.mod_eq_of_lt hj, coeffs_testPoly]
   have hex (ct : Ciphertext d q) :
       (⟨rotMatrix ct.mask.coeffs ⟨0, NeZero.pos d⟩, ct.body.coeffs ⟨0, NeZero.pos d⟩⟩ :
@@ -655,5 +682,27 @@ private example (bk₁ : Fin 1 → RGSWCiphertext 2 16 4) (ksk₁ : LWEKeySwitch
     (fun _ r => r.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim) fs₀
     ct₀ (ct₀.phase (binarySecret 16 Fin.elim0)).val (by simp)
   exact ⟨μ_ms, e_out, hms, hph⟩
+
+-- Witness W3: non-divisible `κ = 3 ∤ d = 8` (`0 < 3 ∧ 3 ≤ 8`) boundary on 3 negacyclic LUTs at
+-- `q = 64`: `manyLUTTestPoly` preserves positive prefix entries while zero-padding trailing
+-- degrees `6, 7 ≥ 3 * (8 / 3)` (instead of wrapping into `-fs 0 0 = 48`), and `pbsManyLUT`
+-- short-circuits cleanly to the zero-ciphertext `Vector`.
+private example (bk : Fin 1 → RGSWCiphertext 8 64 3) (ksk : LWEKeySwitchKey 8 1 64 3)
+    (ct : LWECiphertext 1 64) :
+    let fs3 : Fin 3 → ZMod (2 * (8 / 3)) → ZMod 64
+      | 0 => fun x => if x = 0 then 16 else if x = 2 then 48 else 0
+      | 1 => fun x => if x = 1 then 16 else if x = 3 then 48 else 0
+      | 2 => fun x => if x = 0 ∨ x = 1 then 16 else 48
+    (0 < 3 ∧ 3 ≤ 8 ∧ ¬ (3 ∣ 8)) ∧
+    (∀ r : Fin 3, IsNegacyclicLUT (8 / 3) 64 (fs3 r)) ∧
+    (manyLUTTestPoly (d := 8) (q := 64) 3 fs3).coeffs 0 = 16 ∧
+    (manyLUTTestPoly (d := 8) (q := 64) 3 fs3).coeffs 6 = 0 ∧
+    (manyLUTTestPoly (d := 8) (q := 64) 3 fs3).coeffs 7 = 0 ∧
+    pbsManyLUT 2 2 3 bk ksk fs3 ct = Vector.ofFn fun _ : Fin 3 => ⟨0, 0⟩ := by
+  intro fs3
+  refine ⟨by decide, fun r k => by fin_cases r <;> fin_cases k <;> decide, by decide,
+    coeffs_manyLUTTestPoly_of_ge fs3 6 (by decide),
+    coeffs_manyLUTTestPoly_of_ge fs3 7 (by decide),
+    pbsManyLUT_of_not_dvd 2 2 3 (by decide) bk ksk fs3 ct⟩
 
 end Cslib.Crypto.RLWE.TFHE
