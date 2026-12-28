@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.FineGrained.PowerTime
 import CslibFrontier.Computability.Complexity.FineGrained.Bounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
-import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealLog
 
 /-!
@@ -40,6 +39,10 @@ polynomial-time step with a binary counter (`Turing.MultiTapeTM.ComputableInOWit
   transfer along exhaustive-search reductions.
 * `Cslib.Complexity.DecidableInPowerExpTime.of_exhaustiveSearch`: combines the branch exponent
   power and the query power after parameter blowup.
+* `Cslib.Complexity.ExhaustiveSearch.computableInPowerExpTime_search`: the time certificate
+  for a Boolean candidate test, including tests whose input carries a seed.
+* `Cslib.Complexity.ExhaustiveSearch.exists_queryOutput_length_bound`: a uniform bound on the
+  encoded output length of a power-time computation on the candidates.
 
 ## References
 
@@ -66,6 +69,13 @@ theorem DecidableInExpTime.of_computableInPolyTime {μ : α → ℕ} {p : α →
 
 namespace ExhaustiveSearch
 
+private theorem length_indexInput_le (enc : α ↪ List Bool) (a : α) {j n : ℕ} (hj : j ≤ 2 ^ n) :
+    (encProd enc encNat (a, j)).length ≤ 2 * (enc a).length + n + 2 := by
+  have hbits := (length_encNat_mono hj).trans_eq (length_encNat_two_pow n)
+  rw [length_encProd]
+  change 2 * (enc a).length + 1 + (encNat j).length ≤ 2 * (enc a).length + n + 2
+  omega
+
 private abbrev State (α : Type) : Type := (α × ℕ) × Bool
 
 private def encState (encA : α ↪ List Bool) : State α ↪ List Bool :=
@@ -78,7 +88,8 @@ private def step (f : α × ℕ → β) (g : β → Bool) (s : State α) : State
 
 private def rounds (ν : α → ℕ) (a : α) : ℕ := 2 ^ ν a
 
-private def search (f : α × ℕ → β) (ν : α → ℕ) (g : β → Bool) (a : α) : Bool :=
+/-- Evaluate each of the first `2 ^ ν a` candidates and return their Boolean disjunction. -/
+def search (f : α × ℕ → β) (ν : α → ℕ) (g : β → Bool) (a : α) : Bool :=
   ((step f g)^[rounds ν a] (init a)).2
 
 private theorem iterate_step_init (f : α × ℕ → β) (g : β → Bool) (a : α) (k : ℕ) :
@@ -90,12 +101,11 @@ private theorem iterate_step_init (f : α × ℕ → β) (g : β → Bool) (a : 
     rw [Function.iterate_succ_apply', ih, step, List.range_succ, List.any_append,
       List.any_cons, List.any_nil, Bool.or_false]
 
-private theorem search_eq_true_iff {f : α × ℕ → β} {ν : α → ℕ} {g : β → Bool}
-    (hfA : ∀ a, a ∈ A ↔ ∃ r < 2 ^ ν a, f (a, r) ∈ B)
-    (hg : ∀ b, g b = true ↔ b ∈ B) (a : α) :
-    search f ν g a = true ↔ a ∈ A := by
-  rw [search, iterate_step_init, List.any_eq_true, hfA]
-  simp only [List.mem_range, hg, rounds]
+/-- The search succeeds exactly when a candidate below the round bound passes the test. -/
+theorem search_eq_true_iff (f : α × ℕ → β) (ν : α → ℕ) (g : β → Bool) (a : α) :
+    search f ν g a = true ↔ ∃ r < 2 ^ ν a, g (f (a, r)) = true := by
+  rw [search, iterate_step_init, List.any_eq_true]
+  simp only [List.mem_range, rounds]
 
 open ComputableInPolyTime in
 private theorem computableInPolyTime_init :
@@ -147,11 +157,8 @@ private theorem exists_search_length_bounds {f : α × ℕ → β} {ν : α → 
       (∀ a, (encNat (rounds ν a)).length ≤ st a) ∧
       (∀ a k, k ≤ rounds ν a → (encB (f (a, k))).length ≤ nd a) := by
   -- `rounds ν a = 2 ^ ν a` has `ν a + 1` binary digits, which bounds every round counter.
-  have hpair (a : α) {k : ℕ} (hk : k ≤ rounds ν a) :
-      (encProd encA encNat (a, k)).length ≤ 2 * (encA a).length + ν a + 2 := by
-    have : (encNat k).length ≤ ν a + 1 :=
-      (length_encNat_mono hk).trans_eq (length_encNat_two_pow (ν a))
-    enc_len
+  have hpair (a : α) {k : ℕ} (hk : k ≤ rounds ν a) :=
+    length_indexInput_le encA a (n := ν a) hk
   obtain ⟨cf, df, hf_len⟩ := hf.polyBounded_length.exists_le
   refine ⟨fun a => 2 * (2 * (encA a).length + ν a + 2) + 2,
     fun a => cf * (2 * (encA a).length + ν a + 2 + 1) ^ df, by growth_poly, by growth_poly,
@@ -193,30 +200,32 @@ private theorem add_mul_add_le {A B R ℓ X Y P a r b b' : ℝ} (hA : A ≤ a * 
       (le_mul_of_one_le_left hP₀ (one_le_mul_of_one_le_of_one_le hX hY)) ha]
 
 /-- Certify the search once for arbitrary bounds on the branch and leaf exponents. -/
-private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
+private theorem exists_computableInTimeO_search {f : α × ℕ → β} {ν : α → ℕ} {g : β → Bool}
     (hf : ComputableInPolyTime f (encProd encA encNat) encB)
     (hν : ComputableInPolyTime ν encA encUnary)
-    (hfA : ∀ a, a ∈ A ↔ ∃ r < 2 ^ ν a, f (a, r) ∈ B)
     {rate : β → ℝ} {branchExponent queryExponent : α → ℝ} {e : ℕ}
     (hbranch : ∀ a, (ν a : ℝ) ≤ branchExponent a)
     (hquery : ∀ a r, rate (f (a, r)) ≤ queryExponent a)
     (hquery₀ : ∀ a, 0 ≤ queryExponent a)
-    (h : DecidableInTimeO B encB
+    (h : ComputableInTimeO g encB encBool
       fun b => (2 : ℝ) ^ rate b * ((encB b).length + 1) ^ e) :
-    ∃ E : ℕ, DecidableInTimeO A encA
+    ∃ E : ℕ, ComputableInTimeO (search f ν g) encA encBool
       fun a => (2 : ℝ) ^ (branchExponent a + queryExponent a) * ((encA a).length + 1) ^ E := by
   rcases isEmpty_or_nonempty α with hα | hα
-  · exact ⟨0, DecidableInTimeO.of_computableInO (.const false)
-      (fun a => hα.elim a) (fun a => hα.elim a)⟩
+  · have hconst : search f ν g = fun _ => false := funext fun a => hα.elim a
+    rw [hconst]
+    exact ⟨0, ComputableInTimeO.of_computableInO (.const false) (fun a => hα.elim a)⟩
   have := Classical.inhabited_of_nonempty hα
   -- The machine counts `rounds ν a = 2 ^ ν a` rounds in binary; round `r` queries the decider `g`
   -- for `B` on `f (a, r)`, and the accumulated answer is read off at the end.
-  obtain ⟨g, t, k, hg, hgB, ht⟩ := h.exists_computableInO
+  obtain ⟨t, k, hg, ht⟩ := h.exists_computableInO
   obtain ⟨d, hstep⟩ := exists_computableInO_step hf hg
   obtain ⟨dn, _, hn⟩ := (computableInPolyTime_rounds hν).exists_degree
   obtain ⟨di, _, hi⟩ := (computableInPolyTime_init (encA := encA)).exists_degree
-  obtain ⟨da, _, ha⟩ := (show ComputableInPolyTime (fun s : State α => s.2)
-    (encState encA) encBool by unfold encState; fun_prop).exists_degree
+  have hreadout : ComputableInPolyTime (fun s : State α => s.2) (encState encA) encBool := by
+    unfold encState
+    fun_prop
+  obtain ⟨da, _, ha⟩ := hreadout.exists_degree
   obtain ⟨st, nd, hst, hnd, hstate, hrounds_len, hnd_bound⟩ := exists_search_length_bounds hf hν
   have hround (a : α) (j : ℕ) (hj : j ≤ rounds ν a) :
       ((encState encA ((step f g)^[j] (init a))).length + 1) ^ d +
@@ -233,8 +242,7 @@ private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
     growth_poly
   obtain ⟨Cp, E, hCp⟩ := hpoly.exists_le
   let C : ℕ := ⌈(Cp + 2 * (Cp + k * Cp + (k + 1)) : ℝ)⌉₊
-  refine ⟨E, (DecidableInTimeO.of_computableInO hsearch
-    (fun a => (search_eq_true_iff hfA (fun b => (hgB b).symm) a).symm)
+  refine ⟨E, (ComputableInTimeO.of_computableInO hsearch
     (T := fun a => (C : ℝ) *
       (2 ^ (branchExponent a + queryExponent a) * ((encA a).length + 1) ^ E))
     fun a => ?_).mono C (fun _ => le_add_of_nonneg_right (Nat.cast_nonneg C))
@@ -247,7 +255,8 @@ private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
       ((encState encA ((step f g)^[rounds ν a] (init a))).length + 1) ^ da ≤
       Cp * ((encA a).length + 1) ^ E := by
     have := Nat.pow_le_pow_left (Nat.add_le_add_right (hstate g a (rounds ν a) le_rfl) 1) da
-    norm_cast; omega
+    norm_cast
+    omega
   have hB : ((st a : ℝ) + 1) ^ d + st a + ((encNat (rounds ν a)).length + 1) ^ 2 ≤
       Cp * ((encA a).length + 1) ^ E := by
     have := Nat.pow_le_pow_left (Nat.add_le_add_right (hrounds_len a) 1) 2
@@ -257,7 +266,9 @@ private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
     linarith [Real.rpow_le_rpow_of_exponent_le one_le_two (hbranch a)]
   have hleaf : (leafTime nd queryExponent k e a : ℝ) ≤
       k * Cp * 2 ^ queryExponent a * ((encA a).length + 1) ^ E + (k + 1) := by
-    have hnd : ((nd a : ℝ) + 1) ^ e ≤ Cp * ((encA a).length + 1) ^ E := by norm_cast; omega
+    have hnd : ((nd a : ℝ) + 1) ^ e ≤ Cp * ((encA a).length + 1) ^ E := by
+      norm_cast
+      omega
     have hceil := Nat.ceil_lt_add_one
       (by positivity : (0 : ℝ) ≤ k * (2 ^ queryExponent a * ((nd a : ℝ) + 1) ^ e) + k)
     unfold leafTime
@@ -265,8 +276,29 @@ private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
   have key := add_mul_add_le hA hB hR hleaf (by positivity) (by positivity) (by positivity)
     (by positivity) hbr₁ (Real.one_le_rpow one_le_two (hquery₀ a))
     (one_le_pow₀ (le_add_of_nonneg_left (Nat.cast_nonneg _)))
-  rw [Real.rpow_add two_pos]; push_cast
+  rw [Real.rpow_add two_pos]
+  push_cast
   exact (by linarith : _ ≤ _).trans (mul_le_mul_of_nonneg_right (Nat.le_ceil _) (by positivity))
+
+private theorem exists_decidableInTimeO {f : α × ℕ → β} {ν : α → ℕ}
+    (hf : ComputableInPolyTime f (encProd encA encNat) encB)
+    (hν : ComputableInPolyTime ν encA encUnary)
+    (hfA : ∀ a, a ∈ A ↔ ∃ r < 2 ^ ν a, f (a, r) ∈ B)
+    {rate : β → ℝ} {branchExponent queryExponent : α → ℝ} {e : ℕ}
+    (hbranch : ∀ a, (ν a : ℝ) ≤ branchExponent a)
+    (hquery : ∀ a r, rate (f (a, r)) ≤ queryExponent a)
+    (hquery₀ : ∀ a, 0 ≤ queryExponent a)
+    (h : DecidableInTimeO B encB
+      fun b => (2 : ℝ) ^ rate b * ((encB b).length + 1) ^ e) :
+    ∃ E : ℕ, DecidableInTimeO A encA
+      fun a => (2 : ℝ) ^ (branchExponent a + queryExponent a) * ((encA a).length + 1) ^ E := by
+  rcases h with ⟨c, t, s, ht, h⟩
+  obtain ⟨g, hg, hgB⟩ := decidableInTimeAndSpace_iff.mp h
+  obtain ⟨E, C, T, S, hT, hsearch⟩ :=
+    exists_computableInTimeO_search hf hν hbranch hquery hquery₀ ⟨c, t, s, ht, hg⟩
+  refine ⟨E, C, T, S, hT, decidableInTimeAndSpace_iff.mpr ⟨search f ν g, hsearch, fun a => ?_⟩⟩
+  rw [hfA, search_eq_true_iff]
+  simp only [hgB]
 
 end ExhaustiveSearch
 
@@ -297,18 +329,18 @@ theorem DecidableInExpTime.of_exhaustiveSearch {f : α × ℕ → β} {ν : α �
   refine (?_ : _ ≤ _).trans (le_add_of_nonneg_right (by positivity))
   real_log [Nat.le_ceil ((2 : ℝ) ^ (K + c * δ))]
 
-/-- Exhaustive search with a branch exponent of power `q` and query parameter blowup of power
-`b` transfers a power-`p` decider to a power-`max q (b * p)` decider. Query generation and
-computing the number of branch bits take polynomial time. The binary search counters and all
-encoded queries have length polynomial in the encoded input length. -/
-theorem DecidableInPowerExpTime.of_exhaustiveSearch {f : α × ℕ → β} {ν : α → ℕ}
+/-- With polynomial-time query generation and branch-width computation, a power-`p` Boolean
+candidate test is searchable at power `max q (b * p)` for branch power `q` and parameter blowup
+of power `b`. -/
+theorem ExhaustiveSearch.computableInPowerExpTime_search {f : α × ℕ → β} {ν : α → ℕ}
+    {g : β → Bool}
     (hf : ComputableInPolyTime f (encProd encA encNat) encB)
     (hν : ComputableInPolyTime ν encA encUnary)
-    (hfA : ∀ a, a ∈ A ↔ ∃ r < 2 ^ ν a, f (a, r) ∈ B) {C K : ℕ} {q b p : ℝ}
+    {C K : ℕ} {q b p : ℝ}
     (hbranch : ∀ a, (ν a : ℝ) ≤ C * (μA a + 1 : ℝ) ^ q)
     (hsize : ∀ a r, (μB (f (a, r)) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μA a + 1 : ℝ) ^ b)
-    (hp : 0 ≤ p) (h : DecidableInPowerExpTime B encB μB p) :
-    DecidableInPowerExpTime A encA μA (max q (b * p)) := by
+    (hp : 0 ≤ p) (h : ComputableInPowerExpTime g encB encBool μB p) :
+    ComputableInPowerExpTime (ExhaustiveSearch.search f ν g) encA encBool μA (max q (b * p)) := by
   obtain ⟨D, e, h⟩ := h
   let R : ℝ := D * (K + 1 : ℝ) ^ p
   have hquery (a : α) (r : ℕ) : D * (μB (f (a, r)) + 1 : ℝ) ^ p ≤
@@ -317,7 +349,7 @@ theorem DecidableInPowerExpTime.of_exhaustiveSearch {f : α × ℕ → β} {ν :
     rw [Real.mul_rpow (by positivity) (by positivity), ← Real.rpow_mul (by positivity)] at h
     simpa only [R, mul_assoc] using mul_le_mul_of_nonneg_left h (Nat.cast_nonneg D)
   have hR : 0 ≤ R := by unfold R; positivity
-  obtain ⟨E, hsearch⟩ := ExhaustiveSearch.exists_decidableInTimeO hf hν hfA hbranch hquery
+  obtain ⟨E, hsearch⟩ := ExhaustiveSearch.exists_computableInTimeO_search hf hν hbranch hquery
     (fun _ => mul_nonneg hR (by positivity)) h
   refine ⟨C + ⌈R⌉₊, E, hsearch.mono 1 (fun a => ?_) (fun _ => by positivity)⟩
   have hx : 1 ≤ (μA a + 1 : ℝ) := le_add_of_nonneg_left (Nat.cast_nonneg _)
@@ -332,6 +364,90 @@ theorem DecidableInPowerExpTime.of_exhaustiveSearch {f : α × ℕ → β} {ν :
   exact (mul_le_mul_of_nonneg_right
     (Real.rpow_le_rpow_of_exponent_le one_le_two hexponent) (by positivity)).trans
     (le_add_of_nonneg_right zero_le_one)
+
+/-- The encoded outputs of a power-time candidate computation have a uniform length bound
+on all queried indices. The input-length factor uses the original instance encoding. -/
+theorem ExhaustiveSearch.exists_queryOutput_length_bound {γ : Type} {encOut : γ ↪ List Bool}
+    {f : α × ℕ → β} {ν : α → ℕ} {g : β → γ} {K : ℕ} {b p : ℝ}
+    (hf : ComputableInPolyTime f (encProd encA encNat) encB)
+    (hν : ComputableInPolyTime ν encA encUnary)
+    (hsize : ∀ a r, (μB (f (a, r)) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μA a + 1 : ℝ) ^ b)
+    (hb : 0 ≤ b) (hp : 0 ≤ p) (hw : ComputableInPowerExpTime g encB encOut μB p) :
+    ∃ D d : ℕ, ∀ a r, r < 2 ^ ν a →
+      ((encOut (g (f (a, r)))).length : ℝ) ≤
+        (2 : ℝ) ^ (D * (μA a + 1 : ℝ) ^ (b * p)) * ((encA a).length + 1) ^ d := by
+  obtain ⟨C, e, h⟩ := hw.comp_polyTime (μA := μA ∘ Prod.fst) hf
+    (fun x => hsize x.1 x.2) hb hp
+  obtain ⟨t, c, hclock, ht⟩ := h.exists_computableInO
+  obtain ⟨l, hlen⟩ := hclock.length_le_time
+  let L (a : α) := 2 * (encA a).length + ν a + 4
+  have hpoly : PolyBounded (fun a => (encA a).length) (fun a => l * (2 * c + 1) * L a ^ e) := by
+    have := hν.polyBounded
+    dsimp only [L]
+    growth_poly
+  obtain ⟨M, d, hM⟩ := hpoly.exists_le
+  refine ⟨C + M, d, fun a r hr => ?_⟩
+  let X : ℝ := 2 ^ (C * (μA a + 1 : ℝ) ^ (b * p))
+  have hx : 1 ≤ X := Real.one_le_rpow one_le_two (by positivity)
+  have hidx : (encProd encA encNat (a, r)).length + 1 ≤ L a := by
+    have := ExhaustiveSearch.length_indexInput_le encA a (n := ν a) hr.le
+    dsimp only [L]
+    omega
+  let Q : ℝ := X * ((encProd encA encNat (a, r)).length + 1) ^ e
+  have hQ : 1 ≤ Q := one_le_mul_of_one_le_of_one_le hx
+    (one_le_pow₀ (le_add_of_nonneg_left (Nat.cast_nonneg _)))
+  have htime : (t (a, r) : ℝ) ≤ c * Q + c := ht (a, r)
+  have hbudget : (t (a, r) : ℝ) + 1 ≤ (2 * c + 1) * Q := by
+    linarith [mul_le_mul_of_nonneg_left hQ (by positivity : 0 ≤ (c : ℝ) + 1)]
+  have hwidth : ((encOut (g (f (a, r)))).length : ℝ) ≤ l * ((t (a, r) : ℝ) + 1) := by
+    exact_mod_cast hlen (a, r)
+  have hcoeff : (M : ℝ) ≤ 2 ^ (M : ℝ) := by
+    rw [Real.rpow_natCast]
+    exact_mod_cast Nat.lt_two_pow_self.le
+  have hs : 1 ≤ (μA a + 1 : ℝ) ^ (b * p) :=
+    Real.one_le_rpow (le_add_of_nonneg_left (Nat.cast_nonneg _)) (mul_nonneg hb hp)
+  calc
+    _ ≤ l * ((2 * c + 1) * (X * (L a : ℝ) ^ e)) := by
+      refine hwidth.trans (mul_le_mul_of_nonneg_left (hbudget.trans ?_) (Nat.cast_nonneg l))
+      dsimp only [Q]
+      gcongr
+      exact_mod_cast hidx
+    _ = X * (↑(l * (2 * c + 1) * L a ^ e) : ℝ) := by
+      push_cast
+      ring
+    _ ≤ X * ((M : ℝ) * ((encA a).length + 1) ^ d) := by
+      gcongr
+      exact_mod_cast hM a
+    _ ≤ X * (2 ^ (M : ℝ) * ((encA a).length + 1) ^ d) := by gcongr
+    _ ≤ _ := by
+      dsimp only [X]
+      rw [← mul_assoc, ← Real.rpow_add two_pos]
+      refine mul_le_mul_of_nonneg_right
+        (Real.rpow_le_rpow_of_exponent_le (by norm_num : (1 : ℝ) ≤ 2) ?_) (by positivity)
+      push_cast
+      rw [add_mul]
+      exact add_le_add le_rfl
+        (le_mul_of_one_le_right (Nat.cast_nonneg _) hs)
+
+/-- Exhaustive search with a branch exponent of power `q` and query parameter blowup of power
+`b` transfers a power-`p` decider to a power-`max q (b * p)` decider. Query generation and
+computing the number of branch bits take polynomial time. The binary search counters and all
+encoded queries have length polynomial in the encoded input length. -/
+theorem DecidableInPowerExpTime.of_exhaustiveSearch {f : α × ℕ → β} {ν : α → ℕ}
+    (hf : ComputableInPolyTime f (encProd encA encNat) encB)
+    (hν : ComputableInPolyTime ν encA encUnary)
+    (hfA : ∀ a, a ∈ A ↔ ∃ r < 2 ^ ν a, f (a, r) ∈ B) {C K : ℕ} {q b p : ℝ}
+    (hbranch : ∀ a, (ν a : ℝ) ≤ C * (μA a + 1 : ℝ) ^ q)
+    (hsize : ∀ a r, (μB (f (a, r)) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μA a + 1 : ℝ) ^ b)
+    (hp : 0 ≤ p) (h : DecidableInPowerExpTime B encB μB p) :
+    DecidableInPowerExpTime A encA μA (max q (b * p)) := by
+  obtain ⟨D, e, h⟩ := h
+  obtain ⟨g, hg, htime⟩ := decidableInTimeO_iff_exists_computableInTimeO.mp h
+  obtain ⟨E, d, hsearch⟩ := ExhaustiveSearch.computableInPowerExpTime_search hf hν hbranch
+    hsize hp ⟨D, e, htime⟩
+  refine ⟨E, d, decidableInTimeO_iff_exists_computableInTimeO.mpr ⟨_, fun a => ?_, hsearch⟩⟩
+  rw [hfA, ExhaustiveSearch.search_eq_true_iff]
+  simp only [hg]
 
 /-- **Subexponential-time transfer along an exhaustive search with sublinear branch exponent.** If
 $f : \alpha \times \mathbb{N} \to \beta$ and $\nu : \alpha \to \mathbb{N}$ are computable in

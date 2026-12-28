@@ -382,7 +382,9 @@ private theorem powerTime_postcompose {β γ : Type} {encMid : β ↪ List Bool}
   simpa only [mul_zero, max_eq_left hp] using
     hg'.comp hf (b := 0) (K := 0) (fun _ => by simp) le_rfl
 
-private theorem computableInPowerExpTime_seedPrefix {β : Type} {encOut : β ↪ List Bool}
+/-- Computing the width and passing that prefix of the seed to a verifier preserves their
+common power in the exponent. The encoded input includes the entire supplied seed. -/
+theorem ComputableInPowerExpTime.seedPrefix {β : Type} {encOut : β ↪ List Bool}
     {width : α → ℕ} {V : α × List Bool → β} (hp : 0 ≤ p)
     (hw : ComputableInPowerExpTime width enc encUnary μ p)
     (hV : ComputableInPowerExpTime V (encProd enc encBits) encOut (μ ∘ Prod.fst) p) :
@@ -417,8 +419,8 @@ theorem ComputesWithErrorInPowerExpTime.combine_polyTime {β γ : Type}
   have hℓ : ComputableInPowerExpTime ℓ enc encUnary μ p :=
     powerTime_postcompose ComputableInPolyTime.unary_max (hw₀.prod hw₁) hp
   have hV : ComputableInPowerExpTime V (encProd enc encBits) encOut (μ ∘ Prod.fst) p :=
-    powerTime_postcompose hg ((computableInPowerExpTime_seedPrefix hp hw₀ hV₀).prod
-      (computableInPowerExpTime_seedPrefix hp hw₁ hV₁)) hp
+    powerTime_postcompose hg ((ComputableInPowerExpTime.seedPrefix hp hw₀ hV₀).prod
+      (ComputableInPowerExpTime.seedPrefix hp hw₁ hV₁)) hp
   obtain ⟨C, e, c, tℓ, tV, hℓ, hV, htime⟩ := exists_seededClockOfWidth le_rfl hℓ hV
   refine ⟨C, e, ℓ, V, tℓ, tℓ, tV, tV, c, hℓ, hV, htime, fun a => ?_⟩
   let width (i : Bool) := if i then w₁ a else w₀ a
