@@ -7,6 +7,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.MaxFlow.Transportation
 public import CslibFrontier.Algorithms.ShortestPaths.DistancePotential
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 import CslibFrontier.Algorithms.Lean.Assignment.Basic
@@ -24,6 +25,8 @@ total potential difference. For integer weights, if such a permutation exists, a
 potential attains the minimum assignment cost.
 Mapping the weights by a monotone additive homomorphism sends this potential to an optimizer
 even among all potentials valued in the target preordered group.
+When all cross distances are finite, natural multiplicities on the pairs give an attained
+weighted objective whose value is certified by an integral transport plan.
 
 For example, on a graph of lower and upper time endpoints, the sum is total window width.
 An integer optimizer remains optimal for real schedules. To certify an upper bound, one
@@ -39,6 +42,8 @@ to the whole graph, even when no source reaches some vertices.
   the cost of a permutation.
 * `IsShortestDistanceMatrix.exists_perm_isGreatest_sum_sub` gives a minimum-cost permutation
   and identifies its cost as the greatest total difference of a feasible potential.
+* `IsShortestDistanceMatrix.exists_transport_isGreatest_sum_nsmul_sub` gives a minimum-cost
+  integral transport plan and identifies its cost as the greatest weighted difference.
 * `IsShortestDistanceMatrix.exists_isGreatest_sum_sub_map` gives an integer potential that
   maximizes the total difference both before and after mapping the graph weights.
 
@@ -46,7 +51,8 @@ to the whole graph, even when no source reaches some vertices.
 
 This is an independent formulation using the local Hungarian theorem
 `Cslib.Algorithms.Lean.MaxFlow.exists_perm_assignment` and the distance-potential extension
-theorem `IsDistanceMatrix.exists_isFeasiblePotential_eqOn`.
+theorem `IsDistanceMatrix.exists_isFeasiblePotential_eqOn`. The weighted result uses
+`Cslib.Algorithms.Lean.MaxFlow.exists_minCost_integralTransportPlan`.
 -/
 
 public section
@@ -54,6 +60,18 @@ public section
 namespace Cslib.Algorithms.ShortestPaths
 
 open scoped BigOperators
+
+private theorem potential_price_le_of_walk_bound
+    {V G : Type*} [AddCommGroup G] [Preorder G] [IsOrderedAddMonoid G]
+    {D d : V → V → WithTop G} (hd : IsRealizedByWalks D d)
+    {h : V → G} (hh : (distanceGraph D).IsFeasiblePotential (fun _ => True) h)
+    {u v : V} {b : G} (hb : d u v ≤ ↑b) : -h u + h v ≤ b := by
+  have hfin : d u v ≠ ⊤ := fun he => WithTop.not_top_le_coe _ (he ▸ hb)
+  obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hfin
+  obtain ⟨p, hp, hweight⟩ := hd _ _ _ hw.symm
+  have hle : w ≤ b := WithTop.coe_le_coe.mp (hw.le.trans hb)
+  rw [add_comm, ← sub_eq_add_neg, sub_le_iff_le_add, add_comm b]
+  exact (hh.le_add_walkWeight hp).trans (add_le_add_right (hweight.le.trans hle) _)
 
 /-- Bounds on walk weights along a permutation bound the total potential difference.
 Unmatched pairs may be unreachable. -/
@@ -64,34 +82,28 @@ theorem IsRealizedByWalks.sum_sub_le_sum_perm
     {h : V → G} (hh : (distanceGraph D).IsFeasiblePotential (fun _ => True) h) :
     (∑ i, (h (t i) - h (s i))) ≤ ∑ i, b i := by
   rw [Finset.sum_sub_distrib, sub_eq_add_neg, add_comm, ← Finset.sum_neg_distrib]
-  apply Lean.Assignment.sum_add_sum_le_sum_perm σ
-  intro i
-  have hfin : d (s i) (t (σ i)) ≠ ⊤ := fun he => WithTop.not_top_le_coe _ (he ▸ hb i)
-  obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hfin
-  obtain ⟨p, hp, hweight⟩ := hd _ _ _ hw.symm
-  have hle : w ≤ b i := WithTop.coe_le_coe.mp (hw.le.trans (hb i))
-  rw [add_comm, ← sub_eq_add_neg, sub_le_iff_le_add, add_comm (b i)]
-  exact (hh.le_add_walkWeight hp).trans (add_le_add_right (hweight.le.trans hle) _)
+  exact Lean.Assignment.sum_add_sum_le_sum_perm σ
+    (fun i => potential_price_le_of_walk_bound hd hh (hb i))
 
 /-- A feasible assignment dual gives upper bounds at the sources and lower bounds at the targets
 that a single graph potential can meet. -/
 private theorem exists_potential_of_assignment_dual
-    {V : Type*} [Finite V] {n : ℕ} {d : V → V → WithTop ℤ}
-    (hd : IsDistanceMatrix d) (s t : Fin n → V) (σ : Equiv.Perm (Fin n))
-    (hfin : ∀ i, d (s i) (t (σ i)) ≠ ⊤) {y z : Fin n → ℤ}
+    {V ι : Type*} [Finite V] [Finite ι] {d : V → V → WithTop ℤ}
+    (hd : IsDistanceMatrix d) (s t : ι → V)
+    (hfin : ∀ j, ∃ i, d (s i) (t j) ≠ ⊤) {y z : ι → ℤ}
     (hyz : ∀ i j, (↑(y i + z j) : WithTop ℤ) ≤ d (s i) (t j)) :
     ∃ h : V → ℤ, (distanceGraph d).IsFeasiblePotential (fun _ => True) h ∧
       (∀ i, h (s i) ≤ -y i) ∧ ∀ j, z j ≤ h (t j) := by
+  let _ := Fintype.ofFinite ι
   let p (v : V) : WithTop ℤ := Finset.univ.inf fun i => ↑(-y i) + d (s i) v
-  have hle (i : Fin n) (v : V) : p v ≤ ↑(-y i) + d (s i) v :=
+  have hle (i : ι) (v : V) : p v ≤ ↑(-y i) + d (s i) v :=
     Finset.inf_le (Finset.mem_univ i)
-  have hs (i : Fin n) : p (s i) ≤ ↑(-y i) := by
+  have hs (i : ι) : p (s i) ≤ ↑(-y i) := by
     simpa only [hd.self, add_zero] using hle i (s i)
-  have ht (j : Fin n) : p (t j) ≠ ⊤ := by
-    have hj := hfin (σ.symm j)
-    rw [Equiv.apply_symm_apply] at hj
+  have ht (j : ι) : p (t j) ≠ ⊤ := by
+    obtain ⟨i, hj⟩ := hfin j
     exact ne_top_of_le_ne_top (WithTop.add_ne_top.mpr ⟨WithTop.coe_ne_top, hj⟩)
-      (hle (σ.symm j) (t j))
+      (hle i (t j))
   let S : Set V := {v | p v ≠ ⊤}
   have hcoe {v : V} (hv : v ∈ S) : (↑((p v).untopD 0) : WithTop ℤ) = p v := by
     obtain ⟨w, hw⟩ := WithTop.ne_top_iff_exists.mp hv
@@ -100,7 +112,7 @@ private theorem exists_potential_of_assignment_dual
     (t := fun v => (p v).untopD 0) (by
       intro u hu v hv
       rw [hcoe hu, hcoe hv]
-      have hne : (Finset.univ : Finset (Fin n)).Nonempty := by
+      have hne : (Finset.univ : Finset ι).Nonempty := by
         by_contra! hn
         exact hu (by simp only [p, hn, Finset.inf_empty])
       obtain ⟨i, _, hi⟩ := Finset.exists_mem_eq_inf _ hne (fun i => ↑(-y i) + d (s i) u)
@@ -130,8 +142,9 @@ private theorem isGreatest_sum_sub_of_assignment_dual
     IsGreatest ((fun h : V → ℤ => ∑ i, (h (t i) - h (s i))) ''
       {h | (distanceGraph D).IsFeasiblePotential (fun _ => True) h})
       (∑ i, c (i, σ i)) := by
-  obtain ⟨h, hh, hs, ht⟩ := exists_potential_of_assignment_dual hd.toIsDistanceMatrix s t σ
-    (fun i => (hc i).trans_ne WithTop.coe_ne_top)
+  obtain ⟨h, hh, hs, ht⟩ := exists_potential_of_assignment_dual hd.toIsDistanceMatrix s t
+    (fun j => ⟨σ.symm j, by simpa only [Equiv.apply_symm_apply] using
+      (hc (σ.symm j)).trans_ne WithTop.coe_ne_top⟩)
     (fun i j => (WithTop.coe_le_coe.mpr (hyz i j)).trans (hle i j))
   have hhD := hd.isFeasiblePotential_iff.mpr hh
   have hlo : (∑ i, c (i, σ i)) ≤ ∑ i, (h (t i) - h (s i)) := by
@@ -160,6 +173,43 @@ theorem IsShortestDistanceMatrix.exists_perm_isGreatest_sum_sub
   obtain ⟨σ, y, z, hmin, hyz, hcost⟩ := Lean.MaxFlow.exists_perm_assignment c
   exact ⟨σ, hmin, isGreatest_sum_sub_of_assignment_dual hd s t c (fun i j => (hc i j).ge)
     σ (fun i => hc i (σ i)) hyz hcost⟩
+
+/-- For finite cross distances, the minimum integral transport cost with margins `w` on
+both families equals the greatest weighted difference of an integer feasible potential.
+The families may be empty or contain repeated vertices, and weights may vanish. -/
+theorem IsShortestDistanceMatrix.exists_transport_isGreatest_sum_nsmul_sub
+    {V ι : Type*} [Finite V] [Fintype ι] {D d : V → V → WithTop ℤ}
+    (hd : IsShortestDistanceMatrix D d) (s t : ι → V) (w : ι → ℕ) (c : ι → ι → ℤ)
+    (hc : ∀ i j, d (s i) (t j) = ↑(c i j)) :
+    ∃ X : ι → ι → ℕ, Lean.MaxFlow.IsIntegralTransportPlan w w X ∧
+      (∀ Y : ι → ι → ℕ, Lean.MaxFlow.IsIntegralTransportPlan w w Y →
+        (∑ i, ∑ j, X i j • c i j) ≤ ∑ i, ∑ j, Y i j • c i j) ∧
+      IsGreatest ((fun h : V → ℤ => ∑ i, w i • (h (t i) - h (s i))) ''
+        {h | (distanceGraph D).IsFeasiblePotential (fun _ => True) h})
+        (∑ i, ∑ j, X i j • c i j) := by
+  obtain ⟨X, y, z, hX, hmin, hyz, hcost⟩ :=
+    Lean.MaxFlow.exists_minCost_integralTransportPlan (p := w) (q := w) c rfl
+  obtain ⟨h, hh, hs, ht⟩ := exists_potential_of_assignment_dual hd.toIsDistanceMatrix s t
+    (fun i => ⟨i, (hc i i).trans_ne WithTop.coe_ne_top⟩)
+    (fun i j => (WithTop.coe_le_coe.mpr (hyz i j)).trans_eq (hc i j).symm)
+  have hlo : (∑ i, ∑ j, X i j • c i j) ≤ ∑ i, w i • (h (t i) - h (s i)) := by
+    rw [hcost, ← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun i _ => by
+      rw [← nsmul_add]
+      exact nsmul_le_nsmul_right (show y i + z i ≤ h (t i) - h (s i) by
+        have := hs i
+        have := ht i
+        omega) _
+  have hub {p : V → ℤ} (hp : (distanceGraph D).IsFeasiblePotential (fun _ => True) p) :
+      (∑ i, w i • (p (t i) - p (s i))) ≤ ∑ i, ∑ j, X i j • c i j := by
+    simp only [sub_eq_add_neg, nsmul_add, Finset.sum_add_distrib]
+    rw [add_comm]
+    exact hX.dualValue_le_cost (y := fun i => -p (s i)) (z := fun j => p (t j))
+      (fun i j => potential_price_le_of_walk_bound hd.walk hp (hc i j).le)
+  have hhD := hd.isFeasiblePotential_iff.mpr hh
+  refine ⟨X, hX, hmin, ⟨h, hhD, le_antisymm (hub hhD) hlo⟩, ?_⟩
+  rintro _ ⟨p, hp, rfl⟩
+  exact hub hp
 
 /-- If some permutation has finite matched distances, a single integer potential attains the
 greatest total difference in the original graph and, after mapping its values, in the graph
@@ -244,6 +294,23 @@ private example : IsGreatest ((fun h : Fin 3 → ℤ => h 1 - h 0 + (h 1 - h 0))
     (fun _ => 0) (fun _ => 1) (fun _ => -1) (fun _ _ => rfl)
   have hcost : (-1 : ℤ) + -1 = -2 := by decide
   simpa only [Fin.sum_univ_two, hcost] using h
+
+-- Both indices use the same endpoints, and the source cannot reach vertex 2.
+private example : zeroDiag oneWay 0 2 = ⊤ ∧
+    IsGreatest ((fun h : Fin 3 → ℤ => (2 : ℕ) • (h 1 - h 0) + (h 1 - h 0)) ''
+      {h | (distanceGraph oneWay).IsFeasiblePotential (fun _ => True) h}) (-3) := by
+  let w (i : Fin 2) : ℕ := if i = 0 then 2 else 1
+  have hw₀ : w 0 = 2 := rfl
+  have hw₁ : w 1 = 1 := rfl
+  obtain ⟨X, hX, _, hbest⟩ := oneWay_shortest.exists_transport_isGreatest_sum_nsmul_sub
+    (fun _ : Fin 2 => 0) (fun _ => 1) w (fun _ _ => -1) (fun _ _ => rfl)
+  have hrow (i : Fin 2) : (∑ j, X i j • (-1 : ℤ)) = w i • (-1 : ℤ) := by
+    rw [Fin.sum_univ_two, ← add_nsmul, ← Fin.sum_univ_two (f := X i), hX.row_sum]
+  have hcost : (∑ i, ∑ j, X i j • (-1 : ℤ)) = -3 := by
+    simp only [hrow]
+    decide
+  rw [hcost] at hbest
+  exact ⟨rfl, by simpa only [Fin.sum_univ_two, hw₀, hw₁, one_nsmul] using hbest⟩
 
 -- Vertex 2 cannot reach 0. The swapped pairs 0 → 0 and 2 → 1 still bound the sum,
 -- even with the loose bound -2 on the second walk of weight -3.
