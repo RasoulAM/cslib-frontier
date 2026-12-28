@@ -11,8 +11,8 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Bootstrap
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
 import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
-import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
@@ -86,10 +86,16 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksBootstrapErrorGame_zero`: exact `0` failure
   probability at `m = 0` (`0` complex slots).
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_bootstrapGame_bind_le`: generic `bootstrapKeysLaw` and
+  input-phase tail-peeling union bound for `PMF Bool` continuations.
+* `Cslib.Crypto.RLWE.CKKS.succProbability_bootstrapGame_eq_one`: generic `= 1` helper for
+  `PMF Bool` games over `bootstrapKeysLaw` under support bounds.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksBootstrapErrorGame_le`: generic union bound on
   `ckksBootstrapErrorGame` from secret, input-phase, and key-error tail bounds.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksBootstrapErrorGame_eq_one`: exact `= 1` failure
   probability under support bounds and a target-slot mismatch exceeding the error budget.
+* `Cslib.Crypto.RLWE.CKKS.inPhase_encode_add_supp`: support-based coefficient and slot-error bound
+  for an encoded message perturbed by an `ℓ_∞`-bounded error law.
 * `Cslib.Crypto.RLWE.CKKS.succProbability_ckksBootstrapErrorGame_le_of_subgaussian`: exponential
   `ℓ_∞` tail bound under independent sub-Gaussian key-error coefficients.
 
@@ -201,7 +207,12 @@ theorem succProbability_ckksBootstrapErrorGame_zero (P : LeveledParams 0)
   simp only [ckksBootstrapErrorGame, Game.succProbability, hfalse, decide_false, pmf_norm,
     PMF.bind_const, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero]
 
-private theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ} [NeZero q₀]
+/-- Generic tail-peeling union bound for a `PMF Bool` game sampling `s_key ← secretLaw`,
+`keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key ...`, a uniform mask `a` modulo `q₀`, and
+`v_in ← inPhaseLaw`: whenever `cont` puts `0` mass on `ev` for every valid key bundle and every
+`v_in ∉ badIn`, the probability of `ev` is at most `δ_s + δ_in` plus the digit-weighted sum of the
+four key-error tail bounds. -/
+theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ} [NeZero q₀]
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec}
     (hq_c2s : P.q L_top ≤ 2 ^ (ksC2s.ℓ * ksC2s.b)) (hq_s2c : P.q ℓ_out ≤ 2 ^ (ksS2c.ℓ * ksS2c.b))
     (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
@@ -275,6 +286,64 @@ private theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ
       simpa only [hk, ↓reduceDIte] using isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
         ((castPoly (q := P.q k) s_key) ^ 2) 0 0
   exact hgood s_key _ a v_in hkeys hv_ok
+
+/-- Generic `= 1` success-probability lemma for a `Game` sampling `s_key ← secretLaw`,
+`keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key ...`, a uniform mask `a` modulo `q₀`, and
+`v_in ← inPhaseLaw`: if all sampled supports satisfy their validity bounds and `cont` puts `0` mass
+on `{false}` for every valid key bundle and in-phase input, then `succProbability = 1`. -/
+theorem succProbability_bootstrapGame_eq_one {m L_top ℓ_out q₀ : ℕ} [NeZero q₀]
+    (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec}
+    (hq_c2s : P.q L_top ≤ 2 ^ (ksC2s.ℓ * ksC2s.b)) (hq_s2c : P.q ℓ_out ≤ 2 ^ (ksS2c.ℓ * ksS2c.b))
+    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : Fin (L_top + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rotC2sErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
+    (ckC2sErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rotS2cErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
+    (inPhaseLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (badIn : Set (Negacyclic ℤ (2 ^ m)))
+    (cont : Negacyclic ℤ (2 ^ m) → BootstrapKeys P L_top ℓ_out ksC2s ksS2c →
+      Negacyclic (ZMod q₀) (2 ^ m) → Negacyclic ℤ (2 ^ m) → Game)
+    (hs_supp : ∀ s_key ∈ secretLaw.support, ∀ i : Fin (2 ^ m), |s_key.coeffs i| ≤ P.secretBound)
+    (hin_supp : ∀ v_in ∈ inPhaseLaw.support, v_in ∉ badIn)
+    (hrlk_supp : ∀ k e, e ∈ (rlkErrLaw k).support → ∀ i, |e.coeffs i| ≤ P.kskBound)
+    (hrotC2s_supp : ∀ j e, e ∈ (rotC2sErrLaw j).support → ∀ i, |e.coeffs i| ≤ ksC2s.noiseBound)
+    (hck_supp : ∀ e ∈ ckC2sErrLaw.support, ∀ i, |e.coeffs i| ≤ ksC2s.noiseBound)
+    (hrotS2c_supp : ∀ j e, e ∈ (rotS2cErrLaw j).support → ∀ i, |e.coeffs i| ≤ ksS2c.noiseBound)
+    (hcont : ∀ s_key keys a v_in, ValidBootstrapKeys s_key keys →
+      v_in ∉ badIn → (cont s_key keys a v_in).toOuterMeasure {false} ≤ 0) :
+    (Game.succProbability (do
+      let s_key ← secretLaw
+      let keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key
+        rlkErrLaw rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q₀) (2 ^ m))
+      let v_in ← inPhaseLaw
+      cont s_key keys a v_in)) = 1 := by
+  let g : Game := do
+    let s_key ← secretLaw
+    let keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key
+      rlkErrLaw rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw
+    let a ← PMF.uniformOfFintype (Negacyclic (ZMod q₀) (2 ^ m))
+    let v_in ← inPhaseLaw
+    cont s_key keys a v_in
+  let z0 {α : Type} {μ : PMF α} {Q : α → Prop} (h : ∀ x ∈ μ.support, Q x) :
+      μ.toOuterMeasure {x | ¬ Q x} ≤ 0 :=
+    (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
+      fun _ hx => not_not.mpr (h _ hx)).le
+  have hnn : (g.toOuterMeasure {false}).toNNReal ≤
+      0 + 0 + (∑ k : Fin (L_top + 1), (P.ksLen k.val : ℝ≥0) * 0) +
+        (∑ _j : Fin (2 ^ m / 2), (ksC2s.ℓ : ℝ≥0) * 0) + (ksC2s.ℓ : ℝ≥0) * 0 +
+        (∑ _j : Fin (2 ^ m / 2), (ksS2c.ℓ : ℝ≥0) * 0) :=
+    toOuterMeasure_bootstrapGame_bind_le P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw
+      ckC2sErrLaw rotS2cErrLaw inPhaseLaw badIn {false} cont 0 0 (fun _ => 0) (fun _ => 0) 0
+      (fun _ => 0) (z0 hs_supp)
+      (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ hin_supp).le
+      (fun k => z0 (hrlk_supp k)) (fun j => z0 (hrotC2s_supp j)) (z0 hck_supp)
+      (fun j => z0 (hrotS2c_supp j)) hcont
+  have hfail : g.failProbability ≤ 0 := by
+    rw [Game.failProbability, ← PMF.toOuterMeasure_apply_singleton]
+    exact hnn.trans (by simp)
+  exact le_antisymm (Game.succProbability_le_one g)
+    (by simpa only [tsub_zero] using Game.one_sub_le_succProbability_of_failProbability_le hfail)
 
 /-! ### Generic Union Bound, Exact Mismatch Theorem, and Sub-Gaussian Specialization -/
 
@@ -397,46 +466,56 @@ theorem succProbability_ckksBootstrapErrorGame_eq_one {m b s r ℓ_out q₀ B_v 
     (ckksBootstrapErrorGame P b s r ℓ_out q₀ ksC2s ksS2c secretLaw rlkErrLaw rotC2sErrLaw
       ckC2sErrLaw rotS2cErrLaw inPhaseLaw diags c (Δ_out * Δ_msg) z ε_target).succProbability =
       1 := by
-  let g := ckksBootstrapErrorGame P b s r ℓ_out q₀ ksC2s ksS2c secretLaw rlkErrLaw rotC2sErrLaw
-    ckC2sErrLaw rotS2cErrLaw inPhaseLaw diags c (Δ_out * Δ_msg) z ε_target
-  let z0 {α : Type} {μ : PMF α} {Q : α → Prop} (h : ∀ x ∈ μ.support, Q x) :
-      μ.toOuterMeasure {x | ¬ Q x} ≤ 0 :=
-    (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
-      fun _ hx => not_not.mpr (h _ hx)).le
-  have hnn : (g.toOuterMeasure {false}).toNNReal ≤
-      0 + 0 + (∑ k : Fin (ℓ_out + r + b + s + 1 + 1), (P.ksLen k.val : ℝ≥0) * 0) +
-        (∑ _j : Fin (2 ^ m / 2), (ksC2s.ℓ : ℝ≥0) * 0) + (ksC2s.ℓ : ℝ≥0) * 0 +
-        (∑ _j : Fin (2 ^ m / 2), (ksS2c.ℓ : ℝ≥0) * 0) := by
-    refine toOuterMeasure_bootstrapGame_bind_le P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw
-      ckC2sErrLaw rotS2cErrLaw inPhaseLaw _ {false} _ 0 0 (fun _ => 0) (fun _ => 0) 0 (fun _ => 0)
-      (z0 hs_supp) (z0 hin_supp) (fun k => z0 (hrlk_supp k)) (fun j => z0 (hrotC2s_supp j))
-      (z0 hck_supp) (fun j => z0 (hrotS2c_supp j)) fun s_key keys a v_in hkeys hv_ok => ?_
-    obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
-    have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
-        Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by
-      simp only [Ciphertext.phase]
-      ring
-    have herr := decrypt_ckksBootstrap_error_le hBv P s_key keys hkeys diags c hBr hΔ_out hΔ_msg
-      hK hdiags happrox _ v_in z_actual hv_in hph hz hnowrap j₀
-    set w := decrypt (pow_ne_zero m two_ne_zero) (Δ_out * Δ_msg) (castPoly (q := P.q ℓ_out) s_key)
-      (ckksBootstrap P keys diags c
-        ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩) j₀
-    have htri : ‖z_actual j₀ - z j₀‖ ≤ ‖w - z_actual j₀‖ + ‖w - z j₀‖ := by
-      rw [norm_sub_rev w (z_actual j₀)]
-      exact norm_sub_le_norm_sub_add_norm_sub (z_actual j₀) w (z j₀)
-    have hex : ∃ j : Fin (2 ^ m / 2),
-        ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (Δ_out * Δ_msg)
-          (castPoly (q := P.q ℓ_out) s_key)
-          (ckksBootstrap P keys diags c
-            ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩) j - z j‖ :=
-      ⟨j₀, by linarith⟩
-    simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
-      decide_eq_false_iff_not, hex, not_true_eq_false, ↓reduceIte, le_rfl]
-  have hfail : g.failProbability ≤ 0 := by
-    rw [Game.failProbability, ← PMF.toOuterMeasure_apply_singleton]
-    exact hnn.trans (by simp)
-  exact le_antisymm (Game.succProbability_le_one g)
-    (by simpa only [tsub_zero] using Game.one_sub_le_succProbability_of_failProbability_le hfail)
+  exact succProbability_bootstrapGame_eq_one P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw
+    ckC2sErrLaw rotS2cErrLaw inPhaseLaw
+    {v_in | ¬ ((∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v) ∧
+      ∀ j : Fin (2 ^ m / 2),
+        ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z_actual j‖ ≤ E_msg)}
+    _ hs_supp (fun _ hv => not_not.mpr (hin_supp _ hv))
+    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp fun s_key keys a v_in hkeys hv_ok => by
+      obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
+      have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
+          Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by
+        simp only [Ciphertext.phase]
+        ring
+      have herr := decrypt_ckksBootstrap_error_le hBv P s_key keys hkeys diags c hBr hΔ_out hΔ_msg
+        hK hdiags happrox _ v_in z_actual hv_in hph hz hnowrap j₀
+      set w := decrypt (pow_ne_zero m two_ne_zero) (Δ_out * Δ_msg) (castPoly (q := P.q ℓ_out) s_key)
+        (ckksBootstrap P keys diags c
+          ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩) j₀
+      have htri : ‖z_actual j₀ - z j₀‖ ≤ ‖w - z_actual j₀‖ + ‖w - z j₀‖ := by
+        rw [norm_sub_rev w (z_actual j₀)]
+        exact norm_sub_le_norm_sub_add_norm_sub (z_actual j₀) w (z j₀)
+      have hex : ∃ j : Fin (2 ^ m / 2),
+          ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (Δ_out * Δ_msg)
+            (castPoly (q := P.q ℓ_out) s_key)
+            (ckksBootstrap P keys diags c
+              ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩) j - z j‖ :=
+        ⟨j₀, by linarith⟩
+      simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff,
+        decide_eq_false_iff_not, hex, not_true_eq_false, ↓reduceIte, le_rfl]
+
+/-- Support bound for an encoded vector perturbed by an `ℓ_∞`-bounded integer error law: every
+supported sample has coefficient magnitude at most `B_v` and slot error at most `E_msg`. -/
+theorem inPhase_encode_add_supp {m B_in B_v : ℕ} (hm : 1 ≤ m) {Δ E_msg : ℝ} (hΔ : 0 ≤ Δ)
+    {errLaw : PMF (Negacyclic ℤ (2 ^ m))} {z : Fin (2 ^ m / 2) → ℂ}
+    (herr : ∀ e ∈ errLaw.support, ∀ i : Fin (2 ^ m), |e.coeffs i| ≤ (B_in : ℤ))
+    (hz : ∀ j, ‖z j‖ ≤ 1)
+    (hE : ((2 ^ m : ℕ) : ℝ) / 2 + ((2 ^ m : ℕ) : ℝ) * (B_in : ℝ) ≤ E_msg)
+    (hBv : Δ + E_msg ≤ (B_v : ℝ))
+    {v_in : Negacyclic ℤ (2 ^ m)}
+    (hv : v_in ∈ (errLaw.map (encode (m := m) hm Δ z + ·)).support) :
+    (∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v) ∧
+    ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ : ℂ) * z j‖ ≤ E_msg := by
+  obtain ⟨e, he, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hv
+  have hslot (j : Fin (2 ^ m / 2)) :
+      ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm Δ z + e) j - (Δ : ℂ) * z j‖ ≤ E_msg :=
+    (norm_embedInt_encode_add_sub_le_of_coeff_le hm Δ z e
+      (fun i => by exact_mod_cast herr e he i) j).trans hE
+  refine ⟨fun i => Int.cast_le (R := ℝ) |>.mp ?_, hslot⟩
+  have hi := (abs_coeffs_int_le_of_approx hm hΔ _ z hz hslot i).trans (by linarith only [hBv])
+  simpa only [Int.cast_abs, Int.cast_natCast] using hi
 
 /-- Exponential decoding-failure bound for `ckksBootstrapErrorGame` under independent sub-Gaussian
 key-error coefficients: each polynomial error in the four key families has independent coordinates
@@ -501,22 +580,14 @@ theorem succProbability_ckksBootstrapErrorGame_le_of_subgaussian {m b s r ℓ_ou
         ((2 ^ m / 2) * ksS2c.ℓ * 2 ^ m : ℕ) *
           Real.toNNReal (2 * Real.exp
             (-((ksS2c.noiseBound + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rotS2c : ℝ) ^ 2))) := by
-  have hpoly {B : ℕ} (μ : Fin (2 ^ m) → PMF Ω) (σ : ℝ≥0)
-      (hsub : ∀ i, HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2) (μ i).toMeasure) :
-      ((Probability.PMF.pi μ).map fun ω => Negacyclic.ofCoeffs fun i => val (ω i)).toOuterMeasure
-        {e | ¬ ∀ i, |e.coeffs i| ≤ (B : ℤ)} ≤
-        (((2 ^ m : ℕ) : ℝ≥0) *
-          Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) : ℝ≥0) :=
-    (toOuterMeasure_polyOfCoeffLaw_le μ val σ B hsub).trans_eq (by
-      rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast])
   refine (succProbability_ckksBootstrapErrorGame_le hBv P hq_c2s hq_s2c secretLaw _ _ _ _
     inPhaseLaw diags c hBr hΔ_out hΔ_msg hK hdiags happrox z hnowrap hbudget δ_s δ_in
     _ _ _ _ hs hin
-    (fun k => hpoly (μ_rlk k) σ_rlk (hsub_rlk k))
-    (fun j => hpoly (μ_rotC2s j) σ_rotC2s (hsub_rotC2s j))
-    (hpoly μ_ck σ_ck hsub_ck)
-    (fun j => hpoly (μ_rotS2c j) σ_rotS2c (hsub_rotS2c j))).trans_eq
-    ?_
+    (fun k => toOuterMeasure_polyOfCoeffLaw_mul_le val (μ_rlk k) σ_rlk _ (hsub_rlk k))
+    (fun j => toOuterMeasure_polyOfCoeffLaw_mul_le val (μ_rotC2s j) σ_rotC2s _ (hsub_rotC2s j))
+    (toOuterMeasure_polyOfCoeffLaw_mul_le val μ_ck σ_ck _ hsub_ck)
+    (fun j => toOuterMeasure_polyOfCoeffLaw_mul_le val (μ_rotS2c j) σ_rotS2c _
+      (hsub_rotS2c j))).trans_eq ?_
   simp only [← mul_assoc, ← Finset.sum_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
     nsmul_eq_mul, Nat.cast_mul, Nat.cast_sum]
 
@@ -678,23 +749,9 @@ private theorem witInPhase_supp {z : Fin (2 ^ 2 / 2) → ℂ} (hz : ∀ j, ‖z 
       (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + ·)).support) :
     (∀ i : Fin (2 ^ 2), |v_in.coeffs i| ≤ (2 ^ 68 : ℕ)) ∧
     ∀ j : Fin (2 ^ 2 / 2),
-      ‖embedInt (pow_ne_zero 2 two_ne_zero) v_in j - (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 := by
-  let hd := pow_ne_zero 2 two_ne_zero
-  obtain ⟨e_in, he_in, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hv
-  have hslot (j : Fin (2 ^ 2 / 2)) :
-      ‖embedInt hd (encode (m := 2) (by decide) ((2 : ℝ) ^ 67) z + e_in) j -
-        (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 :=
-    (norm_embedInt_encode_add_sub_le_of_coeff_le (by decide) ((2 : ℝ) ^ 67) (B := 1) z e_in
-      (fun i => by exact_mod_cast abs_coeffs_witCoinPolyLaw he_in i) j).trans (by norm_num)
-  refine ⟨fun i => Int.cast_le (R := ℝ) |>.mp ?_, hslot⟩
-  simpa only [Int.cast_abs, Int.cast_natCast, Nat.cast_pow, Nat.cast_ofNat] using
-    abs_coeffs_int_le_of_embedInt (by decide) _ (fun j => by
-      have hnz : ‖(((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 2 ^ 67 := by
-        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs,
-          abs_of_pos (by positivity : (0 : ℝ) < 2 ^ 67)]
-        exact mul_le_of_le_one_right (by positivity) (hz j)
-      exact (norm_le_norm_sub_add _ ((((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j)).trans
-        ((add_le_add (hslot j) hnz).trans (by norm_num))) i
+      ‖embedInt (pow_ne_zero 2 two_ne_zero) v_in j - (((2 : ℝ) ^ 67 : ℝ) : ℂ) * z j‖ ≤ 6 :=
+  inPhase_encode_add_supp (by decide) (by positivity)
+    (fun _ he i => abs_coeffs_witCoinPolyLaw he i) hz (by norm_num) (by norm_num) hv
 
 -- Witness 1: non-collapsed `< 1` instantiation of `succProbability_ckksBootstrapErrorGame_le`
 -- (sub-Gaussian form) at `m = 2` (`d = 4`, 2 slots), `b = s = 1, r = 18, ℓ_out = 0, L_top = 21`,
