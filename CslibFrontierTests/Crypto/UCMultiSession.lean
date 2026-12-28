@@ -5,12 +5,19 @@ Authors: Karn Seth
 -/
 
 import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.AgreedBit
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.ProtocolPPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.RelayExec
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.RelayInvariant
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.RelayPPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.SimOne
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.HybridEquiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBitOTExecCut
+import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.PolyTime
+import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.MultiWordSteps
 import CslibFrontier.Crypto.Protocols.UC.MultiSession
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.HetTwoSlot
@@ -30,7 +37,13 @@ import CslibFrontier.Tactic.RealizePPT
 * `CslibFrontierTests.Crypto.UCAuthGMWWordOfBC`: explicit-broadcast authenticated-GMW protocol
   `authGMWWordProtocolOfBC` over slot-`0` `fMultiBCWord`, covering slot layout, key/view laws,
   `AuthGMWBroadcast` agreement and isolation, concrete `UC.exec` broadcast delivery and pre-`recv`
-  separation from `authGMWWordProtocol`, and strict-PPT / `PolyBounded` witnesses (#1212).
+  separation from `authGMWWordProtocol`, strict-PPT / `PolyBounded` witnesses, relay and `n = 1`
+  exact execution equalities (plus the `n = 1` relay-sharpness witness), simulator steadiness and
+  strict-PPT certificates (including `singleSlotSim` slot-`0` replacement), concrete and asymptotic
+  `EmulatesOn` closeouts with an interactive `(κ, z)`-reading strict-PPT environment across
+  `n = 1, 2, 3` and honest/partial/dishonest-majority/all-corrupt subsets, and negative/refutation
+  witnesses (broken-protocol `¬ Computational.EmulatesOn`, zero-state `RuntimeBudget` rejection,
+  non-negligible error at `cap κ = 2 ^ κ`, and invalid `RelayInv`) (#1212).
 -/
 
 namespace CslibFrontierTests.Crypto.UCMultiSession
@@ -1778,5 +1791,510 @@ example (st : AuthGMWBCWordState 3) (pub : AuthGMWWordState.PubState 3) :
         ProbOracleComp.sample_pure _)
       ((ComputableInPolyTime.const true).isPPTOn.isOraclePPTOn.of_eq fun _ =>
         ProbOracleComp.sample_pure _)⟩
+
+/-! #### Relay, simulator strict PPT, emulation steps, and refutation witnesses -/
+
+open AuthGMWBCRelay Cslib.Probability
+open scoped NNReal
+
+private theorem bcCap_polynomiallyBounded : PolynomiallyBounded bcCap :=
+  PolynomiallyBounded.id.add (.const 1)
+
+/-- `openProbe?` boundary behavior (`none` at `n = 1`, `some` at `n = 2, 3`), concrete
+`relayStateDecoder` and `relay1StateDecoder` round-trips, and `dummyAdversary` eligibility for
+`authGMWOfBCSource`. -/
+example (s3 : AuthGMWBCRelayState 3) (s1 : Relay1State) :
+    openProbe? (0 : Fin 1) 0 = none ∧
+      (openProbe? (0 : Fin 2) 0).isSome = true ∧
+      (openProbe? (0 : Fin 2) 1).isSome = true ∧
+      (openProbe? (2 : Fin 3) 2).isSome = true ∧
+      (openProbe? (0 : Fin 3) 2).isSome = true ∧
+      (∃ (eB : MultiBCState 3 ↪ List Bool) (dB : Decoder eB),
+        (relayStateDecoder dB).decode (encRelayState 3 eB s3) = s3) ∧
+      (∃ (eB : MultiBCState 1 ↪ List Bool) (dB : Decoder eB),
+        (relay1StateDecoder dB).decode (encRelay1State eB s1) = s1) ∧
+      (authGMWOfBCSource 1 (authGMWBCRealNetPort 1)).Eligible (authGMWBCRealNetPort 1)
+        (dummyAdversary 1 _ _) ∧
+      (authGMWOfBCSource 2 (authGMWBCRealNetPort 2)).Eligible (authGMWBCRealNetPort 2)
+        (dummyAdversary 2 _ _) ∧
+      (authGMWOfBCSource 3 (authGMWBCRealNetPort 3)).Eligible (authGMWBCRealNetPort 3)
+        (dummyAdversary 3 _ _) := by
+  obtain ⟨eB3, dB3, _⟩ := fMultiBCWord_exists_computable_steps 3
+    (computable_authGMWBCCap 3 bcCap_polyTime) (msgCap := multiBCBitMsgCap) (.const 1)
+  obtain ⟨eB1, dB1, _⟩ := fMultiBCWord_exists_computable_steps 1
+    (computable_authGMWBCCap 1 bcCap_polyTime) (msgCap := multiBCBitMsgCap) (.const 1)
+  exact ⟨by decide, by decide, by decide, by decide, by decide,
+    ⟨eB3, dB3, (relayStateDecoder dB3).decode_enc s3⟩,
+    ⟨eB1, dB1, (relay1StateDecoder dB1).decode_enc s1⟩,
+    authGMWOfBCSource_eligible_dummy 1, authGMWOfBCSource_eligible_dummy 2,
+    authGMWOfBCSource_eligible_dummy 3⟩
+
+/-- Exact relay execution equality across `n = 0`, `n = 1` (both `C = {0}` and `cap = 0`),
+`n = 2` (`∅`, `{0}`), and `n = 3` (`∅`, `{0}`, `{0, 1}`, `Finset.univ`), plus unrestricted exact
+`n = 1` ideal-world simulation (`∅`, `{0}`). -/
+example
+    (Z0 : Environment 0 (AuthGMWInput 0) AuthGMWOutput (AuthGMWBCRealQ 0) (AuthGMWBCRealR 0))
+    (Z1 : Environment 1 (AuthGMWInput 1) AuthGMWOutput (AuthGMWBCRealQ 1) (AuthGMWBCRealR 1))
+    (Z2 : Environment 2 (AuthGMWInput 2) AuthGMWOutput (AuthGMWBCRealQ 2) (AuthGMWBCRealR 2))
+    (Z3 : Environment 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBCRealQ 3) (AuthGMWBCRealR 3))
+    (κ : ℕ) (z : List Bool) :
+    (exec (authGMWWordProtocolOfBC 0 bcCap) (dummyAdversary 0 _ _) ∅ Z0 κ z).eval =
+        (exec (authGMWWordProtocol 0 bcCap) (authGMWBCRelay 0 bcCap) ∅ Z0 κ z).eval ∧
+      (exec (authGMWWordProtocolOfBC 1 bcCap) (dummyAdversary 1 _ _) {0} Z1 κ z).eval =
+        (exec (authGMWWordProtocol 1 bcCap) (authGMWBCRelay 1 bcCap) {0} Z1 κ z).eval ∧
+      (exec (authGMWWordProtocolOfBC 1 fun _ => 0) (dummyAdversary 1 _ _) ∅ Z1 κ z).eval =
+        (exec (authGMWWordProtocol 1 fun _ => 0) (authGMWBCRelay 1 fun _ => 0) ∅ Z1 κ z).eval ∧
+      (∀ C ∈ ([∅, {0}] : List (Finset (Fin 2))),
+        (exec (authGMWWordProtocolOfBC 2 bcCap) (dummyAdversary 2 _ _) C Z2 κ z).eval =
+          (exec (authGMWWordProtocol 2 bcCap) (authGMWBCRelay 2 bcCap) C Z2 κ z).eval) ∧
+      (∀ C ∈ ([∅, {0}, {0, 1}, Finset.univ] : List (Finset (Fin 3))),
+        (exec (authGMWWordProtocolOfBC 3 bcCap) (dummyAdversary 3 _ _) C Z3 κ z).eval =
+          (exec (authGMWWordProtocol 3 bcCap) (authGMWBCRelay 3 bcCap) C Z3 κ z).eval) ∧
+      (∀ C ∈ ([∅, {0}] : List (Finset (Fin 1))),
+        (exec (authGMWWordProtocolOfBC 1 bcCap) (dummyAdversary 1 _ _) C Z1 κ z).eval =
+          (exec (fAuthGMWWord 1 bcCap).toProtocol (authGMWSimWordOfBC 1 bcCap) C Z1 κ z).eval) :=
+  ⟨eval_exec_authGMWWordProtocolOfBC_eq bcCap ∅ Z0 κ z (fun h => by cases h),
+    eval_exec_authGMWWordProtocolOfBC_eq bcCap {0} Z1 κ z (fun _ => .inl ⟨0, by simp⟩),
+    eval_exec_authGMWWordProtocolOfBC_eq (fun _ => 0) ∅ Z1 κ z (fun _ => .inr rfl),
+    fun C _ => eval_exec_authGMWWordProtocolOfBC_eq bcCap C Z2 κ z (fun h => by omega),
+    fun C _ => eval_exec_authGMWWordProtocolOfBC_eq bcCap C Z3 κ z (fun h => by omega),
+    fun C _ => eval_exec_authGMWWordProtocolOfBC_one_eq bcCap C Z1 κ z⟩
+
+/-- Sharpness witness for `eval_exec_authGMWWordProtocolOfBC_eq`'s `n = 1` premise: on
+`openReadyEnv1` (`n = 1, C = ∅, κ = 0, bcCap 0 = 1`), `authGMWBCRelay 1 bcCap` against
+`authGMWWordProtocol 1 bcCap` yields `PMF.pure false`, whereas `authGMWWordProtocolOfBC 1 bcCap`
+and `(fAuthGMWWord 1 bcCap).toProtocol` under `authGMWSimWordOfBC 1 bcCap` both yield
+`PMF.pure true`. -/
+example :
+    (exec (authGMWWordProtocol 1 bcCap) (authGMWBCRelay 1 bcCap) ∅ openReadyEnv1 0 []).eval =
+        PMF.pure false ∧
+      (exec (fAuthGMWWord 1 bcCap).toProtocol (authGMWSimWordOfBC 1 bcCap) ∅
+        openReadyEnv1 0 []).eval = PMF.pure true ∧
+      (exec (authGMWWordProtocolOfBC 1 bcCap) (dummyAdversary 1 _ _) ∅ openReadyEnv1 0 []).eval ≠
+        (exec (authGMWWordProtocol 1 bcCap) (authGMWBCRelay 1 bcCap) ∅
+          openReadyEnv1 0 []).eval := by
+  have hrel : (exec (authGMWWordProtocol 1 bcCap) (authGMWBCRelay 1 bcCap) ∅
+      openReadyEnv1 0 []).eval = PMF.pure false := by
+    rw [eval_exec_oldProto_eq_abs]
+    exact (congrArg ProbComp.eval (rfl : _ = pure false)).trans (ProbComp.eval_pure false)
+  have hreal : (exec (authGMWWordProtocolOfBC 1 bcCap) (dummyAdversary 1 _ _) ∅
+      openReadyEnv1 0 []).eval = PMF.pure true := by
+    rw [eval_exec_bc_eq_idealSub, exec_dummyAdversary]
+    exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+  refine ⟨hrel, (eval_exec_authGMWWordProtocolOfBC_one_eq bcCap ∅ openReadyEnv1 0 []).symm.trans
+    hreal, fun heq => ?_⟩
+  have htf : (PMF.pure true : PMF Bool) true = (PMF.pure false : PMF Bool) true :=
+    congrFun (congrArg DFunLike.coe (hreal.symm.trans (heq.trans hrel))) true
+  simp at htf
+
+/-- Steadiness and strict-PPT certificates for `authGMWBCRelay`, `authGMWSimWordOfBC`, `compSim`,
+`singleSlotSim` slot-`0` replacement, and both protocol endpoints across `n = 1, 2, 3`, including
+superpolynomial binary capacity `cap κ = 2 ^ κ`. -/
+example :
+    SteadyAdversaryAdmissible (authGMWRealNetPort 1) (authGMWBCRealNetPort 1)
+        (authGMWBCRelay 1 bcCap) ∧
+      SteadyAdversaryAdmissible (authGMWRealNetPort 2) (authGMWBCRealNetPort 2)
+        (authGMWBCRelay 2 bcCap) ∧
+      SteadyAdversaryAdmissible (authGMWRealNetPort 3) (authGMWBCRealNetPort 3)
+        (authGMWBCRelay 3 fun κ => 2 ^ κ) ∧
+      SteadyAdversaryAdmissible (authGMWIdealNetPort 1) (authGMWBCRealNetPort 1)
+        (authGMWSimWordOfBC 1 bcCap) ∧
+      SteadyAdversaryAdmissible (authGMWIdealNetPort 3) (authGMWBCRealNetPort 3)
+        (authGMWSimWordOfBC 3 fun κ => 2 ^ κ) ∧
+      (authGMWSimWordOfBC 1 bcCap).IsPPT (authGMWIdealNetPort 1) (authGMWBCRealNetPort 1) ∧
+      (authGMWSimWordOfBC 2 bcCap).IsPPT (authGMWIdealNetPort 2) (authGMWBCRealNetPort 2) ∧
+      (authGMWSimWordOfBC 3 fun κ => 2 ^ κ).IsPPT (authGMWIdealNetPort 3)
+        (authGMWBCRealNetPort 3) ∧
+      (compSim (authGMWSimWordOfBC 2 bcCap) (dummyAdversary 2 _ _)).IsPPT
+        (authGMWIdealNetPort 2) (authGMWBCRealNetPort 2) ∧
+      (compSim (authGMWSimWordOfBC 1 bcCap) (singleSlotSim (SubIn := AuthGMWBCSubIn 1)
+        (SubOut := AuthGMWBCSubOut 1) (TailNQ := AuthGMWSubBackQ 1) (TailNR := AuthGMWSubBackR 1)
+        (AuthGMWInput 1) AuthGMWOutput (AuthGMWBCNetQ 1) AuthGMWNetR
+        (dummyAdversary 1 _ _))).IsPPT (authGMWIdealNetPort 1) (authGMWBCRealNetPort 1) ∧
+      (compSim (authGMWSimWordOfBC 3 bcCap) (singleSlotSim (SubIn := AuthGMWBCSubIn 3)
+        (SubOut := AuthGMWBCSubOut 3) (TailNQ := AuthGMWSubBackQ 3) (TailNR := AuthGMWSubBackR 3)
+        (AuthGMWInput 3) AuthGMWOutput (AuthGMWBCNetQ 3) AuthGMWNetR
+        (dummyAdversary 3 _ _))).IsPPT (authGMWIdealNetPort 3) (authGMWBCRealNetPort 3) ∧
+      (authGMWWordProtocolOfBC 3 fun κ => 2 ^ κ).IsPPT (authGMWPartyPort 3)
+        (authGMWBCCompNetPort 3) ∧
+      (fAuthGMWWord 1 bcCap).IsPPT (authGMWPartyPort 1) (authGMWBackPort 1) ∧
+      (fAuthGMWWord 3 fun κ => 2 ^ κ).IsPPT (authGMWPartyPort 3) (authGMWBackPort 3) :=
+  let hpow := ComputableInPolyTime.binary_two_pow
+  ⟨steadyAdversaryAdmissible_authGMWBCRelay 1 bcCap_polyTime,
+    steadyAdversaryAdmissible_authGMWBCRelay 2 bcCap_polyTime,
+    steadyAdversaryAdmissible_authGMWBCRelay 3 hpow,
+    steadyAdversaryAdmissible_authGMWSimWordOfBC 1 bcCap_polyTime,
+    steadyAdversaryAdmissible_authGMWSimWordOfBC 3 hpow,
+    authGMWSimWordOfBC_isPPT 1 bcCap_polyTime,
+    authGMWSimWordOfBC_isPPT 2 bcCap_polyTime,
+    authGMWSimWordOfBC_isPPT 3 hpow,
+    isPPT_compSim_authGMWSimWordOfBC 2 bcCap_polyTime
+      (steadyAdversaryAdmissible_dummy 2 (authGMWBCRealNetPort 2)),
+    isPPT_compSim_singleSlotSim_authGMWSimWordOfBC 1 bcCap_polyTime (multiBCBackPort 1)
+      (steadyAdversaryAdmissible_dummy 1 (multiBCNetPort 1)),
+    isPPT_compSim_singleSlotSim_authGMWSimWordOfBC 3 bcCap_polyTime (multiBCBackPort 3)
+      (steadyAdversaryAdmissible_dummy 3 (multiBCNetPort 3)),
+    authGMWWordProtocolOfBC_isPPT 3 hpow,
+    fAuthGMWWord_isPPT 1 bcCap_polyTime,
+    fAuthGMWWord_isPPT 3 hpow⟩
+
+/-- Pointwise `advantage_authGMWWordOfBC_compSim_le` across `n = 0, 1, 2, 3` and honest, partial,
+dishonest-majority, and full corruption sets, plus nontriviality of `authGMWWordErr` at `κ = 20`. -/
+example {Q R : Type}
+    (A0 : ExecAdversary 0 (AuthGMWInput 0) AuthGMWOutput
+      (AuthGMWBCCompNetQ 0) (AuthGMWBCCompNetR 0) Q R)
+    (A1 : ExecAdversary 1 (AuthGMWInput 1) AuthGMWOutput
+      (AuthGMWBCCompNetQ 1) (AuthGMWBCCompNetR 1) Q R)
+    (A2 : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput
+      (AuthGMWBCCompNetQ 2) (AuthGMWBCCompNetR 2) Q R)
+    (A3 : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput
+      (AuthGMWBCCompNetQ 3) (AuthGMWBCCompNetR 3) Q R)
+    (Z0 : Environment 0 (AuthGMWInput 0) AuthGMWOutput Q R)
+    (Z1 : Environment 1 (AuthGMWInput 1) AuthGMWOutput Q R)
+    (Z2 : Environment 2 (AuthGMWInput 2) AuthGMWOutput Q R)
+    (Z3 : Environment 3 (AuthGMWInput 3) AuthGMWOutput Q R) (κ : ℕ) (z : List Bool) :
+    advantage (authGMWWordProtocolOfBC 0 bcCap) (fAuthGMWWord 0 bcCap).toProtocol A0
+        (compSim (authGMWSimWordOfBC 0 bcCap) A0) ∅ Z0 κ z = 0 ∧
+      (∀ C ∈ ([∅, {0}] : List (Finset (Fin 1))),
+        advantage (authGMWWordProtocolOfBC 1 bcCap) (fAuthGMWWord 1 bcCap).toProtocol A1
+          (compSim (authGMWSimWordOfBC 1 bcCap) A1) C Z1 κ z = 0) ∧
+      (∀ C ∈ ([∅, {0}, {1}, {0, 1}] : List (Finset (Fin 2))),
+        advantage (authGMWWordProtocolOfBC 2 bcCap) (fAuthGMWWord 2 bcCap).toProtocol A2
+          (compSim (authGMWSimWordOfBC 2 bcCap) A2) C Z2 κ z ≤
+          (bcCap κ : ℝ≥0) * ((C.card * (2 - C.card) * (κ + 5) : ℕ) : ℝ≥0) *
+            (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+      (∀ C ∈ ([∅, {0}, {0, 1}, {1, 2}, Finset.univ] : List (Finset (Fin 3))),
+        advantage (authGMWWordProtocolOfBC 3 bcCap) (fAuthGMWWord 3 bcCap).toProtocol A3
+          (compSim (authGMWSimWordOfBC 3 bcCap) A3) C Z3 κ z ≤
+          (bcCap κ : ℝ≥0) * ((C.card * (3 - C.card) * (κ + 5) : ℕ) : ℝ≥0) *
+            (2 : ℝ≥0)⁻¹ ^ (κ + 1)) ∧
+      authGMWWordErr 1 bcCap 20 < 1 ∧
+      0 < authGMWWordErr 2 bcCap 20 ∧ authGMWWordErr 2 bcCap 20 < 1 ∧
+      0 < authGMWWordErr 3 bcCap 20 ∧ authGMWWordErr 3 bcCap 20 < 1 := by
+  refine ⟨nonpos_iff_eq_zero.mp (by
+      simpa using advantage_authGMWWordOfBC_compSim_le 0 bcCap A0 ∅ Z0 κ z),
+    fun C hC => ?_,
+    fun C _ => advantage_authGMWWordOfBC_compSim_le 2 bcCap A2 C Z2 κ z,
+    fun C _ => advantage_authGMWWordOfBC_compSim_le 3 bcCap A3 C Z3 κ z,
+    by norm_num [authGMWWordErr, bcCap], by norm_num [authGMWWordErr, bcCap],
+    by norm_num [authGMWWordErr, bcCap], by norm_num [authGMWWordErr, bcCap],
+    by norm_num [authGMWWordErr, bcCap]⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hC
+  rcases hC with rfl | rfl
+  · exact nonpos_iff_eq_zero.mp (by
+      simpa using advantage_authGMWWordOfBC_compSim_le 1 bcCap A1 ∅ Z1 κ z)
+  · exact nonpos_iff_eq_zero.mp (by
+      simpa using advantage_authGMWWordOfBC_compSim_le 1 bcCap A1 {0} Z1 κ z)
+
+/-- Concrete `ConcreteEmulates` (including superpolynomial `cap κ = 2 ^ κ`) and asymptotic
+`EmulatesOn` steps over an arbitrary control port `control` at `n = 1, 2, 3`. -/
+example {Q R : Type} (control : WordPort Q R) :
+    Computational.ConcreteEmulates (authGMWOfBCRuntimeSource 1 control)
+        (authGMWWordRuntimeTarget 1 control) (authGMWWordProtocolOfBC 1 bcCap)
+        (fAuthGMWWord 1 bcCap).toProtocol (fun _ b => b) (fun κ _ => authGMWWordErr 1 bcCap κ) ∧
+      Computational.ConcreteEmulates (authGMWOfBCRuntimeSource 2 control)
+        (authGMWWordRuntimeTarget 2 control) (authGMWWordProtocolOfBC 2 bcCap)
+        (fAuthGMWWord 2 bcCap).toProtocol (fun _ b => b) (fun κ _ => authGMWWordErr 2 bcCap κ) ∧
+      Computational.ConcreteEmulates (authGMWOfBCRuntimeSource 3 control)
+        (authGMWWordRuntimeTarget 3 control) (authGMWWordProtocolOfBC 3 fun κ => 2 ^ κ)
+        (fAuthGMWWord 3 fun κ => 2 ^ κ).toProtocol (fun _ b => b)
+        (fun κ _ => authGMWWordErr 3 (fun κ => 2 ^ κ) κ) ∧
+      Computational.EmulatesOn (authGMWPartyPort 1) control (authGMWOfBCSource 1 control)
+        (authGMWWordTarget 1 Q R) (authGMWWordProtocolOfBC 1 bcCap)
+        (fAuthGMWWord 1 bcCap).toProtocol ∧
+      Computational.EmulatesOn (authGMWPartyPort 2) control (authGMWOfBCSource 2 control)
+        (authGMWWordTarget 2 Q R) (authGMWWordProtocolOfBC 2 bcCap)
+        (fAuthGMWWord 2 bcCap).toProtocol ∧
+      Computational.EmulatesOn (authGMWPartyPort 3) control (authGMWOfBCSource 3 control)
+        (authGMWWordTarget 3 Q R) (authGMWWordProtocolOfBC 3 bcCap)
+        (fAuthGMWWord 3 bcCap).toProtocol :=
+  ⟨authGMWWordOfBC_concreteEmulates_of_syncBarrier 1 bcCap_polyTime control,
+    authGMWWordOfBC_concreteEmulates_of_syncBarrier 2 bcCap_polyTime control,
+    authGMWWordOfBC_concreteEmulates_of_syncBarrier 3 ComputableInPolyTime.binary_two_pow control,
+    authGMWWordOfBC_emulatesOn_fAuthGMWWord_admissible_of_syncBarrier 1 bcCap_polyTime
+      bcCap_polynomiallyBounded control,
+    authGMWWordOfBC_emulatesOn_fAuthGMWWord_admissible_of_syncBarrier 2 bcCap_polyTime
+      bcCap_polynomiallyBounded control,
+    authGMWWordOfBC_emulatesOn_fAuthGMWWord_admissible_of_syncBarrier 3 bcCap_polyTime
+      bcCap_polynomiallyBounded control⟩
+
+/-- Non-vacuous interactive `(κ, z)`-reading environment: sends party `0` `.openTo κ 0`, schedules
+`.step (.startOpen 0 κ 0)` through the adversary, queries party `0` with `.queryOpen κ`, and
+combines the reply's presence with `z.headD false` and `!decide (κ = 0)`. -/
+private def bcInteractiveEnv (n : ℕ) [NeZero n] :
+    Environment n (AuthGMWInput n) AuthGMWOutput (AuthGMWBCRealQ n) (AuthGMWBCRealR n) :=
+  fun κ z => do
+    let _ ← bcEnvP 0 (.openTo κ 0)
+    let _ ← bcEnvO (.step (.startOpen 0 κ 0))
+    let o ← bcEnvP 0 (.queryOpen κ)
+    pure (o.isSome ^^ z.headD false ^^ !decide (κ = 0))
+
+private theorem bcInteractiveEnv_isPPT (n : ℕ) [NeZero n] :
+    (bcInteractiveEnv n).IsPPT (authGMWPartyPort n) (authGMWBCRealNetPort n) := by
+  let iE := WordInterface.exec (authGMWPartyPort n) (authGMWBCRealNetPort n)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hw : ComputableInPolyTime (fun e : EnvParam => e.secParam) encEnvParam encNat := by
+    realize_ppt
+  have h0 : ComputableInPolyTime (fun _ : EnvParam => (0 : Fin n)) encEnvParam
+      (encFinEnum (Fin n)) := .const 0
+  have hp1 : ComputableInPolyTime (fun e : EnvParam =>
+      (authGMWPartyPort n).query (0, .openTo e.secParam 0)) encEnvParam encBits :=
+    (h0.prod (computable_authGMWInput_openTo hw h0)).encoding_comp
+  have hnet : ComputableInPolyTime (fun e : EnvParam =>
+      (authGMWBCRealNetPort n).query (.inr (.outer (.step (.startOpen 0 e.secParam 0)))))
+      encEnvParam encBits :=
+    (ComputableInPolyTime.bitsAppend (.const [true, false, false])
+      (computable_authGMWNetQ_startOpen h0 hw h0).encoding_comp).of_enc_eq fun _ => rfl
+  have hp2 : ComputableInPolyTime (fun e : EnvParam =>
+      (authGMWPartyPort n).query (0, .queryOpen e.secParam)) encEnvParam encBits :=
+    (h0.prod (computable_authGMWInput_queryOpen hw)).encoding_comp
+  have hq1 := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ()) hp1 hlim
+  have hq2 := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inr ()) hnet hlim
+  have hq3 := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ()) hp2 hlim
+  have _ := (authGMWPartyPort n).replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      ((authGMWPartyPort n).replyDecoder.decode p.2).isSome ^^
+        p.1.aux.headD false ^^ !decide (p.1.secParam = 0))
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (hq1.seq (hq2.seq (hq3.bind_with
+    (second := fun e u => pure (((authGMWPartyPort n).replyDecoder.decode u).isSome ^^
+      e.aux.headD false ^^ !decide (e.secParam = 0))) hfin.isOraclePPTOn))).congr fun e _ o t => by
+    apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+    simp only [bcInteractiveEnv, bcEnvP, bcEnvO, ProbOracleComp.lowerWith,
+      ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure,
+      WordInterface.lowerQuery, bind_map_left, iE, WordInterface.exec, WordInterface.sum,
+      WordInterface.net, Sum.map_inl, Sum.map_inr, Sum.elim_inl, Sum.elim_inr]
+    rfl
+
+/-- `bcInteractiveEnv` genuinely depends on both `κ` and `z` in `UC.exec` at `n = 2, C = ∅`. -/
+example :
+    (exec (authGMWWordProtocolOfBC 2 bcCap) (dummyAdversary 2 _ _) ∅
+        (bcInteractiveEnv 2) 0 []).eval = PMF.pure false ∧
+      (exec (authGMWWordProtocolOfBC 2 bcCap) (dummyAdversary 2 _ _) ∅
+        (bcInteractiveEnv 2) 0 [true]).eval = PMF.pure true ∧
+      (exec (authGMWWordProtocolOfBC 2 bcCap) (dummyAdversary 2 _ _) ∅
+        (bcInteractiveEnv 2) 1 []).eval = PMF.pure true := by
+  refine ⟨?_, ?_, ?_⟩ <;>
+    rw [eval_exec_bc_eq_idealSub, exec_dummyAdversary]
+  · exact (congrArg ProbComp.eval (rfl : _ = pure false)).trans (ProbComp.eval_pure false)
+  · exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+  · exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+
+private theorem authGMWOfBC_closeout (n : ℕ) [NeZero n] (C : Finset (Fin n))
+    (hlt : authGMWWordErr n bcCap 20 < 1) :
+    let port := authGMWBCRealNetPort n
+    let D := dummyAdversary n (AuthGMWBCRealQ n) (AuthGMWBCRealR n)
+    let SD := authGMWSimWordOfBC n bcCap
+    let Z := bcInteractiveEnv n
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    (authGMWOfBCSource n port).Tests (authGMWPartyPort n) port D C Z ∧
+      Crypto.Negligible (fun κ => Crypto.Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfBC n bcCap) D C Z) draw κ)
+        (Computational.sampled (exec (fAuthGMWWord n bcCap).toProtocol SD C Z) draw κ)) ∧
+      Crypto.Negligible (fun κ => Crypto.Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfBC n bcCap) D C Z) draw κ)
+        (Computational.sampled (exec (fAuthGMWWord n bcCap).toProtocol (compSim SD D) C Z)
+          draw κ)) ∧
+      ∃ budget : ℕ → Computational.RuntimeBudget,
+        Computational.RuntimeBudget.IsPolynomial budget ∧
+        (∀ κ, (authGMWOfBCRuntimeSource n port).tester κ (budget κ) D C Z draw) ∧
+        Crypto.Game.advantage
+          (Computational.sampled (exec (authGMWWordProtocolOfBC n bcCap) D C Z) draw 20)
+          (Computational.sampled (exec (fAuthGMWWord n bcCap).toProtocol (compSim SD D) C Z)
+            draw 20) < 1 := by
+  intro port D SD Z draw
+  have hD := authGMWOfBCSource_eligible_dummy n
+  have hZ := bcInteractiveEnv_isPPT n
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.id' (encIn := encUnary)).encoding_comp.isPPTOn
+  obtain ⟨budget, hbudget, hrc, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule hZ hdraw (fun _ => 0) (.const 0)
+  have hcw := authGMWWordOfBC_concreteWitness_of_syncBarrier n bcCap_polyTime port hD
+  have hdw := authGMWWordOfBCDummyWitness_of_syncBarrier n bcCap_polyTime bcCap_polynomiallyBounded
+  have hw := authGMWWordOfBCWitness_of_syncBarrier n bcCap_polyTime bcCap_polynomiallyBounded
+    port hD
+  have htest : ∀ κ, (authGMWOfBCRuntimeSource n port).tester κ (budget κ) D C Z draw :=
+    fun κ => ⟨trivial, hrc κ, hrun κ⟩
+  exact ⟨⟨hZ, trivial⟩, hdw.close C Z ⟨hZ, trivial⟩ draw hdraw,
+    hw.close C Z ⟨hZ, trivial⟩ draw hdraw,
+    budget, hbudget, htest, (hcw.bound 20 (budget 20) C Z draw (htest 20)).trans_lt hlt⟩
+
+/-- End-to-end concrete `RuntimeBudget` and asymptotic `Negligible` closeouts with
+`bcInteractiveEnv` and the scaling sampler `fun κ => pure (encUnary κ)` across `n = 1, 2, 3` and
+honest, partial, dishonest-majority, and all-corrupt subsets. -/
+example :
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    (∀ C ∈ ([∅, {0}] : List (Finset (Fin 1))),
+      Crypto.Negligible (fun κ => Crypto.Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfBC 1 bcCap)
+          (dummyAdversary 1 _ _) C (bcInteractiveEnv 1)) draw κ)
+        (Computational.sampled (exec (fAuthGMWWord 1 bcCap).toProtocol
+          (authGMWSimWordOfBC 1 bcCap) C (bcInteractiveEnv 1)) draw κ))) ∧
+      (∀ C ∈ ([∅, {0}, {0, 1}] : List (Finset (Fin 2))),
+        Crypto.Negligible (fun κ => Crypto.Game.advantage
+          (Computational.sampled (exec (authGMWWordProtocolOfBC 2 bcCap)
+            (dummyAdversary 2 _ _) C (bcInteractiveEnv 2)) draw κ)
+          (Computational.sampled (exec (fAuthGMWWord 2 bcCap).toProtocol
+            (compSim (authGMWSimWordOfBC 2 bcCap) (dummyAdversary 2 _ _)) C
+            (bcInteractiveEnv 2)) draw κ))) ∧
+      (∀ C ∈ ([∅, {0}, {0, 1}, Finset.univ] : List (Finset (Fin 3))),
+        ∃ b : ℕ → Computational.RuntimeBudget,
+          Computational.RuntimeBudget.IsPolynomial b ∧
+          (∀ κ, (authGMWOfBCRuntimeSource 3 (authGMWBCRealNetPort 3)).tester κ (b κ)
+            (dummyAdversary 3 _ _) C (bcInteractiveEnv 3) draw) ∧
+          Crypto.Game.advantage
+            (Computational.sampled (exec (authGMWWordProtocolOfBC 3 bcCap)
+              (dummyAdversary 3 _ _) C (bcInteractiveEnv 3)) draw 20)
+            (Computational.sampled (exec (fAuthGMWWord 3 bcCap).toProtocol
+              (compSim (authGMWSimWordOfBC 3 bcCap) (dummyAdversary 3 _ _)) C
+              (bcInteractiveEnv 3)) draw 20) < 1) := by
+  have h1 : authGMWWordErr 1 bcCap 20 < 1 := by norm_num [authGMWWordErr, bcCap]
+  have h2 : authGMWWordErr 2 bcCap 20 < 1 := by norm_num [authGMWWordErr, bcCap]
+  have h3 : authGMWWordErr 3 bcCap 20 < 1 := by norm_num [authGMWWordErr, bcCap]
+  exact ⟨fun C _ => (authGMWOfBC_closeout 1 C h1).2.1,
+    fun C _ => (authGMWOfBC_closeout 2 C h2).2.2.1,
+    fun C _ => (authGMWOfBC_closeout 3 C h3).2.2.2⟩
+
+/-- Stateless broken protocol that answers every party input with `some (.opened true)`. -/
+private def brokenAuthGMWProto :
+    Protocol 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBCCompNetQ 3) (AuthGMWBCCompNetR 3) :=
+  fun _ _ => {
+    State := Unit
+    init := pure ()
+    handle
+      | .inl _ => fun _ => pure (some (.opened true), ())
+      | .inr _ => fun _ => pure (.inl .ack, ()) }
+
+/-- Single-query environment asking honest party `0` for `queryOpen 0` and returning `isSome`. -/
+private def bcQueryOpenEnv :
+    Environment 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBCRealQ 3) (AuthGMWBCRealR 3) :=
+  fun _ _ => do
+    let o ← bcEnvP 0 (.queryOpen 0)
+    pure o.isSome
+
+private theorem bcQueryOpenEnv_isPPT :
+    bcQueryOpenEnv.IsPPT (authGMWPartyPort 3) (authGMWBCRealNetPort 3) := by
+  let iE := WordInterface.exec (authGMWPartyPort 3) (authGMWBCRealNetPort 3)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hq := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ())
+    (ComputableInPolyTime.const ((authGMWPartyPort 3).query (0, .queryOpen 0))) hlim
+  have _ := (authGMWPartyPort 3).replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      ((authGMWPartyPort 3).replyDecoder.decode p.2).isSome)
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (hq.bind_with
+    (second := fun _ u => pure ((authGMWPartyPort 3).replyDecoder.decode u).isSome)
+    hfin.isOraclePPTOn).congr fun _ _ o t => by
+    apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+    simp only [bcQueryOpenEnv, bcEnvP, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+      bind_map_left, iE, WordInterface.exec, WordInterface.sum, WordInterface.net,
+      Sum.map_inl, Sum.elim_inl]
+    rfl
+
+/-- Negative witness confirming non-triviality of `Computational.EmulatesOn`: a single honest
+`queryOpen 0` call at `C = {1, 2}` distinguishes `brokenAuthGMWProto` from
+`(fAuthGMWWord 3 bcCap).toProtocol` with advantage `1` against every simulator `S` (without ever
+activating `S`). -/
+example :
+    ¬ Computational.EmulatesOn (authGMWPartyPort 3) (authGMWBCRealNetPort 3)
+        (authGMWOfBCSource 3 (authGMWBCRealNetPort 3))
+        (authGMWWordTarget 3 (AuthGMWBCRealQ 3) (AuthGMWBCRealR 3))
+        brokenAuthGMWProto (fAuthGMWWord 3 bcCap).toProtocol := by
+  intro hem
+  obtain ⟨S, hw⟩ := hem (dummyAdversary 3 _ _) (authGMWOfBCSource_eligible_dummy 3)
+  let Z := bcQueryOpenEnv
+  let draw : Computational.Sampler := fun _ => pure []
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+  have hneg := hw.close {1, 2} Z ⟨bcQueryOpenEnv_isPPT, trivial⟩ draw hdraw
+  have h0 : (0 : Fin 3) ∉ ({1, 2} : Finset (Fin 3)) := by decide
+  have hone : ∀ κ, Crypto.Game.advantage
+      (Computational.sampled (exec brokenAuthGMWProto (dummyAdversary 3 _ _) {1, 2} Z) draw κ)
+      (Computational.sampled (exec (fAuthGMWWord 3 bcCap).toProtocol S {1, 2} Z) draw κ) = 1 := by
+    intro κ
+    have hreal : (exec brokenAuthGMWProto (dummyAdversary 3 _ _) {1, 2} Z κ []).eval =
+        PMF.pure true := by
+      rw [exec_dummyAdversary]
+      exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+    have hideal : (exec (fAuthGMWWord 3 bcCap).toProtocol S {1, 2} Z κ []).eval =
+        PMF.pure false := by
+      rw [eval_exec_fAuthGMWWord_eq, exec, Machine.eval_run_eq_bind_closeEval]
+      let sF₀ : AuthGMWState 3 :=
+        { cap := bcCap κ, canAbort := decide ({1, 2} : Finset (Fin 3)).Nonempty }
+      let M := execMachine (fAuthGMW 3 bcCap).toProtocol S κ {1, 2}
+      have hstep : ∀ sS : (S κ {1, 2}).State,
+          (Machine.closeEval (M.runFrom (Z κ []) (sS, sF₀))).map Prod.fst =
+            PMF.pure false := fun sS => by
+        have hq : Machine.closeEval ((M.handle (.inl (0, .queryOpen 0))).run (sS, sF₀)) =
+            PMF.pure (none, (sS, sF₀)) := by
+          refine (congrArg Machine.closeEval (execMachine_handle_inl_of_notMem
+            (fAuthGMW 3 bcCap).toProtocol S κ {1, 2} h0 (.queryOpen 0) (sS, sF₀))).trans ?_
+          refine (Machine.closeEval_map _ _).trans ?_
+          refine (congrArg (PMF.map _) ((Machine.closeEval_sample _).trans
+            (ProbComp.eval_pure _))).trans ((PMF.pure_map _ _).trans ?_)
+          have hon : sF₀.onInput 0 (.queryOpen 0) = (none, sF₀) := by
+            simp [sF₀, AuthGMWState.onInput]
+          exact congrArg (fun p => PMF.pure (p.1, (sS, p.2))) hon
+        refine (congrArg (PMF.map Prod.fst) ((Machine.closeEval_runFrom_bind M _ _ _).trans
+          ((congrArg (fun p => PMF.bind p _) ((congrArg Machine.closeEval
+            (Machine.runFrom_query M (.inl (0, .queryOpen 0)) (sS, sF₀))).trans hq)).trans
+              ((PMF.pure_bind _ _).trans (Machine.closeEval_pure _))))).trans (PMF.pure_map _ _)
+      have hinit : M.init.eval = (S κ {1, 2}).init.eval.map fun sS => (sS, sF₀) := by
+        change ((S κ {1, 2}).init >>= fun sS => pure (sS, sF₀)).eval = _
+        rw [ProbComp.eval_bind, ← PMF.bind_pure_comp]
+        exact congrArg (PMF.bind _) (funext fun _ => ProbComp.eval_pure _)
+      refine ((congrArg (fun p : PMF M.State =>
+        p.bind fun s => (Machine.closeEval (M.runFrom (Z κ []) s)).map Prod.fst) hinit).trans
+          (PMF.bind_map _ _ _)).trans ?_
+      exact (congrArg (PMF.bind _) (funext hstep)).trans (PMF.bind_const _ _)
+    simp only [Computational.sampled, draw, ProbComp.eval_pure, PMF.pure_bind, hreal, hideal]
+    simp [Crypto.Game.succProbability]
+  simp only [hone] at hneg
+  exact Crypto.not_negligible_const one_ne_zero hneg
+
+/-- Additional negative and separation witnesses: (1) `RelayInv.init` and `RelayInv.broadcast` hold
+while an unbroadcast entry in an honest party's view violates `RelayInv`;
+(2) `authGMWOfBCRuntimeSource` rejects zero-state `RuntimeBudget`s; (3) at `cap κ = 2 ^ κ`,
+`authGMWWordErr 3 (2 ^ ·) κ ≥ 15` is not `Negligible`, showing why the asymptotic theorems require
+`PolynomiallyBounded cap` to conclude negligibility from this concrete bound. -/
+example {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput
+      (AuthGMWBCCompNetQ 3) (AuthGMWBCCompNetR 3) Q R)
+    (C : Finset (Fin 3)) (Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput Q R)
+    (draw : Computational.Sampler) :
+    let bc₀ := MultiBCState.init (authGMWBCCap 3 bcCap 1) 1 {0, 1}
+    let s₀ : AuthGMWBCRelayState 3 := { bc := bc₀ }
+    let sBad : AuthGMWBCRelayState 3 :=
+      { bc := bc₀, view := Function.update (fun _ => {}) 2 { syncChallenge := [(sk3, true)] } }
+    RelayInv bcCap 1 {0, 1} (relayBroadcast {0, 1} (.inl (0, (⟨0, 0⟩, .broadcast [true]))) s₀).2
+        {} (initSub bcCap 1 {0, 1}) ∧
+      ¬ RelayInv bcCap 1 {0, 1} sBad {} (initSub bcCap 1 {0, 1}) ∧
+      ¬ (authGMWOfBCRuntimeSource 3 control).tester 0
+        ⟨{ tapes := 1, states := 0, steps := 1 }, { tapes := 1, states := 1, steps := 1 }, 0, 0⟩
+        A C Z draw ∧
+      ¬ Crypto.Negligible (authGMWWordErr 3 (fun κ => 2 ^ κ)) := by
+  intro bc₀ s₀ sBad
+  refine ⟨(RelayInv.init bcCap 1 {0, 1}).broadcast _, fun hbad => ?_,
+    fun ⟨_, _, hrun, _⟩ => Computational.not_withinEnvControlTime_zero_states hrun, fun hneg => ?_⟩
+  · have hv := (hbad.view.entry 2 (by decide) (.syncChallenge sk3) true (by decide)).2.2
+    rw [agreedBit_init] at hv
+    cases hv
+  · refine Crypto.not_negligible_const (c := 15) (by norm_num) (negligible_of_le hneg fun κ => ?_)
+    have hpow : ((2 : ℝ≥0) ^ κ) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) = (2 : ℝ≥0)⁻¹ := by
+      rw [pow_succ, ← mul_assoc, ← mul_pow]
+      norm_num
+    have hκ : (30 : ℝ≥0) ≤ ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) := by
+      exact_mod_cast (by omega : 30 ≤ 3 * (3 - 1) * (κ + 5))
+    calc (15 : ℝ≥0) = 30 * (2 : ℝ≥0)⁻¹ := by norm_num
+      _ ≤ ((3 * (3 - 1) * (κ + 5) : ℕ) : ℝ≥0) * ((2 : ℝ≥0) ^ κ * (2 : ℝ≥0)⁻¹ ^ (κ + 1)) := by
+        rw [hpow]
+        exact mul_le_mul_of_nonneg_right hκ zero_le
+      _ = authGMWWordErr 3 (fun κ => 2 ^ κ) κ := by
+        dsimp only [authGMWWordErr]
+        push_cast
+        ring
 
 end CslibFrontierTests.Crypto.UCAuthGMWWordOfBC

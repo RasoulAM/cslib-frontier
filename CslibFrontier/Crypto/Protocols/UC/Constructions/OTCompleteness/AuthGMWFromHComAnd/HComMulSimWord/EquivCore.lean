@@ -77,22 +77,6 @@ request satisfies `MulSpec.inBounds c`. -/
 theorem idealWF_init (c : ℕ) (C : Finset (Fin 2)) : IdealWF c (HComMulState.init c C) :=
   ⟨rfl, fun _ _ _ h => by cases h⟩
 
-private theorem hcomAnd_stepInput_cap (i : Fin 2) (x : HComAndInput) (h : HComAndState) :
-    ((h.stepInput i x).2.hcom.bank 0).cap = (h.hcom.bank 0).cap := by
-  cases x with
-  | commit _ _ | openLin _ =>
-    dsimp only [HComAndState.stepInput, HCom2State.stepInput]
-    by_cases hi : (0 : Fin 2) = i
-    · subst hi
-      simpa only [Function.update_self] using (h.hcom.bank 0).stepSender_cap _
-    · simp only [Function.update_of_ne hi]
-  | queryCommit _ | queryOpen _ => rfl
-  | proveAnd _ _ _ => dsimp only [HComAndState.stepInput]; split_ifs <;> rfl
-  | queryAnd _ _ idD =>
-    dsimp only [HComAndState.stepInput]
-    cases h.andSlots (1 - i) idD <;> dsimp only
-    split_ifs <;> rfl
-
 private theorem idealWF_setMul_sameReq {c mId : ℕ} {s : HComMulState} {slot : MulSlot}
     (hs : IdealWF c s) (hreq : slot.req = (s.mulSlots mId).req) :
     IdealWF c (s.setMul mId slot) := by
@@ -113,7 +97,7 @@ private theorem idealWF_setBankBit {c : ℕ} {s : HComMulState} (hs : IdealWF c 
 theorem idealWF_stepInput {c : ℕ} {s : HComMulState} (hs : IdealWF c s)
     (i : Fin 2) (x : HComMulInput) : IdealWF c (s.stepInput i x).2 := by
   have hh (y : HComAndInput) : IdealWF c (s.stepHComAnd i y).2 :=
-    ⟨(hcomAnd_stepInput_cap i y s.hcomAnd).trans hs.1, hs.2⟩
+    ⟨(HComAndState.stepInput_cap s.hcomAnd i y 0).trans hs.1, hs.2⟩
   cases x with
   | commit id b => exact hh (.commit id b)
   | openLin ids => exact hh (.openLin ids)

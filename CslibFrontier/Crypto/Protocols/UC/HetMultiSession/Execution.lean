@@ -27,6 +27,10 @@ preservation lemma for `Cslib.Crypto.Protocols.UC.hetSessionRouter` over `Oracle
 * `Cslib.Crypto.Protocols.UC.pkgComposeHetFamily_handle_sub_run`: unfolds a subroutine network
   activation `.inr (.sub j subQ)` of `pkgComposeHetFamily` into running only session `j`'s
   `corruptRouter`, tagging the reply with `Sum.inr (P.inj j ·)`, and updating slot `j`.
+* `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_composeHetFamily_outer`,
+  `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_composeHetFamily_sub`: closed `PMF` evaluation
+  rules for outer and subroutine network activations of
+  `corruptRouter C (composeHetFamily ρ σ κ C)`.
 * `Cslib.Crypto.Protocols.UC.hetSessionRouter_runFrom_preserves_slot`: running any program against
   `hetSessionRouter C σ` preserves an invariant on slot `j₀` whenever every activation of `σ j₀`
   preserves it on `OracleComp.support`.
@@ -81,6 +85,43 @@ theorem pkgComposeHetFamily_handle_sub_run {m n : ℕ} {In Out NetQ NetR OuterR 
     rw [Machine.runFrom_map, Machine.runFrom_query, Functor.map_map]
     exact Functor.map_map _ _ _
   exact (congrArg (fun p => (fun x => (x.1.1, (x.1.2, x.2))) <$> M.runFrom p sl) h1).trans h2
+
+/-- Closed evaluation of an outer network query `.inr (.inr (.outer q))` on
+`corruptRouter C (composeHetFamily ρ σ κ C)`: runs the lifted outer handler of `ρ κ C` against
+`hetSessionRouter` and wraps the reply in `.inr (.inl ·)`. -/
+theorem closeEval_corruptRouter_composeHetFamily_outer {m n : ℕ} {In Out NetQ NetR : Type}
+    {SubIn SubOut NQ NR : Fin m → Type}
+    (ρ : HetMultiHybridProtocol m n In Out NetQ NetR SubIn SubOut)
+    (σ : (j : Fin m) → Protocol n (SubIn j) (SubOut j) (NQ j) (NR j))
+    (κ : ℕ) (C : Finset (Fin n)) (q : NetQ) (st : (ρ κ C).State)
+    (sl : (j : Fin m) → (σ j κ C).State) :
+    Machine.closeEval (((corruptRouter C (composeHetFamily ρ σ κ C)).handle
+        (.inr (.inr (.outer q)))).run (st, sl)) =
+      (Machine.closeEval ((hetSessionRouter C fun j => σ j κ C).runFrom
+        (liftHetMultiParty (((ρ κ C).handle (.inr q)).run st)) sl)).map
+          fun ((r, st'), sl') => (.inr (.inl r), (st', sl')) :=
+  (closeEval_corruptRouter_inr_inr C (composeHetFamily ρ σ κ C) (.outer q) (st, sl)).trans
+    ((congrArg (PMF.map _) ((congrArg Machine.closeEval
+      (pkgComposeHetFamily_handle_outer_run (hetReplyPkg m SubOut NR) ρ σ κ C q st sl)).trans
+      (Machine.closeEval_map _ _))).trans (PMF.map_comp _ _ _))
+
+/-- Closed evaluation of a subroutine network query `.inr (.inr (.sub j q))` on
+`corruptRouter C (composeHetFamily ρ σ κ C)`: runs only session `j`'s `corruptRouter`, wraps the
+reply in `.inr (.inr ⟨j, ·⟩)`, leaves the outer state `st` unchanged, and updates slot `j`. -/
+theorem closeEval_corruptRouter_composeHetFamily_sub {m n : ℕ} {In Out NetQ NetR : Type}
+    {SubIn SubOut NQ NR : Fin m → Type}
+    (ρ : HetMultiHybridProtocol m n In Out NetQ NetR SubIn SubOut)
+    (σ : (j : Fin m) → Protocol n (SubIn j) (SubOut j) (NQ j) (NR j))
+    (κ : ℕ) (C : Finset (Fin n)) (j : Fin m) (q : RoutedNetQ n (SubIn j) (NQ j))
+    (st : (ρ κ C).State) (sl : (j : Fin m) → (σ j κ C).State) :
+    Machine.closeEval (((corruptRouter C (composeHetFamily ρ σ κ C)).handle
+        (.inr (.inr (.sub j q)))).run (st, sl)) =
+      (Machine.closeEval (((corruptRouter C (σ j κ C)).handle (.inr q)).run (sl j))).map
+        fun (r, sj') => (.inr (.inr ⟨j, r⟩), (st, Function.update sl j sj')) :=
+  (closeEval_corruptRouter_inr_inr C (composeHetFamily ρ σ κ C) (.sub j q) (st, sl)).trans
+    ((congrArg (PMF.map _) ((congrArg Machine.closeEval
+      (pkgComposeHetFamily_handle_sub_run (hetReplyPkg m SubOut NR) ρ σ κ C j q st sl)).trans
+      (Machine.closeEval_map _ _))).trans (PMF.map_comp _ _ _))
 
 /-- Running any program against `hetSessionRouter C σ` preserves a state invariant `inv` on slot
 `j₀` whenever every activation of `σ j₀` preserves `inv` on `OracleComp.support`. Queries directed

@@ -50,8 +50,9 @@ persist after a later abort.
 * `Cslib.Crypto.Protocols.UC.xorBits_append`: XOR linearity over list concatenation.
 * `Cslib.Crypto.Protocols.UC.HComState.BitsRel.stepBackdoor`, `HComState.PubEq.stepBackdoor`,
   `HComAndState.stepBackdoor_bits`: backdoor equivalence preservation and frame lemmas.
-* `Cslib.Crypto.Protocols.UC.HComAndState.stepInput_bits_none_of_none`: party-input steps never
-  erase a committed bit.
+* `Cslib.Crypto.Protocols.UC.HComAndState.stepInput_cap`,
+  `HComAndState.stepInput_bits_none_of_none`: party-input steps preserve each bank's capacity and
+  never erase a committed bit.
 * `Cslib.Crypto.Protocols.UC.fHCom_polyBounded`, `fHCom2_polyBounded`, `fHComAnd_polyBounded`:
   zero-call budget bounds.
 
@@ -622,6 +623,25 @@ theorem HComAndState.stepBackdoor_bits (s : HComAndState) (q : HComAndBackdoor) 
 theorem HComAndState.stepBackdoor_opened (s : HComAndState) (q : HComAndBackdoor) (k : Fin 2) :
     ((s.stepBackdoor q).2.hcom.bank k).opened = (s.hcom.bank k).opened :=
   HComAndState.stepBackdoor_hcom_eq HComState.opened HComState.stepBackdoor_opened
+
+/-- Party-input steps on `HComAndState` preserve each directional bank's `cap`. -/
+theorem HComAndState.stepInput_cap (s : HComAndState) (i : Fin 2) (x : HComAndInput) (k : Fin 2) :
+    ((s.stepInput i x).2.hcom.bank k).cap = (s.hcom.bank k).cap := by
+  cases x with
+  | commit _ _ | openLin _ =>
+    dsimp only [HComAndState.stepInput, HCom2State.stepInput]
+    by_cases hki : k = i
+    · subst hki
+      simpa only [Function.update_self] using (s.hcom.bank k).stepSender_cap _
+    · simp only [Function.update_of_ne hki]
+  | queryCommit _ | queryOpen _ => rfl
+  | proveAnd _ _ _ =>
+    dsimp only [HComAndState.stepInput]
+    split_ifs <;> rfl
+  | queryAnd _ _ idD =>
+    dsimp only [HComAndState.stepInput]
+    cases s.andSlots (1 - i) idD <;> dsimp only
+    split_ifs <;> rfl
 
 /-- Party-input steps on `HComAndState` never erase a committed bit: a slot of bank `k` that is
 uncommitted after the step was already uncommitted before it. -/
