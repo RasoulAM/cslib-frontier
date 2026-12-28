@@ -87,6 +87,12 @@ No `CslibFrontierResults/` entry is claimed.
   `doubleAngleErr` under a uniform per-step growth factor `α ≥ 1`.
 * `Cslib.Crypto.RLWE.CKKS.ckksEvalMod_phase_and_error_le`: exact integer phase and slotwise error
   bound for `ckksEvalMod`, mapping `(a_i j + q₀ * q_i j) / B_range` to `sin (2 * π * a_i j / q₀)`.
+* `Cslib.Crypto.RLWE.CKKS.ckksDoubleAngle_congr_rlk`,
+  `Cslib.Crypto.RLWE.CKKS.ckksEvalMod_congr_rlk`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_congr_rlk`: key-locality lemmas showing `ckksBootstrap`
+  depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`.
+* `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_eq_fromRaised`: unfolding identity relating
+  `ckksBootstrap` to `ckksBootstrapFromRaised` after `modRaise`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaised_phase_and_error_le`: exact integer phase and
   slotwise error bound (`ckksBootstrapErr`) for `ckksBootstrapFromRaised` relative to
   `Δ_out * embedInt hd v_eff`.
@@ -96,6 +102,8 @@ No `CslibFrontierResults/` entry is claimed.
   error bound for any refreshed ciphertext within `E_boot` of `Δ_out * embedInt hd v_in`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksBootstrap_error_le`: end-to-end decryption error bound
   `E_msg / Δ_msg + ckksBootstrapErr / (Δ_out * Δ_msg)` under the no-wrap guard at level `ℓ_out`.
+* `Cslib.Crypto.RLWE.CKKS.chebSum_deg2_cos_sub_le`: uniform degree-2 Chebyshev approximation error
+  bound `t ^ 4 * (5 / 96)` for `y ↦ cos (α * y + β)` on `[-1, 1]` when `|α| + |β| ≤ t ≤ 1`.
 
 ## References
 
@@ -180,6 +188,19 @@ noncomputable def ckksDoubleAngle {m : ℕ} (P : LeveledParams m)
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, _, ct => ct
   | r + 1, ℓ, ct => ckksDoubleAngle P rlk r ℓ (doubleAngleStepCt P rlk (ℓ + r) ct)
+
+/-- `ckksDoubleAngle` depends only on relinearization keys at levels `k ≤ ℓ + r`. -/
+theorem ckksDoubleAngle_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} :
+    ∀ (r ℓ : ℕ) (_ : ∀ k, k ≤ ℓ + r → rlk₁ k = rlk₂ k)
+      (ct : Ciphertext (2 ^ m) (P.q (ℓ + r))),
+      ckksDoubleAngle P rlk₁ r ℓ ct = ckksDoubleAngle P rlk₂ r ℓ ct
+  | 0, _, _, _ => rfl
+  | r + 1, ℓ, h, ct => by
+      have hd : doubleAngleStepCt P rlk₁ (ℓ + r) ct = doubleAngleStepCt P rlk₂ (ℓ + r) ct := by
+        simp only [doubleAngleStepCt, mulRescale, h (ℓ + r + 1) (by omega)]
+      simpa only [ckksDoubleAngle, hd] using
+        ckksDoubleAngle_congr_rlk P r ℓ (fun k hk => h k (by omega)) _
 
 /-- Worst-case canonical-embedding error recurrence for `ckksDoubleAngle` from level `ℓ + r` down
 to `ℓ` (meaningful for `1 ≤ m`). -/
@@ -312,6 +333,17 @@ noncomputable def ckksEvalMod {m : ℕ} (P : LeveledParams m)
     Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksDoubleAngle P rlk r ℓ_out (ckksChebBSGS P rlk b s (ℓ_out + r) c ct)
 
+/-- `ckksEvalMod` depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`. -/
+theorem ckksEvalMod_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (b s r ℓ_out : ℕ)
+    (h : ∀ k, k ≤ ℓ_out + r + b + s + 1 → rlk₁ k = rlk₂ k)
+    (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
+    ckksEvalMod P rlk₁ b s r ℓ_out c ct = ckksEvalMod P rlk₂ b s r ℓ_out c ct := by
+  simp only [ckksEvalMod,
+    ckksChebBSGS_congr_rlk P b s (ℓ_out + r) (fun k hk => h k (by omega)),
+    ckksDoubleAngle_congr_rlk P r ℓ_out (fun k hk => h k (by omega))]
+
 /-- Exact integer phase and slotwise error bound for `ckksEvalMod`: given an encoding of
 `(a_i j + q₀ * q_i j) / B_range ∈ [-1, 1]` and a Chebyshev polynomial `c` approximating
 `y ↦ cos ((2 * π * (B_range * y) / q₀ - π / 2) / 2 ^ r)` within `ε_approx` on `[-1, 1]`,
@@ -399,6 +431,29 @@ noncomputable def ckksBootstrap {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams 
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ m) q₀) : Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksBootstrapFromRaised P keys diags c (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in)
+
+/-- `ckksBootstrap` depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`
+(and identical `CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksBootstrap_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, k ≤ ℓ_out + r + b + s + 1 → k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksBootstrap P k₁ diags c ct_in = ckksBootstrap P k₂ diags c ct_in := by
+  simp only [ckksBootstrap, ckksBootstrapFromRaised, hrotC, hckC, hrotS,
+    ckksEvalMod_congr_rlk P b s r ℓ_out hrlk]
+
+/-- Unfolding identity relating `ckksBootstrap` to `ckksBootstrapFromRaised` after `modRaise`. -/
+theorem ckksBootstrap_eq_fromRaised {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec} (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksBootstrap P keys diags c ct_in =
+      ckksBootstrapFromRaised P keys diags c (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in) :=
+  by rw [ckksBootstrap]
 
 /-- Total worst-case canonical-embedding error bound for `ckksBootstrap` relative to
 `Δ_out * embedInt hd v_in` at level `ℓ_out` (meaningful for `1 ≤ m`). -/
@@ -745,6 +800,31 @@ theorem decrypt_ckksBootstrap_error_le {m b s r ℓ_out q₀ B_v : ℕ} (hBv : 2
   exact decrypt_approx_of_refreshed_error_le hΔ_out hΔ_msg s_key _ v_in v_out z hph_out hv_in hz
     hE_out hnowrap j
 
+/-- Uniform degree-2 Chebyshev approximation error bound for `y ↦ cos (α * y + β)` on `[-1, 1]`
+using `![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0]`: whenever `|α| + |β| ≤ t` and `t ≤ 1`,
+the error is at most `t ^ 4 * (5 / 96)`. -/
+theorem chebSum_deg2_cos_sub_le (α β t y : ℝ) (hy : |y| ≤ 1)
+    (ht : |α| + |β| ≤ t) (ht1 : t ≤ 1) :
+    |chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin 4 → ℝ) y -
+      Real.cos (α * y + β)| ≤ t ^ 4 * (5 / 96) := by
+  let θ := α * y + β
+  have hcs : chebSum (![1 - β ^ 2 / 2 - α ^ 2 / 4, -α * β, -α ^ 2 / 4, 0] : Fin 4 → ℝ) y =
+      1 - θ ^ 2 / 2 := by
+    change ∑ i : Fin 4, _ * (T ℝ (i.val : ℤ)).eval y = _
+    simp only [Fin.sum_univ_four, Fin.val_zero, Fin.val_one, Fin.val_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
+      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
+      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
+      zero_mul, add_zero]
+    ring
+  have hθ_bd : |θ| ≤ t := by
+    have htri := abs_add_le (α * y) β
+    rw [abs_mul] at htri
+    linarith [mul_le_mul_of_nonneg_left hy (abs_nonneg α)]
+  rw [hcs, abs_sub_comm]
+  exact (Real.cos_bound (hθ_bd.trans ht1)).trans
+    (by linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
+
 /-! ### Boundary and Joint-Satisfiability Witnesses -/
 
 private theorem pow2_step_ratio (k : ℕ) :
@@ -774,25 +854,15 @@ private theorem bootWitness_cheb_approx (y : ℝ) (hy : |y| ≤ 1) :
     |chebSum bootWitnessCoeffs y -
       Real.cos ((2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) /
         2 ^ 18)| ≤ 1 / (2 : ℝ) ^ 52 := by
-  let θ := (Real.pi / (2 : ℝ) ^ 15) * y + (-Real.pi / (2 : ℝ) ^ 19)
-  have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 = θ := by
-    simp only [θ, Nat.cast_pow, Nat.cast_ofNat]
+  have hθ : (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 18 =
+      (Real.pi / (2 : ℝ) ^ 15) * y + (-Real.pi / (2 : ℝ) ^ 19) := by
+    simp only [Nat.cast_pow, Nat.cast_ofNat]
     ring
-  have hcs : chebSum bootWitnessCoeffs y = 1 - θ ^ 2 / 2 := by
-    change ∑ i : Fin 4, bootWitnessCoeffs i * (T ℝ (i.val : ℤ)).eval y = _
-    simp only [Fin.sum_univ_four, bootWitnessCoeffs, Fin.val_zero, Fin.val_one, Fin.val_two,
-      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, Nat.cast_zero, Nat.cast_one,
-      Nat.cast_ofNat, T_zero, T_one, T_two, θ, Polynomial.eval_one, Polynomial.eval_X,
-      Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_ofNat, Polynomial.eval_pow,
-      zero_mul, add_zero]
-    ring
-  rw [hθ, hcs, abs_sub_comm]
-  have hy' := abs_le.mp hy
-  have hθ_bd : |θ| ≤ 1 / (2 : ℝ) ^ 12 := by
-    rw [abs_le]
-    constructor <;> nlinarith [Real.pi_pos, Real.pi_lt_four]
-  exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
-    (by linarith [pow_le_pow_left₀ (abs_nonneg θ) hθ_bd 4])
+  rw [hθ]
+  exact (chebSum_deg2_cos_sub_le (Real.pi / (2 : ℝ) ^ 15) (-Real.pi / (2 : ℝ) ^ 19)
+    (1 / (2 : ℝ) ^ 12) y hy (by
+      rw [abs_of_pos (by positivity), abs_of_neg (by nlinarith [Real.pi_pos])]
+      nlinarith [Real.pi_lt_four]) (by norm_num)).trans (by norm_num)
 
 private theorem bootWitness_da_step (P : LeveledParams 2) (hb : P.b = 1) (hks : P.kskBound = 1)
     (hs : P.secretBound = 1) (hΔ : ∀ k, P.Δ k = (2 : ℝ) ^ 180)
