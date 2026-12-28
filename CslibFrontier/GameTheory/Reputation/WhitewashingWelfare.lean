@@ -10,11 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.GameTheory.MixedStrategy
 public import CslibFrontier.GameTheory.Reputation.RepeatedPD
-import CslibFrontier.Tactic.SumRing
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import CslibFrontier.MachineLearning.ReinforcementLearning.MDP
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Analysis.SpecificLimits.Normed
-import Mathlib.Data.Fintype.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -36,11 +33,11 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
   public-history repeated Prisoner's Dilemma of `RepeatedPD`, `k`-period `(D, D)` punishment
   followed by return to `(C, C)` is an SPNE if and only if `1 + δ ^ (k + 1) ≤ 2 * δ` (never
   possible for `k ≤ 1`, and strictly more demanding than Grim's `1 / 2 ≤ δ` for every finite `k`).
-* **Finite-state stationary Markov repeated-game framework (`StationaryMDP`, `mdpContPayoff`,
-  `IsOptimalPolicy`, `isOptimalPolicy_iff_noOneShotDev`):** models a player facing an i.i.d.
+* **Finite-state stationary Markov repeated-game framework:** uses `StationaryMDP`,
+  `mdpContPayoff`, `IsOptimalPolicy`, and `isOptimalPolicy_iff_noOneShotDev` from
+  `CslibFrontier.MachineLearning.ReinforcementLearning.MDP` to model a player facing an i.i.d.
   partner-type distribution with bounded stage payoffs and Markov state transitions against all
-  history-dependent policies, proved equivalent to absence of profitable one-shot deviations via
-  geometric discounting contraction at rate `δ < 1`.
+  history-dependent policies.
 * **Random-matching population games (§27.2, p. 681; Exercise 27.5, p. 697):**
   * **Reputational-Grim (`repGrimMDP`, `isOptimalPolicy_repGrim_iff`):** with shared reputations,
     optimal over all history-dependent policies if and only if `1 / 2 ≤ δ`.
@@ -94,8 +91,6 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
 ## Main definitions
 
 * `Cslib.GameTheory.Reputation.grimKState`, `grimK`
-* `Cslib.GameTheory.Reputation.StationaryMDP`, `MDPPolicy`, `StationaryMDP.mdpContPayoff`,
-  `StationaryMDP.IsOptimalPolicy`, `StationaryMDP.NoOneShotDevMDP`
 * `Cslib.GameTheory.Reputation.repGrimMDP`, `persGrimMDP`, `entryFeeMDP`,
   `excludePostInitialMDP`, `pydDynamicMDP`
 * `Cslib.GameTheory.Reputation.stationaryNewcomerShare`, `pydSocialWelfare`,
@@ -105,8 +100,6 @@ Chapter 27 of *Algorithmic Game Theory* [FriedmanResnickSami2007, pp. 680–683,
 
 * `Cslib.GameTheory.Reputation.isSPNE_grimK_iff`: finite `k`-period punishment SPNE threshold
   `1 + δ ^ (k + 1) ≤ 2 * δ`.
-* `Cslib.GameTheory.Reputation.StationaryMDP.isOptimalPolicy_iff_noOneShotDev`: one-shot
-  deviation principle for finite-state stationary Markov repeated games.
 * `Cslib.GameTheory.Reputation.isOptimalPolicy_repGrim_iff` and
   `isOptimalPolicy_persGrim_iff`: random-matching Reputational-Grim (`1 / 2 ≤ δ`) and
   Personalized-Grim (`N / (N + 1) ≤ δ`) SPNE characterizations.
@@ -138,7 +131,7 @@ open Finset
 
 namespace Cslib.GameTheory.Reputation
 
-open Cslib.GameTheory
+open Cslib.GameTheory Cslib.MachineLearning.ReinforcementLearning
 
 /-! ### Finite-period punishment (`grimK`, §27.2, p. 681) -/
 
@@ -175,17 +168,6 @@ private theorem grimKState_map_swap (k : ℕ) (h : PDHistory) :
       rcases r with ⟨a₁, a₂⟩
       cases a₁ <;> cases a₂ <;> simp [PDRound.swap]
     | succ m => rfl
-
-private theorem nonpos_of_le_mul_pow {δ B x : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1)
-    (h : ∀ n : ℕ, x ≤ B * δ ^ n) : x ≤ 0 :=
-  le_of_tendsto_of_tendsto' tendsto_const_nhds
-    (by simpa using (tendsto_pow_atTop_nhds_zero_of_lt_one hδ₀ hδ₁).const_mul B) h
-
-private theorem abs_weighted_sum_le {ι : Type*} [Fintype ι] {w f : ι → ℝ} {B : ℝ}
-    (hw : IsMixedStrategy w) (hf : ∀ i, |f i| ≤ B) : |∑ i, w i * f i| ≤ B :=
-  (abs_sum_le_sum_abs _ _).trans <| by
-    simpa only [dotProduct, abs_mul, abs_of_nonneg (hw.nonneg _)] using
-      hw.dotProduct_le_of_forall_le hf
 
 private theorem contPayoff_grimK_of_bellman {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (k : ℕ)
     (F : PDHistory → ℝ)
@@ -305,330 +287,6 @@ theorem not_isSPNE_grimK_one {δ : ℝ} :
   have h := (isSPNE_grimK_iff hδ₀ hδ₁ 1).mp h
   simp only [Nat.reduceAdd] at h
   nlinarith [h, sq_pos_of_pos (sub_pos.mpr hδ₁)]
-
-/-! ### Finite-state stationary Markov repeated-game framework -/
-
-/-- Stationary Markov repeated-game environment faced by a player against a population profile:
-at state `s : S`, a partner type `p : P` is drawn i.i.d. from `partnerDist`, the player chooses
-action `a : A`, collects bounded expected stage payoff `stagePayoff s p a`, and transitions to
-the next state according to `nextDist s p a`. -/
-structure StationaryMDP (S P A : Type*) [Fintype S] [Fintype P] where
-  /-- Partner-type distribution drawn independently each period. -/
-  partnerDist : P → ℝ
-  /-- `partnerDist` is a probability vector on `P`. -/
-  isMixedStrategy_partnerDist : IsMixedStrategy partnerDist
-  /-- Expected stage payoff at state `s`, partner `p`, and action `a`. -/
-  stagePayoff : S → P → A → ℝ
-  /-- Uniform stage-payoff bound ensuring summability of discounted streams. -/
-  payoffBound : ℝ
-  /-- Every stage payoff is bounded in absolute value by `payoffBound`. -/
-  abs_stagePayoff_le : ∀ s p a, |stagePayoff s p a| ≤ payoffBound
-  /-- Next-state transition distribution `nextDist s p a s'`. -/
-  nextDist : S → P → A → S → ℝ
-  /-- Every transition distribution is a probability vector on `S`. -/
-  isMixedStrategy_nextDist : ∀ s p a, IsMixedStrategy (nextDist s p a)
-
-/-- History-dependent policy mapping past `(state, partner)` history, current state, and current
-partner to an action. -/
-abbrev MDPPolicy (S P A : Type*) := List (S × P) → S → P → A
-
-/-- Lift a stationary Markov decision rule `act : S → P → A` to a history-independent policy. -/
-@[expose] def stationaryPolicy {S P A : Type*} (act : S → P → A) : MDPPolicy S P A :=
-  fun _ s p => act s p
-
-namespace StationaryMDP
-
-variable {S P A : Type*} [Fintype S] [Fintype P] (M : StationaryMDP S P A)
-
-/-- Expected stage payoff `t` rounds after `(h, s)` under policy `π`. -/
-@[expose] def expectedStagePayoff (π : MDPPolicy S P A) : ℕ → List (S × P) → S → ℝ
-  | 0, h, s => ∑ p : P, M.partnerDist p * M.stagePayoff s p (π h s p)
-  | t + 1, h, s =>
-    ∑ p : P, M.partnerDist p *
-      ∑ s' : S, M.nextDist s p (π h s p) s' * expectedStagePayoff π t (h ++ [(s, p)]) s'
-
-theorem abs_expectedStagePayoff_le (π : MDPPolicy S P A) (t : ℕ) (h : List (S × P)) (s : S) :
-    |M.expectedStagePayoff π t h s| ≤ M.payoffBound := by
-  induction t generalizing h s with
-  | zero =>
-    exact abs_weighted_sum_le M.isMixedStrategy_partnerDist fun p => M.abs_stagePayoff_le s p _
-  | succ t ih =>
-    exact abs_weighted_sum_le M.isMixedStrategy_partnerDist fun p =>
-      abs_weighted_sum_le (M.isMixedStrategy_nextDist s p _) fun s' => ih _ s'
-
-/-- Normalized discounted expected continuation payoff from history `h` and state `s`. -/
-@[expose] noncomputable def mdpContPayoff (δ : ℝ) (π : MDPPolicy S P A)
-    (h : List (S × P)) (s : S) : ℝ :=
-  discountedPayoff δ fun t => M.expectedStagePayoff π t h s
-
-theorem abs_mdpContPayoff_le {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (π : MDPPolicy S P A)
-    (h : List (S × P)) (s : S) :
-    |M.mdpContPayoff δ π h s| ≤ M.payoffBound :=
-  abs_discountedPayoff_le hδ₀ hδ₁ fun t => M.abs_expectedStagePayoff_le π t h s
-
-private theorem discountedPayoff_linear_comb {ι : Type*} [Fintype ι] {δ B : ℝ}
-    (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (c : ι → ℝ) (u : ι → ℕ → ℝ) (hu : ∀ i t, |u i t| ≤ B) :
-    discountedPayoff δ (fun t => ∑ i : ι, c i * u i t) =
-      ∑ i : ι, c i * discountedPayoff δ (u i) := by
-  let B' : ℝ := max 0 B
-  have hu' : ∀ i t, |u i t| ≤ B' := fun i t => (hu i t).trans (le_max_right 0 B)
-  have hcomb : ∀ k (t : ℕ), |∑ i : ι, c i * u i (t + k)| ≤ (∑ i : ι, |c i|) * B' := fun k t =>
-    (abs_sum_le_sum_abs _ _).trans <|
-      (sum_le_sum fun i _ => by
-        rw [abs_mul]; exact mul_le_mul_of_nonneg_left (hu' i (t + k)) (abs_nonneg _)).trans_eq
-      (sum_mul _ _ _).symm
-  have hbd (n : ℕ) : ∀ k : ℕ,
-      |discountedPayoff δ (fun t => ∑ i : ι, c i * u i (t + k)) -
-        ∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + k))| ≤
-        (2 * (∑ i : ι, |c i|) * B') * δ ^ n := by
-    induction n with
-    | zero =>
-      intro k
-      have h1 := abs_discountedPayoff_le hδ₀ hδ₁ (hcomb k)
-      have h2 : |∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + k))| ≤
-          (∑ i : ι, |c i|) * B' :=
-        (abs_sum_le_sum_abs _ _).trans <|
-          (sum_le_sum fun i _ => by
-            rw [abs_mul]
-            exact mul_le_mul_of_nonneg_left
-              (abs_discountedPayoff_le hδ₀ hδ₁ fun t => hu' i (t + k)) (abs_nonneg _)).trans_eq
-          (sum_mul _ _ _).symm
-      have htri := abs_sub (discountedPayoff δ (fun t => ∑ i : ι, c i * u i (t + k)))
-        (∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + k)))
-      simp only [pow_zero, mul_one]
-      linarith
-    | succ n ih =>
-      intro k
-      have hconsL := discountedPayoff_cons hδ₀ hδ₁ (hcomb k)
-      have hconsR : ∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + k)) =
-          (1 - δ) * (∑ i : ι, c i * u i (0 + k)) +
-            δ * ∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + (k + 1))) := by
-        have hstep (i : ι) :
-            c i * discountedPayoff δ (fun t => u i (t + k)) =
-              (1 - δ) * (c i * u i (0 + k)) +
-                δ * (c i * discountedPayoff δ (fun t => u i (t + (k + 1)))) := by
-          rw [discountedPayoff_cons hδ₀ hδ₁ (fun t => hu' i (t + k))]
-          have heq : (fun t : ℕ => u i (t + 1 + k)) = fun t => u i (t + (k + 1)) := by
-            ext t; congr 1; omega
-          rw [heq]; ring
-        simp_rw [hstep, sum_add_distrib, ← mul_sum]
-      have hshift : (fun t : ℕ => ∑ i : ι, c i * u i (t + 1 + k)) =
-          fun t => ∑ i : ι, c i * u i (t + (k + 1)) := by
-        ext t; refine sum_congr rfl fun i _ => ?_; congr 2; omega
-      rw [hconsL, hconsR, hshift, pow_succ']
-      have hrew :
-          (1 - δ) * (∑ i : ι, c i * u i (0 + k)) +
-            δ * discountedPayoff δ (fun t => ∑ i : ι, c i * u i (t + (k + 1))) -
-          ((1 - δ) * (∑ i : ι, c i * u i (0 + k)) +
-            δ * ∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + (k + 1)))) =
-          δ * (discountedPayoff δ (fun t => ∑ i : ι, c i * u i (t + (k + 1))) -
-            ∑ i : ι, c i * discountedPayoff δ (fun t => u i (t + (k + 1)))) := by ring
-      rw [hrew, abs_mul, abs_of_nonneg hδ₀]
-      have hstep := ih (k + 1)
-      nlinarith
-  simpa only [add_zero] using
-    sub_eq_zero.mp (abs_nonpos_iff.mp (nonpos_of_le_mul_pow hδ₀ hδ₁ fun n => hbd n 0))
-
-/-- Exact one-step Bellman decomposition for `mdpContPayoff`. -/
-theorem mdpContPayoff_bellman {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) (π : MDPPolicy S P A)
-    (h : List (S × P)) (s : S) :
-    M.mdpContPayoff δ π h s =
-      ∑ p : P, M.partnerDist p *
-        ((1 - δ) * M.stagePayoff s p (π h s p) +
-          δ * ∑ s' : S, M.nextDist s p (π h s p) s' *
-            M.mdpContPayoff δ π (h ++ [(s, p)]) s') := by
-  have hcons := discountedPayoff_cons hδ₀ hδ₁ (fun t => M.abs_expectedStagePayoff_le π t h s)
-  have htail :
-      discountedPayoff δ (fun t => M.expectedStagePayoff π (t + 1) h s) =
-        ∑ p : P, M.partnerDist p *
-          ∑ s' : S, M.nextDist s p (π h s p) s' * M.mdpContPayoff δ π (h ++ [(s, p)]) s' := by
-    let c : P × S → ℝ := fun ps => M.partnerDist ps.1 * M.nextDist s ps.1 (π h s ps.1) ps.2
-    let u : P × S → ℕ → ℝ := fun ps t => M.expectedStagePayoff π t (h ++ [(s, ps.1)]) ps.2
-    have hfun : (fun t : ℕ => M.expectedStagePayoff π (t + 1) h s) =
-        fun t => ∑ ps : P × S, c ps * u ps t := by
-      ext t
-      simp only [expectedStagePayoff, Fintype.sum_prod_type, mul_sum, mul_assoc, c, u]
-    rw [hfun, discountedPayoff_linear_comb hδ₀ hδ₁ c u
-      (fun ps t => M.abs_expectedStagePayoff_le π t (h ++ [(s, ps.1)]) ps.2)]
-    simp only [Fintype.sum_prod_type, mdpContPayoff, mul_sum, mul_assoc, c, u]
-  change discountedPayoff δ (fun t => M.expectedStagePayoff π t h s) = _
-  rw [hcons, htail]
-  sum_ring [expectedStagePayoff]
-
-/-- A policy `π` is **optimal (subgame-perfect)** against the stationary environment if no
-history-dependent policy `π'` strictly improves continuation payoff after any finite history `h`
-and state `s`. -/
-@[expose] def IsOptimalPolicy (δ : ℝ) (π : MDPPolicy S P A) : Prop :=
-  ∀ (h : List (S × P)) (s : S) (π' : MDPPolicy S P A),
-    M.mdpContPayoff δ π' h s ≤ M.mdpContPayoff δ π h s
-
-/-- Absence of profitable one-shot deviations at every history `h`, state `s`, and
-positive-probability partner type `p`. -/
-@[expose] def NoOneShotDevMDP (δ : ℝ) (π : MDPPolicy S P A) : Prop :=
-  ∀ (h : List (S × P)) (s : S) (p : P) (a : A), 0 < M.partnerDist p →
-    (1 - δ) * M.stagePayoff s p a +
-        δ * ∑ s' : S, M.nextDist s p a s' * M.mdpContPayoff δ π (h ++ [(s, p)]) s' ≤
-      (1 - δ) * M.stagePayoff s p (π h s p) +
-        δ * ∑ s' : S, M.nextDist s p (π h s p) s' * M.mdpContPayoff δ π (h ++ [(s, p)]) s'
-
-private theorem expectedStagePayoff_congr_of_gt {π π' : MDPPolicy S P A} {n : ℕ}
-    (hgt : ∀ h', n < h'.length → π' h' = π h') :
-    ∀ t (h : List (S × P)) (s : S), n < h.length →
-      M.expectedStagePayoff π' t h s = M.expectedStagePayoff π t h s
-  | 0, h, s, hn => by
-    simp only [expectedStagePayoff, hgt h hn]
-  | t + 1, h, s, hn => by
-    simp only [expectedStagePayoff, hgt h hn]
-    refine sum_congr rfl fun p _ => congrArg _ <| sum_congr rfl fun s' _ => congrArg _ ?_
-    exact expectedStagePayoff_congr_of_gt hgt t _ s' (by simp [List.length_append]; omega)
-
-/-- One-step Bellman value for taking action `a` at `(s, p)` with continuation values `V`. -/
-private def bellmanVal (δ : ℝ) (s : S) (p : P) (a : A) (V : S → ℝ) : ℝ :=
-  (1 - δ) * M.stagePayoff s p a + δ * ∑ s' : S, M.nextDist s p a s' * V s'
-
-private theorem bellmanVal_sub_same (δ : ℝ) (s : S) (p : P) (a : A) (V W : S → ℝ) :
-    M.bellmanVal δ s p a V - M.bellmanVal δ s p a W =
-      δ * ∑ s' : S, M.nextDist s p a s' * (V s' - W s') := by sum_ring [bellmanVal]
-
-/-- **One-shot deviation principle** for finite-state stationary Markov repeated games:
-for `0 ≤ δ < 1`, a policy `π` is optimal against all history-dependent policies if and only if
-no one-shot deviation is profitable at any positive-probability partner encounter. -/
-theorem isOptimalPolicy_iff_noOneShotDev {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1)
-    (π : MDPPolicy S P A) :
-    M.IsOptimalPolicy δ π ↔ M.NoOneShotDevMDP δ π := by
-  classical
-  refine ⟨fun hopt h s p a hp => ?_, fun hosd h s π' => ?_⟩
-  · let π' : MDPPolicy S P A := fun h' s' p' =>
-      if h' = h ∧ s' = s ∧ p' = p then a else π h' s' p'
-    have hgt (h' : List (S × P)) (hlen : h.length < h'.length) : π' h' = π h' := by
-      ext s' p'
-      exact ite_eq_right fun hc => Nat.lt_irrefl _ (hc.1 ▸ hlen)
-    have htail (p' : P) :
-        M.mdpContPayoff δ π' (h ++ [(s, p')]) = M.mdpContPayoff δ π (h ++ [(s, p')]) :=
-      funext fun s' => congrArg (discountedPayoff δ) (funext fun t =>
-        expectedStagePayoff_congr_of_gt (M := M) hgt t _ s' (by simp))
-    have hle := hopt h s π'
-    rw [M.mdpContPayoff_bellman hδ₀ hδ₁ π' h s, M.mdpContPayoff_bellman hδ₀ hδ₁ π h s] at hle
-    change ∑ p' : P, M.partnerDist p' *
-        M.bellmanVal δ s p' (π' h s p') (M.mdpContPayoff δ π' (h ++ [(s, p')])) ≤
-      ∑ p' : P, M.partnerDist p' *
-        M.bellmanVal δ s p' (π h s p') (M.mdpContPayoff δ π (h ++ [(s, p')])) at hle
-    have hsub : ∑ p' : P, M.partnerDist p' *
-        (M.bellmanVal δ s p' (π' h s p') (M.mdpContPayoff δ π' (h ++ [(s, p')])) -
-          M.bellmanVal δ s p' (π h s p') (M.mdpContPayoff δ π (h ++ [(s, p')]))) ≤ 0 := by
-      simpa only [mul_sub, sum_sub_distrib, sub_nonpos] using hle
-    rw [sum_eq_single p
-      (fun p' _ hp' => by simp only [π', hp', and_false, ↓reduceIte, htail, sub_self, mul_zero])
-      (fun hnot => absurd (mem_univ p) hnot)] at hsub
-    simp only [π', true_and, ↓reduceIte, htail] at hsub
-    exact sub_nonpos.mp (nonpos_of_mul_nonpos_right hsub hp)
-  · have hbd (n : ℕ) : ∀ (h' : List (S × P)) (s' : S),
-        M.mdpContPayoff δ π' h' s' - M.mdpContPayoff δ π h' s' ≤
-          (2 * M.payoffBound) * δ ^ n := by
-      induction n with
-      | zero =>
-        intro h' s'
-        linarith [(abs_le.mp (M.abs_mdpContPayoff_le hδ₀ hδ₁ π' h' s')).2,
-          (abs_le.mp (M.abs_mdpContPayoff_le hδ₀ hδ₁ π h' s')).1, pow_zero δ]
-      | succ n ih =>
-        intro h' s'
-        rw [M.mdpContPayoff_bellman hδ₀ hδ₁ π' h' s', M.mdpContPayoff_bellman hδ₀ hδ₁ π h' s',
-          ← sum_sub_distrib, pow_succ']
-        change ∑ p : P, (M.partnerDist p *
-              M.bellmanVal δ s' p (π' h' s' p) (M.mdpContPayoff δ π' (h' ++ [(s', p)])) -
-            M.partnerDist p *
-              M.bellmanVal δ s' p (π h' s' p) (M.mdpContPayoff δ π (h' ++ [(s', p)]))) ≤ _
-        have hstep (p : P) :
-            M.partnerDist p *
-              (M.bellmanVal δ s' p (π' h' s' p) (M.mdpContPayoff δ π' (h' ++ [(s', p)])) -
-                M.bellmanVal δ s' p (π h' s' p) (M.mdpContPayoff δ π (h' ++ [(s', p)]))) ≤
-              M.partnerDist p * (δ * (2 * M.payoffBound * δ ^ n)) := by
-          rcases (M.isMixedStrategy_partnerDist.nonneg p).eq_or_lt with hp0 | hp_pos
-          · simp [← hp0]
-          · refine mul_le_mul_of_nonneg_left ?_ hp_pos.le
-            have hdev : M.bellmanVal δ s' p (π' h' s' p) (M.mdpContPayoff δ π (h' ++ [(s', p)])) ≤
-                M.bellmanVal δ s' p (π h' s' p) (M.mdpContPayoff δ π (h' ++ [(s', p)])) :=
-              hosd h' s' p (π' h' s' p) hp_pos
-            have hcont :
-                ∑ t : S, M.nextDist s' p (π' h' s' p) t *
-                  (M.mdpContPayoff δ π' (h' ++ [(s', p)]) t -
-                    M.mdpContPayoff δ π (h' ++ [(s', p)]) t) ≤ 2 * M.payoffBound * δ ^ n :=
-              (M.isMixedStrategy_nextDist s' p _).dotProduct_le_of_forall_le fun t => ih _ t
-            have hdiff := M.bellmanVal_sub_same δ s' p (π' h' s' p)
-              (M.mdpContPayoff δ π' (h' ++ [(s', p)])) (M.mdpContPayoff δ π (h' ++ [(s', p)]))
-            nlinarith
-        have hsum := sum_le_sum (s := univ) fun p _ => hstep p
-        simp only [mul_sub] at hsum
-        exact hsum.trans_eq <| by
-          rw [← sum_mul, M.isMixedStrategy_partnerDist.sum_eq_one, one_mul]
-          ring
-    exact sub_nonpos.mp (nonpos_of_le_mul_pow hδ₀ hδ₁ fun n => hbd n h s)
-
-/-- Uniqueness of the stationary Bellman value function: if `V : S → ℝ` satisfies the stationary
-Bellman equation for `act`, then `M.mdpContPayoff δ (stationaryPolicy act) h s = V s` for every
-history `h` and state `s`. -/
-theorem mdpContPayoff_stationary_eq [Nonempty S] {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1)
-    {act : S → P → A} {V : S → ℝ}
-    (hV : ∀ s : S, V s = ∑ p : P, M.partnerDist p *
-      ((1 - δ) * M.stagePayoff s p (act s p) +
-        δ * ∑ s' : S, M.nextDist s p (act s p) s' * V s'))
-    (h : List (S × P)) (s : S) :
-    M.mdpContPayoff δ (stationaryPolicy act) h s = V s := by
-  let B : ℝ := M.payoffBound + univ.sup' univ_nonempty (fun x : S => |V x|)
-  have hbd (n : ℕ) : ∀ (h' : List (S × P)) (s' : S),
-      |M.mdpContPayoff δ (stationaryPolicy act) h' s' - V s'| ≤ B * δ ^ n := by
-    induction n with
-    | zero =>
-      intro h' s'
-      have h1 := M.abs_mdpContPayoff_le hδ₀ hδ₁ (stationaryPolicy act) h' s'
-      have h2 : |V s'| ≤ univ.sup' univ_nonempty (fun x : S => |V x|) :=
-        le_sup' (fun x : S => |V x|) (mem_univ s')
-      have htri := abs_sub (M.mdpContPayoff δ (stationaryPolicy act) h' s') (V s')
-      simp only [pow_zero, mul_one, B]
-      linarith
-    | succ n ih =>
-      intro h' s'
-      rw [M.mdpContPayoff_bellman hδ₀ hδ₁ (stationaryPolicy act) h' s', hV s', ← sum_sub_distrib,
-        pow_succ']
-      change |∑ p : P, (M.partnerDist p *
-            M.bellmanVal δ s' p (act s' p)
-              (M.mdpContPayoff δ (stationaryPolicy act) (h' ++ [(s', p)])) -
-          M.partnerDist p * M.bellmanVal δ s' p (act s' p) V)| ≤ _
-      have hrew (p : P) :
-          M.partnerDist p *
-              M.bellmanVal δ s' p (act s' p)
-                (M.mdpContPayoff δ (stationaryPolicy act) (h' ++ [(s', p)])) -
-            M.partnerDist p * M.bellmanVal δ s' p (act s' p) V =
-          M.partnerDist p *
-            (δ * ∑ t : S, M.nextDist s' p (act s' p) t *
-              (M.mdpContPayoff δ (stationaryPolicy act) (h' ++ [(s', p)]) t - V t)) := by
-        rw [← mul_sub, M.bellmanVal_sub_same]
-      simp_rw [hrew]
-      refine (abs_weighted_sum_le (B := δ * (B * δ ^ n)) M.isMixedStrategy_partnerDist
-        fun p => ?_).trans_eq (by ring)
-      rw [abs_mul, abs_of_nonneg hδ₀]
-      exact mul_le_mul_of_nonneg_left
-        (abs_weighted_sum_le (M.isMixedStrategy_nextDist s' p _) fun t => ih _ t) hδ₀
-  exact sub_eq_zero.mp (abs_nonpos_iff.mp (nonpos_of_le_mul_pow hδ₀ hδ₁ fun n => hbd n h s))
-
-/-- Stationary one-shot optimality criterion: when `V` is the stationary Bellman value of `act`,
-`stationaryPolicy act` is optimal over all history-dependent policies iff no stage action `a`
-improves on `act s p` at any state `s` and positive-probability partner `p`. -/
-theorem isOptimalPolicy_stationary_iff [Nonempty S]
-    {δ : ℝ} (hδ₀ : 0 ≤ δ) (hδ₁ : δ < 1) {act : S → P → A} {V : S → ℝ}
-    (hV : ∀ s : S, V s = ∑ p : P, M.partnerDist p *
-      ((1 - δ) * M.stagePayoff s p (act s p) +
-        δ * ∑ s' : S, M.nextDist s p (act s p) s' * V s')) :
-    M.IsOptimalPolicy δ (stationaryPolicy act) ↔
-      ∀ (s : S) (p : P) (a : A), 0 < M.partnerDist p →
-        (1 - δ) * M.stagePayoff s p a + δ * ∑ s' : S, M.nextDist s p a s' * V s' ≤
-          (1 - δ) * M.stagePayoff s p (act s p) +
-            δ * ∑ s' : S, M.nextDist s p (act s p) s' * V s' := by
-  rw [M.isOptimalPolicy_iff_noOneShotDev hδ₀ hδ₁]
-  simp only [NoOneShotDevMDP, stationaryPolicy, M.mdpContPayoff_stationary_eq hδ₀ hδ₁ hV]
-  exact ⟨fun h s p a hp => h [] s p a hp, fun h _ s p a hp => h s p a hp⟩
-
-end StationaryMDP
 
 /-! ### Random-matching population games: Reputational-Grim and Personalized-Grim -/
 
