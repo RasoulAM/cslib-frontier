@@ -456,8 +456,9 @@ theorem succProbability_ckksRNSHybridKSDecodeErrorGame_le {k m B_s B_e B_ksk : �
         (hs hm) (fun hk0 => by simpa only [sub_zero] using he hm hk0) (hksk hm)
         fun s₁ s₂ a_in e a_ksk e_ksk hs₂ he' hk' => ?_
     obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridKeySwitch_noise_le B 1 P (NeZero.pos P)
-      (Nat.coprime_one_left P) _ (CKKS.encrypt (castPoly s₁) a_in msg e) s₁ s₂ e_ksk
-      (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P s₁ s₂ a_ksk e_ksk) hk'
+      (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) _ (CKKS.encrypt (castPoly s₁) a_in msg e)
+      s₁ s₂ e_ksk (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) s₁ s₂ a_ksk
+        e_ksk) hk'
     have hbd' : ∀ i, |q_err.coeffs i| ≤
         ((rnsHybridKSNoiseBound B (2 ^ m) P B_ksk (2 ^ m * B_s) : ℕ) : ℤ) := fun i =>
       (hbd i).trans (Int.ofNat_le.mpr (rnsHybridKSNoiseBound_sum_le B s₂ fun h2 => hs₂ (by omega)))
@@ -538,8 +539,9 @@ theorem succProbability_ckksRNSHybridKSDecodeErrorGame_shift_eq_one {k m B_s B_e
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hksk_supp hk))
       fun s₁ s₂ a_in e a_ksk e_ksk hs₂ he' hk' => ?_).trans (by simp)
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridKeySwitch_noise_le B 1 P (NeZero.pos P)
-    (Nat.coprime_one_left P) _ (CKKS.encrypt (castPoly s₁) a_in (msg + shift) (e - shift)) s₁ s₂
-    e_ksk (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P s₁ s₂ a_ksk e_ksk) hk'
+    (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) _
+    (CKKS.encrypt (castPoly s₁) a_in (msg + shift) (e - shift)) s₁ s₂ e_ksk
+    (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) s₁ s₂ a_ksk e_ksk) hk'
   have hdec := decrypt_additive_err_le hm hΔ (castPoly s₂) _ (msg + shift) (e - shift) q_err
     (by rw [hph, CKKS.phase_encrypt, Nat.cast_one, one_smul, ← map_sub, add_sub_assoc]) he'
     (fun i => (hbd i).trans (Int.ofNat_le.mpr
@@ -705,9 +707,10 @@ theorem succProbability_ckksRNSHybridMulRescaleDecodeErrorGame_le {k m B_s B₁ 
         δ_rlk {true} (hs hm) (fun hk => by simpa only [sub_zero] using he₁ hm hk) (he₂ hm)
         (hrlk hm) fun s a₁ e₁ a₂ e₂ a_rlk e_rlk hs' he₁' he₂' hr' => ?_
     obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridRelin_noise_le B 1 P (NeZero.pos P)
-      (Nat.coprime_one_left P) _ (tensorMul (CKKS.encrypt (castPoly s) a₁ msg₁ e₁)
-        (CKKS.encrypt (castPoly s) a₂ msg₂ e₂)) s e_rlk
-      (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (s ^ 2) s a_rlk e_rlk) hr'
+      (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) _
+      (tensorMul (CKKS.encrypt (castPoly s) a₁ msg₁ e₁) (CKKS.encrypt (castPoly s) a₂ msg₂ e₂)) s
+      e_rlk (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) (s ^ 2) s a_rlk
+        e_rlk) hr'
     simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_lt]
     intro r
     exact (decrypt_mulRescale_err_le hm (hΔ hm) s msg₁ msg₂ e₁ e₂ q_err _
@@ -821,9 +824,10 @@ theorem succProbability_ckksRNSHybridMulRescaleDecodeErrorGame_shift_eq_one
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hrlk_supp hk))
       fun s a₁ e₁ a₂ e₂ a_rlk e_rlk hs' he₁' he₂' hr' => ?_).trans (by simp)
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridRelin_noise_le B 1 P (NeZero.pos P)
-    (Nat.coprime_one_left P) _ (tensorMul (CKKS.encrypt (castPoly s) a₁ (msg₁ + shift₁)
-      (e₁ - shift₁)) (CKKS.encrypt (castPoly s) a₂ msg₂ e₂)) s e_rlk
-    (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (s ^ 2) s a_rlk e_rlk) hr'
+    (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) _
+    (tensorMul (CKKS.encrypt (castPoly s) a₁ (msg₁ + shift₁) (e₁ - shift₁))
+      (CKKS.encrypt (castPoly s) a₂ msg₂ e₂)) s e_rlk
+    (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) (s ^ 2) s a_rlk e_rlk) hr'
   have hdec := decrypt_mulRescale_err_le hm hΔ s (msg₁ + shift₁) msg₂ (e₁ - shift₁) e₂ q_err _
     (by rw [hph, phase_tensorMul, CKKS.phase_encrypt, CKKS.phase_encrypt, Nat.cast_one, one_smul,
       ← map_mul, ← map_sub]) hs' he₁' he₂'
@@ -926,8 +930,10 @@ theorem succProbability_ckksRNSHybridRotDecodeErrorGame_le {k m B_s B_e B_ksk : 
         (hs hm) (fun hk0 => by simpa only [sub_zero] using he hm hk0) (hautk hm)
         fun s a_in e a_autk e_autk hs' he' ha' => ?_
     obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridAutomorphKeySwitch_noise_le B 1 P g (NeZero.pos P)
-      (Nat.coprime_one_left P) hg _ (CKKS.encrypt (castPoly s) a_in msg e) s e_autk
-      (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (galoisAutomorph g hg s) s a_autk e_autk) ha'
+      (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) hg _
+      (CKKS.encrypt (castPoly s) a_in msg e) s e_autk
+      (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) (galoisAutomorph g hg s)
+        s a_autk e_autk) ha'
     simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_lt]
     intro r
     exact (decrypt_additive_err_le hm (hΔ hm) (castPoly s) _ (galoisAutomorph g hg msg)
@@ -1011,8 +1017,10 @@ theorem succProbability_ckksRNSHybridRotDecodeErrorGame_shift_eq_one {k m B_s B_
       (fun hk => toOuterMeasure_bad_le_zero_of_supp (hautk_supp hk))
       fun s a_in e a_autk e_autk hs' he' ha' => ?_).trans (by simp)
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsHybridAutomorphKeySwitch_noise_le B 1 P g (NeZero.pos P)
-    (Nat.coprime_one_left P) hg _ (CKKS.encrypt (castPoly s) a_in (msg + shift) (e - shift)) s
-    e_autk (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (galoisAutomorph g hg s) s a_autk e_autk) ha'
+    (Nat.coprime_one_left P) (Nat.coprime_one_left B.Q) hg _
+    (CKKS.encrypt (castPoly s) a_in (msg + shift) (e - shift)) s e_autk
+    (isRNSHybridKSK_rnsHybridKSKEncrypt B 1 P (Nat.coprime_one_left B.Q) (galoisAutomorph g hg s) s
+      a_autk e_autk) ha'
   have hdec := decrypt_additive_err_le hm hΔ (castPoly s) _ (galoisAutomorph g hg (msg + shift))
     (galoisAutomorph g hg (e - shift)) q_err
     (by rw [hph, CKKS.phase_encrypt, Nat.cast_one, one_smul, castPoly, ← mapPoly_galoisAutomorph,
