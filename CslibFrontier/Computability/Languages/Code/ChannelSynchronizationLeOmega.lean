@@ -147,10 +147,6 @@ variable {γ}
 
 /-! ### Word schemata and messages -/
 
-private theorem fin_append_fin_append (a b : List α) (t : WordSchema α) :
-    WordSchema.fin a ++ (WordSchema.fin b ++ t) = WordSchema.fin (a ++ b) ++ t := by
-  cases t <;> simp
-
 private theorem fin_append_cancel {a : List α} {x y : WordSchema α}
     (h : WordSchema.fin a ++ x = WordSchema.fin a ++ y) : x = y := by
   cases x <;> cases y <;> simp_all
@@ -415,7 +411,7 @@ theorem IsUniformlySynchronousLeOmega.isRightDecodableLeOmega [Inhabited α] {K 
   have hm : WordSchema.fin u' ++ w ∈ finMessages K ∪ omegaMessages K :=
     fin_append_mem hK.1.1 ⟨[u'], by simpa using hu', by simp⟩ hw
   have hxw' : WordSchema.fin (x ++ y) ++ t ∈ γ.outputs (.fin u' ++ w) := by
-    rwa [← fin_append_fin_append]
+    rwa [← WordSchema.fin_append_fin, WordSchema.fin_append_assoc]
   obtain ⟨z₁, z₂, h₁, h₂, h₃, hA₂⟩ := h v hv hvK y x t hy ⟨_, hm, hxw'⟩
   obtain ⟨-, -, -, hxy, hyt, hall⟩ := hA₂.mem_outputs_three
   have hwhole := eq_of_mem_outputs_leOmega hK.2 hm h₃ hxw' hall
@@ -423,7 +419,7 @@ theorem IsUniformlySynchronousLeOmega.isRightDecodableLeOmega [Inhabited α] {K 
     (List.mem_cons.mp hc).elim (· ▸ hu) (hvK c), by simp⟩
   have hz₁ := eq_of_mem_outputs_leOmega hK.2 (.inl huv) (.inl h₁) (by simpa using hA.1) hxy
   obtain rfl := List.append_cancel_right (WordSchema.fin.inj hz₁)
-  rw [← fin_append_fin_append] at hwhole
+  rw [← WordSchema.fin_append_fin, WordSchema.fin_append_assoc] at hwhole
   obtain ⟨rfl, rfl⟩ := eq_of_fin_append_eq hK.1 hu' hu hw h₂ hwhole
   exact ⟨rfl, hyt⟩
 
@@ -459,7 +455,7 @@ theorem IsUniformlySynchronousLeOmega.hasSynchronizingPairsLeOmega [Inhabited α
     (by simpa using hA'.mem_outputs_segment (s := 1) Nat.one_pos (by simp)) hy)
   -- Steps (1) and (2) of the source: synchronize at `x` and at `y`.
   obtain ⟨z₁, z₂, hz₁, hz₂, hz, hA₁⟩ := h L₁ h₁ hK₁ x u (.fin y ++ v) hx
-    (by simpa only [fin_append_fin_append] using huv)
+    (by simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin] using huv)
   obtain ⟨s₁, s₂, hs₁, hs₂, -, hA₂⟩ := h L₂ h₂ hK₂ y (u ++ x) v hy huv
   obtain ⟨-, -, -, hux, hxyv, hall⟩ := hA₁.mem_outputs_three
   obtain ⟨-, -, -, huxy, hyv, -⟩ := hA₂.mem_outputs_three
@@ -475,23 +471,28 @@ theorem IsUniformlySynchronousLeOmega.hasSynchronizingPairsLeOmega [Inhabited α
     (E (.inl hs₁) ht huxy (by simpa using huxy')))
   -- Synchronizing at `y` inside `x y v` shows `z₂ = w₂ s₂`.
   obtain ⟨r₁, r₂, hr₁, hr₂, hr, hA₄⟩ := h L₂ h₂ hK₂ y x v hy
-    ⟨_, hz₂, by simpa only [fin_append_fin_append] using hxyv⟩
+    ⟨_, hz₂, by simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin] using hxyv⟩
   obtain ⟨-, -, -, hxy'', hyv', hxyv'⟩ := hA₄.mem_outputs_three
   obtain rfl : r₁ = L₁.flatten :=
     List.append_cancel_right (WordSchema.fin.inj (E (.inl hr₁) (.inl m₁₂) hxy'' hxy))
   obtain rfl : r₂ = s₂ := fin_append_cancel (E hr₂ hs₂ hyv' hyv)
   obtain rfl : z₂ = .fin L₂.flatten ++ r₂ := fin_append_cancel (a := L₁.flatten) (by
-    rw [fin_append_fin_append]
-    exact E hz₂ hr (by simpa only [fin_append_fin_append] using hxyv) hxyv')
-  refine ⟨t₁, r₂, hz₁, hs₂, by simpa only [fin_append_fin_append, List.append_assoc] using hz, ?_⟩
+    rw [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin]
+    exact E hz₂ hr (by
+      simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin] using hxyv) hxyv')
+  refine ⟨t₁, r₂, hz₁, hs₂, by
+    simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin, List.append_assoc]
+      using hz, ?_⟩
   refine isAdmissibleForTail_three_of
-    (by simpa only [fin_append_fin_append, List.append_assoc] using hall) fun m m' hm => ?_
+    (by simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin, List.append_assoc]
+      using hall) fun m m' hm => ?_
   obtain ⟨hu, -, -, -, hxyv⟩ := hA₁.three_at
-    (by simpa only [fin_append_fin_append, List.append_assoc] using hm)
+    (by simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin, List.append_assoc]
+      using hm)
   obtain ⟨-, -, hv, huxy, -⟩ := hA₂.three_at (by simpa only [List.append_assoc] using hm)
   obtain ⟨-, -, -, -, hxy⟩ := hA₃.three_at (by simpa using huxy)
   exact ⟨hu, by simpa using hxy, hv, by simpa only [List.append_assoc] using huxy,
-    by simpa only [fin_append_fin_append] using hxyv⟩
+    by simpa only [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin] using hxyv⟩
 
 /-- **[JurgensenKonstantinidis1997, Theorem 4.3]**, `η = ≤ω`, (b) ⇒ (a): if every pair `(x, y)`
 that is `γ`-admissible for a pair of products of `n` codewords is `(γ, ≤ω)`-synchronizing, then
@@ -517,7 +518,7 @@ theorem HasSynchronizingPairsLeOmega.isUniformlySynchronousLeOmega [Inhabited α
     refine ⟨A ++ L.drop n, fun w hw => (List.mem_append.mp hw).elim (hA w) (hK₂ w), ?_⟩
     rw [List.flatten_append, ← WordSchema.fin.inj hA', List.append_assoc]
   have hz₂' := fin_append_mem hK ⟨_, hK₁, rfl⟩ hz₂
-  rw [fin_append_fin_append] at hz₂'
+  rw [← WordSchema.fin_append_assoc, WordSchema.fin_append_fin] at hz₂'
   simp only [List.append_assoc] at hz hz₁' hz₂' ⊢
   exact ⟨z₁, z₂, hz₁', hz₂', hz, hA'⟩
 

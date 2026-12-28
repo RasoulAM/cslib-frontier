@@ -106,6 +106,13 @@ theorem append_nil (y : WordSchema α) : y ++ fin [] = y := by
   | fin w => exact congrArg fin (List.append_nil w)
   | inf s => rfl
 
+/-- Concatenation of word schemata is associative when the first factor is finite. -/
+theorem fin_append_assoc (u : List α) :
+    ∀ v w : WordSchema α, fin u ++ v ++ w = fin u ++ (v ++ w)
+  | .fin x, .fin z => congrArg fin (List.append_assoc u x z)
+  | .fin x, .inf t => congrArg inf (append_append_ωSequence u x t)
+  | .inf _, _ => rfl
+
 /-- The word schema is finite. -/
 def IsFin : WordSchema α → Prop
   | fin _ => True
@@ -167,6 +174,26 @@ theorem flatten_inf_const_nil [Inhabited α] :
   refine congrArg fin (List.flatten_eq_nil_iff.mpr fun l hl => ?_)
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hl
   simp [ωSequence.take_get]
+
+/-- A relation between corresponding single factors of two factorizations with the same index
+set, given on the blocks of length one. -/
+theorem forall_of_segment_one [Inhabited α] {φ φ' : WordSchema (List α)} (hidx : φ.SameIndex φ')
+    {P : List α → Prop} {R : WordSchema α → WordSchema α → Prop} (hφ : φ.Forall P)
+    (h : ∀ j, φ.IsBlock j (some 1) →
+      R (φ.segment j (some 1)).flatten (φ'.segment j (some 1)).flatten) :
+    φ'.Forall fun x' => ∃ x, P x ∧ R (.fin x) (.fin x') := by
+  rcases φ with (L | f) <;> rcases φ' with (L' | f') <;> simp only [WordSchema.SameIndex] at hidx
+  · intro x' hx'
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx'
+    have hjL : j < L.length := hidx ▸ hj
+    have := h j ⟨Nat.one_pos, by omega⟩
+    rw [WordSchema.segment, WordSchema.segment, List.take_one_drop_eq_of_lt_length hjL,
+      List.take_one_drop_eq_of_lt_length hj] at this
+    exact ⟨L[j], hφ _ (List.getElem_mem hjL), by simpa [WordSchema.flatten] using this⟩
+  · intro k
+    have := h k Nat.one_pos
+    simp only [WordSchema.segment, take_one, WordSchema.flatten] at this
+    exact ⟨f k, hφ k, by simpa [get_drop] using this⟩
 
 end WordSchema
 

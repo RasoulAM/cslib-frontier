@@ -55,6 +55,8 @@ register_result "channel-remark-4-1-time-limitation" where
     Channel.IsRightDecodable also admits d = 0, which is covered too. delayedOn z violates \
     P2 for every z and P1 for every z of length at least 2, so it is not a P-channel and the \
     hypotheses of the printed Remark 4.1 (which assumes P-channels throughout §4) are not met: \
-    this does not refute Remark 4.1 for P-channels; whether Remark 4.1 \
-    holds for every P-channel whose relation depends on time is open here. Not covered: η = ω \
-    and η = ≤ω."
+    this does not refute Remark 4.1 for P-channels. \
+    channel-remark-4-1-p-channel-counterexample refutes it, with a different channel, for the \
+    P-channels of the 𝓘(X^{≤ω}) model Channel.IsPChannel only; whether Remark 4.1 holds for \
+    every P-channel in the sense of Definition 3.3 (on 𝓘(X^♦)) whose relation depends on time \
+    is open here. Not covered: η = ω and η = ≤ω."
