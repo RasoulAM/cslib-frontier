@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash.Tail
-import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.CoreStep
 import Mathlib.Tactic.Ring

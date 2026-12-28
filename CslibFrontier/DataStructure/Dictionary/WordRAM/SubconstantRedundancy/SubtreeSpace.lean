@@ -47,6 +47,9 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
   identity between flat canonical predicates and projected `coreLayout` views.
 * `rootForestPot_congr`: `rootForestPot` invariance under equal `toBits` views of the `rootMeta`
   and `rootPoolDir` ports (requiring only `U ≤ 2 ^ w`).
+* `staticTabsRep_core_iff`, `hdr_top_core_eq`: static-table equivalence and header/top-seed
+  projections between flat memory and the `CoreRegion.tabs`, `CoreRegion.hdr`, and
+  `CoreRegion.seeds` views under `U ≤ 2 ^ w`.
 * `treeMemRep_iff_treeStoreRep`: full equivalence between `Layout.TreeMemRep` and `TreeStoreRep`
   on `(coreLayout h w base).get (ofMemStore w fr mem)`.
 * `readBitsAt_eq_of_coreView`: recovers equality of a `k ≤ w` `readBitsAt` slice inside one
@@ -902,7 +905,9 @@ private theorem dfsTabRep_congr_base {P : TreeSchedule} {w sb₁ cb₁ scb₁ sb
   rw [hrd h3 M hM id3]
   exact ⟨hw, ht, fun st u₃ q₃ hsm => hspec st u₃ q₃ (sub3Matches_of_base hsm)⟩
 
-private theorem staticTabsRep_core_iff {w fr base : ℕ}
+/-- Equivalence between the six flat static-table invariants and `StaticTabsRep` on the projected
+`CoreRegion.tabs` view under `U ≤ 2 ^ w` (no `Memory.WellFormed` required). -/
+theorem staticTabsRep_core_iff {w fr base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ fr)
     (scheme : DynamicMatching.Scheme
@@ -1118,7 +1123,9 @@ private theorem sub3Matches_core_iff {w fr base : ℕ}
       exact ⟨(st.seeds_depth hjd u_j).trans (hsl.trans hsd),
         ((hls rfl).symm.trans hsub_eq).trans (leaf_header_div_eq_subset P (st.leaves u_j))⟩
 
-private theorem hdr_top_core_eq {w fr base : ℕ}
+/-- Header-field reads on `CoreRegion.hdr` and level-`0` seed extraction on `topSeedSpan P` equal
+the corresponding flat bitstream reads under `U ≤ 2 ^ w`. -/
+theorem hdr_top_core_eq {w fr base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ fr) (mem : ℕ → ℕ) :
     let P := canonicalSchedule h

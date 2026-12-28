@@ -48,6 +48,7 @@ This module is original infrastructure and stays independent of `CslibFrontier.D
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loopUntil_exit`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.branch`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const_exists`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_pure`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_potential`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_bounded`,
@@ -283,6 +284,24 @@ theorem seq_const {μ₂ : Data ι r → PMF (Data ι r)} {T₂ : Data ι r → 
     (hB₂ : ∀ y ∈ μ₁.support, T₂ y ≤ B₂) :
     CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + B₂) (μ₁.bind μ₂) :=
   (h₁.seq h₂).mono (add_le_add le_rfl (Cslib.Probability.PMF.tsum_mul_le_of_support μ₁ hB₂))
+
+/-- Sequential composition choosing a continuation distribution with a support-local predicate `Q`
+and uniform expected-time bound `B₂` on `μ₁.support`. -/
+theorem seq_const_exists {B₂ : ℝ≥0∞} {Q : Data ι r → PMF (Data ι r) → Prop}
+    (h₁ : CodeExecDist w c₁ x peakBound T₁ μ₁)
+    (h₂ : ∀ y ∈ μ₁.support, ∃ μ₂, CodeExecDist w c₂ y peakBound B₂ μ₂ ∧ Q y μ₂) :
+    ∃ μ₂ : Data ι r → PMF (Data ι r),
+      CodeExecDist w (.seq c₁ c₂) x peakBound (T₁ + B₂) (μ₁.bind μ₂) ∧
+      ∀ y ∈ μ₁.support, Q y (μ₂ y) := by
+  classical
+  let k (y : Data ι r) := if hy : y ∈ μ₁.support then (h₂ y hy).choose else PMF.pure y
+  have hk (y : Data ι r) (hy : y ∈ μ₁.support) :
+      CodeExecDist w c₂ y peakBound B₂ (k y) ∧ Q y (k y) := by
+    dsimp only [k]
+    rw [dite_eq_left hy]
+    exact (h₂ y hy).choose_spec
+  exact ⟨k, h₁.seq_const (T₂ := fun _ => B₂) (B₂ := B₂)
+    (fun y hy => (hk y hy).1) (fun _ _ => le_rfl), fun y hy => (hk y hy).2⟩
 
 /-- Sequential composition when the first stage produces a point mass `PMF.pure y`. -/
 theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
