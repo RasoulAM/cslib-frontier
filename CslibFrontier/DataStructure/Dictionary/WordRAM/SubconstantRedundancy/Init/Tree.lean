@@ -197,20 +197,6 @@ private structure InitMemInv (h : ValidRegime U V n R p_min q_min p_max q_max) (
 
 /-! ## Section 2: Pool Capacity, Invariant Lifecycle, and Full-Tree Splicing -/
 
-private theorem init_card_activeAt_one_bounds {P : TreeSchedule} {g : P.SeedAssignment}
-    (htop : P.IsGoodNodeSeed 0 (g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩)
-      (primSetZero P (initSentSet P)))
-    (u : Fin (P.numNodes 1)) :
-    P.nLow 1 ≤ (g.activeAt (initSentSet P) 1 (Nat.one_le_of_lt P.two_le_depth) u).card ∧
-      (g.activeAt (initSentSet P) 1 (Nat.one_le_of_lt P.two_le_depth) u).card ≤ P.nHigh 1 := by
-  have hp : P.parentNode 0 u = ⟨0, P.numNodes_pos 0⟩ := Subsingleton.elim _ _
-  rcases hs0 : g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩ with ⟨r₀⟩
-  rw [hs0] at htop
-  have hc := g.card_activeAt_one_eq_bucketLoad (initSentSet P) u (by rwa [hp])
-  rw [primSetAt_zero] at hc
-  rw [hc]
-  exact htop (P.childBranch 0 u)
-
 private theorem init_coreSeeds_zero {w : ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max)
     (mem : ℕ → ℕ) :
     (coreSeedsOf h w mem).seed 0 (Nat.zero_le _) ⟨0, (canonicalSchedule h).numNodes_pos 0⟩ =
@@ -258,7 +244,7 @@ private theorem init_pool_cap {w len : ℕ} {h : ValidRegime U V n R p_min q_min
   have hpt (u : Fin (P.numNodes 1)) :
       (readRootCount fe mem u.val + if u = u₁ then c1 else 0) + M ≤
         (g.activeAt (initSentSet P) 1 h1d u).card := by
-    have hlo := hM_le.trans (init_card_activeAt_one_bounds hinv.top_good u).1
+    have hlo := hM_le.trans (card_activeAt_one_bounds_of_good hinv.top_good u).1
     by_cases heq : u = u₁
     · rw [heq] at hlo ⊢
       rw [ite_eq_left rfl, hz u₁.val le_rfl u₁.isLt, Nat.zero_add]
@@ -411,7 +397,7 @@ private theorem init_stage_ctx {w len : ℕ} {h : ValidRegime U V n R p_min q_mi
       (Nat.one_le_of_lt P.two_le_depth) u₁).card := by
     have hc := congrArg Finset.card himg
     rwa [Finset.card_image_of_injective _ hinj, Finset.card_univ, Fintype.card_fin] at hc
-  obtain ⟨hnlo, hnhi⟩ := init_card_activeAt_one_bounds hinv.top_good u₁
+  obtain ⟨hnlo, hnhi⟩ := card_activeAt_one_bounds_of_good hinv.top_good u₁
   have hlen_lo : P.nLow 1 ≤ len := hnlo.trans_eq hlen_eq.symm
   have hcnt0 : readRootCount fe mem₀ u₁.val = 0 := hinv.uninit_zero u₁.val le_rfl u₁.isLt
   exact ⟨hlen_lo, hlen_eq, hrc_eq, fun u hu => (hcnt_eq u hu).1, hpot_eq, origKey,

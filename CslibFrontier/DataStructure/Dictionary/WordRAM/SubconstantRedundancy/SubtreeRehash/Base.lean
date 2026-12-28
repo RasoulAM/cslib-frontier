@@ -64,7 +64,8 @@ invariant-transport lemmas supporting subtree-rehash composition on `coreSig`:
 * `subtreeSeedPMF_apply`: pointwise probability mass of `subtreeSeedPMF`.
 * `maxEdgeCost_le_maxLevelStepCost`: bounds `maxEdgeCost (canonicalSchedule h)` (covering all
   `0 ≤ j < depth`, including `j = 0`) by `maxLevelStepCost q_min p_max`.
-* `depth_succ_sq_le_nFloor`: canonical schedule bound absorbing `(depth + 1) ^ 2` into `nFloor`.
+* `depth_succ_sq_le_nFloor`, `rootSlabSize_le_nFloor_one`: canonical schedule bounds absorbing
+  `(depth + 1) ^ 2` into `nFloor` and `rootSlabSize` into `nFloor 1`.
 * `sampleSubtreeCost_le`, `prePassLvl1Cost_le`, `prePassGe2Cost_le`, `rebuildLvl1InitCost_le`,
   `rebuildLvl1OpCost_le`, `rebuildGe2AmortCost_le`: linear-in-`depth * nFloor ℓ₀` sampling and
   level-`1` `opMode = 0` (`rebuildLvl1InitCost_le`) bounds, and quadratic-in-`nFloor ℓ₀`
@@ -375,7 +376,8 @@ private theorem two_pow_shiftBits_le_four_mul_nFloor
   rw [← canonicalSchedule_nFloor_eq h ℓ₀, Nat.mul_div_cancel_left _ (by decide), max_eq_left hpos]
   exact (Nat.pow_clog_le_mul Nat.one_lt_two (by omega)).trans_eq (by ring)
 
-private theorem rootSlabSize_le_nFloor_one
+/-- The canonical root-pool slab size is at most `nFloor 1` across `ValidRegime`. -/
+theorem rootSlabSize_le_nFloor_one
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
     (canonicalSchedule h).rootSlabSize ≤ (canonicalSchedule h).nFloor 1 := by
   obtain ⟨hs256, hs9⟩ := log_univ_pow_le_nFloor_one h

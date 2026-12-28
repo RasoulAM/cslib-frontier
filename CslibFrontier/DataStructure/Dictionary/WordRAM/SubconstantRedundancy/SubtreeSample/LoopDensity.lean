@@ -48,6 +48,8 @@ Pure mathematical and probabilistic bridges for subtree seed resampling toward `
 
 * `quotAt_succ_val_eq`, `routeStep_coord_vals`, `canonical_quot_and_xR_bounds`: routing coordinate
   recurrences and `ValidRegime` width bounds.
+* `card_activeAt_one_bounds_of_good`: level-`1` active-load bounds under a good root seed on
+  `primSetZero`.
 * `lt_sliceCut_iff`, `sliceCut_le_and_lt_iff`, `spliceSlicePerm_apply_of_mem`,
   `spliceSlicePerm_apply_of_not_mem`, `spliceSlicePerm_symm_apply_of_not_mem`: monotone
   slice-partition and local slice-permutation action laws.
@@ -689,6 +691,23 @@ theorem primSetAt_zero (P : TreeSchedule) (seeds : P.SeedAssignment)
   dsimp only [TreeSchedule.SeedAssignment.primSetAt, primSetZero]
   rw [seeds.activeAt_zero]
   exact Finset.image_congr fun x _ => congrArg Prod.snd (seeds.primCoordAt_zero x)
+
+/-- A good level-`0` seed on `primSetZero P S` places every level-`1` active-key set inside
+`[P.nLow 1, P.nHigh 1]` (without assuming `S.card ∈ [P.nLow 0, P.nHigh 0]`). -/
+theorem card_activeAt_one_bounds_of_good {P : TreeSchedule} {g : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)}
+    (htop : P.IsGoodNodeSeed 0 (g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩)
+      (primSetZero P S))
+    (u : Fin (P.numNodes 1)) :
+    P.nLow 1 ≤ (g.activeAt S 1 (Nat.one_le_of_lt P.two_le_depth) u).card ∧
+      (g.activeAt S 1 (Nat.one_le_of_lt P.two_le_depth) u).card ≤ P.nHigh 1 := by
+  have hp : P.parentNode 0 u = ⟨0, P.numNodes_pos 0⟩ := Subsingleton.elim _ _
+  rcases hs0 : g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩ with ⟨r₀⟩
+  rw [hs0] at htop
+  have hc := g.card_activeAt_one_eq_bucketLoad S u (by rwa [hp])
+  rw [primSetAt_zero] at hc
+  rw [hc]
+  exact htop (P.childBranch 0 u)
 
 open Classical in
 private theorem evalWith_pi_map_extend_apply {P : TreeSchedule}

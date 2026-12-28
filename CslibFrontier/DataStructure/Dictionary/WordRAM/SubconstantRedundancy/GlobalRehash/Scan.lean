@@ -623,16 +623,6 @@ private theorem gsCnt_of_scratch {w base : ℕ} {cntReg : CoreRegion} {m m' : �
     have he := Set.mem_ofPred_eq.mp hi
     rcases hreg with rfl | rfl <;> exact absurd he (by decide)) v
 
-private theorem gsFitsOfLeN (h : ValidRegime U V n R p_min q_min p_max q_max)
-    {w val : ℕ} (hU : U ≤ 2 ^ w) (hval : val ≤ n) : Fits w val := by
-  have ⟨h2n, hn⟩ := And.intro h.two_mul_n_le_univ h.two_le_n
-  exact show val < 2 ^ w by omega
-
-private theorem gsFitsNodeOne {w : ℕ} (hU : U ≤ 2 ^ w)
-    (u : Fin ((canonicalSchedule h).numNodes 1)) : Fits w u.val :=
-  gsFitsOfLeN h hU (u.isLt.le.trans
-    (canonical_numNodes_le_n h (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth)))
-
 private theorem gsCntSlot_spec {w base val : ℕ} {cntReg : CoreRegion} {s : Memory.State}
     (hU : U ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier)
     (hwf : Memory.WellFormed w s) (hreg : cntReg = .bucketCnt ∨ cntReg = .rootPref)
@@ -661,7 +651,7 @@ private theorem gsCntSlot_spec {w base val : ℕ} {cntReg : CoreRegion} {s : Mem
     mul_add_le_of_lt (s := ptrBitsOf P) v.isLt
   have hwr := writeBitsAtGenProg_framedTriple (w := w) (a := acc) (val := val) rfl hpbw hpos hwf
     hfr_fbo
-  refine ⟨hfc, gsFitsOfLeN h hU hval, ⟨forestBitOffOf P, rfl, hw, hpbw, hpos, hfr_fbo⟩,
+  refine ⟨hfc, fits_of_le_n h hU hval, ⟨forestBitOffOf P, rfl, hw, hpbw, hpos, hfr_fbo⟩,
     readBitsAtGenProg_framedTriple (w := w) rfl hw hpos hfr_fbo,
     (hwr.frame_mono Set.subset_union_right).mono le_rfl fun _ t ht => ?_⟩
   subst ht
@@ -697,24 +687,15 @@ private theorem gsEvalKeep_spec {w base t1 : ℕ} {s : Memory.State}
         k = (if keepKey P (gsTheta h w base s.mem) t1 x then 1 else 0) ∧
         t.frontier = s.frontier ∧ Memory.WellFormed w t := by
   intro P tp z
-  let t := trinomialStep (P.routerRightUniv 0) (bridgeStepBits P)
-  let zf := prim1ToRouterRight P (prim1OfPaddedKey P x)
-  have hfr_fbo := canonical_forest_frontier hfr
-  have hvp := canonical_bridgeTriParamsValid h hU hfr_fbo (hfr_fbo.trans_lt hwf.frontier_fits)
-  obtain ⟨hdegU, hsub⟩ := canonical_bridgeTri_deg_and_scratch h w base
-  have hR0 : 2 * P.routerRightUniv 0 < U := two_mul_routerRightUniv_zero_lt_univ h
-  have hz_lt := zf.isLt
-  have hz_fit : Fits w zf.val := show zf.val < 2 ^ w by omega
-  have hz_deg : zf.val < 2 ^ (2 * 3 ^ t) := hz_lt.trans_le (le_two_pow_trinomialDeg _ _)
-  have hfit_deg : Fits w (2 * 3 ^ t) := hdegU.trans_le hU
-  refine ⟨⟨hvp.w_pos, fun _ => ⟨forestBitOffOf P, t, hvp, htab, hz_fit, hz_deg, hfit_deg⟩⟩, ?_⟩
+  obtain ⟨hev_p, hev_ft⟩ := evalBridgeRound_spec hU hfr hwf htab (prim1OfPaddedKey P x)
+  refine ⟨⟨(canonical_preForest_ctx h hU).w_pos, fun _ => hev_p⟩, ?_⟩
   dsimp only [gsEvalKeepProg]
   by_cases ht : t1 = 0
   · rw [ite_eq_left ht]
     exact Memory.FramedTriple.pure ⟨by rw [ite_eq_left (Or.inl ht)], rfl, hwf⟩
   · rw [ite_eq_right ht]
-    refine ((evalTrinomialGenProg_framedTriple hvp hwf htab hz_fit hz_deg hfit_deg).call
-      (c₂ := 0) hsub fun r s' ⟨hr, hfr', hwf'⟩ _ => ?_).mono (Nat.add_zero _).le fun _ _ hx => hx
+    refine (hev_ft.call (c₂ := 0) Set.Subset.rfl fun r s' ⟨hr, hfr', hwf'⟩ _ => ?_).mono
+      (Nat.add_zero _).le fun _ _ hx => hx
     have hbr : r = (bridgeRound P (gsTheta h w base s.mem) (prim1OfPaddedKey P x)).val := hr
     by_cases hlt : r < t1
     · rw [ite_eq_left hlt]
@@ -723,31 +704,6 @@ private theorem gsEvalKeep_spec {w base t1 : ℕ} {s : Memory.State}
     · rw [ite_eq_right hlt]
       exact Memory.FramedTriple.pure
         ⟨by rw [ite_eq_right fun hk => Or.elim hk ht fun hl => hlt (hbr.trans_lt hl)], hfr', hwf'⟩
-
-private theorem gsRouterZero_spec {w base off : ℕ} {s : Memory.State}
-    (hU : U ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier) (hwf : Memory.WellFormed w s)
-    (htab : ClmulTabRep (canonicalTreeLayout h w base).dfs.sc.clmulBase
-      (clmulChunkBits (canonicalSchedule h).cap) w s.mem)
-    (hbd : off + (canonicalSchedule h).routerSeedBits 0 ≤ forestBitOffOf (canonicalSchedule h))
-    (z : Fin ((canonicalSchedule h).routerRightUniv 0)) :
-    let P := canonicalSchedule h
-    let rp := gsRp h w base off
-    RouterRoundPre w (rp, z.val) s ∧
-    Memory.FramedTriple w s (routerRoundGenProg (rp, z.val)) (routerRoundCostBound P 0 P.cap)
-      (Set.Ico base (base + scratchWords P w)) fun r t =>
-        r = (P.routerRound 0 (extractRouterSeed P 0 (gsSb h w base) off P.cap w s.mem) z).val ∧
-        Fits w r ∧ t.frontier = s.frontier ∧ Memory.WellFormed w t := by
-  intro P rp
-  have ⟨hR0, hz_lt⟩ : 2 * P.routerRightUniv 0 < U ∧ z.val < P.routerRightUniv 0 :=
-    ⟨two_mul_routerRightUniv_zero_lt_univ h, z.isLt⟩
-  have hB : 2 ^ P.branchBits 0 = P.numNodes 1 :=
-    (Nat.one_mul (P.branchFactor 0)).symm.trans (P.numNodes_succ 0).symm
-  have hrdy := canonical_seedEvalReady_forest h hU hfr htab
-  have h0d : 0 < P.depth := Nat.zero_lt_two.trans_le P.two_le_depth
-  obtain ⟨hp, hft⟩ := routerRoundProg_spec hrdy hwf h0d hbd z (show z.val < 2 ^ w by omega)
-  exact ⟨hp, (hft.frame_mono (routerScratch_sub_Ico (off := off) hrdy h0d)).mono le_rfl
-    fun r _ ⟨hr, hfr', hwf', _⟩ =>
-      ⟨hr, gsFitsNodeOne hU ⟨r, (hr.trans_lt (Fin.isLt _)).trans_eq hB⟩, hfr', hwf'⟩⟩
 
 private theorem gsSeedZeroBounds (h : ValidRegime U V n R p_min q_min p_max q_max) :
     let P := canonicalSchedule h
@@ -812,13 +768,13 @@ private theorem gsItemKeep_spec {sH t : Memory.State} {u₁ : Fin ((canonicalSch
   obtain ⟨hs0_bd, ha0_bd⟩ := gsSeedZeroBounds h
   obtain ⟨hrept, _, _⟩ := gsScanFp_rep hb.reg hb.rep0 (hmodH.trans (gsItemToScan hmodt))
   have hfr_t := hb.fr0.trans_eq hfrt.symm
-  obtain ⟨hr0_p, hr0_ft⟩ := gsRouterZero_spec c.u_fit.le hfr_t hwft hrept.clmulRep hs0_bd zf
+  obtain ⟨hr0_p, hr0_ft⟩ := routerZero_spec c.u_fit.le hfr_t hwft hrept.clmulRep hs0_bd zf
   obtain ⟨h0, t1s, hr_0, hs_0, h0_eq, hm0, hh0, h0_fit, hfr1, hwf1⟩ := hr0_ft.exists_eq
   have hsc0 := gsScratchMod hm0 hfr_t
   have hmod1 := hmodt.trans (gsScratchToItem hsc0)
   obtain ⟨hrep1, halt1, _⟩ := gsScanFp_rep hb.reg hb.rep0 (hmodH.trans (gsItemToScan hmod1))
   have hfr_1 := hfr_t.trans_eq hfr1.symm
-  obtain ⟨hr1_p, hr1_ft⟩ := gsRouterZero_spec c.u_fit.le hfr_1 hwf1 hrep1.clmulRep ha0_bd zf
+  obtain ⟨hr1_p, hr1_ft⟩ := routerZero_spec c.u_fit.le hfr_1 hwf1 hrep1.clmulRep ha0_bd zf
   obtain ⟨h1, t2s, hr_1, hs_1, h1_eq, hm1, hh1, _, hfr2, hwf2⟩ := hr1_ft.exists_eq
   have hsc1 := gsScratchMod hm1 hfr_1
   have hmod2 := hmod1.trans (gsScratchToItem hsc1)
@@ -845,8 +801,8 @@ private theorem gsItemKeep_spec {sH t : Memory.State} {u₁ : Fin ((canonicalSch
     dsimp only [GsScanItemKeepPre, e, gsCanItemEnv, z, P]
     rw [hset, hr_0, hs_0, hr_1, hs_1, hv_eq, clientState_readBitsAtGenProg,
       clientResult_readBitsAtGenProg]
-    exact ⟨hr0_p, hr1_p, Nat.xor_lt_two_pow (gsFitsNodeOne c.u_fit.le u₁) h0_fit,
-      gsFitsNodeOne c.u_fit.le v, hfc, hba, hba, hfcur, gsFitsOfLeN h c.u_fit.le hpf⟩
+    exact ⟨hr0_p, hr1_p, Nat.xor_lt_two_pow (fits_node_one c.u_fit.le u₁) h0_fit,
+      fits_node_one c.u_fit.le v, hfc, hba, hba, hfcur, fits_of_le_n h c.u_fit.le hpf⟩
   · dsimp only [gsItemKeepProg, e, gsCanItemEnv]
     rw [hset]
     refine (h0_eq.call_eq Set.subset_union_left
@@ -862,43 +818,6 @@ private theorem gsItemKeep_spec {sH t : Memory.State} {u₁ : Fin ((canonicalSch
     by_cases huv : u = v
     · rw [huv, ite_eq_left rfl, ite_eq_left ⟨rfl, hkeep⟩, ← hcnt v, ← hcnt2 v]
     · rw [ite_eq_right huv, ite_eq_right fun hc => huv hc.1.symm, hcnt2 u, hcnt u]
-
-private theorem gsReadItemPair {sH t : Memory.State} {u₁ : Fin ((canonicalSchedule h).numNodes 1)}
-    {recs : List (EmittedRec (canonicalSchedule h))} {k : ℕ} (hk : k < recs.length)
-    (hreg : cntReg = .bucketCnt ∨ cntReg = .rootPref)
-    (hpx : EmitPrefixOk h c.w base 1 (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth)
-      c.st.seeds u₁ sH.mem recs)
-    (hlen_cap : recs.length ≤ workMaxSubtreeItems (canonicalSchedule h))
-    (hmodt : ModifiesStore (gsItemFp cntReg) (coreView h c.w base sH.mem)
-      (coreView h c.w base t.mem)) :
-    let P := canonicalSchedule h
-    let b := workSubtreeItemsOffOf P + k * (6 * descFieldBits P + 1)
-    let p := prim1OfPaddedKey P (recs[k]'hk).key
-    b + 2 * descFieldBits P ≤ forestBitOffOf P ∧
-    readBitsAt (gsSb h c.w base) b (descFieldBits P) c.w t.mem = primXL p ∧
-    readBitsAt (gsSb h c.w base) (b + descFieldBits P) (descFieldBits P) c.w t.mem = primXR p := by
-  intro P b p
-  have hpf := canonical_preForest_ctx h c.u_fit.le
-  have hib := canonical_harvestItemBounds h c.w base
-  have hlen' : recs.length ≤ workMaxSubtreeItems P := hlen_cap
-  have hbd_it : b + 2 * descFieldBits P ≤ workBucketCntOffOf P := by
-    have h1 := hib.done_le_succ k
-    have h2 := hib.slot_le_bucket (show k + 1 ≤ workMaxSubtreeItems P by omega)
-    dsimp only [itemDoneBitOff, itemSlotBitOff, canonicalItemBuf, b, P] at h1 h2 ⊢
-    omega
-  have hno_it : ∀ j, j ∉ (gsItemFp cntReg).bits .items := fun _ hi =>
-    (Set.mem_ofPred_eq.mp hi).elim (by decide) fun he => by
-      rcases hreg with rfl | rfl <;> exact absurd he (by decide)
-  have hpc := primCoordAt_one_snd_eq c.st.seeds (Nat.one_le_of_lt P.two_le_depth) (recs[k]'hk).key
-  exact ⟨hbd_it.trans hib.bucket_le_forest,
-    (readBitsAt_eq_of_coreView h .items hmodt hpf.fb_le_w (Nat.le_add_right _ _)
-      (show b + descFieldBits P ≤ workBucketCntOffOf P by omega) (fun _ _ => hno_it _)).trans
-      ((congrArg ItemTuple.f0 (hpx k hk).tuple_eq).trans (congrArg primXL hpc)),
-    (readBitsAt_eq_of_coreView h .items hmodt hpf.fb_le_w
-      ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))
-      (show b + descFieldBits P + descFieldBits P ≤ workBucketCntOffOf P by omega)
-      (fun _ _ => hno_it _)).trans
-      ((congrArg ItemTuple.f1 (hpx k hk).tuple_eq).trans (congrArg primXR hpc))⟩
 
 private theorem gsItemBranch_spec {sH tk : Memory.State}
     {u₁ : Fin ((canonicalSchedule h).numNodes 1)}
@@ -968,12 +887,14 @@ private theorem gsScanItemStep_spec {sH t : Memory.State}
     ⟨hpf.fb_pos, hpf.fit_fbo⟩
   have hfr_t := hb.fr0.trans_eq hfrt.symm
   have hfr_fbo := canonical_forest_frontier hfr_t
-  obtain ⟨hbd0, hf0, hf1⟩ := gsReadItemPair hk hb.reg hpx hlen_cap hmodt
+  obtain ⟨hbd0, hf0, hf1⟩ := readItemPrimPair_of_coreModifies hpf.fb_le_w hpx hlen_cap hk hmodt
+    fun _ hi => (Set.mem_ofPred_eq.mp hi).elim (by decide) fun he =>
+      hb.reg.elim (fun h1 => absurd (he.trans h1) (by decide))
+        (fun h1 => absurd (he.trans h1) (by decide))
   let b := workSubtreeItemsOffOf P + k * (6 * descFieldBits P + 1)
   have hbd : b + 2 * descFieldBits P ≤ forestBitOffOf P := hbd0
   have ⟨hb0, hb1⟩ : b < forestBitOffOf P ∧ b + descFieldBits P < forestBitOffOf P :=
     ⟨by omega, by omega⟩
-  dsimp only [gsSb] at hf0 hf1
   let z := (prim1ToRouterRight P (prim1OfPaddedKey P x)).val
   have hz_eq : primXL (prim1OfPaddedKey (canonicalSchedule h) (recs[k]'hk).key) +
       (primXR (prim1OfPaddedKey (canonicalSchedule h) (recs[k]'hk).key) <<<
@@ -1165,7 +1086,7 @@ private theorem gsScanRootStep_spec {k okOld : ℕ} {t : Memory.State}
   obtain ⟨pf, sL, hr_l, hs_l, hl_eq, _, hsL, hpf_eq, hcntL⟩ := hloop.exists_eq
   have hpb_pre : PrefBalPre c.w ⟨recs.length, pf, P.delta 1 / 4, 2 ^ bridgeStepBits P, t1, okOld⟩
       sL := fun _ => ⟨hpf_eq.trans_le ((Finset.card_filter_le _ _).trans_eq hlenA.symm),
-    ht1, Nat.one_le_two_pow, gsFitsOfLeN h c.u_fit.le ((Nat.mul_le_mul_right (2 ^ bridgeStepBits P)
+    ht1, Nat.one_le_two_pow, fits_of_le_n h c.u_fit.le ((Nat.mul_le_mul_right (2 ^ bridgeStepBits P)
       (Nat.add_le_add_right hlen_hi (P.delta 1 / 4))).trans (prefBal_mul_le_cap h))⟩
   have hbal_iff := gsOldBal_iff (base := base) (s₀ := s₀) u₁ hlenA hpf_eq
   refine ⟨?_, ?_⟩
@@ -1291,7 +1212,7 @@ private theorem gsTrigger_spec {okOld : ℕ} {s : Memory.State}
   obtain ⟨hrep1, halt1, _⟩ := gsScanFp_rep hb.reg hb.rep0 hmod1
   have hfr_1 := hfr_s.trans_eq hfr1.symm
   obtain ⟨hr_p, hr_ft⟩ :=
-    gsRouterZero_spec c.u_fit.le hfr_1 hwf1 hrep1.clmulRep (gsSeedZeroBounds h).2 zf
+    routerZero_spec c.u_fit.le hfr_1 hwf1 hrep1.clmulRep (gsSeedZeroBounds h).2 zf
   obtain ⟨hx, s2, hr_h, hs_h, hh_eq, hmh, hhx, _, hfr2, hwf2⟩ := hr_ft.exists_eq
   have hsc1 := gsScratchMod hmh hfr_1
   have hmod2 := hmod1.trans (gsItemToScan (gsScratchToItem hsc1))
@@ -1317,7 +1238,7 @@ private theorem gsTrigger_spec {okOld : ℕ} {s : Memory.State}
     dsimp only [GsTriggerPre, a, canonicalGlobalScanEnv, rp0, P]
     rw [htp, hxR, hset, hr_a, hs_a, hr_h, hs_h, hv_eq, clientState_readBitsAtGenProg,
       clientResult_readBitsAtGenProg]
-    exact ⟨hk_p, hr_p, gsFitsNodeOne c.u_fit.le v, hfc, hba, hadj_p⟩
+    exact ⟨hk_p, hr_p, fits_node_one c.u_fit.le v, hfc, hba, hadj_p⟩
   · dsimp only [gsTriggerProg, a, canonicalGlobalScanEnv, rp0]
     rw [hxR, hset]
     refine (ha_eq.call_eq Set.subset_union_left
@@ -1496,7 +1417,7 @@ private example :
     canonical_bridgeTriParamsValid h hU.le hfr_fbo (hfr_fbo.trans_lt hsp_fit),
     (paddedSplitZero_of_keyEnc h hU (x := ⟨U + (n - 1), hx_lt⟩)
       (Or.inr ⟨rfl, by omega, rfl⟩) s).1,
-    stage1CheckCost_le_sq h, stage2CheckCost_le_sq h, gsFitsOfLeN h hU.le (prefBal_mul_le_cap h),
+    stage1CheckCost_le_sq h, stage2CheckCost_le_sq h, fits_of_le_n h hU.le (prefBal_mul_le_cap h),
     realizesBounded_harvestRootSubtree, realizesBounded_scanFiltered⟩
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.GlobalRehash

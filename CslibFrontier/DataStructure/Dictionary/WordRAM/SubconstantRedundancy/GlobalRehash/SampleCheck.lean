@@ -204,19 +204,9 @@ variable {U V n R p_min q_min p_max q_max : ℕ}
 private abbrev gcSb (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ) : ℕ :=
   (canonicalTreeLayout h w 0).mm.streamBase
 
-private abbrev gcAltTop (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
-    (mem : ℕ → ℕ) : (canonicalSchedule h).NodeSeed 0 :=
-  let P := canonicalSchedule h
-  extractNodeSeed P 0 (gcSb h w) (altSeedBaseOffOf P 0) P.cap w mem
-
-private abbrev gcTheta (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
-    (mem : ℕ → ℕ) : BridgeSeed (canonicalSchedule h) :=
-  let P := canonicalSchedule h
-  extractBridgeSeed P (gcSb h w) (workBridgeSeedOffOf P) P.cap w mem
-
 private abbrev gcGAlt (c : GlobalSampleCtx h) (mem : ℕ → ℕ) :
     (canonicalSchedule h).SeedAssignment :=
-  replaceSeedRow c.st.seeds 0 fun _ => gcAltTop h c.w mem
+  replaceSeedRow c.st.seeds 0 fun _ => altTopSeedOf h c.w mem
 
 private noncomputable abbrev gcAo (c : GlobalSampleCtx h)
     (u : Fin ((canonicalSchedule h).numNodes 1)) : Finset ((canonicalSchedule h).PrimId 1) :=
@@ -269,7 +259,7 @@ theorem GlobalSampleCtx.validPrimBounds_zero (c : GlobalSampleCtx h) :
       (Finset.card_le_card (Finset.erase_subset _ _))).trans hhi⟩
 
 private theorem gcActiveOne_eq_load (c : GlobalSampleCtx h) {mem : ℕ → ℕ}
-    {r₀ : (canonicalSchedule h).RouterSeed 0} (hs0 : gcAltTop h c.w mem = .top r₀)
+    {r₀ : (canonicalSchedule h).RouterSeed 0} (hs0 : altTopSeedOf h c.w mem = .top r₀)
     (u : Fin ((canonicalSchedule h).numNodes 1)) :
     let P := canonicalSchedule h
     ((gcGAlt c mem).activeAt c.S' 1 (Nat.one_le_of_lt P.two_le_depth) u).card =
@@ -277,18 +267,6 @@ private theorem gcActiveOne_eq_load (c : GlobalSampleCtx h) {mem : ℕ → ℕ}
   dsimp only
   rw [(gcGAlt c mem).card_activeAt_one_eq_bucketLoad c.S' u
     ((replaceSeedRow_seed_self _ _ _ _).trans hs0), primSetAt_zero]
-
-private theorem gcCardAn_eq_active (c : GlobalSampleCtx h) (mem : ℕ → ℕ)
-    (u : Fin ((canonicalSchedule h).numNodes 1)) :
-    (gcAn c mem u).card =
-      ((gcGAlt c mem).activeAt c.S' 1
-        (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) u).card := by
-  have hf := card_primSetAt_one_filter_eq (gcGAlt c mem) c.S'
-    (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) u (fun _ => True)
-  rw [Finset.filter_true] at hf
-  refine hf.trans (congrArg Finset.card ?_)
-  ext y
-  simp only [Finset.mem_filter, mem_activeAt_iff, and_true]
 
 /-- Under a good alternate level-`0` seed in `mem`, every new level-`1` root's primitive-ID set has
 cardinality at most `P.nHigh 1`. -/
@@ -307,12 +285,11 @@ theorem card_newRootSet_le_of_good (c : GlobalSampleCtx h) {mem : ℕ → ℕ}
     (gAlt.primSetAt c.S' 1 (Nat.one_le_of_lt P.two_le_depth) u).card ≤ P.nHigh 1 := by
   intro P _
   change (gcAn c mem u).card ≤ P.nHigh 1
-  have hg : P.IsGoodNodeSeed 0 (gcAltTop h c.w mem) (primSetZero P c.S') := hgood
-  cases hs0 : gcAltTop h c.w mem with
-  | top r₀ =>
-    rw [hs0] at hg
-    rw [gcCardAn_eq_active, gcActiveOne_eq_load c hs0 u]
-    exact (hg (P.childBranch 0 u)).2
+  refine (card_primSetAt_one_eq (gcGAlt c mem) c.S' _ u).trans_le
+    (card_activeAt_one_bounds_of_good (g := gcGAlt c mem) ?_ u).2
+  dsimp only [gcGAlt]
+  rw [replaceSeedRow_seed_self]
+  exact hgood
 
 private theorem gcFilterKeepZero (c : GlobalSampleCtx h) (mem : ℕ → ℕ)
     (θ : BridgeSeed (canonicalSchedule h)) (u : Fin ((canonicalSchedule h).numNodes 1)) :
@@ -365,12 +342,12 @@ theorem checkTopAlt_spec (c : GlobalSampleCtx h) {s₁ : Memory.State}
     refine hchk_ft.call (c₂ := 0) (Set.empty_subset _)
       fun res t ⟨ht, h01, hiff⟩ _ => Memory.FramedTriple.pure ?_
     subst t
-    have halt : gcAltTop h c.w s₂.mem = gcAltTop h c.w s₁.mem := hp.alt_eq
+    have halt : altTopSeedOf h c.w s₂.mem = altTopSeedOf h c.w s₁.mem := hp.alt_eq
     refine ⟨hp.frontier_eq, hp.mod_store.mono (fun _ _ hi => Set.mem_ofPred_eq.mpr <|
       (Set.mem_ofPred_eq.mp hi).imp id Or.inr) subset_rfl, h01, ?_, halt⟩
-    change res.2 = 1 ↔ P.IsGoodNodeSeed 0 (gcAltTop h c.w s₂.mem) (primSetZero P c.S')
+    change res.2 = 1 ↔ P.IsGoodNodeSeed 0 (altTopSeedOf h c.w s₂.mem) (primSetZero P c.S')
     rw [halt, hiff]
-    cases hs0 : gcAltTop h c.w s₁.mem with
+    cases hs0 : altTopSeedOf h c.w s₁.mem with
     | top r₀ =>
       have hcnt (u : Fin (P.numNodes 1)) :
           readBitsAt re.cnt.streamBase (re.cnt.cntBitOff + u.val * re.cnt.cntBits)
@@ -394,7 +371,7 @@ theorem checkTopAlt_spec (c : GlobalSampleCtx h) {s₁ : Memory.State}
 private abbrev GcRoundInv (c : GlobalSampleCtx h) (s₁ sB : Memory.State)
     (k ok : ℕ) (t : Memory.State) : Prop :=
   let P := canonicalSchedule h
-  let θ := gcTheta h c.w s₁.mem
+  let θ := bridgeSeedOf h c.w s₁.mem
   t.frontier = s₁.frontier ∧ Memory.WellFormed c.w t ∧
     ModifiesStore (scanFootprint .rootPref) (coreView h c.w 0 sB.mem) (coreView h c.w 0 t.mem) ∧
     (ok = 0 ∨ ok = 1) ∧
@@ -409,8 +386,8 @@ private theorem gcRootPref_frame (c : GlobalSampleCtx h) {mB m : ℕ → ℕ}
     (hrepB : TreeMemRep h c.w 0 c.scheme c.st c.padCard mB)
     (hmod : ModifiesStore (scanFootprint .rootPref) (coreView h c.w 0 mB) (coreView h c.w 0 m)) :
     TreeMemRep h c.w 0 c.scheme c.st c.padCard m ∧
-    gcAltTop h c.w m = gcAltTop h c.w mB ∧
-    gcTheta h c.w m = gcTheta h c.w mB ∧
+    altTopSeedOf h c.w m = altTopSeedOf h c.w mB ∧
+    bridgeSeedOf h c.w m = bridgeSeedOf h c.w mB ∧
     ∀ u, gcCntAt h c.w (workBucketCntOffOf (canonicalSchedule h)) m u =
       gcCntAt h c.w (workBucketCntOffOf (canonicalSchedule h)) mB u := by
   obtain ⟨hhiB, _⟩ := canonical_cntRegion_valid (s := ⟨mB, 0 + totalSpaceWords h c.w⟩)
@@ -431,8 +408,8 @@ private theorem gcRootPref_frame (c : GlobalSampleCtx h) {mB m : ℕ → ℕ}
 private theorem gcBridgeRoundStep_spec (c : GlobalSampleCtx h) {s₁ sB t : Memory.State} {k ok : ℕ}
     (hfr1 : 0 + totalSpaceWords h c.w ≤ s₁.frontier)
     (hrepB : TreeMemRep h c.w 0 c.scheme c.st c.padCard sB.mem)
-    (haltB : gcAltTop h c.w sB.mem = gcAltTop h c.w s₁.mem)
-    (hθB : gcTheta h c.w sB.mem = gcTheta h c.w s₁.mem)
+    (haltB : altTopSeedOf h c.w sB.mem = altTopSeedOf h c.w s₁.mem)
+    (hθB : bridgeSeedOf h c.w sB.mem = bridgeSeedOf h c.w s₁.mem)
     (hAn_le : ∀ u, (gcAn c s₁.mem u).card ≤ (canonicalSchedule h).nHigh 1)
     (htotB : ∀ u, gcCntAt h c.w (workBucketCntOffOf (canonicalSchedule h)) sB.mem u =
       (gcAn c s₁.mem u).card)
@@ -456,9 +433,9 @@ private theorem gcBridgeRoundStep_spec (c : GlobalSampleCtx h) {s₁ sB t : Memo
   obtain ⟨_, _, _, hbcR⟩ := gcRootPref_frame c hrepB hmodR
   have hpfR (u : Fin (P.numNodes 1)) :
       gcCntAt h c.w (workRootPrefOffOf P) sR.mem u =
-        prefixRoundLoad P (gcTheta h c.w s₁.mem) (gcAn c s₁.mem u) (k + 1) := by
+        prefixRoundLoad P (bridgeSeedOf h c.w s₁.mem) (gcAn c s₁.mem u) (k + 1) := by
     have hc := hp.cnt_eq u
-    dsimp only [gcAltTop, gcTheta, gcSb] at halt_t hθ_t
+    dsimp only [altTopSeedOf, bridgeSeedOf] at halt_t hθ_t
     rw [halt_t, hθ_t] at hc
     rw [prefixRoundLoad]
     refine hc.trans ((congrArg Finset.card ?_).trans
@@ -467,7 +444,7 @@ private theorem gcBridgeRoundStep_spec (c : GlobalSampleCtx h) {s₁ sB t : Memo
     simp only [Finset.mem_filter, keepKey, Nat.succ_ne_zero, false_or]
     exact Iff.rfl
   obtain ⟨hsafe, hloop⟩ := checkPrefLoop_spec h (tot := fun u => (gcAn c s₁.mem u).card)
-    (pf := fun u => prefixRoundLoad P (gcTheta h c.w s₁.mem) (gcAn c s₁.mem u) (k + 1))
+    (pf := fun u => prefixRoundLoad P (bridgeSeedOf h c.w s₁.mem) (gcAn c s₁.mem u) (k + 1))
     c.u_fit.le (Nat.succ_ne_zero k) hk (hfr_t.trans_eq hp.frontier_eq.symm) hp.ok_bool
     (fun _ => by
       rw [prefixRoundLoad]
@@ -483,9 +460,9 @@ private theorem gcBridgeRoundStep_spec (c : GlobalSampleCtx h) {s₁ sB t : Memo
     refine hsc_eq.call_eq subset_rfl ?_
     refine hloop.call (c₂ := 0) (Set.empty_subset _) fun okNew s' ⟨hs', hn01, hniff⟩ _ => ?_
     subst hs'
-    have hold : okOld = 1 ↔ ∀ u, gcBalAt P (gcTheta h c.w s₁.mem) (gcAo c u) (k + 1) := by
+    have hold : okOld = 1 ↔ ∀ u, gcBalAt P (bridgeSeedOf h c.w s₁.mem) (gcAo c u) (k + 1) := by
       have ho := hp.ok_iff
-      dsimp only [gcTheta, gcSb] at hθ_t
+      dsimp only [bridgeSeedOf] at hθ_t
       dsimp only at ho
       rw [hθ_t] at ho
       simpa only [Nat.succ_ne_zero, false_or] using ho
@@ -538,7 +515,7 @@ theorem checkBridge_spec (c : GlobalSampleCtx h) {s₁ : Memory.State}
   have htotB (u : Fin (P.numNodes 1)) :
       gcCntAt h c.w (workBucketCntOffOf P) sB.mem u = (gcAn c s₁.mem u).card :=
     (hpB.cnt_eq u).trans ((congrArg Finset.card (gcFilterKeepZero c s₁.mem _ u)).trans
-      (gcCardAn_eq_active c s₁.mem u).symm)
+      (card_primSetAt_one_eq (gcGAlt c s₁.mem) c.S' _ u).symm)
   obtain ⟨hsafe, hloop⟩ := forRangeFoldProg_framed
     (body := gcBridgeRoundStepProg) (bodySafe := GcBridgeRoundStepPre)
     (env := e) (n := 2 ^ bridgeStepBits P) (init := 1) (s := sB) (GcRoundInv c s₁ sB)
@@ -553,12 +530,12 @@ theorem checkBridge_spec (c : GlobalSampleCtx h) {s₁ : Memory.State}
   · dsimp only [checkBridgeProg, stage2CheckCost]
     refine hsc_eq.call_eq subset_rfl ?_
     refine hloop.mono le_rfl fun res s₂ ⟨hfr2, _, hmod2, h01, hiff⟩ => ?_
-    have hθ2 : gcTheta h c.w s₂.mem = gcTheta h c.w s₁.mem :=
+    have hθ2 : bridgeSeedOf h c.w s₂.mem = bridgeSeedOf h c.w s₁.mem :=
       (extractBridgeSeed_eq_of_coreModifies h c.u_fit.le hmod2
         (gcRootPref_ne (by decide) (by decide) (by decide))).trans hpB.bridge_eq
     refine ⟨hfr2, (gcScanToStage2 (Or.inl rfl) hpB.mod_store).trans
       (gcScanToStage2 (Or.inr rfl) hmod2), h01, ?_, hθ2⟩
-    change res = 1 ↔ IsGoodBridgeSeed P (gcTheta h c.w s₂.mem) (gcAo c) (gcAn c s₁.mem)
+    change res = 1 ↔ IsGoodBridgeSeed P (bridgeSeedOf h c.w s₂.mem) (gcAo c) (gcAn c s₁.mem)
     rw [hθ2, hiff]
     exact ⟨fun ha u => ⟨fun t => (ha t.val t.isLt u).1, fun t => (ha t.val t.isLt u).2⟩,
       fun hg r hr u => ⟨(hg u).1 ⟨r, hr⟩, (hg u).2 ⟨r, hr⟩⟩⟩
