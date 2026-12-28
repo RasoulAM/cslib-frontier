@@ -213,7 +213,7 @@ theorem factorial_le_mul_card_filter_mem_forced {k : ℕ} (hk : ∀ c ∈ φ, c.
 
 /-- Summed over the variables, the orders forcing each count the forced variables of every
 order. -/
-private theorem sum_card_filter_mem_forced (x : BitString N) :
+theorem sum_card_filter_mem_forced (x : BitString N) :
     ∑ i, (univ.filter fun σ : Equiv.Perm (Fin N) => i ∈ φ.forced σ x).card =
       ∑ σ : Equiv.Perm (Fin N), (φ.forced σ x).card := by
   simpa only [bipartiteAbove, bipartiteBelow, filter_mem_eq_inter, univ_inter] using

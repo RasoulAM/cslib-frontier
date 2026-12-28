@@ -10705,7 +10705,8 @@ Conflicting demands abort the run, and a coordinate with no demand uses its seed
 For (a), the last variable of each nonempty clause ensures its satisfaction on any non-aborting trace.
 An initially empty clause gives a counterexample under the library convention, since it demands nothing and is always false.
 For (b–d), a solution with `m` forced coordinates in a given order has `2^m` seeds out of `2^n`.
-The arithmetic-geometric mean inequality gives the lower bound `2^(E[m]−n)` on its output probability.
+For (c), apply `2m ≤ 2^m` separately to each order.
+Thus `2^n p(y)` is at least twice the sum of the probabilities of forcing the individual coordinates.
 [CNF/Coding](../CslibFrontier/Logics/Propositional/CNF/Coding.lean) counts the orders in which a sensitive variable is last among the variables of a critical clause, a fraction at least `1/w`.
 For (e), [CNF/SharpInfluence](../CslibFrontier/Logics/Propositional/CNF/SharpInfluence.lean) uses `2m ≤ 2^m` for integer `m ≥ 0` and the disjointness of seed sets for different solutions.
 Counting both orientations of each boundary edge gives `I[f] ≤ w`, including width zero and initially empty clauses.

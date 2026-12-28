@@ -28,7 +28,7 @@ register_result "odonnell-cnf-random-seed" where
     Cslib.Logic.PL.CNF.IsSeedOutput.mem_forced_iff,
     Cslib.Logic.PL.CNF.isSeedOutput_self,
     Cslib.Logic.PL.CNF.seedProb_eq,
-    Cslib.Logic.PL.CNF.two_rpow_le_seedProb_mul,
+    Cslib.Logic.PL.CNF.two_mul_sum_forced_fraction_le,
     Cslib.Logic.PL.CNF.one_div_le_forced_fraction
   ]
   scope := "A non-aborting execution is represented by its trace, in order of increasing \
@@ -37,8 +37,9 @@ register_result "odonnell-cnf-random-seed" where
     for the library convention allowing empty clauses. A single empty clause never forces \
     a bit and rejects every output. For a solution x, using x as seed reproduces x. If m \
     coordinates are forced, the conditional probability of x given the order is 2^(m−n). \
-    Its average over uniform orders is at least 2^(E[m]−n). A coordinate whose flip loses \
-    satisfaction is forced for at least a 1/w fraction of orders at width at most w."
+    Over uniform orders, 2^n times the output probability is at least twice the sum of \
+    the forcing probabilities. A coordinate whose flip loses satisfaction is forced for \
+    at least a 1/w fraction of orders at width at most w."
 
 register_result "odonnell-sharp-width-influence" where
   title := "Total influence is at most the width of a CNF or DNF"
