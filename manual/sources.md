@@ -10725,6 +10725,19 @@ The decoded De Morgan circuit has error at most `ε` with probability at least `
 For Corollary 4.32, agreement at least `1/2 + ε` implies absolute parity correlation at least `2ε`.
 Choosing a natural `r` with `d/2^r < 2ε`, Håstad's correlation bound in MultiSwitchingHastadTal forces `M > 2^k` for every integer `k ≥ 1` with `68 · 340^(d−1) · max(1,r) · k^(d−1) ≤ n`.
 Thus `s ≥ 2^k`, where the largest such `k` grows as `Θ(n^(1/(d−1)))` for fixed depth and advantage.
+Exercise 4.18(a–g), pp. 109–110, on sensitivity of random monotone DNFs.
+[DNF/RandomMonotone](../CslibFrontier/Logics/Propositional/DNF/RandomMonotone.lean) samples a table of indices uniformly with replacement.
+The Boolean value false represents sign +1.
+At true fraction `a`, a row is false with probability `1 − a^w` and all rows are false with probability `(1 − a^w)^(2^w)`.
+For `n = w^2` and normalized sign sum of magnitude at most two, the latter probability is at least `1/10^9` for `w ≥ 8`.
+Conditioning on a false output preserves independence of the rows.
+A row with exactly one false occurrence witnesses sensitivity, and its distinguished index is uniform among false coordinates.
+The events that distinct false coordinates remain unhit are negatively correlated.
+[FiniteOccupancy](../CslibFrontier/Foundations/Probability/FiniteOccupancy.lean) bounds the chance of hitting fewer than half the expected number of coordinates.
+For `w ≥ 2592 · 10^10`, the conditional chance of sensitivity below `w/1296` is at most `1/10^10`.
+[QueryComplexity/RandomMonotoneDNF](../CslibFrontier/Computability/QueryComplexity/RandomMonotoneDNF.lean) averages over the central band, which contains at least three quarters of all inputs.
+One positive DNF has sensitivity at least `√n/1296` on at least a `1/(2 · 10^9)` fraction of the cube.
+Majority has positive sensitivity on at most a `2/√n` fraction, but both average sensitivities are of order `√n`.
 §4.1, p. 93, Definition 4.1 (a DNF is an OR of terms, each an AND of literals, no term contains a variable and its negation, and the width of a term is its number of literals); p. 94, Definitions 4.3 (the size of a DNF is its number of terms and its width the maximum width of a term) and 4.4 (the same for CNFs); pp. 95–96, Proposition 4.9 (a function computed by a DNF or CNF of size `s` is `ε`-close, for `ε ∈ (0, 1]`, to one computed by a DNF of width `log(s/ε)`), proved by deleting the terms with more than `log(s/ε)` literals and a union bound, with "a similar proof" for CNFs.
 In [DNF/Width](../CslibFrontier/Logics/Propositional/DNF/Width.lean) the CNF case is read as giving a CNF, `0 < ε` suffices, and the narrow formula also has at most `s` terms.
 The library's terms may repeat a literal or contain both signs of a variable, so the theorems also state that the narrow formula has no repeated literal in any term or clause, that each term of the narrow DNF is consistent (`Term.consistent`) and that no clause of the narrow CNF is a tautology (`CNF.isTautClause`): Definition 4.1's restriction, carried to clauses by Definition 4.4.
