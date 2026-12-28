@@ -326,6 +326,32 @@ theorem mem_walksLe {k : ℕ} {i j : V} {l : List V} :
   exact ⟨fun ⟨_, hm, hl, hlast⟩ => ⟨hl ▸ hm, hlast⟩,
     fun ⟨hle, hlast⟩ => ⟨l.length, hle, rfl, hlast⟩⟩
 
+/-- **Long walks are absorbed.** If `1 + w(c) = 1` for the weight of every nonempty closed walk,
+the walks of length `card V` add nothing to the sum over the walks with at most `card V - 1`
+arcs: each repeats a vertex, and dropping the closed walk between the repeats leaves a shorter
+walk that absorbs it. Neither commutativity nor idempotence is needed. -/
+theorem sum_walksLe_add_sum_walksOfLen_card {S : Type*} [Semiring S] {W : Matrix V V S}
+    (hW : ∀ (u : V) (c : List V), c ≠ [] → c.getLastD u = u → 1 + walkWeight W u c = 1)
+    (i j : V) :
+    (∑ q ∈ walksLe (Fintype.card V - 1) i j, walkWeight W i q) +
+        ∑ l ∈ walksOfLen (Fintype.card V) i j, walkWeight W i l =
+      ∑ q ∈ walksLe (Fintype.card V - 1) i j, walkWeight W i q := by
+  refine absorb_sum fun l hl => ?_
+  obtain ⟨hlen, hlast⟩ := mem_walksOfLen.mp hl
+  have hnd : ¬ (i :: l).Nodup := fun h => by
+    have := h.length_le_card
+    simp only [List.length_cons] at this
+    omega
+  obtain ⟨u, p, c, s, rfl, hp, hc, hcu⟩ := exists_split_of_not_nodup i l hnd
+  have hq : p ++ s ∈ walksLe (Fintype.card V - 1) i j := by
+    rw [mem_walksLe, ← getLastD_split hp hcu]
+    refine ⟨?_, hlast⟩
+    have := List.length_pos_iff.2 hc
+    simp only [List.length_append] at hlen ⊢
+    omega
+  rw [← Finset.add_sum_erase _ _ hq, add_right_comm,
+    walkWeight_split_absorb hp hcu (hW u c hc hcu)]
+
 /-- All simple walks from `i` to `j` (no repeated vertex, including the start `i`). -/
 def simpleWalks (i j : V) : Finset (List V) :=
   (walksLe (Fintype.card V - 1) i j).filter fun l => (i :: l).Nodup
