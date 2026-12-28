@@ -296,9 +296,6 @@ theorem LptwyRandMem.of_agree {sys : F2PolySystem n m}
     have hlt := yIdx.isLt
     exact (hagree _ (by wram_omega) (by wram_omega)).trans (h.g_mem yIdx)
 
-private theorem m_le_syntaxSize (sys : F2PolySystem n m) : m ≤ sys.syntaxSize := by
-  wram_omega
-
 private theorem zmod2_val_mul_one_add (a b : ZMod 2) :
     (a * (1 + b)).val = a.val &&& (b.val ^^^ 1) := by
   rcases ZMod.eq_zero_or_one a with rfl | rfl <;>
@@ -322,7 +319,7 @@ private def encodePolysSuffix {n m : ℕ} (sys : F2PolySystem n m) (idx : ℕ) :
 /-- The end of the vote array fits inside `lptwyWordBound d reps sys`. -/
 theorem votes_end_le_wordBound (d reps : ℕ) (sys : F2PolySystem n m) :
     lptwyVotesBase d sys + 2 ^ (n - lptwyBlock n d) + 1 ≤ lptwyWordBound d reps sys := by
-  have hm := m_le_syntaxSize sys
+  have hm := sys.le_syntaxSize
   have hpow := two_pow_lptwyBlock_le_prefix n d
   wram_omega
 
@@ -744,7 +741,7 @@ private theorem evalPolyBody_spec {xMask yMask idx p₀ : ℕ}
   have hwb : lptwyWordBound d reps sys =
       4 * (sys.syntaxSize + 2 ^ n₁ + (n₂ + 3) * m + (n₂ + 3) * d + 2 * n + 18 * d + reps + 64) :=
     rfl
-  have hm_le := m_le_syntaxSize sys
+  have hm_le := sys.le_syntaxSize
   have hpow := two_pow_lptwyBlock_le_prefix n d
   have hvb_def : lptwyValsBase sys = 5 + sys.syntaxSize := rfl
   have hcons := holdsList_cons_iff.mp (by simpa only [encodePoly, List.cons_append] using hmem)

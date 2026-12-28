@@ -2040,6 +2040,14 @@ It outputs `tM/v`, where `v` is the `t`-th smallest value.
 Each tail is bounded by `1/6` via Chebyshev, plus `1/m` for collisions, and the median of `O(log(1/δ))` copies gives `O(1/ε² · log m · log(1/δ))` bits.
 The LNCS page numbers come from the DOI record and were not checked against the typeset volume.
 
+<a id="bjorklundhusfeldtkoivisto2009"></a>
+## bjorklundhusfeldtkoivisto2009
+
+Andreas Björklund, Thore Husfeldt, and Mikko Koivisto.
+"Set Partitioning via Inclusion-Exclusion."
+*SIAM Journal on Computing* 39(2), 546-563, 2009 (bibliography key `BjorklundHusfeldtKoivisto2009`). https://doi.org/10.1137/070683933 . Bibliographic metadata verified via the DOI record; the paywalled SIAM journal PDF was not inspected locally, so no typeset page locators are claimed beyond the standard Section 2.2 fast subset zeta and Möbius transform recurrence.
+Cited in [F2PolySystemSAT.lean](../CslibFrontier/Algorithms/SAT/F2PolySystemSAT.lean), [Probabilistic.lean](../CslibFrontier/Algorithms/SAT/F2PolySystemSAT/Probabilistic.lean), [WordRAMFMT.lean](../CslibFrontier/Algorithms/SAT/F2PolySystemSAT/WordRAMFMT.lean), [Yates.lean](../CslibFrontier/Algorithms/Lean/Yates.lean), [WordRAM/Yates.lean](../CslibFrontier/Algorithms/WordRAM/Yates.lean), and [SubsetZeta.lean](../CslibFrontier/Foundations/BooleanAnalysis/SubsetZeta.lean) for the `O(k * 2^k)` fast subset zeta and Möbius transform.
+
 <a id="blackrogawayshrimpton2002"></a>
 ## blackrogawayshrimpton2002
 
@@ -9078,8 +9086,9 @@ Also inspected in the same PDF: §2.1, Definition 2.2 (printed p. 13), Theorem 2
 
 Daniel Lokshtanov, Ramamohan Paturi, Suguru Tamaki, R. Ryan Williams and Huacheng Yu.
 "Beating Brute Force for Systems of Polynomial Equations over Finite Fields."
-*Proceedings of the Twenty-Eighth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA)*, 2190–2202, SIAM, 2017. https://doi.org/10.1137/1.9781611974782.143 . Bibliographic metadata only (`references.bib`, key `LokshtanovPaturiTamakiWilliamsYu2017`); the full text was not inspected locally in this pass and no internal theorem or section locators are claimed.
-Cited in [F2PolySystemSAT.lean](../CslibFrontier/Algorithms/SAT/F2PolySystemSAT.lean) for the degree-`d` `GF(2)` polynomial-system satisfiability algorithm combining random linear isolation, `𝔽₂` Fast Möbius Transform evaluation, and parity-table witness recovery (`lptwyPMF_true_ge_of_satisfiable`, `lptwyProgram_accept_ge_of_satisfiable`, `exists_lptwyWordRAMTime_lt_two_pow`).
+*Proceedings of the Twenty-Eighth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA)*, 2190-2202, SIAM, 2017 (bibliography key `LokshtanovPaturiTamakiWilliamsYu2017`). https://doi.org/10.1137/1.9781611974782.143 ; author copy https://www.cs.princeton.edu/~hy2/files/polyEq.pdf (13 pp., SHA-256 `5a048bca43416172e6f102dba92086d069db935f640a8141bdb0fed26723d819`).
+Verified locators against `polyEq.pdf` (the paywalled SODA 2017 proceedings copy was not inspected locally): §1.1 Theorem 1.1 (pp. 1-2, randomized `O*(2^(0.8765 n))` for `q = k = 2` and `O*(q^((1 - 1/(5k)) n) * n^(3k))` for `p = 2`), §2 Lemma 2.2 (pp. 4-5, fast polynomial evaluation over `𝔽_q`), and §3 Lemmas 3.1-3.3 (pp. 5-6, Razborov-Smolensky isolation and two-sided-error algorithm with error `<= q^(-n)`).
+Cited in [F2PolySystemSAT.lean](../CslibFrontier/Algorithms/SAT/F2PolySystemSAT.lean) for the `GF(2)` degree-`d` polynomial-system satisfiability variant combining a single shared random isolating matrix per copy, 2-FMT low-weight evaluation, and capped suffix-block exact verification (`lptwyPMF_true_ge_of_satisfiable`, `lptwyProgram_accept_ge_of_satisfiable`, `exists_lptwyWordRAMTime_lt_two_pow`, `exists_lptwyWordRAMTime_lt_two_pow_of_two_le`, `exists_lptwyProgram_asymptotic_of_two_le`), achieving zero false positives, error `<= 2^(-n)` at `reps = 2 * n`, and time `< 2^(n - n / (5 * d))` for `d >= 2` (with `d = 2` giving `< 2^(n - n / 10)` rather than `2^(0.8765 n)`, and general `GF(q)` for `q > 2` left unformalized).
 
 <a id="louiabuamara1987"></a>
 ## louiabuamara1987
