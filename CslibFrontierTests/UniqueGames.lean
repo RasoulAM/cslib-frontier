@@ -148,8 +148,8 @@ example :
     (∃ n ≤ timeBound cycBad, Executes 7 decideProgram (.init (encode cycBad)) 0 n) ∧
     (∃ n ≤ timeBound disc,
       ExecutesList 7 program (.init (encode disc)) [1, 0, 1, 2, 0, 2, 0] n ∧
-      (decodeSolution 3 [1, 0, 1, 2, 0, 2, 0]).map (fun σ => (List.range 6).map σ) =
-        some [0, 1, 2, 0, 2, 0]) ∧
+      (decodeSolution 3 6 [1, 0, 1, 2, 0, 2, 0]).map (Option.map fun σ => (List.range 6).map σ) =
+        some (some [0, 1, 2, 0, 2, 0])) ∧
     (∃ y, ExecWithin 7 solveCode (Data.init (encode oneLabel)) y (timeBound oneLabel - 1) ∧
       y.regs Reg.ok = 1 ∧ outputList y.mem (y.regs Reg.outBase) = [1, 0, 0]) := by
   have hw : Fits 7 (wordBound cyc) := by decide
@@ -163,23 +163,27 @@ example :
   obtain ⟨n3, hn3, hex3⟩ := program_spec (w := 7) disc (by decide)
   have hout3 : encodeSolution (slots disc) (solve (List.finRange 3) disc) =
       [1, 0, 1, 2, 0, 2, 0] := by decide
+  have hslots3 : slots disc = 6 := by decide
   obtain ⟨y, hy, hok, hout, -⟩ := solveCode_spec (w := 7) oneLabel (by decide)
   have hok1 : (solve (List.finRange 1) oneLabel).isSome.toNat = 1 := by decide
   have hout4 : encodeSolution (slots oneLabel) (solve (List.finRange 1) oneLabel) = [1, 0, 0] := by
     decide
   exact ⟨Fits.inputFits_encode hw, ⟨n1, hn1, hout1 ▸ hex1⟩, ⟨n2, hn2, h0 ▸ hex2⟩,
-    ⟨n3, hn3, hout3 ▸ hex3, by rw [← hout3, decodeSolution_encodeSolution]; decide⟩,
+    ⟨n3, hn3, hout3 ▸ hex3, by rw [← hout3, ← hslots3, decodeSolution_encodeSolution]; decide⟩,
     ⟨y, hy, hok.trans hok1, hout.trans hout4⟩⟩
 
-/-- `decodeSolution` accepts `1 :: vals` only when every word lies below `L` (defaulting slots at or
-above `vals.length` to `0`) and rejects empty lists, non-`1` headers, and words `≥ L`. -/
+/-- `decodeSolution L n` accepts `[0]` as `some none` and `1 :: vals` only when `vals.length = n`
+and every word lies below `L`, rejecting empty lists, trailing words after `0`, tags `≥ 2`,
+truncated or trailing-padded buffers, and words `≥ L`. -/
 example :
-    (decodeSolution 1 [1]).map (fun σ => σ 0) = some 0 ∧
-      (decodeSolution 1 [1, 0, 0]).map (fun σ => [σ 0, σ 1, σ 2]) = some [0, 0, 0] ∧
-      ([[], [0], [2, 0], [1, 1]].map fun ws => (decodeSolution 1 ws).isNone) =
-        List.replicate 4 true ∧
-      ([[], [0], [0, 0], [2, 0], [1, 3], [1, 0, 2, 3], [1, 99, 5]].map fun ws =>
-        (decodeSolution 3 ws).isNone) = List.replicate 7 true := by
+    (decodeSolution 1 0 [1]).map (Option.map fun σ => σ 0) = some (some 0) ∧
+      (decodeSolution 1 2 [1, 0, 0]).map (Option.map fun σ => [σ 0, σ 1, σ 2]) =
+        some (some [0, 0, 0]) ∧
+      (decodeSolution 1 2 [0]).map Option.isNone = some true ∧
+      ([[], [0, 0], [2], [2, 0, 0], [1], [1, 0], [1, 0, 0, 0], [1, 1, 0]].map fun ws =>
+        (decodeSolution 1 2 ws).isNone) = List.replicate 8 true ∧
+      ([[], [0, 0], [2], [2, 0, 0], [1], [1, 0], [1, 0, 2, 0], [1, 3, 0], [1, 0, 3],
+        [1, 99, 5]].map fun ws => (decodeSolution 3 2 ws).isNone) = List.replicate 10 true := by
   decide
 
 end CslibFrontierTests.UniqueGames

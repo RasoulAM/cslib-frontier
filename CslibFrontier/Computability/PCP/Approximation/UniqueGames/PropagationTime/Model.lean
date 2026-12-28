@@ -30,8 +30,8 @@ instruction-count bounds (`wordBound`, `timeBound`), and public output register 
   `Cslib.Complexity.UniqueGames.Propagation.encode`: flat Word-RAM input encoding of
   `Graph (Fin L → Fin L)`.
 * `Cslib.Complexity.UniqueGames.Propagation.encodeSolution`,
-  `Cslib.Complexity.UniqueGames.Propagation.decodeSolution`: list-output encoding and exact decoder
-  for `Option (ℕ → Fin L)`.
+  `Cslib.Complexity.UniqueGames.Propagation.decodeSolution`: list-output encoding and exact partial
+  decoder for `Option (ℕ → Fin L)`.
 * `Cslib.Complexity.UniqueGames.Propagation.wordBound`,
   `Cslib.Complexity.UniqueGames.Propagation.timeBound`: word-width and `O(L · (slots g + |E|))`
   instruction bounds.
@@ -46,7 +46,7 @@ instruction-count bounds (`wordBound`, `timeBound`), and public output register 
   `Cslib.Complexity.UniqueGames.Propagation.length_encode`: word lengths of `encodeEdge` and
   `encode`.
 * `Cslib.Complexity.UniqueGames.Propagation.decodeSolution_encodeSolution`: `decodeSolution`
-  recovers `solve (List.finRange L) g` from `encodeSolution`.
+  recovers `some (solve (List.finRange L) g)` from `encodeSolution`.
 * `Cslib.Complexity.UniqueGames.Propagation.Fits.inputFits_encode`: fitting `wordBound g` suffices
   for `InputFits w (encode g)`.
 -/
@@ -146,20 +146,24 @@ constraint (L - 1)`. -/
   | none => [0]
   | some σ => 1 :: (List.range n).map fun v => (σ v).val
 
-/-- Reconstruct `Option (ℕ → Fin L)` from `encodeSolution`, requiring every recorded label word to
-lie below `L` and defaulting slots at or above the recorded array length to `0`
-(`default : Fin L`). -/
-@[expose] def decodeSolution (L : ℕ) [NeZero L] : List ℕ → Option (ℕ → Fin L)
+/-- Reconstruct `Option (ℕ → Fin L)` from `encodeSolution` for `n` vertex slots, returning
+`some none` on `[0]`, `some (some σ)` on `1 :: vals` with `vals.length = n` and every word below
+`L` (defaulting slots at or above `n` to `0 : Fin L`), and `none` on all malformed buffers (empty
+lists, trailing words after `0`, tags `≥ 2`, truncated or trailing-padded arrays, and out-of-range
+label words). -/
+@[expose] def decodeSolution (L n : ℕ) [NeZero L] : List ℕ → Option (Option (ℕ → Fin L))
+  | [0] => some none
   | 1 :: vals =>
-    if vals.all (· < L) then
-      some fun v => if h : vals.getD v 0 < L then ⟨vals.getD v 0, h⟩ else default
+    if vals.length == n && vals.all (· < L) then
+      some (some fun v => if h : vals.getD v 0 < L then ⟨vals.getD v 0, h⟩ else default)
     else none
   | _ => none
 
-/-- `decodeSolution L` recovers `solve (List.finRange L) g` identically on every `v : ℕ`. -/
+/-- `decodeSolution L (slots g)` recovers `some (solve (List.finRange L) g)` identically on every
+`v : ℕ`. -/
 theorem decodeSolution_encodeSolution {L : ℕ} [NeZero L] (g : Graph (Fin L → Fin L)) :
-    decodeSolution L (encodeSolution (slots g) (solve (List.finRange L) g)) =
-      solve (List.finRange L) g := by
+    decodeSolution L (slots g) (encodeSolution (slots g) (solve (List.finRange L) g)) =
+      some (solve (List.finRange L) g) := by
   unfold solve
   split_ifs with hc
   · have hall :
@@ -167,7 +171,8 @@ theorem decodeSolution_encodeSolution {L : ℕ} [NeZero L] (g : Graph (Fin L →
           (· < L)) = true := by
       rw [List.all_map, List.all_eq_true]
       exact fun u _ => decide_eq_true (labelling (List.finRange L) g u).isLt
-    simp only [encodeSolution, decodeSolution, hall, ↓reduceIte, Option.some.injEq]
+    simp only [encodeSolution, decodeSolution, List.length_map, List.length_range,
+      beq_self_eq_true, hall, Bool.and_self, ↓reduceIte, Option.some.injEq]
     funext v
     by_cases hv : v < slots g
     · simp only [List.getD_map_range _ 0 hv, Fin.is_lt, ↓reduceDIte, Fin.eta]
@@ -181,6 +186,61 @@ theorem decodeSolution_encodeSolution {L : ℕ} [NeZero L] (g : Graph (Fin L →
       simp only [labelling, hnone, Option.elim_none]
       rfl
   · rfl
+
+private example {L n : ℕ} [NeZero L] {ws : List ℕ} {o : Option (ℕ → Fin L)}
+    (h : decodeSolution L n ws = some o) : encodeSolution n o = ws := by
+  match ws with
+  | [0] =>
+    cases Option.some.inj h
+    rfl
+  | 1 :: vals =>
+    simp only [decodeSolution, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+      decide_eq_true_eq] at h
+    split_ifs at h with hok
+    cases Option.some.inj h
+    simp only [encodeSolution, List.cons.injEq, true_and]
+    refine List.ext_getElem (by simp only [List.length_map, List.length_range, hok.1])
+      fun i hi _ => ?_
+    have hi' : i < vals.length := by
+      simpa only [List.length_map, List.length_range, hok.1] using hi
+    have hlt : vals[i] < L := hok.2 vals[i] (List.getElem_mem hi')
+    have hget : vals.getD i 0 = vals[i] := List.getD_eq_getElem vals 0 hi'
+    simp only [List.getElem_map, List.getElem_range, hget, hlt, ↓reduceDIte]
+  | [] | 0 :: _ :: _ | (_ + 2) :: _ => simp only [decodeSolution, reduceCtorEq] at h
+
+private example :
+    (decodeSolution 2 2 [1]).isNone = true ∧
+    (decodeSolution 2 2 [1, 0]).isNone = true ∧
+    (decodeSolution 1 1 [1]).isNone = true := by decide +kernel
+
+private example :
+    (decodeSolution 2 2 [1, 0, 1, 0]).isNone = true ∧
+    (decodeSolution 2 0 [1, 0]).isNone = true := by decide +kernel
+
+private example :
+    (decodeSolution 2 2 [2, 0, 1]).isNone = true ∧
+    (decodeSolution 2 2 [2]).isNone = true ∧
+    (decodeSolution 2 0 [2]).isNone = true := by decide +kernel
+
+private example :
+    (decodeSolution 2 2 [0, 0]).isNone = true ∧
+    (decodeSolution 2 0 [0, 0]).isNone = true := by decide +kernel
+
+private example :
+    (decodeSolution 2 2 [1, 0, 2]).isNone = true ∧
+    (decodeSolution 3 2 [1, 3, 0]).isNone = true ∧
+    (decodeSolution 1 1 [1, 1]).isNone = true := by decide +kernel
+
+private example :
+    (decodeSolution 2 2 []).isNone = true ∧
+    (decodeSolution 2 0 []).isNone = true := by decide +kernel
+
+private example :
+    ((decodeSolution 2 2 [0]).map Option.isNone) = some true ∧
+    ((decodeSolution 2 0 [0]).map Option.isNone) = some true ∧
+    ((decodeSolution 2 0 [1]).map (Option.map fun σ => σ 0)) = some (some 0) ∧
+    ((decodeSolution 2 2 [1, 0, 1]).map (Option.map fun σ => [σ 0, σ 1, σ 2])) =
+      some (some [0, 1, 0]) := by decide +kernel
 
 /-- Word-width bound sufficient for all addresses, indices, and products during Word-RAM label
 propagation on `g`. -/

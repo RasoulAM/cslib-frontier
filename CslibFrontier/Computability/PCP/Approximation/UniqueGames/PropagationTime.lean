@@ -36,8 +36,8 @@ On an instance `g : Graph (Fin L → Fin L)` (`[NeZero L]`) with `N = slots g` v
 `E = g.edges.length` edges, at any word width `w` satisfying `Fits w (wordBound g)`, both programs
 halt in at most `timeBound g` (`O(L · (N + E))`) instructions: `program` outputs
 `encodeSolution (slots g) (solve (List.finRange L) g)` via `ExecutesList` (from which
-`decodeSolution L` recovers `solve (List.finRange L) g` identically), and `decideProgram` outputs
-`(solve (List.finRange L) g).isSome.toNat` via `Executes`.
+`decodeSolution L (slots g)` recovers `some (solve (List.finRange L) g)` identically), and
+`decideProgram` outputs `(solve (List.finRange L) g).isSome.toNat` via `Executes`.
 
 This module re-exports the pure incidence-list and encoding API from `PropagationTime.Model` and
 composes the privately imported symbolic-execution phases (`SetupBuckets`, `Steps` — joining the
@@ -53,8 +53,8 @@ parallel `Extend`, `StartPrune`, and `Settle` leaves — and `ExtractCheck`) int
   `Cslib.Complexity.UniqueGames.Propagation.encode`: flat word-RAM input encoding of
   `Graph (Fin L → Fin L)` (re-exported from `PropagationTime.Model`).
 * `Cslib.Complexity.UniqueGames.Propagation.encodeSolution`,
-  `Cslib.Complexity.UniqueGames.Propagation.decodeSolution`: list-output encoding and exact decoder
-  for `Option (ℕ → Fin L)` (re-exported from `PropagationTime.Model`).
+  `Cslib.Complexity.UniqueGames.Propagation.decodeSolution`: list-output encoding and exact partial
+  decoder for `Option (ℕ → Fin L)` (re-exported from `PropagationTime.Model`).
 * `Cslib.Complexity.UniqueGames.Propagation.wordBound`,
   `Cslib.Complexity.UniqueGames.Propagation.timeBound`: word-width and `O(L · (slots g + |E|))`
   instruction bounds (re-exported from `PropagationTime.Model`).
@@ -71,7 +71,7 @@ parallel `Extend`, `StartPrune`, and `Settle` leaves — and `ExtractCheck`) int
   `Cslib.Complexity.UniqueGames.Propagation.buckets_getD`: `buckets` computes `adj g`
   (re-exported from `PropagationTime.Model`).
 * `Cslib.Complexity.UniqueGames.Propagation.decodeSolution_encodeSolution`: `decodeSolution`
-  recovers `solve (List.finRange L) g` from `encodeSolution`
+  recovers `some (solve (List.finRange L) g)` from `encodeSolution`
   (re-exported from `PropagationTime.Model`).
 * `Cslib.Complexity.UniqueGames.Propagation.Fits.inputFits_encode`: fitting `wordBound g` suffices
   for `InputFits w (encode g)` (re-exported from `PropagationTime.Model`).
