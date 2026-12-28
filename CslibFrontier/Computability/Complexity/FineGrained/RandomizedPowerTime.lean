@@ -530,7 +530,7 @@ theorem SolvesWithErrorInPowerExpTime.of_promiseReduction {β : Type} {encB : β
   obtain ⟨D, e, hB⟩ := hB
   obtain ⟨P, X, C', e', hr', hP, hX, hY, hbound⟩ :=
     exists_powerReductionEnvelope (D := D) (e := e) hr hsize hp
-  have h := hB.of_promiseReduction hr' hyes hno hP hX zero_le_one hY
+  have h := hB.of_promiseReduction hr' hyes hno hP hX hY
   refine ⟨C', e', h.mono 1 (fun a => ?_) (fun _ => by positivity)⟩
   rw [Nat.cast_one, one_mul]
   exact (hbound a).trans (le_add_of_nonneg_right zero_le_one)
@@ -547,7 +547,7 @@ theorem ComputesWithErrorInPowerExpTime.of_reduction {β γ : Type} [DecidableEq
   obtain ⟨P, X, C', e', hr', hP, hX, hY, hbound⟩ :=
     exists_powerReductionEnvelope (D := D) (e := e) hr hsize hp
   obtain ⟨ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, herr⟩ :=
-    hB.of_reduction hr' hP hX zero_le_one hY
+    hB.of_reduction hr' hP hX hY
   refine ⟨C', e', ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ?_, herr⟩
   intro a w hw
   exact (ht a w hw).trans
