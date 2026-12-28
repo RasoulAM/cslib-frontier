@@ -112,7 +112,7 @@ theorem two_mul_sum_le_cycleCost {δ : α → α → ℕ} (htri : ∀ x y z, δ 
       simp only [List.mem_filter, decide_eq_true_eq]
       exact ⟨fun h => h.2, fun h => ⟨hOq x h, h⟩⟩
   have hlen : Even (q.filter (· ∈ O)).length := by
-    rw [hrO.length_eq, ← hM.length_eq, length_endpoints]
+    rw [hrO.length_eq, ← two_mul_length_eq_of_endpoints_perm hM]
     exact even_two_mul _
   refine le_trans ?_ (cycleCost_le_of_sublist δ htri hrq)
   generalize q.filter (· ∈ O) = r at hrO hlen

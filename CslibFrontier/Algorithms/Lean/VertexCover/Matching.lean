@@ -101,6 +101,11 @@ theorem length_endpoints (M : List (V × V)) : (endpoints M).length = 2 * M.leng
   rw [endpoints_eq_flatMap, List.length_flatMap_of_forall_length_eq (k := 2) (fun _ _ => rfl),
     Nat.mul_comm]
 
+/-- A list permuting the endpoints has twice as many entries as the edge list. -/
+theorem two_mul_length_eq_of_endpoints_perm {M : List (V × V)} {O : List V}
+    (h : (endpoints M).Perm O) : 2 * M.length = O.length :=
+  (length_endpoints M).symm.trans h.length_eq
+
 /-- `endpoints` distributes over concatenation. -/
 theorem endpoints_append (M N : List (V × V)) :
     endpoints (M ++ N) = endpoints M ++ endpoints N := by
