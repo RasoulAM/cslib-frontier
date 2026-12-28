@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.FineGrained.GapETH
-public import CslibFrontier.Computability.Complexity.Problems.MaxCut.Simple
+public import CslibFrontier.Computability.Complexity.Problems.MaxCut.SimpleGap
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 import CslibFrontier.Foundations.Data.List.Counting
@@ -19,9 +19,9 @@ import CslibFrontier.Tactic.PolyTime
 /-!
 # Unweighted MAX CUT is NP-hard to approximate beyond `775 / 776`
 
-`GapSimpleMaxCut c s` asks to distinguish graphs with a cut of at least the proportion `c` of the
-edges from graphs all of whose cuts have at most the proportion `s`. Graphs are the encoded graphs
-of `Cslib.Complexity.SimpleMaxCut`, read as simple graphs on their declared vertices.
+`GapSimpleMaxCut c s` uses the number `m` of edges in the simple graph on the declared vertices.
+The yes threshold is a cut of size at least `c * m`. On the no side the maximum cut is at most
+`s * m`, with the strict guard `s * m < c * m`. Edgeless graphs lie on the yes side.
 
 ## The reduction from MAX 2-SAT
 
@@ -51,13 +51,13 @@ by the reduction and is not optimal.
 
 ## Main definitions
 
-* `Cslib.Complexity.SimpleMaxCut.maxCut`: the largest number of edges in a cut of a graph.
-* `Cslib.Complexity.GapSimpleMaxCut`: the gap problem of unweighted MAX CUT.
 * `Cslib.Complexity.SimpleMaxCut.twoSATGraph`: the graph of a formula.
 
 ## Main results
 
 * `Cslib.Complexity.SimpleMaxCut.maxCut_twoSATGraph`: the exact maximum cut of the graph.
+* `Cslib.Complexity.SimpleMaxCut.mapsTo_twoSATGraph_gap`: the graph compiler maps both
+  promised sides to the corresponding sides of the cut gap.
 * `Cslib.Complexity.polyTimeReducible_GapKSAT_GapSimpleMaxCut`: the gap-preserving reduction from
   MAX 2-SAT to unweighted MAX CUT.
 * `Cslib.Complexity.GapSimpleMaxCut_npHard`: for `c ≤ 97 / 105` and `155 / 168 < s < c`, the gap
@@ -80,34 +80,7 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM ComputableInPolyTime
 
-namespace SimpleMaxCut
-
-/-! ### The maximum cut -/
-
-/-- The largest number of edges between a set of declared vertices of `G` and its complement. -/
-@[expose] def maxCut (G : Graph) : ℕ :=
-  Finset.univ.sup fun S : Finset {v // v ∈ G.vertices} => (G.induced.interedges S Sᶜ).card
-
-/-- The maximum cut has at least `K` edges exactly when `(G, K)` is a yes-instance of
-`SimpleMaxCut`. -/
-theorem le_maxCut_iff {G : Graph} {K : ℕ} :
-    K ≤ maxCut G ↔ (⟨G, K⟩ : SimpleMaxCutInstance) ∈ SimpleMaxCut := by
-  refine ⟨fun h => ?_, fun ⟨S, hS⟩ => hS.trans (Finset.le_sup (f := fun S =>
-    (G.induced.interedges S Sᶜ).card) (Finset.mem_univ S))⟩
-  obtain ⟨S, -, hS⟩ := Finset.exists_mem_eq_sup Finset.univ ⟨∅, Finset.mem_univ _⟩
-    fun S : Finset {v // v ∈ G.vertices} => (G.induced.interedges S Sᶜ).card
-  exact ⟨S, h.trans_eq hS⟩
-
-end SimpleMaxCut
-
 open SimpleMaxCut
-
-/-- The gap problem of **unweighted MAX CUT** with completeness `c` and soundness `s`: the
-yes-instances are the graphs with a cut of at least the proportion `c` of their edges, and the
-no-instances those all of whose cuts have at most the proportion `s` of the edges. -/
-@[expose] noncomputable def GapSimpleMaxCut (c s : ℝ) : PromiseProblem Graph :=
-  .gapMax (fun G => (maxCut G : ℝ)) (fun G => c * G.induced.edgeFinset.card)
-    fun G => s * G.induced.edgeFinset.card
 
 namespace SimpleMaxCut
 
@@ -290,13 +263,14 @@ end SimpleMaxCut
 
 /-! ### Hardness of approximation -/
 
-/-- **MAX 2-SAT reduces to unweighted MAX CUT, preserving the gap**: a value `v` of the formula
-becomes the proportion `(18 + 2 * v) / 21` of the edges of its graph. -/
-theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
+/-- The graph compiler preserves the gap: a value `v` of the formula becomes the proportion
+`(18 + 2 * v) / 21` of the edges of its graph. -/
+theorem SimpleMaxCut.mapsTo_twoSATGraph_gap {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
     (hc : c ≤ (18 + 2 * P.completeness) / 21) (hs : (18 + 2 * P.soundness) / 21 ≤ s)
     (hsc : s < c) :
-    PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
-  refine ⟨twoSATGraph, computableInPolyTime_twoSATGraph, fun φ hφ => ?_, fun φ hφ => ?_⟩
+    Set.MapsTo twoSATGraph (GapKSAT P).yes (GapSimpleMaxCut c s).yes ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).no (GapSimpleMaxCut c s).no := by
+  refine ⟨fun φ hφ => ?_, fun φ hφ => ?_⟩
   · obtain ⟨h2, hval⟩ := mem_yes_GapKSAT.1 hφ
     rw [GapSimpleMaxCut, PromiseProblem.mem_yes_gapMax,
       maxCut_twoSATGraph fun d hd => (h2 d hd).trans hw, card_edgeFinset_twoSATGraph]
@@ -312,6 +286,14 @@ theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} 
     refine ⟨?_, mul_lt_mul_of_pos_right hsc (by linarith)⟩
     rw [← mul_assoc]
     exact mul_le_mul_of_nonneg_right (by linarith) hpos.le
+
+/-- **MAX 2-SAT reduces to unweighted MAX CUT, preserving the gap**: a value `v` of the formula
+becomes the proportion `(18 + 2 * v) / 21` of the edges of its graph. -/
+theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
+    (hc : c ≤ (18 + 2 * P.completeness) / 21) (hs : (18 + 2 * P.soundness) / 21 ≤ s)
+    (hsc : s < c) :
+    PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
+  exact ⟨twoSATGraph, computableInPolyTime_twoSATGraph, mapsTo_twoSATGraph_gap hw hc hs hsc⟩
 
 /-- **Unweighted MAX CUT is NP-hard to approximate**: for `c ≤ 97 / 105` and `155 / 168 < s < c`, it
 is NP-hard to distinguish simple graphs with a cut of at least the proportion `c` of the edges from

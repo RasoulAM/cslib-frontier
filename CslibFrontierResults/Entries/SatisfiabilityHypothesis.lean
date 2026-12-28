@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -473,6 +474,27 @@ register_result "sh-max-two-sat-search-approximation" where
     zero error, and under randomized SH it has error at most one third. The clock charges seed \
     preparation and bounds the time on every seed. Output uses first-occurrence assignment bits. \
     A unit clause rules out factors below one even without a time bound."
+
+register_result "sh-gap-simple-max-cut" where
+  title := "Gap Max-Cut edge-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.2 (Max-2SAT to simple Max-Cut background)",
+      locator := "pp. 240–242" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT gap and transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapSimpleMaxCut_power_lower_bounds]
+  scope := "For unweighted simple graphs, distinguish a cut fraction of at least 97/105 from \
+    optimum at most 97/105 − 1/(315 · 2^77). The thresholds can be relaxed while preserving a \
+    positive gap. Under SH and randomized SH respectively, zero-error and bounded-error seeded \
+    multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the graph encoding \
+    length for 0 < p < 1, where m counts the distinct edges of the induced simple graph. The \
+    bound includes seed preparation and holds on every seed. A no-instance must have a strictly \
+    lower soundness threshold after scaling by m, so edgeless graphs belong to the yes side."
 
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
