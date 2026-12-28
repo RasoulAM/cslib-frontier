@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.MatchingCardinalityHull
-import Mathlib.Data.Finset.Max
+import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 
 /-!
 # Linear optimization over sparse partial assignments
@@ -51,20 +51,15 @@ theorem bipartiteMatching_card_ge_iff_exists_isGreatest {m n : ℕ}
       ⟨fun e he => hedge e (hsub he),
         fun u v₁ v₂ h₁ h₂ => hleft u v₁ v₂ (hsub h₁) (hsub h₂),
         fun u₁ u₂ v h₁ h₂ => hright u₁ u₂ v (hsub h₁) (hsub h₂)⟩
-    let candidates := univ.filter fun M : Finset (Fin m × Fin n) => IsMatching G M ∧ M.card = k
-    have mem_candidates (M) : M ∈ candidates ↔ IsMatching G M ∧ M.card = k := by
-      simp [candidates]
-    obtain ⟨M, hM, hbest⟩ := exists_max_image candidates
-      (fun M => objective (matchingIndicator M)) ⟨N, (mem_candidates N).mpr ⟨hN, hcard⟩⟩
-    rcases (mem_candidates M).mp hM with ⟨hmatching, hsize⟩
+    obtain ⟨M, ⟨hmatching, hsize⟩, hbest⟩ := Cslib.ForMathlib.exists_minimizing_index_convexHull
+      (Set.toFinite {M | IsMatching G M ∧ M.card = k}) ⟨N, hN, hcard⟩
+      matchingIndicator (-objective)
     have hvertex : matchingIndicator M ∈ matchingIndicator '' {N | IsMatching G N ∧ N.card = k} :=
       ⟨M, ⟨hmatching, hsize⟩, rfl⟩
     rw [matchingPolytope_cardinality_eq_convexHull]
     refine ⟨M, hmatching, hsize, ⟨_, subset_convexHull ℝ _ hvertex, rfl⟩, ?_⟩
     rintro _ ⟨x, hx, rfl⟩
-    refine convexHull_min ?_ (convex_halfSpace_le objective.isLinear _) hx
-    rintro _ ⟨N, hN, rfl⟩
-    exact hbest N ((mem_candidates N).mpr hN)
+    simpa only [LinearMap.neg_apply, neg_le_neg_iff] using hbest x hx
   · rintro ⟨M, _, _, hopt⟩
     obtain ⟨x, hx, _⟩ := hopt.1
     obtain ⟨N, hN, hsize⟩ := (matchingPolytope_cardinality_nonempty_iff G k).mp ⟨x, hx⟩

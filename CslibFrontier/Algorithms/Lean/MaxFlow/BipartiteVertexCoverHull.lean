@@ -12,6 +12,7 @@ public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Order.UpperLower.Closure
+import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Tactic.Linarith
 
@@ -241,23 +242,6 @@ private theorem sum_vertexCoverIndicator (C : VertexCover L R) :
   classical
   simp [Fintype.sum_sum_type, vertexCoverIndicator, VertexCover.size]
 
-private theorem weighted_lower_bound {G : L × R → Bool} (p : L ⊕ R → ℝ)
-    (hp : ∀ i, 0 ≤ p i) {b : ℝ}
-    (hbound : ∀ C, IsVertexCover G C → b ≤ ∑ i, p i * vertexCoverIndicator C i)
-    {x : L ⊕ R → ℝ} (hx : x ∈ vertexCoverDominant G) : b ≤ ∑ i, p i * x i := by
-  let total : ((L ⊕ R) → ℝ) →ₗ[ℝ] ℝ := ∑ i, p i • LinearMap.proj i
-  have htotal (y : L ⊕ R → ℝ) : total y = ∑ i, p i * y i := by
-    simp [total, LinearMap.sum_apply, smul_eq_mul]
-  rw [vertexCoverDominant_eq_upperClosure_convexHull] at hx
-  obtain ⟨y, hy, hyx⟩ := mem_upperClosure.mp hx
-  have hsubset : vertexCoverIndicator '' {C | IsVertexCover G C} ⊆ {z | b ≤ total z} := by
-    rintro _ ⟨C, hC, rfl⟩
-    simpa only [Set.mem_ofPred_eq, htotal] using hbound C hC
-  have hy' : b ≤ total y :=
-    convexHull_min hsubset (convex_halfSpace_ge total.isLinear b) hy
-  rw [htotal] at hy'
-  exact hy'.trans (sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hyx i) (hp i))
-
 /-- Every nonnegative price vector admits an actual cover whose indicator minimizes the
 weighted sum over the entire fractional cover dominant. -/
 private theorem exists_weightedVertexCover_optimal (G : L × R → Bool) (p : L ⊕ R → ℝ)
@@ -270,16 +254,18 @@ private theorem exists_weightedVertexCover_optimal (G : L × R → Bool) (p : L 
       rintro ⟨l, r⟩ ⟨l', r'⟩ h
       cases h
       rfl)
-  let := Fintype.ofFinite (VertexCover L R)
-  let covers := univ.filter (IsVertexCover G)
-  have hmem (C) : C ∈ covers ↔ IsVertexCover G C := by
-    simp [covers]
-  have hnonempty : covers.Nonempty :=
-    ⟨⟨univ, univ⟩, (hmem _).2 (fun u _ _ => Or.inl (mem_univ u))⟩
-  obtain ⟨C, hC, hmin⟩ :=
-    covers.exists_min_image (fun C => ∑ i, p i * vertexCoverIndicator C i) hnonempty
-  exact ⟨C, (hmem _).1 hC, fun _ hx => weighted_lower_bound p hp (fun D hD =>
-    hmin D ((hmem D).2 hD)) hx⟩
+  let total : ((L ⊕ R) → ℝ) →ₗ[ℝ] ℝ := ∑ i, p i • LinearMap.proj i
+  have htotal (y : L ⊕ R → ℝ) : total y = ∑ i, p i * y i := by
+    simp [total, LinearMap.sum_apply, smul_eq_mul]
+  obtain ⟨C, hC, hmin⟩ := Cslib.ForMathlib.exists_minimizing_index_convexHull
+    (Set.toFinite {C | IsVertexCover G C})
+    ⟨⟨univ, univ⟩, fun u _ _ => Or.inl (mem_univ u)⟩ vertexCoverIndicator total
+  refine ⟨C, hC, fun x hx => ?_⟩
+  rw [vertexCoverDominant_eq_upperClosure_convexHull] at hx
+  obtain ⟨y, hy, hyx⟩ := mem_upperClosure.mp hx
+  have hcost := hmin y hy
+  simp only [htotal] at hcost
+  exact hcost.trans (sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hyx i) (hp i))
 
 /-- A cover indicator minimizes the weighted sum over the fractional cover dominant exactly
 when every vertex price is nonnegative. Raising a coordinate with negative price decreases cost. -/
@@ -313,12 +299,11 @@ theorem IsMinVertexCover.fractional_optimal {G : L × R → Bool} {C : VertexCov
       ∀ x ∈ vertexCoverPolytope G, (C.size : ℝ) ≤ ∑ i, x i := by
   refine ⟨indicator_mem hC.1, sum_vertexCoverIndicator C, ?_⟩
   intro x hx
-  refine (weighted_lower_bound (fun _ => 1) (fun _ => zero_le_one) ?_
-    (polytope_subset_dominant G hx)).trans_eq (by simp)
-  intro D hD
-  rw [show (∑ i, (1 : ℝ) * vertexCoverIndicator D i) = (D.size : ℝ) by
-    simpa only [one_mul] using sum_vertexCoverIndicator D]
-  exact_mod_cast hC.2 D hD
+  obtain ⟨D, hD, hmin⟩ :=
+    exists_weightedVertexCover_optimal G (fun _ => 1) (fun _ => zero_le_one)
+  have hsize : (C.size : ℝ) ≤ (D.size : ℝ) := by exact_mod_cast hC.2 D hD
+  exact hsize.trans (by
+    simpa only [one_mul, sum_vertexCoverIndicator] using hmin x (polytope_subset_dominant G hx))
 
 /-- The minimum total fractional cover weight equals the maximum matching size, attained by
 the indicator of an actual vertex cover. -/

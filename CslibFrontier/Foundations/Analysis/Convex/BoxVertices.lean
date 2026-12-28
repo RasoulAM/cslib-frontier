@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Order.Interval.Set.Pi
-import Mathlib.Analysis.Convex.Basic
+import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 import Mathlib.Tactic.FieldSimp
 
 /-!
@@ -150,23 +150,26 @@ theorem IsMultiaffine.exists_corner_ge {α : Type*} [Finite α] [DecidableEq α]
     (hu : ∀ i, lo i ≤ u i ∧ u i ≤ hi i) :
     ∃ e : α → Bool, g u ≤ g (boxCorner lo hi e) := by
   classical
-  have := Fintype.ofFinite α
-  obtain ⟨e₀, -, he₀⟩ :=
-    Finset.exists_max_image Finset.univ (fun e => g (boxCorner lo hi e)) Finset.univ_nonempty
+  obtain ⟨e, -, hmin⟩ := Cslib.ForMathlib.exists_minimizing_index_convexHull
+    Set.finite_univ Set.univ_nonempty (fun e => g (boxCorner lo hi e)) (-LinearMap.id)
   have hmem := mem_convexHull_image_of_update_affine (F := g)
     (fun θ i a b s t _ _ hst => by
       obtain rfl : s = 1 - t := eq_sub_of_add_eq hst
       simpa only [smul_eq_mul] using hg.update_convex θ i a b t)
     (θ := u) ⟨fun i => (hu i).1, fun i => (hu i).2⟩
-  refine ⟨e₀, Set.mem_Iic.1 (convexHull_min ?_ (convex_Iic _) hmem)⟩
+  refine ⟨e, neg_le_neg_iff.mp (hmin _ (convexHull_mono ?_ hmem))⟩
   rintro _ ⟨v, hv, rfl⟩
-  have hv' : v = boxCorner lo hi fun i => decide (v i = hi i) := by
-    funext i
-    by_cases h : v i = hi i
-    · simp [boxCorner, h]
-    · simp [boxCorner, (hv i).resolve_right h]
-  rw [hv']
-  exact he₀ _ (Finset.mem_univ _)
+  refine ⟨fun i => decide (v i = hi i), Set.mem_univ _, congrArg g ?_⟩
+  funext i
+  simp only [boxCorner, decide_eq_true_eq]
+  split_ifs with h
+  · exact h.symm
+  · exact ((hv i).resolve_right h).symm
+
+-- Even with no coordinates, there is a Boolean corner index.
+private example (g : (Fin 0 → ℝ) → ℝ) (u : Fin 0 → ℝ) :
+    ∃ e : Fin 0 → Bool, g u ≤ g (boxCorner u u e) :=
+  (show IsMultiaffine g from fun _ i => Fin.elim0 i).exists_corner_ge (fun i => Fin.elim0 i)
 
 /-- **A lower bound at every corner is a lower bound on the box**, for a multiaffine function. -/
 theorem IsMultiaffine.le_of_forall_corner {α : Type*} [Finite α] [DecidableEq α]
