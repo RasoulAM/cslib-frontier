@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.Event
@@ -26,7 +25,6 @@ import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -1038,7 +1036,7 @@ theorem succProbability_bfvEvalLUTFailureGame_le_of_subgaussian
 -- n₂ = 2`), `t = 17`, `ζ = 3` (`3^8 ≡ -1 mod 17`), odd `q = 17 * (2 ^ 56 + 1)`, `b = 11, ℓ = 6`,
 -- `n = 1` (`s_in = ![true]`), uniform RLWE secret, fair `±1` coin errors (`σ = 1, B = 5`),
 -- 4 distinct slots `{1, 2, 5, 6}`, and a negacyclic threshold LUT, proving
--- `bfvEvalLUTFailureGame.succProbability < 1` via `ExpBounds.exp_le_half_pow`.
+-- `bfvEvalLUTFailureGame.succProbability < 1` via `TFHE.toNNReal_mul_two_exp_le_of_le`.
 private def lutQ : ℕ := 17 * (2 ^ 56 + 1)
 private def lutSlots : Fin 2 → Fin 4 → ZMod 17 := ![![1, 5, 2, 6], ![6, 2, 5, 1]]
 private def lutTargets : Fin 2 → Fin 4 → ZMod 17 := ![![0, 1, 0, 1], ![1, 0, 1, 0]]
