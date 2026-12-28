@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Computational.MLDSA.DigestSigningQueries
 import CslibFrontier.Foundations.Data.BitString.List.LowBits
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Crypto.Game.Order
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Coherent key-only extraction with the FIPS 204 commitment digest
@@ -71,20 +71,11 @@ theorem expanded_grid_table_law :
   classical
   let convertBytes := Equiv.piCongrRight fun _ : GridPoint s =>
     (Keccak.fixedBytesEquivBitsLE (digestBytes s)).symm
-  calc
-    _ = (PMF.uniformOfFintype (DigestTable s)).map
-        (fun H (p : GridPoint s) =>
-          expandDigest s ((Keccak.fixedBytesEquivBitsLE _).symm (H (gridAddress s p)))) := by
-      apply congrArg (fun f : DigestTable s → GridPoint s → Option Poly =>
-        (PMF.uniformOfFintype (DigestTable s)).map f)
-      funext H p
-      exact congrArg (expandDigest s) (pointReply_grid s H p)
-    _ = _ := by
-      rw [PMF.pi_map, PMF.pi_uniformOfFintype,
-        ← PMF.uniformOfFintype_map_equiv convertBytes,
-        ← PMF.uniformOfFintype_pi_map_comp_embedding
-          (α := BitString (8 * digestBytes s)) (gridAddress s), PMF.map_comp, PMF.map_comp]
-      rfl
+  rw [PMF.pi_map, PMF.pi_uniformOfFintype, ← PMF.uniformOfFintype_map_equiv convertBytes,
+    ← PMF.uniformOfFintype_pi_map_comp_embedding
+      (α := BitString (8 * digestBytes s)) (gridAddress s)]
+  simp only [pointReply_grid, rhl_inline]
+  rfl
 
 /-- The oracle word involves neither truncation nor padding on a verifier input. Substituting
 the SHAKE256 commitment-digest register yields FIPS 204 byte verification at the supplied
@@ -224,7 +215,7 @@ theorem forgeryGame_le_solver (C : Controller) (H : DigestTable s)
     (E : FixedBytes 32 → PublicMatrix s) (rho : FixedBytes 32) (t : Fin s.params.k → Poly) :
     forgeryGame s C H E rho t true ≤ ((solver s C H E rho t).map
       (accepts s H (SharedDigest.systematic s (E rho) t))) true := by
-  simp only [forgeryGame, solver, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  simp only [forgeryGame, solver, PMF.map, rhl_inline]
   apply PMF.bind_apply_mono_on_support
   intro f _
   by_cases hv : interpret (m := Id) (pointReply s H)
@@ -262,9 +253,9 @@ theorem keyOnlyGame_eq_real (C : Controller) :
     PMF.bind_uniformOfFintype_update rho (fun E : FixedBytes 32 → PublicMatrix s =>
       Quantum.RandomOracle.sample fun H : DigestTable s =>
         forgeryGame s C H E rho (moduleSISMap (E rho) s₁ + s₂))
-  simp only [Function.update_self] at plant
-  simp only [keyOnlyGame, ModuleLWE.sampleLaw, distinguisher, pmf_norm, plant]
-  pmf_swap
+  simp only [keyOnlyGame, ModuleLWE.sampleLaw, ModuleLWE.sample, distinguisher, rhl_inline, plant,
+    Function.update_self]
+  rhl_swap right A after rho
 
 /-- The self-target experiment receives the public systematic matrix. It publishes the public
 bytes reconstructed from its two nonidentity blocks and runs one coherent controller with
@@ -292,7 +283,7 @@ theorem keyOnly_le_decision_add_digestSelfTarget (C : Controller) :
   have h : (uniform.bind (distinguisher s C)) true ≤
       ((SharedDigest.instances s).bind (digestSelfTargetGame s C)) true := by
     simp only [uniform, ← PMF.uniformOfFintype_prod, SharedDigest.instances_eq_sample,
-      distinguisher, digestSelfTargetGame, Quantum.RandomOracle.sample_eq, pmf_norm,
+      distinguisher, digestSelfTargetGame, Quantum.RandomOracle.sample_eq, rhl_inline,
       SharedDigest.fullKey_systematic]
     iterate 5
       apply PMF.bind_apply_mono_on_support

@@ -10,11 +10,11 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.Rerandomize
 public import CslibFrontier.Crypto.Computational.Lattice.RegevParams
+public import CslibFrontier.Crypto.Computational.Lattice.RegevTorusSampler
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Computational.Lattice.QuantumDGSFromLWE
-import CslibFrontier.Crypto.Computational.Lattice.RegevTorusSampler
 import CslibFrontier.Foundations.Data.List.OfFnGetD
 import CslibFrontier.Languages.Probabilistic.IIDApprox
 import CslibFrontier.Probability.IID.Block
@@ -51,6 +51,7 @@ Reuses the generic scaled-dual adapter (`PoolBDDFromLWE`), compiled quantum-step
 
 ## Main definitions
 
+* `Cslib.Crypto.bddFromPoolAndTorusLWE`: pool-fed fine-grid torus dual-lattice `BDD` reduction.
 * `Cslib.Crypto.torusDGSCoords`, `Cslib.Crypto.torusDGS`: `RegevDGSParams`-indexed fine-grid torus
   iterative quantum `DGS` samplers in basis and ambient (`intLatticeCoords`) coordinates.
 * `Cslib.Crypto.torusSIVPFromLWE`, `Cslib.Crypto.torusPrimalBDDFromLWE`: `RegevDGSParams`-indexed
@@ -58,6 +59,9 @@ Reuses the generic scaled-dual adapter (`PoolBDDFromLWE`), compiled quantum-step
 
 ## Main results
 
+* `Cslib.Crypto.eval_bddFromPoolAndTorusLWE_eq_foldlM`,
+  `Cslib.Crypto.bddFromPoolAndTorusLWE_succProb_ge_of_closeTo`: stateless `Fin.foldlM` evaluation
+  law and `PMF`-general dual-lattice `BDD` recovery bound on fine-grid torus samples.
 * `Cslib.Crypto.isHybridQPTOn_torusDGS`, `Cslib.Crypto.closeTo_torusDGSCoords_lll`,
   `Cslib.Crypto.isHybridQPTOn_torusSIVPFromLWE`, `Cslib.Crypto.isHybridQPTOn_torusPrimalBDDFromLWE`,
   `Cslib.Crypto.torusPrimalBDDFromLWE_isSolution_prob_ge`: `RegevDGSParams`-indexed LLL `DGS`,
@@ -99,13 +103,27 @@ private noncomputable def regevTorusModQFromBatch (q g : ℕ) (alphaSq : ℚ) (n
 /-- Fine-grid torus pool-fed dual-lattice `BDD` reduction consuming pre-sampled coordinate vectors
 from `pool` via `BitString.listBlock` and generating fine-grid torus LWE samples on
 `ZMod (q * 2 ^ g)` via `sampleRegevTorus`. -/
-private noncomputable def bddFromPoolAndTorusLWE (q g m : ℕ) (alphaSq : ℚ) (noiseBits : ℕ)
+noncomputable def bddFromPoolAndTorusLWE (q g m : ℕ) (alphaSq : ℚ) (noiseBits : ℕ)
     (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (pool : List (List ℤ))
     (inp : BDDInput) : ProbComp (List ℤ) :=
   qAdicLiftProbIndexed
     (fun i t => regevTorusModQFromBatch q g alphaSq noiseBits inp.basisB W
       (BitString.listBlock m pool i) t)
     ⟨q, dualLiftRounds inp.basisB inp.distSq, intTableDualBasis inp.basisB, inp.target⟩
+
+/-- Exact stateless `Fin.foldlM` evaluation law of `bddFromPoolAndTorusLWE` for `0 < q`. -/
+theorem eval_bddFromPoolAndTorusLWE_eq_foldlM {q g m noiseBits : ℕ} (hq : 0 < q) (alphaSq : ℚ)
+    (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (pool : List (List ℤ)) (inp : BDDInput) :
+    ProbComp.eval (bddFromPoolAndTorusLWE q g m alphaSq noiseBits W pool inp) =
+      (Fin.foldlM (dualLiftRounds inp.basisB inp.distSq) (fun resps i =>
+        (((ProbComp.eval ((BitString.listBlock m pool i.val).mapM fun z =>
+            sampleRegevTorus (pure z)
+              (RegevTorusInput.ofPrecision inp.basisB q g (alphaSq / 2) noiseBits
+                (qAdicTargetAt q (intTableDualBasis inp.basisB) inp.target resps)))).bind
+          fun xs => ProbComp.eval (W xs))).map fun raw => resps ++ [raw]) []).map
+        (qAdicFinish q (intTableDualBasis inp.basisB) inp.target) := by
+  rw [bddFromPoolAndTorusLWE, eval_qAdicLiftProbIndexed_eq_foldlM hq]
+  simp only [regevTorusModQFromBatch, ProbComp.eval_bind]
 
 /-- Fine-grid torus primal `BDD` adapter on `intLattice (scaledDualBasis B)` backed by
 `bddFromPoolAndTorusLWE` (guarded at `detIntTable inp.basisB = 0`). -/
@@ -290,7 +308,8 @@ private theorem torusModQ_singleRound_succProb_ge {n q g m noiseBits : ℕ} [NeZ
   linarith [(abs_le.mp hd).1, hW (fun j => (c' j : ZMod q)) _ hβmem]
 
 /-- **`PMF`-general dual-lattice `BDD` recovery bound on fine-grid torus samples.** -/
-private theorem bddFromPoolAndTorusLWE_succProb_ge_of_closeTo {n q g m noiseBits secParam : ℕ}
+-- game-spelling: exempt[ennreal-in-signature] (CloseTo uses ℝ≥0∞; matches PoolBDDFromLWE)
+theorem bddFromPoolAndTorusLWE_succProb_ge_of_closeTo {n q g m noiseBits secParam : ℕ}
     [NeZero q] (hq : 2 ≤ q) (B : Matrix (Fin n) (Fin n) ℤ) (hB : B.det ≠ 0)
     (t₀ : Fin n → ℚ) (c₀ : Fin n → ℤ) (dSq alphaSq : ℚ) (halphaSq : 0 < alphaSq)
     {r ε δ_pool δ_lwe : ℝ} (hr : 0 < r) (hε : 0 < ε) (hδ_pool : 0 ≤ δ_pool)

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Protocol
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
@@ -18,7 +19,6 @@ import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Computability.Probabilistic.UniformNat
-import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
@@ -65,6 +65,15 @@ certificate `isOraclePPT_syncSigCutForger` (`#1212`).
   `Cslib.Crypto.Protocols.UC.syncSigWindowEnv`,
   `Cslib.Crypto.Protocols.UC.syncSigCutForger`: per-target, uniform-target, and dyadic-sampled
   reply-cut EUF-CMA forgers.
+* `Cslib.Crypto.Protocols.UC.encSyncSigForgery`,
+  `Cslib.Crypto.Protocols.UC.encSyncSigForgeRaw`,
+  `Cslib.Crypto.Protocols.UC.encSyncSigForgePadded`: framed and potential-padded encodings of
+  `SyncSigForgery` and `SyncSigForgeState` (reused by the multi-session forger certificate).
+* `Cslib.Crypto.Protocols.UC.syncSigCutTargetSign`,
+  `Cslib.Crypto.Protocols.UC.syncSigForgeCutStep`: reply-truncated signing-oracle call and
+  single-activation forger step (reused by the multi-session forger certificate).
+* `Cslib.Crypto.Protocols.UC.signStep`: single-query PMF step of
+  `WordSignatureScheme.signingOracle`.
 
 ## Main results
 
@@ -78,8 +87,16 @@ certificate `isOraclePPT_syncSigCutForger` (`#1212`).
   batch assembly under `WordSignatureScheme.verify`.
 * `Cslib.Crypto.Protocols.UC.findSyncSigForgery_eq_none`,
   `Cslib.Crypto.Protocols.UC.findSyncSigForgery_eq_some`: soundness of the forgery detector.
+* `Cslib.Crypto.Protocols.UC.isOraclePPTOn_syncSigForgeCutStep_party`,
+  `Cslib.Crypto.Protocols.UC.isOraclePPTOn_syncSigForgeCutStep_net`,
+  `Cslib.Crypto.Protocols.UC.length_syncSigForgeCutStep_le`,
+  `Cslib.Crypto.Protocols.UC.simulate_syncSigForgeMachine_handle`: unpadded single-activation
+  oracle-PPT, padded-state growth, and oracle-truncation commutation lemmas for
+  `syncSigForgeCutStep` (reused by the multi-session forger certificate).
 * `Cslib.Crypto.Protocols.UC.isOraclePPT_syncSigCutForger`: uniform strict oracle-PPT
   certificate for `syncSigCutForger`.
+* `Cslib.Crypto.Protocols.UC.eval_eufCmaGame_eq`: unfolding `WordSignatureScheme.eufCmaGame`
+  into `ProbOracleComp.runWith` against `signStep`.
 
 ## References
 
@@ -237,6 +254,21 @@ defined and certified below. -/
   else do
     let idx ← ProbOracleComp.sample (ProbComp.unifFin (hs.length - 1))
     syncSigForgerAt S n sender rounds C Z draw (hs.getD idx.val sender) κ pk
+
+/-- Single-query PMF transition of `WordSignatureScheme.signingOracle`. -/
+noncomputable abbrev signStep (S : WordSignatureScheme) (sk : List Bool)
+    (req : Unit × List Bool) : StateT (List (List Bool)) PMF (List Bool) :=
+  fun queried => (S.signingOracle sk req queried).eval
+
+/-- Evaluating `S.eufCmaGame adv κ` unfolds to sampling a key pair and running `adv κ kp.1` against
+`signStep S kp.2` from an empty query log. -/
+theorem eval_eufCmaGame_eq (S : WordSignatureScheme) (adv : Forger) (κ : ℕ) :
+    (S.eufCmaGame adv κ).eval = (S.keyGen κ).eval.bind fun kp =>
+      (ProbOracleComp.runWith (signStep S kp.2) (adv κ kp.1) []).map
+        fun ⟨⟨msg, sig⟩, queried⟩ => !queried.contains msg && S.verify kp.1 msg sig := by
+  simp only [WordSignatureScheme.eufCmaGame, ProbComp.eval_bind,
+    ProbOracleComp.eval_run_interpret_eq_runWith]
+  rfl
 
 /-! ### Pure verification, batch-assembly, and forgery-detector lemmas -/
 
@@ -428,31 +460,40 @@ private abbrev encSignedMap (n : ℕ) : (Fin n → Finset (List Bool)) ↪ List 
 private abbrev execIface (n : ℕ) [NeZero n] : WordInterface (SyncSigExecSpec n) :=
   WordInterface.exec (syncSigPartyPort n) (syncSigRealNetPort n)
 
-private dec_structure encForgery forgeryDecoder (m : ℕ) : SyncSigForgery (m + 1) where
-  signer : (WordPort.finDecoder (m + 1)),
-  msg : Decoder.bits,
-  sig : Decoder.bits
+/-- Framed binary encoding of `SyncSigForgery (m + 1)`. -/
+enc_structure encSyncSigForgery (m : ℕ) : SyncSigForgery (m + 1) where
+  signer : (encFinEnum (Fin (m + 1))),
+  msg : encBits,
+  sig : encBits
 
-private dec_structure encForgeRaw forgeRawDecoder (m : ℕ) : SyncSigForgeState (m + 1) where
-  keys : (Decoder.finFn (m + 1) syncSigKeyPairDecoder),
-  net : (syncNetStateDecoder m),
-  signed : (Decoder.finFn (m + 1) (sortedFinsetDecoder Decoder.bits)),
-  latch : (Decoder.option (forgeryDecoder m))
+/-- Unpadded framed binary encoding of `SyncSigForgeState (m + 1)`. -/
+enc_structure encSyncSigForgeRaw (m : ℕ) : SyncSigForgeState (m + 1) where
+  keys : (encSyncSigKeys (m + 1)),
+  net : (encSyncNetState m),
+  signed : (encFinFn (m + 1) (encSortedFinset encBits)),
+  latch : (encSilentOption (encSyncSigForgery m))
 
-private abbrev encForgePadded (m rounds cS dS : ℕ) : SyncSigForgeState (m + 1) ↪ List Bool :=
-  encSyncSigPadded (encForgeRaw m) SyncSigForgeState.keys SyncSigForgeState.net rounds cS dS
+/-- Potential-padded binary encoding of `SyncSigForgeState (m + 1)` at signing-length monomial
+parameters `(cS, dS)`. -/
+abbrev encSyncSigForgePadded (m rounds cS dS : ℕ) : SyncSigForgeState (m + 1) ↪ List Bool :=
+  encSyncSigPadded (encSyncSigForgeRaw m) SyncSigForgeState.keys SyncSigForgeState.net rounds cS dS
+
+private abbrev encForgery (m : ℕ) := encSyncSigForgery m
+private abbrev encForgeRaw (m : ℕ) := encSyncSigForgeRaw m
+private abbrev encForgePadded (m rounds cS dS : ℕ) := encSyncSigForgePadded m rounds cS dS
 
 private theorem length_encForgeRaw {m : ℕ} (s : SyncSigForgeState (m + 1)) :
     (encForgeRaw m s).length =
       2 * (encSyncSigKeys (m + 1) s.keys).length + 2 * (encSyncNetState m s.net).length +
       2 * (encSignedMap (m + 1) s.signed).length +
       (encSilentOption (encForgery m) s.latch).length + 3 := by
-  enc_len [encForgeRaw_apply, encForgeRawFields, encSyncSigKeys, encSignedMap]
+  enc_len [encForgeRaw, encForgery, encSyncSigForgeRaw_apply, encSyncSigForgeRawFields,
+    encSyncSigKeys, encSignedMap]
 
 private theorem length_encForgery {m : ℕ} (fg : SyncSigForgery (m + 1)) :
     (encForgery m fg).length = 2 * fg.signer.val + 2 * fg.msg.length + fg.sig.length + 2 := by
-  rw [encForgery_apply, encForgeryFields, length_encProd, length_encProd, encFinEnum_fin_apply,
-    encUnary_apply, List.length_replicate, encBits_apply, encBits_apply]
+  rw [encForgery, encSyncSigForgery_apply, encSyncSigForgeryFields, length_encProd, length_encProd,
+    encFinEnum_fin_apply, encUnary_apply, List.length_replicate, encBits_apply, encBits_apply]
   dsimp only
   omega
 
@@ -562,17 +603,25 @@ private def forgePrev {m : ℕ} (s : FState m) (i : Fin (m + 1)) : FSChainSet m 
     ComputableInPolyTime (fun x => forgePrev (s x) (i x)) eg (encSignedChainSet (m + 1)) := by
   realize_ppt [forgePrev]
 
-private def cutTargetSign (sigBound : ℕ → ℕ → ℕ) (κ : ℕ) (msg : List Bool) :
+/-- External signing-oracle query on `msg` with its reply truncated to `sigBound κ msg.length`
+bits. -/
+@[expose] def syncSigCutTargetSign (sigBound : ℕ → ℕ → ℕ) (κ : ℕ) (msg : List Bool) :
     FunctionOracleComp Unit (List Bool) :=
   List.take (sigBound κ msg.length) <$>
     ProbOracleComp.query (spec := fun _ : Unit × List Bool => List Bool) ((), msg)
 
-private def forgeCutStep {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1)) (rounds : ℕ)
-    (C : Finset (Fin (m + 1))) (target : Fin (m + 1)) (sigBound : ℕ → ℕ → ℕ) (κ : ℕ)
-    (q : FExecQ m) (s : FState m) :
-    FunctionOracleComp Unit (SyncSigExecSpec (m + 1) q × FState m) :=
+/-- Single activation of `syncSigForgeMachine` with `target`'s signing-oracle replies truncated by
+`syncSigCutTargetSign sigBound κ`. -/
+@[expose] def syncSigForgeCutStep {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
+    (rounds : ℕ) (C : Finset (Fin (m + 1))) (target : Fin (m + 1)) (sigBound : ℕ → ℕ → ℕ) (κ : ℕ)
+    (q : (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) ⊕ SyncSigRealQ (m + 1))
+    (s : SyncSigForgeState (m + 1)) :
+    FunctionOracleComp Unit (SyncSigExecSpec (m + 1) q × SyncSigForgeState (m + 1)) :=
   if s.latch.isSome then pure (syncSigExecDefault q, s)
-  else syncSigForgeLive S sender rounds C target (cutTargetSign sigBound κ) q s
+  else syncSigForgeLive S sender rounds C target (syncSigCutTargetSign sigBound κ) q s
+
+private abbrev cutTargetSign := syncSigCutTargetSign
+private abbrev forgeCutStep {m : ℕ} := @syncSigForgeCutStep m
 
 private def forgeWordHandler {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1)) (rounds : ℕ)
     (C : Finset (Fin (m + 1))) (target : Fin (m + 1)) (sigBound : ℕ → ℕ → ℕ)
@@ -826,6 +875,48 @@ private theorem cpt_forge_net {m : ℕ} (S : WordSignatureScheme) (sender : Fin 
       (ComputableInPolyTime.sumElimSnd (cpt_forge_pub C) (cpt_forge_sub S sender rounds C))).comp
       (.of_eq fun _ => rfl))).of_enc_eq fun _ => rfl
 
+/-- Single party-port activation of `syncSigForgeCutStep` is uniform strict oracle PPT over the
+unpadded `encSyncSigForgeRaw` state encoding whenever `sigBound` is polynomial-time computable in
+unary. -/
+theorem isOraclePPTOn_syncSigForgeCutStep_party {m : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (rounds : ℕ) (C : Finset (Fin (m + 1))) (target : Fin (m + 1))
+    {sigBound : ℕ → ℕ → ℕ}
+    (hsigBound : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
+      (encProd encUnary encUnary) encUnary) :
+    IsOraclePPTOn
+      (encProd (encProd encUnary (encSyncSigForgeRaw m)) (syncSigPartyPort (m + 1)).query)
+      (encProd (syncSigPartyPort (m + 1)).reply (encSyncSigForgeRaw m))
+      (fun x => syncSigForgeCutStep S sender rounds C target sigBound x.1.1 (.inl x.2) x.1.2) :=
+  oppt_forge_party S sender rounds C target hsigBound
+
+private theorem forgeCutStep_inr_eq {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
+    (rounds : ℕ) (C : Finset (Fin (m + 1))) (target : Fin (m + 1)) (sigBound : ℕ → ℕ → ℕ) (κ : ℕ)
+    (q : SyncSigRealQ (m + 1)) (s : FState m) :
+    (pure (forgeNetPure S sender rounds C s q) :
+        FunctionOracleComp Unit (SyncSigRealR (m + 1) × FState m)) =
+      syncSigForgeCutStep S sender rounds C target sigBound κ (.inr q) s := by
+  dsimp only [syncSigForgeCutStep, syncSigForgeLive, syncSigExecDefault, forgeNetPure,
+    forgePubPure, forgeSubPure, Sum.elim]
+  by_cases hl : s.latch.isSome = true
+  · simp [hl]
+  rcases q with _ | ⟨⟨i⟩⟩ | _ | (_ | _ | _ | _) <;>
+    simp only [hl, Bool.false_eq_true, ↓reduceIte, syncSigNetQEquiv, Equiv.coe_fn_mk,
+      Sum.inr.injEq, reduceCtorEq, false_and, true_and]
+  by_cases hi : i ∈ C <;> simp [hi]
+
+/-- Single network-port activation of `syncSigForgeCutStep` is uniform strict oracle PPT over the
+unpadded `encSyncSigForgeRaw` state encoding (making no signing-oracle queries, so `sigBound` needs
+no computability hypothesis). -/
+theorem isOraclePPTOn_syncSigForgeCutStep_net {m : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (rounds : ℕ) (C : Finset (Fin (m + 1))) (target : Fin (m + 1))
+    (sigBound : ℕ → ℕ → ℕ) (κ : ℕ) :
+    IsOraclePPTOn
+      (encProd (encSyncSigForgeRaw m) (syncSigRealNetPort (m + 1)).query)
+      (encProd (syncSigRealNetPort (m + 1)).reply (encSyncSigForgeRaw m))
+      (fun x => syncSigForgeCutStep S sender rounds C target sigBound κ (.inr x.2) x.1) :=
+  (cpt_forge_net S sender rounds C).isOraclePPTOn.of_eq fun ⟨s, q⟩ =>
+    forgeCutStep_inr_eq S sender rounds C target sigBound κ q s
+
 private theorem forgePadded_of_le {m rounds cS dS δ B : ℕ} {s s' : FState m}
     (hkeys : s'.keys = s.keys)
     (hsteps : syncNetStepsLeft rounds s'.net ≤ syncNetStepsLeft rounds s.net)
@@ -897,7 +988,7 @@ private theorem forge_batch_target_le {m cS dS cB dB κ qlen : ℕ} {S : WordSig
       obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hp
       have ⟨hki, hks⟩ : k < items.length ∧ k < sigs.length := by simpa using hk
       obtain ⟨w, -, hw⟩ := OracleComp.mem_supportWith_map_iff.mp (by
-        simpa only [List.get_eq_getElem, cutTargetSign] using
+        simpa only [List.get_eq_getElem, cutTargetSign, syncSigCutTargetSign] using
           (List.forall₂_iff_get.mp hsigs).2 k hki hks)
       have hml := Finset.single_le_sum (f := fun c => 2 * (encSyncSigChain (m + 1) c).length + 1)
         (fun _ _ => Nat.zero_le _)
@@ -1098,9 +1189,12 @@ private theorem length_forge_step_le {m rounds cS dS cB dB : ℕ} {S : WordSigna
           (16 * δ + 32 * qlen + 16 * (m + 2) + 32) := by
   intro qlen δ
   cases hln : s.latch with
-  | some _ => exact forge_supp_stay_le hy (r := syncSigExecDefault q) (by simp [forgeCutStep, hln])
+  | some _ =>
+    exact forge_supp_stay_le hy (r := syncSigExecDefault q)
+      (by simp [forgeCutStep, syncSigForgeCutStep, hln])
   | none =>
-    simp only [forgeCutStep, hln, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hy
+    simp only [forgeCutStep, syncSigForgeCutStep, hln, Option.isSome_none, Bool.false_eq_true,
+      ↓reduceIte] at hy
     rcases q with ⟨i, _ | ⟨r, chains⟩⟩ | _ | ⟨⟨i⟩⟩ | subQ
     · by_cases hi : i ∈ C <;> simp only [syncSigForgeLive, hi, ↓reduceIte] at hy
       all_goals exact forge_supp_stay_le hy rfl
@@ -1118,6 +1212,26 @@ private theorem length_forge_step_le {m rounds cS dS cB dB : ℕ} {S : WordSigna
       rcases subQ with _ | (_ | _ | _ | _) <;> exact forge_supp_pure_eq hy rfl ▸ by
         simpa only [forgeSubPure, Sum.inr.injEq, reduceCtorEq, false_and, true_and, ↓reduceIte]
           using hs
+
+/-- Additive per-step padded-state growth bound for `syncSigForgeCutStep` under `S.sign` and
+`sigBound` polynomial output-length bounds. -/
+theorem length_syncSigForgeCutStep_le {m rounds cS dS cB dB : ℕ} {S : WordSignatureScheme}
+    (hsign : ∀ x : List Bool × List Bool, ∀ sig ∈ (S.sign x.1 x.2).eval.support,
+      sig.length ≤ cS * ((encProd encBits encBits x).length + 1) ^ dS)
+    {sigBound : ℕ → ℕ → ℕ} (hsigB : ∀ κ L, sigBound κ L ≤ cB * (2 * κ + L + 2) ^ dB)
+    (sender : Fin (m + 1)) (C : Finset (Fin (m + 1))) (target : Fin (m + 1)) (κ : ℕ)
+    (q : (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) ⊕ SyncSigRealQ (m + 1))
+    (s : SyncSigForgeState (m + 1)) {y}
+    (hy : y ∈ OracleComp.support (syncSigForgeCutStep S sender rounds C target sigBound κ q s)) :
+    let qlen := match q with
+      | .inl pq => ((syncSigPartyPort (m + 1)).query pq).length
+      | .inr nq => ((syncSigRealNetPort (m + 1)).query nq).length
+    let δ := syncSigBatchExtra (m + 1) cS dS qlen + 4 * qlen * (cB * (2 * κ + qlen + 2) ^ dB)
+    (encSyncSigForgePadded m rounds cS dS y.2).length ≤
+      (encSyncSigForgePadded m rounds cS dS s).length +
+        syncSigStepFactor (m + 1) ^ syncNetMaxSteps (m + 1) rounds *
+          (16 * δ + 32 * qlen + 16 * (m + 2) + 32) :=
+  length_forge_step_le hsign hsigB sender C target κ q s hy
 
 private def syncSigWordForgerAt {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
     (rounds : ℕ) (C : Finset (Fin (m + 1))) (Z : ForgeEnv (m + 1)) (draw : Computational.Sampler)
@@ -1142,23 +1256,10 @@ private theorem forgeWordHandler_inr_eq {m rounds : ℕ} (S : WordSignatureSchem
     (pure ((syncSigRealNetPort (m + 1)).reply res.1, res.2) :
         FunctionOracleComp Unit (List Bool × FState m)) =
       forgeWordHandler S sender rounds C target sigBound c (.inr (), w) s := by
-  dsimp only [forgeWordHandler, forgeCutStep, syncSigForgeLive, syncSigExecDefault, forgeNetPure,
-    forgePubPure, forgeSubPure, Sum.elim, execIface, WordInterface.exec, WordInterface.sum,
-    WordInterface.net, Function.comp_apply, id_eq]
-  by_cases hl : s.latch.isSome = true
-  · simp only [hl, ↓reduceIte, map_pure]
-    rfl
-  cases hq : (syncSigRealNetPort (m + 1)).queryDecoder.decode w with
-  | inl _ =>
-    simp only [hl, Bool.false_eq_true, ↓reduceIte, map_pure]
-    rfl
-  | inr q₁ =>
-    rcases q₁ with ⟨⟨i⟩⟩ | _ | (_ | _ | _ | _) <;>
-      simp only [hl, Bool.false_eq_true, ↓reduceIte, syncSigNetQEquiv, Equiv.coe_fn_mk, map_pure,
-        Sum.inr.injEq, reduceCtorEq, false_and, true_and]
-    all_goals try rfl
-    by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte, map_pure]
-    all_goals rfl
+  have h := forgeCutStep_inr_eq S sender rounds C target sigBound c.secParam
+    ((syncSigRealNetPort (m + 1)).queryDecoder.decode w) s
+  exact (map_pure (fun r : SyncSigRealR (m + 1) × FState m =>
+    ((syncSigRealNetPort (m + 1)).reply r.1, r.2)) _).symm.trans (congrArg (_ <$> ·) h)
 
 private abbrev ForgeHC (m : ℕ) := ForgeCaller m × ((Unit ⊕ Unit) × List Bool) × FState m
 
@@ -1299,7 +1400,7 @@ private theorem simulate_forgeMachine_handle {m : ℕ} (S : WordSignatureScheme)
     ProbOracleComp.simulate (fun req : Unit × List Bool => cutTargetSign sigBound κ req.2)
         (((syncSigForgeMachine S (m + 1) sender rounds C target).handle q).run s) =
       forgeCutStep S sender rounds C target sigBound κ q s := by
-  dsimp only [syncSigForgeMachine, StateT.run, forgeCutStep]
+  dsimp only [syncSigForgeMachine, StateT.run, forgeCutStep, syncSigForgeCutStep]
   by_cases hl : s.latch.isSome = true
   · simp [hl]
   rcases q with ⟨i, _ | ⟨r, chains⟩⟩ | _ | ⟨⟨i⟩⟩ | subQ <;>
@@ -1313,6 +1414,18 @@ private theorem simulate_forgeMachine_handle {m : ℕ} (S : WordSignatureScheme)
     · simp [hi, hc]
   all_goals try split_ifs
   all_goals exact ProbOracleComp.simulate_pure _ _
+
+/-- Truncating every signing-oracle reply of one `syncSigForgeMachine` activation with
+`syncSigCutTargetSign sigBound κ` equals `syncSigForgeCutStep`. -/
+theorem simulate_syncSigForgeMachine_handle {m : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (rounds : ℕ) (C : Finset (Fin (m + 1))) (target : Fin (m + 1))
+    (sigBound : ℕ → ℕ → ℕ) (κ : ℕ)
+    (q : (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) ⊕ SyncSigRealQ (m + 1))
+    (s : SyncSigForgeState (m + 1)) :
+    ProbOracleComp.simulate (fun req : Unit × List Bool => syncSigCutTargetSign sigBound κ req.2)
+        (((syncSigForgeMachine S (m + 1) sender rounds C target).handle q).run s) =
+      syncSigForgeCutStep S sender rounds C target sigBound κ q s :=
+  simulate_forgeMachine_handle S sender rounds C target sigBound κ q s
 
 private theorem forgeWordHandler_step_eq {m rounds : ℕ} (S : WordSignatureScheme)
     (sender : Fin (m + 1)) (C : Finset (Fin (m + 1))) (target : Fin (m + 1))

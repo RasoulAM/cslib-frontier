@@ -26,6 +26,8 @@ number, even if individual monomials have no natural-number representation.
 
 ## Main results
 
+* `reducesTo_of_map_one`: an additive map to `ZMod p` that sends `1` to `1` is a residue
+  evaluator.
 * `ReducesTo.directoryTally` transfers the guarded sum under a uniform bound on
   accumulated exponents.
 -/
@@ -52,6 +54,17 @@ theorem ReducesTo.mono {scalar : Fin s → K} {eval : (Fin s → ℕ) → ZMod p
     {cap cap' : ℕ} (red : ReducesTo scalar eval cap) (h : cap' ≤ cap) :
     ReducesTo scalar eval cap' :=
   fun ι _ w t k ht => red ι w t k fun x i => (ht x i).trans_le h
+
+/-- An additive map to `ZMod p` that sends `1` to `1` reduces every tally: it sends each
+natural number `k` to its residue, and each weighted sum of monomials to the weighted sum of
+their images. -/
+theorem reducesTo_of_map_one {F : Type*} [FunLike F K (ZMod p)] [AddMonoidHomClass F K (ZMod p)]
+    (φ : F) (hφ : φ 1 = 1) (scalar : Fin s → K) (cap : ℕ) :
+    ReducesTo scalar (fun t => φ (∏ i, scalar i ^ t i)) cap := by
+  intro ι _ w t k _ hk
+  have h := congrArg φ hk
+  rw [map_sum, map_natCast' φ hφ] at h
+  simpa only [← nsmul_eq_mul, map_nsmul] using h
 
 /-- Pack the admission and public checks into the natural weight before reduction.
 This lets the processor be specified only on valid inputs. -/

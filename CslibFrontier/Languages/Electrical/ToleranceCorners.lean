@@ -42,8 +42,11 @@ suffice.
 
 * `ToleranceDecl.admits_of_mem_corners`: the corners are admitted.
 * `ToleranceDecl.mem_of_forall_corner`: corners suffice.
+* `ToleranceDecl.div_mem_of_forall_corner`: corners suffice for a quotient whose denominator has
+  one sign at the corners; this is the form in which a ratio of determinants is checked.
 * `ToleranceDecl.substitute_check`: an admitted instance is well formed.
 * `ToleranceDecl.exists_variesAffinely`: one parameter changes at most one branch, affinely.
+* `ToleranceDecl.row_affine`: then at most one row of the DC equations changes, affinely.
 
 The proofs do not follow a source.
 -/
@@ -104,6 +107,54 @@ theorem mem_of_forall_corner {S : Set ℚ} (hS : Convex ℚ S) {D : ToleranceDec
       rw [e]
       exact hS h₁ h₂ (div_nonneg (sub_nonneg.2 hx.2) hd.le)
         (div_nonneg (sub_nonneg.2 hx.1) hd.le) (by field_simp; ring)
+
+/-- A sum of functions that are affine in each parameter separately is so. -/
+theorem CoordAffine.add {g h : List ℚ → ℚ} (hg : CoordAffine g) (hh : CoordAffine h) :
+    CoordAffine fun θ => g θ + h θ := fun pre post x => by
+  simp only [hg pre post x, hh pre post x]
+  ring
+
+/-- A constant multiple of a function that is affine in each parameter separately is so. -/
+theorem CoordAffine.const_mul {g : List ℚ → ℚ} (a : ℚ) (hg : CoordAffine g) :
+    CoordAffine fun θ => a * g θ := fun pre post x => by
+  simp only [hg pre post x]
+  ring
+
+/-- **Corners decide a condition on a quotient.** Let the numerator `n` and the denominator `d` be
+affine in each parameter separately, and let `d₀ d` be positive at the corners. Then `d₀ d` is
+positive on the box, so `d` keeps its sign; and a convex set contains `n / d` on the box when it
+contains it at the corners. The sign condition is needed: `x / x` is `1` at both ends of `[-1, 1]`
+and `0` in the middle. -/
+theorem div_mem_of_forall_corner {T : Set ℚ} (hT : Convex ℚ T) {D : ToleranceDecl}
+    {n d : List ℚ → ℚ} (hn : CoordAffine n) (hd : CoordAffine d) {d₀ : ℚ}
+    (hcd : ∀ θ ∈ D.corners, 0 < d₀ * d θ) (hcn : ∀ θ ∈ D.corners, n θ / d θ ∈ T) {θ : List ℚ}
+    (hθ : D.Admits θ) : 0 < d₀ * d θ ∧ n θ / d θ ∈ T := by
+  have hdet : 0 < d₀ * d θ := mem_of_forall_corner (convex_Ioi (0 : ℚ)) (hd.const_mul d₀) hcd hθ
+  refine ⟨hdet, ?_⟩
+  have hd0 : d θ ≠ 0 := fun h0 => by simp [h0] at hdet
+  -- Some corner has its quotient on each side of the quotient at `θ`: otherwise a signed gap,
+  -- which is affine in each parameter and vanishes at `θ`, would be positive at all corners.
+  have key (s : ℚ) : ∃ θc ∈ D.corners, s * (n θc / d θc - n θ / d θ) ≤ 0 := by
+    by_contra hne
+    push Not at hne
+    have h := mem_of_forall_corner (convex_Ioi (0 : ℚ))
+      (((hn.const_mul s).add (hd.const_mul (-(s * (n θ / d θ))))).const_mul d₀)
+      (fun θc hc => by
+        have hdc : d θc ≠ 0 := fun h0 => by simpa [h0] using hcd θc hc
+        have e : d₀ * (s * n θc + -(s * (n θ / d θ)) * d θc) =
+            d₀ * d θc * (s * (n θc / d θc - n θ / d θ)) := by
+          field_simp
+          ring
+        rw [mem_Ioi, e]
+        exact mul_pos (hcd θc hc) (hne θc hc)) hθ
+    have e : d₀ * (s * n θ + -(s * (n θ / d θ)) * d θ) = 0 := by
+      field_simp
+      ring
+    rw [mem_Ioi, e] at h
+    exact lt_irrefl _ h
+  obtain ⟨c₁, hc₁, h₁⟩ := key 1
+  obtain ⟨c₂, hc₂, h₂⟩ := key (-1)
+  exact hT.ordConnected.out (hcn c₁ hc₁) (hcn c₂ hc₂) ⟨by linarith, by linarith⟩
 
 /-- When each parameter lists at most one element, one parameter value changes the value of at
 most one declared name, linearly. -/
@@ -245,6 +296,31 @@ theorem exists_variesAffinely (hD : ∀ t ∈ D, t.elems.length ≤ 1)
         exact .withValue _ k
       · exact .of_const (hout hq')
     · exact .of_const (hother hq)
+
+/-- **The DC equations of netlists that vary affinely in one branch.** Let the netlists `N x` have
+the same nodes, the same branches except branch `b`, and every branch varying affinely with `x`.
+Then row `r` of the equations (`Netlist.fEntry`, `Netlist.bEntry`) is the same for all `x` unless
+it is the row of branch `b`, and it is always the affine combination of its values at `0` and
+`1`. -/
+theorem row_affine {N : ℚ → Netlist} (hn : ∀ x, (N x).nodes = (N 0).nodes) {b : ℕ}
+    (hb : ∀ q, (q ≠ b → ∀ x, (N x).branch q = (N 0).branch q) ∧
+      VariesAffinely fun x => (N x).branch q) (x : ℚ) (r : ℕ) :
+    (r ≠ (N 0).nodes + b →
+      (∀ j, (N x).fEntry r j = (N 0).fEntry r j) ∧ (N x).bEntry r = (N 0).bEntry r) ∧
+    (∀ j, (N x).fEntry r j = (1 - x) * (N 0).fEntry r j + x * (N 1).fEntry r j) ∧
+    (N x).bEntry r = (1 - x) * (N 0).bEntry r + x * (N 1).bEntry r := by
+  have hc (q : ℕ) := (hb q).2
+  refine ⟨fun hr => ⟨fun j => ?_, ?_⟩, fun j => ?_, ?_⟩
+  · simp only [Netlist.fEntry, hn x, Branch.incidence, (hc _).pos x, (hc _).neg x]
+    split_ifs <;> first | rfl | rw [(hb _).1 (by omega) x]
+  · simp only [Netlist.bEntry, hn x]
+    split_ifs <;> first | rfl | rw [(hb _).1 (by omega) x]
+  · simp only [Netlist.fEntry, hn x, hn 1, Branch.incidence, (hc _).pos x, (hc _).neg x,
+      (hc _).pos 1, (hc _).neg 1, (hc _).cp x, (hc _).cn x, (hc _).cp 1, (hc _).cn 1,
+      (hc _).fV x, (hc _).fI x, (hc _).fC x]
+    split_ifs <;> ring
+  · simp only [Netlist.bEntry, hn x, hn 1, (hc _).src x]
+    split_ifs <;> ring
 
 end ToleranceDecl
 

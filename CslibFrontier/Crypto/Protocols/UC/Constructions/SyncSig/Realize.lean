@@ -111,10 +111,6 @@ open scoped ENNReal NNReal BigOperators
 
 /-! ### Relating `syncSigForgeMachine` to `syncSigFrozenStep` and `syncSigProtocol` -/
 
-private noncomputable abbrev signStep (S : WordSignatureScheme) (sk : List Bool)
-    (req : Unit × List Bool) : StateT (List (List Bool)) PMF (List Bool) :=
-  fun queried => (S.signingOracle sk req queried).eval
-
 private noncomputable def forgeStep {n : ℕ} (S : WordSignatureScheme) (sender : Fin n) (rounds : ℕ)
     (C : Finset (Fin n)) (target : Fin n) (sk : List Bool)
     (q : (Fin n × SyncSigIn n (List Bool)) ⊕ SyncSigRealQ n)
@@ -455,14 +451,6 @@ private theorem getD_honestSignersList_notMem {n : ℕ} (C : Finset (Fin n)) (d 
     Option.getD_some]
   exact List.getElem_mem hk
 
-private theorem eval_eufCmaGame_eq (S : WordSignatureScheme) (adv : Forger) (κ : ℕ) :
-    (S.eufCmaGame adv κ).eval = (S.keyGen κ).eval.bind fun kp =>
-      (ProbOracleComp.runWith (signStep S kp.2) (adv κ kp.1) []).map fun out =>
-        !out.2.contains out.1.1 && S.verify kp.1 out.1.1 out.1.2 := by
-  simp only [WordSignatureScheme.eufCmaGame, ProbComp.eval_bind,
-    ProbOracleComp.eval_run_interpret_eq_runWith]
-  rfl
-
 private theorem eval_eufCmaGame_forgerAt {n : ℕ} (S : WordSignatureScheme) (sender : Fin n)
     (rounds κ : ℕ) (C : Finset (Fin n))
     (Z : Environment n (SyncSigIn n (List Bool)) (SyncSigOut n (List Bool))
@@ -482,7 +470,7 @@ private theorem eval_eufCmaGame_forgerAt {n : ℕ} (S : WordSignatureScheme) (se
   have hL : ∀ kp : List Bool × List Bool,
       (ProbOracleComp.runWith (signStep S kp.2)
         (syncSigForgerAt S n sender rounds C Z draw target κ kp.1) []).map
-        (fun out => !out.2.contains out.1.1 && S.verify kp.1 out.1.1 out.1.2) =
+        (fun ⟨⟨msg, sig⟩, queried⟩ => !queried.contains msg && S.verify kp.1 msg sig) =
       (draw κ).eval.bind fun z => (sampleHonestKeys S n κ C).eval.bind fun keys =>
         forgeWin S sender rounds C (Function.update keys target ⟨kp.1, kp.2⟩) (Z κ z) target :=
     fun kp => by

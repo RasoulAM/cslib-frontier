@@ -19,7 +19,7 @@ import CslibFrontier.Crypto.Computational.BonehBoyenIBE.Efficiency
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -237,9 +237,10 @@ private theorem bb1Exp_map_ct {Γ : Type} (O : KeyOracle) (n : ℕ) (st mpk t : 
     bb1Exp A O n st mpk t vcheck (fun m => μ.map fun γ => F γ m) bit =
       μ.bind fun γ => bb1Exp A O n st mpk t vcheck (fun m => PMF.pure (F γ m)) bit := by
   simp only [bb1Exp]
-  pmf_swap with out₁
+  rhl_swap right γ after out₁
+  peel_binds out₁
   by_cases hv : vcheck (bb1OutMsg₀ out₁) (bb1OutMsg₁ out₁) = true
-  · simp only [hv, ↓reduceIte, Function.comp_def, PMF.bind_map, PMF.pure_bind]
+  · simp only [hv, ↓reduceIte, rhl_inline]
   · simp only [ite_eq_right hv, PMF.bind_const]
 
 /-- An experiment whose challenge law is the same on every admitted pair does not depend on the
@@ -294,11 +295,8 @@ private theorem eval_ibeKeyOracle_bb1WordIBE (P : BiDecodablePairingGroupFamily)
   simp only [bb1WordIBE, PartialDecoder.decode_enc, ha, hb, hδ, decide_true, Bool.true_and,
     bb1RealOracle, bb1RealReply, OracleComp.traceHandler_apply, PMF.monad_map_eq_map,
     List.singleton_append]
-  split_ifs
-  · simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
-      PMF.map_comp]
-    rfl
-  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map]
+  split_ifs <;> simp only [rhl_inline]
+  rfl
 
 end Real
 
@@ -434,12 +432,12 @@ private theorem eval_bb1RealGame_bind_desc (isElemT : P.G₀.Desc × List Bool �
         (bb1WordIBE P decDesc isElemT gen) A.toAdaptive.toPrivate bit n) =
       (ProbComp.eval (gen n)).bind (bb1RealGameAtDesc P decDesc gen isElemT A bit n) := by
   rw [Encryption.eval_privateIBEGameOn_toAdaptive]
-  simp only [ProbComp.eval_bind]
   conv_lhs =>
-    enter [2, t, 1]
-    simp only [bb1WordIBE, ProbComp.eval_bind, ProbComp.eval_pure]
-  simp only [PMF.bind_bind, PMF.pure_bind]
-  pmf_swap with d
+    enter [1, 2, t, 1]
+    dsimp only [bb1WordIBE]
+  simp only [rhl_inline, -Tactic.PRHL.bindAssocNamed]
+  rhl_swap left d to_front
+  peel_binds d
   simp only [bb1RealGameAtDesc, ProbComp.eval_bind]
 
 /-- For every descriptor `d`, `bb1RealGameAtDesc` equals the average over master exponents of
@@ -477,11 +475,10 @@ private theorem bb1RealGameAtDesc_eq (isElemT : P.G₀.Desc × List Bool → Boo
       beq_self_eq_true, Bool.true_and, Bool.and_eq_true] at hv
     have hm : isElemT (d, if bit then out₁.1.msg₁ else out₁.1.msg₀) = true := by
       cases bit <;> simp [hv.1.2, hv.2]
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.eval_run_interpret_eq_runWith,
-      hor, bb1OutMsg₀, bb1OutMsg₁, bb1OutState]
-    rw [eval_bb1WordIBE_encrypt P decDesc isElemT gen n d a b δ (hTcomplete d _) hv.1.1 hm]
-    simp only [bb1CTWordZ, bb1MPKOf, ← PMF.bind_pure_comp]
-    rfl
+    simp only [rhl_inline, ProbOracleComp.eval_run_interpret_eq_runWith, hor, bb1OutMsg₀,
+      bb1OutMsg₁, bb1OutState,
+      eval_bb1WordIBE_encrypt P decDesc isElemT gen n d a b δ (hTcomplete d _) hv.1.1 hm,
+      bb1CTWordZ, bb1MPKOf, PMF.map]
   · exact ProbComp.eval_pure _
 
 end RealGame
@@ -533,11 +530,8 @@ private theorem eval_bb1SelectiveToDBDH (isElemT : P.G₀.Desc × List Bool → 
     simp only [bb1Exp, ProbOracleComp.eval_run_interpret_eq_runWith, bb1SimMPKWord_eq,
       eval_bb1SimHandler P n d α β s ht]
     peel_binds out₁
-    rw [apply_ite ProbComp.eval]
-    simp only [bb1OutMsg₀, bb1OutMsg₁, bb1OutState, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbOracleComp.eval_run_interpret_eq_runWith, eval_bb1SimHandler P n d α β s ht,
-      PMF.pure_bind, ← PMF.bind_pure_comp]
-    rfl
+    simp only [apply_ite ProbComp.eval, bb1OutMsg₀, bb1OutMsg₁, bb1OutState, rhl_inline,
+      ProbOracleComp.eval_run_interpret_eq_runWith, eval_bb1SimHandler P n d α β s ht, PMF.map]
   · simp only [ite_eq_right ht, ProbComp.eval_pure]
 
 private theorem bb1SimCTWord_uniform_mask (d : P.G₀.Desc) (γ : ZMod (P.G₀.order d)) (s : ℕ)
@@ -565,10 +559,12 @@ private theorem dbdhRandomGame_bb1SelectiveToDBDH_false_eq_true
   simp only [PairingGroupFamily.dbdhRandomGame, Game.withSetup, eval_dbdhRandomExperiment,
     eval_bb1SelectiveToDBDH]
   peel_binds d α β γ
-  pmf_hoist (ProbComp.eval (A.target n))
+  rhl_swap left t to_front
+  rhl_swap right t to_front
   peel_binds t
   split_ifs
-  · pmf_hoist (ProbComp.eval (P.G₀.sampleExp n d))
+  · rhl_swap left s to_front
+    rhl_swap right s to_front
     peel_binds s
     simp only [← bb1Exp_map_ct]
     refine bb1Exp_bit_eq A _ _ _ _ _ _ _ fun m₀ m₁ hv => ?_
@@ -727,15 +723,11 @@ private theorem advantage_bb1_hyb2_final (isElemT : P.G₀.Desc × List Bool →
         bit (hQ₁ _) fun out₁ hout hv ct hct => by
           obtain ⟨γ, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).1 hct
           exact hQ₂ _ _ out₁ hout hv γ
-  · rw [show avg3 P d (hyb3 P isElemT A bit n d t) =
-        avg3 P d fun α β γ => (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun δ' =>
-          hyb4 P isElemT A bit n d t α β γ δ' by
-      simp only [avg3, hyb3, hyb4, bb1Exp_map_ct]
-      pmf_swap]
-    dsimp only [avg3]
+  · simp only [avg3, hyb3, bb1Exp_map_ct]
+    rhl_swap left γ before δ
     peel_binds α β γ
     rw [Game.advantage_comm]
-    exact P.G₀.advantage_bind_sampleExp_le n d _
+    exact P.G₀.advantage_bind_sampleExp_le n d (hyb4 P isElemT A bit n d t α β γ)
 
 private theorem advantage_bb1RealGame_dbdhReal (P : BiDecodablePairingGroupFamily)
     (decDesc : PartialDecoder P.G₀.encDesc)
@@ -774,7 +766,7 @@ private theorem advantage_bb1RealGame_dbdhReal (P : BiDecodablePairingGroupFamil
         (P.GT.generator d) (bb1SelectiveToDBDH P.toPairingGroupFamily isElemT A bit n d))) ≤
       ((5 + 2 * (Q₁ + Q₂) : ℕ) : ℝ≥0) / 2 ^ n := by
   simp only [eval_dbdhRealExperiment, eval_bb1SelectiveToDBDH]
-  pmf_hoist (ProbComp.eval (A.target n))
+  rhl_swap right t to_front
   refine Game.closeTo_iff_advantage_le.1 (CloseTo.bind_right _ fun t ht =>
     Game.closeTo_iff_advantage_le.2 ?_)
   simp only [show ∀ a b δ,

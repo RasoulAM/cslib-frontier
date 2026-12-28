@@ -252,37 +252,23 @@ theorem eval_prfIdealGameOn_prefixFreeCollisionReduction_le
       (valid n guess.first && valid n guess.second && decide (guess.first ≠ guess.second)) = true
   · obtain ⟨⟨hl, hr⟩, hne⟩ := (Bool.and_eq_true_iff.mp hg).imp Bool.and_eq_true_iff.mp
       of_decide_eq_true
-    let block := PRF.separatingWordBlock (width n) guess.first guess.second
-    let left := guess.first ++ block
-    let right := guess.second ++ block
-    have hBlock : block.length = width n := PRF.length_separatingWordBlock _ _ _
-    have hLeft : oracleValid n left = true := hDomain hl hBlock
-    have hRight : oracleValid n right = true := hDomain hr hBlock
-    have hDistinct : left ≠ right := fun h => hne (List.append_cancel_right h)
-    let dist := BitString.uniformList (outLen n)
-    have hFresh {request : List Bool} {cache : List (List Bool × List Bool)}
-        (hValid : oracleValid n request = true) (hMiss : cache.lookup request = none) :
-        cachedDistOracle (oracleValid n) dist request cache =
-          dist.map (fun reply => (reply, (request, reply) :: cache)) := by
-      simp [cachedDistOracle, hValid, memoize, hMiss, PMF.map, Function.comp_def]
-    have hSecond (reply : List Bool) := hFresh (cache := [(left, reply)]) hRight
-      (by simp [List.lookup_cons, beq_eq_false_iff_ne.mpr hDistinct.symm])
-    simp only [ite_eq_left hg, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
-    change ((cachedDistOracle (oracleValid n) dist left []).bind (fun a =>
-      (cachedDistOracle (oracleValid n) dist right a.2).bind (fun b =>
-        PMF.pure (decide (a.1.take (outLen n) = b.1.take (outLen n)), b.2)))).map Prod.fst true ≤ _
-    simp only [hFresh (cache := []) hLeft rfl, PMF.bind_map, Function.comp_def, hSecond,
-      PMF.map_bind, PMF.pure_map]
+    have hBlock := PRF.length_separatingWordBlock (width n) guess.first guess.second
+    have hNe : guess.second ++ PRF.separatingWordBlock (width n) guess.first guess.second ≠
+        guess.first ++ PRF.separatingWordBlock (width n) guess.first guess.second :=
+      fun h => hne (List.append_cancel_right h).symm
+    simp only [ite_eq_left hg, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, cachedDistOracle, memoize,
+      hDomain hl hBlock, hDomain hr hBlock, ↓reduceIte, List.lookup_nil, List.lookup_cons,
+      beq_eq_false_iff_ne.mpr hNe, Prod.map_apply, id_eq, rhl_inline]
     refine PMF.bind_apply_le_on_support _ fun reply hReply => ?_
-    rw [PMF.bind_congr_on_support dist _ (fun other => PMF.pure (decide (reply = other)))
+    rw [PMF.bind_congr_on_support _ _ (fun other => PMF.pure (decide (reply = other)))
       (fun other hOther => by
-        rw [List.take_of_length_le (BitString.length_of_mem_support_uniformList hReply).le,
+        simp only [List.take_of_length_le (BitString.length_of_mem_support_uniformList hReply).le,
           List.take_of_length_le (BitString.length_of_mem_support_uniformList hOther).le]),
       PMF.bind_pure_decide_eq_apply_true]
     simpa only [one_div] using BitString.uniformList_apply_le (outLen n) reply
-  · simp only [ite_eq_right hg, ProbOracleComp.runWith_pure, PMF.pure_map]
-    simp
+  · simp only [ite_eq_right hg, ProbOracleComp.runWith_pure, rhl_inline, PMF.pure_apply,
+      Bool.true_eq_false, ↓reduceIte, zero_le]
 
 /-- The concrete bound (7.6) from [BonehShoup2023], v0.6, Theorem 7.3 (printed pp. 258–259)
 for the word wrapper. Collision success is at most its PRF advantage plus the inverse
@@ -639,8 +625,7 @@ theorem eval_prfIdealGameOn_prefixFreeBatchReduction_le
       words.mapM fun word => List.take (outLen n) <$> send word := by
     simp only [program, ProbOracleComp.simulate_mapM, ProbOracleComp.simulate_map,
       ProbOracleComp.simulate_query]
-  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
-    PMF.map_bind, PMF.pure_map]
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure, rhl_inline]
   change ((ProbOracleComp.runWith (fun req => guarded req.2)
     (words.mapM fun word => List.take (outLen n) <$> send word) []).bind fun result =>
     PMF.pure (!decide result.1.Nodup)) true ≤ _

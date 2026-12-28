@@ -72,6 +72,9 @@ the primal lattice `intLattice B` (`M = matR B`) and the inner-product dual latt
 * `Cslib.Crypto.qAdicLiftProb`, `Cslib.Crypto.qAdicLiftProbIndexed`: computable `ProbComp (List ℤ)`
   finite-round `q`-adic coordinate lifting combinator (solving `basis *ᵥ y_K = t_K` internally via
   `ratSolve`) and its round-indexed variant accepting `O : ℕ → List ℚ → ProbComp (List ℤ)`.
+* `Cslib.Crypto.qAdicAccum`, `Cslib.Crypto.qAdicTargetAt`, `Cslib.Crypto.qAdicFinish`: stateless
+  rational `q`-adic coordinate accumulator, target recomputation, and final rounding reconstruction
+  matching `qAdicLiftProbIndexed`.
 
 ## Main results
 
@@ -88,6 +91,10 @@ the primal lattice `intLattice B` (`M = matR B`) and the inner-product dual latt
 * `Cslib.Crypto.qAdicLiftProb_succProb_ge`, `Cslib.Crypto.qAdicLiftProb_succProb_ge_primal`,
   `Cslib.Crypto.qAdicLiftProb_succProb_ge_dual`: finite-round adaptive union-bound success step
   (`≥ 1 - K * δ`) via `ProbComp.iterate_failure_toReal_le_mul`.
+* `Cslib.Crypto.eval_qAdicLiftProbIndexed_eq_foldlM`, `Cslib.Crypto.length_encList_qAdicAccum_le`,
+  `Cslib.Crypto.computableInPolyTime_qAdicTargetAt`,
+  `Cslib.Crypto.computableInPolyTime_qAdicFinish`: exact equivalence between `qAdicLiftProbIndexed`
+  and stateless `Fin.foldlM` lifting, plus size bounds and polynomial-time certificates.
 
 ## References
 
@@ -566,6 +573,257 @@ private theorem qAdicLiftSizeInv_advance (inp : QAdicLiftInput) {i : ℕ} {st : 
       push_cast
       field_simp [hqQ]
       ring
+
+/-- Accumulated lower `q`-adic digits `∑_{i < resps.length} q^i * (resps[i] mod q)` in `ℤ^n`. -/
+@[expose] def qAdicAccum (q n : ℕ) (resps : List (List ℤ)) : List ℤ :=
+  if q = 0 then List.replicate n 0
+  else
+    (List.range n).map fun c =>
+      ((List.range resps.length).map fun i =>
+        ((q ^ i : ℕ) : ℤ) * ((resps.getD i []).getD c 0 % (q : ℤ))).sum
+
+/-- Rational `q`-adic residual target `(t_0 - M * acc) / qPow` from an accumulated integer
+vector `acc` and modulus power `qPow` (returning `t_0` truncated to `M.numRows` when `q = 0`). -/
+@[expose] def qAdicTargetOfAccum (q : ℕ) (M : RatTable) (t₀ : List ℚ) (acc : List ℤ) (qPow : ℕ) :
+    List ℚ :=
+  if q = 0 then (List.range M.numRows).map fun r => t₀.getD r 0
+  else
+    (List.range M.numRows).map fun r =>
+      (t₀.getD r 0 - ((List.range M.numCols).map fun c =>
+        M.entry r c * (acc.getD c 0 : ℚ)).sum) / (qPow : ℚ)
+
+/-- Stateless rational `q`-adic target `t_k = (t_0 - M * acc) / q^k` recomputed directly from the
+list `resps` of prior oracle responses. -/
+@[expose] def qAdicTargetAt (q : ℕ) (M : RatTable) (t₀ : List ℚ)
+    (resps : List (List ℤ)) : List ℚ :=
+  qAdicTargetOfAccum q M t₀ (qAdicAccum q M.numCols resps) (q ^ resps.length)
+
+/-- Final `q`-adic coordinate reconstruction `q^K * round (M⁻¹ * t_K) + acc` via `ratSolve`. -/
+@[expose] def qAdicFinish (q : ℕ) (M : RatTable) (t₀ : List ℚ)
+    (resps : List (List ℤ)) : List ℤ :=
+  let tK := qAdicTargetAt q M t₀ resps
+  let yK := (ratSolve ⟨M, tK⟩).solution.getD []
+  let acc := qAdicAccum q M.numCols resps
+  let qPow : ℤ := ((q ^ resps.length : ℕ) : ℤ)
+  (List.range M.numCols).map fun c => qPow * round (yK.getD c 0) + acc.getD c 0
+
+private theorem qAdicTargetAt_eq_recompute {inp : QAdicLiftInput} (hq : 0 < inp.q)
+    (resps : List (List ℤ)) :
+    qAdicTargetAt inp.q inp.basis inp.target resps =
+      qAdicLiftRecomputeTarget inp (qAdicAccum inp.q inp.basis.numCols resps)
+        (inp.q ^ resps.length) := by
+  simp only [qAdicTargetAt, qAdicTargetOfAccum, qAdicLiftRecomputeTarget, ite_eq_right hq.ne']
+  refine List.map_congr_left fun r hr => ?_
+  rw [ratTableMulVec_getD _ _ (List.mem_range.mp hr)]
+  congr 2
+  refine congrArg List.sum (List.map_congr_left fun c _ => ?_)
+  rw [← Int.cast_zero (R := ℚ), List.getD_map]
+
+private def qAdicStatelessState (inp : QAdicLiftInput) (resps : List (List ℤ)) : QAdicLiftState :=
+  ⟨qAdicTargetAt inp.q inp.basis inp.target resps,
+   qAdicAccum inp.q inp.basis.numCols resps,
+   inp.q ^ resps.length⟩
+
+private theorem qAdicAccum_range {q : ℕ} (hq : 0 < q) (resps : List (List ℤ)) (c : ℕ) :
+    ∀ k : ℕ, 0 ≤ ((List.range k).map fun i =>
+        ((q ^ i : ℕ) : ℤ) * ((resps.getD i []).getD c 0 % (q : ℤ))).sum ∧
+      ((List.range k).map fun i =>
+        ((q ^ i : ℕ) : ℤ) * ((resps.getD i []).getD c 0 % (q : ℤ))).sum <
+        ((q ^ k : ℕ) : ℤ)
+  | 0 => by simp
+  | k + 1 => by
+    have hqZ : (0 : ℤ) < q := Nat.cast_pos.mpr hq
+    have ih := qAdicAccum_range hq resps c k
+    rw [List.range_succ, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton]
+    have h0 := Int.emod_nonneg ((resps.getD k []).getD c 0) hqZ.ne'
+    have hlt : (resps.getD k []).getD c 0 % (q : ℤ) ≤ (q : ℤ) - 1 :=
+      Int.le_sub_one_of_lt (Int.emod_lt_of_pos _ hqZ)
+    have hpow : ((q ^ (k + 1) : ℕ) : ℤ) = ((q ^ k : ℕ) : ℤ) * (q : ℤ) := by
+      push_cast [pow_succ]; ring
+    exact ⟨by nlinarith [ih.1, pow_nonneg hqZ.le k], by nlinarith [ih.2, pow_nonneg hqZ.le k]⟩
+
+private theorem qAdicLiftAdvance_stateless {inp : QAdicLiftInput} (hq : 0 < inp.q)
+    (resps : List (List ℤ)) (raw : List ℤ) :
+    qAdicLiftAdvance inp (qAdicStatelessState inp resps) raw =
+      qAdicStatelessState inp (resps ++ [raw]) := by
+  have hqZ : (0 : ℤ) < inp.q := Nat.cast_pos.mpr hq
+  have hacc : (qAdicLiftAdvance inp (qAdicStatelessState inp resps) raw).acc =
+      qAdicAccum inp.q inp.basis.numCols (resps ++ [raw]) := by
+    simp only [qAdicLiftAdvance, qAdicStatelessState, qAdicAccum, ite_eq_right hq.ne',
+      List.length_append, List.length_singleton, List.range_succ, List.map_append, List.sum_append,
+      List.map_singleton, List.sum_singleton]
+    refine List.map_congr_left fun c hc => ?_
+    have hc' : c < inp.basis.numCols := List.mem_range.mp hc
+    rw [List.getD_map_range _ 0 hc', List.getD_map_range _ 0 hc',
+      Int.toNat_of_nonneg (Int.emod_nonneg _ hqZ.ne')]
+    congr 1
+    · refine congrArg List.sum (List.map_congr_left fun i hi => ?_)
+      simp [List.getD_eq_getElem?_getD, List.getElem?_append_left (List.mem_range.mp hi)]
+    · simp [List.getD_eq_getElem?_getD]
+  have hinv : QAdicLiftSizeInv inp resps.length (qAdicStatelessState inp resps) := by
+    simp only [QAdicLiftSizeInv, qAdicStatelessState, ite_eq_right hq.ne',
+      qAdicTargetAt_eq_recompute hq]
+    refine ⟨trivial, by simp [qAdicAccum, ite_eq_right hq.ne'], fun c hc => ?_, trivial⟩
+    rw [qAdicAccum, ite_eq_right hq.ne', List.getD_map_range _ 0 hc]
+    exact qAdicAccum_range hq resps c resps.length
+  have hinv1 := qAdicLiftSizeInv_advance inp hinv raw
+  cases hs : qAdicLiftAdvance inp (qAdicStatelessState inp resps) raw with
+  | mk tgt acc qPow =>
+    have hqPow : qPow = inp.q ^ (resps ++ [raw]).length := by
+      have := congrArg QAdicLiftState.qPow hs
+      simpa [qAdicLiftAdvance, qAdicStatelessState, ite_eq_right hq.ne', pow_succ] using this.symm
+    have hacc' : acc = qAdicAccum inp.q inp.basis.numCols (resps ++ [raw]) := by
+      simpa [hs] using hacc
+    have htgt : tgt = qAdicTargetAt inp.q inp.basis inp.target (resps ++ [raw]) := by
+      simp only [QAdicLiftSizeInv, hs, ite_eq_right hq.ne'] at hinv1
+      rw [hinv1.2.2.2, hacc', hqPow, ← qAdicTargetAt_eq_recompute hq]
+    simp only [qAdicStatelessState, htgt, hacc', hqPow]
+
+/-- Exact equivalence between `qAdicLiftProbIndexed` and the stateless `Fin.foldlM` lifting loop
+for any positive modulus `0 < q`. -/
+theorem eval_qAdicLiftProbIndexed_eq_foldlM {q K : ℕ} (hq : 0 < q) (M : RatTable)
+    (t₀ : List ℚ) (O : ℕ → List ℚ → ProbComp (List ℤ)) :
+    ProbComp.eval (qAdicLiftProbIndexed O ⟨q, K, M, t₀⟩) =
+      (Fin.foldlM K (fun resps i =>
+        (ProbComp.eval (O i.val (qAdicTargetAt q M t₀ resps))).map fun raw =>
+          resps ++ [raw]) []).map (qAdicFinish q M t₀) := by
+  let inp : QAdicLiftInput := ⟨q, K, M, t₀⟩
+  have hinit : qAdicStatelessState inp [] = qAdicLiftInit inp := by
+    have hinv0 := qAdicLiftSizeInv_init inp
+    have hacc0 : qAdicAccum q M.numCols [] = List.replicate M.numCols 0 := by
+      simp [qAdicAccum, List.map_const']
+    have ht0 : qAdicTargetAt q M t₀ [] = (qAdicLiftInit inp).target := by
+      rw [qAdicTargetAt_eq_recompute (inp := inp) hq [], hacc0]
+      simp only [QAdicLiftSizeInv, ite_self] at hinv0
+      exact hinv0.2.2.2.symm
+    simp only [qAdicStatelessState, qAdicLiftInit, ht0, hacc0, List.length_nil, pow_zero, inp]
+  have hloop : ∀ k : ℕ, ∀ (base : ℕ) (resps0 : List (List ℤ)),
+      (Fin.foldlM k (fun resps i =>
+          (ProbComp.eval (O (base + i.val) (qAdicTargetAt q M t₀ resps))).map fun raw =>
+            resps ++ [raw]) resps0).map (fun resps => (base + k, qAdicStatelessState inp resps)) =
+        ProbComp.eval (OracleComp.iterate k (qAdicLiftIndexedStep O inp)
+          (base, qAdicStatelessState inp resps0)) := by
+    intro k
+    induction k with
+    | zero => intro base resps0; simp [Fin.foldlM_zero, OracleComp.iterate]
+    | succ k ih =>
+      intro base resps0
+      rw [Fin.foldlM_succ, OracleComp.iterate_succ_bind, ProbComp.eval_bind,
+        qAdicLiftIndexedStep, ProbComp.eval_map]
+      simp only [Fin.val_zero, Nat.add_zero, PMF.monad_bind_eq_bind, PMF.map_bind, PMF.bind_map,
+        Function.comp_def, show (qAdicStatelessState inp resps0).target =
+          qAdicTargetAt q M t₀ resps0 from rfl]
+      refine congrArg _ (funext fun raw => ?_)
+      have hstep := ih (base + 1) (resps0 ++ [raw])
+      rw [show base + 1 + k = base + (k + 1) by omega] at hstep
+      simpa only [qAdicLiftAdvance_stateless (inp := inp) hq, Nat.add_assoc, Fin.val_succ,
+        Nat.add_comm 1] using hstep
+  have hfin (resps : List (List ℤ)) :
+      qAdicLiftFinish inp (qAdicStatelessState inp resps) = qAdicFinish q M t₀ resps := rfl
+  have h := congrArg (PMF.map fun p : ℕ × QAdicLiftState => qAdicLiftFinish inp p.2)
+    (hloop K 0 [])
+  simp only [Nat.zero_add, hinit, PMF.map_comp, Function.comp_def, hfin] at h
+  simpa only [qAdicLiftProbIndexed, ProbComp.eval_map, inp] using h.symm
+
+/-- Uniform upper bound on the encoded bit length of `qAdicAccum q numCols resps` for
+`resps.length ≤ K`. -/
+theorem length_encList_qAdicAccum_le (q numCols K : ℕ) (resps : List (List ℤ))
+    (hresps : resps.length ≤ K) :
+    (encList encIntBin (qAdicAccum q numCols resps)).length ≤
+      numCols * (2 * (K * (encNat q).length + 3) + 1) := by
+  have hqp : (encNat (q ^ resps.length)).length ≤ K * (encNat q).length + 1 :=
+    (length_encNat_pow_le q resps.length).trans
+      (Nat.add_le_add_right (Nat.mul_le_mul_right _ hresps) 1)
+  rcases Nat.eq_zero_or_pos q with rfl | hqpos
+  · refine (length_encList_le encIntBin _ (b := K * (encNat 0).length + 3) fun z hz => ?_).trans_eq
+      (by simp [qAdicAccum])
+    rw [qAdicAccum, ite_eq_left rfl] at hz
+    rw [List.eq_of_mem_replicate hz, length_encIntBin]; simp
+  · refine (length_encList_le encIntBin _ (b := K * (encNat q).length + 3) fun z hz => ?_).trans_eq
+      (by simp [qAdicAccum, ite_eq_right hqpos.ne'])
+    rw [qAdicAccum, ite_eq_right hqpos.ne'] at hz
+    obtain ⟨c, -, rfl⟩ := List.mem_map.mp hz
+    have hsum_le : (((List.range resps.length).map fun i =>
+        ((q ^ i : ℕ) : ℤ) * ((resps.getD i []).getD c 0 % (q : ℤ))).sum).natAbs ≤
+        q ^ resps.length := by have := qAdicAccum_range hqpos resps c resps.length; omega
+    rw [length_encIntBin]
+    rw [encNat_apply, Nat.size_eq_bits_len] at hqp
+    have := Nat.size_le_size hsum_le; omega
+
+private theorem computableInPolyTime_qAdicAccum {α : Type} {encIn : α ↪ List Bool}
+    {q n : α → ℕ} {resps : α → List (List ℤ)}
+    (hq : ComputableInPolyTime q encIn encNat) (hn : ComputableInPolyTime n encIn encUnary)
+    (hr : ComputableInPolyTime resps encIn (encList (encList encIntBin))) :
+    ComputableInPolyTime (fun a => qAdicAccum (q a) (n a) (resps a))
+      encIn (encList encIntBin) := by
+  have _ : ComputableInPolyTime (fun p : α × ℕ => ((q p.1 ^ p.2 : ℕ) : ℤ))
+      (encProd encIn encUnary) encIntBin :=
+    intBin_natCast.comp (binary_pow.comp ((hq.comp (fst encIn encUnary)).prod (snd encIn encUnary)))
+  have hget : ComputableInPolyTime
+      (fun x : (α × ℕ) × ℕ => ((resps x.1.1).getD x.2 []).getD x.1.2 0)
+      (encProd (encProd encIn encUnary) encUnary) encIntBin := by realize_ppt
+  have _ : ComputableInPolyTime
+      (fun x : (α × ℕ) × ℕ =>
+        ((((resps x.1.1).getD x.2 []).getD x.1.2 0 % (q x.1.1 : ℤ)).toNat : ℤ))
+      (encProd (encProd encIn encUnary) encUnary) encIntBin :=
+    intBin_natCast.comp (intBin_emodNat' hget (hq.comp ((fst encIn encUnary).comp (fst _ _))))
+  refine (show ComputableInPolyTime
+      (fun a => if q a = 0 then List.replicate (n a) 0 else
+        (List.range (n a)).map fun c => ((List.range (resps a).length).map fun i =>
+          ((q a ^ i : ℕ) : ℤ) * ((((resps a).getD i []).getD c 0 % (q a : ℤ)).toNat : ℤ)).sum)
+      encIn (encList encIntBin) by realize_ppt).of_enc_eq fun a => congrArg _ <| by
+    unfold qAdicAccum
+    split_ifs with h0
+    · rfl
+    · refine List.map_congr_left fun c _ => congrArg List.sum (List.map_congr_left fun i _ => ?_)
+      rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (Nat.cast_ne_zero.mpr h0))]
+
+/-- Polynomial-time certificate for `qAdicTargetOfAccum`. -/
+@[fun_prop]
+theorem computableInPolyTime_qAdicTargetOfAccum {α : Type} {encIn : α ↪ List Bool}
+    {q qPow : α → ℕ} {M : α → RatTable} {t₀ : α → List ℚ} {acc : α → List ℤ}
+    (hq : ComputableInPolyTime q encIn encNat) (hM : ComputableInPolyTime M encIn RatTable.enc)
+    (ht₀ : ComputableInPolyTime t₀ encIn (encList encRat))
+    (hacc : ComputableInPolyTime acc encIn (encList encIntBin))
+    (hqPow : ComputableInPolyTime qPow encIn encNat) :
+    ComputableInPolyTime (fun a => qAdicTargetOfAccum (q a) (M a) (t₀ a) (acc a) (qPow a))
+      encIn (encList encRat) := by
+  have _ : ComputableInPolyTime (fun p : (RatTable × ℕ) × ℕ => p.1.1.entry p.1.2 p.2)
+      (encProd (encProd RatTable.enc encUnary) encUnary) encRat := by realize_ppt [RowTable.entry]
+  realize_ppt [qAdicTargetOfAccum]
+
+/-- Polynomial-time certificate for stateless `qAdicTargetAt`. -/
+@[fun_prop]
+theorem computableInPolyTime_qAdicTargetAt {α : Type} {encIn : α ↪ List Bool}
+    {q : α → ℕ} {M : α → RatTable} {t₀ : α → List ℚ} {resps : α → List (List ℤ)}
+    (hq : ComputableInPolyTime q encIn encNat) (hM : ComputableInPolyTime M encIn RatTable.enc)
+    (ht₀ : ComputableInPolyTime t₀ encIn (encList encRat))
+    (hr : ComputableInPolyTime resps encIn (encList (encList encIntBin))) :
+    ComputableInPolyTime (fun a => qAdicTargetAt (q a) (M a) (t₀ a) (resps a))
+      encIn (encList encRat) :=
+  computableInPolyTime_qAdicTargetOfAccum hq hM ht₀
+    (computableInPolyTime_qAdicAccum hq (RatTable.enc_numCols_polyTime hM) hr)
+    (binary_pow.comp (hq.prod (by realize_ppt)))
+
+/-- Polynomial-time certificate for stateless `qAdicFinish`. -/
+@[fun_prop]
+theorem computableInPolyTime_qAdicFinish {α : Type} {encIn : α ↪ List Bool}
+    {q : α → ℕ} {M : α → RatTable} {t₀ : α → List ℚ} {resps : α → List (List ℤ)}
+    (hq : ComputableInPolyTime q encIn encNat) (hM : ComputableInPolyTime M encIn RatTable.enc)
+    (ht₀ : ComputableInPolyTime t₀ encIn (encList encRat))
+    (hr : ComputableInPolyTime resps encIn (encList (encList encIntBin))) :
+    ComputableInPolyTime (fun a => qAdicFinish (q a) (M a) (t₀ a) (resps a))
+      encIn (encList encIntBin) := by
+  have _ := computableInPolyTime_qAdicAccum hq (RatTable.enc_numCols_polyTime hM) hr
+  have _ : ComputableInPolyTime (fun a => ((q a ^ (resps a).length : ℕ) : ℤ)) encIn encIntBin :=
+    intBin_natCast.comp (binary_pow.comp (hq.prod (by realize_ppt)))
+  have _ : ComputableInPolyTime
+      (fun a => (ratSolve ⟨M a, qAdicTargetAt (q a) (M a) (t₀ a) (resps a)⟩).solution.getD [])
+      encIn (encList encRat) := by
+    have _ := LinearSolveResult.enc_solution_polyTime (ratSolve_computableInPolyTime.comp
+      (LinearSystemInput.enc_mk_polyTime hM (computableInPolyTime_qAdicTargetAt hq hM ht₀ hr)))
+    realize_ppt
+  realize_ppt [qAdicFinish]
 
 private theorem qAdicLiftInput_enc_bounds (inp : QAdicLiftInput) :
     let L := (QAdicLiftInput.enc inp).length

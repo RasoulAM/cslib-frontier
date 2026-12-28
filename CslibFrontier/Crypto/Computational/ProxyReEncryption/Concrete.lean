@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.ProxyReEncryption
 public import CslibFrontier.Crypto.Game.Experiment
 import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete single-ciphertext hiding bound for `BBS` proxy re-encryption
@@ -95,19 +96,12 @@ theorem ddhRandomExperiment_ddhToBbsSingleMsg_eq {q : ℕ} [NeZero q] {G : Type}
     ProbComp.eval (ddhRandomExperiment q g (ddhToBbsSingleMsg m₀ D)) =
       ProbComp.eval (ddhRandomExperiment q g (ddhToBbsSingleMsg m₁ D)) := by
   simp only [eval_ddhRandomExperiment, ddhToBbsSingleMsg]
-  congr 1; funext a
-  rw [PMF.bind_comm]
-  conv_rhs => rw [PMF.bind_comm]
-  congr 1; funext u
-  have hr (m : G) :
-      ((PMF.uniformOfFintype (ZMod q)).bind fun r =>
-          ProbComp.eval (D (a • g) (u • g, m + r • g))) =
-        (PMF.uniformOfFintype (ZMod q)).bind fun r =>
-          ProbComp.eval (D (a • g) (u • g, r • g)) := by
-    simpa only [add_comm m _] using
-      Cslib.Crypto.uniformOfFintype_bind_smul_add hg m
-        fun x => ProbComp.eval (D (a • g) (u • g, x))
-  exact (hr m₀).trans (hr m₁).symm
+  rhl_swap left c before b
+  rhl_swap right c before b
+  peel_binds a u
+  have hr (m : G) := Cslib.Crypto.uniformOfFintype_bind_smul_add hg m
+    fun x => ProbComp.eval (D (a • g) (u • g, x))
+  simpa only [add_comm m₀, add_comm m₁] using (hr m₀).trans (hr m₁).symm
 
 /-- Pointwise fixed-message single-ciphertext `DDH -> BBS` hiding bound:
 for surjective `· • g`, the distinguishing advantage in `bbsSingleMsgExperiment` is at most
@@ -130,7 +124,7 @@ theorem advantage_bbsSingleMsgExperiment_le_ddh {q : ℕ} [NeZero q] {G : Type}
   have hexp (b : Bool) :
       ProbComp.eval (bbsSingleMsgExperiment q g m₀ m₁ b D) =
         (PMF.uniformOfFintype (ZMod q)ˣ).bind fun a => unifBody (if b then m₁ else m₀) a := by
-    simp only [bbsSingleMsgExperiment, unifBody, ProbComp.eval_bind, ProbComp.eval_uniform]
+    simp only [bbsSingleMsgExperiment, unifBody, rhl_inline, ProbComp.eval_uniform]
   have hunif (m : G) :
       ProbComp.eval (ddhRealExperiment q g (ddhToBbsSingleMsg m D)) =
         (PMF.uniformOfFintype (ZMod q)).bind (unifBody m) := by

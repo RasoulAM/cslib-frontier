@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Module.Concrete
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS
 
 import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Analysis.Real.Pi.Bounds
 
 /-!
@@ -255,20 +256,13 @@ private lemma ckksEncodedGame_eq_moduleLWEReal {d q : ℕ} [NeZero q]
       ModuleLWE.realGame secretLaw errorLaw fun A b =>
         W (shiftWord q (coeffResidues (Negacyclic.castPoly m : Negacyclic (ZMod q) d))
           (ModuleLWE.encodeSample (A, b))) := by
-  rw [distinguishingGame, Game.withSetup, ciphertextLaw_eq]
-  change (PMF.map encodeCiphertext (shiftCtLaw (polyLaw secretLaw) (polyLaw errorLaw)
-    (Negacyclic.castPoly m : Negacyclic (ZMod q) d))).bind _ = _
-  rw [shiftCtLaw_eq_moduleLWE_map]
-  simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw,
-    Bind.bind, Pure.pure, PMF.map_bind, PMF.bind_bind, PMF.pure_bind, PMF.pure_map]
-  have hsw (p : Matrix (Fin 1) (Fin 1) (Fin d → ZMod q) × (Fin 1 → Fin d → ZMod q)) :
-      encodeCiphertext (shiftCt (Negacyclic.castPoly m : Negacyclic (ZMod q) d)
-        (pairToCtEquiv d q p)) =
-      shiftWord q (coeffResidues (Negacyclic.castPoly m : Negacyclic (ZMod q) d))
-        (ModuleLWE.encodeSample p) :=
-    (shiftWord_encodeSample (Negacyclic.castPoly m : Negacyclic (ZMod q) d) p).symm
-  simp_rw [hsw]
-  exact congrArg secretLaw.bind (funext fun s => PMF.bind_comm _ _ _)
+  rw [distinguishingGame, Game.withSetup,
+    show ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m = _ from
+      (ciphertextLaw_eq ..).trans (shiftCtLaw_eq_moduleLWE_map ..)]
+  simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, rhl_inline,
+    shiftWord_encodeSample]
+  rhl_swap right A before e
+  rfl
 
 private lemma ckksUniformGame_eq_moduleLWERandom (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (m : (κ : ℕ) → Negacyclic ℤ (d κ)) (κ : ℕ) (W : List Bool → ProbComp Bool) :
@@ -279,11 +273,8 @@ private lemma ckksUniformGame_eq_moduleLWERandom (d q : ℕ → ℕ) [∀ κ, Ne
           (ModuleLWE.encodeSample (A, b))) := by
   rw [distinguishingGame, Game.withSetup, ModuleLWE.uniformEnsemble,
     ← uniform_map_shiftSample (Negacyclic.castPoly (m κ) : Negacyclic (ZMod (q κ)) (d κ)),
-    PMF.map_comp, PMF.bind_map, ModuleLWE.randomGame_eq]
-  congr 1
-  funext p
-  dsimp only [Function.comp_apply]
-  rw [shiftWord_encodeSample]
+    ModuleLWE.randomGame_eq]
+  simp only [rhl_inline, shiftWord_encodeSample]
 
 private lemma ckksOneTime_uniform_step (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (secret error : (κ : ℕ) → PMF (Fin 1 → Fin (d κ) → ZMod (q κ)))
@@ -475,8 +466,7 @@ private lemma distinguishingGame_zeroNoise_pure {d q : ℕ} [NeZero q]
   have hzero : PMF.pure (0 : Negacyclic (ZMod q) d) =
       (PMF.pure (0 : Negacyclic ℤ d)).map Negacyclic.castPoly := by simp
   rw [distinguishingGame, Game.withSetup, hzero, ciphertextLaw_eq_encrypt]
-  simp only [ProbComp.eval_pure]
-  simp only [Bind.bind, Pure.pure, PMF.map_bind, PMF.bind_bind, PMF.pure_bind, PMF.pure_map]
+  simp only [rhl_inline]
 
 private lemma encrypt_parityAtOne_prob (d q : ℕ) [NeZero q] (hd : 1 ≤ d) (h2 : 2 ∣ q)
     (secretLaw : PMF (Negacyclic (ZMod q) d)) (m : Negacyclic ℤ d) (κ : ℕ) :
@@ -650,13 +640,9 @@ private lemma coeffZeroEqZero_prob_of_bit (d q : ℕ → ℕ) [∀ κ, NeZero (q
     distinguishingGame (encodedEnsemble d q (fun _ => PMF.pure 0)
       (fun _ => PMF.pure 0) m κ) (coeffZeroEqZeroDistinguisher κ) true =
       (PMF.pure res) true := by
-  rw [encodedEnsemble_eq]
-  change distinguishingGame
-      (PMF.map encodeCiphertext (ciphertextLaw (PMF.pure 0) (PMF.pure 0) (m κ)))
-      (fun bs => pure (coeffZeroEqZeroWord bs)) true = _
-  rw [distinguishingGame_zeroNoise_pure, PMF.pure_bind]
-  simp_rw [hstep]
-  simp
+  unfold coeffZeroEqZeroDistinguisher
+  simp only [encodedEnsemble_eq, distinguishingGame_zeroNoise_pure, rhl_inline, hstep,
+    PMF.bind_const]
 
 private lemma coeffZeroEqZero_prob_zero (d q : ℕ → ℕ) [∀ κ, NeZero (q κ)]
     (hd : ∀ κ, 1 ≤ d κ) (κ : ℕ) :

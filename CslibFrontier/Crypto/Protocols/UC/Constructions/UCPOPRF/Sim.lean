@@ -258,15 +258,16 @@ theorem poprfCandidatePK_eq_some_of_tweak (F : DecodablePrimeOrderGroupFamily) (
     return (m.val, { c with h3Cache := (info, m.val) :: c.h3Cache })
 
 /-- Look up or lazily sample `H_chal(c.desc, tweakedPK, b, a, t₁, t₂)` in
-`{0, ..., F.order c.desc - 1}`. -/
+`{1, ..., F.order c.desc - 1}` (nonzero scalars `(ZMod (F.order c.desc))ˣ`). -/
 @[expose] noncomputable def simEnsureHChal (F : DecodablePrimeOrderGroupFamily)
     (key : List Bool × List Bool × List Bool × List Bool × List Bool) (c : POPRFSimCore F) :
     SimProg F (ℕ × POPRFSimCore F) :=
   match c.hChalCache.lookup key with
   | some ch => pure (ch, c)
   | none => do
-    let ch ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc)))
-    return (ch.val, { c with hChalCache := (key, ch.val) :: c.hChalCache })
+    let ch ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc))ˣ)
+    let chVal : ℕ := (ch : ZMod (F.order c.desc)).val
+    return (chVal, { c with hChalCache := (key, chVal) :: c.hChalCache })
 
 /-- Sample a fresh `outBits κ`-bit `H₂` digest and prepend it to `c.h2Cache`. -/
 @[expose] noncomputable def simSampleH2 (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ)
@@ -373,12 +374,12 @@ noncomputable def simHandleRO (F : DecodablePrimeOrderGroupFamily) (outBits : �
       else
         let b := F.smul (c.desc, (t⁻¹ : ZMod (F.order c.desc)).val, a)
         let tweakedPK := F.encode c.desc (t • F.generator c.desc)
-        let w ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc)))
-        let t1 := F.encode c.desc (w • F.generator c.desc)
-        let t2 := F.smul (c.desc, w.val, b)
+        let w ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order c.desc))ˣ)
+        let t1 := F.encode c.desc ((w : ZMod (F.order c.desc)) • F.generator c.desc)
+        let t2 := F.smul (c.desc, (w : ZMod (F.order c.desc)).val, b)
         let (cChal, c₂) ← simEnsureHChal F (tweakedPK, b, a, t1, t2) c₁
         let cMod : ZMod (F.order c.desc) := (cChal : ZMod (F.order c.desc))
-        let sResp : ZMod (F.order c.desc) := w - cMod * t
+        let sResp : ZMod (F.order c.desc) := (w : ZMod (F.order c.desc)) - cMod * t
         let π : DLEQProof := { challenge := cMod.val, response := sResp.val }
         return (.ack, { c₂ with
           simResp := some { info := info, evalElem := b, proof := π }
@@ -396,12 +397,14 @@ noncomputable def simHandleRO (F : DecodablePrimeOrderGroupFamily) (outBits : �
           else
             let t1 := dleqRecomputeT1 F c.desc tweakedPK π
             let t2 := dleqRecomputeT2 F c.desc b aSim π
-            let (cChal, c₂) ← simEnsureHChal F (tweakedPK, b, aSim, t1, t2) c₁
-            if cChal == π.challenge then do
-              let _ ← queryNet (NetQ := POPRFIdealNetQ) (NetR := POPRFIdealNetR F) (.inr .deliver)
-              let resp' := if (0 : Fin 2) ∈ C then c₂.simResp else none
-              return (.ack, { c₂ with simResp := resp', simBlinded := none })
-            else pure (.ack, c₂)
+            if t1 == F.encode c.desc 0 || t2 == F.encode c.desc 0 then pure (.ack, c₁)
+            else
+              let (cChal, c₂) ← simEnsureHChal F (tweakedPK, b, aSim, t1, t2) c₁
+              if cChal == π.challenge then do
+                let _ ← queryNet (NetQ := POPRFIdealNetQ) (NetR := POPRFIdealNetR F) (.inr .deliver)
+                let resp' := if (0 : Fin 2) ∈ C then c₂.simResp else none
+                return (.ack, { c₂ with simResp := resp', simBlinded := none })
+              else pure (.ack, c₂)
       else pure (.ack, c)
     | none => pure (.ack, c)
 
@@ -635,7 +638,7 @@ private theorem simEnsureHChal_isQueryBounded (F : DecodablePrimeOrderGroupFamil
   | some _ => exact .pure _ 1
   | none =>
     exact (Machine.isQueryBounded_sample
-      (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc)))).bind_pure
+      (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc))ˣ)).bind_pure
 
 private theorem simSampleH2_isQueryBounded (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ)
     (κ : ℕ) (x info u : List Bool) (c : POPRFSimCore F) :
@@ -733,7 +736,7 @@ private theorem simHandleNet_isQueryBounded (F : DecodablePrimeOrderGroupFamily)
       split_ifs
       · exact .pure _ 2
       · exact ((Machine.isQueryBounded_sample
-          (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc)))).bind fun _ =>
+          (ProbComp.isQueryBounded_uniform (ZMod (F.order c.desc))ˣ)).bind fun _ =>
             (simEnsureHChal_isQueryBounded F _ c₁).bind_pure).mono (by omega)
     · exact .pure _ 3
   | deliverToClient b π =>
@@ -742,26 +745,22 @@ private theorem simHandleNet_isQueryBounded (F : DecodablePrimeOrderGroupFamily)
     | none => exact .pure _ 3
     | some sb =>
       dsimp only
-      by_cases hallow : allowDeliverToClient F C c.desc st.committedKey c.simResp sb.1 b π
-      · simp only [hallow, ↓reduceIte]
-        cases st.committedKey with
+      split
+      · cases st.committedKey with
         | none => exact .pure _ 3
         | some pk =>
           refine ((simEnsureH3_isQueryBounded F sb.1 c).bind (m := 2) fun (m, c₁) => ?_).mono
             (by omega)
           dsimp only
-          by_cases htw : tweakPKWord F c.desc pk m == F.encode c.desc 0
-          · simp only [htw, ↓reduceIte]
-            exact .pure _ 2
-          · simp only [htw]
-            refine ((simEnsureHChal_isQueryBounded F _ c₁).bind (m := 1)
-                fun (ch, c₂) => by
-              split_ifs
-              all_goals first
-                | exact (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind_pure
-                | exact .pure _ 1).mono (by omega)
-      · simp only [hallow]
-        exact .pure _ 3
+          split
+          · exact .pure _ 2
+          · split
+            · exact .pure _ 2
+            · refine ((simEnsureHChal_isQueryBounded F _ c₁).bind (m := 1) fun _ => by
+                split
+                · exact (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind_pure
+                · exact .pure _ 1).mono (by omega)
+      · exact .pure _ 3
 
 private theorem simWithCore_isQueryBounded {α : Type} (F : DecodablePrimeOrderGroupFamily)
     (C : Finset (Fin 2)) (fallback : α) {B : ℕ}
@@ -817,5 +816,84 @@ theorem poprfSim_polyBounded (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ
       exact .pure _ 7
   · exact simWithCore_isQueryBounded F C _ (B := 4)
       (fun _ c => (simHandleRO_isQueryBounded F outBits s.secParam C roQ c).bind_pure) s
+
+/-! ### Inline simulator nonzero-challenge and commitment witnesses -/
+
+-- Fresh `simEnsureHChal` samples stay nonzero in `{1, ..., F.order c.desc - 1}`.
+private example (F : DecodablePrimeOrderGroupFamily) {σ : Type*}
+    (net : POPRFIdealNetQ → σ → PMF (POPRFIdealNetR F × σ)) (st : σ)
+    (key : List Bool × List Bool × List Bool × List Bool × List Bool) (c : POPRFSimCore F)
+    (hmiss : c.hChalCache.lookup key = none) {ch : ℕ} {c' : POPRFSimCore F} {st' : σ}
+    (hm : ((ch, c'), st') ∈ (ProbOracleComp.runWith net (simEnsureHChal F key c) st).support) :
+    0 < ch ∧ ch < F.order c.desc := by
+  simp only [simEnsureHChal, hmiss, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_pure, ProbComp.eval_uniform, PMF.mem_support_bind_iff,
+    PMF.mem_support_map_iff, PMF.mem_support_pure_iff, Prod.mk.injEq] at hm
+  rcases hm with ⟨⟨u, -⟩, ⟨u', -, rfl, -⟩, ⟨rfl, -⟩, -⟩
+  exact ⟨Nat.pos_of_ne_zero (by simp [ZMod.val_eq_zero]), ZMod.val_lt _⟩
+
+-- `simHandleNet (.deliverToServer)` never emits a response with `dleqRecomputeT1 = encode 0`.
+private example (F : DecodablePrimeOrderGroupFamily) {σ : Type*}
+    (net : POPRFIdealNetQ → σ → PMF (POPRFIdealNetR F × σ)) (st0 : σ)
+    (C : Finset (Fin 2)) (st : POPRFStatus F.Desc) (info a : List Bool) (c : POPRFSimCore F)
+    {m : ℕ} (hm3 : c.h3Cache.lookup info = some m)
+    (hallow : allowDeliverToServer F C c.desc st.committedKey c.simUsedLog st.allowedLog c.simResp
+      (c.simBlinded.map fun (info, _, blindedMsg) => { info := info, blindedMsg := blindedMsg })
+      info a = true)
+    (ht : (c.key : ZMod (F.order c.desc)) + (m : ZMod (F.order c.desc)) ≠ 0)
+    {r : POPRFNetR F.Desc} {c' : POPRFSimCore F} {st' : σ}
+    (hm : ((r, c'), st') ∈
+      (ProbOracleComp.runWith net (simHandleNet F C st (.deliverToServer info a) c) st0).support) :
+    ∃ resp, c'.simResp = some resp ∧
+      dleqRecomputeT1 F c.desc
+        (F.encode c.desc (((c.key : ZMod (F.order c.desc)) + (m : ZMod (F.order c.desc))) •
+          F.generator c.desc)) resp.proof ≠ F.encode c.desc 0 := by
+  have ht_beq : (((c.key : ZMod (F.order c.desc)) + (m : ZMod (F.order c.desc))) == 0) = false :=
+    beq_false_of_ne ht
+  dsimp only [simHandleNet] at hm
+  simp only [hallow, ↓reduceIte, simEnsureH3, hm3, ht_beq, Bool.false_eq_true,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
+    ProbComp.eval_uniform, PMF.pure_bind, PMF.mem_support_bind_iff, PMF.mem_support_map_iff,
+    PMF.mem_support_pure_iff, Prod.mk.injEq] at hm
+  rcases hm with ⟨⟨w, -⟩, ⟨w', -, rfl, -⟩, ⟨⟨cChal, c₂⟩, -⟩, -, ⟨-, rfl⟩, -⟩
+  refine ⟨_, rfl, ?_⟩
+  dsimp only
+  rw [dleqRecomputeT1_encode, smul_smul, ← add_smul, sub_add_cancel]
+  intro h0
+  have h1 : (w : ZMod (F.order c.desc)) • F.generator c.desc =
+      (0 : ZMod (F.order c.desc)) • F.generator c.desc := by
+    rw [zero_smul]
+    exact F.encode_injective c.desc h0
+  exact w.ne_zero (F.smul_generator_injective c.desc h1)
+
+-- `simHandleNet (.deliverToClient)` rejects proofs whose recomputed `t1` or `t2` equals `encode 0`
+-- without invoking `fpoprf.deliver` or clearing `simBlinded`.
+private example (F : DecodablePrimeOrderGroupFamily) {σ : Type*}
+    (net : POPRFIdealNetQ → σ → PMF (POPRFIdealNetR F × σ)) (st0 : σ)
+    (C : Finset (Fin 2)) (st : POPRFStatus F.Desc) (b : List Bool) (π : DLEQProof)
+    (c : POPRFSimCore F) {info aSim pk : List Bool} {sc : UnitScalar} {m : ℕ}
+    (hb : c.simBlinded = some (info, sc, aSim)) (hpk : st.committedKey = some pk)
+    (hm3 : c.h3Cache.lookup info = some m)
+    (ht0 : dleqRecomputeT1 F c.desc (tweakPKWord F c.desc pk m) π = F.encode c.desc 0 ∨
+      dleqRecomputeT2 F c.desc b aSim π = F.encode c.desc 0) :
+    ProbOracleComp.runWith net (simHandleNet F C st (.deliverToClient b π) c) st0 =
+      PMF.pure ((.ack, c), st0) := by
+  dsimp only [simHandleNet]
+  rw [hb]
+  dsimp only
+  by_cases hallow : allowDeliverToClient F C c.desc st.committedKey c.simResp info b π = true
+  · simp only [hallow, ↓reduceIte]
+    rw [hpk]
+    dsimp only [simEnsureH3]
+    rw [hm3]
+    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure, PMF.pure_bind]
+    by_cases htw : (tweakPKWord F c.desc pk m == F.encode c.desc 0) = true
+    · simp only [htw, ↓reduceIte, ProbOracleComp.runWith_pure]
+    · rcases ht0 with h1 | h2
+      · simp only [htw, Bool.false_eq_true, ↓reduceIte, h1, beq_self_eq_true, Bool.true_or,
+          ProbOracleComp.runWith_pure]
+      · simp only [htw, Bool.false_eq_true, ↓reduceIte, h2, beq_self_eq_true, Bool.or_true,
+          ProbOracleComp.runWith_pure]
+  · simp only [hallow, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_pure]
 
 end Cslib.Crypto.Protocols.UC.POPRF

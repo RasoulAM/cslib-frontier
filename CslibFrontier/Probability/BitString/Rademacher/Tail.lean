@@ -24,6 +24,8 @@ The two-sided bound is used for bilinear forms of random symmetric sign matrices
 
 * `Cslib.BitString.dens_sum_mul_signVal_ge_le`: the one-sided sub-Gaussian bound.
 * `Cslib.BitString.dens_abs_sum_mul_signVal_ge_le`: the two-sided bound.
+* `Cslib.BitString.expect_abs_sum_mul_signVal_tail_le`: the first absolute moment on the
+  tail of a normalized sum [O'Donnell, Lemma 5.31][ODonnell2014].
 -/
 
 public section
@@ -91,5 +93,36 @@ theorem dens_abs_sum_mul_signVal_ge_le (a : ι → ℝ) {V t : ℝ}
           rw [two_mul]
           exact add_le_add (dens_sum_mul_signVal_ge_le a hV ha ht)
             (dens_sum_mul_signVal_ge_le (fun i => -a i) hV hneg ht)
+
+private theorem abs_tail_le_exp_sum {s : ℝ} (hs : 1 ≤ s) (y : ℝ) :
+    (if s < |y| then |y| else 0) ≤ s * exp (-(s ^ 2)) * (exp (s * y) + exp (-s * y)) := by
+  have hs0 : 0 < s := by linarith
+  split_ifs with hy
+  · calc
+      |y| ≤ s * (s * (|y| - s) + 1) := by
+        nlinarith [mul_nonneg (show 0 ≤ s ^ 2 - 1 by nlinarith) (sub_nonneg.mpr hy.le)]
+      _ ≤ s * exp (s * (|y| - s)) :=
+        mul_le_mul_of_nonneg_left (add_one_le_exp _) hs0.le
+      _ = s * exp (-(s ^ 2)) * exp (s * |y|) := by
+        rw [mul_assoc, ← exp_add]
+        ring_nf
+      _ ≤ _ := by
+        refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+        simpa only [abs_mul, abs_of_pos hs0, neg_mul] using exp_abs_le (s * y)
+  · positivity
+
+/-- For a normalized linear form `ℓ`, the expectation of `|ℓ|` on the tail `|ℓ| > s` is at most
+`2s exp(-s²/2)`, improving the factor `2s + 2` in [O'Donnell, Lemma 5.31][ODonnell2014]. -/
+theorem expect_abs_sum_mul_signVal_tail_le {a : ι → ℝ} (ha : ∑ i, a i ^ 2 = 1)
+    {s : ℝ} (hs : 1 ≤ s) :
+    (𝔼 x : ι → Bool, if s < |∑ i, a i * signVal (x i)| then
+      |∑ i, a i * signVal (x i)| else 0) ≤ 2 * s * exp (-(s ^ 2 / 2)) := by
+  refine (expect_le_expect fun x _ => abs_tail_le_exp_sum hs (∑ i, a i * signVal (x i))).trans ?_
+  rw [← mul_expect, expect_add_distrib]
+  have hs0 : 0 < s := by linarith
+  refine (mul_le_mul_of_nonneg_left (add_le_add (expect_exp_mul_sum_mul_signVal_le a s)
+    (expect_exp_mul_sum_mul_signVal_le a (-s))) (by positivity)).trans_eq ?_
+  rw [ha, neg_sq, mul_one, show -(s ^ 2 / 2) = -(s ^ 2) + s ^ 2 / 2 by ring, exp_add]
+  ring
 
 end Cslib.BitString

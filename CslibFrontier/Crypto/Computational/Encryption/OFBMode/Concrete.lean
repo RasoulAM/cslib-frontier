@@ -18,6 +18,7 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -186,10 +187,9 @@ private theorem succProbability_ofbCpaGame_fixedPoint_true {n ℓ : ℕ} (hn : 1
       (ofbCpaGame (fun f : BitString n → BitString n => f) ℓ true (ofbFixedPointAdversary n)) =
       0 := by
   refine Game.succProbability_eq_zero_of_support fun r hr => ?_
-  supp_cases hr [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary,
-    ProbOracleComp.run_bind, ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure,
-    blockModeSelect, List.length_cons, List.length_nil, hℓ, and_self, ofbEncryptBlocks, ofbChain,
-    List.zipWith_cons_cons, List.zipWith_nil_left, add_zero] with ⟨f, _, ⟨iv, rfl⟩, rfl⟩
+  supp_cases hr [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary, blockModeOracle,
+    blockModeSelect, rhl_inline, List.length_cons, List.length_nil, hℓ, and_self, ofbEncryptBlocks,
+    ofbChain, List.zipWith_cons_cons, List.zipWith_nil_left, add_zero] with ⟨f, iv, rfl⟩
   exact decide_eq_false fun ⟨h1, h2⟩ =>
     bitString_add_one_ne_self hn iv (by simpa only [h1] using h2)
 
@@ -202,20 +202,11 @@ private theorem eval_ofbCpaGame_fixedPoint_false_true {n ℓ : ℕ} (hℓ : 2 �
     by_cases h : f iv = iv
     · simp [h]
     · simp [h, Ne.symm h]
-  have heq :
-      ofbCpaGame (fun f : BitString n → BitString n => f) ℓ false (ofbFixedPointAdversary n) =
-        (PMF.uniformOfFintype (BitString n)).bind fun iv =>
-          (PMF.uniformOfFintype (BitString n → BitString n)).bind fun f =>
-            PMF.pure (decide (iv = f iv)) := by
-    rw [PMF.bind_comm]
-    simp only [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary,
-      ProbComp.eval_bind, ProbComp.eval_uniform, ProbOracleComp.run_bind,
-      ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure,
-      blockModeSelect, List.length_cons, List.length_nil, hℓ, and_self,
-      ↓reduceIte, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-      ofbEncryptBlocks, ofbChain, List.zipWith_cons_cons, List.zipWith_nil_left,
-      add_zero, Bool.false_eq_true, hdec]
-  rw [heq]
+  simp only [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary, blockModeOracle,
+    blockModeSelect, rhl_inline, ProbComp.eval_uniform, List.length_cons, List.length_nil, hℓ,
+    and_self, ↓reduceIte, ofbEncryptBlocks, ofbChain, List.zipWith_cons_cons,
+    List.zipWith_nil_left, add_zero, Bool.false_eq_true, hdec]
+  rhl_swap left iv to_front
   refine Probability.PMF.bind_apply_of_forall _ fun iv => ?_
   rw [Probability.PMF.eval_uniformOfFintype_pi_eq_const, BitString.card, Nat.cast_pow,
     Nat.cast_ofNat]

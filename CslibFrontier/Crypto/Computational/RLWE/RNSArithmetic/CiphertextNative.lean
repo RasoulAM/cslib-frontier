@@ -32,11 +32,12 @@ reusing `CslibFrontier/Crypto/Computational/SIS/Native.lean` and
    `rnsPolyScaleResidues`, `rnsCtAddResidues`, `rnsCtSubResidues`, `rnsCtNegResidues`,
    `rnsCtMulConstResidues`): componentwise operations keeping all moduli, scalars, and residues in
    binary `encNat` (no degree parameter `d`).
-3. **Relinearization and prime-dropping modulus switching** (`rnsRelinResidues`,
-   `rnsMulRelinResidues`, `bgvRNSModDownCtResidues`): centered-CRT relinearization reusing
-   `Cslib.Crypto.negacyclicInnerResidues` and `Cslib.Crypto.addResidues`, ciphertext multiplication
-   followed by relinearization, and prime-dropping BGV-style modulus switching reusing
-   `RLWE.bgvRNSModDownPolyResidues` whenever
+3. **Relinearization, phase extraction, and prime-dropping modulus switching** (`rnsRelinResidues`,
+   `rnsMulRelinResidues`, `rnsPhaseResidues`, `rnsPhaseIntResidues`, `bgvRNSModDownCtResidues`):
+   centered-CRT relinearization reusing `Cslib.Crypto.negacyclicInnerResidues` and
+   `Cslib.Crypto.addResidues`, ciphertext multiplication followed by relinearization, limbwise and
+   CRT-lifted centered-integer decryption phase extraction, and prime-dropping BGV-style modulus
+   switching reusing `RLWE.bgvRNSModDownPolyResidues` whenever
    `d ≠ 0 → ¬ B.init.Q ∣ t → Nat.Coprime t (B.q (Fin.last k))`.
 4. **Uniform polynomial-time certificates and witnesses**: `@[fun_prop]` `ComputableInPolyTime`
    certificates keeping all moduli, plaintext modulus `t`, scalar `c`, and residues in binary
@@ -66,8 +67,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.rnsCtNegResidues`, `Cslib.Crypto.RLWE.rnsCtMulConstResidues`: limbwise RNS
   ciphertext addition, subtraction, negation, and natural-scalar multiplication.
 * `Cslib.Crypto.RLWE.rnsRelinResidues`, `Cslib.Crypto.RLWE.rnsMulRelinResidues`,
+  `Cslib.Crypto.RLWE.rnsPhaseResidues`, `Cslib.Crypto.RLWE.rnsPhaseIntResidues`,
   `Cslib.Crypto.RLWE.bgvRNSModDownCtResidues`: native relinearization, relinearized
-  multiplication, and prime-dropping modulus switching.
+  multiplication, limbwise and centered-integer phase extraction, and prime-dropping modulus
+  switching.
 
 ## Main results
 
@@ -75,7 +78,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.rnsPolyScaleResidues_eq`, `Cslib.Crypto.RLWE.rnsCtAddResidues_eq`,
   `Cslib.Crypto.RLWE.rnsCtSubResidues_eq`, `Cslib.Crypto.RLWE.rnsCtNegResidues_eq`,
   `Cslib.Crypto.RLWE.rnsCtMulConstResidues_eq`, `Cslib.Crypto.RLWE.rnsRelinResidues_eq`,
-  `Cslib.Crypto.RLWE.rnsMulRelinResidues_eq`, `Cslib.Crypto.RLWE.bgvRNSModDownCtResidues_eq`:
+  `Cslib.Crypto.RLWE.rnsMulRelinResidues_eq`, `Cslib.Crypto.RLWE.rnsPhaseResidues_eq`,
+  `Cslib.Crypto.RLWE.rnsPhaseIntResidues_eq`, `Cslib.Crypto.RLWE.bgvRNSModDownCtResidues_eq`:
   exact algebraic agreement with `RNSArithmetic`.
 * `Cslib.Crypto.RLWE.computableInPolyTime_rnsPolySubResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsPolyNegResidues`,
@@ -86,6 +90,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsCtMulConstResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsRelinResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsMulRelinResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_rnsPhaseResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_rnsPhaseIntResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_bgvRNSModDownCtResidues`: uniform `@[fun_prop]`
   polynomial-time certificates.
 
@@ -268,6 +274,19 @@ centered CRT digits and accumulating each limb with `Cslib.Crypto.addResidues` a
   let c2 := rnsPolyMulResidues d qs ct₁.1 ct₂.1
   rnsRelinResidues d qs rlk c0 c1 c2
 
+/-- Native limbwise RNS decryption phase `b_i - a_i * s_i` modulo each modulus `q` in `qs`. -/
+@[expose] def rnsPhaseResidues (d : ℕ) (qs : List ℕ) (s : List (List ℕ))
+    (rct : List (List ℕ) × List (List ℕ)) : List (List ℕ) :=
+  (qs.zip (s.zip (rct.1.zip rct.2))).map fun (q, s_i, a_i, b_i) =>
+    subResidues q b_i (negacyclicMulResidues d q a_i s_i)
+
+/-- Native CRT-lifted centered-integer decryption phase over `(-qs.prod / 2, qs.prod / 2]`,
+reusing `rnsPhaseResidues`, `RLWE.rnsDecodePoly`, and `Cslib.Crypto.valMinAbsResidue`. -/
+@[expose] def rnsPhaseIntResidues (d : ℕ) (qs : List ℕ) (s : List (List ℕ))
+    (rct : List (List ℕ) × List (List ℕ)) : List ℤ :=
+  let Q := qs.prod
+  (rnsDecodePoly d qs (rnsPhaseResidues d qs s rct)).map (valMinAbsResidue Q)
+
 /-- Native pure-RNS prime-dropping BGV modulus switch realizing `RLWE.bgvRNSModDownCt`, dropping
 the last modulus in `qs` by reusing `RLWE.bgvRNSModDownPolyResidues`. -/
 @[expose] def bgvRNSModDownCtResidues (qs : List ℕ) (t : ℕ)
@@ -390,6 +409,41 @@ theorem rnsMulRelinResidues_eq {k d : ℕ} (B : RNSBasis k)
     rnsPolyAddResidues_eq B fa fb
   rw [hmul, hmul, hmul, hmul, hadd, rnsPolyNegResidues_eq]
   exact rnsRelinResidues_eq B rlk fun i => tensorMul (rct₁ i) (rct₂ i)
+
+/-- `rnsPhaseResidues` computes exact limbwise decryption phases `(rct i).phase (s i)`. -/
+theorem rnsPhaseResidues_eq {k d : ℕ} (B : RNSBasis k)
+    (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
+    (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
+    rnsPhaseResidues d (List.ofFn B.q) (rnsPolyResidues B s) (rnsCtResidues B rct) =
+      rnsPolyResidues B fun i => (rct i).phase (s i) := by
+  simp only [rnsPhaseResidues, rnsPolyResidues, rnsCtResidues, Cslib.ForMathlib.List.zip_ofFn,
+    List.map_ofFn]
+  refine congrArg List.ofFn <| funext fun i => ?_
+  have : NeZero (B.q i) := ⟨B.q_ne_zero i⟩
+  have hmul : negacyclicMulResidues d (B.q i) (polyResidues (rct i).mask.coeffs)
+      (polyResidues (s i).coeffs) = polyResidues ((rct i).mask * s i).coeffs := by
+    simpa only [polyResidues, Negacyclic.coeffs_mul] using
+      negacyclicMulResidues_ofFn (B.q_pos i) (rct i).mask.coeffs (s i).coeffs
+  rw [Function.comp_apply, hmul, subResidues_polyResidues]
+  rfl
+
+/-- `rnsPhaseIntResidues` agrees unconditionally with the centered CRT-lifted integer phase
+`centerLiftPoly ((rnsPolyEquiv B d).symm fun i => (rct i).phase (s i))` for all `k, d : ℕ`
+(including `k = 0`, `d = 0`, and even-`B.Q` midpoints). -/
+theorem rnsPhaseIntResidues_eq {k d : ℕ} (B : RNSBasis k)
+    (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
+    (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
+    rnsPhaseIntResidues d (List.ofFn B.q) (rnsPolyResidues B s) (rnsCtResidues B rct) =
+      List.ofFn
+        (centerLiftPoly ((rnsPolyEquiv B d).symm fun i => (rct i).phase (s i))).coeffs := by
+  have hQ : (List.ofFn B.q).prod = B.Q := by
+    rw [List.prod_ofFn]
+    rfl
+  have : NeZero B.Q := ⟨B.Q_ne_zero⟩
+  dsimp only [rnsPhaseIntResidues]
+  rw [rnsPhaseResidues_eq, rnsPolyResidues, rnsDecodePoly_eq, hQ, polyResidues, List.map_ofFn]
+  refine congrArg List.ofFn <| funext fun r => ?_
+  simp only [Function.comp_apply, valMinAbsResidue_val, coeffs_centerLiftPoly]
 
 /-- `bgvRNSModDownCtResidues` computes exact residue tables of `RLWE.bgvRNSModDownCt` whenever
 `d ≠ 0 → ¬ B.init.Q ∣ t → Nat.Coprime t (B.q (Fin.last k))` (covering `k = 0`, `d = 0`, `t = 0`,
@@ -531,6 +585,42 @@ theorem computableInPolyTime_rnsMulRelinResidues {α : Type} {enc : α ↪ List 
       enc encRNSCtResidues := by
   realize_ppt [rnsMulRelinResidues]
 
+/-- `rnsPhaseResidues` is computable in uniform polynomial time with unary `d` and binary moduli
+and residues. -/
+@[fun_prop]
+theorem computableInPolyTime_rnsPhaseResidues {α : Type} {enc : α ↪ List Bool}
+    {d : α → ℕ} {qs : α → List ℕ} {s : α → List (List ℕ)}
+    {rct : α → List (List ℕ) × List (List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hqs : ComputableInPolyTime qs enc (encList encNat))
+    (hs : ComputableInPolyTime s enc encPolyVecResidues)
+    (hrct : ComputableInPolyTime rct enc encRNSCtResidues) :
+    ComputableInPolyTime (fun x => rnsPhaseResidues (d x) (qs x) (s x) (rct x))
+      enc encPolyVecResidues := by
+  realize_ppt [rnsPhaseResidues]
+
+/-- `rnsPhaseIntResidues` is computable in uniform polynomial time with unary `d` and binary
+moduli and residues, outputting signed binary integers `encList encIntBin`. -/
+@[fun_prop]
+theorem computableInPolyTime_rnsPhaseIntResidues {α : Type} {enc : α ↪ List Bool}
+    {d : α → ℕ} {qs : α → List ℕ} {s : α → List (List ℕ)}
+    {rct : α → List (List ℕ) × List (List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hqs : ComputableInPolyTime qs enc (encList encNat))
+    (hs : ComputableInPolyTime s enc encPolyVecResidues)
+    (hrct : ComputableInPolyTime rct enc encRNSCtResidues) :
+    ComputableInPolyTime (fun x => rnsPhaseIntResidues (d x) (qs x) (s x) (rct x))
+      enc (encList encIntBin) := by
+  have hph : ComputableInPolyTime
+      (fun x => rnsDecodePoly (d x) (qs x) (rnsPhaseResidues (d x) (qs x) (s x) (rct x)))
+      enc (encList encNat) := by realize_ppt
+  have hQ : ComputableInPolyTime (fun x : α × ℕ => (qs x.1).prod) (encProd enc encNat) encNat :=
+    ComputableInPolyTime.binary_prod.comp (hqs.comp (ComputableInPolyTime.fst enc encNat))
+  have hz : ComputableInPolyTime (fun x : α × ℕ => valMinAbsResidue (qs x.1).prod x.2)
+      (encProd enc encNat) encIntBin :=
+    ComputableInPolyTime.valMinAbsResidue hQ (ComputableInPolyTime.snd enc encNat)
+  exact ComputableInPolyTime.mapWith hz ComputableInPolyTime.id' hph
+
 /-- `bgvRNSModDownCtResidues` is computable in uniform polynomial time with binary moduli,
 plaintext modulus `t`, and residues. -/
 @[fun_prop]
@@ -574,12 +664,18 @@ private example :
       rnsCtNegResidues qs c1 = rnsCtResidues B (-rct₁) ∧
       rnsCtMulConstResidues qs 3 c1 = rnsCtResidues B (fun i => (3 : ZMod (B.q i)) • rct₁ i) ∧
       rnsMulRelinResidues 2 qs rlkr c1 c2 = rnsCtResidues B (rnsMulRelin B rlk rct₁ rct₂) ∧
+      rnsPhaseResidues 2 qs (rnsPolyResidues B fa) c1 =
+        rnsPolyResidues B (fun i => (rct₁ i).phase (fa i)) ∧
+      rnsPhaseIntResidues 2 qs (rnsPolyResidues B fa) c1 =
+        List.ofFn
+          (centerLiftPoly ((rnsPolyEquiv B 2).symm fun i => (rct₁ i).phase (fa i))).coeffs ∧
       bgvRNSModDownCtResidues qs 5 c1 = rnsCtResidues B.init (bgvRNSModDownCt B 5 rct₁) ∧
       bgvRNSModDownCtResidues qs 17 c1 = rnsCtResidues B.init (bgvRNSModDownCt B 17 rct₁) := by
   intro B fa fb rct₁ rct₂ rlk qs c1 c2 rlkr
   exact ⟨rnsPolySubResidues_eq B fa fb, rnsPolyNegResidues_eq B fa, rnsPolyScaleResidues_eq B 3 fa,
     rnsCtAddResidues_eq B rct₁ rct₂, rnsCtSubResidues_eq B rct₁ rct₂, rnsCtNegResidues_eq B rct₁,
     rnsCtMulConstResidues_eq B 3 rct₁, rnsMulRelinResidues_eq B rlk rct₁ rct₂,
+    rnsPhaseResidues_eq B fa rct₁, rnsPhaseIntResidues_eq B fa rct₁,
     bgvRNSModDownCtResidues_eq B (fun _ _ => by decide) rct₁,
     bgvRNSModDownCtResidues_eq B (fun _ h => absurd (by decide : B.init.Q ∣ 17) h) rct₁⟩
 
@@ -593,12 +689,35 @@ private example :
       rnsPolySubResidues [17] [[3, 4]] [[5, 2]] = [[15, 2]] ∧
       rnsPolyNegResidues [17] [[0, 3]] = [[0, 14]] ∧
       rnsPolyScaleResidues [17] 3 [[3, 6]] = [[9, 1]] ∧
+      rnsPhaseIntResidues 2 [2, 3] [[0, 0], [0, 0]] ([[0, 0], [0, 0]], [[1, 1], [0, 2]]) =
+        [3, -1] ∧
+      rnsPhaseIntResidues 0 [17, 19] [[], []] ([[], []], [[], []]) = [] ∧
+      rnsPhaseIntResidues 2 [] [] ([], []) = [0, 0] ∧
       rnsCtAddResidues (List.ofFn B0.q) (rnsCtResidues (d := 2) B0 (fun i => i.elim0))
           (rnsCtResidues (d := 2) B0 (fun i => i.elim0)) =
         rnsCtResidues (d := 2) B0 (fun i => i.elim0) ∧
       bgvRNSModDownCtResidues [17, 19] 0 ([[], []], [[], []]) = ([[]], [[]]) := by
   intro B0
-  exact ⟨by decide, by decide, by decide, by decide,
+  have hmid : rnsPhaseIntResidues 2 [2, 3] [[0, 0], [0, 0]]
+      ([[0, 0], [0, 0]], [[1, 1], [0, 2]]) = [3, -1] := by
+    let Beven : RNSBasis 2 :=
+      { q := ![2, 3]
+        hq := fun i => by fin_cases i <;> decide
+        hcop := fun i j h => by
+          fin_cases i <;> fin_cases j <;> first | exact absurd rfl h | decide }
+    let sEven : ∀ i : Fin 2, Negacyclic (ZMod (Beven.q i)) 2 := fun _ => 0
+    let rctEven : ∀ i : Fin 2, Ciphertext 2 (Beven.q i) :=
+      fun _ => ⟨0, Negacyclic.ofCoeffs ![3, 5]⟩
+    let m : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![3, -1]
+    have hph (i : Fin 2) : (rctEven i).phase (sEven i) = castPoly (q := Beven.q i) m :=
+      Negacyclic.ext <| funext fun r => by fin_cases i <;> fin_cases r <;> decide
+    have h := rnsPhaseIntResidues_eq Beven sEven rctEven
+    rw [show List.ofFn Beven.q = [2, 3] by decide,
+      show rnsPolyResidues Beven sEven = [[0, 0], [0, 0]] by decide,
+      show rnsCtResidues Beven rctEven = ([[0, 0], [0, 0]], [[1, 1], [0, 2]]) by decide] at h
+    rw [h, rnsPolyEquiv_symm_eq_castPoly Beven _ m hph]
+    decide
+  exact ⟨by decide, by decide, by decide, by decide, hmid, by decide, by decide,
     rnsCtAddResidues_eq B0 (fun i => i.elim0) (fun i => i.elim0), by decide⟩
 
 end Cslib.Crypto.RLWE

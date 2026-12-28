@@ -41,6 +41,8 @@ can be fixed on the blocks of `I` at the cost of a factor `2 ^ (m #I)`.
 ## Main definitions
 
 * `Cslib.Communication.Lifting.Piece`: a piece of a density-restoring partition.
+* `Cslib.Communication.Lifting.AlicePieceWitness`: a dense piece containing a given pointer vector
+  at its maximal weight, used by the bottom-up DAG lifting proofs.
 
 ## Main results
 
@@ -74,6 +76,23 @@ structure Piece (n m : ℕ) where
   α : Fin n → Fin m
   /-- The pointer vectors. -/
   P : Finset (Fin n → Fin m)
+
+/-- Witness of a dense Alice piece containing `x` on which `a_u` is maximized at `x`, with at
+most `w` fixed coordinates and density `rate` on the free ones. -/
+structure AlicePieceWitness (w : ℕ) (rate : ℝ) (a_u : (Fin n → Fin m) → ℤ)
+    (dom : Finset (Fin n → Fin m)) (x : Fin n → Fin m) (p : Piece n m) : Prop where
+  /-- The piece is contained in the surviving Alice domain `dom`. -/
+  subset : p.P ⊆ dom
+  /-- The witness element `x` belongs to `p.P`. -/
+  mem : x ∈ p.P
+  /-- At most `w` coordinates are fixed. -/
+  card_le : p.I.card ≤ w
+  /-- Every element of `p.P` agrees with `p.α` on `p.I`. -/
+  fixed : ∀ z ∈ p.P, ∀ i ∈ p.I, z i = p.α i
+  /-- `p.P` is `rate`-dense on the free coordinates `p.Iᶜ`. -/
+  dense : IsDense rate p.Iᶜ p.P
+  /-- `a_u` attains its maximum on `p.P` at `x`. -/
+  max_weight : ∀ z ∈ p.P, a_u z ≤ a_u x
 
 /-- The pieces of a density-restoring partition of `X` with density `τ` on `F`. -/
 structure IsPartition (τ : ℝ) (F : Finset (Fin n)) (X : Finset (Fin n → Fin m))

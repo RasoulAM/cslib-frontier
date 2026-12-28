@@ -85,9 +85,10 @@ No `CslibFrontierResults/` entry is claimed.
   rescaling error bounds for `rnsRescale`.
 * `Cslib.Crypto.RLWE.CKKS.rnsMulRescale_phase_and_error_le`: combined phase identity and
   canonical-embedding error bound for `rnsMulRescale`.
-* `Cslib.Crypto.RLWE.CKKS.rnsDecrypt_approx_error_le`,
-  `Cslib.Crypto.RLWE.CKKS.rnsDecrypt_rnsMulRescale`: approximate decryption bounds for general
-  RNS ciphertexts and for `rnsMulRescale` at scale `Δ₁ * Δ₂ / B.q (Fin.last k)`.
+* `Cslib.Crypto.RLWE.CKKS.rnsDecrypt_eq`, `Cslib.Crypto.RLWE.CKKS.rnsDecrypt_approx_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.rnsDecrypt_rnsMulRescale`: unfolding lemma and approximate decryption
+  bounds for general RNS ciphertexts and for `rnsMulRescale` at scale
+  `Δ₁ * Δ₂ / B.q (Fin.last k)`.
 
 ## References
 
@@ -159,6 +160,15 @@ noncomputable def rnsDecrypt {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis k) (Δ : �
     (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (rct : ∀ i : Fin k, Ciphertext d (B.q i)) : Fin (d / 2) → ℂ :=
   decode hd Δ (centerLiftPoly ((rnsPolyEquiv B d).symm fun i => (rct i).phase (s i)))
+
+/-- Unfolding interface lemma for `rnsDecrypt`. -/
+theorem rnsDecrypt_eq {k d : ℕ} (hd : d ≠ 0) (B : RNSBasis k) (Δ : ℝ)
+    (s : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
+    (rct : ∀ i : Fin k, Ciphertext d (B.q i)) :
+    rnsDecrypt hd B Δ s rct =
+      decode hd Δ (centerLiftPoly ((rnsPolyEquiv B d).symm fun i => (rct i).phase (s i))) := by
+  unfold rnsDecrypt
+  rfl
 
 /-! ### Phase and Error Bounds -/
 

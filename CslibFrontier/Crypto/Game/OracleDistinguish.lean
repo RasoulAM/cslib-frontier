@@ -13,7 +13,7 @@ public import CslibFrontier.Languages.Probabilistic.RandomOracle.SumProjection
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.HiddenBit
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Distinguishing games with adaptive stateful-oracle access
@@ -138,9 +138,7 @@ theorem runOracleDistinguisher_memoizeSum_eq_projLeft
       runOracleDistinguisher (Cslib.memoize dist₁)
         (dist.map fun (x, tr₁, tr₂) => ((x, tr₂), tr₁))
         (fun (x, tr₂) => RandomOracle.projLeft compute₂ (D x) tr₂) := by
-  simp only [runOracleDistinguisher, pmf_norm]
-  refine congrArg (PMF.bind dist) (funext fun (x, tr₁, tr₂) => ?_)
-  exact (RandomOracle.runWith_projLeft_eq_memoizeSum dist₁ compute₂ (D x) tr₁ tr₂).symm
+  simp only [runOracleDistinguisher, rhl_inline, RandomOracle.runWith_projLeft_eq_memoizeSum]
 
 /-- Projecting a two-oracle `RandomOracle.memoizeSum` distinguishing game onto the right oracle by
 moving the left cache into the payload and running `RandomOracle.projRight`. -/
@@ -153,9 +151,7 @@ theorem runOracleDistinguisher_memoizeSum_eq_projRight
       runOracleDistinguisher (Cslib.memoize dist₂)
         (dist.map fun (x, tr₁, tr₂) => ((x, tr₁), tr₂))
         (fun (x, tr₁) => RandomOracle.projRight compute₁ (D x) tr₁) := by
-  simp only [runOracleDistinguisher, pmf_norm]
-  refine congrArg (PMF.bind dist) (funext fun (x, tr₁, tr₂) => ?_)
-  exact (RandomOracle.runWith_projRight_eq_memoizeSum compute₁ dist₂ (D x) tr₁ tr₂).symm
+  simp only [runOracleDistinguisher, rhl_inline, RandomOracle.runWith_projRight_eq_memoizeSum]
 
 /-- Projecting a two-oracle `RandomOracle.memoizeSum` distinguishing advantage onto the left oracle
 via `RandomOracle.projLeft`. -/
@@ -241,17 +237,12 @@ private example :
       Game.closeTo_iff_advantage_le.2 (by
         rw [Game.advantage_comm, Game.advantage_pure_true_uniformBool])
     have hmap : CloseTo idealDist realDist (2⁻¹ : ℝ≥0) := by
-      simpa only [idealDist, realDist, PMF.pure_map] using
+      simpa only [idealDist, realDist, rhl_inline] using
         hct.map (fun b => (b, ([] : List (Bool × Bool))))
     exact fun _ D _ => oracleDistAdvantage_le_of_closeTo oracle hmap D
-  · have hideal : runOracleDistinguisher oracle idealDist (fun b => pure b) =
-        PMF.uniformOfFintype Bool := by
-      simp [runOracleDistinguisher, idealDist, ProbOracleComp.runWith_pure, PMF.bind_map,
-        Function.comp_def]
-    have hreal : runOracleDistinguisher oracle realDist (fun b => pure b) = PMF.pure true := by
-      simp [runOracleDistinguisher, realDist, ProbOracleComp.runWith_pure]
-    rw [oracleDistAdvantage, hideal, hreal, Game.advantage_comm]
-    exact Game.advantage_pure_true_uniformBool
+  · simp only [oracleDistAdvantage, runOracleDistinguisher, idealDist, realDist,
+      ProbOracleComp.runWith_pure, rhl_inline, Game.advantage_comm,
+      Game.advantage_pure_true_uniformBool]
 
 /-- Boundary witness exercising the carried-over oracle state `st`: two laws with identical
 payload `()` and distinct cached answers for `()` have advantage `1` against the 1-query
@@ -266,13 +257,8 @@ private example :
       oracleDistAdvantage oracle idealDist realDist D = 1 := by
   intro oracle idealDist realDist D
   refine ⟨fun _ => ProbOracleComp.isCostBounded_query (fun _ => 1) (), ?_⟩
-  have hideal : runOracleDistinguisher oracle idealDist D = PMF.pure true := by
-    simp [runOracleDistinguisher, idealDist, D, oracle, Cslib.memoize,
-      ProbOracleComp.runWith_query]
-  have hreal : runOracleDistinguisher oracle realDist D = PMF.pure false := by
-    simp [runOracleDistinguisher, realDist, D, oracle, Cslib.memoize,
-      ProbOracleComp.runWith_query]
-  rw [oracleDistAdvantage, hideal, hreal, Game.advantage_pure_false]
-  simp [Game.succProbability]
+  simp only [oracleDistAdvantage, runOracleDistinguisher, idealDist, realDist, D, oracle,
+    Cslib.memoize, ProbOracleComp.runWith_query, List.lookup_cons, beq_self_eq_true, rhl_inline,
+    Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self, ENNReal.toNNReal_one]
 
 end Cslib.Crypto.Game

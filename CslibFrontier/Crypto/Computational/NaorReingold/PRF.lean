@@ -23,7 +23,7 @@ import CslibFrontier.Probability.BitString.UniformSplit
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -160,7 +160,7 @@ private theorem dist_binaryZModLaw_le {s width q : ℕ} [NeZero q]
     (hw : q.size + s ≤ width) :
     dist (binaryZModLaw width q) (PMF.uniformOfFintype (ZMod q)) ≤ 1 / 2 ^ s := by
   rw [show binaryZModLaw width q = (ProbComp.eval (ProbComp.sampleModNat width q)).map Nat.cast by
-    simp [binaryZModLaw, pmf_norm, ProbComp.sampleModNat, ProbComp.sampleBinaryNat,
+    simp only [binaryZModLaw, rhl_inline, ProbComp.sampleModNat, ProbComp.sampleBinaryNat,
       Cslib.BitString.eval_sampleList, ZMod.natCast_mod]]
   exact (ProbComp.dist_map_natCast_eval_sampleModNat_le width q).trans <|
     (div_le_div₀ (by positivity)
@@ -183,7 +183,7 @@ private theorem uniformList_map_parseNaorReingoldTape (count expWidth hashLen : 
         c.take hashLen)),
     ← Cslib.BitString.uniformList_map_listRows count expWidth Cslib.BitString.binaryValue]
   conv_rhs => rw [← Cslib.BitString.uniformList_take (le_refl hashLen)]
-  simp only [PMF.bind_map, PMF.map_comp, Function.comp_def]
+  simp only [rhl_inline]
 
 private noncomputable def nrOracleRun (inLen : ℕ) (f : List Bool → List Bool)
     (adv : OracleDistinguisher) (n : ℕ) : PMF Bool :=
@@ -227,8 +227,8 @@ private theorem advantage_evalNaorReingoldTape_uniform_le (inLen outLen : ℕ �
         adversary n)).symm.trans ?_
     rw [nrTapeLen, uniformList_map_parseNaorReingoldTape]
     conv_rhs => rw [PMF.iid_eq_pi, PMF.pi_fin_succ]
-    simp only [μ, binaryZModLaw, detRun, nrOracleRun, pmf_norm, PMF.iid_map, ← PMF.iid_eq_pi,
-      Fin.cons_zero, Function.comp_def, Fin.cons_succ]
+    simp only [μ, binaryZModLaw, detRun, nrOracleRun, rhl_inline, PMF.iid_map, ← PMF.iid_eq_pi,
+      Fin.cons_zero, Fin.cons_succ]
     refine congrArg (PMF.bind _) (funext fun a₀ => congrArg (PMF.bind _) (funext fun aVec =>
       congrArg (PMF.bind _) (funext fun seed => congrArg (OracleComp.interpret · _) (funext fun
         | .inl _ => rfl
@@ -239,10 +239,9 @@ private theorem advantage_evalNaorReingoldTape_uniform_le (inLen outLen : ℕ �
       simp [naorReingoldHashedWordEval, F.naorReingoldWordEval_eq_encode]
     · rfl
   · rw [PMF.iid_eq_pi, PMF.pi_fin_succ]
-    simp only [pmf_norm, naorReingoldHashedRealGame, seededSetup, linearHashSeedLen,
-      ν, detRun, nrOracleRun, PMF.pi_uniformOfFintype, Fin.cons_zero, Function.comp_def,
-      Fin.cons_succ]
-    pmf_swap
+    simp only [naorReingoldHashedRealGame, seededSetup, linearHashSeedLen, ν, detRun, nrOracleRun,
+      PMF.pi_uniformOfFintype, Fin.cons_zero, Fin.cons_succ, rhl_inline]
+    rhl_swap right seed to_front
 
 private theorem naorReingoldHashedIdealGame_pure_const (inLen outLen : ℕ → ℕ)
     (desc : ℕ → F.Desc) (bound : F.Desc → ℕ) (adversary : OracleDistinguisher) (n : ℕ) :
@@ -251,8 +250,7 @@ private theorem naorReingoldHashedIdealGame_pure_const (inLen outLen : ℕ → �
     (PMF.uniformOfFintype (BitString (inLen n) → BitString (outLen n))).bind fun f =>
       nrOracleRun (inLen n)
         (fun q => List.ofFn (f (BitString.ofList (inLen n) q))) adversary n := by
-  simp only [naorReingoldHashedIdealGame, nrOracleRun, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, PMF.bind_const]
+  simp only [naorReingoldHashedIdealGame, nrOracleRun, rhl_inline, PMF.bind_const]
 
 /-! ### Key-Expanded Naor–Reingold `PseudorandomFunction` -/
 
@@ -329,10 +327,8 @@ private theorem eval_prfTapeDistinguisher (F : PrimeOrderGroupFamily)
     (adversary : OracleDistinguisher) (n : ℕ) (tape : List Bool) :
     ProbComp.eval (prfTapeDistinguisher F desc bound expWidth adversary n tape) =
       nrOracleRun n (F.evalNaorReingoldTape id id desc bound expWidth n tape) adversary n := by
-  simpa only [prfTapeDistinguisher, nrOracleRun, ProbComp.eval_map,
-    ProbOracleComp.eval_run_interpret, ProbComp.eval_pure, PMF.monad_pure_eq_pure,
-    PMF.pure_map, PMF.map_comp,
-    show (Prod.fst ∘ fun x : Bool => (x, ())) = id from rfl, PMF.map_id] using
+  simpa only [prfTapeDistinguisher, nrOracleRun, ProbOracleComp.eval_run_interpret, PMF.map,
+    rhl_inline] using
     congrArg (PMF.map Prod.fst) <| ProbOracleComp.run_interpret_readOnly (State := Unit)
       (fun (req : Unit × List Bool) (_ : Unit) => PMF.pure (if req.2.length = n then
         F.evalNaorReingoldTape id id desc bound expWidth n tape req.2 else [])) (adversary n []) ()
@@ -384,22 +380,21 @@ theorem advantage_naorReingoldSeededPRF_le (desc : ℕ → F.Desc) (bound : F.De
   refine (congrArg₂ Game.advantage (x' := ProbComp.eval (prgRealGame expand D_tape n))
     (y' := F.naorReingoldHashedIdealGame (fun k => PMF.pure (desc k)) id id bound
       (fun k _ => adversary k []) n) ?_ ?_).trans_le ?_
-  · simp only [pmf_norm, prfRealGame, id_eq, ProbOracleComp.run, eval_prgRealGame,
+  · simp only [rhl_inline, prfRealGame, id_eq, ProbOracleComp.run, eval_prgRealGame,
       distinguishingGame_eq_bind, generatorEnsemble, ProbOracleComp.eval_interpret,
-      BitString.eval_sampleList, D_tape, eval_prfTapeDistinguisher,
-      nrOracleRun, PMF.monad_pure_eq_pure]
+      BitString.eval_sampleList, D_tape, eval_prfTapeDistinguisher, nrOracleRun]
     exact PMF.bind_congr_on_support _ _ _ fun key hkey => by
       simp only [prfOracle, naorReingoldSeededPRF, evalNaorReingoldTape,
         parseNaorReingoldTape, id_eq,
         BitString.length_of_mem_support_uniformList hkey]
   · simp only [naorReingoldHashedIdealGame_pure_const, prfIdealGame, id_eq, nrOracleRun,
-      ProbOracleComp.run, ProbComp.eval_bind, ProbComp.eval_uniform, ProbOracleComp.eval_interpret,
-      ProbComp.eval_pure, PMF.monad_pure_eq_pure, randomFunctionOracle]
+      ProbOracleComp.run, rhl_inline, ProbComp.eval_uniform, ProbOracleComp.eval_interpret,
+      randomFunctionOracle]
   · have hmid :=
       advantage_evalNaorReingoldTape_uniform_le F id id desc bound expWidth adversary n hexp
     dsimp only [nrTapeLen, id_eq] at hmid
     rw [← BitString.uniformList_take hlen] at hmid
-    simp only [pmf_norm, nrOracleRun, evalNaorReingoldTape_take F id id desc bound expWidth
+    simp only [rhl_inline, nrOracleRun, evalNaorReingoldTape_take F id id desc bound expWidth
       (limit := expWidth n + (n * expWidth n + n * (2 * bound (desc n) + 1))) le_rfl] at hmid
     rw [show (BitString.uniformList (targetLen n)).bind _ =
         ProbComp.eval (prgIdealGame targetLen D_tape n) by
@@ -554,8 +549,8 @@ theorem DDH.exists_pseudorandomGenerator {F : PrimeOrderGroupFamily} {desc : ℕ
   dsimp only
   rw [← uniformOfFintype_map_lowBits_randomFunction (r := inBits n) (M := seedLen n + 1)
     (by simpa only [seedLen, inBits] using seedLen_succ_le_two_pow (expWidth n) (hashLen n))]
-  simp only [pmf_norm, distinguishingGame_eq_bind, core, ddhPRGCore, List.map_map,
-    Function.comp_def, Cslib.BitString.length_lowBits, ↓reduceIte, ← hideal]
+  simp only [rhl_inline, distinguishingGame_eq_bind, core, ddhPRGCore, List.map_map,
+    Cslib.BitString.length_lowBits, ↓reduceIte, ← hideal]
   exact (Game.advantage_triangle _ _ _).trans <| add_le_add
     (by simpa only [nrTapeLen, one_mul, hinterp, seedLen, hashLen] using
       (advantage_evalNaorReingoldTape_uniform_le F inBits (fun _ => 1) desc bound expWidth adv n

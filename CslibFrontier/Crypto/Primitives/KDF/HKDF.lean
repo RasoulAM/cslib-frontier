@@ -842,9 +842,8 @@ theorem eval_prfRealGameOn_expandPRFReduction {S X : Type}
     ProbComp.eval
       (prfRealGameOn valid prf (expandPRFReduction sampleInfo ctxOf blocks outLen outBits D) n) =
       hkdfHybridGame source sideInfo prf ctxOf blocks outLen outBits D n := by
-  simp only [prfRealGameOn, expandPRFReduction, hkdfHybridGame, ProbComp.eval_bind,
-    BitString.eval_sampleList, ProbOracleComp.run_bind, ProbOracleComp.run_sample, hsample,
-    PMF.bind_map, Function.comp_def]
+  simp only [prfRealGameOn, expandPRFReduction, hkdfHybridGame, BitString.eval_sampleList,
+    hsample, rhl_inline]
   rhl_swap right prk to_front
   apply PMF.bind_congr_on_support
   intro prk hprk
@@ -860,7 +859,7 @@ theorem eval_prfRealGameOn_expandPRFReduction {S X : Type}
     (fun q hq => by simpa [hprkLen] using hlength prk q (by simpa [hprkLen] using hq))
     (blocks n) ⟨0, [], []⟩ (Or.inl ⟨rfl, rfl⟩)
     (fun prev ctr hp _ hhi => hvalid (sideInfo s) hx prev ctr hp (by simpa using hhi))
-  simp [expandOraclePrefix, hkdfExpandBits, hrun]
+  simp only [expandOraclePrefix, hkdfExpandBits, hrun, rhl_inline]
 
 private theorem eval_runState_iterate_expandOracleStep_ideal
     (valid : List Bool → Bool) (info : List Bool) (blockBits : ℕ)
@@ -878,7 +877,8 @@ private theorem eval_runState_iterate_expandOracleStep_ideal
         (fun res => res.1.acc) =
     (BitString.uniformList (m * blockBits)).map (st.acc ++ ·) := by
   induction m generalizing st cache with
-  | zero => simp [ProbOracleComp.runState_pure]
+  | zero => simp only [OracleComp.iterate_zero, rhl_inline, Nat.zero_mul,
+      BitString.uniformList_zero, List.append_nil]
   | succ m ih =>
     let q := st.prev ++ info ++ counterByteBits (st.ctr + 1)
     have hv0 : valid (st.prev ++ info ++ counterByteBits (st.ctr + 1)) = true :=
@@ -891,8 +891,7 @@ private theorem eval_runState_iterate_expandOracleStep_ideal
       rhl_inline]
     simp only [StateT.run, cachedSamplerOracle, ite_eq_left hv0, Cslib.memoize, hmiss,
       BitString.eval_sampleList, rhl_inline]
-    rw [show (m + 1) * blockBits = blockBits + m * blockBits by rw [Nat.add_mul, Nat.one_mul,
-      Nat.add_comm], BitString.uniformList_add, PMF.map_bind]
+    simp only [Nat.succ_mul, Nat.add_comm (m * blockBits), BitString.uniformList_add, rhl_inline]
     apply PMF.bind_congr_on_support
     intro next hnext
     have hlen : next.length = blockBits := BitString.length_of_mem_support_uniformList hnext
@@ -939,10 +938,8 @@ theorem eval_prfIdealGameOn_expandPRFReduction {S X : Type}
     (outLen n) (blocks n) ⟨0, [], []⟩ [] (by simpa using hblocks) (Or.inl ⟨rfl, rfl⟩)
     (fun prev ctr hp _ hhi => hvalid (sideInfo s) hx prev ctr hp (by simpa using hhi))
     (fun _ h => nomatch h)
-  have hcongr :=
+  simpa only [← BitString.uniformList_take houtBits, List.nil_append, rhl_inline] using
     congrArg (·.bind fun acc => ProbComp.eval (D n (sideInfo s) (acc.take (outBits n)))) hiter
-  rw [← BitString.uniformList_take houtBits]
-  simpa only [List.nil_append, PMF.bind_map, Function.comp_def] using hcongr
 
 /-- Single-session, fixed-length, non-adaptive hybrid `ℝ≥0` advantage step toward
 [Krawczyk2010], Section 5, Theorem 2 (not the full multi-session adaptive cited theorem, which

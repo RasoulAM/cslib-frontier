@@ -349,7 +349,8 @@ entry using the first revealed search token to test whether the deleted document
 @[expose] def deletedDocAdversary {W Id Tag Mask : Type}
     [DecidableEq Id] [AddCommGroup Mask]
     (codec : PayloadCodec Id Mask) (w₀ : W) (indTarget indProbe : Id) :
-    SSEAdversary W Id Unit (CounterEntry Tag Mask) (List (CounterToken Tag Mask)) where
+    SSEAdversary W Id (List (CounterEntry Tag Mask)) (Option (CounterEntry Tag Mask))
+      (List (CounterToken Tag Mask)) where
   initDB := Database.empty
   numSteps := 3
   nextOp _ views :=
@@ -358,7 +359,7 @@ entry using the first revealed search token to test whether the deleted document
     else .search w₀
   distinguish tr :=
     pure <| match tr.stepViews with
-      | [.update e₀, .update _, .search (tok₀ :: _)] =>
+      | [.update (some e₀), .update _, .search (tok₀ :: _)] =>
         decide (codec.decode (e₀.ciphertext - tok₀.mask) = (.add, indProbe))
       | _ => false
 
@@ -370,7 +371,7 @@ theorem sseRealGame_counterIdealSSE_deletedDoc_match {W Id Tag Mask : Type}
     sseRealGame (counterIdealSSE (Tag := Tag) codec) (deletedDocAdversary codec w₀ ind₀ ind₀) =
       PMF.pure true := by
   simp [sseRealGame, sseRealTranscript, sseRealSteps, counterIdealSSE, deletedDocAdversary,
-    codec.decode_encode]
+    Database.empty, codec.decode_encode]
 
 /-- In `counterIdealSSE`, inserting and deleting `ind₁ ≠ ind₀` yields `PMF.pure false` when probing
 for `ind₀`. -/
@@ -381,7 +382,7 @@ theorem sseRealGame_counterIdealSSE_deletedDoc_mismatch {W Id Tag Mask : Type}
     sseRealGame (counterIdealSSE (Tag := Tag) codec) (deletedDocAdversary codec w₀ ind₁ ind₀) =
       PMF.pure false := by
   simp [sseRealGame, sseRealTranscript, sseRealSteps, counterIdealSSE, deletedDocAdversary,
-    codec.decode_encode, hne.symm]
+    Database.empty, codec.decode_encode, hne.symm]
 
 /-- **Checked backward-privacy real-world separation (`Game.advantage = 1`)**: `deletedDocAdversary`
 recovers deleted document identifiers in `counterIdealSSE` with exact advantage `1`. -/
@@ -404,8 +405,8 @@ leakage stream, so every stateful simulator `S` yields identical ideal games. -/
 theorem sseIdealGame_bpIII_deletedDoc_eq {W Id Tag Mask : Type}
     [DecidableEq W] [DecidableEq Id] [AddCommGroup Mask]
     (codec : PayloadCodec Id Mask)
-    (S : SSESimulator ℕ (BPLeakageIII Id) UpdateKind Unit (CounterEntry Tag Mask)
-      (List (CounterToken Tag Mask)))
+    (S : SSESimulator ℕ (BPLeakageIII Id) UpdateKind (List (CounterEntry Tag Mask))
+      (Option (CounterEntry Tag Mask)) (List (CounterToken Tag Mask)))
     (w₀ : W) (ind₀ ind₁ : Id) :
     sseIdealGame (bpIIILeakage W Id) S (deletedDocAdversary codec w₀ ind₀ ind₀) =
       sseIdealGame (bpIIILeakage W Id) S (deletedDocAdversary codec w₀ ind₁ ind₀) := by
@@ -424,8 +425,8 @@ for `ind₀` and `ind₁ ≠ ind₀` sum to exactly `1`. -/
 theorem counterIdealSSE_bpIII_sum_advantage {W Id Tag Mask : Type}
     [DecidableEq W] [DecidableEq Id] [DecidableEq Tag] [Fintype Tag] [Nonempty Tag]
     [AddCommGroup Mask] [Fintype Mask] (codec : PayloadCodec Id Mask)
-    (S : SSESimulator ℕ (BPLeakageIII Id) UpdateKind Unit (CounterEntry Tag Mask)
-      (List (CounterToken Tag Mask)))
+    (S : SSESimulator ℕ (BPLeakageIII Id) UpdateKind (List (CounterEntry Tag Mask))
+      (Option (CounterEntry Tag Mask)) (List (CounterToken Tag Mask)))
     (w₀ : W) {ind₀ ind₁ : Id} (hne : ind₀ ≠ ind₁) :
     Game.advantage
         (sseRealGame (counterIdealSSE (Tag := Tag) codec)
@@ -451,8 +452,8 @@ theorem not_lAdaptiveSecure_bpIII_counterIdealSSE {W Id Tag Mask : ℕ → Type}
     [∀ n, AddCommGroup (Mask n)] [∀ n, Fintype (Mask n)]
     (codec : ∀ n, PayloadCodec (Id n) (Mask n))
     (w₀ : ∀ n, W n) (ind₀ ind₁ : ∀ n, Id n) (hne : ∀ n, ind₀ n ≠ ind₁ n)
-    {Admissible : (∀ n, SSEAdversary (W n) (Id n) Unit
-      (CounterEntry (Tag n) (Mask n)) (List (CounterToken (Tag n) (Mask n)))) → Prop}
+    {Admissible : (∀ n, SSEAdversary (W n) (Id n) (List (CounterEntry (Tag n) (Mask n)))
+      (Option (CounterEntry (Tag n) (Mask n))) (List (CounterToken (Tag n) (Mask n)))) → Prop}
     (hMatch : Admissible fun n => deletedDocAdversary (codec n) (w₀ n) (ind₀ n) (ind₀ n))
     (hMis : Admissible fun n => deletedDocAdversary (codec n) (w₀ n) (ind₁ n) (ind₀ n)) :
     ¬ LAdaptiveSecure (fun n => counterIdealSSE (Tag := Tag n) (codec n))
@@ -492,8 +493,8 @@ theorem counterIdealSSE_nonvacuity_witness :
       Database.empty [.add false 0, .search false]] = 1 :=
   ⟨counterIdealSSE_forwardPrivate (fun _ => zmodPayloadCodec 2) (fun _ => True),
     fun A => by simp [counterIdealSSE_advantage_eq_zero],
-    counterIdealSSE_correct_of_numUpdates_le_one (W := Bool) (Tag := Fin 16) (zmodPayloadCodec 2)
-      (by simp)⟩
+    counterIdealSSE_correct_of_size_add_numUpdates_le_one (W := Bool) (Tag := Fin 16)
+      (zmodPayloadCodec 2) Database.empty (by simp)⟩
 
 /-- **Checked non-vacuity witness for `counterPRFSSE`**: instantiating the PRF key space with the
 full function space `Key := (Bool × Fin 4) → Fin 16 × (ZMod 2 × ZMod 2)` and `F := id` (so the
@@ -504,7 +505,7 @@ failure probability `< 1` via `counterPRFSSE_correctness_failure_le_of_prf_query
 theorem counterPRFSSE_nonvacuity_witness :
     let F : ((Bool × Fin 4) → Fin 16 × (ZMod 2 × ZMod 2)) →
         (Bool × Fin 4) → Fin 16 × (ZMod 2 × ZMod 2) := id
-    (∀ A, A.numSteps ≤ 4 →
+    (∀ A, (∀ w, (A.initDB.docs w).card + A.numSteps ≤ 4) →
       Game.advantage
         (sseRealGame (counterPRFSSE (zmodPayloadCodec 2) 4 F) A)
         (sseIdealGame (counterForwardLeakage Bool (ZMod 2))
@@ -519,8 +520,12 @@ theorem counterPRFSSE_nonvacuity_witness :
   · have hle := counterPRFSSE_advantage_le_of_prf_queryBound (zmodPayloadCodec 2) 4 F A hA
       (fun B _ => hprf B)
     exact lt_of_le_of_lt hle (by norm_num)
-  · have hle := counterPRFSSE_correctness_failure_le_of_prf_queryBound (zmodPayloadCodec 2) 4 F
-      [.add false 0, .add true 1, .search false] (by simp) (fun B _ => hprf B)
+  · have hcap : ∀ w : Bool,
+        ((Database.empty : Database Bool (ZMod 2)).docs w).card +
+          updateCountOn ([.add false (0 : ZMod 2), .add true 1, .search false]) w ≤ 4 := fun w => by
+      cases w <;> decide
+    have hle := counterPRFSSE_correctness_failure_le_of_prf_queryBound (zmodPayloadCodec 2) 4 F
+      Database.empty [.add false 0, .add true 1, .search false] hcap (fun B _ => hprf B)
     exact lt_of_le_of_lt hle (by norm_num [numUpdates])
 
 end Cslib.Crypto.Protocols.SSE

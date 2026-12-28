@@ -26,12 +26,14 @@ turns an independent set into a clique. Both reductions preserve the gap. A widt
 nonpromised wide formulas to the empty graph so the compiler's size bound holds on all inputs.
 
 The Independent Set search bound uses the existing vertex-mask verifier to check the returned
-subset and tests its cardinality against a rational fraction of the decision target.
+subset and tests its cardinality against a rational fraction of the decision target. Graph
+complementation then transfers the search bound to Clique without changing the vertex mask.
 
 ## Main definitions
 
 * `Cslib.Complexity.ApproximatesIndependentSetInPowerExpTime`: the bound for returning a mask
   selecting an approximate independent set from the graph alone.
+* `Cslib.Complexity.ApproximatesCliqueInPowerExpTime`: the corresponding Clique search bound.
 
 ## Main results
 
@@ -40,6 +42,7 @@ subset and tests its cardinality against a rational fraction of the decision tar
   in the number of declared vertex entries under SH and randomized SH, respectively.
 * `Cslib.Complexity.independentSet_approximation_power_lower_bounds`: the Independent Set search
   bounds with the same size parameter.
+* `Cslib.Complexity.clique_approximation_power_lower_bounds`: the corresponding Clique bounds.
 
 ## References
 
@@ -181,5 +184,49 @@ theorem independentSet_approximation_power_lower_bounds {ρ p : ℝ}
   obtain ⟨hdet, hrand⟩ := gapIndependentSet_power_lower_bounds hp hp'
   exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) hρ),
     fun hSH h => hrand hSH (h.solves_gap (by norm_num) hρ)⟩
+
+/-- Given a graph, return a vertex mask selecting a clique of at least fraction `ρ` of the
+maximum size. The clock measures declared vertex entries, includes seed preparation and allows
+polynomial overhead in the encoding length. -/
+@[expose] def ApproximatesCliqueInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime Set.univ
+    (fun (G : Graph) (w : List Bool) => ∃ k,
+      Clique.verifier (⟨G, k⟩, w) = true ∧ ρ * G.cliqueNum ≤ k)
+    encGraph encBits ε (fun G => G.vertices.length) p
+
+private theorem cliqueVerifier_compl_iff (G : Graph) (k : ℕ) (w : List Bool) :
+    Clique.verifier (⟨G.compl, k⟩, w) = true ↔ IndependentSet.verifier (⟨G, k⟩, w) = true := by
+  let l := selectDistinct G.vertices w
+  change (decide (l.length = k) && l.allDistinctPairs G.compl.adjBool) = true ↔
+    (decide (l.length = k) && l.allDistinctPairs (fun u v => !G.adjBool u v)) = true
+  simp only [Bool.and_eq_true, List.allDistinctPairs_eq_true_iff, Bool.not_eq_true',
+    Graph.adjBool_eq_true_iff, Graph.adjBool_eq_false_iff]
+  refine and_congr_right fun _ => ?_
+  have hmem : l ⊆ G.vertices := fun _ hv => (mem_selectDistinct.1 hv).1
+  constructor
+  · intro h u hu v hv hne
+    exact ((Graph.compl_adj_iff (hmem hu) (hmem hv)).1 (h hu hv hne)).2
+  · intro h u hu v hv hne
+    exact (Graph.compl_adj_iff (hmem hu) (hmem hv)).2 ⟨hne, h hu hv hne⟩
+
+private theorem ApproximatesCliqueInPowerExpTime.approximatesIndependentSet {ρ ε p : ℝ}
+    (h : ApproximatesCliqueInPowerExpTime ρ ε p) :
+    ApproximatesIndependentSetInPowerExpTime ρ ε p := by
+  have hsearch := SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing
+    (μ := fun G : Graph => G.vertices.length) Graph.computableInPolyTime_compl (K := 1)
+    (fun G => by change G.vertices.length ≤ _; omega) h
+  simpa only [ApproximatesIndependentSetInPowerExpTime, Set.preimage_univ, cliqueVerifier_compl_iff,
+    Graph.cliqueNum_compl] using hsearch
+
+/-- Under SH or randomized SH, deterministic or bounded-error algorithms, respectively, cannot
+return a clique retaining a fraction `ρ > 1 - 1 / (3 * 2 ^ 77)` of the optimum at any fixed
+positive exponent power below one in the number of declared vertex entries. -/
+theorem clique_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (3 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesCliqueInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesCliqueInPowerExpTime ρ (1 / 3) p) := by
+  obtain ⟨hdet, hrand⟩ := independentSet_approximation_power_lower_bounds hρ hp hp'
+  exact ⟨fun hSH h => hdet hSH h.approximatesIndependentSet,
+    fun hSH h => hrand hSH h.approximatesIndependentSet⟩
 
 end Cslib.Complexity

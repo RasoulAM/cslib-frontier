@@ -255,8 +255,7 @@ private theorem lazy_map_fst (real : Bool) (s₀ : State Block) :
     (fun q P => (eagerOracle L P q).map (·, P)) IdealCipher.complete
     (fun st => ∀ k, IsPartialBijection (st k)) ?_ ?_ _ _
     (fun _ => isPartialBijection_nil), IdealCipher.complete_nil]
-  · exact congrArg _ (funext fun P => by
-      simp [ProbOracleComp.runWith_readOnly (fun q P => eagerOracle L P q), pmf_norm, runWith_norm])
+  · simp only [ProbOracleComp.runWith_readOnly, rhl_inline, PMF.map_id']
   · rintro (q | r | q) st hst a st' hmem
     · exact IdealCipher.answer_preserve_isPartialBijection _ st hst a st' hmem
     · exact (show st' = st from Probability.PMF.snd_eq_of_mem_support_lift hmem) ▸ hst
@@ -286,8 +285,8 @@ private theorem real_map_cache (real : Bool) (s₀ : State Block) :
   · simp only [realHandler, lazyHandler, gameHandler, sumHandler, chainStep, IdealCipher.answer,
       ← RandomPermutation.exactWithBad_map_fst (.forward q.input)
         (st.cache q.key, b || (decide (q.pos = 0) && !(st.cache q.key).isEmpty)), rhl_inline]
-  · simp [realHandler, lazyHandler, gameHandler, StateT.lift, PMF.map]
-  · simp [realHandler, lazyHandler, gameHandler, advStep, pmf_norm, runWith_norm]
+  · simp only [realHandler, lazyHandler, gameHandler, sumHandler, StateT.lift, PMF.map, rhl_inline]
+  · simp only [realHandler, lazyHandler, gameHandler, sumHandler, advStep, rhl_inline, PMF.map_id']
 
 /-! ### The hop -/
 
@@ -354,8 +353,8 @@ private theorem splitAdvStep_map_mask (q : IdealCipher.Query (Block × Block) Bl
     (splitAdvStep q s).map (fun x => (x.1, mask x.2)) = splitAdvStep q (mask s) := by
   rcases s with ⟨st, b⟩
   by_cases hK : st.claimed q.1
-  · simp [splitAdvStep, mask, hK, pmf_norm]
-  · simp only [splitAdvStep, mask, hK, ↓reduceIte, advStep, IdealCipher.answer, pmf_norm,
+  · simp only [splitAdvStep, mask, hK, ↓reduceIte, rhl_inline]
+  · simp only [splitAdvStep, mask, hK, ↓reduceIte, advStep, IdealCipher.answer, rhl_inline,
       Bool.false_eq_true]
     refine congrArg (PMF.map · _) (funext fun x => Prod.ext rfl (Prod.ext ?_ rfl))
     simp only [ChainState.mk.injEq, and_true]

@@ -83,6 +83,8 @@ intermediate steps and helpers rather than registered results-inventory endpoint
 * `Cslib.ForMathlib.ZLattice.smoothingParameter_halfPow_le_of_gramSchmidt`: explicit full-rank
   Gram–Schmidt upper bound `η_{2^{-k}}(L) ≤ s` for all `k : ℕ` and `0 ≤ s`, derived from
   `IsSmooth.of_basis_gramSchmidt` and `smoothingParameter_intLatticeReal_halfPow_le`.
+* `Cslib.ForMathlib.ZLattice.gaussianMass_mem_Icc_of_basis_gramSchmidt`: two-sided shifted
+  lattice Gaussian mass interval from a Gram-Schmidt bound on a full-rank `ℤ`-basis.
 * `Cslib.ForMathlib.ZLattice.isGreatest_smoothTerm`,
   `Cslib.ForMathlib.ZLattice.isSmooth_smoothTerm`,
   `Cslib.ForMathlib.ZLattice.isSaturated_smoothTerm`, `Cslib.ForMathlib.ZLattice.smoothTerm_mono`,
@@ -581,6 +583,32 @@ theorem smoothingParameter_halfPow_le_of_gramSchmidt {n : ℕ} {b : Fin n → E}
     ring
   refine smoothingParameter_le_of_dual_mass_le L hs_pos ?_
   linarith
+
+/-- Shifted lattice Gaussian mass interval from a Gram-Schmidt bound on a full-rank `ℤ`-basis:
+if `B : Fin d → E` is an `ℝ`-linearly independent basis of `E` and `η_ε(ℤ) · ‖b*ⱼ‖ ≤ s` for all
+`j`, then `ρ_s(L - c)` lies in `[(s ^ d / covolume L) * (1 - δ), (s ^ d / covolume L) * (1 + δ)]`
+where `L = span ℤ (range B)` and `δ = (1 + ε) ^ d - 1`. -/
+theorem gaussianMass_mem_Icc_of_basis_gramSchmidt {d : ℕ}
+    [MeasurableSpace E] [BorelSpace E]
+    (B : Fin d → E) (hB : LinearIndependent ℝ B) (hfin : finrank ℝ E = d)
+    {s ε : ℝ} (hs : 0 < s) (hε0 : 0 < ε)
+    (hgs : ∀ j, smoothingParameter intLatticeReal ε * ‖gramSchmidt ℝ B j‖ ≤ s)
+    (c : E) :
+    let L := Submodule.span ℤ (Set.range B)
+    let C := s ^ d / covolume L
+    let δ := (1 + ε) ^ d - 1
+    gaussianMass L s c ∈ Set.Icc (C * (1 - δ)) (C * (1 + δ)) := by
+  intro L C δ
+  have : DiscreteTopology L := discreteTopology_span_int hB
+  have : IsZLattice ℝ L := ⟨by
+    rw [Submodule.span_span_of_tower ℤ ℝ]
+    exact Submodule.eq_top_of_finrank_eq ((finrank_span_eq_card hB).trans (by simp [hfin]))⟩
+  have hsm : IsSmooth ε s L := IsSmooth.of_basis_gramSchmidt hε0 hs hB hgs
+  set D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
+  have hdual : gaussianMass D (1 / s) 0 - 1 ≤ δ :=
+    sub_le_sub_right ((hsm.2 D (spanDual_eq_dualSubmodule L).symm.le).trans
+      (pow_le_pow_right₀ (by linarith) ((Submodule.finrank_le _).trans_eq hfin))) 1
+  simpa only [C, hfin] using gaussianMass_mem_Icc_of_dual_mass_le L s hs δ hdual c
 
 end SmoothClosure
 

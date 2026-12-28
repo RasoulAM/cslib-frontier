@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Communication.Lifting.DagLifting.Defs
 public import CslibFrontier.Logics.Propositional.Resolution.ExistentialPebble
 import CslibFrontier.Computability.Communication.Lifting.DagLifting.ErrorSets
+import CslibFrontier.Computability.Communication.Lifting.TriangleSplit
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -66,82 +67,6 @@ namespace Cslib.Communication.Lifting
 
 open Cslib Cslib.Communication Cslib.Logic.PL
 open Finset
-
-/-! ### Median thresholding and subrectangle extraction -/
-
-section TriangleSplit
-
-private theorem exists_median_threshold {X : Type*} {P₀ : Finset X} (hP₀ : P₀.Nonempty)
-    (a : X → ℤ) :
-    ∃ θ : ℤ,
-      P₀.card ≤ 2 * (P₀.filter fun x => a x ≤ θ).card ∧
-      P₀.card ≤ 2 * (P₀.filter fun x => θ ≤ a x).card := by
-  classical
-  let T := P₀.image a
-  have hT : T.Nonempty := hP₀.image a
-  let S := T.filter fun θ => P₀.card ≤ 2 * (P₀.filter fun x => a x ≤ θ).card
-  have hS : S.Nonempty := by
-    refine ⟨T.max' hT, mem_filter.2 ⟨max'_mem T hT, ?_⟩⟩
-    have hsub : P₀.filter (fun x => a x ≤ T.max' hT) = P₀ :=
-      filter_true_of_mem fun x hx => le_max' T _ (mem_image_of_mem _ hx)
-    rw [hsub]
-    omega
-  -- Choose the minimal threshold achieving at least half of `P₀` below or at `θ`.
-  let θ := S.min' hS
-  refine ⟨θ, (mem_filter.1 (min'_mem S hS)).2, ?_⟩
-  let Plt := P₀.filter fun x => a x < θ
-  have hpart : Plt.card + (P₀.filter fun x => θ ≤ a x).card = P₀.card := by
-    simpa only [Plt, not_lt] using card_filter_add_card_filter_not (s := P₀) (fun x => a x < θ)
-  -- By minimality of `θ`, strictly fewer than half of `P₀` lie strictly below `θ`.
-  by_cases hPlt : Plt.Nonempty
-  · let Tlt := Plt.image a
-    have hTlt : Tlt.Nonempty := hPlt.image a
-    let θ' := Tlt.max' hTlt
-    obtain ⟨x₀, hx₀, hax₀⟩ := mem_image.1 (max'_mem Tlt hTlt)
-    have hθ'_mem_T : θ' ∈ T := mem_image.2 ⟨x₀, (mem_filter.1 hx₀).1, hax₀⟩
-    have hθ'_lt : θ' < θ := by
-      have hxlt : a x₀ < θ := (mem_filter.1 hx₀).2
-      omega
-    have hθ'_not_S : θ' ∉ S := fun hm => (not_lt_of_ge (min'_le S θ' hm)) hθ'_lt
-    have hPlt_eq : Plt = P₀.filter fun x => a x ≤ θ' := by
-      ext x
-      simp only [Plt, mem_filter, and_congr_right_iff]
-      intro hx
-      exact ⟨fun h => le_max' Tlt _ (mem_image.2 ⟨x, mem_filter.2 ⟨hx, h⟩, rfl⟩),
-        fun h => lt_of_le_of_lt h hθ'_lt⟩
-    simp only [S, mem_filter, hθ'_mem_T, true_and, not_le] at hθ'_not_S
-    rw [← hPlt_eq] at hθ'_not_S
-    omega
-  · rw [not_nonempty_iff_eq_empty.1 hPlt, card_empty, zero_add] at hpart
-    omega
-
-private theorem exists_subrectangle_of_triangle_union {X Y : Type*}
-    {P₀ : Finset X} {Q₀ : Finset Y} (hP₀ : P₀.Nonempty)
-    (a₁ a₂ : X → ℤ) (b₁ b₂ : Y → ℤ)
-    (hcov : ∀ x ∈ P₀, ∀ y ∈ Q₀, a₁ x < b₁ y ∨ a₂ x < b₂ y) :
-    ∃ (useFirst : Bool) (A' : Finset X) (B' : Finset Y),
-      A' ⊆ P₀ ∧ B' ⊆ Q₀ ∧ P₀.card ≤ 2 * A'.card ∧ Q₀.card ≤ 2 * B'.card ∧
-      ∀ x ∈ A', ∀ y ∈ B', (if useFirst then a₁ x < b₁ y else a₂ x < b₂ y) := by
-  classical
-  obtain ⟨θ, hle_θ, hge_θ⟩ := exists_median_threshold hP₀ a₁
-  by_cases hQ1 : Q₀.card ≤ 2 * (Q₀.filter fun y => θ < b₁ y).card
-  · refine ⟨true, P₀.filter (fun x => a₁ x ≤ θ), Q₀.filter (fun y => θ < b₁ y),
-      filter_subset _ _, filter_subset _ _, hle_θ, hQ1, fun x hx y hy => ?_⟩
-    simp only [↓reduceIte]
-    exact lt_of_le_of_lt (mem_filter.1 hx).2 (mem_filter.1 hy).2
-  · have hQpart : (Q₀.filter fun y => θ < b₁ y).card +
-        (Q₀.filter fun y => b₁ y ≤ θ).card = Q₀.card := by
-      simpa only [not_lt] using card_filter_add_card_filter_not (s := Q₀) (fun y => θ < b₁ y)
-    refine ⟨false, P₀.filter (fun x => θ ≤ a₁ x), Q₀.filter (fun y => b₁ y ≤ θ),
-      filter_subset _ _, filter_subset _ _, hge_θ, by omega, fun x hx y hy => ?_⟩
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    have hx' := mem_filter.1 hx
-    have hy' := mem_filter.1 hy
-    rcases hcov x hx'.1 y hy'.1 with h1 | h2
-    · exact absurd h1 (by omega)
-    · exact h2
-
-end TriangleSplit
 
 /-! ### Top-down invariant descent and GGKS lifting theorems -/
 
@@ -323,7 +248,7 @@ private theorem goodState_choose_child {n K s w₀ d : ℕ} {φ : CNF (Fin n)}
       2 ^ (2 ^ (1000 * K) * n) ≤ 2 ^ (40 * K * d + 1) * B'.card ∧
       ∀ x ∈ A', ∀ y ∈ B', D.aliceWeight u x < D.bobWeight u y := by
   obtain ⟨useFirst, A', B', hA'P, hB'Q, hPA', hQB', hAB⟩ :=
-    exists_subrectangle_of_triangle_union hv.hPne
+    exists_subrectangle_of_triangle_union
       (D.aliceWeight (Fin.castLE v.isLt.le i₁)) (D.aliceWeight (Fin.castLE v.isLt.le i₂))
       (D.bobWeight (Fin.castLE v.isLt.le i₁)) (D.bobWeight (Fin.castLE v.isLt.le i₂))
       (fun x hx y hy => hcov x y (hv.hTri x hx y hy))
@@ -370,7 +295,8 @@ private theorem goodState_step_next {n K s w₀ cWidth d : ℕ} {φ : CNF (Fin n
   have hcumY := (cumErrors_mono d hK rfl D huv_lt).2
   -- Step 2: Look up each `x ∈ A'`'s dense `a_u`-maximal piece and extend the Duplicator state.
   have hxNode : ∀ x ∈ A', ∃ p : Piece n (2 ^ (1000 * K)),
-      AlicePieceWitness K d (D.aliceWeight u) (univ \ (cumErrors d hK rfl D u.val).alice) x p :=
+      AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) (D.aliceWeight u)
+        (univ \ (cumErrors d hK rfl D u.val).alice) x p :=
     fun x hx =>
       stepNodeX_lookup_below d hK rfl D fun h => (mem_sdiff.1 (hv.hPsub (hA'P hx))).2 (hcumX h)
   have : Nonempty (Piece n (2 ^ (1000 * K))) := ⟨⟨∅, fun _ => ⟨0, by positivity⟩, ∅⟩⟩
@@ -408,7 +334,7 @@ private theorem goodState_step_next {n K s w₀ cWidth d : ℕ} {φ : CNF (Fin n
   refine ⟨u, huv_lt, ⟨{
     I := (p₁ x).I, hI := hp.card_le, α := (p₁ x).α, ρ := ρ' x
     hMem := S.restrict (hρ'_spec x hxA').1 subset_union_right
-    P := (p₁ x).P, hPne := hp.nonempty, hPsub := hp.subset, hPfix := hp.fixed
+    P := (p₁ x).P, hPne := ⟨x, hp.mem⟩, hPsub := hp.subset, hPfix := hp.fixed
     hPdense := isDense_mono_rate
       (by linarith [show (0 : ℝ) ≤ (2 : ℝ) ^ (20 * K) by positivity])
       (by positivity) hp.dense

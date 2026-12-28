@@ -91,17 +91,19 @@ theorem IsDense.mono {τ : ℝ} {F F' : Finset (Fin n)} {X : Finset (Fin n → F
 section FullRange
 
 /-- The pointer of `x` into block `i`, for `i ∈ F`, as a pointer into the free blocks. -/
-private def pointerGraph (F : Finset (Fin n)) (x : Fin n → Fin m) : Finset (F × Fin m) :=
+def pointerGraph (F : Finset (Fin n)) (x : Fin n → Fin m) : Finset (F × Fin m) :=
   univ.map ⟨fun i => (i, x i), fun _ _ h => (Prod.mk.inj h).1⟩
 
-private theorem mem_pointerGraph {F : Finset (Fin n)} {x : Fin n → Fin m} {p : F × Fin m} :
+/-- Membership specifies the cell addressed in a free block. -/
+theorem mem_pointerGraph {F : Finset (Fin n)} {x : Fin n → Fin m} {p : F × Fin m} :
     p ∈ pointerGraph F x ↔ x p.1 = p.2 := by
   simp only [pointerGraph, mem_map, mem_univ, true_and]
   constructor
   · rintro ⟨i, rfl⟩; rfl
   · intro h; exact ⟨p.1, Prod.ext rfl h⟩
 
-private theorem card_pointerGraph (F : Finset (Fin n)) (x : Fin n → Fin m) :
+/-- There is one selected cell per free block. -/
+theorem card_pointerGraph (F : Finset (Fin n)) (x : Fin n → Fin m) :
     #(pointerGraph F x) = #F := by
   simp [pointerGraph]
 
@@ -122,7 +124,7 @@ private theorem pointerGraph_injOn {F : Finset (Fin n)} {X : Finset (Fin n → F
 
 /-- When `X` is `r`-dense on `F` and fixed outside `F`, the pointer graphs of `X` are `r`-spread:
 at most `#(X.image (pointerGraph F)) / r ^ #T` pointer graphs contain a nonempty set `T`. -/
-private theorem card_filter_subset_image_pointerGraph_mul_pow_le {F : Finset (Fin n)}
+theorem card_filter_subset_image_pointerGraph_mul_pow_le {F : Finset (Fin n)}
     {X : Finset (Fin n → Fin m)} {r : ℝ} (hr : 0 < r)
     (hXfix : ∀ x ∈ X, ∀ x' ∈ X, ∀ i ∉ F, x i = x' i) (hdense : IsDense r F X)
     (T : Finset (F × Fin m)) (hT : T.Nonempty) :

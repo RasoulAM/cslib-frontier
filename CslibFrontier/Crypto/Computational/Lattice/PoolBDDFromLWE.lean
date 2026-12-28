@@ -99,6 +99,8 @@ reductions of `#1213`.
   `dualLiftRounds basisB distSq * m` consumed by `bddFromPoolAndLWE`.
 * `Cslib.Crypto.bddFromPoolAndLWE`: pool-fed dual-lattice `BDD` reduction from a rounded
   search-LWE solver `W`.
+* `Cslib.Crypto.unscaleTargetVec`: divides the first `basisB.numRows` target coordinates by
+  `detIntTable basisB`.
 * `Cslib.Crypto.scaledDualBDDFromPool`: primal `BDD` adapter on `intLattice (scaledDualBasis B)`
   wrapping `bddFromPoolAndLWE` with exact rational scaling by `detIntTable` (guarded at `0`) and
   `intTableMulVec` reconstruction via `scaledDualIntTable`.
@@ -492,6 +494,11 @@ end PoolSemantics
 
 /-! ### 2. Scaled-Dual Primal `BDD` Adapter and Deterministic Seeded Extraction -/
 
+/-- Divide the first `basisB.numRows` coordinates of `tScaled` by `detIntTable basisB`. -/
+@[expose] def unscaleTargetVec (basisB : IntTable) (tScaled : List ℚ) : List ℚ :=
+  let det := detIntTable basisB
+  (List.range basisB.numRows).map fun i => tScaled.getD i 0 / (det : ℚ)
+
 /-- Generic primal `BDD` adapter on `intLattice (scaledDualBasis B)` wrapping any dual-lattice
 `BDD` oracle `dualBDD : BDDInput → ProbComp (List ℤ)` (guarded at `detIntTable inp.basisB = 0`).
 Divides the first `inp.basisB.numRows` target coordinates by `det` and `inp.distSq` by `det ^ 2`,
@@ -505,7 +512,7 @@ noncomputable def scaledDualBDDOfDual (dualBDD : BDDInput → ProbComp (List ℤ
     let dualInp : BDDInput :=
       { secParam := inp.secParam
         basisB := inp.basisB
-        target := (List.range inp.basisB.numRows).map fun i => inp.target.getD i 0 / (det : ℚ)
+        target := unscaleTargetVec inp.basisB inp.target
         distSq := inp.distSq / (det : ℚ) ^ 2 }
     intTableMulVec (scaledDualIntTable inp.basisB) <$> dualBDD dualInp
 
@@ -541,11 +548,11 @@ private theorem computableInPolyTime_unscaleBDDInput :
         let det := detIntTable inp.basisB
         ({ secParam := inp.secParam
            basisB := inp.basisB
-           target := (List.range inp.basisB.numRows).map fun i => inp.target.getD i 0 / (det : ℚ)
+           target := unscaleTargetVec inp.basisB inp.target
            distSq := inp.distSq / (det : ℚ) ^ 2 } : BDDInput))
       BDDInput.enc BDDInput.enc := by
   have _ := rat_intCast
-  realize_ppt
+  realize_ppt [unscaleTargetVec]
 
 /-- Unconditional strict-PPT certificate for the generic scaled-dual adapter
 `scaledDualBDDOfDual`. -/
@@ -568,8 +575,7 @@ theorem isPPTOn_scaledDualBDDOfDual {α : Type} {encCtx : α ↪ List Bool}
   have hrun : IsPPTOn encCtx (encList encIntBin)
       (fun a => dualBDD a (let det := detIntTable (inp a).basisB
         { secParam := (inp a).secParam, basisB := (inp a).basisB
-          target := (List.range (inp a).basisB.numRows).map fun i =>
-            (inp a).target.getD i 0 / (det : ℚ)
+          target := unscaleTargetVec (inp a).basisB (inp a).target
           distSq := (inp a).distSq / (det : ℚ) ^ 2 })) :=
     hdual.preprocess
       ((id' (encIn := encCtx)).prod (computableInPolyTime_unscaleBDDInput.comp hinp))
@@ -735,7 +741,7 @@ theorem scaledDualBDDOfDual_isSolution_prob_ge {n secParam : ℕ}
         (intTableMulVec (RowTable.ofMatrix (scaledDualBasis B))) := by
     rw [PMF.map_bind]
     exact congrArg μ_pool.bind (funext fun _ => by
-      simp only [scaledDualBDDOfDual, detIntTable_ofMatrix, hB, ↓reduceIte,
+      simp only [scaledDualBDDOfDual, unscaleTargetVec, detIntTable_ofMatrix, hB, ↓reduceIte,
         scaledDualIntTable_ofMatrix, RowTable.numRows_ofMatrix, List.map_range_eq_ofFn,
         ProbComp.eval_map, t₀])
   rw [hmap, PMF.toOuterMeasure_map_apply]

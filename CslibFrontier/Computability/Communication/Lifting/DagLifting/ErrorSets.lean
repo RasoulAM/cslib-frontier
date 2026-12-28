@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Communication.Lifting.DagLifting.Defs
 public import CslibFrontier.Computability.Communication.Lifting.Partition
+import CslibFrontier.Computability.Communication.Lifting.UpperTail
 import CslibFrontier.Computability.Communication.Lifting.WitnessCounting
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -32,8 +33,6 @@ binary `TriangleDag` solving `CnfSearch φ m` (`m = 2 ^ (1000 * K)`) [GargGoosKa
 
 ## Main definitions
 
-* `Cslib.Communication.Lifting.AlicePieceWitness`: witness of an `a_u`-maximal dense piece
-  containing `x` with at most `d / 46` fixed coordinates.
 * `Cslib.Communication.Lifting.ErrorPair`: cumulative Alice and Bob error sets at a node index.
 * `Cslib.Communication.Lifting.cumErrors`: cumulative Alice and Bob error sets up to node `u`.
 
@@ -242,31 +241,14 @@ private noncomputable def outerDecomp {n m : ℕ} (K thresh : ℕ)
 termination_by W.card
 decreasing_by exact card_lt_card (sdiff_ssubset dp.subset_dom dp.nonempty)
 
-/-- Witness of a dense Alice piece containing `x` on which `a_u` is maximized at `x`. -/
-structure AlicePieceWitness {n m : ℕ} (K d : ℕ) (a_u : (Fin n → Fin m) → ℤ)
-    (dom : Finset (Fin n → Fin m)) (x : Fin n → Fin m) (p : Piece n m) : Prop where
-  /-- The piece is contained in the surviving Alice domain `dom`. -/
-  subset : p.P ⊆ dom
-  /-- The witness element `x` belongs to `p.P`. -/
-  mem : x ∈ p.P
-  /-- The piece is nonempty. -/
-  nonempty : p.P.Nonempty
-  /-- At most `d / 46` coordinates are fixed. -/
-  card_le : p.I.card ≤ d / 46
-  /-- Every element of `p.P` agrees with `p.α` on `p.I`. -/
-  fixed : ∀ z ∈ p.P, ∀ i ∈ p.I, z i = p.α i
-  /-- `p.P` is `2 ^ (20 * K)`-dense on the free coordinates `p.Iᶜ`. -/
-  dense : IsDense ((2 : ℝ) ^ (20 * K)) p.Iᶜ p.P
-  /-- `a_u` attains its maximum on `p.P` at `x`. -/
-  max_weight : ∀ z ∈ p.P, a_u z ≤ a_u x
-
 /-- Output of `innerPeel`: a small error set `err` outside which every element `x ∈ W \ err`
 admits an `a_u`-maximal dense subpiece inside `q.P`. -/
 private structure InnerPeelResult {n m : ℕ} (K d thresh : ℕ) (a_u : (Fin n → Fin m) → ℤ)
     (q : Piece n m) (W : Finset (Fin n → Fin m)) where
   err : Finset (Fin n → Fin m)
   err_card_le : err.card ≤ thresh
-  mem_witness : ∀ x ∈ W \ err, ∃ p : Piece n m, AlicePieceWitness K d a_u q.P x p
+  mem_witness : ∀ x ∈ W \ err,
+    ∃ p : Piece n m, AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) a_u q.P x p
 
 private theorem alicePieceWitness_of_denseAgree {n m K d thresh : ℕ}
     (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K)) (a_u : (Fin n → Fin m) → ℤ)
@@ -277,7 +259,7 @@ private theorem alicePieceWitness_of_denseAgree {n m K d thresh : ℕ}
     (dp : DenseAgreePiece ((2 : ℝ) ^ (20 * K)) q.Iᶜ W)
     {zStar : Fin n → Fin m} (hzStar_P' : zStar ∈ agreeOn W dp.I dp.α)
     (hzStar_max : ∀ z ∈ agreeOn W dp.I dp.α, a_u z ≤ a_u zStar) :
-    ∃ p : Piece n m, AlicePieceWitness K d a_u q.P zStar p := by
+    ∃ p : Piece n m, AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) a_u q.P zStar p := by
   classical
   let P' := agreeOn W dp.I dp.α
   let I' := q.I ∪ dp.I
@@ -290,8 +272,7 @@ private theorem alicePieceWitness_of_denseAgree {n m K d thresh : ℕ}
     · exact hq_fix z (dp.subset_dom.trans hWsub hz) i hiq
     · have hi1 : i ∈ dp.I := (mem_union.1 hi).resolve_left hiq
       exact dp.fixed z hz i hi1
-  refine ⟨⟨I', α', P'⟩, dp.subset_dom.trans hWsub, hzStar_P', dp.nonempty, ?_, hfix', ?_,
-    hzStar_max⟩
+  refine ⟨⟨I', α', P'⟩, dp.subset_dom.trans hWsub, hzStar_P', ?_, hfix', ?_, hzStar_max⟩
   -- Bound `|I'| ≤ d / 46` from the combined cardinality loss across `outerDecomp` and `W`.
   · have hI'_card : I'.card = q.I.card + dp.I.card := card_union_of_disjoint hdisj
     have hW_ge : ((thresh + 1 : ℕ) : ℝ) ≤ W.card := by
@@ -489,7 +470,7 @@ private theorem stepNodeXSet_lookup (d : ℕ) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (a_u : (Fin n → Fin m) → ℤ)
     (prevX : Finset (Fin n → Fin m)) {x : Fin n → Fin m}
     (hxPrev : x ∉ prevX) (hxErr : x ∉ stepNodeXSet d hK hm a_u prevX) :
-    ∃ p : Piece n m, AlicePieceWitness K d a_u (univ \ prevX) x p := by
+    ∃ p : Piece n m, AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) a_u (univ \ prevX) x p := by
   let X' := (univ : Finset (Fin n → Fin m)) \ prevX
   let out := outerDecomp K (m ^ n / 2 ^ (10 * K * d)) X'
   let peel := stepNodeXPeel d hK hm a_u prevX
@@ -501,69 +482,36 @@ private theorem stepNodeXSet_lookup (d : ℕ) (hK : 1 ≤ K)
       (out.piece_spec q hqL).fixed (q.P.card / 2 ^ (10 * K * d))
       (Nat.lt_mul_div_succ q.P.card (Nat.two_pow_pos (10 * K * d))) q.P Subset.rfl
     obtain ⟨p, hp⟩ := inRes.mem_witness x (mem_sdiff.2 ⟨hxq, hnotIn⟩)
-    exact ⟨p, hp.subset.trans (out.piece_spec q hqL).subset, hp.mem, hp.nonempty, hp.card_le,
-      hp.fixed, hp.dense, hp.max_weight⟩
+    exact ⟨p, { hp with subset := hp.subset.trans (out.piece_spec q hqL).subset }⟩
 
-private def stepNodeYAllow (d : ℕ)
-    (prevY : Finset (Fin n → Fin m → Bool))
-    (t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46)) :
-    Finset (Fin n → Fin m → Bool) :=
-  ((univ : Finset (Fin n → Fin m → Bool)) \ prevY).filter fun y =>
-    ∀ i : t.coordinates,
-      let p := finProdFinEquiv.symm (t.values i)
-      y i.val p.1 = decide (p.2 = 1)
-
-private def stepNodeYBad (d : ℕ)
-    (b_u : (Fin n → Fin m → Bool) → ℤ) (prevY : Finset (Fin n → Fin m → Bool))
-    (t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46)) :
-    Finset (Fin n → Fin m → Bool) :=
-  (stepNodeYAllow d prevY t).filter fun y =>
-    ((stepNodeYAllow d prevY t).filter fun y' => b_u y ≤ b_u y').card * 2 ^ (40 * K * d) <
-      2 ^ (m * n)
+/-- Bob's input agrees with the conditioning triple encoded by `t`. -/
+private abbrev BobAllows (d : ℕ)
+    (t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46))
+    (y : Fin n → Fin m → Bool) : Prop :=
+  ∀ i : t.coordinates,
+    let p := finProdFinEquiv.symm (t.values i)
+    y i.val p.1 = decide (p.2 = 1)
 
 private noncomputable def stepNodeYSet (d : ℕ)
     (b_u : (Fin n → Fin m → Bool) → ℤ) (prevY : Finset (Fin n → Fin m → Bool)) :
     Finset (Fin n → Fin m → Bool) :=
-  (univ : Finset (ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46))).biUnion
-    (stepNodeYBad (K := K) d b_u prevY)
+  smallTails (univ \ prevY) (BobAllows d) b_u (2 ^ (40 * K * d)) (2 ^ (m * n))
 
 private theorem stepNodeYSet_card_le (d : ℕ) (hn : n ≤ 2 ^ K) (hK : 1 ≤ K)
     (hm : m = 2 ^ (1000 * K)) (b_u : (Fin n → Fin m → Bool) → ℤ)
     (prevY : Finset (Fin n → Fin m → Bool)) :
     (stepNodeYSet (K := K) d b_u prevY).card * 2 ^ (18 * K * d) ≤ 2 ^ (m * n) := by
-  classical
-  have hbad_card : ∀ t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46),
-      (stepNodeYBad (K := K) d b_u prevY t).card * 2 ^ (40 * K * d) ≤ 2 ^ (m * n) := by
-    intro t
-    by_cases hne : (stepNodeYBad (K := K) d b_u prevY t).Nonempty
-    · obtain ⟨yMin, hyMin, hmin⟩ :=
-        Finset.exists_min_image (stepNodeYBad (K := K) d b_u prevY t) b_u hne
-      have hsub : stepNodeYBad (K := K) d b_u prevY t ⊆
-          (stepNodeYAllow d prevY t).filter fun y' => b_u yMin ≤ b_u y' :=
-        fun y hy => mem_filter.2 ⟨(mem_filter.1 hy).1, hmin y hy⟩
-      exact (Nat.mul_le_mul_right _ (card_le_card hsub)).trans (mem_filter.1 hyMin).2.le
-    · rw [not_nonempty_iff_eq_empty.1 hne, card_empty, zero_mul]
-      exact Nat.zero_le _
-  have hsum_le : (stepNodeYSet (K := K) d b_u prevY).card * 2 ^ (40 * K * d) ≤
-      2 ^ (22 * K * d) * 2 ^ (m * n) := by
-    calc (stepNodeYSet (K := K) d b_u prevY).card * 2 ^ (40 * K * d)
-        ≤ (∑ t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46),
-            (stepNodeYBad (K := K) d b_u prevY t).card) * 2 ^ (40 * K * d) :=
-          Nat.mul_le_mul_right _ card_biUnion_le
-      _ = ∑ t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46),
-            (stepNodeYBad (K := K) d b_u prevY t).card * 2 ^ (40 * K * d) := sum_mul _ _ _
-      _ ≤ ∑ _t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46),
-            2 ^ (m * n) := sum_le_sum fun t _ => hbad_card t
-      _ = Fintype.card (ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46)) *
-            2 ^ (m * n) := by simp
-      _ ≤ 2 ^ (22 * K * d) * 2 ^ (m * n) :=
-          Nat.mul_le_mul_right _ (card_conditioningAssignment_triple_le hn hK hm le_rfl)
-  have hsplit : 2 ^ (40 * K * d) = 2 ^ (18 * K * d) * 2 ^ (22 * K * d) := by
+  have hsum : 2 ^ (40 * K * d) * (stepNodeYSet (K := K) d b_u prevY).card ≤
+      2 ^ (22 * K * d) * 2 ^ (m * n) :=
+    (card_smallTails_le (univ \ prevY) (BobAllows (n := n) (m := m) d) b_u _ _).trans
+      (Nat.mul_le_mul_right _ (card_conditioningAssignment_triple_le hn hK hm le_rfl))
+  have hsplit : 2 ^ (40 * K * d) = 2 ^ (22 * K * d) * 2 ^ (18 * K * d) := by
     rw [← pow_add]
     congr 1
     ring
-  rw [hsplit, ← mul_assoc, mul_comm (2 ^ (22 * K * d)) (2 ^ (m * n))] at hsum_le
-  exact Nat.le_of_mul_le_mul_right hsum_le (by positivity)
+  rw [hsplit, mul_assoc] at hsum
+  rw [mul_comm]
+  exact Nat.le_of_mul_le_mul_left hsum (by positivity)
 
 private theorem stepNodeYSet_lower (d : ℕ)
     (b_u : (Fin n → Fin m → Bool) → ℤ) (prevY : Finset (Fin n → Fin m → Bool))
@@ -573,7 +521,6 @@ private theorem stepNodeYSet_lower (d : ℕ)
     2 ^ (m * n) ≤ 2 ^ (40 * K * d) *
       (((univ \ prevY).filter fun y' =>
         (∀ i ∈ I, y' i (α i) = β i) ∧ b_u y ≤ b_u y')).card := by
-  classical
   let t : ConditioningAssignment (univ : Finset (Fin n)) (m * 2) (d / 46) :=
     { coordinates := I
       subset := subset_univ I
@@ -581,22 +528,12 @@ private theorem stepNodeYSet_lower (d : ℕ)
       values := fun i => finProdFinEquiv (α i.val, if β i.val then 1 else 0) }
   have hdec : ∀ (b : Bool), decide ((if b then (1 : Fin 2) else 0) = 1) = b := fun b => by
     cases b <;> rfl
-  have hyAllowT : y ∈ stepNodeYAllow d prevY t := by
-    refine mem_filter.2 ⟨mem_sdiff.2 ⟨mem_univ y, hyPrev⟩, fun i => ?_⟩
-    simp only [t, Equiv.symm_apply_apply, hdec]
-    exact hyAllow i.val i.property
-  have hyNotBad : y ∉ stepNodeYBad (K := K) d b_u prevY t :=
-    fun h => hyErr (mem_biUnion.2 ⟨t, mem_univ t, h⟩)
-  simp only [stepNodeYBad, mem_filter, not_and, not_lt] at hyNotBad
-  have hyNotBad' := hyNotBad hyAllowT
-  have heq : ((stepNodeYAllow d prevY t).filter fun y' => b_u y ≤ b_u y') =
-      (univ \ prevY).filter fun y' => (∀ i ∈ I, y' i (α i) = β i) ∧ b_u y ≤ b_u y' := by
-    ext y'
-    simp only [stepNodeYAllow, t, Equiv.symm_apply_apply, hdec, mem_filter]
-    exact ⟨fun ⟨⟨hy1, hy2⟩, hy3⟩ => ⟨hy1, fun i hi => hy2 ⟨i, hi⟩, hy3⟩,
-      fun ⟨hy1, hy2, hy3⟩ => ⟨⟨hy1, fun i => hy2 i.val i.property⟩, hy3⟩⟩
-  rw [← heq]
-  linarith
+  have allows {y' : Fin n → Fin m → Bool} : BobAllows d t y' ↔ ∀ i ∈ I, y' i (α i) = β i := by
+    simp only [BobAllows, t, Equiv.symm_apply_apply, hdec]
+    exact ⟨fun h i hi => h ⟨i, hi⟩, fun h i => h i.val i.property⟩
+  have tail := le_mul_card_tail _ _ _ _ _ (mem_sdiff.2 ⟨mem_univ y, hyPrev⟩) hyErr
+    (allows.mpr hyAllow)
+  simpa only [allows] using tail
 
 /-- Cumulative Alice and Bob error sets accumulated up to node `u`. -/
 structure ErrorPair (n m : ℕ) where
@@ -662,7 +599,8 @@ theorem stepNodeX_lookup_below (d : ℕ) (hK : 1 ≤ K) (hm : m = 2 ^ (1000 * K)
     (D : TriangleDag (CnfSearch φ m) s)
     {u : Fin s} {x : Fin n → Fin m} (hx : x ∉ (cumErrors d hK hm D (u.val + 1)).alice) :
     ∃ p : Piece n m,
-      AlicePieceWitness K d (D.aliceWeight u) (univ \ (cumErrors d hK hm D u.val).alice) x p := by
+      AlicePieceWitness (d / 46) ((2 : ℝ) ^ (20 * K)) (D.aliceWeight u)
+        (univ \ (cumErrors d hK hm D u.val).alice) x p := by
   have hx' : x ∉ (cumErrors d hK hm D u.val).alice ∪
       stepNodeXSet d hK hm (D.aliceWeight u) (cumErrors d hK hm D u.val).alice := by
     simpa [cumErrors, dite_eq_left, u.isLt] using hx

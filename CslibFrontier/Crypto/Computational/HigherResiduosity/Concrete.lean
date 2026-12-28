@@ -23,6 +23,7 @@ import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -171,9 +172,7 @@ theorem exists_withinControlProfile_factorToHigherResiduosity :
   refine ⟨k₁, s₁, c₁, d₁, k₂, s₂, c₂, d₂, hc₁, hd₁, hc₂, hd₂, fun n B F hF => ?_⟩
   refine (hwrap n (prepareControlProfile k₁ s₁ c₁ d₁ B) (fun x => F x.1 x.2.1.1)
     (hprep n B (fun x => F x.1 x.2) hF)).congr fun x => ?_
-  simp only [factorToHigherResiduosity, hrFactorPost, ProbComp.eval_map,
-    ProbComp.eval_bind, ProbComp.eval_pure]
-  rfl
+  simp only [factorToHigherResiduosity, hrFactorPost, PMF.map, rhl_inline]
 
 /-- **Concrete finite-control factoring bound from higher residuosity:** under `1 < d.sigma` on
 supported keys, concrete `WithinHigherResiduosityControl` security on the library's novel
@@ -278,8 +277,7 @@ theorem eval_hrRealExperiment_hrCofactorTest (d : KeyDesc) :
 `(d.sigma : ℝ≥0∞)⁻¹`. -/
 theorem eval_hrRandomExperiment_hrCofactorTest_true (d : KeyDesc) :
     ProbComp.eval (hrRandomExperiment d (hrCofactorTest d)) true = (d.sigma : ℝ≥0∞)⁻¹ := by
-  rw [hrRandomExperiment]
-  simp only [hrCofactorTest, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
+  simp only [hrRandomExperiment, hrCofactorTest, ProbComp.eval_uniform, rhl_inline,
     Probability.PMF.bind_pure_decide_apply_true, Probability.PMF.toOuterMeasure_uniformOfFintype,
     Set.mem_ofPred_eq]
   set c : ℕ := (Finset.univ.filter fun y : (ZMod d.modulus)ˣ =>
@@ -323,8 +321,7 @@ private theorem eval_hrRandomExperiment_of_factors (d : KeyDesc) (hσ : 1 < d.si
     ((PMF.uniformOfFintype (ZMod d.modulus)ˣ).bind fun y =>
         PMF.pure (hrResidueTest d.modulus d.sigma (y : ZMod d.modulus).val a b)) =
       ProbComp.eval (hrRandomExperiment d (hrCofactorTest d)) := by
-  simp only [hrRandomExperiment, hrCofactorTest, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure]
+  simp only [hrRandomExperiment, hrCofactorTest, ProbComp.eval_uniform, rhl_inline]
   congr 1
   ext y
   simp [hrResidueTest_eq_decide d hσ y a b, ha, hb, hmul]
@@ -339,11 +336,11 @@ theorem higherResiduosityRandomGame_factorToHigherResiduosity_apply_true
       1 < ab.1 ∧ 1 < ab.2 ∧ ab.1 * ab.2 = d.modulus) :
     higherResiduosityRandomGame setup (factorToHigherResiduosity F) n true =
       ∑' d : KeyDesc, setup n d * (d.sigma : ℝ≥0∞)⁻¹ := by
-  unfold higherResiduosityRandomGame Game.withSetup factorToHigherResiduosity hrRandomExperiment
-  simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
+  simp only [higherResiduosityRandomGame, Game.withSetup, factorToHigherResiduosity,
+    hrRandomExperiment, ProbComp.eval_uniform, rhl_inline]
   rw [PMF.bind_apply]
   refine Probability.PMF.tsum_mul_congr_support _ fun d hd => ?_
-  rw [PMF.bind_comm]
+  rhl_swap left ab to_front
   have hcongr : (ProbComp.eval (F n d.modulus)).bind (fun ab =>
       (PMF.uniformOfFintype (ZMod d.modulus)ˣ).bind fun y =>
         PMF.pure (hrResidueTest d.modulus d.sigma (y : ZMod d.modulus).val ab.1 ab.2)) =
@@ -362,10 +359,10 @@ theorem succProbability_hrRandomGame_factorToHigherResiduosity_le
     (hσmin : 0 < σmin) (hle : ∀ d ∈ (setup n).support, σmin ≤ d.sigma) :
     Game.succProbability (higherResiduosityRandomGame setup (factorToHigherResiduosity F) n) ≤
       (σmin : ℝ≥0)⁻¹ := by
-  unfold higherResiduosityRandomGame Game.withSetup factorToHigherResiduosity hrRandomExperiment
-  simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
+  simp only [higherResiduosityRandomGame, Game.withSetup, factorToHigherResiduosity,
+    hrRandomExperiment, ProbComp.eval_uniform, rhl_inline]
   refine Game.succProbability_bind_le_of_support _ _ fun d hd => ?_
-  rw [PMF.bind_comm]
+  rhl_swap left ab to_front
   refine Game.succProbability_bind_le_of_support _ _ fun ab _ => ?_
   by_cases hvalid : 1 < d.sigma ∧ 1 < ab.1 ∧ 1 < ab.2 ∧ ab.1 * ab.2 = d.modulus
   · refine Game.succProbability_le_iff_apply_true_le.mpr ?_
@@ -639,17 +636,12 @@ private theorem advantage_hrGame_hardcoded_ge (d₀ : KeyDesc) (hσ₀ : 1 < d�
     · simp [hrResidueTest, hσ]
   have hreal_eq (d : KeyDesc) : realG d =
       PMF.pure (decide (1 < d.sigma ∧ d₀.modulus = d.modulus)) := by
-    simp only [realG, hrRealExperiment, factorToHigherResiduosity, F, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, hres, pow_sigma_pow_cofactor, decide_true, Bool.and_true,
-      PMF.bind_const]
+    simp only [realG, hrRealExperiment, factorToHigherResiduosity, F, rhl_inline, hres,
+      pow_sigma_pow_cofactor, decide_true, Bool.and_true, PMF.bind_const]
   have hrand_eq (d : KeyDesc) (hc : 1 < d.sigma ∧ d₀.modulus = d.modulus) :
       randG d = ProbComp.eval (hrRandomExperiment d (hrCofactorTest d)) := by
     simp only [randG, hrRandomExperiment, factorToHigherResiduosity, F, hrCofactorTest,
-      ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, PMF.pure_bind]
-    congr 1
-    funext y
-    congr 1
-    simp [hres d y, hc]
+      ProbComp.eval_uniform, rhl_inline, hres, decide_eq_true hc, Bool.true_and]
   refine (add_tsub_cancel_right _ (Game.succProbability _)).symm.trans_le
     (Game.tsub_le_advantage_of_le ?_ le_rfl)
   rw [← ENNReal.coe_le_coe, ENNReal.coe_add, ENNReal.coe_mul,

@@ -68,10 +68,10 @@ def testEmptyMem (a : ℕ) : ℕ :=
 /-- Empty initial machine state encoded for `o : Dynamic.Op 64` at `base = 0`. -/
 @[expose]
 noncomputable def testEmptyStateFor (o : Dynamic.Op 64) : SData rEpoch :=
-  ⟨encode o, fun () => ⟨64, 8, testEmptyMem⟩⟩
+  ⟨encode 0 o, fun () => ⟨64, 8, testEmptyMem⟩⟩
 
 theorem testEmptyStateFor_bounded (o : Dynamic.Op 64)
-    (ho : ∀ r, Fits 64 (encode o r)) : SingleBounded 64 (testEmptyStateFor o) := by
+    (ho : ∀ r, Fits 64 (encode 0 o r)) : SingleBounded 64 (testEmptyStateFor o) := by
   refine ⟨⟨ho, fun () => ⟨?_, ?_⟩⟩, rfl, show Fits 64 8 by decide⟩
   · intro a _
     change testEmptyMem a < 2 ^ 64
@@ -94,7 +94,7 @@ theorem test_rootHeader_empty (o : Dynamic.Op 64) :
   refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals decide
 
-theorem test_compactedRep_empty (o : Dynamic.Op 64) (ho : ∀ r, Fits 64 (encode o r)) :
+theorem test_compactedRep_empty (o : Dynamic.Op 64) (ho : ∀ r, Fits 64 (encode 0 o r)) :
     CompactedRep 64 (2 ^ 64) 64 0 0 0 0 (Dictionary.empty 64) (testEmptyStateFor o) :=
   compactedRep_empty (testEmptyStateFor_bounded o ho) rfl (test_rootHeader_empty o)
 
@@ -112,29 +112,26 @@ theorem test_sequential_query_then_delete :
         (fun _ => 0 + Dynamic.succinctWords 1355 441 64 (2 ^ 64) 64 0) steps₁ (PMF.pure y₁) ∧
       decode o_q y₁.regs = some none ∧
       CompactedRep 64 (2 ^ 64) 64 0 0 0 0 (Dictionary.empty 64) y₁ ∧
-      CodeExecDist 64 inEpochOpCode ⟨encode o_d, y₁.addressSpaces⟩
+      CodeExecDist 64 inEpochOpCode ⟨encode 0 o_d, y₁.addressSpaces⟩
         (fun _ => 0 + Dynamic.succinctWords 1355 441 64 (2 ^ 64) 64 0) steps₂ (PMF.pure y₂) ∧
       decode o_d y₂.regs = some () ∧
       CompactedRep 64 (2 ^ 64) 64 0 0 0 0 (Dictionary.empty 64) y₂ := by
   intro k5 o_q o_d x₀
-  have hfit_q : ∀ r, Fits 64 (encode o_q r) := fun r => by
+  have hfit_q : ∀ r, Fits 64 (encode 0 o_q r) := fun r => by
     dsimp only [o_q, encode, Fits]; split_ifs <;> decide
   have hrep₀ := test_compactedRep_empty o_q hfit_q
   have hcard_empty : (Dictionary.dom (Dictionary.empty 64)).card = 0 := by
     rw [Dictionary.dom_empty, Finset.card_empty]
   have hval_q : InEpochValid (2 ^ 64) 0 (Dictionary.empty 64) o_q :=
     ⟨trivial, Or.inl ⟨hcard_empty, rfl⟩⟩
-  have hbase_q : x₀.regs rBase = 0 := by
-    dsimp only [x₀, testEmptyStateFor, o_q, encode]
-    rw [ite_eq_right (eReg_ne (by decide)), ite_eq_right (eReg_ne (by decide))]
   have hpeak_q : Fits 64 (0 + inEpochPeakWords (2 ^ 64) 64 0 0 (Dictionary.empty 64) o_q) := by
     change Fits 64 (0 + compactedEpochWords 64 (2 ^ 64) 64 0
       (max 0 (Dictionary.dom (Dictionary.empty 64)).card))
     rw [hcard_empty, max_self]
     decide
-  have hpf := inEpochOpCode_peakFrontierLe o_q hrep₀ hval_q hbase_q (argMatch_encode o_q) hpeak_q
+  have hpf := inEpochOpCode_peakFrontierLe o_q hrep₀ hval_q (argMatch_encode 0 o_q) hpeak_q
   obtain ⟨y₁, steps₁, hex₁, hdec₁, hrep₁, _, _⟩ :=
-    inEpochOpCode_codeExecDist o_q hrep₀ hval_q hbase_q (argMatch_encode o_q) hpeak_q
+    inEpochOpCode_codeExecDist o_q hrep₀ hval_q (argMatch_encode 0 o_q) hpeak_q
   change PeakFrontierLe 64 _ _
     (fun _ => 0 + Dynamic.succinctWords 1355 441 64 (2 ^ 64) 64
       (max 0 (Dictionary.dom (Dictionary.empty 64)).card)) at hpf
@@ -145,9 +142,9 @@ theorem test_sequential_query_then_delete :
     (Dictionary.empty 64) y₁ at hrep₁
   rw [hcard_empty, max_self] at hpf hex₁
   rw [hcard_empty] at hrep₁
-  have hfit_d : ∀ r, Fits 64 (encode o_d r) := fun r => by
+  have hfit_d : ∀ r, Fits 64 (encode 0 o_d r) := fun r => by
     dsimp only [o_d, encode, Fits]; split_ifs <;> decide
-  set x₁' : SData rEpoch := ⟨encode o_d, y₁.addressSpaces⟩
+  set x₁' : SData rEpoch := ⟨encode 0 o_d, y₁.addressSpaces⟩
   have hx₁'_bdd : SingleBounded 64 x₁' :=
     ⟨⟨hfit_d, hrep₁.bounded.bdd.2⟩, hrep₁.bounded.width_eq, hrep₁.bounded.frontier_fits⟩
   have hrep₁' : CompactedRep 64 (2 ^ 64) 64 0 0 0 0 (Dictionary.empty 64) x₁' :=
@@ -158,16 +155,13 @@ theorem test_sequential_query_then_delete :
     refine ⟨trivial, Or.inl ⟨?_, rfl⟩⟩
     change (Dictionary.dom (Function.update (Dictionary.empty 64) k5 none)).card = 0
     rw [hempty, hcard_empty]
-  have hbase_d : x₁'.regs rBase = 0 := by
-    dsimp only [x₁', o_d, encode]
-    rw [ite_eq_right (eReg_ne (by decide)), ite_eq_right (eReg_ne (by decide))]
   have hpeak_d : Fits 64 (0 + inEpochPeakWords (2 ^ 64) 64 0 0 (Dictionary.empty 64) o_d) := by
     change Fits 64 (0 + compactedEpochWords 64 (2 ^ 64) 64 0
       (max 0 (Dictionary.dom (Function.update (Dictionary.empty 64) k5 none)).card))
     rw [hempty, hcard_empty, max_self]
     decide
   obtain ⟨y₂, steps₂, hex₂, hdec₂, hrep₂, _, _⟩ :=
-    inEpochOpCode_codeExecDist o_d hrep₁' hval_d hbase_d (argMatch_encode o_d) hpeak_d
+    inEpochOpCode_codeExecDist o_d hrep₁' hval_d (argMatch_encode 0 o_d) hpeak_d
   change CompactedRep 64 (2 ^ 64) 64 0
     (Dictionary.dom (Function.update (Dictionary.empty 64) k5 none)).card 0 0
     (Function.update (Dictionary.empty 64) k5 none) y₂ at hrep₂

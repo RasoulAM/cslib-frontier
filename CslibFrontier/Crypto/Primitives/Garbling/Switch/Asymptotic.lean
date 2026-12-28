@@ -260,18 +260,15 @@ private theorem runWith_switchReductionWord_eq (ringBits labelDims : ℕ → ℕ
     conv_rhs =>
       rw [← uniformList_map_switchLabelOfWord (ringBits k) (labelDims k) ch.numInputs, PMF.bind_map]
     refine PMF.bind_congr_on_support _ _ _ fun coins _ => ?_
-    have hdec : (fun q => ProbOracleComp.runWith oracle
-        (switchLabelOfWord (ringBits k) (labelDims k) <$>
-          ProbOracleComp.query ((codec (ringBits k) (labelDims k)).encodeQuery q))) =
-        fun q s' => (oracle ((codec (ringBits k) (labelDims k)).encodeQuery q) s').map fun p =>
-          (switchLabelOfWord (ringBits k) (labelDims k) p.1, p.2) := by
-      funext q s'
-      rw [ProbOracleComp.runWith_map, ProbOracleComp.runWith_query]
-      rfl
-    simp only [hdec, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, Function.comp_def,
-      runWith_runWordSwitchGates oracle hash hmap coins s, PMF.bind_map]
-    simp [wordViewOf, listRow_toX_switchLabelBits]
-  · simp [hadm]
+    have hdec := funext₂ fun q s' =>
+      (ProbOracleComp.runWith_map oracle (switchLabelOfWord (ringBits k) (labelDims k))
+        (ProbOracleComp.query ((codec (ringBits k) (labelDims k)).encodeQuery q)) s').trans
+        (by rw [ProbOracleComp.runWith_query])
+    simp only [hdec, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+      runWith_runWordSwitchGates oracle hash hmap coins s, rhl_inline, wordViewOf,
+      listRow_toX_switchLabelBits]
+    rfl
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte]
 
 /-- `switchReduction` is uniform strict oracle PPT whenever `ringBits`, `labelDims`, `hash`, and
 the two-stage adversary `B` are PPT. -/
@@ -316,8 +313,7 @@ theorem eval_run_switchReduction (ringBits labelDims : ℕ → ℕ)
                 (some (wordViewOf (ringBits k) (labelDims k) V)))).run O
           | none => (B k).guess state none
         else (B k).guess state none) := by
-  simp only [switchReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [switchReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample, rhl_inline]
   refine congrArg _ (funext fun ⟨ch, state⟩ => ?_)
   dsimp only
   split_ifs

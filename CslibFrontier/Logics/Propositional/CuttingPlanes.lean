@@ -301,6 +301,11 @@ theorem coeff_relabel (f : V → W) (I : Ineq V) : (I.relabel f).coeff = I.coeff
 
 @[simp] theorem bound_relabel (f : V → W) (I : Ineq V) : (I.relabel f).bound = I.bound := rfl
 
+/-- Renaming twice is renaming along the composite. -/
+theorem relabel_relabel {U : Type*} (f : V → W) (g : U → V) (I : Ineq U) :
+    (I.relabel g).relabel f = I.relabel (f ∘ g) :=
+  Ineq.ext Finsupp.mapDomain_comp.symm rfl
+
 /-- Along an injective renaming, the coefficient of `f v` is that of `v`. -/
 @[simp] theorem coeff_relabel_apply {f : V → W} (hf : f.Injective) (I : Ineq V) (v : V) :
     (I.relabel f).coeff (f v) = I.coeff v :=

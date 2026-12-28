@@ -23,6 +23,7 @@ register, which supplies one for the decrement.
 
 ## Main results
 
+* `tick_exec`: the optional decrement of a counter register.
 * `Bank.write_counted` optionally decrements a counter before evaluating
   the row and successor expressions. Both control registers survive the write.
 -/
@@ -31,12 +32,16 @@ public section
 
 namespace Cslib.WordRAM.LayoutExpression
 
-private def tick {n : ℕ} (counter : Fin n) (extra : ℕ) (dec : Bool) :
+/-- Subtract the unit register from register `counter` of the low bank when `dec` holds;
+otherwise do nothing. -/
+def tick {n : ℕ} (counter : Fin n) (extra : ℕ) (dec : Bool) :
     Code .exact ((n + extra) + 2) :=
   let i := (counter.castAdd extra).castAdd 2
   if dec then .op (.exactBin .sub i i (Fin.natAdd (n + extra) 1)) else .skip
 
-private theorem tick_exec {n extra w : ℕ} (counter : Fin n) (dec : Bool)
+/-- When `dec` holds, `tick` lowers register `counter` by one, given the unit register and a
+fitting result. Memory, the other registers of the low bank and the two top registers are kept. -/
+theorem tick_exec {n extra w : ℕ} (counter : Fin n) (dec : Bool)
     (x : Data ((n + extra) + 2)) (env : Fin n → ℕ)
     (words : ∀ i : Fin n, x.regs ((i.castAdd extra).castAdd 2) =
       env i + if i = counter then dec.toNat else 0)

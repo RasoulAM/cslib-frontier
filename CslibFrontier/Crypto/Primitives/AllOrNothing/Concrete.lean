@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -95,11 +96,7 @@ private theorem aontObsGame_eq_bind_observedDist {F : ℕ → Type*} [∀ n, Sem
     aontObsGame M O b adv n =
       (adv.choosePair n).bind fun pair =>
         (observedDist (M n) (O n) (cond b pair.2 pair.1)).bind (adv.distinguish n pair) := by
-  unfold aontObsGame observedDist
-  congr 1
-  funext pair
-  simp only [PMF.bind_map]
-  rfl
+  simp only [aontObsGame, observedDist, rhl_inline]
 
 /-- Concrete `0`-error `Game.IndistinguishableWithin` secrecy whenever `observedDist` is
 message-independent (`∀ n m₀ m₁, observedDist (M n) (O n) m₀ = observedDist (M n) (O n) m₁`). -/
@@ -310,14 +307,8 @@ theorem indistinguishableWithin_oneAontCoordGame_of_inv_ne_zero {Resource : Type
     Game.IndistinguishableWithin (oneAontRealGame M i j₀) (oneAontIdealGame F s j₀) Within
       (fun _ _ => 0) := by
   intro n _ dist _
-  have heq : oneAontRealGame M i j₀ dist n = oneAontIdealGame F s j₀ dist n := by
-    have hmap : oneAontRealGame M i j₀ dist n =
-        ((PMF.uniformOfFintype (Fin (s n) → F n)).map
-          (fun x => (puncture (j₀ n) (M n *ᵥ x), x (i n)))).bind (dist n) := by
-      simp only [oneAontRealGame, PMF.bind_map]
-      rfl
-    rw [hmap, map_puncture_coord_eq_uniform (hdet n) (hinv n), oneAontIdealGame]
-  rw [heq, Game.advantage_self]
+  simp only [oneAontRealGame, oneAontIdealGame, ← map_puncture_coord_eq_uniform (hdet n) (hinv n),
+    rhl_inline, Game.advantage_self, le_refl]
 
 /-- Concrete `0`-error `Game.IndistinguishableWithin` coordinate secrecy for every
 `IsLinearOneAONT` matrix family. -/
@@ -468,11 +459,9 @@ private theorem oneAontIdealGame_recoverCoordDist {F : ℕ → Type*} [∀ n, Co
     (M : ∀ n, Matrix (Fin (s n)) (Fin (s n)) (F n)) (i j₀ : ∀ n, Fin (s n)) (n : ℕ) :
     (oneAontIdealGame F s j₀ (fun m => recoverCoordDist (M m) (i m) (j₀ m)) n) true =
       (Fintype.card (F n) : ℝ≥0∞)⁻¹ := by
-  rw [oneAontIdealGame, ← PMF.uniformOfFintype_prod, PMF.bind_bind]
-  refine Cslib.Probability.PMF.bind_apply_of_forall _ fun v => ?_
-  simpa only [PMF.bind_map, Function.comp_def, recoverCoordDist] using
-    Cslib.Probability.PMF.uniformOfFintype_bind_decide_eq_apply_true
-      (recoverCoord (M n)⁻¹ (i n) (j₀ n) v)
+  simp only [oneAontIdealGame, ← PMF.uniformOfFintype_prod, rhl_inline, recoverCoordDist]
+  exact Cslib.Probability.PMF.bind_apply_of_forall _ fun _ =>
+    Cslib.Probability.PMF.uniformOfFintype_bind_decide_eq_apply_true _
 
 /-- Coordinate-recovery attack when `(M n)⁻¹ (i n) (j₀ n) = 0`: `recoverCoordDist` distinguishes
 `oneAontRealGame` from `oneAontIdealGame` with advantage `1 - |F n|⁻¹`, refuting

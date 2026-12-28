@@ -62,8 +62,29 @@ length bound, and `SyncSigBoundedKeys` bounds every first-touch entry insertion 
   pull-based, reply-bounded word-port UC model (`#10521`). No equivalence with interactive Turing
   machine UC [Canetti2020] is claimed.
 
+## Main definitions
+
+* `Cslib.Crypto.Protocols.UC.keyTaggedWordSig`: session-independent `WordSignatureScheme` decoding a
+  `MultiBCSid n` session key packed into each public and secret key via `tagSyncSigMsg` (reused by
+  the multi-session forger certificate and cap-independent execution-cap bounds).
+* `Cslib.Crypto.Protocols.UC.tagSyncSigKeys`,
+  `Cslib.Crypto.Protocols.UC.tagSyncSigNet`,
+  `Cslib.Crypto.Protocols.UC.tagSyncSigFullNetQ`,
+  `Cslib.Crypto.Protocols.UC.untagSyncSigFullNetR`: key-tagging and reply-untagging maps commuting
+  `keyTaggedWordSig` with `taggedWordSig`.
+
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.keyTaggedWordSig_sign_tag`,
+  `Cslib.Crypto.Protocols.UC.verify_keyTaggedWordSig`,
+  `Cslib.Crypto.Protocols.UC.registerKey_tagSyncSigNet`,
+  `Cslib.Crypto.Protocols.UC.syncSigProtocolStep_keyTagged_inl`,
+  `Cslib.Crypto.Protocols.UC.syncSigProtocolStep_keyTagged_inr`,
+  `Cslib.Crypto.Protocols.UC.exists_mem_support_syncSigSim_keyTagged`,
+  `Cslib.Crypto.Protocols.UC.length_tagSyncSigFullNetQ_equiv_le`,
+  `Cslib.Crypto.Protocols.UC.computable_tagSyncSigFullNetQ`,
+  `Cslib.Crypto.Protocols.UC.computable_untagSyncSigFullNetR`: commutation, support-lifting,
+  query-length, and polynomial-time lemmas for `keyTaggedWordSig`.
 * `Cslib.Crypto.Protocols.UC.computable_multiSyncSigFullNetQEquiv`,
   `Cslib.Crypto.Protocols.UC.computable_multiSyncSigNetQFits`,
   `Cslib.Crypto.Protocols.UC.computable_multiSyncSigNetReject`,
@@ -111,7 +132,11 @@ private theorem untagWord_tag {n : ℕ} [NeZero n] (k : MultiBCSid n) (w : List 
     untagWord n (tagSyncSigMsg k w) = w :=
   congrArg Prod.snd (tagDec_tag k w)
 
-private def keyTaggedWordSig (S : WordSignatureScheme) (n : ℕ) [NeZero n] :
+/-- Session-independent `WordSignatureScheme` that decodes a `MultiBCSid n` session key packed into
+each public and secret key via `tagSyncSigMsg` and delegates `sign` and `verify` to `S` on the
+session-tagged message. Allows single-session `SyncSig` certificates and step-growth bounds to apply
+uniformly across arbitrary session keys `k : MultiBCSid n`. -/
+def keyTaggedWordSig (S : WordSignatureScheme) (n : ℕ) [NeZero n] :
     WordSignatureScheme where
   keyGen κ :=
     (fun p => (tagSyncSigMsg (⟨0, 0⟩ : MultiBCSid n) p.1,
@@ -156,13 +181,30 @@ private def mapPks {n : ℕ} (f : List Bool → List Bool) (pks : Fin n → Opti
     Fin n → Option (List Bool) :=
   fun i => (pks i).map f
 
-private def tagKeys {n : ℕ} (k : MultiBCSid n) (keys : Fin n → SyncSigKeyPair) :
+/-- Prefix every party's public and secret key with session key `k` via `tagSyncSigMsg`. -/
+@[expose] def tagSyncSigKeys {n : ℕ} (k : MultiBCSid n) (keys : Fin n → SyncSigKeyPair) :
     Fin n → SyncSigKeyPair :=
   fun i => ⟨tagSyncSigMsg k (keys i).pk, tagSyncSigMsg k (keys i).sk⟩
 
-private def tagNet {n : ℕ} (k : MultiBCSid n) (net : SyncNetState n (SyncSignedChain n)) :
+/-- Prefix every registered public key in a `SyncNetState` with session key `k` via
+`tagSyncSigMsg`, leaving all other fields untouched. -/
+@[expose] def tagSyncSigNet {n : ℕ} (k : MultiBCSid n) (net : SyncNetState n (SyncSignedChain n)) :
     SyncNetState n (SyncSignedChain n) :=
-  { net with pks := mapPks (tagSyncSigMsg k) net.pks }
+  { net with pks := fun i => (net.pks i).map (tagSyncSigMsg k) }
+
+/-- Prefix any `registerKey` payload inside a `SyncSigFullNetQ n` with session key `k` via
+`tagSyncSigMsg`, leaving all other network queries unchanged. -/
+@[expose] def tagSyncSigFullNetQ {n : ℕ} (k : MultiBCSid n) :
+    SyncSigFullNetQ n → SyncSigFullNetQ n
+  | .inl pq => .inl pq
+  | .inr (.inl (i, .registerKey pk)) => .inr (.inl (i, .registerKey (tagSyncSigMsg k pk)))
+  | .inr (.inl (i, .readInbox)) => .inr (.inl (i, .readInbox))
+  | .inr (.inl (i, .sendRound r pkts)) => .inr (.inl (i, .sendRound r pkts))
+  | .inr (.inr bq) => .inr (.inr bq)
+
+private abbrev tagKeys {n : ℕ} := @tagSyncSigKeys n
+
+private abbrev tagNet {n : ℕ} := @tagSyncSigNet n
 
 private def untagNet {n : ℕ} [NeZero n] (net : SyncNetState n (SyncSignedChain n)) :
     SyncNetState n (SyncSignedChain n) :=
@@ -177,10 +219,7 @@ private def tagNetIn {n : ℕ} (k : MultiBCSid n) :
   | .readInbox => .readInbox
   | .sendRound r pkts => .sendRound r pkts
 
-private def tagFullNetQ {n : ℕ} (k : MultiBCSid n) : SyncSigFullNetQ n → SyncSigFullNetQ n
-  | .inl pq => .inl pq
-  | .inr (.inl (i, x)) => .inr (.inl (i, tagNetIn k x))
-  | .inr (.inr bq) => .inr (.inr bq)
+private abbrev tagFullNetQ {n : ℕ} := @tagSyncSigFullNetQ n
 
 private def mapNetOut {n : ℕ} (f : List Bool → List Bool) :
     SyncNetOut n (SyncSignedChain n) → SyncNetOut n (SyncSignedChain n)
@@ -205,7 +244,8 @@ private theorem mapPks_untag_tag {n : ℕ} [NeZero n] (k : MultiBCSid n)
 
 private theorem untagNet_tagNet {n : ℕ} [NeZero n] (k : MultiBCSid n)
     (net : SyncNetState n (SyncSignedChain n)) : untagNet (tagNet k net) = net := by
-  simp [untagNet, tagNet, mapPks_untag_tag]
+  dsimp only [untagNet]
+  exact congrArg (fun p => { net with pks := p }) (mapPks_untag_tag k net.pks)
 
 private theorem untagFullNetR_tag {n : ℕ} [NeZero n] (k : MultiBCSid n) (r : SyncSigFullNetR n) :
     mapFullNetR (untagWord n) (mapFullNetR (tagSyncSigMsg k) r) = r := by
@@ -214,17 +254,17 @@ private theorem untagFullNetR_tag {n : ℕ} [NeZero n] (k : MultiBCSid n) (r : S
 
 private theorem verify_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureScheme) (k : MultiBCSid n)
     (sd : Fin n) (pks : Fin n → Option (List Bool)) (r : ℕ) (sc : SyncSignedChain n) :
-    sc.verify (keyTaggedWordSig S n) sd (mapPks (tagSyncSigMsg k) pks) r =
+    sc.verify (keyTaggedWordSig S n) sd (fun i => (pks i).map (tagSyncSigMsg k)) r =
       sc.verify (taggedWordSig S k) sd pks r := by
   dsimp only [SyncSignedChain.verify]
   congr 1
   exact congrArg sc.entries.all (funext fun e => by
-    cases h : pks e.signer <;> simp [mapPks, h, keyTaggedWordSig, taggedWordSig, tagDec_tag])
+    cases pks e.signer <;> simp [keyTaggedWordSig, taggedWordSig, tagDec_tag])
 
 private theorem verifiedInbox_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureScheme)
     (k : MultiBCSid n) (sd : Fin n) (pks : Fin n → Option (List Bool)) (curR : ℕ)
     (prev : Finset (SyncSignedChain n)) :
-    verifiedInbox (keyTaggedWordSig S n) sd (mapPks (tagSyncSigMsg k) pks) curR prev =
+    verifiedInbox (keyTaggedWordSig S n) sd (fun i => (pks i).map (tagSyncSigMsg k)) curR prev =
       verifiedInbox (taggedWordSig S k) sd pks curR prev := by
   simp only [verifiedInbox, verify_keyTagged]
 
@@ -233,7 +273,7 @@ private theorem signRoundBatch_keyTagged {n : ℕ} [NeZero n] (S : WordSignature
     (pks : Fin n → Option (List Bool)) (prev : Finset (SyncSignedChain n))
     (chains : Finset (SyncSigChain n (List Bool))) :
     signRoundBatch (keyTaggedWordSig S n) sd i (tagSyncSigMsg k sk) curR
-        (mapPks (tagSyncSigMsg k) pks) prev chains =
+        (fun j => (pks j).map (tagSyncSigMsg k)) prev chains =
       signRoundBatch (taggedWordSig S k) sd i sk curR pks prev chains := by
   simp only [signRoundBatch, signRoundBatchM, validSendList, validSendChains,
     verifiedInbox_keyTagged]
@@ -244,12 +284,12 @@ private theorem registerKey_tagNet {n : ℕ} (k : MultiBCSid n)
     (tagNet k net).registerKey i (tagSyncSigMsg k pk) = tagNet k (net.registerKey i pk) := by
   have hnone : mapPks (tagSyncSigMsg k) net.pks i = none ↔ net.pks i = none := by
     cases h : net.pks i <;> simp [mapPks, h]
-  dsimp only [SyncNetState.registerKey, tagNet]
+  dsimp only [SyncNetState.registerKey, tagNet, tagSyncSigNet]
   by_cases hc : net.currentRound = 0 ∧ net.pks i = none
   · rw [ite_eq_left ⟨hc.1, hnone.mpr hc.2⟩, ite_eq_left hc]
     congr 1
     funext j
-    rcases eq_or_ne j i with rfl | hne <;> simp [mapPks, *]
+    rcases eq_or_ne j i with rfl | hne <;> simp [*]
   · rw [ite_eq_right (fun h => hc ⟨h.1, hnone.mp h.2⟩), ite_eq_right hc]
 
 private theorem onInput_tagNet {n : ℕ} (k : MultiBCSid n) (rounds : ℕ) (i : Fin n)
@@ -261,7 +301,7 @@ private theorem onInput_tagNet {n : ℕ} (k : MultiBCSid n) (rounds : ℕ) (i : 
   | registerKey pk => simp [SyncNetState.onInput, tagNetIn, mapNetOut, registerKey_tagNet]
   | readInbox => rfl
   | sendRound _ _ =>
-    dsimp only [SyncNetState.onInput, tagNetIn, tagNet]
+    dsimp only [SyncNetState.onInput, tagNetIn, tagNet, tagSyncSigNet]
     split_ifs <;> rfl
 
 private theorem onBackdoor_tagNet {n : ℕ} (k : MultiBCSid n) (rounds : ℕ)
@@ -269,7 +309,7 @@ private theorem onBackdoor_tagNet {n : ℕ} (k : MultiBCSid n) (rounds : ℕ)
     (tagNet k net).onBackdoor rounds bq =
       (mapBackR (tagSyncSigMsg k) (net.onBackdoor rounds bq).1,
         tagNet k (net.onBackdoor rounds bq).2) := by
-  cases bq <;> dsimp only [SyncNetState.onBackdoor, tagNet, mapBackR, mapPks] <;>
+  cases bq <;> dsimp only [SyncNetState.onBackdoor, tagNet, tagSyncSigNet, mapBackR, mapPks] <;>
     split_ifs <;> rfl
 
 private theorem protoStep_keyTagged_inl {n : ℕ} [NeZero n] (S : WordSignatureScheme)
@@ -287,7 +327,7 @@ private theorem protoStep_keyTagged_inl {n : ℕ} [NeZero n] (S : WordSignatureS
   · simp only [hi, ↓reduceIte]
     cases x with
     | readInbox =>
-      simp only [tagNet, SyncNetState.prevInbox, verifiedInbox_keyTagged, map_pure]
+      simp only [tagNet, tagSyncSigNet, SyncNetState.prevInbox, verifiedInbox_keyTagged, map_pure]
       rfl
     | sendRound r chains =>
       dsimp only
@@ -302,7 +342,7 @@ private theorem protoStep_keyTagged_inl {n : ℕ} [NeZero n] (S : WordSignatureS
             (((tagNet k net).registerKey i (tagSyncSigMsg k (keys i).pk)).onInput rounds i
               (.sendRound r pkts)).2))) <$>
             signRoundBatch (keyTaggedWordSig S n) sd i (tagSyncSigMsg k (keys i).sk)
-              net.currentRound (mapPks (tagSyncSigMsg k) net.pks)
+              net.currentRound (fun j => (net.pks j).map (tagSyncSigMsg k))
               (if net.currentRound = 0 then ∅ else net.prevInbox i) chains = _
         rw [hsr, hreg, Functor.map_map]
         exact congrArg (· <$> _) (funext fun pkts =>
@@ -322,11 +362,68 @@ private theorem protoStep_keyTagged_inr {n : ℕ} [NeZero n] (S : WordSignatureS
       (fun r => (mapFullNetR (tagSyncSigMsg k) r.1, (tagKeys k keys, tagNet k r.2.2))) <$>
         syncSigProtocolStep (taggedWordSig S k) sd rounds C (.inr nq) (keys, net) := by
   rcases nq with ⟨⟨i⟩⟩ | ⟨i, x⟩ | bq
-  · dsimp only [tagFullNetQ, syncSigProtocolStep]
-    by_cases hi : i ∈ C <;> simp [hi, tagKeys, registerKey_tagNet, mapFullNetR]
-  · simp only [tagFullNetQ, syncSigProtocolStep, routedPure_inl, map_pure]
+  · dsimp only [tagFullNetQ, tagSyncSigFullNetQ, syncSigProtocolStep]
+    by_cases hi : i ∈ C <;> simp [hi, tagKeys, tagSyncSigKeys, registerKey_tagNet, mapFullNetR]
+  · have hq : tagFullNetQ k (.inr (.inl (i, x))) = .inr (.inl (i, tagNetIn k x)) := by
+      cases x <;> rfl
+    rw [hq]
+    simp only [syncSigProtocolStep, routedPure_inl, map_pure]
     by_cases hi : i ∈ C <;> simp [hi, onInput_tagNet, mapFullNetR]
-  · simp [tagFullNetQ, syncSigProtocolStep, routedPure_inr, onBackdoor_tagNet, mapFullNetR]
+  · simp [tagFullNetQ, tagSyncSigFullNetQ, syncSigProtocolStep, routedPure_inr, onBackdoor_tagNet,
+      mapFullNetR]
+
+/-- Strip the `tagSyncSigMsg` session-key prefix from every public key appearing in a
+`SyncSigFullNetR n` reply. -/
+def untagSyncSigFullNetR (n : ℕ) [NeZero n] (r : SyncSigFullNetR n) : SyncSigFullNetR n :=
+  mapFullNetR (untagWord n) r
+
+/-- Signing under `keyTaggedWordSig S n` with a `k`-tagged secret key equals signing the `k`-tagged
+message under `S`. -/
+theorem keyTaggedWordSig_sign_tag {n : ℕ} [NeZero n] (S : WordSignatureScheme) (k : MultiBCSid n)
+    (sk msg : List Bool) :
+    (keyTaggedWordSig S n).sign (tagSyncSigMsg k sk) msg = S.sign sk (tagSyncSigMsg k msg) := by
+  simp [keyTaggedWordSig, tagDec_tag]
+
+/-- Chain verification under `keyTaggedWordSig S n` on `tagSyncSigNet k net` equals verification
+under `taggedWordSig S k` on `net`. -/
+theorem verify_keyTaggedWordSig {n : ℕ} [NeZero n] (S : WordSignatureScheme) (k : MultiBCSid n)
+    (sd : Fin n) (net : SyncNetState n (SyncSignedChain n)) (r : ℕ) (sc : SyncSignedChain n) :
+    sc.verify (keyTaggedWordSig S n) sd (tagSyncSigNet k net).pks r =
+      sc.verify (taggedWordSig S k) sd net.pks r :=
+  verify_keyTagged S k sd net.pks r sc
+
+/-- `SyncNetState.registerKey` commutes with `tagSyncSigNet` and `tagSyncSigMsg`. -/
+theorem registerKey_tagSyncSigNet {n : ℕ} (k : MultiBCSid n)
+    (net : SyncNetState n (SyncSignedChain n)) (i : Fin n) (pk : List Bool) :
+    (tagSyncSigNet k net).registerKey i (tagSyncSigMsg k pk) =
+      tagSyncSigNet k (net.registerKey i pk) :=
+  registerKey_tagNet k net i pk
+
+/-- Party-port commutation of `syncSigProtocolStep` between `keyTaggedWordSig S n` and
+`taggedWordSig S k`. -/
+theorem syncSigProtocolStep_keyTagged_inl {n : ℕ} [NeZero n] (S : WordSignatureScheme)
+    (k : MultiBCSid n) (sd : Fin n) (rounds : ℕ) (C : Finset (Fin n))
+    (pq : Fin n × SyncSigIn n (List Bool)) (keys : Fin n → SyncSigKeyPair)
+    (net : SyncNetState n (SyncSignedChain n)) :
+    syncSigProtocolStep (keyTaggedWordSig S n) sd rounds C (.inl pq)
+        (tagSyncSigKeys k keys, tagSyncSigNet k net) =
+      (fun (rep, _, net') => (rep, (tagSyncSigKeys k keys, tagSyncSigNet k net'))) <$>
+        syncSigProtocolStep (taggedWordSig S k) sd rounds C (.inl pq) (keys, net) :=
+  protoStep_keyTagged_inl S k sd rounds C pq keys net
+
+/-- Network-port commutation of `syncSigProtocolStep` between `keyTaggedWordSig S n` (after
+`untagSyncSigFullNetR`) and `taggedWordSig S k`. -/
+theorem syncSigProtocolStep_keyTagged_inr {n : ℕ} [NeZero n] (S : WordSignatureScheme)
+    (k : MultiBCSid n) (sd : Fin n) (rounds : ℕ) (C : Finset (Fin n))
+    (nq : SyncSigFullNetQ n) (keys : Fin n → SyncSigKeyPair)
+    (net : SyncNetState n (SyncSignedChain n)) :
+    (fun r => (untagSyncSigFullNetR n r.1, r.2)) <$>
+        syncSigProtocolStep (keyTaggedWordSig S n) sd rounds C (.inr (tagSyncSigFullNetQ k nq))
+          (tagSyncSigKeys k keys, tagSyncSigNet k net) =
+      (fun (rep, _, net') => (rep, (tagSyncSigKeys k keys, tagSyncSigNet k net'))) <$>
+        syncSigProtocolStep (taggedWordSig S k) sd rounds C (.inr nq) (keys, net) := by
+  rw [protoStep_keyTagged_inr, Functor.map_map]
+  exact congrArg (· <$> _) (funext fun ⟨rep, _, _⟩ => Prod.ext (untagFullNetR_tag k rep) rfl)
 
 private theorem simHandle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureScheme)
     (k : MultiBCSid n) (sd : Fin n) (rounds κ : ℕ) (C : Finset (Fin n))
@@ -339,41 +436,41 @@ private theorem simHandle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureSchem
   have hcr : (tagNet k st.net).currentRound = st.net.currentRound := rfl
   have hrdy : (tagNet k st.net).ready = st.net.ready := rfl
   rcases nq with ⟨⟨i⟩⟩ | ⟨i, pk | _ | ⟨_, _⟩⟩ | (i | i | ⟨j, pkt⟩ | _) <;>
-    dsimp only [tagFullNetQ, tagNetIn, syncSigSim, StateT.run, tagSimState]
-  · by_cases hi : i ∈ C <;> simp [hi, tagKeys, registerKey_tagNet, mapFullNetR]
+    dsimp only [tagFullNetQ, tagSyncSigFullNetQ, syncSigSim, StateT.run, tagSimState]
+  · by_cases hi : i ∈ C <;> simp [hi, tagKeys, tagSyncSigKeys, registerKey_tagNet, mapFullNetR]
   · by_cases hi : i ∈ C <;> simp [hi, registerKey_tagNet, mapFullNetR, mapNetOut]
   · by_cases hi : i ∈ C
     · simp only [hi, ↓reduceIte, map_bind, map_pure]
       refine congrArg (pollSyncSigParties n >>= ·) (funext fun views => ?_)
       have hpv : syncSigPksView C (tagKeys k st.keys) st.net.currentRound
-          (mapPks (tagSyncSigMsg k) st.net.pks) (fun j => (views j).ready) =
+          (fun j => (st.net.pks j).map (tagSyncSigMsg k)) (fun j => (views j).ready) =
           mapPks (tagSyncSigMsg k) (syncSigPksView C st.keys st.net.currentRound st.net.pks
             fun j => (views j).ready) := funext fun j => by
-        dsimp only [syncSigPksView, tagKeys, mapPks]
+        dsimp only [syncSigPksView, tagKeys, tagSyncSigKeys, mapPks]
         split_ifs <;> rfl
-      simp only [tagNet, SyncNetState.prevInbox, hpv, mapFullNetR, Sum.map_inr, Sum.map_inl,
-        Option.map_some, mapNetOut]
+      simp only [tagNet, tagSyncSigNet, SyncNetState.prevInbox, hpv, mapFullNetR, Sum.map_inr,
+        Sum.map_inl, Option.map_some, mapNetOut]
       by_cases h0 : st.net.currentRound = 0 <;> simp [h0]
     · simp [hi, mapFullNetR]
   · by_cases hi : i ∈ C <;> simp [hi, mapFullNetR, mapNetOut]
   · by_cases hi : i ∈ C
-    · simp [hi, tagNet, mapPks, mapFullNetR, mapBackR]
+    · simp [hi, tagNet, tagSyncSigNet, mapFullNetR, mapBackR]
     · simp only [hi, ↓reduceIte, map_bind, map_pure]
       refine congrArg (queryNet _ >>= ·) (funext fun r => ?_)
       by_cases hv : (extractSyncSigPartyView r).ready = true ∨ 0 < st.net.currentRound <;>
-        simp [hv, tagNet, tagKeys, mapPks, mapFullNetR, mapBackR]
+        simp [hv, tagNet, tagSyncSigNet, tagKeys, tagSyncSigKeys, mapFullNetR, mapBackR]
   · simp only [hcr, hrdy]
     by_cases hc : i ∉ C ∧ st.net.currentRound < rounds ∧ st.net.ready i = false
     · rw [ite_eq_left hc, ite_eq_left hc, map_bind]
       refine congrArg (queryNet _ >>= ·) (funext fun r => ?_)
       by_cases hv : (extractSyncSigPartyView r).ready = true
       · have hreg := registerKey_tagNet k st.net i (st.keys i).pk
-        dsimp only [tagNet] at hreg
-        simp only [hv, ↓reduceIte, map_bind, map_pure, tagKeys, tagNet, SyncNetState.prevInbox,
-          signRoundBatch_keyTagged, SyncSigSimState.cacheOutbox, hreg, mapFullNetR, Sum.map_inr,
-          mapBackR]
-      · simp [hv, tagNet, mapFullNetR, mapBackR]
-    · simp [ite_eq_right hc, tagNet, mapFullNetR, mapBackR]
+        dsimp only [tagNet, tagSyncSigNet] at hreg
+        simp only [hv, ↓reduceIte, map_bind, map_pure, tagKeys, tagSyncSigKeys, tagNet,
+          tagSyncSigNet, SyncNetState.prevInbox, signRoundBatch_keyTagged,
+          SyncSigSimState.cacheOutbox, hreg, mapFullNetR, Sum.map_inr, mapBackR]
+      · simp [hv, tagNet, tagSyncSigNet, mapFullNetR, mapBackR]
+    · simp [ite_eq_right hc, tagNet, tagSyncSigNet, mapFullNetR, mapBackR]
   · simp [onBackdoor_tagNet, mapFullNetR]
   · simp only [hcr]
     by_cases hlt : st.net.currentRound < rounds
@@ -381,18 +478,19 @@ private theorem simHandle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureSchem
       refine congrArg (pollSyncSigParties n >>= ·) (funext fun views => ?_)
       by_cases hall : ∀ i : Fin n, i ∉ C → (views i).ready = true
       · have hpn : (fun j => if j ∉ C then some (tagKeys k st.keys j).pk
-            else (tagNet k st.net).pks j) = mapPks (tagSyncSigMsg k)
-              (fun j => if j ∉ C then some (st.keys j).pk else st.net.pks j) :=
-          funext fun j => by by_cases hj : j ∉ C <;> simp [hj, tagKeys, tagNet, mapPks]
+            else (tagNet k st.net).pks j) = fun j =>
+              ((if j ∉ C then some (st.keys j).pk else st.net.pks j).map (tagSyncSigMsg k)) :=
+          funext fun j => by split_ifs <;> simp [tagKeys, tagSyncSigKeys, tagNet, tagSyncSigNet]
         have hsm : sampleMissingOutboxes (keyTaggedWordSig S n) sd C
             ⟨tagKeys k st.keys, tagNet k st.net⟩ views =
             sampleMissingOutboxes (taggedWordSig S k) sd C st views :=
           congrArg OracleComp.pi (funext fun _ => by
-            simp only [tagKeys, tagNet, SyncNetState.prevInbox, signRoundBatch_keyTagged])
+            simp only [tagKeys, tagSyncSigKeys, tagNet, tagSyncSigNet, SyncNetState.prevInbox,
+              signRoundBatch_keyTagged])
         rw [ite_eq_left hall, ite_eq_left hall]
         simp only [map_bind, map_pure, hpn, hsm]
-        simp only [syncSigVerifiedInjections, tagNet, verify_keyTagged, SyncSigSimState.advance,
-          mapFullNetR, Sum.map_inr, mapBackR]
+        simp only [syncSigVerifiedInjections, tagNet, tagSyncSigNet, verify_keyTagged,
+          SyncSigSimState.advance, mapFullNetR, Sum.map_inr, mapBackR]
       · simp [ite_eq_right hall, mapFullNetR, mapBackR]
     · simp [ite_eq_right hlt, mapFullNetR, mapBackR]
 
@@ -400,10 +498,10 @@ private theorem simHandle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureSchem
 
 private theorem length_tagFullNetQ_le {n : ℕ} [NeZero n] (k : MultiBCSid n)
     (iq : SyncSigFullNetQ n) :
-    ((syncSigFullNetPort n).query (tagFullNetQ k iq)).length ≤
+    ((syncSigFullNetPort n).query (tagSyncSigFullNetQ k iq)).length ≤
       ((syncSigFullNetPort n).query iq).length + 2 * (encMultiBCSid n k).length + 1 := by
   rcases iq with _ | ⟨i, pk | _ | ⟨_, _⟩⟩ | _
-  · dsimp only [tagFullNetQ]
+  · dsimp only [tagSyncSigFullNetQ]
     omega
   · change (encProd (encFinEnum (Fin n))
         (encSilentOption (encSum encBits (encProd encNat (encSignedChainSet n))))
@@ -413,17 +511,19 @@ private theorem length_tagFullNetQ_le {n : ℕ} [NeZero n] (k : MultiBCSid n)
         (i, some (.inl pk))).length + 2 + 2 * (encMultiBCSid n k).length + 1
     have ht := length_tagSyncSigMsg k pk
     enc_len
-  · dsimp only [tagFullNetQ, tagNetIn]
+  · dsimp only [tagSyncSigFullNetQ]
     omega
-  · dsimp only [tagFullNetQ, tagNetIn]
+  · dsimp only [tagSyncSigFullNetQ]
     omega
-  · dsimp only [tagFullNetQ]
+  · dsimp only [tagSyncSigFullNetQ]
     omega
 
-private theorem length_tagFullNetQ_equiv_le {n : ℕ} [NeZero n] (nq : MultiSyncSigFullNetQ n) :
+/-- Both the session key and the key-tagged single-session network query extracted from `nq` fit
+within the encoded length of `nq`. -/
+theorem length_tagSyncSigFullNetQ_equiv_le {n : ℕ} [NeZero n] (nq : MultiSyncSigFullNetQ n) :
     let kp := multiSyncSigFullNetQEquiv n nq
     (encMultiBCSid n kp.1).length ≤ ((multiSyncSigFullNetPort n).query nq).length ∧
-      ((syncSigFullNetPort n).query (tagFullNetQ kp.1 kp.2)).length ≤
+      ((syncSigFullNetPort n).query (tagSyncSigFullNetQ kp.1 kp.2)).length ≤
         ((multiSyncSigFullNetPort n).query nq).length := by
   have h1 := length_multiSyncSigFullNetQEquiv_le nq
   have h2 := length_tagFullNetQ_le (multiSyncSigFullNetQEquiv n nq).1
@@ -480,16 +580,16 @@ private theorem cpt_tagSimState (m : ℕ) :
         (hk.prod hpk0).encoding_comp
       have _ : ComputableInPolyTime (fun x => tagSyncSigMsg x.1 (x.2.1 i).sk) E encBits :=
         (hk.prod hsk0).encoding_comp
-      realize_ppt [tagKeys]
+      realize_ppt [tagKeys, tagSyncSigKeys]
   have hpks : ComputableInPolyTime (fun x => x.2.2.pks) E (encSyncSigPks (m + 1)) := by
     realize_ppt
-  have _ : ComputableInPolyTime (fun x => mapPks (tagSyncSigMsg x.1) x.2.2.pks)
+  have _ : ComputableInPolyTime (fun x => fun i => (x.2.2.pks i).map (tagSyncSigMsg x.1))
       E (encSyncSigPks (m + 1)) :=
     ComputableInPolyTime.finFn fun i => by
       have h1 := (ComputableInPolyTime.finFn_apply (encSilentOption encBits) i).comp hpks
       have h2 := (cpt_tagOpt (m + 1)).comp (hk.prod h1)
       exact h2.of_enc_eq fun _ => rfl
-  realize_ppt [tagSimState, tagNet]
+  realize_ppt [tagSimState, tagNet, tagSyncSigNet]
 
 private theorem cpt_untagNet (m : ℕ) :
     ComputableInPolyTime (untagNet (n := m + 1)) (encSyncNetState m) (encSyncNetState m) := by
@@ -497,8 +597,44 @@ private theorem cpt_untagNet (m : ℕ) :
     SyncNetState.pks (encSyncNetState m) (encSyncSigPks (m + 1)))
   realize_ppt [untagNet]
 
-private theorem cpt_tagFullNetQ (n : ℕ) [NeZero n] :
-    ComputableInPolyTime (fun p : MultiBCSid n × SyncSigFullNetQ n => tagFullNetQ p.1 p.2)
+private theorem cpt_untagFullNetR (m : ℕ) :
+    ComputableInPolyTime (mapFullNetR (n := m + 1) (untagWord (m + 1)))
+      (syncSigFullNetPort (m + 1)).reply (syncSigFullNetPort (m + 1)).reply := by
+  let eT := encProd encNat (encProd encBool
+    (encProd (encSyncSigPks (m + 1)) (encSignedChainSet (m + 1))))
+  have hOut : ComputableInPolyTime (mapNetOut (n := m + 1) (untagWord (m + 1)))
+      (syncNetInPort (m + 1)).reply (syncNetInPort (m + 1)).reply := by
+    have hmap : ComputableInPolyTime (Option.map fun t : ℕ × Bool × _ × _ =>
+        (t.1, t.2.1, mapPks (untagWord (m + 1)) t.2.2.1, t.2.2.2))
+        (encSilentOption eT) (encSilentOption eT) := by
+      have _ := cpt_untagPks (m + 1)
+      realize_ppt
+    have hto : ComputableInPolyTime (syncNetOutEquiv (m + 1))
+        (syncNetInPort (m + 1)).reply (encSilentOption eT) := .of_eq fun _ => rfl
+    exact ((computable_syncNetOut_symm m).comp (hmap.comp hto)).of_enc_eq fun r => by
+      cases r <;> rfl
+  have hOptOut : ComputableInPolyTime (Option.map (mapNetOut (n := m + 1) (untagWord (m + 1))))
+      (syncNetPartyPort (m + 1)).reply (syncNetPartyPort (m + 1)).reply := by
+    have _ := hOut
+    realize_ppt
+  let eBRR := encSum (encProd encNat (encProd encBool (encSignedChainSet (m + 1))))
+    (encSum encBool encBool)
+  let eBR := encSum (encSilentOption encBits) eBRR
+  have hBack : ComputableInPolyTime (mapBackR (n := m + 1) (untagWord (m + 1)))
+      (syncNetBackPort (m + 1)).reply (syncNetBackPort (m + 1)).reply := by
+    have hto : ComputableInPolyTime (syncNetBackREquiv (m + 1))
+        (syncNetBackPort (m + 1)).reply eBR := .of_eq fun _ => rfl
+    have hsum := sumElim ((sumInl (encSilentOption encBits) eBRR).comp (cpt_untagOpt (m + 1)))
+      (sumInr (encSilentOption encBits) eBRR)
+    exact ((computable_syncNetBackR_symm m).comp (hsum.comp hto)).of_enc_eq fun r => by
+      cases r <;> rfl
+  exact (sumElim (sumInl _ _)
+    ((sumInr _ _).comp (sumElim ((sumInl _ _).comp hOptOut) ((sumInr _ _).comp hBack)))).of_enc_eq
+    fun r => by rcases r with _ | _ | _ <;> rfl
+
+/-- `tagSyncSigFullNetQ` is computable in polynomial time for every `n ≥ 1`. -/
+theorem computable_tagSyncSigFullNetQ (n : ℕ) [NeZero n] :
+    ComputableInPolyTime (fun p : MultiBCSid n × SyncSigFullNetQ n => tagSyncSigFullNetQ p.1 p.2)
       (encProd (encMultiBCSid n) (syncSigFullNetPort n).query) (syncSigFullNetPort n).query := by
   let eK := encMultiBCSid n
   let RP := ℕ × Finset (SyncSignedChain n)
@@ -556,42 +692,13 @@ private theorem cpt_tagFullNetQ (n : ℕ) [NeZero n] :
     (right := fun (k : MultiBCSid n) (q : PQ ⊕ BQ) =>
       q.elim (fun pq => Sum.inr (Sum.inl (pq.1, tagNetIn k pq.2)))
         (fun bq => Sum.inr (Sum.inr bq))) hL hR).of_enc_eq fun ⟨_, q⟩ => by
-    rcases q with _ | ⟨_, _⟩ | _ <;> rfl
+    rcases q with _ | ⟨_, _ | _ | _⟩ | _ <;> rfl
 
-private theorem cpt_untagFullNetR (m : ℕ) :
-    ComputableInPolyTime (mapFullNetR (n := m + 1) (untagWord (m + 1)))
-      (syncSigFullNetPort (m + 1)).reply (syncSigFullNetPort (m + 1)).reply := by
-  let eT := encProd encNat (encProd encBool
-    (encProd (encSyncSigPks (m + 1)) (encSignedChainSet (m + 1))))
-  have hOut : ComputableInPolyTime (mapNetOut (n := m + 1) (untagWord (m + 1)))
-      (syncNetInPort (m + 1)).reply (syncNetInPort (m + 1)).reply := by
-    have hmap : ComputableInPolyTime (Option.map fun t : ℕ × Bool × _ × _ =>
-        (t.1, t.2.1, mapPks (untagWord (m + 1)) t.2.2.1, t.2.2.2))
-        (encSilentOption eT) (encSilentOption eT) := by
-      have _ := cpt_untagPks (m + 1)
-      realize_ppt
-    have hto : ComputableInPolyTime (syncNetOutEquiv (m + 1))
-        (syncNetInPort (m + 1)).reply (encSilentOption eT) := .of_eq fun _ => rfl
-    exact ((computable_syncNetOut_symm m).comp (hmap.comp hto)).of_enc_eq fun r => by
-      cases r <;> rfl
-  have hOptOut : ComputableInPolyTime (Option.map (mapNetOut (n := m + 1) (untagWord (m + 1))))
-      (syncNetPartyPort (m + 1)).reply (syncNetPartyPort (m + 1)).reply := by
-    have _ := hOut
-    realize_ppt
-  let eBRR := encSum (encProd encNat (encProd encBool (encSignedChainSet (m + 1))))
-    (encSum encBool encBool)
-  let eBR := encSum (encSilentOption encBits) eBRR
-  have hBack : ComputableInPolyTime (mapBackR (n := m + 1) (untagWord (m + 1)))
-      (syncNetBackPort (m + 1)).reply (syncNetBackPort (m + 1)).reply := by
-    have hto : ComputableInPolyTime (syncNetBackREquiv (m + 1))
-        (syncNetBackPort (m + 1)).reply eBR := .of_eq fun _ => rfl
-    have hsum := sumElim ((sumInl (encSilentOption encBits) eBRR).comp (cpt_untagOpt (m + 1)))
-      (sumInr (encSilentOption encBits) eBRR)
-    exact ((computable_syncNetBackR_symm m).comp (hsum.comp hto)).of_enc_eq fun r => by
-      cases r <;> rfl
-  exact (sumElim (sumInl _ _)
-    ((sumInr _ _).comp (sumElim ((sumInl _ _).comp hOptOut) ((sumInr _ _).comp hBack)))).of_enc_eq
-    fun r => by rcases r with _ | _ | _ <;> rfl
+/-- `untagSyncSigFullNetR` is computable in polynomial time for every `m + 1 ≥ 1`. -/
+theorem computable_untagSyncSigFullNetR (m : ℕ) :
+    ComputableInPolyTime (untagSyncSigFullNetR (m + 1))
+      (syncSigFullNetPort (m + 1)).reply (syncSigFullNetPort (m + 1)).reply :=
+  cpt_untagFullNetR m
 
 /-- `multiSyncSigFullNetQEquiv n` is computable in polynomial time for every `n ≥ 1`. -/
 theorem computable_multiSyncSigFullNetQEquiv (n : ℕ) [NeZero n] :
@@ -900,7 +1007,7 @@ private theorem length_initEntry_le {S : WordSignatureScheme} {m rounds cS dS κ
     have hkp : (encSyncSigKeyPair (tagKeys k bk.keys i)).length =
         2 * (tagSyncSigMsg k (bk.keys i).pk).length +
           (tagSyncSigMsg k (bk.keys i).sk).length + 1 := by
-      enc_len [tagKeys, encSyncSigKeyPair_apply, encSyncSigKeyPairFields]
+      enc_len [tagSyncSigKeys, encSyncSigKeyPair_apply, encSyncSigKeyPairFields]
     omega
   have hnet : (encSyncNetState m { corrupt := C₀ }).length ≤ netInitConst m :=
     Finset.le_sup (f := fun C : Finset (Fin (m + 1)) =>
@@ -1182,7 +1289,7 @@ private theorem oppt_multiNet_tbl {Op M R : Type} [DecidableEq Op] [Finite Op]
   have hkiq := (computable_multiSyncSigFullNetQEquiv (m + 1)).comp hq
   have hguard := (computable_multiSyncSigNetQFits (m + 1)).comp ((hC.prod hcapOf).prod hq)
   have hrej := hwrapRej.comp ((computable_multiSyncSigNetReject (m + 1)).comp hq)
-  have hkt := hkiq.fst'.prod ((cpt_tagFullNetQ (m + 1)).comp hkiq)
+  have hkt := hkiq.fst'.prod ((computable_tagSyncSigFullNetQ (m + 1)).comp hkiq)
   exact oppt_guarded_tbl (Op := Op) (eR := eR) hpad hguard hkiq.fst' hdflt hrej
     (hpostR.comp (snd E eR)) fun sd =>
       (hrun sd).preprocess (((hp.comp (fst E _)).prod (snd E _)).prod (hkt.comp (fst E _)))
@@ -1516,7 +1623,7 @@ private theorem preserve_multiProto {m rounds cS dS : ℕ} (S : WordSignatureSch
       (protoStep_keyTagged_inl S k k.sender rounds p.corrupted (i, x) _ _) hr
       (by omega) ((Nat.le_add_left _ _).trans hlen)
   · obtain ⟨⟨rep, ks, net'⟩, hr, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
-    obtain ⟨hk, hql⟩ := length_tagFullNetQ_equiv_le nq
+    obtain ⟨hk, hql⟩ := length_tagSyncSigFullNetQ_equiv_le nq
     let kp := multiSyncSigFullNetQEquiv (m + 1) nq
     exact preserve_proto_step (r := (rep, ks, net')) hsign p s kp.1 (.inr (tagFullNetQ kp.1 kp.2))
       (protoStep_keyTagged_inr S kp.1 kp.1.sender rounds p.corrupted kp.2 _ _)
@@ -1616,6 +1723,33 @@ private theorem sim_lower_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureSchem
       (ProbOracleComp.lowerWith_map _ _ _ _))).trans
     ((ProbOracleComp.simulate_map _ _ _).trans
       (congrArg (_ <$> ·) (simulate_wordLiftHandler_eq b k _)))
+
+/-- Every supported outcome of a lifted, lowered `syncSigSim (taggedWordSig S k)` activation arises
+from a supported outcome of the lowered `syncSigSim (keyTaggedWordSig S n)` activation on the
+key-tagged query and state, with reply recovered by `untagSyncSigFullNetR`. -/
+theorem exists_mem_support_syncSigSim_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureScheme)
+    (k : MultiBCSid n) (rounds κ b : ℕ) (C : Finset (Fin n)) (iq : SyncSigFullNetQ n)
+    (st : SyncSigSimState n) {r : SyncSigRealR n × SyncSigSimState n}
+    (hr : r ∈ OracleComp.support
+      (ProbOracleComp.lowerWith (WordInterface.net (multiSyncSigIdealNetPort n)) b
+        (ProbOracleComp.simulate (multiSyncSigLiftQuery k)
+          (((syncSigSim (taggedWordSig S k) n k.sender rounds κ C).handle (.inr iq)).run st)))) :
+    ∃ rT : SyncSigRealR n, Sum.map id (untagSyncSigFullNetR n) rT = r.1 ∧
+      (rT, (⟨tagSyncSigKeys k st.keys, tagSyncSigNet k r.2.net⟩ : SyncSigSimState n)) ∈
+        OracleComp.support
+          (ProbOracleComp.lowerWith (WordInterface.net (syncSigIdealNetPort n)) b
+            (((syncSigSim (keyTaggedWordSig S n) n k.sender rounds κ C).handle
+              (.inr (tagSyncSigFullNetQ k iq))).run
+              ⟨tagSyncSigKeys k st.keys, tagSyncSigNet k st.net⟩)) := by
+  refine ⟨Sum.map id (mapFullNetR (tagSyncSigMsg k)) r.1, ?_, ?_⟩
+  · cases r.1 <;> simp [untagSyncSigFullNetR, untagFullNetR_tag]
+  · have hm := (OracleComp.mem_supportWith_map_iff
+      (f := fun x : SyncSigRealR n × SyncSigSimState n =>
+        (Sum.map id (mapFullNetR (tagSyncSigMsg k)) x.1,
+          tagSimState k ⟨st.keys, x.2.net⟩))).mpr ⟨r, hr, rfl⟩
+    exact ProbOracleComp.support_simulate_subset _ _
+      (Eq.mp (congrArg (fun u => _ ∈ OracleComp.support u)
+        (sim_lower_keyTagged S k rounds κ b C iq st).symm) hm)
 
 private def simMetaEquiv (S : WordSignatureScheme) (m κ : ℕ) :
     MultiSyncSigSimState S (m + 1) κ ≃
@@ -1718,20 +1852,15 @@ theorem multiSyncSigSim_isPPT (S : WordSignatureScheme) (n rounds : ℕ) [NeZero
     · rw [ProbOracleComp.lowerWith_map] at hy
       obtain ⟨r, hr, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
       let kp := multiSyncSigFullNetQEquiv (m + 1) nq
-      have hrt := ProbOracleComp.support_simulate_subset _ _
-        (Eq.mp (congrArg (fun u => _ ∈ OracleComp.support u)
-          (sim_lower_keyTagged S kp.1 rounds p.secParam p.replyBound p.corrupted kp.2
-            ⟨s'.keys.keys, s'.getSession p.corrupted kp.1⟩).symm)
-          ((OracleComp.mem_supportWith_map_iff (f := fun r =>
-            (Sum.map id (mapFullNetR (tagSyncSigMsg kp.1)) r.1,
-              tagSimState kp.1 ⟨s'.keys.keys, r.2.net⟩))).mpr ⟨r, hr, rfl⟩))
-      obtain ⟨hk, hql⟩ := length_tagFullNetQ_equiv_le nq
+      obtain ⟨rT, -, hrt⟩ := exists_mem_support_syncSigSim_keyTagged S kp.1 rounds p.secParam
+        p.replyBound p.corrupted kp.2 ⟨s'.keys.keys, s'.getSession p.corrupted kp.1⟩ hr
+      obtain ⟨hk, hql⟩ := length_tagSyncSigFullNetQ_equiv_le nq
       have hqeq : qB req.2 = ((multiSyncSigFullNetPort (m + 1)).query nq).length + 1 :=
         congrArg (fun q => (realP.query q).length) hq
       exact length_metaTbl_upsert_le (eM := encUnit) s'.keys () s'.sessions kp.1
         p.corrupted r.2.net (hk.trans (by omega))
         ((length_syncSigSim_handle_le hsign hrep kp.1.sender p
-          (.inr (tagFullNetQ kp.1 kp.2)) _ hrt).trans
+          (.inr (tagSyncSigFullNetQ kp.1 kp.2)) _ hrt).trans
           (Nat.add_le_add_left (syncSigMultiStepGrowth_ge le_rfl (Nat.le_add_left _ _)
             ((Nat.succ_le_succ hql).trans_eq hqeq.symm) (Nat.le_add_right _ 16)) _))
     · exact (WordInterface.eq_of_mem_lowerWith_pure hy) ▸ Nat.le_add_right _ _

@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.LWE.Module
 import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Module-LWE with a retained public seed
@@ -90,7 +90,7 @@ theorem seededSampleLaw_map_fst (seedLaw : PMF Seed)
     (secretLaw : PMF (Fin d → Fin n → ZMod q))
     (errorLaw : PMF (Fin m → Fin n → ZMod q)) :
     (seededSampleLaw seedLaw expand secretLaw errorLaw).map Prod.fst = seedLaw := by
-  simp [seededSampleLaw, pmf_norm]
+  simp [seededSampleLaw, rhl_inline]
 
 /-- Deterministic seed, secret, and error laws yield the point mass at the corresponding
 `ModuleLWE.sample` pair. -/
@@ -101,7 +101,7 @@ theorem seededSampleLaw_pure (seed : Seed)
     (error : Fin m → Fin n → ZMod q) :
     seededSampleLaw (PMF.pure seed) expand (PMF.pure secret) (PMF.pure error) =
       PMF.pure (seed, sample (expand seed) secret error) := by
-  simp [seededSampleLaw, pmf_norm]
+  simp [seededSampleLaw, rhl_inline]
 
 /-- Under the zero expander, the secret marginalizes out and the seeded sample is the
 independent product of `seedLaw` and `errorLaw`. -/
@@ -118,7 +118,7 @@ theorem seededSampleLaw_zero_expand (seedLaw : PMF Seed)
       moduleSISMap (0 : Matrix (Fin m) (Fin d) (Fin n → ZMod q)) secret = 0 := by
     funext i
     simp [moduleSISMap]
-  simp only [seededSampleLaw, sample, h0, zero_add, pmf_norm, PMF.bind_const]
+  simp only [seededSampleLaw, sample, h0, zero_add, rhl_inline, PMF.bind_const]
 
 /-- Uniform error makes the target uniform and independent of the retained public seed, regardless
 of the deterministic expander or the secret distribution. -/
@@ -131,17 +131,10 @@ theorem seededSampleLaw_uniform_error [NeZero q] (seedLaw : PMF Seed)
         let seed ← seedLaw
         let target ← PMF.uniformOfFintype (Fin m → Fin n → ZMod q)
         return (seed, target)) := by
-  simp only [seededSampleLaw, pmf_norm]
+  simp only [seededSampleLaw, sample, rhl_inline]
   congr 1 with seed
-  have hmask (secret : Fin d → Fin n → ZMod q) :
-      (PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).bind
-          (fun error => PMF.pure (seed, sample (expand seed) secret error)) =
-        (PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).bind
-          (fun target => PMF.pure (seed, target)) := by
-    simpa only [sample] using
-      PMF.uniformOfFintype_bind_add_left (moduleSISMap (expand seed) secret)
-        (fun target => PMF.pure (seed, target))
-  simp only [hmask, PMF.bind_const]
+  simp only [PMF.uniformOfFintype_bind_add_left _ (fun target => PMF.pure (seed, target)),
+    PMF.bind_const]
 
 /-- Identity expansion of a uniform matrix recovers `ModuleLWE.sampleLaw`. -/
 theorem seededSampleLaw_uniform_id_eq_sampleLaw [NeZero q]
@@ -149,8 +142,8 @@ theorem seededSampleLaw_uniform_id_eq_sampleLaw [NeZero q]
     (errorLaw : PMF (Fin m → Fin n → ZMod q)) :
     seededSampleLaw (PMF.uniformOfFintype _) id secretLaw errorLaw =
       sampleLaw secretLaw errorLaw := by
-  simp only [seededSampleLaw, sampleLaw, id_eq, pmf_norm]
-  pmf_swap
+  simp only [seededSampleLaw, sampleLaw, id_eq, rhl_inline]
+  rhl_swap left secret to_front
 
 /-- Identity expansion of a uniform matrix specializes `PMF.bind` to `ModuleLWE.realGame` for
 arbitrary secret and error laws. This is a distributional identity and asserts no efficiency of the
@@ -162,8 +155,7 @@ theorem seededSampleLaw_bind_eq_realGame [NeZero q]
       (Fin m → Fin n → ZMod q) → ProbComp Bool) :
     (seededSampleLaw (PMF.uniformOfFintype _) id secretLaw errorLaw).bind
         (fun (A, b) => ProbComp.eval (D A b)) = realGame secretLaw errorLaw D := by
-  rw [realGame_eq_uniform_bind]
-  simp [seededSampleLaw, pmf_norm]
+  simp only [realGame_eq_uniform_bind, seededSampleLaw, id_eq, rhl_inline]
 
 /-- Binding a typed distinguisher over the ideal product of a uniform matrix and an independent
 uniform target recovers `ModuleLWE.randomGame`. -/
@@ -174,8 +166,7 @@ theorem uniform_product_bind_eq_randomGame [NeZero q]
         let A ← PMF.uniformOfFintype (Matrix (Fin m) (Fin d) (Fin n → ZMod q))
         let b ← PMF.uniformOfFintype (Fin m → Fin n → ZMod q)
         return (A, b)).bind fun (A, b) => ProbComp.eval (D A b)) = randomGame D := by
-  rw [randomGame_eq, ← PMF.uniformOfFintype_prod]
-  simp [pmf_norm]
+  simp only [randomGame_eq, ← PMF.uniformOfFintype_prod, rhl_inline]
 
 /-- Comparing `seededSampleLaw` under identity expansion of a uniform matrix against the ideal
 uniform product via ordinary `PMF.bind` recovers `ModuleLWE.advantage`. -/

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.BCS.ROM.UnindexedLeaf
 public import CslibFrontier.Languages.Probabilistic.Vector
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -238,29 +239,14 @@ private theorem runWith_bcsFsLoop_step {s : ℕ} {Stmt Chal : Type} [DecidableEq
           Cache.sum p₂.2 (bcsProgramFS x (Fin.snoc (α := fun _ => List Bool) p₁.1 p₂.1)
             (Fin.snoc (α := fun _ => Chal) prev c))) := by
   rcases p₁ with ⟨rts, c₁⟩
-  rw [runWith_bind, runWith_bcs_liftLeft, PMF.bind_map]
-  dsimp only [Function.comp_def]
-  have hstep (p₂ : List Bool × Cache MerkleHashSpec) :
-      runWith (answer (bcsOracleDist Stmt Chal σ))
-        (liftRight (spec₁ := MerkleHashSpec) (OracleComp.query (spec := BCSFSSpec Stmt Chal)
-          (x, List.ofFn (Fin.snoc (α := fun _ => List Bool) rts p₂.1), List.ofFn prev)) >>=
-          fun c => pure (Fin.snoc rts p₂.1, Fin.snoc prev c))
-        (Cache.sum p₂.2 (bcsProgramFS x rts prev)) =
-      (PMF.uniformOfFintype Chal).bind fun c => PMF.pure
-        ((Fin.snoc (α := fun _ => List Bool) rts p₂.1,
-            Fin.snoc (α := fun _ => Chal) prev c),
-          Cache.sum p₂.2 (bcsProgramFS x (Fin.snoc (α := fun _ => List Bool) rts p₂.1)
-            (Fin.snoc (α := fun _ => Chal) prev c))) := by
-    rw [runWith_bind, liftRight_query, runWith_query, bcsOracleDist_eq_sum, answer_sum_inr,
-      answer_of_none _ _ _ (bcsProgramFS_none_of_lt x rts prev _ _ _ (by
-        rw [List.length_ofFn]; omega)), PMF.bind_map, PMF.bind_map]
-    congr 1
-    funext c
-    dsimp only [Function.comp_apply, bcsProgramFS]
-    rw [runWith_pure, Fin.init_snoc, Fin.init_snoc, Fin.snoc_last]
-  simp_rw [hstep]
-  rw [PMF.bind_comm]
-  rfl
+  rhl_swap right p₂ to_front
+  simp only [runWith_bind, runWith_bcs_liftLeft, liftRight_query, runWith_query, runWith_pure,
+    rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun p₂ => ?_)
+  rw [bcsOracleDist_eq_sum, answer_sum_inr, answer_of_none _ _ _
+    (bcsProgramFS_none_of_lt x rts prev _ _ _ (List.length_ofFn.symm ▸ Nat.lt_succ_self s))]
+  simp only [rhl_inline, bcsProgramFS, Fin.init_snoc, Fin.snoc_last]
+  exact congrArg (PMF.bind _) (funext fun c => by rw [Fin.init_snoc])
 
 /-- Exact Fiat–Shamir pre-sampling from an empty initial Fiat–Shamir cache (no pre-proof
 Fiat–Shamir queries): `bcsFsLoop` is identically distributed to sampling `cs : Fin s → Chal`
@@ -276,30 +262,22 @@ theorem runWith_bcsFsLoop_presample {r : ℕ} {Stmt Chal : Type} [DecidableEq St
           (runWith (answer (fun _ => BitString.uniformList σ)) (bcsRootsLoop mkRt s hs cs) cMT).map
             fun p => ((p.1, cs), Cache.sum p.2 (bcsProgramFS x p.1 cs))
   | 0, _ => by
-    simp only [bcsFsLoop, bcsRootsLoop, runWith_pure, PMF.pure_map, bcsProgramFS]
-    have hc : (fun cs : Fin 0 → Chal =>
-        PMF.pure (((Fin.elim0 : Fin 0 → List Bool), cs),
-          Cache.sum cMT (fun _ : BCSFSQuery Stmt Chal => (none : Option Chal)))) =
-        fun _ => PMF.pure ((Fin.elim0, Fin.elim0), Cache.sum cMT (fun _ => none)) :=
-      funext fun cs => by rw [show cs = Fin.elim0 from Subsingleton.elim _ _]
-    rw [hc, PMF.bind_const]
+    simp only [bcsFsLoop, bcsRootsLoop, runWith_pure, bcsProgramFS, rhl_inline]
+    drop_uniform ← with cs
+    rw [Subsingleton.elim cs Fin.elim0]
   | s + 1, hs => by
     let eSnoc : (Fin s → Chal) × Chal ≃ (Fin (s + 1) → Chal) :=
       (Equiv.prodComm _ _).trans (Fin.snocEquiv fun _ => Chal)
     have hsnoc : (PMF.uniformOfFintype ((Fin s → Chal) × Chal)).map eSnoc =
         PMF.uniformOfFintype (Fin (s + 1) → Chal) := by relabel_uniform eSnoc
-    rw [← hsnoc, PMF.bind_map, ← uniformOfFintype_prod, PMF.bind_bind]
-    dsimp only [bcsFsLoop, bcsRootsLoop]
-    rw [runWith_bind, runWith_bcsFsLoop_presample σ x mkRt cMT s (Nat.le_of_succ_le hs),
-      PMF.bind_bind]
-    congr 1
-    funext prev
-    rw [PMF.bind_map, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    have he : ∀ c : Chal, eSnoc (prev, c) = Fin.snoc prev c := fun _ => rfl
-    simp_rw [he, Fin.init_snoc, runWith_bcsFsLoop_step σ x (mkRt ⟨s, hs⟩ prev) prev,
-      runWith_bind, PMF.map_bind, runWith_pure, PMF.pure_map]
-    rw [PMF.bind_comm]
+    rw [← hsnoc, ← uniformOfFintype_prod, bcsFsLoop, runWith_bind,
+      runWith_bcsFsLoop_presample σ x mkRt cMT s (Nat.le_of_succ_le hs)]
+    simp only [rhl_inline]
+    refine congrArg (PMF.bind _) (funext fun prev => ?_)
+    simp only [show ∀ c : Chal, eSnoc (prev, c) = Fin.snoc prev c from fun _ => rfl,
+      bcsRootsLoop, Fin.init_snoc, runWith_bcsFsLoop_step σ x (mkRt ⟨s, hs⟩ prev) prev,
+      runWith_bind, runWith_pure, rhl_inline]
+    rhl_swap left c to_front
     rfl
 
 /-- Querying `r` pairwise-distinct keys absent from `c` via `OracleComp.pi` yields independent
@@ -329,19 +307,18 @@ theorem runWith_pi_query_eq (σ : ℕ) :
     let eCons := Fin.consEquiv (fun _ : Fin (r + 1) => BitString σ)
     have hcons : (PMF.uniformOfFintype (BitString σ × (Fin r → BitString σ))).map eCons =
         PMF.uniformOfFintype (Fin (r + 1) → BitString σ) := by relabel_uniform eCons
-    rw [← hcons, PMF.map_comp, ← uniformOfFintype_prod, PMF.map_bind]
+    rw [← hcons, ← uniformOfFintype_prod]
     simp only [OracleComp.pi_succ, runWith_bind, runWith_query, answer_of_none _ _ _ (hnone 0),
-      BitString.uniformList, PMF.bind_map, Function.comp_def]
+      BitString.uniformList, rhl_inline]
     refine congrArg (PMF.bind _) (funext fun y₀ => ?_)
     have hnone' : ∀ i : Fin r,
         Function.update c (ks 0) (some (List.ofFn y₀)) (ks i.succ) = none := fun i => by
       rw [Function.update_of_ne (fun h => Fin.succ_ne_zero i (hinj h)), hnone i.succ]
     have hih := runWith_pi_query_eq σ r _ _ hinj' hnone'
     rw [BitString.uniformList] at hih
-    rw [runWith_map, hih, PMF.map_comp, PMF.map_comp]
+    simp only [runWith_map, hih, rhl_inline, Prod.map_apply, id_eq, eCons, Fin.consEquiv_apply]
     refine congrArg (PMF.map · _) (funext fun yRest => ?_)
-    simp only [Function.comp_apply, Prod.map_apply, id_eq, eCons, Fin.consEquiv_apply]
-    refine Prod.ext (funext fun i => Fin.cases (by simp) (fun _ => by simp) i)
+    refine Prod.ext (funext fun i => Fin.cases rfl (fun _ => rfl) i)
       (funext fun q => ?_)
     dsimp only [cacheOverlay]
     rcases eq_or_ne q (ks 0) with rfl | hq
