@@ -322,8 +322,17 @@ theorem frs_correlated_agreement_pts {F : Type*} [Field F] [DecidableEq F]
   dsimp only
   let Sz := frsAgreeSet P (evalWordFamily P Φ u z) (f z)
   have hSz_t : t ≤ Sz.card := (hf z (hH1_sub hz)).2
-  have hpts := point_sampling_injection_count P (gwRowKer (Lmat.map (MvPolynomial.eval z)) Igood)
-    inf_le_right (hdim1 z hz) (by grind) Sz (by have := Nat.mul_le_mul_left P.s hSz_t; omega)
+  let pt (w : Sz × Fin P.s) : F := P.γ ^ (w.2 : ℕ) * (w.1.val : F)
+  have hpt : Function.Injective pt :=
+    P.horb.comp ((Subtype.val_injective (p := fun x => x ∈ Sz)).prodMap Function.injective_id)
+  have hpts := point_sampling_injection_count (gwRowKer (Lmat.map (MvPolynomial.eval z)) Igood)
+    inf_le_right (hdim1 z hz) pt hpt
+  rw [Fintype.card_prod, Fintype.card_coe, Fintype.card_fin, Nat.mul_comm] at hpts
+  -- The density parameter uses the smallest factor at every draw.
+  have hpow : (P.s * Sz.card - (P.k - 1)) ^ d ≤ (P.s * Sz.card - (P.k - d)).descFactorial d := by
+    have hdk : d ≤ P.k := hd_le_dmax.trans (min_le_right _ _)
+    have hk := P.hk
+    exact (Nat.pow_le_pow_left (by omega) _).trans (Nat.pow_sub_le_descFactorial ..)
   have hratio_le1 : ((P.s * t : ℝ) - P.k + 1) / (P.s * P.D.card : ℝ) ≤ 1 :=
     (div_le_one hden_pos).2 <| by
       linarith [show (P.s : ℝ) * t ≤ P.s * P.D.card by exact_mod_cast Nat.mul_le_mul_left P.s hthi,
@@ -341,7 +350,7 @@ theorem frs_correlated_agreement_pts {F : Type*} [Field F] [DecidableEq F]
     (pow_nonneg hden_pos.le d)).trans_eq
     (by rw [div_pow, div_mul_cancel₀ _ (pow_pos hden_pos d).ne'])).trans <|
     ((pow_le_pow_left₀ hnum_pos.le hbase_le d).trans_eq (Nat.cast_pow _ d).symm).trans ?_
-  convert Nat.cast_le (α := ℝ).2 (hpts.trans <| card_le_card_of_injOn
+  convert Nat.cast_le (α := ℝ).2 ((hpow.trans hpts).trans <| card_le_card_of_injOn
     (fun (J : Fin d → Sz × Fin P.s) b => ((J b).1.val, (J b).2))
     (t := univ.filter fun ω : Fin d → P.D × Fin P.s => (∀ b : Fin d, (ω b).1 ∈ Sz) ∧
       ∀ v ∈ gwRowKer (Lmat.map (MvPolynomial.eval z)) Igood,
