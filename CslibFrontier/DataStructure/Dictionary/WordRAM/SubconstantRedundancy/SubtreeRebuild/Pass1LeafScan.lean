@@ -64,9 +64,10 @@ leaf-level Pass-1 scan loop (without `TreeMemRep` or any `V ≤ 2 ^ w` bound on 
   `SubtreeRebuild.pass1_tables_congr`, `SubtreeRebuild.pass1_readItem_step`: waiting-list level and
   row bounds, minimap/choose-table congruence below `descBaseOffOf`, and bundled
   `readItemTupleGenProg` safety, `f1`-offset, result, state, and framed-triple facts.
-* `SubtreeRebuild.xk_nodeAt_inSubtree`, `SubtreeRebuild.SubtreeLoadReady.fiber_id_inj`,
-  `SubtreeRebuild.SubtreeLoadReady.len_le_nHigh`: subtree-membership, per-node ID-injectivity, and
-  subtree length-bound lemmas.
+* `SubtreeRebuild.xk_nodeAt_inSubtree`, `SubtreeRebuild.SubtreeLoadReady.of_allGoodSeeds`,
+  `SubtreeRebuild.SubtreeLoadReady.fiber_id_inj`,
+  `SubtreeRebuild.SubtreeLoadReady.len_le_nHigh`: subtree-membership, `AllGoodSeeds` readiness,
+  per-node ID-injectivity, and subtree length-bound lemmas.
 * `SubtreeRebuild.canonUnplacedDown_fiber_card`, `SubtreeRebuild.canonUnplacedDown_root_card`:
   exact placed-fiber, overflow-fiber, and level-`1` root overflow cardinalities.
 * `SubtreeRebuild.realizesBounded_pass1LeafScanLoop`, `SubtreeRebuild.pass1LeafScan_spec`: exact
@@ -129,6 +130,15 @@ structure SubtreeLoadReady (P : TreeSchedule) (g : P.SeedAssignment)
   id_inj : ∀ j (h2 : 2 ≤ j) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
     P.InSubtree lvl0 u₀ j v →
     Set.InjOn (g.idAt j (Nat.one_le_of_lt h2) hj) (g.activeAt S j hj v)
+
+/-- Derive `SubtreeLoadReady` on any subtree `(lvl0, u₀)` from `AllGoodSeeds`. -/
+theorem SubtreeLoadReady.of_allGoodSeeds {P : TreeSchedule} {g : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {lvl0 : ℕ} (hlvl0_d : lvl0 ≤ P.depth)
+    (u₀ : Fin (P.numNodes lvl0)) (hgood : g.AllGoodSeeds S) :
+    SubtreeLoadReady P g S lvl0 hlvl0_d u₀ :=
+  ⟨fun h1 => (g.load_bounds_of_allGoodSeeds hgood hlvl0_d u₀).2.trans_eq (congrArg P.nHigh h1),
+   fun _ _ hj v _ => g.load_bounds_of_allGoodSeeds hgood hj v,
+   fun _ h2 hj v _ => g.injOn_idAt_activeAt hgood (Nat.one_le_of_lt h2) hj v⟩
 
 /-- Per-overflow upward coordinate-step cost bound at level `j` (`2 ≤ j ≤ P.depth`). -/
 @[expose] def pass1EdgeCost (P : TreeSchedule) (j : ℕ) : ℕ :=

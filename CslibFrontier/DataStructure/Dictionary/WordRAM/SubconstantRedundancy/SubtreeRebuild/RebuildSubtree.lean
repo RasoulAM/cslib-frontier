@@ -340,14 +340,8 @@ fullness, and canonical waiting-list semantics across `P.InSubtree 1 u₁`. -/
       (st_u.inner j h2 hlt v).table.tableMeta.dom.card = P.tableCap j) ∧
     (∀ j (h2 : 2 ≤ j) (hjd : j ≤ P.depth) (v : Fin (P.numNodes j)),
       P.InSubtree 1 u₁ j v →
-      (st_u.nodeWait j h2 hjd v).dom =
-        ((g.activeAt S j hjd v).filter fun x => sl' x < j).image
-          (g.idAt j (Nat.one_le_of_lt h2) hjd) ∧
-      (∀ x ∈ g.activeAt S j hjd v, sl' x < j →
-        (st_u.nodeWait j h2 hjd v).lookup (g.idAt j (Nat.one_le_of_lt h2) hjd x) =
-          some (g.idAt (j - 1) (Nat.le_sub_of_add_le h2) ((Nat.sub_le _ _).trans hjd) x)) ∧
-      (st_u.nodeWait j h2 hjd v).entries.map (fun p => (p.1.val, p.2.val)) =
-        canonSubtreeWaitEntries P g S 1 h1d u₁ j v.val)
+      RebuildWaitSem g S sl' h2 hjd v (st_u.nodeWait j h2 hjd v) ∧
+      waitEntriesOf P st_u j v.val = canonSubtreeWaitEntries P g S 1 h1d u₁ j v.val)
 
 /-- Postcondition of `rebuildStage3_lvl1_spec` at `ℓ₀ = 1`, `base = 0`. -/
 structure RebuildStage3Lvl1Post (h : ValidRegime U V n R p_min q_min p_max q_max)
@@ -583,12 +577,12 @@ private theorem rbs_lvl1_pack_state
         rw [st_u.nodeDom_depth, funext (st_u.nodeQuery_depth scheme h1j hjd v)]
         exact hs
   · rcases lt_or_eq_of_le hjd with hlt | rfl
-    · obtain ⟨_, _, _, ⟨hwd, hwl⟩, hwe⟩ := hin_ok j h2 hlt v hv
-      rw [st_u.nodeWait_inner h2 hlt hjd]
-      exact ⟨hwd, hwl, hwe⟩
-    · obtain ⟨_, _, ⟨hwd, hwl⟩, hwe⟩ := hlf_ok v hv
-      rw [st_u.nodeWait_depth]
-      exact ⟨hwd, hwl, hwe⟩
+    · obtain ⟨_, _, _, hws, hwe⟩ := hin_ok j h2 hlt v hv
+      rw [waitEntriesOf_eq st_u h2 hjd v, st_u.nodeWait_inner h2 hlt hjd]
+      exact ⟨hws, hwe⟩
+    · obtain ⟨_, _, hws, hwe⟩ := hlf_ok v hv
+      rw [waitEntriesOf_eq st_u h2 hjd v, st_u.nodeWait_depth]
+      exact ⟨hws, hwe⟩
 
 /-- Paired `RebuildStage3Pre` and `Memory.FramedTriple` specification for `rebuildStage3Prog` at
 `ℓ₀ = 1`, `base = 0`, under `U ≤ 2 ^ w` and strict `V < 2 ^ w`. -/
@@ -741,8 +735,7 @@ private theorem rbs_ancFp_disj_sub (h : ValidRegime U V n R p_min q_min p_max q_
     rcases hF with hs | ⟨_, _, hp, hb⟩ | ⟨hp, hb⟩ | ⟨m, h2m, hmd, hlt, _, _, hp, hb⟩
     · exact nodeSpan_port_not_nonRep h j v.val f (by
         rw [hs]
-        simp only [nonRepStreamRegions, Set.mem_ofPred_eq, CoreRegion.toFin]
-        decide)
+        exact Set.mem_ofPred_eq.mpr (Or.inl Nat.zero_lt_two))
     · exact Set.disjoint_left.mp (rootSpan_disj_nodeSpan h (Or.inl rfl) hu₁ h2j hjd v.isLt hp) hb hi
     · exact Set.disjoint_left.mp (nodeSpan_disj_rootPoolVal h j v.val f hp.symm) hb hi
     · exact Set.disjoint_left.mp (nodeSpanWith_disjoint h (Or.inl rfl) h2j hjd h2m hmd

@@ -64,8 +64,9 @@ slot-code decoding targets a single region.
   equality inside one `coreStreamCut` region from `ModifiesStore` on `coreLayout` (for `k ≤ w`, and
   for arbitrary `k` when the second backing word fits in `w` bits; non-empty slices force
   `2 ≤ r.toFin.val < 26`).
-* `readBitsAt_shift_base`, `minimapTablesRep_congr_w`, `tabs_prefix_congr_w`: stream-base shift
-  identity for `readBitsAt`, standalone two-base `width ≤ w` congruence for `MinimapTablesRep`, and
+* `readBitsAt_shift_base`, `minimapTablesRep_congr_w`, `chooseTabRep_congr_w`,
+  `tabs_prefix_congr_w`: stream-base shift identity for `readBitsAt`, standalone two-base
+  `width ≤ w` congruence for `MinimapTablesRep` and `ChooseTabRep`, and
   two-base `width ≤ w` congruence for the four static-table prefix invariants (`extractScheme`,
   `MinimapTablesRep`, `MinimapTransRep`, and `ChooseTabRep`) over
   `[schemeBitOffOf P, elemTabOffOf P)` under `U ≤ 2 ^ w`.
@@ -728,6 +729,29 @@ private theorem minimapTransRep_congr_w {P : TreeSchedule} {w sb₁ sb₂ : ℕ}
     (readBitsAt_shift_base sb₂ off k w m₂).trans
       ((heq off k hk ha hb).trans (readBitsAt_shift_base sb₁ off k w m₁).symm))
 
+/-- Transfer `ChooseTabRep` between stream bases `sb₁` and `sb₂` and memories `m₁` and `m₂` from
+agreement on all `width ≤ w` reads in `[chooseTabOffOf P, elemTabOffOf P)` under `U ≤ 2 ^ w`. -/
+theorem chooseTabRep_congr_w {w sb₁ sb₂ : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) {m₁ m₂ : ℕ → ℕ}
+    (heq : ∀ off k, k ≤ w →
+      chooseTabOffOf (canonicalSchedule h) ≤ off → off + k ≤ elemTabOffOf (canonicalSchedule h) →
+      readBitsAt sb₂ off k w m₂ = readBitsAt sb₁ off k w m₁)
+    (hch : ChooseTabRep (canonicalMinimapEnv (canonicalSchedule h) w sb₁)
+      (canonicalMinimapReplaceLayout (canonicalSchedule h))
+      (chooseTabOffOf (canonicalSchedule h)) m₁) :
+    ChooseTabRep (canonicalMinimapEnv (canonicalSchedule h) w sb₂)
+      (canonicalMinimapReplaceLayout (canonicalSchedule h))
+      (chooseTabOffOf (canonicalSchedule h)) m₂ := by
+  let P := canonicalSchedule h
+  have hrv := canonicalMinimapReplaceLayout_valid h hU 0
+  refine ⟨fun m hm j hj => Eq.trans ?_ (hch.choose_eq m hm j hj)⟩
+  have hs := StrideOmega.mul_add_le_of_lt (s := leafSubBitsOf P)
+    (mul_add_lt_mul_bound (show m < leafU P + 1 from Nat.lt_succ_of_le hm)
+      (show j < leafN P + 1 from Nat.lt_succ_of_le hj))
+  exact heq _ (leafSubBitsOf P) hrv.subBits_le_w (by omega) (by
+    dsimp only [elemTabOffOf, canonicalMinimapReplaceLayout, canonicalMinimapEnv, P] at hs ⊢
+    omega)
+
 private theorem extractPerm_shift_base (sb bo eb w m : ℕ) (mem : ℕ → ℕ) :
     extractPerm 0 bo eb w m (fun a => mem (sb + a)) = extractPerm sb bo eb w m mem := by
   by_cases hex : ∃ σ, IsPermSlice sb bo eb w m σ mem
@@ -759,10 +783,9 @@ theorem tabs_prefix_congr_w {w sb₁ sb₂ : ℕ}
       MinimapTablesRep (canonicalMinimapEnv P w sb₂) (leafX P) scheme m₂ ∧
       MinimapTransRep (canonicalMinimapEnv P w sb₂) rl scheme m₂ ∧
       ChooseTabRep (canonicalMinimapEnv P w sb₂) rl (chooseTabOffOf P) m₂) := by
-  intro P rl ⟨a1, a2, a3, a4⟩
+  intro P _ ⟨a1, a2, a3, a4⟩
   obtain ⟨c0, c1, c2, c3⟩ := tabs_prefix_order P
   change ∀ off k, k ≤ w → schemeBitOffOf P ≤ off → off + k ≤ elemTabOffOf P → _ at heq
-  have hrv := canonicalMinimapReplaceLayout_valid h hU 0
   have hse_w : schemeElemBitsOf P ≤ w :=
     (canonicalMinimapBaseSubEnv_valid (w := w) (streamBase := sb₂) h hU le_rfl).idBits_succ_le_w
   refine ⟨Eq.trans (funext fun a => ?_) a1,
@@ -770,23 +793,18 @@ theorem tabs_prefix_congr_w {w sb₁ sb₂ : ℕ}
       (fun _ _ hk ha hb => heq _ _ hk (c0.trans ha) (hb.trans (c2.trans c3))) a2,
     minimapTransRep_congr_w (fun _ _ hk ha hb => heq _ _ hk ((c0.trans c1).trans ha) (hb.trans c3))
       a3,
-    ⟨fun m hm j hj => Eq.trans ?_ (a4.choose_eq m hm j hj)⟩⟩
-  · dsimp only [extractScheme]
-    rw [← extractPerm_shift_base sb₂, ← extractPerm_shift_base sb₁]
-    refine extractPerm_congr fun k => ?_
-    have hk := StrideOmega.mul_add_le_of_lt (s := schemeElemBitsOf P) k.isLt
-    have ha := StrideOmega.mul_add_le_of_lt
-      (s := (leafU P + leafN P) * schemeElemBitsOf P) a.isLt
-    rw [readBitsAt_shift_base sb₂ _ _ w m₂, readBitsAt_shift_base sb₁ _ _ w m₁]
-    exact heq _ (schemeElemBitsOf P) hse_w (by omega) (by
-      dsimp only [mmTabBitOffOf] at c1
-      omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubBitsOf P)
-      (mul_add_lt_mul_bound (show m < leafU P + 1 from Nat.lt_succ_of_le hm)
-        (show j < leafN P + 1 from Nat.lt_succ_of_le hj))
-    exact heq _ (leafSubBitsOf P) hrv.subBits_le_w (by omega) (by
-      dsimp only [elemTabOffOf, rl, canonicalMinimapReplaceLayout, canonicalMinimapEnv]
-      omega)
+    chooseTabRep_congr_w h hU
+      (fun _ _ hk ha hb => heq _ _ hk ((c0.trans (c1.trans c2)).trans ha) hb) a4⟩
+  dsimp only [extractScheme]
+  rw [← extractPerm_shift_base sb₂, ← extractPerm_shift_base sb₁]
+  refine extractPerm_congr fun k => ?_
+  have hk := StrideOmega.mul_add_le_of_lt (s := schemeElemBitsOf P) k.isLt
+  have ha := StrideOmega.mul_add_le_of_lt
+    (s := (leafU P + leafN P) * schemeElemBitsOf P) a.isLt
+  rw [readBitsAt_shift_base sb₂ _ _ w m₂, readBitsAt_shift_base sb₁ _ _ w m₁]
+  exact heq _ (schemeElemBitsOf P) hse_w (by omega) (by
+    dsimp only [mmTabBitOffOf] at c1
+    omega)
 
 private theorem coreLayout_guard_end (h : ValidRegime U V n R p_min q_min p_max q_max)
     {w base : ℕ} (hw : 0 < w) :
