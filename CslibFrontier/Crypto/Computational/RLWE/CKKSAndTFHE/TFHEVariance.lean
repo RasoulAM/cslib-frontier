@@ -157,22 +157,10 @@ theorem rotSign_real_sq {d : ℕ} (e : ℕ) (i : Fin d) : ((rotSign e i : ℝ)) 
 /-- Exact signed-permutation coefficient formula for multiplication by `negacyclicMonomial e`. -/
 theorem coeffs_negacyclicMonomial_mul {d : ℕ} (e : ℕ) (p : Negacyclic ℤ d) (i : Fin d) :
     (negacyclicMonomial e * p).coeffs i = rotSign e i * p.coeffs (rotIdx e i) := by
-  have hpos : 0 < d := Nat.zero_lt_of_lt i.isLt
-  rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct]
-  let j₀ : Fin d := ⟨e % d, Nat.mod_lt e hpos⟩
-  rw [Finset.sum_eq_single j₀]
-  · simp only [coeffs_negacyclicMonomial, j₀, ↓reduceIte, rotMatrix, Matrix.of_apply, rotSign,
-      rotIdx]
-    by_cases hle : e % d ≤ i.val
-    · simp only [dite_eq_left hle, ite_eq_left hle]
-      ring
-    · simp only [dite_eq_right hle, ite_eq_right hle]
-      ring
-  · intro j _ hj
-    have hne : e % d ≠ j.val := fun h => hj (Fin.ext h.symm)
-    rw [coeffs_negacyclicMonomial, ite_eq_right hne, mul_zero]
-  · intro hj
-    exact absurd (Finset.mem_univ j₀) hj
+  rw [Negacyclic.coeffs_negacyclicMonomial_mul]
+  by_cases hle : e % d ≤ i.val
+  · simp [rotSign, rotIdx, hle]
+  · simp [rotSign, rotIdx, hle, pow_add, pow_one]
 
 /-- Expectation of a rotated polynomial coefficient scales by `rotSign e i`. -/
 theorem expect_negacyclicMonomial_mul {α : Type*} [Fintype α] {d : ℕ}

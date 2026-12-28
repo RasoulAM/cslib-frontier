@@ -11,8 +11,13 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
+import CslibFrontier.Foundations.Algebra.Negacyclic.Monomial
+import CslibFrontier.Foundations.Data.Nat.Radix.Digit
+import CslibFrontier.Foundations.Data.ZMod.Basic
+import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -36,7 +41,8 @@ bootstrapping (PBS) pipeline over `Negacyclic (ZMod q) d` and scalar `LWECiphert
    `pbsResidues`), reusing `rgswCMuxResidues` from
    `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`. Folding over `bk.zip a` removes
    any separate unary `n` input, and `pbsResidues` derives the output dimension from `ct.1.length`,
-   so every scalar parameter except the ring degree `d` is binary (`encNat`).
+   so every scalar parameter except the ring degree `d` is binary (`encNat`) in blind rotation and
+PBS.
 
 ## Scope
 
@@ -259,50 +265,12 @@ dimension `ct.1.length`. -/
 
 /-! ### 3. Exact Semantic Equivalences -/
 
-private theorem int_sub_mod_toNat_eq {q : ℕ} [NeZero q] (x y : ZMod q) :
-    (((x.val : ℤ) - (y.val : ℤ)) % (q : ℤ)).toNat = (x - y).val := by
-  rw [← ZMod.val_intCast, Int.toNat_natCast]
-  congr 1
-  simp
-
-private theorem digit_mod_min_size (v b s : ℕ) :
-    (v >>> s) % 2 ^ min v.size b = (v / 2 ^ s) % 2 ^ b := by
-  rw [Nat.shiftRight_eq_div_pow]
-  rcases le_or_gt v.size b with hle | hgt
-  · rw [Nat.min_eq_left hle]
-    have hv : v / 2 ^ s < 2 ^ v.size := (Nat.div_le_self v _).trans_lt (Nat.lt_size_self v)
-    rw [Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt (hv.trans_le (Nat.pow_le_pow_right (by omega) hle))]
-  · rw [Nat.min_eq_right hgt.le]
-
 private theorem negOne_pow_mod_two_mul {q : ℕ} [NeZero q] (k : ℕ) (z : ZMod q) :
     ((-1 : ZMod q) ^ k * z).val = if k % 2 = 0 then z.val else (q - z.val) % q := by
   rw [← Nat.div_add_mod k 2, pow_add, pow_mul, neg_one_sq, one_pow, one_mul]
   rcases Nat.mod_two_eq_zero_or_one k with hk | hk
   · simp [hk]
   · simp [hk, ← ZMod.neg_val']
-
-private theorem coeffs_monomial_mul_zmod {d q : ℕ} (e : ℕ) (p : Negacyclic (ZMod q) d)
-    (i : Fin d) :
-    (negacyclicMonomial e * p).coeffs i =
-      (-1 : ZMod q) ^ (e / d + if e % d ≤ i.val then 0 else 1) *
-        p.coeffs ⟨if e % d ≤ i.val then i.val - e % d else d + i.val - e % d, by
-          have hd : 0 < d := Nat.zero_lt_of_lt i.isLt
-          have hmod := Nat.mod_lt e hd
-          split_ifs <;> omega⟩ := by
-  have hd : 0 < d := Nat.zero_lt_of_lt i.isLt
-  rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct]
-  let j₀ : Fin d := ⟨e % d, Nat.mod_lt e hd⟩
-  rw [Finset.sum_eq_single j₀]
-  · simp only [coeffs_negacyclicMonomial, j₀, ↓reduceIte, rotMatrix, Matrix.of_apply]
-    by_cases hle : e % d ≤ i.val
-    · simp only [dite_eq_left hle, ite_eq_left hle, add_zero]
-      ring
-    · simp only [dite_eq_right hle, ite_eq_right hle, pow_add, pow_one]
-      ring
-  · intro j _ hj
-    rw [coeffs_negacyclicMonomial, ite_eq_right fun h => hj (Fin.ext h.symm), mul_zero]
-  · intro hj
-    exact absurd (Finset.mem_univ j₀) hj
 
 /-- `monomialMulResidues` agrees with `negacyclicMonomial e * p` on canonical residue lists. -/
 theorem monomialMulResidues_eq {d q : ℕ} [NeZero q] (e : ℕ) (p : Negacyclic (ZMod q) d) :
@@ -331,7 +299,8 @@ theorem monomialMulResidues_eq {d q : ℕ} [NeZero q] (e : ℕ) (p : Negacyclic 
     simp only [monomialMulResidues, Nat.succ_ne_zero, ↓reduceIte, hmod, polyResidues,
       List.getElem_map, List.getElem_range, List.getElem_ofFn, List.getD_eq_getElem?_getD,
       List.getElem?_ofFn, hidx, ↓reduceDIte, Option.getD_some,
-      Nat.mod_eq_of_lt (ZMod.val_lt _), coeffs_monomial_mul_zmod, negOne_pow_mod_two_mul]
+      Nat.mod_eq_of_lt (ZMod.val_lt _), Negacyclic.coeffs_negacyclicMonomial_mul,
+      negOne_pow_mod_two_mul]
     have hpar : (e % (2 * (d + 1)) / (d + 1) + if e % (d + 1) ≤ i then 0 else 1) % 2 =
         (e / (d + 1) + if e % (d + 1) ≤ i then 0 else 1) % 2 := by
       omega
@@ -354,8 +323,8 @@ theorem lweAddResidues_eq {n q : ℕ} [NeZero q] (ct₁ ct₂ : LWECiphertext n 
 /-- `lweSubResidues` agrees with `LWECiphertext` subtraction on canonical residue pairs. -/
 theorem lweSubResidues_eq {n q : ℕ} [NeZero q] (ct₁ ct₂ : LWECiphertext n q) :
     lweSubResidues q (lweCtResidues ct₁) (lweCtResidues ct₂) = lweCtResidues (ct₁ - ct₂) := by
-  simp only [lweSubResidues, lweCtResidues, subResidues_polyResidues, LWECiphertext.mask_sub,
-    LWECiphertext.body_sub, int_sub_mod_toNat_eq]
+  simp [lweSubResidues, lweCtResidues, subResidues_polyResidues, LWECiphertext.mask_sub,
+    LWECiphertext.body_sub, ZMod.toNat_emod_eq_val]
 
 /-- `lweNegResidues` agrees with componentwise negation on canonical residue pairs. -/
 theorem lweNegResidues_eq {n q : ℕ} [NeZero q] (ct : LWECiphertext n q) :
@@ -381,8 +350,8 @@ theorem lwePhaseResidues_eq {n q : ℕ} [NeZero q] (s : Fin n → ZMod q) (ct : 
     congr 1
     simp [dotProduct]
   rw [lwePhaseResidues, lweCtResidues, hdot, Nat.mod_eq_of_lt (ZMod.val_lt ct.body),
-    int_sub_mod_toNat_eq]
-  rfl
+    ZMod.toNat_emod_eq_val]
+  simp [LWECiphertext.phase]
 
 /-- `lweLinCombResidues` agrees with `lweLinComb` on canonical residue pairs. -/
 theorem lweLinCombResidues_eq {n q k : ℕ} [NeZero q] (w : Fin k → ℤ)
@@ -396,7 +365,7 @@ theorem lweLinCombResidues_eq {n q k : ℕ} [NeZero q] (w : Fin k → ℤ)
       ZMod.natCast_mod, Nat.cast_sum]
     congr 1
     refine Finset.sum_congr rfl fun r _ => ?_
-    rw [← ZMod.val_intCast, Int.toNat_natCast, ZMod.natCast_zmod_val]
+    rw [ZMod.toNat_emod_eq_val]
     simp
   apply Prod.ext
   · apply List.ext_getElem
@@ -449,26 +418,15 @@ theorem sampleExtractResidues_eq {d q : ℕ} [NeZero d] [NeZero q] (ct : Ciphert
   · simp [sampleExtractResidues, ctResidues, lweCtResidues, sampleExtract_body, polyResidues,
       List.getD_eq_getElem?_getD, hd, Nat.mod_eq_of_lt (ZMod.val_lt _)]
 
-private theorem modulusSwitchResidue_val_eq (q q' : ℕ) (x : ZMod q) :
-    ZMod.modulusSwitchResidue q q' (x.val : ℤ) = (ZMod.modulusSwitch q' x).val := by
-  rcases Nat.eq_zero_or_pos q with rfl | hq
-  · simp [ZMod.modulusSwitchResidue, ZMod.modulusSwitch]
-  · rcases Nat.eq_zero_or_pos q' with rfl | hq'
-    · have hzero : (q : ℤ) / (2 * (q : ℤ)) = 0 :=
-        Int.ediv_eq_zero_of_lt (by omega) (by omega)
-      simp [ZMod.modulusSwitchResidue, ZMod.modulusSwitch, hzero]
-    · let : NeZero q := ⟨hq.ne'⟩
-      rw [ZMod.modulusSwitchResidue_eq_val hq hq', Int.cast_natCast, ZMod.natCast_zmod_val]
-
 /-- `lweModSwitchResidues` agrees with `lweModSwitch` on canonical residue pairs for all moduli
 `q, q' : ℕ` (including `q = 0` and `q' = 0`). -/
 theorem lweModSwitchResidues_eq {n q q' : ℕ} (ct : LWECiphertext n q) :
     lweModSwitchResidues q q' (lweCtResidues ct) = lweCtResidues (lweModSwitch q' ct) := by
   apply Prod.ext
   · simp only [lweModSwitchResidues, lweCtResidues, polyResidues, List.map_ofFn,
-      lweModSwitch_mask, Function.comp_def, modulusSwitchResidue_val_eq]
+      lweModSwitch_mask, Function.comp_def, Cslib.ForMathlib.ZMod.modulusSwitchResidue_val_eq]
   · rw [lweModSwitchResidues, lweCtResidues, lweCtResidues, lweModSwitch_body]
-    exact modulusSwitchResidue_val_eq q q' ct.body
+    exact Cslib.ForMathlib.ZMod.modulusSwitchResidue_val_eq q q' ct.body
 
 private theorem lweKeySwitch_entries_eq {d n q ℓ_ks : ℕ} [NeZero q] (b_ks : ℕ)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (ct : LWECiphertext d q) :
@@ -494,7 +452,7 @@ private theorem lweKeySwitch_entries_eq {d n q ℓ_ks : ℕ} [NeZero q] (b_ks : 
   have hrℓ : r < ℓ_ks := by simpa using hr
   simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, lweCtResidues, polyResidues,
     List.getD_eq_getElem?_getD, List.getElem?_ofFn, hjd, hrℓ, ↓reduceDIte, Option.getD_some,
-    Nat.mod_eq_of_lt (ZMod.val_lt _), digit_mod_min_size, Radix.digit_eq_div_pow_mod,
+    Nat.mod_eq_of_lt (ZMod.val_lt _), Radix.digit_mod_min_size, Radix.digit_eq_div_pow_mod,
     ← pow_mul, mul_comm b_ks r, ZMod.val_natCast]
 
 /-- `lweKeySwitchResidues` agrees with `lweKeySwitch` on canonical residue representations. -/
@@ -542,8 +500,8 @@ theorem lweKeySwitchResidues_eq {d n q ℓ_ks : ℕ} [NeZero q] (b_ks : ℕ)
             ((ksk.entries j r).body).val % q).flatten := by
       simp [List.map_flatten, List.map_ofFn, Function.comp_def, lweCtResidues]
     rw [hmap, hsum fun j r => (ksk.entries j r).body]
-    simp only [lweCtResidues, lweKeySwitch_body, Nat.mod_eq_of_lt (ZMod.val_lt _),
-      int_sub_mod_toNat_eq]
+    simp [lweCtResidues, lweKeySwitch_body, Nat.mod_eq_of_lt (ZMod.val_lt _),
+      ZMod.toNat_emod_eq_val]
 
 /-- `blindRotateAccResidues` agrees with `blindRotateAcc` on canonical residue lists. -/
 theorem blindRotateAccResidues_eq {d q ℓ n : ℕ} [NeZero q] (b_g : ℕ)
@@ -610,15 +568,6 @@ theorem pbsResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q] (b_g b_ks 
     sampleExtractResidues_eq, lweKeySwitchResidues_eq, pbs_eq]
 
 /-! ### 4. Uniform Polynomial-Time Turing Machine Witnesses -/
-
-private theorem length_encProd_le' {α β : Type} (ea : α ↪ List Bool) (eb : β ↪ List Bool)
-    (p : α × β) :
-    (encProd ea eb p).length ≤ 2 * (ea p.1).length + 1 + (eb p.2).length := by
-  simp [encProd_apply, List.length_append, length_delimit]
-
-private theorem length_encNat_le_of_le {a b : ℕ} (h : a ≤ b) :
-    (encNat a).length ≤ (encNat b).length := by
-  simpa only [encNat_apply, Nat.size_eq_bits_len] using Nat.size_le_size h
 
 private theorem blindRotateAcc_step_inv (d q b_g ℓ : ℕ) (hq : q ≠ 0)
     (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) (e : ℕ) (acc : List ℕ × List ℕ)
@@ -794,15 +743,16 @@ private theorem encCtResidues_length_le_of_inv (d q : ℕ) (acc : List ℕ × Li
   · subst hq
     simp only [ite_true] at hinv
     rw [hinv]
-    have hle := length_encProd_le' (encList encNat) (encList encNat) ([], [])
-    simp only [encList_nil, List.length_nil] at hle
-    exact hle.trans (by omega)
+    simp [encCtResidues, encProd_apply, encList_nil]
   · simp only [hq, ite_false] at hinv
     have h1 := length_encList_le_mul encNat hinv.1 fun _ hr =>
-      length_encNat_le_of_le (hinv.2.2.1 _ hr).le
+      length_encNat_mono (hinv.2.2.1 _ hr).le
     have h2 := length_encList_le_mul encNat hinv.2.1 fun _ hr =>
-      length_encNat_le_of_le (hinv.2.2.2 _ hr).le
-    exact (length_encProd_le' (encList encNat) (encList encNat) acc).trans (by linarith)
+      length_encNat_mono (hinv.2.2.2 _ hr).le
+    have hprod : (encCtResidues acc).length ≤
+        2 * (encList encNat acc.1).length + 1 + (encList encNat acc.2).length := by
+      simp [encCtResidues, encProd_apply, List.length_append, length_delimit]
+    linarith
 
 /-- `blindRotateAccResidues` is computable in polynomial time with unary `d` and binary `q`, `b_g`,
 `ℓ`, `b`. -/
@@ -967,6 +917,7 @@ private example :
         (lweCtResidues witNativeLWECtD) = ([0], 5) ∧
       lweModSwitchResidues 0 4 (lweCtResidues witNativeLWECt) = ([0], 0) ∧
       lweModSwitchResidues 13 0 (lweCtResidues witNativeLWECt) = ([0], 0) ∧
+      blindRotateAccResidues 2 0 2 2 [] [3] 1 ([1], [2]) = ([], []) ∧
       blindRotateResidues 2 13 2 2 [] [] 1 witNativeLUT = ([0, 0], [3, 12]) := by
   decide
 

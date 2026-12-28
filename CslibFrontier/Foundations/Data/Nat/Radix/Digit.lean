@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Nat.Radix
+public import Mathlib.Data.Nat.Size
 
 /-!
 # Digit sums and fixed-length digit expansions
@@ -26,6 +27,8 @@ little-endian length-`L` base-`B` digit list of `idx`.
 ## Main results
 
 * `Cslib.Radix.digit_lt`: a digit is below a positive radix.
+* `Cslib.Radix.digit_mod_min_size`: masking a right-shifted natural by `min v.size b` bits agrees
+  with masking by `b` bits.
 * `Cslib.Radix.sum_digit_mul_pow`: `∑ i < k, B ^ i * digit B x i = x % B ^ k`.
 * `Nat.eq_of_div_pow_mod_eq`: two naturals below `B ^ k` with equal base-`B` digits coincide.
 * `Cslib.Radix.toNat_testBit_eq_digit`: bit `j` of `x` is its base-`2` digit `j`.
@@ -45,6 +48,17 @@ namespace Cslib.Radix
 theorem digit_lt {B : ℕ} (hB : 0 < B) (x i : ℕ) : digit B x i < B := by
   rw [digit_eq_div_pow_mod]
   exact Nat.mod_lt _ hB
+
+/-- Masking a right-shifted natural `v >>> s` by `min v.size b` bits agrees with masking
+`v / 2 ^ s` by `b` bits. -/
+theorem digit_mod_min_size (v b s : ℕ) :
+    (v >>> s) % 2 ^ min v.size b = (v / 2 ^ s) % 2 ^ b := by
+  rw [Nat.shiftRight_eq_div_pow]
+  rcases le_or_gt v.size b with hle | hgt
+  · rw [Nat.min_eq_left hle]
+    have hv : v / 2 ^ s < 2 ^ v.size := (Nat.div_le_self v _).trans_lt (Nat.lt_size_self v)
+    rw [Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt (hv.trans_le (Nat.pow_le_pow_right (by omega) hle))]
+  · rw [Nat.min_eq_right hgt.le]
 
 /-- The first `k` base-`B` digits of `x` recover `x` modulo `B ^ k`. -/
 theorem sum_digit_mul_pow (B x k : ℕ) :
