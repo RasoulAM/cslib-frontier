@@ -30,7 +30,14 @@ register_result "four-block-codes-deletion-decodable-le-omega" where
   corollaries := [
     Cslib.Language.Channel.isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_example
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-23419 at commit \
+    7278a73d2b against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan SHA-256 \
+    10c9ada5…a83bab), printed pp. 516, 519, 531, 538 and 597–598 from rendered page images: PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23419#issuecomment-8127870207); \
+    re-check by claude-source-23419-r2 of the text-only fixes at commit 7b5d36820a (the merged \
+    head of #23419): PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23419#issuecomment-8130123991)."
   scope := "The η = ≤ω counterpart of four-block-codes-deletion-decodable (η = *), on the \
     η = ≤ω notions of channel-synchronization-le-omega and channel-decodability-example43: for \
     distinct letters `a`, `b`, `K ⊆ {a^f(r) b^r₂ a^r₁ b^g(r) | r₁, r₂ ≥ 2}` and any `l` bounding \

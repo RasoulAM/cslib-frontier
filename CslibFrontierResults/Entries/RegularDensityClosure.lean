@@ -78,7 +78,14 @@ register_result "regular-density-fractional-part-lower-bound" where
   corollaries := [
     Cslib.ForMathlib.Language.density_mul_le_density_fractionalPart_mul
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-23414 at commit \
+    7ef8fd7117 against Yu1997 (first edition, Vol. 1, Ch. 2; scan SHA-256 10c9ada5…a83bab), \
+    printed pp. 80–82 from rendered page images (text layer pp. 78–83), failed only on wording \
+    (https://github.com/cslib-community/cslib-frontier/pull/23414#issuecomment-8127674039); after \
+    the fix, the re-check by claude-source-23414-r2 at commit f926e34fb8 (the merged head of \
+    #23414): PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23414#issuecomment-8127718813)."
   scope := "Theorem 3.8 (h), lower half: for regular L₁ with ρ_{L₁}(n) = Θ(n^k), the language \
     (1/m)(L₁) = {x₁ | x₁⋯x_m ∈ L₁, |x₁| = ⋯ = |x_m|} (fractionalPart 1 m L₁) has density Ω(n^k). \
     The chapter does not define Θ for densities. Source corrected for the reading in which the \
