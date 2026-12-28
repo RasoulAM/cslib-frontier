@@ -97,6 +97,10 @@ private def scaleExp (c : ℚ) : ℕ := Nat.clog 2 ⌈|c|⌉₊
 def scale (c : ℚ) (x : NumExpr ι) : NumExpr ι :=
   add (scaleExp c + 1) 1 (mul (rat (c / 2 ^ scaleExp c)) x) (rat 0)
 
+/-- **A scaling is a scaled sum**, so its digits are clipped to `[-1, 1]` whatever its argument. -/
+theorem exists_add_eq_scale (c : ℚ) (x : NumExpr ι) : ∃ v r a b, scale c x = add v r a b :=
+  ⟨_, _, _, _, rfl⟩
+
 theorem eval_scale (c : ℚ) (x : NumExpr ι) : (scale c x).eval a = c * x.eval a := by
   simp only [scale, eval, eval_rat]
   push_cast
@@ -272,9 +276,20 @@ theorem valid_switch {α β : ℚ} {s : ℕ} {x : NumExpr ι} (hx : x.Valid a) (
 /-- **The complement of the polynomial switch** of `2 ^ s * x`. -/
 def coSwitch (α β : ℚ) (s : ℕ) (x : NumExpr ι) : NumExpr ι := compl (switch α β s x)
 
+/-- **A switch is a scaled sum**, so its digits are clipped to `[-1, 1]` whatever its argument. -/
+theorem exists_add_eq_switch (α β : ℚ) (s : ℕ) (x : NumExpr ι) :
+    ∃ v r a b, switch α β s x = add v r a b :=
+  ⟨_, _, _, _, rfl⟩
+
 theorem eval_coSwitch {α β : ℚ} (h : α < β) (s : ℕ) (x : NumExpr ι) :
     (coSwitch α β s x).eval a = 1 - polynomialSwitch4 (α : ℝ) β (2 ^ s * x.eval a) := by
   rw [coSwitch, eval_compl, eval_switch h]
+
+/-- **The complement of the polynomial switch is a scaled sum**, so its digits are clipped to
+`[-1, 1]` whatever its argument. -/
+theorem exists_add_eq_coSwitch (α β : ℚ) (s : ℕ) (x : NumExpr ι) :
+    ∃ v r a b, coSwitch α β s x = add v r a b :=
+  ⟨1, 1, rat 1, neg (switch α β s x), rfl⟩
 
 theorem valid_coSwitch {α β : ℚ} {s : ℕ} {x : NumExpr ι} (hx : x.Valid a) (h : α < β)
     (hα : |α| ≤ 2 ^ s) (hβ : β - α ≤ 2 ^ (s + 1)) : (coSwitch α β s x).Valid a :=

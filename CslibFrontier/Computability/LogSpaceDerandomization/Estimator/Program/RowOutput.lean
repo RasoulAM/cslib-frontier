@@ -29,6 +29,7 @@ updated entry procedure; the rank leaf is the final rank procedure.
   group.
 * `rowOutput_digitProc`: a compiled plain expression over the leaves answers the row output of
   the expression.
+* `abs_streamVal_rowOutputInput_le`: the operands are in `[-1, 1]`.
 -/
 
 public section
@@ -74,7 +75,7 @@ private theorem rowOutputInput_signal (r : RowCallData concreteParams.m) (z : �
   rfl
 
 /-- The operands of the row output are in `[-1, 1]`. -/
-private theorem abs_streamVal_rowOutputInput_le (r : RowCallData concreteParams.m) (z : ℕ)
+theorem abs_streamVal_rowOutputInput_le (r : RowCallData concreteParams.m) (z : ℕ)
     (i : RowOutputInput) :
     |streamVal fun t => (rowOutputInput P read p N ζBits ηBits c margin r z i t).val| ≤ 1 := by
   have hsig (ν : Fin 2) : |streamVal fun t =>

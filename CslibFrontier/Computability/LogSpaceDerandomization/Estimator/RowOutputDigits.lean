@@ -134,6 +134,23 @@ def unitRowExpr (s : ℕ) (kind : UnitRowOutput) : NumExpr RowOutputInput :=
   | .auxiliary => .mul (.switch (1 / 16384) (1 / 8192) s first)
       (.coSwitch (1 / 204800) (1 / 102400) s rank)
 
+/-- **The digits of the three row functions are in `[-1, 1]`** on any streams: each is a product
+of two scaled sums. -/
+theorem abs_streamVal_unitRowExpr_digits_le (s : ℕ) (kind : UnitRowOutput)
+    (x : RowOutputInput → ℕ → Dig) :
+    |streamVal fun t => ((unitRowExpr s kind).digits x t).val| ≤ 1 := by
+  have hadd : ∀ {e : NumExpr RowOutputInput}, (∃ v r a b, e = .add v r a b) →
+      |streamVal fun t => (e.digits x t).val| ≤ 1 := fun ⟨v, r, a, b, h⟩ => by
+    rw [h]
+    exact NumExpr.abs_streamVal_digits_add_le _ _ _ _ _
+  cases kind
+  · exact NumExpr.abs_streamVal_digits_mul_le _ (hadd (exists_add_eq_exprϕ _ _))
+      (hadd (exists_add_eq_exprρ _ _))
+  · exact NumExpr.abs_streamVal_digits_mul_le _ (hadd (NumExpr.exists_add_eq_switch _ _ _ _))
+      (hadd (exists_add_eq_exprρ _ _))
+  · exact NumExpr.abs_streamVal_digits_mul_le _ (hadd (NumExpr.exists_add_eq_switch _ _ _ _))
+      (hadd (NumExpr.exists_add_eq_coSwitch _ _ _ _))
+
 /-- The three row functions evaluate on the clamped signals in their original units. -/
 theorem unitRowExpr_spec (s : ℕ) (kind : UnitRowOutput) {a : RowOutputInput → ℝ}
     (hx : |a .first| ≤ 1) (hr : |a .rank| ≤ 1) :
@@ -188,6 +205,12 @@ theorem plain_unitRowExpr (s : ℕ) (kind : UnitRowOutput) :
 represents the entry cutoff divided by the eventual output unit. -/
 def rowDecoderExpr (s ζBits : ℕ) (entry : NumExpr RowOutputInput) : NumExpr RowOutputInput :=
   .scale 64 (.mul (.mul entry (exprρ s (.leaf .rank))) (.recip (rowDecoderDen s ζBits)))
+
+/-- **The row decoder is a scaled sum** (`NumExpr.exists_add_eq_scale`), so its digits are clipped
+to `[-1, 1]` whatever its entry. -/
+theorem exists_add_eq_rowDecoderExpr (s ζBits : ℕ) (entry : NumExpr RowOutputInput) :
+    ∃ v r a b, rowDecoderExpr s ζBits entry = .add v r a b :=
+  NumExpr.exists_add_eq_scale _ _
 
 /-- The two factors of the row decoder: the entry times the row gate (`false`), and the
 reciprocal of the denominator (`true`). -/

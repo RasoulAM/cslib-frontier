@@ -31,6 +31,8 @@ The auxiliary score used by the incoming gate retains its unit-interval scale.
 * `RowTaskData.outputExpr_eq_select`: the expression of a task is the expression of its codes.
 * `selectOutputExpr_unit`, `selectEntryExpr_spec`: the selected unit outputs and decoder entries
   are normalized on operands in `[-1, 1]`, and plain except for the correction entry.
+* `RowTaskData.abs_streamVal_outputExpr_digits_le`: the digits of the expression of a task are
+  in `[-1, 1]` on any streams.
 * `RowTaskData.outputExpr_spec`: the expression computes the task's row function.
 * `RetentionInputDigits.taskOutputDigits_value`: on the streams of a clamped row, its digits
   represent the row function of the task.
@@ -177,6 +179,24 @@ theorem selectEntryExpr_spec (s c : ℕ) {j : ℕ} (k : ℕ) (hj : 2 ≤ j) {a :
   | j + 5, _ =>
     have h := correctionEntryExpr_spec s c hx hrounds hcQ
     exact ⟨h.1, h.2.1, fun h5 => absurd h5 (by omega)⟩
+
+/-- **The digits of the expression of a task are in `[-1, 1]`** on any streams: the unit outputs
+are a constant in `[0, 1]` times a row function (`abs_streamVal_unitRowExpr_digits_le`), and the
+row decoder of the other codes is a scaled sum, whose digits are clipped. -/
+theorem RowTaskData.abs_streamVal_outputExpr_digits_le {m : ℕ} (τ : RowTaskData m)
+    (s c ζBits rounds : ℕ) (x : RowOutputInput → ℕ → Dig) :
+    |streamVal fun t => ((τ.outputExpr s c ζBits rounds).digits x t).val| ≤ 1 := by
+  rw [RowTaskData.outputExpr_eq_select]
+  rcases Nat.lt_or_ge (outputCode τ.kind τ.prep) 2 with hj | hj
+  · have hc : |streamVal fun t => ((NumExpr.const 1 (2 ^ c) : NumExpr RowOutputInput).digits x
+        t).val| ≤ 1 := NumExpr.abs_streamVal_digits_le ⟨one_le_pow₀ (by decide), by positivity⟩
+    interval_cases h : outputCode τ.kind τ.prep
+    · exact NumExpr.abs_streamVal_digits_mul_le _ hc (abs_streamVal_unitRowExpr_digits_le _ _ _)
+    · exact NumExpr.abs_streamVal_digits_mul_le _ hc (abs_streamVal_unitRowExpr_digits_le _ _ _)
+  obtain ⟨v, r, a, b, h⟩ := exists_add_eq_rowDecoderExpr s ζBits
+    (selectEntryExpr m s c rounds (outputCode τ.kind τ.prep) (binCode τ.frame.a τ.stage))
+  rw [selectOutputExpr_of_two_le _ _ _ _ _ _ hj, h]
+  exact NumExpr.abs_streamVal_digits_add_le _ _ _ _ _
 
 /-- The selected expression gives the task's row function on the final signals and rank.
 The second-signal unit includes the exact dyadic sensitivity of the estimator. -/

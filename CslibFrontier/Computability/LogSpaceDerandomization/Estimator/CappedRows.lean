@@ -28,7 +28,8 @@ these digits, and only the vector reads remain to be supplied.
 
 ## Main definitions
 
-* `cappedRowDigits`: the digits of a port at budget `M`, from the reads.
+* `cappedRowOperand`, `cappedRowDigits`: the operands and the digits of a port at budget `M`,
+  from the reads.
 * `cappedRowRead`: the same digits on stored calls and natural-number cursors.
 
 ## Main results
@@ -53,34 +54,40 @@ open NormalizedMoments Cslib.LogSpaceDerandomization.FourthRootHierarchyParams
 variable {P : ℕ} [Fact P.Prime]
 
 open Classical in
+/-- The operands of the output of port `port` of a row at budget `M`, cursor `x` and position
+`y`, in the port unit `2 ^ c`. The row operand is the row output on the streams
+`encodedStreams` of the clamped row. The gate counts the sources whose rounded auxiliary score,
+computed from the same streams, falls into each bucket, saturated at the incoming cap. The
+multiplier reads the terminal detectors of the call at cursor `y`. -/
+@[expose] noncomputable def cappedRowOperand (read : DescriptorRead concreteParams.m)
+    (p : EstimatorParams) (N ζBits ηBits c margin : ℕ) (τ : RowTask P concreteParams) (M : ℕ)
+    (σ : Environment P 3) (port : Fin N) (x y : ZMod P) : NarrowOutputInput → ℕ → Dig :=
+  let s := c + 4 + margin + 3
+  let output (z : ZMod P) (expr : NumExpr RowOutputInput) :=
+    (encodedStreams read p N ζBits ηBits c margin τ M σ z).rowOutputDigits expr
+      (encodedPos read p N ζBits ηBits c margin τ M σ z) concreteParams.K
+      (compatibleCapacity concreteParams.K 1 0) (some y)
+  let sources : Finset (ZMod P) := {z | τ.frame.X (copyBase P concreteParams) σ z}
+  let count (t q : ℕ) := min concreteParams.incomingCap
+    #{z ∈ sources | scoreWord (output z (unitRowExpr s .auxiliary)) t = q}
+  fun
+  | .row => output x ((RowTaskData.ofTask τ).outputExpr s c ζBits concreteParams.k)
+  | .gate => columnGateFromRankDigits (scoreBucketRankDigit count concreteParams.incomingCap)
+  | .multiplier => (⟨.ofTask τ, M, ofEnv σ, port.val⟩ : RowCallData concreteParams.m)
+      |>.columnMultiplierDigits concreteParams.k fun v => read.vector v y.val
+
 /-- The digits of port `port` of a row at budget `M` and cursor `x`, computed from the reads.
 A port without a position `cappedPos` reads zero. Otherwise the estimate request at the position
-`y` selects one of two outputs, in the port unit `2 ^ c`. The first is the row output on the
-streams `encodedStreams` of the clamped row. For a narrow task, it is that output times the
-incoming gate and the terminal multiplier. The gate counts the sources whose rounded auxiliary
-score, computed from the same streams, falls into each bucket, saturated at the incoming cap.
-The multiplier reads the terminal detectors of the call at cursor `y`. -/
+`y` selects one of two outputs of the operands `cappedRowOperand`: the row output, or for a
+narrow task that output times the incoming gate and the terminal multiplier. -/
 @[expose] noncomputable def cappedRowDigits (read : DescriptorRead concreteParams.m)
     (p : EstimatorParams) (N ζBits ηBits c margin precision K : ℕ)
     (τ : RowTask P concreteParams) (M : ℕ) (σ : Environment P 3) (port : Fin N) (x : ZMod P) :
     ℕ → Dig :=
   (cappedPos read p N ζBits ηBits c margin precision K τ M σ x port).elim
-    (fun _ => zeroDig) fun y =>
-    let s := c + 4 + margin + 3
-    let output (z : ZMod P) (expr : NumExpr RowOutputInput) :=
-      (encodedStreams read p N ζBits ηBits c margin τ M σ z).rowOutputDigits expr
-        (encodedPos read p N ζBits ηBits c margin τ M σ z) concreteParams.K
-        (compatibleCapacity concreteParams.K 1 0) (some y)
-    let sources : Finset (ZMod P) := {z | τ.frame.X (copyBase P concreteParams) σ z}
-    let count (t q : ℕ) := min concreteParams.incomingCap
-      #{z ∈ sources | scoreWord (output z (unitRowExpr s .auxiliary)) t = q}
-    let operand : NarrowOutputInput → ℕ → Dig
-      | .row => output x ((RowTaskData.ofTask τ).outputExpr s c ζBits concreteParams.k)
-      | .gate => columnGateFromRankDigits (scoreBucketRankDigit count concreteParams.incomingCap)
-      | .multiplier => (⟨.ofTask τ, M, ofEnv σ, port.val⟩ : RowCallData concreteParams.m)
-          |>.columnMultiplierDigits concreteParams.k fun v => read.vector v y.val
-    fun t => rowEstimateDigit
-      ((RowTaskData.ofTask τ).estimateRequest P concreteParams.k p.A M (ofEnv σ) y.val t) operand
+    (fun _ => zeroDig) fun y t => rowEstimateDigit
+      ((RowTaskData.ofTask τ).estimateRequest P concreteParams.k p.A M (ofEnv σ) y.val t)
+      (cappedRowOperand read p N ζBits ηBits c margin τ M σ port x y)
 
 /-- **The row digits at budget `M` read only the calls below `M`.** The positions and streams
 read only lower calls. The multiplier reads the previous budget, which exists whenever the
@@ -98,7 +105,7 @@ theorem cappedRowDigits_congr {read read' : DescriptorRead concreteParams.m} {M 
       encodedPos read' p N ζBits ηBits c margin τ M σ := by
     funext x
     simp only [encodedPos, encodedRowDigits_congr h]
-  unfold cappedRowDigits
+  unfold cappedRowDigits cappedRowOperand
   rw [cappedPos_congr h, streams, pos]
   generalize cappedPos read' p N ζBits ηBits c margin precision K τ M σ x port = q
   cases q with

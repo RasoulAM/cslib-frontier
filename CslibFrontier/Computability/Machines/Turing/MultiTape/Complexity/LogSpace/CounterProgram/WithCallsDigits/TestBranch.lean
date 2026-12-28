@@ -62,13 +62,13 @@ private theorem primFold_congr {g g' : List ℕ} (l : List (ℕ × ℕ)) (a : �
 
 private theorem runs_primFoldStmt {s n : ℕ} {g : List ℕ} (hW : 2 * (2 * s + 1) ≤ W)
     (hg : width g ≤ G) :
-    ∀ (l : List (ℕ × ℕ)) (r : List ℕ), Small 2 s r → 1 ≤ r.length →
+    ∀ (l : List (ℕ × ℕ)) (r : List ℕ), Small 2 s r →
       (∀ e ∈ l, g.getD e.1 0 < 2 ^ s ∧
         ∀ a b, a < 2 ^ s → b < 2 ^ s → (P.prim e.2).f ([a, b], w) < 2 ^ s) →
       ∃ r', P.Runs w W G (primFoldStmt l) (g, r) n (g, r') ∧
         r'.getD 0 0 = primFold P w g l (r.getD 0 0)
-  | [], r, hr, _, _ => ⟨r, .skip (fits_of_small hW hg hr), rfl⟩
-  | e :: l, r, hr, hl, he => by
+  | [], r, hr, _ => ⟨r, .skip (fits_of_small hW hg hr), rfl⟩
+  | e :: l, r, hr, he => by
     obtain ⟨hge, hfe⟩ := he e List.mem_cons_self
     set r₁ := write r 1 (g.getD e.1 0)
     have hr₁ : Small 2 s r₁ := hr.write (by omega) hge
@@ -77,10 +77,7 @@ private theorem runs_primFoldStmt {s n : ℕ} {g : List ℕ} (hW : 2 * (2 * s + 
     set v := (P.prim e.2).f ([r.getD 0 0, g.getD e.1 0], w)
     have hv : v < 2 ^ s := hfe _ _ (hr.getD_lt 0) hge
     have hr₂ : Small 2 s (write r₁ 0 v) := hr₁.write (by omega) hv
-    have hl₂ : 1 ≤ (write r₁ 0 v).length := by
-      rw [length_write]
-      omega
-    obtain ⟨r', hrun, hr'⟩ := runs_primFoldStmt hW hg l _ hr₂ hl₂ fun e' he' =>
+    obtain ⟨r', hrun, hr'⟩ := runs_primFoldStmt hW hg l _ hr₂ fun e' he' =>
       he e' (List.mem_cons_of_mem e he')
     have hpv : (P.prim e.2).f ([Expr.reg 0, .reg 1].map (·.eval r₁), w) = v := by
       simp [v, Expr.eval_reg, h0, h1]
@@ -111,7 +108,7 @@ theorem primFoldBody_valProc {self r₀ pl J s : ℕ} {l : List (ℕ × ℕ)} {O
     · exact getD_write_ne (hpl.2 e he).symm
   have h₀ := hrd r₀ (.inl rfl)
   have hs₀ : Small 2 s [g.getD r₀ 0] := ⟨by simp, by simpa using (hr g hg).1⟩
-  obtain ⟨r', hrun, hr'⟩ := runs_primFoldStmt (n := 0) hW hw l [g.getD r₀ 0] hs₀ (by simp)
+  obtain ⟨r', hrun, hr'⟩ := runs_primFoldStmt (n := 0) hW hw l [g.getD r₀ 0] hs₀
     fun e he => ⟨(hrd e.1 (.inr ⟨e, he, rfl⟩)).symm ▸ (hr g hg).2 e he, hf e he⟩
   refine ⟨_, .seq (runs_load_eq (fits_of_small hW hw (by simp [Small])) (fits_of_small hW hw hs₀)
     (by simp [write, h₀])) hrun, rfl, ?_⟩

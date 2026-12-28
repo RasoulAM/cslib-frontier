@@ -306,6 +306,21 @@ theorem abs_streamVal_digits_add_le (x : ι → ℕ → Dig) (v r : ℕ) (a b : 
     (shiftClipApprox_isScaledApprox _ (isSignedStream_val _))]
   exact abs_shiftClipVal_le_one _ _
 
+/-- **The digits of a product of streams in `[-1, 1]`** are in `[-1, 1]`, whatever the operands
+are as expressions. -/
+theorem abs_streamVal_digits_mul_le (x : ι → ℕ → Dig) {a b : NumExpr ι}
+    (ha : |streamVal fun t => (a.digits x t).val| ≤ 1)
+    (hb : |streamVal fun t => (b.digits x t).val| ≤ 1) :
+    |streamVal fun t => ((NumExpr.mul a b).digits x t).val| ≤ 1 := by
+  have hab : |(streamVal fun t => (a.digits x t).val) * streamVal fun t => (b.digits x t).val| ≤
+      1 := by
+    rw [abs_mul]
+    exact (mul_le_mul ha hb (abs_nonneg _) zero_le_one).trans_eq (one_mul 1)
+  simp only [NumExpr.digits]
+  rw [streamVal_ofApprox hab (mulApprox_isScaledApprox (isSignedStream_val _)
+    (isSignedStream_val _))]
+  exact hab
+
 /-- **The digits of a substitution** are the digits of the expression over the digits of the
 substituted expressions. -/
 theorem digits_bind {ι κ : Type _} (x : κ → ℕ → Dig) (f : ι → NumExpr κ) :

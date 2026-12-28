@@ -105,7 +105,7 @@ variable {Q : WithCalls} {w : List Bool} {W G pl : ℕ}
 
 /-- **The open test of the estimate**: the task of the call in the registers is open at its rank,
 at the budget in its register. -/
-@[expose] noncomputable def estimateOpen (A : RowArgIdx) (m rounds A₀ : ℕ) (Y : RowCallIdx)
+@[expose] def estimateOpen (A : RowArgIdx) (m rounds A₀ : ℕ) (Y : RowCallIdx)
     (g : List ℕ) : Bool :=
   (A.call m Y g).task.isOpen rounds A₀ (g.getD A.budget 0)
 
@@ -214,12 +214,16 @@ theorem rowEstimate_digitProc {V : RowEstimateProcs} {A : RowArgIdx} {Y : RowCal
       pl ≠ r)
     (hD : 8 ≤ D)
     (hW : 16 * (2 * B + 1) ≤ W) (hB : J / 4 + 24 ≤ B) (hWs : 2 * (2 * s + 1) ≤ W)
-    (hs : 2 ≤ 2 ^ s) (hJ : J' + exprNeed narrowOutputExpr ≤ J) :
+    (hJ : J' + exprNeed narrowOutputExpr ≤ J) :
     DigitProc Q w W G pl V.top Ok (fun g t => (rowEstimateDigit
       ((τf g).estimateRequest P rounds A₀ (g.getD A.budget 0) (σf g) (yf g) t) (op g)).val) J' D
       (b + exprCost D narrowOutputExpr + n + 16) := by
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hpl
   obtain ⟨hpk, hpr, hpi, hpa, hpu, hpb⟩ := hpl
+  obtain ⟨s, hsm, hWs, hs⟩ : ∃ t, (∀ g, Ok g → ∀ r ∈ [A.task.kind, A.task.roles, A.task.stage,
+      A.task.a, A.task.u, A.budget], g.getD r 0 < 2 ^ t) ∧ 2 * (2 * t + 1) ≤ W ∧ 2 ≤ 2 ^ t :=
+    ⟨max s 1, fun g h r q => (hsm g h r q).trans_le (Nat.pow_le_pow_right two_pos (le_max_left ..)),
+      by omega, Nat.pow_le_pow_right (n := 2) two_pos (le_max_right s 1)⟩
   have hW12 : 2 * (Turing.MultiTapeTM.encNat 12).length + 1 ≤ W :=
     (by decide : 2 * (Turing.MultiTapeTM.encNat 12).length + 1 ≤ 36).trans (by omega)
   set ps : List ℕ → Bool := fun g => (A.call m Y g).task.prep || (A.call m Y g).task.kind.isScore
@@ -237,12 +241,9 @@ theorem rowEstimate_digitProc {V : RowEstimateProcs} {A : RowArgIdx} {Y : RowCal
       simp only [primFold, List.foldl_cons, List.foldl_nil, hV.kps, List.getD_cons_zero,
         List.getD_cons_succ, ps, Bool.or_eq_true, decide_eq_true_eq, hp, hk])
       hG (fun g h => ⟨hsm g h _ (by simp), by simpa using hsm g h _ (by simp)⟩)
-      ⟨hpk, by simpa using hpr⟩
-      (fun e he a b ha _ => by
-        simp only [List.mem_singleton] at he
-        subst he
-        rw [hV.kps]
-        dsimp only
+      ⟨hpk, by simpa using hpr⟩ (fun e he a b ha _ => by
+        obtain rfl := List.mem_singleton.1 he
+        simp only [hV.kps]
         split_ifs <;> omega) hWs
   have hopen : TestProc Q w W G pl V.topen Ok (estimateOpen A m rounds A₀ Y) J' 0 :=
     primFoldBody_valProc (s := s) hV.topen (fun g _ => openPrims_fold hV Y g) hG
@@ -269,8 +270,7 @@ theorem rowEstimate_digitProc {V : RowEstimateProcs} {A : RowArgIdx} {Y : RowCal
       (Ok' := fun g => Ok₀ g ∧ ps g = true) (fun g h => ⟨h.1, by simp [h.2]⟩)
       |>.congr fun g h => funext fun j => by simp [xb, h.2]) (fun g h => hxb g h.1) hW12
   refine ((gateBody_digitProc hV.top hopen hbr
-    (fun g h _ => hxb g h) hW12).mono (by omega)).congr fun g h => ?_
-  funext t
+    (fun g h _ => hxb g h) hW12).mono (by omega)).congr fun g h => funext fun t => ?_
   obtain ⟨h₁, h₂, h₃, h₄, h₅⟩ := hτ g h
   have ho : (τf g).isOpen rounds A₀ (g.getD A.budget 0) = estimateOpen A m rounds A₀ Y g := by
     unfold estimateOpen RowTaskData.isOpen RowTaskData.rank

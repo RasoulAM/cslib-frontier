@@ -74,6 +74,19 @@ theorem plain_exprϕ_exprρ_exprγ_exprκ {p : ι → Prop} {x : NumExpr ι} (hx
   ⟨NumExpr.plain_switch _ _ _ hx, NumExpr.plain_coSwitch _ _ _ hx,
     NumExpr.plain_coSwitch _ _ _ hx, NumExpr.plain_switch _ _ _ hx⟩
 
+/-- **The terminal multiplier is a scaled sum** (`NumExpr.exists_add_eq_coSwitch`), so its digits
+are clipped to `[-1, 1]` whatever its argument. -/
+theorem exists_add_eq_exprγ : ∃ v r a b, exprγ s x = .add v r a b :=
+  NumExpr.exists_add_eq_coSwitch _ _ _ _
+
+/-- **The score switch is a scaled sum** (`NumExpr.exists_add_eq_switch`). -/
+theorem exists_add_eq_exprϕ : ∃ v r a b, exprϕ s x = .add v r a b :=
+  NumExpr.exists_add_eq_switch _ _ _ _
+
+/-- **The row gate is a scaled sum** (`NumExpr.exists_add_eq_coSwitch`). -/
+theorem exists_add_eq_exprρ : ∃ v r a b, exprρ s x = .add v r a b :=
+  NumExpr.exists_add_eq_coSwitch _ _ _ _
+
 variable {x} (hx : x.Valid a)
 include hx
 
