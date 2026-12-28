@@ -36,6 +36,8 @@ sum of independent Bernoulli random variables with success probabilities `ps : L
   `Cslib.Probability.PMF.coin` trials.
 * `Cslib.Probability.PMF.toMeasure_poissonBinomial_replicate`: specialization on
   `List.replicate n p` to Mathlib's `ProbabilityTheory.binomial n p`.
+* `Cslib.Probability.PMF.map_pi_count_eq_poissonBinomial_replicate`: the number of successes in `m`
+  independent draws, each a success with probability `p`, has the binomial law.
 * `Cslib.Probability.PMF.tsum_mul_poissonBinomial`: expectation of `poissonBinomial ps`.
 -/
 
@@ -191,6 +193,22 @@ theorem toMeasure_poissonBinomial_replicate (n : ℕ) (p : I) :
   refine Measure.ext_of_singleton fun k => ?_
   rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton k),
     poissonBinomial_replicate_apply]
+
+/-- **Counting successes in independent trials** gives the binomial law: if each of `m`
+i.i.d. draws from `μ` is a success (`good`) with probability `p`, the number of successes
+has law `poissonBinomial (List.replicate m p)`. -/
+theorem map_pi_count_eq_poissonBinomial_replicate {α : Type*} [Finite α] (μ : PMF α)
+    (good : α → Bool) {p : I} (hp : μ.map good = coin p) (m : ℕ) :
+    (pi fun _ : Fin m => μ).map (fun ω => ∑ i : Fin m, if good (ω i) then 1 else 0) =
+      poissonBinomial (List.replicate m p) := by
+  have hpb := poissonBinomial_eq_map_pi (List.replicate m p)
+  simp only [Fin.getElem_fin, List.getElem_replicate] at hpb
+  have hcast : ∀ n (_ : n = m), (pi fun _ : Fin n => coin p).map
+      (fun f => ∑ i, if f i then 1 else 0) =
+        (pi fun _ : Fin m => coin p).map (fun f => ∑ i, if f i then 1 else 0) :=
+    fun _ h => by subst h; rfl
+  rw [hpb, hcast _ List.length_replicate, ← hp, pi_map, PMF.map_comp]
+  rfl
 
 /-- Expectation series identity for `poissonBinomial ps`. -/
 theorem tsum_mul_poissonBinomial (ps : List I) :

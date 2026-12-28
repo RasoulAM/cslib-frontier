@@ -219,17 +219,8 @@ private theorem pi_uniform_count_le_binomHalf {α : Type*} [Fintype α] [Nonempt
   have hcount_law :
       (uniformOfFintype (Fin m → α)).map (fun ω => ∑ i : Fin m, if good (ω i) then 1 else 0) =
         Cslib.Probability.PMF.poissonBinomial (List.replicate m p) := by
-    have hpb := Cslib.Probability.PMF.poissonBinomial_eq_map_pi (List.replicate m p)
-    simp only [Fin.getElem_fin, List.getElem_replicate] at hpb
-    have hcast : ∀ n (h : n = m),
-        (Cslib.Probability.PMF.pi (fun _ : Fin n => Cslib.Probability.PMF.coin p)).map
-          (fun f => ∑ i, if f i then 1 else 0) =
-        (Cslib.Probability.PMF.pi (fun _ : Fin m => Cslib.Probability.PMF.coin p)).map
-          (fun f => ∑ i, if f i then 1 else 0) := fun _ h => by subst h; rfl
-    rw [hpb, hcast _ List.length_replicate, ← Cslib.Probability.PMF.pi_uniformOfFintype,
-      ← (Cslib.Probability.PMF.pi_map _ _).symm.trans
-        (congrArg Cslib.Probability.PMF.pi (funext fun _ => hmap_coin)), PMF.map_comp]
-    rfl
+    rw [← Cslib.Probability.PMF.pi_uniformOfFintype]
+    exact Cslib.Probability.PMF.map_pi_count_eq_poissonBinomial_replicate _ good hmap_coin m
   have hle_enn := (Cslib.Probability.PMF.poissonBinomial_stochasticallyDominates_replicate
     (ps := List.replicate m p) (p := half) fun q hq => by
       rcases List.mem_replicate.mp hq with ⟨_, rfl⟩

@@ -8,8 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Equivocation
+public import CslibFrontier.Probability.PoissonBinomial
 import CslibFrontier.Foundations.GroupTheory.Perm.Counting
+import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.Map
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformEval
 
 /-!
@@ -21,7 +25,10 @@ independently from key to key. So it is a family `E : K → Equiv.Perm M` drawn 
 Theorem 1 of [Hellman1977] says that, for a uniform key and a message uniform on a set `L` of
 meaningful messages, such a cipher expects `(|K| - 1) |L| / |M|` spurious keys on average over the
 ensemble: each of the `|K| - 1` wrong keys deciphers the cryptogram into a meaningful message with
-probability `|L| / |M|`.
+probability `|L| / |M|`. Corollary 1 sharpens this to the whole law; in the form proved here, for
+a fixed key and meaningful message, the number of spurious keys is binomial with `|K| - 1` trials
+and success probability `|L| / |M|`, because the wrong keys' permutations are independent of the
+true key's, which fixes the cryptogram.
 
 Hellman's Theorem 2 (`EncScheme.le_expectedSpuriousKeyCount`) bounds every cipher below by
 `|K| |L| / |M| - 1`, which is the ensemble average minus `1 - |L| / |M|`. Together the two
@@ -37,11 +44,13 @@ and 3).
   are counted by the pairs of a key `k ≠ k₀` and a message `m ∈ L` with `enc k m = enc k₀ m₀`.
 * `EncScheme.sum_expectedSpuriousKeyCount_perm`: Hellman's Theorem 1, the ensemble average.
 * `EncScheme.exists_expectedSpuriousKeyCount_perm_le`: some cipher does as well as the average.
+* `EncScheme.map_spuriousKeyCount_perm_eq_poissonBinomial`: Hellman's Corollary 1, the binomial law
+  of the number of spurious keys.
 
 ## References
 
 * [M. E. Hellman, *An Extension of the Shannon Theory Approach to Cryptography*][Hellman1977],
-  §II, Theorem 1, eqs. (6)–(10), p. 291.
+  §II, Theorem 1, eqs. (6)–(10), and Corollary 1, p. 291.
 -/
 
 public section
@@ -178,6 +187,108 @@ theorem exists_expectedSpuriousKeyCount_perm_le (L : Finset M) (hL : L.Nonempty)
   exact ⟨E, hE⟩
 
 end Random
+
+section Binomial
+
+open Finset
+open scoped Nat ENNReal unitInterval
+
+variable [Fintype K] [DecidableEq K] [Fintype M] [DecidableEq M]
+
+omit [Fintype M] in
+/-- For a cipher whose keys permute the messages, the spurious keys of `E k₀ m₀` with `m₀ ∈ L` are
+the other keys `k` whose permutation takes the cryptogram back into `L`. -/
+private theorem spuriousKeyCount_perm_eq_card (L : Finset M) (E : K → Equiv.Perm M) (k₀ : K)
+    {m₀ : M} (hm₀ : m₀ ∈ L) :
+    spuriousKeyCount (fun k => ⇑(E k)) L (E k₀ m₀) =
+      #{k ∈ univ.erase k₀ | (E k).symm (E k₀ m₀) ∈ L} := by
+  have h := spuriousKeyCount_eq_sum (fun k => ⇑(E k)) L (fun k => (E k).injective) (k₀ := k₀) hm₀
+  rw [← Nat.cast_inj (R := ℝ), h, card_filter, Nat.cast_sum]
+  refine sum_congr rfl fun k _ => ?_
+  simp only [← Equiv.eq_symm_apply, sum_ite_eq', Nat.cast_ite,
+    Nat.cast_one, Nat.cast_zero]
+
+/-- A uniformly random permutation takes a fixed message `c` back into `L` with probability
+`|L| / |M|`. -/
+private theorem map_uniformOfFintype_perm_symm_mem (L : Finset M) (c : M) {q : I}
+    (hq : (q : ℝ) = L.card / Fintype.card M) :
+    (uniformOfFintype (Equiv.Perm M)).map (fun τ => decide (τ.symm c ∈ L)) = coin q := by
+  have hM : 0 < Fintype.card M := Fintype.card_pos_iff.2 ⟨c⟩
+  have hcount : #{τ : Equiv.Perm M | τ.symm c ∈ L} = L.card * (Fintype.card M - 1)! := by
+    rw [card_eq_sum_card_fiberwise (f := fun τ : Equiv.Perm M => τ.symm c)
+      (s := {τ : Equiv.Perm M | τ.symm c ∈ L}) (t := L) fun τ hτ => (mem_filter.1 hτ).2]
+    rw [sum_const_nat fun m hm => ?_]
+    rw [← Equiv.Perm.card_filter_apply_eq m c]
+    congr 1
+    ext τ
+    simp only [mem_filter, mem_univ, true_and, Equiv.symm_apply_eq]
+    exact ⟨fun h => h.2.symm, fun h => ⟨h ▸ by simpa using hm, h.symm⟩⟩
+  refine ext_bool ?_
+  rw [uniformOfFintype_map_apply, Nat.card_eq_fintype_card, Fintype.card_subtype, coin_apply,
+    ite_eq_left rfl, hq, Fintype.card_perm, ← Nat.mul_factorial_pred hM.ne']
+  simp only [decide_eq_true_eq, hcount, Nat.cast_mul]
+  rw [ENNReal.mul_div_mul_right _ _ (by exact_mod_cast (Nat.factorial_pos _).ne')
+    (ENNReal.natCast_ne_top _), ENNReal.ofReal_div_of_pos (by exact_mod_cast hM),
+    ENNReal.ofReal_natCast, ENNReal.ofReal_natCast]
+
+/-- **Hellman's Corollary 1** [Hellman, Corollary 1, p. 291][Hellman1977]: over the ensemble of
+random ciphers (the families `E` of permutations of `M` indexed by `K`, each equally likely), the
+number of spurious keys of the cryptogram of a fixed meaningful message `m₀ ∈ L` under a fixed key
+`k₀` has the binomial law with `n = |K| - 1` trials and success probability `p = |L| / |M|`.
+`E` gives the encipherments, where Hellman's Definition draws the decipherments; inverting each
+permutation preserves the uniform law on families, so the ensembles agree. Hellman conditions on
+the intercepted cryptogram; here the true key and message are fixed instead,
+and the true key's permutation fixes the cryptogram. In Hellman's notation `n = 2^H(K) - 1` and
+`p = 2^(-ND)`, which are these values when the key is uniform, `|L| = 2^(RN)` and
+`|M| = 2^(R₀N)`. Each wrong key `k` gives a spurious key when
+its independent, uniform permutation takes the cryptogram back into `L`. -/
+theorem map_spuriousKeyCount_perm_eq_poissonBinomial (L : Finset M) (k₀ : K) {m₀ : M}
+    (hm₀ : m₀ ∈ L) :
+    (uniformOfFintype (K → Equiv.Perm M)).map
+        (fun E : K → Equiv.Perm M => spuriousKeyCount (fun k => ⇑(E k)) L (E k₀ m₀)) =
+      poissonBinomial (List.replicate (Fintype.card K - 1)
+        (⟨L.card / Fintype.card M, by positivity, div_le_one_of_le₀
+          (by exact_mod_cast L.card_le_univ) (by positivity)⟩ : I)) := by
+  set q : I := ⟨L.card / Fintype.card M, by positivity, div_le_one_of_le₀
+    (by exact_mod_cast L.card_le_univ) (by positivity)⟩
+  -- the wrong keys, listed as `Fin (|K| - 1)`
+  have hs : Fintype.card {k // k ≠ k₀} = Fintype.card K - 1 := by
+    rw [Fintype.card_subtype, filter_ne', card_erase_of_mem (mem_univ _), card_univ]
+  let e : Fin (Fintype.card K - 1) ↪ K :=
+    (Fintype.equivFinOfCardEq hs).symm.toEmbedding.trans (Function.Embedding.subtype _)
+  -- for each cryptogram `c`, the wrong keys taking `c` into `L` are binomially many
+  have hlaw : ∀ c : M, (uniformOfFintype (K → Equiv.Perm M)).map
+      (fun E => #{k ∈ univ.erase k₀ | (E k).symm c ∈ L}) =
+        poissonBinomial (List.replicate (Fintype.card K - 1) q) := fun c => by
+    have hcount : ∀ E : K → Equiv.Perm M, #{k ∈ univ.erase k₀ | (E k).symm c ∈ L} =
+        ∑ i, if decide ((E (e i)).symm c ∈ L) then 1 else 0 := fun E => by
+      rw [card_filter, sum_subtype (univ.erase k₀) (p := fun k => k ≠ k₀)
+        fun k => by simp only [mem_erase, mem_univ, and_true]]
+      exact (Fintype.sum_equiv (Fintype.equivFinOfCardEq hs) _ _ fun k => by
+        simp only [e, Function.Embedding.trans_apply, Equiv.coe_toEmbedding,
+          Function.Embedding.coe_subtype, Equiv.symm_apply_apply, decide_eq_true_eq])
+    simp only [hcount]
+    rw [← map_pi_count_eq_poissonBinomial_replicate _ _
+      (map_uniformOfFintype_perm_symm_mem L c rfl), pi_uniformOfFintype,
+      ← uniformOfFintype_pi_map_comp_embedding e, PMF.map_comp]
+    rfl
+  -- condition on the key `k₀`'s permutation, which fixes the cryptogram
+  have hupd : ∀ (τ : Equiv.Perm M) (E : K → Equiv.Perm M),
+      spuriousKeyCount (fun k => ⇑(Function.update E k₀ τ k)) L (Function.update E k₀ τ k₀ m₀) =
+        #{k ∈ univ.erase k₀ | (E k).symm (τ m₀) ∈ L} := fun τ E => by
+    rw [spuriousKeyCount_perm_eq_card L _ k₀ hm₀, Function.update_self]
+    refine congrArg card (filter_congr fun k hk => ?_)
+    rw [Function.update_of_ne (ne_of_mem_erase hk)]
+  calc _ = (uniformOfFintype (Equiv.Perm M)).bind fun τ =>
+        (uniformOfFintype (K → Equiv.Perm M)).map
+          (fun E => #{k ∈ univ.erase k₀ | (E k).symm (τ m₀) ∈ L}) := by
+        rw [← PMF.bind_pure_comp, bind_uniformOfFintype_update k₀]
+        refine congrArg _ (funext fun τ => ?_)
+        rw [← PMF.bind_pure_comp]
+        simp only [Function.comp_def, hupd]
+    _ = _ := by simp only [hlaw, PMF.bind_const]
+
+end Binomial
 
 end EncScheme
 
