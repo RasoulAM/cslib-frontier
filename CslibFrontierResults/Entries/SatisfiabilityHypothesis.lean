@@ -496,6 +496,26 @@ register_result "sh-gap-simple-max-cut" where
     bound includes seed preparation and holds on every seed. A no-instance must have a strictly \
     lower soundness threshold after scaling by m, so edgeless graphs belong to the yes side."
 
+register_result "sh-max-cut-search-approximation" where
+  title := "Max-Cut search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.2 (Max-2SAT to simple Max-Cut background)",
+      locator := "pp. 240–242" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap-to-search background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.maxCut_approximation_power_lower_bounds]
+  scope := "For any retained fraction ρ > 1 − 1/(291 · 2^77) and power 0 < p < 1, SH rules out \
+    a deterministic algorithm returning one side of a cut of at least ρ times optimum in time \
+    2^O((m + 1)^p) times a polynomial in the binary encoding length. Randomized SH gives the \
+    same bound with failure probability at most one third. The unweighted graph measure m \
+    counts distinct edges of the induced simple graph. The running time includes seed \
+    preparation and holds on every seed."
+
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
   topic := "fine-grained complexity"

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.MaxCut.SimpleGap
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
@@ -20,10 +21,16 @@ The Max-2SAT graph compiler produces `21` simple edges per clause and maps a for
 to the cut fraction `(18 + 2 * v) / 21`. Thus the Max-2SAT gap bounds under SH and randomized SH
 give lower bounds in the number of simple edges for unweighted Max-Cut.
 
+## Main definitions
+
+* `Cslib.Complexity.ApproximatesMaxCutInPowerExpTime`: search for a cut with a guaranteed
+  fraction of the optimum.
+
 ## Main results
 
 * `Cslib.Complexity.gapSimpleMaxCut_power_lower_bounds`: deterministic and bounded-error lower
   bounds for distinguishing cut fractions above and below the two thresholds.
+* `Cslib.Complexity.maxCut_approximation_power_lower_bounds`: the bounds for returning a cut.
 -/
 
 public section
@@ -66,5 +73,45 @@ private example (h : rSH) :
     ¬SolvesWithErrorInPowerExpTime (GapSimpleMaxCut (97 / 105) (97 / 105 - 1 / (315 * 2 ^ 77)))
       encGraph ErrorModel.bounded (fun G => G.induced.edgeFinset.card) (1 / 2) :=
   (gapSimpleMaxCut_power_lower_bounds le_rfl le_rfl (by norm_num) (by norm_num) (by norm_num)).2 h
+
+/-- Return one side of a cut with at least the fraction `ρ` of the optimum, with failure
+probability at most `ε`. The cut side is the set of listed vertices that the graph declares.
+The time is exponential in the `p`-th power of the simple edge count with polynomial encoding
+overhead. -/
+@[expose] def ApproximatesMaxCutInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime Set.univ
+    (fun (G : Graph) (l : List ℕ) => ρ * maxCut G ≤
+      (G.induced.interedges (l.toFinset.subtype (· ∈ G.vertices))
+        (l.toFinset.subtype (· ∈ G.vertices))ᶜ).card)
+    encGraph (encList encNat) ε (fun G => G.induced.edgeFinset.card) p
+
+/-- Score the returned cut to solve any gap with soundness less than `ρ` times completeness. -/
+theorem ApproximatesMaxCutInPowerExpTime.solves_gap {c s ρ p : ℝ} {E : ErrorModel}
+    (h : ApproximatesMaxCutInPowerExpTime ρ E.yesErr p) (hgap : s < ρ * c) :
+    SolvesWithErrorInPowerExpTime (GapSimpleMaxCut c s) encGraph E
+      (fun G => G.induced.edgeFinset.card) p := by
+  obtain ⟨test, ht, hy, hn⟩ := GapSimpleMaxCut.exists_polyTime_scoreTest hgap
+    (ComputableInPolyTime.fst encGraph (encList encNat)) computableInPolyTime_card_interedges
+    (fun _ => le_maxCut_iff.2 ⟨_, le_rfl⟩)
+  exact SearchesWithErrorInPowerExpTime.solvesWithError h (fun _ _ => Set.mem_univ _) ht
+    (fun G hG l hgood => hy (G, l) hG hgood) (fun G hG l => hn (G, l) hG)
+
+/-- Under SH or randomized SH, a cut retaining more than `1 - 1 / (291 * 2 ^ 77)` of the optimum
+cannot be found at every input in deterministic or bounded-error time, respectively, at any
+positive exponent power below one in the simple edge count. -/
+theorem maxCut_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (291 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxCutInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesMaxCutInPowerExpTime ρ (1 / 3) p) := by
+  have hgap : (97 / 105 - 1 / (315 * 2 ^ 77) : ℝ) < ρ * (97 / 105) := calc
+    _ = (1 - 1 / (291 * 2 ^ 77)) * (97 / 105) := by norm_num
+    _ < _ := mul_lt_mul_of_pos_right hρ (by norm_num)
+  obtain ⟨hdet, hrand⟩ :=
+    gapSimpleMaxCut_power_lower_bounds le_rfl le_rfl (by norm_num) hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
+    fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
+
+private example (h : rSH) : ¬ApproximatesMaxCutInPowerExpTime 1 (1 / 3) (1 / 2) :=
+  (maxCut_approximation_power_lower_bounds (by norm_num) (by norm_num) (by norm_num)).2 h
 
 end Cslib.Complexity
