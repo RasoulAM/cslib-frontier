@@ -238,15 +238,11 @@ private theorem sum_resReducedCost_isResWalk {M : CostNetwork V ℤ}
     (M' : CostNetwork V ℤ) {f : M.Flow} (π : V → ℤ) :
     ∀ {u v : V} {arcs : List (ResArc V)}, f.IsResWalk u v arcs →
       (arcs.map (resReducedCost M' π)).sum = M'.walkCost arcs + π u - π v
-  | u, v, [], h => by
-    have huv : u = v := h
-    subst huv
-    simp [CostNetwork.walkCost]
-  | u, v, a :: rest, ⟨hsrc, _, hrest⟩ => by
-    have ih := sum_resReducedCost_isResWalk M' π hrest
-    simp only [List.map_cons, List.sum_cons, CostNetwork.walkCost_cons, resReducedCost, hsrc]
-    rw [ih, ← add_sub_assoc, add_comm (M'.walkCost rest), ← add_assoc, sub_add_cancel,
-      add_right_comm]
+  | _, _, [], rfl => by simp
+  | _, _, a :: rest, ⟨rfl, _, hrest⟩ => by
+    simp only [List.map_cons, List.sum_cons, CostNetwork.walkCost_cons, resReducedCost,
+      sum_resReducedCost_isResWalk M' π hrest]
+    omega
 
 /-- The sum of reduced costs `resReducedCost M' π` along any residual cycle `arcs` equals its
 unshifted walk cost `M'.walkCost arcs`, because vertex potentials telescope around the cycle. -/
