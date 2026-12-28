@@ -650,10 +650,6 @@ theorem computableInPolyTime_compileToMultiSorted {Rel : Type} [Finite Rel]
   unfold compileToMultiSorted
   polytime
 
-theorem computableInPolyTime_isLocallyNonempty :
-    ComputableInPolyTime MultiSortedCSP.isLocallyNonempty encMultiSortedCSP encBool := by
-  polytime [MultiSortedCSP.isLocallyNonempty]
-
 end Cslib.Complexity.FinCSP
 
 /-! ### Public headline theorems -/
@@ -827,7 +823,7 @@ theorem exactCSPSAT_mem_P_of_semilattice
             List.all_cons, List.isEmpty_nil, Bool.not_true, Bool.false_and, Bool.and_false,
             Bool.false_eq_true, not_false_eq_true])
     exact hred.mem_P ⟨fun I => (I.cycleConsistentClosure d).isLocallyNonempty,
-      computableInPolyTime_isLocallyNonempty.comp
+      MultiSortedCSP.computableInPolyTime_isLocallyNonempty.comp
         (MultiSortedCSP.computableInPolyTime_cycleConsistentClosure d),
       fun _ => Iff.rfl⟩
   · have hEmpty : Cslib.Complexity.ExactCSPSAT D arity sem = ∅ :=

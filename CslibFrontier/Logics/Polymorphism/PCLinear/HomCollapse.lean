@@ -13,6 +13,7 @@ public import CslibFrontier.Logics.Polymorphism.FourTypes.Basic
 public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Algebra.Group.Defs
 
+import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
 import CslibFrontier.Logics.Polymorphism.FourTypes
 import CslibFrontier.Logics.Polymorphism.PCLinear.AffineSum
 import Mathlib.Data.ZMod.Basic
@@ -50,6 +51,9 @@ No new public definitions; all algebraic predicates are reused from
 
 * `Cslib.Logic.Polymorphism.IdemAlg.IsPrimeLinearWNU.not_isPolynomiallyComplete`: no prime linear
   WNU algebra is polynomially complete.
+* `Cslib.Logic.Polymorphism.IdemAlg.eq_of_hom_sum_of_isPolynomiallyComplete`: every homomorphism
+  from a polynomially complete `wnuSig m` algebra to an `AddCommGroup` equipped with coordinatewise
+  `m`-ary sum is constant.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_coord_equiv_of_surjHom_pc_sum`: every surjective
   homomorphism from a finite product of admissible polynomially complete algebras times a finite
   additive-sum `AddCommGroup` algebra onto a nontrivial polynomially complete algebra is an
@@ -65,7 +69,7 @@ No new public definitions; all algebraic predicates are reused from
 
 namespace Cslib.Logic.Polymorphism.IdemAlg
 
-open FirstOrder.Language
+open Cslib.ForMathlib.AddSubgroup FirstOrder.Language
 
 universe u v w
 
@@ -651,6 +655,59 @@ theorem IsPrimeLinearWNU.not_isPolynomiallyComplete {m : ℕ} [NeZero m] {α : T
     (fun x => e.injective <| by
       simp only [addCommGroupWNUAlg, wnuAlg_op, Function.comp_apply, Equiv.apply_symm_apply, he])
     e.symm.surjective
+
+/-- Every homomorphism from a polynomially complete `wnuSig m` algebra to an `AddCommGroup`
+equipped with coordinatewise `m`-ary sum is constant. -/
+theorem eq_of_hom_sum_of_isPolynomiallyComplete {m : ℕ} [NeZero m]
+    {α : Type*} {A : IdemAlg (wnuSig m) α} (hPC : A.IsPolynomiallyComplete)
+    {β : Type*} [AddCommGroup β] (f : α → β)
+    (hf : ∀ x : Fin m → α, f (A.op (wnuOp m) x) = ∑ k : Fin m, f (x k))
+    (a b : α) : f a = f b := by
+  by_contra hne
+  have : Nontrivial α := ⟨⟨a, b, fun h => hne (congrArg f h)⟩⟩
+  by_cases hm1 : m = 1
+  · subst hm1
+    exact not_isPolynomiallyComplete_of_wnuSig_one hPC
+  have hm2 : 2 ≤ m := by have := NeZero.pos m; omega
+  let θ : SetRel α α := {u | f u.1 = f u.2}
+  have hθ : A.IsCong θ :=
+    ⟨⟨fun _ => rfl, fun h => h.symm, fun h₁ h₂ => h₁.trans h₂⟩, by
+      rintro _ ⟨rfl⟩ x hx
+      exact (hf _).trans <| (Finset.sum_congr rfl fun k _ => hx k).trans (hf _).symm⟩
+  have hinj : Function.Injective f := by
+    rcases isSimple_of_isPolynomiallyComplete hPC θ hθ with hId | hUniv
+    · exact fun x y hxy => SetRel.mem_id.mp (hId ▸ hxy)
+    · exact (hne (Set.eq_univ_iff_forall.mp hUniv (a, b))).elim
+  have hM : ∀ x y z : β, x ∈ Set.range f → y ∈ Set.range f → z ∈ Set.range f →
+      x - y + z ∈ Set.range f := by
+    rintro _ _ _ ⟨x, rfl⟩ ⟨y, rfl⟩ ⟨z, rfl⟩
+    obtain ⟨w, _, hw⟩ :=
+      maltsev_mem_of_map_sum hm2 hf (isSubalg_univ A) (t := x) (u := y) (v := z)
+        trivial trivial trivial
+    exact ⟨w, hw⟩
+  let H : AddSubgroup β := shiftAddSubgroup hM (r₀ := f a) ⟨a, rfl⟩
+  have hmf (c : α) : m • f c = f c := by
+    have h := (hf fun _ => c).symm.trans (congrArg f (A.op_idem (wnuOp m) c))
+    rwa [Finset.sum_const, Finset.card_univ, Fintype.card_fin] at h
+  have hmH (h : H) : m • h = h := Subtype.ext <| by
+    obtain ⟨c, hc⟩ := mem_shiftAddSubgroup.mp h.property
+    have h1 : m • (f a + h.val) = f a + h.val := hc ▸ hmf c
+    rw [nsmul_add, hmf a] at h1
+    exact add_left_cancel h1
+  let g (h : H) : α := (mem_shiftAddSubgroup.mp h.property).choose
+  have hg_val (h : H) : f (g h) = f a + h.val := (mem_shiftAddSubgroup.mp h.property).choose_spec
+  have hg_hom (x : Fin m → H) :
+      g ((addCommGroupWNUAlg m H hmH).op (wnuOp m) x) = A.op (wnuOp m) (g ∘ x) := hinj <| by
+    rw [hg_val, hf]
+    change f a + (∑ k : Fin m, x k).val = ∑ k : Fin m, f (g (x k))
+    simp_rw [hg_val, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      hmf a]
+    exact congrArg (f a + ·) (map_sum H.subtype x Finset.univ)
+  have hg_surj : Function.Surjective g := fun c =>
+    let h : H := ⟨f c - f a, mem_shiftAddSubgroup.mpr ⟨c, (add_sub_cancel (f a) (f c)).symm⟩⟩
+    ⟨h, hinj ((hg_val h).trans (add_sub_cancel (f a) (f c)))⟩
+  exact not_isPolynomiallyComplete_of_surj_sum (B := addCommGroupWNUAlg m H hmH) (fun _ => rfl)
+    g hg_hom hg_surj hPC
 
 /-- Every surjective homomorphism from a finite product of admissible polynomially complete
 `wnuSig m` algebras times a finite coordinatewise-sum `AddCommGroup` algebra onto a nontrivial

@@ -57,11 +57,15 @@ index are bounded by the encoded input length.
   binary relations on `Fin d`.
 * `Cslib.Complexity.FinCSP.MultiSortedCSP.Is1Consistent`,
   `Cslib.Complexity.FinCSP.MultiSortedCSP.IsCycleConsistent`,
-  `Cslib.Complexity.FinCSP.MultiSortedCSP.linkedRel`: 1-consistency (arc-consistency with scope
-  agreement), cycle-consistency, and closed-path linkedness.
+  `Cslib.Complexity.FinCSP.MultiSortedCSP.linkedRel`,
+  `Cslib.Complexity.FinCSP.IsBijectionPath`: 1-consistency (arc-consistency with scope
+  agreement), cycle-consistency, closed-path linkedness, and bijective constraint paths.
 
 ## Main results
 
+* `Cslib.Complexity.FinCSP.MultiSortedCSP.isLocallyNonempty_iff`,
+  `Cslib.Complexity.FinCSP.MultiSortedCSP.computableInPolyTime_isLocallyNonempty`: semantic
+  characterization and uniform multi-tape polynomial-time certificate for `isLocallyNonempty`.
 * `Cslib.Complexity.FinCSP.filterConstraint_spec`,
   `Cslib.Complexity.FinCSP.computableInPolyTime_filterConstraint`: semantic correctness and native
   multi-tape polynomial-time computability of `filterConstraint`.
@@ -70,7 +74,14 @@ index are bounded by the encoded input length.
   `Cslib.Complexity.FinCSP.MultiSortedCSP.isPath_endpoints_lt`: composition, reversal, and endpoint
   bounds for valid constraint paths.
 * `Cslib.Complexity.FinCSP.mem_pathRel_append_iff`,
-  `Cslib.Complexity.FinCSP.mem_pathRel_reverse_iff`: path-relation composition and transpose.
+  `Cslib.Complexity.FinCSP.mem_pathRel_reverse_iff`,
+  `Cslib.Complexity.FinCSP.mem_domSet_of_mem_pathRel`: path-relation composition, transpose, and
+  1-consistent domain transport.
+* `Cslib.Complexity.FinCSP.isBijectionPath_refl`, `Cslib.Complexity.FinCSP.isBijectionPath_symm`,
+  `Cslib.Complexity.FinCSP.isBijectionPath_trans`,
+  `Cslib.Complexity.FinCSP.isBijectionPath_unique`,
+  `Cslib.Complexity.FinCSP.exists_bijectionTransport_assignment`: groupoid closure, cycle-consistent
+  uniqueness, and optionally pinned bijection-path transport assignments.
 * `Cslib.Complexity.FinCSP.mem_pathRel_of_solution`: every solution tracks every valid constraint
   path.
 * `Cslib.Complexity.FinCSP.isPolymorphism_pathRel`: every constraint polymorphism preserves the
@@ -275,6 +286,35 @@ theorem MultiSortedCSP.mem_domSet_iff_of_lt {d : ℕ} {I : MultiSortedCSP} {x : 
   simp only [domSet, Set.mem_ofPred_eq, List.getD_eq_getElem?_getD,
     List.getElem?_eq_getElem hx, Option.getD_some]
 
+/-- Under `I.WellFormed d`, the executable check `I.isLocallyNonempty` holds iff every variable
+subdomain `I.domSet d x` and every constraint relation `c.relSet d` is nonempty. -/
+theorem MultiSortedCSP.isLocallyNonempty_iff {d : ℕ} {I : MultiSortedCSP} (hwf : I.WellFormed d) :
+    I.isLocallyNonempty = true ↔
+      (∀ x : Fin I.numVars, (I.domSet d x.val).Nonempty) ∧
+      (∀ c ∈ I.constraints, (c.relSet d).Nonempty) := by
+  rcases hwf with ⟨hlen, hdom, hcon⟩
+  simp only [MultiSortedCSP.isLocallyNonempty, Bool.and_eq_true, List.all_eq_true,
+    Bool.not_eq_true', List.isEmpty_eq_false_iff]
+  refine and_congr ⟨fun h x => ?_, fun h dom hmem => ?_⟩ ⟨fun h c hc => ?_, fun h c hc => ?_⟩
+  · have hx : x.val < I.domains.length := hlen.symm ▸ x.isLt
+    obtain ⟨v, hv⟩ := List.exists_mem_of_ne_nil _ (h _ (List.getElem_mem hx))
+    exact ⟨⟨v, hdom _ (List.getElem_mem hx) v hv⟩, (MultiSortedCSP.mem_domSet_iff_of_lt hx).2 hv⟩
+  · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hmem
+    obtain ⟨a, ha⟩ := h ⟨i, hlen ▸ hi⟩
+    exact List.ne_nil_of_mem ((MultiSortedCSP.mem_domSet_iff_of_lt hi).1 ha)
+  · obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ (h c hc)
+    obtain ⟨tf, htf, _⟩ := MultiConstraint.exists_relSet_of_mem_tuples (hcon c hc) ht
+    exact ⟨tf, htf⟩
+  · obtain ⟨tf, htf⟩ := h c hc
+    exact List.ne_nil_of_mem htf
+
+/-- `MultiSortedCSP.isLocallyNonempty` is computable in uniform multi-tape polynomial time. -/
+theorem MultiSortedCSP.computableInPolyTime_isLocallyNonempty :
+    ComputableInPolyTime MultiSortedCSP.isLocallyNonempty encMultiSortedCSP encBool := by
+  polytime [MultiSortedCSP.isLocallyNonempty]
+
+attribute [fun_prop] MultiSortedCSP.computableInPolyTime_isLocallyNonempty
+
 private theorem isPolymorphism_stepRel {d : ℕ} {s : PathStep}
     (hi : s.srcPos < s.constraint.scope.length)
     (hj : s.dstPos < s.constraint.scope.length)
@@ -386,6 +426,131 @@ theorem isPolymorphism_pathRel {d : ℕ} {I : MultiSortedCSP} {J : Type*}
         (fun j => fun | 0 => a j 0 | 1 => c j) hc₁,
       ih hps (fun j => fun | 0 => c j | 1 => a j 1) hc₂⟩
 
+/-- Under 1-consistency, valid constraint paths carry domain elements at the start variable to
+domain elements at the end variable. -/
+theorem mem_domSet_of_mem_pathRel {d : ℕ} {I : MultiSortedCSP}
+    (h1 : I.Is1Consistent d) {u v : ℕ} {p : List PathStep}
+    (hp : I.IsPath u v p) {a b : Fin d}
+    (ha : a ∈ I.domSet d u) (hab : (a, b) ∈ pathRel d p) :
+    b ∈ I.domSet d v := by
+  induction p generalizing u a with
+  | nil =>
+    cases hp
+    change a = b at hab
+    exact hab ▸ ha
+  | cons s ps ih =>
+    rcases hp with ⟨z, ⟨hc, _, ⟨hj, hdst⟩⟩, hps⟩
+    rcases hab with ⟨c, ⟨_, _, t, ht, _, ht_dst⟩, hcb⟩
+    have hmem := (h1.1 s.constraint hc t ht).1 ⟨s.dstPos, hj⟩
+    rw [hdst, ht_dst] at hmem
+    exact ih hps hmem hcb
+
+/-- A valid constraint path `p` from `u` to `v` whose induced binary relation `pathRel d p` on
+`I.domSet d u × I.domSet d v` is the exact graph of a bijection `e : I.domSet d u ≃ I.domSet d v`.
+-/
+@[expose] def IsBijectionPath (d : ℕ) (I : MultiSortedCSP) (u v : ℕ) (p : List PathStep)
+    (e : I.domSet d u ≃ I.domSet d v) : Prop :=
+  I.IsPath u v p ∧
+  ∀ (a : I.domSet d u) (b : I.domSet d v), (a.val, b.val) ∈ pathRel d p ↔ b = e a
+
+/-- The empty path is a bijection path inducing `Equiv.refl`. -/
+theorem isBijectionPath_refl (d : ℕ) (I : MultiSortedCSP) (u : ℕ) :
+    IsBijectionPath d I u u [] (Equiv.refl (I.domSet d u)) :=
+  ⟨rfl, fun _ _ => eq_comm.trans Subtype.ext_iff.symm⟩
+
+/-- Reversing a bijection path inverts its induced bijection. -/
+theorem isBijectionPath_symm {d : ℕ} {I : MultiSortedCSP} {u v : ℕ} {p : List PathStep}
+    {e : I.domSet d u ≃ I.domSet d v} (h : IsBijectionPath d I u v p e) :
+    IsBijectionPath d I v u (reversePath p) e.symm := by
+  refine ⟨h.1.reverse, fun b a => ?_⟩
+  rw [mem_pathRel_reverse_iff, h.2 a b, eq_comm, Equiv.eq_symm_apply]
+
+/-- Under 1-consistency, concatenating two bijection paths composes their bijections. -/
+theorem isBijectionPath_trans {d : ℕ} {I : MultiSortedCSP} (h1 : I.Is1Consistent d)
+    {u v w : ℕ} {p₁ p₂ : List PathStep}
+    {e₁ : I.domSet d u ≃ I.domSet d v} {e₂ : I.domSet d v ≃ I.domSet d w}
+    (h₁ : IsBijectionPath d I u v p₁ e₁) (h₂ : IsBijectionPath d I v w p₂ e₂) :
+    IsBijectionPath d I u w (p₁ ++ p₂) (e₁.trans e₂) := by
+  refine ⟨MultiSortedCSP.isPath_append_iff.mpr ⟨v, h₁.1, h₂.1⟩, fun a c => ?_⟩
+  rw [mem_pathRel_append_iff]
+  constructor
+  · rintro ⟨b, hab, hbc⟩
+    have hb : b ∈ I.domSet d v := mem_domSet_of_mem_pathRel h1 h₁.1 a.property hab
+    rw [(h₂.2 ⟨b, hb⟩ c).mp hbc, (h₁.2 a ⟨b, hb⟩).mp hab, Equiv.trans_apply]
+  · rintro rfl
+    exact ⟨(e₁ a).val, (h₁.2 a (e₁ a)).mpr rfl,
+      (h₂.2 (e₁ a) ((e₁.trans e₂) a)).mpr (Equiv.trans_apply e₁ e₂ a)⟩
+
+/-- Under cycle-consistency, any two bijection paths between the same endpoints `u < I.numVars`
+and `v` induce the exact same bijection. -/
+theorem isBijectionPath_unique {d : ℕ} {I : MultiSortedCSP} (hcc : I.IsCycleConsistent d)
+    {u v : ℕ} (hu : u < I.numVars) {p₁ p₂ : List PathStep}
+    {e₁ e₂ : I.domSet d u ≃ I.domSet d v}
+    (h₁ : IsBijectionPath d I u v p₁ e₁) (h₂ : IsBijectionPath d I u v p₂ e₂) :
+    e₁ = e₂ := by
+  have hloop := isBijectionPath_trans hcc.1 h₁ (isBijectionPath_symm h₂)
+  refine Equiv.ext fun a => ?_
+  have hdiag := hcc.2 u hu a.val a.property (p₁ ++ reversePath p₂) hloop.1
+  exact ((Equiv.eq_symm_apply e₂).mp ((hloop.2 a a).mp hdiag)).symm
+
+/-- Any cycle-consistent, domain-nonempty `MultiSortedCSP` admits a domain assignment respecting
+every bijective constraint path while optionally pinning any single variable-value pair `(x₀, a₀)`.
+-/
+theorem exists_bijectionTransport_assignment {d : ℕ} {I : MultiSortedCSP}
+    (hcc : I.IsCycleConsistent d)
+    (hne : ∀ x : Fin I.numVars, (I.domSet d x.val).Nonempty)
+    (pin : Option (Σ x : Fin I.numVars, I.domSet d x.val)) :
+    ∃ τ : ∀ x : Fin I.numVars, I.domSet d x.val,
+      (∀ x₀ a₀, pin = some ⟨x₀, a₀⟩ → τ x₀ = a₀) ∧
+      ∀ (u v : Fin I.numVars) (p : List PathStep) (e : I.domSet d u.val ≃ I.domSet d v.val),
+        IsBijectionPath d I u.val v.val p e → τ v = e (τ u) := by
+  classical
+  let S : Setoid (Fin I.numVars) :=
+    { r := fun u v => ∃ (p : List PathStep) (e : I.domSet d u.val ≃ I.domSet d v.val),
+        IsBijectionPath d I u.val v.val p e
+      iseqv :=
+        { refl := fun u => ⟨[], Equiv.refl _, isBijectionPath_refl d I u.val⟩
+          symm := fun ⟨p, e, h⟩ => ⟨reversePath p, e.symm, isBijectionPath_symm h⟩
+          trans := fun ⟨p₁, e₁, h₁⟩ ⟨p₂, e₂, h₂⟩ =>
+            ⟨p₁ ++ p₂, e₁.trans e₂, isBijectionPath_trans hcc.1 h₁ h₂⟩ } }
+  let transport {x y : Fin I.numVars} (h : S.r x y) : I.domSet d x.val ≃ I.domSet d y.val :=
+    (Classical.choose_spec h).choose
+  have htrans : ∀ {x y : Fin I.numVars} {p : List PathStep}
+      {e : I.domSet d x.val ≃ I.domSet d y.val},
+      IsBijectionPath d I x.val y.val p e → ∀ h : S.r x y, transport h = e :=
+    fun {x _ _ _} hbp h => isBijectionPath_unique hcc x.isLt
+      (Classical.choose_spec (Classical.choose_spec h)) hbp
+  let b (q : Quotient S) : Σ x : Fin I.numVars, I.domSet d x.val :=
+    match pin with
+    | some p =>
+      if Quotient.mk S p.1 = q then p
+      else ⟨q.out, (hne q.out).choose, (hne q.out).choose_spec⟩
+    | none => ⟨q.out, (hne q.out).choose, (hne q.out).choose_spec⟩
+  have hrep : ∀ x : Fin I.numVars, S.r (b (Quotient.mk S x)).1 x := fun x =>
+    Quotient.exact <| by
+      cases pin <;> dsimp only [b]
+      · exact Quotient.out_eq _
+      · split_ifs with h <;> [exact h; exact Quotient.out_eq _]
+  let τ : ∀ x : Fin I.numVars, I.domSet d x.val := fun x =>
+    transport (hrep x) (b (Quotient.mk S x)).2
+  have hτ_eq : ∀ {x r : Fin I.numVars} {a : I.domSet d r.val}
+      {p : List PathStep} {e : I.domSet d r.val ≃ I.domSet d x.val},
+      b (Quotient.mk S x) = ⟨r, a⟩ → IsBijectionPath d I r.val x.val p e → τ x = e a := by
+    intro x r a p e hb hbp
+    have hval : ∀ (s : Σ z : Fin I.numVars, I.domSet d z.val) (h : S.r s.1 x),
+        s = ⟨r, a⟩ → transport h s.2 = e a := by
+      rintro _ h rfl; exact congrArg (· a) (htrans hbp h)
+    exact hval _ _ hb
+  refine ⟨τ, fun x₀ a₀ hpin => hτ_eq (by simp only [b, hpin, ↓reduceIte])
+      (isBijectionPath_refl d I x₀.val), fun u v p e hbp => ?_⟩
+  obtain ⟨r, a, hbu⟩ : ∃ r a, b (Quotient.mk S u) = ⟨r, a⟩ := ⟨_, _, rfl⟩
+  have hfst : (b (Quotient.mk S u)).1 = r := congrArg Sigma.fst hbu
+  obtain ⟨p₁, e₁, hp₁⟩ : S.r r u := hfst ▸ hrep u
+  rw [hτ_eq hbu hp₁,
+    hτ_eq ((Quotient.sound ⟨p, e, hbp⟩ : Quotient.mk S u = Quotient.mk S v) ▸ hbu)
+      (isBijectionPath_trans hcc.1 hp₁ hbp),
+    Equiv.trans_apply]
+
 end Cslib.Complexity.FinCSP
 
 end
@@ -393,20 +558,6 @@ end
 namespace Cslib.Complexity.FinCSP
 
 /-! ### Internal proof-decomposition lemmas for two-endpoint path synchronization -/
-
-private theorem mem_domSet_snd_of_mem_pathRel {d : ℕ} {I : MultiSortedCSP}
-    (h1c : I.Is1Consistent d) {x y : ℕ} {p : List PathStep}
-    (hp : I.IsPath x y p) {a b : Fin d} (ha : a ∈ I.domSet d x)
-    (hab : (a, b) ∈ pathRel d p) : b ∈ I.domSet d y := by
-  induction p generalizing x a with
-  | nil =>
-    cases hp
-    exact (show a = b from hab) ▸ ha
-  | cons s ps ih =>
-    obtain ⟨z, ⟨hc, _, ⟨hj, hdst⟩⟩, hps⟩ := hp
-    obtain ⟨c, ⟨_, _, t, ht, _, h1⟩, hcb⟩ := hab
-    dsimp only at h1
-    exact ih hps (hdst ▸ h1 ▸ (h1c.1 s.constraint hc t ht).1 ⟨s.dstPos, hj⟩) hcb
 
 private theorem exists_mem_pathRel_of_is1Consistent {d : ℕ} {I : MultiSortedCSP}
     (h1c : I.Is1Consistent d) {x y : ℕ} {p : List PathStep}
@@ -439,7 +590,7 @@ theorem sync_two_paths_of_isCycleConsistent {d : ℕ} {I : MultiSortedCSP}
   · rintro ⟨a, b⟩ ha hab
     exact mem_pathRel_append_iff.mpr ⟨a, hcc.2 x hx a ha (p₂ ++ reversePath p₁) hloop, hab⟩
   · rintro ⟨a, b⟩ ha hab
-    have hb : b ∈ I.domSet d y := mem_domSet_snd_of_mem_pathRel hcc.1 hp₂ ha hab
+    have hb : b ∈ I.domSet d y := mem_domSet_of_mem_pathRel hcc.1 hp₂ ha hab
     obtain ⟨c, hbc⟩ := exists_mem_pathRel_of_is1Consistent hcc.1 hp₁.reverse hb
     rw [List.append_assoc, mem_pathRel_append_iff]
     exact ⟨b, hab, mem_pathRel_append_iff.mpr ⟨c, hbc, mem_pathRel_reverse_iff.mp hbc⟩⟩

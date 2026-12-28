@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import Mathlib.Algebra.Group.Subgroup.Defs
 public import Mathlib.Data.Set.Finite.Basic
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
 import Mathlib.Algebra.BigOperators.Pi
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Data.Nat.GCD.BigOperators
@@ -37,6 +38,9 @@ r` and `a * Q ≡ 1 (mod q)`.
   `∀ k, ZMod (m k)` is closed under `primeProj m q`.
 * `Cslib.ForMathlib.ZMod.mem_addSubgroup_iff_forall_primeProj`: membership in an additive subgroup
   of `∀ k, ZMod (m k)` is equivalent to membership of every prime-isotypic projection.
+* `Cslib.ForMathlib.ZMod.primeSplit_of_affineMaltsev`: every nonempty affine-Maltsev-closed
+  relation in a product of prime fields with finitely many distinct moduli splits across distinct
+  prime blocks.
 -/
 
 public section
@@ -107,6 +111,31 @@ theorem mem_addSubgroup_iff_forall_primeProj {κ : Type*} (m : κ → ℕ)
     ext k
     simp [primeProj_apply, Finset.sum_apply, hm.mem_toFinset]
   exact hsum ▸ H.sum_mem fun q hq => h q (hm.mem_toFinset.mp hq)
+
+/-- Every nonempty affine-Maltsev-closed relation in a product of prime fields whose moduli take
+only finitely many distinct values splits across distinct prime blocks. -/
+theorem primeSplit_of_affineMaltsev {κ : Type*} (p : κ → ℕ) [∀ i, Fact (p i).Prime]
+    (hp_fin : (Set.range p).Finite) {R : Set (∀ i, ZMod (p i))}
+    (hM : ∀ x ∈ R, ∀ y ∈ R, ∀ z ∈ R, x - y + z ∈ R) (hne : R.Nonempty) :
+    ∀ z : ∀ i, ZMod (p i),
+      z ∈ R ↔ ∀ r ∈ Set.range p, ∃ u ∈ R, ∀ i : κ, p i = r → u i = z i := by
+  intro z
+  refine ⟨fun hz r _ => ⟨z, hz, fun _ _ => rfl⟩, fun h => ?_⟩
+  obtain ⟨r₀, hr₀⟩ := hne
+  let H := Cslib.ForMathlib.AddSubgroup.shiftAddSubgroup
+    (fun t u v ht hu hv => hM t ht u hu v hv) hr₀
+  have hmem : z - r₀ ∈ H :=
+    (mem_addSubgroup_iff_forall_primeProj p hp_fin H (z - r₀)).mpr fun q hq => by
+      obtain ⟨u, hu, huz⟩ := h q hq
+      have hzu : u - r₀ ∈ H := Cslib.ForMathlib.AddSubgroup.mem_shiftAddSubgroup.mpr <| by
+        simpa only [add_sub_cancel] using hu
+      have hproj : primeProj p q (z - r₀) = primeProj p q (u - r₀) := funext fun i => by
+        simp only [primeProj_apply, Pi.sub_apply]
+        split_ifs with hi
+        · exact congrArg (· - r₀ i) (huz i hi).symm
+        · rfl
+      exact hproj ▸ primeProj_mem_of_addSubgroup p hp_fin H q hzu
+  simpa only [add_sub_cancel] using Cslib.ForMathlib.AddSubgroup.mem_shiftAddSubgroup.mp hmem
 
 end Cslib.ForMathlib.ZMod
 

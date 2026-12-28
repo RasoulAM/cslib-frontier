@@ -14,8 +14,10 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Na
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Foundations.Algebra.Group.ShiftAddSubgroup
 import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Tactic.PolyTime
+import Mathlib.Algebra.Module.ZMod
 import Mathlib.Data.List.GetD
 
 /-!
@@ -48,6 +50,9 @@ satisfying assignment whenever `some C` is returned).
 
 ## Main results
 
+* `Cslib.Complexity.FinCSP.kernelBasisWord_primeEquations_holds_iff`: exactness of
+  `FieldOps.kernelBasisWord (zmodBinOps p)` `PrimeEquation ℕ`s on nonempty affine-Maltsev-closed
+  row sets in `Fin n → ZMod p`.
 * `Cslib.Complexity.FinCSP.MultiPrimeCoset.wellFormed_solveLinear`: block well-formedness of
   returned cosets.
 * `Cslib.Complexity.FinCSP.MultiPrimeCoset.witnessAssignment_mem`: witness extraction lies in
@@ -1037,5 +1042,103 @@ theorem computableInPolyTime_solveLinear :
 attribute [fun_prop] computableInPolyTime_solveLinear
 
 end Cslib.Complexity.FinCSP.MultiPrimeCoset
+
+namespace Cslib.Complexity.FinCSP
+
+open Cslib.FieldOps
+
+/-- Kernel-basis `PrimeEquation ℕ`s over `zmodBinOps p` cut out any nonempty affine-Maltsev-closed
+row set `rows` in `Fin n → ZMod p`: an assignment `x : ∀ k, ZMod (m k)` satisfies every equation
+built from `(zmodBinOps p).kernelBasisWord n` on `rows` shifted by `rows.getD 0 []` (mapped onto
+variables `varOf 0, …, varOf (n - 1)`) iff the extracted vector
+`fun j => ((x (varOf j.val)).val : ZMod p)` matches some row of `rows`. -/
+theorem kernelBasisWord_primeEquations_holds_iff {p n : ℕ} (hp : p.Prime)
+    {rows : List (List ℕ)} (hne : rows ≠ []) (varOf : ℕ → ℕ)
+    {m : ℕ → ℕ} (x : ∀ k : ℕ, ZMod (m k))
+    (hM :
+      let R : Set (Fin n → ZMod p) :=
+        {v | ∃ r ∈ rows, v = fun j : Fin n => (r.getD j.val (zmodBinOps p).zero : ZMod p)}
+      ∀ u ∈ R, ∀ v ∈ R, ∀ w ∈ R, u - v + w ∈ R) :
+    (let ops := zmodBinOps p
+     let u₀ := rows.getD 0 []
+     let shifted := rows.map fun u =>
+       (List.range n).map fun j => ops.sub (u.getD j ops.zero) (u₀.getD j ops.zero)
+     ∀ row ∈ ops.kernelBasisWord n shifted,
+       (⟨p, (List.range n).map fun j => ⟨varOf j, row.getD j ops.zero⟩,
+         ops.dot row u₀⟩ : PrimeEquation ℕ).Holds x) ↔
+      ∃ r ∈ rows, (fun j : Fin n => ((x (varOf j.val)).val : ZMod p)) =
+        fun j : Fin n => (r.getD j.val (zmodBinOps p).zero : ZMod p) := by
+  have : Fact p.Prime := ⟨hp⟩
+  let ops := zmodBinOps p
+  have hLaw : ops.Lawful (Nat.cast : ℕ → ZMod p) p := zmodBinOps_lawful
+  let rowVec (r : List ℕ) (j : Fin n) : ZMod p := (r.getD j.val ops.zero : ZMod p)
+  let u₀ := rows.getD 0 []
+  let shifted := rows.map fun u =>
+    (List.range n).map fun j => ops.sub (u.getD j ops.zero) (u₀.getD j ops.zero)
+  let basis := ops.kernelBasisWord n shifted
+  have ⟨hblen, hbrow⟩ := length_kernelBasisWord ops n shifted
+  let A : Matrix (Fin shifted.length) (Fin n) (ZMod p) :=
+    Matrix.of fun r j => (shifted[r].getD j.val ops.zero : ZMod p)
+  have hA_row (r : Fin shifted.length) :
+      A r = rowVec (rows[r.val]'(by simpa only [shifted, List.length_map] using r.isLt)) -
+        rowVec u₀ := funext fun j => by
+    simp only [A, Matrix.of_apply, Pi.sub_apply, rowVec]
+    rw [List.getD_eq_getElem shifted[r] ops.zero (by simp [shifted, j.isLt])]
+    simp only [Fin.getElem_fin, shifted, List.getElem_map, List.getElem_range, hLaw.toRing_sub]
+  let z : Fin n → ZMod p := fun j => ((x (varOf j.val)).val : ZMod p)
+  have hrow_eq (i : Fin n) :
+      (⟨p, (List.range n).map fun j => ⟨varOf j, (basis.getD i.val []).getD j ops.zero⟩,
+        ops.dot (basis.getD i.val []) u₀⟩ : PrimeEquation ℕ).Holds x ↔
+      LinearAlgebra.kernelBasis A i ⬝ᵥ (z - rowVec u₀) = 0 := by
+    have hKb : rowVec (basis.getD i.val []) = LinearAlgebra.kernelBasis A i :=
+      funext fun j => hLaw.toField_getD_kernelBasisWord n shifted i j
+    have hlen_i : (basis.getD i.val []).length = n := by
+      rw [List.getD_eq_getElem basis [] (hblen.symm ▸ i.isLt)]
+      exact hbrow _ (List.getElem_mem _)
+    have hdot_u₀ : (ops.dot (basis.getD i.val []) u₀ : ZMod p) =
+        LinearAlgebra.kernelBasis A i ⬝ᵥ rowVec u₀ :=
+      (hLaw.toRingLawful.toRing_dot _ u₀ ((Nat.min_le_left _ _).trans hlen_i.le)).trans
+        (congrArg₂ dotProduct hKb rfl)
+    have hdot_z : ((List.range n).map fun j =>
+        ((basis.getD i.val []).getD j ops.zero : ZMod p) * ((x (varOf j)).val : ZMod p)).sum =
+        LinearAlgebra.kernelBasis A i ⬝ᵥ z := by
+      rw [← hKb, dotProduct, Fin.sum_univ_eq_sum_range (fun j =>
+          ((basis.getD i.val []).getD j ops.zero : ZMod p) * ((x (varOf j)).val : ZMod p)),
+        ← List.toFinset_range, List.sum_toFinset _ List.nodup_range]
+    simp only [PrimeEquation.Holds, List.map_map, Function.comp_def, hdot_z, hdot_u₀,
+      dotProduct_sub, sub_eq_zero]
+  have hall : (∀ row ∈ basis,
+      (⟨p, (List.range n).map fun j => ⟨varOf j, row.getD j ops.zero⟩,
+        ops.dot row u₀⟩ : PrimeEquation ℕ).Holds x) ↔
+      ∀ i : Fin n, LinearAlgebra.kernelBasis A i ⬝ᵥ (z - rowVec u₀) = 0 :=
+    ⟨fun h i => (hrow_eq i).1 (by
+        rw [List.getD_eq_getElem basis [] (hblen.symm ▸ i.isLt)]
+        exact h _ (List.getElem_mem _)),
+      fun h row hrow => by
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hrow
+        have hi' := (hrow_eq ⟨i, hblen ▸ hi⟩).2 (h ⟨i, hblen ▸ hi⟩)
+        rwa [List.getD_eq_getElem basis [] hi] at hi'⟩
+  rw [hall, ← LinearAlgebra.exists_eq_sum_iff_forall_kernelBasis_dotProduct A (z - rowVec u₀)]
+  refine ⟨fun ⟨coeff, hcoeff⟩ => ?_, fun ⟨row, hrow, hzr⟩ => ?_⟩
+  · have h0 := List.length_pos_of_ne_nil hne
+    let H := Cslib.ForMathlib.AddSubgroup.shiftAddSubgroup (fun t u v ht hu hv => hM t ht u hu v hv)
+      (show rowVec u₀ ∈ {v | ∃ r ∈ rows, v = rowVec r} from
+        ⟨rows[0]'h0, List.getElem_mem h0, congrArg rowVec (List.getD_eq_getElem rows [] h0)⟩)
+    have hmemH : z - rowVec u₀ ∈ H := hcoeff ▸ H.sum_mem fun r _ => by
+      have hAr : A r ∈ H := Cslib.ForMathlib.AddSubgroup.mem_shiftAddSubgroup.2 <| by
+        rw [hA_row r, add_sub_cancel]
+        exact ⟨_, List.getElem_mem _, rfl⟩
+      simpa only [← Nat.cast_smul_eq_nsmul (ZMod p), ZMod.natCast_zmod_val] using
+        H.nsmul_mem hAr (coeff r).val
+    simpa only [add_sub_cancel, Set.mem_ofPred_eq] using
+      Cslib.ForMathlib.AddSubgroup.mem_shiftAddSubgroup.1 hmemH
+  · obtain ⟨r, hr, rfl⟩ := List.mem_iff_getElem.1 hrow
+    have hr' : r < shifted.length := by simpa only [shifted, List.length_map] using hr
+    refine ⟨Pi.single ⟨r, hr'⟩ 1, ?_⟩
+    rw [Fintype.sum_eq_single ⟨r, hr'⟩ (fun j hj => by simp [Pi.single_eq_of_ne hj]),
+      Pi.single_eq_same, one_smul, hA_row ⟨r, hr'⟩]
+    exact congrArg (· - rowVec u₀) hzr
+
+end Cslib.Complexity.FinCSP
 
 end

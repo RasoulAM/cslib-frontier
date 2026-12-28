@@ -43,8 +43,7 @@ This module proves two structural decomposition theorems for `IdemAlg (wnuSig m)
 The proof reduces the prime-linear projection of `R` (after translating a witness to the origin) to
 a finite coordinatewise-sum `AddCommGroup` WNU algebra via
 `CslibFrontier.Logics.Polymorphism.PCLinear.AffineSum` — deriving prime-block splitting directly
-via `Cslib.ForMathlib.ZMod.primeProj_mem_of_addSubgroup` and
-`Cslib.ForMathlib.ZMod.mem_addSubgroup_iff_forall_primeProj` from
+via `Cslib.ForMathlib.ZMod.primeSplit_of_affineMaltsev` from
 `CslibFrontier.Foundations.Data.ZMod.PrimeSplitting` — and inductively adds nontrivial
 polynomially complete coordinates using linked-subdirect collapse
 (`subdirect_linked_eq_univ_of_binAbs_centralFree` from
@@ -57,13 +56,17 @@ and Taylor/WNU foundations.
 
 ## Main definitions
 
-No new public definitions; all algebraic predicates are reused from
-`CslibFrontier.Logics.Polymorphism.IdemAlg`,
-`CslibFrontier.Logics.Polymorphism.Absorption.Binary`, and
-`CslibFrontier.Logics.Polymorphism.FourTypes.Basic`.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsGoodPC`: bundled admissibility hypotheses (`Finite`,
+  `Nontrivial`, `IsPolynomiallyComplete`, `IsBinAbsFree`, `IsCentralFree`, `HasTaylorTerm`) for
+  a nontrivial polynomially complete `wnuSig m` factor. All underlying algebraic predicates are
+  reused from `CslibFrontier.Logics.Polymorphism.IdemAlg`,
+  `CslibFrontier.Logics.Polymorphism.Absorption.Binary`, and
+  `CslibFrontier.Logics.Polymorphism.FourTypes.Basic`.
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.subsingleton_isGoodPC_parts`: every subsingleton
+  `IdemAlg` satisfies the four admissibility predicates of `subdirect_pc_primeLinear_decomp`.
 * `Cslib.Logic.Polymorphism.IdemAlg.subdirect_pc_primeLinear_decomp`: subdirect subalgebras of
   finite products of admissible polynomially complete and prime linear WNU algebras decouple into
   pairwise projections on polynomially complete coordinates (each full or the graph of an algebra
@@ -89,8 +92,8 @@ universe u v
 /-! ### Internal inductive decomposition helpers -/
 
 /-- Bundled admissibility hypotheses for a single nontrivial polynomially complete `wnuSig m`
-factor in the internal inductive decomposition. -/
-def IsGoodPC {m : ℕ} [NeZero m] {α : Type v} (A : IdemAlg (wnuSig m) α) : Prop :=
+factor in the internal inductive decomposition and downstream multi-sorted CSP decoupling. -/
+@[expose] public def IsGoodPC {m : ℕ} [NeZero m] {α : Type v} (A : IdemAlg (wnuSig m) α) : Prop :=
   Finite α ∧ Nontrivial α ∧ A.IsPolynomiallyComplete ∧ A.IsBinAbsFree ∧
     A.IsCentralFree ∧ A.HasTaylorTerm
 
@@ -442,28 +445,30 @@ theorem isPrimeLinearWNU_subalg_affine_and_prime_split
   have hdvd (i : ι) : p i ∣ m - 1 := primeLinear_dvd_sub_one (e i) (he i)
   refine ⟨hdvd, hM, fun t => ⟨fun ht q => ⟨t, ht, fun _ _ => rfl⟩, fun h => ?_⟩⟩
   obtain ⟨r₀, hr₀, _⟩ := h 0
-  have hM' (a b c : ∀ i, ZMod (p i)) (ha : fromZ a ∈ R) (hb : fromZ b ∈ R) (hc : fromZ c ∈ R) :
-      fromZ (a - b + c) ∈ R := by
+  have hM' (a : ∀ i, ZMod (p i)) (ha : fromZ a ∈ R) (b : ∀ i, ZMod (p i)) (hb : fromZ b ∈ R)
+      (c : ∀ i, ZMod (p i)) (hc : fromZ c ∈ R) : fromZ (a - b + c) ∈ R := by
     simpa only [toZ, fromZ, Equiv.apply_symm_apply] using hM (fromZ a) (fromZ b) (fromZ c) ha hb hc
-  let H := shiftAddSubgroup (R := {z | fromZ z ∈ R}) hM'
-    (show fromZ (toZ r₀) ∈ R from (hfrom_to r₀).symm ▸ hr₀)
   have hp_fin : (Set.range p).Finite := (Set.finite_le_nat (m - 1)).subset <|
     Set.range_subset_iff.mpr fun i => Nat.le_of_dvd (by omega) (hdvd i)
   let _ : ∀ i, Fact (p i).Prime := fun i => ⟨hp i⟩
-  have hmem : toZ t - toZ r₀ ∈ H :=
-    (Cslib.ForMathlib.ZMod.mem_addSubgroup_iff_forall_primeProj p hp_fin H _).mpr fun q _ => by
-      obtain ⟨u, hu, hut⟩ := h q
-      have hzu : toZ u - toZ r₀ ∈ H := mem_shiftAddSubgroup.mpr <| by
-        simpa only [Set.mem_ofPred_eq, add_sub_cancel, hfrom_to] using hu
-      have hproj : Cslib.ForMathlib.ZMod.primeProj p q (toZ t - toZ r₀) =
-          Cslib.ForMathlib.ZMod.primeProj p q (toZ u - toZ r₀) := funext fun i => by
-        simp only [Cslib.ForMathlib.ZMod.primeProj_apply, Pi.sub_apply]
-        split_ifs with hi
-        · exact congrArg (fun a => e i a - e i (r₀ i)) (hut i hi).symm
-        · rfl
-      exact hproj ▸ Cslib.ForMathlib.ZMod.primeProj_mem_of_addSubgroup p hp_fin H q hzu
-  exact (by rw [add_sub_cancel, hfrom_to] : fromZ (toZ r₀ + (toZ t - toZ r₀)) = t) ▸
-    mem_shiftAddSubgroup.mp hmem
+  have hmem := (Cslib.ForMathlib.ZMod.primeSplit_of_affineMaltsev p hp_fin (R := {z | fromZ z ∈ R})
+    hM' ⟨toZ r₀, show fromZ (toZ r₀) ∈ R from (hfrom_to r₀).symm ▸ hr₀⟩ (toZ t)).mpr fun q _ =>
+    let ⟨u, hu, hut⟩ := h q
+    ⟨toZ u, show fromZ (toZ u) ∈ R from (hfrom_to u).symm ▸ hu,
+      fun i hi => congrArg (e i) (hut i hi)⟩
+  exact (hfrom_to t) ▸ hmem
+
+/-- Every subsingleton `IdemAlg` satisfies the four admissibility predicates of
+`subdirect_pc_primeLinear_decomp`. -/
+theorem subsingleton_isGoodPC_parts {sig : AlgSig} {α : Type*} [Subsingleton α]
+    (A : IdemAlg sig α) :
+    A.IsPolynomiallyComplete ∧ A.IsBinAbsFree ∧ A.IsCentralFree ∧ A.HasTaylorTerm :=
+  ⟨fun k f => match k with
+      | 0 => ⟨.var (.inr (f Fin.elim0)), fun _ => Subsingleton.elim _ _⟩
+      | _ + 1 => ⟨.var (.inl 0), fun _ => Subsingleton.elim _ _⟩,
+    fun _ ⟨b, hb⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a b ▸ hb),
+    fun _ ⟨c, hc⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a c ▸ hc),
+    HasTaylorTerm.of_subsingleton A⟩
 
 end
 
@@ -687,17 +692,9 @@ private example :
     (E.IsPolynomiallyComplete ∧ E.IsBinAbsFree ∧ E.IsCentralFree ∧ E.HasTaylorTerm) ∧
     (IdemAlg.pi (fun _ : Fin 1 => E)).IsSubalg (∅ : Set _) := by
   intro U Z2 E
-  exact ⟨⟨fun _ _ => ⟨.var (.inr ()), fun _ => rfl⟩,
-      fun B ⟨b, hb⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a b ▸ hb),
-      fun C ⟨c, hc⟩ hneU _ => hneU (Set.eq_univ_of_forall fun a => Subsingleton.elim a c ▸ hc),
-      HasTaylorTerm.of_subsingleton U⟩,
+  exact ⟨subsingleton_isGoodPC_parts U,
     ⟨by decide, 2, Nat.prime_two, Equiv.refl _, fun _ => rfl⟩,
-    ⟨fun k f => match k with
-        | 0 => (f Fin.elim0).elim
-        | _ + 1 => ⟨.var (.inl 0), fun x => (x 0).elim⟩,
-      fun _ ⟨b, _⟩ => b.elim,
-      fun _ ⟨c, _⟩ => c.elim,
-      HasTaylorTerm.of_subsingleton E⟩,
+    subsingleton_isGoodPC_parts E,
     fun _ f x hx => (hx ⟨0, Nat.pos_of_ne_zero (NeZero.ne 2) |> fun _ => by
       cases f with | up hn => cases hn; decide⟩)⟩
 
