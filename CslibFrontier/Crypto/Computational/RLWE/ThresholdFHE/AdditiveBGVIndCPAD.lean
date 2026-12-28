@@ -376,43 +376,39 @@ theorem validAdditiveBGVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     ValidAdditiveBGVPair t P s
       (additiveBGVEvalPlain t P op ms) (additiveBGVEvalCt t P pk op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  have hstep : ∀ {b₀ m c op' bs}, additiveBGVRawStep t P op' bs = some b₀ →
-      (∃ e, c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
-        ∀ l, |e.coeffs l| ≤ (b₀ : ℤ)) →
-      ValidAdditiveBGVPair t P s (match h : additiveBGVStep t P op' bs with
-        | some b => some ⟨b, m, (Option.filter_eq_some_iff.mp h).2⟩ | none => none)
-        ((additiveBGVStep t P op' bs).map fun b => (b, RLWE.materializeCiphertext c)) := by
-    intro b₀ m c op' bs hraw he
-    split
-    next b hf =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp (by rwa [additiveBGVStep, hraw] at hf)).1
-      simpa only [hf, Option.map_some, ValidAdditiveBGVPair, RLWE.materializeCiphertext_eq,
-        true_and] using he
-    next hf => simp only [hf, Option.map_none, ValidAdditiveBGVPair]
-  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
-  · cases op <;> trivial
-  · rename_i a b
-    match a, b, h1 with
-    | some x, some (_, c₁), ⟨rfl, e₁, hp₁, he₁⟩ =>
-      cases op <;> first | trivial |
-        exact hstep rfl (BGV.phase_neg_scaled_err_le _ c₁ x.msg e₁ hp₁ fun _ => he₁)
-    | none, none, _ => cases op <;> trivial
-    | some _, none, h1 | none, some _, h1 => exact h1.elim
-  · rename_i a₁ b₁ a₂ b₂
-    match a₁, b₁, a₂, b₂, h1, h2 with
-    | some x₁, some (_, c₁), some x₂, some (_, c₂), ⟨rfl, e₁, hp₁, he₁⟩, ⟨rfl, e₂, hp₂, he₂⟩ =>
-      cases op <;> try trivial
-      · exact hstep rfl (BGV.phase_add_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
-          (fun _ => he₁) (fun _ => he₂))
-      · exact hstep rfl (BGV.phase_sub_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
-          (fun _ => he₁) (fun _ => he₂))
-      · obtain ⟨e_rlk, hk, herlk⟩ := hrlk rfl
-        exact hstep rfl (BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk
-          c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
-    | some _, none, _, _, h1, _ | none, some _, _, _, h1, _ => exact h1.elim
-    | _, _, some _, none, _, h2 | _, _, none, some _, _, h2 => exact h2.elim
-  · cases op <;> simp only [additiveBGVEvalPlain, additiveBGVEvalCt, ValidAdditiveBGVPair]
+  have hraw : ∀ {op' bs b}, additiveBGVStep t P op' bs = some b →
+      additiveBGVRawStep t P op' bs = some b :=
+    fun h => (Option.filter_eq_some_iff.mp h).1
+  exact validAdditivePairWith_eval AdditiveBGVMsg.errBd AdditiveBGVMsg.msg
+    (fun m b c => ∃ e : Negacyclic ℤ d,
+      c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
+      ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ))
+    (ValidAdditiveBGVPair t P s) trivial
+    (fun _ _ _ => ⟨fun ⟨h, he⟩ => ⟨h, h ▸ he⟩, fun ⟨h, he⟩ => ⟨h, h ▸ he⟩⟩)
+    (fun _ => id) (fun _ => id)
+    (additiveBGVAdmissible t P) (additiveBGVStep t P)
+    (fun _ _ _ h => (Option.filter_eq_some_iff.mp h).2) (fun b m h => ⟨b, m, h⟩)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (additiveBGVEvalPlain t P) (additiveBGVEvalCt t P pk)
+    Neg.neg Add.add Sub.sub Mul.mul ((-1 : ZMod q) • ·) Add.add Sub.sub
+    (mulRelin P.b P.ksLen pk.rlk)
+    (fun op' ms' => by cases op' <;> rcases ms' with _ | ⟨_ | _, _ | ⟨_ | _, _ | _⟩⟩ <;> rfl)
+    (fun _ _ => rfl) op
+    (fun _ m _ c₁ b ⟨e₁, hp₁, he₁⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      exact BGV.phase_neg_scaled_err_le _ c₁ m e₁ hp₁ fun _ => he₁)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      exact BGV.phase_add_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      exact BGV.phase_sub_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    (fun hop m₁ m₂ _ _ c₁ c₂ b ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      obtain ⟨e_rlk, hk, herlk⟩ := hrlk hop
+      exact BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk
+        c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    ms cts h
 
 /-- Paired exact decryption and single-honest-party `t`-scaled statistical simulation for
 `bgvAdditiveScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via

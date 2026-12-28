@@ -21,8 +21,9 @@ Provides scheme-agnostic statistical-simulation and full-coalition-necessity bui
 1-round additive `n`-of-`n` threshold RLWE schemes over arbitrary ciphertext moduli `q` (including
 power-of-two `q = 2 ^ k`, with no primality or factorial denominator clearing), designed to be
 shared across additive `n`-of-`n` threshold RLWE modules such as
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBFVIndCPAD.lean` and
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBGVIndCPAD.lean`. Background:
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBFVIndCPAD.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveBGVIndCPAD.lean`, and
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/BootstrapIndCPAD.lean`. Background:
 threshold FHE decryption via noise smudging [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], and `IND-CPA^D` security [LiMicciancio2021].
 
@@ -42,6 +43,10 @@ threshold FHE decryption via noise smudging [AsharovJainLopezAltTromerVaikuntana
    `indCPADAdvantage_additiveCollective_eq_one`): sums the exposed shares directly (with no
    Lagrange clearing) to recover `s` and distinguish challenge plaintexts with exact advantage `1`
    in `0` decryption queries.
+4. **Generic `AdditiveRLWEOp` evaluation-pair preservation** (`validAdditivePairWith_eval`):
+   factors the `List.Forall₂` case split, admissibility-gate matching, and
+   `RLWE.materializeCiphertext` erasure shared across leveled BGV/BFV additive and
+   collective-refresh evaluators.
 
 ## Scope
 
@@ -81,6 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_additiveCollective_eq_one`: `0`-query bound and
   exact advantage `1` whenever exposed corrupt shares sum to the combined secret (general and
   collective-PK specializations).
+* `Cslib.Crypto.RLWE.ThresholdFHE.validAdditivePairWith_eval`: generic `AdditiveRLWEOp`
+  invariant preservation for admissibility-gated `Option`-wrapped message/ciphertext evaluators.
 
 ## References
 
@@ -370,5 +377,111 @@ theorem indCPADAdvantage_additiveCollective_eq_one (η : ℕ) {d q n : ℕ}
           (hu hn hη u hu_mem) (hencErr hη e₀ he₀_mem) (hencErr hη e₁ he₁_mem)
         exact ⟨getErrBd x, _, rfl, hdec_ok x hx _ _ P.freshErrBd le_rfl
           (by rw [hcoll.1, map_add, add_comm]) hcoll.2⟩
+
+/-- Generic `AdditiveRLWEOp` invariant preservation for admissibility-gated `Option`-wrapped
+message and ciphertext evaluators sharing `step` (handling `List.Forall₂` inversion, gate
+matching, and `RLWE.materializeCiphertext` erasure once across additive and collective-refresh
+BGV/BFV schemes). -/
+theorem validAdditivePairWith_eval {d q : ℕ} {Msg M : Type}
+    (getErr : Msg → ℕ) (getMsg : Msg → M)
+    (Inv : M → ℕ → Ciphertext d q → Prop)
+    (Pair : Option Msg → Option (ℕ × Ciphertext d q) → Prop)
+    (hnone : Pair none none)
+    (hsome : ∀ x b c, Pair (some x) (some (b, c)) ↔ b = getErr x ∧ Inv (getMsg x) b c)
+    (hsn : ∀ x, ¬ Pair (some x) none)
+    (hns : ∀ bc, ¬ Pair none (some bc))
+    (adm : ℕ → Bool)
+    (step : AdditiveRLWEOp → List ℕ → Option ℕ)
+    (hstep_adm : ∀ op bs b, step op bs = some b → adm b = true)
+    (mkMsg : ∀ b, M → adm b = true → Msg)
+    (hmkErr : ∀ b m h, getErr (mkMsg b m h) = b)
+    (hmkMsg : ∀ b m h, getMsg (mkMsg b m h) = m)
+    (evalPlain : AdditiveRLWEOp → List (Option Msg) → Option Msg)
+    (evalCt : AdditiveRLWEOp → List (Option (ℕ × Ciphertext d q)) →
+      Option (ℕ × Ciphertext d q))
+    (negM : M → M) (addM subM mulM : M → M → M)
+    (negC : Ciphertext d q → Ciphertext d q)
+    (addC subC mulC : Ciphertext d q → Ciphertext d q → Ciphertext d q)
+    (hplain : ∀ op ms', evalPlain op ms' = match op, ms' with
+      | .add, [some x₁, some x₂] =>
+          match h : step .add [getErr x₁, getErr x₂] with
+          | some b => some (mkMsg b (addM (getMsg x₁) (getMsg x₂)) (hstep_adm _ _ _ h))
+          | none => none
+      | .sub, [some x₁, some x₂] =>
+          match h : step .sub [getErr x₁, getErr x₂] with
+          | some b => some (mkMsg b (subM (getMsg x₁) (getMsg x₂)) (hstep_adm _ _ _ h))
+          | none => none
+      | .neg, [some x] =>
+          match h : step .neg [getErr x] with
+          | some b => some (mkMsg b (negM (getMsg x)) (hstep_adm _ _ _ h))
+          | none => none
+      | .mul, [some x₁, some x₂] =>
+          match h : step .mul [getErr x₁, getErr x₂] with
+          | some b => some (mkMsg b (mulM (getMsg x₁) (getMsg x₂)) (hstep_adm _ _ _ h))
+          | none => none
+      | _, _ => none)
+    (hct : ∀ op cts', evalCt op cts' = match op, cts' with
+      | .add, [some (b₁, c₁), some (b₂, c₂)] =>
+          (step .add [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (addC c₁ c₂))
+      | .sub, [some (b₁, c₁), some (b₂, c₂)] =>
+          (step .sub [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (subC c₁ c₂))
+      | .neg, [some (b₁, c₁)] =>
+          (step .neg [b₁]).map fun b => (b, RLWE.materializeCiphertext (negC c₁))
+      | .mul, [some (b₁, c₁), some (b₂, c₂)] =>
+          (step .mul [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (mulC c₁ c₂))
+      | _, _ => none)
+    (op : AdditiveRLWEOp)
+    (hneg : op = .neg → ∀ m b₁ c₁ b, Inv m b₁ c₁ → step .neg [b₁] = some b →
+      Inv (negM m) b (negC c₁))
+    (hadd : op = .add → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
+      step .add [b₁, b₂] = some b → Inv (addM m₁ m₂) b (addC c₁ c₂))
+    (hsub : op = .sub → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
+      step .sub [b₁, b₂] = some b → Inv (subM m₁ m₂) b (subC c₁ c₂))
+    (hmul : op = .mul → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ →
+      step .mul [b₁, b₂] = some b → Inv (mulM m₁ m₂) b (mulC c₁ c₂))
+    (ms : List (Option Msg)) (cts : List (Option (ℕ × Ciphertext d q)))
+    (h : List.Forall₂ Pair ms cts) :
+    Pair (evalPlain op ms) (evalCt op cts) := by
+  have hstep : ∀ (op' : AdditiveRLWEOp) (bs : List ℕ) (m : M) (c : Ciphertext d q),
+      (∀ b, step op' bs = some b → Inv m b c) →
+      Pair (match h : step op' bs with
+        | some b => some (mkMsg b m (hstep_adm op' bs b h))
+        | none => none)
+        ((step op' bs).map fun b => (b, RLWE.materializeCiphertext c)) := by
+    intro op' bs m c hinv
+    split
+    next b hf =>
+      simpa only [hf, Option.map_some, hsome, hmkErr, hmkMsg, RLWE.materializeCiphertext_eq,
+        true_and] using hinv b hf
+    next hf => simpa only [hf, Option.map_none] using hnone
+  rw [hplain, hct]
+  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
+  · cases op <;> exact hnone
+  · rename_i a b
+    match a, b, h1 with
+    | some x, some (b₁, c₁), h1 =>
+      obtain ⟨rfl, hi₁⟩ := (hsome x b₁ c₁).mp h1
+      cases op <;> first | exact hnone |
+        exact hstep .neg [getErr x] (negM (getMsg x)) (negC c₁) (hneg rfl _ _ _ · hi₁)
+    | none, none, _ => cases op <;> exact hnone
+    | some x, none, h1 => exact (hsn x h1).elim
+    | none, some bc, h1 => exact (hns bc h1).elim
+  · rename_i a₁ b₁ a₂ b₂
+    match a₁, b₁, a₂, b₂, h1, h2 with
+    | some x₁, some (e₁, c₁), some x₂, some (e₂, c₂), h1, h2 =>
+      obtain ⟨rfl, hi₁⟩ := (hsome x₁ e₁ c₁).mp h1
+      obtain ⟨rfl, hi₂⟩ := (hsome x₂ e₂ c₂).mp h2
+      cases op
+      · exact hstep .add [getErr x₁, getErr x₂] (addM (getMsg x₁) (getMsg x₂)) (addC c₁ c₂)
+          (hadd rfl _ _ _ _ _ _ · hi₁ hi₂)
+      · exact hstep .sub [getErr x₁, getErr x₂] (subM (getMsg x₁) (getMsg x₂)) (subC c₁ c₂)
+          (hsub rfl _ _ _ _ _ _ · hi₁ hi₂)
+      · exact hnone
+      · exact hstep .mul [getErr x₁, getErr x₂] (mulM (getMsg x₁) (getMsg x₂)) (mulC c₁ c₂)
+          (hmul rfl _ _ _ _ _ _ · hi₁ hi₂)
+    | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> exact hnone
+    | some x, none, _, _, h1, _ | _, _, some x, none, _, h1 => exact (hsn x h1).elim
+    | none, some bc, _, _, h1, _ | _, _, none, some bc, _, h1 => exact (hns bc h1).elim
+  · cases op <;> simpa using hnone
 
 end Cslib.Crypto.RLWE.ThresholdFHE

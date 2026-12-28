@@ -326,29 +326,6 @@ private theorem abs_sum_shares_le {d n B : ℕ} (s : Fin n → Negacyclic ℤ d)
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
     Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ s l (fun i _ => hs i l)
 
-private theorem validAdditiveBFVPair_eval_unary (t : ℕ) {d q n : ℕ} [NeZero t]
-    (P : AdditiveRLWEParams d q n) (s : Fin n → Negacyclic ℤ d) (op : AdditiveRLWEOp)
-    (x : AdditiveBFVMsg t P) (b₁ : ℕ) (c₁ : Ciphertext d q)
-    (h1 : ValidAdditiveBFVPair t P s (some x) (some (b₁, c₁))) :
-    ValidAdditiveBFVPair t P s (additiveBFVEvalPlain t P op [some x])
-      (additiveBFVEvalCt t P (C := (∅ : Finset (Fin n))) ⟨fun _ => 0, 0, ⟨fun _ => 0⟩⟩
-        op [some (b₁, c₁)]) := by
-  rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-  cases op <;> dsimp only [additiveBFVEvalPlain, additiveBFVEvalCt] <;> try trivial
-  split
-  · next b hs =>
-    cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-    have h0 := BFV.phase_sub_noise_le (B₁ := 0) (B₂ := x.errBd)
-      (castPoly (∑ i : Fin n, s i)) 0 c₁ 0 x.msg 0 v₁
-      (by simp) hp₁ (by simp) hv₁
-    have hneg_eq : (0 : Ciphertext d q) - c₁ = (-1 : ZMod q) • c₁ := by
-      ext <;> simp
-    rw [hneg_eq] at h0
-    simp only [zero_sub, zero_add] at h0
-    simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-      true_and] using ⟨_, h0.1, h0.2⟩
-  · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Full-Coalition Separation -/
 
 /-- Preservation of `ValidAdditiveBFVPair` across all operations in `AdditiveRLWEOp`. -/
@@ -360,47 +337,49 @@ theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} [NeZero t] {C : Finset
     ValidAdditiveBFVPair t P s
       (additiveBFVEvalPlain t P op ms) (additiveBFVEvalCt t P pk op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
-  · cases op <;> trivial
-  · rename_i a b
-    cases a <;> cases b <;> try first | exact h1.elim | (cases op <;> trivial)
-    rename_i x bc
-    rcases bc with ⟨b₁, c₁⟩
-    have hu := validAdditiveBFVPair_eval_unary t P s op x b₁ c₁ h1
-    cases op <;> simpa only [additiveBFVEvalPlain, additiveBFVEvalCt] using hu
-  · rename_i a₁ b₁ a₂ b₂
-    cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;>
-      try first | exact h1.elim | exact h2.elim | (cases op <;> trivial)
-    rename_i x₁ x₂ bc₁ bc₂
-    rcases bc₁ with ⟨b₁, c₁⟩
-    rcases bc₂ with ⟨b₂, c₂⟩
-    rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-    rcases h2 with ⟨rfl, v₂, hp₂, hv₂⟩
-    cases op <;> dsimp only [additiveBFVEvalPlain, additiveBFVEvalCt] <;> first | trivial | split
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using ⟨_, BFV.phase_add_noise_le _ c₁ c₂ x₁.msg x₂.msg v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ x₁.msg x₂.msg v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simp only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq, true_and]
+  have hraw : ∀ {op' bs b}, additiveBFVStep t P op' bs = some b →
+      additiveBFVRawStep t P op' bs = some b :=
+    fun h => (Option.filter_eq_some_iff.mp h).1
+  exact validAdditivePairWith_eval AdditiveBFVMsg.errBd AdditiveBFVMsg.msg
+    (fun m b c => ∃ v : Negacyclic ℤ d,
+      BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
+      ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ))
+    (ValidAdditiveBFVPair t P s) trivial
+    (fun _ _ _ => ⟨fun ⟨h, he⟩ => ⟨h, h ▸ he⟩, fun ⟨h, he⟩ => ⟨h, h ▸ he⟩⟩)
+    (fun _ => id) (fun _ => id)
+    (additiveBFVAdmissible t P) (additiveBFVStep t P)
+    (fun _ _ _ h => (Option.filter_eq_some_iff.mp h).2) (fun b m h => ⟨b, m, h⟩)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (additiveBFVEvalPlain t P) (additiveBFVEvalCt t P pk)
+    Neg.neg Add.add Sub.sub Mul.mul ((-1 : ZMod q) • ·) Add.add Sub.sub
+    (BFV.mul t P.b P.ksLen pk.rlk)
+    (fun op' ms' => by cases op' <;> rcases ms' with _ | ⟨_ | _, _ | ⟨_ | _, _ | _⟩⟩ <;> rfl)
+    (fun _ _ => rfl) op
+    (fun _ m b₁ c₁ b ⟨v₁, hp₁, hv₁⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      have h0 := BFV.phase_sub_noise_le (B₁ := 0) (B₂ := b₁)
+        (castPoly (∑ i : Fin n, s i)) 0 c₁ 0 m 0 v₁ (by simp) hp₁ (by simp) hv₁
+      rw [show (0 : Ciphertext d q) - c₁ = (-1 : ZMod q) • c₁ by ext <;> simp] at h0
+      simp only [zero_sub, zero_add] at h0
+      exact ⟨_, h0.1, h0.2⟩)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      exact ⟨_, BFV.phase_add_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
+      exact ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
+    (fun _ m₁ m₂ b₁ b₂ c₁ c₂ b ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj (hraw hb)
       by_cases h1 : ((1 : ℕ) : ZMod q) = 0
       · have hq1 : q = 1 := Nat.dvd_one.mp ((ZMod.natCast_eq_zero_iff 1 q).mp h1)
         subst hq1
         exact ⟨0, Negacyclic.ext (funext fun _ => Subsingleton.elim _ _), fun _ => by simp⟩
       · obtain ⟨hs_bd, _, e_rlk, hrlk, herlk⟩ := hpk
-        exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) x₁.errBd x₂.errBd
+        exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) b₁ b₂
           P.q_le_gadget (∑ i : Fin n, s i) (abs_sum_shares_le s (hs_bd h1)) pk.rlk e_rlk
           (by simpa only [Nat.cast_one, one_smul] using hrlk) herlk
-          ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-  · cases op <;> simp only [additiveBFVEvalPlain, additiveBFVEvalCt, ValidAdditiveBFVPair]
+          ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩)
+    ms cts h
 
 /-- Paired exact decryption and single-honest-party statistical simulation for
 `bfvAdditiveScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via
