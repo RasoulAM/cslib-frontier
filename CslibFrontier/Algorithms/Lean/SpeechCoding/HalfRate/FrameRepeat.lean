@@ -6,7 +6,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.Lean.SpeechCoding.HalfRate.Frame
+public import CslibFrontier.Algorithms.Lean.SpeechCoding.HalfRate.ToneFrame
 public import Mathlib.Basic.Real.Basic
 import CslibFrontier.Algorithms.Lean.SpeechCoding.ErrorRate
 import Mathlib.Tactic.Linarith
@@ -41,6 +41,8 @@ then the decoder finds four errors in the first word, which makes the frame inva
   vectors.
 * `Cslib.HalfRate.not_isInvalid_of_burst`: if they are in two consecutive symbols, a voice frame is
   not invalid.
+* `Cslib.HalfRate.isInvalid_iff_of_burst_tone`: a tone frame is then invalid exactly if its
+  index is.
 * `Cslib.HalfRate.DecoderState.params_next_of_burst`: after a burst of two symbols in a voice frame,
   the decoder takes the parameters of the received frame, unless it mutes.
 * `Cslib.HalfRate.DecoderState.params_next_of_burst_three`: after a burst of three symbols, the
@@ -61,12 +63,10 @@ then the decoder finds four errors in the first word, which makes the frame inva
   equations (59) to (64). Muting does the same. The noise that replaces the speech is not modelled.
 * The estimate is updated after each frame, also after an invalid one.
 * Section 5.7 speaks of consecutive voice frames. The count here is over all received frames.
-* Section 7 gives two tests for a tone frame, and says that they are equivalent: the first six bits
-  are ones, or `b 0` is 126 or 127. By Table 10 the three low bits of `b 0` in a tone frame are bits
-  of the tone index, so `b 0` can be any value from 120 to 127, as Section 7.2 says, and the two
-  tests are not equivalent. Here a frame that passes the first test is a tone frame, so it is not an
-  erasure frame. Section 7.3 also repeats a frame with an invalid tone index. This file does not
-  define tone indices, so `IsInvalid` does not include this case.
+* A tone frame with an invalid index is an erasure frame, Section 7.3. Any other tone frame is not
+  one, whatever its value `b 0`: see the module on tone frames for the two tests of Section 7.
+* The standard gives no model parameters for a tone frame. If a valid tone frame is received, `next`
+  takes what `decode` gives.
 
 ## References
 
@@ -92,10 +92,10 @@ open IMBE (golayEncode nearestErrors_golayEncode_le)
 @[expose] noncomputable def nextErrorRate (x : ℝ) (c : FrameVectors 24 23) : ℝ :=
   0.95 * x + 0.001064 * (errors₀ c + errors₁ c : ℕ)
 
-/-- The decoded frame is an erasure frame, Table 4. A tone frame, whose first six bits are ones, is
-not one, whatever its value `b 0`. -/
+/-- The decoded frame is an erasure frame, Table 4 and Section 7.3. A tone frame, whose first six
+bits are ones, is one if its index is invalid, whatever its value `b 0`. -/
 @[expose] def IsErasure (u : FrameVectors 12 12) : Prop :=
-  u.v0.toNat / 64 ≠ 63 ∧ 120 ≤ unpack u 0 ∧ unpack u 0 ≤ 123
+  ¬ IsTone u ∧ 120 ≤ unpack u 0 ∧ unpack u 0 ≤ 123 ∨ IsTone u ∧ ¬ IsToneIndex (toneIndex u)
 
 /-- The test for an invalid frame of Section 5.6, with equations (57) and (58). -/
 @[expose] def IsInvalid (c : FrameVectors 24 23) : Prop :=
@@ -169,15 +169,22 @@ theorem four_le_errors₀_or_decode_of_burst (u : FrameVectors 12 12) (r : List 
   have := decodeVectors_of_weight_le (u := u) (c := deinterleave r) (Nat.le_of_lt_succ h)
   exact ⟨this.1, this.2 h1⟩
 
+/-- After a burst of two symbols, the decoder finds at most two errors in each word. -/
+private theorem errors_le_two_of_burst (u : FrameVectors 12 12) (r : List Bool) (s : ℕ)
+    (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
+      s ≤ p / 2 ∧ p / 2 < s + 2) :
+    errors₀ (deinterleave r) ≤ 2 ∧ errors₁ (deinterleave r) ≤ 2 := by
+  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) u r s hr
+  exact ⟨(errors₀_eq (h0.trans (by decide))).trans_le h0,
+    (errors₁_le_weight (decode_of_burst u r s hr).1).trans h1⟩
+
 /-- **A burst of two symbols does not make a voice frame invalid.** The value `b 0` of a voice frame
 is below 120, Table 4. Its three low bits have no protection, but changing them does not bring it to
 120. -/
 theorem not_isInvalid_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool} {s : ℕ}
     (hr : ∀ p < 72, r.getD p false ≠ (encodeFrame b).getD p false → s ≤ p / 2 ∧ p / 2 < s + 2) :
     ¬ IsInvalid (deinterleave r) := by
-  obtain ⟨h0, h1⟩ := weight_xor_le_of_burst (.inl rfl) (pack b) r s hr
-  rw [← errors₀_eq (h0.trans (by decide))] at h0
-  have h1' := (errors₁_le_weight (decode_of_burst (pack b) r s hr).1).trans h1
+  obtain ⟨h0, h1⟩ := errors_le_two_of_burst (pack b) r s hr
   have hlt : decodeFrame r 0 < 2 ^ 7 := BitVec.isLt _
   have hdiv : decodeFrame r 0 / 2 ^ 3 = b 0 / 2 ^ 3 := by
     refine Nat.eq_of_testBit_eq fun j => ?_
@@ -186,9 +193,25 @@ theorem not_isInvalid_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool
     · exact testBit_decodeFrame_of_burst hr (by interval_cases j <;> decide)
     · have h7 : 2 ^ 7 ≤ 2 ^ (j + 3) := Nat.pow_le_pow_right Nat.two_pos (by omega)
       rw [Nat.testBit_lt_two_pow (hlt.trans_le h7), Nat.testBit_lt_two_pow (by omega)]
-  rintro (⟨-, h, -⟩ | h | h)
+  rintro ((⟨-, h, -⟩ | ⟨h, -⟩) | h | h)
   · change 120 ≤ decodeFrame r 0 at h
     omega
+  · have : 120 ≤ decodeFrame r 0 := h.le_unpack
+    omega
+  · omega
+  · omega
+
+/-- **After a burst of two symbols, a tone frame is invalid exactly if its index is.** -/
+theorem isInvalid_iff_of_burst_tone (I : BitVec 8) (A : BitVec 7) {r : List Bool} {s : ℕ}
+    (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors (toneVectors I A))).getD p false →
+      s ≤ p / 2 ∧ p / 2 < s + 2) :
+    IsInvalid (deinterleave r) ↔ ¬ IsToneIndex I := by
+  obtain ⟨h0, h1⟩ := errors_le_two_of_burst _ r s hr
+  obtain ⟨ht, hi, -⟩ := tone_of_burst I A r s hr
+  refine ⟨?_, fun h => .inl (.inr ⟨ht, hi.symm ▸ h⟩)⟩
+  rintro ((⟨h, -⟩ | ⟨-, h⟩) | h | h)
+  · exact absurd ht h
+  · exact hi ▸ h
   · omega
   · omega
 
