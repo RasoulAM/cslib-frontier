@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
@@ -560,6 +561,26 @@ register_result "sh-gap-vertex-cover" where
     solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the encoding length for \
     0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
     and holds on every seed."
+
+register_result "sh-gap-hitting-set" where
+  title := "Gap Hitting Set ground-size lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (dual incidence construction)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapHittingSet_power_lower_bounds]
+  scope := "The promise separates existence of a hitting set within the input budget from a \
+    lower bound of (1 + 1/(3 · 2^78)) times the budget on every feasible hitting set, with \
+    strict threshold separation. Under SH and randomized SH respectively, deterministic and \
+    bounded-error seeded multitape solvers cannot run in time 2^O((n + 1)^p) times a polynomial \
+    in the full encoding length for 0 < p < 1, where n counts ground-list entries. The clock \
+    includes seed preparation and holds on every seed."
 
 register_result "sh-vertex-cover-search-approximation" where
   title := "Vertex Cover search approximation lower bounds under SH and randomized SH"
