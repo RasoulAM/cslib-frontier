@@ -114,9 +114,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BGV.bgvBudgetOk`, `Cslib.Crypto.RLWE.BGV.modSwitchNoiseBound`,
   `Cslib.Crypto.RLWE.BGV.bgvMinNoiseSteps`, `Cslib.Crypto.RLWE.BGV.bgvMinNoiseBd`,
   `Cslib.Crypto.RLWE.BGV.bgvEffMeta`, `Cslib.Crypto.RLWE.BGV.bgvEffMsg`,
-  `Cslib.Crypto.RLWE.BGV.bgvRawStepMeta`, `Cslib.Crypto.RLWE.BGV.bgvStepMeta`: computable exact
-  decryption guard, integer modulus-switching bound, per-level minimum reachable noise budget,
-  normalization, and per-operation transition.
+  `Cslib.Crypto.RLWE.BGV.bgvRawStepMeta`, `Cslib.Crypto.RLWE.BGV.bgvStepMeta`,
+  `Cslib.Crypto.RLWE.BGV.bgvRefreshMarginOk`: computable exact decryption guard, integer
+  modulus-switching bound, per-level minimum reachable noise budget, normalization, per-operation
+  transition, and shared bootstrapping quotient-margin check.
 * `Cslib.Crypto.RLWE.BGV.bgvLeveledKeyGen`, `Cslib.Crypto.RLWE.BGV.bgvLeveledEvalPlain`,
   `Cslib.Crypto.RLWE.BGV.bgvLeveledEvalCt`, `Cslib.Crypto.RLWE.BGV.bgvDirectEnc`,
   `Cslib.Crypto.RLWE.BGV.bgvMinEncSteps`, `Cslib.Crypto.RLWE.BGV.bgvLeveledScheme`,
@@ -138,7 +139,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.forall₂_of_mapM_entries`: reusable metadata, key-support, phase-cast,
   out-of-budget collapse, and entry-alignment lemmas.
 * `Cslib.Crypto.RLWE.BGV.validPair_enc`, `Cslib.Crypto.RLWE.BGV.validPair_eval`,
-  `Cslib.Crypto.RLWE.BGV.bgvLeveled_dec_eq_some`: invariant preservation and exact decryption.
+  `Cslib.Crypto.RLWE.BGV.bgvRefreshMarginOk_of_le`,
+  `Cslib.Crypto.RLWE.BGV.validPair_of_topRefresh`,
+  `Cslib.Crypto.RLWE.BGV.validPair_eval_unaryRefresh`,
+  `Cslib.Crypto.RLWE.BGV.bgvLeveled_dec_eq_some`: invariant preservation, shared unary-refresh
+  helpers, and exact decryption.
 * `Cslib.Crypto.RLWE.BGV.bgvLeveled_indCPADSmudgingContract`: zero-slack (`δ = 0`)
   `INDCPADSmudgingContract` for `bgvLeveledScheme`.
 * `Cslib.Crypto.RLWE.BGV.indCPADRealGame_bgvLeveled_eq_indCPAGame`,
@@ -1005,6 +1010,128 @@ theorem validPair_eval {d t L m : ℕ} (P : LeveledParams d t L)
       | modSwitch | automorph _ => simp [bgvRawStepMeta] at hraw
     | [], [], .nil | _ :: _ :: _ :: _, _ :: _ :: _ :: _, .cons _ (.cons _ (.cons _ _)) =>
       cases op <;> simp [bgvRawStepMeta] at hraw
+
+/-- Computable check of the worst-case `ℓ_∞` modulus-switching quotient margin for BGV
+bootstrapping at ring dimension `d`, plaintext modulus `p ^ e`, digit count `r`, level-`0`
+modulus `q`, lifting modulus `q₀`, secret bound `secretBd`, and input phase bound `B_in`. -/
+@[expose] def bgvRefreshMarginOk (d p e r q q₀ secretBd B_in : ℕ) : Bool :=
+  decide (
+    2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * (B_in : ℤ) +
+      (q : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * secretBd)) / (2 * (q : ℤ))) +
+      (q₀ : ℤ) * (1 + (d : ℤ) * secretBd) ≤
+      2 * (q₀ : ℤ) * ((p ^ r - 1) / 2 : ℕ))
+
+/-- `bgvRefreshMarginOk` is antitone in the input phase bound `B_in`. -/
+theorem bgvRefreshMarginOk_of_le {d p e r q q₀ secretBd B₁ B₂ : ℕ}
+    (hle : B₁ ≤ B₂) (hm : bgvRefreshMarginOk d p e r q q₀ secretBd B₂ = true) :
+    bgvRefreshMarginOk d p e r q q₀ secretBd B₁ = true := by
+  have hmi := of_decide_eq_true hm
+  by_cases hq : q = 0
+  · subst hq
+    simpa [bgvRefreshMarginOk] using hm
+  · refine decide_eq_true (le_trans (add_le_add ?_ le_rfl) hmi)
+    refine mul_le_mul_of_nonneg_left (Int.ediv_le_ediv (by positivity : (0 : ℤ) < 2 * q) ?_)
+      (by positivity)
+    exact add_le_add (mul_le_mul_of_nonneg_left (Int.ofNat_le.mpr hle) (by positivity)) le_rfl
+
+/-- Preserve `ValidPair` after a top-level refresh producing output budget
+`outBd ≥ bgvMinNoiseBd P (Fin.last L)` and an integer phase witness `v_out` matching `y.2`
+modulo `t`. -/
+theorem validPair_of_topRefresh {d t L outBd : ℕ} (P : LeveledParams d t L)
+    (s : Negacyclic ℤ d) {x : Option (TrackedMeta L × Negacyclic (ZMod t) d)}
+    {y : TrackedMeta L × Negacyclic (ZMod t) d}
+    {ct_out : Ciphertext d (P.q (Fin.last L).val)}
+    (hmin : bgvMinNoiseBd P (Fin.last L) ≤ outBd)
+    (hx_e : bgvEffMsg P x = some y)
+    (hok : bgvBudgetOk (P.q L) outBd = true)
+    (hphase : ∃ v_out : Negacyclic ℤ d,
+      ct_out.phase (castPoly (q := P.q (Fin.last L).val) s) = castPoly v_out ∧
+      castPoly (q := t) v_out = y.2 ∧
+      ∀ i : Fin d, |v_out.coeffs i| ≤ (outBd : ℤ)) :
+    ValidPair P s (some (⟨Fin.last L, outBd⟩, y.2)) (some ⟨⟨Fin.last L, outBd⟩, ct_out⟩) := by
+  have htop : bgvBudgetOk (P.q L) P.freshBd = true := bgvEffMsg_top_ok hx_e
+  have hok' : bgvBudgetOk (P.q (Fin.last L).val) outBd = true := by
+    simpa only [Fin.val_last] using hok
+  have heff : bgvEffMsg P (some (⟨Fin.last L, outBd⟩, y.2)) =
+      some (⟨Fin.last L, outBd⟩, y.2) := by
+    simp only [bgvEffMsg, Option.bind_some,
+      bgvEffMeta_eq_self P (u := ⟨Fin.last L, outBd⟩) htop hmin hok', Option.map_some]
+  exact ⟨by simpa only [ValidTag, heff] using ⟨trivial, hmin, hok'⟩, heff.symm ▸ hphase⟩
+
+/-- Generic `ValidPair` preservation for any unary refresh operation gated by `stepMeta`. -/
+theorem validPair_eval_unaryRefresh {d t L : ℕ} (P : LeveledParams d t L)
+    (s : Negacyclic ℤ d)
+    (stepMeta : TrackedMeta L → Option (TrackedMeta L))
+    (evalCt1 : LeveledCt d L P.q → Option (LeveledCt d L P.q))
+    (hnone : ∀ lc, stepMeta lc.info = none → evalCt1 lc = none)
+    (hstep : ∀ x y lc u', bgvEffMsg P x = some y → lc.info = y.1 →
+      bgvMinNoiseBd P y.1.level ≤ y.1.noiseBd →
+      bgvBudgetOk (P.q y.1.level.val) y.1.noiseBd = true →
+      stepMeta y.1 = some u' →
+      (∃ v : Negacyclic ℤ d,
+        lc.ct.phase (castPoly (q := P.q lc.info.level.val) s) = castPoly v ∧
+        castPoly (q := t) v = y.2 ∧
+        ∀ i : Fin d, |v.coeffs i| ≤ (lc.info.noiseBd : ℤ)) →
+      ValidPair P s (some (u', y.2)) (evalCt1 lc))
+    {xs : List (Option (TrackedMeta L × Negacyclic (ZMod t) d))}
+    {cs : List (Option (LeveledCt d L P.q))}
+    (hpair : List.Forall₂ (ValidPair P s) xs cs) :
+    ValidPair P s
+      ((xs.mapM (bgvEffMsg P)).bind fun ys =>
+        match ys with
+        | [y] => (stepMeta y.1).map (·, y.2)
+        | _ => none)
+      (List.casesOn cs none fun c cs' => List.casesOn cs' (c.bind evalCt1) fun _ _ => none) := by
+  cases hpair with
+  | nil => simp [ValidPair, ValidTag, bgvEffMsg]
+  | cons h1 h2 =>
+    cases h2 with
+    | cons _ _ =>
+      rename_i x _ x₂ _ xs' _ _ _
+      cases ha : bgvEffMsg P x with
+      | none =>
+        simp only [List.mapM_cons, ha, Option.bind_eq_bind, Option.bind_none]
+        simp [ValidPair, ValidTag, bgvEffMsg]
+      | some a =>
+        cases hb : bgvEffMsg P x₂ with
+        | none =>
+          simp only [List.mapM_cons, ha, hb, Option.bind_eq_bind, Option.bind_some,
+            Option.bind_none]
+          simp [ValidPair, ValidTag, bgvEffMsg]
+        | some b =>
+          cases ht : List.mapM (bgvEffMsg P) xs' with
+          | none =>
+            simp only [List.mapM_cons, ha, hb, ht, Option.bind_eq_bind, Option.bind_some,
+              Option.bind_none]
+            simp [ValidPair, ValidTag, bgvEffMsg]
+          | some l =>
+            simp only [List.mapM_cons, ha, hb, ht, Option.bind_eq_bind, Option.bind_some]
+            simp [ValidPair, ValidTag, bgvEffMsg]
+    | nil =>
+      obtain ⟨htag, hphx⟩ := h1
+      rename_i x c
+      cases c with
+      | none =>
+        cases hx_e : bgvEffMsg P x with
+        | none =>
+          simp only [List.mapM_cons, List.mapM_nil, hx_e, Option.bind_eq_bind, Option.bind_none,
+            ValidPair, ValidTag]
+          simp [bgvEffMsg]
+        | some y => simp [ValidTag, hx_e] at htag
+      | some lc =>
+        cases hx_e : bgvEffMsg P x with
+        | none => simp [ValidTag, hx_e] at htag
+        | some y =>
+          simp only [ValidTag, hx_e] at htag hphx
+          simp only [List.mapM_cons, List.mapM_nil, hx_e, Option.pure_def, Option.bind_eq_bind,
+            Option.bind_some]
+          cases hst : stepMeta y.1 with
+          | none =>
+            simp only [Option.map_none, hnone lc (htag.1 ▸ hst), ValidPair, ValidTag, bgvEffMsg]
+            exact ⟨trivial, trivial⟩
+          | some u' =>
+            simp only [Option.map_some]
+            exact hstep x y lc u' hx_e htag.1 htag.2.1 htag.2.2 hst hphx
 
 /-- Exact decryption correctness for `bgvLeveledScheme`: whenever `ValidPair` holds and the
 effective plaintext is `some (u, msg)`, decryption returns `PMF.pure (some msg)`. -/

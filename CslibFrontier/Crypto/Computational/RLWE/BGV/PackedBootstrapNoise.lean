@@ -38,17 +38,18 @@ for Halevi–Shoup packed SIMD BGV bootstrapping, together with both Beigel–Ta
 specializations (background: [BrakerskiGentryVaikuntanathan2014], [ChenHan2018],
 [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018], [Hoeffding1963], [Vershynin2018]):
 
-1. **Packed key sampling and decoding-error games** (`bgvPackedBootstrapKeyLaw`,
-   `bgvPackedBootstrapWithDecodeErrorGame`, `bgvPackedBootstrapDecodeErrorGame`,
-   `bgvPackedBootstrapChenHanDecodeErrorGame`): samples one `p ^ (e + r)`-scaled relinearization
-   key `rlk`, `n₁ - 1` active baby-step rotation keys `babyKeys` (filling slot `0` with zero),
-   `n₂ - 1` active giant-step rotation keys `giantKeys` (filling slot `0` with zero), one
-   conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk_s` encrypting
-   `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out` into the shared
-   `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle; runs
-   `bgvPackedBootstrapWith`, `bgvPackedBootstrap`, or `bgvPackedBootstrapChenHan` on a sampled
-   input ciphertext encrypting `msg` modulo `p ^ e` under `castPoly s_in`, and returns `true` iff
-   `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `msg`.
+1. **Packed decoding-error games** (`bgvPackedBootstrapWithDecodeErrorGame`,
+   `bgvPackedBootstrapDecodeErrorGame`, `bgvPackedBootstrapChenHanDecodeErrorGame`): draws keys via
+   `bgvPackedBootstrapKeyLaw` (re-exported from
+   `CslibFrontier/Crypto/Computational/RLWE/BGV/PackedBootstrap.lean`, sampling one
+   `p ^ (e + r)`-scaled relinearization key `rlk`, `n₁ - 1` active baby-step rotation keys
+   `babyKeys` with slot `0` zeroed, `n₂ - 1` active giant-step rotation keys `giantKeys` with slot
+   `0` zeroed, one conjugation key `swapKey`, and a single packed bootstrapping ciphertext `bk_s`
+   encrypting `castPoly s_in` modulo `p ^ (e + r)` under `castPoly s_out` into
+   `Cslib.Crypto.RLWE.PackedBootstrapKeys`); runs `bgvPackedBootstrapWith`, `bgvPackedBootstrap`,
+   or `bgvPackedBootstrapChenHan` on a sampled input ciphertext encrypting `msg` modulo `p ^ e`
+   under `castPoly s_in`, and returns `true` iff `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees
+   with `msg`.
 2. **Guarded seven-tail union bounds and sub-Gaussian specializations**
    (`succProbability_bgvPackedBootstrapWithDecodeErrorGame_le`,
    `succProbability_bgvPackedBootstrapWithDecodeErrorGame_le_of_subgaussian`, and Beigel–Tarui and
@@ -98,9 +99,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law over the shared
-  `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
-  keys, `swapKey`, and `bk_s` (filling unused slot-`0` rotation keys with zero).
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapWithDecodeErrorGame`: generic probabilistic
   decoding-error game running `bgvPackedBootstrapWith liftPoly` and `BGV.decrypt`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapDecodeErrorGame`: `@[expose]` Beigel–Tarui
@@ -157,40 +155,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial Probabilit
 open ProbabilityTheory
 open scoped NNReal
 
-/-! ### 1. Packed Key-Sampling Law and Decoding-Error Games -/
-
-/-- Joint sampling law of packed SIMD BGV bootstrapping keys (`PackedBootstrapKeys`) under
-secrets `(s_in, s_out)` at target modulus `Q` and extended plaintext modulus `p ^ (e + r)`:
-samples `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`) and giant-step (`i + 1` for
-`i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and `Probability.PMF.pi` with
-`p ^ (e + r)`-scaled integer errors (filling unused slot-`0` keys deterministically with
-`⟨fun _ => ⟨0, 0⟩⟩` and ignoring `babyErrLaws 0` / `giantErrLaws 0`), and a single packed
-bootstrapping ciphertext `bk_s` encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out`
-via `BGV.encryptLaw`. -/
-@[expose] noncomputable def bgvPackedBootstrapKeyLaw {m : ℕ} (Q : ℕ) [NeZero Q]
-    (p e r n₁ n₂ b ksLen : ℕ) (s_in s_out : Negacyclic ℤ (2 ^ m))
-    (rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
-    (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
-    (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
-    PMF (PackedBootstrapKeys m Q n₁ n₂ ksLen) := do
-  let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
-  let scale : ZMod Q := (p ^ (e + r) : ZMod Q)
-  let rlk ← kskLaw ksLen b ((rlkErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut (sOut ^ 2)
-  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
-    kskLaw ksLen b (((babyErrLaws ⟨j.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
-      sOut (galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) sOut)
-  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
-    kskLaw ksLen b (((giantErrLaws ⟨i.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
-      sOut (galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) sOut)
-  let swapKey ← kskLaw ksLen b ((swapErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut
-    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) sOut)
-  let bk_s ← encryptLaw (t := p ^ (e + r)) (bkErrLaw.map (castPoly (q := Q))) sOut
-    (castPoly (q := p ^ (e + r)) s_in)
-  return ⟨rlk,
-    fun j : Fin n₁ => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
-    fun i : Fin n₂ => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩,
-    swapKey, bk_s⟩
+/-! ### 1. Packed Decoding-Error Games -/
 
 /-- Generic probabilistic decoding-error game for Halevi–Shoup packed SIMD BGV bootstrapping
 parameterized by `liftPoly : ℕ → Polynomial ℤ`: samples `s_in ← secretInLaw`,
