@@ -14,14 +14,20 @@ public import CslibFrontier.Languages.LambdaCalculus.LocallyNameless.Stlc.TypeSl
 /-!
 # Resolving a fragment into designated rows
 
-Given enough distinct row indices and one owner per enclosing binder,
-fill the designated rows in preorder. The construction leaves all other
-rows unchanged. It needs a well-scoped input and no typing witness.
+Given distinct row indices matching the term size and one owner per enclosing
+binder, fill the designated rows in preorder. The construction leaves all other
+rows unchanged and rejects duplicate or mismatched address lists. It needs a
+well-scoped input and no typing witness.
 
 ## Main results
 
-* `ResolvedLayout.resolve` fills the rows using the supplied list of indices.
-* `ResolvedLayout.resolve_spec` verifies the returned layout.
+* `ResolvedLayout.resolve` fills the rows using the supplied list of distinct indices.
+* `ResolvedLayout.resolve_spec` verifies the returned layout on valid inputs.
+* `ResolvedLayout.of_resolve_eq_some` recovers distinct indices, exact length,
+  local closure, and a `ResolvedLayout` from any successful resolution.
+* `ResolvedLayout.resolve_eq_none_of_not_nodup` and
+  `ResolvedLayout.resolve_eq_none_of_length_ne` certify rejection on duplicate or
+  wrong-length address lists.
 * `ResolvedLayout.preorder_length` counts the source rows of any layout.
 -/
 
@@ -194,15 +200,57 @@ private theorem fill_spec [DecidableEq Var] (free : t.fv = ∅) (closedAt : t.Lc
     rw [← split, List.mem_cons, List.mem_append, not_or, not_or] at hx
     exact (other_row hx.1).trans ((ka x hx.2.2).trans (kf x hx.2.1))
 
-/-- Fill the designated rows in preorder. Return the root and the updated
-table, or fail if the indices cannot be resolved. No type information is used. -/
+private theorem fill_sound {places tail : List (Fin n)} {rows out : Rows n} {root : Fin n}
+    (h : fill scope t places rows = some (out, root, tail)) :
+    (∀ [DecidableEq Var], t.fv = ∅) ∧
+      t.LcAt scope.length ∧
+      places.length = Term.nodeCount t + tail.length := by
+  induction t generalizing scope places tail rows out root with
+  | fvar _ => simp [fill] at h
+  | bvar i =>
+    cases places with
+    | nil => simp [fill] at h
+    | cons r rest =>
+      simp only [fill, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨owner, hlookup, _, _, rfl⟩ := h
+      have hi : i < scope.length := (List.getElem?_eq_some_iff.mp hlookup).1
+      exact ⟨fun {_} => rfl, by simpa [Term.LcAt] using hi, by simp [Term.nodeCount]; omega⟩
+  | abs body ih =>
+    cases places with
+    | nil => simp [fill] at h
+    | cons r rest =>
+      simp only [fill, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨table, child, tail'⟩, hbody, _, _, rfl⟩ := h
+      obtain ⟨hfree, hlc, hlen⟩ := ih hbody
+      exact ⟨fun {_} => hfree, hlc, by simp [Term.nodeCount, hlen]; omega⟩
+  | app f a ihf iha =>
+    cases places with
+    | nil => simp [fill] at h
+    | cons r rest =>
+      simp only [fill, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨first, i, mid⟩, hf, ⟨last, j, tail'⟩, ha, _, _, rfl⟩ := h
+      obtain ⟨hfreeF, hlcF, hlenF⟩ := ihf hf
+      obtain ⟨hfreeA, hlcA, hlenA⟩ := iha ha
+      refine ⟨fun {_} => ?_, ?_, by simp [Term.nodeCount, hlenF, hlenA]; omega⟩
+      · simp [Term.fv, hfreeF, hfreeA]
+      · simp [Term.LcAt, hlcF, hlcA]
+
+/-- Fill the designated distinct rows in preorder, consuming every supplied
+address. Return the root and the updated table, or fail if the indices are not
+distinct, do not match the node count, or cannot be resolved. No type
+information is used. -/
 def resolve (scope : List (Fin n)) (t : Term Var) (places : List (Fin n))
     (initial : Fin n → ScopedRow n) : Option (Input n) := do
-  let (out, root, _) ← fill scope t places (Vector.ofFn initial)
+  guard places.Nodup
+  let (out, root, tail) ← fill scope t places (Vector.ofFn initial)
+  guard tail.isEmpty
   return ⟨out.get, root⟩
 
-/-- The resolver succeeds on any well-scoped fragment with enough distinct
-row indices and preserves the table at all other addresses. -/
+/-- The resolver succeeds on any well-scoped fragment with distinct row indices
+matching the term size and preserves the table at all other addresses. -/
 theorem resolve_spec [DecidableEq Var] (free : t.fv = ∅) (closedAt : t.LcAt scope.length)
     (places : List (Fin n)) (unique : places.Nodup) (size : places.length = Term.nodeCount t)
     (initial : Fin n → ScopedRow n) :
@@ -212,8 +260,61 @@ theorem resolve_spec [DecidableEq Var] (free : t.fv = ∅) (closedAt : t.LcAt sc
   obtain ⟨out, root, view, ran, pre, keep⟩ := fill_spec free closedAt places unique size []
     (Vector.ofFn initial)
   rw [List.append_nil] at ran
-  exact ⟨_, root, view, by simp [resolve, ran], pre,
+  exact ⟨_, root, view, by simp [resolve, guard, unique, ran], pre,
     fun i hi => (keep i hi).trans (Vector.getElem_ofFn i.isLt)⟩
+
+/-- Duplicate row addresses are rejected before modifying the table. -/
+theorem resolve_eq_none_of_not_nodup {places : List (Fin n)} (h : ¬ places.Nodup)
+    (initial : Fin n → ScopedRow n) :
+    resolve scope t places initial = none := by
+  simp [resolve, guard, h]
+
+/-- Address lists whose length differs from `Term.nodeCount t` are rejected. -/
+theorem resolve_eq_none_of_length_ne {places : List (Fin n)}
+    (h : places.length ≠ Term.nodeCount t) (initial : Fin n → ScopedRow n) :
+    resolve scope t places initial = none := by
+  by_cases hnd : places.Nodup
+  · simp only [resolve, guard, hnd, ↓reduceIte, Option.bind_eq_bind, Option.bind_some,
+      Option.pure_def]
+    refine Option.bind_eq_none_iff.mpr fun ⟨out, root, tail⟩ hfill => ?_
+    cases tail with
+    | nil =>
+      obtain ⟨_, _, hlen⟩ := fill_sound hfill
+      exact (h (by simpa using hlen)).elim
+    | cons _ _ => rfl
+  · exact resolve_eq_none_of_not_nodup hnd initial
+
+/-- Every successful resolution uses distinct row addresses matching
+`Term.nodeCount t` on a locally closed fragment and produces a verified
+`ResolvedLayout` preserving all untouched rows. -/
+theorem of_resolve_eq_some {places : List (Fin n)} {initial : Fin n → ScopedRow n}
+    {data : Input n} (h : resolve scope t places initial = some data) :
+    places.Nodup ∧ places.length = Term.nodeCount t ∧ t.LcAt scope.length ∧
+      ∃ view : ResolvedLayout data.rows scope data.root t,
+        view.preorder = places ∧ ∀ i ∉ places, data.rows i = initial i := by
+  classical
+  have unique : places.Nodup := by
+    by_contra hnd
+    rw [resolve_eq_none_of_not_nodup hnd] at h
+    cases h
+  have size : places.length = Term.nodeCount t := by
+    by_contra hlen
+    rw [resolve_eq_none_of_length_ne hlen] at h
+    cases h
+  have hfill : ∃ out root,
+      fill scope t places (Vector.ofFn initial) = some (out, root, []) := by
+    simp only [resolve, guard, unique, ↓reduceIte, Option.bind_eq_bind, Option.bind_some,
+      Option.pure_def, Option.bind_eq_some_iff, Prod.exists] at h
+    obtain ⟨out, root, tail, hran, htail⟩ := h
+    cases tail with
+    | nil => exact ⟨out, root, hran⟩
+    | cons _ _ => rcases htail with ⟨_, ⟨⟩, _⟩
+  obtain ⟨out, root, hran⟩ := hfill
+  obtain ⟨hfree, closedAt, _⟩ := fill_sound hran
+  obtain ⟨out', root', view, hres, pre, keep⟩ :=
+    resolve_spec hfree closedAt places unique size initial
+  cases Option.some.inj (h.symm.trans hres)
+  exact ⟨unique, size, closedAt, view, pre, keep⟩
 
 end ResolvedLayout
 

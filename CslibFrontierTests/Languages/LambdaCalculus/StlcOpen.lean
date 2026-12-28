@@ -379,4 +379,121 @@ example {n k : ℕ} {rows : Fin n → ScopedRow n} {scope : List (Fin n)} {root 
 
 end Shared
 
+namespace ResolveValidation
+
+private def omegaId : Term ℕ :=
+  .app (.abs (.app (.bvar 0) (.bvar 0))) (.abs (.bvar 0))
+
+private def idTerm : Term ℕ :=
+  .abs (.bvar 0)
+
+-- Duplicate preorder indices on closed untypable (λx. x x)(λy. y) and well-typed λx. x
+-- must fail rather than overwriting ancestor constraints in place.
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([] : List (Fin 6)) omegaId
+  [0, 1, 2, 3, 4, 5, 2] ScopedRow.leaf).isNone
+
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [0, 0] ScopedRow.leaf).isNone
+
+-- Trailing and short distinct address lists (places.length != t.nodeCount) must fail.
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([] : List (Fin 3)) idTerm [0, 1, 2] ScopedRow.leaf).isNone
+
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([1] : List (Fin 5)) (.abs term)
+  [3, 0, 4, 2, 1] ScopedRow.leaf).isNone
+
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [0] ScopedRow.leaf).isNone
+
+set_option linter.hashCommand false in
+#guard (ResolvedLayout.resolve ([] : List (Fin 7)) omegaId
+  [0, 1, 2, 3, 4, 5] ScopedRow.leaf).isNone
+
+-- Distinct indices of exact length still succeed with the expected preorder rows.
+private def resolvesIdPermuted : Bool :=
+  (ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [1, 0] ScopedRow.leaf).any fun data =>
+    match (List.ofFn data.rows : List (ScopedRow 2)) with
+    | [.bound owner, .abs body] => data.root == 1 && owner == 1 && body == 0
+    | _ => false
+
+private def resolvesOmegaIdDistinct : Bool :=
+  (ResolvedLayout.resolve ([] : List (Fin 7)) omegaId
+    [0, 1, 2, 3, 4, 5, 6] ScopedRow.leaf).any fun data =>
+    match (List.ofFn data.rows : List (ScopedRow 7)) with
+    | [.app fn arg, .abs b0, .app l r, .bound x0, .bound x1, .abs b1, .bound y0] =>
+      data.root == 0 && fn == 1 && arg == 5 && b0 == 2 && l == 3 && r == 4 &&
+        x0 == 1 && x1 == 1 && b1 == 6 && y0 == 5
+    | _ => false
+
+set_option linter.hashCommand false in
+#guard resolvesIdPermuted
+
+set_option linter.hashCommand false in
+#guard resolvesOmegaIdDistinct
+
+example :
+    ResolvedLayout.resolve ([] : List (Fin 6)) omegaId
+      [0, 1, 2, 3, 4, 5, 2] ScopedRow.leaf = none :=
+  ResolvedLayout.resolve_eq_none_of_not_nodup (by decide) _
+
+example :
+    ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [0, 0] ScopedRow.leaf = none :=
+  ResolvedLayout.resolve_eq_none_of_not_nodup (by decide) _
+
+example :
+    ResolvedLayout.resolve ([] : List (Fin 3)) idTerm [0, 1, 2] ScopedRow.leaf = none :=
+  ResolvedLayout.resolve_eq_none_of_length_ne (by decide) _
+
+example :
+    ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [0] ScopedRow.leaf = none :=
+  ResolvedLayout.resolve_eq_none_of_length_ne (by decide) _
+
+example :
+    ∃ data : ResolvedLayout.Input 2,
+      ResolvedLayout.resolve ([] : List (Fin 2)) idTerm [1, 0] ScopedRow.leaf = some data ∧
+        data.root = 1 ∧ data.rows 0 = .bound 1 ∧ data.rows 1 = .abs 0 := by
+  obtain ⟨out, root, view, hres, hpre, _⟩ :=
+    ResolvedLayout.resolve_spec (t := idTerm) (scope := ([] : List (Fin 2)))
+      (by decide) (by decide) [1, 0] (by decide) (by decide) ScopedRow.leaf
+  cases view with
+  | abs atRoot body =>
+    cases body with
+    | bound lookup atBody =>
+      simp only [ResolvedLayout.preorder, List.cons.injEq, and_true] at hpre
+      obtain ⟨rfl, rfl⟩ := hpre
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at lookup
+      subst lookup
+      exact ⟨⟨out, 1⟩, hres, rfl, atBody, atRoot⟩
+
+private theorem omegaId_untypable {Base : Type} (T : Ty Base) :
+    ¬ Typing ([] : Context ℕ (Ty Base)) omegaId T := by
+  intro hty
+  obtain ⟨ann, _, hsat⟩ := (typing_iff_exists_assignment List.nodupKeys_nil).mp hty
+  have h : HasAssignment ([] : Context ℕ (Ty Base)) [] omegaId ann.root := ⟨ann, rfl, hsat⟩
+  obtain ⟨argTy, hfn, _⟩ := (hasAssignment_app ..).mp h
+  obtain ⟨pTy, qTy, heq, hbody⟩ := (hasAssignment_abs ..).mp hfn
+  cases heq
+  obtain ⟨domTy, hl, hr⟩ := (hasAssignment_app ..).mp hbody
+  rw [hasAssignment_bvar] at hl hr
+  simp only [List.getElem?_cons_zero, Option.some.injEq] at hl hr
+  rw [hr] at hl
+  have hd := congrArg Ty.arrowDepth hl
+  simp only [Ty.arrowDepth] at hd
+  omega
+
+-- No successful resolution of untypable omegaId (at any table size or placement)
+-- can produce a satisfiable constraint table.
+example {n : ℕ} {places : List (Fin n)} {initial : Fin n → ScopedRow n}
+    {data : ResolvedLayout.Input n}
+    (hres : ResolvedLayout.resolve [] omegaId places initial = some data)
+    {Base : Type} (τ : Fin (2 * n) → Ty Base) :
+    ¬ ∀ i : Fin n, ((data.rows i).constraint i).Holds τ := by
+  intro hsol
+  obtain ⟨_, _, _, view, _, _⟩ := ResolvedLayout.of_resolve_eq_some hres
+  exact omegaId_untypable _ (view.typing_of_numericSolution (fun i _ => hsol i))
+
+end ResolveValidation
+
 end CslibFrontierTests.StlcOpen
