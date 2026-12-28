@@ -117,16 +117,26 @@ register_result "odonnell-unate-total-influence" where
     not registered."
 
 register_result "odonnell-noise-sensitivity-from-total-influence" where
-  title := "Noise sensitivity of a class closed under negating and identifying variables"
+  title := "Noise sensitivity of a class closed under negating, identifying, and adding dummy \
+    variables"
   topic := "analysis of Boolean functions"
   sources := [
-    { paper := ODonnell2014, theorem := "Theorem 5.35",
+    { paper := ODonnell2014,
+      theorem := "Theorem 5.35 (corrected with dummy-variable closure)",
       locator := "arXiv:2105.10386v1, §5.5, printed p. 131" }
   ]
   theorems := [
     Cslib.BitString.noiseSensitivity_le_div_of_comp_add_comp_mem,
     Cslib.BitString.noiseSensitivity_le_div_of_totalInfluence_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, arXiv:2105.10386v1, 419 pp., SHA-256 \
+    624b33577351086b, §5.5 Theorem 5.35, printed p. 131): verified both theorems in \
+    NoiseSensitivityInfluence.lean and confirmed the {chi_1, -chi_1} counterexample showing \
+    dummy-variable closure is necessary and implicitly used in the book's proof; updated title \
+    and sources.theorem to reflect the dummy-variable closure correction."
   scope := "For 0 < δ ≤ 1/2 and m = ⌊1/δ⌋: if a class B, B n of functions on Fin n → Bool, is \
     closed under f ↦ (w ↦ f (z + w ∘ π)) for every string z and every map π : Fin n → Fin m, \
     and its members on n bits have total influence at most A n, then every member has \

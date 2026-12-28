@@ -43,19 +43,26 @@ register_result "markov-brothers-higher-derivative" where
   title := "V. A. Markov's inequality for higher derivatives"
   topic := "approximation theory"
   sources := [
-    { paper := Shadrin2004, theorem := "(1.1)", locator := "Section 1.1, preprint p. 1" },
-    { paper := BorweinErdelyi1995, theorem := unverified, locator := unverified }
+    { paper := Shadrin2004,
+      theorem := "(1.1) (V. A. Markov's inequality for the k-th derivative)",
+      locator := "Author preprint markov.pdf, Section 1.1, p. 1" }
   ]
   theorems := [Cslib.ForMathlib.Polynomial.abs_eval_iterate_derivative_le]
   review := .agentReviewed
-  reviewNote := "Independent non-authoring agent reviewer-neon-6a8b-pr9346 (not human review) \
-    checked Shadrin2004 preprint markov.pdf Section 1.1 (1.1) (p. 1) against \
-    Polynomial.abs_eval_iterate_derivative_le and opened Mathlib definitions \
-    (Polynomial.derivative, Polynomial.natDegree, Polynomial.Chebyshev.T, Set.Icc) at \
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Shadrin2004 \
+    author preprint markov.pdf \
+    (http://www.damtp.cam.ac.uk/user/na/people/Alexei/papers/markov.pdf, \
+    63 pp., SHA-256 b2826f8fd831e1f9, Section 1.1 eq. (1.1), p. 1): verified \
+    abs_eval_iterate_derivative_le matches Shadrin2004 (1.1) across all 6 points; moved \
+    paywalled secondary textbook BorweinErdelyi1995 (Springer GTM 161, DOI \
+    10.1007/978-1-4612-0793-1, not directly inspected) out of sources into scope. Preserves prior \
+    review by independent non-authoring agent reviewer-neon-6a8b-pr9346 (not human review) at \
     f3fa524c42bf87b2306645e94263a9c5ba40d05f in \
     https://github.com/cslib-community/cslib-frontier/pull/9346 (review comment \
-    2026-12-01T06:04:07Z); primary full text of BorweinErdelyi1995 was not read directly."
+    2026-12-01T06:04:07Z)."
   scope := "For all d, k : ℕ, real polynomials p : ℝ[X] with p.natDegree ≤ d, real bound M : ℝ, \
     and x ∈ [-1, 1], assuming |p(y)| ≤ M for all y ∈ [-1, 1], proves \
     |p^{(k)}(x)| ≤ T_d^{(k)}(1) * M. Matches Shadrin2004 Section 1.1 (1.1) scaled by arbitrary \
-    M : ℝ and covering all d, k : ℕ (including k = 0, k > d, and d = 0)."
+    M : ℝ and covering all d, k : ℕ (including k = 0, k > d, and d = 0). Textbook credit: \
+    BorweinErdelyi1995 (Springer GTM 161; paywalled, not directly inspected)."

@@ -53,12 +53,14 @@ register_result "baker-prev-encoding-equivalence" where
     the alphabets are arbitrary types and the statement is proved."
 
 register_result "parameterized-kmp-correctness" where
-  title := "Functional correctness of parameterized Knuth–Morris–Pratt matching"
+  title := "Functional correctness of parameterized Knuth-Morris-Pratt matching"
   topic := "string algorithms"
   sources := [
     { paper := AmirFarachMuthukrishnan1994,
-      theorem := "Correctness part of Theorem 2.4 (KMP with the previous-occurrence comparison)",
-      locator := "Section 2, pp. 113–114" }
+      theorem := "Correctness part of Theorem 2.4 (and Lemmas 2.2-2.3; KMP with the \
+        previous-occurrence comparison)",
+      locator := "Author manuscript pmatch.ps, Section 2, preprint pp. 2-5 (Theorem 2.4 on \
+        pp. 4-5)" }
   ]
   theorems := [
     mem_pKmpMatches_iff,
@@ -72,6 +74,16 @@ register_result "parameterized-kmp-correctness" where
     mem_isomorphMatchesList_iff,
     no_injOn_infix_of_isomorphMatchesList_eq_nil
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AmirFarachMuthukrishnan1994 author PostScript manuscript pmatch.ps \
+    (https://u.cs.biu.ac.il/~amir/Postscripts/pmatch.ps, 7 pp., PS SHA-256 5614e166d3e11eb8, \
+    converted PDF SHA-256 5602638685d98ad3, Section 2 preprint pp. 2-5, Theorem 2.4 pp. 4-5; \
+    published Elsevier IPL 49(3):111-115 pagination is paywalled and was not inspected directly): \
+    verified all 5 primary theorems and 3 corollaries in ParameterizedMatching/Search.lean match \
+    the correctness invariant of Theorem 2.4 across all 6 points. Updated locator from unverified \
+    IPL pagination to the inspected author manuscript pmatch.ps."
   scope := "Over any static alphabet σ and heterogeneous parameter alphabets α, β with \
     decidable equality, computePPrefix constructs the 0-indexed parameterized border table \
     and pKmpMatches returns all 0-indexed parameterized match shifts in strictly increasing \

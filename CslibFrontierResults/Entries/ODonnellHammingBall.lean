@@ -57,11 +57,21 @@ register_result "odonnell-majority-total-influence-leading-term" where
   title := "Leading term of the total influence of majority"
   topic := "analysis of Boolean functions"
   sources := [
-    { paper := ODonnell2014, theorem := "Theorem 2.33",
-      locator := "arXiv:2105.10386v1, §2.3, printed p. 51" }
+    { paper := ODonnell2014,
+      theorem := "Theorem 2.33 (leading-term limit only; cf. §5.2 eq. (5.4))",
+      locator := "arXiv:2105.10386v1, §2.3 printed p. 51 and §5.2 printed pp. 118-119" }
   ]
   theorems := [Cslib.BitString.tendsto_totalInfluence_majority_div_sqrt,
     Cslib.BitString.tendsto_totalInfluence_majority_two_mul_add_one_div_sqrt]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, arXiv:2105.10386v1, 419 pp., SHA-256 \
+    624b33577351086b, §2.3 Theorem 2.33 printed p. 51 and §5.2 eq. (5.4) printed pp. 118-119): \
+    verified tendsto_totalInfluence_majority_div_sqrt and \
+    tendsto_totalInfluence_majority_two_mul_add_one_div_sqrt match the leading-term limit \
+    I[Maj_n] / sqrt(n) -> sqrt(2/pi); qualified sources.theorem to reflect that the \
+    maximizer/monotone-bound parts and O(n^(-1/2)) error rate of Theorem 2.33 are omitted."
   scope := "I[Maj_n] / √n → √(2/π), the leading term of I[Maj_n] = √(2/π) √n + O(n^{−1/2}); \
     a limit only, so neither the O(n^{−1/2}) error bound nor any rate is claimed, and the \
     theorem's other parts are not covered by this entry. The book's Maj_n is defined for odd \

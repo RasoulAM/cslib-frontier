@@ -135,13 +135,8 @@ register_result "disjoint-set-two-param-inverse-ackermann-lower-bound" where
   title := "Memoryless ancestor-rewiring disjoint-set forests: Ω(m · α(m, n)) lower bound at all \
     m ≥ n ≥ 1, and worst-case Θ(m · α(m, n)) for path compression with union by rank"
   topic := "data structures"
-  sources := [
-    { paper := Tarjan1977,
-      theorem := "after §5 Theorem 5.4 (formalization proves the analogue for the narrower \
-        memoryless AdversaryPolicy class at all m ≥ n ≥ 1, not the theorem for general separable \
-        reference machines)",
-      locator := "Stanford CS-TR-77-603 (March 1977), §5 pp. 25–32 [PDF pp. 27–34]" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.DataStructure.DisjointSet.LowerBound.exists_rankedForestExec_omega_inverseAckermann,
     Cslib.DataStructure.DisjointSet.LowerBound.pathHalving_and_pathSplitting_omega_inverseAckermann,
@@ -156,25 +151,32 @@ register_result "disjoint-set-two-param-inverse-ackermann-lower-bound" where
     Cslib.DataStructure.DisjointSet.LowerBound.colorCrossings_coarse_add_one_le,
     Cslib.DataStructure.DisjointSet.LowerBound.runSameList_total_le_linear
   ]
-  review := .recorded
-  reviewNote := "Prior source check (2026-12-11): Tarjan1977 Stanford CS-TR-77-603 (48 pp., \
-    SHA-256 472af3b45c910aa0, §5 pp. 25–32 [PDF pp. 27–34]) and Seidel2006 EWCG 2006 slides \
-    (SHA-256 14d93e998f6d8fb7, upper bounds only; dropped from sources). Outside-authoring-fleet \
-    agent source delta check (not human review) by reviewer-codex-edemaine-17773 at \
-    66b757e5738dc0ef917daf6ff733f981a751edbb in \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified all 4 \
+    primary theorems and 6 corollaries in InverseAckermannLowerBound.lean against Tarjan1977 \
+    Stanford CS-TR-77-603 (March 1977, 48 pp., \
+    https://ftpmirror.your.org/pub/misc/bitsavers/pdf/stanford/\
+    Stanford_CS_TR_Collection_2025-12-12/PDF/1977/CS-TR-77-603.pdf, \
+    SHA-256 472af3b45c910aa0, Section 5 pp. 25-32 [PDF pp. 27-34], Theorem 5.4 p. 31 [PDF \
+    p. 33]). Reclassified as original := true with sources := [] and promoted to .agentReviewed \
+    because AdversaryPolicy is memoryless strict-ancestor rewiring (with nl + q = m total links \
+    and finds counting find-path node visits q + c), strictly narrower than Tarjan1977's general \
+    separable reference machines (Theorem 5.4 itself stays open). Preserves prior source check \
+    (2026-12-11; Seidel2006 EWCG 2006 slides, SHA-256 14d93e998f6d8fb7, upper bounds only, \
+    dropped from sources) and outside-authoring-fleet agent source delta check (not human \
+    review) by reviewer-codex-edemaine-17773 at 66b757e5738dc0ef917daf6ff733f981a751edbb in \
     https://github.com/cslib-community/cslib-frontier/pull/17773#pullrequestreview-6387161669 \
-    verified the locator and all-m ≥ n ≥ 1 analogue against Tarjan1977 §3 and §5 Theorem 5.4, \
-    noting the two meanings of m (total links and finds vs. m finds plus n - 1 intermixed unions) \
-    now recorded in scope and docstrings (no statement or proof changes after 66b757e573). Kept \
-    at .recorded under Faithful Headlines Rule 2: AdversaryPolicy is memoryless strict-ancestor \
-    rewiring, not Tarjan1977's separable reference machines, so Theorem 5.4 itself stays open."
-  scope := "For every AdversaryPolicy (linking rule and strict-ancestor find-path rewiring that \
-    depend only on the current forest, with no auxiliary node state) and all m ≥ n ≥ 1, some \
-    execution with nl + q = m total links and finds on n singletons charges q + c find-path node \
-    visits with m * Nat.inverseAckermannTwo m n ≤ 8 * (q + c). By contrast, Tarjan1977 §5 \
-    Theorem 5.4 has m finds intermixed with n - 1 unions and counts reference-machine instructions \
-    under the separated-record conditions. This covers full path compression, path halving and \
-    path splitting (algorithms of TarjanVanLeeuwen1984). For array-backed UnionFind.run \
+    (noting the two meanings of m; no statement or proof changes after 66b757e573)."
+  scope := "Library-original independent formulation (original := true) for every AdversaryPolicy \
+    (linking rule and strict-ancestor find-path rewiring that depend only on the current forest, \
+    with no auxiliary node state) and all m ≥ n ≥ 1: some execution with nl + q = m total links \
+    and finds on n singletons charges q + c find-path node visits with \
+    m * Nat.inverseAckermannTwo m n ≤ 8 * (q + c). By contrast, Tarjan1977 (Stanford \
+    CS-TR-77-603, March 1977, §5 pp. 25-32 [PDF pp. 27-34], Theorem 5.4 p. 31 [PDF p. 33]) has \
+    m finds intermixed with n - 1 unions and counts reference-machine instructions under the \
+    separated-record conditions. This covers full path compression, path halving and path \
+    splitting (algorithms of TarjanVanLeeuwen1984). For array-backed UnionFind.run \
     (UnionFind.init n), unionFind_twoParam_inverseAckermann_pincer exhibits a client of total \
     history length m with m * Nat.inverseAckermannTwo m n ≤ 8 * steps and the matching upper \
     bound, while the universal upper bound steps ≤ m * (5 * Nat.inverseAckermannTwo m n + 2) for \
@@ -182,8 +184,8 @@ register_result "disjoint-set-two-param-inverse-ackermann-lower-bound" where
     Nat.inverseAckermannTwo is a constant-shift variant of Tarjan's α. Also registered: \
     superlinearity at every density q : ℕ and a linear 4 * qs.length + n pure-query contrast \
     (CLRS2009). Open and not claimed: the bound for general separable reference machines \
-    (Tarjan1977 §5 Theorems 5.3–5.4), the pure-reference-machine upper bound (§4 Theorem 4.1), and \
-    cell-probe lower bounds."
+    (Tarjan1977 §5 Theorems 5.3-5.4), the pure-reference-machine upper bound (§4 Theorem 4.1), \
+    and cell-probe lower bounds."
 
 register_result "even-shiloach-decremental-sssp-wordram" where
   title := "Even–Shiloach deterministic Word-RAM decremental bounded-distance SSSP"

@@ -497,7 +497,12 @@ register_result "mrrw1-binary-code-rate-bound" where
   title := "First McEliece-Rodemich-Rumsey-Welch (MRRW1) finite and asymptotic code rate bound"
   topic := "coding theory"
   sources := [
-    { paper := McElieceRodemichRumseyWelch1977, theorem := unverified, locator := unverified }
+    { paper := McElieceRodemichRumseyWelch1977,
+      theorem := "First LP bound (1.3), (1.5), (2.6), (3.11)-(3.14) and root bound (A.18)-(A.20) \
+        (main theorems; Jacobi Rayleigh-quotient corollaries use an alternate proof route)",
+      locator := "IEEE Trans. IT 23(2), Mar 1977 (CaltechAUTHORS PDF MCEieeetit77a.pdf): §I \
+        p. 157 eqs. (1.3), (1.5), §II p. 159 eq. (2.6), §III p. 162 eqs. (3.11)-(3.14), App. A \
+        p. 164 eqs. (A.18)-(A.20)" }
   ]
   theorems := [
     Cslib.Code.mrrw1_card_le,
@@ -508,11 +513,30 @@ register_result "mrrw1-binary-code-rate-bound" where
     Cslib.Code.krawtchouk_rayleigh_bound,
     Cslib.Code.krawtchoukSmallestRoot_le_window
   ]
-  review := .recorded
-  scope := "Unrestricted binary codes via Delsarte's LP bound and Jacobi Rayleigh-quotient bounds \
-    on the smallest root r_1(n, t) of K_t(x; n): for codes of minimum distance at least d, \
-    proves finite bounds |C| <= 2(t + 1) choose(n, t + 1) and \
-    rate(C) <= H_2((t + 1)/n) + log2(n)/n whenever 1 <= t, 2(t + 1) <= n and r_1(n, t) <= d, \
-    and the asymptotic first MRRW bound \
-    rate(C_s) <= H_2(1/2 - sqrt(delta (1 - delta))) + eps eventually for families \
-    with block length -> infty and relative minimum distance >= delta in [0, 1/2]."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    McElieceRodemichRumseyWelch1977 (https://authors.library.caltech.edu/6934/1/MCEieeetit77a.pdf, \
+    IEEE Trans. IT 23(2):157-166, Mar 1977, SHA-256 ec007eddb80699e0, §I p. 157 eqs. (1.3), \
+    (1.5), §II p. 159 eq. (2.6), §III p. 162 eqs. (3.11)-(3.14), App. A p. 164 eqs. \
+    (A.18)-(A.20)): verified all 3 primary theorems (mrrw1_card_le, mrrw1_rate_le, \
+    eventually_rate_le_mrrw1) match MRRW1977 (specializing eq. (3.11) at optimal \
+    Q = -(n - t)/(t + 1)). Clarified in sources and scope that corollaries \
+    krawtchouk_rayleigh_bound and krawtchoukSmallestRoot_le_window use an alternate Jacobi \
+    tridiagonal Rayleigh-quotient proof route rather than MRRW1977 App. A's difference equation \
+    (A.14) and quadratic discriminant (MRRW.lean docstrings on those two corollaries still cite \
+    MRRW1977 loosely)."
+  scope := "Unrestricted binary codes via Delsarte's LP bound and a Jacobi tridiagonal \
+    Rayleigh-quotient proof route on the smallest root r_1(n, t) of K_t(x; n): for codes of \
+    minimum distance at least d, proves finite bounds |C| <= 2(t + 1) choose(n, t + 1) \
+    (specializing McElieceRodemichRumseyWelch1977 eq. (3.11) p. 162 at optimal \
+    Q = -(n - t)/(t + 1) rather than eq. (3.13)'s Q = -1, tightening 2(t + 1) <= n so (A.18) \
+    applies to x_1^(t+1)) and rate(C) <= H_2((t + 1)/n) + log2(n)/n whenever 1 <= t, \
+    2(t + 1) <= n and r_1(n, t) <= d, and the asymptotic first MRRW bound \
+    rate(C_s) <= H_2(1/2 - sqrt(delta (1 - delta))) + eps eventually for families with block \
+    length -> infty and relative minimum distance >= delta in [0, 1/2] (matching eqs. (1.3), \
+    (1.5), (2.6), (3.14)). Corollaries krawtchouk_rayleigh_bound and \
+    krawtchoukSmallestRoot_le_window prove the Krawtchouk root bound via an alternate Jacobi \
+    tridiagonal Rayleigh-quotient method rather than MRRW1977 App. A p. 164's difference \
+    equation (A.14) and quadratic discriminant (MRRW1977 does not use Rayleigh quotients or \
+    Jacobi matrices)."

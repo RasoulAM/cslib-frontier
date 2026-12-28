@@ -19,11 +19,10 @@ register_result "nechiporuk-rectifier-k-free-lower-bound" where
   sources := [
     { paper := JuknaSergeev2013,
       theorem := "Theorem 3.9",
-      locator := "§3.3, pp. 32–33" },
+      locator := "§3.3, printed pp. 32-33 (author PDF linear.pdf, PDF pp. 35-36)" },
     { paper := Sergeev2014ORComplement,
       theorem := "2-free consequence and quoted K² rectifier bound",
-      locator := "p. 1 (paragraph above Theorem 1) and p. 3, proof of Lemma 3" },
-    { paper := Nechiporuk1970, theorem := unverified, locator := unverified }
+      locator := "arXiv:1407.4626v1, p. 1 (paragraph above Theorem 1) and p. 3 (proof of Lemma 3)" }
   ]
   theorems := [
     Cslib.Circuits.RectifierCircuit.Computes.boolMatrixWeight_le_sq_pred_mul_size,
@@ -31,14 +30,25 @@ register_result "nechiporuk-rectifier-k-free-lower-bound" where
     Cslib.Circuits.orComplexity_eq_boolMatrixWeight_of_isRectangleFree_two,
     Cslib.Circuits.orDepthComplexity_eq_boolMatrixWeight_of_isRectangleFree_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    JuknaSergeev2013 (https://igorssergeev.github.io/papers/linear.pdf, SHA-256 57d43bce79dc0a5a, \
+    §3.3 Theorem 3.9, printed pp. 32-33 / PDF pp. 35-36) and Sergeev2014ORComplement \
+    (https://arxiv.org/pdf/1407.4626v1.pdf, arXiv:1407.4626v1, SHA-256 5035a4006e533072, p. 1 \
+    paragraph above Theorem 1 and p. 3 proof of Lemma 3): verified all 4 theorems and opened \
+    definitions (RectifierCircuit, Computes, HasDepthLE, orComplexity, orDepthComplexity, \
+    IsRectangleFreeMatrix, boolMatrixWeight) match verbatim across all 6 points. Moved \
+    uninspected offline historical reference Nechiporuk1970 (Problemy Kibernetiki 21:5-102, 1970) \
+    out of sources into scope."
   scope := "Unconditional over arbitrary finite row/column types [Fintype α] [Fintype β] and all \
     K : ℕ in the general directed-graph rectifier model with disjoint injective input and output \
     poles (requiring neither acyclicity nor source/sink degree restrictions for the lower bound). \
-    Instantiates both rectangle parameters k, l in Jukna–Sergeev Theorem 3.9 as K - 1 via \
+    Instantiates both rectangle parameters k, l in Jukna-Sergeev Theorem 3.9 as K - 1 via \
     Pippenger's threshold-edge cut argument to obtain |A| ≤ (K - 1)² · OR(A) and the K = 2 \
     consequence OR(A) = OR_d(A) = |A| (for all 1 ≤ d). Sergeev2014ORComplement quotes the weaker \
-    denominator K² on p. 3 and records the 2-free consequence on p. 1; Nechiporuk1970 was not \
-    inspected directly."
+    denominator K² on p. 3 and records the 2-free consequence on p. 1. Historical credit: \
+    Nechiporuk1970 (Problemy Kibernetiki 21:5-102, 1970; not directly inspected)."
 
 register_result "sergeev-two-rectangle-count-and-lift" where
   title := "Dense m × m Boolean matrices contain Ω((|A| / m)⁴) 2-rectangles, and the C(m, 2) × \
