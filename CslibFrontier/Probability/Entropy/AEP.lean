@@ -175,24 +175,18 @@ theorem toReal_toOuterMeasure_inter_typicalSet_mul_le_card (n : ℕ) (ε : ℝ)
     ((S.block n).toOuterMeasure ((B : Set (Fin n → α)) ∩ S.typicalSet n ε)).toReal *
         (2 : ℝ) ^ (n * (S.entropyRate - ε)) ≤ B.card := by
   classical
-  have := Fintype.ofFinite α
-  have hP : ((S.block n).toOuterMeasure ((B : Set (Fin n → α)) ∩ S.typicalSet n ε)).toReal =
-      ∑ x ∈ B ∩ S.typicalSet n ε, (S.block n x).toReal := by
-    rw [← Finset.coe_inter, toOuterMeasure_apply_toReal]
-    simp only [Finset.mem_coe]
-    rw [Finset.sum_ite_mem, Finset.univ_inter]
-  have hle : ∑ x ∈ B ∩ S.typicalSet n ε, (S.block n x).toReal ≤
-      ∑ x ∈ B ∩ S.typicalSet n ε, (2 : ℝ) ^ (-(n * (S.entropyRate - ε))) :=
-    Finset.sum_le_sum fun x hx => ((S.mem_typicalSet).1 (Finset.mem_inter.1 hx).2).2
-  rw [Finset.sum_const, nsmul_eq_mul, Real.rpow_neg zero_le_two] at hle
-  rw [hP]
-  have h2 : (0 : ℝ) < (2 : ℝ) ^ (n * (S.entropyRate - ε)) := by positivity
+  set c : ℝ := (2 : ℝ) ^ (n * (S.entropyRate - ε))
+  have hc : 0 < c := by positivity
+  -- each typical word has probability at most `c⁻¹`; a union bound over `B ∩ A_ε^(n)`
+  have hP := toOuterMeasure_toReal_le_card_mul (S.block n) (B ∩ S.typicalSet n ε)
+    (fun x => {x}) (E := (B : Set (Fin n → α)) ∩ S.typicalSet n ε) (c := c⁻¹)
+    (fun x hx => ⟨x, Finset.mem_inter.2 hx, rfl⟩) fun x hx => by
+      rw [_root_.PMF.toOuterMeasure_apply_singleton, ← Real.rpow_neg zero_le_two]
+      exact ((S.mem_typicalSet).1 (Finset.mem_inter.1 hx).2).2
   have hcard : ((B ∩ S.typicalSet n ε).card : ℝ) ≤ B.card :=
     by exact_mod_cast Finset.card_le_card Finset.inter_subset_left
-  calc (∑ x ∈ B ∩ S.typicalSet n ε, (S.block n x).toReal) * 2 ^ (n * (S.entropyRate - ε))
-      ≤ (B ∩ S.typicalSet n ε).card * (2 ^ (n * (S.entropyRate - ε)))⁻¹ *
-          2 ^ (n * (S.entropyRate - ε)) := mul_le_mul_of_nonneg_right hle h2.le
-    _ = (B ∩ S.typicalSet n ε).card := inv_mul_cancel_right₀ h2.ne' _
+  calc _ ≤ (B ∩ S.typicalSet n ε).card * c⁻¹ * c := mul_le_mul_of_nonneg_right hP hc.le
+    _ = (B ∩ S.typicalSet n ε).card := inv_mul_cancel_right₀ hc.ne' _
     _ ≤ B.card := hcard
 
 /-- **The typical set is not too small**: `P(A_ε^(n)) 2 ^ (n (H - ε)) ≤ |A_ε^(n)|`, since each

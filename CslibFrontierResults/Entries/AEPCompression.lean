@@ -15,8 +15,8 @@ import CslibFrontier.Probability.Entropy.AEPCompression
 -/
 
 register_result "aep-compression" where
-  title := "Data compression from the AEP: words of n independent letters have a one-to-one binary \
-    code of expected length at most n (H + ε) for large n"
+  title := "Data compression from the AEP: words of n independent letters have a one-to-one, \
+    prefix-free binary code of expected length at most n (H + ε) for large n"
   topic := "probability"
   sources := [
     { paper := CoverThomas2006, theorem := "Theorem 3.2.1",
@@ -44,8 +44,11 @@ register_result "aep-compression" where
     for large n, as (3.13) does. Here δ is the book's typical-set parameter ε, and ε is \
     the final slack (the book's ε′): taking δ = ε / (2 (1 + log₂ |𝒳|)) and n ≥ 4 / ε makes \
     the book's ε′ = δ + δ log₂ |𝒳| + 2/n of (3.22) at most ε explicitly. The code is \
-    one-to-one, as the theorem states; that it is also prefix-free (the book notes it is \
-    one-to-one and easily decodable, the flag bit giving the length of the codeword that \
-    follows) is not stated. This is the AEP route of §3.2; the sharper prefix-free bound E \
-    l(Xⁿ) < n H + 1 for full-support p would follow from huffman_expected_length_bounds \
-    (Theorems 5.4.1 and 5.8.1) applied to the block law, which is not stated here."
+    one-to-one, as the theorem states. It is also prefix-free, which goes beyond Theorem \
+    3.2.1; the book only remarks that the code is one-to-one and easily decodable, the \
+    initial flag bit indicating the length of the codeword that follows. \
+    entropy_le_expected_length_of_isPrefixFree applied to the block law, whose entropy is \
+    n H, would show no prefix-free code beats n H; that combination is not stated here. \
+    This is the AEP route of §3.2; the sharper prefix-free bound E l(Xⁿ) < n H + 1 for \
+    full-support p would follow from huffman_expected_length_bounds (Theorems 5.4.1 and \
+    5.8.1) applied to the block law, which is not stated here."
