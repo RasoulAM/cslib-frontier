@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.BitString.Sign
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
 public import Mathlib.Combinatorics.SetFamily.LYM
 import CslibFrontier.Foundations.Combinatorics.CentralBinomial
@@ -179,6 +180,42 @@ theorem card_filter_Ico_sum_le {α ι : Type*} [Fintype α]
       show (#{x : α | c₀ - δ i₀ ≤ g x ∧ g x < c₀} : ℝ) ≤ M i₀ by
         simpa [sub_add_cancel] using hM i₀ (mem_insert_self i₀ s) (c₀ - δ i₀),
       ih (fun i hi => hM i (mem_insert_of_mem hi)) (c₀ - δ i₀)]
+
+/-- A closed window for a signed real sum. If the coefficients on `S` have magnitude at
+least `δ > 0`, a window of radius `α` needs at most `⌊α / δ⌋₊ + 1` half-open windows.
+Coefficients outside `S` and the center `c` are unrestricted. -/
+theorem card_filter_abs_sum_sign_sub_le {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (a : ι → ℝ) (S : Finset ι) (c α : ℝ) {δ : ℝ} (hδ : 0 < δ)
+    (ha : ∀ i ∈ S, δ ≤ |a i|) :
+    (#{v : ι → Bool | |(∑ i, BitString.signVal (v i) * a i) - c| ≤ α} : ℝ) ≤
+      (⌊α / δ⌋₊ + 1) * 2 ^ Fintype.card ι / Real.sqrt (#S + 1) := by
+  set g : (ι → Bool) → ℝ := fun v => ∑ i, a i * (v i).toNat
+  set Z := (∑ i, a i) - c
+  set N : ℕ := ⌊α / δ⌋₊ + 1
+  set L := (Z - α) / 2
+  have hN : α < N * δ := by
+    simp only [N, Nat.cast_add, Nat.cast_one]
+    exact (div_lt_iff₀ hδ).mp (Nat.lt_floor_add_one _)
+  have hsum (v : ι → Bool) : (∑ i, BitString.signVal (v i) * a i) - c = Z - 2 * g v := by
+    rw [show Z - 2 * g v = ((∑ i, a i) - 2 * g v) - c by unfold Z; ring, sub_left_inj]
+    simp only [g, mul_sum, ← sum_sub_distrib]
+    refine sum_congr rfl fun i _ => ?_
+    cases v i <;> simp only [BitString.signVal_false, BitString.signVal_true,
+      Bool.toNat_false, Bool.toNat_true,
+      Nat.cast_zero, Nat.cast_one] <;> ring
+  have hsub : (#{v : ι → Bool | |(∑ i, BitString.signVal (v i) * a i) - c| ≤ α} : ℝ) ≤
+      #{v : ι → Bool | (L + N * δ) - (∑ _j ∈ range N, δ) ≤ g v ∧ g v < L + N * δ} := by
+    refine Nat.cast_le.mpr (card_le_card fun v hv => ?_)
+    simp only [mem_filter, mem_univ, true_and] at hv ⊢
+    rw [hsum v, abs_le] at hv
+    rw [sum_const, card_range, nsmul_eq_mul]
+    unfold L
+    constructor <;> linarith [hv.1, hv.2]
+  have hcover := card_filter_Ico_sum_le g (range N) (fun _ => δ)
+    (fun _ => 2 ^ Fintype.card ι / Real.sqrt (#S + 1))
+    (fun _ _ x => card_filter_sum_bool_Ico_le_two_pow_div_sqrt a S x ha) (L + N * δ)
+  refine hsub.trans (hcover.trans ?_)
+  simp [N, mul_div_assoc]
 
 /-! ### Reciprocal square-root rank sum bound -/
 
