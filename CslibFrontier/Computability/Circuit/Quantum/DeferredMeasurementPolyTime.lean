@@ -32,7 +32,8 @@ polynomial-time uniform compilation of general mid-circuit-measurement quantum c
   `Cslib.Quantum.encChannelOpCode`.
 * `Cslib.Quantum.UniformChannelCircuitFamily`: polynomial-time uniform families of general quantum
   circuits with mid-circuit measurements, qubit resets to `|0⟩`, and classically controlled unitary
-  gates over `PhaseGateCode`.
+  gates over `PhaseGateCode`, with multi-bit marginal measurement probabilities
+  `Cslib.Quantum.UniformChannelCircuitFamily.measureProb`.
 * `Cslib.Quantum.UniformChannelCircuitFamily.toPhaseFamily`,
   `Cslib.Quantum.UniformChannelCircuitFamily.toCircuitFamily`: polynomial-time uniform compilation
   via `DeferredMeasurement.deferOps` and `UniformPhaseCircuitFamily.realify`.
@@ -48,11 +49,14 @@ polynomial-time uniform compilation of general mid-circuit-measurement quantum c
 * `Cslib.Quantum.DeferredMeasurement.computableInPolyTime_deferAncillas`,
   `Cslib.Quantum.DeferredMeasurement.computableInPolyTime_deferOps`: polynomial-time computability
   of ancilla allocation and deferred-measurement compilation.
-* `Cslib.Quantum.UniformChannelCircuitFamily.onesProb_toPhaseFamily`,
+* `Cslib.Quantum.UniformChannelCircuitFamily.measureProb_toPhaseFamily`,
+  `Cslib.Quantum.UniformChannelCircuitFamily.measureProb_toCircuitFamily`,
+  `Cslib.Quantum.UniformChannelCircuitFamily.onesProb_toPhaseFamily`,
   `Cslib.Quantum.UniformChannelCircuitFamily.acceptProb_toPhaseFamily`,
   `Cslib.Quantum.UniformChannelCircuitFamily.onesProb_toCircuitFamily`,
   `Cslib.Quantum.UniformChannelCircuitFamily.acceptProb_toCircuitFamily`: exact preservation of
-  measurement and acceptance probabilities under deferred measurement and real-encoding lowering.
+  multi-bit marginal measurement and acceptance probabilities under deferred measurement and
+  real-encoding lowering.
 * `Cslib.Complexity.mem_BQP_iff_channel`: `BQP` is unchanged by mid-circuit measurements, resets,
   and classically controlled gates.
 
@@ -367,6 +371,12 @@ structure UniformChannelCircuitFamily where
 
 namespace UniformChannelCircuitFamily
 
+/-- The probability that measuring the final density matrix of `F` on the input word `x`, started
+in `|x 0^{m - |x|}⟩`, yields an outcome in `S` on the original `F.width x.length` qubits. -/
+@[expose] noncomputable def measureProb (F : UniformChannelCircuitFamily) (x : List Bool)
+    (S : Finset (Fin (F.width x.length) → Bool)) : ℝ :=
+  (∑ y ∈ S, ChannelOpCode.evalDMOn (F.width x.length) (F.ops x.length) x y y).re
+
 /-- The probability that the final measurement of the family's circuit on the input word `x`,
 started in `|x 0^{m - |x|}⟩`, finds every qubit of `S` in state `1`. -/
 @[expose] noncomputable def onesProb (F : UniformChannelCircuitFamily) (S : List ℕ)
@@ -422,6 +432,65 @@ gates using `DeferredMeasurement.deferOps` and `DeferredMeasurement.deferAncilla
 real-encoding simulation (`UniformPhaseCircuitFamily.realify`). -/
 @[expose] def toCircuitFamily (F : UniformChannelCircuitFamily) : UniformCircuitFamily :=
   F.toPhaseFamily.realify
+
+/-- The original register width is bounded by the deferred phase-family width. -/
+theorem width_le_toPhaseFamily (F : UniformChannelCircuitFamily) (n : ℕ) :
+    F.width n ≤ F.toPhaseFamily.width n :=
+  Nat.le_add_right _ _
+
+/-- The original register width is bounded by the compiled real-circuit width. -/
+theorem width_le_toCircuitFamily (F : UniformChannelCircuitFamily) (n : ℕ) :
+    F.width n ≤ F.toCircuitFamily.width n :=
+  (F.width_le_toPhaseFamily n).trans (Nat.le_succ _)
+
+/-- **Exact multi-bit marginal measurement preservation under deferred measurement**: on every
+input `x` and every outcome event `S` on the original `F.width x.length` qubits, `F.toPhaseFamily`
+produces outcomes whose prefix on the original qubits lies in `S` with probability
+`F.measureProb x S`. -/
+theorem measureProb_toPhaseFamily (F : UniformChannelCircuitFamily) (x : List Bool)
+    (S : Finset (Fin (F.width x.length) → Bool)) :
+    Quantum.measureProb
+        (Circuit.run (Circuit.ofPhaseCodes (F.toPhaseFamily.width x.length)
+          (F.toPhaseFamily.gates x.length))
+          (inputState (F.toPhaseFamily.width x.length) x))
+        (Finset.univ.filter fun z =>
+          z ∘ Fin.castLE (F.width_le_toPhaseFamily x.length) ∈ S) =
+      F.measureProb x S :=
+  DeferredMeasurement.measureProb_deferOps_input (F.wellFormed x.length) (F.le_width x.length) S
+
+/-- **Exact multi-bit marginal measurement preservation under full compilation to
+`UniformCircuitFamily`**: on every input `x` and every outcome event `S` on the original
+`F.width x.length` qubits, `F.toCircuitFamily` produces outcomes whose prefix on the original
+qubits lies in `S` with the exact density-matrix probability `F.measureProb x S`. -/
+theorem measureProb_toCircuitFamily (F : UniformChannelCircuitFamily) (x : List Bool)
+    (S : Finset (Fin (F.width x.length) → Bool)) :
+    Quantum.measureProb
+        (Circuit.run (Circuit.ofCodes (F.toCircuitFamily.width x.length)
+          (F.toCircuitFamily.gates x.length))
+          (inputState (F.toCircuitFamily.width x.length) x))
+        (Finset.univ.filter fun z =>
+          z ∘ Fin.castLE (F.width_le_toCircuitFamily x.length) ∈ S) =
+      F.measureProb x S := by
+  let S_phase : Finset (Fin (F.toPhaseFamily.width x.length) → Bool) :=
+    Finset.univ.filter fun u => u ∘ Fin.castLE (F.width_le_toPhaseFamily x.length) ∈ S
+  have hset :
+      (Finset.univ.filter fun z : Fin (F.toPhaseFamily.width x.length + 1) → Bool =>
+        z ∘ Fin.castLE (F.width_le_toCircuitFamily x.length) ∈ S) =
+      Finset.univ.filter fun z : Fin (F.toPhaseFamily.width x.length + 1) → Bool =>
+        Fin.init z ∈ S_phase := by
+    ext z
+    simp only [S_phase, Finset.mem_filter, Finset.mem_univ, true_and]
+    rfl
+  change Quantum.measureProb
+      (Circuit.run (Circuit.ofCodes (F.toPhaseFamily.width x.length + 1)
+        (PhaseGateCode.toRealCodes (F.toPhaseFamily.width x.length)
+          (F.toPhaseFamily.gates x.length)))
+        (inputState (F.toPhaseFamily.width x.length + 1) x))
+      (Finset.univ.filter fun z : Fin (F.toPhaseFamily.width x.length + 1) → Bool =>
+        z ∘ Fin.castLE (F.width_le_toCircuitFamily x.length) ∈ S) = _
+  rw [hset]
+  exact (PhaseGateCode.measureProb_run_toRealCodes (F.toPhaseFamily.wellFormed x.length)
+    (F.toPhaseFamily.le_width x.length) S_phase).trans (F.measureProb_toPhaseFamily x S)
 
 /-- **Exact measurement-probability preservation under deferred measurement**: on every input `x`
 and every set `S` of original register wires, `F.toPhaseFamily` measures all qubits of `S` in state
@@ -642,17 +711,28 @@ private theorem exampleChannelFamily_acceptProb (b : Bool) :
   rw [heval]; cases b <;> simp [pureState_apply, ket_apply, onesAt, v]
 
 /-- Compiling `exampleChannelFamily` via `toCircuitFamily` yields a well-formed real circuit family
-over `{H, NOT, CNOT, Toffoli}` on `n + 9` qubits that accepts `[true]` with probability `1` and
-rejects `[false]` with probability `0`. -/
-private example (n : ℕ) :
+over `{H, NOT, CNOT, Toffoli}` on `n + 9` qubits that accepts `[true]` with probability `1`,
+rejects `[false]` with probability `0`, and preserves multi-bit marginal measurement probabilities
+on all original qubits. -/
+private example (n : ℕ) (b : Bool) :
     exampleChannelFamily.toCircuitFamily.width n = n + 9 ∧
     exampleChannelFamily.toCircuitFamily.acceptProb [true] = 1 ∧
-    exampleChannelFamily.toCircuitFamily.acceptProb [false] = 0 :=
+    exampleChannelFamily.toCircuitFamily.acceptProb [false] = 0 ∧
+    let S : Finset (Fin (exampleChannelFamily.width 1) → Bool) :=
+      {fun i => if i.val = 0 ∨ i.val = 1 then b else false}
+    Quantum.measureProb
+        (Circuit.run (Circuit.ofCodes (exampleChannelFamily.toCircuitFamily.width 1)
+          (exampleChannelFamily.toCircuitFamily.gates 1))
+          (inputState (exampleChannelFamily.toCircuitFamily.width 1) [b]))
+        (Finset.univ.filter fun z =>
+          z ∘ Fin.castLE (exampleChannelFamily.width_le_toCircuitFamily 1) ∈ S) =
+      exampleChannelFamily.measureProb [b] S :=
   ⟨by simp [UniformChannelCircuitFamily.toCircuitFamily, UniformPhaseCircuitFamily.realify,
       UniformChannelCircuitFamily.toPhaseFamily, exampleChannelFamily,
       DeferredMeasurement.deferAncillas_cons, DeferredMeasurement.deferAncillas_nil,
       DeferredMeasurement.deferOpAncillas],
    by simp [exampleChannelFamily_acceptProb],
-   by simp [exampleChannelFamily_acceptProb]⟩
+   by simp [exampleChannelFamily_acceptProb],
+   exampleChannelFamily.measureProb_toCircuitFamily [b] _⟩
 
 end Cslib.Quantum.DeferredMeasurementPolyTimeExample
