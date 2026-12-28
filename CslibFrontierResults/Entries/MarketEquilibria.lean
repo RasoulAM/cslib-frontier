@@ -57,10 +57,7 @@ register_result "eisenberg-gale-linear-fisher-equilibria" where
         (KKT conditions (i)–(iv) on p. 106; Theorem 5.1, p. 107)" },
     { paper := CodenottiVaradarajan2007,
       theorem := "Section 6.1.7 (proportional-endowment Fisher-to-exchange embedding)",
-      locator := "Section 6.1.7, p. 140" },
-    { paper := EisenbergGale1959,
-      theorem := unverified,
-      locator := unverified }
+      locator := "Section 6.1.7, p. 140" }
   ]
   theorems := [
     Cslib.GameTheory.Market.LinearFisherMarket.isEquilibrium_iff_bangPerBuck,
@@ -74,6 +71,17 @@ register_result "eisenberg-gale-linear-fisher-equilibria" where
     Cslib.GameTheory.Market.LinearFisherMarket.isEquilibrium_iff_toLinearExchangeMarket,
     Cslib.GameTheory.Market.LinearFisherMarket.isEquilibrium_smul_of_toLinearExchangeMarket
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.2, Program (5.1), Theorem 5.1 parts 1-3, pp. 105-107) and Codenotti and \
+    Varadarajan (NRTV 2007, Ch. 6, Section 6.1.7, p. 140): all ten theorems faithfully formalize \
+    the Eisenberg-Gale KKT equivalence, equilibrium existence, allocation convexity, utility/price \
+    uniqueness, and proportional-endowment embedding, with Theorem 5.1 part 4 cleanly \
+    cross-referenced. Secondary EisenbergGale1959 remains unverified (publisher anti-bot gate). \
+    Uninspected historical credit omitted from sources: EisenbergGale1959. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite divisible-good type [Fintype G] over ℝ in \
     LinearFisherMarket (general nonnegative supplies supply : G → ℝ, with unitSupply for \
     supply g = 1). Under IsNonDegenerate (positive budgets and supplies, every buyer desires at \
@@ -110,6 +118,14 @@ register_result "eisenberg-homogeneous-fisher-program" where
     FisherMarket.exists_isEquilibrium_iff_isMaxOn_eisenbergObjective,
     cesFisherMarket_exists_isEquilibrium_of_isMaxOn
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Codenotti-Varadarajan (NRTV 2007, Chapter 6, Section 6.1.5 p. 139 and Section 6.2 Eqs. \
+    (6.2)-(6.4), pp. 141-142): all 6 points match all ten registered Eisenberg Fisher-market \
+    theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite divisible-good type [Fintype G] over ℝ in \
     FisherMarket with positive buyer budgets and concave, positively homogeneous-of-degree-1 \
     utilities on ℝ_+^G. Proves Euler's identity on ℝ_+^G, unconditional existence of nonnegative \
@@ -144,6 +160,14 @@ register_result "convex-programs-exchange-markets" where
     gjerstadMarket_isWalrasianEquilibrium_half,
     gjerstadMarket_exists_disconnected_equilibria
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Codenotti-Varadarajan (NRTV 2007, Chapter 6, Section 6.4.1 p. 149, Section 6.4.2 Eqs. \
+    (6.7)-(6.9) and Proposition 6.11 pp. 149-150, Section 6.5.1 p. 151): all 6 points match all \
+    eight registered theorems; ellipsoid rounding is explicitly scoped out. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite trader and divisible-good types over ℝ. (1) Section 6.4.1 (p. 149; \
     Nenakov–Primak 1983, Jain 2004): exact two-way equivalence between feasible points (ψ, x) of \
     the logarithmic-price feasibility program and positive-price competitive equilibria \
@@ -169,6 +193,15 @@ register_result "bimatrix-to-leontief-exchange-correspondence" where
     bimatrixLeontiefMarket_isNash_of_equilibriumPrice,
     bimatrixLeontiefMarket_existsUnique_equilibriumPrice_of_isNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Codenotti-Varadarajan (NRTV 2007, Chapter 6, Section 6.1.5 p. 139 and Section 6.5.2 p. 152): \
+    all 6 points match bimatrixLeontiefMarket_isNash_of_equilibriumPrice and \
+    bimatrixLeontiefMarket_existsUnique_equilibriumPrice_of_isNash, including boundary zero \
+    prices; PPAD-completeness is explicitly scoped out. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite strategy sets [Fintype M] [Fintype N] [Nonempty M] [Nonempty N] over ℝ. For \
     any bimatrix game G = (A, B) with strictly positive payoff matrices A, B > 0, constructs the \
     (M ⊕ N)-trader, (M ⊕ N)-good bipartite Leontief exchange economy bimatrixLeontiefMarket G hA \

@@ -21,6 +21,15 @@ register_result "lahaie-pennock-saberi-vohra-locally-envy-free-iff-optimal" wher
   theorems := [
     Cslib.GameTheory.SponsoredSearch.isOptimal_iff_exists_isLocallyEnvyFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    LahaiePennockSaberiVohra2007 (NRTV 2007 Ch. 28, Sec. 28.3.2, Thm. 28.1, p. 706 and Eqs. \
+    (28.9)-(28.10), p. 705): isOptimal_iff_exists_isLocallyEnvyFree faithfully formalizes Theorem \
+    28.1, with the necessary dummy-slot boundary conditions (lastSlot_nonneg, unassigned_noEnvy) \
+    cleanly stated and disclosed in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Static unit-weight position auction with bidder-independent click-through rates \
     μ : Fin k → ℝ (strictly decreasing and positive: StrictAnti μ and ∀ i, 0 < μ i), finite \
     bidder type ι, full assignments σ : Fin k ↪ ι (k slots filled by distinct bidders; requires \
@@ -47,6 +56,15 @@ register_result "lahaie-pennock-saberi-vohra-gsp-equilibrium" where
   theorems := [
     Cslib.GameTheory.SponsoredSearch.exists_isGSPEquilibrium_locallyEnvyFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    LahaiePennockSaberiVohra2007 (NRTV 2007 Ch. 28, Sec. 28.3.2, Thm. 28.2, pp. 706-707): \
+    exists_isGSPEquilibrium_locallyEnvyFree faithfully formalizes Theorem 28.2 with tie-robust \
+    relational GSP equilibrium, dummy-slot boundary conditions, and explicit repairs of the p. 706 \
+    reversed inequality and p. 707 omitted deviation check, all cleanly disclosed in scope. Pinned \
+    source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Static unit-weight generalized second price (GSP) auction with bidder-independent \
     CTRs μ : Fin k → ℝ (strictly decreasing and positive), nonnegative bidder values v : ι → ℝ, \
     and at least k bidders (k ≤ Fintype.card ι), filling all k slots via full embeddings \

@@ -30,6 +30,13 @@ register_result "nrtv-competitive-facility-location-potential" where
     CompetitiveFacilityLocation.isExactPotential,
     CompetitiveFacilityLocation.profit_sub_profit_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Theorem 19.16, Section 19.4.2, pp. 503-504: verified unilateral profit-change \
+    identity and exact potential property of social welfare. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite provider set ι and finite client set J with arbitrary real reservation values \
     value j and connection costs serviceCost j i a. Second-cheapest pricing secondPrice j s i \
     caps competitor connection costs at value j (agreeing with min_{i' ≠ i} c_{j, s_{i'}} \
@@ -53,6 +60,13 @@ register_result "nrtv-competitive-facility-location-pos-fip" where
     CompetitiveFacilityLocation.exists_reflTransGen_isPureNash,
     CompetitiveFacilityLocation.exists_competitiveFacilityLocation_poa_eq_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Corollary 19.17, Section 19.4.2, p. 504: verified pure Nash existence, PoS = 1, \
+    HasFIP convergence, and exact PoA = 2 non-optimality witness. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For finite nonempty provider strategy sets S i and finite client set J: pure Nash \
     equilibria exist, every welfare-maximizing profile is a pure Nash equilibrium (so the price \
     of stability is 1), all improvement and best-response sequences terminate (HasFIP) and reach \
@@ -72,6 +86,13 @@ register_result "nrtv-competitive-facility-location-monotone-basic-utility" wher
     CompetitiveFacilityLocation.isValid_toUtilityGame,
     CompetitiveFacilityLocation.monotone_socialWelfare
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Theorem 19.18, Section 19.4.3, p. 505: verified submodularity, monotonicity, \
+    IsBasic, and IsValid for CompetitiveFacilityLocation.toUtilityGame. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Player-tagged ground set Σ i, S i models the disjoint union of provider location \
     sets. Proves Submodular.IsSubmodular socialWelfare, total profit budget ∑ i, profit i s ≤ \
     socialWelfare (profileSet s), exact marginal contribution profit i s = V(s) - V(s - s_i) \
@@ -85,13 +106,23 @@ register_result "nrtv-monotone-utility-game-poa-two" where
       theorem := "Theorem 19.19",
       locator := "Section 19.4.4, p. 505 and Section 19.5.3, p. 511" },
     { paper := Vetta2002,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Theorems 3 and 5",
+      locator := "Section 3, FOCS 2002 PDF pp. 4-5" }
   ]
   theorems := [
     UtilityGame.IsValid.profileValue_le_two_mul_of_isPureNash,
     UtilityGame.IsValid.profileValue_le_two_mul_expected_of_isMixedNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Theorem 19.19, p. 505 and Section 19.5.3, p. 511 and Vetta (FOCS 2002) Theorems \
+    3 and 5, Section 3, PDF pp. 4-5: verified pure and mixed Nash PoA <= 2 theorems in \
+    UtilityGame/Basic.lean. Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); \
+    https://web.mit.edu/6.454/www/www_fall_2004/gametheory/VettaNashEquilibria.pdf (SHA-256 \
+    f0b372546bf3add4)."
   scope := "For any finite player set ι and any UtilityGame satisfying IsValid (submodular \
     socialValue, total utility at most social welfare, utility at least marginal welfare \
     contribution) with Monotone socialValue: every pure Nash equilibrium s satisfies \
@@ -136,6 +167,13 @@ register_result "nrtv-neighborhood-location-utility-game-tightness" where
     UtilityGame.monotone_neighborhoodGame_socialValue,
     UtilityGame.exists_neighborhoodGame_isPureNash_mul_lt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Exercise 19.16, p. 515: verified monotonicity, validity, and PoA -> 2 tightness \
+    construction for neighborhoodGame. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Both parts (a) and (b) on finite undirected SimpleGraph instances: part (b) proves \
     neighborhoodGame satisfies IsValid and Monotone; part (a) constructs for every ε > 0 a \
     (k + 2)-player graph with a pure Nash equilibrium s of positive welfare and profile o \
@@ -154,6 +192,13 @@ register_result "nrtv-facility-location-opening-costs" where
     CompetitiveFacilityLocation.netWelfare_le_two_mul_add_openingCost_of_isPureNash,
     CompetitiveFacilityLocation.exists_withOpeningCost_poa_gt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Wexler (2007) Section 19.5.3, p. 511 and Exercise 19.17, p. 515: verified basic utility \
+    property with opening costs, V_f(o) <= 2*V_f(s) + F bound, and unbounded-PoA witness. Pinned \
+    source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Both parts (a) and (b): part (a) proves that for every constant C, a 2-provider, \
     1-client instance with nonnegative opening costs, 0 ≤ c ≤ π, and a zero-cost abstain \
     option for each provider (f i a = 0 and c_{j, a} = π_j, implying nonnegative equilibrium \

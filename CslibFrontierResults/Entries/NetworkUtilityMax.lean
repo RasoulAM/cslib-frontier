@@ -100,6 +100,15 @@ register_result "nrtv-dual-congestion-control-lyapunov-convergence" where
     NetworkUtilityModel.IsDualPriceTrajectory.antitoneOn_lyapunov_of_myopic,
     NetworkUtilityModel.IsDualPriceTrajectory.tendsto_of_myopic
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OzdaglarSrikant2007 (NRTV 2007 Ch. 22, Sec. 22.1, Eqs. (22.13)-(22.15), pp. 575-576): all five \
+    registered theorems faithfully formalize the quadratic Lyapunov drift bound, monotonicity, and \
+    global convergence for fixed-bid and myopic dual congestion control, with the Caratheodory \
+    integral model and omitted ODE existence cleanly disclosed in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Continuous-time Carathéodory integral projected dual price trajectories \
     p_l(t) = p_l(0) + ∫_0^t (y_l(s) - c_l)^+_{p_l(s)} ds on [0, ∞) (Eq. (22.13)), accommodating \
     corners where positive link prices hit the projection boundary p_l = 0 under negative excess \
@@ -135,6 +144,16 @@ register_result "nrtv-wireless-max-weight-dual-decomposition-lyapunov" where
     WirelessNetworkModel.IsWirelessDualTrajectory.antitoneOn_lyapunov_of_myopic,
     WirelessNetworkModel.IsWirelessDualTrajectory.tendsto_of_myopic
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OzdaglarSrikant2007 (NRTV 2007 Ch. 22, Sec. 22.1, Eqs. (22.16)-(22.21), pp. 577-578): all nine \
+    registered theorems faithfully formalize the wireless Max-Weight corner-point identity, KKT \
+    characterization, and Lyapunov convergence, with the relaxed fractional schedule model \
+    (IsScheduleDist), Caratheodory trajectory assumption, and omitted distributed scheduler \
+    thoroughly disclosed in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite wireless network WirelessNetworkModel R L S extending NetworkUtilityModel with \
     interference-free link schedules schedule : S → Finset L. Proves the exact Max-Weight linear \
     program corner-point identity (Eq. (22.20)), wireless KKT sufficiency and Farkas-based \

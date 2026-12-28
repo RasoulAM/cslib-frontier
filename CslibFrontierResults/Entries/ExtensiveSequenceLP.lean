@@ -33,6 +33,15 @@ register_result "extensive-perfect-info-embedding" where
     Cslib.GameTheory.Extensive.PerfectInfoTree.toExtensiveTree_isMixedNash_iff,
     Cslib.GameTheory.Extensive.PerfectInfoTree.toExtensiveTree_kuhn_theorem
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against von Stengel \
+    (NRTV 2007, Ch. 3, Section 3.7 pp. 66-68 and Section 3.10 Corollary 3.12 pp. 70-71): all nine \
+    embedding theorems faithfully match singleton-information-set perfect information, perfect \
+    recall, equilibrium preservation, and Kuhn's theorem, with the non-transfer of subgame \
+    perfection honestly noted in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Embeds any finite perfect-information game tree PerfectInfoTree ι with leaves, \
     decision nodes, and finite-support chance nodes into ExtensiveTree ι (T.InfoSet) \
     (fun _ h => h.Act) over ℝ. Every embedded information set is a singleton \
@@ -72,6 +81,15 @@ register_result "extensive-sequence-form-lp-minimax" where
     Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.isSeqNash_iff_exists_seq_lp_optimal,
     Cslib.GameTheory.Extensive.ExtensiveTree.IsZeroSum.exists_behavior_minimax
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against von Stengel \
+    (NRTV 2007, Ch. 3, Sections 3.10-3.11, Theorems 3.13 and 3.14, pp. 72-74): all fifteen \
+    sequence-form LP duality, complementarity, zero-sum minimax, and Nash equivalence theorems \
+    match the source, and scope explicitly discloses that multi-player exists_isBehaviorNash goes \
+    beyond vonStengel2007 and Lemke's algorithm remains open. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite extensive-form game trees over ℝ with PerfectRecall and nonempty finite \
     action sets. For arbitrary [DecidableEq ι] and [Fintype (H i)], bounded dual feasibility \
     (exists_seqMat_transpose_mulVec_ge) and strong LP duality over sequence-form realization plans \

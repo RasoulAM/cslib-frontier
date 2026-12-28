@@ -24,6 +24,16 @@ register_result "hartline-karlin-2007-vcg-frugality-matroid" where
     Cslib.GameTheory.Mechanism.Frugality.spanningTreeFamily_isMatroidBaseFamily,
     Cslib.GameTheory.Mechanism.Frugality.vcg_spanningTree_hasFrugalityRatioLe_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (NRTV 2007 Ch. 13, Sec. 13.5, pp. 351-353 and Ex. 13.12, p. 361): all five \
+    registered theorems faithfully formalize Example 13.51, Definition 13.52, Theorem 13.53, and \
+    Exercise 13.12, with necessary formal-setting hypotheses (IsMonopolyFree, IsAntichain on the \
+    converse, bridgeless connected graph, multiplicative ratio avoiding 0/0) cleanly stated and \
+    disclosed in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Set-system procurement auctions on a finite agent type E ([Fintype E] [DecidableEq E]) \
     with nonempty, monopoly-free feasible family F : Finset (Finset E) and nonnegative real cost \
     profiles (0 ≤ c : E → ℝ). The pay-your-bid Nash benchmark N(c) (`cheapestNash`) is the infimum \
@@ -60,6 +70,15 @@ register_result "hartline-karlin-2007-two-paths-frugality" where
     Cslib.GameTheory.Mechanism.Frugality.sqrtWeightedPathMechanism_isIR,
     Cslib.GameTheory.Mechanism.Frugality.sqrtWeightedPathMechanism_hasFrugalityRatioLe
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.5 p. 351, Section 13.5.1 p. 352 \
+    Definition 13.52, and Section 13.5.1.1 pp. 353-354 Theorem 13.54 and weighted path auction): \
+    faithful on all six criteria across all six registered theorems, with deterministic-mechanism \
+    scope clearly stated. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Deterministic DSIC, individually rational, losers-paid-zero procurement mechanisms on \
     the two vertex-disjoint paths set system `twoDisjointPaths n n'` of lengths n, n' ≥ 1 over \
     nonnegative real cost profiles. Theorem 13.54 is proved with the explicit constant 1 / 2 and \

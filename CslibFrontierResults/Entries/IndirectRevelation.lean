@@ -28,6 +28,15 @@ register_result "gibbard-satterthwaite-single-monotonicity" where
     SocialChoice.SocialChoiceFunction.isSingleMonotone_iff_isStrategyProof,
     SocialChoice.SocialChoiceFunction.isSingleMonotone_iff_isMaskinMonotone
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 9, Section 9.2.4, Definitions 9.4-9.5 and \
+    Proposition 9.6 (p. 214). Statement matches verbatim (accounting for Nisan's reversed \
+    preference notation), with isSingleMonotone_iff_isMaskinMonotone scoped as a derived \
+    finite-electorate corollary. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Proposition 9.6 proves that single-voter monotonicity (Definition 9.5) is equivalent \
     to strategy-proofness (incentive compatibility) on arbitrary voter and alternative types \
     (isSingleMonotone_iff_isStrategyProof); isSingleMonotone_iff_isMaskinMonotone is a derived \
@@ -47,6 +56,16 @@ register_result "gibbard-satterthwaite-nisan-swf-order" where
     SocialChoice.SocialChoiceFunction.nisanSWF_antisymm,
     SocialChoice.SocialChoiceFunction.toWeakRanking_nisanRanking
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan2007 (CUP \
+    2007, Ch. 9, Section 9.2.4, Definition 9.9 pp. 214-215 and Lemma 9.10 p. 215): \
+    nisanSWF_antisymm and toWeakRanking_nisanRanking (together with nisanSWF and nisanRanking) \
+    faithfully formalize that Nisan's pairwise-top extension of any strategy-proof surjective \
+    social choice function on a finite electorate defines a strict linear social welfare function. \
+    Pinned source: \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608)."
   scope := "For finite V and any strategy-proof social choice function f onto A, Nisan's \
     extension nisanSWF (a ≽_P b ↔ f (P.toTopSet {a, b}) = a, Definition 9.9) defines a total, \
     transitive, antisymmetric weak ranking—equivalently a strict Ranking A via nisanRanking."
@@ -66,6 +85,14 @@ register_result "gibbard-satterthwaite-nisan-swf-properties" where
     SocialChoice.SocialChoiceFunction.nisanSWF_isDictator_iff,
     SocialChoice.SocialChoiceFunction.nisanSWF_isDictatorial_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 9, Section 9.2.4, Lemma 9.11 (p. 215; with \
+    Definitions 9.2, 9.7, 9.9 on pp. 212-215). All five theorems match Lemma 9.11 (discharging \
+    implicit n >= 1 via [Nonempty V] or [Nontrivial A] and strengthening non-dictatorship to iff). \
+    Pinned source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf \
+    (SHA-256 83084d9996024ca9)."
   scope := "For finite V and any strategy-proof social choice function f onto A, Nisan's \
     extension nisanSWF (a ≽_P b ↔ f (P.toTopSet {a, b}) = a, Definition 9.9) satisfies \
     unanimity / weak Pareto (under [Nonempty V] or [Nontrivial A], discharging the source's \
@@ -124,6 +151,13 @@ register_result "revelation-principle-restrict-range" where
   theorems := [
     Cslib.GameTheory.IncompleteInfoGame.IsExPostNash.isDominantStrategyEquilibrium_restrictRange
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 9, Section 9.4.1, Definitions 9.21-9.22 and \
+    Proposition 9.23 (pp. 222-223). Exact verbatim match. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For arbitrary player, type, and action spaces (with [DecidableEq ι] for \
     Function.update): restricting each player's action space X i to Set.range (s i) turns any \
     ex-post Nash equilibrium s of an IncompleteInfoGame into a dominant-strategy equilibrium."
@@ -159,6 +193,14 @@ register_result "revelation-principle-ex-post-nash" where
     Cslib.GameTheory.IndirectMechanism.exists_truthful_of_implementsInExPostNash,
     Cslib.GameTheory.IndirectMechanism.revelation_isDSICOn_of_isExPostNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 9, Section 9.4.3, Corollary 9.26 (p. 225; with \
+    Definitions 9.22 and 9.24 on pp. 223-224). All three theorems match Corollary 9.26 verbatim \
+    and generalize cleanly to arbitrary player/type/action spaces and restricted domains. Pinned \
+    source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For arbitrary player, type, action, and outcome types (with [DecidableEq ι]): \
     composing an indirect quasilinear mechanism M with an ex-post Nash equilibrium s yields a \
     truthful direct mechanism M.revelation s implementing the same social choice function with \
@@ -207,6 +249,15 @@ register_result "revenue-equivalence-multiparam-convex" where
     Cslib.GameTheory.BayesianMechanism.integral_payment_eq_of_implementsInBayesNash,
     Cslib.GameTheory.BayesianMechanism.integral_sum_payment_eq_of_implementsInBayesNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nisan, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 9, Section 9.6.3, Theorem 9.46 and proof (pp. \
+    236-237). All three theorems match Theorem 9.46 under Nisan's Assumption 1 (convex valuation \
+    spaces), strictly dropping Assumption 2 (C^1) and finite outcomes while making \
+    measure-theoretic Bochner integrability explicit. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite player set [Fintype ι] [DecidableEq ι] with measurable type spaces T i, \
     arbitrary action spaces X₁, X₂, and arbitrary outcome space Ω (dropping Nisan's Assumption 2 \
     continuous differentiability and finite-Ω assumptions via convex-segment reduction to \

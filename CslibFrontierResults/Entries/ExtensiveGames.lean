@@ -29,6 +29,14 @@ register_result "extensive-zermelo-backward-induction" where
     Cslib.GameTheory.Extensive.PerfectInfoTree.existsUnique_isPureSPE_of_hasNoContinuationTies,
     Cslib.GameTheory.Extensive.PerfectInfoTree.existsUnique_isPureSPE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against von Stengel \
+    (NRTV 2007, Ch. 3, Section 3.8, Algorithm 3.9, pp. 68-69): backwardInduction SPE construction \
+    and existence match Section 3.8 cleanly, and scope transparently identifies the one-shot \
+    deviation and no-ties/distinct-payoffs uniqueness theorems as library additions beyond Section \
+    3.8. Pinned source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf \
+    (SHA-256 83084d9996024ca9)."
   scope := "Finite rooted perfect-information game trees PerfectInfoTree ι with leaves, \
     nonempty finite-action decision nodes, and finite-support chance nodes (for arbitrary \
     DecidableEq ι). Pure strategies assign actions at every decision node of player i, \
@@ -63,6 +71,14 @@ register_result "extensive-sequence-form-kuhn-theorem" where
     Cslib.GameTheory.Extensive.evalMixed_eq_seqPayoffMat,
     Cslib.GameTheory.Extensive.evalBehavior_eq_seqPayoffMat
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against von Stengel \
+    (NRTV 2007, Ch. 3, Sections 3.9-3.10, Propositions 3.10-3.11, Corollary 3.12, and p. 72 \
+    polytope-vertex and bilinear payoff results, pp. 69-72): all eleven theorems match the primary \
+    source cleanly, with exact positive-chance and no-repeated-info-set hypotheses disclosed. \
+    Pinned source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf \
+    (SHA-256 83084d9996024ca9)."
   scope := "Finite multi-player extensive-form game trees ExtensiveTree ι H Act over ℝ with \
     finite information sets and finite nonempty action types. Under PerfectRecall T i, \
     realization plans (E x = e, x ≥ 0) match the nonnegativity, root-1, and flow-conservation \

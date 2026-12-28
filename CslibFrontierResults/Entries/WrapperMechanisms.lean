@@ -28,6 +28,14 @@ register_result "lavi-wrapper-iteration-bound" where
   theorems := [
     Cslib.GameTheory.Mechanism.Wrapper.WrapperProc.termRound_le_of_isProperOn
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lavi (NRTV \
+    2007, Ch. 12, Section 12.5, Definitions 12.36-12.37 p. 322 and Lemma 12.38 p. 323): \
+    WrapperProc.termRound_le_of_isProperOn faithfully proves termination in at most 2 * Nat.log 2 \
+    floor(v_max) + 1 iterations for proper procedures, including the v_max = 1 boundary case. \
+    Pinned source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf \
+    (SHA-256 83084d9996024ca9)."
   scope := "Finite player type `[Fintype N] [DecidableEq N]` and arbitrary item type `M` under \
     arbitrary full-history deterministic strategies. Proves that whenever `P` is proper \
     (`IsProperOn`: feasible, Pareto maximal, shrinking-sets) along a profile `σ` and every \

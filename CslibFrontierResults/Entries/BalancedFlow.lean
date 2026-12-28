@@ -31,6 +31,14 @@ register_result "fisher-equality-network-and-tight-sets" where
     Cslib.GameTheory.Market.LinearFisherMarket.isTightSet_maximalTightSet,
     Cslib.GameTheory.Market.LinearFisherMarket.subset_maximalTightSet
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.3 Lemma 5.2 p. 109, Section 5.6 Lemma 5.3 p. 111, and Section 5.8 p. \
+    115): all six equality-network cut, Invariant, and maximal-tight-set theorems faithfully match \
+    the source. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite good type [Fintype G] in LinearFisherMarket \
     (arbitrary nonnegative supplies supply : G → ℝ, matching Vazirani's unit-supply network when \
     supply g = 1). Instantiates Cslib.Algorithms.Lean.MaxFlow.RealFlow on equalityNetwork with a \
@@ -57,6 +65,15 @@ register_result "fisher-balanced-flows-and-divide-and-conquer" where
     Cslib.GameTheory.Market.LinearFisherMarket.isBalancedFlow_iff_satisfiesPropertyOne,
     Cslib.GameTheory.Market.LinearFisherMarket.balancedFlowProgram_spec
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.7 Lemma 5.4 p. 112, Theorem 5.5 pp. 112-113, and Section 5.7.1 Lemmas \
+    5.6-5.7 and Theorem 5.8 pp. 113-115): all five theorems faithfully match the balanced-flow \
+    uniqueness, Property 1 characterization, and at-most-n max-flow divide-and-conquer \
+    specification in Cslib.FreeM. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite good type [Fintype G] in LinearFisherMarket \
     (arbitrary nonnegative supplies). Proves existence of a balanced flow minimizing the squared \
     ℓ₂ surplus norm (equivalently ℓ₂ norm, isBalancedFlow_iff_sqrt), that every balanced flow is \
@@ -85,6 +102,14 @@ register_result "fisher-finding-tight-sets" where
     Cslib.GameTheory.Market.LinearFisherMarket.ssubset_of_minCut_at_avgRatio,
     Cslib.GameTheory.Market.LinearFisherMarket.findTightSetProgram_spec
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.9, Lemmas 5.9-5.11, pp. 117-118): all four scaled-min-cut and tight-set \
+    search theorems match Lemmas 5.9, 5.10, and 5.11 verbatim, with findTightSetProgram achieving \
+    at most A.card max-flow oracle calls. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite good type [Fintype G] in LinearFisherMarket \
     on any nonempty subset A of goods with positive value p g * supply g > 0. Proves Lemma 5.9 \
     (source cut is a min-cut in N(x · p) for 0 ≤ x ≤ x*, and for x > x* it is not a min-cut and \
@@ -107,6 +132,14 @@ register_result "fisher-rational-equilibria-polynomial-bit" where
     Cslib.GameTheory.Market.LinearFisherMarket.exists_rational_equilibrium_of_nat,
     Cslib.GameTheory.Market.LinearFisherMarket.exists_rational_equilibrium_of_rat
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.2 Theorem 5.1 part 4 pp. 107-108 and Section 5.10 Lemma 5.12 pp. \
+    118-119): all three tight-set denominator and integer/rational equilibrium polynomial-bit \
+    rationality theorems match the source cleanly. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] and finite good type [Fintype G] in unit-supply \
     LinearFisherMarket (supply g = 1). Proves Lemma 5.12: for integer utilities u i g ≤ U and \
     integer budgets e i under positive prices satisfying the Invariant, every good in a tight \

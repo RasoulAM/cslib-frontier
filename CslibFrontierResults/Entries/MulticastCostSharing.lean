@@ -28,7 +28,16 @@ register_result "multicast-sh-group-strategyproof" where
   theorems := [
     Cslib.GameTheory.MulticastInstance.shMechanism_isGroupStrategyproof
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Feigenbaum, \
+    Schapira, and Shenker (NRTV 2007, Ch. 14, Exercise 14.4, printed p. 384 / PDF p. 405) and \
+    Feigenbaum, Papadimitriou, and Shenker (JCSS 63(1), 2001, Sections 2.1-2.2, pp. 24-26): \
+    shMechanism_isGroupStrategyproof faithfully proves the SH half of Exercise 14.4 for arbitrary \
+    finite rooted multicast trees with nonnegative edge costs. Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); http://jmvidal.cse.sc.edu/library/feigenbaum01a.pdf (SHA-256 \
+    2c36af6e042d79ed)."
   scope := "SH half of NRTV 2007 Exercise 14.4 (paired with multicast-mc-gsp-counterexample for \
     the MC half). For any finite rooted multicast tree MulticastInstance V A with nonnegative \
     edge costs (edgeCost_root = 0, 0 ≤ edgeCost v) and finite receiver type [Fintype A] \
@@ -61,7 +70,16 @@ register_result "multicast-mc-gsp-counterexample" where
   corollaries := [
     Cslib.GameTheory.not_mcMechanism_isGroupStrategyproof_singleLink
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Feigenbaum, \
+    Schapira, and Shenker (NRTV 2007, Ch. 14, Exercise 14.4, printed p. 384 / PDF p. 405) and \
+    Feigenbaum, Papadimitriou, and Shenker (JCSS 63(1), 2001, Sections 2.1-2.2, pp. 24-26): the \
+    single-link nonnegative-domain coalition deviation and GSP negation corollary faithfully \
+    answer the MC half of Exercise 14.4. Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); http://jmvidal.cse.sc.edu/library/feigenbaum01a.pdf (SHA-256 \
+    2c36af6e042d79ed)."
   scope := "MC half of NRTV 2007 Exercise 14.4 (paired with multicast-sh-group-strategyproof for \
     the SH half). Exercise 14.4 asks for a counterexample showing that the Marginal Cost (Clarke \
     VCG) multicast mechanism MC is not group-strategyproof; Feigenbaum–Papadimitriou–Shenker \
