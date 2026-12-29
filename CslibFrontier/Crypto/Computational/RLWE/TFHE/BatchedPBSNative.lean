@@ -308,7 +308,7 @@ private theorem mvPBSResidues_zero_mod {d ℓ ℓ_ks n : ℕ}
         ForMathlib.Polynomial.CoeffList.cauchyCoeff, ht]
   have hbody_ext (u : List ℕ) :
       (sampleExtractResidues d 0 (ctMulConstResidues d 0 u ([], []))).2 = 0 := by
-    dsimp only [sampleExtractResidues, ctMulConstResidues]
+    dsimp only [sampleExtractResidues, sampleExtractAtResidues, ctMulConstResidues]
     rw [Nat.mod_zero]
     by_cases hd : 0 < d
     · rw [negacyclicMulResidues, List.getD_eq_getElem?_getD, List.getElem?_map,
