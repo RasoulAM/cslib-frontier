@@ -46,6 +46,16 @@ the announced width of every arc, so its bound takes the extent bound of the dir
 first half of the public check `DirectoryTape.PubOK`: the announced widths sum to at most the
 payload bits.
 
+## Main definitions
+
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.orbitJobSegments`: the issuer segments of
+  the jobs of all terminal positions.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.orbitJobOverhead`: a bound on the bits of
+  the issuer segments of a job, apart from its received bits and its window records.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalArenaBudget` and
+  `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalIssueBudget`: the bounds on the
+  arena and on the issue clock.
+
 ## Main results
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.orbit_job_caps`: a window record of the
@@ -127,6 +137,24 @@ private theorem sum_length_recvList_le {n d r q size : ℕ} (L : Level n d r)
 
 /-! ### The jobs of an orbit -/
 
+/-- A bound on the bits of the issuer segments of a job with an encoded base of at most `baseMax`
+bits, `lanes` input lanes, a claim of `cc` words of `digits` bits and a halo bound `haloMax`, apart
+from two bits per received bit and the charge of its window records:
+`4 * baseMax + 4 * lanes + cc * (8 * digits + 4) + 12 * haloMax + 11`. -/
+@[expose] def orbitJobOverhead (baseMax lanes cc digits haloMax : ℕ) : ℕ :=
+  4 * baseMax + 4 * lanes + cc * (8 * digits + 4) + 12 * haloMax + 11
+
+/-- The bound on the arena of `J` jobs of at most `overhead` bits each, apart from their received
+bits and window records, with `E` directory words of `qDir` bits, `Rc` payload bits and a charge
+`windows` for the window records: `J * overhead + 2 * (2 * E * qDir + 2 * Rc) + windows`. -/
+@[expose] def diagonalArenaBudget (J E qDir Rc overhead windows : ℕ) : ℕ :=
+  J * overhead + 2 * (2 * E * qDir + 2 * Rc) + windows
+
+/-- The bound `5 * arena + 41 * J + 2` on the issue clock of `J` jobs, the steps
+`(jobs.map fun s => s.ticks + 1).sum + 2` of `SegmentIssuer.emit_jobs`, for an arena bound
+`arena`. -/
+@[expose] def diagonalIssueBudget (J arena : ℕ) : ℕ := 5 * arena + 41 * J + 2
+
 /-- Twice the bits of the entries of a lane in its encoding are at most their charge
 `diagonalWindowCost`. -/
 private theorem two_mul_sum_le_cost (d pref : ℕ) (l : List (Option FreeWindowParams)) :
@@ -151,6 +179,25 @@ variable {K D : Type} [CommSemiring K] [Fintype D] [DecidableEq D]
   (origStartRow : List ℕ) (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
   (dst : Fin 23) (headLen R wc sz low clock mLit : ℕ) (ν : Param (n * 2) sz n →₀ ℕ)
   (lam : List (List Bool))
+
+/-- The issuer segments `localJobSegments` of the jobs at all terminal positions, numbered by
+`finProdFinEquiv` and `BitString.equivFin`: job `i`, at the position `x`, has the base `base x.1`,
+the lane data `orbitLocalJobLane` of `x`, the words of the claim `claims i`, the halo words
+`orbitHaloWords` of the guess bits `c` and the bits `DirectoryTape.recvList` that `x` receives from
+a directory record `dir` of a level `L'`. -/
+@[expose] noncomputable def orbitJobSegments (base : Fin (T.outputBases depth k) → LocalJobBase)
+    {Wd : ℕ} (c : BitString (guessBitCharge T T.fieldGrowth r depth k Wd)) {deg q Rc : ℕ}
+    (L' : Level (T.outputBases depth k) deg r)
+    (dir : DirectoryTape.Rec (T.outputBases depth k) deg r q Rc)
+    {cc digits : ℕ} (claims : Fin (T.outputBases depth k * 2 ^ r) → Claim cc digits) :
+    List SegmentIssuer.Segments :=
+  List.ofFn fun i : Fin (T.outputBases depth k * 2 ^ r) =>
+    let x : NumberedPosition _ r :=
+      ((finProdFinEquiv.symm i).1, (BitString.equivFin r).symm (finProdFinEquiv.symm i).2)
+    localJobSegments ⟨base x.1, orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p
+        pc origStartRow adviceV dst headLen R wc sz low clock mLit ν lam x⟩
+      (CompressorClaimRow.words (claims i)) (orbitHaloWords e L c x)
+      (DirectoryTape.recvList L' x dir)
 
 /-- **Window and lane caps.** Write the lane data `orbitLocalJobLane` at a terminal position
 `(b, s)` with its shift as `T.inputLanes r depth - r` zero bits followed by `s`. Then every window
@@ -182,9 +229,9 @@ theorem orbit_job_caps (b : Fin (T.outputBases depth k)) (s : BitString r) (base
     omega
 
 /-- The issuer segments of the job at a terminal position `x` with a base of at most `baseMax`
-bits have at most `4 * baseMax + 4 * T.inputLanes r depth + cc * (8 * digits + 4) +
-12 * unionLengthBound T T.fieldGrowth depth Wd + 11` bits, plus two per received bit and the
-charge `diagonalWindowCost` of the entries of its lane data. -/
+bits have at most `orbitJobOverhead baseMax (T.inputLanes r depth) cc digits
+(unionLengthBound T T.fieldGrowth depth Wd)` bits, plus two per received bit and the charge
+`diagonalWindowCost` of the entries of its lane data. -/
 private theorem bits_length_le (base : LocalJobBase) {baseMax : ℕ}
     (hBase : (eLocalJobBase base).length ≤ baseMax) {Wd : ℕ}
     (c : BitString (guessBitCharge T T.fieldGrowth r depth k Wd))
@@ -194,8 +241,8 @@ private theorem bits_length_le (base : LocalJobBase) {baseMax : ℕ}
       origStartRow adviceV dst headLen R wc sz low clock mLit ν lam x
     (localJobSegments ⟨base, lane⟩ (CompressorClaimRow.words claim) (orbitHaloWords e L c x)
         recv).bits.length ≤
-      4 * baseMax + 4 * T.inputLanes r depth + cc * (8 * digits + 4) +
-        12 * unionLengthBound T T.fieldGrowth depth Wd + 11 + 2 * recv.length +
+      orbitJobOverhead baseMax (T.inputLanes r depth) cc digits
+          (unionLengthBound T T.fieldGrowth depth Wd) + 2 * recv.length +
         (lane.windowParams.map (diagonalWindowCost d pref)).sum := by
   intro lane
   have hJob := length_eLocalJob_orbit_le e (L := L) ⟨base, lane⟩ c x recv claim
@@ -203,25 +250,21 @@ private theorem bits_length_le (base : LocalJobBase) {baseMax : ℕ}
   have hShift : lane.shift.length = T.inputLanes r depth := List.length_ofFn
   have hWin := two_mul_sum_le_cost d pref lane.windowParams
   have hClaim : 4 * (cc * (2 * digits + 1)) = cc * (8 * digits + 4) := by ring
-  rw [localJobSegments_bits]
+  rw [localJobSegments_bits, orbitJobOverhead]
   dsimp only at hJob
   omega
 
-/-- **The arena and the issue clock of the jobs of an orbit.** Number the terminal positions
-`(b, s)` by `finProdFinEquiv` and `BitString.equivFin`, and let job `i` have the base `base b`,
-where every base encodes in at most `baseMax` bits, the lane data `orbitLocalJobLane`, the words
-of the claim `claims i` of `cc` words of `digits` bits, the halo words `orbitHaloWords` of the
-guess bits `c` and the bits `DirectoryTape.recvList` that its position receives from a directory
-record `dir` of a level `L'` of degree `deg`, with `q`-bit directory words and `Rc` payload bits.
-Let `B` be the sum of three terms: for each of the `J` jobs,
-`4 * baseMax + 4 * T.inputLanes r depth + cc * (8 * digits + 4) +
-12 * unionLengthBound T T.fieldGrowth depth Wd + 11`; four times the sum of the bits of the
-`q`-bit directory words of the `T.outputBases depth k * deg * 2 ^ r` arcs and the `Rc` payload
-bits; and the charge
-`diagonalWindowCost d pref` of every entry of the lane data of every position. Then the arenas
-`jobArena` of the issuer segments `localJobSegments` of the jobs sum to at most `B`, and the
-issue clock, the sum over the jobs of one more than their steps `ticks`, is at most
-`5 * B + 41 * J`. -/
+/-- **The arena and the issue clock of the jobs of an orbit.** Let the jobs be the issuer segments
+`orbitJobSegments` of the bases `base b`, where every base encodes in at most `baseMax` bits, the
+claims `claims i` of `cc` words of `digits` bits, the guess bits `c` and a directory record `dir`
+of a level `L'` of degree `deg`, with `q`-bit directory words and `Rc` payload bits.
+Let `B` be the arena bound `diagonalArenaBudget` of the `J` jobs with the per-job bound
+`orbitJobOverhead baseMax (T.inputLanes r depth) cc digits (unionLengthBound T T.fieldGrowth
+depth Wd)`, the `T.outputBases depth k * deg * 2 ^ r` directory words of `q` bits, the `Rc` payload
+bits and the charge `diagonalWindowCost d pref` of every entry of the lane data of every position.
+Then the arenas `jobArena` of the issuer segments `localJobSegments` of the jobs sum to at most
+`B`, and the issue clock, the steps `(segs.map fun sg => sg.ticks + 1).sum + 2` of
+`SegmentIssuer.emit_jobs`, is at most `diagonalIssueBudget J B = 5 * B + 41 * J + 2`. -/
 theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase) {baseMax : ℕ}
     (hBase : ∀ b, (eLocalJobBase (base b)).length ≤ baseMax) {Wd : ℕ}
     (c : BitString (guessBitCharge T T.fieldGrowth r depth k Wd)) {deg q Rc : ℕ}
@@ -231,17 +274,14 @@ theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase
     let lane (x : NumberedPosition (T.outputBases depth k) r) :=
       orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p pc origStartRow adviceV
         dst headLen R wc sz low clock mLit ν lam x
-    let segs := List.ofFn fun i : Fin J =>
-      let x : NumberedPosition _ r :=
-        ((finProdFinEquiv.symm i).1, (BitString.equivFin r).symm (finProdFinEquiv.symm i).2)
-      localJobSegments ⟨base x.1, lane x⟩ (CompressorClaimRow.words (claims i))
-        (orbitHaloWords e L c x) (DirectoryTape.recvList L' x dir)
-    let B := J * (4 * baseMax + 4 * T.inputLanes r depth + cc * (8 * digits + 4) +
-        12 * unionLengthBound T T.fieldGrowth depth Wd + 11) +
-      4 * (T.outputBases depth k * deg * 2 ^ r * q + Rc) +
-      ∑ x, ((lane x).windowParams.map (diagonalWindowCost d pref)).sum
+    let segs := orbitJobSegments e scalar fixed emit addr sel cmp family alu w n t p pc
+      origStartRow adviceV dst headLen R wc sz low clock mLit ν lam base c L' dir claims
+    let B := diagonalArenaBudget J (T.outputBases depth k * deg * 2 ^ r) q Rc
+      (orbitJobOverhead baseMax (T.inputLanes r depth) cc digits
+        (unionLengthBound T T.fieldGrowth depth Wd))
+      (∑ x, ((lane x).windowParams.map (diagonalWindowCost d pref)).sum)
     (segs.map LocalDirectoryGather.jobArena).sum ≤ B ∧
-      (segs.map fun sg => sg.ticks + 1).sum ≤ 5 * B + 41 * J := by
+      (segs.map fun sg => sg.ticks + 1).sum + 2 ≤ diagonalIssueBudget J B := by
   intro J lane segs B
   let pos : Fin J ≃ NumberedPosition (T.outputBases depth k) r :=
     finProdFinEquiv.symm.trans ((Equiv.refl _).prodCongr (BitString.equivFin r).symm)
@@ -251,8 +291,8 @@ theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase
   let f (x : NumberedPosition (T.outputBases depth k) r) := (DirectoryTape.recvList L' x dir).length
   let g (x : NumberedPosition (T.outputBases depth k) r) :=
     ((lane x).windowParams.map (diagonalWindowCost d pref)).sum
-  let ov := 4 * baseMax + 4 * T.inputLanes r depth + cc * (8 * digits + 4) +
-    12 * unionLengthBound T T.fieldGrowth depth Wd + 11
+  let ov := orbitJobOverhead baseMax (T.inputLanes r depth) cc digits
+    (unionLengthBound T T.fieldGrowth depth Wd)
   have hBits (i : Fin J) : (seg i).bits.length ≤ ov + 2 * f (pos i) + g (pos i) :=
     bits_length_le e scalar fixed emit addr sel cmp family alu w n t p pc origStartRow adviceV dst
       headLen R wc sz low clock mLit ν lam _ (hBase _) c (pos i) _ (claims i) d pref
@@ -260,7 +300,9 @@ theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase
     rw [Finset.sum_add_distrib, Finset.sum_add_distrib, ← Finset.mul_sum, Equiv.sum_comp pos f,
       Equiv.sum_comp pos g, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
     have := sum_length_recvList_le L' dir
-    dsimp only [B, ov, f, g]
+    have : 2 * (2 * (T.outputBases depth k * deg * 2 ^ r) * q + 2 * Rc) =
+      4 * (T.outputBases depth k * deg * 2 ^ r * q + Rc) := by ring
+    dsimp only [B, ov, f, g, diagonalArenaBudget]
     omega
   have hTicks : ∑ i : Fin J, ((seg i).ticks + 1) ≤ ∑ i : Fin J, (5 * (ov + 2 * f (pos i) +
       g (pos i)) + 41) := Finset.sum_le_sum fun i _ => by
@@ -270,7 +312,8 @@ theorem orbit_jobs_issue_le (base : Fin (T.outputBases depth k) → LocalJobBase
   rw [show segs = List.ofFn seg from rfl, List.map_ofFn, List.sum_ofFn, List.map_ofFn,
     List.sum_ofFn]
   refine ⟨(Finset.sum_le_sum fun i _ =>
-    (LocalDirectoryGather.jobArena_le_bits_length _).trans (hBits i)).trans hSum, hTicks.trans ?_⟩
+    (LocalDirectoryGather.jobArena_le_bits_length _).trans (hBits i)).trans hSum,
+    Nat.add_le_add_right (hTicks.trans ?_) 2⟩
   rw [Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_const, Finset.card_univ,
     Fintype.card_fin, smul_eq_mul]
   omega
