@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Protocols.OT.BaseOT
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Game.PiHybrid
 import CslibFrontier.Probability.StatisticalDistance.Product
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -159,7 +158,7 @@ theorem ObliviousKEM.correct_of_failProb_eq_zero {PK SK Seed CT Msg : Type}
       let (pk, sk) ← kem.keyGen
       let (ct, key) ← kem.encaps pk
       return (kem.decaps sk ct, some key)).support := by
-    simp only [pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    simp only [rhl_inline, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
     exact ⟨keys, hkeys, ck, hck, rfl⟩
   exact Set.disjoint_left.mp hzero hmem hne
 
@@ -229,11 +228,8 @@ private theorem slot_correct_closeTo {PK SK Seed CT Msg : Type}
         let (pk, sk) ← kem.keyGen
         let (ct, key) ← kem.encaps pk
         return (kem.decaps sk ct, some key)).map fun p => msg + p.2.getD 0 - p.1.getD 0 := by
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, PMF.bind_const, Option.getD_some]
-    · simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm, Option.getD_some]
-      refine congrArg (ProbComp.eval kem.keyGen).bind (funext fun kp => ?_)
-      simp only [PMF.bind_const]
+    cases b <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.bind_const, Option.getD_some]
   rw [hMap, PMF.toOuterMeasure_map_apply]
   have hSub :
       (fun p : Option Msg × Option Msg => msg + p.2.getD 0 - p.1.getD 0) ⁻¹' {msg}ᶜ ⊆
@@ -279,7 +275,7 @@ private theorem eval_pi_twoStep {d : ℕ} {α β γ : Type}
       return fin i s e) := by
   simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_pi_bind p1]
   refine congrArg _ (funext fun a => ?_)
-  simpa only [PMF.map, Function.comp_def, bind_pure_comp, pmf_norm] using
+  simpa only [PMF.map, bind_pure_comp, rhl_inline] using
     (ProbComp.eval_pi_map (fun i => p2 i (a i)) (fun i b => fin i (a i) b)).symm
 
 private theorem piFin_twoStep_closeTo {d : ℕ} {α β γ : Type}
@@ -355,7 +351,7 @@ independent real keypair `(pk, sk)` and oblivious seed `sFake` per slot, retaini
       cases hγ : γ i <;>
         simpa only [p1, p2, fin, hγ, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind] using
           slot_correct_closeTo kem (γ i) (m i (γ i))
-    simpa only [p1, p2, fin, pmf_norm] using hpi
+    simpa only [p1, p2, fin, rhl_inline] using hpi
 
 /-- Explicit failure probability of `ObliviousKEM.toTwoMsgBaseOTScheme`. -/
 @[simp] theorem ObliviousKEM.toTwoMsgBaseOTScheme_failProb {PK SK Seed CT Msg : Type}
@@ -493,7 +489,7 @@ theorem ObliviousKEM.eval_senderHybridDist_eq_update {PK SK Seed CT Msg : Type}
               return fun b => if b = γ j then pk else kem.obliviousPk sFake)) >>=
         fun msg1 => D (msg1, fun i => m i (γ i))) := by
   rw [← Game.eval_piSlotDistinguisher]
-  simp only [ObliviousKEM.senderHybridDist, pmf_norm]
+  simp only [ObliviousKEM.senderHybridDist, rhl_inline]
 
 /-- The real OT-Sender first-flight transcript distribution factors slotwise as `OracleComp.pi` of
 `senderSlotReal`. -/
@@ -503,8 +499,9 @@ theorem ObliviousKEM.eval_sender_real_view {PK SK Seed CT Msg : Type}
     (ProbComp.eval ((kem.toTwoMsgBaseOTScheme d).toBaseOTScheme.exec m γ)).map
         BaseOTResult.senderTranscript =
       ProbComp.eval (OracleComp.pi fun i => kem.senderSlotReal (γ i)) := by
-  simp only [TwoMsgBaseOTScheme.toBaseOTScheme, ObliviousKEM.toTwoMsgBaseOTScheme, pmf_norm,
-    PMF.bind_const]
+  simp only [TwoMsgBaseOTScheme.toBaseOTScheme, ObliviousKEM.toTwoMsgBaseOTScheme,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind, PMF.pure_bind,
+    PMF.pure_map, PMF.bind_const]
   have hm := ProbComp.eval_pi_map
     (fun _ : Fin d => do
       let (pk, sk) ← kem.keyGen
@@ -518,9 +515,8 @@ theorem ObliviousKEM.eval_sender_real_view {PK SK Seed CT Msg : Type}
           let sFake ← ProbComp.uniform Seed
           return (pk, sk, sFake))) =
       ProbComp.eval (OracleComp.pi fun i => kem.senderSlotReal (γ i)) :=
-    ProbComp.eval_pi_congr fun _ => by simp only [ObliviousKEM.senderSlotReal, pmf_norm]
-  rw [hcongr] at hm
-  exact hm.symm
+    ProbComp.eval_pi_congr fun _ => by simp only [ObliviousKEM.senderSlotReal, rhl_inline]
+  exact (hcongr ▸ hm).symm
 
 /-- Feeding a real public key from `kem.keyGen` into `senderHybridDist ... j` produces the `j`-th
 sender hybrid distribution. -/
@@ -533,7 +529,7 @@ theorem ObliviousKEM.eval_senderHybridDist_real {PK SK Seed CT Msg : Type}
           (Game.hybridFamily (fun i => kem.senderSlotReal (γ i)) (fun _ => kem.senderSlotSim) j.val)
         >>= fun msg1 => D (msg1, fun i => m i (γ i))) := by
   rw [← Game.eval_piSlotDistinguisher_real]
-  simp only [ObliviousKEM.senderSlotReal, ObliviousKEM.senderHybridDist, pmf_norm]
+  simp only [ObliviousKEM.senderSlotReal, ObliviousKEM.senderHybridDist, rhl_inline]
 
 /-- Feeding an oblivious public key `kem.obliviousPk s` (`s ←$ Seed`) into `senderHybridDist ... j`
 produces the `(j + 1)`-th sender hybrid distribution. -/
@@ -553,12 +549,11 @@ theorem ObliviousKEM.eval_senderHybridDist_ideal {PK SK Seed CT Msg : Type}
       let sFake ← ProbComp.uniform Seed
       return fun b => if b = γ j then kem.obliviousPk s else kem.obliviousPk sFake) := by
     cases hγ : γ j <;> simp only [ObliviousKEM.senderSlotSim, rhl_inline]
-    · refine congrArg _ (funext fun s0 => congrArg _ (funext fun s1 => congrArg PMF.pure ?_))
-      funext b
-      cases b <;> rfl
+    · exact congrArg _ (funext fun _ => congrArg _ (funext fun _ => congrArg PMF.pure
+        (funext fun b => by cases b <;> rfl)))
     · rhl_swap left s1 to_front
   rw [← Game.eval_piSlotDistinguisher_ideal]
-  simp only [ProbComp.eval_bind, hslot, ObliviousKEM.senderHybridDist, pmf_norm]
+  simp only [hslot, ObliviousKEM.senderHybridDist, rhl_inline]
 
 /-- **Corrupted OT-Sender Concrete Reduction for `ObliviousKEM.toTwoMsgBaseOTScheme`:**
 bounds `corruptSenderAdvantage` against `simOTSender` (for the sender view `msg1`, omitting
@@ -588,7 +583,7 @@ theorem ObliviousKEM.corruptSenderAdvantage_toTwoMsgBaseOTScheme_le {PK SK Seed 
         (fun _ => kem.senderSlotSim),
       ← kem.eval_senderHybridDist_real m γ D j, ← kem.eval_senderHybridDist_ideal m γ D j]
     rfl
-  simpa only [ObliviousKEM.simOTSender, pmf_norm] using hsum
+  simpa only [ObliviousKEM.simOTSender, rhl_inline] using hsum
 
 /-- Evaluating `recvHybridDist ... j chal` is distributionally identical to updating slot `j` of
 the `j`-th receiver hybrid family to the single-slot challenge distribution. -/
@@ -613,7 +608,7 @@ theorem ObliviousKEM.eval_recvHybridDist_eq_update {PK SK Seed CT Msg : Type}
                   else (chal.ct, m j (!γ j) + chal.key)⟩)) >>=
         fun slots => D (fun i => m i (γ i), ObliviousKEM.packRecvView γ slots)) := by
   rw [← Game.eval_piSlotDistinguisher]
-  simp only [ObliviousKEM.recvHybridDist, pmf_norm]
+  simp only [ObliviousKEM.recvHybridDist, rhl_inline]
 
 /-- The real OT-Receiver transcript distribution factors slotwise as `OracleComp.pi recvSlotReal`
 packed through `packRecvView`. -/
@@ -653,7 +648,8 @@ theorem ObliviousKEM.eval_recv_real_view {PK SK Seed CT Msg : Type} [Fintype See
     · rhl_swap left e1 before sFake
   rw [← ProbComp.eval_pi_congr hslot, ← eval_pi_twoStep]
   simp only [TwoMsgBaseOTScheme.toBaseOTScheme, ObliviousKEM.toTwoMsgBaseOTScheme,
-    ObliviousKEM.packRecvView, p1, q2, mkSlot, pmf_norm]
+    ObliviousKEM.packRecvView, p1, q2, mkSlot, ProbComp.eval_bind, ProbComp.eval_pure,
+    PMF.map_bind, PMF.bind_bind, PMF.pure_bind, PMF.pure_map]
 
 /-- Feeding a real oblivious-key encapsulation into `recvHybridDist ... j` produces the `j`-th
 receiver hybrid distribution. -/
@@ -671,10 +667,10 @@ theorem ObliviousKEM.eval_recvHybridDist_real {PK SK Seed CT Msg : Type}
             (fun i => kem.recvSlotSim (γ i) (m i (γ i))) j.val)
         >>= fun slots => D (fun i => m i (γ i), ObliviousKEM.packRecvView γ slots)) := by
   rw [← Game.eval_piSlotDistinguisher_real]
-  simp only [ObliviousKEM.recvSlotReal, ObliviousKEM.recvHybridDist, pmf_norm]
-  pmf_swap with s kp
-  pmf_swap with eF eR
-  rfl
+  simp only [ObliviousKEM.recvSlotReal, ObliviousKEM.recvHybridDist, rhl_inline]
+  rhl_swap right sFake to_front
+  exact congrArg _ (funext fun _ => (PMF.bind_comm _ _ _).trans
+    (congrArg _ (funext fun _ => PMF.bind_comm _ _ _)))
 
 /-- Feeding an independent uniform key into `recvHybridDist ... j` produces the `(j + 1)`-th
 receiver hybrid distribution. -/
@@ -698,9 +694,10 @@ theorem ObliviousKEM.eval_recvHybridDist_ideal {PK SK Seed CT Msg : Type}
   rhl_swap right u to_front
   rw [ProbComp.eval_uniform]
   relabel_uniform (Equiv.addLeft (m j (!γ j))) with u
-  pmf_swap with kp eR
-  pmf_swap with s eF
-  rw [ProbComp.eval_pure, PMF.pure_bind, Equiv.coe_addLeft]
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, Equiv.coe_addLeft]
+  rhl_swap right sFake to_front
+  exact congrArg _ (funext fun _ => (PMF.bind_comm _ _ _).trans
+    (congrArg _ (funext fun _ => PMF.bind_comm _ _ _)))
 
 /-- **Corrupted OT-Receiver Concrete Reduction for `ObliviousKEM.toTwoMsgBaseOTScheme`:**
 bounds `corruptReceiverAdvantage` against `simOTReceiver` (for the declared receiver state
@@ -732,7 +729,7 @@ theorem ObliviousKEM.corruptReceiverAdvantage_toTwoMsgBaseOTScheme_le {PK SK See
         (fun i => kem.recvSlotSim (γ i) (m i (γ i))),
       ← kem.eval_recvHybridDist_real m γ D j, ← kem.eval_recvHybridDist_ideal m γ D j]
     rfl
-  simpa only [ObliviousKEM.simOTReceiver, pmf_norm] using hsum
+  simpa only [ObliviousKEM.simOTReceiver, rhl_inline] using hsum
 
 end SecurityProofs
 
@@ -794,7 +791,7 @@ private example :
         obliviousPk := fun _ => ()
         failProb := 1 / 4
         decapsCorrect := by
-          simp only [pmf_norm, ProbComp.eval_uniform, PMF.toOuterMeasure_bind_apply,
+          simp only [rhl_inline, ProbComp.eval_uniform, PMF.toOuterMeasure_bind_apply,
             PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq]
           rw [tsum_fintype, Finset.sum_eq_single (0 : ZMod 4)]
           · simp [PMF.uniformOfFintype_apply, ZMod.card]
@@ -832,7 +829,7 @@ private example :
         (ProbComp.eval ((kemFail.toTwoMsgBaseOTScheme 2).toBaseOTScheme.exec
           (fun _ _ => 0) (fun _ => false))).support := by
       simp only [TwoMsgBaseOTScheme.toBaseOTScheme, ObliviousKEM.toTwoMsgBaseOTScheme, kemFail,
-        pmf_norm, ProbComp.eval_pi_bind, ProbComp.eval_pi_uniform, ProbComp.eval_pi_pure,
+        rhl_inline, ProbComp.eval_pi_bind, ProbComp.eval_pi_uniform, ProbComp.eval_pi_pure,
         PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, PMF.mem_support_uniformOfFintype]
       refine ⟨fun _ => (), trivial, fun _ => 0, trivial, fun _ => 0, trivial, ?_⟩
       ext <;> simp
@@ -847,19 +844,19 @@ private example :
   · have h := kemFail.corruptSenderAdvantage_toTwoMsgBaseOTScheme_le (d := 2) m γ D
     have h0 : ∀ j : Fin 2, kemFail.obliviousPkAdvantage (kemFail.senderHybridDist m γ D j) = 0 :=
       fun _ => by
-        simp [ObliviousKEM.obliviousPkAdvantage, kemFail, pmf_norm, PMF.uniformOfFintype_unit]
+        simp [ObliviousKEM.obliviousPkAdvantage, kemFail, rhl_inline, PMF.uniformOfFintype_unit]
     simp only [h0, Finset.sum_const_zero, add_zero] at h
     exact h.trans_eq (by norm_num [kemFail])
   · have h := kemS.corruptSenderAdvantage_toTwoMsgBaseOTScheme_le (d := 2) m γ D
     have h0 : ∀ j : Fin 2, kemS.obliviousPkAdvantage (kemS.senderHybridDist m γ D j) = 0 :=
       fun _ => by
-        simp [ObliviousKEM.obliviousPkAdvantage, kemS, baseS, pmf_norm, PMF.uniformOfFintype_unit]
+        simp [ObliviousKEM.obliviousPkAdvantage, kemS, baseS, rhl_inline, PMF.uniformOfFintype_unit]
     simp only [h0, Finset.sum_const_zero, add_zero] at h
     exact le_antisymm (by simpa [kemS] using h) zero_le
   · have h := kemR.corruptReceiverAdvantage_toTwoMsgBaseOTScheme_le (d := 2) m γ D
     have h0 : ∀ j : Fin 2, kemR.obliviousEncapsAdvantage (kemR.recvHybridDist m γ D j) = 0 :=
       fun _ => by
-        simp [ObliviousKEM.obliviousEncapsAdvantage, kemR, baseR, pmf_norm, PMF.bind_const]
+        simp [ObliviousKEM.obliviousEncapsAdvantage, kemR, baseR, rhl_inline, PMF.bind_const]
     simp only [h0, Finset.sum_const_zero, add_zero] at h
     exact le_antisymm (by simpa [kemR] using h) zero_le
 

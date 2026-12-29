@@ -27,7 +27,7 @@ import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -442,9 +442,9 @@ private theorem eval_mlkemRoIndCcaGame_eq_eager
   let dJ : Z × CT → PMF K := fun _ => ProbComp.eval sampleKey
   dsimp only [mlkemRoIndCcaGame, mlkemEagerIndCcaGame, MLKEMTransform.keyGenWith,
     MLKEMTransform.encapsWith]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
   peel_binds ks z
-  pmf_hoist (ProbComp.eval sampleMsg)
+  rhl_swap right m to_front
   peel_binds mStar
   have hprod : ProbComp.eval (Prod.mk <$> sampleKey <*> pke.sampleCoins) =
       (ProbComp.eval sampleKey).bind fun k => (ProbComp.eval pke.sampleCoins).map (k, ·) := by
@@ -462,18 +462,11 @@ private theorem eval_mlkemRoIndCcaGame_eq_eager
       OracleComp.interpret (mlkemEagerHandler pke G J ⟨ks.2, ks.1, H ks.1, z⟩
         (pke.encDet ks.1 mStar kr.2))
         (A ⟨ks.1, pke.encDet ks.1 mStar kr.2, if b then kRand else kr.1⟩)]
-  conv_rhs =>
-    enter [1]
-    dsimp only [dG]
-    rw [hprod]
-  conv_rhs =>
-    rw [_root_.PMF.bind_bind]
-    simp only [_root_.PMF.bind_map, Function.comp_def]
-    rw [_root_.PMF.bind_comm]
-  peel_binds rStar kReal
-  pmf_hoist (pi (Function.update dG (mStar, H ks.1) (_root_.PMF.pure (kReal, rStar))))
-  peel_binds G
-  pmf_hoist (pi dJ)
+  dsimp only [dG]
+  rw [hprod]
+  simp only [rhl_inline]
+  rhl_swap left kRand after J
+  rhl_swap left kReal to_front
 
 /-! #### Hop 1: Decoupling `J(dk.seed, c)` to an independent fallback table `Jfb : CT → K` -/
 
@@ -593,12 +586,9 @@ private theorem mlkemExpect_hitSeed_le
           fun q _ => mlkemLogZ q)
         (A ⟨pk, pke.encDet pk m (G (m, H pk)).2, if b then kRand else (G (m, H pk)).1⟩)).run
         []).map fun x => decide (z ∈ x.2)) true ≤ qJ * pSeed := by
-  refine bind_apply_le_on_support _ fun _ _ => ?_
-  iterate 5
-    rw [_root_.PMF.bind_comm (ProbComp.eval sampleSeed)]
-    refine bind_apply_le_on_support _ fun _ _ => ?_
-  dsimp only [_root_.PMF.map]
-  rw [_root_.PMF.bind_comm (ProbComp.eval sampleSeed)]
+  simp only [mlkemExpect, _root_.PMF.map, rhl_inline]
+  rhl_swap left z after x
+  iterate 6 refine bind_apply_le_on_support _ fun _ _ => ?_
   refine bind_apply_le_on_support _ fun x hx => ?_
   have hlen : x.2.length ≤ qJ := by
     simpa using OracleComp.length_le_of_mem_support_traceHandler (hq.boundJ _) _
@@ -641,9 +631,10 @@ private theorem mlkem_advantage_eagerIndCcaGame_eagerFbGame_le
           (A ⟨pk, c, if b then kRand else (G (m, H pk)).1⟩)) := by
     dsimp only [mlkemEagerIndCcaGame, mlkemExpect, MLKEMTransform.keyGenWith,
       MLKEMTransform.encapsWith, mlkemGTable, mlkemJTable]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     peel_binds ks z G
-    pmf_hoist (ProbComp.eval sampleMsg)
+    rhl_swap left m to_front
+    rhl_swap right m to_front
     peel_binds m
     conv_lhs =>
       rw [pi_eq_bind_map_resample_injOn (ProbComp.eval sampleKey)
@@ -775,9 +766,8 @@ private theorem mlkemGlueG_law
       dsimp only [Scheme.coinTable]
       rw [← hp, ← pi_map (f := fun _ (ab : R × K) => (ab.2, ab.1))]
       congr 1 with m : 1
-      simp only [μ, Seq.seq, ProbComp.eval_bind, ProbComp.eval_map, pmf_norm, _root_.PMF.map,
-        Function.comp_def]
-      pmf_swap
+      simp only [μ, Seq.seq, rhl_inline, _root_.PMF.map]
+      rhl_swap left x to_front
     rw [hsplit]
     congr 1 with G_fo : 1
     have hinj : Function.Injective (fun m : M => (false, m, S.pke.encDet pk m (G_fo m))) :=
@@ -791,7 +781,7 @@ private theorem mlkemGlueG_law
   conv_rhs =>
     rw [pi_eq_bind_map_piEquivPiSubtypeProd_symm P (fun _ : M × Hk => μ),
       ← hslice, ← pi_map_restrict (fun x => ¬P x) (fun _ => μ)]
-  simp only [pmf_norm, Function.comp_def]
+  simp only [rhl_inline]
   congr 1 with G_fo : 1
 
 private theorem mlkemToFoHandler_interpret_eq [DecidableEq Hk] [DecidableEq CT]
@@ -846,26 +836,25 @@ private theorem mlkem_eagerFbGame_eq_fo_eagerFbGame
     rw [ProbComp.eval_replicateFin]
     exact pi_map_comp_equiv _ (Fintype.equivFin (Z × CT))
   -- Unfold both games and peel off the adversary coins and key-generation draws.
-  simp only [mlkemToFoAdversary, pmf_norm]
-  pmf_hoist (ProbComp.eval A.coins)
+  simp only [mlkemToFoAdversary, rhl_inline]
+  rhl_swap right ω to_front
   peel_binds ω
   simp only [mlkemEagerFbGame, Scheme.eagerFbGame, Scheme.keyGenNotBot,
-    Scheme.encapsNotBot, Scheme.encapsBot, encT, pmf_norm]
+    Scheme.encapsNotBot, Scheme.encapsBot, encT, rhl_inline]
   unfold Scheme.eagerFbHandler
   dsimp only
-  pmf_hoist (ProbComp.eval S.pke.keyGen)
+  rhl_swap right gAux after kRand
+  rhl_swap right jTbl after gAux
   peel_binds ks
   simp_rw [_root_.PMF.bind_const]
   -- Rewrite the `G` table using `mlkemGlueG_law`, then reindex the auxiliary tables `gAux`, `jTbl`.
   dsimp only [mlkemGTable, mlkemJTable] at *
   rw [← mlkemGlueG_law S H ks.1]
-  simp only [Scheme.coinTable, Scheme.keyTable, pmf_norm, Function.comp_def]
+  simp only [Scheme.coinTable, Scheme.keyTable, rhl_inline]
   simp_rw [← hg, ← hj, _root_.PMF.bind_map, Function.comp_def]
-  pmf_hoist (ProbComp.eval (OracleComp.replicateFin (Fintype.card (M × Hk))
-    (Prod.mk <$> S.sampleKey <*> S.pke.sampleCoins)))
-  peel_binds gAux
-  pmf_hoist (ProbComp.eval (OracleComp.replicateFin (Fintype.card (Z × CT)) S.sampleKey))
-  peel_binds jTbl G_fo H_fo Jfb mStar kRand
+  rhl_swap right gAux after H
+  rhl_swap right jTbl after gAux
+  peel_binds G_fo H_fo gAux jTbl Jfb mStar kRand
   -- Identify the composed `FO-notbot` handler with `mlkemEagerFbHandler` query by query.
   simp only [mlkemGlueG, ↓reduceIte]
   rw [OracleComp.interpret_interpret]

@@ -14,7 +14,7 @@ import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 
@@ -217,7 +217,7 @@ theorem pc_honest_complete {Seed PK SK K : Type} {bCt bBlind bKc bKey : ℕ}
     ∃ out : PCClientOutput bKc bKey,
       pcRespond S seed otpPad kdfPc ch = some out ∧
       pcVerify st out.serverConfirm = some out.clientKey := by
-  simp only [pcChallenge, pcChallengeOfEnc, pmf_norm, PMF.mem_support_map_iff] at hmem
+  simp only [pcChallenge, pcChallengeOfEnc, rhl_inline, PMF.mem_support_map_iff] at hmem
   obtain ⟨⟨ct, k⟩, hsupp, hpair⟩ := hmem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
   have hdec := hcorr ct k hsupp
@@ -419,7 +419,7 @@ private theorem eval_pcPreCompIdealGame
       (ProbOracleComp.runWith (roDistHandler w)
         (A ⟨ch.encC, ch.clientConfirm, st.serverConfirm, st.serverKey⟩) []).map Prod.fst := by
   simp only [pcPreCompIdealGame, pcChallengeOfEnc, pcKdfSplit, ProbOracleComp.eval_runState,
-    eval_roHandler, eval_sampleBits, pmf_norm]
+    eval_roHandler, eval_sampleBits, rhl_inline]
   have hinner (enc : BitString bCt × K) :
       ((BitString.uniformList w).bind fun rawOtp => (BitString.uniformList w).bind fun rawPc =>
         (ProbOracleComp.runWith (roDistHandler w)
@@ -445,7 +445,7 @@ private theorem eval_pcPreCompIdealGame
         (ProbOracleComp.runWith (roDistHandler w)
           (A ⟨pcEncryptPayload enc.1 kemBlind (BitString.ofList (bCt + bBlind) rawOtp),
             cc, sc, key⟩) []).map Prod.fst) (map_split3Bits_uniformList hbPc)
-    simpa only [pmf_norm, Function.comp_def] using h2
+    simpa only [rhl_inline] using h2
   simp_rw [hinner, PMF.bind_const, PMF.map, Function.comp_def]
 
 /-- **Pre-compromise session-key & transcript indistinguishability (§8.1.2):** given an ideal
@@ -474,8 +474,8 @@ theorem apake_preCompromise_keyInd_le
         [(pcConfirmKey encTh encK sk th ch.encC enc.2, rawPc), (pcOtpKey sk, rawOtp)]).map
         Prod.fst := by
     simp only [pcPreCompRealGame, ProbOracleComp.eval_runState, eval_roHandler, eval_sampleBits,
-      BitString.eval_sampleList, pmf_norm]
-    pmf_swap
+      BitString.eval_sampleList, rhl_inline, PMF.map]
+    rhl_swap left sk after rawPc
   rw [Experiment.advantage, hreal, eval_pcPreCompIdealGame S pk kemBlind hbOtp hbPc A,
     ← Game.closeTo_iff_advantage_le, coe_nat_div_pow_eq_mul_inv]
   dsimp only [pcChallengeOfEnc, pcKdfSplit]
@@ -544,11 +544,11 @@ private theorem succProbability_rawPc_verify_eq {α : Type} {bKc bKey w : ℕ} (
     have hv (sc sc' : BitString bKc) (key : BitString bKey) :
         (pcVerify ⟨sc, key⟩ sc').isSome = decide (sc' = sc) := by
       simp only [isSome_pcVerify, eq_comm]
-    simp only [hv, pmf_norm]
+    simp only [hv, rhl_inline]
     refine congrArg _ (funext fun a => ?_)
     have hsp := congrArg (fun ν => ν.bind fun p : BitString bKc × BitString bKc =>
       (run a p.1).map fun sc' => decide (sc' = p.2)) (map_splitBits_uniformList hbKc)
-    simpa only [pmf_norm, Function.comp_def] using hsp
+    simpa only [rhl_inline] using hsp
   rw [hg, Game.succProbability_bind_uniformOfFintype_decide_eq, BitString.card, Nat.cast_pow,
     Nat.cast_ofNat]
 
@@ -564,7 +564,7 @@ private theorem pcClientConfirm_miss_le
     List.lookup_eq_none_iff.2 fun e he => bne_iff_ne.2 fun hq => hpre e he (Or.inl hq.symm)
   dsimp only [pcClientConfirmCheck, roDistHandler]
   rw [Cslib.memoize_of_none _ _ _ hlkO]
-  simp only [pmf_norm, PMF.bind_apply]
+  simp only [rhl_inline, PMF.bind_apply]
   refine (tsum_le_tsum fun rawOtp => mul_le_mul_of_nonneg_left ?_ zero_le).trans_eq
     (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
   set otpPad := BitString.ofList (bCt + bBlind) rawOtp
@@ -582,7 +582,7 @@ private theorem pcClientConfirm_miss_le
         beq_eq_false_iff_ne.mpr (pc_tag_disj encTh encK sk sk th ch.encC k).symm, hlkP]
     dsimp only
     rw [Cslib.memoize_of_none _ _ _ hlkC]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     have hresp : (fun v => (pcRespond S seed otpPad
         (fun _ _ => pcKdfSplit (bKey := 0) v) ch).isSome) =
         (fun x => decide (x = ch.clientConfirm)) ∘ BitString.ofList bKc := by
@@ -683,8 +683,8 @@ theorem apake_preCompromise_serverConfirm_auth_le
             [(pcConfirmKey encTh encK sk th p.2.encC enc.2, rawPc), (pcOtpKey sk, rawOtp)]).map
             Prod.fst).map fun sc' => (pcVerify p.1 sc').isSome := by
       simp only [pcPreCompServerConfirmForgeGame, mk, ProbOracleComp.eval_runState, eval_roHandler,
-        eval_sampleBits, BitString.eval_sampleList, pmf_norm]
-      pmf_swap
+        eval_sampleBits, BitString.eval_sampleList, rhl_inline, PMF.map]
+      rhl_swap left sk after rawPc
     rw [hreal, ← Game.closeTo_iff_advantage_le, coe_nat_div_pow_eq_mul_inv]
     dsimp only [gDrop]
     peel_binds enc rawOtp rawPc
@@ -707,7 +707,7 @@ theorem apake_preCompromise_serverConfirm_auth_le
             (F ⟨encC, BitString.ofList bKc rawPc⟩) []).map Prod.fst).map fun sc' =>
             (pcVerify (bKey := 0) ⟨BitString.ofList bKc (rawPc.drop bKc),
               BitString.ofList 0 (rawPc.drop (bKc + bKc))⟩ sc').isSome := by
-      simp only [gDrop, mk, pcChallengeOfEnc, pcKdfSplit, pmf_norm, Function.comp_def]
+      simp only [gDrop, mk, pcChallengeOfEnc, pcKdfSplit, rhl_inline]
     rw [hg]
     exact succProbability_rawPc_verify_eq (bKey := 0) hbKc _
       (fun encC cc => (ProbOracleComp.runWith (roDistHandler w) (F ⟨encC, cc⟩) []).map Prod.fst)
@@ -788,8 +788,7 @@ theorem isPPTOn_apakeKemDistinguisher (encV : V ↪ List Bool) (encPK : PK ↪ L
           [(pcConfirmKey encTh encK sk th encC ch.key, rawPc), (pcOtpKey sk, rawOtp)])) := by
     realize_ppt [pcConfirmKey, pcOtpKey, tagPc, tagOtp]
   exact (hprep.bind hrun).congr fun ch => by
-    simp only [apakeKemDistinguisher, pcChallengeOfEnc, pcKdfSplit, pmf_norm, PMF.map,
-      Function.comp_def]
+    simp only [apakeKemDistinguisher, pcChallengeOfEnc, pcKdfSplit, rhl_inline, PMF.map]
 
 private theorem closeTo_drop_pcConfirmKey [Fintype K] [Nonempty K] {α : Type}
     (encTh : Th ↪ List Bool) (encK : K ↪ List Bool)
@@ -840,8 +839,8 @@ theorem apake_postCompromise_keyInd_le [Fintype K] [Nonempty K]
       by
       simp only [KEM.cpaExperiment, D, E, SeededKEM.toKEMForBlind, apakeKemDistinguisher,
         pcChallengeOfEnc, pcKdfSplit, ↓reduceIte, hsampleKey, ProbOracleComp.eval_runState,
-        eval_roHandler, BitString.eval_sampleList, pmf_norm]
-      pmf_swap
+        eval_roHandler, BitString.eval_sampleList, rhl_inline, PMF.map]
+      rhl_swap left key after rawPc
     have hrhs : ProbComp.eval (pcPostCompIdealGame (w := w) S sampleSeed v kemBlind sk A) =
         (ProbComp.eval E.keyGen).bind fun keys => (ProbComp.eval (S.encaps keys.1)).bind fun enc =>
         (BitString.uniformList w).bind fun rawOtp => (BitString.uniformList w).bind fun rawPc =>
@@ -852,9 +851,8 @@ theorem apake_postCompromise_keyInd_le [Fintype K] [Nonempty K]
             BitString.ofList bKey (rawPc.drop (bKc + bKc))⟩⟩)
           [(pcOtpKey sk, rawOtp)]).map Prod.fst := by
       simp only [pcPostCompIdealGame, E, ProbOracleComp.eval_runState, eval_roHandler,
-        eval_sampleBits, BitString.eval_sampleList, pmf_norm]
-      refine congrArg _ (funext fun keys => congrArg _ (funext fun enc =>
-        congrArg _ (funext fun rawOtp => ?_)))
+        eval_sampleBits, BitString.eval_sampleList, rhl_inline]
+      peel_binds keys enc rawOtp
       have hsp := congrArg (fun μ => μ.bind fun
         (p : BitString bKc × BitString bKc × BitString bKey) =>
         match p with
@@ -864,14 +862,14 @@ theorem apake_postCompromise_keyInd_le [Fintype K] [Nonempty K]
               ⟨pcEncryptPayload enc.1 kemBlind (BitString.ofList (bCt + bBlind) rawOtp),
                 cc, sc, key⟩⟩) [(pcOtpKey sk, rawOtp)]).map Prod.fst)
         (map_split3Bits_uniformList hbPc)
-      simpa only [pmf_norm, PMF.map, PMF.pure_bind, Function.comp_def] using hsp.symm
+      simpa only [rhl_inline, PMF.map] using hsp.symm
     rw [hlhs, hrhs, ← Game.closeTo_iff_advantage_le, coe_nat_div_eq_mul_inv Fintype.card_ne_zero]
     peel_binds keys enc rawOtp rawPc
     exact closeTo_drop_pcConfirmKey encTh encK sk th _ rawPc rawOtp _ (hQ _)
   have hreal : ProbComp.eval (pcPostCompRealGame (w := w) S sampleSeed encTh encK v kemBlind sk th
       A) = ProbComp.eval (E.cpaExperiment sampleKey D false) := by
     simp only [KEM.cpaExperiment, pcPostCompRealGame, E, D, SeededKEM.toKEMForBlind,
-      Bool.false_eq_true, ↓reduceIte, pmf_norm]
+      Bool.false_eq_true, ↓reduceIte, rhl_inline]
   simp only [Experiment.advantage, indCpaAdvantage, hreal]
   game_trans [ProbComp.eval (E.cpaExperiment sampleKey D true)] using [le_rfl, hhop]
 
@@ -937,8 +935,7 @@ private theorem succProbability_pcPostCompForgeDropGame
         (run p (BitString.ofList bKc rawPc)).map fun sc' =>
           (pcVerify (bKey := 0) ⟨BitString.ofList bKc (rawPc.drop bKc),
             BitString.ofList 0 (rawPc.drop (bKc + bKc))⟩ sc').isSome := by
-    simp only [pcPostCompForgeDropGame, run, pcChallengeOfEnc, pcKdfSplit, pmf_norm,
-      Function.comp_def]
+    simp only [pcPostCompForgeDropGame, run, pcChallengeOfEnc, pcKdfSplit, rhl_inline]
   rw [hg]
   exact succProbability_rawPc_verify_eq hbKc _ run
 
@@ -979,7 +976,7 @@ theorem isPPTOn_apakeKemForgeDistinguisher (encV : V ↪ List Bool) (encPK : PK 
     realize_ppt [pcConfirmKey, pcOtpKey, tagPc, tagOtp]
   exact (hprep.bind hrun).congr fun ch => by
     simp only [apakeKemForgeDistinguisher, pcChallengeOfEnc, pcKdfSplit, isSome_pcVerify,
-      pmf_norm, PMF.map, Function.comp_def]
+      rhl_inline, PMF.map]
 
 /-- **Single-session post-compromise client-impersonation resistance (§8.1, §11.5):** with stolen
 server verifier `(v, pk, kem_blind)` (`v` independent of `sampleSeed`) and known `SK`, without a
@@ -1015,8 +1012,9 @@ theorem apake_postCompromise_clientAuth_le [Fintype K] [Nonempty K]
             Prod.fst).map fun sc' => (pcVerify st sc').isSome := by
       simp only [gIndT, KEM.cpaExperiment, D, E, SeededKEM.toKEMForBlind,
         apakeKemForgeDistinguisher, pcChallengeOfEnc, pcKdfSplit, ↓reduceIte, hsampleKey,
-        ProbOracleComp.eval_runState, eval_roHandler, BitString.eval_sampleList, pmf_norm]
-      pmf_swap
+        ProbOracleComp.eval_runState, eval_roHandler, BitString.eval_sampleList, rhl_inline,
+        PMF.map]
+      rhl_swap left key after rawPc
     rw [hlhs, ← Game.closeTo_iff_advantage_le, coe_nat_div_eq_mul_inv Fintype.card_ne_zero]
     dsimp only [gDrop, pcPostCompForgeDropGame]
     peel_binds keys enc rawOtp rawPc
@@ -1025,7 +1023,7 @@ theorem apake_postCompromise_clientAuth_le [Fintype K] [Nonempty K]
   rw [show ProbComp.eval (pcPostCompForgeGame (w := w) S sampleSeed encTh encK v kemBlind sk th F) =
     ProbComp.eval (E.cpaExperiment sampleKey D false) by
     simp only [KEM.cpaExperiment, pcPostCompForgeGame, E, D, SeededKEM.toKEMForBlind,
-      Bool.false_eq_true, ↓reduceIte, pmf_norm]]
+      Bool.false_eq_true, ↓reduceIte, rhl_inline]]
   calc Game.succProbability (ProbComp.eval (E.cpaExperiment sampleKey D false))
       ≤ Game.succProbability gIndT + indCpaAdvantage E sampleKey D :=
         Game.succProbability_le_add_of_advantage_le le_rfl
@@ -1057,7 +1055,7 @@ private noncomputable def toySeededKEM :
 private theorem toySeededKEM_correctFor (seed blind : BitString 8) :
     toySeededKEM.CorrectFor seed blind := by
   intro ct k hmem
-  simp only [toySeededKEM, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+  simp only [toySeededKEM, rhl_inline, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
   obtain ⟨x, _, hx⟩ := hmem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
   rfl
@@ -1140,17 +1138,14 @@ private example :
   have hind1 : indCpaAdvantage (toySeededKEM.toKEMForBlind (sampleBits 8) z8) (sampleBits 8)
       (apakeKemDistinguisher (w := 24) (encBitString 8) (encBitString 8) z8 z8 z8 z8 A1) = 0 := by
     simp only [indCpaAdvantage, Experiment.advantage, KEM.cpaExperiment, SeededKEM.toKEMForBlind,
-      toySeededKEM, apakeKemDistinguisher, A1, Bool.false_eq_true, ↓reduceIte,
-      ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, eval_roHandler, pmf_norm, PMF.bind_const, Game.advantage_self]
+      toySeededKEM, apakeKemDistinguisher, A1, Bool.false_eq_true, ↓reduceIte, rhl_inline,
+      PMF.bind_const, Game.advantage_self]
   have hind2 : indCpaAdvantage (toySeededKEM.toKEMForBlind (sampleBits 8) z8) (sampleBits 8)
       (apakeKemForgeDistinguisher (w := 24) (encBitString 8) (encBitString 8) z8 z8 z8 z8 F1) =
       0 := by
     simp only [indCpaAdvantage, Experiment.advantage, KEM.cpaExperiment, SeededKEM.toKEMForBlind,
       toySeededKEM, apakeKemForgeDistinguisher, pcChallengeOfEnc, pcKdfSplit, F1,
-      Bool.false_eq_true, ↓reduceIte, ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, eval_roHandler, pmf_norm,
-      PMF.bind_const, Game.advantage_self]
+      Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.bind_const, Game.advantage_self]
   rw [hind1, zero_add, BitString.card] at h1
   rw [hind2, zero_add, BitString.card] at h2
   exact ⟨by simpa only [Nat.cast_one, Nat.cast_pow, Nat.cast_ofNat] using h1,

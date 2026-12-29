@@ -20,10 +20,9 @@ import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Mixture
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.NormNum
@@ -214,7 +213,7 @@ theorem deniabilityRealGame_consistencyCheck [DecidableEq CT] [Fintype R] [Nonem
     (S : SenderDeniableScheme PK SK M R CT) (m_fake : M) :
     deniabilityRealGame S m_fake (consistencyCheck S) = PMF.pure true := by
   rw [deniabilityRealGame, deniabilityRealView]
-  simp only [pmf_norm, consistencyCheck]
+  simp only [rhl_inline, consistencyCheck]
   exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp _ =>
     Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => by simp
 
@@ -728,7 +727,7 @@ private lemma uniform_swapWitnessAt_bind {n : ℕ} {α : Type*} (idx : Fin (2 * 
         (PMF.uniformOfFintype W).bind fun w' => G (w, w')) =
       (PMF.uniformOfFintype ((Fin (2 * n) → W) × W)).bind G := by
     rw [← Probability.PMF.uniformOfFintype_prod]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
   exact (hpair (fun p => Function.uncurry F (swapWitnessAt idx p))).trans <|
     (Probability.PMF.uniformOfFintype_bind_equiv (swapWitnessAt idx) (Function.uncurry F)).trans
       (hpair (Function.uncurry F)).symm
@@ -827,9 +826,10 @@ private lemma cdnoDrop_eq_injectSampleS (TS : TranslucentSet PK SK U W) {n : ℕ
         cdnoEnc TS n pk b_real ⟨j, π, w, u⟩ := by
       simpa only [hval, idx] using hct
     rw [hval, ← hct']
-  simp only [hdrop, TranslucentSet.sampleSDist, pmf_norm]
-  pmf_hoist (PMF.uniformOfFintype (Fin (2 * n) → U))
-  pmf_swap with u
+  simp only [hdrop, TranslucentSet.sampleSDist, rhl_inline]
+  rhl_swap left u to_front
+  rhl_swap right u to_front
+  refine congrArg (PMF.bind _) (funext fun u => ?_)
   exact uniform_swapWitnessAt_bind idx
     (fun w w_old => D (cdnoSingleSlotView TS pk b_fake j' π w u (TS.sampleS pk w_old)))
 
@@ -888,8 +888,7 @@ private lemma deniabilityRealGame_cdno_eq (TS : TranslucentSet PK SK U W) (n : �
     deniabilityRealGame (cdnoScheme TS n) b_fake D =
       TS.keyGen.bind fun kp =>
         (PMF.uniformOfFintype (Fin n)).bind fun j => cdnoRealAtBlock TS n kp.pk b_fake j D := by
-  rw [deniabilityRealGame, deniabilityRealView, cdnoScheme]
-  simp only [pmf_norm]
+  simp only [deniabilityRealGame, deniabilityRealView, cdnoScheme, rhl_inline]
   exact congrArg (PMF.bind _) (funext fun _ => uniform_cdnoCoins_bind _)
 
 /-- On equal messages `b_real = b_fake`, `deniabilityFakeGame` equals `deniabilityRealGame`. -/
@@ -898,7 +897,7 @@ private lemma deniabilityFakeGame_cdno_diag (TS : TranslucentSet PK SK U W) (n :
     deniabilityFakeGame (cdnoScheme TS n) b b D = deniabilityRealGame (cdnoScheme TS n) b D := by
   cases b <;>
     simp only [deniabilityFakeGame, deniabilityFakeView, deniabilityRealGame, deniabilityRealView,
-      cdnoScheme, cdnoFake, pmf_norm]
+      cdnoScheme, cdnoFake, rhl_inline]
 
 /-- **CDNO exact `1 / n` count-shift bound (unconditional)**: for every translucent set `TS`,
 every `n ≥ 1`, every pair of bits `(b_real, b_fake)`, and every computationally unbounded coercer
@@ -928,12 +927,11 @@ private lemma deniabilityFakeGame_cdno_true_false_eq (TS : TranslucentSet PK SK 
       TS.keyGen.bind fun kp =>
         (PMF.uniformOfFintype (Fin n)).bind fun j =>
           cdnoInjectAtBlock TS n kp.pk false j (TS.sampleSDist kp.pk) D := by
-  rw [deniabilityFakeGame, deniabilityFakeView, cdnoScheme]
-  simp only [pmf_norm]
+  simp only [deniabilityFakeGame, deniabilityFakeView, cdnoScheme, rhl_inline]
   refine congrArg (PMF.bind _) (funext fun kp => ?_)
   rw [uniform_cdnoCoins_bind]
   refine congrArg (PMF.bind _) (funext fun j => congrArg (PMF.bind _) (funext fun π => ?_))
-  simp only [cdnoFake, pmf_norm]
+  simp only [cdnoFake, rhl_inline]
   exact cdnoDrop_eq_injectSampleS TS kp.pk true false j j π rfl D
 
 /-- Unfolding `deniabilityFakeGame` for `b_real = false, b_fake = true` into block-wise
@@ -948,8 +946,7 @@ private lemma deniabilityFakeGame_cdno_false_true_eq (TS : TranslucentSet PK SK 
             cdnoInjectAtBlock TS n kp.pk true ⟨j.val - 1, by omega⟩ (TS.sampleSDist kp.pk) D
           else
             cdnoZeroFallback TS n kp.pk D := by
-  rw [deniabilityFakeGame, deniabilityFakeView, cdnoScheme]
-  simp only [pmf_norm]
+  simp only [deniabilityFakeGame, deniabilityFakeView, cdnoScheme, rhl_inline]
   refine congrArg (PMF.bind _) (funext fun kp => ?_)
   rw [uniform_cdnoCoins_bind]
   refine congrArg (PMF.bind _) (funext fun j => ?_)
@@ -963,11 +960,11 @@ private lemma deniabilityFakeGame_cdno_false_true_eq (TS : TranslucentSet PK SK 
     have hidx : (⟨2 * j.val - 1, by omega⟩ : Fin (2 * n)) =
         ⟨cdnoSlotCount true j', cdnoSlotCount_lt true j'⟩ :=
       Fin.ext (by simp only [cdnoSlotCount_true, j']; omega)
-    simp only [cdnoFake, hpos, ↓reduceDIte, pmf_norm, hidx]
+    simp only [cdnoFake, hpos, ↓reduceDIte, rhl_inline, hidx]
     exact cdnoDrop_eq_injectSampleS TS kp.pk false true j j' π hslot D
   · have hj0 : j = ⟨0, NeZero.pos n⟩ := Fin.ext (by dsimp only; omega)
     subst hj0
-    simp only [hpos, ↓reduceDIte, cdnoZeroFallback, cdnoFake, pmf_norm]
+    simp only [hpos, ↓reduceDIte, cdnoZeroFallback, cdnoFake, rhl_inline]
 
 /-- **Unconditional CDNO triangle-inequality decomposition**: for every translucent set `TS`,
 `n ≥ 1`, bits `(b_real, b_fake)`, and coercer `D`, the real-vs-fake sender-deniability advantage is
@@ -1071,15 +1068,14 @@ private lemma bind_cdnoSlotDistinguisher_eq (TS : TranslucentSet PK SK U W) (n :
   simp only [hunf]
   cases b_real <;> cases b_fake
   · simp only [PMF.bind_const]
-  · dsimp only
-    pmf_hoist (PMF.uniformOfFintype (Fin n))
-    pmf_swap with j
+  · rhl_swap left j to_front
+    refine congrArg (PMF.bind _) (funext fun j => ?_)
     split_ifs with hpos
     · dsimp only [cdnoInjectAtBlock]
-      pmf_swap
+      rhl_swap left x after u
     · simp only [PMF.bind_const]
   · dsimp only [cdnoInjectAtBlock]
-    pmf_swap
+    rhl_swap left x after u
   · simp only [PMF.bind_const]
 
 /-- **CDNO single-slot reduction identity (uniform branch)**: feeding a uniform element of `U` to
@@ -1471,8 +1467,8 @@ private example :
   let D : DeniabilityView Unit Bool (CDNOCoins 1 (Fin 100) Unit) (Fin 2 → Fin 100) → Game :=
     fun v => PMF.pure (decide (v.ct (v.coins.perm 0) = 0))
   have hreal : deniabilityRealGame (cdnoScheme fin100TranslucentSet 1) true D = PMF.pure true := by
-    rw [deniabilityRealGame, deniabilityRealView, cdnoScheme]
-    simp only [fin100TranslucentSet, pmf_norm, D]
+    simp only [deniabilityRealGame, deniabilityRealView, cdnoScheme, fin100TranslucentSet,
+      rhl_inline, D]
     refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
     simp [cdnoEnc, cdnoSlotCount_true]
   have hhyb : cdnoHybridGame fin100TranslucentSet 1 false true D =

@@ -22,7 +22,7 @@ import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -256,7 +256,7 @@ private theorem evalWith_otPrecompProtocol_bind_view {k : ℕ} {R α : Type} [Ad
     rw [PMF.bind_map]
     rfl
   rw [hreal, ← perfectSemiHonestPrivate_otPrecomp k R {i} x, eval_idealJoint]
-  simp [batchOTFunctionality, Functionality.ofDeterministic, pmf_norm]
+  simp [batchOTFunctionality, Functionality.ofDeterministic, rhl_inline]
 
 private theorem succProbability_uniformChoice_senderOnline {k : ℕ} {R β : Type}
     [AddGroup R] [Fintype R] [Fintype β] [Nonempty β] [DecidableEq β]
@@ -286,10 +286,10 @@ private theorem succProbability_uniformChoice_senderOnline {k : ℕ} {R β : Typ
       rw [evalWith_otPrecompProtocol_bind_view 0 x
         fun v => (ProbComp.eval (A v)).map fun b' => decide (b' = proj c)]
       simp only [otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte,
-        ProbComp.eval_uniform, pmf_norm, Finset.restrict, hx0]
+        ProbComp.eval_uniform, rhl_inline, Finset.restrict, hx0]
     · rw [← hproj]
-      simp only [pmf_norm]
-      pmf_swap
+      simp only [rhl_inline]
+      rhl_swap left c after d
   rw [h1]
   exact Game.succProbability_bind_eq_of_support _ fun r _ =>
     Game.succProbability_bind_uniformOfFintype_decide_eq _
@@ -410,7 +410,7 @@ theorem succProbability_otPrecompPayloadCoordGuessGame {k : ℕ → ℕ} {R : �
       rw [evalWith_otPrecompProtocol_bind_view 1 x
         fun v => (ProbComp.eval (A n v)).map fun v' => decide (v' = m (j n) (!(c n (j n))))]
       simp only [otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte,
-        ProbComp.eval_uniform, pmf_norm, Finset.restrict, batchOTAnswer, hx0, hx1]
+        ProbComp.eval_uniform, rhl_inline, Finset.restrict, batchOTAnswer, hx0, hx1]
       rfl
     trans (PMF.uniformOfFintype ({p : Fin (k n) × Bool // p ≠ p₀} → R n)).bind fun rest =>
         (PMF.uniformOfFintype (R n)).bind fun val =>
@@ -419,7 +419,7 @@ theorem succProbability_otPrecompPayloadCoordGuessGame {k : ℕ → ℕ} {R : �
               (PMF.uniformOfFintype (Fin (k n) → R n)).bind fun rnot =>
                 (guess rest b rb rnot).map fun v' => decide (v' = val)
     · relabel_uniform e.symm
-    · pmf_swap
+    · rhl_swap left val after rnot
   rw [heq]
   exact Game.succProbability_bind_eq_of_support _ fun rest _ =>
     Game.succProbability_bind_eq_of_support _ fun b _ =>
@@ -533,19 +533,19 @@ theorem closeTo_randomOTWorld_biasedChoice (k : ℕ) (R : Type)
       (PMF.uniformOfFintype ({j : Fin k // j ≠ j₀} → Bool)).map fun bTail =>
         randomOTAnswer r ((Equiv.funSplitAt j₀ Bool).symm (bit, bTail))
   have h1 : ProbComp.eval (randomOTWorld k R () q) = (PMF.uniformOfFintype Bool).bind tail := by
-    rw [eval_randomOTWorld, randomOTDist, ← PMF.uniformOfFintype_prod, PMF.map_bind]
-    simp only [tail, pmf_norm]
+    rw [eval_randomOTWorld, randomOTDist, ← PMF.uniformOfFintype_prod]
+    simp only [tail, rhl_inline]
     trans (PMF.uniformOfFintype (Fin k → Bool → R)).bind fun r =>
         (PMF.uniformOfFintype Bool).bind fun bit =>
           (PMF.uniformOfFintype ({j : Fin k // j ≠ j₀} → Bool)).map fun bTail =>
             randomOTAnswer r ((Equiv.funSplitAt j₀ Bool).symm (bit, bTail))
     · refine congrArg (PMF.bind _) (funext fun r => ?_)
       relabel_uniform ← (Equiv.funSplitAt j₀ Bool).symm
-    · pmf_swap
+    · rhl_swap left bit to_front
   have h2 : ProbComp.eval (biasedChoiceRandomOTWorld k R j₀ a b () q) =
       ((PMF.uniformOfFintype (Fin b)).map fun i : Fin b => decide (i.val < a)).bind tail := by
-    simp only [biasedChoiceRandomOTWorld, tail, ProbComp.eval_uniform, pmf_norm]
-    pmf_swap
+    simp only [biasedChoiceRandomOTWorld, tail, ProbComp.eval_uniform, rhl_inline, PMF.map]
+    rhl_swap left idx to_front
   rw [h1, h2]
   refine CloseTo.bind_left ?_ _
   rw [Game.closeTo_iff_coe_advantage_le, advantage_uniformBool_uniformFin_decide_lt,
@@ -627,10 +627,9 @@ theorem advantage_otPrecomp_biasedChoice_eq (k : ℕ) (R : Type)
       jointIdealGame (batchOTFunctionality k R) {0} (otPrecompSim k R {0})
         (Fin.cases m fun _ _ => false) (otPrecompChoiceMaskDistinguisher j₀) 0 =
         PMF.uniformOfFintype Bool := by
-    simp only [jointIdealGame, ProbComp.eval_bind, eval_idealJoint, batchOTFunctionality,
-      Functionality.ofDeterministic, otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte,
-      ProbComp.eval_uniform, pmf_norm, otPrecompChoiceMaskDistinguisher, otPrecompView0,
-      PMF.bind_const]
+    simp only [jointIdealGame, eval_idealJoint, batchOTFunctionality, Functionality.ofDeterministic,
+      otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte, ProbComp.eval_uniform,
+      rhl_inline, otPrecompChoiceMaskDistinguisher, otPrecompView0, PMF.bind_const]
     exact Probability.PMF.uniformOfFintype_pi_map_eval (π := fun _ : Fin k => Bool) j₀
   have hreal :
       jointRealGame (otPrecompProtocol k R) (biasedChoiceRandomOTWorld k R j₀ a b) {0}
@@ -641,7 +640,7 @@ theorem advantage_otPrecomp_biasedChoice_eq (k : ℕ) (R : Type)
         fun _ => false := rfl
     generalize (Fin.cases (motive := (batchOTSpec k R).Query ()) m fun _ _ => false) = x at hx1 ⊢
     simp only [jointRealGame, Protocol.realJoint, evalWith_otPrecompProtocol_of_world,
-      biasedChoiceRandomOTWorld, ProbComp.eval_uniform, pmf_norm, Prod.map, Finset.restrict,
+      biasedChoiceRandomOTWorld, ProbComp.eval_uniform, rhl_inline, Prod.map, Finset.restrict,
       otPrecompChoiceMaskDistinguisher, otPrecompView0, otPrecompMaskChoice, Round.deliverMessage,
       hr1, hx1, Bool.false_xor, Equiv.funSplitAt_symm_apply, ↓reduceDIte, PMF.bind_const, PMF.map]
   rw [hideal, hreal, advantage_uniformBool_uniformFin_decide_lt]
@@ -757,13 +756,13 @@ theorem perfectSemiHonestPrivate_batchOTToRandomOT (k : ℕ) (R : Type) [Fintype
           fun i : Fin 2 => match i with | ⟨0, _⟩ => r | ⟨1, _⟩ => b := by
     rw [OracleComp.pi_succ, OracleComp.pi_succ, OracleComp.pi_zero]
     dsimp only [batchOTToRandomOTProtocol, batchOTToRandomOTCoins, Fin.succ_zero_eq_one]
-    simp only [ProbComp.eval_uniform, pmf_norm, PMF.map]
+    simp only [ProbComp.eval_uniform, rhl_inline, PMF.map]
     refine congrArg (PMF.bind _) (funext fun r => congrArg (PMF.bind _) (funext fun b =>
       congrArg PMF.pure (funext fun i => ?_)))
     fin_cases i <;> rfl
   rw [hpi]
   simp only [batchOTToRandomOTSim, batchOTToRandomOTProtocol, batchOTWorld, Steps.evalWith_oracle,
-    Steps.evalWith_done, pmf_norm, Prod.map, Finset.restrict, randomOTAnswer]
+    Steps.evalWith_done, rhl_inline, Prod.map, Finset.restrict, randomOTAnswer]
   refine congrArg (PMF.bind _) (funext fun r => congrArg (PMF.bind _) (funext fun b =>
     congrArg PMF.pure (Prod.ext (funext fun ⟨i, _⟩ => ?_) (funext fun i => ?_))))
   · fin_cases i <;>
@@ -897,8 +896,8 @@ private theorem not_otPrecomp_indistinguishableWithin_of_extract {Resource : Typ
     have hresOut : ({p} : Finset (Fin 2)).restrict (batchOTAnswer (x a₀ n₀)) =
         ({p} : Finset (Fin 2)).restrict (batchOTAnswer (x a₁ n₀)) :=
       funext fun ⟨_, hi⟩ => Finset.mem_singleton.mp hi ▸ hout a₀ a₁
-    rw [jointIdealGame, ProbComp.eval_bind, eval_idealJoint, hD]
-    simp only [batchOTFunctionality, Functionality.ofDeterministic, pmf_norm, hresIn, hresOut]
+    simp only [jointIdealGame, rhl_inline, eval_idealJoint, hD, batchOTFunctionality,
+      Functionality.ofDeterministic, hresIn, hresOut]
     change ((ProbComp.eval (S n₀ (({p} : Finset (Fin 2)).restrict (x a₁ n₀))
       (({p} : Finset (Fin 2)).restrict (batchOTAnswer (x a₁ n₀))))).map
       ((fun a => decide (a = a₀)) ∘ extractV)) true = _
@@ -1051,7 +1050,7 @@ theorem not_otPrecomp_samePad_indistinguishableWithin {Resource : Type*}
     fun mUnsel => ?_
   dsimp only [Protocol.realJoint, extractV]
   rw [evalWith_otPrecompProtocol_of_world, PMF.map_comp]
-  simp only [samePadRandomOTWorld, ProbComp.eval_uniform, pmf_norm, ↓reduceDIte]
+  simp only [samePadRandomOTWorld, ProbComp.eval_uniform, rhl_inline, ↓reduceDIte]
   refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
     Probability.PMF.bind_eq_pure_of_forall_mem_support fun b _ =>
       congrArg PMF.pure (funext fun j => ?_)
@@ -1113,9 +1112,8 @@ theorem not_otPrecomp_fixedChoice_indistinguishableWithin {Resource : Type*}
     hadm (by simpa [Fintype.card_fun, Fintype.card_bool, Fintype.card_fin] using hε)
     (fun _ _ => rfl) (fun _ _ => rfl) fun c => ?_
   have : Nonempty (R n₀) := ⟨0⟩
-  dsimp only [Protocol.realJoint, extractV]
-  rw [evalWith_otPrecompProtocol_of_world, PMF.map_comp]
-  simp only [fixedChoiceRandomOTWorld, ProbComp.eval_uniform, pmf_norm, ↓reduceDIte]
+  simp only [Protocol.realJoint, extractV, evalWith_otPrecompProtocol_of_world,
+    fixedChoiceRandomOTWorld, ProbComp.eval_uniform, rhl_inline, ↓reduceDIte]
   refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ =>
     congrArg PMF.pure (funext fun j => ?_)
   change (c j ^^ b₀ n₀ j ^^ b₀ n₀ j) = c j
@@ -1173,7 +1171,7 @@ theorem succProbability_otPrecompNoSwapOutputError_ge {k : ℕ → ℕ} {R : ℕ
     dsimp only [otPrecompNoSwapProtocol]
     rw [ProbComp.eval_pi_pure (fun _ => ()), PMF.pure_bind, Steps.evalWith_oracle,
       eval_randomOTWorld, randomOTDist]
-    simp only [Steps.evalWith_message, Steps.evalWith_done, pmf_norm]
+    simp only [Steps.evalWith_message, Steps.evalWith_done, rhl_inline]
     change ((PMF.uniformOfFintype _).map ev) true ≤ ((PMF.uniformOfFintype _).map _) true
     refine Probability.PMF.map_true_mono _ fun ⟨r, b⟩ _ h => ?_
     simp only [ev, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
@@ -1200,8 +1198,8 @@ theorem succProbability_otPrecompNoSwapOutputError_ge {k : ℕ → ℕ} {R : ℕ
         Probability.PMF.eval_uniformOfFintype_pi_eq_const (ι := Fin (k n)) (α := Bool) j₀ (!c₀)
     have hcard : (Fintype.card (R n) : ℝ≥0∞)⁻¹ ≤ 1 :=
       ENNReal.inv_le_one.mpr (Nat.one_le_cast.mpr Fintype.card_pos)
-    rw [← PMF.uniformOfFintype_prod, PMF.map_bind]
-    simp only [ev, pmf_norm, PMF.map]
+    rw [← PMF.uniformOfFintype_prod]
+    simp only [ev, rhl_inline, PMF.map]
     rw [Probability.PMF.bind_and_apply_true _ _
         (fun r : Fin (k n) → Bool → R n => !decide (r j₀ false = r j₀ true))
         (fun b : Fin (k n) → Bool => decide (b j₀ = !c₀)),
