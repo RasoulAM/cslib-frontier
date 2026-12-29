@@ -34,6 +34,7 @@ that set global registers (`SetGlobals`); the move stays abstract (`mvF`), as in
 
 ## Main results
 
+* `frameAt_unique`: registers hold the frame of at most one row.
 * `descentLine_child_task`: the child row of a line is the right factor, a copy or the first
   task of the stored task, at the budget and the moved environment of the descriptor.
 * `frameAt_frameArgsAt`: the child arguments hold the frame of the child row.
@@ -109,6 +110,21 @@ and the registers `Y` store its suffixes (possibly with more below) and its envi
 def FrameAt (A : RowArgIdx) (Y : RowCallIdx) (r : DescentRow P) (g : List ℕ) : Prop :=
   (A.task.map (g.getD · 0)) = .ofTask (.ofTask r.task) ∧ g.getD A.budget 0 = r.budget ∧
     Y.Stores (.ofTask r.task) (ofEnv r.env) g
+
+/-- **Registers hold the frame of at most one row**: the call of the arguments
+(`RowArgIdx.call_of_stores`) gives the task, the budget and the environment of the row. -/
+theorem frameAt_unique {A : RowArgIdx} {Y : RowCallIdx} {r r' : DescentRow P} {g : List ℕ}
+    (h : FrameAt A Y r g) (h' : FrameAt A Y r' g) : r = r' := by
+  obtain ⟨hτ, hb, hσ, -⟩ := RowCallData.mk.inj ((RowArgIdx.call_of_stores h.1 h.2.1 rfl
+    h.2.2).symm.trans (RowArgIdx.call_of_stores h'.1 h'.2.1 rfl h'.2.2))
+  have hT : r.task = r'.task := (RowTaskData.toTask_ofTask r.task).symm.trans (by
+    simp only [hτ]
+    exact RowTaskData.toTask_ofTask r'.task)
+  have hE : r.env = r'.env := (toEnv_ofEnv r.env).symm.trans
+    ((congrArg (toEnv P) hσ).trans (toEnv_ofEnv r'.env))
+  cases r
+  cases r'
+  simp_all
 
 /-- **The writes of the child arguments in place**, by the kind of the descriptor: the right
 factor (with the left factor in `AL`), the copy (with the pushed stacks), or the first task go to

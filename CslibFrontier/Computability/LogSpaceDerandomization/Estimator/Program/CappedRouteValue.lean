@@ -178,25 +178,6 @@ variable {read p N ζBits ηBits c margin base low M₀ tokens admits K}
 
 /-! ### The search -/
 
-/-- The retention tests of two rows whose frame the registers hold agree. -/
-private theorem keep_agree {Org : List ℕ → Prop} {kp m : ℕ}
-    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y Org kp m)
-    {g₁ : List ℕ} {r r' : DescentRow P} (hr : FrameAt A Y r g₁) (hr' : FrameAt A Y r' g₁)
-    (hog : Org g₁) (hg : width g₁ ≤ G)
-    {a b : ℕ} (ha : a < 2 ^ s) (hb : b < 2 ^ s) :
-    (descentCandidates read p N ζBits ηBits c margin r (Y.curAt g₁ : ZMod P)).keep (r.group a) b =
-      (descentCandidates read p N ζBits ηBits c margin r' (Y.curAt g₁ : ZMod P)).keep
-        (r'.group a) b := by
-  obtain ⟨hH, hpre, -, hQ⟩ := hk g₁ a b ⟨r, hr⟩ hog hg ha hb
-  obtain ⟨y, -, hy⟩ := hH hpre _ rfl
-  obtain ⟨-, hv⟩ := hQ _ _ hy
-  have h := (hv r hr).symm.trans (hv r' hr')
-  revert h
-  cases (descentCandidates read p N ζBits ηBits c margin r (Y.curAt g₁ : ZMod P)).keep
-    (r.group a) b <;>
-    cases (descentCandidates read p N ζBits ηBits c margin r' (Y.curAt g₁ : ZMod P)).keep
-      (r'.group a) b <;> simp
-
 /-- **The test of the search** at the candidate `k` in the local register `7`: it changes only the
 local registers `2`, `4` and `6`, and leaves in `6` a positive value exactly if `k` is kept and
 has `o` kept candidates below it, for the row `r₀` whose frame the registers hold. -/
@@ -250,30 +231,6 @@ private theorem selTestBody_triple {Org : List ℕ → Prop} {kp m : ℕ}
     (r₀.group ℓ) k <;> simp [Nat.pos_iff_ne_zero]
 
 /-! ### The route value -/
-
-omit [Fact P.Prime] in
-/-- **Loading the budget and a primitive of it**: load the budget of the frame into the local
-register `2` and the value of the primitive `q` at the budget and the group code in `0` into the
-local register `i`, followed by `st`. -/
-private theorem budgetPrim_seq {q i : ℕ} {f : ℕ → ℕ → ℕ} {st : Stmt}
-    {Post : List ℕ × List ℕ → Prop} (hq : PrimComputes Q q f) (hW : 8 * (2 * s + 1) ≤ W)
-    {g₁ : List ℕ} {r₀ : DescentRow P} (hfa : FrameAt A Y r₀ g₁) (hg : width g₁ ≤ G)
-    (hM : r₀.budget < 2 ^ s) {rr : List ℕ} (hr : Small 8 s rr) {ℓ : ℕ} (h0 : rr.getD 0 0 = ℓ)
-    (hi : i < 8) (hv : f r₀.budget ℓ < 2 ^ s)
-    (k : Small 8 s (write (write rr 2 r₀.budget) i (f r₀.budget ℓ)) →
-      Q.Triple w W G n (· = (g₁, write (write rr 2 r₀.budget) i (f r₀.budget ℓ))) st Post) :
-    Q.Triple w W G n (· = (g₁, rr))
-      (.seq (.load 2 A.budget) (.seq (.prim i q [.reg 2, .reg 0]) st)) Post := by
-  have hMg : g₁.getD A.budget 0 = r₀.budget := hfa.2.1
-  refine Triple.load_seq_of_small (i := 2) hW hg hr (by omega) (hMg ▸ hM) fun hr₁ => ?_
-  rw [hMg] at hr₁ ⊢
-  have e : (Q.prim q).f ([Expr.reg 2, .reg 0].map (·.eval (write rr 2 r₀.budget)), w) =
-      f r₀.budget ℓ := by
-    simp only [hq, List.map_cons, List.map_nil, Expr.eval_reg, List.getD_cons_zero,
-      List.getD_cons_succ, getD_write_self, getD_write_ne (show (0 : ℕ) ≠ 2 by omega), h0]
-  refine Triple.prim_seq_of_small (i := i) hW hg hr₁ hi (e ▸ hv) fun hs => ?_
-  rw [e] at hs ⊢
-  exact k hs
 
 omit [Fact P.Prime] in
 /-- **The code of the step** of the candidate `k` of the group with code `ℓ` of a row: `2 * k + 1`
@@ -330,8 +287,8 @@ private theorem repCodeBody_triple {Org : List ℕ → Prop} {ol rt mr : ℕ}
         ⟨by omega, fun hs => ⟨v, by rw [hg'], hv, hs, hb⟩⟩)
     fun y ⟨v, hy, hv, hs, hb⟩ => ?_)
   subst hy
-  refine (budgetPrim_seq hol hW hfa hg hM hs (by rw [getD_write_ne (by omega), h0]) (by omega)
-    (show oL < 2 ^ s by omega) fun hs₂ => ?_) _ rfl
+  refine (Triple.loadPrim_seq_of_small hol hW hg hs (by omega) (by omega) (by omega) hfa.2.1
+    (by rw [getD_write_ne (by omega), h0]) hM (show oL < 2 ^ s by omega) fun hs₂ => ?_) _ rfl
   have e : routeValueExpr.eval (write (write (write rr 6 v) 2 r₀.budget) 4 oL) =
       v * (if k < oL then 2 * k + 1 else 2 * (k - oL) + 2) := by
     rw [routeValueExpr, Expr.eval_mul, Expr.eval_iteB Expr.eval_ltB]
@@ -347,12 +304,9 @@ private theorem repCodeBody_triple {Org : List ℕ → Prop} {ol rt mr : ℕ}
 open Classical in
 /-- **The route through the search of the row `r₀`**: for every row whose frame the registers
 hold, the code of the route is that of the first candidate that passes the test of the search of
-`r₀`, by `route_eq_find`, since the retention tests of the two rows agree. -/
-private theorem route_eq_search {Org : List ℕ → Prop} {kp mk : ℕ}
-    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y Org kp mk)
-    {g₁ : List ℕ} {r₀ r : DescentRow P} (hfa : FrameAt A Y r₀ g₁) (hfr : FrameAt A Y r g₁)
-    (hog : Org g₁) (hg : width g₁ ≤ G)
-    (hx : Y.curAt g₁ < P) {ℓ o : ℕ} (hℓ : ℓ < 2 ^ s) (hms : candCount p N r₀.budget ℓ < 2 ^ s) :
+`r₀`, by `route_eq_find`, since the registers hold the frame of `r₀` only (`frameAt_unique`). -/
+private theorem route_eq_search {g₁ : List ℕ} {r₀ r : DescentRow P} (hfa : FrameAt A Y r₀ g₁)
+    (hfr : FrameAt A Y r g₁) (hx : Y.curAt g₁ < P) {ℓ o : ℕ} :
     routeCode ((capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).route r
       (Y.curAt g₁) ℓ o) = if ((List.range (candCount p N r₀.budget ℓ)).find? fun k =>
         (descentCandidates read p N ζBits ηBits c margin r₀ (Y.curAt g₁ : ZMod P)).keep
@@ -368,22 +322,8 @@ private theorem route_eq_search {Org : List ℕ → Prop} {kp mk : ℕ}
             (Y.curAt g₁ : ZMod P)).keep (r₀.group ℓ) k && decide (keepCount read p N ζBits ηBits
               c margin (Y.curAt g₁) r₀ ℓ k = o)).getD (candCount p N r₀.budget ℓ))))
     else 0 := by
-  have hbud : r.budget = r₀.budget := hfr.2.1.symm.trans hfa.2.1
-  rw [← hbud]
-  refine route_eq_find read p N ζBits ηBits c margin base low M₀ tokens admits K hx
-    fun k hk' => ?_
-  rw [hbud] at hk'
-  have hagree : ∀ k' < 2 ^ s,
-      (descentCandidates read p N ζBits ηBits c margin r₀ (Y.curAt g₁ : ZMod P)).keep
-        (r₀.group ℓ) k' =
-      (descentCandidates read p N ζBits ηBits c margin r (Y.curAt g₁ : ZMod P)).keep
-        (r.group ℓ) k' := fun k' hk'' => keep_agree hk hfa hfr hog hg hℓ hk''
-  have hkc : keepCount read p N ζBits ηBits c margin (Y.curAt g₁) r₀ ℓ k =
-      keepCount read p N ζBits ηBits c margin (Y.curAt g₁) r ℓ k := by
-    unfold keepCount
-    exact congrArg card (filter_congr fun c' hc' => by
-      rw [hagree c' ((mem_range.mp hc').trans (by omega))])
-  rw [hagree k (by omega), hkc]
+  obtain rfl := frameAt_unique hfa hfr
+  exact route_eq_find read p N ζBits ηBits c margin base low M₀ tokens admits K hx fun _ _ => rfl
 
 /-- **The route value** on `[ℓ, o]`: on registers that hold the frame of a row `r₀` whose values
 fit the registers, with the number of candidates `cn` and the old length `ol` of a group as
@@ -405,8 +345,8 @@ theorem routeValueBody_triple {Org : List ℕ → Prop} {cn ol kp rt mk mr : ℕ
         routeCode ((capDescent read p N ζBits ηBits c margin base low M₀ tokens admits K).route r
           (Y.curAt g₁) ℓ o) := by
   have hcs : candCount p N r₀.budget ℓ < 2 ^ s := by omega
-  refine budgetPrim_seq hcn hW hfa hg hM ⟨by simp, by simp [hℓ, ho]⟩ (ℓ := ℓ) rfl (by omega) hcs
-    fun hr₂ => ?_
+  refine Triple.loadPrim_seq_of_small hcn hW hg ⟨by simp, by simp [hℓ, ho]⟩ (by omega) (by omega)
+    (by omega) hfa.2.1 (y := ℓ) rfl hM hcs fun hr₂ => ?_
   refine Triple.seq (Triple.search_small (C := 8) (a := 5) (z := 7) (t := 6)
     (m := candCount p N r₀.budget ℓ) (X := fun j => j = 2 ∨ j = 4 ∨ j = 6)
     (fun _ h => fits_of_small hW hg h) hr₂ (by omega) (by omega) (by omega) (by omega) (by omega)
@@ -426,14 +366,14 @@ theorem routeValueBody_triple {Org : List ℕ → Prop} {cn ol kp rt mk mr : ℕ
       ((repCodeBody_triple hol hrt hW (by omega) hfa hog hg hM hys h₀ rfl hkm hms).conseq
         (fun _ h => h)
         fun y ⟨h₁, h₂, h₄⟩ => ⟨h₁, h₂, fun r hfr => ?_⟩)) _ rfl
-    rw [h₄ r hfr, route_eq_search hk hfa hfr hog hg hx hℓ hcs, ← hy5]
+    rw [h₄ r hfr, route_eq_search hfa hfr hx, ← hy5]
     simp only [hkm, ↓reduceIte]
   · have e : (write rr 0 ((Expr.const 0).eval rr)).getD 0 0 = 0 := by
       rw [getD_write_self, Expr.eval_const]
     refine (Triple.ite_of_ge (Nat.le_of_not_lt (by rwa [Expr.eval_reg, Expr.eval_reg, h₃]))
       (Triple.assign_of_small (i := 0) hW hg hys (by omega) (by simp) fun _ =>
         ⟨rfl, e ▸ Nat.two_pow_pos s, fun r hfr => ?_⟩)) _ rfl
-    rw [route_eq_search hk hfa hfr hog hg hx hℓ hcs, ← hy5, e]
+    rw [route_eq_search hfa hfr hx, ← hy5, e]
     simp only [hkm, ↓reduceIte]
 
 /-- **The route value meets `RouteCall`**: a procedure `rv` with the body `routeValueBody` and the

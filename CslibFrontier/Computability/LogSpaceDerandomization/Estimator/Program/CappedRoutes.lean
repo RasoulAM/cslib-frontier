@@ -356,18 +356,8 @@ theorem routeBackBody_triple {Org : List ℕ → Prop} {ol cp kp rv mk mr : ℕ}
   obtain ⟨hMs, hOs, hCs, hUs⟩ := hfit
   have hM : g₁.getD A.budget 0 = r₀.budget := hfa.2.1
   have hr : Small 8 s [ℓ, code] := ⟨by simp, by simp [hℓ, hc]⟩
-  refine Triple.load_seq_of_small (i := 2) hW hg hr (by omega) (hM ▸ hMs) fun hr₁ => ?_
-  rw [hM] at hr₁ ⊢
-  have e₂ : (Q.prim ol).f ([Expr.reg 2, .reg 0].map (·.eval (write [ℓ, code] 2 r₀.budget)), w) =
-      CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups r₀.budget))
-        (groups r₀.budget - 1 - ℓ) := by
-    rw [hol]
-    simp only [List.map_cons, List.map_nil, Expr.eval_reg, List.getD_cons_zero,
-      List.getD_cons_succ]
-    rw [getD_write_self, getD_write_ne (by omega)]
-    rfl
-  refine Triple.prim_seq_of_small (i := 3) hW hg hr₁ (by omega) (e₂ ▸ hOs) fun hr₂ => ?_
-  rw [e₂] at hr₂ ⊢
+  refine Triple.loadPrim_seq_of_small hol hW hg hr (by omega) (by omega) (by omega) hM (y := ℓ) rfl
+    hMs hOs fun hr₂ => ?_
   set r₂ := write (write [ℓ, code] 2 r₀.budget) 3 (CandidateRow.oldLen
     (compatibleCapacity concreteParams.K (groups r₀.budget)) (groups r₀.budget - 1 - ℓ))
   have e₃ : (Q.prim cp).f ([Expr.reg 2, .reg 0].map (·.eval r₂), w) =

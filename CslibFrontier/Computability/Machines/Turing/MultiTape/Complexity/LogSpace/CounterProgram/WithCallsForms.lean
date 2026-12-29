@@ -43,9 +43,10 @@ rules.
   `Turing.CounterProgram.WithCalls.Triple.assign_seq_of_small`,
   `Turing.CounterProgram.WithCalls.Triple.prim_seq_of_small`,
   `Turing.CounterProgram.WithCalls.Triple.load_seq_of_small`,
-  `Turing.CounterProgram.WithCalls.Triple.store_seq_of_small`: assignments, primitives, loads and
-  stores from an exact start whose registers stay small, so that their width side conditions are
-  bounds on the values.
+  `Turing.CounterProgram.WithCalls.Triple.loadPrim_seq_of_small`,
+  `Turing.CounterProgram.WithCalls.Triple.store_seq_of_small`: assignments, primitives, loads, a
+  load with a primitive of it, and stores from an exact start whose registers stay small, so that
+  their width side conditions are bounds on the values.
 * `Turing.CounterProgram.WithCalls.Triple.load_seq`,
   `Turing.CounterProgram.WithCalls.Triple.prim_seq`,
   `Turing.CounterProgram.WithCalls.Triple.assign_seq`,
@@ -362,6 +363,26 @@ theorem load_seq_of_small {c s : ℕ} {st : Stmt} {g r : List ℕ} {Q : List ℕ
   seq (load fun _ _ h => by
     cases h
     exact ⟨fits_of_small hW hg hr, fits_of_small hW hg (hr.write hi hv), rfl⟩) (k (hr.write hi hv))
+
+/-- **A load and a primitive of it** from an exact start with bounded local registers: load the
+global register `j` (holding `x`) into the local register `a`, write the primitive `q` of it and
+the local register `b` (holding `y`) into `i`, and continue with `st`. -/
+theorem loadPrim_seq_of_small {c s : ℕ} {st : Stmt} {g r : List ℕ} {Q : List ℕ × List ℕ → Prop}
+    {i j a b q x y : ℕ} {f : ℕ → ℕ → ℕ} (hq : PrimComputes P q f) (hW : c * (2 * s + 1) ≤ W)
+    (hg : width g ≤ G) (hr : Small c s r) (ha : a < c) (hi : i < c) (hab : b ≠ a)
+    (hx : g.getD j 0 = x) (hy : r.getD b 0 = y) (hxs : x < 2 ^ s) (hf : f x y < 2 ^ s)
+    (k : Small c s (write (write r a x) i (f x y)) →
+      P.Triple w W G n (· = (g, write (write r a x) i (f x y))) st Q) :
+    P.Triple w W G n (· = (g, r)) (.seq (.load a j) (.seq (.prim i q [.reg a, .reg b]) st)) Q := by
+  subst hx hy
+  refine load_seq_of_small hW hg hr ha hxs fun hr₁ => ?_
+  have e : (P.prim q).f ([Expr.reg a, .reg b].map (·.eval (write r a (g.getD j 0))), w) =
+      f (g.getD j 0) (r.getD b 0) := by
+    simp only [hq, List.map_cons, List.map_nil, Expr.eval_reg, List.getD_cons_zero,
+      List.getD_cons_succ, getD_write_self, getD_write_ne hab]
+  refine prim_seq_of_small hW hg hr₁ hi (e ▸ hf) fun hs => ?_
+  rw [e] at hs ⊢
+  exact k hs
 
 /-- A store from an exact start with bounded local registers, followed by `st`. -/
 theorem store_seq_of_small {c s : ℕ} {st : Stmt} {g r : List ℕ} {Q : List ℕ × List ℕ → Prop}
