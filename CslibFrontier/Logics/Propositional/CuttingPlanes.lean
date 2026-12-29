@@ -196,6 +196,18 @@ theorem lhs_eq_finsuppSum (σ : V → Bool) (I : Ineq V) :
     I.lhs σ = I.coeff.sum fun v a => a * (σ v).toInt := by
   simp [lhs, Finsupp.linearCombination_apply]
 
+/-- The slack `lhs - bound` of `I` under `σ`; it is nonnegative iff `σ` satisfies `I`. -/
+@[expose] def slack (σ : V → Bool) (I : Ineq V) : ℤ := I.lhs σ - I.bound
+
+theorem slack_add (σ : V → Bool) (I J : Ineq V) :
+    slack σ (I + J) = slack σ I + slack σ J := by
+  simp only [slack, lhs_add, bound_add]
+  exact (sub_add_sub_comm _ _ _ _).symm
+
+theorem slack_sum (σ : V → Bool) {ι : Type*} (s : Finset ι) (f : ι → Ineq V) :
+    slack σ (∑ i ∈ s, f i) = ∑ i ∈ s, slack σ (f i) := by
+  simp only [slack, lhs_sum, bound_sum, sum_sub_distrib]
+
 theorem Holds.add {σ : V → Bool} {I J : Ineq V} (hI : I.Holds σ) (hJ : J.Holds σ) :
     (I + J).Holds σ := by
   simpa only [Holds, bound_add, lhs_add] using add_le_add hI hJ
@@ -385,18 +397,6 @@ literals [Jukna, Section 19.2][Jukna2012]. It is `0 ≥ 1` plus the inequalities
 literals of `C`. -/
 @[expose] def Clause.toIneq [DecidableEq V] (c : Clause V) : Ineq V :=
   contra + ∑ l ∈ c.toFinset, l.toIneq
-
-/-- `lhs - bound`, the slack. -/
-private def slack (σ : V → Bool) (I : Ineq V) : ℤ := I.lhs σ - I.bound
-
-private theorem slack_add (σ : V → Bool) (I J : Ineq V) :
-    slack σ (I + J) = slack σ I + slack σ J := by
-  simp only [slack, lhs_add, bound_add]
-  exact (sub_add_sub_comm _ _ _ _).symm
-
-private theorem slack_sum (σ : V → Bool) {ι : Type*} (s : Finset ι) (f : ι → Ineq V) :
-    slack σ (∑ i ∈ s, f i) = ∑ i ∈ s, slack σ (f i) := by
-  simp only [slack, lhs_sum, bound_sum, sum_sub_distrib]
 
 private theorem slack_toIneq (σ : V → Bool) (l : Literal V) :
     slack σ l.toIneq = (Literal.eval σ l).toInt := by
