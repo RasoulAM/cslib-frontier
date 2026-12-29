@@ -73,6 +73,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.autBlindRotateResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.autPBSResidues_eq`: agreement with `autBlindRotate` and `autPBS` under
   `[NeZero q]`.
+* `Cslib.Crypto.RLWE.TFHE.mulBucketResidues_bounds`,
+  `Cslib.Crypto.RLWE.TFHE.automorphKeySwitchResidues_bounds`: output length and residue range
+  bounds for `mulBucketResidues` (unconditional) and `automorphKeySwitchResidues`
+  (`d ≠ 0 → q ≠ 0`).
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_roundOddResidue`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweModSwitchOddResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_mulBucketResidues`,
@@ -284,13 +288,10 @@ theorem autBlindRotateResidues_eq {m q ℓ_g ℓ_ak n : ℕ} [NeZero q] (b_g b_a
     autBlindRotateResidues (2 ^ m) q b_g b_ak ℓ_g ℓ_ak (autBootKeyResidues abk)
         (polyResidues a) b.val (polyResidues tv.coeffs) =
       ctResidues (autBlindRotate b_g b_ak abk a b tv) := by
-  have h2d : 2 * 2 ^ m ≠ 0 := by positivity
-  have : NeZero (2 * 2 ^ m) := ⟨h2d⟩
+  have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
   have hpm (r : ℕ) : powMod (2 * 2 ^ m) 5 r = ((5 : ZMod (2 * 2 ^ m)) ^ r).val := by
-    rw [powMod_of_ne_zero h2d, show (5 : ZMod (2 * 2 ^ m)) ^ r =
+    rw [powMod_of_ne_zero (by positivity), show (5 : ZMod (2 * 2 ^ m)) ^ r =
       ((5 ^ r : ℕ) : ZMod (2 * 2 ^ m)) by simp, ZMod.val_natCast]
-  have hnegT (r : ℕ) : (2 * 2 ^ m - powMod (2 * 2 ^ m) 5 r) % (2 * 2 ^ m) =
-      (-((5 : ZMod (2 * 2 ^ m)) ^ r)).val := by rw [hpm, ← ZMod.neg_val']
   have hb : (if 2 ^ m = 0 then 0 else 2 * 2 ^ m - b.val % (2 * 2 ^ m)) = 2 * 2 ^ m - b.val := by
     simp [Nat.mod_eq_of_lt (ZMod.val_lt b)]
   rw [autBlindRotateResidues, ite_eq_right (NeZero.ne q), autBlindRotate_eq]
@@ -305,7 +306,7 @@ theorem autBlindRotateResidues_eq {m q ℓ_g ℓ_ak n : ℕ} [NeZero q] (b_g b_a
     (fun acc r => automorphKeySwitch b_ak ℓ_ak 5 odd_five abk.ak5
       (mulBucket b_g abk.bk a (-((5 : ZMod (2 * 2 ^ m)) ^ (2 ^ m / 2 - r.val))) acc))
     ctResidues (fun _ _ => by
-      rw [hnegT, mulBucketResidues_eq b_g abk.bk a _ (fun _ => NeZero.pos q),
+      rw [hpm, ← ZMod.neg_val', mulBucketResidues_eq b_g abk.bk a _ (fun _ => NeZero.pos q),
         automorphKeySwitchResidues_eq b_ak 5 odd_five])
     ⟨0, galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv⟩
   have h2 := foldl_range_fin_eq (2 ^ m / 2)
@@ -339,13 +340,19 @@ theorem autPBSResidues_eq {m q ℓ_g ℓ_ak ℓ_ks n : ℕ} [NeZero q] (b_g b_ak
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/
 
-private theorem mulBucketResidues_bounds (d q b_g ℓ_g : ℕ) (hq : q ≠ 0)
+/-- `mulBucketResidues` preserves the degree-`d` length and `< q` residue bounds unconditionally
+for all `q : ℕ` (including `q = 0`). -/
+theorem mulBucketResidues_bounds (d q b_g ℓ_g : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (a : List ℕ) (target : ℕ) (acc : List ℕ × List ℕ)
     (hacc : acc.1.length ≤ d ∧ acc.2.length ≤ d ∧
       (∀ r ∈ acc.1, r < q) ∧ (∀ r ∈ acc.2, r < q)) :
-    let out := mulBucketResidues d q b_g ℓ_g bk a target acc
-    out.1.length ≤ d ∧ out.2.length ≤ d ∧ (∀ r ∈ out.1, r < q) ∧ (∀ r ∈ out.2, r < q) := by
+    (mulBucketResidues d q b_g ℓ_g bk a target acc).1.length ≤ d ∧
+      (mulBucketResidues d q b_g ℓ_g bk a target acc).2.length ≤ d ∧
+      (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).1, r < q) ∧
+      (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).2, r < q) := by
+  by_cases hq : q = 0
+  · simpa only [mulBucketResidues, hq, ↓reduceIte] using hacc
   rw [mulBucketResidues, ite_eq_right hq]
   generalize bk.zip a = l
   induction l generalizing acc with
@@ -356,11 +363,19 @@ private theorem mulBucketResidues_bounds (d q b_g ℓ_g : ℕ) (hq : q ≠ 0)
       · simpa [h] using rgswExternalProductResidues_bounds d q b_g ℓ_g (fun _ => hq) p.1 acc
       · simpa [h] using hacc)
 
-private theorem automorphKeySwitchResidues_bounds (d q b_ak ℓ_ak k : ℕ) (hq : q ≠ 0)
+/-- `automorphKeySwitchResidues` produces residue lists of length `≤ d` with entries `< q`
+whenever `d ≠ 0 → q ≠ 0`. -/
+theorem automorphKeySwitchResidues_bounds (d q b_ak ℓ_ak k : ℕ) (hq : d ≠ 0 → q ≠ 0)
     (ksk : List (List ℕ × List ℕ)) (c : List ℕ × List ℕ) :
-    let out := automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c
-    out.1.length ≤ d ∧ out.2.length ≤ d ∧ (∀ r ∈ out.1, r < q) ∧ (∀ r ∈ out.2, r < q) := by
-  have hp : (0 : ℤ) < q := Int.natCast_pos.mpr (Nat.pos_of_ne_zero hq)
+    (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1.length ≤ d ∧
+      (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2.length ≤ d ∧
+      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1, r < q) ∧
+      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2, r < q) := by
+  by_cases hd : d = 0
+  · subst hd
+    simp [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues,
+      subResidues, padResidues]
+  have hp : (0 : ℤ) < q := Int.natCast_pos.mpr (Nat.pos_of_ne_zero (hq hd))
   have h (l₁ : List ℕ) (u v : List (List ℕ)) :
       (subResidues q l₁ (negacyclicInnerResidues d q u v)).length ≤ d ∧
       ∀ r ∈ subResidues q l₁ (negacyclicInnerResidues d q u v), r < q :=
@@ -544,9 +559,9 @@ private theorem cosetFold_polyTime {α : Type} {enc : α ↪ List Bool}
         simp only [cosetStep, hqx, Bool.false_eq_true, ↓reduceIte]
       · simp
       · simp
-      · exact mulBucketResidues_bounds _ _ _ _ hqx _ _ _ _
-          (automorphKeySwitchResidues_bounds _ _ _ _ _ hqx _ _)
-      · exact automorphKeySwitchResidues_bounds _ _ _ _ _ hqx _ _)
+      · exact mulBucketResidues_bounds _ _ _ _ _ _ _ _
+          (automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _)
+      · exact automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _)
     (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) (by growth_poly)
     (fun x acc hinv => encCtResidues_length_le_of_bounds (d x) (q x) acc hinv)
 
@@ -593,7 +608,7 @@ theorem computableInPolyTime_autBlindRotateResidues {α : Type} {enc : α ↪ Li
       by_cases hqx : q x = 0
       · simp [acc₂, hqx]
       · simp only [acc₂, hqx, ↓reduceIte]
-        exact automorphKeySwitchResidues_bounds _ _ _ _ _ hqx _ _)
+        exact automorphKeySwitchResidues_bounds _ _ _ _ _ (fun _ => hqx) _ _)
   refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], []) else
       ctMonomialMulResidues (d x) (q x) (if d x = 0 then 0 else 2 * d x - b x % (2 * d x))
         ((List.range (d x / 2)).foldl

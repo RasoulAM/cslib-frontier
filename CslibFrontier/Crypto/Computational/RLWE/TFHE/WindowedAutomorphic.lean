@@ -49,7 +49,8 @@ This module provides deterministic algebraic phase identities, exact key-switch 
 worst-case base-`2^b` gadget `ℓ_∞` noise bounds for windowed `w`-key automorphic blind rotation
 and PBS over `Negacyclic (ZMod q) (2 ^ m)` (`1 ≤ m`, `1 ≤ w`). Sub-Gaussian noise tails, batched
 multi-message variants, native runtime certificates, and computational security reductions are out
-of scope. Unlike `CslibFrontier/Crypto/Computational/RLWE/TFHE/Automorphic.lean` (fixed `w = 1` with
+of scope. `windowedAutPBS_eq` provides the direct definitional unfolding of `windowedAutPBS`.
+Unlike `CslibFrontier/Crypto/Computational/RLWE/TFHE/Automorphic.lean` (fixed `w = 1` with
 `2 ^ m + 1` key-switches across both cosets), this module uses `w` power-of-5 keys and skips empty
 leading buckets and empty cosets, achieving `windowedAutMaxSteps w m n < 2 ^ m + 1` whenever
 `n = 0` or (`1 < w` and `n + 1 < 2 ^ m`), and strictly lower worst-case PBS noise than
@@ -67,6 +68,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.windowedAutMaxSteps`: coset targets, active index filter, recursive
   `Nat.ceilDiv` gap accumulator, exact input-dependent automorphism key-switch count, and
   input-independent worst-case step bound.
+* `Cslib.Crypto.RLWE.TFHE.applyJump`, `Cslib.Crypto.RLWE.TFHE.walkActive`: greedy width-`w`
+  automorphism jump and list-recursive coset walker over active bucket indices.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBRNoiseBound`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotateImpl`: additive blind-rotation noise bound,
@@ -79,6 +82,12 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate_eq_windowedAutBlindRotateImpl`: `@[csimp]`
   compiler replacement eliminating closure nesting and reducing Galois exponents via `Nat.powMod`.
+* `Cslib.Crypto.RLWE.TFHE.applyJump_eq_div_mod`: quotient/remainder `Fin.foldl` characterization
+  of `applyJump`.
+* `Cslib.Crypto.RLWE.TFHE.walkActive_eq_foldl`: non-recursive `List.foldl` characterization of
+  `walkActive` using `applyJump`.
+* `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate_eq`: non-recursive `List.foldl` characterization
+  of `windowedAutBlindRotate` using `applyJump`.
 
 * `Cslib.Crypto.RLWE.TFHE.windowedAutStepCount_anti`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutStepCount_le_max`,
@@ -271,7 +280,9 @@ theorem windowedAutStepCount_anti {w₁ w₂ m n : ℕ} (h1 : 1 ≤ w₁) (h12 :
 
 /-! ### 2. Windowed Coset-Walk Operations -/
 
-private def applyJump {m q ℓ_ak : ℕ} (w b_ak : ℕ)
+/-- Greedy width-`w` automorphism jump of distance `δ`, repeatedly applying `ak ⟨min δ w - 1, _⟩`
+until the remaining gap reaches `0`. Returns `ct` unchanged when `w = 0` or `δ = 0`. -/
+def applyJump {m q ℓ_ak : ℕ} (w b_ak : ℕ)
     (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak) (δ : ℕ)
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
   if h : 0 < w ∧ 0 < δ then
@@ -282,7 +293,9 @@ private def applyJump {m q ℓ_ak : ℕ} (w b_ak : ℕ)
   else ct
 termination_by δ
 
-private def walkActive {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+/-- Walks a list of active bucket positions starting from `prev`, applying `applyJump` across each
+gap and `mulBucket` at each active index, then jumping from the last position to `endPos`. -/
+def walkActive {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
     (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak)
     (a : Fin n → ZMod (2 * 2 ^ m)) (target : ℕ → ZMod (2 * 2 ^ m)) (endPos : ℕ) :
@@ -474,6 +487,110 @@ def windowedAutPBS {w m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (b_g b_ak b_ks : ℕ)
   let ct_ms := lweModSwitchOdd (2 * 2 ^ m) ct_in
   let acc := windowedAutBlindRotate b_g b_ak wbk ct_ms.mask ct_ms.body (testPoly f)
   lweKeySwitch b_ks ksk (sampleExtract acc)
+
+/-- Definitional unfolding of `windowedAutPBS` into `lweModSwitchOdd`, `windowedAutBlindRotate`,
+`sampleExtract`, and `lweKeySwitch`. -/
+theorem windowedAutPBS_eq {w m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (b_g b_ak b_ks : ℕ)
+    (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n) (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks)
+    (f : ZMod (2 * 2 ^ m) → ZMod q) (ct_in : LWECiphertext n q) :
+    let : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
+    let ct_ms := lweModSwitchOdd (2 * 2 ^ m) ct_in
+    let acc := windowedAutBlindRotate b_g b_ak wbk ct_ms.mask ct_ms.body (testPoly f)
+    windowedAutPBS b_g b_ak b_ks wbk ksk f ct_in = lweKeySwitch b_ks ksk (sampleExtract acc) := by
+  unfold windowedAutPBS
+  rfl
+
+/-- Quotient/remainder `Fin.foldl` characterization of `applyJump`: `δ / w` full width-`w`
+automorphism key-switches followed by an optional width-`δ % w` remainder step. -/
+theorem applyJump_eq_div_mod {w m q ℓ_ak : ℕ} (b_ak : ℕ)
+    (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak) (δ : ℕ) (ct : Ciphertext (2 ^ m) q) :
+    applyJump w b_ak ak δ ct =
+      if h : 0 < w then
+        let full := Fin.foldl (δ / w) (fun c _ =>
+          automorphKeySwitch b_ak ℓ_ak (5 ^ w) odd_five.pow (ak ⟨w - 1, by omega⟩) c) ct
+        if hrem : 0 < δ % w then
+          automorphKeySwitch b_ak ℓ_ak (5 ^ (δ % w)) odd_five.pow
+            (ak ⟨δ % w - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt δ h)⟩) full
+        else full
+      else ct := by
+  induction δ using Nat.strong_induction_on generalizing ct with
+  | ind δ ih =>
+    unfold applyJump
+    by_cases hw : 0 < w
+    · rw [dite_eq_left hw]
+      by_cases hδ : 0 < δ
+      · rw [dite_eq_left ⟨hw, hδ⟩]
+        dsimp only
+        by_cases hle : w ≤ δ
+        · simp only [show min δ w = w from min_eq_right hle]
+          rw [ih (δ - w) (by omega), dite_eq_left hw]
+          have hdiv : δ / w = (δ - w) / w + 1 := by
+            rw [Nat.div_eq_sub_div (by omega) hle]
+          have hmod : (δ - w) % w = δ % w := (Nat.mod_eq_sub_mod hle).symm
+          rw [hdiv, Fin.foldl_succ]
+          simp only [hmod]
+        · have hlt : δ < w := by omega
+          simp only [show min δ w = δ from min_eq_left hlt.le, Nat.sub_self,
+            Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt, Fin.foldl_zero, dite_eq_left hδ]
+          simp [applyJump]
+      · rw [dite_eq_right (by omega : ¬ (0 < w ∧ 0 < δ))]
+        have hδ0 : δ = 0 := by omega
+        subst hδ0
+        simp
+    · rw [dite_eq_right (by omega : ¬ (0 < w ∧ 0 < δ)), dite_eq_right hw]
+
+/-- Non-recursive `List.foldl` characterization of `walkActive` using `applyJump`. -/
+theorem walkActive_eq_foldl {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
+    (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak)
+    (a : Fin n → ZMod (2 * 2 ^ m)) (target : ℕ → ZMod (2 * 2 ^ m))
+    (endPos prev : ℕ) (rs : List ℕ) (acc : Ciphertext (2 ^ m) q) :
+    walkActive b_g b_ak bk ak a target endPos prev rs acc =
+      let st := rs.foldl (fun st r =>
+        (r, mulBucket b_g bk a (target r) (applyJump w b_ak ak (r - st.1) st.2))) (prev, acc)
+      applyJump w b_ak ak (endPos - st.1) st.2 := by
+  induction rs generalizing prev acc with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [walkActive, List.foldl_cons]
+    rw [ih]
+
+/-- Non-recursive `List.foldl` characterization of `windowedAutBlindRotate` using `applyJump`
+(whose quotient/remainder `Fin.foldl` form is `applyJump_eq_div_mod`). -/
+theorem windowedAutBlindRotate_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
+    (a : Fin n → ZMod (2 * 2 ^ m)) (b : ZMod (2 * 2 ^ m))
+    (tv : Negacyclic (ZMod q) (2 ^ m)) :
+    let h := 2 ^ m / 2
+    let walk (target : ℕ → ZMod (2 * 2 ^ m)) (endPos r₀ : ℕ) (rs : List ℕ)
+        (acc : Ciphertext (2 ^ m) q) :=
+      let st := rs.foldl (fun st r =>
+        (r, mulBucket b_g wbk.bk a (target r) (applyJump w b_ak wbk.ak (r - st.1) st.2)))
+        (r₀, acc)
+      applyJump w b_ak wbk.ak (endPos - st.1) st.2
+    let negs := activeIndices a (negCosetTarget m)
+    let poss := activeIndices a (posCosetTarget m)
+    let accNeg : Ciphertext (2 ^ m) q := match negs with
+      | [] => ⟨0, tv⟩
+      | r₀ :: rs =>
+        let initTv := galoisAutomorph (5 ^ r₀) odd_five.pow
+          (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv)
+        let c := walk (negCosetTarget m) h r₀ rs
+          (mulBucket b_g wbk.bk a (negCosetTarget m r₀) ⟨0, initTv⟩)
+        automorphKeySwitch b_ak ℓ_ak (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) wbk.akNeg c
+    let accPos : Ciphertext (2 ^ m) q := match poss with
+      | [] => accNeg
+      | p₀ :: ps =>
+        let pre : Ciphertext (2 ^ m) q :=
+          if negs.isEmpty then ⟨0, galoisAutomorph (5 ^ (p₀ + 1)) odd_five.pow tv⟩
+          else applyJump w b_ak wbk.ak (p₀ + 1) accNeg
+        walk (posCosetTarget m) (h - 1) p₀ ps
+          (mulBucket b_g wbk.bk a (posCosetTarget m p₀) pre)
+    windowedAutBlindRotate b_g b_ak wbk a b tv =
+      accPos.mulConst (negacyclicMonomial (2 * 2 ^ m - b.val)) := by
+  unfold windowedAutBlindRotate
+  dsimp only
+  simp only [walkActive_eq_foldl]
 
 /-! ### 3. Coset Partition and Step-Count Bounds -/
 
