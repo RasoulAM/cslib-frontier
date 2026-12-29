@@ -142,6 +142,17 @@ theorem ampNoRest_check : ampNoRest.check amp places rails [1] = true := by deci
 /-- With `1` V at the input, almost no trajectory comes to rest anywhere. -/
 example := ampNoRest.ae_not_tendsto_of_check ampNoRest_check
 
+/-- Within `10⁻¹⁸` coulombs of every start, in each charge, starts a trajectory without a limit. -/
+example (φ₀ i₀) := ampNoRest.exists_not_tendsto_of_check ampNoRest_check φ₀ i₀
+  (ε := 1 / 10 ^ 18) (by positivity)
+
+/-- No certificate of recovery is accepted for this circuit and these clamps. -/
+example (settle : SeveralClampsCert) : settle.check amp places = false := by
+  refine Bool.eq_false_iff.2 fun h => ?_
+  have hG : ∀ k : Fin places.length, places[k].conductance ≤ (rails k).conductance := by
+    decide +kernel
+  exact Bool.false_ne_true ((ampNoRest.check_eq_false hG h).symm.trans ampNoRest_check)
+
 /-- The data `r` without its growing mode. -/
 def noGrowth (r : ModeRestCert) : ModeRestCert := { r with growing := none }
 

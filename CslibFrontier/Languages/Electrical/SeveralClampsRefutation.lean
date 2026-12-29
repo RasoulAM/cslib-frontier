@@ -30,10 +30,14 @@ there is one, and the result holds for every constant input.
 `NoRestCert` treats all combinations of states, for given input values. In each one the clamp
 voltages at rest are determined and lie strictly outside the states, so there is no rest state, or
 they lie strictly inside and the circuit has a growing mode. Then **almost no trajectory comes to
-rest anywhere**: its charges and fluxes have no limit (`NoRestCert.ae_not_tendsto_of_check`). Not
-covered are circuits with a rest state exactly at a rail, and combinations of states whose equations
-do not determine the clamp voltages. There are `3 ^ K.length` combinations;
-for each one the checker does a lookup in the certificate and a few matrix products.
+rest anywhere**: its charges and fluxes have no limit (`NoRestCert.ae_not_tendsto_of_check`). Such
+trajectories exist, near every start (`NoRestCert.exists_not_tendsto_of_check`). Not covered are
+circuits with a rest state exactly at a rail, and combinations of states whose equations do not
+determine the clamp voltages. There are `3 ^ K.length` combinations; for each one the checker does a
+lookup in the certificate and a few matrix products.
+
+No circuit has both this certificate and a `SeveralClampsCert` for clamps that ask for at most the
+conductance of the rails (`NoRestCert.check_eq_false`).
 
 ## What is not claimed
 
@@ -67,6 +71,23 @@ inductive RailMode where
 namespace Rails
 
 variable (R : Rails)
+
+variable {R} in
+/-- The law of the rails is a clipping law for every conductance `G` up to its own. -/
+theorem isClippingLaw_current (h : R.check = true) {G : ℚ} (hG : G ≤ R.conductance) :
+    Cslib.ForMathlib.IsClippingLaw (G : ℝ) R.current where
+  monotone := monotone_current h
+  continuous := R.lipschitzWith_current.continuous
+  exists_range := by
+    have hR : (R.lo : ℝ) < R.hi := by
+      simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact Rat.cast_lt.2 h.1
+    have hG : (G : ℝ) ≤ R.conductance := Rat.cast_le.2 hG
+    refine ⟨R.lo, R.hi, fun v hv => ?_, fun v hv => ?_⟩
+    · rw [current, max_eq_left (by linarith), min_eq_right (by linarith), add_zero]
+      exact mul_le_mul_of_nonneg_right hG (by linarith)
+    · rw [current, max_eq_right (by linarith), min_eq_left (by linarith), zero_add]
+      exact mul_le_mul_of_nonpos_right hG (by linarith)
 
 /-- The voltages strictly inside the state `m` of the clamp. -/
 @[expose] def interior : RailMode → Set ℝ
@@ -224,6 +245,23 @@ private theorem volume_mode_eq_zero {R : Fin K.length → Rails} (hR : ∀ k, (R
     ring
   rw [field, hw, ofLists_modeRows, mulVec_sub, sub_mulVec, mulVec_mulVec]
   abel
+
+/-- **A trajectory from every start**, that is, from the charges and fluxes of any node potentials
+`φ₀` and branch currents `i₀`, for Lipschitz clamp laws such as those of rails. The circuit need not
+recover, unlike in `SeveralClampsCert.exists_trajectory_of_check`. -/
+theorem exists_trajectory_of_check (h : cert.check c K = true) {g : Fin K.length → ℝ → ℝ}
+    {L : Fin K.length → ℝ≥0} (hg : ∀ k, LipschitzWith (L k) (g k)) (u : Fin c.inputs → ℝ)
+    (φ₀ : Fin c.nodes → ℝ) (i₀ : Fin (c.withClamps K).branches.length → ℝ) :
+    ∃ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) ∧
+      (c.withClamps K).stored (φ 0) (i 0) = (c.withClamps K).stored φ₀ i₀ := by
+  obtain ⟨S⟩ := nonempty_coordinates h (fun k => (hg k).continuous) u
+  obtain ⟨Kf, hf⟩ := Cslib.ForMathlib.ClippedFeedback.exists_lipschitzWith_field
+    (A := (cert.model c K).toSystem.A) (B := (cert.model c K).toSystem.B)
+    (C := (cert.model c K).toSystem.C) (f := S.f) (e := S.e) hg
+  obtain ⟨x, hx₀, hx⟩ :=
+    Cslib.ForMathlib.exists_isIntegralCurve_of_lipschitzWith hf (S.state (φ₀, i₀))
+  exact ⟨_, _, S.isClippedTrajectoryOn x fun t _ => (hx t).hasDerivWithinAt,
+    by rw [hx₀, S.stored_state]⟩
 
 end ClampLoopCert
 
@@ -484,6 +522,39 @@ theorem ae_not_tendsto_of_check {u : List ℚ} (h : cert.check c K R u = true) :
   exact hy.apply_eq_zero_of_tendsto hf.continuous (hlim.congr' ((eventually_ge_atTop 0).mono
     fun t ht => (IsIntegralCurveOn.eqOn_Ici hf hx (hy.isIntegralCurveOn _)
       hy₀.symm) ht))
+
+/-- **A trajectory without a limit starts near every start.** Let the certificate be accepted.
+Within every distance `ε > 0`, in the charges and fluxes, of every choice of node potentials `φ₀`
+and branch currents `i₀` there starts a trajectory on `[0, ∞)` whose charges and fluxes have no
+limit. So `ae_not_tendsto_of_check` is not a statement about circuits without trajectories. -/
+theorem exists_not_tendsto_of_check {u : List ℚ} (h : cert.check c K R u = true)
+    (φ₀ : Fin c.nodes → ℝ) (i₀ : Fin (c.withClamps K).branches.length → ℝ) {ε : ℝ} (hε : 0 < ε) :
+    ∃ φ i,
+      c.IsClippedTrajectoryOn K (fun k => (R k).current) (fun j => (u.getD j 0 : ℝ)) φ i (Ici 0) ∧
+      dist ((c.withClamps K).stored (φ 0) (i 0)) ((c.withClamps K).stored φ₀ i₀) < ε ∧
+      ¬∃ q, Tendsto (fun t => (c.withClamps K).stored (φ t) (i t)) atTop (𝓝 q) := by
+  obtain ⟨s, hs, hnear⟩ := (Measure.dense_of_ae (ae_not_tendsto_of_check h)).inter_nhds_nonempty
+    (((Netlist.continuous_stored (c.withClamps K)).tendsto (φ₀, i₀)).eventually
+      (Metric.ball_mem_nhds _ hε))
+  simp only [check, Bool.and_eq_true] at h
+  obtain ⟨φ, i, hφ, h₀⟩ := ClampLoopCert.exists_trajectory_of_check h.1.1.1
+    (fun k => (R k).lipschitzWith_current) (fun j => (u.getD j 0 : ℝ)) s.1 s.2
+  exact ⟨φ, i, hφ, h₀ ▸ hnear, hs φ i hφ h₀⟩
+
+/-- **Consistency with `SeveralClampsCert`.** If the rails conduct at least as well as the clamps
+`K` ask for, the two checkers never both accept the circuit: a circuit that almost never comes to
+rest does not recover from every start. -/
+theorem check_eq_false {settle : SeveralClampsCert} {u : List ℚ}
+    (hG : ∀ k : Fin K.length, K[k].conductance ≤ (R k).conductance)
+    (h : settle.check c K = true) : cert.check c K R u = false := by
+  refine Bool.eq_false_iff.2 fun hf => ?_
+  obtain ⟨φ, i, hφ, -, hn⟩ := exists_not_tendsto_of_check hf 0 0 one_pos
+  simp only [check, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hf
+  obtain ⟨φ₁, i₁, -, hlim⟩ := SeveralClampsCert.exists_steady_of_check h
+    (fun k => Rails.isClippingLaw_current (hf.1.1.2 k) (hG k)) fun j => (u.getD j 0 : ℝ)
+  obtain ⟨h₁, h₂⟩ := hlim φ i hφ
+  exact hn ⟨_, ((Netlist.continuous_stored (c.withClamps K)).tendsto (φ₁, i₁)).comp
+    (h₁.prodMk_nhds h₂)⟩
 
 end NoRestCert
 
