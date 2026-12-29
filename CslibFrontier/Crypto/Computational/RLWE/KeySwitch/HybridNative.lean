@@ -92,6 +92,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.keySwitchSignedResidues_eq`,
   `Cslib.Crypto.RLWE.keySwitchApproxSignedResidues_eq`: exact semantic equivalences for signed
   balanced decomposition and key-switching.
+* `Cslib.Crypto.RLWE.polyDecompResidues_cast_eq`: agreement between native base-`2^b` digit
+  decomposition modulo `Q` and residue projections cast modulo any `Q' ≥ Q`.
 * `Cslib.Crypto.RLWE.modDownPolyResidues_eq`, `Cslib.Crypto.RLWE.hybridKeySwitchWithResidues_eq`,
   `Cslib.Crypto.RLWE.hybridKeySwitchResidues_eq`,
   `Cslib.Crypto.RLWE.hybridKeySwitchSingleResidues_eq`: exact semantic equivalences for hybrid
@@ -606,6 +608,21 @@ theorem hybridKeySwitchWithResidues_eq {d t P Q ℓ : ℕ} [NeZero Q]
     hybridKeySwitchWith, keySwitchWith, Ciphertext.body_zero, zero_sub, Negacyclic.coeffs_add]
   rfl
 
+/-- Native base-`2^b` digit decomposition modulo `Q` agrees with canonical residue projections of
+`polyDecomp b ℓ a` cast into any larger modulus `Q' ≥ Q`. -/
+theorem polyDecompResidues_cast_eq {d Q Q' b ℓ : ℕ} [NeZero Q] (hle : Q ≤ Q')
+    (a : Negacyclic (ZMod Q) d) :
+    polyDecompResidues d Q b ℓ (polyResidues a.coeffs) =
+      polyVecResidues fun j => (castPoly (q := Q') (polyDecomp b ℓ a j)).coeffs := by
+  rw [polyDecompResidues_eq]
+  refine List.ext_getElem (by simp [polyVecResidues]) fun j _ _ =>
+    List.ext_getElem (by simp [polyVecResidues, polyResidues]) fun i hi _ => ?_
+  have hlt := ((Nat.mod_le _ (2 ^ b)).trans (Nat.div_le_self _ (2 ^ (j * b)))).trans_lt
+    (ZMod.val_lt (a.coeffs ⟨i, by simpa [polyVecResidues, polyResidues] using hi⟩))
+  simp only [polyVecResidues, polyResidues, List.getElem_ofFn, castPoly, coeffs_mapPoly,
+    Int.coe_castRingHom, coeffs_polyDecomp, Int.cast_natCast, ZMod.val_natCast,
+    Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (hlt.trans_le hle)]
+
 /-- `hybridKeySwitchResidues` agrees with `hybridKeySwitch` on canonical residue lists for every
 nonzero `Q`, guarding `Nat.Coprime t P` on
 `d ≠ 0 → Q ≠ 1 → P ≠ 0 → ℓ ≠ 0 → b ≠ 0 → ¬ Q * P ∣ t →`. -/
@@ -619,38 +636,16 @@ theorem hybridKeySwitchResidues_eq {d t b ℓ P Q : ℕ} [NeZero Q]
     exact hybridKeySwitchWithResidues_P_zero _ (polyDecomp b ℓ ct.mask) ksk ct
   have : NeZero (Q * P) := ⟨Nat.mul_ne_zero (NeZero.ne Q) hP⟩
   have hlen : (kskResidues ksk).length = ℓ := by simp [kskResidues]
-  rw [hybridKeySwitchResidues, hlen, Nat.min_self, ctResidues, hybridKeySwitch]
+  rw [hybridKeySwitchResidues, hlen, Nat.min_self, ctResidues, hybridKeySwitch,
+    polyDecompResidues_cast_eq (Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero hP))]
   by_cases hℓ : ℓ = 0
   · subst hℓ
-    rw [show polyDecompResidues d Q b 0 (polyResidues ct.mask.coeffs) =
-        polyVecResidues fun j : Fin 0 => (castPoly (q := Q * P) (polyDecomp b 0 ct.mask j)).coeffs
-      by simp [polyDecompResidues, polyVecResidues]]
     exact hybridKeySwitchWithResidues_zero hP _ ksk ct fun j => j.elim0
   by_cases hb : b = 0
   · subst hb
-    have h0 : ∀ j : Fin ℓ, polyDecomp 0 ℓ ct.mask j = 0 := fun j => by
+    exact hybridKeySwitchWithResidues_zero hP _ ksk ct fun _ => by
       ext i
       simp [coeffs_polyDecomp]
-    rw [show polyDecompResidues d Q 0 ℓ (polyResidues ct.mask.coeffs) =
-        polyVecResidues fun j => (castPoly (q := Q * P) (polyDecomp 0 ℓ ct.mask j)).coeffs from
-      List.ext_getElem (by simp [polyDecompResidues, polyVecResidues]) fun _ _ _ =>
-        List.ext_getElem (by simp [polyDecompResidues, polyVecResidues, polyResidues]) fun _ _ _ =>
-          by simp [polyDecompResidues, polyVecResidues, polyResidues, h0, Nat.mod_one]]
-    exact hybridKeySwitchWithResidues_zero hP _ ksk ct h0
-  have hu : polyDecompResidues d Q b ℓ (polyResidues ct.mask.coeffs) =
-      polyVecResidues fun j => (castPoly (q := Q * P) (polyDecomp b ℓ ct.mask j)).coeffs := by
-    rw [polyDecompResidues_eq]
-    refine List.ext_getElem (by simp [polyVecResidues]) fun j hj _ => ?_
-    have hjℓ : j < ℓ := by simpa [polyVecResidues] using hj
-    refine List.ext_getElem (by simp [polyVecResidues, polyResidues]) fun i hi _ => ?_
-    have hid : i < d := by simpa [polyVecResidues, polyResidues] using hi
-    have hlt_n : ((ct.mask.coeffs ⟨i, hid⟩).val / 2 ^ (j * b)) % 2 ^ b < Q :=
-      ((Nat.mod_le _ _).trans (Nat.div_le_self _ _)).trans_lt (ZMod.val_lt _)
-    have hleQP : Q ≤ Q * P := Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero hP)
-    simp only [polyVecResidues, polyResidues, List.getElem_ofFn, castPoly, coeffs_mapPoly,
-      Int.coe_castRingHom, coeffs_polyDecomp, Int.cast_natCast, ZMod.val_natCast,
-      Nat.mod_eq_of_lt hlt_n, Nat.mod_eq_of_lt (hlt_n.trans_le hleQP)]
-  rw [hu]
   exact hybridKeySwitchWithResidues_eq (fun hd hQ1 hP' _ ht => hcop_t hd hQ1 hP' hℓ hb ht)
     (polyDecomp b ℓ ct.mask) ksk ct
 

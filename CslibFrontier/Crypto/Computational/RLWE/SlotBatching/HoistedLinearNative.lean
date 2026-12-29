@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.HoistedLinear
 import Batteries.Data.Vector.Lemmas
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Foundations.Data.Fin.FoldSum
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -53,7 +54,8 @@ homomorphic evaluation routines in
 ## Scope
 
 All operations reuse `encCtResidues`, `encKeySwitchKeyResidues`, and `polyResidues_zero` from
-`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` together with
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`, `polyDecompResidues_cast_eq` from
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/HybridNative.lean`, and `encIntPolyList`,
 `foldl_addResidues_eq`, `intResidues_castPoly`, `foldl_addResidues_ctOfFn`, and
 `computableInPolyTime_foldl_addResidues` from
 `CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean`. Only the ring degree `d` uses unary
@@ -66,8 +68,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.SlotBatching.encIntPolyList`: binary encoding for a list of signed integer
-  polynomial coefficient lists (`encList (encList encIntBin)`).
 * `Cslib.Crypto.RLWE.SlotBatching.hoistedBsgsDiagResidues`: native single-hoisted BSGS linear
   transform realizing `hoistedBsgsDiag`.
 * `Cslib.Crypto.RLWE.SlotBatching.hybridRotStepResidues`: native hybrid automorphism rotation step
@@ -116,10 +116,6 @@ namespace Cslib.Crypto.RLWE.SlotBatching
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
 /-! ### 1. Native Hoisted and Double-Hoisted Hybrid BSGS Operations -/
-
-/-- Binary encoding for a list of signed integer polynomial coefficient lists. -/
-abbrev encIntPolyList : List (List ℤ) ↪ List Bool :=
-  encList (encList encIntBin)
 
 /-- Native residue-list realization of `hoistedBsgsDiag`: decomposes `ct.1` once (capping digit
 count at `(invBabyKeys.getD 1 []).length` so `ℓ` stays binary), applies nonzero baby-step key
@@ -224,23 +220,6 @@ giant step with `hybridRotStepResidues`. -/
 
 /-! ### 2. Exact Semantic Equivalences -/
 
-private theorem getD_ofFn_eq {α : Type} {n : ℕ} (f : Fin n → α) (dflt : α) (j : ℕ) (hj : j < n) :
-    (List.ofFn f).getD j dflt = f ⟨j, hj⟩ := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hj, Option.getD_some]
-
-private theorem polyDecompResidues_cast_eq {d Q P b ℓ : ℕ} [NeZero Q] (hP : P ≠ 0)
-    (a : Negacyclic (ZMod Q) d) :
-    polyDecompResidues d Q b ℓ (polyResidues a.coeffs) =
-      polyVecResidues fun j => (castPoly (q := Q * P) (polyDecomp b ℓ a j)).coeffs := by
-  rw [polyDecompResidues_eq]
-  refine List.ext_getElem (by simp [polyVecResidues]) fun j _ _ =>
-    List.ext_getElem (by simp [polyVecResidues, polyResidues]) fun i hi _ => ?_
-  have hlt := ((Nat.mod_le _ (2 ^ b)).trans (Nat.div_le_self _ (2 ^ (j * b)))).trans_lt
-    (ZMod.val_lt (a.coeffs ⟨i, by simpa [polyVecResidues, polyResidues] using hi⟩))
-  simp only [polyVecResidues, polyResidues, List.getElem_ofFn, castPoly, coeffs_mapPoly,
-    Int.coe_castRingHom, coeffs_polyDecomp, Int.cast_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt
-      hlt, Nat.mod_eq_of_lt (hlt.trans_le (Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero hP)))]
-
 private theorem hoisted_baby_eq {m q_ext ℓ n₁ : ℕ} [NeZero q_ext]
     (invBabyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q_ext ℓ)
     (u : Fin ℓ → Negacyclic ℤ (2 ^ m)) (digits : List (List ℕ))
@@ -271,7 +250,7 @@ private theorem hoisted_baby_eq {m q_ext ℓ n₁ : ℕ} [NeZero q_ext]
     have hsw : keySwitchWithResidues (2 ^ m) q_ext digits (ibkL.getD j []) (ctResidues tgt) =
         ctResidues (keySwitchWith (invBabyKeys ⟨j, hjn⟩) u tgt) := by
       rw [hdig (by omega), show ibkL.getD j [] = kskResidues (invBabyKeys ⟨j, hjn⟩) from
-        getD_ofFn_eq (fun r => kskResidues (invBabyKeys r)) [] j hjn]
+        List.getD_ofFn_of_lt (fun r => kskResidues (invBabyKeys r)) hjn []]
       exact keySwitchWithResidues_eq _ _ _
     rw [ite_eq_right hj0, ite_eq_right (Nat.two_pow_pos m).ne', hpow, hsw]
     simp only [hj0, ↓reduceIte, materializeCiphertext_eq, ctResidues,
@@ -310,7 +289,7 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
     (fun h1lt => by
       have hcap : (ibkL.getD 1 []).length = ℓ := by
         rw [show ibkL.getD 1 [] = kskResidues (invBabyKeys ⟨1, h1lt⟩) from
-          getD_ofFn_eq (fun r => kskResidues (invBabyKeys r)) [] 1 h1lt]
+          List.getD_ofFn_of_lt (fun r => kskResidues (invBabyKeys r)) h1lt []]
         simp [kskResidues]
       rw [hcap, Nat.min_self, ctResidues, polyDecompResidues_eq]) ct
   have hgiants : ((List.range n₂).map fun i =>
@@ -334,10 +313,11 @@ theorem hoistedBsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n�
         List.ext_getElem (by simp) fun j hj _ => by
           have hjn : j < n₁ := by simpa using hj
           simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, dpL,
-            getD_ofFn_eq _ [] i hin, getD_ofFn_eq _ [] j hjn, getD_ofFn_eq _ ([], []) j hjn]
+            List.getD_ofFn_of_lt _ hin [], List.getD_ofFn_of_lt _ hjn [],
+            List.getD_ofFn_of_lt _ hjn ([], [])]
           rw [intResidues_castPoly (fun _ => hq hn1 hn2), ctMulConstResidues_eq]
       simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hterms,
-        foldl_addResidues_ctOfFn (fun _ _ => hq hn1 hn2), gkL, getD_ofFn_eq _ [] i hin,
+        foldl_addResidues_ctOfFn (fun _ _ => hq hn1 hn2), gkL, List.getD_ofFn_of_lt _ hin [],
         foldl_materializeCt_add, Vector.get_ofFn]
       exact rotStepResidues_eq b (i * n₁) (fun _ => hq hn1 hn2) (giantKeys ⟨i, hin⟩) _
   rw [hoistedBsgsDiagResidues]
@@ -437,7 +417,8 @@ theorem doubleHoistedBabyModDownResidues_eq {m Q t P n₁ : ℕ}
       simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, f]
       by_cases hj0 : j = 0
       · simp [hj0, ctResidues, ← polyResidues_zero (q := Q * P)]
-      · simp only [hj0, ↓reduceIte, getD_ofFn_eq _ [] j hjn, getD_ofFn_eq _ ([], []) j hjn]
+      · simp only [hj0, ↓reduceIte, List.getD_ofFn_of_lt _ hjn [],
+          List.getD_ofFn_of_lt _ hjn ([], [])]
         rw [intResidues_castPoly (fun _ => Nat.mul_pos (hQ hgt hP) (Nat.pos_of_ne_zero hP)),
           ctMulConstResidues_eq]
   have hfold : Fin.foldl n₁ (fun e j => if j.val = 0 then e
@@ -501,16 +482,16 @@ private theorem doubleHoisted_giant_eq {m Q t b ℓ P n₁ n₂ : ℕ} [NeZero Q
   have hmul (j : ℕ) (hjn : j < n₁) (p : Negacyclic (ZMod Q) (2 ^ m)) : negacyclicMulResidues
       (2 ^ m) Q ((row.getD j []).map fun x => (x % (Q : ℤ)).toNat) (polyResidues p.coeffs) =
       polyResidues (castPoly (diagPt ⟨i, hin⟩ ⟨j, hjn⟩) * p).coeffs := by
-    simpa only [row, dpL, getD_ofFn_eq _ [] i hin, getD_ofFn_eq _ [] j hjn, polyResidues,
-      intResidues_castPoly (fun _ => hQ), Negacyclic.coeffs_mul] using negacyclicMulResidues_ofFn hQ
-      _ _
+    simpa only [row, dpL, List.getD_ofFn_of_lt _ hin [], List.getD_ofFn_of_lt _ hjn [],
+      polyResidues, intResidues_castPoly (fun _ => hQ), Negacyclic.coeffs_mul] using
+      negacyclicMulResidues_ofFn hQ _ _
   have hinb : innerBody = polyResidues (∑ j, castPoly (diagPt ⟨i, hin⟩ j) * bodyRotFn j).coeffs :=
     by rw [show innerBody = bodyTerms.foldl (addResidues Q) (List.replicate (2 ^ m) 0) from rfl,
       show bodyTerms = (List.ofFn fun j => castPoly (diagPt ⟨i, hin⟩ j) * bodyRotFn j).map
         fun p => polyResidues p.coeffs from List.ext_getElem (by simp [bodyTerms]) fun j hj _ => by
         have hjn : j < n₁ := by simpa [bodyTerms] using hj
         simpa only [bodyTerms, List.getElem_map, List.getElem_range, List.getElem_ofFn,
-          getD_ofFn_eq _ [] j hjn] using hmul j hjn (bodyRotFn ⟨j, hjn⟩),
+          List.getD_ofFn_of_lt _ hjn []] using hmul j hjn (bodyRotFn ⟨j, hjn⟩),
       ← polyResidues_zero (q := Q), ← Negacyclic.coeffs_zero,
       foldl_addResidues_eq _ (fun _ _ => hQ), zero_add, List.sum_ofFn]
   rw [hmd, show (mask0, innerBody) = ctResidues ⟨_, _⟩ from Prod.ext
@@ -520,7 +501,7 @@ private theorem doubleHoisted_giant_eq {m Q t b ℓ P n₁ n₂ : ℕ} [NeZero Q
       Vector.get_ofFn] using (Cslib.ForMathlib.Fin.foldl_add (fun j : Fin n₁ =>
         castPoly (diagPt ⟨i, hin⟩ j) * bodyRotFn j) 0).trans (zero_add _),
     show gkL.getD i [] = kskResidues (giantKeys ⟨i, hin⟩) from
-      getD_ofFn_eq (fun r => kskResidues (giantKeys r)) [] i hin, materializeCiphertext_eq]
+      List.getD_ofFn_of_lt (fun r => kskResidues (giantKeys r)) hin [], materializeCiphertext_eq]
   exact hybridRotStepResidues_eq (fun _ => hQ) (fun hgin hQ1 hP hℓ hb ht => hcop_t (Or.inr
     ((Nat.succ_le_of_lt (Nat.pos_of_ne_zero (left_ne_zero_of_mul hgin))).trans_lt hin))
     hQ1 hP hℓ hb ht) (giantKeys ⟨i, hin⟩) _
@@ -568,7 +549,8 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
       simp only [show (List.replicate (2 ^ m) 0, List.replicate (2 ^ m) 0) = ctResidues
         (0 : Ciphertext (2 ^ m) (Q * P)) by simp [ctResidues, ← polyResidues_zero (q := Q * P)]]
       exact hoisted_baby_eq invBabyKeys (polyDecomp b ℓ ct.mask) _ (fun h1lt => by
-        simpa [h1lt, kskResidues, ctResidues] using polyDecompResidues_cast_eq h0p.1 ct.mask) 0]
+        simpa [h1lt, kskResidues, ctResidues] using polyDecompResidues_cast_eq
+          (Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero h0p.1)) ct.mask) 0]
   have hmd (i : ℕ) (hin : i < n₂) : doubleHoistedBabyModDownResidues (2 ^ m) t P Q babyExtL
       (dpL.getD i []) = ctResidues (doubleHoistedBabyModDown t P n₁ (Vector.ofFn babyExtFn)
         (diagPt ⟨i, hin⟩)) := by
@@ -584,9 +566,9 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
         Ciphertext.body_zero, Negacyclic.coeffs_zero, List.length_nil, Nat.zero_le, true_or]
     · push Not at h0p
       simpa only [babyExtL, dpL, h0p.1, h0p.2.1, h0p.2.2, or_self, ↓reduceIte, Vector.get_ofFn,
-        getD_ofFn_eq _ [] i hin] using doubleHoistedBabyModDownResidues_eq (fun _ _ => hQ hn1 hn2)
-        (fun hgt hQ1 hP' ht => hcop_t hn1 hn2 (Or.inl hgt) hQ1 hP' h0p.2.1 h0p.2.2 ht)
-        (Vector.ofFn babyExtFn) (diagPt ⟨i, hin⟩)
+        List.getD_ofFn_of_lt _ hin []] using doubleHoistedBabyModDownResidues_eq
+        (fun _ _ => hQ hn1 hn2) (fun hgt hQ1 hP' ht => hcop_t hn1 hn2 (Or.inl hgt) hQ1 hP'
+          h0p.2.1 h0p.2.2 ht) (Vector.ofFn babyExtFn) (diagPt ⟨i, hin⟩)
   rw [doubleHoistedHybridBsgsDiag, ite_eq_right h0, foldl_materializeCt_add,
     ← foldl_addResidues_ctOfFn (fun _ _ => hQ hn1 hn2)]
   refine Prod.ext (congrArg (List.foldl (addResidues Q) _) (congrArg (List.map Prod.fst) ?h))

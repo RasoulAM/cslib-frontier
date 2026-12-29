@@ -46,8 +46,8 @@ rotate-and-sum engine in `CslibFrontier/Crypto/Computational/RLWE/BSGS.lean` ove
 ## Scope
 
 All operations reuse `encCtResidues` and `encKeySwitchKeyResidues` from
-`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` together with
-`encList (encList (encList encIntBin))`. Only the ring degree `d` uses unary `encUnary`; the
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` together with `encIntPolyList`
+(`encList (encList encIntBin)`). Only the ring degree `d` uses unary `encUnary`; the
 modulus `q`, gadget bit-width `b`, gadget length `ℓ`, and rotation shift `r` use binary `encNat`,
 and the step counts `n₁`, `n₂`, and `k` come from the lengths of the explicit `babyKeys`,
 `giantKeys`, and `rotKeys` lists. Missing entries in `diagPts` default to the zero polynomial via
@@ -62,6 +62,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.encIntPolyList`: binary encoding for a list of signed integer polynomial
+  coefficient lists (`encList (encList encIntBin)`), mirroring `Cslib.encIntTable`.
 * `Cslib.Crypto.RLWE.rotStepResidues`: native residue-list realization of `rotStep`.
 * `Cslib.Crypto.RLWE.bsgsDiagResidues`: native residue-list realization of `bsgsDiag`, sharing
   the `babyKeys.length` baby steps across all giant steps.
@@ -102,6 +104,11 @@ namespace Cslib.Crypto.RLWE
 open Cslib Cslib.Crypto Turing.MultiTapeTM
 
 /-! ### 1. Native BSGS and Total-Sums Operations -/
+
+/-- Binary encoding for a list of signed integer polynomial coefficient lists, using the nested
+`encList (encList encIntBin)` framing (matching `Cslib.encIntTable`). -/
+abbrev encIntPolyList : List (List ℤ) ↪ List Bool :=
+  encList (encList encIntBin)
 
 /-- Native residue-list realization of `rotStep`, returning `ct` unchanged when `r = 0` and
 applying `automorphKeySwitchResidues` at exponent `powMod (2 * d) 5 r` when `r ≠ 0`. -/
@@ -448,7 +455,7 @@ theorem computableInPolyTime_bsgsDiagResidues {α : Type} {enc : α ↪ List Boo
     (hℓ : ComputableInPolyTime ℓ enc encNat)
     (hbaby : ComputableInPolyTime babyKeys enc (encList encKeySwitchKeyResidues))
     (hgiant : ComputableInPolyTime giantKeys enc (encList encKeySwitchKeyResidues))
-    (hdiag : ComputableInPolyTime diagPts enc (encList (encList (encList encIntBin))))
+    (hdiag : ComputableInPolyTime diagPts enc (encList encIntPolyList))
     (hct : ComputableInPolyTime ct enc encCtResidues) :
     ComputableInPolyTime
       (fun x => bsgsDiagResidues (d x) (q x) (b x) (ℓ x) (babyKeys x) (giantKeys x)
