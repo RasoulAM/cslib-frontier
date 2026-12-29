@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Computational.Basic
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -172,7 +172,7 @@ theorem eval_keyGen_public (E : Scheme) (n budget : ℕ) :
     (ProbComp.eval (keyGen E n budget)).map Prod.fst =
       (ProbComp.eval (E.publicKeyChainHybrid n (2 * budget) (2 * budget))).map encPublicKey := by
   rw [E.eval_publicKeyChainHybrid_depth]
-  simp only [pmf_norm, keyGen, keyPair]
+  simp only [rhl_inline, keyGen, keyPair]
 
 /-- The public artifact and tagged challenge in the actual scheme game agree with the real
 chain experiment; intermediate and endpoint secrets remain hidden. -/
@@ -183,7 +183,7 @@ theorem eval_game_keyGen (E : Scheme) (budget : ℕ → ℕ)
       ProbComp.eval (E.publicKeyChainHybrid n (2 * budget n) (2 * budget n) >>=
         publicKeyGame E adversary bit n) := by
   rw [ProbComp.eval_bind, E.eval_publicKeyChainHybrid_depth]
-  simp only [pmf_norm, Encryption.game, Encryption.gameOn, ↓reduceIte, keyGen, keyPair, encrypt,
+  simp only [rhl_inline, Encryption.game, Encryption.gameOn, ↓reduceIte, keyGen, keyPair, encrypt,
     publicKeyGame, publicKeyDecoder_decode_enc]
 
 /-- The zero-link base adversary simulates the entire adaptive chosen-message experiment.
@@ -196,7 +196,7 @@ theorem eval_zeroLinkAdversary (E : Scheme) (depth : ℕ → ℕ)
       (zeroLinkAdversary E depth adversary) bit n) =
       ProbComp.eval (E.publicKeyChainHybrid n (depth n) 0 >>=
         publicKeyGame E adversary bit n) := by
-  simp only [pmf_norm, Encryption.game, Encryption.gameOn, ↓reduceIte, zeroLinkAdversary,
+  simp only [rhl_inline, Encryption.game, Encryption.gameOn, ↓reduceIte, zeroLinkAdversary,
     Scheme.publicKeyChainHybrid_zero, Scheme.generateKeys, OracleComp.replicate_succ, publicKeyGame,
     List.map_cons, List.getD_cons_zero]
   refine Probability.PMF.bind_congr_on_support _ _ _ fun first hfirst =>
@@ -209,58 +209,6 @@ theorem eval_zeroLinkAdversary (E : Scheme) (depth : ℕ → ℕ)
     dsimp only [List.headD_cons]
     rw [E.encryptZeroKeyLinks_cons_congr n (first.1, second.2) first (second :: tail)
       ((hwidth second hsecond).trans (hwidth first hfirst).symm)]
-
-private theorem eval_tagLeveledChoice_false_false (E : Scheme) (depth capacity : ℕ → ℕ)
-    (adversary : Encryption.Adversary) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (do
-      let keys ← E.keyGen n
-      let choice ← tagLeveledChoice false false <$>
-        (E.linkAdversary depth capacity (publicKeyGame E adversary false)).choose n keys.1
-      let ciphertext ← E.encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀)
-      (leveledAdversary E depth capacity adversary).guess n choice.state ciphertext) =
-    ProbComp.eval (Encryption.game E.keyGen E.encrypt
-      (E.linkAdversary depth capacity (publicKeyGame E adversary false)) bit n) := by
-  simp only [pmf_norm, Encryption.game, Encryption.gameOn, leveledAdversary, tagLeveledChoice,
-    List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte, Function.comp_def]
-
-private theorem eval_tagLeveledChoice_false_true (E : Scheme) (depth capacity : ℕ → ℕ)
-    (adversary : Encryption.Adversary) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (do
-      let keys ← E.keyGen n
-      let choice ← (tagLeveledChoice false true ∘ swapLeveledChoice) <$>
-        (E.linkAdversary depth capacity (publicKeyGame E adversary true)).choose n keys.1
-      let ciphertext ← E.encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀)
-      (leveledAdversary E depth capacity adversary).guess n choice.state ciphertext) =
-    ProbComp.eval (Encryption.game E.keyGen E.encrypt
-      (E.linkAdversary depth capacity (publicKeyGame E adversary true)) (!bit) n) := by
-  cases bit <;>
-    simp only [pmf_norm, Encryption.game, Encryption.gameOn, leveledAdversary, tagLeveledChoice,
-      swapLeveledChoice, List.headD_cons, List.tail_cons, Bool.false_eq_true, Bool.not_false,
-      Bool.not_true, ↓reduceIte, Function.comp_def]
-
-private theorem eval_tagLeveledChoice_true_false (E : Scheme) (depth capacity : ℕ → ℕ)
-    (adversary : Encryption.Adversary) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (do
-      let keys ← E.keyGen n
-      let choice ← tagLeveledChoice true false <$>
-        (zeroLinkAdversary E depth adversary).choose n keys.1
-      let ciphertext ← E.encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀)
-      (leveledAdversary E depth capacity adversary).guess n choice.state ciphertext) =
-    ProbComp.eval (Encryption.game E.keyGen E.encrypt
-      (zeroLinkAdversary E depth adversary) bit n) := by
-  simp only [pmf_norm, Encryption.game, Encryption.gameOn, leveledAdversary, tagLeveledChoice,
-    List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte, Function.comp_def]
-
-private theorem eval_rejectLeveledChoice (E : Scheme) (depth capacity : ℕ → ℕ)
-    (adversary : Encryption.Adversary) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (do
-      let keys ← E.keyGen n
-      let ciphertext ← E.encrypt n keys.1
-        (if bit then rejectLeveledChoice.msg₁ else rejectLeveledChoice.msg₀)
-      (leveledAdversary E depth capacity adversary).guess n rejectLeveledChoice.state ciphertext) =
-    PMF.pure false := by
-  simp only [leveledAdversary, rejectLeveledChoice, List.headD_cons, List.tail_cons, ↓reduceIte,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
 
 /-- The selector view of the base reduction: two fair bits choose a link game in either
 challenge world, the zero-link game with its dyadic weight, or rejection. The `true`-world
@@ -296,37 +244,31 @@ theorem eval_leveledAdversary (E : Scheme) (depth capacity : ℕ → ℕ)
     ProbComp.eval (Encryption.game E.keyGen E.encrypt
       (leveledAdversary E depth capacity adversary) bit n) =
       ProbComp.eval (leveledSelectorGame E depth capacity adversary bit n) := by
-  simp only [leveledSelectorGame, apply_ite (ProbComp.eval (α := Bool)),
-    ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  dsimp only [Encryption.game, Encryption.gameOn]
-  conv_lhs =>
-    enter [1, 2, keys, 1]
-    dsimp only [leveledAdversary]
-  simp only [bind_assoc, ProbComp.eval_bind, ProbComp.eval_uniform]
-  pmf_swap with first second
+  simp only [leveledSelectorGame, Encryption.game, Encryption.gameOn, leveledAdversary,
+    apply_ite (ProbComp.eval (α := Bool)), rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left first to_front
+  rhl_swap left second after first
+  refine congrArg _ (funext fun first => congrArg _ (funext fun second => ?_))
   cases first <;> cases second
-  · simpa only [Bool.false_eq_true, ↓reduceIte, Encryption.game, Encryption.gameOn,
-      ProbComp.eval_bind] using eval_tagLeveledChoice_false_false E depth capacity adversary bit n
-  · simpa only [Bool.false_eq_true, ↓reduceIte, Encryption.game, Encryption.gameOn,
-      ProbComp.eval_bind] using eval_tagLeveledChoice_false_true E depth capacity adversary bit n
-  · simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, PMF.bind_bind]
-    pmf_swap with keepLink
+  · simp only [Bool.false_eq_true, ↓reduceIte, tagLeveledChoice, List.headD_cons, List.tail_cons,
+      rhl_inline]
+  · cases bit <;> simp only [Bool.false_eq_true, ↓reduceIte, tagLeveledChoice, swapLeveledChoice,
+      List.headD_cons, List.tail_cons, Bool.not_false, Bool.not_true, rhl_inline]
+  · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline]
+    rhl_swap left keepLink to_front
+    refine congrArg _ (funext fun keepLink => ?_)
     cases keepLink
-    · simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.pure_bind]
-      rw [← PMF.bind_const (ProbComp.eval (sampleDyadicCoin (capacity n) 1)) (PMF.pure false),
-        PMF.bind_comm]
-      congr 1 with _ : 1
-      simpa only [ProbComp.eval_bind] using
-        eval_rejectLeveledChoice E depth capacity adversary bit n
+    · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline]
+      rhl_swap left keepBit to_front
+      simp only [rejectLeveledChoice, List.headD_cons, List.tail_cons, ↓reduceIte, rhl_inline,
+        PMF.bind_const]
     · simp only [↓reduceIte]
-      pmf_swap with keepBit
-      cases keepBit
-      · simpa only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.pure_bind,
-          ProbComp.eval_bind] using eval_rejectLeveledChoice E depth capacity adversary bit n
-      · simpa only [↓reduceIte, Encryption.game, Encryption.gameOn, ProbComp.eval_bind] using
-          eval_tagLeveledChoice_true_false E depth capacity adversary bit n
-  · simpa only [↓reduceIte, ProbComp.eval_pure, PMF.pure_bind, ProbComp.eval_bind] using
-      eval_rejectLeveledChoice E depth capacity adversary bit n
+      rhl_swap left keepBit to_front
+      refine congrArg _ (funext fun keepBit => ?_)
+      cases keepBit <;> simp only [Bool.false_eq_true, ↓reduceIte, rejectLeveledChoice,
+        tagLeveledChoice, List.headD_cons, List.tail_cons, rhl_inline, PMF.bind_const]
+  · simp only [↓reduceIte, rejectLeveledChoice, List.headD_cons, List.tail_cons, rhl_inline,
+      PMF.bind_const]
 
 private theorem succProbability_uniform_bool (f : Bool → Game) :
     (Game.succProbability ((PMF.uniformOfFintype Bool).bind f) : ℝ) =
@@ -364,8 +306,8 @@ theorem succProbability_leveledSelectorGame (E : Scheme) (depth capacity : ℕ �
         (E.linkAdversary depth capacity (publicKeyGame E adversary true)) (!bit) n)) +
     Game.succProbability (ProbComp.eval (Encryption.game E.keyGen E.encrypt
       (zeroLinkAdversary E depth adversary) bit n)) := by
-  simp only [leveledSelectorGame, apply_ite (ProbComp.eval (α := Bool)),
-    ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
+  simp only [leveledSelectorGame, apply_ite (ProbComp.eval (α := Bool)), rhl_inline,
+    ProbComp.eval_uniform]
   rw [succProbability_uniform_bool, succProbability_uniform_bool,
     succProbability_uniform_bool]
   simp only [Bool.false_eq_true, ↓reduceIte, Game.succProbability, PMF.pure_apply,
@@ -598,8 +540,7 @@ theorem publicKey_indistinguishable_zero :
   have h := Scheme.negligible_publicKeyChainHybrid hsecure hkeyGen hencrypt hwidth
     (depth := fun n => 2 * budget n) (by realize_ppt)
     (test := fun n artifact => adversary n (encPublicKey artifact)) (by realize_ppt)
-  simpa only [eval_keyGen_public, distinguishingGame_eq_bind, PMF.monad_bind_eq_bind, PMF.bind_map,
-    Function.comp_def, ProbComp.eval_bind] using h
+  simpa only [eval_keyGen_public, distinguishingGame_eq_bind, rhl_inline] using h
 
 /-- The actual serialized acyclic public key and fresh tagged encryption preserve IND-CPA.
 Both adversary stages are uniform strict PPT, with arbitrary polynomial saved state. -/

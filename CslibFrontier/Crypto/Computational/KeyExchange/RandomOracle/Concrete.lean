@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.MerklePuzzles
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Negligible.Dyadic
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Bind
@@ -161,8 +161,7 @@ private theorem eval_run_merkleKeyPrefixEve {N q t : ℕ} {Digest : Type} [Decid
     (H : Fin N × Bool → Digest) (T : List (MerkleMsg q Digest)) (k : Digest) :
     ProbComp.eval ((merkleKeyPrefixEve N q t Digest T k).run fun q' => pure (H q')) =
       PMF.pure (decide (∃ i : Fin (min t N), H (Fin.castLE (min_le_right t N) i, true) = k)) := by
-  simp only [merkleKeyPrefixEve, ProbOracleComp.run_bind, ProbOracleComp.run_pi_query,
-    ProbOracleComp.run_pure, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+  simp only [merkleKeyPrefixEve, ProbOracleComp.run_pi_query, rhl_inline]
 
 private theorem prob_prefix_hit_const_eq {N m : ℕ} (hm : m ≤ N) {Digest : Type}
     [Fintype Digest] [DecidableEq Digest] [Nonempty Digest] (k : Digest) :
@@ -234,7 +233,7 @@ private theorem merkleRealGame_merkleKeyPrefixEve_prob {N q t : ℕ} [NeZero q] 
           rw [PMF.uniformOfFintype_apply, Fintype.card_fin, real_inner_merkleKeyPrefixEve]
           split_ifs
           · simp only [pHit, tsub_add_cancel_of_le hqMiss_le, mul_one]
-          · simp [pHit, qMiss, m]
+          · simp only [pHit, qMiss, m, add_zero]
       _ = pHit + qMiss * (((m : ℕ) : ℝ≥0∞) / (N : ℝ≥0∞)) := by
         have hN0 : (N : ℝ≥0∞) ≠ 0 := by exact_mod_cast NeZero.ne N
         simp only [mul_add, Finset.sum_add_distrib, ← Finset.sum_mul, Finset.sum_const,
@@ -256,15 +255,15 @@ private theorem merkleIdealGame_merkleKeyPrefixEve_prob {N q t : ℕ} [NeZero q]
     {Digest : Type} [Fintype Digest] [DecidableEq Digest] [Nonempty Digest] :
     (merkleIdealGame N q hle Digest (merkleKeyPrefixEve N q t Digest) true).toReal =
       1 - (1 - (Fintype.card Digest : ℝ)⁻¹) ^ min t N := by
-  have hfull : merkleIdealGame N q hle Digest (merkleKeyPrefixEve N q t Digest) true =
-      1 - (1 - (Fintype.card Digest : ℝ≥0∞)⁻¹) ^ min t N := by
+  rw [show merkleIdealGame N q hle Digest (merkleKeyPrefixEve N q t Digest) true =
+      1 - (1 - (Fintype.card Digest : ℝ≥0∞)⁻¹) ^ min t N by
     rw [merkleIdealGame_eq_of_keyOnly hle _
       (fun hKey k => PMF.pure (decide (∃ i : Fin (min t N),
         hKey (Fin.castLE (min_le_right t N) i) = k)))
-      fun H T k => eval_run_merkleKeyPrefixEve H T k, PMF.bind_comm]
+      fun H T k => eval_run_merkleKeyPrefixEve H T k]
+    rhl_swap left kRand to_front
     exact Cslib.Probability.PMF.bind_apply_of_forall _ fun kRand =>
-      prob_prefix_hit_const_eq (min_le_right t N) kRand
-  rw [hfull]
+      prob_prefix_hit_const_eq (min_le_right t N) kRand]
   have hD1 : (Fintype.card Digest : ℝ≥0∞)⁻¹ ≤ 1 :=
     ENNReal.inv_le_one.mpr (by exact_mod_cast Fintype.card_pos)
   ennreal_to_real

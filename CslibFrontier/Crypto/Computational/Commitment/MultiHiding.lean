@@ -13,8 +13,9 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Adaptive multi-commitment hiding hybrid
@@ -161,7 +162,7 @@ private lemma eval_pauseAtSlot_resume (k : K) (d : Msg)
       match cont with | .done res => pure res | .paused resume => resume c).eval =
     (multiCommitHybrid S k P (if b then slot + 1 else slot)).eval := by
   induction P generalizing slot with
-  | pure _ => simp only [pauseAtSlot, multiCommitHybrid, pmf_norm, PMF.bind_const]
+  | pure _ => simp only [pauseAtSlot, multiCommitHybrid, rhl_inline, PMF.bind_const]
   | liftBind q cont ih => cases q with
     | inl n =>
       simp only [pauseAtSlot, multiCommitHybrid, bind_assoc, ProbComp.eval_bind]
@@ -169,7 +170,7 @@ private lemma eval_pauseAtSlot_resume (k : K) (d : Msg)
     | inr p => cases slot with
       | zero => cases b <;> simp only [pauseAtSlot, multiCommitHybrid, Bool.false_eq_true,
           ↓reduceIte, Nat.zero_sub, Nat.add_sub_cancel, Nat.add_eq_zero_iff, one_ne_zero, and_false,
-          MessagePair.select_false, MessagePair.select_true, pure_bind, ProbComp.eval_bind,
+          MessagePair.select_false, MessagePair.select_true, rhl_inline,
           eval_multiCommitHybrid_eq S k (b := false) rfl]
       | succ s' =>
         rw [show (if b then s' + 1 + 1 else s' + 1) = (if b then s' + 1 else s') + 1 by
@@ -192,13 +193,8 @@ theorem adaptiveMultiCommit_hiding_eq (defaultMsg : Msg) {Q : ℕ}
   cases Q with
   | zero =>
     have heq : (multiCommitExperiment S P false).eval = (multiCommitExperiment S P true).eval := by
-      ext res
-      simp only [multiCommitExperiment, ProbComp.eval_bind, PMF.bind_apply]
-      refine tsum_congr fun k => ?_
-      by_cases hk : k ∈ S.keyGen.eval.support
-      · rw [(hQ k hk).eval_run_eq_of_zero _ _]
-      · rw [PMF.mem_support_iff, not_not] at hk
-        rw [hk, zero_mul, zero_mul]
+      simp only [multiCommitExperiment, rhl_inline]
+      exact PMF.bind_congr_on_support _ _ _ fun k hk => (hQ k hk).eval_run_eq_of_zero _ _
     simp only [Experiment.advantage, heq, Game.advantage_self, Nat.cast_zero, zero_mul]
   | succ q =>
     let H (i : ℕ) : PMF Bool := S.keyGen.eval.bind fun k => (multiCommitHybrid S k (P k) i).eval
@@ -206,21 +202,18 @@ theorem adaptiveMultiCommit_hiding_eq (defaultMsg : Msg) {Q : ℕ}
       simp only [H, multiCommitExperiment, ProbComp.eval_bind,
         eval_multiCommitHybrid_eq S _ (b := false) rfl]
     have h1 : H (q + 1) = (multiCommitExperiment S P true).eval := by
-      ext res
-      simp only [H, multiCommitExperiment, ProbComp.eval_bind, PMF.bind_apply]
-      refine tsum_congr fun k => ?_
-      by_cases hk : k ∈ S.keyGen.eval.support
-      · rw [eval_multiCommitHybrid_eq S k (b := true) (hQ k hk)]
-      · rw [PMF.mem_support_iff, not_not] at hk
-        rw [hk, zero_mul, zero_mul]
+      simp only [H, multiCommitExperiment, rhl_inline]
+      exact PMF.bind_congr_on_support _ _ _ fun k hk =>
+        eval_multiCommitHybrid_eq S k (b := true) (hQ k hk)
     have hhiding (b : Bool) : (S.hidingExperiment
         (slotHidingReduction S defaultMsg (q + 1) P) b).eval =
         (PMF.uniformOfFintype (Fin (q + 1))).bind fun i =>
           H (if b then i.val + 1 else i.val) := by
       simp only [H, Scheme.hidingExperiment, slotHidingReduction, lrExperiment, ↓reduceIte,
-        pmf_norm, ProbComp.eval_unifFin]
-      pmf_swap with i k
-      simpa only [pmf_norm] using eval_pauseAtSlot_resume S k defaultMsg (P k) i.val b
+        rhl_inline, ProbComp.eval_unifFin]
+      rhl_swap left slot to_front
+      exact congrArg _ (funext fun i => congrArg _ (funext fun k => by
+        simpa only [rhl_inline] using eval_pauseAtSlot_resume S k defaultMsg (P k) i.val b))
     have havg := Game.advantage_hybrid_average H (q + 1) (q + 1) le_rfl
     simp only [Fin.is_lt, ↓reduceIte] at havg
     simp only [Experiment.advantage, ← h0, ← h1, havg, hhiding false, hhiding true,
@@ -253,15 +246,13 @@ private example :
   have hadv2 : Experiment.advantage (multiCommitExperiment SKeyed P2 false)
       (multiCommitExperiment SKeyed P2 true) = 1 / 2 := by
     have hfalse : (multiCommitExperiment SKeyed P2 false).eval = PMF.pure false := by
-      simp only [multiCommitExperiment, SKeyed, P2, Scheme.commitment, ProbOracleComp.run_bind,
-        ProbOracleComp.run_query, ProbOracleComp.run_pure, MessagePair.select_false, pmf_norm,
-        ProbComp.eval_unifFin, ite_self, show ((0 : Fin 2) = 1) = False by decide, and_self,
-        decide_false, PMF.bind_const]
+      simp only [multiCommitExperiment, SKeyed, P2, Scheme.commitment, MessagePair.select_false,
+        rhl_inline, ProbComp.eval_unifFin, ite_self,
+        show ((0 : Fin 2) = 1) = False by decide, and_self, decide_false, PMF.bind_const]
     have htrue : (multiCommitExperiment SKeyed P2 true).eval =
         (PMF.uniformOfFintype (Fin 2)).map fun k => decide (k = 0) := by
-      simp only [multiCommitExperiment, SKeyed, P2, Scheme.commitment, ProbOracleComp.run_bind,
-        ProbOracleComp.run_query, ProbOracleComp.run_pure, MessagePair.select_true, pmf_norm,
-        ProbComp.eval_unifFin]
+      simp only [multiCommitExperiment, SKeyed, P2, Scheme.commitment, MessagePair.select_true,
+        rhl_inline, ProbComp.eval_unifFin]
       exact congrArg _ (funext fun k => by fin_cases k <;> rfl)
     apply NNReal.eq
     rw [Experiment.coe_advantage, hfalse, htrue, PMF.pure_apply, Bool.true_eq_false,
@@ -285,9 +276,9 @@ private example :
     have hperf : SPerf.PerfectlyHidingAt () := fun m₀ m₁ => by
       ext b
       fin_cases m₀ <;> fin_cases m₁ <;> fin_cases b <;>
-        simp [Scheme.commitment, SPerf, pmf_norm, ProbComp.eval_unifFin, tsum_fintype,
+        simp [Scheme.commitment, SPerf, rhl_inline, ProbComp.eval_unifFin, tsum_fintype,
           Fin.sum_univ_two, PMF.uniformOfFintype_apply]
-    simpa only [Scheme.hidingExperiment, SPerf, Experiment.advantage, pmf_norm, Nat.cast_one,
+    simpa only [Scheme.hidingExperiment, SPerf, Experiment.advantage, rhl_inline, Nat.cast_one,
       mul_zero] using congrArg ((1 : ℝ≥0) * ·)
       (Scheme.advantage_lrExperiment_eq_zero hperf (slotHidingReduction SPerf 0 1 P1))
 

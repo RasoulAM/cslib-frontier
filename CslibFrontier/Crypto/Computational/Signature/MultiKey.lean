@@ -18,7 +18,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Multi-key public-key signature unforgeability
@@ -155,11 +155,12 @@ theorem multiKeyEufCma_succProbability_le [DecidableEq M] [Inhabited Sig]
       pure (S.verify (ks o.slot).1 o.msg o.sig && decide (⟨o.slot, o.msg⟩ ∉ l.map Prod.fst), o.slot)
   have hguess := Probability.PMF.map_fst_apply_true_eq_card_mul_uniform_guess multiRun.eval
   rw [show multiRun.eval.map Prod.fst = (multiKeyEufCmaExperiment S (n + 1) A).eval by
-    simp only [multiKeyEufCmaExperiment, multiRun, pmf_norm], Fintype.card_fin] at hguess
+    simp only [multiKeyEufCmaExperiment, multiRun, rhl_inline], Fintype.card_fin] at hguess
   have hslot (guess : Fin (n + 1)) :
       (multiRun.eval.map fun p => p.1 && decide (p.2 = guess)) true ≤
         (singleKeySlotExp S A guess).eval true := by
-    simp only [multiRun, singleKeySlotExp, ProbComp.eval_replicateFin_insertNth guess, pmf_norm]
+    dsimp only [multiRun, singleKeySlotExp]
+    simp only [ProbComp.eval_replicateFin_insertNth guess, rhl_inline]
     refine PMF.bind_apply_mono_on_support _ true fun ⟨pk, sk⟩ _ =>
       PMF.bind_apply_mono_on_support _ true fun otherKeys _ => ?_
     let keys : Fin (n + 1) → PK × SK := guess.insertNth (pk, sk) otherKeys
@@ -175,9 +176,9 @@ theorem multiKeyEufCma_succProbability_le [DecidableEq M] [Inhabited Sig]
         rcases guess.eq_self_or_eq_succAbove q.slot with hself | ⟨j, hsucc⟩
         · simp only [← hself, keys, slotSignHandler, step, Fin.insertNth_apply_same,
             ProbOracleComp.runWith_query, projectMultiKeyLog, List.filterMap_append,
-            List.filterMap_cons, ↓reduceIte, List.filterMap_nil, PMF.map_bind, PMF.pure_map]
+            List.filterMap_cons, ↓reduceIte, List.filterMap_nil, rhl_inline]
         · simp only [hsucc, keys, slotSignHandler, step, Fin.insertNth_apply_succAbove,
-            ProbOracleComp.runWith_sample, projectMultiKeyLog, pmf_norm, List.filterMap_append,
+            ProbOracleComp.runWith_sample, projectMultiKeyLog, rhl_inline, List.filterMap_append,
             List.filterMap_cons, Fin.succAbove_ne, ↓reduceIte, List.filterMap_nil, List.append_nil]
           exact (PMF.bind_pure_comp _ _).symm) (A pks) []
     simp only [ProbOracleComp.runLog, ProbOracleComp.eval_runState, ProbOracleComp.runWith_simulate,
@@ -192,19 +193,15 @@ theorem multiKeyEufCma_succProbability_le [DecidableEq M] [Inhabited Sig]
       by simpa only [freshMessage, decide_eq_true_eq, mem_map_projectMultiKeyLog_iff]⟩
   have hsingle : (S.eufCmaExperiment (singleKeyOfMultiKeyForger S n A)).eval =
       (PMF.uniformOfFintype (Fin (n + 1))).bind fun g => (singleKeySlotExp S A g).eval := by
-    simp only [Scheme.eufCmaExperiment, forgeExperiment, singleKeyOfMultiKeyForger,
-      singleKeySlotExp, show ∀ sk : SK, Signer.ofSign S.sign sk = fun _ m => some (S.sign sk m)
+    dsimp only [Scheme.eufCmaExperiment, forgeExperiment, singleKeyOfMultiKeyForger,
+      singleKeySlotExp]
+    simp only [show ∀ sk : SK, Signer.ofSign S.sign sk = fun _ m => some (S.sign sk m)
         from fun _ => rfl, ProbOracleComp.runLogWith_some, ProbOracleComp.runLog,
-      ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, ProbOracleComp.runState_pure,
-      StateT.run_bind, StateT.run_lift, StateT.run_pure, pmf_norm, ProbComp.eval_unifFin]
-    pmf_swap with g
-    rfl
-  have hmass : (multiKeyEufCmaExperiment S (n + 1) A).eval true ≤ ((n + 1 : ℕ) : ℝ≥0∞) *
-      (S.eufCmaExperiment (singleKeyOfMultiKeyForger S n A)).eval true := by
-    rw [hguess, hsingle]
-    exact mul_le_mul_of_nonneg_left
-      (PMF.bind_apply_mono_on_support _ true fun g _ => hslot g) zero_le
-  ennreal_to_nnreal [Experiment.succProbability, Game.succProbability] using hmass
+      rhl_inline, ProbComp.eval_unifFin]
+    rhl_swap left guess to_front
+  ennreal_to_nnreal [Experiment.succProbability, Game.succProbability] using
+    (hguess.symm ▸ hsingle.symm ▸ mul_le_mul_of_nonneg_left
+      (PMF.bind_apply_mono_on_support _ true fun g _ => hslot g) zero_le)
 
 private example :
     let S : Scheme (Fin 3) (Fin 3) Bool (Fin 3) :=
@@ -229,11 +226,10 @@ private example :
   · have heval : (multiKeyEufCmaExperiment S 2 ACross).eval =
         (PMF.uniformOfFintype (Fin 3)).map fun k => decide (k = 0) := by
       simp only [multiKeyEufCmaExperiment, S, ACross, OracleComp.replicateFin_succ,
-        OracleComp.replicateFin_zero, ProbOracleComp.runLog, ProbOracleComp.runState_bind,
-        ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-        StateT.run_pure, pmf_norm, ProbComp.eval_unifFin, Fin.cons_zero, Fin.cons_one]
+        OracleComp.replicateFin_zero, ProbOracleComp.runLog, rhl_inline, ProbComp.eval_unifFin,
+        Fin.cons_zero, Fin.cons_one]
       refine congrArg _ (funext fun k => ?_)
-      simp only [StateT.run, pmf_norm, List.nil_append, List.map_cons, List.map_nil,
+      simp only [StateT.run, rhl_inline, List.nil_append, List.map_cons, List.map_nil,
         List.mem_singleton, show ¬ (({ slot := 0, msg := true } : MultiKeySignQuery 2 Bool) =
           { slot := 1, msg := true }) by decide, not_false_eq_true, decide_true, Bool.and_true,
         PMF.bind_const]
@@ -244,10 +240,9 @@ private example :
     norm_num
   · have hzero : (multiKeyEufCmaExperiment S 2 AReplay).eval = PMF.pure false := by
       simp only [multiKeyEufCmaExperiment, S, AReplay, OracleComp.replicateFin_succ,
-        OracleComp.replicateFin_zero, ProbOracleComp.runLog, ProbOracleComp.runState_bind,
-        ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-        StateT.run_pure, pmf_norm, ProbComp.eval_unifFin, Fin.cons_zero]
-      simp only [StateT.run, pmf_norm, List.nil_append, List.map_cons, List.map_nil,
+        OracleComp.replicateFin_zero, ProbOracleComp.runLog, rhl_inline, ProbComp.eval_unifFin,
+        Fin.cons_zero]
+      simp only [StateT.run, rhl_inline, List.nil_append, List.map_cons, List.map_nil,
         List.mem_singleton, not_true_eq_false, decide_false, Bool.and_false, PMF.bind_const]
     simp only [Experiment.succProbability, Game.succProbability, hzero, PMF.pure_apply,
       Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero, NNReal.coe_zero]
