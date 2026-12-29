@@ -54,10 +54,6 @@ open Recipe PortRefresh RotationMap
 
 variable {K D : Type} {n p r d₀ pad : ℕ}
 
-/-- Translating by the zero lane fixes every position. -/
-private theorem shiftNum_zero {α : Type*} (y : α × BitString r) : shiftNum 0 y = y :=
-  Prod.ext rfl (add_zero y.2)
-
 section Label
 
 variable (L : Level n (2 ^ p) (p + r)) (N : L.Network K)

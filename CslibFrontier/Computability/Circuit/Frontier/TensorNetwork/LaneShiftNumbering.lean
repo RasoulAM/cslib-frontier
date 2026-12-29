@@ -31,6 +31,10 @@ theorem shiftNum_involutive {α : Type*} {r : ℕ} (t : BitString r) :
   intro v
   exact Prod.ext rfl (by simp [shiftNum, add_assoc])
 
+/-- Translating by the zero lane fixes every position. -/
+theorem shiftNum_zero {α : Type*} {r : ℕ} (y : α × BitString r) : shiftNum 0 y = y :=
+  Prod.ext rfl (add_zero y.2)
+
 /-- The routing of a level commutes with translation. -/
 theorem Level.route_shiftNum {n d r : ℕ} (L : Level n d r) (t : BitString r) (a : Arc n d r) :
     L.route (shiftNum t a) = shiftNum t (L.route a) :=
