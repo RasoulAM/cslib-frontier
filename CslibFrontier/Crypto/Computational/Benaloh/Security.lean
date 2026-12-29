@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -156,17 +157,15 @@ theorem succProbability_modulusFactoringGame_le_hr
         (hrIdealGame setup (factorToHR F) n) := by
   have hreal : hrRealGame setup (factorToHR F) n =
       modulusFactoringGame (fun k => (setup k).map PrimeResiduosityDesc.modulus) F n := by
-    simp only [hrRealGame, modulusFactoringGame, factorToHR, rthResidueDist, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_map,
-      Function.comp_def, hrEulerTest_eq_decide]
-    peel_binds d
+    simp only [hrRealGame, modulusFactoringGame, factorToHR, rthResidueDist, rhl_inline,
+      hrEulerTest_eq_decide]
+    refine congrArg _ (funext fun d => ?_)
     simp only [show ∀ u : (ZMod d.modulus)ˣ, (u ^ d.r) ^ d.decExp = 1 from fun u => by
       rw [← pow_mul, d.r_mul_decExp, d.totient_eq, ← ZMod.card_units_eq_totient, pow_card_eq_one],
       and_true, PMF.bind_const]
   rw [hreal]
   refine Game.succProbability_le_two_mul_advantage ?_
-  simpa only [hrIdealGame, factorToHR, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.monad_bind_eq_bind] using
+  simpa only [hrIdealGame, factorToHR, rhl_inline] using
     two_mul_succProbability_uniform_factorTest_le (α := fun d => (ZMod d.modulus)ˣ)
       setup PrimeResiduosityDesc.modulus F n
       (fun d z ab => hrEulerTest d.modulus d.r z.val.val ab.1 ab.2) (fun d z => z ^ d.decExp = 1)
@@ -273,10 +272,9 @@ private lemma bind_hrCoinFinGame_toReal (adversary : AdversaryOf ℕ) (n : ℕ)
     rw [PMF.uniformOfFintype_fin_bind (M := 3 * (d.r - 1))
       (f := fun c => if c < 2 * d.r then _ else _)]
     unfold hrCoinFinGame
-    rw [PMF.bind_comm]
+    rhl_swap left coin to_front
     refine congrArg _ (funext fun coin => ?_)
-    split_ifs <;> simp [distinguishingGame, Game.withSetup, pkOf, PMF.bind_map, PMF.bind_const,
-      Function.comp_def]
+    split_ifs <;> simp only [distinguishingGame, Game.withSetup, pkOf, rhl_inline, PMF.bind_const]
   have hkd := Encryption.probability_keyDistinguisherOn validMessages (pkOf d μ)
     encryptMsg adversary n
   have hb_ne : ((3 * (d.r - 1) : ℕ) : ℝ≥0∞) ≠ 0 := by exact_mod_cast NeZero.ne (3 * (d.r - 1))
@@ -323,7 +321,8 @@ private lemma publicKey_hr_real_identity
   have hsplit (f) (b) : pubGame ((setup n).bind f) adversary b n =
       (setup n).bind fun d => pubGame (f d) adversary b n := PMF.bind_bind _ _ _
   have hnon : publicKeyLaw setup n = (setup n).bind fun d => pkOf d (nonRthDist d) := by
-    simp [publicKeyLaw, pkOf, nonRthDist, ← PMF.uniformOfFintype_finset_map_val, PMF.map]
+    simp only [publicKeyLaw, pkOf, nonRthDist, ← PMF.uniformOfFintype_finset_map_val, PMF.map,
+      rhl_inline]
   rw [rthResiduePublicKeyLaw, hnon, hsplit, hsplit, hsplit, hsplit, hrFinGame, hrFinGame,
     PMF.bind_apply, PMF.bind_apply, PMF.bind_apply, PMF.bind_apply, PMF.bind_apply, PMF.bind_apply]
   simp only [← ENNReal.tsum_mul_left, ← tsum_add]
@@ -403,8 +402,7 @@ private lemma advantage_rthPublicKeyGameOn_bit_le
     Game.advantage (pubGame (rthResiduePublicKeyLaw setup n) adversary bit n)
       (idealRthPublicKeyGame setup adversary n) ≤ 5 / 2 ^ n := by
   simp only [pubGame, Encryption.publicKeyGameOn, rthResiduePublicKeyLaw, pkOf,
-    idealRthPublicKeyGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind,
-    PMF.bind_map, Function.comp_def]
+    idealRthPublicKeyGame, rhl_inline]
   peel_binds d y choice
   by_cases hvalid : validMessages n (publicKey d.modulus d.r y.val.val)
       choice.msg₀ choice.msg₁ = true

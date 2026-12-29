@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.Basic
 public import CslibFrontier.Crypto.Primitives.Hash.Sponge
 public import CslibFrontier.Languages.Probabilistic.RandomPermutation
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Sponge Indifferentiability Foundations
@@ -100,15 +101,15 @@ private theorem spongeDropZeros_reconstruct {R : Type} [Zero R] [DecidableEq R] 
 private theorem spongeStripZeros_reconstruct {R : Type} [Zero R] [DecidableEq R] (blks : List R) :
     (blks.reverse.dropWhile (fun x => decide (x = 0))).reverse ++
       List.replicate (blks.reverse.takeWhile (fun x => decide (x = 0))).length 0 = blks := by
-  have h := congrArg List.reverse (spongeDropZeros_reconstruct blks.reverse)
-  simpa [List.reverse_append, List.reverse_replicate] using h
+  simpa only [List.reverse_append, List.reverse_replicate, List.reverse_reverse] using
+    congrArg List.reverse (spongeDropZeros_reconstruct blks.reverse)
 
 private theorem spongeStripZeros_append_replicate {R : Type} [Zero R] [DecidableEq R]
     (core : List R) (hne : core ≠ []) (hlast : core.getLast hne ≠ 0) (j : ℕ) :
     let blks := core ++ List.replicate j 0
     (blks.reverse.dropWhile (fun x => decide (x = 0))).reverse = core ∧
       (blks.reverse.takeWhile (fun x => decide (x = 0))).length = j := by
-  have hrev_ne : core.reverse ≠ [] := by simp [hne]
+  have hrev_ne : core.reverse ≠ [] := List.reverse_ne_nil_iff.mpr hne
   have hhead : decide (core.reverse.head hrev_ne = 0) = false := by
     rw [List.head_reverse]
     exact decide_eq_false hlast
@@ -269,7 +270,7 @@ private theorem interpret_spongeAbsorbOracle_pure {R C : Type} [AddGroup R] [Zer
   | nil => rfl
   | cons b bs ih =>
     simp only [spongeAbsorbOracle, List.foldl_cons, absorbStep, interpret_bind, interpret_query,
-      PMF.monad_bind_eq_bind, PMF.pure_bind, ih]
+      rhl_inline, ih]
 
 private theorem interpret_spongeSqueezeOracle_pure {R C : Type} (f : R × C → R × C) (k : ℕ)
     (st : R × C) :
@@ -279,7 +280,7 @@ private theorem interpret_spongeSqueezeOracle_pure {R C : Type} (f : R × C → 
   | zero => rfl
   | succ k ih =>
     simp only [spongeSqueezeOracle, spongeSqueezeEval, interpret_bind, interpret_query,
-      interpret_pure, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, ih]
+      interpret_pure, rhl_inline, ih]
 
 private theorem spongeSqueezeEval_eq_foldl_zeros {R C : Type} [AddGroup R]
     (f : R × C → R × C) (k : ℕ) (st : R × C) (j : Fin (k + 1)) :
@@ -302,15 +303,11 @@ theorem spongeEval_eq_absorb_fst {M R C : Type} [AddGroup R] [Zero C]
 private theorem list_ofFn_spongeEval_eq_hashBlocks {M R C : Type} [AddGroup R] [Zero C]
     (f : R × C → R × C) (pad : M → List R) (k : ℕ) (m : M) :
     List.ofFn (spongeEval f pad k m) = hashBlocks f Prod.fst (k + 1) (pad m) := by
-  have hsq : ∀ (n : ℕ) (st : R × C),
+  have hsq (n : ℕ) (st : R × C) :
       List.ofFn (spongeSqueezeEval f n st) = squeeze f Prod.fst (n + 1) st := by
-    intro n
-    induction n with
-    | zero =>
-      intro st
-      simp [spongeSqueezeEval, squeeze]
+    induction n generalizing st with
+    | zero => simp only [spongeSqueezeEval, squeeze, List.ofFn_succ, List.ofFn_zero]
     | succ n ih =>
-      intro st
       rw [spongeSqueezeEval, squeeze, List.ofFn_succ, Fin.cons_zero]
       simp only [Fin.cons_succ, ih]
   exact hsq k (absorb f (pad m))
@@ -346,9 +343,9 @@ theorem interpret_spongeRFConstruction_pure {M R C : Type} [AddGroup R] [Zero C]
     (f : R × C → R × C) (pad : M → List R) (k : ℕ) (m : M) :
     interpret (fun p => PMF.pure (f p)) (spongeRFConstruction pad k m) =
       PMF.pure (spongeEval f pad k m) := by
-  simp only [spongeRFConstruction, interpret_bind, interpret_spongeAbsorbOracle_pure,
-    PMF.monad_bind_eq_bind, PMF.pure_bind, interpret_spongeSqueezeOracle_pure]
-  rfl
+  simp only [spongeRFConstruction, spongeEval, absorb, interpret_bind,
+    interpret_spongeAbsorbOracle_pure, rhl_inline, interpret_spongeSqueezeOracle_pure,
+    Prod.mk_zero_zero]
 
 theorem interpret_spongeRPConstruction_pure {M R C : Type} [AddGroup R] [Zero C]
     (eval : PermQuery (R × C) → R × C) (pad : M → List R) (k : ℕ) (m : M) :

@@ -324,11 +324,11 @@ private theorem mem_gateSlots (k : ℕ) (s : Slot C) :
     split_ifs at hs with hk hop
     · simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq, Subtype.mk.injEq] at hs
       rcases hs with ⟨h, _⟩ | ⟨h, _⟩ <;> exact congrArg Fin.val h
-    · simp at hs
-    · simp at hs
+    · cases hs
+    · cases hs
   · rintro rfl
     simp only [g.isLt, ↓reduceDIte, hg, List.mem_cons, List.not_mem_nil, or_false]
-    cases b <;> simp
+    cases b <;> simp only [or_true, true_or]
 
 private theorem nodup_gateSlots (k : ℕ) : (gateSlots C k).Nodup := by
   unfold gateSlots
@@ -432,7 +432,7 @@ private theorem isQueryBoundedBy_tableRun [DecidableEq T] (htw : Function.Inject
     refine (ih.bind (B₂ := fun t => if ∃ s : Slot C, (s.gate : ℕ) = k ∧ tw s = t then 1 else 0)
       fun ct t => (ProbOracleComp.isCostBounded_tabulate_eq (R := K × Bool) CCR.Query.tweak
         (slotQuery C tw x (evalLabels C H tw ct X)) (nodup_gateSlots C k)
-        (by simpa [Function.comp_def, slotQuery_tweak] using htw) t).bind_pure.mono
+        (by simpa only [rhl_inline, slotQuery_tweak] using htw) t).bind_pure.mono
           (by simp only [mem_gateSlots, slotQuery_tweak, le_refl])).mono fun t => ?_
     split_ifs <;> grind [Function.Injective]
 
@@ -484,10 +484,8 @@ with the oracle, and run `D` on the resulting simulated view. -/
 /-- The reduction asks at most one query per slot of the garbled table. -/
 theorem isQueryBounded_reduction (D : View C K → ProbComp Bool) :
     (reduction C H tw x D).IsQueryBounded (Fintype.card (Slot C)) := by
-  have hcard : (Finset.univ.filter fun s : Slot C => (s.gate : ℕ) < C.size).card =
-      Fintype.card (Slot C) := by
-    rw [Finset.filter_true_of_mem fun s _ => s.gate.isLt, Finset.card_univ]
-  simpa only [reduction, hcard] using
+  simpa only [reduction, Finset.filter_true_of_mem fun (s : Slot C) _ => s.gate.isLt,
+      Finset.card_univ] using
     ProbOracleComp.isCostBounded_sample_bind fun X =>
       (isQueryBounded_tableRun C H tw x X C.size).bind_zero_right fun ct =>
         ProbOracleComp.IsQueryBounded.sample
@@ -500,7 +498,7 @@ theorem isTweakUnique_reduction [DecidableEq T] (htw : Function.Injective tw)
     CCR.IsTweakUnique (reduction C H tw x D) :=
   ProbOracleComp.IsQueryBoundedBy.sample_bind fun X =>
     ((isQueryBoundedBy_tableRun C H tw x htw X C.size).bind fun _ =>
-      ProbOracleComp.isQueryBoundedBy_sample _ (fun _ => 0) _).mono fun _ => by split_ifs <;> simp
+      ProbOracleComp.isQueryBoundedBy_sample _ (fun _ => 0) _).mono fun _ => by split_ifs <;> omega
 
 theorem eval_run_reduction (D : View C K → ProbComp Bool)
     (f : CCR.Query (K × Bool) T → K × Bool) :
@@ -515,7 +513,7 @@ theorem realGame_reduction (hK : ∀ k : K, k + k = 0) (D : View C K → ProbCom
     ProbComp.eval (PRF.realExperiment (CCR.keyed H CCR.offset CCR.offset) (reduction C H tw x D)) =
       realGame C H tw x D := by
   simp only [PRF.realExperiment, realGame, garble, ProbComp.eval_uniform, eval_run_reduction,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    rhl_inline]
   congr 1 with R : 1
   relabel_uniform ← (fun Z => Z + fun i => bitOffset (CCR.offset R) (x i)) with Z
   exact congrArg (fun V => ProbComp.eval (D V)) (view_garbleWith C hK H tw x R Z).symm
@@ -540,7 +538,7 @@ theorem map_oracleTable (htw : Function.Injective tw) (X : Fin n → K × Bool) 
 theorem simGame_reduction (htw : Function.Injective tw) (D : View C K → ProbComp Bool) :
     ProbComp.eval (PRF.idealExperiment (reduction C H tw x D)) = simGame C H tw x D := by
   simp only [PRF.idealExperiment, simGame, simulate, ProbComp.eval_uniform, eval_run_reduction,
-    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    rhl_inline]
   rhl_swap left X to_front
   exact congrArg _ (funext fun X => by simp only [← map_oracleTable C H tw x htw X, rhl_inline])
 

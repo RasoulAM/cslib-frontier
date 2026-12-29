@@ -53,32 +53,33 @@ private theorem runJoint_perturb (dist : (q : Q) → PMF (Coins q))
       (H * δ) := by
   classical
   induction h generalizing alt base with
-  | pure a n =>
-    simp only [runJoint, interp_norm, rhl_inline]
-    exact (CloseTo.refl _).mono zero_le
+  | pure a n => simpa only [runJoint, interp_norm, rhl_inline] using (CloseTo.refl _).mono zero_le
   | liftBind q cont n hcont ih =>
     simp only [runJoint, interp_norm, PMF.monad_bind_eq_bind]
-    simp only [StateT.run, PMF.bind_map, PMF.map_bind, Function.comp_apply]
+    simp only [StateT.run, rhl_inline]
     rhl_swap left a to_front
     rhl_swap right a to_front
     refine CloseTo.bind_right (dist q) fun r _ => ?_
     let bad : Set Ω := {x | readAt q = some (addr x)}
     let changeState := fun x => if x ∈ bad then (step q r base).2 else (step q r (alt x)).2
     have hrel' (x) : R (addr x) (changeState x) (step q r base).2 := by
-      by_cases hx : x ∈ bad <;> simp only [changeState, hx, ↓reduceIte]
-      · exact hrefl _ _
-      · exact (hstep (addr x) q r _ _ hx (hrel x)).2
+      by_cases hx : x ∈ bad
+      · simpa only [changeState, hx, ↓reduceIte] using hrefl (addr x) (step q r base).2
+      · simpa only [changeState, hx, ↓reduceIte] using (hstep (addr x) q r _ _ hx (hrel x)).2
     refine (CloseTo.trans (ε := μ.toOuterMeasure bad) ?_
       (ih (step q r base).1 changeState (step q r base).2 hrel')).mono ?_
     · exact Interactive.CloseTo.bind_of_eq_on μ _ _ bad fun x _ hx => by
         simp only [StateT.run, changeState, hx, ↓reduceIte, (hstep (addr x) q r _ _ hx (hrel x)).1]
     · have hbad : μ.toOuterMeasure bad ≤ ((readAt q).isSome.toNat : ℕ) * δ := by
         cases he : readAt q with
-        | none => simp [bad, he]
+        | none =>
+          simp only [bad, he, reduceCtorEq, Set.ofPred_false, MeasureTheory.measure_empty, zero_le]
         | some k =>
-          have hb : bad = addr ⁻¹' {k} := Set.ext fun _ => by simp [bad, he, eq_comm]
-          rw [hb, ← PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply_singleton]
-          simpa using hδ k
+          rw [show bad = addr ⁻¹' {k} from Set.ext fun _ =>
+            ⟨fun h => (Option.some.inj (he.symm.trans h)).symm,
+              fun h => he.trans (congrArg some h.symm)⟩,
+            ← PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply_singleton]
+          simpa only [Option.isSome_some, Bool.toNat_true, Nat.cast_one, one_mul] using hδ k
       simpa only [Nat.cast_add, add_mul, add_comm] using add_le_add_right hbad (n * δ)
 
 
@@ -150,7 +151,6 @@ private theorem erase_here (μ : PMF Ω) (point : Msg → Ω → Key) (digest : 
       simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr h]
   let after : Ω × α → PMF α := fun (x, a) => if (reply m x).isSome then
     output μ sim (cont (reply m x)) ((point m x, digest x) :: st) else PMF.pure a
-  have hpost := hd.bind_left after
   have he (s : Ω → List (Key × Value)) :
       (runJoint (fun _ => μ) sim μ s (cont none)).bind after =
         μ.bind fun x => if (reply m x).isSome then
@@ -158,9 +158,10 @@ private theorem erase_here (μ : PMF Ω) (point : Msg → Ω → Key) (digest : 
         else output μ sim (cont none) (s x) := by
     simp only [runJoint, rhl_inline]
     congr 1 with x : 1
-    cases e : reply m x <;> simp [after, e, output, PMF.map, Function.comp_def]
-  rw [he, he] at hpost
-  convert hpost using 1 <;> congr 1 with x : 1 <;> cases reply m x <;> simp [sim]
+    cases e : reply m x <;> simp only [after, e, output, Option.isSome_none, Option.isSome_some,
+      Bool.false_eq_true, ↓reduceIte, PMF.bind_const, PMF.map, Function.comp_def]
+  convert (he _ ▸ he _ ▸ hd.bind_left after) using 1 <;> congr 1 with x : 1 <;> cases reply m x <;>
+    simp only [sim, Option.isSome_none, Option.isSome_some, Bool.false_eq_true, ↓reduceIte]
 
 /-- Erasing the writes of rejected trials changes the visible result of a program with at most
 `T` trials and `H` direct reads by at most `T H δ`. Here `δ` bounds the largest atom of each
@@ -184,9 +185,7 @@ theorem closeTo_eraseRejectedTrialWrites (μ : PMF Ω) (point : Msg → Ω → K
     (output μ (programmedTrialStep false point digest reply) program st) _
   classical
   induction hs generalizing st with
-  | pure a n =>
-    simp only [output, interp_norm, rhl_inline]
-    exact (CloseTo.refl _).mono zero_le
+  | pure a n => simpa only [output, interp_norm, rhl_inline] using (CloseTo.refl _).mono zero_le
   | liftBind q cont n _ ih =>
     have ht (a) := ((IsCostBounded.liftBind_iff.mp hh).2 a).mono (Nat.sub_le _ _)
     rw [output_query, output_query]

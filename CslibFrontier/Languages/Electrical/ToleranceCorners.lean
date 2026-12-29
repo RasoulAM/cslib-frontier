@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.Electrical.NetlistTolerance
 public import CslibFrontier.Languages.Electrical.Port
+public import CslibFrontier.Languages.Electrical.RatInterval
 public import Mathlib.Analysis.Convex.Basic
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 
@@ -37,6 +38,8 @@ suffice.
 * `Cslib.Electrical.Text.ToleranceDecl.CoordAffine`: affine in each parameter separately.
 * `Cslib.Electrical.Text.ToleranceDecl.withRange`, `Cslib.Electrical.Text.ToleranceDecl.cut`:
   a part of the box, and its pieces along one parameter.
+* `Cslib.Electrical.Text.ToleranceDecl.cutAll`, `Cslib.Electrical.Text.ToleranceDecl.cutsCover`:
+  its pieces along several parameters, and the check that the cuts cover their ranges.
 * `Cslib.Electrical.Text.ToleranceDecl.VariesAffinely`: a branch that depends on a number only
   through its stamp, affinely.
 
@@ -52,6 +55,7 @@ suffice.
 * `ToleranceDecl.admits_of_forall_corner`: a box with its corners in another box lies in it.
 * `ToleranceDecl.exists_admits_cut`: the pieces of a box along one parameter
   (`ToleranceDecl.cut`) cover it.
+* `ToleranceDecl.exists_admits_cutAll`: so do the pieces along several parameters.
 
 The proofs do not follow a source.
 -/
@@ -204,9 +208,8 @@ once; it is defined with the stability certificates, which this module does not 
   | t :: D, k + 1, a, b => t :: withRange D k a b
 
 /-- The pieces of the box along parameter `k`: one for each pair of consecutive cuts. -/
-@[expose] def cut (D : ToleranceDecl) (k : ℕ) : List ℚ → List ToleranceDecl
-  | a :: b :: cuts => D.withRange k a b :: cut D k (b :: cuts)
-  | _ => []
+@[expose] def cut (D : ToleranceDecl) (k : ℕ) (cuts : List ℚ) : List ToleranceDecl :=
+  (RatInterval.between cuts).map fun I => D.withRange k I.lo I.hi
 
 /-- Values admitted by a declaration, with parameter `k` in `[a, b]`, are admitted by the piece. -/
 theorem admits_withRange {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ) {k : ℕ} {a b : ℚ}
@@ -221,27 +224,63 @@ theorem admits_withRange {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ)
 /-- **The pieces cover the box**: if the cuts start at the lower end of the range of parameter `k`
 and finish at its upper end, every admitted value vector is admitted by one of the pieces. The
 cuts need not be ordered. -/
-theorem exists_admits_cut {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ) {k : ℕ} :
-    ∀ {cuts : List ℚ}, (∀ x ∈ θ[k]?, (∀ a ∈ cuts.head?, a ≤ x) ∧ ∀ b ∈ cuts.getLast?, x ≤ b) →
-      2 ≤ cuts.length → ∃ D' ∈ D.cut k cuts, D'.Admits θ
-  | [], _, h => by simp at h
-  | [_], _, h => by simp at h
-  | a :: b :: cuts, hx, _ => by
-    by_cases hb : ∀ x ∈ θ[k]?, x ≤ b
-    · exact ⟨_, List.mem_cons_self,
-        admits_withRange hθ fun x hx' => ⟨(hx x hx').1 a rfl, hb x hx'⟩⟩
-    · push Not at hb
-      obtain ⟨x, hxk, hbx⟩ := hb
-      have hc : 2 ≤ (b :: cuts).length := by
-        rcases cuts with _ | ⟨c, cs⟩
-        · exact absurd ((hx x hxk).2 b rfl) (not_le.2 hbx)
-        · simp
-      obtain ⟨D', hD', h⟩ := exists_admits_cut hθ (cuts := b :: cuts) (fun y hy => by
-        obtain rfl : y = x := Option.some.inj (hy.symm.trans hxk)
-        exact ⟨fun a' ha' => by obtain rfl : b = a' := by simpa using ha'
-                                exact hbx.le,
-          fun b' hb' => (hx y hy).2 b' (by simpa [List.getLast?_cons_cons] using hb')⟩) hc
-      exact ⟨D', List.mem_cons_of_mem _ hD', h⟩
+theorem exists_admits_cut {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ) {k : ℕ}
+    {cuts : List ℚ} (hx : ∀ x ∈ θ[k]?, (∀ a ∈ cuts.head?, a ≤ x) ∧ ∀ b ∈ cuts.getLast?, x ≤ b)
+    (hl : 2 ≤ cuts.length) : ∃ D' ∈ D.cut k cuts, D'.Admits θ := by
+  have : ∃ I ∈ RatInterval.between cuts, ∀ x ∈ θ[k]?, I.lo ≤ x ∧ x ≤ I.hi := by
+    cases hk : θ[k]? with
+    | none =>
+      obtain ⟨I, hI⟩ : ∃ I, I ∈ RatInterval.between cuts := by
+        rcases cuts with _ | ⟨a, _ | ⟨b, cuts⟩⟩
+        · simp at hl
+        · simp at hl
+        · exact ⟨_, List.mem_cons_self⟩
+      exact ⟨I, hI, by simp⟩
+    | some x =>
+      obtain ⟨ha, hb⟩ := hx x hk
+      obtain ⟨I, hI, h⟩ := RatInterval.exists_mem_between ha hb hl
+      exact ⟨I, hI, by simpa using h⟩
+  obtain ⟨I, hI, h⟩ := this
+  exact ⟨_, List.mem_map_of_mem hI, admits_withRange hθ h⟩
+
+/-- **The pieces of the box along several parameters**: for each `(k, cuts)` of the list the pieces
+so far are cut along parameter `k`. The number of pieces is the product of the numbers of
+intervals. Name each parameter once: a later cut of the same parameter replaces its range in every
+piece, so it undoes the earlier one and repeats the pieces. -/
+@[expose] def cutAll (D : ToleranceDecl) : List (ℕ × List ℚ) → List ToleranceDecl
+  | [] => [D]
+  | (k, cuts) :: cs => (D.cut k cuts).flatMap fun D' => cutAll D' cs
+
+/-- Whether each entry `(k, cuts)` names a parameter of `D` and its cuts are increasing and cover
+the range of it (`RatInterval.cutsCover`). -/
+@[expose] def cutsCover (D : ToleranceDecl) (cs : List (ℕ × List ℚ)) : Bool :=
+  cs.all fun c => D[c.1]?.any fun t => RatInterval.cutsCover c.2 t.lo t.hi
+
+private theorem exists_admits_cutAll_aux {θ : List ℚ} : ∀ (cs : List (ℕ × List ℚ))
+    {D : ToleranceDecl}, D.Admits θ →
+    (∀ c ∈ cs, (∀ x ∈ θ[c.1]?, (∀ a ∈ c.2.head?, a ≤ x) ∧ ∀ b ∈ c.2.getLast?, x ≤ b) ∧
+      2 ≤ c.2.length) → ∃ D' ∈ D.cutAll cs, D'.Admits θ
+  | [], D, hθ, _ => ⟨D, List.mem_singleton_self _, hθ⟩
+  | c :: cs, _, hθ, hc => by
+    obtain ⟨hx, hl⟩ := hc c List.mem_cons_self
+    obtain ⟨D₁, hD₁, h₁⟩ := exists_admits_cut hθ hx hl
+    obtain ⟨D', hD', h'⟩ :=
+      exists_admits_cutAll_aux cs h₁ fun c' h' => hc c' (List.mem_cons_of_mem _ h')
+    exact ⟨D', List.mem_flatMap.2 ⟨D₁, hD₁, hD'⟩, h'⟩
+
+/-- **The pieces along several parameters cover the box**: if the cuts cover the ranges of their
+parameters, every admitted value vector is admitted by one of the pieces. -/
+theorem exists_admits_cutAll {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ)
+    {cs : List (ℕ × List ℚ)} (hc : D.cutsCover cs = true) : ∃ D' ∈ D.cutAll cs, D'.Admits θ := by
+  refine exists_admits_cutAll_aux cs hθ fun c hm => ?_
+  obtain ⟨t, ht, hcov⟩ := (Option.any_eq_true _ _).1 (List.all_eq_true.1 hc c hm)
+  obtain ⟨hkD, rfl⟩ := List.getElem?_eq_some_iff.1 ht
+  have hkθ : c.1 < θ.length := hθ.length_eq ▸ hkD
+  have hr := hθ.get hkD hkθ
+  obtain ⟨hx, hl⟩ := RatInterval.mem_of_cutsCover hcov hr.1 hr.2
+  refine ⟨fun x hx' => ?_, hl⟩
+  obtain rfl : θ[c.1] = x := Option.some.inj ((List.getElem?_eq_getElem hkθ).symm.trans hx')
+  exact hx
 
 /-- When each parameter lists at most one element, one parameter value changes the value of at
 most one declared name, linearly. -/

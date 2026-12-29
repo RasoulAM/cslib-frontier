@@ -44,9 +44,10 @@ Extends `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ro
   `RootStorage.rootPool_mem_congr`, `RootStorage.rootMapPrefix_congr`,
   `RootStorage.of_rootMapPrefix_eq_some`, `RootStorage.rootMapPrefix_eq_some_iff`,
   `RootStorage.rootCountsOf_apply_congr`, `RootStorage.rootCountsOf_congr`,
-  `RootStorage.rootForestPot_eq_of_hdr_dir`, `RootStorage.RootStorageRep.count_eq_card_dom`,
-  `RootStorage.RootStorageRep.congr`: header/array/pool/count/potential/representation congruence,
-  root-array lookup characterization, and active-count vs. `StorageTable` domain-cardinality
+  `RootStorage.rootForestPot_eq_of_hdr_dir`, `RootStorage.rootForestPot_le`,
+  `RootStorage.RootStorageRep.count_eq_card_dom`, `RootStorage.RootStorageRep.congr`:
+  header/array/pool/count/potential/representation congruence, the `10100 * n` potential upper
+  bound, root-array lookup characterization, and active-count vs. `StorageTable` domain-cardinality
   equality.
 * `RootStorage.realizesBounded_mkRootSliceEnvGen`, `RootStorage.realizesBounded_mkRootPoolEnvGen`:
   uniform frontier-bounded `RealizesBounded .exact` (`work = 0`) certificates for
@@ -201,6 +202,44 @@ theorem rootForestPot_eq_of_hdr_dir {fe : RootForestEnv} {mem mem' : ℕ → ℕ
             (rootOff_le fe).2.2.2.2.2.2.2.2.2.2)) _))
     (Finset.sum_congr rfl fun _ hu =>
       rootHdr_read_congr (Nat.lt_of_succ_le (Nat.mul_le_mul_left 2 (mem_range.mp hu))) hhdr)
+
+/-- Under `RootForestCoreRep`, the level-1 forest potential is at most `10100 * n`. -/
+theorem rootForestPot_le {U V n R p_min q_min p_max q_max : ℕ}
+    {h : ValidRegime U V n R p_min q_min p_max q_max} {fe : RootForestEnv}
+    {vals : ℕ → ℕ → ℕ} {mem : ℕ → ℕ}
+    (hcore : RootForestCoreRep h fe vals mem) :
+    rootForestPot fe mem ≤ 10100 * n := by
+  let P := canonicalSchedule h
+  have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
+  have hnr : fe.numRoots = P.numNodes 1 := congrArg RootForestEnv.numRoots hcore.fe_eq
+  have htc : fe.tableCap1 = P.tableCap 1 := congrArg RootForestEnv.tableCap1 hcore.fe_eq
+  have hpc : fe.poolCap = P.rootValPoolCap := congrArg RootForestEnv.poolCap hcore.fe_eq
+  have hpool : rootPoolPot (rootPoolEnv fe) (rootCountsOf fe mem) mem ≤ n :=
+    calc rootPoolPot (rootPoolEnv fe) (rootCountsOf fe mem) mem
+        ≤ ∑ u ∈ range (rootPoolEnv fe).numRoots, rootCountsOf fe mem u :=
+          Finset.sum_le_sum fun u hu => by
+            obtain ⟨_, hqK, _, _⟩ := hcore.pool.root_bounds u (mem_range.mp hu)
+            exact rootSlabPot_le_count hqK
+      _ ≤ fe.poolCap := hcore.pool.sum_le
+      _ ≤ P.cap := hpc.le.trans (Nat.sub_le P.cap _)
+      _ = n := canonicalSchedule_cap h
+  have htc_le : P.tableCap 1 ≤ 2 * P.nFloor 1 :=
+    (Nat.sub_le (P.nHigh 1) (P.branchFactor 1 * P.nLow 2)).trans (P.nHigh_le_two_mul_nFloor h1d)
+  have hNnf : P.numNodes 1 * P.nFloor 1 ≤ n :=
+    (P.numNodes_mul_nFloor_le_cap h1d).trans_eq (canonicalSchedule_cap h)
+  have hins : ∑ u ∈ range fe.numRoots, readRootInsCount fe mem u ≤ 4 * n :=
+    calc ∑ u ∈ range fe.numRoots, readRootInsCount fe mem u
+        ≤ ∑ _u ∈ range fe.numRoots, (2 * fe.tableCap1) :=
+          Finset.sum_le_sum fun u hu => hcore.insCount_le u (mem_range.mp hu)
+      _ = fe.numRoots * (2 * fe.tableCap1) := by
+          rw [Finset.sum_const, Finset.card_range, smul_eq_mul]
+      _ ≤ P.numNodes 1 * (4 * P.nFloor 1) := by
+          rw [hnr, htc]
+          exact Nat.mul_le_mul_left _ (by omega)
+      _ = 4 * (P.numNodes 1 * P.nFloor 1) := Nat.mul_left_comm _ 4 _
+      _ ≤ 4 * n := Nat.mul_le_mul_left 4 hNnf
+  dsimp only [rootForestPot]
+  omega
 
 /-- `rootMapPrefix` depends only on `readRootKey` values at indices `< len`. -/
 theorem rootMapPrefix_congr {fe : RootForestEnv} {mem mem' : ℕ → ℕ} {u₁ len : ℕ}

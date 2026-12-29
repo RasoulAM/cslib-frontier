@@ -47,13 +47,15 @@ when the requirement depends on their ratio.
 The slack grows with the square of the tolerances, so a requirement that one enclosure rejects can
 pass on pieces of the box, each with its own centre and certificate
 (`Text.DCRange.checkEnclosureOn`). The pieces are declarations with narrower ranges, as
-`Text.ToleranceDecl.cut` makes them along one parameter; that they cover the box is a hypothesis
-of the claim, which `Text.DCRange.holds_of_checkEnclosureOn_cut` discharges for such a cut.
+`Text.ToleranceDecl.cut` makes them along one parameter and `Text.ToleranceDecl.cutAll` along
+several; that they cover the box is a hypothesis of the claim, which
+`Text.DCRange.holds_of_checkEnclosureOn_cut` and `Text.DCRange.holds_of_checkEnclosureOn_cutAll`
+discharge for such cuts.
 
 ## Main definitions
 
-* `Cslib.Electrical.SignalRange.mid`, `SignalRange.rad`, `SignalRange.affineMid`,
-  `SignalRange.affineRad`: an affine form of inputs in ranges.
+* `Cslib.Electrical.SignalRange.affineMid`, `SignalRange.affineRad`: an affine form of inputs in
+  ranges.
 * `Cslib.Electrical.Netlist.dcBox`: the DC equations over ranges of element values as rank-one
   changes of the centre.
 * `Cslib.Electrical.Netlist.dcEnclosure`: the enclosure of a reading, or `none` if the structural
@@ -77,6 +79,8 @@ of the claim, which `Text.DCRange.holds_of_checkEnclosureOn_cut` discharges for 
   `DCRange.holds_of_checkEnclosureOn_cut`, `DCRange.holds_of_checkEnclosure`: an accepted check
   proves the claim of `DCRange.Holds`, for pieces that cover the box, for the pieces of a cut
   along one parameter, and for one enclosure of the whole box.
+* `Cslib.Electrical.Text.DCRange.holds_of_checkEnclosureOn_cutAll`: the same for the pieces of cuts
+  along several parameters; `DCRange.holdsAt_of_checkEnclosureOn`: the claim at one instance.
 
 ## Limits
 
@@ -84,7 +88,6 @@ of the claim, which `Text.DCRange.holds_of_checkEnclosureOn_cut` discharges for 
   circuit; the corner check, where it applies, is exact.
 * Element values are rational, as in `ToleranceDecl`; input values are real.
 * Sources and controlled sources cannot be toleranced elements (`Netlist.dcGuard`).
-* A cut along several parameters needs its own proof that the pieces cover the box.
 
 The proofs do not follow a source.
 -/
@@ -99,18 +102,6 @@ namespace Cslib.Electrical
 
 namespace SignalRange
 
-/-- The middle of the range. -/
-@[expose] def mid (r : SignalRange) : ℚ := (r.lo + r.hi) / 2
-
-/-- Half the width of the range. -/
-@[expose] def rad (r : SignalRange) : ℚ := (r.hi - r.lo) / 2
-
-/-- A value in the range is within half the width of the middle. -/
-theorem abs_sub_mid_le {r : SignalRange} {x : ℝ} (h : x ∈ r.toSet) : |x - r.mid| ≤ r.rad := by
-  rw [toSet, mem_Icc] at h
-  rw [abs_le, mid, rad]
-  constructor <;> cast_linarith only [h.1, h.2]
-
 /-- The value of `a₀ + Σ_k a_k u_k` with every input `u_k` at the middle of its range in `U`. -/
 @[expose] def affineMid (U : List SignalRange) (a₀ : ℚ) (a : List ℚ) : ℚ :=
   a₀ + rowDot a ((List.range a.length).map fun k => (U.getD k default).mid)
@@ -121,25 +112,25 @@ over all inputs in these ranges. -/
   rowDot (a.map (|·|)) ((List.range a.length).map fun k => (U.getD k default).rad)
 
 /-- **An affine form of inputs in their ranges** stays within `affineRad` of `affineMid`. -/
-theorem abs_affine_sub_le {q : ℕ} {U : List SignalRange} {a : List ℚ} (ha : a.length = q)
+theorem abs_affine_sub_le {q : ℕ} {U : List SignalRange} {a : List ℚ} (ha : a.length ≤ q)
     (a₀ : ℚ) {u : Fin q → ℝ} (hu : ∀ k : Fin q, u k ∈ (U.getD k default).toSet) :
     |(a₀ : ℝ) + ∑ k : Fin q, (a.getD k 0 : ℝ) * u k - affineMid U a₀ a| ≤ affineRad U a := by
-  have hk (k : Fin q) : (k : ℕ) < a.length := ha ▸ k.isLt
   have hmid : (affineMid U a₀ a : ℝ) =
       a₀ + ∑ k : Fin q, (a.getD k 0 : ℝ) * ((U.getD k default).mid : ℚ) := by
-    rw [affineMid, rowDot_eq_sum _ ha.le]
+    rw [affineMid, rowDot_eq_sum _ ha]
     push_cast
-    exact congrArg _ (Finset.sum_congr rfl fun k _ => by
-      simp [List.getD_eq_getElem?_getD, hk k])
+    refine congrArg _ (Finset.sum_congr rfl fun k _ => ?_)
+    by_cases hk : (k : ℕ) < a.length <;> simp [List.getD_eq_getElem?_getD, hk]
   have hrad : (affineRad U a : ℝ) =
       ∑ k : Fin q, |(a.getD k 0 : ℝ)| * ((U.getD k default).rad : ℚ) := by
     rw [affineRad, rowDot_eq_sum (n := q) _ (by simp [ha])]
     push_cast
-    exact Finset.sum_congr rfl fun k _ => by simp [List.getD_eq_getElem?_getD, hk k]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    by_cases hk : (k : ℕ) < a.length <;> simp [List.getD_eq_getElem?_getD, hk]
   rw [hmid, hrad, add_sub_add_left_eq_sub, ← Finset.sum_sub_distrib]
   refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun k _ => ?_)
   rw [← mul_sub, abs_mul]
-  exact mul_le_mul_of_nonneg_left (abs_sub_mid_le (hu k)) (abs_nonneg _)
+  exact mul_le_mul_of_nonneg_left (RatInterval.abs_sub_mid_le (hu k)) (abs_nonneg _)
 
 end SignalRange
 
@@ -196,10 +187,10 @@ of their matrix. -/
   let spread := cert.spread n m B h
   if c.dcGuard rs p U && cert.checkBox n m B &&
       (List.range m).all (fun k =>
-        decide (|affineMid U (rowDotNZ ((B.b.getD k []).take n) y₀)
-            (ys.map (rowDotNZ ((B.b.getD k []).take n)))| +
-          affineRad U (ys.map (rowDotNZ ((B.b.getD k []).take n))) +
-          rowDot (G.getD k []) cert.t ≤ cert.t.getD k 0)) then
+        let b := (B.b.getD k []).take n
+        let bs := ys.map (rowDotNZ b)
+        decide (|affineMid U (rowDotNZ b y₀) bs| + affineRad U bs + rowDot (G.getD k []) cert.t ≤
+          cert.t.getD k 0)) then
     some ⟨affineMid U h₀ hs - affineRad U hs - spread, affineMid U h₀ hs + affineRad U hs + spread⟩
   else none
 
@@ -426,7 +417,7 @@ theorem mem_of_dcEnclosure {p : Probe} {U : List SignalRange} {cert : RankOneCer
     ((List.range c'.size).map (p.entry c.nodes)) hu
   rw [dotProduct_probe p φ i hv.nodes, abs_le] at h₁
   rw [abs_le] at h₂
-  rw [SignalRange.toSet, mem_Icc]
+  rw [RatInterval.toSet, mem_Icc]
   constructor <;> cast_linarith only [h₁.1, h₁.2, h₂.1, h₂.2]
 
 end Netlist
@@ -504,15 +495,15 @@ private theorem within_of_mem {R : SignalRange} (hlo : S.within R.lo = true)
   · simp only [within, Option.mem_def.1 hb, Bool.and_eq_true, decide_eq_true_eq] at hhi
     exact hy.2.trans (Rat.cast_le.2 hhi.2)
 
-/-- **An accepted check over pieces that cover the box proves the claim**: for every admitted
-instance of the netlist and all input values in their ranges there is exactly one operating point,
-and the probe reads a value within the bounds there. -/
-theorem holds_of_checkEnclosureOn {pieces : List EnclosurePiece}
-    (h : S.checkEnclosureOn P pieces = true)
-    (hcover : ∀ θ, S.tol.Admits θ → ∃ π ∈ pieces, π.part.Admits θ) : S.Holds P := by
+/-- **An accepted check over pieces proves the claim at every instance in a piece**: for all input
+values in their ranges there is exactly one operating point, and the probe reads a value within the
+bounds there. The instance need not be admitted by `S.tol`. -/
+theorem holdsAt_of_checkEnclosureOn {pieces : List EnclosurePiece}
+    (h : S.checkEnclosureOn P pieces = true) {θ : List ℚ}
+    (hθ : ∃ π ∈ pieces, π.part.Admits θ) : S.HoldsAt P θ := by
   simp only [checkEnclosureOn, Bool.and_eq_true, List.all_eq_true] at h
-  intro θ hθ u hu
-  obtain ⟨π, hπ, hθ'⟩ := hcover θ hθ
+  intro u hu
+  obtain ⟨π, hπ, hθ'⟩ := hθ
   have hp := h.2 π hπ
   split at hp
   · next R hR =>
@@ -520,6 +511,12 @@ theorem holds_of_checkEnclosureOn {pieces : List EnclosurePiece}
     exact ⟨(mem_of_enclosureOn hR hθ' hu).1, fun φ i hop =>
       within_of_mem hp.1 hp.2 ((mem_of_enclosureOn hR hθ' hu).2 φ i hop)⟩
   · exact absurd hp (by simp)
+
+/-- **An accepted check over pieces that cover the box proves the claim.** -/
+theorem holds_of_checkEnclosureOn {pieces : List EnclosurePiece}
+    (h : S.checkEnclosureOn P pieces = true)
+    (hcover : ∀ θ, S.tol.Admits θ → ∃ π ∈ pieces, π.part.Admits θ) : S.Holds P :=
+  fun θ hθ => holdsAt_of_checkEnclosureOn h (hcover θ hθ)
 
 /-- **An accepted enclosure proves the claim.** -/
 theorem holds_of_checkEnclosure {centre : List ℚ} {cert : RankOneCert}
@@ -542,6 +539,17 @@ theorem holds_of_checkEnclosureOn_cut {pieces : List EnclosurePiece} {k : ℕ} {
     exact ⟨fun a ha => by obtain rfl := Option.some.inj (h₁.symm.trans ha); exact hr.1,
       fun b hb => by obtain rfl := Option.some.inj (h₂.symm.trans hb); exact hr.2⟩
   obtain ⟨D', hD', hθ'⟩ := ToleranceDecl.exists_admits_cut hθ hx hl
+  rw [← hp] at hD'
+  obtain ⟨π, hπ, rfl⟩ := List.mem_map.1 hD'
+  exact ⟨π, hπ, hθ'⟩
+
+/-- **An accepted check over the pieces along several parameters proves the claim**, when the parts
+are the pieces of `ToleranceDecl.cutAll` and the cuts cover the ranges of their parameters. -/
+theorem holds_of_checkEnclosureOn_cutAll {pieces : List EnclosurePiece} {cs : List (ℕ × List ℚ)}
+    (h : S.checkEnclosureOn P pieces = true) (hp : pieces.map (·.part) = S.tol.cutAll cs)
+    (hc : S.tol.cutsCover cs = true) : S.Holds P := by
+  refine holds_of_checkEnclosureOn h fun θ hθ => ?_
+  obtain ⟨D', hD', hθ'⟩ := ToleranceDecl.exists_admits_cutAll hθ hc
   rw [← hp] at hD'
   obtain ⟨π, hπ, rfl⟩ := List.mem_map.1 hD'
   exact ⟨π, hπ, hθ'⟩

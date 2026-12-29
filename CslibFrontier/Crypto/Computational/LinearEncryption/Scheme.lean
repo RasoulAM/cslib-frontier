@@ -270,8 +270,10 @@ theorem linearBitDecryptDet_linearBitEncryptProb (d : ℕ → F.Desc) (n : ℕ)
     ℕ → List Bool → List Bool → ProbComp (List Bool) :=
   Encryption.bitwiseEncrypt (linearBitEncryptProb F d)
 
-/-- Arbitrary-length bit-word Linear Encryption decryption via `Encryption.bitwiseDecrypt`. -/
-@[expose] def linearWordDecryptDet (d : ℕ → F.Desc) (n : ℕ) : List Bool → List Bool → List Bool :=
+/-- Arbitrary-length bit-word Linear Encryption decryption via `Encryption.bitwiseDecrypt`,
+returning `none` unless `ct` is canonically framed as `encList encBits (frames ct)`. -/
+@[expose] def linearWordDecryptDet (d : ℕ → F.Desc) (n : ℕ) :
+    List Bool → List Bool → Option (List Bool) :=
   Encryption.bitwiseDecrypt (linearBitDecryptDet F d n)
 
 /-- `linearWordEncryptProb` is uniformly strict PPT whenever `d` is computable in polynomial
@@ -282,14 +284,23 @@ theorem isPPTOn_linearWordEncryptProb {d : ℕ → F.Desc}
       (fun ⟨n, pk, bits⟩ => linearWordEncryptProb F d n pk bits) :=
   Encryption.isPPTOn_bitwiseEncrypt (isPPTOn_linearBitEncryptProb F hd)
 
-/-- `linearWordDecryptDet` is computable in polynomial time whenever `d` is. -/
+/-- `linearWordDecryptDet` is computable in polynomial time under `encSilentOption encBits`
+whenever `d` is. -/
 theorem computableInPolyTime_linearWordDecryptDet {d : ℕ → F.Desc}
     (hd : ComputableInPolyTime d encUnary F.encDesc) :
     ComputableInPolyTime
       (fun ⟨n, sk, ct⟩ => linearWordDecryptDet F d n sk ct)
-      (encKeyedInput encBits) encBits := by
+      (encKeyedInput encBits) (encSilentOption encBits) := by
   have hbit := computableInPolyTime_linearBitDecryptDet F hd
-  realize_ppt [linearWordDecryptDet, Encryption.bitwiseDecrypt]
+  have hct : ComputableInPolyTime (fun x : ℕ × List Bool × List Bool => x.2.2)
+      (encKeyedInput encBits) encBits := by
+    realize_ppt [encKeyedInput]
+  have hmap : ComputableInPolyTime
+      (fun x : ℕ × List Bool × List Bool => (frames x.2.2).map (linearBitDecryptDet F d x.1 x.2.1))
+      (encKeyedInput encBits) encBits := by
+    realize_ppt
+  exact ((computableInPolyTime_frames.comp hct).encoding_comp.beq hct).ite
+    ((ComputableInPolyTime.optionSome encBits).comp hmap) (.const none)
 
 /-- Unconditional 100% support-level decryption correctness for `linearWordEncryptProb`. -/
 theorem linearWordDecryptDet_linearWordEncryptProb (d : ℕ → F.Desc) (n : ℕ)
@@ -297,7 +308,7 @@ theorem linearWordDecryptDet_linearWordEncryptProb (d : ℕ → F.Desc) (n : ℕ
     (hkeys : keys ∈ (ProbComp.eval (linearKeyGenProb F d n)).support)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (linearWordEncryptProb F d n keys.1 bits)).support) :
-    linearWordDecryptDet F d n keys.2 ct = bits :=
+    linearWordDecryptDet F d n keys.2 ct = some bits :=
   Encryption.bitwiseDecrypt_bitwiseEncrypt
     (fun b _ hctb => linearBitDecryptDet_linearBitEncryptProb F d n hkeys b hctb) bits hct
 

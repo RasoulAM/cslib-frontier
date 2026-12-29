@@ -57,9 +57,11 @@ environment records produced by `SubtreeSample.LoopCanonical` with
 ## Main results
 
 * `primXL_lt`, `primXR_lt`: positive-level (`1 ≤ j`) range bounds for `primXL` and `primXR`.
-* `extractNodeSeed_canonical_congr`, `extractAllSeeds_congr_nonseed`, `extractAllSeeds_step_node`:
-  single-node seed congruence, active-region preservation, and single-node update lemmas for
-  `extractNodeSeed` and `extractAllSeeds` across `0 ≤ j ≤ depth` under `U ≤ 2 ^ w`.
+* `extractNodeSeed_canonical_congr_off`, `extractNodeSeed_canonical_congr`,
+  `extractAllSeeds_congr_nonseed`, `extractAllSeeds_step_node`:
+  shifted-offset and same-offset single-node seed congruence, active-region preservation, and
+  single-node update lemmas for `extractNodeSeed` and `extractAllSeeds` across `0 ≤ j ≤ depth`
+  under `U ≤ 2 ^ w`.
 * `canonical_sampleNodeSeed_step`: existence of a width-free (`¬ReadsWidth`), frontier-bounded
   `Code .exact` emitter satisfying `EmitNodeSeedSpec`, drawing each node seed according to
   `OracleComp.evalWith (P.goodSeedLaw _) (P.queryGoodOrArb j _ _)` whenever `P.nLow j ≤ lenR`.
@@ -127,6 +129,27 @@ theorem primXR_lt {P : TreeSchedule} {j : ℕ} (h1 : 1 ≤ j) (p : P.PrimId j) :
 
 /-! ## Section 2: Seed-Extraction Framing -/
 
+/-- `extractNodeSeed` at a canonical schedule level `ℓ` agrees across two (possibly distinct) bit
+offsets `o₁` and `o₂` whenever `m₁` at `o₁ + i` and `m₂` at `o₂ + i` agree on every bit
+`i < (canonicalSchedule h).nodeHashSeedBits ℓ` under `U ≤ 2 ^ w`. -/
+theorem extractNodeSeed_canonical_congr_off
+    {U V n R p_min q_min p_max q_max w streamBase ℓ o₁ o₂ : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
+    {m₁ m₂ : ℕ → ℕ}
+    (hbits : ∀ i < (canonicalSchedule h).nodeHashSeedBits ℓ,
+      readBitsAt streamBase (o₁ + i) 1 w m₁ = readBitsAt streamBase (o₂ + i) 1 w m₂) :
+    extractNodeSeed (canonicalSchedule h) ℓ streamBase o₁ (canonicalSchedule h).cap w m₁ =
+      extractNodeSeed (canonicalSchedule h) ℓ streamBase o₂ (canonicalSchedule h).cap w m₂ := by
+  obtain ⟨hcl_w, hdt_w⟩ := Ops.canonical_seed_widths_le_w h hU
+  have heq (o : ℕ) (m : ℕ → ℕ) := extractNodeSeed_eq_equiv (canonicalSchedule h) (ℓ := ℓ)
+    (streamBase := streamBase) (nodeBitOff := o) (n_clmul := (canonicalSchedule h).cap) (w := w)
+    (fun _ => (effChunkBits_le_clmulChunkBits _ _).trans hcl_w)
+    (fun _ _ => (effChunkBits_le_clmulChunkBits _ _).trans hcl_w)
+    (fun hlt hdt => ⟨(hdt_w ℓ hlt).2 hdt, (hdt_w ℓ hlt).1⟩) m
+  rw [heq o₁ m₁, heq o₂ m₂]
+  exact congrArg (nodeSeedBitsEquiv (canonicalSchedule h) ℓ)
+    (funext fun i => Fin.ext (hbits i.val i.isLt))
+
 /-- `extractNodeSeed` at a canonical schedule level `ℓ` is unchanged whenever `mem'` and `mem`
 agree on every bit in `[nodeBitOff, nodeBitOff + (canonicalSchedule h).nodeHashSeedBits ℓ)` under
 `U ≤ 2 ^ w`. -/
@@ -140,12 +163,9 @@ theorem extractNodeSeed_canonical_congr
     extractNodeSeed (canonicalSchedule h) ℓ streamBase nodeBitOff
         (canonicalSchedule h).cap w mem' =
       extractNodeSeed (canonicalSchedule h) ℓ streamBase nodeBitOff
-        (canonicalSchedule h).cap w mem := by
-  obtain ⟨hcl_w, hdt_w⟩ := Ops.canonical_seed_widths_le_w h hU
-  exact extractNodeSeed_congr_bits (canonicalSchedule h)
-    (fun _ => (effChunkBits_le_clmulChunkBits _ _).trans hcl_w)
-    (fun _ _ => (effChunkBits_le_clmulChunkBits _ _).trans hcl_w)
-    (fun hlt hdt => ⟨(hdt_w ℓ hlt).2 hdt, (hdt_w ℓ hlt).1⟩) hbit
+        (canonicalSchedule h).cap w mem :=
+  extractNodeSeed_canonical_congr_off h hU fun i hi =>
+    hbit (nodeBitOff + i) (Nat.le_add_right _ _) (Nat.add_lt_add_left hi _)
 
 /-- `extractAllSeeds` is unchanged whenever `mem'` and `mem` agree on every bit in the active seed
 region selected by `useAlt` (`[seedRegionOffOf, altSeedRegionOffOf)` for `useAlt = 0`,

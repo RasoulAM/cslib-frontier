@@ -18,11 +18,13 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWSimWordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.NetPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfBC
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfDolevStrong
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfHCom2
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.RelayExec
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.RelayPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.RelayStep
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBCExecCut
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.MultiWordSteps
 import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiNetCases
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
@@ -5083,3 +5085,274 @@ private example :
     exact not_close_of_eval (exec_eager_poll _ S) hproto (w.close ∅ _ ⟨hZ, hcost⟩).symm
 
 end CslibFrontierTests.Crypto.UCMaliciousGMW2CircuitFamilyOfHComAnd
+
+namespace CslibFrontierTests.Crypto.UCAuthGMWMultiParty
+
+section MaliciousGMWCircuitFamilyOfDolevStrong
+
+/-! ### Threshold composition with a growing family, without an ideal broadcast slot -/
+
+open Cslib Cslib.Circuits Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+open Cslib.Probability Turing.MultiTapeTM
+open CslibFrontierTests.Crypto.UCMaliciousGMW2CircuitFamilyOfHComAnd
+  (width andOrFamily andOrSFE computable_andOrFamily_code zeroFamily scaleEnv bitMsgs
+    bitMsgs_computable scaleEnv_isPPT scaleEnv_hasPolyRequestCost doublingAdv2 doublingAdv2_isPPT
+    doublingAdv2_steady feedbackEnv2 feedbackEnv2_isPPT not_adversaryCap_feedbackEnv2 eager
+    relayEnv relayEnv_isPPT relayEnv_hasPolyRequestCost exec_eager_poll exec_andOrSFE_poll
+    not_close_of_eval)
+open scoped NNReal
+
+private abbrev DSQuery (n : ℕ) :=
+  RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongRealQ n)
+
+private abbrev DSReply (n : ℕ) :=
+  RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongRealR n)
+
+private abbrev dsDummy (n : ℕ) := dummyAdversary n (DSQuery n) (DSReply n)
+
+-- Exercise the Dolev–Strong slot, commitment slot, and first multiplication slot through the
+-- authenticated network, with auxiliary-input-dependent party traffic and unary sampling.
+private def dsSlot : DSQuery 3 :=
+  .inr (.inr (.inr (.sub 0 (.inl (1, (⟨1, 0⟩, .broadcast [true]))))))
+
+private def dsCommit : DSQuery 3 :=
+  .inr (.inr (.inr (.sub (0 : Fin (pairCount 3 + 1)).succ (.inl (1, .queryCommit 0 2)))))
+
+private def dsMul : DSQuery 3 :=
+  .inr (.inr (.inr (.sub (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ (.inl (1, .queryMul 4)))))
+
+private abbrev dsPoll : Environment 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (DSQuery 3) (DSReply 3) :=
+  cfBCPollEnv 3 2 (fun _ => dsSlot) dsCommit dsMul
+
+private noncomputable abbrev dsPort3 := maliciousGMWCircuitFamilyOfDolevStrongRealNetPort 3
+
+private theorem dsPoll_ppt : dsPoll.IsPPT (sfeFamilyPartyPort 3) dsPort3 :=
+  cfBCPollEnv_isPPT 3 2 dsPort3 (q := fun _ => dsSlot) (.const (dsPort3.query dsSlot))
+    dsCommit dsMul
+
+private theorem dsPoll_cost : HasPolyRequestCost (sfeFamilyPartyPort 3) dsPort3 dsPoll :=
+  cfBCPollEnv_hasPolyCost 3 2 dsPort3 (q := fun _ => dsSlot) (.const (dsPort3.query dsSlot))
+    dsCommit dsMul
+
+-- `{1}` is not downward closed. The same tester fails at `t = 0`, whereas the exceptional
+-- full-corruption case remains admissible.
+private example :
+    let D : Finset (Fin 3) := {1}
+    let src := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource 3 0 dsPort3
+    let cut := maliciousGMWCircuitFamilyOfDolevStrongExecCutThresholdSource 3 0 dsPort3
+    (¬ ∀ i j : Fin 3, i < j → j ∈ D → i ∈ D) ∧
+      ¬ src.Tests (sfeFamilyPartyPort 3) dsPort3 (dsDummy 3) D dsPoll ∧
+      ¬ cut.Tests (sfeFamilyPartyPort 3) dsPort3 (dsDummy 3) D dsPoll ∧
+      cut.Tests (sfeFamilyPartyPort 3) dsPort3 (dsDummy 3) Finset.univ dsPoll := by
+  intro D src cut
+  have hbad : ¬ (D.card ≤ 0 ∨ D = Finset.univ) := by
+    unfold D
+    decide
+  exact ⟨fun h => (by simp [D] : (0 : Fin 3) ∉ D) (h 0 1 (by decide) (by simp [D])),
+    fun h => hbad h.2, fun h => hbad h.2.1, ⟨dsPoll_ppt, .inr rfl, dsPoll_cost⟩⟩
+
+-- Certificates and pointwise bound at the non-downward-closed singleton.
+private example (z : List Bool) :
+    let C := cfGrowingAndFamily 3
+    let P := maliciousGMWCircuitFamilyProtocolOfDolevStrong 3 1 cfWidth cfWidth C
+    let S := maliciousGMWCircuitFamilySimOfDolevStrong 3 1 cfWidth cfWidth C
+    P.IsPPT (sfeFamilyPartyPort 3) (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
+        (authGMWOfDolevStrongRealNetPort 3)) ∧
+      S.IsPPT (sfeFamilyIdealNetPort 3) dsPort3 ∧
+      (compSim S (dsDummy 3)).IsPPT (sfeFamilyIdealNetPort 3) dsPort3 ∧
+      advantage P (fsfeCircuitFamily 3 cfWidth cfWidth C).toProtocol (dsDummy 3)
+        (compSim S (dsDummy 3)) {1} dsPoll 20 z < 1 := by
+  intro C P S
+  have hc := computable_cfGrowingAndFamily_code 3
+  have hd := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource_eligible_dummy 3 1
+  refine ⟨maliciousGMWCircuitFamilyProtocolOfDolevStrong_isPPT 3 1 C cfWidth_polyTime hc,
+    maliciousGMWCircuitFamilySimOfDolevStrong_isPPT 3 1 C cfWidth_polyTime hc,
+    isPPT_compSim_maliciousGMWCircuitFamilySimOfDolevStrong 3 1 dsPort3 C cfWidth_polyTime hc hd.2,
+    ?_⟩
+  have h := advantage_maliciousGMWCircuitFamilyOfDolevStrong_compSim_le
+    3 1 cfWidth cfWidth C (dsDummy 3) {1} dsPoll 20 z (.inl (by decide))
+  exact (h.trans (corruptErr_le_authGMWWordErr _ ({1} : Finset (Fin 3)) 20)).trans_lt
+    cfBCErr_growingAnd_20.2.2
+
+-- A concrete admitted tester is carried all the way to the execution-capped ideal target.
+private example :
+    (maliciousGMWCircuitFamilyExecCutTarget 3 cfWidth cfWidth (cfGrowingAndFamily 3) dsPort3).Tests
+      (sfeFamilyPartyPort 3) dsPort3
+      (compSim
+        (maliciousGMWCircuitFamilySimOfDolevStrong 3 1 cfWidth cfWidth (cfGrowingAndFamily 3))
+        (dsDummy 3)) {1} dsPoll := by
+  have hc := computable_cfGrowingAndFamily_code 3
+  have hd := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource_eligible_dummy 3 1
+  have u := maliciousGMWCircuitFamilyOfDolevStrong_execCut_concreteWitness_of_syncBarrier_of_card_le
+    3 1 dsPort3 (cfGrowingAndFamily 3) cfWidth_polyTime hc hd
+  have hw := u.toWitness_runtime (.const 0) fun _ _ => negligible_authGMWWordErr 3
+    (polynomiallyBounded_gmwCircuitFamilyCap 3 cfWidth_polyTime hc)
+  exact hw.carry {1} dsPoll ⟨dsPoll_ppt, .inl (by decide), dsPoll_cost⟩
+
+-- Apply both concrete emulations to the same family; no preselected adversary or tester.
+private example (t : ℕ) :
+    let C := cfGrowingAndFamily 3
+    let p := sfeFamilyPartyPort 3
+    let rt := fun src => Computational.ConcreteProfile.ofRuntime p bitsPort src (fun _ => 0)
+    let P := maliciousGMWCircuitFamilyProtocolOfDolevStrong 3 t cfWidth cfWidth C
+    let F := (fsfeCircuitFamily 3 cfWidth cfWidth C).toProtocol
+    let err := fun κ (_ : Computational.RuntimeBudget) =>
+      authGMWWordErr 3 (gmwCircuitFamilyCap 3 cfWidth cfWidth C) κ
+    Computational.ConcreteEmulates
+      (rt (maliciousGMWCircuitFamilyOfDolevStrongThresholdSource 3 t bitsPort))
+      (maliciousGMWCircuitFamilyRuntimeTarget 3 bitsPort) P F (fun _ b => b) err ∧
+      Computational.ConcreteEmulates
+        (rt (maliciousGMWCircuitFamilyOfDolevStrongExecCutThresholdSource 3 t bitsPort))
+        (Computational.ConcreteProfile.ofRuntime p bitsPort
+          (maliciousGMWCircuitFamilyExecCutTarget 3 cfWidth cfWidth C bitsPort) (fun _ => 0))
+        P F (fun _ b => b) err :=
+  have hc := computable_cfGrowingAndFamily_code 3
+  ⟨maliciousGMWCircuitFamilyOfDolevStrong_concreteEmulates_of_syncBarrier_of_card_le
+      3 t bitsPort _ cfWidth_polyTime hc,
+    maliciousGMWCircuitFamilyOfDolevStrong_execCut_concreteEmulates_of_syncBarrier_of_card_le
+      3 t bitsPort _ cfWidth_polyTime hc⟩
+
+-- No word ports or nonzero-party assumption are needed for the distributional statement.
+private example (t κ : ℕ) (z : List Bool)
+    (Z : Environment 0 (SFEInput (List Bool)) (SFEOutput (List Bool)) (DSQuery 0) (DSReply 0)) :
+    let w := fun _ : ℕ => 0
+    (exec (maliciousGMWCircuitFamilyProtocolOfDolevStrong 0 t w w zeroFamily)
+      (dsDummy 0) ∅ Z κ z).eval =
+      (exec (fsfeCircuitFamily 0 w w zeroFamily).toProtocol
+        (compSim (maliciousGMWCircuitFamilySimOfDolevStrong 0 t w w zeroFamily) (dsDummy 0))
+        ∅ Z κ z).eval :=
+  eval_exec_maliciousGMWCircuitFamilyOfDolevStrong_eq_of_le_one 0 t (fun _ => 0) (fun _ => 0)
+    zeroFamily (dsDummy 0) ∅ Z κ z (by decide)
+
+private example (D : Finset (Fin 1)) (κ : ℕ) (z : List Bool)
+    (Z : Environment 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) (DSQuery 1) (DSReply 1)) :
+    let C := cfGrowingAndFamily 1
+    (exec (maliciousGMWCircuitFamilyProtocolOfDolevStrong 1 0 width width C)
+      (dsDummy 1) D Z κ z).eval =
+      (exec (fsfeCircuitFamily 1 width width C).toProtocol
+        (compSim (maliciousGMWCircuitFamilySimOfDolevStrong 1 0 width width C) (dsDummy 1))
+        D Z κ z).eval :=
+  eval_exec_maliciousGMWCircuitFamilyOfDolevStrong_eq_of_le_one 1 0 width width
+    (cfGrowingAndFamily 1) (dsDummy 1) D Z κ z le_rfl
+
+private noncomputable abbrev dsPort := maliciousGMWCircuitFamilyOfDolevStrongRealNetPort 2
+private abbrev dsProto (t : ℕ) := maliciousGMWCircuitFamilyProtocolOfDolevStrong 2 t width width
+  andOrFamily
+private abbrev dsSim (t : ℕ) :=
+  maliciousGMWCircuitFamilySimOfDolevStrong 2 t width width andOrFamily
+
+-- Expand the paired signature machine even for a proper corruption set above threshold.
+private example (κ : ℕ) (z : List Bool) (D : Finset (Fin 2)) :
+    let cap := gmwCircuitFamilyCap 2 width width andOrFamily
+    let sub := compose (DolevStrong.multiDSHybrid 2 0 (authGMWBCCap 2 cap) multiBCBitMsgCap)
+      (DolevStrong.fMultiSyncSigWord 2 1 (authGMWBCCap 2 cap) multiBCBitMsgCap).toProtocol
+    let slots := singleSlotProto (SubIn := AuthGMWBCSubIn 2) (SubOut := AuthGMWBCSubOut 2)
+      sub (authGMWSubFamilyWord 2 cap)
+    let P := compose (maliciousGMWCircuitFamilyHybrid 2 width width andOrFamily)
+      (composeHetFamily (authGMWHybridWordOfBC 2 cap) slots)
+    (exec (dsProto 0) (dsDummy 2) D (relayEnv []) κ z).eval =
+      (exec P (dsDummy 2) D (relayEnv []) κ z).eval :=
+  eval_exec_maliciousGMWCircuitFamilyProtocolOfDolevStrong_eq_compose 2 0 width width
+    andOrFamily (dsDummy 2) D (relayEnv []) κ z
+
+-- Non-steady, yet all execution laws hold even when `{1}` exceeds `t = 0`.
+private example (D : Finset (Fin 2)) (t : ℕ) :
+    let q : DSQuery 2 := .inl (0, .query)
+    let A := storeReplyAdv (n := 2) dsPort q
+    let Z := scaleEnv (R := List Bool) bitMsgs
+    ¬ (maliciousGMWCircuitFamilyOfDolevStrongThresholdSource 2 t bitsPort).Eligible bitsPort A ∧
+      Computational.ExecCap (sfeFamilyPartyPort 2)
+        (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
+          (authGMWOfDolevStrongRealNetPort 2)) bitsPort (dsProto t) A D Z ∧
+      IsPPT encBool (fun κ z => exec (dsProto t) A D Z κ z) ∧
+      IsPPT encBool (fun κ z => exec andOrSFE (compSim (dsSim t) A) D Z κ z) := by
+  intro q A Z
+  have ha := storeReplyAdv_isPPT (n := 2) dsPort q
+  have hc := storeReplyAdv_requestCostBounded (n := 2) dsPort q
+  have hz := scaleEnv_isPPT bitMsgs_computable
+  have hk := scaleEnv_hasPolyRequestCost bitMsgs_computable
+  have hC := computable_andOrFamily_code
+  refine ⟨fun h => ?_, execCap_maliciousGMWCircuitFamilyProtocolOfDolevStrong_of_cost
+    2 t _ cfWidth_polyTime hC ha hc D hk,
+    isPPT_real_exec_maliciousGMWCircuitFamilyOfDolevStrong_of_cost
+      2 t _ cfWidth_polyTime hC ha hc D hz hk,
+    isPPT_ideal_exec_maliciousGMWCircuitFamilyOfDolevStrong_of_cost
+      2 t _ cfWidth_polyTime hC ha hc D hz hk⟩
+  refine not_steady_storeReplyAdv dsPort q
+    (r := fun k => .inl (some (.output (List.replicate k true)))) ?_ h.2
+  intro i j hij
+  simpa only [List.length_replicate] using congrArg List.length
+    (SFEOutput.output.inj (Option.some.inj (Sum.inl.inj hij)))
+
+-- Echo feedback is a strict-PPT tester in the uncapped model but has no polynomial cap on
+-- either execution. Its exclusion from the capped source is not a threshold failure.
+private example :
+    let A := doublingAdv2 (NQ := DSQuery 2) (NR := DSReply 2)
+    let S := compSim (dsSim 1) A
+    let D : Finset (Fin 2) := {1}
+    let src := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource 2 1 bitsPort
+    let cut := maliciousGMWCircuitFamilyOfDolevStrongExecCutThresholdSource 2 1 bitsPort
+    src.Eligible bitsPort A ∧ src.Tests (sfeFamilyPartyPort 2) bitsPort A D feedbackEnv2 ∧
+      ¬ cut.Tests (sfeFamilyPartyPort 2) bitsPort A D feedbackEnv2 ∧
+      ¬ Computational.AdversaryCap (sfeFamilyPartyPort 2) dsPort bitsPort A D feedbackEnv2 ∧
+      ¬ Computational.AdversaryCap (sfeFamilyPartyPort 2) (sfeFamilyIdealNetPort 2) bitsPort S D
+        feedbackEnv2 ∧
+      Computational.Close (exec (dsProto 1) A D feedbackEnv2) (exec andOrSFE S D feedbackEnv2) := by
+  intro A S D src cut
+  have ha : src.Eligible bitsPort A := ⟨doublingAdv2_isPPT dsPort, doublingAdv2_steady dsPort⟩
+  have hr : ¬ Computational.AdversaryCap (sfeFamilyPartyPort 2) dsPort bitsPort A D feedbackEnv2 :=
+    not_adversaryCap_feedbackEnv2 D fun _ _ s => ⟨s, rfl⟩
+  have ht : src.Tests (sfeFamilyPartyPort 2) bitsPort A D feedbackEnv2 :=
+    ⟨feedbackEnv2_isPPT, .inl (by simp [D])⟩
+  have w := maliciousGMWCircuitFamilyOfDolevStrong_concreteWitness_of_syncBarrier_of_card_le
+    2 1 bitsPort andOrFamily cfWidth_polyTime computable_andOrFamily_code ha
+  refine ⟨ha, ht, fun h => hr (ha.1.liftAdversary.replyCapOn_of_cost D feedbackEnv2 h.2.2),
+    hr, not_adversaryCap_feedbackEnv2 D ?_, ?_⟩
+  · intro κ u s
+    refine ⟨s, ?_⟩
+    simp only [S, A, compSim, Machine.comp, doublingAdv2, StateT.run, Machine.runFrom_pure,
+      map_pure]
+    rfl
+  · have u := w.toWitness_runtime (.const 0) fun _ _ => negligible_authGMWWordErr 2
+      (polynomiallyBounded_gmwCircuitFamilyCap 2 cfWidth_polyTime computable_andOrFamily_code)
+    exact u.close D feedbackEnv2 ht
+
+-- The premature-output protocol fails against every simulator. The actual protocol satisfies
+-- both emulation goals and is also exact for the all-corrupt exception at `t = 0`.
+private example :
+    let src := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource 2 0 dsPort
+    let cut := maliciousGMWCircuitFamilyOfDolevStrongExecCutThresholdSource 2 0 dsPort
+    let tgt := maliciousGMWCircuitFamilyTarget 2 (DSQuery 2) (DSReply 2)
+    let cap := maliciousGMWCircuitFamilyExecCutTarget 2 width width andOrFamily dsPort
+    let em := Computational.EmulatesOn (sfeFamilyPartyPort 2) dsPort
+    em src tgt (dsProto 0) andOrSFE ∧ em cut cap (dsProto 0) andOrSFE ∧
+      ¬ em src tgt (eager (.inl ())) andOrSFE ∧ ¬ em cut cap (eager (.inl ())) andOrSFE ∧
+      ∀ D : Finset (Fin 2), D = ∅ ∨ D = Finset.univ → ∀ κ z,
+        (exec (dsProto 0) (dsDummy 2) D (relayEnv []) κ z).eval =
+          (exec andOrSFE (compSim (dsSim 0) (dsDummy 2)) D (relayEnv []) κ z).eval := by
+  intro src cut tgt cap em
+  have hd := maliciousGMWCircuitFamilyOfDolevStrongThresholdSource_eligible_dummy 2 0
+  have hn : ∀ m ∈ ([] : List (ℕ → DSQuery 2)),
+      ComputableInPolyTime (fun κ => dsPort.query (m κ)) encUnary encBits :=
+    fun _ h => absurd h List.not_mem_nil
+  have hz := relayEnv_isPPT hn
+  have hk := relayEnv_hasPolyRequestCost hn
+  refine ⟨maliciousGMWCircuitFamilyOfDolevStrong_emulatesOn_admissible_of_syncBarrier_of_card_le
+      2 0 dsPort andOrFamily cfWidth_polyTime computable_andOrFamily_code,
+    maliciousGMWCircuitFamilyOfDolevStrong_emulatesOn_execCut_of_syncBarrier_of_card_le
+      2 0 dsPort andOrFamily cfWidth_polyTime computable_andOrFamily_code, ?_, ?_,
+    fun D h κ z => eval_exec_maliciousGMWCircuitFamilyOfDolevStrong_eq_of_empty_or_univ
+      2 0 width width andOrFamily (dsDummy 2) D (relayEnv []) κ z h⟩
+  · intro h
+    obtain ⟨S, w⟩ := h (dsDummy 2) hd
+    exact not_close_of_eval (exec_eager_poll _ (dsDummy 2)) (exec_andOrSFE_poll S)
+      (w.close ∅ _ ⟨hz, .inl (by decide)⟩)
+  · intro h
+    obtain ⟨S, w⟩ := h (dsDummy 2) hd
+    exact not_close_of_eval (exec_eager_poll _ (dsDummy 2)) (exec_andOrSFE_poll S)
+      (w.close ∅ _ ⟨hz, .inl (by decide), hk⟩)
+
+end MaliciousGMWCircuitFamilyOfDolevStrong
+
+end CslibFrontierTests.Crypto.UCAuthGMWMultiParty

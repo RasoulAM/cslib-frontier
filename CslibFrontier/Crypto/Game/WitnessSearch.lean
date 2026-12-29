@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Game.Experiment
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -90,12 +91,10 @@ theorem succProbability_witnessSearch_le {Key PubKey A Witness : Type}
     Game.succProbability (witnessSearch setup pub P solver) ≤
       Game.succProbability
         (witnessSearch setup pub Q (fun pk => extract pk <$> solver pk)) := by
-  simp only [witnessSearch, Game.withSetup, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbComp.eval_map, PMF.bind_map]
-  refine Game.succProbability_bind_mono_on_support setup fun k hk =>
-    Game.succProbability_bind_mono_on_support _ fun a _ => ?_
-  cases h : P k a
-  · simp [Game.succProbability]
-  · simp [Game.succProbability, himp k hk a h]
+  simp only [witnessSearch, Game.withSetup, rhl_inline]
+  exact Game.succProbability_bind_mono_on_support setup fun k hk =>
+    Game.succProbability_bind_mono_on_support _ fun a _ =>
+      if h : P k a = true then by rw [h, himp k hk a h]
+      else by simp only [Bool.eq_false_iff.mpr h, Game.succProbability_pure_false, zero_le]
 
 end Cslib.Crypto.Game

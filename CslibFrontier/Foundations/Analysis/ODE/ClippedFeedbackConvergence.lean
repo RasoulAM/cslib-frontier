@@ -47,7 +47,7 @@ namespace Cslib.ForMathlib.ClippedFeedback
 
 /-- If `V` is bounded below and falls at least as fast as `ε ‖x‖ ^ 2`, and `x'` is bounded, then
 `x → 0`. -/
-private theorem tendsto_zero_of_dissipation {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+theorem tendsto_zero_of_dissipation {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {V V' : ℝ → ℝ} {x x' : ℝ → E} {ε K c : ℝ} (hε : 0 < ε) (hV₀ : ∀ t ≥ 0, c ≤ V t)
     (hV : ∀ t ≥ 0, HasDerivWithinAt V (V' t) (Ici 0) t) (hd : ∀ t ≥ 0, V' t ≤ -ε * ‖x t‖ ^ 2)
     (hx : ∀ t ≥ 0, HasDerivWithinAt x (x' t) (Ici 0) t) (hK : ∀ t ≥ 0, ‖x' t‖ ≤ K) :
@@ -166,7 +166,7 @@ private theorem integral_nonneg_of_monotone {f : ℝ → ℝ} (hf : Monotone f) 
     exact intervalIntegral.integral_nonneg h fun r hr => neg_nonneg.2 (h₀ ▸ hf hr.2)
 
 /-- The derivative of `∫₀ ^ (y t) f`. -/
-private theorem hasDerivWithinAt_integral {f y : ℝ → ℝ} (hf : Continuous f) {y' t : ℝ} {s : Set ℝ}
+theorem hasDerivWithinAt_integral {f y : ℝ → ℝ} (hf : Continuous f) {y' t : ℝ} {s : Set ℝ}
     (hy : HasDerivWithinAt y y' s t) :
     HasDerivWithinAt (fun t => ∫ r in (0 : ℝ)..y t, f r) (f (y t) * y') s t :=
   (intervalIntegral.integral_hasDerivAt_right (hf.intervalIntegrable _ _)

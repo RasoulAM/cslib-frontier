@@ -280,6 +280,13 @@ positive direction followed by its negative direction. Memory values are in bind
 @[expose]
 def literalValues (values : List Bool) : List Bool := values.reverse.flatMap fun v => [v, !v]
 
+/-- There are two literal directions for each value. -/
+theorem length_literalValues (values : List Bool) :
+    (literalValues values).length = 2 * values.length := by
+  induction values with
+  | nil => rfl
+  | cons _ _ _ => simp [literalValues]; omega
+
 private theorem literalValues_cons (value : Bool) (values : List Bool) :
     literalValues (value :: values) = literalValues values ++ [value, !value] := by
   simp [literalValues]

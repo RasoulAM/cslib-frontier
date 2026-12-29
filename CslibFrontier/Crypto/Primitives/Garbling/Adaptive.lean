@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.Garbling.Foundations
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Fixed-parameter `Prv1` adaptive privacy game and advantage steps
@@ -197,12 +198,10 @@ theorem eval_prv1Experiment_prvSimToPrv1 (G : Scheme Fn) (Φ : SideInfo Fn Λ) (
     (S : Prv1Simulator Λ ρ) (B : PrvSimAdversary Fn σ) (b : Bool) :
     ProbComp.eval (prv1Experiment G Φ k S (prvSimToPrv1 B) b) =
       ProbComp.eval (prvSimExperiment G Φ k (prv1SimulatorToPrv S) B b) := by
-  simp only [prv1Experiment, prvSimExperiment, prvSimToPrv1, prv1SimulatorToPrv,
-    Scheme.prvView, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  congr 1 with ⟨q, st⟩ : 1
-  by_cases hx : q.input.length = G.inLen q.fn
-  · cases b <;> simp [hx, ProbComp.eval_bind]
-  · cases b <;> simp [hx, PMF.bind_const]
+  simp only [prv1Experiment, prvSimExperiment, prvSimToPrv1, prv1SimulatorToPrv, Scheme.prvView,
+    rhl_inline]
+  refine congrArg _ (funext fun ⟨q, st⟩ => by by_cases hx : q.input.length = G.inLen q.fn <;>
+    cases b <;> simp only [hx, reduceCtorEq, ↓reduceIte, Option.map, rhl_inline, PMF.bind_const])
 
 /-- Fixed-parameter concrete reduction identity between `prv.sim` and `prv1` (after
 [BellareHoangRogaway2012b], Section 3.1; lifted asymptotically by

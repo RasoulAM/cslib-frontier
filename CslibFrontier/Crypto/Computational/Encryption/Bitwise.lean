@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.De
 public import CslibFrontier.Computability.Probabilistic.UniformNat
 public import CslibFrontier.Crypto.Computational.Encryption.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Prefix
 import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Crypto.Game.Order
@@ -57,8 +58,9 @@ exponentially long public keys and `2⁻ⁿ` per-bit leakage fails `WordINDCPA`.
 ## Main definitions
 
 * `Cslib.Crypto.Encryption.bitwiseEncrypt`, `Cslib.Crypto.Encryption.bitwiseDecrypt`,
-  `Cslib.Crypto.Encryption.bitwiseReEncrypt`: framed bit-by-bit encryption, decryption, and
-  re-encryption of bit words from a single-bit scheme.
+  `Cslib.Crypto.Encryption.bitwiseReEncrypt`: framed bit-by-bit encryption, canonical-framing
+  fallible decryption (`Option (List Bool)`), and canonical-framing fallible re-encryption
+  (`Option (List Bool)`) of bit words from a single-bit scheme.
 * `Cslib.Crypto.Encryption.validBoundedWords`: equal-length challenge admissibility with an explicit
   upper bound `maxLen n`.
 * `Cslib.Crypto.Encryption.bitwiseToSingleAt`, `Cslib.Crypto.Encryption.bitwiseToSingle`:
@@ -122,16 +124,27 @@ noncomputable def bitwiseEncrypt (encrypt : ℕ → List Bool → Bool → ProbC
     (n : ℕ) (pk bits : List Bool) : ProbComp (List Bool) :=
   encList encBits <$> bits.mapM (encrypt n pk)
 
-/-- Split `ct` into its framed bit ciphertexts via `frames` and decrypt each with `decrypt sk`. -/
+/-- Split `ct` into its framed bit ciphertexts via `frames` and decrypt each with `decrypt sk`,
+returning `none` unless `ct` is canonically framed as `encList encBits (frames ct)`. -/
 @[expose]
-def bitwiseDecrypt (decrypt : List Bool → List Bool → Bool) (sk ct : List Bool) : List Bool :=
-  (frames ct).map (decrypt sk)
+def bitwiseDecrypt (decrypt : List Bool → List Bool → Bool) (sk ct : List Bool) :
+    Option (List Bool) :=
+  let cts := frames ct
+  if encList encBits cts == ct then
+    some (cts.map (decrypt sk))
+  else
+    none
 
-/-- Split `ct` into framed bit ciphertexts, map `reEnc rk`, and re-frame with `encList encBits`. -/
+/-- Split `ct` into framed bit ciphertexts, map `reEnc rk`, and re-frame with `encList encBits`,
+returning `none` unless `ct` is canonically framed as `encList encBits (frames ct)`. -/
 @[expose]
 def bitwiseReEncrypt (reEnc : List Bool → List Bool → List Bool)
-    (rk ct : List Bool) : List Bool :=
-  encList encBits ((frames ct).map (reEnc rk))
+    (rk ct : List Bool) : Option (List Bool) :=
+  let cts := frames ct
+  if encList encBits cts == ct then
+    some (encList encBits (cts.map (reEnc rk)))
+  else
+    none
 
 /-- `bitwiseEncrypt encrypt` is uniformly strict PPT whenever `encrypt` is. -/
 @[program_certificate]
@@ -145,38 +158,63 @@ theorem isPPTOn_bitwiseEncrypt {encrypt : ℕ → List Bool → Bool → ProbCom
       (ComputableInPolyTime.bitsToList.comp (by realize_ppt))
   realize_ppt [bitwiseEncrypt]
 
-/-- `bitwiseDecrypt decrypt` is computable in polynomial time whenever `decrypt` is. -/
+private theorem computableInPolyTime_canonicalBitwise {β : Type} {encB : β ↪ List Bool}
+    (f : List Bool → List (List Bool) → β)
+    (hf : ComputableInPolyTime (fun x : List Bool × List Bool => f x.1 (frames x.2))
+      (encProd encBits encBits) encB) :
+    ComputableInPolyTime
+      (fun ⟨k, ct⟩ =>
+        let cts := frames ct
+        if encList encBits cts == ct then some (f k cts) else none)
+      (encProd encBits encBits) (encSilentOption encB) := by
+  have _ : ComputableInPolyTime
+      (fun x : List Bool × List Bool => encList encBits (frames x.2) == x.2)
+      (encProd encBits encBits) encBool :=
+    (computableInPolyTime_frames.comp (by realize_ppt)).encoding_comp.beq (by realize_ppt)
+  realize_ppt
+
+/-- `bitwiseDecrypt decrypt` is computable in polynomial time under `encSilentOption encBits`
+whenever `decrypt` is. -/
 theorem computableInPolyTime_bitwiseDecrypt {decrypt : List Bool → List Bool → Bool}
     (hdecrypt : ComputableInPolyTime (fun ⟨sk, ct⟩ => decrypt sk ct)
       (encProd encBits encBits) encBool) :
     ComputableInPolyTime (fun ⟨sk, ct⟩ => bitwiseDecrypt decrypt sk ct)
-      (encProd encBits encBits) encBits := by
-  realize_ppt [bitwiseDecrypt]
+      (encProd encBits encBits) (encSilentOption encBits) :=
+  computableInPolyTime_canonicalBitwise (fun sk cts => cts.map (decrypt sk)) (by realize_ppt)
 
-/-- `bitwiseDecrypt decrypt sk` on a framed list of bit ciphertexts maps `decrypt sk` across it. -/
+/-- `bitwiseDecrypt decrypt sk` on a canonically framed list of bit ciphertexts returns
+`some (cts.map (decrypt sk))`. -/
 @[simp]
 theorem bitwiseDecrypt_encList (decrypt : List Bool → List Bool → Bool) (sk : List Bool)
     (cts : List (List Bool)) :
-    bitwiseDecrypt decrypt sk (encList encBits cts) = cts.map (decrypt sk) := by
-  simp only [bitwiseDecrypt, frames_encList, List.map_map, Function.comp_def, encBits_apply]
+    bitwiseDecrypt decrypt sk (encList encBits cts) = some (cts.map (decrypt sk)) := by
+  have hfr : frames (encList encBits cts) = cts :=
+    (frames_encList encBits cts).trans (List.map_id cts)
+  simp only [bitwiseDecrypt, hfr, beq_self_eq_true, ↓reduceIte]
 
-/-- `bitwiseReEncrypt reEnc` is computable in polynomial time whenever `reEnc` is. -/
+/-- `bitwiseReEncrypt reEnc` is computable in polynomial time under `encSilentOption encBits`
+whenever `reEnc` is. -/
 theorem computableInPolyTime_bitwiseReEncrypt {reEnc : List Bool → List Bool → List Bool}
     (hre : ComputableInPolyTime (fun ⟨rk, ct⟩ => reEnc rk ct)
       (encProd encBits encBits) encBits) :
     ComputableInPolyTime (fun ⟨rk, ct⟩ => bitwiseReEncrypt reEnc rk ct)
-      (encProd encBits encBits) encBits :=
-  (ComputableInPolyTime.mapWithInput
-    (f := fun (p : List Bool × List Bool) ct => reEnc p.1 ct)
-    (by have := computableInPolyTime_frames; polytime)
-    (by have := hre; polytime)).encoding_comp
+      (encProd encBits encBits) (encSilentOption encBits) :=
+  computableInPolyTime_canonicalBitwise (fun rk cts => encList encBits (cts.map (reEnc rk)))
+    (ComputableInPolyTime.mapWithInput
+      (f := fun (p : List Bool × List Bool) ct => reEnc p.1 ct)
+      (by have := computableInPolyTime_frames; polytime)
+      (by have := hre; polytime)).encoding_comp
 
-/-- `bitwiseReEncrypt reEnc rk` on a framed list maps `reEnc rk` across it. -/
+/-- `bitwiseReEncrypt reEnc rk` on a canonically framed list returns
+`some (encList encBits (cts.map (reEnc rk)))`. -/
 @[simp]
 theorem bitwiseReEncrypt_encList (reEnc : List Bool → List Bool → List Bool)
     (rk : List Bool) (cts : List (List Bool)) :
-    bitwiseReEncrypt reEnc rk (encList encBits cts) = encList encBits (cts.map (reEnc rk)) := by
-  simp only [bitwiseReEncrypt, frames_encList, List.map_map, Function.comp_def, encBits_apply]
+    bitwiseReEncrypt reEnc rk (encList encBits cts) =
+      some (encList encBits (cts.map (reEnc rk))) := by
+  have hfr : frames (encList encBits cts) = cts :=
+    (frames_encList encBits cts).trans (List.map_id cts)
+  simp only [bitwiseReEncrypt, hfr, beq_self_eq_true, ↓reduceIte]
 
 /-- Support-level round-trip correctness of `bitwiseEncrypt` and `bitwiseDecrypt`. -/
 theorem bitwiseDecrypt_bitwiseEncrypt {encrypt : ℕ → List Bool → Bool → ProbComp (List Bool)}
@@ -184,11 +222,12 @@ theorem bitwiseDecrypt_bitwiseEncrypt {encrypt : ℕ → List Bool → Bool → 
     (hcorrect : ∀ b ct, ct ∈ (ProbComp.eval (encrypt n pk b)).support → decrypt sk ct = b)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (bitwiseEncrypt encrypt n pk bits)).support) :
-    bitwiseDecrypt decrypt sk ct = bits := by
+    bitwiseDecrypt decrypt sk ct = some bits := by
   simp only [bitwiseEncrypt, ProbComp.eval_map, PMF.mem_support_map_iff,
     ProbComp.mem_support_mapM_iff] at hct
   obtain ⟨cts, hcts, rfl⟩ := hct
   rw [bitwiseDecrypt_encList]
+  congr 1
   induction hcts with
   | nil => rfl
   | cons hhead _ ih => simp only [List.map_cons, hcorrect _ _ hhead, ih]
@@ -202,12 +241,81 @@ theorem bitwiseDecrypt_bitwiseReEncrypt_bitwiseEncrypt
       decrypt₂ sk₂ (reEnc rk ct) = b)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (bitwiseEncrypt encrypt₁ n pk₁ bits)).support) :
-    bitwiseDecrypt decrypt₂ sk₂ (bitwiseReEncrypt reEnc rk ct) = bits := by
-  have hrew : bitwiseDecrypt decrypt₂ sk₂ (bitwiseReEncrypt reEnc rk ct) =
+    (bitwiseReEncrypt reEnc rk ct).bind (bitwiseDecrypt decrypt₂ sk₂) = some bits := by
+  have hrew : (bitwiseReEncrypt reEnc rk ct).bind (bitwiseDecrypt decrypt₂ sk₂) =
       bitwiseDecrypt (fun _ c => decrypt₂ sk₂ (reEnc rk c)) sk₂ ct := by
-    simp only [bitwiseDecrypt, bitwiseReEncrypt, frames_encList, List.map_map, Function.comp_def,
-      encBits_apply]
+    simp only [bitwiseReEncrypt]
+    split_ifs with h
+    · rw [Option.bind_some, bitwiseDecrypt_encList]
+      simp only [bitwiseDecrypt, h, ↓reduceIte, List.map_map, Function.comp_def]
+    · simp only [Option.bind_none, bitwiseDecrypt, h, Bool.false_eq_true, ↓reduceIte]
   exact hrew.trans (bitwiseDecrypt_bitwiseEncrypt hstep bits hct)
+
+-- Universal canonical-framing guard witness for `bitwiseDecrypt` and `bitwiseReEncrypt`:
+-- canonical `encList encBits cts` and canonical trailing empty frame
+-- `encList encBits cts ++ [false]` accept, while trailing `[true]`, same-length unterminated
+-- final frames `encList encBits cts ++ [true, b, true]`, and truncated frames ending in `false`
+-- (`encList encBits cts ++ [true, false]`) are rejected with `none`.
+private example (decrypt : List Bool → List Bool → Bool)
+    (reEnc : List Bool → List Bool → List Bool) (sk rk : List Bool)
+    (cts : List (List Bool)) (b : Bool) :
+    bitwiseDecrypt decrypt sk (encList encBits cts) = some (cts.map (decrypt sk)) ∧
+    bitwiseReEncrypt reEnc rk (encList encBits cts) =
+      some (encList encBits (cts.map (reEnc rk))) ∧
+    encList encBits cts ++ [true] ≠ encList encBits cts ++ [false] ∧
+    bitwiseDecrypt decrypt sk (encList encBits cts ++ [true]) = none ∧
+    bitwiseDecrypt decrypt sk (encList encBits cts ++ [false]) =
+      some ((cts ++ [[]]).map (decrypt sk)) ∧
+    bitwiseReEncrypt reEnc rk (encList encBits cts ++ [true]) = none ∧
+    bitwiseReEncrypt reEnc rk (encList encBits cts ++ [false]) =
+      some (encList encBits ((cts ++ [[]]).map (reEnc rk))) ∧
+    (encList encBits cts ++ [true, b, true]).length = (encList encBits (cts ++ [[b]])).length ∧
+    encList encBits cts ++ [true, b, true] ≠ encList encBits (cts ++ [[b]]) ∧
+    bitwiseDecrypt decrypt sk (encList encBits cts ++ [true, b, true]) = none ∧
+    bitwiseReEncrypt reEnc rk (encList encBits cts ++ [true, b, true]) = none ∧
+    bitwiseDecrypt decrypt sk (encList encBits cts ++ [true, false]) = none ∧
+    bitwiseReEncrypt reEnc rk (encList encBits cts ++ [true, false]) = none := by
+  have hfrT : frames [true] = [[]] := by
+    rw [frames_of_ne_nil (List.cons_ne_nil _ _)]
+    simp [undelimit, dropDelimited]
+  have hfrB : frames [true, b, true] = [[b]] := by
+    rw [frames_of_ne_nil (List.cons_ne_nil _ _)]
+    simp [undelimit, dropDelimited]
+  have hfrTrunc : frames [true, false] = [[false]] := by
+    rw [frames_of_ne_nil (List.cons_ne_nil _ _)]
+    simp [undelimit, dropDelimited]
+  have hmapId : cts.map encBits = cts := List.map_id cts
+  have hfT : frames (encList encBits cts ++ [true]) = cts ++ [[]] := by
+    rw [frames_encList_append, hfrT, hmapId]
+  have hcF : encList encBits cts ++ [false] = encList encBits (cts ++ [[]]) := by
+    simp [encList_append, delimit]
+  have hcB : encList encBits (cts ++ [[b]]) = encList encBits cts ++ [true, b, false] := by
+    simp [encList_append, delimit]
+  have hfB : frames (encList encBits cts ++ [true, b, true]) = cts ++ [[b]] := by
+    rw [frames_encList_append, hfrB, hmapId]
+  have hfTrunc : frames (encList encBits cts ++ [true, false]) = cts ++ [[false]] := by
+    rw [frames_encList_append, hfrTrunc, hmapId]
+  have hneT : encList encBits cts ++ [true] ≠ encList encBits cts ++ [false] := by
+    intro h
+    have h' := List.append_cancel_left h
+    cases h'
+  have hneB : encList encBits cts ++ [true, b, true] ≠ encList encBits (cts ++ [[b]]) := by
+    rw [hcB]
+    intro h
+    have h' := List.append_cancel_left h
+    cases h'
+  refine ⟨bitwiseDecrypt_encList .., bitwiseReEncrypt_encList .., hneT, ?_, ?_, ?_, ?_, ?_, hneB,
+    ?_, ?_, ?_, ?_⟩
+  · simp [bitwiseDecrypt, hfT]
+  · rw [hcF, bitwiseDecrypt_encList]
+  · simp [bitwiseReEncrypt, hfT]
+  · rw [hcF, bitwiseReEncrypt_encList]
+  · rw [hcB]
+    simp
+  · simp [bitwiseDecrypt, hfB]
+  · simp [bitwiseReEncrypt, hfB]
+  · simp [bitwiseDecrypt, hfTrunc]
+  · simp [bitwiseReEncrypt, hfTrunc]
 
 private theorem toOuterMeasure_mapM_decrypt_ne_le
     {encrypt : ℕ → List Bool → Bool → ProbComp (List Bool)}
@@ -245,9 +353,9 @@ theorem toOuterMeasure_bitwiseDecrypt_bitwiseEncrypt_ne_le
       (ProbComp.eval (encrypt n pk b)).toOuterMeasure {ct | decrypt sk ct ≠ b} ≤ ε)
     (bits : List Bool) :
     (ProbComp.eval (bitwiseEncrypt encrypt n pk bits)).toOuterMeasure
-        {ct | bitwiseDecrypt decrypt sk ct ≠ bits} ≤ (bits.length : ℝ≥0∞) * ε := by
+        {ct | bitwiseDecrypt decrypt sk ct ≠ some bits} ≤ (bits.length : ℝ≥0∞) * ε := by
   simp only [bitwiseEncrypt, ProbComp.eval_map, PMF.toOuterMeasure_map_apply,
-    Set.preimage_ofPred_eq, bitwiseDecrypt_encList]
+    Set.preimage_ofPred_eq, bitwiseDecrypt_encList, ne_eq, Option.some.injEq]
   exact toOuterMeasure_mapM_decrypt_ne_le herr bits
 
 /-- Admissibility predicate for equal-length bit-word challenges of length at most `maxLen n`. -/

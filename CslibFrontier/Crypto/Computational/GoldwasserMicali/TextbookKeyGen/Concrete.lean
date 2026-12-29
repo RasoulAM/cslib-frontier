@@ -121,22 +121,23 @@ program `chooseMsg n pk` to select `m`, encrypt `m`, and accept iff `decrypt sk 
 
 /-- Concrete multi-bit decryption-error game for `textbookKeyGen gen`: run a word-choosing program
 `chooseWord n pk` to select `bits`, encrypt via `encryptWord`, and accept iff
-`decryptWord sk ct ≠ bits`. -/
+`decryptWord sk ct ≠ some bits`. -/
 @[expose] noncomputable def textbookWordDecryptErrorGame (gen : ℕ → ProbComp ModulusDesc)
     (chooseWord : ℕ → List Bool → ProbComp (List Bool)) (n : ℕ) : Game :=
   ProbComp.eval do
     let keys ← textbookKeyGen gen n
     let bits ← chooseWord n keys.1
     let ct ← encryptWord n keys.1 bits
-    return decide (decryptWord keys.2 ct ≠ bits)
+    return decide (decryptWord keys.2 ct ≠ some bits)
 
-private theorem succWithin_roundTripErrorGame {Msg : Type} [DecidableEq Msg]
+private theorem succWithin_roundTripErrorGame {Msg Out : Type} [DecidableEq Out]
     (encProg : ℕ → List Bool → Msg → ProbComp (List Bool))
-    (decFn : List Bool → List Bool → Msg)
+    (decFn : List Bool → List Bool → Out)
+    (expected : Msg → Out)
     (gen : ℕ → ProbComp ModulusDesc)
     (hcorrect : ∀ {n : ℕ} (k : KeyDesc) (m : Msg) {ct : List Bool},
       ct ∈ (ProbComp.eval (encProg n (encProd encNat encNat (k.modulus, k.z)) m)).support →
-      decFn (encProd encNat encNat (k.p, k.q)) ct = m)
+      decFn (encProd encNat encNat (k.p, k.q)) ct = expected m)
     {Resource : Type*} (Within : ℕ → Resource → (ℕ → List Bool → ProbComp Msg) → Prop) :
     Game.SuccWithin
       (fun chooseMsg n =>
@@ -144,14 +145,14 @@ private theorem succWithin_roundTripErrorGame {Msg : Type} [DecidableEq Msg]
           let keys ← textbookKeyGen gen n
           let msg ← chooseMsg n keys.1
           let ct ← encProg n keys.1 msg
-          return decide (decFn keys.2 ct ≠ msg))
+          return decide (decFn keys.2 ct ≠ expected msg))
       Within (fun n _ => (1 : ℝ≥0) / 2 ^ n) := by
   intro n _ chooseMsg _
   have hbind :
       ((ProbComp.eval (textbookKeyGen gen n)).bind fun keys =>
         (ProbComp.eval (chooseMsg n keys.1)).bind fun msg =>
           (ProbComp.eval (encProg n keys.1 msg)).bind fun ct =>
-            PMF.pure (decide (decFn keys.2 ct ≠ msg))).toOuterMeasure {true} ≤
+            PMF.pure (decide (decFn keys.2 ct ≠ expected msg))).toOuterMeasure {true} ≤
         ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
     refine (Cslib.Probability.PMF.toOuterMeasure_bind_le_add
       (ProbComp.eval (textbookKeyGen gen n)) _
@@ -181,7 +182,7 @@ theorem succWithin_textbookDecryptErrorGame (gen : ℕ → ProbComp ModulusDesc)
   intro n r chooseMsg hw
   have hbne : ∀ a b : Bool, (a != b) = decide (a ≠ b) := by decide
   simpa only [textbookDecryptErrorGame, hbne] using
-    succWithin_roundTripErrorGame encrypt decrypt gen
+    succWithin_roundTripErrorGame encrypt decrypt (fun x => x) gen
       (fun k m _ hct => k.decrypt_encrypt m hct) Within n r chooseMsg hw
 
 /-- Concrete bitwise multi-bit adaptive decryption-error bound for `textbookKeyGen gen`
@@ -192,7 +193,7 @@ theorem succWithin_textbookWordDecryptErrorGame (gen : ℕ → ProbComp ModulusD
     {Resource : Type*} (Within : ℕ → Resource → (ℕ → List Bool → ProbComp (List Bool)) → Prop) :
     Game.SuccWithin (textbookWordDecryptErrorGame gen) Within
       (fun n _ => (1 : ℝ≥0) / 2 ^ n) :=
-  succWithin_roundTripErrorGame encryptWord decryptWord gen
+  succWithin_roundTripErrorGame encryptWord decryptWord some gen
     (fun k bits _ hct =>
       Encryption.bitwiseDecrypt_bitwiseEncrypt (fun b _ h => k.decrypt_encrypt b h) bits hct)
     Within

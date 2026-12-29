@@ -18,12 +18,13 @@ import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Shared binary codecs, polytime transitions, and strict-PPT certificate for `fauth`
+# Shared binary codecs, polytime transitions, and strict-PPT certificate for `fauth` and `fsmt`
 
 Exports the shared binary state encodings and total decoders (`encAuthSlot`, `authSlotDecoder`,
-`encAuthState`, `authStateDecoder`) for `AuthSlot` and `AuthState`
-(`CslibFrontier/Crypto/Protocols/UC/Functionality/Channel.lean`), polynomial-time computability
-lemmas for `AuthSlot.{submit,release,read}`, `AuthState.input`, and `AuthState.backdoor`,
+`encAuthState`, `authStateDecoder`, `encSmtState`, `smtStateDecoder`) for `AuthSlot`, `AuthState`,
+and `SmtState` (`CslibFrontier/Crypto/Protocols/UC/Functionality/Channel.lean`), polynomial-time
+computability lemmas for `AuthSlot.{submit,release,read}`, `AuthState.input`, and
+`AuthState.backdoor`, transition invariants (`SmtState.input_facts`, `SmtState.backdoor_facts`),
 encoded-length lemmas, and the uniform strict-PPT theorem `fauth_isPPT` on
 `(WordPort.party authIn, authBack)` in the word model of
 `CslibFrontier/Crypto/Protocols/UC/PPT.lean` (#5293, #8377; no equivalence to the interactive
@@ -31,7 +32,9 @@ Turing machine formulation of [Canetti2020] is claimed).
 
 Shared across `fauth_isPPT`,
 `CslibFrontier/Crypto/Protocols/UC/Constructions/OTPSecureChannel/Certificates.lean`,
+`CslibFrontier/Crypto/Protocols/UC/Constructions/OTPSecureChannel/ExecCut.lean`,
 `CslibFrontier/Crypto/Protocols/UC/Constructions/UCAuthChannel/Certificates.lean`,
+`CslibFrontier/Crypto/Protocols/UC/Constructions/UCVSS/ExecCut/Internal/NetCodec.lean`,
 `CslibFrontier/Crypto/Protocols/UC/Constructions/DHKeyExchange/SimBounds.lean`, and
 `CslibFrontier/Crypto/Protocols/UC/Constructions/DHKeyExchange/SimStep.lean`.
 
@@ -41,14 +44,21 @@ Shared across `fauth_isPPT`,
   tuple encoding and total decoder for `AuthSlot` `(msg, released)`.
 * `Cslib.Crypto.Protocols.UC.encAuthState`, `Cslib.Crypto.Protocols.UC.authStateDecoder`: framed
   tuple encoding and total decoder for `AuthState` `(secParam, slot)`.
+* `Cslib.Crypto.Protocols.UC.encSmtState`, `Cslib.Crypto.Protocols.UC.smtStateDecoder`: framed
+  tuple encoding and total decoder for `SmtState`
+  `(secParam, msg, armed, live, receiverActive, delivered)`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.length_encAuthSlot`,
   `Cslib.Crypto.Protocols.UC.length_encAuthState`,
   `Cslib.Crypto.Protocols.UC.length_encAuthState_input_le`,
-  `Cslib.Crypto.Protocols.UC.length_encAuthState_backdoor`: exact encoded lengths and transition
-  length bounds.
+  `Cslib.Crypto.Protocols.UC.length_encAuthState_backdoor`,
+  `Cslib.Crypto.Protocols.UC.length_encSmtState`: exact encoded lengths and transition length
+  bounds.
+* `Cslib.Crypto.Protocols.UC.SmtState.input_facts`,
+  `Cslib.Crypto.Protocols.UC.SmtState.backdoor_facts`: single-step `SmtState` preservation and
+  origin invariants.
 * `Cslib.Crypto.Protocols.UC.length_authIdealNetPort_reply_authRouted_le`: reply length bound for a
   routed `fauth dom` step.
 * `Cslib.Crypto.Protocols.UC.computable_authSlot_submit`,
@@ -122,6 +132,62 @@ theorem length_encAuthState_backdoor (q : AuthBackdoor) (s : AuthState) :
   | release =>
     simp only [AuthState.backdoor, AuthSlot.release]
     split_ifs <;> simp only [length_encAuthState]
+
+/-! ### Shared binary codec, length lemma, and transition facts for `SmtState` -/
+
+/-- Binary encoding and total decoder for `SmtState` in declaration field order
+`(secParam, msg, armed, live, receiverActive, delivered)`. -/
+dec_structure encSmtState smtStateDecoder : SmtState where
+  secParam : Decoder.unary, msg : (Decoder.option Decoder.bits),
+  armed : Decoder.bool, live : Decoder.bool, receiverActive : Decoder.bool,
+  delivered : Decoder.bool
+
+/-- Exact encoded length of `SmtState` under `encSmtState`. -/
+theorem length_encSmtState (s : SmtState) :
+    (encSmtState s).length = 2 * s.secParam + 2 * (encSilentOption encBits s.msg).length + 12 := by
+  enc_len [encSmtState_apply, encSmtStateFields]
+
+/-- Single party-input invariants for `fsmt dom`: `secParam` and any already recorded message are
+preserved, any newly recorded message comes from party `0` sending a word admitted by
+`dom s.secParam`, and any output message was already stored in `s.msg`. -/
+theorem SmtState.input_facts (dom : ℕ → List Bool → Bool) (i : Fin 2) (x : SmtInput)
+    (s : SmtState) :
+    (SmtState.input dom i x s).2.secParam = s.secParam ∧
+      (∀ m, s.msg = some m → (SmtState.input dom i x s).2.msg = some m) ∧
+      (∀ m, (SmtState.input dom i x s).2.msg = some m →
+        s.msg = some m ∨ (i = 0 ∧ x = .send m ∧ dom s.secParam m = true)) ∧
+      ∀ m, (SmtState.input dom i x s).1 = some m → s.msg = some m := by
+  by_cases hi : i = 0
+  · subst hi
+    cases x with
+    | recv =>
+      simp only [SmtState.input, ↓reduceIte]
+      split_ifs <;> exact ⟨rfl, fun _ h => h, fun _ h => .inl h, by simp⟩
+    | send m =>
+      simp only [SmtState.input, ↓reduceIte]
+      by_cases hc : (s.msg.isNone && dom s.secParam m) = true
+      · obtain ⟨hn, hd⟩ := (Bool.and_eq_true _ _).mp hc
+        simp only [hc, ↓reduceIte]
+        split_ifs <;>
+        · refine ⟨by simp, fun u hu => by simp [hu] at hn, ?_, by simp⟩
+          intro u hu
+          cases hu
+          exact .inr ⟨by simp, by simp, hd⟩
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+        split_ifs <;> exact ⟨by simp, fun _ h => h, fun _ h => .inl h, by simp⟩
+  · simp only [SmtState.input, hi, ↓reduceIte]
+    refine ⟨by simp, fun _ h => h, fun _ h => .inl h, fun m hm => ?_⟩
+    split_ifs at hm
+    exact hm
+
+/-- `SmtState.backdoor` preserves both `secParam` and `msg`. -/
+theorem SmtState.backdoor_facts (b : SmtBackdoor) (s : SmtState) :
+    (SmtState.backdoor b s).2.secParam = s.secParam ∧ (SmtState.backdoor b s).2.msg = s.msg := by
+  cases b with
+  | status | arm => exact ⟨rfl, rfl⟩
+  | deliver =>
+    simp only [SmtState.backdoor]
+    split_ifs <;> exact ⟨rfl, rfl⟩
 
 /-! ### Polynomial-time computability for `AuthSlot` and `AuthState` transitions -/
 

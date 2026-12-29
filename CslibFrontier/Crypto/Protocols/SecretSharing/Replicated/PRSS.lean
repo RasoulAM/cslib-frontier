@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.Replicated
 public import CslibFrontier.Foundations.Data.BitString.List.Operations
 
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -180,7 +180,7 @@ private theorem interpret_xorQueryChannels {t : ℕ} (O : Fin t × List Bool →
         (OracleComp.sumHandler ProbComp.unifOracle fun req => PMF.pure (O req))
         (xorQueryChannels n query chans) =
       PMF.pure (BitString.listXor n (chans.map fun j => (O (j, query)).take n)) := by
-  induction chans <;> simp [xorQueryChannels, interp_norm, pmf_norm, listXor_cons_pair, *]
+  induction chans <;> simp [xorQueryChannels, interp_norm, rhl_inline, listXor_cons_pair, *]
 
 @[fun_prop]
 private theorem computableInPolyTime_xorVisiblePrf
@@ -367,15 +367,14 @@ private theorem eval_selectedWordRealGame_eq_prfMultiRealGame {Op : Type}
             pure (BitString.listXor m
               [xorVisiblePrf family m keysVis req.2 (activeVisIndices A B (pred req.1)), hidXor])
           else pure []) (adversary m keysVis)) n) := by
-  simp only [prfMultiRealGame, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_simulate, ProbComp.eval_uniform, BitString.eval_sampleList,
+  simp only [prfMultiRealGame, ProbComp.eval_uniform, BitString.eval_sampleList,
     ProbOracleComp.eval_run, uniformOfFintype_wordKeys_eq_bind A B n,
-    uniformList_eq_map_blocksEquiv, visibleKeysWord, combineWordKeys_visible, pmf_norm]
-  pmf_swap with keysHid keysVis
+    uniformList_eq_map_blocksEquiv, visibleKeysWord, combineWordKeys_visible, rhl_inline]
+  refine congrArg _ (funext fun keysHid => congrArg _ (funext fun keysVis => ?_))
   congr 2
   funext ⟨op, query⟩
   by_cases hq : query.length = n
-  · simp only [hq, ↓reduceIte, interp_norm, pmf_norm, interpret_xorQueryChannels,
+  · simp only [hq, ↓reduceIte, interp_norm, rhl_inline, interpret_xorQueryChannels,
       xorVisiblePrf_eq_listXor, activeVisIndices, activeHidChannels, List.map_map,
       take_prfOracle_keyBlock_blocksEquiv hlength _ _ hq, BitString.listXor_pair,
       ← List.ofFn_id, listXor_filter_ofFn, BitString.ofList_ofFn, id_eq,
@@ -510,14 +509,14 @@ private theorem eval_prssWordIdealGame_eq_prfMultiIdealGame
         (prssWordToMultiKey family A B adversary) n) := by
   have : Nonempty (Fin (hiddenShares A B).card) :=
     ⟨⟨0, Finset.card_pos.mpr (hiddenShares_nonempty A hB)⟩⟩
-  simp only [prssWordIdealGame, prfMultiIdealGame, prssWordToMultiKey, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_simulate, ProbComp.eval_uniform,
-    BitString.eval_sampleList, ProbOracleComp.eval_run, pmf_norm]
-  pmf_swap with keysVis
+  simp only [prssWordIdealGame, prfMultiIdealGame, prssWordToMultiKey, ProbComp.eval_uniform,
+    BitString.eval_sampleList, ProbOracleComp.eval_run, rhl_inline]
+  rhl_swap right keysVis to_front
+  refine congrArg (PMF.bind _) (funext fun keysVis => ?_)
   rw [← uniformOfFintype_map_add_left (fun b : BitString n => BitString.ofList n
         (xorVisiblePrf family n keysVis (List.ofFn b) (activeVisIndices A B fun _ => true))),
     ← uniformOfFintype_map_sum (ι := Fin (hiddenShares A B).card) Finset.univ Finset.univ_nonempty]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
   congr 1 with tables : 1
   congr 2
   funext ⟨_, query⟩
@@ -783,19 +782,19 @@ private theorem eval_przsThresholdIdealGame_eq_prfMultiIdealGame
     fun _ _ _ => (Fin.subsingleton_iff_le_one.mpr hcard1.le).elim _ _
   have hhidden : hiddenSet A B j0 = ⟨B, mem_maxUnqual_threshold hcard⟩ :=
     Subtype.ext (by simp [hiddenSet, j0])
-  simp only [A, przsThresholdIdealGame, prfMultiIdealGame, przsWordToMultiKey,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbOracleComp.run_simulate,
-    ProbComp.eval_uniform, BitString.eval_sampleList, ProbOracleComp.eval_run,
-    pmf_norm] at hfr hhidden ⊢
-  pmf_swap with keysVis
+  simp only [A] at hfr hhidden
+  simp only [przsThresholdIdealGame, prfMultiIdealGame, przsWordToMultiKey,
+    ProbComp.eval_uniform, BitString.eval_sampleList, ProbOracleComp.eval_run, rhl_inline]
+  rhl_swap right keysVis to_front
+  refine congrArg (PMF.bind _) (funext fun keysVis => ?_)
   rw [← przsThreshold_ideal_tables_eq_uniformZeroSum (D := BitString n) (G := BitString n) hcard,
     ← uniformOfFintype_map_addHom (Pi.evalAddMonoidHom _ j0) fun f => ⟨fun _ => f, rfl⟩]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
   congr 1 with tables : 1
   congr 2
   funext ⟨i, query⟩
   by_cases hq : query.length = n
-  · simp only [przsThresholdIdealOracle, hq, ↓reduceIte, interp_norm, pmf_norm,
+  · simp only [przsThresholdIdealOracle, hq, ↓reduceIte, interp_norm, rhl_inline,
       interpret_xorQueryChannels, activeHidChannels, hfr, List.filter_cons, List.filter_nil,
       hhidden, xorVisiblePrf_eq_listXor, activeVisIndices, Pi.evalAddMonoidHom_apply]
     by_cases h1 : i = przsThresholdP1 ⟨B, mem_maxUnqual_threshold hcard⟩ <;>

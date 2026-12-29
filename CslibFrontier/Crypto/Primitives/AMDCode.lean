@@ -15,6 +15,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.PolynomialAgreement
 import CslibFrontier.Probability.PMF.Subsingleton
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Algebra.Polynomial.Basic
 import Mathlib.Algebra.Polynomial.Coeff
 import Mathlib.Algebra.Polynomial.Degree.Lemmas
@@ -306,27 +307,24 @@ theorem weakQuadraticAMD_isWeakAMD (F : Type*) [CommRing F] [IsDomain F] [Fintyp
       ((uniformOfFintype F).bind fun s =>
           ((weakQuadraticAMD F).toAMDCode.encode s).map fun c => (s, c)) =
         (uniformOfFintype F).map fun s => (s, (s, (), s ^ 2)) := by
-    simp only [SystematicAMDCode.toAMDCode_encode, weakQuadraticAMD, hunit,
-      PMF.map, Function.comp_def, PMF.pure_bind]
+    simp only [SystematicAMDCode.toAMDCode_encode, weakQuadraticAMD, hunit, PMF.map, rhl_inline]
   rw [hmap, PMF.toOuterMeasure_map_apply]
   by_cases hΔs : Δs = 0
   · have hempty :
         (fun s : F => (s, (s, (), s ^ 2))) ⁻¹'
           {sc | (weakQuadraticAMD F).toAMDCode.decode (sc.2 + (Δs, Δx, Δt)) ≠ none ∧
-            (weakQuadraticAMD F).toAMDCode.decode (sc.2 + (Δs, Δx, Δt)) ≠ some sc.1} = ∅ := by
-      ext s
-      simp [SystematicAMDCode.decode, hΔs]
-    rw [hempty]
-    simp
+            (weakQuadraticAMD F).toAMDCode.decode (sc.2 + (Δs, Δx, Δt)) ≠ some sc.1} = ∅ :=
+      Set.eq_empty_of_forall_notMem fun s ⟨h1, h2⟩ => by
+        simp only [SystematicAMDCode.toAMDCode, SystematicAMDCode.decode, hΔs, add_zero] at h1 h2
+        split_ifs at h1 h2
+        · exact h2 rfl
+        · exact h1 rfl
+    simp only [hempty, MeasureTheory.measure_empty, zero_le]
   · let p : F[X] := Polynomial.C (2 * Δs) * Polynomial.X + Polynomial.C (Δs ^ 2 - Δt)
     have hcoeff1 : p.coeff 1 = 2 * Δs := by
       simp only [p, Polynomial.coeff_add, Polynomial.coeff_C_mul, Polynomial.coeff_X,
         Polynomial.coeff_C, ↓reduceIte, mul_one, Nat.one_ne_zero, add_zero]
-    have hne : p ≠ 0 := by
-      intro hp
-      have h0 : p.coeff 1 = 0 := by simp [hp]
-      rw [hcoeff1] at h0
-      exact mul_ne_zero hchar hΔs h0
+    have hne : p ≠ 0 := fun hp => mul_ne_zero hchar hΔs (hcoeff1 ▸ hp ▸ Polynomial.coeff_zero 1)
     have hdeg : p.natDegree ≤ 1 := by
       refine Polynomial.natDegree_le_iff_coeff_eq_zero.mpr fun m hm => ?_
       have hm0 : m ≠ 0 := by omega
@@ -344,8 +342,8 @@ theorem weakQuadraticAMD_isWeakAMD (F : Type*) [CommRing F] [IsDomain F] [Fintyp
       simp only [p, Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C,
         Polynomial.eval_X, Polynomial.eval_zero]
       linear_combination -hdec
-    simpa only [Nat.cast_one] using
-      toOuterMeasure_uniformOfFintype_le_of_eval_eq hne hdeg (by simp) hsub
+    simpa only [Nat.cast_one] using toOuterMeasure_uniformOfFintype_le_of_eval_eq hne hdeg
+      (Polynomial.natDegree_zero (R := F) ▸ Nat.zero_le 1) hsub
 
 /-- `weakQuadraticAMD F` is not `δ`-strongly AMD secure for any `δ < 1` over any nontrivial
 commutative ring `F`. -/
@@ -353,10 +351,10 @@ theorem not_isStrongAMD_weakQuadraticAMD (F : Type*) [CommRing F] [Nontrivial F]
     {δ : ℝ≥0∞} (hδ : δ < 1) :
     ¬ (weakQuadraticAMD F).toAMDCode.IsStrongAMD δ := by
   intro hstrong
-  have hunit : uniformOfFintype Unit = PMF.pure () := eq_of_subsingleton _ _
   have h0 := hstrong (0 : F) ((1 : F), (), (1 : F))
   have henc : (weakQuadraticAMD F).toAMDCode.encode (0 : F) = PMF.pure ((0 : F), (), (0 : F)) := by
-    simp [SystematicAMDCode.toAMDCode_encode, weakQuadraticAMD, hunit]
+    simp only [SystematicAMDCode.toAMDCode_encode, weakQuadraticAMD,
+      eq_of_subsingleton (uniformOfFintype Unit) (PMF.pure ()), rhl_inline, sq, mul_zero]
   rw [henc, PMF.toOuterMeasure_pure_apply] at h0
   have hmem :
       ((0 : F), (), (0 : F)) ∈

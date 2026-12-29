@@ -47,6 +47,8 @@ and the directory record.
 
 * `NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum`: the wiring count modulo `q` is
   the flat guard sum of the local jobs.
+* `NativeLocalJob.flatGuard_read`: memory that holds the flat guard array holds its admission
+  bits, the directory bits of each arc and the payload at their offsets.
 
 ## References
 
@@ -105,6 +107,30 @@ number of `a` after the admission bits, and the payload, the last `Rc` bits. -/
     DirectoryTape.Rec outB deg r qDir Rc :=
   (fun a j => cB ((Fin.natAdd G (finProdFinEquiv (arcNumber outB deg r a, j))).castAdd Rc) 0,
     fun i => cB (Fin.natAdd (G + outB * deg * 2 ^ r * qDir) i) 0)
+
+/-- Memory that holds the flat guard array `cB` from `base`, one bit per word, holds the admission
+bits from `base`, the `qDir` bits of each arc `a` of the directory record from `base + G` plus
+`qDir` times the number of `a`, and the payload after the directory bits. -/
+theorem flatGuard_read {G outB deg r qDir Rc : ℕ} {mem : ℕ → ℕ} {base : ℕ}
+    (cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1)
+    (hRead : ∀ i, mem (base + i.val) = (BitString.equivFin 1 (cB i)).val) :
+    (∀ q : Fin G, mem (base + q.val) = (flatAdmitBits G outB deg r qDir Rc cB q).toNat) ∧
+    (∀ (a : BinaryLane.Arc outB deg r) (j : Fin qDir),
+      mem (base + G + ((arcNumber outB deg r a).val * qDir + j.val)) =
+        ((flatDirectoryRec G outB deg r qDir Rc cB).1 a j).toNat) ∧
+    ∀ q : Fin Rc, mem (base + G + outB * deg * 2 ^ r * qDir + q.val) =
+      ((flatDirectoryRec G outB deg r qDir Rc cB).2 q).toNat := by
+  have read (i : Fin (guardBitCount G outB deg r qDir Rc)) :
+      mem (base + i.val) = (cB i 0).toNat := by
+    rw [hRead, BitString.val_equivFin_eq_sum, Fin.sum_univ_one]
+    simp
+  unfold guardBitCount at read
+  refine ⟨fun q => ?_, fun a j => ?_, fun q => ?_⟩
+  · simp only [flatAdmitBits, ← read, Fin.val_castAdd]
+  · simp only [flatDirectoryRec, ← read, Fin.val_castAdd, Fin.val_natAdd,
+      finProdFinEquiv_apply_val, Nat.add_assoc]
+    rw [Nat.mul_comm qDir, Nat.add_comm j.val]
+  · simp only [flatDirectoryRec, ← read, Fin.val_natAdd, Nat.add_assoc]
 
 /-- The flat guard array is the admission bits together with the directory record. -/
 private noncomputable def flatGuardEquiv (G outB deg r qDir Rc : ℕ) :

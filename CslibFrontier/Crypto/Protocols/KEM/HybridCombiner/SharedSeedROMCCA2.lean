@@ -13,11 +13,10 @@ public import CslibFrontier.Crypto.Protocols.KEM.HybridCombiner.SharedSeed
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Game.UniformListGuess
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.RealizePPT
 
@@ -578,50 +577,47 @@ theorem advantage_sharedSeedG_single_side_le {F : DecodablePrimeOrderGroupFamily
         μ.bind fun x => (BitString.uniformList (seedTradLen n)).bind fun s₂ =>
           body d (f x) (randomScalar n d s₂) := by
     simp only [distinguishingGame_eq_bind, dPQ, sharedSeedGToPQDerive, encOptWordPair, body,
-      pmf_norm, hsetupEq, BitString.eval_sampleList, Function.comp_def, Decoder.decode_enc]
-    pmf_swap
+      rhl_inline, hsetupEq, BitString.eval_sampleList, Decoder.decode_enc]
+    rhl_swap left d to_front
   have e0 : sharedSeedROMCCA2Game F E setup kemPQ ctx outLen prg seedPQLen seedTradLen derivePQ
         randomScalar isReal A n = distinguishingGame (generatorEnsemble prg n) dPRG := by
     simp only [sharedSeedROMCCA2Game, distinguishingGame_eq_bind, generatorEnsemble, dPRG,
-      sharedSeedGToPRG, pmf_norm, hsetupEq, Function.comp_def]
-    rw [PMF.bind_comm (setup n)]
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun seed _ =>
-      Probability.PMF.bind_congr_on_support _ _ _ fun d _ => by
-        cases hsp : splitSeedBits (seedPQLen n) (seedTradLen n) (prg seed) with
-        | none => simp
-        | some s => cases h1 : derivePQ n s.1 <;> cases h2 : randomScalar n d s.2 <;>
-            simp [eval_sharedSeedGGameBody_eq helem_eq, h1, h2]
+      sharedSeedGToPRG, rhl_inline, hsetupEq]
+    rhl_swap left seed to_front
+    peel_binds seed d
+    cases hsp : splitSeedBits (seedPQLen n) (seedTradLen n) (prg seed) with
+    | none => simp only [Option.bind_none, ProbComp.eval_pure]
+    | some s => cases h1 : derivePQ n s.1 <;> cases h2 : randomScalar n d s.2 <;>
+        simp [eval_sharedSeedGGameBody_eq helem_eq, h1, h2]
   have e1 : g1 = distinguishingGame
       ((BitString.uniformList (seedPQLen n)).map fun s => encOptWordPair (derivePQ n s)) dPQ := by
     have hsplit := congrArg (·.bind fun seeds? => (setup n).bind fun d =>
         seeds?.elim (PMF.pure false) fun s => body d (derivePQ n s.1) (randomScalar n d s.2))
       (map_splitSeedBits_uniformList (seedPQLen n) (seedTradLen n))
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, pmf_norm,
-      Option.elim_some, Function.comp_def] at hsplit
+    simp only [rhl_inline, BitString.eval_sampleList, Option.elim_some] at hsplit
     rw [hPQDist _ (derivePQ n)]
-    refine Eq.trans ?_ (hsplit.trans (by pmf_swap))
-    simp only [g1, distinguishingGame_eq_bind, dPRG, sharedSeedGToPRG, body, pmf_norm, hsetupEq]
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun w _ =>
-      Probability.PMF.bind_congr_on_support _ _ _ fun d _ => by
-        cases splitSeedBits (seedPQLen n) (seedTradLen n) w <;> simp
+    refine Eq.trans ?_ (hsplit.trans (by rhl_swap left d to_front))
+    simp only [g1, distinguishingGame_eq_bind, dPRG, sharedSeedGToPRG, body, rhl_inline, hsetupEq]
+    peel_binds w d
+    cases splitSeedBits (seedPQLen n) (seedTradLen n) w <;>
+      simp only [Option.elim_none, Option.elim_some, ProbComp.eval_pure]
   have e2 : g2 = (setup n).bind fun d => (BitString.uniformList (seedTradLen n)).bind fun s =>
       ProbComp.eval (dSc (n, d, (randomScalar n d s).map (· % F.order d))) := by
-    simp only [g2, hPQDist _ some, body, dSc, sharedSeedGToRandomScalar, ProbComp.eval_bind]
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun d _ =>
-      (PMF.bind_comm _ _ _).trans <| Probability.PMF.bind_congr_on_support _ _ _ fun s _ =>
-        Probability.PMF.bind_congr_on_support _ _ _ fun k _ => by
-          cases randomScalar n d s <;>
-            simp [eval_sharedSeedGGameBody_eq helem_eq, ZMod.natCast_mod]
+    simp only [g2, hPQDist _ some, body, dSc, sharedSeedGToRandomScalar, rhl_inline]
+    rhl_swap left s₂ after d
+    peel_binds d s₂ k
+    cases randomScalar n d s₂ <;>
+      simp only [Option.map_none, Option.map_some, eval_sharedSeedGGameBody_eq helem_eq,
+        ZMod.natCast_mod]
   have e3 :
       ((setup n).bind fun d => (F.sampleExp n d).eval.bind fun b => (dSc (n, d, some b)).eval) =
       if isReal then hybridROMCCA2RealGame F E setup kemPQ ctx outLen A n
       else hybridROMCCA2IdealGame F E setup kemPQ ctx outLen A n := by
-    cases isReal <;> simp only [Bool.false_eq_true, ↓reduceIte, hybridROMCCA2RealGame,
-      hybridROMCCA2IdealGame, dSc, sharedSeedGToRandomScalar, ProbComp.eval_bind,
-      eval_sharedSeedGGameBody_eq helem_eq] <;>
-      exact Probability.PMF.bind_congr_on_support _ _ _ fun d _ =>
-        (Probability.PMF.bind_congr_on_support _ _ _ fun _ _ => PMF.bind_comm _ _ _).trans
-          (PMF.bind_comm _ _ _)
+    cases isReal <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte, hybridROMCCA2RealGame, hybridROMCCA2IdealGame,
+        hybridROMCCA2At, dSc, sharedSeedGToRandomScalar, rhl_inline,
+        eval_sharedSeedGGameBody_eq helem_eq]
+      rhl_swap left aNat after d)
   rw [e0, ← e3]
   game_trans [g1, g2] using [le_rfl,
     le_of_eq (congrArg (Game.advantage · _) e1), le_of_eq (congrArg (Game.advantage · _) e2)]

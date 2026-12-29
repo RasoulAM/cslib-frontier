@@ -17,7 +17,22 @@ import CslibFrontier.Foundations.Data.BitString.Binary
 
 For a fixed base and incident side, evaluate the half-arc at the zero
 lane once. Its block offset and lane mask suffice for every other lane.
-The entire block lies in the level's numbered arc range.
+The entire block lies in the level's numbered arc range. Summed over all
+positions and sides, the half-arcs visit every arc twice.
+
+## Main definitions
+
+* `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.levelArcEntry`: the static entry of a base and
+  an incident side.
+
+## Main results
+
+* `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.arcNumber_halfArc_eq_xor`: the arc number of
+  a half-arc from the entry of its base and side.
+* `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.levelArcEntry_bounds`: the block of an entry
+  lies in the numbered arc range.
+* `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.sum_halfArc_eq_two_mul`: a sum over the
+  half-arcs of all positions is twice the sum over the arcs.
 -/
 
 public section
@@ -32,6 +47,8 @@ open ShrinkVertexStep
   let e0 := L.halfArc (b, 0) (finSumFinEquiv.symm side)
   ((finProdFinEquiv e0.1).val * 2 ^ r, (BitString.equivFin r e0.2).val)
 
+/-- The arc number of the half-arc of side `side` at `(b, s)` is the block offset of the entry of
+`b` and `side` plus its lane mask XOR the lane `s`. -/
 theorem arcNumber_halfArc_eq_xor {outB deg r : ℕ} (L : Level outB deg r)
     (b : Fin outB) (s : BitString r) (side : Fin (deg + deg)) :
     let entry := levelArcEntry L b side
@@ -44,6 +61,8 @@ theorem arcNumber_halfArc_eq_xor {outB deg r : ℕ} (L : Level outB deg r)
   change (BitString.equivFin r (e0.2 + s)).val + 2 ^ r * (finProdFinEquiv e0.1).val = _
   rw [BitString.val_equivFin_add, Nat.add_comm, Nat.mul_comm]
 
+/-- The `2 ^ r` arc numbers from the block offset of the entry of `b` and `side` lie below
+`outB * deg * 2 ^ r`, and its lane mask is below `2 ^ r`. -/
 theorem levelArcEntry_bounds {outB deg r : ℕ} (L : Level outB deg r)
     (b : Fin outB) (side : Fin (deg + deg)) :
     let entry := levelArcEntry L b side
@@ -53,5 +72,23 @@ theorem levelArcEntry_bounds {outB deg r : ℕ} (L : Level outB deg r)
   refine ⟨?_, (BitString.equivFin r e0.2).isLt⟩
   simpa only [Nat.succ_mul] using
     Nat.mul_le_mul_right (2 ^ r) (Nat.succ_le_of_lt (finProdFinEquiv e0.1).isLt)
+
+/-- Summing a weight over the `deg + deg` half-arcs of every position counts each arc twice: once
+at the position it departs from and once at the position it arrives at. -/
+theorem sum_halfArc_eq_two_mul {M : Type*} [NonAssocSemiring M] {outB deg r : ℕ}
+    (L : Level outB deg r) (f : Arc outB deg r → M) :
+    (∑ x : NumberedPosition outB r, ∑ side : Fin (deg + deg),
+      f (L.halfArc x (finSumFinEquiv.symm side))) = 2 * ∑ a, f a := by
+  have split (x : NumberedPosition outB r) :=
+    (Equiv.sum_comp finSumFinEquiv.symm (fun s => f (L.halfArc x s))).trans
+      (Fintype.sum_sum_type _)
+  simp_rw [split, Finset.sum_add_distrib]
+  have reindex (g : Arc outB deg r → M) :
+      (∑ x : NumberedPosition outB r, ∑ k : Fin deg, g ((x.1, k), x.2)) = ∑ a, g a := by
+    simp only [Fintype.sum_prod_type]
+    exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm
+  rw [two_mul]
+  exact congrArg₂ (· + ·) (reindex f)
+    ((reindex (fun a => f (L.route.symm a))).trans (Equiv.sum_comp L.route.symm f))
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane

@@ -19,6 +19,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -277,10 +278,9 @@ private theorem eval_toRODistinguisher_candScan_foldlM {S T : Type}
   | nil => simp [ProbOracleComp.simulate_pure]
   | cons c cs ih =>
     simp only [List.map_cons, List.foldlM_cons, ProbOracleComp.simulate_bind,
-      ProbOracleComp.simulate_map, ProbOracleComp.simulate_query, hhandler c,
-      ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
-      ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.pure_map, PMF.pure_bind,
-      List.take_length_succ_beq, encT.injective.eq_iff, ih]
+      ProbOracleComp.simulate_map, ProbOracleComp.simulate_query, hhandler c, rhl_inline,
+      List.take_length_succ_beq, encT.injective.eq_iff]
+    rw [← ProbOracleComp.run_simulate, ih]
     by_cases hct : table c = t <;> simp [hct, exists_eq_or_imp]
 
 private theorem candScan_idealHit_toReal_le {S T : Type}
@@ -292,10 +292,8 @@ private theorem candScan_idealHit_toReal_le {S T : Type}
   refine (ENNReal.toReal_mono (by simp)
     (Cslib.Probability.PMF.bind_apply_le_on_support (uniformOfFintype (S → T))
       (c := (cands.length : ℝ≥0∞) / Fintype.card T) fun table _ => ?_)).trans_eq (by simp)
-  rw [Cslib.Probability.PMF.bind_pure_decide_apply_true,
-    show {t : T | ∃ c ∈ cands, table c = t} = {t : T | t ∈ cands.map table} from
-      Set.ext fun _ => by simp]
-  simpa [List.length_map, div_eq_mul_inv] using
+  rw [Cslib.Probability.PMF.bind_pure_decide_apply_true]
+  simpa [List.length_map, List.mem_map, div_eq_mul_inv] using
     Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_mem_list_le (cands.map table)
 
 private theorem roRealOutput_candScan_apply_true {X S T : Type}
@@ -309,17 +307,19 @@ private theorem roRealOutput_candScan_apply_true {X S T : Type}
       else ((uniformOfFintype (S → T)).bind fun table => (uniformOfFintype T).bind fun t =>
         PMF.pure (decide (∃ c ∈ cands (info s), table c = t))) true := by
   dsimp only [roRealOutput, realOutput]
-  rw [PMF.bind_comm, PMF.bind_apply, tsum_fintype]
+  rhl_swap left s to_front
+  rw [PMF.bind_apply, tsum_fintype]
   refine Finset.sum_congr rfl fun s _ => congrArg (sample s * ·) ?_
   simp only [hD]
   split_ifs with hs
   · exact Cslib.Probability.PMF.bind_apply_of_forall _ fun _ => by
       rw [decide_eq_true ⟨s, hs, rfl⟩, PMF.pure_apply_self]
-  · rw [Cslib.Probability.PMF.bind_uniformOfFintype_update s, PMF.bind_comm]
-    refine congrFun (congrArg DFunLike.coe <| PMF.bind_congr_on_support _ _ _ fun table _ =>
-      PMF.bind_congr_on_support _ _ _ fun t _ => congrArg PMF.pure <| decide_eq_decide.mpr ?_) _
-    exact exists_congr fun c => and_congr_right fun hc => by
-      rw [Function.update_self, Function.update_of_ne fun (h : c = s) => hs (h ▸ hc)]
+  · rw [Cslib.Probability.PMF.bind_uniformOfFintype_update s]
+    rhl_swap left values to_front
+    exact congrFun (congrArg DFunLike.coe <| PMF.bind_congr_on_support _ _ _ fun table _ =>
+      PMF.bind_congr_on_support _ _ _ fun t _ => congrArg PMF.pure <| decide_eq_decide.mpr <|
+        exists_congr fun c => and_congr_right fun hc => by
+          rw [Function.update_self, Function.update_of_ne fun (h : c = s) => hs (h ▸ hc)]) _
 
 /-- **Sharpness lower bound for `candScanWordDistinguisher`**: if `candWords n (encX n x)` encodes
 the candidate list `cands x` of length at most `q`, then `roAdvantage` under
@@ -344,8 +344,7 @@ theorem roAdvantage_toRODistinguisher_candScan_ge {X S T : ℕ → Type} {n q : 
       ProbComp.eval ((D x t).run fun k => pure (table k)) =
         PMF.pure (decide (∃ c ∈ cands x, table c = t)) := by
     simpa only [D, toRODistinguisher, candScanWordDistinguisher, hcands,
-      ProbOracleComp.simulate_map, ProbOracleComp.run_map, ProbComp.eval_map, PMF.pure_map,
-      Bool.false_or] using congrArg (PMF.map Prod.snd)
+      ProbOracleComp.simulate_map, rhl_inline, Bool.false_or] using congrArg (PMF.map Prod.snd)
       (eval_toRODistinguisher_candScan_foldlM encS (encT n) _
         (fun s => by simp [hdecS s]) table t (cands x) false)
   rw [roAdvantage, Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability]
@@ -355,8 +354,8 @@ theorem roAdvantage_toRODistinguisher_candScan_ge {X S T : ℕ → Type} {n q : 
         ((uniformOfFintype (S n → T n)).bind fun table => (uniformOfFintype (T n)).bind fun t =>
           PMF.pure (decide (∃ c ∈ cands (info s), table c = t))) true by
       dsimp only [roIdealOutput, idealOutput]
-      rw [PMF.bind_comm, PMF.bind_apply, tsum_fintype]
-      simp [hD],
+      rhl_swap left s to_front
+      simp only [PMF.bind_apply, tsum_fintype, hD],
     Cslib.Probability.PMF.toOuterMeasure_toReal_eq_sum_ite, Finset.sum_mul]
   ennreal_to_real
   rw [← Finset.sum_sub_distrib]
@@ -370,7 +369,7 @@ theorem roAdvantage_toRODistinguisher_candScan_ge {X S T : ℕ → Type} {n q : 
         ((candScan_idealHit_toReal_le (S := S n) (T := T n) _).trans ?_) 1) ENNReal.toReal_nonneg
       gcongr
       exact hlen s ((PMF.mem_support_iff _ _).mpr h0)
-  · simp [hs]
+  · simp only [Set.mem_ofPred_eq, hs, ↓reduceIte, zero_mul, sub_self, mul_zero, le_rfl]
 
 /-- Word candidate list for `(k n + m n)`-bit secrets with leaked `k n`-bit prefix word `xBits`:
 enumerates the `q n` candidate words `xBits ++ Cslib.BitString.lowBits (m n) i`. -/

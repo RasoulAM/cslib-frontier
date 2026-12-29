@@ -16,6 +16,7 @@ import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Foundations.Data.BitString.List.BinaryOrder
 import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Data.List.Counting
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -446,10 +447,8 @@ theorem closeTo_uniform_pmac0MaskKey (p n : ℕ) [NeZero p] :
       (Nat.cast : ℕ → ZMod p) =
       (ProbComp.eval (BitString.sampleList (pmac0MaskKeyWidth p n))).map
         (fun key => (BitString.binaryValue key : ZMod p)) := by
-    simp only [ProbComp.sampleModNat, ProbComp.sampleBinaryNat, ProbComp.eval_map, PMF.map_comp,
-      Function.comp_def, ZMod.natCast_mod]
-  rw [← hLaw]
-  refine (closeTo_uniform_sampleModNat (pmac0MaskKeyWidth p n) p).mono ?_
+    simp only [ProbComp.sampleModNat, ProbComp.sampleBinaryNat, rhl_inline, ZMod.natCast_mod]
+  refine hLaw ▸ (closeTo_uniform_sampleModNat (pmac0MaskKeyWidth p n) p).mono ?_
   have hp : (p : ℝ≥0∞) ≤ (2 : ℝ≥0∞) ^ p.size := by exact_mod_cast (Nat.lt_size_self p).le
   calc (p : ℝ≥0∞) / 2 ^ pmac0MaskKeyWidth p n
       ≤ 2 ^ p.size / (2 ^ p.size * 2 ^ n) := by
@@ -458,7 +457,7 @@ theorem closeTo_uniform_pmac0MaskKey (p n : ℕ) [NeZero p] :
     _ = 1 / 2 ^ n := by
       simpa only [mul_one] using
         (ENNReal.mul_div_mul_left (c := (2 : ℝ≥0∞) ^ p.size) 1 (2 ^ n)
-          (pow_ne_zero _ two_ne_zero) (by simp))
+          (pow_ne_zero _ two_ne_zero) (ENNReal.pow_ne_top ENNReal.ofNat_ne_top))
 
 /-- The existing hash-then-PRF wrapper for the affine mask is strict oracle PPT for
 polynomial-time schedules, a polynomial-time tagged domain test, and a strict oracle-PPT test. -/

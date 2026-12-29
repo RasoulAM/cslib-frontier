@@ -102,6 +102,9 @@ paired approximate-correctness bounds on `Cslib.Crypto.RLWE.CKKS` via
   `Cslib.Crypto.RLWE.CKKSAndTFHE.ckksFloodedFreshScheme`: noise-flooded CKKS decryption and scheme.
 * `Cslib.Crypto.RLWE.CKKSAndTFHE.optionEncDistinguisher`: scheme-agnostic `0`-query distinguisher
   for `Option`-wrapped `IND-CPA^D` games.
+* `Cslib.Crypto.RLWE.CKKSAndTFHE.AdmissibleMsg`,
+  `Cslib.Crypto.RLWE.CKKSAndTFHE.ValidAdmissiblePair`: shared `adm`-parameterized error-budget
+  message record and equal-budget pair invariant for `Option`-wrapped leveled evaluators.
 
 ## Main results
 
@@ -123,6 +126,8 @@ paired approximate-correctness bounds on `Cslib.Crypto.RLWE.CKKS` via
 * `Cslib.Crypto.RLWE.CKKSAndTFHE.decQueryBounded_optionEncDistinguisher`,
   `Cslib.Crypto.RLWE.CKKSAndTFHE.indCPADAdvantage_optionEncDistinguisher_eq_one`: `0`-query bound
   and exact advantage `1` for `optionEncDistinguisher`.
+* `Cslib.Crypto.RLWE.CKKSAndTFHE.validAdmissiblePair_filter_step`: filtered-step preservation
+  helper for `ValidAdmissiblePair` (reused across additive and Shamir threshold evaluators).
 * `Cslib.Crypto.RLWE.CKKSAndTFHE.indCPADAdvantage_ckksFloodedFreshScheme_le`: concrete CKKS
   noise-flooding statistical-simulation lemma on fresh symmetric-key encryptions.
 
@@ -1149,5 +1154,50 @@ theorem indCPADAdvantage_optionEncDistinguisher_eq_one {Msg Ct PK SK Op Out M : 
     cases b <;> simp [x, hne]
   rw [indCPADAdvantage, hreal false, hreal true]
   simp [Game.advantage, Game.succProbability]
+
+/-- Plaintext message tagged with a public tracked `ℓ_∞` error budget accepted by `adm`. -/
+structure AdmissibleMsg (adm : ℕ → Bool) (M : Type) where
+  /-- Public tracked `ℓ_∞` error budget. -/
+  errBd : ℕ
+  /-- Underlying plaintext message. -/
+  msg : M
+  /-- Error-budget admissibility guard. -/
+  admissible : adm errBd = true
+
+instance {adm : ℕ → Bool} {M : Type} [DecidableEq M] :
+    DecidableEq (AdmissibleMsg adm M) :=
+  fun a b => decidable_of_iff (a.errBd = b.errBd ∧ a.msg = b.msg) <| by
+    obtain ⟨_, _, _⟩ := a
+    obtain ⟨_, _, _⟩ := b
+    simp only [AdmissibleMsg.mk.injEq]
+
+/-- Tracked phase-error invariant pairing an optional `AdmissibleMsg` with an optional
+budget-tagged ciphertext under `Inv`. -/
+@[expose] def ValidAdmissiblePair {Ct : Type} {adm : ℕ → Bool} {M : Type}
+    (Inv : M → ℕ → Ct → Prop)
+    (msg : Option (AdmissibleMsg adm M)) (ct : Option (ℕ × Ct)) : Prop :=
+  match msg, ct with
+  | none, none => True
+  | some x, some (b, lct) => b = x.errBd ∧ Inv x.msg x.errBd lct
+  | some _, none => False
+  | none, some _ => False
+
+/-- Filtered-step preservation helper for `ValidAdmissiblePair`: given a raw budget transition
+`raw : Option ℕ`, a plaintext `m`, and a ciphertext `c`, filtering `raw` by `adm` preserves
+`ValidAdmissiblePair` whenever `Inv m b c` holds for every admissible output `raw = some b`. -/
+theorem validAdmissiblePair_filter_step {Ct : Type} {adm : ℕ → Bool} {M : Type}
+    (Inv : M → ℕ → Ct → Prop) (raw : Option ℕ) (m : M) (c : Ct)
+    (hinv : ∀ b, adm b = true → raw = some b → Inv m b c) :
+    ValidAdmissiblePair Inv
+      (match h : raw.filter adm with
+        | some b => some ⟨b, m, (Option.filter_eq_some_iff.mp h).2⟩
+        | none => none)
+      ((raw.filter adm).map fun b => (b, c)) := by
+  split
+  next b hf =>
+    obtain ⟨hraw, hadm⟩ := Option.filter_eq_some_iff.mp hf
+    simpa only [hf, Option.map_some, ValidAdmissiblePair, true_and] using hinv b hadm hraw
+  next hf =>
+    simp only [hf, Option.map_none, ValidAdmissiblePair]
 
 end Cslib.Crypto.RLWE.CKKSAndTFHE

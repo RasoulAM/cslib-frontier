@@ -43,6 +43,8 @@ none`, so it is also computable in polynomial time (`computableInPolyTime_decode
   encode d x`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.isElem_eq_true_iff`: `isElem (d, w) = true ↔ w ∈
   Set.range (encode d)`.
+* `Cslib.Crypto.DecodablePrimeOrderGroupFamily.isElem_smul_of_isElem`: word-level scalar
+  multiplication preserves `isElem`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.computableInPolyTime_decode_map_encode`: the
   encoded partial decoder `(d, w) ↦ (decode d w).map (encode d)` is computable in polynomial time.
 -/
@@ -137,6 +139,14 @@ theorem exists_decode_eq_some_of_isElem {d : F.Desc} {w : List Bool}
   cases hdec : F.decode d w with
   | none => simp [isElem, hdec] at h
   | some x => exact ⟨x, rfl, (F.encode_eq_of_decode_eq_some hdec).symm⟩
+
+/-- Word-level scalar multiplication preserves `F.isElem`. -/
+theorem isElem_smul_of_isElem {d : F.Desc} (a : ℕ) {w : List Bool}
+    (hw : F.isElem (d, w) = true) :
+    F.isElem (d, F.smul (d, a, w)) = true := by
+  obtain ⟨x, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hw
+  rw [F.smul_encode]
+  exact F.isElem_encode d _
 
 /-- On words, decoding followed by re-encoding equals gating `w` on `F.isElem (d, w)`. -/
 theorem map_encode_decode (d : F.Desc) (w : List Bool) :

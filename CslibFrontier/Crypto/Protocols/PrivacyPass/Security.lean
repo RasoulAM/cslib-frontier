@@ -21,7 +21,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -494,7 +494,7 @@ private theorem memoize_discard_bind {β : Type} (dist : List Bool → PMF (List
     (q₁ q₂ : List Bool) (f : List Bool → PMF β) (cache : List (List Bool × List Bool)) :
     ((memoize dist q₁ cache).bind fun r => (memoize dist q₂ r.2).bind fun r' => f r'.1) =
     (memoize dist q₂ cache).bind fun r' => f r'.1 := by
-  simpa only [ProbOracleComp.runWith_query, pmf_norm] using
+  simpa only [ProbOracleComp.runWith_query, rhl_inline] using
     congrArg (PMF.bind · f) (RandomOracle.runWith_memoize_discard_prog dist
       (ProbOracleComp.query (spec := fun _ : List Bool => List Bool) q₁)
       (ProbOracleComp.query (spec := fun _ : List Bool => List Bool) q₂) cache)
@@ -507,13 +507,15 @@ private theorem evalRealTokenClaim_after (F : PrimeOrderGroupFamily) (n : ℕ) (
       Prod.fst <$> evalRealTokenClaim F n d outLen k c st₁) =
     ProbComp.eval (Prod.fst <$> evalRealTokenClaim F n d outLen k c st) := by
   rcases st with ⟨cH, cH'⟩
-  simp only [evalRealTokenClaim, oprfPRFRealHandler, ProbComp.eval_memoize, pmf_norm]
+  simp only [evalRealTokenClaim, oprfPRFRealHandler, ProbComp.eval_memoize, rhl_inline]
   refine (congrArg (PMF.bind _) (funext fun r₁ => ?_)).trans
     (memoize_discard_bind (fun _ => ProbComp.eval (oprfSampleGroupWord F n d)) x₀ c.tokenInput
       (fun hWord => (memoize (fun _ => ProbComp.eval (BitString.sampleList outLen))
         (encProd encBits encBits (c.tokenInput, F.smul (d, k, hWord))) cH').bind fun r₄ =>
           PMF.pure (r₄.1 == c.authenticator)) cH)
-  pmf_swap with r₃
+  change ((_ : PMF _).bind fun _ => (_ : PMF _).bind fun r₃ => _) = _
+  rhl_swap left r₃ to_front
+  refine congrArg (PMF.bind _) (funext fun r₃ => ?_)
   exact memoize_discard_bind _ _ _ (fun y => PMF.pure (y == c.authenticator)) _
 
 private theorem verifyRealTokenClaims_prob_le_mem (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
@@ -525,16 +527,16 @@ private theorem verifyRealTokenClaims_prob_le_mem (F : PrimeOrderGroupFamily) (n
   | nil => cases hc
   | cons c₀ cs ih =>
     rcases List.mem_cons.mp hc with rfl | hcs
-    · simp only [verifyRealTokenClaims, pmf_norm]
+    · simp only [verifyRealTokenClaims, rhl_inline]
       exact PMF.bind_apply_mono_on_support _ true fun
-        | (false, _), _ => by simp
+        | (false, _), _ => by simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, le_rfl]
         | (true, _), _ => (PMF.coe_le_one _ true).trans_eq (PMF.pure_apply_self true).symm
     · rw [← evalRealTokenClaim_after F n d outLen k c₀.tokenInput c st]
-      simp only [verifyRealTokenClaims, evalRealTokenClaim, pmf_norm]
+      simp only [verifyRealTokenClaims, evalRealTokenClaim, rhl_inline]
       exact PMF.bind_apply_mono_on_support _ true fun ⟨expected, st₁⟩ _ => by
         split_ifs
-        · simpa only [evalRealTokenClaim, pmf_norm] using ih hcs st₁
-        · simp
+        · simpa only [evalRealTokenClaim, rhl_inline] using ih hcs st₁
+        · simp only [rhl_inline, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, zero_le]
 
 private def RealCacheLenBounded (F : PrimeOrderGroupFamily) (d : F.Desc) (outLen : ℕ)
     (st : List (List Bool × List Bool) × List (List Bool × List Bool)) : Prop :=
@@ -600,11 +602,12 @@ private theorem runWith_runWithIssuanceLog_real_eq {α : Type} (F : PrimeOrderGr
     ProbOracleComp.runWith_map_state_of_invariant _ _ id
       (fun p => RealCacheLenBounded F d (outLen n) p.1)
       (fun q ⟨s, _⟩ hs _ _ hm => by
-        supp_cases hm [OracleComp.withTrace_apply, runWith_norm, pmf_norm] with
+        supp_cases hm [OracleComp.withTrace_apply, runWith_norm, rhl_inline] with
           ⟨⟨_, _⟩, hr, rfl, rfl, rfl⟩
         exact (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).2)
       (fun q ⟨s, _⟩ hs => by
-        simp only [OracleComp.withTrace_apply, directEvalRealHandler, runWith_norm, pmf_norm, id_eq]
+        simp only [OracleComp.withTrace_apply, directEvalRealHandler, runWith_norm, rhl_inline,
+          id_eq]
         refine Cslib.Probability.PMF.map_congr_on_support _ _ _ fun r hr => ?_
         rw [List.take_of_length_le (oprfPRFRealHandler_len_preserved F n d outLen k q hs hr).1]
         cases q.1 <;> rfl)
@@ -618,14 +621,12 @@ private theorem directEvalOneMoreForgeGame_true_le_realDistinguisher (F : PrimeO
       oprfPRFWordRealGame F setup includePK outLen
         (directEvalToOPRFDistinguisher F outLen adversary) n true := by
   simp only [directEvalOneMoreForgeGame, oprfPRFWordRealGame, Game.withSetup,
-    directEvalToOPRFDistinguisher, runWithIssuanceLog, ProbOracleComp.eval_runState, pmf_norm]
+    directEvalToOPRFDistinguisher, runWithIssuanceLog, ProbOracleComp.eval_runState, rhl_inline]
   refine Cslib.Probability.PMF.bind_apply_mono_on_support _ true fun d _ => ?_
   refine Cslib.Probability.PMF.bind_apply_mono_on_support _ true fun kp _ => ?_
   set pk := if includePK then kp.publicKey else []
-  rw [ProbOracleComp.runWith_bind, PMF.map_bind,
-    ← runWith_runWithIssuanceLog_real_eq F n d outLen kp.secretKey
-      (adversary (n, d, pk)) ([], []) ⟨by simp, by simp⟩ [],
-    PMF.bind_map]
+  rw [← runWith_runWithIssuanceLog_real_eq F n d outLen kp.secretKey
+      (adversary (n, d, pk)) ([], []) ⟨by simp, by simp⟩ [], PMF.bind_map]
   refine Cslib.Probability.PMF.bind_apply_mono_on_support _ true
     fun ⟨⟨attempt, issued⟩, st⟩ hr => ?_
   have hst : RealCacheLenBounded F d (outLen n) st :=
@@ -636,12 +637,10 @@ private theorem directEvalOneMoreForgeGame_true_le_realDistinguisher (F : PrimeO
   by_cases hvalid : (attempt.claims.map TokenClaim.tokenInput).Nodup ∧
       issued.length < attempt.claims.length
   · obtain ⟨c, hsel, hmem, _⟩ := selectFreshClaim_isSome_of_valid hvalid.1 hvalid.2
-    simp only [hvalid, and_self, ↓reduceIte, hsel, Option.elim_some, runWith_norm, pmf_norm]
-    have hle := verifyRealTokenClaims_prob_le_mem F n d (outLen n) kp.secretKey
-      attempt.claims hmem st
-    rw [ProbComp.eval_map] at hle
-    refine hle.trans_eq ?_
-    simp only [evalRealTokenClaim, pmf_norm]
+    simp only [hvalid, and_self, ↓reduceIte, hsel, Option.elim_some, runWith_norm, rhl_inline]
+    refine (ProbComp.eval_map .. ▸ verifyRealTokenClaims_prob_le_mem F n d (outLen n) kp.secretKey
+      attempt.claims hmem st).trans_eq ?_
+    simp only [evalRealTokenClaim, rhl_inline]
     exact congrFun (congrArg DFunLike.coe (Cslib.Probability.PMF.map_congr_on_support _ _ _
       fun r hy => congrArg (· == c.authenticator) (List.take_of_length_le
         (oprfPRFRealHandler_len_preserved F n d outLen kp.secretKey
@@ -685,30 +684,30 @@ private theorem idealDistinguisher_true_le (F : PrimeOrderGroupFamily)
     oprfPRFWordIdealGame F setup includePK outLen
         (directEvalToOPRFDistinguisher F outLen adversary) n true ≤
       ((1 / 2 ^ outLen n : ℝ≥0) : ℝ≥0∞) := by
-  simp only [oprfPRFWordIdealGame, Game.withSetup, ProbOracleComp.eval_runState, pmf_norm]
+  simp only [oprfPRFWordIdealGame, Game.withSetup, directEvalToOPRFDistinguisher,
+    runWithIssuanceLog, ProbOracleComp.eval_runState, runWith_norm, rhl_inline]
   refine Cslib.Probability.PMF.bind_apply_le_on_support _ fun d _ => ?_
   refine Cslib.Probability.PMF.bind_apply_le_on_support _ fun kp _ => ?_
   set pk := if includePK then kp.publicKey else []
-  unfold directEvalToOPRFDistinguisher runWithIssuanceLog
-  rw [ProbOracleComp.runWith_bind, PMF.map_bind]
   refine Cslib.Probability.PMF.bind_apply_le_on_support _
     fun ⟨⟨attempt, issued⟩, ⟨cH, cH', cEval⟩⟩ hmem => ?_
   have hsub : IdealEvalSubset issued (cH, cH', cEval) :=
     ProbOracleComp.runWith_simulateState_traceHandler_invariant _ _ _ IdealEvalSubset
       (fun ⟨op, w⟩ _ _ hs _ _ hm => by
-        supp_cases hm [runWith_norm, pmf_norm] with ⟨⟨_, _⟩, hr, rfl, rfl⟩
+        supp_cases hm [runWith_norm, rhl_inline] with ⟨⟨_, _⟩, hr, rfl, rfl⟩
         have hstep := oprfPRFIdealHandler_eval_subset F n d (outLen n) (op, w) hs hr
         cases op <;> exact hstep)
       (adversary (n, d, pk)) (by simp [IdealEvalSubset]) hmem
   cases hsel : selectFreshClaim attempt issued with
   | none =>
-    simp [hsel, runWith_norm, pmf_norm]
+    simp only [Option.elim_none, runWith_norm, rhl_inline, PMF.pure_apply, Bool.true_eq_false,
+      ↓reduceIte, zero_le]
   | some freshClaim =>
     have hnotmem : freshClaim.tokenInput ∉ issued := selectFreshClaim_eq_some_not_mem hsel
     have hlookup : cEval.lookup freshClaim.tokenInput = none :=
       List.lookup_eq_none_iff.mpr fun p hp =>
         bne_iff_ne.mpr fun heq => hnotmem (heq ▸ hsub p hp)
-    simp only [hsel, Option.elim_some, runWith_norm, pmf_norm, oprfPRFIdealHandler, memoize,
+    simp only [Option.elim_some, runWith_norm, rhl_inline, oprfPRFIdealHandler, memoize,
       hlookup, BitString.eval_sampleList, PMF.bind_apply]
     rw [tsum_eq_single freshClaim.authenticator fun y hy => by
       by_cases hsup : y ∈ (BitString.uniformList (outLen n)).support
@@ -835,11 +834,11 @@ theorem directEvalOneMoreForgeGame_zeroOutLen_prob_eq_one (F : PrimeOrderGroupFa
         PMF.map Prod.fst (ProbComp.eval (verifyRealTokenClaims F n d 0 kp.secretKey [⟨[], []⟩]
           ([], []))) = PMF.pure true := fun d kp => by
       simp [verifyRealTokenClaims, evalRealTokenClaim, oprfPRFRealHandler, memoize,
-        BitString.eval_sampleList, BitString.uniformList_zero, pmf_norm]
-    simp only [directEvalOneMoreForgeGame, Game.withSetup, zeroOutLenForger,
-      ProbOracleComp.eval_runState, runWith_norm, pmf_norm, List.map_cons, List.map_nil,
-      List.nodup_cons, List.not_mem_nil, not_false_eq_true, List.nodup_nil, and_self,
-      List.length_nil, List.length_cons, Nat.zero_lt_succ, ↓reduceIte, hinner, PMF.bind_const]
+        BitString.eval_sampleList, BitString.uniformList_zero, rhl_inline]
+    simp only [directEvalOneMoreForgeGame, Game.withSetup, zeroOutLenForger, runWith_norm,
+      rhl_inline, List.map_cons, List.map_nil, List.nodup_cons, List.not_mem_nil, not_false_eq_true,
+      List.nodup_nil, and_self, List.length_nil, List.length_cons, Nat.zero_lt_succ, ↓reduceIte,
+      hinner, PMF.bind_const]
   rw [hgame]
   simp
 

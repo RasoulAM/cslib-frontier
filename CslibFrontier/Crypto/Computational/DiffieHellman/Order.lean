@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.DiffieHellman
+import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.PPT
 
@@ -45,13 +47,15 @@ Clients can use these bounds without importing Naor–Reingold or ElGamal.
 * `Cslib.Crypto.PrimeOrderGroupFamily.CDH.negligible_inv_order`: deterministic-schedule corollary
   in the `(F.order (d n) : ℝ≥0)⁻¹` form.
 * `Cslib.Crypto.PrimeOrderGroupFamily.expected_inv_order_ne_top`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.expected_inv_order_le_inv_of_le`,
   `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_le_add_mul_expected_inv_order`,
   `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_le_mul_expected_inv_order`,
   `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_bind_le_mul_expected_inv_order`,
-  `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_le_expected_inv_order`: finiteness and
-  averaging a pointwise `a + b / F.order d`, `c / F.order d`, or `(F.order d)⁻¹` advantage or
-  success-probability bound over `setup` yields the corresponding expected inverse group-order
-  bound.
+  `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_bind_le_add_expected_inv_order`,
+  `Cslib.Crypto.PrimeOrderGroupFamily.advantage_bind_le_expected_inv_order`: finiteness, uniform
+  order-floor bound, and averaging a pointwise `a + b / F.order d`, `c / F.order d`, or
+  `(F.order d)⁻¹` advantage or success-probability bound over `setup` yields the corresponding
+  expected inverse group-order bound.
 * `Cslib.Crypto.PrimeOrderGroupFamily.succProbability_cdhGame_le_advantage_ddh_add_inv_order`:
   quantitative setup-averaged CDH-to-DDH reduction without a uniform group-order floor.
 * `Cslib.Crypto.PrimeOrderGroupFamily.expected_inv_order_le_mul_advantage_bind`,
@@ -263,6 +267,19 @@ theorem expected_inv_order_ne_top (F : PrimeOrderGroupFamily) (setup : PMF F.Des
     (tsum_le_tsum fun d => mul_le_of_le_one_right zero_le
       (ENNReal.inv_le_one.mpr (by exact_mod_cast (F.prime_order d).one_le)))
 
+/-- When every group in `setup.support` has order at least `M > 0`, the expected inverse group order
+`(∑' d, setup d * (F.order d)⁻¹).toNNReal` is at most `(M : ℝ≥0)⁻¹`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
+theorem expected_inv_order_le_inv_of_le (F : PrimeOrderGroupFamily)
+    (setup : PMF F.Desc) {M : ℕ} (hM : 0 < M)
+    (hgen : ∀ d ∈ setup.support, M ≤ F.order d) :
+    (∑' d, setup d * (F.order d : ℝ≥0∞)⁻¹).toNNReal ≤ (M : ℝ≥0)⁻¹ := by
+  refine ENNReal.coe_le_coe.mp ?_
+  rw [ENNReal.coe_toNNReal (F.expected_inv_order_ne_top setup),
+    ENNReal.coe_inv (Nat.cast_ne_zero.mpr hM.ne'), ENNReal.coe_natCast]
+  exact Probability.PMF.tsum_mul_le_of_support setup fun d hd =>
+    ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hgen d hd))
+
 /-- If `Game.advantage (f d) (g d) ≤ a + b * (F.order d)⁻¹` on every supported group description
 `d`, then averaging over `setup` yields advantage at most
 `a + b * (∑' d, setup d * (F.order d)⁻¹).toNNReal`. -/
@@ -301,6 +318,34 @@ theorem succProbability_bind_le_mul_expected_inv_order (F : PrimeOrderGroupFamil
   have hbind := F.advantage_bind_le_mul_expected_inv_order setup c f (fun _ => PMF.pure false)
     fun d hd => by simpa only [Game.advantage_pure_false] using h d hd
   simpa only [PMF.bind_const, Game.advantage_pure_false] using hbind
+
+/-- If `Game.succProbability (f d) ≤ Game.succProbability (g d) + a + b / F.order d` on every
+supported group description `d`, then averaging over `setup` yields success probability at most
+`Game.succProbability (setup.bind g) + a + b * (∑' d, setup d * (F.order d)⁻¹).toNNReal`. -/
+-- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
+theorem succProbability_bind_le_add_expected_inv_order (F : PrimeOrderGroupFamily)
+    (setup : PMF F.Desc) (f g : F.Desc → Game) (a b : ℝ≥0)
+    (h : ∀ d ∈ setup.support,
+      Game.succProbability (f d) ≤ Game.succProbability (g d) + a + b / (F.order d : ℝ≥0)) :
+    Game.succProbability (setup.bind f) ≤
+      Game.succProbability (setup.bind g) + a +
+        b * (∑' d, setup d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
+  refine ENNReal.coe_le_coe.mp ?_
+  simp only [ENNReal.coe_add, ENNReal.coe_mul, Game.coe_succProbability_ennreal,
+    ENNReal.coe_toNNReal (F.expected_inv_order_ne_top setup)]
+  rw [PMF.bind_apply, PMF.bind_apply]
+  calc ∑' d, setup d * f d true
+      ≤ ∑' d, setup d * (g d true + (a : ℝ≥0∞) + (b : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹) :=
+        Probability.PMF.tsum_mul_mono_support setup fun d hd => by
+          have hq0 : (F.order d : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+          simpa only [div_eq_mul_inv b, ENNReal.coe_add, ENNReal.coe_mul, ENNReal.coe_inv hq0,
+            ENNReal.coe_natCast, Game.coe_succProbability_ennreal] using
+            ENNReal.coe_le_coe.mpr (h d hd)
+    _ = (∑' d, setup d * g d true) + (a : ℝ≥0∞) +
+          (b : ℝ≥0∞) * ∑' d, setup d * (F.order d : ℝ≥0∞)⁻¹ := by
+        simp only [mul_add, tsum_add, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul,
+          ← ENNReal.tsum_mul_left]
+        exact congrArg _ (tsum_congr fun _ => by ring)
 
 /-- If `Game.advantage (f d) (g d) ≤ (F.order d)⁻¹` for every group description `d`, then
 averaging over `setup` yields advantage at most `(∑' d, setup d * (F.order d)⁻¹).toNNReal`. -/

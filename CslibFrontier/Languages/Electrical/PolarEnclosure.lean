@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.LinearAlgebra.GaussianRational
 public import CslibFrontier.Foundations.Data.Rat.Basic
+public import CslibFrontier.Languages.Electrical.RatInterval
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Trigonometric.Bounds
 import CslibFrontier.Tactic.LinarithCast
@@ -378,19 +379,6 @@ theorem abs_log_ten_sub_le (n : ℕ) : |Real.log 10 - log10Mid n| ≤ log10Err n
 `0 ≤ u ≤ 1` (Mathlib's `Real.exp_bound'`). -/
 @[expose] def expUpper (N : ℕ) (u : ℚ) : ℚ :=
   expSum u N + u ^ N * (N + 1) / (N.factorial * N)
-
-/-- A closed interval `[lo, hi]` with rational ends. -/
-structure RatInterval where
-  /-- The lower end. -/
-  lo : ℚ
-  /-- The upper end. -/
-  hi : ℚ
-
-@[expose] section
-
-deriving instance DecidableEq for RatInterval
-
-end
 
 /-- **The magnitude enclosure** of `10^{a/20}`. -/
 @[expose] def dbMagnitude (p : Precision) (a : ℚ) : RatInterval :=

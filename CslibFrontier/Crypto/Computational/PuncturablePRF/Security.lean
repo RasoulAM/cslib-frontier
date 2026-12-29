@@ -17,7 +17,7 @@ public import CslibFrontier.Probability.UniformNat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -338,8 +338,8 @@ private theorem eval_uniformList_selectChild_pair (n : ℕ) (bit : Bool)
       f (selectChild n ch (!bit)) (selectChild n ch bit)) =
       (BitString.uniformList n).bind fun sib =>
         (BitString.uniformList n).bind fun next => f sib next := by
-  rw [show 2 * n = n + n by omega, BitString.uniformList_add n n, PMF.bind_bind]
-  simp only [PMF.bind_map, Function.comp_def]
+  rw [show 2 * n = n + n by omega, BitString.uniformList_add n n]
+  simp only [rhl_inline]
   have hsplit : ∀ u ∈ (BitString.uniformList n).support, ∀ v ∈ (BitString.uniformList n).support,
       selectChild n (u ++ v) false = u ∧ selectChild n (u ++ v) true = v := by
     intro u hu v hv
@@ -347,13 +347,13 @@ private theorem eval_uniformList_selectChild_pair (n : ℕ) (bit : Bool)
     have hvlen := BitString.length_of_mem_support_uniformList hv
     simp [selectChild, List.take_append_of_le_length hulen.symm.le, hulen, hvlen]
   cases bit
-  · rw [PMF.bind_comm]
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun v hv => ?_
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun u hu => ?_
-    simp [(hsplit u hu v hv).1, (hsplit u hu v hv).2]
-  · refine Probability.PMF.bind_congr_on_support _ _ _ fun u hu => ?_
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun v hv => ?_
-    simp [(hsplit u hu v hv).1, (hsplit u hu v hv).2]
+  · rhl_swap right next to_front
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun u hu =>
+      Probability.PMF.bind_congr_on_support _ _ _ fun v hv => by
+        simp [(hsplit u hu v hv).1, (hsplit u hu v hv).2]
+  · refine Probability.PMF.bind_congr_on_support _ _ _ fun u hu =>
+      Probability.PMF.bind_congr_on_support _ _ _ fun v hv => by
+        simp [(hsplit u hu v hv).1, (hsplit u hu v hv).2]
 
 private theorem eval_pprfFromPair_uniform {σ : Type}
     (generator : List Bool → List Bool) (idealLeaf : Bool)
@@ -366,13 +366,14 @@ private theorem eval_pprfFromPair_uniform {σ : Type}
         pprfFromPair generator idealLeaf A n xStar state depth front
           (selectChild n ch (!bit)) (selectChild n ch bit))) =
       ProbComp.eval (pprfHybridAt generator idealLeaf A n xStar state (depth + 1)) := by
-  simp only [pmf_norm, pprfHybridAt, OracleComp.replicate_snoc, BitString.eval_sampleList,
+  simp only [rhl_inline, pprfHybridAt, OracleComp.replicate_snoc, BitString.eval_sampleList,
     List.append_assoc, List.cons_append, List.nil_append]
-  pmf_swap with front
+  rhl_swap left front to_front
+  refine congrArg _ (funext fun front => ?_)
   rw [eval_uniformList_selectChild_pair n (xStar.getD depth false)
     (fun sib next => ProbComp.eval
       (pprfFromPair generator idealLeaf A n xStar state depth front sib next))]
-  simp only [pprfFromPair]
+  simp only [pprfFromPair, rhl_inline]
 
 private theorem eval_prgReal_pprfHopAt {σ : Type}
     (generator : List Bool → List Bool)
@@ -382,14 +383,17 @@ private theorem eval_prgReal_pprfHopAt {σ : Type}
     ProbComp.eval ((generator <$> BitString.sampleList n) >>=
         pprfHopAt generator inLen idealLeaf adversary n depth) =
       ProbComp.eval (pprfHybridGame generator inLen idealLeaf adversary n depth) := by
-  simp only [pmf_norm, BitString.eval_sampleList, pprfHopAt, pprfHybridGame]
-  pmf_swap with x
-  rcases x with ⟨xStar, state⟩
+  simp only [rhl_inline, BitString.eval_sampleList, pprfHopAt, pprfHybridGame]
+  change ((BitString.uniformList n).bind fun seed =>
+      (ProbComp.eval ((adversary n).choose ())).bind fun choice => _) = _
+  rhl_swap left choice to_front
+  refine congrArg _ (funext fun ⟨xStar, state⟩ => ?_)
   by_cases hlen : xStar.length = inLen n
-  · simp only [hlen, ↓reduceIte, pprfHybridAt, BitString.eval_sampleList, pmf_norm]
-    pmf_swap with front
-    exact eval_pprfFromPair_generated idealLeaf (adversary n) n depth xStar (hlen.symm ▸ hdepth)
-      state front
+  · simp only [hlen, ↓reduceIte, pprfHybridAt, BitString.eval_sampleList, rhl_inline]
+    rhl_swap left front to_front
+    refine congrArg _ (funext fun front =>
+      eval_pprfFromPair_generated idealLeaf (adversary n) n depth xStar (hlen.symm ▸ hdepth)
+        state front)
   · simp [hlen, PMF.bind_const]
 
 private theorem eval_prgIdeal_pprfHopAt {σ : Type}
@@ -399,9 +403,11 @@ private theorem eval_prgIdeal_pprfHopAt {σ : Type}
     ProbComp.eval (BitString.sampleList (2 * n) >>=
         pprfHopAt generator inLen idealLeaf adversary n depth) =
       ProbComp.eval (pprfHybridGame generator inLen idealLeaf adversary n (depth + 1)) := by
-  simp only [pmf_norm, BitString.eval_sampleList, pprfHopAt, pprfHybridGame]
-  pmf_swap with x
-  rcases x with ⟨xStar, state⟩
+  simp only [rhl_inline, BitString.eval_sampleList, pprfHopAt, pprfHybridGame]
+  change ((BitString.uniformList (2 * n)).bind fun ch =>
+      (ProbComp.eval ((adversary n).choose ())).bind fun choice => _) = _
+  rhl_swap left choice to_front
+  refine congrArg _ (funext fun ⟨xStar, state⟩ => ?_)
   by_cases hlen : xStar.length = inLen n
   · simp only [hlen, ↓reduceIte]
     exact eval_pprfFromPair_uniform generator idealLeaf (adversary n) n depth xStar state
@@ -431,17 +437,13 @@ private theorem advantage_pprfHybridGame_eq {σ : Type}
             ProbComp.eval (pprfHybridGame generator inLen idealLeaf adversary n i.val)
           else
             PMF.pure false := by
-    have hprg : prgRealGame generator red n =
-        (generator <$> BitString.sampleList n) >>= red n := by
-      simp [prgRealGame]
-    rw [hprg]
-    have hguard := ProbComp.eval_bind_sampleDyadicIndex_guard (generator <$> BitString.sampleList n)
-      (inLen n) (fun d ch => pprfHopAt generator inLen idealLeaf adversary n d ch) false
-    change ProbComp.eval ((generator <$> BitString.sampleList n) >>= fun ch => do
+    rw [show prgRealGame generator red n = (generator <$> BitString.sampleList n) >>= red n from
+        by simp [prgRealGame],
+      show red n = fun ch => do
         let depth ← ProbComp.sampleDyadicIndex (inLen n)
         if depth < inLen n then pprfHopAt generator inLen idealLeaf adversary n depth ch
-        else pure false) = _
-    rw [hguard]
+        else pure false from rfl,
+      ProbComp.eval_bind_sampleDyadicIndex_guard]
     refine congrArg _ (funext fun i => ?_)
     by_cases hi : i.val < inLen n
     · simp only [hi, ↓reduceIte,
@@ -454,14 +456,8 @@ private theorem advantage_pprfHybridGame_eq {σ : Type}
             ProbComp.eval (pprfHybridGame generator inLen idealLeaf adversary n (i.val + 1))
           else
             PMF.pure false := by
-    have hguard := ProbComp.eval_bind_sampleDyadicIndex_guard (BitString.sampleList (2 * n))
-      (inLen n) (fun d ch => pprfHopAt generator inLen idealLeaf adversary n d ch) false
-    simp only [prgIdealGame]
-    change ProbComp.eval (BitString.sampleList (2 * n) >>= fun ch => do
-        let depth ← ProbComp.sampleDyadicIndex (inLen n)
-        if depth < inLen n then pprfHopAt generator inLen idealLeaf adversary n depth ch
-        else pure false) = _
-    rw [hguard]
+    dsimp only [prgIdealGame, red, pprfHopDistinguisher]
+    rw [ProbComp.eval_bind_sampleDyadicIndex_guard]
     refine congrArg _ (funext fun i => ?_)
     by_cases hi : i.val < inLen n
     · simp only [hi, ↓reduceIte,

@@ -37,9 +37,9 @@ import Mathlib.Tactic.Ring
 
 Extends `CslibFrontier/Crypto/Computational/RLWE/PublicKey.lean` with RLWE-based public-key
 TFHE encryption, word-level PPT key generation with `(bk, ksk)` evaluation keys, conditional
-`Encryption.INDCPAOf` under `TFHE.RlweCircularSecure`, rank-`1` one-sample `DecisionModuleLWEWith`
-on the public key, and rank-`1` two-sample `DecisionModuleLWEWith` on encryption, and probabilistic
-public-key decoding-failure bounds (background:
+`Encryption.INDCPAOn F.validMessages` under `TFHE.RlweCircularSecure`, rank-`1` one-sample
+`DecisionModuleLWEWith` on the public key, and rank-`1` two-sample `DecisionModuleLWEWith` on
+encryption, and probabilistic public-key decoding-failure bounds (background:
 [ChillottiGamaGeorgievaIzabachene2016], [LyubashevskyPeikertRegev2010]):
 
 1. **Deterministic public-key TFHE encryption, decryption, and PBS bridge** (`tfhePKNoiseBound`,
@@ -52,11 +52,11 @@ public-key decoding-failure bounds (background:
 2. **Word-level PPT key generation with `(bk, ksk)` and conditional `IND-CPA`**
    (`sInLawOfSample`, `bkErrLawOfSample`, `kskErrLawOfSample`, `tfhePKKeyGenWithEvalKeys`,
    `eval_tfhePKKeyGenWithEvalKeys`, `tfhePKKeyGenWithEvalKeys_map_pk_sk`,
-   `isPPTOn_tfhePKKeyGenWithEvalKeys`, `tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure`):
+   `isPPTOn_tfhePKKeyGenWithEvalKeys`, `tfhePK_indCPAOn_withEvalKeys_of_rlweCircularSecure`):
    samples `(pk, bk, ksk)` matching `TFHE.tfheEvalKeyLaw` and `TFHE.RlweCircularSecure` with
    `κ + |masks| + q.size`-bit `ProbComp.sampleModNat` masks, applies rank-`1` one-sample
    `DecisionModuleLWEWith` on the public key, and delegates to
-   `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable`.
+   `PublicKey.indCPAOn_withAuxKey_of_keyIndistinguishable`.
 3. **Probabilistic public-key TFHE decoding-failure game** (`tfhePKDecryptErrorGame`,
    `succProbability_tfhePKDecryptErrorGame_le`,
    `succProbability_tfhePKDecryptErrorGame_le_of_subgaussian`,
@@ -73,10 +73,10 @@ RLWE PKE without TFHE sample extraction or key switching),
 and `CslibFrontier/Crypto/Computational/RLWE/TFHE/Encoding.lean` (base views and
 `RlweCircularSecure`) and `CslibFrontier/Crypto/Computational/RLWE/TFHE/Concrete.lean`
 (secret-key/accumulator views). No new hardness assumption is introduced:
-`tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure` keeps `TFHE.RlweCircularSecure` strictly
+`tfhePK_indCPAOn_withEvalKeys_of_rlweCircularSecure` keeps `TFHE.RlweCircularSecure` strictly
 separate from rank-`1` one-sample `DecisionModuleLWEWith` on the public key (`hpkLWE`) and
 rank-`1` two-sample `DecisionModuleLWEWith` on encryption (`henc`), and reuses
-`PublicKey.encryptWithAuxKey` and `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable`.
+`PublicKey.encryptWithAuxKey` and `PublicKey.indCPAOn_withAuxKey_of_keyIndistinguishable`.
 In `tfhePKKeyGenWithEvalKeys`, the public key uses `η = 1` and the returned secret-key word
 bundles `(s_in, s)` as `encProd encBits encBits (encList encBool sIn, encList encNat s)`. The
 word-level decryptor `tfheDecryptWord` decodes scalar `encodeLWECt` ciphertexts under binary
@@ -108,7 +108,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_tfheDecryptWord`: uniform polynomial-time
   realizability of `tfheDecryptWord`.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_tfhePKKeyGenWithEvalKeys`,
-  `Cslib.Crypto.RLWE.PublicKey.tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure`: PPT
+  `Cslib.Crypto.RLWE.PublicKey.tfhePK_indCPAOn_withEvalKeys_of_rlweCircularSecure`: PPT
   realizability and conditional `IND-CPA` step with public `(bk, ksk)`.
 * `Cslib.Crypto.RLWE.PublicKey.succProbability_tfhePKDecryptErrorGame_le`,
   `Cslib.Crypto.RLWE.PublicKey.succProbability_tfhePKDecryptErrorGame_le_of_subgaussian`,
@@ -993,7 +993,7 @@ private theorem ind_evalKey_real_to_uniform
 with public `(bk, ksk)`): follows from `TFHE.RlweCircularSecure`, `F.η κ = 1`, rank-`1` one-sample
 `DecisionModuleLWEWith` on the public key, and rank-`1` two-sample `DecisionModuleLWEWith` on
 encryption. -/
-theorem tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure
+theorem tfhePK_indCPAOn_withEvalKeys_of_rlweCircularSecure
     {F : Family} {n ℓ ℓ_ks b_g b_ks : ℕ → ℕ}
     {sampleSIn : ℕ → ProbComp (List Bool)}
     {sampleBkErr : ℕ → ProbComp (List (List ℕ) × List (List ℕ))}
@@ -1013,10 +1013,10 @@ theorem tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure
       (kskErrLawOfSample F.d F.q ℓ_ks sampleKskErr) F.pkErrorLaw)
     (hpkLWE : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits
+    Encryption.INDCPAOn F.validMessages encBits
       (tfhePKKeyGenWithEvalKeys F n ℓ ℓ_ks b_g b_ks sampleSIn sampleBkErr sampleKskErr)
       (encryptWithAuxKey F) := by
-  refine indCPAOf_withAuxKey_of_keyIndistinguishable (F := F) _ _
+  refine indCPAOn_withAuxKey_of_keyIndistinguishable (F := F) _ _
     (isPPTOn_sampleApproxEvalKeyWord hq
       (ComputableInPolyTime.id' (encIn := encUnary)) hd hn hℓ hℓks)
     ((StatisticallyIndistinguishable.computationallyIndistinguishable

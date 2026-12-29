@@ -23,8 +23,8 @@ and the received bits. `length_eLocalJob_le` bounds the job by its encoded base 
 by the bit sizes of the claims and halo words. `length_eLocalJobBase_le` bounds the base by its
 fields and the bit sizes of the owner seeds, and `Recipe.length_eBucketConsts` gives the exact
 length of the bucket constants that the base carries. The lane data hold one optional window
-record per seed, and `length_eLocalJobLane_le` bounds them by the length of the shift and a bound
-on each record.
+record per seed: `length_eLocalJobLane` gives their exact length, and `length_eLocalJobLane_le`
+bounds it by the length of the shift and a bound on each record.
 
 ## Main results
 
@@ -33,6 +33,8 @@ on each record.
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.length_eLocalJobBase_le`: the length of an
   encoded job base.
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.length_eLocalJobLane_le`: the length of
+  encoded lane data.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.length_eLocalJobLane`: the exact length of
   encoded lane data.
 * `Cslib.Circuits.Frontier.ShrinkPacking.Recipe.length_eBucketConsts`: the exact length of the
   encoded bucket constants.
@@ -59,6 +61,22 @@ theorem length_eLocalJobLane_le (lane : LocalJobLane) {W : ℕ}
       length_encOption_le _ fun x hx => hWin x (hx ▸ ho)
   rw [show 2 * (W + 1) + 1 = 2 * W + 3 by omega] at this
   enc_len [eLocalJobLane_apply]
+
+/-- **Lane data, exactly.** The lane data `lane` encode in `2 * lane.shift.length + 1` bits for
+the shift, plus one bit for each entry without a window and
+`2 * (eFreeWindowParamsBin win).length + 3` bits for each entry with a window record `win`. -/
+theorem length_eLocalJobLane (lane : LocalJobLane) :
+    (eLocalJobLane lane).length = 2 * lane.shift.length + 1 +
+      (lane.windowParams.map fun ow =>
+        ow.elim 1 fun win => 2 * (eFreeWindowParamsBin win).length + 3).sum := by
+  rw [eLocalJobLane_eq, List.length_append, length_delimit, List.length_flatMap]
+  refine congrArg (_ + ·) (congrArg List.sum (List.map_congr_left fun ow _ => ?_))
+  cases ow with
+  | none => rfl
+  | some win =>
+    simp only [List.length_append, List.length_cons, List.length_nil, length_delimit,
+      Option.elim_some]
+    omega
 
 /-- **A job base.** If the cursor of every owner seed of the base `b` has at most `B_cur` bits and
 its lane base at most `B_lane` bits, then `b` encodes in at most twice the sum of `root`, `qDir`,

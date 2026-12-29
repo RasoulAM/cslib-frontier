@@ -120,12 +120,12 @@ private theorem forall_eval_uniformGuess_le_iff {Guess : Type} [Fintype K] [None
       ∀ guess, legal guess → (PMF.uniformOfFintype K).toOuterMeasure {k | wins guess k} ≤ ε := by
   refine ⟨fun h guess hlegal => ?_, fun h A =>
       Probability.PMF.bind_apply_le_on_support _ fun guess _ => ?_⟩
-  · simpa only [ProbComp.eval_pure, PMF.pure_bind, hlegal, true_and,
+  · simpa only [rhl_inline, hlegal, true_and,
       Probability.PMF.bind_pure_decide_apply_true] using h (pure guess)
   · rw [Probability.PMF.bind_pure_decide_apply_true]
     by_cases hlegal : legal guess
     · simpa only [hlegal, true_and] using h guess hlegal
-    · simp [hlegal]
+    · simp only [hlegal, false_and, Set.ofPred_false, MeasureTheory.measure_empty, zero_le]
 
 /-- The pairwise collision bound (7.1) is equivalent to the game bound of Definition 7.2
 ([BonehShoup2023], v0.6, p. 254), for one uniform-key instance and any `ε`. -/
@@ -286,27 +286,26 @@ private theorem two_inv_sq_le_sampleCollisionPair [DecidableEq M] [DecidableEq Y
   let b := pairSlot ms.length j i
   have hab : a ≠ b := fun he => hij (ha₁.symm.trans
     ((congrArg (fun x => x / (ms.length - 1)) he).trans hb₁))
-  have hdecode {slot first second : ℕ} (hfirst : first < ms.length)
+  have hdec {slot first second : ℕ} (hfirst : first < ms.length)
       (hsecond : second < ms.length) (hquot : slot / (ms.length - 1) = first)
       (hrem : (if slot % (ms.length - 1) < first then slot % (ms.length - 1)
         else slot % (ms.length - 1) + 1) = second) :
       decodeCollisionPair fallback ms slot = ⟨ms[first], ms[second]⟩ := by
     simp only [decodeCollisionPair, hquot, hrem,
       List.getD_eq_getElem _ _ hfirst, List.getD_eq_getElem _ _ hsecond]
-  simp only [sampleCollisionPair, ProbComp.eval_map, PMF.bind_map, Function.comp_def,
-    Probability.PMF.bind_pure_decide_apply_true]
+  simp only [sampleCollisionPair, rhl_inline, Probability.PMF.bind_pure_decide_apply_true]
   let p := ProbComp.eval (ProbComp.sampleUniformInterval (ms.length * (ms.length - 1)) ms.length)
   let pair : Finset (Option ℕ) := {some a, some b}
-  have hsum : 2 * ((ms.length : ℝ≥0∞) ^ 2)⁻¹ ≤ p.toOuterMeasure pair := by
-    have hab' : some a ∉ ({some b} : Finset (Option ℕ)) := by simpa using hab
-    rw [PMF.toOuterMeasure_apply_finset]
-    simp only [pair, Finset.sum_insert hab', Finset.sum_singleton, two_mul]
+  refine (show 2 * ((ms.length : ℝ≥0∞) ^ 2)⁻¹ ≤ p.toOuterMeasure pair by
+    simp only [PMF.toOuterMeasure_apply_finset, pair,
+      Finset.sum_insert (fun h => hab (Option.some.inj (Finset.mem_singleton.mp h))),
+      Finset.sum_singleton, two_mul]
     exact add_le_add (inv_sq_le_sampleUniformInterval_pair hlen ha)
-      (inv_sq_le_sampleUniformInterval_pair hlen hb)
-  refine hsum.trans (p.toOuterMeasure.mono fun slot hslot => ?_)
-  rcases Finset.mem_insert.mp hslot with rfl | hslot
-  · simp [hdecode (slot := a) hi hj ha₁ ha₂, hne, hd]
-  · simp [Finset.mem_singleton.mp hslot, hdecode (slot := b) hj hi hb₁ hb₂, hne.symm, hd.symm]
+      (inv_sq_le_sampleUniformInterval_pair hlen hb)).trans (p.toOuterMeasure.mono fun _ h => ?_)
+  rcases Finset.mem_insert.mp h with rfl | h
+  · simpa only [Set.mem_ofPred_eq, Option.elim_some, a, hdec hi hj ha₁ ha₂] using And.intro hne hd
+  · simpa only [Set.mem_ofPred_eq, Finset.mem_singleton.mp h, Option.elim_some, b,
+      hdec hj hi hb₁ hb₂] using And.intro hne.symm hd.symm
 
 private theorem collision_indicator_le_samplePair [DecidableEq M] [DecidableEq Y]
     (H : K → M → Y) (k : K) (fallback : M) (ms : List M) {Q : ℕ} (hlen : ms.length ≤ Q) :

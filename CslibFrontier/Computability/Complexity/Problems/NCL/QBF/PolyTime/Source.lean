@@ -92,7 +92,7 @@ private theorem quantifiers_eq_flatMap (ps : List (ℕ × ℕ)) :
     quantifiers ps = ps.flatMap (fun _ => [Quantifier.ex, Quantifier.all]) := by
   induction ps with
   | nil => rfl
-  | cons _ _ ih => simp [quantifiers, ih]
+  | cons _ _ ih => simp [ih]
 
 /-- Every upstream round emits its existential and universal quantifiers in polynomial time. -/
 @[fun_prop]

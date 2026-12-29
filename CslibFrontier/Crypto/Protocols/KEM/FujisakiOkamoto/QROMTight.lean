@@ -36,10 +36,13 @@ explicit-coin PKE schemes, combining:
    reprogramming `G(m*)` and `H(m*, c*)` simultaneously via `advantage_o2h_semiclassical_standard`
    gives `2 · √(q · foQromFindProb)` — avoiding the loose quadratic `q²` loss on the OW-CPA
    extraction probability.
-3. **OW-CPA / IND-CPA bridges (`foQromFindProb_le_keylessCpaGame_advantage`,
-   `foQromFindProb_le_cpaAdvantage_of_approx`)**: reducing `foQromFindProb` to the underlying PKE's
-   IND-CPA security (either via the exact keyless CPA game `foQromKeylessCpaGame` or any supplied
-   `TwoStage` approximator `B`) with fake-message hitting probability `4 · q / |M|` via
+3. **OW-CPA / IND-CPA bridges (`foQromOwCpaExtractProb`,
+   `foQromFindProb_le_four_mul_owCpaExtractProb`, `foQromFindProb_le_keylessCpaGame_advantage`,
+   `foQromFindProb_le_cpaAdvantage_of_approx`)**: reducing `foQromFindProb` directly to the
+   unpunctured keyless OW-CPA extraction probability `foQromOwCpaExtractProb`
+   (`4 · q · foQromOwCpaExtractProb`), or to the underlying PKE's IND-CPA security (either via the
+   exact keyless CPA game `foQromKeylessCpaGame` or any supplied `TwoStage` approximator `B`) with
+   fake-message hitting probability `4 · q / |M|` via
    `semiClassicalFindProb_le_four_mul_extractProb` and `O2H.expected_extractProb_le_of_marginal`.
 4. **Checked failure witness (`advantage_foQrom_singletonMsg`)**: concrete `1`-query
    `FOQromAdversary` showing that collapsing the message space to `Unit` yields exact
@@ -64,6 +67,10 @@ interface (`#5293`).
 
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.QROM.advantage_foQrom_le_semiclassical`:
   `Adv^{FO-QROM}(A) ≤ 4 · q / √|M| + 8 · q · √δ + 2 · √(q · foQromFindProb S step A)`.
+* `Cslib.Crypto.Protocols.FujisakiOkamoto.QROM.foQromOwCpaExtractProb`,
+  `Cslib.Crypto.Protocols.FujisakiOkamoto.QROM.foQromFindProb_le_four_mul_owCpaExtractProb`:
+  keyless OW-CPA extraction probability and bound
+  `foQromFindProb S step A ≤ 4 · q · foQromOwCpaExtractProb S step A`.
 * `Cslib.Crypto.Protocols.FujisakiOkamoto.QROM.foQromFindProb_le_keylessCpaGame_advantage`,
   `Cslib.Crypto.Protocols.FujisakiOkamoto.QROM.foQromFindProb_le_cpaAdvantage_of_approx`:
   IND-CPA upper bounds on `foQromFindProb`.
@@ -259,11 +266,58 @@ theorem advantage_foQrom_le_semiclassical [DecidableEq M] [DecidableEq CT]
 
 end Hop4AndMain
 
-/-! ### Section 2: Bridging `foQromFindProb` to Underlying PKE IND-CPA Security -/
+/-! ### Section 2: Bridging `foQromFindProb` to Underlying PKE OW-CPA and IND-CPA Security -/
 
 section CPABridge
 
 variable {PK SK M R CT K V W : Type} [Fintype M] [Fintype CT] [Fintype V] [Fintype W]
+
+/-- Unpunctured keyless OW-CPA extraction probability for any `FO-notbot` `Scheme S`: given an
+OW-CPA challenge `(pk, cStar = S.pke.encDet pk mStar rStar)` drawn from `S.pke.keyGen`,
+`S.sampleMsg`, and `S.pke.sampleCoins`, this averages `extractProb` of the truncated O2H extractor
+`o2hExtractor (A.alg ⟨pk, cStar, kRand⟩) t` against `foKeylessOracle` (which uses only `pk`,
+`cStar`, and independent oracle tables `(G, H, Hq)`, never `sk`) over hitting `foTargetSet mStar`
+(recovering `mStar`). -/
+@[expose] noncomputable def foQromOwCpaExtractProb [DecidableEq M] [DecidableEq CT]
+    [Fintype PK] [Fintype SK] [Fintype R] [Fintype K]
+    (S : Scheme PK SK M R CT K)
+    (step : FOQromResp R K → (EuclideanSpace ℂ V ≃ₗᵢ[ℂ] EuclideanSpace ℂ V))
+    (A : FOQromAdversary PK M CT V W K) : ℝ :=
+  ∑ keys : PK × SK, (ProbComp.eval S.pke.keyGen keys).toReal *
+    ∑ mStar : M, (ProbComp.eval S.sampleMsg mStar).toReal *
+      ∑ rStar : R, (ProbComp.eval S.pke.sampleCoins rStar).toReal *
+        ∑ G : M → R, (S.coinTable G).toReal *
+          ∑ H : M × CT → K, (S.keyTable (M × CT) H).toReal *
+            ∑ Hq : CT → K, (S.keyTable CT Hq).toReal *
+              ∑ kRand : K, (ProbComp.eval S.sampleKey kRand).toReal *
+                extractProb step (A.alg ⟨keys.1, S.pke.encDet keys.1 mStar rStar, kRand⟩)
+                  (foKeylessOracle S keys.1 (S.pke.encDet keys.1 mStar rStar) G H Hq)
+                  (foTargetSet mStar)
+
+/-- **Keyless OW-CPA Extraction Bridge**: applying `semiClassicalFindProb_le_four_mul_extractProb`
+pointwise inside `foQromFindProb` upper-bounds the semi-classical finding probability of any
+`FO-notbot` `Scheme S` by `4 · q · foQromOwCpaExtractProb S step A`, avoiding any IND-CPA
+assumption on the underlying PKE. -/
+theorem foQromFindProb_le_four_mul_owCpaExtractProb [DecidableEq M] [DecidableEq CT]
+    [Fintype PK] [Fintype SK] [Fintype R] [Fintype K]
+    (S : Scheme PK SK M R CT K)
+    (step : FOQromResp R K → (EuclideanSpace ℂ V ≃ₗᵢ[ℂ] EuclideanSpace ℂ V))
+    (A : FOQromAdversary PK M CT V W K) :
+    foQromFindProb S step A ≤
+      4 * (A.queryBound : ℝ) * foQromOwCpaExtractProb S step A := by
+  rw [← zero_add (4 * (A.queryBound : ℝ) * foQromOwCpaExtractProb S step A)]
+  refine Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+    Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+      Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+        Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+          Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+            Cslib.Probability.PMF.sum_le_affine _ fun _ =>
+              Cslib.Probability.PMF.sum_le_affine _ fun _ => ?_
+  rw [zero_add]
+  exact (semiClassicalFindProb_le_four_mul_extractProb ..).trans <|
+    mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (Nat.cast_le.mpr (A.queries_le _)) (by norm_num))
+      (extractProb_nonneg ..)
 
 private theorem sum_uniform_semiClassicalFindProb_emb_le {M₀ : Type} [Fintype M₀] [Nonempty M₀]
     [DecidableEq M] [DecidableEq CT] (S : Scheme PK SK M R CT K) (f : M₀ ↪ M)

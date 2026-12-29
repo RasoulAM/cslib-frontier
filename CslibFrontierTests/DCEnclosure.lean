@@ -35,6 +35,8 @@ rejection is closed by `decide +kernel`.
   `[2.25, 3.9] V` (`wide_rejected`). Two pieces along `R1` pass (`wide_pieces`), so the claim holds
   (`wide_holds`); a piece with a rejected certificate fails the check, and so do parts with other
   parameters than the declaration (`wide_bad_piece`).
+* **Pieces along two parameters.** With both resistors within `20 %`, two pieces along `R1` do not
+  show `[1.85, 4.375] V`; the four pieces along both do (`both_pieces`, `both_holds`).
 -/
 
 set_option linter.privateModule false
@@ -217,6 +219,99 @@ theorem wide_bad_piece : wide.checkEnclosureOn dividerNet
         ⟨inverse, [1, 1, 1], [1/1000, 1/1000, 0]⟩⟩) = false ∧
     wide.checkEnclosureOn dividerNet
       (widePieces.map fun π => { π with part := π.part ++ π.part }) = false := by
+  decide +kernel
+
+/-! ### Pieces along two parameters -/
+
+/-- The divider with both resistors within `20 %`: the pin voltage is required within
+`[1.85, 4.375] V`. -/
+def wideBoth : DCRange :=
+  { divider with
+    tol := [within "R1" 30000 (1 / 5), within "R2" 10000 (1 / 5), within "C1" (1 / 10 ^ 7) (1 / 10)]
+    lo := some (185 / 100)
+    hi := some (4375 / 1000) }
+
+/-- The cuts of both resistors at their nominal values. -/
+def bothCuts : List (ℕ × List ℚ) := [(0, [4 / 5, 1, 6 / 5]), (1, [4 / 5, 1, 6 / 5])]
+
+/-- The two pieces along `R1` alone, each with the instance at its middle. -/
+def halfPieces : List EnclosurePiece :=
+  [⟨wideBoth.tol.withRange 0 (4 / 5) 1, [9 / 10, 1, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -270000/37, -10/37, -10/37, 27/37, 270000/37, -270000/37],
+      [-1, -10/37, 1/37000, 1/37000, 1/37000, 10/37, -10/37],
+      [0, 10/37, -1/37000, -1/37000, -1/37000, -10/37, 10/37],
+      [0, -27/37, -1/37000, -1/37000, -1/37000, 27/37, -27/37], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [406402773/1000000000000, 406340611/1000000000000, 0]⟩⟩,
+   ⟨wideBoth.tol.withRange 0 1 (6 / 5), [11 / 10, 1, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -330000/43, -10/43, -10/43, 33/43, 330000/43, -330000/43],
+      [-1, -10/43, 1/43000, 1/43000, 1/43000, 10/43, -10/43],
+      [0, 10/43, -1/43000, -1/43000, -1/43000, -10/43, 10/43],
+      [0, -33/43, -1/43000, -1/43000, -1/43000, 33/43, -33/43], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [68447021/200000000000, 34219557/100000000000, 0]⟩⟩]
+
+/-- The four pieces along `R1` and `R2`, each with the instance at its middle. -/
+def bothPieces : List EnclosurePiece :=
+  [⟨(wideBoth.tol.withRange 0 (4 / 5) 1).withRange 1 (4 / 5) 1, [9 / 10, 9 / 10, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -6750, -1/4, -1/4, 3/4, 6750, -6750],
+      [-1, -1/4, 1/36000, 1/36000, 1/36000, 1/4, -1/4],
+      [0, 1/4, -1/36000, -1/36000, -1/36000, -1/4, 1/4],
+      [0, -3/4, -1/36000, -1/36000, -1/36000, 3/4, -3/4], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [40638947/100000000000, 40633947/100000000000, 0]⟩⟩,
+   ⟨(wideBoth.tol.withRange 0 (4 / 5) 1).withRange 1 1 (6 / 5), [9 / 10, 11 / 10, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -148500/19, -11/38, -11/38, 27/38, 148500/19, -148500/19],
+      [-1, -11/38, 1/38000, 1/38000, 1/38000, 11/38, -11/38],
+      [0, 11/38, -1/38000, -1/38000, -1/38000, -11/38, 11/38],
+      [0, -27/38, -1/38000, -1/38000, -1/38000, 27/38, -27/38], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [382512923/1000000000000, 191219619/500000000000, 0]⟩⟩,
+   ⟨(wideBoth.tol.withRange 0 1 (6 / 5)).withRange 1 (4 / 5) 1, [11 / 10, 9 / 10, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -49500/7, -3/14, -3/14, 11/14, 49500/7, -49500/7],
+      [-1, -3/14, 1/42000, 1/42000, 1/42000, 3/14, -3/14],
+      [0, 3/14, -1/42000, -1/42000, -1/42000, -3/14, 3/14],
+      [0, -11/14, -1/42000, -1/42000, -1/42000, 11/14, -11/14], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [85555819/250000000000, 68438941/200000000000, 0]⟩⟩,
+   ⟨(wideBoth.tol.withRange 0 1 (6 / 5)).withRange 1 1 (6 / 5), [11 / 10, 11 / 10, 1],
+    ⟨[[0, 0, -1, 0, 0, 0, 0], [0, -8250, -1/4, -1/4, 3/4, 8250, -8250],
+      [-1, -1/4, 1/44000, 1/44000, 1/44000, 1/4, -1/4],
+      [0, 1/4, -1/44000, -1/44000, -1/44000, -1/4, 1/4],
+      [0, -3/4, -1/44000, -1/44000, -1/44000, 3/4, -3/4], [0, 0, 0, 0, 0, -1, 0],
+      [0, 0, 0, 0, 0, 0, 1]],
+      [1, 1, 1],
+      [325136577/1000000000000, 325086577/1000000000000, 0]⟩⟩]
+
+/-- **One parameter is not enough**: the two pieces along `R1` cover the box, their certificates
+are accepted, and their enclosures `[2.0468, 4.4368] V` and `[1.7903, 3.7880] V` are too wide. The
+four pieces along both resistors pass. -/
+theorem both_pieces : wideBoth.checkEnclosureOn dividerNet halfPieces = false ∧
+    (halfPieces.all fun π =>
+      (wideBoth.enclosureOn dividerNet π.part π.centre π.cert).isSome) = true ∧
+    wideBoth.checkEnclosureOn dividerNet bothPieces = true := by
+  decide +kernel
+
+/-- So the claim holds on the whole box. -/
+theorem both_holds : wideBoth.Holds dividerNet :=
+  DCRange.holds_of_checkEnclosureOn_cutAll (cs := bothCuts) both_pieces.2.2 rfl (by decide +kernel)
+
+/-- Cuts that miss an end of a range, a single cut, descending cuts, and a parameter that does not
+exist are rejected; cutting along no parameter leaves the whole box. A second cut of the same
+parameter undoes the first one: two copies of the box. -/
+theorem bad_cuts : wideBoth.tol.cutsCover [(0, [4 / 5, 1])] = false ∧
+    wideBoth.tol.cutsCover [(0, [9 / 10, 6 / 5])] = false ∧
+    wideBoth.tol.cutsCover [(0, [1])] = false ∧
+    wideBoth.tol.cutsCover [(3, [4 / 5, 6 / 5])] = false ∧
+    wideBoth.tol.cutsCover [(0, [4 / 5, 6 / 5, 4 / 5, 6 / 5])] = false ∧
+    wideBoth.tol.cutsCover [] = true ∧ wideBoth.tol.cutAll [] = [wideBoth.tol] ∧
+    wideBoth.tol.cutAll [(0, [4 / 5, 1, 6 / 5]), (0, [4 / 5, 6 / 5])] =
+      [wideBoth.tol, wideBoth.tol] := by
   decide +kernel
 
 end CslibFrontierTests.DCEnclosure

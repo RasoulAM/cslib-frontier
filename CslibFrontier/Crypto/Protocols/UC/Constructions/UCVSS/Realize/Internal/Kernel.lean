@@ -17,7 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 # Shared Simulator Handlers, Kernel Bridge, and Open-Phase Machinery for `UCVSS`
 
 Internal definitions and multi-submodule proof machinery under
-`Cslib.Crypto.Protocols.UC.UCVSS.Internal` (privately imported by `UCVSS.Realize` and its
+`Cslib.Crypto.Protocols.UC.UCVSS.Internal` (imported by `UCVSS.Realize` and its
 corrupt-dealer and honest-dealer proof submodules):
 
 * `VSSCtx`, `VSSSimState`, the simulator handlers (`simStepDealer`, `simStepPartyCheck`,
@@ -193,13 +193,15 @@ abbrev VSSCtx.SimComp (ctx : VSSCtx n F G) :=
       else st
     | _, _ => st
 
-private def sendDealBackdoor (ctx : VSSCtx n F G) (bq : VSSBackQ n F) (i : Fin n)
+/-- Send a deal-latching backdoor query `bq` followed by `.deliverDeal i` and return `st'`. -/
+@[expose] def sendDealBackdoor (ctx : VSSCtx n F G) (bq : VSSBackQ n F) (i : Fin n)
     (st' : ctx.SState) : ctx.SimComp := do
   let _ ← ProbOracleComp.query (.inr bq)
   let _ ← ProbOracleComp.query (.inr (.deliverDeal i))
   return (.inr (.inl .ack), st')
 
-private noncomputable def simStepFinishDeal (ctx : VSSCtx n F G) (i : Fin n) (st : ctx.SState) :
+/-- Simulator handler for `.stepFinishDeal i`. -/
+@[expose] noncomputable def simStepFinishDeal (ctx : VSSCtx n F G) (i : Fin n) (st : ctx.SState) :
     ctx.SimComp :=
   if i ∈ ctx.C || (st.hybrid.dealOut i).isSome then pure (.inr (.inl .ack), st)
   else
@@ -237,7 +239,8 @@ private noncomputable def simStepFinishDeal (ctx : VSSCtx n F G) (i : Fin n) (st
       | _, _ => return (.inr (.inl .ack), st)
   | _ => return (.inr (.inl .ack), st)
 
-private noncomputable def simFinishOpenCont (ctx : VSSCtx n F G) (i : Fin n)
+/-- Continuation of `.stepFinishOpen i` after polling `fvssCommitted`. -/
+@[expose] noncomputable def simFinishOpenCont (ctx : VSSCtx n F G) (i : Fin n)
     (C_vec : Fin (ctx.params.threshold + 1) → G) (st : ctx.SState) :
     RoutedNetR (VSSOutput F) (VSSBackR n F G) → ctx.SimComp
   | .inr (.status stS) =>
@@ -251,7 +254,7 @@ private noncomputable def simFinishOpenCont (ctx : VSSCtx n F G) (i : Fin n)
   | _ => return (.inr (.inl .ack), st)
 
 /-- Complete network-query handler of `vssSim` at context `ctx`. -/
-noncomputable def simHandle (ctx : VSSCtx n F G) : ctx.FullQ → ctx.SState → ctx.SimComp
+@[expose] noncomputable def simHandle (ctx : VSSCtx n F G) : ctx.FullQ → ctx.SState → ctx.SimComp
   | .inl _, st => pure (.inl none, st)
   | .inr (.inr subQ), st =>
     let res := ctx.stepNet subQ st.net

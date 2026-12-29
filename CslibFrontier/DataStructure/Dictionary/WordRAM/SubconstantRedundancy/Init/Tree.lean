@@ -15,6 +15,7 @@ import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Init
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Init.Stage
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootStorage.Init
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash.ForestSplice
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash.Init
 import CslibFrontier.Probability.PMF.Independence
 import Mathlib.Tactic.Ring
@@ -85,13 +86,10 @@ open Cslib.WordRAM.AddressSpace (CodeExecDist ofMem_bounded)
 open Cslib.WordRAM.AddressSpace.Code (readsWidth_loop readsWidth_op)
 open Cslib.DataStructure.WordRAM.AddressSpace (ModifiesStore)
 open Cslib.DataStructure.Dictionary.SubconstantRedundancy
-open TreeSchedule.SeedAssignment
-  (activeAt_congr_ancestors levelCoordEquiv_congr_ancestors mem_activeAt_iff
-    primSetAt_congr_ancestors)
+open TreeSchedule.SeedAssignment (activeAt_congr_ancestors)
 open Bitstream ClmulTabProg DfsCoordSpec Layout LeafSort RootStorage SchemeSampler
 open SubtreePrePass SubtreeRehash SubtreeSample SubtreeSpace
 open RouterEvalProg (extractNodeSeed)
-open SubtreeRebuild (RebuildWaitSem)
 open Cslib.Probability.PMF
   (RepInv bind_congr_on_support map_bind_pair_eq_of_fixed_second map_congr_on_support
     tsum_pure_mul)
@@ -111,56 +109,19 @@ private abbrev initSentSet (P : TreeSchedule) : Finset (Fin P.paddedUniv) :=
 private abbrev initZeroVal (P : TreeSchedule) : Fin P.paddedUniv → Fin P.valBound :=
   fun _ => ⟨0, P.val_pos⟩
 
-private structure InitRootDone (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
-    (scheme : InitScheme h) (g : (canonicalSchedule h).SeedAssignment)
-    (u : Fin ((canonicalSchedule h).numNodes 1)) (tc : ℕ)
-    (st_u : (canonicalSchedule h).TreeState) (sl_u : Fin (canonicalSchedule h).paddedUniv → ℕ)
-    (rs : AddressSpaceStore CoreRegion) (row : ℕ → ℕ) : Prop where
-  cnt_add :
-    let P := canonicalSchedule h
-    tc + P.branchFactor 1 * P.nLow 2 =
-      (g.activeAt (initSentSet P) 1 (Nat.one_le_of_lt P.two_le_depth) u).card
-  seed_good :
-    ∀ (j : ℕ) (hj : j ≤ (canonicalSchedule h).depth)
-      (v : Fin ((canonicalSchedule h).numNodes j)),
-      (canonicalSchedule h).InSubtree 1 u j v →
-      (canonicalSchedule h).IsGoodNodeSeed j (g.seed j hj v)
-        (g.primSetAt (initSentSet (canonicalSchedule h)) j hj v)
-  rep : RootSubtreeRep (canonicalSchedule h) w scheme st_u u tc
-    ((rootSubtreeLayoutWith h .seeds (Or.inl rfl) u).get rs) row
-  sl_bounds :
-    let P := canonicalSchedule h
-    ∀ x ∈ g.activeAt (initSentSet P) 1 (Nat.one_le_of_lt P.two_le_depth) u,
-      1 ≤ sl_u x ∧ sl_u x ≤ P.depth
-  node_sem :
-    let P := canonicalSchedule h
-    ∀ j (h1j : 1 ≤ j) (hjd : j ≤ P.depth) (v : Fin (P.numNodes j)),
-      P.InSubtree 1 u j v →
-      NodeStoreSem g (initSentSet P) sl_u (initZeroVal P) h1j hjd v
-        (st_u.nodeDom j h1j hjd v) (st_u.nodeQuery scheme j h1j hjd v)
-  inner_full :
-    let P := canonicalSchedule h
-    ∀ j (h2 : 2 ≤ j) (hlt : j < P.depth) (v : Fin (P.numNodes j)),
-      P.InSubtree 1 u j v →
-      (st_u.inner j h2 hlt v).table.tableMeta.dom.card = P.tableCap j
-  wait_sem :
-    let P := canonicalSchedule h
-    ∀ j (h2 : 2 ≤ j) (hjd : j ≤ P.depth) (v : Fin (P.numNodes j)),
-      P.InSubtree 1 u j v →
-      RebuildWaitSem g (initSentSet P) sl_u h2 hjd v (st_u.nodeWait j h2 hjd v) ∧
-      waitEntriesOf P st_u j v.val =
-        canonSubtreeWaitEntries P g (initSentSet P) 1 (Nat.one_le_of_lt P.two_le_depth) u j v.val
-
 /-- Non-exposed predicate asserting that every level-`1` root `u` with `u.val < k` holds a
 completed `RootSubtreeRep`, good subtree seeds, exact node/waiting-list semantics, and canonical
 waiting-list entries against pool row `vals u.val`. -/
 private def InitDonePrefix (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
     (scheme : DynamicMatching.Scheme (leafU (canonicalSchedule h)) (leafN (canonicalSchedule h)))
     (k : ℕ) (vals : ℕ → ℕ → ℕ) (mem : ℕ → ℕ) : Prop :=
-  ∀ (u : Fin ((canonicalSchedule h).numNodes 1)), u.val < k →
-    ∃ st_u sl_u, InitRootDone h w scheme (coreSeedsOf h w mem) u
-      (readRootCount (canonicalTreeLayout h w 0).fe mem u.val) st_u sl_u
-      (coreView h w 0 mem) (vals u.val)
+  let P := canonicalSchedule h
+  ∀ (u : Fin (P.numNodes 1)), u.val < k →
+    ∃ st_u sl_u,
+      RootStored h w scheme (initSentSet P) (initZeroVal P) (coreSeedsOf h w mem) u
+        (readRootCount (canonicalTreeLayout h w 0).fe mem u.val) st_u sl_u
+        (coreView h w 0 mem) (vals u.val) ∧
+      RootDone (initSentSet P) (coreSeedsOf h w mem) u st_u sl_u
 
 /-- Flat `base = 0` memory invariant after initializing the first `k` level-`1` subtrees. -/
 private structure InitMemInv (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
@@ -251,7 +212,7 @@ private theorem init_pool_cap {w len : ℕ} {h : ValidRegime U V n R p_min q_min
       exact (Nat.sub_add_cancel (hlo.trans_eq hlen.symm)).le.trans_eq hlen
     · rw [ite_eq_right heq, Nat.add_zero]
       rcases Nat.lt_or_ge u.val u₁.val with hlt | hge
-      · exact match hdone u hlt with | ⟨_, _, hd⟩ => hd.cnt_add.le
+      · exact match hdone u hlt with | ⟨_, _, hs, _⟩ => hs.cnt_add.le
       · rw [hz u.val hge u.isLt, Nat.zero_add]
         exact hlo
   have hsum := Finset.sum_le_sum (s := Finset.univ) fun u _ => hpt u
@@ -269,62 +230,6 @@ private theorem init_pool_cap {w len : ℕ} {h : ValidRegime U V n R p_min q_min
   change (∑ u ∈ Finset.range (2 * P.numNodes 1), rootCountsOf fe mem u) + c1 ≤ P.rootValPoolCap
   rw [hclip]
   exact Nat.le_sub_of_add_le hsum
-
-private theorem InitRootDone.of_sibling {w tc tc' : ℕ}
-    {h : ValidRegime U V n R p_min q_min p_max q_max} {scheme : InitScheme h}
-    {g g' : (canonicalSchedule h).SeedAssignment}
-    {u u₁ : Fin ((canonicalSchedule h).numNodes 1)}
-    {st_u : (canonicalSchedule h).TreeState} {sl_u : Fin (canonicalSchedule h).paddedUniv → ℕ}
-    {rs rs' : AddressSpaceStore CoreRegion} {row row' : ℕ → ℕ}
-    (hd : InitRootDone h w scheme g u tc st_u sl_u rs row)
-    (hne : u ≠ u₁) (hmod : ModifiesStore (rootSubtreeWriteFp h u₁) rs rs')
-    (hcnt : tc' = tc) (hrow : ∀ i < tc, row' i = row i)
-    (hoff : ∀ (j : ℕ) (hj : j ≤ (canonicalSchedule h).depth)
-      (v : Fin ((canonicalSchedule h).numNodes j)),
-      ¬ (canonicalSchedule h).InSubtree 1 u₁ j v → g'.seed j hj v = g.seed j hj v) :
-    InitRootDone h w scheme g' u tc' st_u sl_u rs' row' := by
-  let P := canonicalSchedule h
-  let h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
-  have hnot {j : ℕ} {v : Fin (P.numNodes j)} (hv : P.InSubtree 1 u j v) :
-      ¬ P.InSubtree 1 u₁ j v := fun ⟨_, ha₁⟩ => match hv with | ⟨_, ha⟩ => hne (ha.symm.trans ha₁)
-  have hanc {j : ℕ} (hj : j ≤ P.depth) {v : Fin (P.numNodes j)} (hv : P.InSubtree 1 u j v)
-      (i : ℕ) (hi : i ≤ j) :
-      g'.seed i (hi.trans hj) (P.ancestorAt hi v) = g.seed i (hi.trans hj) (P.ancestorAt hi v) :=
-    hoff i (hi.trans hj) _ (P.not_inSubtree_ancestor_of_not_inSubtree hi (hnot hv))
-  have hact {j : ℕ} (hj : j ≤ P.depth) {v : Fin (P.numNodes j)} (hv : P.InSubtree 1 u j v) :
-      g'.activeAt (initSentSet P) j hj v = g.activeAt (initSentSet P) j hj v :=
-    activeAt_congr_ancestors (initSentSet P) hj v fun i hi => hanc hj hv i hi.le
-  have hid {j : ℕ} (h1j : 1 ≤ j) (hj : j ≤ P.depth) {v : Fin (P.numNodes j)}
-      (hv : P.InSubtree 1 u j v) {x : Fin P.paddedUniv} (hx : g.nodeAt j hj x = v) :
-      g'.idAt j h1j hj x = g.idAt j h1j hj x :=
-    (congrArg TreeSchedule.LevelCoord.id
-      (levelCoordEquiv_congr_ancestors h1j hj v (fun i hi => (hanc hj hv i hi).symm) x hx)).symm
-  have hact1 := hact h1d (P.inSubtree_refl u)
-  refine ⟨(congrArg (· + P.branchFactor 1 * P.nLow 2) hcnt).trans
-      (hd.cnt_add.trans (congrArg Finset.card hact1.symm)),
-    fun j hj v hv => ?_, hd.rep.of_sibling_write hne hmod hcnt hrow,
-    fun x hx => hd.sl_bounds x (Eq.mp (congrArg (x ∈ ·) hact1) hx),
-    fun j h1j hjd v hv => (hd.node_sem j h1j hjd v hv).congr_ancestors (hanc hjd hv),
-    hd.inner_full, fun j h2 hjd v hv => ?_⟩
-  · rw [hoff j hj v (hnot hv),
-      primSetAt_congr_ancestors (initSentSet P) hj v fun i hi => hanc hj hv i hi.le]
-    exact hd.seed_good j hj v hv
-  · obtain ⟨⟨hwd, hwl⟩, hwe⟩ := hd.wait_sem j h2 hjd v hv
-    refine ⟨⟨?_, fun x hx hsl => ?_⟩, ?_⟩
-    · rw [hwd, hact hjd hv]
-      exact Finset.image_congr fun x hx =>
-        (hid (Nat.one_le_of_lt h2) hjd hv (mem_activeAt_iff.mp (Finset.mem_filter.mp hx).1).2).symm
-    · have hx' := Eq.mp (congrArg (x ∈ ·) (hact hjd hv)) hx
-      have hnx := (mem_activeAt_iff.mp hx').2
-      have ⟨h1p, hpj⟩ : 1 ≤ j - 1 ∧ j - 1 ≤ j := ⟨Nat.le_sub_of_add_le h2, Nat.sub_le j 1⟩
-      have hvp : P.InSubtree 1 u (j - 1) (P.ancestorAt hpj v) :=
-        ⟨h1p, (P.ancestorAt_trans h1p hpj v).trans (match hv with | ⟨_, ha⟩ => ha)⟩
-      have hnxp := (g.ancestorAt_nodeAt hpj hjd x).symm.trans (congrArg (P.ancestorAt hpj) hnx)
-      rw [hid (Nat.one_le_of_lt h2) hjd hv hnx, hid h1p (hpj.trans hjd) hvp hnxp]
-      exact hwl x hx' hsl
-    · rw [hwe, canonSubtreeWaitEntries_congr (g₁ := g') (g₂ := g) (initSentSet P) h1d u
-        (fun i hi => hanc h1d (P.inSubtree_refl u) i hi.le)
-        (fun m hm v' hv' => hoff m hm v' (hnot hv'))]
 
 /-- Establish `InitMemInv` at `k = 0` and zero `rootForestPot` from the written header,
 `StaticInitPost`, and `TopRouterSentinelPost`. -/
@@ -457,118 +362,24 @@ private theorem initMemInv_step {w len : ℕ} {h : ValidRegime U V n R p_min q_m
     vals', Eq.mp (congrArg (fun c => SharedRootPoolRep h w c vals' _ _) hrc_upd) hpool',
     fun u hu => ?_⟩
   rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hu) with hlt | heq
-  · obtain ⟨st₀, sl₀, hd₀⟩ := hdone u hlt
+  · obtain ⟨st₀, sl₀, hs₀, hd₀⟩ := hdone u hlt
     have hne_v : u.val ≠ u₁.val := Nat.ne_of_lt hlt
+    have hne : u ≠ u₁ := Fin.ne_of_val_ne hne_v
     have hu2 : u.val < 2 * P.numNodes 1 :=
       u.isLt.trans_le (Nat.le_mul_of_pos_left _ Nat.two_pos)
-    exact ⟨st₀, sl₀, hd₀.of_sibling (Fin.ne_of_val_ne hne_v) hmod_w (hcnt_oth u.val u.isLt hne_v)
-      (fun i hi => hvals' u.val hu2 hne_v i (hi.trans_eq (init_rootCounts_lt h mem₀ u.isLt).symm))
-      hpost.seed_off⟩
+    exact ⟨st₀, sl₀, hs₀.of_sibling hne hmod_w (hcnt_oth u.val u.isLt hne_v)
+      (fun i hi => hvals' u.val hu2 hne_v i
+        (hi.trans_eq (init_rootCounts_lt h mem₀ u.isLt).symm))
+      hpost.seed_off, hd₀.of_sibling hne hpost.seed_off⟩
   · rw [Fin.ext heq]
     have hact_u1 : (coreSeedsOf h w mem₂).activeAt (initSentSet P) 1 h1d u₁ =
         (coreSeedsOf h w mem₀).activeAt (initSentSet P) 1 h1d u₁ :=
       activeAt_congr_ancestors (initSentSet P) h1d u₁ fun i hi =>
         hpost.seed_off i (hi.le.trans h1d) _ fun ⟨h1, _⟩ => Nat.not_lt.mpr h1 hi
-    exact ⟨st_u, sl', (congrArg (· + P.branchFactor 1 * P.nLow 2) hpost.count_eq).trans
+    exact ⟨st_u, sl', ⟨(congrArg (· + P.branchFactor 1 * P.nLow 2) hpost.count_eq).trans
         (hpost.c1_add.trans (hlen_eq.trans (congrArg Finset.card hact_u1.symm))),
-      hpost.seed_good,
       Eq.mpr (congrArg (fun tc => RootSubtreeRep P w scheme st_u u₁ tc _ _) hpost.count_eq) hrep_u,
-      hsl_u, hsem_u, hfull_u, hwait_u⟩
-
-private def initSpliceState (P : TreeSchedule) (g : P.SeedAssignment)
-    (stOf : Fin (P.numNodes 1) → P.TreeState) : P.TreeState where
-  topSeed := g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩
-  roots u := (stOf u).roots u
-  inner j h2 hlt v := (stOf (P.ancestorAt (Nat.one_le_of_lt h2) v)).inner j h2 hlt v
-  leaves v := (stOf (P.ancestorAt (Nat.one_le_of_lt P.two_le_depth) v)).leaves v
-  sentCount := P.cap
-
-private theorem initSpliceState_node_congr (P : TreeSchedule) (g : P.SeedAssignment)
-    (stOf : Fin (P.numNodes 1) → P.TreeState) {j : ℕ} (h1 : 1 ≤ j) (hj : j ≤ P.depth)
-    (v : Fin (P.numNodes j)) :
-    let st := initSpliceState P g stOf
-    let su := stOf (P.ancestorAt h1 v)
-    st.nodeDom j h1 hj v = su.nodeDom j h1 hj v ∧
-    (∀ (scheme : DynamicMatching.Scheme (2 ^ P.idBits P.depth) (P.nLow P.depth)) k,
-      st.nodeQuery scheme j h1 hj v k = su.nodeQuery scheme j h1 hj v k) ∧
-    (∀ h2 : 2 ≤ j, st.nodeWait j h2 hj v = su.nodeWait j h2 hj v) :=
-  (initSpliceState P g stOf).node_congr (stOf (P.ancestorAt h1 v)) h1 hj v
-    (fun he => by
-      subst he
-      dsimp only [initSpliceState]
-      rw [P.ancestorAt_refl])
-    (fun _ _ => rfl) (fun he => by
-      subst he
-      rfl)
-
-private theorem init_splice_wf {w : ℕ} {h : ValidRegime U V n R p_min q_min p_max q_max}
-    {scheme : InitScheme h} {g : (canonicalSchedule h).SeedAssignment}
-    {tc : Fin ((canonicalSchedule h).numNodes 1) → ℕ}
-    {stOf : Fin ((canonicalSchedule h).numNodes 1) → (canonicalSchedule h).TreeState}
-    {slOf : Fin ((canonicalSchedule h).numNodes 1) → Fin (canonicalSchedule h).paddedUniv → ℕ}
-    {rs : AddressSpaceStore CoreRegion} {vals : ℕ → ℕ → ℕ}
-    (hseeds : (initSpliceState (canonicalSchedule h) g stOf).seeds = g)
-    (htop : (canonicalSchedule h).IsGoodNodeSeed 0
-      (g.seed 0 (Nat.zero_le _) ⟨0, (canonicalSchedule h).numNodes_pos 0⟩)
-      (primSetZero (canonicalSchedule h) (initSentSet (canonicalSchedule h))))
-    (hd : ∀ u : Fin ((canonicalSchedule h).numNodes 1),
-      InitRootDone h w scheme g u (tc u) (stOf u) (slOf u) rs (vals u.val)) :
-    let P := canonicalSchedule h
-    ∃ sl : Fin P.paddedUniv → ℕ,
-      (initSpliceState P g stOf).WellFormedPadded scheme P.initPaddedDict sl := by
-  intro P
-  let st := initSpliceState P g stOf
-  let h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
-  let sl (x : Fin P.paddedUniv) : ℕ :=
-    if x ∈ initSentSet P then slOf (g.nodeAt 1 h1d x) x else 0
-  have hsd : st.seeds = g := hseeds
-  have hsl_eq {j : ℕ} (h1 : 1 ≤ j) (hj : j ≤ P.depth) {v : Fin (P.numNodes j)}
-      {x : Fin P.paddedUniv} (hx : x ∈ g.activeAt (initSentSet P) j hj v) :
-      sl x = slOf (P.ancestorAt h1 v) x := by
-    obtain ⟨hxS, hnx⟩ := mem_activeAt_iff.mp hx
-    dsimp only [sl]
-    rw [ite_eq_left hxS, harvest_nodeAt_of_inSubtree (u₀ := P.ancestorAt h1 v) h1 hj ⟨h1, rfl⟩ hnx]
-  refine ⟨sl, show st.WellFormedPadded scheme P.initPaddedDict sl from
-    ⟨?_, fun x hx => ?_, fun _ hx => ite_eq_right hx, fun j h1 hj v => ?_,
-      fun j h1 hj v x val hdx hnx hslx => ?_,
-      fun j h2 hlt v => (hd _).inner_full j h2 hlt v ⟨Nat.one_le_of_lt h2, rfl⟩,
-      fun j h2 hj v => ?_, fun j h2 hj v x hxa hslx => ?_⟩⟩
-  · rw [hsd]
-    refine ⟨⟨P.matchesExternal_initPaddedDict.card_lo, P.matchesExternal_initPaddedDict.card_hi⟩,
-      fun j hj v => ?_⟩
-    rcases Nat.eq_zero_or_pos j with rfl | h1
-    · rw [primSetAt_zero, Subsingleton.elim v ⟨0, P.numNodes_pos 0⟩]
-      exact htop
-    · exact (hd (P.ancestorAt h1 v)).seed_good j hj v ⟨h1, rfl⟩
-  · dsimp only [sl, initSentSet]
-    rw [ite_eq_left hx]
-    exact (hd (g.nodeAt 1 h1d x)).sl_bounds x (mem_activeAt_iff.mpr ⟨hx, rfl⟩)
-  · obtain ⟨hnd, _, _⟩ := initSpliceState_node_congr P g stOf h1 hj v
-    rw [hsd]
-    exact (hnd.trans ((hd (P.ancestorAt h1 v)).node_sem j h1 hj v ⟨h1, rfl⟩).dom_eq).trans
-      (congrArg (Finset.image _) (Finset.filter_congr fun x hx => by rw [hsl_eq h1 hj hx]))
-  · obtain ⟨_, hnq, _⟩ := initSpliceState_node_congr P g stOf h1 hj v
-    rw [hsd] at hnx ⊢
-    have hxS : x ∈ initSentSet P :=
-      (P.mem_paddedDom_iff P.initPaddedDict x).mpr (by rw [hdx, Option.isSome_some])
-    have hval : val = ⟨0, P.val_pos⟩ := by
-      dsimp only [TreeSchedule.initPaddedDict] at hdx
-      split_ifs at hdx
-      exact (Option.some.inj hdx).symm
-    have hxa : x ∈ g.activeAt (initSentSet P) j hj v := mem_activeAt_iff.mpr ⟨hxS, hnx⟩
-    rw [hval]
-    exact (hnq scheme _).trans (((hd (P.ancestorAt h1 v)).node_sem j h1 hj v ⟨h1, rfl⟩).query_eq
-      x hxa ((hsl_eq h1 hj hxa).symm.trans hslx))
-  · obtain ⟨_, _, hnw⟩ := initSpliceState_node_congr P g stOf (Nat.one_le_of_lt h2) hj v
-    obtain ⟨⟨hwd, _⟩, _⟩ := (hd _).wait_sem j h2 hj v ⟨Nat.one_le_of_lt h2, rfl⟩
-    rw [hsd]
-    exact ((congrArg WaitingList.dom (hnw h2)).trans hwd).trans (congrArg (Finset.image _)
-      (Finset.filter_congr fun x hx => by rw [hsl_eq (Nat.one_le_of_lt h2) hj hx]))
-  · obtain ⟨_, _, hnw⟩ := initSpliceState_node_congr P g stOf (Nat.one_le_of_lt h2) hj v
-    obtain ⟨⟨_, hwl⟩, _⟩ := (hd _).wait_sem j h2 hj v ⟨Nat.one_le_of_lt h2, rfl⟩
-    rw [hsd] at hxa ⊢
-    exact (congrFun (congrArg WaitingList.lookup (hnw h2)) _).trans
-      (hwl x hxa ((hsl_eq (Nat.one_le_of_lt h2) hj hxa).symm.trans_lt hslx))
+      hsl_u, hsem_u⟩, ⟨hpost.seed_good, hfull_u, hwait_u⟩⟩
 
 /-- Splice a completed `InitMemInv` at `k = P.numNodes 1` into preserved `extractScheme` and a
 full-tree `TreeState` and storage-level map satisfying `TreeStoreRep`,
@@ -588,43 +399,30 @@ private theorem initMemInv_to_post {w : ℕ} {h : ValidRegime U V n R p_min q_mi
       waitEntriesOf P st = canonFullWait P st.seeds (P.paddedDom P.initPaddedDict) := by
   intro P sb
   let g := coreSeedsOf h w mem
-  let h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
+  let s0' := g.seed 0 (Nat.zero_le _) ⟨0, P.numNodes_pos 0⟩
   obtain ⟨vals, hpool, hdone⟩ := hinv.forest
   let stOf (u : Fin (P.numNodes 1)) := (hdone u u.isLt).choose
   let slOf (u : Fin (P.numNodes 1)) := (hdone u u.isLt).choose_spec.choose
-  have hd (u : Fin (P.numNodes 1)) := (hdone u u.isLt).choose_spec.choose_spec
-  let st := initSpliceState P g stOf
-  obtain ⟨_, _, htop_eq⟩ := hdr_top_core_eq (base := 0) h hU le_rfl mem
-  have hstore : TreeStoreRep h w scheme st 1 (coreView h w 0 mem) := by
-    refine ⟨hV, (clmulRep_core_iff (base := 0) h hU le_rfl mem).mp hinv.clmul, hinv.hdr,
-      hinv.tabs, (init_coreSeeds_zero h mem).trans htop_eq.symm,
-      rootCountsOf (canonicalTreeLayout h w 0).fe mem, vals, hpool,
-      fun u hlo _ => init_rootCounts_ge h mem hlo, fun u => ?_⟩
-    rw [init_rootCounts_lt h mem u.isLt]
-    have hanc_ch (b : Fin (2 ^ P.branchBits 1)) {m : ℕ} (h1m : 1 ≤ m)
-        {x : Fin (P.numNodes m)} (hx : P.InSubtree 2 (P.childNodeEquiv 1 (u, b)) m x) :
-        P.ancestorAt h1m x = u :=
-      match (P.inSubtree_step_iff u x).mpr (Or.inr ⟨b, hx⟩) with | ⟨_, ha⟩ => ha
-    exact ⟨(hd u).rep.rootNode, fun b => ((hd u).rep.children b).congr_state
-      (fun j h2j hlt x hx => congrArg (fun u' => (stOf u').inner j h2j hlt x)
-        (hanc_ch b (Nat.one_le_of_lt h2j) hx))
-      (fun x hx => congrArg (fun u' => (stOf u').leaves x) (hanc_ch b h1d hx))⟩
-  have hmem_rep := (treeMemRep_iff_treeStoreRep (base := 0) h hU le_rfl scheme st mem).mpr hstore
-  have hseeds : st.seeds = g := (extractAllSeeds_eq_of_treeMemRep hmem_rep).symm
-  obtain ⟨sl, hwf⟩ := init_splice_wf (slOf := slOf) hseeds hinv.top_good hd
-  refine ⟨((staticTabsRep_core_iff (base := 0) h hU le_rfl scheme mem).mpr hinv.tabs).1,
-    st, sl, hseeds, rfl, hstore, hwf, ?_⟩
-  rw [hseeds]
-  funext j v
-  dsimp only [waitEntriesOf, canonFullWait]
-  split_ifs with hc
-  · obtain ⟨h2, hj, hv⟩ := hc
-    let u := P.ancestorAt (Nat.one_le_of_lt h2) ⟨v, hv⟩
-    obtain ⟨_, _, hnw⟩ := initSpliceState_node_congr P g stOf (Nat.one_le_of_lt h2) hj ⟨v, hv⟩
-    obtain ⟨_, hwe⟩ := (hd u).wait_sem j h2 hj ⟨v, hv⟩ ⟨Nat.one_le_of_lt h2, rfl⟩
-    exact (congrArg (fun wl : WaitingList _ _ _ => wl.entries.map fun p => (p.1.val, p.2.val))
-      (hnw h2)).trans ((waitEntriesOf_eq (stOf u) h2 hj ⟨v, hv⟩).symm.trans hwe)
-  · rfl
+  have hsp (u : Fin (P.numNodes 1)) := (hdone u u.isLt).choose_spec.choose_spec
+  have hs (u : Fin (P.numNodes 1)) := (hsp u).1
+  have hd (u : Fin (P.numNodes 1)) := (hsp u).2
+  obtain ⟨hstore, hseeds⟩ := assembleRootState_storeRep (sc := P.cap) (padCard := 1)
+    (s0' := s0') (stOf := stOf) hU hV hinv.clmul hinv.hdr hinv.tabs rfl hpool
+    (fun u hlo _ => init_rootCounts_ge h mem hlo) fun u => by
+      rw [init_rootCounts_lt h mem u.isLt]
+      exact (hs u).rep
+  have hwf := assembleRootState_wf (d' := P.initPaddedDict) (S := initSentSet P)
+    (valOf := initZeroVal P) (slOf := slOf) rfl
+    ⟨P.matchesExternal_initPaddedDict.card_lo, P.matchesExternal_initPaddedDict.card_hi⟩
+    hseeds hinv.top_good (fun u => (hs u).sl_bounds) (fun u => (hs u).node_sem)
+    (fun _ _ hdx => by
+      dsimp only [TreeSchedule.initPaddedDict] at hdx
+      split_ifs at hdx
+      exact Option.some.inj hdx)
+    hd
+  exact ⟨((staticTabsRep_core_iff (base := 0) h hU le_rfl scheme mem).mpr hinv.tabs).1,
+    assembleRootState s0' P.cap stOf, _, hseeds, rfl, hstore, hwf,
+    assembleRootState_wait_eq (S := initSentSet P) hseeds hd⟩
 
 /-! ## Section 3: Expected-Time Unit and Level-`1` Root Loop -/
 

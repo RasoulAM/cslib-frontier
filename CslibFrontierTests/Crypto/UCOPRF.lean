@@ -8,11 +8,19 @@ module
 -- upstream: local-only (test)
 
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.IdealModel
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Model
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.RealUnified
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Unified
 import CslibFrontier.Crypto.Protocols.UC.Functionality.OPRFConcrete
+import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
+import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Tactic.RealizePPT
+import CslibFrontierTests.Crypto.UCDHKeyExchange
+import Mathlib.Data.Set.Finite.List
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -1356,3 +1364,349 @@ example :
 end ConcreteOPRF
 
 end CslibFrontierTests.Crypto.UCOPRF
+
+/-! ### Fair-coin execution caps and strict-PPT profile boundaries -/
+
+namespace CslibFrontierTests.Crypto.UCOPRF.Cuts
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.OPRF
+open Cslib.Probability Turing.MultiTapeTM
+open CslibFrontierTests.Crypto.UCDHKeyExchange (twoSchnorrGroups twoDescDecoder td23 td47)
+
+noncomputable section
+
+private abbrev G := twoSchnorrGroups
+private abbrev party := oprfPartyPort G twoDescDecoder
+private abbrev real := oprfRealNetPort G twoDescDecoder
+private abbrev back := oprfBackPort G twoDescDecoder
+private abbrev ideal := oprfIdealNetPort G twoDescDecoder
+private abbrev RQ := RoutedNetQ 2 OPRFInput (OPRFRealNetQ G)
+private abbrev RR := RoutedNetR (OPRFOutput G.Desc) (OPRFRealNetR G)
+private abbrev Adv := Adversary 2 RQ RR RQ RR
+private abbrev Env := Environment 2 OPRFInput (OPRFOutput G.Desc) RQ RR
+private abbrev setup : ℕ → ProbComp G.Desc := fun _ => pure td23
+private abbrev width : ℕ → ℕ := fun κ => κ + 2
+private abbrev sim := oprfSimSampled G width
+private abbrev func := (foprf setup width).toProtocol
+private abbrev src := oprfExecCutSource G twoDescDecoder real (fun C => 0 ∈ C)
+private abbrev tgt := Computational.Profile.execCut party back real func
+
+private theorem setup_ppt : IsPPTOn encUnary G.encDesc setup :=
+  (ComputableInPolyTime.const td23).isPPTOn
+
+private theorem width_pt : ComputableInPolyTime width encUnary encUnary := by
+  realize_ppt [width]
+
+private example (n : ℕ) :
+    let st : OPRFStatus G.Desc := ⟨td47, n, true⟩
+    (back.reply (.status st)).length =
+      2 * (G.encDesc td47).length + 2 * (encNat n).length + 4 ∧
+    (back.reply (.evalResult (some n))).length = (encNat n).length + 2 ∧
+    (back.reply (.evalResult none)).length = 1 ∧
+    ideal.queryDecoder.decode (ideal.query (.inr (.offlineEval [] [true]))) =
+      .inr (.offlineEval [] [true]) := by
+  refine ⟨length_oprfBackPort_status G twoDescDecoder _, ?_, ?_, ideal.queryDecoder.decode_enc _⟩
+  · rw [back, length_oprfBackPort_evalResult]
+    rfl
+  · rw [back, length_oprfBackPort_evalResult]
+    rfl
+
+-- Both coordinates scale, and the query uses a group other than the session group.
+private def probe (κ : ℕ) (z : List Bool) : RQ :=
+  .inr (.inr (.inr (.hashGroup td47 (encUnary κ ++ z))))
+
+private def tester : Env := fun κ z => do
+  let r ← ProbOracleComp.query (.inr (probe κ z))
+  return real.reply r == []
+
+private theorem probe_pt {α : Type} {e : α ↪ List Bool} {k : α → ℕ} {z : α → List Bool}
+    (hk : ComputableInPolyTime k e encUnary) (hz : ComputableInPolyTime z e encBits) :
+    ComputableInPolyTime (fun a => probe (k a) (z a)) e real.query := by
+  have hh : ComputableInPolyTime (fun a => OPRFROQuery.hashGroup (F := G)
+      td47 (encUnary (k a) ++ z a)) e (oprfROPort G twoDescDecoder).query :=
+    ((ComputableInPolyTime.sumInl (encProd G.encDesc encBits) (encProd encBits encBits)).comp
+      ((ComputableInPolyTime.const td47).prod (hk.encoding_comp.bitsAppend hz))).of_enc_eq
+        fun _ => rfl
+  realize_ppt [probe, real, oprfRealNetPort, WordPort.sum]
+
+private theorem tester_ppt : tester.IsPPT party real := by
+  let I := WordInterface.exec party real
+  have h := I.isOraclePPTOn_lowerWith_query (input := encEnvParam)
+    (query := fun e => .inr (probe e.secParam e.aux)) (limit := EnvParam.replyBound)
+    (.const (Sum.inr () : I.Channel))
+    ((probe_pt (e := encEnvParam) (k := EnvParam.secParam)
+      (z := EnvParam.aux) (by fun_prop) (by fun_prop)).encoding_comp) (by fun_prop)
+  refine (h.map (f := fun w => w == []) (by fun_prop)).of_eq fun e => ?_
+  simp only [tester, ProbOracleComp.lowerWith_bind, ProbOracleComp.lowerWith_pure,
+    map_eq_pure_bind]
+  rfl
+
+private theorem tester_cost : HasPolyRequestCost party real tester := by
+  have hh := probe_pt (ComputableInPolyTime.fst encUnary encBits)
+    (ComputableInPolyTime.snd encUnary encBits)
+  refine ⟨fun x => (real.query (probe x.1 x.2)).length + 1, ?_, fun κ z => ?_⟩
+  · have _ := ComputableInPolyTime.length_bits.comp hh.encoding_comp
+    fun_prop
+  · exact (OracleComp.IsCostBounded.query
+      (cost := (WordInterface.exec party real).requestCost) (.inr (.inr (probe κ z)))
+      ).bind fun _ => .pure _ 0
+
+private example (κ : ℕ) (z : List Bool) :
+    κ + z.length ≤ oprfExecPayloadLen G (.inr (probe κ z)) ∧
+      ∀ C : Finset (Fin 2), (oprfExecCutSource G twoDescDecoder real (fun _ => True)).Tests
+        party real (dummyAdversary 2 _ _) C tester := by
+  refine ⟨?_, fun _ => ⟨tester_ppt, trivial, tester_cost⟩⟩
+  simp only [probe, oprfExecPayloadLen, encUnary_apply, List.length_append, List.length_replicate]
+  omega
+
+private example (C : Finset (Fin 2)) :
+    sim.IsPPT ideal real ∧
+    Computational.ProtocolCap party back func sim C tester ∧
+    Computational.ExecCap party back real func (compSim sim (dummyAdversary 2 _ _)) C tester := by
+  have h := execCap_oprfSimSampled G twoDescDecoder setup_ppt width_pt
+    (Adversary.isPPT_dummyAdversary 2 real) (adversaryRequestCostBounded_dummyAdversary 2 real)
+    C tester_cost
+  refine ⟨isPPT_oprfSimSampled G twoDescDecoder width_pt, ?_, h⟩
+  refine protocolCap_foprf G twoDescDecoder setup_ppt width_pt C (B := fun _ => 2) (.const _) ?_
+  intro κ z
+  have hs : (sim κ C).IsExtQueryBounded 2 := oprfSimSampledHandle_isQueryBounded G width κ C
+  exact Machine.isExtQueryBounded_link
+    (Machine.isExtQueryBounded_liftRight (partySpec 2 OPRFInput (OPRFOutput G.Desc)) hs)
+    ((ProbOracleComp.IsQueryBounded.query (.inr (probe κ z))).bind fun _ => .pure _ 0)
+
+private example :
+    let A : Adv := dummyAdversary 2 _ _
+    Computational.Witness party real src tgt (oprfRealSampled G setup width) func A
+        (compSim sim A) ∧
+      tgt.Tests party real (compSim sim A) {0} tester ∧
+      tgt.Tests party real (compSim sim A) {0, 1} tester ∧
+      ¬ src.Tests party real A ∅ tester ∧ ¬ src.Tests party real A {1} tester := by
+  have hw := oprfSampled_execCut_witness G twoDescDecoder setup_ppt width_pt real
+    (fun C => 0 ∈ C) (.inr fun _ h => h) (steadyAdversaryAdmissible_dummy 2 real)
+  exact ⟨hw, hw.carry _ _ ⟨tester_ppt, by decide, tester_cost⟩,
+    hw.carry _ _ ⟨tester_ppt, by decide, tester_cost⟩, fun h => by simpa using h.2.1,
+    fun h => by simpa using h.2.1⟩
+
+-- No hardness claim on the tiny fixture. Instantiate the full policy parametrically.
+private example (dd : Decoder schnorrDecodableGroups.encDesc)
+    (gen : ℕ → ProbComp schnorrDecodableGroups.Desc)
+    (hgen : IsPPTOn encUnary schnorrDecodableGroups.encDesc gen)
+    (hom : schnorrDecodableGroups.OneMoreGapDH (fun κ => (gen κ).eval)) :
+    let F := schnorrDecodableGroups
+    let net := oprfRealNetPort F dd
+    Computational.EmulatesOn (oprfPartyPort F dd) net
+      (oprfExecCutSource F dd net (fun _ => True))
+      (Computational.Profile.execCut (oprfPartyPort F dd) (oprfBackPort F dd) net
+        (foprf gen width).toProtocol)
+      (oprfRealSampled F gen width) (foprf gen width).toProtocol :=
+  oprfSampled_emulatesOn_execCut schnorrDecodableGroups dd hgen width_pt _ _ (.inl hom)
+
+-- A one-activation delay has cheap outgoing requests but needs space for the previous answer.
+private def delay : Adv := fun _ _ => {
+  State := RR
+  init := pure (.inl none)
+  handle q s := (fun r => (s, r)) <$> queryNet q }
+
+private theorem delay_ppt : delay.IsPPT real real := by
+  let I := WordInterface.net real
+  obtain ⟨B, hB, h⟩ := I.exists_polyBounded_reply_take (n := 2)
+  have hp : IsOraclePPTOn (encProd (encProd (encPPTParam 2) real.reply) real.query)
+      (encProd real.reply real.reply) fun p => ProbOracleComp.lowerWith I p.1.1.replyBound
+        (((delay p.1.1.secParam p.1.1.corrupted).handle p.2).run p.1.2) := by
+    simp only [delay, StateT.run, ProbOracleComp.lowerWith_map]
+    exact (real.isOraclePPTOn_netCall (limit := fun p => p.1.1.replyBound)
+      (.snd (encProd (encPPTParam 2) real.reply) _) (by fun_prop)).map_with
+      (f := fun p r => (p.1.2, r)) (by fun_prop)
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder real.replyDecoder
+    init := (ComputableInPolyTime.const (real.reply (.inl none))).isPPTOn
+    handle := (PPTCertificate.ofDecoder_branch real.replyDecoder real hp).congr fun _ _ _ _ => rfl
+    normalize := WordCodec.computable_normalize_ofDecoder real.replyDecoder
+    growth := fun p _ => B p
+    growth_poly := hB.comp (ComputableInPolyTime.fst (encPPTParam 2) encBits).polyBounded_length
+    preserve := ?_ }⟩
+  intro p req s res hres
+  dsimp only [wordHandle, delay, StateT.run] at hres
+  rw [ProbOracleComp.lowerWith_map, Functor.map_map] at hres
+  obtain ⟨r, hr, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+  obtain ⟨w, hw, rfl⟩ := I.exists_word_of_mem_support_lowerWith_query p.replyBound _ hr
+  have hb := h p (real.queryDecoder.decode req.2) w
+  rw [List.take_of_length_le hw] at hb
+  exact hb.trans (Nat.le_add_left _ _)
+
+private theorem delay_cost : AdversaryRequestCostBounded real real delay :=
+  ⟨fun _ w => (real.query (real.queryDecoder.decode w)).length + 1,
+    (show ComputableInPolyTime (fun x : PPTParam 2 × List Bool =>
+      (real.query (real.queryDecoder.decode x.2)).length + 1)
+      (encProd (encPPTParam 2) encBits) encUnary from by realize_ppt).polyBounded,
+    fun _ _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)⟩
+
+private theorem delay_not_steady : ¬ SteadyAdversaryAdmissible real real delay := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let code := cert.codec 0 ∅
+  let r (n : ℕ) : RR := .inr (.inr (.inr (.digest n)))
+  let q := probe 0 []
+  let w := real.query q
+  let init : RR := .inl none
+  have inj : Function.Injective (fun n => code.enc (r n)) := by
+    intro i j h
+    have hh : r i = r j := code.enc.injective h
+    exact OPRFROValue.digest.inj (Sum.inr.inj (Sum.inr.inj (Sum.inr.inj hh)))
+  refine Set.infinite_of_injective_forall_mem inj (fun n => ?_)
+    (List.finite_length_le Bool ((code.enc init).length + cert.growth ⟨0, 0, ∅⟩ w))
+  let L := (real.reply (r n)).length
+  have hmem : (real.reply init, code.enc (r n)) ∈ OracleComp.support
+      (wordHandle delay (WordInterface.net real) (WordInterface.net real) cert.codec
+        ⟨0, L, ∅⟩ ((), w) (code.enc init)) := by
+    let I := WordInterface.net real
+    change _ ∈ OracleComp.support (wordHandle delay I I cert.codec ⟨0, L, ∅⟩
+      (I.channel q, I.request q) ((cert.codec 0 ∅).enc init))
+    rw [wordHandle_canonical delay I I cert.codec ⟨0, L, ∅⟩ q init]
+    simp only [delay, StateT.run, ProbOracleComp.lowerWith_map, Functor.map_map]
+    exact OracleComp.mem_supportWith_map_iff.mpr
+      ⟨r n, (WordInterface.net real).mem_support_lowerWith_query q (r n) L le_rfl, rfl⟩
+  exact (cert.preserve ⟨0, L, ∅⟩ ((), w) init _ hmem).trans
+    (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ L w) _)
+
+private example (C : Finset (Fin 2)) :
+    ¬ src.Eligible real delay ∧
+    Computational.ExecCap party back real func (compSim sim delay) C tester ∧
+    (0 ∈ C → Computational.Close (exec (oprfRealSampled G setup width) delay C tester)
+      (exec func (compSim sim delay) C tester)) :=
+  ⟨fun h => delay_not_steady h.2,
+    execCap_oprfSimSampled G twoDescDecoder setup_ppt width_pt delay_ppt delay_cost C tester_cost,
+    fun hc => close_oprfSampled_of_oneMoreGapDH_of_cost G twoDescDecoder setup_ppt width_pt
+      delay_ppt delay_cost C (fun h => (h hc).elim) tester_ppt tester_cost⟩
+
+-- The echo-doubling interaction separates a strict-PPT feedback tester from the source profile.
+private abbrev bits : WordPort (List Bool) (List Bool) :=
+  ⟨encBits, Decoder.bits, encBits, Decoder.bits⟩
+
+private def echo : Adversary 2 (List Bool) (List Bool) RQ RR := fun _ _ => {
+  State := Unit
+  init := pure ()
+  handle w s := pure (w ++ w, s) }
+
+private theorem echo_steady : SteadyAdversaryAdmissible real bits echo := by
+  refine SteadyAdversaryAdmissible.of_decoder Decoder.unit
+    (s₀ := fun _ _ => ()) (handle := fun _ _ w s => pure (w ++ w, s))
+    (.const _) ?_ 0 0 ?_ ?_
+  · simp only [StateT.run, ProbOracleComp.lowerWith_pure]
+    realize_ppt
+  · intro κ C w s y hy
+    obtain rfl := OracleComp.eq_of_mem_supportWith_pure hy
+    exact Nat.le_add_right _ _
+  · exact fun _ _ _ _ => .pure _ _
+
+private abbrev bitsSpec := execSpec 2 OPRFInput (OPRFOutput G.Desc) (List Bool) (List Bool)
+
+private def ask (w : List Bool) : ProbOracleComp bitsSpec (List Bool) :=
+  ProbOracleComp.query (spec := bitsSpec) (.inr w)
+
+private def feedback : Environment 2 OPRFInput (OPRFOutput G.Desc) (List Bool) (List Bool) :=
+  fun κ z => do
+    let r ← OracleComp.iterate (κ + 1) ask (true :: z)
+    return r == []
+
+private theorem feedback_ppt : feedback.IsPPT party bits := by
+  let I := WordInterface.exec party bits
+  let step (e : EnvParam) (w : List Bool) : FunctionOracleComp I.Channel (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query
+      (spec := fun _ : I.Channel × List Bool => List Bool) (.inr (), w)
+  have hs : IsOraclePPTOn (encProd encEnvParam encBits) encBits (fun z => step z.1 z.2) :=
+    IsOraclePPTOn.query_take (Sum.inr () : I.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop)
+    (initial := fun e => true :: e.aux) (by realize_ppt) hs
+    (growth := EnvParam.replyBound)
+    (show ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary from
+      by fun_prop).polyBounded
+    (fun _ _ _ h => by
+      obtain ⟨w, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp h
+      exact (List.length_take_le _ w).trans (Nat.le_add_left _ _))
+  refine (hloop.map (f := fun r => r == []) (by fun_prop)).of_eq fun e => ?_
+  have hit (n : ℕ) :
+      ProbOracleComp.lowerWith I e.replyBound (OracleComp.iterate n ask (true :: e.aux)) =
+      OracleComp.iterate n (step e) (true :: e.aux) := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      simp only [OracleComp.iterate, ProbOracleComp.lowerWith_bind, ih]
+      rfl
+  rw [feedback, ProbOracleComp.lowerWith_bind, hit]
+  simp only [ProbOracleComp.lowerWith_pure, map_eq_pure_bind]
+
+private theorem echo_step {κ : ℕ} {C : Finset (Fin 2)} {w : List Bool} {L : ℕ}
+    {s : (liftAdversary (n := 2) (In := OPRFInput) (Out := OPRFOutput G.Desc)
+      ((compSim sim echo) κ C)).State} {cont : List Bool → ProbOracleComp bitsSpec Bool}
+    (h : RepliesFitOn (liftAdversary ((compSim sim echo) κ C)) (WordInterface.exec party ideal)
+      (WordInterface.exec party bits) 0 L (fun _ => (pure [] : StateT Unit PMF (List Bool)))
+      (ask w >>= cont) s ()) :
+    (w ++ w).length ≤ L ∧
+      RepliesFitOn (liftAdversary ((compSim sim echo) κ C)) (WordInterface.exec party ideal)
+        (WordInterface.exec party bits) 0 L (fun _ => (pure [] : StateT Unit PMF (List Bool)))
+        (cont (w ++ w)) s () := by
+  generalize hp : (ask w >>= cont) = prog at h
+  generalize hu : () = u at h ⊢
+  cases h with
+  | pure _ _ _ | coin _ => cases hp
+  | query fits next =>
+    cases hp
+    subst u
+    have hm : ((w ++ w, s), ()) ∈ (ProbOracleComp.runWith
+        (fun _ => (pure [] : StateT Unit PMF (List Bool)))
+        (ProbOracleComp.lowerWith (WordInterface.exec party ideal) 0
+          (((liftAdversary (n := 2) (In := OPRFInput) (Out := OPRFOutput G.Desc)
+            ((compSim sim echo) κ C)).handle (.inr w)).run s)) ()).support := by
+      exact (PMF.mem_support_pure_iff _ _).mpr rfl
+    exact ⟨fits _ hm, next _ hm⟩
+
+private theorem feedback_limit (κ : ℕ) (C : Finset (Fin 2)) (L k : ℕ) (w : List Bool)
+    (s : ((compSim sim echo) κ C).State)
+    (hf : RepliesFitOn (liftAdversary ((compSim sim echo) κ C)) (WordInterface.exec party ideal)
+      (WordInterface.exec party bits) 0 L (fun _ => (pure [] : StateT Unit PMF (List Bool)))
+      (do
+        let r ← OracleComp.iterate (k + 1) ask w
+        return r == []) s ()) :
+    2 ^ k * w.length ≤ L := by
+  induction k generalizing w with
+  | zero =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hf
+    simpa [two_mul] using (Nat.le_trans (by simp : w.length ≤ (w ++ w).length) (echo_step hf).1)
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hf
+    have hr := ih (w ++ w) (echo_step hf).2
+    rwa [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at hr
+
+private theorem feedback_rejected (C : Finset (Fin 2)) :
+    ¬ Computational.AdversaryCap party ideal bits (compSim sim echo) C feedback := by
+  rintro ⟨cap, hcap, reach⟩
+  have he : ComputableInPolyTime (fun κ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨a, b, hab⟩ := (hcap.comp he).polyBounded.exists_le
+  obtain ⟨κ, hκ⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (a : ℝ) b (by norm_num : (1 : ℝ) < 2))
+  have hlt : a * (κ + 1) ^ b < 2 ^ κ := by exact_mod_cast hκ κ le_rfl
+  have hle : cap ⟨κ, 0, []⟩ ≤ a * (κ + 1) ^ b := by
+    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hab κ
+  obtain ⟨s, hs⟩ := ((compSim sim echo) κ C).init.eval.support_nonempty
+  have h := feedback_limit κ C (cap ⟨κ, 0, []⟩) κ [true] s
+    (reach ⟨κ, 0, []⟩ Unit (fun _ => pure []) () s hs)
+  simp only [List.length_singleton, mul_one] at h
+  omega
+
+private example (C : Finset (Fin 2)) :
+    (oprfExecCutSource G twoDescDecoder bits (fun _ => True)).Eligible bits echo ∧
+    feedback.IsPPT party bits ∧ ¬ HasPolyRequestCost party bits feedback ∧
+    ¬ (Computational.Profile.execCut party back bits func).Tests party bits
+      (compSim sim echo) C feedback := by
+  obtain ⟨cert, _⟩ := echo_steady.steady
+  have ha : echo.IsPPT real bits := ⟨cert⟩
+  exact ⟨⟨ha, echo_steady⟩, feedback_ppt,
+    fun hc => feedback_rejected C (execCap_oprfSimSampled G twoDescDecoder setup_ppt width_pt
+      ha echo_steady.requestCostBounded C hc).1,
+    fun h => feedback_rejected C h.2.1⟩
+
+end
+
+end CslibFrontierTests.Crypto.UCOPRF.Cuts

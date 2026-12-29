@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Real
-import CslibFrontier.Foundations.MeasureTheory.Integral.CauchySchwarz
+public import CslibFrontier.Foundations.MeasureTheory.Integral.Hellinger
 import CslibFrontier.Tactic.RealLog
 
 /-!
@@ -68,19 +68,6 @@ open scoped ENNReal NNReal
 
 variable {X : Type*} [MeasurableSpace X] {ρ : Measure X} {f g : X → ℝ}
 
-/-- The product `√f √g` of the square roots of two nonnegative integrable functions is
-integrable, being at most `(f + g) / 2`. -/
-theorem integrable_sqrt_mul_sqrt (hf0 : 0 ≤ f) (hg0 : 0 ≤ g) (hf : Integrable f ρ)
-    (hg : Integrable g ρ) : Integrable (fun x => √(f x) * √(g x)) ρ := by
-  refine ((hf.add hg).div_const 2).mono'
-    ((Real.continuous_sqrt.comp_aestronglyMeasurable hf.1).mul
-      (Real.continuous_sqrt.comp_aestronglyMeasurable hg.1)) (ae_of_all _ fun x => ?_)
-  rw [Real.norm_of_nonneg (by positivity)]
-  have := two_mul_le_add_sq √(f x) √(g x)
-  rw [Real.sq_sqrt (hf0 x), Real.sq_sqrt (hg0 x)] at this
-  simp only [Pi.add_apply]
-  linarith
-
 /-- **An advantage bound from the Hellinger affinity**, for explicit probability densities. If
 `f, g ≥ 0` are integrable with `∫ f = ∫ g = 1`, every measurable set `A` has
 `|P A - Q A| ≤ √(1 - B²)` for the laws `P`, `Q` with densities `f`, `g` and the affinity
@@ -92,58 +79,13 @@ theorem abs_measureReal_withDensity_sub_le (hf0 : 0 ≤ f) (hg0 : 0 ≤ g) (hf :
     |(ρ.withDensity fun x => ENNReal.ofReal (f x)).real A -
         (ρ.withDensity fun x => ENNReal.ofReal (g x)).real A| ≤
       √(1 - (∫ x, √(f x) * √(g x) ∂ρ) ^ 2) := by
-  set s : X → ℝ := fun x => A.indicator (fun _ => (1 : ℝ)) x - 1 / 2
-  have hs2 (x : X) : s x ^ 2 = 1 / 4 := by
-    by_cases hx : x ∈ A <;> simp [s, hx] <;> norm_num
-  have hB := integrable_sqrt_mul_sqrt hf0 hg0 hf hg
-  have hsq (x : X) : √(f x) ^ 2 = f x := Real.sq_sqrt (hf0 x)
-  have hsq' (x : X) : √(g x) ^ 2 = g x := Real.sq_sqrt (hg0 x)
-  -- the three integrands of the Cauchy–Schwarz inequality, written through `f`, `g`, `√f √g`
-  have hu (x : X) : (s x * (√(f x) - √(g x))) ^ 2 =
-      (f x + g x - 2 * (√(f x) * √(g x))) / 4 := by
-    rw [mul_pow, hs2]; nlinarith [hsq x, hsq' x]
-  have hw (x : X) : (√(f x) + √(g x)) ^ 2 = f x + g x + 2 * (√(f x) * √(g x)) := by
-    nlinarith [hsq x, hsq' x]
-  have huw (x : X) : s x * (√(f x) - √(g x)) * (√(f x) + √(g x)) =
-      A.indicator (fun y => f y - g y) x - (f x - g x) / 2 := by
-    have : (√(f x) - √(g x)) * (√(f x) + √(g x)) = f x - g x := by nlinarith [hsq x, hsq' x]
-    by_cases hx : x ∈ A <;> simp only [s, hx, Set.indicator_of_mem, Set.indicator_of_notMem,
-      not_false_eq_true, mul_assoc, this] <;> ring
-  have hI1 : Integrable (fun x => f x + g x - 2 * (√(f x) * √(g x))) ρ :=
-    (hf.add hg).sub (hB.const_mul 2)
-  have hI2 : Integrable (fun x => f x + g x + 2 * (√(f x) * √(g x))) ρ :=
-    (hf.add hg).add (hB.const_mul 2)
-  have hI3 : Integrable (fun x => A.indicator (fun y => f y - g y) x - (f x - g x) / 2) ρ :=
-    ((hf.sub hg).indicator hA).sub ((hf.sub hg).div_const 2)
-  have hcs := sq_integral_mul_le (P := ρ) (f := fun x => s x * (√(f x) - √(g x)))
-    (g := fun x => √(f x) + √(g x)) (by simpa only [hu] using hI1.div_const 4)
-    (by simpa only [hw] using hI2) (by simpa only [huw] using hI3)
-  simp only [hu, hw, huw] at hcs
-  have hfg : Integrable (fun x => f x - g x) ρ := hf.sub hg
-  have hfg' : Integrable (fun x => f x + g x) ρ := hf.add hg
-  have e1 : ∫ x, (A.indicator (fun y => f y - g y) x - (f x - g x) / 2) ∂ρ =
-      (∫ x in A, f x ∂ρ) - ∫ x in A, g x ∂ρ := by
-    rw [integral_sub (hfg.indicator hA) (hfg.div_const 2), integral_indicator hA,
-      integral_sub hf.integrableOn hg.integrableOn, integral_div, integral_sub hf hg, hf1, hg1]
-    ring
-  have e2 : ∫ x, (f x + g x - 2 * (√(f x) * √(g x))) / 4 ∂ρ =
-      (2 - 2 * ∫ x, √(f x) * √(g x) ∂ρ) / 4 := by
-    rw [integral_div, integral_sub hfg' (hB.const_mul 2), integral_add hf hg,
-      integral_const_mul, hf1, hg1]
-    ring
-  have e3 : ∫ x, (f x + g x + 2 * (√(f x) * √(g x))) ∂ρ = 2 + 2 * ∫ x, √(f x) * √(g x) ∂ρ := by
-    rw [integral_add hfg' (hB.const_mul 2), integral_add hf hg, integral_const_mul, hf1,
-      hg1]
-    ring
-  rw [e1, e2, e3] at hcs
   have hm (u : X → ℝ) (hu0 : 0 ≤ u) (hu : Integrable u ρ) :
       (ρ.withDensity fun x => ENNReal.ofReal (u x)).real A = ∫ x in A, u x ∂ρ := by
     rw [withDensity_real_apply_eq_integral (hu.aemeasurable.ennreal_ofReal.restrict)
       (ae_of_all _ fun _ _ => ENNReal.ofReal_lt_top) hA.nullMeasurableSet]
     exact setIntegral_congr_fun hA fun x _ => ENNReal.toReal_ofReal (hu0 x)
   rw [hm f hf0 hf, hm g hg0 hg]
-  refine Real.abs_le_sqrt ?_
-  nlinarith [hcs]
+  exact Real.abs_le_sqrt (sq_setIntegral_sub_le_of_affinity hf0 hg0 hf1 hg1 hA)
 
 /-- Pointwise, the geometric mean of two Gaussian densities of variance `v` is
 `exp (-(m₀ - m₁)² / (8 v))` times the Gaussian density at the midpoint `(m₀ + m₁) / 2`. -/

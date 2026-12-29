@@ -17,7 +17,6 @@ import CslibFrontier.Computability.Probabilistic.LinearHash
 import CslibFrontier.Computability.Probabilistic.Realization.OpenOracleSimulation
 import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
 import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
@@ -127,17 +126,6 @@ order at least `qMin`. -/
   εPRG + ((n + 1 : ℕ) : ℝ≥0) / (2 : ℝ≥0) ^ n +
     nrHashedWordConcreteError n n Q qMin εDDH εSample
 
-private theorem expected_inv_order_le_of_le (setup : ℕ → PMF F.Desc) (n qMin : ℕ)
-    (hq0 : 0 < qMin) (hq : ∀ d ∈ (setup n).support, qMin ≤ F.order d) :
-    (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal ≤ 1 / (qMin : ℝ≥0) := by
-  have hle : (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹) ≤ (qMin : ℝ≥0∞)⁻¹ :=
-    Probability.PMF.tsum_mul_le_of_support (setup n) fun d hd =>
-      ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hq d hd))
-  have hnn : (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹) ≤ ↑(1 / (qMin : ℝ≥0)) := by
-    simpa [one_div, ENNReal.coe_inv (Nat.cast_ne_zero.mpr hq0.ne')] using hle
-  ennreal_to_nnreal at hnn
-  exact hnn
-
 /-- Query-bound monotonicity for `nrDDHSamplingTerm` against descriptor lengths `≥ descMin`. -/
 private theorem nrDDHSamplingTerm_le {inLen Q Q' descMin descLen n : ℕ}
     (hQ : Q ≤ Q') (hdesc : descMin ≤ descLen) :
@@ -172,7 +160,8 @@ theorem advantage_naorReingoldWordGame_concrete_le (setup : ℕ → PMF F.Desc)
   refine hbase.trans ?_
   unfold nrGroupWordConcreteError
   exact mul_le_mul_of_nonneg_left
-    (add_le_add le_rfl (F.expected_inv_order_le_of_le setup n qMin hq0 hq))
+    (add_le_add le_rfl
+      ((F.expected_inv_order_le_inv_of_le (setup n) hq0 hq).trans_eq (one_div _).symm))
     (Nat.cast_nonneg _)
 
 /-- **Concrete DDH-to-group-Naor–Reingold PRF bound (sampled exponents).** -/
@@ -267,7 +256,8 @@ theorem advantage_naorReingoldHashedWordGame_concrete_le (setup : ℕ → PMF F.
     exact nrDDHSamplingTerm_le le_rfl ((hdesc d hd).trans (withSeed_encDesc_length_ge F d _))
   have hord :
       (∑' ds, sSetup n ds * (F.withSeed.order ds : ℝ≥0∞)⁻¹).toNNReal ≤ 1 / (qMin : ℝ≥0) := by
-    refine F.withSeed.expected_inv_order_le_of_le sSetup n qMin hq0 fun ds hds => ?_
+    refine (F.withSeed.expected_inv_order_le_inv_of_le (sSetup n) hq0 fun ds hds => ?_).trans_eq
+      (one_div _).symm
     dsimp only [sSetup, seededSetup] at hds
     supp_cases hds with ⟨d, hd, _, _, heq⟩
     subst heq

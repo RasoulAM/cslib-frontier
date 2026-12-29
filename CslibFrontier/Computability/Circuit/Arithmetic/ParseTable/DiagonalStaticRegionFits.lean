@@ -33,6 +33,8 @@ header, its two tables and the two pin tables from the sizes of the objects they
 
 ## Main results
 
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.windowTables_fit`: the number of records of
+  the advice sorter and the row sums of both window tables fit.
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.freeWindowConfig_words_fit`: the words of
   `freeWindowConfig` other than the five passed-through words, the advice length and `dSub1`, and
   the row sums of both window tables, fit.
@@ -89,6 +91,39 @@ private theorem pow_clog_le_size (s : Registers r)
       omega
   omega
 
+/-- The checker graph of `augmentedGraphCircuit` has as vertices its inputs, its gates, at least
+one output and the consumers of its wires. -/
+private theorem checkerVertexCount_eq (s : Registers r)
+    (advice : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (hfit : WriterFits r (w + 1) n t) :
+    ∃ o, PairSweep.checkerVertexCount
+      (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit) =
+      augmentedInputWidth r (w + 1) n t s.pc +
+        (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit).size +
+        (o + 1) + (PairSweep.orderedConsumers
+          (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit)).length :=
+  ⟨_, rfl⟩
+
+/-- **Rows of the window tables.** Take registers `s`, advice of length `L` and the circuit
+`C := augmentedGraphCircuit … s advice …`. If the vertex count of the checker graph of `C` fits `wc`
+bits, then so do the number `2 ^ Nat.clog 2 (L + t)` of records that the advice sorter of `C` sorts
+and the sum of the two entries of every row of `windowArgTable` and `windowGateTable`. -/
+theorem windowTables_fit (s : Registers r)
+    (advice : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (hfit : WriterFits r (w + 1) n t) {wc : ℕ}
+    (hVert : Fits wc (PairSweep.checkerVertexCount
+      (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit))) :
+    Fits wc (2 ^ Nat.clog 2 (advice.length + t)) ∧
+    (∀ q ∈ windowArgTable emit addr sel cmp family alu w n t p s.pc dst advice.length,
+      Fits wc (q.1 + q.2)) ∧
+    (∀ q ∈ windowGateTable emit addr sel cmp family alu w n t p s.pc dst advice.length,
+      Fits wc (q.1 + q.2)) := by
+  obtain ⟨-, -, hGate, hArg⟩ :=
+    windowTables_bounds emit addr sel cmp family alu w n t p dst s advice hfit
+  obtain ⟨o, hV⟩ := checkerVertexCount_eq emit addr sel cmp family alu w n t p dst s advice hfit
+  have := pow_clog_le_size emit addr sel cmp family alu w n t p dst s advice hfit
+  exact ⟨hVert.of_le (by omega), fun q hq => by fits [hArg q hq], fun q hq => by fits [hGate q hq]⟩
+
 /-- **Words of the window header.** Take registers `s`, advice of length `L` and the circuit
 `C := augmentedGraphCircuit … s advice …`. Suppose these fit `wc` bits: the vertex count of the
 checker graph of `C`, the row count `2 ^ (hLanes + low)`, the literal count `mLit`, the header
@@ -115,23 +150,16 @@ theorem freeWindowConfig_words_fit (s : Registers r)
     (∀ q ∈ windowGateTable emit addr sel cmp family alu w n t p s.pc dst advice.length,
       Fits wc (q.1 + q.2)) := by
   intro cfg
-  obtain ⟨hSize, hArity, hGate, hArg⟩ :=
+  obtain ⟨hSize, hArity, -, -⟩ :=
     windowTables_bounds emit addr sel cmp family alu w n t p dst s advice hfit
-  obtain ⟨o, hV⟩ : ∃ o, PairSweep.checkerVertexCount
-      (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit) =
-      augmentedInputWidth r (w + 1) n t s.pc +
-        (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit).size +
-        (o + 1) + (PairSweep.orderedConsumers
-          (augmentedGraphCircuit emit addr sel cmp family alu w n t p s advice dst hfit)).length :=
-    ⟨_, rfl⟩
+  obtain ⟨o, hV⟩ := checkerVertexCount_eq emit addr sel cmp family alu w n t p dst s advice hfit
+  obtain ⟨hSort, hArgs, hGates⟩ :=
+    windowTables_fit emit addr sel cmp family alu w n t p dst s advice hfit hVert
   have hn := (counterSpan_fits_dimensions
     (hQuery.of_le (Nat.le_add_left (counterSpan (n * 2) sz n) _))).2.2.2
   have hLow := Nat.pow_le_pow_right (n := 2) (by decide) (Nat.le_add_left low hLanes)
   have hd := Nat.pow_le_pow_right (n := 2) (by decide)
     (Nat.sub_le (Nat.clog 2 (advice.length + t)) 1)
-  have hSort : Fits wc (2 ^ Nat.clog 2 (advice.length + t)) := hVert.of_le (by
-    have := pow_clog_le_size emit addr sel cmp family alu w n t p dst s advice hfit
-    omega)
   have hIn : 2 ≤ augmentedInputWidth r (w + 1) n t s.pc := by
     have hk : 1 ≤ RowAdjacency.busWidth r (w + 1) s.pc t := by
       unfold RowAdjacency.busWidth
@@ -139,12 +167,10 @@ theorem freeWindowConfig_words_fit (s : Registers r)
     have := Nat.mul_le_mul (show 2 ≤ r + 2 by omega) hk
     simp only [augmentedInputWidth, OutputBuses.rowWidth, PublicClock.clockWidth]
     omega
-  refine ⟨?_, fun q hq => ?_, fun q hq => ?_⟩
-  · simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const, and_true]
-    dsimp only [cfg, freeWindowConfig]
-    and_intros <;> fits
-  · fits [hArg q hq]
-  · fits [hGate q hq]
+  refine ⟨?_, hArgs, hGates⟩
+  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const, and_true]
+  dsimp only [cfg, freeWindowConfig]
+  and_intros <;> fits
 
 end NativeLocalJob
 

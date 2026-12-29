@@ -12774,14 +12774,7 @@ register_result "indexed-signature-counter-nonce" where
   theorems := [
     Cslib.Crypto.IndexedSignatureScheme.IndexedEUFCMA.counterEUFCMA
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
-    v0.6 (Section 14.6.4, pp. 602-603; Section 14.6.1, Def 14.6, p. 597): verified \
-    IndexedSignatureScheme, counterSigningOracle, counterVerify, counterEufCmaGame, \
-    isOraclePPT_counterForger, and IndexedEUFCMA.counterEUFCMA. Faithful to the counter-nonce \
-    construction. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
-    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
+  review := .recorded
   scope := "Premise: IndexedEUFCMA S, Definition 14.6 (p. 597): a q-indexed signature on the \
     message space {1, …, q} × M, secure against efficient adversaries whose signing queries \
     use distinct indices and who win with a valid signature on a new pair (u, m). Here \
@@ -12794,11 +12787,14 @@ register_result "indexed-signature-counter-nonce" where
     forger can predict these refusals, so the notions agree. A forgery counts only at an \
     index u < q. Conclusion: CounterEUFCMA S, the nonce-based use of Section 14.6.4 with the \
     nonce a counter (p. 603): the signing oracle signs its j-th request at index j and \
-    answers the word (j, σ), refuses every request once j = q, and a forger wins with a valid \
-    signature on a message it never had signed, at an index below q read from the signature \
-    word. This is existential unforgeability for a nonce never used twice, as Section 14.6.4 \
-    states it (p. 602). Same message space, refusals and index range as the premise. Forgers \
-    in both games are uniform strict oracle-PPT machines. The proof's reduction \
+    answers the word encProd encUnary encBits (j, σ), refuses every request once j = q, and \
+    counterVerify decodes (u, σ) with requestDecoder, requires canonical \
+    encProd encUnary encBits (u, σ) framing (rejecting non-canonical unary encodings and \
+    malformed words), and checks verify pk u msg σ. A forger wins with a valid canonically framed \
+    signature on a message it never had signed, at an index below q read from the signature word. \
+    This is existential unforgeability for a nonce never used twice, as Section 14.6.4 states it \
+    (p. 602). Same message space, refusals and index range as the premise. Forgers in both games \
+    are uniform strict oracle-PPT machines. The proof's reduction \
     counterForger answers the j-th request by one indexed query at index j and forwards the \
     forgery with its index; it is certified oracle PPT (isOraclePPT_counterForger) and has \
     loss 1 (succProbability_counterEufCmaGame_le, in the same module). Asymptotic."

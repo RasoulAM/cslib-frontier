@@ -60,7 +60,7 @@ over `R_q = Negacyclic (ZMod q) d` at noise scale `η = 1` (background:
 * Uniform strict PPT key generation and passive `IND-CPA` for `(bgvKeyGenWithEvalKeys,
   encryptWithAuxKey)`—including `η = 1` and conjugation `k κ = 2 * F.d κ - 1`—are already proved
   in `CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean`
-  (`isPPTOn_bgvKeyGenWithEvalKeys`, `bgv_indCPAOf_withEvalKeys_of_circularSecure`) and are not
+  (`isPPTOn_bgvKeyGenWithEvalKeys`, `bgv_indCPAOn_withEvalKeys_of_circularSecure`) and are not
   wrapped separately here. Multi-key rotation chains, leveled `IND-CPA^D` security, and
   bootstrapping are outside scope.
 
@@ -267,7 +267,8 @@ theorem succProbability_ckksPKDecryptErrorGame_le (F : Family) (κ : ℕ) (hd : 
       (encList encNat (coeffResidues (castPoly (q := F.q κ) m_poly))) Δ z ε_target) ≤
       δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
   classical
-  refine succProbability_pkEncrypt_bind_le F κ _ B_s B_epk B_u B_e' B_e'
+  refine succProbability_pkEncrypt_bind_le F κ _ (validMsgWord_coeffResidues _)
+    B_s B_epk B_u B_e' B_e'
     (fun sk ct => decide (∃ j : Fin (F.d κ / 2),
       ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
@@ -321,7 +322,8 @@ theorem succProbability_ckksPKDecryptErrorGame_eq_one (F : Family) (κ : ℕ) (h
       eq_comm (a := true), eq_comm (a := false), Bool.not_eq_true']
   have hfail : g.failProbability ≤ 0 := by
     rw [hfail_eq]
-    refine (succProbability_pkEncrypt_bind_le F κ _ B_s B_epk B_u B_e' B_e'
+    refine (succProbability_pkEncrypt_bind_le F κ _ (validMsgWord_coeffResidues _)
+      B_s B_epk B_u B_e' B_e'
       (fun sk ct => !decide (∃ j : Fin (F.d κ / 2),
         ε_target < ‖ckksDecodePhaseWord hd (F.q κ) Δ
           (ckksPhaseWord (F.d κ) (F.q κ) sk ct) j - z j‖))

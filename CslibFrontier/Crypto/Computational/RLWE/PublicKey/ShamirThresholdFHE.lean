@@ -48,15 +48,15 @@ Shamir threshold RLWE public-key encryption scheme on top of
    runs `F.keyGen`, samples `k κ * d κ` masking residues via `ProbComp.sampleModNat`, and exposes
    the corrupt parties' shares in the auxiliary slot of `(encShamirCorruptShares corr, pk)` paired
    with the secret key `sk`.
-2. **Corrupt-share uniformity and unrestricted `IND-CPA` from `DecisionModuleLWEWith`**
-   (`closeTo_shamirCorruptView_uniform`, `passiveShamir_indCPAOf_of_decisionModuleLWEWith`): proves
+2. **Corrupt-share uniformity and `IND-CPA` from `DecisionModuleLWEWith`**
+   (`closeTo_shamirCorruptView_uniform`, `passiveShamir_indCPAOn_of_decisionModuleLWEWith`): proves
    word-level corrupt-share statistical closeness within `1 / 2 ^ κ` of uniform for any prime
    `F.q κ`, duplicate-free `C κ` of length `≤ k κ`, and `∀ i ∈ C κ, i + 1 < F.q κ` (without
    requiring `k κ + 1 < F.q κ`, covering one-time-pad cases such as `q = 2, k = 1, C = [0]`, and
    guarding `hprime`/`hC_lt` on non-trivial `F.d κ ≠ 0`/`C κ ≠ []`), and composes
    `PublicKey.Family.pk_indistinguishable` with
-   `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable` to obtain unrestricted
-   `Encryption.INDCPAOf` with no new hardness assumption.
+   `PublicKey.indCPAOn_withAuxKey_of_keyIndistinguishable` to obtain
+   `Encryption.INDCPAOn F.validMessages` with no new hardness assumption.
 3. **Fresh Shamir threshold decryption for BFV, BGV, and CKKS** (`shamir_bfv_decrypt_encryptDet`,
    `shamir_bgv_decrypt_encryptDet`, `shamir_ckks_decrypt_encryptDet_error_le`): composes
    `PublicKey.phase_encryptDet_keyGenDet` and `PublicKey.abs_pkNoise_le` with
@@ -65,7 +65,7 @@ Shamir threshold RLWE public-key encryption scheme on top of
 4. **`(k + 1)`-corruption secret recovery and exact `Adv = 1` break** (`lagrangeWeightMod`,
    `reconstructShamirWord`, `reconstructShamirWord_eq`, `shamirCorruptAdversary`,
    `isPPT_shamirCorruptAdversary`, `advantage_shamirCorruptAdversary_eq_one`,
-   `not_indCPAOf_passiveShamir_of_corrupt_gt_threshold`): reconstructs `s` modulo prime `q`
+   `not_indCPAOn_passiveShamir_of_corrupt_gt_threshold`): reconstructs `s` modulo prime `q`
    in uniform polynomial time via Lagrange interpolation at `0` (proved through
    `ThresholdFHE.sum_lagrangeInt_smul_shamirShare` and `BinaryGcd.natCast_modInv_eq_inv`), giving a
    uniform strict PPT adversary achieving exact `Game.advantage = 1` when `k + 1 ≤ (C κ).length`,
@@ -98,9 +98,8 @@ Shamir threshold RLWE public-key encryption scheme on top of
   `ThresholdFHE.shamirShare`, `ThresholdRSA.lagrangeInt`, and `keyGenDet` via `shamirShareWord_eq`,
   `eval_passiveShamirKeyGen`, `lagrangeWeightMod_eq`, `reconstructShamirWord_eq`, and
   `advantage_shamirCorruptAdversary_eq_one`.
-* `PublicKey.encryptWithAuxKey` reads every message word totally as `d` residues modulo `q`, so
-  security holds as unrestricted `Encryption.INDCPAOf` (and `Encryption.INDCPAOn` via
-  `Encryption.INDCPAOf.indcpaOn`).
+* `PublicKey.encryptWithAuxKey` validates canonical public-key framing and canonical length-`d`
+  residue plaintexts modulo `q`, so security holds as `Encryption.INDCPAOn F.validMessages`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -129,9 +128,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.eval_passiveShamirKeyGen`: uniform strict PPT realizability and
   joint `(pkView, sk)` semantics of `passiveShamirKeyGen`.
 * `Cslib.Crypto.RLWE.PublicKey.closeTo_shamirCorruptView_uniform`,
-  `Cslib.Crypto.RLWE.PublicKey.passiveShamir_indCPAOf_of_decisionModuleLWEWith`: statistical
-  closeness of the approximate corrupt-share view to uniform and unrestricted `Encryption.INDCPAOf`
-  from `DecisionModuleLWEWith`.
+  `Cslib.Crypto.RLWE.PublicKey.passiveShamir_indCPAOn_of_decisionModuleLWEWith`: statistical
+  closeness of the approximate corrupt-share view to uniform and
+  `Encryption.INDCPAOn F.validMessages` from `DecisionModuleLWEWith`.
 * `Cslib.Crypto.RLWE.PublicKey.shamir_bfv_decrypt_encryptDet`,
   `Cslib.Crypto.RLWE.PublicKey.shamir_bgv_decrypt_encryptDet`,
   `Cslib.Crypto.RLWE.PublicKey.shamir_ckks_decrypt_encryptDet_error_le`: fresh BFV, BGV, and CKKS
@@ -141,9 +140,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_reconstructShamirWord`,
   `Cslib.Crypto.RLWE.PublicKey.isPPT_shamirCorruptAdversary`,
   `Cslib.Crypto.RLWE.PublicKey.advantage_shamirCorruptAdversary_eq_one`,
-  `Cslib.Crypto.RLWE.PublicKey.not_indCPAOf_passiveShamir_of_corrupt_gt_threshold`: polynomial-time
-  secret recovery, exact `Game.advantage = 1` attack, and refutation of `Encryption.INDCPAOf` when
-  at least `k + 1` parties are corrupted.
+  `Cslib.Crypto.RLWE.PublicKey.not_indCPAOn_passiveShamir_of_corrupt_gt_threshold`: polynomial-time
+  secret recovery, exact `Game.advantage = 1` attack, and refutation of
+  `Encryption.INDCPAOn F.validMessages` when at least `k + 1` parties are corrupted.
 
 ## References
 
@@ -530,8 +529,9 @@ public-key encryption**: under the same rank-one one-sample and two-sample `Deci
 assumptions as `PublicKey.Family` (no new hardness assumption), with prime `F.q κ`, duplicate-free
 corrupt list `C κ` of length `≤ k κ` with `i + 1 < F.q κ` (without requiring `k κ + 1 < F.q κ`),
 `η` coprime to `q`, and uniform strict PPT samplers,
-`(passiveShamirKeyGen F k C, encryptWithAuxKey F)` satisfies unrestricted `Encryption.INDCPAOf`. -/
-theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k : ℕ → ℕ}
+`(passiveShamirKeyGen F k C, encryptWithAuxKey F)` satisfies `Encryption.INDCPAOn F.validMessages`.
+-/
+theorem passiveShamir_indCPAOn_of_decisionModuleLWEWith {F : Family} {k : ℕ → ℕ}
     {C : ℕ → List ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat)
@@ -547,7 +547,8 @@ theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k : ℕ �
     (hC_le : ∀ κ, F.d κ ≠ 0 → C κ ≠ [] → (C κ).length ≤ k κ)
     (hpk : DecisionModuleLWEWith (fun _ => 1) (fun _ => 1) F.d F.q F.secretLaw F.pkErrorLaw)
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (passiveShamirKeyGen F k C) (encryptWithAuxKey F) := by
+    Encryption.INDCPAOn F.validMessages encBits (passiveShamirKeyGen F k C)
+      (encryptWithAuxKey F) := by
   have hlen : ComputableInPolyTime (fun κ => (C κ).length) encUnary encUnary := by realize_ppt
   have hCd : ComputableInPolyTime (fun κ => (C κ).length * F.d κ) encUnary encUnary := by
     realize_ppt
@@ -597,7 +598,7 @@ theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k : ℕ �
     simp only [post, pmf_norm, PMF.map]
     rw [PMF.bind_comm]
   rw [hideal] at hkey_ind
-  exact indCPAOf_withAuxKey_of_keyIndistinguishable (passiveShamirKeyGen F k C)
+  exact indCPAOn_withAuxKey_of_keyIndistinguishable (passiveShamirKeyGen F k C)
     (sampleIdealShamirAux F C) haux_ppt hkey_ind hd hq hη hU hE0 hE1 hcop henc
 
 /-! ### 3. Fresh Shamir Threshold Decryption for BFV, BGV, and CKKS -/
@@ -944,14 +945,17 @@ theorem computableInPolyTime_reconstructShamirWord {d q : ℕ → ℕ}
   realize_ppt [reconstructShamirWord, lagrangeWeightMod]
 
 /-- Uniform strict PPT adversary breaking `passiveShamirKeyGen` when at least `k + 1` parties are
-corrupted: reconstructs `s` from `corr`, challenges `msg₀ = 0` against `msg₁ = [q / 2]`, and
-decides whether the centered phase coordinate `0` exceeds `q / 4` in magnitude. -/
+corrupted: reconstructs `s` from `corr`, challenges canonical `msg₀ = replicate d 0` against
+`msg₁ = q / 2 :: replicate (d - 1) 0`, and decides whether the centered phase coordinate `0`
+exceeds `q / 4` in magnitude. -/
 def shamirCorruptAdversary (F : Family) : Encryption.AdversaryOf (List Bool) where
   choose κ pkView :=
     let pair := (Decoder.pair Decoder.bits Decoder.bits).decode pkView
     let corr := (Decoder.list (Decoder.pair Decoder.nat (Decoder.list Decoder.nat))).decode pair.1
     let skRec := encList encNat (reconstructShamirWord (F.d κ) (F.q κ) corr)
-    pure { msg₀ := encList encNat [], msg₁ := encList encNat [F.q κ / 2], state := skRec }
+    let m0 := encList encNat (List.replicate (F.d κ) 0)
+    let m1 := encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)
+    pure { msg₀ := m0, msg₁ := m1, state := skRec }
   guess κ skRec ct :=
     let r := (phaseWordResidues (F.d κ) (F.q κ) skRec ct).getD 0 0
     pure (decide (F.q κ / 4 < r && r < F.q κ - F.q κ / 4))
@@ -963,13 +967,24 @@ theorem isPPT_shamirCorruptAdversary {F : Family}
     (hq : ComputableInPolyTime F.q encUnary encNat) :
     (shamirCorruptAdversary F).IsPPT encBits := by
   have _ := computableInPolyTime_reconstructShamirWord hd hq
+  have hm0 : ComputableInPolyTime (fun a : ℕ × List Bool =>
+      encList encNat (List.replicate (F.d a.1) 0)) (encProd encUnary encBits) encBits :=
+    (by realize_ppt : ComputableInPolyTime (fun a : ℕ × List Bool => List.replicate (F.d a.1) 0)
+      (encProd encUnary encBits) (encList encNat)).encoding_comp
+  have hm1 : ComputableInPolyTime (fun a : ℕ × List Bool =>
+      encList encNat (F.q a.1 / 2 :: List.replicate (F.d a.1 - 1) 0))
+      (encProd encUnary encBits) encBits :=
+    (by realize_ppt : ComputableInPolyTime
+      (fun a : ℕ × List Bool => F.q a.1 / 2 :: List.replicate (F.d a.1 - 1) 0)
+      (encProd encUnary encBits) (encList encNat)).encoding_comp
   have hch : ComputableInPolyTime
       (fun a : ℕ × List Bool =>
         let pair := (Decoder.pair Decoder.bits Decoder.bits).decode a.2
         let corr := (Decoder.list (Decoder.pair Decoder.nat (Decoder.list Decoder.nat))).decode
           pair.1
         Encryption.ChoiceOut.mk
-          ⟨encList encNat [], encList encNat [F.q a.1 / 2]⟩
+          ⟨encList encNat (List.replicate (F.d a.1) 0),
+            encList encNat (F.q a.1 / 2 :: List.replicate (F.d a.1 - 1) 0)⟩
           (encList encNat (reconstructShamirWord (F.d a.1) (F.q a.1) corr)))
       (encProd encUnary encBits) (Encryption.encChoiceOut encBits) :=
     Encryption.encChoiceOut_mk_polyTime encBits (by realize_ppt) (by realize_ppt)
@@ -980,9 +995,11 @@ private theorem decide_phase_zero_eq_bit {d q : ℕ} (hd_pos : 1 ≤ d)
     (hB : (q = 2 ∧ noiseZ.coeffs ⟨0, hd_pos⟩ = 0) ∨ 4 * |noiseZ.coeffs ⟨0, hd_pos⟩| + 2 < (q : ℤ))
     (bit : Bool) :
     decide (q / 4 < (polyResidues (castPoly (q := q) noiseZ +
-        decodePolyResidues d q (if bit then [q / 2] else [])).coeffs).getD 0 0 ∧
+        decodePolyResidues d q (if bit then q / 2 :: List.replicate (d - 1) 0
+          else List.replicate d 0)).coeffs).getD 0 0 ∧
       (polyResidues (castPoly (q := q) noiseZ +
-        decodePolyResidues d q (if bit then [q / 2] else [])).coeffs).getD 0 0 < q - q / 4) =
+        decodePolyResidues d q (if bit then q / 2 :: List.replicate (d - 1) 0
+          else List.replicate d 0)).coeffs).getD 0 0 < q - q / 4) =
       bit := by
   have hget : ∀ p : Negacyclic (ZMod q) d,
       (polyResidues p.coeffs).getD 0 0 = (p.coeffs ⟨0, hd_pos⟩).val := fun p => by
@@ -998,7 +1015,7 @@ private theorem decide_phase_zero_eq_bit {d q : ℕ} (hd_pos : 1 ≤ d)
     rw [show (x : ZMod q) = (x.toNat : ZMod q) by rw [← Int.cast_natCast, Int.toNat_of_nonneg h0]]
     exact ZMod.val_natCast_of_lt (by omega)
   cases bit
-  · simp only [Bool.false_eq_true, ↓reduceIte, decodePolyResidues_nil, add_zero,
+  · simp only [Bool.false_eq_true, ↓reduceIte, decodePolyResidues_replicate_zero, add_zero,
       coeffs_mapPoly, Int.coe_castRingHom]
     refine decide_eq_false ?_
     by_cases h0 : 0 ≤ z0
@@ -1008,7 +1025,8 @@ private theorem decide_phase_zero_eq_bit {d q : ℕ} (hd_pos : 1 ≤ d)
         hz_val (z0 + q) (by omega) (by omega)]
       omega
   · simp only [↓reduceIte]
-    rw [show (castPoly (q := q) noiseZ + decodePolyResidues d q [q / 2]).coeffs ⟨0, hd_pos⟩ =
+    rw [show (castPoly (q := q) noiseZ +
+        decodePolyResidues d q (q / 2 :: List.replicate (d - 1) 0)).coeffs ⟨0, hd_pos⟩ =
         Int.cast (R := ZMod q) (z0 + ((q / 2 : ℕ) : ℤ)) by
           rw [Int.cast_add, Int.cast_natCast]
           simp [decodePolyResidues, z0],
@@ -1074,10 +1092,10 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k : ℕ → ℕ} {
     (hbudget : (F.η κ : ZMod (F.q κ)) ≠ 0 →
       4 * (F.η κ * pkNoiseBound (F.d κ) B_s B_e B_u B_e') + 2 < F.q κ) :
     Game.advantage
-      (ProbComp.eval (Encryption.game (passiveShamirKeyGen F k C) (encryptWithAuxKey F)
-        (shamirCorruptAdversary F) false κ))
-      (ProbComp.eval (Encryption.game (passiveShamirKeyGen F k C) (encryptWithAuxKey F)
-        (shamirCorruptAdversary F) true κ)) = 1 := by
+      (ProbComp.eval (Encryption.gameOn F.validMessages (passiveShamirKeyGen F k C)
+        (encryptWithAuxKey F) (shamirCorruptAdversary F) false κ))
+      (ProbComp.eval (Encryption.gameOn F.validMessages (passiveShamirKeyGen F k C)
+        (encryptWithAuxKey F) (shamirCorruptAdversary F) true κ)) = 1 := by
   let : Fact (F.q κ).Prime := ⟨hprime⟩
   let n : ℕ → ℕ := fun κ' => F.q κ' - 1
   have hnq : n κ < F.q κ := Nat.sub_lt hprime.pos Nat.one_pos
@@ -1088,31 +1106,40 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k : ℕ → ℕ} {
         (C κ).toFinset ⊆ Finset.range (n κ))
     rw [List.toFinset_card_of_nodup hC_nd, Finset.card_range] at hle
     omega
+  have hm1_val : validMsgWord (F.d κ) (F.q κ)
+      (encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)) = true :=
+    validMsgWord_encList
+      (by rw [List.length_cons, List.length_replicate, Nat.sub_add_cancel hd_pos])
+      fun r hr => (List.mem_cons.mp hr).elim (fun h => h ▸ Nat.div_lt_self hprime.pos one_lt_two)
+        fun h => (List.eq_of_mem_replicate h).symm ▸ hprime.pos
   have hgame : ∀ bit : Bool,
-      ProbComp.eval (Encryption.game (passiveShamirKeyGen F k C) (encryptWithAuxKey F)
-        (shamirCorruptAdversary F) bit κ) = PMF.pure bit := by
+      ProbComp.eval (Encryption.gameOn F.validMessages (passiveShamirKeyGen F k C)
+        (encryptWithAuxKey F) (shamirCorruptAdversary F) bit κ) = PMF.pure bit := by
     intro bit
-    simp only [Encryption.game, Encryption.gameOn, ↓reduceIte,
-      eval_passiveShamirKeyGen F k n C κ hprime hkn hnq hC_lt', pmf_norm, shamirCorruptAdversary,
-      Decoder.decode_enc, encryptWithAuxKey_encProd, Family.eval_encrypt]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun sL hsL =>
-      PMF.bind_eq_pure_of_forall_mem_support fun eL heL =>
-      PMF.bind_eq_pure_of_forall_mem_support fun rsFlat _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun uL huL =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e0L he0L =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e1L he1L => ?_
+    have hmsg_bit : validMsgWord (F.d κ) (F.q κ)
+        (if bit then encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)
+          else encList encNat (List.replicate (F.d κ) 0)) = true :=
+      Bool.casesOn bit validMsgWord_replicate_zero hm1_val
+    have hdec_bit : Decoder.nat.list.decode
+          (if bit then encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)
+            else encList encNat (List.replicate (F.d κ) 0)) =
+        if bit then F.q κ / 2 :: List.replicate (F.d κ - 1) 0 else List.replicate (F.d κ) 0 :=
+      Bool.casesOn bit (Decoder.decode_enc _ _) (Decoder.decode_enc _ _)
+    simp only [Encryption.gameOn, Family.validMessages, validMsgWord_replicate_zero, hm1_val,
+      Bool.and_self, ↓reduceIte, eval_passiveShamirKeyGen F k n C κ hprime hkn hnq hC_lt', pmf_norm,
+      shamirCorruptAdversary, Decoder.decode_enc, encryptWithAuxKey_encProd,
+      Family.eval_encrypt _ _ _ _ hmsg_bit, hdec_bit]
+    let hb {α : Type} {p : PMF α} {f : α → PMF Bool} :=
+      @PMF.bind_eq_pure_of_forall_mem_support α Bool p f bit
+    refine hb fun aL _ => hb fun sL hsL => hb fun eL heL => hb fun rsFlat _ =>
+      hb fun uL huL => hb fun e0L he0L => hb fun e1L he1L => ?_
     let noiseZ : Negacyclic ℤ (F.d κ) := (F.η κ : ℤ) •
       (centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) eL) *
         centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) uL) +
       centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e1L) -
       centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) e0L) *
         centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) sL))
-    rw [corrupt_shares_phase_eq hkn hnq (C κ) hC_lt' hC_nd hC_ge aL sL eL rsFlat uL e0L e1L _,
-      show Decoder.nat.list.decode
-          (if bit then encList encNat [F.q κ / 2] else encList encNat []) =
-          if bit then [F.q κ / 2] else [] by
-        cases bit <;> exact Decoder.decode_enc (Decoder.list Decoder.nat) _]
+    rw [corrupt_shares_phase_eq hkn hnq (C κ) hC_lt' hC_nd hC_ge aL sL eL rsFlat uL e0L e1L _]
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     by_cases hη0 : (F.η κ : ZMod (F.q κ)) = 0
     · rw [show castPoly (q := F.q κ) noiseZ = castPoly (q := F.q κ) (0 : Negacyclic ℤ (F.d κ)) by
@@ -1131,13 +1158,12 @@ theorem advantage_shamirCorruptAdversary_eq_one {F : Family} {k : ℕ → ℕ} {
       have hqZ : (4 : ℤ) * (F.η κ * pkNoiseBound (F.d κ) B_s B_e B_u B_e') + 2 < (F.q κ : ℤ) := by
         exact_mod_cast hbudget hη0
       linarith
-  rw [hgame false, hgame true]
-  simp [Game.advantage, Game.succProbability]
+  simp [hgame, Game.advantage, Game.succProbability]
 
-/-- Refutation of `Encryption.INDCPAOf` whenever at least `k κ + 1` distinct parties with
-`i + 1 < F.q κ` are corrupted at every security parameter `κ` under the
+/-- Refutation of `Encryption.INDCPAOn F.validMessages` whenever at least `k κ + 1` distinct
+parties with `i + 1 < F.q κ` are corrupted at every security parameter `κ` under the
 `4 * (η * pkNoiseBound) + 2 < q` noise budget. -/
-theorem not_indCPAOf_passiveShamir_of_corrupt_gt_threshold {F : Family} {k : ℕ → ℕ}
+theorem not_indCPAOn_passiveShamir_of_corrupt_gt_threshold {F : Family} {k : ℕ → ℕ}
     {C : ℕ → List ℕ} {B_s B_e B_u B_e' : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat)
@@ -1161,7 +1187,8 @@ theorem not_indCPAOf_passiveShamir_of_corrupt_gt_threshold {F : Family} {k : ℕ
         |(centerLiftPoly (decodePolyResidues (F.d κ) (F.q κ) l)).coeffs j| ≤ B_e' κ)
     (hbudget : ∀ κ, (F.η κ : ZMod (F.q κ)) ≠ 0 →
       4 * (F.η κ * pkNoiseBound (F.d κ) (B_s κ) (B_e κ) (B_u κ) (B_e' κ)) + 2 < F.q κ) :
-    ¬ Encryption.INDCPAOf encBits (passiveShamirKeyGen F k C) (encryptWithAuxKey F) := by
+    ¬ Encryption.INDCPAOn F.validMessages encBits (passiveShamirKeyGen F k C)
+      (encryptWithAuxKey F) := by
   intro hind
   have hneg := hind (shamirCorruptAdversary F) (isPPT_shamirCorruptAdversary hd hq)
   exact not_negligible_const (by norm_num : (1 : ℝ≥0) ≠ 0) (hneg.congr fun κ =>
@@ -1283,8 +1310,8 @@ private example :
       ⟨0, by decide⟩
     exact hle.trans_lt (by norm_num [pkNoiseBound])
 
--- W3: Concrete exact `Adv = 1` break and refutation of `Encryption.INDCPAOf` when `k + 1 = 2`
--- parties (`C = [0, 1]`) are corrupted on `d = 2, q = 17, η = 1` with binary samplers.
+-- W3: Concrete exact `Adv = 1` break and refutation of `Encryption.INDCPAOn F.validMessages` when
+-- `k + 1 = 2` parties (`C = [0, 1]`) are corrupted on `d = 2, q = 17, η = 1` with binary samplers.
 private example :
     let F : Family :=
       { d := fun _ => 2, q := fun _ => 17, η := fun _ => 1
@@ -1294,11 +1321,13 @@ private example :
         sampleE0 := fun _ => pure [0, 0]
         sampleE1 := fun _ => pure [0, 0] }
     Game.advantage
-      (ProbComp.eval (Encryption.game (passiveShamirKeyGen F (fun _ => 1) (fun _ => [0, 1]))
+      (ProbComp.eval (Encryption.gameOn F.validMessages
+        (passiveShamirKeyGen F (fun _ => 1) (fun _ => [0, 1]))
         (encryptWithAuxKey F) (shamirCorruptAdversary F) false 0))
-      (ProbComp.eval (Encryption.game (passiveShamirKeyGen F (fun _ => 1) (fun _ => [0, 1]))
+      (ProbComp.eval (Encryption.gameOn F.validMessages
+        (passiveShamirKeyGen F (fun _ => 1) (fun _ => [0, 1]))
         (encryptWithAuxKey F) (shamirCorruptAdversary F) true 0)) = 1 ∧
-      ¬ Encryption.INDCPAOf encBits
+      ¬ Encryption.INDCPAOn F.validMessages encBits
           (passiveShamirKeyGen F (fun _ => 1) (fun _ => [0, 1])) (encryptWithAuxKey F) := by
   intro F
   have hbin : ∀ l ∈ (ProbComp.eval (OracleComp.replicate 2 (ProbComp.sampleModNat 1 2))).support,
@@ -1331,7 +1360,7 @@ private example :
       (B_u := 1) (B_e' := 0) 0 hp17 (by decide) (by decide) (by decide) (by decide)
       (fun _ => hbin) (fun _ => hzero) (fun _ => hbin) (fun _ => hzero)
       (fun _ => hzero) (fun _ => by norm_num [pkNoiseBound]),
-    not_indCPAOf_passiveShamir_of_corrupt_gt_threshold (B_s := fun _ => 1) (B_e := fun _ => 0)
+    not_indCPAOn_passiveShamir_of_corrupt_gt_threshold (B_s := fun _ => 1) (B_e := fun _ => 0)
       (B_u := fun _ => 1) (B_e' := fun _ => 0) (ComputableInPolyTime.const 2)
       (ComputableInPolyTime.const 17) (fun _ => hp17)
       (fun _ => by

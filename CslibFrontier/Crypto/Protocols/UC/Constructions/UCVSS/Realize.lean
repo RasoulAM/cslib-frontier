@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Protocol
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Realize.Internal.Kernel
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Realize.Internal.Corrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Realize.Internal.Honest
 
@@ -83,7 +84,7 @@ open Cslib.Crypto.Protocols.SecretSharing
 open Internal
 
 /-- Constant `2`-call dummy-adversary simulator for `vssProtocol` realizing `fvssCommitted`. -/
-noncomputable def vssSim (n : ℕ) (dealer : Fin n) (F G : Type) [Field F] [Fintype F]
+@[expose] noncomputable def vssSim (n : ℕ) (dealer : Fin n) (F G : Type) [Field F] [Fintype F]
     [AddCommGroup G] [Module F G] [DecidableEq G] (params : Shamir.Params F (Fin n)) (g : G)
     (codec : ShareCodec F) :
     Adversary n (RoutedNetQ n (VSSInput F) (VSSFullNetQ n F G params.threshold))

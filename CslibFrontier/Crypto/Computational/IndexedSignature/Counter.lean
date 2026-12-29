@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.IndexedSignature
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
@@ -31,8 +31,9 @@ dedicated security game.
 The counter signing oracle (`counterSigningOracle`) at security parameter `n` holds the counter and
 the signed messages. While `j < capacity n` it signs the request at index `j`, answers with the word
 `encProd encUnary encBits (j, σ)` and advances; once the capacity is exhausted it answers the empty
-word and records nothing. A signature word is verified by `counterVerify`, which reads `(u, σ)` and
-runs the indexed verifier at `u`. The game `counterEufCmaGame` is the EUF-CMA experiment with this
+word and records nothing. A signature word is verified by `counterVerify`, which decodes `(u, σ)`
+with `requestDecoder`, requires canonical `encProd encUnary encBits (u, σ)` framing, and runs the
+indexed verifier at `u`. The game `counterEufCmaGame` is the EUF-CMA experiment with this
 oracle; the forger wins with a valid signature on any message it never had signed, of any length,
 at an index `u < capacity n`. It admits forgeries on messages of every length, where
 `SignatureScheme.eufCmaGame` counts only `n`-bit ones, but it also requires the forgery's index to
@@ -106,11 +107,12 @@ def counterSigningOracle (n : ℕ) (sk : List Bool) (request : Unit × List Bool
   else
     return ([], state)
 
-/-- Verify a counter signature word on `msg` under `pk`: read the index `u` and the indexed
-signature `σ` from the word `encProd encUnary encBits (u, σ)` (with `requestDecoder`, which reads
-every word) and check `verify pk u msg σ`. -/
+/-- Verify a counter signature word on `msg` under `pk`: decode the index `u` and the indexed
+signature `σ` with `requestDecoder`, require canonical `encProd encUnary encBits (u, σ)` framing,
+and check `verify pk u msg σ`. -/
 def counterVerify (pk msg sig : List Bool) : Bool :=
-  S.verify pk (requestDecoder.decode sig).1 msg (requestDecoder.decode sig).2
+  let pair := requestDecoder.decode sig
+  (encProd encUnary encBits pair == sig) && S.verify pk pair.1 msg pair.2
 
 /-- The counter EUF-CMA experiment: sample `(pk, sk) ← keyGen n`, run the forger on `(n, pk)` with
 the counter signing oracle started at `(0, [])`, and accept a valid counter signature, at an index
@@ -132,7 +134,7 @@ theorem counterVerify_sign (n : ℕ) (keys : List Bool × List Bool)
     (hkeys : keys ∈ (ProbComp.eval (S.keyGen n)).support) {u : ℕ} (hu : u < S.capacity n)
     (msg sig : List Bool) (hsig : sig ∈ (ProbComp.eval (S.sign keys.2 u msg)).support) :
     S.counterVerify keys.1 msg (encProd encUnary encBits (u, sig)) = true := by
-  simp only [counterVerify, requestDecoder.decode_enc]
+  simp only [counterVerify, requestDecoder.decode_enc, beq_self_eq_true, Bool.true_and]
   exact S.verify_sign n keys hkeys u hu msg sig hsig
 
 /-- Every reply of the counter signing oracle below the capacity verifies on the requested
@@ -146,6 +148,27 @@ theorem counterVerify_of_mem_support_counterSigningOracle (n : ℕ) (keys : List
     S.counterVerify keys.1 request.2 result.1 = true ∧ result.2 = (j + 1, request.2 :: signed) := by
   supp_cases hresult [counterSigningOracle, hj] with ⟨sig, hsig, rfl⟩
   exact ⟨counterVerify_sign n keys hkeys hj request.2 sig hsig, rfl⟩
+
+-- Canonical `encProd encUnary encBits` signature words delegate to `S.verify`, while non-canonical
+-- unary framing (`delimit (List.replicate (m + 1) false) ++ σ`) and malformed words (`[]`,
+-- `[true]`) are rejected unconditionally for every `IndexedSignatureScheme`.
+private example (pk msg σ : List Bool) (u m : ℕ) :
+    S.counterVerify pk msg (encProd encUnary encBits (u, σ)) = S.verify pk u msg σ ∧
+    S.counterVerify pk msg (delimit (List.replicate (m + 1) false) ++ σ) = false ∧
+    S.counterVerify pk msg [] = false ∧
+    S.counterVerify pk msg [true] = false := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp only [counterVerify, requestDecoder.decode_enc, beq_self_eq_true, Bool.true_and]
+  · have hdec : requestDecoder.decode (delimit (List.replicate (m + 1) false) ++ σ) =
+        (m + 1, σ) := by
+      simp only [requestDecoder, Decoder.pair, Decoder.unary, Decoder.bits,
+        undelimit_delimit_append, dropDelimited_delimit_append, List.length_replicate, id_eq]
+    rw [counterVerify, hdec]
+    simp only [encProd_apply, encUnary_apply, encBits_apply, List.replicate_succ, delimit_cons,
+      List.cons_append]
+    rfl
+  · rfl
+  · rfl
 
 /-! ### Efficiency of the game -/
 
@@ -193,6 +216,8 @@ theorem isPPTOn_counterEufCmaGame {adversary : Forger}
     (hadversary : IsOraclePPT (encProd encBits encBits) adversary) :
     IsPPTOn encUnary encBool (S.counterEufCmaGame adversary) := by
   have _ := S.isPPTOn_run_counterSigningOracle hadversary
+  have _ : ComputableInPolyTime (encProd encUnary encBits) (encProd encUnary encBits) encBits :=
+    ComputableInPolyTime.id'.encoding_comp
   realize_ppt [counterEufCmaGame, counterVerify]
 
 /-! ### The security predicate -/
@@ -384,7 +409,7 @@ theorem succProbability_counterEufCmaGame_le {bound : ℕ → ℕ → ℕ} {n : 
   refine tsum_le_tsum fun keys => mul_le_mul_right (PMF.map_true_mono _ fun r _ hwin => ?_) _
   simp only [indexedWin, counterVerify, Bool.and_eq_true, Bool.not_eq_eq_eq_not,
     Bool.not_true] at hwin ⊢
-  obtain ⟨⟨hcap, hfresh⟩, hverify⟩ := hwin
+  obtain ⟨⟨hcap, hfresh⟩, _, hverify⟩ := hwin
   rw [← Bool.not_eq_true, List.contains_iff_mem] at hfresh ⊢
   exact ⟨⟨hcap, fun hmem => hfresh (List.mem_map.mpr ⟨_, hmem, rfl⟩)⟩, hverify⟩
 

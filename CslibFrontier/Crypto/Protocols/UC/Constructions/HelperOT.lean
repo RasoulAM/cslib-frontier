@@ -89,6 +89,10 @@ producing no output).
 
 * `Cslib.Crypto.Protocols.UC.HelperOT.fot_polyBounded`, `helperOTProtocol_polyBounded`,
   `helperOTSim_polyBounded`: constant call-budget bounds `0`, `3`, and `4`.
+* `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_eq_zero`,
+  `Cslib.Crypto.Protocols.UC.HelperOT.finite_helperOTSim_state`,
+  `Cslib.Crypto.Protocols.UC.HelperOT.helperOTSim_queriesSatisfy`: security-parameter independence,
+  finite state, and private-draw range interface lemmas for `helperOTSim`.
 * `Cslib.Crypto.Protocols.UC.HelperOT.eval_exec_helperOT_dummy_eq`: exact distributional equality
   between the real execution (`helperOTProtocol M` with `dummyAdversary`) and the ideal execution
   (`fot M` with `helperOTSim M`) whenever `(2 : Fin 3) ∉ C`.
@@ -522,6 +526,62 @@ theorem helperOTSim_polyBounded (M : Type) [AddCommGroup M] [Fintype M] :
   rcases q with _ | q
   · exact .pure _ 4
   · exact helperOTSimHandle_isQB M C q s
+
+/-- `helperOTSim M` does not depend on the security parameter `κ`. -/
+theorem helperOTSim_eq_zero (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) :
+    helperOTSim M κ C = helperOTSim M 0 C := by
+  dsimp only [helperOTSim]
+
+/-- The internal state type of `helperOTSim M` is finite for every finite message group `M`. -/
+theorem finite_helperOTSim_state (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) :
+    Finite (helperOTSim M κ C).State :=
+  Finite.of_injective
+    (fun s : HelperOTSimState M =>
+      ((s.pair.m₀, s.pair.m₁, s.tau, s.h2sDelivered),
+        (s.h2rDelivered, s.aborted, s.sentD, s.sentCipher.map fun c => (c.m₀, c.m₁))))
+    fun ⟨⟨_, _⟩, _, _, _, _, _, c₁⟩ ⟨⟨_, _⟩, _, _, _, _, _, c₂⟩ h => by
+      rcases c₁ with _ | ⟨_, _⟩ <;> rcases c₂ with _ | ⟨_, _⟩ <;> cases h <;> rfl
+
+/-- Every private random draw of `helperOTSim M` (in `init` and in every `handle` activation) draws
+either a single fair bit (`n = 1`) or uniformly from a range of size `Fintype.card M`
+(`n + 1 = Fintype.card M`). -/
+theorem helperOTSim_queriesSatisfy (M : Type) [AddCommGroup M] [Fintype M]
+    (κ : ℕ) (C : Finset (Fin 3)) :
+    OracleComp.QueriesSatisfy (fun n => n = 1 ∨ n + 1 = Fintype.card M)
+        (helperOTSim M κ C).init ∧
+      ∀ q s, OracleComp.QueriesSatisfy
+        (Sum.elim (fun n => n = 1 ∨ n + 1 = Fintype.card M) (fun _ => True))
+        (((helperOTSim M κ C).handle q).run s) := by
+  let P : ℕ → Prop := fun n => n = 1 ∨ n + 1 = Fintype.card M
+  have hU (α : Type) [Fintype α] [Nonempty α] (hα : P (Fintype.card α - 1)) :
+      OracleComp.QueriesSatisfy P (ProbComp.uniform α) :=
+    (OracleComp.queriesSatisfy_map_iff _ _).mpr (OracleComp.QueriesSatisfy.query hα)
+  have hS (α : Type) [Fintype α] [Nonempty α] (hα : P (Fintype.card α - 1)) :
+      OracleComp.QueriesSatisfy (Sum.elim P (fun _ => True))
+        (ProbOracleComp.sample (spec := netSpec (RoutedNetQ 3 (OTInput M) OTBackdoor)
+          (RoutedNetR (OTOutput M) OTBackdoorReply)) (ProbComp.uniform α)) := by
+    change OracleComp.QueriesSatisfy _ (ProbOracleComp.sample
+      ((fun i => (Fintype.equivFin α).symm (Fin.cast (Nat.sub_add_cancel Fintype.card_pos) i)) <$>
+        ProbComp.unifFin (Fintype.card α - 1)))
+    rw [ProbOracleComp.sample_map, OracleComp.queriesSatisfy_map_iff]
+    exact OracleComp.QueriesSatisfy.query (q := Sum.inl (Fintype.card α - 1)) hα
+  have hB : P (Fintype.card Bool - 1) := Or.inl (by simp)
+  have hM : P (Fintype.card M - 1) := Or.inr (Nat.sub_add_cancel Fintype.card_pos)
+  refine ⟨(hU M hM).bind fun _ => (hU M hM).bind fun _ => (hU Bool hB).bind fun _ => .pure _,
+    fun q s => ?_⟩
+  rcases q with _ | q
+  · exact .pure _
+  · cases q <;> dsimp only [helperOTSim, helperOTSimHandle, StateT.run, queryNet,
+      ProbOracleComp.query] <;>
+      repeat first
+        | exact OracleComp.QueriesSatisfy.pure _
+        | exact hS Bool hB
+        | exact hS M hM
+        | exact OracleComp.QueriesSatisfy.query (q := Sum.inr _) trivial
+        | refine OracleComp.QueriesSatisfy.bind ?_ (fun _ => ?_)
+        | split
 
 /-! ### Single-step semantics of the real and ideal executions -/
 

@@ -236,7 +236,7 @@ example (gen : ℕ → ProbComp ModulusDesc) (chooseWord : ℕ → List Bool →
         let keys ← textbookKeyGen gen n
         let bits ← chooseWord n keys.1
         let ct ← encryptWord n keys.1 bits
-        return decide (decryptWord keys.2 ct ≠ bits) :=
+        return decide (decryptWord keys.2 ct ≠ some bits) :=
   rfl
 
 example (d : ModulusDesc) (z : ℕ) (chooseMsg : ℕ → List Bool → ProbComp Bool) (n : ℕ) :

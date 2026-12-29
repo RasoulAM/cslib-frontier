@@ -588,6 +588,24 @@ theorem bernoulliAverage_lowerSet_pow_le {A : Set (ι → Bool)} (hA : IsLowerSe
   exact (bernoulliAverage_le_bernoulliAverage_of_antitone (antitone_indicator_one hA)
     (hu h).1 ((hb h).trans hh) hq).trans (hi h)
 
+/-- Marginalizing a Bernoulli average along an embedding `emb : ι ↪ κ`: if `g` depends only on
+the embedded coordinates `m ∘ emb`, its Bernoulli average over `κ → Bool` equals its Bernoulli
+average over `ι → Bool`. -/
+theorem bernoulliAverage_comp_embedding {κ : Type*} [Fintype κ] [DecidableEq κ]
+    (emb : ι ↪ κ) (ρ : ℝ) (g : (ι → Bool) → ℝ) :
+    (bernoulliAverage ρ fun m : κ → Bool => g (m ∘ emb)) = bernoulliAverage ρ g := by
+  classical
+  let s : κ → Bool := fun k => decide (k ∈ Set.range emb)
+  let e : ι ≃ {k : κ // s k = true} :=
+    (Equiv.ofInjective emb emb.injective).trans
+      (Equiv.subtypeEquivRight fun k => by simp [s])
+  have h1 := bernoulliAverage_restrict ρ s
+    (fun m : {k : κ // s k = true} → Bool => g fun i => m (e i))
+  have h2 := bernoulliAverage_reindex e.symm ρ g
+  have h3 : (fun m : κ → Bool => g (m ∘ emb)) = fun m => g fun i => m (emb i) := rfl
+  rw [h3]
+  simpa [e] using h1.trans h2
+
 end
 
 end Cslib.BitString

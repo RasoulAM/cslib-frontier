@@ -14,10 +14,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option.Ta
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Languages.Probabilistic.Oracle.CodecState
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -335,11 +334,11 @@ private theorem eval_ohttpRelayToHpkeBaseRed
   cases bit <;>
     simp only [hpkeBaseIndCca2Experiment, ohttpRelayToHpkeBaseRed, relayIndepRespMid,
       ohttpRelayIndepRespExperiment, decRelayToHpkeState.decode_enc, Bool.false_eq_true,
-      ↓reduceIte, runWith_norm, pmf_norm] <;>
-    refine congrArg (PMF.bind _) (funext fun keys =>
-      congrArg (PMF.bind _) (funext fun choice => ?_)) <;>
+      ↓reduceIte, runWith_norm, rhl_inline] <;>
+    peel_binds keys choice <;>
     cases validReq choice.req₀ choice.req₁ <;> cases validResp choice.resp₀ choice.resp₁ <;>
-    simp [runWith_norm, pmf_norm, PMF.map, PMF.bind_const]
+    simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte,
+      runWith_norm, rhl_inline, PMF.bind_const]
 
 private theorem eval_ohttpRelayToRespCpaRed
     (E : KEM (List Bool) (List Bool) (List Bool) (List Bool))
@@ -365,12 +364,12 @@ private theorem eval_ohttpRelayToRespCpaRed
   simp_rw [adCPACodec.runWith_adapt]
   cases bit <;>
     simp only [ohttpRelayToRespCpaRed, ohttpRelayIndepRespExperiment, relayIndepRespMid,
-      Bool.false_eq_true, ↓reduceIte, runWith_norm, pmf_norm] <;>
-    (pmf_swap with keys choice;
+      Bool.false_eq_true, ↓reduceIte, runWith_norm, rhl_inline] <;>
+    (peel_binds keys choice;
      cases hvr : validReq choice.req₀ choice.req₁ <;>
        cases hvs : validResp choice.resp₀ choice.resp₁ <;>
        simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte,
-         runWith_norm, pmf_norm, PMF.map, PMF.bind_const];
+         runWith_norm, rhl_inline, PMF.map, PMF.bind_const];
      peel_binds respKey encOut rn respNonce;
      have hdecQ : adCPACodec.decodeQuery
          ((), delimit choice.resp₀ ++ delimit choice.resp₁ ++ delimit [] ++ respNonce) =
@@ -394,7 +393,7 @@ private theorem eval_ohttpRelayToRespCpaRed
            (Nat.add_le_add_right (Nat.le_max_right _ _) _))
      simp only [NonceCipher.cpaOracle, hvs, hRNValid respNonce respNonce_mem, List.not_mem_nil,
        not_false_eq_true, decide_true, Bool.and_self, ↓reduceIte, MessagePair.select,
-       Bool.cond_false, Bool.cond_true, adCPACodec, pmf_norm, htake0, htake1,
+       Bool.cond_false, Bool.cond_true, adCPACodec, rhl_inline, htake0, htake1,
        (Decoder.option Decoder.bits).decode_enc, runWith_norm, Bool.true_and])
 
 /-- **Modular OHTTP Relay-Obliviousness reduction (HPKE Base IND-CCA + Response AEAD CPA):**
@@ -829,7 +828,7 @@ private theorem eval_filterQueryHandler
     exact hPtLen _ _ _ _ _ hdec
   by_cases h1 : q == q₁
   · simp [h1, OracleComp.evalWith_pure]
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.or_false, runWith_norm, pmf_norm]
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.or_false, runWith_norm, rhl_inline]
     by_cases h0 : q == ⟨e₀, i₀, a₀, c₀⟩
     · simp [q, h0]
     · simp only [q, h0, Bool.false_eq_true, ↓reduceIte, take_encSilentOption_of_le encBits hOpenLen]
@@ -854,16 +853,12 @@ private theorem eval_ohttpRelayUnlinkRed₀
   cases bit <;>
     simp only [ohttpRelayExperiment, ohttpRelayUnlinkRed₀, relayUnlinkMid,
       ohttpRelayUnlinkExperiment, decUnlinkRedState.decode_enc, Bool.false_eq_true, ↓reduceIte,
-      runWith_norm, pmf_norm] <;>
-    (refine congrArg (PMF.bind _) (funext fun keys =>
-       congrArg (PMF.bind _) (funext fun choice => ?_));
+      runWith_norm, rhl_inline] <;>
+    (peel_binds keys choice;
      cases validReq choice.req₀ choice.req₁ <;> cases validResp choice.resp₀ choice.resp₁ <;>
        simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte,
-         runWith_norm, pmf_norm];
-     refine congrArg (PMF.bind _) (funext fun enc₀ =>
-       congrArg (PMF.bind _) (funext fun rn₀ =>
-         congrArg (PMF.bind _) (funext fun enc₁ =>
-           congrArg (PMF.bind _) (funext fun rn₁ => ?_))));
+         runWith_norm, rhl_inline];
+     peel_binds enc₀ rn₀ enc₁ rn₁;
      congr 1; congr 1; funext req
      exact eval_filterQueryHandler E reqKs aead hPtLen keys.2
        ⟨enc₀.1, choice.info, choice.aad, _⟩ ⟨enc₁.1, choice.info, choice.aad, _⟩ req)
@@ -888,16 +883,14 @@ private theorem eval_ohttpRelayUnlinkRed₁
   cases bit <;>
     simp only [ohttpRelayExperiment, ohttpRelayUnlinkRed₁, relayUnlinkMid,
       ohttpRelayUnlinkExperiment, decUnlinkRedState.decode_enc, Bool.false_eq_true, ↓reduceIte,
-      runWith_norm, pmf_norm] <;>
-    (pmf_swap with keys choice;
+      runWith_norm, rhl_inline] <;>
+    (peel_binds keys choice;
      cases validReq choice.req₀ choice.req₁ <;> cases validResp choice.resp₀ choice.resp₁ <;>
        simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte,
-         runWith_norm, pmf_norm];
-     pmf_hoist (ProbComp.eval (E.encaps keys.1));
-     conv_lhs => rw [PMF.bind_comm]
-     pmf_swap with enc₀ enc₁;
-     conv_lhs => rw [PMF.bind_comm]
-     pmf_swap with rn₀ rn₁;
+         runWith_norm, rhl_inline];
+     rhl_swap left enc₀ to_front;
+     rhl_swap left rn₀ after enc₀;
+     peel_binds enc₀ rn₀ enc₁ rn₁;
      congr 1; congr 1; funext req
      rw [eval_filterQueryHandler E reqKs aead hPtLen keys.2
        ⟨enc₁.1, choice.info, choice.aad, _⟩ ⟨enc₀.1, choice.info, choice.aad, _⟩ req]
@@ -1150,11 +1143,10 @@ theorem ohttpTargetAnonSwap_advantage_eq_zero
   have heq :
       ProbComp.eval (ohttpTargetAnonSwapExperiment E reqKs aead info aad req₀ req₁ T false) =
         ProbComp.eval (ohttpTargetAnonSwapExperiment E reqKs aead info aad req₀ req₁ T true) := by
-    simp only [ohttpTargetAnonSwapExperiment, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
+    simp only [ohttpTargetAnonSwapExperiment, Bool.false_eq_true, ↓reduceIte, rhl_inline,
       ProbComp.eval_uniform]
-    peel_binds keys
-    conv_lhs => rw [PMF.bind_comm]
-    peel_binds enc₀ enc₁
+    rhl_swap left enc₁ before enc₀
+    peel_binds keys enc₀ enc₁
     ext b
     simp [PMF.bind_apply, add_comm]
   simp [Experiment.advantage, heq]
@@ -1196,12 +1188,12 @@ theorem ohttpTargetAnon_broken_of_leaked_clientId
       ProbComp.eval (ohttpTargetAnonLeakedExperiment E reqKs aead id₀ id₁ info aad req T false) =
         PMF.pure false := by
     simp only [ohttpTargetAnonLeakedExperiment, T, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, hneq, PMF.bind_const]
+      rhl_inline, hneq, PMF.bind_const]
   have h1 :
       ProbComp.eval (ohttpTargetAnonLeakedExperiment E reqKs aead id₀ id₁ info aad req T true) =
         PMF.pure true := by
-    simp only [ohttpTargetAnonLeakedExperiment, T, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_pure, beq_self_eq_true, PMF.bind_const]
+    simp only [ohttpTargetAnonLeakedExperiment, T, ↓reduceIte, rhl_inline,
+      beq_self_eq_true, PMF.bind_const]
   simp only [Experiment.advantage, h0, h1, Game.advantage]
   ext
   simp [PMF.pure_apply]

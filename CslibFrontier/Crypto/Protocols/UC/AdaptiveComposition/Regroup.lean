@@ -18,7 +18,8 @@ import CslibFrontier.Probability.PMF.Bool
 Proves execution regrouping for the adaptive dummy adversary (`adaptiveExec_compose_dummy`),
 `CorruptSync` characterizations (`corruptSync_adaptiveDummyAdversary`, `corruptSync_static_iff`),
 pointwise and exact advantage regrouping (`adaptiveAdvantage_compose_dummy_le_at`,
-`eval_adaptiveExec_compose_sim_of_corruptSync`, `adaptiveAdvantage_compose_of_corruptSync`), and
+`eval_adaptiveExec_compose_sim_of_dummy_eq`, `eval_adaptiveExec_compose_sim_of_corruptSync`,
+`adaptiveAdvantage_compose_of_corruptSync`), and
 the quantitative and asymptotic adaptive composition theorems
 (`AdaptiveEmulatesDummyWithin.compose`, `AdaptiveEmulatesWithin.compose`,
 `AdaptiveEmulates.compose`).
@@ -476,6 +477,49 @@ private theorem adaptiveAdvantage_compose_dummy_le
 end PrivateBridges
 
 /-! ### Adaptive composition theorems -/
+
+open Classical in
+/-- Exact execution regrouping for `adaptiveHybridSim` without `CorruptSync` or call-bound
+hypotheses: if `(π, adaptiveDummyAdversary C₀)` and `(φ, S_D)` induce identical Boolean output
+distributions at `(κ, z)` against every environment `Z'`, then composing `ρ` with `φ` under
+`adaptiveHybridSim mode C₀ S_D` matches running `φ` with `S_D` under
+`absorbAdaptiveHybrid mode C₀ ρ Z`. -/
+theorem eval_adaptiveExec_compose_sim_of_dummy_eq (mode : CorruptionMode)
+    (C₀ : ℕ → Finset (Fin n))
+    {ρ : AdaptiveHybridProtocol n In Out NetQ NetR SubIn SubOut Viewρ}
+    {π : AdaptiveProtocol n SubIn SubOut NQ₁ NR₁ View₁}
+    {φ : AdaptiveProtocol n SubIn SubOut NQ₂ NR₂ View₂}
+    (hρ_view : ρ.ViewStableOnCorrupt) (hπ_view : π.ViewStableOnCorrupt)
+    (hφ_view : φ.ViewStableOnCorrupt)
+    (S_D : AdaptiveAdversary n SubIn SubOut NQ₂ NR₂ View₂
+      (AdaptiveNetQ n SubIn NQ₁) (AdaptiveNetR SubOut NR₁ View₁))
+    (Z : AdaptiveEnvironment n In Out
+      (AdaptiveNetQ n In (NetQ ⊕ RoutedNetQ n SubIn NQ₁))
+      (AdaptiveNetR Out (NetR ⊕ RoutedNetR SubOut NR₁) (AdaptiveHybridView Viewρ View₁)))
+    (κ : ℕ) (z : List Bool)
+    (hEq : ∀ Z' : AdaptiveEnvironment n SubIn SubOut (AdaptiveNetQ n SubIn NQ₁)
+        (AdaptiveNetR SubOut NR₁ View₁),
+      (adaptiveExec mode π (adaptiveDummyAdversary C₀ _ _) Z' κ z).eval =
+        (adaptiveExec mode φ S_D Z' κ z).eval) :
+    (adaptiveExec mode (composeAdaptive ρ φ) (adaptiveHybridSim mode C₀ S_D) Z κ z).eval =
+      (adaptiveExec mode φ S_D (absorbAdaptiveHybrid mode C₀ ρ Z) κ z).eval := by
+  have hle : adaptiveAdvantage mode (composeAdaptive ρ π) (composeAdaptive ρ φ)
+      (adaptiveDummyAdversary C₀ _ _) (adaptiveHybridSim mode C₀ S_D) Z κ z ≤ 0 := by
+    by_cases hinit : S_D.initial κ = C₀ κ
+    · obtain ⟨target, h⟩ := adaptiveAdvantage_compose_dummy_bound_check mode C₀ hρ_view hπ_view
+        hφ_view S_D Z κ z hinit
+      exact h.trans (by rw [adaptiveAdvantage, hEq, Game.advantage_self])
+    · exact (adaptiveAdvantage_compose_dummy_bound_mismatch mode C₀ S_D Z κ z hinit).trans
+        (by rw [adaptiveAdvantage, hEq, Game.advantage_self])
+  have hcomp :
+      (adaptiveExec mode (composeAdaptive ρ π) (adaptiveDummyAdversary C₀ _ _) Z κ z).eval =
+      (adaptiveExec mode (composeAdaptive ρ φ) (adaptiveHybridSim mode C₀ S_D) Z κ z).eval := by
+    have h0 := congrArg (fun x : ℝ≥0 => (x : ℝ)) (nonpos_iff_eq_zero.mp hle)
+    rw [adaptiveAdvantage, Game.coe_advantage, Game.coe_succProbability,
+      Game.coe_succProbability, NNReal.coe_zero, abs_eq_zero, sub_eq_zero] at h0
+    exact Probability.PMF.ext_bool
+      ((ENNReal.toReal_eq_toReal_iff' (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp h0)
+  rw [← hcomp, adaptiveExec_compose_dummy mode C₀ ρ π hρ_view hπ_view Z κ z, hEq]
 
 open Classical in
 /-- Pointwise-at-`(κ, z)` adaptive composition advantage reduction against the dummy adversary:

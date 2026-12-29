@@ -12,7 +12,7 @@ import CslibFrontier.Crypto.Computational.ShamirIBS.Security.Common
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
 import CslibFrontier.Tactic.GameHop.ROReprogram
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Shamir IBS Security: Game Hops 1–4 (Uniform Nonces, `H₁` Pre-Touch, `H₂` Programming, Simulation)
@@ -94,10 +94,10 @@ private theorem memoize_congr_h1 {N : ℕ} [NeZero N] {k : List Bool}
   simp only [realH1Query, memoize, hab k]
   cases b.lookup k with
   | some u =>
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     exact hf u a b hab
   | none =>
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     exact congrArg (PMF.bind _) (funext fun u => hf u _ _ (h1LookupEqv_cons hab k u))
 
 private theorem shamirExec_congr_h1 {desc : RSADesc}
@@ -115,7 +115,7 @@ private theorem shamirExec_congr_h1 {desc : RSADesc}
   induction prog using OracleComp.induction generalizing st₁ st₂ with
   | pure a => simp [hfin a st₁ st₂ hst]
   | query_bind req cont ih =>
-    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, pmf_norm]
+    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, rhl_inline]
     exact horacle req st₁ st₂ hst _ fun r s₁ s₂ hs => ih r hs
 
 private theorem touchH1_bind_realH1Query {N : ℕ} [NeZero N] {β : Type} (k k' : List Bool)
@@ -130,20 +130,20 @@ private theorem touchH1_bind_realH1Query {N : ℕ} [NeZero N] {β : Type} (k k' 
     have habs : (touchH1 N k' h1).bind (realH1Query N k') = realH1Query N k' h1 := by
       have h := congrArg (PMF.map fun r => (r.1.2, r.2))
         (memoize_repeat (fun _ => PMF.uniformOfFintype (ZMod N)ˣ) k' h1)
-      simpa [touchH1, realH1Query, pmf_norm] using h
+      simpa only [touchH1, realH1Query, rhl_inline, Prod.mk.eta] using h
     rw [habs]
   · have hcomm : (touchH1 N k h1).bind
         (fun h1' => (realH1Query N k' h1').bind fun p => f p.1 p.2) =
         (realH1Query N k' h1).bind fun p => (touchH1 N k p.2).bind fun h1' => f p.1 h1' := by
-      simp only [touchH1, realH1Query, pmf_norm]
+      simp only [touchH1, realH1Query, rhl_inline]
       cases hlk : h1.lookup k <;> cases hlk' : h1.lookup k' <;>
         simp only [memoize, hlk, hlk', List.lookup_cons, beq_false_of_ne hk,
-          beq_false_of_ne (Ne.symm hk), pmf_norm]
+          beq_false_of_ne (Ne.symm hk), rhl_inline]
       · calc _ = (PMF.uniformOfFintype (ZMod N)ˣ).bind fun w =>
               (PMF.uniformOfFintype (ZMod N)ˣ).bind fun v => f v ((k, w) :: (k', v) :: h1) :=
             congrArg (PMF.bind _) (funext fun w => congrArg (PMF.bind _) (funext fun v =>
               hf v _ _ (h1LookupEqv_swap h1 hk w v)))
-          _ = _ := by pmf_swap
+          _ = _ := by rhl_swap left v to_front
     rw [hcomm]
     exact congrArg (PMF.bind _) (funext fun p => htouch p.1 p.2)
 
@@ -194,7 +194,7 @@ private theorem uniformSignOracle_congr_h1 {w : ℕ} {desc : RSADesc}
   rcases st₂ with ⟨h1b, h2b, exb, sgb⟩
   rcases hst with ⟨h1, rfl, rfl, rfl⟩
   rcases req with ⟨op, word⟩
-  cases op <;> simp only [uniformSignOracle, realShamirOracle, reduceCtorEq, ↓reduceIte, pmf_norm]
+  cases op <;> simp only [uniformSignOracle, realShamirOracle, reduceCtorEq, ↓reduceIte, rhl_inline]
   · exact memoize_congr_h1 h1 (fun u c => g (encNat (zmodUnitToNat u)) ⟨c, h2a, exa, sga⟩)
       fun _ _ _ hcc => hg _ _ _ ⟨hcc, rfl, rfl, rfl⟩
   · exact congrArg (PMF.bind _) (funext fun p => hg p.1 ⟨h1a, p.2, exa, sga⟩ ⟨h1b, p.2, exa, sga⟩
@@ -221,13 +221,13 @@ private theorem touchH1_uniformSignOracle_step {w : ℕ} {desc : RSADesc}
         (uniformSignOracle w desc req { st with h1Table := h1' }).bind fun p => g p.1 p.2) =
       (uniformSignOracle w desc req st).bind fun p => g p.1 p.2 := by
   rcases req with ⟨op, word⟩
-  cases op <;> simp only [uniformSignOracle, realShamirOracle, reduceCtorEq, ↓reduceIte, pmf_norm]
+  cases op <;> simp only [uniformSignOracle, realShamirOracle, reduceCtorEq, ↓reduceIte, rhl_inline]
   · exact touchH1_bind_realH1Query k word st.h1Table
       (fun u c => g (encNat (zmodUnitToNat u)) { st with h1Table := c })
       (fun _ _ _ hcc => hg _ _ _ ⟨hcc, rfl, rfl, rfl⟩)
       (fun _ c => htouch _ { st with h1Table := c })
-  · pmf_swap with p
-    exact htouch p.1 { st with h2Table := p.2 }
+  · rhl_swap left h1' after p
+    exact congrArg (PMF.bind _) (funext fun p => htouch p.1 { st with h2Table := p.2 })
   · exact touchH1_bind_realH1Query k word st.h1Table
       (fun u c => g (encNat (extractKeyWord desc (zmodUnitToNat u)))
         { st with h1Table := c, extractLog := word :: st.extractLog })
@@ -243,8 +243,9 @@ private theorem touchH1_uniformSignOracle_step {w : ℕ} {desc : RSADesc}
       (fun _ _ _ hcc => congrArg (PMF.bind _) (funext fun _ => congrArg (PMF.bind _)
         (funext fun _ => hg _ _ _ ⟨hcc, rfl, rfl, rfl⟩)))
       (fun _ c => by
-        pmf_swap with r p
-        exact htouch _ ⟨c, p.2, st.extractLog, im :: st.signLog⟩)
+        rhl_swap left c after p
+        exact congrArg (PMF.bind _) (funext fun r => congrArg (PMF.bind _) (funext fun p =>
+          htouch _ ⟨c, p.2, st.extractLog, im :: st.signLog⟩)))
 
 private theorem touchH1_uniformOracle_exec {w : ℕ} {desc : RSADesc}
     (prog : OracleComp RawShamirSpec (List Bool × List Bool × List Bool)) (k : List Bool)
@@ -257,14 +258,14 @@ private theorem touchH1_uniformOracle_exec {w : ℕ} {desc : RSADesc}
   induction prog using OracleComp.induction generalizing st with
   | pure a =>
     rcases a with ⟨id, msg, sig⟩
-    simp only [interp_norm, pmf_norm, shamirFinishCheck]
+    simp only [interp_norm, rhl_inline, shamirFinishCheck]
     exact touchH1_bind_realH1Query k id st.h1Table
       (fun u _ => (realH2Query w (hashPoint id (decodeSig sig).1 msg) st.h2Table).bind fun p =>
         PMF.pure (verifyWord desc.publicKey (zmodUnitToNat u) (challengeVal p.1) sig &&
           !(st.extractLog.contains id) && !(st.signLog.contains (id, msg))))
       (fun _ _ _ _ => rfl) (fun _ _ => PMF.bind_const _ _)
   | query_bind req cont ih =>
-    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, pmf_norm]
+    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, rhl_inline]
     exact touchH1_uniformSignOracle_step req k st
       (fun r s => ((interpret (uniformSignOracle w desc) (cont r)).run s).bind
         fun p => shamirFinishCheck w desc p.1 p.2)
@@ -283,16 +284,19 @@ private theorem hop2_eq_touchSignOracle {w : ℕ} {desc : RSADesc}
   induction prog using OracleComp.induction generalizing st with
   | pure a => simp
   | query_bind req cont ih =>
-    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, pmf_norm]
+    simp only [PFunctor.FreeM.bind_eq_bind, interp_norm, rhl_inline]
     by_cases hop : req.1 = .hashMsg
     · rcases req with ⟨op, word⟩
       subst hop
       simp only [StateT.run, touchSignOracle, uniformSignOracle, realShamirOracle, reduceCtorEq,
-        ↓reduceIte, pmf_norm]
-      pmf_swap with p
-      exact (touchH1_uniformOracle_exec (cont p.1) (idOfHashPoint word)
-        { st with h2Table := p.2 }).symm.trans (congrArg (PMF.bind _) (funext fun h1' =>
-          ih p.1 { st with h1Table := h1', h2Table := p.2 }))
+        ↓reduceIte, rhl_inline]
+      change _ = (touchH1 desc.modulus (idOfHashPoint word) st.h1Table).bind fun h1' =>
+        (realH2Query w word st.h2Table).bind fun q => _
+      rhl_swap right q to_front
+      exact congrArg (PMF.bind _) (funext fun p =>
+        (touchH1_uniformOracle_exec (cont p.1) (idOfHashPoint word)
+          { st with h2Table := p.2 }).symm.trans (congrArg (PMF.bind _) (funext fun h1' =>
+            ih p.1 { st with h1Table := h1', h2Table := p.2 })))
     · simp only [StateT.run, touchSignOracle, hop, ↓reduceIte]
       exact congrArg (PMF.bind _) (funext fun p => ih p.1 p.2)
 
@@ -308,16 +312,14 @@ private theorem hop1_closeTo_uniformSign {n w : ℕ} (desc : RSADesc)
         ((PMF.pure s).bind (uniformSignOracle w desc req))
         (((fun _ : ShamirOracleOp × List Bool => 1) req : ℕ) * (5 / 2 ^ n : ℝ≥0∞)) := by
     intro ⟨op, word⟩ s
-    simp only [pmf_norm, Prod.mk.eta, Nat.cast_one, one_mul]
+    simp only [rhl_inline, Prod.mk.eta, Nat.cast_one, one_mul]
     cases op <;> try exact (CloseTo.refl _).mono bot_le
-    simp only [realShamirOracle, uniformSignOracle, ↓reduceIte, pmf_norm]
+    simp only [realShamirOracle, uniformSignOracle, ↓reduceIte, rhl_inline]
     refine CloseTo.bind_right _ fun u _ => ?_
-    have hnc : CloseTo (ProbComp.eval (sampleNonceWord n desc.modulus))
-        ((PMF.uniformOfFintype (ZMod desc.modulus)ˣ).map zmodUnitToNat) (5 / 2 ^ n : ℝ≥0∞) := by
-      simpa only [ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_ofNat,
-        ENNReal.coe_pow] using closeTo_sampleNonceWord_uniform desc n hpn hqn
-    simpa only [pmf_norm, add_zero] using hnc.bind (δ := 0) fun _ _ => CloseTo.refl _
-  simpa only [pmf_norm, Prod.mk.eta] using closeTo_run_interpret_simulation (fun _ => 1)
+    simpa only [rhl_inline, add_zero, ENNReal.coe_div (pow_ne_zero n two_ne_zero),
+      ENNReal.coe_ofNat, ENNReal.coe_pow] using
+      (closeTo_sampleNonceWord_uniform desc n hpn hqn).bind (δ := 0) fun _ _ => CloseTo.refl _
+  simpa only [rhl_inline, Prod.mk.eta] using closeTo_run_interpret_simulation (fun _ => 1)
     (realShamirOracle n w desc) (uniformSignOracle w desc) PMF.pure (5 / 2 ^ n : ℝ≥0∞) hstep
     prog hB st
 
@@ -460,15 +462,15 @@ private theorem shamirTouchOracle_eq_lazyProgram {w : ℕ} {desc : RSADesc}
   rw [expandShamirProg, ProbOracleComp.runWith_interpret, runWith_eq_run_interpret]
   refine OracleComp.run_interpret_map_state (touchSignOracle w desc) _ toProgState ?_ prog st
   intro ⟨op, word⟩ s
-  cases op <;> simp only [expandShamirHandler, interp_norm, pmf_norm]
+  cases op <;> simp only [expandShamirHandler, interp_norm, rhl_inline]
   · simp [touchSignOracle, uniformSignOracle, realShamirOracle, shamirLazyH, lazyProgramHandler,
-      shamirActiveReq, shamirInactive, toProgState, pmf_norm]
+      shamirActiveReq, shamirInactive, toProgState, rhl_inline]
   · simp [touchSignOracle, shamirLazyH, lazyProgramHandler, shamirActiveReq, shamirInactive,
       realH2Query, touchH1, toProgState, PMF.map, Function.comp_def]
   · simp [touchSignOracle, uniformSignOracle, realShamirOracle, shamirLazyH, lazyProgramHandler,
-      shamirActiveReq, shamirInactive, toProgState, pmf_norm]
+      shamirActiveReq, shamirInactive, toProgState, rhl_inline]
   · simp [touchSignOracle, uniformSignOracle, shamirLazyH, lazyProgramHandler, shamirActiveReq,
-      shamirInactive, shamirPoint, shamirProgFinish, realH2Query, toProgState, pmf_norm]
+      shamirInactive, shamirPoint, shamirProgFinish, realH2Query, toProgState, rhl_inline]
 
 private theorem hop3_closeTo_overwrite {w : ℕ} {desc : RSADesc}
     (prog : OracleComp RawShamirSpec (List Bool × List Bool × List Bool))
@@ -479,14 +481,12 @@ private theorem hop3_closeTo_overwrite {w : ℕ} {desc : RSADesc}
       ((ProbOracleComp.runWith (shamirOverwriteH w desc) (expandShamirProg prog)
         ([], ([], [], []))).bind fun p => shamirFinishCheck w desc p.1 (ofProgState p.2))
       (((2 * B) * B + (2 * B).choose 2 : ℕ) * (desc.totient : ℝ≥0∞)⁻¹) := by
-  have hlhs : (((interpret (touchSignOracle w desc) prog).run ⟨[], [], [], []⟩).bind
-      fun p => shamirFinishCheck w desc p.1 p.2) =
+  rw [show (((interpret (touchSignOracle w desc) prog).run ⟨[], [], [], []⟩).bind
+        fun p => shamirFinishCheck w desc p.1 p.2) =
       (((interpret (touchSignOracle w desc) prog).run ⟨[], [], [], []⟩).map
         (fun p => (p.1, toProgState p.2))).bind
-        fun p => shamirFinishCheck w desc p.1 (ofProgState p.2) := by
-    rw [PMF.bind_map]
-    rfl
-  rw [hlhs, shamirTouchOracle_eq_lazyProgram prog ⟨[], [], [], []⟩]
+        fun p => shamirFinishCheck w desc p.1 (ofProgState p.2) by simp only [rhl_inline]; rfl,
+    shamirTouchOracle_eq_lazyProgram prog ⟨[], [], [], []⟩]
   have hReq := isCostBounded_expandShamirProg (N := desc.modulus) 1 0 2 (by omega) (by omega)
     (by omega) prog hB
   have hH2 : IsCostBounded (Sum.elim (fun _ => 0)
@@ -518,9 +518,8 @@ private theorem touchH1_map_pow_e (desc : RSADesc) (k : List Bool)
     (h1 : List (List Bool × (ZMod desc.modulus)ˣ)) :
     (touchH1 desc.modulus k h1).map (List.map (Prod.map id (· ^ desc.e))) =
       touchH1 desc.modulus k (h1.map (Prod.map id (· ^ desc.e))) := by
-  simp only [touchH1, PMF.map_comp, Function.comp_def]
-  rw [← realH1Query_map_pow_e]
-  simp only [PMF.map_comp, Function.comp_def]
+  simpa only [touchH1, rhl_inline] using
+    congrArg (PMF.map Prod.snd) (realH1Query_map_pow_e desc k h1)
 
 /-- Simulated 4-channel oracle after Hops 1–4: stores `u` in `H₁`, serves `u ^ e` on `hashId`,
 pre-touches `H₁` on `hashMsg`, extracts `u` directly, and programs `H₂` via `simSignCoreWord`. -/
@@ -573,36 +572,30 @@ private theorem simOverwrite_step {w : ℕ} (desc : RSADesc) (he2 : 2 ≤ desc.e
         (mapStatePowE desc st) := by
   rw [ProbOracleComp.runWith, runWith_eq_run_interpret]
   rcases req with ⟨op, word⟩
-  cases op <;> simp only [expandShamirHandler, interp_norm, pmf_norm] <;>
+  cases op <;> simp only [expandShamirHandler, interp_norm, rhl_inline] <;>
     simp only [simOverwriteOracle, shamirOverwriteH, overwriteProgramHandler, shamirActiveReq,
-      shamirInactive, Bool.false_eq_true, ↓reduceDIte, mapStatePowE, StateT.run, pmf_norm]
-  · rw [← realH1Query_map_pow_e desc word st.h1Table, PMF.bind_map]
-    rfl
-  · rw [← touchH1_map_pow_e desc (idOfHashPoint word) st.h1Table, PMF.bind_map]
-    simp only [realH2Query, pmf_norm]
-    exact congrArg (PMF.bind _) (funext fun _ => by simp [PMF.map, Function.comp_def])
-  · rw [← realH1Query_map_pow_e desc word st.h1Table, PMF.bind_map]
+      shamirInactive, Bool.false_eq_true, ↓reduceDIte, mapStatePowE, StateT.run, PMF.map,
+      rhl_inline]
+  · simp only [← realH1Query_map_pow_e desc word st.h1Table, PMF.map, rhl_inline]
+  · simp only [← touchH1_map_pow_e desc (idOfHashPoint word) st.h1Table, realH2Query, PMF.map,
+      rhl_inline]
+  · simp only [← realH1Query_map_pow_e desc word st.h1Table, PMF.map, rhl_inline]
     exact congrArg (PMF.bind _) (funext fun p => by simp [extractKeyWord_eq_zpow, pow_e_inv])
   · set im := (Decoder.bits.pair Decoder.bits).decode word
-    rw [← realH1Query_map_pow_e desc im.1 st.h1Table, PMF.bind_map]
-    simp only [pmf_norm]
+    simp only [← realH1Query_map_pow_e desc im.1 st.h1Table, PMF.map, rhl_inline]
     refine congrArg (PMF.bind _) (funext fun p => ?_)
-    pmf_hoist (BitString.uniformList w)
+    rhl_swap left chBits to_front
+    rhl_swap right c to_front
     refine Probability.PMF.bind_congr_on_support _ _ _ fun chBits hch => ?_
     obtain ⟨v, hv⟩ : ∃ x : Fin w → Bool, List.ofFn x = chBits := by
       simpa [BitString.uniformList] using hch
     have hcop : (challengeVal chBits).Coprime desc.e := coprime_challengeVal (by simp [← hv]) hw
-    have hsk : extractKeyWord desc (zmodUnitToNat (p.1 ^ desc.e)) = zmodUnitToNat p.1 := by
-      rw [extractKeyWord_eq_zpow, pow_e_inv]
     have hwrap := congrArg (PMF.map fun sig =>
       (sig, (hashPoint im.1 (decodeSig sig).1 im.2, chBits) :: st.h2Table,
         (p.2.map (Prod.map id (· ^ desc.e)), st.extractLog, im :: st.signLog)))
       (pmf_simSignCoreWord_eq_signCoreWord desc he2 hcop p.1)
-    have hsig : ∀ r : (ZMod desc.modulus)ˣ, (decodeSig (signCoreWord desc.modulus desc.e
-        (zmodUnitToNat p.1) (zmodUnitToNat r) (challengeVal chBits))).1 =
-        commitWord desc.modulus desc.e (zmodUnitToNat r) := fun r => by
-      simp [signCoreWord, decodeSig_encodeSig]
-    simpa only [shamirPoint, shamirProgFinish, hsk, PMF.map, pmf_norm, hsig] using hwrap
+    simpa only [shamirPoint, shamirProgFinish, extractKeyWord_eq_zpow, pow_e_inv, PMF.map,
+      rhl_inline, signCoreWord, decodeSig_encodeSig] using hwrap
 
 private theorem hop4_eq_simSign {w : ℕ} (desc : RSADesc) (he2 : 2 ≤ desc.e)
     (hw : 2 ^ w < desc.e.minFac)
@@ -621,11 +614,11 @@ private theorem hop4_eq_simSign {w : ℕ} (desc : RSADesc) (he2 : 2 ≤ desc.e)
       (fun req s => by
         simpa only [ProbOracleComp.runWith, runWith_eq_run_interpret] using
           simOverwrite_step desc he2 hw (w := w) req s) prog st
-  rw [← hrun, PMF.bind_map]
-  refine congrArg (PMF.bind _) (funext fun ⟨⟨id, msg, sig⟩, s⟩ => ?_)
-  simp only [shamirSimFinishCheck, shamirFinishCheck, mapStatePowE, ofProgState, pmf_norm]
-  rw [← realH1Query_map_pow_e desc id s.h1Table, PMF.bind_map]
-  rfl
+  rw [← hrun]
+  simp only [rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun ⟨⟨id, msg, sig⟩, s⟩ => by
+    simp only [shamirSimFinishCheck, shamirFinishCheck, mapStatePowE, ofProgState,
+      ← realH1Query_map_pow_e desc id s.h1Table, rhl_inline])
 
 private theorem rsaDesc_totient_inv_le {n : ℕ} (desc : RSADesc) (hpn : n ≤ desc.p.size) :
     (desc.totient : ℝ≥0∞)⁻¹ ≤ (4 : ℝ≥0∞) / 2 ^ n := by

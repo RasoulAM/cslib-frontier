@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Algorithms.Reachability.BreadthFirst
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Configurations
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Space
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
@@ -45,7 +44,8 @@ until no new view appears, under any space bound, is
   `Turing.MultiTapeNTM.computableInPolyTime_acceptingView`,
   `Turing.MultiTapeNTM.computableInPolyTime_initView`: the successors, the accepting test and the
   initial view in polynomial time.
-* `Turing.MultiTapeTM.ComputableInPolyTime.expand`: a round in polynomial time.
+* `Turing.MultiTapeTM.ComputableInPolyTime.expandWith`,
+  `Turing.MultiTapeTM.ComputableInPolyTime.expand`: a (parameterized) round in polynomial time.
 * `Turing.MultiTapeNTM.length_encList_search_le`: under any space bound, the views found by any
   number of rounds are few and short.
 * `Turing.MultiTapeNTM.exists_computableInPolyTime_search`: under a logarithmic space bound,
@@ -136,22 +136,36 @@ theorem insertNew : ComputableInPolyTime
     (encList enc) := by
   polytime [Cslib.Reachability.insertNew]
 
-/-- **A round of breadth-first search is polynomial-time** when the successors are: the found
-elements and their successors are at most polynomially many and long. -/
-theorem expand {succ : α → List α} (hsucc : ComputableInPolyTime succ enc (encList enc)) :
-    ComputableInPolyTime (Cslib.Reachability.expand succ) (encList enc) (encList enc) := by
-  have hlist : ComputableInPolyTime (fun found : List α => found.flatMap succ)
-      (encList enc) (encList enc) := by polytime
+/-- **A parameterized round of breadth-first search is polynomial-time** when the successor list
+function is polynomial-time in the parameter and current element. -/
+theorem expandWith {γ : Type} {encG : γ ↪ List Bool} {succ : γ → α → List α}
+    (hsucc : ComputableInPolyTime (fun p : γ × α => succ p.1 p.2) (encProd encG enc)
+      (encList enc)) :
+    ComputableInPolyTime (fun p : γ × List α => Cslib.Reachability.expand (succ p.1) p.2)
+      (encProd encG (encList enc)) (encList enc) := by
+  have hlist : ComputableInPolyTime (fun p : γ × List α => p.2.flatMap (succ p.1))
+      (encProd encG (encList enc)) (encList enc) :=
+    flatMapWithInput (snd encG (encList enc)) (by polytime)
   refine foldlWithInput_of_bounded_growth
-    (step := fun _ acc a => Cslib.Reachability.insertNew acc a) id'
+    (step := fun _ acc a => Cslib.Reachability.insertNew acc a) (snd encG (encList enc))
     ⟨hlist, by polytime [Cslib.Reachability.insertNew], inferInstance, inferInstance⟩
-    (growth := fun found => 2 * (encList enc (found.flatMap succ)).length + 1)
+    (growth := fun p => 2 * (encList enc (p.2.flatMap (succ p.1))).length + 1)
     ⟨by growth_poly [hlist], fun _ _ a ha => ?_⟩
   unfold Cslib.Reachability.insertNew
   split_ifs
   · omega
   · have := SizedListEncoding.length_elem_le (encA := enc) (encL := encList enc) _ a ha
     enc_len [encList_append, List.append_nil]
+
+/-- **A round of breadth-first search is polynomial-time** when the successors are: the found
+elements and their successors are at most polynomially many and long. -/
+theorem expand {succ : α → List α} (hsucc : ComputableInPolyTime succ enc (encList enc)) :
+    ComputableInPolyTime (Cslib.Reachability.expand succ) (encList enc) (encList enc) := by
+  have hexp : ComputableInPolyTime
+      (fun p : Unit × List α => Cslib.Reachability.expand succ p.2)
+      (encProd encUnit (encList enc)) (encList enc) :=
+    expandWith (encG := encUnit) (succ := fun _ => succ) (by polytime)
+  exact hexp.comp (g := fun found : List α => ((), found)) (by polytime)
 
 end Turing.MultiTapeTM.ComputableInPolyTime
 

@@ -314,9 +314,8 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
       rfl
     rw [← uniformList_map_labelOfWord k query.fn.circuit.n, PMF.bind_map]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun coins _ => ?_
-    simp only [Function.comp_def, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, hdec]
-    rw [runWith_buildView_eq hash query.fn hguard.1 coins oracle s, PMF.bind_map]
-    rfl
+    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, hdec,
+      runWith_buildView_eq hash query.fn hguard.1 coins oracle s, rhl_inline]
   · rw [ite_eq_right hguard, ite_eq_right hguard]
 
 /-- **The word reduction runs the typed reduction.** Against every fixed oracle `O`, the
@@ -360,13 +359,10 @@ private theorem eval_prvView (k : ℕ) (q : Query XorAndCircuit)
       (ProbComp.eval (garble (toCircuit q.fn) (CCR.atLevel hash k) (slotTweak _ k))).map
         fun G => viewWord k _ (G.view (BitString.ofList q.fn.circuit.n q.input)) := by
   have hcoins : (scheme hash).coins k q.fn = (k + 1) + q.fn.circuit.n * (k + 2) := rfl
-  simp only [Scheme.prvView, garble, bind_pure_comp, ProbComp.eval_map, ProbComp.eval_bind,
-    Scheme.eval_garble, ProbComp.eval_uniform, hcoins, PMF.map_comp, Function.comp_def,
-    PMF.uniformOfFintype_bind_map,
-    ← uniformList_map_offsetKey_labels (Equiv.refl (Fin q.fn.circuit.n)) k]
-  refine congrArg _ (funext fun coins => ?_)
-  dsimp only [Function.comp_apply]
-  congr 1
+  simp only [Scheme.prvView, garble, bind_pure_comp, Scheme.eval_garble, ProbComp.eval_uniform,
+    hcoins, PMF.uniformOfFintype_bind_map,
+    ← uniformList_map_offsetKey_labels (Equiv.refl (Fin q.fn.circuit.n)) k, rhl_inline]
+  refine congrArg (PMF.map · _) (funext fun coins => ?_)
   rw [gb_eq_encodeGarbled]
   simp only [viewWord, encodeGarbled, Garbled.view, PrvView.mk.injEq]
   exact ⟨rfl, PointPermute.projectiveEncode_labelBits (n := q.fn.circuit.n) _ hx, rfl⟩

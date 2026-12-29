@@ -28,7 +28,7 @@ largest current when it is small, and its largest power `E² / (4 R₀)` when it
 ends of a wide range the power is nearly zero. So the check never takes the largest power found at
 corners as the worst case. It takes the product bound: with the voltage in `[v₁, v₂]` and the
 current in `[i₁, i₂]` at every operating point, `v i` is at most the greatest of the four products
-of the ends (`SignalRange.mulMax`). This is an upper bound and in general not the exact maximum.
+of the ends (`RatInterval.mulMax`). This is an upper bound and in general not the exact maximum.
 
 The bounds `R_max i_max²` and `v_max² / R_min` of a part-stress worksheet for a resistor are not
 provided. Computed from the same exact ranges they are never smaller than the product bound, since
@@ -44,14 +44,15 @@ of pieces, and the claim follows when the pieces cover the box.
 
 ## Main definitions
 
-* `SignalRange.hull`, `SignalRange.mulMax`.
-* `Dissipation` and its `Holds`, `wellPosed`, `boundOn`, `checkOn`, `check`, `powersOn` and
-  `violationsOn`.
+* `Dissipation` and its `HoldsAt` (the claim at one instance), `Holds`, `wellPosed`, `boundOn`,
+  `checkOn`, `check`, `powersOn` and `violationsOn`.
 
 ## Main results
 
 * `Dissipation.power_le_boundOn`: for well-posed data, the power at every operating point of an
   instance in a part of the box is at most the product bound of that part.
+* `Dissipation.holdsAt_of_checkOn`: an accepted check over pieces proves the claim at every
+  instance in a piece.
 * `Dissipation.holds_of_checkOn`, `Dissipation.holds_of_check`, `Dissipation.holds_of_check_cut`:
   an accepted check proves the claim, for pieces that cover the box, for the whole box, and for
   the pieces along one parameter.
@@ -67,52 +68,6 @@ public section
 open Set Cslib.LinearAlgebra
 
 namespace Cslib.Electrical
-
-namespace SignalRange
-
-/-- The least range that contains the numbers of a list; `[0, 0]` for the empty list. -/
-@[expose] def hull (l : List ℚ) : SignalRange :=
-  l.foldl (fun r y => ⟨min r.lo y, max r.hi y⟩) ⟨l.headD 0, l.headD 0⟩
-
-private theorem foldl_hull (l : List ℚ) (r : SignalRange) :
-    (l.foldl (fun r y => (⟨min r.lo y, max r.hi y⟩ : SignalRange)) r).lo ≤ r.lo ∧
-      r.hi ≤ (l.foldl (fun r y => (⟨min r.lo y, max r.hi y⟩ : SignalRange)) r).hi ∧
-      ∀ y ∈ l, (l.foldl (fun r y => (⟨min r.lo y, max r.hi y⟩ : SignalRange)) r).lo ≤ y ∧
-        y ≤ (l.foldl (fun r y => (⟨min r.lo y, max r.hi y⟩ : SignalRange)) r).hi := by
-  induction l generalizing r with
-  | nil => simp
-  | cons x l ih =>
-    obtain ⟨h₁, h₂, h₃⟩ := ih ⟨min r.lo x, max r.hi x⟩
-    refine ⟨h₁.trans (min_le_left _ _), (le_max_left _ _).trans h₂, fun y hy => ?_⟩
-    rcases List.mem_cons.1 hy with rfl | hy
-    · exact ⟨h₁.trans (min_le_right _ _), (le_max_right _ _).trans h₂⟩
-    · exact h₃ y hy
-
-/-- The hull of a list contains its numbers. -/
-theorem mem_hull {l : List ℚ} {y : ℚ} (h : y ∈ l) : (hull l).lo ≤ y ∧ y ≤ (hull l).hi :=
-  (foldl_hull l _).2.2 y h
-
-/-- The greatest product of a number of the range `v` and a number of the range `i`: the greatest
-of the four products of their ends. -/
-@[expose] def mulMax (v i : SignalRange) : ℚ :=
-  max (max (v.lo * i.lo) (v.lo * i.hi)) (max (v.hi * i.lo) (v.hi * i.hi))
-
-/-- A product of a number in `v` and a number in `i` is at most `mulMax v i`. -/
-theorem mul_le_mulMax {v i : SignalRange} {x y : ℝ} (hx : x ∈ v.toSet) (hy : y ∈ i.toSet) :
-    x * y ≤ (mulMax v i : ℝ) := by
-  simp only [toSet, mem_Icc] at hx hy
-  simp only [mulMax, Rat.cast_max, Rat.cast_mul]
-  rcases le_total 0 y with h | h
-  · refine (mul_le_mul_of_nonneg_right hx.2 h).trans (le_max_of_le_right ?_)
-    rcases le_total 0 (v.hi : ℝ) with hb | hb
-    · exact le_max_of_le_right (mul_le_mul_of_nonneg_left hy.2 hb)
-    · exact le_max_of_le_left (mul_le_mul_of_nonpos_left hy.1 hb)
-  · refine (mul_le_mul_of_nonpos_right hx.1 h).trans (le_max_of_le_left ?_)
-    rcases le_total 0 (v.lo : ℝ) with ha | ha
-    · exact le_max_of_le_right (mul_le_mul_of_nonneg_left hy.2 ha)
-    · exact le_max_of_le_left (mul_le_mul_of_nonpos_left hy.1 ha)
-
-end SignalRange
 
 namespace Text
 
@@ -158,13 +113,17 @@ value. -/
 @[expose] noncomputable def power {n nb : ℕ} (φ : Fin n → ℝ) (i : Fin nb → ℝ) : ℝ :=
   (S.voltage P).reading.eval φ i * S.current.reading.eval φ i
 
-/-- **The claim**: for every admitted instance and all input values in their ranges there is
-exactly one operating point, and the power of the element is at most `maxPower` there. -/
-@[expose] def Holds : Prop :=
-  ∀ θ, S.tol.Admits θ → ∀ u, (S.circuit P θ).InputsWithin S.sources u →
+/-- **The claim at the instance `θ`**: for all input values in their ranges there is exactly one
+operating point, and the power of the element is at most `maxPower` there. -/
+@[expose] def HoldsAt (θ : List ℚ) : Prop :=
+  ∀ u, (S.circuit P θ).InputsWithin S.sources u →
     (∃! z : (Fin (S.circuit P θ).nodes → ℝ) × (Fin (S.circuit P θ).branches.length → ℝ),
       (S.circuit P θ).IsOperatingPoint u z.1 z.2) ∧
     ∀ φ i, (S.circuit P θ).IsOperatingPoint u φ i → S.power P φ i ≤ S.maxPower
+
+/-- **The claim**: for every admitted instance and all input values in their ranges there is
+exactly one operating point, and the power of the element is at most `maxPower` there. -/
+@[expose] def Holds : Prop := ∀ θ, S.tol.Admits θ → S.HoldsAt P θ
 
 /-- **The structural check**: the voltage and the current of the element are well-posed DC range
 data (`DCRange.wellPosed`); in particular the branch is a branch of the netlist. -/
@@ -175,8 +134,8 @@ of the corner voltages of `D'` and a number in the range of its corner currents.
 data and a part whose corners are admitted it is an upper bound of the power on `D'`
 (`power_le_boundOn`); it is not the power at a corner. -/
 @[expose] def boundOn (D' : ToleranceDecl) : ℚ :=
-  SignalRange.mulMax (SignalRange.hull (((S.voltage P).readingsOn P D').map (·.value)))
-    (SignalRange.hull ((S.current.readingsOn P D').map (·.value)))
+  RatInterval.mulMax (RatInterval.hull (((S.voltage P).readingsOn P D').map (·.value)))
+    (RatInterval.hull ((S.current.readingsOn P D').map (·.value)))
 
 /-- **The check over pieces**: the data are well posed, and each piece has its corners in the box
 and its product bound at most `maxPower`. The claim follows when the pieces cover the box
@@ -221,24 +180,29 @@ theorem power_le_boundOn (hw : S.wellPosed P = true) {D' : ToleranceDecl}
     {i : Fin (S.circuit P θ).branches.length → ℝ} (hop : (S.circuit P θ).IsOperatingPoint u φ i) :
     S.power P φ i ≤ S.boundOn P D' := by
   obtain ⟨hv, hi⟩ := wellPosed_iff.1 hw
-  exact SignalRange.mul_le_mulMax
+  exact RatInterval.mul_le_mulMax
     (DCRange.eval_mem_Icc_of_readingsOn hv hsub
-      (fun w h => SignalRange.mem_hull (List.mem_map_of_mem h)) hθ hu hop)
+      (fun w h => RatInterval.mem_hull (List.mem_map_of_mem h)) hθ hu hop)
     (DCRange.eval_mem_Icc_of_readingsOn hi hsub
-      (fun w h => SignalRange.mem_hull (List.mem_map_of_mem h)) hθ hu hop)
+      (fun w h => RatInterval.mem_hull (List.mem_map_of_mem h)) hθ hu hop)
+
+/-- **An accepted check over pieces proves the claim at every instance in a piece.** -/
+theorem holdsAt_of_checkOn {Ds : List ToleranceDecl} (h : S.checkOn P Ds = true) {θ : List ℚ}
+    (hθ : ∃ D' ∈ Ds, D'.Admits θ) : S.HoldsAt P θ := by
+  simp only [checkOn, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hw, hDs⟩ := h
+  obtain ⟨D', hD', hθ'⟩ := hθ
+  obtain ⟨hsub, hb⟩ := hDs D' hD'
+  have hsub' := fun θc hc => ToleranceDecl.admits_iff.1 (hsub θc hc)
+  intro u hu
+  refine ⟨DCRange.existsUnique_isOperatingPoint (wellPosed_iff.1 hw).1
+    (ToleranceDecl.admits_of_forall_corner hsub' hθ') u, fun φ i hop => ?_⟩
+  exact (power_le_boundOn hw hsub' hθ' hu hop).trans (by exact_mod_cast hb)
 
 /-- **An accepted check over pieces that cover the box proves the claim.** -/
 theorem holds_of_checkOn {Ds : List ToleranceDecl} (h : S.checkOn P Ds = true)
-    (hcover : ∀ θ, S.tol.Admits θ → ∃ D' ∈ Ds, D'.Admits θ) : S.Holds P := by
-  simp only [checkOn, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hw, hDs⟩ := h
-  intro θ hθ u hu
-  refine ⟨DCRange.existsUnique_isOperatingPoint (wellPosed_iff.1 hw).1 hθ u, fun φ i hop => ?_⟩
-  obtain ⟨D', hD', hθ'⟩ := hcover θ hθ
-  obtain ⟨hsub, hb⟩ := hDs D' hD'
-  refine (power_le_boundOn hw (fun θc hc => ToleranceDecl.admits_iff.1 (hsub θc hc)) hθ' hu
-    hop).trans ?_
-  exact_mod_cast hb
+    (hcover : ∀ θ, S.tol.Admits θ → ∃ D' ∈ Ds, D'.Admits θ) : S.Holds P :=
+  fun θ hθ => holdsAt_of_checkOn h (hcover θ hθ)
 
 /-- **An accepted check proves the claim**: for every admitted instance of the netlist and all
 input values in their ranges there is exactly one operating point, and the power of the element is

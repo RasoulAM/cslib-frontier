@@ -242,19 +242,17 @@ private theorem spongeCompleteCache_step_P_miss {M R : Type} [DecidableEq M] [Fi
   have hpull (r : R) : spongeCompleteCache (((m, j), r) :: c) =
       (spongeCompleteOn c ((c.map (·.1.1)).filter (· ≠ m))).bind fun cache =>
         (spongeFillMsg (((m, j), r) :: c) m).map fun d => Function.update cache m (some d) := by
-    unfold spongeCompleteCache
-    dsimp only [Function.comp_def]
+    simp only [spongeCompleteCache, rhl_inline]
     rw [List.map_cons, spongeCompleteOn_cons_mem_pull _ m _ List.mem_cons_self]
     simp only [List.filter_cons, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
       ↓reduceIte]
     congr 1
     exact spongeCompleteOn_congr fun m' hm' i => List.lookup_cons_of_ne fun h =>
-      (by simpa using (List.mem_filter.mp hm').2 : m' ≠ m) (Prod.mk.inj h).1
+      (of_decide_eq_true (List.mem_filter.mp hm').2) (Prod.mk.inj h).1
   rw [← PMF.map_bind, spongeCompleteCache_answer]
   simp only [rhl_inline, hpull]
   rhl_swap left a to_front
-  congr 1
-  funext cache
+  refine congrArg _ (funext fun cache => ?_)
   simpa only [rhl_inline] using congrArg
     (PMF.map fun p : R × (Fin (k + 1) → R) => (p.1, Function.update cache m (some p.2)))
     (spongeFillMsg_bind_cons c m j hc)
@@ -348,7 +346,9 @@ private theorem spongeCompleteCache_step_H {M R : Type} [DecidableEq M] [Fintype
       | cons j₀ js ih =>
         intro acc
         rw [List.foldl_cons, ih]
-        cases acc.lookup (m, j₀) <;> simp
+        cases acc.lookup (m, j₀) <;>
+          simp only [List.map_cons, List.filter_cons, ne_eq, not_true_eq_false, decide_false,
+            Bool.false_eq_true, ↓reduceIte]
     exact hfold (List.finRange (k + 1)) c
   rw [Probability.PMF.bind_congr_on_support _ _ _ fun d hd => by
     have hagree : ∀ j r, c.lookup (m, j) = some r → d j = r := fun j r hl => by
@@ -357,11 +357,10 @@ private theorem spongeCompleteCache_step_H {M R : Type} [DecidableEq M] [Fintype
     have hcc : spongeCompleteCache (spongeInsertMissing m d c) =
         (spongeCompleteOn c ((c.map (·.1.1)).filter (· ≠ m))).map
           fun cache => Function.update cache m (some d) := by
-      unfold spongeCompleteCache
-      dsimp only [Function.comp_def] at hmem ⊢
+      simp only [spongeCompleteCache, rhl_inline] at hmem ⊢
       rw [spongeCompleteOn_cons_mem_pull _ m _ hmem, spongeFillMsg_eq_pure hall, hfilt_ne,
         spongeCompleteOn_congr (c₂ := c) fun m' hm' j =>
-          hother m' j (by simpa using (List.mem_filter.mp hm').2)]
+          hother m' j (of_decide_eq_true (List.mem_filter.mp hm').2)]
       simp only [PMF.map, rhl_inline]
     rw [hcc, PMF.map_comp]]
   simp only [spongeCompleteCache_answer, PMF.map, rhl_inline]

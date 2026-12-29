@@ -148,12 +148,9 @@ private theorem isPPTOn_sampleModNat_unary {α : Type} {input : α ↪ List Bool
       (encProd input encNat) encUnary :=
     ComputableInPolyTime.binary_min_unary' (hmodulus.comp (by fun_prop)) (by fun_prop)
   refine (hbin.map_with (f := fun a b => min (modulus a) b) hmin).congr fun a => ?_
-  rw [ProbComp.eval_map]
-  conv_rhs => rw [← PMF.map_id (ProbComp.eval _)]
-  refine PMF.map_congr_on_support _ _ _ fun r hr => ?_
-  rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff] at hr
-  obtain ⟨x, -, rfl⟩ := hr
-  exact Nat.min_eq_right (Nat.le_of_lt (Nat.mod_lt x.val (hpos a)))
+  simp only [rhl_inline, ProbComp.eval_sampleModNat]
+  exact PMF.map_congr_on_support _ _ _ fun x _ =>
+    Nat.min_eq_right (Nat.le_of_lt (Nat.mod_lt x.val (hpos a)))
 
 @[local fun_prop]
 private theorem isPPTOn_sampleLabelWord {α : Type} {input : α ↪ List Bool} {k m len : α → ℕ}
@@ -675,9 +672,10 @@ private theorem closeTo_sampleProjTable (k : ℕ) (ms ks : List ℕ) (i j : Fin 
           Label (sortMod ms) (sortKeyLen ks) j)).map (projTableToWord ms ks) =
       (PMF.iid ((PMF.uniformOfFintype (Label (sortMod ms) (sortKeyLen ks) j)).map
           (labelToWord ms ks)) (m - 1)).map List.ofFn := by
-    rw [PMF.iid_map, PMF.iid_uniformOfFintype, PMF.map_comp]
+    simp only [PMF.iid_map, PMF.iid_uniformOfFintype, rhl_inline]
     relabel_uniform (Equiv.arrowCongr e.symm (Equiv.refl _)) with R
-    refine List.ext_getElem (by simp [projTableToWord, m]) fun r hr1 _ => ?_
+    refine List.ext_getElem (by simp only [projTableToWord, List.length_map, List.length_range,
+      List.length_ofFn, m]) fun r hr1 _ => ?_
     simp only [projTableToWord, List.length_map, List.length_range] at hr1
     simp only [projTableToWord, Function.comp_apply, List.getElem_map, List.getElem_range,
       List.getElem_ofFn, hr1, ↓reduceDIte, Equiv.arrowCongr_apply, Equiv.refl_apply,
@@ -722,7 +720,7 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
         have hnot2 : ¬ (2 ≤ g.toShape.kind) := by simp [WordBMRGate.toShape, h0]
         simp only [tablesToWord, simTablesSampleCount, List.length_cons, List.map_cons,
           OracleComp.iterate_succ_bind, simTablesStep, List.isEmpty_cons, Bool.false_eq_true,
-          List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, pure_bind, hstepSorts]
+          List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, rhl_inline, hstepSorts]
         exact closeTo_sampleSimTables_buildGates k ms ks gs _ outs _ _ acc
       · rw [dite_eq_right h0]
         by_cases h1 : g.kind = 1
@@ -735,7 +733,7 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
           have hnot2 : ¬ (2 ≤ g.toShape.kind) := by simp [WordBMRGate.toShape, h1]
           simp only [tablesToWord, simTablesSampleCount, List.length_cons, List.map_cons,
             OracleComp.iterate_succ_bind, simTablesStep, List.isEmpty_cons, Bool.false_eq_true,
-            List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, pure_bind, hstepSorts]
+            List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, rhl_inline, hstepSorts]
           exact closeTo_sampleSimTables_buildGates k ms ks gs _ outs _ _ acc
         · have h2 := admissibleGate_proj_parts ms Γ g hg h0 h1
           rw [dite_eq_right h1]

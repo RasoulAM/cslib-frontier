@@ -8,15 +8,18 @@ module
 -- upstream: local-only (test)
 
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
+import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMWWordExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Certificates
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Realize
+import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
 import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
 import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontierTests.Crypto.Pairing
 import Mathlib.Tactic.NormNum.Prime
 
@@ -2218,5 +2221,1228 @@ private example :
     fun h => h2 (h.toEmulatesOn_runtime (.const 0) fun _ _ => negligible_zero)⟩
 
 end MaliciousGMW2WordExecCutTests
+
+/-! ### Three-party helper-assisted OT (`HelperOT.{Ports,Certificates,ExecCut}`) -/
+
+section HelperOTExecCutTests
+
+open Cslib.Crypto.Protocols.UC.HelperOT hiding fot
+open Turing.MultiTapeTM
+open scoped NNReal
+
+/-! #### Computable message decoders and alternate backdoor port -/
+
+private def hotZ1Equiv : ZMod 1 ≃ Unit where
+  toFun _ := ()
+  invFun _ := 0
+  left_inv _ := Subsingleton.elim _ _
+  right_inv _ := rfl
+
+private def hotZ2Equiv : ZMod 2 ≃ Bool where
+  toFun x := decide (x = 1)
+  invFun b := if b then 1 else 0
+  left_inv := by decide
+  right_inv := by decide
+
+private def hotZ3Equiv : ZMod 3 ≃ Option Bool where
+  toFun x := if x.val = 0 then none else some (decide (x.val = 2))
+  invFun
+    | none => 0
+    | some false => 1
+    | some true => 2
+  left_inv := by decide
+  right_inv := by decide
+
+private def hotZ4Equiv : ZMod 4 ≃ Bool ⊕ Bool where
+  toFun x := if x.val < 2 then .inl (decide (x.val = 1)) else .inr (decide (x.val = 3))
+  invFun
+    | .inl false => 0
+    | .inl true => 1
+    | .inr false => 2
+    | .inr true => 3
+  left_inv := by decide
+  right_inv := by decide
+
+private def hotIntEquiv : ℤ ≃ ℕ ⊕ ℕ where
+  toFun
+    | .ofNat n => .inl n
+    | .negSucc n => .inr n
+  invFun
+    | .inl n => .ofNat n
+    | .inr n => .negSucc n
+  left_inv
+    | .ofNat _ => rfl
+    | .negSucc _ => rfl
+  right_inv
+    | .inl _ => rfl
+    | .inr _ => rfl
+
+private abbrev hotDecZ1 := Decoder.unit.mapEquiv hotZ1Equiv
+private abbrev hotDecZ2 := Decoder.bool.mapEquiv hotZ2Equiv
+private abbrev hotDecZ3 := (Decoder.option Decoder.bool).mapEquiv hotZ3Equiv
+private abbrev hotDecZ4 := (Decoder.sum Decoder.bool Decoder.bool).mapEquiv hotZ4Equiv
+private abbrev hotDecZ6 := hotDecZ3.pair hotDecZ2
+private abbrev hotDecInt := (Decoder.sum Decoder.unary Decoder.unary).mapEquiv hotIntEquiv
+private abbrev hotUnitPort : WordPort Unit Unit := WordPort.ofDecoder .unit .unit
+
+/-- Alternate `OTBackdoor` port swapping the `deliver` and `abort` tag bits. -/
+private def hotAltBackPort : WordPort OTBackdoor OTBackdoorReply :=
+  WordPort.ofEquiv
+    { toFun := fun | .query => none | .deliver => some true | .abort => some false
+      invFun := fun | none => .query | some true => .deliver | some false => .abort
+      left_inv := fun b => by cases b <;> rfl
+      right_inv := fun | none => rfl | some false => rfl | some true => rfl }
+    (Decoder.option Decoder.bool) otBackdoorReplyEquiv (Decoder.option otStatusDecoder)
+
+private abbrev hotHonestSets : List (Finset (Fin 3)) := [∅, {0}, {1}, {0, 1}]
+private abbrev hotCorruptSets : List (Finset (Fin 3)) := [{2}, {0, 2}, {1, 2}, {0, 1, 2}]
+
+private theorem hot_dyad_z1 : ∃ k, Fintype.card (ZMod 1) = 2 ^ k := ⟨0, by decide⟩
+private theorem hot_dyad_z2 : ∃ k, Fintype.card (ZMod 2) = 2 ^ k := ⟨1, by decide⟩
+private theorem hot_dyad_z4 : ∃ k, Fintype.card (ZMod 4) = 2 ^ k := ⟨2, by decide⟩
+
+private theorem hot_not_dyad_z3 : ¬ ∃ k, Fintype.card (ZMod 3) = 2 ^ k := by
+  rintro ⟨k, hk⟩
+  rw [ZMod.card] at hk
+  rcases k with _ | _ | k
+  · simp at hk
+  · simp at hk
+  · have : 2 ^ 2 ≤ 2 ^ (k + 2) := Nat.pow_le_pow_right (by omega) (by omega)
+    omega
+
+private theorem hot_not_dyad_z6 : ¬ ∃ k, Fintype.card (ZMod 3 × ZMod 2) = 2 ^ k := by
+  rintro ⟨k, hk⟩
+  rw [Fintype.card_prod, ZMod.card, ZMod.card] at hk
+  rcases k with _ | _ | _ | k
+  · simp at hk
+  · simp at hk
+  · simp at hk
+  · have : 2 ^ 3 ≤ 2 ^ (k + 3) := Nat.pow_le_pow_right (by omega) (by omega)
+    omega
+
+private theorem hot_unaryDraw_isPPT : IsPPTOn encUnary encBits (fun κ => pure (encUnary κ)) :=
+  (ComputableInPolyTime.of_eq (f := encUnary) (encIn := encUnary) (encOut := encBits)
+    fun _ => rfl).isPPTOn
+
+private theorem hot_poly_add (c : ℕ) : PolynomiallyBounded (fun κ => κ + c) :=
+  PolynomiallyBounded.of_forall_le (c + 1) 1 fun κ => by
+    rw [pow_one]
+    nlinarith
+
+/-! #### Port wire layouts, round-trips, tight length bounds, and finiteness -/
+
+/-- Exact computable wire layouts, equivalence pins, round-trips across all constructors, and
+empty/malformed-word decoding for `Bool` (without `AddCommGroup`). -/
+private example :
+    let ip := helperOTInputPort Decoder.bool
+    let pp := helperOTPartyPort Decoder.bool
+    let np := helperOTNetPort Decoder.bool
+    let rp := helperOTRealNetPort Decoder.bool
+    let idp := helperOTIdealNetPort Decoder.bool
+    HelperOTNetQ.equivSum Bool .abort = .inl none ∧
+    HelperOTNetQ.equivSum Bool (.corruptH2R ⟨true, false⟩) = .inr (.inl (.inr (true, false))) ∧
+    HelperOTNetR.equivOption Bool .ack = none ∧
+    HelperOTNetR.equivOption Bool (.bitMsg (some true)) = some (.inr (.inl (some true))) ∧
+    ip.query (.choose true) = [true, true, true] ∧
+    ip.reply (.delivered false) = [true, false] ∧
+    pp.reply none = [] ∧
+    pp.reply (some .aborted) = [true] ∧
+    pp.reply (some (.delivered true)) = [true, true, true] ∧
+    np.query .abort = [false] ∧
+    np.query .deliverH2S = [false, true, true, false, false, false] ∧
+    np.reply .ack = [] ∧
+    np.reply (.bitMsg (some true)) = [true, true, false, true, true] ∧
+    rp.reply (.inr (.bitMsg (some true))) = [true, true, true, false, true, true] ∧
+    idp.query (.inr .deliver) = [true, true, false] ∧
+    idp.reply (.inr .ack) = [true] ∧
+    np.queryDecoder.decode [] = .abort ∧
+    np.query (np.queryDecoder.decode []) ≠ [] ∧
+    np.replyDecoder.decode [] = .ack ∧
+    np.replyDecoder.decode [false] = .helperPair none ∧
+    np.reply (np.replyDecoder.decode [false]) ≠ [false] ∧
+    (∀ q : HelperOTNetQ Bool, np.queryDecoder.decode (np.query q) = q) ∧
+    (∀ r : HelperOTNetR Bool, np.replyDecoder.decode (np.reply r) = r) ∧
+    (∀ q : Fin 3 × OTInput Bool, pp.queryDecoder.decode (pp.query q) = q) ∧
+    (∀ r : RoutedNetR (OTOutput Bool) OTBackdoorReply,
+      idp.replyDecoder.decode (idp.reply r) = r) := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    rfl, ?_, rfl, rfl, ?_,
+    fun q => (helperOTNetPort Decoder.bool).queryDecoder.decode_enc q,
+    fun r => (helperOTNetPort Decoder.bool).replyDecoder.decode_enc r,
+    fun q => (helperOTPartyPort Decoder.bool).queryDecoder.decode_enc q,
+    fun r => (helperOTIdealNetPort Decoder.bool).replyDecoder.decode_enc r⟩ <;> decide
+
+/-- Explicit reply-length bounds are tight in all three regimes of `max (3 * B + 5) (B + 7)`:
+`B = 0` (`ZMod 1`, `B + 7 = 7 > 5`), `B = 1` (`Bool`, tie `8 = 8`), and `B = 2` (`ZMod 4`,
+`3 * B + 5 = 11 > 9`), plus all four finiteness witnesses on `Bool` and `ZMod 4`. -/
+private example :
+    ((helperOTPartyPort hotDecZ1).reply (some (.delivered 0))).length = 2 ∧
+    ((helperOTNetPort hotDecZ1).reply (.helperToken (some ⟨false, 0⟩))).length = 7 ∧
+    ((helperOTRealNetPort hotDecZ1).reply (.inr (.helperToken (some ⟨false, 0⟩)))).length = 8 ∧
+    ((helperOTPartyPort Decoder.bool).reply (some (.delivered true))).length = 3 ∧
+    ((helperOTNetPort Decoder.bool).reply (.helperPair (some ⟨false, true⟩))).length = 8 ∧
+    ((helperOTNetPort Decoder.bool).reply (.helperToken (some ⟨true, false⟩))).length = 8 ∧
+    ((helperOTRealNetPort Decoder.bool).reply (.inr (.pairMsg (some ⟨true, true⟩)))).length = 9 ∧
+    ((helperOTPartyPort hotDecZ4).reply (some (.delivered 3))).length = 4 ∧
+    ((helperOTNetPort hotDecZ4).reply (.helperPair (some ⟨1, 2⟩))).length = 11 ∧
+    ((helperOTNetPort hotDecZ4).reply (.pairMsg (some ⟨3, 0⟩))).length = 11 ∧
+    ((helperOTRealNetPort hotDecZ4).reply (.inr (.helperPair (some ⟨1, 2⟩)))).length = 12 ∧
+    (∀ r, ((helperOTPartyPort hotDecZ1).reply r).length ≤ 2) ∧
+    (∀ r, ((helperOTNetPort hotDecZ1).reply r).length ≤ 7) ∧
+    (∀ r, ((helperOTRealNetPort hotDecZ1).reply r).length ≤ 8) ∧
+    (∀ r, ((helperOTPartyPort Decoder.bool).reply r).length ≤ 3) ∧
+    (∀ r, ((helperOTNetPort Decoder.bool).reply r).length ≤ 8) ∧
+    (∀ r, ((helperOTRealNetPort Decoder.bool).reply r).length ≤ 9) ∧
+    (∀ r, ((helperOTPartyPort hotDecZ4).reply r).length ≤ 4) ∧
+    (∀ r, ((helperOTNetPort hotDecZ4).reply r).length ≤ 11) ∧
+    (∀ r, ((helperOTRealNetPort hotDecZ4).reply r).length ≤ 12) ∧
+    Finite (HelperOTNetQ Bool) ∧ Finite (HelperOTNetR Bool) ∧
+    Finite (HelperOTState Bool) ∧ Finite (RoutedNetR (OTOutput Bool) (HelperOTNetR Bool)) ∧
+    Finite (HelperOTState (ZMod 4)) := by
+  have h0 : ∀ m : ZMod 1, (hotZ1Equiv.toEmbedding.trans encUnit m).length ≤ 0 := fun _ => le_rfl
+  have h1 : ∀ m : Bool, (encBool m).length ≤ 1 := fun m => by cases m <;> decide
+  have h2 : ∀ m : ZMod 4,
+      (hotZ4Equiv.toEmbedding.trans (encSum encBool encBool) m).length ≤ 2 := by decide
+  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide,
+    length_helperOTPartyPort_reply_le hotDecZ1 h0,
+    length_helperOTNetPort_reply_le hotDecZ1 h0,
+    length_helperOTRealNetPort_reply_le hotDecZ1 h0,
+    length_helperOTPartyPort_reply_le Decoder.bool h1,
+    length_helperOTNetPort_reply_le Decoder.bool h1,
+    length_helperOTRealNetPort_reply_le Decoder.bool h1,
+    length_helperOTPartyPort_reply_le hotDecZ4 h2,
+    length_helperOTNetPort_reply_le hotDecZ4 h2,
+    length_helperOTRealNetPort_reply_le hotDecZ4 h2,
+    finite_helperOTNetQ Bool, finite_helperOTNetR Bool,
+    finite_helperOTState Bool, finite_helperOTRealNetR Bool,
+    finite_helperOTState (ZMod 4)⟩
+
+/-- Direct checks of the three additive `helperOTSim` interface lemmas in `HelperOT.lean` across
+dyadic (`ZMod 2`, `ZMod 4`) and non-dyadic (`ZMod 3`) message groups and all
+`C : Finset (Fin 3)`. -/
+private example (C : Finset (Fin 3)) :
+    helperOTSim (ZMod 2) 7 C = helperOTSim (ZMod 2) 19 C ∧
+    helperOTSim (ZMod 3) 5 C = helperOTSim (ZMod 3) 0 C ∧
+    Finite (helperOTSim (ZMod 2) 3 C).State ∧
+    Finite (helperOTSim (ZMod 3) 0 C).State ∧
+    Finite (helperOTSim (ZMod 4) 11 C).State ∧
+    OracleComp.QueriesSatisfy (fun n => n = 1 ∨ n + 1 = 3) (helperOTSim (ZMod 3) 2 C).init ∧
+    (∀ s, OracleComp.QueriesSatisfy (Sum.elim (fun n => n = 1 ∨ n + 1 = 4) (fun _ => True))
+      (((helperOTSim (ZMod 4) 2 C).handle (.inr .deliverH2S)).run s)) := by
+  have hq3 := (helperOTSim_queriesSatisfy (ZMod 3) 2 C).1
+  have hq4 := (helperOTSim_queriesSatisfy (ZMod 4) 2 C).2
+  rw [ZMod.card] at hq3 hq4
+  exact ⟨(helperOTSim_eq_zero (ZMod 2) 7 C).trans (helperOTSim_eq_zero (ZMod 2) 19 C).symm,
+    helperOTSim_eq_zero (ZMod 3) 5 C,
+    finite_helperOTSim_state (ZMod 2) 3 C,
+    finite_helperOTSim_state (ZMod 3) 0 C,
+    finite_helperOTSim_state (ZMod 4) 11 C,
+    hq3, fun s => hq4 (.inr .deliverH2S) s⟩
+
+/-! #### Shared repeated-query loop, `(κ, z)`-scaling environments, and non-steady adversary -/
+
+private def hotIterQuery {ι : Type} {spec : ι → Type} (k : ℕ) (q : ι) : ProbOracleComp spec Unit :=
+  OracleComp.iterate k (fun _ => (fun _ => ()) <$> ProbOracleComp.query (spec := spec) q) ()
+
+private theorem le_of_hotIterQuery_cost {ι α : Type} {spec : ι → Type} {cost : ℕ ⊕ ι → ℕ}
+    (q : ι) (r : spec q) (hq : 1 ≤ cost (.inr q)) (cont : Unit → ProbOracleComp spec α) :
+    ∀ (k B : ℕ), OracleComp.IsCostBounded cost (hotIterQuery k q >>= cont) B → k ≤ B
+  | 0, _, _ => Nat.zero_le _
+  | k + 1, B, h => by
+    rw [hotIterQuery, OracleComp.iterate_succ_bind, bind_assoc, bind_map_left] at h
+    obtain ⟨h1, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+    have ih := le_of_hotIterQuery_cost q r hq cont k (B - cost (.inr q)) (hcont r)
+    omega
+
+private theorem isOraclePPTOn_hotIterQuery {α ι : Type} {enc : α ↪ List Bool} {spec : ι → Type}
+    (iS : WordInterface spec) (q : ι) {count lim : α → ℕ}
+    (hcnt : ComputableInPolyTime count enc encUnary)
+    (hlim : ComputableInPolyTime lim enc encUnary) :
+    IsOraclePPTOn (Operation := iS.Channel) enc encUnit fun x =>
+      ProbOracleComp.lowerWith iS (lim x) (hotIterQuery (count x) q) := by
+  let step (x : α) (_ : Unit) : FunctionOracleComp iS.Channel Unit :=
+    (fun _ => ()) <$> (List.take (lim x) <$> ProbOracleComp.query
+      (spec := fun _ : iS.Channel × List Bool => List Bool) (iS.channel q, iS.request q))
+  have hstep : IsOraclePPTOn (Operation := iS.Channel) (encProd enc encUnit) encUnit
+      (fun p => step p.1 p.2) :=
+    (IsOraclePPTOn.query_take (iS.channel q) (.const (iS.request q))
+      (hlim.comp (.fst enc encUnit))).map (ComputableInPolyTime.const (encOut := encUnit) ())
+  refine (IsOraclePPTOn.iterateWith_of_bounded_growth (step := step) hcnt
+    (ComputableInPolyTime.const (encOut := encUnit) ()) hstep (PolyBounded.const 0)
+    fun _ _ _ _ => Nat.le_add_right _ _).of_eq fun x => ?_
+  rw [hotIterQuery, ProbOracleComp.lowerWith, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  refine congrArg (fun f => OracleComp.iterate (count x) f ()) (funext fun _ => ?_)
+  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate,
+    ProbOracleComp.simulate_map, ProbOracleComp.simulate_query, WordInterface.lowerQuery,
+    Functor.map_map]
+
+/-- `(κ, z)`-scaling environment over `bitsPort`: polls party `1` once, sends `encUnary κ ++ z` on
+the control port, and outputs `true`. -/
+private def hotScaleEnv (M : Type) :
+    Environment 3 (OTInput M) (OTOutput M) (List Bool) (List Bool) := fun κ z =>
+  ProbOracleComp.query (.inl ((1 : Fin 3), .query)) >>= fun _ =>
+    ProbOracleComp.query (.inr (encUnary κ ++ z)) >>= fun _ => pure true
+
+private theorem hotScaleEnv_isPPT {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    (hotScaleEnv M).IsPPT (helperOTPartyPort decM) bitsPort := by
+  let iE := WordInterface.exec (helperOTPartyPort decM) bitsPort
+  have hκ : ComputableInPolyTime EnvParam.secParam encEnvParam encUnary := by realize_ppt
+  have hz : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hmsg : ComputableInPolyTime (fun e : EnvParam => encUnary e.secParam ++ e.aux)
+      encEnvParam encBits := ComputableInPolyTime.bitsAppend hκ.encoding_comp hz
+  have h2 := iE.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  have h1 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun e : EnvParam => (Sum.inr (encUnary e.secParam ++ e.aux) :
+      (Fin 3 × OTInput M) ⊕ List Bool)) (.const (Sum.inr () : iE.Channel)) hmsg hlim h2
+  exact iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun _ : EnvParam => (Sum.inl ((1 : Fin 3), .query) : (Fin 3 × OTInput M) ⊕ List Bool))
+    (.const (Sum.inl () : iE.Channel)) (.const _) hlim h1
+
+private theorem hotScaleEnv_cost {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    HasPolyRequestCost (helperOTPartyPort decM) bitsPort (hotScaleEnv M) := by
+  let iE := WordInterface.exec (helperOTPartyPort decM) bitsPort
+  let c0 := (iE.request (.inl ((1 : Fin 3), .query))).length + 1
+  refine ⟨fun p => c0 + ((p.1 + p.2.length + 1) + 0), by realize_ppt [c0], fun κ z => ?_⟩
+  have hq1 : OracleComp.IsCostBounded iE.requestCost
+      (ProbOracleComp.query (spec := execSpec 3 (OTInput M) (OTOutput M) (List Bool) (List Bool))
+        (.inr (encUnary κ ++ z))) (κ + z.length + 1) := by
+    simpa only [iE, WordInterface.requestCost, WordInterface.exec, WordInterface.protocol,
+      WordInterface.sum, WordInterface.net, bitsPort, WordPort.ofDecoder, encBits_apply,
+      Sum.elim_inr, ProbOracleComp.query, List.length_append, encUnary_apply,
+      List.length_replicate] using
+      OracleComp.IsCostBounded.query (cost := iE.requestCost)
+        (Sum.inr (Sum.inr (encUnary κ ++ z)))
+  exact (OracleComp.IsCostBounded.query _).bind fun _ => hq1.bind fun _ => .pure _ 0
+
+/-- No constant bounds `hotScaleEnv`'s request cost along either `κ` or `z.length`. -/
+private theorem hotScaleEnv_not_constant {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM)
+    (B : ℕ) :
+    let iE := WordInterface.exec (helperOTPartyPort decM) bitsPort
+    ¬ OracleComp.IsCostBounded iE.requestCost (hotScaleEnv M B []) B ∧
+      ¬ OracleComp.IsCostBounded iE.requestCost (hotScaleEnv M 0 (List.replicate B true)) B := by
+  intro iE
+  have key (κ : ℕ) (z : List Bool)
+      (h : OracleComp.IsCostBounded iE.requestCost (hotScaleEnv M κ z) B) : κ + z.length < B := by
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h).2 none).mono (Nat.sub_le _ _)
+    have h2 : (encUnary κ ++ z).length + 1 ≤ B := (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    simp only [List.length_append, encUnary_apply, List.length_replicate] at h2
+    omega
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := key _ _ h
+    omega
+  · have := key _ _ h
+    rw [List.length_replicate] at this
+    omega
+
+/-- `(κ, z)`-scaling environment over `helperOTRealNetPort`: polls party `1` `κ + z.length`
+times. -/
+private def hotPollEnv (M : Type) :
+    Environment 3 (OTInput M) (OTOutput M)
+      (RoutedNetQ 3 (OTInput M) (HelperOTNetQ M))
+      (RoutedNetR (OTOutput M) (HelperOTNetR M)) := fun κ z =>
+  hotIterQuery (κ + z.length) (.inl ((1 : Fin 3), .query)) >>= fun _ => pure (z.headD false)
+
+private theorem hotPollEnv_isPPT {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    (hotPollEnv M).IsPPT (helperOTPartyPort decM) (helperOTRealNetPort decM) := by
+  let iE := WordInterface.exec (helperOTPartyPort decM) (helperOTRealNetPort decM)
+  have hcnt : ComputableInPolyTime (fun e : EnvParam => e.secParam + e.aux.length)
+      encEnvParam encUnary := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hhead : ComputableInPolyTime (fun p : EnvParam × Unit => p.1.aux.headD false)
+      (encProd encEnvParam encUnit) encBool := by
+    have hdec : ComputableInPolyTime (fun w : List Bool => w.headD false) encBits encBool :=
+      Decoder.bool.computableInPolyTime
+    exact hdec.comp (by realize_ppt)
+  refine ((isOraclePPTOn_hotIterQuery iE (.inl ((1 : Fin 3), .query)) hcnt hlim).map_with
+    (f := fun e _ => e.aux.headD false) hhead).of_eq fun e => ?_
+  dsimp only [hotPollEnv]
+  rw [ProbOracleComp.lowerWith_bind]
+  simp only [ProbOracleComp.lowerWith_pure, map_eq_bind_pure_comp, Function.comp_def]
+  rfl
+
+/-- Strict-PPT 3-party adversary issuing `s.length` `.inr .abort` queries per activation and growing
+its stored bitstring by one bit; violates `AdversaryRequestCostBounded` and therefore
+`SteadyAdversaryAdmissible`. -/
+private def hotStateLoopAdv (M : Type) :
+    ExecAdversary 3 (OTInput M) (OTOutput M) (HelperOTNetQ M) (HelperOTNetR M)
+      (List Bool) (List Bool) := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle := fun _ s => do
+      let _ ← hotIterQuery s.length (.inr .abort)
+      pure (s, true :: s) }
+
+private theorem hotStateLoopAdv_isPPT {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    (hotStateLoopAdv M).IsPPT (helperOTRealNetPort decM) bitsPort := by
+  let EArg := encHandlerCall (encPPTParam 3) (encFinite Unit) encBits
+  let Call := PPTParam 3 × (Unit × List Bool) × List Bool
+  let stOf (x : Call) : List Bool := x.2.2
+  have hst : ComputableInPolyTime stOf EArg encBits := by
+    dsimp only [stOf, EArg, encHandlerCall]
+    realize_ppt
+  have hcnt : ComputableInPolyTime (fun x : Call => (stOf x).length) EArg encUnary :=
+    ComputableInPolyTime.length_bits.comp hst
+  have hlim : ComputableInPolyTime (fun x : Call => x.1.replyBound) EArg encUnary := by
+    realize_ppt [EArg, encHandlerCall]
+  have hloop := isOraclePPTOn_hotIterQuery (WordInterface.net (helperOTRealNetPort decM))
+    (.inr .abort) hcnt hlim
+  have hout : ComputableInPolyTime (fun p : Call × Unit => (stOf p.1, true :: stOf p.1))
+      (encProd EArg encUnit) (encProd encBits encBits) := by
+    dsimp only [stOf, EArg, encHandlerCall]
+    realize_ppt
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+    handle := (hloop.map_with (f := fun x _ => (stOf x, true :: stOf x)) hout).of_eq fun _ => by
+      dsimp only [wordHandle, hotStateLoopAdv, StateT.run, stOf]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [ProbOracleComp.lowerWith_pure, map_eq_bind_pure_comp, Function.comp_def,
+        bind_assoc, pure_bind]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun _ _ => 1
+    growth_poly := .const 1
+    preserve := fun _ _ _ _ hy => by
+      dsimp only [wordHandle, hotStateLoopAdv, StateT.run] at hy
+      supp_cases hy [ProbOracleComp.lowerWith_bind, ProbOracleComp.lowerWith_pure] with
+        ⟨_, ⟨_, _, rfl⟩, rfl⟩
+      exact le_rfl }⟩
+
+private theorem hotStateLoopAdv_not_steady {M : Type} {encM : M ↪ List Bool}
+    (decM : Decoder encM) :
+    ¬ AdversaryRequestCostBounded (helperOTRealNetPort decM) bitsPort (hotStateLoopAdv M) ∧
+      ¬ SteadyAdversaryAdmissible (helperOTRealNetPort decM) bitsPort (hotStateLoopAdv M) := by
+  have hnc : ¬ AdversaryRequestCostBounded (helperOTRealNetPort decM) bitsPort
+      (hotStateLoopAdv M) := by
+    rintro ⟨budget, _, hcost⟩
+    let k := budget ⟨0, 0, ∅⟩ [] + 1
+    have h := le_of_hotIterQuery_cost
+      (spec := netSpec (RoutedNetQ 3 (OTInput M) (HelperOTNetQ M))
+        (RoutedNetR (OTOutput M) (HelperOTNetR M)))
+      (.inr .abort) (.inr .ack) (Nat.succ_pos _)
+      (fun _ => pure (List.replicate k true, true :: List.replicate k true)) k
+      (budget ⟨0, 0, ∅⟩ []) (by
+        simpa only [hotStateLoopAdv, StateT.run, List.length_replicate] using
+          hcost ⟨0, 0, ∅⟩ [] (List.replicate k true))
+    omega
+  exact ⟨hnc, fun h => hnc h.requestCostBounded⟩
+
+/-! #### Forwarding and non-PPT hybrid protocols for `UC.compose` transfer -/
+
+/-- Three-party hybrid protocol forwarding every party query directly to the `HelperOT` subroutine
+and acknowledging raw network queries with `()`. -/
+private def hotFwdHybrid (M : Type) :
+    HybridProtocol 3 (OTInput M) (OTOutput M) Unit Unit (OTInput M) (OTOutput M) := fun _ _ =>
+  { State := Unit
+    init := pure ()
+    handle := fun q _ => match q with
+      | .inl p => (·, ()) <$> ProbOracleComp.query p
+      | .inr () => pure ((), ()) }
+
+private theorem hotFwdHybrid_isPPT {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    (hotFwdHybrid M).IsPPT (helperOTPartyPort decM) hotUnitPort (helperOTPartyPort decM) := by
+  let pp := helperOTPartyPort decM
+  let iI := WordInterface.net pp
+  let iE := WordInterface.protocol pp hotUnitPort
+  let Call := PPTParam 3 × (iE.Channel × List Bool) × List Bool
+  let EArg := encHandlerCall (encPPTParam 3) (encFinite iE.Channel) encBits
+  let chOf (x : Call) : iE.Channel := Prod.fst x.2.1
+  let payOf (x : Call) : List Bool := Prod.snd x.2.1
+  have hch : ComputableInPolyTime chOf EArg (encFinite iE.Channel) := by
+    dsimp only [chOf, EArg, encHandlerCall]
+    realize_ppt
+  have hhandle : IsOraclePPTOn EArg (encProd encBits encBits) fun x =>
+      wordHandle (hotFwdHybrid M) iI iE (fun _ _ => WordCodec.ofDecoder Decoder.unit)
+        x.1 x.2.1 x.2.2 := by
+    refine IsOraclePPTOn.finite_cases (tag := chOf)
+      (branch := fun c x => wordHandle (hotFwdHybrid M) iI iE
+        (fun _ _ => WordCodec.ofDecoder Decoder.unit) x.1 (c, payOf x) x.2.2) hch ?_
+    rintro (⟨⟩ | ⟨⟩)
+    · let eP := encProd (encProd (encPPTParam 3) encUnit) pp.query
+      have hcall := pp.isOraclePPTOn_netCall (input := eP)
+        (q := fun x : (PPTParam 3 × Unit) × (Fin 3 × OTInput M) => x.2)
+        (limit := fun x => (Prod.fst x.1).replyBound) (by realize_ppt [eP]) (by realize_ppt [eP])
+      have hmap := (hcall.map (show ComputableInPolyTime
+          (fun r : Option (OTOutput M) => (r, ())) pp.reply (encProd pp.reply encUnit) by
+            realize_ppt)).of_eq fun _ => (ProbOracleComp.lowerWith_map _ _ _ _).symm
+      exact (PPTCertificate.ofDecoder_branch (iI := iI) Decoder.unit pp hmap).of_eq fun _ => rfl
+    · exact (PPTCertificate.ofDecoder_branch (iI := iI) Decoder.unit hotUnitPort
+        (ComputableInPolyTime.const ((), ())).isOraclePPTOn).of_eq fun _ => rfl
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.unit
+    init := (ComputableInPolyTime.const (encUnit ())).isPPTOn
+    handle := hhandle
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hy => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+      exact Nat.le_add_right _ _ }⟩
+
+private theorem hotFwdHybrid_isReplyBounded {M : Type} [Finite M] {encM : M ↪ List Bool}
+    (decM : Decoder encM)
+    (ρ : HybridProtocol 3 (OTInput M) (OTOutput M) Unit Unit (OTInput M) (OTOutput M)) :
+    Machine.IsReplyBounded ρ (WordInterface.net (helperOTPartyPort decM))
+      (WordInterface.protocol (helperOTPartyPort decM) hotUnitPort) := by
+  obtain ⟨B, hB⟩ := (Set.finite_range fun m : M => (encM m).length).bddAbove
+  refine ⟨fun _ => B + 2, .const _, fun _ q _ x _ => ?_⟩
+  rcases q with _ | ⟨⟩
+  · exact length_helperOTPartyPort_reply_le decM (fun m => hB ⟨m, rfl⟩) x.1
+  · exact Nat.zero_le _
+
+/-! #### `n = 3` echo-doubling adversary and feedback environment (`#10521`) -/
+
+private def hotDoubleAdv (NQ NR : Type) : Adversary 3 (List Bool) (List Bool) NQ NR := fun _ _ =>
+  { State := Unit
+    init := pure ()
+    handle := fun w _ => pure (w ++ w, ()) }
+
+private theorem hotDoubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (hotDoubleAdv NQ NR).IsPPT net bitsPort := by
+  have hbody : IsOraclePPTOn (Operation := Unit)
+      (encProd (encProd (encPPTParam 3) encUnit) bitsPort.query) (encProd bitsPort.reply encUnit)
+      (fun x => ProbOracleComp.lowerWith (WordInterface.net net) (Prod.fst x.1).replyBound
+        (pure (x.2 ++ x.2, ()))) :=
+    net.lowerWith_pure (by realize_ppt)
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.unit
+    init := (ComputableInPolyTime.const (encUnit ())).isPPTOn
+    handle := (PPTCertificate.ofDecoder_branch (iI := WordInterface.net net)
+      Decoder.unit bitsPort hbody).of_eq fun _ => rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hy => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+      exact Nat.le_add_right _ _ }⟩
+
+private def hotEchoLoop (M : Type) : ℕ → List Bool →
+    ProbOracleComp (execSpec 3 (OTInput M) (OTOutput M) (List Bool) (List Bool)) Bool
+  | 0, _ => pure true
+  | k + 1, w => ProbOracleComp.query (.inr w) >>= hotEchoLoop M k
+
+private def hotEchoEnv (M : Type) :
+    Environment 3 (OTInput M) (OTOutput M) (List Bool) (List Bool) :=
+  fun κ _ => hotEchoLoop M (κ + 1) [true]
+
+private theorem hotEchoEnv_isPPT {M : Type} {encM : M ↪ List Bool} (decM : Decoder encM) :
+    (hotEchoEnv M).IsPPT (helperOTPartyPort decM) bitsPort := by
+  let iE := WordInterface.exec (helperOTPartyPort decM) bitsPort
+  have heq (k : ℕ) (w : List Bool) : hotEchoLoop M k w = (fun _ => true) <$> OracleComp.iterate k
+      (fun u => ProbOracleComp.query (spec := execSpec 3 (OTInput M) (OTOutput M)
+        (List Bool) (List Bool)) (.inr u)) w := by
+    induction k generalizing w with
+    | zero => rfl
+    | succ k ih =>
+      rw [OracleComp.iterate_succ_bind, map_bind]
+      exact congrArg _ (funext ih)
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hq := iE.isOraclePPTOn_lowerWith_query
+    (query := fun p : EnvParam × List Bool => Sum.inr p.2)
+    (limit := fun p => p.1.replyBound) (.const (Sum.inr () : iE.Channel))
+    (.snd encEnvParam encBits) (hlim.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1) (fun w => ProbOracleComp.lowerWith iE e.replyBound
+        (ProbOracleComp.query (spec := execSpec 3 (OTInput M) (OTOutput M) (List Bool)
+          (List Bool)) (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth (by realize_ppt) (.const [true])
+      (hq.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hlim.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ := iE.exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [hotEchoEnv, heq, ProbOracleComp.lowerWith, ProbOracleComp.simulate_map,
+    ProbOracleComp.simulate, OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  rfl
+
+private theorem two_pow_le_of_hotEchoLoop {M NQ NR : Type} {encM : M ↪ List Bool}
+    (decM : Decoder encM) (net : WordPort NQ NR)
+    (A : Machine (netSpec NQ NR) (netSpec (List Bool) (List Bool))) (s : A.State)
+    (hstep : ∀ w, (A.handle w).run s = pure (w ++ w, s)) (L k : ℕ) (w : List Bool)
+    (hfit : RepliesFitOn (liftAdversary A) (WordInterface.exec (helperOTPartyPort decM) net)
+      (WordInterface.exec (helperOTPartyPort decM) bitsPort) 0 L
+      (fun _ _ => PMF.pure ([], ())) (hotEchoLoop M (k + 1) w) s ()) :
+    2 ^ (k + 1) * w.length ≤ L := by
+  let iI := WordInterface.exec (helperOTPartyPort decM) net
+  have hinv {u : List Bool} {cont : List Bool → ProbOracleComp (execSpec 3 (OTInput M)
+      (OTOutput M) (List Bool) (List Bool)) Bool}
+      (h : RepliesFitOn (liftAdversary A) iI (WordInterface.exec (helperOTPartyPort decM) bitsPort)
+        0 L (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.query (.inr u) >>= cont) s ()) :
+      (u ++ u).length ≤ L ∧ RepliesFitOn (liftAdversary A) iI
+        (WordInterface.exec (helperOTPartyPort decM) bitsPort) 0 L
+        (fun _ _ => PMF.pure ([], ())) (cont (u ++ u)) s () := by
+    have hrun : ((liftAdversary (n := 3) (In := OTInput M) (Out := OTOutput M) A).handle
+        (.inr u)).run s = pure (u ++ u, s) := by
+      rw [liftAdversary_handle_inr, hstep, Machine.liftRightProgram_pure]
+    have hpure : ProbOracleComp.runWith (State := Unit) (fun _ _ => PMF.pure ([], ()))
+        (ProbOracleComp.lowerWith iI 0 (pure (u ++ u, s))) () = PMF.pure ((u ++ u, s), ()) := by
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+    exact repliesFitOn_query_bind h (((congrArg (fun p => ProbOracleComp.runWith (State := Unit)
+      (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.lowerWith iI 0 p) ()) hrun).trans hpure).symm ▸
+      (PMF.mem_support_pure_iff _ _).mpr rfl)
+  induction k generalizing w with
+  | zero =>
+    have h := (hinv hfit).1
+    rw [List.length_append] at h
+    omega
+  | succ k ih =>
+    have h := ih _ (hinv hfit).2
+    rw [List.length_append] at h
+    calc 2 ^ (k + 1 + 1) * w.length = 2 ^ (k + 1) * (w.length + w.length) := by ring
+      _ ≤ L := h
+
+private theorem not_adversaryCap_hotEchoEnv {M NQ NR : Type} {encM : M ↪ List Bool}
+    (decM : Decoder encM) (net : WordPort NQ NR)
+    (A : Adversary 3 (List Bool) (List Bool) NQ NR) (C : Finset (Fin 3))
+    (hA : ∀ κ, ∃ s ∈ (A κ C).init.eval.support,
+      ∀ w, ((A κ C).handle w).run s = pure (w ++ w, s)) :
+    ¬ Computational.AdversaryCap (helperOTPartyPort decM) net bitsPort A C (hotEchoEnv M) := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, e, hce⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκ⟩ := (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) e
+    (by norm_num : (1 : ℝ) < 2)).exists
+  have hκ' : c * (κ + 1) ^ e < 2 ^ κ := by exact_mod_cast hκ
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ e := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hce κ
+  obtain ⟨s, hs, hstep⟩ := hA κ
+  have h := two_pow_le_of_hotEchoLoop decM net (A κ C) s hstep _ κ [true]
+    (hreach ⟨κ, 0, []⟩ Unit _ () s hs)
+  rw [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-! #### Minimal-hypothesis checks: `Bool` (no `AddCommGroup`), `ℤ` (infinite), and non-dyadic -/
+
+/-- `Bool` (no `AddCommGroup`) exercises all ideal `HelperOT.fot` declarations and dummy-source
+admission; `ℤ` (infinite, no `Finite`) exercises `corruptHelperEnv_isPPT`,
+`corruptHelperEnv_hasPolyRequestCost`, and `helperOTExecCutSource_tests_dummy`. -/
+private example (C : Finset (Fin 3)) (b : Bool)
+    (S : ExecAdversary 3 (OTInput Bool) (OTOutput Bool) OTBackdoor OTBackdoorReply
+      (List Bool) (List Bool))
+    (Sfin : ExecAdversary 3 (OTInput Bool) (OTOutput Bool) OTBackdoor OTBackdoorReply Unit Unit)
+    (Zfin : Environment 3 (OTInput Bool) (OTOutput Bool) Unit Unit) :
+    Machine.IsReplyBounded (HelperOT.fot Bool).toProtocol WordInterface.empty
+      (WordInterface.protocol (helperOTPartyPort Decoder.bool) fotBoolBackPort) ∧
+    (HelperOT.fot Bool).IsPPT (helperOTPartyPort Decoder.bool) fotBoolBackPort ∧
+    (compose (hotFwdHybrid Bool) (HelperOT.fot Bool).toProtocol).IsPPT
+      (helperOTPartyPort Decoder.bool)
+      (WordPort.sum hotUnitPort (helperOTIdealNetPort Decoder.bool)) ∧
+    Computational.ProtocolCap (helperOTPartyPort Decoder.bool) fotBoolBackPort
+      (HelperOT.fot Bool).toProtocol S C (hotScaleEnv Bool) ∧
+    Computational.ExecCap (helperOTPartyPort Decoder.bool) fotBoolBackPort hotUnitPort
+      (HelperOT.fot Bool).toProtocol Sfin C Zfin ∧
+    Computational.ExecCap (helperOTPartyPort Decoder.bool) fotBoolBackPort bitsPort
+      (HelperOT.fot Bool).toProtocol (hotDoubleAdv _ _) C (hotScaleEnv Bool) ∧
+    (helperOTExecCutSource hotDecInt (helperOTRealNetPort hotDecInt)).Eligible
+      (helperOTRealNetPort hotDecInt) (dummyAdversary 3 _ _) ∧
+    (corruptHelperEnv ℤ b).IsPPT (helperOTPartyPort hotDecInt) (helperOTRealNetPort hotDecInt) ∧
+    HasPolyRequestCost (helperOTPartyPort hotDecInt) (helperOTRealNetPort hotDecInt)
+      (corruptHelperEnv ℤ b) ∧
+    (helperOTExecCutSource hotDecInt (helperOTRealNetPort hotDecInt)).Tests
+      (helperOTPartyPort hotDecInt) (helperOTRealNetPort hotDecInt)
+      (dummyAdversary 3 _ _) {0, 1} (corruptHelperEnv ℤ b) ∧
+    (hotPollEnv Bool).IsPPT (helperOTPartyPort Decoder.bool)
+      (helperOTRealNetPort Decoder.bool) :=
+  ⟨fot_isReplyBounded Decoder.bool,
+    fot_isPPT Decoder.bool,
+    compose_fot_isPPT_of_fixedFinite Decoder.bool (hotFwdHybrid_isPPT Decoder.bool),
+    protocolCap_fot Decoder.bool S C (hotScaleEnv Bool),
+    execCap_fot_of_finiteControl Decoder.bool hotUnitPort Sfin C Zfin,
+    execCap_fot_of_cost Decoder.bool bitsPort (hotDoubleAdv_isPPT _) C
+      (hotScaleEnv_cost Decoder.bool),
+    helperOTExecCutSource_eligible_dummy hotDecInt,
+    corruptHelperEnv_isPPT hotDecInt b,
+    corruptHelperEnv_hasPolyRequestCost hotDecInt b,
+    helperOTExecCutSource_tests_dummy hotDecInt (by decide) (corruptHelperEnv_isPPT hotDecInt b),
+    hotPollEnv_isPPT Decoder.bool⟩
+
+/-- `[Finite M]`-free `fot_isPPT` holds on infinite message types `List Bool` and `ℕ` (neither
+`Finite` nor `AddCommGroup`) and `ℤ` (infinite `AddCommGroup`), while `Machine.IsReplyBounded`
+fails on `HelperOT.fot (List Bool)` because receiver `1` can poll an arbitrarily long delivered
+payload (witnessing that `fot_isReplyBounded` cannot drop `[Finite M]`). -/
+private example :
+    (HelperOT.fot (List Bool)).IsPPT (helperOTPartyPort Decoder.bits) fotBoolBackPort ∧
+    (HelperOT.fot ℕ).IsPPT (helperOTPartyPort Decoder.unary) fotBoolBackPort ∧
+    (HelperOT.fot ℤ).IsPPT (helperOTPartyPort hotDecInt) fotBoolBackPort ∧
+    ¬ Machine.IsReplyBounded (HelperOT.fot (List Bool)).toProtocol WordInterface.empty
+        (WordInterface.protocol (helperOTPartyPort Decoder.bits) fotBoolBackPort) := by
+  refine ⟨fot_isPPT Decoder.bits, fot_isPPT Decoder.unary, fot_isPPT hotDecInt, ?_⟩
+  rintro ⟨bound, -, hle⟩
+  let p : PPTParam 3 := ⟨0, 0, ∅⟩
+  let w : List Bool := List.replicate (bound p) true
+  let s : OTState (List Bool) :=
+    { senderMsgs := some ⟨w, []⟩, receiverChoice := some false, delivered := true }
+  have h := hle p (.inl (1, .query)) s (some (.delivered w), s) (by
+    dsimp only [IdealFunctionality.toProtocol, HelperOT.fot, fotInput, StateT.run, s,
+      OTState.receiverOutput, OTMessages.select]
+    rw [ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
+    exact Set.mem_singleton _)
+  change (true :: true :: w).length ≤ bound p at h
+  simp only [List.length_cons, w, List.length_replicate] at h
+  omega
+
+/-- Direct checks for the promoted `PPT.FiniteNetwork` helpers:
+`WordInterface.isOraclePPTOn_lowerWith_of_dyadic` on a 4-way draw (`unifFin 3`) over an
+infinite-query, finite-reply port with infinite `List Bool` output (contrasted with
+`¬ AreDyadicDraws` on a 3-way draw `unifFin 2`), and `PPTCertificate.exists_of_fixedFinite` at
+`n = 0` and `n = 2` (with coalition-dependent state type and infinite exported reply type
+`List Bool`). -/
+private example :
+    let impPort : WordPort (List Bool) Bool := WordPort.ofDecoder .bits .bool
+    let expPort : WordPort Bool (List Bool) := WordPort.ofDecoder .bool .bits
+    let prog : ProbOracleComp (netSpec (List Bool) Bool) (List Bool) :=
+      ProbOracleComp.sample (ProbComp.unifFin 3) >>= fun r =>
+        ProbOracleComp.query (spec := netSpec (List Bool) Bool) (List.replicate r.val true) >>=
+          fun b => pure (b :: List.replicate r.val false)
+    let F0 : Finset (Fin 0) → Machine OracleSpec.empty (netSpec Bool (List Bool)) := fun _ =>
+      { State := Unit, init := pure (), handle := fun q s => pure ([q, !q], s) }
+    let F2 : Finset (Fin 2) → Machine (netSpec (List Bool) Bool) (netSpec Bool (List Bool)) :=
+      fun C =>
+        if (0 : Fin 2) ∈ C then
+          { State := Fin 4, init := ProbComp.unifFin 3,
+            handle := fun _ s => (fun w => (w, s)) <$> prog }
+        else
+          { State := Bool, init := pure false,
+            handle := fun q s => pure ([q, s], !s) }
+    IsOraclePPTOn (Operation := Unit) encUnary encBits
+        (fun limit => ProbOracleComp.lowerWith (WordInterface.net impPort) limit prog) ∧
+    ¬ AreDyadicDraws (ProbOracleComp.sample (spec := netSpec (List Bool) Bool)
+        (ProbComp.unifFin 2)) ∧
+    (∃ (cert : PPTCertificate (fun (_ : ℕ) C => F0 C) WordInterface.empty
+        (WordInterface.net expPort)) (B : ℕ),
+      ∀ κ C s, ((cert.codec κ C).enc s).length ≤ B) ∧
+    (∃ (cert : PPTCertificate (fun (_ : ℕ) C => F2 C) (WordInterface.net impPort)
+        (WordInterface.net expPort)) (B : ℕ),
+      ∀ κ C s, ((cert.codec κ C).enc s).length ≤ B) := by
+  intro impPort expPort prog F0 F2
+  have hprog : AreDyadicDraws prog :=
+    (OracleComp.QueriesSatisfy.query (q := Sum.inl 3) ⟨2, rfl⟩).bind fun _ =>
+      (OracleComp.QueriesSatisfy.query (q := Sum.inr _) trivial).bind fun _ => .pure _
+  have hnd : ¬ AreDyadicDraws (ProbOracleComp.sample (spec := netSpec (List Bool) Bool)
+      (ProbComp.unifFin 2)) := by
+    intro h
+    obtain ⟨⟨k, hk⟩, _⟩ := OracleComp.QueriesSatisfy.liftBind_iff.mp h
+    rcases k with _ | _ | k
+    · contradiction
+    · contradiction
+    · have : 2 ^ 2 ≤ 2 ^ (k + 2) := Nat.pow_le_pow_right (by omega) (by omega)
+      omega
+  let _ : ∀ q : Empty, Finite (OracleSpec.empty q) := fun q => q.elim
+  let _ : ∀ C, Finite (F0 C).State := fun _ => inferInstanceAs (Finite Unit)
+  let _ : ∀ C, Finite (F2 C).State := fun C => by
+    dsimp only [F2]
+    split_ifs <;> infer_instance
+  refine ⟨(WordInterface.net impPort).isOraclePPTOn_lowerWith_of_dyadic prog hprog, hnd,
+    PPTCertificate.exists_of_fixedFinite F0 WordInterface.empty (WordInterface.net expPort)
+      (fun _ => .pure _) (fun _ _ _ => .pure _),
+    PPTCertificate.exists_of_fixedFinite F2 (WordInterface.net impPort)
+      (WordInterface.net expPort) (fun C => ?_) (fun C _ => ?_)⟩
+  · dsimp only [F2]
+    by_cases h0 : (0 : Fin 2) ∈ C
+    · rw [ite_eq_left h0]
+      exact OracleComp.QueriesSatisfy.query (q := 3) ⟨2, rfl⟩
+    · rw [ite_eq_right h0]
+      exact .pure _
+  · dsimp only [F2]
+    by_cases h0 : (0 : Fin 2) ∈ C
+    · rw [ite_eq_left h0]
+      exact fun _ => (OracleComp.queriesSatisfy_map_iff _ _).mpr hprog
+    · rw [ite_eq_right h0]
+      exact fun _ => .pure _
+
+/-- Non-dyadic sharpness on odd `ZMod 3` and even `ZMod 3 × ZMod 2` (`card = 6`), contrasted with
+all dyadic-free reply bounds, `HelperOT.fot` strict PPT, `ProtocolCap`, and `ExecCap` (including a
+possibly non-PPT environment gated by an arbitrary predicate `P : ℕ → Prop`). -/
+private example (C : Finset (Fin 3)) (P : ℕ → Prop) :
+    let _ := finite_helperOTRealNetR (ZMod 3)
+    let Zpred : Environment 3 (OTInput (ZMod 3)) (OTOutput (ZMod 3)) (List Bool) (List Bool) :=
+      fun κ _ => pure (@decide (P κ) (Classical.propDecidable (P κ)))
+    ¬ (helperOTProtocol (ZMod 3)).IsPPT (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3) ∧
+    ¬ (helperOTSim (ZMod 3)).IsPPT (helperOTIdealNetPort hotDecZ3) (helperOTRealNetPort hotDecZ3) ∧
+    ¬ (helperOTProtocol (ZMod 3 × ZMod 2)).IsPPT
+      (helperOTPartyPort hotDecZ6) (helperOTNetPort hotDecZ6) ∧
+    ¬ (helperOTSim (ZMod 3 × ZMod 2)).IsPPT
+      (helperOTIdealNetPort hotDecZ6) (helperOTRealNetPort hotDecZ6) ∧
+    Machine.IsReplyBounded (helperOTProtocol (ZMod 3)) WordInterface.empty
+      (WordInterface.protocol (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3)) ∧
+    Machine.IsReplyBounded (helperOTSim (ZMod 3))
+      (WordInterface.net (helperOTIdealNetPort hotDecZ3))
+      (WordInterface.net (helperOTRealNetPort hotDecZ3)) ∧
+    (HelperOT.fot (ZMod 3)).IsPPT (helperOTPartyPort hotDecZ3) fotBoolBackPort ∧
+    (compose (hotFwdHybrid (ZMod 3)) (HelperOT.fot (ZMod 3)).toProtocol).IsPPT
+      (helperOTPartyPort hotDecZ3) (WordPort.sum hotUnitPort (helperOTIdealNetPort hotDecZ3)) ∧
+    Computational.ProtocolCap (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3)
+      (helperOTProtocol (ZMod 3)) (hotStateLoopAdv (ZMod 3)) C Zpred ∧
+    Computational.ExecCap (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3)
+      (helperOTRealNetPort hotDecZ3) (helperOTProtocol (ZMod 3)) (dummyAdversary 3 _ _) C
+      (corruptHelperEnv (ZMod 3) true) ∧
+    Computational.ExecCap (helperOTPartyPort hotDecZ3) fotBoolBackPort
+      (helperOTRealNetPort hotDecZ3) (HelperOT.fot (ZMod 3)).toProtocol (helperOTSim (ZMod 3)) C
+      (corruptHelperEnv (ZMod 3) false) ∧
+    Computational.ExecCap (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3) bitsPort
+      (helperOTProtocol (ZMod 3)) (hotStateLoopAdv (ZMod 3)) C Zpred ∧
+    Computational.ExecCap (helperOTPartyPort hotDecZ3) fotBoolBackPort bitsPort
+      (HelperOT.fot (ZMod 3)).toProtocol (hotDoubleAdv _ _) C Zpred := by
+  let _ := finite_helperOTRealNetR (ZMod 3)
+  have hZpred : HasPolyRequestCost (helperOTPartyPort hotDecZ3) bitsPort
+      (fun κ _ => pure (@decide (P κ) (Classical.propDecidable (P κ)))) :=
+    ⟨fun _ => 0, .const 0, fun _ _ => .pure _ 0⟩
+  exact ⟨not_helperOTProtocol_isPPT_of_not_dyadic hotDecZ3 hot_not_dyad_z3,
+    not_helperOTSim_isPPT_of_not_dyadic hotDecZ3 hot_not_dyad_z3,
+    not_helperOTProtocol_isPPT_of_not_dyadic hotDecZ6 hot_not_dyad_z6,
+    not_helperOTSim_isPPT_of_not_dyadic hotDecZ6 hot_not_dyad_z6,
+    helperOTProtocol_isReplyBounded hotDecZ3,
+    helperOTSim_isReplyBounded hotDecZ3,
+    fot_isPPT hotDecZ3,
+    compose_fot_isPPT_of_fixedFinite hotDecZ3 (hotFwdHybrid_isPPT hotDecZ3),
+    protocolCap_helperOTProtocol hotDecZ3 (hotStateLoopAdv (ZMod 3)) C _,
+    execCap_helperOTProtocol_of_finiteControl hotDecZ3 (helperOTRealNetPort hotDecZ3) _ C _,
+    execCap_fot_of_finiteControl hotDecZ3 (helperOTRealNetPort hotDecZ3) _ C _,
+    execCap_helperOTProtocol_of_cost hotDecZ3 bitsPort (hotStateLoopAdv_isPPT hotDecZ3) C hZpred,
+    execCap_fot_of_cost hotDecZ3 bitsPort (hotDoubleAdv_isPPT _) C hZpred⟩
+
+/-! #### Positive honest-helper emulation, corrupt-helper rejection, and non-steady adversary -/
+
+/-- Shared positive check on any fixed dyadic group: all 4 honest-helper sets `∅, {0}, {1}, {0, 1}`
+are admitted with exact `0` advantage under a polynomial `RuntimeBudget` schedule (nonzero floor
+`κ + 3`, growing unary sampler `κ ↦ 1^κ`) and asymptotic `Witness.isPPT_ideal_exec`, while all 4
+corrupt-helper sets `{2}, {0, 2}, {1, 2}, {0, 1, 2}` are rejected by `helperOTExecCutSource` yet
+still satisfy all three closed strict-PPT execution laws and `ExecCap`. -/
+private theorem hot_check_dyadic {M : Type} [AddCommGroup M] [Fintype M]
+    {encM : M ↪ List Bool} (decM : Decoder encM) (hdyad : ∃ k, Fintype.card M = 2 ^ k) :
+    let pp := helperOTPartyPort decM
+    let rp := helperOTRealNetPort decM
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let D := dummyAdversary 3 (RoutedNetQ 3 (OTInput M) (HelperOTNetQ M))
+      (RoutedNetR (OTOutput M) (HelperOTNetR M))
+    (helperOTProtocol M).IsPPT pp (helperOTNetPort decM) ∧
+    (helperOTSim M).IsPPT (helperOTIdealNetPort decM) rp ∧
+    (∀ C ∈ hotHonestSets,
+      (helperOTExecCutSource decM rp).Tests pp rp D C (hotPollEnv M) ∧
+      (helperOTExecCutTarget decM rp).Tests pp rp (helperOTSim M) C (hotPollEnv M) ∧
+      (∀ κ, Game.advantage
+        (Computational.sampled (exec (helperOTProtocol M) D C (hotPollEnv M)) draw κ)
+        (Computational.sampled (exec (HelperOT.fot M).toProtocol (helperOTSim M) C
+          (hotPollEnv M)) draw κ) = 0) ∧
+      IsPPT encBool (fun κ z => exec (HelperOT.fot M).toProtocol (helperOTSim M) C
+        (hotPollEnv M) κ z) ∧
+      ∃ S, (helperOTExecCutTarget decM bitsPort).Tests pp bitsPort S C (hotScaleEnv M)) ∧
+    (∀ C ∈ hotCorruptSets,
+      ¬ (helperOTExecCutSource decM rp).Tests pp rp D C (hotPollEnv M) ∧
+      ¬ (helperOTExecCutSource decM bitsPort).Tests pp bitsPort (hotStateLoopAdv M) C
+        (hotScaleEnv M) ∧
+      IsPPT encBool (fun κ z => exec (HelperOT.fot M).toProtocol (helperOTSim M) C
+        (hotPollEnv M) κ z) ∧
+      IsPPT encBool (fun κ z => exec (HelperOT.fot M).toProtocol
+        (compSim (helperOTSim M) (hotStateLoopAdv M)) C (hotScaleEnv M) κ z) ∧
+      IsPPT encBool (fun κ z => exec (helperOTProtocol M) (hotStateLoopAdv M) C
+        (hotScaleEnv M) κ z)) := by
+  intro pp rp draw D
+  have hPoll := hotPollEnv_isPPT decM
+  have hScale := hotScaleEnv_isPPT decM
+  have hCost := hotScaleEnv_cost decM
+  have hA := hotStateLoopAdv_isPPT decM
+  let minCap : ℕ → ℕ := fun κ => κ + 3
+  obtain ⟨sched, _, hmc, hrt⟩ :=
+    Computational.exists_polyRuntimeSchedule hPoll hot_unaryDraw_isPPT minCap (hot_poly_add 3)
+  have cwD := helperOT_execCut_dummy_concreteWitness_of_helperHonest decM hdyad minCap
+  have wD := helperOT_execCut_dummy_witness_of_helperHonest decM hdyad
+  obtain ⟨S, wS⟩ := helperOT_execCut_emulatesOn_of_helperHonest decM hdyad bitsPort
+    (hotStateLoopAdv M) ⟨hA, trivial⟩
+  refine ⟨helperOTProtocol_isPPT_of_fixedFinite decM hdyad,
+    helperOTSim_isPPT_of_fixedFinite decM hdyad, fun C hC => ?_, fun C hC => ?_⟩
+  · have h2 : (2 : Fin 3) ∉ C := by
+      simp only [hotHonestSets, List.mem_cons, List.not_mem_nil, or_false] at hC
+      rcases hC with rfl | rfl | rfl | rfl <;> decide
+    have htD := helperOTExecCutSource_tests_dummy decM h2 hPoll
+    have hcapA := (execCap_helperOTProtocol_of_cost decM bitsPort hA C hCost).1
+    exact ⟨htD, wD.carry C _ htD,
+      fun κ => le_antisymm (cwD.bound κ (sched κ) C _ draw ⟨htD.2, hmc κ, hrt κ⟩) zero_le,
+      wD.isPPT_ideal_exec rfl (fun h => h.2)
+        (WordPort.computable_partyIndex (helperOTInputPort decM))
+        (fot_isPPT decM).toProtocol htD,
+      S, wS.carry C _ ⟨hScale, ⟨trivial, h2⟩, hcapA⟩⟩
+  · have h2 : (2 : Fin 3) ∈ C := by
+      simp only [hotCorruptSets, List.mem_cons, List.not_mem_nil, or_false] at hC
+      rcases hC with rfl | rfl | rfl | rfl <;> decide
+    have hcapA := (execCap_helperOTProtocol_of_cost decM bitsPort hA C hCost).1
+    exact ⟨fun ⟨_, ⟨_, hn⟩, _⟩ => hn h2, fun ⟨_, ⟨_, hn⟩, _⟩ => hn h2,
+      isPPT_ideal_exec_helperOT_dummy decM hdyad C hPoll,
+      isPPT_ideal_exec_helperOT_execCut decM hdyad bitsPort hA C hScale hcapA,
+      isPPT_real_exec_helperOT_execCut decM hdyad bitsPort hA C hScale hcapA⟩
+
+/-- Instantiate `hot_check_dyadic` on `ZMod 1` (`2^0`), `ZMod 2` (`2^1`), and `ZMod 4` (`2^2`),
+and verify `hotPollEnv` has no constant request-cost bound along `κ` or `z.length`. -/
+private example (B : ℕ) :
+    let iE := WordInterface.exec (helperOTPartyPort hotDecZ2) (helperOTRealNetPort hotDecZ2)
+    (helperOTProtocol (ZMod 1)).IsPPT (helperOTPartyPort hotDecZ1) (helperOTNetPort hotDecZ1) ∧
+    (helperOTProtocol (ZMod 2)).IsPPT (helperOTPartyPort hotDecZ2) (helperOTNetPort hotDecZ2) ∧
+    (helperOTProtocol (ZMod 4)).IsPPT (helperOTPartyPort hotDecZ4) (helperOTNetPort hotDecZ4) ∧
+    (∀ C ∈ hotHonestSets,
+      (helperOTExecCutTarget hotDecZ2 (helperOTRealNetPort hotDecZ2)).Tests
+        (helperOTPartyPort hotDecZ2) (helperOTRealNetPort hotDecZ2)
+        (helperOTSim (ZMod 2)) C (hotPollEnv (ZMod 2))) ∧
+    (∀ C ∈ hotCorruptSets,
+      ¬ (helperOTExecCutSource hotDecZ4 (helperOTRealNetPort hotDecZ4)).Tests
+        (helperOTPartyPort hotDecZ4) (helperOTRealNetPort hotDecZ4)
+        (dummyAdversary 3 _ _) C (hotPollEnv (ZMod 4))) ∧
+    ¬ OracleComp.IsCostBounded iE.requestCost (hotPollEnv (ZMod 2) (B + 1) []) B ∧
+    ¬ OracleComp.IsCostBounded iE.requestCost
+        (hotPollEnv (ZMod 2) 0 (List.replicate (B + 1) false)) B := by
+  rcases hot_check_dyadic hotDecZ1 hot_dyad_z1 with ⟨h1, _⟩
+  rcases hot_check_dyadic hotDecZ2 hot_dyad_z2 with ⟨h2, _, hhon2, _⟩
+  rcases hot_check_dyadic hotDecZ4 hot_dyad_z4 with ⟨h4, _, _, hcor4⟩
+  refine ⟨h1, h2, h4, fun C hC => (hhon2 C hC).2.1, fun C hC => (hcor4 C hC).1,
+    fun h => ?_, fun h => ?_⟩
+  · have := le_of_hotIterQuery_cost
+      (spec := execSpec 3 (OTInput (ZMod 2)) (OTOutput (ZMod 2))
+        (RoutedNetQ 3 (OTInput (ZMod 2)) (HelperOTNetQ (ZMod 2)))
+        (RoutedNetR (OTOutput (ZMod 2)) (HelperOTNetR (ZMod 2))))
+      (.inl ((1 : Fin 3), .query)) none (Nat.succ_pos _) (fun _ => pure false) (B + 1) B h
+    omega
+  · have := le_of_hotIterQuery_cost
+      (spec := execSpec 3 (OTInput (ZMod 2)) (OTOutput (ZMod 2))
+        (RoutedNetQ 3 (OTInput (ZMod 2)) (HelperOTNetQ (ZMod 2)))
+        (RoutedNetR (OTOutput (ZMod 2)) (HelperOTNetR (ZMod 2))))
+      (.inl ((1 : Fin 3), .query)) none (Nat.succ_pos _) (fun _ => pure false) (B + 1) B (by
+        simpa only [hotPollEnv, List.replicate_succ, List.length_cons, List.length_replicate,
+          zero_add, List.headD_cons] using h)
+    omega
+
+/-- Non-steady adversary `hotStateLoopAdv` paired with `(κ, z)`-scaling `hotScaleEnv` on `ZMod 2`
+and `ZMod 4`: violates `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, yet is
+eligible in `helperOTExecCutSource` and achieves zero-error `RuntimeBudget` concrete and asymptotic
+emulation (plus closed `IsPPT` laws) across all 4 honest-helper sets. -/
+private example (B : ℕ) :
+    let pp := helperOTPartyPort hotDecZ4
+    let A := hotStateLoopAdv (ZMod 4)
+    let S := compSim (helperOTSim (ZMod 4)) A
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let minCap : ℕ → ℕ := fun κ => κ + 2
+    ¬ AdversaryRequestCostBounded (helperOTRealNetPort hotDecZ4) bitsPort A ∧
+    ¬ SteadyAdversaryAdmissible (helperOTRealNetPort hotDecZ4) bitsPort A ∧
+    ¬ OracleComp.IsCostBounded (WordInterface.exec pp bitsPort).requestCost
+        (hotScaleEnv (ZMod 4) B []) B ∧
+    ¬ OracleComp.IsCostBounded (WordInterface.exec pp bitsPort).requestCost
+        (hotScaleEnv (ZMod 4) 0 (List.replicate B true)) B ∧
+    S.IsPPT (helperOTIdealNetPort hotDecZ4) bitsPort ∧
+    (∀ C ∈ hotHonestSets,
+      (helperOTExecCutTarget hotDecZ4 bitsPort).Tests pp bitsPort S C (hotScaleEnv (ZMod 4)) ∧
+      (∀ κ, Game.advantage
+        (Computational.sampled (exec (helperOTProtocol (ZMod 4)) A C (hotScaleEnv (ZMod 4)))
+          draw κ)
+        (Computational.sampled (exec (HelperOT.fot (ZMod 4)).toProtocol S C (hotScaleEnv (ZMod 4)))
+          draw κ) = 0) ∧
+      (∃ S', ∀ κ, Game.advantage
+        (Computational.sampled (exec (helperOTProtocol (ZMod 4)) A C (hotScaleEnv (ZMod 4)))
+          draw κ)
+        (Computational.sampled (exec (HelperOT.fot (ZMod 4)).toProtocol S' C (hotScaleEnv (ZMod 4)))
+          draw κ) = 0)) ∧
+    Computational.ConcreteEmulates
+      (Computational.ConcreteProfile.ofRuntime (helperOTPartyPort hotDecZ2) bitsPort
+        (helperOTExecCutSource hotDecZ2 bitsPort) minCap)
+      (Computational.ConcreteProfile.ofRuntime (helperOTPartyPort hotDecZ2) bitsPort
+        (helperOTExecCutTarget hotDecZ2 bitsPort) minCap)
+      (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol
+      (fun _ b => b) (fun _ _ => 0) := by
+  intro pp A S draw minCap
+  have hA := hotStateLoopAdv_isPPT hotDecZ4
+  have hns := hotStateLoopAdv_not_steady hotDecZ4
+  have hnc := hotScaleEnv_not_constant hotDecZ4 B
+  have hZ := hotScaleEnv_isPPT hotDecZ4
+  have hcost := hotScaleEnv_cost hotDecZ4
+  obtain ⟨sched, _, hmc, hrt⟩ :=
+    Computational.exists_polyRuntimeSchedule hZ hot_unaryDraw_isPPT minCap (hot_poly_add 2)
+  have cw := helperOT_execCut_concreteWitness_of_helperHonest hotDecZ4 hot_dyad_z4 bitsPort minCap
+    (A := A) ⟨hA, trivial⟩
+  have w := helperOT_execCut_witness_of_helperHonest hotDecZ4 hot_dyad_z4 bitsPort
+    (A := A) ⟨hA, trivial⟩
+  obtain ⟨S', cw'⟩ := helperOT_execCut_concreteEmulates_of_helperHonest hotDecZ4 hot_dyad_z4
+    bitsPort minCap A ⟨hA, trivial⟩
+  refine ⟨hns.1, hns.2, hnc.1, hnc.2,
+    isPPT_compSim_helperOTSim_of_fixedFinite hotDecZ4 hot_dyad_z4 bitsPort hA,
+    fun C hC => ?_,
+    helperOT_execCut_concreteEmulates_of_helperHonest hotDecZ2 hot_dyad_z2 bitsPort minCap⟩
+  have h2 : (2 : Fin 3) ∉ C := by
+    simp only [hotHonestSets, List.mem_cons, List.not_mem_nil, or_false] at hC
+    rcases hC with rfl | rfl | rfl | rfl <;> decide
+  have hcap := (execCap_helperOTProtocol_of_cost hotDecZ4 bitsPort hA C hcost).1
+  exact ⟨w.carry C _ ⟨hZ, ⟨trivial, h2⟩, hcap⟩,
+    fun κ => le_antisymm (cw.bound κ (sched κ) C _ draw ⟨⟨⟨trivial, h2⟩, hcap⟩, hmc κ, hrt κ⟩)
+      zero_le,
+    S', fun κ => le_antisymm (cw'.bound κ (sched κ) C _ draw ⟨⟨⟨trivial, h2⟩, hcap⟩, hmc κ, hrt κ⟩)
+      zero_le⟩
+
+/-! #### Single-session `UC.compose` transfer (PPT and non-PPT outer hybrids) -/
+
+/-- `UC.compose` transfer on `ZMod 4` with the forwarding strict-PPT hybrid `hotFwdHybrid`,
+including `EmulatesOn.trans` chaining into an arbitrary target profile `pf`, and on `ZMod 2` with a
+classical predicate-switched outer hybrid `ρSel` (requiring no `ρSel.IsPPT` premise). -/
+private example {NQ₃ NR₃ : Type} (P : ℕ → Prop)
+    (pf : Computational.Profile 3 (OTInput (ZMod 4)) (OTOutput (ZMod 4)) NQ₃ NR₃
+      (List Bool) (List Bool))
+    (G : Protocol 3 (OTInput (ZMod 4)) (OTOutput (ZMod 4)) NQ₃ NR₃)
+    (hnext : Computational.EmulatesOn (helperOTPartyPort hotDecZ4) bitsPort
+      (Computational.Profile.execCut (helperOTPartyPort hotDecZ4)
+        (WordPort.sum hotUnitPort (helperOTIdealNetPort hotDecZ4)) bitsPort
+        (compose (hotFwdHybrid (ZMod 4)) (HelperOT.fot (ZMod 4)).toProtocol))
+      pf (compose (hotFwdHybrid (ZMod 4)) (HelperOT.fot (ZMod 4)).toProtocol) G) :
+    let pp4 := helperOTPartyPort hotDecZ4
+    let outer4 := Computational.outerNetPort pp4 hotUnitPort pp4 (helperOTNetPort hotDecZ4)
+    let A4 := hotDoubleAdv _ _
+    let minCap : ℕ → ℕ := fun κ => κ + 3
+    let ρSel : HybridProtocol 3 (OTInput (ZMod 2)) (OTOutput (ZMod 2)) Unit Unit
+        (OTInput (ZMod 2)) (OTOutput (ZMod 2)) := fun κ C =>
+      @ite _ (P κ) (Classical.propDecidable (P κ)) (hotFwdHybrid (ZMod 2) κ C)
+        { State := Unit, init := pure (), handle := fun q _ => match q with
+            | .inl _ => pure (none, ()) | .inr () => pure ((), ()) }
+    (compose (hotFwdHybrid (ZMod 4)) (helperOTProtocol (ZMod 4))).IsPPT pp4
+      (WordPort.sum hotUnitPort (helperOTRealNetPort hotDecZ4)) ∧
+    (compose (hotFwdHybrid (ZMod 4)) (HelperOT.fot (ZMod 4)).toProtocol).IsPPT pp4
+      (WordPort.sum hotUnitPort (helperOTIdealNetPort hotDecZ4)) ∧
+    (compSim (hybridSim (In := OTInput (ZMod 4)) (Out := OTOutput (ZMod 4))
+      (NetQ := Unit) (NetR := Unit) (helperOTSim (ZMod 4))) A4).IsPPT
+      (WordPort.sum pp4 (WordPort.sum hotUnitPort (helperOTIdealNetPort hotDecZ4))) bitsPort ∧
+    (∀ κ, Game.advantage
+      (Computational.sampled (exec (compose (hotFwdHybrid (ZMod 4)) (helperOTProtocol (ZMod 4)))
+        A4 {0, 1} (hotScaleEnv (ZMod 4))) (fun k => pure (encUnary k)) κ)
+      (Computational.sampled (exec (compose (hotFwdHybrid (ZMod 4))
+        (HelperOT.fot (ZMod 4)).toProtocol)
+        (compSim (hybridSim (helperOTSim (ZMod 4))) A4) {0, 1} (hotScaleEnv (ZMod 4)))
+        (fun k => pure (encUnary k)) κ) = 0) ∧
+    Computational.EmulatesOn pp4 bitsPort
+      (((Computational.Profile.all outer4).andTester fun _ C _ => (2 : Fin 3) ∉ C).withAdversaryCap
+        pp4 bitsPort) pf (compose (hotFwdHybrid (ZMod 4)) (helperOTProtocol (ZMod 4))) G ∧
+    Computational.ConcreteEmulates
+      (Computational.ConcreteProfile.ofRuntime (helperOTPartyPort hotDecZ2) bitsPort
+        (((Computational.Profile.all (Computational.outerNetPort (helperOTPartyPort hotDecZ2)
+          hotUnitPort (helperOTPartyPort hotDecZ2) (helperOTNetPort hotDecZ2))).andTester
+            fun _ C _ => (2 : Fin 3) ∉ C).withAdversaryCap (helperOTPartyPort hotDecZ2) bitsPort)
+        minCap)
+      (Computational.ConcreteProfile.ofRuntime (helperOTPartyPort hotDecZ2) bitsPort
+        (Computational.Profile.execCut (helperOTPartyPort hotDecZ2)
+          (WordPort.sum hotUnitPort (helperOTIdealNetPort hotDecZ2)) bitsPort
+          (compose ρSel (HelperOT.fot (ZMod 2)).toProtocol)) minCap)
+      (compose ρSel (helperOTProtocol (ZMod 2))) (compose ρSel (HelperOT.fot (ZMod 2)).toProtocol)
+      (fun _ b => b) (fun _ _ => 0) := by
+  intro pp4 outer4 A4 minCap ρSel
+  have hρ4 := hotFwdHybrid_isPPT hotDecZ4
+  have hρ4R := hotFwdHybrid_isReplyBounded hotDecZ4 (hotFwdHybrid (ZMod 4))
+  have hA4 : A4.IsPPT outer4 bitsPort := hotDoubleAdv_isPPT outer4
+  have hZ := hotScaleEnv_isPPT hotDecZ4
+  have hcap : Computational.AdversaryCap pp4 outer4 bitsPort A4 {0, 1} (hotScaleEnv (ZMod 4)) :=
+    (hA4.liftAdversary (party := pp4)).replyCapOn_of_cost {0, 1} _ (hotScaleEnv_cost hotDecZ4)
+  obtain ⟨sched, _, hmc, hrt⟩ :=
+    Computational.exists_polyRuntimeSchedule hZ hot_unaryDraw_isPPT minCap (hot_poly_add 3)
+  have cw := helperOT_compose_execCut_concreteWitness_of_helperHonest hotDecZ4 hot_dyad_z4
+    pp4 hotUnitPort bitsPort (hotFwdHybrid (ZMod 4)) hρ4R minCap hA4
+  exact ⟨compose_helperOTProtocol_isPPT_of_fixedFinite hotDecZ4 hot_dyad_z4 hρ4,
+    compose_fot_isPPT_of_fixedFinite hotDecZ4 hρ4,
+    isPPT_compSim_hybridSim_helperOTSim_of_fixedFinite hotDecZ4 hot_dyad_z4 pp4 hotUnitPort
+      bitsPort hA4,
+    fun κ => le_antisymm
+      (cw.bound κ (sched κ) {0, 1} _ _ ⟨⟨⟨trivial, by decide⟩, hcap⟩, hmc κ, hrt κ⟩) zero_le,
+    (helperOT_compose_execCut_emulatesOn_of_helperHonest hotDecZ4 hot_dyad_z4 pp4 hotUnitPort
+      bitsPort (hotFwdHybrid (ZMod 4)) hρ4R).trans hnext,
+    helperOT_compose_execCut_concreteEmulates_of_helperHonest hotDecZ2 hot_dyad_z2
+      (helperOTPartyPort hotDecZ2) hotUnitPort bitsPort ρSel
+      (hotFwdHybrid_isReplyBounded hotDecZ2 ρSel) minCap⟩
+
+/-! #### Corrupted-helper (`C = {2}`) `1 / 2` refutations -/
+
+/-- Corrupted-helper `1 / 2` refutations on dyadic (`ZMod 1`, `ZMod 2`, `ZMod 4`) and non-dyadic
+(`ZMod 3`) groups: concrete `RuntimeBudget` refutations at `0`, `1 / 4`, and `49 / 100` (including
+lifting to plain `Profile.execCut` and `Profile.all` and a `Unit`-resourced target), asymptotic
+`EmulatesOn` refutations into `helperOTExecCutTarget`, `Profile.all`, and arbitrary `tgt`, and
+`BoundedEmulation` / `Computational.Realizes` refutations on both `fotBoolBackPort` and
+`hotAltBackPort`. -/
+private example
+    (tgt : Computational.Profile 3 (OTInput (ZMod 2)) (OTOutput (ZMod 2))
+      OTBackdoor OTBackdoorReply
+      (RoutedNetQ 3 (OTInput (ZMod 2)) (HelperOTNetQ (ZMod 2)))
+      (RoutedNetR (OTOutput (ZMod 2)) (HelperOTNetR (ZMod 2))))
+    (back : WordPort OTBackdoor OTBackdoorReply) :
+    let pp2 := helperOTPartyPort hotDecZ2
+    let rp2 := helperOTRealNetPort hotDecZ2
+    let minCap : ℕ → ℕ := fun κ => κ + 5
+    let rtgt2 := Computational.ConcreteProfile.ofRuntime pp2 rp2
+      (helperOTExecCutTarget hotDecZ2 rp2) minCap
+    let unitTgt : Computational.ConcreteProfile 3 (OTInput (ZMod 3)) (OTOutput (ZMod 3))
+        OTBackdoor OTBackdoorReply
+        (RoutedNetQ 3 (OTInput (ZMod 3)) (HelperOTNetQ (ZMod 3)))
+        (RoutedNetR (OTOutput (ZMod 3)) (HelperOTNetR (ZMod 3))) Unit :=
+      { adversary := fun _ => True, tester := fun _ _ _ _ _ _ => True }
+    hotAltBackPort.query .deliver ≠ fotBoolBackPort.query .deliver ∧
+    ¬ Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofRuntime pp2 rp2
+          (Computational.Profile.execCut pp2 (helperOTNetPort hotDecZ2) rp2
+            (helperOTProtocol (ZMod 2))) minCap)
+        rtgt2 (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol
+        (fun _ b => b) (fun _ _ => 0) ∧
+    ¬ Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofRuntime pp2 rp2
+          (Computational.Profile.all rp2) minCap)
+        rtgt2 (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol
+        (fun _ b => b) (fun _ _ => 1 / 4) ∧
+    ¬ Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofRuntime (helperOTPartyPort hotDecZ3)
+          (helperOTRealNetPort hotDecZ3)
+          ((Computational.Profile.execCut (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3)
+            (helperOTRealNetPort hotDecZ3) (helperOTProtocol (ZMod 3))).andTester fun _ _ Z =>
+              HasPolyRequestCost (helperOTPartyPort hotDecZ3) (helperOTRealNetPort hotDecZ3) Z)
+          minCap)
+        unitTgt (helperOTProtocol (ZMod 3)) (HelperOT.fot (ZMod 3)).toProtocol
+        (fun _ _ => ()) (fun _ _ => 49 / 100) ∧
+    ¬ Computational.EmulatesOn pp2 rp2
+        (Computational.Profile.execCut pp2 (helperOTNetPort hotDecZ2) rp2
+          (helperOTProtocol (ZMod 2)))
+        (helperOTExecCutTarget hotDecZ2 rp2)
+        (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol ∧
+    ¬ Computational.EmulatesOn pp2 rp2 (Computational.Profile.all rp2) tgt
+        (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol ∧
+    ¬ Computational.EmulatesOn (helperOTPartyPort hotDecZ1) (helperOTRealNetPort hotDecZ1)
+        (Computational.Profile.all (helperOTRealNetPort hotDecZ1))
+        (Computational.Profile.all (helperOTIdealNetPort hotDecZ1))
+        (helperOTProtocol (ZMod 1)) (HelperOT.fot (ZMod 1)).toProtocol ∧
+    ¬ Computational.BoundedEmulation pp2 rp2 (helperOTNetPort hotDecZ2) fotBoolBackPort
+        (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2)).toProtocol ∧
+    ¬ Computational.BoundedEmulation (helperOTPartyPort hotDecZ3) (helperOTRealNetPort hotDecZ3)
+        (helperOTNetPort hotDecZ3) hotAltBackPort
+        (helperOTProtocol (ZMod 3)) (HelperOT.fot (ZMod 3)).toProtocol ∧
+    ¬ Computational.Realizes (helperOTProtocol (ZMod 2)) (HelperOT.fot (ZMod 2))
+        pp2 rp2 (helperOTNetPort hotDecZ2) back ∧
+    ¬ Computational.Realizes (helperOTProtocol (ZMod 4)) (HelperOT.fot (ZMod 4))
+        (helperOTPartyPort hotDecZ4) (helperOTRealNetPort hotDecZ4)
+        (helperOTNetPort hotDecZ4) hotAltBackPort := by
+  intro pp2 rp2 minCap rtgt2 unitTgt
+  obtain ⟨_, _, hno2⟩ :=
+    exists_budget_not_helperOT_concreteEmulates hotDecZ2 minCap (hot_poly_add 5)
+  obtain ⟨_, _, hno3⟩ :=
+    exists_budget_not_helperOT_concreteEmulates hotDecZ3 minCap (hot_poly_add 5)
+  refine ⟨by decide,
+    fun hem => hno2 rtgt2 (fun _ b => b) (fun _ _ => 0) 0 (by norm_num) fun A hA =>
+      let ⟨S, w⟩ := hem A hA
+      ⟨S, ⟨w.eligible, fun κ b C Z d h => w.carry κ b C Z d ⟨h.1.1, h.2⟩,
+        fun κ b C Z d h => w.bound κ b C Z d ⟨h.1.1, h.2⟩⟩⟩,
+    fun hem => hno2 rtgt2 (fun _ b => b) (fun _ _ => 1 / 4) 0 (by norm_num) fun A hA =>
+      let ⟨S, w⟩ := hem A hA
+      ⟨S, ⟨w.eligible, fun κ b C Z d h => w.carry κ b C Z d ⟨trivial, h.2⟩,
+        fun κ b C Z d h => w.bound κ b C Z d ⟨trivial, h.2⟩⟩⟩,
+    hno3 unitTgt (fun _ _ => ()) (fun _ _ => 49 / 100) 0 (by norm_num),
+    fun hem => not_helperOT_emulatesOn hotDecZ2 _ (hem.mono (fun _ h => h) (fun _ h => h)
+      (fun _ _ _ _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ _ _ _ _ h => h)),
+    fun hem => not_helperOT_emulatesOn hotDecZ2 tgt (hem.mono (fun _ h => h) (fun _ h => h)
+      (fun _ _ _ _ h => ⟨h.1, trivial⟩) (fun _ _ _ _ _ _ _ h => h)),
+    fun hem => not_helperOT_emulatesOn hotDecZ1 _ (hem.mono (fun _ h => h) (fun _ h => h)
+      (fun _ _ _ _ h => ⟨h.1, trivial⟩) (fun _ _ _ _ _ _ _ h => h)),
+    not_helperOT_boundedEmulation hotDecZ2 fotBoolBackPort,
+    not_helperOT_boundedEmulation hotDecZ3 hotAltBackPort,
+    not_helperOT_realizes_comp hotDecZ2 back,
+    not_helperOT_realizes_comp hotDecZ4 hotAltBackPort⟩
+
+/-! #### `#10521` echo-doubling separation -/
+
+/-- Shared `#10521` separation on any fixed dyadic group: uncapped `Profile.all` admits
+`hotDoubleAdv` and `compSim (helperOTSim M) hotDoubleAdv` against `hotEchoEnv` (and `ProtocolCap`
+holds on both sides), while `helperOTExecCutSource`, `helperOTExecCutTarget`,
+`ConcreteProfile.ofRuntime`, and `ExecCap` reject `hotEchoEnv` for every `C : Finset (Fin 3)`,
+ruling out any `Witness` from the uncapped honest-helper source into `helperOTExecCutTarget`; yet
+`hotDoubleAdv` is admitted with `hotScaleEnv` whenever `2 ∉ C`. -/
+private theorem hot_echo_separation {M : Type} [AddCommGroup M] [Fintype M]
+    {encM : M ↪ List Bool} (decM : Decoder encM) (hdyad : ∃ k, Fintype.card M = 2 ^ k)
+    (C : Finset (Fin 3)) (κ : ℕ) (b : Computational.RuntimeBudget) (draw : Computational.Sampler)
+    (minCap : ℕ → ℕ) :
+    let pp := helperOTPartyPort decM
+    let rp := helperOTRealNetPort decM
+    let idp := helperOTIdealNetPort decM
+    let D := hotDoubleAdv (RoutedNetQ 3 (OTInput M) (HelperOTNetQ M))
+      (RoutedNetR (OTOutput M) (HelperOTNetR M))
+    let Dsim := hotDoubleAdv (RoutedNetQ 3 (OTInput M) OTBackdoor)
+      (RoutedNetR (OTOutput M) OTBackdoorReply)
+    let S := compSim (helperOTSim M) D
+    let uncappedSrc := (Computational.Profile.all rp).andTester fun _ C' _ => (2 : Fin 3) ∉ C'
+    let src := helperOTExecCutSource decM bitsPort
+    let tgt := helperOTExecCutTarget decM bitsPort
+    (Computational.Profile.all rp).Eligible bitsPort D ∧
+    (Computational.Profile.all rp).Tests pp bitsPort D C (hotEchoEnv M) ∧
+    (Computational.Profile.all idp).Eligible bitsPort S ∧
+    (Computational.Profile.all idp).Tests pp bitsPort S C (hotEchoEnv M) ∧
+    Computational.ProtocolCap pp (helperOTNetPort decM) (helperOTProtocol M) D C (hotEchoEnv M) ∧
+    Computational.ProtocolCap pp fotBoolBackPort (HelperOT.fot M).toProtocol S C (hotEchoEnv M) ∧
+    ¬ src.Tests pp bitsPort D C (hotEchoEnv M) ∧
+    ¬ tgt.Tests pp bitsPort Dsim C (hotEchoEnv M) ∧
+    ¬ tgt.Tests pp bitsPort S C (hotEchoEnv M) ∧
+    ¬ (Computational.ConcreteProfile.ofRuntime pp bitsPort src minCap).tester κ b D C
+        (hotEchoEnv M) draw ∧
+    ¬ (Computational.ConcreteProfile.ofRuntime pp bitsPort tgt minCap).tester κ b S C
+        (hotEchoEnv M) draw ∧
+    ¬ Computational.ExecCap pp (helperOTNetPort decM) bitsPort (helperOTProtocol M) D C
+        (hotEchoEnv M) ∧
+    ¬ Computational.ExecCap pp fotBoolBackPort bitsPort (HelperOT.fot M).toProtocol S C
+        (hotEchoEnv M) ∧
+    IsEmpty (Computational.Witness pp bitsPort uncappedSrc tgt
+      (helperOTProtocol M) (HelperOT.fot M).toProtocol D S) ∧
+    ((2 : Fin 3) ∉ C → src.Tests pp bitsPort D C (hotScaleEnv M) ∧
+      tgt.Tests pp bitsPort S C (hotScaleEnv M)) := by
+  intro pp rp idp D Dsim S uncappedSrc src tgt
+  have hD := hotDoubleAdv_isPPT rp
+  have hEcho := hotEchoEnv_isPPT decM
+  have hNoD := not_adversaryCap_hotEchoEnv decM rp D C fun _ =>
+    ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoDsim := not_adversaryCap_hotEchoEnv decM idp Dsim C fun _ =>
+    ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoS (C' : Finset (Fin 3)) := not_adversaryCap_hotEchoEnv decM idp S C' fun k => by
+    obtain ⟨sS, hsS⟩ := (helperOTSim M k C').init.eval.support_nonempty
+    refine ⟨((), sS), ?_, fun _ => rfl⟩
+    simp only [S, compSim, Machine.comp, D, hotDoubleAdv, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.pure_bind]
+    exact (PMF.mem_support_bind_iff _ _ ((), sS)).mpr
+      ⟨sS, hsS, (PMF.mem_support_pure_iff _ _).mpr rfl⟩
+  refine ⟨⟨hD, trivial⟩, ⟨hEcho, trivial⟩,
+    ⟨isPPT_compSim_helperOTSim_of_fixedFinite decM hdyad bitsPort hD, trivial⟩, ⟨hEcho, trivial⟩,
+    protocolCap_helperOTProtocol decM D C _, protocolCap_fot decM S C _,
+    fun h => hNoD h.2.2, fun h => hNoDsim h.2.1, fun h => hNoS C h.2.1,
+    fun h => hNoD h.1.2, fun h => hNoS C h.1.1,
+    fun h => hNoD h.1, fun h => hNoS C h.1,
+    ⟨fun w => hNoS ∅ (w.carry ∅ (hotEchoEnv M) ⟨hEcho, trivial, Finset.notMem_empty 2⟩).2.1⟩,
+    fun h2 => ?_⟩
+  have ht : src.Tests pp bitsPort D C (hotScaleEnv M) :=
+    ⟨hotScaleEnv_isPPT decM, ⟨trivial, h2⟩,
+      (execCap_helperOTProtocol_of_cost decM bitsPort hD C (hotScaleEnv_cost decM)).1⟩
+  exact ⟨ht, (helperOT_execCut_witness_of_helperHonest decM hdyad bitsPort ⟨hD, trivial⟩).carry
+    C _ ht⟩
+
+/-- Instantiate the `#10521` echo-doubling separation on `ZMod 2` and `ZMod 4` (plus non-dyadic
+`ZMod 3` real-side rejection). -/
+private example (C : Finset (Fin 3)) (κ : ℕ) (b : Computational.RuntimeBudget)
+    (draw : Computational.Sampler) :
+    let D2 := hotDoubleAdv (RoutedNetQ 3 (OTInput (ZMod 2)) (HelperOTNetQ (ZMod 2)))
+      (RoutedNetR (OTOutput (ZMod 2)) (HelperOTNetR (ZMod 2)))
+    let D4 := hotDoubleAdv (RoutedNetQ 3 (OTInput (ZMod 4)) (HelperOTNetQ (ZMod 4)))
+      (RoutedNetR (OTOutput (ZMod 4)) (HelperOTNetR (ZMod 4)))
+    let D3 := hotDoubleAdv (RoutedNetQ 3 (OTInput (ZMod 3)) (HelperOTNetQ (ZMod 3)))
+      (RoutedNetR (OTOutput (ZMod 3)) (HelperOTNetR (ZMod 3)))
+    ¬ (helperOTExecCutSource hotDecZ2 bitsPort).Tests (helperOTPartyPort hotDecZ2) bitsPort
+        D2 C (hotEchoEnv (ZMod 2)) ∧
+    ¬ (helperOTExecCutTarget hotDecZ4 bitsPort).Tests (helperOTPartyPort hotDecZ4) bitsPort
+        (compSim (helperOTSim (ZMod 4)) D4) C (hotEchoEnv (ZMod 4)) ∧
+    (hotEchoEnv (ZMod 3)).IsPPT (helperOTPartyPort hotDecZ3) bitsPort ∧
+    ¬ Computational.ExecCap (helperOTPartyPort hotDecZ3) (helperOTNetPort hotDecZ3) bitsPort
+        (helperOTProtocol (ZMod 3)) D3 C (hotEchoEnv (ZMod 3)) := by
+  have s2 := hot_echo_separation hotDecZ2 hot_dyad_z2 C κ b draw (fun k => k + 1)
+  have s4 := hot_echo_separation hotDecZ4 hot_dyad_z4 C κ b draw (fun _ => 0)
+  rcases s2 with ⟨_, _, _, _, _, _, hno2, _⟩
+  rcases s4 with ⟨_, _, _, _, _, _, _, _, hno4, _⟩
+  have hno3 := not_adversaryCap_hotEchoEnv hotDecZ3 (helperOTRealNetPort hotDecZ3)
+    (hotDoubleAdv _ _) C fun _ => ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  exact ⟨hno2, hno4, hotEchoEnv_isPPT hotDecZ3, fun h => hno3 h.1⟩
+
+end HelperOTExecCutTests
 
 end CslibFrontierTests.Crypto.UCObliviousTransfer

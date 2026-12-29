@@ -373,11 +373,9 @@ private theorem toOuterMeasure_bad_forgetfulAnswer_step {Key Block : Type}
     refine (MeasureTheory.measure_mono hsub).trans ?_
     rw [Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype]
     gcongr
-    have hcard_inj : (Finset.univ.filter fun a : Block => f a ∈ dmTargets st).card ≤
-        (dmTargets st).card := by
-      refine Finset.card_le_card_of_injOn f (fun a ha => ?_) (fun a _ b _ hab => hinj hab)
-      simpa using (Finset.mem_filter.mp ha).2
-    exact Nat.cast_le.mpr (hcard_inj.trans (card_dmTargets_le st))
+    exact Nat.cast_le.mpr
+      ((Finset.card_le_card_of_injOn f (fun a ha => (Finset.mem_filter.mp ha).2)
+        (fun _ _ _ _ hab => hinj hab)).trans (card_dmTargets_le st))
   simp only [forgetfulAnswer]
   have hsome (b : Block) (c : ℝ≥0∞) : ((PMF.pure (b, st q.1)).map fun bc =>
       (bc.1, Function.update st q.1 bc.2)).toOuterMeasure {x | HasDMCollision x.2} ≤ c := by
@@ -388,13 +386,13 @@ private theorem toOuterMeasure_bad_forgetfulAnswer_step {Key Block : Type}
     cases hlook : (st q.1).lookup x with
     | some y => exact Cslib.RandomPermutation.forgetfulAnswer_forward_of_some hlook ▸ hsome y _
     | none =>
-      rw [Cslib.RandomPermutation.forgetfulAnswer_forward_of_none hlook, PMF.map_comp]
+      simp only [Cslib.RandomPermutation.forgetfulAnswer_forward_of_none hlook, rhl_inline]
       exact hle_sum (fun y => y + x) (fun y => (x, y)) (add_left_injective x) (fun _ => rfl)
   | inverse y =>
     cases hlook : Cslib.RandomPermutation.invLookup (st q.1) y with
     | some x => exact Cslib.RandomPermutation.forgetfulAnswer_inverse_of_some hlook ▸ hsome x _
     | none =>
-      rw [Cslib.RandomPermutation.forgetfulAnswer_inverse_of_none hlook, PMF.map_comp]
+      simp only [Cslib.RandomPermutation.forgetfulAnswer_inverse_of_none hlook, rhl_inline]
       exact hle_sum (fun x => y + x) (fun x => (x, y)) (add_right_injective y) (fun _ => rfl)
 
 private theorem forgetful_daviesMeyer_collision_le {Key Block : Type}

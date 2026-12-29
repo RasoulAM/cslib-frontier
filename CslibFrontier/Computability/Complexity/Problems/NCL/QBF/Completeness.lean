@@ -446,15 +446,9 @@ private theorem literalValues_snoc (values : List Bool) (value : Bool) :
     Chain.literalValues (values ++ [value]) = [value, !value] ++ Chain.literalValues values := by
   simp [Chain.literalValues]
 
-private theorem length_literalValues (values : List Bool) :
-    (Chain.literalValues values).length = 2 * values.length := by
-  induction values with
-  | nil => rfl
-  | cons _ _ _ => simp [Chain.literalValues]; omega
-
 private theorem execute : ∀ (qs : List Quantifier) (values : List Bool)
     (ms : List (List Bool)), Chain.Truth (Matrix.Satisfies ms) qs values →
-      Succeeds values.length qs ms (Chain.literalValues values) (length_literalValues values)
+      Succeeds values.length qs ms (Chain.literalValues values) (Chain.length_literalValues values)
   | [], values, ms, h => succeeds_nil _ _ _ _ h
   | .ex :: qs, values, ms, ⟨value, hv⟩ =>
     succeeds_ex values.length qs ms _ _ value <| by

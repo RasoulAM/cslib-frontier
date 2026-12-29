@@ -183,7 +183,7 @@ theorem continuous_field (hg : ∀ k, Continuous (g k)) : Continuous (field A B 
     (continuous_pi fun k => (hg k).comp (by fun_prop)))).add continuous_const
 
 /-- For locally Lipschitz laws the field is Lipschitz on every ball. -/
-private theorem exists_lipschitzOnWith_field (hl : ∀ k, LocallyLipschitz (g k)) (R : ℝ) :
+theorem exists_lipschitzOnWith_field (hl : ∀ k, LocallyLipschitz (g k)) (R : ℝ) :
     ∃ K, LipschitzOnWith K (field A B C g f e) (Metric.closedBall 0 R) := by
   let LA := A.mulVecLin.toContinuousLinearMap
   let LB := B.mulVecLin.toContinuousLinearMap

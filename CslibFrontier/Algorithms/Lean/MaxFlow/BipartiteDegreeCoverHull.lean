@@ -9,9 +9,11 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatchingHull
+public import Mathlib.Analysis.Convex.Extreme
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteDegrees
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 import CslibFrontier.Algorithms.Lean.MaxFlow.PerfectMatchingHull
+import CslibFrontier.Foundations.Analysis.Convex.BoxExtremePoints
 import Mathlib.Data.Matrix.Basic
 
 /-!
@@ -20,6 +22,7 @@ import Mathlib.Data.Matrix.Basic
 This independent formulation describes the convex hull of bipartite degree-cover indicators
 by support constraints, bounds in `[0, 1]`, and natural lower and upper bounds on row and
 column sums.
+The extreme points of the degree-interval region are exactly those indicators.
 The proof gives each possible edge a pair of auxiliary vertices. The complement of the
 internal matching entry represents the degree-cover entry, with projection restricted to
 graph edges. Each vertex gets one slot per unit of its upper bound. Coverage is required
@@ -37,6 +40,7 @@ at both ports of each edge and at the slots for the lower demands.
 * `matchingIndicator_mem_degreeIntervalPolytope_iff` adds both upper degree counts to that
   characterization.
 * `degreeIntervalPolytope_eq_convexHull` gives the hull for simultaneous degree bounds.
+* `extremePoints_degreeIntervalPolytope` identifies its extreme points with feasible indicators.
 * `degreeCoverPolytope_eq_convexHull` gives the hull for arbitrary natural lower degree demands.
 
 ## References
@@ -471,6 +475,26 @@ theorem degreeIntervalPolytope_eq_convexHull (G : L × R → Bool)
   · rintro _ ⟨M, hM, rfl⟩
     exact (matchingIndicator_mem_degreeIntervalPolytope_iff _ _ _ _ _ _).mpr hM
 
+/-- The extreme points of the unit-box degree-interval region are exactly the indicators of
+graph edge sets satisfying both endpoint degree intervals. -/
+theorem extremePoints_degreeIntervalPolytope (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    (degreeIntervalPolytope G dL dR uL uR).extremePoints ℝ =
+      matchingIndicator '' {M | IsDegreeCover G dL dR M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ uL i) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ uR j} := by
+  refine Set.Subset.antisymm
+    (degreeIntervalPolytope_eq_convexHull G dL dR uL uR ▸ extremePoints_convexHull_subset) ?_
+  rintro _ ⟨M, hM, rfl⟩
+  refine Cslib.ForMathlib.mem_extremePoints_of_binary_entries
+    ((matchingIndicator_mem_degreeIntervalPolytope_iff G dL dR uL uR M).mpr hM)
+    (fun _ hx => hx.1.1) ?_
+  intro i j
+  simp only [matchingIndicator, of_apply]
+  split_ifs
+  · exact Or.inr rfl
+  · exact Or.inl rfl
+
 /-- The unit-box region with natural lower degree demands is the convex hull of indicators of
 edge sets that meet those demands. This equality includes infeasible demands. -/
 theorem degreeCoverPolytope_eq_convexHull (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
@@ -531,9 +555,14 @@ private example :
     matchingIndicator {(false, false)} ∈
       convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G d d M ∧
         (∀ i, #(M.filter fun e => e.1 = i) ≤ d i) ∧
-        ∀ j, #(M.filter fun e => e.2 = j) ≤ d j}) := by
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ d j}) ∧
+      matchingIndicator {(false, false)} ∈ (degreeIntervalPolytope G d d d d).extremePoints ℝ := by
   intro G d
-  rw [← degreeIntervalPolytope_eq_convexHull, matchingIndicator_mem_degreeIntervalPolytope_iff]
+  rw [← degreeIntervalPolytope_eq_convexHull]
+  suffices h : matchingIndicator {(false, false)} ∈
+      (degreeIntervalPolytope G d d d d).extremePoints ℝ from ⟨extremePoints_subset h, h⟩
+  rw [extremePoints_degreeIntervalPolytope]
+  refine ⟨_, ?_, rfl⟩
   unfold IsDegreeCover
   decide
 
@@ -547,17 +576,23 @@ private example :
   rw [← degreeIntervalPolytope_eq_convexHull]
   norm_num [degreeIntervalPolytope, degreeCoverPolytope, Fintype.sum_bool, Matrix.of_apply]
 
--- A positive lower bound and a zero upper bound at the same endpoint give an empty hull.
+-- Contradictory bounds at the same endpoint leave both the hull and extreme-point set empty.
 private example :
-    convexHull ℝ (matchingIndicator '' {M |
-      IsDegreeCover (fun _ : Unit × Unit => true) (fun _ => 1) (fun _ => 0) M ∧
-      (∀ i, #(M.filter fun e => e.1 = i) ≤ 0) ∧
-      ∀ j, #(M.filter fun e => e.2 = j) ≤ 1}) = ∅ := by
+    let G : Unit × Unit → Bool := fun _ => true
+    convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G (fun _ => 1) (fun _ => 0) M ∧
+      (∀ i, #(M.filter fun e => e.1 = i) ≤ 0) ∧ ∀ j, #(M.filter fun e => e.2 = j) ≤ 1}) = ∅ ∧
+      (degreeIntervalPolytope G (fun _ => 1) (fun _ => 0) (fun _ => 0) (fun _ => 1)).extremePoints
+        ℝ = ∅ := by
+  intro G
   rw [← degreeIntervalPolytope_eq_convexHull]
-  apply Set.not_nonempty_iff_eq_empty.mp
-  rintro ⟨x, hx⟩
-  have h := (hx.1.2.2.1 ()).trans (hx.2.1 ())
-  norm_num at h
+  have hempty :
+      degreeIntervalPolytope G (fun _ => 1) (fun _ => 0) (fun _ => 0) (fun _ => 1) = ∅ := by
+    apply Set.not_nonempty_iff_eq_empty.mp
+    rintro ⟨x, hx⟩
+    have h := (hx.1.2.2.1 ()).trans (hx.2.1 ())
+    norm_num at h
+  rw [hempty, extremePoints_empty]
+  exact ⟨rfl, rfl⟩
 
 -- With an empty opposite side, an optional slot can remain unmatched at a zero-mass vertex.
 private example :

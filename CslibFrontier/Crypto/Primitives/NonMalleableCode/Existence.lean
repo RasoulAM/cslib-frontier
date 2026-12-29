@@ -19,6 +19,7 @@ import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.StatisticalDistance
 import CslibFrontier.Probability.StatisticalDistance.Event
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Probabilistic Existence of Non-Malleable Codes
@@ -177,10 +178,8 @@ theorem evalSim_dpwCanonicalSim {S C : Type*} [Fintype C] [Nonempty C] [Decidabl
     (d : C → S) (f : C → C) (s : S) :
     evalSim (dpwCanonicalSim d f) s =
       (uniformOfFintype C).map fun c => some (if f c = c then s else d (f c)) := by
-  simp only [evalSim, dpwCanonicalSim, PMF.map_comp]
-  congr 1
-  funext c
-  by_cases hfc : f c = c <;> simp [hfc]
+  simp only [evalSim, dpwCanonicalSim, rhl_inline]
+  exact congrArg (PMF.map · _) (funext fun c => by split_ifs <;> rfl)
 
 /-- Deterministic DPW concentration conditions for a total decoder `d : C → S`, tampering function
 `f : C → C`, 3-coloring `col : C → Fin 3`, and error tolerance `δ` (with `μ = |C| / |S|`):
@@ -272,14 +271,14 @@ theorem dist_tamperExp_dpwCanonicalSim_le {S C : Type*} [Fintype S] [Fintype C]
   have : Nonempty S := ⟨s⟩
   set M : ℝ := (Fintype.card S : ℝ)
   set μ : ℝ := (Fintype.card C : ℝ) / M
-  have hμpos : 0 < μ := div_pos (by simp [Fintype.card_pos]) (by simp [M, Fintype.card_pos])
+  have hμpos : 0 < μ := by simp only [μ, M, Nat.cast_pos, Fintype.card_pos, div_pos]
   let g (c : C) : S := if f c = c then s else d (f c)
   let pS := (uniformOfFinset _ (hd.fiber_nonempty hδ1 s)).map fun c => d (f c)
   let qS : PMF S := (uniformOfFintype C).map g
   rw [show tamperExp (CodingScheme.ofTotalDecoder d (hd.fiber_nonempty hδ1)) f s = pS.map some by
-      simp [tamperExp, pS, PMF.map_comp, Function.comp_def],
+      simp only [tamperExp, CodingScheme.ofTotalDecoder, pS, rhl_inline],
     show evalSim (dpwCanonicalSim d f) s = qS.map some by
-      simp [evalSim_dpwCanonicalSim, qS, g, PMF.map_comp, Function.comp_def],
+      simp only [evalSim_dpwCanonicalSim, qS, g, rhl_inline],
     dist_map_of_injective pS qS (Option.some_injective S), dist_eq_toOuterMeasure_toReal_sub]
   let T : Finset S := Finset.univ.filter fun t : S => (qS t).toReal < (pS t).toReal
   rw [show {t : S | (qS t).toReal < (pS t).toReal} = (T : Set S) by simp [T],

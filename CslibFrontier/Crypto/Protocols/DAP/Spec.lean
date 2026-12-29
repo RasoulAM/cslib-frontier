@@ -29,10 +29,12 @@ IETF Distributed Aggregation Protocol (DAP, `draft-ietf-ppm-dap-15`, Sections 2.
      `label || sender_role || receiver_role` (defaulting to `dapInputShareLabel "dap-15"` =
      `"dap-15 input share"`), separating Leader and Helper encryption contexts
      (`dapInputShareInfo_injective`, `dap_keyScheduleContext_leader_ne_helper`).
-   - `ReportExtension`, `ReportMetadata` (`reportId`, 64-bit `time`, length-prefixed extensions),
-     and `InputShareAad` (`taskId`, `metadata`, length-prefixed `publicShare`) serialize via
-     big-endian `Cslib.Crypto.i2osp` with prefix-free injectivity (`encode_injective` on
-     `ReportExtension`, `ReportMetadata`, and `InputShareAad`).
+   - `ReportExtension`, `ReportMetadata` (16-byte `reportId`, 64-bit `time`, 2-byte
+     octet-length-prefixed extensions), and `InputShareAad` (32-byte `taskId`, `metadata`, 4-byte
+     length-prefixed `publicShare`) serialize via big-endian `Cslib.Crypto.i2osp` with
+     unconditional prefix-free injectivity (`encode_injective` on `ReportExtension`,
+     `encodeExtensions_injective`, `ReportMetadata.encode_injective`, and
+     `InputShareAad.encode_injective`).
 2. **Client upload and Aggregator HPKE decryption (`DAPReport`, `uploadReport`, `openLeaderShare`,
    `openHelperShare`):**
    - Directly composes RFC 9180 single-shot Base-mode HPKE (`Cslib.Crypto.Protocols.HPKE.sealBase`
@@ -82,9 +84,10 @@ taskprov negotiation, or `CslibFrontierResults/` entries are claimed here.
   `Cslib.Crypto.Protocols.DAP.dap_keyScheduleContext_leader_ne_helper`: role and HPKE key-schedule
   domain separation.
 * `Cslib.Crypto.Protocols.DAP.ReportExtension.encode_injective`,
+  `Cslib.Crypto.Protocols.DAP.encodeExtensions_injective`,
   `Cslib.Crypto.Protocols.DAP.ReportMetadata.encode_injective`,
-  `Cslib.Crypto.Protocols.DAP.InputShareAad.encode_injective`: framing injectivity for DAP
-  metadata and HPKE AAD binding.
+  `Cslib.Crypto.Protocols.DAP.InputShareAad.encode_injective`: unconditional framing injectivity
+  for DAP extensions, metadata, and HPKE AAD binding.
 * `Cslib.Crypto.Protocols.DAP.dap_open_upload_correct`: end-to-end HPKE report encryption and
   Leader/Helper decryption correctness.
 * `Cslib.Crypto.Protocols.DAP.acceptReport_rejects_replay`,
@@ -107,6 +110,9 @@ taskprov negotiation, or `CslibFrontierResults/` entries are claimed here.
 * R. Barnes, K. Bhargavan, B. Lipp, C. Wood, *Hybrid Public Key Encryption*, IRTF RFC 9180,
   February 2022, Section 5.1.1 (`SetupBaseS` and `SetupBaseR`) and Section 6.1 (single-shot
   `Seal<MODE>` and `Open<MODE>` templates for `Base` mode).
+* E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, IETF RFC 8446,
+  August 2018, Section 3.4 (Vectors: length fields declare byte lengths rather than element
+  counts).
 -/
 
 public section
@@ -289,30 +295,45 @@ encodings. -/
       let rest ← encodeExtensions es
       return eb ++ rest
 
-private theorem encodeExtensions_append_inj :
-    ∀ {es₁ es₂ : List ReportExtension} {b₁ b₂ r₁ r₂ : List Byte},
-      es₁.length = es₂.length →
-      encodeExtensions es₁ = some b₁ →
-      encodeExtensions es₂ = some b₂ →
-      b₁ ++ r₁ = b₂ ++ r₂ →
-      es₁ = es₂ ∧ r₁ = r₂
-  | [], [], _, _, _, _, _, h₁, h₂, heq => by
-      simp only [encodeExtensions, Option.some.injEq] at h₁ h₂
-      subst h₁; subst h₂
-      exact ⟨rfl, heq⟩
-  | _ :: _, [], _, _, _, _, hlen, _, _, _ => by simp at hlen
-  | [], _ :: _, _, _, _, _, hlen, _, _, _ => by simp at hlen
-  | e₁ :: es₁, e₂ :: es₂, b₁, b₂, r₁, r₂, hlen, h₁, h₂, heq => by
+private theorem ReportExtension.encode_ne_nil {e : ReportExtension} {b : List Byte}
+    (h : e.encode = some b) : b ≠ [] := by
+  simp only [ReportExtension.encode, Option.bind_eq_bind, Option.pure_def,
+    Option.bind_eq_some_iff, Option.some.injEq] at h
+  obtain ⟨ty, hty, _, _, rfl⟩ := h
+  intro hnil
+  have htyNil : ty = [] := by
+    simp only [List.append_eq_nil_iff] at hnil
+    exact hnil.1.1
+  have hlen := i2osp_length hty
+  rw [htyNil] at hlen
+  cases hlen
+
+/-- `encodeExtensions` is injective on successful outputs because each encoded `ReportExtension`
+is nonempty and self-delimiting (`ReportExtension.encode_append_inj`). -/
+theorem encodeExtensions_injective :
+    ∀ {es₁ es₂ : List ReportExtension} {bs : List Byte},
+      encodeExtensions es₁ = some bs →
+      encodeExtensions es₂ = some bs →
+      es₁ = es₂
+  | [], [], _, _, _ => rfl
+  | _ :: _, [], _, h₁, h₂ => by
+      simp only [encodeExtensions, Option.bind_eq_bind, Option.pure_def,
+        Option.bind_eq_some_iff, Option.some.injEq] at h₁ h₂
+      obtain ⟨eb₁, heb₁, _, _, rfl⟩ := h₁
+      exact absurd (List.append_eq_nil_iff.mp h₂.symm).1 (ReportExtension.encode_ne_nil heb₁)
+  | [], _ :: _, _, h₁, h₂ => by
+      simp only [encodeExtensions, Option.bind_eq_bind, Option.pure_def,
+        Option.bind_eq_some_iff, Option.some.injEq] at h₁ h₂
+      obtain ⟨eb₂, heb₂, _, _, rfl⟩ := h₂
+      exact absurd (List.append_eq_nil_iff.mp h₁.symm).1 (ReportExtension.encode_ne_nil heb₂)
+  | e₁ :: es₁, e₂ :: es₂, _, h₁, h₂ => by
       simp only [encodeExtensions, Option.bind_eq_bind, Option.pure_def,
         Option.bind_eq_some_iff, Option.some.injEq] at h₁ h₂
       obtain ⟨eb₁, heb₁, tail₁, htail₁, rfl⟩ := h₁
-      obtain ⟨eb₂, heb₂, tail₂, htail₂, rfl⟩ := h₂
-      have hcat : eb₁ ++ (tail₁ ++ r₁) = eb₂ ++ (tail₂ ++ r₂) := by
-        simpa only [List.append_assoc] using heq
-      obtain ⟨heEq, hrest⟩ := ReportExtension.encode_append_inj heb₁ heb₂ hcat
-      have hlenTail : es₁.length = es₂.length := by simpa using hlen
-      obtain ⟨hesEq, hrEq⟩ := encodeExtensions_append_inj hlenTail htail₁ htail₂ hrest
-      exact ⟨by rw [heEq, hesEq], hrEq⟩
+      obtain ⟨eb₂, heb₂, tail₂, htail₂, heq⟩ := h₂
+      obtain ⟨heEq, htailEq⟩ := ReportExtension.encode_append_inj heb₁ heb₂ heq.symm
+      subst htailEq
+      exact congrArg₂ List.cons heEq (encodeExtensions_injective htail₁ htail₂)
 
 /-- DAP `ReportMetadata` containing the per-report `reportId` (16 octets in DAP), 64-bit upload
 timestamp `time`, and public report extensions (`draft-ietf-ppm-dap-15`, Section 4.5.2, p. 32, and
@@ -329,37 +350,48 @@ structure ReportMetadata where
   deriving DecidableEq
 
 /-- Wire encoding of `ReportMetadata`:
-`reportId || I2OSP(time, 8) || I2OSP(extensions.length, 2) || encodeExtensions(extensions)`,
-returning `none` if `256^8 ≤ time`, `65536 ≤ extensions.length`, or any extension fails to encode.
--/
-@[expose] def ReportMetadata.encode (m : ReportMetadata) : Option (List Byte) := do
-  let tBytes ← i2osp 8 m.time
-  let extCount ← i2osp 2 m.extensions.length
-  let extBytes ← encodeExtensions m.extensions
-  return m.reportId ++ tBytes ++ extCount ++ extBytes
+`reportId || I2OSP(time, 8) || I2OSP(extBytes.length, 2) || extBytes` where
+`extBytes = encodeExtensions(extensions)` (using TLS vector octet-length framing per RFC 8446,
+Section 3.4), returning `none` if `reportId.length ≠ 16`, `256^8 ≤ time`, any extension fails to
+encode, or `65536 ≤ extBytes.length`. -/
+@[expose] def ReportMetadata.encode (m : ReportMetadata) : Option (List Byte) :=
+  if m.reportId.length = 16 then do
+    let tBytes ← i2osp 8 m.time
+    let extBytes ← encodeExtensions m.extensions
+    let extLen ← i2osp 2 extBytes.length
+    return m.reportId ++ tBytes ++ extLen ++ extBytes
+  else
+    none
 
 private theorem ReportMetadata.encode_append_inj {m₁ m₂ : ReportMetadata} {b₁ b₂ r₁ r₂ : List Byte}
-    (hidLen : m₁.reportId.length = m₂.reportId.length)
     (h₁ : m₁.encode = some b₁) (h₂ : m₂.encode = some b₂)
     (heq : b₁ ++ r₁ = b₂ ++ r₂) : m₁ = m₂ ∧ r₁ = r₂ := by
-  simp only [ReportMetadata.encode, Option.bind_eq_bind, Option.pure_def,
+  have hid₁ : m₁.reportId.length = 16 := by
+    by_contra hne
+    simp only [ReportMetadata.encode, hne, ↓reduceIte, reduceCtorEq] at h₁
+  have hid₂ : m₂.reportId.length = 16 := by
+    by_contra hne
+    simp only [ReportMetadata.encode, hne, ↓reduceIte, reduceCtorEq] at h₂
+  simp only [ReportMetadata.encode, hid₁, hid₂, ↓reduceIte, Option.bind_eq_bind, Option.pure_def,
     Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
-  rcases h₁ with ⟨_, ⟨ht₁, rfl⟩, _, ⟨hc₁, rfl⟩, e₁, he₁, rfl⟩
-  rcases h₂ with ⟨_, ⟨ht₂, rfl⟩, _, ⟨hc₂, rfl⟩, e₂, he₂, rfl⟩
-  obtain ⟨hidEq, hrest₁⟩ := List.append_inj (by simpa only [List.append_assoc] using heq) hidLen
-  obtain ⟨htc, hrest₂⟩ := (Format.u64 ⧺ Format.u16).encode_append_inj
-    (x := (⟨m₁.time, ht₁⟩, ⟨m₁.extensions.length, hc₁⟩))
-    (y := (⟨m₂.time, ht₂⟩, ⟨m₂.extensions.length, hc₂⟩))
+  rcases h₁ with ⟨_, ⟨ht₁, rfl⟩, e₁, he₁, _, ⟨hl₁, rfl⟩, rfl⟩
+  rcases h₂ with ⟨_, ⟨ht₂, rfl⟩, e₂, he₂, _, ⟨hl₂, rfl⟩, rfl⟩
+  obtain ⟨hidEq, hrest₁⟩ :=
+    List.append_inj (by simpa only [List.append_assoc] using heq) (hid₁.trans hid₂.symm)
+  obtain ⟨htext, hrEq⟩ := (Format.u64 ⧺ Format.lp 2).encode_append_inj
+    (x := (⟨m₁.time, ht₁⟩, ⟨e₁, hl₁⟩))
+    (y := (⟨m₂.time, ht₂⟩, ⟨e₂, hl₂⟩))
     (by simpa [List.append_assoc] using hrest₁)
-  obtain ⟨heEq, hrEq⟩ :=
-    encodeExtensions_append_inj (congrArg (Fin.val ∘ Prod.snd) htc) he₁ he₂ hrest₂
-  exact ⟨ReportMetadata.ext hidEq (congrArg (Fin.val ∘ Prod.fst) htc) heEq, hrEq⟩
+  have heBytes : e₁ = e₂ := congrArg (Subtype.val ∘ Prod.snd) htext
+  have heEq : m₁.extensions = m₂.extensions :=
+    encodeExtensions_injective (heBytes ▸ he₁) he₂
+  exact ⟨ReportMetadata.ext hidEq (congrArg (Fin.val ∘ Prod.fst) htext) heEq, hrEq⟩
 
-/-- `ReportMetadata.encode` is injective on equal-length `reportId`s. -/
+/-- `ReportMetadata.encode` is unconditionally injective on successful outputs (enforcing the
+16-byte `ReportID` width and 2-byte octet-length framing of encoded extensions). -/
 theorem ReportMetadata.encode_injective {m₁ m₂ : ReportMetadata} {bs : List Byte}
-    (hidLen : m₁.reportId.length = m₂.reportId.length)
     (h₁ : m₁.encode = some bs) (h₂ : m₂.encode = some bs) : m₁ = m₂ :=
-  (ReportMetadata.encode_append_inj hidLen h₁ h₂ (r₁ := []) (r₂ := []) rfl).1
+  (ReportMetadata.encode_append_inj h₁ h₂ (r₁ := []) (r₂ := []) rfl).1
 
 /-- DAP `InputShareAad` structure bound as HPKE associated data (`draft-ietf-ppm-dap-15`,
 Section 4.5.2, p. 34; cf. `draft-ietf-ppm-dap-21`, Section 4.4.2, p. 44, which adds
@@ -376,26 +408,37 @@ structure InputShareAad where
   deriving DecidableEq
 
 /-- Wire encoding of `InputShareAad`:
-`taskId || metadata.encode || I2OSP(publicShare.length, 4) || publicShare`. -/
-@[expose] def InputShareAad.encode (aad : InputShareAad) : Option (List Byte) := do
-  let metaBytes ← aad.metadata.encode
-  let pubLen ← i2osp 4 aad.publicShare.length
-  return aad.taskId ++ metaBytes ++ pubLen ++ aad.publicShare
+`taskId || metadata.encode || I2OSP(publicShare.length, 4) || publicShare`, returning `none` if
+`taskId.length ≠ 32`, `metadata.encode` fails (including `reportId.length ≠ 16` or encoded
+extensions of length `≥ 65536`), or `256^4 ≤ publicShare.length`. -/
+@[expose] def InputShareAad.encode (aad : InputShareAad) : Option (List Byte) :=
+  if aad.taskId.length = 32 then do
+    let metaBytes ← aad.metadata.encode
+    let pubLen ← i2osp 4 aad.publicShare.length
+    return aad.taskId ++ metaBytes ++ pubLen ++ aad.publicShare
+  else
+    none
 
-/-- Prefix-free injectivity of `InputShareAad.encode` for fixed-width `taskId` and `reportId`:
-equal AAD encodings force identical `taskId`, `metadata` (including `reportId` and `time`), and
-`publicShare`. -/
+/-- Unconditional prefix-free injectivity of `InputShareAad.encode`: because `encode` enforces
+32-byte `taskId`, 16-byte `reportId`, and length-prefixed extensions and `publicShare`, equal AAD
+encodings force identical `taskId`, `metadata` (including `reportId`, `time`, and `extensions`),
+and `publicShare`. -/
 theorem InputShareAad.encode_injective {a₁ a₂ : InputShareAad} {bs : List Byte}
-    (htaskLen : a₁.taskId.length = a₂.taskId.length)
-    (hidLen : a₁.metadata.reportId.length = a₂.metadata.reportId.length)
     (h₁ : a₁.encode = some bs) (h₂ : a₂.encode = some bs) : a₁ = a₂ := by
-  simp only [InputShareAad.encode, Option.bind_eq_bind, Option.pure_def,
-    Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
+  have htask₁ : a₁.taskId.length = 32 := by
+    by_contra hne
+    simp only [InputShareAad.encode, hne, ↓reduceIte, reduceCtorEq] at h₁
+  have htask₂ : a₂.taskId.length = 32 := by
+    by_contra hne
+    simp only [InputShareAad.encode, hne, ↓reduceIte, reduceCtorEq] at h₂
+  simp only [InputShareAad.encode, htask₁, htask₂, ↓reduceIte, Option.bind_eq_bind,
+    Option.pure_def, Option.bind_eq_some_iff, i2osp_eq_some_iff, Option.some.injEq] at h₁ h₂
   rcases h₁ with ⟨m₁, hm₁, _, ⟨hp₁, rfl⟩, rfl⟩
   rcases h₂ with ⟨m₂, hm₂, _, ⟨hp₂, rfl⟩, heq⟩
   obtain ⟨htaskEq, hrest₁⟩ :=
-    List.append_inj (by simpa only [List.append_assoc] using heq.symm) htaskLen
-  obtain ⟨hmetaEq, hrest₂⟩ := ReportMetadata.encode_append_inj hidLen hm₁ hm₂ hrest₁
+    List.append_inj (by simpa only [List.append_assoc] using heq.symm)
+      (htask₁.trans htask₂.symm)
+  obtain ⟨hmetaEq, hrest₂⟩ := ReportMetadata.encode_append_inj hm₁ hm₂ hrest₁
   have hpub := (Format.lp 4).encode_injective
     (a₁ := ⟨a₁.publicShare, hp₁⟩) (a₂ := ⟨a₂.publicShare, hp₂⟩) hrest₂
   exact InputShareAad.ext htaskEq hmetaEq (congrArg Subtype.val hpub)
@@ -431,7 +474,9 @@ structure DAPReport where
 
 /-- Client report upload encryption (`draft-ietf-ppm-dap-15`, Section 4.5.2, pp. 33-34; IRTF
 RFC 9180, Sections 5.1.1 and 6.1): seals Leader and Helper plaintext input shares using RFC 9180
-Base-mode `HPKE.sealBase` with role-separated `dapInputShareInfo` and `InputShareAad.encode`. -/
+Base-mode `HPKE.sealBase` with role-separated `dapInputShareInfo` and `InputShareAad.encode`
+(returning `none` if `InputShareAad.encode` rejects `taskId`, `metadata`, or `publicShare`, or if
+either `sealBase` call fails). -/
 @[expose] def uploadReport {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (label taskId : List Byte) (leaderCfgId helperCfgId : Byte)
@@ -451,7 +496,8 @@ Base-mode `HPKE.sealBase` with role-separated `dapInputShareInfo` and `InputShar
   }
 
 /-- Leader decryption of its encrypted input share from a `DAPReport` via RFC 9180 `HPKE.openBase`,
-binding `taskId`, `report.metadata`, `report.publicShare`, and the Leader role info string. -/
+binding `taskId`, `report.metadata`, `report.publicShare`, and the Leader role info string
+(returning `none` if `InputShareAad.encode` or `openBase` fails). -/
 @[expose] def openLeaderShare {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (label taskId : List Byte) (skLeader : (ZMod q)ˣ) (report : DAPReport) :
@@ -461,7 +507,8 @@ binding `taskId`, `report.metadata`, `report.publicShare`, and the Leader role i
     (dapInputShareInfo label .client .leader) aad report.leaderShare.payload
 
 /-- Helper decryption of its encrypted input share from a `DAPReport` via RFC 9180 `HPKE.openBase`,
-binding `taskId`, `report.metadata`, `report.publicShare`, and the Helper role info string. -/
+binding `taskId`, `report.metadata`, `report.publicShare`, and the Helper role info string
+(returning `none` if `InputShareAad.encode` or `openBase` fails). -/
 @[expose] def openHelperShare {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (label taskId : List Byte) (skHelper : (ZMod q)ˣ) (report : DAPReport) :
@@ -471,9 +518,10 @@ binding `taskId`, `report.metadata`, `report.publicShare`, and the Helper role i
     (dapInputShareInfo label .client .helper) aad report.helperShare.payload
 
 /-- **End-to-end DAP HPKE report encryption/decryption correctness:** whenever `dhkem.g ≠ 0`,
-`suite.aead.Correct`, `suite.supportsAead = true`, and `InputShareAad.encode` succeeds,
-`uploadReport` succeeds with some `report`, `openLeaderShare` recovers `leaderPlaintext`, and
-`openHelperShare` recovers `helperPlaintext`. -/
+`suite.aead.Correct`, `suite.supportsAead = true`, and `InputShareAad.encode` succeeds (which
+enforces 32-byte `taskId`, 16-byte `metadata.reportId`, and valid extension and `publicShare`
+length bounds), `uploadReport` succeeds with some `report`, `openLeaderShare` recovers
+`leaderPlaintext`, and `openHelperShare` recovers `helperPlaintext`. -/
 theorem dap_open_upload_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)

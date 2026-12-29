@@ -62,6 +62,8 @@ selection may have no bank at a position, and its list of owners there is then e
   the same owners.
 * `BlockTables.orbitOwnerRow_eq`: the owner row of the layout bits of a summand is its list of
   owners at the base.
+* `BlockTables.orbitOwnerRow_eq_nil`: the owner row of layout bits that no summand with a bank at
+  the base has is empty.
 * `BlockTables.ofFn_owners_eq_orbitOwnerRow`: the owners of a summand at a terminal position are
   the owner row of its layout bits at the base, with translated lanes.
 * `BlockTables.length_orbitOwnerRow_le`: an owner row has at most `divisor B.degrees ^ t`
@@ -432,6 +434,14 @@ theorem orbitOwnerRow_eq (j : I) (b : Fin (B.outputBases t n))
     ⟨j, rfl, hb⟩
   rw [orbitOwnerRow, dite_eq_left hex]
   exact ownerList_eq_of_layouts orders scalar hex.choose_spec.1 _ _ _ hex.choose_spec.2 hb
+
+/-- **An owner row without a representative is empty**: when no summand with the layout bits `lam`
+has a bank into `scalar` at `(b, 0)`, the owner row of `lam` at `b` is empty. -/
+theorem orbitOwnerRow_eq_nil (lam : List (List Bool)) (b : Fin (B.outputBases t n))
+    (hb : ¬∃ j, (paths j).layouts = lam ∧
+      Nonempty (((sel j).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar)) :
+    orbitOwnerRow orders scalar fixed lam b = [] := by
+  rw [orbitOwnerRow, dite_eq_right hb]
 
 /-- **The owners of a summand from the row of its orbit.** In stage orders that transport the
 shrinking owner orders, the owners of the bundle of a summand `j` at a terminal position `x`, in

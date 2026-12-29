@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Computational.DiffieHellman.OneMoreGapDH
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerCommon
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
@@ -218,7 +218,8 @@ is unconditionally strict oracle-PPT (`isOraclePPTOn_oprfOMGapDHRedCut`) without
 
 /-! ### Explicit query-budget bounds on `oprfOMGapDHRed` -/
 
-private theorem isQueryBoundedBy_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+/-- `ensureOMH1` issues at most one `.challenge` oracle query and no other oracle queries. -/
+theorem isQueryBoundedBy_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
     (x : List Bool) (nextIdx : ℕ) (h1 : List (List Bool × (ℕ × List Bool))) :
     ProbOracleComp.IsQueryBoundedBy Prod.fst (fun op => if op = .challenge then 1 else 0)
       (ensureOMH1 F d x nextIdx h1) := by

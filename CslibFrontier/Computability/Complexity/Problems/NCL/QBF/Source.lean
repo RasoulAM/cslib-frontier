@@ -22,6 +22,7 @@ No distinctness assumption or search for a satisfying assignment is needed.
 
 * `Cslib.Complexity.NCL.QBF.Source.clauseMask`: connect a clause to the innermost matching names.
 * `Cslib.Complexity.NCL.QBF.Source.masks`: compile a CNF using the source's quantifier rounds.
+* `Cslib.Complexity.NCL.QBF.Source.alternating`: the quantifier prefix `∃ ∀ ∃ ∀ …` of `n` rounds.
 * `Cslib.Complexity.NCL.QBF.Source.quantifiers`: the chain's quantifiers for those rounds.
 
 ## Main results
@@ -56,10 +57,20 @@ receive no connections. Each pair selects the positive, then the negative litera
 @[expose] def masks (ps : List (V × V)) (φ : CNF V) : List (List Bool) :=
   φ.map (clauseMask (roundVars ps).reverse)
 
+/-- The quantifier prefix `∃ ∀ ∃ ∀ …` of `n` rounds. -/
+@[expose] def alternating : ℕ → List Quantifier
+  | 0 => []
+  | n + 1 => .ex :: .all :: alternating n
+
 /-- The actual chain uses an existential and then a universal quantifier for every round. -/
-@[expose] def quantifiers : List (V × V) → List Quantifier
-  | [] => []
-  | _ :: ps => .ex :: .all :: quantifiers ps
+@[expose] def quantifiers (ps : List (V × V)) : List Quantifier := alternating ps.length
+
+omit [DecidableEq V] in
+@[simp] theorem quantifiers_nil : quantifiers ([] : List (V × V)) = [] := rfl
+
+omit [DecidableEq V] in
+@[simp] theorem quantifiers_cons (p : V × V) (ps : List (V × V)) :
+    quantifiers (p :: ps) = .ex :: .all :: quantifiers ps := rfl
 
 private theorem updates_append (vs : List V) (values : List Bool)
     (h : vs.length = values.length) (v : V) (b : Bool) (σ : V → Bool) :
@@ -131,11 +142,11 @@ private theorem truth_rounds (ps : List (V × V)) (vs : List V) (values : List B
         (rounds ps (ofCNF φ)).eval (updates σ vs values) = true := by
   induction ps generalizing vs values with
   | nil =>
-    simpa only [quantifiers, Chain.Truth, rounds, roundVars,
+    simpa only [quantifiers_nil, Chain.Truth, rounds, roundVars,
       List.foldr_nil, List.flatMap_nil, List.append_nil, eval_ofCNF]
       using satisfies_iff vs values φ hlen (by simpa [roundVars] using hbound) σ
   | cons p ps ih =>
-    simp only [quantifiers, Chain.Truth, rounds, List.foldr_cons,
+    simp only [quantifiers_cons, Chain.Truth, rounds, List.foldr_cons,
       eval_ex_eq_true_iff, eval_all_eq_true_iff]
     refine exists_congr fun b => forall_congr' fun c => ?_
     have h := ih (vs ++ [p.1] ++ [p.2]) (values ++ [b] ++ [c]) (by simp [hlen])

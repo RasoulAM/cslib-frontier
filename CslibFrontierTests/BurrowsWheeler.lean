@@ -9,10 +9,12 @@ module
 
 import CslibFrontier.Init
 import CslibFrontier.Algorithms.Lean.BurrowsWheeler.Basic
+import CslibFrontier.Algorithms.Lean.BurrowsWheeler.BackwardSearch
 import CslibFrontier.Algorithms.Lean.BurrowsWheeler.Decode
 import CslibFrontier.Algorithms.WordRAM.BurrowsWheeler
 import Mathlib.Data.Char
 meta import CslibFrontier.Algorithms.Lean.BurrowsWheeler.Basic
+meta import CslibFrontier.Algorithms.Lean.BurrowsWheeler.BackwardSearch
 meta import CslibFrontier.Algorithms.Lean.BurrowsWheeler.Decode
 meta import CslibFrontier.Algorithms.WordRAM.BurrowsWheeler
 meta import CslibFrontier.Computability.WordRAM.Structured.FastEval
@@ -22,8 +24,8 @@ meta import Mathlib.Data.Char
 # Burrows–Wheeler Transform Tests
 
 Executable `#guard` checks and non-vacuity instantiations for
-`Cslib.Algorithms.Lean.BurrowsWheeler` (`Basic.lean` and `Decode.lean`) and the linear-time
-Word-RAM decoder `Cslib.Algorithms.WordRAM.BurrowsWheeler`.
+`Cslib.Algorithms.Lean.BurrowsWheeler` (`Basic.lean`, `Decode.lean`, and `BackwardSearch.lean`) and
+the linear-time Word-RAM decoder `Cslib.Algorithms.WordRAM.BurrowsWheeler`.
 -/
 
 set_option linter.privateModule false
@@ -157,5 +159,109 @@ example :
     (by decide) (by simp) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
   exact ⟨y, hexec, hout, hrow⟩
+
+/-! ## FM-index backward search and suffix-array correspondence -/
+
+-- Two overlapping matches of `ana` in `banana`.
+#guard SuffixArray.suffixArray (terminate "banana".toList) = [6, 5, 3, 1, 0, 4, 2]
+#guard bwtLast (terminate "banana".toList) =
+  [('a' : WithBot Char), 'n', 'n', 'b', ⊥, 'a', 'a']
+#guard fmBackwardSearch (bwtLast (terminate "banana".toList)) "ana".toList = (2, 4)
+#guard fmCount (bwtLast (terminate "banana".toList)) "ana".toList = 2
+#guard SuffixArray.search (terminate "banana".toList)
+    (SuffixArray.suffixArray (terminate "banana".toList))
+    ("ana".toList.map ((↑) : Char → WithBot Char)) = (2, 4)
+#guard SuffixArray.occurrences "banana".toList
+    (SuffixArray.suffixArray "banana".toList) "ana".toList = [3, 1]
+
+-- No wraparound match for `ab` in `ba`, contrasted with sentinel-free rotations.
+#guard fmBackwardSearch (bwtLast (terminate "ba".toList)) "ab".toList = (2, 2)
+#guard fmCount (bwtLast (terminate "ba".toList)) "ab".toList = 0
+#guard "ab".toList ∈ bwtMatrix "ba".toList
+
+-- Empty text `[] : List Char`.
+#guard fmBackwardSearch (bwtLast (terminate ([] : List Char))) [] = (0, 1)
+#guard fmCount (bwtLast (terminate ([] : List Char))) [] = 1
+#guard fmBackwardSearch (bwtLast (terminate ([] : List Char))) "a".toList = (1, 1)
+#guard fmCount (bwtLast (terminate ([] : List Char))) "a".toList = 0
+
+-- Empty pattern matches all `n + 1` positions of `terminate w`.
+#guard fmBackwardSearch (bwtLast (terminate "banana".toList)) [] = (0, 7)
+#guard fmCount (bwtLast (terminate "banana".toList)) [] = 7
+#guard SuffixArray.search (terminate "banana".toList)
+    (SuffixArray.suffixArray (terminate "banana".toList)) [] = (0, 7)
+
+-- Absent/overlong patterns (including exact endpoint agreement with `SuffixArray.search`) and
+-- repeated-character overlapping matches (`aa` in `aaaa`).
+#guard fmBackwardSearch (bwtLast (terminate "ba".toList)) "ab".toList =
+  SuffixArray.search (terminate "ba".toList) (SuffixArray.suffixArray (terminate "ba".toList))
+    ("ab".toList.map ((↑) : Char → WithBot Char))
+#guard fmBackwardSearch (bwtLast (terminate "banana".toList)) "nab".toList =
+  SuffixArray.search (terminate "banana".toList)
+    (SuffixArray.suffixArray (terminate "banana".toList))
+    ("nab".toList.map ((↑) : Char → WithBot Char))
+#guard fmBackwardSearch (bwtLast (terminate "banana".toList)) "bananana".toList =
+  SuffixArray.search (terminate "banana".toList)
+    (SuffixArray.suffixArray (terminate "banana".toList))
+    ("bananana".toList.map ((↑) : Char → WithBot Char))
+#guard fmCount (bwtLast (terminate "banana".toList)) "nab".toList = 0
+#guard fmCount (bwtLast (terminate "banana".toList)) "bananana".toList = 0
+#guard fmCount (bwtLast (terminate "aaaa".toList)) "aa".toList = 3
+
+-- Truncated `Occ` oracle returning a sentinel beyond `L.length` still computes `(2, 4)`.
+private meta def truncatedOcc (L : List (WithBot Char)) (c : WithBot Char) (i : ℕ) : ℕ :=
+  if i ≤ L.length then occ L c i else 999
+
+#guard backwardSearchWith (countLt (bwtLast (terminate "banana".toList)))
+    (truncatedOcc (bwtLast (terminate "banana".toList))) 7
+    ("ana".toList.map ((↑) : Char → WithBot Char)) = (2, 4)
+
+-- `FreeM` / `SumQuery` oracle evaluation and separate `Occ` vs `C` query accounting.
+private meta def bananaOracle :
+    {ι : Type} →
+      Cslib.Query.SumQuery (Cslib.Query.OccQuery (WithBot Char))
+        (Cslib.Query.CQuery (WithBot Char)) ι → ι :=
+  let L := bwtLast (terminate "banana".toList)
+  Cslib.Query.SumQuery.combine (Cslib.Query.OccQuery.oracleOf (occ L))
+    (Cslib.Query.CQuery.oracleOf (countLt L))
+
+#guard (Cslib.Query.backwardSearchQuery 7
+    ("ana".toList.map ((↑) : Char → WithBot Char))).eval bananaOracle = (2, 4)
+#guard Cslib.Query.SumQuery.countInl bananaOracle
+    (Cslib.Query.backwardSearchQuery 7 ("ana".toList.map ((↑) : Char → WithBot Char))) = 6
+#guard Cslib.Query.SumQuery.countInr bananaOracle
+    (Cslib.Query.backwardSearchQuery 7 ("ana".toList.map ((↑) : Char → WithBot Char))) = 3
+#guard (Cslib.Query.backwardSearchQuery 7
+    ("ana".toList.map ((↑) : Char → WithBot Char))).countQueries bananaOracle = 9
+#guard Cslib.Query.SumQuery.countInl bananaOracle
+    (Cslib.Query.backwardSearchQuery 7 ([] : List (WithBot Char))) = 0
+
+-- Boundary witness for `hlen : lo < hi → p.length < t.length` in `backwardStepWith_spec`:
+-- on sentinel-free `"ba"`, `bwtLast "ba" = "ba"` and `bwtMatrix "ba" = ["ab", "ba"]`; prepending
+-- `'a'` to `"ba"` yields `[0, 1)` even though `"aba"` does not prefix `"ab"`.
+#guard bwtLast "ba".toList = "ba".toList
+#guard backwardStepWith (countLt (bwtLast "ba".toList))
+    (occ (bwtLast "ba".toList)) 'a' (1, 2) = (0, 1)
+
+example :
+    backwardStepWith (countLt "ba".toList) (occ "ba".toList) 'a' (1, 2) = (0, 1) ∧
+      ¬ ("aba".toList <+: "ab".toList) := by
+  decide
+
+-- Kernel-checked non-vacuity and unconditional endpoint-agreement witnesses on concrete inputs.
+example :
+    fmBackwardSearch (bwtLast (terminate [1, 0, 2, 0, 2, 0])) [0, 2, 0] =
+      SuffixArray.search (terminate [1, 0, 2, 0, 2, 0])
+        (SuffixArray.suffixArray (terminate [1, 0, 2, 0, 2, 0]))
+        ([0, 2, 0].map ((↑) : ℕ → WithBot ℕ)) ∧
+      fmBackwardSearch (bwtLast (terminate [1, 0, 2, 0, 2, 0])) [2, 1] =
+        SuffixArray.search (terminate [1, 0, 2, 0, 2, 0])
+          (SuffixArray.suffixArray (terminate [1, 0, 2, 0, 2, 0]))
+          ([2, 1].map ((↑) : ℕ → WithBot ℕ)) ∧
+      fmCount (bwtLast (terminate [1, 0, 2, 0, 2, 0])) [0, 2, 0] = 2 := by
+  refine ⟨fmBackwardSearch_eq_search (SuffixArray.isSuffixArray_suffixArray _) _,
+    fmBackwardSearch_eq_search (SuffixArray.isSuffixArray_suffixArray _) _, ?_⟩
+  rw [fmCount_eq_countP_of_ne_nil _ (by simp)]
+  decide
 
 end Cslib.Algorithms.Lean.BurrowsWheeler.Tests

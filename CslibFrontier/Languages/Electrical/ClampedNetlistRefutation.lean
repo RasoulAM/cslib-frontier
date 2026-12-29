@@ -8,7 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.Electrical.ClampedNetlist
+public import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
+import Mathlib.MeasureTheory.Measure.Haar.Disintegration
+import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 
 /-!
 # Circuits with supply rails that need not settle
@@ -42,12 +45,13 @@ kinds of certificate below give trajectories that exist on `[0, ∞)`.
   claimed that it reaches them from another start, or that either is stable.
 * **`unstable`**: one steady state `z₀` with the clamp voltage strictly between the rails, where the
   clamp carries no current, and a certificate that the linear circuit has a growing mode
-  (`Cslib.LinearAlgebra.InstabilityCert`, with a positive rate). Then the starts of the trajectories
-  that do **not** converge to `z₀` are dense among all starts
-  (`ClampRefutation.exists_not_tendsto_of_check`), not only among those near `z₀`. The certificate
-  does not say what these trajectories do instead. In particular it **does not prove a sustained
-  oscillation**: they may reach another steady state or, if the clamp does not limit them, grow for
-  ever.
+  (`Cslib.LinearAlgebra.InstabilityCert`, with a positive rate). Then **almost no trajectory
+  converges to `z₀`**: for almost every choice of node potentials and branch currents, in the sense
+  of Lebesgue measure, the trajectories from their charges and fluxes do not
+  (`ClampRefutation.ae_not_tendsto_of_check`). In particular such starts are arbitrarily near every
+  start (`ClampRefutation.exists_not_tendsto_of_check`). The certificate does not say what these
+  trajectories do instead. In particular it **does not prove a sustained oscillation**: they may
+  reach another steady state or, if the clamp does not limit them, grow for ever.
 
 ## Main definitions
 
@@ -58,13 +62,15 @@ kinds of certificate below give trajectories that exist on `[0, ∞)`.
 ## Main results
 
 * `Cslib.Electrical.ClampRefutation.needNotSettle_of_check`: soundness.
+* `Cslib.Electrical.ClampRefutation.ae_not_tendsto_of_check`: almost no trajectory converges to an
+  unstable rest state.
 * `Cslib.Electrical.ClampRefutation.exists_not_tendsto_of_check`: the dense set of starts.
 * `Cslib.Electrical.ClampRefutation.check_eq_false`: consistency with `ClampCert`.
 -/
 
 public section
 
-open Set Filter Topology Matrix Mathlib.Tactic.Matrix Cslib.LinearAlgebra
+open MeasureTheory Set Filter Topology Matrix Mathlib.Tactic.Matrix Cslib.LinearAlgebra
 open scoped NNReal
 
 namespace Cslib.Electrical
@@ -237,10 +243,54 @@ private theorem tendsto_norm_of_toLp {n : ℕ} {f : ℝ → Fin n → ℝ}
   exact (PiLp.continuousLinearEquiv 2 ℝ
     fun _ : Fin n => ℝ).antilipschitzWith.tendsto_cobounded.comp h
 
+/-- The current of a nondecreasing clamp law behind a resistance is unique. -/
+private theorem eq_of_eq_apply_sub_mul {g : ℝ → ℝ} (hg : Monotone g) {r η w w' : ℝ} (hr : 0 ≤ r)
+    (hw : w = g (η - r * w)) (hw' : w' = g (η - r * w')) : w = w' := by
+  have key {a b : ℝ} (ha : a = g (η - r * a)) (hb : b = g (η - r * b)) (h : a ≤ b) : b ≤ a := by
+    rw [ha, hb]
+    exact hg (by gcongr)
+  rcases le_total w w' with h | h
+  · exact h.antisymm (key hw hw' h)
+  · exact (key hw' hw h).antisymm h
+
+/-- The state of a trajectory solves the differential equation in which `W`, a function of the
+voltage of the circuit without the clamp current, replaces the clamp law and the resistance that the
+clamp sees. The hypothesis `hD` is `ClampCert.exists_loop_of_decoupling`. -/
+private theorem hasDerivWithinAt_state {c : Netlist} {p q : ℕ} {κ ρ : Type*} [Fintype κ]
+    [Fintype ρ] [DecidableEq κ] [DecidableEq ρ]
+    (D : (c.withClamp p q).mna.IndexOneDecoupling κ ρ) {f : (Fin c.inputs → ℝ) → κ → ℝ}
+    {e : (Fin c.inputs → ℝ) → ℝ} {b l : κ → ℝ} {r : ℝ} {g W : ℝ → ℝ}
+    (hD : ∀ (x : κ → ℝ) (v : Fin c.inputs → ℝ) (w : ℝ),
+      D.A *ᵥ x + D.B *ᵥ ClampCert.clampInput c p q v w + D.c = D.A *ᵥ x + w • b + f v ∧
+      potential (fun j => D.reconstruct x (ClampCert.clampInput c p q v w) (Fin.castAdd _ j)) p -
+        potential (fun j => D.reconstruct x (ClampCert.clampInput c p q v w) (Fin.castAdd _ j)) q =
+        e v - (l ⬝ᵥ x + r * w))
+    (hW : ∀ {η} w, w = g (η - r * w) → w = W η) (hc : (c.withClamp p q).check = true)
+    {v : Fin c.inputs → ℝ} {φ : ℝ → Fin c.nodes → ℝ}
+    {i : ℝ → Fin (c.withClamp p q).branches.length → ℝ}
+    (hφ : c.IsClampedTrajectoryOn p q (fun _ => g) (fun _ => v) φ i (Ici 0)) {t : ℝ}
+    (ht : 0 ≤ t) :
+    HasDerivWithinAt
+      (fun t => D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ))
+      (D.A *ᵥ (D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ)) +
+        W (e v - l ⬝ᵥ (D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ))) • b +
+        f v) (Ici 0) t := by
+  obtain ⟨hrec, hder⟩ := (D.isSolutionOn_iff (uniqueDiffOn_Ici 0)).1 (hφ.isSolutionOn hc)
+  set x := D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ)
+  set w := g (potential (φ t) p - potential (φ t) q)
+  have hφt : φ t = fun j =>
+      D.reconstruct x (ClampCert.clampInput c p q v w) (Fin.castAdd _ j) := funext fun j =>
+    (Fin.append_left (φ t) (i t) j).symm.trans (congrFun (hrec t ht) _)
+  have hw : w = W (e v - l ⬝ᵥ x) := hW w (by
+    rw [sub_sub, ← (hD x v w).2]
+    exact congrArg (fun f => g (potential f p - potential f q)) hφt)
+  rw [← hw]
+  exact (hder t ht).congr_deriv (hD x v w).1
+
 /-- **The clamped circuit as an ordinary differential equation** near a steady state `z₀` between
 the rails: with the state `x` of a decoupling, `x' = F x` for a Lipschitz field `F` that is linear
-near the state of `z₀`, since the clamp carries no current there, and every solution on `[0, ∞)` is
-the state of a trajectory of the circuit. -/
+near the state of `z₀`, since the clamp carries no current there. The solutions on `[0, ∞)` are
+exactly the states of the trajectories of the circuit. -/
 private theorem exists_field {dec : SparseDecouplingCert} {real : SparseRealizationCert}
     {z₀ : List ℚ} {P : List (List ℚ)} {inst : InstabilityCert}
     (h : (unstable dec real z₀ P inst).check c p q R u = true) :
@@ -249,10 +299,14 @@ private theorem exists_field {dec : SparseDecouplingCert} {real : SparseRealizat
       D.A = realOfRows dec.k dec.k dec.A ∧ LipschitzWith K F ∧ 0 < r ∧
       (∀ x ∈ Metric.closedBall (D.Q₁' *ᵥ realOfList _ z₀) r,
         F x = D.A *ᵥ (x - D.Q₁' *ᵥ realOfList _ z₀)) ∧
-      ∀ x : ℝ → Fin dec.k → ℝ, (∀ t ≥ 0, HasDerivWithinAt x (F (x t)) (Ici 0) t) →
+      (∀ x : ℝ → Fin dec.k → ℝ, IsIntegralCurveOn x (fun _ => F) (Ici 0) →
         ∃ φ i, c.IsClampedTrajectoryOn p q (fun _ => R.current) (fun _ j => (u.getD j 0 : ℝ)) φ i
           (Ici 0) ∧ ∀ t, D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ) =
-            x t := by
+            x t) ∧
+      ∀ φ i, c.IsClampedTrajectoryOn p q (fun _ => R.current) (fun _ j => (u.getD j 0 : ℝ)) φ i
+          (Ici 0) →
+        IsIntegralCurveOn (fun t => D.Q₁' *ᵥ (Fin.append (φ t) (i t) :
+          Fin (c.withClamp p q).size → ℝ)) (fun _ => F) (Ici 0) := by
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨-, hc⟩, hR⟩, ⟨⟨⟨⟨⟨⟨hz, hlo⟩, hhi⟩, hd⟩, he⟩, hr⟩, -⟩, -⟩ := h
   obtain ⟨D, f, e, -, hA, hD⟩ := ClampCert.exists_loop_of_decoupling hd he
@@ -289,7 +343,7 @@ private theorem exists_field {dec : SparseDecouplingCert} {real : SparseRealizat
   refine ⟨D, fun x => LA x + Lb (W (e v - Ll x)) + f v, _, r, hA,
     (LA.lipschitzWith.add (Lb.lipschitzWith.comp (hWK.comp
       ((LipschitzWith.const (e v)).sub Ll.lipschitzWith)))).add (LipschitzWith.const (f v)),
-    hr₀, fun x hx => ?_, fun x hx => ?_⟩
+    hr₀, fun x hx => ?_, fun x hx => ?_, fun φ i hφ t ht => ?_⟩
   · have hx' := hball hx
     beta_reduce
     rw [hW₀ _ (Rails.current_eq_zero hx'.1.le hx'.2.le), map_zero, add_zero, mulVec_sub,
@@ -302,6 +356,100 @@ private theorem exists_field {dec : SparseDecouplingCert} {real : SparseRealizat
     · rw [(hD (x t) v _).2, hLl, ← sub_sub]
       exact hW _
     · exact (congrArg (D.Q₁' *ᵥ ·) Fin.append_castAdd_natAdd).trans (D.Q₁'_mulVec_reconstruct _ _)
+  · exact (hasDerivWithinAt_state D hD (fun w hw => eq_of_eq_apply_sub_mul
+      (Rails.monotone_current hR) (Rat.cast_nonneg.2 hr) hw (hW _)) hc hφ ht).congr_deriv
+      (by
+        rw [← hLl]
+        rfl)
+
+/-- The charges and fluxes determine the state of a decoupling, and the state determines them. -/
+private theorem state_eq {c : Netlist} {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ]
+    [DecidableEq ρ] (D : c.mna.IndexOneDecoupling κ ρ) (φ : Fin c.nodes → ℝ)
+    (i : Fin c.branches.length → ℝ) :
+    D.Q₁' *ᵥ (Fin.append φ i : Fin c.size → ℝ) = D.P₁ *ᵥ Fin.append 0 (c.stored φ i) := by
+  rw [← D.P₁_mul_E, ← mulVec_mulVec]
+  exact congrArg _ (c.mna_E_mulVec_append φ i)
+
+/-- Equal states of a decoupling have equal charges and fluxes. -/
+private theorem stored_eq_of_state_eq {c : Netlist} {κ ρ : Type*} [Fintype κ] [Fintype ρ]
+    [DecidableEq κ] [DecidableEq ρ] (D : c.mna.IndexOneDecoupling κ ρ) {φ φ' : Fin c.nodes → ℝ}
+    {i i' : Fin c.branches.length → ℝ}
+    (h : D.Q₁' *ᵥ (Fin.append φ i : Fin c.size → ℝ) = D.Q₁' *ᵥ Fin.append φ' i') :
+    c.stored φ i = c.stored φ' i' := by
+  refine Netlist.stored_eq_iff.2 ?_
+  rw [D.E_eq_mul_Q₁_mul_Q₁', ← mulVec_mulVec, h, mulVec_mulVec]
+
+/-- The charges and fluxes are continuous in the potentials and currents. -/
+private theorem continuous_stored (c : Netlist) :
+    Continuous fun s : (Fin c.nodes → ℝ) × (Fin c.branches.length → ℝ) => c.stored s.1 s.2 := by
+  have h (s : (Fin c.nodes → ℝ) × (Fin c.branches.length → ℝ)) :
+      c.stored s.1 s.2 = fun b => (c.mna.E *ᵥ Fin.append s.1 s.2) (Fin.natAdd _ b) := by
+    rw [c.mna_E_mulVec_append]
+    exact funext fun b => (Fin.append_right _ _ b).symm
+  simp only [h]
+  exact continuous_pi fun b => (continuous_apply _).comp
+    (continuous_const.matrix_mulVec (by fun_prop))
+
+/-- For almost every choice of potentials and currents, the state of a decoupling is outside a given
+null set, since it is a surjective linear function of them. -/
+private theorem ae_state_notMem {c : Netlist} {κ ρ : Type*} [Fintype κ] [Fintype ρ]
+    [DecidableEq κ] [DecidableEq ρ] (D : c.mna.IndexOneDecoupling κ ρ) {N : Set (κ → ℝ)}
+    (hN : volume N = 0) :
+    ∀ᵐ s : (Fin c.nodes → ℝ) × (Fin c.branches.length → ℝ),
+      D.Q₁' *ᵥ (Fin.append s.1 s.2 : Fin c.size → ℝ) ∉ N := by
+  let L : (Fin c.nodes → ℝ) × (Fin c.branches.length → ℝ) →ₗ[ℝ] κ → ℝ :=
+    D.Q₁'.mulVecLin ∘ₗ
+      { toFun := fun s => (Fin.append s.1 s.2 : Fin c.size → ℝ)
+        map_add' := fun s s' => funext fun k => by
+          refine Fin.addCases (fun j => ?_) (fun b => ?_) k <;> simp
+        map_smul' := fun a s => funext fun k => by
+          refine Fin.addCases (fun j => ?_) (fun b => ?_) k <;> simp }
+  have hL : Function.Surjective L := fun x => by
+    refine ⟨(fun j => (D.Q₁ *ᵥ x) (Fin.castAdd _ j), fun b => (D.Q₁ *ᵥ x) (Fin.natAdd _ b)), ?_⟩
+    change D.Q₁' *ᵥ (Fin.append _ _ : Fin c.size → ℝ) = x
+    rw [Fin.append_castAdd_natAdd, mulVec_mulVec, D.Q₁'_Q₁, one_mulVec]
+  have : (volume : Measure ((Fin c.nodes → ℝ) × (Fin c.branches.length → ℝ))).IsAddHaarMeasure :=
+    Measure.prod.instIsAddHaarMeasure _ _
+  exact ((ae_comp_linearMap_mem_iff L volume volume hL (measurableSet_toMeasurable _ N).compl).2
+    (measure_eq_zero_iff_ae_notMem.1 ((measure_toMeasurable N).trans hN))).mono
+    fun s hs h => hs (subset_toMeasurable _ N h)
+
+/-- **Almost no trajectory comes to an unstable rest state.** Let an `unstable` certificate be
+accepted, with the steady state `z₀`. For almost every choice of node potentials `φ₀` and branch
+currents `i₀`, no trajectory on `[0, ∞)` that starts with their charges and fluxes converges, in the
+charges and fluxes, to `z₀`: the exceptions have Lebesgue measure zero. What the trajectories do
+instead is not claimed, and "almost every" does not decide any one start, such as all zeros. -/
+theorem ae_not_tendsto_of_check {dec : SparseDecouplingCert} {real : SparseRealizationCert}
+    {z₀ : List ℚ} {P : List (List ℚ)} {inst : InstabilityCert}
+    (h : (unstable dec real z₀ P inst).check c p q R u = true) :
+    ∀ᵐ s : (Fin c.nodes → ℝ) × (Fin (c.withClamp p q).branches.length → ℝ), ∀ φ i,
+      c.IsClampedTrajectoryOn p q (fun _ => R.current) (fun _ j => (u.getD j 0 : ℝ)) φ i (Ici 0) →
+      (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored s.1 s.2 →
+      ¬Tendsto (fun t => (c.withClamp p q).stored (φ t) (i t)) atTop
+        (𝓝 ((c.withClamp p q).stored
+          (fun j => realOfList (c.withClamp p q).size z₀ (Fin.castAdd _ j))
+          fun b => realOfList (c.withClamp p q).size z₀ (Fin.natAdd _ b))) := by
+  obtain ⟨D, F, K, r, hA, hF, hr, hlin, -, hstate⟩ := exists_field h
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨-, ⟨-, hinst⟩, hrate⟩ := h
+  have hgrow := tendsto_norm_of_toLp (InstabilityCert.tendsto_norm_of_check hinst hrate)
+  have hnull := Cslib.ForMathlib.volume_setOf_tendsto_eq_zero hF Metric.isOpen_ball
+    (f := -(D.A *ᵥ (D.Q₁' *ᵥ realOfList _ z₀)))
+    (fun x hx => by rw [hlin x (Metric.ball_subset_closedBall hx), mulVec_sub, sub_eq_add_neg])
+    (by
+      rw [hA]
+      exact fun C => ((eventually_ge_atTop 0).and (hgrow.eventually_gt_atTop C)).exists)
+  filter_upwards [ae_state_notMem D hnull] with s hs φ i hφ h₀ hlim
+  refine hs ⟨_, ?_, hstate φ i hφ, _, Metric.mem_ball_self hr, ?_⟩
+  · exact (state_eq D _ _).trans ((congrArg (fun y => D.P₁ *ᵥ Fin.append 0 y) h₀).trans
+      (state_eq D _ _).symm)
+  · have hP : Continuous fun y : Fin (c.withClamp p q).branches.length → ℝ =>
+        D.P₁ *ᵥ Fin.append 0 y := continuous_const.matrix_mulVec (by fun_prop)
+    have hz := (congrArg (D.Q₁' *ᵥ ·) Fin.append_castAdd_natAdd).symm.trans
+      (state_eq D (fun j => realOfList (c.withClamp p q).size z₀ (Fin.castAdd _ j))
+        fun b => realOfList (c.withClamp p q).size z₀ (Fin.natAdd _ b))
+    rw [hz]
+    exact ((hP.tendsto _).comp hlim).congr fun t => (state_eq D _ _).symm
 
 /-- **An unstable rest state does not collect the trajectories.** Let an `unstable` certificate be
 accepted, with the steady state `z₀`. Arbitrarily near, in the charges and fluxes, to every choice
@@ -318,43 +466,16 @@ theorem exists_not_tendsto_of_check {dec : SparseDecouplingCert} {real : SparseR
         (𝓝 ((c.withClamp p q).stored
           (fun j => realOfList (c.withClamp p q).size z₀ (Fin.castAdd _ j))
           fun b => realOfList (c.withClamp p q).size z₀ (Fin.natAdd _ b))) := by
-  obtain ⟨D, F, K, r, hA, hF, hr, hlin, htraj⟩ := exists_field h
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨-, ⟨-, hinst⟩, hrate⟩ := h
-  -- the state is a continuous function of the charges and fluxes, and they of the state
-  have hstate (φ : Fin c.nodes → ℝ) (i : Fin (c.withClamp p q).branches.length → ℝ) :
-      D.Q₁' *ᵥ (Fin.append φ i : Fin (c.withClamp p q).size → ℝ) =
-        D.P₁ *ᵥ Fin.append 0 ((c.withClamp p q).stored φ i) := by
-    rw [← D.P₁_mul_E, ← mulVec_mulVec]
-    exact congrArg _ ((c.withClamp p q).mna_E_mulVec_append φ i)
-  let s (x : Fin dec.k → ℝ) (b : Fin (c.withClamp p q).branches.length) : ℝ :=
-    ((c.withClamp p q).mna.E *ᵥ D.Q₁ *ᵥ x) (Fin.natAdd _ b)
-  have hs : Continuous s := continuous_pi fun b => (continuous_apply _).comp
-    (continuous_const.matrix_mulVec (continuous_const.matrix_mulVec continuous_id))
-  have hstored (φ : Fin c.nodes → ℝ) (i : Fin (c.withClamp p q).branches.length → ℝ) :
-      (c.withClamp p q).stored φ i =
-        s (D.Q₁' *ᵥ (Fin.append φ i : Fin (c.withClamp p q).size → ℝ)) := by
-    funext b
-    have := congrFun ((c.withClamp p q).mna_E_mulVec_append φ i) (Fin.natAdd _ b)
-    rw [Fin.append_right, D.E_eq_mul_Q₁_mul_Q₁', ← mulVec_mulVec, ← mulVec_mulVec] at this
-    exact this.symm
-  have hgrow := tendsto_norm_of_toLp (InstabilityCert.tendsto_norm_of_check hinst hrate)
-  have hdense := Cslib.ForMathlib.dense_not_tendsto_of_eq_mulVec hF hr hlin
-    (by
-      rw [hA]
-      exact hgrow)
-  obtain ⟨a, ⟨x, rfl, hx, hlim⟩, hnear⟩ := hdense.inter_nhds_nonempty
-    ((hs.tendsto _).eventually (Metric.ball_mem_nhds _ hε))
-  obtain ⟨φ, i, hφ, hxφ⟩ := htraj x fun t _ => (hx t).hasDerivWithinAt
-  refine ⟨φ, i, hφ, ?_, fun hconv => hlim ?_⟩
-  · rw [hstored, hstored φ₀, hxφ]
-    exact hnear
-  · have hP : Continuous fun y : Fin (c.withClamp p q).branches.length → ℝ =>
-        D.P₁ *ᵥ Fin.append 0 y := continuous_const.matrix_mulVec (by fun_prop)
-    have hz : D.Q₁' *ᵥ realOfList _ z₀ = _ :=
-      (congrArg (D.Q₁' *ᵥ ·) Fin.append_castAdd_natAdd).symm.trans (hstate _ _)
-    rw [hz]
-    exact ((hP.tendsto _).comp hconv).congr fun t => by rw [Function.comp_apply, ← hstate, hxφ]
+  obtain ⟨D, F, K, -, -, hF, -, -, htraj, -⟩ := exists_field h
+  obtain ⟨s, hs, hnear⟩ := (Measure.dense_of_ae
+    (ae_not_tendsto_of_check h)).inter_nhds_nonempty
+    (((continuous_stored (c.withClamp p q)).tendsto (φ₀, i₀)).eventually
+      (Metric.ball_mem_nhds _ hε))
+  obtain ⟨x, hx₀, hx⟩ := Cslib.ForMathlib.exists_isIntegralCurve_of_lipschitzWith hF
+    (D.Q₁' *ᵥ (Fin.append s.1 s.2 : Fin (c.withClamp p q).size → ℝ))
+  obtain ⟨φ, i, hφ, hxφ⟩ := htraj x (hx.isIntegralCurveOn _)
+  have h₀ := stored_eq_of_state_eq D ((hxφ 0).trans hx₀)
+  exact ⟨φ, i, hφ, h₀ ▸ hnear, hs φ i hφ h₀⟩
 
 /-- **An accepted certificate proves that the circuit need not settle**, for the law of the rails
 and the constant input in the statement. -/

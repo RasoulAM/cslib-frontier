@@ -42,10 +42,10 @@ polynomial-time word-level protocol using shared helpers from
    `ComputableInPolyTime` certificates.
 2. **Collective key generation, conditional `IND-CPA` step, and BGV multiplication decryption**
    (`passiveCollectiveKeyGenWithRKG`, `idealRKGView`,
-   `passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable`,
+   `passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable`,
    `collective_rkg_bgv_mul_decrypt_eq`): static-passive `(m κ + 1)`-party key generator exposing
    corrupt shares/randomness, Round-1 broadcast `h0`, Round-2 relinearization key `rlk`, and
-   `pk_agg`, conditional composition step deriving unrestricted `Encryption.INDCPAOf` from an
+   `pk_agg`, conditional composition step deriving `Encryption.INDCPAOn F.validMessages` from an
    open indistinguishability hypothesis against `idealRKGView` (already uniform
    `(h0_u, rlk_u, pk_u)` plus corrupt view via three-layer shift relabeling) and rank-1 two-sample
    `DecisionModuleLWEWith`, and collective BGV `mulRelin` with 1-round threshold decryption.
@@ -66,7 +66,7 @@ reuse `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`'s
 `collectivePK_ct_phase_bd`), with zero dependency on
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveEvalKeys.lean`.
 
-`passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable` is a conditional composition step,
+`passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable` is a conditional composition step,
 not a standalone security proof from plain `DecisionModuleLWEWith`: because the honest shares
 `r1_h` and `r2_h` depend on `pk_agg` and `h0`, its hypothesis `hkey_ind` assumes
 indistinguishability directly on the full `(m κ + 1)`-party `passiveCollectiveKeyGenWithRKG`
@@ -118,7 +118,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGenWithRKG`,
   `Cslib.Crypto.RLWE.PublicKey.idealRKGView_eq`,
   `Cslib.Crypto.RLWE.PublicKey.idealRKGView_eq_lift`,
-  `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable`,
+  `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable`,
   `Cslib.Crypto.RLWE.PublicKey.collective_rkg_bgv_mul_decrypt_eq`: correctness, PPT realizability,
   public `idealRKGView` characterizations, conditional `IND-CPA` composition step, and 1-round
   threshold BGV multiplication decryption for 2-round `RKG`.
@@ -987,9 +987,10 @@ theorem idealRKGView_eq_lift (F : Family) (m b ℓ : ℕ → ℕ) (κ : ℕ) :
 assumes indistinguishability directly between the full `(m κ + 1)`-party
 `passiveCollectiveKeyGenWithRKG` and `idealRKGView` (already uniform `(h0_u, rlk_u, pk_u)` paired
 with corrupt views via `idealRKGView_eq_lift`, leaving the reduction from a circular/KDM or LWE
-assumption open) together with rank-1 two-sample `DecisionModuleLWEWith` to obtain unrestricted
-`Encryption.INDCPAOf` (with corrupt shares/randomness, `h0`, `rlk`, and `pk_agg` all exposed). -/
-theorem passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable {F : Family}
+assumption open) together with rank-1 two-sample `DecisionModuleLWEWith` to obtain
+`Encryption.INDCPAOn F.validMessages` (with corrupt shares/randomness, `h0`, `rlk`, and `pk_agg`
+all exposed). -/
+theorem passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable {F : Family}
     {m b ℓ : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
@@ -1004,7 +1005,7 @@ theorem passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable {F : Family}
       (fun κ => (ProbComp.eval (passiveCollectiveKeyGenWithRKG F m b ℓ κ)).map Prod.fst)
       (idealRKGView F m b ℓ))
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (passiveCollectiveKeyGenWithRKG F m b ℓ)
+    Encryption.INDCPAOn F.validMessages encBits (passiveCollectiveKeyGenWithRKG F m b ℓ)
       (encryptWithAuxKey F) := by
   let sampleAux (κ : ℕ) : ProbComp (List Bool) := do
     let corr ← sampleCorruptRKGView F m ℓ κ
@@ -1041,7 +1042,7 @@ theorem passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable {F : Family}
                   (encProd encBits encBits (encProd encBits encBits
                     (encCorruptRKGView ⟨corrPK, corrCoins⟩, h0), rlk), pk))
       simpa only [PMF.bind_map, Function.comp_def, kskResidues, ctResidues] using h2⟩
-  exact indCPAOf_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGenWithRKG F m b ℓ)
+  exact indCPAOn_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGenWithRKG F m b ℓ)
     sampleAux haux_ppt (hkey_ind.trans hstat.computationallyIndistinguishable.symm)
     hd hq hη hU hE0 hE1 hcop henc
 

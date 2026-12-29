@@ -125,17 +125,8 @@ open Cslib.Probability Turing.MultiTapeTM
 
 /-! ### 2. Uniform strict-PPT certificates for `fsmt` and `padHybridProtocol` -/
 
-private dec_structure encSmtState smtStateDecoder : SmtState where
-  secParam : Decoder.unary, msg : (Decoder.option Decoder.bits),
-  armed : Decoder.bool, live : Decoder.bool, receiverActive : Decoder.bool,
-  delivered : Decoder.bool
-
 private dec_structure encPadState padStateDecoder : PadState where
   pending : (Decoder.option Decoder.bits), sent : Decoder.bool
-
-private theorem length_encSmtState (s : SmtState) :
-    (encSmtState s).length = 2 * s.secParam + 2 * (encSilentOption encBits s.msg).length + 12 := by
-  enc_len [encSmtState_apply, encSmtStateFields]
 
 private theorem length_encPadState (s : PadState) :
     (encPadState s).length = 2 * (encSilentOption encBits s.pending).length + 2 := by
@@ -147,44 +138,6 @@ section SmtPPT
 private theorem computable_smtIn_equiv :
     ComputableInPolyTime SmtInput.equivOption smtIn.query (encSilentOption encBits) :=
   .of_eq fun _ => rfl
-
-private theorem SmtState.input_facts (dom : ℕ → List Bool → Bool) (i : Fin 2) (x : SmtInput)
-    (s : SmtState) :
-    (SmtState.input dom i x s).2.secParam = s.secParam ∧
-      (∀ m, s.msg = some m → (SmtState.input dom i x s).2.msg = some m) ∧
-      (∀ m, (SmtState.input dom i x s).2.msg = some m →
-        s.msg = some m ∨ (i = 0 ∧ x = .send m ∧ dom s.secParam m = true)) ∧
-      ∀ m, (SmtState.input dom i x s).1 = some m → s.msg = some m := by
-  by_cases hi : i = 0
-  · subst hi
-    cases x with
-    | recv =>
-      simp only [SmtState.input, ↓reduceIte]
-      split_ifs <;> exact ⟨rfl, fun _ h => h, fun _ h => .inl h, by simp⟩
-    | send m =>
-      simp only [SmtState.input, ↓reduceIte]
-      by_cases hc : (s.msg.isNone && dom s.secParam m) = true
-      · obtain ⟨hn, hd⟩ := (Bool.and_eq_true _ _).mp hc
-        simp only [hc, ↓reduceIte]
-        split_ifs <;>
-        · refine ⟨by simp, fun u hu => by simp [hu] at hn, ?_, by simp⟩
-          intro u hu
-          cases hu
-          exact .inr ⟨by simp, by simp, hd⟩
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
-        split_ifs <;> exact ⟨by simp, fun _ h => h, fun _ h => .inl h, by simp⟩
-  · simp only [SmtState.input, hi, ↓reduceIte]
-    refine ⟨by simp, fun _ h => h, fun _ h => .inl h, fun m hm => ?_⟩
-    split_ifs at hm
-    exact hm
-
-private theorem SmtState.backdoor_facts (b : SmtBackdoor) (s : SmtState) :
-    (SmtState.backdoor b s).2.secParam = s.secParam ∧ (SmtState.backdoor b s).2.msg = s.msg := by
-  cases b with
-  | status | arm => exact ⟨rfl, rfl⟩
-  | deliver =>
-    simp only [SmtState.backdoor]
-    split_ifs <;> exact ⟨rfl, rfl⟩
 
 private theorem computable_smtState_input {dom : ℕ → List Bool → Bool}
     (hdom : ComputableInPolyTime (fun x : ℕ × List Bool => dom x.1 x.2)

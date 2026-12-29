@@ -58,8 +58,11 @@ Gap-CDH solver via `ProbOracleComp.sample`, `GapCDH` implies `WordCDH`, `CDH`, a
 
 * `Cslib.Crypto.isOraclePPTOn_queryDDHWord`: `queryDDHWord` preserves `IsOraclePPTOn`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.ddhOraclePred_encode`,
+  `Cslib.Crypto.DecodablePrimeOrderGroupFamily.ddhOraclePred_smul_eq_beq`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.run_queryDDHWord`: on canonical group encodings,
-  `queryDDHWord` agrees with the typed `ddhOracle` test `decide (V = y • U)`.
+  `queryDDHWord` agrees with the typed `ddhOracle` test `decide (V = y • U)`, and on an encoded
+  scalar multiple `u • g` the membership-guarded predicate agrees with equality against
+  `F.encode d ((y * u) • g)`.
 * `Cslib.Crypto.DecodablePrimeOrderGroupFamily.GapCDH.wordCDH`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.GapCDH.cdh`,
   `Cslib.Crypto.DecodablePrimeOrderGroupFamily.GapCDH.discreteLog`: `GapCDH` implies `WordCDH`,
@@ -160,6 +163,16 @@ theorem ddhOraclePred_eq_true_iff (d : F.Desc) (y : ZMod (F.order d)) (u v : Lis
     exact ⟨U, hUenc.symm, h.2⟩
   · rintro ⟨U, rfl, rfl⟩
     simp [ddhOraclePred_encode]
+
+/-- Fixed-base DDH oracle test on an encoded scalar multiple `u • g` agrees with equality against
+`F.encode d ((y * u) • g)`. -/
+theorem ddhOraclePred_smul_eq_beq (d : F.Desc) (y u : ZMod (F.order d)) (w : List Bool) :
+    (F.ddhOraclePred d y (F.encode d (u • F.generator d)) w && F.isElem (d, w)) =
+      (w == F.encode d ((y * u) • F.generator d)) := by
+  rw [Bool.eq_iff_iff, Bool.and_eq_true, F.ddhOraclePred_eq_true_iff, beq_iff_eq]
+  refine ⟨fun ⟨⟨U, hU1, hU2⟩, _⟩ => ?_, fun hw =>
+    ⟨⟨u • F.generator d, rfl, by rw [hw, smul_smul]⟩, hw ▸ F.isElem_encode d _⟩⟩
+  rw [hU2, F.encode_injective d hU1.symm, smul_smul]
 
 /-- Word-level fixed-base DDH oracle `O_y` ([KatzLindell2020], §12.4.4, p. 434): on a canonical
 query word `encDDHOracleQuery ⟨u, v⟩`, returns `encBool (F.ddhOraclePred d y u v)`; non-canonical
