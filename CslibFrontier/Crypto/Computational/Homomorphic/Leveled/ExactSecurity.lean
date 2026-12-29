@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.FourHop
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.EncLen
 
@@ -225,8 +225,7 @@ theorem publicKeyChainHybrid_exact_gap (n depth width capacity : ℕ)
         (PMF.uniformOfFintype (Fin depth)).bind (if b then fun i : Fin depth => replacement i.val
           else fun i : Fin depth => original i.val) := by
       cases b <;> simp only [exactKeyChainHybridGame, dite_eq_left_of_eq_true (eq_true hpos),
-        Bool.false_eq_true, ↓reduceIte, original, replacement, PMF.monad_bind_eq_bind,
-        PMF.monad_pure_eq_pure, Nat.add_zero]
+        Bool.false_eq_true, ↓reduceIte, original, replacement, rhl_inline, Nat.add_zero]
     simpa only [hworld, Bool.false_eq_true, ↓reduceIte] using h
   · simp only [exactKeyChainHybridGame, dite_eq_right_of_eq_false (eq_false hpos),
       PMF.monad_pure_eq_pure, sub_self, mul_zero]
@@ -271,16 +270,15 @@ theorem eval_exactLinkAdversary (depth capacity : ℕ → ℕ)
   · have : NeZero (depth n) := ⟨hpos.1.ne'⟩
     have : NeZero (capacity n) := ⟨hpos.2.ne'⟩
     simp only [Encryption.game, Encryption.gameOn, exactLinkAdversary, exactKeyChainHybridGame,
-      dite_eq_left_of_eq_true (eq_true hpos), ↓reduceIte, bind_assoc, ProbComp.eval_uniform,
-      pmf_norm]
+      dite_eq_left_of_eq_true (eq_true hpos), ↓reduceIte, ProbComp.eval_uniform, rhl_inline]
     peel_binds i j
     simpa only [Encryption.game, Encryption.gameOn, ↓reduceIte,
       linkAdversaryAt, ProbComp.eval_bind, PMF.monad_pure_eq_pure] using
       E.eval_linkAdversaryAt (fun _ => depth n - i.val - 1) (fun _ => i.val)
         (fun _ => j.val) test n width bit hwidth
   · simp only [Encryption.game, Encryption.gameOn, exactLinkAdversary, exactKeyChainHybridGame,
-      dite_eq_right_of_eq_false (eq_false hpos), ↓reduceIte, rejectLinkChoice, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, guessLink_reject, PMF.bind_const, PMF.monad_pure_eq_pure]
+      dite_eq_right_of_eq_false (eq_false hpos), ↓reduceIte, rejectLinkChoice, rhl_inline,
+      guessLink_reject, PMF.bind_const]
 
 private theorem eval_bind_sampleDyadicCoin_uniform {α : Type} (m : ℕ)
     (f : ℕ → ProbComp α) (fallback : α) :
@@ -302,9 +300,8 @@ private theorem eval_bind_sampleDyadicCoin_uniform {α : Type} (m : ℕ)
     have hle : m ≤ dyadicSize m := (lt_dyadicSize m).le
     have hmne : (m : ENNReal) ≠ 0 := by exact_mod_cast hm.ne'
     ext a
-    simp only [sampleDyadicCoin, bind_assoc, pure_bind, ProbComp.eval_bind,
-      eval_sampleDyadicIndex, PMF.bind_map, Function.comp_def, hm, ↓reduceDIte, PMF.bind_apply,
-      PMF.uniformOfFintype_apply, Fintype.card_fin, tsum_fintype, ← Finset.mul_sum]
+    simp only [sampleDyadicCoin, eval_sampleDyadicIndex, rhl_inline, hm, ↓reduceDIte,
+      PMF.bind_apply, PMF.uniformOfFintype_apply, Fintype.card_fin, tsum_fintype, ← Finset.mul_sum]
     congr 1
     have hL : (∑ k : Fin (dyadicSize m),
         ProbComp.eval (if decide (k.val < m) = true then
@@ -333,7 +330,7 @@ private theorem eval_bind_sampleDyadicCoin_uniform {α : Type} (m : ℕ)
     exact hL.trans hR.symm
   · obtain rfl : m = 0 := Nat.eq_zero_of_not_pos hm
     simp only [sampleDyadicCoin, Nat.not_lt_zero, decide_false, Bool.false_eq_true, ↓reduceIte,
-      ↓reduceDIte, bind_assoc, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+      ↓reduceDIte, rhl_inline, PMF.bind_const]
 
 private theorem eval_bind_dyadicCoin_push {α : Type} (m : ℕ) (g : ProbComp Bool)
     (body : ℕ → ProbComp α) (fallback : α) :
@@ -361,9 +358,9 @@ private theorem eval_bind_dyadicCoin_push {α : Type} (m : ℕ) (g : ProbComp Bo
   · simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const]
   · by_cases hm : 0 < m
     · have : NeZero m := ⟨hm.ne'⟩
-      simp only [Bool.true_and, hm, ↓reduceIte, ↓reduceDIte, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-      pmf_swap with k₂
+      simp only [Bool.true_and, hm, ↓reduceIte, ↓reduceDIte, rhl_inline, ProbComp.eval_uniform]
+      rhl_swap right k₂ to_front
+      peel_binds k₂
       cases k₂ <;> simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
         ProbComp.eval_uniform, ProbComp.eval_pure, PMF.bind_const]
     · simp only [Bool.true_and, hm, ↓reduceIte, ↓reduceDIte, ProbComp.eval_pure, ite_self,
@@ -509,13 +506,13 @@ private theorem succProbability_linkAdversary_eq_exactLinkAdversary
     by_cases hi : i < depth n
     · by_cases hj : j < capacity n
       · simp only [hi, hj, ↓reduceIte]
-      · simp only [hi, hj, ↓reduceIte, chooseLinkAt, pmf_norm]
+      · simp only [hi, hj, ↓reduceIte, chooseLinkAt, rhl_inline]
         refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun _ _ =>
           (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun pred hpred => by
             simp only [Nat.not_lt.mpr ((hcap pred hpred).trans (Nat.le_of_not_lt hj)), ↓reduceIte,
-              rejectLinkChoice, pmf_norm, guessLink_reject, PMF.bind_const]).trans
+              rejectLinkChoice, rhl_inline, guessLink_reject, PMF.bind_const]).trans
             (PMF.bind_const _ _)).trans ?_
-        simp only [rejectLinkChoice, pmf_norm, guessLink_reject, PMF.bind_const]
+        simp only [rejectLinkChoice, rhl_inline, guessLink_reject, PMF.bind_const]
     · simp only [hi, ↓reduceIte]
   have hdyad : ProbComp.eval (Encryption.game E.keyGen E.encrypt
       (E.dyadicExactLinkAdversary depth capacity test) bit n) =
@@ -527,17 +524,19 @@ private theorem succProbability_linkAdversary_eq_exactLinkAdversary
                 (E.exactLinkAdversary depth capacity test) bit n)
             else PMF.pure false
         else PMF.pure false := by
-    simp only [Encryption.game, Encryption.gameOn, ↓reduceIte, dyadicExactLinkAdversary, pmf_norm]
-    pmf_swap with kd
+    simp only [Encryption.game, Encryption.gameOn, ↓reduceIte, dyadicExactLinkAdversary, rhl_inline]
+    rhl_swap left keepDepth to_front
+    peel_binds kd
     cases kd
     · simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, exactLinkAdversary,
-        rejectLinkChoice, pmf_norm, guessLink_reject, PMF.bind_const]
+        rejectLinkChoice, rhl_inline, guessLink_reject, PMF.bind_const]
     · simp only [Bool.true_and, ↓reduceIte]
-      pmf_swap with kc
+      rhl_swap left keepCap to_front
+      peel_binds kc
       cases kc
       · simp only [Bool.false_eq_true, ↓reduceIte, exactLinkAdversary,
-          rejectLinkChoice, pmf_norm, guessLink_reject, PMF.bind_const]
-      · simp only [↓reduceIte, pmf_norm]
+          rejectLinkChoice, rhl_inline, guessLink_reject, PMF.bind_const]
+      · simp only [↓reduceIte, rhl_inline]
   rw [heq, hdyad, mul_right_comm, succProbability_dyadicCoin_gate, mul_assoc,
     mul_comm _ (dyadicSize (capacity n) : ℝ), succProbability_dyadicCoin_gate, ← mul_assoc]
 
@@ -982,9 +981,8 @@ private theorem eval_leveled_hop_zero (E : Scheme) (depth capacity : ℕ → ℕ
       let ciphertext ← E.encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀)
       (leveledAdversary E depth capacity adversary).guess n choice.state ciphertext) =
     ProbComp.eval (Encryption.game E.keyGen E.encrypt sub bit n) := by
-  simp only [pmf_norm, Encryption.game, Encryption.gameOn, leveledAdversary, Scheme.linkAdversary,
-    tagLeveledChoice, List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte,
-    Function.comp_def, hguess]
+  simp only [rhl_inline, Encryption.game, Encryption.gameOn, leveledAdversary, Scheme.linkAdversary,
+    tagLeveledChoice, List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte, hguess]
 
 private theorem eval_leveled_hop_one (E : Scheme) (depth capacity : ℕ → ℕ)
     (adversary : Encryption.Adversary) (sub : Encryption.Adversary)
@@ -996,9 +994,9 @@ private theorem eval_leveled_hop_one (E : Scheme) (depth capacity : ℕ → ℕ)
       (leveledAdversary E depth capacity adversary).guess n choice.state ciphertext) =
     ProbComp.eval (Encryption.game E.keyGen E.encrypt sub (!bit) n) := by
   cases bit <;>
-    simp only [pmf_norm, Encryption.game, Encryption.gameOn, leveledAdversary, Scheme.linkAdversary,
-      tagLeveledChoice, swapLeveledChoice, List.headD_cons, List.tail_cons, Bool.false_eq_true,
-      Bool.not_false, Bool.not_true, ↓reduceIte, Function.comp_def, hguess]
+    simp only [rhl_inline, Encryption.game, Encryption.gameOn, leveledAdversary,
+      Scheme.linkAdversary, tagLeveledChoice, swapLeveledChoice, List.headD_cons, List.tail_cons,
+      Bool.false_eq_true, Bool.not_false, Bool.not_true, ↓reduceIte, hguess]
 
 private theorem eval_leveled_hop_two (E : Scheme) (depth capacity : ℕ → ℕ)
     (adversary : Encryption.Adversary) (bit : Bool) (n i j : ℕ) :
@@ -1020,9 +1018,9 @@ private theorem eval_leveled_hop_two (E : Scheme) (depth capacity : ℕ → ℕ)
       else PMF.pure false
     else PMF.pure false := by
   by_cases hi : i = 0 <;> by_cases hj : j = 0 <;>
-    simp only [pmf_norm, Encryption.game, Encryption.gameOn, hi, hj, leveledAdversary,
+    simp only [rhl_inline, Encryption.game, Encryption.gameOn, hi, hj, leveledAdversary,
       tagLeveledChoice, rejectLeveledChoice, List.headD_cons, List.tail_cons, Bool.false_eq_true,
-      ↓reduceIte, PMF.bind_const, Function.comp_def]
+      ↓reduceIte, PMF.bind_const]
 
 /-- Exact distributional decomposition of `exactLeveledAdversary` when `0 < depth n` and
 `0 < capacity n`. -/
@@ -1145,9 +1143,9 @@ private theorem succProbability_leveledAdversary_eq_exactLeveledAdversary
     have hmul : depth n * capacity n = 0 := Nat.mul_eq_zero.mpr (by omega)
     rw [← Nat.cast_mul, hmul, Nat.cast_zero, zero_mul, zero_mul, zero_add, zero_add]
     congr 1
-    simp only [pmf_norm, Encryption.game, Encryption.gameOn, exactLeveledAdversary,
+    simp only [rhl_inline, Encryption.game, Encryption.gameOn, exactLeveledAdversary,
       dite_eq_right_of_eq_false (eq_false hpos), leveledAdversary, tagLeveledChoice,
-      List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte, Function.comp_def]
+      List.headD_cons, List.tail_cons, Bool.false_eq_true, ↓reduceIte]
 
 /-- Intermediate probability-identity step via the idealized non-dyadic reduction
 `exactLeveledAdversary` (not strict-PPT and inadmissible in `Encryption.INDCPA`; a step after

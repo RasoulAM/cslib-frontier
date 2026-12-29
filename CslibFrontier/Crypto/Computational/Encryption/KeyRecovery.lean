@@ -19,7 +19,7 @@ import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -110,9 +110,9 @@ private theorem keyRecovery_false_le {Msg : Type} [DecidableEq Msg]
         (ProbComp.eval (K κ keys.1)).bind fun sk' =>
           (BitString.uniformList (bitsLen κ)).map fun raw =>
             decide (decWord κ sk' ct = ofBits κ raw) := by
-    simp only [game, gameOn, keyRecoveryAdv, pmf_norm, BitString.eval_sampleList,
-      Decoder.decode_enc, Bool.false_eq_true, ↓reduceIte]
-    pmf_swap
+    simp only [game, gameOn, keyRecoveryAdv, rhl_inline, BitString.eval_sampleList,
+      Decoder.decode_enc, Bool.false_eq_true, ↓reduceIte, PMF.map]
+    rhl_swap left raw after sk'
   have hle_d : (ProbComp.eval (game keyGen encrypt
       (keyRecoveryAdv bitsLen ofBits decWord K) false κ)) true ≤
       (((1 / 2 : ℝ≥0) ^ bitsLen κ : ℝ≥0) : ℝ≥0∞) := by
@@ -152,16 +152,15 @@ private theorem keyRecovery_true_le {Msg : Type} [DecidableEq Msg]
       (ProbComp.eval (encrypt κ keys.1 (ofBits κ raw))).bind fun ct =>
         (ProbComp.eval (K κ keys.1)).map fun sk' => (raw, keys.2, ct, sk')
   have hkr_pmf : keyRecoveryGame keyGen K κ = joint.map fun z => decide (z.2.2.2 = z.2.1) := by
-    trans (BitString.uniformList (bitsLen κ)).bind fun _ => keyRecoveryGame keyGen K κ
-    · exact (PMF.bind_const _ _).symm
-    · simp only [joint, keyRecoveryGame, pmf_norm, PMF.bind_const]
-      pmf_swap
+    simp only [joint, keyRecoveryGame, rhl_inline, PMF.map]
+    exact (PMF.bind_const _ _).symm.trans <| congrArg (PMF.bind _) <| funext fun _ =>
+      congrArg (PMF.bind _) <| funext fun _ => (PMF.bind_const _ _).symm
   have hswap : ProbComp.eval (game keyGen encrypt
       (keyRecoveryAdv bitsLen ofBits decWord K) true κ) =
       joint.map fun z => decide (decWord κ z.2.2.2 z.2.2.1 = ofBits κ z.1) := by
-    simp only [game, gameOn, keyRecoveryAdv, joint, pmf_norm, BitString.eval_sampleList,
-      Decoder.decode_enc, ↓reduceIte]
-    pmf_swap
+    simp only [game, gameOn, keyRecoveryAdv, joint, rhl_inline, BitString.eval_sampleList,
+      Decoder.decode_enc, ↓reduceIte, PMF.map]
+    rhl_swap left raw to_front
   have herr_le : joint.toOuterMeasure
       {z | decWord κ z.2.1 z.2.2.1 ≠ ofBits κ z.1} ≤ (ε : ℝ≥0∞) := by
     refine (PMF.toOuterMeasure_bind_le_add _ _ ∅ _ (ε : ℝ≥0∞) fun raw hraw _ => ?_).trans (by simp)

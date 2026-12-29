@@ -11,11 +11,11 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.PostQuantum.SyndromeDecoding
 public import CslibFrontier.Foundations.LinearAlgebra.MultivariateQuadratic
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Multivariate Quadratic (MQ) search and distinguishing games
@@ -172,7 +172,7 @@ theorem eval_sampleUniformMQ_apply_eq_uniform (F : Type) [Field F] [Fintype F] {
     · intro h; exact absurd (Finset.mem_univ _) h
   have hmap : (ProbComp.eval (sampleUniformMQ F n m)).map (fun P => P o) =
       (PMF.uniformOfFintype (Fin m → Matrix (Fin n) (Fin n) F)).map ev := by
-    simp only [sampleUniformMQ, pmf_norm, ProbComp.eval_uniform]
+    simp only [sampleUniformMQ, rhl_inline, ProbComp.eval_uniform]
     rfl
   rw [hmap]
   exact PMF.uniformOfFintype_map_addHom ev hsurj
@@ -288,9 +288,8 @@ theorem succProbability_mqSearchGameOf_zeroMap {F : Type} [CommRing F] [Decidabl
         inputLaw mqZeroSolver) = 1 := by
   have heval : mqSearchGameOf (pure (0 : Cslib.MultivariateQuadraticMap F (Fin n) (Fin m)))
       inputLaw mqZeroSolver = PMF.pure true := by
-    simp only [mqSearchGameOf, mqSearchExperimentOf, mqZeroSolver, pmf_norm, MQInstance.IsSolution,
-      zero_apply, decide_true]
-    exact PMF.bind_const _ _
+    simp only [mqSearchGameOf, mqSearchExperimentOf, mqZeroSolver, rhl_inline,
+      MQInstance.IsSolution, zero_apply, decide_true, PMF.bind_const]
   simp [heval, Game.succProbability]
 
 /-- **Negative search attack (zero target):** when `inputLaw = pure 0`, `mqZeroSolver` succeeds
@@ -299,7 +298,7 @@ theorem succProbability_mqSearchGameOf_zeroInput {F : Type} [CommRing F] [Decida
     (mapLaw : ProbComp (Cslib.MultivariateQuadraticMap F (Fin n) (Fin m))) :
     Game.succProbability (mqSearchGameOf mapLaw (pure 0) mqZeroSolver) = 1 := by
   have heval : mqSearchGameOf mapLaw (pure 0) mqZeroSolver = PMF.pure true := by
-    simp only [mqSearchGameOf, mqSearchExperimentOf, mqZeroSolver, pmf_norm]
+    simp only [mqSearchGameOf, mqSearchExperimentOf, mqZeroSolver, rhl_inline]
     have hconst : ∀ P : Cslib.MultivariateQuadraticMap F (Fin n) (Fin m),
         decide (MQInstance.IsSolution ⟨P, P 0⟩ 0) = true := fun P => by
       simp [MQInstance.IsSolution]
@@ -344,7 +343,7 @@ theorem succProbability_mqSearchGameOf_gf2Identity (n : ℕ)
       1 := by
   have heval : mqSearchGameOf (pure (gf2IdentityMQ n)) inputLaw mqIdentitySolver =
       PMF.pure true := by
-    simp only [mqSearchGameOf, mqSearchExperimentOf, mqIdentitySolver, pmf_norm,
+    simp only [mqSearchGameOf, mqSearchExperimentOf, mqIdentitySolver, rhl_inline,
       MQInstance.IsSolution, gf2IdentityMQ_apply, decide_true, PMF.bind_const]
   simp [heval, Game.succProbability]
 
@@ -363,7 +362,7 @@ theorem succProbability_mqDistinguishUniformGame_oilVanishing (F : Type) [Field 
   have hlaw : mqDistinguishUniformGame F n m (mqOilVanishingDistinguisher o) =
       (PMF.uniformOfFintype (Fin m → F)).bind (fun y => PMF.pure (decide (y = 0))) := by
     simp only [mqDistinguishUniformGame, mqDistinguishUniformExperiment,
-      mqOilVanishingDistinguisher, pmf_norm]
+      mqOilVanishingDistinguisher, rhl_inline]
     rw [← eval_sampleUniformMQ_apply_eq_uniform F ho, PMF.bind_map]
     rfl
   rw [hlaw, succProbability_uniform_decide_eq_zero]
@@ -382,7 +381,7 @@ theorem advantage_mqOilVanishingDistinguisher (F : Type) [Field F] [Fintype F] [
   have hreal : mqDistinguishRealGame structuredLaw (mqOilVanishingDistinguisher o) =
       PMF.pure true := by
     simp only [mqDistinguishRealGame, mqDistinguishRealExperiment, mqOilVanishingDistinguisher,
-      pmf_norm]
+      rhl_inline]
     have hmap : ((ProbComp.eval structuredLaw).map fun P => decide (P o = 0)) = PMF.pure true :=
       Probability.PMF.map_eq_pure_iff.mpr fun P hP => decide_eq_true (hvan P hP)
     simpa only [PMF.map, Function.comp_def] using hmap
@@ -442,8 +441,8 @@ theorem succProbability_mqSearchGame_zeroSolver (F : Type) [Field F] [Fintype F]
           (ProbComp.eval (sampleUniformMQ F p.vars p.equations)).bind fun P =>
             PMF.pure (decide (P 0 = P x)) := by
       simp only [mqSearchGame, mqSearchExperiment, mqSearchExperimentOf, mqZeroSolver,
-        MQInstance.IsSolution, pmf_norm, ProbComp.eval_uniform]
-      rw [PMF.bind_comm]
+        MQInstance.IsSolution, rhl_inline, ProbComp.eval_uniform]
+      rhl_swap left x to_front
       rfl
     rw [hcomm, PMF.bind_apply, tsum_fintype]
     simp_rw [hterm, PMF.uniformOfFintype_apply, Fintype.card_fun, Fintype.card_fin,
@@ -503,12 +502,11 @@ theorem advantage_mqDummyDistinguisher (F : Type) [Field F] [Fintype F] {n m : �
       (mqDistinguishRealGame structuredLaw mqDummyDistinguisher)
       (mqDistinguishUniformGame F n m mqDummyDistinguisher) = 0 := by
   have h1 : mqDistinguishRealGame structuredLaw mqDummyDistinguisher = PMF.pure false := by
-    simp only [mqDistinguishRealGame, mqDistinguishRealExperiment, mqDummyDistinguisher, pmf_norm]
-    exact PMF.bind_const _ _
+    simp only [mqDistinguishRealGame, mqDistinguishRealExperiment, mqDummyDistinguisher, rhl_inline,
+      PMF.bind_const]
   have h2 : mqDistinguishUniformGame F n m mqDummyDistinguisher = PMF.pure false := by
     simp only [mqDistinguishUniformGame, mqDistinguishUniformExperiment, mqDummyDistinguisher,
-      pmf_norm]
-    exact PMF.bind_const _ _
+      rhl_inline, PMF.bind_const]
   rw [h1, h2, Game.advantage_self]
 
 /-! ### 6. Asymptotic refutations on broken MQ families -/

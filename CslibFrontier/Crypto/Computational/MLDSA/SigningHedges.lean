@@ -11,10 +11,8 @@ public import CslibFrontier.Crypto.Computational.MLDSA.RandomXofMatrix
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Probability.StatisticalDistance
 public import CslibFrontier.Crypto.Primitives.ByteString.Uniform
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Probability.UniformEmbedding
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Distinct signing hedges in the ML-DSA forgery game
@@ -99,7 +97,7 @@ theorem uniform_transcriptWithHedges (C : QuantumSigningForger) (H : Xofs) (s : 
   simp_rw [step] at joint
   rw [PMF.iid_uniformOfFintype] at joint
   have logLaw := congrArg (PMF.map fun (f, st) => (f, st.2)) joint
-  simpa only [transcriptWithHedges, transcript, pmf_norm,
+  simpa only [transcriptWithHedges, transcript, rhl_inline,
     ProbOracleComp.runWith_eq_run_interpret, online] using logLaw
 
 /-- The 256-bit hedge space supplies a distinct hedge for each of at most `2^256` slots. -/
@@ -158,20 +156,18 @@ private theorem uniform_fixedHedgeGame (C : QuantumSigningForger) (s : Level) (b
       ((base.uniformPrefixes a b).bind (C.matrixTrial s)).map (·.any score) := by
   let eval := fun z => (C.runAtSetup s z).map (·.any score)
   have eq := congrArg (PMF.bind · eval) (uniformPrefixes_matrixSetup base s ha hb)
-  simp only [pmf_norm] at eq
-  simp only [matrixTrial, pmf_norm]
-  rw [show (fun H => (matrixSetup H s).bind fun z => (C.runAtSetup s z).map (·.any score)) =
-    (fun H => (matrixSetup H s).bind eval) from rfl, eq]
+  simp only [eval, rhl_inline] at eq
+  simp only [matrixTrial, rhl_inline, eq]
   unfold fixedHedgeGame scoreWithSetup scoreTranscript withTrialSetup
-  pmf_swap with H seed
-  dsimp only [eval]
+  rhl_swap left t after seed
+  refine congrArg (PMF.bind _) (funext fun H => congrArg (PMF.bind _) (funext fun seed => ?_))
   rcases hg : H.keyGen s seed with _ | keys
   · simp [runAtSetup]
   · rcases hm : H.expandA s (keys.publicKey.take 32) with _ | A
     · simp [runAtSetup, hm]
     · have law := congrArg (PMF.map fun (f, log) => score ⟨H, A, keys.publicKey, f, log⟩)
         (C.uniform_transcriptWithHedges H s keys hn)
-      simpa [hm, runAtSetup, pmf_norm] using law
+      simpa [hm, runAtSetup, rhl_inline] using law
 
 /-- Sampling the signing hedges without replacement changes the probability of any signed
 trial event by at most `n(n−1)/2²⁵⁷`. In particular the bound applies to the exact

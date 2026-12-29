@@ -17,13 +17,13 @@ import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Protocols.Threshold.Coalition
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.UniformNat.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -84,7 +84,7 @@ private def signReqDecoder : Decoder (encProd encUnary encBits) :=
 theorem realHashLookup_nil {N : ℕ} [NeZero N] (msg : List Bool) :
     realHashLookup (N := N) msg [] =
       (PMF.uniformOfFintype (ZMod N)ˣ).bind fun d => PMF.pure (d, [(msg, d)]) := by
-  simp [realHashLookup, pmf_norm]
+  simp [realHashLookup, rhl_inline]
 
 /-- Real static-corruption ROM (`true`) and partial-signing (`false`) oracle handler for
 `staticUnverifiedThreshRSAEufCmaGame`. -/
@@ -116,7 +116,7 @@ theorem realThresholdOracle_true (pk : ThresholdRSAPublicKey) [NeZero pk.rsa.N]
     realThresholdOracle pk rawC f m (true, msg) st =
       (realHashLookup msg st.1).bind fun r =>
         PMF.pure (encNat (r.1 : ZMod pk.rsa.N).val, (r.2, st.2)) := by
-  simp [realThresholdOracle, pmf_norm]
+  simp [realThresholdOracle, rhl_inline]
 
 /-- Static-corruption, unverified-share, per-message-freshness ROM EUF-CMA game for the core
 Shoup `2Δ`-scaled threshold RSA scheme (a step toward `[Shoup2000Threshold]`, Theorem 1; `#5293`):
@@ -207,7 +207,7 @@ private theorem lazyLookup_map {E₁ E₂ V₁ V₂ : Type}
   | some e => simp [hval]
   | none =>
     simp only [Option.map_none, List.length_map, hcap₁, hcap₂, Bool.false_eq_true, ↓reduceIte]
-    rw [← hsamp]; simp only [pmf_norm, Prod.map_apply, List.map_cons, hmk]
+    rw [← hsamp]; simp only [rhl_inline, Prod.map_apply, List.map_cons, hmk]
 
 -- Generic two-channel threshold oracle dispatcher.
 private noncomputable def mkThresholdOracle {σ α : Type} (parties : ℕ)
@@ -263,12 +263,12 @@ private theorem runWith_map_state_and_inv {Query α σ₁ σ₂ : Type} {spec : 
     (fun _ => PMF.pure ()) rep inv hweaken
     (fun rem q s' hinv => ⟨by
         have hst := congrArg (PMF.map fun p => ((), p.1, p.2)) (hstep rem q s' hinv).1
-        simp only [pmf_norm, PMF.map] at hst ⊢; convert hst using 2; funext ⟨_, _⟩; rfl,
+        simp only [rhl_inline, PMF.map] at hst ⊢; convert hst using 2; funext ⟨_, _⟩; rfl,
       (hstep rem q s' hinv).2⟩) hs
   refine ⟨?_, fun res s' hmem =>
     hcomm.2 res s' (by rwa [← ProbOracleComp.runWith_eq_run_interpret])⟩
   have h1 := congrArg (PMF.map fun t => (t.2.1, t.2.2)) hcomm.1
-  simp only [pmf_norm, ← ProbOracleComp.runWith_eq_run_interpret] at h1
+  simp only [rhl_inline, ← ProbOracleComp.runWith_eq_run_interpret] at h1
   rw [← h1.trans (PMF.map_id _)]; simp only [PMF.map]; congr 1
 
 /-! ### 3. Strict PPT reduction `staticUnverifiedThreshRSAToUnitRSA` -/
@@ -455,7 +455,7 @@ private theorem simHashLookup_eval_eq (ctx : SimOracleCtx) (msg : List Bool)
   unfold simHashLookup simHashLookupPMF lazyLookup realUnitPMF
   cases table.find? fun entry => entry.msg == msg with
   | some _ => simp
-  | none => by_cases hlen : ctx.qBound ≤ table.length <;> simp [hlen, pmf_norm, PMF.map]
+  | none => by_cases hlen : ctx.qBound ≤ table.length <;> simp [hlen, rhl_inline, PMF.map]
 
 private theorem simThresholdHandler_eval_eq (ctx : SimOracleCtx) (req : Bool × List Bool)
     (st : SimOracleState) :
@@ -466,13 +466,13 @@ private theorem simThresholdHandler_eval_eq (ctx : SimOracleCtx) (req : Bool × 
   · simp [hstop]
   · simp only [hstop, Bool.false_eq_true, ↓reduceIte]
     cases req.1 with
-    | true => simp [pmf_norm, simHashLookup_eval_eq, PMF.map]
+    | true => simp [rhl_inline, simHashLookup_eval_eq, PMF.map]
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       by_cases hi : (signReqDecoder.decode req.2).1 < ctx.pk.parties
-      · simp only [hi, ↓reduceIte, pmf_norm, simHashLookup_eval_eq]
-        exact PMF.bind_congr_on_support _ _ _ fun _ _ => by split_ifs <;> simp [pmf_norm]
-      · simp [hi, pmf_norm]
+      · simp only [hi, ↓reduceIte, rhl_inline, simHashLookup_eval_eq]
+        exact PMF.bind_congr_on_support _ _ _ fun _ _ => by split_ifs <;> simp [rhl_inline]
+      · simp [hi, rhl_inline]
 
 private def SimValInv (ctx : SimOracleCtx) (v : SimLookupVal) : Prop :=
   v.idx < ctx.qBound ∧ v.rand < ctx.pk.rsa.N ∧ v.rand.Coprime ctx.pk.rsa.N ∧
@@ -885,7 +885,7 @@ private theorem realThresholdOracle_eq_mk (pk : ThresholdRSAPublicKey) [NeZero p
           ⟨i, f.eval ((i : ℤ) + 1) % (m : ℤ)⟩ (d : ZMod pk.rsa.N).val),
           (s'.1, if rawC.contains i then s'.2 else msg :: s'.2))) req st := by
   unfold realThresholdOracle mkThresholdOracle signReqDecoder
-  cases req.1 <;> (dsimp only; try split_ifs) <;> simp only [pmf_norm]
+  cases req.1 <;> (dsimp only; try split_ifs) <;> simp only [rhl_inline]
 
 /-- Real EUF-CMA execution paired with the 0-based first-query index of `out.1` in `cache'`. -/
 private noncomputable def realIdxBody (parties threshold : ℕ) (desc : RSADesc)
@@ -935,7 +935,7 @@ private theorem realIdxBody_coupling {qBound jStar : ℕ} (hq : 1 ≤ qBound)
         lazyLookup Prod.fst Prod.snd Prod.mk 1 (fun _ => false)
           (fun _ => PMF.uniformOfFintype (ZMod desc.modulus)ˣ) msg _ by
       unfold realHashLookup lazyLookup
-      cases List.find? _ _ <;> simp [pmf_norm]]
+      cases List.find? _ _ <;> simp [rhl_inline]]
     refine lazyLookup_map mapE (fun v : G1Val desc.modulus => v.2.2) msg tbl
       (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (by simp [hlt.not_ge]) rfl ?_
     let eqv := (if tbl.length == jStar then Equiv.mulRight u else Equiv.refl _).trans
@@ -953,11 +953,11 @@ private theorem realIdxBody_coupling {qBound jStar : ℕ} (hq : 1 ≤ qBound)
         cases req.1
         · dsimp only
           by_cases hi : (signReqDecoder.decode req.2).1 < pk.parties
-          · simp only [hi, ↓reduceIte, ← hlk_real _ st.2.1 (by omega), pmf_norm, rep]
-            exact PMF.bind_congr_on_support _ _ _ fun ⟨_, _⟩ _ => by simp [pmf_norm]
-          · simp [hi, pmf_norm, Prod.map_apply]
-        · simp only [← hlk_real req.2 st.2.1 (by omega), pmf_norm, rep]
-          exact PMF.bind_congr_on_support _ _ _ fun ⟨_, _⟩ _ => by simp [pmf_norm],
+          · simp only [hi, ↓reduceIte, ← hlk_real _ st.2.1 (by omega), rhl_inline, rep]
+            exact PMF.bind_congr_on_support _ _ _ fun ⟨_, _⟩ _ => by simp [rhl_inline]
+          · simp [hi, rhl_inline, Prod.map_apply]
+        · simp only [← hlk_real req.2 st.2.1 (by omega), rhl_inline, rep]
+          exact PMF.bind_congr_on_support _ _ _ fun ⟨_, _⟩ _ => by simp [rhl_inline],
       fun _ _ hsupp =>
         have hi := g1Oracle_support_inv (pk := pk) u rawC f _ (by omega) hst.2 hsupp
         ⟨by omega, hi.1⟩⟩)
@@ -969,15 +969,15 @@ private theorem realIdxBody_coupling {qBound jStar : ℕ} (hq : 1 ≤ qBound)
           PMF.pure (thresholdVerifyWord pk (res.1.2.2 : ZMod desc.modulus).val x.1.2 &&
             !x.2.2.2.contains x.1.1, res.1.1) := by
     simp only [pk, rep, List.map_nil] at hrun
-    simp only [realIdxBody, ← hrun, pmf_norm]
+    simp only [realIdxBody, ← hrun, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun ⟨out, st⟩ hx => ?_
     have hst0 := hinv out st hx
-    simp only [Prod.map_apply, id_eq, ← hlk_real out.1 st.2.1 (by omega), pmf_norm]
+    simp only [Prod.map_apply, id_eq, ← hlk_real out.1 st.2.1 (by omega), rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun ⟨v, tbl'⟩ hlk => ?_
     have hres := g1HashLookup_support_inv (by omega) hst0.2 hlk
     simp only [Prod.map_apply, mapE, findIdx_reverse_eq_idx hres.1 hres.2.2.1, pk]
   refine ⟨by
-      simp only [heq_body, g1Game, Bool.false_eq_true, ↓reduceIte, pmf_norm, pk],
+      simp only [heq_body, g1Game, Bool.false_eq_true, ↓reduceIte, rhl_inline, pk],
     fun b idx hmem => ?_⟩
   rw [heq_body] at hmem
   supp_cases hmem
@@ -1051,7 +1051,7 @@ private theorem g1HashLookup_to_idealSim {ctx : SimOracleCtx} [NeZero ctx.pk.rsa
   refine lazyLookup_map g1ToSimEntry g1ToSimVal msg tbl
     (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl)
     (by simp [hlt.not_ge]) (by simp [hlt.not_ge]) ?_
-  simp only [idealUnitPMF, hN, hch, ↓reduceDIte, pmf_norm, g1ToSimVal]
+  simp only [idealUnitPMF, hN, hch, ↓reduceDIte, rhl_inline, g1ToSimVal]
   refine congrArg (PMF.map · _) (funext fun r => ?_)
   have hun := unitOrOne_val_coe_unit r
   have hpow : powMod ctx.pk.rsa.N (r : ZMod ctx.pk.rsa.N).val ctx.pk.rsa.e =
@@ -1090,14 +1090,14 @@ private theorem g1Oracle_to_idealSim_step {qBound jStar n : ℕ}
   | true =>
     have hlk := g1HashLookup_to_idealSim (ctx := ctx) (by dsimp only [ctx, pk]; omega) u rfl
       req.2 st₁.2.1 hlt
-    simp only [ctx, pk, hb1, Bool.false_eq_true, ↓reduceIte, ← hlk, pmf_norm]
+    simp only [ctx, pk, hb1, Bool.false_eq_true, ↓reduceIte, ← hlk, rhl_inline]
     exact PMF.bind_congr_on_support _ _ _ fun ⟨⟨_, _, _⟩, _⟩ _ => rfl
   | false =>
     dsimp only
     by_cases hi : (signReqDecoder.decode req.2).1 < pk.parties
     · have hlk := g1HashLookup_to_idealSim (ctx := ctx) (by dsimp only [ctx, pk]; omega) u rfl
         (signReqDecoder.decode req.2).2 st₁.2.1 hlt
-      simp only [hi, ↓reduceIte, ctx, pk, hb1, ← hlk, pmf_norm]
+      simp only [hi, ↓reduceIte, ctx, pk, hb1, ← hlk, rhl_inline]
       refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨idx, r, d⟩, tbl'⟩ hx => ?_
       have hd_eq := (g1HashLookup_support_inv hlt htbl hx).2.2.2.2
       simp only [Prod.map_apply, g1ToSimVal]
@@ -1116,7 +1116,7 @@ private theorem g1Oracle_to_idealSim_step {qBound jStar n : ℕ}
           exact (simPartialWord_eq_partialSignWord w pk rfl rfl C' hC'_nodup hC'_lt hlen
             rawShares hrs r d (by simpa [hbeq] using hd_eq.symm)
             (signReqDecoder.decode req.2).1).symm
-    · simp [hi, ctx, hb1, pmf_norm]
+    · simp [hi, ctx, hb1, rhl_inline]
 
 private theorem g1Game_true_eq_simGame_ideal {qBound jStar : ℕ} (hq : 1 ≤ qBound)
     (w : SafePrimeRSAWitness parties threshold desc) (u : (ZMod desc.modulus)ˣ)
@@ -1177,7 +1177,7 @@ private theorem g1Game_true_eq_simGame_ideal {qBound jStar : ℕ} (hq : 1 ≤ qB
       refine ⟨(g1Oracle pk desc.e qBound jStar u rawC f (safePrimeM desc) req st₁).map
           (fun x => (x, (if x.2.1 then [] else x.1, rep x.2))),
         (PMF.map_comp ..).trans (PMF.map_id _),
-        hst2_eq ▸ by simpa only [pmf_norm] using
+        hst2_eq ▸ by simpa only [rhl_inline] using
           g1Oracle_to_idealSim_step w u hC'_nodup hC'_lt hlen hsub hrs req (by omega) htbl hb1,
         fun _ _ _ _ hx => by
           supp_cases hx with ⟨y, hy, rfl, rfl, rfl⟩
@@ -1192,7 +1192,7 @@ private theorem g1Game_true_eq_simGame_ideal {qBound jStar : ℕ} (hq : 1 ≤ qB
         (Nat.lt_trans Nat.zero_lt_one hN1) u rfl out.1 st₁.2.1
         (Nat.lt_of_le_of_lt hlen1 (Nat.sub_lt hq Nat.zero_lt_one))
       simp only [hb1, hb2, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.and_true,
-        hrep, ctx, pk, ← hlk, pmf_norm]
+        hrep, ctx, pk, ← hlk, rhl_inline]
       refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨_, _, _⟩, _⟩ _ => by congr 2)
     hb ⟨rfl, fun _ => ⟨by simp, ⟨by simp, by simp, by simp⟩, rfl⟩⟩
 
@@ -1245,7 +1245,7 @@ private theorem simGame_ideal_le_sample {n qBound : ℕ} (hq : 1 ≤ qBound) {de
     unfold simHashLookupPMF lazyLookup realU
     cases t.find? fun e => e.msg == m with
     | some _ => rfl
-    | none => by_cases hlen : ctx.qBound ≤ t.length <;> simp [hlen, pmf_norm, huidem]
+    | none => by_cases hlen : ctx.qBound ≤ t.length <;> simp [hlen, rhl_inline, huidem]
   have hgame : CloseTo (simGamePMF idealUnitPMF ctx prog) (simGamePMF realUnitPMF ctx prog)
       (((qBound * 5 : ℕ) : ℝ≥0∞) / 2 ^ n) := by
     rw [show simGamePMF realUnitPMF ctx prog = simGamePMF realU ctx prog from by
@@ -1322,11 +1322,11 @@ private theorem simGame_real_le_unitInversion (qC qD : ℕ)
     simp only [simOracleRun, runWith_norm, ctx, pk, input]
     exact congrArg (ProbOracleComp.runWith · _ _)
       (funext fun req => funext fun st => simThresholdHandler_eval_eq ctx req st)
-  simp only [simGamePMF, simRunAndExtract, pmf_norm, hrun_eq]
+  simp only [simGamePMF, simRunAndExtract, rhl_inline, hrun_eq]
   refine Probability.PMF.bind_apply_mono_on_support _ true fun ⟨out, st⟩ hmem => ?_
   have hst := hinv out st (by rwa [← ProbOracleComp.runWith_eq_run_interpret])
   cases st.aborted
-  · simp only [Bool.false_eq_true, ↓reduceIte, simHashLookup_eval_eq, pmf_norm]
+  · simp only [Bool.false_eq_true, ↓reduceIte, simHashLookup_eval_eq, rhl_inline]
     refine Probability.PMF.bind_apply_mono_on_support _ true fun ⟨lk, tbl'⟩ hlk => ?_
     have hlt_st : st.table.length < qBound := by
       have h1 := hst.1
@@ -1338,7 +1338,7 @@ private theorem simGame_real_le_unitInversion (qC qD : ℕ)
     · simp only [Bool.and_eq_true, beq_iff_eq] at hvis
       have hinv_eq := verify_unit_inversion lk.rand hlk'.1.2.1 hlk'.1.2.2.1 u
         (by simpa [ctx, hvis.2, yVal, Units.val_pow_eq_pow_val] using hlk'.1.2.2.2.2) hvis.1
-      simpa only [ctx, pk, ↓reduceIte, pmf_norm, Nat.mod_mod, hinv_eq, decide_true] using le_rfl
+      simpa only [ctx, pk, ↓reduceIte, rhl_inline, Nat.mod_mod, hinv_eq, decide_true] using le_rfl
   · simp
 
 private theorem rawSharesCont_le_unitInv (qC qD : ℕ)
@@ -1377,13 +1377,13 @@ private theorem rawSharesCont_le_unitInv (qC qD : ℕ)
   have : NeZero (dyadicSize qBound) := ⟨(dyadicSize_pos qBound).ne'⟩
   have hfst : (realIdxBody parties threshold desc A n rawC f cs).map Prod.fst =
       realEufCmaBody parties threshold desc A n rawC f cs := by
-    simp only [realIdxBody, realEufCmaBody, pmf_norm]
+    simp only [realIdxBody, realEufCmaBody, rhl_inline]
   rw [← hfst, ProbComp.uniformFin_hit_factor (M := dyadicSize qBound) _
       (fun b idx hx => ((realIdxBody_coupling (jStar := 0) hq1 1 A n rawC f cs hb').2
         b idx hx).trans (lt_dyadicSize qBound)),
     show ((PMF.uniformOfFintype (Fin (dyadicSize qBound))).bind fun j => hit j.val) true =
       (U.bind fun _ => (ProbComp.eval (ProbComp.sampleDyadicIndex qBound)).bind hit) true by
-      simp only [ProbComp.eval_sampleDyadicIndex, PMF.bind_map, PMF.bind_const, Function.comp_def]]
+      simp only [ProbComp.eval_sampleDyadicIndex, rhl_inline, PMF.bind_const]]
   have hu_le : (U.bind fun _ =>
       (ProbComp.eval (ProbComp.sampleDyadicIndex qBound)).bind hit) true ≤
       (U.bind inv) true + ((qMax * 5 : ℕ) : ℝ≥0∞) / 2 ^ n := by
@@ -1420,12 +1420,12 @@ private theorem rsaUnitInversionGame_threshold_eq (qC qD : ℕ) (hnot_N1 : ¬ de
           else (rawSharesPMF desc threshold n).bind fun rawShares =>
             unitInvAfterRawShares parties threshold qC qD desc A n rawC.indices
               (extendCorruptList parties (threshold - 1) rawC.indices) rawShares u := by
-  unfold staticUnverifiedThreshRSAToUnitRSA
-  simp only [hnot_N1, ↓reduceIte, pmf_norm]
-  peel_binds u rawC
+  simp only [staticUnverifiedThreshRSAToUnitRSA, hnot_N1, ↓reduceIte, rhl_inline]
+  rhl_swap left rawC to_front
+  refine congrArg (PMF.bind _) (funext fun rawC => congrArg (PMF.bind _) (funext fun u => ?_))
   split_ifs
-  · simp only [pmf_norm]
-  · simp only [sampleSimCtx, rawSharesPMF, unitInvAfterRawShares, simSharesOf, pmf_norm]; rfl
+  · simp only [rhl_inline]
+  · simp only [sampleSimCtx, rawSharesPMF, unitInvAfterRawShares, simSharesOf, rhl_inline]; rfl
 
 end
 
@@ -1481,19 +1481,18 @@ theorem succProbability_staticUnverifiedThreshRSAEufCmaGame_le (gen : RSAGen)
           (((threshold - 1 : ℕ) : ℝ≥0∞) * ((3 : ℝ≥0∞) / 2 ^ n)) := by
       simpa [rawSharesPMF, ENNReal.coe_div (pow_ne_zero n (by norm_num : (2 : ℝ≥0) ≠ 0))] using
         ((closeTo_uniform_replicate_sampleModNat w hp' hq' (threshold - 1)).bind_left cont) {true}
-    rw [PMF.bind_comm]
     refine hcl.trans ((add_le_add (bind_apply_le_mul_add_on_support _ true fun rawShares hrs =>
       rawSharesCont_le_unitInv qC qD w n keyBound hp' hq' (hkey desc hdesc) A hq hval
         hC'_nodup hC'_lt hC'_len (fun _ hc => List.mem_append_left _ hc) rawShares hrs)
       le_rfl).trans_eq ?_)
     rw [add_assoc, ← mul_div_assoc, ← ENNReal.add_div]
-    congr 2
+    refine congrArg₂ (· + ·) (by rhl_swap left u to_front) (congrArg (· / _) ?_)
     dsimp only [qMax]
     push_cast
     ring
   · have hvc : validCoalition parties threshold rawC.indices = false :=
       Bool.eq_false_iff.mpr fun h => hval ((validCoalition_eq_true_iff ..).mp h)
-    simp only [hvc, Bool.not_false, ↓reduceIte, pmf_norm, PMF.pure_apply, Bool.true_eq_false,
+    simp only [hvc, Bool.not_false, ↓reduceIte, rhl_inline, PMF.pure_apply, Bool.true_eq_false,
       zero_le]
 
 end Cslib.Crypto.ThresholdRSA

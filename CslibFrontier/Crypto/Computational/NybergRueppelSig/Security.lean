@@ -20,7 +20,7 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop.ROReprogram
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -167,7 +167,7 @@ private theorem nrHandler_eq_lazyHandler (d : F.Desc) (width msgWidth : ℕ)
     by_cases hm : msg.length == msgWidth
     · simp only [handler, nrWordROMScheme, nrLazyHandler, RandomOracle.lazyProgramHandler, hm,
         ↓reduceIte, ↓reduceDIte, ← OracleComp.runWith_eq_run_interpret, runWith_map, runWith_query,
-        oracle, memoize, pmf_norm, hbeq]
+        oracle, memoize, rhl_inline, hbeq]
       rfl
     · simp [handler, nrWordROMScheme, nrLazyHandler, RandomOracle.lazyProgramHandler, hm,
         PMF.bind_const]
@@ -214,8 +214,7 @@ theorem eval_nrSimulatedSample_eq (n : ℕ) (d : F.Desc) (width : ℕ) :
     ProbComp.eval (F.nrSimulatedSample n d width) =
       (nrSimSampleDist F n d width).map nrTypedSampleWords := by
   rw [eval_nrSimulatedSample]
-  simp only [nrSimSampleDist, nrTypedSampleWords, PMF.map_bind, PMF.map_comp,
-    Function.comp_def]
+  simp only [nrSimSampleDist, nrTypedSampleWords, rhl_inline]
 
 private def nrEraseTable {width : ℕ} (table : List (NRTypedEntry width)) :
     List (List Bool × BitString width) :=
@@ -281,8 +280,9 @@ private theorem nrOverwrite_eq_nrSimOnline_uniform (d : F.Desc) (width msgWidth 
   | inl msg =>
     by_cases hm : msg.length == msgWidth
     · simp only [nrOverwriteHandler, RandomOracle.overwriteProgramHandler, hm, ↓reduceDIte,
-        nrSimOnlineHandler, nrUniformSampleDist, nrSimOnlineStep, ite_true, pmf_norm]
-      pmf_swap with c
+        nrSimOnlineHandler, nrUniformSampleDist, nrSimOnlineStep, ite_true, rhl_inline]
+      rhl_swap left c to_front
+      peel_binds c
       let r : ZMod (F.order d) := (ofBits msg : ZMod (F.order d)) + ofBits (List.ofFn c)
       rw [← Probability.PMF.uniformOfFintype_bind_add_right (r * x)]
       congr 1; funext s
@@ -369,7 +369,7 @@ private theorem run_nrForkHandler_eq_withSampleList (d : F.Desc) (msgWidth : ℕ
   | inr word =>
     simp only [nrForkHandler, nrPresampleRel, OracleComp.withSampleList, nrPresampleStep]
     cases table.find? (fun e => e.point == word) <;>
-      simp [interpret_map, interpret_query, interpret_pure, pmf_norm]
+      simp [interpret_map, interpret_query, interpret_pure, rhl_inline]
 
 private theorem run_nrSimOnline_eq_nrForkProgram (d : F.Desc) (msgWidth : ℕ)
     (pk : List Bool) {width : ℕ} (fallback : BitString width × List Bool)
@@ -397,12 +397,12 @@ private theorem run_nrSimOnline_eq_nrForkProgram (d : F.Desc) (msgWidth : ℕ)
     cases q with
     | inl msg =>
       by_cases hm : msg.length == msgWidth <;>
-        simp [proj, nrSimOnlineHandler, nrSimOnlineStep, nrPresampleStep, hm, pmf_norm,
+        simp [proj, nrSimOnlineHandler, nrSimOnlineStep, nrPresampleStep, hm, rhl_inline,
           PMF.bind_const, nrEraseTable]
     | inr word =>
       simp only [proj, nrSimOnlineHandler, nrSimOnlineStep, nrPresampleStep, PMF.bind_const,
         nrOracle_eraseTable]
-      cases s.1.find? (fun e => e.point == word) <;> simp [pmf_norm, nrEraseTable]
+      cases s.1.find? (fun e => e.point == word) <;> simp [rhl_inline, nrEraseTable]
   have hpres := IsCostBounded.run_interpret_presample_when (selected := fun _ => true)
     (by simpa [Bool.toNat] using hq) source fallback (nrPresampleStep F d msgWidth pk) ([], [], 0)
   simp only [↓reduceIte, show withSampleListWhen (fun _ => true) fallback
@@ -411,7 +411,7 @@ private theorem run_nrSimOnline_eq_nrForkProgram (d : F.Desc) (msgWidth : ℕ)
   rw [show (([], []) : List (List Bool × BitString width) × List (List Bool)) =
         proj ([], [], 0) from rfl,
     ← run_interpret_map_state _ _ proj hstep prog ([], [], 0), ← hpres]
-  simp only [pmf_norm, interpret_bind]
+  simp only [rhl_inline, interpret_bind]
   peel_binds trs
   let post : (List Bool × List Bool × List Bool) × List (List Bool × BitString width) ×
       List (List Bool) → Game := fun x =>
@@ -423,7 +423,7 @@ private theorem run_nrSimOnline_eq_nrForkProgram (d : F.Desc) (msgWidth : ℕ)
   have hsub := congrArg (PMF.map fun x : (List Bool × List Bool × List Bool) × NRTypedState width =>
       (x.1, nrEraseTable x.2.table, x.2.log))
     (run_nrForkHandler_eq_withSampleList F d msgWidth pk fallback prog (([], [], 0), List.ofFn trs))
-  simp only [nrPresampleRel, pmf_norm, Prod.map, id_eq] at hsub
+  simp only [nrPresampleRel, rhl_inline, Prod.map, id_eq] at hsub
   dsimp only [proj]
   refine (PMF.bind_map (f := fun x : (List Bool × List Bool × List Bool) ×
       (List (NRTypedEntry width) × List (List Bool) × ℕ) × List (BitString width × List Bool) =>
@@ -434,8 +434,8 @@ private theorem run_nrSimOnline_eq_nrForkProgram (d : F.Desc) (msgWidth : ℕ)
   simp only [post, nrForkFinishTyped, Function.comp_def]
   rw [nrOracle_eraseTable]
   cases hfind : st.table.find? (fun e => e.point == F.nrRecoverCommitBits (d, pk, rs.1, rs.2)) with
-  | none => simp only [interpret_map, interpret_query, pmf_norm, ← PMF.bind_pure_comp]
-  | some e => cases hpos : e.pos <;> simp only [hpos, interpret_pure, pmf_norm]
+  | none => simp only [interpret_map, interpret_query, rhl_inline, ← PMF.bind_pure_comp]
+  | some e => cases hpos : e.pos <;> simp only [hpos, interpret_pure, rhl_inline]
 
 /-- First-stage sampling distribution (`α`, forger coins, and presampled transcripts) for the
 Nyberg–Rueppel forking reduction. -/
@@ -851,10 +851,8 @@ private theorem nrWordROMScheme_verify_post_eq (d : F.Desc) {width : ℕ} (msgWi
           F.nrSigVerifyBits (d, msgWidth, msg, rs.1, List.ofFn c.1) && !log.contains msg := by
   simp only [nrWordROMScheme, List.contains_beq_congr instBEqOfDecidableEq List.instBEq]
   split_ifs with hsc
-  · simp only [hsc, Bool.true_and, interpret_map, interpret_query, StateT.run_map, pmf_norm,
-      Function.comp_def, ← PMF.bind_pure_comp]
-  · simp only [Bool.eq_false_iff.mpr hsc, Bool.false_and, interpret_pure, StateT.run_pure,
-      PMF.monad_pure_eq_pure, pmf_norm]
+  · simp only [hsc, Bool.true_and, interpret_map, interpret_query, rhl_inline, ← PMF.bind_pure_comp]
+  · simp only [Bool.eq_false_iff.mpr hsc, Bool.false_and, interpret_pure, rhl_inline]
     exact (PMF.map_const _ false).symm
 
 private theorem eufCmaGame_nrWordROMScheme_to_nrStageFirst (n : ℕ) (d : F.Desc)
@@ -869,7 +867,7 @@ private theorem eufCmaGame_nrWordROMScheme_to_nrStageFirst (n : ℕ) (d : F.Desc
   have hq : (F.order d : ℝ≥0) ≠ 0 := by exact_mod_cast (F.prime_order d).ne_zero
   have hg : nrSimOnlineGame F d msgWidth (nrSimSampleDist F n d width) A =
       nrStageOutcomeGame F d n width msgWidth (Qs + Qro) fallback A (·.1.2.won) := by
-    simp only [nrSimOnlineGame, nrStageOutcomeGame, nrStageFirst, pmf_norm]
+    simp only [nrSimOnlineGame, nrStageOutcomeGame, nrStageFirst, rhl_inline]
     peel_binds α coins
     rw [run_nrSimOnline_eq_nrForkProgram F d msgWidth _ fallback _ _ (hA.isQueryBounded _ coins)]
     simp only [nrForkProgramWithKey, PMF.bind_map]
@@ -880,7 +878,7 @@ private theorem eufCmaGame_nrWordROMScheme_to_nrStageFirst (n : ℕ) (d : F.Desc
         (F.nrForkProgram d msgWidth fallback A
           (α • F.generator d, coins, List.ofFn trs))).map (·.2.won) = _
     rw [interpret_uniform_eq default _ hq, run_interpret_countingUniform_eq default _ hq 0]
-    simp only [pmf_norm, ← PMF.bind_pure_comp]
+    simp only [rhl_inline, ← PMF.bind_pure_comp]
   have hcomb : CloseTo (eufCmaGame (F.nrWordROMScheme d width msgWidth) A)
       (nrStageOutcomeGame F d n width msgWidth (Qs + Qro) fallback A (·.1.2.won))
       (((Qs * (Qs + Qro) : ℕ) * (F.order d : ℝ≥0)⁻¹ + Qs * (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
@@ -889,7 +887,7 @@ private theorem eufCmaGame_nrWordROMScheme_to_nrStageFirst (n : ℕ) (d : F.Desc
     · simp only [eufCmaGame, nrSimOnlineGame,
         show (F.nrWordROMScheme d width msgWidth).keyGen =
           (SigmaProtocol.schnorrKeyGen (F.generator d)).map fun p => (p.2, p) from rfl,
-        SigmaProtocol.schnorrKeyGen, pmf_norm]
+        SigmaProtocol.schnorrKeyGen, rhl_inline]
       peel_binds x
       rw [nrHandler_eq_lazyHandler F d width msgWidth x]
       peel_binds coins
@@ -932,7 +930,7 @@ private theorem nrFork_bound_with_case1 (n : ℕ) (d : F.Desc) {width msgWidth Q
       G (fun run => (validIndex (Qro + 1) run.2 run.1.1).isSome) true := by
     refine PMF.bind_apply_le_add_on_support first true fun ⟨α, coins, trs⟩ _ => ?_
     rw [run_interpret_countingUniform_eq default (prog (α, coins, trs)) (hq _) 0]
-    simp only [pmf_norm, zero_add]
+    simp only [rhl_inline, zero_add]
     refine PMF.bind_apply_le_add_on_support _ true fun answers _ => ?_
     rcases hw :
         (runWithAnswers default (prog (α, coins, trs)) (List.ofFn answers)).1.2.won with _ | _
@@ -1005,7 +1003,7 @@ private theorem discreteLogGame_nrForkingAdversary_eq {k : ℕ} {Control : Type}
   simp only [discreteLogGame, nrForkingAdversary, nrStageFirst, A, B, nrDecodedForger,
     savedCoinForger, ProbComp.eval_replicate_iid, BitString.eval_sampleList,
     eval_nrSimulatedSample_eq, BitString.uniformList, PMF.iid_map,
-    Probability.PMF.iid_uniformOfFintype, pmf_norm]
+    Probability.PMF.iid_uniformOfFintype, rhl_inline]
   peel_binds α tape trs answers answers'
   have hev := eval_nrForkPass F machine c e keyC keyD n (msgWidth n) d (α • F.generator d)
     (List.ofFn tape) (List.ofFn trs) (by simp)
@@ -1035,7 +1033,7 @@ private theorem nrTwoPassExtractGame_case1_le
   dsimp only [nrForkProgramWithKey]
   rw [run_interpret_countingUniform_eq default (F.nrForkProgram d msgWidth fallback A _)
     (F.isQueryBounded_nrForkProgram d msgWidth fallback A hA _) 0]
-  simp only [pmf_norm, zero_add]
+  simp only [rhl_inline, zero_add]
   refine PMF.bind_apply_mono_on_support _ true fun answers _ => ?_
   rcases hc1 : (OracleComp.runWithAnswers default
       (F.nrForkProgram d msgWidth fallback A (α • F.generator d, tape, trs))
@@ -1064,7 +1062,7 @@ private theorem nrTwoPassExtractGame_fork_le
       ((F.nrTwoPassExtractGame n d width msgWidth B A) true).toReal := by
   intro fallback default first prog frk
   refine ENNReal.toReal_mono (PMF.apply_ne_top _ _) ?_
-  simp only [nrTwoPassExtractGame, frk, Probability.Forking.fork, pmf_norm, ← PMF.bind_pure_comp]
+  simp only [nrTwoPassExtractGame, frk, Probability.Forking.fork, rhl_inline, ← PMF.bind_pure_comp]
   refine PMF.bind_apply_mono_on_support first true fun ⟨α, tape, trs⟩ _ =>
     PMF.bind_apply_mono_on_support _ true fun answers _ =>
       PMF.bind_apply_mono_on_support _ true fun answers' _ => ?_
