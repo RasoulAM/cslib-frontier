@@ -28,6 +28,8 @@ bound relative to the callee state is required.
   caller composed with any certified callee is a strict-PPT family.
 * `Cslib.Crypto.Protocols.UC.isCostBounded_liftSubNet`: lifting a subroutine-simulator program to
   the composed routed network at most triples its request cost.
+* `Cslib.Crypto.Protocols.UC.isCostBounded_hybridWrap`: wrapping a cost-bounded hybrid machine
+  through `hybridWrap` adds at most the encoded network query length on network activations.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.isPPT_compSim`: composing any
   strict-PPT simulator with any `SteadyAdversaryAdmissible` adversary is strict PPT.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.compSim`: `SteadyAdversaryAdmissible` is
@@ -114,6 +116,30 @@ theorem isCostBounded_liftSubNet {In Out NetQ NetR SubIn SubOut NQ NR α : Type}
   · rintro (k | q)
     · exact .query _
     · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)
+
+/-- Wrapping a hybrid machine `M` whose every activation has party-port request cost at most `B`
+through `hybridWrap` adds at most the encoded length of the query under `WordPort.sum net subNet`
+on network activations (and `0` on party activations). -/
+theorem isCostBounded_hybridWrap {In Out NetQ NetR SubIn SubOut NQ NR : Type}
+    (net : WordPort NetQ NetR) (subParty : WordPort (Fin n × SubIn) (Option SubOut))
+    (subNet : WordPort NQ NR)
+    (M : Machine (partySpec n SubIn SubOut) (protocolSpec n In Out NetQ NetR)) {B : ℕ}
+    (hB : ∀ q s, OracleComp.IsCostBounded
+      (Sum.elim (fun _ => 0) fun a => (subParty.query a).length + 1)
+      ((M.handle q).run s) B)
+    (q : (Fin n × In) ⊕ (NetQ ⊕ NQ)) (s : M.State) :
+    OracleComp.IsCostBounded (WordInterface.protocol subParty subNet).requestCost
+      (((hybridWrap (NQ := NQ) (NR := NR) M).handle q).run s)
+      (B + q.elim (fun _ => 0) fun a => ((WordPort.sum net subNet).query a).length) := by
+  rcases q with ix | u | sq
+  · rw [hybridWrap_handle_inl]
+    exact (isCostBounded_liftParty subNet (hB (.inl ix) s)).mono (Nat.le_add_right _ _)
+  · rw [hybridWrap_handle_inr_inl]
+    exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+      ((isCostBounded_liftParty subNet (hB (.inr u) s)).mono (Nat.le_add_right _ _))
+  · rw [hybridWrap_handle_inr_inr]
+    exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+      ((OracleComp.IsCostBounded.query _).mono (Nat.le_add_left _ _))
 
 namespace SteadyAdversaryAdmissible
 

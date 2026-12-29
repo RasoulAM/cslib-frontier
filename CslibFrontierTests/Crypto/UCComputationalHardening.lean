@@ -14,7 +14,10 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.AuthGMW2WordOfHComAndExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfBC
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfHCom2ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.Hybrid
+import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Machine.Combinators
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.Set.Finite.List
@@ -94,6 +97,20 @@ Strict private `module` client (0 public declarations) exercising:
    `#10521` echo-doubling separation (reusing `doublingAdv` and `feedbackEnv`), and active-OT
    refutations of `EmulatesOn`, `ConcreteEmulates` (for `ε < 1`), and `BoundedEmulation` for
    `gmwFotProtocol andCircuit` at `C = {0}` via `maliciousAndEnv`.
+10. **Multi-round reactive SFE functionality, layout, and `fAuthGMWWord`-hybrid protocol
+    (`ReactiveSFE.{Functionality,Layout,Hybrid}`):** exercises all 79 public declarations (plus the
+    8 shared helpers extracted into `AuthGMW.PolyTime` and `PPT.SteadyComposition`) across a
+    stateful 2-party AND-latch (`rsfeLatchCircuit`), a `κ`-growing output-width family
+    (`wOut κ = κ + 1`, `maxRounds κ = κ + 2`), an exponential round-count schedule
+    (`maxRounds κ = 2 ^ κ`, strictly outside `PolynomiallyBounded`), a stateless `wState = 0`
+    circuit, and `n = 0` / `maxRounds = 0` boundaries. Includes separations for hidden-state carry
+    across rounds, unreachable invalid-state mismatch, corruption-gated abort (`∅` vs. `{0}` with
+    delivered-output persistence and out-of-range `none`), prefix gating and write-once
+    non-locking rejection, hidden next-state wire non-opening, malformed raw `CircuitCode`
+    self-reference, `wState = 0` cross-round `ReactiveWireDeps` chaining, `reactiveSFEHybrid`
+    composition over `authGMW2WordProtocolOfBitOT`, `#10521` echo-doubling rejection vs. positive
+    `ExecCap` and closed `IsPPT encBool` execution, global-vs-reachable `fReactiveSFE` reply bounds,
+    and `¬ Machine.IsReplyBounded` for `reactiveSFEHybrid` at `wOut κ = 2 ^ κ`.
 -/
 
 set_option linter.privateModule false
@@ -3461,5 +3478,758 @@ private example :
     exact hnotClose S (w.close {0} maliciousAndEnv ⟨gmwMaliciousAndEnv_isPPT, ht.2.2, hpc⟩)
 
 end GMW2PCExecCut
+
+/-! ### 10. Multi-round reactive SFE (`ReactiveSFE.{Functionality,Layout,Hybrid}`, `#1212`) -/
+
+section ReactiveSFE
+
+open Cslib.Circuits
+
+/-- Fixed-width, growing-round 2-party reactive SFE schedule (`maxRounds κ = κ + 2`). -/
+private def rsfeLatchCfg : ReactiveSFEParams where
+  maxRounds κ := κ + 2
+  wState _ := 1
+  wIn _ := 1
+  wOut _ := 1
+
+/-- Growing-output 2-party reactive SFE schedule (`maxRounds κ = κ + 2`, `wOut κ = κ + 1`). -/
+private def rsfeGrowCfg : ReactiveSFEParams where
+  maxRounds κ := κ + 2
+  wState _ := 1
+  wIn _ := 1
+  wOut κ := κ + 1
+
+/-- Exponential round-count variant of `rsfeGrowCfg` (`maxRounds κ = 2 ^ κ`). -/
+private def rsfeExpRoundsCfg : ReactiveSFEParams :=
+  { rsfeGrowCfg with maxRounds := fun κ => 2 ^ κ }
+
+/-- Two-party 1-gate stateful AND-latch: `st' = x₀ && x₁`, `y₀ = st`, `y₁ = x₁`. -/
+private def rsfeLatchCircuit : Circuit Boolean.signature (1 + 2 * 1) (1 + 2 * 1) where
+  size := 1
+  program := .gate .empty ⟨.and, fun | 0 => .input 1 | 1 => .input 2⟩
+  outputs := fun | 0 => .gate 0 | 1 => .input 0 | 2 => .input 2
+
+/-- Constant-circuit family wrapping `rsfeLatchCircuit`. -/
+private def rsfeLatchFamily : ReactiveSFECircuitFamily 2 rsfeLatchCfg :=
+  fun _ => rsfeLatchCircuit
+
+/-- Transition matching `rsfeLatchCircuit` on length-3 words and returning `[true, true, true]` on
+any other length (separating unreachable invalid states from `fReactiveSFECircuitFamily`). -/
+private def rsfeLatchF (p : ℕ × List Bool) : List Bool :=
+  if p.2.length = 3 then
+    [p.2.getD 1 false && p.2.getD 2 false, p.2.getD 0 false, p.2.getD 2 false]
+  else [true, true, true]
+
+/-- Growing-output 2-party AND-latch family: `st' = x₀ && x₁`, all `2 * (κ + 1)` output bits copy
+the incoming hidden state `st`. -/
+private def rsfeGrowFamily : ReactiveSFECircuitFamily 2 rsfeGrowCfg := fun κ =>
+  ({ size := 1
+     program := .gate .empty ⟨.and, fun | 0 => .input 1 | 1 => .input 2⟩
+     outputs := fun j => if j.val = 0 then .gate 0 else .input 0 } :
+    Circuit Boolean.signature (1 + 2 * 1) (1 + 2 * (κ + 1)))
+
+/-- Stateless (`wState = 0`) 2-party identity circuit for cross-round barrier-chaining checks. -/
+private def rsfeStatelessCircuit : Circuit Boolean.signature (0 + 2 * 1) (0 + 2 * 1) where
+  size := 0
+  program := .empty
+  outputs := fun j => .input j
+
+private theorem rsfeLatchCircuit_eval (κ : ℕ) (x : Fin (1 + 2 * 1) → Bool)
+    (j : Fin (1 + 2 * 1)) :
+    rsfeLatchCircuit.eval Boolean.interpretation x j =
+      (rsfeLatchF (κ, List.ofFn x)).getD j.val false := by
+  fin_cases j
+  · change (Program.empty.gate _).eval Boolean.interpretation x (Fin.last 0) = _
+    rw [Program.eval_gate_last]
+    simp [Line.eval, Boolean.interpretation, rsfeLatchF]
+  · simp [rsfeLatchCircuit, rsfeLatchF, Circuit.eval]
+  · simp [rsfeLatchCircuit, rsfeLatchF, Circuit.eval]
+
+private theorem rsfeLatchF_poly :
+    ComputableInPolyTime rsfeLatchF (encProd encUnary encBits) encBits := by
+  have hu := ComputableInPolyTime.snd encUnary encBits
+  have hb (k : ℕ) : ComputableInPolyTime (fun p : ℕ × List Bool => p.2.getD k false)
+      (encProd encUnary encBits) encBool :=
+    ComputableInPolyTime.listGetD_binary (encA := encBool) false hu (.const k)
+  have hlen := (ComputableInPolyTime.length_bits_comp hu).decide_eq' (.const 3)
+  have h3 : ComputableInPolyTime (fun p : ℕ × List Bool =>
+      [p.2.getD 1 false && p.2.getD 2 false, p.2.getD 0 false, p.2.getD 2 false])
+      (encProd encUnary encBits) encBits :=
+    ComputableInPolyTime.bitsCons (ComputableInPolyTime.bool_and' (hb 1) (hb 2))
+      (ComputableInPolyTime.bitsCons (hb 0)
+        (ComputableInPolyTime.bitsCons (hb 2) (.const [])))
+  exact hlen.ite_decide h3 (.const [true, true, true])
+
+private theorem rsfeGrowFamily_code_poly :
+    ComputableInPolyTime (fun κ => (rsfeGrowFamily κ).code) encUnary Boolean.encCode := by
+  have hlen : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary := by
+    realize_ppt
+  have houts := ComputableInPolyTime.cons' (ComputableInPolyTime.const (encOut := encNat) 3)
+    (ComputableInPolyTime.replicate hlen (ComputableInPolyTime.const (encOut := encNat) 0))
+  refine ((ComputableInPolyTime.const (rsfeGrowFamily 0).code.1).prod houts).of_enc_eq fun κ =>
+    congrArg Boolean.encCode (Prod.ext rfl ?_)
+  refine List.ext_getElem (by
+      simp only [rsfeGrowFamily, rsfeGrowCfg, Circuit.code, List.length_ofFn, List.length_cons,
+        List.length_replicate]
+      omega) fun j hj _ => ?_
+  cases j with
+  | zero => simp [rsfeGrowFamily, rsfeGrowCfg, Circuit.code, Wire.toNat_gate]
+  | succ k =>
+    simp only [rsfeGrowFamily, rsfeGrowCfg, Circuit.code, List.getElem_ofFn, Nat.succ_ne_zero,
+      ↓reduceIte, Wire.toNat_input, Fin.val_zero, List.getElem_cons_succ, List.getElem_replicate]
+
+private theorem rsfe_not_polyBounded_two_pow : ¬ PolynomiallyBounded (fun κ : ℕ => 2 ^ κ) := by
+  intro h
+  obtain ⟨c, d, hcd⟩ := polynomiallyBounded_iff_le.mp h
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  exact not_lt_of_ge (hcd κ) hκ
+
+/-- Stateful evaluation, hidden-state carry separation, distinct per-party output slicing, width
+lemmas, and prefix congruence (`reactiveSFEEvalAt_congr`). -/
+private example :
+    let F := fun u => rsfeLatchF (0, u)
+    let xsT : ℕ → Fin 2 → List Bool := fun r _ => if r = 0 then [true] else [false]
+    let xsF : ℕ → Fin 2 → List Bool := fun r i => if r = 0 && i == 1 then [true] else [false]
+    let xsT' : ℕ → Fin 2 → List Bool := fun _ _ => [true]
+    reactiveSFENextState 1 F [false] (xsT 0) = [true] ∧
+    reactiveSFEStateAt 1 F xsT 1 = [true] ∧
+    reactiveSFEStateAt 1 F xsF 1 = [false] ∧
+    (reactiveSFEStateAt 1 F xsT 3).length = 1 ∧
+    (reactiveSFEEvalAt 1 1 F xsT 1 0).length = 1 ∧
+    reactiveSFEEvalAt 1 1 F xsT 0 0 = [false] ∧
+    reactiveSFEEvalAt 1 1 F xsF 0 0 = [false] ∧
+    reactiveSFEEvalAt 1 1 F xsT 0 1 = [true] ∧
+    reactiveSFEEvalAt 1 1 F xsT 1 0 = [true] ∧
+    reactiveSFEEvalAt 1 1 F xsF 1 0 = [false] ∧
+    reactiveSFEEvalAt 1 1 F xsT 1 0 ≠ reactiveSFEEvalAt 1 1 F xsF 1 0 ∧
+    reactiveSFEEvalAt 1 1 F xsT 0 0 = reactiveSFEEvalAt 1 1 F xsT' 0 0 := by
+  intro F xsT xsF xsT'
+  refine ⟨by decide, by decide, by decide, length_reactiveSFEStateAt 1 F xsT 3,
+    length_reactiveSFEEvalAt 1 1 F xsT 1 0, by decide, by decide, by decide, by decide, by decide,
+    by decide, ?_⟩
+  exact reactiveSFEEvalAt_congr (wIn := 1) (fun _ _ _ _ => rfl)
+    (fun t ht => by
+      obtain rfl := Nat.eq_zero_of_le_zero ht
+      rfl)
+    (fun t ht i => by
+      obtain rfl := Nat.eq_zero_of_le_zero ht
+      rfl) 0
+
+/-- Pipelined submission, round-prefix gating, non-locking wrong-length rejection, write-once
+locking, out-of-range status/input rejection, and `ReactiveSFEState.Valid` preservation. -/
+private example :
+    let s0 : ReactiveSFEState 2 := { secParam := 0, canAbort := false }
+    let s1 := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.input 1 [false]) s0).2
+    let s2 := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 1 (.input 1 [false]) s1).2
+    let sBadDel := (ReactiveSFEState.onBackdoor rsfeLatchCfg (.deliver 1 0) s2).2
+    let sBadLen := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.input 0 [true, true]) s2).2
+    let sOor := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.input 2 [true]) s2).2
+    let s3 := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.input 0 [true]) sBadLen).2
+    let sDup := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.input 0 [false]) s3).2
+    let s4 := (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 1 (.input 0 [true]) sDup).2
+    let s5 := (ReactiveSFEState.onBackdoor rsfeLatchCfg (.deliver 1 0) s4).2
+    ReactiveSFEState.prefixSubmitted s2 1 = false ∧
+    sBadDel = s2 ∧ sBadLen = s2 ∧ sOor = s2 ∧ sDup = s3 ∧
+    ReactiveSFEState.roundInputs s4 0 0 = [true] ∧
+    (∀ t ≤ 1, ∀ j : Fin 2, (s4.inputs.lookup (t, j)).isSome = true) ∧
+    (ReactiveSFEState.roundStatus s5 2 1).delivered 0 = true ∧
+    (ReactiveSFEState.roundStatus s5 2 5).submitted 0 = false ∧
+    (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.query 1) s5).1 =
+      some (.output [true]) ∧
+    ReactiveSFEState.Valid rsfeLatchCfg 0 ∅ s5 := by
+  intro s0 s1 s2 sBadDel sBadLen sOor s3 sDup s4 s5
+  have hv0 : ReactiveSFEState.Valid rsfeLatchCfg 0 ∅ s0 :=
+    ⟨rfl, rfl, fun _ _ _ h => nomatch h⟩
+  have hv1 := ReactiveSFEState.Valid.onInput hv0 rsfeLatchF 0 (.input 1 [false])
+  have hv2 := ReactiveSFEState.Valid.onInput hv1 rsfeLatchF 1 (.input 1 [false])
+  have hvB := ReactiveSFEState.Valid.onInput hv2 rsfeLatchF 0 (.input 0 [true, true])
+  have hv3 := ReactiveSFEState.Valid.onInput hvB rsfeLatchF 0 (.input 0 [true])
+  have hvD := ReactiveSFEState.Valid.onInput hv3 rsfeLatchF 0 (.input 0 [false])
+  have hv4 := ReactiveSFEState.Valid.onInput hvD rsfeLatchF 1 (.input 0 [true])
+  have hv5 := ReactiveSFEState.Valid.onBackdoor hv4 (.deliver 1 0)
+  have hpre : ReactiveSFEState.prefixSubmitted s4 1 = true := by decide
+  have hs5 : s5 = {
+      inputs := [((0, 1), [true]), ((0, 0), [true]), ((1, 1), [false]), ((1, 0), [false])]
+      delivered := [(1, 0)] } := rfl
+  refine ⟨by decide, rfl, rfl, rfl, rfl, by decide,
+    (ReactiveSFEState.prefixSubmitted_eq_true s4 1).mp hpre,
+    by decide, by decide, ?_, hv5⟩
+  rw [hs5]
+  rfl
+
+/-- Corruption-gated abort separation (`Cset = ∅` vs. `Cset = {0}`), persistence of
+already-delivered outputs after abort, out-of-range `query` returning `none` even after abort, and
+unreachable invalid-state separation between `fReactiveSFECircuitFamily` and `fReactiveSFE`. -/
+private example :
+    let idF := fReactiveSFE 2 rsfeLatchCfg rsfeLatchF
+    let idC := fReactiveSFECircuitFamily 2 rsfeLatchCfg rsfeLatchFamily
+    let sDel : ReactiveSFEState 2 :=
+      { secParam := 0, inputs := [((0, 0), [true]), ((0, 1), [true])],
+        delivered := [(0, 0)], aborted := false, canAbort := true }
+    let sAb := (ReactiveSFEState.onBackdoor rsfeLatchCfg .abort sDel).2
+    let sInv : ReactiveSFEState 2 :=
+      { secParam := 0, inputs := [((0, 0), []), ((0, 1), [false])],
+        delivered := [(0, 0)], aborted := false, canAbort := false }
+    (idF.init 0 ∅ >>= idF.onBackdoor .abort) =
+      pure (.ack, { secParam := 0, aborted := false, canAbort := false }) ∧
+    (idF.init 0 {0} >>= idF.onBackdoor .abort) =
+      pure (.ack, { secParam := 0, aborted := true, canAbort := true }) ∧
+    (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.query 0) sAb).1 =
+      some (.output [false]) ∧
+    (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 1 (.query 0) sAb).1 = some .aborted ∧
+    (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 1 (.query 2) sAb).1 = none ∧
+    ¬ ReactiveSFEState.Valid rsfeLatchCfg 0 ∅ sInv ∧
+    (idC.onInput 0 (.query 0) sInv) ≠ (idF.onInput 0 (.query 0) sInv) := by
+  intro idF idC sDel sAb sInv
+  refine ⟨by simp [idF, fReactiveSFE, ReactiveSFEState.onBackdoor],
+    by simp [idF, fReactiveSFE, ReactiveSFEState.onBackdoor],
+    rfl, rfl, rfl,
+    fun hv => by simpa [sInv, rsfeLatchCfg] using hv.inputs_length 0 0 [] rfl,
+    fun heq => ?_⟩
+  have hp : ReactiveSFEState.onInput rsfeLatchCfg
+      (fun p => Cslib.Complexity.evalCircuitOutputs (rsfeLatchFamily p.1).code p.2)
+      0 (.query 0) sInv = (some (.output [false]), sInv) := rfl
+  have hq : ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.query 0) sInv =
+      (some (.output [true]), sInv) := rfl
+  have heq' : (pure (some (SFEOutput.output [false]), sInv) :
+      ProbComp (Option (SFEOutput (List Bool)) × ReactiveSFEState 2)) =
+      pure (some (.output [true]), sInv) := by
+    have h0 : (pure (ReactiveSFEState.onInput rsfeLatchCfg
+        (fun p => Cslib.Complexity.evalCircuitOutputs (rsfeLatchFamily p.1).code p.2)
+        0 (.query 0) sInv) : ProbComp _) =
+        pure (ReactiveSFEState.onInput rsfeLatchCfg rsfeLatchF 0 (.query 0) sInv) := heq
+    rwa [hp, hq] at h0
+  have h3 := congrArg (fun c => c.eval (some (.output [false]), sInv)) heq'
+  simp [ProbComp.eval_pure, PMF.pure_apply] at h3
+
+/-- Binary word-port and equivalence round-trips. -/
+private example (x : ReactiveSFEInput) (b : ReactiveSFEBackdoor 2)
+    (iq : ReactiveSFEIdealQ 2) (ir : ReactiveSFEIdealR 2)
+    (rq : ReactiveSFERealQ 2) (rr : ReactiveSFERealR 2) :
+    reactiveSFEInputEquiv.symm (reactiveSFEInputEquiv x) = x ∧
+    (reactiveSFEBackdoorEquiv 2).symm (reactiveSFEBackdoorEquiv 2 b) = b ∧
+    reactiveSFEInputPort.queryDecoder.decode (reactiveSFEInputPort.query x) = x ∧
+    (reactiveSFEPartyPort 2).queryDecoder.decode ((reactiveSFEPartyPort 2).query (1, x)) = (1, x) ∧
+    (reactiveSFEBackPort 2).queryDecoder.decode ((reactiveSFEBackPort 2).query b) = b ∧
+    (reactiveSFEIdealNetPort 2).queryDecoder.decode ((reactiveSFEIdealNetPort 2).query iq) = iq ∧
+    (reactiveSFEIdealNetPort 2).replyDecoder.decode ((reactiveSFEIdealNetPort 2).reply ir) = ir ∧
+    (reactiveSFERealNetPort 2).queryDecoder.decode ((reactiveSFERealNetPort 2).query rq) = rq ∧
+    (reactiveSFERealNetPort 2).replyDecoder.decode ((reactiveSFERealNetPort 2).reply rr) = rr :=
+  ⟨reactiveSFEInputEquiv.symm_apply_apply x,
+    (reactiveSFEBackdoorEquiv 2).symm_apply_apply b,
+    reactiveSFEInputPort.queryDecoder.decode_enc x,
+    (reactiveSFEPartyPort 2).queryDecoder.decode_enc (1, x),
+    (reactiveSFEBackPort 2).queryDecoder.decode_enc b,
+    (reactiveSFEIdealNetPort 2).queryDecoder.decode_enc iq,
+    (reactiveSFEIdealNetPort 2).replyDecoder.decode_enc ir,
+    (reactiveSFERealNetPort 2).queryDecoder.decode_enc rq,
+    (reactiveSFERealNetPort 2).replyDecoder.decode_enc rr⟩
+
+/-- Layout structural laws, hidden next-state wire non-opening separation, and malformed raw
+`CircuitCode` self-referential boundary (`([(.not, [0])], [])` at `wState = wIn = 0`). -/
+private example (r : ℕ) (i : Fin 2) :
+    let code := rsfeLatchCircuit.code
+    let stride := reactiveSFECodeStride 2 1 1 code
+    let bad : Cslib.Complexity.CircuitCode := ([(.not, [0])], [])
+    0 < reactiveSFECodeStride 0 0 0 ([], []) ∧
+    stride = 14 ∧
+    reactiveSFECap 2 rsfeLatchCfg rsfeLatchFamily 0 = 28 ∧
+    reactiveSFEShiftGate 14 (.xor 11 7) = .xor 25 21 ∧
+    (reactiveSFERoundOpenWires 2 1 1 code r i).length = 2 ∧
+    (reactiveSFERoundPartyCmds 2 1 1 code r i [true]).length ≤ stride + 2 * 2 ∧
+    ((reactiveSFERoundWireSpec 2 1 1 code r).map Prod.fst).Pairwise (· < ·) ∧
+    (∀ p ∈ reactiveSFERoundWireSpec 2 1 1 code r,
+      r * stride ≤ p.1 ∧ p.1 < (r + 1) * stride ∧ ∀ u ∈ p.2.deps, u < p.1) ∧
+    (∀ w ∈ reactiveSFERoundOpenWires 2 1 1 bad r i,
+      r * reactiveSFECodeStride 2 1 1 bad ≤ w ∧ w < (r + 1) * reactiveSFECodeStride 2 1 1 bad) ∧
+    (∀ cmd ∈ reactiveSFERoundPartyCmds 2 1 1 code 1 i [true], cmd.wiresLt (2 * stride)) ∧
+    (r * stride + 1 + i.val, AuthGMWWireOp.input i) ∈ reactiveSFERoundWireSpec 2 1 1 code r ∧
+    r * stride + gmwCodeOutBase 1 3 code ∉ reactiveSFERoundOpenWires 2 1 1 code r i ∧
+    (4, AuthGMWWireOp.gate (.not 4)) ∈ reactiveSFERoundWireSpec 1 0 0 bad 0 := by
+  intro code stride bad
+  have hst : stride = 14 := by
+    simpa [stride, code, rsfeLatchCircuit] using reactiveSFECodeStride_eq rsfeLatchCircuit
+  have hdiv : (code.2.length - 1) / 2 = 1 := by decide
+  refine ⟨reactiveSFECodeStride_pos 0 0 0 ([], []), hst, by decide, rfl,
+    (length_reactiveSFERoundOpenWires 2 1 1 code r i).trans (by rw [hdiv]),
+    (length_reactiveSFERoundPartyCmds_le 2 1 1 code r i [true]).trans_eq (by rw [hdiv]),
+    reactiveSFERoundWireSpec_sorted rsfeLatchCircuit r,
+    fun _ hp => reactiveSFERoundWireSpec_bounds rsfeLatchCircuit r hp,
+    fun _ hw => reactiveSFERoundOpenWires_bounds bad r i hw,
+    fun _ hc => reactiveSFERoundPartyCmds_wiresLt rsfeLatchCircuit (by omega) i [true] hc,
+    mem_reactiveSFERoundWireSpec_input_iff.mpr ⟨0, by omega, by simp [stride]⟩,
+    fun hmem => ?_, by decide⟩
+  rcases (mem_reactiveSFERoundOpenWires_iff (C := rsfeLatchCircuit)).mp hmem with h | ⟨j, _, h⟩
+  · have hob : gmwCodeOutBase 1 3 code = 11 := by decide
+    have hzb : gmwZeroBarrier 1 3 = 7 := by decide
+    change r * stride + gmwCodeOutBase 1 3 code = r * stride + gmwZeroBarrier 1 3 at h
+    omega
+  · change r * stride + gmwCodeOutBase 1 3 code =
+      r * stride + (gmwCodeOutBase 1 3 code + 1 + (i.val * 1 + j)) at h
+    omega
+
+/-- Evaluation soundness of the round-strided layout on `rsfeLatchCircuit`, including round-1
+hidden-state carry (`evalWireOp_eq_reactiveSFEExpectedVal`) and output-wire separation. -/
+private example :
+    let xs : ℕ → Fin 2 → List Bool := fun r _ => if r = 0 then [true] else [false]
+    let stride := reactiveSFECodeStride 2 1 1 rsfeLatchCircuit.code
+    let ob := gmwCodeOutBase 1 3 rsfeLatchCircuit.code
+    let zb := gmwZeroBarrier 1 3
+    reactiveSFEExpectedVal rsfeLatchCircuit xs (1 * stride + zb) = false ∧
+    reactiveSFEExpectedVal rsfeLatchCircuit xs (0 * stride + (ob + 1 + 0)) = false ∧
+    reactiveSFEExpectedVal rsfeLatchCircuit xs (1 * stride + (ob + 1 + 0)) = true ∧
+    reactiveSFEExpectedVal rsfeLatchCircuit xs (1 * stride + 0) =
+      reactiveSFEExpectedVal rsfeLatchCircuit xs (0 * stride + ob) := by
+  intro xs stride ob zb
+  let a : AuthGMWState 2 :=
+    { cap := 2 * stride
+      wires := fun u => some (reactiveSFEExpectedVal rsfeLatchCircuit xs u) }
+  have hlen : ∀ t (i : Fin 2), (xs t i).length = 1 := fun t _ => by
+    dsimp only [xs]
+    split_ifs <;> rfl
+  have h0 := reactiveSFEExpectedVal_outWire (F := fun u => rsfeLatchF (0, u))
+    (rsfeLatchCircuit_eval 0) (xs := xs) (r := 0) (fun t _ => hlen t) 0 (j := 0) (by omega)
+  have h1 := reactiveSFEExpectedVal_outWire (F := fun u => rsfeLatchF (0, u))
+    (rsfeLatchCircuit_eval 0) (xs := xs) (r := 1) (fun t _ => hlen t) 0 (j := 0) (by omega)
+  have hzb0 : reactiveSFEExpectedVal rsfeLatchCircuit xs zb = false := by
+    simpa [zb] using reactiveSFEExpectedVal_zeroBarrier rsfeLatchCircuit xs 0
+  have hspec : (1 * stride + 0, AuthGMWWireOp.gate (.xor (0 * stride + ob + 0) (0 * stride + zb))) ∈
+      reactiveSFERoundWireSpec 2 1 1 rsfeLatchCircuit.code 1 := by decide
+  have hev := evalWireOp_eq_reactiveSFEExpectedVal (C := rsfeLatchCircuit) (a := a) (xs := xs)
+    (fun t _ => hlen t) (fun _ _ _ _ h => nomatch h) (fun _ _ h => (Option.some.inj h).symm)
+    hspec (v := reactiveSFEExpectedVal rsfeLatchCircuit xs (0 * stride + ob))
+    (by simp [a, AuthGMWState.evalWireOp, hzb0])
+  exact ⟨reactiveSFEExpectedVal_zeroBarrier rsfeLatchCircuit xs 1,
+    h0.trans (by decide), h1.trans (by decide), hev.symm⟩
+
+/-- Positive and negative `ReactiveWireDeps` witnesses at `wState = 0`: defining round 1's output
+wire forces round 0's zero barrier and every round-0 input bit to be committed even with no hidden
+state wires, refuting a state that omits party 0's round-0 input. -/
+private example :
+    let code := rsfeStatelessCircuit.code
+    let stride := reactiveSFECodeStride 2 0 1 code
+    let wOut1 := 1 * stride + (gmwCodeOutBase 1 2 code + 0 + 0)
+    let aGood : AuthGMWState 2 :=
+      { cap := 2 * stride
+        wires := fun w => if w < 2 * stride then some false else none
+        inputVal := fun _ _ => some false }
+    let aBad : AuthGMWState 2 :=
+      { cap := 2 * stride
+        wires := fun w => if w = wOut1 then some false else none
+        inputVal := fun w i => if w = 0 ∧ i = 0 then none else some false }
+    ReactiveWireDeps rsfeStatelessCircuit aGood ∧
+    (aGood.inputVal 0 0).isSome = true ∧
+    ¬ ReactiveWireDeps rsfeStatelessCircuit aBad := by
+  intro code stride wOut1 aGood aBad
+  have hst : stride = 8 := by decide
+  have hopen : wOut1 ∈ reactiveSFERoundOpenWires 2 0 1 code 1 0 := by decide
+  have hgood : ReactiveWireDeps rsfeStatelessCircuit aGood := ⟨fun w hw => by
+    have hwlt : w < 16 := by
+      dsimp only [aGood] at hw
+      split_ifs at hw with h
+      · omega
+      · cases hw
+    have hcov : ∀ u : Fin 16, ∃ op ∈ (reactiveSFERoundWireSpec 2 0 1 code (u.val / 8)).map Prod.snd,
+        (u.val, op) ∈ reactiveSFERoundWireSpec 2 0 1 code (u.val / 8) ∧
+          ∀ d ∈ op.deps, d < 16 := by decide
+    obtain ⟨op, _, hmem, hdeps⟩ := hcov ⟨w, hwlt⟩
+    refine ⟨op, by simpa [stride, code, hst] using hmem, fun d hd => ?_, fun _ _ => rfl⟩
+    simp [aGood, hst, hdeps d hd]⟩
+  have hzb1 := ReactiveWireDeps.zeroBarrier_of_openWire hgood hopen (by decide)
+  have hzb0 := (ReactiveWireDeps.of_zeroBarrier hgood 1 hzb1).2 0 (by omega)
+  have hin0 := (ReactiveWireDeps.of_zeroBarrier hgood 0 hzb0).1 0 0 (by omega)
+  refine ⟨hgood, by simpa using hin0, fun hbad => ?_⟩
+  have hb1 := ReactiveWireDeps.zeroBarrier_of_openWire hbad hopen (by simp [aBad])
+  have hb0 := (ReactiveWireDeps.of_zeroBarrier hbad 1 hb1).2 0 (by omega)
+  have hbi := (ReactiveWireDeps.of_zeroBarrier hbad 0 hb0).1 0 0 (by omega)
+  simp [aBad] at hbi
+
+/-- Concrete 2-round association-list evaluation of `reactiveSFERoundPartyCmds`,
+`reactiveSFERoundWireSpec`, and `reactiveSFERoundOpenWires` on `rsfeLatchCircuit` via
+`AuthGMWWireOp.eval` (checking unanimous wire and opening votes from both parties and decoding via
+`gmwDecodeOpenReplies`): round-0 `(true, true)` vs. `(false, true)` both return `[false]` to party 0
+in round 0, then diverge to `[true]` vs. `[false]` in round 1, while wire `11` (the hidden
+next-state wire) receives no `.openTo` vote. -/
+private def rsfeStepAuthRound (r : ℕ) (b0 b1 : Bool) (ws : List (ℕ × Bool)) :
+    Option (List Bool) × List (ℕ × Bool) :=
+  let code := rsfeLatchCircuit.code
+  let c0 := reactiveSFERoundPartyCmds 2 1 1 code r 0 [b0]
+  let c1 := reactiveSFERoundPartyCmds 2 1 1 code r 1 [b1]
+  let hasVote (cs : List (AuthGMWInput 2)) (w : ℕ) : AuthGMWWireOp 2 → Bool
+    | .input o => cs.any fun | .commitInput w' o' _ => w' == w && o' == o | _ => false
+    | .gate g => cs.contains (.gate w g)
+  let inVals : List ((ℕ × Fin 2) × Bool) :=
+    (c0.filterMap fun | .commitInput w o b => if o == 0 then some ((w, o), b) else none | _ => none)
+    ++ (c1.filterMap fun
+      | .commitInput w o b => if o == 1 then some ((w, o), b) else none | _ => none)
+  let ws' := (reactiveSFERoundWireSpec 2 1 1 code r).foldl (fun acc p =>
+    if hasVote c0 p.1 p.2 && hasVote c1 p.1 p.2 then
+      match AuthGMWWireOp.eval (fun u => acc.lookup u)
+          (fun u i => inVals.lookup (u, i)) p.1 p.2 with
+      | some v => (p.1, v) :: acc
+      | none => acc
+    else acc) ws
+  let openWs := reactiveSFERoundOpenWires 2 1 1 code r 0
+  let reps := openWs.map fun w =>
+    if c0.contains (.openTo w 0) && c1.contains (.openTo w 0) then (ws'.lookup w).map .opened
+    else none
+  (match gmwDecodeOpenReplies reps with | some (.output v) => some v | _ => none, ws')
+
+private example :
+    let r0T := rsfeStepAuthRound 0 true true []
+    let r1T := rsfeStepAuthRound 1 false false r0T.2
+    let r0F := rsfeStepAuthRound 0 false true []
+    let r1F := rsfeStepAuthRound 1 false false r0F.2
+    r0T.1 = some [false] ∧ r1T.1 = some [true] ∧
+    r0F.1 = some [false] ∧ r1F.1 = some [false] ∧
+    !(reactiveSFERoundPartyCmds 2 1 1 rsfeLatchCircuit.code 0 0 [true]).contains (.openTo 11 0) :=
+  by decide
+
+/-- Per-component polynomial-time certificates for the round-strided layout compilers (including
+exponential binary round index `2 ^ κ`). -/
+private example :
+    ComputableInPolyTime (fun κ => reactiveSFECodeStride 2 1 1 (rsfeGrowFamily κ).code)
+      encUnary encUnary ∧
+    ComputableInPolyTime (fun κ => reactiveSFERoundWireSpec 2 1 1 (rsfeGrowFamily κ).code (2 ^ κ))
+      encUnary (encGMWWireSpec 2) ∧
+    ComputableInPolyTime
+      (fun κ => reactiveSFERoundOpenWires 2 1 1 (rsfeGrowFamily κ).code (2 ^ κ) 0)
+      encUnary (encList encNat) ∧
+    ComputableInPolyTime
+      (fun κ => reactiveSFERoundPartyCmds 2 1 1 (rsfeGrowFamily κ).code (2 ^ κ) 0 [true])
+      encUnary (encList (authGMWInputPort 2).query) := by
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  exact ⟨computableInPolyTime_reactiveSFECodeStride 2 h1 h1 rsfeGrowFamily_code_poly,
+    computableInPolyTime_reactiveSFERoundWireSpec 2 h1 h1 rsfeGrowFamily_code_poly .binary_two_pow,
+    computableInPolyTime_reactiveSFERoundOpenWires 2 h1 h1 rsfeGrowFamily_code_poly .binary_two_pow
+      (.const 0),
+    computableInPolyTime_reactiveSFERoundPartyCmds 2 h1 h1 rsfeGrowFamily_code_poly .binary_two_pow
+      (.const 0) (.const [true])⟩
+
+/-- Direct checks of the shared `AuthGMW.PolyTime` and `PPT.SteadyComposition` helpers. -/
+private example (M : ℕ) (hM : 0 < M) (q : (Fin 2 × ReactiveSFEInput) ⊕ (Unit ⊕ Unit))
+    (st : List (ℕ × Fin 2)) :
+    encAuthGMWGateSum (.inl true) = encAuthGMWGateOp (.const true) ∧
+    ComputableInPolyTime (fun b : Bool => AuthGMWGateOp.const b) encBool encAuthGMWGateOp ∧
+    ComputableInPolyTime (fun u : ℕ => AuthGMWGateOp.not u) encNat encAuthGMWGateOp ∧
+    ComputableInPolyTime (fun p : ℕ × ℕ => AuthGMWGateOp.xor p.1 p.2)
+      (encProd encNat encNat) encAuthGMWGateOp ∧
+    ComputableInPolyTime (fun p : ℕ × ℕ => AuthGMWGateOp.and p.1 p.2)
+      (encProd encNat encNat) encAuthGMWGateOp ∧
+    ComputableInPolyTime
+      (fun x : ℕ × (ℕ × AuthGMWWireOp 2) => match x.2 with
+        | (w, .input o) => AuthGMWInput.commitInput w o
+            (if o = 0 ∧ x.1 ≤ w then [true].getD (w - x.1) false else false)
+        | (w, .gate g) => .gate w g)
+      (encProd encNat (encProd encNat (encAuthGMWWireOp 2))) (authGMWInputPort 2).query ∧
+    ((authGMWPartyPort 2).query (0, .queryOpen 0)).length + 1 ≤
+      5 * (encNat M).length + 4 * 2 + 10 ∧
+    OracleComp.IsCostBounded (WordInterface.protocol (authGMWPartyPort 2) unitPort).requestCost
+      (((hybridWrap (NQ := Unit) (NR := Unit)
+        (reactiveSFEHybrid 2 rsfeLatchCfg rsfeLatchFamily 0 ∅)).handle q).run st)
+      ((2 * reactiveSFECodeStride 2 1 1 rsfeLatchCircuit.code + 2) *
+          (5 * (encNat (reactiveSFECap 2 rsfeLatchCfg rsfeLatchFamily 0)).length + 4 * 2 + 10) +
+        q.elim (fun _ => 0) fun a => ((WordPort.sum unitPort unitPort).query a).length) :=
+  ⟨rfl,
+    computable_authGMWGateOp_of_sum (s := Sum.inl) (fun _ => rfl) (by realize_ppt),
+    computable_authGMWGateOp_not .id',
+    computable_authGMWGateOp_xor (.fst _ _) (.snd _ _),
+    computable_authGMWGateOp_and (.fst _ _) (.snd _ _),
+    (computable_authGMWInput_wireCmd 2 .id' (.const (0 : Fin 2)) (.const [true])).of_enc_eq
+      (fun ⟨_, _, op⟩ => congrArg (authGMWInputPort 2).query (by
+        cases op with
+        | input o => exact congrArg (AuthGMWInput.commitInput _ o) (if_congr Iff.rfl rfl rfl)
+        | gate _ => rfl)),
+    length_authGMWPartyPort_query_le_of_wiresLt 0 (cmd := .queryOpen 0) hM,
+    isCostBounded_hybridWrap (NQ := Unit) (NR := Unit) unitPort (authGMWPartyPort 2) unitPort
+      (reactiveSFEHybrid 2 rsfeLatchCfg rsfeLatchFamily 0 ∅)
+      (reactiveSFEHybrid_isCostBounded 2 rsfeLatchCfg rsfeLatchFamily 0) q st⟩
+
+/-- Round-2 `evalWireOp_eq_reactiveSFEExpectedVal` succeeds even when round-0 input `xs 0 0 = []`
+has wrong length `0 ≠ 1`, exercising the `t + 1 = r` hypothesis. -/
+private example :
+    let xs : ℕ → Fin 2 → List Bool := fun r _ => if r = 0 then [] else [false]
+    let stride := reactiveSFECodeStride 2 1 1 rsfeLatchCircuit.code
+    (xs 0 0).length ≠ 1 ∧
+    reactiveSFEExpectedVal rsfeLatchCircuit xs (2 * stride + 0) =
+      reactiveSFEExpectedVal rsfeLatchCircuit xs
+        (1 * stride + gmwCodeOutBase 1 3 rsfeLatchCircuit.code) := by
+  intro xs stride
+  let a : AuthGMWState 2 :=
+    { cap := 3 * stride, wires := fun u => some (reactiveSFEExpectedVal rsfeLatchCircuit xs u) }
+  have hzb1 : reactiveSFEExpectedVal rsfeLatchCircuit xs (stride + gmwZeroBarrier 1 3) = false := by
+    simpa [stride] using reactiveSFEExpectedVal_zeroBarrier rsfeLatchCircuit xs 1
+  have hspec : (2 * stride + 0, AuthGMWWireOp.gate
+      (.xor (1 * stride + gmwCodeOutBase 1 3 rsfeLatchCircuit.code + 0)
+        (1 * stride + gmwZeroBarrier 1 3))) ∈
+      reactiveSFERoundWireSpec 2 1 1 rsfeLatchCircuit.code 2 := by decide
+  refine ⟨by decide, (evalWireOp_eq_reactiveSFEExpectedVal (C := rsfeLatchCircuit) (a := a)
+    (xs := xs) (fun t ht _ => by
+      obtain rfl : t = 1 := by omega
+      rfl)
+    (fun _ _ _ _ h => nomatch h) (fun _ _ h => (Option.some.inj h).symm) hspec
+    (by simp [a, stride, AuthGMWState.evalWireOp, hzb1])).symm⟩
+
+/-- Uniform strict-PPT, request-cost, and generic subroutine-composition checks on
+`rsfeLatchCfg`, growing `rsfeGrowCfg` (`wOut κ = κ + 1`), and exponential `rsfeExpRoundsCfg`
+(`maxRounds κ = 2 ^ κ`, strictly non-polynomial), including composing `reactiveSFEHybrid` with
+`authGMW2WordProtocolOfBitOT` at the exact `reactiveSFECap`. -/
+private example (κ : ℕ) (q : (Fin 2 × ReactiveSFEInput) ⊕ Unit) (st : List (ℕ × Fin 2)) :
+    let cap := reactiveSFECap 2 rsfeGrowCfg rsfeGrowFamily
+    ¬ PolynomiallyBounded rsfeExpRoundsCfg.maxRounds ∧
+    (fReactiveSFE 2 rsfeLatchCfg rsfeLatchF).toProtocol.PolyBounded 0 ∧
+    (fReactiveSFE 2 rsfeLatchCfg rsfeLatchF).IsPPT
+      (reactiveSFEPartyPort 2) (reactiveSFEBackPort 2) ∧
+    (fReactiveSFECircuitFamily 2 rsfeExpRoundsCfg rsfeGrowFamily).IsPPT
+      (reactiveSFEPartyPort 2) (reactiveSFEBackPort 2) ∧
+    (reactiveSFEHybrid 2 rsfeExpRoundsCfg rsfeGrowFamily).IsPPT (reactiveSFEPartyPort 2)
+      (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWPartyPort 2) ∧
+    (reactiveSFEProtocol 2 rsfeExpRoundsCfg rsfeGrowFamily).IsPPT
+      (reactiveSFEPartyPort 2) (gmwAuthComposeNetPort 2) ∧
+    (compose (reactiveSFEHybrid 2 rsfeGrowCfg rsfeGrowFamily)
+      (authGMW2WordProtocolOfBitOT cap)).IsPPT (reactiveSFEPartyPort 2)
+      (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
+        (WordPort.sum (authGMWPartyPort 2) authGMW2OfBitOTCompNetPort)) ∧
+    OracleComp.IsQueryBounded
+      ((reactiveSFEHybridHandle 2 rsfeGrowCfg rsfeGrowFamily κ q).run st)
+      (reactiveSFEHybridBudget 2 rsfeGrowCfg rsfeGrowFamily κ) ∧
+    OracleComp.IsCostBounded
+      (Sum.elim (fun _ => 0) fun pq => ((authGMWPartyPort 2).query pq).length + 1)
+      ((reactiveSFEHybridHandle 2 rsfeGrowCfg rsfeGrowFamily κ q).run st)
+      ((2 * reactiveSFECodeStride 2 1 1 (rsfeGrowFamily κ).code + 2) *
+        (5 * (encNat (cap κ)).length + 4 * 2 + 10)) := by
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hLinU : ComputableInPolyTime (fun κ : ℕ => κ + 2) encUnary encUnary := by realize_ppt
+  have hLin : ComputableInPolyTime (fun κ : ℕ => κ + 2) encUnary encNat :=
+    ComputableInPolyTime.unary_to_binary.comp hLinU
+  have hcap : ComputableInPolyTime (reactiveSFECap 2 rsfeGrowCfg rsfeGrowFamily)
+      encUnary encUnary :=
+    ComputableInPolyTime.unary_mul' hLinU
+      (computableInPolyTime_reactiveSFECodeStride 2 h1 h1 rsfeGrowFamily_code_poly)
+  exact ⟨rsfe_not_polyBounded_two_pow,
+    fReactiveSFE_polyBounded 2 rsfeLatchCfg rsfeLatchF,
+    fReactiveSFE_isPPT 2 hLin h1 (.const 1) h1 rsfeLatchF_poly,
+    fReactiveSFECircuitFamily_isPPT 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily .binary_two_pow
+      h1 (.const 1) rsfeGrowFamily_code_poly,
+    reactiveSFEHybrid_isPPT 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily .binary_two_pow h1 h1
+      rsfeGrowFamily_code_poly,
+    reactiveSFEProtocol_isPPT 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily .binary_two_pow h1 h1
+      rsfeGrowFamily_code_poly,
+    reactiveSFEHybrid_isPPT_compose 2 rsfeGrowFamily hLin h1 h1 rsfeGrowFamily_code_poly
+      (authGMW2WordProtocolOfBitOT_isPPT hcap),
+    isQueryBounded_reactiveSFEHybridHandle 2 rsfeGrowCfg rsfeGrowFamily κ q st,
+    reactiveSFEHybrid_isCostBounded 2 rsfeGrowCfg rsfeGrowFamily κ q st⟩
+
+/-- Execution-level bridges and degenerate `n = 0` / `maxRounds = 0` / no-op guard boundaries. -/
+private example {AdvQ AdvR : Type}
+    (A : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor 2) (SFEBackdoorReply 2) AdvQ AdvR)
+    (AR : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (GMWAuthComposeNetQ 2) (GMWAuthComposeNetR 2) AdvQ AdvR)
+    (Cset : Finset (Fin 2))
+    (Z : Environment 2 ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR)
+    (A0 : ExecAdversary 0 ReactiveSFEInput (SFEOutput (List Bool))
+      (GMWAuthComposeNetQ 0) (GMWAuthComposeNetR 0) AdvQ AdvR)
+    (Z0 : Environment 0 ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR)
+    (κ : ℕ) (z : List Bool) :
+    let zeroCfg : ReactiveSFEParams := { rsfeLatchCfg with maxRounds := fun _ => 0 }
+    let C0 : ReactiveSFECircuitFamily 0 zeroCfg := fun _ =>
+      { size := 0, program := .empty, outputs := fun j => .input j }
+    (exec (fReactiveSFECircuitFamily 2 rsfeLatchCfg rsfeLatchFamily).toProtocol A Cset Z κ z).eval =
+      (exec (fReactiveSFE 2 rsfeLatchCfg rsfeLatchF).toProtocol A Cset Z κ z).eval ∧
+    (exec (reactiveSFEProtocol 2 rsfeLatchCfg rsfeLatchFamily) AR Cset Z κ z).eval =
+      (exec (compose (reactiveSFEHybrid 2 rsfeLatchCfg rsfeLatchFamily)
+        (fAuthGMW 2 (reactiveSFECap 2 rsfeLatchCfg rsfeLatchFamily)).toProtocol)
+        AR Cset Z κ z).eval ∧
+    (exec (reactiveSFEProtocol 0 zeroCfg C0) A0 ∅ Z0 κ z).eval =
+      (exec (compose (reactiveSFEHybrid 0 zeroCfg C0)
+        (fAuthGMW 0 (reactiveSFECap 0 zeroCfg C0)).toProtocol) A0 ∅ Z0 κ z).eval ∧
+    reactiveSFEHybridBudget 2 zeroCfg rsfeLatchFamily κ = 0 ∧
+    (reactiveSFEHybridHandle 2 rsfeLatchCfg rsfeLatchFamily 0
+      (.inl (0, .input 0 [true, false]))).run [] = pure (none, []) ∧
+    (reactiveSFEHybridHandle 2 rsfeLatchCfg rsfeLatchFamily 0
+      (.inl (0, .input 0 [true]))).run [(0, 0)] = pure (none, [(0, 0)]) ∧
+    (reactiveSFEHybridHandle 2 rsfeLatchCfg rsfeLatchFamily 0
+      (.inl (0, .query 2))).run [] = pure (none, []) :=
+  ⟨eval_exec_fReactiveSFECircuitFamily_eq_fReactiveSFE κ (rsfeLatchCircuit_eval κ) A Cset Z z,
+    eval_exec_reactiveSFEProtocol_eq_fAuthGMW 2 rsfeLatchCfg rsfeLatchFamily AR Cset Z κ z,
+    eval_exec_reactiveSFEProtocol_eq_fAuthGMW 0 _ _ A0 ∅ Z0 κ z,
+    rfl, rfl, rfl, rfl⟩
+
+/-- Interactive strict-PPT probe environment submitting `[true]` for party `0` in round `0`, polling
+party `0`'s round-`0` output, and mixing `o.isSome` with `z.headD false`. -/
+private def rsfeProbeEnv {AdvQ AdvR : Type} :
+    Environment 2 ReactiveSFEInput (SFEOutput (List Bool)) AdvQ AdvR := fun _ z => do
+  let _ ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _) (.inl (0, .input 0 [true]))
+  let o ← ProbOracleComp.query (spec := execSpec 2 _ _ _ _) (.inl (0, .query 0))
+  pure (o.isSome || z.headD false)
+
+private theorem rsfeProbeEnv_isPPT {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    (rsfeProbeEnv (AdvQ := AdvQ) (AdvR := AdvR)).IsPPT (reactiveSFEPartyPort 2) ctl := by
+  let pp := reactiveSFEPartyPort 2
+  let iE := WordInterface.exec pp ctl
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hq₁ := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ())
+    (.const (pp.query (0, .input 0 [true]))) hlim
+  have hq₂ := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ())
+    (.const (pp.query (0, .query 0))) hlim
+  have _ := pp.replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      (pp.replyDecoder.decode p.2).isSome || p.1.aux.headD false)
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (hq₁.seq (hq₂.bind_with
+    (second := fun e u => pure ((pp.replyDecoder.decode u).isSome || e.aux.headD false))
+    hfin.isOraclePPTOn)).congr fun _ _ o t => by
+    apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+    simp only [rsfeProbeEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+      bind_map_left, iE, WordInterface.exec, WordInterface.sum, WordInterface.net,
+      Sum.map_inl, Sum.elim_inl]
+    rfl
+
+/-- Reply bounds, positive `ExecCap` and closed untruncated `IsPPT encBool` execution for
+`dummyAdversary` against concrete `rsfeProbeEnv` (at `maxRounds κ = 2 ^ κ`, `wOut κ = κ + 1`), and
+`#10521` echo-doubling separation rejecting `(doublingAdv, feedbackEnv)` from `Profile.execCut`
+while `Profile.all` accepts it on both `fReactiveSFE` and `reactiveSFEProtocol`. -/
+private example (Cset : Finset (Fin 2)) :
+    let idP := (fReactiveSFECircuitFamily 2 rsfeExpRoundsCfg rsfeGrowFamily).toProtocol
+    let reP := reactiveSFEProtocol 2 rsfeExpRoundsCfg rsfeGrowFamily
+    let pp := reactiveSFEPartyPort 2
+    let ip := reactiveSFEIdealNetPort 2
+    let rp := reactiveSFERealNetPort 2
+    Machine.IsReplyBounded (reactiveSFEHybrid 2 rsfeExpRoundsCfg rsfeGrowFamily)
+      (WordInterface.net (authGMWPartyPort 2))
+      (WordInterface.protocol pp (WordPort.ofDecoder Decoder.unit Decoder.unit)) ∧
+    Machine.IsReplyBounded reP WordInterface.empty
+      (WordInterface.protocol pp (gmwAuthComposeNetPort 2)) ∧
+    (Profile.execCut pp (reactiveSFEBackPort 2) ip idP).Tests pp ip
+      (dummyAdversary 2 _ _) Cset rsfeProbeEnv ∧
+    (Profile.execCut pp (gmwAuthComposeNetPort 2) rp reP).Tests pp rp
+      (dummyAdversary 2 _ _) Cset rsfeProbeEnv ∧
+    IsPPT encBool (fun κ z => exec idP (dummyAdversary 2 _ _) Cset rsfeProbeEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec reP (dummyAdversary 2 _ _) Cset rsfeProbeEnv κ z) ∧
+    (Profile.all ip).Eligible msgPort doublingAdv ∧
+    (Profile.all ip).Tests pp msgPort doublingAdv Cset feedbackEnv ∧
+    ¬ (Profile.execCut pp (reactiveSFEBackPort 2) msgPort idP).Tests
+      pp msgPort doublingAdv Cset feedbackEnv ∧
+    ¬ (Profile.execCut pp (gmwAuthComposeNetPort 2) msgPort reP).Tests
+      pp msgPort doublingAdv Cset feedbackEnv := by
+  intro idP reP pp ip rp
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hwOut : PolynomiallyBounded rsfeExpRoundsCfg.wOut :=
+    (computable_reactiveSFE_wOut_of_code 2 (cfg := rsfeExpRoundsCfg)
+      (C := rsfeGrowFamily) h1 rsfeGrowFamily_code_poly).polynomiallyBounded
+  have hdCap {Q R : Type} (np : WordPort Q R) :
+      AdversaryCap pp np np (dummyAdversary 2 Q R) Cset rsfeProbeEnv :=
+    ReplyCap.of_global rsfeProbeEnv Cset (by
+      simpa only [dummyAdversary, liftAdversary, Machine.liftRight_id, execSpec, protocolSpec]
+        using Machine.isReplyBounded_id (n := 2) (WordInterface.exec pp np))
+  have hpI := fReactiveSFE_replyCap 2 rsfeExpRoundsCfg
+    (fun p => Cslib.Complexity.evalCircuitOutputs (rsfeGrowFamily p.1).code p.2) hwOut Cset
+    (absorbAdversary Cset (dummyAdversary 2 _ _) rsfeProbeEnv)
+  have hpR := reactiveSFEProtocol_replyCap 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily hwOut Cset
+    (absorbAdversary Cset (dummyAdversary 2 _ _) rsfeProbeEnv)
+  have hIdPPT := (fReactiveSFECircuitFamily_isPPT 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily
+    .binary_two_pow h1 (.const 1) rsfeGrowFamily_code_poly).toProtocol
+  have hRePPT := reactiveSFEProtocol_isPPT 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily
+    .binary_two_pow h1 h1 rsfeGrowFamily_code_poly
+  have hnoI : ¬ AdversaryCap pp ip msgPort doublingAdv Cset feedbackEnv :=
+    not_adversaryCap_feedbackEnv Cset fun _ _ s => ⟨s, rfl⟩
+  have hnoR : ¬ AdversaryCap pp rp msgPort doublingAdv Cset feedbackEnv :=
+    not_adversaryCap_feedbackEnv Cset fun _ _ s => ⟨s, rfl⟩
+  exact ⟨reactiveSFEHybrid_isReplyBounded 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily hwOut,
+    reactiveSFEProtocol_isReplyBounded 2 (cfg := rsfeExpRoundsCfg) rsfeGrowFamily hwOut,
+    ⟨rsfeProbeEnv_isPPT ip, hdCap ip, hpI⟩, ⟨rsfeProbeEnv_isPPT rp, hdCap rp, hpR⟩,
+    isPPT_exec_of_reachable (WordPort.computable_partyIndex reactiveSFEInputPort) hIdPPT
+      (Adversary.isPPT_dummyAdversary 2 ip) (rsfeProbeEnv_isPPT ip) Cset (hdCap ip) hpI,
+    isPPT_exec_of_reachable (WordPort.computable_partyIndex reactiveSFEInputPort) hRePPT
+      (Adversary.isPPT_dummyAdversary 2 rp) (rsfeProbeEnv_isPPT rp) Cset (hdCap rp) hpR,
+    ⟨doublingAdv_isPPT, trivial⟩, ⟨feedbackEnv_isPPT, trivial⟩,
+    fun h => hnoI h.2.1, fun h => hnoR h.2.1⟩
+
+/-- Global-vs-reachable reply-bound separation for `fReactiveSFE` at growing `wOut κ = κ + 1`
+(contrasting with `fReactiveSFE_replyCap`). -/
+private example :
+    ¬ Machine.IsReplyBounded (fReactiveSFE 2 rsfeGrowCfg (fun _ => [])).toProtocol
+      WordInterface.empty
+      (WordInterface.protocol (reactiveSFEPartyPort 2) (reactiveSFEBackPort 2)) := by
+  rintro ⟨bound, -, hle⟩
+  let p : PPTParam 2 := ⟨0, 0, ∅⟩
+  let κ := bound p
+  let s : ReactiveSFEState 2 :=
+    { secParam := κ, inputs := [((0, 0), [false]), ((0, 1), [false])], delivered := [(0, 0)] }
+  let out := reactiveSFEEvalAt 1 (κ + 1) (fun _ => []) s.roundInputs 0 0
+  have hstep : s.onInput rsfeGrowCfg (fun _ => []) 0 (.query 0) = (some (.output out), s) := by
+    simp [ReactiveSFEState.onInput, ReactiveSFEState.prefixSubmitted, rsfeGrowCfg, s, out]
+  have hmem : (some (.output out), s) ∈ OracleComp.support
+      (ProbOracleComp.lowerWith WordInterface.empty 0
+        (ProbOracleComp.sample (pure (s.onInput rsfeGrowCfg (fun _ => []) 0 (.query 0))))) := by
+    rw [hstep, ProbOracleComp.sample_pure, ProbOracleComp.lowerWith_pure]
+    simp [OracleComp.support]
+  have hl := hle p (.inl (0, .query 0)) s (some (.output out), s) hmem
+  change ((sfeFamilyPartyPort 2).reply (some (.output out))).length ≤ bound p at hl
+  simp only [length_sfeFamilyPartyPort_reply, out, length_reactiveSFEEvalAt] at hl
+  omega
+
+/-- Necessity of `PolynomiallyBounded cfg.wOut` for `reactiveSFEHybrid_isReplyBounded`: at
+`wOut κ = 2 ^ κ`, `reactiveSFEHybrid` is not globally `Machine.IsReplyBounded`. -/
+private example :
+    let expOutCfg : ReactiveSFEParams :=
+      { maxRounds := fun _ => 1, wState := fun _ => 0, wIn := fun _ => 0, wOut := fun κ => 2 ^ κ }
+    let expOutC : ReactiveSFECircuitFamily 1 expOutCfg := fun _ =>
+      { size := 1, program := .gate .empty ⟨.const false, Fin.elim0⟩, outputs := fun _ => .gate 0 }
+    ¬ Machine.IsReplyBounded (reactiveSFEHybrid 1 expOutCfg expOutC)
+      (WordInterface.net (authGMWPartyPort 1))
+      (WordInterface.protocol (reactiveSFEPartyPort 1)
+        (WordPort.ofDecoder Decoder.unit Decoder.unit)) := by
+  intro expOutCfg expOutC
+  rintro ⟨bound, hpoly, hle⟩
+  let port := authGMWPartyPort 1
+  let r0 : Option AuthGMWOutput := some (.opened false)
+  let lim := (port.reply r0).length
+  have hmk : ComputableInPolyTime (fun κ : ℕ => (⟨κ, lim, ∅⟩ : PPTParam 1))
+      encUnary (encPPTParam 1) := encPPTParam_mk_polyTime 1 .id' (.const lim) (.const ∅)
+  obtain ⟨c, d, hcd⟩ := (PolyBounded.comp hpoly hmk.polyBounded_length).exists_le
+  have hmap : ∀ ws : List ℕ, List.replicate ws.length r0 ∈ OracleComp.support
+      (ProbOracleComp.lowerWith (WordInterface.net port) lim
+        (ws.mapM fun w => ProbOracleComp.query
+          (spec := partySpec 1 (AuthGMWInput 1) AuthGMWOutput) (0, .queryOpen w))) := by
+    intro ws
+    induction ws with
+    | nil => simp [ProbOracleComp.lowerWith_pure, OracleComp.support]
+    | cons w ws ih =>
+      simp only [List.mapM_cons, ProbOracleComp.lowerWith_bind, List.length_cons,
+        List.replicate_succ, OracleComp.support, OracleComp.mem_supportWith_bind_iff]
+      refine ⟨r0, ?_, List.replicate ws.length r0, ih, by simp [ProbOracleComp.lowerWith_pure]⟩
+      simp only [ProbOracleComp.lowerWith, ProbOracleComp.simulate_query, WordInterface.lowerQuery,
+        OracleComp.mem_supportWith_map_iff, ProbOracleComp.supportWith_query, Set.mem_univ,
+        true_and]
+      exact ⟨port.reply r0, ⟨port.reply r0, List.take_length⟩,
+        by simp [WordInterface.net, port.replyDecoder.decode_enc]⟩
+  refine rsfe_not_polyBounded_two_pow (polynomiallyBounded_iff_le.mpr ⟨c, d, fun κ => ?_⟩)
+  let ws := reactiveSFERoundOpenWires 1 0 0 (expOutC κ).code 0 0
+  let out := List.replicate (2 ^ κ) false
+  have hws : ws.length = 2 ^ κ + 1 := by
+    simp [ws, length_reactiveSFERoundOpenWires, expOutC, expOutCfg, Circuit.code]
+  have hmem : (some (.output out), ([] : List (ℕ × Fin 1))) ∈ OracleComp.support
+      (ProbOracleComp.lowerWith (WordInterface.net port) lim
+        ((reactiveSFEHybridHandle 1 expOutCfg expOutC κ (.inl (0, .query 0))).run [])) := by
+    simp only [reactiveSFEHybridHandle, expOutCfg, StateT.run, Nat.zero_lt_one, decide_true,
+      ↓reduceIte, ProbOracleComp.lowerWith_bind, OracleComp.support,
+      OracleComp.mem_supportWith_bind_iff]
+    refine ⟨List.replicate ws.length r0, hmap ws, ?_⟩
+    rw [ProbOracleComp.lowerWith_pure, hws]
+    simp [gmwDecodeOpenReplies, r0, out, List.replicate_succ]
+  have hl := hle ⟨κ, lim, ∅⟩ (.inl (0, .query 0)) [] (some (.output out), []) hmem
+  change ((sfeFamilyPartyPort 1).reply (some (.output out))).length ≤ bound ⟨κ, lim, ∅⟩ at hl
+  rw [length_sfeFamilyPartyPort_reply] at hl
+  have hb : bound ⟨κ, lim, ∅⟩ ≤ c * (κ + 1) ^ d := by simpa [encUnary_apply] using hcd κ
+  simp only [out, List.length_replicate] at hl
+  omega
+
+end ReactiveSFE
 
 end CslibFrontierTests.Crypto.UCComputationalHardening

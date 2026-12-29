@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
-import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -157,57 +156,6 @@ section PolyTime
 
 open ComputableInPolyTime
 
-private theorem computable_codeWireCmd_entry (n : ℕ) [NeZero n] {γ : Type}
-    {encIn : γ ↪ List Bool} {wIn : γ → ℕ} {i : γ → Fin n} {val : γ → List Bool}
-    (hwIn : ComputableInPolyTime wIn encIn encUnary)
-    (hi : ComputableInPolyTime i encIn (encFinEnum (Fin n)))
-    (hval : ComputableInPolyTime val encIn encBits) :
-    ComputableInPolyTime
-      (fun x : γ × (ℕ × AuthGMWWireOp n) =>
-        match x.2 with
-        | (w, AuthGMWWireOp.input owner) =>
-          AuthGMWInput.commitInput w owner
-            (if owner = i x.1 ∧ (i x.1).val * wIn x.1 ≤ w then
-              (val x.1).getD (w - (i x.1).val * wIn x.1) false
-            else false)
-        | (w, .gate g) => .gate w g)
-      (encProd encIn (encProd encNat (encAuthGMWWireOp n)))
-      (authGMWInputPort n).query := by
-  let eCtx := encProd encIn encNat
-  have ha := (fst eCtx (encFinEnum (Fin n))).fst'
-  have hw := (fst eCtx (encFinEnum (Fin n))).snd'
-  have ho := snd eCtx (encFinEnum (Fin n))
-  have hb : ComputableInPolyTime (fun ((a, _), _) => (i a).val * wIn a)
-      (encProd eCtx (encFinEnum (Fin n))) encNat :=
-    (unary_to_binary.comp (unary_mul' (finVal hi) hwIn)).comp ha
-  have hcond := bool_and' (ho.decide_eq' (hi.comp ha)) (bool_not.comp (binary_lt' hw hb))
-  have hget := listGetD_binary (encA := encBool) false (hval.comp ha) (binary_sub' hw hb)
-  have hbit := hcond.ite' hget (const false)
-  let fI (aw : γ × ℕ) (owner : Fin n) : AuthGMWInput n :=
-    .commitInput aw.2 owner
-      (if owner = i aw.1 ∧ (i aw.1).val * wIn aw.1 ≤ aw.2 then
-        (val aw.1).getD (aw.2 - (i aw.1).val * wIn aw.1) false else false)
-  let fG (aw : γ × ℕ) (g : AuthGMWGateOp) : AuthGMWInput n := .gate aw.2 g
-  have hI : ComputableInPolyTime (fun p : (γ × ℕ) × Fin n => fI p.1 p.2)
-      (encProd eCtx (encFinEnum (Fin n))) (authGMWInputPort n).query :=
-    ((computable_authGMWInputEquiv_symm n).comp
-      ((sumInl (encAuthGMWCommitPayload n) _).comp (hw.prod (ho.prod hbit)))).of_enc_eq
-      fun ⟨⟨a, w⟩, owner⟩ => congrArg (authGMWInputPort n).query (by
-        change AuthGMWInput.commitInput w owner _ = AuthGMWInput.commitInput w owner _
-        congr 1
-        by_cases hc : owner = i a ∧ (i a).val * wIn a ≤ w <;> simp [hc])
-  have hG : ComputableInPolyTime (fun p : (γ × ℕ) × AuthGMWGateOp => fG p.1 p.2)
-      (encProd eCtx encAuthGMWGateOp) (authGMWInputPort n).query :=
-    ((computable_authGMWInputEquiv_symm n).comp
-      ((sumInr _ _).comp ((sumInl _ _).comp
-        ((fst eCtx encAuthGMWGateOp).snd'.prod (snd eCtx encAuthGMWGateOp))))).of_enc_eq
-      fun _ => rfl
-  have hre : ComputableInPolyTime (fun (a, (w, op)) => ((a, w), op))
-      (encProd encIn (encProd encNat (encAuthGMWWireOp n)))
-      (encProd eCtx (encAuthGMWWireOp n)) := by realize_ppt [eCtx]
-  exact ((authGMWWireOp_elim_poly n (fI := fI) (fG := fG) hI hG).comp hre).of_enc_eq
-    fun ⟨_, _, op⟩ => by cases op <;> rfl
-
 /-- Compiling `gmwCodePartyCmds n` from a unary input width, a `Boolean.encCode` circuit code, a
 unary `Fin n` party index, and a raw `encBits` input list is polynomial-time, outputting framed
 `(authGMWInputPort n).query` commands (no `of_finite` on wires or circuits). -/
@@ -229,7 +177,8 @@ unary `Fin n` party index, and a raw `encBits` input list is polynomial-time, ou
             (val a).getD (w - (i a).val * wIn a) false else false)
       | (w, .gate g) => .gate w g)
     (computableInPolyTime_gmwCodeWireSpec n hwIn hcode)
-    (computable_codeWireCmd_entry n hwIn hi hval)
+    (computable_authGMWInput_wireCmd n (unary_to_binary.comp (unary_mul' (finVal hi) hwIn)) hi
+      hval)
   have hopens : ComputableInPolyTime
       (fun a => (List.finRange n).flatMap fun r =>
         (gmwCodePartyOpenWires n (wIn a) (code a) r).map fun w => AuthGMWInput.openTo w r)
@@ -573,47 +522,12 @@ theorem maliciousGMWCircuitFamilyProtocol_replyCap (n : ℕ) [NeZero n] {wIn wOu
 
 /-! ### Per-activation request-cost bound and composed `Protocol.IsPPT` -/
 
-private theorem length_authGMWPartyPort_query_le_of_wiresLt {n M : ℕ} [NeZero n]
+private theorem length_authGMWPartyPort_query_le_linear {n M : ℕ} [NeZero n]
     (i : Fin n) {cmd : AuthGMWInput n} (hcmd : cmd.wiresLt M) :
     ((authGMWPartyPort n).query (i, cmd)).length + 1 ≤ 5 * M + 4 * n + 10 := by
-  have hnat : ∀ {w : ℕ}, w < M → (encNat w).length ≤ M := fun hw =>
-    length_encNat_le_of_lt_two_pow (hw.trans Nat.lt_two_pow_self)
-  have hfin (j : Fin n) : (encFinEnum (Fin n) j).length ≤ n := by
-    simpa only [encFinEnum_fin_apply, encUnary_apply, List.length_replicate] using j.isLt.le
-  have hi := hfin i
-  change (encProd (encFinEnum (Fin n)) (authGMWInputPort n).query (i, cmd)).length + 1 ≤ _
-  rw [length_encProd, authGMWInputPort_query_apply]
-  cases cmd with
-  | commitInput w owner b =>
-    have hw := hnat hcmd
-    have ho := hfin owner
-    simp only [authGMWInputEquiv, Equiv.coe_fn_mk]
-    enc_len
-  | gate w g =>
-    have hw := hnat hcmd.1
-    have hg := hcmd.2
-    simp only [authGMWInputEquiv, Equiv.coe_fn_mk, encSum_inr, encSum_inl, List.length_cons,
-      length_encProd, encAuthGMWGateOp, Function.Embedding.trans_apply, Equiv.coe_toEmbedding,
-      authGMWGateOpEquiv]
-    cases g with
-    | const _ => enc_len
-    | not w₁ =>
-      have h1 := hnat (by simpa [AuthGMWGateOp.inBounds] using hg)
-      enc_len
-    | xor w₁ w₂ | and w₁ w₂ =>
-      obtain ⟨h1, h2⟩ : w₁ < M ∧ w₂ < M := by simpa [AuthGMWGateOp.inBounds] using hg
-      have hl1 := hnat h1
-      have hl2 := hnat h2
-      enc_len
-  | openTo w r =>
-    have hw := hnat hcmd
-    have hr := hfin r
-    simp only [authGMWInputEquiv, Equiv.coe_fn_mk]
-    enc_len
-  | queryWire w | queryOpen w =>
-    have hw := hnat hcmd
-    simp only [authGMWInputEquiv, Equiv.coe_fn_mk]
-    enc_len
+  have hlog := length_encNat_le_of_lt_two_pow (Nat.lt_two_pow_self (n := M))
+  have h := length_authGMWPartyPort_query_le_of_wiresLt i hcmd
+  omega
 
 /-- Explicit per-activation encoded request-cost bound for `maliciousGMWCircuitFamilyHybrid` over
 `authGMWPartyPort n`: writing `M := gmwCircuitFamilyCap n wIn wOut C κ`, every activation spends at
@@ -638,7 +552,7 @@ theorem maliciousGMWCircuitFamilyHybrid_isCostBounded (n : ℕ) [NeZero n] (wIn 
   · split_ifs
     · refine ((OracleComp.IsCostBounded.mapM (n := K) fun cmd hcmd =>
         (OracleComp.IsCostBounded.query (Sum.inr (i, cmd))).mono
-          (length_authGMWPartyPort_query_le_of_wiresLt i
+          (length_authGMWPartyPort_query_le_linear i
             (gmwCodePartyCmds_wiresLt (C κ) i val hcmd))).bind fun _ => .pure _ 0).mono ?_
       have hlen := length_gmwCodePartyCmds_le n (wIn κ) (C κ).code i val
       rw [← gmwCircuitFamilyCap_eq_code, hdiv, Nat.mul_add, Nat.mul_one] at hlen
@@ -649,7 +563,7 @@ theorem maliciousGMWCircuitFamilyHybrid_isCostBounded (n : ℕ) [NeZero n] (wIn 
     · exact .pure _ _
   · refine ((OracleComp.IsCostBounded.mapM (n := K) fun w hw =>
       (OracleComp.IsCostBounded.query (Sum.inr (i, AuthGMWInput.queryOpen w))).mono
-        (length_authGMWPartyPort_query_le_of_wiresLt i (cmd := AuthGMWInput.queryOpen w) (by
+        (length_authGMWPartyPort_query_le_linear i (cmd := AuthGMWInput.queryOpen w) (by
           rw [gmwCodePartyOpenWires_eq_gmwPartyOpenWires] at hw
           exact gmwPartyOpenWires_lt_cap hw))).bind fun _ => .pure _ 0).mono ?_
     have hmul : wOut κ + 1 ≤ n * (wOut κ + 1) := Nat.le_mul_of_pos_left _ i.pos
@@ -688,22 +602,12 @@ theorem maliciousGMWCircuitFamilyHybrid_isPPT_compose (n : ℕ) [NeZero n] {wIn 
   · have hq := compNet.queryDecoder.computableInPolyTime.encoding_comp
     have hcap := computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC
     realize_ppt [hybCost]
-  · have hcost := maliciousGMWCircuitFamilyHybrid_isCostBounded n wIn wOut C p.secParam
-    rcases req with ⟨⟨⟩ | ⟨⟩, w⟩
-    · exact (isCostBounded_liftParty nq
-        (hcost (.inl ((sfeFamilyPartyPort n).queryDecoder.decode w)) st)).mono
-          (Nat.le_add_right _ _)
-    · change OracleComp.IsCostBounded _
-        ((hybridWrap (maliciousGMWCircuitFamilyHybrid n wIn wOut C p.secParam p.corrupted)).handle
-          (.inr (compNet.queryDecoder.decode w)) |>.run st) _
-      rcases compNet.queryDecoder.decode w with u | sq
-      · refine (congrArg (OracleComp.IsCostBounded _ · _) (hybridWrap_handle_inr_inl _ u st)).mpr ?_
-        exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-          ((isCostBounded_liftParty nq (hcost (.inr u) st)).mono (Nat.le_add_right _ _))
-      · refine (congrArg (OracleComp.IsCostBounded _ · _)
-          (hybridWrap_handle_inr_inr _ sq st)).mpr ?_
-        exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-          ((OracleComp.IsCostBounded.query _).mono (Nat.le_add_left _ _))
+  · exact (isCostBounded_hybridWrap (WordPort.ofDecoder Decoder.unit Decoder.unit)
+      (authGMWPartyPort n) nq _
+      (maliciousGMWCircuitFamilyHybrid_isCostBounded n wIn wOut C p.secParam) _ st).mono
+      (Nat.add_le_add_left (by
+        cases req.1 <;>
+          simp [compNet, WordInterface.protocol, WordInterface.sum, WordInterface.net]) _)
 
 /-- **Uniform strict-PPT certificate for `maliciousGMWCircuitFamilyProtocol`:** for every fixed
 `n ≥ 1` (`[NeZero n]`), whenever `wIn` is polynomial-time computable from unary `κ` to unary

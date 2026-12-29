@@ -24,6 +24,7 @@ word-state UC constructions such as `AuthGMWFromHComMul.WordState` (`#1212`).
 
 * `Cslib.Crypto.Protocols.UC.encAuthGMWCommitPayload`: framed binary encoding of `commitInput`
   payloads `(w, owner, b)`.
+* `Cslib.Crypto.Protocols.UC.encAuthGMWGateSum`: nested-sum encoding underlying `encAuthGMWGateOp`.
 * `Cslib.Crypto.Protocols.UC.AuthGMWOutKey`,
   `Cslib.Crypto.Protocols.UC.authGMWOutKeyToOutput`: finite intermediate output key and map to
   `Option AuthGMWOutput`.
@@ -41,6 +42,13 @@ word-state UC constructions such as `AuthGMWFromHComMul.WordState` (`#1212`).
   `Cslib.Crypto.Protocols.UC.computable_authGMWBackQ_queryOpen`,
   `Cslib.Crypto.Protocols.UC.computable_authGMWBackQ_deliverOpen`: query equivalence and
   constructor `fun_prop` certificates.
+* `Cslib.Crypto.Protocols.UC.computable_authGMWGateOp_of_sum`,
+  `Cslib.Crypto.Protocols.UC.computable_authGMWGateOp_not`,
+  `Cslib.Crypto.Protocols.UC.computable_authGMWGateOp_xor`,
+  `Cslib.Crypto.Protocols.UC.computable_authGMWGateOp_and`: gate-op sum adapter and constructor
+  `fun_prop` certificates.
+* `Cslib.Crypto.Protocols.UC.computable_authGMWInput_wireCmd`: offset-parameterized wire-spec entry
+  compiler.
 * `Cslib.Crypto.Protocols.UC.authGMWGateOp_elim_poly`,
   `Cslib.Crypto.Protocols.UC.authGMWWireOp_elim_poly`,
   `Cslib.Crypto.Protocols.UC.authGMWWireOp_cases_poly`,
@@ -54,6 +62,7 @@ word-state UC constructions such as `AuthGMWFromHComMul.WordState` (`#1212`).
   `Cslib.Crypto.Protocols.UC.length_authGMWPartyPort_query_commitInput_le`,
   `Cslib.Crypto.Protocols.UC.length_authGMWPartyPort_query_gate_le`,
   `Cslib.Crypto.Protocols.UC.length_authGMWPartyPort_query_openTo_le`,
+  `Cslib.Crypto.Protocols.UC.length_authGMWPartyPort_query_le_of_wiresLt`,
   `Cslib.Crypto.Protocols.UC.length_authGMWBackPort_query_deliverWire_le`,
   `Cslib.Crypto.Protocols.UC.length_authGMWBackPort_query_deliverOpen_le`: query-length bounds.
 -/
@@ -202,11 +211,45 @@ theorem computable_authGMWWireOpEquiv (n : ℕ) :
       (encSum (encFinEnum (Fin n)) encAuthGMWGateOp) :=
   ComputableInPolyTime.of_eq fun _ => rfl
 
+/-- Nested-sum encoding underlying `encAuthGMWGateOp` via `authGMWGateOpEquiv`. -/
+abbrev encAuthGMWGateSum : (Bool ⊕ (ℕ ⊕ ((ℕ × ℕ) ⊕ (ℕ × ℕ)))) ↪ List Bool :=
+  encSum encBool (encSum encNat (encSum (encProd encNat encNat) (encProd encNat encNat)))
+
 /-- Polynomial-time equivalence adapter for `AuthGMWGateOp`. -/
 theorem computable_authGMWGateOpEquiv :
     ComputableInPolyTime authGMWGateOpEquiv encAuthGMWGateOp
       (encSum encBool (encSum encNat (encSum (encProd encNat encNat) (encProd encNat encNat)))) :=
   ComputableInPolyTime.of_eq fun _ => rfl
+
+/-- Polynomial-time computability of an `AuthGMWGateOp`-valued map from its image under
+`authGMWGateOpEquiv`. -/
+theorem computable_authGMWGateOp_of_sum {γ : Type} {eg : γ ↪ List Bool}
+    {g : γ → AuthGMWGateOp} {s : γ → Bool ⊕ (ℕ ⊕ ((ℕ × ℕ) ⊕ (ℕ × ℕ)))}
+    (hgs : ∀ a, authGMWGateOpEquiv (g a) = s a)
+    (hs : ComputableInPolyTime s eg encAuthGMWGateSum) :
+    ComputableInPolyTime g eg encAuthGMWGateOp :=
+  hs.of_enc_eq fun a => by
+    simp only [encAuthGMWGateOp, Function.Embedding.trans_apply, Equiv.coe_toEmbedding, hgs]
+
+/-- Polynomial-time constructor certificate for `AuthGMWGateOp.not`. -/
+@[fun_prop] theorem computable_authGMWGateOp_not {γ : Type} {eg : γ ↪ List Bool} {u : γ → ℕ}
+    (hu : ComputableInPolyTime u eg encNat) :
+    ComputableInPolyTime (fun a => AuthGMWGateOp.not (u a)) eg encAuthGMWGateOp :=
+  computable_authGMWGateOp_of_sum (s := fun a => .inr (.inl (u a))) (fun _ => rfl) (by realize_ppt)
+
+/-- Polynomial-time constructor certificate for `AuthGMWGateOp.xor`. -/
+@[fun_prop] theorem computable_authGMWGateOp_xor {γ : Type} {eg : γ ↪ List Bool} {u v : γ → ℕ}
+    (hu : ComputableInPolyTime u eg encNat) (hv : ComputableInPolyTime v eg encNat) :
+    ComputableInPolyTime (fun a => AuthGMWGateOp.xor (u a) (v a)) eg encAuthGMWGateOp :=
+  computable_authGMWGateOp_of_sum (s := fun a => .inr (.inr (.inl (u a, v a)))) (fun _ => rfl)
+    (by realize_ppt)
+
+/-- Polynomial-time constructor certificate for `AuthGMWGateOp.and`. -/
+@[fun_prop] theorem computable_authGMWGateOp_and {γ : Type} {eg : γ ↪ List Bool} {u v : γ → ℕ}
+    (hu : ComputableInPolyTime u eg encNat) (hv : ComputableInPolyTime v eg encNat) :
+    ComputableInPolyTime (fun a => AuthGMWGateOp.and (u a) (v a)) eg encAuthGMWGateOp :=
+  computable_authGMWGateOp_of_sum (s := fun a => .inr (.inr (.inr (u a, v a)))) (fun _ => rfl)
+    (by realize_ppt)
 
 /-- Polynomial-time eliminator for `AuthGMWGateOp` with an arbitrary captured parameter `γ`. -/
 theorem authGMWGateOp_elim_poly {γ δ : Type} {eg : γ ↪ List Bool} {ed : δ ↪ List Bool}
@@ -248,6 +291,55 @@ theorem authGMWWireOp_elim_poly (n : ℕ) {γ δ : Type} {eg : γ ↪ List Bool}
       (encProd eg (encAuthGMWWireOp n)) _ :=
     (ComputableInPolyTime.fst _ _).prod ((computable_authGMWWireOpEquiv n).comp (.snd _ _))
   exact (h.comp harg).of_enc_eq fun ⟨_, op⟩ => by cases op <;> rfl
+
+/-- Compiling a single `(w, op)` wire-specification entry into an `AuthGMWInput n` command for
+party `i` with binary input-wire offset `off` and raw `encBits` input word `val` is
+polynomial-time: `.input owner` emits `.commitInput w owner` carrying `val.getD (w - off) false`
+when `owner = i ∧ off ≤ w` (else `false`), and `.gate g` emits `.gate w g`. -/
+theorem computable_authGMWInput_wireCmd (n : ℕ) [NeZero n] {γ : Type} {eg : γ ↪ List Bool}
+    {off : γ → ℕ} {i : γ → Fin n} {val : γ → List Bool}
+    (hoff : ComputableInPolyTime off eg encNat)
+    (hi : ComputableInPolyTime i eg (encFinEnum (Fin n)))
+    (hval : ComputableInPolyTime val eg encBits) :
+    ComputableInPolyTime
+      (fun x : γ × (ℕ × AuthGMWWireOp n) =>
+        match x.2 with
+        | (w, .input owner) =>
+          AuthGMWInput.commitInput w owner
+            (if owner = i x.1 ∧ off x.1 ≤ w then (val x.1).getD (w - off x.1) false else false)
+        | (w, .gate g) => .gate w g)
+      (encProd eg (encProd encNat (encAuthGMWWireOp n)))
+      (authGMWInputPort n).query := by
+  let eCtx := encProd eg encNat
+  let eI := encProd eCtx (encFinEnum (Fin n))
+  have ha := (ComputableInPolyTime.fst eCtx (encFinEnum (Fin n))).fst'
+  have hw := (ComputableInPolyTime.fst eCtx (encFinEnum (Fin n))).snd'
+  have ho := ComputableInPolyTime.snd eCtx (encFinEnum (Fin n))
+  have hcond := ComputableInPolyTime.bool_and' (ho.decide_eq' (hi.comp ha))
+    (ComputableInPolyTime.binary_le' (hoff.comp ha) hw)
+  have hbit := hcond.ite'
+    (ComputableInPolyTime.listGetD_binary (encA := encBool) false (hval.comp ha)
+      (ComputableInPolyTime.binary_sub' hw (hoff.comp ha)))
+    (ComputableInPolyTime.const false)
+  let fI (aw : γ × ℕ) (owner : Fin n) : AuthGMWInput n :=
+    .commitInput aw.2 owner
+      (if owner = i aw.1 ∧ off aw.1 ≤ aw.2 then (val aw.1).getD (aw.2 - off aw.1) false else false)
+  have hI : ComputableInPolyTime (fun p : (γ × ℕ) × Fin n => fI p.1 p.2)
+      eI (authGMWInputPort n).query :=
+    ((computable_authGMWInputEquiv_symm n).comp
+      ((ComputableInPolyTime.sumInl (encAuthGMWCommitPayload n) _).comp
+        (hw.prod (ho.prod hbit)))).of_enc_eq fun ⟨⟨a, w⟩, o⟩ =>
+      congrArg (authGMWInputPort n).query (by
+        change AuthGMWInput.commitInput w o _ = AuthGMWInput.commitInput w o _
+        congr 1
+        by_cases hc : o = i a ∧ off a ≤ w <;> simp [hc])
+  have hG : ComputableInPolyTime (fun p : (γ × ℕ) × AuthGMWGateOp => AuthGMWInput.gate p.1.2 p.2)
+      (encProd eCtx encAuthGMWGateOp) (authGMWInputPort n).query :=
+    computable_authGMWInput_of_equiv (g := fun p => .inr (.inl (p.1.2, p.2))) (fun _ => rfl)
+      (by realize_ppt [eCtx])
+  exact ((authGMWWireOp_elim_poly n (fI := fI) (fG := fun aw g => .gate aw.2 g) hI hG).comp
+    (((ComputableInPolyTime.fst eg _).prod (ComputableInPolyTime.snd eg _).fst').prod
+      (ComputableInPolyTime.snd eg _).snd')).of_enc_eq fun ⟨_, _, op⟩ => by cases op <;> rfl
 
 /-- Polynomial-time five-constructor eliminator for `AuthGMWWireOp n`. -/
 theorem authGMWWireOp_cases_poly (n : ℕ) {γ δ : Type} {eg : γ ↪ List Bool} {ed : δ ↪ List Bool}
@@ -459,6 +551,41 @@ theorem length_authGMWPartyPort_query_openTo_le (n : ℕ) [NeZero n] (i : Fin n)
   rw [length_encProd, authGMWInputPort_query_apply]
   simp only [authGMWInputEquiv, Equiv.coe_fn_mk]
   enc_len
+
+/-- Logarithmic upper bound on the encoded request cost
+`((authGMWPartyPort n).query (i, cmd)).length + 1` for any command `cmd` whose wire indices are
+strictly below `M`. -/
+theorem length_authGMWPartyPort_query_le_of_wiresLt {n M : ℕ} [NeZero n]
+    (i : Fin n) {cmd : AuthGMWInput n} (hcmd : cmd.wiresLt M) :
+    ((authGMWPartyPort n).query (i, cmd)).length + 1 ≤ 5 * (encNat M).length + 4 * n + 10 := by
+  have hfin (j : Fin n) := ((length_encFinEnum_lt j).trans_eq (Nat.card_fin n)).le
+  have hi := hfin i
+  change (encProd (encFinEnum (Fin n)) (authGMWInputPort n).query (i, cmd)).length + 1 ≤ _
+  rw [length_encProd, authGMWInputPort_query_apply]
+  cases cmd with
+  | commitInput _ o _ | openTo _ o =>
+    have := length_encNat_mono hcmd.le
+    have := hfin o
+    enc_len [authGMWInputEquiv, Equiv.coe_fn_mk]
+  | queryWire _ | queryOpen _ =>
+    have := length_encNat_mono hcmd.le
+    enc_len [authGMWInputEquiv, Equiv.coe_fn_mk]
+  | gate _ g =>
+    have := length_encNat_mono hcmd.1.le
+    cases g with
+    | const _ =>
+      enc_len [authGMWInputEquiv, encAuthGMWGateOp, authGMWGateOpEquiv,
+        Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk]
+    | not _ =>
+      have := length_encNat_mono (by simpa [AuthGMWGateOp.inBounds] using hcmd.2 : _ < M).le
+      enc_len [authGMWInputEquiv, encAuthGMWGateOp, authGMWGateOpEquiv,
+        Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk]
+    | xor _ _ | and _ _ =>
+      obtain ⟨h1, h2⟩ : _ < M ∧ _ < M := by simpa [AuthGMWGateOp.inBounds] using hcmd.2
+      have := length_encNat_mono h1.le
+      have := length_encNat_mono h2.le
+      enc_len [authGMWInputEquiv, encAuthGMWGateOp, authGMWGateOpEquiv,
+        Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk]
 
 /-- Wire-index query-length lower bound for `.deliverWire`. -/
 theorem length_authGMWBackPort_query_deliverWire_le (n : ℕ) [NeZero n] (w : ℕ)

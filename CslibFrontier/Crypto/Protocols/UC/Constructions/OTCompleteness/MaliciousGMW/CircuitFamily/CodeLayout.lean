@@ -308,34 +308,6 @@ section PolyTime
 
 open ComputableInPolyTime
 
-private abbrev encGateSum : (Bool ⊕ (ℕ ⊕ ((ℕ × ℕ) ⊕ (ℕ × ℕ)))) ↪ List Bool :=
-  encSum encBool (encSum encNat (encSum (encProd encNat encNat) (encProd encNat encNat)))
-
-private theorem computable_wireOp_of_gateSum (n : ℕ) {γ : Type} {encIn : γ ↪ List Bool}
-    {g : γ → AuthGMWGateOp} {s : γ → Bool ⊕ (ℕ ⊕ ((ℕ × ℕ) ⊕ (ℕ × ℕ)))}
-    (hgs : ∀ a, authGMWGateOpEquiv (g a) = s a)
-    (hs : ComputableInPolyTime s encIn encGateSum) :
-    ComputableInPolyTime (fun a => (AuthGMWWireOp.gate (g a) : AuthGMWWireOp n))
-      encIn (encAuthGMWWireOp n) :=
-  (computable_authGMWWireOp_gate n).comp (hs.of_enc_eq fun a => by
-    simp only [encAuthGMWGateOp, Function.Embedding.trans_apply, Equiv.coe_toEmbedding, hgs])
-
-private theorem computable_wireOp_xor (n : ℕ) {γ : Type} {encIn : γ ↪ List Bool}
-    {u v : γ → ℕ} (hu : ComputableInPolyTime u encIn encNat)
-    (hv : ComputableInPolyTime v encIn encNat) :
-    ComputableInPolyTime (fun a => (AuthGMWWireOp.gate (.xor (u a) (v a)) : AuthGMWWireOp n))
-      encIn (encAuthGMWWireOp n) :=
-  computable_wireOp_of_gateSum n (s := fun a => .inr (.inr (.inl (u a, v a))))
-    (fun _ => rfl) (by realize_ppt)
-
-private theorem computable_wireOp_and (n : ℕ) {γ : Type} {encIn : γ ↪ List Bool}
-    {u v : γ → ℕ} (hu : ComputableInPolyTime u encIn encNat)
-    (hv : ComputableInPolyTime v encIn encNat) :
-    ComputableInPolyTime (fun a => (AuthGMWWireOp.gate (.and (u a) (v a)) : AuthGMWWireOp n))
-      encIn (encAuthGMWWireOp n) :=
-  computable_wireOp_of_gateSum n (s := fun a => .inr (.inr (.inr (u a, v a))))
-    (fun _ => rfl) (by realize_ppt)
-
 private theorem computable_rawWireId {γ : Type} {encIn : γ ↪ List Bool}
     {mIn raw : γ → ℕ} (hm : ComputableInPolyTime mIn encIn encNat)
     (hraw : ComputableInPolyTime raw encIn encNat) :
@@ -392,21 +364,22 @@ private theorem computable_codeGateLine (n : ℕ) {γ : Type} {encIn : γ ↪ Li
   have hu1 : ComputableInPolyTime u1 encIn encNat :=
     computable_rawWireId hm (listGetDWithInput hg.snd' (const 0) 0)
   have hu2 := computable_rawWireId hm (listGetDWithInput hg.snd' (const 1) 0)
-  have hnot := computable_wireOp_of_gateSum n (s := fun a => .inr (.inl (u1 a)))
-    (g := fun a => .not (u1 a)) (fun _ => rfl) (by realize_ppt)
+  have hnot := (computable_authGMWWireOp_gate n).comp (computable_authGMWGateOp_not hu1)
+  have hand := (computable_authGMWWireOp_gate n).comp (computable_authGMWGateOp_and hu1 hu2)
   have htag : ComputableInPolyTime (fun a => (g a).1.toNat) encIn encUnary :=
     hg.fst'.of_enc_eq fun _ => rfl
   let sing {w : γ → ℕ} {op : γ → AuthGMWWireOp n}
       (hw : ComputableInPolyTime w encIn encNat)
       (hop : ComputableInPolyTime op encIn (encAuthGMWWireOp n)) :=
     cons' (hw.prod hop) (const [])
-  have hor := cons' (hb.prod (computable_wireOp_xor n hu1 hu2))
-    (cons' (hb1.prod (computable_wireOp_and n hu1 hu2))
-      (sing hb2 (computable_wireOp_xor n hb hb1)))
+  have hor := cons' (hb.prod ((computable_authGMWWireOp_gate n).comp
+      (computable_authGMWGateOp_xor hu1 hu2)))
+    (cons' (hb1.prod hand)
+      (sing hb2 ((computable_authGMWWireOp_gate n).comp (computable_authGMWGateOp_xor hb hb1))))
   refine ((htag.decide_eq' (const 0)).ite' (sing hb2 (const (.gate (.const false))))
     ((htag.decide_eq' (const 1)).ite' (sing hb2 (const (.gate (.const true))))
       ((htag.decide_eq' (const 2)).ite' (sing hb2 hnot)
-        ((htag.decide_eq' (const 3)).ite' (sing hb2 (computable_wireOp_and n hu1 hu2))
+        ((htag.decide_eq' (const 3)).ite' (sing hb2 hand)
           hor)))).of_enc_eq fun a => congrArg (encGMWWireSpec n) ?_
   rcases (g a).1 with (_ | _) | _ | _ | _ <;> rfl
 
@@ -438,10 +411,12 @@ or gate tags). -/
   have hbarMid := listTabulate
     (g := fun a t => (n * wIn a + (t + 1), AuthGMWWireOp.gate (.xor (n * wIn a + t) t))) hmU <|
     (binary_add' hmP (binary_add' hsndB (const 1))).prod
-      (computable_wireOp_xor n (binary_add' hmP hsndB) hsndB)
+      ((computable_authGMWWireOp_gate n).comp
+        (computable_authGMWGateOp_xor (binary_add' hmP hsndB) hsndB))
   have hbar := listAppend'
     (cons' (hmB.prod (const (AuthGMWWireOp.gate (.const false)))) hbarMid)
-    (cons' (hzbB.prod (computable_wireOp_xor n (binary_add' hmB hmB) (binary_add' hmB hmB)))
+    (cons' (hzbB.prod ((computable_authGMWWireOp_gate n).comp
+      (computable_authGMWGateOp_xor (binary_add' hmB hmB) (binary_add' hmB hmB))))
       (const []))
   have hzipU {α : Type} (enc : α ↪ List Bool) :
       ComputableInPolyTime (fun p : γ × (α × ℕ) => p.2.2)
@@ -456,8 +431,8 @@ or gate tags). -/
       (computableInPolyTime_gmwCodeOutBase n hwIn hcode)).comp hfstO
     exact mapWithInput ((zipIdx _).comp hcode.snd') <|
       (binary_add' houtBase (hzipU _)).prod
-        (computable_wireOp_xor n
-          (computable_rawWireId (hmB.comp hfstO) (snd encIn _).fst') (hzbB.comp hfstO))
+        ((computable_authGMWWireOp_gate n).comp (computable_authGMWGateOp_xor
+          (computable_rawWireId (hmB.comp hfstO) (snd encIn _).fst') (hzbB.comp hfstO)))
 
 /-- Compiling `gmwCodePartyOpenWires n` from a unary input width, a `Boolean.encCode` circuit code,
 and a unary `Fin n` party index is polynomial-time, outputting framed binary `encNat` wire IDs. -/
