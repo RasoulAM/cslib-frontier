@@ -7,9 +7,10 @@ Authors: Olivia Daniels
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.Classes.Oracle.TwoQueries.LexSearch
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.TwoQueries.WinWin
+public import CslibFrontier.Foundations.Data.BitString.List.Binary
 import CslibFrontier.Computability.Complexity.Classes.Oracle.Function
+import CslibFrontier.Computability.Complexity.Classes.Oracle.TwoQueries.LexSearch
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -50,7 +51,7 @@ reaches the furthest step, and then for a circuit.
 
 namespace Cslib.Complexity.TwoQueries
 
-open Cslib.BitString (binaryValue forall_binaryValue_take_le_iff)
+open Cslib.BitString (binaryValue)
 
 open Cslib.Logic.PL Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 
@@ -141,7 +142,7 @@ theorem exists_alg (K : WinWinCore E A d) :
           (o₁ = false → (o₂ = true ↔ x ∈ A)) ∧
           (o₁ = true → o₂ = false → h ≤ u.length ∧ u ∉ 𝒮 ∧ u ∉ E) ∧
           (o₁ = true → o₂ = true → u.length = 2 ^ ℓ ∧ ∀ t : ℕ, t ^ 4 ≤ h → HardTable ℓ t u) := by
-  obtain ⟨hasA, findA, hhasA, hfindA, hhasAiff, hfindAspec⟩ :=
+  obtain ⟨-, findA, -, hfindA, -, hfindAspec⟩ :=
     exists_lexmin_search K.acc_P K.acc_len
   obtain ⟨hasC, findC, hhasC, hfindC, hhasCiff, hfindCspec⟩ :=
     exists_lexmin_search K.circ_P K.circ_len
@@ -175,12 +176,13 @@ theorem exists_alg (K : WinWinCore E A d) :
   dsimp only
   intro o₁ o₂ u hO
   obtain ⟨y0, hy0⟩ := K.exists_acc x h ℓ h1 h2 h3
-  obtain ⟨hyA, hmin⟩ := hfindAspec (dataStr x h ℓ) ⟨y0, hy0⟩
-  generalize findA (dataStr x h ℓ) = y at hyA hmin hO
+  have hleast := hfindAspec (dataStr x h ℓ) ⟨y0, hy0⟩
+  generalize findA (dataStr x h ℓ) = y at hleast hO
+  have hyA : (dataStr x h ℓ, y) ∈ K.Acc := hleast.1
   have hrank : ∀ y', (dataStr x h ℓ, y') ∈ K.Acc →
       K.rank (dataStr x h ℓ, y') ≤ K.rank (dataStr x h ℓ, y) :=
-    fun y' hy' => K.rank_anti _ y y' ((forall_binaryValue_take_le_iff
-      ((K.acc_len _ _ hyA).trans (K.acc_len _ _ hy').symm)).2 (hmin y' hy'))
+    fun y' hy' => K.rank_anti _ y y'
+      (hleast.binaryValue_take_le hy' ((K.acc_len _ _ hyA).trans (K.acc_len _ _ hy').symm))
   by_cases ht : K.top (dataStr x h ℓ, y) = true
   · simp only [stage, ht, ite_true, Prod.mk.injEq] at hO
     obtain ⟨rfl, rfl, rfl⟩ := hO
