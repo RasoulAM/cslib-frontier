@@ -47,7 +47,6 @@ with pure `(ε, 0)`-differential privacy by releasing a small synthetic dataset 
 
 ## Main definitions
 
-* `Cslib.Privacy.queryAvg`: empirical average `|ι|⁻¹ ∑ i, f (x i)` of a row function on a dataset.
 * `Cslib.Privacy.smallDBUtility`: negated maximum counting-query discrepancy between `x` and `y`.
 * `Cslib.Privacy.smallDB`: the SmallDB synthetic-dataset release mechanism.
 
@@ -71,10 +70,6 @@ open scoped ENNReal
 public section
 
 namespace Cslib.Privacy
-
-/-- Empirical average of a row function `f : X → ℝ` over a finite dataset `x : ι → X`. -/
-@[expose] noncomputable def queryAvg {ι X : Type*} [Fintype ι] (f : X → ℝ) (x : ι → X) : ℝ :=
-  (Fintype.card ι : ℝ)⁻¹ * ∑ i : ι, f (x i)
 
 /-- **Small synthetic-dataset net lemma** ([Vadhan2016, §4.1, Theorem 4.1 proof, p. 27]): for any
 finite family `q : Q → X → ℝ` of `[0, 1]`-valued counting queries, any nonempty dataset `x : ι → X`,

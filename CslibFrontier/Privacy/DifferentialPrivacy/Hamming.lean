@@ -40,6 +40,7 @@ sensitivity at most `1 / n`.
 ## Main definitions
 
 * `Cslib.Privacy.HammingAdjacent`: datasets differing in at most one row.
+* `Cslib.Privacy.queryAvg`: empirical average `|ι|⁻¹ ∑ i, f (x i)` of a row function on a dataset.
 * `Cslib.Privacy.padDataset`: embed a dataset `κ → X` into `ι → X` along `κ ↪ ι` with filler `w₀`.
 * `Cslib.Privacy.vertexVec`: `{0, 1}` query answer vector achieved on a single universe element.
 * `Cslib.Privacy.countingQueryVec`: empirical counting-query answer vector on a dataset `ι → X`.
@@ -139,6 +140,10 @@ theorem exists_hammingDist_le_and_hammingAdjacent [Fintype ι] [DecidableEq X] {
   omega
 
 end Hamming
+
+/-- Empirical average of a row function `f : X → ℝ` over a finite dataset `x : ι → X`. -/
+@[expose] noncomputable def queryAvg {ι X : Type*} [Fintype ι] (f : X → ℝ) (x : ι → X) : ℝ :=
+  (Fintype.card ι : ℝ)⁻¹ * ∑ i : ι, f (x i)
 
 section Sensitivity
 
