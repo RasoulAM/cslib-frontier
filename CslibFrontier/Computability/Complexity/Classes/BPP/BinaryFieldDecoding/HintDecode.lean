@@ -16,23 +16,13 @@ public import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 import CslibFrontier.Computability.Complexity.Classes.BPP.BinaryFieldDecoding.Internal
 import CslibFrontier.Computability.Complexity.Classes.BPP.BinaryFieldDecoding.Kernel
 import CslibFrontier.Computability.Complexity.HardnessEncoding.PolyTime
-import CslibFrontier.Computability.Complexity.HardnessEncoding.Program
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Max
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Algebra.Polynomial.RootCount
-import CslibFrontier.Foundations.Data.BitString.Enumeration
-import CslibFrontier.Foundations.FieldTheory.Finite.BinaryFieldTable
+import CslibFrontier.Foundations.Data.BitString.List.PackBits
 import CslibFrontier.Tactic.NatDegree
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Algebra.CharP.Lemmas
-import Mathlib.Algebra.CharP.Two
-import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.Data.List.GetD
-import Mathlib.FieldTheory.Finite.Basic
-import Mathlib.LinearAlgebra.Lagrange
-import Mathlib.Tactic.Linarith
 
 /-!
 # Characteristic-2 Lagrange Weights and Executable Sudan–Hensel Hint Decoding
@@ -47,12 +37,16 @@ and certifies uniform polynomial-time computability
 ## Main definitions
 
 * `Cslib.Complexity.bfHintDecode`: executable Sudan–Hensel hint decoder over `BinaryField w`.
+* `Cslib.Complexity.bfHintDecodeImpl`: array-backed, bit-packed single-pass `@[csimp]` backend
+  for `Cslib.Complexity.bfHintDecode`.
 
 ## Main results
 
 * `Cslib.Complexity.coeffWeight_eq_pow_charTwo`: exact power formula for `Code.coeffWeight`.
 * `Cslib.Complexity.card_bfHintDecode_ne_le`: at most `D - d` bad hints on a good line.
 * `Cslib.Complexity.computableInPolyTime_bfHintDecode`: uniform polynomial-time certificate.
+* `Cslib.Complexity.bfHintDecode_eq_bfHintDecodeImpl`: unconditional `@[csimp]` compiler
+  refinement replacing `Cslib.Complexity.bfHintDecode` with `Cslib.Complexity.bfHintDecodeImpl`.
 
 ## References
 
@@ -681,5 +675,209 @@ theorem computableInPolyTime_bfHintDecode {tab : α → List (List (List Bool))}
       (fun x => bfEvalPoly (tab x) (w x) (hs x) (τ x)) input encBits)) hfold
 
 end PolyTime
+
+/-! ### 5. Array-Backed Single-Pass Compiler Backend (`bfHintDecodeImpl`) -/
+
+private def bfPackTab (tab : List (List (List Bool))) : Array (Array ℕ) :=
+  let m := tab.length
+  (tab.map fun row => (row.map (packBitsLoop m 0 · 0)).toArray).toArray
+
+@[inline] private def bfMulFast (tabArr : Array (Array ℕ)) (a b : List Bool) : List Bool :=
+  let m := tabArr.size
+  let na := packBitsLoop m 0 a 0
+  let nb := packBitsLoop m 0 b 0
+  lowBits m <| Nat.fold m (fun u _ acc =>
+    acc ^^^ if na.testBit u then
+      let row := tabArr.getD u #[]
+      Nat.fold m (fun v _ acc' => acc' ^^^ if nb.testBit v then row.getD v 0 else 0) 0
+    else 0) 0
+
+@[inline] private def bfFastXor (w n : ℕ) (f : ℕ → List Bool) : List Bool :=
+  lowBits w (Nat.fold n (fun i _ acc => acc ^^^ packBitsLoop w 0 (f i) 0) 0)
+
+private def bfPowArr (tabArr : Array (Array ℕ)) (x : List Bool) (maxExp : ℕ) : Array (List Bool) :=
+  Nat.fold maxExp (fun i _ arr => arr.push (bfMulFast tabArr (arr[i]?.getD []) x))
+    ((Array.mkEmpty (maxExp + 1)).push [true])
+
+private def bfSudanRowsImpl (tabArr : Array (Array ℕ)) (mons : List (ℕ × ℕ)) (q : ℕ)
+    (xPows wPows : Array (Array (List Bool))) (nilPow : Array (List Bool)) :
+    List (List (List Bool)) :=
+  (List.range q).map fun i =>
+    let xp := xPows.getD i #[]
+    let wp := wPows.getD i nilPow
+    mons.map fun ab => bfMulFast tabArr (xp.getD ab.1 []) (wp.getD ab.2 [])
+
+@[inline] private def bfEvalBivImpl (tabArr : Array (Array ℕ)) (w : ℕ) (mons : Array (ℕ × ℕ))
+    (coeffs xPow yPow : Array (List Bool)) : List Bool :=
+  bfFastXor w mons.size fun i =>
+    let ab := mons.getD i (0, 0)
+    bfMulFast tabArr (coeffs.getD i [])
+      (bfMulFast tabArr (xPow.getD ab.1 []) (yPow.getD ab.2 []))
+
+@[inline] private def bfEvalPolyImpl (tabArr : Array (Array ℕ)) (w : ℕ)
+    (hs xPow : Array (List Bool)) : List Bool :=
+  bfFastXor w hs.size fun i => bfMulFast tabArr (hs.getD i []) (xPow.getD i [])
+
+private def bfHenselStepImpl (tabArr : Array (Array ℕ)) (w q maxB : ℕ) (lamInv : List Bool)
+    (monsArr : Array (ℕ × ℕ)) (coeffsArr : Array (List Bool))
+    (xPows xShiftPows : Array (Array (List Bool))) (acc : Array (List Bool)) (j : ℕ) :
+    Array (List Bool) :=
+  let exp := q - 1 - (j + 1)
+  let num := bfFastXor w q fun i =>
+    let xp := xPows.getD i #[]
+    let y := bfEvalPolyImpl tabArr w acc xp
+    let yPow := bfPowArr tabArr y maxB
+    bfMulFast tabArr (xp.getD exp [])
+      (bfEvalBivImpl tabArr w monsArr coeffsArr (xShiftPows.getD i #[]) yPow)
+  acc.push (bfMulFast tabArr num lamInv)
+
+/-- **Array-backed, single-pass `@[csimp]` backend for `bfHintDecode`**: packs the multiplication
+table `tab` once into bit-packed arrays, precomputes per-point power tables once across all
+candidate degrees `j ≤ D / d`, eliminates the redundant winning-degree recomputation in
+`bfMinDegInterpolant`, and executes Hensel lifting with precomputed shifted-point powers and
+in-place array growth. -/
+def bfHintDecodeImpl (tab : List (List (List Bool))) (w d D : ℕ)
+    (wVals : List (List Bool)) (τ a : List Bool) : List Bool :=
+  let tabArr := bfPackTab tab
+  let pts := enumList w
+  let q := 2 ^ w
+  let maxA := max D d
+  let maxX := max D (max d (q - 1))
+  let maxB := min (D / d) D
+  let xPows := (pts.map (bfPowArr tabArr · maxX)).toArray
+  let nilPow := bfPowArr tabArr [] maxB
+  let wPows := ((wVals.take q).map (bfPowArr tabArr · maxB)).toArray
+  let (mons, coeffs) := ((List.range (D / d + 1)).findSome? fun j =>
+    let m := bfMonomialsUpTo d D j
+    let ker := bfKernelVec tab w m.length (bfSudanRowsImpl tabArr m q xPows wPows nilPow)
+    if !ker.all (bfIsZero w) then some (m, ker) else none).getD ([], [])
+  let monsArr := mons.toArray
+  let coeffsArr := coeffs.toArray
+  let lamInv := fieldInv tab w (bfEvalDerivY tab w mons coeffs τ a)
+  let xShiftPows := (pts.map fun s => bfPowArr tabArr (bfAdd w s τ) maxA).toArray
+  let hsArr := Nat.fold d (fun j _ acc =>
+    bfHenselStepImpl tabArr w q maxB lamInv monsArr coeffsArr xPows xShiftPows acc j)
+    ((Array.mkEmpty (d + 1)).push a)
+  bfEvalPolyImpl tabArr w hsArr (bfPowArr tabArr τ maxA)
+
+private theorem testBit_fold_xor : ∀ n (g : ℕ → ℕ) k,
+    (Nat.fold n (fun i _ acc => acc ^^^ g i) 0).testBit k =
+      ((List.range n).map fun i => (g i).testBit k).sum
+  | 0, _, _ => by simp [Bool.zero_eq_false]
+  | n + 1, g, k => by
+    simp [Nat.fold_succ, List.range_succ, Nat.testBit_xor, ← Bool.add_eq_xor, testBit_fold_xor n]
+
+private theorem xor_eq (w n : ℕ) (f : ℕ → List Bool) :
+    bfFastXor w n f = listXor w ((List.range n).map f) :=
+  List.ext_getElem (by simp [bfFastXor]) fun b hb _ => by
+    simp only [bfFastXor, listXor, lowBits, List.getElem_map, List.getElem_range, testBit_fold_xor,
+      List.map_map, List.sum_eq_foldl, Bool.add_eq_xor, Bool.zero_eq_false]
+    exact congrArg (List.foldl Bool.xor false) <| List.map_congr_left fun i _ => by
+      simp [testBit_packBitsLoop, show b < w by simpa [bfFastXor] using hb]
+
+private theorem mul_eq (tab : List (List (List Bool))) (a b : List Bool) :
+    bfMulFast (bfPackTab tab) a b = fieldMul tab a b :=
+  List.ext_getElem (by simp [bfMulFast, bfPackTab]) fun k hk _ => by
+    have hsz : (bfPackTab tab).size = tab.length := by simp [bfPackTab]
+    have hp (l) {i} (hi : i < tab.length) : (packBitsLoop tab.length 0 l 0).testBit i =
+        l[i]?.getD false := by simp [testBit_packBitsLoop, hi]
+    simp only [bfMulFast, hsz, lowBits, fieldMul, listXor, List.getElem_map, List.getElem_range,
+      testBit_fold_xor, ← List.sum_eq_foldl, ← Bool.zero_eq_false, List.flatMap, List.map_flatten,
+      List.sum_flatten, List.map_map, List.getD_eq_getElem?_getD,
+      show Bool.xor = (· + ·) from funext fun _ => funext fun _ => (Bool.add_eq_xor _ _).symm]
+    refine congrArg List.sum <| List.map_congr_left fun u hu => ?_
+    have h := List.mem_range.1 hu
+    cases hau : a[u]?.getD false
+    · simp [hp a h, hau, List.sum_eq_zero, Bool.zero_eq_false]
+    · simp only [hp a h, hau, ↓reduceIte, testBit_fold_xor, hsz, Function.comp_apply, List.map_map]
+      refine congrArg List.sum <| List.map_congr_left fun v hv => ?_
+      cases hbv : b[v]?.getD false <;> by_cases hv' : v < tab[u].length <;> simp [hp b
+        (List.mem_range.1 hv), hau, hbv, bfPackTab, tableEntry, h, hv', testBit_packBitsLoop,
+        show k < tab.length by simpa [bfMulFast, bfPackTab] using hk, Bool.zero_eq_false]
+
+private theorem powArr_get {tab : List (List (List Bool))} {x : List Bool} {n k : ℕ}
+    (hk : k ≤ n) : (bfPowArr (bfPackTab tab) x n)[k]?.getD [] = powerWord tab x k := by
+  let rec hto : ∀ m,
+      (m.fold (fun i _ arr => arr.push (bfMulFast (bfPackTab tab) (arr[i]?.getD []) x))
+        #[[true]]).toList = (List.range (m + 1)).map (powerWord tab x)
+    | 0 => by simp [powerWord]
+    | m + 1 => by
+      rw [Nat.fold_succ, Array.toList_push, ← Array.getElem?_toList, hto m]
+      simp [mul_eq, List.range_succ (n := m + 1), powerWord, Function.iterate_succ_apply']
+  simp [← Array.getElem?_toList, show (bfPowArr _ _ n).toList = _ from hto n, Nat.lt_succ_of_le hk]
+
+private theorem evalBiv_eq {tab : List (List (List Bool))} {w maxA maxB : ℕ}
+    {mons : List (ℕ × ℕ)} {coeffs : List (List Bool)} {x y : List Bool}
+    (hmons : ∀ ab ∈ mons, ab.1 ≤ maxA ∧ ab.2 ≤ maxB) :
+    bfEvalBivImpl (bfPackTab tab) w mons.toArray coeffs.toArray
+      (bfPowArr (bfPackTab tab) x maxA) (bfPowArr (bfPackTab tab) y maxB) =
+      bfEvalBivariate tab w mons coeffs x y :=
+  (xor_eq ..).trans <| congrArg (listXor w) <| List.map_congr_left fun i hi => by
+    have hb := hmons _ (List.getElem_mem (List.size_toArray ▸ List.mem_range.1 hi))
+    simp [List.size_toArray ▸ List.mem_range.1 hi, mul_eq, powArr_get hb.1, powArr_get hb.2]
+
+private theorem evalPoly_eq {tab : List (List (List Bool))} {w maxA : ℕ}
+    {hs : Array (List Bool)} {x : List Bool} (hlen : hs.size ≤ maxA + 1) :
+    bfEvalPolyImpl (bfPackTab tab) w hs (bfPowArr (bfPackTab tab) x maxA) =
+      bfEvalPoly tab w hs.toList x :=
+  (xor_eq ..).trans <| congrArg (listXor w) <| List.map_congr_left fun i hi => by
+    simp [mul_eq, List.mem_range.1 hi,
+      powArr_get (n := maxA) (Nat.le_of_lt_succ ((List.mem_range.1 hi).trans_le hlen))]
+
+/-- Unconditional `@[csimp]` compiler refinement replacing `Cslib.Complexity.bfHintDecode` with
+`Cslib.Complexity.bfHintDecodeImpl`. -/
+@[csimp] theorem bfHintDecode_eq_bfHintDecodeImpl : @bfHintDecode = @bfHintDecodeImpl := by
+  funext tab w d D wVals τ a
+  have hmons {j} (hj : j < D / d + 1) ab (hab : ab ∈ bfMonomialsUpTo d D j) :
+      ab.1 ≤ max D d ∧ ab.2 ≤ min (D / d) D := by
+    rw [mem_bfMonomialsUpTo_iff, Sudan.monomialsUpTo, Finset.mem_filter, Sudan.mem_monomials] at hab
+    omega
+  let maxX := max D (max d (2 ^ w - 1))
+  let xPows := ((enumList w).map (bfPowArr (bfPackTab tab) · maxX)).toArray
+  let rec hfind {p : List (List Bool) → Bool} {f₁ : ℕ → List (ℕ × ℕ)} {f₂ : ℕ → List (List Bool)}
+      {g : ℕ → _} : ∀ l : List ℕ, (∀ j ∈ l, (f₁ j, f₂ j) = g j) →
+        (l.findSome? fun j => if p (f₂ j) then some (f₁ j, f₂ j) else none).getD ([], []) =
+          (l.find? fun j => p (g j).2).elim ([], []) g
+    | [], _ => rfl
+    | j :: js, hfg => by
+      rw [List.findSome?_cons, List.find?_cons, ← hfg j List.mem_cons_self]
+      cases p (f₂ j)
+      · exact hfind js fun _ h => hfg _ (.tail _ h)
+      · exact hfg j List.mem_cons_self
+  dsimp only [bfHintDecode, bfHintDecodeImpl, bfHenselValue]
+  rw [hfind (p := (!·.all (bfIsZero w))) (g := (bfTryDeg tab (enumList w) w d D · wVals))
+    (List.range (D / d + 1)) fun j hj => congrArg (bfMonomialsUpTo d D j, bfKernelVec tab w _ ·)
+      (length_enumList w ▸ List.map_congr_left fun i hi => List.map_congr_left fun ab hab => by
+        have hb := hmons (List.mem_range.1 hj) ab hab
+        by_cases hw : i < wVals.length <;> simp [show i < 2 ^ w by simpa using hi, hw, mul_eq,
+          powArr_get hb.2, powArr_get (by omega : ab.1 ≤ max D (max d (2 ^ w - 1)))])]
+  set mcRes := bfMinDegInterpolant tab w d D wVals
+  have hmc_bd : ∀ ab ∈ mcRes.1, ab.1 ≤ max D d ∧ ab.2 ≤ min (D / d) D := by
+    dsimp only [mcRes, bfMinDegInterpolant]
+    cases hf : (List.range (D / d + 1)).find? _ with
+    | none => simp
+    | some j => exact hmons (List.mem_range.1 (List.mem_of_find?_eq_some hf))
+  let xSP := ((enumList w).map fun s => bfPowArr (bfPackTab tab) (bfAdd w s τ) (max D d)).toArray
+  let par := mkHenselPar tab w mcRes.1 mcRes.2 τ a
+  let step := bfHenselStepImpl (bfPackTab tab) w (2 ^ w) (min (D / d) D) par.lamInv
+    mcRes.1.toArray mcRes.2.toArray xPows xSP
+  let rec hsz : ∀ k, (k.fold (fun j _ acc => step acc j) #[a]).size = k + 1
+    | 0 => by simp
+    | k + 1 => by rw [Nat.fold_succ, show (step _ k).size = _ + 1 from Array.size_push .., hsz k]
+  let rec hfold : ∀ k, k ≤ d →
+      (k.fold (fun j _ acc => step acc j) #[a]).toList = (List.range k).foldl (bfHenselStep par) [a]
+    | 0, _ => by simp
+    | k + 1, hk => by
+      have hlist := hfold k (by omega)
+      rw [Nat.fold_succ, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      set acc := k.fold (fun j _ acc => step acc j) #[a]
+      simp only [step, bfHenselStepImpl, Array.toList_push, hlist, bfHenselStep, mul_eq, xor_eq]
+      refine congrArg (_ ++ [fieldMul tab · par.lamInv]) <| congrArg (listXor w) <|
+        List.ext_getElem (by simp [par, mkHenselPar]) fun i hi _ => by
+          simp [xPows, xSP, show i < 2 ^ w by simpa using hi, hlist, evalBiv_eq hmc_bd, par,
+            mkHenselPar, powArr_get (by omega : 2 ^ w - 1 - (k + 1) ≤ maxX),
+            evalPoly_eq (hs := acc) (maxA := maxX) ((hsz k).le.trans (by omega))]
+  exact ((evalPoly_eq ((hsz d).le.trans (by omega))).trans
+    (congrArg (bfEvalPoly tab w · τ) (hfold d le_rfl))).symm
 
 end Cslib.Complexity
