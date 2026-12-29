@@ -100,7 +100,7 @@ against `fnPartyRO` on state `OPRFProtoState F × (OPRFROQuery F → Option OPRF
 
 /-- **Universal function-table real execution equation:** for every corruption set `C`, adversary
 `A`, environment `Z`, and `(κ, z)`, the real `oprfReal` execution equals sampling `d ← gen κ` and
-uniform `k : ZMod (F.order d)` and running `realFnHandler`. -/
+uniform nonzero `k : (ZMod (F.order d))ˣ` and running `realFnHandler`. -/
 theorem eval_exec_oprfReal_eq_realFn (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) {AdvQ AdvR : Type}
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
@@ -108,10 +108,10 @@ theorem eval_exec_oprfReal_eq_realFn (F : DecodablePrimeOrderGroupFamily)
     (κ : ℕ) (z : List Bool) :
     (exec (oprfReal F gen outBits) A C Z κ z).eval =
       (gen κ).eval.bind fun d =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
           (ProbOracleComp.runWith (realFnHandler F outBits κ C)
             (absorbAdversary C A Z κ z)
-            ({ desc := d, key := k.val }, fun _ => none)).map Prod.fst := by
+            ({ desc := d, key := (k : ZMod (F.order d)).val }, fun _ => none)).map Prod.fst := by
   classical
   have hcorrupt : ∀ i x (s : OPRFProtoState F),
       i ∈ C → ((oprfHybrid F gen κ C).handle (.inl (i, x))).run s = pure (none, s) := by
@@ -140,8 +140,8 @@ theorem eval_exec_oprfReal_eq_realFn (F : DecodablePrimeOrderGroupFamily)
     z hcorrupt, hfn]
   change ((((do
     let d ← gen κ
-    let k ← ProbComp.uniform (ZMod (F.order d))
-    return ({ desc := d, key := k.val } : OPRFProtoState F)).eval)).bind _) = _
+    let k ← ProbComp.uniform (ZMod (F.order d))ˣ
+    return ({ desc := d, key := (k : ZMod (F.order d)).val } : OPRFProtoState F)).eval)).bind _) = _
   uc_norm [ProbComp.eval_uniform]
 
 end Cslib.Crypto.Protocols.UC.OPRF

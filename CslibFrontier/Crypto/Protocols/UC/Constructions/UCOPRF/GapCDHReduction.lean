@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.DiffieHellman.GapCDH.Assumption
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerCommon
+import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
@@ -199,7 +200,7 @@ structure GapRedState : Type where
   let d := inp.groupParameters
   if !(F.isElem (d, inp.leftPublic) && F.isElem (d, inp.rightPublic)) then
     pure []
-  else if inp.leftPublic == F.encode d 0 then
+  else if inp.leftPublic == F.encode d 0 || inp.rightPublic == F.encode d 0 then
     pure (F.encode d 0)
   else do
     let z ← ProbOracleComp.sample (draw inp.secParam)
@@ -849,44 +850,55 @@ private theorem bad_empty_le_gapCDH_from_step_bound (F : DecodablePrimeOrderGrou
     (outBits : ℕ → ℕ) {AdvQ AdvR : Type}
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
     (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
-    (κ : ℕ) (z : List Bool) (d : F.Desc) (a b : ZMod (F.order d)) (q : ℕ)
+    (κ : ℕ) (z : List Bool) (d : F.Desc) (a : ZMod (F.order d)) (b : (ZMod (F.order d))ˣ) (q : ℕ)
     (hstep : ∀ (au : (ZMod (F.order d))ˣ),
-      ((ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d b false))
+      ((ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
           (absorbAdversary ∅ A Z κ z) ({}, false)).map fun (_, (_, bad)) => bad) true ≤
-        ((ProbOracleComp.runWith (gapStepEval F outBits κ d au b)
+        ((ProbOracleComp.runWith (gapStepEval F outBits κ d au (b : ZMod (F.order d)))
           (absorbAdversary ∅ A Z κ z) {}).map fun x => x.2.solution.isSome) true +
           (q : ℝ≥0∞) * ((2 / 2 ^ κ : ℝ≥0) : ℝ≥0∞)) :
-    ((ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d b false))
+    ((ProbOracleComp.runWith
+        (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
         (absorbAdversary ∅ A Z κ z) ({}, false)).map fun (_, (_, bad)) => bad) true ≤
       ((oprfGapCDHRed F outBits A Z (fun _ => pure z)
-          ⟨κ, d, F.encode d (a • F.generator d), F.encode d (b • F.generator d)⟩).run
-          (fun req => pure (F.ddhFunctionOracle d b req.2))).eval.bind
-          (fun guess => PMF.pure (decide (guess = F.encode d ((a * b) • F.generator d)))) true +
+          ⟨κ, d, F.encode d (a • F.generator d),
+            F.encode d ((b : ZMod (F.order d)) • F.generator d)⟩).run
+          (fun req => pure (F.ddhFunctionOracle d (b : ZMod (F.order d)) req.2))).eval.bind
+          (fun guess => PMF.pure (decide (guess =
+            F.encode d ((a * (b : ZMod (F.order d))) • F.generator d)))) true +
         (q : ℝ≥0∞) * ((2 / 2 ^ κ : ℝ≥0) : ℝ≥0∞) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   by_cases ha : a = 0
   · subst ha
     simp only [oprfGapCDHRed, zero_smul, zero_mul, F.isElem_encode, Bool.and_self, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, ProbOracleComp.run_pure, ProbComp.eval_pure,
-      PMF.pure_bind, PMF.pure_apply, decide_true]
+      Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.true_or, ProbOracleComp.run_pure,
+      ProbComp.eval_pure, PMF.pure_bind, PMF.pure_apply, decide_true]
     exact (PMF.coe_le_one _ _).trans le_self_add
   · let au : (ZMod (F.order d))ˣ := Units.mk0 a ha
-    have hne0 : (F.encode d (a • F.generator d) == F.encode d 0) = false :=
+    have hne0a : (F.encode d (a • F.generator d) == F.encode d 0) = false :=
       beq_eq_false_iff_ne.mpr fun h0 =>
         (smul_eq_zero.mp (F.encode_injective d h0)).elim ha (F.generator_ne_zero d)
+    have hne0b : (F.encode d ((b : ZMod (F.order d)) • F.generator d) == F.encode d 0) = false :=
+      beq_eq_false_iff_ne.mpr fun h0 =>
+        (smul_eq_zero.mp (F.encode_injective d h0)).elim b.ne_zero (F.generator_ne_zero d)
     simp only [oprfGapCDHRed, F.isElem_encode, Bool.and_self, Bool.not_true, Bool.false_eq_true,
-      hne0, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
+      hne0a, hne0b, Bool.or_self, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
       ProbOracleComp.run_pure, pmf_norm]
     rw [show a • F.generator d = au • F.generator d from rfl,
-      eval_run_gapStep_eq_runWith F outBits κ d au b]
+      eval_run_gapStep_eq_runWith F outBits κ d au (b : ZMod (F.order d))]
     have hwin_le := Probability.PMF.map_true_mono
-      (ProbOracleComp.runWith (gapStepEval F outBits κ d au b) (absorbAdversary ∅ A Z κ z) {})
+      (ProbOracleComp.runWith (gapStepEval F outBits κ d au (b : ZMod (F.order d)))
+        (absorbAdversary ∅ A Z κ z) {})
       (E := fun x => x.2.solution.isSome)
-      (F := fun x => decide (x.2.solution.getD [] = F.encode d ((a * b) • F.generator d)))
+      (F := fun x => decide (x.2.solution.getD [] =
+        F.encode d ((a * (b : ZMod (F.order d))) • F.generator d)))
       fun x hx hs => by
-        have hinv := ProbOracleComp.runWith_invariant (gapStepEval F outBits κ d au b)
-          (GapInv F d au b) (fun r st h _ _ hy => gapStepEval_inv F outBits κ d au b r st h hy)
-          _ {} (gapInv_empty F d au b) x.1 x.2 hx
+        have hinv := ProbOracleComp.runWith_invariant
+          (gapStepEval F outBits κ d au (b : ZMod (F.order d)))
+          (GapInv F d au (b : ZMod (F.order d)))
+          (fun r st h _ _ hy => gapStepEval_inv F outBits κ d au (b : ZMod (F.order d)) r st h hy)
+          _ {} (gapInv_empty F d au (b : ZMod (F.order d))) x.1 x.2 hx
         obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hs
         simp only [hw, Option.getD_some, hinv.2.2 w hw, decide_true, au, Units.val_mk0]
     simpa only [← PMF.bind_pure_comp, Function.comp_def] using
@@ -898,13 +910,16 @@ private theorem succProbability_oprfBadGame_empty_le_gapCDH_of_pointwise
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
     (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
     (κ : ℕ) (z : List Bool) (q : ℕ)
-    (hpt : ∀ d ∈ (gen κ).eval.support, ∀ a b : ZMod (F.order d),
-      ((ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d b false))
+    (hpt : ∀ d ∈ (gen κ).eval.support, ∀ a : ZMod (F.order d), ∀ b : (ZMod (F.order d))ˣ,
+      ((ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
           (absorbAdversary ∅ A Z κ z) ({}, false)).map fun (_, (_, bad)) => bad) true ≤
         ((oprfGapCDHRed F outBits A Z (fun _ => pure z)
-            ⟨κ, d, F.encode d (a • F.generator d), F.encode d (b • F.generator d)⟩).run
-            (fun req => pure (F.ddhFunctionOracle d b req.2))).eval.bind
-            (fun guess => PMF.pure (decide (guess = F.encode d ((a * b) • F.generator d)))) true +
+            ⟨κ, d, F.encode d (a • F.generator d),
+              F.encode d ((b : ZMod (F.order d)) • F.generator d)⟩).run
+            (fun req => pure (F.ddhFunctionOracle d (b : ZMod (F.order d)) req.2))).eval.bind
+            (fun guess => PMF.pure (decide (guess =
+              F.encode d ((a * (b : ZMod (F.order d))) • F.generator d)))) true +
           (q : ℝ≥0∞) * ((2 / 2 ^ κ : ℝ≥0) : ℝ≥0∞)) :
     Game.succProbability (oprfBadGame F gen outBits A ⟨∅, Z, z⟩ κ) ≤
       Game.succProbability (F.gapCDHWordGame (fun n => (gen n).eval)
@@ -920,13 +935,37 @@ private theorem succProbability_oprfBadGame_empty_le_gapCDH_of_pointwise
     DecodablePrimeOrderGroupFamily.gapCDHWordGame, Game.withSetup,
     ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
   refine Probability.PMF.bind_apply_le_add_const_on_support (gen κ).eval true fun d hd => ?_
+  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   rw [PMF.bind_comm (PMF.uniformOfFintype (ZMod (F.order d)))]
-  refine Probability.PMF.bind_apply_le_add_const_on_support
-    (PMF.uniformOfFintype (ZMod (F.order d))) true fun b _ => ?_
-  refine (congrArg (fun p : PMF Bool => p true)
-    (PMF.bind_const (PMF.uniformOfFintype (ZMod (F.order d))) _).symm).trans_le ?_
-  exact Probability.PMF.bind_apply_le_add_const_on_support _ true fun a _ =>
-    hslack ▸ hpt d hd a b
+  simpa only [Game.succProbability, ENNReal.coe_add,
+    ENNReal.coe_toNNReal (PMF.apply_ne_top _ true)] using
+    ENNReal.coe_le_coe.mpr
+      (uniform_units_bind_le_uniform_zmod _ _ ((2 * q : ℝ≥0) / 2 ^ κ) (by
+          have hzero (a : ZMod (F.order d)) :
+              ((oprfGapCDHRed F outBits A Z (fun _ => pure z)
+                  ⟨κ, d, F.encode d (a • F.generator d),
+                    F.encode d ((0 : ZMod (F.order d)) • F.generator d)⟩).run
+                  (fun req => pure (F.ddhFunctionOracle d 0 req.2))).eval.bind
+                  (fun guess => PMF.pure (decide (guess =
+                    F.encode d ((a * 0) • F.generator d)))) = PMF.pure true := by
+            simp only [oprfGapCDHRed, zero_smul, mul_zero, F.isElem_encode, Bool.and_self,
+              Bool.not_true, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.or_true,
+              ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.pure_bind, decide_true]
+          simp only [Game.succProbability, hzero, PMF.bind_const, PMF.pure_apply_self,
+            ENNReal.toNNReal_one])
+        (fun b => ENNReal.coe_le_coe.mp <| by
+          simp only [Game.succProbability, ENNReal.coe_add,
+            ENNReal.coe_toNNReal (PMF.apply_ne_top _ true)]
+          rw [PMF.bind_apply, tsum_pmf_mul_add]
+          calc _ = ∑' a : ZMod (F.order d), (PMF.uniformOfFintype (ZMod (F.order d))) a *
+                  ((ProbOracleComp.runWith
+                    (OracleComp.withBadFlag
+                      (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
+                    (absorbAdversary ∅ A Z κ z) ({}, false)).map
+                    fun (_, (_, bad)) => bad) true := by
+                simp only [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+            _ ≤ _ := tsum_le_tsum fun a =>
+                mul_le_mul_of_nonneg_left (hslack ▸ hpt d hd a b) zero_le))
 
 /-- Tight concrete `C = ∅` Gap-CDH bound on `oprfBadGame`. -/
 theorem succProbability_oprfBadGame_empty_le_gapCDH (F : DecodablePrimeOrderGroupFamily)
@@ -941,14 +980,15 @@ theorem succProbability_oprfBadGame_empty_le_gapCDH (F : DecodablePrimeOrderGrou
   refine succProbability_oprfBadGame_empty_le_gapCDH_of_pointwise F gen outBits A Z κ z q
     fun d _ a b => bad_empty_le_gapCDH_from_step_bound F outBits A Z κ z d a b q fun au => ?_
   have hrun := runWith_bad_le_win_of_closeTo
-    (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d b false))
-    (gapStepEval F outBits κ d au b) (gapStateProj F d au) (GapInv F d au b)
+    (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
+    (gapStepEval F outBits κ d au (b : ZMod (F.order d))) (gapStateProj F d au)
+    (GapInv F d au (b : ZMod (F.order d)))
     Prod.snd (fun st => st.solution.isSome) ((2 / 2 ^ κ : ℝ≥0) : ℝ≥0∞)
     (fun _ _ hb => hb)
-    (fun r st _ hw _ hx => gapStepEval_freeze F outBits κ d au b r st hw hx)
-    (fun r st hinv _ hx => gapStepEval_inv F outBits κ d au b r st hinv hx)
-    (fun r st hinv hb => gapStepEval_close F outBits κ d au b r st hinv hb)
-    hQ (gapInv_empty F d au b)
+    (fun r st _ hw _ hx => gapStepEval_freeze F outBits κ d au (b : ZMod (F.order d)) r st hw hx)
+    (fun r st hinv _ hx => gapStepEval_inv F outBits κ d au (b : ZMod (F.order d)) r st hinv hx)
+    (fun r st hinv hb => gapStepEval_close F outBits κ d au (b : ZMod (F.order d)) r st hinv hb)
+    hQ (gapInv_empty F d au (b : ZMod (F.order d)))
   rwa [gapStateProj_empty] at hrun
 
 /-- Concrete `C = ∅` UC advantage bound for `oprfReal` vs `(foprf, oprfSim)` under `GapCDH`. -/
@@ -1009,22 +1049,22 @@ theorem advantage_oprf_sampled_empty_le_gapCDH (F : DecodablePrimeOrderGroupFami
   refine succProbability_oprfBadGame_empty_le_gapCDH_of_pointwise F gen outBits A Z κ z q
     fun d hd a b => bad_empty_le_gapCDH_from_step_bound F outBits A Z κ z d a b q fun au => ?_
   have hrun := runWith_bad_le_win_of_lowered_closeTo descDecoder outBits elemCap κ d
-    (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d b false))
-    (gapStepEval F outBits κ d au b) (gapStateProj F d au)
+    (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (b : ZMod (F.order d)) false))
+    (gapStepEval F outBits κ d au (b : ZMod (F.order d))) (gapStateProj F d au)
     (fun s => UnifiedFits F outBits κ d s.1)
-    (GapReplyInv F outBits κ d) (GapInv F d au b)
+    (GapReplyInv F outBits κ d) (GapInv F d au (b : ZMod (F.order d)))
     Prod.snd (fun st => st.solution.isSome) ((2 / 2 ^ κ : ℝ≥0) : ℝ≥0∞)
     (fun r s hs ⟨rep, s', b'⟩ hx =>
-      withBadFlag_unifiedStep_replyFits F outBits κ ∅ d b false r s hs hx)
+      withBadFlag_unifiedStep_replyFits F outBits κ ∅ d (b : ZMod (F.order d)) false r s hs hx)
     (fun r st hst x hx =>
-      gapStepEval_replyFits F outBits κ d au b r st hst hx)
+      gapStepEval_replyFits F outBits κ d au (b : ZMod (F.order d)) r st hst hx)
     (fun _ _ hb => hb)
-    (fun r st _ hw _ hx => gapStepEval_freeze F outBits κ d au b r st hw hx)
-    (fun r st hst _ hx => gapStepEval_inv F outBits κ d au b r st hst hx)
-    (fun r st hst hb => gapStepEval_close F outBits κ d au b r st hst hb)
+    (fun r st _ hw _ hx => gapStepEval_freeze F outBits κ d au (b : ZMod (F.order d)) r st hw hx)
+    (fun r st hst _ hx => gapStepEval_inv F outBits κ d au (b : ZMod (F.order d)) r st hst hx)
+    (fun r st hst hb => gapStepEval_close F outBits κ d au (b : ZMod (F.order d)) r st hst hb)
     (helem d hd z hz) (hQ d hd z hz)
     (gapStateProj_empty F d au ▸ unifiedFits_empty F outBits κ d)
-    (gapReplyInv_empty F outBits κ d) (gapInv_empty F d au b)
+    (gapReplyInv_empty F outBits κ d) (gapInv_empty F d au (b : ZMod (F.order d)))
   rwa [gapStateProj_empty] at hrun
 
 /-- In `gapCDHWordGame`, the reply-windowed reduction `oprfGapCDHRedCut` has the exact same

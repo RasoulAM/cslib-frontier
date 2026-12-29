@@ -32,22 +32,24 @@ group parameters `d ← gen κ`.
 ┌────────────────────────────────────────────────────────────────────────────┐
 │  Protocol oprfReal = oprfHybrid^oprfRO  (Server P₀, Client P₁; group F)    │
 ├────────────────────────────────────────────────────────────────────────────┤
-│  Init(κ, C):   d ← gen κ; k ← ZMod (F.order d)                             │
+│  Init(κ, C):   d ← gen κ; k ← (ZMod (F.order d))ˣ                          │
 │  RO oprfRO:    H₁(d', x) ← (ZMod (F.order d'))ˣ • g_{d'}  (always ≠ 0)     │
 │                H₂(x, u)  ← {0, ..., 2^(outBits κ) - 1}                     │
 │                                                                            │
 │  Client P₁ (eval x)           Network (OPRFNetQ)         Server P₀ (allow) │
 │    h ← H₁(d, x)                                            allowed += 1    │
 │    r ← (ZMod q)ˣ                                                           │
-│    a := r • h   ──readBlinded──▶  a  ──deliverToServer──▶  if used<allowed │
-│                                                             ∧ authOk       │
-│                                                             ∧ isElem(d,a): │
+│    a := r • h   ──readBlinded──▶  a  ──deliverToServer──▶  if k%q≠0 ∧      │
+│                                                             used<allowed ∧ │
+│                                                             authOk ∧       │
+│                                                             isElem(d,a) ∧  │
+│                                                             a ≠ 0:         │
 │                                                            b := k • a      │
 │    if authOk    ◀──deliverToClient── b ◀──readResponse───  used += 1       │
-│     ∧ isElem(d,b):                                                         │
+│     ∧ isElem(d,b) ∧ b ≠ 0:                                                 │
 │      u := r⁻¹ • b             (C = ∅: authOk enforces recorded wire msgs)  │
 │      ready := H₂(x, u)        Server direct (serverEval x):                │
-│    (poll ──▶ ready)             H₂(x, k • H₁(d, x))                        │
+│    (poll ──▶ ready)             if k%q≠0 then H₂(x, k • H₁(d, x))          │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,16 +66,17 @@ group parameters `d ← gen κ`.
   `deliverToServer` accepts only the honest client's recorded `blindedMsg` (while
   `serverResp.isNone`), and `deliverToClient` accepts only the honest server's recorded
   `serverResp`, modeling an authenticated point-to-point channel. When a peer is corrupted
-  (`1 ∈ C` or `0 ∈ C`), the adversary may deliver arbitrary valid group words
-  (`F.isElem (d, ·) = true`); both `deliverToServer` and `deliverToClient` check `F.isElem (d, ·)`
-  before applying `F.smul` or `unblindWord` (matching the server-side group-membership check of
-  [BonehShoup2023], Section 11.6.3, Remark 11.3, p. 456).
-* **Identity element and zero key:** `F.isElem` accepts the identity element `F.encode d 0` on both
-  wires (harmless under `foprf`: `k • 0 = 0` leaks nothing on the server side and `H₂(x, 0)`
-  matches tag `0` on the client side; unlike deployed OPRF profiles that reject the identity), and
-  the server key `k` is drawn uniformly from all of `ZMod (F.order d)` (including `0`, matching
-  `PrimeOrderGroupFamily` / `GapCDH`). By contrast, `oprfROSample` draws `H₁(d, x)` from
-  `(ZMod (F.order d))ˣ • g`, so `H₁` never outputs `0`.
+  (`1 ∈ C` or `0 ∈ C`), the adversary may deliver arbitrary valid non-identity group words
+  (`F.isElem (d, ·) = true` and `· != F.encode d 0`); both `deliverToServer` and `deliverToClient`
+  check `F.isElem (d, ·)` and `· != F.encode d 0` before applying `F.smul` or `unblindWord`
+  (matching the server-side group-membership check of [BonehShoup2023], Section 11.6.3,
+  Remark 11.3, p. 456).
+* **Non-identity wire validation and nonzero server key:** Both `allowDeliverToServer` and
+  `allowDeliverToClient` reject the group identity `F.encode desc 0`, preventing a corrupted peer
+  from collapsing the unblinded element or server response to `0`. `oprfHybrid.init` draws the
+  server key `k` uniformly from `(ZMod (F.order d))ˣ` (never `0`), and `oprfHybridHandle` fails
+  closed on `serverEval` and `deliverToServer` if `s.key % F.order s.desc = 0`. Similarly,
+  `oprfROSample` draws `H₁(d, x)` from `(ZMod (F.order d))ˣ • g`, so `H₁` never outputs `0`.
 
 ## Scope
 
@@ -369,7 +372,7 @@ abbrev OPRFRealNetR (F : DecodablePrimeOrderGroupFamily) : Type :=
 structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
   /-- Public group description sampled at initialization. -/
   desc : F.Desc
-  /-- Server `0`'s secret key exponent in `{0, …, F.order desc - 1}` (including `0`). -/
+  /-- Server `0`'s nonzero secret key exponent in `{1, ..., F.order desc - 1}`. -/
   key : ℕ
   /-- Number of evaluations authorized by server `0`. -/
   allowed : ℕ := 0
@@ -388,21 +391,23 @@ structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
   ProbOracleComp.query (spec := partySpec 2 (OPRFROQuery F) OPRFROValue) (i, q)
 
 /-- Shared server-wire admission predicate for `deliverToServer a` across `oprfHybridHandle` and
-`simHandleNet`: requires server `0` honest, `used < allowed`, valid `F.isElem (desc, a)`, and
-(when client `1` is honest) no prior `serverResp` with `a` matching the pending blinded word. -/
+`simHandleNet`: requires server `0` honest, `used < allowed`, valid non-identity
+`F.isElem (desc, a)` and `a != F.encode desc 0`, and (when client `1` is honest) no prior
+`serverResp` with `a` matching the pending blinded word. -/
 @[expose] def allowDeliverToServer (F : DecodablePrimeOrderGroupFamily) (C : Finset (Fin 2))
     (desc : F.Desc) (used allowed : ℕ) (serverResp blinded : Option (List Bool))
     (a : List Bool) : Bool :=
   let authOk : Bool := if (1 : Fin 2) ∈ C then true else serverResp.isNone && (blinded == some a)
-  decide ((0 : Fin 2) ∉ C) && decide (used < allowed) && authOk && F.isElem (desc, a)
+  decide ((0 : Fin 2) ∉ C) && decide (used < allowed) && authOk &&
+    F.isElem (desc, a) && (a != F.encode desc 0)
 
 /-- Shared client-wire admission predicate for `deliverToClient b` across `oprfHybridHandle` and
-`simHandleNet`: requires client `1` honest, `F.isElem (desc, b)`, and (when server `0` is honest)
-`b` matching `serverResp`. -/
+`simHandleNet`: requires client `1` honest, valid non-identity `F.isElem (desc, b)` and
+`b != F.encode desc 0`, and (when server `0` is honest) `b` matching `serverResp`. -/
 @[expose] def allowDeliverToClient (F : DecodablePrimeOrderGroupFamily) (C : Finset (Fin 2))
     (desc : F.Desc) (serverResp : Option (List Bool)) (b : List Bool) : Bool :=
   let authOk : Bool := if (0 : Fin 2) ∈ C then true else serverResp == some b
-  decide ((1 : Fin 2) ∉ C) && authOk && F.isElem (desc, b)
+  decide ((1 : Fin 2) ∉ C) && authOk && F.isElem (desc, b) && (b != F.encode desc 0)
 
 /-- Explicit transition handler of `oprfHybrid F gen` on `OPRFProtoState F`. -/
 @[expose] noncomputable def oprfHybridHandle (F : DecodablePrimeOrderGroupFamily)
@@ -417,11 +422,13 @@ structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
       else match x with
         | .params => pure (some (.params s.desc), s)
         | .allow => pure (none, { s with allowed := s.allowed + 1 })
-        | .serverEval inp => do
-          let hOpt ← callRO 0 (.hashGroup s.desc inp)
-          let u := F.smul (s.desc, s.key, extractGroupElem hOpt)
-          let yOpt ← callRO 0 (.hashOut inp u)
-          return (some (.value (extractDigest yOpt)), s)
+        | .serverEval inp =>
+          if s.key % F.order s.desc == 0 then pure (none, s)
+          else do
+            let hOpt ← callRO 0 (.hashGroup s.desc inp)
+            let u := F.smul (s.desc, s.key, extractGroupElem hOpt)
+            let yOpt ← callRO 0 (.hashOut inp u)
+            return (some (.value (extractDigest yOpt)), s)
         | .eval _ | .poll => pure (none, s)
     else
       if (1 : Fin 2) ∈ C then pure (none, s)
@@ -444,8 +451,9 @@ structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
     | .readBlinded => pure (.msg (s.clientPending.map (·.blindedMsg)), s)
     | .readResponse => pure (.msg s.serverResp, s)
     | .deliverToServer a =>
-      if allowDeliverToServer F C s.desc s.used s.allowed s.serverResp
-          (s.clientPending.map (·.blindedMsg)) a then
+      if s.key % F.order s.desc != 0 &&
+          allowDeliverToServer F C s.desc s.used s.allowed s.serverResp
+            (s.clientPending.map (·.blindedMsg)) a then
         pure (.ack, { s with
           serverResp := some (F.smul (s.desc, s.key, a)), used := s.used + 1 })
       else pure (.ack, s)
@@ -467,8 +475,8 @@ structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
   State := OPRFProtoState F
   init := do
     let d ← gen κ
-    let k ← ProbComp.uniform (ZMod (F.order d))
-    return { desc := d, key := k.val }
+    let k ← ProbComp.uniform (ZMod (F.order d))ˣ
+    return { desc := d, key := (k : ZMod (F.order d)).val }
   handle q s := oprfHybridHandle F C q s }
 
 /-- Composed real-world Hashed-DH OPRF protocol `oprfHybrid^oprfRO`. -/
@@ -508,14 +516,39 @@ structure OPRFProtoState (F : DecodablePrimeOrderGroupFamily) : Type where
     | _ => pure (none, s₅)
   | _ => pure (none, s₃)
 
+/-- A nonzero residue in `ZMod (F.order d)` has nonzero remainder modulo `F.order d`. -/
+theorem mod_order_ne_zero_of_ne_zero (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {k : ℕ}
+    (hk : (k : ZMod (F.order d)) ≠ 0) : k % F.order d ≠ 0 :=
+  fun h => hk ((ZMod.natCast_eq_zero_iff k (F.order d)).mpr (Nat.dvd_of_mod_eq_zero h))
+
+/-- Blinding a nonzero group element by a unit scalar never yields the encoded identity. -/
+theorem blindWord_ne_encode_zero (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (r : (ZMod (F.order d))ˣ) {h : F.Carrier d} (hh : h ≠ 0) :
+    blindWord F d (UnitScalar.ofUnit r) (F.encode d h) ≠ F.encode d 0 := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  rw [blindWord_ofUnit_encode, Units.smul_def]
+  exact fun heq => hh ((smul_eq_zero.mp (F.encode_injective d heq)).resolve_left r.ne_zero)
+
+/-- Multiplying a blinded nonzero group element by a nonzero key never yields the identity. -/
+theorem smul_blindWord_ne_encode_zero (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    {k : ℕ} (hk : (k : ZMod (F.order d)) ≠ 0) (r : (ZMod (F.order d))ˣ) {h : F.Carrier d}
+    (hh : h ≠ 0) :
+    F.smul (d, k, blindWord F d (UnitScalar.ofUnit r) (F.encode d h)) ≠ F.encode d 0 := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  rw [blindWord_ofUnit_encode, F.smul_encode, Units.smul_def]
+  exact fun heq => hh ((smul_eq_zero.mp
+    ((smul_eq_zero.mp (F.encode_injective d heq)).resolve_left hk)).resolve_left r.ne_zero)
+
 /-- Honest-run correctness of `oprfHybridHandle` under `C = ∅`: against any deterministic oracle
-`(H₁, H₂)`, running `allow`, `eval x`, `readBlinded`, `deliverToServer`, `readResponse`,
-`deliverToClient`, and `poll` from an idle honest state with `s.used ≤ s.allowed` returns
+`(H₁, H₂)` with `H₁ s.desc x ≠ 0`, running `allow`, `eval x`, `readBlinded`, `deliverToServer`,
+`readResponse`, `deliverToClient`, and `poll` from an idle honest state with nonzero server key
+`(s.key : ZMod (F.order s.desc)) ≠ 0` and `s.used ≤ s.allowed` returns
 `some (.value (H₂ x (F.smul (s.desc, s.key, F.encode s.desc (H₁ s.desc x)))))` with probability
 `1`, regardless of the client's blinding scalar. -/
 theorem oprfHonestRun_eval (F : DecodablePrimeOrderGroupFamily)
     (H₁ : (d : F.Desc) → List Bool → F.Carrier d) (H₂ : List Bool → List Bool → ℕ)
     (x : List Bool) (s : OPRFProtoState F)
+    (hkey : (s.key : ZMod (F.order s.desc)) ≠ 0) (hH1 : H₁ s.desc x ≠ 0)
     (hp : s.clientPending = none) (hr : s.serverResp = none) (hu : s.used ≤ s.allowed) :
     (ProbOracleComp.runWith (fixedOPRFRO F H₁ H₂) (oprfHonestRun F x s) ()).map
         (fun ((out, _), _) => out) =
@@ -545,36 +578,43 @@ theorem oprfHonestRun_eval (F : DecodablePrimeOrderGroupFamily)
   simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure, PMF.pure_bind, heval,
     PMF.bind_bind, PMF.map_bind]
   refine (congrArg (PMF.bind _) (funext fun r => ?_)).trans (PMF.bind_const _ _)
-  have ha : F.isElem (s.desc,
-      blindWord F s.desc (UnitScalar.ofUnit r) (F.encode s.desc (H₁ s.desc x))) = true := by
-    rw [blindWord_ofUnit_encode, F.isElem_encode]
-  have hb : F.isElem (s.desc,
-      F.smul (s.desc, s.key,
-        blindWord F s.desc (UnitScalar.ofUnit r) (F.encode s.desc (H₁ s.desc x)))) = true := by
-    rw [blindWord_ofUnit_encode, F.smul_encode, F.isElem_encode]
-  have hunb : unblindWord F s.desc (UnitScalar.ofUnit r)
-      (F.smul (s.desc, s.key,
-        blindWord F s.desc (UnitScalar.ofUnit r) (F.encode s.desc (H₁ s.desc x)))) =
-      F.smul (s.desc, s.key, F.encode s.desc (H₁ s.desc x)) :=
-    unblindWord_smul_blindWord F s.desc s.key r (H₁ s.desc x)
-  have hlt : s.used < s.allowed + 1 := Nat.lt_succ_of_le hu
-  simp [oprfHybridHandle, allowDeliverToServer, allowDeliverToClient, s₁, hr, hlt, ha, hb,
-    callRO, fixedOPRFRO, hunb, extractDigest, -blindWord_ofUnit_encode,
-    -unblindWord_ofUnit_encode]
+  have ha := isElem_blindWord F s.desc (.ofUnit r) (F.isElem_encode s.desc (H₁ s.desc x))
+  have hb : F.isElem (s.desc, F.smul (s.desc, s.key,
+      blindWord F s.desc (.ofUnit r) (F.encode s.desc (H₁ s.desc x)))) = true :=
+    isElem_blindWord F s.desc ⟨s.key, 0⟩ ha
+  simp [oprfHybridHandle, allowDeliverToServer, allowDeliverToClient, s₁,
+    mod_order_ne_zero_of_ne_zero F s.desc hkey, hr, Nat.lt_succ_of_le hu, ha,
+    blindWord_ne_encode_zero F s.desc r hH1, hb,
+    smul_blindWord_ne_encode_zero F s.desc hkey r hH1, callRO, fixedOPRFRO,
+    unblindWord_smul_blindWord F s.desc s.key r (H₁ s.desc x), extractDigest,
+    -blindWord_ofUnit_encode, -unblindWord_ofUnit_encode]
 
 /-- Honest-run agreement with `serverEval`: under `C = ∅`, an honest oblivious evaluation of `x`
-returns the exact same output distribution as direct server evaluation `serverEval x`. -/
+with `H₁ s.desc x ≠ 0` returns the exact same output distribution as direct server evaluation
+`serverEval x` (evaluating the OPRF when `(s.key : ZMod (F.order s.desc)) ≠ 0`, and failing closed
+to `PMF.pure none` on both sides otherwise). -/
 theorem oprfHonestRun_eq_serverEval (F : DecodablePrimeOrderGroupFamily)
     (H₁ : (d : F.Desc) → List Bool → F.Carrier d) (H₂ : List Bool → List Bool → ℕ)
     (x : List Bool) (s : OPRFProtoState F)
+    (hH1 : H₁ s.desc x ≠ 0)
     (hp : s.clientPending = none) (hr : s.serverResp = none) (hu : s.used ≤ s.allowed) :
     (ProbOracleComp.runWith (fixedOPRFRO F H₁ H₂) (oprfHonestRun F x s) ()).map
         (fun ((out, _), _) => out) =
       (ProbOracleComp.runWith (fixedOPRFRO F H₁ H₂)
         (oprfHybridHandle F ∅ (.inl (0, .serverEval x)) s) ()).map
         (fun ((out, _), _) => out) := by
-  rw [oprfHonestRun_eval F H₁ H₂ x s hp hr hu]
-  simp [oprfHybridHandle, callRO, fixedOPRFRO, extractGroupElem, extractDigest]
+  by_cases hkey : (s.key : ZMod (F.order s.desc)) = 0
+  · have hmod : s.key % F.order s.desc = 0 :=
+      Nat.mod_eq_zero_of_dvd ((ZMod.natCast_eq_zero_iff s.key (F.order s.desc)).mp hkey)
+    simp only [oprfHonestRun, oprfHybridHandle, Fin.one_eq_zero_iff, Nat.reduceEqDiff,
+      Finset.notMem_empty, ↓reduceIte, hp, hr, hmod, bne_self_eq_false, Bool.false_and,
+      Bool.false_eq_true, beq_self_eq_true, callRO, fixedOPRFRO, extractGroupElem,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_sample,
+      ProbOracleComp.runWith_pure, PMF.pure_bind, PMF.bind_bind, PMF.map_bind, PMF.pure_map,
+      PMF.bind_const, Option.map_some]
+  · rw [oprfHonestRun_eval F H₁ H₂ x s hkey hH1 hp hr hu]
+    simp [oprfHybridHandle, mod_order_ne_zero_of_ne_zero F s.desc hkey, callRO, fixedOPRFRO,
+      extractGroupElem, extractDigest]
 
 /-! ### Protocol call budgets -/
 
@@ -585,7 +625,7 @@ theorem oprfHybrid_polyBounded (F : DecodablePrimeOrderGroupFamily)
     (oprfHybrid F gen).PolyBounded (pGen + Polynomial.C 2) := fun κ C => by
   rw [Polynomial.eval_add, Polynomial.eval_C]
   refine ⟨((hgen κ).bind fun d =>
-      (ProbComp.isQueryBounded_uniform (ZMod (F.order d))).bind_pure).mono (by omega),
+      (ProbComp.isQueryBounded_uniform (ZMod (F.order d))ˣ).bind_pure).mono (by omega),
     fun q s => ?_⟩
   rcases q with ⟨i, x⟩ | netQ
   · by_cases hi : i = 0
@@ -595,8 +635,10 @@ theorem oprfHybrid_polyBounded (F : DecodablePrimeOrderGroupFamily)
       · cases x with
         | serverEval inp =>
           simp only [oprfHybrid, StateT.run, oprfHybridHandle, hi, h0, ↓reduceIte, callRO]
-          exact ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ =>
-            (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind_pure).mono (by omega)
+          split_ifs
+          · exact OracleComp.IsCostBounded.pure _ _
+          · exact ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ =>
+              (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind_pure).mono (by omega)
         | params | allow | eval _ | poll =>
           simp only [oprfHybrid, StateT.run, oprfHybridHandle, hi, h0, ↓reduceIte]
           exact OracleComp.IsCostBounded.pure _ _
@@ -637,5 +679,36 @@ theorem oprfReal_polyBounded (F : DecodablePrimeOrderGroupFamily)
     (hgen : ∀ κ, (gen κ).IsQueryBounded (pGen.eval κ)) :
     (oprfReal F gen outBits).PolyBounded ((pGen + Polynomial.C 2 + 1) * (1 + 1) + 1) :=
   compose_polyBounded (oprfHybrid_polyBounded F hgen) (oprfRO_polyBounded F outBits)
+
+-- Guard witness: `oprfHybrid.init` always samples a nonzero key `1 ≤ s.key < F.order s.desc`.
+private example (F : DecodablePrimeOrderGroupFamily) (gen : ℕ → ProbComp F.Desc)
+    (κ : ℕ) (C : Finset (Fin 2)) {s : OPRFProtoState F}
+    (hs : s ∈ ((oprfHybrid F gen κ C).init).eval.support) :
+    1 ≤ s.key ∧ s.key < F.order s.desc := by
+  change s ∈ (do
+    let d ← gen κ
+    let k ← ProbComp.uniform (ZMod (F.order d))ˣ
+    return ({ desc := d, key := (k : ZMod (F.order d)).val } : OPRFProtoState F)).eval.support at hs
+  simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
+    PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hs
+  obtain ⟨d, -, k, -, rfl⟩ := hs
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  exact ⟨Nat.pos_of_ne_zero (fun h => k.ne_zero ((ZMod.val_eq_zero _).mp h)), ZMod.val_lt _⟩
+
+-- Guard witnesses: `allowDeliverToServer` rejects identity `F.encode d 0` under `C = {1}` even
+-- when tickets remain, and `allowDeliverToClient` rejects identity `F.encode d 0` under `C = {0}`.
+private example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) :
+    allowDeliverToServer F {1} d 0 1 none none (F.encode d 0) = false ∧
+    allowDeliverToClient F {0} d none (F.encode d 0) = false := by
+  simp [allowDeliverToServer, allowDeliverToClient]
+
+-- Guard witnesses: `oprfHybridHandle` fails closed on a zero-key state for both `serverEval`
+-- (under `C = ∅`) and `deliverToServer` with a valid non-identity generator word (under `C = {1}`).
+private example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (inp : List Bool) :
+    let s0 : OPRFProtoState F := { desc := d, key := 0, allowed := 1 }
+    oprfHybridHandle F ∅ (.inl (0, .serverEval inp)) s0 = pure (none, s0) ∧
+    oprfHybridHandle F {1} (.inr (.deliverToServer (F.encode d (F.generator d)))) s0 =
+      pure (.ack, s0) := by
+  simp [oprfHybridHandle]
 
 end Cslib.Crypto.Protocols.UC.OPRF

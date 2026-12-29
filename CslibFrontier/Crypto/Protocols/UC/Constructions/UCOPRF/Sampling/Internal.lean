@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerCommon
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Tactic.SuppCases
 
@@ -40,9 +39,10 @@ duplicating the case analyses, and keeps error-budget arithmetic in `ℕ`.
   `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.SubClose.bind_left`,
   `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.SubClose.runWith_sample_bind`: closure rules for
   `SubClose`.
-* `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.subClose_sampleExp`,
+* `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.subClose_sampleNonzeroExp`,
   `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.subClose_sampleUnitElem_of`: single-draw
-  `SubClose` bounds for `PrimeOrderGroupFamily.sampleExp` and `sampleUnitElem` approximations.
+  `SubClose` bounds for `PrimeOrderGroupFamily.sampleNonzeroExp` and `sampleUnitElem`
+  approximations.
 * `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.closeTo_runWith_of_subClose`,
   `Cslib.Crypto.Protocols.UC.OPRF.SamplingInternal.closeTo_runWith_of_lowered_subClose`: lifting a
   per-step `SubClose` bound of budget `c` to `(c * q) / 2 ^ κ` over a `q`-query-bounded or
@@ -115,27 +115,33 @@ theorem SubClose.runWith_sample_bind {κ k : ℕ} {Q S α β γ : Type} {spec : 
   simpa only [PMF.bind_map, Function.comp_def] using
     h.bind_left (fun a => ProbOracleComp.runWith o (f a) s)
 
-/-- `PrimeOrderGroupFamily.sampleExp κ d` is `1 / 2 ^ κ`-`SubClose` to uniform `ZMod (F.order d)`
-mapped through `ZMod.val`. -/
-theorem subClose_sampleExp (F : DecodablePrimeOrderGroupFamily) (κ : ℕ) (d : F.Desc) :
-    SubClose κ (F.toPrimeOrderGroupFamily.sampleExp κ d).eval
-      ((ProbComp.uniform (ZMod (F.order d))).eval.map ZMod.val) 1 := by
-  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+/-- `PrimeOrderGroupFamily.sampleNonzeroExp κ d` is `1 / 2 ^ κ`-`SubClose` to uniform
+`(ZMod (F.order d))ˣ` mapped through `fun u => (u : ZMod (F.order d)).val`. -/
+theorem subClose_sampleNonzeroExp (F : DecodablePrimeOrderGroupFamily) (κ : ℕ) (d : F.Desc) :
+    SubClose κ (F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d).eval
+      ((ProbComp.uniform (ZMod (F.order d))ˣ).eval.map
+        (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)).val)) 1 := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   rw [ProbComp.eval_uniform]
-  have hL : (F.toPrimeOrderGroupFamily.sampleExp κ d).eval =
-      ((F.toPrimeOrderGroupFamily.sampleExp κ d).eval.map
+  have hL : (F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d).eval =
+      ((F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d).eval.map
         (Nat.cast : ℕ → ZMod (F.order d))).map ZMod.val := by
     rw [PMF.map_comp]
-    conv_lhs => rw [← PMF.map_id (F.toPrimeOrderGroupFamily.sampleExp κ d).eval]
+    conv_lhs => rw [← PMF.map_id (F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d).eval]
     refine PMF.map_congr_on_support _ _ _ fun r hr => ?_
     exact (ZMod.val_natCast_of_lt
-      (F.toPrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp hr)).symm
+      (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp κ d hr).2).symm
+  have hR : (PMF.uniformOfFintype (ZMod (F.order d))ˣ).map
+      (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)).val) =
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).map Units.val).map ZMod.val := by
+    rw [PMF.map_comp]; rfl
   refine ⟨?_, fun r hr => ?_⟩
-  · rw [hL, Nat.cast_one]
-    exact (F.toPrimeOrderGroupFamily.closeTo_uniform_sampleExp κ d).symm.map ZMod.val
-  · have hlt := F.toPrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp hr
-    exact (PMF.mem_support_map_iff _ _ _).mpr
-      ⟨(r : ZMod (F.order d)), by simp, ZMod.val_natCast_of_lt hlt⟩
+  · rw [hL, hR, Nat.cast_one]
+    exact (F.toPrimeOrderGroupFamily.closeTo_sampleNonzeroExp_units κ d).map ZMod.val
+  · have hlt := (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp κ d hr).2
+    have hne := F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp κ d hr
+    refine (PMF.mem_support_map_iff _ _ _).mpr ⟨Units.mk0 (r : ZMod (F.order d)) hne, by simp, ?_⟩
+    simpa only [Units.val_mk0] using ZMod.val_natCast_of_lt hlt
 
 /-- Package a `1 / 2 ^ κ` closeness bound and unit-support witness into `SubClose` against
 `sampleUnitElem F d`. -/

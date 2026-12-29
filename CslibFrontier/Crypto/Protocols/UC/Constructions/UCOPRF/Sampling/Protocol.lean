@@ -17,18 +17,17 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Fair-Coin Dyadic `2HashDH` UC OPRF Protocol and Sampling Bridge
 
-Replaces every exact, non-dyadic `ProbComp.uniform` draw over `ZMod (F.order d)` and
-`(ZMod (F.order d))ˣ` in `oprfRO`, `oprfHybrid`, and `oprfReal`
-(`CslibFrontier/Crypto/Protocols/UC/Constructions/UCOPRF/Protocol.lean`) with the
-fair-coin approximate samplers `PrimeOrderGroupFamily.sampleExp` and
-`PrimeOrderGroupFamily.sampleNonzeroExp`, computing modular inverses via Fermat's little theorem
-(`Turing.MultiTapeTM.powMod`). Part of `#8377`, `#11047`, and `#10521`.
+Replaces every exact, non-dyadic `ProbComp.uniform` draw over `(ZMod (F.order d))ˣ` in `oprfRO`,
+`oprfHybrid`, and `oprfReal`
+(`CslibFrontier/Crypto/Protocols/UC/Constructions/UCOPRF/Protocol.lean`) with the fair-coin
+approximate sampler `PrimeOrderGroupFamily.sampleNonzeroExp`, computing modular inverses via
+Fermat's little theorem (`Turing.MultiTapeTM.powMod`). Part of `#8377`, `#11047`, and `#10521`.
 
 Every output of `sampleUnitElemSampled F κ d` is a genuine unit of `ZMod (F.order d)` paired with
 its nonzero encoded group element, so honest-run correctness (`oprfHonestRunSampled_eval`) holds
-with exact probability `1`. Initialization draws `1` server key via `sampleExp`, and each
-activation of the composed `fro`-hybrid execution draws at most `2` nonzero exponents (honest
-client `eval` samples `H₁` and a blinding unit; `H₂` already uses `dyadicSample`), giving
+with exact probability `1`. Initialization draws `1` nonzero server key via `sampleNonzeroExp`,
+and each activation of the composed `fro`-hybrid execution draws at most `2` nonzero exponents
+(honest client `eval` samples `H₁` and a blinding unit; `H₂` already uses `dyadicSample`), giving
 `CloseTo` distance at most `(2 * q + 1) / 2 ^ κ` over any `q`-query-bounded or
 `oprfReplyCap`-lowered `q`-query-bounded (`OPRFElemBoundedAt`) absorbed execution.
 
@@ -201,8 +200,9 @@ noncomputable abbrev oprfROSampled (F : DecodablePrimeOrderGroupFamily) (outBits
       | some _ => pure (none, s)
   | q' => oprfHybridHandle F C q' s
 
-/-- Fair-coin two-party Hashed-DH (`2HashDH`) OPRF hybrid protocol, sampling the server key with
-`PrimeOrderGroupFamily.sampleExp` and client blinding scalars with `sampleUnitElemSampled`. -/
+/-- Fair-coin two-party Hashed-DH (`2HashDH`) OPRF hybrid protocol, sampling the nonzero server key
+with `PrimeOrderGroupFamily.sampleNonzeroExp` and client blinding scalars with
+`sampleUnitElemSampled`. -/
 @[expose] noncomputable def oprfHybridSampled (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) :
     HybridProtocol 2 OPRFInput (OPRFOutput F.Desc) OPRFNetQ (OPRFNetR F.Desc)
@@ -210,7 +210,7 @@ noncomputable abbrev oprfROSampled (F : DecodablePrimeOrderGroupFamily) (outBits
   State := OPRFProtoState F
   init := do
     let d ← gen κ
-    let k ← F.toPrimeOrderGroupFamily.sampleExp κ d
+    let k ← F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d
     return { desc := d, key := k }
   handle q s := oprfHybridSampledHandle F κ C q s }
 
@@ -241,10 +241,12 @@ noncomputable abbrev oprfROSampled (F : DecodablePrimeOrderGroupFamily) (outBits
 
 /-- Exact honest-run correctness of `oprfHybridSampledHandle` under `C = ∅`: because every draw of
 `sampleUnitElemSampled` is a genuine unit of `ZMod (F.order s.desc)`, unblinding cancels blinding
-with probability `1` against any deterministic oracle `(H₁, H₂)`. -/
+with probability `1` against any deterministic oracle `(H₁, H₂)` with `H₁ s.desc x ≠ 0` from any
+idle honest state with nonzero server key `(s.key : ZMod (F.order s.desc)) ≠ 0`. -/
 theorem oprfHonestRunSampled_eval (F : DecodablePrimeOrderGroupFamily) (κ : ℕ)
     (H₁ : (d : F.Desc) → List Bool → F.Carrier d) (H₂ : List Bool → List Bool → ℕ)
     (x : List Bool) (s : OPRFProtoState F)
+    (hkey : (s.key : ZMod (F.order s.desc)) ≠ 0) (hH1 : H₁ s.desc x ≠ 0)
     (hp : s.clientPending = none) (hr : s.serverResp = none) (hu : s.used ≤ s.allowed) :
     (ProbOracleComp.runWith (fixedOPRFRO F H₁ H₂) (oprfHonestRunSampled F κ x s) ()).map
         (fun ((out, _), _) => out) =
@@ -272,18 +274,16 @@ theorem oprfHonestRunSampled_eval (F : DecodablePrimeOrderGroupFamily) (κ : ℕ
     PMF.bind_bind, PMF.map_bind]
   refine (PMF.bind_congr_on_support _ _ _ fun ⟨sc, w⟩ hmem => ?_).trans (PMF.bind_const _ _)
   obtain ⟨r, rfl, -⟩ := mem_support_sampleUnitElemSampled F κ s.desc hmem
-  have ha : F.isElem (s.desc,
-      blindWord F s.desc (.ofUnit r) (F.encode s.desc (H₁ s.desc x))) = true := by
-    rw [blindWord_ofUnit_encode, F.isElem_encode]
-  have hb : F.isElem (s.desc,
-      F.smul (s.desc, s.key,
-        blindWord F s.desc (.ofUnit r) (F.encode s.desc (H₁ s.desc x)))) = true := by
-    rw [blindWord_ofUnit_encode, F.smul_encode, F.isElem_encode]
-  have hunb := unblindWord_smul_blindWord F s.desc s.key r (H₁ s.desc x)
-  have hlt : s.used < s.allowed + 1 := Nat.lt_succ_of_le hu
+  have ha := isElem_blindWord F s.desc (.ofUnit r) (F.isElem_encode s.desc (H₁ s.desc x))
   simp [oprfHybridSampledHandle, oprfHybridHandle, allowDeliverToServer, allowDeliverToClient, s₁,
-    hr, hlt, ha, hb, callRO, fixedOPRFRO, hunb, extractDigest, -blindWord_ofUnit_encode,
-    -unblindWord_ofUnit_encode]
+    mod_order_ne_zero_of_ne_zero F s.desc hkey, hr, Nat.lt_succ_of_le hu, ha,
+    blindWord_ne_encode_zero F s.desc r hH1,
+    show F.isElem (s.desc, F.smul (s.desc, s.key,
+      blindWord F s.desc (.ofUnit r) (F.encode s.desc (H₁ s.desc x)))) = true from
+      isElem_blindWord F s.desc ⟨s.key, 0⟩ ha,
+    smul_blindWord_ne_encode_zero F s.desc hkey r hH1, callRO, fixedOPRFRO,
+    unblindWord_smul_blindWord F s.desc s.key r (H₁ s.desc x), extractDigest,
+    -blindWord_ofUnit_encode, -unblindWord_ofUnit_encode]
 
 /-! ### Protocol closeness bridge: `oprfRealSampled` vs `oprfReal` -/
 
@@ -342,10 +342,13 @@ private theorem subClose_hybrid_inl (F : DecodablePrimeOrderGroupFamily) (outBit
   rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl
   · cases x with
     | serverEval _ =>
-      simp only [oprfHybridSampledHandle, oprfHybridHandle, ↓reduceIte, hi, callRO,
-        ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure]
-      exact (subClose_partyRO F outBits κ C 0 (.hashGroup p.desc _) ro).bind (k₂ := 1)
-        fun ⟨_, ro₁⟩ _ => (subClose_partyRO F outBits κ C 0 (.hashOut _ _) ro₁).bind_left _
+      simp only [oprfHybridSampledHandle, oprfHybridHandle, ↓reduceIte, hi, callRO]
+      split_ifs
+      · exact subClose_runWith_pure _ _ _ _
+      · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+          ProbOracleComp.runWith_pure]
+        exact (subClose_partyRO F outBits κ C 0 (.hashGroup p.desc _) ro).bind (k₂ := 1)
+          fun ⟨_, ro₁⟩ _ => (subClose_partyRO F outBits κ C 0 (.hashOut _ _) ro₁).bind_left _
     | _ =>
       simp only [oprfHybridSampledHandle, oprfHybridHandle, ↓reduceIte, hi]
       exact subClose_runWith_pure _ _ _ _
@@ -395,9 +398,7 @@ private theorem subClose_realFnStep (F : DecodablePrimeOrderGroupFamily) (outBit
     cases netQ with
     | deliverToServer a =>
       dsimp only [oprfHybridHandle]
-      cases allowDeliverToServer F C p.desc p.used p.allowed p.serverResp
-          (p.clientPending.map (·.blindedMsg)) a <;>
-        simp only [Bool.false_eq_true, ↓reduceIte] <;> exact subClose_runWith_pure _ _ _ _
+      split_ifs <;> exact subClose_runWith_pure _ _ _ _
     | deliverToClient b =>
       dsimp only [oprfHybridHandle]
       cases p.clientPending with
@@ -482,11 +483,13 @@ private theorem realFn_inl_fits {F : DecodablePrimeOrderGroupFamily} {outBits : 
       exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, ⟨hs.desc, hs.resp, hs.pend, hs.ready, hs.ro⟩⟩
     | eval _ | poll => exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
     | serverEval _ =>
-      supp_cases hx [callRO, fnPartyRO, hi, runWith_norm, pmf_norm] with
-        ⟨⟨_, _⟩, h1, ⟨v₂, _⟩, h2, rfl⟩
-      obtain ⟨hv₂, hro₂⟩ := stepROFn_fits (stepROFn_fits hs.ro _ h1).2 _ h2
-      cases v₂ <;> first | exact hv₂.elim |
-        exact ⟨hv₂, ⟨hs.desc, hs.resp, hs.pend, hs.ready, hro₂⟩⟩
+      split_ifs at hx
+      · exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
+      · supp_cases hx [callRO, fnPartyRO, hi, runWith_norm, pmf_norm] with
+          ⟨⟨_, _⟩, h1, ⟨v₂, _⟩, h2, rfl⟩
+        obtain ⟨hv₂, hro₂⟩ := stepROFn_fits (stepROFn_fits hs.ro _ h1).2 _ h2
+        cases v₂ <;> first | exact hv₂.elim |
+          exact ⟨hv₂, ⟨hs.desc, hs.resp, hs.pend, hs.ready, hro₂⟩⟩
   · simp only [oprfHybridHandle, Fin.one_eq_zero_iff, Nat.reduceEqDiff, ↓reduceIte, hi] at hx
     cases inp with
     | params => exact eq_of_mem_map_runWith_pure hx ▸ ⟨hs.desc, hs⟩
@@ -529,23 +532,24 @@ private theorem realFnHandler_replyFits (F : DecodablePrimeOrderGroupFamily) (ou
     | readResponse => exact eq_of_mem_map_runWith_pure hx ▸ ⟨match hr : p.serverResp with
         | none => trivial | some w => hs.resp w hr, hs⟩
     | deliverToServer a =>
-      cases hall : allowDeliverToServer F C p.desc p.used p.allowed p.serverResp
-          (p.clientPending.map (·.blindedMsg)) a <;>
-        simp only [hall, Bool.false_eq_true, ↓reduceIte] at hx
-      · exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
-      · have hlen := (length_smul_le_elemLenBound_of_isElem F (a := p.key)
-          (allowDeliverToServer_parts hall).2.2.2).trans_eq (congrArg F.elemLenBound hs.desc)
+      by_cases hcond : (p.key % F.order p.desc != 0 &&
+          allowDeliverToServer F C p.desc p.used p.allowed p.serverResp
+            (p.clientPending.map (·.blindedMsg)) a) = true
+      · simp only [hcond, ↓reduceIte] at hx
+        have hall := ((Bool.and_eq_true _ _).mp hcond).2
+        have hlen := (length_smul_le_elemLenBound_of_isElem F (a := p.key)
+          (allowDeliverToServer_parts hall).2.2.2.1).trans_eq (congrArg F.elemLenBound hs.desc)
         exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, ⟨hs.desc,
           fun _ h => Option.some.inj h ▸ hlen, hs.pend, hs.ready, hs.ro⟩⟩
+      · simp only [hcond] at hx
+        exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
     | deliverToClient b =>
       cases hp : p.clientPending <;> simp only [hp] at hx
       · exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
       · cases hall : allowDeliverToClient F C p.desc p.serverResp b <;>
           simp only [hall, Bool.false_eq_true, ↓reduceIte] at hx
         · exact eq_of_mem_map_runWith_pure hx ▸ ⟨trivial, hs⟩
-        · have h1 : (1 : Fin 2) ∉ C := by
-            simp only [allowDeliverToClient, Bool.and_eq_true, decide_eq_true_eq] at hall
-            exact hall.1.1
+        · have h1 : (1 : Fin 2) ∉ C := (allowDeliverToClient_parts hall).1
           supp_cases hx [callRO, fnPartyRO, h1, runWith_norm, pmf_norm] with ⟨⟨v, _⟩, hv, rfl⟩
           obtain ⟨hvf, hro₁⟩ := stepROFn_fits hs.ro _ hv
           rcases v with _ | _
@@ -592,16 +596,17 @@ private theorem closeTo_oprfRealSampled_of_run (F : DecodablePrimeOrderGroupFami
   dsimp only [oprfHybridSampled, StateT.run]
   simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
   refine CloseTo.bind_right (gen κ).eval fun d hd => ?_
-  have hR : ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
+  have hR : ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
         (ProbOracleComp.runWith (realFnHandler F outBits κ C) (absorbAdversary C A Z κ z)
-          ({ desc := d, key := k.val }, fun _ => none)).map Prod.fst) =
-      ((ProbComp.uniform (ZMod (F.order d))).eval.map ZMod.val).bind fun k =>
+          ({ desc := d, key := (k : ZMod (F.order d)).val }, fun _ => none)).map Prod.fst) =
+      ((ProbComp.uniform (ZMod (F.order d))ˣ).eval.map
+          (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)).val)).bind fun k =>
         (ProbOracleComp.runWith (realFnHandler F outBits κ C) (absorbAdversary C A Z κ z)
           ({ desc := d, key := k }, fun _ => none)).map Prod.fst := by
     rw [ProbComp.eval_uniform, PMF.bind_map]
     rfl
   rw [hR]
-  refine ((subClose_sampleExp F κ d).close.bind fun k _ => (hrun d hd k).map Prod.fst).mono
+  refine ((subClose_sampleNonzeroExp F κ d).close.bind fun k _ => (hrun d hd k).map Prod.fst).mono
     (le_of_eq ?_)
   rw [← ENNReal.coe_add, ← add_div]
   push_cast
@@ -649,6 +654,21 @@ theorem closeTo_eval_exec_oprfRealSampled_of_lowered (F : DecodablePrimeOrderGro
       (RealFits F outBits κ d) (fun x st _ => subClose_realFnStep F outBits κ C x st)
       (realFnHandler_replyFits F outBits κ C d) (helem d hd) (hQ d hd)
       ⟨rfl, nofun, nofun, nofun, fun _ _ h => nomatch h⟩
+
+-- Guard witness: `oprfHybridSampled.init` always samples a nonzero key in
+-- `1 ≤ s.key < F.order s.desc`.
+private example (F : DecodablePrimeOrderGroupFamily) (gen : ℕ → ProbComp F.Desc)
+    (κ : ℕ) (C : Finset (Fin 2)) {s : OPRFProtoState F}
+    (hs : s ∈ ((oprfHybridSampled F gen κ C).init).eval.support) :
+    1 ≤ s.key ∧ s.key < F.order s.desc := by
+  change s ∈ (do
+    let d ← gen κ
+    let k ← F.toPrimeOrderGroupFamily.sampleNonzeroExp κ d
+    return ({ desc := d, key := k } : OPRFProtoState F)).eval.support at hs
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+    PMF.mem_support_pure_iff] at hs
+  obtain ⟨d, -, k, hk, rfl⟩ := hs
+  exact F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp κ d hk
 
 end Cslib.Crypto.Protocols.UC.OPRF
 

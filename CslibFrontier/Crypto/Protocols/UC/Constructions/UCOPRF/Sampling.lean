@@ -27,7 +27,7 @@ distinguishing-advantage bounds for `oprfRealSampled` against
 `C : Finset (Fin 2)` (`∅`, `{0}`, `{1}`, `{0, 1}`). Part of `#8377`, `#11047`, and `#10521`.
 
 * **Protocol bridge (`Sampling.Protocol`):** `oprfRealSampled` vs `oprfReal` within
-  `(2 * q + 1) / 2 ^ κ` (`1` `sampleExp` key draw + at most `2` `sampleNonzeroExp` draws per
+  `(2 * q + 1) / 2 ^ κ` (`1` `sampleNonzeroExp` key draw + at most `2` `sampleNonzeroExp` draws per
   query).
 * **Simulator bridge (`Sampling.Simulator`):** `oprfSimSampled` vs `oprfSim` against `foprf`
   within `(3 * q) / 2 ^ κ` (at most `3` approximate draws per activation).

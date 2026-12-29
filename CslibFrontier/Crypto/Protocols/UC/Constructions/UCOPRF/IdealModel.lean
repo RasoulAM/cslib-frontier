@@ -21,12 +21,12 @@ import CslibFrontier.Tactic.SuppCases
 
 This module lifts the ideal execution `(foprf, compSim oprfSim A)` onto a clean function-table
 `StateT _ PMF` handler `idealFnHandler` parameterized by a fixed sampled group description
-`d : F.Desc` and uniform simulated server key `k : ZMod (F.order d)` for every static corruption
-set `C : Finset (Fin 2)`. Together with `eval_exec_oprfReal_eq_realFn` (`Model.lean`), both real
-and ideal executions share the exact outer sampling `(gen κ).eval.bind fun d => uniform.bind fun k
-=>` and absorbed program `absorbAdversary C A Z κ z`, paired with their respective handlers and
-initial states (`({ desc := d, key := k.val }, fun _ => none)` on the real side vs. `{}` on the
-ideal side).
+`d : F.Desc` and uniform nonzero simulated server key `k : (ZMod (F.order d))ˣ` for every static
+corruption set `C : Finset (Fin 2)`. Together with `eval_exec_oprfReal_eq_realFn` (`Model.lean`),
+both real and ideal executions share the exact outer sampling `(gen κ).eval.bind fun d =>
+uniform.bind fun k =>` and absorbed program `absorbAdversary C A Z κ z`, paired with their
+respective handlers and initial states (`({ desc := d, key := (k : ZMod (F.order d)).val },
+fun _ => none)` on the real side vs. `{}` on the ideal side).
 
 `eval_exec_oprfIdeal_eq_idealFn` is an original state-representation lemma for the local typed
 pull and programmable-RO model (not a result taken from the literature).
@@ -119,14 +119,15 @@ theorem stepH1Fn_support (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
   classical
   cases hx : h1 x <;> supp_cases hm [stepH1Fn, RandomOracle.answer, hx] <;> simp [hx]
 
-/-- Decompose `allowDeliverToServer ... = true` into its four checked guards. -/
+/-- Decompose `allowDeliverToServer ... = true` into its five checked guards. -/
 theorem allowDeliverToServer_parts {F : DecodablePrimeOrderGroupFamily} {C : Finset (Fin 2)}
     {d : F.Desc} {sUsed allowed : ℕ} {resp blinded : Option (List Bool)} {a : List Bool}
     (h : allowDeliverToServer F C d sUsed allowed resp blinded a = true) :
     (0 : Fin 2) ∉ C ∧ sUsed < allowed ∧
       (if (1 : Fin 2) ∈ C then true else resp.isNone && (blinded == some a)) = true ∧
-      F.isElem (d, a) = true := by
-  simpa only [allowDeliverToServer, Bool.and_eq_true, decide_eq_true_eq, and_assoc] using h
+      F.isElem (d, a) = true ∧ a ≠ F.encode d 0 := by
+  simpa only [allowDeliverToServer, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq,
+    and_assoc] using h
 
 open Classical in
 /-- Evaluate one `H₁(d', x)` query (`d' ≠ d`) lazily. -/
@@ -416,7 +417,8 @@ private noncomputable def idealKernel (F : DecodablePrimeOrderGroupFamily) (d : 
     (st : OPRFSimState F × OPRFState F.Desc) :
     PMF (ZMod (F.order d) × IdealFnState F d) :=
   match st.1.core with
-  | none => (PMF.uniformOfFintype (ZMod (F.order d))).map fun k => (k, toIdealFnNone F d st.2)
+  | none => (PMF.uniformOfFintype (ZMod (F.order d))ˣ).map fun k =>
+      ((k : ZMod (F.order d)), toIdealFnNone F d st.2)
   | some c => PMF.pure ((c.key : ZMod (F.order d)), toIdealFnCore F d c st.2)
 
 private noncomputable def idealFnKeyHandler (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ)
@@ -768,7 +770,7 @@ private theorem runWith_simHandleNet (F : DecodablePrimeOrderGroupFamily)
     by_cases hcond : allowDeliverToServer F C c.desc c.serverUsed f.allowed c.simResp
         (Option.map Prod.snd c.simBlinded) a = true
     · simp only [toIdealFnCore, hcond, ↓reduceIte, runWith_norm, pmf_norm, ZMod.val_natCast,
-        smul_mod_order F c.desc c.key a (allowDeliverToServer_parts hcond).2.2.2]
+        smul_mod_order F c.desc c.key a (allowDeliverToServer_parts hcond).2.2.2.1]
     · simp [toIdealFnCore, hcond, runWith_norm]
   | deliverToClient b =>
     exact runWith_simHandleNet_deliver F gen outBits κ C c.desc b c f hsec hc hsc
@@ -937,13 +939,16 @@ private theorem ideal_step_withCore {R : Type} (F : DecodablePrimeOrderGroupFami
       ProbComp.eval_uniform, pmf_norm]
     refine congrArg (PMF.bind _) (funext fun k => ?_)
     have hmain := ideal_step_core_inner F gen outBits κ C f.param kSim kFn hkStep hkKey
-      ⟨sec, none⟩ f ⟨hsec, rfl, hsc, hcc⟩ { desc := f.toStatus.param, key := k.val }
+      ⟨sec, none⟩ f ⟨hsec, rfl, hsc, hcc⟩
+      { desc := f.toStatus.param, key := (k : ZMod (F.order f.param)).val }
       ⟨rfl, fun _ _ => nofun, fun _ _ => nofun⟩
-    have h0 : toIdealFnCore F f.param { desc := f.toStatus.param, key := k.val } f =
+    have h0 : toIdealFnCore F f.param
+        { desc := f.toStatus.param, key := (k : ZMod (F.order f.param)).val } f =
         toIdealFnNone F f.param f := rfl
-    have hkval : (({ desc := f.toStatus.param, key := k.val } : OPRFSimCore F).key :
-        ZMod (F.order f.param)) = k := ZMod.natCast_zmod_val k
-    simp only [h0, hkval, idealKernel, pure_bind, Equiv.prodAssoc_apply] at hmain ⊢
+    have hkval : (({ desc := f.toStatus.param, key := (k : ZMod (F.order f.param)).val } :
+        OPRFSimCore F).key : ZMod (F.order f.param)) = (k : ZMod (F.order f.param)) :=
+      ZMod.natCast_zmod_val (k : ZMod (F.order f.param))
+    simp only [h0, hkval, idealKernel, pure_bind, Equiv.prodAssoc_apply, pmf_norm] at hmain ⊢
     exact hmain
   · obtain ⟨-, ⟨hsec, rfl, hsc, hcc⟩, hcore⟩ := hst
     rw [runWith_simWithCore, PMF.bind_map]
@@ -998,10 +1003,13 @@ private theorem ideal_step_inl (F : DecodablePrimeOrderGroupFamily) (gen : ℕ �
     cases hc : sim.core with
     | none =>
       simp only [idealKernel, hc, idealFnKeyHandler, pmf_norm]
-      rw [show (fun k => (idealFnHandler F outBits κ C d k (.inl (i, x)) (toIdealFnNone F d f)).map
-          fun r => (r.1, (k, r.2))) = fun k => (foprfOnInput outBits i x f).eval.map
-          fun r => (r.1, (k, toIdealFnNone F d r.2)) from funext fun k =>
-            idealFnHandler_inl_comm F outBits κ C d hi x f hsec hpar hcc k none]
+      rw [show (fun k : (ZMod (F.order d))ˣ =>
+          (idealFnHandler F outBits κ C d (k : ZMod (F.order d)) (.inl (i, x))
+            (toIdealFnNone F d f)).map fun r => (r.1, ((k : ZMod (F.order d)), r.2))) =
+          fun k : (ZMod (F.order d))ˣ => (foprfOnInput outBits i x f).eval.map
+            fun r => (r.1, ((k : ZMod (F.order d)), toIdealFnNone F d r.2)) from funext fun k =>
+            idealFnHandler_inl_comm F outBits κ C d hi x f hsec hpar hcc
+              (k : ZMod (F.order d)) none]
       simp only [← PMF.bind_pure_comp, Function.comp_def]
       exact PMF.bind_comm _ _ _
     | some c =>
@@ -1149,7 +1157,7 @@ private theorem ideal_step (F : DecodablePrimeOrderGroupFamily) (gen : ℕ → P
 
 /-- **Universal function-table ideal execution equation:** for every corruption set `C`, adversary
 `A`, environment `Z`, and `(κ, z)`, the ideal `(foprf, compSim oprfSim A)` execution equals
-sampling `d ← gen κ` and uniform `k : ZMod (F.order d)` and running `idealFnHandler`. -/
+sampling `d ← gen κ` and uniform nonzero `k : (ZMod (F.order d))ˣ` and running `idealFnHandler`. -/
 theorem eval_exec_oprfIdeal_eq_idealFn (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) {AdvQ AdvR : Type}
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
@@ -1157,8 +1165,8 @@ theorem eval_exec_oprfIdeal_eq_idealFn (F : DecodablePrimeOrderGroupFamily)
     (κ : ℕ) (z : List Bool) :
     (exec (foprf gen outBits).toProtocol (compSim (oprfSim F outBits) A) C Z κ z).eval =
       (gen κ).eval.bind fun d =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-          (ProbOracleComp.runWith (idealFnHandler F outBits κ C d k)
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+          (ProbOracleComp.runWith (idealFnHandler F outBits κ C d (k : ZMod (F.order d)))
             (absorbAdversary C A Z κ z) {}).map Prod.fst := by
   rw [exec_compSim, exec, SSP.eval_run_eq_runWith]
   simp only [execMachine, oprfSim, foprf, IdealFunctionality.toProtocol, corruptRouter,
@@ -1178,10 +1186,11 @@ theorem eval_exec_oprfIdeal_eq_idealFn (F : DecodablePrimeOrderGroupFamily)
   change (ProbOracleComp.runWith (oprfIdealHandler F gen outBits κ C)
       (absorbAdversary C A Z κ z) _).map Prod.fst = _
   rw [hker]
-  simp only [idealKernel, toIdealFnNone, RandomOracle.ofList_nil, PMF.bind_map]
+  simp only [idealKernel, toIdealFnNone, RandomOracle.ofList_nil, pmf_norm]
   refine congrArg (PMF.bind _) (funext fun k => ?_)
-  exact (ProbOracleComp.runWith_map_fst_of_represent (idealFnHandler F outBits κ C d k)
-    (idealFnKeyHandler F outBits κ C d) (fun s => (k, s)) (fun _ _ => rfl)
+  exact (ProbOracleComp.runWith_map_fst_of_represent
+    (idealFnHandler F outBits κ C d (k : ZMod (F.order d)))
+    (idealFnKeyHandler F outBits κ C d) (fun s => ((k : ZMod (F.order d)), s)) (fun _ _ => rfl)
     (absorbAdversary C A Z κ z) {}).symm
 
 end Cslib.Crypto.Protocols.UC.OPRF

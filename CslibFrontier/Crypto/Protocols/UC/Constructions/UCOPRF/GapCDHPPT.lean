@@ -38,8 +38,8 @@ strict oracle-PPT Gap-CDH adversary via `isOraclePPTOn_oprfGuardedWindowDrawRun`
   `(compSim (oprfSim F outBits) A).IsPPT` (in particular, an uncomputable `A` is admitted when `Z`
   ignores `A`).
 * `oprfSim` and `oprfReal` sample exact non-dyadic `ProbComp.uniform` distributions over
-  `ZMod (F.order d)` and `(ZMod (F.order d))ˣ`, so `oprfSim` is provably not `Adversary.IsPPT` as
-  written in this library's exact fair-coin `MultiTapePTM` model (witnessed concretely on `d23` in
+  `(ZMod (F.order d))ˣ`, so `oprfSim` is provably not `Adversary.IsPPT` as written in this
+  library's exact fair-coin `MultiTapePTM` model (witnessed concretely on `d23` in
   `CslibFrontierTests.Crypto.UCOPRFHonestServer`).
 * The off-group element-length cap `elemCap` and `OPRFElemBoundedAt` hypothesis apply only to
   supported descriptors `d ∈ (gen κ).eval.support` and auxiliary inputs `z ∈ (draw κ).eval.support`.
@@ -320,17 +320,16 @@ theorem isOraclePPTOn_oprfGapCDHRedCut (F : DecodablePrimeOrderGroupFamily)
     (fun inp _ _ q st hg _ hst _ oracle ext _ _ _ hx =>
       oprfGapStep_state_preserve F outBits inp (Bool.and_eq_true _ _ |>.mp hg) q st hst
         oracle ext hx)
-  have hzero : ComputableInPolyTime
-      (fun inp : GapCDHInput F.toPrimeOrderGroupFamily => F.encode inp.groupParameters 0)
-      (encGapCDHInput F.toPrimeOrderGroupFamily) encBits :=
-    computableInPolyTime_encode_zero F (by fun_prop)
   have hcond : ComputableInPolyTime
       (fun inp : GapCDHInput F.toPrimeOrderGroupFamily =>
-        guard inp && (inp.leftPublic == F.encode inp.groupParameters 0))
+        guard inp && (inp.leftPublic == F.encode inp.groupParameters 0 ||
+          inp.rightPublic == F.encode inp.groupParameters 0))
       (encGapCDHInput F.toPrimeOrderGroupFamily) encBool := by
     dsimp only [guard]; fun_prop
   refine (IsOraclePPTOn.cond hcond
-    (hzero.isOraclePPTOn (Operation := Unit)) hcore).of_eq fun inp => by
+    ((computableInPolyTime_encode_zero F (d := GapCDHInput.groupParameters)
+      (by fun_prop)).isOraclePPTOn (Operation := Unit))
+    hcore).of_eq fun inp => by
     dsimp only [oprfGapCDHRedCut, oprfGapCDHRed, oprfGuardedWindowDrawRun, oprfRunInterpret, guard]
     simp only [absorbAdversary_dummy]
     split_ifs <;> simp_all

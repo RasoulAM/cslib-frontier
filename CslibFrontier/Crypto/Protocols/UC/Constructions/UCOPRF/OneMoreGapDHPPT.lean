@@ -37,8 +37,8 @@ negligible `C = {1}` sampled distinguishing advantage between `oprfReal` and
 * Assuming `(absorbAdversary {1} A Z).IsPPT` directly does not imply `A.IsPPT` or
   `(compSim (oprfSim F outBits) A).IsPPT`.
 * `oprfSim` and `oprfReal` sample exact non-dyadic `ProbComp.uniform` distributions over
-  `ZMod (F.order d)` and `(ZMod (F.order d))ˣ`, so `oprfSim` is provably not `Adversary.IsPPT` as
-  written in this library's exact fair-coin `MultiTapePTM` model (witnessed concretely on `d23` in
+  `(ZMod (F.order d))ˣ`, so `oprfSim` is provably not `Adversary.IsPPT` as written in this
+  library's exact fair-coin `MultiTapePTM` model (witnessed concretely on `d23` in
   `CslibFrontierTests.Crypto.UCOPRFHonestServer`).
 * The off-group element-length cap `elemCap` and `OPRFElemBoundedAt` hypothesis apply only to
   supported descriptors `d ∈ (gen κ).eval.support` and auxiliary inputs `z ∈ (draw κ).eval.support`.
@@ -242,29 +242,27 @@ private theorem oprfOMStep_state_preserve (F : DecodablePrimeOrderGroupFamily) (
           (64 * oprfExecPayloadLen F q +
             (32 * Q + 16 * F.elemLenBound inp.groupParameters +
               16 * outBits inp.secParam + 128)) := by
+  let B := 64 * oprfExecPayloadLen F q +
+    (32 * Q + 16 * F.elemLenBound inp.groupParameters + 16 * outBits inp.secParam + 128)
   have hinv_same : OMGrowthInv outBits inp.secParam (k + 1) st :=
     ⟨Nat.le_succ_of_le hst.1, hst.2.1, hst.2.2⟩
   have hsame {r : OPRFExecSpec F q}
       (h : x ∈ (ProbOracleComp.runWith oracle (pure (r, st)) ext).support) :
       OMGrowthInv outBits inp.secParam (k + 1) x.1.2 ∧
-        (encOMRedState x.1.2).length ≤ (encOMRedState st).length +
-          (64 * oprfExecPayloadLen F q +
-            (32 * Q + 16 * F.elemLenBound inp.groupParameters +
-              16 * outBits inp.secParam + 128)) := by
+        (encOMRedState x.1.2).length ≤ (encOMRedState st).length + B := by
     supp_cases h [runWith_norm]
     exact ⟨hinv_same, Nat.le_add_right _ _⟩
   simp only [oprfOMStep] at hstep
   split_ifs at hstep
   · exact hsame hstep
-  · rcases q with ⟨i, xq⟩ | (_ | (netQ | (⟨i, roQ⟩ | roQ)))
-    · dsimp only at hstep
-      split_ifs at hstep
+  · rcases q with ⟨i, xq⟩ | (_ | (netQ | (⟨i, roQ⟩ | roQ))) <;> dsimp only at hstep
+    · split_ifs at hstep
       · exact hsame hstep
       · cases xq with
         | allow =>
           supp_cases hstep [runWith_norm]
           have hsucc := length_encNat_add_le st.allowed 1
-          exact ⟨hinv_same, by enc_len [encOMRedState_apply, oprfExecPayloadLen]⟩
+          exact ⟨hinv_same, by enc_len [encOMRedState_apply, oprfExecPayloadLen, B]⟩
         | serverEval msg =>
           supp_cases hstep [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
             ProbOracleComp.runWith_pure, pmf_norm] with
@@ -272,7 +270,7 @@ private theorem oprfOMStep_state_preserve (F : DecodablePrimeOrderGroupFamily) (
           obtain ⟨_, hni', hh1Inv, hniL, hh1L⟩ := mem_support_ensureOMH1_len F hk hst oracle ext hm
           obtain ⟨_, htabInv, htabL⟩ := mem_support_stepTableList_len hst.2.2 htab
           dsimp only at htabInv htabL
-          exact ⟨⟨hni', hh1Inv, htabInv⟩, by enc_len [encOMRedState_apply, oprfExecPayloadLen]⟩
+          exact ⟨⟨hni', hh1Inv, htabInv⟩, by enc_len [encOMRedState_apply, oprfExecPayloadLen, B]⟩
         | _ => exact hsame hstep
     · exact hsame hstep
     · cases netQ with
@@ -281,13 +279,11 @@ private theorem oprfOMStep_state_preserve (F : DecodablePrimeOrderGroupFamily) (
         split_ifs at hstep
         · supp_cases hstep [queryOMDHEval, runWith_norm, pmf_norm] with ⟨⟨w, ext1⟩, -, rfl⟩
           have hsucc := length_encNat_add_le st.serverUsed 1
-          have hwl : (List.take (F.elemLenBound inp.groupParameters) w).length ≤
-              F.elemLenBound inp.groupParameters := List.length_take_le _ _
-          exact ⟨hinv_same, by enc_len [encOMRedState_apply, oprfExecPayloadLen]⟩
+          have hwl := List.length_take_le (F.elemLenBound inp.groupParameters) w
+          exact ⟨hinv_same, by enc_len [encOMRedState_apply, oprfExecPayloadLen, B]⟩
         · exact hsame hstep
       | _ => exact hsame hstep
-    · dsimp only at hstep
-      split_ifs at hstep
+    · split_ifs at hstep
       · supp_cases hstep [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure] with
           ⟨⟨⟨v, st''⟩, ext1⟩, hro, rfl⟩
         obtain ⟨hinv', hlen'⟩ := oprfOMROStep_state_preserve F outBits inp k Q hk roQ st hst oracle
@@ -325,7 +321,7 @@ theorem isOraclePPTOn_oprfOMGapDHRedCut (F : DecodablePrimeOrderGroupFamily)
         p.1.groupParameters)
         (encProd (encOneMoreGapDHInput F.toPrimeOrderGroupFamily) encUnary) F.encDesc)
     fun_prop
-  refine (isOraclePPTOn_oprfGuardedWindowDrawRun descDecoder outBits elemCap A Z draw {1}
+  have hcore := isOraclePPTOn_oprfGuardedWindowDrawRun descDecoder outBits elemCap A Z draw {1}
     (encState := encOMRedState) (secParam := OneMoreGapDHInput.secParam)
     (desc := OneMoreGapDHInput.groupParameters) (guard := fun _ => true)
     (step := oprfOMStep F outBits) ({} : OMRedState) (extract := OMRedState.solved) []
@@ -336,7 +332,12 @@ theorem isOraclePPTOn_oprfOMGapDHRedCut (F : DecodablePrimeOrderGroupFamily)
     64 (fun inp Q => 32 * Q + 16 * F.elemLenBound inp.groupParameters +
       16 * outBits inp.secParam + 128) hbase
     (fun inp k Q q st _ hk hinv _ oracle ext _ _ _ hx =>
-      oprfOMStep_state_preserve F outBits inp k Q hk q st hinv oracle ext hx)).of_eq fun inp => by
+      oprfOMStep_state_preserve F outBits inp k Q hk q st hinv oracle ext hx)
+  refine (IsOraclePPTOn.cond
+      (by fun_prop : ComputableInPolyTime
+        (fun inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily =>
+          inp.publicKey == F.encode inp.groupParameters 0) _ _)
+      F.isOraclePPTOn_oneMoreGapDHGuessZero hcore).of_eq fun inp => by
     dsimp only [oprfOMGapDHRedCut, oprfOMGapDHRed, oprfGuardedWindowDrawRun, oprfRunInterpret]
     simp only [absorbAdversary_dummy, ↓reduceIte]
 

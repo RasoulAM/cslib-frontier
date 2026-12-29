@@ -17,7 +17,7 @@ import CslibFrontier.Tactic.SuppCases
 
 Replaces every exact, non-dyadic `ProbComp.uniform` draw in `oprfSim`
 (`CslibFrontier/Crypto/Protocols/UC/Constructions/UCOPRF/Sim.lean`) with the
-fair-coin approximate samplers `PrimeOrderGroupFamily.sampleExp` and `sampleUnitElemSampled`,
+fair-coin approximate samplers `PrimeOrderGroupFamily.sampleNonzeroExp` and `sampleUnitElemSampled`,
 reusing `simQueryStatus`, `simSampleH2`, `simHandleNet`, `OPRFSimCore`, and `OPRFSimState` verbatim.
 Part of `#8377`, `#11047`, and `#10521`.
 
@@ -89,13 +89,13 @@ open scoped NNReal
 
 /-! ### Fair-coin dyadic unified simulator `oprfSimSampled` -/
 
-/-- Initialize `OPRFSimCore` from `st.param` using fair-coin `sampleExp κ st.param`. -/
+/-- Initialize `OPRFSimCore` from `st.param` using fair-coin `sampleNonzeroExp κ st.param`. -/
 @[expose] noncomputable def simInitCoreSampled (F : DecodablePrimeOrderGroupFamily) (κ : ℕ)
     (st : OPRFStatus F.Desc) (s : OPRFSimState F) : SimProg F (OPRFSimCore F) :=
   match s.core with
   | some c => pure c
   | none => do
-    let k ← ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleExp κ st.param)
+    let k ← ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleNonzeroExp κ st.param)
     return { desc := st.param, key := k }
 
 /-- Synchronize `simBlinded` with `st.pending` for an honest client (`1 ∉ C`) using
@@ -551,7 +551,7 @@ private theorem subClose_simWithCore {α : Type} (F : DecodablePrimeOrderGroupFa
     cases sim.core with
     | some _ => exact SubClose.refl _
     | none =>
-      exact (subClose_sampleExp F κ f.toStatus.param).runWith_sample_bind o f
+      exact (subClose_sampleNonzeroExp F κ f.toStatus.param).runWith_sample_bind o f
         (fun k => pure ({ desc := f.toStatus.param, key := k } : OPRFSimCore F))
   refine hinit.bind (k₂ := 2) fun ⟨c₀, f₀⟩ hc₀ => ?_
   obtain ⟨hc₀', hf₀⟩ := simInitCore_fits hs hc₀
@@ -743,7 +743,7 @@ private theorem simHandleNet_fits {F : DecodablePrimeOrderGroupFamily}
       simp only [hall, Bool.false_eq_true, ↓reduceIte] at hn
     · exact eq_of_mem_runWith_pure hn ▸ ⟨trivial, hc, hf, rfl⟩
     · have hlen := (length_smul_le_elemLenBound_of_isElem F (a := c.key)
-        (allowDeliverToServer_parts hall).2.2.2).trans_eq (congrArg F.elemLenBound hc.desc)
+        (allowDeliverToServer_parts hall).2.2.2.1).trans_eq (congrArg F.elemLenBound hc.desc)
       exact eq_of_mem_runWith_pure hn ▸ ⟨trivial, ⟨hc.desc, hc.blinded,
         fun _ h => Option.some.inj h ▸ hlen, hc.h1Other, hc.h2⟩, hf, rfl⟩
   | deliverToClient b =>
@@ -941,6 +941,23 @@ theorem closeTo_eval_exec_oprfSimSampled_of_lowered (F : DecodablePrimeOrderGrou
       (SimFits F outBits κ C d) (fun x s hs => subClose_idealStep F gen outBits κ C x s hs)
       (idealStep_replyFits F gen outBits κ C d) (helem d hd) (hQ d hd)
       ⟨rfl, ⟨rfl, rfl, nofun, fun _ h => nomatch h⟩, rfl, nofun⟩
+
+-- Guard witness: `simInitCoreSampled` always samples a nonzero key in
+-- `1 ≤ c.key < F.order st.param`.
+private example (F : DecodablePrimeOrderGroupFamily) (κ : ℕ) (st : OPRFStatus F.Desc)
+    {S : Type} (o : (q : OPRFIdealNetQ) → StateT S PMF (OPRFIdealNetR F)) (s₀ : S)
+    {c : OPRFSimCore F} {s₁ : S}
+    (hc : (c, s₁) ∈
+      (ProbOracleComp.runWith o (simInitCoreSampled F κ st { secParam := κ }) s₀).support) :
+    1 ≤ c.key ∧ c.key < F.order st.param := by
+  dsimp only [simInitCoreSampled] at hc
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_pure, PMF.bind_map, Function.comp_def] at hc
+  rw [PMF.mem_support_bind_iff] at hc
+  obtain ⟨k, hk, hc⟩ := hc
+  rw [PMF.mem_support_pure_iff, Prod.mk.injEq] at hc
+  rcases hc with ⟨rfl, -⟩
+  exact F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp κ st.param hk
 
 end Cslib.Crypto.Protocols.UC.OPRF
 

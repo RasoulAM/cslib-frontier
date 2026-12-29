@@ -93,7 +93,7 @@ theorem length_smul_le_elemLenBound_of_isElem (F : DecodablePrimeOrderGroupFamil
   exact F.length_smul_encode_le_elemLenBound d a x
 
 /-- Encoding the identity group element `0` is computable in polynomial time. -/
-theorem computableInPolyTime_encode_zero (F : DecodablePrimeOrderGroupFamily) {α : Type}
+@[fun_prop] theorem computableInPolyTime_encode_zero (F : DecodablePrimeOrderGroupFamily) {α : Type}
     {enc : α ↪ List Bool} {d : α → F.Desc} (hd : ComputableInPolyTime d enc F.encDesc) :
     ComputableInPolyTime (fun a => F.encode (d a) 0) enc encBits := by
   refine (F.computableInPolyTime_smul_comp hd (ComputableInPolyTime.const 0)
@@ -1351,7 +1351,7 @@ private theorem unifiedStep_replyFits (F : DecodablePrimeOrderGroupFamily) (outB
       simp only [unifiedStep] at hx
       split_ifs at hx with hall
       · have hlen := length_smul_le_elemLenBound_of_isElem F (a := k.val)
-          (allowDeliverToServer_parts hall).2.2.2
+          (allowDeliverToServer_parts hall).2.2.2.1
         exact htriv hx trivial { hs with resp := fun _ hw => Option.some.inj hw ▸ hlen }
       · exact htriv hx trivial hs
     | deliverToClient b =>

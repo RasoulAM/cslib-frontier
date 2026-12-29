@@ -113,13 +113,14 @@ theorem UnifiedState.ext {F : DecodablePrimeOrderGroupFamily} {d : F.Desc}
   subst h₁ h₂ h₃ h₄ h₅ h₆ h₇ h₈ h₉ h₁₀
   rfl
 
-/-- Decompose `allowDeliverToClient ... = true` into its three checked guards. -/
+/-- Decompose `allowDeliverToClient ... = true` into its four checked guards. -/
 theorem allowDeliverToClient_parts {F : DecodablePrimeOrderGroupFamily}
     {C : Finset (Fin 2)} {d : F.Desc} {resp : Option (List Bool)} {b : List Bool}
     (h : allowDeliverToClient F C d resp b = true) :
-    (1 : Fin 2) ∉ C ∧ ((0 : Fin 2) ∉ C → resp = some b) ∧ F.isElem (d, b) = true := by
-  simp only [allowDeliverToClient, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1, fun h0 => by simpa [h0, beq_iff_eq] using h.1.2, h.2⟩
+    (1 : Fin 2) ∉ C ∧ ((0 : Fin 2) ∉ C → resp = some b) ∧ F.isElem (d, b) = true ∧
+      b ≠ F.encode d 0 := by
+  simp only [allowDeliverToClient, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq] at h
+  exact ⟨h.1.1.1, fun h0 => by simpa [h0, beq_iff_eq] using h.1.1.2, h.1.2, h.2⟩
 
 open Classical in
 /-- Unified random-oracle transition kernel returning `(reply, (nextState, stepBad))`.
@@ -619,7 +620,7 @@ private theorem idealU_step_net_deliverClient (F : DecodablePrimeOrderGroupFamil
       simp only [Function.comp_def, unifiedUnflagged, unifiedStep, idealFnNetStep, idealToUnified,
         syncedPending, hp, hb, Option.bind_some, Option.map_some]
       by_cases hallow : allowDeliverToClient F C d g.st.simResp b = true
-      · obtain ⟨h1, hresp_of, -⟩ := allowDeliverToClient_parts hallow
+      · obtain ⟨h1, hresp_of, -, -⟩ := allowDeliverToClient_parts hallow
         by_cases h0 : (0 : Fin 2) ∈ C
         · simp only [hallow, h0, h1, ↓reduceIte, PMF.map_comp, PMF.bind_map, idealUKernel,
             idealToUnified, pendingDist, Function.comp_def, Prod.map, id_eq]
@@ -835,7 +836,7 @@ private theorem idealU_keep_net_deliverClient (F : DecodablePrimeOrderGroupFamil
     exact hinv
   | some sb =>
     by_cases hallow : allowDeliverToClient F C d st.simResp b = true
-    · obtain ⟨h1, hresp_of, -⟩ := allowDeliverToClient_parts hallow
+    · obtain ⟨h1, hresp_of, -, -⟩ := allowDeliverToClient_parts hallow
       cases hp : st.pending with
       | none => exact absurd (hinv.simBlinded_prop sb hb).1 (by simp [hp])
       | some inp =>
@@ -864,7 +865,7 @@ private theorem idealU_keep_net (F : DecodablePrimeOrderGroupFamily) (outBits : 
     by_cases hallow : allowDeliverToServer F C d st.serverUsed st.allowed st.simResp
         (st.simBlinded.map (·.blindedMsg)) a = true
     · supp_cases hnet [idealFnNetStep, hallow]
-      obtain ⟨_, hlt', hauth, -⟩ := allowDeliverToServer_parts hallow
+      obtain ⟨_, hlt', hauth, -, -⟩ := allowDeliverToServer_parts hallow
       by_cases h1 : (1 : Fin 2) ∈ C
       · exact ⟨hinv.clientCorrupt_pending, fun h => absurd h1 h.2, hinv.simBlinded_prop⟩
       · simp only [h1, ↓reduceIte, Bool.and_eq_true, Option.isNone_iff_eq_none,

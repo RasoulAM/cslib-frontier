@@ -76,7 +76,7 @@ open Cslib.Crypto Cslib.Crypto.Protocols.UC
 structure OPRFSimCore (F : DecodablePrimeOrderGroupFamily) : Type where
   /-- Public group description learned from `foprf.status`. -/
   desc : F.Desc
-  /-- Simulated server key exponent (used when `0 ∉ C`). -/
+  /-- Simulated nonzero server key exponent in `{1, ..., F.order desc - 1}` (used when `0 ∉ C`). -/
   key : ℕ
   /-- Trapdoor cache for `H₁(desc, x)`. -/
   h1Trapdoor : List (List Bool × UnitScalar) := []
@@ -116,14 +116,15 @@ abbrev SimProg (F : DecodablePrimeOrderGroupFamily) (α : Type) : Type :=
   | .inr (.status st) => return some st
   | _ => return none
 
-/-- Ensure `OPRFSimCore` is initialized from `st.param`. -/
+/-- Ensure `OPRFSimCore` is initialized from `st.param` with a uniform nonzero key in
+`(ZMod (F.order st.param))ˣ`. -/
 @[expose] noncomputable def simInitCore (F : DecodablePrimeOrderGroupFamily)
     (st : OPRFStatus F.Desc) (s : OPRFSimState F) : SimProg F (OPRFSimCore F) :=
   match s.core with
   | some c => pure c
   | none => do
-    let k ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order st.param)))
-    return { desc := st.param, key := k.val }
+    let k ← ProbOracleComp.sample (ProbComp.uniform (ZMod (F.order st.param))ˣ)
+    return { desc := st.param, key := (k : ZMod (F.order st.param)).val }
 
 /-- Synchronize `simBlinded` with `st.pending` for an honest client (`1 ∉ C`). -/
 @[expose] noncomputable def simSyncBlinded (F : DecodablePrimeOrderGroupFamily)
@@ -496,7 +497,7 @@ private theorem simWithCore_isQueryBounded {α : Type} (F : DecodablePrimeOrderG
     | some _ => exact .pure _ 1
     | none =>
       exact (Machine.isQueryBounded_sample
-        (ProbComp.isQueryBounded_uniform (ZMod (F.order st.param)))).bind_pure
+        (ProbComp.isQueryBounded_uniform (ZMod (F.order st.param))ˣ)).bind_pure
   have hsync : ∀ st c, OracleComp.IsQueryBounded (simSyncBlinded F C st c) 1 := fun st c => by
     unfold simSyncBlinded; split_ifs
     · exact .pure _ 1
@@ -543,5 +544,21 @@ theorem oprfSim_polyBounded (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ 
       exact .pure _ 6
   · exact simWithCore_isQueryBounded F C _ (B := 3)
       (fun _ c => (simHandleRO_isQueryBounded F outBits s.secParam C roQ c).bind_pure) s
+
+-- Guard witness: `simInitCore` always samples a nonzero key in `1 ≤ c.key < F.order st.param`.
+private example (F : DecodablePrimeOrderGroupFamily) (st : OPRFStatus F.Desc) (κ : ℕ)
+    {S : Type} (o : (q : OPRFIdealNetQ) → StateT S PMF (OPRFIdealNetR F)) (s₀ : S)
+    {c : OPRFSimCore F} {s₁ : S}
+    (hc : (c, s₁) ∈ (ProbOracleComp.runWith o (simInitCore F st { secParam := κ }) s₀).support) :
+    1 ≤ c.key ∧ c.key < F.order st.param := by
+  have : Fact (F.order st.param).Prime := ⟨F.prime_order st.param⟩
+  dsimp only [simInitCore] at hc
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+    ProbOracleComp.runWith_pure, ProbComp.eval_uniform, PMF.bind_map, Function.comp_def] at hc
+  rw [PMF.mem_support_bind_iff] at hc
+  obtain ⟨k, -, hc⟩ := hc
+  rw [PMF.mem_support_pure_iff, Prod.mk.injEq] at hc
+  rcases hc with ⟨rfl, -⟩
+  exact ⟨Nat.pos_of_ne_zero (fun h => k.ne_zero ((ZMod.val_eq_zero _).mp h)), ZMod.val_lt _⟩
 
 end Cslib.Crypto.Protocols.UC.OPRF

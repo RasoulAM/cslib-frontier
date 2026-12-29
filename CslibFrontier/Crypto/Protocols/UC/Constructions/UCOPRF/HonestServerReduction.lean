@@ -20,7 +20,7 @@ the call-bounded exact-sampling simulator `oprfSim` under a directly assumed
 protocols (`oprfReal.IsPPT`, `oprfHybrid.IsPPT`, `oprfRO.IsPPT`), as well as packaged
 `Computational.Witness`, `Computational.EmulatesOn`, and `Computational.BoundedEmulation`
 statements, are **not** proved here: `oprfSim` and `oprfReal` sample exact `ProbComp.uniform` over
-`ZMod (F.order d)` and `(ZMod (F.order d))ˣ`, so exact-law fair-coin `IsPPT` requires replacing
+`(ZMod (F.order d))ˣ`, so exact-law fair-coin `IsPPT` requires replacing
 exact uniform sampling with dyadic approximate sampling.
 
 Combines the exact corrupted-server simulation (`0 ∈ C`, `RealUnified.lean`), the tight
@@ -52,7 +52,7 @@ Two distinct layers are proved honestly and kept separate:
    (the reply-windowed reductions `oprfGapCDHRedCut` and `oprfOMGapDHRedCut` are certified
    `IsOraclePPTOn` unconditionally). Assuming `(absorbAdversary C A Z).IsPPT` does not imply
    `A.IsPPT` or `(compSim (oprfSim F outBits) A).IsPPT`; because simulator and protocol `IsPPT` are
-   unproved (exact `ZMod q` / `(ZMod q)ˣ` sampling is non-dyadic, making `oprfSim` provably not
+   unproved (exact `(ZMod q)ˣ` sampling is non-dyadic, making `oprfSim` provably not
    `Adversary.IsPPT` as written), this is an intermediate step and does not establish
    `Computational.EmulatesOn` or `BoundedEmulation`.
 
@@ -175,7 +175,7 @@ across every static corruption set `C : Finset (Fin 2)` under:
 
 Only the reply-windowed reductions `oprfGapCDHRedCut` and `oprfOMGapDHRedCut` are certified
 `IsOraclePPTOn`. `oprfSim.IsPPT` (provably false as written because exact `ProbComp.uniform`
-sampling over `ZMod (F.order d)` and `(ZMod (F.order d))ˣ` is non-dyadic), `oprfReal.IsPPT`, and
+sampling over `(ZMod (F.order d))ˣ` is non-dyadic), `oprfReal.IsPPT`, and
 `Computational.Witness` / `EmulatesOn` are not proved here. -/
 theorem negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH
     (F : DecodablePrimeOrderGroupFamily) (descDecoder : Decoder F.encDesc)

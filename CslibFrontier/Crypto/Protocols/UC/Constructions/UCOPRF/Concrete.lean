@@ -37,12 +37,13 @@ cited theorem is claimed) instantiating `CslibFrontier.Crypto.Protocols.UC.Concr
 3. **Honest-server pre-response statistical bound (`C = ∅`, `qH2 / M` and `qZ / M`):** before
    any `.deliverToServer` query exposes `k • a` under `C = ∅`, an adversary/environment making at
    most `qH2` backdoor `H₂` queries triggers `FlagBad` with probability at most
-   `(qH2 : ℝ≥0) / (M κ : ℝ≥0)` whenever every group on `(gen κ).eval.support` has order at least
-   `M κ > 0` (`oprfBadGame_preDeliver_succWithin`, and `(qZ : ℝ≥0) / M κ` under `ucWithinCalls`).
+   `(qH2 : ℝ≥0) / (M κ : ℝ≥0)` whenever every group on `(gen κ).eval.support` has nonzero keyspace
+   size `F.order d - 1 ≥ M κ > 0` (`oprfBadGame_preDeliver_succWithin`, and `(qZ : ℝ≥0) / M κ`
+   under `ucWithinCalls`).
 4. **Sharpness at `qH2 = 1` (`oprfGuessOnceTest`):** an explicit `2`-query (`1` `.readParams` +
-   `1` `H₂`) test achieves exact bad-event probability `(M : ℝ≥0)⁻¹` on fixed-order setups
-   (and at least `(M : ℝ≥0)⁻¹` when `F.order d ≤ M`), exceeding any threshold strictly below
-   `(M : ℝ≥0)⁻¹` (combinable with `Game.SuccWithin.not_of_lt`).
+   `1` `H₂`) test achieves exact bad-event probability `(M : ℝ≥0)⁻¹` on fixed-order setups with
+   `F.order d - 1 = M` (and at least `(M : ℝ≥0)⁻¹` when `F.order d - 1 ≤ M`), exceeding any
+   threshold strictly below `(M : ℝ≥0)⁻¹` (combinable with `Game.SuccWithin.not_of_lt`).
 
 ## Main definitions
 
@@ -54,7 +55,7 @@ cited theorem is claimed) instantiating `CslibFrontier.Crypto.Protocols.UC.Concr
   `Cslib.Crypto.Protocols.UC.OPRF.WithinPreServerDeliver`: pre-`.deliverToServer` query predicate,
   `H₂` query cost function, and universe-polymorphic resource-predicate modifier.
 * `Cslib.Crypto.Protocols.UC.OPRF.oprfGuessOnceTest`: explicit `2`-query honest-world test
-  witnessing exact `1 / order` sharpness on `oprfBadDummyGame`.
+  witnessing exact `1 / (order - 1)` sharpness on `oprfBadDummyGame`.
 
 ## Main results
 
@@ -120,9 +121,10 @@ UC test `test`. -/
       AdvQ AdvR)
     (test : UCTest 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR) (κ : ℕ) : Game :=
   (gen κ).eval.bind fun d =>
-    (PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
+    (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
       (ProbOracleComp.runWith
-          (OracleComp.withBadFlag (unifiedStep F outBits κ test.corrupted d k false))
+          (OracleComp.withBadFlag
+            (unifiedStep F outBits κ test.corrupted d (k : ZMod (F.order d)) false))
           (absorbAdversary test.corrupted A test.env κ test.aux) ({}, false)).map
         fun (_, (_, bad)) => bad
 
@@ -142,9 +144,10 @@ private theorem oprfBadDummyGame_eq (F : DecodablePrimeOrderGroupFamily) (gen : 
       (RoutedNetR (OPRFOutput F.Desc) (OPRFRealNetR F))) (κ : ℕ) :
     oprfBadDummyGame F gen outBits test κ =
       (gen κ).eval.bind fun d =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
           (ProbOracleComp.runWith
-              (OracleComp.withBadFlag (unifiedStep F outBits κ test.corrupted d k false))
+              (OracleComp.withBadFlag
+                (unifiedStep F outBits κ test.corrupted d (k : ZMod (F.order d)) false))
               (test.env κ test.aux) ({}, false)).map
             fun (_, (_, bad)) => bad := by
   simp only [oprfBadDummyGame, oprfBadGame, absorbAdversary_dummy]
@@ -443,28 +446,32 @@ tests that never invoke `.deliverToServer _` on `(κ, test.aux)`. -/
 
 private theorem card_filter_oprfHit_le_one (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (u : List Bool) (t : (ZMod (F.order d))ˣ) :
-    (Finset.univ.filter fun k : ZMod (F.order d) =>
-      u = F.encode d ((k * (t : ZMod (F.order d))) • F.generator d)).card ≤ 1 := by
+    (Finset.univ.filter fun k : (ZMod (F.order d))ˣ =>
+      u = F.encode d
+        (((k : ZMod (F.order d)) * (t : ZMod (F.order d))) • F.generator d)).card ≤ 1 := by
   refine Finset.card_le_one.mpr fun k₁ hk₁ k₂ hk₂ => ?_
   simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hk₁ hk₂
-  have hmul : k₁ * (t : ZMod (F.order d)) = k₂ * (t : ZMod (F.order d)) :=
+  have hmul : (k₁ : ZMod (F.order d)) * (t : ZMod (F.order d)) =
+      (k₂ : ZMod (F.order d)) * (t : ZMod (F.order d)) :=
     F.smul_generator_injective d (F.encode_injective d (hk₁.symm.trans hk₂))
-  exact t.isUnit.mul_left_inj.mp hmul
+  exact Units.ext (t.isUnit.mul_left_inj.mp hmul)
 
 private theorem tsum_uniform_oprfHit_le (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (u : List Bool) (t : (ZMod (F.order d))ˣ) :
-    (∑' k : ZMod (F.order d), (PMF.uniformOfFintype (ZMod (F.order d))) k *
-      if u = F.encode d ((k * (t : ZMod (F.order d))) • F.generator d)
-      then (1 : ℝ≥0∞) else 0) ≤ (F.order d : ℝ≥0∞)⁻¹ := by
+    (∑' k : (ZMod (F.order d))ˣ, (PMF.uniformOfFintype (ZMod (F.order d))ˣ) k *
+      if u = F.encode d (((k : ZMod (F.order d)) * (t : ZMod (F.order d))) • F.generator d)
+      then (1 : ℝ≥0∞) else 0) ≤ ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   classical
-  have hmeas : (∑' k : ZMod (F.order d), (PMF.uniformOfFintype (ZMod (F.order d))) k *
-        if u = F.encode d ((k * (t : ZMod (F.order d))) • F.generator d)
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hmeas : (∑' k : (ZMod (F.order d))ˣ, (PMF.uniformOfFintype (ZMod (F.order d))ˣ) k *
+        if u = F.encode d (((k : ZMod (F.order d)) * (t : ZMod (F.order d))) • F.generator d)
         then (1 : ℝ≥0∞) else 0) =
-      (PMF.uniformOfFintype (ZMod (F.order d))).toOuterMeasure
-        {k | u = F.encode d ((k * (t : ZMod (F.order d))) • F.generator d)} := by
+      (PMF.uniformOfFintype (ZMod (F.order d))ˣ).toOuterMeasure
+        {k | u = F.encode d
+          (((k : ZMod (F.order d)) * (t : ZMod (F.order d))) • F.generator d)} := by
     rw [PMF.toOuterMeasure_apply]
     exact tsum_congr fun k => by simp [Set.indicator_apply]
-  rw [hmeas, Probability.PMF.toOuterMeasure_uniformOfFintype, ZMod.card]
+  rw [hmeas, Probability.PMF.toOuterMeasure_uniformOfFintype, Fintype.card_units, ZMod.card]
   exact (mul_le_mul_of_nonneg_right
     (Nat.cast_le.mpr (card_filter_oprfHit_le_one F d u t)) zero_le).trans_eq (by simp)
 
@@ -571,16 +578,18 @@ private theorem avg_oprfBad_freshH2_step (F : DecodablePrimeOrderGroupFamily) (o
       ProbOracleComp (OPRFExecSpec F) α)
     {m : ℕ} (s : UnifiedState F d) (hs : s.h2 (x, u) = none)
     (ih : ∀ a s',
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-        (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+        (ProbOracleComp.runWith
+            (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
           (cont a) (s', false)).map fun (_, (_, bad)) => bad) true ≤
-        (m : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹) :
-    ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-      (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+        (m : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹) :
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+      (ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         (ProbOracleComp.query (spec := OPRFExecSpec F)
           (.inr (.inr (.inr (.inr (.hashOut x u))))) >>= cont)
         (s, false)).map fun (_, (_, bad)) => bad) true ≤
-      ((m + 1 : ℕ) : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
+      ((m + 1 : ℕ) : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   simp only [PMF.bind_apply, oprfBad_freshH2_step_eq F outBits κ d cont s hs]
   refine pmf_tsum_mul_comm_le _ (stepH1Fn F d x s.h1) _ fun p =>
     pmf_tsum_mul_comm_le _ (dyadicSample outBits κ).eval _ fun y => ?_
@@ -600,21 +609,23 @@ private theorem avg_oprfBad_inl_step (F : DecodablePrimeOrderGroupFamily) (outBi
     (cont : Fin (len + 1) → ProbOracleComp (OPRFExecSpec F) α)
     {m : ℕ} (s : UnifiedState F d)
     (ih : ∀ x,
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-        (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+        (ProbOracleComp.runWith
+            (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
           (cont x) (s, false)).map fun (_, (_, bad)) => bad) true ≤
-        (m : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹) :
-    ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-      (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+        (m : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹) :
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+      (ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         (OracleComp.query (Sum.inl len) >>= cont) (s, false)).map
           fun (_, (_, bad)) => bad) true ≤
-      (m : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
-  have hstep : ∀ k, ((ProbOracleComp.runWith
-      (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+      (m : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
+  have hstep : ∀ k : (ZMod (F.order d))ˣ, ((ProbOracleComp.runWith
+      (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
       (OracleComp.query (Sum.inl len) >>= cont) (s, false)).map
         fun (_, (_, bad)) => bad) true =
       ∑' x, ProbComp.unifOracle len x * ((ProbOracleComp.runWith
-        (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+        (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         (cont x) (s, false)).map fun (_, (_, bad)) => bad) true := fun k => by
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_eq_run_interpret,
       OracleComp.run_interpret_query, OracleComp.sumHandler_inl, StateT.lift, PMF.map_bind]
@@ -630,21 +641,23 @@ private theorem avg_oprfBad_other_step (F : DecodablePrimeOrderGroupFamily) (out
     {m : ℕ} (s : UnifiedState F d) (hq₀ : IsPreServerDeliverQuery q₀)
     (hne : ¬ ∃ x u, q₀ = .inr (.inr (.inr (.inr (.hashOut x u)))) ∧ s.h2 (x, u) = none)
     (ih : ∀ a s',
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-        (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+        (ProbOracleComp.runWith
+            (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
           (cont a) (s', false)).map fun (_, (_, bad)) => bad) true ≤
-        (m : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹) :
-    ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-      (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+        (m : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹) :
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+      (ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         (ProbOracleComp.query q₀ >>= cont) (s, false)).map
           fun (_, (_, bad)) => bad) true ≤
-      ((m + oprfHashOutCost q₀ : ℕ) : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
+      ((m + oprfHashOutCost q₀ : ℕ) : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   simp only [PMF.bind_apply, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
     OracleComp.withBadFlag_false]
   refine le_of_eq_of_le (tsum_congr fun k => congrArg
-    ((PMF.uniformOfFintype (ZMod (F.order d))) k * ·) (by
-      rw [unifiedStep_empty_preDeliver_ne_freshH2_indep F outBits κ d k s hq₀ hne,
-        PMF.map_bind, PMF.bind_map, PMF.bind_apply])) ?_
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ) k * ·) (by
+      rw [unifiedStep_empty_preDeliver_ne_freshH2_indep F outBits κ d (k : ZMod (F.order d)) s
+        hq₀ hne, PMF.map_bind, PMF.bind_map, PMF.bind_apply])) ?_
   refine pmf_tsum_mul_comm_le _ (unifiedStep F outBits κ ∅ d 0 false q₀ s) _ fun r => ?_
   dsimp only [Function.comp_def]
   simpa only [PMF.bind_apply] using (ih r.1 r.2.1).trans
@@ -655,10 +668,11 @@ private theorem avg_oprfBad_preDeliver_le (F : DecodablePrimeOrderGroupFamily)
     {qH2 : ℕ} (hsat : ProbOracleComp.QueriesSatisfy IsPreServerDeliverQuery P)
     (hcost : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) oprfHashOutCost) P qH2)
     (s : UnifiedState F d) :
-    ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-      (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+      (ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         P (s, false)).map fun (_, (_, bad)) => bad) true ≤
-      (qH2 : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ := by
+      (qH2 : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   induction hcost generalizing s with
   | pure a n =>
     simp [ProbOracleComp.runWith_pure, PMF.pure_map, PMF.bind_const]
@@ -677,13 +691,15 @@ private theorem avg_oprfBad_preDeliver_le (F : DecodablePrimeOrderGroupFamily)
 
 /-- **Concrete pre-response honest-world statistical bound (`C = ∅`, `qH2 / M κ`):** when
 `test.corrupted = ∅`, `absorbAdversary ∅ A test.env κ test.aux` never queries `.deliverToServer _`,
-makes at most `qH2` backdoor `.hashOut` queries, and `(gen κ).eval` produces groups of order at
-least `M κ > 0`, `oprfBadGame` fires with probability at most `(qH2 : ℝ≥0) / (M κ : ℝ≥0)`. -/
+makes at most `qH2` backdoor `.hashOut` queries, and `(gen κ).eval` produces groups with nonzero
+keyspace size `F.order d - 1 ≥ M κ > 0`, `oprfBadGame` fires with probability at most
+`(qH2 : ℝ≥0) / (M κ : ℝ≥0)`. -/
 theorem oprfBadGame_preDeliver_succWithin (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) {AdvQ AdvR : Type}
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F)
       AdvQ AdvR)
-    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ) (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d) :
+    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ)
+    (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d - 1) :
     Game.SuccWithin (oprfBadGame F gen outBits A)
       (WithinPreServerDeliver F A fun κ qH2 test =>
         OracleComp.IsCostBounded (Sum.elim (fun _ => 0) oprfHashOutCost)
@@ -704,10 +720,12 @@ theorem oprfBadGame_preDeliver_succWithin (F : DecodablePrimeOrderGroupFamily)
 /-- **Concrete pre-response dummy UC security (`H₂`-query budget `qH2 / M κ`, covering `0 ∈ C` and
 `C = ∅`):** when either the server is corrupted (`(0 : Fin 2) ∈ test.corrupted`) or `test`
 satisfies `WithinPreServerDeliver` with at most `qH2` backdoor `H₂` queries, `oprfReal` emulates
-`(foprf, oprfSim)` within error `(qH2 : ℝ≥0) / (M κ : ℝ≥0)`. -/
+`(foprf, oprfSim)` within error `(qH2 : ℝ≥0) / (M κ : ℝ≥0)` whenever `M κ ≤ F.order d - 1` on
+`(gen κ).eval.support`. -/
 theorem oprf_preDeliver_dummy_indistinguishableWithin (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ)
-    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ) (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d) :
+    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ)
+    (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d - 1) :
     Game.IndistinguishableWithin
       (ucDummyGame (oprfReal F gen outBits))
       (ucGame (foprf gen outBits).toProtocol (oprfSim F outBits))
@@ -731,10 +749,12 @@ theorem oprf_preDeliver_dummy_indistinguishableWithin (F : DecodablePrimeOrderGr
 
 /-- **Concrete pre-response dummy UC security under `ucWithinCalls` (`qZ / M κ`):** restricting
 `ucWithinCalls` to `test.corrupted = ∅` and pre-`deliverToServer` environments yields concrete
-indistinguishability within `(qZ : ℝ≥0) / (M κ : ℝ≥0)`. -/
+indistinguishability within `(qZ : ℝ≥0) / (M κ : ℝ≥0)` whenever `M κ ≤ F.order d - 1` on
+`(gen κ).eval.support`. -/
 theorem oprf_preDeliver_ucWithinCalls_dummy_indistinguishableWithin
     (F : DecodablePrimeOrderGroupFamily) (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ)
-    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ) (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d) :
+    {M : ℕ → ℕ} (hM : ∀ κ, 0 < M κ)
+    (hgen : ∀ κ, ∀ d ∈ (gen κ).eval.support, M κ ≤ F.order d - 1) :
     Game.IndistinguishableWithin
       (ucDummyGame (oprfReal F gen outBits))
       (ucGame (foprf gen outBits).toProtocol (oprfSim F outBits))
@@ -746,7 +766,7 @@ theorem oprf_preDeliver_ucWithinCalls_dummy_indistinguishableWithin
   rcases q with _ | (⟨_, _⟩ | (⟨_, _⟩ | (_ | (⟨_, _⟩ | roQ)))) <;> try exact Nat.zero_le 1
   cases roQ <;> simp [oprfHashOutCost]
 
-/-! ### Exact `1 / order` sharpness witness on `oprfBadDummyGame` -/
+/-! ### Exact `1 / (order - 1)` sharpness witness on `oprfBadDummyGame` -/
 
 /-- Explicit `2`-query (`1` `.readParams` + `1` backdoor `.hashOut`) honest-world test guessing that
 the server key `k` maps `H₁(d, x)` to `F.generator d`. -/
@@ -812,35 +832,39 @@ private theorem oprfBad_guessOnce_run_eq (F : DecodablePrimeOrderGroupFamily)
 
 private theorem oprfBadDummyGame_guessOnce_inner_eq (F : DecodablePrimeOrderGroupFamily)
     (outBits : ℕ → ℕ) (κ : ℕ) (d : F.Desc) (x : List Bool) :
-    ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun k =>
-      (ProbOracleComp.runWith (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d k false))
+    ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun k =>
+      (ProbOracleComp.runWith
+          (OracleComp.withBadFlag (unifiedStep F outBits κ ∅ d (k : ZMod (F.order d)) false))
         ((oprfGuessOnceTest F x).env κ []) ({}, false)).map
-        fun (_, (_, bad)) => bad) true = (F.order d : ℝ≥0∞)⁻¹ := by
-  set unif := PMF.uniformOfFintype (ZMod (F.order d))
+        fun (_, (_, bad)) => bad) true = ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  set unif := PMF.uniformOfFintype (ZMod (F.order d))ˣ
   simp only [PMF.bind_apply, oprfBad_guessOnce_run_eq F outBits κ d x]
   simp_rw [← ENNReal.tsum_mul_left, mul_left_comm (unif _)]
   rw [tsum_comm]
   simp_rw [ENNReal.tsum_mul_left]
-  refine (tsum_congr fun p => congrArg (_ * ·) (show _ = (F.order d : ℝ≥0∞)⁻¹ from ?_)).trans
+  refine (tsum_congr fun p =>
+      congrArg (_ * ·) (show _ = ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ from ?_)).trans
     (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
-  have huniq (k : ZMod (F.order d)) :
-      (F.encode d (F.generator d) = F.encode d ((k * (p.1 : ZMod (F.order d))) • F.generator d)) ↔
-        k = ((p.1⁻¹ : (ZMod (F.order d))ˣ) : ZMod (F.order d)) :=
-    ⟨fun heq => p.1.isUnit.mul_left_inj.mp (by
+  have huniq (k : (ZMod (F.order d))ˣ) :
+      (F.encode d (F.generator d) =
+          F.encode d (((k : ZMod (F.order d)) * (p.1 : ZMod (F.order d))) • F.generator d)) ↔
+        k = p.1⁻¹ :=
+    ⟨fun heq => Units.ext (p.1.isUnit.mul_left_inj.mp (by
         have hk := F.smul_generator_injective d
           ((one_smul (ZMod (F.order d)) _).trans (F.encode_injective d heq))
-        rw [← hk, ← Units.val_mul, inv_mul_cancel, Units.val_one]),
+        rw [← hk, ← Units.val_mul, inv_mul_cancel, Units.val_one])),
      fun hk => by rw [hk, ← Units.val_mul, inv_mul_cancel, Units.val_one, one_smul]⟩
   simp_rw [huniq]
-  rw [tsum_eq_single ((p.1⁻¹ : (ZMod (F.order d))ˣ) : ZMod (F.order d))
-    (fun _ hk => by simp only [hk, ↓reduceIte, mul_zero])]
-  simp only [↓reduceIte, mul_one, unif, PMF.uniformOfFintype_apply, ZMod.card]
+  rw [tsum_eq_single p.1⁻¹ (fun _ hk => by simp only [hk, ↓reduceIte, mul_zero])]
+  simp only [↓reduceIte, mul_one, unif, PMF.uniformOfFintype_apply, Fintype.card_units, ZMod.card]
 
-/-- **Lower bound at `qH2 = 1`:** whenever every group on `(gen κ).eval.support` has order at most
-`M`, `oprfGuessOnceTest` achieves `oprfBadDummyGame` success probability at least `(M : ℝ≥0)⁻¹`. -/
+/-- **Lower bound at `qH2 = 1`:** whenever every group on `(gen κ).eval.support` has nonzero
+keyspace size `F.order d - 1 ≤ M`, `oprfGuessOnceTest` achieves `oprfBadDummyGame` success
+probability at least `(M : ℝ≥0)⁻¹`. -/
 theorem succProbability_oprfBadDummyGame_guessOnce_ge (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) (x : List Bool) {κ M : ℕ}
-    (hgen : ∀ d ∈ (gen κ).eval.support, F.order d ≤ M) :
+    (hgen : ∀ d ∈ (gen κ).eval.support, F.order d - 1 ≤ M) :
     (M : ℝ≥0)⁻¹ ≤
       Game.succProbability (oprfBadDummyGame F gen outBits (oprfGuessOnceTest F x) κ) := by
   by_cases hM0 : M = 0
@@ -852,11 +876,12 @@ theorem succProbability_oprfBadDummyGame_guessOnce_ge (F : DecodablePrimeOrderGr
         (oprfBadDummyGame_guessOnce_inner_eq F outBits κ d x).symm
 
 /-- **Exact `1 / M` equality at `qH2 = 1`:** whenever every group on `(gen κ).eval.support` has
-exact order `M`, `oprfGuessOnceTest` achieves `oprfBadDummyGame` success probability `(M : ℝ≥0)⁻¹`,
-matching `oprfBadGame_preDeliver_succWithin` at `qH2 = 1` with equality. -/
+nonzero keyspace size `F.order d - 1 = M`, `oprfGuessOnceTest` achieves `oprfBadDummyGame` success
+probability `(M : ℝ≥0)⁻¹`, matching `oprfBadGame_preDeliver_succWithin` at `qH2 = 1` with
+equality. -/
 theorem succProbability_oprfBadDummyGame_guessOnce_eq (F : DecodablePrimeOrderGroupFamily)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) (x : List Bool) {κ M : ℕ}
-    (hgen : ∀ d ∈ (gen κ).eval.support, F.order d = M) :
+    (hgen : ∀ d ∈ (gen κ).eval.support, F.order d - 1 = M) :
     Game.succProbability (oprfBadDummyGame F gen outBits (oprfGuessOnceTest F x) κ) =
       (M : ℝ≥0)⁻¹ := by
   have heq : oprfBadDummyGame F gen outBits (oprfGuessOnceTest F x) κ true = (M : ℝ≥0∞)⁻¹ := by
@@ -866,7 +891,7 @@ theorem succProbability_oprfBadDummyGame_guessOnce_eq (F : DecodablePrimeOrderGr
       (Probability.PMF.bind_apply_le_on_support (gen κ).eval fun d hd =>
         (oprfBadDummyGame_guessOnce_inner_eq F outBits κ d x).trans_le (by rw [hgen d hd]))
       (Probability.PMF.le_bind_apply_on_support (gen κ).eval fun d hd =>
-        (by rw [hgen d hd] : (M : ℝ≥0∞)⁻¹ ≤ (F.order d : ℝ≥0∞)⁻¹).trans_eq
+        (by rw [hgen d hd] : (M : ℝ≥0∞)⁻¹ ≤ ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹).trans_eq
           (oprfBadDummyGame_guessOnce_inner_eq F outBits κ d x).symm)
   rw [Game.succProbability, heq, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
 

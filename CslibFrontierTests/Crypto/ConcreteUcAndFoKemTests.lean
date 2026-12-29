@@ -196,15 +196,15 @@ private theorem preDeliver_bounds_d23 :
         (ucDummyGame (oprfReal schnorrDecodableGroups setup23 out8)
           (oprfGuessOnceTest schnorrDecodableGroups [true]) 0)
         (ucGame (foprf setup23 out8).toProtocol (oprfSim schnorrDecodableGroups out8)
-          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ≤ (1 : ℝ≥0) / 11 ∧
-      (1 : ℝ≥0) / 11 < 1 := by
-  have hM : ∀ κ : ℕ, 0 < 11 := fun _ => by decide
-  have hgen : ∀ κ, ∀ d ∈ (setup23 κ).eval.support, 11 ≤ schnorrDecodableGroups.order d :=
-    fun κ d hd => (setup23_order κ hd).ge
+          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ≤ (1 : ℝ≥0) / 10 ∧
+      (1 : ℝ≥0) / 10 < 1 := by
+  have hM : ∀ κ : ℕ, 0 < 10 := fun _ => by decide
+  have hgen : ∀ κ, ∀ d ∈ (setup23 κ).eval.support, 10 ≤ schnorrDecodableGroups.order d - 1 :=
+    fun κ d hd => by rw [setup23_order κ hd]
   have h0 : Game.advantage
       (ucDummyGame (oprfReal schnorrDecodableGroups setup23 out8) preDeliverZeroH2Test 0)
       (ucGame (foprf setup23 out8).toProtocol (oprfSim schnorrDecodableGroups out8)
-        preDeliverZeroH2Test 0) ≤ ((0 : ℕ) : ℝ≥0) / ((11 : ℕ) : ℝ≥0) :=
+        preDeliverZeroH2Test 0) ≤ ((0 : ℕ) : ℝ≥0) / ((10 : ℕ) : ℝ≥0) :=
     oprf_preDeliver_dummy_indistinguishableWithin schnorrDecodableGroups setup23 out8 hM hgen
       0 0 preDeliverZeroH2Test (Or.inr preDeliverZeroH2Test_within)
   have h1 : Game.advantage
@@ -212,7 +212,7 @@ private theorem preDeliver_bounds_d23 :
         (oprfGuessOnceTest schnorrDecodableGroups [true]) 0)
       (ucGame (foprf setup23 out8).toProtocol (oprfSim schnorrDecodableGroups out8)
         (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ≤
-        ((1 : ℕ) : ℝ≥0) / ((11 : ℕ) : ℝ≥0) :=
+        ((1 : ℕ) : ℝ≥0) / ((10 : ℕ) : ℝ≥0) :=
     oprf_preDeliver_dummy_indistinguishableWithin schnorrDecodableGroups setup23 out8 hM hgen
       0 1 (oprfGuessOnceTest schnorrDecodableGroups [true])
       (Or.inr (oprfGuessOnceTest_withinPreServerDeliver schnorrDecodableGroups [true] 0))
@@ -224,11 +224,11 @@ private theorem preDeliver_ucWithinCalls_guessOnce_d23 :
         (ucDummyGame (oprfReal schnorrDecodableGroups setup23 out8)
           (oprfGuessOnceTest schnorrDecodableGroups [true]) 0)
         (ucGame (foprf setup23 out8).toProtocol (oprfSim schnorrDecodableGroups out8)
-          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ≤ (2 : ℝ≥0) / 11 ∧
-      (2 : ℝ≥0) / 11 < 1 := by
-  have hM : ∀ κ : ℕ, 0 < 11 := fun _ => by decide
-  have hgen : ∀ κ, ∀ d ∈ (setup23 κ).eval.support, 11 ≤ schnorrDecodableGroups.order d :=
-    fun κ d hd => (setup23_order κ hd).ge
+          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ≤ (2 : ℝ≥0) / 10 ∧
+      (2 : ℝ≥0) / 10 < 1 := by
+  have hM : ∀ κ : ℕ, 0 < 10 := fun _ => by decide
+  have hgen : ∀ κ, ∀ d ∈ (setup23 κ).eval.support, 10 ≤ schnorrDecodableGroups.order d - 1 :=
+    fun κ d hd => by rw [setup23_order κ hd]
   have hpre : WithinPreServerDeliver schnorrDecodableGroups (dummyAdversary 2 _ _) ucWithinCalls
       0 2 (oprfGuessOnceTest schnorrDecodableGroups [true]) :=
     ⟨rfl, (oprfGuessOnceTest_withinPreServerDeliver schnorrDecodableGroups [true] 0).2.1,
@@ -237,26 +237,26 @@ private theorem preDeliver_ucWithinCalls_guessOnce_d23 :
     setup23 out8 hM hgen 0 2 (oprfGuessOnceTest schnorrDecodableGroups [true]) hpre
   exact ⟨by simpa only [Nat.cast_ofNat] using h2, by norm_num⟩
 
-/-! ### 3. Exact `1 / 11` sharpness & `1 / 22` refutation -/
+/-! ### 3. Exact `1 / 10` sharpness & `1 / 20` refutation -/
 
 private theorem guessOnce_sharpness_d23 :
     Game.succProbability
         (oprfBadDummyGame schnorrDecodableGroups setup23 out8
-          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) = (11 : ℝ≥0)⁻¹ ∧
-      (22 : ℝ≥0)⁻¹ <
+          (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) = (10 : ℝ≥0)⁻¹ ∧
+      (20 : ℝ≥0)⁻¹ <
         Game.succProbability (oprfBadDummyGame schnorrDecodableGroups setup23 out8
           (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) ∧
       ¬ Game.SuccWithin (oprfBadDummyGame schnorrDecodableGroups setup23 out8)
-        ucWithinCalls (fun _ _ => (22 : ℝ≥0)⁻¹) := by
+        ucWithinCalls (fun _ _ => (20 : ℝ≥0)⁻¹) := by
   have heq : Game.succProbability (oprfBadDummyGame schnorrDecodableGroups setup23 out8
-      (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) = (11 : ℝ≥0)⁻¹ :=
+      (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) = (10 : ℝ≥0)⁻¹ :=
     succProbability_oprfBadDummyGame_guessOnce_eq schnorrDecodableGroups setup23 out8 [true]
-      fun d hd => setup23_order 0 hd
-  have hlt : (22 : ℝ≥0)⁻¹ < Game.succProbability (oprfBadDummyGame schnorrDecodableGroups setup23
+      fun d hd => by rw [setup23_order 0 hd]
+  have hlt : (20 : ℝ≥0)⁻¹ < Game.succProbability (oprfBadDummyGame schnorrDecodableGroups setup23
       out8 (oprfGuessOnceTest schnorrDecodableGroups [true]) 0) := by
     rw [heq]; norm_num
   have href : ¬ Game.SuccWithin (oprfBadDummyGame schnorrDecodableGroups setup23 out8)
-      ucWithinCalls (fun _ _ => (22 : ℝ≥0)⁻¹) :=
+      ucWithinCalls (fun _ _ => (20 : ℝ≥0)⁻¹) :=
     Game.SuccWithin.not_of_lt 0 (2 : ℕ)
       (oprfGuessOnceTest schnorrDecodableGroups [true])
       (oprfGuessOnceTest_ucWithinCalls schnorrDecodableGroups [true] 0) hlt

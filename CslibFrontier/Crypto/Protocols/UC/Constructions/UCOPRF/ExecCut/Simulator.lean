@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Sampling.Simulator
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -110,7 +109,7 @@ private theorem init_ppt :
     IsOraclePPTOn (encProd (encProd (encPPTParam 2) (encState F dd)) (encStatus F))
       (encCore F dd) fun z => ProbOracleComp.lowerWith (wire F dd) z.1.1.replyBound
         (simInitCoreSampled F z.1.1.secParam z.2 z.1.2) := by
-  have _ := @PrimeOrderGroupFamily.isPPTOn_sampleExp
+  have _ := @PrimeOrderGroupFamily.isPPTOn_sampleNonzeroExp
   unfold simInitCoreSampled
   option_match_to_elim
   simp only [ProbOracleComp.lowerWith_option_elim, ProbOracleComp.lowerWith_bind,
@@ -437,7 +436,7 @@ private theorem init_growth {b k B : ℕ} {st : OPRFStatus F.Desc} {s : OPRFSimS
     obtain ⟨r, hr, hret⟩ := WordInterface.mem_lowerWith_bind_iff.mp h
     rw [ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample] at hr
     have hr' := length_encNat_mono
-      (F.toPrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp hr).le
+      (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp k st.param hr).2.le
     rw [WordInterface.eq_of_mem_lowerWith_pure hret]
     have hz := length_encNat_le_self 0
     enc_len [encState_apply, encCore_apply, he]
@@ -490,7 +489,7 @@ private theorem net_growth {b B : ℕ} {c c' : OPRFSimCore F} {r : OPRFNetR F.De
   · split at h
     · rename_i a ha
       have hel := length_smul_le_elemLenBound_of_isElem F (a := c.key)
-        ((Bool.and_eq_true _ _).mp ha).2
+        (allowDeliverToServer_parts ha).2.2.2.1
       have hs := length_encNat_add_le c.serverUsed 1
       obtain ⟨_, rfl⟩ := Prod.mk.inj (WordInterface.eq_of_mem_lowerWith_pure h)
       enc_len [encCore_apply]

@@ -7,12 +7,7 @@ Authors: Karn Seth
 module
 -- upstream: local-only (test)
 
-import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.ExecCut
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.IdealModel
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Model
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.RealUnified
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.Unified
 import CslibFrontier.Crypto.Protocols.UC.Functionality.OPRFConcrete
 import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
@@ -35,8 +30,10 @@ Concrete boundary and non-vacuity witnesses on the Schnorr prime-order group `d2
    `offlineEval` and `deliver` on a seeded table, positive honest-server `deliver`, and pending-slot
    `eval` no-op.
 3. `oprfHybridHandle` boundaries: authenticated delivery and replay/mismatch rejection under
-   `C = ∅`, client delivery validation under `C = ∅` and `C = {0}`, pending-slot `eval` no-op, and
-   corrupted-client server membership boundaries including identity acceptance.
+   `C = ∅`, client delivery validation under `C = ∅` and `C = {0}` (including identity rejection on
+   `deliverToClient`), pending-slot `eval` no-op, corrupted-client server membership boundaries
+   (including identity rejection on `deliverToServer`), and zero-key fail-closed handling on
+   `serverEval` and `deliverToServer`.
 4. `oprfSim` handler boundaries (`oprfSimHandle` `.readBlinded` sync under `C = {0, 1}` and
    `C = ∅`, `deliverToServer` under `C = {0, 1}` and `C = ∅`, `deliverToClient` under `C = {0}`
    and `C = ∅`, `simHandleRO` under `C = {0}` `offlineEval` and `C = {1}` `eval` / refusal
@@ -186,14 +183,16 @@ example :
       pure (.ack, { s0 with serverResp := some resp, used := 1 }) := by
   have h2 : schnorrDecodableGroups.isElem (d23, (2 : ℕ).bits) = true := by
     rw [schnorrDecodableGroups_isElem]; decide
+  have h2ne0 : ((2 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = true := by decide
+  have h5mod : (5 % schnorrDecodableGroups.order d23 != 0) = true := by decide
   have hne : (2 : ℕ).bits ≠ (4 : ℕ).bits := by decide
-  refine ⟨by simp [oprfHybridHandle, allowDeliverToServer, h2],
+  refine ⟨by simp [oprfHybridHandle, allowDeliverToServer, h2, h2ne0, h5mod],
     by simp [oprfHybridHandle, allowDeliverToServer, hne],
     by simp [oprfHybridHandle, allowDeliverToServer]⟩
 
 -- Authenticated client delivery under `C = ∅`: client rejects valid `(4 : ℕ).bits` when
 -- `serverResp` holds `(2 : ℕ).bits`; and under `C = {0}` client rejects invalid `(5 : ℕ).bits`,
--- empty `[]`, and non-canonical `[true, false]`.
+-- empty `[]`, non-canonical `[true, false]`, and the group identity `(1 : ℕ).bits`.
 example :
     let sess : ClientSession :=
       { input := [true], blind := UnitScalar.ofUnit u3, blindedMsg := (2 : ℕ).bits }
@@ -206,6 +205,8 @@ example :
     oprfHybridHandle schnorrDecodableGroups {0} (.inr (.deliverToClient [])) s0 =
       pure (.ack, s0) ∧
     oprfHybridHandle schnorrDecodableGroups {0} (.inr (.deliverToClient [true, false])) s0 =
+      pure (.ack, s0) ∧
+    oprfHybridHandle schnorrDecodableGroups {0} (.inr (.deliverToClient (1 : ℕ).bits)) s0 =
       pure (.ack, s0) := by
   have hne : (2 : ℕ).bits ≠ (4 : ℕ).bits := by decide
   have h5 : schnorrDecodableGroups.isElem (d23, (5 : ℕ).bits) = false := by
@@ -214,10 +215,12 @@ example :
     rw [schnorrDecodableGroups_isElem]; decide
   have hnc : schnorrDecodableGroups.isElem (d23, [true, false]) = false := by
     rw [schnorrDecodableGroups_isElem]; decide
+  have hid : ((1 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = false := by decide
   refine ⟨by simp [oprfHybridHandle, allowDeliverToClient, hne],
     by simp [oprfHybridHandle, allowDeliverToClient, h5],
     by simp [oprfHybridHandle, allowDeliverToClient, h0],
-    by simp [oprfHybridHandle, allowDeliverToClient, hnc]⟩
+    by simp [oprfHybridHandle, allowDeliverToClient, hnc],
+    by simp [oprfHybridHandle, allowDeliverToClient, hid, -Nat.one_bits]⟩
 
 -- Pending-slot boundary in `oprfHybridHandle`: honest `eval` while `clientPending.isSome` is no-op.
 example :
@@ -228,12 +231,14 @@ example :
     oprfHybridHandle schnorrDecodableGroups ∅ (.inl (1, .eval [false])) s0 = pure (none, s0) := by
   simp [oprfHybridHandle]
 
--- Corrupted-client server boundaries (`C = {1}`): rejects invalid `(5 : ℕ).bits`, empty `[]`,
--- non-canonical `[true, false]`, and exhausted tickets; accepts valid `(2 : ℕ).bits` and identity
--- `(1 : ℕ).bits` (pinning identity acceptance under `F.isElem`).
+-- Corrupted-client server boundaries (`C = {1}`) and zero-key fail-closed boundaries: rejects
+-- invalid `(5 : ℕ).bits`, empty `[]`, non-canonical `[true, false]`, exhausted tickets, identity
+-- `(1 : ℕ).bits`, and a zero-key state on both `serverEval` and `deliverToServer`; accepts valid
+-- non-identity `(2 : ℕ).bits` with nonzero key `5`.
 example :
     let s1 : OPRFProtoState schnorrDecodableGroups := { desc := d23, key := 5, allowed := 1 }
     let s0 : OPRFProtoState schnorrDecodableGroups := { desc := d23, key := 5, allowed := 0 }
+    let sZero : OPRFProtoState schnorrDecodableGroups := { desc := d23, key := 0, allowed := 1 }
     oprfHybridHandle schnorrDecodableGroups {1} (.inr (.deliverToServer (5 : ℕ).bits)) s1 =
       pure (.ack, s1) ∧
     oprfHybridHandle schnorrDecodableGroups {1} (.inr (.deliverToServer [])) s1 =
@@ -246,8 +251,11 @@ example :
       pure (.ack, { s1 with
         serverResp := some (schnorrDecodableGroups.smul (d23, 5, (2 : ℕ).bits)), used := 1 }) ∧
     oprfHybridHandle schnorrDecodableGroups {1} (.inr (.deliverToServer (1 : ℕ).bits)) s1 =
-      pure (.ack, { s1 with
-        serverResp := some (schnorrDecodableGroups.smul (d23, 5, (1 : ℕ).bits)), used := 1 }) := by
+      pure (.ack, s1) ∧
+    oprfHybridHandle schnorrDecodableGroups ∅ (.inl (0, .serverEval [true])) sZero =
+      pure (none, sZero) ∧
+    oprfHybridHandle schnorrDecodableGroups {1} (.inr (.deliverToServer (2 : ℕ).bits)) sZero =
+      pure (.ack, sZero) := by
   have h5 : schnorrDecodableGroups.isElem (d23, (5 : ℕ).bits) = false := by
     rw [schnorrDecodableGroups_isElem]; decide
   have h0 : schnorrDecodableGroups.isElem (d23, []) = false := by
@@ -256,14 +264,17 @@ example :
     rw [schnorrDecodableGroups_isElem]; decide
   have h2 : schnorrDecodableGroups.isElem (d23, (2 : ℕ).bits) = true := by
     rw [schnorrDecodableGroups_isElem]; decide
-  have h1 : schnorrDecodableGroups.isElem (d23, (1 : ℕ).bits) = true := by
-    rw [schnorrDecodableGroups_isElem]; decide
+  have h2ne0 : ((2 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = true := by decide
+  have h5mod : (5 % schnorrDecodableGroups.order d23 != 0) = true := by decide
+  have hid : ((1 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = false := by decide
   refine ⟨by simp [oprfHybridHandle, allowDeliverToServer, h5],
     by simp [oprfHybridHandle, allowDeliverToServer, h0],
     by simp [oprfHybridHandle, allowDeliverToServer, hnc],
     by simp [oprfHybridHandle, allowDeliverToServer],
-    by simp [oprfHybridHandle, allowDeliverToServer, h2],
-    by simp [oprfHybridHandle, allowDeliverToServer, h1, -Nat.one_bits]⟩
+    by simp [oprfHybridHandle, allowDeliverToServer, h2, h2ne0, h5mod],
+    by simp [oprfHybridHandle, allowDeliverToServer, hid, -Nat.one_bits],
+    by simp [oprfHybridHandle],
+    by simp [oprfHybridHandle]⟩
 
 /-! ### 4. `oprfSim` handler boundaries on `d23` -/
 
@@ -288,10 +299,11 @@ example :
       pure (.ack, { cAuth with simResp := some resp, serverUsed := 1 }) := by
   have h2 : schnorrDecodableGroups.isElem (d23, (2 : ℕ).bits) = true := by
     rw [schnorrDecodableGroups_isElem]; decide
+  have h2ne0 : ((2 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = true := by decide
   have hne : ((2 : ℕ).bits == (4 : ℕ).bits) = false := by decide
   refine ⟨by simp [simHandleNet, allowDeliverToServer],
     by simp [simHandleNet, allowDeliverToServer, hne],
-    by simp [simHandleNet, allowDeliverToServer, h2],
+    by simp [simHandleNet, allowDeliverToServer, h2, h2ne0],
     by simp [simHandleNet, allowDeliverToServer]⟩
 
 private noncomputable def testFoprfBack (C : Finset (Fin 2)) :
@@ -441,9 +453,10 @@ example :
     rw [schnorrDecodableGroups_isElem]; decide
   have h4 : schnorrDecodableGroups.isElem (d23, (4 : ℕ).bits) = true := by
     rw [schnorrDecodableGroups_isElem]; decide
+  have h4ne0 : ((4 : ℕ).bits != schnorrDecodableGroups.encode d23 0) = true := by decide
   have hne : ((4 : ℕ).bits == (2 : ℕ).bits) = false := by decide
-  refine ⟨by simp [simHandleNet, allowDeliverToClient, h0in, h1out, h4],
-    by simp [simHandleNet, allowDeliverToClient, h4],
+  refine ⟨by simp [simHandleNet, allowDeliverToClient, h0in, h1out, h4, h4ne0],
+    by simp [simHandleNet, allowDeliverToClient, h4, h4ne0],
     by simp [simHandleNet, allowDeliverToClient, h2, hne]⟩
 
 -- Under `C = {1}`, `simHandleRO` on `.hashOut [true] (k_sim • H₁(d23, [true]))` calls `foprf`
@@ -538,9 +551,10 @@ example :
       (dummyAdversary 2 _ _) {0, 1} Zcb 0 []).eval = PMF.pure true := by
   rw [eval_exec_oprfReal_eq_realFn, absorbAdversary_dummy, ProbComp.eval_pure, PMF.pure_bind]
   have h0 : (0 : Fin 2) ∈ ({0, 1} : Finset (Fin 2)) := by decide
-  have hrun : ∀ k : ZMod (schnorrDecodableGroups.order d23),
+  have hrun : ∀ k : (ZMod (schnorrDecodableGroups.order d23))ˣ,
       (ProbOracleComp.runWith (realFnHandler schnorrDecodableGroups out8 0 {0, 1})
-          (Zcb 0 []) ({ desc := d23, key := k.val }, fun _ => none)).map
+          (Zcb 0 []) ({ desc := d23, key := (k : ZMod (schnorrDecodableGroups.order d23)).val },
+            fun _ => none)).map
         Prod.fst = PMF.pure true := fun k => by
     dsimp only [Zcb, queryAdv]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
@@ -582,9 +596,11 @@ example :
   have h0 : (0 : Fin 2) ∈ ({0, 1} : Finset (Fin 2)) := by decide
   rw [← eval_exec_oprf_of_serverCorrupt (h0 := h0), eval_exec_oprfReal_eq_realFn,
     absorbAdversary_dummy, ProbComp.eval_pure, PMF.pure_bind]
-  have hrun : ∀ k : ZMod (schnorrDecodableGroups.order d23),
+  have hrun : ∀ k : (ZMod (schnorrDecodableGroups.order d23))ˣ,
       (ProbOracleComp.runWith (realFnHandler schnorrDecodableGroups (fun _ => 0) 0 {0, 1})
-          (ZcbParamsH2 0 []) ({ desc := d23, key := k.val }, fun _ => none)).map
+          (ZcbParamsH2 0 [])
+          ({ desc := d23, key := (k : ZMod (schnorrDecodableGroups.order d23)).val },
+            fun _ => none)).map
         Prod.fst = PMF.pure true := fun k => by
     dsimp only [ZcbParamsH2, queryAdv]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
@@ -644,6 +660,14 @@ private noncomputable def ZidealHonest :
       | _ => return false
     | _ => return false
 
+private theorem schnorr_smul_gen_ne_zero (c : ZMod (schnorrDecodableGroups.order d23))
+    (hc : c ≠ 0) :
+    (schnorrDecodableGroups.encode d23 (c • schnorrDecodableGroups.generator d23) !=
+      schnorrDecodableGroups.encode d23 0) = true :=
+  bne_iff_ne.mpr fun h => hc (schnorrDecodableGroups.smul_generator_injective d23
+    ((schnorrDecodableGroups.encode_injective d23 h).trans
+      (zero_smul (ZMod (schnorrDecodableGroups.order d23)) _).symm))
+
 open Classical in
 example :
     (exec (foprf (fun _ => pure d23) (fun _ => 0)).toProtocol
@@ -653,9 +677,11 @@ example :
   have h0out : (0 : Fin 2) ∉ (∅ : Finset (Fin 2)) := by decide
   have h1out : (1 : Fin 2) ∉ (∅ : Finset (Fin 2)) := by decide
   have h10 : (1 : Fin 2) ≠ 0 := by decide
-  have hrun : ∀ k : ZMod (schnorrDecodableGroups.order d23),
+  have : Fact (schnorrDecodableGroups.order d23).Prime := ⟨schnorrDecodableGroups.prime_order d23⟩
+  have hrun : ∀ k : (ZMod (schnorrDecodableGroups.order d23))ˣ,
       (ProbOracleComp.runWith
-          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 ∅ d23 k)
+          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 ∅ d23
+            (k : ZMod (schnorrDecodableGroups.order d23)))
           (ZidealHonest 0 []) {}).map Prod.fst = PMF.pure true := fun k => by
     dsimp only [ZidealHonest, queryParty, queryAdv]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
@@ -668,28 +694,32 @@ example :
       ProbComp.eval_uniform, PMF.map_bind, PMF.pure_map, PMF.bind_bind, PMF.pure_bind,
       Option.map_some]
     refine (congrArg (PMF.bind _) (funext fun r => ?_)).trans (PMF.bind_const _ _)
-    have hrElem : schnorrDecodableGroups.isElem
-        (d23, schnorrDecodableGroups.encode d23 (r • schnorrDecodableGroups.generator d23)) =
-        true := by
-      simp [DecodablePrimeOrderGroupFamily.isElem, DecodablePrimeOrderGroupFamily.decode_encode]
-    have hrespElem : schnorrDecodableGroups.isElem
-        (d23, schnorrDecodableGroups.smul (d23, k.val,
-          schnorrDecodableGroups.encode d23 (r • schnorrDecodableGroups.generator d23))) =
-        true := by
-      rw [schnorrDecodableGroups.smul_encode]
-      simp [DecodablePrimeOrderGroupFamily.isElem, DecodablePrimeOrderGroupFamily.decode_encode]
+    have hrElem :=
+      schnorrDecodableGroups.isElem_encode d23 (r • schnorrDecodableGroups.generator d23)
+    have hrNe0 : (schnorrDecodableGroups.encode d23 (r • schnorrDecodableGroups.generator d23) !=
+        schnorrDecodableGroups.encode d23 0) = true := by
+      simpa only [Units.smul_def] using schnorr_smul_gen_ne_zero r r.ne_zero
+    have hrespSmul : schnorrDecodableGroups.smul (d23,
+          (k : ZMod (schnorrDecodableGroups.order d23)).val,
+          schnorrDecodableGroups.encode d23 (r • schnorrDecodableGroups.generator d23)) =
+        schnorrDecodableGroups.encode d23
+          (((k : ZMod (schnorrDecodableGroups.order d23)) * r) •
+            schnorrDecodableGroups.generator d23) := by
+      rw [schnorrDecodableGroups.smul_encode, ZMod.natCast_zmod_val, Units.smul_def, smul_smul]
+    have hrespElem := hrespSmul ▸ schnorrDecodableGroups.isElem_encode d23 _
+    have hrespNe0 := hrespSmul ▸ schnorr_smul_gen_ne_zero _ (mul_ne_zero k.ne_zero r.ne_zero)
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
     simp only [idealFnHandler, idealFnSync, h1out, ↓reduceIte, Option.isSome_some,
       idealFnNetStep, allowDeliverToServer, h0out, not_false_eq_true, decide_true,
       Nat.zero_lt_succ, Option.isNone_none, Option.map_some, beq_self_eq_true, Bool.true_and,
-      Bool.and_true, hrElem, PMF.bind_map, Function.comp_apply, PMF.pure_bind]
+      Bool.and_true, hrElem, hrNe0, PMF.bind_map, Function.comp_apply, PMF.pure_bind]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
     simp only [idealFnHandler, idealFnSync, h1out, ↓reduceIte, Option.isSome_some,
       idealFnNetStep, PMF.bind_map, Function.comp_apply, PMF.pure_bind]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
     simp only [idealFnHandler, idealFnSync, h1out, ↓reduceIte, Option.isSome_some,
       idealFnNetStep, allowDeliverToClient, h0out, not_false_eq_true, decide_true,
-      Nat.zero_lt_succ, beq_self_eq_true, Bool.true_and, hrespElem, Bool.and_self,
+      Nat.zero_lt_succ, beq_self_eq_true, Bool.true_and, Bool.and_true, hrespElem, hrespNe0,
       stepTableFn, PMF.bind_map, PMF.pure_bind]
     rw [RandomOracle.answer_of_none (h := rfl)]
     simp only [dyadicSample, Nat.pow_zero, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind,
@@ -734,9 +764,10 @@ example :
       true := by
     simp [DecodablePrimeOrderGroupFamily.isElem, DecodablePrimeOrderGroupFamily.decode_encode]
   rw [eval_exec_oprfIdeal_eq_idealFn, absorbAdversary_dummy, ProbComp.eval_pure, PMF.pure_bind]
-  have hrun : ∀ k : ZMod (schnorrDecodableGroups.order d23),
+  have hrun : ∀ k : (ZMod (schnorrDecodableGroups.order d23))ˣ,
       (ProbOracleComp.runWith
-          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 {0} d23 k)
+          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 {0} d23
+            (k : ZMod (schnorrDecodableGroups.order d23)))
           (ZidealCorruptSides none 0 []) {}).map Prod.fst = PMF.pure true := fun k => by
     dsimp only [ZidealCorruptSides, queryParty, queryAdv]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
@@ -780,24 +811,17 @@ private theorem ZidealCorruptSides_c1_tail (k : ZMod (schnorrDecodableGroups.ord
               RoutedNetR (OPRFOutput schnorrDecodableGroups.Desc)
                 (OPRFRealNetR schnorrDecodableGroups)), rr with
           | .inr (.inr (.inr (.digest y))), .inr (.inl (.msg w?)) =>
-            return decide (y == 0) && decide (w? == some (schnorrDecodableGroups.encode d23 0))
+            return decide (y == 0) && decide (w? == none)
           | _, _ => return false)
         { allowed := 1, used := used', table := tab',
           h1 := Function.update (fun _ => none) [true] (some t),
           h2 := h2' }).map Prod.fst = PMF.pure true := by
-  have h0out : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
   have h1in : (1 : Fin 2) ∈ ({1} : Finset (Fin 2)) := by decide
-  have hidElem : schnorrDecodableGroups.isElem (d23, schnorrDecodableGroups.encode d23 0) =
-      true := by
-    simp [DecodablePrimeOrderGroupFamily.isElem, DecodablePrimeOrderGroupFamily.decode_encode]
-  have hidSmul : schnorrDecodableGroups.smul (d23, k.val, schnorrDecodableGroups.encode d23 0) =
-      schnorrDecodableGroups.encode d23 0 := by
-    rw [schnorrDecodableGroups.smul_encode, smul_zero]
   dsimp only [queryAdv]
   rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
   simp only [idealFnHandler, idealFnSync, h1in, ↓reduceIte, idealFnNetStep,
-    allowDeliverToServer, h0out, not_false_eq_true, decide_true, Bool.true_and,
-    Nat.zero_lt_succ, hidElem, hidSmul, PMF.bind_map, Function.comp_apply, PMF.pure_bind]
+    allowDeliverToServer, bne_self_eq_false, Bool.and_false, Bool.false_eq_true,
+    PMF.bind_map, Function.comp_apply, PMF.pure_bind]
   rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
   simp only [idealFnHandler, idealFnSync, h1in, ↓reduceIte, idealFnNetStep,
     ProbOracleComp.runWith_pure, PMF.pure_map, PMF.pure_bind, Fin.eq_zero u, Fin.val_zero,
@@ -807,15 +831,16 @@ open Classical in
 example :
     (exec (foprf (fun _ => pure d23) (fun _ => 0)).toProtocol
       (compSim (oprfSim schnorrDecodableGroups (fun _ => 0)) (dummyAdversary 2 _ _))
-      {1} (ZidealCorruptSides (some (schnorrDecodableGroups.encode d23 0))) 0 []).eval =
+      {1} (ZidealCorruptSides none) 0 []).eval =
       PMF.pure true := by
   have h0out : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
   have h1in : (1 : Fin 2) ∈ ({1} : Finset (Fin 2)) := by decide
   rw [eval_exec_oprfIdeal_eq_idealFn, absorbAdversary_dummy, ProbComp.eval_pure, PMF.pure_bind]
-  have hrun : ∀ k : ZMod (schnorrDecodableGroups.order d23),
+  have hrun : ∀ k : (ZMod (schnorrDecodableGroups.order d23))ˣ,
       (ProbOracleComp.runWith
-          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 {1} d23 k)
-          (ZidealCorruptSides (some (schnorrDecodableGroups.encode d23 0)) 0 []) {}).map
+          (idealFnHandler schnorrDecodableGroups (fun _ => 0) 0 {1} d23
+            (k : ZMod (schnorrDecodableGroups.order d23)))
+          (ZidealCorruptSides none 0 []) {}).map
         Prod.fst = PMF.pure true := fun k => by
     dsimp only [ZidealCorruptSides, queryParty, queryAdv]
     rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query]
@@ -827,18 +852,22 @@ example :
     simp only [PMF.bind_bind, PMF.bind_map, PMF.map_bind, Function.comp_apply]
     refine (congrArg (PMF.bind _) (funext fun t => ?_)).trans (PMF.bind_const _ _)
     by_cases hhit : (schnorrDecodableGroups.encode d23 0 ==
-        schnorrDecodableGroups.encode d23 ((k * t.val) • schnorrDecodableGroups.generator d23))
+        schnorrDecodableGroups.encode d23
+          (((k : ZMod (schnorrDecodableGroups.order d23)) * t.val) •
+            schnorrDecodableGroups.generator d23))
     · simp only [hhit, ↓reduceIte, Nat.zero_lt_succ, stepTableFn]
       rw [RandomOracle.answer_of_none (h := rfl)]
       simp only [dyadicSample, Nat.pow_zero, ProbComp.eval_bind, ProbComp.eval_pure,
         PMF.bind_bind, PMF.bind_map, Function.comp_apply, PMF.pure_bind]
       exact (congrArg (PMF.bind _) (funext fun u =>
-        ZidealCorruptSides_c1_tail k t _ _ 1 u)).trans (PMF.bind_const _ _)
+        ZidealCorruptSides_c1_tail (k : ZMod (schnorrDecodableGroups.order d23)) t _ _ 1 u)).trans
+        (PMF.bind_const _ _)
     · simp only [hhit, Bool.false_eq_true, ↓reduceIte, idealFnSampleH2, dyadicSample,
         Nat.pow_zero, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.bind_map,
         Function.comp_apply, PMF.pure_bind]
       exact (congrArg (PMF.bind _) (funext fun u =>
-        ZidealCorruptSides_c1_tail k t _ _ 0 u)).trans (PMF.bind_const _ _)
+        ZidealCorruptSides_c1_tail (k : ZMod (schnorrDecodableGroups.order d23)) t _ _ 0 u)).trans
+        (PMF.bind_const _ _)
   simp only [hrun]
   exact PMF.bind_const _ _
 
