@@ -110,17 +110,23 @@ theorem isPolyTime_arithmeticAmplify {Input : Type} {input : Input ↪ List Bool
   unfold arithmeticAmplify
   exact isPolyTime_arithmeticRounds hgraph hwellFormed (by fun_prop) (fun _ => le_rfl)
 
-/-- Valid endpoint indices are preserved, including when the program performs no rounds. -/
-theorem wellFormed_arithmeticAmplify {g : Graph Constraint} (hg : g.WellFormed) :
-    g.arithmeticAmplify.WellFormed := by
-  unfold arithmeticAmplify amplifyIter
-  cases Nat.clog 2 g.edges.length with
+private theorem wellFormed_arithmeticRounds (k : ℕ) {g : Graph Constraint} (hg : g.WellFormed) :
+    (amplifyIter (fun _ _ => true) RotationMap.arithmeticExpanderRotate walkLength killRate
+      k g).WellFormed := by
+  unfold amplifyIter
+  cases k with
   | zero => exact hg
   | succ k =>
     rw [Function.iterate_succ_apply']
     exact wellFormed_amplify _ id (fun _ _ => true) RotationMap.arithmeticExpander
       RotationMap.arithmeticExpanderRotate RotationMap.arithmeticExpanderRotate_eq
       walkLength killRate
+
+/-- Valid endpoint indices are preserved, including when the program performs no rounds. -/
+theorem wellFormed_arithmeticAmplify {g : Graph Constraint} (hg : g.WellFormed) :
+    g.arithmeticAmplify.WellFormed := by
+  unfold arithmeticAmplify
+  exact wellFormed_arithmeticRounds _ hg
 
 /- The round's statements count labels with the `Fintype` instance of their enumeration. The
 arithmetic constants use the structural instance, so they are transferred by `convert` and
@@ -175,8 +181,8 @@ theorem gap_le_unsatVal_arithmeticAmplify {g : Graph Constraint}
 /-- Amplification step for the nearly linear PCP construction. A graph with unsatisfiability
 value `u` reaches the fixed gap when its supplied budget `b` satisfies `gap ≤ b * u`. The program
 takes the smaller of the ceiling logs of the budget and edge count. For fixed factor `a`, the
-output has at most `a ^ ⌈log₂ b⌉` times as many edges. A polylogarithmic budget thus lets
-the amplification preserve a nearly linear edge bound. -/
+output is well-formed and has at most `a ^ ⌈log₂ b⌉` times as many edges. A polylogarithmic
+budget thus lets the amplification preserve a nearly linear edge bound. -/
 theorem exists_arithmeticAmplification_of_gap_budget {Input : Type} {input : Input ↪ List Bool}
     {graph : Input → Graph Constraint} {budget : Input → ℕ}
     (hgraph : ComputableInPolyTime graph input (encoding encConstraintTable))
@@ -187,12 +193,14 @@ theorem exists_arithmeticAmplification_of_gap_budget {Input : Type} {input : Inp
       (∀ x, ((f x).toGraph id).Satisfiable ↔ ((graph x).toGraph id).Satisfiable) ∧
       (∀ x, gap ≤ (budget x : ℝ) * ((graph x).toGraph id).unsatVal →
         gap ≤ ((f x).toGraph id).unsatVal) ∧
+      (∀ x, (f x).WellFormed) ∧
       ∀ x, (f x).edges.length ≤ a ^ Nat.clog 2 (budget x) * (graph x).edges.length := by
   let rounds x := min (Nat.clog 2 (budget x)) (Nat.clog 2 (graph x).edges.length)
   let factor := amplifyEdgeFactor SelectedAlphabet Label walkLength killRate
   let f x := amplifyIter (fun _ _ => true) RotationMap.arithmeticExpanderRotate walkLength
     killRate (rounds x) (graph x)
-  refine ⟨f, max factor 1, ?_, fun x => satisfiable_arithmeticRounds_iff _ (graph x), ?_, ?_⟩
+  refine ⟨f, max factor 1, ?_, fun x => satisfiable_arithmeticRounds_iff _ (graph x), ?_,
+    fun x => wellFormed_arithmeticRounds _ (hwellFormed x), ?_⟩
   · have hrounds : ComputableInPolyTime rounds input encUnary := by
       unfold rounds
       exact ComputableInPolyTime.unary_min' (by fun_prop) (by fun_prop)
@@ -237,7 +245,7 @@ theorem exists_nearLinear_arithmeticAmplification_of_gap_budget
       (∀ x, gap ≤ (budget x : ℝ) * ((graph x).toGraph id).unsatVal →
         gap ≤ ((f x).toGraph id).unsatVal) ∧
       ∀ x, (f x).edges.length ≤ C * (size x + 1) * ((size x).size + 1) ^ d := by
-  obtain ⟨f, factor, hf, hsat, hgap, hsize⟩ :=
+  obtain ⟨f, factor, hf, hsat, hgap, -, hsize⟩ :=
     exists_arithmeticAmplification_of_gap_budget hgraph hwellFormed hbudget
   let k := Nat.clog 2 (max factor 1)
   let K := 2 ^ k * (B + 1) ^ k
