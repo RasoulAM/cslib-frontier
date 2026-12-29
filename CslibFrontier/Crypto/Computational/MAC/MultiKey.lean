@@ -26,7 +26,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -119,10 +119,9 @@ theorem MACScheme.eval_multiKeyVqWordGame (M : MACScheme) (n count : ℕ)
         (ProbOracleComp.simulate (multiKeyVqQueryToTyped (M.msgLen n) count) adversary)).eval := by
   simp only [MACScheme.multiKeyVqWordGame, multiKeyVqForgeExperiment,
     vqForgeExperimentWithFreshness,
-    pmf_norm, ProbOracleComp.eval_runState, ProbOracleComp.runWith_simulate]
+    rhl_inline, ProbOracleComp.eval_runState, ProbOracleComp.runWith_simulate]
   refine congrArg (PMF.bind _) (funext fun keys => ?_)
-  congr 1
-  congr 1
+  congr 2
   funext req st
   exact ProbOracleComp.eval_runState _ _ st
 
@@ -212,14 +211,13 @@ private theorem runWith_wordSigningReply (M : MACScheme) {count : ℕ}
   rcases slot.eq_self_or_eq_succAbove i with rfl | ⟨j, rfl⟩
   · simp only [wordSigningReply, Fin.insertNth_apply_same,
       ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, MACScheme.sufCmaVqOracle,
-      Bool.false_eq_true, hmsg, beq_self_eq_true, ↓reduceIte, pmf_norm] at hcap ⊢
+      Bool.false_eq_true, hmsg, beq_self_eq_true, ↓reduceIte, rhl_inline] at hcap ⊢
     rw [← PMF.bind_pure_comp]
     refine PMF.bind_congr_on_support _ _ _ fun tag htag => ?_
     simp [List.take_of_length_le (hcap tag htag), Prod.map]
   · have hne := Fin.val_ne_iff.mpr (Fin.succAbove_ne slot j)
     simp only [wordSigningReply, keyAt_succAbove, hne, ite_false, Fin.succAbove_ne,
-      Fin.insertNth_apply_succAbove, ProbOracleComp.runWith_sample, ProbComp.eval_map,
-      PMF.map_comp] at hcap ⊢
+      Fin.insertNth_apply_succAbove, ProbOracleComp.runWith_sample, rhl_inline] at hcap ⊢
     refine PMF.map_congr_on_support _ _ _ fun tag htag => ?_
     simp [List.take_of_length_le (hcap tag htag)]
 
@@ -235,9 +233,9 @@ private theorem runWith_wordVerificationReply (M : MACScheme) {count : ℕ}
       PMF.pure (ok, if i = slot then
         ⟨st.log, st.won || (ok && !st.log.contains (msg, tag))⟩ else st) := by
   rcases slot.eq_self_or_eq_succAbove i with rfl | ⟨j, rfl⟩
-  · simp [wordVerificationReply, MACScheme.sufCmaVqOracle, hmsg, runWith_norm, pmf_norm, Prod.map]
+  · simp [wordVerificationReply, MACScheme.sufCmaVqOracle, hmsg, runWith_norm, rhl_inline, Prod.map]
   · have hne := Fin.val_ne_iff.mpr (Fin.succAbove_ne slot j)
-    simp [wordVerificationReply, keyAt_succAbove, hne, runWith_norm, pmf_norm]
+    simp [wordVerificationReply, keyAt_succAbove, hne, runWith_norm, rhl_inline]
 
 private def indexedWordHandler (M : MACScheme) (caller : MultiKeyVqCaller)
     (request : (ℕ × Bool) × List Bool) :
@@ -312,10 +310,10 @@ private theorem runWith_multiKeyVqWordStep (M : MACScheme) {count : ℕ}
     by_cases hne : st.winningSlots ≠ []
     · cases op
       · by_cases hmsg : payload.length = M.msgLen n <;>
-          simp [indexedWordState, hne, hmsg, recordFirstWinningSlot_eq, runWith_norm, pmf_norm,
+          simp [indexedWordState, hne, hmsg, recordFirstWinningSlot_eq, runWith_norm, rhl_inline,
             show (default : List Bool) = [] from rfl]
       · by_cases hmsg : (undelimit payload).length = M.msgLen n <;>
-          simp [indexedWordState, hne, hmsg, recordFirstWinningSlot_eq, runWith_norm, pmf_norm]
+          simp [indexedWordState, hne, hmsg, recordFirstWinningSlot_eq, runWith_norm, rhl_inline]
     have hn : st.winningSlots = [] := not_not.mp hne
     have stopped : ¬ st.winningSlots.head?.isSome = true := by simp [hn]
     cases op with
@@ -326,13 +324,13 @@ private theorem runWith_multiKeyVqWordStep (M : MACScheme) {count : ℕ}
         simp only [Bool.false_eq_true, ↓reduceIte, hmsg, bne_self_eq_false, Bool.or_false,
           show (indexedWordState st).won = false by simp [indexedWordState, hn],
           ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-          recordFirstWinningSlot_eq, stopped, vqOracle, vqOracleWithFreshness, pmf_norm]
+          recordFirstWinningSlot_eq, stopped, vqOracle, vqOracleWithFreshness, rhl_inline]
         rw [hsign]
         by_cases hi : i = slot <;>
           simp [i, hi, indexedWordState, challengerWordState, hn, projectSlotLog,
-            List.filterMap_append, List.reverse_append, Prod.map, pmf_norm, ← PMF.bind_pure_comp]
+            List.filterMap_append, List.reverse_append, Prod.map, rhl_inline, ← PMF.bind_pure_comp]
         simp only [show index = slot.val from congrArg Fin.val hi]
-      · simp [indexedWordState, stopped, hmsg, runWith_norm, pmf_norm]
+      · simp [indexedWordState, stopped, hmsg, runWith_norm, rhl_inline]
     | true =>
       by_cases hmsg : (undelimit payload).length = M.msgLen n
       · have hverify := runWith_wordVerificationReply M slot i keys sk n cap aux payload hmsg
@@ -344,7 +342,7 @@ private theorem runWith_multiKeyVqWordStep (M : MACScheme) {count : ℕ}
         simp only [Bool.false_eq_true, ↓reduceIte, hmsg, bne_self_eq_false, Bool.or_false,
           show (indexedWordState st).won = false by simp [indexedWordState, hn],
           ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-          recordFirstWinningSlot_eq, stopped, vqOracle, vqOracleWithFreshness, pmf_norm, hf]
+          recordFirstWinningSlot_eq, stopped, vqOracle, vqOracleWithFreshness, rhl_inline, hf]
         rw [hverify, freshPair_challengerWordState]
         let msg := undelimit payload
         let tag := dropDelimited payload
@@ -355,9 +353,10 @@ private theorem runWith_multiKeyVqWordStep (M : MACScheme) {count : ℕ}
         · cases M.verify (slot.insertNth (α := fun _ => List Bool) sk keys i) msg tag <;>
             cases freshPair (i, msg) tag st.log <;>
             simp [i, hi, indexedWordState, challengerWordState, hn, Prod.map]
-      · simp [indexedWordState, stopped, hmsg, runWith_norm, pmf_norm]
+      · simp [indexedWordState, stopped, hmsg, runWith_norm, rhl_inline]
   · have hindex : count < index := by omega
-    cases op <;> simp [valid, hindex, indexedWordHandler, List.length_ofFn, runWith_norm, pmf_norm]
+    cases op <;> simp [valid, hindex, indexedWordHandler, List.length_ofFn, runWith_norm,
+      rhl_inline]
 
 /-- Handler inputs after decoding the unary slot prefix from the raw word request. -/
 private structure IndexedWordInput where
@@ -488,7 +487,7 @@ private theorem MACScheme.eval_sufCmaVqGame_runMultiKeyVqWordForger (M : MACSche
         (ProbOracleComp.simulate (multiKeyVqQueryToTyped (M.msgLen n) (count + 1))
           (A n aux))).eval.map
         (fun winner => decide (winner = some slot)) := by
-  simp only [MACScheme.sufCmaVqGame, multiKeyVqFirstWinExperiment, pmf_norm,
+  simp only [MACScheme.sufCmaVqGame, multiKeyVqFirstWinExperiment, rhl_inline,
     ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.eval_runState,
     ProbOracleComp.runWith_sample_bind, ← OracleComp.map_ofFn_replicateFin count,
     ProbComp.eval_replicateFin_insertNth slot]
@@ -579,20 +578,19 @@ theorem MACScheme.eval_multiKeyVqWordReduction (M : MACScheme) (tagLimit : ℕ �
                 (multiKeyVqQueryToTyped (M.msgLen n) (choice.additionalKeys + 1))
                 (A n choice.aux)))).eval := by
   simp only [MACScheme.sufCmaVqGame, MACScheme.multiKeyVqWordReduction,
-    eval_vqForgeExperiment_multiKeyVqToSingleDyadicForger, pmf_norm,
+    eval_vqForgeExperiment_multiKeyVqToSingleDyadicForger, rhl_inline,
     ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_sample_bind,
     ProbComp.eval_sampleDyadicIndex]
-  pmf_swap with choice
-  pmf_hoist (PMF.uniformOfFintype (Fin (Probability.dyadicSize choice.additionalKeys)))
-  congr 1 with guess : 1
+  rhl_swap left sk after x
+  refine congrArg (PMF.bind _) (funext fun choice => congrArg (PMF.bind _) (funext fun guess => ?_))
   by_cases valid : guess.val ≤ choice.additionalKeys
   · let slot : Fin (choice.additionalKeys + 1) := ⟨guess.val, Nat.lt_succ_of_le valid⟩
     have hword := M.eval_sufCmaVqGame_runMultiKeyVqWordForger slot n (tagLimit n) choice.aux A hcap
-    simpa only [valid, Nat.lt_succ_iff, ite_true, dite_true, MACScheme.sufCmaVqGame, pmf_norm,
+    simpa only [valid, Nat.lt_succ_iff, ite_true, dite_true, MACScheme.sufCmaVqGame, rhl_inline,
       ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.eval_runState,
       ProbOracleComp.runWith_sample_bind] using hword
   · have hlt : ¬ guess.val < choice.additionalKeys + 1 := by omega
-    simp [valid, hlt, runWith_norm, pmf_norm]
+    simp [valid, hlt, runWith_norm, rhl_inline]
 
 /-- A cap on the chosen number of keys bounds the word reduction's loss by twice that cap.
 The range for each guess has power-of-two size, and draws beyond the chosen keys never win. -/

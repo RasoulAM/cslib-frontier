@@ -17,7 +17,7 @@ import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop.ROReprogram
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -216,13 +216,13 @@ private noncomputable def gpvHandler3Tagged (D : PMF (Fin m → ℤ))
   | .inl msg => fun (cache, signed) =>
     (PMF.uniformOfFintype (GPVSalt lam)).bind fun r =>
       (gpvSyndromeDist D A).bind fun u =>
-        (gpvCondPre D A u).map fun e =>
-          ((r, e), (((msg, r), (u, false)) :: cache, msg :: signed))
+        (gpvCondPre D A u).bind fun e =>
+          PMF.pure ((r, e), (((msg, r), (u, false)) :: cache, msg :: signed))
   | .inr x => fun (cache, signed) =>
     match cache.lookup x with
     | some (u, _) => PMF.pure (u, (cache, signed))
-    | none => (gpvSyndromeDist D A).map fun u =>
-      (u, ((x, (u, true)) :: cache, signed))
+    | none => (gpvSyndromeDist D A).bind fun u =>
+      PMF.pure (u, ((x, (u, true)) :: cache, signed))
 
 private noncomputable def gpvSignFinish {n m w lam : ℕ} {M : Type} (bound : ℕ)
     (msg : M) (coins : GPVSalt lam × (GPVDigest n w → GPVBoundedVec m bound))
@@ -242,8 +242,7 @@ private theorem gpvHandler_eq_lazyProgram (T : GPVTrapdoor n m w Trapdoor) (tr :
       OracleComp.run_interpret_query, OracleComp.run_interpret_pure, PMF.monad_bind_eq_bind,
       PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind]
   · simp only [ROMSignature.handler, RandomOracle.lazyProgramHandler, ROMSignature.oracle,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.map]
-    rfl
+      rhl_inline, PMF.map]
 
 private theorem gpvOverwrite_eq_handler1 (T : GPVTrapdoor n m w Trapdoor) (tr : Trapdoor) :
     RandomOracle.overwriteProgramHandler (PMF.uniformOfFintype (GPVDigest n w))
@@ -255,14 +254,14 @@ private theorem gpvOverwrite_eq_handler1 (T : GPVTrapdoor n m w Trapdoor) (tr : 
   funext q st
   rcases q, st with ⟨msg | x, cache, signed⟩
   · simp only [RandomOracle.overwriteProgramHandler, dite_true, gpvSigSchemeIdeal, gpvHopHandler,
-      gpvSignFinish, pmf_norm]
+      gpvSignFinish, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
-    rw [PMF.bind_comm]
+    rhl_swap left c to_front
     refine PMF.bind_congr_on_support _ _ _ fun u _ => ?_
     have hpi := congrArg (PMF.map fun e : GPVBoundedVec m bound =>
         ((r, e.val), ((msg, r), u) :: cache, msg :: signed))
       (PMF.pi_map_eval (fun u' => (ProbComp.eval (T.samplePre tr u')).map (gpvClampVec bound)) u)
-    simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using hpi
+    simpa only [PMF.map, rhl_inline] using hpi
   · simp only [RandomOracle.overwriteProgramHandler, gpvHopHandler]
 
 private theorem gpvHop01_closeTo (T : GPVTrapdoor n m w Trapdoor) (tr : Trapdoor)
@@ -371,11 +370,11 @@ private theorem gpvHandler3Tagged_map_strip (D : PMF (Fin m → ℤ))
     (gpvHopHandler (gpvSyndromeDist D A) (gpvCondPre D A)) gpvStripTags (fun q st => ?_) prog
     ([], [])
   rcases q, st with ⟨msg | x, cache, signed⟩
-  · simp only [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, gpvStripTag, PMF.map_bind,
-      PMF.map_comp, Function.comp_def, List.map_cons]
+  · simp only [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, gpvStripTag, PMF.map, rhl_inline,
+      List.map_cons]
   · cases hlook : cache.lookup x <;>
       simp [gpvHandler3Tagged, gpvHopHandler, gpvStripTags, gpvStripTag, memoize,
-        List.lookup_map_snd, hlook, pmf_norm, PMF.map, Function.comp_def]
+        List.lookup_map_snd, hlook, rhl_inline, PMF.map]
 
 private def GPVTaggedInv (D : PMF (Fin m → ℤ)) (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))
     (st : GPVTaggedState n w lam M) : Prop :=
@@ -480,8 +479,7 @@ private theorem gpvJointDist_condPre_map {α : Type} (D : PMF (Fin m → ℤ))
   have h : (gpvSyndromeDist D A).bind (fun u => (gpvCondPre D A u).map (u, ·)) =
       gpvJointDist D A := PMF.bind_conditionalSnd (gpvJointDist D A)
   have hmap := congrArg (fun p : PMF (GPVDigest n w × (Fin m → ℤ)) => p.map f) h
-  simpa [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using
-    hmap.trans (by simp [gpvJointDist, PMF.map, Function.comp_def])
+  simpa [PMF.map, rhl_inline] using hmap.trans (by simp [gpvJointDist, PMF.map, rhl_inline])
 
 private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
     (A : Matrix (Fin m) (Fin n) (ZMod (2 ^ w))) (msg : M)
@@ -489,8 +487,8 @@ private theorem gpvHandler3Tagged_step_sis_sign (D : PMF (Fin m → ℤ))
     (gpvHandler3Tagged D A (.inl msg) (cache, signed)).bind
         (fun (a, st') => (gpvExpandCache D A st'.1).map (a, ·)) =
       (gpvExpandCache D A cache).bind (gpvSisHandler D A (.inl msg)) := by
-  simp only [gpvHandler3Tagged, gpvSisHandler, gpvExpandCache, pmf_norm]
-  pmf_hoist (gpvExpandCache D A cache)
+  simp only [gpvHandler3Tagged, gpvSisHandler, gpvExpandCache, rhl_inline]
+  rhl_swap left x to_front
   refine PMF.bind_congr_on_support _ _ _ fun c' _ =>
     PMF.bind_congr_on_support _ _ _ fun r _ => ?_
   exact gpvJointDist_condPre_map D A fun pe =>
@@ -514,9 +512,8 @@ private theorem gpvHandler3Tagged_step_sis_hash (D : PMF (Fin m → ℤ))
       simp only [hopt, Option.map_some, Option.some.injEq] at hlc'
       simp [gpvSisHandler, hopt, hlc']
   | none =>
-    simp only [gpvHandler3Tagged, hlook, gpvExpandCache, PMF.bind_map, PMF.map_bind,
-      PMF.map_comp, Function.comp_def]
-    pmf_hoist (gpvExpandCache D A cache)
+    simp only [gpvHandler3Tagged, hlook, gpvExpandCache, PMF.map, rhl_inline]
+    rhl_swap left x to_front
     refine PMF.bind_congr_on_support _ _ _ fun c' hc' => ?_
     have hlc' := gpvExpandCache_lookup_eq_fst D A cache hc' x
     rw [hlook] at hlc'
@@ -768,7 +765,7 @@ private theorem gpv_euf_cma_to_sis_under_trapGen {n m w lam bound q_s q_h : ℕ}
     PMF.bind_congr_on_support _ _ _ fun ⟨⟨msg, sig⟩, cache, signed⟩ _ => by
       simp [gpvVerifyPost, gpvSigSchemeIdeal, PMF.map, Function.comp_def]
   rw [hL]
-  simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, add_assoc] using
+  simpa only [PMF.map, rhl_inline, add_assoc] using
     gpvPerKey_succ_le T D hD forger hcall (hpre keys hkeys) (hsyn keys hkeys) (hpmax keys hkeys) c
 
 /-- Idealized noncomputable `PMF` / `OracleComp` EUF-CMA reduction against uniform SIS matrices

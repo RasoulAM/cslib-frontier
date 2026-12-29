@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.LinearHomomorphicSig.Security.G
 public import CslibFrontier.Crypto.Computational.LinearHomomorphicSig.Security.Reduction
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -509,13 +509,13 @@ private theorem runWith_lhsSimGenExact_obs (P : DecodablePairingGroupFamily)
       exact heq ▸ lhsSimGenStep_preserves_inv P tagDim c rev q st r.r1 r.r2 r.fid r.mus
         (mem_support_lhsSimExactSample hr) hinv)
     (fun q st _ => by
-      simp only [pmf_norm, lhsSimObsOracle]
+      simp only [rhl_inline, lhsSimObsOracle]
       exact Cslib.Probability.PMF.map_congr_on_support (lhsSimExactSample P tagDim idLen c) _ _
         fun r hr => lhsSimGenStep_toObs P tagDim c rev q st r.r1 r.r2 r.fid r.mus
           (mem_support_lhsSimExactSample hr))
     prog ⟨[], [], [], false⟩
     ⟨List.nodup_nil, fun _ h => absurd h List.not_mem_nil, fun _ h => absurd h List.not_mem_nil⟩
-  simp only [pmf_norm] at h
+  simp only [rhl_inline] at h
   exact h
 
 /-- Reversing `Sign`-query hash insertions does not change the observable output distribution of
@@ -543,7 +543,7 @@ private theorem lhsSimRevExactOracle_hash (P : DecodablePairingGroupFamily) (tag
         (List.ofFn fun j => (μs j).val) =
       lhsSimGenStep tagDim P c true (true, payload) st r1 r2 [] [] := fun _ _ _ _ => by
     cases hc : st.collided <;> simp [lhsSimGenStep, hc]
-  simp only [pmf_norm, hind, PMF.map, PMF.bind_const]
+  simp only [rhl_inline, hind, PMF.map, PMF.bind_const]
 
 private theorem lhsSimRevExactOracle_sign (P : DecodablePairingGroupFamily) (tagDim idLen : ℕ → ℕ)
     (c : LHSSimCaller P) (payload : List Bool) (st : LHSSimState) :
@@ -557,7 +557,7 @@ private theorem lhsSimRevExactOracle_sign (P : DecodablePairingGroupFamily) (tag
       lhsSimGenStep tagDim P c true (false, payload) st r1 r2 fid μs =
         lhsSimGenStep tagDim P c true (false, payload) st 0 0 fid μs := fun _ _ _ _ => by
     cases hc : st.collided <;> simp [lhsSimGenStep, hc]
-  simp only [pmf_norm, hind, PMF.bind_const]
+  simp only [rhl_inline, hind, PMF.bind_const]
 
 /-- Randomized translation of a real hash table into a simulator hash table, sampling fresh
 `v₀`-exponents `cv` for `Hash`-allocated entries and `(0, 0)` for `Sign`-allocated entries. -/
@@ -889,23 +889,22 @@ private theorem lhsHashStep_relate_miss (P : DecodablePairingGroupFamily) (tagDi
             lhsSimGenStep tagDim P c true (true, payload) simSt r1.val r2.val [] [] := by
   have : Fact (P.G₀.order c.desc).Prime := ⟨P.G₀.prime_order c.desc⟩
   have hq : 0 < P.G₀.order c.desc := (P.G₀.prime_order c.desc).pos
-  dsimp only [lhsRealHashStep, lhsRealRelate, lhsSimStateOfReal]
-  rw [hlu]
-  simp only [lhsRealHTToSim, ↓reduceIte, pmf_norm]
-  pmf_hoist (lhsRealHTToSim P c.desc β st.hashTable)
-  peel_binds rest
-  have his : (lhsLookupSimHash rest fid j).isEmpty = true := by
-    rw [(lhsLookupSimHash_htToSim fid j (lhsRealHTToSim_spec rest_mem)).1, hlu]
-    rfl
-  rw [PMF.bind_comm]
+  simp only [lhsRealHashStep, lhsRealRelate, lhsSimStateOfReal, hlu, lhsRealHTToSim, ↓reduceIte,
+    PMF.map, rhl_inline]
+  rhl_swap left cv to_front
+  rhl_swap right simSt after x
   peel_binds r1
   symm
   relabel_uniform (fun r2 : ZMod (P.G₀.order c.desc) => r1 * β + r2) with r2
   symm
+  peel_binds rest
+  have his : (lhsLookupSimHash rest fid j).isEmpty = true := by
+    rw [(lhsLookupSimHash_htToSim fid j (lhsRealHTToSim_spec rest_mem)).1, hlu]
+    rfl
   have hr1 : modOrder (P.G₀.order c.desc) r1.val = r1.val := by
-    simp [modOrder, hq.ne', Nat.mod_eq_of_lt (ZMod.val_lt r1)]
+    simp only [modOrder, hq.ne', ↓reduceIte, Nat.mod_eq_of_lt (ZMod.val_lt r1)]
   have hr2 : modOrder (P.G₀.order c.desc) r2.val = r2.val := by
-    simp [modOrder, hq.ne', Nat.mod_eq_of_lt (ZMod.val_lt r2)]
+    simp only [modOrder, hq.ne', ↓reduceIte, Nat.mod_eq_of_lt (ZMod.val_lt r2)]
   have hcons := lhsRealSignedEntryOf_cons_miss P c.desc d m gs α st hinv fid j
     ((r1 * β + r2) • P.G₀.generator c.desc) true hlu
   dsimp only [Function.comp_def, lhsSimGenStep, lhsSimStateOfReal]
@@ -923,10 +922,9 @@ private theorem lhsRealRelate_bind_const (P : DecodablePairingGroupFamily) (tagD
         r.r1 r.r2 r.fid r.mus = (out, lhsSimStateOfReal P c.desc d m gs α st rest)) :
     (lhsRealRelate P c.desc d m gs α β st).map (out, ·) =
       (lhsRealRelate P c.desc d m gs α β st).bind (lhsSimRevExactOracle P tagDim idLen c req) := by
-  simp only [lhsRealRelate, pmf_norm]
+  simp only [lhsRealRelate, rhl_inline]
   peel_binds rest
-  dsimp only [lhsSimRevExactOracle]
-  simp only [hconst rest rest_mem, PMF.map, Function.comp_def, PMF.bind_const]
+  simp only [lhsSimRevExactOracle, hconst rest rest_mem, PMF.map, rhl_inline, PMF.bind_const]
 
 private theorem lhsNoColl_simRev_hash (P : DecodablePairingGroupFamily) (tagDim idLen : ℕ → ℕ)
     (d m : ℕ) (c : LHSSimCaller P) (α β : ZMod (P.G₀.order c.desc))
@@ -1076,15 +1074,14 @@ private theorem lhsSign_relate_ok (P : DecodablePairingGroupFamily) (tagDim : �
   have : Fact (P.G₀.order c.desc).Prime := ⟨P.G₀.prime_order c.desc⟩
   obtain ⟨hfidNot, hfresh⟩ := lhsLookupRealHash_eq_none_of_any_false hinv.hashInv hseen
   rw [lhsRealFillTags_fresh_eq false st List.nodup_range hfresh]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
   refine (congrArg (PMF.bind _) (funext fun yVec' =>
     lhsSign_relate_lhs P d m c α β gs st hinv hc basis fid hfidNot yVec')).trans ?_
   -- Re-index the uniform masking vector `μs` by shifting by `rowSums`.
   let rowSums : Fin m → ZMod (P.G₀.order c.desc) := fun j =>
     lhsDlog P c.desc (∑ i : Fin d, toBasis (q := P.G₀.order c.desc) d m basis j i • gs i)
-  dsimp only [lhsRealRelate, lhsSimStateOfReal, lhsSignRelateTarget]
-  simp only [pmf_norm]
-  pmf_hoist (lhsRealHTToSim P c.desc β st.hashTable)
+  simp only [lhsRealRelate, lhsSimStateOfReal, rhl_inline]
+  rhl_swap left x to_front
   peel_binds rest
   relabel_uniform ((Equiv.arrowCongr (finCongr (List.length_range.trans hcSpec.hm.symm))
     (Equiv.refl _)).trans (Equiv.addLeft fun j : Fin (tagDim c.secParam) =>
@@ -1100,13 +1097,12 @@ private theorem lhsSign_relate_ok (P : DecodablePairingGroupFamily) (tagDim : �
   simp only [Equiv.trans_apply, Equiv.coe_addLeft, Pi.add_apply, Equiv.arrowCongr_apply,
     Function.comp_apply, Equiv.refl_apply, finCongr_symm, finCongr_apply]
   rw [hμCast]
-  dsimp only [lhsSimGenStep, lhsSimStateOfReal]
+  dsimp only [lhsSimGenStep, lhsSimStateOfReal, lhsSignRelateTarget]
   rw [hc]
   simp only [Bool.false_eq_true, ↓reduceIte, hdec, Option.elim, hcSpec.hgensLen, hcSpec.hm, hval,
     hseen]
   dsimp only [rowSums]
   rw [hSim]
-  rfl
 
 private theorem lhsNoColl_simRev_sign (P : DecodablePairingGroupFamily) (tagDim idLen : ℕ → ℕ)
     (d m : ℕ) (c : LHSSimCaller P) (α β : ZMod (P.G₀.order c.desc))
@@ -1134,7 +1130,7 @@ private theorem lhsNoColl_simRev_sign (P : DecodablePairingGroupFamily) (tagDim 
       peel_binds fid
       by_cases hseen : st.seenIds.any (· == fid) = true
       · -- Collision case: both sides set `collided := true` and output `[]`.
-        simp only [hseen, ↓reduceIte, lhsRealRelate, lhsSimStateOfReal, pmf_norm]
+        simp only [hseen, ↓reduceIte, lhsRealRelate, lhsSimStateOfReal, rhl_inline]
         peel_binds rest
         have hconst : ∀ (μs : Fin (tagDim c.secParam) → ZMod (P.G₀.order c.desc)),
             lhsSimGenStep tagDim P c true (false, payload)
@@ -1145,7 +1141,7 @@ private theorem lhsNoColl_simRev_sign (P : DecodablePairingGroupFamily) (tagDim 
           simp [lhsSimGenStep, lhsSimStateOfReal, hc, hdec, hcSpec.hgensLen, hcSpec.hm, hval,
             hseen]
         simp only [lhsSimStateOfReal] at hconst
-        simp only [hconst, PMF.map, Function.comp_def, PMF.bind_const]
+        simp only [hconst, PMF.map, rhl_inline, PMF.bind_const]
       · have hsf : st.seenIds.any (· == fid) = false := Bool.eq_false_iff.mpr hseen
         simp only [hsf, Bool.false_eq_true, ↓reduceIte]
         exact lhsSign_relate_ok P tagDim d m c α β gs hcSpec st hinv hc payload basis hdec hval

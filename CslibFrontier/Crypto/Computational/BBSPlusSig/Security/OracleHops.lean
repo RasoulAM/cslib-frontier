@@ -14,9 +14,8 @@ import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -389,20 +388,17 @@ private theorem bbsUniformFunctionOracle_closeTo_signing (n : ℕ) (d : P.G₀.D
   rw [isMsgVector_eq_isSome_decodeMsgVector]
   cases hm : decodeMsgVector q r req.2 with
   | none =>
-    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.pure_map]
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, rhl_inline]
     exact (CloseTo.refl _).mono bot_le
   | some m =>
     let sigPair (e s : ZMod q) : List Bool × List (List Bool) :=
       (encSigPayloadWord ⟨P.G₀.encode d (signVal params x m e s).A, e.val, s.val⟩,
         req.2 :: st.map Prod.snd)
-    simp only [Option.isSome_some, ↓reduceIte, PMF.map_bind, PMF.map_comp, ProbComp.eval_bind]
+    simp only [Option.isSome_some, ↓reduceIte, rhl_inline]
     rw [congrArg (bbsVectorSign _ n d r skWord) (encodeMsgVector_eq_of_decode_eq_some hm),
       bbsVectorSign_eval_eq P.toDecodablePairingGroupFamily n d r params.g₀ params.h₀ params.h x
         hg₀ hh₀ hh hx m, PMF.bind_bind]
-    rw [show (PMF.uniformOfFintype (ZMod q)) =
-        (PMF.uniformOfFintype (ZMod q)).map (Equiv.subRight x) from
-        (Probability.PMF.uniformOfFintype_map_equiv (Equiv.subRight x)).symm,
-      PMF.bind_map]
+    rw [← Probability.PMF.uniformOfFintype_map_equiv (Equiv.subRight x), PMF.bind_map]
     have hsum : ((1 / 2 ^ n + 2 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞) +
         ((2 / 2 ^ n + 1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞) =
         ((3 / 2 ^ n + 3 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
@@ -416,9 +412,8 @@ private theorem bbsUniformFunctionOracle_closeTo_signing (n : ℕ) (d : P.G₀.D
     have hxe : x + ((tNat : ZMod q) - x) ≠ 0 := by
       rw [add_sub_cancel]
       exact bbsSampleSignDenom_natCast_ne_zero P.toPairingGroupFamily n d htNat
-    simpa only [Function.comp_def, Equiv.subRight_apply, Prod.map_apply, id_eq, List.map_cons,
-      ProbComp.eval_pure, sigPair, params, bbsRedKeyParams, toBBSParams, q,
-      bbsSignResp_of_ne P d _ x m hxe, PMF.map, PMF.bind_bind, PMF.pure_bind] using
+    simpa only [Equiv.subRight_apply, Prod.map_apply, id_eq, List.map_cons, sigPair, params,
+      bbsRedKeyParams, toBBSParams, q, bbsSignResp_of_ne P d _ x m hxe, PMF.map, rhl_inline] using
       (closeTo_sampleExp_sampleNonzeroExp P n d).map (sigPair ((tNat : ZMod q) - x))
 
 /-- Statistical closeness of `bbsUniformWordGame` and the real fixed-group adaptive EUF-CMA game
@@ -594,11 +589,11 @@ private theorem runWith_bbsTapeList_take {α : Type} :
     | liftBind q cont k hq ih =>
       rcases q with m | extQ
       · simp only [Sum.elim_inl, add_zero, ProbOracleComp.runWith_eq_run_interpret, interp_norm,
-          pmf_norm, PMF.map_bind]
+          rhl_inline]
         exact congrArg (PMF.bind _) (funext fun v => by
           simpa only [← ProbOracleComp.runWith_eq_run_interpret] using ih v queried rest hk)
       · simp only [Sum.elim_inr] at hk ⊢
-        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, pmf_norm, PMF.map_bind]
+        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, rhl_inline]
         dsimp only [StateT.run, OracleComp.sumHandler_inr, bbsTapeListOracle]
         cases hm : decodeMsgVector (P.G₀.order d) r extQ.2 with
         | none =>
@@ -655,11 +650,12 @@ private theorem runWith_bbsTapeList_eq_uniform {α : Type} :
     | liftBind q cont k hq ih =>
       rcases q with m | extQ
       · rw [show k + Sum.elim (fun _ => 0) (fun _ => 1) (Sum.inl m) = k from rfl]
-        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, pmf_norm, PMF.map_bind]
-        pmf_swap with v
-        simpa only [← ProbOracleComp.runWith_eq_run_interpret] using ih v queried
+        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, rhl_inline]
+        rhl_swap left a to_front
+        exact congrArg (PMF.bind _) (funext fun v => by
+          simpa only [← ProbOracleComp.runWith_eq_run_interpret] using ih v queried)
       · rw [show k + Sum.elim (fun _ => 0) (fun _ => 1) (Sum.inr extQ) = k + 1 from rfl]
-        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, pmf_norm, PMF.map_bind]
+        simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, rhl_inline]
         dsimp only [StateT.run, OracleComp.sumHandler_inr, bbsTapeListOracle,
           bbsUniformFunctionOracle]
         cases hm : decodeMsgVector (P.G₀.order d) r extQ.2 with
@@ -670,8 +666,7 @@ private theorem runWith_bbsTapeList_eq_uniform {α : Type} :
           rw [hd]
           simpa only [ProbOracleComp.runWith_eq_run_interpret, StateT.run] using ih [] queried
         | some msg =>
-          dsimp only
-          simp only [pmf_norm, Function.comp_def]
+          simp only [rhl_inline]
           let body (e₀ : ZMod (P.G₀.order d)) (rest : List (ZMod (P.G₀.order d))) :=
             (ProbComp.eval (P.G₀.sampleExp n d)).bind fun sRaw =>
               ((OracleComp.interpret (OracleComp.sumHandler
@@ -690,8 +685,9 @@ private theorem runWith_bbsTapeList_eq_uniform {α : Type} :
               List.headD_cons, List.tail_cons]]
           refine congrArg (PMF.bind _) (funext fun e₀ => ?_)
           dsimp only [body]
-          pmf_swap with sRaw
-          simpa only [ProbOracleComp.runWith_eq_run_interpret, StateT.run] using ih _ _
+          rhl_swap left sRaw to_front
+          exact congrArg (PMF.bind _) (funext fun sRaw => by
+            simpa only [ProbOracleComp.runWith_eq_run_interpret, StateT.run] using ih _ _)
 
 private theorem runWith_bbsTapeList_eq_tapeWord {Q : ℕ} (es : Fin Q → ZMod (P.G₀.order d))
     {α : Type} (prog : FunctionOracleComp Unit α)
@@ -809,11 +805,11 @@ private theorem runWith_bbsTapeWord_update_unused {Q : ℕ} (es : Fin Q → ZMod
     rw [PFunctor.FreeM.bind_eq_bind]
     cases q with
     | inl m =>
-      simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, pmf_norm, PMF.bind_apply]
+      simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, rhl_inline, PMF.bind_apply]
       refine tsum_congr fun w => congrArg _ ?_
       simpa only [ProbOracleComp.runWith_eq_run_interpret, StateT.run] using ih w st out st' hlen
     | inr extQ =>
-      simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, pmf_norm]
+      simp only [ProbOracleComp.runWith_eq_run_interpret, interp_norm, rhl_inline]
       dsimp only [StateT.run, OracleComp.sumHandler_inr, bbsTapeFunctionOracle]
       cases hm : decodeMsgVector (P.G₀.order d) r extQ.2 with
       | none =>

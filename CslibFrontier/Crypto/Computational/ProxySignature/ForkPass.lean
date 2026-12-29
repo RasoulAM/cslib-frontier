@@ -15,7 +15,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Bi
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Tactic.GameHop.ROReprogram
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -739,14 +739,13 @@ private theorem handler_proxyWarrantWord_eq_lazyHandler (d : F.Desc) (m : ℕ)
   funext q ⟨cache, signed⟩
   cases q with
   | inl w =>
-    simp only [pmf_norm, handler, proxyWarrantWordROMScheme, proxyLazyHandler,
+    simp only [rhl_inline, handler, proxyWarrantWordROMScheme, proxyLazyHandler,
       RandomOracle.lazyProgramHandler, ↓reduceDIte]
     simp only [interpret_map, interpret_query]
-    simp only [oracle, memoize_instBEq_eq, StateT.run, StateT.map, Functor.map,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind]
+    simp only [oracle, memoize_instBEq_eq, StateT.run, StateT.map, Functor.map, rhl_inline]
   | inr pt =>
-    simp only [pmf_norm, handler, proxyLazyHandler, RandomOracle.lazyProgramHandler, oracle,
-      memoize_instBEq_eq]
+    simp only [handler, proxyLazyHandler, RandomOracle.lazyProgramHandler, oracle,
+      memoize_instBEq_eq, rhl_inline]
     rw [← PMF.bind_pure_comp]
     rfl
 
@@ -758,12 +757,13 @@ private theorem proxyOverwriteHandler_eq_gameHandler (d : F.Desc) {m : ℕ}
   funext q ⟨cache, signed⟩
   cases q with
   | inl w =>
-    simp only [pmf_norm, proxyOverwriteHandler, RandomOracle.overwriteProgramHandler, ↓reduceDIte,
+    simp only [proxyOverwriteHandler, RandomOracle.overwriteProgramHandler, ↓reduceDIte,
       ForkingReduction.gameHandler, proxySigner, ForkingReduction.recordGame, simulateConversation,
       (F.toPrimeOrderGroupFamily.schnorrWordSigma_specialHVZK d m).transcript_eq xO
         (xO • F.generator d) rfl,
-      SigmaProtocol.transcript, schnorrWordSigma]
-    pmf_swap
+      SigmaProtocol.transcript, schnorrWordSigma, rhl_inline]
+    rhl_swap left c to_front
+    rfl
   | inr pt =>
     simp only [proxyOverwriteHandler, RandomOracle.overwriteProgramHandler,
       ForkingReduction.gameHandler, PMF.bind_const, oracle, memoize_instBEq_eq]
@@ -817,9 +817,8 @@ private theorem interp_typedProxyFinish_none (d : F.Desc) (uO uP : F.Carrier d) 
       simp [List.lookup_cons, beq_false_of_ne hpt', List.lookup_map_snd, hlM]
     simp only [hlW, interp_norm]
     simp only [StateT.run, oracle, memoize_instBEq_eq, memoize_of_none _ _ _ hcw,
-      memoize_of_none _ _ _ (hcm _), Functor.map, OracleComp.countingUniform,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, ← PMF.bind_pure_comp,
-      PMF.pure_bind, Function.comp_def, pmf_norm]
+      memoize_of_none _ _ _ (hcm _), Functor.map, OracleComp.countingUniform, ← PMF.bind_pure_comp,
+      rhl_inline]
   · rename_i eM
     have hcm : ∀ c : BitString m,
         ((proxyHwPoint ((decodeWordProxySig.decode sigWord).warrant, F.encode d uP,
@@ -832,8 +831,7 @@ private theorem interp_typedProxyFinish_none (d : F.Desc) (uO uP : F.Carrier d) 
     simp only [hlW, interp_norm]
     simp only [StateT.run, oracle, memoize_instBEq_eq, memoize_of_none _ _ _ hcw,
       memoize_of_some _ _ _ _ (hcm _), Functor.map, OracleComp.countingUniform,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, ← PMF.bind_pure_comp,
-      PMF.pure_bind, Function.comp_def, pmf_norm]
+      ← PMF.bind_pure_comp, rhl_inline]
 
 private theorem interp_typedProxyFinish_some (d : F.Desc) (uO uP : F.Carrier d) (m : ℕ)
     (msg sigWord : List Bool) (st : TypedProxyState m) (k : ℕ) {eW : BitString m × Option ℕ}
@@ -857,15 +855,14 @@ private theorem interp_typedProxyFinish_some (d : F.Desc) (uO uP : F.Carrier d) 
     simp only [hlW, Option.map_none] at hcw hcm ⊢
     simp only [interp_norm]
     simp only [StateT.run, oracle, memoize_instBEq_eq, memoize_of_some _ _ _ _ hcw,
-      memoize_of_none _ _ _ hcm, Functor.map, OracleComp.countingUniform,
-      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, ← PMF.bind_pure_comp,
-      PMF.pure_bind, Function.comp_def, pmf_norm]
+      memoize_of_none _ _ _ hcm, Functor.map, OracleComp.countingUniform, ← PMF.bind_pure_comp,
+      rhl_inline]
   · rename_i eM
     have hcm := lookup_map_snd_fst hlM
     simp only [hlW, Option.map_some] at hcw hcm ⊢
     simp only [interp_norm]
     simp only [StateT.run, oracle, memoize_instBEq_eq, memoize_of_some _ _ _ _ hcw,
-      memoize_of_some _ _ _ _ hcm, Pure.pure, pmf_norm]
+      memoize_of_some _ _ _ _ hcm, Pure.pure, rhl_inline]
 
 private theorem interp_typedProxyFinish (d : F.Desc) (uO uP : F.Carrier d) (m : ℕ)
     (msg sigWord : List Bool) (st : TypedProxyState m) (k : ℕ) :
@@ -912,7 +909,7 @@ private theorem map_run_typedProxyProgram_eq (d : F.Desc) {m : ℕ} (uO uP : F.C
         ForkingReduction.gameHandler, toGame, proxySigner, ForkingReduction.State.record,
         ForkingReduction.recordGame]
       rw [interpret_pure]
-      simp only [StateT.pure, Pure.pure, pmf_norm, PMF.pure_map]
+      simp only [StateT.pure, Pure.pure, rhl_inline]
       rfl
     | inr x =>
       simp only [ForkingReduction.handler, StateT.run, lookup_instBEqOfDecidableEq_eq]
@@ -923,7 +920,7 @@ private theorem map_run_typedProxyProgram_eq (d : F.Desc) {m : ℕ} (uO uP : F.C
         simp only [withSampleList, ForkingReduction.gameHandler, oracle, memoize_instBEq_eq,
           memoize_of_some _ _ _ _ hcache]
         rw [interpret_pure]
-        simp only [StateT.pure, Pure.pure, toGame, PMF.pure_map, pmf_norm]
+        simp only [StateT.pure, Pure.pure, toGame, rhl_inline]
       | none =>
         have hcache : (toGame (st, k)).1.1.lookup x = none := by
           simp [toGame, List.lookup_map_snd, hl]
@@ -931,16 +928,16 @@ private theorem map_run_typedProxyProgram_eq (d : F.Desc) {m : ℕ} (uO uP : F.C
           memoize_of_none _ _ _ hcache]
         rw [interpret_map, interpret_query]
         simp only [StateT.map, Functor.map, OracleComp.countingUniform, ← PMF.bind_pure_comp,
-          PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-          toGame, Function.comp_def]
+          toGame, rhl_inline]
         rfl
   have hsim := run_interpret_map_state _
     (withSampleList (proxySigner m (F.encode d uP)).fallback
       (ForkingReduction.gameHandler (proxySigner m (F.encode d uP))))
     toGame hstep A (⟨[], [], 0, samples⟩, 0)
-  rw [interpret_bind, StateT.run_bind, run_interpret_run_interpret]
+  simp only [interpret_bind, rhl_inline]
+  rw [run_interpret_run_interpret]
   erw [← hsim]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
   refine congrArg (PMF.bind _) (funext fun ⟨⟨msg, sigWord⟩, st, k⟩ => ?_)
   change PMF.map (fun x => x.1.won)
       ((interpret countingUniform (F.typedProxyFinish d uO uP m ((msg, sigWord), st))).run k) =
@@ -1088,7 +1085,7 @@ theorem typedProxyWarrantEufCmaGame_le_sampled (n : ℕ) (d : F.Desc) {m : ℕ}
       PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind]
     refine congrArg _ (funext fun xO => congrArg _ (funext fun xP => congrArg _ (funext fun coins =>
       congrArg _ (funext fun forged => ?_))))
-    simp only [proxyWordVerifyFinish, ← PMF.bind_pure_comp, pmf_norm]
+    simp only [proxyWordVerifyFinish, ← PMF.bind_pure_comp, rhl_inline]
   rw [heq]
   refine Probability.PMF.bind_apply_le_add_const_on_support _ _ fun xO _ =>
     Probability.PMF.bind_apply_le_add_const_on_support _ _ fun xP _ =>

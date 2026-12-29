@@ -22,6 +22,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -429,19 +430,17 @@ private theorem eval_lookupOrSampleWt_eq_memoize (P : BiDecodablePairingGroupFam
   intro pkCanon sampleWt
   unfold lookupOrSampleWt queryWtOracle
   split_ifs with h1 h2
-  · simp [interp_norm, pmf_norm]
+  · simp only [interp_norm, rhl_inline]
   · have hkm : wtKeyMap P.toPairingGroupFamily d K
         (⟨entry.stepIdx, h2⟩, (P.decode₁ d pkCanon).getD 0) = (entry.stepIdx, pkCanon) :=
       Prod.ext rfl (encode_decode₁_cleanG₁ P d pkRaw)
     simp only [OracleComp.interpret_query, StateT.run, memoize, hkm, lookup_toWtCache]
     cases lookupWt wtCache entry.stepIdx pkCanon with
     | some e =>
-        simp only [Option.map_some, ProbComp.eval_pure, PMF.pure_map, PMF.monad_pure_eq_pure]
+        simp only [Option.map_some, rhl_inline]
     | none =>
-        simp only [Option.map_none, ProbComp.eval_bind, ProbComp.eval_pure, sampleWt, PMF.bind_bind,
-          PMF.pure_bind, toWtCache, List.map_cons, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-          PMF.map, Function.comp_def]
-  · simp [interp_norm, pmf_norm]
+        simp only [Option.map_none, sampleWt, toWtCache, List.map_cons, PMF.map, rhl_inline]
+  · simp only [interp_norm, rhl_inline]
 
 private theorem eval_bdnAggLoop_eq_memoize (P : BiDecodablePairingGroupFamily) (n : ℕ)
     (d : P.G₀.Desc) (K : ℕ) (u₁Word : List Bool) (pksEntry : BDNTab₁Entry) :
@@ -458,13 +457,13 @@ private theorem eval_bdnAggLoop_eq_memoize (P : BiDecodablePairingGroupFamily) (
           (bdnAggWeightOracle P d K u₁Word pksEntry l acc)).run (toWtCache wtCache) := by
   intro sampleWt inp l
   induction l with
-  | nil => intro acc wtCache _ _ _ _ _; simp [bdnAggWeightOracle, interp_norm, pmf_norm]
+  | nil => intro acc wtCache _ _ _ _ _; simp [bdnAggWeightOracle, interp_norm, rhl_inline]
   | cons pkW rest ih =>
       intro acc wtCache h1 h2 h3 h4 h5
       subst h1 h2 h3 h4 h5
       simp only [List.length_cons, OracleComp.iterate_succ_bind, bdnAggStep, bdnAggWeightOracle,
         List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.headD_cons, List.tail_cons,
-        interp_norm, StateT.run_bind, pmf_norm]
+        interp_norm, rhl_inline]
       rw [← eval_lookupOrSampleWt_eq_memoize P inp.secParam inp.groupParameters inp.bankLen
         inp.leftOneWord inp.pksEntry pkW wtCache, PMF.bind_map]
       exact PMF.bind_congr_on_support _ _ _ fun ⟨w, wtCache'⟩ _ => ih _ wtCache' rfl rfl rfl rfl rfl
@@ -484,23 +483,23 @@ private theorem eval_bdnForkWordStep_eq_memoize (P : BiDecodablePairingGroupFami
       ((OracleComp.interpret hMemo ((hPure req).run st.toPure)).run (toWtCache st.wtCache)).map
         fun ⟨⟨a, b⟩, c⟩ => (a, b, c) := by
   rcases req with ⟨false | true, word⟩
-  · simp [bdnForkWordStep, bdnStepTab₀Pure, interp_norm, pmf_norm, BDNForkPassState.toPure]
+  · simp [bdnForkWordStep, bdnStepTab₀Pure, interp_norm, rhl_inline, BDNForkPassState.toPure]
   · rcases word with _ | ⟨false | true, rest⟩
-    · simp [bdnForkWordStep, interp_norm, pmf_norm, BDNForkPassState.toPure]
-    · simp [bdnForkWordStep, bdnStepTab₀Pure, interp_norm, pmf_norm, BDNForkPassState.toPure]
+    · simp [bdnForkWordStep, interp_norm, rhl_inline, BDNForkPassState.toPure]
+    · simp [bdnForkWordStep, bdnStepTab₀Pure, interp_norm, rhl_inline, BDNForkPassState.toPure]
     · simp only [bdnForkWordStep, run_bdnStepWeightOracle_H₁, Bool.not_true,
         Bool.false_eq_true, List.isEmpty_cons, List.headD_cons, List.tail_cons, ↓reduceIte]
       by_cases hval :
           P.isElem₁ (caller.groupParameters, ((Decoder.bits.pair Decoder.bits.list).decode rest).1)
             && ((Decoder.bits.pair Decoder.bits.list).decode rest).2.all
               (fun w => P.isElem₁ (caller.groupParameters, w))
-      · simp only [hval, ↓reduceIte, interp_norm, StateT.run_bind, StateT.run_pure, pmf_norm,
+      · simp only [hval, ↓reduceIte, interp_norm, rhl_inline,
           BDNForkPureState.toPass, BDNForkPassState.toPure]
         rw [← eval_lookupOrSampleWt_eq_memoize P caller.secParam
           caller.groupParameters caller.bank.length caller.leftOneWord _ _ st.wtCache]
-        simp only [pmf_norm, Function.comp_def]
+        simp only [rhl_inline]
         rfl
-      · simp only [hval, Bool.false_eq_true, ↓reduceIte, interp_norm, StateT.run_pure, pmf_norm,
+      · simp only [hval, Bool.false_eq_true, ↓reduceIte, interp_norm, rhl_inline,
           BDNForkPassState.toPure]
 
 private theorem eval_bdnForkPass_eq_memoize (P : BiDecodablePairingGroupFamily)
@@ -542,7 +541,7 @@ private theorem eval_bdnForkPass_eq_memoize (P : BiDecodablePairingGroupFamily)
   dsimp only [Function.comp_def, hMemo, hPure, prog] at hrep
   dsimp only [bdnForkPass, bdnForkReplayPass, bdnPassWeightOracle]
   rw [ProbOracleComp.runState, interpret_sumHandler_savedRawWordReplay]
-  simp only [interp_norm, StateT.run_bind, pmf_norm]
+  simp only [interp_norm, rhl_inline]
   rw [← hrep, PMF.bind_map]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨rawOut, st₁⟩ _ => ?_
   simp only [Function.comp_def, BDNForkPassState.toPure, bdnForkPrepareAgg, bdnForkFinalize,
@@ -560,11 +559,11 @@ private theorem eval_bdnForkPass_eq_memoize (P : BiDecodablePairingGroupFamily)
       ⟨tab0Res.2, st₁.tab₁, st₁.signed, st₁.aborted, st₁.count + 1, st₁.nq,
         st₁.remBank.tail, st₁.remAns, st₁.wtCache⟩ = pksRes from rfl]
   cases hfi : pksRes.1.forkIdx with
-  | none => simp [BDNForkOutWord.toPure, interp_norm, pmf_norm]
+  | none => simp only [BDNForkOutWord.toPure, interp_norm, rhl_inline]
   | some j =>
       dsimp only
       split_ifs with hcond
-      · simp only [interp_norm, pmf_norm, bdnAggLoop]
+      · simp only [interp_norm, rhl_inline, bdnAggLoop]
         rw [← eval_bdnAggLoop_eq_memoize P caller.secParam caller.groupParameters
           caller.bank.length caller.leftOneWord pksRes.1
           ⟨caller.secParam, caller.groupParameters, caller.leftOneWord, caller.bank.length,
@@ -576,8 +575,8 @@ private theorem eval_bdnForkPass_eq_memoize (P : BiDecodablePairingGroupFamily)
             P.elem₀OrZero caller.groupParameters forged.sig,
             P.G₁.encode caller.groupParameters (P.G₁.generator caller.groupParameters)) =
             P.pairEncoded (caller.groupParameters, tab0Res.1.hashWord, aggSt.aggKeyWord) <;>
-          simp [hpair, BDNForkOutWord.toPure, interp_norm, pmf_norm]
-      · simp [BDNForkOutWord.toPure, interp_norm, pmf_norm]
+          simp only [hpair, BDNForkOutWord.toPure, interp_norm, rhl_inline, ↓reduceIte, beq_iff_eq]
+      · simp only [BDNForkOutWord.toPure, interp_norm, rhl_inline]
 
 private theorem forkIdx_lt_of_mem_support_bdnForkPass (P : BiDecodablePairingGroupFamily)
     {k : ℕ} {Control : Type} (machine : MultiTapePTM k Bool Control Bool)
@@ -631,9 +630,9 @@ private theorem eval_bdnTwoPass_eq_memoize (P : BiDecodablePairingGroupFamily)
   unfold bdnTwoPassWeightOracle bdnForkTwoPassesWord
   by_cases hv : v₀ = 0
   · subst hv
-    simp [interp_norm, pmf_norm]
+    simp only [interp_norm, rhl_inline, beq_self_eq_true, ↓reduceIte]
   · have hvW : (P.G₀.encode d v₀ == P.G₀.encode d 0) = false := by simp [beq_eq_false_iff_ne, hv]
-    simp only [hvW, hv, Bool.false_eq_true, ↓reduceIte, interp_norm, StateT.run_bind, pmf_norm]
+    simp only [hvW, hv, Bool.false_eq_true, ↓reduceIte, interp_norm, rhl_inline]
     have hp1 := eval_bdnForkPass_eq_memoize P machine c e keyC keyD
       ⟨n, d, P.G₀.encode d u₀, P.G₁.encode d u₁, P.G₀.encode d v₀, s, bank, ans₁, []⟩
       K Q hbank hans₁
@@ -642,14 +641,13 @@ private theorem eval_bdnTwoPass_eq_memoize (P : BiDecodablePairingGroupFamily)
     rw [← hp1, PMF.bind_map]
     refine PMF.bind_congr_on_support _ _ _ fun first hfirst => ?_
     cases hfi : first.forkIdx with
-    | none => simp [BDNForkOutWord.toPure, hfi, interp_norm, pmf_norm, P.decode₀_encode]
+    | none => simp [BDNForkOutWord.toPure, hfi, interp_norm, rhl_inline, P.decode₀_encode]
     | some j =>
         have hjlt := forkIdx_lt_of_mem_support_bdnForkPass P machine c e keyC keyD _ hfirst hfi
         have hsplLen : (ans₁.take j ++ ans₂.drop j).length = Q := by
           simp only [List.length_append, List.length_take, List.length_drop, hans₁, hans₂]
           omega
-        simp only [BDNForkOutWord.toPure, hfi, Function.comp_def, interp_norm, StateT.run_bind,
-          pmf_norm]
+        simp only [BDNForkOutWord.toPure, hfi, interp_norm, rhl_inline]
         have hp2 := eval_bdnForkPass_eq_memoize P machine c e keyC keyD
           ⟨n, d, P.G₀.encode d u₀, P.G₁.encode d u₁, P.G₀.encode d v₀, s, bank,
             ans₁.take j ++ ans₂.drop j, first.wtCache⟩ K Q hbank hsplLen
@@ -659,9 +657,9 @@ private theorem eval_bdnTwoPass_eq_memoize (P : BiDecodablePairingGroupFamily)
         dsimp only [Function.comp_def, BDNForkOutWord.toPure]
         by_cases hc : (second.forkIdx == some j &&
             decide (ans₁.getD j 0 % P.G₀.order d ≠ ans₂.getD j 0 % P.G₀.order d)) = true
-        · simp only [hc, ↓reduceIte, interp_norm, pmf_norm]
+        · simp only [hc, ↓reduceIte, interp_norm, rhl_inline]
           rfl
-        · simp only [hc, Bool.false_eq_true, ↓reduceIte, interp_norm, pmf_norm, P.decode₀_encode,
+        · simp only [hc, Bool.false_eq_true, ↓reduceIte, interp_norm, rhl_inline, P.decode₀_encode,
             Option.getD_some]
 
 /-! ### Lemma 2: Eager weight oracle equals `Forking.onTapes` of `BDN.forkProgram` -/
@@ -1011,7 +1009,7 @@ private theorem passRel_run (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc
   intro β m prog hbd
   induction hbd with
   | pure a n => exact fun stW _ _ _ _ _ hrel =>
-      ⟨stW, by simp [interp_norm, pmf_norm], Nat.le_add_right _ _, Nat.le_add_right _ _,
+      ⟨stW, by simp [interp_norm, rhl_inline], Nat.le_add_right _ _, Nat.le_add_right _ _,
         by simpa using hrel⟩
   | liftBind req cont n _ ih =>
       intro stW stT tapeT queries hK hQ hrel
@@ -1032,11 +1030,11 @@ private theorem passRel_run (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc
           cases isSign <;> subst hreq <;>
           · refine ⟨(bdnStepTab₀Pure _ _ _ _ _ m stW).2, ?_, le_rfl, Nat.le_succ _,
               by simpa [r1, plainWordQuery, interp_norm, runWithAnswers_map] using hs.2⟩
-            simpa [hW, r1, plainWordQuery, interp_norm, runWithAnswers_map, pmf_norm] using
+            simpa [hW, r1, plainWordQuery, interp_norm, runWithAnswers_map, rhl_inline] using
               congrArg (fun x => PMF.pure (x, (bdnStepTab₀Pure _ _ _ _ _ m stW).2)) hs.1
         have hnil (hq : plainWordQuery P d req.1 req.2 = pure [])
             (hw : (hW req).run stW = pure ([], stW)) : StepGoal :=
-          ⟨stW, by simp only [hw, r1, hq, interp_norm, runWithAnswers_pure, pmf_norm],
+          ⟨stW, by simp only [hw, r1, hq, interp_norm, runWithAnswers_pure, rhl_inline],
             Nat.le_succ _, Nat.le_succ _,
             by simpa [r1, hq, interp_norm, runWithAnswers_pure] using hrel⟩
         rcases req with ⟨false | true, word⟩
@@ -1054,7 +1052,7 @@ private theorem passRel_run (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc
                 _⟩, ?_, le_rfl, bdnStepTab₁_nq_le ..,
                 by simpa only [r1, hq, interp_norm, runWithAnswers_map] using hs.2⟩
               simp only [hW, run_bdnStepWeightOracle_H₁, dec, hval, ↓reduceIte, map_cleanG₁_eq,
-                cleanG₁_eq_encode, r1, hq, interp_norm, runWithAnswers_map, pmf_norm,
+                cleanG₁_eq_encode, r1, hq, interp_norm, runWithAnswers_map, rhl_inline,
                 interpret_pure_queryWtOracle]
               exact congrArg PMF.pure (Prod.ext (congrArg encNat (hs.1.2.2 _)) rfl)
             · exact hnil (plainWordQuery_eq_pure_nil_of_not_isElem₁ P d rest (by
@@ -1063,7 +1061,7 @@ private theorem passRel_run (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc
                 (by simp only [hW, run_bdnStepWeightOracle_H₁, dec, hval, Bool.false_eq_true,
                   ↓reduceIte])
       obtain ⟨stW₁, h1eq, hc₁, hnq₁, hrel₁⟩ := hstep
-      simp only [interp_norm, StateT.run_bind, runWithAnswers_bind, h1eq, pmf_norm]
+      simp only [interp_norm, runWithAnswers_bind, h1eq, rhl_inline]
       obtain ⟨stW', heq, hc', hnq', hrel'⟩ := ih r1.1.1 stW₁ r1.1.2.1 r1.1.2.2 (queries ++ r1.2)
         (by omega) (by omega) hrel₁
       rw [List.length_append, ← List.drop_drop] at heq hrel'
@@ -1256,7 +1254,7 @@ private theorem interpret_pure_bdnPassWeightOracle_eq (P : BiDecodablePairingGro
     r₁.1.2.1 r₁.1.2.2 (r₀.2 ++ r₁.2) hstep₀.2
   set r₂ := runWithAnswers (0 : ZMod (P.G₀.order d))
     ((hT (.inr (.inr typedPks))).run r₁.1.2) (ansT.drop (r₀.2 ++ r₁.2).length)
-  simp only [bdnPassWeightOracle, bdnReplayProg, interp_norm, pmf_norm]
+  simp only [bdnPassWeightOracle, bdnReplayProg, interp_norm, rhl_inline]
   rw [hrepEq, PMF.pure_bind, map_cleanG₁_eq P d forged.pks]
   set pksRes := bdnStepTab₁Pure (P.G₁.encode d u₁) (P.G₀.order d) K Q
     (typedPks.map (P.G₁.encode d)) st₂W
@@ -1383,8 +1381,8 @@ private theorem pi_forkRawSrc_split (P : PairingGroupFamily) (d : P.G₀.Desc)
     PMF.iid (forkRawSrc P d coin expLaw) K =
       (PMF.iid coin K).bind fun cs =>
         (PMF.iid expLaw K).bind fun rhos =>
-          (PMF.pi (fun _ : WtKey P d K => expLaw)).map fun table t =>
-            ⟨cs t, rhos t, fun pk => table (t, pk)⟩ := by
+          (PMF.pi (fun _ : WtKey P d K => expLaw)).bind fun table =>
+            PMF.pure fun t => ⟨cs t, rhos t, fun pk => table (t, pk)⟩ := by
   have hpi :
       PMF.iid (PMF.pi (fun _ : P.G₁.Carrier d => expLaw)) K =
         (PMF.pi (fun _ : WtKey P d K => expLaw)).map (fun table t pk => table (t, pk)) := by
@@ -1438,16 +1436,15 @@ private theorem forkCoCDHReduction_eq_memoize (P : BiDecodablePairingGroupFamily
   by_cases hv : v₀ = 0
   · subst hv
     simp only [forkCoCDHReduction, bdnTwoPassWeightOracle, ↓reduceIte, OracleComp.interpret_pure,
-      StateT.run_pure, PMF.monad_pure_eq_pure, PMF.pure_map, PMF.bind_const]
-  · simp only [forkCoCDHReduction, hv, ↓reduceIte, pi_forkRawSrc_split, pmf_norm, PMF.iid_map,
-      Function.comp_def, expLaw]
+      rhl_inline, PMF.bind_const]
+  · simp only [forkCoCDHReduction, hv, ↓reduceIte, pi_forkRawSrc_split, expLaw, PMF.iid_map]
+    simp only [PMF.map, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun s _ =>
       PMF.bind_congr_on_support _ _ _ fun cs _ =>
         PMF.bind_congr_on_support _ _ _ fun rhos _ => ?_
-    rw [PMF.bind_comm]
-    refine PMF.bind_congr_on_support _ _ _ fun ans₁ _ => ?_
-    simp only [PMF.map, Function.comp_def]; rw [PMF.bind_comm]
-    refine PMF.bind_congr_on_support _ _ _ fun ans₂ _ => ?_
+    rhl_swap left table after x
+    refine PMF.bind_congr_on_support _ _ _ fun ans₁ _ =>
+      PMF.bind_congr_on_support _ _ _ fun ans₂ _ => ?_
     refine Eq.trans ?_ (RandomOracle.interpret_eq_memoize_map (wtKeyMap P.toPairingGroupFamily d K)
       (ZMod.val : ZMod (P.G₀.order d) → ℕ) (fun _ : WtKey P.toPairingGroupFamily d K => expLaw)
       (fun _ : ℕ × List Bool => memoLaw)
@@ -1489,7 +1486,7 @@ theorem coCdhGame_bdnForkCoCDHAdversary_eq (P : BiDecodablePairingGroupFamily)
             (Nat.cast : ℕ → ZMod (P.G₀.order (description n))))
         return decide (z = (α * β) • P.G₀.generator (description n))) := by
   dsimp only [PrimeOrderGroupFamily.coCdhGame, Game.withSetup, coCdhExperiment]
-  simp only [PMF.pure_bind, pmf_norm, ProbComp.eval_uniform]
+  simp only [rhl_inline, ProbComp.eval_uniform]
   set d := description n
   set budget := savedCoinBudget c e keyC keyD n
   set K := forkK c e keyC keyD n
@@ -1503,13 +1500,12 @@ theorem coCdhGame_bdnForkCoCDHAdversary_eq (P : BiDecodablePairingGroupFamily)
   refine congrArg (PMF.bind · _) ?_
   dsimp only [bdnForkCoCDHAdversary, bdnForkSampleBundle]
   by_cases hv : β • P.G₀.generator d = 0
-  · simp only [bdnTwoPassWeightOracle, hv, beq_self_eq_true, ↓reduceIte, ProbComp.eval_pure,
-      OracleComp.interpret_pure, StateT.run_pure, PMF.monad_pure_eq_pure, PMF.pure_map,
-      PMF.bind_const, d]
+  · simp only [bdnTwoPassWeightOracle, hv, beq_self_eq_true, ↓reduceIte, OracleComp.interpret_pure,
+      rhl_inline, PMF.bind_const, d]
   · have hvW : (P.G₀.encode d (β • P.G₀.generator d) == P.G₀.encode d 0) = false := by
       simp [beq_eq_false_iff_ne, hv]
-    simp only [hvW, Bool.false_eq_true, ↓reduceIte, pmf_norm, BitString.eval_sampleList,
-      ProbComp.eval_replicate_iid, Function.comp_def, d]
+    simp only [hvW, Bool.false_eq_true, ↓reduceIte, rhl_inline, BitString.eval_sampleList,
+      ProbComp.eval_replicate_iid, d]
     refine PMF.bind_congr_on_support _ _ _ fun s _ =>
       PMF.bind_congr_on_support _ _ _ fun cs _ =>
         PMF.bind_congr_on_support _ _ _ fun rhos _ =>
@@ -1520,7 +1516,7 @@ theorem coCdhGame_bdnForkCoCDHAdversary_eq (P : BiDecodablePairingGroupFamily)
       (α • P.G₀.generator d) (α • P.G₁.generator d) (β • P.G₀.generator d) s
       (List.ofFn fun i : Fin K => BLSBankSample.mk (cs i) (rhos i))
       (List.ofFn ans₁) (List.ofFn ans₂) (by simp [K]) (by simp) (by simp)
-    simpa only [hvW, Bool.false_eq_true, ↓reduceIte, pmf_norm, Function.comp_def] using h2p
+    simpa only [hvW, Bool.false_eq_true, ↓reduceIte, rhl_inline] using h2p
 
 private noncomputable def bdnIdealForkCoCdhGame (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) [Fintype (P.G₁.Carrier d)]
