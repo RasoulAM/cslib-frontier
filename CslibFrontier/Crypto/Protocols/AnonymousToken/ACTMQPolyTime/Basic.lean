@@ -29,8 +29,9 @@ reductions in uniform strict PPT / oracle-PPT (`#7068`):
   `WordSignatureScheme` along a target encoder `encT : Target → List Bool`.
 * `Cslib.Crypto.AnonymousToken.ACTMQ.clawWordGame` and `WordStructuredClawUnforgeable`: word-level
   structured-target one-more claw game and assumption.
-* `Cslib.Crypto.AnonymousToken.ACTMQ.requestMapCommitment` and `toActTyped`: total decoding bridge
-  from word-level extracted adversaries to typed `(Message × Tail)` commitments.
+* `Cslib.Crypto.AnonymousToken.ACTMQ.noteMap`, `requestMap`, `executionMapMessage`, and
+  `toActTyped`: total decoding bridge from word-level extracted adversaries to typed nullifiers,
+  contexts, and `(Message × Tail)` commitments.
 * `Cslib.Crypto.AnonymousToken.ACTMQ.rangeBoundedAdversaryWord` and
   `isOraclePPT_rangeBoundedAdversaryWord`: uniform strict oracle-PPT realization of
   `ACTMQ.rangeBoundedAdversary`.
@@ -38,10 +39,10 @@ reductions in uniform strict PPT / oracle-PPT (`#7068`):
 ## Implementation notes
 
 Word-level adversaries emit arbitrary bit strings processed by total decoders
-(`wordPairDecoder`, `wordClawClaimListDecoder`, `Conservation.wordRequestDecoder`, and
-`Decoder.pair decM decT`) rather than rejecting non-codewords under a `PartialDecoder`.
-The `@[simp]` interface lemmas for `targetScheme` and `requestMapCommitment` normalize lifted
-scheme operations and commitment-mapped conservation requests in downstream `PMF` law proofs.
+(`wordPairDecoder`, `wordClawClaimListDecoder`, `Conservation.wordRequestDecoder`, `decNf`,
+`decCtx`, and `Decoder.pair decM decT`) rather than rejecting non-codewords under a
+`PartialDecoder`. The `@[simp]` interface lemmas for `targetScheme` and `requestMap` normalize
+lifted scheme operations and mapped conservation requests in downstream `PMF` law proofs.
 -/
 
 namespace Cslib.Crypto.AnonymousToken.ACTMQ
@@ -192,91 +193,144 @@ def WordStructuredClawUnforgeable : Prop :=
 
 end ClawGame
 
-/-! ### Commitment mapping and typed adversary lift -/
+/-! ### Note, request, and execution maps and typed adversary lift -/
 
 section RequestMap
 
-variable {Nullifier Context Opening C₁ C₂ Sig : Type} (f : C₁ → C₂)
+/-- Map the nullifier and context fields of a semantic `Credit.Note`. -/
+def noteMap {Nf₁ Nf₂ Ctx₁ Ctx₂ : Type} (fNf : Nf₁ → Nf₂) (fCtx : Ctx₁ → Ctx₂)
+    (note : Credit.Note Nf₁ Ctx₁) : Credit.Note Nf₂ Ctx₂ :=
+  ⟨fNf note.nullifier, fCtx note.context, note.credit, note.refund⟩
 
-/-- Map the commitment field (`issue.commitment` / `spend.changeCommitment`) of a conservation
-request. -/
-def requestMapCommitment :
-    Conservation.Request Nullifier Context Opening C₁ Sig →
-      Conservation.Request Nullifier Context Opening C₂ Sig
-  | .issue req => .issue ⟨req.ctx, req.amount, f req.commitment, req.nullifier, req.opening⟩
+/-- Map the semantic message field of an extracted `Execution` along `f : M₁ → M₂`. -/
+def executionMapMessage {PK M₁ M₂ R Sig : Type} (f : M₁ → M₂)
+    (run : Execution PK M₁ R Sig) : Execution PK M₂ R Sig where
+  publicKey := run.publicKey
+  output := ⟨⟨f run.output.payload.message, run.output.payload.opening⟩, run.output.signature⟩
+  log := run.log.map fun (p, sig) => (⟨f p.message, p.opening⟩, sig)
+
+variable {Nf₁ Nf₂ Ctx₁ Ctx₂ Opening C₁ C₂ Sig : Type}
+  (fNf : Nf₁ → Nf₂) (fCtx : Ctx₁ → Ctx₂) (fC : C₁ → C₂)
+
+/-- Map the nullifier, context, and commitment fields of a conservation request. -/
+def requestMap :
+    Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig →
+      Conservation.Request Nf₂ Ctx₂ Opening C₂ Sig
+  | .issue req => .issue
+      ⟨fCtx req.ctx, req.amount, fC req.commitment, fNf req.nullifier, req.opening⟩
   | .spend req => .spend
-      ⟨req.ctx, req.nullifier, req.debit, req.refund, f req.changeCommitment,
+      ⟨fCtx req.ctx, fNf req.nullifier, req.debit, req.refund, fC req.changeCommitment,
         req.oldCredit, req.oldOpening, req.oldRefund, req.signature,
-        req.newNullifier, req.newCredit, req.newOpening⟩
+        fNf req.newNullifier, req.newCredit, req.newOpening⟩
 
-@[simp] theorem requestMapCommitment_requestInRange (bound : ℕ)
-    (req : Conservation.Request Nullifier Context Opening C₁ Sig) :
-    requestInRange bound (requestMapCommitment f req) = requestInRange bound req := by
+/-- `requestMap` leaves `(V4)` credit/refund range checks unchanged. -/
+@[simp] theorem requestMap_requestInRange (bound : ℕ)
+    (req : Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig) :
+    requestInRange bound (requestMap fNf fCtx fC req) = requestInRange bound req := by
   cases req <;> rfl
 
-@[simp] theorem requestMapCommitment_outputPayload
-    (req : Conservation.Request Nullifier Context Opening C₁ Sig) :
-    (requestMapCommitment f req).outputPayload = req.outputPayload := by
+/-- `requestMap` maps a request's output payload note by `noteMap fNf fCtx`. -/
+@[simp] theorem requestMap_outputPayload
+    (req : Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig) :
+    (requestMap fNf fCtx fC req).outputPayload =
+      ⟨noteMap fNf fCtx req.outputPayload.message, req.outputPayload.opening⟩ := by
   cases req <;> rfl
 
-@[simp] theorem hasSpentNullifier_map_requestMapCommitment
-    [DecidableEq Nullifier] [DecidableEq Context]
-    (reqs : List (Conservation.Request Nullifier Context Opening C₁ Sig))
-    (ctx : Context) (nf : Nullifier) :
-    Conservation.hasSpentNullifier (reqs.map (requestMapCommitment f)) ctx nf =
+/-- Composing two `requestMap` transforms composes the nullifier, context, and commitment maps. -/
+theorem requestMap_comp {Nf₃ Ctx₃ C₃ : Type}
+    (gNf : Nf₂ → Nf₃) (gCtx : Ctx₂ → Ctx₃) (gC : C₂ → C₃)
+    (req : Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig) :
+    requestMap gNf gCtx gC (requestMap fNf fCtx fC req) =
+      requestMap (gNf ∘ fNf) (gCtx ∘ fCtx) (gC ∘ fC) req := by
+  cases req <;> rfl
+
+/-- Mapping a request list by `requestMap` with injective nullifier and context maps preserves
+`Conservation.hasSpentNullifier`. -/
+theorem hasSpentNullifier_map_requestMap
+    [DecidableEq Nf₁] [DecidableEq Nf₂] [DecidableEq Ctx₁] [DecidableEq Ctx₂]
+    (hfNf : Function.Injective fNf) (hfCtx : Function.Injective fCtx)
+    (reqs : List (Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig))
+    (ctx : Ctx₁) (nf : Nf₁) :
+    Conservation.hasSpentNullifier (reqs.map (requestMap fNf fCtx fC)) (fCtx ctx) (fNf nf) =
       Conservation.hasSpentNullifier reqs ctx nf := by
   simp only [Conservation.hasSpentNullifier, List.any_map]
   congr 1
   funext r
-  cases r <;> rfl
+  cases r with
+  | issue _ => rfl
+  | spend s =>
+    simp only [Function.comp_def, requestMap, hfCtx.eq_iff, hfNf.eq_iff]
 
-@[simp] theorem findNoteForgery_map_requestMapCommitment
-    [DecidableEq Nullifier] [DecidableEq Context]
-    (reqs : List (Conservation.Request Nullifier Context Opening C₁ Sig)) :
-    Conservation.findNoteForgery (reqs.map (requestMapCommitment f)) =
-      Conservation.findNoteForgery reqs := by
-  have hsp :
-      Conservation.spends (reqs.map (requestMapCommitment f)) =
-        (Conservation.spends reqs).map fun s =>
-          { s with changeCommitment := f s.changeCommitment } := by
+/-- Mapping a request list by `requestMap` with injective nullifier and context maps commutes with
+`Conservation.findNoteForgery` via `noteMap`. -/
+theorem findNoteForgery_map_requestMap
+    [DecidableEq Nf₁] [DecidableEq Nf₂] [DecidableEq Ctx₁] [DecidableEq Ctx₂]
+    (hfNf : Function.Injective fNf) (hfCtx : Function.Injective fCtx)
+    (reqs : List (Conservation.Request Nf₁ Ctx₁ Opening C₁ Sig)) :
+    Conservation.findNoteForgery (reqs.map (requestMap fNf fCtx fC)) =
+      (Conservation.findNoteForgery reqs).map fun tok =>
+        ⟨⟨noteMap fNf fCtx tok.payload.message, tok.payload.opening⟩, tok.signature⟩ := by
+  have hnoteInj : Function.Injective (noteMap fNf fCtx) := by
+    rintro ⟨nf₁, ctx₁, cr₁, rf₁⟩ ⟨nf₂, ctx₂, cr₂, rf₂⟩ h
+    simp only [noteMap, Credit.Note.mk.injEq] at h
+    rcases h with ⟨h1, h2, rfl, rfl⟩
+    rw [hfNf h1, hfCtx h2]
+  let mapSpend : Conservation.SpendRequest Nf₁ Ctx₁ Opening C₁ Sig →
+      Conservation.SpendRequest Nf₂ Ctx₂ Opening C₂ Sig := fun s =>
+    ⟨fCtx s.ctx, fNf s.nullifier, s.debit, s.refund, fC s.changeCommitment,
+      s.oldCredit, s.oldOpening, s.oldRefund, s.signature,
+      fNf s.newNullifier, s.newCredit, s.newOpening⟩
+  have hsp : Conservation.spends (reqs.map (requestMap fNf fCtx fC)) =
+      (Conservation.spends reqs).map mapSpend := by
     induction reqs with
     | nil => rfl
     | cons r rs ih =>
       cases r with
       | issue _ => exact ih
       | spend _ =>
-        simp only [List.map_cons, Conservation.spends, requestMapCommitment, List.filterMap_cons]
+        simp only [List.map_cons, Conservation.spends, requestMap, List.filterMap_cons]
         exact congrArg (_ :: ·) ih
-  have hout :
-      (reqs.map (requestMapCommitment f)).map (fun r => r.outputPayload.message) =
-        reqs.map fun r => r.outputPayload.message := by
-    rw [List.map_map]
-    congr 1
-    funext r
-    cases r <;> rfl
+  have hout : (reqs.map (requestMap fNf fCtx fC)).map (fun r => r.outputPayload.message) =
+      (reqs.map fun r => r.outputPayload.message).map (noteMap fNf fCtx) := by
+    simp only [List.map_map, Function.comp_def, requestMap_outputPayload]
+  have hfindMap : ∀ {α β γ : Type} (l : List α) (f : α → Option β) (g : β → γ),
+      l.findSome? (fun x => (f x).map g) = (l.findSome? f).map g := by
+    intro α β γ l f g
+    induction l with
+    | nil => rfl
+    | cons x xs ih =>
+      cases hfx : f x <;> simp [hfx, ih]
   dsimp only [Conservation.findNoteForgery]
-  rw [hout, hsp, List.findSome?_map]
+  rw [hout, hsp, List.findSome?_map, ← hfindMap]
   congr 1
+  funext s
+  have hin : (mapSpend s).inputNote = noteMap fNf fCtx s.inputNote := rfl
+  simp only [Function.comp_def, hin, List.mem_map_of_injective hnoteInj]
+  split_ifs <;> rfl
 
 end RequestMap
 
-/-- Interpret a `Conservation.WordExtractedAdversary` with typed `(Message × Tail)` commitments at
-`(n, paramWord)` by processing requests through `Conservation.wordRequestDecoder` and
-`Decoder.pair decM decT` (total decoding rather than rejecting non-codewords under a
+/-- Interpret a `Conservation.WordExtractedAdversary` with typed nullifiers, contexts, and
+`(Message × Tail)` commitments at `(n, paramWord)` by processing requests through
+`Conservation.wordRequestDecoder`, `decNf`, `decCtx`, and `Decoder.pair decM decT`, and decoding
+the output target context via `decCtx` (total decoding rather than rejecting non-codewords under a
 `PartialDecoder`). -/
-def toActTyped {Message Tail : Type}
+def toActTyped {Nullifier Context Message Tail : Type}
+    {encNf : Nullifier ↪ List Bool} {encCtx : Context ↪ List Bool}
     {encM : Message ↪ List Bool} {encT : Tail ↪ List Bool}
+    (decNf : Decoder encNf) (decCtx : Decoder encCtx)
     (decM : Decoder encM) (decT : Decoder encT)
     (A : Conservation.WordExtractedAdversary) (n : ℕ) (paramWord : List Bool) :
-    Conservation.ExtractedAdversary (List Bool) (List Bool) (List Bool) (Message × Tail)
+    Conservation.ExtractedAdversary Nullifier Context (List Bool) (Message × Tail)
       (List Bool) (List Bool) :=
   fun spk =>
-    ProbOracleComp.simulate
-      (fun req : Unit × List Bool =>
-        encSilentOption encBits <$> ProbOracleComp.query
-          (requestMapCommitment (Decoder.pair decM decT).decode
-            (Conservation.wordRequestDecoder.decode req.2)))
-      (A n (encWordPair (spk, paramWord)))
+    decCtx.decode <$>
+      ProbOracleComp.simulate
+        (fun req : Unit × List Bool =>
+          encSilentOption encBits <$> ProbOracleComp.query
+            (requestMap decNf.decode decCtx.decode (Decoder.pair decM decT).decode
+              (Conservation.wordRequestDecoder.decode req.2)))
+        (A n (encWordPair (spk, paramWord)))
 
 /-! ### Reduction 1: `rangeBoundedAdversaryWord` -/
 
@@ -312,7 +366,7 @@ def rangeBoundedAdversaryWord (replyBound : ℕ → ℕ → ℕ) (bound : ℕ �
             (fun req : Unit × List Bool =>
               (fun opt => opt.getD (encSilentOption encBits none)) <$>
                 ProbOracleComp.query
-                  (requestMapCommitment (·, req.2)
+                  (requestMap id id (·, req.2)
                     (Conservation.wordRequestDecoder.decode req.2)))
             (A n keys))
         ())
@@ -327,10 +381,10 @@ private theorem runWith_rangeBoundedAdversaryWordImpl_eq (replyBound : ℕ → �
     ProbOracleComp.runWith_simulate, ProbOracleComp.runWith_simulate]
   congr 1
   funext ⟨⟨⟩, raw⟩ st
-  simp only [requestMapCommitment_requestInRange, runWith_norm]
+  simp only [requestMap_requestInRange, runWith_norm]
   split_ifs
   · cases Conservation.wordRequestDecoder.decode raw <;>
-      simp only [requestMapCommitment, runWith_norm, pmf_norm, Function.comp_def] <;>
+      simp only [requestMap, id_eq, runWith_norm, pmf_norm, Function.comp_def] <;>
       exact congrArg (PMF.map · _) (funext fun ⟨_, _⟩ => rfl)
   · simp [runWith_norm, pmf_norm]
 
