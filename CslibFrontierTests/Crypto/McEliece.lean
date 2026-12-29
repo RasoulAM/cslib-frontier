@@ -705,10 +705,11 @@ private theorem two_le_goppaDim_goppa8Code : 2 ≤ goppaDim goppa8Params := by
   rw [hdeg] at h
   omega
 
-/-- Genuine full-RHS `< 1` witness for `goppaNiederreiter_foQrom_advantage_le_semiclassical` on
-the `[8, ≥ 2, ≥ 5]` binary irreducible Goppa code `goppa8Params` (`t = 2`, `8.choose 2 = 28`):
-for a `1`-query adversary querying only `FOQromQuery.decaps 0`, `foQromFindProb = 0` and the full
-QROM RHS equals `4 / √28 < 1`. -/
+/-- Genuine full-RHS `< 1` witness for `goppaNiederreiter_foQrom_advantage_le_semiclassical` and
+`goppaNiederreiter_foQrom_advantage_le_owCpa` on the `[8, ≥ 2, ≥ 5]` binary irreducible Goppa code
+`goppa8Params` (`t = 2`, `8.choose 2 = 28`): for a `1`-query adversary querying only
+`FOQromQuery.decaps 0`, `foQromFindProb = 0` and `foQromOwCpaExtractProb = 0`, so both full QROM
+RHS bounds equal `4 / √28 < 1`. -/
 private example :
     have ht : goppa8Params.poly.natDegree ≤ 8 := by
       change (X ^ 2 + X + 1 : (BinaryField 3)[X]).natDegree ≤ 8
@@ -728,38 +729,59 @@ private example :
         queryBound := 1
         queries_le := fun _ => le_rfl
         norm_init := fun _ => norm_ket _ }
-    let rhs :=
+    let rhsSC :=
       4 * (A.queryBound : ℝ) / Real.sqrt ((8 : ℕ).choose goppa8Params.poly.natDegree : ℝ) +
         2 * Real.sqrt ((A.queryBound : ℝ) * foQromFindProb S step A)
-    (Game.advantage (foQromRealGame S step A) (foQromIdealGame S step A) : ℝ) ≤ rhs ∧
-      rhs = 4 / Real.sqrt 28 ∧ rhs < 1 := by
-  intro ht S step A rhs
-  have hle := goppaNiederreiter_foQrom_advantage_le_semiclassical goppa8Params irreducible_quad_gf8
-    ht step A
-  have hsc (ch) (O) (e : McElieceError 8 goppa8Params.poly.natDegree) :
-      semiClassicalFindProb step (A.alg ch) O (foTargetSet e) = 0 := by
-    rw [semiClassicalFindProb, Finset.range_one, Finset.sum_singleton]
-    dsimp only [A, runPunctured, LinearIsometry.id_apply]
+    let rhsOW :=
+      4 * (A.queryBound : ℝ) / Real.sqrt ((8 : ℕ).choose goppa8Params.poly.natDegree : ℝ) +
+        4 * (A.queryBound : ℝ) * Real.sqrt (foQromOwCpaExtractProb S step A)
+    ((Game.advantage (foQromRealGame S step A) (foQromIdealGame S step A) : ℝ) ≤ rhsSC ∧
+      rhsSC = 4 / Real.sqrt 28 ∧ rhsSC < 1) ∧
+    ((Game.advantage (foQromRealGame S step A) (foQromIdealGame S step A) : ℝ) ≤ rhsOW ∧
+      rhsOW = 4 / Real.sqrt 28 ∧ rhsOW < 1) := by
+  intro ht S step A rhsSC rhsOW
+  have hleSC := goppaNiederreiter_foQrom_advantage_le_semiclassical goppa8Params
+    irreducible_quad_gf8 ht step A
+  have hleOW := goppaNiederreiter_foQrom_advantage_le_owCpa goppa8Params
+    irreducible_quad_gf8 ht step A
+  have hproj (e : McElieceError 8 goppa8Params.poly.natDegree) :
+      ‖setQueryProj (foTargetSet (CT := Fin (goppaCodim goppa8Params) → ZMod 2) e)
+        (ket (FOQromQuery.decaps (0 : Fin (goppaCodim goppa8Params) → ZMod 2), (), ()))‖ ^ 2 =
+      0 := by
     rw [norm_sq_setQueryProj_eq_measureProb, measureProb_ket]
     simp
+  have hsc (ch) (O) (e : McElieceError 8 goppa8Params.poly.natDegree) :
+      semiClassicalFindProb step (A.alg ch) O (foTargetSet e) = 0 := by
+    simp only [semiClassicalFindProb, A, Finset.range_one, Finset.sum_singleton, runPunctured,
+      LinearIsometry.id_apply, hproj]
+  have hext (ch) (O) (e : McElieceError 8 goppa8Params.poly.natDegree) :
+      extractProb step (A.alg ch) O (foTargetSet e) = 0 := by
+    simp only [extractProb, A, one_ne_zero, ↓reduceIte, Nat.cast_one, inv_one, one_mul,
+      Finset.range_one, Finset.sum_singleton, QuantumOracleAlg.runAt, runValue,
+      LinearIsometry.id_apply, hproj]
   have hfind : foQromFindProb S step A = 0 := by
     unfold foQromFindProb foQromKeylessFindProbAt
     simp_rw [hsc]
+    simp only [mul_zero, Finset.sum_const_zero]
+  have how : foQromOwCpaExtractProb S step A = 0 := by
+    unfold foQromOwCpaExtractProb
+    simp_rw [hext]
     simp only [mul_zero, Finset.sum_const_zero]
   have hchoose : (8 : ℕ).choose goppa8Params.poly.natDegree = 28 := by
     change (8 : ℕ).choose (X ^ 2 + X + 1 : (BinaryField 3)[X]).natDegree = 28
     rw [natDegree_quad_gf8]
     decide
-  have hrhs : rhs = 4 / Real.sqrt 28 := by
-    dsimp only [rhs]
-    rw [hfind, hchoose]
-    dsimp only [A]
-    simp only [Nat.cast_one, Nat.cast_ofNat, mul_one, mul_zero, Real.sqrt_zero, add_zero]
+  have hrhsSC : rhsSC = 4 / Real.sqrt 28 := by
+    simp only [rhsSC, A, hfind, hchoose, Nat.cast_one, Nat.cast_ofNat, mul_one, mul_zero,
+      Real.sqrt_zero, add_zero]
+  have hrhsOW : rhsOW = 4 / Real.sqrt 28 := by
+    simp only [rhsOW, A, how, hchoose, Nat.cast_one, Nat.cast_ofNat, mul_one, mul_zero,
+      Real.sqrt_zero, add_zero]
   have hlt : 4 / Real.sqrt 28 < 1 := by
     rw [div_lt_one (Real.sqrt_pos.mpr (by norm_num))]
     rw [show (4 : ℝ) = Real.sqrt (4 ^ 2) by rw [Real.sqrt_sq (by norm_num)]]
     exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
-  exact ⟨hle, hrhs, hrhs ▸ hlt⟩
+  exact ⟨⟨hleSC, hrhsSC, hrhsSC ▸ hlt⟩, ⟨hleOW, hrhsOW, hrhsOW ▸ hlt⟩⟩
 
 end GoppaAndNiederreiter
 
