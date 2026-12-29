@@ -23,9 +23,10 @@ turns the lists for the old forest into lists for the new one (§5.4, steps 1 to
    its own or a lighter edge is stored at both ends between the same two merged lists
    (`Redundant`).
    A list with no entry left below its threshold is dropped (`Survives`).
-3. A list keeps its `c'` lightest entries (`truncatedList`). Its threshold drops to the
-   weight of the lightest entry cut off (`newThreshold`), and entries not below the new
-   threshold are removed.
+3. A list keeps entries with fewer than `c'` strictly lighter entries (`truncatedList`).
+   This keeps at most `c'` entries when their weights are distinct. The threshold becomes
+   the minimum of the old threshold and the lightest weight cut off (`newThreshold`).
+   Entries at or above the new threshold are removed.
 
 `step` is the resulting state. It is a function of the lists alone and does not mention
 the forest. This file has the definitions and their membership and congruence lemmas;
@@ -121,7 +122,7 @@ open scoped Classical in
 
 open scoped Classical in
 /-- The lists after a phase that receives the edges `I`, drops the merged lists with more
-than `m` entries, and truncates to `c'` entries. -/
+than `m` entries, and applies the rank cutoff `c'` and the new threshold. -/
 @[expose] noncomputable def step : State V E W where
   darts := {d ∈ σ.darts | Survives ends w σ I m d.2 ∧
     d ∈ truncatedList ends w σ I m c' d.2 ∧
@@ -194,8 +195,8 @@ theorem survives_congr {u v : V} (h : Joins ends (merged ends σ I) u v)
   obtain ⟨hk, d, hd, hlt⟩ := hu
   exact ⟨kept_congr h hk, d, cleanedList_congr h ▸ hd, mergedThreshold_congr h ▸ hlt⟩
 
-/-- Step 3(a) keeps an entry when fewer than `c'` entries of the cleaned list are
-lighter. -/
+/-- Step 3(a) keeps an entry of the cleaned list exactly when fewer than `c'` entries of
+that list are strictly lighter. -/
 @[simp] theorem mem_truncatedList {u : V} {d : E × V} :
     d ∈ truncatedList ends w σ I m c' u ↔ d ∈ cleanedList ends w σ I m u ∧
       #{d' ∈ cleanedList ends w σ I m u | w d'.1 < w d.1} < c' := by
@@ -219,8 +220,8 @@ theorem newThreshold_congr {u v : V} (h : Joins ends (merged ends σ I) u v) :
     truncatedList_congr h]
 
 /-- An entry is stored after the phase when it was stored before, its merged list
-survives, it is among the `c'` lightest of its cleaned list, and its weight is below the
-new threshold. -/
+survives, the entry remains in the cleaned list with fewer than `c'` strictly lighter entries,
+and its weight is below the new threshold. -/
 theorem mem_darts_step {d : E × V} :
     d ∈ (step ends w σ I m c').darts ↔ d ∈ σ.darts ∧ Survives ends w σ I m d.2 ∧
       d ∈ truncatedList ends w σ I m c' d.2 ∧
