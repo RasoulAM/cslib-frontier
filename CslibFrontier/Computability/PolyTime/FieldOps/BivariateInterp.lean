@@ -45,14 +45,21 @@ interpolation step of #13700 ([Sudan1997], [GuruswamiSudan1999],
 
 * `Cslib.FieldOps.monomialsListUpTo`, `Cslib.FieldOps.monomialsList`,
   `Cslib.FieldOps.multPairsList`: executable monomial and multiplicity-pair enumerations.
-* `Cslib.FieldOps.packMonomialCoeffs`: row-major coefficient-grid packing for `R[X][Y]`.
+* `Cslib.FieldOps.packMonomialCoeffs`, `Cslib.FieldOps.packMonomialCoeffsImpl`: row-major
+  coefficient-grid packing for `R[X][Y]` and its single-pass flat-array `@[csimp]` backend.
 * `Cslib.FieldOps.gsShiftEntry`, `Cslib.FieldOps.gsWeightedRows`: shifted-derivative constraint
   matrix construction in `FieldOps`.
-* `Cslib.FieldOps.gsWeightedInterpolant`, `Cslib.FieldOps.gsInterpolant`,
-  `Cslib.FieldOps.sudanInterpolant`: executable weighted Guruswami–Sudan, uniform Guruswami–Sudan,
-  and Sudan bivariate interpolants.
+* `Cslib.FieldOps.gsWeightedInterpolant`, `Cslib.FieldOps.gsWeightedInterpolantImpl`:
+  executable weighted Guruswami-Sudan bivariate interpolant and its single-solve `@[csimp]`
+  backend.
+* `Cslib.FieldOps.gsInterpolant`, `Cslib.FieldOps.sudanInterpolant`: executable uniform
+  Guruswami-Sudan and Sudan bivariate interpolants.
 
 ## Main results
+
+* `Cslib.FieldOps.packMonomialCoeffs_eq_packMonomialCoeffsImpl`,
+  `Cslib.FieldOps.gsWeightedInterpolant_eq_gsWeightedInterpolantImpl`: unconditional `@[csimp]`
+  equivalences for single-pass coefficient packing and single-solve interpolation.
 
 * `Cslib.FieldOps.Lawful.weightedDegreeLE_bivariateOfCoeffs_gsWeightedInterpolant`,
   `Cslib.FieldOps.Lawful.isWeightedInterpolant_bivariateOfCoeffs_gsWeightedInterpolant`,
@@ -107,6 +114,154 @@ row-major coefficient grid `List (List α)`, filling absent entries with `ops.ze
     (List.range (D + 1)).map fun a =>
       (pairs.find? fun p => decide (p.1 = (a, b))).elim ops.zero Prod.snd
 
+@[inline] private def scatterMonomialStep {α : Type} (rows cols a b : ℕ) (c : α)
+    (grid : Array (Option α)) : Array (Option α) :=
+  if a < cols ∧ b < rows then
+    let idx := b * cols + a
+    if hidx : idx < grid.size then
+      match grid[idx] with
+      | none => grid.set idx (some c)
+      | some _ => grid
+    else
+      grid
+  else
+    grid
+
+private def scatterMonomialCoeffs {α : Type} (rows cols : ℕ) :
+    List (ℕ × ℕ) → List α → Array (Option α) → Array (Option α)
+  | (a, b) :: mons, c :: cs, grid =>
+    scatterMonomialCoeffs rows cols mons cs (scatterMonomialStep rows cols a b c grid)
+  | _, _, grid => grid
+
+private def extractMonomialRow {α : Type} (zero : α) (grid : Array (Option α)) (rowOff : ℕ) :
+    ℕ → List α → List α
+  | 0, acc => acc
+  | a + 1, acc =>
+    extractMonomialRow zero grid rowOff a (((grid.getD (rowOff + a) none).getD zero) :: acc)
+
+private def extractMonomialGrid {α : Type} (zero : α) (grid : Array (Option α)) (cols : ℕ) :
+    ℕ → List (List α) → List (List α)
+  | 0, acc => acc
+  | b + 1, acc =>
+    extractMonomialGrid zero grid cols b (extractMonomialRow zero grid (b * cols) cols [] :: acc)
+
+/-- Single-pass flat-array compiled implementation of `packMonomialCoeffs`. Scatters `(mons, cs)`
+into a `(min j D + 1) * (D + 1)` array preserving first-match semantics, then extracts the
+row-major coefficient grid tail-recursively. -/
+def packMonomialCoeffsImpl {α : Type} (ops : FieldOps α) (D j : ℕ)
+    (mons : List (ℕ × ℕ)) (cs : List α) : List (List α) :=
+  let rows := min j D + 1
+  let cols := D + 1
+  let grid := scatterMonomialCoeffs rows cols mons cs (Array.replicate (rows * cols) none)
+  extractMonomialGrid ops.zero grid cols rows []
+
+private theorem scatterMonomialStep_size {α : Type} (rows cols a b : ℕ) (c : α)
+    (grid : Array (Option α)) :
+    (scatterMonomialStep rows cols a b c grid).size = grid.size := by
+  dsimp only [scatterMonomialStep]
+  split_ifs with h1 h2
+  · cases grid[b * cols + a] with
+    | none => exact Array.size_set ..
+    | some _ => rfl
+  · rfl
+  · rfl
+
+private theorem scatterMonomialStep_getD {α : Type} (rows cols a' b' : ℕ) (c : α)
+    (grid : Array (Option α)) (hsize : grid.size = rows * cols)
+    {a b : ℕ} (ha : a < cols) (hb : b < rows) :
+    (scatterMonomialStep rows cols a' b' c grid).getD (b * cols + a) none =
+      (grid.getD (b * cols + a) none).or (if (a', b') = (a, b) then some c else none) := by
+  have hlt : b * cols + a < grid.size :=
+    hsize ▸ (Nat.add_lt_add_left ha _).trans_le
+      ((Nat.succ_mul b cols).symm ▸ Nat.mul_le_mul_right cols hb)
+  dsimp only [scatterMonomialStep]
+  by_cases hab : (a', b') = (a, b)
+  · rcases Prod.ext_iff.1 hab.symm with ⟨rfl, rfl⟩
+    rw [ite_eq_left ⟨ha, hb⟩, dite_eq_left hlt, ite_eq_left rfl]
+    cases hcur : grid[b * cols + a] with
+    | none =>
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_set, ↓reduceIte,
+        Array.getElem?_eq_getElem hlt, hcur, Option.getD_some, Option.none_or]
+    | some v =>
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, hcur,
+        Option.getD_some, Option.some_or]
+  · simp only [ite_eq_right hab, Option.or_none, Array.getD_eq_getD_getElem?]
+    split_ifs with h1 h2
+    · have hne : b' * cols + a' ≠ b * cols + a := fun heq => by
+        have ha_eq : a' = a := by
+          simpa only [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt h1.1,
+            Nat.mod_eq_of_lt ha] using congrArg (· % cols) heq
+        exact hab (Prod.ext ha_eq
+          (Nat.eq_of_mul_eq_mul_right (by omega) (Nat.add_right_cancel (ha_eq ▸ heq))))
+      cases grid[b' * cols + a'] with
+      | none => simp only [Array.getElem?_set, hne, ↓reduceIte]
+      | some _ => rfl
+    · rfl
+    · rfl
+
+private theorem scatterMonomialCoeffs_getD {α : Type} (rows cols : ℕ)
+    (mons : List (ℕ × ℕ)) (cs : List α) (grid : Array (Option α))
+    (hsize : grid.size = rows * cols) {a b : ℕ} (ha : a < cols) (hb : b < rows) :
+    (scatterMonomialCoeffs rows cols mons cs grid).getD (b * cols + a) none =
+      (grid.getD (b * cols + a) none).or
+        (((mons.zip cs).find? fun p => decide (p.1 = (a, b))).map Prod.snd) := by
+  induction mons generalizing cs grid with
+  | nil =>
+    simp only [scatterMonomialCoeffs, List.zip_nil_left, List.find?_nil, Option.map_none,
+      Option.or_none]
+  | cons ab mons ih =>
+    cases cs with
+    | nil =>
+      simp only [scatterMonomialCoeffs, List.zip_nil_right, List.find?_nil, Option.map_none,
+        Option.or_none]
+    | cons c cs =>
+      rcases ab with ⟨a', b'⟩
+      dsimp only [scatterMonomialCoeffs]
+      rw [ih cs _ ((scatterMonomialStep_size ..).trans hsize),
+        scatterMonomialStep_getD rows cols a' b' c grid hsize ha hb, Option.or_assoc]
+      by_cases hab : (a', b') = (a, b)
+      · simp only [hab, ↓reduceIte, List.zip_cons_cons, List.find?_cons, decide_true,
+          Option.map_some, Option.some_or]
+      · simp only [hab, ↓reduceIte, List.zip_cons_cons, List.find?_cons, decide_false,
+          Option.none_or]
+
+private theorem extractMonomialRow_eq {α : Type} (zero : α) (grid : Array (Option α))
+    (rowOff n : ℕ) (acc : List α) :
+    extractMonomialRow zero grid rowOff n acc =
+      ((List.range n).map fun a => (grid.getD (rowOff + a) none).getD zero) ++ acc := by
+  induction n generalizing acc with
+  | zero => simp only [extractMonomialRow, List.range_zero, List.map_nil, List.nil_append]
+  | succ n ih =>
+    rw [extractMonomialRow, ih, List.range_succ, List.map_append, List.map_singleton,
+      List.append_assoc, List.singleton_append]
+
+private theorem extractMonomialGrid_eq {α : Type} (zero : α) (grid : Array (Option α))
+    (cols n : ℕ) (acc : List (List α)) :
+    extractMonomialGrid zero grid cols n acc =
+      ((List.range n).map fun b =>
+        (List.range cols).map fun a => (grid.getD (b * cols + a) none).getD zero) ++ acc := by
+  induction n generalizing acc with
+  | zero => simp only [extractMonomialGrid, List.range_zero, List.map_nil, List.nil_append]
+  | succ n ih =>
+    rw [extractMonomialGrid, ih, extractMonomialRow_eq, List.append_nil, List.range_succ,
+      List.map_append, List.map_singleton, List.append_assoc, List.singleton_append]
+
+/-- Unconditional `@[csimp]` replacement of `packMonomialCoeffs` by `packMonomialCoeffsImpl`. -/
+@[csimp] theorem packMonomialCoeffs_eq_packMonomialCoeffsImpl :
+    @packMonomialCoeffs = @packMonomialCoeffsImpl := by
+  funext α ops D j mons cs
+  rw [packMonomialCoeffs, packMonomialCoeffsImpl, extractMonomialGrid_eq, List.append_nil]
+  refine List.map_congr_left fun b hb => ?_
+  refine List.map_congr_left fun a ha => ?_
+  have hb' : b < min j D + 1 := List.mem_range.1 hb
+  have ha' : a < D + 1 := List.mem_range.1 ha
+  rw [scatterMonomialCoeffs_getD _ _ mons cs _ (Array.size_replicate ..) ha' hb']
+  have hlt : b * (D + 1) + a < (min j D + 1) * (D + 1) :=
+    (Nat.add_lt_add_left ha' (b * (D + 1))).trans_le
+      ((Nat.succ_mul b (D + 1)).symm ▸ Nat.mul_le_mul_right (D + 1) hb')
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, hlt, ↓reduceIte]
+  cases (mons.zip cs).find? fun p => decide (p.1 = (a, b)) <;> rfl
+
 /-- Matrix entry `C(a, r) * C(b, s) * x ^ (a - r) * y ^ (b - s)` in `ops` for the `(r, s)`
 shifted-derivative row at `(x, y)` and monomial `(a, b)`. -/
 @[expose] def gsShiftEntry {α : Type} (ops : FieldOps α) (x y : α) (r s a b : ℕ) : α :=
@@ -134,6 +289,59 @@ kernel vector is nonzero). -/
     kv.any fun v => !decide (ops.norm v = z0)).elim [] fun j =>
     let mons := monomialsListUpTo d D j
     packMonomialCoeffs ops D j mons (ops.kernelVec mons.length (ops.gsWeightedRows mons pts))
+
+private def gsWeightedInterpolantGo {α : Type} [DecidableEq α] (ops : FieldOps α)
+    (d D : ℕ) (pts : List (α × α × ℕ)) (z0 : α) : ℕ → ℕ → List (List α)
+  | 0, _ => []
+  | rem + 1, j =>
+    let mons := monomialsListUpTo d D j
+    let kv := ops.kernelVec mons.length (ops.gsWeightedRows mons pts)
+    if kv.any fun v => !decide (ops.norm v = z0) then
+      packMonomialCoeffsImpl ops D j mons kv
+    else
+      gsWeightedInterpolantGo ops d D pts z0 rem (j + 1)
+
+/-- Single-solve compiled implementation of `gsWeightedInterpolant`. Reuses the winning
+`kernelVec` solution at the minimal `Y`-degree instead of solving the linear system twice,
+then packs the grid via `packMonomialCoeffsImpl`. -/
+def gsWeightedInterpolantImpl {α : Type} [DecidableEq α] (ops : FieldOps α)
+    (d D : ℕ) (pts : List (α × α × ℕ)) : List (List α) :=
+  gsWeightedInterpolantGo ops d D pts (ops.norm ops.zero) (D + 1) 0
+
+private theorem gsWeightedInterpolantGo_eq {α : Type} [DecidableEq α] (ops : FieldOps α)
+    (d D : ℕ) (pts : List (α × α × ℕ)) (z0 : α) (rem j : ℕ) :
+    ((List.range' j rem).find? fun j' =>
+      let mons := monomialsListUpTo d D j'
+      let kv := ops.kernelVec mons.length (ops.gsWeightedRows mons pts)
+      kv.any fun v => !decide (ops.norm v = z0)).elim []
+      (fun j' =>
+        let mons := monomialsListUpTo d D j'
+        packMonomialCoeffs ops D j' mons
+          (ops.kernelVec mons.length (ops.gsWeightedRows mons pts))) =
+      gsWeightedInterpolantGo ops d D pts z0 rem j := by
+  induction rem generalizing j with
+  | zero => rfl
+  | succ rem ih =>
+    rw [List.range'_succ, List.find?_cons]
+    dsimp only [gsWeightedInterpolantGo]
+    cases h : (ops.kernelVec (monomialsListUpTo d D j).length
+        (ops.gsWeightedRows (monomialsListUpTo d D j) pts)).any fun v =>
+        !decide (ops.norm v = z0) with
+    | true =>
+      simp only [Option.elim_some, ↓reduceIte, packMonomialCoeffs_eq_packMonomialCoeffsImpl]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ih (j + 1)
+
+/-- Unconditional `@[csimp]` replacement of `gsWeightedInterpolant` by
+`gsWeightedInterpolantImpl`. -/
+@[csimp] theorem gsWeightedInterpolant_eq_gsWeightedInterpolantImpl :
+    @gsWeightedInterpolant = @gsWeightedInterpolantImpl := by
+  funext α _ ops d D pts
+  rw [gsWeightedInterpolant, gsWeightedInterpolantImpl]
+  dsimp only
+  rw [List.range_eq_range']
+  exact gsWeightedInterpolantGo_eq ops d D pts (ops.norm ops.zero) (D + 1) 0
 
 /-- Executable uniform multiplicity-`m` Guruswami–Sudan bivariate interpolant of least `Y`-degree
 at most `D`. -/
