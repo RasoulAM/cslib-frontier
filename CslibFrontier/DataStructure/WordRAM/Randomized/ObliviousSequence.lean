@@ -380,7 +380,7 @@ charges. -/
 
 /-- Transport an `ObliviousSequenceImpl` certificate along a basis simulation `φ : B.Simulates B'`.
 -/
-def mapSimulates (φ : B.Simulates B')
+@[expose] def mapSimulates (φ : B.Simulates B')
     (C : ObliviousSequenceImpl.{u, v, z} P S w base params) :
     ObliviousSequenceImpl.{u, v, z} (P.mapSimulates φ) S w base params where
   Latent := C.Latent

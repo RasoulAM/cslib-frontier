@@ -37,14 +37,20 @@ Material deviations from [LiLiangYuZhou2024, Section 5.5, Lemma 5.3]:
   `expectedCost_execIdealSeedSteps_le`) hold on the `noncomputable` idealized `goodSeedLaw`
   envelope rather than full fuel-bounded dictionary tree execution.
 * Multi-step `OracleComp.expectedCost` bounds measure `{0, 1}`-valued per-level query indicators
-  (`TreeSchedule.levelQueryCost ℓ`), while `expectedCost_initIdealTrunc_eq_sum` and
+  (`TreeSchedule.levelQueryCost ℓ`) or their `(P.nFloor ℓ) ^ 2`-weighted sum
+  (`TreeSchedule.sqQueryCost`), while `expectedCost_initIdealTrunc_eq_sum` and
   `expectedCost_execInitSeeds_le` measure arbitrary level weights `w : ℕ → ℝ≥0∞`; there are no
-  Word-RAM running-time claims on `OracleComp`. Full tree execution and running-time bounds remain
-  tracked under `#5349`.
+  Word-RAM running-time claims on `OracleComp`. The Section 5 large-`R` flat Word-RAM endpoint
+  (`CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy`, via
+  `Dispatch.Amortized`) consumes `expectedCost_runIdealTruncSteps_sqQueryCost_le` for its
+  post-initialization resampling bound; a standalone Word-RAM Lemma 5.3 and the remaining paper
+  regimes remain tracked under `#5349`.
 
 ## Main definitions
 
 * `seedDrawLevelCost`, `TreeSchedule.levelQueryCost`: `{0, 1}`-valued per-level query indicators.
+* `TreeSchedule.sqQueryCost`: `(P.nFloor ℓ) ^ 2`-weighted sum of `levelQueryCost ℓ` over
+  `ℓ ≤ P.depth` (non-exposed; expanded by `TreeSchedule.expectedCost_sqQueryCost_eq`).
 * `TreeSchedule.PaddedStep`, `TreeSchedule.mkInsertStep`, `TreeSchedule.mkDeleteStep`,
   `TreeSchedule.ChainSteps`: single-key sentinel-padded update steps and sequential chains.
 * `TreeSchedule.runIdealTruncSteps`, `TreeSchedule.execIdealTruncHistory`,
@@ -52,15 +58,23 @@ Material deviations from [LiLiangYuZhou2024, Section 5.5, Lemma 5.3]:
 
 ## Main results
 
+* `TreeSchedule.runIdealTruncSteps_cons`: unfolds one step of `runIdealTruncSteps`.
 * `TreeSchedule.mem_support_execIdealSeedSteps`: global goodness on the final key set.
 * `TreeSchedule.expectedCost_initIdealTrunc_eq_sum`, `TreeSchedule.expectedCost_initIdealTrunc_eq`,
   `TreeSchedule.expectedCost_initIdealTrunc_le`: arbitrary-weight and per-level initialization
   `goodSeedSpec` query identities and bounds.
+* `TreeSchedule.expectedCost_stepIdealTrunc_self`: expected level-`ℓ` `goodSeedSpec` queries of
+  `stepIdealTrunc (ℓ + 1)` equal the expected count of flagged level-`ℓ` nodes in `res.rehashed`.
+* `TreeSchedule.expectedCost_sqQueryCost_eq`: linearity expansion of `expectedCost` on
+  `sqQueryCost`.
+* `TreeSchedule.expectedCost_stepIdealTrunc_mono_prefix`: monotonicity of `stepIdealTrunc`
+  expected query cost in the truncation depth on `truncOfSeeds`.
 * `TreeSchedule.expectedCost_execIdealTruncHistory_zero_le`,
   `TreeSchedule.expectedCost_execIdealTruncHistory_succ_le`: level-`0` and `ℓ → ℓ + 1` recurrences.
 * `TreeSchedule.expectedCost_runIdealTruncSteps_le`,
-  `TreeSchedule.expectedCost_execIdealSeedSteps_le`: per-level `goodSeedSpec` telescoping bounds
-  preserving the `1 / P.nFloor ℓ` factor.
+  `TreeSchedule.expectedCost_runIdealTruncSteps_sqQueryCost_le`,
+  `TreeSchedule.expectedCost_execIdealSeedSteps_le`: per-level and `sqQueryCost`-summed
+  `goodSeedSpec` telescoping bounds preserving the `1 / P.nFloor ℓ` factor.
 * `TreeSchedule.expectedCost_execInitSeeds_le`: arbitrary level-weighted `seedDrawLaw`
   initialization bound via `OracleComp.DomPartial`.
 
@@ -88,6 +102,12 @@ namespace TreeSchedule
 /-- `{0, 1}`-valued indicator charging `1` on level-`k` good-seed oracle queries, `0` elsewhere. -/
 abbrev levelQueryCost (P : TreeSchedule) (k : ℕ) (q : P.GoodSeedQuery) : ℝ≥0∞ :=
   seedDrawLevelCost k q.lvl
+
+/-- `noncomputable` `(P.nFloor ℓ) ^ 2`-weighted sum of `levelQueryCost ℓ` over
+`ℓ ∈ Finset.range (P.depth + 1)` (an `OracleComp` query-count weight, not a Word-RAM running
+time). -/
+noncomputable def sqQueryCost (P : TreeSchedule) : P.GoodSeedQuery → ℝ≥0∞ :=
+  ∑ ℓ ∈ range (P.depth + 1), fun q => (P.nFloor ℓ : ℝ≥0∞) ^ 2 * P.levelQueryCost ℓ q
 
 /-- Single-key sentinel-padded update step whose `postSet` satisfies the root window. -/
 @[ext]
@@ -145,7 +165,8 @@ initializes prefix seeds on `S₀` via `initIdealTrunc` and runs `runIdealTruncS
 
 variable {P : TreeSchedule}
 
-private theorem runIdealTruncSteps_cons (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1) (st : P.PaddedStep)
+/-- Unfold the first padded step of `runIdealTruncSteps`. -/
+theorem runIdealTruncSteps_cons (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1) (st : P.PaddedStep)
     (sts : List P.PaddedStep) (ts : P.TruncSeeds ℓ) :
     P.runIdealTruncSteps ℓ hℓ (st :: sts) ts =
       ((StepTruncResult.seeds <$> P.stepIdealTrunc ℓ hℓ st.postSet ts) >>=
@@ -381,7 +402,9 @@ theorem expectedCost_initIdealTrunc_le (ℓ : ℕ) {k : ℕ} (hk : k ≤ P.depth
   · rw [le_antisymm hle zero_le, mul_zero]
     exact zero_le
 
-private theorem expectedCost_stepIdealTrunc_self {ℓ : ℕ} (hℓ : ℓ ≤ P.depth)
+/-- Expected level-`ℓ` good-seed oracle queries of `stepIdealTrunc (ℓ + 1)` on a root-window-valid
+target set `S'` equal the expected number of level-`ℓ` nodes flagged in `res.rehashed`. -/
+theorem expectedCost_stepIdealTrunc_self {ℓ : ℕ} (hℓ : ℓ ≤ P.depth)
     {S' : Finset (Fin P.paddedUniv)} (hS' : P.nLow 0 ≤ #S' ∧ #S' ≤ P.nHigh 0)
     (ts : P.TruncSeeds (ℓ + 1)) :
     expectedCost h (P.levelQueryCost ℓ) (P.stepIdealTrunc (ℓ + 1) (Nat.succ_le_succ hℓ) S' ts) =
@@ -409,6 +432,33 @@ private theorem expectedCost_stepIdealTrunc_self {ℓ : ℕ} (hℓ : ℓ ≤ P.d
   split_ifs
   · simp [queryGoodOrArb, dite_eq_left (hg.validPrimBounds hℓ v), seedDrawLevelCost]
   · simp
+
+/-- Expand `expectedCost` of `P.sqQueryCost` as the `(P.nFloor ℓ) ^ 2`-weighted sum of expected
+per-level `levelQueryCost ℓ` queries over `ℓ ∈ Finset.range (P.depth + 1)`. -/
+theorem expectedCost_sqQueryCost_eq {α : Type} (prog : OracleComp P.goodSeedSpec α) :
+    expectedCost h P.sqQueryCost prog =
+      ∑ ℓ ∈ range (P.depth + 1),
+        (P.nFloor ℓ : ℝ≥0∞) ^ 2 * expectedCost h (P.levelQueryCost ℓ) prog := by
+  rw [sqQueryCost, expectedCost_sum,
+    Finset.sum_congr rfl fun _ _ => expectedCost_const_mul _ _ _ _]
+
+/-- Expected query cost of `stepIdealTrunc` on a projected full seed assignment is monotone in the
+truncation depth `m ≤ k ≤ P.depth + 1`. -/
+theorem expectedCost_stepIdealTrunc_mono_prefix (cost : P.GoodSeedQuery → ℝ≥0∞)
+    (S' : Finset (Fin P.paddedUniv)) (g : P.SeedAssignment)
+    {m k : ℕ} (hmk : m ≤ k) (hk : k ≤ P.depth + 1) :
+    expectedCost h cost (P.stepIdealTrunc m (hmk.trans hk) S' (P.truncOfSeeds m g)) ≤
+      expectedCost h cost (P.stepIdealTrunc k hk S' (P.truncOfSeeds k g)) := by
+  induction k with
+  | zero =>
+    obtain rfl : m = 0 := Nat.eq_zero_of_le_zero hmk
+    exact le_rfl
+  | succ k ih =>
+    rcases Nat.eq_or_lt_of_le hmk with rfl | hlt
+    · exact le_rfl
+    · dsimp only [stepIdealTrunc]
+      rw [expectedCost_bind]
+      exact (ih (Nat.le_of_lt_succ hlt) (Nat.le_of_succ_le hk)).trans le_self_add
 
 private theorem expectedCost_runIdealTruncSteps_eq_trace {ℓ : ℕ} (hℓ : ℓ ≤ P.depth) :
     ∀ (sts : List P.PaddedStep) (a : P.TruncSeeds (ℓ + 1)),
@@ -848,6 +898,24 @@ theorem expectedCost_runIdealTruncSteps_le (hcr : P.ConcentrationReady) (ℓ : �
       rw [expectedCost_map, expectedCost_zero]
       exact expectedCost_stepIdealTrunc_zero _ le_rfl
         (fun _ hq => ite_eq_right (by omega)) _ _).trans (expectedCost_zero _ _)
+
+/-- Quadratic-size-weighted post-initialization expected resampling query bound for
+`runIdealTruncSteps`, summing `expectedCost_runIdealTruncSteps_le` over `ℓ ≤ P.depth`. -/
+theorem expectedCost_runIdealTruncSteps_sqQueryCost_le (hcr : P.ConcentrationReady)
+    {S₀ : Finset (Fin P.paddedUniv)} (hS₀ : P.nLow 0 ≤ #S₀ ∧ #S₀ ≤ P.nHigh 0)
+    {sts : List P.PaddedStep} (hchain : ChainSteps S₀ sts) :
+    (∑' ts₀, evalWith (P.goodSeedLaw hcr) (P.initIdealTrunc (P.depth + 1) le_rfl S₀) ts₀ *
+      expectedCost (P.goodSeedLaw hcr) P.sqQueryCost
+        (P.runIdealTruncSteps (P.depth + 1) le_rfl sts ts₀)) ≤
+      (((P.depth + 1) * (40 * sts.length) : ℕ) : ℝ≥0∞) := by
+  simp only [expectedCost_sqQueryCost_eq, Finset.mul_sum]
+  rw [Summable.tsum_finsetSum (fun _ _ => CompleteLattice.summable)]
+  refine (Finset.sum_le_sum (g := fun _ => 40 * (sts.length : ℝ≥0∞)) fun ℓ _ => ?_).trans_eq ?_
+  · refine (tsum_congr fun _ => mul_left_comm _ _ _).trans_le ?_
+    rw [ENNReal.tsum_mul_left]
+    exact expectedCost_runIdealTruncSteps_le hcr ℓ hS₀ hchain
+  · rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul, Nat.cast_mul, Nat.cast_mul,
+      Nat.cast_ofNat]
 
 /-- Intermediate per-level resampling query-count bound toward
 [LiLiangYuZhou2024, Section 5.5, Lemma 5.3] (tracked by `#5349`), not `Lemma 5.3` itself: under

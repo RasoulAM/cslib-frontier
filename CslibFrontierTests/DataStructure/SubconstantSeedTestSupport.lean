@@ -18,8 +18,8 @@ Shared `canonicalSchedule sublinearRegime` root-occupancy and universe/capacity 
 `zero_lt_depth`, `one_le_depth`, `four_le_sublinear_univ`, `two_lt_canonP_cap`,
 `mul_inv_two_pow_lt_one`, `rootSetHi`, `card_rootSetHi`, `sentinel0`, `sentinel0_mem_rootSetHi`,
 `rootSetLo`, `card_rootSetLo`, `rootBounds_rootSetHi`, `rootBounds_rootSetLo`) reused across
-`SubconstantTreeModel`, `SubconstantSingleNodeExec`, `SubconstantSeedTruncExec`,
-`SubconstantRehashExec`, and `SubconstantTreeExec`.
+`SubconstantTreeModel`, `SubconstantSingleNodeExec`, `SubconstantSeedTruncExec`, and
+`SubconstantRehashExec`.
 -/
 
 public section

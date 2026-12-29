@@ -38,8 +38,8 @@ Part of the [roadmap](../ROADMAP.md), which explains what an entry is and when o
   Indexing, concatenation by join and positional splitting, with insertion, range erasure, extraction and replacement derived from split and join.
   Word-RAM running times for the same operations: join linear in the height difference and split logarithmic in the length.
 - **B-trees** ([#3674](https://github.com/cslib-community/cslib-frontier/issues/3674)): Cost bounds for B+-trees, which keep only separator keys in interior nodes and every entry in a leaf.
-- **Subconstant-redundancy dynamic dictionary** ([#5349](https://github.com/cslib-community/cslib-frontier/issues/5349)): dynamic succinct dictionaries with subconstant redundancy `R` following Li, Liang, Yu, and Zhou (SODA 2024, arXiv:2310.20536).
-  Word-RAM bit-packed realization with `O(1)` expected query time, `infoBits + O(R)` bits for `R ≤ n` (including Section 4 small-`R` adapter trees), Las Vegas sentinel/resizing wrappers, and localized subtree rehashing with `O((n + M) log* n)` expected work.
+- **Subconstant-redundancy dynamic dictionary** ([#5349](https://github.com/cslib-community/cslib-frontier/issues/5349)): Remaining scope of Li, Liang, Yu, and Zhou (SODA 2024, arXiv:2310.20536) beyond the Section 5 large-`R` expected-amortized polynomial-universe flat Word-RAM [endpoint](../CslibFrontier/DataStructure/Dictionary/WordRAM/SubconstantRedundancy.lean) (`1800028 R + 135 w` additive bits).
+  A standalone Word-RAM Lemma 5.3 `O((n + M) log* n)` rehashing statement, Section 4 small-`R` adapter trees, exact-`R` and unamortized or high-probability bounds, Theorem 1.2 strong history independence, dynamic resizing, wider universes, and matching lower-bound tightness.
 
 ### Parallel, external-memory and distributed models
 

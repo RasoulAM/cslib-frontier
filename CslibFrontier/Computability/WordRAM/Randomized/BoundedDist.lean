@@ -286,6 +286,35 @@ theorem of_inv (Inv : Data r → Prop)
       fun y hy => (Probability.PMF.mem_support_loopExit hp hinv' (fun z ⟨hzI, _⟩ => hpx z hzI)
         (liftS ha hx) hy).1.2.2⟩
 
+/-- Frontier-bounded distributional executions transfer along any defined-evaluation basis
+simulation `ψ : B.Simulates B'`. -/
+theorem mapSimulates {B' : Basis} (ψ : B.Simulates B') (h : ExecCodeDistBounded w L c x μ T) :
+    ExecCodeDistBounded w L (c.mapSimulates ψ) x μ T := by
+  induction h with
+  | of_execRand hm =>
+    refine of_execRandBounded ?_
+    induction hm with
+    | skip => exact ExecRandBounded.skip
+    | op hb ho =>
+      exact ExecRandBounded.op ((Op.boundedAccess_mapSimulates_iff ψ L _ _).mpr hb)
+        (Op.eval_mapSimulates_of_some ψ ho)
+    | rand hf => exact ExecRandBounded.rand hf
+    | seq _ _ ih₁ ih₂ => exact ExecRandBounded.seq ih₁ ih₂
+    | branch_pos hc _ ih => exact ExecRandBounded.branch_pos hc ih
+    | branch_neg hc _ ih => exact ExecRandBounded.branch_neg hc ih
+    | loop_exit hc => exact ExecRandBounded.loop_exit hc
+    | loop_iter hc _ _ ihb ihl => exact ExecRandBounded.loop_iter hc ihb ihl
+    | loopUntil_exit hc => exact ExecRandBounded.loopUntil_exit hc
+    | loopUntil_iter hc _ _ ihb ihl => exact ExecRandBounded.loopUntil_iter hc ihb ihl
+  | mono _ hle ih => exact ExecCodeDistBy.mono ih hle
+  | seq _ _ ih₁ ih₂ => exact ExecCodeDistBy.seq ih₁ ih₂
+  | branch_pos hc _ ih => exact ExecCodeDistBy.branch_pos hc ih
+  | branch_neg hc _ ih => exact ExecCodeDistBy.branch_neg hc ih
+  | loop_iter hc _ _ ihb ihl => exact ExecCodeDistBy.loop_iter hc ihb ihl
+  | loopUntil_iter hc _ _ ihb ihl => exact ExecCodeDistBy.loopUntil_iter hc ihb ihl
+  | loop_geometric I Q hp hpt _ hB hinv hpx hx ihb =>
+    exact ExecCodeDistBy.loop_geometric I Q hp hpt ihb hB hinv hpx hx
+
 end ExecCodeDistBounded
 
 end Cslib.WordRAM
