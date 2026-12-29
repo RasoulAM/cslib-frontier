@@ -16,6 +16,7 @@ import CslibFrontier.Computability.WordRAM.AddressSpace.CodeMacro.Structured
 import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.AddressSpace.ToFlat
+import CslibFrontier.Computability.WordRAM.BoundedExecStore
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Regions
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
@@ -1037,13 +1038,7 @@ theorem loadCfgWidth_exec {U V n R p_min q_min p_max q_max r' w base L : ℕ}
       hcfg.2 2 (by decide)
     rw [ite_eq_left ⟨by decide, by omega⟩, ite_eq_left (by omega)] at hs
     exact hs
-  have hadd : ExecBounded w L (.op (.exactBin .add rW rBase rW))
-      (x₀.set rW 8) (x₀.set rW (base + 8)) 1 :=
-    ExecBounded.op (o := .exactBin .add rW rBase rW) trivial (by
-      rw [Op.eval_exactBin, Cslib.WordRAM.Data.set_regs, Function.update_of_ne hne,
-        Function.update_self, hb0]
-      exact (Cslib.WordRAM.Data.put_of_fits hfit8).trans
-        (congrArg some (Cslib.WordRAM.Data.set_set x₀ rW 8 (base + 8))))
+  have hadd := execBounded_add_base (L := L) hne hb0 hfit8
   have hx₂r : (x₀.set rW (base + 8)).regs rW = base + 8 := Function.update_self _ _ _
   have hld := ExecBounded.load (B := .exact) (w := w) (L := L)
     (d := rW) (a := rW) (x := x₀.set rW (base + 8)) (by omega)

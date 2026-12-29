@@ -36,7 +36,6 @@ of two padded steps on `physSig` (telescoped via `CodeExecDist.seq_potential`).
 
 * `OpPhysConsts`: universal scratch-count, potential-weight, and cost constants returned by
   `exists_opPhys`.
-* `updAmortBound`: `noncomputable` parameterized per-update amortized cost expression in `ℝ≥0∞`.
 * `OpPhysSpec`: full width-independence, deterministic-query, and coupled-update contract for a
   seven-port `physSig` dispatcher.
 
@@ -47,8 +46,6 @@ of two padded steps on `physSig` (telescoped via `CodeExecDist.seq_potential`).
 
 ## Implementation notes
 
-* `updAmortBound` is `noncomputable` because it calls `leafRoundsOf`, `rehashSqCost`, and
-  `idealStepSeedLaw`.
 * Fixed registers `0..15` hold `tag`, `argU`, `argV`, `resTag`, `resVal`, `0`, `1`, `2`, `depth`,
   the five swap arguments `(dTag, dIdx, iTag, iIdx, iVal)`, `sentCount`, and the path-check result;
   registers `16 .. 16 + nWk - 1` form the shared scratch bank. End-to-end closed boundary witnesses
@@ -96,30 +93,6 @@ structure OpPhysConsts where
   cBase : ℕ
   /-- Rehash multiplier of `(maxLevelStepCost + 1)` times the quadratic rehash-size weight. -/
   cReh : ℕ
-
-/-- `noncomputable` parameterized per-update amortized cost bound in `ℝ≥0∞` (base `cB`,
-leaf-matching rounds `cR`, and quadratic rehash `cH`), shared between the seven-port dispatcher and
-its flat lowering. -/
-@[expose] noncomputable def updAmortBound {U V n R p_min q_min p_max q_max : ℕ}
-    (cB cR cH : ℕ) (h : ValidRegime U V n R p_min q_min p_max q_max)
-    (scheme : DynamicMatching.Scheme (leafU (canonicalSchedule h)) (leafN (canonicalSchedule h)))
-    (s : Dictionary.State U) (o : Dynamic.Op U)
-    (sw : (canonicalSchedule h).SeedAssignment × WaitEntries) : ℝ≥0∞ :=
-  let P := canonicalSchedule h
-  let hcr := canonicalSchedule_concentrationReady h
-  let Mq := maxLevelStepCost q_min p_max + 1
-  let D := P.depth + 1
-  match opSwapKeys h s o with
-  | none => ((cB * Mq * D : ℕ) : ℝ≥0∞)
-  | some (z, x) =>
-    let S₀ := canonPaddedSet h s
-    let S₁ := S₀.erase z
-    let S₂ := Insert.insert x S₁
-    ((cB * Mq * D : ℕ) : ℝ≥0∞) +
-      ((cR * leafRoundsOf P scheme sw S₀ z : ℕ) : ℝ≥0∞) +
-      ((cH * Mq : ℕ) : ℝ≥0∞) *
-        ((rehashSqCost P sw.1 S₁ : ℝ≥0∞) +
-          ∑' g₁, idealStepSeedLaw P hcr S₁ sw.1 g₁ * (rehashSqCost P g₁ S₂ : ℝ≥0∞))
 
 /-- Full contract of a parameter-free seven-port `physSig` dictionary dispatcher: `3 ≤ c.nWk`,
 width independence, deterministic `O_{q_min, p_max}(1)` queries, and coupled `opSeedWaitLaw`
