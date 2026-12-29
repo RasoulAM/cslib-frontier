@@ -358,9 +358,9 @@ private theorem stage_end_fits (T : BlockTables K D) {w r shapes : ℕ} :
         exact (le_max_left _ _).trans ((le_max_right _ _).trans (le_max_left _ _))
     · exact stage_end_fits T k _ _ _ (fit.of_le (le_max_right _ _)) p hr
 
-/-- The bit string copied to `src` fits when the table bound of the
-iteration does: it ends below the shape grid, which ends below the root's cursor. -/
-private theorem source_fits (T : BlockTables K D) (i t : Params) {src r k W w : ℕ}
+/-- The end of the bit string copied to `src` fits when the table bound of the iteration does: it
+ends below the shape grid, which ends below the root's cursor. -/
+theorem source_fits (T : BlockTables K D) (i t : Params) {src r k W w : ℕ}
     (table : Fits w (tableBound T r (stateAt T i t src r (k + 1) W).shapes (k + 1)
       (T.inputLanes r (k + 1)) (stateAt T i t src r (k + 1) W).cursor
       (stateAt T i t src r (k + 1) W).raw)) :
