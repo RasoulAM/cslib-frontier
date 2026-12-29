@@ -79,7 +79,7 @@ private theorem exists_core (hE : E ∈ NP encBits) (hsound : ∀ u ∈ E, u ∉
     ∃ d₀ : ℕ, ∀ d, d₀ ≤ d → Nonempty (WinWinCore E A d) := by
   obtain ⟨I⟩ := nonempty_pingr hE hA
   obtain ⟨P⟩ := nonempty_progCode I
-  obtain ⟨μ, d₀, N, hμ, hpn⟩ := exists_pnum I P
+  obtain ⟨μ, d₀, N, -, hpn⟩ := exists_pnum I P
   obtain ⟨Pw, hPw⟩ := exists_polynomial_eval_length_le I.C.width_polyTime Polynomial.X
   refine ⟨d₀, fun d hd => ?_⟩
   obtain ⟨N', hN'⟩ := hpn d hd

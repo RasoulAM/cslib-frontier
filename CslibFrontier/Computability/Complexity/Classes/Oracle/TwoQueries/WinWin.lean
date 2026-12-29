@@ -60,7 +60,8 @@ The gap has length at least `h`, where the paper has exactly `h`: the lower boun
 uses, and the exact length is not formalized. The paper takes any deterministic polynomial-space
 machine `M` that halts on every input and outputs the value `M (x)`; here `M` decides `A`, so that
 the value is one bit, which is the case that Section 6 uses. The lemma is recorded as a
-proposition, and `winWin` in `WinWinInst.lean` proves it. -/
+proposition, and `winWin` in `WinWinInst.lean` proves it; `WinWinOutput.lean` derives from it the
+lemma for a machine with an output (`WinWinOutput`). -/
 def WinWin : Prop :=
   ∀ E : Set Str, E ∈ NP encBits → (∀ u ∈ E, u ∉ (encCNF '' SAT : Set Str)) →
     ∀ A : Set Str, A ∈ PSPACE encBits →
