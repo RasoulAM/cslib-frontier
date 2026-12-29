@@ -112,40 +112,6 @@ private theorem continuous_mvEval_comp {X : Type*} [TopologicalSpace X] {n : ℕ
 
 section RotationInvariance
 
-private theorem measurePreserving_rot2D (θ : ℝ) :
-    MeasurePreserving
-      (fun p : ℝ × ℝ =>
-        (p.1 * Real.cos θ + p.2 * Real.sin θ, -p.1 * Real.sin θ + p.2 * Real.cos θ))
-      ((gaussianReal 0 1).prod (gaussianReal 0 1))
-      ((gaussianReal 0 1).prod (gaussianReal 0 1)) := by
-  -- Express the 2D rotation via inner products with an orthonormal frame `(u, v)`.
-  let u : EuclideanSpace ℝ (Fin 2) := WithLp.toLp 2 ![Real.cos θ, Real.sin θ]
-  let v : EuclideanSpace ℝ (Fin 2) := WithLp.toLp 2 ![-Real.sin θ, Real.cos θ]
-  have huv : ⟪u, v⟫ = 0 := by
-    simp only [u, v, EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
-      Matrix.cons_val_zero, Matrix.cons_val_one]
-    ring
-  have hu_norm : ‖u‖₊ ^ 2 = 1 := NNReal.eq <| by
-    simp only [NNReal.coe_pow, coe_nnNorm, NNReal.coe_one, ← real_inner_self_eq_norm_sq, u,
-      EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
-      Matrix.cons_val_zero, Matrix.cons_val_one]
-    nlinarith [Real.cos_sq_add_sin_sq θ]
-  have hv_norm : ‖v‖₊ ^ 2 = 1 := NNReal.eq <| by
-    simp only [NNReal.coe_pow, coe_nnNorm, NNReal.coe_one, ← real_inner_self_eq_norm_sq, v,
-      EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
-      Matrix.cons_val_zero, Matrix.cons_val_one]
-    nlinarith [Real.sin_sq_add_cos_sq θ]
-  have mp3 : MeasurePreserving (fun x : EuclideanSpace ℝ (Fin 2) => (⟪u, x⟫, ⟪v, x⟫))
-      (stdGaussian (EuclideanSpace ℝ (Fin 2)))
-      ((gaussianReal 0 1).prod (gaussianReal 0 1)) :=
-    ⟨by fun_prop, by rw [stdGaussian_map_inner_prod huv, hu_norm, hv_norm]⟩
-  convert mp3.comp ((measurePreserving_toLp_pi_gaussianReal (Fin 2)).comp
-    (measurePreserving_piFinTwo (fun _ : Fin 2 => gaussianReal 0 1)).symm) using 1
-  funext p
-  ext <;>
-    simp [u, v, EuclideanSpace.inner_toLp_toLp, dotProduct, Fin.sum_univ_two,
-      MeasurableEquiv.piFinTwo]
-
 /-- Simultaneous 2D rotation `(x, y) ↦ (rotU θ x y, rotV θ x y)` preserves the product of two
 independent `n`-dimensional standard Gaussian measures. -/
 theorem measurePreserving_rotPair {n : ℕ} (θ : ℝ) :
@@ -157,12 +123,18 @@ theorem measurePreserving_rotPair {n : ℕ} (θ : ℝ) :
         (Measure.pi fun _ : Fin n => gaussianReal 0 1)) := by
   let rot2D : ℝ × ℝ → ℝ × ℝ := fun p =>
     (p.1 * Real.cos θ + p.2 * Real.sin θ, -p.1 * Real.sin θ + p.2 * Real.cos θ)
+  have hrot : MeasurePreserving rot2D
+      ((gaussianReal 0 1).prod (gaussianReal 0 1))
+      ((gaussianReal 0 1).prod (gaussianReal 0 1)) := by
+    convert measurePreserving_rot_prod_gaussianReal (Real.cos_sq_add_sin_sq θ) using 1
+    funext p
+    ext <;> simp only [rot2D] <;> ring
   have mpB : MeasurePreserving (fun f (i : Fin n) => rot2D (f i))
       (Measure.pi fun _ : Fin n => (gaussianReal 0 1).prod (gaussianReal 0 1))
       (Measure.pi fun _ : Fin n => (gaussianReal 0 1).prod (gaussianReal 0 1)) := by
     refine ⟨by fun_prop, ?_⟩
-    rw [Measure.pi_map_pi fun _ => (measurePreserving_rot2D θ).measurable.aemeasurable]
-    simp only [(measurePreserving_rot2D θ).map_eq]
+    rw [Measure.pi_map_pi fun _ => hrot.measurable.aemeasurable]
+    simp only [hrot.map_eq]
   have mpEq := measurePreserving_arrowProdEquivProdArrow ℝ ℝ (Fin n)
     (fun _ => gaussianReal 0 1) (fun _ => gaussianReal 0 1)
   exact mpEq.comp (mpB.comp mpEq.symm)

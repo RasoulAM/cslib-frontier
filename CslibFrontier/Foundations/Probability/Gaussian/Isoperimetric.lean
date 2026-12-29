@@ -148,15 +148,6 @@ theorem gaussianIsoperimetric_le (α : ℝ) : gaussianIsoperimetric α ≤ (√(
   · rw [gaussianIsoperimetric_of_notMem_Ioo hα]
     positivity
 
-/-- The standard Gaussian quantile tends to `-∞` at the lower endpoint. -/
-private theorem tendsto_gaussianQuantile_nhdsGT_zero :
-    Tendsto gaussianQuantile (𝓝[>] 0) atBot := by
-  refine tendsto_atBot.2 fun x => ?_
-  filter_upwards [Ioo_mem_nhdsGT (stdCDF_mem x).1,
-    Ioo_mem_nhdsGT (zero_lt_one' ℝ)] with α hx hα
-  exact (strictMonoOn_gaussianQuantile.monotoneOn hα (stdCDF_mem x) hx.2.le).trans_eq
-    (gaussianQuantile_cdf x)
-
 private theorem tendsto_mul_millsRatio_atTop :
     Tendsto (fun t => t * millsRatio t) atTop (𝓝 1) := by
   have ht : Tendsto (fun t : ℝ => t ^ 2 + 1) atTop atTop :=
