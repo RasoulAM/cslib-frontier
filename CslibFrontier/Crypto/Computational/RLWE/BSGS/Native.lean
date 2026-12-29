@@ -13,9 +13,11 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
 import CslibFrontier.Foundations.Data.ZMod.Basic
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -51,7 +53,7 @@ and the step counts `n₁`, `n₂`, and `k` come from the lengths of the explici
 `giantKeys`, and `rotKeys` lists. Missing entries in `diagPts` default to the zero polynomial via
 `List.getD`. On the degenerate modulus `q = 0`, `rotStepResidues_eq`, `bsgsDiagResidues_eq`, and
 `totalSumsCtResidues_eq` hold when `r = 0`, `n₁ = 0 ∨ n₂ = 0`, or `k = 0` respectively, and can
-fail otherwise (`W2` gives a separating instance for each guard). At `q = 0`,
+fail otherwise (the boundary examples below give a separating instance for each guard). At `q = 0`,
 `totalSumsCtResidues` returns `ct` directly; at `d = 0`, it initializes its carried exponent to `0`
 so repeated squaring stays bounded. Noise bounds, CRT slot batching, and computational security
 claims belong to separate modules.
@@ -316,65 +318,6 @@ theorem totalSumsCtResidues_eq {m q ℓ k : ℕ} (b : ℕ) (hq : k ≠ 0 → 0 <
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/
 
-private theorem lt_two_pow_len_encNat (n : ℕ) : n < 2 ^ (encNat n).length := by
-  simpa [encNat_apply, Nat.size_eq_bits_len] using Nat.lt_size_self n
-
-private theorem le_max_foldr {l : List ℕ} {v : ℕ} (hv : v ∈ l) :
-    v ≤ List.foldr max 0 l := by
-  induction l with
-  | nil => cases hv
-  | cons a l ih =>
-    rcases List.mem_cons.mp hv with rfl | hmem
-    · exact le_max_left _ _
-    · exact (ih hmem).trans (le_max_right _ _)
-
-private theorem size_max_foldr_le {l : List ℕ} {k : ℕ}
-    (h : ∀ w ∈ l, (encNat w).length ≤ k) : (List.foldr max 0 l).size ≤ k := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    have ha : a < 2 ^ k := (lt_two_pow_len_encNat a).trans_le
-      (Nat.pow_le_pow_right (by decide) (h a (by simp)))
-    exact Nat.size_le.mpr (max_lt ha (Nat.size_le.mp (ih fun w hw => h w (by simp [hw]))))
-
-private theorem length_encList_of_mem_le {l : List ℕ} {L A B k₁ k₂ : ℕ} (hl : l.length ≤ L)
-    (hbd : ∀ v ∈ l, v ≤ max A B) (h1 : A < 2 ^ k₁) (h2 : B < 2 ^ k₂) :
-    (encList encNat l).length ≤ L * (2 * (k₁ + k₂) + 1) :=
-  length_encList_le_mul encNat hl fun _ hv => length_encNat_le_of_lt_two_pow <|
-    (hbd _ hv).trans_lt (max_lt
-      (h1.trans_le (Nat.pow_le_pow_right (by decide) (Nat.le_add_right _ _)))
-      (h2.trans_le (Nat.pow_le_pow_right (by decide) (Nat.le_add_left _ _))))
-
-private theorem foldr_max_lt_of_encList_le {l : List ℕ} {k : ℕ}
-    (h : (encList encNat l).length ≤ k) : List.foldr max 0 l < 2 ^ k :=
-  (Nat.lt_size_self _).trans_le (Nat.pow_le_pow_right (by decide)
-    ((size_max_foldr_le fun _ hw => length_le_encList_of_mem encNat hw).trans h))
-
-private theorem encCtResidues_length (p : List ℕ × List ℕ) : (encCtResidues p).length =
-    2 * (encList encNat p.1).length + 1 + (encList encNat p.2).length := by
-  simp [encCtResidues, encProd_apply, length_delimit]
-
-private theorem encCtResidues_side_le (p : List ℕ × List ℕ) :
-    (encList encNat p.1).length ≤ (encCtResidues p).length ∧
-      (encList encNat p.2).length ≤ (encCtResidues p).length := by
-  rw [encCtResidues_length]
-  omega
-
-private theorem encProd_ct_nat_length_le {acc : (List ℕ × List ℕ) × ℕ} {ct : List ℕ × List ℕ}
-    {d qp L M : ℕ} (hl1 : acc.1.1.length ≤ L) (hl2 : acc.1.2.length ≤ L) (hexp : acc.2 ≤ 2 * d)
-    (hbd : ∀ v ∈ acc.1.1 ++ acc.1.2, v ≤ max qp M) (hM : M < 2 ^ (encCtResidues ct).length) :
-    (encProd encCtResidues encNat acc).length ≤
-      8 * L * (2 * ((encNat qp).length + (encCtResidues ct).length) + 1) + 2 * d + 4 := by
-  have h1 := length_encList_of_mem_le hl1 (fun _ hv => hbd _ (List.mem_append_left _ hv))
-    (lt_two_pow_len_encNat qp) hM
-  have h2 := length_encList_of_mem_le hl2 (fun _ hv => hbd _ (List.mem_append_right _ hv))
-    (lt_two_pow_len_encNat qp) hM
-  have hE := length_encNat_le_of_lt_two_pow (hexp.trans_lt Nat.lt_two_pow_self)
-  have h8 := Nat.mul_assoc 8 L (2 * ((encNat qp).length + (encCtResidues ct).length) + 1)
-  simp only [encProd_apply, List.length_append, length_delimit]
-  rw [encCtResidues_length ct] at h1 h2 h8
-  linarith [h1, h2, hE, h8]
-
 private theorem computableInPolyTime_foldl_addResidues {α : Type} {enc : α ↪ List Bool}
     {d q : α → ℕ} {ls : α → List (List ℕ)}
     (hd : ComputableInPolyTime d enc encUnary)
@@ -382,23 +325,20 @@ private theorem computableInPolyTime_foldl_addResidues {α : Type} {enc : α ↪
     (hls : ComputableInPolyTime ls enc (encList (encList encNat))) :
     ComputableInPolyTime (fun x => (ls x).foldl (addResidues (q x)) (List.replicate (d x) 0))
       enc (encList encNat) := by
-  let M (x : α) := List.foldr max 0 ((ls x).map (List.foldr max 0))
-  have hM_mem (x : α) {l : List ℕ} (hl : l ∈ ls x) {w : ℕ} (hw : w ∈ l) : w ≤ M x :=
-    (le_max_foldr hw).trans (le_max_foldr (List.mem_map_of_mem hl))
-  have hM_size (x : α) : (M x).size ≤ (encList (encList encNat) (ls x)).length :=
-    size_max_foldr_le fun _ hm => by
-      obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hm
-      exact Nat.size_eq_bits_len _ ▸ size_max_foldr_le fun _ hw =>
-        (length_le_encList_of_mem encNat hw).trans (length_le_encList_of_mem (encList encNat) hl)
-  let B (x : α) := (ls x).length + (encList (encList encNat) (ls x)).length + (encNat (q x)).length
+  let S (x : α) := (encList (encList encNat) (ls x)).length
+  have hmem (x : α) {l : List ℕ} (hl : l ∈ ls x) {w : ℕ} (hw : w ∈ l) : w < 2 ^ S x :=
+    (Nat.lt_size_self w).trans_le (Nat.pow_le_pow_right (by decide)
+      (length_encNat_eq_size w ▸
+        (length_le_encList_of_mem encNat hw).trans (length_le_encList_of_mem (encList encNat) hl)))
+  let B (x : α) := (ls x).length + S x + 1 + (encNat (q x)).length
   have hsize : PolyBounded (fun x => (enc x).length) (fun x => d x * (2 * B x + 1)) := by
     have hdB : PolyBounded (fun x => (enc x).length) d := by
       simpa [encUnary_apply] using hd.polyBounded_length
     have hlB := hls.polyBounded_length.mono fun x => length_le_length_encList _ (ls x)
-    growth_poly [hdB, hlB, hls.polyBounded_length, hq.polyBounded_length, B]
+    growth_poly [hdB, hlB, hls.polyBounded_length, hq.polyBounded_length, S, B]
   refine (ComputableInPolyTime.foldlWith_spec (encP := encNat) (encA := encList encNat)
     (encB := encList encNat) hq hls (by realize_ppt) (by realize_ppt [addResidues])
-    (fun x pre acc => acc.length ≤ d x ∧ ∀ v ∈ acc, v ≤ max (pre.length * M x) (q x))
+    (fun x pre acc => acc.length ≤ d x ∧ ∀ v ∈ acc, v ≤ max (pre.length * 2 ^ S x) (q x))
     (fun _ => ⟨by simp, fun _ hv => by simp [List.eq_of_mem_replicate hv]⟩)
     (fun x pre _ a hpre ⟨hlen, hbd⟩ =>
       ⟨by simpa [addResidues] using (Nat.min_le_left _ _).trans hlen, fun _ hv => by
@@ -407,18 +347,21 @@ private theorem computableInPolyTime_foldl_addResidues {α : Type} {enc : α ↪
         · simp only [hqz, Nat.mod_zero, Nat.max_zero, List.length_append, List.length_singleton,
             Nat.add_mul, Nat.one_mul] at hbd ⊢
           exact Nat.add_le_add (hbd u (List.of_mem_zip huw).1)
-            (hM_mem x (hpre.subset (by simp)) (List.of_mem_zip huw).2)
+            (hmem x (hpre.subset (by simp)) (List.of_mem_zip huw).2).le
         · exact (Nat.mod_lt _ (Nat.pos_of_ne_zero hqz)).le.trans (le_max_right _ _)⟩)
     hsize
     (fun x pre _ hpre ⟨hlen, hbd⟩ =>
-      length_encList_of_mem_le hlen hbd
-        (by
-          rw [pow_add]
-          exact ((Nat.mul_le_mul_right _ hpre.length_le).trans
-            (Nat.mul_le_mul_right _ Nat.lt_two_pow_self.le)).trans_lt
-            (Nat.mul_lt_mul_of_pos_left ((Nat.lt_size_self _).trans_le
-              (Nat.pow_le_pow_right (by decide) (hM_size x))) (Nat.two_pow_pos _)))
-        (lt_two_pow_len_encNat (q x)))).1
+      length_encList_le_mul encNat (b := B x) hlen fun v hv =>
+        (le_max_iff.mp (hbd v hv)).elim
+          (fun h => (length_encNat_mono h).trans <|
+            ((length_encNat_mul_le pre.length (2 ^ S x)).trans (Nat.add_le_add
+              ((length_encNat_le_self pre.length).trans hpre.length_le)
+              (length_encNat_le_of_lt_two_pow
+                (Nat.pow_lt_pow_right (by decide) (Nat.lt_succ_self (S x)))))).trans
+              (show (ls x).length + (S x + 1) ≤ B x by
+                dsimp only [B]
+                omega))
+          (fun h => (length_encNat_mono h).trans (Nat.le_add_left _ _)))).1
 
 /-- `rotStepResidues` is computable in polynomial time with unary `d` and binary `q`, `b`, `ℓ`,
 `r`. -/
@@ -513,7 +456,7 @@ theorem computableInPolyTime_totalSumsCtResidues {α : Type} {enc : α ↪ List 
       (fun x => totalSumsCtResidues (d x) (q x) (b x) (ℓ x) (rotKeys x) (ct x))
       enc encCtResidues := by
   let qp (x : α) := if q x = 0 then 1 else q x
-  let M (x : α) := max (List.foldr max 0 (ct x).1) (List.foldr max 0 (ct x).2)
+  let C (x : α) := (encNat (qp x)).length + (encCtResidues (ct x)).length
   let L (x : α) := max (d x) (encCtResidues (ct x)).length
   let step (par : (ℕ × ℕ) × (ℕ × ℕ)) (acc : (List ℕ × List ℕ) × ℕ) (ksk) :=
     (ctAddResidues par.1.2 acc.1
@@ -523,18 +466,14 @@ theorem computableInPolyTime_totalSumsCtResidues {α : Type} {enc : α ↪ List 
   have hqp_pos (x : α) : 0 < qp x := by
     dsimp only [qp]
     split_ifs <;> omega
-  have hM_lt (x : α) : M x < 2 ^ (encCtResidues (ct x)).length :=
-    max_lt (foldr_max_lt_of_encList_le (encCtResidues_side_le _).1)
-      (foldr_max_lt_of_encList_le (encCtResidues_side_le _).2)
   have hL : PolyBounded (fun x => (enc x).length) L :=
     (hd.polyBounded_length.add hct.polyBounded_length).mono fun _ =>
       max_le (by simp [encUnary_apply]) (Nat.le_add_left _ _)
   have hsize : PolyBounded (fun x => (enc x).length)
-      (fun x => 8 * L x * (2 * ((encNat (qp x)).length + (encCtResidues (ct x)).length) + 1) +
-        2 * d x + 4) := by
+      (fun x => 6 * (L x * (2 * C x + 1)) + 2 * d x + 3) := by
     have hdB : PolyBounded (fun x => (enc x).length) d := by
       simpa [encUnary_apply] using hd.polyBounded_length
-    growth_poly [hL, hqp.polyBounded_length, hct.polyBounded_length, hdB]
+    growth_poly [hL, hqp.polyBounded_length, hct.polyBounded_length, hdB, C]
   have hfold := ComputableInPolyTime.foldlWith_inv
     (encP := encProd (encProd encUnary encNat) (encProd encNat encNat))
     (encB := encProd encCtResidues encNat) (encA := encKeySwitchKeyResidues)
@@ -542,17 +481,20 @@ theorem computableInPolyTime_totalSumsCtResidues {α : Type} {enc : α ↪ List 
     (init := fun x => (ct x, if d x = 0 then 0 else 5 % (2 * d x))) (step := step)
     ((hd.prod hqp).prod (hb.prod hℓ)) hrot (by realize_ppt) (by realize_ppt [step])
     (fun x acc => acc.1.1.length ≤ L x ∧ acc.1.2.length ≤ L x ∧ acc.2 ≤ 2 * d x ∧
-      ∀ v ∈ acc.1.1 ++ acc.1.2, v ≤ max (qp x) (M x))
-    (fun x => ⟨((length_le_length_encList encNat _).trans (encCtResidues_side_le _).1).trans
-        (le_max_right _ _),
-      ((length_le_length_encList encNat _).trans (encCtResidues_side_le _).2).trans
-        (le_max_right _ _),
-      by split_ifs with hd0
-         · exact Nat.zero_le _
-         · exact (Nat.mod_lt _ (Nat.mul_pos (by decide) (Nat.pos_of_ne_zero hd0))).le,
-      fun _ hv => (List.mem_append.mp hv).elim
-        (fun h => (le_max_foldr h).trans ((le_max_left _ _).trans (le_max_right _ _)))
-        (fun h => (le_max_foldr h).trans ((le_max_right _ _).trans (le_max_right _ _)))⟩)
+      ∀ v ∈ acc.1.1 ++ acc.1.2, (encNat v).length ≤ C x)
+    (fun x => by
+      have h1 : (encList encNat (ct x).1).length ≤ (encCtResidues (ct x)).length := by
+        enc_len [encCtResidues]
+      have h2 : (encList encNat (ct x).2).length ≤ (encCtResidues (ct x)).length := by
+        enc_len [encCtResidues]
+      refine ⟨((length_le_length_encList encNat _).trans h1).trans (le_max_right _ _),
+        ((length_le_length_encList encNat _).trans h2).trans (le_max_right _ _),
+        by split_ifs with hd0
+           · exact Nat.zero_le _
+           · exact (Nat.mod_lt _ (Nat.mul_pos (by decide) (Nat.pos_of_ne_zero hd0))).le,
+        fun _ hv => (List.mem_append.mp hv).elim
+          (fun h => (length_le_encList_of_mem encNat h).trans (h1.trans (Nat.le_add_left _ _)))
+          (fun h => (length_le_encList_of_mem encNat h).trans (h2.trans (Nat.le_add_left _ _)))⟩)
     (fun x acc _ _ ⟨hl1, hl2, hexp, _⟩ =>
       ⟨by simpa [step, ctAddResidues, addResidues] using (Nat.min_le_left _ _).trans hl1,
        by simpa [step, ctAddResidues, addResidues] using (Nat.min_le_left _ _).trans hl2,
@@ -562,10 +504,13 @@ theorem computableInPolyTime_totalSumsCtResidues {α : Type} {enc : α ↪ List 
        fun _ hv => by
          rcases List.mem_append.mp hv with h | h <;>
            exact (List.mem_map.mp h).elim fun _ ⟨_, he⟩ =>
-             he ▸ (Nat.mod_lt _ (hqp_pos x)).le.trans (le_max_left _ _)⟩)
+             he ▸ (length_encNat_mono (Nat.mod_lt _ (hqp_pos x)).le).trans (Nat.le_add_right _ _)⟩)
     hsize
-    (fun x _ ⟨hl1, hl2, hexp, hbd⟩ =>
-      encProd_ct_nat_length_le hl1 hl2 hexp hbd (hM_lt x))
+    (fun x acc ⟨hl1, hl2, hexp, hbd⟩ => by
+      have h1 := length_encList_le_mul encNat hl1 fun _ hv => hbd _ (List.mem_append_left _ hv)
+      have h2 := length_encList_le_mul encNat hl2 fun _ hv => hbd _ (List.mem_append_right _ hv)
+      have hE := (length_encNat_le_self acc.2).trans hexp
+      enc_len [encCtResidues])
   refine (ComputableInPolyTime.ite
     (by realize_ppt : ComputableInPolyTime (fun x => decide (q x = 0)) enc encBool)
     hct ((ComputableInPolyTime.fst encCtResidues encNat).comp hfold)).of_enc_eq fun x => by
