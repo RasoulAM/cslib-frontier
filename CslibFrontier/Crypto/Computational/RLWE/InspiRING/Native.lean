@@ -25,8 +25,8 @@ uniform `@[fun_prop]` `Turing.MultiTapeTM.ComputableInPolyTime` witnesses for th
 switching-key InspiRING LWE-to-RLWE ring-packing pipeline in
 `CslibFrontier/Crypto/Computational/RLWE/InspiRING/Pack.lean`:
 
-1. **Key encoding and residue projection** (`encKeyBundleResidues`, `keyBundleResidues`): reuses
-   `encKeySwitchKeyResidues` and `kskResidues` for the pair `(ksk5, kskNeg)`.
+1. **Key residue projection** (`keyBundleResidues`): reuses `kskResidues` for the pair
+   `(ksk5, kskNeg)`.
 2. **Negacyclic reversal** (`negacyclicRevResidues`): maps `a` to `[a[0] % q, (q - a[d - 1] % q)
    % q, ...]`, agreeing with `negacyclicRev` whenever `1 < d → 0 < q`.
 3. **Horner `⟨5⟩`-chain and 2-KSK Galois trace chain** (`fiveChainStepsResidues`,
@@ -34,7 +34,7 @@ switching-key InspiRING LWE-to-RLWE ring-packing pipeline in
    closed to `([], [])` at `q = 0` when `steps ≠ 0` (or always in `traceChain2KSKResidues`).
 4. **Offline CRS preprocessing and online ring packing** (`preprocessPackResidues`,
    `packResidues`): reuses `Turing.MultiTapeTM.BinaryGcd.modInv`, `scaleResidues`,
-   `ctMulConstResidues`, `padResidues`, and `addResidues`.
+   `ctMonomialMulResidues`, `padResidues`, and `addResidues`.
 
 ## Scope
 
@@ -50,8 +50,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.InspiRING.encKeyBundleResidues`: pair-framed binary residue encoding for
-  `(ksk5, kskNeg)`.
 * `Cslib.Crypto.RLWE.InspiRING.keyBundleResidues`: canonical residue projection of `KeyBundle`.
 * `Cslib.Crypto.RLWE.InspiRING.negacyclicRevResidues`: native negacyclic coefficient reversal.
 * `Cslib.Crypto.RLWE.InspiRING.fiveChainStepsResidues`: native Horner `⟨5⟩`-automorphism
@@ -97,13 +95,7 @@ namespace Cslib.Crypto.RLWE.InspiRING
 
 open Cslib Cslib.Negacyclic Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
-/-! ### 1. Key Encoding and Native InspiRING Operations -/
-
-/-- Pair-framed binary residue encoding of a two-KSK InspiRING bundle `(ksk5, kskNeg)`, reusing
-`encKeySwitchKeyResidues`. -/
-abbrev encKeyBundleResidues :
-    (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ↪ List Bool :=
-  encProd encKeySwitchKeyResidues encKeySwitchKeyResidues
+/-! ### 1. Key Residue Projection and Native InspiRING Operations -/
 
 /-- Canonical residue projection `(kskResidues kb.ksk5, kskResidues kb.kskNeg)` of a `KeyBundle`. -/
 @[expose] def keyBundleResidues {d q ℓ : ℕ} (kb : KeyBundle d q ℓ) :
@@ -136,7 +128,7 @@ when `q = 0`. -/
     ctAddResidues q sum5 (automorphKeySwitchResidues d q b ℓ (2 * d - 1) kb.2 sum5)
 
 /-- Native offline CRS preprocessing for InspiRING ring packing, using `BinaryGcd.modInv d q`,
-`negacyclicRevResidues`, `scaleResidues`, `traceChain2KSKResidues`, and `ctMulConstResidues`.
+`negacyclicRevResidues`, `scaleResidues`, `traceChain2KSKResidues`, and `ctMonomialMulResidues`.
 Fails closed to `([], [])` when `q = 0`. -/
 @[expose] def preprocessPackResidues (d q b ℓ : ℕ) (a : List (List ℕ))
     (kb : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) : List ℕ × List ℕ :=
@@ -148,8 +140,7 @@ Fails closed to `([], [])` when `q = 0`. -/
       let rev := negacyclicRevResidues d q (a.getD i [])
       let scaled := scaleResidues q invD rev
       let tr := traceChain2KSKResidues d q b ℓ kb (scaled, zero)
-      let mon := (List.range d).map fun j => if j = i then 1 % q else 0
-      ctMulConstResidues d q mon tr
+      ctMonomialMulResidues d q i tr
     ((List.range d).map fun r => (slots.map fun s => s.1.getD r 0).sum % q,
      (List.range d).map fun r => (slots.map fun s => s.2.getD r 0).sum % q)
 
@@ -242,15 +233,6 @@ theorem preprocessPackResidues_eq {m q ℓ : ℕ} (hq : 0 < q) (hodd : m ≠ 0 �
     exact (Nat.coprime_two_left.mpr (hodd hm)).pow_left m
   have hinv : BinaryGcd.modInv (2 ^ m) q = ((2 ^ m : ZMod q)⁻¹).val := by
     simpa only [Nat.cast_pow, Nat.cast_ofNat] using BinaryGcd.modInv_eq_zmod_inv_val hq hcop
-  have hmon (i : Fin (2 ^ m)) :
-      ((List.range (2 ^ m)).map fun j => if j = i.val then 1 % q else 0) =
-        polyResidues (negacyclicMonomial (R := ZMod q) (d := 2 ^ m) i.val).coeffs :=
-    List.ext_getElem (by simp [polyResidues]) fun j _ _ => by
-      simp only [List.getElem_map, List.getElem_range, polyResidues, List.getElem_ofFn,
-        coeffs_negacyclicMonomial, Nat.mod_eq_of_lt i.isLt, Nat.div_eq_of_lt i.isLt, pow_zero]
-      by_cases hji : j = i.val
-      · rw [ite_eq_left hji, ite_eq_left (by omega : i.val = j), ← ZMod.val_natCast, Nat.cast_one]
-      · rw [ite_eq_right hji, ite_eq_right (by omega : i.val ≠ j), ZMod.val_zero]
   let slot (i : Fin (2 ^ m)) : Ciphertext (2 ^ m) q :=
     (traceChain2KSK b kb ⟨(2 ^ m : ZMod q)⁻¹ • negacyclicRev (a i), 0⟩).mulConst
       (negacyclicMonomial i.val)
@@ -268,7 +250,7 @@ theorem preprocessPackResidues_eq {m q ℓ : ℕ} (hq : 0 < q) (hodd : m ≠ 0 �
   dsimp only
   have hslots :
       ((List.range (2 ^ m)).map fun i =>
-        ctMulConstResidues (2 ^ m) q ((List.range (2 ^ m)).map fun j => if j = i then 1 % q else 0)
+        ctMonomialMulResidues (2 ^ m) q i
           (traceChain2KSKResidues (2 ^ m) q b ℓ (keyBundleResidues kb)
             (scaleResidues q (BinaryGcd.modInv (2 ^ m) q)
               (negacyclicRevResidues (2 ^ m) q ((polyVecResidues a).getD i [])),
@@ -284,7 +266,7 @@ theorem preprocessPackResidues_eq {m q ℓ : ℕ} (hq : 0 < q) (hodd : m ≠ 0 �
         ← Negacyclic.coeffs_zero, show (polyResidues ((2 ^ m : ZMod q)⁻¹ •
           negacyclicRev (a ⟨i, hid⟩)).coeffs, polyResidues (0 : Negacyclic (ZMod q) (2 ^ m)).coeffs)
           = ctResidues ⟨(2 ^ m : ZMod q)⁻¹ • negacyclicRev (a ⟨i, hid⟩), 0⟩ from rfl,
-        traceChain2KSKResidues_eq hq, hmon ⟨i, hid⟩, ctMulConstResidues_eq]
+        traceChain2KSKResidues_eq hq, ctMonomialMulResidues_eq]
   rw [hslots]
   exact Prod.ext
     (by simpa only [List.map_ofFn, Function.comp_def, ctResidues, preprocessPack, slot,
@@ -402,7 +384,7 @@ theorem computableInPolyTime_traceChain2KSKResidues {α : Type} {enc : α ↪ Li
     (hq : ComputableInPolyTime q enc encNat)
     (hb : ComputableInPolyTime b enc encNat)
     (hℓ : ComputableInPolyTime ℓ enc encNat)
-    (hkb : ComputableInPolyTime kb enc encKeyBundleResidues)
+    (hkb : ComputableInPolyTime kb enc (encProd encKeySwitchKeyResidues encKeySwitchKeyResidues))
     (hct : ComputableInPolyTime ct enc encCtResidues) :
     ComputableInPolyTime
       (fun x => traceChain2KSKResidues (d x) (q x) (b x) (ℓ x) (kb x) (ct x))
@@ -422,7 +404,7 @@ theorem computableInPolyTime_preprocessPackResidues {α : Type} {enc : α ↪ Li
     (hb : ComputableInPolyTime b enc encNat)
     (hℓ : ComputableInPolyTime ℓ enc encNat)
     (ha : ComputableInPolyTime a enc encPolyVecResidues)
-    (hkb : ComputableInPolyTime kb enc encKeyBundleResidues) :
+    (hkb : ComputableInPolyTime kb enc (encProd encKeySwitchKeyResidues encKeySwitchKeyResidues)) :
     ComputableInPolyTime
       (fun x => preprocessPackResidues (d x) (q x) (b x) (ℓ x) (a x) (kb x))
       enc encCtResidues := by
