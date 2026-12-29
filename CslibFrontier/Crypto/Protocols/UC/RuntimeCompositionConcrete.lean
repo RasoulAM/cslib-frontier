@@ -526,9 +526,14 @@ private theorem isPPT_compSim_hybridSim_dummySub {AdvQ AdvR : Type} (control : W
       (WordInterface.net compDummyNetPort) (WordInterface.net compDummyNetPort) :=
     ⟨fun _ => 5, PolyBounded.const 5, fun _ _ _ x _ => length_compDummyNetReply_le x.1⟩
   exact Machine.IsPPTFamily.comp_of_replyBounded_subsingleton hAPPT hhybPPT hhybBd
-    fun _ _ => ⟨fun a b => by cases a; cases b; rfl⟩
+    fun _ _ => ⟨fun a b => by
+      cases a
+      cases b
+      rfl⟩
 
-private theorem isPPT_askOnceEnv {AdvQ AdvR : Type} (adv : WordPort AdvQ AdvR) :
+/-- The one-query party environment `askOnceEnv` is strict PPT over `unitPartyPort` and every
+adversary control port `adv`. -/
+theorem isPPT_askOnceEnv {AdvQ AdvR : Type} (adv : WordPort AdvQ AdvR) :
     (askOnceEnv (AdvQ := AdvQ) (AdvR := AdvR)).IsPPT unitPartyPort adv := by
   let iface := WordInterface.exec unitPartyPort adv
   have hcall := iface.isOraclePPTOn_lowerWith_query
@@ -805,8 +810,12 @@ theorem exists_compose_runtime_sharpness {k L : ℕ} (hk : 1 ≤ k) (hL : 1 ≤ 
     ⟨Adversary.isPPT_dummyAdversary 1 compDummyNetPort, trivial⟩
   refine ⟨hw, askOnceEnv, fun _ => pure [], budget, isPPT_askOnceEnv compDummyNetPort,
     hdraw, hpoly, hcap, hrun, hadv, ⟨hpos, hlt⟩, hnotCW,
-    fun Φ ε hltε hE => let ⟨S, wS⟩ := hE _ hA_elig; hnotCW S Φ ε hltε wS,
-    hnotW, fun hE => let ⟨S, wS⟩ := hE _ hA_elig; hnotW S wS⟩
+    fun Φ ε hltε hE =>
+      let ⟨S, wS⟩ := hE _ hA_elig
+      hnotCW S Φ ε hltε wS,
+    hnotW, fun hE =>
+      let ⟨S, wS⟩ := hE _ hA_elig
+      hnotW S wS⟩
 
 private theorem withinEnvControlTime_mono {n : ℕ} {I O Q R : Type}
     {party : WordPort (Fin n × I) (Option O)} {control : WordPort Q R}
