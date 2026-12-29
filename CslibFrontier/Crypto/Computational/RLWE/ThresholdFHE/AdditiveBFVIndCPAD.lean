@@ -32,12 +32,13 @@ smudging blowup). Background: threshold FHE decryption via noise smudging
    `d * B_e / (2 * B_sm + 1)` with no wrap-around guard, while `bfv_decrypt_correct` gives exact
    recovery of `m` under `2 * (t * (B_e + n * B_sm) + (q % t) * (t - 1)) < q`.
 2. **Leveled collective-PK additive BFV `IND-CPA^D` scheme and bounds** (`additiveBFVAdmissible`,
-   `AdditiveBFVMsg`, `additiveBFVRawStep`, `additiveBFVStep`, `additiveBFVEvalPlain`,
+   `AdditiveBFVMsg`, `additiveBFVStep`, `additiveBFVEvalPlain`,
    `additiveBFVEvalCt`, `bfvAdditiveScheme`, `bfvAdditiveIdealDec`,
    `ValidAdditiveBFVPair`, `validAdditiveBFVPair_eval`,
    `bfvAdditiveScheme_dec_exact_and_closeTo_ideal`, `indCPADAdvantage_bfvAdditiveScheme_le`):
-   reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`, and
-   `ValidAdditiveRLWEKeys` from
+   reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`,
+   `ValidAdditiveRLWEKeys`, `AdditiveAdmissibleMsg`, `additiveBFVRawStep`, `additiveEvalPlain`,
+   `additiveEvalCt`, and `ValidAdditivePair` from
    `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean`; key generation
    samples bounded additive shares `s`, builds the 1-round `collectivePK`, and draws `rlk` from
    `kskLaw`; encryption uses purely `pk.pk` via `PublicKey.encryptDet 1` (never touching `sk`);
@@ -80,12 +81,11 @@ No `CslibFrontierResults/` entry is claimed.
   `n`-of-`n` threshold BFV decryption distributions.
 * `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVAdmissible`,
   `Cslib.Crypto.RLWE.ThresholdFHE.AdditiveBFVMsg`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVRawStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVEvalPlain`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVEvalCt`: admissibility predicate, message bundle,
-  and leveled `{add, sub, neg, mul}` evaluation (reusing `AdditiveRLWEParams` and
-  `AdditiveRLWEParams.freshErrBd` from `AdditiveIndCPAD.lean`).
+  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVEvalCt`: admissibility predicate and abbreviations
+  delegating to `AdditiveAdmissibleMsg`, `additiveBFVRawStep`, `additiveEvalPlain`, and
+  `additiveEvalCt` in `AdditiveIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvAdditiveScheme`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bfvAdditiveIdealDec`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ValidAdditiveBFVPair`: collective-PK additive threshold BFV
@@ -201,77 +201,31 @@ no-wrap guard required by `bfv_decrypt_correct`. -/
     2 * (t * (errBd + n * P.smudgeBd) + (q % t) * (t - 1)) < q)
 
 /-- BFV plaintext message tagged with an admissible tracked `ℓ_∞` error budget. -/
-structure AdditiveBFVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) where
-  /-- Public tracked `ℓ_∞` ciphertext error budget. -/
-  errBd : ℕ
-  /-- Underlying BFV plaintext polynomial over `ZMod t`. -/
-  msg : Negacyclic (ZMod t) d
-  /-- Error-budget and additive BFV no-wrap admissibility guard. -/
-  admissible : additiveBFVAdmissible t P errBd = true
-
-instance {d t q n : ℕ} {P : AdditiveRLWEParams d q n} : DecidableEq (AdditiveBFVMsg t P) :=
-  fun a b => decidable_of_iff (a.errBd = b.errBd ∧ a.msg = b.msg) <| by
-    obtain ⟨ea, ma, _⟩ := a
-    obtain ⟨eb, mb, _⟩ := b
-    simp only [AdditiveBFVMsg.mk.injEq]
-
-/-- Raw error-budget transition before admissibility gating (`q % t` wrap noise on `add`, `sub`,
-and `neg`, and `BFV.mulNoise` under combined secret bound `n * P.secretBd` on `mul`). -/
-@[expose] def additiveBFVRawStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
-    (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  match op, inputs with
-  | .add, [b₁, b₂] => some (b₁ + b₂ + q % t)
-  | .sub, [b₁, b₂] => some (b₁ + b₂ + q % t)
-  | .neg, [b₁] => some (b₁ + q % t)
-  | .mul, [b₁, b₂] => some (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd) b₁ b₂)
-  | _, _ => none
+abbrev AdditiveBFVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) : Type :=
+  AdditiveAdmissibleMsg (additiveBFVAdmissible t P) (Negacyclic (ZMod t) d)
 
 /-- Admissibility-gated error-budget transition for `AdditiveRLWEOp`. -/
-@[expose] def additiveBFVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev additiveBFVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  (additiveBFVRawStep t P op inputs).filter (additiveBFVAdmissible t P)
+  (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd))
+    op inputs).filter (additiveBFVAdmissible t P)
 
 /-- Plaintext semantics of `AdditiveRLWEOp` on `Option`-wrapped admissible messages. -/
-@[expose] def additiveBFVEvalPlain (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev additiveBFVEvalPlain (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List (Option (AdditiveBFVMsg t P))) :
     Option (AdditiveBFVMsg t P) :=
-  match op, inputs with
-  | .add, [some x₁, some x₂] =>
-      match h : additiveBFVStep t P .add [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg + x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .sub, [some x₁, some x₂] =>
-      match h : additiveBFVStep t P .sub [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg - x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .neg, [some x] =>
-      match h : additiveBFVStep t P .neg [x.errBd] with
-      | some b => some ⟨b, -x.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .mul, [some x₁, some x₂] =>
-      match h : additiveBFVStep t P .mul [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg * x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | _, _ => none
+  additiveEvalPlain (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd))) op inputs
 
 /-- Homomorphic ciphertext evaluation under `pk`, applying the same `additiveBFVStep` gate as
 `additiveBFVEvalPlain`. -/
-@[expose] def additiveBFVEvalCt (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
+abbrev additiveBFVEvalCt (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) (pk : AdditiveRLWEPublicKey d q P.ksLen C)
     (op : AdditiveRLWEOp) (inputs : List (Option (ℕ × Ciphertext d q))) :
     Option (ℕ × Ciphertext d q) :=
-  match op, inputs with
-  | .add, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBFVStep t P .add [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (c₁ + c₂))
-  | .sub, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBFVStep t P .sub [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (c₁ - c₂))
-  | .neg, [some (b₁, c₁)] =>
-      (additiveBFVStep t P .neg [b₁]).map fun b =>
-        (b, RLWE.materializeCiphertext ((-1 : ZMod q) • c₁))
-  | .mul, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBFVStep t P .mul [b₁, b₂]).map fun b =>
-        (b, RLWE.materializeCiphertext (BFV.mul t P.b P.ksLen pk.rlk c₁ c₂))
-  | _, _ => none
+  additiveEvalCt (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
+    (BFV.mul t P.b P.ksLen pk.rlk) op inputs
 
 /-- Budget-gated collective-PK additive `n`-of-`n` threshold BFV `ApproxHEScheme` for corrupt
 coalition `C`: `enc` uses purely `pk.pk` via `PublicKey.encryptDet 1`. -/
@@ -308,17 +262,13 @@ coalition `C`: `enc` uses purely `pk.pk` via `PublicKey.encryptDet 1`. -/
 
 /-- Tracked phase-error invariant pairing an optional admissible BFV message with an optional
 budget-tagged ciphertext under the combined secret `∑ i, s i`. -/
-@[expose] def ValidAdditiveBFVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev ValidAdditiveBFVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (s : Fin n → Negacyclic ℤ d) (msg : Option (AdditiveBFVMsg t P))
     (ct : Option (ℕ × Ciphertext d q)) : Prop :=
-  match msg, ct with
-  | none, none => True
-  | some x, some (b, lct) =>
-      b = x.errBd ∧ ∃ v : Negacyclic ℤ d,
-        BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) lct (BFV.plainLift x.msg) v ∧
-        ∀ l : Fin d, |v.coeffs l| ≤ (x.errBd : ℤ)
-  | some _, none => False
-  | none, some _ => False
+  ValidAdditivePair (additiveBFVAdmissible t P)
+    (fun m b lct => ∃ v : Negacyclic ℤ d,
+      BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) lct (BFV.plainLift m) v ∧
+      ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) msg ct
 
 private theorem abs_sum_shares_le {d n B : ℕ} (s : Fin n → Negacyclic ℤ d)
     (hs : ∀ i : Fin n, ∀ l : Fin d, |(s i).coeffs l| ≤ (B : ℤ)) (l : Fin d) :
@@ -326,33 +276,11 @@ private theorem abs_sum_shares_le {d n B : ℕ} (s : Fin n → Negacyclic ℤ d)
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
     Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ s l (fun i _ => hs i l)
 
-private theorem validAdditiveBFVPair_eval_unary (t : ℕ) {d q n : ℕ} [NeZero t]
-    (P : AdditiveRLWEParams d q n) (s : Fin n → Negacyclic ℤ d) (op : AdditiveRLWEOp)
-    (x : AdditiveBFVMsg t P) (b₁ : ℕ) (c₁ : Ciphertext d q)
-    (h1 : ValidAdditiveBFVPair t P s (some x) (some (b₁, c₁))) :
-    ValidAdditiveBFVPair t P s (additiveBFVEvalPlain t P op [some x])
-      (additiveBFVEvalCt t P (C := (∅ : Finset (Fin n))) ⟨fun _ => 0, 0, ⟨fun _ => 0⟩⟩
-        op [some (b₁, c₁)]) := by
-  rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-  cases op <;> dsimp only [additiveBFVEvalPlain, additiveBFVEvalCt] <;> try trivial
-  split
-  · next b hs =>
-    cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-    have h0 := BFV.phase_sub_noise_le (B₁ := 0) (B₂ := x.errBd)
-      (castPoly (∑ i : Fin n, s i)) 0 c₁ 0 x.msg 0 v₁
-      (by simp) hp₁ (by simp) hv₁
-    have hneg_eq : (0 : Ciphertext d q) - c₁ = (-1 : ZMod q) • c₁ := by
-      ext <;> simp
-    rw [hneg_eq] at h0
-    simp only [zero_sub, zero_add] at h0
-    simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-      true_and] using ⟨_, h0.1, h0.2⟩
-  · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Full-Coalition Separation -/
 
-/-- Preservation of `ValidAdditiveBFVPair` across all operations in `AdditiveRLWEOp`. -/
-theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} [NeZero t] {C : Finset (Fin n)}
+/-- Preservation of `ValidAdditiveBFVPair` across all operations in `AdditiveRLWEOp` (holding for
+all `t : ℕ`, including `t = 0`). -/
+theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) {pk : AdditiveRLWEPublicKey d q P.ksLen C}
     {s : Fin n → Negacyclic ℤ d} (hpk : ValidAdditiveRLWEKeys 1 P pk s) (op : AdditiveRLWEOp)
     (ms : List (Option (AdditiveBFVMsg t P))) (cts : List (Option (ℕ × Ciphertext d q)))
@@ -360,47 +288,33 @@ theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} [NeZero t] {C : Finset
     ValidAdditiveBFVPair t P s
       (additiveBFVEvalPlain t P op ms) (additiveBFVEvalCt t P pk op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
-  · cases op <;> trivial
-  · rename_i a b
-    cases a <;> cases b <;> try first | exact h1.elim | (cases op <;> trivial)
-    rename_i x bc
-    rcases bc with ⟨b₁, c₁⟩
-    have hu := validAdditiveBFVPair_eval_unary t P s op x b₁ c₁ h1
-    cases op <;> simpa only [additiveBFVEvalPlain, additiveBFVEvalCt] using hu
-  · rename_i a₁ b₁ a₂ b₂
-    cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;>
-      try first | exact h1.elim | exact h2.elim | (cases op <;> trivial)
-    rename_i x₁ x₂ bc₁ bc₂
-    rcases bc₁ with ⟨b₁, c₁⟩
-    rcases bc₂ with ⟨b₂, c₂⟩
-    rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-    rcases h2 with ⟨rfl, v₂, hp₂, hv₂⟩
-    cases op <;> dsimp only [additiveBFVEvalPlain, additiveBFVEvalCt] <;> first | trivial | split
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using ⟨_, BFV.phase_add_noise_le _ c₁ c₂ x₁.msg x₂.msg v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ x₁.msg x₂.msg v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simp only [hs, Option.map_some, ValidAdditiveBFVPair, RLWE.materializeCiphertext_eq, true_and]
+  exact validAdditivePairWith_eval (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
+    (BFV.mul t P.b P.ksLen pk.rlk)
+    (fun m b c => ∃ v : Negacyclic ℤ d,
+      BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
+      ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) op
+    (fun _ m _ c₁ b _ _ ⟨v₁, hp₁, hv₁⟩ hb => by
+      cases Option.some.inj hb
+      exact ⟨_, BFV.phase_neg_noise_le _ c₁ m v₁ hp₁ hv₁⟩)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj hb
+      exact ⟨_, BFV.phase_add_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj hb
+      exact ⟨_, BFV.phase_sub_noise_le _ c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
+    (fun _ m₁ m₂ b₁ b₂ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases Option.some.inj hb
       by_cases h1 : ((1 : ℕ) : ZMod q) = 0
       · have hq1 : q = 1 := Nat.dvd_one.mp ((ZMod.natCast_eq_zero_iff 1 q).mp h1)
         subst hq1
         exact ⟨0, Negacyclic.ext (funext fun _ => Subsingleton.elim _ _), fun _ => by simp⟩
       · obtain ⟨hs_bd, _, e_rlk, hrlk, herlk⟩ := hpk
-        exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) x₁.errBd x₂.errBd
+        exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd (n * P.secretBd) b₁ b₂
           P.q_le_gadget (∑ i : Fin n, s i) (abs_sum_shares_le s (hs_bd h1)) pk.rlk e_rlk
           (by simpa only [Nat.cast_one, one_smul] using hrlk) herlk
-          ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidAdditiveBFVPair]
-  · cases op <;> simp only [additiveBFVEvalPlain, additiveBFVEvalCt, ValidAdditiveBFVPair]
+          ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩)
+    ms cts h
 
 /-- Paired exact decryption and single-honest-party statistical simulation for
 `bfvAdditiveScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via
@@ -453,7 +367,7 @@ theorem indCPADAdvantage_bfvAdditiveScheme_le (t : ℕ) {d q n : ℕ} [NeZero t]
         2 * (q_D : ℝ≥0) * (((d * P.maxErrBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0)) :=
   indCPADAdvantage_option_le (bfvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     (bfvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys 1 P) (ValidAdditiveBFVPair t P)
-    AdditiveBFVMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
+    AdditiveAdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validAdditiveRLWEKeys_of_mem_support 1 P C secretLaw pkErrLaw rlkErrLaw
       (fun _ _ => hs) (fun _ _ => hpkErr) (fun h _ => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
@@ -476,9 +390,9 @@ theorem indCPADAdvantage_bfvAdditiveScheme_le (t : ℕ) {d q n : ℕ} [NeZero t]
     (fun _ _ op ms cts hpk h => validAdditiveBFVPair_eval t P hpk op ms cts h)
     (fun _ _ => CloseTo.refl _)
     (fun pk sk x ⟨eb, lct⟩ _ hvp => by
-      obtain ⟨_, v, hph, hv⟩ := hvp
+      obtain ⟨rfl, v, hph, hv⟩ := hvp
       exact (bfvAdditiveScheme_dec_exact_and_closeTo_ideal t P C secretLaw pkErrLaw uLaw encErrLaw
-        rlkErrLaw pk sk x eb lct v hph hv).2 hC)
+        rlkErrLaw pk sk x x.errBd lct v hph hv).2 hC)
     (fun x => (of_decide_eq_true x.admissible).2.1) A hq
 
 /-! ### 4. Full-Coalition Necessity Bound -/
@@ -518,8 +432,9 @@ theorem indCPADAdvantage_bfvAdditive_fullCoalition_eq_one (t : ℕ) {d q n : ℕ
   indCPADAdvantage_additiveCollective_eq_one 1 P C hC
     (bfvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw rfl
-    (fun x => (BFV.delta q t : ℤ) • BFV.plainLift x.msg) AdditiveBFVMsg.errBd (fun _ _ _ => rfl)
-    (fun ph => BFV.decrypt t 0 ⟨0, ph⟩) AdditiveBFVMsg.msg
+    (fun x => (BFV.delta q t : ℤ) • BFV.plainLift x.msg) AdditiveAdmissibleMsg.errBd
+    (fun _ _ _ => rfl)
+    (fun ph => BFV.decrypt t 0 ⟨0, ph⟩) AdditiveAdmissibleMsg.msg
     (fun hn _ => hs hn) (fun hn _ => hpkErr hn) (fun hn _ => hu hn) (fun _ => hencErr) x₀ x₁ hne
     fun x _ _ e B hB hph he => by
       have hx := of_decide_eq_true x.admissible
@@ -617,22 +532,17 @@ private example :
     fin_cases i <;> fin_cases l <;> decide
   have hpk : ValidAdditiveRLWEKeys 1 witAdditiveBFVParams pk s :=
     ⟨fun _ => hs_bd, ⟨a, e_pk, rfl, fun i l => by fin_cases i <;> fin_cases l <;> decide⟩,
-      ⟨fun _ => e,
-        (by
-          simpa only [Nat.cast_one, one_smul, witAdditiveBFVParams, pk] using
-            isKSK_kskEncrypt 8 (castPoly (∑ i : Fin 2, s i)) (castPoly (∑ i : Fin 2, s i) ^ 2)
-              crsA fun _ => e),
-        fun _ => he⟩⟩
+      ⟨fun _ => e, by simpa only [Nat.cast_one, one_smul, witAdditiveBFVParams, pk] using
+          isKSK_kskEncrypt 8 _ _ crsA fun _ => e, fun _ => he⟩⟩
   have hpair (m : AdditiveBFVMsg 5 witAdditiveBFVParams) (hm : m.errBd = 9) :
       ValidAdditiveBFVPair 5 witAdditiveBFVParams s (some m)
         (some (9, PublicKey.encryptDet 1 pkCol (castPoly e) (castPoly e) (castPoly e)
           (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)))) := by
     have hc := collectivePK_encrypt_phase_and_noise_le 1 a s e_pk e e e
-      (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)) _ (fun _ => rfl)
-      hs_bd (fun i l => (by fin_cases i <;> fin_cases l <;> decide : |(e_pk i).coeffs l| ≤ (1 : ℤ)))
+      (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)) _ (fun _ => rfl) hs_bd
+      (fun i l => (by fin_cases i <;> fin_cases l <;> decide : |(e_pk i).coeffs l| ≤ (1 : ℤ)))
       he he he
-    refine ⟨hm.symm, _,
-      by
+    exact ⟨hm.symm, _, by
         rw [BFV.PhaseRel, map_add, add_comm]
         simpa only [Nat.cast_one, one_smul] using hc.1,
       fun l => by simpa only [hm, PublicKey.pkNoiseBound] using hc.2 l⟩
@@ -644,11 +554,12 @@ private example :
     hpair witAdditiveBFVMsg2 rfl
   clear_value s e_pk e a crsA pkCol pk c₁ c₂
   have hmul := witAdditiveBFV_mul_step
+  have hadm : additiveBFVAdmissible 5 witAdditiveBFVParams 3308 = true :=
+    (Option.filter_eq_some_iff.mp hmul).2
   have hms : additiveBFVEvalPlain 5 witAdditiveBFVParams .mul
       [some witAdditiveBFVMsg1, some witAdditiveBFVMsg2] =
-      some ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-        (Option.filter_eq_some_iff.mp hmul).2⟩ := by
-    dsimp only [additiveBFVEvalPlain]
+      some ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩ := by
+    dsimp only [additiveBFVEvalPlain, additiveEvalPlain]
     split
     · next b hs =>
       cases Option.some.inj (hmul.symm.trans hs)
@@ -656,7 +567,8 @@ private example :
     · next hs => exact absurd (hmul.symm.trans hs) (Option.some_ne_none _)
   have hct : additiveBFVEvalCt 5 witAdditiveBFVParams pk .mul [some (9, c₁), some (9, c₂)] =
       some (3308, RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂)) := by
-    dsimp only [additiveBFVEvalCt]
+    change ((additiveBFVStep 5 witAdditiveBFVParams .mul [9, 9]).map fun b =>
+      (b, RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂))) = _
     rw [hmul]
     rfl
   obtain ⟨e_rlk, hrlk, he_rlk⟩ := hpk.2.2
@@ -666,12 +578,10 @@ private example :
     ⟨_, hp1.2.choose_spec.1, hp1.2.choose_spec.2⟩ ⟨_, hp2.2.choose_spec.1, hp2.2.choose_spec.2⟩
   rw [show BFV.mulNoise 2 5 (2 ^ 40) 8 5 1 (2 * 1) 9 9 = 3308 from
     Option.some.inj (Option.filter_eq_some_iff.mp hmul).1] at hv
-  exact ⟨⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-      (Option.filter_eq_some_iff.mp hmul).2⟩,
+  exact ⟨⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩,
     3308, RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂), hms, hct,
     (bfvAdditiveScheme_dec_exact_and_closeTo_ideal 5 witAdditiveBFVParams {0} law law law law law
-      pk s ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-        (Option.filter_eq_some_iff.mp hmul).2⟩
+      pk s ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩
       3308 (RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂)) v
       (by simpa only [RLWE.materializeCiphertext_eq] using hph) hv).1⟩
 

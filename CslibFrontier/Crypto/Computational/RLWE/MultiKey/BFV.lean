@@ -301,8 +301,9 @@ theorem mkBFVMul_phase_and_noise_le {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂
       (abs_add_le (v_t.coeffs l) (e_ks.coeffs l)).trans (add_le_add (hbd_t l) (hbd_ks l))
 
 /-- Multi-key BFV homomorphic addition phase identity and wrap-around noise bound
-`B₁ + B₂ + q % t`, stated directly on `ct₁.add ct₂` by delegating to `BFV.phase_add_noise_le`. -/
-theorem mkBFVAdd_phase_and_noise_le {n d t q B₁ B₂ : ℕ} [NeZero t]
+`B₁ + B₂ + q % t`, stated directly on `ct₁.add ct₂` by delegating to `BFV.phase_add_noise_le`
+(holding for all `t : ℕ`, including `t = 0`). -/
+theorem mkBFVAdd_phase_and_noise_le {n d t q B₁ B₂ : ℕ}
     (s : Fin n → Negacyclic (ZMod q) d) (ct₁ ct₂ : MKCiphertext n d q)
     (m₁ m₂ : Negacyclic (ZMod t) d) (v₁ v₂ : Negacyclic ℤ d)
     (hph₁ : ct₁.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m₁ + v₁))

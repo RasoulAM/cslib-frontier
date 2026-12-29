@@ -32,12 +32,13 @@ blowup, and no `q % t` wrap term). Background: threshold FHE decryption via nois
    wrap-around guard, while `bgv_decrypt_correct` gives exact recovery of `m` under
    `2 * (t / 2 + t * B_e + n * t * B_sm) < q`.
 2. **Leveled collective-PK additive BGV `IND-CPA^D` scheme and bounds** (`additiveBGVAdmissible`,
-   `AdditiveBGVMsg`, `additiveBGVRawStep`, `additiveBGVStep`, `additiveBGVEvalPlain`,
+   `AdditiveBGVMsg`, `additiveBGVStep`, `additiveBGVEvalPlain`,
    `additiveBGVEvalCt`, `bgvAdditiveScheme`, `bgvAdditiveIdealDec`,
    `ValidAdditiveBGVPair`, `validAdditiveBGVPair_eval`,
    `bgvAdditiveScheme_dec_exact_and_closeTo_ideal`, `indCPADAdvantage_bgvAdditiveScheme_le`):
-   reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`, and
-   `ValidAdditiveRLWEKeys` from
+   reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`,
+   `ValidAdditiveRLWEKeys`, `AdditiveAdmissibleMsg`, `additiveBGVRawStep`, `additiveEvalPlain`,
+   `additiveEvalCt`, and `ValidAdditivePair` from
    `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean`; key generation
    samples bounded additive shares `s`, builds the 1-round `collectivePK`, and draws a `t`-scaled
    relinearization key `rlk` from `kskLaw`; encryption uses purely `pk.pk` via
@@ -92,12 +93,11 @@ No `CslibFrontierResults/` entry is claimed.
   `n`-of-`n` threshold BGV decryption distributions.
 * `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVAdmissible`,
   `Cslib.Crypto.RLWE.ThresholdFHE.AdditiveBGVMsg`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVRawStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVEvalPlain`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVEvalCt`: admissibility predicate, message bundle,
-  and leveled `{add, sub, neg, mul}` evaluation (reusing `AdditiveRLWEParams` and
-  `AdditiveRLWEParams.freshErrBd` from `AdditiveIndCPAD.lean`).
+  `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVEvalCt`: admissibility predicate and abbreviations
+  delegating to `AdditiveAdmissibleMsg`, `additiveBGVRawStep`, `additiveEvalPlain`, and
+  `additiveEvalCt` in `AdditiveIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bgvAdditiveScheme`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bgvAdditiveIdealDec`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ValidAdditiveBGVPair`: collective-PK additive threshold BGV
@@ -236,79 +236,28 @@ no-wrap guard required by `bgv_decrypt_correct`. -/
 
 /-- BGV plaintext message tagged with an admissible tracked `ℓ_∞` error budget on `e` in
 `centerLiftPoly m + t • e`. -/
-structure AdditiveBGVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) where
-  /-- Public tracked `ℓ_∞` error budget on the `t`-scaled error polynomial `e`. -/
-  errBd : ℕ
-  /-- Underlying BGV plaintext polynomial over `ZMod t`. -/
-  msg : Negacyclic (ZMod t) d
-  /-- Error-budget and additive BGV no-wrap admissibility guard. -/
-  admissible : additiveBGVAdmissible t P errBd = true
-
-instance {d t q n : ℕ} {P : AdditiveRLWEParams d q n} : DecidableEq (AdditiveBGVMsg t P) :=
-  fun a b => decidable_of_iff (a.errBd = b.errBd ∧ a.msg = b.msg) <| by
-    obtain ⟨ea, ma, _⟩ := a
-    obtain ⟨eb, mb, _⟩ := b
-    simp only [AdditiveBGVMsg.mk.injEq]
-
-/-- Raw `t`-scaled error-budget transition before admissibility gating (`+ 1` carry on `add`, `sub`,
-and `neg`, and centered-product quotient plus cross and relinearization terms on `mul`). -/
-@[expose] def additiveBGVRawStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
-    (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  match op, inputs with
-  | .add, [b₁, b₂] => some (b₁ + b₂ + 1)
-  | .sub, [b₁, b₂] => some (b₁ + b₂ + 1)
-  | .neg, [b₁] => some (b₁ + 1)
-  | .mul, [b₁, b₂] =>
-      some ((d * (t / 2) + 1) / 2 + d * (t / 2) * (b₁ + b₂) + t * d * b₁ * b₂ +
-        P.ksLen * d * (2 ^ P.b - 1) * P.kskBd)
-  | _, _ => none
+abbrev AdditiveBGVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) : Type :=
+  AdditiveAdmissibleMsg (additiveBGVAdmissible t P) (Negacyclic (ZMod t) d)
 
 /-- Admissibility-gated error-budget transition for `AdditiveRLWEOp`. -/
-@[expose] def additiveBGVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev additiveBGVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
   (additiveBGVRawStep t P op inputs).filter (additiveBGVAdmissible t P)
 
 /-- Plaintext semantics of `AdditiveRLWEOp` on `Option`-wrapped admissible messages. -/
-@[expose] def additiveBGVEvalPlain (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev additiveBGVEvalPlain (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List (Option (AdditiveBGVMsg t P))) :
     Option (AdditiveBGVMsg t P) :=
-  match op, inputs with
-  | .add, [some x₁, some x₂] =>
-      match h : additiveBGVStep t P .add [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg + x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .sub, [some x₁, some x₂] =>
-      match h : additiveBGVStep t P .sub [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg - x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .neg, [some x] =>
-      match h : additiveBGVStep t P .neg [x.errBd] with
-      | some b => some ⟨b, -x.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .mul, [some x₁, some x₂] =>
-      match h : additiveBGVStep t P .mul [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg * x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | _, _ => none
+  additiveEvalPlain (additiveBGVAdmissible t P) (additiveBGVRawStep t P) op inputs
 
 /-- Homomorphic ciphertext evaluation under `pk`, applying the same `additiveBGVStep` gate as
 `additiveBGVEvalPlain`. -/
-@[expose] def additiveBGVEvalCt (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
+abbrev additiveBGVEvalCt (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) (pk : AdditiveRLWEPublicKey d q P.ksLen C)
     (op : AdditiveRLWEOp) (inputs : List (Option (ℕ × Ciphertext d q))) :
     Option (ℕ × Ciphertext d q) :=
-  match op, inputs with
-  | .add, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBGVStep t P .add [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (c₁ + c₂))
-  | .sub, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBGVStep t P .sub [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (c₁ - c₂))
-  | .neg, [some (b₁, c₁)] =>
-      (additiveBGVStep t P .neg [b₁]).map fun b =>
-        (b, RLWE.materializeCiphertext ((-1 : ZMod q) • c₁))
-  | .mul, [some (b₁, c₁), some (b₂, c₂)] =>
-      (additiveBGVStep t P .mul [b₁, b₂]).map fun b =>
-        (b, RLWE.materializeCiphertext (mulRelin P.b P.ksLen pk.rlk c₁ c₂))
-  | _, _ => none
+  additiveEvalCt (additiveBGVAdmissible t P) (additiveBGVRawStep t P)
+    (mulRelin P.b P.ksLen pk.rlk) op inputs
 
 /-- Budget-gated collective-PK additive `n`-of-`n` threshold BGV `ApproxHEScheme` for corrupt
 coalition `C`: `enc` uses purely `pk.pk` via `PublicKey.encryptDet t`, and `rlk` is drawn from
@@ -346,17 +295,13 @@ coalition `C`: `enc` uses purely `pk.pk` via `PublicKey.encryptDet t`, and `rlk`
 
 /-- Tracked `t`-scaled phase-error invariant pairing an optional admissible BGV message with an
 optional budget-tagged ciphertext under the combined secret `∑ i, s i`. -/
-@[expose] def ValidAdditiveBGVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+abbrev ValidAdditiveBGVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (s : Fin n → Negacyclic ℤ d) (msg : Option (AdditiveBGVMsg t P))
     (ct : Option (ℕ × Ciphertext d q)) : Prop :=
-  match msg, ct with
-  | none, none => True
-  | some x, some (b, lct) =>
-      b = x.errBd ∧ ∃ e : Negacyclic ℤ d,
-        lct.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly x.msg + (t : ℤ) • e) ∧
-        ∀ l : Fin d, |e.coeffs l| ≤ (x.errBd : ℤ)
-  | some _, none => False
-  | none, some _ => False
+  ValidAdditivePair (additiveBGVAdmissible t P)
+    (fun m b lct => ∃ e : Negacyclic ℤ d,
+      lct.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
+      ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ)) msg ct
 
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Full-Coalition Separation -/
 
@@ -376,43 +321,26 @@ theorem validAdditiveBGVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     ValidAdditiveBGVPair t P s
       (additiveBGVEvalPlain t P op ms) (additiveBGVEvalCt t P pk op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  have hstep : ∀ {b₀ m c op' bs}, additiveBGVRawStep t P op' bs = some b₀ →
-      (∃ e, c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
-        ∀ l, |e.coeffs l| ≤ (b₀ : ℤ)) →
-      ValidAdditiveBGVPair t P s (match h : additiveBGVStep t P op' bs with
-        | some b => some ⟨b, m, (Option.filter_eq_some_iff.mp h).2⟩ | none => none)
-        ((additiveBGVStep t P op' bs).map fun b => (b, RLWE.materializeCiphertext c)) := by
-    intro b₀ m c op' bs hraw he
-    split
-    next b hf =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp (by rwa [additiveBGVStep, hraw] at hf)).1
-      simpa only [hf, Option.map_some, ValidAdditiveBGVPair, RLWE.materializeCiphertext_eq,
-        true_and] using he
-    next hf => simp only [hf, Option.map_none, ValidAdditiveBGVPair]
-  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
-  · cases op <;> trivial
-  · rename_i a b
-    match a, b, h1 with
-    | some x, some (_, c₁), ⟨rfl, e₁, hp₁, he₁⟩ =>
-      cases op <;> first | trivial |
-        exact hstep rfl (BGV.phase_neg_scaled_err_le _ c₁ x.msg e₁ hp₁ fun _ => he₁)
-    | none, none, _ => cases op <;> trivial
-    | some _, none, h1 | none, some _, h1 => exact h1.elim
-  · rename_i a₁ b₁ a₂ b₂
-    match a₁, b₁, a₂, b₂, h1, h2 with
-    | some x₁, some (_, c₁), some x₂, some (_, c₂), ⟨rfl, e₁, hp₁, he₁⟩, ⟨rfl, e₂, hp₂, he₂⟩ =>
-      cases op <;> try trivial
-      · exact hstep rfl (BGV.phase_add_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
-          (fun _ => he₁) (fun _ => he₂))
-      · exact hstep rfl (BGV.phase_sub_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
-          (fun _ => he₁) (fun _ => he₂))
-      · obtain ⟨e_rlk, hk, herlk⟩ := hrlk rfl
-        exact hstep rfl (BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk
-          c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
-    | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
-    | some _, none, _, _, h1, _ | none, some _, _, _, h1, _ => exact h1.elim
-    | _, _, some _, none, _, h2 | _, _, none, some _, _, h2 => exact h2.elim
-  · cases op <;> simp only [additiveBGVEvalPlain, additiveBGVEvalCt, ValidAdditiveBGVPair]
+  exact validAdditivePairWith_eval (additiveBGVAdmissible t P) (additiveBGVRawStep t P)
+    (mulRelin P.b P.ksLen pk.rlk)
+    (fun m b c => ∃ e : Negacyclic ℤ d,
+      c.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
+      ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ)) op
+    (fun _ m _ c₁ b _ _ ⟨e₁, hp₁, he₁⟩ hb => by
+      cases Option.some.inj hb
+      exact BGV.phase_neg_scaled_err_le _ c₁ m e₁ hp₁ fun _ => he₁)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj hb
+      exact BGV.phase_add_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj hb
+      exact BGV.phase_sub_scaled_err_le _ c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    (fun hop m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨e₁, hp₁, he₁⟩ ⟨e₂, hp₂, he₂⟩ hb => by
+      cases Option.some.inj hb
+      obtain ⟨e_rlk, hk, herlk⟩ := hrlk hop
+      exact BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hk herlk
+        c₁ c₂ m₁ m₂ e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
+    ms cts h
 
 /-- Paired exact decryption and single-honest-party `t`-scaled statistical simulation for
 `bgvAdditiveScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via
@@ -467,7 +395,7 @@ theorem indCPADAdvantage_bgvAdditiveScheme_le (t : ℕ) {d q n : ℕ}
         2 * (q_D : ℝ≥0) * (((d * P.maxErrBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0)) :=
   indCPADAdvantage_option_le (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     (bgvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys t P) (ValidAdditiveBGVPair t P)
-    AdditiveBGVMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
+    AdditiveAdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validAdditiveRLWEKeys_of_mem_support t P C secretLaw pkErrLaw rlkErrLaw
       (fun _ => hs) (fun _ => hpkErr) (fun h => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
@@ -492,7 +420,7 @@ theorem indCPADAdvantage_bgvAdditiveScheme_le (t : ℕ) {d q n : ℕ}
         (fun _ => hpk.2.2.imp fun _ ⟨hk, herlk⟩ => ⟨hk, fun _ => herlk⟩) ms cts h)
     (fun _ _ => CloseTo.refl _)
     (fun _ sk x ⟨_, lct⟩ _ hvp => by
-      obtain ⟨_, e, hph, he⟩ := hvp
+      obtain ⟨rfl, e, hph, he⟩ := hvp
       exact (closeTo_bgvAdditiveDec_ideal _ _ (map_sum _ _ _).symm C hC lct x.msg e hph
         (fun _ => he)).map some)
     (fun x => (of_decide_eq_true x.admissible).2.1) A hq
@@ -536,8 +464,8 @@ theorem indCPADAdvantage_bgvAdditive_fullCoalition_eq_one (t : ℕ) {d q n : ℕ
   indCPADAdvantage_additiveCollective_eq_one t P C hC
     (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw rfl
-    (fun x => centerLiftPoly x.msg) AdditiveBGVMsg.errBd (fun _ _ _ => rfl)
-    (fun ph => BGV.decrypt t 0 ⟨0, ph⟩) AdditiveBGVMsg.msg hs hpkErr hu hencErr x₀ x₁ hne
+    (fun x => centerLiftPoly x.msg) AdditiveAdmissibleMsg.errBd (fun _ _ _ => rfl)
+    (fun ph => BGV.decrypt t 0 ⟨0, ph⟩) AdditiveAdmissibleMsg.msg hs hpkErr hu hencErr x₀ x₁ hne
     fun x _ _ e B hB hph he => by
       have hx := of_decide_eq_true x.admissible
       refine (BGV.decrypt_correct 0 _ (centerLiftPoly x.msg) e
@@ -661,7 +589,7 @@ private example :
   have hms : additiveBGVEvalPlain 5 witAdditiveBGVParams .mul
       [some witAdditiveBGVMsg1, some witAdditiveBGVMsg2] =
       some ⟨3434, witAdditiveBGVMsg1.msg * witAdditiveBGVMsg2.msg, hadm⟩ := by
-    dsimp only [additiveBGVEvalPlain]
+    dsimp only [additiveBGVEvalPlain, additiveEvalPlain]
     split
     · next b hs =>
       cases Option.some.inj (hmul.symm.trans hs)
@@ -669,7 +597,8 @@ private example :
     · next hs => exact absurd (hmul.symm.trans hs) (Option.some_ne_none _)
   have hct : additiveBGVEvalCt 5 witAdditiveBGVParams pk .mul [some (9, c₁), some (9, c₂)] =
       some (3434, RLWE.materializeCiphertext (mulRelin 8 5 pk.rlk c₁ c₂)) := by
-    dsimp only [additiveBGVEvalCt]
+    change ((additiveBGVStep 5 witAdditiveBGVParams .mul [9, 9]).map fun b =>
+      (b, RLWE.materializeCiphertext (mulRelin 8 5 pk.rlk c₁ c₂))) = _
     rw [hmul]
     rfl
   have hvp := validAdditiveBGVPair_eval 5 witAdditiveBGVParams .mul (fun _ => hrlk) _ _

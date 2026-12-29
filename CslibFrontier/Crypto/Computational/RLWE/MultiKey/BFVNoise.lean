@@ -530,8 +530,9 @@ theorem succProbability_mkBFVMulDecodeErrorGame_shift_eq_one
 /-- Multi-query proper-coalition combined simulation for `MKCiphertext.add`: for `C ≠ Finset.univ`
 and `Q` pairs of multi-key BFV ciphertexts with noise bounds `(B₁ k, B₂ k)`, the combined
 decryption transcript `mkMultiCombineReal` is `CloseTo` `mkMultiCombineSim` within
-`∑ k, (d * (B₁ k + B₂ k + q % t)) / (2 * B_sm + 1)`. -/
-theorem mkBFVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ} [NeZero t]
+`∑ k, (d * (B₁ k + B₂ k + q % t)) / (2 * B_sm + 1)` (holding for all `t : ℕ`, including
+`t = 0`). -/
+theorem mkBFVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ}
     (s : Fin n → Negacyclic (ZMod q) d) (cts₁ cts₂ : Fin Q → MKCiphertext n d q)
     (m₁ m₂ : Fin Q → Negacyclic (ZMod t) d) (v₁ v₂ : Fin Q → Negacyclic ℤ d)
     (B₁ B₂ : Fin Q → ℕ)

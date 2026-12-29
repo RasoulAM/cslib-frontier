@@ -304,9 +304,9 @@ theorem bfvPow_phase_and_noise_le {d t q b ℓ B_ksk B_s B : ℕ}
       exact ⟨vp, hexp ▸ hph_p, hvp⟩
 
 /-- Phase and noise bound for `bfvEq`: `bfvEq t b ℓ rlk ct_a ct_b` encrypts
-`aeval (m_a - m_b) (eqPoly t)` with noise at most `bfvEqNoise ...`. Relinearization keys are only
-required when `3 ≤ t`. -/
-theorem bfvEq_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t]
+`aeval (m_a - m_b) (eqPoly t)` with noise at most `bfvEqNoise ...` (holding for all `t : ℕ`,
+including `t = 0`). Relinearization keys are only required when `3 ≤ t`. -/
+theorem bfvEq_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ}
     (s : Negacyclic ℤ d) (rlk : KeySwitchKey d q ℓ)
     (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d) (v_a v_b : Negacyclic ℤ d)
     (hph_a : PhaseRel t (castPoly s) ct_a (plainLift m_a) v_a)
@@ -329,8 +329,9 @@ theorem bfvEq_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t
   simpa only [bfvEq, materializeCiphertext_eq, eqPoly, map_sub, map_one, map_pow, aeval_X] using hph
 
 /-- Phase and noise bound for `bfvSelect`: `bfvSelect t b ℓ rlk ct_c ct_x ct_y` encrypts
-`m_y + m_c * (m_x - m_y)` with noise at most `bfvSelectNoise ...`. -/
-theorem bfvSelect_phase_and_noise_le {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ} [NeZero t]
+`m_y + m_c * (m_x - m_y)` with noise at most `bfvSelectNoise ...` (holding for all `t : ℕ`,
+including `t = 0`). -/
+theorem bfvSelect_phase_and_noise_le {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ}
     (hq_pos : 0 < q) (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic ℤ d)
     (hs : ∀ i : Fin d, |s.coeffs i| ≤ B_s) (rlk : KeySwitchKey d q ℓ)
     (e_int : Fin ℓ → Negacyclic ℤ d) (hrlk : IsKSK b (castPoly s) (castPoly s ^ 2) rlk e_int)
