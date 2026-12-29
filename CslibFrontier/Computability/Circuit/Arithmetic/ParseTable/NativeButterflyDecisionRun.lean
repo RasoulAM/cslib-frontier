@@ -39,6 +39,8 @@ order, and the cursor of the root follows the shape grid.
   program and of the preparation are bounded when the memory, the base of the root's cursor and,
   respectively, `W` or `W + 1` and the field growth fit (the preparation also needs its
   configurations below `src` and a nonempty degree list).
+* `BinaryLane.ButterflyRoot.DecisionRoot.base_fits`: the base of the root's cursor fits when the
+  table bound of the iteration does.
 * `BinaryLane.ButterflyRoot.DecisionRoot.program_exec`: on every charged bit string, `program`
   returns the iteration decoder's verdict on the candidate that the bit string encodes, keeps the
   memory below the packing configurations, and on acceptance leaves `IterationRetained`.
@@ -69,6 +71,18 @@ theorem shapes_le_cursor (R h j shapes g W : ℕ) : shapes ≤ (cursor R h j sha
   (Nat.le_add_right ..).trans (entryCursor_allocated _ _ _ _ _ _
     ((Nat.le_add_right ..).trans (Nat.le_add_right ..))).widths
 
+/-- The base of the root's cursor fits when the table bound of the iteration from
+`stateAt T i t src r (k + 1) W` does. -/
+theorem base_fits {i t : Params} {src r k W w : ℕ}
+    (table : Fits w (tableBound T r (stateAt T i t src r (k + 1) W).shapes (k + 1)
+      (T.inputLanes r (k + 1)) (stateAt T i t src r (k + 1) W).cursor
+      (stateAt T i t src r (k + 1) W).raw)) :
+    Fits w (stateAt T i t src r (k + 1) W).cursor.base :=
+  table.of_le ((FrameLayout.base_le_frontier ⟨T.inputLanes r (k + 1), T.inputLanes r k,
+    (stateAt T i t src r (k + 1) W).cursor, (stateAt T i t src r (k + 1) W).raw,
+    (stateAt T i t src r (k + 1) W).shapes⟩ T).trans
+      ((le_max_left _ _).trans ((le_max_right _ _).trans (le_max_left _ _))))
+
 /-- The root program, then the preparation `prep`, then the charged decision of `chargedCode`. -/
 def program (e : D ≃ Fin (Fintype.card D)) {i t : Params} {extra : ℕ}
     (prep : Code .exact (23 + ((14 + extra) + 2)))
@@ -97,9 +111,12 @@ the table driver. -/
       (iterationClock T i t r s.shapes (k + 1) s.n s.cursor s.raw +
         (2 * rowSize T i t + 7) * (k + 1) + 2)))
 
+/-- The register count of `program`: the root program, the preparation and the charged decision. -/
+@[expose] def regCount (i t : Params) (extra : ℕ) : ℕ :=
+  84 + ((23 + ((14 + extra) + 2)) + (31 + (rowSize T i t + 3)))
+
 /-- The register of `program` that holds the verdict of the charged decision. -/
-def flag (i t : Params) (extra : ℕ) :
-    Fin (84 + ((23 + ((14 + extra) + 2)) + (31 + (rowSize T i t + 3)))) :=
+def flag (i t : Params) (extra : ℕ) : Fin (regCount T i t extra) :=
   Fin.natAdd 84 (Fin.natAdd (23 + ((14 + extra) + 2))
     (Fin.natAdd 31 (RegisterLoop.bank (rowFlag T i t))))
 
@@ -317,9 +334,7 @@ theorem program_exec (v : T.Valid) (e : D ≃ Fin (Fintype.card D)) {i t : Param
     le_rfl
   have depth : s.remaining = k + 1 := rfl
   have allocated : s.shapes ≤ s.cursor.base := shapes_le_cursor ..
-  have base : Fits w s.cursor.base := table.of_le
-    ((FrameLayout.base_le_frontier ⟨T.inputLanes r (k + 1), T.inputLanes r k, s.cursor, s.raw,
-      s.shapes⟩ T).trans ((le_max_left _ _).trans ((le_max_right _ _).trans (le_max_left _ _))))
+  have base : Fits w s.cursor.base := base_fits T table
   have room : Fits w s.shapes := base.of_le allocated
   have roots := tables T.grid.resolution s.n (T.degrees.headD T.port) s.shapes s.cursor.guesses W
     (2 ^ T.degrees.headD T.port) (T.inputLanes r (k + 1))

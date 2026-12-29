@@ -79,10 +79,9 @@ theorem two_le_degree : 2 ≤ 2 ^ B.degrees.headD B.port := by
   simp only [PortRefresh.Slot, Fintype.card_sum, Fintype.card_unit, Fintype.card_fin] at card
   omega
 
-/-- Every block consumes at least one lane bit, so on a nonempty input
-the number of visits is strictly smaller than the initial position count. -/
-theorem depth_lt_volume (r depth : ℕ) {n : ℕ} (hn : 0 < n) :
-    depth < n * 2 ^ B.inputLanes r depth := by
+/-- Every block consumes at least one lane bit, so `depth` blocks need at least `depth` lane bits,
+whatever the suffix. -/
+theorem depth_le_inputLanes (r depth : ℕ) : depth ≤ B.inputLanes r depth := by
   have bits : 0 < laneBits B.port 0 B.degrees := by
     have size := B.two_le_degree
     cases h : B.degrees with
@@ -91,10 +90,15 @@ theorem depth_lt_volume (r depth : ℕ) {n : ℕ} (hn : 0 < n) :
       rw [h, List.headD_nil] at size
       rw [laneBits, Nat.add_zero]
       exact Nat.pos_of_ne_zero (Nat.one_lt_two_pow_iff.mp size)
-  have lanes : depth ≤ B.inputLanes r depth := by
-    rw [B.inputLanes_eq]
-    exact (Nat.le_mul_of_pos_right _ bits).trans (Nat.le_add_right ..)
-  exact (lanes.trans_lt Nat.lt_two_pow_self).trans_le (Nat.le_mul_of_pos_left _ hn)
+  rw [B.inputLanes_eq]
+  exact (Nat.le_mul_of_pos_right _ bits).trans (Nat.le_add_right ..)
+
+/-- Every block consumes at least one lane bit, so on a nonempty input
+the number of visits is strictly smaller than the initial position count. -/
+theorem depth_lt_volume (r depth : ℕ) {n : ℕ} (hn : 0 < n) :
+    depth < n * 2 ^ B.inputLanes r depth :=
+  ((B.depth_le_inputLanes r depth).trans_lt Nat.lt_two_pow_self).trans_le
+    (Nat.le_mul_of_pos_left _ hn)
 
 /-- A block that shrinks at least once consumes at least three lane bits, so a positive number of
 visits needs at least two lane bits whatever the suffix. -/
