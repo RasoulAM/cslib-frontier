@@ -8,9 +8,15 @@ module
 -- upstream: local-only (test)
 
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPOPRF.Model
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPOPRF.Sim
+import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
+import CslibFrontier.Crypto.Protocols.UC.Functionality.POPRFConcrete
+import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -47,6 +53,12 @@ Concrete boundary and non-vacuity witnesses on the Schnorr prime-order group `d2
    - `#18109`-aligned `simHandleNet` boundaries (`registerPK` rejecting `encode d23 0`,
      uncommitted `deliverToServer`, and committed `deliverToServer` producing RFC 9497 `w - c * t`
      DLEQ responses).
+5. Concrete-security boundaries, non-vacuity, and sharpness for `POPRFConcrete.lean` (over `Unit`
+   parameters, `out8`, `infoA`, `infoB`): exact `1`-vs-`0` closed-execution call budget,
+   non-vacuity of `poprfTicketViolationGame`, exact `1 - 2⁻⁸`
+   poll-boundary separation for `fpoprf_clientPrivacy_indistinguishableWithin` (`C = {0}` vs. `0`
+   at `C = {1}`), `0 ∈ C`, `1 ∈ C`, and `.poll` boundaries for `poprfInfoGuessGame`, `outBits = 0`
+   and strict sharpness (`1 / 512`) witnesses, and cross-metadata isolation (`infoA` vs. `infoB`).
 -/
 
 set_option linter.privateModule false
@@ -649,5 +661,345 @@ example :
       PMF.mem_support_bind_iff, PMF.mem_support_pure_iff, Prod.mk.injEq] at hw
     rcases hw with ⟨⟨⟨cChal, c₂⟩, ⟨⟩⟩, ⟨⟨⟨ch, ⟨⟩⟩, -, ⟨rfl, rfl⟩, -⟩, ⟨⟨-, rfl⟩, -⟩⟩⟩
     simp at hlen
+
+/-! ### 5. Concrete-security boundaries, non-vacuity, and sharpness (`POPRFConcrete.lean`) -/
+
+section ConcreteBounds
+
+open scoped ENNReal NNReal
+
+private abbrev unitGen : ℕ → ProbComp Unit := fun _ => pure ()
+
+private abbrev UDummyQ := RoutedNetQ 2 POPRFInput POPRFBackQ
+private abbrev UDummyR := RoutedNetR (POPRFOutput Unit) (POPRFBackR Unit)
+private abbrev UDummySpec := execSpec 2 POPRFInput (POPRFOutput Unit) UDummyQ UDummyR
+
+private noncomputable def uRouterOracle
+    (F : IdealFunctionality 2 POPRFInput (POPRFOutput Unit) POPRFBackQ (POPRFBackR Unit))
+    (C : Finset (Fin 2)) :
+    (q : (Fin 2 × POPRFInput) ⊕ UDummyQ) → StateT F.State PMF (UDummySpec q)
+  | .inl (i, x), s => if i ∈ C then PMF.pure (none, s) else ((F.onInput i x).run s).eval
+  | .inr (.inl (i, x)), s => if i ∈ C then
+      ((F.onInput i x).run s).eval.map (Prod.map Sum.inl id) else PMF.pure (.inl none, s)
+  | .inr (.inr bq), s => ((F.onBackdoor bq).run s).eval.map (Prod.map Sum.inr id)
+
+private theorem uRouter_runFrom {α : Type}
+    (F : IdealFunctionality 2 POPRFInput (POPRFOutput Unit) POPRFBackQ (POPRFBackR Unit))
+    (κ : ℕ) (C : Finset (Fin 2)) (prog : ProbOracleComp UDummySpec α)
+    (s₀ : (corruptRouter C (F.toProtocol κ C)).State) :
+    Machine.closeEval ((corruptRouter C (F.toProtocol κ C)).runFrom prog s₀) =
+      ProbOracleComp.runWith (uRouterOracle F C) prog s₀ := by
+  let P := F.toProtocol κ C
+  have ho : (fun q (s : F.State) => Machine.closeEval
+      (((corruptRouter C P).handle q).run s)) =
+      uRouterOracle F C := funext fun q => funext fun s => by
+    rcases q with ⟨i, x⟩ | (⟨i, x⟩ | bq)
+    · refine (closeEval_corruptRouter_inl C P i x s).trans ?_
+      by_cases hi : i ∈ C
+      · exact (ite_eq_left hi).trans (ite_eq_left hi).symm
+      · exact (ite_eq_right hi).trans ((Machine.closeEval_sample _).trans (ite_eq_right hi).symm)
+    · by_cases hi : i ∈ C
+      · exact (closeEval_corruptRouter_inr_inl_mem C P hi x s).trans
+          ((congrArg (PMF.map _) (Machine.closeEval_sample _)).trans (ite_eq_left hi).symm)
+      · exact (closeEval_corruptRouter_inr_inl_notMem C P hi x s).trans (ite_eq_right hi).symm
+    · exact (closeEval_corruptRouter_inr_inr C P bq s).trans
+        (congrArg (PMF.map _) (Machine.closeEval_sample _))
+  exact (Machine.closeEval_runFrom _ prog s₀).trans
+    (congrArg (fun o => ProbOracleComp.runWith o prog (s₀ : F.State)) ho)
+
+private theorem dummy_runFrom_supp {α : Type}
+    {F : IdealFunctionality 2 POPRFInput (POPRFOutput Unit) POPRFBackQ (POPRFBackR Unit)}
+    {κ : ℕ} {C : Finset (Fin 2)} {prog : ProbOracleComp UDummySpec α}
+    {st₀ st₁ : (execMachine F.toProtocol (dummyAdversary 2 _ _) κ C).State} {a : α}
+    (hr : (a, st₁) ∈ (Machine.closeEval
+      ((execMachine F.toProtocol (dummyAdversary 2 _ _) κ C).runFrom prog st₀)).support) :
+    (a, st₁.2) ∈ (ProbOracleComp.runWith (uRouterOracle F C) prog st₀.2).support := by
+  rcases st₀ with ⟨⟨⟩, sF₀⟩
+  have heq := (congrArg Machine.closeEval (execMachine_dummyAdversary_runFrom F.toProtocol κ C prog
+    sF₀)).trans ((Machine.closeEval_map _ _).trans (congrArg (PMF.map _)
+      (uRouter_runFrom F κ C prog sF₀)))
+  rcases (PMF.mem_support_map_iff _ _ _).mp (heq ▸ hr) with ⟨⟨_, _⟩, hm, hmk⟩
+  cases hmk
+  exact hm
+
+private theorem fpoprf_unit_init {outBits : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin 2)}
+    {st₀ : (execMachine (fpoprf unitGen outBits).toProtocol (dummyAdversary 2 _ _) κ C).State}
+    (h : st₀ ∈ (execMachine (fpoprf unitGen outBits).toProtocol
+      (dummyAdversary 2 _ _) κ C).init.eval.support) :
+    st₀.2 = {
+      secParam := κ, param := (), committedKey := none,
+      serverCorrupt := decide ((0 : Fin 2) ∈ C), clientCorrupt := decide ((1 : Fin 2) ∈ C) } := by
+  have hi : (st₀.2 : POPRFState Unit) ∈ ((fpoprf unitGen outBits).init κ C).eval.support :=
+    (mem_support_execMachine_init h).2
+  supp_cases hi [fpoprf, unitGen] with ⟨⟨⟩, hp⟩
+  exact hp
+
+-- 1. Exact `1`-vs-`0` closed-execution call-budget boundary for `exec_fpoprf_isQueryBounded`.
+private example :
+    let Z : Environment 2 POPRFInput (POPRFOutput Unit) UDummyQ UDummyR :=
+      fun _ _ => queryParty 0 (.serverEval infoA []) >>= fun _ => pure false
+    OracleComp.IsQueryBounded
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅ Z 0 []) 1 ∧
+    ¬ OracleComp.IsQueryBounded
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅ Z 0 []) 0 := by
+  intro Z
+  refine ⟨?_, ?_⟩
+  · exact (exec_fpoprf_isQueryBounded (gen := unitGen) (outBits := out8)
+      (A := dummyAdversary 2 _ _) (C := ∅) (Z := Z) (κ := 0) (z := [])
+      (.pure () 0) (.pure PUnit.unit 0)
+      (fun q s => by
+        change OracleComp.IsQueryBounded ((fun r => (r, s)) <$> ProbOracleComp.query q) 1
+        exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _))
+      ((OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0)).mono (by simp)
+  · intro h0
+    rw [exec_dummyAdversary] at h0
+    simp only [Machine.run, Machine.link, Machine.closeProgram_bind, Machine.closeProgram_sample,
+      Z, queryParty, Machine.runFrom_bind, Machine.runFrom_query, Machine.runFrom_pure,
+      corruptRouter, IdealFunctionality.toProtocol, fpoprf, unitGen, StateT.run, fpoprfOnInput,
+      ↓reduceIte, evalTable, evalRandomOracleOn, evalRandomOracle, dyadicSample,
+      bind_assoc, pure_bind, map_bind, map_pure] at h0
+    exact Nat.not_succ_le_zero 0 (OracleComp.IsCostBounded.liftBind_iff.mp h0).1
+
+-- 2. Non-vacuity of `poprfTicketViolationGame`: an unguarded ticket consumer wins with prob `1`.
+private example :
+    let F : IdealFunctionality 2 POPRFInput (POPRFOutput Unit) POPRFBackQ (POPRFBackR Unit) := {
+      State := ℕ
+      init := fun _ _ => pure 0
+      onInput := fun _ _ n => pure (none, n + 1)
+      onBackdoor := fun _ n => pure (.evalResult none, n) }
+    let Z : Environment 2 POPRFInput (POPRFOutput Unit) UDummyQ UDummyR :=
+      fun _ _ => queryParty 1 (.eval infoA []) >>= fun _ => pure false
+    Game.succProbability (poprfTicketViolationGame F (dummyAdversary 2 _ _) ∅ []
+      (fun n _ => n) (fun _ _ => 0) Z 0) = 1 := by
+  intro F Z
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [poprfTicketViolationGame, Machine.closeProgram_bind, Machine.closeProgram_sample,
+    Machine.closeProgram_pure] with ⟨⟨⟨⟩, s₀⟩, _, ⟨_, ⟨⟨⟩, s₁⟩⟩, hr, rfl⟩
+  have heq (n : ℕ) :
+      ProbOracleComp.runWith (uRouterOracle F ∅) (Z 0 []) n = PMF.pure (false, n + 1) := by
+    simp only [Z, queryParty, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, uRouterOracle, Finset.notMem_empty, ↓reduceIte]
+    simp [F, StateT.run, pmf_norm]
+  have hr' := heq s₀ ▸ dummy_runFrom_supp hr
+  have hs : (s₁ : ℕ) = Nat.succ s₀ := (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hr')).2
+  classical exact decide_eq_true ⟨infoA, hs ▸ Nat.succ_pos _⟩
+
+private def pollProbe : Environment 2 POPRFInput (POPRFOutput Unit) UDummyQ UDummyR :=
+  fun _ _ => do
+    let _ ← queryAdv (.inr (.registerKey infoA))
+    let _ ← queryParty 1 (.eval infoA infoA)
+    let _ ← queryAdv (.inr .deliver)
+    let r₁ ← queryParty 1 .poll
+    let r₂ ← queryAdv (.inr (.offlineEval infoA infoA))
+    return match r₁, r₂ with
+      | some (.value y₁), .inr (.evalResult (some y₂)) => decide (y₁ = y₂)
+      | _, _ => false
+
+-- 3. Poll-boundary separation for `fpoprf_clientPrivacy_indistinguishableWithin`:
+--    exact advantage `1 - (2 ^ 8)⁻¹` at `C = {0}`, versus `0` at `C = {1}`.
+private example :
+    Game.advantage
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {0}
+        (mapPOPRFClientEvalEnv (fun _ _ => infoB) pollProbe) 0 []).eval
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {0}
+        pollProbe 0 []).eval = 1 - ((2 : ℝ≥0) ^ 8)⁻¹ := by
+  have h1n : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
+  have h0m : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := by decide
+  have hrun (x : List Bool) :
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {0}
+        (mapPOPRFClientEvalEnv (fun _ _ => x) pollProbe) 0 []).eval =
+        (dyadicSample out8 0).eval.bind fun y₁ =>
+          (evalTable out8 ⟨some infoA, infoA, infoA⟩
+            { secParam := 0, param := (), serverCorrupt := true, clientCorrupt := false,
+              committedKey := some infoA, ready := some y₁,
+              table := [(⟨some infoA, infoA, x⟩, y₁)] }).eval.bind fun (y₂, _) =>
+            PMF.pure (decide (y₁ = y₂)) := by
+    rw [exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
+    refine (congrArg (PMF.bind _) (funext fun s₀ => congrArg (PMF.map Prod.fst)
+      (uRouter_runFrom (fpoprf unitGen out8) 0 {0} _ s₀))).trans ?_
+    let sInit : (fpoprf unitGen out8).State := {
+      secParam := 0, param := (), committedKey := none,
+      serverCorrupt := decide ((0 : Fin 2) ∈ ({0} : Finset (Fin 2))),
+      clientCorrupt := decide ((1 : Fin 2) ∈ ({0} : Finset (Fin 2))) }
+    refine (PMF.pure_bind sInit (fun s₀ : (fpoprf unitGen out8).State =>
+      (ProbOracleComp.runWith (uRouterOracle (fpoprf unitGen out8) {0})
+        (mapPOPRFClientEvalEnv (fun _ _ => x) pollProbe 0 []) s₀).map Prod.fst)).trans ?_
+    dsimp only [mapPOPRFClientEvalEnv]
+    rw [ProbOracleComp.runWith_interpret_sumHandler]
+    simp only [pollProbe, queryAdv, queryParty, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, mapPOPRFClientEvalInput,
+      uRouterOracle, h1n, ↓reduceIte]
+    simp only [sInit, fpoprf, StateT.run, fpoprfOnInput, fpoprfOnBackdoor, decide_eq_true h0m,
+      decide_eq_false h1n, Fin.one_eq_zero_iff, Nat.reduceEqDiff, Bool.false_eq_true, ↓reduceIte,
+      Option.isNone_none, Option.map_some, evalTable, evalRandomOracleOn, evalRandomOracle,
+      memoize_nil, bind_assoc, pure_bind, Prod.map, id_eq, pmf_norm, PMF.map]
+  have hid : mapPOPRFClientEvalEnv (fun _ _ => infoA) pollProbe = pollProbe := by
+    funext κ z
+    simp [mapPOPRFClientEvalEnv, pollProbe, queryAdv, queryParty, ProbOracleComp.query,
+      OracleComp.sumHandler, mapPOPRFClientEvalInput]
+  have hsame : (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {0}
+      pollProbe 0 []).eval = PMF.pure true := by
+    rw [← hid, hrun infoA]
+    simp [evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run, memoize_of_some, pmf_norm]
+  have hdiff : Game.succProbability (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _)
+      {0} (mapPOPRFClientEvalEnv (fun _ _ => infoB) pollProbe) 0 []).eval = ((2 : ℝ≥0) ^ 8)⁻¹ := by
+    rw [hrun infoB]
+    refine Game.succProbability_bind_eq_of_support _ fun y₁ hy₁ => ?_
+    have hlt : y₁ < 2 ^ out8 0 := by
+      by_contra hge
+      exact hy₁ (by rw [eval_dyadicSample_apply, ite_eq_right hge])
+    have hne : ([(⟨some infoA, infoA, infoB⟩, y₁)] : List (POPRFTableKey × ℕ)).lookup
+        ⟨some infoA, infoA, infoA⟩ = none := by
+      have hk : (⟨some infoA, infoA, infoA⟩ : POPRFTableKey) ≠ ⟨some infoA, infoA, infoB⟩ := by
+        simp [infoA, infoB]
+      simp [List.lookup, beq_false_of_ne hk]
+    simp only [evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run,
+      memoize_of_none _ _ _ hne, bind_assoc, pure_bind, pmf_norm,
+      show ∀ y₂, decide (y₁ = y₂) = decide (y₂ = y₁) from fun _ => decide_eq_decide.mpr eq_comm]
+    rw [Game.succProbability_eq_iff_apply_true_eq,
+      Probability.PMF.bind_pure_decide_eq_apply_true', eval_dyadicSample_apply, ite_eq_left hlt]
+    simp [out8, ENNReal.coe_inv]
+  rw [hsame, Game.advantage_pure_true, Game.failProbability_eq, hdiff]
+
+private example :
+    Game.advantage
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {1}
+        (mapPOPRFClientEvalEnv (fun _ _ => infoB) pollProbe) 0 []).eval
+      (exec (fpoprf unitGen out8).toProtocol (dummyAdversary 2 _ _) {1}
+        pollProbe 0 []).eval = 0 :=
+  le_antisymm (fpoprf_clientPrivacy_indistinguishableWithin unitGen out8
+    (dummyAdversary 2 _ _) {1} (fun _ _ => infoB) [] (fun _ (_ : Unit) _ => True)
+    (fun h => absurd (Finset.mem_singleton_self 1) h) 0 () pollProbe trivial) zero_le
+
+-- 4. Server-corruption boundary (`0 ∈ C`) for `poprfInfoGuessGame`: 1-call adversary-port
+--    `serverEval` satisfies both `POPRFAvoidsPoll` and `POPRFServerAvoidsEval`, yet wins with `1`.
+private example :
+    let adv : ℕ → List Bool → ProbOracleComp UDummySpec (List Bool × ℕ) := fun _ _ => do
+      let r ← queryAdv (.inl (0, .serverEval infoA []))
+      return ([], match r with | .inl (some (.value y)) => y | _ => 0)
+    POPRFAvoidsPoll (adv 0 []) ∧ POPRFServerAvoidsEval infoA (adv 0 []) ∧
+      Game.succProbability (poprfInfoGuessGame unitGen out8 (dummyAdversary 2 _ _) {0}
+        infoA [] adv 0) = 1 := by
+  intro adv
+  have h0 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := by decide
+  refine ⟨.bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _,
+    .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _,
+    Game.succProbability_eq_one_of_support fun b hb => ?_⟩
+  supp_cases hb [poprfInfoGuessGame, Machine.closeProgram_bind, Machine.closeProgram_sample,
+    Machine.closeProgram_pure] with ⟨st₀, hst₀, ⟨⟨_, y⟩, ⟨⟨⟩, s₁⟩⟩, hr, ⟨_, _⟩, hv, rfl⟩
+  have hr' := dummy_runFrom_supp hr
+  simp only [adv, queryAdv, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, uRouterOracle, h0, ↓reduceIte, fpoprf, StateT.run, fpoprfOnInput,
+    fpoprf_unit_init hst₀, evalTable, evalRandomOracleOn, evalRandomOracle, memoize_nil, bind_assoc,
+    pure_bind, Prod.map, id_eq, pmf_norm] at hr'
+  supp_cases hr' with ⟨_, _, ⟨rfl, rfl⟩, hs⟩
+  simp only [hs, evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run] at hv
+  rw [memoize_of_some _ _ _ y (by simp [List.lookup])] at hv
+  supp_cases hv
+  simp
+
+-- 5. Poll boundary for `fpoprf_unpolledInfoGuess_succWithin` at `C = ∅`: 4-call
+--    `allow`/`eval`/`deliver`/`poll` satisfies `POPRFServerAvoidsEval`, yet wins with prob `1`.
+private example :
+    let adv : ℕ → List Bool → ProbOracleComp UDummySpec (List Bool × ℕ) := fun _ _ => do
+      let _ ← queryParty 0 (.allow infoA)
+      let _ ← queryParty 1 (.eval infoA [])
+      let _ ← queryAdv (.inr .deliver)
+      let r ← queryParty 1 .poll
+      return ([], match r with | some (.value y) => y | _ => 0)
+    POPRFServerAvoidsEval infoA (adv 0 []) ∧
+      Game.succProbability (poprfInfoGuessGame unitGen out8 (dummyAdversary 2 _ _) ∅
+        infoA [] adv 0) = 1 := by
+  intro adv
+  refine ⟨.bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+    .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+      .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+        .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _,
+    Game.succProbability_eq_one_of_support fun b hb => ?_⟩
+  supp_cases hb [poprfInfoGuessGame, Machine.closeProgram_bind, Machine.closeProgram_sample,
+    Machine.closeProgram_pure] with ⟨st₀, hst₀, ⟨⟨_, y⟩, ⟨⟨⟩, s₁⟩⟩, hr, ⟨_, _⟩, hv, rfl⟩
+  have hr' := dummy_runFrom_supp hr
+  simp only [adv, queryParty, queryAdv, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, uRouterOracle, Finset.notMem_empty, ↓reduceIte, fpoprf, StateT.run,
+    fpoprfOnInput, fpoprfOnBackdoor, Fin.one_eq_zero_iff, Nat.reduceEqDiff, fpoprf_unit_init hst₀,
+    decide_false, Bool.false_eq_true, POPRFState.usedCount, POPRFState.allowedCount,
+    List.count_nil, List.count_cons_self, Nat.zero_add, Nat.zero_lt_one, Option.map_some, evalTable,
+    evalRandomOracleOn, evalRandomOracle, memoize_nil, bind_assoc, pure_bind, Prod.map, id_eq,
+    pmf_norm] at hr'
+  supp_cases hr' with ⟨_, _, ⟨rfl, rfl⟩, hs⟩
+  simp only [hs, evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run] at hv
+  rw [memoize_of_some _ _ _ y (by simp [List.lookup])] at hv
+  supp_cases hv
+  simp
+
+-- 6. Strict sharpness (`1 / 512`), `outBits = 0` boundary on `some infoA`, cross-metadata
+--    isolation (`serverEval infoA` on target `infoB` at `C = ∅`), and client-corruption (`1 ∈ C`)
+--    boundary for `fpoprf_unpolledInfoGuess_succWithin`.
+private example :
+    let cross : ℕ → List Bool → ProbOracleComp UDummySpec (List Bool × ℕ) := fun _ _ => do
+      let _ ← queryParty 0 (.allow infoB)
+      let _ ← queryParty 1 (.eval infoB [])
+      let _ ← queryAdv (.inr .deliver)
+      let r ← queryParty 0 (.serverEval infoA [])
+      return ([], match r with | some (.value y) => y | _ => 0)
+    let ticketed : ℕ → List Bool → ProbOracleComp UDummySpec (List Bool × ℕ) := fun _ _ => do
+      let _ ← queryParty 0 (.allow infoB)
+      let r ← queryAdv (.inl (1, .eval infoB []))
+      return ([], match r with | .inl (some (.value y)) => y | _ => 0)
+    ¬ Game.SuccWithin
+        (poprfFreshGuessGame unitGen out8 (dummyAdversary 2 _ _) ∅ [])
+        (fun κ q adv => OracleComp.IsQueryBounded (adv κ []) q) (fun _ _ => 1 / 512) ∧
+    Game.succProbability (poprfFreshGuessGame unitGen (fun _ => 0) (dummyAdversary 2 _ _) {0} []
+      (poprfZeroGuessEnv ⟨some infoA, infoA, []⟩) 0) = 1 ∧
+    Game.succProbability (poprfInfoGuessGame unitGen out8 (dummyAdversary 2 _ _) ∅ infoB []
+      cross 0) ≤ 1 / 256 ∧
+    POPRFAvoidsPoll (ticketed 0 []) ∧ POPRFServerAvoidsEval infoB (ticketed 0 []) ∧
+    Game.succProbability (poprfInfoGuessGame unitGen out8 (dummyAdversary 2 _ _) {1} infoB []
+      ticketed 0) = 1 := by
+  intro cross ticketed
+  have h0n : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
+  have h1m : (1 : Fin 2) ∈ ({1} : Finset (Fin 2)) := by decide
+  refine ⟨?_, ?_, ?_,
+    .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+      .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _,
+    .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+      .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _, ?_⟩
+  · refine Game.SuccWithin.not_of_lt 0 0 (poprfZeroGuessEnv ⟨none, infoA, []⟩)
+      (poprfZeroGuessEnv_isQueryBounded _ 0 []) ?_
+    rw [succProbability_poprfZeroGuessEnv_fpoprf]
+    norm_num [out8]
+  · rw [succProbability_poprfZeroGuessEnv_fpoprf]
+    norm_num
+  · have hle := fpoprf_unpolledInfoGuess_succWithin unitGen out8 (dummyAdversary 2 _ _)
+      (Finset.notMem_empty 0) (Finset.notMem_empty 1) infoB []
+      (fun κ (_ : Unit) adv => POPRFAvoidsPoll (adv κ []) ∧ POPRFServerAvoidsEval infoB (adv κ []))
+      (fun _ _ _ h => h) 0 () cross
+      ⟨.bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+        .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+          .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+            .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ => .pure _,
+       .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+        .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+          .bind (ProbOracleComp.QueriesSatisfy.query trivial) fun _ =>
+            .bind (ProbOracleComp.QueriesSatisfy.query (fun _ => by decide)) fun _ => .pure _⟩
+    exact hle.trans_eq (by norm_num [out8])
+  · refine Game.succProbability_eq_one_of_support fun b hb => ?_
+    supp_cases hb [poprfInfoGuessGame, Machine.closeProgram_bind, Machine.closeProgram_sample,
+      Machine.closeProgram_pure] with ⟨st₀, hst₀, ⟨⟨_, y⟩, ⟨⟨⟩, s₁⟩⟩, hr, ⟨_, _⟩, hv, rfl⟩
+    have hr' := dummy_runFrom_supp hr
+    simp only [ticketed, queryParty, queryAdv, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, uRouterOracle, h0n, h1m,
+      ↓reduceIte, fpoprf, StateT.run, fpoprfOnInput, Fin.one_eq_zero_iff, Nat.reduceEqDiff,
+      fpoprf_unit_init hst₀, decide_true, decide_false, Bool.not_false,
+      POPRFState.usedCount, POPRFState.allowedCount, List.count_nil, List.count_cons_self,
+      Nat.zero_add, Nat.zero_lt_one, and_self, evalTable, evalRandomOracleOn, evalRandomOracle,
+      memoize_nil, bind_assoc, pure_bind, Prod.map, id_eq, pmf_norm] at hr'
+    supp_cases hr' with ⟨_, _, ⟨rfl, rfl⟩, hs⟩
+    simp only [hs, evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run] at hv
+    rw [memoize_of_some _ _ _ y (by simp [List.lookup])] at hv
+    supp_cases hv
+    simp
+
+end ConcreteBounds
 
 end CslibFrontierTests.Crypto.UCPOPRF
