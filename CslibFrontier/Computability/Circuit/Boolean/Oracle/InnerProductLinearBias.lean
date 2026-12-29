@@ -37,8 +37,7 @@ rank-`≤ ℓ` `𝔽₂`-linear oracle gates separating the two fibers.
 
 ## Main definitions
 
-* `Cslib.BitString.dotProductZeroSet`, `Cslib.BitString.dotProductOneSet`,
-  `Cslib.BitString.linearMapRank`
+* `Cslib.BitString.dotProductZeroSet`, `Cslib.BitString.linearMapRank`
 
 ## Main results
 
@@ -66,9 +65,6 @@ open scoped BigOperators
 /-- The zero fiber `{(u, v) ∈ {0, 1}^{2M} | u ⬝ᵥ v = false}` of the inner product modulo two. -/
 def dotProductZeroSet (M : ℕ) : Finset (BitString (M + M)) :=
   univ.filter fun z => (fstBits z ⬝ᵥ sndBits z) = false
-/-- The one fiber `{(u, v) ∈ {0, 1}^{2M} | u ⬝ᵥ v = true}` of the inner product modulo two. -/
-def dotProductOneSet (M : ℕ) : Finset (BitString (M + M)) :=
-  univ.filter fun z => (fstBits z ⬝ᵥ sndBits z) = true
 /-- The `𝔽₂`-rank of a `Bool`-linear map between bit-string spaces. -/
 noncomputable def linearMapRank {n m : ℕ} (L : BitString n →ₗ[Bool] BitString m) : ℕ :=
   Module.finrank Bool (LinearMap.range L)
@@ -101,15 +97,6 @@ private theorem union_dotProductZeroSet_dotProductOneSet (M : ℕ) :
     dotProductZeroSet M ∪ dotProductOneSet M = univ := by
   ext z; simp only [dotProductZeroSet, dotProductOneSet, mem_union, mem_filter, mem_univ, true_and,
     iff_true]; cases fstBits z ⬝ᵥ sndBits z <;> simp
-
-/-- Uniform expectation of `signVal (u ⬝ᵥ v)` equals `2⁻ᴹ`. -/
-theorem expect_signVal_dotProduct_fstBits_sndBits (M : ℕ) :
-    (𝔼 z : BitString (M + M), signVal (fstBits z ⬝ᵥ sndBits z)) = 1 / (2 : ℝ) ^ M := by
-  have h := fourierCoeff_signVal_dotProduct_fstBits_sndBits (n := M) ∅
-  simp only [fourierCoeff_empty, notMem_empty, decide_false] at h
-  have hzero : ((fun _ : Fin M => false) ⬝ᵥ (fun _ : Fin M => false)) = false := by
-    change ((0 : BitString M) ⬝ᵥ (0 : BitString M)) = 0; simp [dotProduct]
-  simpa only [hzero, signVal_false] using h
 
 private theorem sum_signVal_mul_eq_sub (M : ℕ) (f : BitString (M + M) → ℝ) :
     (∑ z : BitString (M + M), signVal (fstBits z ⬝ᵥ sndBits z) * f z) =
@@ -154,12 +141,6 @@ theorem two_mul_card_dotProductOneSet (M : ℕ) :
 theorem dotProductZeroSet_nonempty (M : ℕ) : (dotProductZeroSet M).Nonempty := by
   refine ⟨0, mem_filter.mpr ⟨mem_univ _, ?_⟩⟩
   change ((0 : BitString M) ⬝ᵥ (0 : BitString M)) = 0; simp [dotProduct]
-/-- For `M ≥ 1`, the one fiber of `IP_M` is nonempty. -/
-theorem dotProductOneSet_nonempty {M : ℕ} (hM : 1 ≤ M) : (dotProductOneSet M).Nonempty := by
-  have hlt : (2 : ℝ) ^ M < (2 : ℝ) ^ (2 * M) := pow_lt_pow_right₀ (by norm_num) (by omega)
-  have hpos : (0 : ℝ) < (#(dotProductOneSet M) : ℝ) := by
-    linarith [two_mul_card_dotProductOneSet M]
-  exact Finset.card_pos.mp (Nat.cast_pos.mp hpos)
 
 /-- Exact constant-canceling identity relating the fiber expectation difference
 `𝔼_{IP=0}[f] - 𝔼_{IP=1}[f]` to the centered inner-product correlation

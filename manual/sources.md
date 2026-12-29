@@ -11198,6 +11198,7 @@ Source issue: Exercise 6.26 on p. 166 asks for `m = ℓ` rows on Theorem 6.32's 
 Source issue: the printed statements of Theorem 6.25 on p. 151 and Exercise 6.14(b) on p. 165 omit the nonconstancy hypothesis, which is needed because constant functions are `k`th-order correlation immune and biased (`𝔼 f = ±1 ≠ 0`) for every `k` and violate `k + 1 ≤ (2/3) n`.
 §6.6, p. 165, Exercise 6.12(a–b): [GranularDegree](../CslibFrontier/Foundations/BooleanAnalysis/GranularDegree.lean) proves that `2^(-k)`-granularity of `(bitVal ℝ ∘ f)^` implies `deg_{𝔽₂}(f) ≤ k` over every commutative ring of characteristic two, and deduces `deg_{𝔽₂}(f) ≤ Nat.log 2 (sparsity)` via `SparseGranularity`.
 §6.6, p. 167, Exercise 6.29: [ConvolutionFooling](../CslibFrontier/Probability/SmallBias/ConvolutionFooling.lean) proves that `xorPMF X Y` preserves `ε`-fooling for any translation-closed class of real functions on the cube, including `lowDegree R ι d` in characteristic two.
+§6.6, p. 164, Exercise 6.7: [InnerProductSupport](../CslibFrontier/Probability/SmallBias/InnerProductSupport.lean) defines the uniform distribution on the support of `IP_{2m}` for `0 < m` and proves that every nonempty character has exact bias magnitude `2^(-m) / (1 - 2^(-m))`, characterizing `IsSmallBias ε`.
 
 <a id="odonnellwimmer2013"></a>
 ## odonnellwimmer2013

@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 95 | 0 | 22 | 0 | 19 | **69.9%** | 63.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 176 | 7 | 48 | 0 | 69 | **61.0%** | 59.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 139 | 7 | 27 | 0 | 152 | **44.9%** | 33.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **451** | **14** | **107** | **0** | **255** | **56.2%** | **44.7%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 140 | 7 | 27 | 0 | 151 | **45.2%** | 33.4% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **452** | **14** | **107** | **0** | **254** | **56.3%** | **44.8%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 11 | **82.1%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 33 | 4 | 6 | 34 | **48.1%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 34 | 4 | 6 | 33 | **49.4%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **37 covered** (48.1% of formalizable; 33 direct, 4 source corrected), 6 partial, 34 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **38 covered** (49.4% of formalizable; 34 direct, 4 source corrected), 6 partial, 33 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -564,7 +564,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **37 covered** (48.1% of fo
 | Ex. 6.4, d-fold convolution of an ε-biased density is ε^d-biased | Exercise | 164 | **Not located.** Convolution power bias decay is not located. |
 | Ex. 6.5, Separations between regularity, small influences, and small stable influences | Exercise | 164 | **Not located.** Four-part comparison of pseudorandomness notions is not located. |
 | Ex. 6.6, Variance of restricted mean and probabilistic proof of Proposition 6.12(2) | Exercise | 164 | **Covered.** `Cslib.BitString.expect_expect_piecewise_sub_expect_sq` (part (a)) and `Cslib.BitString.exists_lt_abs_expect_piecewise_sub_expect_of_not_isKWiseFourierRegular` (part (b)) in [Regularity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Regularity.lean) (registered `odonnell-kwise-regularity-restrictions`). |
-| Ex. 6.7, Exact bias of the uniform distribution on supp(IP_n) | Exercise | 164 | **Not located.** Exact bias `2^{-n/2} / (1 - 2^{-n/2})` of `supp(IP_n)` is not located. |
+| Ex. 6.7, Exact bias of the uniform distribution on supp(IP_n) | Exercise | 164 | **Covered.** `Cslib.BitString.uniformInnerProductSupport`, `Cslib.BitString.abs_bias_uniformInnerProductSupport`, and `Cslib.BitString.isSmallBias_uniformInnerProductSupport_iff` in [SmallBias/InnerProductSupport.lean](../CslibFrontier/Probability/SmallBias/InnerProductSupport.lean) (registered `odonnell-inner-product-support-bias`). |
 | Ex. 6.8, Prove Proposition 6.13 | Exercise | 164 | **Not reusable.** Proof-completion exercise duplicating Proposition 6.13 with no separate reusable statement. |
 | Ex. 6.9, 𝔽_2-polynomial representation of Equ_n | Exercise | 164 | **Not reusable.** Routine algebraic expansion drill computing the ANF of the equality function. |
 | Ex. 6.10, Real Möbius inversion and proof of Proposition 6.21 | Exercise | 164 | **Covered.** `Cslib.BitString.subsetMobius`, `Cslib.BitString.eq_sum_subsetMobius_smul_monomial`, and `Cslib.BitString.subsetMobius_monomial` in [Mobius.lean](../CslibFrontier/Foundations/BooleanAnalysis/Mobius.lean). |
