@@ -12,6 +12,7 @@ import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.AdaptiveToStaticConcrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd.MaskConcrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingComposition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingPre
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingRealize
@@ -23,6 +24,7 @@ import CslibFrontier.Crypto.Protocols.UC.Machine.Combinators
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # UC adaptive OTP channel separation, erasing DDH, dynamic concrete, and dummy-adversary tests
@@ -2199,5 +2201,162 @@ example :
       Bool.false_eq_true, Option.isSome_some, PMF.pure_map, Bool.not_true]
   · simpa [st0, bhSimReconstruct] using
       closeEval_bhRecvStep_rec (F := F23) (desc := d23) (st := st0) none rfl
+
+/-! ### Erasing composition: forward a message, then corrupt the sender twice -/
+
+private def relay : AdaptiveHybridProtocol 2 SmtInput (List Bool) Unit Unit
+    SmtInput (List Bool) Unit where
+  machine _ := {
+    State := PUnit
+    init := pure .unit
+    handle
+      | .inl q => fun s => do
+          let r ← ProbOracleComp.query (spec := partySpec 2 SmtInput (List Bool)) q
+          pure (r, s)
+      | .inr _ => fun s => pure ((), s) }
+  view _ _ _ := ()
+  onCorrupt _ _ s := s
+  memory := .erasing
+
+private abbrev RelayQ := AdaptiveNetQ 2 SmtInput (Unit ⊕ RoutedNetQ 2 SmtInput BHNetQ)
+private abbrev RelayR := AdaptiveNetR (List Bool) (Unit ⊕ RoutedNetR (List Bool) BHNetR)
+  (AdaptiveHybridView Unit BHView)
+private abbrev relaySpec := adaptiveExecSpec 2 SmtInput (List Bool) RelayQ RelayR
+
+-- The first corruption discloses the pending message. The second must return the same
+-- subroutine view, even though the simulator need not ask the functionality a second time.
+private def relayProbe : AdaptiveEnvironment 2 SmtInput (List Bool) RelayQ RelayR := fun _ _ => do
+  let _ ← ProbOracleComp.query (spec := relaySpec) (.inl (.party 0 (.send (F23.encode d23 g23))))
+  let r ← ProbOracleComp.query (spec := relaySpec) (.inr (.corrupt 0))
+  let r' ← ProbOracleComp.query (spec := relaySpec) (.inr (.corrupt 0))
+  return match r, r' with
+    | .corrupt (some ⟨⟨⟨(), none⟩, ⟨.sender (some a) (some w) false, none⟩⟩, none⟩),
+      .corrupt (some ⟨⟨⟨(), none⟩, ⟨.sender (some b) (some v) false, none⟩⟩, none⟩) =>
+        decide (a = b ∧ w = F23.encode d23 g23 ∧ v = w)
+    | _, _ => false
+
+private abbrev relayDummy := adaptiveDummyAdversary (In := SmtInput) (Out := List Bool)
+  (View := AdaptiveHybridView Unit BHView) (fun _ : ℕ => (∅ : Finset (Fin 2)))
+  (Unit ⊕ RoutedNetQ 2 SmtInput BHNetQ) (Unit ⊕ RoutedNetR (List Bool) BHNetR)
+
+example : (adaptiveExec .adaptive (composeAdaptive relay (bhOTPChannel F23 constD23))
+    relayDummy relayProbe 0 []).eval = PMF.pure true := by
+  rw [adaptiveExec_compose_dummy .adaptive _ relay _ (.of_erasing rfl) (.of_erasing rfl),
+    adaptiveExec_dummyAdversary]
+  change Machine.closeEval _ = PMF.pure true
+  uc_norm [Machine.link, absorbAdaptiveHybrid, absorbAdaptiveMachine, hybridRouterInit,
+    relayProbe, relay, StateT.run, liftSubParty_bind, liftSubParty_query, liftSubParty_pure,
+    corruptHybridState, combineHybridCorruptRep, AdaptiveHybridProtocol.corruptionReport,
+    AdaptiveHybridProtocol.recordSnapshot, adaptiveRouter, AdaptiveProtocol.recordSnapshot,
+    AdaptiveProtocol.corruptionReport,
+    show ((bhOTPChannel F23 constD23).machine 0).init = pure {} from rfl,
+    applyInitialCorruptions_bhOTPChannel, show ({ corrupted := ∅ } : BHState) = {} from rfl,
+    Finset.notMem_empty, Finset.mem_insert_self, ↓reduceIte]
+  uc_norm [bhOTPChannel, bhSenderStep_honest_fresh, bhViewOf, bhHonestStateA, decide_true,
+    ↓reduceIte, reduceCtorEq, and_self, constD23,
+    PMF.bind_const]
+
+-- The reduction aborts on the first, pre-ciphertext corruption, on *every* challenge.
+private theorem relay_abort (a b k : F23.Carrier d23) :
+    (bhDDHDistinguisher F23 (fun _ => ∅)
+      (absorbAdaptiveHybrid .adaptive (fun _ => ∅) relay relayProbe) [] 0 d23 a b k).eval =
+      PMF.pure false := by
+  change Machine.closeEval _ = PMF.pure false
+  uc_norm [Machine.link, absorbAdaptiveHybrid, absorbAdaptiveMachine, hybridRouterInit,
+    relayProbe, relay, StateT.run, liftSubParty_bind, liftSubParty_query, liftSubParty_pure,
+    corruptHybridState, AdaptiveHybridProtocol.recordSnapshot, bhDDHMachine, bhDDHHandle,
+    bhDDHFinish, Finset.notMem_empty, F23.isElem_encode, Option.isNone_none, Bool.not_false,
+    Bool.true_and, Bool.false_or, Bool.false_eq_true, ne_eq, not_true_eq_false, decide_false,
+    ↓reduceIte]
+
+example : adaptiveAdvantage .adaptive (composeAdaptive relay (bhOTPChannel F23 constD23))
+    (composeAdaptive relay (fsmtGroupAdaptive F23 constD23)) relayDummy
+    (compAdaptiveSim (adaptiveHybridSim .adaptive (fun _ => ∅)
+      (bhOTPSim F23 constD23 (fun _ => ∅))) relayDummy) relayProbe 0 [] < 1 := by
+  refine lt_of_le_of_lt (advantage_composeAdaptive_bhOTPChannel_fsmt_le_ddh F23 constD23
+    (ρ := relay) (A := relayDummy) (Z := relayProbe) (.of_erasing rfl)) ?_
+  rw [absorbAdaptiveAdversary_dummy, PrimeOrderGroupFamily.ddhRealGame_eq,
+    PrimeOrderGroupFamily.ddhRandomGame_eq, Game.withSetup_pure, Game.withSetup_pure]
+  simp only [ddhRealExperiment, ddhRandomExperiment, ProbComp.eval_bind, constD23,
+    show relayDummy.initial = fun _ => ∅ from rfl, relay_abort,
+    PMF.bind_const, Game.advantage_self, zero_lt_one]
+
+private abbrev noTraffic : WordPort Unit Unit := .ofDecoder .unit .unit
+
+private theorem relay_ppt : relay.IsPPT smtParty noTraffic smtParty Decoder.unit := by
+  let i := WordInterface.net smtParty
+  let o := WordInterface.protocol smtParty noTraffic
+  refine ⟨{
+    machine := {
+      codec := fun _ _ => punitWordCodec
+      init := by
+        simp only [relay, punitWordCodec, map_pure]
+        realize_ppt
+      normalize := by realize_ppt [punitWordCodec]
+      growth := fun _ _ => 0
+      growth_poly := PolyBounded.const 0
+      handle := ?_
+      preserve := fun _ _ _ _ h => by
+        obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp h
+        exact le_rfl }
+    view_poly := .const ()
+    viewBound := fun _ => (encUnit ()).length
+    viewBound_poly := PolyBounded.const _
+    view_le := fun _ _ _ => le_rfl
+    onCorrupt_poly := .const []
+    corruptGrowth := fun _ => 0
+    corruptGrowth_poly := PolyBounded.const 0
+    corrupt_le := fun _ _ _ => le_rfl }⟩
+  refine IsOraclePPTOn.finite_cases (tagEncoding := encFinite o.Channel)
+    (tag := fun x : PPTParam 0 × (o.Channel × List Bool) × List Bool => x.2.1.1)
+    (branch := fun ch x => wordHandle (n := 0) (fun κ _ => relay.machine κ) i o
+      (fun _ _ => punitWordCodec) x.1 (ch, x.2.1.2) x.2.2)
+    (by realize_ppt [encHandlerCall]) ?_
+  rintro (⟨⟩ | ⟨⟩)
+  · have hq := i.isOraclePPTOn_lowerWith_decodeQuery
+      (input := encHandlerCall (encPPTParam 0) (encFinite o.Channel) encBits)
+      (ch := fun _ => ()) (word := fun x => x.2.1.2) (limit := fun x => x.1.replyBound)
+      (.const ()) (by realize_ppt [encHandlerCall]) (by realize_ppt [encHandlerCall])
+    refine (hq.map (f := fun w => (w, ([] : List Bool))) (by realize_ppt)).congr fun _ _ _ _ => ?_
+    simp only [wordHandle, relay, o, WordInterface.protocol, WordInterface.sum,
+      WordInterface.net, StateT.run, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_pure, map_eq_bind_pure_comp, bind_assoc, pure_bind,
+      Function.comp_apply]
+    rfl
+  · simp only [wordHandle, relay, o, WordInterface.protocol, WordInterface.sum, WordInterface.net,
+      StateT.run, ProbOracleComp.lowerWith_pure, map_pure]
+    exact (ComputableInPolyTime.const (encUnit (), ([] : List Bool))).isOraclePPTOn
+
+private theorem relay_replies : Machine.IsReplyBounded (n := 0) (fun κ _ => relay.machine κ)
+    (WordInterface.net smtParty) (WordInterface.protocol smtParty noTraffic) := by
+  obtain ⟨b, hb, hr⟩ := Machine.isReplyBounded_id (n := 0) (WordInterface.net smtParty)
+  refine ⟨b, hb, fun p q s x hx => ?_⟩
+  rcases q with q | u
+  · exact hr p q s x hx
+  · exact Nat.zero_le _
+
+-- A concrete certified caller and dummy adversary; the schedule remains arbitrary. The
+-- asymptotic DDH premise is on an abstract family, not the small group used above.
+private noncomputable abbrev relayPort : WordPort RelayQ RelayR :=
+  WordPort.adaptiveNet smtParty (noTraffic.sum (smtParty.sum bhNetPort))
+    (adaptiveHybridViewDecoder Decoder.unit bhViewDecoder)
+
+example (v : BHView) : bhViewDecoder.decode (encBHView v) = v := bhViewDecoder.decode_enc v
+
+example (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hddh : F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n)))
+    (C₀ : ℕ → Finset (Fin 2)) {Z : AdaptiveEnvironment 2 SmtInput (List Bool) RelayQ RelayR}
+    (hZ : Z.IsPPT smtParty relayPort) :
+    Computational.Close
+      (adaptiveExec .adaptive (composeAdaptive relay (bhOTPChannel F d))
+        (adaptiveDummyAdversary C₀ _ _) Z)
+      (adaptiveExec .adaptive (composeAdaptive relay (fsmtGroupAdaptive F d))
+        (compAdaptiveSim (adaptiveHybridSim .adaptive C₀ (bhOTPSim F d C₀))
+          (adaptiveDummyAdversary C₀ _ _)) Z) :=
+  close_composeAdaptive_bhOTPChannel_fsmt_of_ddh F hddh
+    (WordPort.computable_partyIndex smtIn) rfl relay_ppt relay_replies
+    (Machine.isPPTFamily_id (WordInterface.net relayPort)) hZ
+    (.of_global Z ∅ ((Machine.isReplyBounded_id (WordInterface.net relayPort)).liftRight
+      (iL := WordInterface.adaptiveParty smtParty)))
 
 end CslibFrontierTests.Crypto.UCAdaptiveOTPErasingRealize

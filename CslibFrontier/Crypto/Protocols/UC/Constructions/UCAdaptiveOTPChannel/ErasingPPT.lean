@@ -46,6 +46,9 @@ reduction incurs zero statistical slack and preserves group-element word length 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.bhNetPort`: total polynomial-time word port for `BHNetQ` / `BHNetR`.
+* `Cslib.Crypto.Protocols.UC.encBHView`: binary encoding of `BHView` (see docstring for layout).
+* `Cslib.Crypto.Protocols.UC.bhViewDecoder`: total decoder for `encBHView`, shared by
+  `bhAdaptiveNetPort` and `adaptiveHybridViewDecoder`.
 * `Cslib.Crypto.Protocols.UC.bhAdaptiveNetPort`: total polynomial-time word port for
   `AdaptiveNetQ 2 SmtInput BHNetQ` / `AdaptiveNetR (List Bool) BHNetR BHView`.
 * `Cslib.Crypto.Protocols.UC.bhAdaptivePartyInterface`: two-channel `WordInterface` for
@@ -106,19 +109,43 @@ open Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
       | .leak o <=> some o)
     (.option (.option .bits))
 
+/-- Binary encoding of `BHView` used by `bhAdaptiveNetPort` and `bhViewDecoder`.
+
+Layout: a leading constructor tag bit (`false` for `.sender`, `true` for `.receiver`), followed by:
+* `.sender e m s`: `encProd (encSilentOption encNat) (encProd (encSilentOption encBits) encBool)`,
+  i.e., `delimit (optNat e) ++ delimit (optBits m) ++ [s]`;
+* `.receiver k d`: `encProd (encSilentOption encBits) (encSilentOption encBits)`,
+  i.e., `delimit (optBits k) ++ optBits d`.
+
+Here `delimit` maps each bit `b` to `[true, b]` and appends `[false]`; `encSilentOption enc`
+encodes `none` as `[]` and `some a` as `true :: enc a`; `encNat` encodes `ℕ` as little-endian
+`Nat.bits`; `encBits` is the identity on `List Bool`; and `encBool b` is `[b]`. Only the first
+component of each `encProd` is delimited, while the trailing component runs to the end of the
+word. -/
+abbrev encBHView : BHView ↪ List Bool :=
+  (port_equiv% (BHView ≃
+      (Option ℕ × Option (List Bool) × Bool) ⊕ (Option (List Bool) × Option (List Bool)))
+    | .sender e m s <=> .inl (e, m, s)
+    | .receiver k d <=> .inr (k, d)).toEmbedding.trans
+    (encSum (encProd (encSilentOption encNat) (encProd (encSilentOption encBits) encBool))
+      (encProd (encSilentOption encBits) (encSilentOption encBits)))
+
+/-- Total decoder for the subroutine view encoding `encBHView`, shared by `bhAdaptiveNetPort` and
+`adaptiveHybridViewDecoder`. -/
+@[expose] def bhViewDecoder : Decoder encBHView :=
+  (Decoder.sum (Decoder.option .nat |>.pair ((Decoder.option .bits).pair .bool))
+    ((Decoder.option .bits).pair (.option .bits))).mapEquiv
+    (port_equiv% (BHView ≃
+        (Option ℕ × Option (List Bool) × Bool) ⊕ (Option (List Bool) × Option (List Bool)))
+      | .sender e m s <=> .inl (e, m, s)
+      | .receiver k d <=> .inr (k, d))
+
 /-- Total polynomial-time word port for the adaptive routed network interface
 `AdaptiveNetQ 2 SmtInput BHNetQ` / `AdaptiveNetR (List Bool) BHNetR BHView`. -/
 @[expose] def bhAdaptiveNetPort :
     WordPort (AdaptiveNetQ 2 SmtInput BHNetQ) (AdaptiveNetR (List Bool) BHNetR BHView) :=
-  let viewDec :=
-    (Decoder.sum (Decoder.option .nat |>.pair ((Decoder.option .bits).pair .bool))
-      ((Decoder.option .bits).pair (.option .bits))).mapEquiv
-      (port_equiv% (BHView ≃
-          (Option ℕ × Option (List Bool) × Bool) ⊕ (Option (List Bool) × Option (List Bool)))
-        | .sender e m s <=> .inl (e, m, s)
-        | .receiver k d <=> .inr (k, d))
   let reportDec :=
-    (viewDec.pair (.option viewDec.list)).mapEquiv
+    (bhViewDecoder.pair (.option bhViewDecoder.list)).mapEquiv
       (port_equiv% (CorruptionReport BHView ≃ BHView × Option (List BHView))
         | ⟨cur, hist⟩ <=> (cur, hist))
   WordPort.ofEquiv
