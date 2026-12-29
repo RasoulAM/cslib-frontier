@@ -429,17 +429,6 @@ private theorem mem_restrictVars_constraints {I : MultiSortedCSP} {vars : List �
   List.mem_map.mpr ⟨c, List.mem_filter.mpr
     ⟨hc, List.all_eq_true.mpr fun x hx => List.contains_iff_mem.mpr (hsub x hx)⟩, rfl⟩
 
-private theorem mem_relSet_mk_iff {d : ℕ} {s₁ s₂ : List ℕ} {tuples : List (List ℕ)}
-    (h : s₁.length = s₂.length) (t : Fin s₁.length → Fin d) :
-    t ∈ (⟨s₁, tuples⟩ : MultiConstraint).relSet d ↔
-      (fun i : Fin s₂.length => t (i.cast h.symm)) ∈
-        (⟨s₂, tuples⟩ : MultiConstraint).relSet d := by
-  have hof : List.ofFn (fun i : Fin s₂.length => (t (i.cast h.symm)).val) =
-      List.ofFn (fun i => (t i).val) :=
-    List.ext_getElem (by simp only [List.length_ofFn, h]) fun _ _ _ => by
-      simp only [List.getElem_ofFn, Fin.cast_mk]
-  simp only [MultiConstraint.relSet, Set.mem_ofPred_eq, hof]
-
 private theorem restrictVars_wellFormed {d : ℕ} {I : MultiSortedCSP}
     (hwf : I.WellFormed d) (vars : List ℕ) (hvars : ∀ x ∈ vars, x < I.numVars) :
     (I.restrictVars vars).WellFormed d := by

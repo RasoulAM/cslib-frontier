@@ -67,15 +67,34 @@ theorem vert_eq (hleft : ∀ j : Fin m, left j = lv j) (hright : ∀ j : Fin m, 
   split_ifs
   exacts [hleft (edgeOf d), hright (edgeOf d)]
 
+private theorem edgeOf_two_mul (e : Fin m) (h : 2 * e.val < 2 * m) : edgeOf ⟨2 * e, h⟩ = e :=
+  Fin.ext (Nat.mul_div_cancel_left e.val (Nat.succ_pos 1))
+
+private theorem edgeOf_two_mul_add_one (e : Fin m) (h : 2 * e.val + 1 < 2 * m) :
+    edgeOf ⟨2 * e + 1, h⟩ = e :=
+  Fin.ext (by change (2 * e.val + 1) / 2 = e.val; omega)
+
+/-- The entries of edge `e` are `2 * e` and `2 * e + 1`. -/
+theorem exists_edgeOf_eq_iff {e : Fin m} {p : ℕ → Prop} :
+    (∃ d : Fin (2 * m), edgeOf d = e ∧ p d) ↔ p (2 * e) ∨ p (2 * e + 1) := by
+  have he := e.isLt
+  constructor
+  · rintro ⟨d, rfl, hp⟩
+    change p (2 * (d.val / 2)) ∨ p (2 * (d.val / 2) + 1)
+    rcases Nat.mod_two_eq_zero_or_one d.val with h | h
+    · exact .inl (by rwa [show 2 * (d.val / 2) = d.val by omega])
+    · exact .inr (by rwa [show 2 * (d.val / 2) + 1 = d.val by omega])
+  · rintro (hp | hp)
+    exacts [⟨⟨2 * e, by omega⟩, edgeOf_two_mul e _, hp⟩,
+      ⟨⟨2 * e + 1, by omega⟩, edgeOf_two_mul_add_one e _, hp⟩]
+
 /-- Both ends of an edge have an entry. -/
 theorem exists_entry (lv rv : Fin m → Fin n) (e : Fin m) :
     (∃ d : Fin (2 * m), edgeOf d = e ∧ ptOf lv rv d = lv e) ∧
       ∃ d : Fin (2 * m), edgeOf d = e ∧ ptOf lv rv d = rv e := by
   have he := e.isLt
-  have h0 : edgeOf (⟨2 * e, by omega⟩ : Fin (2 * m)) = e :=
-    Fin.ext (Nat.mul_div_cancel_left e.val (Nat.succ_pos 1))
-  have h1 : edgeOf (⟨2 * e + 1, by omega⟩ : Fin (2 * m)) = e :=
-    Fin.ext (by change (2 * e.val + 1) / 2 = e.val; omega)
+  have h0 := edgeOf_two_mul e (by omega)
+  have h1 := edgeOf_two_mul_add_one e (by omega)
   refine ⟨⟨⟨2 * e, by omega⟩, h0, ?_⟩, ⟨⟨2 * e + 1, by omega⟩, h1, ?_⟩⟩
   · unfold ptOf
     rw [h0]

@@ -33,6 +33,10 @@ into a strictly increasing list, skipping an equal entry.
 * `List.Pairwise.erase_eq_take_append_drop`: in a sorted list containing `a`, `l.erase a` splits
   `l` at `k = l.countP (· < a)` into `l.take k ++ l.drop (k + 1)`.
 * `List.Pairwise.getElem_lt_iff_lt_countP`: in a sorted list, `l[i] < a ↔ i < l.countP (· < a)`.
+* `Cslib.ForMathlib.List.mem_foldr_insertSortedUnique`: folding `List.insertSortedUnique` over a
+  list preserves membership.
+* `Cslib.ForMathlib.List.nodup_foldr_insertSortedUnique`: folding `List.insertSortedUnique` over a
+  list produces a duplicate-free list.
 * `Cslib.ForMathlib.List.isChain_insertionSort_of_total`: insertion sort produces a `List.IsChain`
   for every total decidable relation, without requiring transitivity.
 * `Cslib.ForMathlib.List.exists_cut_of_isChain`: along a chain for a relation propagating `P`
@@ -159,6 +163,25 @@ theorem Pairwise.getElem_lt_iff_lt_countP {α : Type*} [LinearOrder α] {l : Lis
 end List
 
 namespace Cslib.ForMathlib.List
+
+/-- Folding `List.insertSortedUnique` over a list from `[]` preserves membership. -/
+@[simp, scoped grind =]
+theorem mem_foldr_insertSortedUnique {α : Type*} [LinearOrder α] (xs : List α) (a : α) :
+    a ∈ xs.foldr List.insertSortedUnique [] ↔ a ∈ xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.foldr_cons, List.mem_insertSortedUnique, ih, List.mem_cons]
+
+/-- Folding `List.insertSortedUnique` over a list from `[]` produces a strictly increasing, hence
+duplicate-free, list. -/
+@[simp]
+theorem nodup_foldr_insertSortedUnique {α : Type*} [LinearOrder α] (xs : List α) :
+    (xs.foldr List.insertSortedUnique []).Nodup := by
+  have hpw : (xs.foldr List.insertSortedUnique []).Pairwise (· < ·) := by
+    induction xs with
+    | nil => exact List.Pairwise.nil
+    | cons x xs ih => exact ih.insertSortedUnique x
+  exact hpw.imp fun h => ne_of_lt h
 
 /-- Insertion into a chain preserves `List.IsChain` for every total decidable relation, without
 requiring transitivity. -/

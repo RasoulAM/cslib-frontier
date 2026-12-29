@@ -50,6 +50,8 @@ last block, and merges the last two blocks `(s, t)`. By Queyranne's pendent-pair
 * `Cslib.Algorithms.Lean.Submodular.queyranneM`,
   `Cslib.Algorithms.Lean.Submodular.queyranne`: monadic and pure Queyranne symmetric submodular
   minimization algorithms.
+* `Cslib.Algorithms.Lean.Submodular.queyranneMImpl`: compiler implementation of `queyranneM`
+  using `Finset.disjUnion` and `List.eraseIdx` along the pairwise-disjoint block partition.
 * `Cslib.Algorithms.Lean.Submodular.hyperCutWeight`: total weight of hyperedges crossing a cut.
 
 ## Main results
@@ -58,6 +60,7 @@ last block, and merges the last two blocks `(s, t)`. By Queyranne's pendent-pair
 * `pendentPair_le` (**Queyranne's pendent-pair lemma**, [Queyranne1998]): if `(s, t)` are the last
   two elements of a Queyranne ordering of a symmetric submodular `f`, then `f {t} ≤ f C` for every
   cut `C` separating `s` and `t`.
+* `queyranneM_eq_queyranneMImpl`: unconditional `@[csimp]` compiler replacement for `queyranneM`.
 * `queyranne_spec` (**Queyranne's minimization theorem**, [Queyranne1998]): `queyranne f vs` returns
   a non-trivial cut minimizing `f` over all non-trivial subsets of `V`.
 * `queyranne_cutWeight_spec`, `queyranne_minCut_eq` (**real/ordered-monoid Stoer–Wagner**,
@@ -228,6 +231,13 @@ section Algorithm
   | [] => []
   | (b, sb) :: cs => if b = p then cs else (b, sb) :: eraseBlock p cs
 
+private theorem eraseBlock_eq_eraseP {V β : Type} [DecidableEq V] (p : Finset V)
+    (cs : List (Finset V × β)) :
+    eraseBlock p cs = cs.eraseP (fun c => decide (c.1 = p)) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih => simp [eraseBlock, List.eraseP_cons, ih]
+
 /-- Precompute `ask b` for every active block `b ∈ bs`. -/
 @[expose] def qSingletonsM {m : Type → Type*} [Monad m] {V β : Type}
     (ask : Finset V → m β) : List (Finset V) → m (List (Finset V × β))
@@ -356,6 +366,215 @@ non-trivial cut minimizing `f` together with its value. -/
     m (QCutResult V β) :=
   let u := vs.eraseDups
   queyranneRecM ask (u.length - 2) (u.map ({·}))
+
+private def qScanMImpl {m : Type → Type*} [Monad m] {V β : Type}
+    [Add β] [LT β] [DecidableLT β]
+    (ask : Finset V → m β) (A : Finset V) (best : Finset V) (sBest vBest : β) :
+    (cs : List (Finset V × β)) → (∀ c ∈ cs, Disjoint A c.1) → m (QScanResult V β)
+  | [], _ => pure ⟨best, sBest, vBest⟩
+  | (b, sb) :: cs, hA => do
+    let vb ← ask (b.disjUnion A (hA _ List.mem_cons_self).symm)
+    if vb + sBest < vBest + sb then
+      qScanMImpl ask A b sb vb cs fun c hc => hA c (List.mem_cons_of_mem _ hc)
+    else
+      qScanMImpl ask A best sBest vBest cs fun c hc => hA c (List.mem_cons_of_mem _ hc)
+
+private theorem qScanMImpl_eq {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) (A : Finset V) :
+    ∀ (best : Finset V) (sBest vBest : β) (cs : List (Finset V × β))
+      (hA : ∀ c ∈ cs, Disjoint A c.1),
+      qScanMImpl ask A best sBest vBest cs hA = qScanM ask A best sBest vBest cs
+  | _, _, _, [], _ => rfl
+  | best, sBest, vBest, (b, sb) :: cs, hA => by
+    simp only [qScanMImpl, qScanM, Finset.disjUnion_eq_union, Finset.union_comm b A]
+    congr 1 with vb : 1
+    split_ifs <;> exact qScanMImpl_eq ask A _ _ _ cs _
+
+private def qSearchStepsMImpl {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) :
+    (k : ℕ) → (A prev : Finset V) → (c₀ : Finset V × β) → (cs : List (Finset V × β)) →
+    (∀ c ∈ c₀ :: cs, Disjoint A c.1) → ((c₀ :: cs).map Prod.fst).Pairwise Disjoint →
+    (∀ c ∈ c₀ :: cs, c.1.Nonempty) → m (QPendentPair V β)
+  | 0, _, prev, (t, st), _, _, _, _ => pure ⟨prev, t, st⟩
+  | _ + 1, _, prev, (t, st), [], _, _, _ => pure ⟨prev, t, st⟩
+  | k + 1, A, prev, c₀, c₁ :: cs, hA, hpd, hne => do
+    let v₀ ← ask (c₀.1.disjUnion A (hA _ List.mem_cons_self).symm)
+    let scan ← qScanMImpl ask A c₀.1 c₀.2 v₀ (c₁ :: cs)
+      fun c hc => hA c (List.mem_cons_of_mem _ hc)
+    let all := c₀ :: c₁ :: cs
+    match hidx : all.findIdx? (fun c : Finset V × β => decide (c.1 = scan.best)) with
+    | some i =>
+      match hrest : all.eraseIdx i with
+      | [] => pure ⟨prev, c₀.1, c₀.2⟩
+      | d₀ :: ds =>
+        have hhi : i < all.length := (List.findIdx?_eq_some_iff_getElem.mp hidx).1
+        have hbe : all[i].1 = scan.best :=
+          of_decide_eq_true (List.findIdx?_eq_some_iff_getElem.mp hidx).2.1
+        have hDisjA : Disjoint A scan.best := hbe ▸ hA _ (List.getElem_mem hhi)
+        have hsub : List.Sublist (d₀ :: ds) all := hrest ▸ List.eraseIdx_sublist all i
+        have hnd : (all.map Prod.fst).Nodup :=
+          hpd.nodup_of_notMem_bot fun hem =>
+            let ⟨c, hc, hce⟩ := List.mem_map.mp hem
+            (hne c hc).ne_empty hce
+        qSearchStepsMImpl ask k (scan.best.disjUnion A hDisjA.symm) scan.best d₀ ds
+          (fun c hc =>
+            let ⟨j, hne_ji, hj⟩ := List.mem_eraseIdx_iff_getElem?.mp (hrest ▸ hc)
+            let ⟨hjl, hje⟩ := List.getElem?_eq_some_iff.mp hj
+            have hcb : c.1 ≠ scan.best := fun h => hne_ji <|
+              (hnd.getElem_inj_iff
+                (hi := List.length_map (f := Prod.fst) .. ▸ hjl)
+                (hj := List.length_map (f := Prod.fst) .. ▸ hhi)).mp
+                (by simpa [hje, hbe] using h)
+            (Finset.disjoint_disjUnion_left hDisjA.symm).mpr
+              ⟨hpd.forall (hbe ▸ List.mem_map_of_mem (List.getElem_mem hhi))
+                (List.mem_map_of_mem (hsub.mem hc)) hcb.symm, hA c (hsub.mem hc)⟩)
+          (hpd.sublist (hsub.map Prod.fst))
+          (fun c hc => hne c (hsub.mem hc))
+    | none => qSearchStepsM ask k (A ∪ scan.best) scan.best c₀ (c₁ :: cs)
+
+private theorem qSearchStepsMImpl_eq {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) :
+    ∀ (k : ℕ) (A prev : Finset V) (c₀ : Finset V × β) (cs : List (Finset V × β))
+      (hA : ∀ c ∈ c₀ :: cs, Disjoint A c.1) (hpd : ((c₀ :: cs).map Prod.fst).Pairwise Disjoint)
+      (hne : ∀ c ∈ c₀ :: cs, c.1.Nonempty),
+      qSearchStepsMImpl ask k A prev c₀ cs hA hpd hne = qSearchStepsM ask k A prev c₀ cs
+  | 0, _, _, _, _, _, _, _ => rfl
+  | _ + 1, _, _, _, [], _, _, _ => rfl
+  | k + 1, A, prev, c₀, c₁ :: cs, hA, hpd, hne => by
+    simp only [qSearchStepsMImpl, qSearchStepsM, Finset.disjUnion_eq_union,
+      Finset.union_comm c₀.1 A]
+    congr 1 with v₀ : 1
+    rw [qScanMImpl_eq]
+    congr 1 with scan : 1
+    rw [eraseBlock_eq_eraseP, List.eraseP_eq_eraseIdx]
+    split
+    · rename_i i hidx
+      simp only [hidx]
+      split
+      · rename_i hrest
+        rw [hrest]
+      · rename_i d₀ ds hrest
+        simp only [hrest, Finset.union_comm scan.best A]
+        exact qSearchStepsMImpl_eq ask k _ _ _ _ _ _ _
+    · rename_i hidx
+      simp only [hidx]
+
+private def qSearchMImpl {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β)
+    (b₀ b₁ : Finset V) (bs : List (Finset V))
+    (hne : ∀ b ∈ b₀ :: b₁ :: bs, b.Nonempty)
+    (hpd : (b₀ :: b₁ :: bs).Pairwise Disjoint) : m (QPendentPair V β) := do
+  let cands ← qSingletonsM ask (b₁ :: bs)
+  match cands with
+  | [] => do
+    let v ← ask b₁
+    pure ⟨b₀, b₁, v⟩
+  | c₀ :: cs =>
+    if h : (c₀ :: cs).map Prod.fst = b₁ :: bs then
+      qSearchStepsMImpl ask bs.length b₀ b₀ c₀ cs
+        (fun c hc => (List.pairwise_cons.mp hpd).1 c.1 (h ▸ List.mem_map_of_mem hc))
+        (h ▸ (List.pairwise_cons.mp hpd).2)
+        (fun c hc => hne c.1 (List.mem_cons_of_mem b₀ (h ▸ List.mem_map_of_mem hc)))
+    else
+      qSearchStepsM ask bs.length b₀ b₀ c₀ cs
+
+private theorem qSearchMImpl_eq {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β)
+    (b₀ b₁ : Finset V) (bs : List (Finset V))
+    (hne : ∀ b ∈ b₀ :: b₁ :: bs, b.Nonempty)
+    (hpd : (b₀ :: b₁ :: bs).Pairwise Disjoint) :
+    qSearchMImpl ask b₀ b₁ bs hne hpd = qSearchM ask b₀ b₁ bs := by
+  simp only [qSearchMImpl, qSearchM]
+  congr 1 with cands : 1
+  cases cands with
+  | nil => rfl
+  | cons c₀ cs =>
+    dsimp only
+    split_ifs with h
+    · exact qSearchStepsMImpl_eq ask bs.length b₀ b₀ c₀ cs _ _ _
+    · rfl
+
+private def queyranneRecMImpl {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) :
+    (steps : ℕ) → (blocks : List (Finset V)) →
+    (∀ b ∈ blocks, b.Nonempty) → blocks.Pairwise Disjoint → m (QCutResult V β)
+  | 0, _ :: b₁ :: _, _, _ => do
+    let v₁ ← ask b₁
+    pure ⟨b₁, v₁⟩
+  | steps + 1, b₀ :: b₁ :: bs, hne, hpd => do
+    let pair ← qSearchMImpl ask b₀ b₁ bs hne hpd
+    let blocks := b₀ :: b₁ :: bs
+    let recRes ←
+      match h1 : blocks.idxOf? pair.fst with
+      | some i1 =>
+        let bs₁ := blocks.eraseIdx i1
+        match h2 : bs₁.idxOf? pair.snd with
+        | some i2 =>
+          have h1_lt : i1 < blocks.length := (List.idxOf?_eq_some_iff.mp h1).1
+          have h2_lt : i2 < bs₁.length := (List.idxOf?_eq_some_iff.mp h2).1
+          have hf_mem : pair.fst ∈ blocks :=
+            (List.idxOf?_eq_some_iff.mp h1).2.1 ▸ List.getElem_mem h1_lt
+          have hnd : blocks.Nodup :=
+            hpd.nodup_of_notMem_bot fun hem => (hne ∅ hem).ne_empty rfl
+          have hsub₁ : List.Sublist bs₁ blocks := List.eraseIdx_sublist blocks i1
+          have hbs₁ : bs₁ = blocks.erase pair.fst := by rw [List.erase_eq_eraseIdx, h1]
+          have hs_mem₁ : pair.snd ∈ bs₁ :=
+            (List.idxOf?_eq_some_iff.mp h2).2.1 ▸ List.getElem_mem h2_lt
+          have hst_mem := hnd.mem_erase_iff.mp (hbs₁ ▸ hs_mem₁)
+          have hdisj_st : Disjoint pair.fst pair.snd := hpd.forall hf_mem hst_mem.2 hst_mem.1.symm
+          let bs₂ := bs₁.eraseIdx i2
+          have hsub₂ : List.Sublist bs₂ bs₁ := List.eraseIdx_sublist bs₁ i2
+          have hbs₂ : bs₂ = bs₁.erase pair.snd := by rw [List.erase_eq_eraseIdx, h2]
+          queyranneRecMImpl ask steps (pair.fst.disjUnion pair.snd hdisj_st :: bs₂)
+            (fun b hb => (List.mem_cons.mp hb).elim
+              (fun h => h ▸ (hne _ hf_mem).mono fun _ hx => Finset.mem_disjUnion.mpr (.inl hx))
+              fun hb' => hne b (hsub₁.mem (hsub₂.mem hb')))
+            (List.pairwise_cons.mpr ⟨fun b hb =>
+              let ⟨hbne₂, hbm₁⟩ := (hnd.sublist hsub₁).mem_erase_iff.mp (hbs₂ ▸ hb)
+              let ⟨hbne₁, hbm⟩ := hnd.mem_erase_iff.mp (hbs₁ ▸ hbm₁)
+              (Finset.disjoint_disjUnion_left hdisj_st).mpr
+                ⟨hpd.forall hf_mem hbm hbne₁.symm, hpd.forall hst_mem.2 hbm hbne₂.symm⟩,
+              hpd.sublist (hsub₂.trans hsub₁)⟩)
+        | none => queyranneRecM ask steps (mergeBlocks pair.fst pair.snd blocks)
+      | none => queyranneRecM ask steps (mergeBlocks pair.fst pair.snd blocks)
+    if recRes.val < pair.sndVal then pure recRes else pure ⟨pair.snd, pair.sndVal⟩
+  | _, _, _, _ => do
+    let v ← ask ∅
+    pure ⟨∅, v⟩
+
+private theorem queyranneRecMImpl_eq {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) :
+    ∀ (steps : ℕ) (blocks : List (Finset V))
+      (hne : ∀ b ∈ blocks, b.Nonempty) (hpd : blocks.Pairwise Disjoint),
+      queyranneRecMImpl ask steps blocks hne hpd = queyranneRecM ask steps blocks
+  | 0, _ :: _ :: _, _, _ | 0, [], _, _ | 0, [_], _, _ | _ + 1, [], _, _ | _ + 1, [_], _, _ => rfl
+  | steps + 1, b₀ :: b₁ :: bs, hne, hpd => by
+    simp only [queyranneRecMImpl, queyranneRecM, qSearchMImpl_eq]
+    congr 1 with pair : 1
+    split
+    · rename_i i1 h1
+      split
+      · rename_i i2 h2
+        rw [queyranneRecMImpl_eq ask steps, mergeBlocks, Finset.disjUnion_eq_union,
+          List.erase_eq_eraseIdx (b₀ :: b₁ :: bs), h1, List.erase_eq_eraseIdx, h2]
+      · rfl
+    · rfl
+
+/-- Compiler implementation of `queyranneM` replacing `Finset.union` (`O(|A| * |b|)`
+element-equality checks in `Multiset.ndunion`) with `Finset.disjUnion` (`List.append`) and
+`List.eraseIdx` along the pairwise-disjoint block partition. -/
+def queyranneMImpl {m : Type → Type*} [Monad m] {V β : Type} [DecidableEq V]
+    [Add β] [LT β] [DecidableLT β] (ask : Finset V → m β) (vs : List V) :
+    m (QCutResult V β) :=
+  let u := vs.eraseDups
+  queyranneRecMImpl ask (u.length - 2) (u.map ({·}))
+    (List.forall_mem_map.mpr fun v _ => Finset.singleton_nonempty v)
+    (List.pairwise_map.mpr ((List.nodup_eraseDups (l := vs)).imp Finset.disjoint_singleton.mpr))
+
+/-- Proved compiler replacement of `queyranneM` by `queyranneMImpl`. -/
+@[csimp] theorem queyranneM_eq_queyranneMImpl : @queyranneM = @queyranneMImpl := by
+  funext m _ V β _ _ _ _ ask vs
+  exact (queyranneRecMImpl_eq ask (vs.eraseDups.length - 2) (vs.eraseDups.map ({·})) _ _).symm
 
 /-- Pure executable Queyranne algorithm ([Queyranne1998]) minimizing a symmetric submodular
 function `f : Finset V → β` over `vs : List V`. -/
@@ -654,13 +873,6 @@ theorem mem_eraseBlock_iff {V β : Type} [DecidableEq V] {p : Finset V} :
       exact ⟨fun h => h.elim (fun h => ⟨.inl h, (Prod.mk.inj h).1 ▸ hbp⟩)
           (fun ⟨hx, hne⟩ => ⟨.inr hx, hne⟩),
         fun ⟨hx, hne⟩ => hx.imp id fun h => ⟨h, hne⟩⟩
-
-private theorem eraseBlock_eq_eraseP {V β : Type} [DecidableEq V] (p : Finset V)
-    (cs : List (Finset V × β)) :
-    eraseBlock p cs = cs.eraseP (fun c => decide (c.1 = p)) := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih => simp [eraseBlock, List.eraseP_cons, ih]
 
 /-- Erasing a block present in `cs` reduces its length by `1`. -/
 theorem length_eraseBlock {V β : Type} [DecidableEq V] {p : Finset V}

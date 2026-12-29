@@ -31,7 +31,8 @@ says nothing about time or processors. Besides the deviations of the requirement
 the phase, stated in their files, there are two here: the paper drops a merged list with
 more than `c ^ 2` entries, and here the test is a parameter `bound` with
 `c ^ 2 ≤ bound c`; the paper does not state that the graph has no loops and no parallel
-edges, and the theorems fail without that.
+edges. These restrictions apply to the staging theorem. The no-circuit lemma below needs
+only that the received edges form a forest.
 
 ## Main definitions
 
@@ -45,6 +46,8 @@ edges, and the theorems fail without that.
 * `Cslib.Algorithms.ChongHanLam.requirements_report`: the lists of a thread satisfy the
   requirements after every phase.
 * `Cslib.Algorithms.ChongHanLam.isStaged_report`: the reports are Borůvka stages.
+* `Cslib.Algorithms.ChongHanLam.not_joins_of_mem_full_lists`: when the reports received form a
+  forest, no full edge closes a circuit with the groups and the other full edges.
 * `Cslib.Algorithms.ChongHanLam.upTo_report_eq_msf`: the first `⌊log₂ |V|⌋` reports are
   the minimum spanning forest.
 
@@ -211,5 +214,45 @@ theorem upTo_report_eq_msf [Finite V] (hw : Function.Injective w)
     (hpar : Set.InjOn ends S) (hb : ∀ c, c ^ 2 ≤ bound c) {n : ℕ}
     (hn : Nat.card V < 2 ^ (n + 1)) : upTo (report ends w S bound) n = msf ends w S :=
   (isStaged_report hw hloop hpar hb n).upTo_eq_msf hw hn
+
+/-- **No circuit in a phase.** Suppose the reports received through the next phase form a
+forest. No full edge of that phase closes a circuit with the current groups and the other
+full edges. Reports may repeat edges. -/
+theorem not_joins_of_mem_full_lists {B : ℕ → Set E} {i j : ℕ}
+    (hf : IsAcyclic ends (upTo B (reach i (j + 1)))) {e : E}
+    (he : e ∈ full ends (lists ends w S bound B i j)
+      (between B (reach i j) (reach i (j + 1))))
+    {x y : V} (hxy : ends e = s(x, y)) :
+    ¬Joins ends ((lists ends w S bound B i j).group ∪
+      full ends (lists ends w S bound B i j)
+        (between B (reach i j) (reach i (j + 1))) \ {e}) x y := by
+  have hgroup (k : ℕ) : (lists ends w S bound B i k).group ⊆ upTo B (reach i k) := by
+    induction k with
+    | zero =>
+      rw [lists_zero, group_initial]
+      exact Set.empty_subset _
+    | succ k ih =>
+      rw [lists_succ, ← upTo_union_between B (reach_mono i k.le_succ)]
+      exact Set.union_subset_union ih (fun _ hg => hg.1)
+  -- If the edge had already joined its endpoints, the last cleanup could not have
+  -- retained both entries.
+  have hnot : e ∉ (lists ends w S bound B i j).group := by
+    cases j with
+    | zero =>
+      rw [lists_zero, group_initial]
+      exact Set.notMem_empty _
+    | succ k =>
+      rw [lists_succ] at he ⊢
+      obtain ⟨-, hx, hy⟩ := (mem_full_iff hxy).1 he
+      obtain ⟨-, -, ht, -⟩ := mem_darts_step.1 hx
+      obtain ⟨hy', hs, -⟩ := mem_darts_step.1 hy
+      exact fun hg => (mem_cleanedList.1 (mem_truncatedList.1 ht).1).2
+        ⟨y, hxy, hy', hs.1, Or.inl (Joins.of_mem hg hxy)⟩
+  have ha := hf.mono (hgroup (j + 1))
+  rw [lists_succ] at ha
+  refine fun hj => isAcyclic_iff.1 ha e (Or.inr he) x y hxy (hj.mono ?_)
+  rintro f (hg | ⟨hg, hne⟩)
+  · exact ⟨Or.inl hg, fun h => hnot (h ▸ hg)⟩
+  · exact ⟨Or.inr hg, hne⟩
 
 end Cslib.Algorithms.ChongHanLam

@@ -15,19 +15,27 @@ import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Strict-PPT composition with linear-reply callees and request-cost closure
+# Strict-PPT composition with request-polynomial and linear-reply callees
 
-When a strict-PPT callee's encoded replies are bounded linearly in the encoded request length plus
-a polynomially bounded function of the security parameter (independently of the callee's stored
-state), any strict-PPT caller with a polynomially bounded per-activation `WordInterface.requestCost`
-budget composes with it into a strict-PPT family, without requiring the caller's additive state
-growth to ignore `PPTParam.replyBound`. Computable unary polynomials majorizing the caller's
-request-cost budget and the additive offset cap every internal request length and therefore yield a
-state-independent internal reply cap for `PPTCertificate.compOfReachable`.
+When a strict-PPT callee's encoded replies are bounded by a polynomial in the encoded `PPTParam`
+and the encoded request length (independently of the callee's stored state), any strict-PPT caller
+with a polynomially bounded per-activation `WordInterface.requestCost` budget composes with it into
+a strict-PPT family, without requiring the caller's additive state growth to ignore
+`PPTParam.replyBound`. Computable unary polynomials majorizing the caller's request-cost budget and
+the callee's reply bound cap every internal request length and therefore yield a state-independent
+internal reply cap for `PPTCertificate.compOfReachable`.
 
 This generalizes `Machine.IsPPTFamily.comp_of_replyBounded_cost` from parameter-only reply bounds
-to request-linear reply bounds (such as stateful word-state simulators whose replies echo
-query-derived payloads). It also records closure of `AdversaryRequestCostBounded` under `compSim`.
+to request-polynomial reply bounds (`Machine.IsRequestReplyBounded`), including request-linear
+reply bounds `cR * |q| + dR κ` (such as stateful word-state simulators whose replies echo
+query-derived payloads) as a direct specialization. It also records closure of
+`AdversaryRequestCostBounded` under `compSim`.
+
+## Main definitions
+
+* `Cslib.Crypto.Protocols.UC.Machine.IsRequestReplyBounded`: every encoded reply exported by a
+  machine family, from any state, has length at most a polynomial in the encoded parameter and the
+  encoded request.
 
 ## Main results
 
@@ -41,10 +49,16 @@ query-derived payloads). It also records closure of `AdversaryRequestCostBounded
 * `Cslib.Crypto.Protocols.UC.Machine.runFrom_cost_bounds`: a `WordInterface.requestCost`-bounded
   program run against a callee with a bounded state-size potential stays inside the caller's lowered
   support and grows the potential at most linearly in its budget.
-* `Cslib.Crypto.Protocols.UC.Machine.IsPPTFamily.comp_of_linearReply_poly_cost`: composes a
-  strict-PPT caller carrying a `PolyBounded` per-activation request-cost budget with a strict-PPT
-  callee whose replies have length at most `cR * |q| + dR κ` for a `PolynomiallyBounded` offset
-  `dR : ℕ → ℕ`.
+* `Cslib.Crypto.Protocols.UC.Machine.IsRequestReplyBounded.of_linearReply`: every request-linear
+  reply bound `cR * |q| + dR κ` with a `PolynomiallyBounded` offset is request-polynomial.
+* `Cslib.Crypto.Protocols.UC.Machine.IsReplyBounded.requestReplyBounded`: every parameter-only
+  reply bound is request-polynomial.
+* `Cslib.Crypto.Protocols.UC.Machine.IsPPTFamily.comp_of_requestReply_cost`: composes a strict-PPT
+  caller carrying a `PolyBounded` per-activation request-cost budget with a strict-PPT
+  `Machine.IsRequestReplyBounded` callee.
+* `Cslib.Crypto.Protocols.UC.Machine.IsPPTFamily.comp_of_linearReply_poly_cost`: request-linear
+  specialization of `Machine.IsPPTFamily.comp_of_requestReply_cost` for callees whose replies have
+  length at most `cR * |q| + dR κ` with a `PolynomiallyBounded` offset `dR : ℕ → ℕ`.
 * `Cslib.Crypto.Protocols.UC.Machine.IsPPTFamily.comp_of_linearReply_cost`: constant-offset
   specialization of `Machine.IsPPTFamily.comp_of_linearReply_poly_cost` for `cR * |q| + dR`.
 * `Cslib.Crypto.Protocols.UC.AdversaryRequestCostBounded.isPPT_compSim_of_linearReply_poly`:
@@ -162,19 +176,57 @@ theorem Machine.runFrom_cost_bounds {α : Type} {m : Machine I J}
       obtain ⟨hout, hsz⟩ := ih y.1 ((Nat.le_add_right _ _).trans hB₀) y.2 (by omega) x hx'
       exact ⟨⟨y.1, iJ.mem_support_lowerWith_query q y.1 L hr, hout⟩, by omega⟩
 
-/-- Single-activation paired-state growth bound for `comp_of_linearReply_poly_cost`. -/
-private theorem comp_linearReply_preserve
+/-- Every encoded reply that `M` exports, from any state, has length at most a polynomial in the
+encoded parameter and the encoded request. This weakens `Machine.IsReplyBounded`, whose bound
+ignores the request, and contains the request-linear bounds of
+`Machine.IsPPTFamily.comp_of_linearReply_poly_cost`. -/
+@[expose] def Machine.IsRequestReplyBounded (M : ℕ → Finset (Fin n) → Machine I E)
+    (iI : WordInterface I) (iE : WordInterface E) : Prop :=
+  ∃ bound : PPTParam n → List Bool → ℕ,
+    PolyBounded (fun x : PPTParam n × List Bool => (encProd (encPPTParam n) encBits x).length)
+      (fun x => bound x.1 x.2) ∧
+    ∀ (p : PPTParam n) (q : ιE) (s : (M p.secParam p.corrupted).State),
+      ∀ x ∈ OracleComp.support
+          (ProbOracleComp.lowerWith iI p.replyBound (((M p.secParam p.corrupted).handle q).run s)),
+        (iE.reply q x.1).length ≤ bound p (iE.request q)
+
+/-- A reply bound `cR * |q| + dR κ` with a `PolynomiallyBounded` offset is request-polynomial. -/
+theorem Machine.IsRequestReplyBounded.of_linearReply {M : ℕ → Finset (Fin n) → Machine I E}
+    {iI : WordInterface I} {iE : WordInterface E} (cR : ℕ) {dR : ℕ → ℕ}
+    (hdR : PolynomiallyBounded dR)
+    (hreply : ∀ (p : PPTParam n) q s (y : E q × (M p.secParam p.corrupted).State),
+      y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
+        (((M p.secParam p.corrupted).handle q).run s)) →
+      (iE.reply q y.1).length ≤ cR * (iE.request q).length + dR p.secParam) :
+    Machine.IsRequestReplyBounded M iI iE := by
+  obtain ⟨c, d, hcd⟩ := Cslib.polynomiallyBounded_iff_le.mp hdR
+  have hκ : ComputableInPolyTime (fun x : PPTParam n × List Bool => x.1.secParam)
+      (encProd (encPPTParam n) encBits) encUnary := by realize_ppt
+  have hw := (ComputableInPolyTime.snd (encPPTParam n) encBits).polyBounded_length
+  have hκb := hκ.polyBounded
+  exact ⟨fun p w => cR * (encBits w).length + c * (p.secParam + 1) ^ d,
+    by growth_poly [hw, hκb],
+    fun p q s y hy => (hreply p q s y hy).trans (Nat.add_le_add_left (hcd _) _)⟩
+
+/-- A parameter-only reply bound is request-polynomial. -/
+theorem Machine.IsReplyBounded.requestReplyBounded {M : ℕ → Finset (Fin n) → Machine I E}
+    {iI : WordInterface I} {iE : WordInterface E} (h : Machine.IsReplyBounded M iI iE) :
+    Machine.IsRequestReplyBounded M iI iE :=
+  let ⟨bound, hpoly, hle⟩ := h
+  ⟨fun p _ => bound p,
+    hpoly.comp (ComputableInPolyTime.fst (encPPTParam n) encBits).polyBounded_length, hle⟩
+
+/-- Joint state growth of one activation of a request-cost-bounded caller `A` against a callee `D`
+whose replies to requests of cost at most `B₀` fit in `L` bits. -/
+private theorem comp_requestReply_preserve
     {A : ℕ → Finset (Fin n) → Machine J E} {D : ℕ → Finset (Fin n) → Machine I J}
     {iI : WordInterface I} {iJ : WordInterface J} {iE : WordInterface E}
-    (a : PPTCertificate A iJ iE) (d : PPTCertificate D iI iJ)
-    {cG dG cR dR B₀ : ℕ}
-    (hG : ∀ x : PPTParam n × List Bool,
-      d.growth x.1 x.2 ≤ cG * ((encProd (encPPTParam n) encBits x).length + 1) ^ dG)
-    (p : PPTParam n)
+    (a : PPTCertificate A iJ iE) (d : PPTCertificate D iI iJ) {G B₀ L : ℕ} (p : PPTParam n)
+    (hG : ∀ q, (iJ.request q).length + 1 ≤ B₀ → d.growth p (iJ.request q) ≤ G)
     (hreply : ∀ q s (y : J q × (D p.secParam p.corrupted).State),
+      (iJ.request q).length + 1 ≤ B₀ →
       y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
-        (((D p.secParam p.corrupted).handle q).run s)) →
-      (iJ.reply q y.1).length ≤ cR * (iJ.request q).length + dR)
+        (((D p.secParam p.corrupted).handle q).run s)) → (iJ.reply q y.1).length ≤ L)
     (req : iE.Channel × List Bool)
     (st : (A p.secParam p.corrupted).State × (D p.secParam p.corrupted).State)
     (hsends : OracleComp.IsCostBounded iJ.requestCost
@@ -183,11 +235,8 @@ private theorem comp_linearReply_preserve
     (hr : r ∈ OracleComp.support
       (wordHandle (fun κ C => (A κ C).comp (D κ C)) iI iE (a.codec.comp d.codec) p req
         ((a.codec.comp d.codec p.secParam p.corrupted).enc st))) :
-    let L := cR * B₀ + dR
-    let G := cG * (2 * (encPPTParam n p).length + B₀ + 2) ^ dG
     r.2.length ≤ ((a.codec.comp d.codec p.secParam p.corrupted).enc st).length +
       (2 * a.growth (p.withCap L) req.2 + G * B₀) := by
-  intro L G
   let cA := a.codec p.secParam p.corrupted
   let cD := d.codec p.secParam p.corrupted
   dsimp only [wordHandle] at hr
@@ -195,30 +244,83 @@ private theorem comp_linearReply_preserve
   simp only [Machine.comp, StateT.run, ProbOracleComp.lowerWith_map, Functor.map_map] at hr
   supp_cases hr with ⟨⟨⟨rv, sa'⟩, sd'⟩, hv, rfl⟩
   obtain ⟨hout, hcallee⟩ := Machine.runFrom_cost_bounds (L := L) (B₀ := B₀) (G := G)
-    (fun s => (cD.enc s).length) (fun j s z _ hj hz =>
-      ⟨(hreply j s z hz).trans (Nat.add_le_add_right (Nat.mul_le_mul_left cR (by omega)) dR),
-        (d.preserve p (iJ.channel j, iJ.request j) s (iJ.reply j z.1, cD.enc z.2) (by
-          dsimp only [wordHandle]
-          rw [WordCodec.decode_enc, WordInterface.decodeQuery_request]
-          exact OracleComp.mem_supportWith_map_iff.mpr ⟨z, hz, rfl⟩)).trans
-          (Nat.add_le_add_left ((hG (p, iJ.request j)).trans
-            (Nat.mul_le_mul_left cG (Nat.pow_le_pow_left (by enc_len) dG))) _)⟩)
+    (fun s => (cD.enc s).length) (fun j s z _ hj hz => ⟨hreply j s z hj hz,
+      (d.preserve p (iJ.channel j, iJ.request j) s (iJ.reply j z.1, cD.enc z.2) (by
+        rw [wordHandle_canonical]
+        exact OracleComp.mem_supportWith_map_iff.mpr ⟨z, hz, rfl⟩)).trans
+        (Nat.add_le_add_left (hG j hj) _)⟩)
     _ le_rfl hsends st.2 le_rfl ((rv, sa'), sd') hv
   have hcaller : (cA.enc sa').length ≤ (cA.enc st.1).length + a.growth (p.withCap L) req.2 :=
-    a.preserve (p.withCap L) req st.1
-      (iE.reply (iE.decodeQuery req.1 req.2) rv, cA.enc sa') (by
-        simpa only [wordHandle, WordCodec.decode_enc] using
-          OracleComp.mem_supportWith_map_iff.mpr ⟨(rv, sa'), hout, rfl⟩)
+    a.preserve (p.withCap L) req st.1 (iE.reply (iE.decodeQuery req.1 req.2) rv, cA.enc sa') (by
+      simpa only [wordHandle, WordCodec.decode_enc] using
+        OracleComp.mem_supportWith_map_iff.mpr ⟨(rv, sa'), hout, rfl⟩)
   change (encProd cA.enc cD.enc (sa', sd')).length ≤
     (encProd cA.enc cD.enc (st.1, st.2)).length + _
   dsimp only at hcallee
   generalize G * B₀ = gb at hcallee ⊢
   enc_len
 
+/-- Compose a strict-PPT caller `A` with a strict-PPT callee `D` whose replies are polynomial in the
+parameter and the request, given a polynomially bounded per-activation request-cost budget on `A`.
+This contains both `Machine.IsPPTFamily.comp_of_replyBounded_cost` and
+`Machine.IsPPTFamily.comp_of_linearReply_poly_cost`. -/
+theorem Machine.IsPPTFamily.comp_of_requestReply_cost
+    {A : ℕ → Finset (Fin n) → Machine J E} {D : ℕ → Finset (Fin n) → Machine I J}
+    {iI : WordInterface I} {iJ : WordInterface J} {iE : WordInterface E}
+    (hA : Machine.IsPPTFamily A iJ iE) (hD : Machine.IsPPTFamily D iI iJ)
+    (hDR : Machine.IsRequestReplyBounded D iI iJ) (budget : PPTParam n → List Bool → ℕ)
+    (hbudget : PolyBounded (fun x : PPTParam n × List Bool =>
+        (encProd (encPPTParam n) encBits x).length) (fun x => budget x.1 x.2))
+    (sends : ∀ (p : PPTParam n) (req : iE.Channel × List Bool)
+      (s : (A p.secParam p.corrupted).State), OracleComp.IsCostBounded iJ.requestCost
+        (((A p.secParam p.corrupted).handle (iE.decodeQuery req.1 req.2)).run s)
+        (budget p req.2)) :
+    Machine.IsPPTFamily (fun κ C => (A κ C).comp (D κ C)) iI iE := by
+  rcases hA, hD with ⟨⟨a⟩, ⟨d⟩⟩
+  obtain ⟨bR, hbR, hreply⟩ := hDR
+  obtain ⟨cR, dR, hR⟩ := hbR.exists_le
+  obtain ⟨cB, dB, hB⟩ := hbudget.exists_le
+  obtain ⟨cG, dG, hG⟩ := d.growth_poly.exists_le
+  let poly (c e : ℕ) (p : PPTParam n) (B : ℕ) := c * (2 * (encPPTParam n p).length + B + 1) ^ e
+  let B (x : PPTParam n × List Bool) := cB * ((encProd (encPPTParam n) encBits x).length + 1) ^ dB
+  let L (x : PPTParam n × List Bool) := poly cR dR x.1 (B x)
+  have hBpt : ComputableInPolyTime B (encProd (encPPTParam n) encBits) encUnary := by
+    unfold B
+    polytime
+  have hLpt : ComputableInPolyTime L (encProd (encPPTParam n) encBits) encUnary := by
+    unfold L poly
+    realize_ppt
+  have hfit (p : PPTParam n) (w : List Bool) (q : ιJ) (s : (D p.secParam p.corrupted).State)
+      (y : J q × (D p.secParam p.corrupted).State) (hq : (iJ.request q).length + 1 ≤ B (p, w))
+      (hy : y ∈ OracleComp.support (ProbOracleComp.lowerWith iI p.replyBound
+        (((D p.secParam p.corrupted).handle q).run s))) : (iJ.reply q y.1).length ≤ L (p, w) :=
+    (hreply p q s y hy).trans (growth_le_of_request_le hR p hq)
+  have hinner : ComputableInPolyTime (fun x : PPTParam n × List Bool => (x.1.withCap (L x), x.2))
+      (encProd (encPPTParam n) encBits) (encProd (encPPTParam n) encBits) := by
+    realize_ppt [PPTParam.withCap]
+  have haG := a.growth_poly.comp hinner.polyBounded_length
+  have hpL := (ComputableInPolyTime.fst (encPPTParam n) encBits).polyBounded_length
+  have hBpb := hBpt.polyBounded
+  have hcap : ComputableInPolyTime
+      (fun x : PPTParam n × (iE.Channel × List Bool) × List Bool => L (x.1, x.2.1.2))
+      (encHandlerCall (encPPTParam n) (encFinite iE.Channel) encBits) encUnary :=
+    hLpt.comp (g := fun x : PPTParam n × (iE.Channel × List Bool) × List Bool => (x.1, x.2.1.2))
+      (by realize_ppt [encHandlerCall])
+  refine ⟨PPTCertificate.compOfReachable a d (fun x => L (x.1, x.2.1.2)) hcap ?_
+    (fun p w => 2 * a.growth (p.withCap (L (p, w))) w + poly cG dG p (B (p, w)) * B (p, w))
+    (by growth_poly [haG, hpL, hBpb]) fun p req st r hr => ?_⟩
+  · rintro ⟨p, ⟨ch, w⟩, _⟩ _ o t
+    exact repliesFitOn_of_cost (fun q s y hq hy => hfit p w q s y hq hy) o _
+      ((sends p (ch, w) _).mono (hB (p, w))) _ t
+  · exact comp_requestReply_preserve a d p (fun q hq => growth_le_of_request_le hG p hq)
+      (fun q s y hq hy => hfit p req.2 q s y hq hy) req st
+      ((sends p req st.1).mono (hB (p, req.2))) r hr
+
 /-- Compose a strict-PPT caller `A` with a strict-PPT callee `D` whose encoded replies are bounded
 by `cR * |q| + dR κ` independently of `D`'s state, for a `PolynomiallyBounded` offset
 `dR : ℕ → ℕ`, given a polynomially bounded per-activation `WordInterface.requestCost` budget on
-`A`. Unlike `PPTCertificate.isPPT_comp_of_steady_cost`, `A`'s additive state growth may depend on
+`A`. Request-linear specialization of `Machine.IsPPTFamily.comp_of_requestReply_cost`; unlike
+`PPTCertificate.isPPT_comp_of_steady_cost`, `A`'s additive state growth may depend on
 `PPTParam.replyBound`. -/
 theorem Machine.IsPPTFamily.comp_of_linearReply_poly_cost
     {A : ℕ → Finset (Fin n) → Machine J E} {D : ℕ → Finset (Fin n) → Machine I J}
@@ -238,48 +340,8 @@ theorem Machine.IsPPTFamily.comp_of_linearReply_poly_cost
       OracleComp.IsCostBounded iJ.requestCost
         (((A p.secParam p.corrupted).handle (iE.decodeQuery req.1 req.2)).run s)
         (budget p req.2)) :
-    Machine.IsPPTFamily (fun κ C => (A κ C).comp (D κ C)) iI iE := by
-  rcases hA, hD with ⟨⟨a⟩, ⟨d⟩⟩
-  obtain ⟨cB, dB, hBmaj⟩ := hbudget.exists_le
-  obtain ⟨cG, dG, hG⟩ := d.growth_poly.exists_le
-  obtain ⟨cK, dK, hKmaj⟩ := Cslib.polynomiallyBounded_iff_le.mp hdR
-  obtain ⟨B, hBpt, hB⟩ : ∃ B : PPTParam n × List Bool → ℕ,
-      ComputableInPolyTime B (encProd (encPPTParam n) encBits) encUnary ∧
-      ∀ x, budget x.1 x.2 ≤ B x :=
-    ⟨fun x => cB * ((encProd (encPPTParam n) encBits x).length + 1) ^ dB, by polytime, hBmaj⟩
-  obtain ⟨K, hKpt, hK⟩ : ∃ K : ℕ → ℕ,
-      ComputableInPolyTime K encUnary encUnary ∧ ∀ κ, dR κ ≤ K κ :=
-    ⟨fun κ => cK * ((encUnary κ).length + 1) ^ dK, by polytime,
-      fun κ => by simpa only [encUnary_apply, List.length_replicate] using hKmaj κ⟩
-  obtain ⟨L, hLpt, hL⟩ : ∃ L : PPTParam n × List Bool → ℕ,
-      ComputableInPolyTime L (encProd (encPPTParam n) encBits) encUnary ∧
-      ∀ x, L x = cR * B x + K x.1.secParam :=
-    ⟨fun x => cR * B x + K x.1.secParam, by realize_ppt, fun _ => rfl⟩
-  have hinner : ComputableInPolyTime
-      (fun x : PPTParam n × List Bool => (x.1.withCap (L x), x.2))
-      (encProd (encPPTParam n) encBits) (encProd (encPPTParam n) encBits) := by
-    realize_ppt [PPTParam.withCap]
-  have haG := a.growth_poly.comp hinner.polyBounded_length
-  have hpL := (ComputableInPolyTime.fst (encPPTParam n) encBits).polyBounded_length
-  have hBpb := hBpt.polyBounded
-  have hcap : ComputableInPolyTime
-      (fun x : PPTParam n × (iE.Channel × List Bool) × List Bool => L (x.1, x.2.1.2))
-      (encHandlerCall (encPPTParam n) (encFinite iE.Channel) encBits) encUnary :=
-    hLpt.comp (g := fun x : PPTParam n × (iE.Channel × List Bool) × List Bool => (x.1, x.2.1.2))
-      (by realize_ppt [encHandlerCall])
-  refine ⟨PPTCertificate.compOfReachable a d (fun x => L (x.1, x.2.1.2)) hcap ?_
-    (fun p w => 2 * a.growth (p.withCap (L (p, w))) w +
-      cG * (2 * (encPPTParam n p).length + B (p, w) + 2) ^ dG * B (p, w))
-    (by growth_poly [haG, hpL, hBpb]) fun p req st r hr => ?_⟩
-  · rintro ⟨p, ⟨ch, w⟩, _⟩ _ o t
-    exact repliesFitOn_of_cost (fun q s y hq hy => (hreply p q s y hy).trans
-      ((Nat.add_le_add (Nat.mul_le_mul_left cR (Nat.le_of_succ_le hq)) (hK p.secParam)).trans_eq
-        (hL (p, w)).symm))
-      o _ ((sends p (ch, w) _).mono (hB (p, w))) _ t
-  · simpa only [← hL (p, req.2)] using
-      comp_linearReply_preserve a d hG p
-        (fun q s y hy => (hreply p q s y hy).trans (Nat.add_le_add_left (hK p.secParam) _))
-        req st ((sends p req st.1).mono (hB (p, req.2))) r hr
+    Machine.IsPPTFamily (fun κ C => (A κ C).comp (D κ C)) iI iE :=
+  hA.comp_of_requestReply_cost hD (.of_linearReply cR hdR hreply) budget hbudget sends
 
 /-- Compose a strict-PPT caller `A` with a strict-PPT callee `D` whose encoded replies are bounded
 by `cR * |q| + dR` independently of `D`'s state, given a polynomially bounded per-activation

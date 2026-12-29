@@ -420,15 +420,6 @@ theorem totalInfluence_signVal_coord {n : ℕ} (j : Fin n) :
   simpa only [parityOn_singleton, card_singleton, Nat.cast_one] using
     totalInfluence_signVal_parityOn ({j} : Finset (Fin n))
 
-/-- Total influence is negation-invariant on Boolean functions. -/
-theorem totalInfluence_signVal_not {n : ℕ} (f : BooleanFunction n) :
-    totalInfluence (fun x => signVal (!f x)) = totalInfluence (fun x => signVal (f x)) := by
-  rw [totalInfluence_signVal, totalInfluence_signVal]
-  refine expect_congr rfl fun x _ => ?_
-  congr 2
-  ext j
-  simp only [mem_filter, mem_univ, true_and, ne_eq, Bool.not_inj_iff]
-
 /-- The directed even-to-odd hypercube cut functional `μ_eo`:
 `4 * 𝔼_u [1[parity(u) = false] * ∑_j 1[f(u) = false ∧ f(u ⊕ e_j) = true]]`. -/
 noncomputable def evenToOddCut {n : ℕ} (f : BooleanFunction n) : ℝ :=

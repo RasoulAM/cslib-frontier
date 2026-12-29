@@ -8,12 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.Fin.BlockSplit
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Data.Fintype.Card
 public import Mathlib.Data.Fintype.Pi
-public import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Tactic.Linarith
@@ -45,7 +45,6 @@ Lemma 3.7).
 ## Main definitions
 
 * `Cslib.maj3`, `Cslib.majTree`: majorities of three and majority trees.
-* `Cslib.tripleEquiv`: the splitting of `3 ^ (L + 1)` indices into three blocks of `3 ^ L`.
 
 ## Main results
 
@@ -81,16 +80,13 @@ theorem two_ne_of_maj3_ne {a b c y : α} (h : maj3 a b c ≠ y) :
   · exact Or.inl ⟨h, hab ▸ h⟩
   · exact if ha : a = y then Or.inr (Or.inr ⟨ha ▸ Ne.symm hab, h⟩) else Or.inr (Or.inl ⟨ha, h⟩)
 
-/-- The splitting of `3 ^ (L + 1)` leaves into three blocks of `3 ^ L`. -/
-def tripleEquiv (L : ℕ) : Fin 3 × Fin (3 ^ L) ≃ Fin (3 ^ (L + 1)) :=
-  finProdFinEquiv.trans (finCongr (pow_succ' 3 L).symm)
-
 /-- **A majority tree** of depth `L` over `3 ^ L` values: the majority of three of the trees over
 the three blocks. -/
 def majTree : (L : ℕ) → (Fin (3 ^ L) → α) → α
   | 0, f => f ⟨0, by simp⟩
-  | L + 1, f => maj3 (majTree L fun k => f (tripleEquiv L (0, k)))
-      (majTree L fun k => f (tripleEquiv L (1, k))) (majTree L fun k => f (tripleEquiv L (2, k)))
+  | L + 1, f => maj3 (majTree L fun k => f (blockSplit 3 L (0, k)))
+      (majTree L fun k => f (blockSplit 3 L (1, k)))
+      (majTree L fun k => f (blockSplit 3 L (2, k)))
 
 /-! ### Majority trees over weighted outcomes
 
@@ -130,11 +126,11 @@ theorem sum_majTree_succ_ne_le (hw : ∀ ω, 0 ≤ w ω) (val : Ω → α) (y : 
   set P : (Fin (3 ^ L) → Ω) → ℝ := fun U => ∏ k, w (U k)
   set Q : (Fin (3 ^ L) → Ω) → ℝ := fun U => if majTree L (val ∘ U) ≠ y then P U else 0
   let e : (Fin (3 ^ (L + 1)) → Ω) ≃ (Fin 3 → Fin (3 ^ L) → Ω) :=
-    (Equiv.arrowCongr (tripleEquiv L).symm (Equiv.refl Ω)).trans (Equiv.curry _ _ _)
+    (Equiv.arrowCongr (blockSplit 3 L).symm (Equiv.refl Ω)).trans (Equiv.curry _ _ _)
   have hprod (V) : ∏ i, w (V i) = P (e V 0) * P (e V 1) * P (e V 2) := by
     rw [← Fin.prod_univ_three (fun j => P (e V j)),
       ← Fintype.prod_prod_type' (fun j k => w (e V j k))]
-    exact (Fintype.prod_equiv (tripleEquiv L) _ _ fun _ => rfl).symm
+    exact (Fintype.prod_equiv (blockSplit 3 L) _ _ fun _ => rfl).symm
   calc ∑ V : Fin (3 ^ (L + 1)) → Ω with majTree (L + 1) (val ∘ V) ≠ y, ∏ i, w (V i)
       = ∑ U : Fin 3 → Fin (3 ^ L) → Ω,
           if maj3 (majTree L (val ∘ U 0)) (majTree L (val ∘ U 1)) (majTree L (val ∘ U 2)) ≠ y

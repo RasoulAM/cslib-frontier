@@ -20,6 +20,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
 import CslibFrontier.Foundations.BooleanAnalysis.Majority
 import CslibFrontier.Foundations.BooleanAnalysis.MajorityFourier
 import CslibFrontier.Foundations.BooleanAnalysis.NoiseSensitivityInfluence
+import CslibFrontier.Foundations.BooleanAnalysis.ThresholdDerivative
 import CslibFrontier.Foundations.BooleanAnalysis.Unate
 import CslibFrontier.Foundations.Data.BitString.AgreeExpect
 import CslibFrontier.Foundations.Data.Finset.Expect
@@ -183,12 +184,8 @@ theorem totalInfluence_majority_eq_card_mul_centralBinom (m : ℕ) :
       have hderiv (i : Fin (2 * (s + 1))) (x : BitString (2 * (s + 1))) :
           derivative i (fun y => signVal (majority (2 * (s + 1)) y)) x =
             if #{l ∈ univ.erase i | x l = true} = s then 1 else 0 := by
-        have ht : weight (update x i true) = weight (update x i false) + 1 := by
-          rw [← weight_update_true (x := update x i false) (i := i) (by simp), update_idem]
-        rw [derivative, card_filter_erase_eq_weight_update_false, majority, threshold_apply,
-          threshold_apply, ht, show (2 * (s + 1) + 1) / 2 = s + 1 by omega]
-        simp only [signVal, decide_eq_true_eq]
-        split_ifs <;> first | omega | norm_num
+        simpa [majority, show (2 * (s + 1) + 1) / 2 = s + 1 by omega] using
+          derivative_signVal_threshold (n := 2 * (s + 1)) (j := s + 1) (Nat.succ_pos s) i x
       simp only [fourierCoeff_singleton_eq_expect_derivative, hderiv, expect_ite_card_filter_eq,
         card_erase_of_mem (mem_univ _), card_univ, Fintype.card_fin,
         show 2 * (s + 1) - 1 = 2 * s + 1 by omega, choose_two_mul_sub_one_div_pow,
