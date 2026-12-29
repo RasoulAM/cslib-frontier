@@ -9,6 +9,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
+import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
@@ -685,6 +686,22 @@ register_result "sh-max-two-csp-eight-labels-search-approximation" where
     deterministic and bounded-error seeded multitape algorithms cannot guarantee a retained \
     fraction ρ > 1 − 1/(9 · 2^77) in time 2^O((k + 1)^p) times a polynomial in the input \
     encoding length for 0 < p < 1, whether k counts listed constraints or declared vertices."
+
+register_result "sh-gap-label-cover" where
+  title := "Label Cover edge-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapLabelCover_power_lower_bounds]
+  scope := "On well-formed total-projection instances with 128² left labels and 128 right labels, \
+    distinguish perfect completeness from value at most 1 − 2⁻⁶². Under SH and randomized SH, \
+    respectively, this rules out deterministic and bounded-error seeded multitape solvers in \
+    worst-case time 2^O((m + 1)^p) times a polynomial in the encoded input length for 0 < p < 1, \
+    where m counts listed projection edge occurrences."
 
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"

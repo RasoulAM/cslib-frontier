@@ -41,6 +41,9 @@ Cover, which applies parallel repetition after loop removal in
 
 * `Cslib.PCP.Encoded.LabelCoverIncidence.satisfiable_reduce`: perfect completeness.
 * `Cslib.PCP.Encoded.LabelCoverIncidence.half_unsatVal_le_reduce`: the factor-two gap bound.
+* `Cslib.PCP.Encoded.LabelCoverIncidence.mapsTo_reduce`: maps both sides of the gap promise.
+* `Cslib.PCP.Encoded.LabelCoverIncidence.length_edges_reduce_le` and
+  `Cslib.PCP.Encoded.LabelCoverIncidence.wellFormed_reduce`: linear edge growth and endpoint bounds.
 * `Cslib.PCP.Encoded.LabelCoverIncidence.noParallelEdges_reduce`: loopless inputs give outputs
   without parallel edges.
 * `Cslib.PCP.Encoded.LabelCoverIncidence.isPolyTime_reduce`: native polynomial-time compilation
@@ -123,6 +126,37 @@ def reduce (pairs : List (α × α)) (a b : α) (g : Graph (α → α → Bool))
   if g.edges.any (fun d => !(pairs.any fun p => d.constraint p.1 p.2)) then
     contradiction a b
   else incidence pairs (a, a) g
+
+/-- Two projection edges per source occurrence, or two edges in the fixed contradiction. -/
+theorem length_edges_reduce_le (pairs : List (α × α)) (a b : α) (g : Graph (α → α → Bool)) :
+    (reduce pairs a b g).edges.length ≤ 2 * g.edges.length + 2 := by
+  unfold reduce
+  split
+  · change 2 ≤ 2 * g.edges.length + 2
+    omega
+  · rw [length_edges_incidence]
+    exact Nat.le_add_right _ _
+
+/-- Incidence vertex numbers and the original endpoints are in range on a well-formed input. -/
+theorem wellFormed_reduce (pairs : List (α × α)) (a b : α)
+    {g : Graph (α → α → Bool)} (h : g.WellFormed) : (reduce pairs a b g).WellFormed := by
+  unfold reduce
+  split
+  · intro e he
+    simp only [contradiction, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl <;> norm_num [contradiction]
+  · intro e he
+    obtain ⟨⟨d, i⟩, hdi, he⟩ := List.mem_flatMap.mp he
+    have hi : i < g.edges.length := by
+      obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp hdi)
+      exact hi
+    have hd := h d (List.fst_mem_of_mem_zipIdx hdi)
+    simp only [block, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · change i < g.vertices + g.edges.length ∧ d.src < g.vertices + g.edges.length
+      exact ⟨by omega, Nat.lt_of_lt_of_le hd.1 (Nat.le_add_right _ _)⟩
+    · change i < g.vertices + g.edges.length ∧ d.dst < g.vertices + g.edges.length
+      exact ⟨by omega, Nat.lt_of_lt_of_le hd.2 (Nat.le_add_right _ _)⟩
 
 /-- **The reduction of a loopless binary constraint graph is a Label Cover instance without
 parallel edges.** -/
@@ -220,6 +254,24 @@ theorem satisfiable_reduce (pairs : List (α × α)) (hpairs : ∀ p, p ∈ pair
     simpa using ⟨σ (g.edges.get i).src, σ (g.edges.get i).dst, hpairs _, hσ i⟩]
   exact satisfiable_incidence pairs (a, a) ⟨σ, hσ⟩
 
+/-- The incidence reduction maps both sides of the 2-CSP gap promise into the projection gap
+promise, halving the guaranteed fraction of violated constraints. -/
+theorem mapsTo_reduce (pairs : List (α × α)) (hpairs : ∀ p, p ∈ pairs) (a b : α) (hab : a ≠ b)
+    (s : ℝ) :
+    Set.MapsTo (reduce pairs a b) (GapTwoCSP α s).yes
+      (GapLabelCover (α × α) α 1 ((1 + s) / 2)).yes ∧
+    Set.MapsTo (reduce pairs a b) (GapTwoCSP α s).no
+      (GapLabelCover (α × α) α 1 ((1 + s) / 2)).no := by
+  constructor
+  · intro g hg
+    simp only [GapLabelCover, PromiseProblem.mem_yes_gapMax,
+        (ConstraintGraph.unsatVal_eq_zero_iff _).mpr
+          (satisfiable_reduce pairs hpairs a b (mem_yes_GapTwoCSP.mp hg))]
+    norm_num
+  · intro g hg
+    simp only [GapTwoCSP, GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
+    constructor <;> linarith [half_unsatVal_le_reduce pairs a b hab g]
+
 section Runtime
 
 variable [Fintype α]
@@ -262,14 +314,8 @@ theorem polyTimeReducible_GapTwoCSP_GapLabelCover {α : Type} [Fintype α] [Deci
     PromiseProblem.PolyTimeReducible (Graph.encoding encConstraintTable)
       (Graph.encoding (encPi encA)) (GapTwoCSP α s)
       (GapLabelCover (α × α) α 1 ((1 + s) / 2)) := by
-  refine ⟨LabelCoverIncidence.reduce pairs a b,
-    LabelCoverIncidence.isPolyTime_reduce pairs a b encA, fun g hg => ?_, fun g hg => ?_⟩
-  · simp only [GapLabelCover, PromiseProblem.mem_yes_gapMax,
-      (ConstraintGraph.unsatVal_eq_zero_iff _).mpr
-        (LabelCoverIncidence.satisfiable_reduce pairs hpairs a b (mem_yes_GapTwoCSP.mp hg))]
-    norm_num
-  · simp only [GapTwoCSP, GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
-    constructor <;> linarith [LabelCoverIncidence.half_unsatVal_le_reduce pairs a b hab g]
+  exact ⟨LabelCoverIncidence.reduce pairs a b, LabelCoverIncidence.isPolyTime_reduce pairs a b encA,
+    LabelCoverIncidence.mapsTo_reduce pairs hpairs a b hab s⟩
 
 /-- Label Cover with left alphabet of `128²` symbols and right alphabet of `128` symbols is
 NP-hard at the constant soundness `1 - 2⁻⁶²`. Arbitrarily small soundness, with growing alphabets,
