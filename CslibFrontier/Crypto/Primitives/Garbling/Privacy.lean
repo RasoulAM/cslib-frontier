@@ -18,7 +18,6 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Simulation-based privacy of garbled circuits
@@ -214,15 +213,10 @@ private theorem hybridView_eq_of_le (C : Circuit σ n m) (I : Interpretation σ 
     (hj : n + C.size ≤ j) (key : Wire n C.size × Bool → K) (perm : Wire n C.size → Bool)
     (R : Row C.topology → K × Bool) (O O' : Slot C.topology → K × Bool) :
     hybridView C I F tw x j key perm R O = hybridView C I F tw x j key perm R O' := by
-  have hno : ∀ r k, ¬ IsTarget (activeColour C I x perm) j r k := fun r k h => by
-    have := Wire.toNat_lt (C.topology.wires r.1 k)
-    have := h.2
-    omega
-  ext1
-  · funext r
-    simp only [hybridView, hno, ite_false]
-  · rfl
-  · rfl
+  have hno (r : Row C.topology) (k : Fin (C.topology.arity r.1)) :
+      ¬ IsTarget (activeColour C I x perm) j r k := fun h =>
+    absurd h.2 (by have := Wire.toNat_lt (C.topology.wires r.1 k); omega)
+  exact View.ext (funext fun r => by simp only [hybridView, hno, ite_false]) rfl rfl
 
 /-- The keyed function at the slot's own key and tweak. -/
 private def realOracle (C : Circuit σ n m) (F : K → T → K × Bool) (tw : Slot C.topology → T)
@@ -262,8 +256,8 @@ private theorem hybridView_update (C : Circuit σ n m) (I : Interpretation σ Bo
             I (C.program.lines r.1).op fun k => r.2 k + perm ((C.program.lines r.1).wires k) := by
           rw [C.program.trace_gate]
           congr 1 with k : 1
-          simp [hρ k, activeColour, add_assoc, BooleanRing.add_self]
-        simp [activeColour, htrace] at hc
+          simp only [hρ k, activeColour, add_assoc, BooleanRing.add_self, add_zero]
+        exact (Bool.eq_not_self _).mp (by rwa [activeColour, htrace] at hc)
       · refine Finset.sum_congr rfl fun i _ => ?_
         simp only [realOracle]
         split_ifs with ht
@@ -274,13 +268,13 @@ private theorem hybridView_update (C : Circuit σ n m) (I : Interpretation σ Bo
         · rw [Function.update_of_ne]
           intro heq
           obtain ⟨hwi, hc⟩ := Prod.mk.inj heq
-          exact ht ⟨by simp [hwi, hc], hwi ▸ hw⟩
+          exact ht ⟨hwi.symm ▸ hc.trans_ne (Bool.not_ne_self _), hwi ▸ hw⟩
   · funext i
     simp only [hybridView, encode, inputEncoding]
     rw [Function.update_of_ne]
     intro heq
     obtain ⟨rfl, hc⟩ := Prod.mk.inj heq
-    simp [activeColour] at hc
+    exact Bool.not_ne_self _ hc.symm
   · rfl
 
 /-- A map from a uniform input whose values are fixed off a set `U` of coordinates, and whose
@@ -296,12 +290,13 @@ private theorem uniformOfFintype_map_eq_of_shift {Ω ι L : Type} [Fintype Ω] [
   have hf : f = extend ∘ fun ω (i : {i // U i}) => f ω i := by
     funext ω i
     by_cases h : U i
-    · simp [extend, h]
-    · simp [extend, h, hout ω i h]
+    · simp only [Function.comp_apply, extend, dite_eq_left h]
+    · simp only [Function.comp_apply, extend, dite_eq_right h, hout ω i h]
   rw [hf, ← PMF.map_comp, Cslib.Probability.PMF.uniformOfFintype_map_of_shift]
   intro c
   obtain ⟨e, he⟩ := hshift (fun i => if h : U i then c ⟨i, h⟩ else 0)
-  exact ⟨e, fun ω => funext fun i => by simp [he _ _ i.property, i.property]⟩
+  exact ⟨e, fun ω => funext fun i => by
+    simp only [Pi.add_apply, he _ _ i.property, dite_eq_left i.property]⟩
 
 variable [Fintype K] [Nonempty K]
 
@@ -365,7 +360,11 @@ theorem flatMap_range_two_pow_finRange_eq_ofFn {α : Type} {a : ℕ} (ha : a = 2
       List.ofFn fun j : Fin 8 =>
         F (j.val / 2) (Fin.cast ha.symm ⟨j.val % 2, Nat.mod_lt _ (by decide)⟩) := by
   subst ha
-  simp [List.range_succ, List.finRange_succ, List.ofFn_succ]
+  simp only [Nat.reducePow, List.range_succ, List.range_zero, List.nil_append, List.flatMap_cons,
+    List.flatMap_nil, List.finRange_succ, List.finRange_zero, List.map_cons, List.map_nil,
+    List.append_nil, List.cons_append, List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ,
+    Fin.cast_refl, id_eq, Nat.reduceDiv, Nat.reduceMod]
+  rfl
 
 /-- Every argument slot of `τ` appears in the canonical enumeration `slotEnum τ`. -/
 theorem mem_slotEnum (τ : Circuit.Topology n m s) (p : Slot τ) : p ∈ slotEnum τ := by
@@ -455,15 +454,9 @@ theorem hybridGame_zero (C : Circuit σ n m) (I : Interpretation σ Bool)
     (D : View C.topology K → ProbComp Bool) :
     hybridGame C I F tw x D 0 = realGame C I F tw x D := by
   have hv : ∀ key perm R, hybridView C I F tw x 0 key perm R (realOracle C F tw key) =
-      (garbleWith C I F tw key perm).view x := by
-    intro key perm R
-    ext1
-    · funext r
-      rw [hybridView_realOracle_table, ite_eq_right]
-      · rfl
-      · exact fun ⟨_, _, hk⟩ => Nat.not_lt_zero _ hk
-    · rfl
-    · rfl
+      (garbleWith C I F tw key perm).view x := fun key perm R =>
+    View.ext (funext fun r => (hybridView_realOracle_table ..).trans
+      (ite_eq_right fun ⟨_, _, hk⟩ => Nat.not_lt_zero _ hk)) rfl rfl
   simp only [hybridGame, realGame, garble, hv, rhl_inline, ProbComp.eval_uniform, PMF.bind_const]
 
 /-- Every hybrid from `n + C.size` on is the simulated experiment. -/
@@ -496,30 +489,35 @@ theorem hybridGame_of_le (C : Circuit σ n m) (I : Interpretation σ Bool)
         C.program.trace I x (C.outputs o)
       rw [add_comm, ← add_assoc, BooleanRing.add_self, zero_add]
   simp only [hybridGame, simGame, simulate, hv, rhl_inline, ProbComp.eval_uniform]
-  conv_rhs =>
-    enter [2, A]
-    rw [← PMF.bind_const (PMF.uniformOfFintype (Wire n C.size → K))
-      ((PMF.uniformOfFintype (Row C.topology → K × Bool)).bind fun R =>
-        ProbComp.eval (D (simulateWith C.topology F tw (C.eval I x) A R)))]
-  relabel_uniform (fun p : (Wire n C.size × Bool → K) × (Wire n C.size → Bool) =>
+  refine (show _ = (PMF.uniformOfFintype ((Wire n C.size × Bool → K) × (Wire n C.size → Bool))).bind
+      fun p => (PMF.uniformOfFintype (Row C.topology → K × Bool)).bind fun R =>
+        ProbComp.eval (D (simulateWith C.topology F tw (C.eval I x)
+          (fun w => (p.1 (w, activeColour C I x p.2 w), activeColour C I x p.2 w)) R)) by
+    simp only [← Cslib.Probability.PMF.uniformOfFintype_prod, rhl_inline]).trans ?_
+  refine (Eq.trans ?_ (show ((PMF.uniformOfFintype ((Wire n C.size → K × Bool) ×
+      (Wire n C.size → K))).bind fun p =>
+        (PMF.uniformOfFintype (Row C.topology → K × Bool)).bind fun R =>
+          ProbComp.eval (D (simulateWith C.topology F tw (C.eval I x) p.1 R))) = _ by
+    simp only [← Cslib.Probability.PMF.uniformOfFintype_prod, rhl_inline, PMF.bind_const]))
+  rhl_prob_le
+  rhl_rnd using (fun p : (Wire n C.size × Bool → K) × (Wire n C.size → Bool) =>
     (fun w => (p.1 (w, C.program.trace I x w + p.2 w), C.program.trace I x w + p.2 w),
      fun w => p.1 (w, !(C.program.trace I x w + p.2 w)))) with p
-  · rintro ⟨key₁, perm₁⟩ ⟨key₂, perm₂⟩ h
-    obtain ⟨hA, hB⟩ := Prod.mk.inj h
-    have hperm : perm₁ = perm₂ := funext fun w => by
-      have hc := congrArg Prod.snd (congr_fun hA w)
-      simpa only [← add_assoc, BooleanRing.add_self, zero_add] using
-        congrArg (C.program.trace I x w + ·) hc
-    refine Prod.ext (funext fun ⟨w, c⟩ => ?_) hperm
-    subst hperm
-    by_cases hc : c = C.program.trace I x w + perm₁ w
-    · subst hc
-      exact congrArg Prod.fst (congr_fun hA w)
-    · rw [Bool.eq_not_of_ne hc]
-      exact congr_fun hB w
-  · simp only [Fintype.card_prod, Fintype.card_pi, Fintype.card_bool, Finset.prod_const,
-      Finset.card_univ, mul_pow]
-    rw [mul_two, pow_add, mul_right_comm]
+  · exact Game.PRHL.rhl_refl _ fun _ _ => rfl
+  · refine (Fintype.bijective_iff_injective_and_card _).mpr ⟨?_, ?_⟩
+    · rintro ⟨key₁, perm₁⟩ ⟨key₂, perm₂⟩ h
+      obtain ⟨hA, hB⟩ := Prod.mk.inj h
+      have hperm : perm₁ = perm₂ := funext fun w => by
+        simpa only [← add_assoc, BooleanRing.add_self, zero_add] using
+          congrArg (C.program.trace I x w + ·) (congrArg Prod.snd (congr_fun hA w))
+      refine Prod.ext (funext fun ⟨w, c⟩ => ?_) hperm
+      subst hperm
+      by_cases hc : c = C.program.trace I x w + perm₁ w
+      · exact hc ▸ congrArg Prod.fst (congr_fun hA w)
+      · exact (Bool.eq_not_of_ne hc) ▸ congr_fun hB w
+    · simp only [Fintype.card_prod, Fintype.card_pi, Fintype.card_bool, Finset.prod_const,
+        Finset.card_univ, mul_pow]
+      rw [mul_two, pow_add, mul_right_comm]
 
 /-- Against the keyed oracle, reduction `j` plays hybrid `j`. -/
 theorem eval_realExperiment_reduction (C : Circuit σ n m) (I : Interpretation σ Bool)
@@ -579,17 +577,15 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
     congr 1
     refine Finset.sum_congr rfl fun k _ => ?_
     rw [ite_eq_right fun ⟨hk, heq⟩ => hr ⟨k, hk, heq ▸ Nat.lt_succ_self _⟩]
-  have houtR : ∀ ω r, ¬ IsHidden a (j + 1) r → Tr ω r = z r := by
-    intro ω r hr
+  have houtR : ∀ ω r, ¬ IsHidden a (j + 1) r → Tr ω r = z r := fun ω r hr => by
     simp only [Tr, hybridView, z, garbleTable, rowMask, realOracle, ite_self]
-    rw [ite_eq_right hr]
+    exact ite_eq_right hr
   have hshiftR : ∀ c : Row C.topology → K × Bool, ∃ e : Equiv.Perm Ω,
-      ∀ ω r, IsHidden a (j + 1) r → Tr (e ω) r = Tr ω r + c r := by
-    intro c
-    refine ⟨Equiv.addRight (0, c), fun ω r hr => ?_⟩
-    simp only [Tr, hybridView, Equiv.coe_addRight]
-    rw [ite_eq_left hr, ite_eq_left hr]
-    rfl
+      ∀ ω r, IsHidden a (j + 1) r → Tr (e ω) r = Tr ω r + c r := fun c =>
+    ⟨Equiv.addRight (0, c), fun ω r hr => by
+      simp only [Tr, hybridView, Equiv.coe_addRight]
+      rw [ite_eq_left hr, ite_eq_left hr]
+      rfl⟩
   have hshiftL : ∀ c : Row C.topology → K × Bool, ∃ e : Equiv.Perm Ω,
       ∀ ω r, IsHidden a (j + 1) r → Tl (e ω) r = Tl ω r + c r := by
     intro c
@@ -599,17 +595,16 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
     let δ : T → K × Bool := fun t =>
       ∑ p : Slot C.topology, if tw p = t ∧ First p then c p.1 else 0
     refine ⟨Equiv.addRight (δ, c), fun ω r hr => ?_⟩
+    simp only [Tl, hybridView, Equiv.coe_addRight]
     by_cases h : IsHidden a j r
-    · simp only [Tl, hybridView, Equiv.coe_addRight]
-      rw [ite_eq_left h, ite_eq_left h]
+    · rw [ite_eq_left h, ite_eq_left h]
       rfl
-    · simp only [Tl, hybridView, Equiv.coe_addRight]
-      rw [ite_eq_right h, ite_eq_right h]
+    · rw [ite_eq_right h, ite_eq_right h]
       have hfst : (ω + (δ, c)).1 = ω.1 + δ := rfl
       rw [hfst]
       simp only [Pi.add_apply]
-      have hδ : ∀ k, δ (tw ⟨r, k⟩) = if First ⟨r, k⟩ then c r else 0 := by
-        intro k
+      have hδ (k : Fin (C.topology.arity r.1)) :
+          δ (tw ⟨r, k⟩) = if First ⟨r, k⟩ then c r else 0 := by
         simp only [δ]
         rw [Fintype.sum_eq_single ⟨r, k⟩ fun p hp => ite_eq_right fun h => hp (htw h.1)]
         simp only [true_and]
@@ -617,10 +612,11 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
       have htk₁ : IsTarget a j r k₁ :=
         ⟨hk₁, Classical.byContradiction fun _ => h ⟨k₁, hk₁, by omega⟩⟩
       let S := Finset.univ.filter fun k => IsTarget a j r k
-      have hS : S.Nonempty := ⟨k₁, by simp [S, htk₁]⟩
+      have hS : S.Nonempty := ⟨k₁, Finset.mem_filter.mpr ⟨Finset.mem_univ _, htk₁⟩⟩
       let k₀ := S.min' hS
       have hk₀ : First ⟨r, k₀⟩ :=
-        ⟨(Finset.mem_filter.mp (S.min'_mem hS)).2, fun k hk => S.min'_le k (by simp [S, hk])⟩
+        ⟨(Finset.mem_filter.mp (S.min'_mem hS)).2,
+          fun k hk => S.min'_le k (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hk⟩)⟩
       have hk₀u : ∀ k, First ⟨r, k⟩ → k = k₀ :=
         fun k hk => le_antisymm (hk.2 k₀ hk₀.1) (hk₀.2 k hk.1)
       have hsplit : (∑ k, if IsTarget a j r k then ω.1 (tw ⟨r, k⟩) + δ (tw ⟨r, k⟩) else
@@ -630,7 +626,9 @@ theorem eval_idealExperiment_reduction (C : Circuit σ n m) (I : Interpretation 
           ∑ k, if IsTarget a j r k then δ (tw ⟨r, k⟩) else 0 := by
         rw [← Finset.sum_add_distrib]
         refine Finset.sum_congr rfl fun k _ => ?_
-        split_ifs <;> simp
+        split_ifs
+        · rfl
+        · exact (add_zero _).symm
       have hδsum : (∑ k, if IsTarget a j r k then δ (tw ⟨r, k⟩) else 0) = c r := by
         rw [Fintype.sum_eq_single k₀]
         · rw [ite_eq_left hk₀.1, hδ, ite_eq_left hk₀]

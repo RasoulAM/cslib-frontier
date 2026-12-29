@@ -23,7 +23,6 @@ import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Ring
 
 /-!
@@ -140,10 +139,8 @@ private theorem closeTo_uniformPerm_forgetful
       (Q.choose 2 : ℝ≥0) * (Fintype.card State : ℝ≥0)⁻¹ := by
     exact_mod_cast hreal
   have hpos : (Fintype.card State : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  calc (Game.advantage _ _ : ℝ≥0∞)
-      ≤ ((Q.choose 2 : ℝ≥0) * (Fintype.card State : ℝ≥0)⁻¹ : ℝ≥0) := ENNReal.coe_le_coe.mpr hnn
-    _ = (Q.choose 2 : ℝ≥0∞) * (Fintype.card State : ℝ≥0∞)⁻¹ := by
-        rw [ENNReal.coe_mul, ENNReal.coe_inv hpos, ENNReal.coe_natCast, ENNReal.coe_natCast]
+  simpa only [ENNReal.coe_mul, ENNReal.coe_inv hpos, ENNReal.coe_natCast] using
+    ENNReal.coe_le_coe.mpr hnn
 
 private noncomputable def idealWith [DecidableEq In] [Fintype Digest] [Nonempty Digest] {S : Type}
     (h : (q : PermQuery State) → StateT S PMF State) :
@@ -179,7 +176,7 @@ private theorem runWith_idealWith_eq_bind_uniform [Fintype In] [DecidableEq In]
   let relate : S × List (In × Digest) → PMF (S × (In → Digest)) :=
     fun (s, D) => (RandomOracle.complete dist (RandomOracle.ofList D)).map fun f => (s, f)
   have hsim := ProbOracleComp.runWith_map_fst_simulation_of_invariant (idealWith h) (eagerWith h)
-    relate (fun _ => True) (by simp) (fun q ⟨s, D⟩ _ => by
+    relate (fun _ => True) (fun _ _ _ _ _ _ => trivial) (fun q ⟨s, D⟩ _ => by
       cases q with
       | inl x =>
         have hcomp := congrArg (PMF.map fun (d, f) => (d, (s, f)))
@@ -199,13 +196,8 @@ private theorem runWith_idealWith_eq_bind_uniform [Fintype In] [DecidableEq In]
     (fun q s => ProbOracleComp.runWith h (evalConst f q) s) Prod.fst (fun st => st.2 = f)
     (fun q ⟨s, g⟩ hg a st' hm => by
       subst hg
-      cases q with
-      | inl x =>
-        supp_cases hm [eagerWith]
-        rfl
-      | inr pq =>
-        supp_cases hm [eagerWith]
-        rfl)
+      cases q <;> supp_cases hm [eagerWith]
+      all_goals rfl)
     (fun q ⟨s, g⟩ hg => by
       subst hg
       cases q with
@@ -287,7 +279,11 @@ private theorem idealWith_attachTails_eq_idealSplit [DecidableEq In]
           have hlk := attachTails_lookup stateEquiv hT x
           rw [hl, Option.map_eq_none_iff] at hlk
           simp only [idealSplit, Cslib.memoize_of_none _ _ _ hlk, rhl_inline]
-          relabel_uniform stateEquiv.symm
+          refine (Probability.PMF.uniformOfFintype_bind_bind_equiv (Equiv.refl _)
+            (fun p : Digest × Tail => PMF.pure (p.1, P, (x, stateEquiv.symm p) :: T))).trans ?_
+          rhl_prob_le
+          rhl_rnd using stateEquiv.symm with p
+          rhl_pure
           simp only [Equiv.apply_symm_apply])
     prog ([], [])
   simpa only [relate, attachTails, rhl_inline] using hsim
@@ -300,7 +296,7 @@ private lemma attachTails_badOut_le [Fintype Tail] [Nonempty Tail]
         ((D.length * P.length : ℕ) : ℝ≥0∞) * (Fintype.card Tail : ℝ≥0∞)⁻¹
   | [] => by
     simp only [attachTails, List.length_nil, zero_mul, Nat.cast_zero, PMF.toOuterMeasure_pure_apply]
-    simp
+    rw [ite_eq_right fun ⟨_, _, _, h, _⟩ => List.not_mem_nil h]
   | (x, d) :: rest => by
     simp only [attachTails, List.length_cons]
     have hhead : (PMF.uniformOfFintype Tail).toOuterMeasure
@@ -500,28 +496,26 @@ private lemma idealWith_cache_lengths_le [DecidableEq In] [Fintype Digest] [None
     z.2.1.length ≤ Q_perm ∧ z.2.2.length ≤ Q_eval := by
   rcases z with ⟨a, st⟩
   refine ⟨?_, ?_⟩
-  · simpa using ProbOracleComp.IsCostBounded.measure_runWith_le hPerm (idealWith forgetfulAnswer)
-      (fun s => s.1.length) (fun
-        | .inl _, ⟨_, _⟩, _, _, hs => by
-          supp_cases hs [idealWith]
-          simp [permPrfPermCost]
-        | .inr _, ⟨_, _⟩, _, _, hs => by
-          supp_cases hs [idealWith] with ⟨⟨_, _⟩, hfa, _, rfl⟩
-          rcases mem_support_forgetfulAnswer hfa with ⟨_, hc⟩ | ⟨_, hc⟩
-          · dsimp only at hc
-            rw [hc]
-            simp [permPrfPermCost]
-          · dsimp only at hc
-            rw [hc]
-            simp [permPrfPermCost]) hm
-  · simpa using ProbOracleComp.IsCostBounded.measure_runWith_le hEval (idealWith forgetfulAnswer)
-      (fun s => s.2.length) (fun
-        | .inl _, ⟨_, _⟩, _, _, hs => by
-          supp_cases hs [idealWith] with ⟨⟨_, _⟩, hmem, _, rfl⟩
-          exact RandomOracle.length_le_of_mem_support_memoize _ _ _ hmem
-        | .inr _, ⟨_, _⟩, _, _, hs => by
-          supp_cases hs [idealWith]
-          simp [permPrfEvalCost]) hm
+  · simpa only [List.length_nil, Nat.zero_add] using
+      ProbOracleComp.IsCostBounded.measure_runWith_le hPerm (idealWith forgetfulAnswer)
+        (fun s => s.1.length) (fun
+          | .inl _, ⟨_, _⟩, _, _, hs => by
+            supp_cases hs [idealWith]
+            exact Nat.le_add_right _ _
+          | .inr _, ⟨_, _⟩, _, _, hs => by
+            supp_cases hs [idealWith] with ⟨⟨_, _⟩, hfa, _, rfl⟩
+            rcases mem_support_forgetfulAnswer hfa with ⟨_, hc⟩ | ⟨_, hc⟩
+            · exact hc ▸ Nat.le_add_right _ _
+            · exact hc ▸ Nat.le_refl _) hm
+  · simpa only [List.length_nil, Nat.zero_add] using
+      ProbOracleComp.IsCostBounded.measure_runWith_le hEval (idealWith forgetfulAnswer)
+        (fun s => s.2.length) (fun
+          | .inl _, ⟨_, _⟩, _, _, hs => by
+            supp_cases hs [idealWith] with ⟨⟨_, _⟩, hmem, _, rfl⟩
+            exact RandomOracle.length_le_of_mem_support_memoize _ _ _ hmem
+          | .inr _, ⟨_, _⟩, _, _, hs => by
+            supp_cases hs [idealWith]
+            exact Nat.le_add_right _ _) hm
 
 private theorem idealSplit_bad_avg_le [Fintype Key] [Nonempty Key] [DecidableEq In]
     [Finite Digest] [Nonempty Digest] [Fintype Tail] [Nonempty Tail]
@@ -607,7 +601,7 @@ private theorem closeTo_permPrfRealGame_realForgetful [Fintype Key] [Nonempty Ke
     | inl x =>
       simp only [hdl, realForgetful, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query]
       rfl
-    | inr pq => simp [hdl, realForgetful, ProbOracleComp.runWith_query]
+    | inr pq => simp only [hdl, realForgetful, ProbOracleComp.runWith_query, rhl_inline]
 
 omit [Nonempty State] in
 private theorem permPrfIdealGame_eq_bind_uniform [Fintype In] [DecidableEq In]
@@ -763,7 +757,7 @@ private example :
               (Sum.inr (PermQuery.inverse (d, y.2)))).bind fun _ => .pure _ 0).mono (by decide)
   refine (permPrf_advantage_le (Equiv.refl (Fin 8 × Fin 16)) henc A hEval hPerm).trans_lt ?_
   have hcards : Fintype.card (Fin 8 × Fin 16) = 128 ∧ Fintype.card (Fin 8) = 8 ∧
-      Fintype.card (Fin 16) = 16 := by simp
+      Fintype.card (Fin 16) = 16 := by simp only [Fintype.card_prod, Fintype.card_fin, and_self]
   rw [hcards.1, hcards.2.1, hcards.2.2]
   have hc : (1 + 2).choose 2 + (2 : ℕ).choose 2 = 4 := by decide
   rw [hc]

@@ -15,10 +15,10 @@ import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Crypto.Primitives.ByteString.Format
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product -- shake: keep
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Multi-Stage Extract-and-Expand Key-Schedule Hybrid Reductions and Domain Separation
@@ -286,8 +286,9 @@ theorem encodeDomainTag_append_inj {t₁ t₂ : DomainTag} {b₁ b₂ r₁ r₂ 
   obtain ⟨h, hr⟩ := (Format.lp 2 ⧺ Format.u32 ⧺ Format.lp 2 ⧺ Format.lp 2).encode_append_inj
     (x := (⟨p₁, hp₁⟩, ⟨s₁, hs₁⟩, ⟨l₁, hl₁⟩, ⟨c₁, hc₁⟩))
     (y := (⟨p₂, hp₂⟩, ⟨s₂, hs₂⟩, ⟨l₂, hl₂⟩, ⟨c₂, hc₂⟩))
-    (by simpa [List.append_assoc] using heq)
-  simpa [hr] using h
+    (by simpa only [Format.encode, Format.u32, List.append_assoc] using heq)
+  exact ⟨by simpa only [Prod.mk.injEq, Subtype.mk.injEq, Fin.ext_iff, DomainTag.mk.injEq] using h,
+    hr⟩
 
 /-- `encodeDomainTag` is injective on all valid domain tags: distinct tags never produce the same
 encoded byte string. -/
@@ -354,11 +355,9 @@ theorem decodeDomainTag_eq_some_iff {bs : List Byte} {tag : DomainTag} :
 
 /-- `encodeDomainTagBytes` is injective across all valid `DomainTag`s. -/
 theorem encodeDomainTagBytes_injective {t₁ t₂ : DomainTag} (h₁ : t₁.Valid) (h₂ : t₂.Valid)
-    (heq : encodeDomainTagBytes t₁ h₁ = encodeDomainTagBytes t₂ h₂) : t₁ = t₂ := by
-  refine encodeDomainTag_injective (bs := encodeDomainTagBytes t₁ h₁)
-    (some_encodeDomainTagBytes t₁ h₁).symm ?_
-  rw [heq]
-  exact (some_encodeDomainTagBytes t₂ h₂).symm
+    (heq : encodeDomainTagBytes t₁ h₁ = encodeDomainTagBytes t₂ h₂) : t₁ = t₂ :=
+  encodeDomainTag_injective (some_encodeDomainTagBytes t₁ h₁).symm
+    (heq ▸ (some_encodeDomainTagBytes t₂ h₂).symm)
 
 /-- Round-trip decoding of `encodeDomainTagBytes` recovers the original `DomainTag`. -/
 @[simp, scoped grind =] theorem decodeDomainTag_encodeDomainTagBytes (tag : DomainTag)
@@ -383,10 +382,8 @@ theorem encodeDomainTagBounded_injective {maxLen : ℕ} {t₁ t₂ : DomainTag}
     (h₁ : t₁.Valid) (h₂ : t₂.Valid)
     (hlen₁ : t₁.encodedLength ≤ maxLen) (hlen₂ : t₂.encodedLength ≤ maxLen)
     (heq : encodeDomainTagBounded maxLen t₁ h₁ hlen₁ =
-      encodeDomainTagBounded maxLen t₂ h₂ hlen₂) : t₁ = t₂ := by
-  refine encodeDomainTagBytes_injective h₁ h₂ ?_
-  rw [← encodeDomainTagBounded_bytes maxLen t₁ h₁ hlen₁,
-    ← encodeDomainTagBounded_bytes maxLen t₂ h₂ hlen₂, heq]
+      encodeDomainTagBounded maxLen t₂ h₂ hlen₂) : t₁ = t₂ :=
+  encodeDomainTagBytes_injective h₁ h₂ (congrArg BoundedBytes.bytes heq)
 
 /-! ## 4. Multi-Stage `PRK` Key Schedule and Hybrid Pseudorandomness -/
 
@@ -442,29 +439,13 @@ theorem KeyScheduleSpec.stageTagsInjective_iff (spec : KeyScheduleSpec Out IKM I
     spec.StageTagsInjective ↔
       (∀ i : Fin n, Function.Injective (spec.exportTag i)) ∧
       (∀ i : Fin n, ∀ j : Fin m, spec.exportTag i j ≠ spec.chainTag i) := by
-  constructor
-  · intro h
-    refine ⟨fun i j₁ j₂ heq => ?_, fun i j heq => ?_⟩
-    · rw [← spec.stageTag_some i j₁, ← spec.stageTag_some i j₂] at heq
-      exact Option.some.inj (h i heq)
-    · rw [← spec.stageTag_some i j, ← spec.stageTag_none i] at heq
-      exact Option.some_ne_none j (h i heq)
-  · rintro ⟨hexp, hdisj⟩ i o₁ o₂ heq
-    cases o₁ with
-    | none =>
-      cases o₂ with
-      | none => rfl
-      | some j₂ =>
-        rw [spec.stageTag_none, spec.stageTag_some] at heq
-        exact (hdisj i j₂ heq.symm).elim
-    | some j₁ =>
-      cases o₂ with
-      | none =>
-        rw [spec.stageTag_some, spec.stageTag_none] at heq
-        exact (hdisj i j₁ heq).elim
-      | some j₂ =>
-        rw [spec.stageTag_some, spec.stageTag_some] at heq
-        exact congrArg some (hexp i heq)
+  refine ⟨fun h => ⟨fun i j₁ j₂ heq => Option.some.inj (h i heq),
+    fun i j heq => Option.some_ne_none j (h i heq)⟩, fun ⟨hexp, hdisj⟩ i o₁ o₂ heq => ?_⟩
+  cases o₁ <;> cases o₂
+  · rfl
+  · exact (hdisj i _ heq.symm).elim
+  · exact (hdisj i _ heq).elim
+  · exact congrArg some (hexp i heq)
 
 /-- Build a `KeyScheduleSpec` over `BoundedBytes maxLen` from stage-valid `DomainTag` families. -/
 @[expose] def mkDomainTagScheduleSpec {maxLen : ℕ}
@@ -797,9 +778,11 @@ private theorem eval_idealExperiment_extractSecondReduction (i : Fin n) :
   simp only [PRF.idealExperiment, extractSecondReduction, hybridMidGame, rhl_inline,
     ProbComp.eval_uniform]
   rhl_swap left f after salt
-  refine congrArg _ (funext fun initOuts => ?_)
-  drop_uniform with salt
+  rhl_prob_le
+  rhl_rnd with initOuts
+  rhl_bind left with salt
   simp only [← PMF.uniformOfFintype_pi_map_eval (ι := Out) (π := fun _ => PRK) salt, rhl_inline]
+  rhl_step
 
 omit [DecidableEq Out] [DecidableEq IKM] [Fintype Info] [DecidableEq Info] in
 private theorem eval_realExperiment_expandReduction (i : Fin n) :
@@ -989,8 +972,7 @@ private theorem succProbability_keyScheduleIdealGame_colliding :
   let e : (Fin 1 → Fin 2 → Out) ≃ Out × Out :=
     { toFun := fun f => (f 0 1, f 0 0)
       invFun := fun p _ j => match j with | ⟨0, _⟩ => p.2 | ⟨1, _⟩ => p.1
-      left_inv := fun f => by
-        funext i j
+      left_inv := fun f => funext fun i => funext fun j => by
         fin_cases i
         fin_cases j <;> rfl
       right_inv := fun _ => rfl }
@@ -999,7 +981,9 @@ private theorem succProbability_keyScheduleIdealGame_colliding :
         (PMF.uniformOfFintype (Out × Out)).map (fun p => decide (p.2 = p.1)) := by
     simp only [keyScheduleIdealGame, keyScheduleIdealExperiment, collidingKeyDistinguisher,
       rhl_inline, ProbComp.eval_uniform, PMF.map]
-    relabel_uniform e
+    rhl_prob_le
+    rhl_rnd using e
+    rhl_pure
   rw [hlaw]
   exact succProbability_uniform_prod_eq_fn (Out := Out) id
 
@@ -1072,13 +1056,7 @@ theorem collidingChainTag_keySchedule_distinguishing_advantage
   let e : (Fin 2 → Fin 1 → Out) ≃ Out × Out :=
     { toFun := fun f => (f 0 0, f 1 0)
       invFun := fun p i _ => match i with | ⟨0, _⟩ => p.1 | ⟨1, _⟩ => p.2
-      left_inv := fun f => by
-        funext i j
-        fin_cases i
-        · fin_cases j
-          rfl
-        · fin_cases j
-          rfl
+      left_inv := fun f => funext fun i => funext fun j => by fin_cases i <;> fin_cases j <;> rfl
       right_inv := fun _ => rfl }
   have hlaw :
       keyScheduleIdealGame (collidingChainDistinguisher kdf fixedIkm₁ stage1Export) =
@@ -1086,7 +1064,9 @@ theorem collidingChainTag_keySchedule_distinguishing_advantage
           (fun p => decide (p.2 = kdf.derive p.1 fixedIkm₁ stage1Export)) := by
     simp only [keyScheduleIdealGame, keyScheduleIdealExperiment, collidingChainDistinguisher,
       rhl_inline, ProbComp.eval_uniform, PMF.map]
-    relabel_uniform e
+    rhl_prob_le
+    rhl_rnd using e
+    rhl_pure
   rw [eval_keyScheduleRealGame_collidingChain, Game.advantage_pure_true_left,
     Game.failProbability_eq, hlaw]
   exact congrArg (1 - ·)

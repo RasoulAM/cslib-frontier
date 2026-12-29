@@ -15,7 +15,6 @@ public import CslibFrontier.Probability.PMF.DensityBounds
 public import CslibFrontier.Foundations.Data.List.CollisionReplace
 import CslibFrontier.Tactic.FinIndex
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Order.Interval.Finset.Nat
 
 /-!
@@ -80,11 +79,10 @@ the same output support, even for candidates outside the sampling range. -/
 theorem toFinset_scanSupport {offset count : ℕ} (candidates : Fin count → ℕ) :
     (List.ofFn (scanSupport offset candidates)).toFinset = resolveSupport offset candidates := by
   induction count generalizing offset with
-  | zero => simp [scanSupport, resolveSupport]
+  | zero => simp only [scanSupport, resolveSupport, List.ofFn_zero, List.toFinset_nil]
   | succ count ih =>
     simp only [scanSupport, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ, List.toFinset_cons,
-      foldl_replaceOnCollision]
-    simp only [← List.mem_toFinset, ih]
+      foldl_replaceOnCollision, ← List.mem_toFinset, ih]
     rfl
 
 private def scanSupportAtAux (offset : ℕ) {count : ℕ} (candidates : Fin count → ℕ)
@@ -103,16 +101,15 @@ private theorem scanSupport_shift (offset : ℕ) {count : ℕ} (candidates : Fin
   induction rem generalizing offset count with
   | zero =>
     obtain rfl : k = count := by omega
-    simp
+    simp only [Nat.zero_add, Nat.add_zero]
   | succ rem ih =>
     obtain ⟨count', rfl⟩ : ∃ count', count = count' + 1 := ⟨rem + k, by omega⟩
     have hidx : (⟨rem + 1 + j.val, by omega⟩ : Fin (count' + 1)) =
-        (⟨rem + j.val, by omega⟩ : Fin count').succ := Fin.ext (by simp; omega)
-    rw [hidx, scanSupport, Fin.cons_succ, ih (offset + 1) (Fin.tail candidates) (by omega)]
-    have htail : (fun t : Fin k => Fin.tail candidates ⟨rem + t.val, by omega⟩) =
-        fun t : Fin k => candidates ⟨rem + 1 + t.val, by omega⟩ :=
-      funext fun t => congrArg candidates (Fin.ext (by dsimp [Fin.tail]; omega))
-    rw [show offset + 1 + rem = offset + (rem + 1) by omega, htail]
+        (⟨rem + j.val, by omega⟩ : Fin count').succ := Fin.ext (by dsimp only [Fin.val_succ]; omega)
+    rw [hidx, scanSupport, Fin.cons_succ, ih (offset + 1) (Fin.tail candidates) (by omega),
+      show offset + 1 + rem = offset + (rem + 1) by omega]
+    exact congrArg (fun f => scanSupport (offset + (rem + 1)) f j)
+      (funext fun t => congrArg candidates (Fin.ext (by simp only [Fin.val_succ]; omega)))
 
 private theorem scanSupportAtAux_eq (offset : ℕ) {count : ℕ} (candidates : Fin count → ℕ)
     (i : Fin count) (rem k : ℕ) (hk : rem + k = count) (hi : i.val < rem)
@@ -135,18 +132,16 @@ private theorem scanSupportAtAux_eq (offset : ℕ) {count : ℕ} (candidates : F
         show offset + rem + 1 = offset + (rem + 1) by omega,
         Std.HashSet.contains_iff_mem, hseen]
       rfl
-    unfold scanSupportAtAux
-    dsimp only
+    dsimp only [scanSupportAtAux]
     by_cases hEq : rem = i.val
     · rw [ite_eq_left hEq, hhead, ← scanSupport_shift offset candidates rem (k + 1) (by omega) 0]
-      congr 1
-      exact Fin.ext (by simp [hEq])
+      exact congrArg _ (Fin.ext (by simp only [Fin.val_zero, Nat.add_zero, hEq]))
     · rw [ite_eq_right hEq]
       refine ih (k + 1) (by omega) (by omega) _ fun x => ?_
       simp only [Std.HashSet.mem_insert, beq_iff_eq, hhead, scanSupport, List.ofFn_succ,
         Fin.cons_zero, Fin.cons_succ, List.mem_cons, foldl_replaceOnCollision, htail,
         show offset + rem + 1 = offset + (rem + 1) by omega, hseen]
-      exact ⟨fun h => h.imp Eq.symm id, fun h => h.imp Eq.symm id⟩
+      exact or_congr_left eq_comm
 
 /-- Array-backed hash-set compiler implementation of `scanSupport`. Scanning descending from
 `count - 1` down to `i` avoids re-evaluating nested `Fin.cons` closures (`O(count - i)` per index,
@@ -159,26 +154,28 @@ def scanSupportImpl (offset : ℕ) {count : ℕ} (candidates : Fin count → ℕ
 @[csimp] theorem scanSupport_eq_scanSupportImpl : @scanSupport = @scanSupportImpl := by
   funext offset count candidates i
   exact (scanSupportAtAux_eq offset candidates i count 0 (Nat.add_zero count) i.isLt
-    (Std.HashSet.emptyWithCapacity (count - i.val)) (by simp [scanSupport])).symm
+    (Std.HashSet.emptyWithCapacity (count - i.val)) (by
+      simp only [scanSupport, List.ofFn_zero, List.not_mem_nil,
+        Std.HashSet.not_mem_emptyWithCapacity, iff_self, implies_true])).symm
 
 /-- In-range candidates produce exactly `count` distinct positions in the interval. -/
 theorem resolveSupport_mem_powersetCard {n offset count : ℕ} (candidates : Fin count → ℕ)
     (h : ∀ j, offset + j.val ≤ candidates j ∧ candidates j < n) :
     resolveSupport offset candidates ∈ (Ico offset n).powersetCard count := by
   induction count generalizing offset with
-  | zero => simp [resolveSupport]
+  | zero => simp only [resolveSupport, mem_powersetCard, empty_subset, card_empty, and_self]
   | succ count ih =>
     obtain ⟨hsub, hcard⟩ := mem_powersetCard.mp <| ih (Fin.tail candidates) (offset := offset + 1)
       fun j => by
         simpa only [Fin.tail, Fin.val_succ, Nat.add_right_comm, Nat.add_assoc] using h j.succ
-    have h0 : offset ≤ candidates 0 ∧ candidates 0 < n := by simpa using h 0
-    refine mem_powersetCard.mpr ⟨fun x hx => ?_, ?_⟩
-    · have hx' := collisionInsert_subset hsub offset
-        (by simp only [mem_insert, mem_Ico]; omega) hx
-      simp only [mem_insert, mem_Ico] at hx' ⊢
-      omega
-    · rw [resolveSupport,
-        card_collisionInsert (fun hm => by have := (mem_Ico.mp (hsub hm)).1; omega), hcard]
+    have h0 : offset ≤ candidates 0 ∧ candidates 0 < n := by
+      simpa only [Fin.val_zero, Nat.add_zero] using h 0
+    refine mem_powersetCard.mpr ⟨fun x hx => ?_, by
+      rw [resolveSupport,
+        card_collisionInsert (fun hm => by have := (mem_Ico.mp (hsub hm)).1; omega), hcard]⟩
+    have hx' := collisionInsert_subset hsub offset (by simp only [mem_insert, mem_Ico]; omega) hx
+    simp only [mem_insert, mem_Ico] at hx' ⊢
+    omega
 
 /-- Draw the whole candidate array in increasing order, then resolve collisions in reverse.
 The offset form permits induction on a suffix of the source array. -/
@@ -192,12 +189,8 @@ theorem eval_sampleSupportFrom_succ (draw : ℕ → ProbComp ℕ) (offset count 
       (ProbComp.eval (draw offset)).bind fun r =>
         (ProbComp.eval (sampleSupportFrom draw (offset + 1) count)).map
           fun tail => collisionInsert tail offset r := by
-  simp only [sampleSupportFrom, OracleComp.pi_succ, Fin.val_zero, Nat.add_zero, rhl_inline]
-  congr 1 with r : 1
-  have hdraw : (fun j : Fin count => draw (offset + j.succ.val)) =
-      fun j => draw (offset + 1 + j.val) :=
-    funext fun j => congrArg draw (by simp only [Fin.val_succ, Nat.add_right_comm, Nat.add_assoc])
-  rw [hdraw]
+  simp only [sampleSupportFrom, OracleComp.pi_succ, Fin.val_zero, Nat.add_zero, Fin.val_succ,
+    Nat.add_right_comm, Nat.add_assoc, rhl_inline]
   rfl
 
 /-- The source's line 5, using independent fair bits in place of the XOF words. -/
@@ -225,9 +218,13 @@ theorem eval_idealCandidate {n offset : ℕ} (h : offset < n) :
   let : Nonempty ↥(Ico offset n) := ⟨⟨offset, mem_Ico.mpr ⟨le_rfl, h⟩⟩⟩
   simp only [idealCandidate, dite_eq_left h, rhl_inline, ProbComp.eval_uniform,
     ← PMF.uniformOfFintype_finset_map_val]
-  relabel_uniform (fun j : Fin (n - offset) =>
+  rhl_prob_le
+  rhl_rnd using (fun j : Fin (n - offset) =>
     (⟨offset + j.val, mem_Ico.mpr ⟨by omega, by omega⟩⟩ : ↥(Ico offset n)))
-  simp only [Fintype.card_fin, Fintype.card_coe, Nat.card_Ico]
+  · rhl_pure
+  · exact (Fintype.bijective_iff_injective_and_card _).mpr
+      ⟨fun _ _ hab => Fin.ext (Nat.add_left_cancel (congrArg Subtype.val hab)),
+        by simp only [Fintype.card_fin, Fintype.card_coe, Nat.card_Ico]⟩
 
 /-- Independent exact uniform candidates give an exact uniform fixed-cardinality support. -/
 theorem eval_idealSupport {n offset count : ℕ} (h : offset + count ≤ n) :
@@ -237,16 +234,18 @@ theorem eval_idealSupport {n offset count : ℕ} (h : offset + count ≤ n) :
   induction count generalizing offset with
   | zero =>
     ext S
-    simp [sampleSupportFrom, resolveSupport, PMF.uniformOfFinset_apply, PMF.pure_apply]
+    simp only [sampleSupportFrom, resolveSupport, OracleComp.pi_zero, map_pure, rhl_inline,
+      PMF.uniformOfFinset_apply, PMF.pure_apply, powersetCard_zero, mem_singleton, card_singleton,
+      Nat.cast_one, inv_one]
+    convert rfl
   | succ count ih =>
-    have hrange : insert offset (Ico (offset + 1) n) = Ico offset n := by
-      ext
-      simp only [mem_insert, mem_Ico]; omega
+    have hrange : insert offset (Ico (offset + 1) n) = Ico offset n :=
+      Finset.ext fun _ => by simp only [mem_insert, mem_Ico]; omega
     rw [eval_sampleSupportFrom_succ, ih (by omega), eval_idealCandidate (by omega)]
     rhl_swap left tail to_front
     simpa only [hrange, PMF.map, rhl_inline] using
       PMF.uniformOfFinset_collisionInsert (S := Ico (offset + 1) n) (p := offset) (k := count)
-        (by simp) (by rw [Nat.card_Ico]; omega)
+        (by simp only [mem_Ico]; omega) (by rw [Nat.card_Ico]; omega)
 
 /-- A word consists of exactly `width` fair bits, and line 5 uses multiply-high. -/
 theorem eval_sampleCandidate (width n offset : ℕ) :
@@ -259,10 +258,8 @@ theorem eval_sampleCandidate (width n offset : ℕ) :
 theorem sampleCandidate_mem_Ico {width n offset r : ℕ} (h : offset < n)
     (hr : r ∈ (ProbComp.eval (sampleCandidate width n offset)).support) :
     r ∈ Ico offset n := by
-  rw [eval_sampleCandidate, PMF.mem_support_map_iff] at hr
-  obtain ⟨u, _, rfl⟩ := hr
-  have := mul_div_lt_of_lt (M := 2 ^ width) (d := n - offset)
-    (by omega) u.isLt
+  obtain ⟨u, _, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp (eval_sampleCandidate .. ▸ hr)
+  have := mul_div_lt_of_lt (M := 2 ^ width) (d := n - offset) (by omega) u.isLt
   exact mem_Ico.mpr ⟨Nat.le_add_right _ _, by omega⟩
 
 /-- The actual finite-bit sampler always returns exactly the requested number of positions. -/
@@ -271,11 +268,11 @@ theorem sampleSupport2_mem_powersetCard {width n count : ℕ} (h : count ≤ n)
     S ∈ (range n).powersetCard count := by
   simp only [sampleSupport2, sampleSupportFrom, rhl_inline, PMF.mem_support_map_iff] at hS
   obtain ⟨candidates, hc, rfl⟩ := hS
-  rw [ProbComp.mem_support_pi_iff] at hc
   simpa only [Nat.Ico_zero_eq_range] using
     resolveSupport_mem_powersetCard (n := n) (offset := 0) candidates fun j => by
       simpa only [Nat.zero_add, mem_Ico] using
-        sampleCandidate_mem_Ico (by have := j.isLt; omega) (hc j)
+        sampleCandidate_mem_Ico ((Nat.zero_add _).symm ▸ lt_of_lt_of_le j.isLt h)
+          ((ProbComp.mem_support_pi_iff ..).mp hc j)
 
 /-- The deterministic output from a fixed array of bounded words. This is the formula on
 line 5 followed by the descending collision pass, without any distributional idealization. -/
@@ -288,33 +285,33 @@ theorem supportFromWords_mem_powersetCard {width n count : ℕ} (h : count ≤ n
     (words : Fin count → Fin (2 ^ width)) :
     supportFromWords width n words ∈ (range n).powersetCard count := by
   simpa only [supportFromWords, Nat.Ico_zero_eq_range] using
-    resolveSupport_mem_powersetCard (n := n) (offset := 0) _ fun j => by
-      have hj := j.isLt.trans_le h
-      have := mul_div_lt_of_lt (M := 2 ^ width) (d := n - j.val)
-        (by omega) (words j).isLt
-      exact ⟨by simp, by omega⟩
+    resolveSupport_mem_powersetCard (n := n) (offset := 0) _ fun j =>
+      ⟨Nat.zero_add _ ▸ Nat.le_add_right _ _,
+        Nat.add_lt_of_lt_sub' (mul_div_lt_of_lt (Nat.sub_pos_of_lt (lt_of_lt_of_le j.isLt h))
+          (words j).isLt)⟩
 
 /-- At full weight every word array produces the entire support. -/
 theorem supportFromWords_full (width n : ℕ) (words : Fin n → Fin (2 ^ width)) :
-    supportFromWords width n words = range n := by
-  obtain ⟨hsub, hcard⟩ := mem_powersetCard.mp (supportFromWords_mem_powersetCard le_rfl words)
-  exact eq_of_subset_of_card_le hsub (by simpa only [card_range, hcard] using (le_refl n))
+    supportFromWords width n words = range n :=
+  let ⟨hsub, hcard⟩ := mem_powersetCard.mp (supportFromWords_mem_powersetCard le_rfl words)
+  eq_of_subset_of_card_le hsub ((card_range n).trans_le hcard.ge)
 
 /-- At weight zero the program makes no random choices and returns the empty support. -/
 theorem sampleSupport2_zero (width n : ℕ) :
     sampleSupport2 width n 0 = pure ∅ := by
-  simp [sampleSupport2, sampleSupportFrom, resolveSupport]
+  simp only [sampleSupport2, sampleSupportFrom, resolveSupport, OracleComp.pi_zero, map_pure]
 
 /-- The actual algorithm is exactly its deterministic word-array map under independent
 uniform words. In particular, this law retains the multiply-high bias. -/
 theorem eval_sampleSupport2 (width n count : ℕ) :
     ProbComp.eval (sampleSupport2 width n count) =
       (PMF.uniformOfFintype (Fin count → Fin (2 ^ width))).map (supportFromWords width n) := by
-  have hc := ProbComp.eval_pi_congr fun j : Fin count =>
-    show ProbComp.eval (sampleCandidate width n (0 + j.val)) =
-      ProbComp.eval ((fun u : Fin (2 ^ width) => j.val + u.val * (n - j.val) / 2 ^ width) <$>
-        ProbComp.uniform (Fin (2 ^ width))) by
-      simp only [eval_sampleCandidate, rhl_inline, ProbComp.eval_uniform, Nat.zero_add]
+  have hc := ProbComp.eval_pi_congr
+    (q := fun j : Fin count =>
+      (fun u : Fin (2 ^ width) => j.val + u.val * (n - j.val) / 2 ^ width) <$>
+        ProbComp.uniform (Fin (2 ^ width)))
+    fun j => (eval_sampleCandidate width n (0 + j.val)).trans (by
+      simp only [rhl_inline, ProbComp.eval_uniform, Nat.zero_add])
   simp only [sampleSupport2, sampleSupportFrom, rhl_inline, hc, ProbComp.eval_pi_map,
     ProbComp.eval_pi_uniform, ← supportFromWords.eq_def]
 

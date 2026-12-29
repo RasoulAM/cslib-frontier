@@ -20,7 +20,6 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # The PRF reduction for the privacy of point-and-permute garbling
@@ -85,10 +84,11 @@ private theorem keyIndex_bijective :
   · rintro ⟨w, c⟩ ⟨w', c'⟩ h
     have h' : 2 * w.toNat + (if c then 1 else 0) = 2 * w'.toNat + (if c' then 1 else 0) :=
       congrArg Fin.val h
-    have hc : c = c' := by cases c <;> cases c' <;> simp at h' ⊢ <;> omega
+    have hc : c = c' := by
+      cases c <;> cases c' <;> simp only [Bool.false_eq_true, ↓reduceIte] at h' <;>
+        first | rfl | omega
     subst hc
-    have hw : w.toNat = w'.toNat := by cases c <;> simp at h' <;> omega
-    rw [Wire.toNat_injective hw]
+    rw [Wire.toNat_injective (by omega : w.toNat = w'.toNat)]
   · rw [Fintype.card_prod, Fintype.card_congr (Wire.equivFin n s), Fintype.card_fin,
       Fintype.card_bool, Fintype.card_fin]
 
@@ -122,27 +122,22 @@ private theorem uniformList_map_keyFn_permFn (k n s : ℕ) :
     refine Prod.ext (funext fun ⟨w, c⟩ => ?_) (funext fun w => ?_)
     · simp only [keyFn, keyOf, keys, keyIndex, ← hfront, List.drop_left]
       congr 2
-      cases c <;> simp
+      cases c <;> simp only [Bool.false_eq_true, ↓reduceIte, add_zero]
     · have hw := w.toNat_lt
       simp only [permFn, permOf, perms, BitString.ofList]
       rw [BitString.getD_listRow (by omega), List.getD_eq_getElem?_getD,
         List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega)]
-      simp
+      simp only [Fin.val_zero, mul_one, add_zero]
   rw [show (n + s) * (2 * (k + 1) + 1) = (n + s) + (n + s) * 2 * (k + 1) by ring,
-    BitString.uniformList_add]
-  simp only [rhl_inline]
-  calc _ = (BitString.uniformList (n + s)).bind (fun front =>
-          (BitString.uniformList ((n + s) * 2 * (k + 1))).map fun back =>
-            (keys back, perms front)) := by
-        refine Probability.PMF.bind_congr_on_support _ _ _ fun front hfront =>
-          congrArg (PMF.map · _) (funext fun back =>
-            hsplit front (BitString.length_of_mem_support_uniformList hfront) back)
-    _ = ((PMF.uniformOfFintype (Wire n s → Bool)).bind fun perm =>
-          (PMF.uniformOfFintype (Wire n s × Bool → BitString (k + 1))).map fun key =>
-            (key, perm)) := by
-        simp only [← hperms, ← hkeys, rhl_inline]
-    _ = _ := by
-        relabel_uniform (Equiv.prodComm _ _)
+    BitString.uniformList_add, ← Cslib.Probability.PMF.uniformOfFintype_prod, ← hkeys, ← hperms]
+  simp only [PMF.map, rhl_inline]
+  trans (BitString.uniformList (n + s)).bind fun front =>
+      (BitString.uniformList ((n + s) * 2 * (k + 1))).bind fun back =>
+        PMF.pure (keys back, perms front)
+  · exact Probability.PMF.bind_congr_on_support _ _ _ fun front hfront =>
+      congrArg (PMF.bind _) (funext fun back => congrArg PMF.pure
+        (hsplit front (BitString.length_of_mem_support_uniformList hfront) back))
+  · rhl_swap left back to_front
 
 variable (family : List Bool → List Bool → List Bool)
 
@@ -490,8 +485,8 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
     eval_prvSimExperiment_true, Game.advantage_comm,
     Game.advantage_hybrid_average (prvSimHybrid family B k) _ _ le_rfl, PRF.advantage]
   refine congrArg _ (congrArg₂ Game.advantage ?_ ?_)
-  · simp only [Fin.is_lt, ↓reduceIte, PRF.realExperiment, ProbComp.eval_bind,
-      ProbComp.eval_uniform, eval_run_prvSimReduction, prvSimHybrid]
+  · simp only [Fin.is_lt, ↓reduceIte, PRF.realExperiment, ProbComp.eval_uniform,
+      eval_run_prvSimReduction, prvSimHybrid, rhl_inline]
     rw [PMF.bind_comm, PMF.bind_comm (PMF.uniformOfFintype (BitString _))]
     refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
     dsimp only
@@ -500,8 +495,8 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
       simp only [← eval_realExperiment_reduction, PRF.realExperiment, ProbComp.eval_uniform,
         rhl_inline]
     · rw [PMF.bind_const, PMF.bind_const]
-  · simp only [Fin.is_lt, ↓reduceIte, PRF.idealExperiment, ProbComp.eval_bind,
-      ProbComp.eval_uniform, eval_run_prvSimReduction, prvSimHybrid]
+  · simp only [Fin.is_lt, ↓reduceIte, PRF.idealExperiment, ProbComp.eval_uniform,
+      eval_run_prvSimReduction, prvSimHybrid, rhl_inline]
     rw [PMF.bind_comm, PMF.bind_comm (PMF.uniformOfFintype (BitString _ → _))]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨query, state⟩ hmem => ?_
     dsimp only
@@ -575,7 +570,8 @@ private theorem hybViewWord_eq_data (k : ℕ) (f : ValidCircuit) (x : List Bool)
   have hgate (g : Fin f.val.q) : f.val.gateList.getD g (0, 0, []) = (f.val.A g, f.val.B g,
       [f.val.G g false false, f.val.G g false true,
         f.val.G g true false, f.val.G g true true]) := by
-    simp [ConventionalCircuit.gateList, List.getD_eq_getElem?_getD]
+    simp only [ConventionalCircuit.gateList, List.getD_eq_getElem?_getD, List.getElem?_ofFn, g.isLt,
+      ↓reduceDIte, Option.getD_some]
   have hrow (g : Fin f.val.q) (i : Fin 4) :
       hybRowData (family := family) k f.val.n f.val.q j (f.val.wires x f.val.q) kc sc rs
         (min ((f.val.wires x f.val.q).length + 1) (f.val.A g) - 1)
@@ -703,8 +699,8 @@ private theorem slotEnum_toCircuit_index (f : ValidCircuit) :
       List.map_const', List.sum_replicate, smul_eq_mul, List.length_take, List.length_finRange,
       Nat.min_eq_left hm, Nat.mul_comm]
   have hlen : (slotEnum τ).length = 8 * f.val.q := by
-    simpa [slotEnum, gateBlock, List.take_of_length_le, size_toCircuit] using
-      hpref_len (toCircuit f).size le_rfl
+    simpa only [slotEnum, gateBlock, List.take_of_length_le, List.length_finRange, le_rfl,
+      size_toCircuit] using hpref_len (toCircuit f).size le_rfl
   refine ⟨hlen, fun idx hidx => ?_⟩
   have hidx8 : idx < 8 * f.val.q := hlen ▸ hidx
   have hq : idx / 8 < (toCircuit f).size := by
@@ -783,10 +779,8 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
     have hxmem := mem_slotEnum (toCircuit f).topology x
     have hlt := List.idxOf_lt_length_iff.mpr hxmem
     have hidx : (slotEnum (toCircuit f).topology).idxOf x =
-        8 * x.1.1.val + 2 * rowIndex x.1.2 + x.2.val := by
-      have hget := hidxEnum _ hlt
-      rw [List.getElem_idxOf hlt] at hget
-      exact hget.symm
+        8 * x.1.1.val + 2 * rowIndex x.1.2 + x.2.val :=
+      (List.getElem_idxOf hlt ▸ hidxEnum _ hlt).symm
     simp only [hxmem, ↓reduceIte, List.length_nil, Nat.zero_add, hidx, replyOracle]
   rw [hrep, hlenEnum] at htab
   have hfill : (BitString.uniformList (simCoinLen k f.val.n (toCircuit f).size)).map
@@ -796,20 +790,18 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
       (α := Wire f.val.n (toCircuit f).size → BitString (k + 1) × Bool),
       ← uniformList_map_simCoins k _ (arity_topology_toCircuit f), PMF.map_comp]
     rfl
-  rw [show simCoinLen k f.val.n f.val.q = simCoinLen k f.val.n (toCircuit f).size by
-        rw [size_toCircuit],
-    show (f.val.n + f.val.q) * (2 * (k + 1) + 1) =
-        (f.val.n + (toCircuit f).size) * (2 * (k + 1) + 1) by
-      rw [size_toCircuit]]
+  have hq : f.val.q = (toCircuit f).size := (size_toCircuit f).symm
+  rw [show simCoinLen k f.val.n f.val.q = _ from congrArg _ hq,
+    show (f.val.n + f.val.q) * (2 * (k + 1) + 1) = _ from
+      congrArg (fun q => (f.val.n + q) * (2 * (k + 1) + 1)) hq]
   have hkp (F : (Wire f.val.n (toCircuit f).size × Bool → BitString (k + 1)) →
       (Wire f.val.n (toCircuit f).size → Bool) → PMF (Bool × State)) :
       (PMF.uniformOfFintype _).bind (fun key => (PMF.uniformOfFintype _).bind (F key)) =
       (BitString.uniformList ((f.val.n + (toCircuit f).size) * (2 * (k + 1) + 1))).bind
         fun kc => F (keyFn k kc) (permFn kc) := by
-    have h1 := congrArg (·.bind fun p => F p.1 p.2)
-      (uniformList_map_keyFn_permFn k f.val.n (toCircuit f).size).symm
-    rw [← Cslib.Probability.PMF.uniformOfFintype_prod] at h1
-    simpa only [rhl_inline] using h1
+    simpa only [← Cslib.Probability.PMF.uniformOfFintype_prod, rhl_inline] using
+      congrArg (·.bind fun p => F p.1 p.2)
+        (uniformList_map_keyFn_permFn k f.val.n (toCircuit f).size).symm
   have hrepStep :
       replyStep k = fun rs => replyStepWord (k + 2) (BitString.lowBits k rs.length) rs := rfl
   simp only [BitString.eval_sampleList, ProbComp.eval_uniform, ProbOracleComp.runWith_bind,
@@ -828,7 +820,7 @@ theorem isOraclePPT_prvSimReduction {P : ℕ → ℕ}
 
 private theorem isQueryBounded_iterate_replyStep (k c : ℕ) (init : List (List Bool)) :
     ProbOracleComp.IsQueryBounded (OracleComp.iterate c (replyStep k) init) c := by
-  simpa [Nat.mul_one] using OracleComp.IsCostBounded.iterate (c := 1) (fun _ => by
+  simpa only [Nat.mul_one] using OracleComp.IsCostBounded.iterate (c := 1) (fun _ => by
     unfold replyStep replyStepWord
     exact (OracleComp.isCostBounded_map_iff (cost := Sum.elim (fun _ => 0) (fun _ => 1))
       _ _ 1).mpr ((OracleComp.isCostBounded_map_iff (cost := Sum.elim (fun _ => 0) (fun _ => 1))

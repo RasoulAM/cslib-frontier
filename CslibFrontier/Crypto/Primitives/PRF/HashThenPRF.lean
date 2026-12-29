@@ -18,7 +18,6 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Through
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Composition of a pseudorandom function with a universal hash function
@@ -140,8 +139,9 @@ theorem eval_realExperiment_hashThenPRF [Fintype K₁] [Nonempty K₁] [Fintype 
     (H : K₁ → M → Y) (F : K₂ → Y → Z) (A : Adversary M Z) :
     ProbComp.eval (realExperiment (hashThenPRF H F) A) =
       ProbComp.eval (realExperiment F (hashReduction H A)) := by
-  simp only [realExperiment, hashReduction, rhl_inline, ProbComp.eval_uniform, hashThenPRF]
-  relabel_uniform (Equiv.prodComm _ _)
+  simp only [realExperiment, hashReduction, rhl_inline, ProbComp.eval_uniform, hashThenPRF,
+    ← Probability.PMF.uniformOfFintype_prod]
+  rhl_swap left x to_front
 
 /-- Evaluating a run of `hashReduction H A` samples a uniform hash key and answers `A` with the
 hashed queries forwarded to the underlying oracle `O`. -/
@@ -186,10 +186,10 @@ theorem advantage_hashThenPRF_le_add_multiQuery [Fintype K₁] [Nonempty K₁] [
     (advantage (hashThenPRF H F) A : ℝ≥0∞) ≤
       advantage F (hashReduction H A) +
         ProbComp.eval (UHF.multiQueryExperiment H (idealQueries A)) true := by
-  refine (ENNReal.coe_le_coe.mpr ?_).trans
+  rw [advantage, advantage, eval_realExperiment_hashThenPRF]
+  exact (ENNReal.coe_le_coe.mpr (Game.advantage_triangle _
+    (ProbComp.eval (idealExperiment (hashReduction H A))) _)).trans
     (ENNReal.coe_add _ _ ▸ add_le_add le_rfl (advantage_idealExperiment_hashReduction_le H A))
-  rw [advantage, eval_realExperiment_hashThenPRF]
-  exact Game.advantage_triangle _ (ProbComp.eval (idealExperiment (hashReduction H A))) _
 
 /-- Concrete bound for finite types and an `ε`-bounded UHF, a step toward [BonehShoup2023],
 Theorem 7.7 (Version 0.6, Section 7.3, p. 262), not the cited result: for an adversary making at
@@ -216,10 +216,9 @@ def collisionDistinguisher [DecidableEq Z] (m₀ m₁ : M) : ProbOracleComp (fun
 
 /-- `collisionDistinguisher m₀ m₁` makes at most two external queries. -/
 theorem isQueryBounded_collisionDistinguisher [DecidableEq Z] (m₀ m₁ : M) :
-    (collisionDistinguisher (Z := Z) m₀ m₁).IsQueryBounded 2 := by
-  unfold collisionDistinguisher
-  refine ProbOracleComp.isCostBounded_query_bind fun _ => ?_
-  exact ProbOracleComp.isCostBounded_query_bind fun _ => .pure _ 0
+    (collisionDistinguisher (Z := Z) m₀ m₁).IsQueryBounded 2 :=
+  ProbOracleComp.isCostBounded_query_bind fun _ =>
+    ProbOracleComp.isCostBounded_query_bind fun _ => .pure _ 0
 
 /-- Output distribution of `collisionDistinguisher m₀ m₁` in the real experiment against
 `hashThenPRF H F`. -/
@@ -246,22 +245,20 @@ theorem toOuterMeasure_collision_le_advantage_collisionDistinguisher [Fintype K�
     (PMF.uniformOfFintype K₁).toOuterMeasure {k | H k m₀ = H k m₁} ≤
       advantage (hashThenPRF H F) (collisionDistinguisher m₀ m₁) +
         (Fintype.card Z : ℝ≥0∞)⁻¹ := by
-  have hideal :
-      ProbComp.eval (idealExperiment (collisionDistinguisher (Z := Z) m₀ m₁)) true =
-        (Fintype.card Z : ℝ≥0∞)⁻¹ := by
-    rw [eval_idealExperiment_collisionDistinguisher]
-    exact Probability.PMF.eval_uniformOfFintype_pi_eq_pair hm
   have hreal : (PMF.uniformOfFintype K₁).toOuterMeasure {k | H k m₀ = H k m₁} ≤
       ProbComp.eval (realExperiment (hashThenPRF H F) (collisionDistinguisher m₀ m₁)) true := by
     rw [eval_realExperiment_collisionDistinguisher, Probability.PMF.bind_pure_decide_apply_true,
-      ← Probability.PMF.uniformOfFintype_prod_map_fst (β := K₂), PMF.toOuterMeasure_map_apply]
-    exact (PMF.uniformOfFintype (K₁ × K₂)).toOuterMeasure.mono fun k hk => congrArg (F k.2) hk
-  have hclose := (Game.closeTo_iff_coe_advantage_le
-    (game1 := ProbComp.eval (realExperiment (hashThenPRF H F) (collisionDistinguisher m₀ m₁)))
-    (game2 := ProbComp.eval (idealExperiment (collisionDistinguisher (Z := Z) m₀ m₁)))).mpr
-    le_rfl {true}
+      ← Probability.PMF.uniformOfFintype_prod (α := K₁) (β := K₂)]
+    rhl_prob_le
+    rhl_rnd with k₁
+    rhl_bind right
+    rhl_pure
+    exact congrArg (F _)
+  have hclose := (Game.closeTo_iff_coe_advantage_le.mpr
+    (le_refl (advantage (hashThenPRF H F) (collisionDistinguisher m₀ m₁) : ℝ≥0∞))) {true}
   simp only [PMF.toOuterMeasure_apply_singleton] at hclose
-  rw [hideal, add_comm] at hclose
-  exact hreal.trans hclose
+  exact hreal.trans (hclose.trans_eq (by
+    rw [eval_idealExperiment_collisionDistinguisher,
+      Probability.PMF.eval_uniformOfFintype_pi_eq_pair hm, add_comm]))
 
 end Cslib.Crypto.PRF

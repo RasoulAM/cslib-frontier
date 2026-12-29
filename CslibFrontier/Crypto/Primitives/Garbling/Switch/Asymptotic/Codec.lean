@@ -28,8 +28,8 @@ import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Probability.BitString.List
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Arithmetic word labels, colour map, word arithmetic, and arithmetic CCR codec
@@ -97,8 +97,8 @@ private def wordToRing (b : ℕ) (w : List Bool) : ZMod (2 ^ (b + 1)) :=
 
 @[local grind =]
 private theorem length_ringWord (b : ℕ) (x : ZMod (2 ^ (b + 1))) :
-    (ringWord b x).length = b + 1 := by
-  simp [ringWord]
+    (ringWord b x).length = b + 1 :=
+  BitString.length_lowBits _ _
 
 private theorem ringWord_eq_ofFn_symm (b : ℕ) (x : ZMod (2 ^ (b + 1))) :
     ringWord b x = List.ofFn ((BitString.equivZModPow2 (b + 1)).symm x) :=
@@ -121,8 +121,9 @@ private theorem wordNat_eq_val_wordToRing (b : ℕ) (w : List Bool) :
     simp only [List.getElem_ofFn, BitString.ofList, List.getD_eq_getElem?_getD,
       List.getElem_append, List.length_take, List.getElem_replicate]
     split_ifs
-    · simp [List.getElem?_eq_getElem (by omega : i < w.length)]
-    · simp [List.getElem?_eq_none (by omega : w.length ≤ i)]
+    · simp only [List.getElem?_eq_getElem (by omega : i < w.length), Option.getD_some,
+        List.getElem_take]
+    · simp only [List.getElem?_eq_none (by omega : w.length ≤ i), Option.getD_none]
   rw [wordToRing, BitString.equivZModPow2, Equiv.coe_fn_mk,
     ZMod.val_natCast_of_lt (BitString.equivFin (b + 1) _).isLt, ← BitString.lsbValue_ofFn, htake,
     BitString.lsbValue_append, BitString.lsbValue_replicate_false, mul_zero, add_zero,
@@ -154,10 +155,9 @@ private theorem listRow_switchLabelBits (b d : ℕ) (lbl : Fin (d + 1) → ZMod 
 /-- Decoding an encoded label recovers the label. -/
 @[simp] theorem switchLabelOfWord_switchLabelBits (b d : ℕ)
     (lbl : Fin (d + 1) → ZMod (2 ^ (b + 1))) :
-    switchLabelOfWord b d (switchLabelBits b d lbl) = lbl := by
-  funext i
-  rw [switchLabelOfWord, listRow_switchLabelBits]
-  exact wordToRing_ringWord b (lbl i)
+    switchLabelOfWord b d (switchLabelBits b d lbl) = lbl :=
+  funext fun i => (congrArg (wordToRing b) (listRow_switchLabelBits b d lbl i)).trans
+    (wordToRing_ringWord b (lbl i))
 
 private theorem switchLabelBits_injective (b d : ℕ) :
     Function.Injective (switchLabelBits b d) := fun x y h => by
@@ -201,9 +201,10 @@ theorem uniformList_map_switchLabelOfWord (b d n : ℕ) :
     simp only [e, Function.comp_apply, Equiv.arrowCongr_apply, Equiv.refl_symm, Equiv.coe_refl,
       Equiv.symm_mk, Equiv.coe_fn_mk, labelEquiv, id_eq]
     rw [BitString.ofFn_ofList (BitString.length_listRow _ _ _)]
-  rw [hcomp, ← PMF.map_comp, BitString.uniformList_map_listRow_equiv,
-    ← PMF.map_id (PMF.uniformOfFintype _)]
-  relabel_uniform e
+  rw [hcomp, ← PMF.map_comp, BitString.uniformList_map_listRow_equiv]
+  rhl_prob_le
+  rhl_rnd using e
+  rhl_pure
 
 /-- Slicing `coins` into `n` label-width rows agrees with re-encoding the decoded labels. -/
 theorem listRow_toX_switchLabelBits (b d n : ℕ) (coins : List Bool) :
@@ -211,7 +212,8 @@ theorem listRow_toX_switchLabelBits (b d n : ℕ) (coins : List Bool) :
       List.ofFn fun i : Fin n =>
         switchLabelBits b d
           (switchLabelOfWord b d (BitString.listRow ((d + 1) * (b + 1)) i.val coins)) := by
-  refine List.ext_getElem (by simp) fun i hi _ => ?_
+  refine List.ext_getElem
+    (by simp only [BitString.length_listRows, List.length_ofFn]) fun i hi _ => ?_
   simp only [BitString.listRows, List.getElem_map, List.getElem_range, List.getElem_ofFn]
   exact (switchLabelBits_switchLabelOfWord b d (BitString.length_listRow _ _ _)).symm
 
@@ -221,11 +223,11 @@ theorem colOf_eq_one_iff (b d : ℕ) (lbl : Fin (d + 1) → ZMod (2 ^ (b + 1))) 
   have h0 : (switchLabelBits b d lbl).getD 0 false = (lbl 0).val.testBit 0 := by
     have hr := BitString.getD_listRow (width := b + 1) (row := 0)
       (word := switchLabelBits b d lbl) (Nat.succ_pos b)
-    have hrow : BitString.listRow (b + 1) 0 (switchLabelBits b d lbl) = ringWord b (lbl 0) :=
-      listRow_switchLabelBits b d lbl 0
-    simp only [Nat.zero_mul, Nat.zero_add, hrow] at hr
+    rw [Nat.zero_mul, Nat.zero_add, ← Fin.val_zero (n := d + 1), listRow_switchLabelBits,
+      Fin.val_zero] at hr
     rw [← hr, ringWord, BitString.lowBits_eq_ofFn]
-    simp [List.getD_eq_getElem?_getD]
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, Nat.zero_lt_succ, ↓reduceDIte,
+      Option.getD_some]
   have hval : (colOf b d lbl).val = (lbl 0).val % 2 := by
     simp only [colOf, AddMonoidHom.comp_apply, RingHom.toAddMonoidHom_eq_coe,
       AddMonoidHom.coe_ofClass, Pi.evalAddMonoidHom_apply]
@@ -280,27 +282,21 @@ private theorem codec_decodeQuery_eq_some_iff (b d : ℕ) :
     · rintro ⟨rfl, rfl, rfl⟩
       rw [switchLabelBits_switchLabelOfWord b d (by grind),
         ringWord_wordToRing b (by grind), hcond.2, List.append_assoc,
-        show word.drop hdrLen = (word.drop lblLen).drop (b + 1) by
-          dsimp only [hdrLen]
-          rw [List.drop_drop, Nat.add_comm],
+        show word.drop hdrLen = (word.drop lblLen).drop (b + 1) from (List.drop_drop ..).symm,
         List.take_append_drop, List.take_append_drop]
     · rintro rfl
-      refine ⟨?_, ?_, ?_⟩
-      · rw [List.append_assoc, List.take_left' (length_switchLabelBits b d lbl),
-          switchLabelOfWord_switchLabelBits]
-      · rw [drop_hdr_append (length_switchLabelBits b d lbl) (length_ringWord b shift)]
-        exact Decoder.nat.decode_enc tweak
-      · rw [List.append_assoc, List.drop_left' (length_switchLabelBits b d lbl),
-          List.take_left' (length_ringWord b shift), wordToRing_ringWord]
+      exact ⟨by rw [List.append_assoc, List.take_left' (length_switchLabelBits b d lbl),
+          switchLabelOfWord_switchLabelBits],
+        by rw [drop_hdr_append (length_switchLabelBits b d lbl) (length_ringWord b shift)]
+           exact Decoder.nat.decode_enc tweak,
+        by rw [List.append_assoc, List.drop_left' (length_switchLabelBits b d lbl),
+          List.take_left' (length_ringWord b shift), wordToRing_ringWord]⟩
   · simp only [hcond, ↓reduceIte, reduceCtorEq, false_iff, Prod.mk.injEq, true_and]
     rintro rfl
-    have hdrop := drop_hdr_append (rest := encNat tweak)
-      (length_switchLabelBits b d lbl) (length_ringWord b shift)
-    have hdec : ofBits (encNat tweak) = tweak := Decoder.nat.decode_enc tweak
     exact hcond ⟨by grind, by
-      change encNat (ofBits ((switchLabelBits b d lbl ++ ringWord b shift ++ encNat tweak).drop
-        ((d + 1) * (b + 1) + (b + 1)))) = _
-      rw [hdrop, hdec]⟩
+      rw [drop_hdr_append (rest := encNat tweak)
+        (length_switchLabelBits b d lbl) (length_ringWord b shift)]
+      exact congrArg encNat (Decoder.nat.decode_enc tweak)⟩
 
 /-- Word-channel codec for `CCR.Arithmetic.Query (Fin (d + 1) → ZMod (2 ^ (b + 1)))
 (ZMod (2 ^ (b + 1)))`: fixed-width label and shift words followed by canonical `encNat tweak`. -/
@@ -407,24 +403,24 @@ def labelSmulWord (b d c : ℕ) (x : List Bool) : List Bool :=
     (labelZeroWord b d)
 
 private theorem length_ringAddWord (b : ℕ) (x y : List Bool) :
-    (ringAddWord b x y).length = b + 1 := by
-  simp [ringAddWord]
+    (ringAddWord b x y).length = b + 1 :=
+  BitString.length_lowBits _ _
 
 /-- `ringSubWord` produces `b + 1` bits. -/
 @[simp, scoped grind =] theorem length_ringSubWord (b : ℕ) (x y : List Bool) :
-    (ringSubWord b x y).length = b + 1 := by
-  simp [ringSubWord]
+    (ringSubWord b x y).length = b + 1 :=
+  BitString.length_lowBits _ _
 
 /-- `labelZeroWord` has length `(d + 1) * (b + 1)`. -/
 @[simp, scoped grind =] theorem length_labelZeroWord (b d : ℕ) :
-    (labelZeroWord b d).length = (d + 1) * (b + 1) := by
-  simp [labelZeroWord]
+    (labelZeroWord b d).length = (d + 1) * (b + 1) :=
+  List.length_replicate
 
 /-- `setLabel` preserves the length of the label table. -/
 @[simp, scoped grind =] theorem length_setLabel (n : ℕ) (labels : List (List Bool))
     (y : ℕ) (lbl : List Bool) :
-    (setLabel n labels y lbl).length = labels.length := by
-  simp [setLabel]
+    (setLabel n labels y lbl).length = labels.length :=
+  List.length_set
 
 /-- `padWord w bs` always has length `w`. -/
 @[simp, scoped grind =] theorem length_padWord (w : ℕ) (bs : List Bool) :
@@ -435,7 +431,7 @@ private theorem length_ringAddWord (b : ℕ) (x y : List Bool) :
 /-- `padWord w bs` is the identity when `bs.length = w`. -/
 @[simp] theorem padWord_eq_self {w : ℕ} {bs : List Bool} (h : bs.length = w) :
     padWord w bs = bs := by
-  simp [padWord, h]
+  simp only [padWord, ← h, List.take_length, Nat.sub_self, List.replicate_zero, List.append_nil]
 
 private theorem length_flatten_map_range (b d : ℕ) (f : ℕ → List Bool)
     (hf : ∀ i, (f i).length = b + 1) :
@@ -460,8 +456,7 @@ private theorem length_flatten_map_range (b d : ℕ) (f : ℕ → List Bool)
     (labelTermSumWord b d n labels terms).length = (d + 1) * (b + 1) := by
   unfold labelTermSumWord
   refine List.foldlRecOn terms _ (motive := fun acc : List Bool => acc.length = (d + 1) * (b + 1))
-    ?_ fun _ _ _ _ => by grind
-  grind
+    (by grind) fun _ _ _ _ => by grind
 
 private theorem wordNat_ringWord (b : ℕ) (x : ZMod (2 ^ (b + 1))) :
     wordNat b (ringWord b x) = x.val := by
@@ -474,37 +469,38 @@ theorem lowBits_eq_ringWord_of_cast_eq {b v : ℕ} {z : ZMod (2 ^ (b + 1))}
   rw [← BitString.lowBits_mod_two_pow, ringWord, ← ZMod.val_natCast, h]
 
 private theorem ringAddWord_ringWord (b : ℕ) (x : ZMod (2 ^ (b + 1))) (w : List Bool) :
-    ringAddWord b (ringWord b x) w = ringWord b (x + wordToRing b w) := by
-  apply lowBits_eq_ringWord_of_cast_eq
-  rw [Nat.cast_add, wordNat_ringWord, ZMod.natCast_zmod_val, wordNat_eq_val_wordToRing,
-    ZMod.natCast_zmod_val]
+    ringAddWord b (ringWord b x) w = ringWord b (x + wordToRing b w) :=
+  lowBits_eq_ringWord_of_cast_eq <| by
+    rw [Nat.cast_add, wordNat_ringWord, ZMod.natCast_zmod_val, wordNat_eq_val_wordToRing,
+      ZMod.natCast_zmod_val]
 
 /-- Word subtraction on encoded ring elements agrees with ring subtraction. -/
 theorem ringSubWord_ringWord (b : ℕ) (x y : ZMod (2 ^ (b + 1))) :
-    ringSubWord b (ringWord b x) (ringWord b y) = ringWord b (x - y) := by
-  apply lowBits_eq_ringWord_of_cast_eq
-  rw [wordNat_ringWord, wordNat_ringWord,
-    Nat.cast_sub ((ZMod.val_lt y).le.trans (Nat.le_add_right _ _)),
-    Nat.cast_add, ZMod.natCast_self, zero_add, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val]
+    ringSubWord b (ringWord b x) (ringWord b y) = ringWord b (x - y) :=
+  lowBits_eq_ringWord_of_cast_eq <| by
+    rw [wordNat_ringWord, wordNat_ringWord,
+      Nat.cast_sub ((ZMod.val_lt y).le.trans (Nat.le_add_right _ _)),
+      Nat.cast_add, ZMod.natCast_self, zero_add, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val]
 
 private theorem ringSmulWord_ringWord (b c : ℕ) (x : ZMod (2 ^ (b + 1))) :
-    ringSmulWord b c (ringWord b x) = ringWord b ((c : ZMod (2 ^ (b + 1))) * x) := by
-  apply lowBits_eq_ringWord_of_cast_eq
-  rw [Nat.cast_mul, wordNat_ringWord, ZMod.natCast_zmod_val]
+    ringSmulWord b c (ringWord b x) = ringWord b ((c : ZMod (2 ^ (b + 1))) * x) :=
+  lowBits_eq_ringWord_of_cast_eq (by rw [Nat.cast_mul, wordNat_ringWord, ZMod.natCast_zmod_val])
 
 /-- `labelZeroWord` encodes the zero label. -/
 theorem labelZeroWord_eq_switchLabelBits (b d : ℕ) :
     labelZeroWord b d = switchLabelBits b d 0 := by
   have hzero : BitString.lowBits (b + 1) 0 = List.replicate (b + 1) false :=
-    List.ext_getElem (by simp) fun _ _ _ => by simp [BitString.lowBits]
+    List.ext_getElem (by simp only [BitString.length_lowBits, List.length_replicate])
+      fun _ _ _ => by
+        simp only [BitString.lowBits, List.getElem_map, List.getElem_range, Nat.zero_testBit,
+          List.getElem_replicate]
   simp only [switchLabelBits, Pi.zero_apply, ZMod.val_zero, hzero, List.ofFn_const,
     List.flatten_replicate_replicate, labelZeroWord]
 
 private theorem flatten_map_range_eq_switchLabelBits {b d : ℕ} (f : ℕ → List Bool)
     (lbl : Fin (d + 1) → ZMod (2 ^ (b + 1))) (h : ∀ i : Fin (d + 1), f i.val = ringWord b (lbl i)) :
-    ((List.range (d + 1)).map f).flatten = switchLabelBits b d lbl := by
-  rw [List.map_range_eq_ofFn, switchLabelBits]
-  exact congrArg List.flatten (congrArg List.ofFn (funext h))
+    ((List.range (d + 1)).map f).flatten = switchLabelBits b d lbl :=
+  List.map_range_eq_ofFn .. ▸ congrArg List.flatten (congrArg List.ofFn (funext h))
 
 /-- Adding a label word and an arbitrary word corresponds to adding decoded labels. -/
 theorem labelAddWord_switchLabelBits (b d : ℕ) (lbl₁ : Fin (d + 1) → ZMod (2 ^ (b + 1)))

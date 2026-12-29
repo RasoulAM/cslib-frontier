@@ -20,7 +20,6 @@ import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.List.GetD
 
 /-!
@@ -125,7 +124,7 @@ private theorem mem_support_sampleLabelWord {k m len : ℕ} (hm : 0 < m) {w : Li
   supp_cases hw
   rename_i key hkey col hcol
   obtain ⟨hkeyLen, hkeySupp⟩ := (ProbComp.mem_support_replicate_iff ..).mp hkey
-  refine ⟨by simp [hkeyLen], fun x hx => ?_⟩
+  refine ⟨by simp only [List.length_append, List.length_singleton, hkeyLen], fun x hx => ?_⟩
   simp only [List.mem_append, List.mem_singleton] at hx
   rcases hx with hx | rfl
   · have hx' := hkeySupp x hx
@@ -219,11 +218,11 @@ private theorem isPPTOn_sampleSimTables {α : Type} {input : α ↪ List Bool}
           have h1 := SizedListEncoding.length_elem_le (encA := encWordBMRShapeGate)
             (encL := encList encWordBMRShapeGate) (shape a).gates g hg
           enc_len [sortMax, encWordBMRShape_apply, encWordBMRShapeGate_apply] at h1 ⊢),
-        (by simp), (fun s hs => by
+        le_rfl, (fun s hs => by
           have h1 := SizedListEncoding.length_elem_le (encA := encUnary)
             (encL := encList encUnary) (shape a).inputSorts s hs
           enc_len [sortMax, encWordBMRShape_apply] at h1 ⊢),
-        le_rfl, (fun _ h => by simp at h)⟩) ?_ (size := sBound)
+        le_rfl, (fun _ h => absurd h (List.not_mem_nil))⟩) ?_ (size := sBound)
       (by
         simpa only [encUnary_apply, List.length_replicate] using
           (show ComputableInPolyTime sBound input encUnary by
@@ -269,10 +268,10 @@ private theorem isPPTOn_sampleSimTables {α : Type} {input : α ↪ List Bool}
                 exact length_encList_unary_le
                   (hL ▸ Nat.add_le_add_right (sortKeyLenAt_le_length_encList (ks a) _) 1)
                   fun x hx => (hM x hx).le.trans (sortModAt_le_length_encList (ms a) _)
-          exact ⟨htail, hgsMem, by simp [stepShapeSorts]; omega, hsMem', by simp; omega,
+          exact ⟨htail, hgsMem, Nat.succ_le_succ hsLen, hsMem', Nat.succ_le_succ htLen,
             fun t ht => (List.mem_cons.mp ht).elim (· ▸ htblEnc) (htMem t)⟩
         · supp_cases hnext
-          exact ⟨htail, hgsMem, by simp [stepShapeSorts]; omega, hsMem',
+          exact ⟨htail, hgsMem, Nat.succ_le_succ hsLen, hsMem',
             htLen.trans (Nat.le_succ _), htMem⟩
   realize_ppt [sampleSimTables]
 
@@ -429,8 +428,8 @@ theorem closeTo_sampleTypedInputLabels (k : ℕ) (ms ks : List ℕ) :
         change (ProbComp.eval (pure PUnit.unit)) .unit = (PMF.uniformOfFintype PUnit) .unit
         simp only [rhl_inline, PMF.pure_apply_self, PMF.uniformOfFintype_apply, Fintype.card_unique,
           Nat.cast_one, inv_one]
-      rw [heq, inputLabelSampleCount]
-      simp [CloseTo.refl]
+      simpa only [heq, inputLabelSampleCount, List.map_nil, List.sum_nil, Nat.cast_zero,
+        ENNReal.zero_div] using CloseTo.refl _
   | i :: Γ => by
       have hunif : PMF.uniformOfFintype (Env (Label (sortMod ms) (sortKeyLen ks)) (i :: Γ)) =
           (PMF.uniformOfFintype (Label (sortMod ms) (sortKeyLen ks) i)).bind fun L =>
@@ -476,32 +475,28 @@ private theorem closeTo_sampleOffsets_prefix (k : ℕ) (ms ks : List ℕ) :
           PMF.uniformOfFintype_apply, Fintype.card_unique, Nat.cast_one, inv_one]
         exact ite_eq_left (Subsingleton.elim _ _)
       rw [heq]
-      simp [CloseTo.refl]
+      simpa only [List.range_zero, List.map_nil, List.sum_nil, Nat.cast_zero,
+        ENNReal.zero_div] using CloseTo.refl _
   | n + 1, hn => by
       let T (i : ℕ) := Fin (sortKeyLenAt ks i) → ZMod (sortModAt ms i)
       let e : (∀ i : Fin n, T i.val) × T n ≃ (∀ i : Fin (n + 1), T i.val) :=
         { toFun := fun p => Fin.snoc p.1 p.2
           invFun := fun f => (fun i => f i.castSucc, f (Fin.last n))
-          left_inv := fun ⟨_, _⟩ => by ext i r <;> simp [Fin.snoc_castSucc, Fin.snoc_last]
-          right_inv := fun f => by
-            funext i
-            refine Fin.lastCases (by simp [Fin.snoc_last])
-              (fun _ => by simp [Fin.snoc_castSucc]) i }
+          left_inv := fun ⟨_, _⟩ => Prod.ext (funext fun _ => by simp only [Fin.snoc_castSucc])
+            (by simp only [Fin.snoc_last])
+          right_inv := fun f => funext <| Fin.lastCases (Fin.snoc_last ..)
+            (fun _ => Fin.snoc_castSucc ..) }
       have hunif : PMF.uniformOfFintype (∀ i : Fin (n + 1), T i.val) =
           (PMF.uniformOfFintype (∀ i : Fin n, T i.val)).bind fun g =>
             (PMF.uniformOfFintype (T n)).map fun x => e (g, x) := by
-        relabel_uniform ← e with gx
-      have hmapM : ((List.range (n + 1)).mapM fun i =>
-            OracleComp.replicate (sortKeyLenAt ks i)
-              (ProbComp.sampleModNat (k + sortModAt ms i) (sortModAt ms i))) = do
-          let pref ← (List.range n).mapM fun i =>
-            OracleComp.replicate (sortKeyLenAt ks i)
-              (ProbComp.sampleModNat (k + sortModAt ms i) (sortModAt ms i))
-          let last ← OracleComp.replicate (sortKeyLenAt ks n)
-            (ProbComp.sampleModNat (k + sortModAt ms n) (sortModAt ms n))
-          return pref ++ [last] := by
-        rw [List.range_succ, List.mapM_append, List.mapM_cons, List.mapM_nil]
-        simp
+        symm
+        have hprod := congrArg (PMF.map e)
+          (PMF.uniformOfFintype_prod (α := (∀ i : Fin n, T i.val)) (β := T n))
+        simp only [rhl_inline] at hprod
+        rw [hprod]
+        rhl_prob_le
+        rhl_rnd using e
+        rhl_pure
       have hsmp : (ProbComp.eval ((List.range (n + 1)).mapM fun i =>
             OracleComp.replicate (sortKeyLenAt ks i)
               (ProbComp.sampleModNat (k + sortModAt ms i) (sortModAt ms i)))).map
@@ -516,25 +511,23 @@ private theorem closeTo_sampleOffsets_prefix (k : ℕ) (ms ks : List ℕ) :
                 (ProbComp.sampleModNat (k + sortModAt ms n) (sortModAt ms n)))).map
               fun l (r : Fin (sortKeyLenAt ks n)) => (l.getD r.val 0 : ZMod (sortModAt ms n))).map
               fun x => e (g, x) := by
-        simp only [hmapM, PMF.map, rhl_inline]
+        simp only [List.range_succ, List.mapM_append, List.mapM_cons, List.mapM_nil, PMF.map,
+          rhl_inline]
         refine PMF.bind_congr_on_support _ _ _ fun pref hpref =>
           PMF.bind_congr_on_support _ _ _ fun last _ => congrArg PMF.pure ?_
-        have hlen : pref.length = n := by
-          simpa using ((ProbComp.mem_support_mapM_iff ..).mp hpref).length_eq.symm
-        funext i
-        refine Fin.lastCases ?_ (fun j => ?_) i
-        · funext r
-          simp only [e, Equiv.coe_fn_mk, Fin.snoc_last, Fin.val_last, List.getD_eq_getElem?_getD,
+        have hlen : pref.length = n :=
+          ((ProbComp.mem_support_mapM_iff ..).mp hpref).length_eq.symm.trans List.length_range
+        refine funext <| Fin.lastCases (funext fun r => ?_) (fun j => funext fun r => ?_)
+        · simp only [e, Equiv.coe_fn_mk, Fin.snoc_last, Fin.val_last, List.getD_eq_getElem?_getD,
             List.getElem?_append_right hlen.le, hlen, Nat.sub_self, List.getElem?_cons_zero,
             Option.getD_some]
-        · funext r
-          have hlt : j.val < pref.length := hlen ▸ j.isLt
-          simp only [e, Equiv.coe_fn_mk, Fin.snoc_castSucc, Fin.val_castSucc,
-            List.getD_eq_getElem?_getD, List.getElem?_append_left hlt]
+        · simp only [e, Equiv.coe_fn_mk, Fin.snoc_castSucc, Fin.val_castSucc,
+            List.getD_eq_getElem?_getD,
+            List.getElem?_append_left (Nat.lt_of_lt_of_eq j.isLt hlen.symm)]
       rw [hunif, hsmp]
-      have hih := closeTo_sampleOffsets_prefix k ms ks n (Nat.le_of_succ_le hn)
-      have hlast := closeTo_replicate_sampleModNat_fin k (sortModAt ms n) (sortKeyLenAt ks n)
-      refine (hih.bind fun g _ => hlast.map fun x => e (g, x)).mono ?_
+      refine ((closeTo_sampleOffsets_prefix k ms ks n (Nat.le_of_succ_le hn)).bind fun g _ =>
+        (closeTo_replicate_sampleModNat_fin k (sortModAt ms n) (sortKeyLenAt ks n)).map
+          fun x => e (g, x)).mono ?_
       rw [List.range_succ, List.map_append, List.sum_append, List.map_singleton,
         List.sum_singleton, Nat.cast_add, ENNReal.add_div]
 
@@ -576,10 +569,11 @@ theorem closeTo_garbleWord_garble (hash : List Bool → List Bool → List Bool)
             (offsetsToWord ms ks δ) (envLabelsToWord ms ks E) := by
     simp only [garbleWord, T, ← sortsOf_toTypedChallenge_inSorts k ms ch hadm,
       ← eval_map_envLabelsToWord_sampleTypedInputLabels, PMF.map, rhl_inline]
-    refine PMF.bind_congr_on_support _ _ _ fun δs hδs => ?_
-    refine PMF.bind_congr_on_support _ _ _ fun E _ => congrArg PMF.pure ?_
+    refine PMF.bind_congr_on_support _ _ _ fun δs hδs =>
+      PMF.bind_congr_on_support _ _ _ fun E _ => congrArg PMF.pure ?_
     have hlen : δs.length = ms.length := by
-      simpa using ((ProbComp.mem_support_mapM_iff ..).mp hδs).length_eq.symm
+      simpa only [List.length_range] using
+        ((ProbComp.mem_support_mapM_iff ..).mp hδs).length_eq.symm
     have hrow : ∀ i (hi : i < ms.length),
         (δs.getD i []).length = sortKeyLenAt ks i ∧ ∀ x ∈ δs.getD i [], x < sortModAt ms i := by
       have aux : ∀ (l : List ℕ) (xs : List (List ℕ)),
@@ -589,7 +583,7 @@ theorem closeTo_garbleWord_garble (hash : List Bool → List Bool → List Bool)
             ∀ x ∈ xs.getD r [], x < sortModAt ms l[r] := by
         intro l
         induction l with
-        | nil => intro _ _ r hr; simp at hr
+        | nil => intro _ _ r hr; exact absurd hr (Nat.not_lt_zero _)
         | cons a as ih =>
             intro xs hx r hr
             simp only [List.mapM_cons] at hx
@@ -599,28 +593,29 @@ theorem closeTo_garbleWord_garble (hash : List Bool → List Bool → List Bool)
             | zero =>
                 obtain ⟨hyLen, hySupp⟩ := (ProbComp.mem_support_replicate_iff ..).mp hy
                 refine ⟨hyLen, fun x hxy => ?_⟩
-                have hx' := hySupp x hxy
-                rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff] at hx'
-                obtain ⟨_, -, rfl⟩ := hx'
+                obtain ⟨_, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp
+                  (ProbComp.eval_sampleModNat _ _ ▸ hySupp x hxy)
                 exact Nat.mod_lt _ (sortModAt_pos _ _)
             | succ r' => exact ih ys hys r' (Nat.lt_of_succ_lt_succ hr)
       intro i hi
-      have h := aux (List.range ms.length) δs hδs i (by simpa using hi)
-      simpa only [List.getElem_range] using h
-    have hδEq : offsetsToWord ms ks (wordToOffsets ms ks δs) = δs := by
-      refine List.ext_getElem (by simp [offsetsToWord, hlen]) fun i hi1 hi2 => ?_
-      have hi : i < ms.length := by simpa [offsetsToWord] using hi1
-      simp only [offsetsToWord, wordToOffsets, List.getElem_map, List.getElem_finRange]
-      refine List.ext_getElem (by
-          rw [List.length_ofFn, ← List.getD_eq_getElem _ [] hi2]
-          exact (hrow i hi).1.symm) fun r hr1 hr2 => ?_
-      simp only [List.length_ofFn] at hr1
-      simp only [List.getElem_ofFn, Fin.val_cast]
-      rw [List.getD_eq_getElem δs [] hi2, List.getD_eq_getElem _ 0 hr2]
-      exact ZMod.val_natCast_of_lt (by
-        simpa only [sortMod, List.getElem_finRange, Fin.val_cast] using (hrow i hi).2 _ (by
-          rw [List.getD_eq_getElem _ [] hi2]; exact List.getElem_mem hr2))
-    rw [hδEq]
+      simpa only [List.getElem_range] using
+        aux (List.range ms.length) δs hδs i (List.length_range ▸ hi)
+    refine congrArg (garbleViewFromCoins hash k ms ks ch · _) (Eq.symm ?_)
+    refine List.ext_getElem (by
+        simp only [offsetsToWord, List.length_map, List.length_finRange, hlen])
+      fun i hi1 hi2 => ?_
+    have hi : i < ms.length := by
+      simpa only [offsetsToWord, List.length_map, List.length_finRange] using hi1
+    simp only [offsetsToWord, wordToOffsets, List.getElem_map, List.getElem_finRange]
+    refine List.ext_getElem (by
+        rw [List.length_ofFn, ← List.getD_eq_getElem _ [] hi2]
+        exact (hrow i hi).1.symm) fun r hr1 hr2 => ?_
+    simp only [List.length_ofFn] at hr1
+    simp only [List.getElem_ofFn, Fin.val_cast]
+    rw [List.getD_eq_getElem δs [] hi2, List.getD_eq_getElem _ 0 hr2]
+    exact ZMod.val_natCast_of_lt (by
+      simpa only [sortMod, List.getElem_finRange, Fin.val_cast] using (hrow i hi).2 _ (by
+        rw [List.getD_eq_getElem _ [] hi2]; exact List.getElem_mem hr2))
   rw [hreal, hword]
   refine ((closeTo_sampleTypedOffsets k ms ks).bind fun δ _ =>
     (closeTo_sampleTypedInputLabels k ms ks T.inSorts).map
@@ -655,7 +650,7 @@ private theorem closeTo_sampleProjTable (k : ℕ) (ms ks : List ℕ) (i j : Fin 
           omega⟩
       invFun := fun c => ⟨c.val.val - 1, by
         have hpos : c.val.val ≠ 0 := fun h =>
-          c.property (ZMod.val_injective _ (by simpa [ZMod.val_zero] using h))
+          c.property (ZMod.val_injective _ (h.trans ZMod.val_zero.symm))
         have hlt : c.val.val < m := hmEq ▸ c.val.val_lt
         omega⟩
       left_inv := fun r => Fin.ext (by
@@ -665,15 +660,17 @@ private theorem closeTo_sampleProjTable (k : ℕ) (ms ks : List ℕ) (i j : Fin 
         omega)
       right_inv := fun c => Subtype.ext (by
         have hpos : 0 < c.val.val := Nat.pos_of_ne_zero fun h =>
-          c.property (ZMod.val_injective _ (by simpa [ZMod.val_zero] using h))
-        simp [Nat.sub_add_cancel hpos]) }
+          c.property (ZMod.val_injective _ (h.trans ZMod.val_zero.symm))
+        simp only [Nat.sub_add_cancel hpos, ZMod.natCast_zmod_val]) }
   have hunif :
       (PMF.uniformOfFintype ({c : ZMod (sortMod ms i) // c ≠ 0} →
           Label (sortMod ms) (sortKeyLen ks) j)).map (projTableToWord ms ks) =
       (PMF.iid ((PMF.uniformOfFintype (Label (sortMod ms) (sortKeyLen ks) j)).map
           (labelToWord ms ks)) (m - 1)).map List.ofFn := by
     simp only [PMF.iid_map, PMF.iid_uniformOfFintype, rhl_inline]
-    relabel_uniform (Equiv.arrowCongr e.symm (Equiv.refl _)) with R
+    rhl_prob_le
+    rhl_rnd using Equiv.arrowCongr e.symm (Equiv.refl _) with R
+    rhl_pure
     refine List.ext_getElem (by simp only [projTableToWord, List.length_map, List.length_range,
       List.length_ofFn, m]) fun r hr1 _ => ?_
     simp only [projTableToWord, List.length_map, List.length_range] at hr1
@@ -716,8 +713,10 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
         rw [dite_eq_left h0]
         have hstepSorts : stepShapeSorts (sortsOf Γ) g.toShape =
             sortsOf (⟨g.targetSort, hgi.1⟩ :: Γ) := by
-          simp [stepShapeSorts, shapeGateOutSort, WordBMRGate.toShape, h0, sortsOf]
-        have hnot2 : ¬ (2 ≤ g.toShape.kind) := by simp [WordBMRGate.toShape, h0]
+          simp only [stepShapeSorts, shapeGateOutSort, WordBMRGate.toShape, h0, ↓reduceIte,
+            sortsOf, List.map_cons, Nat.zero_ne_one]
+        have hnot2 : ¬ (2 ≤ g.toShape.kind) :=
+          Nat.not_le_of_lt (show g.kind < 2 from h0 ▸ by decide)
         simp only [tablesToWord, simTablesSampleCount, List.length_cons, List.map_cons,
           OracleComp.iterate_succ_bind, simTablesStep, List.isEmpty_cons, Bool.false_eq_true,
           List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, rhl_inline, hstepSorts]
@@ -730,7 +729,8 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
             simp only [stepShapeSorts, shapeGateOutSort, WordBMRGate.toShape, h1, ↓reduceIte,
               sortsOf_getD Γ g.arg harg]
             rfl
-          have hnot2 : ¬ (2 ≤ g.toShape.kind) := by simp [WordBMRGate.toShape, h1]
+          have hnot2 : ¬ (2 ≤ g.toShape.kind) :=
+            Nat.not_le_of_lt (show g.kind < 2 from h1 ▸ by decide)
           simp only [tablesToWord, simTablesSampleCount, List.length_cons, List.map_cons,
             OracleComp.iterate_succ_bind, simTablesStep, List.isEmpty_cons, Bool.false_eq_true,
             List.headD_cons, List.tail_cons, hnot2, ↓reduceIte, rhl_inline, hstepSorts]
@@ -740,9 +740,10 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
           let i : Fin ms.length := Γ[g.arg]
           let j : Fin ms.length := ⟨g.targetSort, h2.2.2⟩
           have hstepSorts : stepShapeSorts (sortsOf Γ) g.toShape = sortsOf (j :: Γ) := by
-            simp [stepShapeSorts, shapeGateOutSort, WordBMRGate.toShape, h1, sortsOf, j]
-          have hfold := foldl_admissibleGateStep_cons_of_eq ms Γ (j :: Γ) g gs hg
-            (by simp [stepGateSorts, gateOutSort, h1, sortsOf, j])
+            simp only [stepShapeSorts, shapeGateOutSort, WordBMRGate.toShape, h1, ↓reduceIte,
+              sortsOf, List.map_cons, j]
+          have hfold := foldl_admissibleGateStep_cons_of_eq ms Γ (j :: Γ) g gs hg (by
+            simp only [stepGateSorts, gateOutSort, h1, ↓reduceIte, sortsOf, List.map_cons, j])
           have hUnif :
               (PMF.uniformOfFintype (Tables (sortKeyLen ks)
                   (MixedModulusCircuit.proj (refOfNat Γ g.arg h2.2.1)
@@ -755,13 +756,10 @@ private theorem closeTo_sampleSimTables_buildGates (k : ℕ) (ms ks : List ℕ) 
                 (PMF.uniformOfFintype (Tables (sortKeyLen ks)
                     (buildGates ms gs (j :: Γ) outs (hfold ▸ hadm) (hfold ▸ houts)).2)).map
                   fun R₂ => (tbl :: acc).reverse ++ tablesToWord ms ks _ R₂ := by
-            change (PMF.uniformOfFintype (({c : ZMod (sortMod ms i) // c ≠ 0} →
-                Label (sortMod ms) (sortKeyLen ks) j) ×
-                Tables (sortKeyLen ks)
-                  (buildGates ms gs (j :: Γ) outs (hfold ▸ hadm) (hfold ▸ houts)).2)).map
-              (fun R => acc.reverse ++ (projTableToWord ms ks R.1 :: tablesToWord ms ks _ R.2)) = _
+            dsimp only [Tables, tablesToWord]
             simp only [← PMF.uniformOfFintype_prod, List.reverse_cons, List.append_assoc,
               List.singleton_append, rhl_inline]
+            rfl
           have hSmp :
               (ProbComp.eval (OracleComp.iterate (g :: gs).length (simTablesStep k ms ks)
                 ⟨(g :: gs).map WordBMRGate.toShape, sortsOf Γ, acc⟩)).map

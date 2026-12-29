@@ -15,7 +15,6 @@ import CslibFrontier.Computability.Circuit.Synthesis
 import CslibFrontier.Crypto.Primitives.PRG.Game
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.Fin.VecNotation
 
 /-!
@@ -134,24 +133,17 @@ theorem ggmEvalPunc_eq_none_iff {κ n : ℕ}
     (pk : PuncturedKey κ n) (x : BitString n) :
     ggmEvalPunc G pk x = none ↔ x = pk.puncturedPoint := by
   induction n with
-  | zero =>
-    simp only [ggmEvalPunc, true_iff]
-    exact Subsingleton.elim _ _
+  | zero => exact ⟨fun _ => Subsingleton.elim _ _, fun _ => rfl⟩
   | succ n ih =>
-    constructor
-    · intro h
-      simp only [ggmEvalPunc] at h
-      split_ifs at h with h0
-      have htail := (ih ⟨Fin.tail pk.puncturedPoint, Fin.tail pk.copath⟩ (Fin.tail x)).mp h
-      exact funext fun i => Fin.cases h0 (fun j => congrFun htail j) i
-    · rintro rfl
-      exact ggmEvalPunc_puncturedPoint G pk
+    refine ⟨fun h => ?_, fun h => h ▸ ggmEvalPunc_puncturedPoint G pk⟩
+    simp only [ggmEvalPunc] at h
+    split_ifs at h with h0
+    have htail := (ih ⟨Fin.tail pk.puncturedPoint, Fin.tail pk.copath⟩ (Fin.tail x)).mp h
+    exact funext fun i => Fin.cases h0 (congrFun htail) i
 
 private theorem tail_ne_of_head_eq {n : ℕ} {x y : BitString (n + 1)}
-    (hne : x ≠ y) (h0 : x 0 = y 0) : Fin.tail x ≠ Fin.tail y := by
-  intro htail
-  apply hne
-  exact funext fun i => Fin.cases h0 (fun j => congrFun htail j) i
+    (hne : x ≠ y) (h0 : x 0 = y 0) : Fin.tail x ≠ Fin.tail y :=
+  fun htail => hne (funext fun i => Fin.cases h0 (congrFun htail) i)
 
 /-- **Punctured correctness away from `x*`**: for every `x ≠ x*`, evaluating the punctured key
 `ggmPuncture G seed x*` at `x` returns `some (GGM.evalBits G seed x)`. -/
@@ -164,20 +156,17 @@ theorem ggmEvalPunc_of_ne {κ n : ℕ}
   | succ n ih =>
     simp only [ggmEvalPunc, ggmPuncture]
     by_cases h0 : x 0 = xStar 0
-    · have hsub :
-          ({ puncturedPoint := Fin.tail xStar,
-              copath := (ggmPuncture G (BitString.block (G seed) (finTwoEquiv.symm (xStar 0)))
-                (Fin.tail xStar)).copath } : PuncturedKey κ n) =
-            ggmPuncture G (BitString.block (G seed) (finTwoEquiv.symm (xStar 0)))
-              (Fin.tail xStar) :=
+    · have hsub : ({ puncturedPoint := Fin.tail xStar, copath := _ } : PuncturedKey κ n) =
+          ggmPuncture G (BitString.block (G seed) (finTwoEquiv.symm (xStar 0)))
+            (Fin.tail xStar) :=
         PuncturedKey.ext (puncturedPoint_ggmPuncture _ _ _).symm rfl
       simp only [h0, ↓reduceIte, Fin.tail_cons, GGM.evalBits_succ, hsub]
       exact ih (BitString.block (G seed) (finTwoEquiv.symm (xStar 0)))
         (tail_ne_of_head_eq hne h0)
-    · have hnot : (x 0 = xStar 0) = False := eq_false h0
-      have hflip : Bool.not (xStar 0) = x 0 := by
-        cases hx : x 0 <;> cases hxs : xStar 0 <;> simp_all
-      simp only [hnot, ↓reduceIte, Fin.cons_zero, GGM.evalBits_succ, hflip]
+    · have hflip : (!(xStar 0)) = x 0 := by
+        revert h0
+        cases x 0 <;> cases xStar 0 <;> decide
+      simp only [h0, ↓reduceIte, Fin.cons_zero, GGM.evalBits_succ, hflip]
 
 /-! ### Materialized compiler implementations -/
 
@@ -191,7 +180,10 @@ private theorem ggmBlockVec_get {κ : ℕ} (out : BitString (2 * κ)) (b : Bool)
       BitString.block out (finTwoEquiv.symm b) := by
   funext j
   simp only [ggmBlockVec, Vector.getElem_ofFn, BitString.block_apply]
-  cases b <;> exact congrArg out (Fin.ext (by simp [finProdFinEquiv, finTwoEquiv]))
+  cases b <;> exact congrArg out (Fin.ext (by
+    simp only [finProdFinEquiv, finTwoEquiv, Equiv.coe_fn_symm_mk, Equiv.coe_fn_mk,
+      Bool.false_eq_true, ↓reduceIte, Bool.cond_false, Bool.cond_true, Fin.val_zero, Fin.val_one]
+    omega))
 
 /-- Tail-recursive co-path builder materializing each level's seed and sibling into a `Vector`. -/
 private def ggmPunctureLoop {κ n : ℕ}
@@ -228,29 +220,21 @@ private theorem ggmPunctureLoop_get {κ n : ℕ}
       · have hlt' : j.val < i + 1 := by omega
         simp only [hlt, hlt', ↓reduceDIte, Vector.getElem_push_lt hlt]
       · by_cases heq : j.val = i
-        · have hlt' : j.val < i + 1 := by omega
-          simp only [hlt, hlt', ↓reduceDIte]
-          have hpush :
-              (acc.push (ggmBlockVec (G.toFun fun l => cur[l.val]) (!xStar[i])))[j.val] =
-                ggmBlockVec (G.toFun fun l => cur[l.val]) (!xStar[i]) := by
-            subst heq
-            exact Vector.getElem_push_eq
-          simp only [hpush, ggmBlockVec_get]
-          have hidx : (⟨j.val - i, by omega⟩ : Fin (m + 1)) = 0 := Fin.ext (by dsimp; omega)
-          rw [hidx]
-          simp only [ggmPuncture, Fin.cons_zero, Fin.val_zero, Nat.add_zero]
+        · subst heq
+          simp only [hlt, Nat.lt_succ_self, ↓reduceDIte, Vector.getElem_push_eq, ggmBlockVec_get,
+            show (⟨j.val - j.val, by omega⟩ : Fin (m + 1)) = 0 from Fin.ext (Nat.sub_self _),
+            ggmPuncture, Fin.cons_zero, Fin.val_zero, Nat.add_zero]
           rfl
         · have hge' : ¬ j.val < i + 1 := by omega
-          simp only [hlt, hge', ↓reduceDIte]
-          have hidx : (⟨j.val - i, by omega⟩ : Fin (m + 1)) =
-              (⟨j.val - (i + 1), by omega⟩ : Fin m).succ := Fin.ext (by dsimp [Fin.succ]; omega)
-          rw [hidx]
-          simp only [ggmPuncture, Fin.cons_succ, Fin.val_zero, Nat.add_zero]
-          rw [ggmBlockVec_get]
+          simp only [hlt, hge', ↓reduceDIte, ggmBlockVec_get,
+            show (⟨j.val - i, by omega⟩ : Fin (m + 1)) =
+                (⟨j.val - (i + 1), by omega⟩ : Fin m).succ from
+              Fin.ext (by dsimp [Fin.succ]; omega),
+            ggmPuncture, Fin.cons_succ, Fin.val_zero, Nat.add_zero]
           congr 2
           funext r
-          simp only [Fin.tail, Fin.val_succ]
           congr 1
+          simp only [Fin.val_succ]
           omega
 
 /-- Materialized compiler implementation of `ggmPuncture`, computing each level's seed and co-path
@@ -272,12 +256,10 @@ nesting across recursion levels and `Fin.cons` co-path lookups. -/
   · dsimp only [ggmPunctureImpl]
     rw [ggmPunctureLoop_get]
     simp only [Nat.not_lt_zero, ↓reduceDIte, Nat.sub_zero]
-    have hseed : (fun l : Fin κ => (Vector.ofFn seed)[l.val]) = seed :=
-      funext fun l => Vector.getElem_ofFn (f := seed) l.isLt
-    have hx : (fun r : Fin n => (Vector.ofFn xStar)[0 + r.val]'(by omega)) = xStar := by
-      funext r
-      simp
-    rw [hseed, hx]
+    rw [show (fun l : Fin κ => (Vector.ofFn seed)[l.val]) = seed from
+          funext fun l => Vector.getElem_ofFn l.isLt,
+        show (fun r : Fin n => (Vector.ofFn xStar)[0 + r.val]'(by omega)) = xStar from
+          funext fun r => by simp only [Nat.zero_add, Vector.getElem_ofFn]]
 
 /-- Tail-recursive materialized GGM tree evaluation from a starting level `i` to the leaf. -/
 private def ggmEvalBitsLoop {κ n : ℕ}
@@ -333,17 +315,16 @@ private theorem ggmEvalPuncLoop_eq {κ n : ℕ}
       by_cases h0 : x ⟨i, by omega⟩ = pk.puncturedPoint ⟨i, by omega⟩
       · simp only [ggmEvalPuncLoop, ggmEvalPunc, Fin.val_zero, Nat.add_zero, h0, ↓reduceIte]
         rw [ggmEvalPuncLoop_eq G pk x m (i + 1) (by omega)]
-        congr 1
-        · exact PuncturedKey.ext
+        exact congrArg₂ (ggmEvalPunc G)
+          (PuncturedKey.ext
             (funext fun r => congrArg pk.puncturedPoint (Fin.ext (by dsimp [Fin.tail]; omega)))
-            (funext fun r => congrArg pk.copath (Fin.ext (by dsimp [Fin.tail]; omega)))
-        · exact funext fun r => congrArg x (Fin.ext (by dsimp [Fin.tail]; omega))
+            (funext fun r => congrArg pk.copath (Fin.ext (by dsimp [Fin.tail]; omega))))
+          (funext fun r => congrArg x (Fin.ext (by dsimp [Fin.tail]; omega)))
       · simp only [ggmEvalPuncLoop, ggmEvalPunc, Fin.val_zero, Nat.add_zero, h0, ↓reduceIte]
         rw [ggmEvalBitsLoop_get]
-        congr 1
-        refine congrArg₂ (GGM.evalBits G)
-          (funext fun l => Vector.getElem_ofFn (f := pk.copath ⟨i, by omega⟩) l.isLt) ?_
-        exact funext fun r => congrArg x (Fin.ext (by dsimp [Fin.tail]; omega))
+        exact congrArg some (congrArg₂ (GGM.evalBits G)
+          (funext fun l => Vector.getElem_ofFn (f := pk.copath ⟨i, by omega⟩) l.isLt)
+          (funext fun r => congrArg x (Fin.ext (by dsimp [Fin.tail]; omega))))
 
 /-- Materialized compiler implementation of `ggmEvalPunc`, scanning directly by index and
 materializing each intermediate subtree seed into a `Vector`. -/
@@ -444,9 +425,7 @@ private theorem pprfHybridWith_true_zero {κ n : ℕ}
     (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xStar : BitString n) :
     pprfHybridWith G xStar true 0 = pprfIdealDist G xStar := by
   cases n with
-  | zero =>
-    simp only [pprfHybridWith, pprfIdealDist, ggmPuncture]
-    rw [PMF.bind_const]
+  | zero => simp only [pprfHybridWith, pprfIdealDist, ggmPuncture, PMF.bind_const]
   | succ n => rfl
 
 private theorem pprfHybridWith_self {κ n : ℕ}
@@ -460,8 +439,15 @@ private theorem pprfHybridWith_self {κ n : ℕ}
         Fintype.card_unique, Nat.cast_one, inv_one, PMF.pure_apply_self]
     cases idealLeaf <;> simp only [pprfHybridWith, pprfSimDist, huniq, rhl_inline]
   | succ n ih =>
-    simp only [pprfHybridWith, ih (Fin.tail xStar), pprfSimDist, rhl_inline]
-    relabel_uniform (Fin.consEquiv _)
+    have hcons : uniformOfFintype (Fin (n + 1) → BitString κ) =
+        (uniformOfFintype (BitString κ × (Fin n → BitString κ))).map (Fin.consEquiv _) := by
+      symm
+      rhl_prob_le
+      rhl_rnd using Fin.consEquiv (fun _ : Fin (n + 1) => BitString κ)
+      rhl_pure
+    simp only [pprfHybridWith, ih (Fin.tail xStar), pprfSimDist, hcons,
+      ← uniformOfFintype_prod, rhl_inline]
+    rfl
 
 private def splitChildrenEquiv (κ : ℕ) (b : Bool) :
     BitString (2 * κ) ≃ BitString κ × BitString κ :=
@@ -471,8 +457,13 @@ private def splitChildrenEquiv (κ : ℕ) (b : Bool) :
 private theorem block_splitChildrenEquiv_symm (κ : ℕ) (b : Bool) (sib next : BitString κ) :
     BitString.block ((splitChildrenEquiv κ b).symm (sib, next)) (finTwoEquiv.symm (!b)) = sib ∧
       BitString.block ((splitChildrenEquiv κ b).symm (sib, next)) (finTwoEquiv.symm b) = next := by
-  cases b <;>
-    simp [splitChildrenEquiv, finTwoArrowEquiv, finTwoEquiv, BitString.block_blocksEquiv_symm]
+  cases b
+  · simp only [splitChildrenEquiv, Equiv.symm_trans_apply, Bool.false_eq_true, ↓reduceIte,
+      BitString.block_blocksEquiv_symm]
+    exact ⟨rfl, rfl⟩
+  · simp only [splitChildrenEquiv, Equiv.symm_trans_apply, ↓reduceIte,
+      BitString.block_blocksEquiv_symm]
+    exact ⟨rfl, rfl⟩
 
 private theorem bind_pprfHybridWith_eq_experiments {κ n : ℕ}
     (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xStar : BitString n)
@@ -492,13 +483,23 @@ private theorem bind_pprfHybridWith_eq_experiments {κ n : ℕ}
         · simp only [PRG.Generator.realExperiment, PRG.Generator.outputDist, pprfHybridWith,
             pprfHopAdversaryWith, rhl_inline, Bool.false_eq_true, ↓reduceIte]
           rfl
-      · rw [Generator.idealExperiment,
-          ← Cslib.Probability.PMF.uniformOfFintype_bind_bind_equiv
-            (splitChildrenEquiv κ (xStar 0)).symm]
+      · have hsplit : uniformOfFintype (BitString (2 * κ)) =
+            (uniformOfFintype (BitString κ)).bind fun sib =>
+              (uniformOfFintype (BitString κ)).map fun next =>
+                (splitChildrenEquiv κ (xStar 0)).symm (sib, next) := by
+          have hprod := congrArg (PMF.map (splitChildrenEquiv κ (xStar 0)).symm)
+            (uniformOfFintype_prod (α := BitString κ) (β := BitString κ))
+          simp only [rhl_inline] at hprod
+          symm
+          rw [hprod]
+          rhl_prob_le
+          rhl_rnd using (splitChildrenEquiv κ (xStar 0)).symm
+          rhl_pure
+        rw [Generator.idealExperiment, hsplit]
         have hsib (sib next : BitString κ) :=
-          (block_splitChildrenEquiv_symm κ (xStar 0) sib next).left
+          (block_splitChildrenEquiv_symm κ (xStar 0) sib next).1
         have hnext (sib next : BitString κ) :=
-          (block_splitChildrenEquiv_symm κ (xStar 0) sib next).right
+          (block_splitChildrenEquiv_symm κ (xStar 0) sib next).2
         cases idealLeaf <;>
           simp only [pprfHybridWith, pprfHybridWith_false_zero, pprfHybridWith_true_zero,
             pprfRealDist, pprfIdealDist, pprfHopAdversaryWith, rhl_inline, Bool.false_eq_true,
@@ -606,19 +607,13 @@ private def WireOrConst (n κ m : ℕ) (pack : (Fin n → BitString κ) → BitS
 private theorem wireOrConst_packPPRF (n κ : ℕ) :
     WireOrConst n κ ((n + 1) * κ) (packPPRF (κ := κ) (n := n)) := by
   intro idx
-  obtain ⟨⟨b, l⟩, hidx⟩ : ∃ p : Fin (n + 1) × Fin κ, finProdFinEquiv p = idx :=
-    ⟨finProdFinEquiv.symm idx, finProdFinEquiv.apply_symm_apply idx⟩
-  subst hidx
+  obtain ⟨⟨b, l⟩, rfl⟩ := finProdFinEquiv.surjective idx
   have heval (b' : Fin (n + 1)) (cp : Fin n → BitString κ) (y : BitString κ) :
       packPPRF cp y (finProdFinEquiv (b', l)) =
         (Fin.snoc (α := fun _ => BitString κ) cp y b') l := by
     rw [← BitString.block_apply (packPPRF cp y) b' l, packPPRF, BitString.block_blocksEquiv_symm]
-  refine Fin.lastCases ?_ ?_ b
-  · refine Or.inr (Or.inr ⟨l, fun cp y => ?_⟩)
-    rw [heval, Fin.snoc_last]
-  · intro i
-    refine Or.inr (Or.inl ⟨i, l, fun cp y => ?_⟩)
-    rw [heval, Fin.snoc_castSucc]
+  exact Fin.lastCases (Or.inr (Or.inr ⟨l, fun cp y => by rw [heval, Fin.snoc_last]⟩))
+    (fun i => Or.inr (Or.inl ⟨i, l, fun cp y => by rw [heval, Fin.snoc_castSucc]⟩)) b
 
 private theorem wireOrConst_cons {n κ m : ℕ}
     {pack : (Fin (n + 1) → BitString κ) → BitString κ → BitString m}
@@ -628,10 +623,9 @@ private theorem wireOrConst_cons {n κ m : ℕ}
   rcases hpack idx with ⟨b, hb⟩ | ⟨i, l, hi⟩ | ⟨l, hl⟩
   · exact Or.inl ⟨b, fun cp' y => hb _ y⟩
   · rcases Fin.eq_zero_or_eq_succ i with rfl | ⟨i', rfl⟩
-    · refine Or.inl ⟨sib l, fun cp' y => ?_⟩
-      simpa only [Fin.cons_zero] using hi (Fin.cons sib cp') y
-    · refine Or.inr (Or.inl ⟨i', l, fun cp' y => ?_⟩)
-      simpa only [Fin.cons_succ] using hi (Fin.cons sib cp') y
+    · exact Or.inl ⟨sib l, fun cp' y => by simpa only [Fin.cons_zero] using hi (Fin.cons sib cp') y⟩
+    · exact Or.inr (Or.inl ⟨i', l, fun cp' y => by
+        simpa only [Fin.cons_succ] using hi (Fin.cons sib cp') y⟩)
   · exact Or.inr (Or.inr ⟨l, fun cp' y => hl _ y⟩)
 
 /-- Query path reaching sibling `k` of `ggmPuncture G seed x`: follows `x` on the first `k`
@@ -648,17 +642,21 @@ private theorem ggmPuncture_copath_eq_evalBits {κ n : ℕ}
   | succ n ih =>
     rcases Fin.eq_zero_or_eq_succ i with rfl | ⟨i', rfl⟩
     · simp only [ggmPuncture, Fin.cons_zero, Fin.val_zero]
-      have hq : copathQuery x 0 (Nat.zero_lt_succ n) 0 = !(x 0) := by simp [copathQuery]
-      conv_rhs => rw [GGM.evalBits_succ, hq, GGM.evalBits_zero]
+      conv_rhs =>
+        rw [GGM.evalBits_succ,
+          show copathQuery x 0 (Nat.zero_lt_succ n) 0 = !(x 0) from
+            dite_eq_right (Nat.not_lt_zero 0), GGM.evalBits_zero]
     · simp only [ggmPuncture, Fin.cons_succ, Fin.val_succ]
       rw [ih _ (Fin.tail x) i']
-      have hq0 : copathQuery x (i'.val + 1) i'.succ.isLt 0 = x 0 := by simp [copathQuery]
       have hqt : Fin.tail (copathQuery x (i'.val + 1) i'.succ.isLt) =
           copathQuery (Fin.tail x) i'.val i'.isLt := by
         funext r
         simp only [Fin.tail, copathQuery, Fin.val_succ, Nat.succ_lt_succ_iff]
         split_ifs with hr <;> rfl
-      conv_rhs => rw [GGM.evalBits_succ, hq0, hqt]
+      conv_rhs =>
+        rw [GGM.evalBits_succ,
+          show copathQuery x (i'.val + 1) i'.succ.isLt 0 = x 0 from
+            dite_eq_left (Nat.zero_lt_succ _), hqt]
 
 /-- Averaging a family of PRG distinguishers over a uniform parameter preserves an advantage upper
 bound. -/
@@ -702,7 +700,8 @@ private theorem advantage_pprfHopAdversaryWith_le_of_circuit {κ m n₀ t : ℕ}
         rw [add_comm]
         refine Nat.add_le_add hD ((complexity_pi_le (I := interpretation) _).trans ?_)
         refine (Finset.sum_le_sum (g := fun _ => n₀ * complexity interpretation ⇑G + 1)
-          fun idx _ => ?_).trans_eq (by simp)
+          fun idx _ => ?_).trans_eq (by
+            simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul])
         rcases hpack idx with ⟨b, hb⟩ | ⟨i, l, hi⟩ | ⟨l, hl⟩
         · simpa only [hb] using
             (Synthesis.const (s := inputs (2 * κ)) b).complexity_le.trans (Nat.le_add_left _ _)
@@ -760,9 +759,8 @@ theorem ggmPPRF_selective_privacy_of_circuit_secure {κ n t : ℕ}
     refine (Finset.sum_le_sum fun j hj =>
       advantage_pprfHopAdversaryWith_le_of_circuit G hG D hD le_rfl xStar idealLeaf
         (Finset.mem_range.mp hj) packPPRF (wireOrConst_packPPRF n κ)).trans_eq ?_
-    simp
-  have hadd := add_le_add (hsum false) (hsum true)
-  refine hadd.trans_eq ?_
+    simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+  refine (add_le_add (hsum false) (hsum true)).trans_eq ?_
   push_cast
   ring
 
