@@ -37,9 +37,10 @@ blowup, and no `q % t` wrap term). Background: threshold FHE decryption via nois
    `ValidAdditiveBGVPair`, `validAdditiveBGVPair_eval`,
    `bgvAdditiveScheme_dec_exact_and_closeTo_ideal`, `indCPADAdvantage_bgvAdditiveScheme_le`):
    reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`,
-   `ValidAdditiveRLWEKeys`, `AdditiveAdmissibleMsg`, `additiveBGVRawStep`, `additiveEvalPlain`,
-   `additiveEvalCt`, and `ValidAdditivePair` from
-   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean`; key generation
+   `ValidAdditiveRLWEKeys`, `additiveBGVRawStep`, `additiveEvalPlain`, and `additiveEvalCt` from
+   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean` (plus
+   `AdmissibleMsg` and `ValidAdmissiblePair` from
+   `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`); key generation
    samples bounded additive shares `s`, builds the 1-round `collectivePK`, and draws a `t`-scaled
    relinearization key `rlk` from `kskLaw`; encryption uses purely `pk.pk` via
    `PublicKey.encryptDet t` (never touching `sk`); evaluation supports `add`, `sub`, `neg`, and
@@ -96,8 +97,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVEvalPlain`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBGVEvalCt`: admissibility predicate and abbreviations
-  delegating to `AdditiveAdmissibleMsg`, `additiveBGVRawStep`, `additiveEvalPlain`, and
-  `additiveEvalCt` in `AdditiveIndCPAD.lean`.
+  delegating to `AdmissibleMsg` (in
+  `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`), `additiveBGVRawStep`,
+  `additiveEvalPlain`, and `additiveEvalCt` in `AdditiveIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bgvAdditiveScheme`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bgvAdditiveIdealDec`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ValidAdditiveBGVPair`: collective-PK additive threshold BGV
@@ -237,7 +239,7 @@ no-wrap guard required by `bgv_decrypt_correct`. -/
 /-- BGV plaintext message tagged with an admissible tracked `ℓ_∞` error budget on `e` in
 `centerLiftPoly m + t • e`. -/
 abbrev AdditiveBGVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) : Type :=
-  AdditiveAdmissibleMsg (additiveBGVAdmissible t P) (Negacyclic (ZMod t) d)
+  AdmissibleMsg (additiveBGVAdmissible t P) (Negacyclic (ZMod t) d)
 
 /-- Admissibility-gated error-budget transition for `AdditiveRLWEOp`. -/
 abbrev additiveBGVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
@@ -298,7 +300,7 @@ optional budget-tagged ciphertext under the combined secret `∑ i, s i`. -/
 abbrev ValidAdditiveBGVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (s : Fin n → Negacyclic ℤ d) (msg : Option (AdditiveBGVMsg t P))
     (ct : Option (ℕ × Ciphertext d q)) : Prop :=
-  ValidAdditivePair (additiveBGVAdmissible t P)
+  ValidAdmissiblePair
     (fun m b lct => ∃ e : Negacyclic ℤ d,
       lct.phase (castPoly (∑ i : Fin n, s i)) = castPoly (centerLiftPoly m + (t : ℤ) • e) ∧
       ∀ l : Fin d, |e.coeffs l| ≤ (b : ℤ)) msg ct
@@ -395,7 +397,7 @@ theorem indCPADAdvantage_bgvAdditiveScheme_le (t : ℕ) {d q n : ℕ}
         2 * (q_D : ℝ≥0) * (((d * P.maxErrBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0)) :=
   indCPADAdvantage_option_le (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     (bgvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys t P) (ValidAdditiveBGVPair t P)
-    AdditiveAdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
+    AdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validAdditiveRLWEKeys_of_mem_support t P C secretLaw pkErrLaw rlkErrLaw
       (fun _ => hs) (fun _ => hpkErr) (fun h => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
@@ -464,8 +466,8 @@ theorem indCPADAdvantage_bgvAdditive_fullCoalition_eq_one (t : ℕ) {d q n : ℕ
   indCPADAdvantage_additiveCollective_eq_one t P C hC
     (bgvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw rfl
-    (fun x => centerLiftPoly x.msg) AdditiveAdmissibleMsg.errBd (fun _ _ _ => rfl)
-    (fun ph => BGV.decrypt t 0 ⟨0, ph⟩) AdditiveAdmissibleMsg.msg hs hpkErr hu hencErr x₀ x₁ hne
+    (fun x => centerLiftPoly x.msg) AdmissibleMsg.errBd (fun _ _ _ => rfl)
+    (fun ph => BGV.decrypt t 0 ⟨0, ph⟩) AdmissibleMsg.msg hs hpkErr hu hencErr x₀ x₁ hne
     fun x _ _ e B hB hph he => by
       have hx := of_decide_eq_true x.admissible
       refine (BGV.decrypt_correct 0 _ (centerLiftPoly x.msg) e

@@ -18,9 +18,10 @@ import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 
 Provides scheme-agnostic statistical-simulation and threshold-necessity building blocks shared by
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirBGVIndCPAD.lean`,
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirBFVIndCPAD.lean`, and
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirCKKSIndCPAD.lean`. Background: Shamir
-secret sharing [Shamir1979], integer Lagrange denominator clearing [Shoup2000Threshold],
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirBFVIndCPAD.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirCKKSIndCPAD.lean`, and
+`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirBootstrapIndCPAD.lean`. Background:
+Shamir secret sharing [Shamir1979], integer Lagrange denominator clearing [Shoup2000Threshold],
 threshold FHE decryption via noise smudging [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 and `IND-CPA^D` security [LiMicciancio2021].
 
@@ -29,10 +30,15 @@ and `IND-CPA^D` security [LiMicciancio2021].
    `lagrangeQuot n S h • e` to absorb `(n!) ^ 2 • (scale • e)` for any integer scaling factor
    `scale : ℤ` and post-processing map `embed`, yielding `CloseTo` distance
    `d * |lagrangeQuot n S h| * B_e / (2 * B_sm + 1)` and its pivot-free `(n!) ^ 2` bound.
-2. **Shared RLWE key/op types and option-gated `IND-CPA^D` simulation adapter**
-   (`ShamirRLWEPublicKey`, `ShamirRLWEOp`, `indCPADAdvantage_option_le`): factors the shared
-   corrupt-shares-plus-relinearization-key view and `{add, neg, mul}` operation type for BFV/BGV,
-   and lifts per-key, per-encryption, per-evaluation, and per-decryption invariants directly into
+2. **Shared RLWE key/op/evaluator types and `IND-CPA^D` / invariant adapters**
+   (`ShamirRLWEPublicKey`, `ShamirRLWEOp`, `shamirBGVRawStep`, `shamirBFVRawStep`,
+   `shamirRLWEEvalPlain`, `shamirRLWEEvalCt`, `indCPADAdvantage_option_le`,
+   `validShamirPairWith_eval`): factors the shared corrupt-shares-plus-relinearization-key view,
+   `{add, neg, mul}` operation type, raw error-budget transitions, and admissibility-gated message
+   and ciphertext evaluators for BFV/BGV (reusing `AdmissibleMsg`, `ValidAdmissiblePair`, and
+   `validAdmissiblePair_filter_step` from
+   `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`), lifting per-key,
+   per-encryption, per-evaluation, and per-decryption invariants into
    `indCPADAdvantage_le_sim_add_two_mul`.
 3. **Qualified-coalition threshold-necessity distinguisher** (`shamirCoalitionDistinguisher`,
    `decQueryBounded_shamirCoalitionDistinguisher`, `indCPADAdvantage_shamirCoalition_eq_one`):
@@ -50,8 +56,14 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.ThresholdFHE.ShamirRLWEPublicKey`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ShamirRLWEOp`: shared public key view and leveled `{add, neg,
-  mul}` operation type for Shamir threshold BFV and BGV.
+  `Cslib.Crypto.RLWE.ThresholdFHE.ShamirRLWEOp`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBGVRawStep`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVRawStep`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirRLWEEvalPlain`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirRLWEEvalCt`: shared public key view, leveled
+  `{add, neg, mul}` operation type, BGV/BFV raw error-budget transitions, and raw-step-gated
+  evaluators for Shamir threshold BFV and BGV (reusing `AdmissibleMsg` and `ValidAdmissiblePair`
+  from `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`).
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirCoalitionDistinguisher`: scheme-agnostic `0`-query
   distinguisher reconstructing `n! • s` from exposed corrupt Shamir shares.
 
@@ -62,6 +74,8 @@ No `CslibFrontierResults/` entry is claimed.
   `scale`-scaled Shamir flooding simulation and its `(n!) ^ 2` numerator bound.
 * `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_option_le`: `Option`-gated `IND-CPA^D`
   statistical-simulation reduction wrapper.
+* `Cslib.Crypto.RLWE.ThresholdFHE.validShamirPairWith_eval`: `ShamirRLWEOp` invariant
+  preservation for `shamirRLWEEvalPlain` and `shamirRLWEEvalCt` gated by `rawStep.filter adm`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.decQueryBounded_shamirCoalitionDistinguisher`,
   `Cslib.Crypto.RLWE.ThresholdFHE.indCPADAdvantage_shamirCoalition_eq_one`: `0`-query bound and
   exact advantage `1` for qualified corrupt coalitions.
@@ -278,5 +292,116 @@ theorem indCPADAdvantage_shamirCoalition_eq_one {d q k n : ℕ} [Fact q.Prime]
           (sum_lagrangeInt_smul_shamirShare hkn hnq kp.sk.2 (castPoly kp.sk.1) C hC)
       dsimp only
       rw [hrec, hdec]
+
+/-- Raw `t`-scaled error-budget transition for Shamir threshold BGV before admissibility gating
+(`+ 1` carry on `add` and `neg`, and centered-product quotient plus cross and relinearization
+terms on `mul`). -/
+@[expose] def shamirBGVRawStep (d t ksLen b kskBd : ℕ) (op : ShamirRLWEOp) (inputs : List ℕ) :
+    Option ℕ :=
+  match op, inputs with
+  | .add, [b₁, b₂] => some (b₁ + b₂ + 1)
+  | .neg, [b₁] => some (b₁ + 1)
+  | .mul, [b₁, b₂] =>
+      some ((d * (t / 2) + 1) / 2 + d * (t / 2) * (b₁ + b₂) + t * d * b₁ * b₂ +
+        ksLen * d * (2 ^ b - 1) * kskBd)
+  | _, _ => none
+
+/-- Raw error-budget transition for Shamir threshold BFV before admissibility gating (`q % t`
+wrap noise on `add` and `neg`, and caller-supplied `mulBound` such as `BFV.mulNoise` on `mul`). -/
+@[expose] def shamirBFVRawStep (q t : ℕ) (mulBound : ℕ → ℕ → ℕ)
+    (op : ShamirRLWEOp) (inputs : List ℕ) : Option ℕ :=
+  match op, inputs with
+  | .add, [b₁, b₂] => some (b₁ + b₂ + q % t)
+  | .neg, [b₁] => some (b₁ + q % t)
+  | .mul, [b₁, b₂] => some (mulBound b₁ b₂)
+  | _, _ => none
+
+/-- Plaintext semantics of `ShamirRLWEOp` on `Option`-wrapped admissible messages gated by
+`rawStep.filter adm`. -/
+@[expose] def shamirRLWEEvalPlain {M : Type} [Neg M] [Add M] [Mul M]
+    (adm : ℕ → Bool) (rawStep : ShamirRLWEOp → List ℕ → Option ℕ)
+    (op : ShamirRLWEOp) (inputs : List (Option (AdmissibleMsg adm M))) :
+    Option (AdmissibleMsg adm M) :=
+  match op, inputs with
+  | .add, [some x₁, some x₂] =>
+      match h : (rawStep .add [x₁.errBd, x₂.errBd]).filter adm with
+      | some b => some ⟨b, x₁.msg + x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
+      | none => none
+  | .neg, [some x] =>
+      match h : (rawStep .neg [x.errBd]).filter adm with
+      | some b => some ⟨b, -x.msg, (Option.filter_eq_some_iff.mp h).2⟩
+      | none => none
+  | .mul, [some x₁, some x₂] =>
+      match h : (rawStep .mul [x₁.errBd, x₂.errBd]).filter adm with
+      | some b => some ⟨b, x₁.msg * x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
+      | none => none
+  | _, _ => none
+
+/-- Homomorphic ciphertext evaluation for `ShamirRLWEOp`, gated by `rawStep.filter adm` and
+materializing every output ciphertext with `RLWE.materializeCiphertext`. -/
+@[expose] def shamirRLWEEvalCt {d q : ℕ}
+    (adm : ℕ → Bool) (rawStep : ShamirRLWEOp → List ℕ → Option ℕ)
+    (mulC : Ciphertext d q → Ciphertext d q → Ciphertext d q)
+    (op : ShamirRLWEOp) (inputs : List (Option (ℕ × Ciphertext d q))) :
+    Option (ℕ × Ciphertext d q) :=
+  match op, inputs with
+  | .add, [some (b₁, c₁), some (b₂, c₂)] =>
+      ((rawStep .add [b₁, b₂]).filter adm).map fun b => (b, RLWE.materializeCiphertext (c₁ + c₂))
+  | .neg, [some (b₁, c₁)] =>
+      ((rawStep .neg [b₁]).filter adm).map fun b =>
+        (b, RLWE.materializeCiphertext ((-1 : ZMod q) • c₁))
+  | .mul, [some (b₁, c₁), some (b₂, c₂)] =>
+      ((rawStep .mul [b₁, b₂]).filter adm).map fun b => (b, RLWE.materializeCiphertext (mulC c₁ c₂))
+  | _, _ => none
+
+/-- Invariant preservation for `shamirRLWEEvalPlain` and `shamirRLWEEvalCt` gated by
+`rawStep.filter adm`, providing input and output admissibility guards to each per-op premise. -/
+theorem validShamirPairWith_eval {d q : ℕ} {M : Type} [Neg M] [Add M] [Mul M]
+    (adm : ℕ → Bool) (rawStep : ShamirRLWEOp → List ℕ → Option ℕ)
+    (mulC : Ciphertext d q → Ciphertext d q → Ciphertext d q)
+    (Inv : M → ℕ → Ciphertext d q → Prop)
+    (op : ShamirRLWEOp)
+    (hneg : op = .neg → ∀ m b₁ c₁ b, adm b₁ = true → adm b = true → Inv m b₁ c₁ →
+      rawStep .neg [b₁] = some b → Inv (-m) b ((-1 : ZMod q) • c₁))
+    (hadd : op = .add → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, adm b₁ = true → adm b₂ = true → adm b = true →
+      Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ → rawStep .add [b₁, b₂] = some b → Inv (m₁ + m₂) b (c₁ + c₂))
+    (hmul : op = .mul → ∀ m₁ m₂ b₁ b₂ c₁ c₂ b, adm b₁ = true → adm b₂ = true → adm b = true →
+      Inv m₁ b₁ c₁ → Inv m₂ b₂ c₂ → rawStep .mul [b₁, b₂] = some b → Inv (m₁ * m₂) b (mulC c₁ c₂))
+    (ms : List (Option (AdmissibleMsg adm M)))
+    (cts : List (Option (ℕ × Ciphertext d q)))
+    (h : List.Forall₂ (ValidAdmissiblePair Inv) ms cts) :
+    ValidAdmissiblePair Inv (shamirRLWEEvalPlain adm rawStep op ms)
+      (shamirRLWEEvalCt adm rawStep mulC op cts) := by
+  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
+  · cases op <;> trivial
+  · rename_i a b
+    match a, b, h1 with
+    | some x, some (b₁, c₁), h1 =>
+      obtain ⟨rfl, hi₁⟩ := h1
+      cases op <;> first | trivial | (
+        simp only [shamirRLWEEvalPlain, shamirRLWEEvalCt, RLWE.materializeCiphertext_eq]
+        exact validAdmissiblePair_filter_step Inv (rawStep .neg [x.errBd]) (-x.msg)
+          ((-1 : ZMod q) • c₁) (fun b hb => hneg rfl _ _ _ b x.admissible hb hi₁))
+    | none, none, _ => cases op <;> trivial
+    | some _, none, h1 | none, some _, h1 => exact h1.elim
+  · rename_i a₁ b₁ a₂ b₂
+    match a₁, b₁, a₂, b₂, h1, h2 with
+    | some x₁, some (e₁, c₁), some x₂, some (e₂, c₂), h1, h2 =>
+      obtain ⟨rfl, hi₁⟩ := h1
+      obtain ⟨rfl, hi₂⟩ := h2
+      cases op
+      · simp only [shamirRLWEEvalPlain, shamirRLWEEvalCt, RLWE.materializeCiphertext_eq]
+        exact validAdmissiblePair_filter_step Inv (rawStep .add [x₁.errBd, x₂.errBd])
+          (x₁.msg + x₂.msg) (c₁ + c₂)
+          (fun b hb => hadd rfl _ _ _ _ _ _ b x₁.admissible x₂.admissible hb hi₁ hi₂)
+      · trivial
+      · simp only [shamirRLWEEvalPlain, shamirRLWEEvalCt, RLWE.materializeCiphertext_eq]
+        exact validAdmissiblePair_filter_step Inv (rawStep .mul [x₁.errBd, x₂.errBd])
+          (x₁.msg * x₂.msg) (mulC c₁ c₂)
+          (fun b hb => hmul rfl _ _ _ _ _ _ b x₁.admissible x₂.admissible hb hi₁ hi₂)
+    | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
+    | some _, none, _, _, h1, _ | _, _, some _, none, _, h1 |
+      none, some _, _, _, h1, _ | _, _, none, some _, _, h1 => exact h1.elim
+  · cases op <;> simp [shamirRLWEEvalPlain, shamirRLWEEvalCt, ValidAdmissiblePair]
 
 end Cslib.Crypto.RLWE.ThresholdFHE

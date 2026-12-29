@@ -37,14 +37,16 @@ Background: Shamir secret sharing [Shamir1979], integer Lagrange denominator cle
    `d * |lagrangeQuot n S h| * B_e / (2 * B_sm + 1)` (with zero wrap-around requirement for the
    statistical step), while exact `shamirBfvDecrypt` recovers `m` with probability `1` under the
    Shamir BFV no-wrap budget.
-2. **Leveled Shamir BFV `IND-CPA^D` scheme and bounds** (`ShamirBFVParams`, `ShamirBFVMsg`,
-   `shamirBFVAdmissible`, `shamirBFVRawStep`, `shamirBFVStep`,
-   `shamirBFVEvalPlain`, `shamirBFVEvalCt`, `bfvShamirScheme`, `bfvShamirIdealDec`,
-   `ValidShamirBFVKeys`, `ValidShamirBFVPair`, `validShamirBFVPair_eval`,
-   `bfvShamirScheme_dec_exact_and_closeTo_ideal`, `indCPADAdvantage_bfvShamirScheme_le`,
-   `indCPADAdvantage_bfvShamirScheme_le_factorial_sq`): supports `add`, `neg` (tracking BFV
-   `q % t` wrap noise), and relinearized `BFV.mul` (reusing `BFV.mulNoise` and
-   `BFV.mul_phaseRel_le`).
+2. **Leveled Shamir BFV `IND-CPA^D` scheme and bounds** (`ShamirBFVParams`,
+   `shamirBFVAdmissible`, `bfvShamirScheme`, `bfvShamirIdealDec`, `ValidShamirBFVKeys`,
+   `validShamirBFVPair_eval`, `bfvShamirScheme_dec_exact_and_closeTo_ideal`,
+   `indCPADAdvantage_bfvShamirScheme_le`, `indCPADAdvantage_bfvShamirScheme_le_factorial_sq`):
+   reuses `shamirBFVRawStep`, `shamirRLWEEvalPlain`, and `shamirRLWEEvalCt` from
+   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirIndCPAD.lean` (plus
+   `AdmissibleMsg` and `ValidAdmissiblePair` from
+   `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`)
+   and supports `add`, `neg` (tracking BFV `q % t` wrap noise), and relinearized `BFV.mul`
+   (reusing `BFV.mulNoise` and `BFV.mul_phaseRel_le`).
 3. **Qualified-coalition threshold-necessity bound** (`bfvShamirQualifiedDistinguisher`,
    `decQueryBounded_bfvShamirQualifiedDistinguisher`,
    `indCPADAdvantage_bfvShamir_qualified_eq_one`): when `k + 1 ≤ C.card`, the exposed corrupt
@@ -80,18 +82,14 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.bfvShamirIdealDecPMF`: real and plaintext-only flooded Shamir
   threshold BFV decryption distributions.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ShamirBFVParams`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ShamirBFVMsg`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVAdmissible`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVRawStep`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVStep`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVEvalPlain`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVEvalCt`: parameters, key view, leveled BFV operations,
-  and admissibility-gated evaluation.
+  `Cslib.Crypto.RLWE.ThresholdFHE.shamirBFVAdmissible`: parameters and combined Shamir BFV
+  no-wrap admissibility guard (reusing `shamirBFVRawStep`, `shamirRLWEEvalPlain`, and
+  `shamirRLWEEvalCt` from `ShamirIndCPAD`, plus `AdmissibleMsg` and `ValidAdmissiblePair` from
+  `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`).
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvShamirScheme`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bfvShamirIdealDec`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ValidShamirBFVKeys`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.ValidShamirBFVPair`: Shamir threshold BFV `ApproxHEScheme`,
-  ideal simulator, and tracked invariants.
+  `Cslib.Crypto.RLWE.ThresholdFHE.ValidShamirBFVKeys`: Shamir threshold BFV `ApproxHEScheme`,
+  ideal simulator, and key invariant.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvShamirQualifiedDistinguisher`: `0`-decryption-query
   distinguisher witnessing threshold necessity when `k + 1 ≤ C.card`.
 
@@ -243,77 +241,13 @@ combined no-wrap guard required by `shamirBfvDecrypt_correct`. -/
     2 * (t * (Nat.factorial n ^ 2 * errBd + P.S.card * Nat.factorial n ^ 2 * P.smudgeBd) +
       (q % t) * (Nat.factorial n ^ 2 * (t - 1))) < q)
 
-/-- BFV plaintext message tagged with an admissible tracked `ℓ_∞` error budget. -/
-structure ShamirBFVMsg {d t q k n : ℕ} (P : ShamirBFVParams d t q k n) where
-  /-- Public tracked `ℓ_∞` ciphertext error budget. -/
-  errBd : ℕ
-  /-- Underlying BFV plaintext polynomial over `ZMod t`. -/
-  msg : Negacyclic (ZMod t) d
-  /-- Error-budget and combined Shamir BFV no-wrap admissibility guard. -/
-  admissible : shamirBFVAdmissible P errBd = true
-
-instance {d t q k n : ℕ} {P : ShamirBFVParams d t q k n} : DecidableEq (ShamirBFVMsg P) :=
-  fun a b => decidable_of_iff (a.errBd = b.errBd ∧ a.msg = b.msg) <| by
-    obtain ⟨ea, ma, _⟩ := a
-    obtain ⟨eb, mb, _⟩ := b
-    simp only [ShamirBFVMsg.mk.injEq]
-
-/-- Raw error-budget transition before admissibility gating (`q % t` wrap noise on `add` and
-`neg`, and `BFV.mulNoise` on `mul`). -/
-@[expose] def shamirBFVRawStep {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (op : ShamirRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  match op, inputs with
-  | .add, [b₁, b₂] => some (b₁ + b₂ + q % t)
-  | .neg, [b₁] => some (b₁ + q % t)
-  | .mul, [b₁, b₂] => some (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd b₁ b₂)
-  | _, _ => none
-
-/-- Admissibility-gated error-budget transition for `ShamirRLWEOp`. -/
-@[expose] def shamirBFVStep {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (op : ShamirRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  (shamirBFVRawStep P op inputs).filter (shamirBFVAdmissible P)
-
-/-- Plaintext semantics of `ShamirRLWEOp` on `Option`-wrapped admissible messages. -/
-@[expose] def shamirBFVEvalPlain {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (op : ShamirRLWEOp) (inputs : List (Option (ShamirBFVMsg P))) : Option (ShamirBFVMsg P) :=
-  match op, inputs with
-  | .add, [some x₁, some x₂] =>
-      match h : shamirBFVStep P .add [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg + x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .neg, [some x] =>
-      match h : shamirBFVStep P .neg [x.errBd] with
-      | some b => some ⟨b, -x.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | .mul, [some x₁, some x₂] =>
-      match h : shamirBFVStep P .mul [x₁.errBd, x₂.errBd] with
-      | some b => some ⟨b, x₁.msg * x₂.msg, (Option.filter_eq_some_iff.mp h).2⟩
-      | none => none
-  | _, _ => none
-
-/-- Homomorphic ciphertext evaluation under `pk`, applying the same `shamirBFVStep` gate as
-`shamirBFVEvalPlain`. -/
-@[expose] def shamirBFVEvalCt {d t q k n : ℕ} {C : Finset (Fin n)}
-    (P : ShamirBFVParams d t q k n) (pk : ShamirRLWEPublicKey d q P.ksLen C)
-    (op : ShamirRLWEOp) (inputs : List (Option (ℕ × Ciphertext d q))) :
-    Option (ℕ × Ciphertext d q) :=
-  match op, inputs with
-  | .add, [some (b₁, c₁), some (b₂, c₂)] =>
-      (shamirBFVStep P .add [b₁, b₂]).map fun b => (b, RLWE.materializeCiphertext (c₁ + c₂))
-  | .neg, [some (b₁, c₁)] =>
-      (shamirBFVStep P .neg [b₁]).map fun b => (b, RLWE.materializeCiphertext ((-1 : ZMod q) • c₁))
-  | .mul, [some (b₁, c₁), some (b₂, c₂)] =>
-      (shamirBFVStep P .mul [b₁, b₂]).map fun b =>
-        (b, RLWE.materializeCiphertext (BFV.mul t P.b P.ksLen pk.rlk c₁ c₂))
-  | _, _ => none
-
 /-- Budget-gated `(k + 1)`-of-`n` Shamir threshold BFV `ApproxHEScheme` for corrupt coalition `C`.
 -/
 @[expose] noncomputable def bfvShamirScheme {d t q k n : ℕ} [Fact q.Prime]
     (P : ShamirBFVParams d t q k n) (C : Finset (Fin n))
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ d)) :
-    ApproxHEScheme (Option (ShamirBFVMsg P)) (Option (ℕ × Ciphertext d q))
-      (ShamirRLWEPublicKey d q P.ksLen C)
+    ApproxHEScheme (Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)))
+      (Option (ℕ × Ciphertext d q)) (ShamirRLWEPublicKey d q P.ksLen C)
       (Negacyclic ℤ d × (Fin d → Shamir.Randomness (Shamir.zmodShamirParams P.hkn P.hnq)))
       ShamirRLWEOp (Option (Negacyclic (ZMod q) d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))) where
   keyGen := secretLaw.bind fun s =>
@@ -328,8 +262,11 @@ instance {d t q k n : ℕ} {P : ShamirBFVParams d t q k n} : DecidableEq (Shamir
     | none => PMF.pure none
     | some x => (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
         errorIntLaw.map fun e => some (x.errBd, BFV.encrypt t (castPoly sk.1) a e x.msg)
-  evalPlain := shamirBFVEvalPlain P
-  evalCt := shamirBFVEvalCt P
+  evalPlain := shamirRLWEEvalPlain (shamirBFVAdmissible P)
+    (shamirBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd))
+  evalCt pk := shamirRLWEEvalCt (shamirBFVAdmissible P)
+    (shamirBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd))
+    (BFV.mul t P.b P.ksLen pk.rlk)
   dec sk ct :=
     match ct with
     | none => PMF.pure none
@@ -339,7 +276,8 @@ instance {d t q k n : ℕ} {P : ShamirBFVParams d t q k n} : DecidableEq (Shamir
 
 /-- Plaintext-only ideal decryption simulator for `bfvShamirScheme`. -/
 @[expose] noncomputable def bfvShamirIdealDec {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (C : Finset (Fin n)) (_pk : ShamirRLWEPublicKey d q P.ksLen C) (msg : Option (ShamirBFVMsg P)) :
+    (C : Finset (Fin n)) (_pk : ShamirRLWEPublicKey d q P.ksLen C)
+    (msg : Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d))) :
     PMF (Option (Negacyclic (ZMod q) d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))) :=
   match msg with
   | none => PMF.pure none
@@ -354,91 +292,41 @@ instance {d t q k n : ℕ} {P : ShamirBFVParams d t q k n} : DecidableEq (Shamir
     IsKSK P.b (castPoly s) (castPoly s ^ 2) pk.rlk e_rlk ∧
     ∀ j l, |(e_rlk j).coeffs l| ≤ (P.kskBd : ℤ)
 
-/-- Tracked phase-error invariant pairing an optional admissible BFV message with an optional
-budget-tagged ciphertext under the dealer secret `s`. -/
-@[expose] def ValidShamirBFVPair {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (s : Negacyclic ℤ d) (msg : Option (ShamirBFVMsg P)) (ct : Option (ℕ × Ciphertext d q)) :
-    Prop :=
-  match msg, ct with
-  | none, none => True
-  | some x, some (b, lct) =>
-      b = x.errBd ∧ ∃ v : Negacyclic ℤ d,
-        BFV.PhaseRel t (castPoly s) lct (BFV.plainLift x.msg) v ∧
-        ∀ l : Fin d, |v.coeffs l| ≤ (x.errBd : ℤ)
-  | some _, none => False
-  | none, some _ => False
-
-private theorem bfvNeg_phase_and_noise_le {d t q B : ℕ} [NeZero t]
-    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q)
-    (m : Negacyclic (ZMod t) d) (v : Negacyclic ℤ d)
-    (hph : BFV.PhaseRel t s ct (BFV.plainLift m) v) (hv : ∀ l, |v.coeffs l| ≤ (B : ℤ)) :
-    ∃ v_neg : Negacyclic ℤ d,
-      BFV.PhaseRel t s ((-1 : ZMod q) • ct) (BFV.plainLift (-m)) v_neg ∧
-      ∀ l, |v_neg.coeffs l| ≤ (B + q % t : ℕ) := by
-  have hlift := BFV.plainLift_add_eq m (-m)
-  rw [add_neg_cancel, BFV.plainLift_zero, zero_add] at hlift
-  refine ⟨-v + ((q % t : ℕ) : ℤ) • BFV.addWrap m (-m), ?_, fun l => ?_⟩
-  · have hcast := congrArg (castPoly (q := q) ∘ ((BFV.delta q t : ℤ) • ·)) hlift
-    simp only [Function.comp_def, smul_add, BFV.castPoly_delta_mul_t, map_add] at hcast
-    change ((-1 : ZMod q) • ct).phase s = _
-    rw [Ciphertext.phase_smul, hph, neg_one_smul]
-    simp only [map_add, map_neg]
-    linear_combination -hcast
-  · simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_neg, Negacyclic.coeffs_smul, Pi.add_apply,
-      Pi.neg_apply, Pi.smul_apply, smul_eq_mul, Nat.cast_add]
-    have h1 := abs_add_le (-v.coeffs l) (((q % t : ℕ) : ℤ) * (BFV.addWrap m (-m)).coeffs l)
-    rw [abs_neg, abs_mul, Int.abs_natCast] at h1
-    nlinarith [hv l, BFV.abs_addWrap_le_one m (-m) l, Int.natCast_nonneg (q % t)]
-
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Threshold Sharpness -/
 
-/-- Preservation of `ValidShamirBFVPair` across all operations in `ShamirRLWEOp`. -/
+/-- Preservation of the tracked BFV phase-error invariant across `ShamirRLWEOp`. -/
 theorem validShamirBFVPair_eval {d t q k n : ℕ} {C : Finset (Fin n)}
     (P : ShamirBFVParams d t q k n) {pk : ShamirRLWEPublicKey d q P.ksLen C} {s : Negacyclic ℤ d}
     (hpk : ValidShamirBFVKeys P pk s) (op : ShamirRLWEOp)
-    (ms : List (Option (ShamirBFVMsg P))) (cts : List (Option (ℕ × Ciphertext d q)))
-    (h : List.Forall₂ (ValidShamirBFVPair P s) ms cts) :
-    ValidShamirBFVPair P s (shamirBFVEvalPlain P op ms) (shamirBFVEvalCt P pk op cts) := by
-  have : NeZero t := ⟨P.ht.ne'⟩
+    (ms : List (Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d))))
+    (cts : List (Option (ℕ × Ciphertext d q)))
+    (h : List.Forall₂ (ValidAdmissiblePair fun m b c => ∃ v : Negacyclic ℤ d,
+        BFV.PhaseRel t (castPoly s) c (BFV.plainLift m) v ∧
+        ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) ms cts) :
+    ValidAdmissiblePair (fun m b c => ∃ v : Negacyclic ℤ d,
+        BFV.PhaseRel t (castPoly s) c (BFV.plainLift m) v ∧
+        ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ))
+      (shamirRLWEEvalPlain (shamirBFVAdmissible P)
+        (shamirBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd)) op ms)
+      (shamirRLWEEvalCt (shamirBFVAdmissible P)
+        (shamirBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd))
+        (BFV.mul t P.b P.ksLen pk.rlk) op cts) := by
   have : NeZero q := ⟨Nat.ne_of_gt (lt_of_le_of_lt (Nat.zero_le k) (lt_trans P.hkn P.hnq))⟩
-  rcases h with _ | ⟨h1, _ | ⟨h2, _ | _⟩⟩
-  · cases op <;> trivial
-  · rename_i a b
-    cases a <;> cases b <;> try first | exact h1.elim | (cases op <;> trivial)
-    rename_i x bc
-    rcases bc with ⟨b₁, c₁⟩
-    rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-    cases op <;> dsimp only [shamirBFVEvalPlain, shamirBFVEvalCt] <;> try trivial
-    split
-    next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidShamirBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using bfvNeg_phase_and_noise_le (castPoly s) c₁ x.msg v₁ hp₁ hv₁
-    next hs => simp only [hs, Option.map_none, ValidShamirBFVPair]
-  · rename_i a₁ b₁ a₂ b₂
-    cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;>
-      try first | exact h1.elim | exact h2.elim | (cases op <;> trivial)
-    rename_i x₁ x₂ bc₁ bc₂
-    rcases bc₁ with ⟨b₁, c₁⟩
-    rcases bc₂ with ⟨b₂, c₂⟩
-    rcases h1 with ⟨rfl, v₁, hp₁, hv₁⟩
-    rcases h2 with ⟨rfl, v₂, hp₂, hv₂⟩
-    cases op <;> dsimp only [shamirBFVEvalPlain, shamirBFVEvalCt] <;> first | trivial | split
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
-      simpa only [hs, Option.map_some, ValidShamirBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using
-        ⟨_, BFV.phase_add_noise_le (castPoly s) c₁ c₂ x₁.msg x₂.msg v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidShamirBFVPair]
-    · next b hs =>
-      cases Option.some.inj (Option.filter_eq_some_iff.mp hs).1
+  exact validShamirPairWith_eval (shamirBFVAdmissible P)
+    (shamirBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd P.secretBd))
+    (BFV.mul t P.b P.ksLen pk.rlk) _ op
+    (fun _ m _ c₁ b _ _ ⟨v₁, hp₁, hv₁⟩ hb => by
+      cases hb
+      exact ⟨_, BFV.phase_neg_noise_le (castPoly s) c₁ m v₁ hp₁ hv₁⟩)
+    (fun _ m₁ m₂ _ _ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases hb
+      exact ⟨_, BFV.phase_add_noise_le (castPoly s) c₁ c₂ m₁ m₂ v₁ v₂ hp₁ hp₂ hv₁ hv₂⟩)
+    (fun _ m₁ m₂ b₁ b₂ c₁ c₂ b _ _ _ ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩ hb => by
+      cases hb
       obtain ⟨hs_bd, e_rlk, hrlk, herlk⟩ := hpk
-      simpa only [hs, Option.map_some, ValidShamirBFVPair, RLWE.materializeCiphertext_eq,
-        true_and] using
-        BFV.mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd x₁.errBd x₂.errBd P.q_le_gadget s
-          hs_bd pk.rlk e_rlk hrlk herlk ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩
-    · next hs => simp only [hs, Option.map_none, ValidShamirBFVPair]
-  · cases op <;> simp only [shamirBFVEvalPlain, shamirBFVEvalCt, ValidShamirBFVPair]
+      exact BFV.mul_phaseRel_le P.b P.ksLen P.kskBd P.secretBd b₁ b₂ P.q_le_gadget s hs_bd
+        pk.rlk e_rlk hrlk herlk ⟨v₁, hp₁, hv₁⟩ ⟨v₂, hp₂, hv₂⟩)
+    ms cts h
 
 /-- Paired exact decryption and single-honest-party statistical simulation for
 `bfvShamirScheme.dec`: every supported output `(comb, coins)` recovers `x.msg` exactly via
@@ -450,7 +338,8 @@ theorem bfvShamirScheme_dec_exact_and_closeTo_ideal {d t q k n : ℕ} [Fact q.Pr
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ d))
     (pk : ShamirRLWEPublicKey d q P.ksLen C)
     (sk : Negacyclic ℤ d × (Fin d → Shamir.Randomness (Shamir.zmodShamirParams P.hkn P.hnq)))
-    (x : ShamirBFVMsg P) (b : ℕ) (lct : Ciphertext d q) (v : Negacyclic ℤ d)
+    (x : AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d))
+    (b : ℕ) (lct : Ciphertext d q) (v : Negacyclic ℤ d)
     (hph : BFV.PhaseRel t (castPoly sk.1) lct (BFV.plainLift x.msg) v)
     (hv : ∀ l : Fin d, |v.coeffs l| ≤ (x.errBd : ℤ)) :
     (∀ out ∈ ((bfvShamirScheme P C secretLaw errorIntLaw).dec sk (some (b, lct))).support,
@@ -482,8 +371,9 @@ theorem indCPADAdvantage_bfvShamirScheme_le {d t q k n : ℕ} [Fact q.Prime]
     (hs : ∀ s ∈ secretLaw.support, ∀ l, |s.coeffs l| ≤ (P.secretBd : ℤ))
     (hfresh : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.kskBd : ℤ))
-    (A : INDCPADAdversary (Option (ShamirBFVMsg P)) (Option (ℕ × Ciphertext d q))
-      (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
+    (A : INDCPADAdversary
+      (Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)))
+      (Option (ℕ × Ciphertext d q)) (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
       (Option (Negacyclic (ZMod q) d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (bfvShamirScheme P C secretLaw errorIntLaw) A ≤
@@ -492,8 +382,12 @@ theorem indCPADAdvantage_bfvShamirScheme_le {d t q k n : ℕ} [Fact q.Prime]
           (((d * (lagrangeQuot n P.S h).natAbs * P.maxErrBd : ℕ) : ℝ≥0) /
             (2 * P.smudgeBd + 1 : ℝ≥0)) :=
   indCPADAdvantage_option_le (bfvShamirScheme P C secretLaw errorIntLaw) (bfvShamirIdealDec P C)
-    (fun pk sk => ValidShamirBFVKeys P pk sk.1) (fun sk => ValidShamirBFVPair P sk.1)
-    ShamirBFVMsg.errBd (d * (lagrangeQuot n P.S h).natAbs) P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
+    (fun pk sk => ValidShamirBFVKeys P pk sk.1)
+    (fun sk => ValidAdmissiblePair fun m b c => ∃ v : Negacyclic ℤ d,
+      BFV.PhaseRel t (castPoly sk.1) c (BFV.plainLift m) v ∧
+      ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ))
+    AdmissibleMsg.errBd (d * (lagrangeQuot n P.S h).natAbs) P.maxErrBd
+    (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun kp hkp => by
       dsimp only [bfvShamirScheme] at hkp
       supp_cases hkp with ⟨s, hs_mem, r, crsA, e_rlk, he_mem, rfl⟩
@@ -521,8 +415,9 @@ theorem indCPADAdvantage_bfvShamirScheme_le_factorial_sq {d t q k n : ℕ} [Fact
     (hs : ∀ s ∈ secretLaw.support, ∀ l, |s.coeffs l| ≤ (P.secretBd : ℤ))
     (hfresh : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.kskBd : ℤ))
-    (A : INDCPADAdversary (Option (ShamirBFVMsg P)) (Option (ℕ × Ciphertext d q))
-      (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
+    (A : INDCPADAdversary
+      (Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)))
+      (Option (ℕ × Ciphertext d q)) (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
       (Option (Negacyclic (ZMod q) d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (bfvShamirScheme P C secretLaw errorIntLaw) A ≤
@@ -542,9 +437,11 @@ theorem indCPADAdvantage_bfvShamirScheme_le_factorial_sq {d t q k n : ℕ} [Fact
 from the exposed shares, queries `Enc(x₀, x₁)`, computes `((n!)⁻¹ : ZMod t) • BFV.decrypt t 0`
 on the `n!`-scaled phase, and checks equality with `x₁.msg`. -/
 @[expose] def bfvShamirQualifiedDistinguisher {d t q k n : ℕ} (P : ShamirBFVParams d t q k n)
-    (C : Finset (Fin n)) (x₀ x₁ : ShamirBFVMsg P) :
-    INDCPADAdversary (Option (ShamirBFVMsg P)) (Option (ℕ × Ciphertext d q))
-      (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
+    (C : Finset (Fin n))
+    (x₀ x₁ : AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)) :
+    INDCPADAdversary
+      (Option (AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)))
+      (Option (ℕ × Ciphertext d q)) (ShamirRLWEPublicKey d q P.ksLen C) ShamirRLWEOp
       (Option (Negacyclic (ZMod q) d × ((i : ↥(C ∩ P.S)) → Negacyclic ℤ d))) :=
   shamirCoalitionDistinguisher C ShamirRLWEPublicKey.corruptShares
     (fun ph => (((ZMod.unitOfCoprime (Nat.factorial n) P.hcop)⁻¹ : (ZMod t)ˣ) : ZMod t) •
@@ -552,7 +449,8 @@ on the `n!`-scaled phase, and checks equality with `x₁.msg`. -/
 
 /-- `bfvShamirQualifiedDistinguisher` makes no decryption queries. -/
 theorem decQueryBounded_bfvShamirQualifiedDistinguisher {d t q k n : ℕ}
-    (P : ShamirBFVParams d t q k n) (C : Finset (Fin n)) (x₀ x₁ : ShamirBFVMsg P) :
+    (P : ShamirBFVParams d t q k n) (C : Finset (Fin n))
+    (x₀ x₁ : AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d)) :
     DecQueryBounded (bfvShamirQualifiedDistinguisher P C x₀ x₁) 0 :=
   decQueryBounded_shamirCoalitionDistinguisher C ShamirRLWEPublicKey.corruptShares _ x₀ x₁ x₁.msg
 
@@ -563,13 +461,14 @@ theorem indCPADAdvantage_bfvShamir_qualified_eq_one {d t q k n : ℕ} [Fact q.Pr
     (P : ShamirBFVParams d t q k n) (C : Finset (Fin n)) (hC : k + 1 ≤ C.card)
     (secretLaw errorIntLaw : PMF (Negacyclic ℤ d))
     (hfresh : ∀ e ∈ errorIntLaw.support, ∀ l, |e.coeffs l| ≤ (P.freshErrBd : ℤ))
-    (x₀ x₁ : ShamirBFVMsg P) (hne : x₀.msg ≠ x₁.msg) :
+    (x₀ x₁ : AdmissibleMsg (shamirBFVAdmissible P) (Negacyclic (ZMod t) d))
+    (hne : x₀.msg ≠ x₁.msg) :
     indCPADAdvantage (bfvShamirScheme P C secretLaw errorIntLaw)
       (bfvShamirQualifiedDistinguisher P C x₀ x₁) = 1 := by
   have : NeZero t := ⟨P.ht.ne'⟩
   refine indCPADAdvantage_shamirCoalition_eq_one P.hkn P.hnq C hC
     (bfvShamirScheme P C secretLaw errorIntLaw) ShamirRLWEPublicKey.corruptShares _
-    ShamirBFVMsg.msg x₀ x₁ hne ?_ ?_
+    AdmissibleMsg.msg x₀ x₁ hne ?_ ?_
   · intro kp hkp
     dsimp only [bfvShamirScheme] at hkp
     supp_cases hkp with ⟨_, _, _, _, _, _, rfl⟩
@@ -634,10 +533,12 @@ private def witShamirBFVParams : ShamirBFVParams 2 5 2013265921 1 3 where
   maxErrBd := 2500
   smudgeBd := 1000000
 
-private def witShamirBFVMsg1 : ShamirBFVMsg witShamirBFVParams :=
+private def witShamirBFVMsg1 :
+    AdmissibleMsg (shamirBFVAdmissible witShamirBFVParams) (Negacyclic (ZMod 5) 2) :=
   ⟨1, Negacyclic.ofCoeffs ![1, 2],
     by norm_num [shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]⟩
-private def witShamirBFVMsg2 : ShamirBFVMsg witShamirBFVParams :=
+private def witShamirBFVMsg2 :
+    AdmissibleMsg (shamirBFVAdmissible witShamirBFVParams) (Negacyclic (ZMod 5) 2) :=
   ⟨1, Negacyclic.ofCoeffs ![2, 1],
     by norm_num [shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]⟩
 
@@ -646,12 +547,18 @@ private def witShamirBFVMsg2 : ShamirBFVMsg witShamirBFVParams :=
 -- `neg` (`2`), exact `shamirBfvDecrypt` recovery on `mul`, pivot-free `1`-query slack `< 1 / 5`,
 -- rejection above `maxErrBd`, and exact `Adv = 1` for qualified coalition `C = {0, 1}`.
 private example (secretLaw : PMF (Negacyclic ℤ 2))
-    (A : INDCPADAdversary (Option (ShamirBFVMsg witShamirBFVParams))
+    (A : INDCPADAdversary
+      (Option (AdmissibleMsg (shamirBFVAdmissible witShamirBFVParams)
+        (Negacyclic (ZMod 5) 2)))
       (Option (ℕ × Ciphertext 2 2013265921)) (ShamirRLWEPublicKey 2 2013265921 4 {0}) ShamirRLWEOp
       (Option (Negacyclic (ZMod 2013265921) 2 ×
         ((i : ↥(({0} : Finset (Fin 3)) ∩ witShamirBFVParams.S)) → Negacyclic ℤ 2))))
     (hA : DecQueryBounded A 1) :
     let _hprime : Fact (Nat.Prime 2013265921) := ⟨witShamirBFVPrime⟩
+    let adm := shamirBFVAdmissible witShamirBFVParams
+    let raw := shamirBFVRawStep 2013265921 5
+      (BFV.mulNoise 2 5 2013265921 witShamirBFVParams.b witShamirBFVParams.ksLen
+        witShamirBFVParams.kskBd witShamirBFVParams.secretBd)
     let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
     let r : Fin 2 → Shamir.Randomness
         (Shamir.zmodShamirParams witShamirBFVParams.hkn witShamirBFVParams.hnq) := fun _ _ => 7
@@ -665,13 +572,13 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
     let c₁ := BFV.encrypt 5 (castPoly s) a e witShamirBFVMsg1.msg
     let c₂ := BFV.encrypt 5 (castPoly s) a e witShamirBFVMsg2.msg
     let law := polyUniformPMF 2 1
-    shamirBFVStep witShamirBFVParams .mul [1, 1] = some 2147 ∧
-    shamirBFVStep witShamirBFVParams .neg [1] = some 2 ∧
-    shamirBFVStep witShamirBFVParams .add [2000, 2000] = none ∧
+    (raw .mul [1, 1]).filter adm = some 2147 ∧
+    (raw .neg [1]).filter adm = some 2 ∧
+    (raw .add [2000, 2000]).filter adm = none ∧
     (∃ xm bm ctm,
-      shamirBFVEvalPlain witShamirBFVParams .mul [some witShamirBFVMsg1, some witShamirBFVMsg2] =
-        some xm ∧
-      shamirBFVEvalCt witShamirBFVParams pk .mul [some (1, c₁), some (1, c₂)] = some (bm, ctm) ∧
+      shamirRLWEEvalPlain adm raw .mul [some witShamirBFVMsg1, some witShamirBFVMsg2] = some xm ∧
+      shamirRLWEEvalCt adm raw (BFV.mul 5 8 4 pk.rlk) .mul [some (1, c₁), some (1, c₂)] =
+        some (bm, ctm) ∧
       ∀ out ∈ ((bfvShamirScheme witShamirBFVParams {0} secretLaw law).dec (s, r)
           (some (bm, ctm))).support,
         ∃ comb coins, out = some (comb, coins) ∧
@@ -688,7 +595,7 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
     indCPADAdvantage (bfvShamirScheme witShamirBFVParams {0, 1} secretLaw law)
       (bfvShamirQualifiedDistinguisher witShamirBFVParams {0, 1}
         witShamirBFVMsg1 witShamirBFVMsg2) = 1 := by
-  intro _hprime s r a crsA e pk c₁ c₂ law
+  intro _hprime adm raw s r a crsA e pk c₁ c₂ law
   have he : ∀ l : Fin 2, |e.coeffs l| ≤ (1 : ℤ) := fun l => by fin_cases l <;> decide
   have hpk : ValidShamirBFVKeys witShamirBFVParams pk s :=
     ⟨fun l => by fin_cases l <;> decide,
@@ -698,34 +605,33 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
   have h2 : ∃ v, BFV.PhaseRel 5 (castPoly s) c₂ (BFV.plainLift witShamirBFVMsg2.msg) v ∧
       ∀ i, |v.coeffs i| ≤ (1 : ℤ) := ⟨e, BFV.phase_encrypt 5 _ a e _, he⟩
   clear_value s r a crsA e pk c₁ c₂
-  have hmul : shamirBFVStep witShamirBFVParams .mul [1, 1] = some 2147 := by
-    rw [shamirBFVStep, shamirBFVRawStep, Option.filter_eq_some_iff]
-    refine ⟨congrArg some ?_, by norm_num [shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]⟩
+  have hmul : (raw .mul [1, 1]).filter adm = some 2147 := by
+    rw [show raw .mul [1, 1] = some (BFV.mulNoise 2 5 2013265921 8 4 1 1 1 1) from rfl,
+      Option.filter_eq_some_iff]
+    refine ⟨congrArg some ?_,
+      by norm_num [adm, shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]⟩
     dsimp only [BFV.mulNoise, BFV.tensorNoiseBound, BFV.scaledProdNoiseBound, witShamirBFVParams]
     norm_num [Nat.factorial]
     rw [Nat.floor_eq_iff (by norm_num)]
     norm_num
-  have hneg : shamirBFVStep witShamirBFVParams .neg [1] = some 2 := by
-    norm_num [shamirBFVStep, shamirBFVRawStep, shamirBFVAdmissible, witShamirBFVParams,
-      Nat.factorial]
-  have hrej : shamirBFVStep witShamirBFVParams .add [2000, 2000] = none := by
-    norm_num [shamirBFVStep, shamirBFVRawStep, shamirBFVAdmissible, witShamirBFVParams,
-      Nat.factorial]
+  have hneg : (raw .neg [1]).filter adm = some 2 := by
+    norm_num [raw, adm, shamirBFVRawStep, shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]
+  have hrej : (raw .add [2000, 2000]).filter adm = none := by
+    norm_num [raw, adm, shamirBFVRawStep, shamirBFVAdmissible, witShamirBFVParams, Nat.factorial]
   have hlaw : ∀ p ∈ law.support, ∀ l : Fin 2, |p.coeffs l| ≤ (1 : ℤ) :=
     fun p hp => (mem_support_polyUniformPMF 2 1 p).mp hp
-  have hms : shamirBFVEvalPlain witShamirBFVParams .mul
-      [some witShamirBFVMsg1, some witShamirBFVMsg2] =
+  have hms : shamirRLWEEvalPlain adm raw .mul [some witShamirBFVMsg1, some witShamirBFVMsg2] =
       some ⟨2147, witShamirBFVMsg1.msg * witShamirBFVMsg2.msg,
         (Option.filter_eq_some_iff.mp hmul).2⟩ := by
-    dsimp only [shamirBFVEvalPlain]
+    dsimp only [shamirRLWEEvalPlain]
     split
     · next b hs =>
       cases Option.some.inj (hmul.symm.trans hs)
       rfl
     · next hs => exact absurd (hmul.symm.trans hs) (Option.some_ne_none _)
-  have hct : shamirBFVEvalCt witShamirBFVParams pk .mul [some (1, c₁), some (1, c₂)] =
+  have hct : shamirRLWEEvalCt adm raw (BFV.mul 5 8 4 pk.rlk) .mul [some (1, c₁), some (1, c₂)] =
       some (2147, RLWE.materializeCiphertext (BFV.mul 5 8 4 pk.rlk c₁ c₂)) := by
-    dsimp only [shamirBFVEvalCt]
+    dsimp only [shamirRLWEEvalCt]
     rw [hmul]
     rfl
   have hnb : BFV.mulNoise 2 5 2013265921 8 4 1 1 1 1 = 2147 :=
@@ -750,7 +656,9 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
 private example :
     let _hprime : Fact (Nat.Prime 2013265921) := ⟨witShamirBFVPrime⟩
     let law := polyUniformPMF 2 1
-    let A : INDCPADAdversary (Option (ShamirBFVMsg witShamirBFVParams))
+    let A : INDCPADAdversary
+        (Option (AdmissibleMsg (shamirBFVAdmissible witShamirBFVParams)
+          (Negacyclic (ZMod 5) 2)))
         (Option (ℕ × Ciphertext 2 2013265921)) (ShamirRLWEPublicKey 2 2013265921 4 ∅) ShamirRLWEOp
         (Option (Negacyclic (ZMod 2013265921) 2 ×
           ((i : ↥((∅ : Finset (Fin 3)) ∩ witShamirBFVParams.S)) → Negacyclic ℤ 2))) :=

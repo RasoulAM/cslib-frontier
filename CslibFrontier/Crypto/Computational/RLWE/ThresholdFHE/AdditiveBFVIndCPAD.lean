@@ -37,9 +37,10 @@ smudging blowup). Background: threshold FHE decryption via noise smudging
    `ValidAdditiveBFVPair`, `validAdditiveBFVPair_eval`,
    `bfvAdditiveScheme_dec_exact_and_closeTo_ideal`, `indCPADAdvantage_bfvAdditiveScheme_le`):
    reuses `AdditiveRLWEParams`, `AdditiveRLWEParams.freshErrBd`, `additiveRLWEKeyGen`,
-   `ValidAdditiveRLWEKeys`, `AdditiveAdmissibleMsg`, `additiveBFVRawStep`, `additiveEvalPlain`,
-   `additiveEvalCt`, and `ValidAdditivePair` from
-   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean`; key generation
+   `ValidAdditiveRLWEKeys`, `additiveBFVRawStep`, `additiveEvalPlain`, and `additiveEvalCt` from
+   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/AdditiveIndCPAD.lean` (plus
+   `AdmissibleMsg` and `ValidAdmissiblePair` from
+   `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`); key generation
    samples bounded additive shares `s`, builds the 1-round `collectivePK`, and draws `rlk` from
    `kskLaw`; encryption uses purely `pk.pk` via `PublicKey.encryptDet 1` (never touching `sk`);
    evaluation supports `add`, `sub`, `neg` (tracking BFV `q % t` wrap noise), and relinearized
@@ -84,8 +85,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVStep`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVEvalPlain`,
   `Cslib.Crypto.RLWE.ThresholdFHE.additiveBFVEvalCt`: admissibility predicate and abbreviations
-  delegating to `AdditiveAdmissibleMsg`, `additiveBFVRawStep`, `additiveEvalPlain`, and
-  `additiveEvalCt` in `AdditiveIndCPAD.lean`.
+  delegating to `AdmissibleMsg` (in
+  `CslibFrontier/Crypto/Computational/RLWE/CKKSAndTFHE/INDCPAD.lean`), `additiveBFVRawStep`,
+  `additiveEvalPlain`, and `additiveEvalCt` in `AdditiveIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.bfvAdditiveScheme`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bfvAdditiveIdealDec`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ValidAdditiveBFVPair`: collective-PK additive threshold BFV
@@ -202,7 +204,7 @@ no-wrap guard required by `bfv_decrypt_correct`. -/
 
 /-- BFV plaintext message tagged with an admissible tracked `ℓ_∞` error budget. -/
 abbrev AdditiveBFVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) : Type :=
-  AdditiveAdmissibleMsg (additiveBFVAdmissible t P) (Negacyclic (ZMod t) d)
+  AdmissibleMsg (additiveBFVAdmissible t P) (Negacyclic (ZMod t) d)
 
 /-- Admissibility-gated error-budget transition for `AdditiveRLWEOp`. -/
 abbrev additiveBFVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
@@ -265,7 +267,7 @@ budget-tagged ciphertext under the combined secret `∑ i, s i`. -/
 abbrev ValidAdditiveBFVPair (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (s : Fin n → Negacyclic ℤ d) (msg : Option (AdditiveBFVMsg t P))
     (ct : Option (ℕ × Ciphertext d q)) : Prop :=
-  ValidAdditivePair (additiveBFVAdmissible t P)
+  ValidAdmissiblePair
     (fun m b lct => ∃ v : Negacyclic ℤ d,
       BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) lct (BFV.plainLift m) v ∧
       ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ)) msg ct
@@ -367,7 +369,7 @@ theorem indCPADAdvantage_bfvAdditiveScheme_le (t : ℕ) {d q n : ℕ} [NeZero t]
         2 * (q_D : ℝ≥0) * (((d * P.maxErrBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0)) :=
   indCPADAdvantage_option_le (bfvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     (bfvAdditiveIdealDec t P C) (ValidAdditiveRLWEKeys 1 P) (ValidAdditiveBFVPair t P)
-    AdditiveAdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
+    AdmissibleMsg.errBd d P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validAdditiveRLWEKeys_of_mem_support 1 P C secretLaw pkErrLaw rlkErrLaw
       (fun _ _ => hs) (fun _ _ => hpkErr) (fun h _ => hrlkErr h) hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
@@ -432,9 +434,9 @@ theorem indCPADAdvantage_bfvAdditive_fullCoalition_eq_one (t : ℕ) {d q n : ℕ
   indCPADAdvantage_additiveCollective_eq_one 1 P C hC
     (bfvAdditiveScheme t P C secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw)
     secretLaw pkErrLaw uLaw encErrLaw rlkErrLaw rfl
-    (fun x => (BFV.delta q t : ℤ) • BFV.plainLift x.msg) AdditiveAdmissibleMsg.errBd
+    (fun x => (BFV.delta q t : ℤ) • BFV.plainLift x.msg) AdmissibleMsg.errBd
     (fun _ _ _ => rfl)
-    (fun ph => BFV.decrypt t 0 ⟨0, ph⟩) AdditiveAdmissibleMsg.msg
+    (fun ph => BFV.decrypt t 0 ⟨0, ph⟩) AdmissibleMsg.msg
     (fun hn _ => hs hn) (fun hn _ => hpkErr hn) (fun hn _ => hu hn) (fun _ => hencErr) x₀ x₁ hne
     fun x _ _ e B hB hph he => by
       have hx := of_decide_eq_true x.admissible
