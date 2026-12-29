@@ -68,14 +68,17 @@ need not match the padded output of `F`. Reachable states always satisfy `SFEFam
 keep tape length `wRand κ`, so `eval_exec_fsfeRandCircuitFamily_eq_fsfeRandPolyTime` proves exact
 equality of output laws for every adversary, environment, corruption set, security parameter, and
 auxiliary input (assuming `C κ` computes `F (κ, ·)` only at that `κ`). When `wRand κ = 0`,
-`eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero` recovers `fsfePolyTime` identically.
+`eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero` recovers `fsfePolyTime` identically,
+and when `∀ κ, wRand κ = 0`, `witness_fsfeRandPolyTime_fsfePolyTime_of_wRand_eq_zero` transports
+`Computational.Profile.execCut` directly to `fsfePolyTime`.
 
 Because `IdealFunctionality.IsPPT` quantifies over all states, `fsfeRandPolyTime_isPPT` instantiates
 the shared `RandSFEFamilyState.isPPT_of_inputWith` certificate and reuses
 `computable_polyTimeSFEEval` at `n + 1` via `Fin.snoc` rather than transporting
 `fsfeRandCircuitFamily_isPPT`. Reachable execution caps are transported from
 `fsfeRandCircuitFamily` to `fsfeRandPolyTime` by `RepliesFitOn.of_eval_run_eq` in
-`witness_fsfeRandCircuitFamily_fsfeRandPolyTime`, keeping the simulator unchanged.
+`execCap_fsfeRandPolyTime_of_eval`, `witness_fsfeRandCircuitFamily_fsfeRandPolyTime`, and
+`witness_dummy_fsfeRandPolyTime`, keeping the simulator unchanged.
 
 ## Model boundary
 
@@ -137,9 +140,16 @@ corruption set, environment, and auxiliary-input sampler.
 * `Cslib.Crypto.Protocols.UC.eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero`: exact
   recovery of deterministic `fsfePolyTime` whenever `wRand κ = 0`.
 * `Cslib.Crypto.Protocols.UC.fsfeRandPolyTime_isPPT`: uniform strict PPT of `fsfeRandPolyTime`.
+* `Cslib.Crypto.Protocols.UC.execCap_fsfeRandPolyTime_of_eval`: reachable execution-cap transport
+  from `fsfeRandCircuitFamily` to `fsfeRandPolyTime` whenever `C` computes `F`.
 * `Cslib.Crypto.Protocols.UC.witness_fsfeRandCircuitFamily_fsfeRandPolyTime`: exact
   simulator-preserving `Computational.Witness` from `randSFEExecCutTarget` to
   `Computational.Profile.execCut` of `fsfeRandPolyTime`.
+* `Cslib.Crypto.Protocols.UC.witness_fsfeRandPolyTime_fsfePolyTime_of_wRand_eq_zero`: exact
+  simulator-preserving `Computational.Profile.execCut` transport from `fsfeRandPolyTime` to
+  deterministic `fsfePolyTime` when `∀ κ, wRand κ = 0`.
+* `Cslib.Crypto.Protocols.UC.witness_dummy_fsfeRandPolyTime`: direct `dummyAdversary`
+  `Computational.Profile.execCut` witness for `fsfeRandPolyTime` from a circuit-family simulator.
 * `Cslib.Crypto.Protocols.UC.exists_randSFE_emulatesOn_fsfeRandPolyTime`: `n` parties over ideal
   deterministic `fsfeCircuitFamily`, with exact error `0`.
 * `Cslib.Crypto.Protocols.UC.exists_randSFEOfBitOT_emulatesOn_fsfeRandPolyTime_of_syncBarrier`: `n`
@@ -374,7 +384,11 @@ variable {n : ℕ} [NeZero n] {wIn wRand wOut : ℕ → ℕ}
   {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)}
   {F : ℕ × List Bool → List Bool} {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
 
-private theorem execCap_fsfeRandPolyTime_of_eval
+/-- Reachable execution-cap transport from `fsfeRandCircuitFamily` to `fsfeRandPolyTime` whenever
+`C` computes the padded output bits of `F` at every security parameter. Transfers reachable reply
+caps via `RepliesFitOn.of_eval_run_eq` using `eval_exec_fsfeRandCircuitFamily_eq_fsfeRandPolyTime`,
+with no uniformity or width-bound premise. -/
+theorem execCap_fsfeRandPolyTime_of_eval
     (hC : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
     {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
       (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR} {Cset : Finset (Fin n)}
@@ -413,7 +427,41 @@ theorem witness_fsfeRandCircuitFamily_fsfeRandPolyTime
   close Cset Z _ := Computational.Close.of_eval_eq fun κ =>
     eval_exec_fsfeRandCircuitFamily_eq_fsfeRandPolyTime κ (hC κ) S Cset Z
 
-private theorem witness_dummy_fsfeRandPolyTime {NetQ NetR : Type}
+/-- Exact simulator-preserving `Computational.Profile.execCut` transport from `fsfeRandPolyTime` to
+deterministic `fsfePolyTime` whenever `wRand κ = 0` for every security parameter `κ`. Reachable
+reply caps transfer via `RepliesFitOn.of_eval_run_eq` using
+`eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero`. -/
+theorem witness_fsfeRandPolyTime_fsfePolyTime_of_wRand_eq_zero
+    (hwRand : ∀ κ, wRand κ = 0)
+    {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR}
+    (hS : S.IsPPT (sfeFamilyIdealNetPort n) ctl) :
+    Computational.Witness (sfeFamilyPartyPort n) ctl
+      (Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
+        (fsfeRandPolyTime n wIn wRand wOut F).toProtocol)
+      (Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
+        (fsfePolyTime n wIn wOut F).toProtocol)
+      (fsfeRandPolyTime n wIn wRand wOut F).toProtocol
+      (fsfePolyTime n wIn wOut F).toProtocol S S where
+  eligible := ⟨hS, trivial⟩
+  carry Cset Z hZ := by
+    obtain ⟨hZ, hA, cap, hcap, hfit⟩ := hZ
+    refine ⟨hZ, hA, cap, hcap, fun e σ oracle t s hs => ?_⟩
+    apply RepliesFitOn.of_eval_run_eq (M₂ := corruptRouter Cset
+      ((fsfeRandPolyTime n wIn wRand wOut F).toProtocol e.secParam Cset)) _ hs (hfit e σ oracle t)
+    intro p
+    simpa only [exec_dummyAdversary] using
+      (eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero F (hwRand e.secParam)
+        (dummyAdversary n _ _) Cset (fun _ _ => p) []).symm
+  close Cset Z _ := Computational.Close.of_eval_eq fun κ =>
+    eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero F (hwRand κ) S Cset Z
+
+/-- Direct `dummyAdversary` execution-cut witness for `fsfeRandPolyTime` obtained from a strict-PPT
+simulator `D`, a polynomially bounded output width `wOut`, a `HasPolyRequestCost` premise on tested
+environments, and closeness of `π` against `dummyAdversary` to `fsfeRandCircuitFamily` with
+`compSim D (dummyAdversary n _ _)`. Combines `execCap_fsfeRandCircuitFamily_of_cost`,
+`absorbAdversary_dummy`, and `witness_fsfeRandCircuitFamily_fsfeRandPolyTime`. -/
+theorem witness_dummy_fsfeRandPolyTime {NetQ NetR : Type}
     (hC : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
     (hwOut : PolynomiallyBounded wOut)
     {net : WordPort (RoutedNetQ n (SFEInput (List Bool)) NetQ)
