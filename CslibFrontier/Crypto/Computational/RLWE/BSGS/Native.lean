@@ -78,6 +78,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_bsgsDiagResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_totalSumsCtResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine witnesses with unary `d` and binary `q`, `b`, `ℓ`, `r`.
+* `Cslib.Crypto.RLWE.foldl_addResidues_eq`, `Cslib.Crypto.RLWE.intResidues_castPoly`,
+  `Cslib.Crypto.RLWE.foldl_addResidues_ctOfFn`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_foldl_addResidues`: shared coordinatewise summation and
+  signed-to-residue conversion lemmas reused by hoisted BSGS native modules.
 
 ## References
 
@@ -154,43 +158,90 @@ theorem rotStepResidues_eq {m q ℓ : ℕ} (b r : ℕ) (hq : r ≠ 0 → 0 < q)
     simp only [rotStepResidues, rotStep, hr, ↓reduceIte, powMod_of_ne_zero hm, ← Nat.powMod_def]
     exact automorphKeySwitchResidues_eq b _ (odd_powMod_five m r) ksk ct
 
-private theorem foldl_addResidues_eq {d q : ℕ} [NeZero q] (l : List (Negacyclic (ZMod q) d))
-    (init : Negacyclic (ZMod q) d) :
+/-- Left-folding `addResidues q` over canonical residue lists computes the canonical residues of
+`init + l.sum` under `d ≠ 0 → l ≠ [] → 0 < q` (holding unconditionally when `d = 0` or `l = []`,
+including `q = 0`). -/
+theorem foldl_addResidues_eq {d q : ℕ} (l : List (Negacyclic (ZMod q) d))
+    (hq : d ≠ 0 → l ≠ [] → 0 < q) (init : Negacyclic (ZMod q) d) :
     (l.map fun p => polyResidues p.coeffs).foldl (addResidues q) (polyResidues init.coeffs) =
       polyResidues (init + l.sum).coeffs := by
-  induction l generalizing init with
-  | nil => simp
-  | cons a l ih =>
-    simp only [List.map_cons, List.foldl_cons, addResidues_polyResidues, ← Negacyclic.coeffs_add,
-      ih, List.sum_cons, add_assoc]
+  by_cases hd : d = 0
+  · subst hd
+    induction l generalizing init with
+    | nil => simp [polyResidues]
+    | cons _ l ih => simpa [polyResidues, addResidues] using ih (fun h => absurd rfl h) init
+  · cases l with
+    | nil => simp
+    | cons a l =>
+      have : NeZero q := ⟨(hq hd (List.cons_ne_nil a l)).ne'⟩
+      have aux (xs : List (Negacyclic (ZMod q) d)) (x : Negacyclic (ZMod q) d) :
+          (xs.map fun p => polyResidues p.coeffs).foldl (addResidues q) (polyResidues x.coeffs) =
+            polyResidues (x + xs.sum).coeffs := by
+        induction xs generalizing x with
+        | nil => simp
+        | cons b xs ih =>
+          simp only [List.map_cons, List.foldl_cons, addResidues_polyResidues,
+            ← Negacyclic.coeffs_add, ih, List.sum_cons, add_assoc]
+      exact aux (a :: l) init
 
-private theorem intResidues_castPoly {d q : ℕ} [NeZero q] (v : Negacyclic ℤ d) :
+/-- Reducing a signed integer coefficient list modulo `q` yields `polyResidues (castPoly v).coeffs`
+under `d ≠ 0 → 0 < q` (holding unconditionally when `d = 0`, including `q = 0`). -/
+theorem intResidues_castPoly {d q : ℕ} (hq : d ≠ 0 → 0 < q) (v : Negacyclic ℤ d) :
     (List.ofFn v.coeffs).map (fun c => (c % (q : ℤ)).toNat) =
       polyResidues (castPoly (q := q) v).coeffs := by
-  apply List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
-  have hid : i < d := by simpa [polyResidues] using hi
-  simp only [List.getElem_map, List.getElem_ofFn, polyResidues, castPoly, coeffs_mapPoly,
-    Int.coe_castRingHom, ZMod.toNat_emod_eq_val]
+  by_cases hd : d = 0
+  · subst hd
+    simp [polyResidues]
+  · have : NeZero q := ⟨(hq hd).ne'⟩
+    apply List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
+    have hid : i < d := by simpa [polyResidues] using hi
+    simp only [List.getElem_map, List.getElem_ofFn, polyResidues, castPoly, coeffs_mapPoly,
+      Int.coe_castRingHom, ZMod.toNat_emod_eq_val]
 
-private theorem replicate_zero_eq_polyResidues {d q : ℕ} :
-    List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs := by
-  apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
-
-private theorem foldl_addResidues_ctOfFn {d q n : ℕ} [NeZero q] (f : Fin n → Ciphertext d q) :
+/-- Componentwise `addResidues q` left-fold over canonical ciphertext residue pairs computes the
+canonical residues of the coordinatewise `Fin n` ciphertext sum under `d ≠ 0 → 1 < n → 0 < q`
+(holding unconditionally when `d = 0` or `n ≤ 1`, including `q = 0`). -/
+theorem foldl_addResidues_ctOfFn {d q n : ℕ} (hq : d ≠ 0 → 1 < n → 0 < q)
+    (f : Fin n → Ciphertext d q) :
     (((List.ofFn fun i => ctResidues (f i)).map Prod.fst).foldl (addResidues q)
         (List.replicate d 0),
       ((List.ofFn fun i => ctResidues (f i)).map Prod.snd).foldl (addResidues q)
         (List.replicate d 0)) =
       ctResidues ⟨∑ i : Fin n, (f i).mask, ∑ i : Fin n, (f i).body⟩ := by
-  have hm : (List.ofFn fun i => ctResidues (f i)).map Prod.fst =
-      (List.ofFn fun i => (f i).mask).map fun p => polyResidues p.coeffs := by
-    simp [ctResidues, List.map_ofFn, Function.comp_def]
-  have hb : (List.ofFn fun i => ctResidues (f i)).map Prod.snd =
-      (List.ofFn fun i => (f i).body).map fun p => polyResidues p.coeffs := by
-    simp [ctResidues, List.map_ofFn, Function.comp_def]
-  rw [hm, hb, replicate_zero_eq_polyResidues (q := q), foldl_addResidues_eq,
-    foldl_addResidues_eq, zero_add, zero_add, List.sum_ofFn, List.sum_ofFn]
-  rfl
+  by_cases hd : d = 0
+  · subst hd
+    have hfold (xs : List (List ℕ)) : xs.foldl (addResidues q) [] = [] := by
+      induction xs with
+      | nil => rfl
+      | cons _ xs ih => simpa [addResidues] using ih
+    simp [ctResidues, polyResidues, hfold]
+  by_cases hn : n ≤ 1
+  · match n with
+    | 0 => simp [ctResidues, ← polyResidues_zero (q := q)]
+    | 1 =>
+      have h1 (p : Negacyclic (ZMod q) d) :
+          addResidues q (List.replicate d 0) (polyResidues p.coeffs) = polyResidues p.coeffs := by
+        refine List.ext_getElem (by simp [addResidues, polyResidues]) fun i hi _ => ?_
+        have hid : i < d := by simpa [addResidues, polyResidues] using hi
+        by_cases hq0 : q = 0
+        · subst hq0
+          simp [addResidues, polyResidues]
+        · have : NeZero q := ⟨hq0⟩
+          simp [addResidues, polyResidues, Nat.mod_eq_of_lt (ZMod.val_lt _)]
+      simp only [Fin.isValue, List.ofFn_succ, List.ofFn_zero, List.map_cons, List.map_nil,
+        List.foldl_cons, List.foldl_nil, ctResidues, Fin.sum_univ_one, h1]
+  · have hq' : 0 < q := hq hd (by omega)
+    have : NeZero q := ⟨hq'.ne'⟩
+    have hm : (List.ofFn fun i => ctResidues (f i)).map Prod.fst =
+        (List.ofFn fun i => (f i).mask).map fun p => polyResidues p.coeffs := by
+      simp [ctResidues, List.map_ofFn, Function.comp_def]
+    have hb : (List.ofFn fun i => ctResidues (f i)).map Prod.snd =
+        (List.ofFn fun i => (f i).body).map fun p => polyResidues p.coeffs := by
+      simp [ctResidues, List.map_ofFn, Function.comp_def]
+    rw [hm, hb, ← polyResidues_zero (q := q), ← Negacyclic.coeffs_zero,
+      foldl_addResidues_eq _ (fun _ _ => hq'), foldl_addResidues_eq _ (fun _ _ => hq'),
+      zero_add, zero_add, List.sum_ofFn, List.sum_ofFn]
+    rfl
 
 private theorem foldl_addResidues_replicate_zero (d q : ℕ) (n : ℕ) :
     (List.replicate n (List.replicate d 0)).foldl (addResidues q) (List.replicate d 0) =
@@ -219,7 +270,7 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
     rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left hj, Option.getD_some]
   by_cases hn₂ : n₂ = 0
   · subst hn₂
-    simp [bsgsDiagResidues, bsgsDiag, ctResidues, replicate_zero_eq_polyResidues (q := q)]
+    simp [bsgsDiagResidues, bsgsDiag, ctResidues, ← polyResidues_zero (q := q)]
   · by_cases hn₁ : n₁ = 0
     · subst hn₁
       have h0 (f : Ciphertext (2 ^ m) q → Negacyclic (ZMod q) (2 ^ m)) (hf : f ⟨0, 0⟩ = 0) :=
@@ -232,7 +283,7 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
         mul_zero, rotStepResidues, ↓reduceIte, List.map_const', List.length_range,
         List.map_replicate, foldl_addResidues_replicate_zero, bsgsDiag, ctResidues,
         h0 Ciphertext.mask rfl, h0 Ciphertext.body rfl]
-      exact Prod.ext replicate_zero_eq_polyResidues replicate_zero_eq_polyResidues
+      exact Prod.ext polyResidues_zero.symm polyResidues_zero.symm
     · let : NeZero q := ⟨(hq hn₁ hn₂).ne'⟩
       let babyFn (j : Fin n₁) := rotStep b ℓ j.val (babyKeys j) ct
       let dpL := List.ofFn fun i => List.ofFn fun j => List.ofFn (diagPt i j).coeffs
@@ -252,7 +303,7 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
           have hjn : j < n₁ := by simpa [termsOf] using hj
           simp only [termsOf, List.getElem_map, List.getElem_range, List.getElem_ofFn, dpL,
             hget _ [] i hin, hget _ [] j hjn, hget _ ([], []) j hjn]
-          rw [intResidues_castPoly, ctMulConstResidues_eq]
+          rw [intResidues_castPoly (fun _ => hq hn₁ hn₂), ctMulConstResidues_eq]
       have hgiants : ((List.range n₂).map fun i => rotStepResidues (2 ^ m) q b ℓ (i * n₁)
           ((List.ofFn fun i => kskResidues (giantKeys i)).getD i [])
           (((termsOf i).map Prod.fst).foldl (addResidues q) (List.replicate (2 ^ m) 0),
@@ -263,12 +314,12 @@ theorem bsgsDiagResidues_eq {m q ℓ n₁ n₂ : ℕ} (b : ℕ) (hq : n₁ ≠ 0
         List.ext_getElem (by simp) fun i hi _ => by
           have hin : i < n₂ := by simpa using hi
           simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hterms i hin,
-            foldl_addResidues_ctOfFn, hget _ [] i hin]
+            foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂), hget _ [] i hin]
           exact rotStepResidues_eq b (i * n₁) (fun _ => hq hn₁ hn₂) (giantKeys ⟨i, hin⟩) _
       rw [bsgsDiagResidues]
       dsimp only [termsOf, dpL] at hgiants
       simp only [List.length_ofFn, hbaby]
-      rw [hgiants, foldl_addResidues_ctOfFn]
+      rw [hgiants, foldl_addResidues_ctOfFn (fun _ _ => hq hn₁ hn₂)]
       rfl
 
 private theorem totalSumsCtResidues_foldl_eq {m q ℓ k : ℕ} [NeZero q] (b : ℕ)
@@ -318,7 +369,9 @@ theorem totalSumsCtResidues_eq {m q ℓ k : ℕ} (b : ℕ) (hq : k ≠ 0 → 0 <
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/
 
-private theorem computableInPolyTime_foldl_addResidues {α : Type} {enc : α ↪ List Bool}
+/-- Left-folding `addResidues q` over a list of residue lists starting from `List.replicate d 0`
+is computable in uniform polynomial time with unary `d` and binary `q`. -/
+theorem computableInPolyTime_foldl_addResidues {α : Type} {enc : α ↪ List Bool}
     {d q : α → ℕ} {ls : α → List (List ℕ)}
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat)
@@ -728,5 +781,23 @@ private example :
       decide
     rw [hlhs, hrhs] at hm
     exact absurd hm (by decide)
+
+-- Concrete `q = 0` separations backing the `0 < q` guards on `foldl_addResidues_eq`,
+-- `intResidues_castPoly`, and `foldl_addResidues_ctOfFn` (`d = 1`).
+private example :
+    let pPos : Negacyclic (ZMod 0) 1 := Negacyclic.ofCoeffs ![1]
+    let pNeg : Negacyclic (ZMod 0) 1 := Negacyclic.ofCoeffs ![-1]
+    let f2 : Fin 2 → Ciphertext 1 0 := ![⟨pPos, 0⟩, ⟨pNeg, 0⟩]
+    ([pPos].map fun p => polyResidues p.coeffs).foldl (addResidues 0)
+        (polyResidues pNeg.coeffs) ≠ polyResidues (pNeg + [pPos].sum).coeffs ∧
+      (List.ofFn (Negacyclic.ofCoeffs ![-1] : Negacyclic ℤ 1).coeffs).map
+          (fun c => (c % (0 : ℤ)).toNat) ≠
+        polyResidues (castPoly (q := 0) (Negacyclic.ofCoeffs ![-1] : Negacyclic ℤ 1)).coeffs ∧
+      (((List.ofFn fun i => ctResidues (f2 i)).map Prod.fst).foldl (addResidues 0)
+          (List.replicate 1 0),
+        ((List.ofFn fun i => ctResidues (f2 i)).map Prod.snd).foldl (addResidues 0)
+          (List.replicate 1 0)) ≠
+        ctResidues ⟨∑ i : Fin 2, (f2 i).mask, ∑ i : Fin 2, (f2 i).body⟩ := by
+  decide
 
 end Cslib.Crypto.RLWE
