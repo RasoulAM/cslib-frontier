@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Probability.Gaussian.Multivariate
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogSumExp
 import CslibFrontier.Foundations.MeasureTheory.Integral.PiUpdate
 import CslibFrontier.Foundations.Probability.Gaussian.Stein
 import Mathlib.Analysis.Calculus.ParametricIntegral
@@ -529,57 +530,47 @@ theorem sup'_inner_abs_le {α ι : Type*} [Fintype ι]
 private theorem logSumExp_hasFDerivAt_and_bound {α ι : Type*} [Fintype ι]
     {S : Finset α} (hS : S.Nonempty) (v : α → EuclideanSpace ℝ ι) {L β : ℝ}
     (hv : ∀ w ∈ S, ‖v w‖ ≤ L) (hβ : 0 < β) :
-    let Z : EuclideanSpace ℝ ι → ℝ := fun x => ∑ w ∈ S, Real.exp (β * ⟪v w, x⟫)
-    let f : EuclideanSpace ℝ ι → ℝ := fun x => β⁻¹ * Real.log (Z x)
-    let grad : EuclideanSpace ℝ ι → EuclideanSpace ℝ ι :=
-      fun x => ∑ w ∈ S, (Real.exp (β * ⟪v w, x⟫) / Z x) • v w
+    let f : EuclideanSpace ℝ ι → ℝ := fun x =>
+      Cslib.ForMathlib.tempLogSumExp β (fun w : ↥S => ⟪v w.val, x⟫)
+    let grad : EuclideanSpace ℝ ι → EuclideanSpace ℝ ι := fun x =>
+      ∑ w : ↥S, Cslib.ForMathlib.softmax (β • fun u : ↥S => ⟪v u.val, x⟫) w • v w.val
     (∀ x, HasFDerivAt f (innerSL ℝ (grad x)) x) ∧ Continuous grad ∧ (∀ x, ‖grad x‖ ≤ L) ∧
       ∀ z, 0 ≤ f z - S.sup' hS (fun w => ⟪v w, z⟫) ∧
         f z - S.sup' hS (fun w => ⟪v w, z⟫) ≤ Real.log S.card / β := by
-  intro Z f grad
-  have hZ_pos (x : EuclideanSpace ℝ ι) : 0 < Z x := sum_pos (fun _ _ => Real.exp_pos _) hS
+  intro f grad
+  have : Nonempty ↥S := hS.coe_sort
   have hf_d (x : EuclideanSpace ℝ ι) : HasFDerivAt f (innerSL ℝ (grad x)) x := by
-    have hterm (w : α) (_ : w ∈ S) :
-        HasFDerivAt (fun y : EuclideanSpace ℝ ι => Real.exp (β * ⟪v w, y⟫))
-          ((Real.exp (β * ⟪v w, x⟫) * β) • innerSL ℝ (v w)) x := by
-      have h1 : HasFDerivAt (fun y : EuclideanSpace ℝ ι => β * ⟪v w, y⟫)
-          (β • innerSL ℝ (v w)) x := (innerSL ℝ (v w)).hasFDerivAt.const_mul β
-      simpa only [smul_smul] using h1.exp
-    convert ((HasFDerivAt.fun_sum hterm).log (hZ_pos x).ne').const_mul β⁻¹ using 1
+    have hlin : HasFDerivAt (fun y : EuclideanSpace ℝ ι => fun w : ↥S => ⟪v w.val, y⟫)
+        (ContinuousLinearMap.pi fun w : ↥S => innerSL ℝ (v w.val)) x :=
+      hasFDerivAt_pi.mpr fun w => (innerSL ℝ (v w.val)).hasFDerivAt
+    refine ((Cslib.ForMathlib.hasFDerivAt_tempLogSumExp hβ.ne' _).comp x hlin).congr_fderiv ?_
     ext u
-    simp only [grad, FunLike.coe_smul, FunLike.coe_sum, Finset.sum_apply,
-      Pi.smul_apply, innerSL_apply_apply, smul_eq_mul, sum_inner, real_inner_smul_left, mul_sum]
-    exact sum_congr rfl fun w _ => by
-      dsimp only [Z]
-      field_simp [hβ.ne', (hZ_pos x).ne']
+    simp only [grad, ContinuousLinearMap.comp_apply, ContinuousLinearMap.pi_apply,
+      FunLike.coe_sum, Finset.sum_apply, smul_apply, ContinuousLinearMap.proj_apply,
+      innerSL_apply_apply, smul_eq_mul, sum_inner, real_inner_smul_left]
+  have hgrad_cont : Continuous grad := by
+    dsimp only [grad]
+    fun_prop
   have hgrad_bd (x : EuclideanSpace ℝ ι) : ‖grad x‖ ≤ L :=
-    calc ‖grad x‖ ≤ ∑ w ∈ S, ‖(Real.exp (β * ⟪v w, x⟫) / Z x) • v w‖ := norm_sum_le _ _
-      _ ≤ ∑ w ∈ S, (Real.exp (β * ⟪v w, x⟫) / Z x) * L := sum_le_sum fun w hw => by
-          have hp : 0 < Real.exp (β * ⟪v w, x⟫) / Z x := div_pos (Real.exp_pos _) (hZ_pos x)
-          rw [norm_smul, Real.norm_eq_abs, abs_of_pos hp]
-          exact mul_le_mul_of_nonneg_left (hv w hw) hp.le
-      _ = L := by rw [← sum_mul, ← sum_div, div_self (hZ_pos x).ne', one_mul]
-  refine ⟨hf_d, (by fun_prop (disch := exact fun x => (hZ_pos x).ne')), hgrad_bd, fun z => ?_⟩
-  obtain ⟨w₀, hw₀, hmax⟩ := exists_mem_eq_sup' hS (fun w => ⟪v w, z⟫)
-  have hlo : S.sup' hS (fun w => ⟪v w, z⟫) ≤ f z := by
-    have h1 := Real.log_le_log (Real.exp_pos _)
-      (single_le_sum (f := fun w => Real.exp (β * ⟪v w, z⟫)) (fun _ _ => by positivity) hw₀)
-    rw [Real.log_exp] at h1
-    exact hmax.trans_le (by simpa only [inv_mul_cancel_left₀ hβ.ne'] using
-      mul_le_mul_of_nonneg_left h1 (by positivity : 0 ≤ β⁻¹))
-  have hhi : f z - S.sup' hS (fun w => ⟪v w, z⟫) ≤ Real.log S.card / β := by
-    set Fz := S.sup' hS (fun w => ⟪v w, z⟫)
-    have hle : Z z ≤ (S.card : ℝ) * Real.exp (β * Fz) :=
-      (sum_le_sum fun w hw => Real.exp_le_exp.2 (mul_le_mul_of_nonneg_left
-        (le_sup' (fun w => ⟪v w, z⟫) hw) hβ.le)).trans_eq (by rw [sum_const, nsmul_eq_mul])
-    have h2 := Real.log_le_log (hZ_pos z) hle
-    rw [Real.log_mul (Nat.cast_pos.2 hS.card_pos).ne' (Real.exp_pos _).ne', Real.log_exp] at h2
-    have h3 := mul_le_mul_of_nonneg_left h2 (by positivity : 0 ≤ β⁻¹)
-    rw [mul_add, inv_mul_cancel_left₀ hβ.ne'] at h3
-    dsimp only [f]
-    rw [div_eq_inv_mul]
-    linarith only [h3]
-  exact ⟨sub_nonneg.2 hlo, hhi⟩
+    calc ‖grad x‖ ≤ ∑ w : ↥S, ‖Cslib.ForMathlib.softmax (β • fun u : ↥S => ⟪v u.val, x⟫) w •
+          v w.val‖ := norm_sum_le _ _
+      _ ≤ ∑ w : ↥S, Cslib.ForMathlib.softmax (β • fun u : ↥S => ⟪v u.val, x⟫) w * L :=
+          sum_le_sum fun w _ => by
+            rw [norm_smul, Real.norm_of_nonneg (Cslib.ForMathlib.softmax_nonneg _ w)]
+            exact mul_le_mul_of_nonneg_left (hv w.val w.property)
+              (Cslib.ForMathlib.softmax_nonneg _ w)
+      _ = L := by rw [← sum_mul, Cslib.ForMathlib.sum_softmax_eq_one, one_mul]
+  refine ⟨hf_d, hgrad_cont, hgrad_bd, fun z => ?_⟩
+  have hsup : Finset.univ.sup' Finset.univ_nonempty (fun w : ↥S => ⟪v w.val, z⟫) =
+      S.sup' hS (fun w => ⟪v w, z⟫) :=
+    (Finset.sup'_congr _ (Finset.univ_eq_attach (s := S)) fun _ _ => rfl).trans <|
+      (Finset.sup'_comp_eq_map (f := Function.Embedding.subtype (· ∈ S))
+        (g := fun w => ⟪v w, z⟫) _).trans
+      (Finset.sup'_congr _ Finset.attach_map_val fun _ _ => rfl)
+  have hlo := hsup ▸ Cslib.ForMathlib.sup'_le_tempLogSumExp hβ (fun w : ↥S => ⟪v w.val, z⟫)
+  have hhi := Cslib.ForMathlib.tempLogSumExp_le_sup'_add hβ.ne' (fun w : ↥S => ⟪v w.val, z⟫)
+  rw [hsup, Fintype.card_coe, ← div_eq_inv_mul] at hhi
+  exact ⟨sub_nonneg.2 hlo, sub_le_iff_le_add'.2 hhi⟩
 
 private theorem variance_le_of_uniform_approx {ι : Type*} [Fintype ι]
     {F f : EuclideanSpace ℝ ι → ℝ} {L e : ℝ} (hL : 0 ≤ L) (he : 0 ≤ e)
