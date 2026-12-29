@@ -98,6 +98,7 @@ four algebraic mechanisms:
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.kroneckerGenerator`: Ben-Or–Tiwari / Prony /
   Vandermonde geometric evaluation, error-locator polynomial, and coefficient extractor.
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksWeight`,
+  `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksWeightImpl`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksCode`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksUnivarSubst`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksBadPrimeBudget`,
@@ -135,6 +136,8 @@ four algebraic mechanisms:
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_unit_injOn_monomialEval_kroneckerGenerator`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_zmod_unit_unique_sparse_recovery`:
   primitive-root `2 * s`-query sparse recovery over finite fields and `ZMod p`.
+* `Cslib.Circuits.Arithmetic.SparseAllCharInterp.ksWeight_eq_ksWeightImpl`: `@[csimp]`
+  compiler replacement of `ksWeight` by modular exponentiation `ksWeightImpl`.
 * `Cslib.Circuits.Arithmetic.SparseAllCharInterp.exists_prime_mem_ksPrimePool_injOn`,
   `Cslib.Circuits.Arithmetic.SparseAllCharInterp.reconstructFromProbedPolys_eq_self`:
   all-characteristic Klivans–Spielman prime-modulus separation and coordinate-probing recovery.
@@ -682,6 +685,15 @@ section KlivansSpielman
 ([KlivansSpielman2001]). -/
 @[expose] def ksWeight {n : ℕ} (B q : ℕ) (i : Fin n) : ℕ :=
   (B ^ i.val) % q
+
+/-- Modular-exponentiation compiler implementation of `ksWeight` via `Nat.powMod`. -/
+def ksWeightImpl {n : ℕ} (B q : ℕ) (i : Fin n) : ℕ :=
+  Nat.powMod B i.val q
+
+/-- Compiler replacement of `ksWeight` by modular exponentiation `ksWeightImpl`. -/
+@[csimp] theorem ksWeight_eq_ksWeightImpl : @ksWeight = @ksWeightImpl := by
+  funext n B q i
+  exact (Nat.powMod_def B i.val q).symm
 
 /-- Compressed modular weight `∑ i, m i * ((B ^ i) % q)` of an exponent vector `m : Fin n →₀ ℕ`. -/
 @[expose] def ksCode {n : ℕ} (B q : ℕ) (m : Fin n →₀ ℕ) : ℕ :=
