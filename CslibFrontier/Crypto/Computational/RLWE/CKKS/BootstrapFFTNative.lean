@@ -22,8 +22,9 @@ import CslibFrontier.Tactic.RealizePPT
 Full-input native residue-list realizations, exact semantic agreement theorems, and uniform
 `@[fun_prop]` `ComputableInPolyTime` certificates for the radix-2 butterfly FFT stages of CKKS
 bootstrapping in `CslibFrontier/Crypto/Computational/RLWE/CKKS/BootstrapFFT.lean`, reusing
-`CslibFrontier/Crypto/Computational/RLWE/CKKS/Native.lean` (`ckksSparseDiagLinearResidues`,
-`ctMulConstResidues`, `ctAddResidues`) and
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` (`ctMonomialMulResidues`,
+`ctAddResidues`), `CslibFrontier/Crypto/Computational/RLWE/CKKS/Native.lean`
+(`ckksSparseDiagLinearResidues`), and
 `CslibFrontier/Crypto/Computational/RLWE/CKKS/ModRaiseNative.lean` (`conjugateResidues`):
 
 1. **Stage diagonal offset enumeration** (`fftStageOffsetsResidues`): computes the cyclic-diagonal
@@ -34,12 +35,13 @@ bootstrapping in `CslibFrontier/Crypto/Computational/RLWE/CKKS/BootstrapFFT.lean
    and `q = 0`, matching `CKKS.fftStageEval` whenever `stages ≠ [] → q ≠ 0` (holding
    unconditionally for `stages = []`, including `q = 0`).
 3. **Homomorphic `SlotToCoeff` FFT** (`slotToCoeffFFTResidues`): evaluates the reversed `d.size - 2`
-   stages on `ctLo` and `ctHi`, multiplies the upper branch by the monomial
-   `negacyclicMonomial (d / 2)`, and adds modulo `q`, matching `CKKS.slotToCoeffFFT` for every
-   `q ≠ 0`.
+   stages on `ctLo` and `ctHi`, multiplies the upper branch by `negacyclicMonomial (d / 2)` via
+   `ctMonomialMulResidues d q (d / 2)`, and adds modulo `q`, matching `CKKS.slotToCoeffFFT` for
+   every `q ≠ 0`.
 4. **Homomorphic `CoeffToSlot` FFT (one half)** (`coeffToSlotHalfFFTResidues`): evaluates the
-   forward `d.size - 2` stages, multiplies by `-negacyclicMonomial (d / 2)` when `hi = true`, and
-   adds `conjugateResidues` modulo `q`, matching `CKKS.coeffToSlotHalfFFT` for every `q ≠ 0`.
+   forward `d.size - 2` stages, multiplies by `-negacyclicMonomial (d / 2)` via
+   `ctMonomialMulResidues d q (d / 2 + d)` when `hi = true`, and adds `conjugateResidues` modulo
+   `q`, matching `CKKS.coeffToSlotHalfFFT` for every `q ≠ 0`.
 5. **Uniform polynomial-time certificates and boundary examples**: `@[fun_prop]`
    `ComputableInPolyTime` witnesses with unary `d` only (and binary `d, s` on
    `fftStageOffsetsResidues`), keeping `q, b, ℓ`, `stages`, keys, diagonals, and ciphertexts in
@@ -135,29 +137,25 @@ when `stages` is nonempty and `q = 0`. -/
       rotPows (diagPts.getD s []) acc) ct
 
 /-- Native residue-list realization of `CKKS.slotToCoeffFFT` over `d.size - 2` reversed stages and
-exact monomial `negacyclicMonomial (d / 2)`. -/
+rotate-and-negate multiplication by `negacyclicMonomial (d / 2)`. -/
 @[expose] def slotToCoeffFFTResidues (d q b ℓ : ℕ)
     (rotPows : List (List (List ℕ × List ℕ))) (diagPts : List (List (List ℤ)))
     (ctLo ctHi : List ℕ × List ℕ) : List ℕ × List ℕ :=
   let stages := (List.range (d.size - 2)).reverse
-  let mon := (List.range d).map fun i => if i = d / 2 then 1 % q else 0
   ctAddResidues q
     (fftStageEvalResidues d q b ℓ rotPows stages diagPts ctLo)
-    (ctMulConstResidues d q mon
+    (ctMonomialMulResidues d q (d / 2)
       (fftStageEvalResidues d q b ℓ rotPows stages diagPts ctHi))
 
 /-- Native residue-list realization of `CKKS.coeffToSlotHalfFFT` over `d.size - 2` forward stages,
-scaling by `-negacyclicMonomial (d / 2)` when `hi = true` and adding `conjugateResidues`. -/
+multiplying by `-negacyclicMonomial (d / 2)` via `ctMonomialMulResidues d q (d / 2 + d)` when
+`hi = true` and adding `conjugateResidues`. -/
 @[expose] def coeffToSlotHalfFFTResidues (hi : Bool) (d q b ℓ : ℕ)
     (rotPows : List (List (List ℕ × List ℕ))) (ck : List (List ℕ × List ℕ))
     (diagPts : List (List (List ℤ))) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
   let stages := List.range (d.size - 2)
   let u0 := fftStageEvalResidues d q b ℓ rotPows stages diagPts ct
-  let u :=
-    if hi then
-      let negMon := (List.range d).map fun i => if i = d / 2 then (q - 1) % q else 0
-      ctMulConstResidues d q negMon u0
-    else u0
+  let u := if hi then ctMonomialMulResidues d q (d / 2 + d) u0 else u0
   ctAddResidues q u (conjugateResidues d q b ℓ ck u)
 
 /-! ### 2. Exact Semantic Equivalences -/
@@ -249,24 +247,6 @@ theorem fftStageEvalResidues_eq {m q ℓ : ℕ} (stages : List (Fin (m - 1)))
     rw [fftStageEvalResidues, ite_eq_right (by simp), ite_eq_right hq']
     exact fftStageFold_eq hq' b rotPow diagPt (s :: rest) ct
 
-private theorem range_size_sub_two (m : ℕ) :
-    List.range ((2 ^ m).size - 2) = (List.finRange (m - 1)).map Fin.val := by
-  rw [Nat.size_pow, show m + 1 - 2 = m - 1 by omega]
-  exact List.ext_getElem (by simp) fun _ _ _ => by simp
-
-private theorem mon_polyResidues {m q : ℕ} (sgn : ZMod q) :
-    (List.range (2 ^ m)).map (fun i => if i = 2 ^ m / 2 then sgn.val else 0) =
-      polyResidues (sgn • negacyclicMonomial (2 ^ m / 2) : Negacyclic (ZMod q) (2 ^ m)).coeffs := by
-  refine List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
-  have hid : i < 2 ^ m := by simpa using hi
-  have hlt : 2 ^ m / 2 < 2 ^ m := Nat.div_lt_self (pow_pos two_pos m) one_lt_two
-  simp only [List.getElem_map, List.getElem_range, polyResidues, List.getElem_ofFn,
-    Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, coeffs_negacyclicMonomial,
-    Nat.div_eq_of_lt hlt, pow_zero, Nat.mod_eq_of_lt hlt]
-  by_cases he : i = 2 ^ m / 2
-  · simp [he]
-  · simp [he, Ne.symm he]
-
 /-- `slotToCoeffFFTResidues` computes `ctResidues (CKKS.slotToCoeffFFT b rotPow diagPt ctLo ctHi)`
 for every nonzero modulus `q ≠ 0` and every `m : ℕ`. -/
 theorem slotToCoeffFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (b : ℕ)
@@ -281,17 +261,14 @@ theorem slotToCoeffFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (b : ℕ)
   have : NeZero q := ⟨hq⟩
   have hst : (List.range ((2 ^ m).size - 2)).reverse =
       (List.finRange (m - 1)).reverse.map Fin.val := by
-    rw [range_size_sub_two, List.map_reverse]
-  have hmon : (List.range (2 ^ m)).map (fun i => if i = 2 ^ m / 2 then 1 % q else 0) =
-      polyResidues (negacyclicMonomial (2 ^ m / 2) : Negacyclic (ZMod q) (2 ^ m)).coeffs := by
-    have h1 : (1 : ZMod q).val = 1 % q := by rw [← ZMod.val_natCast, Nat.cast_one]
-    simpa only [h1, one_smul] using mon_polyResidues (m := m) (1 : ZMod q)
+    rw [Nat.size_pow, show m + 1 - 2 = m - 1 by omega, List.map_reverse,
+      List.map_coe_finRange_eq_range]
   rw [slotToCoeffFFTResidues, slotToCoeffFFT, materializeCiphertext_eq]
   dsimp only
-  rw [hst, hmon,
+  rw [hst,
     fftStageEvalResidues_eq _ (fun _ => hq) b rotPow diagPt ctLo,
     fftStageEvalResidues_eq _ (fun _ => hq) b rotPow diagPt ctHi,
-    ctMulConstResidues_eq, ctAddResidues_eq]
+    ctMonomialMulResidues_eq, ctAddResidues_eq]
 
 /-- `coeffToSlotHalfFFTResidues` computes
 `ctResidues (CKKS.coeffToSlotHalfFFT hi b rotPow ck diagPt ct)` for every nonzero modulus `q ≠ 0`,
@@ -308,20 +285,15 @@ theorem coeffToSlotHalfFFTResidues_eq {m q ℓ : ℕ} (hq : q ≠ 0) (hi : Bool)
         (ctResidues ct) =
       ctResidues (coeffToSlotHalfFFT hi b rotPow ck diagPt ct) := by
   have : NeZero q := ⟨hq⟩
-  have hnegMon : (List.range (2 ^ m)).map (fun i => if i = 2 ^ m / 2 then (q - 1) % q else 0) =
-      polyResidues (-negacyclicMonomial (2 ^ m / 2) : Negacyclic (ZMod q) (2 ^ m)).coeffs := by
-    have hv : (-1 : ZMod q).val = (q - 1) % q := by
-      cases q with
-      | zero => exact absurd rfl hq
-      | succ n => rw [ZMod.val_neg_one, Nat.add_sub_cancel, Nat.mod_eq_of_lt (Nat.lt_succ_self n)]
-    simpa only [hv, neg_one_smul] using mon_polyResidues (m := m) (-1 : ZMod q)
   rw [coeffToSlotHalfFFTResidues, coeffToSlotHalfFFT, materializeCiphertext_eq]
   dsimp only
-  rw [range_size_sub_two, fftStageEvalResidues_eq _ (fun _ => hq) b rotPow diagPt ct]
+  rw [Nat.size_pow, show m + 1 - 2 = m - 1 by omega, ← List.map_coe_finRange_eq_range,
+    fftStageEvalResidues_eq _ (fun _ => hq) b rotPow diagPt ct]
   cases hi
   · simp only [Bool.false_eq_true, ↓reduceIte]
     rw [conjugateResidues_eq (pow_ne_zero m two_ne_zero) hq b ck, ctAddResidues_eq]
-  · simp only [↓reduceIte, materializeCiphertext_eq, hnegMon, ctMulConstResidues_eq]
+  · simp only [↓reduceIte, materializeCiphertext_eq, ctMonomialMulResidues_eq,
+      negacyclicMonomial_add_d]
     rw [conjugateResidues_eq (pow_ne_zero m two_ne_zero) hq b ck, ctAddResidues_eq]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
@@ -461,26 +433,6 @@ private theorem computableInPolyTime_fftStages {α : Type} {enc : α ↪ List Bo
   exact ((ComputableInPolyTime.map ComputableInPolyTime.unary_to_binary).comp
     (ComputableInPolyTime.range.comp hsz)).of_enc_eq fun _ => by simp
 
-private theorem computableInPolyTime_monPoly {α : Type} {enc : α ↪ List Bool}
-    {d : α → ℕ} (c : α → ℕ)
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hc : ComputableInPolyTime c enc encNat) :
-    ComputableInPolyTime
-      (fun x => (List.range (d x)).map fun i => if i = d x / 2 then c x else 0)
-      enc (encList encNat) := by
-  have hdb : ComputableInPolyTime d enc encNat := ComputableInPolyTime.unary_to_binary.comp hd
-  have hstep : ComputableInPolyTime
-      (fun p : α × ℕ => if p.2 = d p.1 / 2 then c p.1 else 0)
-      (encProd enc encUnary) encNat := by
-    have hcond : ComputableInPolyTime (fun p : α × ℕ => decide (p.2 = d p.1 / 2))
-        (encProd enc encUnary) encBool := by realize_ppt
-    exact (ComputableInPolyTime.ite hcond (hc.comp (ComputableInPolyTime.fst enc encUnary))
-      (by realize_ppt : ComputableInPolyTime (fun _ : α × ℕ => (0 : ℕ))
-        (encProd enc encUnary) encNat)).of_enc_eq fun p => by
-      by_cases h : p.2 = d p.1 / 2 <;> simp [h]
-  exact ComputableInPolyTime.mapWith hstep ComputableInPolyTime.id'
-    (ComputableInPolyTime.range.comp hd)
-
 /-- `slotToCoeffFFTResidues` is computable in uniform polynomial time with unary `d` and binary
 `q`, `b`, `ℓ`, rotation keys, signed diagonal polynomials, and ciphertext residues. -/
 @[fun_prop]
@@ -500,11 +452,12 @@ theorem computableInPolyTime_slotToCoeffFFTResidues {α : Type} {enc : α ↪ Li
         (diagPts x) (ctLo x) (ctHi x))
       enc encCtResidues := by
   have hst := (ComputableInPolyTime.listReverse encNat).comp (computableInPolyTime_fftStages hd)
-  have hmon := computableInPolyTime_monPoly (fun x => 1 % q x) hd (by realize_ppt)
   have hlo := computableInPolyTime_fftStageEvalResidues hd hq hb hℓ hrot hst hdiag hctLo
   have hhi := computableInPolyTime_fftStageEvalResidues hd hq hb hℓ hrot hst hdiag hctHi
+  have hdb : ComputableInPolyTime d enc encNat := ComputableInPolyTime.unary_to_binary.comp hd
+  have he : ComputableInPolyTime (fun x => d x / 2) enc encNat := by realize_ppt
   exact computableInPolyTime_ctAddResidues hq hlo
-    (computableInPolyTime_ctMulConstResidues hd hq hmon hhi)
+    (computableInPolyTime_ctMonomialMulResidues hd hq he hhi)
 
 /-- `coeffToSlotHalfFFTResidues` is computable in uniform polynomial time with `encBool` for `hi`,
 unary `d`, and binary `q`, `b`, `ℓ`, rotation keys, conjugation key, signed diagonal polynomials,
@@ -529,9 +482,10 @@ theorem computableInPolyTime_coeffToSlotHalfFFTResidues {α : Type} {enc : α �
       enc encCtResidues := by
   have hst := computableInPolyTime_fftStages hd
   have hu0 := computableInPolyTime_fftStageEvalResidues hd hq hb hℓ hrot hst hdiag hct
-  have hnegMon := computableInPolyTime_monPoly (fun x => (q x - 1) % q x) hd (by realize_ppt)
+  have hdb : ComputableInPolyTime d enc encNat := ComputableInPolyTime.unary_to_binary.comp hd
+  have he : ComputableInPolyTime (fun x => d x / 2 + d x) enc encNat := by realize_ppt
   have hu := ComputableInPolyTime.ite hhi
-    (computableInPolyTime_ctMulConstResidues hd hq hnegMon hu0) hu0
+    (computableInPolyTime_ctMonomialMulResidues hd hq he hu0) hu0
   exact computableInPolyTime_ctAddResidues hq hu
     (computableInPolyTime_conjugateResidues hd hq hb hℓ hck hu)
 
@@ -755,7 +709,7 @@ private example :
   change ctAddResidues 17
     (fftStageEvalResidues 8 17 3 2 witFFTRotR (List.range ((2 ^ 3).size - 2)).reverse
       witFFTDiagR (ctResidues witFFTLo))
-    (ctMulConstResidues 8 17 ((List.range 8).map fun i => if i = 8 / 2 then 1 % 17 else 0)
+    (ctMonomialMulResidues 8 17 (8 / 2)
       (fftStageEvalResidues 8 17 3 2 witFFTRotR (List.range ((2 ^ 3).size - 2)).reverse
         witFFTDiagR (ctResidues witFFTHi))) = _
   rw [hrev, hlo, hhi]
@@ -814,8 +768,7 @@ private example :
     dsimp only
     rw [hst, hlo']
     simp only [↓reduceIte, show (2 ^ 3 : ℕ) = 8 from rfl]
-    rw [show ctMulConstResidues 8 17
-        ((List.range 8).map fun i => if i = 8 / 2 then (17 - 1) % 17 else 0)
+    rw [show ctMonomialMulResidues 8 17 (8 / 2 + 8)
         ([14, 2, 3, 12, 3, 10, 3, 16], [6, 0, 13, 9, 8, 1, 9, 11]) =
         (polyResidues (![3, 10, 3, 16, 3, 15, 14, 5] : Fin 8 → ZMod 17),
          polyResidues (![8, 1, 9, 11, 11, 0, 4, 8] : Fin 8 → ZMod 17)) by decide +kernel]
