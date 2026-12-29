@@ -12,7 +12,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.C
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -377,8 +377,8 @@ private theorem eval_hybridLocalPhase1_eq_run (kem₁ kem₂ : WordKEM)
             (hybridWordKEM kem₁ kem₂ kdf ctx).decaps p.secParam
               (encHybridSecretKey ⟨p.sk₁, p.sk₂, p.pk₁, p.pk₂⟩) req.2
           else none))) := by
-  simp only [hybridLocalPhase1, cca2Phase1Oracle, runWith_norm, pmf_norm,
-    ProbOracleComp.runWith_pure_state, PMF.map_comp, Function.comp_def]
+  simp only [hybridLocalPhase1, cca2Phase1Oracle, runWith_norm, rhl_inline,
+    ProbOracleComp.runWith_pure_state]
 
 /-- Direct `ProbOracleComp.run` evaluation law for `hybridWordKEM` in real and ideal CCA2 games. -/
 private theorem eval_hybridWordKEM_cca2Game_eq_run (kem₁ kem₂ : WordKEM)
@@ -404,21 +404,20 @@ private theorem eval_hybridWordKEM_cca2Game_eq_run (kem₁ kem₂ : WordKEM)
                 else none))) := by
   cases isReal with
   | true =>
-    simp only [↓reduceIte, eval_kemCCA2RealGame_eq_run, ProbComp.eval_bind,
-      eval_hybridLocalPhase1_eq_run, pure_bind]
+    simp only [↓reduceIte, eval_kemCCA2RealGame_eq_run, eval_hybridLocalPhase1_eq_run, rhl_inline]
     conv_lhs => arg 1; simp only [hybridWordKEM]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     peel_binds k1 k2 stA
     conv_lhs => arg 1; simp only [hybridWordKEM, Decoder.decode_enc]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, eval_kemCCA2IdealGame_eq_run, ProbComp.eval_bind,
-      eval_hybridLocalPhase1_eq_run]
+    simp only [Bool.false_eq_true, ↓reduceIte, eval_kemCCA2IdealGame_eq_run,
+      eval_hybridLocalPhase1_eq_run, rhl_inline]
     conv_lhs => arg 1; simp only [hybridWordKEM]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     peel_binds k1 k2 stA
     conv_lhs => arg 1; simp only [hybridWordKEM, Decoder.decode_enc]
-    simp only [pmf_norm]
+    simp only [rhl_inline]
 
 private theorem run_hybridLeftCCA2Phase1Handler (hWF1 : kem₁.WellFormed) (n : ℕ)
     (pk₁ sk₁ pk₂ sk₂ : List Bool) (req : Unit × List Bool) :
@@ -434,9 +433,7 @@ private theorem run_hybridLeftCCA2Phase1Handler (hWF1 : kem₁.WellFormed) (n : 
   by_cases hvalid : (isCanonicalHybridCT req.2 &&
       kem₁.ctSpace n (decHybridCiphertext.decode req.2).pq &&
       kem₂.ctSpace n (decHybridCiphertext.decode req.2).trad) = true
-  · simp only [hvalid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_bind,
-      ProbOracleComp.run_map, ProbOracleComp.run_query, ProbOracleComp.run_pure, map_pure,
-      pure_bind]
+  · simp only [hvalid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, rhl_inline]
     have hsp1 : kem₁.ctSpace n (decHybridCiphertext.decode req.2).pq = true := by
       cases h1 : isCanonicalHybridCT req.2 <;>
         cases h2 : kem₁.ctSpace n (decHybridCiphertext.decode req.2).pq <;>
@@ -450,7 +447,7 @@ private theorem run_hybridLeftCCA2Phase1Handler (hWF1 : kem₁.WellFormed) (n : 
         simp only [encSilentOption_some, encBits_apply, List.length_cons,
           hWF1.decaps_length n sk₁ _ k hd, le_rfl]
     rw [List.take_of_length_le hlen, Decoder.decode_enc]
-  · simp only [hvalid, Bool.not_false, ↓reduceIte, ProbOracleComp.run_pure, Bool.false_eq_true,
+  · simp only [hvalid, Bool.not_false, ↓reduceIte, rhl_inline, Bool.false_eq_true,
       encSilentOption_none]
 
 /-- Exact game equality for `hybridToLeftKEMCCA2` in `kem₁`'s real CCA2 game. -/
@@ -463,12 +460,11 @@ theorem eval_kemCCA2RealGame_hybridToLeftKEMCCA2 (kem₂ : WordKEM)
       ProbComp.eval (if showReal then kemCCA2RealGame (hybridWordKEM kem₁ kem₂ kdf ctx) A n
         else kemCCA2IdealGame (hybridWordKEM kem₁ kem₂ kdf ctx) outLen A n) := by
   rw [eval_kemCCA2RealGame_eq_run, eval_hybridWordKEM_cca2Game_eq_run]
-  simp only [hybridToLeftKEMCCA2, eval_hybridLocalPhase1_eq_run, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_pure, ProbOracleComp.run_simulate, pmf_norm]
+  simp only [hybridToLeftKEMCCA2, eval_hybridLocalPhase1_eq_run, rhl_inline]
   peel_binds k1 k2
   simp_rw [run_hybridLeftCCA2Phase1Handler hWF1]
   peel_binds stA e1
-  simp only [Decoder.decode_enc, pmf_norm]
+  simp only [Decoder.decode_enc, rhl_inline]
   peel_binds e2 kStar
   congr 2
   exact funext (run_hybridLeftCCAHandler_eq_real hWF1 hCorr1 k1_mem e1_mem k2.1 k2.2 e2.2)
@@ -485,40 +481,27 @@ theorem eval_kemCCA2IdealGame_hybridToLeftKEMCCA2_eq_prfReal
         (hybridToLeftPRF2 kem₁ kem₂ kdf ctx outLen showReal A) n) := by
   rw [eval_kemCCA2IdealGame_eq_run]
   simp only [prfRealGame, hybridToLeftKEMCCA2, hybridToLeftPRF2, hybridToLeftPRFBody,
-    eval_hybridLocalPhase1_eq_run, id_eq, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_pure, ProbOracleComp.run_simulate, pmf_norm]
-  peel_binds k1
-  pmf_hoist (ProbComp.eval (kem₂.keyGen n))
-  peel_binds k2
+    eval_hybridLocalPhase1_eq_run, id_eq, rhl_inline]
+  rhl_swap right key after e2
+  peel_binds k1 k2
   simp_rw [run_hybridLeftCCA2Phase1Handler hWF1]
-  pmf_hoist (ProbComp.eval ((A.phase1 n (encHybridPublicKey ⟨k1.1, k2.1⟩)).run fun req =>
-    pure (encSilentOption encBits
-      (if (hybridWordKEM kem₁ kem₂ kdf ctx).ctSpace n req.2 then
-        (hybridWordKEM kem₁ kem₂ kdf ctx).decaps n
-          (encHybridSecretKey ⟨k1.2, k2.2, k1.1, k2.1⟩) req.2
-      else none))))
-  peel_binds stA
-  pmf_hoist (ProbComp.eval (kem₁.encaps n k1.1))
-  peel_binds e1
-  simp only [Decoder.decode_enc, pmf_norm]
-  pmf_hoist (ProbComp.eval (kem₂.encaps n k2.1))
-  peel_binds e2 ss₁
+  peel_binds stA e1
+  simp only [Decoder.decode_enc, rhl_inline]
+  rhl_swap right key to_front
+  peel_binds ss₁ e2
   have hss₁Len : ss₁.length = n :=
     BitString.length_of_mem_support_uniformList (BitString.eval_sampleList n ▸ ss₁_mem)
   have hHandler := funext (run_hybridLeftCCAHandler_eq_prf (kdf := kdf) (outLen := outLen)
     hWF1 hWF2 hctxLen hkdfLen k1_mem k2_mem e1_mem hss₁Len e2.2)
   cases showReal with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-      ProbOracleComp.run_simulate, ProbComp.eval_bind, hHandler]
+    simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline, hHandler]
   | true =>
     have hqLenStar := challenge_query_length hWF1 hWF2 hctxLen k1_mem k2_mem e1_mem e2_mem
     have hss2Star := (hWF2.encaps_length n k2.1 e2 (hWF2.pk_length n k2 k2_mem) e2_mem).1
     have hout := kdf_length_of_kdfLeft hkdfLen hss₁Len hss2Star hqLenStar
-    simp only [↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-      ProbOracleComp.run_query, ProbOracleComp.run_simulate, ProbComp.eval_pure, PMF.pure_bind,
-      map_pure, pure_bind, prfOracle, hqLenStar, kdfLeft_append kdf (hss2Star.trans hss₁Len.symm),
-      List.take_of_length_le hout.le, hHandler]
+    simp only [↓reduceIte, rhl_inline, prfOracle, hqLenStar,
+      kdfLeft_append kdf (hss2Star.trans hss₁Len.symm), List.take_of_length_le hout.le, hHandler]
 
 private theorem eval_prfIdealGame_hybridToLeftPRF2_eq
     (hWF1 : kem₁.WellFormed) (hWF2 : kem₂.WellFormed)
@@ -529,23 +512,17 @@ private theorem eval_prfIdealGame_hybridToLeftPRF2_eq
       ProbComp.eval (prfIdealGame inLen outLen
         (hybridToLeftPRF2 kem₁ kem₂ kdf ctx outLen false A) n) := by
   simp only [prfIdealGame, hybridToLeftPRF2, hybridToLeftPRFBody, ↓reduceIte,
-    Bool.false_eq_true, ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
-  pmf_hoist (ProbComp.eval (kem₁.keyGen n))
-  pmf_hoist (ProbComp.eval (kem₂.keyGen n))
-  peel_binds k2 k1
-  pmf_hoist (ProbComp.eval (hybridLocalPhase1 kem₁ kem₂ kdf ctx A ⟨n, k1.1, k1.2, k2.1, k2.2⟩))
-  peel_binds stA
-  pmf_hoist (ProbComp.eval (kem₁.encaps n k1.1))
-  pmf_hoist (ProbComp.eval (kem₂.encaps n k2.1))
-  peel_binds e2 e1
+    Bool.false_eq_true, rhl_inline]
+  rhl_swap left table after e2
+  rhl_swap right table after e2
+  peel_binds k1 k2 stA e1 e2
   have hqLenStar := challenge_query_length hWF1 hWF2 hctxLen k1_mem k2_mem e1_mem e2_mem
   let xStar := BitString.ofList (inLen n) (e2.1 ++ ctx ⟨n, e1.2, e2.2, k1.1, k2.1⟩)
-  simp only [ProbOracleComp.run_map, ProbOracleComp.run_query, ProbComp.eval_uniform,
-    BitString.eval_sampleList, BitString.uniformList, map_pure, pmf_norm, randomFunctionOracle,
-    hqLenStar, ↓reduceIte, List.take_of_length_le (List.length_ofFn.le)]
+  simp only [rhl_inline, ProbComp.eval_uniform, BitString.eval_sampleList, BitString.uniformList,
+    randomFunctionOracle, hqLenStar, ↓reduceIte, List.take_of_length_le (List.length_ofFn.le)]
   rw [← PMF.uniformOfFintype_bind_bind_adaptiveUpdate (fun _ => xStar) (fun _ _ => rfl)]
   peel_binds table y
-  rw [Function.update_self, ProbOracleComp.run_simulate, ProbOracleComp.run_simulate]
+  rw [Function.update_self]
   congr 2
   exact funext (run_hybridLeftPRFHandler_update_eq (kdf := kdf) hWF1 hWF2 hctxLen hDist
     k1_mem k2_mem e1_mem e2_mem table y)
@@ -643,33 +620,26 @@ theorem eval_kemCCA2Game_swapHybridCCA2Adversary
   dsimp only
   rw [eval_hybridWordKEM_cca2Game_eq_run, eval_hybridWordKEM_cca2Game_eq_run]
   simp only [eval_hybridLocalPhase1_eq_run, swapHybridCCA2Adversary, swapHybridAdversary,
-    Decoder.decode_enc, ProbOracleComp.run_simulate, pmf_norm]
+    Decoder.decode_enc, rhl_inline]
   peel_binds k1 k2
-  have hP1 : (fun req : Unit × List Bool =>
-      (List.take (outLen n + 1) <$>
-        (ProbOracleComp.query ((), swapHybridCTWord req.2) :
-          FunctionOracleComp Unit (List Bool))).run
-        fun q => pure (encSilentOption encBits
-          (if (hybridWordKEM kem₂ kem₁ (fun x => kdf (swapKDFInput x))
-                (fun x => ctx (swapContextInput x))).ctSpace n q.2
-           then (hybridWordKEM kem₂ kem₁ (fun x => kdf (swapKDFInput x))
-                (fun x => ctx (swapContextInput x))).decaps n
-             (encHybridSecretKey ⟨k2.2, k1.2, k2.1, k1.1⟩) q.2 else none))) =
-      fun req => pure (encSilentOption encBits
-        (if (hybridWordKEM kem₁ kem₂ kdf ctx).ctSpace n req.2 then
-          (hybridWordKEM kem₁ kem₂ kdf ctx).decaps n
-            (encHybridSecretKey ⟨k1.2, k2.2, k1.1, k2.1⟩) req.2 else none)) := by
-    funext req
-    simp only [ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure]
-    exact congrArg pure (swap_hybrid_decaps_reply hWF1 hWF2 hctxLen hkdfLen k1_mem k2_mem req.2)
-  rw [hP1]
+  rw [show (fun q : Unit × List Bool => (pure (List.take (outLen n + 1) (encSilentOption encBits
+      (if (hybridWordKEM kem₂ kem₁ (fun x => kdf (swapKDFInput x))
+            (fun x => ctx (swapContextInput x))).ctSpace n (swapHybridCTWord q.2)
+       then (hybridWordKEM kem₂ kem₁ (fun x => kdf (swapKDFInput x))
+            (fun x => ctx (swapContextInput x))).decaps n
+         (encHybridSecretKey ⟨k2.2, k1.2, k2.1, k1.1⟩) (swapHybridCTWord q.2) else none))) :
+      ProbComp (List Bool))) = fun req => pure (encSilentOption encBits
+      (if (hybridWordKEM kem₁ kem₂ kdf ctx).ctSpace n req.2 then
+        (hybridWordKEM kem₁ kem₂ kdf ctx).decaps n
+          (encHybridSecretKey ⟨k1.2, k2.2, k1.1, k2.1⟩) req.2 else none)) from
+    funext fun req => congrArg pure
+      (swap_hybrid_decaps_reply hWF1 hWF2 hctxLen hkdfLen k1_mem k2_mem req.2)]
   peel_binds stA e1 e2
   rw [show swapKDFInput ⟨e2.1, e1.1, ctx (swapContextInput ⟨n, e2.2, e1.2, k2.1, k1.1⟩)⟩ =
       ⟨e1.1, e2.1, ctx ⟨n, e1.2, e2.2, k1.1, k2.1⟩⟩ from rfl]
   peel_binds kStar
   congr 2
   funext req
-  simp only [ProbOracleComp.run_map, ProbOracleComp.run_query, map_pure]
   exact congrArg pure (swap_hybrid_phase2_reply (kdf := kdf) hWF1 hWF2 hctxLen hkdfLen
     k1_mem k2_mem e1.2 e2.2 req.2).symm
 

@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.Asymptotic
 public import CslibFrontier.Crypto.Protocols.MPC.OTPrecomputation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Crypto.Protocols.MPC.EmptyCoalition
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -85,7 +85,7 @@ private theorem uniform_rotSender_bind {k w : ℕ} {α : Type}
     relabel_uniform (rotSenderPiEquiv k (BitString w)).symm
     exact ((rotSenderPiEquiv k (BitString w)).apply_symm_apply _).symm
   rw [← PMF.map_id (PMF.uniformOfFintype (Fin k → Bool → BitString w)), heq]
-  simp [PMF.bind_map, PMF.bind_bind, Function.comp_def]
+  simp only [rhl_inline]
 
 /-- Convert a sender's `Fin k → Bool → BitString w` payload table into `(branch₀, branch₁)`
 word lists. -/
@@ -373,7 +373,7 @@ private theorem eval_encCoalition_map (k w : ℕ → ℕ) (n : ℕ) (d : Unit) (
         ((fun v i => v i) <$> s)) =
       (ProbComp.eval s).map ((otPrecompEncoding (fun _ => k n) (fun _ => w n)).view.encCoalition
         0 () I) := by
-  rw [ProbComp.eval_map, ProbComp.eval_map, PMF.map_comp]
+  simp only [rhl_inline]
   rfl
 
 private theorem otPrecompSim_sender_eval (k w : ℕ)
@@ -395,12 +395,10 @@ private theorem otPrecompSim_sender_eval (k w : ℕ)
       Nat.pos_of_ne_zero hkn]
   simp only [hk, eval_replicate_sampleList_of_len_eq hw, BitString.eval_sampleList,
     BitString.uniformList, otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte,
-    ProbComp.eval_uniform, pmf_norm]
+    ProbComp.eval_uniform, rhl_inline, PartyEncoding.encCoalition_singleton, singletonWordOT,
+    otPrecompEncoding, Fin.cases_zero]
   rw [uniform_rotSender_bind]
-  pmf_swap with r0 r1 ds
-  rw [PartyEncoding.encCoalition_singleton]
-  dsimp only [singletonWordOT, otPrecompEncoding, Function.Embedding.coeFn_mk, Fin.cases_zero]
-  congr 2
+  rfl
 
 private theorem isPPT_otPrecompSim_sender (k w : ℕ → ℕ) :
     SimulatorFamily.IsPPT (otPrecompEncoding k w) (P := otPrecompFamily k w)
@@ -462,15 +460,15 @@ private theorem otPrecompSim_receiver_eval (k w : ℕ)
     fun hkn => by simp [List.getD_eq_getElem?_getD, Nat.pos_of_ne_zero hkn]
   simp only [hk, eval_replicate_sampleList_of_len_eq hw, BitString.eval_sampleList,
     BitString.uniformList, otPrecompSim, Finset.mem_singleton, Fin.reduceEq, ↓reduceDIte,
-    ProbComp.eval_uniform, pmf_norm]
-  pmf_swap with b rb rnot
-  rw [PartyEncoding.encCoalition_singleton, zipXorWords_ofFn (ys receiverSimTag) rb,
-    selectWords_ofFn false (xs receiverSimTag), selectWords_ofFn true (xs receiverSimTag)]
-  dsimp only [singletonWordOT, otPrecompEncoding, Function.Embedding.coeFn_mk]
-  congr 2
-  funext _
-  congr 1
-  exact otPrecompSim_receiver_match k w (xs receiverSimTag) (ys receiverSimTag) b rb rnot
+    ProbComp.eval_uniform, rhl_inline, PartyEncoding.encCoalition_singleton, singletonWordOT,
+    otPrecompEncoding]
+  refine congrArg _ (funext fun b => congrArg _ (funext fun rb => congrArg _ (funext fun rnot =>
+    congrArg PMF.pure (congrArg (encPi encBits) (funext fun _ =>
+      congrArg encOTPrecompReceiverViewWords (by
+        rw [zipXorWords_ofFn (ys receiverSimTag) rb, selectWords_ofFn false (xs receiverSimTag),
+          selectWords_ofFn true (xs receiverSimTag)]
+        exact otPrecompSim_receiver_match k w (xs receiverSimTag)
+          (ys receiverSimTag) b rb rnot))))))
 
 private theorem isPPT_otPrecompSim_receiver (k w : ℕ → ℕ) :
     SimulatorFamily.IsPPT (otPrecompEncoding k w) (P := otPrecompFamily k w)
@@ -565,13 +563,12 @@ private theorem otPrecompSim_univ_eval_aux (k w : ℕ)
       Nat.pos_of_ne_zero hkn]
   simp only [hk, eval_replicate_sampleList_of_len_eq hw, BitString.eval_sampleList,
     BitString.uniformList, otPrecompSim, Finset.mem_univ, ↓reduceDIte, ProbComp.eval_uniform,
-    pmf_norm]
-  rw [uniform_rotSender_bind]
-  pmf_swap with r0 r1 b
-  dsimp only [univViewWordsOT, PartyEncoding.encCoalition, Function.Embedding.coeFn_mk,
+    rhl_inline, univViewWordsOT, PartyEncoding.encCoalition, Function.Embedding.coeFn_mk,
     otPrecompEncoding]
-  exact congrArg PMF.pure (congrArg (encDPi _) (funext (otPrecompSim_univ_match k w
-    (xs senderUnivTag) (xs receiverUnivTag) r0 r1 b)))
+  rw [uniform_rotSender_bind]
+  exact congrArg _ (funext fun r0 => congrArg _ (funext fun r1 => congrArg _ (funext fun b =>
+    congrArg PMF.pure (congrArg (encDPi _) (funext (otPrecompSim_univ_match k w
+      (xs senderUnivTag) (xs receiverUnivTag) r0 r1 b))))))
 
 private theorem isPPT_otPrecompSim_univ (k w : ℕ → ℕ) :
     SimulatorFamily.IsPPT (otPrecompEncoding k w) (P := otPrecompFamily k w)

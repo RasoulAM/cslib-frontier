@@ -15,7 +15,7 @@ public import CslibFrontier.Crypto.Protocols.OT.CorrelatedOT.Basic
 public import CslibFrontier.Crypto.Protocols.OT.CorrelatedOT.Realization
 import CslibFrontier.Crypto.Game.PiHybrid
 import CslibFrontier.Crypto.Protocols.MPC.Advantage
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.DeriveFintype
 
@@ -459,9 +459,10 @@ private theorem cotDerandomize_senderSim_law {R : Type} [AddCommGroup R] [Fintyp
               ⟨delta, cotDerandomizeSender delta q d⟩ d
               ⟨delta, q⟩
               (fun j => if target j then q j + delta else q j) := by
-  simp only [cotIdealDist, pmf_norm]
-  pmf_swap with delta
-  pmf_hoist (PMF.uniformOfFintype (Fin k → Bool))
+  simp only [cotIdealDist, PMF.map, rhl_inline]
+  rhl_swap left choice after delta
+  rhl_swap right x after delta
+  refine congrArg (PMF.bind _) (funext fun delta => ?_)
   let eChoice : (Fin k → Bool) ≃ (Fin k → Bool) :=
     Function.Involutive.toPerm (fun b j => target j ^^ b j) fun b => funext fun j => by
       dsimp only
@@ -491,9 +492,10 @@ private theorem cotDerandomize_receiverSim_law {R : Type} [AddCommGroup R] [Fint
             SingleBatchReceiverJoint.mk
               ⟨b, cotDerandomizeReceiver t (fun j => target j ^^ b j)⟩
               ⟨delta, q⟩ t := by
-  simp only [cotIdealDist, pmf_norm]
-  pmf_hoist (PMF.uniformOfFintype (Fin k → Bool))
-  pmf_swap with b delta
+  simp only [cotIdealDist, PMF.map, rhl_inline]
+  rhl_swap left choice after delta
+  rhl_swap right x after delta
+  refine congrArg (PMF.bind _) (funext fun delta => congrArg (PMF.bind _) (funext fun b => ?_))
   let d : Fin k → Bool := fun j => target j ^^ b j
   let e : (Fin k → R) ≃ (Fin k → R) :=
     Function.Involutive.toPerm (fun z => cotDerandomizeSender delta z d)
@@ -516,12 +518,9 @@ private theorem cotDerandomize_output_law {R : Type} [AddCommGroup R] [Fintype R
         (PMF.uniformOfFintype (Fin k → R)).map fun q =>
           SingleBatchOutput.mk ⟨delta, q⟩
             (fun j => if target j then q j + delta else q j) := by
-  have h := congrArg
-    (PMF.map fun s : SingleBatchSenderJoint R k =>
-      SingleBatchOutput.mk s.senderOut s.receiverOut)
-    (cotDerandomize_senderSim_law target)
-  simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, PMF.bind_const, Function.comp_def] at h ⊢
-  exact h
+  simpa only [PMF.map, rhl_inline, PMF.bind_const, singleBatchSenderJoint, singleBatchOutput] using
+    congrArg (PMF.map fun s : SingleBatchSenderJoint R k =>
+      SingleBatchOutput.mk s.senderOut s.receiverOut) (cotDerandomize_senderSim_law target)
 
 /-- Exact evaluation formula for `twoBatchReversedCOTClient R k₀ k₁` in
 `twoBatchReversedCOTWorld R k₀ k₁`: draws independent `c₀ ← cotIdealDist R k₀` and
@@ -607,7 +606,7 @@ private theorem realJoint_twoBatchReversedCOT_eq {R : Type} [AddCommGroup R] [Fi
       ((cotIdealDist R k₀).map f₀).bind fun a₀ =>
         ((cotIdealDist R k₁).map f₁).map fun a₁ => combine a₀ a₁ := by
   rw [Protocol.realJoint, evalWith_twoBatchReversedCOTClient]
-  simp only [PMF.map_bind, PMF.bind_map, PMF.map_comp, Function.comp_def, Prod.map_apply, id_eq]
+  simp only [rhl_inline, Prod.map_apply, id_eq]
   exact congrArg (PMF.bind (cotIdealDist R k₀)) (funext fun c₀ =>
     congrArg (fun f => PMF.map f (cotIdealDist R k₁)) (funext fun c₁ => h c₀ c₁))
 
@@ -628,8 +627,8 @@ private theorem twoBatchReversedCOT_private_empty (R : Type) [AddCommGroup R] [F
       (fun _ _ => Prod.ext (funext fun ⟨v, hv⟩ => (Finset.notMem_empty v hv).elim) rfl),
     cotDerandomize_output_law (x 1), cotDerandomize_output_law (x 0)]
   simp only [twoBatchReversedCOTFunctionality, twoBatchReversedCOTSim,
-    Finset.notMem_empty, dite_false, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap
+    Finset.notMem_empty, dite_false, PMF.map, rhl_inline, ProbComp.eval_uniform]
+  repeat refine congrArg (PMF.bind _) (funext fun _ => ?_)
   exact congrArg PMF.pure (Prod.ext (funext fun ⟨v, hv⟩ => (Finset.notMem_empty v hv).elim) rfl)
 
 /-- Corrupted-P0 (`{0}`) perfect semi-honest privacy for `twoBatchReversedCOTClient R k₀ k₁`. -/
@@ -641,7 +640,6 @@ private theorem twoBatchReversedCOT_private_p0 (R : Type) [AddCommGroup R] [Fint
       (twoBatchReversedCOTFunctionality R k₀ k₁)
       {0} (twoBatchReversedCOTSim R k₀ k₁ {0}) := by
   intro x
-  have hmem0 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) := Finset.mem_singleton_self 0
   have hmem1 : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
   rw [eval_idealJoint,
     realJoint_twoBatchReversedCOT_eq x (singleBatchSenderJoint (x 1))
@@ -651,12 +649,13 @@ private theorem twoBatchReversedCOT_private_p0 (R : Type) [AddCommGroup R] [Fint
         twoPartyTuple ⟨s₀.senderOut, r₁.receiverOut⟩ ⟨s₀.receiverOut, r₁.senderOut⟩))
       (fun _ _ => Prod.ext (by dsimp only; exact restrict_singleton 0 _) rfl),
     cotDerandomize_senderSim_law (x 1), cotDerandomize_receiverSim_law (x 0)]
-  simp only [twoBatchReversedCOTFunctionality, twoBatchReversedCOTSim, hmem0, hmem1,
-    dite_true, dite_false, pmf_norm, ProbComp.eval_uniform, Finset.restrict_def,
+  simp only [twoBatchReversedCOTFunctionality, twoBatchReversedCOTSim, Finset.mem_singleton_self,
+    hmem1, dite_true, dite_false, PMF.map, rhl_inline, ProbComp.eval_uniform, Finset.restrict_def,
     twoPartyTuple_zero]
-  pmf_swap
-  exact congrArg PMF.pure (Prod.ext (funext fun ⟨i, hi⟩ => by
-    obtain rfl := Finset.mem_singleton.mp hi; rfl) rfl)
+  rhl_swap right a₀ before x
+  repeat refine congrArg (PMF.bind _) (funext fun _ => ?_)
+  exact congrArg PMF.pure (Prod.ext
+    (funext fun ⟨i, hi⟩ => match i, Finset.mem_singleton.mp hi with | _, rfl => rfl) rfl)
 
 /-- Corrupted-P1 (`{1}`) perfect semi-honest privacy for `twoBatchReversedCOTClient R k₀ k₁`. -/
 private theorem twoBatchReversedCOT_private_p1 (R : Type) [AddCommGroup R] [Fintype R]
@@ -668,7 +667,6 @@ private theorem twoBatchReversedCOT_private_p1 (R : Type) [AddCommGroup R] [Fint
       {1} (twoBatchReversedCOTSim R k₀ k₁ {1}) := by
   intro x
   have hmem0 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
-  have hmem1 : (1 : Fin 2) ∈ ({1} : Finset (Fin 2)) := Finset.mem_singleton_self 1
   rw [eval_idealJoint,
     realJoint_twoBatchReversedCOT_eq x (singleBatchReceiverJoint (x 1))
       (singleBatchSenderJoint (x 0))
@@ -677,12 +675,13 @@ private theorem twoBatchReversedCOT_private_p1 (R : Type) [AddCommGroup R] [Fint
         twoPartyTuple ⟨r₀.senderOut, s₁.receiverOut⟩ ⟨r₀.receiverOut, s₁.senderOut⟩))
       (fun _ _ => Prod.ext (by dsimp only; exact restrict_singleton 1 _) rfl),
     cotDerandomize_receiverSim_law (x 1), cotDerandomize_senderSim_law (x 0)]
-  simp only [twoBatchReversedCOTFunctionality, twoBatchReversedCOTSim, hmem0, hmem1,
-    dite_true, dite_false, pmf_norm, ProbComp.eval_uniform, Finset.restrict_def,
-    twoPartyTuple_one]
-  pmf_swap
-  exact congrArg PMF.pure (Prod.ext (funext fun ⟨i, hi⟩ => by
-    obtain rfl := Finset.mem_singleton.mp hi; rfl) rfl)
+  simp only [twoBatchReversedCOTFunctionality, twoBatchReversedCOTSim, hmem0,
+    Finset.mem_singleton_self, dite_true, dite_false, PMF.map, rhl_inline, ProbComp.eval_uniform,
+    Finset.restrict_def, twoPartyTuple_one]
+  rhl_swap right a₀ before x
+  repeat refine congrArg (PMF.bind _) (funext fun _ => ?_)
+  exact congrArg PMF.pure (Prod.ext
+    (funext fun ⟨i, hi⟩ => match i, Finset.mem_singleton.mp hi with | _, rfl => rfl) rfl)
 
 /-- **Ideal two-batch reversed-role semi-honest privacy:** `twoBatchReversedCOTClient R k₀ k₁`
 realizes `twoBatchReversedCOTFunctionality R k₀ k₁` with exact proper-coalition (`∅`, `{0}`,
