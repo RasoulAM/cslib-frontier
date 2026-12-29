@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Languages.Electrical.LinearCircuit
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Prod
-import Mathlib.Data.List.GetD
 import Mathlib.LinearAlgebra.Dual.Lemmas
 
 /-!
@@ -140,11 +139,6 @@ private theorem ofList_zipWith_add {n : ℕ} {l₁ l₂ : List ℚ} (h₁ : l₁
   funext i
   simp [ofList_apply, List.getD_eq_getElem?_getD, show i.val < l₁.length by omega,
     show i.val < l₂.length by omega]
-
-private theorem rowDot_take (n : ℕ) (w v : List ℚ) :
-    rowDot (w.take n) v = ofList n w ⬝ᵥ ofList n v := by
-  rw [rowDot_eq_sum _ (List.length_take_le _ _)]
-  exact Finset.sum_congr rfl fun k _ => by simp [ofList_apply, List.getD_eq_getElem?_getD, k.is_lt]
 
 private theorem ofList_ofFn {n : ℕ} (v : Fin n → ℚ) : ofList n (List.ofFn v) = v := by
   funext i

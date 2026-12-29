@@ -25,6 +25,9 @@ certificate checkers share and the facts that carry them to the real matrices.
   rows and the real vector of a list of rationals.
 * `Cslib.LinearAlgebra.isZeroRows`: whether rows read as a matrix are zero.
 * `Cslib.LinearAlgebra.rowsMulVec`: the rows of a matrix-vector product, over any scalars.
+* `Cslib.LinearAlgebra.rowsVecMul`, `Cslib.LinearAlgebra.rowsMulRowwise`,
+  `Cslib.LinearAlgebra.rowsMulVecNZ`: a combination of rows that skips zero coefficients, and the
+  products of a sparse matrix with a matrix and of a matrix with a sparse vector made of it.
 * `Cslib.LinearAlgebra.rowComb`: a combination of the rows of a matrix given by its entry
   function, column by column.
 * `Cslib.LinearAlgebra.zLin`, `Cslib.LinearAlgebra.ratOfZ`, `Cslib.LinearAlgebra.ratRowsOfZ`,
@@ -37,6 +40,11 @@ certificate checkers share and the facts that carry them to the real matrices.
 * `Cslib.LinearAlgebra.realOfRows_mul`: `rowsMul` computes the product of the real matrices.
 * `Cslib.LinearAlgebra.realOfRows_mulVec`: `rowsMulVec` computes the product of the real matrix
   with the real vector.
+* `Cslib.LinearAlgebra.rowDot_take`, `Cslib.LinearAlgebra.cast_rowDot_take`: `rowDot` of the first
+  `n` entries is the dot product of the vectors read with `ofList`, also after the cast to `ℝ`.
+* `Cslib.LinearAlgebra.ofList_rowsVecMul`: `rowsVecMul` computes the product of a row vector with
+  a matrix, and
+  `Cslib.LinearAlgebra.ofLists_rowsMulRowwise` the matrix product row by row.
 * `Cslib.LinearAlgebra.rowComb_eq_sum`: `rowComb` is the sum `Σ_r w_r M_{r j}`.
 * `Cslib.LinearAlgebra.isZeroRows_iff`: `isZeroRows` accepts exactly the rows of the zero
   matrix.
@@ -124,6 +132,108 @@ theorem realOfRows_mulVec (m n : ℕ) (A : List (List ℚ)) (v : List ℚ) :
     realOfRows m n A *ᵥ realOfList n v = realOfList m (rowsMulVec m n A v) := by
   ext i
   rw [realOfList, ofList_rowsMulVec]
+  exact (RingHom.map_mulVec (Rat.castHom ℝ) (ofLists m n A) (ofList n v) i).symm
+
+/-- `rowDot` of the first `n` entries of `w` with `v` is the dot product of the vectors read with
+`ofList`. -/
+theorem rowDot_take {α : Type*} [NonUnitalNonAssocSemiring α] (n : ℕ) (w v : List α) :
+    rowDot (w.take n) v = ofList n w ⬝ᵥ ofList n v := by
+  rw [rowDot_eq_sum _ (List.length_take_le _ _)]
+  exact Finset.sum_congr rfl fun k _ => by simp [ofList_apply, List.getD_eq_getElem?_getD, k.is_lt]
+
+/-- `rowDot` of the first `n` entries of `r` with `s`, cast, is the dot product of the real
+vectors. -/
+theorem cast_rowDot_take (n : ℕ) (r s : List ℚ) :
+    ((rowDot (r.take n) s : ℚ) : ℝ) = realOfList n r ⬝ᵥ realOfList n s := by
+  rw [rowDot_take]
+  simp [dotProduct, realOfList]
+
+/-- `a • r + s`, entry by entry: the result has the length of `s`, and `r` is padded with
+zeros. -/
+@[expose] def rowAxpy (a : ℚ) : List ℚ → List ℚ → List ℚ
+  | x :: r, y :: s => (a * x + y) :: rowAxpy a r s
+  | [], s => s
+  | _ :: _, [] => []
+
+/-- The combination `Σ_r w_r • rows_r` of rows, as `n` entries. A row with a zero coefficient is
+skipped, so for a sparse `w` the cost is that of its nonzero entries; `rowsMul` and `rowsMulNZ`
+visit every pair of entries. -/
+@[expose] def rowsVecMul (n : ℕ) : List ℚ → List (List ℚ) → List ℚ
+  | a :: w, r :: rows =>
+    if a = 0 then rowsVecMul n w rows else rowAxpy a r (rowsVecMul n w rows)
+  | _, _ => List.replicate n 0
+
+private theorem rowAxpy_spec (a : ℚ) : ∀ r s : List ℚ, (rowAxpy a r s).length = s.length ∧
+    ∀ j < s.length, (rowAxpy a r s).getD j 0 = a * r.getD j 0 + s.getD j 0
+  | x :: r, y :: s => by
+    obtain ⟨hl, hj⟩ := rowAxpy_spec a r s
+    refine ⟨by simp [rowAxpy, hl], fun j h => ?_⟩
+    cases j with
+    | zero => simp [rowAxpy]
+    | succ j => simpa [rowAxpy] using hj j (by simpa using h)
+  | [], s => by simp [rowAxpy]
+  | _ :: _, [] => by simp [rowAxpy]
+
+private theorem rowsVecMul_spec (n : ℕ) : ∀ (w : List ℚ) (rows : List (List ℚ)),
+    (rowsVecMul n w rows).length = n ∧ ∀ j < n,
+      (rowsVecMul n w rows).getD j 0 = rowDot w (rows.map fun r => r.getD j 0)
+  | a :: w, r :: rows => by
+    obtain ⟨hl, hj⟩ := rowsVecMul_spec n w rows
+    rw [rowsVecMul]
+    split_ifs with ha
+    · exact ⟨hl, fun j h => by rw [hj j h, List.map_cons, rowDot, ha, zero_mul, zero_add]⟩
+    · exact ⟨by rw [(rowAxpy_spec a r _).1, hl], fun j h => by
+        rw [(rowAxpy_spec a r _).2 j (h.trans_eq hl.symm), hj j h, List.map_cons, rowDot]⟩
+  | [], rows => by simp [rowsVecMul, rowDot, List.getD_eq_getElem?_getD]
+  | _ :: _, [] => by simp [rowsVecMul, rowDot, List.getD_eq_getElem?_getD]
+
+/-- `rowsVecMul` computes the product `w ᵥ* M` of a row vector with `k` entries and the `k × n`
+matrix of the rows. -/
+theorem ofList_rowsVecMul (n k : ℕ) {w : List ℚ} (hw : w.length ≤ k) (rows : List (List ℚ)) :
+    ofList n (rowsVecMul n w rows) = ofList k w ᵥ* ofLists k n rows := by
+  funext j
+  rw [ofList_apply, (rowsVecMul_spec n w rows).2 j j.is_lt, rowDot_eq_sum _ hw]
+  simp only [vecMul, dotProduct, ofList_apply, ofLists_apply]
+  refine Finset.sum_congr rfl fun r _ => congrArg _ ?_
+  exact List.getD_map (l := rows) (d := []) (f := fun r : List ℚ => r.getD j 0)
+
+/-- The first `n` entries of a list read as the same vector of `n` entries. -/
+theorem ofList_take {α : Type*} [Zero α] (n : ℕ) (l : List α) :
+    ofList n (l.take n) = ofList n l := by
+  funext i
+  simp [ofList_apply, List.getD_eq_getElem?_getD, i.is_lt]
+
+/-- The rows of `A * B` for `A` read as `l × m` and `B` as `m × n`, each as a combination of the
+rows of `B` (`rowsVecMul`): the cost is that of the nonzero entries of `A`. -/
+@[expose] def rowsMulRowwise (l m n : ℕ) (A B : List (List ℚ)) : List (List ℚ) :=
+  (List.range l).map fun i => rowsVecMul n ((A.getD i []).take m) B
+
+/-- `rowsMulRowwise` computes the matrix product, with no shape hypothesis on `A` or `B`. -/
+theorem ofLists_rowsMulRowwise (l m n : ℕ) (A B : List (List ℚ)) :
+    ofLists l n (rowsMulRowwise l m n A B) = ofLists l m A * ofLists m n B := by
+  ext i j
+  have hi : (rowsMulRowwise l m n A B).getD i [] = rowsVecMul n ((A.getD i []).take m) B := by
+    simp [rowsMulRowwise, List.getD_eq_getElem?_getD]
+  rw [ofLists_apply, hi, ofList_rowsVecMul n m (List.length_take_le _ _), ofList_take]
+  simp only [vecMul, dotProduct, Matrix.mul_apply, ofLists_apply]
+
+/-- The rows of `A *ᵥ v` for `A` read as `m × n`, as a combination of the columns of `A`: the same
+product as `rowsMulVec` (`ofList_rowsMulVecNZ`), at the cost of the nonzero entries of `v`. The
+kernel computes the transposed rows once for all vectors that meet the same matrix. -/
+@[expose] def rowsMulVecNZ (m n : ℕ) (A : List (List ℚ)) (v : List ℚ) : List ℚ :=
+  rowsVecMul m (v.take n) (ListMatrix.transpose n A)
+
+/-- `rowsMulVecNZ` computes the product of `A`, read as `m × n`, with `v`. -/
+theorem ofList_rowsMulVecNZ (m n : ℕ) (A : List (List ℚ)) (v : List ℚ) :
+    ofList m (rowsMulVecNZ m n A v) = ofLists m n A *ᵥ ofList n v := by
+  rw [rowsMulVecNZ, ofList_rowsVecMul m n (List.length_take_le _ _), ofList_take,
+    ofLists_transpose, vecMul_transpose]
+
+/-- `rowsMulVecNZ` computes the product of the real matrix with the real vector. -/
+theorem realOfRows_mulVecNZ (m n : ℕ) (A : List (List ℚ)) (v : List ℚ) :
+    realOfRows m n A *ᵥ realOfList n v = realOfList m (rowsMulVecNZ m n A v) := by
+  ext i
+  rw [realOfList, ofList_rowsMulVecNZ]
   exact (RingHom.map_mulVec (Rat.castHom ℝ) (ofLists m n A) (ofList n v) i).symm
 
 /-- An entry of `rowsMulVec`, read with `List.getD`, is the entry of the real product. -/

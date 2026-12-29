@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.LinearAlgebra.DescriptorCertificate
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.LinearAlgebra.Matrix.Integer
 
 /-!
 # Linear systems whose matrix moves by rank-one terms: an enclosure of the solutions
@@ -55,6 +56,11 @@ For every `δ` in the box:
   with a family of right-hand sides needs one `t` that satisfies the condition for all of them.
 * `Cslib.LinearAlgebra.RankOneCert.isRankOneContraction_of_checkBox`: an accepted `checkBox` gives
   `IsRankOneContraction` for the real data.
+* `Cslib.LinearAlgebra.RankOneCert.existsUnique_of_checkBox`,
+  `Cslib.LinearAlgebra.RankOneCert.abs_dotProduct_sub_le_of_checkBox`: the same two statements for
+  an accepted box, any real right-hand side and the computed matrix `M` and spread
+  (`Cslib.LinearAlgebra.RankOneCert.gain`, `Cslib.LinearAlgebra.RankOneCert.spread`); this is the
+  form for a caller whose right-hand sides range over a family.
 * `Cslib.LinearAlgebra.RankOneCert.sound`: an accepted `check` gives, for every instance, exactly
   one solution, with its reading in the stated interval.
 
@@ -63,6 +69,12 @@ For every `δ` in the box:
 The inverse `Y` is part of the certificate because the centre itself is in the box: its
 invertibility has to be shown, and vectors `X`, `z_c` with `F_c X = A` and `F_c z_c = r` do not
 show it. With `Y` they are `Y A` and `Y r`.
+
+The check computes `F_c Y` and compares it with the identity; for square matrices that is
+`Y F_c = 1`. Each row of `F_c Y` is a combination of the rows of `Y` with the entries of a row of
+`F_c`, and `Y a_k`, `Y r` are combinations of the columns of `Y`
+(`Cslib.LinearAlgebra.rowsMulRowwise`, `Cslib.LinearAlgebra.rowsMulVecNZ`), so the cost is that of
+the nonzero entries of `F_c`, `a_k` and `r`, which are few for the equations of a circuit.
 
 Both checks reject data whose lists do not have the stated shapes, and negative radii, which
 would make the box empty. A rejected certificate says nothing about the system: the enclosure has
@@ -265,58 +277,55 @@ namespace RankOneCert
 
 variable (c : RankOneCert) (n m : ℕ) (B : RankOneBox)
 
-/-- The vectors `Y a_l`, one per parameter. The products with a zero entry of `a_l` are skipped. -/
+/-- The vectors `Y a_l`, one per parameter, each as a combination of the columns of `Y`; the
+columns for a zero entry of `a_l` are skipped. -/
 @[expose] def columns : List (List ℚ) :=
-  List.ofFn fun l : Fin m => List.ofFn fun i : Fin n =>
-    rowDotNZ ((c.inv.getD i []).take n) (B.a.getD l [])
+  List.ofFn fun l : Fin m => rowsMulVecNZ n n c.inv (B.a.getD l [])
 
-/-- The rows of the matrix `M k l = |b_kᵀ Y a_l| ρ_l`. -/
+/-- The rows of the matrix `M k l = |b_kᵀ Y a_l| ρ_l`. Row `k` of `Bᵀ (Y A)` is a combination of
+the rows of `Y A` with the entries of `b_k`; zero entries are skipped. -/
 @[expose] def gain : List (List ℚ) :=
-  let cols := c.columns n m B
-  List.ofFn fun k : Fin m => List.ofFn fun l : Fin m =>
-    |rowDotNZ ((B.b.getD k []).take n) (cols.getD l [])| * B.radius.getD l 0
+  let Ct := ListMatrix.transpose n (c.columns n m B)
+  List.ofFn fun k : Fin m =>
+    let S := rowsVecMul m ((B.b.getD k []).take n) Ct
+    List.ofFn fun l : Fin m => |S.getD l 0| * B.radius.getD l 0
 
 /-- Whether `c` certifies that every matrix of the box `B`, with `n` unknowns and `m` parameters,
-is invertible: the lists of `B` have the stated shapes, no radius is negative, `Y F_c = 1`,
-`v > 0` and `M v < v`. -/
+is invertible: the lists of `B` have the stated shapes, no radius is negative, `F_c Y = 1`
+(computed row by row, at the cost of the nonzero entries of `F_c`), `v > 0` and `M v < v`. -/
 @[expose] def checkBox : Bool :=
   let G := c.gain n m B
-  B.wellFormed n m && isOneRows n (rowsMulNZ n n n c.inv B.center) &&
+  B.wellFormed n m && isOneRows n (rowsMulRowwise n n n B.center c.inv) &&
     (List.range m).all fun k =>
       decide (0 < c.v.getD k 0) && decide (rowDot (G.getD k []) c.v < c.v.getD k 0)
 
+/-- The spread `Σ_k |hᵀ Y a_k| ρ_k t_k` of the reading `h` over the box. -/
+@[expose] def spread (h : List ℚ) : ℚ :=
+  let cols := c.columns n m B
+  rowDot (List.ofFn fun k : Fin m =>
+    |rowDotNZ (h.take n) (cols.getD k [])| * B.radius.getD k 0) c.t
+
 /-- Whether `c` certifies that for every matrix of the box `B` the solution `z` of `F(δ) z = r`
 has its reading `hᵀ z` in `[lo, hi]`: `checkBox`, the condition `|b_kᵀ Y r| + (M t) k ≤ t k`,
-and `lo ≤ hᵀ Y r - s` and `hᵀ Y r + s ≤ hi` for the spread `s = Σ_k |hᵀ Y a_k| ρ_k t_k`. -/
+and `lo ≤ hᵀ Y r - s` and `hᵀ Y r + s ≤ hi` for the spread `s` of `h`. -/
 @[expose] def check (r h : List ℚ) (lo hi : ℚ) : Bool :=
   let G := c.gain n m B
-  let cols := c.columns n m B
-  let zc := rowsMulVec n n c.inv r
+  let zc := rowsMulVecNZ n n c.inv r
   let mid := rowDot (h.take n) zc
-  let spread := rowDot (List.ofFn fun k : Fin m =>
-    |rowDot (h.take n) (cols.getD k [])| * B.radius.getD k 0) c.t
+  let s := c.spread n m B h
   c.checkBox n m B &&
     ((List.range m).all fun k =>
       decide (|rowDotNZ ((B.b.getD k []).take n) zc| + rowDot (G.getD k []) c.t
         ≤ c.t.getD k 0)) &&
-    decide (lo ≤ mid - spread) && decide (mid + spread ≤ hi)
+    decide (lo ≤ mid - s) && decide (mid + s ≤ hi)
 
 variable {c n m B}
-
-/-- `rowDot` of the first `n` entries is the dot product of the real vectors. -/
-private theorem cast_rowDot_take (n : ℕ) (r s : List ℚ) :
-    ((rowDot (r.take n) s : ℚ) : ℝ) = realOfList n r ⬝ᵥ realOfList n s := by
-  rw [rowDot_eq_sum s (List.length_take_le n r)]
-  simp only [dotProduct, realOfList, ofList_apply]
-  push_cast
-  refine Finset.sum_congr rfl fun k _ => ?_
-  simp [List.getD_eq_getElem?_getD, k.is_lt]
 
 /-- The computed vector `Y a_l` over the reals. -/
 private theorem realOfList_columns (l : Fin m) :
     realOfList n ((c.columns n m B).getD l []) = realOfRows n n c.inv *ᵥ B.aVec n l := by
-  rw [realOfRows_mulVec]
-  simp [columns, rowsMulVec, rowDotNZ_eq, List.getD_eq_getElem?_getD]
+  rw [realOfRows_mulVecNZ]
+  simp [columns, List.getD_eq_getElem?_getD]
 
 /-- A row of the computed matrix `M`, applied to a vector, over the reals. -/
 private theorem cast_rowDot_gain (x : List ℚ) (k : Fin m) :
@@ -330,7 +339,28 @@ private theorem cast_rowDot_gain (x : List ℚ) (k : Fin m) :
   refine Finset.sum_congr rfl fun l _ => ?_
   have e : ((c.gain n m B).getD k []).getD l 0 =
       |rowDot ((B.b.getD k []).take n) ((c.columns n m B).getD l [])| * B.radius.getD l 0 := by
-    simp [gain, List.getD_eq_getElem?_getD, rowDotNZ_eq]
+    have h := congrFun (ofList_rowsVecMul m n (List.length_take_le n (B.b.getD k []))
+      (ListMatrix.transpose n (c.columns n m B))) l
+    rw [ofList_apply, ofList_take, ofLists_transpose, vecMul_transpose] at h
+    simp only [mulVec, ofLists_apply] at h
+    rw [rowDot_take, dotProduct_comm, ← h]
+    simp [gain, List.getD_eq_getElem?_getD]
+  rw [e]
+  push_cast
+  rw [cast_rowDot_take, realOfList_columns]
+  simp only [realOfList, ofList_apply]
+
+/-- The computed spread over the reals. -/
+private theorem cast_spread (h : List ℚ) : ((c.spread n m B h : ℚ) : ℝ) =
+    ∑ k : Fin m, |realOfList n h ⬝ᵥ realOfRows n n c.inv *ᵥ B.aVec n k| *
+      realOfList m B.radius k * realOfList m c.t k := by
+  rw [spread, rowDot_eq_sum (n := m) c.t (by simp)]
+  push_cast
+  refine Finset.sum_congr rfl fun k _ => ?_
+  have e : (List.ofFn fun k : Fin m => |rowDotNZ (h.take n) ((c.columns n m B).getD k [])| *
+      B.radius.getD k 0).getD k 0 =
+      |rowDot (h.take n) ((c.columns n m B).getD k [])| * B.radius.getD k 0 := by
+    simp [List.getD_eq_getElem?_getD, rowDotNZ_eq]
   rw [e]
   push_cast
   rw [cast_rowDot_take, realOfList_columns]
@@ -344,11 +374,33 @@ theorem isRankOneContraction_of_checkBox (h : c.checkBox n m B = true) :
   simp only [checkBox, Bool.and_eq_true, List.all_eq_true, List.mem_range,
     decide_eq_true_eq] at h
   refine ⟨?_, fun k => ?_, fun k => ?_⟩
-  · rw [realOfRows_mul, ← rowsMulNZ_eq]
-    exact realOfRows_eq_one h.1.2
+  · have := realOfRows_eq_one h.1.2
+    rwa [realOfRows, ofLists_rowsMulRowwise, map_mul_ratCast, mul_eq_one_comm] at this
   · simpa [realOfList, ofList_apply] using (h.2 k k.is_lt).1
   · rw [← cast_rowDot_gain]
     simpa [realOfList, ofList_apply] using (h.2 k k.is_lt).2
+
+/-- **Every matrix of an accepted box is invertible**: `F(δ) z = r` has exactly one solution, for
+every real right-hand side `r`. -/
+theorem existsUnique_of_checkBox (h : c.checkBox n m B = true) {δ : Fin m → ℝ}
+    (hδ : ∀ k, |δ k| ≤ realOfList m B.radius k) (r : Fin n → ℝ) :
+    ∃! z, B.matrix n δ *ᵥ z = r :=
+  (isRankOneContraction_of_checkBox h).existsUnique hδ r
+
+/-- **The enclosure of a reading over an accepted box**, for a real right-hand side `r`: if `t`
+satisfies `|b_kᵀ Y r| + (M t) k ≤ t k` with the computed matrix `M`, the reading `hᵀ z` of the
+solution is within the computed spread of its value `hᵀ Y r` at the centre. A caller with a family
+of right-hand sides needs one `t` that satisfies the condition for all of them. -/
+theorem abs_dotProduct_sub_le_of_checkBox (hbox : c.checkBox n m B = true) {δ : Fin m → ℝ}
+    (hδ : ∀ k, |δ k| ≤ realOfList m B.radius k) {r z : Fin n → ℝ} (hz : B.matrix n δ *ᵥ z = r)
+    (ht : ∀ k : Fin m, |B.bVec n k ⬝ᵥ realOfRows n n c.inv *ᵥ r| +
+      ((rowDot ((c.gain n m B).getD k []) c.t : ℚ) : ℝ) ≤ (c.t.getD k 0 : ℚ)) (h : List ℚ) :
+    |realOfList n h ⬝ᵥ z - realOfList n h ⬝ᵥ realOfRows n n c.inv *ᵥ r| ≤
+      (c.spread n m B h : ℚ) := by
+  rw [cast_spread]
+  refine (isRankOneContraction_of_checkBox hbox).abs_dotProduct_sub_le hδ hz (fun k => ?_) _
+  rw [← cast_rowDot_gain]
+  simpa [realOfList, ofList_apply] using ht k
 
 /-- **Soundness.** An accepted certificate gives, for every instance `δ` in the box, exactly one
 solution of `F(δ) z = r`, and its reading `hᵀ z` is in `[lo, hi]`. -/
@@ -360,32 +412,12 @@ theorem sound {r h : List ℚ} {lo hi : ℚ} (hc : c.check n m B r h lo hi = tru
   simp only [check, Bool.and_eq_true, List.all_eq_true, List.mem_range,
     decide_eq_true_eq] at hc
   obtain ⟨⟨⟨hbox, ht⟩, hlo⟩, hhi⟩ := hc
-  have H := isRankOneContraction_of_checkBox hbox
-  have ht' (k : Fin m) :
-      |B.bVec n k ⬝ᵥ realOfRows n n c.inv *ᵥ realOfList n r| +
-        ∑ l : Fin m, |B.bVec n k ⬝ᵥ realOfRows n n c.inv *ᵥ B.aVec n l| *
-          realOfList m B.radius l * realOfList m c.t l ≤ realOfList m c.t k := by
+  refine ⟨existsUnique_of_checkBox hbox hδ _, fun z hz => ?_⟩
+  have hb := abs_dotProduct_sub_le_of_checkBox hbox hδ hz (fun k => by
     have := (Rat.cast_le (K := ℝ)).2 (ht k k.is_lt)
-    rw [← cast_rowDot_gain, realOfRows_mulVec, ← cast_rowDot_take]
-    simpa [rowDotNZ_eq, realOfList, ofList_apply] using this
-  refine ⟨H.existsUnique hδ _, fun z hz => ?_⟩
-  have hb := H.abs_dotProduct_sub_le hδ hz ht' (realOfList n h)
-  have hs : (∑ k : Fin m, |realOfList n h ⬝ᵥ realOfRows n n c.inv *ᵥ B.aVec n k| *
-      realOfList m B.radius k * realOfList m c.t k) =
-      ((rowDot (List.ofFn fun k : Fin m =>
-        |rowDot (h.take n) ((c.columns n m B).getD k [])| * B.radius.getD k 0) c.t : ℚ) : ℝ) := by
-    rw [rowDot_eq_sum (n := m) c.t (by simp)]
-    push_cast
-    refine Finset.sum_congr rfl fun k _ => ?_
-    have e : (List.ofFn fun k : Fin m =>
-        |rowDot (h.take n) ((c.columns n m B).getD k [])| * B.radius.getD k 0).getD k 0 =
-        |rowDot (h.take n) ((c.columns n m B).getD k [])| * B.radius.getD k 0 := by
-      simp [List.getD_eq_getElem?_getD]
-    rw [e]
-    push_cast
-    rw [cast_rowDot_take, realOfList_columns]
-    simp only [realOfList, ofList_apply]
-  rw [hs, realOfRows_mulVec, ← cast_rowDot_take, abs_le] at hb
+    rw [realOfRows_mulVecNZ, ← cast_rowDot_take]
+    simpa [rowDotNZ_eq] using this) h
+  rw [realOfRows_mulVecNZ, ← cast_rowDot_take, abs_le] at hb
   constructor <;> cast_linarith only [hlo, hhi, hb.1, hb.2]
 
 end RankOneCert
