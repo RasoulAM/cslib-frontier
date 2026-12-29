@@ -30,12 +30,11 @@ import CslibFrontier.Tactic.PolyTime
 
 This module formalizes only the Section 6 assembly step of [Fortnow2026], falling short of
 Theorem 1 (`TwoQueryHypothesis → PH encBits = PWithOracleQueries (encCNF '' SAT) (fun _ => 1)
-encBits`). Theorem 1 remains open until `TwoQueryHypothesis → PNPCollapse`,
-`TwoQueryHypothesis → SigmaP 2 encBits ⊆ ZPPNP encBits`, `HardTablePRG`, and `WinWin` are proved.
-In particular, `SigmaP 2 encBits ⊆ ZPPNP encBits` is passed here as an unconditional collapse
-premise rather than derived from `TwoQueryHypothesis`, and `WinWin` (Section 5, Lemma 10) is the
-main technical lemma of the unrefereed preprint [Fortnow2026] itself, recorded only as an unproved
-`Prop` definition.
+encBits`). It takes four premises: `PNPCollapse` and `SigmaP 2 encBits ⊆ ZPPNP encBits` (the
+conclusions of Theorem 2 that the proof uses, here not derived from `TwoQueryHypothesis`),
+`HardTablePRG` (Theorem 3) and `WinWin` (Section 5, Lemma 10). The module `WinWinInst.lean` proves
+`WinWin` and states Theorem 1 as `PH_eq_PNPOne_of_twoQueryHypothesis`, conditional only on
+Theorems 2 and 3, which the paper takes from published work.
 
 After [Fortnow2026, Section 6], given those four premises, for `A ∈ Σ₂` in normal form
 `x ∈ A ↔ ∃ y, f (x, y) ∉ SAT`, the `P^{NP}` algorithm checks whether one of the `NP` predicates
@@ -48,16 +47,14 @@ the Corollary 9 test across all seeds of the `HardTablePRG` generator `F (u, ·)
 ## Main results
 
 * `Cslib.Complexity.TwoQueries.sigma_two_subset_PNP_of_pnpCollapse_of_winWin`: Section 6 assembly
-  step of [Fortnow2026] (falling short of Theorem 1, which remains open), deriving `Σ₂ ⊆ P^{NP}`
+  step of [Fortnow2026] (falling short of Theorem 1), deriving `Σ₂ ⊆ P^{NP}`
   from `PNPCollapse`, `SigmaP 2 encBits ⊆ ZPPNP encBits`, `WinWin`, and `HardTablePRG`.
 * `Cslib.Complexity.TwoQueries.sigma_two_subset_PNPOne_of_pnpCollapse_of_winWin`: Section 6
-  assembly step of [Fortnow2026] (falling short of Theorem 1, which remains open), deriving
-  `Σ₂ ⊆ P^{NP[1]}` from the same four unproved premises via `PNPCollapse`.
+  assembly step of [Fortnow2026] (falling short of Theorem 1), deriving
+  `Σ₂ ⊆ P^{NP[1]}` from the same four premises via `PNPCollapse`.
 * `Cslib.Complexity.TwoQueries.PH_eq_PNPOne_of_pnpCollapse_of_winWin`: Section 6 assembly step of
-  [Fortnow2026] (falling short of Theorem 1, which remains open), deriving `PH = P^{NP[1]}` from
-  `PNPCollapse`, `SigmaP 2 encBits ⊆ ZPPNP encBits`, `WinWin`, and `HardTablePRG`; Theorem 1 stays
-  open until `TwoQueryHypothesis → PNPCollapse`,
-  `TwoQueryHypothesis → SigmaP 2 encBits ⊆ ZPPNP encBits`, `HardTablePRG`, and `WinWin` are proved.
+  [Fortnow2026] (falling short of Theorem 1), deriving `PH = P^{NP[1]}` from
+  `PNPCollapse`, `SigmaP 2 encBits ⊆ ZPPNP encBits`, `WinWin`, and `HardTablePRG`.
 
 ## References
 
@@ -188,16 +185,16 @@ private theorem pow_pow_bounds (S d a : ℕ) :
     ring
   exact ⟨h, h.symm.le.trans (Nat.pow_le_pow_right (by positivity) (by omega))⟩
 
-/-- **Section 6 assembly step for `Σ₂ ⊆ P^{NP}` (falling short of Theorem 1, which remains open)**,
-formalizing a step of [Fortnow2026, Section 6] after assuming its four unproved components.
+/-- **Section 6 assembly step for `Σ₂ ⊆ P^{NP}` (falling short of Theorem 1)**,
+formalizing a step of [Fortnow2026, Section 6] after assuming its four components.
 
 This theorem does not prove `TwoQueryHypothesis → SigmaP 2 encBits ⊆ PWithOracle 𝒮 encBits` or
-Theorem 1 of [Fortnow2026]; Theorem 1 remains open until `TwoQueryHypothesis → PNPCollapse`
-(Buhrman-Fortnow 1999), `TwoQueryHypothesis → SigmaP 2 encBits ⊆ ZPPNP encBits` (Buhrman-Fortnow
-and [Cai2007]), `HardTablePRG` (Theorem 3, from published PRG constructions), and `WinWin`
-(Section 5, Lemma 10 of the unrefereed preprint [Fortnow2026] itself) are proved. Assuming those
-four premises directly, it combines `sigma_two_normal_form`, `gap_decoding`, `sampling`,
-`exists_parameters`, and `seedTest_eq_true_iff_of_sampling` to derive `Σ₂ ⊆ P^{NP}`. -/
+Theorem 1 of [Fortnow2026]. It assumes `PNPCollapse` (Theorem 2, Buhrman-Fortnow 1999),
+`SigmaP 2 encBits ⊆ ZPPNP encBits` (Theorem 2, Buhrman-Fortnow and [Cai2007]), `HardTablePRG`
+(Theorem 3, from published PRG constructions), and `WinWin` (Section 5, Lemma 10 of the unrefereed
+preprint [Fortnow2026] itself, proved in `WinWinInst.lean`). From those four premises it combines
+`sigma_two_normal_form`, `gap_decoding`, `sampling`, `exists_parameters`, and
+`seedTest_eq_true_iff_of_sampling` to derive `Σ₂ ⊆ P^{NP}`. -/
 theorem sigma_two_subset_PNP_of_pnpCollapse_of_winWin (HP : PNPCollapse)
     (HZ : SigmaP 2 encBits ⊆ ZPPNP encBits) (HW : WinWin) (HG : HardTablePRG) :
     SigmaP 2 encBits ⊆ PWithOracle 𝒮 encBits := by
@@ -247,29 +244,26 @@ theorem sigma_two_subset_PNP_of_pnpCollapse_of_winWin (HP : PNPCollapse)
       (hc x _) (hflen x y hy) (by omega) (hWx.2.1.trans hW') (hWx.1.trans hW') hlenF
       hfool
 
-/-- **Section 6 assembly step for `Σ₂ ⊆ P^{NP[1]}` (falling short of Theorem 1, which remains
-open)**, formalizing a step of [Fortnow2026, Section 6] after assuming its four unproved
-components.
+/-- **Section 6 assembly step for `Σ₂ ⊆ P^{NP[1]}` (falling short of Theorem 1)**, formalizing a
+step of [Fortnow2026, Section 6] after assuming its four components.
 
-This theorem falls short of Theorem 1 of [Fortnow2026], which remains open until
-`TwoQueryHypothesis → PNPCollapse`, `TwoQueryHypothesis → SigmaP 2 encBits ⊆ ZPPNP encBits`,
-`HardTablePRG`, and `WinWin` are proved. Assuming those four premises directly, it composes
+This theorem falls short of Theorem 1 of [Fortnow2026]. From the four premises of
+`sigma_two_subset_PNP_of_pnpCollapse_of_winWin` it composes
 `sigma_two_subset_PNP_of_pnpCollapse_of_winWin` with `PNPCollapse` (`P^{NP} ⊆ P^{NP[1]}`). -/
 theorem sigma_two_subset_PNPOne_of_pnpCollapse_of_winWin (HP : PNPCollapse)
     (HZ : SigmaP 2 encBits ⊆ ZPPNP encBits) (HW : WinWin) (HG : HardTablePRG) :
     SigmaP 2 encBits ⊆ PWithOracleQueries 𝒮 (fun _ => 1) encBits :=
   (sigma_two_subset_PNP_of_pnpCollapse_of_winWin HP HZ HW HG).trans HP
 
-/-- **Section 6 assembly step for `PH = P^{NP[1]}` (falling short of Theorem 1, which remains
-open)**, formalizing only a step of [Fortnow2026, Section 6] after assuming its four unproved
-components.
+/-- **Section 6 assembly step for `PH = P^{NP[1]}` (falling short of Theorem 1)**, formalizing
+only a step of [Fortnow2026, Section 6] after assuming its four components.
 
 This theorem does not prove Theorem 1 of [Fortnow2026]
-(`TwoQueryHypothesis → PH encBits = PWithOracleQueries 𝒮 (fun _ => 1) encBits`); Theorem 1 remains
-open until `TwoQueryHypothesis → PNPCollapse` (Buhrman-Fortnow 1999),
-`TwoQueryHypothesis → SigmaP 2 encBits ⊆ ZPPNP encBits` (Buhrman-Fortnow and [Cai2007]; here `HZ`
-is passed as an unconditional inclusion), `HardTablePRG` (Theorem 3), and `WinWin` (Section 5,
-Lemma 10 of [Fortnow2026]) are proved. From those four hypotheses it obtains `Σ₂ ⊆ P^{NP[1]}` via
+(`TwoQueryHypothesis → PH encBits = PWithOracleQueries 𝒮 (fun _ => 1) encBits`), which is
+`PH_eq_PNPOne_of_twoQueryHypothesis` in `WinWinInst.lean`, conditional on Theorems 2 and 3 only.
+It assumes `PNPCollapse` and `HZ` (the conclusions of Theorem 2 that are used, not derived here from
+`TwoQueryHypothesis`), `HardTablePRG` (Theorem 3), and `WinWin` (Section 5, Lemma 10). From those
+four hypotheses it obtains `Σ₂ ⊆ P^{NP[1]}` via
 `sigma_two_subset_PNPOne_of_pnpCollapse_of_winWin`, collapses `Π₂ = Σ₂` via `P^{NP} ⊆ Σ₂ ∩ Π₂`,
 and concludes `PH = P^{NP[1]}`. -/
 theorem PH_eq_PNPOne_of_pnpCollapse_of_winWin (HP : PNPCollapse)

@@ -68,9 +68,8 @@ a polynomial-time function `F` such that, for every large power of two `N = 2 ^ 
 `N` bits and every circuit `C` of size at most `N` on `N` inputs accepts it with probability within
 `1 / N` of its probability on a uniformly random string.
 
-The display in the source has no absolute value in the text copy we read, but Section 6 uses the
-lower bound `3/8 - 1/N` on the acceptance of the generator's outputs, which is the other direction;
-the two-sided form is the usual one (a negated circuit has one more gate).
+The bound is two-sided, as in the display of the source. Section 6 uses the lower bound `3/8 - 1/N`
+on the acceptance of the generator's outputs.
 
 This is recorded as a hypothesis and not proved here: the paper derives it from the constructions
 of the authors above. -/
