@@ -19,6 +19,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
@@ -1016,44 +1017,10 @@ theorem runWith_bad_le_win_of_closeTo {ι : Type} {Spec : ι → Type} {α S₁ 
     {s₂ : S₂} (hs₂ : Inv s₂) :
     ((ProbOracleComp.runWith h₁ P (proj s₂)).map fun x => bad x.2) true ≤
       ((ProbOracleComp.runWith h₂ P s₂).map fun x => win x.2) true + n * ε := by
-  induction hP generalizing s₂ with
-  | pure a n =>
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_map, PMF.pure_apply]
-    cases hb : bad (proj s₂) with
-    | false => simp only [Bool.true_eq_false, ↓reduceIte, zero_le]
-    | true => simp only [hwin_of_bad s₂ hs₂ hb, ↓reduceIte, le_self_add]
-  | liftBind q cont m _ ih =>
-    rcases q with k | q
-    · change ((ProbOracleComp.runWith h₁ (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)
-          (proj s₂)).map fun x => bad x.2) true ≤
-        ((ProbOracleComp.runWith h₂ (ProbOracleComp.sample (ProbComp.unifFin k) >>= cont)
-          s₂).map fun x => win x.2) true + ((m + 0 : ℕ) : ℝ≥0∞) * ε
-      simpa only [Nat.add_zero, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-        PMF.map_bind, PMF.bind_map, Function.comp_def] using
-        Probability.PMF.bind_apply_le_add_const_on_support (ProbComp.unifFin k).eval true
-          fun r _ => ih r hs₂
-    · cases hb : bad (proj s₂)
-      · change ((ProbOracleComp.runWith h₁ (ProbOracleComp.query q >>= cont)
-            (proj s₂)).map fun x => bad x.2) true ≤
-          ((ProbOracleComp.runWith h₂ (ProbOracleComp.query q >>= cont)
-            s₂).map fun x => win x.2) true + ((m + 1 : ℕ) : ℝ≥0∞) * ε
-        rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-          ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.map_bind, PMF.map_bind]
-        let k : Spec q × S₁ → PMF Bool := fun x =>
-          (ProbOracleComp.runWith h₁ (cont x.1) x.2).map fun y => bad y.2
-        have h1 := ((hstep_close q s₂ hs₂ hb).bind_left k) {true}
-        simp only [PMF.toOuterMeasure_apply_singleton] at h1
-        have h2 := Probability.PMF.bind_apply_le_add_const_on_support (h₂ q s₂)
-          (f := k ∘ Prod.map id proj)
-          (g := fun x => (ProbOracleComp.runWith h₂ (cont x.1) x.2).map fun y => win y.2)
-          true (c := m * ε) fun x hx => ih x.1 (hstep_inv q s₂ hs₂ x hx)
-        rw [← PMF.bind_map] at h2
-        exact (h1.trans (add_le_add h2 le_rfl)).trans_eq (by
-          rw [add_assoc, Nat.cast_add, Nat.cast_one, add_mul, one_mul])
-      · rw [runWith_win_eq_one h₂ Inv win
-          (fun r s hi hw x hx => ⟨hstep_inv r s hi x hx, hwin_stay r s hi hw x hx⟩)
-          _ hs₂ (hwin_of_bad s₂ hs₂ hb)]
-        exact (PMF.coe_le_one _ _).trans le_self_add
+  simpa only [mul_zero, add_zero] using
+    ProbOracleComp.runWith_bad_le_win_of_closeTo_growing h₁ h₂ proj Inv (fun _ => 0) bad win ε 0
+      hwin_of_bad hwin_stay (fun q s hs x hx => ⟨hstep_inv q s hs x hx, Nat.zero_le _⟩)
+      (fun q s hs hb => by simpa only [mul_zero, add_zero] using hstep_close q s hs hb) hP hs₂
 
 /-- Lowered-program version of `runWith_bad_le_win_of_closeTo`: if the lowered execution of `P`
 under `oprfExecWire` is `n`-query-bounded and `P` satisfies `OPRFElemBoundedAt`, while both `h₁`
@@ -1210,7 +1177,9 @@ theorem unifiedFits_empty (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ �
     (d : F.Desc) : UnifiedFits F outBits κ d {} :=
   ⟨nofun, nofun, (fun _ _ _ h => nomatch h), nofun, nofun⟩
 
-private theorem mem_support_answer_pred {K V : Type} [DecidableEq K]
+/-- Every supported `RandomOracle.answer` step yields a value and updated table satisfying a
+pointwise predicate `P` preserved by the existing table and fresh sampler. -/
+theorem mem_support_answer_pred {K V : Type} [DecidableEq K]
     {sample : K → PMF V} {P : K → V → Prop} {tbl : K → Option V} {k : K} {x : V × (K → Option V)}
     (htbl : ∀ k' v', tbl k' = some v' → P k' v') (hsamp : ∀ v ∈ (sample k).support, P k v)
     (hx : x ∈ (RandomOracle.answer sample k tbl).support) :
@@ -1229,7 +1198,9 @@ private theorem mem_support_answer_pred {K V : Type} [DecidableEq K]
       exact Option.some.inj (by simpa only [Function.update_self] using hk') ▸ hsamp v₀ hv₀
     · exact htbl k' v' (by rwa [Function.update_of_ne hke] at hk')
 
-private theorem stepTableFn_fits {outBits : ℕ → ℕ} {κ : ℕ}
+/-- Every supported `stepTableFn` step returns a digest and updated table whose `encNat`
+encodings fit within `outBits κ` bits. -/
+theorem stepTableFn_fits {outBits : ℕ → ℕ} {κ : ℕ}
     {key : Option (List Bool) × List Bool} {tab : Option (List Bool) × List Bool → Option ℕ}
     (htab : ∀ p y, tab p = some y → (encNat y).length ≤ outBits κ)
     {x : ℕ × (Option (List Bool) × List Bool → Option ℕ)}

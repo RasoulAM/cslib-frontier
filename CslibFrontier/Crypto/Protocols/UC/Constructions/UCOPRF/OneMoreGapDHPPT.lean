@@ -78,8 +78,10 @@ private enc_structure encOMRedState : OMRedState where
   won : encBool,
   table : (encList (encProd encBits encNat))
 
-@[local fun_prop]
-private theorem isOraclePPTOn_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) {α : Type}
+/-- `ensureOMH1` is uniformly strict oracle-PPT when its arguments are polynomial-time
+computable. -/
+@[fun_prop]
+theorem isOraclePPTOn_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) {α : Type}
     {enc : α ↪ List Bool} {d : α → F.Desc} {x : α → List Bool} {nextIdx : α → ℕ}
     {h1 : α → List (List Bool × (ℕ × List Bool))}
     (hd : ComputableInPolyTime d enc F.encDesc) (hx : ComputableInPolyTime x enc encBits)

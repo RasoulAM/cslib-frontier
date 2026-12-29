@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
+import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Approximate oracle replacement for query-bounded `ProbOracleComp.runWith`
@@ -29,6 +31,8 @@ joint `(output, finalState)` distributions within `Q * ε`.
 * `Cslib.ProbOracleComp.closeTo_runWith_of_isQueryBounded`: global `id`-state case.
 * `Cslib.ProbOracleComp.closeTo_runWith_of_queriesSatisfy`: the pointwise version requiring step
   closeness only on queries satisfying `prog.QueriesSatisfy P`.
+* `Cslib.ProbOracleComp.runWith_bad_le_win_of_closeTo_growing`: absorbing-win stateful coupling with
+  linearly growing per-query drift `δ + (size s₂ + 1) * η` for query-bounded `ProbOracleComp`.
 -/
 
 public section
@@ -162,5 +166,80 @@ theorem closeTo_runWith_of_queriesSatisfy {Query S β : Type} {spec : Query → 
       simp only [Sum.elim_inr]
       refine ((hstep q hp st).bind fun x _ => ih x.1 (hq' x.1) x.2).mono ?_
       rw [Nat.cast_add, Nat.cast_one, add_mul, one_mul, add_comm]
+
+/-- Absorbing-win stateful coupling with linearly growing per-query TV drift: if `size` grows by at
+most `1` per query, `win` latches whenever `bad (proj s₂) = true` and stays `true` thereafter, and
+each pre-bad step of `h₂` simulates `h₁` through `proj` within `δ + (size s₂ + 1) * η`, then for
+every `n`-query-bounded program `P`,
+`Pr[bad] ≤ Pr[win] + n * δ + (n * size s₂ + n * (n + 1) / 2) * η`. -/
+theorem runWith_bad_le_win_of_closeTo_growing {ι : Type} {Spec : ι → Type} {α S₁ S₂ : Type}
+    (h₁ : (q : ι) → StateT S₁ PMF (Spec q)) (h₂ : (q : ι) → StateT S₂ PMF (Spec q))
+    (proj : S₂ → S₁) (Inv : S₂ → Prop) (size : S₂ → ℕ)
+    (bad : S₁ → Bool) (win : S₂ → Bool) (δ η : ℝ≥0∞)
+    (hwin_of_bad : ∀ s₂, Inv s₂ → bad (proj s₂) = true → win s₂ = true)
+    (hwin_stay : ∀ q s₂, Inv s₂ → win s₂ = true → ∀ x ∈ (h₂ q s₂).support, win x.2 = true)
+    (hstep_inv : ∀ q s₂, Inv s₂ → ∀ x ∈ (h₂ q s₂).support,
+      Inv x.2 ∧ size x.2 ≤ size s₂ + 1)
+    (hstep_close : ∀ q s₂, Inv s₂ → bad (proj s₂) = false →
+      CloseTo (h₁ q (proj s₂)) ((h₂ q s₂).map (Prod.map id proj))
+        (δ + ((size s₂ + 1 : ℕ) : ℝ≥0∞) * η))
+    {P : ProbOracleComp Spec α} {n : ℕ} (hP : P.IsQueryBounded n)
+    {s₂ : S₂} (hs₂ : Inv s₂) :
+    ((runWith h₁ P (proj s₂)).map fun x => bad x.2) true ≤
+      ((runWith h₂ P s₂).map fun x => win x.2) true +
+        (n : ℝ≥0∞) * δ + ((n * size s₂ + n * (n + 1) / 2 : ℕ) : ℝ≥0∞) * η := by
+  induction hP generalizing s₂ with
+  | pure _ _ =>
+    simp only [runWith_pure, PMF.pure_map, PMF.pure_apply, add_assoc]
+    cases hb : bad (proj s₂) with
+    | false => simp only [Bool.true_eq_false, ↓reduceIte, zero_le]
+    | true => simp only [hwin_of_bad s₂ hs₂ hb, ↓reduceIte, le_self_add]
+  | liftBind q cont m _ ih =>
+    rcases q with k | q
+    · change ((runWith h₁ (sample (ProbComp.unifFin k) >>= cont) (proj s₂)).map (bad ·.2)) true ≤
+        ((runWith h₂ (sample (ProbComp.unifFin k) >>= cont) s₂).map (win ·.2)) true +
+          ((m + 0 : ℕ) : ℝ≥0∞) * δ +
+          (((m + 0) * size s₂ + (m + 0) * (m + 0 + 1) / 2 : ℕ) : ℝ≥0∞) * η
+      simp only [Nat.add_zero, runWith_bind, runWith_sample, PMF.map_bind, PMF.bind_map,
+        Function.comp_def, add_assoc]
+      exact Probability.PMF.bind_apply_le_add_const_on_support (ProbComp.unifFin k).eval true
+        fun r _ => by simpa only [add_assoc] using ih r hs₂
+    · cases hb : bad (proj s₂)
+      · change ((runWith h₁ (query q >>= cont) (proj s₂)).map (bad ·.2)) true ≤
+          ((runWith h₂ (query q >>= cont) s₂).map (win ·.2)) true + ((m + 1 : ℕ) : ℝ≥0∞) * δ +
+            (((m + 1) * size s₂ + (m + 1) * (m + 1 + 1) / 2 : ℕ) : ℝ≥0∞) * η
+        rw [runWith_bind, runWith_query, runWith_bind, runWith_query, PMF.map_bind, PMF.map_bind]
+        let f : Spec q × S₁ → PMF Bool := fun x => (runWith h₁ (cont x.1) x.2).map fun y => bad y.2
+        have h1 := ((hstep_close q s₂ hs₂ hb).bind_left f) {true}
+        simp only [PMF.toOuterMeasure_apply_singleton] at h1
+        let c : ℝ≥0∞ := (m : ℝ≥0∞) * δ + ((m * (size s₂ + 1) + m * (m + 1) / 2 : ℕ) : ℝ≥0∞) * η
+        have h2 := Probability.PMF.bind_apply_le_add_const_on_support (h₂ q s₂)
+          (f := f ∘ Prod.map id proj) (g := fun x => (runWith h₂ (cont x.1) x.2).map (win ·.2))
+          true (c := c) fun x hx => by
+            obtain ⟨hi', hsz'⟩ := hstep_inv q s₂ hs₂ x hx
+            refine (ih x.1 hi').trans ?_
+            rw [add_assoc]
+            exact add_le_add le_rfl (add_le_add le_rfl (mul_le_mul_of_nonneg_right
+              (Nat.cast_le.mpr (Nat.add_le_add_right (Nat.mul_le_mul_left m hsz') _)) zero_le))
+        rw [← PMF.bind_map] at h2
+        have hdiv : (m + 1) * (m + 2) / 2 = m * (m + 1) / 2 + (m + 1) := by
+          rw [show (m + 1) * (m + 2) = m * (m + 1) + 2 * (m + 1) by ring,
+            Nat.add_mul_div_left _ _ (by omega)]
+        have htri : m * (size s₂ + 1) + m * (m + 1) / 2 + (size s₂ + 1) =
+            (m + 1) * size s₂ + (m + 1) * (m + 1 + 1) / 2 := by
+          rw [show m + 1 + 1 = m + 2 from rfl, hdiv]
+          ring
+        refine (h1.trans (add_le_add h2 le_rfl)).trans_eq ?_
+        dsimp only [c]
+        rw [← htri]
+        push_cast
+        ring
+      · have hw := hwin_of_bad s₂ hs₂ hb
+        rw [map_runWith_of_frozen h₂ (fun s => Inv s ∧ win s = true) win
+            (fun r s ⟨hi, hws⟩ a s' hx =>
+              ⟨⟨(hstep_inv r s hi (a, s') hx).1, hwin_stay r s hi hws (a, s') hx⟩,
+                (hwin_stay r s hi hws (a, s') hx).trans hws.symm⟩)
+            _ s₂ ⟨hs₂, hw⟩, hw, PMF.pure_apply_self, add_assoc]
+        exact (PMF.coe_le_one _ _).trans le_self_add
 
 end Cslib.ProbOracleComp

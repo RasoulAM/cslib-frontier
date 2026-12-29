@@ -78,8 +78,9 @@ private enc_structure encGapRedState : GapRedState where
   solution : (encOption encBits),
   table : (encList (encProd encBits encNat))
 
-@[local fun_prop]
-private theorem isPPTOn_ensureGapH1 (F : DecodablePrimeOrderGroupFamily) {α : Type}
+/-- `ensureGapH1` is uniformly strict PPT when its arguments are polynomial-time computable. -/
+@[fun_prop]
+theorem isPPTOn_ensureGapH1 (F : DecodablePrimeOrderGroupFamily) {α : Type}
     {enc : α ↪ List Bool} {κ : α → ℕ} {d : α → F.Desc} {x : α → List Bool}
     {h1 : α → List (List Bool × ℕ)}
     (hκ : ComputableInPolyTime κ enc encUnary) (hd : ComputableInPolyTime d enc F.encDesc)
@@ -138,7 +139,9 @@ private theorem isOraclePPTOn_gapWordHandler (F : DecodablePrimeOrderGroupFamily
       refine isOraclePPTOn_of_oprfROQuery_snd descDecoder ?_ ?_ <;>
         (dsimp only [oprfGapROStep]; realize_ppt)
 
-private theorem mem_support_ensureGapH1_len (F : DecodablePrimeOrderGroupFamily) {κ : ℕ}
+/-- Every supported `ensureGapH1` step grows the encoded `h1` table length by at most
+`4 * m.length + 2 * (encNat (F.order d)).length + 8` bits. -/
+theorem mem_support_ensureGapH1_len (F : DecodablePrimeOrderGroupFamily) {κ : ℕ}
     {d : F.Desc} {m : List Bool} {h1 : List (List Bool × ℕ)} {r : ℕ} {h1' : List (List Bool × ℕ)}
     (hm : (r, h1') ∈ (ensureGapH1 F κ d m h1).eval.support) :
     (encList (encProd encBits encNat) h1').length ≤
