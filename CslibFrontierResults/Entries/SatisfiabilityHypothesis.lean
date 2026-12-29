@@ -714,12 +714,15 @@ register_result "sh-gap-label-cover-repeated" where
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.gapLabelCover_repeated_power_lower_bounds]
+  corollaries := [Cslib.Complexity.exists_gapLabelCover_smallSoundness_power_lower_bounds]
   scope := "For each fixed k ≥ 1, distinguish perfect completeness from value at most \
     (1 − 1/(6000 · 2¹⁸⁶))^(k/21) on well-formed total-projection instances with 128^(2k) left \
     labels and 128^k right labels. Under SH and randomized SH, respectively, deterministic and \
     bounded-error seeded multitape solvers cannot do so in worst-case time 2^O((m + 1)^p) times \
     a polynomial in the encoded input length, where m counts listed projection edges and the \
-    power satisfies 0 < p and k · p < 1."
+    power satisfies 0 < p and k · p < 1. For any requested soundness δ strictly between zero and \
+    one, the corollary chooses a single k that provides the bound at soundness δ for this whole \
+    range of powers."
 
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
