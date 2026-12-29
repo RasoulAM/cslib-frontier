@@ -11,6 +11,7 @@ import CslibFrontier.Computability.Circuit.Pi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.PolyTimeSFE
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.PolyTimeSFEMultiParty
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.DynExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.WordExecCut
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
@@ -2072,5 +2073,106 @@ example (n : ℕ) [NeZero n] {Q R : Type} (ctl : WordPort Q R) :
   obtain ⟨C, -, hexec, h⟩ := exists_maliciousGMW_boundedEmulation_fsfePolyTime n width_polyTime
     (const_polyTime 3) (tally_polyTime n)
   exact ⟨C, (h ctl).2.1, (h ctl).1, hexec⟩
+
+/-! ### Explicit broadcast and the two implicit-broadcast commitment hybrids -/
+
+-- Explicit broadcast: the dummy witness carries the polling test into the actual function's
+-- execution cut, and the same compiled circuit gives both untruncated strict-PPT laws.
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * width κ) (3 * 3),
+    let π := maliciousGMWCircuitFamilyProtocolOfBC 3 width (fun _ => 3) C
+    let D := maliciousGMWCircuitFamilySimOfBC 3 width (fun _ => 3) C
+    let ideal := (fsfePolyTime 3 width (fun _ => 3) (tally 3)).toProtocol
+    ∀ Cset : Finset (Fin 3),
+      Computational.ExecCap (sfeFamilyPartyPort 3) (sfeBackPort 3)
+        (maliciousGMWCircuitFamilyOfBCRealNetPort 3) ideal D Cset (pollEnv 3 0) ∧
+      Computational.Close (exec π (dummyAdversary 3 _ _) Cset (pollEnv 3 0))
+        (exec ideal D Cset (pollEnv 3 0)) ∧
+      IsPPT encBool (fun κ z => exec π (dummyAdversary 3 _ _) Cset (pollEnv 3 0) κ z) ∧
+      IsPPT encBool (fun κ z => exec ideal (compSim D (dummyAdversary 3 _ _)) Cset
+        (pollEnv 3 0) κ z) := by
+  obtain ⟨C, -, -, hd, h⟩ := exists_maliciousGMWOfBC_emulatesOn_fsfePolyTime_of_syncBarrier
+    3 width_polyTime (const_polyTime 3) (tally_polyTime 3)
+  let net := maliciousGMWCircuitFamilyOfBCRealNetPort 3
+  have hz := And.intro (pollEnv_isPPT 3 0 net) (pollEnv_hasPolyRequestCost 3 0 net)
+  obtain ⟨-, -, closed⟩ := h net
+  exact ⟨C, fun Cset => ⟨(hd.carry Cset _ hz).2, hd.close Cset _ hz,
+    closed _ (maliciousGMWCircuitFamilyOfBCSource_eligible_dummy 3) Cset _ hz⟩⟩
+
+-- Pairwise commitments, implicit broadcast: input and output widths both scale, and the
+-- uncapped theorem does not assume a request-cost bound on the environment.
+example {Q R : Type} (ctl : WordPort Q R) :
+    ∃ C : (κ : ℕ) → Circuit Boolean.signature (2 * width κ) (2 * width κ),
+      Computational.EmulatesOn (sfeFamilyPartyPort 2) ctl
+        (maliciousGMWCircuitFamilyOfHCom2Source 2 ctl) (maliciousGMWCircuitFamilyTarget 2 Q R)
+        (maliciousGMWCircuitFamilyProtocolOfHCom2 2 width width C)
+        (fsfePolyTime 2 width width exchange).toProtocol := by
+  obtain ⟨C, -, -, -, h⟩ := exists_maliciousGMWOfHCom2_emulatesOn_fsfePolyTime_of_syncBarrier
+    2 width_polyTime width_polyTime exchange_polyTime
+  exact ⟨C, (h ctl).1⟩
+
+-- Pairwise commitments and bit OT, implicit broadcast: exercise the call-bounded branch even
+-- for a corruption set that is not downward closed. A poll makes exactly two calls.
+example : ∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * width κ) (3 * 3),
+    let net := maliciousGMWCircuitFamilyOfHCom2OTRealNetPort 3
+    let ideal := (fsfePolyTime 3 width (fun _ => 3) (tally 3)).toProtocol
+    ∃ S, Computational.ExecCap (sfeFamilyPartyPort 3) (sfeBackPort 3) net ideal S {2}
+      (pollEnv 3 1) ∧
+      Computational.Close (exec (maliciousGMWCircuitFamilyProtocolOfHCom2OT 3 width (fun _ => 3) C)
+        (dummyAdversary 3 _ _) {2} (pollEnv 3 1)) (exec ideal S {2} (pollEnv 3 1)) := by
+  obtain ⟨C, -, -, -, h⟩ := exists_maliciousGMWOfHCom2OT_emulatesOn_fsfePolyTime_of_syncBarrier
+    3 width_polyTime (const_polyTime 3) (tally_polyTime 3)
+  let net := maliciousGMWCircuitFamilyOfHCom2OTRealNetPort 3
+  obtain ⟨-, em, -⟩ := h net
+  obtain ⟨S, w⟩ := em _ (maliciousGMWCircuitFamilyOfHCom2OTSource_eligible_dummy 3)
+  have hz : (maliciousGMWCircuitFamilyOfHCom2OTExecCutSource 3 net).Tests
+      (sfeFamilyPartyPort 3) net (dummyAdversary 3 _ _) {2} (pollEnv 3 1) := by
+    refine ⟨pollEnv_isPPT 3 1 net, .inr ⟨Polynomial.C 2, ?_⟩, pollEnv_hasPolyRequestCost 3 1 net⟩
+    intro κ z
+    rw [absorbAdversary_dummy, Polynomial.eval_C]
+    exact (OracleComp.IsCostBounded.query _).bind fun _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0
+  exact ⟨C, S, (w.carry {2} _ hz).2, w.close {2} _ hz⟩
+
+open CslibFrontierTests.Crypto.UCDynStringOTExecCut (otBitsPort)
+
+-- Two calls suffice for a separation: the environment echoes the first answer twice. Its
+-- lowered version reads only a bounded prefix, but total request cost quantifies over *all*
+-- answers, not only replies reachable from the chosen adversary.
+private def doubleEcho : Environment 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (List Bool) (List Bool) := fun _ _ => do
+  let w ← ProbOracleComp.query (spec := execSpec 3 _ _ (List Bool) (List Bool)) (.inr [true])
+  let _ ← ProbOracleComp.query (spec := execSpec 3 _ _ (List Bool) (List Bool)) (.inr (w ++ w))
+  pure true
+
+example (A) (Cset : Finset (Fin 3)) :
+    (maliciousGMWCircuitFamilyOfBCSource 3 otBitsPort).Tests (sfeFamilyPartyPort 3) otBitsPort
+      A Cset doubleEcho ∧
+    ¬ (maliciousGMWCircuitFamilyOfBCExecCutSource 3 otBitsPort).Tests (sfeFamilyPartyPort 3)
+      otBitsPort A Cset doubleEcho := by
+  constructor
+  · refine ⟨?_, trivial⟩
+    let iE := WordInterface.exec (sfeFamilyPartyPort 3) otBitsPort
+    have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by fun_prop
+    have first := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inr ()) (.const [true]) hlim
+    have hw := ComputableInPolyTime.snd encEnvParam encBits
+    have second := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inr ()) (hw.bitsAppend hw)
+      (hlim.comp (.fst encEnvParam encBits))
+    refine ((first.bind_with (second := fun e w => List.take e.replyBound <$>
+      ProbOracleComp.query (spec := fun _ : iE.Channel × List Bool => List Bool)
+        (.inr (), w ++ w)) second).map (.const true)).congr fun e _ o t => ?_
+    apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+    simp only [doubleEcho, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+      ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+      iE, WordInterface.exec, WordInterface.sum, WordInterface.net,
+      Sum.map_inr, Sum.elim_inr, map_eq_bind_pure_comp, bind_assoc]
+    rfl
+  · rintro ⟨-, B, -, hb⟩
+    have h := (OracleComp.IsCostBounded.liftBind_iff.mp (hb 0 [])).2
+      (List.replicate (B (0, [])) true)
+    have hlen := (OracleComp.IsCostBounded.liftBind_iff.mp h).1
+    change (List.replicate (B (0, [])) true ++ List.replicate (B (0, [])) true).length + 1 ≤
+      B (0, []) - 2 at hlen
+    simp only [List.length_append, List.length_replicate] at hlen
+    omega
 
 end CslibFrontierTests.Crypto.UCPolyTimeOTCompleteness
