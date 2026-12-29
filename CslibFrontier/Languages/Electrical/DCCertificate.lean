@@ -194,7 +194,7 @@ private theorem ratCast_vecMul {m n : ℕ} (w : Fin m → ℚ) (A : Matrix (Fin 
   funext fun j => (RingHom.map_vecMul (Rat.castHom ℝ) A w j).symm
 
 /-- The real forcing vector `G u₀ + b` is the cast of the rational one (`Netlist.dcForcing`). -/
-private theorem forcing_cast (u₀ : List ℚ) :
+theorem forcing_cast (u₀ : List ℚ) :
     c.mna.G *ᵥ realOfList c.inputs u₀ + c.mna.b = realOfList c.size (c.dcForcing u₀) := by
   funext r
   rw [Pi.add_apply, realOfList, ofList_dcForcing, Pi.add_apply, Rat.cast_add]
@@ -213,7 +213,7 @@ private theorem residual_eq_zero_of_isTrajectoryOn_const (hc : c.check = true) {
   exact (hs t ht).eq_deriv _ ((isTrajectoryOn_iff hc hs).1 h t ht) (hasDerivWithinAt_const t s _)
 
 /-- A solution of the DC equations is a constant trajectory. -/
-private theorem isTrajectoryOn_const_of_residual_eq_zero (hc : c.check = true) {s : Set ℝ}
+theorem isTrajectoryOn_const_of_residual_eq_zero (hc : c.check = true) {s : Set ℝ}
     (hs : UniqueDiffOn ℝ s) {u₀ : Fin c.inputs → ℝ} {z : Fin c.size → ℝ}
     (h : c.mna.F *ᵥ z + c.mna.G *ᵥ u₀ + c.mna.b = 0) :
     c.IsTrajectoryOn (fun _ => u₀) (fun _ => fun j => z (Fin.castAdd _ j))

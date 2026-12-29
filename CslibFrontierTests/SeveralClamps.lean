@@ -7,6 +7,7 @@ Authors: Matthew Doty
 module
 -- upstream: local-only (tests of the certificates for circuits with several clamps)
 
+import CslibFrontier.Languages.Electrical.ClampRegion
 import CslibFrontier.Languages.Electrical.NetlistText
 import CslibFrontier.Languages.Electrical.SeveralClamps
 import CslibFrontier.Tactic.DecideParse
@@ -196,3 +197,150 @@ example : ampCert.check amp [⟨2, 0, 1 / 1000⟩, ⟨3, 0, 1 / 1000⟩] = false
     ampCert.check amp [⟨2, 0, 1 / 1000⟩, ⟨1, 0, 1 / 1000⟩] = false := by decide +kernel
 
 end CslibFrontierTests.SeveralClamps
+
+/-! ### Recovery from a stated set of starts
+
+An invented unstable plant, `p' = p / 2 + v`, held at the set value by an amplifier whose output `v`
+has supply rails at `± 1` V. It does not recover from every start, but from `|p| ≤ 2`, `|v| ≤ 1`,
+from power-on, and after a step of the input from any value between `-1 / 2` and `1 / 2` to zero. -/
+
+namespace CslibFrontierTests.ClampRegion
+
+open Set Filter Topology Cslib.LinearAlgebra Cslib.Electrical Cslib.Electrical.Text
+open Cslib.ForMathlib (IsRailLaw)
+
+def plantText : String := "An unstable plant held by an amplifier with supply rails
+Vin in 0 dc 0 ac 1
+G1 0 p p 0 500m
+G2 0 p v 0 1
+C1 p 0 1
+G3 0 v in p 20
+R1 v 0 100m
+C2 v 0 1
+.end
+"
+
+/-- The netlist of `plantText`: the nodes are `in`, `p`, `v`. -/
+def plant : Netlist where
+  nodes := 3
+  inputs := 1
+  branches := [⟨1, 0, .voltageSource 0 (some 0)⟩, ⟨0, 2, .vccs (1 / 2) 2 0⟩, ⟨0, 2, .vccs 1 3 0⟩,
+    ⟨2, 0, .capacitor 1⟩, ⟨0, 3, .vccs 20 1 2⟩, ⟨3, 0, .resistor (1 / 10)⟩, ⟨3, 0, .capacitor 1⟩]
+
+example : parse plantText = .ok ⟨plant, [], ["in", "p", "v"].map String.toList,
+    ["Vin", "G1", "G2", "C1", "G3", "R1", "C2"].map String.toList⟩ := by decide_parse
+
+def output : List Clamp := [⟨3, 0, 0⟩]
+
+/-- The rails, and at most 100 S beyond them. -/
+def rails (_ : Fin output.length) : Rails := ⟨-1, 1, 100⟩
+
+def cert : ClampRegionCert where
+  dec := {
+    k := 2
+    r := 9
+    T := [[(6, 1)], [(9, 1)], [(0, 1)], [(1, 1)], [(2, 1)], [(3, 1)], [(4, 1)], [(5, 1)], [(7, 1)],
+      [(10, 1)], [(8, 1)]]
+    Tᵢ := [[(2, 1)], [(3, 1)], [(4, 1)], [(5, 1)], [(6, 1)], [(7, 1)], [(0, 1)], [(8, 1)], [(10,
+      1)], [(1, 1)], [(9, 1)]]
+    U := [[(5, 1)], [(0, 1)], [(1, 1)], [(2, 1)], [(6, 1)], [(7, 1)], [(3, 1)], [(8, 1)], [(10, 1)],
+      [(4, 1)], [(9, 1)]]
+    Uᵢ := [[(1, 1)], [(2, 1)], [(3, 1)], [(6, 1)], [(9, 1)], [(0, 1)], [(4, 1)], [(5, 1)], [(7, 1)],
+      [(10, 1)], [(8, 1)]]
+    LE := [[(0, 1)], [(1, 1)]]
+    UE := [[(0, 1)], [(1, 1)]]
+    LF := [[(0, 1)], [(1, 1)], [(2, 1)], [(3, 1)], [(4, 1)], [(5, 1)], [(3, -20), (6, 1)], [(7, 1)],
+      [(8, 1)]]
+    UF := [[(0, -1)], [(1, -1), (4, 1), (5, 1)], [(2, -1), (6, 1), (7, -1), (8, -1)], [(3, -1)],
+      [(4, -1)], [(5, -1)], [(6, -1)], [(7, -1)], [(8, -1 / 10)]]
+    K := [[], [(0, -1 / 2), (1, -1)], [(0, 20), (1, 10)], [], [(0, -1 / 2)], [(1, -1)], [(0, 20)],
+      [], [(1, -10)]]
+    A := [[1 / 2, 1], [-20, -10]] }
+  real := {
+    W := [[], [], [(0, -20), (1, 1)], [(0, -1)], [], [], [(0, -20)], [(1, -1)], []]
+    B := [[], [(0, 20), (1, -1)]] }
+  region := {
+    P := [[2547 / 20000, 259 / 80000], [259 / 80000, 10761 / 2560000]]
+    H := [[3521 / 10000, 160509 / 160000]]
+    energy := [0]
+    sector := [7617 / 1000000]
+    storage := ⟨[[1], [259 / 10188, 1]], [2547 / 20000, 26871619 / 6520320000]⟩
+    rails := [⟨[[1], [3387811 / 5400944, 1]], [337559 / 50000000, 4952001099 / 864151040000]⟩]
+    rate := ⟨[[1], [-8015 / 1376, 1], [5555543 / 21500000, -2775294413 / 63957984375, 1]], [43 /
+      20000, 4093311 / 880640000, 87724469529943 / 2558319375000000000000]⟩ }
+  rest := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  corners := [[0, -2, -1, 0, 0, 0, 0, 0, 0, 0, 0], [0, -2, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 2, -1, 0, 0, 0, 0, 0, 0, 0, 0], [0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0]]
+
+/-- The same region, for the starts from which the input steps. -/
+def stepCert : ClampRegionCert :=
+  { cert with
+    corners := [[-1 / 2, -2 / 3, 1 / 3, 0, -1 / 3, 1 / 3, 0, 10 / 3, 10 / 3, 0, 0],
+      [1 / 2, 2 / 3, -1 / 3, 0, 1 / 3, -1 / 3, 0, -10 / 3, -10 / 3, 0, 0]] }
+
+/-- Branch by branch: `C1` holds at most 2 C, `C2` at most 1 C, the others store nothing. -/
+def ranges : List SignalRange :=
+  [⟨0, 0⟩, ⟨0, 0⟩, ⟨0, 0⟩, ⟨-2, 2⟩, ⟨0, 0⟩, ⟨0, 0⟩, ⟨-1, 1⟩, ⟨0, 0⟩]
+
+theorem cert_check : cert.check plant output rails [0] = true ∧
+    cert.checkRanges plant output ranges = true ∧ stepCert.check plant output rails [0] = true ∧
+    stepCert.checkRests plant output rails [⟨-1 / 2, 1 / 2⟩] = true ∧
+    { cert with corners := [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] }.checkRanges plant output
+      (List.replicate 8 ⟨0, 0⟩) = true := by decide +kernel
+
+/-- The law of the rails is one of the laws that the certificate covers. -/
+theorem isRailLaw_current (k : Fin output.length) :
+    IsRailLaw (1 / (rails k).conductance : ℚ) (rails k).lo (rails k).hi (rails k).current where
+  continuous := (rails k).lipschitzWith_current.continuous
+  eq_zero v hv := by
+    norm_num [rails] at hv
+    simp [Rails.current, rails, max_eq_right (by linarith : v - 1 ≤ 0),
+      min_eq_right (by linarith : 0 ≤ v + 1)]
+  nonneg v hv := by
+    norm_num [rails] at hv
+    simp [Rails.current, rails, max_eq_left (by linarith : 0 ≤ v - 1),
+      min_eq_right (by linarith : 0 ≤ v + 1)]
+    linarith
+  mul_le v hv := by
+    norm_num [rails] at hv
+    simp [Rails.current, rails, max_eq_left (by linarith : 0 ≤ v - 1),
+      min_eq_right (by linarith : 0 ≤ v + 1)]
+  nonpos v hv := by
+    norm_num [rails] at hv
+    simp [Rails.current, rails, max_eq_right (by linarith : v - 1 ≤ 0),
+      min_eq_left (by linarith : v + 1 ≤ 0)]
+    linarith
+  le_mul v hv := by
+    norm_num [rails] at hv
+    simp [Rails.current, rails, max_eq_right (by linarith : v - 1 ≤ 0),
+      min_eq_left (by linarith : v + 1 ≤ 0)]
+
+/-- The energy counts beyond the rail only: at the output 2 V, which is 1 V beyond, the factor `1`
+adds `1 * 100 * 1 ^ 2`, and at 1 V nothing. -/
+example : let cert' := { cert with region := { cert.region with energy := [1] } }
+    let x := cert.offset [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]
+    let y := cert.offset [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    cert'.level plant output rails x = cert.level plant output rails x + 100 ∧
+      cert'.level plant output rails y = cert.level plant output rails y := by decide +kernel
+
+/-- From every start in the ranges, and so from power-on: `C1` between -2 V and 2 V. -/
+example {φ₀ : Fin plant.nodes → ℝ} {i₀ : Fin (plant.withClamps output).branches.length → ℝ}
+    (hs : ∀ b : Fin (plant.withClamps output).branches.length,
+      (plant.withClamps output).stored φ₀ i₀ b ∈ (ranges.getD b default).toSet) :=
+  cert.recovers_of_ranges cert_check.1 cert_check.2.1 isRailLaw_current hs
+
+/-- After a step of the input to zero from any value between `-1 / 2` and `1 / 2`. -/
+example {w : Fin plant.inputs → ℝ} (hw : plant.InputsWithin [⟨-1 / 2, 1 / 2⟩] w) :=
+  stepCert.recovers_of_rests cert_check.2.2.1 cert_check.2.2.2.1 isRailLaw_current hw
+
+/-- Rejected: a start that is too far, a missing corner, a wrong steady state, rails that are too
+close, and corners that are not steady states for the ends of the input range. -/
+example :
+    { cert with corners := [[0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]] }.check plant output rails [0] =
+      false ∧
+    { cert with corners := cert.corners.tail }.checkRanges plant output ranges = false ∧
+    cert.check plant output rails [1] = false ∧
+    cert.check plant output (fun _ => ⟨-1 / 2, 1 / 2, 100⟩) [0] = false ∧
+    stepCert.checkRests plant output rails [⟨-1, 1⟩] = false := by decide +kernel
+
+end CslibFrontierTests.ClampRegion

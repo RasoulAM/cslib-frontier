@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Analysis.ODE.ClippedFeedback
+public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
+import CslibFrontier.Foundations.Analysis.Convex.QuadraticForm
 import CslibFrontier.Foundations.Analysis.Normed.Coercive
 import CslibFrontier.Foundations.Analysis.ODE.ClippedFeedbackConvergence
 import CslibFrontier.Foundations.Analysis.ODE.LinearLyapunov
@@ -40,6 +42,8 @@ and puts no bound on the region; `H = 0` gives a region where no clamp acts at a
   for locally Lipschitz laws.
 * `IsRegionStorage.storage_le_one`: every solution from the region stays in it.
 * `IsRegionStorage.tendsto`: and converges to the rest point.
+* `regionStorage_le_one_of_mem_convexHull`: the convex hull of finitely many points lies in the
+  region if `regionBound`, which does not depend on the laws, is at most `1` at each of them.
 
 Nothing is said about starts outside the region: the system may recover from them or not.
 
@@ -113,6 +117,56 @@ theorem integral_eq_zero (h : IsRailLaw r lo hi g) {v₀ s : ℝ} (hv₀ : v₀ 
     rw [max_eq_left h₀] at h₂
     exact ⟨by linarith [hs.1], by linarith [hv₀.2]⟩
 
+/-- The mirrored law. -/
+private theorem neg (h : IsRailLaw r lo hi g) : IsRailLaw r (-hi) (-lo) fun v => -g (-v) where
+  continuous := by have := h.continuous; fun_prop
+  eq_zero v hv := by rw [h.eq_zero _ ⟨by linarith [hv.2], by linarith [hv.1]⟩, neg_zero]
+  nonneg v hv := neg_nonneg.2 (h.nonpos _ (by linarith))
+  mul_le v hv := by linarith [h.le_mul (-v) (by linarith)]
+  nonpos v hv := neg_nonpos.2 (h.nonneg _ (by linarith))
+  le_mul v hv := by linarith [h.mul_le (-v) (by linarith)]
+
+private theorem mul_integral_le_of_nonneg (h : IsRailLaw r lo hi g) {v₀ s : ℝ}
+    (hv₀ : v₀ ∈ Icc lo hi) (hs : 0 ≤ s) :
+    2 * (r * ∫ σ in (0 : ℝ)..s, g (v₀ + σ)) ≤ max 0 (v₀ + s - hi) ^ 2 := by
+  have hc := h.continuous
+  rcases le_total (v₀ + s) hi with hle | hle
+  · rw [h.integral_eq_zero hv₀ ⟨by linarith [hv₀.1], hle⟩]
+    simp
+  have hi₁ : IntervalIntegrable (fun σ => g (v₀ + σ)) MeasureTheory.volume 0 (hi - v₀) :=
+    (hc.comp (by fun_prop)).intervalIntegrable _ _
+  have hi₂ : IntervalIntegrable (fun σ => g (v₀ + σ)) MeasureTheory.volume (hi - v₀) s :=
+    (hc.comp (by fun_prop)).intervalIntegrable _ _
+  rw [← intervalIntegral.integral_add_adjacent_intervals hi₁ hi₂,
+    h.integral_eq_zero hv₀ (by rw [add_sub_cancel]; exact ⟨hv₀.1.trans hv₀.2, le_rfl⟩), zero_add,
+    ← intervalIntegral.integral_const_mul, max_eq_right (by linarith)]
+  have := intervalIntegral.integral_mono_on (a := hi - v₀) (b := s) (by linarith)
+    (hi₂.const_mul r) (g := fun σ => σ - (hi - v₀))
+    ((by fun_prop : Continuous fun σ : ℝ => σ - (hi - v₀)).intervalIntegrable _ _)
+    fun σ hσ => (h.mul_le _ (by linarith [hσ.1])).trans (by linarith)
+  rw [intervalIntegral.integral_sub (by simp) (by simp), integral_id,
+    intervalIntegral.integral_const, smul_eq_mul] at this
+  nlinarith
+
+/-- **The energy that a clamp takes up** is at most half the square of the excess over `r`. -/
+theorem mul_integral_le (h : IsRailLaw r lo hi g) {v₀ : ℝ} (hv₀ : v₀ ∈ Icc lo hi) (s : ℝ) :
+    2 * (r * ∫ σ in (0 : ℝ)..s, g (v₀ + σ)) ≤
+      max 0 (max (v₀ + s - hi) (lo - (v₀ + s))) ^ 2 := by
+  rcases le_total 0 s with hs | hs
+  · refine (h.mul_integral_le_of_nonneg hv₀ hs).trans (pow_le_pow_left₀ (le_max_left _ _) ?_ 2)
+    exact max_le_max le_rfl (le_max_left _ _)
+  · have h₁ := h.neg.mul_integral_le_of_nonneg (v₀ := -v₀) (s := -s)
+      ⟨by linarith [hv₀.2], by linarith [hv₀.1]⟩ (by linarith)
+    have h₂ : ∫ σ in (0 : ℝ)..-s, -g (-(-v₀ + σ)) = ∫ σ in (0 : ℝ)..s, g (v₀ + σ) := by
+      rw [intervalIntegral.integral_neg]
+      have := intervalIntegral.integral_comp_neg (a := 0) (b := -s) fun σ => g (v₀ + σ)
+      simp only [neg_neg, neg_zero] at this
+      simp only [neg_add, neg_neg, ← sub_eq_add_neg] at this ⊢
+      rw [this, intervalIntegral.integral_symm, neg_neg]
+    rw [h₂] at h₁
+    refine h₁.trans (pow_le_pow_left₀ (le_max_left _ _) (max_le_max le_rfl ?_) 2)
+    exact le_trans (by linarith) (le_max_right _ _)
+
 end IsRailLaw
 
 namespace ClippedFeedback
@@ -146,6 +200,69 @@ structure IsRegionStorage (A : Matrix n n ℝ) (B : Matrix n m ℝ) (C : Matrix 
     (g : m → ℝ → ℝ) (e : m → ℝ) (x₀ x : n → ℝ) : ℝ :=
   (x - x₀) ⬝ᵥ P *ᵥ (x - x₀) +
     2 * ∑ k, q k * ∫ σ in (0 : ℝ)..-(C *ᵥ (x - x₀)) k, g k (e k - (C *ᵥ x₀) k + σ)
+
+/-- An upper bound of `regionStorage` at the distance `z` from the rest point that does not depend
+on the laws. Each integral is replaced by half the square of the excess over the resistance, where
+`v₀ k` is the rest voltage of clamp `k`. -/
+@[expose] noncomputable def regionBound (C : Matrix m n ℝ) (P : Matrix n n ℝ)
+    (q r lo hi v₀ : m → ℝ) (z : n → ℝ) : ℝ :=
+  z ⬝ᵥ P *ᵥ z + ∑ k, q k / r k *
+    max 0 (max (v₀ k - (C *ᵥ z) k - hi k) (lo k - (v₀ k - (C *ᵥ z) k))) ^ 2
+
+section Bound
+
+variable {P : Matrix n n ℝ} {r q lo hi v₀ : m → ℝ}
+
+private theorem regionStorage_le_regionBound {g : m → ℝ → ℝ} {e : m → ℝ} {x₀ : n → ℝ}
+    (hr : ∀ k, 0 < r k) (hq : ∀ k, 0 ≤ q k) (hg : ∀ k, IsRailLaw (r k) (lo k) (hi k) (g k))
+    (he : ∀ k, e k - (C *ᵥ x₀) k = v₀ k) (hv₀ : ∀ k, v₀ k ∈ Icc (lo k) (hi k)) (x : n → ℝ) :
+    regionStorage C P q g e x₀ x ≤ regionBound C P q r lo hi v₀ (x - x₀) := by
+  rw [regionStorage, regionBound, Finset.mul_sum]
+  refine add_le_add le_rfl (Finset.sum_le_sum fun k _ => ?_)
+  have h := mul_le_mul_of_nonneg_left ((hg k).mul_integral_le (hv₀ k) (-(C *ᵥ (x - x₀)) k))
+    (div_nonneg (hq k) (hr k).le)
+  rw [← sub_eq_add_neg] at h
+  refine le_trans (le_of_eq ?_) h
+  rw [he k]
+  field_simp [(hr k).ne']
+
+private theorem convexOn_regionBound (hP : P.PosSemidef) (hr : ∀ k, 0 < r k) (hq : ∀ k, 0 ≤ q k) :
+    ConvexOn ℝ univ (regionBound C P q r lo hi v₀) := by
+  have hlin (k : m) : ConvexOn ℝ univ fun z : n → ℝ =>
+      max 0 (max (v₀ k - (C *ᵥ z) k - hi k) (lo k - (v₀ k - (C *ᵥ z) k))) := by
+    let L := (LinearMap.proj k).comp C.mulVecLin
+    have h₁ := (L.concaveOn (convex_univ (𝕜 := ℝ))).neg
+    have h₂ := L.convexOn (convex_univ (𝕜 := ℝ))
+    refine (convexOn_const 0 convex_univ).sup (ConvexOn.sup ?_ ?_)
+    · refine (h₁.add_const (v₀ k - hi k)).congr fun z _ => ?_
+      change -(C *ᵥ z) k + _ = _
+      ring
+    · refine (h₂.add_const (lo k - v₀ k)).congr fun z _ => ?_
+      change (C *ᵥ z) k + _ = _
+      ring
+  refine (convexOn_dotProduct_mulVec hP).add ?_
+  have := Finset.sum_induction (s := Finset.univ) _ (ConvexOn ℝ univ) (fun _ _ => ConvexOn.add)
+    (convexOn_const 0 convex_univ) fun k _ =>
+      ((hlin k).pow (fun _ _ => le_max_left _ _) 2).smul (div_nonneg (hq k) (hr k).le)
+  rw [Finset.sum_fn] at this
+  exact this
+
+/-- **Finitely many bounds for a convex set of starts.** If `regionBound` is at most `1` at the
+points of `S`, their convex hull lies in the region, whatever the laws are. -/
+theorem regionStorage_le_one_of_mem_convexHull {g : m → ℝ → ℝ} {e : m → ℝ} {x₀ : n → ℝ}
+    (hP : P.PosSemidef) (hr : ∀ k, 0 < r k) (hq : ∀ k, 0 ≤ q k)
+    (hg : ∀ k, IsRailLaw (r k) (lo k) (hi k) (g k)) (he : ∀ k, e k - (C *ᵥ x₀) k = v₀ k)
+    (hv₀ : ∀ k, v₀ k ∈ Icc (lo k) (hi k)) {S : Set (n → ℝ)}
+    (hS : ∀ y ∈ S, regionBound C P q r lo hi v₀ (y - x₀) ≤ 1) {x : n → ℝ}
+    (hx : x ∈ convexHull ℝ S) : regionStorage C P q g e x₀ x ≤ 1 := by
+  refine (regionStorage_le_regionBound hr hq hg he hv₀ x).trans ?_
+  have hconv := ((convexOn_regionBound (C := C) (lo := lo) (hi := hi) (v₀ := v₀)
+    hP hr hq).convex_le 1).translate_preimage_left (-x₀)
+  have := convexHull_min (fun y hy => ?_) hconv hx
+  · simpa [sub_eq_add_neg] using this
+  · simpa [sub_eq_add_neg] using hS y hy
+
+end Bound
 
 namespace IsRegionStorage
 

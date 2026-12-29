@@ -169,6 +169,7 @@ give. -/
 private theorem exists_loop (h : cert.check c K = true) (u : Fin c.inputs → ℝ) :
     ∃ (D : (c.withClamps K).mna.IndexOneDecoupling (Fin cert.dec.k) (Fin cert.dec.r))
       (f : Fin cert.dec.k → ℝ) (e : Fin K.length → ℝ),
+      D.Q₁' = realOfSparse cert.dec.k (c.withClamps K).size cert.dec.Uᵢ ∧
       ∀ (x : Fin cert.dec.k → ℝ) (w : Fin K.length → ℝ),
         D.A *ᵥ x + D.B *ᵥ ports u w + D.c =
           (cert.model c K).toSystem.A *ᵥ x + (cert.model c K).toSystem.B *ᵥ w + f ∧
@@ -194,7 +195,9 @@ private theorem exists_loop (h : cert.check c K = true) (u : Fin c.inputs → �
     ((congrArg (· *ᵥ _) (congrArg LTISystem.D hS)).trans (realOfSparse_mulVec_append _ _)).trans
       ((congrArg (· *ᵥ w) hD₀).trans (zero_mulVec w))
   refine ⟨D, D.B *ᵥ ports u 0 + D.c, H *ᵥ (D.Q₂ *ᵥ (D.P₂ *ᵥ ((c.withClamps K).mna.G *ᵥ
-    ports u 0 + (c.withClamps K).mna.b))), fun x w => ⟨?_, fun k => ?_⟩⟩
+    ports u 0 + (c.withClamps K).mna.b))),
+    SparseDecouplingCert.Q₁'_toDecoupling Netlist.mna_E_eq Netlist.mna_F_eq hd,
+    fun x w => ⟨?_, fun k => ?_⟩⟩
   · rw [ports_eq_add, mulVec_add, hA, hB]
     abel
   · rw [← neg_neg (Netlist.clampVoltage _ k), ← clampRows_mulVec (c := c) (D.reconstruct x _),
@@ -229,6 +232,10 @@ structure Coordinates (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
   continuous_potentials : Continuous potentials
   /-- The currents are continuous in the state. -/
   continuous_currents : Continuous currents
+  /-- The state is given by rows of the certificate. -/
+  state_eq_mulVec : ∀ φ i, state (φ, i) =
+    realOfSparse cert.dec.k (c.withClamps K).size cert.dec.Uᵢ *ᵥ
+      (Fin.append φ i : Fin (c.withClamps K).size → ℝ)
   /-- The state is continuous in the charges and fluxes. -/
   continuous_ofStored : Continuous ofStored
   /-- The charges and fluxes determine the state. -/
@@ -301,7 +308,7 @@ private theorem exists_stateMap {κ ρ : Type*} [Fintype κ] [Fintype ρ] [Decid
 certificate gives state coordinates. -/
 theorem nonempty_coordinates (h : cert.check c K = true) (hg : ∀ k, Continuous (g k))
     (u : Fin c.inputs → ℝ) : Nonempty (cert.Coordinates c K g u) := by
-  obtain ⟨D, f, e, hD⟩ := exists_loop h u
+  obtain ⟨D, f, e, hQ, hD⟩ := exists_loop h u
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨-, hc⟩, -⟩, -⟩, -⟩ := h
   let W (x : Fin cert.dec.k → ℝ) (k : Fin K.length) : ℝ :=
@@ -349,6 +356,7 @@ theorem nonempty_coordinates (h : cert.check c K = true) (hg : ∀ k, Continuous
     surjective_state := hX
     continuous_potentials := by fun_prop
     continuous_currents := by fun_prop
+    state_eq_mulVec := fun φ i => hQ ▸ hXs φ i
     continuous_ofStored := continuous_const.matrix_mulVec (by fun_prop)
     state_eq_ofStored := fun φ i => (hXs φ i).trans (Netlist.state_eq_mulVec_stored D _ _)
     stored_state := fun φ i => (hXs φ i).symm ▸ Netlist.stored_reconstruct D φ i _ rfl
