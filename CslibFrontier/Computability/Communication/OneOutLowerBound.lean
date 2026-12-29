@@ -170,7 +170,7 @@ variable {H : Type*} (leaf : H → Protocol X Y Z) (a : X → H → Bool) (b : Y
 
 /-- The `j`-th of the three subtrees of a majority tree of depth `L + 1`. -/
 private def block {L : ℕ} (V : Fin (3 ^ (L + 1)) → H) (j : Fin 3) : Fin (3 ^ L) → H :=
-  fun i => V (tripleEquiv L (j, i))
+  fun i => V (blockSplit 3 L (j, i))
 
 private theorem majTree_succ_comp {L : ℕ} (g : H → Bool) (V : Fin (3 ^ (L + 1)) → H) :
     majTree (L + 1) (g ∘ V) =

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.LevelWeight
 public import CslibFrontier.Foundations.BooleanAnalysis.LongCode
 public import CslibFrontier.Foundations.Data.BitString.Threshold
+import CslibFrontier.Foundations.BooleanAnalysis.ThresholdDerivative
 import CslibFrontier.Foundations.BooleanAnalysis.TransitiveSymmetric
 import CslibFrontier.Foundations.Data.BitString.AgreeExpect
 import CslibFrontier.Foundations.Data.Nat.Choose.Vandermonde
@@ -172,12 +173,8 @@ the other `2 m` bits are true, that is, that `i` is pivotal
 theorem derivative_signVal_majority (m : ℕ) (i : Fin (2 * m + 1)) (x : Fin (2 * m + 1) → Bool) :
     derivative i (fun x => signVal (majority (2 * m + 1) x)) x =
       if #{l ∈ univ.erase i | x l = true} = m then 1 else 0 := by
-  have ht : weight (update x i true) = weight (update x i false) + 1 := by
-    rw [← weight_update_true (x := update x i false) (i := i) (by simp), update_idem]
-  rw [derivative, card_filter_erase_eq_weight_update_false, majority, threshold_apply,
-    threshold_apply, ht]
-  simp only [signVal, decide_eq_true_eq]
-  split_ifs <;> first | omega | norm_num
+  simpa [majority, show (2 * m + 1 + 1) / 2 = m + 1 by omega] using
+    derivative_signVal_threshold (n := 2 * m + 1) (j := m + 1) (Nat.succ_pos m) i x
 
 /-- **The even Fourier coefficients of majority vanish** [O'Donnell, Theorem 5.19][ODonnell2014]:
 majority of an odd number of bits, read as signs, is odd. -/

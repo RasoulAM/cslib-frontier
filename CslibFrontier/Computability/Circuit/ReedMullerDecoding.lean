@@ -130,10 +130,10 @@ theorem full_majTree (L : ℕ) (f : Fin (3 ^ L) → (Fin N → F) → F) (hf : �
   | zero =>
     exact (of_mem (hf _)).mono Set.Subset.rfl Set.Subset.rfl (by omega)
   | succ L ih =>
-    let g : Fin 3 → (Fin N → F) → F := fun i x => majTree L fun k => f (tripleEquiv L (i, k)) x
+    let g : Fin 3 → (Fin N → F) → F := fun i x => majTree L fun k => f (blockSplit 3 L (i, k)) x
     let build := Builder.start (fullInterpretation (k := 2)) s
     let build := build.add (family (I := fullInterpretation (k := 2)) (s := build.wires)
-      g (fun _ => 2 * 3 ^ L - 2) fun i => ih (fun k => f (tripleEquiv L (i, k))) fun _ => hf _)
+      g (fun _ => 2 * 3 ^ L - 2) fun i => ih (fun k => f (blockSplit 3 L (i, k))) fun _ => hf _)
     synthesis_step build using full_maj3 (a := g 0) (b := g 1) (c := g 2)
     refine build.finish (by synthesis_available) ?_
     dsimp +zetaDelta [Builder.add, Builder.start]

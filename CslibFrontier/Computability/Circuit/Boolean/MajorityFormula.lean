@@ -83,9 +83,9 @@ theorem depthWith_maj3Of_le {F G H : Formula signature n} {d : ℕ}
 `Cslib.majTree`. -/
 @[expose] def majTreeFormula : (L : ℕ) → (Fin (3 ^ L) → Formula signature n) → Formula signature n
   | 0, V => V ⟨0, by simp⟩
-  | L + 1, V => maj3Of (majTreeFormula L fun k => V (tripleEquiv L (0, k)))
-      (majTreeFormula L fun k => V (tripleEquiv L (1, k)))
-      (majTreeFormula L fun k => V (tripleEquiv L (2, k)))
+  | L + 1, V => maj3Of (majTreeFormula L fun k => V (blockSplit 3 L (0, k)))
+      (majTreeFormula L fun k => V (blockSplit 3 L (1, k)))
+      (majTreeFormula L fun k => V (blockSplit 3 L (2, k)))
 
 /-- The majority tree of formulas computes the majority tree of their values. -/
 @[simp] theorem eval_majTreeFormula :
@@ -105,9 +105,9 @@ theorem depthWith_majTreeFormula_le {d : ℕ} :
   | 0, V, hV => (hV _).trans (Nat.le_add_right _ _)
   | L + 1, V, hV => by
     have h := depthWith_maj3Of_le
-      (depthWith_majTreeFormula_le L (fun k => V (tripleEquiv L (0, k))) fun k => hV _)
-      (depthWith_majTreeFormula_le L (fun k => V (tripleEquiv L (1, k))) fun k => hV _)
-      (depthWith_majTreeFormula_le L (fun k => V (tripleEquiv L (2, k))) fun k => hV _)
+      (depthWith_majTreeFormula_le L (fun k => V (blockSplit 3 L (0, k))) fun k => hV _)
+      (depthWith_majTreeFormula_le L (fun k => V (blockSplit 3 L (1, k))) fun k => hV _)
+      (depthWith_majTreeFormula_le L (fun k => V (blockSplit 3 L (2, k))) fun k => hV _)
     exact h.trans (by omega)
 
 /-- **[ChukhinKulikovMihajlinSmal2026], Lemma 3.7, for formulas.** Let `w` be a probability
