@@ -229,7 +229,8 @@ example : emptyAmpGraph.arithmeticAmplify = emptyAmpGraph ∧
   exact ⟨rfl, rfl⟩
 
 example : ∃ g : Graph AmpConstraint, g.WellFormed ∧ gap ≤ (g.toGraph id).unsatVal ∧
-    g.edges.length ≤ rejectingAmpPair.edges.length := by
+    g.edges.length ≤ rejectingAmpPair.edges.length ∧
+    g.vertices + g.edges.length ≤ rejectingAmpPair.vertices + rejectingAmpPair.edges.length := by
   have hg : rejectingAmpPair.WellFormed := by
     intro edge hedge
     simp only [rejectingAmpPair, List.mem_cons, List.not_mem_nil, or_false, or_self] at hedge
@@ -238,10 +239,11 @@ example : ∃ g : Graph AmpConstraint, g.WellFormed ∧ gap ≤ (g.toGraph id).u
   have hunsat : ¬ (rejectingAmpPair.toGraph id).Satisfiable := by
     rintro ⟨σ, hσ⟩
     exact Bool.false_ne_true (hσ ⟨0, by decide⟩)
-  obtain ⟨f, a, -, -, hgap, hwf, hsize⟩ := Graph.exists_arithmeticAmplification_of_gap_budget
-    (input := encBool) (graph := fun _ => rejectingAmpPair) (budget := fun _ => 1)
-    (.const _) (fun _ => hg) (.const _)
-  refine ⟨f true, hwf true, hgap true ?_, ?_⟩
+  obtain ⟨f, a, -, -, hgap, hwf, hsize, htotal⟩ :=
+    Graph.exists_arithmeticAmplification_of_gap_budget
+      (input := encBool) (graph := fun _ => rejectingAmpPair) (budget := fun _ => 1)
+      (.const _) (fun _ => hg) (.const _)
+  refine ⟨f true, hwf true, hgap true ?_, ?_, ?_⟩
   · have hv : (1 : ℝ) ≤ 2 * (rejectingAmpPair.toGraph id).unsatVal := by
       simpa [rejectingAmpPair] using
         (rejectingAmpPair.toGraph id).one_le_card_mul_unsatVal hunsat
@@ -249,6 +251,7 @@ example : ∃ g : Graph AmpConstraint, g.WellFormed ∧ gap ≤ (g.toGraph id).u
     simpa only [Nat.cast_one, one_mul] using (show gap ≤ (rejectingAmpPair.toGraph id).unsatVal by
       linarith)
   · simpa only [Nat.clog_one_right, pow_zero, one_mul] using hsize true
+  · simpa only [Nat.clog_one_right, pow_zero, one_mul] using htotal true
 
 example : ∃ φ ψ : CNF ℕ,
     φ ∈ (GapThreeSAT (1 - 1 / (3 * 2 ^ 77))).yes ∧
