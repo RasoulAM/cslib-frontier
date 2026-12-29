@@ -55,6 +55,8 @@ Both state lengths therefore stay below a polynomial, which bounds every reply o
   `AdversaryRequestCostBounded`, and `HasPolyRequestCost` (no steadiness required).
 * `Cslib.Crypto.Protocols.UC.Protocol.IsPPT.exists_step_poly_bounds`: step-indexed polynomial
   reply-length envelope for constant-depth traces of a corruption-routed strict-PPT protocol.
+* `Cslib.Crypto.Protocols.UC.runWith_lowerWith_liftAdv_inl`: lowered oracle execution of
+  `liftAdversary` on a direct party query over any party and network word ports.
 * `Cslib.Crypto.Protocols.UC.Computational.adversaryCap_dummy`: unconditional
   `Computational.AdversaryCap` for `dummyAdversary` over arbitrary party and network word ports.
 * `Cslib.Crypto.Protocols.UC.Machine.isReplyBounded_protocol_of_finite`: global constant
@@ -619,6 +621,29 @@ theorem Protocol.IsPPT.exists_step_poly_bounds {n : ℕ} {In Out NetQ NetR : Typ
       ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _)),
     (hg.trans (Nat.add_le_add_left (gluePoly_mono_right cG dG h2) _)).trans
       (Nat.add_le_add_right (hs.trans (Nat.le_add_right _ _)) _)⟩
+
+/-- Lowered oracle execution of `liftAdversary` on a direct party query. -/
+theorem runWith_lowerWith_liftAdv_inl {m : ℕ} {In Out NQ NR Q R State : Type}
+    (party : WordPort (Fin m × In) (Option Out)) (net : WordPort NQ NR) (b : ℕ)
+    (M : Machine (netSpec NQ NR) (netSpec Q R))
+    (o : (Unit ⊕ Unit) × List Bool → StateT State PMF (List Bool))
+    (pq : Fin m × In) (s : M.State) (sO : State) :
+    ProbOracleComp.runWith o (ProbOracleComp.lowerWith (.exec party net) b
+        (((liftAdversary (Out := Out) M).handle (.inl pq)).run s)) sO =
+      (o (.inl (), party.query pq) sO).map fun x =>
+        ((party.replyDecoder.decode (List.take b x.1), s), x.2) := by
+  let iE := WordInterface.exec party net
+  refine (congrArg (fun p => ProbOracleComp.runWith o (ProbOracleComp.lowerWith iE b p) sO)
+    (liftAdversary_handle_inl (Out := Out) M pq s)).trans ?_
+  refine (congrArg (fun p => ProbOracleComp.runWith o p sO)
+    (ProbOracleComp.lowerWith_map iE b (fun a => (a, s)) _)).trans ?_
+  refine (ProbOracleComp.runWith_map _ _ _ _).trans ?_
+  refine (congrArg (PMF.map _) ((congrArg (ProbOracleComp.runWith o · sO)
+    (ProbOracleComp.simulate_query _ _)).trans ((ProbOracleComp.runWith_map _ _ _ _).trans
+      (congrArg (PMF.map _) ((ProbOracleComp.runWith_map _ _ _ _).trans
+        (congrArg (PMF.map _) (ProbOracleComp.runWith_query _ _ _))))))).trans ?_
+  simp only [PMF.map_comp]
+  rfl
 
 /-- Library theorem (no cited result): `dummyAdversary` satisfies `Computational.AdversaryCap`
 unconditionally over arbitrary party and network word ports, static corruption sets `C`, and

@@ -34,6 +34,9 @@ security claim (and `Computational.protocolCap_of_eval_exec_eq` reuses the given
 
 * `Cslib.Crypto.Protocols.UC.RepliesFitOn.bind`: bind rule along the supported outcomes of
   `Machine.runFrom`.
+* `Cslib.Crypto.Protocols.UC.repliesFitOn_query_iff`,
+  `Cslib.Crypto.Protocols.UC.repliesFitOn_query_pure_iff`: inversion rules for `RepliesFitOn` on
+  a bind after a single query (general and deterministic step).
 * `Cslib.Crypto.Protocols.UC.RepliesFitOn.of_eval_run_eq`: transport `RepliesFitOn` between closed
   machines (`OracleSpec.empty`) with identical output distributions on all `Bool`-valued programs.
 * `Cslib.Crypto.Protocols.UC.Computational.protocolCap_of_eval_exec_eq`: transport
@@ -85,6 +88,42 @@ theorem RepliesFitOn.bind {ιI ιE α β State : Type} {I : ιI → Type} {E : �
     rw [Machine.runFrom_bind, Machine.runFrom_query, ProbOracleComp.lowerWith_bind,
       ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff]
     exact ⟨x, hx, hy⟩
+
+/-- Inversion characterization of `RepliesFitOn` on a bind after a single query. -/
+theorem repliesFitOn_query_iff {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {o : iI.Channel × List Bool → StateT State PMF (List Bool)}
+    {q : ιE} {cont : E q → ProbOracleComp E α} {s0 : m.State} {sO : State} :
+    RepliesFitOn m iI iE b L o (ProbOracleComp.query q >>= cont) s0 sO ↔
+      ∀ (r : E q) (s1 : m.State) (t : State),
+        ((r, s1), t) ∈ (ProbOracleComp.runWith o
+            (ProbOracleComp.lowerWith iI b ((m.handle q).run s0)) sO).support →
+          (iE.reply q r).length ≤ L ∧ RepliesFitOn m iI iE b L o (cont r) s1 t := by
+  refine ⟨fun h => ?_, fun h => .query (fun ⟨⟨r, s1⟩, t⟩ hx => (h r s1 t hx).1)
+    (fun ⟨⟨r, s1⟩, t⟩ hx => (h r s1 t hx).2)⟩
+  generalize hp : (ProbOracleComp.query q >>= cont) = p at h
+  cases h with
+  | pure _ _ _ | coin _ => cases hp
+  | query hf hn =>
+    cases hp
+    exact fun r s1 t hx => ⟨hf ((r, s1), t) hx, hn ((r, s1), t) hx⟩
+
+/-- Inversion characterization of `RepliesFitOn` on a bind after a deterministic query step. -/
+theorem repliesFitOn_query_pure_iff {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {o : iI.Channel × List Bool → StateT State PMF (List Bool)}
+    {q : ιE} {cont : E q → ProbOracleComp E α} {s0 s1 : m.State} {r : E q} {sO : State}
+    (heq : (m.handle q).run s0 = pure (r, s1)) :
+    RepliesFitOn m iI iE b L o (ProbOracleComp.query q >>= cont) s0 sO ↔
+      (iE.reply q r).length ≤ L ∧ RepliesFitOn m iI iE b L o (cont r) s1 sO := by
+  rw [repliesFitOn_query_iff, heq, ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  constructor
+  · intro h
+    exact h r s1 sO ((PMF.mem_support_pure_iff _ _).mpr rfl)
+  · intro h r' s1' t' hy
+    rw [PMF.mem_support_pure_iff, Prod.mk.injEq, Prod.mk.injEq] at hy
+    rcases hy with ⟨⟨rfl, rfl⟩, rfl⟩
+    exact h
 
 private def checkFits {ιE : Type} {E : ιE → Type} (iE : WordInterface E) (L : ℕ) {α : Type} :
     ProbOracleComp E α → ProbOracleComp E Bool
