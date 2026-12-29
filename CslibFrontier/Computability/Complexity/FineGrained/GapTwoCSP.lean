@@ -43,7 +43,9 @@ approximation outputs on satisfiable graphs from every labelling on no-instances
 * `Cslib.Complexity.gapTwoCSP_eightLabels_vertexCount_power_lower_bounds` gives the decision
   lower bounds in the number of declared vertices.
 * `Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds` gives the
-  corresponding approximation search bounds.
+  approximation search bounds in the edge count.
+* `Cslib.Complexity.maxTwoCSP_eightLabels_vertexCount_approximation_power_lower_bounds` gives
+  the approximation search bounds in the declared vertex count.
 -/
 
 public section
@@ -120,14 +122,17 @@ theorem gapTwoCSP_eightLabels_vertexCount_power_lower_bounds {s p : ℝ}
 
 /-- Return a labelling retaining at least the fraction `ρ` of the optimum satisfied fraction,
 with failure probability at most `ε`, on every well-formed eight-label graph. Missing entries
-are interpreted as the all-false label. Time is exponential in the `p`-th power of the number of
-listed edges, with polynomial overhead in the graph encoding length. -/
-@[expose] def ApproximatesMaxTwoCSPInPowerExpTime (ρ ε p : ℝ) : Prop :=
+are interpreted as the all-false label. Time is exponential in the `p`-th power of the specified
+graph measure, with polynomial overhead in the graph encoding length. The default measure counts
+listed edges. -/
+@[expose] def ApproximatesMaxTwoCSPInPowerExpTime (ρ ε p : ℝ)
+    (measure : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) → ℕ := fun g => g.edges.length) :
+    Prop :=
   SearchesWithErrorInPowerExpTime
     {g : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) | g.WellFormed}
     (fun g (labels : List (Fin 3 → Bool)) => ρ * (1 - (g.toGraph id).unsatVal) ≤
       1 - (g.toGraph id).unsatFrac (fun v => labels.getD v (fun _ => false)))
-    (Graph.encoding encConstraintTable) (encList (encPi encBool)) ε (fun g => g.edges.length) p
+    (Graph.encoding encConstraintTable) (encList (encPi encBool)) ε measure p
 
 private def passesCutoff (num den : ℕ) (x : Graph (Label → Label → Bool) × List Label) : Bool :=
   decide (den * (x.1.edges.countP fun e =>
@@ -147,9 +152,10 @@ private theorem computableInPolyTime_passesCutoff (num den : ℕ) :
   polytime [passesCutoff]
 
 private theorem ApproximatesMaxTwoCSPInPowerExpTime.solves_gap {ρ s p : ℝ} {E : ErrorModel}
-    (h : ApproximatesMaxTwoCSPInPowerExpTime ρ E.yesErr p) (hs : s < 1) (hgap : s < ρ) :
+    {measure : Graph (Label → Label → Bool) → ℕ}
+    (h : ApproximatesMaxTwoCSPInPowerExpTime ρ E.yesErr p measure) (hs : s < 1) (hgap : s < ρ) :
     SolvesWithErrorInPowerExpTime ((GapTwoCSP Label s).restrict {g | g.WellFormed})
-      (Graph.encoding encConstraintTable) E (fun g => g.edges.length) p := by
+      (Graph.encoding encConstraintTable) E measure p := by
   obtain ⟨num, den, hden, hlo, hhi⟩ :=
     exists_nat_div_nat_btwn (sub_pos.mpr hs) (show 1 - ρ < 1 - s by linarith)
   have hdenR : (0 : ℝ) < den := Nat.cast_pos.mpr hden
@@ -191,6 +197,17 @@ theorem maxTwoCSP_eightLabels_approximation_power_lower_bounds {ρ p : ℝ}
     (rSH → ¬ApproximatesMaxTwoCSPInPowerExpTime ρ (1 / 3) p) := by
   have hs : (1 - 1 / (9 * 2 ^ 77) : ℝ) < 1 := by norm_num
   obtain ⟨hdet, hrand⟩ := gapTwoCSP_eightLabels_power_lower_bounds le_rfl hs hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hs hρ),
+    fun hrSH h => hrand hrSH (h.solves_gap (E := ErrorModel.bounded) hs hρ)⟩
+
+/-- The approximation search lower bound also holds with the number of declared vertices as the
+exponent parameter, with a polynomial factor in the graph encoding length. -/
+theorem maxTwoCSP_eightLabels_vertexCount_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (9 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxTwoCSPInPowerExpTime ρ 0 p Graph.vertices) ∧
+    (rSH → ¬ApproximatesMaxTwoCSPInPowerExpTime ρ (1 / 3) p Graph.vertices) := by
+  have hs : (1 - 1 / (9 * 2 ^ 77) : ℝ) < 1 := by norm_num
+  obtain ⟨hdet, hrand⟩ := gapTwoCSP_eightLabels_vertexCount_power_lower_bounds le_rfl hs hp hp'
   exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hs hρ),
     fun hrSH h => hrand hrSH (h.solves_gap (E := ErrorModel.bounded) hs hρ)⟩
 

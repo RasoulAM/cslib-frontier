@@ -596,12 +596,15 @@ register_result "sh-max-two-csp-eight-labels-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds,
+    Cslib.Complexity.maxTwoCSP_eightLabels_vertexCount_approximation_power_lower_bounds
+  ]
   scope := "For well-formed eight-label constraint graphs, approximate the optimum satisfied \
     fraction by returning a vertex label list. Under SH and randomized SH respectively, \
     deterministic and bounded-error seeded multitape algorithms cannot guarantee a retained \
-    fraction ρ > 1 − 1/(9 · 2^77) in time 2^O((m + 1)^p) times a polynomial in the input \
-    encoding length for 0 < p < 1, with m the number of listed constraints."
+    fraction ρ > 1 − 1/(9 · 2^77) in time 2^O((k + 1)^p) times a polynomial in the input \
+    encoding length for 0 < p < 1, whether k counts listed constraints or declared vertices."
 
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
