@@ -15,7 +15,6 @@ public import Mathlib.Analysis.Convex.Hull
 import CslibFrontier.MachineLearning.PACLearning.EpsilonApproximation
 import CslibFrontier.Privacy.DifferentialPrivacy.Packing
 import CslibFrontier.Privacy.DifferentialPrivacy.Reconstruction
-import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
@@ -89,7 +88,6 @@ This module formalizes [Vadhan2016, §5.2, Theorems 5.14 and 5.15]:
 ## Main definitions
 
 * `Cslib.Privacy.vertexVec`: the `{0, 1}` answer vector `(q j w)_{j ∈ Q}` of a single universe item.
-* `Cslib.Privacy.countingQueryVec`: the empirical counting-query answer vector on a dataset `ι → X`.
 * `Cslib.Privacy.queryPolytope`: the convex hull `K = convexHull ℝ {a_w : w ∈ X}`.
 * `Cslib.Privacy.linfQueryUtility`: negative `ℓ∞` error score `-dist a (countingQueryVec q x)`.
 * `Cslib.Privacy.netExponentialMechanism`: exponential mechanism over a finite candidate net `S`.
@@ -135,16 +133,6 @@ universe u v w
 section QueryPolytope
 
 variable {X : Type u} {Q : Type v} {ι : Type w}
-
-/-- The `{0, 1}` answer vector `a_w = (q j w)_{j ∈ Q}` achieved on a single universe element
-`w : X` [Vadhan2016, §5.2, p. 43]. -/
-@[expose] def vertexVec (q : Q → X → Bool) (w : X) : Q → ℝ :=
-  fun j => if q j w then 1 else 0
-
-/-- The empirical counting-query answer vector `a_x = (q_j(x))_{j ∈ Q}` on a dataset `x : ι → X`
-[Vadhan2016, §5.2, pp. 43–44]. -/
-@[expose] noncomputable def countingQueryVec [Fintype ι] (q : Q → X → Bool) (x : ι → X) : Q → ℝ :=
-  fun j => ((Finset.univ.filter fun i => q j (x i) = true).card : ℝ) / Fintype.card ι
 
 /-- The query answer polytope `K = convexHull ℝ {a_w : w ∈ X} ⊆ Q → ℝ`
 [Vadhan2016, §5.2, pp. 43–44]. -/
@@ -232,25 +220,8 @@ private theorem countingQueryVec_padDataset_sub [Fintype ι] {m : ℕ} (hm : 0 <
   have hcard (y : Fin m → X) :
       ((Finset.univ.filter fun i => q j (padDataset pos w₀ y i) = true).card : ℝ) =
         ((Finset.univ.filter fun k : Fin m => q j (y k) = true).card : ℝ) +
-          ((Finset.univ \ Finset.univ.map pos).filter fun i => q j w₀ = true).card := by
-    have hsplit : (Finset.univ.filter fun i => q j (padDataset pos w₀ y i) = true) =
-        (Finset.univ.filter fun k : Fin m => q j (y k) = true).map pos ∪
-          ((Finset.univ \ Finset.univ.map pos).filter fun i => q j w₀ = true) := by
-      ext i
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_union, Finset.mem_map,
-        Finset.mem_sdiff]
-      by_cases h : i ∈ Set.range pos
-      · obtain ⟨k, rfl⟩ := h
-        simp [pos.injective.eq_iff]
-      · have hnot : ∀ k : Fin m, ¬ pos k = i := fun k hk => h ⟨k, hk⟩
-        simp [padDataset_apply_of_notMem_range _ _ _ h, hnot]
-    have hdisj : Disjoint ((Finset.univ.filter fun k : Fin m => q j (y k) = true).map pos)
-        ((Finset.univ \ Finset.univ.map pos).filter fun i => q j w₀ = true) :=
-      Finset.disjoint_left.mpr fun i hi1 hi2 => by
-        obtain ⟨k, -, rfl⟩ := Finset.mem_map.mp hi1
-        exact (Finset.mem_sdiff.mp (Finset.mem_filter.mp hi2).1).2
-          (Finset.mem_map.mpr ⟨k, Finset.mem_univ k, rfl⟩)
-    rw [hsplit, Finset.card_union_of_disjoint hdisj, Finset.card_map, Nat.cast_add]
+          ((Finset.univ.map pos)ᶜ.filter fun _ => q j w₀ = true).card := by
+    exact_mod_cast card_filter_padDataset pos w₀ y (fun x => q j x = true)
   simp only [countingQueryVec, Fintype.card_fin, ← sub_div, hcard, add_sub_add_right_eq_sub]
   field_simp [hmR]
 

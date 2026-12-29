@@ -41,11 +41,15 @@ sensitivity at most `1 / n`.
 
 * `Cslib.Privacy.HammingAdjacent`: datasets differing in at most one row.
 * `Cslib.Privacy.padDataset`: embed a dataset `κ → X` into `ι → X` along `κ ↪ ι` with filler `w₀`.
+* `Cslib.Privacy.vertexVec`: `{0, 1}` query answer vector achieved on a single universe element.
+* `Cslib.Privacy.countingQueryVec`: empirical counting-query answer vector on a dataset `ι → X`.
 
 ## Main results
 
-* `Cslib.Privacy.hammingAdjacent_padDataset`, `Cslib.Privacy.hammingDist_padDataset_le`:
-  dataset padding preserves `HammingAdjacent` and stays within Hamming distance `|κ|` of the filler.
+* `Cslib.Privacy.hammingAdjacent_padDataset`, `Cslib.Privacy.hammingDist_padDataset_le`,
+  `Cslib.Privacy.card_filter_padDataset`:
+  dataset padding preserves `HammingAdjacent`, stays within Hamming distance `|κ|` of the filler,
+  and splits predicate counts into embedded and filler coordinates.
 * `Cslib.Privacy.DifferentiallyPrivate.hammingDist_le`,
   `Cslib.Privacy.DifferentiallyPrivate.hammingDist_le_of_pure`,
   `Cslib.Privacy.DifferentiallyPrivate.hammingDist_le'`: group privacy.
@@ -67,7 +71,7 @@ public section
 
 namespace Cslib.Privacy
 
-universe u v
+universe u v w
 
 section Hamming
 
@@ -303,6 +307,38 @@ theorem hammingDist_padDataset_le [Fintype κ] [Fintype ι] [DecidableEq X]
         exact hi (padDataset_apply_of_notMem_range pos w₀ y (by simpa [Set.mem_range] using hnot))
     _ = Fintype.card κ := by simp
 
+/-- Splitting the count of rows satisfying `P` on `padDataset pos w₀ y` into the embedded rows
+and the filler coordinates outside `Finset.univ.map pos`. -/
+theorem card_filter_padDataset [Fintype κ] [Fintype ι] [DecidableEq ι]
+    (pos : κ ↪ ι) (w₀ : X) (y : κ → X) (P : X → Prop) [DecidablePred P] :
+    (Finset.univ.filter fun i => P (padDataset pos w₀ y i)).card =
+      (Finset.univ.filter fun k => P (y k)).card +
+        ((Finset.univ.map pos)ᶜ.filter fun _ => P w₀).card := by
+  simp only [Finset.card_filter]
+  rw [← Finset.sum_add_sum_compl (Finset.univ.map pos), Finset.sum_map]
+  congr 1
+  · exact Finset.sum_congr rfl fun k _ => by simp only [padDataset_apply]
+  · exact Finset.sum_congr rfl fun i hi => by
+      have hnot : i ∉ Set.range pos := fun ⟨k, hk⟩ =>
+        (Finset.mem_compl.mp hi) (Finset.mem_map.mpr ⟨k, Finset.mem_univ k, hk⟩)
+      rw [padDataset_apply_of_notMem_range pos w₀ y hnot]
+
 end PadDataset
+
+section CountingQuery
+
+variable {X : Type u} {Q : Type v} {ι : Type w}
+
+/-- The `{0, 1}` answer vector `a_w = (q j w)_{j ∈ Q}` achieved on a single universe element
+`w : X` [Vadhan2016, §5.2, p. 43]. -/
+@[expose] def vertexVec (q : Q → X → Bool) (w : X) : Q → ℝ :=
+  fun j => if q j w then 1 else 0
+
+/-- The empirical counting-query answer vector `a_x = (q_j(x))_{j ∈ Q}` on a dataset `x : ι → X`
+[Vadhan2016, §5.2, pp. 43–44]. -/
+@[expose] noncomputable def countingQueryVec [Fintype ι] (q : Q → X → Bool) (x : ι → X) : Q → ℝ :=
+  fun j => ((Finset.univ.filter fun i => q j (x i) = true).card : ℝ) / Fintype.card ι
+
+end CountingQuery
 
 end Cslib.Privacy

@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Privacy.DifferentialPrivacy.Hamming
-import CslibFrontier.Foundations.Data.BitString.Flip
+public import Mathlib.Basic.Sign.Defs
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
@@ -60,9 +60,16 @@ it was built from. In particular, exact answers on every database are not `(ε, 
 * `Cslib.Privacy.hammingDist_le_of_subsetCountsWithin`,
   `Cslib.Privacy.hammingDist_reconstruct_le`: reconstruction to within `4 E` positions
   [DworkRoth2014, Theorem 8.1].
-* `Cslib.Privacy.DifferentiallyPrivate.mul_sum_sum_toOuterMeasure_le`: a private mechanism
-  guesses few secret bits on average.
-* `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le`,
+* `Cslib.Privacy.diffPattern`, `Cslib.Privacy.card_ne_zero_diffPattern`: the `{0, ±1}` disagreement
+  pattern of two bitstrings, whose support size equals `hammingDist`.
+* `Cslib.Privacy.DifferentiallyPrivate.mul_sum_toOuterMeasure_apply_eq_le_of_fintype`,
+  `Cslib.Privacy.DifferentiallyPrivate.mul_sum_sum_toOuterMeasure_le_of_fintype`,
+  `Cslib.Privacy.DifferentiallyPrivate.mul_sum_sum_toOuterMeasure_le`: a private mechanism
+  guesses few secret rows on average (generalized to arbitrary finite alphabets `X` with `Bool`
+  specializations).
+* `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le_of_fintype`,
+  `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le_real_of_fintype`,
+  `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le`,
   `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le_real`: a private mechanism cannot
   reconstruct a database to within `t` positions with high probability.
 * `Cslib.Privacy.DifferentiallyPrivate.mul_card_sub_mul_le_of_subsetCountsWithin`,
@@ -161,48 +168,129 @@ theorem hammingDist_reconstruct_le {r : Finset ι → ℝ} {d : ι → Bool} {E 
   rw [reconstruct, dite_eq_left hex]
   exact hammingDist_le_of_subsetCountsWithin hex.choose_spec hd
 
+/-- The `{0, ±1}` disagreement pattern of `c` with `d`: `0` where they agree, `-1` where
+`c i = true` and `d i = false`, and `1` where `c i = false` and `d i = true`. -/
+@[expose] def diffPattern (c d : ι → Bool) : ι → SignType :=
+  fun i => if c i = d i then 0 else if c i then -1 else 1
+
+/-- The number of nonzero entries of `diffPattern c d` equals `hammingDist c d`. -/
+theorem card_ne_zero_diffPattern (c d : ι → Bool) :
+    (Finset.univ.filter fun i => diffPattern c d i ≠ 0).card = hammingDist c d := by
+  unfold hammingDist diffPattern
+  congr 1
+  ext i
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  cases c i <;> cases d i <;> simp
+
 namespace DifferentiallyPrivate
 
 variable {G : (ι → Bool) → PMF (ι → Bool)} {ε : ℝ} {δ : ℝ≥0∞}
 
+/-- Reindexing identity for single-row updates on finite alphabets: summing
+`Pr[(G (update x i a)) i = x i]` over all databases `x : ι → X` and replacement values `a : X`
+equals `|X| ^ |ι|`. -/
+private theorem sum_sum_update_toOuterMeasure_eq [DecidableEq ι] {X : Type*} [Fintype X]
+    (G : (ι → X) → PMF (ι → X)) (i : ι) :
+    ∑ x : ι → X, ∑ a : X, (G (Function.update x i a)).toOuterMeasure {c | c i = x i} =
+      (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι := by
+  let swap : (ι → X) × X → (ι → X) × X := fun p => (Function.update p.1 i p.2, p.1 i)
+  have hinv : Function.Involutive swap := fun ⟨x, a⟩ => by
+    ext j
+    · simp only [swap]
+      rcases eq_or_ne j i with rfl | hji
+      · simp
+      · simp [Function.update_of_ne hji]
+    · simp [swap]
+  have hreindex : ∑ x : ι → X, ∑ a : X,
+        (G (Function.update x i a)).toOuterMeasure {c | c i = x i} =
+      ∑ y : ι → X, ∑ b : X, (G y).toOuterMeasure {c | c i = b} := by
+    rw [← Fintype.sum_prod_type', ← Fintype.sum_prod_type']
+    exact Equiv.sum_comp (hinv.toPerm swap) (fun p : (ι → X) × X =>
+      (G p.1).toOuterMeasure {c | c i = p.2})
+  have hpart (y : ι → X) : ∑ b : X, (G y).toOuterMeasure {c | c i = b} = 1 := by
+    simp only [PMF.toOuterMeasure_apply_fintype]
+    rw [Finset.sum_comm]
+    have hinner (c : ι → X) : ∑ b : X, ({c' : ι → X | c' i = b}).indicator (G y) c = G y c := by
+      rw [Finset.sum_eq_single (c i)]
+      · simp
+      · intro b _ hb
+        exact Set.indicator_of_notMem (fun (h : c i = b) => hb h.symm) _
+      · intro h
+        exact absurd (Finset.mem_univ _) h
+    simp only [hinner]
+    simpa only [tsum_fintype] using (G y).tsum_coe
+  rw [hreindex]
+  simp only [hpart, Finset.sum_const, Finset.card_univ, Fintype.card_fun, nsmul_eq_mul, mul_one,
+    Nat.cast_pow]
+
+/-- **A private mechanism guesses few secret rows on any finite alphabet.** If `G` is `(ε, δ)`-DP
+for Hamming adjacency on `ι → X`, then summed over all databases `d`, the probability that `G d`
+guesses row `i` correctly satisfies
+`((|X| - 1) + exp ε) ∑ d Pr[(G d) i = d i] ≤ |X| ^ |ι| (exp ε + (|X| - 1) δ)`. -/
+theorem mul_sum_toOuterMeasure_apply_eq_le_of_fintype [DecidableEq ι] {X : Type*} [Fintype X]
+    {G : (ι → X) → PMF (ι → X)} (h : DifferentiallyPrivate HammingAdjacent G ε δ) (i : ι) :
+    ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+        ∑ d, (G d).toOuterMeasure {c | c i = d i} ≤
+      (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι *
+        (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) := by
+  classical
+  set e := ENNReal.ofReal (Real.exp ε)
+  have hstep (x : ι → X) :
+      ((Fintype.card X - 1 : ℕ) + e) * (G x).toOuterMeasure {c | c i = x i} ≤
+        e * ∑ a : X, (G (Function.update x i a)).toOuterMeasure {c | c i = x i} +
+          (Fintype.card X - 1 : ℕ) * δ := by
+    have hcard : (Finset.univ.erase (x i)).card = Fintype.card X - 1 := by
+      rw [Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ]
+    have hother : ((Fintype.card X - 1 : ℕ) : ℝ≥0∞) * (G x).toOuterMeasure {c | c i = x i} ≤
+        e * ∑ a ∈ Finset.univ.erase (x i),
+          (G (Function.update x i a)).toOuterMeasure {c | c i = x i} +
+          (Fintype.card X - 1 : ℕ) * δ := by
+      have hle := Finset.sum_le_sum fun a (_ : a ∈ Finset.univ.erase (x i)) =>
+        h (hammingAdjacent_update x i a) {c | c i = x i}
+      simpa only [Finset.sum_const, hcard, nsmul_eq_mul, Finset.sum_add_distrib,
+        ← Finset.mul_sum] using hle
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (x i)), Function.update_eq_self, mul_add,
+      add_mul]
+    calc _ ≤ (e * ∑ a ∈ Finset.univ.erase (x i),
+              (G (Function.update x i a)).toOuterMeasure {c | c i = x i} +
+              (Fintype.card X - 1 : ℕ) * δ) + e * (G x).toOuterMeasure {c | c i = x i} :=
+          add_le_add_left hother _
+      _ = _ := by ring
+  calc _ = ∑ x : ι → X, ((Fintype.card X - 1 : ℕ) + e) *
+            (G x).toOuterMeasure {c | c i = x i} := Finset.mul_sum _ _ _
+    _ ≤ ∑ x : ι → X, (e * ∑ a : X, (G (Function.update x i a)).toOuterMeasure {c | c i = x i} +
+          (Fintype.card X - 1 : ℕ) * δ) := Finset.sum_le_sum fun x _ => hstep x
+    _ = (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι * (e + (Fintype.card X - 1 : ℕ) * δ) := by
+        rw [Finset.sum_add_distrib, ← Finset.mul_sum, sum_sum_update_toOuterMeasure_eq G i,
+          Finset.sum_const, Finset.card_univ, Fintype.card_fun, nsmul_eq_mul, Nat.cast_pow]
+        ring
+
 /-- **A private mechanism guesses few secret bits.** If `G` is `(ε, δ)`-private for Hamming
 adjacency, then summed over all databases `d`, the probability that `G d` guesses the bit of row
-`i` correctly is at most `2 ^ n (exp ε + δ) / (1 + exp ε)`, `n` being the number of rows. The
-proof pairs each database with the one whose bit `i` is flipped. -/
+`i` correctly is at most `2 ^ n (exp ε + δ) / (1 + exp ε)`, `n` being the number of rows. -/
 theorem mul_sum_toOuterMeasure_apply_eq_le [DecidableEq ι]
     (h : DifferentiallyPrivate HammingAdjacent G ε δ) (i : ι) :
     (1 + ENNReal.ofReal (Real.exp ε)) * ∑ d, (G d).toOuterMeasure {c | c i = d i} ≤
       2 ^ Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) := by
-  set f := BitString.flipOn {i}
-  have hf : Function.Involutive f := BitString.flipOn_involutive {i}
-  set a : (ι → Bool) → ℝ≥0∞ := fun d => (G d).toOuterMeasure {c | c i = d i}
-  set e := ENNReal.ofReal (Real.exp ε)
-  -- The event of a wrong guess on `d` is the event of a right guess on `f d`.
-  have hcompl (d) : {c : ι → Bool | c i = d i}ᶜ = {c | c i = f d i} := by
-    ext c
-    simp only [Set.mem_compl_iff, Set.mem_ofPred_eq, f, BitString.flipOn_singleton_self]
-    cases c i <;> cases d i <;> decide
-  have hadj (d) : HammingAdjacent d (f d) :=
-    (show f d = _ from BitString.flipOn_singleton i d).symm ▸ hammingAdjacent_update d i (!d i)
-  -- Privacy on the pair `(d, f d)` for the event `{c | c i = d i}`.
-  have hpair : ∀ d, a d + e * a (f d) ≤ e + δ := by
-    intro d
-    have hdp := h (hadj d) {c | c i = d i}
-    have hsum := Probability.PMF.toOuterMeasure_add_compl_ennreal (G (f d)) {c | c i = d i}
-    rw [hcompl d] at hsum
-    calc a d + e * a (f d) ≤ e * (G (f d)).toOuterMeasure {c | c i = d i} + δ + e * a (f d) := by
-          gcongr
-      _ = e * ((G (f d)).toOuterMeasure {c | c i = d i} + a (f d)) + δ := by ring
-      _ = e + δ := by rw [hsum, mul_one]
-  have hsum_f : ∑ d, a (f d) = ∑ d, a d := Equiv.sum_comp (hf.toPerm f) a
-  calc (1 + e) * ∑ d, a d = ∑ d, (a d + e * a (f d)) := by
-        rw [Finset.sum_add_distrib, ← Finset.mul_sum, hsum_f]
+  simpa [Fintype.card_bool] using h.mul_sum_toOuterMeasure_apply_eq_le_of_fintype i
+
+/-- **A private mechanism guesses few secret rows on average over a finite alphabet.** -/
+theorem mul_sum_sum_toOuterMeasure_le_of_fintype [DecidableEq ι] {X : Type*} [Fintype X]
+    {G : (ι → X) → PMF (ι → X)} (h : DifferentiallyPrivate HammingAdjacent G ε δ) :
+    ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+        ∑ d, ∑ i, (G d).toOuterMeasure {c | c i = d i} ≤
+      (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι * Fintype.card ι *
+        (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) := by
+  rw [Finset.sum_comm, Finset.mul_sum]
+  calc ∑ i, ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+          ∑ d, (G d).toOuterMeasure {c | c i = d i}
+      ≤ ∑ _i : ι, (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι *
+          (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) :=
+        Finset.sum_le_sum fun i _ => h.mul_sum_toOuterMeasure_apply_eq_le_of_fintype i
+    _ = (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι * Fintype.card ι *
+          (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) := by
+        rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
         ring
-    _ ≤ ∑ _d : ι → Bool, (e + δ) := Finset.sum_le_sum fun d _ => hpair d
-    _ = 2 ^ Fintype.card ι * (e + δ) := by
-        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_bool, nsmul_eq_mul]
-        push_cast
-        rfl
 
 /-- **A private mechanism guesses few secret bits on average.** If `G` is `(ε, δ)`-private for
 Hamming adjacency on databases of `n` rows, then over a uniformly random database the expected
@@ -212,20 +300,16 @@ theorem mul_sum_sum_toOuterMeasure_le [DecidableEq ι]
     (h : DifferentiallyPrivate HammingAdjacent G ε δ) :
     (1 + ENNReal.ofReal (Real.exp ε)) * ∑ d, ∑ i, (G d).toOuterMeasure {c | c i = d i} ≤
       2 ^ Fintype.card ι * Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) := by
-  rw [Finset.sum_comm, Finset.mul_sum]
-  calc ∑ i, (1 + ENNReal.ofReal (Real.exp ε)) * ∑ d, (G d).toOuterMeasure {c | c i = d i}
-      ≤ ∑ _i : ι, 2 ^ Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) :=
-        Finset.sum_le_sum fun i _ => h.mul_sum_toOuterMeasure_apply_eq_le i
-    _ = 2 ^ Fintype.card ι * Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) := by
-        rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
-        ring
+  simpa [Fintype.card_bool] using h.mul_sum_sum_toOuterMeasure_le_of_fintype
 
-/-- On the event that `G d` is within Hamming distance `t` of `d`, at least `n - t` bits are
+/-- On the event that `G d` is within Hamming distance `t` of `d`, at least `n - t` rows are
 correct. -/
-private theorem card_sub_mul_le_sum (P : PMF (ι → Bool)) (d : ι → Bool) (t : ℕ) :
+private theorem card_sub_mul_le_sum {X : Type*} [Finite X] [DecidableEq X] (P : PMF (ι → X))
+    (d : ι → X) (t : ℕ) :
     ((Fintype.card ι - t : ℕ) : ℝ≥0∞) * P.toOuterMeasure {c | hammingDist c d ≤ t} ≤
       ∑ i, P.toOuterMeasure {c | c i = d i} := by
   classical
+  have := Fintype.ofFinite X
   simp only [PMF.toOuterMeasure_apply_fintype]
   rw [Finset.sum_comm, Finset.mul_sum]
   refine Finset.sum_le_sum fun c _ => ?_
@@ -235,7 +319,7 @@ private theorem card_sub_mul_le_sum (P : PMF (ι → Bool)) (d : ι → Bool) (t
       rw [Finset.card_univ] at this
       have hd : (Finset.univ.filter fun i => ¬ c i = d i).card = hammingDist c d := rfl
       omega
-    have hsum : ∑ i, {c' : ι → Bool | c' i = d i}.indicator P c =
+    have hsum : ∑ i, {c' : ι → X | c' i = d i}.indicator P c =
         (Finset.univ.filter fun i => c i = d i).card * P c := by
       simp only [Set.indicator_apply, Set.mem_ofPred_eq]
       rw [← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
@@ -244,6 +328,38 @@ private theorem card_sub_mul_le_sum (P : PMF (ι → Bool)) (d : ι → Bool) (t
   · rw [Set.indicator_of_notMem (s := {c' | hammingDist c' d ≤ t}) hc, mul_zero]
     exact bot_le
 
+/-- **A private mechanism cannot reconstruct over any nonempty finite alphabet.** If `G` is
+`(ε, δ)`-DP on `ι → X` and lands within Hamming distance `t` of `d` with probability at least `q`
+on every database `d`, then `((|X| - 1) + exp ε) (n - t) q ≤ n (exp ε + (|X| - 1) δ)`. -/
+theorem mul_card_sub_mul_le_of_fintype {X : Type*} [Fintype X] [DecidableEq X] [Nonempty X]
+    {G : (ι → X) → PMF (ι → X)} (h : DifferentiallyPrivate HammingAdjacent G ε δ) {t : ℕ}
+    {q : ℝ≥0∞} (hq : ∀ d, q ≤ (G d).toOuterMeasure {c | hammingDist c d ≤ t}) :
+    ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) * (Fintype.card ι - t : ℕ) * q ≤
+      Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) := by
+  classical
+  have hN : (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι ≠ 0 :=
+    pow_ne_zero _ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
+  have hN' : (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι ≠ ⊤ :=
+    ENNReal.pow_ne_top (ENNReal.natCast_ne_top _)
+  refine (ENNReal.mul_le_mul_iff_right hN hN').mp ?_
+  calc (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι *
+          (((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+            (Fintype.card ι - t : ℕ) * q)
+      = ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+          ∑ _d : ι → X, ((Fintype.card ι - t : ℕ) : ℝ≥0∞) * q := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fun, nsmul_eq_mul, Nat.cast_pow]
+        ring
+    _ ≤ ((Fintype.card X - 1 : ℕ) + ENNReal.ofReal (Real.exp ε)) *
+          ∑ d, ∑ i, (G d).toOuterMeasure {c | c i = d i} := by
+        gcongr with d
+        exact (mul_le_mul_right (hq d) _).trans (card_sub_mul_le_sum (G d) d t)
+    _ ≤ (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι * Fintype.card ι *
+          (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ) :=
+        h.mul_sum_sum_toOuterMeasure_le_of_fintype
+    _ = (Fintype.card X : ℝ≥0∞) ^ Fintype.card ι *
+          (Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + (Fintype.card X - 1 : ℕ) * δ)) := by
+        ring
+
 /-- **A private mechanism cannot reconstruct.** If `G` is `(ε, δ)`-private for Hamming adjacency
 on databases of `n` rows and, on every database `d`, `G d` is within Hamming distance `t` of `d`
 with probability at least `q`, then `(1 + exp ε) (n - t) q ≤ n (exp ε + δ)`. -/
@@ -251,43 +367,28 @@ theorem mul_card_sub_mul_le (h : DifferentiallyPrivate HammingAdjacent G ε δ) 
     (hq : ∀ d, q ≤ (G d).toOuterMeasure {c | hammingDist c d ≤ t}) :
     (1 + ENNReal.ofReal (Real.exp ε)) * (Fintype.card ι - t : ℕ) * q ≤
       Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) := by
-  classical
-  have hN : (2 : ℝ≥0∞) ^ Fintype.card ι ≠ 0 := pow_ne_zero _ two_ne_zero
-  have hN' : (2 : ℝ≥0∞) ^ Fintype.card ι ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
-  refine (ENNReal.mul_le_mul_iff_right hN hN').mp ?_
-  calc 2 ^ Fintype.card ι * ((1 + ENNReal.ofReal (Real.exp ε)) * (Fintype.card ι - t : ℕ) * q)
-      = (1 + ENNReal.ofReal (Real.exp ε)) *
-          ∑ _d : ι → Bool, ((Fintype.card ι - t : ℕ) : ℝ≥0∞) * q := by
-        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fun, Fintype.card_bool, nsmul_eq_mul]
-        push_cast
-        ring
-    _ ≤ (1 + ENNReal.ofReal (Real.exp ε)) * ∑ d, ∑ i, (G d).toOuterMeasure {c | c i = d i} := by
-        gcongr with d
-        exact (mul_le_mul_right (hq d) _).trans (card_sub_mul_le_sum (G d) d t)
-    _ ≤ 2 ^ Fintype.card ι * Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ) :=
-        h.mul_sum_sum_toOuterMeasure_le
-    _ = 2 ^ Fintype.card ι * (Fintype.card ι * (ENNReal.ofReal (Real.exp ε) + δ)) := by ring
+  simpa [Fintype.card_bool] using h.mul_card_sub_mul_le_of_fintype hq
 
-/-- **A private mechanism cannot reconstruct**, in real numbers: if `G` is `(ε, δ)`-private for
-Hamming adjacency on databases of `n` rows with `δ ≠ ⊤` and, on every database `d`, `G d` is within
-Hamming distance `r` of `d` with probability at least `q ≥ 0`, then
-`(1 + exp ε) (n - r) q ≤ n (exp ε + δ)`. This is `DifferentiallyPrivate.mul_card_sub_mul_le` for
-`t = ⌊r⌋₊`, moved to `ℝ`. -/
-theorem mul_card_sub_mul_le_real (h : DifferentiallyPrivate HammingAdjacent G ε δ) (hδ : δ ≠ ⊤)
+/-- **A private mechanism cannot reconstruct over any nonempty finite alphabet**, in real numbers:
+if `G : (ι → X) → PMF (ι → X)` is `(ε, δ)`-DP (`δ ≠ ⊤`) and lands within Hamming distance `r` of
+`d` with probability at least `q ≥ 0` on every database `d`, then
+`((|X| - 1) + exp ε) (n - r) q ≤ n (exp ε + (|X| - 1) δ)`. -/
+theorem mul_card_sub_mul_le_real_of_fintype {X : Type*} [Fintype X] [DecidableEq X] [Nonempty X]
+    {G : (ι → X) → PMF (ι → X)} (h : DifferentiallyPrivate HammingAdjacent G ε δ) (hδ : δ ≠ ⊤)
     {r q : ℝ} (hq0 : 0 ≤ q)
     (hq : ∀ d, ENNReal.ofReal q ≤ (G d).toOuterMeasure {c | (hammingDist c d : ℝ) ≤ r}) :
-    (1 + Real.exp ε) * (Fintype.card ι - r) * q ≤ Fintype.card ι * (Real.exp ε + δ.toReal) := by
+    ((Fintype.card X - 1 : ℕ) + Real.exp ε) * (Fintype.card ι - r) * q ≤
+      Fintype.card ι * (Real.exp ε + (Fintype.card X - 1 : ℕ) * δ.toReal) := by
   rcases lt_or_ge r 0 with hr | hr
-  · -- No database is within a negative distance, so `q = 0`.
-    obtain ⟨d⟩ : Nonempty (ι → Bool) := inferInstance
-    have hempty : {c : ι → Bool | (hammingDist c d : ℝ) ≤ r} = ∅ :=
+  · obtain ⟨d⟩ : Nonempty (ι → X) := inferInstance
+    have hempty : {c : ι → X | (hammingDist c d : ℝ) ≤ r} = ∅ :=
       Set.eq_empty_of_forall_notMem fun c hc => (Nat.cast_nonneg _).not_gt (hc.trans_lt hr)
     have hq' : q ≤ 0 := by
       simpa [hempty, ENNReal.ofReal_eq_zero] using hq d
     rw [le_antisymm hq' hq0, mul_zero]
     positivity
   set t := ⌊r⌋₊
-  have hG := h.mul_card_sub_mul_le (t := t) (q := ENNReal.ofReal q) fun d =>
+  have hG := h.mul_card_sub_mul_le_of_fintype (t := t) (q := ENNReal.ofReal q) fun d =>
     (hq d).trans ((G d).toOuterMeasure.mono fun c hc => Nat.le_floor hc)
   ennreal_to_real at hG
   refine le_trans ?_ hG
@@ -298,8 +399,19 @@ theorem mul_card_sub_mul_le_real (h : DifferentiallyPrivate HammingAdjacent G ε
       linarith
     · rw [Nat.sub_eq_zero_of_le htn, Nat.cast_zero]
       linarith [Nat.cast_le (α := ℝ).mpr htn]
-  have h1 : (0 : ℝ) ≤ 1 + Real.exp ε := by positivity
+  have h1 : (0 : ℝ) ≤ (Fintype.card X - 1 : ℕ) + Real.exp ε := by positivity
   gcongr
+
+/-- **A private mechanism cannot reconstruct**, in real numbers: if `G` is `(ε, δ)`-private for
+Hamming adjacency on databases of `n` rows with `δ ≠ ⊤` and, on every database `d`, `G d` is within
+Hamming distance `r` of `d` with probability at least `q ≥ 0`, then
+`(1 + exp ε) (n - r) q ≤ n (exp ε + δ)`. This is `DifferentiallyPrivate.mul_card_sub_mul_le` for
+`t = ⌊r⌋₊`, moved to `ℝ`. -/
+theorem mul_card_sub_mul_le_real (h : DifferentiallyPrivate HammingAdjacent G ε δ) (hδ : δ ≠ ⊤)
+    {r q : ℝ} (hq0 : 0 ≤ q)
+    (hq : ∀ d, ENNReal.ofReal q ≤ (G d).toOuterMeasure {c | (hammingDist c d : ℝ) ≤ r}) :
+    (1 + Real.exp ε) * (Fintype.card ι - r) * q ≤ Fintype.card ι * (Real.exp ε + δ.toReal) := by
+  simpa [Fintype.card_bool] using h.mul_card_sub_mul_le_real_of_fintype hδ hq0 hq
 
 variable {R : Type v} {M : (ι → Bool) → PMF R}
 

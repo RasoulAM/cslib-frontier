@@ -71,4 +71,18 @@ theorem hasFiniteVCDim_of_finite [Finite α] (C : ConceptClass α Bool) : HasFin
   have := Fintype.ofFinite α
   hasFiniteVCDim_iff.mpr ⟨Fintype.card α, fun W _ => W.card_le_univ⟩
 
+/-- If `c ⁻¹' {true} ∩ W = T`, then on any `x ∈ W`, `c x = true` iff `x ∈ T`. -/
+theorem eval_eq_bool_of_inter_eq {c : α → Bool} {W T : Set α}
+    (h : c ⁻¹' {true} ∩ W = T) {x : α} (hx : x ∈ W) :
+    (c x = true) ↔ x ∈ T := by
+  simpa only [Set.mem_inter_iff, Set.mem_preimage, Set.mem_singleton_iff, hx, and_true,
+    eq_iff_iff] using congrArg (x ∈ ·) h
+
+/-- Every class of positive finite VC dimension shatters some finite set of cardinality
+`vcDim C`. -/
+theorem exists_setShatters_card_eq_vcDim {C : ConceptClass α Bool}
+    (hbdd : HasFiniteVCDim C) (hvc : 1 ≤ vcDim C) :
+    ∃ W : Finset α, W.card = vcDim C ∧ SetShatters C ↑W :=
+  Nat.sSup_mem (Set.ne_empty_iff_nonempty.mp fun h => by simp [vcDim, h] at hvc) hbdd
+
 end Cslib.MachineLearning.PACLearning

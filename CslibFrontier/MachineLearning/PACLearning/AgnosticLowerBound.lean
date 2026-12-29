@@ -148,19 +148,6 @@ private theorem two_point_lintegral_le {Ω : Type*} [MeasurableSpace Ω] (Q : Me
       (fun b => by cases b <;> assumption) (fun b => by cases b <;> assumption)
       (fun ω => by simpa only [Fintype.sum_bool, ↓reduceIte, Bool.false_eq_true] using hpt ω)
 
-private theorem eval_eq_bool_of_inter_eq {α : Type*} {c : α → Bool} {W T : Set α}
-    (h : c ⁻¹' {true} ∩ W = T) {x : α} (hx : x ∈ W) :
-    (c x = true) ↔ x ∈ T := by
-  simpa only [Set.mem_inter_iff, Set.mem_preimage, Set.mem_singleton_iff, hx, and_true,
-    eq_iff_iff] using congrArg (x ∈ ·) h
-
-private theorem exists_setShatters_card_eq_vcDim {α : Type*} {C : ConceptClass α Bool}
-    (hbdd : HasFiniteVCDim C) {k : ℕ} (hk : 1 ≤ k) (hvc : k ≤ vcDim C) :
-    ∃ W : Finset α, W.card = vcDim C ∧ SetShatters C ↑W :=
-  Nat.sSup_mem (Set.ne_empty_iff_nonempty.mp fun h => by
-    have : k ≤ 0 := by simpa [vcDim, h] using hvc
-    omega) hbdd
-
 end Helpers
 
 /-! ### Realizable `Ω(log (1 / δ) / ε)` and combined `Ω((d + log (1 / δ)) / ε)` lower bounds -/
@@ -340,7 +327,7 @@ theorem rsampleComplexity_realizable_ge_of_vcDim {C : ConceptClass α Bool}
     (hlearnable : {n : ℕ | IsRPACLearnerFor.{_, _, 0} n ε δ C 𝒟}.Nonempty) :
     (((vcDim C : ℝ) - 1) + 8 * Real.log (1 / (2 * (δ : ℝ)))) / (64 * (ε : ℝ)) ≤
       rsampleComplexity C ε δ 𝒟 := by
-  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd (by omega) hvc
+  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd (by omega)
   rw [← hWcard] at hvc ⊢
   exact realizable_sample_complexity_lower_bound_randomized hW hvc hε hδ h𝒟
     (Nat.sInf_mem hlearnable)
@@ -354,7 +341,7 @@ theorem sampleComplexity_realizable_ge_of_vcDim {C : ConceptClass α Bool}
     (hlearnable : {n : ℕ | IsPACLearnerFor n ε δ C 𝒟}.Nonempty) :
     (((vcDim C : ℝ) - 1) + 8 * Real.log (1 / (2 * (δ : ℝ)))) / (64 * (ε : ℝ)) ≤
       sampleComplexity IsPACLearnerFor C ε δ 𝒟 := by
-  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd (by omega) hvc
+  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd (by omega)
   rw [← hWcard] at hvc ⊢
   exact realizable_sample_complexity_lower_bound hW hvc hε hδ h𝒟 (Nat.sInf_mem hlearnable)
 
@@ -889,7 +876,7 @@ theorem rsampleComplexity_univ_ge_of_vcDim {C : ConceptClass α Bool}
     (hlearnable : {n : ℕ | IsRPACLearnerFor.{_, _, 0} n ε δ C Set.univ}.Nonempty) :
     ((vcDim C : ℝ) + 64 * Real.log (1 / (4 * (δ : ℝ)))) / (1024 * (ε : ℝ) ^ 2) ≤
       rsampleComplexity C ε δ Set.univ := by
-  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd le_rfl hvc
+  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd hvc
   rw [← hWcard] at hvc ⊢
   exact agnostic_sample_complexity_lower_bound_randomized hW (Finset.card_pos.mp hvc) hε hδ
     (Nat.sInf_mem hlearnable)
@@ -902,7 +889,7 @@ theorem sampleComplexity_univ_ge_of_vcDim {C : ConceptClass α Bool}
     (hlearnable : {n : ℕ | IsPACLearnerFor n ε δ C Set.univ}.Nonempty) :
     ((vcDim C : ℝ) + 64 * Real.log (1 / (4 * (δ : ℝ)))) / (1024 * (ε : ℝ) ^ 2) ≤
       sampleComplexity IsPACLearnerFor C ε δ Set.univ := by
-  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd le_rfl hvc
+  obtain ⟨W, hWcard, hW⟩ := exists_setShatters_card_eq_vcDim hbdd hvc
   rw [← hWcard] at hvc ⊢
   exact agnostic_sample_complexity_lower_bound hW (Finset.card_pos.mp hvc) hε hδ
     (Nat.sInf_mem hlearnable)

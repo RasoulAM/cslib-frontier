@@ -164,11 +164,6 @@ theorem AnswersWithin.mono {A : κ → ι → Bool} {y : κ → ℝ} {d : ι →
 
 /-! ### Anti-concentration and the bad event for one pattern -/
 
-/-- The pattern of disagreement of `c` with `d`: `0` where they agree and the sign of `c`
-elsewhere. -/
-private noncomputable def diffPattern (c d : ι → Bool) : ι → SignType :=
-  fun i => if c i = d i then 0 else if c i then -1 else 1
-
 private theorem signDot_sub_signDot (v c d : ι → Bool) :
     signDot v c - signDot v d = 2 * ∑ i, signVal (v i) * (diffPattern c d i : ℝ) := by
   unfold signDot diffPattern
@@ -178,14 +173,6 @@ private theorem signDot_sub_signDot (v c d : ι → Bool) :
     simp only [signVal_true, signVal_false, ite_true, ite_false, Bool.false_eq_true,
       Bool.true_eq_false, SignType.coe_zero, SignType.coe_one, SignType.coe_neg, mul_zero,
       mul_one, mul_neg] <;> ring
-
-private theorem card_ne_zero_diffPattern (c d : ι → Bool) :
-    #{i | diffPattern c d i ≠ 0} = hammingDist c d := by
-  unfold hammingDist diffPattern
-  congr 1
-  ext i
-  simp only [mem_filter, mem_univ, true_and]
-  cases c i <;> cases d i <;> simp
 
 /-- For a pattern with at least `((⌊α⌋₊ + 1) / η) ^ 2` nonzero entries, at most an `η` fraction
 of the queries `v` have `|∑ i, v_i z_i| ≤ α`. -/
