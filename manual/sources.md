@@ -10598,6 +10598,11 @@ For a convex set K and ε > 0, let f(z) be the μ-average of the cutoff of K at 
 Each translated outer strip has mass at most `B = 7 d^(1/4) ε/(r |t|) + 2δ`, so the derivative of f has Lipschitz constant at most `32 B/ε²`.
 [CutoffStein](../CslibFrontier/Foundations/Probability/Gaussian/CutoffStein.lean) bounds the absolute value of the expectation of `(f(sG + a) − f(sG + b)) (⟪u,G⟫² − ‖u‖²)` for standard Gaussian G in the target space by `32 B ‖a − b‖ |s| ‖u‖² √(2/π)/ε²`.
 The [registry entries](../CslibFrontierResults/Entries/ODonnellCutoffStein.lean) record these estimates for the small-noise part of the comparison.
+[WeightedShift](../CslibFrontier/Foundations/Probability/Gaussian/WeightedShift.lean) proves the weighted directional integration by parts identity `E[Dᵥg(G) w(G)] = E[g(G) (w(G) ⟪v,G⟫ − Dᵥw(G))]` for directionally differentiable g and w along v, assuming integrability of `g w`, `(Dᵥg) w`, `g (Dᵥw)` and `g w ⟪v,·⟫` under the standard Gaussian.
+The same identity yields the centered quadratic formula in CutoffStein and controls the change of a weighted Gaussian integral under translation of a bounded continuous test with bounded derivative along the shift.
+[ProjectionMoments](../CslibFrontier/Foundations/Probability/Gaussian/ProjectionMoments.lean) reduces the absolute first moment and all natural powers of a Gaussian projection to scalar Gaussian moments, including the zero direction.
+[ProjectionShift](../CslibFrontier/Foundations/Probability/Gaussian/ProjectionShift.lean) gives bounds of `2 B ‖u‖ ‖v‖` and `4 B ‖u‖² ‖v‖` for a test bounded in absolute value by B, shift v and respective weights `⟪u,G⟫` and `⟪u,G⟫² − ‖u‖²`.
+The [registry](../CslibFrontierResults/Entries/ODonnellProjectionShift.lean) records the general translation estimate and both projection bounds.
 The general third-moment estimate in Theorem 5.38 remains open in this formalization.
 Exercise 5.32 (§5.6, p. 138) asks for the limiting noise stability of the strict upper Hamming balls of Proposition 5.25.
 [HammingBallStability](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallStability.lean) proves convergence to `Λρ(μ, μ)` uniformly over every real threshold `t` and `−1 ≤ ρ ≤ 1`, where `μ = 1 − Φ(t)`.
