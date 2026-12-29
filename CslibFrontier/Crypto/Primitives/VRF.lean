@@ -151,9 +151,7 @@ theorem runGuard_bind [DecidableEq X] {R α β : Type} (forbid : X)
         | none => pure none
         | some a => runGuard forbid O (next a) := by
   simp only [runGuard, OracleComp.interpret_bind, OptionT.run_bind, Option.elimM]
-  congr 1
-  funext o
-  cases o <;> rfl
+  exact congrArg _ (funext fun | none => rfl | some _ => rfl)
 
 /-- A guarded oracle run commutes with uniform sampling steps. -/
 theorem runGuard_sample_unifFin_bind [DecidableEq X] {R α : Type} (forbid : X)
@@ -297,12 +295,7 @@ private theorem bind_filter_ne_eq_pure_false [DecidableEq X] {xStar xGuess : X}
     (hx : xStar ≠ xGuess) (p : PMF (Bool × List X)) :
     p.bind (fun ⟨b, qs⟩ => PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs))) =
       PMF.pure false := by
-  have h : (fun (⟨b, qs⟩ : Bool × List X) =>
-      PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs))) =
-    fun _ => PMF.pure false := by
-    funext ⟨b, qs⟩
-    simp [hx]
-  rw [h, PMF.bind_const]
+  simp only [hx, decide_false, Bool.and_false, Bool.false_and, PMF.bind_const]
 
 private theorem eval_adaptive_at_fixedY [DecidableEq X]
     (vrf : VRF PK SK X Y Proof) (pk : PK) (sk : SK) (xGuess : X) (yStar : Y)
@@ -313,21 +306,16 @@ private theorem eval_adaptive_at_fixedY [DecidableEq X]
           fun ⟨b, qs₂⟩ => PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂))) =
     ProbComp.eval (runWithout xGuess (fun x => pure (vrf.eval sk x.val))
       (adaptiveToSelective xGuess A pk yStar)) := by
-  have hstep1 :
-      (fun (⟨⟨xStar, st⟩, qs₁⟩ : (X × A.State) × List X) =>
-        (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-          fun ⟨b, qs₂⟩ =>
-            PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂))) =
-      (fun (⟨p, qs₁⟩ : (X × A.State) × List X) =>
-        (if xGuess ∈ qs₁ then PMF.pure (none : Option (X × A.State))
-          else PMF.pure (some p)).bind fun
-          | none => PMF.pure false
-          | some ⟨x, st⟩ =>
-            if x = xGuess then
-              ProbComp.eval (runWithout xGuess (fun q => pure (vrf.eval sk q.val))
-                (A.phase2 yStar st))
-            else PMF.pure false) := by
-    funext ⟨⟨xStar, st⟩, qs₁⟩
+  trans ((ProbComp.eval (runLogged (vrf.eval sk) (A.phase1 pk) [])).bind fun ⟨p, qs₁⟩ =>
+    if xGuess ∈ qs₁ then PMF.pure none else PMF.pure (some p)).bind fun
+      | none => PMF.pure false
+      | some ⟨x, st⟩ =>
+        if x = xGuess then
+          ProbComp.eval (runWithout xGuess (fun q => pure (vrf.eval sk q.val))
+            (A.phase2 yStar st))
+        else PMF.pure false
+  · rw [PMF.bind_bind]
+    refine congrArg _ (funext fun ⟨⟨xStar, st⟩, qs₁⟩ => ?_)
     dsimp only
     by_cases hx : xStar = xGuess
     · subst hx
@@ -335,14 +323,14 @@ private theorem eval_adaptive_at_fixedY [DecidableEq X]
       split_ifs <;> simp only [rhl_inline, ↓reduceIte]
     · rw [bind_filter_ne_eq_pure_false hx]
       split_ifs <;> simp only [rhl_inline, hx, ↓reduceIte]
-  rw [hstep1, ← PMF.bind_bind, eval_runLogged_guard_eq_runGuard]
-  simp only [List.not_mem_nil, ↓reduceIte, runWithout, adaptiveToSelective, runGuard_bind,
-    rhl_inline]
-  refine congrArg (PMF.bind _) (funext fun
-    | none => by simp only [rhl_inline, Option.getD_none]
-    | some _ => by
-      dsimp only
-      split_ifs <;> simp only [runGuard_pure, rhl_inline, Option.getD_some])
+  · rw [eval_runLogged_guard_eq_runGuard]
+    simp only [List.not_mem_nil, ↓reduceIte, runWithout, adaptiveToSelective, runGuard_bind,
+      rhl_inline]
+    refine congrArg (PMF.bind _) (funext fun
+      | none => by simp only [rhl_inline, Option.getD_none]
+      | some _ => by
+        dsimp only
+        split_ifs <;> simp only [runGuard_pure, rhl_inline, Option.getD_some])
 
 private theorem eval_adaptive_at_eq_selective [DecidableEq X] [Fintype Y] [Nonempty Y]
     (vrf : VRF PK SK X Y Proof) (isRandom : Bool) (pk : PK) (sk : SK) (xGuess : X)
@@ -382,8 +370,6 @@ theorem adaptiveGame_eq_card_mul_avg_selectiveGame [DecidableEq X] [Fintype X] [
   apply ENNReal.coe_injective
   simp only [Game.succProbability, ENNReal.coe_mul, ENNReal.coe_natCast,
     ENNReal.coe_toNNReal (PMF.apply_ne_top _ _)]
-  have hcard_ne : (Fintype.card X : ENNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have hcard_top : (Fintype.card X : ENNReal) ≠ ⊤ := ENNReal.natCast_ne_top _
   symm
   simp only [selectiveGame, selectiveExperiment, adaptiveGame, adaptiveExperiment,
     ProbComp.eval_bind]
@@ -403,9 +389,11 @@ theorem adaptiveGame_eq_card_mul_avg_selectiveGame [DecidableEq X] [Fintype X] [
   simp only [PMF.bind_apply, PMF.uniformOfFintype_apply, ENNReal.tsum_mul_left]
   rw [tsum_eq_single xStar]
   · simp only [decide_true, Bool.and_true, ← mul_assoc,
-      ENNReal.mul_inv_cancel hcard_ne hcard_top, one_mul]
-  · intro xGuess hx
-    simp [Ne.symm hx]
+      ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr Fintype.card_ne_zero) (ENNReal.natCast_ne_top _),
+      one_mul]
+  · exact fun _ hx => by
+      simp only [Ne.symm hx, decide_false, Bool.and_false, Bool.false_and, PMF.pure_apply,
+        Bool.true_eq_false, ↓reduceIte]
 
 /-- **Generic adaptive-to-selective VRF guessing reduction**: over any finite nonempty domain `X`,
 the full two-stage adaptive distinguishing advantage equals `|X|` times the distinguishing

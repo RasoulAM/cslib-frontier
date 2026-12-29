@@ -8,9 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.Garbling.Games
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Indistinguishability and simulation security of garbling schemes
@@ -164,21 +162,21 @@ private theorem eval_prvSimExperiment_false_prvIndToSim (hCompat : Φ.Compatible
     (S : PrvSimulator Λ) (A : PrvIndAdversary Fn σ) :
     ProbComp.eval (prvSimExperiment G Φ k S (prvIndToSim G Φ A) false) =
       PMF.uniformOfFintype Bool := by
-  simp only [prvSimExperiment, prvIndToSim, ProbComp.eval_uniform, pmf_norm]
-  refine ((PMF.bind_const (ProbComp.eval (A.choose ())) _).symm.trans ?_).symm
-  congr 1 with ⟨pair, st⟩ : 1
-  by_cases hV : prvIndValid G Φ pair
-  · have ⟨hphi, hx₀, hx₁, hev⟩ := hV
-    refine (Game.uniform_bool_bind_map_beq_const ((ProbComp.eval (S (G.ev pair.msg₁.fn
-      pair.msg₁.input) (Φ.phi pair.msg₁.fn))).bind fun view =>
-        ProbComp.eval (A.guess st (some view)))).symm.trans ?_
-    congr 1 with c : 1
-    cases c <;> simp [hV, hx₀, hx₁.trans (hCompat.inLen_eq hphi), hphi, hev, ProbComp.eval_bind,
-      PMF.map, Function.comp_def]
-  · refine (Game.uniform_bool_bind_map_beq_const (ProbComp.eval (A.guess st none))).symm.trans ?_
-    congr 1 with c : 1
-    by_cases hx₀ : pair.msg₀.input.length = G.inLen pair.msg₀.fn <;>
-      simp [hV, hx₀, ProbComp.eval_bind, PMF.bind_const, PMF.map, Function.comp_def]
+  simp only [prvSimExperiment, prvIndToSim, ProbComp.eval_uniform, rhl_inline,
+    ← Game.PRHL.coupled_eq_iff]
+  rhl_bind left with x
+  by_cases hV : prvIndValid G Φ x.1
+  · refine Game.PRHL.coupled_eq_iff.mpr ((congrArg _ (funext fun c => ?_)).trans
+      (Game.uniform_bool_bind_map_beq_const
+        ((S (G.ev x.1.msg₁.fn x.1.msg₁.input) (Φ.phi x.1.msg₁.fn) >>=
+          (A.guess x.2 <| some ·)).eval)))
+    cases c <;> simp only [hV, hV.1, hV.2.1, hV.2.2.1.trans (hCompat.inLen_eq hV.1), hV.2.2.2,
+      ↓reduceIte, Bool.false_eq_true, MessagePair.select, Bool.cond_false, Bool.cond_true,
+      rhl_inline, PMF.map]
+  · refine Game.PRHL.coupled_eq_iff.mpr ((congrArg _ (funext fun c => ?_)).trans
+      (Game.uniform_bool_bind_map_beq_const (A.guess x.2 none).eval))
+    by_cases hx₀ : x.1.msg₀.input.length = G.inLen x.1.msg₀.fn <;>
+      simp only [hV, hx₀, ↓reduceIte, Bool.false_eq_true, rhl_inline, PMF.bind_const, PMF.map]
 
 /-- Against the real garbling, the reduction `prvIndToSim` plays the bit-guessing form of
 `PrvInd` with `A`. -/
@@ -186,16 +184,15 @@ private theorem eval_prvSimExperiment_true_prvIndToSim (hCompat : Φ.Compatible 
     (S : PrvSimulator Λ) (A : PrvIndAdversary Fn σ) :
     ProbComp.eval (prvSimExperiment G Φ k S (prvIndToSim G Φ A) true) =
       ProbComp.eval (Experiment.guessBit (prvIndExperiment G Φ k A)) := by
-  rw [Experiment.eval_guessBit]
-  simp only [prvSimExperiment, prvIndToSim, prvIndExperiment, ProbComp.eval_uniform, pmf_norm]
-  pmf_swap with c
-  congr 1 with ⟨pair, st⟩ : 1
+  simp only [Experiment.eval_guessBit, prvSimExperiment, prvIndToSim, prvIndExperiment,
+    ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left c to_front
+  refine congrArg _ (funext fun c => congrArg _ (funext fun ⟨pair, st⟩ => ?_))
   by_cases hV : prvIndValid G Φ pair
-  · have ⟨hphi, hx₀, hx₁, _⟩ := hV
-    cases c <;> simp [hV, hx₀, hx₁.trans (hCompat.inLen_eq hphi), ProbComp.eval_bind, PMF.map,
-      Function.comp_def]
+  · cases c <;> simp only [hV, hV.2.1, hV.2.2.1.trans (hCompat.inLen_eq hV.1), ↓reduceIte,
+      MessagePair.select, Bool.cond_false, Bool.cond_true, rhl_inline, PMF.map]
   · by_cases hx₀ : pair.msg₀.input.length = G.inLen pair.msg₀.fn <;>
-      simp [hV, hx₀, ProbComp.eval_bind, PMF.bind_const, PMF.map, Function.comp_def]
+      simp only [hV, hx₀, ↓reduceIte, rhl_inline, PMF.bind_const, PMF.map]
 
 /-- Step toward [BellareHoangRogaway2012], Proposition 2(1) (open, #5293), not the cited result: at
 a fixed security parameter, the `prv.ind` advantage of `A` is twice the `prv.sim` advantage of the
@@ -226,7 +223,7 @@ theorem eval_prvSimExperiment_prvSimFromInverter (hCompat : Φ.Compatible G)
     (b : Bool) :
     ProbComp.eval (prvSimExperiment G Φ k (prvSimFromInverter G k M) B b) =
       ProbComp.eval (prvIndExperiment G Φ k (prvSimToInd G Φ M B) b) := by
-  simp only [prvSimExperiment, prvIndExperiment, prvSimFromInverter, prvSimToInd, pmf_norm]
+  simp only [prvSimExperiment, prvIndExperiment, prvSimFromInverter, prvSimToInd, rhl_inline]
   congr 1 with ⟨q, st⟩ : 1
   have hvalid_iff :
       prvIndValid G Φ ⟨M (Φ.phi q.fn) (G.ev q.fn q.input), q⟩ ↔ q.input.length = G.inLen q.fn :=
@@ -234,8 +231,9 @@ theorem eval_prvSimExperiment_prvSimFromInverter (hCompat : Φ.Compatible G)
       let ⟨hphi, hx₀, hev⟩ := hInv q.fn q.input hx
       ⟨hphi, hx₀, hx.trans (hCompat.inLen_eq hphi.symm), hev⟩⟩
   by_cases hx : q.input.length = G.inLen q.fn
-  · cases b <;> simp [hx, hvalid_iff.mpr hx]
-  · simp [hx, mt hvalid_iff.mp hx]
+  · cases b <;> simp only [hx, hvalid_iff.mpr hx, ↓reduceIte, MessagePair.select,
+      Bool.false_eq_true, Bool.cond_false, Bool.cond_true]
+  · simp only [hx, mt hvalid_iff.mp hx, ↓reduceIte]
 
 /-- Step toward [BellareHoangRogaway2012], Proposition 2(2) (open, #5293), not the cited result: at
 a fixed security parameter, against the simulator built from an `ev`-inverter `M`, the `prv.sim`
@@ -281,20 +279,19 @@ private theorem eval_obvSimExperiment_false_obvIndToSim (hCompat : Φ.Compatible
     (S : ObvSimulator Λ) (A : ObvIndAdversary Fn σ) :
     ProbComp.eval (obvSimExperiment G Φ k S (obvIndToSim G Φ A) false) =
       PMF.uniformOfFintype Bool := by
-  simp only [obvSimExperiment, obvIndToSim, ProbComp.eval_uniform, pmf_norm]
-  refine ((PMF.bind_const (ProbComp.eval (A.choose ())) _).symm.trans ?_).symm
-  congr 1 with ⟨pair, st⟩ : 1
-  by_cases hV : obvIndValid G Φ pair
-  · have ⟨hphi, hx₀, hx₁⟩ := hV
-    refine (Game.uniform_bool_bind_map_beq_const ((ProbComp.eval (S (Φ.phi pair.msg₁.fn))).bind
-      fun view => ProbComp.eval (A.guess st (some view)))).symm.trans ?_
-    congr 1 with c : 1
-    cases c <;> simp [hV, hx₀, hx₁.trans (hCompat.inLen_eq hphi), hphi, ProbComp.eval_bind,
-      PMF.map, Function.comp_def]
-  · refine (Game.uniform_bool_bind_map_beq_const (ProbComp.eval (A.guess st none))).symm.trans ?_
-    congr 1 with c : 1
-    by_cases hx₀ : pair.msg₀.input.length = G.inLen pair.msg₀.fn <;>
-      simp [hV, hx₀, ProbComp.eval_bind, PMF.bind_const, PMF.map, Function.comp_def]
+  simp only [obvSimExperiment, obvIndToSim, ProbComp.eval_uniform, rhl_inline,
+    ← Game.PRHL.coupled_eq_iff]
+  rhl_bind left with x
+  by_cases hV : obvIndValid G Φ x.1
+  · refine Game.PRHL.coupled_eq_iff.mpr ((congrArg _ (funext fun c => ?_)).trans
+      (Game.uniform_bool_bind_map_beq_const
+        ((S (Φ.phi x.1.msg₁.fn) >>= (A.guess x.2 <| some ·)).eval)))
+    cases c <;> simp only [hV, hV.1, hV.2.1, hV.2.2.trans (hCompat.inLen_eq hV.1), ↓reduceIte,
+      Bool.false_eq_true, MessagePair.select, Bool.cond_false, Bool.cond_true, rhl_inline, PMF.map]
+  · refine Game.PRHL.coupled_eq_iff.mpr ((congrArg _ (funext fun c => ?_)).trans
+      (Game.uniform_bool_bind_map_beq_const (A.guess x.2 none).eval))
+    by_cases hx₀ : x.1.msg₀.input.length = G.inLen x.1.msg₀.fn <;>
+      simp only [hV, hx₀, ↓reduceIte, Bool.false_eq_true, rhl_inline, PMF.bind_const, PMF.map]
 
 /-- Against the real garbling, the reduction `obvIndToSim` plays the bit-guessing form of
 `ObvInd` with `A`. -/
@@ -302,16 +299,15 @@ private theorem eval_obvSimExperiment_true_obvIndToSim (hCompat : Φ.Compatible 
     (S : ObvSimulator Λ) (A : ObvIndAdversary Fn σ) :
     ProbComp.eval (obvSimExperiment G Φ k S (obvIndToSim G Φ A) true) =
       ProbComp.eval (Experiment.guessBit (obvIndExperiment G Φ k A)) := by
-  rw [Experiment.eval_guessBit]
-  simp only [obvSimExperiment, obvIndToSim, obvIndExperiment, ProbComp.eval_uniform, pmf_norm]
-  pmf_swap with c
-  congr 1 with ⟨pair, st⟩ : 1
+  simp only [Experiment.eval_guessBit, obvSimExperiment, obvIndToSim, obvIndExperiment,
+    ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left c to_front
+  refine congrArg _ (funext fun c => congrArg _ (funext fun ⟨pair, st⟩ => ?_))
   by_cases hV : obvIndValid G Φ pair
-  · have ⟨hphi, hx₀, hx₁⟩ := hV
-    cases c <;> simp [hV, hx₀, hx₁.trans (hCompat.inLen_eq hphi), ProbComp.eval_bind, PMF.map,
-      Function.comp_def]
+  · cases c <;> simp only [hV, hV.2.1, hV.2.2.trans (hCompat.inLen_eq hV.1), ↓reduceIte,
+      MessagePair.select, Bool.cond_false, Bool.cond_true, rhl_inline, PMF.map]
   · by_cases hx₀ : pair.msg₀.input.length = G.inLen pair.msg₀.fn <;>
-      simp [hV, hx₀, ProbComp.eval_bind, PMF.bind_const, PMF.map, Function.comp_def]
+      simp only [hV, hx₀, ↓reduceIte, rhl_inline, PMF.bind_const, PMF.map]
 
 /-- Step toward [BellareHoangRogaway2012], Proposition 3(1) (open, #5293), not the cited result: at
 a fixed security parameter, the `obv.ind` advantage of `A` is twice the `obv.sim` advantage of the
@@ -342,15 +338,16 @@ theorem eval_obvSimExperiment_obvSimFromInverter (hCompat : Φ.Compatible G) {M 
     (hInv : Φ.IsInverter M) (k : ℕ) (B : ObvSimAdversary Fn σ) (b : Bool) :
     ProbComp.eval (obvSimExperiment G Φ k (obvSimFromInverter G k M) B b) =
       ProbComp.eval (obvIndExperiment G Φ k (obvSimToInd G Φ M B) b) := by
-  simp only [obvSimExperiment, obvIndExperiment, obvSimFromInverter, obvSimToInd, pmf_norm]
+  simp only [obvSimExperiment, obvIndExperiment, obvSimFromInverter, obvSimToInd, rhl_inline]
   congr 1 with ⟨q, st⟩ : 1
   have hvalid_iff :
       obvIndValid G Φ ⟨obvInverterQuery G M (Φ.phi q.fn), q⟩ ↔ q.input.length = G.inLen q.fn :=
     ⟨fun ⟨hphi, _, hx⟩ => hx.trans (hCompat.inLen_eq hphi), fun hx =>
       ⟨hInv q.fn, List.length_replicate, hx.trans (hCompat.inLen_eq (hInv q.fn).symm)⟩⟩
   by_cases hx : q.input.length = G.inLen q.fn
-  · cases b <;> simp [hx, hvalid_iff.mpr hx]
-  · simp [hx, mt hvalid_iff.mp hx]
+  · cases b <;> simp only [hx, hvalid_iff.mpr hx, ↓reduceIte, MessagePair.select,
+      Bool.false_eq_true, Bool.cond_false, Bool.cond_true]
+  · simp only [hx, mt hvalid_iff.mp hx, ↓reduceIte]
 
 /-- Step toward [BellareHoangRogaway2012], Proposition 3(2) (open, #5293), not the cited result: at
 a fixed security parameter, against the simulator built from an inverter `M` of the side

@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Basic
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Correlation-robust hash families
@@ -88,9 +87,9 @@ noncomputable abbrev advantage [Fintype K] [Nonempty K] [Add K] [Fintype L] [Non
 theorem realGame_add_const [AddGroup K] [Fintype K]
     (H : Fin m → K → L) (c : K) (A : Adversary m K L) :
     realGame (fun j x => H j (x + c)) A = realGame H A := by
-  simp only [rhl_inline, realGame, ProbComp.eval_uniform]
-  relabel_uniform (Equiv.addRight c) with s
-  simp [Equiv.addRight, add_assoc]
+  simp only [rhl_inline, realGame, ProbComp.eval_uniform, ← Game.PRHL.coupled_eq_iff]
+  rhl_rnd using Equiv.addRight c with s
+  simpa only [Equiv.coe_addRight, add_assoc] using Game.PRHL.rhl_rnd_eq _
 
 /-- **Exact `1`-query bijective uniformity:** when `m = 1` and `H 0` is a bijection, `realGame H A`
 is identically equal to `idealGame A` for every adversary `A` (original library theorem
@@ -99,12 +98,11 @@ theorem realGame_oneQuery_eq_idealGame_of_bijective [AddGroup K] [Fintype K]
     [Fintype L] [Nonempty L] (H : Fin 1 → K → L) (hbij : Function.Bijective (H 0))
     (A : Adversary 1 K L) :
     realGame H A = idealGame A := by
-  simp only [rhl_inline, realGame, idealGame, ProbComp.eval_uniform]
+  simp only [rhl_inline, realGame, idealGame, ProbComp.eval_uniform, ← Game.PRHL.coupled_eq_iff]
   rhl_swap left t to_front
-  refine congrArg (PMF.bind _) (funext fun t => ?_)
-  relabel_uniform ((Equiv.addLeft (t 0)).trans
-    ((Equiv.ofBijective (H 0) hbij).trans (Equiv.funUnique (Fin 1) L).symm)) with s
-  exact congrArg (fun u => ProbComp.eval (A (t, u)))
-    (funext fun j => congrArg (fun i => H i (t i + s)) (Fin.eq_zero j))
+  rhl_rnd with t
+  rhl_rnd using (Equiv.addLeft (t 0)).trans
+    ((Equiv.ofBijective (H 0) hbij).trans (Equiv.funUnique (Fin 1) L).symm) with s
+  exact (funext fun j => congrArg (fun i => H i (t i + s)) (Fin.eq_zero j)) ▸ Game.PRHL.rhl_rnd_eq _
 
 end Cslib.Crypto.CorrelationRobust

@@ -98,18 +98,15 @@ private noncomputable def spongeCompleteCache {M R : Type} [DecidableEq M]
 private theorem spongeFillMsg_congr {M R : Type} [DecidableEq M] [Fintype R] [Nonempty R] {k : ℕ}
     {c₁ c₂ : List ((M × Fin (k + 1)) × R)} {m : M}
     (h : ∀ j, c₁.lookup (m, j) = c₂.lookup (m, j)) :
-    spongeFillMsg c₁ m = spongeFillMsg c₂ m := by
-  unfold spongeFillMsg
-  congr 1 with j
-  rw [h j]
+    spongeFillMsg c₁ m = spongeFillMsg c₂ m :=
+  congrArg Probability.PMF.pi (funext fun j => by rw [h j])
 
 private theorem spongeFillMsg_eq_uniform {M R : Type} [DecidableEq M] [Fintype R] [Nonempty R]
     {k : ℕ} {c : List ((M × Fin (k + 1)) × R)} {m : M} (h : ∀ j, c.lookup (m, j) = none) :
     spongeFillMsg c m = PMF.uniformOfFintype (Fin (k + 1) → R) := by
-  have heq : (fun j : Fin (k + 1) => match c.lookup (m, j) with
+  rw [spongeFillMsg, show (fun j : Fin (k + 1) => match c.lookup (m, j) with
       | some r => PMF.pure r | none => PMF.uniformOfFintype R) =
-      fun _ => PMF.uniformOfFintype R := funext fun j => by simp [h j]
-  rw [spongeFillMsg, heq]
+      fun _ => PMF.uniformOfFintype R from funext fun j => by simp only [h j]]
   exact Probability.PMF.pi_uniformOfFintype
 
 private theorem spongeFillMsg_eq_pure {M R : Type} [DecidableEq M] [Fintype R] [Nonempty R]
@@ -121,10 +118,10 @@ private theorem spongeFillMsg_eq_pure {M R : Type} [DecidableEq M] [Fintype R] [
   simp only [spongeFillMsg, Probability.PMF.pi_apply, h, PMF.pure_apply]
   by_cases heq : d' = d
   · subst heq
-    simp
+    simp only [↓reduceIte, Finset.prod_const_one]
   · simp only [heq, ↓reduceIte]
     obtain ⟨j, hj⟩ : ∃ j, d' j ≠ d j := by simpa only [funext_iff, not_forall] using heq
-    exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp [hj])
+    exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp only [hj, ↓reduceIte])
 
 private theorem spongeCompleteOn_congr {M R : Type} [DecidableEq M] [Fintype R] [Nonempty R]
     {k : ℕ} {c₁ c₂ : List ((M × Fin (k + 1)) × R)} {ms : List M}
@@ -146,8 +143,8 @@ private theorem spongeCompleteOn_support_none {M R : Type} [DecidableEq M] [Fint
     cache m = none := by
   induction ms generalizing cache with
   | nil =>
-    supp_cases hcache [spongeCompleteOn]
-    rfl
+    exact (Set.mem_singleton_iff.mp
+      (by simpa only [spongeCompleteOn, PMF.support_pure] using hcache)) ▸ rfl
   | cons a ms ih =>
     have hma : m ≠ a := fun heq => hm (heq ▸ List.mem_cons_self)
     have hmms : m ∉ ms := fun h => hm (List.mem_cons_of_mem _ h)
@@ -164,7 +161,7 @@ private theorem spongeCompleteOn_cons_mem_pull {M R : Type} [DecidableEq M] [Fin
       (spongeCompleteOn c (ms.filter (· ≠ m))).bind fun cache =>
         (spongeFillMsg c m).map fun d => Function.update cache m (some d) := by
   induction ms with
-  | nil => simp at hm
+  | nil => exact absurd hm List.not_mem_nil
   | cons a ms ih =>
     by_cases ham : a = m
     · subst ham
@@ -178,7 +175,8 @@ private theorem spongeCompleteOn_cons_mem_pull {M R : Type} [DecidableEq M] [Fin
           List.filter_eq_self.mpr fun x hx => decide_eq_true fun heq => hmem (heq ▸ hx)
         simp only [hmem, ↓reduceIte, hfilt]
     · have hmms : m ∈ ms := (List.mem_cons.mp hm).resolve_left (Ne.symm ham)
-      have ha_mem : a ∈ ms.filter (· ≠ m) ↔ a ∈ ms := by simp [ham]
+      have ha_mem : a ∈ ms.filter (· ≠ m) ↔ a ∈ ms := by
+        simp only [List.mem_filter, ne_eq, ham, not_false_eq_true, decide_true, and_true]
       simp only [List.filter_cons, ne_eq, ham, not_false_eq_true, decide_true, ↓reduceIte]
       conv_lhs => unfold spongeCompleteOn
       conv_rhs => arg 1; unfold spongeCompleteOn
@@ -206,10 +204,11 @@ private theorem spongeCompleteCache_answer {M R : Type} [DecidableEq M] [Fintype
       cases hl : c.lookup (m, i) with
       | none => rfl
       | some v => exact absurd (List.mem_map.mpr ⟨_, List.mem_of_lookup_eq_some hl, rfl⟩) hm
-    simp only [hfilt, spongeCompleteCache, rhl_inline]
-    refine Probability.PMF.bind_congr_on_support _ _ _ fun cache hcache => ?_
-    rw [RandomOracle.answer_of_none _ _ m (spongeCompleteOn_support_none c _ hcache hm),
+    simp only [hfilt, spongeCompleteCache, rhl_inline, ← Game.PRHL.coupled_eq_iff]
+    rhl_bind with cache
+    rw [RandomOracle.answer_of_none _ _ m (spongeCompleteOn_support_none c _ cache_mem hm),
       spongeFillMsg_eq_uniform hnone]
+    exact Game.PRHL.rhl_rnd_eq _
 
 private theorem spongeFillMsg_bind_cons {M R : Type} [DecidableEq M] [Fintype R] [Nonempty R]
     {k : ℕ} (c : List ((M × Fin (k + 1)) × R)) (m : M) (j : Fin (k + 1))
@@ -224,10 +223,12 @@ private theorem spongeFillMsg_bind_cons {M R : Type} [DecidableEq M] [Fintype R]
     unfold spongeFillMsg
     congr 1 with i
     by_cases hij : i = j
-    · subst hij; simp
-    · simp [Function.update_of_ne hij, List.lookup_cons_of_ne (fun h => hij (Prod.mk.inj h).2)]
+    · subst hij
+      simp only [List.lookup_cons_self, Function.update_self]
+    · simp only [Function.update_of_ne hij,
+        List.lookup_cons_of_ne (fun h => hij (Prod.mk.inj h).2)]
   simp_rw [hfill]
-  simpa [spongeFillMsg, hc] using Probability.PMF.pi_bind_update_pair
+  simpa only [spongeFillMsg, hc] using Probability.PMF.pi_bind_update_pair
     (fun i : Fin (k + 1) => match c.lookup (m, i) with
       | some v => PMF.pure v | none => PMF.uniformOfFintype R) j
 
@@ -266,14 +267,14 @@ private theorem spongeCompleteCache_step_P_hit {M R : Type} [DecidableEq M] [Fin
           fun (d, cache') => (d j, cache') := by
   have hm : m ∈ c.map (·.1.1) := List.mem_map.mpr ⟨_, List.mem_of_lookup_eq_some hc, rfl⟩
   rw [← PMF.map_bind, spongeCompleteCache_answer]
-  simp only [spongeCompleteCache, rhl_inline, spongeCompleteOn_cons_mem_pull c m _ hm]
-  congr 1
-  funext cache
-  refine Probability.PMF.bind_congr_on_support _ _ _ fun d hd => ?_
+  simp only [spongeCompleteCache, rhl_inline, spongeCompleteOn_cons_mem_pull c m _ hm,
+    ← Game.PRHL.coupled_eq_iff]
+  rhl_bind with cache
+  rhl_bind with d
   have hdj : d j = r := by
-    have h := (Probability.PMF.mem_support_pi_iff _ _).mp hd j
-    simpa [hc] using h
-  simp [hdj]
+    simpa only [hc, PMF.mem_support_pure_iff] using
+      (Probability.PMF.mem_support_pi_iff _ _).mp d_mem j
+  simpa only [hdj] using Game.PRHL.rhl_rnd_eq _
 
 theorem spongeInsertMissing_lookup {M R : Type} [DecidableEq M] {k : ℕ}
     (m : M) (d : Fin (k + 1) → R) (c : List ((M × Fin (k + 1)) × R))
@@ -307,12 +308,12 @@ theorem spongeInsertMissing_lookup {M R : Type} [DecidableEq M] {k : ℕ}
         | some v =>
           exact ⟨hacc, hacc j₀ v hlu ▸ hlu, fun _ _ h => h, fun _ _ _ => rfl, fun _ h => h⟩
         | none =>
-          refine ⟨fun j r hl => ?_, by simp, fun j r hl => ?_,
+          refine ⟨fun j r hl => ?_, List.lookup_cons_self, fun j r hl => ?_,
             fun m' j hne => List.lookup_cons_of_ne fun h => hne (Prod.mk.inj h).1,
             fun _ he => List.mem_cons_of_mem _ he⟩
           · by_cases hjj : j = j₀
             · subst hjj
-              simpa using hl
+              exact Option.some.inj (List.lookup_cons_self.symm.trans hl)
             · rw [List.lookup_cons_of_ne fun h => hjj (Prod.mk.inj h).2] at hl
               exact hacc j r hl
           · have hne : (m, j) ≠ (m, j₀) := fun h => by cases hlu.symm.trans (h ▸ hl)
@@ -352,7 +353,8 @@ private theorem spongeCompleteCache_step_H {M R : Type} [DecidableEq M] [Fintype
     exact hfold (List.finRange (k + 1)) c
   rw [Probability.PMF.bind_congr_on_support _ _ _ fun d hd => by
     have hagree : ∀ j r, c.lookup (m, j) = some r → d j = r := fun j r hl => by
-      simpa [hl] using (Probability.PMF.mem_support_pi_iff _ _).mp hd j
+      simpa only [hl, PMF.mem_support_pure_iff] using
+        (Probability.PMF.mem_support_pi_iff _ _).mp hd j
     obtain ⟨hall, hother, _, hmem⟩ := spongeInsertMissing_lookup m d c hagree
     have hcc : spongeCompleteCache (spongeInsertMissing m d c) =
         (spongeCompleteOn c ((c.map (·.1.1)).filter (· ≠ m))).map
@@ -381,14 +383,18 @@ theorem spongeWalk_append {R C : Type} [AddGroup R] [DecidableEq R] [DecidableEq
   | nil => rfl
   | cons x xs ih =>
     simp only [List.cons_append, spongeWalk]
-    cases T.lookup (st.1 + x, st.2) <;> simp [ih]
+    cases T.lookup (st.1 + x, st.2) with
+    | none => rfl
+    | some _ => exact ih _
 
 theorem spongeWalk_concat {R C : Type} [AddGroup R] [DecidableEq R] [DecidableEq C]
     (T : List ((R × C) × (R × C))) (st : R × C) (a : List R) (b : R) :
     spongeWalk T st (a ++ [b]) =
       (spongeWalk T st a).bind fun st' => T.lookup (st'.1 + b, st'.2) := by
   rw [spongeWalk_append]
-  cases spongeWalk T st a <;> simp [spongeWalk]
+  cases spongeWalk T st a with
+  | none => rfl
+  | some _ => simp only [spongeWalk, Option.bind_fun_some]
 
 theorem spongeWalk_mono_of_sub {R C : Type} [AddGroup R] [DecidableEq R] [DecidableEq C]
     {T₁ T₂ : List ((R × C) × (R × C))} (hsub : ∀ e ∈ T₁, e ∈ T₂)
@@ -429,7 +435,8 @@ theorem spongeWalk_cons_preserve {R C : Type} [AddGroup R] [DecidableEq R] [Deci
 theorem spongeTouchedCapBool_eq_true_iff {R C : Type} [Zero C] [DecidableEq C]
     (T : List ((R × C) × (R × C))) (c : C) :
     spongeTouchedCapBool T c = true ↔ spongeTouchedCap T c := by
-  simp [spongeTouchedCapBool, spongeTouchedCap]
+  simp only [spongeTouchedCapBool, spongeTouchedCap, Bool.or_eq_true, decide_eq_true_eq,
+    List.any_eq_true]
 
 /-! ### Coupled state and unified two-phase execution -/
 
@@ -616,22 +623,19 @@ theorem spongeFwdStep_support_cases {M R C : Type} [DecidableEq M]
   cases h1 : st.table.lookup x <;> simp only [h1] at hmem
   · cases h2 : st.capTree x.2 <;> simp only [h2] at hmem
     · supp_cases hmem
-      exact Or.inr (Or.inl ⟨rfl, fun _ _ h => by simp at h, by simp [spongeStepFwdOffTree]⟩)
+      exact Or.inr (Or.inl ⟨rfl, (fun _ _ h => nomatch h), rfl⟩)
     · rename_i pair
       rcases pair with ⟨prevR, pref⟩
       cases h3 : spongeDecodePos k padInv (pref ++ [-prevR + x.1]) <;> simp only [h3] at hmem
       · supp_cases hmem
-        exact Or.inr (Or.inl ⟨rfl, fun pR pr h => by cases h; exact h3,
-          by simp [spongeStepFwdOnTree]⟩)
+        exact Or.inr (Or.inl ⟨rfl, fun _ _ h => match h with | rfl => h3, rfl⟩)
       · rename_i mj
         rcases mj with ⟨m, j⟩
         cases h4 : st.cacheF.lookup (m, j) <;> simp only [h4] at hmem
         · supp_cases hmem
-          exact Or.inr (Or.inr (Or.inr ⟨rfl, prevR, pref, m, j, rfl, h3, h4,
-            by simp [spongeStepFwdDecodeMiss]⟩))
+          exact Or.inr (Or.inr (Or.inr ⟨rfl, prevR, pref, m, j, rfl, h3, h4, rfl⟩))
         · supp_cases hmem
-          exact Or.inr (Or.inr (Or.inl ⟨rfl, prevR, pref, m, j, rfl, h3, h4,
-            by simp [spongeStepFwdOnTree]⟩))
+          exact Or.inr (Or.inr (Or.inl ⟨rfl, prevR, pref, m, j, rfl, h3, h4, rfl⟩))
   · supp_cases hmem
     exact Or.inl ⟨rfl, rfl⟩
 
@@ -808,13 +812,15 @@ private theorem spongeUniformRC_bad_bind_le {M R C : Type} [Fintype R] [Nonempty
         (PMF.uniformOfFintype C).map fun yc => ((yr, yc), F (yr, yc))).toOuterMeasure
           {x | x.2.bad = true} ≤
       (2 * T.length + 1 : ℕ) * (Fintype.card C : ℝ≥0∞)⁻¹ := by
-  simpa using Probability.PMF.toOuterMeasure_bind_le_add (PMF.uniformOfFintype R)
+  simpa only [MeasureTheory.measure_empty, zero_add] using
+    Probability.PMF.toOuterMeasure_bind_le_add
+    (PMF.uniformOfFintype R)
     (fun yr => (PMF.uniformOfFintype C).map fun yc => ((yr, yc), F (yr, yc)))
     ∅ {x | x.2.bad = true} ((2 * T.length + 1 : ℕ) * (Fintype.card C : ℝ≥0∞)⁻¹)
     fun yr _ _ => toOuterMeasure_uniformOfFintype_touched_le (0 : C)
       (fun p : (R × C) × (R × C) => p.1.2) (fun p : (R × C) × (R × C) => p.2.2) T (yr, ·)
       (fun yc => F (yr, yc)) (fun s : SpongeCoupledState M R C k => s.bad = true)
-      fun yc hy => (spongeTouchedCapBool_eq_true_iff T yc).mp (by simpa [hF (yr, yc)] using hy)
+      fun yc hy => (spongeTouchedCapBool_eq_true_iff T yc).mp (hF (yr, yc) ▸ hy)
 
 private theorem spongeFwdStep_bad_le {M R C : Type} [DecidableEq M]
     [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
@@ -825,7 +831,8 @@ private theorem spongeFwdStep_bad_le {M R C : Type} [DecidableEq M]
       (2 * st.table.length + 1 : ℕ) * (Fintype.card C : ℝ≥0∞)⁻¹ := by
   unfold spongeCoupledFwdStep
   split
-  · simp [hs, PMF.toOuterMeasure_pure_apply]
+  · simp only [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq, hs, Bool.false_eq_true,
+      ↓reduceIte, zero_le]
   · split
     · dsimp only
       split
@@ -834,11 +841,13 @@ private theorem spongeFwdStep_bad_le {M R C : Type} [DecidableEq M]
             (fun p : (R × C) × (R × C) => p.1.2) (fun p : (R × C) × (R × C) => p.2.2)
             st.table (_, ·) _ (fun s : SpongeCoupledState M R C k => s.bad = true)
             fun yc hy => (spongeTouchedCapBool_eq_true_iff st.table yc).mp
-              (by simpa [spongeStepFwdOnTree, hs] using hy)
+              (by simpa only [spongeStepFwdOnTree, hs, Bool.false_or] using hy)
         · exact spongeUniformRC_bad_bind_le st.table _ fun _ => by
-            simp [spongeStepFwdDecodeMiss, hs]
-      · exact spongeUniformRC_bad_bind_le st.table _ fun _ => by simp [spongeStepFwdOnTree, hs]
-    · exact spongeUniformRC_bad_bind_le st.table _ fun _ => by simp [spongeStepFwdOffTree, hs]
+            simp only [spongeStepFwdDecodeMiss, hs, Bool.false_or]
+      · exact spongeUniformRC_bad_bind_le st.table _ fun _ => by
+          simp only [spongeStepFwdOnTree, hs, Bool.false_or]
+    · exact spongeUniformRC_bad_bind_le st.table _ fun _ => by
+        simp only [spongeStepFwdOffTree, hs, Bool.false_or]
 
 theorem spongeFwdStep_grow {M R C : Type} [DecidableEq M]
     [AddGroup R] [Fintype R] [Nonempty R] [DecidableEq R]
@@ -856,13 +865,13 @@ theorem spongeFwdStep_grow {M R C : Type} [DecidableEq M]
   · rw [heq]
     exact ⟨Nat.le_succ _, id, fun _ h => h, List.mem_of_lookup_eq_some hlu, fun _ h => h, rfl⟩
   · rw [heq]
-    exact ⟨le_rfl, fun h => by simp [h], fun _ h => List.mem_cons_of_mem _ h,
+    exact ⟨le_rfl, fun h => by simp only [h, Bool.true_or], fun _ h => List.mem_cons_of_mem _ h,
       List.mem_cons_self, fun _ h => h, rfl⟩
   · rw [heq]
-    exact ⟨le_rfl, fun h => by simp [h], fun _ h => List.mem_cons_of_mem _ h,
+    exact ⟨le_rfl, fun h => by simp only [h, Bool.true_or], fun _ h => List.mem_cons_of_mem _ h,
       List.mem_cons_self, fun _ h => h, rfl⟩
   · rw [heq]
-    exact ⟨le_rfl, fun h => by simp [h], fun _ h => List.mem_cons_of_mem _ h,
+    exact ⟨le_rfl, fun h => by simp only [h, Bool.true_or], fun _ h => List.mem_cons_of_mem _ h,
       List.mem_cons_self, fun _ h => List.mem_cons_of_mem _ h, rfl⟩
 
 private theorem spongePhase2Blocks_eq_foldlM {M R C : Type} [DecidableEq M]
@@ -890,7 +899,7 @@ theorem spongePhase2Blocks_grow {M R C : Type} [DecidableEq M]
   induction bs generalizing cur st with
   | nil =>
     supp_cases hx [spongePhase2Blocks, StateT.run_pure]
-    exact ⟨by simp, id, fun _ h => h, fun _ h => h, rfl⟩
+    exact ⟨le_rfl, id, fun _ h => h, fun _ h => h, rfl⟩
   | cons b bs ih =>
     supp_cases hx [spongePhase2Blocks, StateT.run_bind] with ⟨y, hy, hrest⟩
     obtain ⟨hl1, hb1, ht1, _, hc1, hq1⟩ := spongeFwdStep_grow k padInv (cur.1 + b, cur.2) st y hy
@@ -928,12 +937,10 @@ private theorem spongePhase2All_bad_le {M R C : Type} [DecidableEq M]
       spongePhase2Blocks k padInv ((0 : R), (0 : C)) (pad m ++ List.replicate k 0))
     (bad := fun s => s.bad = true) (fun m => (pad m).length + k) (fun s => s.table.length)
     (Fintype.card C : ℝ≥0∞)⁻¹ (fun _ m s hs' => ?_) (fun _ m s _ x hx _ => ?_)
-    ms () st (by simp [hs])
-  · rw [show (((fun _ : R × C => ()) <$>
-        spongePhase2Blocks k padInv (0, 0) (pad m ++ List.replicate k 0)) s) =
-        ((spongePhase2Blocks k padInv (0, 0) (pad m ++ List.replicate k 0)).run s).map
-          (fun x => ((), x.2)) from rfl,
-      PMF.toOuterMeasure_map_apply, spongePhase2Blocks_eq_foldlM]
+    ms () st (Bool.eq_false_iff.mp hs)
+  · change (((spongePhase2Blocks k padInv (0, 0) (pad m ++ List.replicate k 0)).run s).map
+      fun x => ((), x.2)).toOuterMeasure {z | z.2.bad = true} ≤ _
+    rw [PMF.toOuterMeasure_map_apply, spongePhase2Blocks_eq_foldlM]
     have hblks := Cslib.OracleComp.foldlM_toOuterMeasure_bad_quad_le
       (fun acc b => spongeCoupledFwdStep k padInv (acc.1 + b, acc.2))
       (fun s => s.bad = true) (fun _ => 1) (fun s => s.table.length) (Fintype.card C : ℝ≥0∞)⁻¹
@@ -979,53 +986,45 @@ theorem spongeCoupledRun_bad_le {M R C : Type} [DecidableEq M]
     (hQ : D.CostBounded (spongeRPCost pad k) Q) :
     (spongeCoupledRun pad k padInv D).toOuterMeasure {z | z.2.bad = true} ≤
       ((Q ^ 2 : ℕ) : ℝ≥0∞) * (Fintype.card C : ℝ≥0∞)⁻¹ := by
-  have h : (spongeCoupledRun pad k padInv D).toOuterMeasure {z | z.2.bad = true} ≤
-      ((Q + ((spongeCoupledInit (M := M) (R := R) (C := C) (k := k)).hQueries.map
-        fun m => (pad m).length + k).sum) *
-        (2 * (spongeCoupledInit (M := M) (R := R) (C := C) (k := k)).table.length + Q +
-          ((spongeCoupledInit (M := M) (R := R) (C := C) (k := k)).hQueries.map
-            fun m => (pad m).length + k).sum) : ℕ) * (Fintype.card C : ℝ≥0∞)⁻¹ := by
-    unfold spongeCoupledRun spongeCoupledFrom
-    refine indiffCoupled_bad_le (fun m => (pad m).length + k) (spongePhase1Handler k padInv)
-      (spongePhase2All pad k padInv) (fun s => s.bad) (fun s => s.table.length)
-      (fun s => s.hQueries) (Fintype.card C : ℝ≥0∞)⁻¹ (fun _ => rfl) ?_ ?_ ?_ ?_
-      (fun ms st hs => spongePhase2All_bad_le pad k padInv ms st hs) (D := D) (Q := Q) ?_
-      spongeCoupledInit rfl
-    · intro m st hs
-      rw [spongePhase1Handler, PMF.toOuterMeasure_map_apply]
-      have hpre : (fun d : Fin (k + 1) → R => (d, spongeStepH st m d)) ⁻¹'
-          {z | z.2.bad = true} = ∅ := by
-        ext d
-        simp [spongeStepH, hs]
-      rw [hpre]
-      simp
-    · intro m st _ y hy
-      supp_cases hy [spongePhase1Handler]
-      exact ⟨le_rfl, rfl⟩
-    · rintro (x | y) st hs
-      · exact spongeFwdStep_bad_le k padInv x st hs
-      · dsimp only [spongePhase1Handler]
-        cases invLookup st.table y with
-        | some _ => simp [hs, PMF.toOuterMeasure_pure_apply]
-        | none =>
-          exact spongeUniformRC_bad_bind_le st.table (fun x => spongeStepInv st x y) fun _ => by
-            simp [spongeStepInv, hs]
-    · rintro (x | y) st _ z hz
-      · have hg := spongeFwdStep_grow k padInv x st z hz
-        exact ⟨hg.1, hg.2.2.2.2.2⟩
-      · unfold spongePhase1Handler at hz
-        cases hi : invLookup st.table y with
-        | some _ =>
-          simp only [hi] at hz
-          supp_cases hz
-          simp
-        | none =>
-          simp only [hi] at hz
-          supp_cases hz
-          simp [spongeStepInv]
-    · convert hQ using 1
-      funext q
-      cases q <;> rfl
-  simpa [spongeCoupledInit, sq] using h
+  have h := indiffCoupled_bad_le (fun m => (pad m).length + k) (spongePhase1Handler k padInv)
+    (spongePhase2All pad k padInv) (fun s => s.bad) (fun s => s.table.length)
+    (fun s => s.hQueries) (Fintype.card C : ℝ≥0∞)⁻¹ (fun _ => rfl) ?_ ?_ ?_ ?_
+    (fun ms st hs => spongePhase2All_bad_le pad k padInv ms st hs) (D := D) (Q := Q) ?_
+    spongeCoupledInit rfl
+  · simpa only [spongeCoupledRun, spongeCoupledFrom, spongeCoupledInit, List.map_nil, List.sum_nil,
+      add_zero, List.length_nil, mul_zero, zero_add, ← sq] using h
+  · intro m st hs
+    rw [spongePhase1Handler, PMF.toOuterMeasure_map_apply]
+    simp only [Set.preimage, Set.mem_ofPred_eq, spongeStepH, hs, Bool.false_eq_true,
+      Set.ofPred_false, MeasureTheory.measure_empty]
+  · intro m st _ y hy
+    supp_cases hy [spongePhase1Handler]
+    exact ⟨le_rfl, rfl⟩
+  · rintro (x | y) st hs
+    · exact spongeFwdStep_bad_le k padInv x st hs
+    · dsimp only [spongePhase1Handler]
+      cases invLookup st.table y with
+      | some _ =>
+        simp only [PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq, hs, Bool.false_eq_true,
+          ↓reduceIte, zero_le]
+      | none =>
+        exact spongeUniformRC_bad_bind_le st.table (fun x => spongeStepInv st x y) fun _ => by
+          simp only [spongeStepInv, hs, Bool.false_or]
+  · rintro (x | y) st _ z hz
+    · have hg := spongeFwdStep_grow k padInv x st z hz
+      exact ⟨hg.1, hg.2.2.2.2.2⟩
+    · unfold spongePhase1Handler at hz
+      cases hi : invLookup st.table y with
+      | some _ =>
+        simp only [hi] at hz
+        supp_cases hz
+        exact ⟨Nat.le_succ _, rfl⟩
+      | none =>
+        simp only [hi] at hz
+        supp_cases hz
+        exact ⟨le_rfl, rfl⟩
+  · convert hQ using 1
+    funext q
+    cases q <;> rfl
 
 end Cslib.Crypto

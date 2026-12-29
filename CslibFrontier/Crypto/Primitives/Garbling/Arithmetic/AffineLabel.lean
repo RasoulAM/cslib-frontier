@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Languages.Probabilistic.Basic
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Algebra.Module.Pi
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Affine wire labels for arithmetic garbling
@@ -101,7 +101,7 @@ variable [Semiring R]
     affineLabel k s x i = k i + x * s i := rfl
 
 @[simp] theorem affineLabel_zero (k s : ι → R) : affineLabel k s 0 = k := by
-  simp [affineLabel]
+  simp only [affineLabel, zero_smul, add_zero]
 
 /-- **Free addition**: the sum of two labels under one slope is the label of the sum under the
 sum of the keys. -/
@@ -128,9 +128,8 @@ theorem sum_smul_affineLabel {σ : Type} (t : Finset σ) (c : σ → R) (k : σ 
 `ZMod.prodEquivPi`, a label over `ℤ/N` is therefore a family of labels over the channels. -/
 theorem map_affineLabel {S : Type} [Semiring S] (f : R →+* S) (k s : ι → R) (x : R) :
     (fun i => f (affineLabel k s x i)) =
-      affineLabel (fun i => f (k i)) (fun i => f (s i)) (f x) := by
-  funext i
-  simp only [affineLabel_apply, map_add, map_mul]
+      affineLabel (fun i => f (k i)) (fun i => f (s i)) (f x) :=
+  funext fun i => (map_add f (k i) (x * s i)).trans (congrArg _ (map_mul f x (s i)))
 
 end Label
 
@@ -148,11 +147,8 @@ theorem affineLabel_sub_affineLabel (k₁ k₂ s : ι → R) (x₁ x₂ : R) :
 /-- If the slope has a unit coordinate `j`, the label under a fixed key determines the value: it
 is `(label j - k j) * (s j)⁻¹`. -/
 theorem affineLabel_injective (k s : ι → R) {j : ι} (hj : IsUnit (s j)) :
-    Function.Injective (affineLabel k s) := by
-  intro x₁ x₂ h
-  have h' := congrFun h j
-  simp only [affineLabel_apply, add_right_inj] at h'
-  exact hj.mul_left_injective h'
+    Function.Injective (affineLabel k s) := fun _ _ h =>
+  hj.mul_left_injective (add_left_cancel (congrFun h j))
 
 end Ring
 
@@ -238,12 +234,13 @@ noncomputable def mulSimulate (L : ι → R) : ProbComp (MulEncoding R ι) := do
 exactly as the simulation from the product's label `c + (x * y) • s` alone. -/
 theorem eval_mulEncode (s c : ι → R) (x y : R) :
     (mulEncode s c x y).eval = (mulSimulate (affineLabel c s (x * y))).eval := by
-  simp only [mulEncode, mulSimulate, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure]
-  relabel_uniform ← (· - x) with z
-  relabel_uniform ← (· - y • s) with v
-  relabel_uniform ← (c - z • (v - y • s) - ·) with u
-  rw [mulEncodeWith_eq_mulSimulateWith]
+  symm
+  simp only [mulEncode, mulSimulate, ProbComp.eval_uniform, rhl_inline, ← Game.PRHL.coupled_eq_iff]
+  rhl_rnd using Equiv.subRight x with z
+  rhl_rnd using Equiv.subRight (y • s) with v
+  rhl_rnd using Equiv.subLeft (c - z • (v - y • s)) with u
+  rhl_pure
+  exact (mulEncodeWith_eq_mulSimulateWith s c x y z v u).symm
 
 end Mul
 

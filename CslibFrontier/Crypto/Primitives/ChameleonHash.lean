@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.PedersenCommitment
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Trapdoor Chameleon Hash Functions and Discrete-Log Instantiation
@@ -125,7 +125,9 @@ theorem eval_forge_pair_eq {Key Trapdoor Msg Rand Out : Type*}
     {pk : Key} {sk : Trapdoor} (hkey : ch.ValidKey pk sk) (m m' : Msg) :
     (PMF.uniformOfFintype Rand).map (fun r => (ch.hash pk m r, ch.forge sk m r m')) =
       (PMF.uniformOfFintype Rand).map (fun r' => (ch.hash pk m' r', r')) := by
-  relabel_uniform (ch.forgeEquiv hkey m m') with r
+  rw [← Game.PRHL.coupled_eq_iff]
+  rhl_rnd using ch.forgeEquiv hkey m m' with r
+  rhl_pure
   exact Prod.ext (ch.hash_forge hkey m r m').symm rfl
 
 end ChameleonHash
@@ -173,14 +175,11 @@ theorem dlChameleonForge_unique (F : PrimeOrderGroupFamily) (d : F.Desc)
     {m r m' r' : ZMod (F.order d)}
     (heq : (F.dlChameleonHash d).hash pk m' r' = (F.dlChameleonHash d).hash pk m r) :
     r' = dlChameleonForge (F.order d) sk m r m' := by
-  rcases hkey with ⟨hsk, hpk⟩
-  subst hpk
+  rcases hkey with ⟨hsk, rfl⟩
   have hmod := (F.pedersenCommit_smul_generator_eq_iff d sk m' r' m r).mp heq
-  have hdiff : (r' - r) * sk = m - m' := by
-    linear_combination hmod
-  calc r' = r + (r' - r) * (sk * sk⁻¹) := by rw [mul_inv_cancel₀ hsk, mul_one, add_sub_cancel]
-    _ = r + ((r' - r) * sk) * sk⁻¹ := by ring
-    _ = dlChameleonForge (F.order d) sk m r m' := by rw [hdiff]; rfl
+  have hdiff : (r' - r) * sk = m - m' := eq_sub_of_add_eq <| by
+    rw [sub_mul, sub_add_eq_add_sub, add_comm, hmod, add_sub_cancel_right]
+  rw [dlChameleonForge, ← hdiff, mul_assoc, mul_inv_cancel₀ hsk, mul_one, add_sub_cancel]
 
 end PrimeOrderGroupFamily
 

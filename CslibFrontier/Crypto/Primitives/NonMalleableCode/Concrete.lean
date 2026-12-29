@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Primitives.NonMalleableCode
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
@@ -186,12 +185,10 @@ private theorem closeTo_of_indistinguishableWithin_at {S C : ℕ → Type*} {Res
       (evalSim (sim n₀ f) s).map fun y => decide (y ∈ event) := by
     simp only [nmcIdealGame, adv, dite_true, PMF.map, rhl_inline]
   have hadv :=
-    (Game.closeTo_iff_advantage_le.mpr (hsim n₀ r₀ adv (hf adv (by simp [adv])))) {true}
+    (Game.closeTo_iff_advantage_le.mpr (hsim n₀ r₀ adv (hf adv (by simp only [adv, ↓reduceDIte]))))
+      {true}
   rw [hreal, hideal, PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_map_apply] at hadv
-  have hpre : (fun y => decide (y ∈ event)) ⁻¹' {true} = event := by
-    ext y
-    simp
-  rwa [hpre] at hadv
+  simpa only [Set.preimage, Set.mem_singleton_iff, decide_eq_true_eq, Set.ofPred_mem_eq] using hadv
 
 /-- Exact characterization of `IsNonMalleableCode` as `Game.IndistinguishableWithin` over
 `WithinTamperFamily`. -/
@@ -208,7 +205,7 @@ theorem isNonMalleableCode_iff_exists_indistinguishableWithin {S C : ℕ → Typ
   refine ⟨sim n f, fun s => ?_⟩
   exact Cslib.Probability.closeTo_coe_iff_dist_le.mp
     (closeTo_of_indistinguishableWithin_at () hsim
-      (fun _ hadv => by simpa [WithinTamperFamily, hadv] using hf) s)
+      (fun _ hadv => show _ ∈ ℱ n from hadv.symm ▸ hf) s)
 
 /-! ### 2. Codeword Equivalence Transport and Sequential Scheme Composition -/
 
@@ -246,12 +243,8 @@ theorem indistinguishableWithin_mapCodeword {S C C' : ℕ → Type*}
       (nmcIdealGame fun n f' => sim n (fun c => (e n).symm (f' (e n c))))
       TargetWithin (fun n r => ε n (mapRes n r)) := by
   intro n r adv' hadv'
-  have hreal : nmcRealGame (fun n => (cs n).mapCodeword (e n)) adv' n =
-      nmcRealGame cs
-        ⟨fun k c => (e k).symm (adv'.tamper k (e k c)), adv'.chooseMsg, adv'.distinguish⟩ n := by
-    simp only [nmcRealGame, tamperExp_mapCodeword]
-  rw [hreal]
-  exact hsec n (mapRes n r) _ (hWithin n r adv' hadv')
+  simpa only [nmcRealGame, nmcIdealGame, tamperExp_mapCodeword] using
+    hsec n (mapRes n r) _ (hWithin n r adv' hadv')
 
 /-- Sequential composition of an outer scheme `cs₁ : CodingScheme S M` with an inner scheme
 `cs₂ : CodingScheme M C`: encode `s` via `(cs₁.encode s).bind cs₂.encode` and decode `c` via
@@ -312,19 +305,19 @@ theorem indistinguishableWithin_comp {S M C : ℕ → Type*} {SourceResource Tar
         | some s => adv.distinguish k s (outM.bind (cs₁ k).decode)
         | none => PMF.pure false⟩
   have hreal : nmcRealGame (fun k => (cs₁ k).comp (cs₂ k)) adv n = nmcRealGame cs₂ adv₂ n := by
-    simp only [nmcRealGame, adv₂, tamperExp_comp, rhl_inline]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ =>
-      Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun m hm => ?_
-    simp only [(cs₁ n).correct s m hm]
+    simp only [nmcRealGame, adv₂, tamperExp_comp, rhl_inline, ← Game.PRHL.coupled_eq_iff]
+    rhl_bind with s
+    rhl_bind with m
+    simpa only [(cs₁ n).correct s m ‹_›] using Game.PRHL.rhl_rnd_eq _
   have hideal : nmcIdealGame (fun k f => compSim (cs₁ k) (sim₂ k f)) adv n =
       nmcIdealGame sim₂ adv₂ n := by
-    simp only [nmcIdealGame, adv₂, rhl_inline]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ => ?_
+    simp only [nmcIdealGame, adv₂, rhl_inline, ← Game.PRHL.coupled_eq_iff]
+    rhl_bind with s
     rw [← PMF.bind_const ((cs₁ n).encode s)
       ((evalSim (compSim (cs₁ n) (sim₂ n (adv.tamper n))) s).bind (adv.distinguish n s))]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun m hm => ?_
-    simp only [← evalSim_compSim (cs₁ n) (sim₂ n (adv.tamper n)) hm, (cs₁ n).correct s m hm,
-      rhl_inline]
+    rhl_bind with m
+    simpa only [← evalSim_compSim (cs₁ n) (sim₂ n (adv.tamper n)) ‹_›, (cs₁ n).correct s m ‹_›,
+      rhl_inline] using Game.PRHL.rhl_rnd_eq _
   rw [hreal, hideal]
   exact h₂ n (mapRes n r) adv₂ (hWithin n r adv hadv)
 
@@ -378,16 +371,14 @@ theorem indistinguishableWithin_idCodingScheme {G : ℕ → Type*} {Resource : T
     (fun _ _ _ _ => Set.mem_univ _) fun n f _ s => ?_
   simp only [tamperExp, idCodingScheme, evalSim, idUniformSim, rhl_inline,
     Cslib.Probability.PMF.dist_pure_left]
-  have hle : ((Fintype.card (G n) : ℝ)⁻¹) ≤
-      (((PMF.uniformOfFintype (G n)).map fun x => some (f x)) (some (f s))).toReal := by
-    have h1 : (Fintype.card (G n) : ℝ≥0∞)⁻¹ ≤
-        ((PMF.uniformOfFintype (G n)).map fun x => some (f x)) (some (f s)) := by
-      simpa [PMF.uniformOfFintype_apply] using
-        Cslib.Probability.PMF.le_map_apply (PMF.uniformOfFintype (G n)) (fun x => some (f x)) s
-    simpa using ENNReal.toReal_mono (PMF.apply_ne_top _ _) h1
-  rw [NNReal.coe_sub, NNReal.coe_one, NNReal.coe_inv, NNReal.coe_natCast]
-  · linarith
-  · exact inv_le_one_of_one_le₀ (Nat.one_le_cast.mpr Fintype.card_pos)
+  have h1 : (((Fintype.card (G n) : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞) ≤
+      ((PMF.uniformOfFintype (G n)).map fun x => some (f x)) (some (f s)) := by
+    simpa only [ENNReal.coe_inv (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_natCast,
+      PMF.uniformOfFintype_apply] using
+      Cslib.Probability.PMF.le_map_apply (PMF.uniformOfFintype (G n)) (fun x => some (f x)) s
+  rw [NNReal.coe_sub (inv_le_one_of_one_le₀ (Nat.one_le_cast.mpr Fintype.card_pos)),
+    NNReal.coe_one]
+  exact sub_le_sub_left (ENNReal.toReal_mono (PMF.apply_ne_top _ _) h1) 1
 
 /-- Concrete `1 / 2` additive lower bound for deterministic codes over a finite group `G n₀`:
 when `encode` is a point mass on two distinct messages `s₀ ≠ s₁`, no simulator achieves
@@ -420,20 +411,15 @@ theorem not_indistinguishableWithin_det_additive {S G : ℕ → Type*} {Resource
       _ ≤ ∑' o, sim n₀ (· + Δ) o := sum_le_tsum _
       _ = 1 := (sim n₀ (· + Δ)).tsum_coe
   have h2ε : (ε n₀ r₀ : ℝ≥0∞) + (ε n₀ r₀ : ℝ≥0∞) < 1 := by
-    have hsum_real : (ε n₀ r₀ : ℝ) + (ε n₀ r₀ : ℝ) < 1 := by
-      have h1 : (ε n₀ r₀ : ℝ) < 1 / 2 := hε
-      linarith
-    exact_mod_cast (show ε n₀ r₀ + ε n₀ r₀ < 1 from
-      NNReal.coe_lt_coe.mp (by simpa only [NNReal.coe_add, NNReal.coe_one] using hsum_real))
+    rw [← ENNReal.coe_add, ← ENNReal.coe_one, ENNReal.coe_lt_coe]
+    exact (add_lt_add hε hε).trans_eq (add_halves 1)
   have htwo : (2 : ℝ≥0∞) ≤
       (sim n₀ (· + Δ) (some (some s₁)) + sim n₀ (· + Δ) (some d₁)) +
         ((ε n₀ r₀ : ℝ≥0∞) + (ε n₀ r₀ : ℝ≥0∞)) := by
     simpa only [one_add_one_eq_two, add_add_add_comm] using add_le_add hc0 hc1
-  have hlt : (2 : ℝ≥0∞) < 1 + 1 :=
-    htwo.trans_lt
-      (ENNReal.add_lt_add_of_le_of_lt (ne_top_of_le_ne_top ENNReal.one_ne_top hsum) hsum h2ε)
-  rw [one_add_one_eq_two] at hlt
-  exact lt_irrefl _ hlt
+  exact lt_irrefl (2 : ℝ≥0∞) <| htwo.trans_lt <| by
+    simpa only [one_add_one_eq_two] using
+      ENNReal.add_lt_add_of_le_of_lt (ne_top_of_le_ne_top ENNReal.one_ne_top hsum) hsum h2ε
 
 private noncomputable def additiveShiftAdversary (G : ℕ → Type*) [∀ n, AddGroup (G n)]
     [∀ n, Fintype (G n)] (n₀ : ℕ) (Δ₀ : G n₀) : TamperAdversary G G :=
@@ -455,10 +441,8 @@ private theorem one_sub_card_inv_le_advantage_additiveShiftAdversary {G : ℕ �
   classical
   let adv := additiveShiftAdversary G n₀ Δ₀
   have hreal : nmcRealGame (fun n => idCodingScheme (G n)) adv n₀ = PMF.pure true := by
-    simp only [nmcRealGame, adv, additiveShiftAdversary, dite_true]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true)
-      fun s _ => ?_).trans (PMF.bind_const _ _)
-    simp [tamperExp, idCodingScheme]
+    simp only [nmcRealGame, adv, additiveShiftAdversary, dite_true, tamperExp, idCodingScheme,
+      rhl_inline, decide_true, PMF.bind_const]
   have hideal : (nmcIdealGame sim adv n₀) true ≤ (Fintype.card (G n₀) : ℝ≥0∞)⁻¹ := by
     have hpt : ∀ s : G n₀, ((evalSim (sim n₀ (· + Δ₀)) s).bind
         fun out => PMF.pure (decide (out = some (s + Δ₀)))) true =
@@ -473,8 +457,7 @@ private theorem one_sub_card_inv_le_advantage_additiveShiftAdversary {G : ℕ �
       simp only [nmcIdealGame, adv, additiveShiftAdversary, dite_true]
       rw [PMF.bind_apply, tsum_fintype]
       simp only [PMF.uniformOfFintype_apply, Finset.mul_sum]
-      refine Finset.sum_congr rfl fun s _ => congrArg _ ?_
-      convert hpt s
+      exact Finset.sum_congr rfl fun s _ => congrArg _ (by convert hpt s)
     have hinj : Function.Injective
         (fun s : G n₀ => (some (some (s + Δ₀)) : Option (Option (G n₀)))) :=
       fun _ _ h => add_right_cancel (Option.some.inj (Option.some.inj h))
@@ -484,10 +467,7 @@ private theorem one_sub_card_inv_le_advantage_additiveShiftAdversary {G : ℕ �
               sim n₀ (· + Δ₀) o := (Finset.sum_image fun a _ b _ hab => hinj hab).symm
         _ ≤ ∑' o, sim n₀ (· + Δ₀) o := sum_le_tsum _
         _ = 1 := (sim n₀ (· + Δ₀)).tsum_coe
-    rw [hideal_eq]
-    calc (Fintype.card (G n₀) : ℝ≥0∞)⁻¹ * ∑ s : G n₀, sim n₀ (· + Δ₀) (some (some (s + Δ₀)))
-        ≤ (Fintype.card (G n₀) : ℝ≥0∞)⁻¹ * 1 := mul_le_mul_of_nonneg_left hsum zero_le
-      _ = (Fintype.card (G n₀) : ℝ≥0∞)⁻¹ := mul_one _
+    exact hideal_eq ▸ (mul_le_mul_of_nonneg_left hsum zero_le).trans_eq (mul_one _)
   have hsucc : (nmcIdealGame sim adv n₀).succProbability ≤ (Fintype.card (G n₀) : ℝ≥0)⁻¹ := by
     rw [← ENNReal.coe_le_coe, Game.coe_succProbability_ennreal,
       ENNReal.coe_inv (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_natCast]
@@ -509,7 +489,7 @@ theorem not_indistinguishableWithin_idCodingScheme_additive {G : ℕ → Type*} 
   rintro ⟨sim, hsim⟩
   have hlow := one_sub_card_inv_le_advantage_additiveShiftAdversary sim hΔ
   have hadv := hsim n₀ r₀ (additiveShiftAdversary G n₀ Δ₀)
-    (hWithin (additiveShiftAdversary G n₀ Δ₀) (by simp [additiveShiftAdversary]))
+    (hWithin (additiveShiftAdversary G n₀ Δ₀) (by simp only [additiveShiftAdversary, ↓reduceDIte]))
   exact not_lt_of_ge (hlow.trans hadv) hε
 
 private noncomputable def sameSimConstAdversary {S C : ℕ → Type*} [∀ n, Nonempty (S n)]
@@ -536,10 +516,13 @@ theorem not_indistinguishableWithin_sameSim_const {S C : ℕ → Type*} {Resourc
     ¬ Game.IndistinguishableWithin (nmcRealGame cs)
         (nmcIdealGame fun _ _ => PMF.pure none) Within ε := by
   refine Game.IndistinguishableWithin.not_of_lt n₀ r₀ (sameSimConstAdversary n₀ s₀ s₁ c₁)
-    (hWithin _ (by simp [sameSimConstAdversary])) ?_
+    (hWithin _ (by simp only [sameSimConstAdversary, ↓reduceDIte])) ?_
   rw [Game.advantage_eq_one_of_support Bool.false_ne_true.symm
-    (by simp [nmcRealGame, sameSimConstAdversary, tamperExp, (cs n₀).correct s₁ c₁ hc₁])
-    (by simp [nmcIdealGame, sameSimConstAdversary, evalSim_pure_none, hne])]
+    (by simp only [nmcRealGame, sameSimConstAdversary, dite_true, tamperExp, Function.const_apply,
+      (cs n₀).correct s₁ c₁ hc₁, rhl_inline, decide_true, PMF.bind_const, PMF.support_pure,
+      Set.mem_singleton_iff, forall_eq])
+    (by simp only [nmcIdealGame, sameSimConstAdversary, dite_true, evalSim_pure_none, rhl_inline,
+      Option.some.injEq, hne, decide_false, PMF.support_pure, Set.mem_singleton_iff, forall_eq])]
   exact hε
 
 end Cslib.Crypto.Primitives.NonMalleableCode

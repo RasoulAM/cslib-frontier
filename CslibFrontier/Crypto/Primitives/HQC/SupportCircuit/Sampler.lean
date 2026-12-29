@@ -15,7 +15,7 @@ public import CslibFrontier.Crypto.Primitives.HQC.SupportCircuit.Resolve
 public import CslibFrontier.Crypto.Primitives.HQC.SupportProbability
 public import CslibFrontier.Foundations.Data.BitString.Support
 import CslibFrontier.Foundations.Data.BitString.Binary
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Native circuit sampler for HQC supports
@@ -85,10 +85,10 @@ theorem eval_supportIndicatorCircuit {bits n count : ℕ} (hn : n ≤ 2 ^ bits)
         ((List.ofFn fun j => (equivFin bits (block x j) : ℕ)).toFinset) := by
   funext i
   simp only [supportIndicatorCircuit, Circuit.eval_pi]
-  have foldr_and_eq_all (l : List Bool) : l.foldr (· && ·) true = l.all id := by
-    induction l <;> simp_all
-  have foldr_or_eq_any (l : List Bool) : l.foldr (· || ·) false = l.any id := by
-    induction l <;> simp_all
+  have foldr_and_eq_all (l : List Bool) : l.foldr (· && ·) true = l.all id :=
+    l.rec rfl fun _ _ ih => by simp only [List.foldr_cons, List.all_cons, id_eq, ih]
+  have foldr_or_eq_any (l : List Bool) : l.foldr (· || ·) false = l.any id :=
+    l.rec rfl fun _ _ ih => by simp only [List.foldr_cons, List.any_cons, id_eq, ih]
   have hword (j : Fin count) :
       (Circuit.balanced (Circuit.oneGate (σ := signature) .and id)
         (Circuit.oneGate (σ := signature) (.const true) Fin.elim0)
@@ -99,41 +99,21 @@ theorem eval_supportIndicatorCircuit {bits n count : ℕ} (hn : n ≤ 2 ^ bits)
     rw [Circuit.eval_balanced, List.balancedFold_hom (g := fun y : Fin 1 → Bool => y 0)
       (op' := (· && ·)) (fun _ _ => rfl)]
     simp only [Fin.isValue, Circuit.eval_oneGate, Boolean.interpretation]
-    rw [List.balancedFold_eq_foldr, foldr_and_eq_all]
-    have hleaf (k : Fin bits) :
-        ((((fun y : Fin 1 → Bool => y 0) ∘ fun C => C.eval interpretation x) ∘
-          fun k : Fin bits => (Formula.literal (fun _ => i.val.testBit k.val)
-            (finProdFinEquiv (j, k))).toCircuit) k) =
-          (x (finProdFinEquiv (j, k)) == i.val.testBit k.val) := by
-      simp only [Function.comp_apply, Formula.eval_toCircuit, Formula.eval_literal]
-    rw [Bool.eq_iff_iff]
+    rw [List.balancedFold_eq_foldr, foldr_and_eq_all, Bool.eq_iff_iff]
     simp only [List.map_ofFn, List.all_eq_true, List.forall_mem_ofFn_iff, id_eq,
-      decide_eq_true_eq]
-    let valueFin : Fin (2 ^ bits) := ⟨i, i.isLt.trans_le hn⟩
-    constructor
-    · intro h
-      have hx : block x j = (equivFin bits).symm valueFin := by
-        funext k
-        rw [BitString.equivFin_symm_apply]
-        exact beq_iff_eq.mp ((hleaf k).symm.trans (h k))
-      simpa only [Equiv.apply_symm_apply, valueFin] using
-        congrArg (fun y => (equivFin bits y : ℕ)) hx
-    · intro h
-      have hx : block x j = (equivFin bits).symm valueFin :=
-        (equivFin bits).eq_symm_apply.mpr (Fin.ext h)
-      intro k
-      rw [hleaf]
-      change (block x j k == i.val.testBit k.val) = true
-      rw [hx, BitString.equivFin_symm_apply]
-      simp [valueFin]
+      decide_eq_true_eq, Function.comp_apply, Formula.eval_toCircuit, Formula.eval_literal,
+      beq_iff_eq]
+    let v : Fin (2 ^ bits) := ⟨i, i.isLt.trans_le hn⟩
+    simpa only [block, BitString.equivFin_symm_apply, v] using
+      (funext_iff (f := block x j) (g := (equivFin bits).symm v)).symm.trans
+        ((equivFin bits).eq_symm_apply.trans Fin.ext_iff)
   rw [Circuit.eval_balanced, List.balancedFold_hom (g := fun y : Fin 1 → Bool => y 0)
     (op' := (· || ·)) (fun _ _ => rfl)]
   simp only [Fin.isValue, Circuit.eval_oneGate, Boolean.interpretation, Nat.reduceAdd,
     indicatorVector_apply, List.mem_toFinset, List.mem_ofFn]
-  rw [List.balancedFold_eq_foldr, foldr_or_eq_any]
-  simp only [List.map_ofFn, Function.comp_def, hword]
-  rw [Bool.eq_iff_iff]
-  simp
+  rw [List.balancedFold_eq_foldr, foldr_or_eq_any, Bool.eq_iff_iff]
+  simp only [List.map_ofFn, Function.comp_def, hword, List.any_eq_true, List.mem_ofFn, id_eq,
+    decide_eq_true_eq, exists_exists_eq_and]
 
 /-- Compute all multiply-high candidates independently on consecutive fair-word blocks. -/
 @[expose] def supportCandidateCircuit (width bits n count : ℕ) :
@@ -182,9 +162,10 @@ def supportSeedEquiv (width count : ℕ) :
     (Equiv.piCongrRight fun _ => equivFin width)
 
 @[simp] theorem supportSeedEquiv_apply (width count : ℕ) (x : BitString (count * width)) :
-    supportSeedEquiv width count x = fun j => equivFin width (block x j) := by
-  funext j
-  simp [supportSeedEquiv]
+    supportSeedEquiv width count x = fun j => equivFin width (block x j) :=
+  funext fun j => by
+    simp only [supportSeedEquiv, Equiv.trans_apply, Equiv.piCongrRight_apply, blocksEquiv_apply,
+      Pi.map_apply]
 
 /-- Measuring the native reversible sampler gives exactly `sampleSupport2`, represented by its
 `n`-bit indicator. No extra approximation or abort event is introduced. -/
@@ -192,8 +173,10 @@ theorem samplerDist_supportSamplerCircuit {width bits n count : ℕ} (hcount : c
     (hn : n < 2 ^ bits) :
     samplerDist (supportSamplerCircuit width bits n count) =
       (ProbComp.eval (sampleSupport2 width n count)).map (indicatorVector n) := by
-  rw [samplerDist_eq_outputDist, Circuit.outputDist, eval_sampleSupport2]
-  relabel_uniform (supportSeedEquiv width count) with x
+  rw [samplerDist_eq_outputDist, Circuit.outputDist, eval_sampleSupport2,
+    ← Game.PRHL.coupled_eq_iff]
+  rhl_rnd using supportSeedEquiv width count with x
+  rhl_pure
   simpa only [supportSeedEquiv_apply] using eval_supportSamplerCircuit hcount hn x
 
 /-- Every Boolean and measured basis output has the requested weight; finite-width bias changes
@@ -232,10 +215,9 @@ besides one Hadamard per seed and one CNOT per output. -/
 theorem length_supportSamplerCodes_le (width bits n count : ℕ) :
     (samplerCodes (count * width) (supportSamplerCircuit width bits n count).code).length ≤
       count * width + 3 * (supportSamplerCircuit width bits n count).size + n := by
-  have h :=
+  rw [← Circuit.length_code_fst]
+  simpa only [Circuit.code, List.length_ofFn] using
     length_samplerCodes_le (count * width) (supportSamplerCircuit width bits n count).code
-  rw [Circuit.length_code_fst] at h
-  simpa only [Circuit.code, List.length_ofFn] using h
 
 /-- The native sampler has the exact active width, the construction-derived gate budget, no
 coherent oracle queries, and the full encoded description of the measured circuit. -/
@@ -252,10 +234,9 @@ theorem within_supportSamplerCodes (width bits n count : ℕ) :
         (encOracleCircuitDescription
           (samplerDescription (count * width)
             (supportSamplerCircuit width bits n count).code)).length⟩ := by
-  have h := within_samplerCodes (count * width)
-    (supportSamplerCircuit width bits n count).code
-  rw [samplerWidth_circuit, Circuit.length_code_fst] at h
-  simpa only [Circuit.code, List.length_ofFn] using h
+  rw [← samplerWidth_circuit, ← Circuit.length_code_fst]
+  simpa only [Circuit.code, List.length_ofFn] using
+    within_samplerCodes (count * width) (supportSamplerCircuit width bits n count).code
 
 /-- Encoded instruction length, including unary wire indices and list framing. -/
 theorem length_encoding_supportSamplerCodes_le (width bits n count : ℕ) :
@@ -263,10 +244,10 @@ theorem length_encoding_supportSamplerCodes_le (width bits n count : ℕ) :
       (samplerCodes (count * width) (supportSamplerCircuit width bits n count).code)).length ≤
       (count * width + 3 * (supportSamplerCircuit width bits n count).size + n) *
         (12 * (count * width + (supportSamplerCircuit width bits n count).size + 1 + n) + 1) := by
-  have h := length_encoding_samplerCodes_le (count * width)
-    (supportSamplerCircuit width bits n count).code
-  rw [samplerWidth_circuit, Circuit.length_code_fst] at h
-  simpa only [Circuit.code, List.length_ofFn] using h
+  rw [← samplerWidth_circuit, ← Circuit.length_code_fst]
+  simpa only [Circuit.code, List.length_ofFn] using
+    length_encoding_samplerCodes_le (count * width)
+      (supportSamplerCircuit width bits n count).code
 
 /-! ### Boundary cases -/
 
@@ -276,14 +257,13 @@ theorem eval_supportSamplerCircuit_zero_count {width bits n : ℕ} (hn : n < 2 ^
     (supportSamplerCircuit width bits n 0).eval interpretation x = fun _ => false := by
   rw [eval_supportSamplerCircuit (Nat.zero_le n) hn]
   funext i
-  simp [supportFromWords, resolveSupport]
+  simp only [supportFromWords, resolveSupport, indicatorVector_apply, notMem_empty, decide_false]
 
 /-- The empty universe and empty requested support give the unique empty bit string. -/
 theorem eval_supportSamplerCircuit_zero_universe (width bits : ℕ) (x : BitString 0) :
     (supportSamplerCircuit width bits 0 0).eval interpretation
-      (x ∘ Fin.cast (Nat.zero_mul width)) = fun _ => false := by
-  funext i
-  exact i.elim0
+      (x ∘ Fin.cast (Nat.zero_mul width)) = fun _ => false :=
+  funext fun i => i.elim0
 
 /-- At full requested weight, every seed produces the all-one indicator of the universe. -/
 theorem eval_supportSamplerCircuit_full {width bits n : ℕ} (hn : n < 2 ^ bits)
@@ -291,12 +271,12 @@ theorem eval_supportSamplerCircuit_full {width bits n : ℕ} (hn : n < 2 ^ bits)
     (supportSamplerCircuit width bits n n).eval interpretation x = fun _ => true := by
   rw [eval_supportSamplerCircuit le_rfl hn, supportFromWords_full]
   funext i
-  simp [indicatorVector]
+  simp only [indicatorVector_apply, mem_range, i.isLt, decide_true]
 
 /-- The full-support edge case remains exact with zero-bit source words. -/
 theorem eval_supportSamplerCircuit_zero_width_full {bits n : ℕ} (hn : n < 2 ^ bits)
     (x : BitString 0) :
-    (supportSamplerCircuit 0 bits n n).eval interpretation x = fun _ => true := by
-  simpa using eval_supportSamplerCircuit_full (width := 0) hn x
+    (supportSamplerCircuit 0 bits n n).eval interpretation x = fun _ => true :=
+  eval_supportSamplerCircuit_full (width := 0) hn x
 
 end Cslib.Crypto.HQC
