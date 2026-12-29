@@ -43,6 +43,10 @@ finite `α` and no `Fintype` instance: statements that sum over the partitions a
   fewer blocks.
 * `Cslib.SetPartition.blocks_le_card`: a partition has at most as many blocks as elements.
 * `Cslib.SetPartition.blocks_ker`: the fibers of `f` are as many as the values of `f`.
+* `Cslib.SetPartition.blocks_ker_eq_card_image`: on a `Fintype`, the number of fibers of `f` equals
+  `(Finset.univ.image f).card`.
+* `Cslib.SetPartition.eq_of_antitone_step`: an antitone sequence of partitions whose equality
+  propagates stabilizes by round `Nat.card α - blocks (s 0)`.
 * `Cslib.SetPartition.pow_le_card_setoid`: $j^{N-j} \le B_N$, where $B_N$ is the number of
   partitions of $N$ elements.
 -/
@@ -112,6 +116,34 @@ correspond to the values of `f`. -/
 theorem blocks_ker [Finite α] {β : Type*} (f : α → β) :
     blocks (Setoid.ker f) = Nat.card (Set.range f) :=
   Nat.card_congr (Setoid.quotientKerEquivRange f)
+
+/-- On a `Fintype`, the number of blocks of `Setoid.ker f` equals `(Finset.univ.image f).card`. -/
+theorem blocks_ker_eq_card_image [Fintype α] {β : Type*} [DecidableEq β] (f : α → β) :
+    blocks (Setoid.ker f) = (Finset.univ.image f).card := by
+  rw [blocks_ker]
+  exact Nat.subtype_card (Finset.univ.image f) fun y => by
+    simp only [Finset.mem_image, Finset.mem_univ, true_and, Set.mem_range]
+
+/-- **Finite-partition stabilization**: an antitone sequence of partitions on a finite type `α`
+whose equality at `n` propagates to `n + 1` stabilizes by round `Nat.card α - blocks (s 0)`. -/
+theorem eq_of_antitone_step [Finite α] (s : ℕ → Setoid α)
+    (hle : ∀ n, s (n + 1) ≤ s n)
+    (hstep : ∀ n, s (n + 1) = s n → s (n + 2) = s (n + 1))
+    {m : ℕ} (hm : Nat.card α - blocks (s 0) ≤ m) :
+    s m = s (Nat.card α - blocks (s 0)) := by
+  have hs : Antitone s := antitone_nat_of_succ_le hle
+  have heq_of_sub {i j : ℕ} (hij : i ≤ j)
+      (hd : Nat.card α - blocks (s i) = Nat.card α - blocks (s j)) : s j = s i :=
+    eq_of_le_of_blocks_eq (hs hij) <| by
+      have := blocks_le_card (s i)
+      have := blocks_le_card (s j)
+      omega
+  obtain ⟨n, hn, hconst⟩ := Nat.stabilises_of_antitone
+    (f := fun k => Nat.card α - blocks (s k))
+    (fun _ _ hij => Nat.sub_le_sub_left (blocks_le_of_le (hs hij)) _)
+    (fun k hk => by rw [hstep k (heq_of_sub (Nat.le_succ k) hk)])
+  exact (heq_of_sub (hn.trans hm) (hconst m (hn.trans hm)).symm).trans
+    (heq_of_sub hn (hconst _ hn).symm).symm
 
 end Blocks
 

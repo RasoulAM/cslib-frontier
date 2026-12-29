@@ -260,34 +260,6 @@ section Stabilization
 
 open Cslib.SetPartition
 
-/-- Generic finite-partition stabilization: an antitone sequence of setoid kernels on a finite type
-`X` whose equality at `n` propagates to `n + 1` stabilizes by round `|X| - blocks (ker (Φ 0))`. -/
-private theorem ker_eq_of_antitone_step {X : Type*} [Fintype X] {C : ℕ → Type*}
-    (Φ : (n : ℕ) → X → C n)
-    (hle : ∀ n, Setoid.ker (Φ (n + 1)) ≤ Setoid.ker (Φ n))
-    (hstep : ∀ n, Setoid.ker (Φ (n + 1)) = Setoid.ker (Φ n) →
-      Setoid.ker (Φ (n + 2)) = Setoid.ker (Φ (n + 1)))
-    {m : ℕ} (hm : Fintype.card X - blocks (Setoid.ker (Φ 0)) ≤ m) :
-    Setoid.ker (Φ m) = Setoid.ker (Φ (Fintype.card X - blocks (Setoid.ker (Φ 0)))) := by
-  have hprop {n r} (hn : Setoid.ker (Φ (n + 1)) = Setoid.ker (Φ n)) (hnr : n ≤ r) :
-      Setoid.ker (Φ r) = Setoid.ker (Φ n) :=
-    (Nat.le_induction (motive := fun r _ =>
-        Setoid.ker (Φ r) = Setoid.ker (Φ n) ∧ Setoid.ker (Φ (r + 1)) = Setoid.ker (Φ r))
-      ⟨rfl, hn⟩ (fun t _ ⟨h1, h2⟩ => ⟨h2.trans h1, hstep t h2⟩) r hnr).1
-  set N := Fintype.card X - blocks (Setoid.ker (Φ 0))
-  suffices ∃ i ≤ N, Setoid.ker (Φ (i + 1)) = Setoid.ker (Φ i) by
-    obtain ⟨i, hi, h⟩ := this
-    rw [hprop h (hi.trans hm), hprop h hi]
-  by_contra! hne
-  have key : ∀ i ≤ N + 1, blocks (Setoid.ker (Φ 0)) + i ≤ blocks (Setoid.ker (Φ i)) :=
-    Nat.rec (fun _ => le_rfl) fun i ih hi => (ih (by omega)).trans_lt
-      (blocks_lt_of_lt (lt_of_le_of_ne (hle i) (hne i (by omega))))
-  have h1 := key (N + 1) le_rfl
-  have h2 := blocks_le_card (Setoid.ker (Φ (N + 1)))
-  have h3 := blocks_le_card (Setoid.ker (Φ 0))
-  rw [Nat.card_eq_fintype_card] at h2 h3
-  omega
-
 variable [Fintype V] {G : SimpleGraph V} {k : ℕ}
 
 /-- Each round of `k`-WL refines the tuple partition of the previous round. -/
@@ -333,9 +305,11 @@ theorem ker_wlColoring_eq {m : ℕ}
     Setoid.ker (G.wlColoring (k := k) m) =
       Setoid.ker (G.wlColoring (k := k)
         (Fintype.card V ^ k - blocks (Setoid.ker (G.wlColoring (k := k) 0)))) :=
-  have hcard : Fintype.card (Fin k → V) = Fintype.card V ^ k := by simp
-  hcard ▸ ker_eq_of_antitone_step (G.wlColoring (k := k)) ker_wlColoring_succ_le
-    (fun _ hn => le_antisymm (ker_wlColoring_succ_le _) (ker_wlRefine_mono hn.ge)) (hcard.symm ▸ hm)
+  have hcard : Nat.card (Fin k → V) = Fintype.card V ^ k := by simp
+  hcard ▸ eq_of_antitone_step (fun n => Setoid.ker (G.wlColoring (k := k) n))
+    ker_wlColoring_succ_le
+    (fun _ hn => le_antisymm (ker_wlColoring_succ_le _) (ker_wlRefine_mono hn.ge))
+    (hcard.symm ▸ hm)
 
 /-- From round `|V| ^ k` on, the tuple partition is that of `stableWLColoring`. -/
 theorem ker_stableWLColoring {m : ℕ} (hm : Fintype.card V ^ k ≤ m) :
@@ -443,10 +417,11 @@ private theorem ker_sum_wlColoring_le {m : ℕ}
           wlRefine_eq_of_imp (fun a b hab => hn.ge (x := .inr a) (y := .inl b) hab) h
       | .inr _, .inr _, h =>
           wlRefine_eq_of_imp (fun a b hab => hn.ge (x := .inr a) (y := .inr b) hab) h
-  have hcard : Fintype.card ((Fin k → V) ⊕ (Fin k → W)) =
+  have hcard : Nat.card ((Fin k → V) ⊕ (Fin k → W)) =
       Fintype.card V ^ k + Fintype.card W ^ k := by simp
-  exact ((ker_eq_of_antitone_step Φ hle hstep (hcard ▸ Nat.sub_le _ _)).trans
-    (ker_eq_of_antitone_step Φ hle hstep (hcard ▸ (Nat.sub_le _ _).trans hm)).symm).le
+  exact ((eq_of_antitone_step (fun n => Setoid.ker (Φ n)) hle hstep (hcard ▸ Nat.sub_le _ _)).trans
+    (eq_of_antitone_step (fun n => Setoid.ker (Φ n)) hle hstep
+      (hcard ▸ (Nat.sub_le _ _).trans hm)).symm).le
 
 /-- `k`-WL distinguishes two `k`-tuples of `G` and `H` in some round if and only if it
 distinguishes them in round `|V| ^ k + |W| ^ k`. -/

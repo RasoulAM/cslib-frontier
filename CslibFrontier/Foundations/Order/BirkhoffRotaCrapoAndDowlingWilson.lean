@@ -1645,21 +1645,19 @@ private theorem whitneySnd_setoid_fin4 (k : ℕ) :
     | 1 => rfl
     | 2 => rfl
     | 3 => rfl
-  have hblocks_eq (f : Fin 4 → Fin 4) :
-      Cslib.SetPartition.blocks (Setoid.ker f) = #(univ.image f) := by
-    rw [Cslib.SetPartition.blocks_ker, ← Set.image_univ, ← coe_univ, ← coe_image,
-      Nat.card_coe_set_eq, Set.ncard_coe_finset]
   let e : {t : Fin 2 × Fin 3 × Fin 4 //
       (∀ i, fin4Rep t (fin4Rep t i) = fin4Rep t i) ∧ 4 - #(univ.image (fin4Rep t)) = k} ≃
       {p : Setoid (Fin 4) // Order.height p = k} :=
     { toFun := fun t => ⟨Setoid.ker (fin4Rep t.val), by
-        rw [height_setoid, Nat.card_fin, hblocks_eq, t.property.2]⟩
+        rw [height_setoid, Nat.card_fin, Cslib.SetPartition.blocks_ker_eq_card_image,
+          t.property.2]⟩
       invFun := fun p => ⟨toTuple p.val, fun i => by
         rw [hft]
         exact ((Setoid.ext_iff.mp (hmin_ker p.val) i (minRep p.val i)).mpr
           (hmin_rel p.val i)).symm, by
         have hp := (height_setoid p.val).symm.trans p.property
-        rw [Nat.card_fin, ← hmin_ker p.val, ← hft, hblocks_eq] at hp
+        rw [Nat.card_fin, ← hmin_ker p.val, ← hft,
+          Cslib.SetPartition.blocks_ker_eq_card_image] at hp
         exact Nat.cast_inj.mp hp⟩
       left_inv := fun t => by
         have hmin_id (i : Fin 4) : minRep (Setoid.ker (fin4Rep t.val)) i = fin4Rep t.val i :=

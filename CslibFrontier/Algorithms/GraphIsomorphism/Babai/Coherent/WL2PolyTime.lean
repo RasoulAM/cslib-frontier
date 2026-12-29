@@ -80,7 +80,7 @@ namespace Cslib.Algorithms.GraphIsomorphism.Babai.Coherent
 
 open Finset Turing.MultiTapeTM ComputableInPolyTime Cslib.Combinatorics.CoherentConfig
 open Cslib.ForMathlib.Equiv (exists_apply_eq_iff_card_fiber_eq)
-open Cslib.SetPartition (blocks blocks_lt_of_lt blocks_le_card blocks_pos)
+open Cslib.SetPartition (eq_of_antitone_step)
 
 /-! ### 1. Concrete pair-coloring contract and row-major table helpers -/
 
@@ -623,35 +623,21 @@ private theorem ker_pairAt_stable (C : PairColoring) :
       Setoid.ker (pairAt C (C.numVerts * C.numVerts)) := by
   have hle (r : ℕ) : Setoid.ker (pairAt C (r + 1)) ≤ Setoid.ker (pairAt C r) :=
     fun _ _ h => pairAt_eq_of_succ C r h
-  have hprop {r s : ℕ} (hr : Setoid.ker (pairAt C (r + 1)) = Setoid.ker (pairAt C r))
-      (hrs : r ≤ s) : Setoid.ker (pairAt C s) = Setoid.ker (pairAt C r) := by
-    induction s, hrs using Nat.le_induction with
-    | base => rfl
-    | succ t _ ih =>
-      refine (le_antisymm (hle t) fun p q h => ?_).trans ih
+  have hstep (r : ℕ) (hr : Setoid.ker (pairAt C (r + 1)) = Setoid.ker (pairAt C r)) :
+      Setoid.ker (pairAt C (r + 2)) = Setoid.ker (pairAt C (r + 1)) :=
+    le_antisymm (hle (r + 1)) fun p q h => by
       have hmono := ker_pairAt_mono
         ((wl2Step_iterate_numVerts _ r).trans (wl2Init_numVerts C))
-        ((wl2Step_iterate_numVerts _ t).trans (wl2Init_numVerts C))
-        (fun _ _ hab => ih.ge hab) (hr.ge (ih.le h))
-      change pairAt C (t + 1) p = pairAt C (t + 1) q
+        ((wl2Step_iterate_numVerts _ (r + 1)).trans (wl2Init_numVerts C))
+        (fun _ _ hab => hr.ge hab)
+        (by simpa only [Setoid.ker_def, pairAt, Function.iterate_succ_apply'] using h)
+      change pairAt C (r + 2) p = pairAt C (r + 2) q
       simpa only [pairAt, Function.iterate_succ_apply'] using hmono
-  rcases Nat.eq_zero_or_pos C.numVerts with h0 | hpos
-  · exact le_antisymm (hle _) fun p _ => absurd p.1.isLt (by omega)
-  suffices ∃ i ≤ C.numVerts * C.numVerts - 1,
-      Setoid.ker (pairAt C (i + 1)) = Setoid.ker (pairAt C i) by
-    obtain ⟨i, hi, hfix⟩ := this
-    exact (hprop hfix (by omega)).trans (hprop hfix (by omega)).symm
-  by_contra! hne
-  have hgrow : ∀ i ≤ C.numVerts * C.numVerts,
-      blocks (Setoid.ker (pairAt C 0)) + i ≤ blocks (Setoid.ker (pairAt C i)) :=
-    Nat.rec (fun _ => le_rfl) fun i ih hi => (ih (by omega)).trans_lt
-      (blocks_lt_of_lt (lt_of_le_of_ne (hle i) (hne i (by omega))))
-  have h1 := hgrow (C.numVerts * C.numVerts) le_rfl
-  have h2 := blocks_le_card (Setoid.ker (pairAt C (C.numVerts * C.numVerts)))
-  rw [Nat.card_eq_fintype_card, Fintype.card_prod, Fintype.card_fin] at h2
-  have : Nonempty (Fin C.numVerts × Fin C.numVerts) := ⟨(⟨0, hpos⟩, ⟨0, hpos⟩)⟩
-  have h0 : 0 < blocks (Setoid.ker (pairAt C 0)) := blocks_pos _
-  omega
+  have hcard : Nat.card (Fin C.numVerts × Fin C.numVerts) = C.numVerts * C.numVerts := by simp
+  exact (eq_of_antitone_step (fun r => Setoid.ker (pairAt C r)) hle hstep
+    (hcard ▸ (Nat.sub_le _ _).trans (Nat.le_succ _))).trans
+    (eq_of_antitone_step (fun r => Setoid.ker (pairAt C r)) hle hstep
+      (hcard ▸ Nat.sub_le _ _)).symm
 
 /-- One further `wl2Step` round after `wl2Stabilize` induces the exact same pair partition. -/
 theorem wl2Step_wl2Stabilize_eq_iff (C : PairColoring) (u v u' v' : Fin (wl2Stabilize C).numVerts) :

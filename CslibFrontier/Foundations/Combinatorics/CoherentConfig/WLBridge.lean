@@ -465,36 +465,16 @@ private theorem ker_tupleWLRefine_mono [Fintype V] {k : ℕ} {χ : (Fin k → V)
 private theorem ker_tupleWLColoring_stable [Fintype V] {k : ℕ} (c : (Fin k → V) → α) :
     Setoid.ker (tupleWLColoring c (Fintype.card V ^ k + 1)) =
       Setoid.ker (stableTupleWL c) := by
-  have hle (n : ℕ) : Setoid.ker (tupleWLColoring c (n + 1)) ≤ Setoid.ker (tupleWLColoring c n) :=
-    ker_tupleWLRefine_le _
-  have hprop {n r : ℕ}
-      (hn : Setoid.ker (tupleWLColoring c (n + 1)) = Setoid.ker (tupleWLColoring c n))
-      (hnr : n ≤ r) : Setoid.ker (tupleWLColoring c r) = Setoid.ker (tupleWLColoring c n) := by
-    induction r, hnr using Nat.le_induction with
-    | base => rfl
-    | succ t _ ih =>
-      exact (le_antisymm (ker_tupleWLRefine_mono ih.le) (ker_tupleWLRefine_mono ih.ge)).trans hn
-  suffices ∃ i ≤ Fintype.card V ^ k,
-      Setoid.ker (tupleWLColoring c (i + 1)) = Setoid.ker (tupleWLColoring c i) by
-    obtain ⟨i, hi, hfix⟩ := this
-    exact (hprop hfix (by omega)).trans (hprop hfix hi).symm
-  by_contra! hne
-  have hgrow : ∀ i ≤ Fintype.card V ^ k + 1,
-      blocks (Setoid.ker (tupleWLColoring c 0)) + i ≤ blocks (Setoid.ker (tupleWLColoring c i)) :=
-    Nat.rec (fun _ => le_rfl) fun i ih hi => (ih (by omega)).trans_lt
-      (blocks_lt_of_lt (lt_of_le_of_ne (hle i) (hne i (by omega))))
-  have h1 := hgrow (Fintype.card V ^ k + 1) le_rfl
-  have h2 := blocks_le_card (Setoid.ker (tupleWLColoring c (Fintype.card V ^ k + 1)))
-  rw [Nat.card_eq_fintype_card, Fintype.card_fun, Fintype.card_fin] at h2
-  have h0 : 0 < blocks (Setoid.ker (tupleWLColoring c 0)) ∨ Fintype.card V ^ k = 0 := by
-    by_cases he : IsEmpty (Fin k → V)
-    · right
-      have := Fintype.card_eq_zero (α := Fin k → V)
-      simpa only [Fintype.card_fun, Fintype.card_fin] using this
-    · left
-      have : Nonempty (Fin k → V) := not_isEmpty_iff.mp he
-      exact blocks_pos _
-  omega
+  have hcard : Nat.card (Fin k → V) = Fintype.card V ^ k := by simp
+  have hstep (n : ℕ) (hn : Setoid.ker (tupleWLColoring c (n + 1)) =
+      Setoid.ker (tupleWLColoring c n)) :
+      Setoid.ker (tupleWLColoring c (n + 2)) = Setoid.ker (tupleWLColoring c (n + 1)) :=
+    le_antisymm (ker_tupleWLRefine_le _) (ker_tupleWLRefine_mono hn.ge)
+  exact (eq_of_antitone_step (fun n => Setoid.ker (tupleWLColoring c n))
+    (fun _ => ker_tupleWLRefine_le _) hstep
+    (hcard ▸ (Nat.sub_le _ _).trans (Nat.le_succ _))).trans
+    (eq_of_antitone_step (fun n => Setoid.ker (tupleWLColoring c n))
+      (fun _ => ker_tupleWLRefine_le _) hstep (hcard ▸ Nat.sub_le _ _)).symm
 
 /-- Agreement in round `n` of `tupleWLColoring c` implies agreement in round `0`. -/
 theorem tupleWLColoring_zero_of_eq [Fintype V] {k : ℕ} (c : (Fin k → V) → α) :
