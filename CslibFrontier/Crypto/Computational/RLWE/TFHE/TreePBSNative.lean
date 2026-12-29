@@ -16,6 +16,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.OfFnZip
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -30,39 +31,45 @@ bottom-up tree-based large-precision TFHE programmable bootstrapping (`Tree-PBS`
 [ChillottiGamaGeorgievaIzabachene2017][ChillottiGamaGeorgievaIzabachene2017],
 [GentrySahaiWaters2013][GentrySahaiWaters2013]):
 
-1. **Canonical projections** (`treePFKSKeyResidues`, `treeTableResidues`): reuses
-   `encList encPrivFuncKSKResidues` from
+1. **Canonical projections and encoding** (`encTreePFKSKeyResidues`, `treePFKSKeyResidues`,
+   `treeTableResidues`, `treeTableResiduesImpl`): names `encList encPrivFuncKSKResidues` from
    `CslibFrontier/Crypto/Computational/RLWE/TFHE/FullDomainNative.lean` and projects
-   `(Fin k → Fin B) → ZMod q` tables to flat row-major length-`B ^ k` residue lists.
+   `(Fin k → Fin B) → ZMod q` tables to flat row-major length-`B ^ k` residue lists (with a
+   materialized `Vector`-prefix compiler backend installed via `@[csimp]`).
 2. **Disjoint-support leaf LUT, `B`-way LWE packing, and blind-rotation selection**
    (`treeLeafLUTResidues`, `treePackLWEsResidues`, `treeSelectLWEResidues`): reuses
    `privFuncKeySwitchResidues`, `lweModSwitchResidues`, `blindRotateAccResidues`,
    `sampleExtractResidues`, and `lweKeySwitchResidues` directly, keeping `B`, `q`, `b_g`, `b_ks`,
    `b_pf`, `ℓ_br`, `ℓ_ks`, and `ℓ_pf` binary (`encNat`) and only `d` unary (`encUnary`).
 3. **Bottom-up layer-by-layer `Tree-PBS`** (`treePBSWithCountResidues`, `treePBSResidues`):
-   evaluates `table` from the least-significant selector digit upward by chunking the current layer
-   into blocks of size `B := pfks.length`, keeping the exact PBS invocation count alongside the
-   output ciphertext, and bounding intermediate layer states in `n`, `q`, `digits.length`, and
-   `table.length` for `Turing.MultiTapeTM.ComputableInPolyTime.foldlWith_spec`.
+   derives `n := bk.length` and evaluates `table` from the least-significant selector digit upward
+   by chunking the current layer into blocks of size `B := pfks.length`, keeping the exact PBS
+   invocation count alongside the output ciphertext, and bounding intermediate layer states in
+   `bk.length`, `q`, `digits.length`, and `table.length` for
+   `Turing.MultiTapeTM.ComputableInPolyTime.foldlWith_spec`.
 
 ## Scope
 
 This module supplies native word-level residue arithmetic and uniform polynomial-time Turing machine
 witnesses for `TFHE.treeLeafLUT`, `TFHE.treePackLWEs`, `TFHE.treeSelectLWE`,
-`TFHE.treePBSWithCount`, and `TFHE.treePBS`. Only ring degree `d` (in all five operations) and
-input/output LWE dimension `n` (in `treePBSWithCountResidues` and `treePBSResidues`) use unary
-`encUnary`; radix `B`, modulus `q`, decomposition bases, gadget lengths, and residues use binary
-`encNat`. On non-canonical inputs with `digits ≠ []`, `treePBSWithCountResidues` fails closed to
-`(([], 0), 0)` when `B = 0 || d = 0 || q = 0` and trims each layer ciphertext to `(ct.1.take n,
-ct.2 % q)` so the fold accumulator stays polynomially bounded across all inputs. No noise bounds,
-security claims, or asymptotic runtime claims are proved.
+`TFHE.treePBSWithCount`, and `TFHE.treePBS`. Only ring degree `d` uses unary `encUnary` across all
+five operations; LWE dimension `n` is derived from `bk.length` (in `treePBSWithCountResidues` and
+`treePBSResidues`) and `ct_sel.1.length` (in `treeSelectLWEResidues`), while radix `B`, modulus `q`,
+decomposition bases, gadget lengths, and residues use binary `encNat`. On non-canonical inputs with
+`digits ≠ []`, `treePBSWithCountResidues` fails closed to `(([], 0), 0)` when `B = 0 || d = 0 ||
+q = 0` and trims each layer ciphertext to `(ct.1.take bk.length, ct.2 % q)` so the fold accumulator
+stays polynomially bounded across all inputs. No noise bounds, security claims, or asymptotic
+runtime claims are proved.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.TFHE.treePFKSKeyResidues`, `Cslib.Crypto.RLWE.TFHE.treeTableResidues`:
-  canonical residue projections of `TreePFKSKey` and `(Fin k → Fin B) → ZMod q` lookup tables.
+* `Cslib.Crypto.RLWE.TFHE.encTreePFKSKeyResidues`: framed binary encoding for `TreePFKSKey` lists.
+* `Cslib.Crypto.RLWE.TFHE.treePFKSKeyResidues`, `Cslib.Crypto.RLWE.TFHE.treeTableResidues`,
+  `Cslib.Crypto.RLWE.TFHE.treeTableResiduesImpl`: canonical residue projections of `TreePFKSKey`
+  and `(Fin k → Fin B) → ZMod q` lookup tables, plus the materialized `Vector`-prefix compiler
+  backend for `treeTableResidues`.
 * `Cslib.Crypto.RLWE.TFHE.treeLeafLUTResidues`: native residue list for `treeLeafLUT`.
 * `Cslib.Crypto.RLWE.TFHE.treePackLWEsResidues`: native `B`-way LWE-to-RLWE packing reusing
   `privFuncKeySwitchResidues`.
@@ -74,6 +81,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.treeTableResidues_eq_treeTableResiduesImpl`: `@[csimp]` replacement of
+  `treeTableResidues` by `treeTableResiduesImpl` in compiled code.
 * `Cslib.Crypto.RLWE.TFHE.treeLeafLUTResidues_eq`: exact semantic agreement with
   `TFHE.treeLeafLUT` under `[NeZero d]` and `B ∣ d` for all `q : ℕ` (including `q = 0`).
 * `Cslib.Crypto.RLWE.TFHE.treePackLWEsResidues_eq`: exact semantic agreement with
@@ -119,18 +128,36 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
 /-! ### 1. Canonical Residue Projections and Native Operations -/
 
-/-- Canonical residue list of a `TreePFKSKey`, reusing `encList encPrivFuncKSKResidues`. -/
+/-- Framed binary residue encoding for `TreePFKSKey` lists, mirroring `encBKResidues`. -/
+abbrev encTreePFKSKeyResidues :
+    List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) ↪ List Bool :=
+  encList encPrivFuncKSKResidues
+
+/-- Canonical residue list of a `TreePFKSKey`, reusing `encTreePFKSKeyResidues`. -/
 @[expose] def treePFKSKeyResidues {n d q ℓ_pf B : ℕ} (pfks : TreePFKSKey n d q ℓ_pf B) :
     List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) :=
   List.ofFn fun j : Fin B => privFuncKSKResidues (pfks.keys j)
 
 /-- Flat row-major length-`B ^ k` residue list of a `k`-digit radix-`B` lookup table
-`table : (Fin k → Fin B) → ZMod q`. -/
+`table : (Fin k → Fin B) → ZMod q`. Replaced in compiled code by `treeTableResiduesImpl` via
+`@[csimp]` `treeTableResidues_eq_treeTableResiduesImpl`. -/
 @[expose] def treeTableResidues {B q : ℕ} : ∀ {k : ℕ}, ((Fin k → Fin B) → ZMod q) → List ℕ
   | 0, table => [(table Fin.elim0).val]
   | _ + 1, table =>
       (List.ofFn fun j : Fin B =>
         treeTableResidues (fun rest => table (Fin.cons j rest))).flatten
+
+private def treeTableResiduesGo {B q kTot : ℕ} (table : (Fin kTot → Fin B) → ZMod q) :
+    ∀ (depth rem : ℕ), depth + rem = kTot → Vector (Fin B) depth → List ℕ
+  | depth, 0, hsum, pref => [(table fun i => pref[i.val]'(by omega)).val]
+  | depth, rem + 1, hsum, pref =>
+      (List.ofFn fun j : Fin B =>
+        treeTableResiduesGo table (depth + 1) rem (by omega) (pref.push j)).flatten
+
+/-- Materialized `Vector`-prefix compiler backend for `treeTableResidues`, extending
+`pref : Vector (Fin B) depth` with `pref.push j` (zero `Fin.cons` closure stacking). -/
+def treeTableResiduesImpl {B q k : ℕ} (table : (Fin k → Fin B) → ZMod q) : List ℕ :=
+  treeTableResiduesGo table 0 k (Nat.zero_add k) #v[]
 
 /-- Native residue list realizing `testPoly (treeLeafLUT B d hBd leaf)` modulo `q`, outputting
 zeros when `B = 0` or `¬ B ∣ d`. -/
@@ -160,17 +187,18 @@ the output LWE dimension `n := ct_sel.1.length`. -/
   let acc := blindRotateAccResidues d q b_g ℓ_br bk ct_ms.1 ct_ms.2 ct_pack
   lweKeySwitchResidues d ct_sel.1.length q b_ks ℓ_ks ksk (sampleExtractResidues d q acc)
 
-/-- Bottom-up native `Tree-PBS` evaluator returning `(ct, pbsCalls)`. When `digits = []`, returns
-`((List.replicate n 0, table.getD 0 0 % q), 0)`. When `digits ≠ []`, fails closed to `(([], 0), 0)`
-if `B = 0 || d = 0 || q = 0` (`B := pfks.length`), evaluates the leaf layer via `pbsResidues` on
-blocks of size `B`, folds the upper selector digits via `treeSelectLWEResidues`, and trims each
-layer ciphertext to `(ct.1.take n, ct.2 % q)` so the fold state remains polynomially bounded across
-all inputs. -/
-@[expose] def treePBSWithCountResidues (n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : ℕ)
+/-- Bottom-up native `Tree-PBS` evaluator returning `(ct, pbsCalls)`, deriving `n := bk.length`
+and `B := pfks.length`. When `digits = []`, returns `((List.replicate n 0, table.getD 0 0 % q), 0)`.
+When `digits ≠ []`, fails closed to `(([], 0), 0)` if `B = 0 || d = 0 || q = 0`, evaluates the leaf
+layer via `pbsResidues` on blocks of size `B`, folds the upper selector digits via
+`treeSelectLWEResidues`, and trims each layer ciphertext to `(ct.1.take n, ct.2 % q)` so the fold
+state remains polynomially bounded across all inputs. -/
+@[expose] def treePBSWithCountResidues (d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (pfks : List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (digits : List (List ℕ × ℕ)) (table : List ℕ) : (List ℕ × ℕ) × ℕ :=
+  let n := bk.length
   match digits.reverse with
   | [] => ((List.replicate n 0, table.getD 0 0 % q), 0)
   | lastDig :: upperDigs =>
@@ -194,14 +222,50 @@ all inputs. -/
         (final.1.headD ([], 0), final.2)
 
 /-- Ciphertext-only projection of `treePBSWithCountResidues`, realizing `TFHE.treePBS`. -/
-@[expose] def treePBSResidues (n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : ℕ)
+@[expose] def treePBSResidues (d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (pfks : List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (digits : List (List ℕ × ℕ)) (table : List ℕ) : List ℕ × ℕ :=
-  (treePBSWithCountResidues n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf bk ksk pfks digits table).1
+  (treePBSWithCountResidues d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf bk ksk pfks digits table).1
 
 /-! ### 2. Exact Semantic Equivalences -/
+
+private theorem treeTableResiduesGo_eq {B q kTot : ℕ} (table : (Fin kTot → Fin B) → ZMod q) :
+    ∀ (depth rem : ℕ) (hsum : depth + rem = kTot) (pref : Vector (Fin B) depth),
+      treeTableResiduesGo table depth rem hsum pref =
+        treeTableResidues fun rest : Fin rem → Fin B =>
+          table fun i =>
+            if h : i.val < depth then pref[i.val]'h
+            else rest ⟨i.val - depth, by omega⟩
+  | depth, 0, hsum, _ => by
+      simp only [treeTableResiduesGo, treeTableResidues]
+      exact congrArg (fun f => [(table f).val])
+        (funext fun i => by simp [show i.val < depth by omega])
+  | depth, rem + 1, hsum, pref => by
+      simp only [treeTableResiduesGo, treeTableResidues]
+      refine congrArg (fun g => (List.ofFn g).flatten) (funext fun j => ?_)
+      rw [treeTableResiduesGo_eq table (depth + 1) rem (by omega) (pref.push j)]
+      refine congrArg treeTableResidues (funext fun rest => congrArg table (funext fun i => ?_))
+      by_cases hlt : i.val < depth
+      · simp [hlt, Nat.lt_succ_of_lt hlt]
+      · by_cases heq : i.val = depth
+        · subst heq
+          simp
+        · rw [dite_eq_right (by omega), dite_eq_right hlt,
+            show (⟨i.val - depth, by omega⟩ : Fin (rem + 1)) =
+              (⟨i.val - (depth + 1), by omega⟩ : Fin rem).succ from Fin.ext (by
+                rw [Fin.val_succ]
+                dsimp only
+                omega), Fin.cons_succ]
+
+/-- Compiled code replaces `treeTableResidues` with `treeTableResiduesImpl`, eliminating
+exponential `Fin.cons` closure stacking across table dimensions. -/
+@[csimp] theorem treeTableResidues_eq_treeTableResiduesImpl :
+    @treeTableResidues = @treeTableResiduesImpl := by
+  funext B q k table
+  simp only [treeTableResiduesImpl, treeTableResiduesGo_eq, Nat.not_lt_zero, ↓reduceDIte,
+    Nat.sub_zero, Fin.eta]
 
 private theorem length_treeTableResidues {B q : ℕ} :
     ∀ {k : ℕ} (t : (Fin k → Fin B) → ZMod q), (treeTableResidues t).length = B ^ k
@@ -537,16 +601,16 @@ theorem treePBSWithCountResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZe
     (bk : Fin n → RGSWCiphertext d q ℓ_br) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (pfks : TreePFKSKey n d q ℓ_pf B) (digits : Fin k → LWECiphertext n q)
     (table : (Fin k → Fin B) → ZMod q) :
-    treePBSWithCountResidues n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf
+    treePBSWithCountResidues d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf
         (bkResidues bk) (lweKSKResidues ksk) (treePFKSKeyResidues pfks)
         (List.ofFn fun i => lweCtResidues (digits i)) (treeTableResidues table) =
       let res := treePBSWithCount b_g b_ks b_pf bk ksk pfks digits table
       (lweCtResidues res.1, res.2) := by
+  have hlenBK : (bkResidues bk).length = n := by simp [bkResidues]
   cases k with
   | zero =>
-      simp [treePBSWithCountResidues, treePBSWithCount, treeTableResidues, lweCtResidues,
-        polyResidues, List.ofFn_const,
-        show ∀ (m : ℕ) (x : ZMod m), x.val % m = x.val from
+      simp [treePBSWithCountResidues, hlenBK, treePBSWithCount, treeTableResidues, lweCtResidues,
+        polyResidues, List.ofFn_const, show ∀ (m : ℕ) (x : ZMod m), x.val % m = x.val from
           fun | 0, _ => Nat.mod_zero _ | _ + 1, _ => Nat.mod_eq_of_lt (ZMod.val_lt _)]
   | succ k' =>
       have : NeZero q := ⟨(hq (Nat.succ_ne_zero k')).ne'⟩
@@ -554,7 +618,7 @@ theorem treePBSWithCountResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZe
       have hlenP : (treePFKSKeyResidues pfks).length = B := by simp [treePFKSKeyResidues]
       rw [treePBSWithCountResidues, List.ofFn_succ', List.concat_eq_append, List.reverse_append,
         List.reverse_singleton, List.singleton_append]
-      simp only [hlenP, hB.ne', NeZero.ne d, NeZero.ne q, decide_false, Bool.or_self,
+      simp only [hlenBK, hlenP, hB.ne', NeZero.ne d, NeZero.ne q, decide_false, Bool.or_self,
         Bool.false_eq_true, ↓reduceIte, treePBSFold_eq b_g b_ks b_pf bk ksk pfks k' digits table,
         treePBSWithCount_fst, treePBSWithCount_snd, List.headD_cons]
 
@@ -565,7 +629,7 @@ theorem treePBSResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d]
     (bk : Fin n → RGSWCiphertext d q ℓ_br) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (pfks : TreePFKSKey n d q ℓ_pf B) (digits : Fin k → LWECiphertext n q)
     (table : (Fin k → Fin B) → ZMod q) :
-    treePBSResidues n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf
+    treePBSResidues d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf
         (bkResidues bk) (lweKSKResidues ksk) (treePFKSKeyResidues pfks)
         (List.ofFn fun i => lweCtResidues (digits i)) (treeTableResidues table) =
       lweCtResidues (treePBS b_g b_ks b_pf bk ksk pfks digits table) := by
@@ -623,7 +687,7 @@ theorem computableInPolyTime_treePackLWEsResidues {α : Type} {enc : α ↪ List
     (hq : ComputableInPolyTime q enc encNat)
     (hb_pf : ComputableInPolyTime b_pf enc encNat)
     (hℓ_pf : ComputableInPolyTime ℓ_pf enc encNat)
-    (hpfks : ComputableInPolyTime pfks enc (encList encPrivFuncKSKResidues))
+    (hpfks : ComputableInPolyTime pfks enc encTreePFKSKeyResidues)
     (hcts : ComputableInPolyTime cts enc (encList encLWECtResidues)) :
     ComputableInPolyTime
       (fun x => treePackLWEsResidues (d x) (q x) (b_pf x) (ℓ_pf x) (pfks x) (cts x))
@@ -650,7 +714,7 @@ theorem computableInPolyTime_treeSelectLWEResidues {α : Type} {enc : α ↪ Lis
     (hℓ_pf : ComputableInPolyTime ℓ_pf enc encNat)
     (hbk : ComputableInPolyTime bk enc encBKResidues)
     (hksk : ComputableInPolyTime ksk enc encLWEKSKResidues)
-    (hpfks : ComputableInPolyTime pfks enc (encList encPrivFuncKSKResidues))
+    (hpfks : ComputableInPolyTime pfks enc encTreePFKSKeyResidues)
     (hcts : ComputableInPolyTime cts enc (encList encLWECtResidues))
     (hct_sel : ComputableInPolyTime ct_sel enc encLWECtResidues) :
     ComputableInPolyTime
@@ -697,17 +761,16 @@ private theorem treePBSSt_enc_le {n q maxL maxD : ℕ} {pre : List (List ℕ × 
       (length_encNat_mono hb.le)
   have hc := length_encNat_mono
     (hinv.2.2.trans (Nat.mul_le_mul_right _ (Nat.add_le_add_right hpre 1)))
-  rw [length_encProd]
-  omega
+  enc_len
 
 private abbrev treePBSEncPar :=
-  encProd (encProd (encProd encUnary encUnary) (encProd encNat encNat))
+  encProd (encProd encUnary (encProd encNat encNat))
     (encProd (encProd (encProd encNat encNat) (encProd encNat encNat))
       (encProd (encProd encNat encBKResidues)
-        (encProd encLWEKSKResidues (encList encPrivFuncKSKResidues))))
+        (encProd encLWEKSKResidues encTreePFKSKeyResidues)))
 
 private abbrev treePBSParTy :=
-  ((ℕ × ℕ) × (ℕ × ℕ)) ×
+  (ℕ × (ℕ × ℕ)) ×
     (((ℕ × ℕ) × (ℕ × ℕ)) ×
       ((ℕ × List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ))) ×
         (List (List (List ℕ × ℕ)) ×
@@ -716,32 +779,32 @@ private abbrev treePBSParTy :=
 private abbrev treePBSStep (p : treePBSParTy) (st : List (List ℕ × ℕ) × ℕ) (dig : List ℕ × ℕ) :
     List (List ℕ × ℕ) × ℕ :=
   let B := p.2.2.2.2.length
-  if B = 0 || p.1.1.2 = 0 || p.1.2.1 = 0 then ([], 0)
-  else (treeLayerMap p.1.1.1 p.1.2.1 B st.1 (treeSelectLWEResidues p.1.1.2 p.1.2.1 p.1.2.2
+  let n := p.2.2.1.2.length
+  if B = 0 || p.1.1 = 0 || p.1.2.1 = 0 then ([], 0)
+  else (treeLayerMap n p.1.2.1 B st.1 (treeSelectLWEResidues p.1.1 p.1.2.1 p.1.2.2
     p.2.1.1.1 p.2.1.1.2 p.2.1.2.1 p.2.1.2.2 p.2.2.1.1 p.2.2.1.2 p.2.2.2.1 p.2.2.2.2 · dig),
     st.2 + st.1.length / B)
 
-private abbrev treePBSInit (n d q b_g b_ks ℓ_br ℓ_ks : ℕ)
+private abbrev treePBSInit (d q b_g b_ks ℓ_br ℓ_ks : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
     (ksk : List (List (List ℕ × ℕ)))
     (pfks : List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (digits : List (List ℕ × ℕ)) (table : List ℕ) : List (List ℕ × ℕ) × ℕ :=
   if pfks.length = 0 || d = 0 || q = 0 then ([], 0)
-  else (treeLayerMap n q pfks.length table fun blk =>
+  else (treeLayerMap bk.length q pfks.length table fun blk =>
     pbsResidues d q b_g b_ks ℓ_br ℓ_ks bk ksk
       (treeLeafLUTResidues pfks.length d q blk) (digits.reverse.headD ([], 0)),
     table.length / pfks.length)
 
-/-- `treePBSWithCountResidues` is computable in uniform polynomial time with unary `n` and `d` and
-binary `q`, `b_g`, `b_ks`, `b_pf`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, selector digits, and table. -/
+/-- `treePBSWithCountResidues` is computable in uniform polynomial time with unary `d` and binary
+`q`, `b_g`, `b_ks`, `b_pf`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, selector digits, and table. -/
 @[fun_prop]
 theorem computableInPolyTime_treePBSWithCountResidues {α : Type} {enc : α ↪ List Bool}
-    {n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : α → ℕ}
+    {d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : α → ℕ}
     {bk : α → List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ))}
     {ksk : α → List (List (List ℕ × ℕ))}
     {pfks : α → List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ))}
     {digits : α → List (List ℕ × ℕ)} {table : α → List ℕ}
-    (hn : ComputableInPolyTime n enc encUnary)
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat)
     (hb_g : ComputableInPolyTime b_g enc encNat)
@@ -752,22 +815,23 @@ theorem computableInPolyTime_treePBSWithCountResidues {α : Type} {enc : α ↪ 
     (hℓ_pf : ComputableInPolyTime ℓ_pf enc encNat)
     (hbk : ComputableInPolyTime bk enc encBKResidues)
     (hksk : ComputableInPolyTime ksk enc encLWEKSKResidues)
-    (hpfks : ComputableInPolyTime pfks enc (encList encPrivFuncKSKResidues))
+    (hpfks : ComputableInPolyTime pfks enc encTreePFKSKeyResidues)
     (hdigits : ComputableInPolyTime digits enc (encList encLWECtResidues))
     (htable : ComputableInPolyTime table enc (encList encNat)) :
     ComputableInPolyTime
-      (fun x => treePBSWithCountResidues (n x) (d x) (q x) (b_g x) (b_ks x) (b_pf x)
+      (fun x => treePBSWithCountResidues (d x) (q x) (b_g x) (b_ks x) (b_pf x)
         (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (bk x) (ksk x) (pfks x) (digits x) (table x))
       enc (encProd encLWECtResidues encNat) := by
-  have _ : PolyBounded (fun x => (enc x).length) n := by simpa using hn.polyBounded_length
+  have _ : PolyBounded (fun x => (enc x).length) (fun x => (bk x).length) := by
+    simpa using (by realize_ppt : ComputableInPolyTime _ enc encUnary).polyBounded_length
   have _ := hq.polyBounded_length
   have _ : PolyBounded (fun x => (enc x).length) (fun x => (table x).length) := by
     simpa using (by realize_ppt : ComputableInPolyTime _ enc encUnary).polyBounded_length
   have _ := (by realize_ppt : ComputableInPolyTime
     (fun x => ((digits x).length + 1) * (table x).length) enc encNat).polyBounded_length
-  let par (x : α) := (((n x, d x), (q x, b_g x)),
+  let par (x : α) := ((d x, (q x, b_g x)),
     (((b_ks x, b_pf x), (ℓ_br x, ℓ_ks x)), ((ℓ_pf x, bk x), (ksk x, pfks x))))
-  let init (x : α) := treePBSInit (n x) (d x) (q x) (b_g x) (b_ks x) (ℓ_br x) (ℓ_ks x)
+  let init (x : α) := treePBSInit (d x) (q x) (b_g x) (b_ks x) (ℓ_br x) (ℓ_ks x)
     (bk x) (ksk x) (pfks x) (digits x) (table x)
   have _ := (ComputableInPolyTime.foldlWith_spec
     (by realize_ppt : ComputableInPolyTime par enc treePBSEncPar)
@@ -777,23 +841,24 @@ theorem computableInPolyTime_treePBSWithCountResidues {α : Type} {enc : α ↪ 
     (by dsimp only [treePBSStep, treeLayerMap]
         realize_ppt : ComputableInPolyTime (fun x : _ => treePBSStep x.1.1 x.1.2 x.2)
           (encProd (encProd treePBSEncPar treePBSEncSt) encLWECtResidues) treePBSEncSt)
-    (fun x pre st => st.1.length ≤ (table x).length ∧ (∀ c ∈ st.1, c.1.length ≤ n x ∧
+    (fun x pre st => st.1.length ≤ (table x).length ∧ (∀ c ∈ st.1, c.1.length ≤ (bk x).length ∧
       (∀ v ∈ c.1, v < q x) ∧ c.2 < q x) ∧ st.2 ≤ (pre.length + 1) * (table x).length)
     (fun x => by
       simpa only [init, treePBSInit, Nat.zero_add, List.length_nil] using treeLayerMap_inv_of
-        (pfks x).length (d x) (q x) (n x) (table x).length 0 [] (table x) _ le_rfl (by simp)
+        (pfks x).length (d x) (q x) (bk x).length (table x).length 0 [] (table x) _ le_rfl (by simp)
         fun h _ _ hv => (List.mem_map.mp hv).elim fun _ ⟨_, e⟩ => e ▸ Nat.mod_lt _ h)
-    (fun x pre st dig _ hinv => treeLayerMap_inv_of (pfks x).length (d x) (q x) (n x)
+    (fun x pre st dig _ hinv => treeLayerMap_inv_of (pfks x).length (d x) (q x) (bk x).length
       (table x).length st.2 (pre ++ [dig]) st.1 _ hinv.1
       (by simpa [Nat.succ_mul] using Nat.add_le_add_right hinv.2.2 (table x).length)
       fun h _ _ hv => (List.mem_map.mp hv).elim fun _ ⟨_, e⟩ => e ▸ Nat.mod_lt _ h)
     (size := fun x => 2 * ((table x).length *
-      (2 * (2 * (n x * (2 * (encNat (q x)).length + 1)) + 1 + (encNat (q x)).length) + 1)) +
-      1 + (encNat (((digits x).length + 1) * (table x).length)).length)
+      (2 * (2 * ((bk x).length * (2 * (encNat (q x)).length + 1)) + 1 + (encNat (q x)).length) +
+        1)) + 1 + (encNat (((digits x).length + 1) * (table x).length)).length)
     (by growth_poly)
     (fun _ _ _ hpre hinv => treePBSSt_enc_le (hpre.length_le.trans (by simp)) hinv)).1
   refine (by realize_ppt : ComputableInPolyTime (fun x =>
-    if (digits x).reverse.isEmpty then ((List.replicate (n x) 0, (table x).getD 0 0 % q x), 0)
+    if (digits x).reverse.isEmpty then ((List.replicate (bk x).length 0, (table x).getD 0 0 % q x),
+      0)
     else if (pfks x).length = 0 || d x = 0 || q x = 0 then (([], 0), 0)
     else let r := (digits x).reverse.tail.foldl (treePBSStep (par x)) (init x)
          (r.1.headD ([], 0), r.2)) enc (encProd encLWECtResidues encNat)).of_enc_eq fun x => ?_
@@ -810,16 +875,15 @@ theorem computableInPolyTime_treePBSWithCountResidues {α : Type} {enc : α ↪ 
           (List.foldl · _ _) (funext fun _ => funext fun _ => by
             simp only [treePBSStep, par, hc, Bool.false_eq_true, ↓reduceIte]))
 
-/-- `treePBSResidues` is computable in uniform polynomial time with unary `n` and `d` and binary
-`q`, `b_g`, `b_ks`, `b_pf`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, selector digits, and table. -/
+/-- `treePBSResidues` is computable in uniform polynomial time with unary `d` and binary `q`,
+`b_g`, `b_ks`, `b_pf`, `ℓ_br`, `ℓ_ks`, `ℓ_pf`, keys, selector digits, and table. -/
 @[fun_prop]
 theorem computableInPolyTime_treePBSResidues {α : Type} {enc : α ↪ List Bool}
-    {n d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : α → ℕ}
+    {d q b_g b_ks b_pf ℓ_br ℓ_ks ℓ_pf : α → ℕ}
     {bk : α → List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ))}
     {ksk : α → List (List (List ℕ × ℕ))}
     {pfks : α → List (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ))}
     {digits : α → List (List ℕ × ℕ)} {table : α → List ℕ}
-    (hn : ComputableInPolyTime n enc encUnary)
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat)
     (hb_g : ComputableInPolyTime b_g enc encNat)
@@ -830,15 +894,15 @@ theorem computableInPolyTime_treePBSResidues {α : Type} {enc : α ↪ List Bool
     (hℓ_pf : ComputableInPolyTime ℓ_pf enc encNat)
     (hbk : ComputableInPolyTime bk enc encBKResidues)
     (hksk : ComputableInPolyTime ksk enc encLWEKSKResidues)
-    (hpfks : ComputableInPolyTime pfks enc (encList encPrivFuncKSKResidues))
+    (hpfks : ComputableInPolyTime pfks enc encTreePFKSKeyResidues)
     (hdigits : ComputableInPolyTime digits enc (encList encLWECtResidues))
     (htable : ComputableInPolyTime table enc (encList encNat)) :
     ComputableInPolyTime
-      (fun x => treePBSResidues (n x) (d x) (q x) (b_g x) (b_ks x) (b_pf x)
+      (fun x => treePBSResidues (d x) (q x) (b_g x) (b_ks x) (b_pf x)
         (ℓ_br x) (ℓ_ks x) (ℓ_pf x) (bk x) (ksk x) (pfks x) (digits x) (table x))
       enc encLWECtResidues :=
   (ComputableInPolyTime.fst encLWECtResidues encNat).comp
-    (computableInPolyTime_treePBSWithCountResidues hn hd hq hb_g hb_ks hb_pf hℓ_br hℓ_ks hℓ_pf
+    (computableInPolyTime_treePBSWithCountResidues hd hq hb_g hb_ks hb_pf hℓ_br hℓ_ks hℓ_pf
       hbk hksk hpfks hdigits htable)
 
 /-! ### 4. Concrete Active, Boundary, and Separation Witnesses -/
@@ -886,16 +950,18 @@ private example :
       treePFKSKeyResidues wit17PFKS = pfksR ∧
       (List.ofFn fun i => lweCtResidues (wit17DigitsVec.get i)) = [([5], 9), ([3], 7)] ∧
       treeTableResidues wit17Table = [3, 11, 5, 14] ∧
-      treePBSWithCountResidues 1 4 17 2 2 2 2 2 2 bkR kskR pfksR
+      treeTableResiduesImpl wit17Table = [3, 11, 5, 14] ∧
+      treePBSWithCountResidues 4 17 2 2 2 2 2 2 bkR kskR pfksR
         [([5], 9), ([3], 7)] [3, 11, 5, 14] = (([14], 15), 3) ∧
-      treePBSWithCountResidues 1 4 17 2 2 2 2 2 2
+      treePBSWithCountResidues 4 17 2 2 2 2 2 2
           (bkResidues wit17BK) (lweKSKResidues wit17TreeKSK) (treePFKSKeyResidues wit17PFKS)
           (List.ofFn fun i => lweCtResidues (wit17DigitsVec.get i)) (treeTableResidues wit17Table) =
         (let res := treePBSWithCount 2 2 2 wit17BK wit17TreeKSK wit17PFKS wit17DigitsVec.get
             wit17Table
          (lweCtResidues res.1, res.2)) := by
   intro bkR kskR pfksR
-  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide +kernel,
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
+    by rw [← treeTableResidues_eq_treeTableResiduesImpl]; decide, by decide +kernel,
     treePBSWithCountResidues_eq 2 2 2 (fun _ => by decide) wit17BK wit17TreeKSK wit17PFKS
       wit17DigitsVec.get wit17Table⟩
 
@@ -907,24 +973,24 @@ private example :
     let zKSK (d n q ℓ : ℕ) : LWEKeySwitchKey d n q ℓ := ⟨fun _ _ => ⟨0, 0⟩⟩
     let zPFKS (n d q ℓ B : ℕ) (h : B ∣ d) : TreePFKSKey n d q ℓ B :=
       ⟨h, fun _ => ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩⟩
-    treePBSWithCountResidues 1 4 0 0 0 0 0 0 0 (bkResidues (zBK 1 4 0 0))
+    treePBSWithCountResidues 4 0 0 0 0 0 0 0 (bkResidues (zBK 1 4 0 0))
         (lweKSKResidues (zKSK 4 1 0 0)) (treePFKSKeyResidues (zPFKS 1 4 0 0 2 (by decide)))
         [] [7] =
       (let r := treePBSWithCount 0 0 0 (zBK 1 4 0 0) (zKSK 4 1 0 0)
          (zPFKS 1 4 0 0 2 (by decide)) (k := 0) Fin.elim0 (fun _ => 7)
        (lweCtResidues r.1, r.2)) ∧
-    treePBSWithCountResidues 1 4 17 2 2 2 2 2 2 (bkResidues wit17BK) (lweKSKResidues wit17TreeKSK)
+    treePBSWithCountResidues 4 17 2 2 2 2 2 2 (bkResidues wit17BK) (lweKSKResidues wit17TreeKSK)
         (treePFKSKeyResidues wit17PFKS) [lweCtResidues (wit17DigitsVec.get 0)] [3, 11] =
       (let r := treePBSWithCount 2 2 2 wit17BK wit17TreeKSK wit17PFKS ![wit17DigitsVec.get 0]
           (fun x => if x 0 = 0 then 3 else 11)
        (lweCtResidues r.1, r.2)) ∧
-    treePBSWithCountResidues 1 4 17 2 2 2 2 2 2 (bkResidues wit17BK) (lweKSKResidues wit17TreeKSK)
+    treePBSWithCountResidues 4 17 2 2 2 2 2 2 (bkResidues wit17BK) (lweKSKResidues wit17TreeKSK)
         (treePFKSKeyResidues (zPFKS 1 4 17 2 1 (by decide)))
         (List.ofFn fun i => lweCtResidues (wit17DigitsVec.get i)) [9] =
       (let r := treePBSWithCount 2 2 2 wit17BK wit17TreeKSK (zPFKS 1 4 17 2 1 (by decide))
          wit17DigitsVec.get (fun _ => 9)
        (lweCtResidues r.1, r.2)) ∧
-    treePBSWithCountResidues 1 2 1 1 1 1 1 1 1 (bkResidues (zBK 1 2 1 1))
+    treePBSWithCountResidues 2 1 1 1 1 1 1 1 (bkResidues (zBK 1 2 1 1))
         (lweKSKResidues (zKSK 2 1 1 1)) (treePFKSKeyResidues (zPFKS 1 2 1 1 2 (by decide)))
         (List.ofFn fun _ : Fin 2 => ([0], 0)) [0, 0, 0, 0] =
       (let r := treePBSWithCount 1 1 1 (zBK 1 2 1 1) (zKSK 2 1 1 1)
@@ -984,11 +1050,11 @@ private example :
     treeSelectLWEResidues 1 0 1 1 1 1 1 1 (bkResidues zBK) (lweKSKResidues zKSK)
         (treePFKSKeyResidues pfksSel) [([], 1)] ([], 0) ≠
       lweCtResidues (treeSelectLWE 1 1 1 zBK zKSK pfksSel ![⟨Fin.elim0, 1⟩] ⟨Fin.elim0, 0⟩) ∧
-    treePBSWithCountResidues 0 1 0 0 0 0 0 0 0 (bkResidues zBK) (lweKSKResidues zKSK)
+    treePBSWithCountResidues 1 0 0 0 0 0 0 0 (bkResidues zBK) (lweKSKResidues zKSK)
         (treePFKSKeyResidues pfksSel) [([], 0)] [1] ≠
       (let r := treePBSWithCount 0 0 0 zBK zKSK pfksSel ![⟨Fin.elim0, 0⟩] (fun _ => 1)
        (lweCtResidues r.1, r.2)) ∧
-    treePBSResidues 0 1 0 0 0 0 0 0 0 (bkResidues zBK) (lweKSKResidues zKSK)
+    treePBSResidues 1 0 0 0 0 0 0 0 (bkResidues zBK) (lweKSKResidues zKSK)
         (treePFKSKeyResidues pfksSel) [([], 0)] [1] ≠
       lweCtResidues (treePBS 0 0 0 zBK zKSK pfksSel ![⟨Fin.elim0, 0⟩] (fun _ => 1)) := by
   intro pfksPack pfksPackL pfksPackB pfksSel zBK zKSK
