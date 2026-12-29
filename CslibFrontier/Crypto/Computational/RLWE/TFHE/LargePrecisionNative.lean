@@ -358,8 +358,8 @@ private theorem wopPBS_eq_zero_of_skip {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [NeZer
       ⟨0, table 0 • 1⟩ by
     rcases hskip with rfl | rfl | rfl
     · rfl
-    · exact cmuxTree_eq_zero_of_zero (Or.inr rfl) p _ _
-    · exact cmuxTree_eq_zero_of_zero (Or.inl rfl) p _ _]
+    · exact cmuxTree_eq_zero_of_zero p _ (Or.inr (Or.inl rfl)) _
+    · exact cmuxTree_eq_zero_of_zero p _ (Or.inl rfl) _]
   ext i <;> simp [lweKeySwitch_mask, lweKeySwitch_body, sampleExtract_mask, sampleExtract_body,
     Radix.digit_eq_div_pow_mod, Negacyclic.coeffs_smul, Negacyclic.coeffs_one]
 
@@ -440,9 +440,9 @@ theorem wopPBSResidues_eq {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [NeZero d]
         obtain ⟨s', hs'⟩ := hlift _ (List.getElem_mem (l := _) (n := k) (by simpa using hk))
         simp only [List.getElem_map, List.getElem_ofFn, ← hs']
         rw [circuitBootstrapResidues_eq b_br b_pf b_out ℓ_out
-          (fun _ h1 h2 => hpf.elim (absurd · h1) (absurd · h2)) cbk s']
-        rcases hpf with rfl | rfl <;>
-          simp [circuitBootstrap, privFuncKeySwitch, Radix.digit_eq_div_pow_mod, Nat.mod_one]
+          (fun _ h1 h2 => hpf.elim (absurd · h1) (absurd · h2)) cbk s',
+          circuitBootstrap_eq_zero b_br b_pf b_out ℓ_out hpf,
+          circuitBootstrap_eq_zero b_br b_pf b_out ℓ_out hpf]
       · push Not at hpf
         have ho := hodd hskip.1 hskip.2.1 hskip.2.2 hpf.1 hpf.2
         rw [extractBitsResidues_eq p b_br b_ks (fun _ => NeZero.pos q) (fun _ _ => ho),
@@ -719,141 +719,10 @@ theorem computableInPolyTime_wopPBSResidues {α : Type} {enc : α ↪ List Bool}
       unfold wopPBSResidues
       simp only [decide_eq_true_eq])
 
-/-! ### 4. Closed Non-Degenerate and Boundary Witnesses -/
+/-! ### 4. Closed Boundary and Separation Witnesses -/
 
--- W1: non-degenerate `wopPBS` (`p = 2, d = 2, n = 1, Odd q = 17, b = 2, ℓ = 3`), 4-entry
--- non-negacyclic table `![3, 11, 5, 14]`, nonzero `cbk`, `ksk`, and `ct`, pinning their
--- residue encodings for `W1b`.
-private example :
-    let q := 17
-    let bkR := [([([1, 2], [14, 2]), ([2, 2], [12, 15]), ([3, 2], [1, 10])],
-      [([1, 2], [16, 4]), ([1, 3], [0, 5]), ([1, 4], [10, 6])])]
-    let cbkR := (bkR,
-      ([[([1, 2], [0, 15]), ([2, 2], [14, 9]), ([3, 2], [2, 2])],
-        [([1, 2], [16, 13]), ([2, 2], [10, 1]), ([3, 2], [3, 4])]],
-       [([1, 2], [0, 15]), ([1, 3], [14, 9]), ([1, 4], [2, 2])]),
-      ([[([1, 2], [2, 0]), ([2, 2], [5, 0]), ([3, 2], [0, 0])],
-        [([1, 2], [3, 0]), ([2, 2], [9, 0]), ([3, 2], [16, 0])]],
-       [([1, 2], [2, 0]), ([1, 3], [5, 0]), ([1, 4], [0, 0])]))
-    let kskR := [[([1], 2), ([2], 5), ([3], 0)], [([2], 3), ([3], 9), ([4], 16)]]
-    let s_in : Fin 1 → Bool := ![true]
-    let S : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, 2]
-    let e : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, 0]
-    let mkPFKS (out : Negacyclic (ZMod q) 2) : PrivFuncKSKey 2 2 q 3 :=
-      { maskKeys := fun i => ⟨fun j =>
-          ⟨Negacyclic.ofCoeffs ![j.val + 1, 2],
-           (2 ^ (j.val * 2) : ZMod q) • ((castPoly (q := q) S).coeffs i • out) + castPoly e⟩⟩
-        bodyKey := ⟨fun j =>
-          ⟨Negacyclic.ofCoeffs ![1, j.val + 2],
-           (2 ^ (j.val * 2) : ZMod q) • out + castPoly e⟩⟩ }
-    let cbk : CircuitBootKey 1 2 q 3 3 :=
-      { bk := fun i => rgswEncrypt 2 (castPoly S) (if s_in i then 1 else 0)
-          (fun j => Negacyclic.ofCoeffs ![j.val + 1, 2])
-          (fun j => Negacyclic.ofCoeffs ![1, j.val + 2])
-          (fun _ => e) (fun _ => e)
-        pfksMask := mkPFKS (-castPoly S)
-        pfksBody := mkPFKS 1 }
-    let ksk : LWEKeySwitchKey 2 1 q 3 :=
-      ⟨fun j r => ⟨![(r.val + j.val + 1 : ZMod q)],
-        (2 ^ (r.val * 2) : ZMod q) * (castPoly (q := q) S).coeffs j + 1⟩⟩
-    let table : Fin (2 ^ 2) → ZMod q := ![3, 11, 5, 14]
-    let ct : LWECiphertext 1 q := ⟨![3], 9⟩
-    table 0 ≠ -table 2 ∧
-      circuitBootKeyResidues cbk = cbkR ∧ lweKSKResidues ksk = kskR ∧
-      (List.ofFn fun i => (table i).val) = [3, 11, 5, 14] ∧ lweCtResidues ct = ([3], 9) ∧
-      wopPBSResidues 2 q 2 2 2 2 3 3 3 2 3 (circuitBootKeyResidues cbk) (lweKSKResidues ksk)
-          (List.ofFn fun i => (table i).val) (lweCtResidues ct) =
-        lweCtResidues (wopPBS 2 2 2 2 3 2 cbk ksk table ct) := by
-  intro q bkR cbkR kskR s_in S e mkPFKS cbk ksk table ct
-  have hmul (a b : Fin 2 → ZMod q) :
-      negacyclicMul a b = ![a 0 * b 0 - a 1 * b 1, a 0 * b 1 + a 1 * b 0] :=
-    funext fun i => by
-      fin_cases i <;> (
-        simp [negacyclicMul, -rotMatrix_mulVec, rotMatrix, Matrix.mulVec,
-          dotProduct, Fin.sum_univ_two]
-        ring)
-  have hmapS : (castPoly (q := q) S).coeffs = ![1, 2] :=
-    funext fun i => by fin_cases i <;> simp [castPoly, S, coeffs_mapPoly]
-  have hmapE : (castPoly (q := q) e).coeffs = ![1, 0] :=
-    funext fun i => by fin_cases i <;> simp [castPoly, e, coeffs_mapPoly]
-  have hone : (1 : Negacyclic (ZMod q) 2).coeffs = ![1, 0] :=
-    funext fun i => by fin_cases i <;> simp [Negacyclic.coeffs_one]
-  have hbk : bkResidues cbk.bk = bkR := by
-    simp only [bkResidues, rgswResidues, ctResidues, polyResidues, Matrix.cons_val_fin_one,
-      ↓reduceIte, rgswEncrypt_maskPart, neg_mul, one_mul, smul_neg, Negacyclic.coeffs_ofCoeffs,
-      List.ofFn_succ, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, List.ofFn_zero,
-      Negacyclic.coeffs_add, Negacyclic.coeffs_mul, hmapS, Nat.succ_eq_add_one, Nat.reduceAdd,
-      hmul, mul_one, Matrix.cons_val_one, Negacyclic.coeffs_neg, Negacyclic.coeffs_smul,
-      Matrix.smul_cons, smul_eq_mul, Matrix.smul_empty, Matrix.neg_cons, Matrix.neg_empty,
-      Matrix.add_cons, Matrix.head_cons, Matrix.tail_cons, Matrix.empty_add_empty, hmapE,
-      Pi.add_apply, add_zero, Fin.coe_ofNat_eq_mod, Nat.zero_mod, Nat.cast_zero, zero_add,
-      zero_mul, pow_zero, neg_add_cancel_right, add_neg_cancel_right, Fin.val_succ, Nat.cast_add,
-      Nat.cast_one, Fin.val_eq_zero, Nat.reduceMul, rgswEncrypt_bodyPart, hone, mul_zero,
-      List.cons.injEq, Prod.mk.injEq, and_true, ZMod.val_eq_zero, q, s_in, bkR, cbk]
-    repeat' (first | refine ⟨?_, ?_⟩ | decide)
-  have hpm : privFuncKSKResidues cbk.pfksMask = cbkR.2.1 := by
-    simp only [privFuncKSKResidues, kskResidues, ctResidues, polyResidues, List.ofFn_succ,
-      Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, Matrix.cons_val_fin_one,
-      List.ofFn_zero, coeffs_mapPoly, eq_intCast, smul_neg, Negacyclic.coeffs_add,
-      Negacyclic.coeffs_neg, Negacyclic.coeffs_smul, hmapS, Nat.succ_eq_add_one, Nat.reduceAdd,
-      Matrix.smul_cons, smul_eq_mul, mul_one, Matrix.smul_empty, Matrix.neg_cons,
-      Matrix.neg_empty, hmapE, Pi.add_apply, add_zero, Fin.coe_ofNat_eq_mod, Nat.zero_mod,
-      Nat.cast_zero, zero_add, zero_mul, pow_zero, one_mul, Fin.val_succ, Nat.cast_add,
-      Nat.cast_one, Fin.val_eq_zero, Nat.reduceMul, Int.cast_one, neg_add_cancel, ZMod.val_zero,
-      Int.cast_ofNat, Prod.mk.injEq, List.cons.injEq, and_true, true_and, q, S, mkPFKS, cbkR, cbk]
-    repeat' (first | refine ⟨?_, ?_⟩ | decide)
-  have hpb : privFuncKSKResidues cbk.pfksBody = cbkR.2.2 := by
-    simp only [privFuncKSKResidues, kskResidues, ctResidues, polyResidues, List.ofFn_succ,
-      Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_succ, Matrix.cons_val_fin_one,
-      List.ofFn_zero, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_add, Negacyclic.coeffs_smul,
-      hone, Nat.succ_eq_add_one, Nat.reduceAdd, Matrix.smul_cons, smul_eq_mul, mul_one, mul_zero,
-      Matrix.smul_empty, hmapE, Pi.add_apply, add_zero, ZMod.val_zero, Fin.coe_ofNat_eq_mod,
-      Nat.zero_mod, Nat.cast_zero, zero_add, zero_mul, pow_zero, one_mul, Fin.val_succ,
-      Nat.cast_add, Nat.cast_one, Fin.val_eq_zero, Nat.reduceMul, Int.cast_one, Int.cast_ofNat,
-      Prod.mk.injEq, List.cons.injEq, and_true, ZMod.val_eq_zero, q, S, mkPFKS, cbkR, cbk]
-    repeat' (first | refine ⟨?_, ?_⟩ | decide)
-  exact ⟨by decide, Prod.ext hbk (Prod.ext hpm hpb), by decide, by decide, by decide,
-    wopPBSResidues_eq 2 2 2 2 3 2 (fun _ _ _ => by decide)
-      (fun _ _ _ _ _ => ⟨8, by decide⟩) cbk ksk table ct⟩
-
--- W1b: pin exact concrete `extractBitsResidues` and `wopPBSResidues` outputs for the `W1`
--- residue encodings via `decide`.
-private example :
-    let q := 17
-    let bkR := [([([1, 2], [14, 2]), ([2, 2], [12, 15]), ([3, 2], [1, 10])],
-      [([1, 2], [16, 4]), ([1, 3], [0, 5]), ([1, 4], [10, 6])])]
-    let cbkR := (bkR,
-      ([[([1, 2], [0, 15]), ([2, 2], [14, 9]), ([3, 2], [2, 2])],
-        [([1, 2], [16, 13]), ([2, 2], [10, 1]), ([3, 2], [3, 4])]],
-       [([1, 2], [0, 15]), ([1, 3], [14, 9]), ([1, 4], [2, 2])]),
-      ([[([1, 2], [2, 0]), ([2, 2], [5, 0]), ([3, 2], [0, 0])],
-        [([1, 2], [3, 0]), ([2, 2], [9, 0]), ([3, 2], [16, 0])]],
-       [([1, 2], [2, 0]), ([1, 3], [5, 0]), ([1, 4], [0, 0])]))
-    let kskR := [[([1], 2), ([2], 5), ([3], 0)], [([2], 3), ([3], 9), ([4], 16)]]
-    let ctR := ([3], 9)
-    let tbl := [3, 11, 5, 14]
-    extractBitsResidues 2 q 2 2 2 3 3 bkR kskR ctR = [([16], 5), ([0], 13)] ∧
-      wopPBSResidues 2 q 2 2 2 2 3 3 3 2 3 cbkR kskR tbl ctR = ([3], 16) := by
-  intro q bkR cbkR kskR ctR tbl
-  have hcb0 : circuitBootstrapResidues 2 q 2 2 2 3 3 3 cbkR ([16], 5) =
-      ([([1, 2], [0, 15]), ([1, 3], [14, 9]), ([1, 4], [2, 2])],
-       [([1, 2], [2, 0]), ([1, 3], [5, 0]), ([1, 4], [0, 0])]) := by decide
-  have hcb1 : circuitBootstrapResidues 2 q 2 2 2 3 3 3 cbkR ([0], 13) =
-      ([([0, 0], [0, 0]), ([0, 0], [0, 0]), ([0, 0], [0, 0])],
-       [([0, 0], [0, 0]), ([0, 0], [0, 0]), ([0, 0], [0, 0])]) := by decide
-  have hbits : extractBitsResidues 2 q 2 2 2 3 3 bkR kskR ctR = [([16], 5), ([0], 13)] := by
-    decide
-  have hwop : wopPBSResidues 2 q 2 2 2 2 3 3 3 2 3 cbkR kskR tbl ctR = ([3], 16) := by
-    rw [wopPBSResidues]
-    dsimp only [cbkR, kskR, tbl, ctR, q]
-    rw [show min 2 [3, 11, 5, 14].length = 2 by decide]
-    simp only [OfNat.ofNat_ne_zero, ↓reduceIte, Bool.or_self]
-    rw [hbits, List.map_cons, List.map_cons, List.map_nil, hcb0, hcb1]
-    decide
-  exact ⟨hbits, hwop⟩
-
--- W2: degenerate and zero-collapse boundaries plus `≠` separation counterexamples backing every
--- kept `0 < q` and `Odd q` hypothesis.
+-- Degenerate and zero-collapse boundaries (active `q = 17` and even-`q = 6` fixtures are
+-- consolidated in `CslibFrontierTests/Crypto/TFHE.lean`).
 private example :
     let zBK (n d q ℓ : ℕ) : Fin n → RGSWCiphertext d q ℓ :=
       fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩
@@ -915,91 +784,8 @@ private example :
     by decide,
     by simpa [zBK, zKSK, bkResidues, lweKSKResidues, lweCtResidues, polyResidues] using ha6⟩
 
-private theorem zmod6_ms_facts :
-    (2 : ZMod 6) * (2 : ZMod 6)⁻¹ = 2 ∧
-    (∀ x : ℤ, ZMod.modulusSwitch 2 (x : ZMod 6) = (((4 * x + 6) / 12 : ℤ) : ZMod 2)) ∧
-    (∀ a : Negacyclic (ZMod 6) 1, Negacyclic.negacyclicMonomial 2 * a = a) := by
-  refine ⟨by simpa [show Nat.gcd (2 : ZMod 6).val 6 = 2 by decide] using
-      ZMod.mul_inv_eq_gcd (2 : ZMod 6), fun x => ?_, fun a => ?_⟩
-  · rw [ZMod.modulusSwitch_intCast (by decide), ZMod.round_scale_eq_div (by decide)]
-    norm_num
-  · rw [show (Negacyclic.negacyclicMonomial 2 : Negacyclic (ZMod 6) 1) = 1 from
-      Negacyclic.ext (funext fun i => by
-        fin_cases i
-        simp [Negacyclic.coeffs_negacyclicMonomial]), one_mul]
-
--- W2b: Separation counterexamples backing `extractBitStepResidues_eq` and `extractBitsResidues_eq`.
-private example :
-    let zBK (n d q ℓ : ℕ) : Fin n → RGSWCiphertext d q ℓ :=
-      fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩
-    let zKSK (d n q ℓ : ℕ) : LWEKeySwitchKey d n q ℓ := ⟨fun _ _ => ⟨0, 0⟩⟩
-    extractBitStepResidues 1 0 1 0 1 1 0 0 [] [] ([1], 0) ≠
-      (let st := extractBitStep 1 0 1 1 (zBK 1 1 0 0) (zKSK 1 1 0 0) ⟨![1], 0⟩
-       (lweCtResidues st.1, lweCtResidues st.2)) ∧
-    extractBitStepResidues 1 6 2 0 1 1 0 0 [] [[]] ([], 0) ≠
-      (let st := extractBitStep 2 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩
-       (lweCtResidues st.1, lweCtResidues st.2)) ∧
-    extractBitsResidues 1 0 1 1 1 0 0 [] [] ([1], 0) ≠
-      List.ofFn (fun lvl : Fin 1 => lweCtResidues
-        (extractBits 1 1 1 (zBK 1 1 0 0) (zKSK 1 1 0 0) ⟨![1], 0⟩ lvl)) ∧
-    extractBitsResidues 1 6 2 1 1 0 0 [] [[]] ([], 0) ≠
-      List.ofFn (fun lvl : Fin 2 => lweCtResidues
-        (extractBits 2 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩ lvl)) := by
-  intro zBK zKSK
-  obtain ⟨h2inv, hms, hmul1⟩ := zmod6_ms_facts
-  have hms_n1 : ZMod.modulusSwitch 2 ((2 ^ (2 - 1 - 0) : ZMod 6) • (0 : ZMod 6) -
-      ((6 / 4 : ℕ) : ZMod 6)) = 0 := by
-    rw [show (2 ^ (2 - 1 - 0) : ZMod 6) • (0 : ZMod 6) - ((6 / 4 : ℕ) : ZMod 6) =
-      ((-1 : ℤ) : ZMod 6) by decide]
-    simpa using hms (-1)
-  have hms_3 : ZMod.modulusSwitch 2 ((2 ^ (2 - 1 - 1) : ZMod 6) • (4 : ZMod 6) -
-      ((6 / 4 : ℕ) : ZMod 6)) = 1 := by
-    rw [show (2 ^ (2 - 1 - 1) : ZMod 6) • (4 : ZMod 6) - ((6 / 4 : ℕ) : ZMod 6) =
-      ((3 : ℤ) : ZMod 6) by decide]
-    simpa using hms 3
-  have h0 : (extractBitStep 2 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩).2.body = 4 := by
-    rw [extractBitStep]
-    simp only [lweKeySwitch_body, sampleExtract_body, blindRotate_eq, Fin.foldl_zero,
-      Fin.sum_univ_zero, lweModSwitch_body, hms_n1, ZMod.val_zero, tsub_zero, hmul1,
-      coeffs_testPoly, constSignLUT, Fin.isValue, Fin.val_zero, Nat.cast_zero,
-      show (0 : ℕ) < 1 by decide, ↓reduceIte, Finset.sum_const_zero, sub_zero,
-      show (6 / 2 ^ 2 : ℕ) = 1 by decide, pow_zero, mul_one, Nat.cast_one]
-    rw [show (0 : ZMod 6) - ((2 : ZMod 6)⁻¹ + (2 : ZMod 6)⁻¹) =
-      -((2 : ZMod 6) * (2 : ZMod 6)⁻¹) by ring, h2inv]
-    decide
-  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
-  · have := congrArg (fun x => x.2.1.headD 0) h
-    simp [extractBitStepResidues, extractBitStep, lweCtResidues, polyResidues,
-      lweKeySwitch_mask] at this
-  · have := congrArg (fun x => x.2.2) h
-    rw [show (lweCtResidues (extractBitStep 2 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0)
-        ⟨Fin.elim0, 0⟩).2).2 = 4 from by
-      change (extractBitStep 2 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩).2.body.val = 4
-      rw [h0]
-      decide] at this
-    exact absurd this (by decide)
-  · have := congrArg List.length h
-    simp [extractBitsResidues] at this
-  · have hspec : (extractBits 2 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩
-        ⟨1, by decide⟩).body = 5 := by
-      change (extractBitStep 2 1 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0)
-        (extractBitStep 2 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩).2).1.body = 5
-      rw [extractBitStep]
-      simp only [lweKeySwitch_body, sampleExtract_body, blindRotate_eq, Fin.foldl_zero,
-        Fin.sum_univ_zero, lweModSwitch_body, h0, hms_3]
-      decide
-    have := congrArg (fun l => (l.getD 1 ([], 0)).2) h
-    rw [show ((List.ofFn fun lvl : Fin 2 => lweCtResidues
-        (extractBits 2 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩ lvl)).getD 1
-        ([], 0)).2 = 5 from by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left (by decide)]
-      change (extractBits 2 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 0⟩
-        ⟨1, by decide⟩).body.val = 5
-      rw [hspec]
-      decide] at this
-    exact absurd this (by decide)
-
--- W2c: Separation counterexamples backing `wopPBSResidues_eq`.
+-- `q = 0` separation counterexamples backing `0 < q` in `extractBitStepResidues_eq`,
+-- `extractBitsResidues_eq`, and `wopPBSResidues_eq`.
 private example :
     let zBK (n d q ℓ : ℕ) : Fin n → RGSWCiphertext d q ℓ :=
       fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩
@@ -1007,64 +793,24 @@ private example :
     let zCBK (n d q ℓ_br ℓ_pf : ℕ) : CircuitBootKey n d q ℓ_br ℓ_pf :=
       ⟨zBK n d q ℓ_br, ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩,
         ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩⟩
-    let cbk6 : CircuitBootKey 0 1 6 0 1 :=
-      ⟨zBK 0 1 6 0,
-        ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩,
-        ⟨fun _ => ⟨fun _ => ⟨0, 0⟩⟩, ⟨fun _ => ⟨0, 1⟩⟩⟩⟩
+    extractBitStepResidues 1 0 1 0 1 1 0 0 [] [] ([1], 0) ≠
+      (let st := extractBitStep 1 0 1 1 (zBK 1 1 0 0) (zKSK 1 1 0 0) ⟨![1], 0⟩
+       (lweCtResidues st.1, lweCtResidues st.2)) ∧
+    extractBitsResidues 1 0 1 1 1 0 0 [] [] ([1], 0) ≠
+      List.ofFn (fun lvl : Fin 1 => lweCtResidues
+        (extractBits 1 1 1 (zBK 1 1 0 0) (zKSK 1 1 0 0) ⟨![1], 0⟩ lvl)) ∧
     wopPBSResidues 1 0 1 1 1 1 0 0 1 1 0 (circuitBootKeyResidues (zCBK 1 1 0 0 0))
         (lweKSKResidues (zKSK 1 1 0 0)) [0, 5] ([1], 0) ≠
       lweCtResidues (wopPBS 1 1 1 1 1 1 (zCBK 1 1 0 0 0) (zKSK 1 1 0 0)
-        ![0, 5] ⟨![1], 0⟩) ∧
-    wopPBSResidues 1 6 1 1 2 1 0 1 1 1 0 (circuitBootKeyResidues cbk6)
-        (lweKSKResidues (zKSK 1 0 6 0)) [0, 1] ([], 1) ≠
-      lweCtResidues (wopPBS 1 1 2 1 1 1 cbk6 (zKSK 1 0 6 0) ![0, 1] ⟨Fin.elim0, 1⟩) := by
-  intro zBK zKSK zCBK cbk6
-  obtain ⟨h2inv, hms, hmul1⟩ := zmod6_ms_facts
-  have hms_0 : ZMod.modulusSwitch 2 ((2 ^ (1 - 1 - 0) : ZMod 6) • (1 : ZMod 6) -
-      ((6 / 4 : ℕ) : ZMod 6)) = 0 := by
-    rw [show (2 ^ (1 - 1 - 0) : ZMod 6) • (1 : ZMod 6) - ((6 / 4 : ℕ) : ZMod 6) =
-      ((0 : ℤ) : ZMod 6) by decide]
-    simpa using hms 0
-  have hms_1 : ZMod.modulusSwitch 2 (1 : ZMod 6) = 0 := by simpa using hms 1
-  refine ⟨?_, ?_⟩
-  · intro h
-    have := congrArg (fun x => x.1.length) h
+        ![0, 5] ⟨![1], 0⟩) := by
+  intro zBK zKSK zCBK
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · have := congrArg (fun x => x.2.1.headD 0) h
+    simp [extractBitStepResidues, extractBitStep, lweCtResidues, polyResidues,
+      lweKeySwitch_mask] at this
+  · have := congrArg List.length h
+    simp [extractBitsResidues] at this
+  · have := congrArg (fun x => x.1.length) h
     simp [wopPBSResidues, lweCtResidues, polyResidues] at this
-  · intro h
-    have hbit : (extractBits 1 1 1 cbk6.bk (zKSK 1 0 6 0) ⟨Fin.elim0, 1⟩ 0).body = 1 := by
-      change (extractBitStep 1 0 1 1 (zBK 0 1 6 0) (zKSK 1 0 6 0) ⟨Fin.elim0, 1⟩).1.body = 1
-      rw [extractBitStep]
-      simp only [lweKeySwitch_body, sampleExtract_body, blindRotate_eq, Fin.foldl_zero,
-        Fin.sum_univ_zero, lweModSwitch_body, hms_0, ZMod.val_zero, tsub_zero, hmul1]
-      decide
-    have hsel : (circuitBootstrap 1 2 1 1 cbk6
-        (extractBits 1 1 1 cbk6.bk (zKSK 1 0 6 0) ⟨Fin.elim0, 1⟩ 0)).bodyPart 0 =
-        ⟨0, (2 : ZMod 6) • 1⟩ := by
-      ext i
-      · simp [circuitBootstrap, privFuncKeySwitch, cbk6]
-      · fin_cases i
-        have harg : ((2 : ZMod 6)⁻¹ + (2 : ZMod 6)⁻¹ : ZMod 6) = 2 := by
-          rw [← two_mul, h2inv]
-        simp only [circuitBootstrap, privFuncKeySwitch, sampleExtract_body, sampleExtract_mask,
-          blindRotate_eq, Fin.foldl_zero, Fin.sum_univ_one,
-          lweModSwitch_body, hbit, cbk6, zKSK]
-        rw [hms_1]
-        simp only [ZMod.val_zero, tsub_zero, hmul1, coeffs_testPoly, constSignLUT, Fin.isValue,
-          Fin.val_zero, Nat.cast_zero,
-          pow_zero, mul_one, show (0 : ℕ) < 1 by decide, ↓reduceIte, harg]
-        decide
-    have hspec : (wopPBS 1 1 2 1 1 1 cbk6 (zKSK 1 0 6 0) ![0, 1] ⟨Fin.elim0, 1⟩).body = 2 := by
-      rw [wopPBS]
-      simp only [cmuxTree, rgswCMux_eq, rgswExternalProduct_eq, lweKeySwitch_body,
-        sampleExtract_body, Fin.sum_univ_one, Fin.sum_univ_zero, hsel, zKSK]
-      decide
-    have := congrArg Prod.snd h
-    have hr : (lweCtResidues (wopPBS 1 1 2 1 1 1 cbk6 (zKSK 1 0 6 0) ![0, 1]
-        ⟨Fin.elim0, 1⟩)).2 = 2 := by
-      dsimp only [lweCtResidues]
-      rw [hspec]
-      decide
-    rw [hr] at this
-    exact absurd this (by decide)
 
 end Cslib.Crypto.RLWE.TFHE

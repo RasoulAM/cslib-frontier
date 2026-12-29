@@ -73,6 +73,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.circuitBootstrap_eq_zero`: `circuitBootstrap` returns the identically
+  zero RGSW ciphertext whenever `ℓ_pf = 0` or `b_pf = 0`.
 * `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitchResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.circuitBootstrapResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.fullDomainPBSResidues_eq`: exact semantic agreement with
@@ -247,6 +249,7 @@ private theorem privFuncKeySwitchResidues_eq_zero {d q b ℓ : ℕ}
       exact List.ext_getElem (by simp [subResidues]) fun _ _ _ => by
         simp [subResidues, Nat.mod_one, -List.getD_eq_getElem?_getD, hrep]
 
+/-- `privFuncKeySwitch` returns `⟨0, 0⟩` whenever `d = 0`, `ℓ = 0`, or `b = 0`. -/
 private theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
     (ksk : PrivFuncKSKey n d q ℓ) (ct : LWECiphertext n q) :
     privFuncKeySwitch b ksk ct = ⟨0, 0⟩ := by
@@ -256,6 +259,23 @@ private theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ
   · have hdig : ∀ x j, Radix.digit 1 x j = 0 := fun x j => by
       simp [Radix.digit_eq_div_pow_mod, Nat.mod_one]
     simp [privFuncKeySwitch, hdig]
+
+/-- `circuitBootstrap` returns the identically zero RGSW ciphertext whenever `ℓ_pf = 0` or
+`b_pf = 0`. -/
+theorem circuitBootstrap_eq_zero {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
+    (b_br b_pf b_out ℓ_out : ℕ) (hpf : ℓ_pf = 0 ∨ b_pf = 0)
+    (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) (ct : LWECiphertext n q) :
+    circuitBootstrap b_br b_pf b_out ℓ_out cbk ct =
+      ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩ := by
+  have hz : ∀ (f : Fin ℓ_out → LWECiphertext d q),
+      (⟨fun j => privFuncKeySwitch b_pf cbk.pfksMask (f j),
+        fun j => privFuncKeySwitch b_pf cbk.pfksBody (f j)⟩ : RGSWCiphertext d q ℓ_out) =
+      ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩ := fun f => by
+    rw [show (fun j => privFuncKeySwitch b_pf cbk.pfksMask (f j)) = _ from
+          funext fun j => privFuncKeySwitch_eq_zero (Or.inr hpf) _ (f j),
+        show (fun j => privFuncKeySwitch b_pf cbk.pfksBody (f j)) = _ from
+          funext fun j => privFuncKeySwitch_eq_zero (Or.inr hpf) _ (f j)]
+  exact hz _
 
 /-- `privFuncKeySwitchResidues` agrees with `TFHE.privFuncKeySwitch` whenever
 `d ≠ 0 → ℓ ≠ 0 → b ≠ 0 → 0 < q` (holding unconditionally when `d = 0`, `ℓ = 0`, or `b = 0` at
@@ -349,12 +369,12 @@ theorem circuitBootstrapResidues_eq {n d q ℓ_br ℓ_pf : ℕ} [NeZero d]
   by_cases hz : ℓ_out = 0 ∨ ℓ_pf = 0 ∨ b_pf = 0
   · rcases hz with rfl | hpf
     · simp [circuitBootstrapResidues, rgswResidues]
-    · unfold circuitBootstrapResidues circuitBootstrap
+    · rw [circuitBootstrap_eq_zero b_br b_pf b_out ℓ_out hpf]
+      unfold circuitBootstrapResidues
       apply Prod.ext <;>
         exact List.ext_getElem (by simp [rgswResidues]) fun _ _ _ => by
-          simp [privFuncKeySwitchResidues_eq_zero (Or.inr hpf),
-            privFuncKeySwitch_eq_zero (Or.inr hpf), rgswResidues, ctResidues, polyResidues,
-            List.ofFn_const]
+          simp [privFuncKeySwitchResidues_eq_zero (Or.inr hpf), rgswResidues, ctResidues,
+            polyResidues, List.ofFn_const]
   · push Not at hz
     have hodd := hq_odd hz.1 hz.2.1 hz.2.2
     have : NeZero q := ⟨hodd.pos.ne'⟩
