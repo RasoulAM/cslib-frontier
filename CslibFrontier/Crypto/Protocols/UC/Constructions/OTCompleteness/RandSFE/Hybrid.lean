@@ -55,6 +55,7 @@ answers it in the same way.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.isBounded_randSFEHybrid`: at most two calls per activation.
 * `Cslib.Crypto.Protocols.UC.randSFEHybrid_isPPT_compose`,
   `Cslib.Crypto.Protocols.UC.randSFEProtocol_isPPT`: strict PPT of the protocol over any strict-PPT
   subroutine, and over ideal deterministic SFE.
@@ -166,6 +167,25 @@ otherwise the real protocol run locally. It does not depend on the environment. 
 abbrev randSFERealNetPort (n : ℕ) [NeZero n] : WordPort (RandSFERealQ n) (RandSFERealR n) :=
   WordPort.sum (sfeFamilyPartyPort n)
     (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (sfeFamilyIdealNetPort n))
+
+/-- An activation of `randSFEHybrid` makes at most two calls: its coins and the subroutine. -/
+theorem isBounded_randSFEHybrid (n : ℕ) (wRand : ℕ → ℕ) (κ : ℕ) (Cset : Finset (Fin n)) :
+    (randSFEHybrid n wRand κ Cset).IsBounded 2 := by
+  have h (q : (Fin n × SFEInput (List Bool)) ⊕ Unit) (s : PUnit) :
+      OracleComp.IsQueryBounded (((randSFEHybrid n wRand κ Cset).handle q).run s) 2 := by
+    rcases q with ⟨i, x | _⟩ | ⟨⟩
+    · have hsub (r : List Bool) : OracleComp.IsQueryBounded (ProbOracleComp.query
+          (spec := partySpec n (SFEInput (List Bool)) (SFEOutput (List Bool)))
+          (i, .input (x ++ r))) 1 := .query _
+      dsimp only [randSFEHybrid]
+      rw [StateT.run_lift]
+      exact ((Machine.isQueryBounded_sample (BitString.uniformBits_isQueryBounded _)).bind
+        hsub).bind fun _ => .pure _ 0
+    · dsimp only [randSFEHybrid]
+      rw [StateT.run_lift]
+      exact ((OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0).mono (by omega)
+    · exact .pure _ _
+  exact ⟨.pure _ _, h⟩
 
 section PPT
 
