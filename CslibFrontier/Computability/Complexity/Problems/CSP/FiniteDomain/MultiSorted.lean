@@ -283,6 +283,16 @@ theorem MultiConstraint.exists_relSet_of_mem_tuples {d n : ℕ} {c : MultiConstr
       hofFn.symm ▸ ht,
     hofFn⟩
 
+/-- Reindexing a constraint's scope without changing its length or tuple list preserves `relSet d`
+along `Fin.cast`. -/
+theorem mem_relSet_mk_iff {d : ℕ} {s₁ s₂ : List ℕ} {tuples : List (List ℕ)}
+    (h : s₁.length = s₂.length) (t : Fin s₁.length → Fin d) :
+    t ∈ (⟨s₁, tuples⟩ : MultiConstraint).relSet d ↔
+      (fun i : Fin s₂.length => t (i.cast h.symm)) ∈
+        (⟨s₂, tuples⟩ : MultiConstraint).relSet d :=
+  iff_of_eq (congrArg (· ∈ tuples) (List.ext_getElem (by simp only [List.length_ofFn, h])
+    fun _ _ _ => by simp only [List.getElem_ofFn, Fin.cast_mk]))
+
 /-- For `x < I.domains.length`, `a ∈ I.domSet d x` iff `a.val ∈ I.domains[x]`. -/
 theorem MultiSortedCSP.mem_domSet_iff_of_lt {d : ℕ} {I : MultiSortedCSP} {x : ℕ}
     (hx : x < I.domains.length) {a : Fin d} :
@@ -449,6 +459,22 @@ theorem mem_domSet_of_mem_pathRel {d : ℕ} {I : MultiSortedCSP}
     rw [hdst, ht_dst] at hmem
     exact ih hps hmem hcb
 
+/-- Under 1-consistency, every domain element at the start variable of a valid constraint path
+extends to some value at the end variable along `pathRel d p`. -/
+theorem exists_mem_pathRel_of_is1Consistent {d : ℕ} {I : MultiSortedCSP}
+    (h1c : I.Is1Consistent d) {x y : ℕ} {p : List PathStep}
+    (hp : I.IsPath x y p) {a : Fin d} (ha : a ∈ I.domSet d x) :
+    ∃ b, (a, b) ∈ pathRel d p := by
+  induction p generalizing x a with
+  | nil =>
+    cases hp
+    exact ⟨a, rfl⟩
+  | cons s ps ih =>
+    obtain ⟨z, ⟨hc, ⟨hi, hsrc⟩, ⟨hj, hdst⟩⟩, hps⟩ := hp
+    obtain ⟨t, ht, hti⟩ := h1c.2 s.constraint hc ⟨s.srcPos, hi⟩ a (hsrc.symm ▸ ha)
+    obtain ⟨b, hb⟩ := ih hps (hdst ▸ (h1c.1 s.constraint hc t ht).1 ⟨s.dstPos, hj⟩)
+    exact ⟨b, t ⟨s.dstPos, hj⟩, ⟨hi, hj, t, ht, hti, rfl⟩, hb⟩
+
 /-- A valid constraint path `p` from `u` to `v` whose induced binary relation `pathRel d p` on
 `I.domSet d u × I.domSet d v` is the exact graph of a bijection `e : I.domSet d u ≃ I.domSet d v`.
 -/
@@ -562,20 +588,6 @@ end
 namespace Cslib.Complexity.FinCSP
 
 /-! ### Internal proof-decomposition lemmas for two-endpoint path synchronization -/
-
-private theorem exists_mem_pathRel_of_is1Consistent {d : ℕ} {I : MultiSortedCSP}
-    (h1c : I.Is1Consistent d) {x y : ℕ} {p : List PathStep}
-    (hp : I.IsPath x y p) {a : Fin d} (ha : a ∈ I.domSet d x) :
-    ∃ b, (a, b) ∈ pathRel d p := by
-  induction p generalizing x a with
-  | nil =>
-    cases hp
-    exact ⟨a, rfl⟩
-  | cons s ps ih =>
-    obtain ⟨z, ⟨hc, ⟨hi, hsrc⟩, ⟨hj, hdst⟩⟩, hps⟩ := hp
-    obtain ⟨t, ht, hti⟩ := h1c.2 s.constraint hc ⟨s.srcPos, hi⟩ a (hsrc.symm ▸ ha)
-    obtain ⟨b, hb⟩ := ih hps (hdst ▸ (h1c.1 s.constraint hc t ht).1 ⟨s.dstPos, hj⟩)
-    exact ⟨b, t ⟨s.dstPos, hj⟩, ⟨hi, hj, t, ht, hti, rfl⟩, hb⟩
 
 /-- Merging two valid constraint paths `p₁, p₂` from `x` to `y` in a cycle-consistent instance
 with `x < I.numVars` yields a single valid path `x → y` (explicitly
