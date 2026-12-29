@@ -238,7 +238,153 @@ example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (m : ℕ)
   · have hne : ((ofBits ([] : List Bool) : ZMod (F.order d)) • F.generator d) ≠ F.generator d := by
       simpa [ofBits] using (F.generator_ne_zero d).symm
     simp only [DecodablePrimeOrderGroupFamily.schnorrNIZKRealHandler, gW, g, Decoder.decode_enc,
-      F.decode_encode, hne, decide_false, Bool.false_eq_true, ↓reduceIte]
+      beq_self_eq_true, PrimeOrderGroupFamily.isScalarWord_nil, Bool.and_self, ↓reduceIte,
+      F.decode_encode, hne, decide_false, Bool.false_eq_true]
+
+private theorem ofBits_all_false : ∀ l : List Bool, (∀ b ∈ l, b = false) → ofBits l = 0
+  | [], _ => rfl
+  | b :: l, hl => by
+    have hb : b = false := hl b (List.mem_cons_self ..)
+    have ht : ofBits l = 0 := ofBits_all_false l fun x hx => hl x (List.mem_cons_of_mem _ hx)
+    simp only [ofBits, List.foldr_cons, hb]
+    simpa [ofBits] using ht
+
+-- Regression: for every `DecodablePrimeOrderGroupFamily`, `schnorrNIZKRealHandler` rejects
+-- malformed pair framing (`[true]`), trailing-`false` witness padding (`[true, false]`), and
+-- mod-`q` lifted witnesses (`(1 + F.order d).bits`) even when the underlying witness satisfies
+-- `1 • g = g`, while accepting the canonical witness `[true]` for `g`.
+example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (m : ℕ)
+    (nonceLaw : PMF (ZMod (F.order d)))
+    (cache : List ((F.Carrier d × Option (F.Carrier d)) × BitString m))
+    (proved : List (F.Carrier d × Option (F.Carrier d))) :
+    let g := F.generator d
+    let gW := F.encode d g
+    let z0 : BitString m := fun _ => false
+    let cache0 := ((g, some 0), z0) :: cache
+    F.schnorrNIZKRealHandler d m nonceLaw (false, [true]) (cache, proved) =
+        PMF.pure ([], (cache, proved)) ∧
+      F.schnorrNIZKRealHandler d m nonceLaw
+          (false, encProd encBits encBits ([true, false], gW)) (cache, proved) =
+        PMF.pure ([], (cache, proved)) ∧
+      F.schnorrNIZKRealHandler d m nonceLaw
+          (false, encProd encBits encBits ((1 + F.order d).bits, gW)) (cache, proved) =
+        PMF.pure ([], (cache, proved)) ∧
+      F.schnorrNIZKRealHandler d m (PMF.pure 0)
+          (false, encProd encBits encBits ([true], gW)) (cache0, proved) =
+        PMF.pure (true :: encProd encBits encBits (F.encode d 0, F.encScalar d 0),
+          (cache0, (g, some 0) :: proved)) := by
+  intro g gW z0 cache0
+  have hmal : (encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode [true]) ==
+      [true]) = false := by decide
+  have hsc1 : F.isScalarWord d [true] = true :=
+    (PrimeOrderGroupFamily.isScalarWord_eq_true_iff_ofBits _ _ _).mpr
+      ⟨by simpa [ofBits] using Nat.lt_of_lt_of_le (by decide) (F.prime_order d).two_le, by decide⟩
+  have hscPad : F.isScalarWord d [true, false] = false :=
+    PrimeOrderGroupFamily.isScalarWord_append_false F.toPrimeOrderGroupFamily d [true]
+  have hscLift : F.isScalarWord d (1 + F.order d).bits = false :=
+    PrimeOrderGroupFamily.isScalarWord_of_le_ofBits F.toPrimeOrderGroupFamily d
+      (by simp only [ofBits, Nat.foldr_bit_bits]; omega)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNIZKRealHandler, hmal, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNIZKRealHandler, Decoder.decode_enc, hscPad,
+      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNIZKRealHandler, Decoder.decode_enc, hscLift,
+      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  · have hof0 : ofBits (List.ofFn z0) = 0 := ofBits_all_false _ (by simp [z0])
+    simp only [DecodablePrimeOrderGroupFamily.schnorrNIZKRealHandler, gW, g, Decoder.decode_enc,
+      beq_self_eq_true, hsc1, Bool.and_self, ↓reduceIte, F.decode_encode,
+      show (ofBits [true] : ZMod (F.order d)) = 1 by simp [ofBits], one_smul, decide_true,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, zero_smul, oracle, memoize]
+    simp [cache0, g, hof0]
+
+-- Regression: for every `DecodablePrimeOrderGroupFamily`, `schnorrNativeNIZKPost` rejects the
+-- trivial identity statement `F.encode d 0`, non-canonical outer framing (`[true]`),
+-- trailing-`false` responses (`[true, false]`), and mod-`q` lifted responses
+-- (`(1 + F.order d).bits`) in both `decodeOuter = false` and `decodeOuter = true`, while accepting
+-- the canonical proof for `g` with cached zero challenge.
+example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (m : ℕ)
+    (cache : List ((F.Carrier d × Option (F.Carrier d)) × BitString m)) :
+    let g := F.generator d
+    let gW := F.encode d g
+    let idW := F.encode d 0
+    let z0 : BitString m := fun _ => false
+    let cacheG := ((g, some g), z0) :: cache
+    F.schnorrNativeNIZKPost d false idW ((idW, []), (cache, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d true idW
+          ((idW, encProd encBits encBits (idW, [])), (cache, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d true gW ((gW, [true]), (cacheG, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d false gW ((gW, [true, false]), (cacheG, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d false gW
+          ((gW, (1 + F.order d).bits), (cacheG, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d true gW
+          ((gW, encProd encBits encBits (gW, [true, false])), (cacheG, [])) = PMF.pure false ∧
+      F.schnorrNativeNIZKPost d true gW
+          ((gW, encProd encBits encBits (gW, (1 + F.order d).bits)), (cacheG, [])) =
+        PMF.pure false ∧
+      F.schnorrNativeNIZKPost d false gW ((gW, [true]), (cacheG, [])) = PMF.pure true ∧
+      F.schnorrNativeNIZKPost d true gW
+          ((gW, encProd encBits encBits (gW, [true])), (cacheG, [])) = PMF.pure true := by
+  intro g gW idW z0 cacheG
+  have hgne : F.encode d g ≠ F.encode d 0 := fun h => F.generator_ne_zero d (F.encode_injective d h)
+  have hmal : (encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode [true]) ==
+      [true]) = false := by decide
+  have hsc1 : F.isScalarWord d [true] = true :=
+    (PrimeOrderGroupFamily.isScalarWord_eq_true_iff_ofBits _ _ _).mpr
+      ⟨by simpa [ofBits] using Nat.lt_of_lt_of_le (by decide) (F.prime_order d).two_le, by decide⟩
+  have hscPad : F.isScalarWord d [true, false] = false :=
+    PrimeOrderGroupFamily.isScalarWord_append_false F.toPrimeOrderGroupFamily d [true]
+  have hscLift : F.isScalarWord d (1 + F.order d).bits = false :=
+    PrimeOrderGroupFamily.isScalarWord_of_le_ofBits F.toPrimeOrderGroupFamily d
+      (by simp only [ofBits, Nat.foldr_bit_bits]; omega)
+  have hof0 : ofBits (List.ofFn z0) = 0 := ofBits_all_false _ (by simp [z0])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, idW]
+  · simp [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, idW]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte, hmal,
+      Bool.and_false, Bool.false_and, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, Bool.false_eq_true,
+      ↓reduceIte, hscPad, Bool.and_false]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, Bool.false_eq_true,
+      ↓reduceIte, hscLift, Bool.and_false]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte,
+      Decoder.decode_enc, hscPad, Bool.and_false, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte,
+      Decoder.decode_enc, hscLift, Bool.and_false, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, Bool.false_eq_true,
+      ↓reduceIte, gW, bne_iff_ne.mpr hgne, hsc1, Bool.and_self, F.decode_encode, oracle, memoize]
+    simp [cacheG, g, hof0, show ofBits [true] = 1 from rfl]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte,
+      Decoder.decode_enc, gW, bne_iff_ne.mpr hgne, beq_self_eq_true, hsc1, Bool.and_self,
+      F.decode_encode, oracle, memoize]
+    simp [cacheG, g, hof0, show ofBits [true] = 1 from rfl]
+
+-- Regression: for every `DecodablePrimeOrderGroupFamily`, `nonzeroSigKeyGen` excludes the identity
+-- key `(F.encode d 0, [])`, and both native `*ExtGameOn` games return `PMF.pure false` against the
+-- constant 0-query prover outputting `(F.encode d 0, encProd encBits encBits (F.encode d 0, []))`.
+example (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc) (m : ℕ) :
+    let idW := F.encode d 0
+    (idW, []) ∉ (ProbComp.eval (F.nonzeroSigKeyGen n d)).support ∧
+      F.schnorrNativeNIZKRealExtGameOn n d m
+          (fun _ => pure (idW, encProd encBits encBits (idW, []))) = PMF.pure false ∧
+      F.schnorrNativeNIZKSimExtGameOn n d m
+          (fun _ => pure (idW, encProd encBits encBits (idW, []))) = PMF.pure false := by
+  intro idW
+  refine ⟨?_, ?_, ?_⟩
+  · intro hmem
+    obtain ⟨α, hαne, hpk, -⟩ :=
+      F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n d hmem
+    exact hαne (F.smul_generator_injective d (by simpa using (F.encode_injective d hpk).symm))
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKRealExtGameOn,
+      ProbOracleComp.runWith_pure, PMF.pure_bind,
+      DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, idW, ↓reduceIte, bne_self_eq_false,
+      Bool.false_and]
+    exact PMF.bind_const _ _
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKSimExtGameOn,
+      ProbOracleComp.runWith_pure, PMF.pure_bind,
+      DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, idW, ↓reduceIte, bne_self_eq_false,
+      Bool.false_and]
+    exact PMF.bind_const _ _
 
 -- Over decodable Schnorr groups, both witness-gated real-prove extraction and witness-free
 -- adaptive simulation-extractability asymptotic steps apply in `module` mode.

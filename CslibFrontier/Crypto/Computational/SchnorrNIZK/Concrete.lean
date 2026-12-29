@@ -809,12 +809,19 @@ theorem inv_pow_le_succProbability_schnorrNativeNIZKRealExtGameOn_zeroGuess
       Game.succProbability (F.schnorrNativeNIZKRealExtGameOn n (description n) m
         (F.schnorrNIZKZeroGuessExtOnProver description n)) := by
   refine Game.le_succProbability_bind_of_support _ _ fun ⟨pk, sk⟩ hmem => ?_
-  obtain ⟨u, rfl⟩ := schnorrSigKeyGen_pk_eq F.toPrimeOrderGroupFamily n (description n) hmem
+  obtain ⟨α, hα, rfl, -⟩ :=
+    F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n (description n) hmem
+  have hne0 : F.encode (description n) (α • F.generator (description n)) ≠
+      F.encode (description n) 0 := fun h =>
+    hα (F.smul_generator_injective (description n) (by simpa using F.encode_injective _ h))
+  have hsc1 : F.isScalarWord (description n) (encNat 1) = true :=
+    (F.isScalarWord_eq_true_iff_ofBits _ _).mpr ⟨(F.prime_order (description n)).one_lt, by decide⟩
   simp only [schnorrNIZKZeroGuessExtOnProver, schnorrNativeNIZKPost, ProbOracleComp.runWith_pure,
-    ↓reduceIte, Decoder.decode_enc, F.decode_encode, oracle_nil, pmf_norm]
+    ↓reduceIte, Decoder.decode_enc, bne_iff_ne.mpr hne0, beq_self_eq_true, hsc1, Bool.and_self,
+    F.decode_encode, oracle_nil, pmf_norm]
   exact bind_uniform_bitString_zero_ge (by
-    simp only [zero_challenge_verifies, beq_self_eq_true, List.contains_nil, Bool.not_false,
-      Bool.and_true, PMF.pure_apply, ite_true, le_rfl])
+    simp only [zero_challenge_verifies, List.contains_nil, Bool.not_false, Bool.and_true,
+      PMF.pure_apply, ite_true, le_rfl])
 
 /-- At zero challenge width (`m = 0`), `schnorrNIZKZeroGuessExtOnProver` breaks
 `schnorrNativeNIZKRealExtGameOn` with exact probability `1`. -/
@@ -851,9 +858,16 @@ theorem inv_pow_le_succProbability_schnorrNativeNIZKRealExtGame_zeroGuess
       Game.succProbability (F.schnorrNativeNIZKRealExtGame n (description n) m
         (F.toPrimeOrderGroupFamily.schnorrNIZKZeroGuessProver description n)) := by
   refine Game.le_succProbability_bind_of_support _ _ fun ⟨pk, sk⟩ hmem => ?_
-  obtain ⟨u, rfl⟩ := schnorrSigKeyGen_pk_eq F.toPrimeOrderGroupFamily n (description n) hmem
+  obtain ⟨α, hα, rfl, -⟩ :=
+    F.toPrimeOrderGroupFamily.mem_support_eval_nonzeroSigKeyGen n (description n) hmem
+  have hne0 : F.encode (description n) (α • F.generator (description n)) ≠
+      F.encode (description n) 0 := fun h =>
+    hα (F.smul_generator_injective (description n) (by simpa using F.encode_injective _ h))
+  have hsc1 : F.isScalarWord (description n) (encNat 1) = true :=
+    (F.isScalarWord_eq_true_iff_ofBits _ _).mpr ⟨(F.prime_order (description n)).one_lt, by decide⟩
   simp only [schnorrNIZKZeroGuessProver, schnorrNativeNIZKPost, ProbOracleComp.runWith_pure,
-    Bool.false_eq_true, ↓reduceIte, F.decode_encode, oracle_nil, pmf_norm]
+    Bool.false_eq_true, ↓reduceIte, bne_iff_ne.mpr hne0, hsc1, Bool.and_self, F.decode_encode,
+    oracle_nil, pmf_norm]
   exact bind_uniform_bitString_zero_ge (by
     simp only [zero_challenge_verifies, List.contains_nil, Bool.not_false, Bool.and_true,
       PMF.pure_apply, ite_true, le_rfl])

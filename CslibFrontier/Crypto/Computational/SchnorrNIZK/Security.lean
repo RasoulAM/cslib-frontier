@@ -176,14 +176,16 @@ private theorem closeTo_runWith_schnorrNIZKRealHandler (n : ℕ)
   apply hB.closeTo_runWith
   rintro ⟨_ | _, word⟩ ⟨cache, proved⟩
   · simp only [schnorrNIZKRealHandler]
-    cases F.decode d ((Decoder.bits.pair Decoder.bits).decode word).2 with
-    | none => exact (CloseTo.refl _).mono zero_le
-    | some y =>
-      dsimp only
-      split_ifs with hv
-      · simpa only [Nat.cast_one, one_mul, PMF.monad_bind_eq_bind] using
-          (F.closeTo_uniform_sampleExp n d).symm.bind_left _
-      · exact (CloseTo.refl _).mono zero_le
+    split_ifs with hwf
+    · cases F.decode d ((Decoder.bits.pair Decoder.bits).decode word).2 with
+      | none => exact (CloseTo.refl _).mono zero_le
+      | some y =>
+        dsimp only
+        split_ifs with hv
+        · simpa only [Nat.cast_one, one_mul, PMF.monad_bind_eq_bind] using
+            (F.closeTo_uniform_sampleExp n d).symm.bind_left _
+        · exact (CloseTo.refl _).mono zero_le
+    · exact (CloseTo.refl _).mono zero_le
   · exact (CloseTo.refl _).mono zero_le
 
 private theorem runWith_schnorrNIZKHandler_eq (checkWitness : Bool)
@@ -194,13 +196,15 @@ private theorem runWith_schnorrNIZKHandler_eq (checkWitness : Bool)
           (BitString m) (ZMod (F.order d)) q))
     (htypedHash : ∀ pt cache proved, typedH (.inr pt) (cache, proved) =
       (ROMSignature.oracle (BitString m) pt cache).map fun (c, cache') => (c, (cache', proved)))
-    (hnone : ∀ word cache proved,
-      F.decode d (if checkWitness then (Decoder.bits.pair Decoder.bits).decode word
-        else ([], word)).2 = none →
+    (hbad : ∀ word cache proved,
+      let xy := if checkWitness then (Decoder.bits.pair Decoder.bits).decode word else ([], word)
+      (!checkWitness || ((encProd encBits encBits xy == word) && F.isScalarWord d xy.1)) = false ∨
+        F.decode d xy.2 = none →
       rawProve word (cache, proved) = PMF.pure ([], (cache, proved)))
     (hsome : ∀ word y cache proved,
-      F.decode d (if checkWitness then (Decoder.bits.pair Decoder.bits).decode word
-        else ([], word)).2 = some y →
+      let xy := if checkWitness then (Decoder.bits.pair Decoder.bits).decode word else ([], word)
+      (!checkWitness || ((encProd encBits encBits xy == word) && F.isScalarWord d xy.1)) = true →
+      F.decode d xy.2 = some y →
       rawProve word (cache, proved) =
         (OracleComp.interpret typedH (F.schnorrNIZKSimRoute d m checkWitness false word)).run
           (cache, proved))
@@ -217,14 +221,23 @@ private theorem runWith_schnorrNIZKHandler_eq (checkWitness : Bool)
   rw [OracleComp.runWith_eq_run_interpret, OracleComp.interpret_interpret]
   congr 2 with ⟨_ | _, word⟩ : 1
   · funext ⟨cache, proved⟩
-    cases hdec : F.decode d (if checkWitness then (Decoder.bits.pair Decoder.bits).decode word
-        else ([], word)).2 with
-    | none =>
+    set xy := if checkWitness then (Decoder.bits.pair Decoder.bits).decode word else ([], word)
+    cases hwf :
+        (!checkWitness || ((encProd encBits encBits xy == word) && F.isScalarWord d xy.1)) with
+    | false =>
       dsimp only
-      rw [hnone word cache proved hdec]
-      simp only [schnorrNIZKSimRoute, hdec, OracleComp.interpret_pure]
+      rw [hbad word cache proved (Or.inl hwf)]
+      simp only [schnorrNIZKSimRoute, xy, hwf, Bool.false_eq_true, ↓reduceIte,
+        OracleComp.interpret_pure]
       rfl
-    | some y => exact hsome word y cache proved hdec
+    | true =>
+      cases hdec : F.decode d xy.2 with
+      | none =>
+        dsimp only
+        rw [hbad word cache proved (Or.inr hdec)]
+        simp only [schnorrNIZKSimRoute, xy, hwf, hdec, ↓reduceIte, OracleComp.interpret_pure]
+        rfl
+      | some y => exact hsome word y cache proved hwf hdec
   · funext ⟨cache, proved⟩
     change _ = StateT.run (OracleComp.interpret _ _) (cache, proved)
     simp only [schnorrNIZKHashHandler, schnorrNIZKSimRoute]
@@ -244,18 +257,17 @@ private theorem runWith_schnorrNIZKRealHandler_ideal (hm : 2 ^ m ≤ F.order d)
         (OracleComp.interpret (fun q => F.schnorrNIZKSimRoute d m true q.1 q.2) prog)).run
         state := by
   refine runWith_schnorrNIZKHandler_eq d true _ _ (fun _ _ _ => rfl)
-    (fun w _ _ h => by simp_all) (fun w y c p h => ?_) prog state
-  simp only [schnorrNIZKSimRoute, ↓reduceIte]
+    (fun w _ _ h => by rcases h with h | h <;> simp_all) (fun w y c p hwf h => ?_) prog state
+  simp only [Bool.not_true, Bool.false_or, ↓reduceIte] at hwf h
+  simp only [schnorrNIZKSimRoute, Bool.not_true, Bool.false_or, ↓reduceIte, hwf, h]
   set xy := (Decoder.bits.pair Decoder.bits).decode w
-  rw [show (if true then xy else ([], w)) = xy from rfl] at h ⊢
-  simp only [h]
   by_cases hv : decide ((ofBits xy.1 : ZMod (F.order d)) • F.generator d = y) = true
   · simp only [nizkRealExtHandler, hv, ite_true, fiatShamirNIZKProve, schnorrOptSigma,
       schnorrBitSigma, schnorr, linear, LinearMap.toSpanSingleton_apply, interp_norm, pmf_norm,
       smul_eq_mul]
     simp only [StateT.run, pmf_norm]
     rfl
-  · simp only [nizkRealExtHandler, interp_norm, hv]
+  · simp only [nizkRealExtHandler, interp_norm, hv, ↓reduceIte]
     simp [StateT.run, pmf_norm]
 
 private theorem runWith_schnorrNIZKSimHandler (n : ℕ) {α : Type} (prog : OracleComp RawWordSpec α)
@@ -268,59 +280,93 @@ private theorem runWith_schnorrNIZKSimHandler (n : ℕ) {α : Type} (prog : Orac
         (OracleComp.interpret (fun q => F.schnorrNIZKSimRoute d m false q.1 q.2) prog)).run
         state := by
   refine runWith_schnorrNIZKHandler_eq d false _ _ (fun _ _ _ => rfl)
-    (fun w _ _ h => by simp_all) (fun w y c p h => ?_) prog state
+    (fun w _ _ h => by rcases h with h | h <;> simp_all) (fun w y c p _ h => ?_) prog state
   simp only [Bool.false_eq_true, ↓reduceIte] at h
-  simp only [schnorrNIZKSimRoute, Bool.false_eq_true, ↓reduceIte, h, nizkSimExtHandler,
-    nizkSimProve, schnorrOptSampledSimulate, interp_norm, pmf_norm]
+  simp only [schnorrNIZKSimRoute, Bool.not_false, Bool.true_or, Bool.false_eq_true, ↓reduceIte, h,
+    nizkSimExtHandler, nizkSimProve, schnorrOptSampledSimulate, interp_norm, pmf_norm]
   simp only [StateT.run, pmf_norm]
 
-private theorem game_bind_schnorrKeyGen_le_add_sqrt (G H : F.Carrier d → Game) (c k : ℝ)
-    (hk : 0 ≤ k)
+private theorem game_bind_units_le_add_sqrt (G H : F.Carrier d → Game) (c k : ℝ) (hk : 0 ≤ k)
     (hle : ∀ u : F.Carrier d,
       (Game.succProbability (G u) : ℝ) ≤ c + √(k * (Game.succProbability (H u) : ℝ))) :
     (Game.succProbability
-        ((schnorrKeyGen (F.generator d)).bind fun (p : ZMod (F.order d) × F.Carrier d) =>
-          G p.2) : ℝ) ≤
+        ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun α =>
+          G ((α : ZMod (F.order d)) • F.generator d)) : ℝ) ≤
       c + √(k * (Game.succProbability
-        ((schnorrKeyGen (F.generator d)).bind fun (p : ZMod (F.order d) × F.Carrier d) =>
-          H p.2) : ℝ)) := by
-  simp only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal, schnorrKeyGen, PMF.bind_map,
-    Probability.PMF.bind_apply_toReal, Function.comp_apply]
-  have hsq := Probability.PMF.sq_tsum_le_tsum_sq (PMF.uniformOfFintype (ZMod (F.order d)))
-    (g := fun α => √(Game.succProbability (H (α • F.generator d)) : ℝ))
+        ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun α =>
+          H ((α : ZMod (F.order d)) • F.generator d)) : ℝ)) := by
+  simp only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal,
+    Probability.PMF.bind_apply_toReal]
+  have hsq := Probability.PMF.sq_tsum_le_tsum_sq (PMF.uniformOfFintype (ZMod (F.order d))ˣ)
+    (g := fun α => √(Game.succProbability (H ((α : ZMod (F.order d)) • F.generator d)) : ℝ))
     (fun _ => Real.sqrt_nonneg _)
     (fun α => Real.sqrt_le_one.mpr (NNReal.coe_le_one.mpr (Game.succProbability_le_one _)))
   simp only [tsum_fintype, Real.sq_sqrt (NNReal.coe_nonneg _)] at hsq
   refine (Probability.PMF.sum_le_affine _ fun α => by
     simpa only [Real.sqrt_mul hk, Game.succProbability, ENNReal.coe_toNNReal_eq_toReal] using
-      hle (α • F.generator d)).trans ?_
+      hle ((α : ZMod (F.order d)) • F.generator d)).trans ?_
   rw [Real.sqrt_mul hk]
   have hle' := Real.le_sqrt_of_sq_le hsq
   simp only [Game.succProbability, ENNReal.coe_toNNReal_eq_toReal] at hle'
   gcongr
 
-private theorem succProbability_simExtractGame_le_oneWay
+private theorem succProbability_simExtractGame_units_le_oneWay
     (admissible : F.Carrier d → F.Carrier d → Bool)
     (ext : F.Carrier d → PMF (Option (F.Carrier d × ZMod (F.order d))))
-    (hmsg : ∀ u y w, some (y, w) ∈ (ext u).support → admissible u y = true → y = u) :
+    (hmsg : ∀ u y w, some (y, w) ∈ (ext u).support → admissible u y = true → y = u)
+    (hzero : ∀ r ∈ (ext 0).support, r = none) :
     Game.succProbability
-        ((schnorrKeyGen (F.generator d)).bind fun (p : ZMod (F.order d) × F.Carrier d) =>
-          fiatShamirNIZKSimExtractGame (fun α y => α • F.generator d = y) (admissible p.2)
-            (ext p.2)) ≤
+        ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun α =>
+          fiatShamirNIZKSimExtractGame (fun β y => β • F.generator d = y)
+            (admissible ((α : ZMod (F.order d)) • F.generator d))
+            (ext ((α : ZMod (F.order d)) • F.generator d))) ≤
       Game.succProbability (oneWayGame (schnorrKeyGen (F.generator d))
-        (fun α u => α • F.generator d = u)
+        (fun β u => β • F.generator d = u)
         (fun u => (ext u).map fun r => (r.map Prod.snd).getD 0)) := by
+  let f : ZMod (F.order d) → ℝ≥0∞ := fun α =>
+    ((ext (α • F.generator d)).map fun r =>
+      decide (((r.map Prod.snd).getD 0) • F.generator d = α • F.generator d)) true
+  have hq : 2 ≤ F.order d := (F.prime_order d).two_le
+  have hcardU : (Fintype.card (ZMod (F.order d))ˣ : ℝ≥0∞) = (F.order d - 1 : ℕ) := by
+    rw [ZMod.card_units_eq_totient, Nat.totient_prime (F.prime_order d)]
+  have hsum_eq : ∑ α : (ZMod (F.order d))ˣ, f (α : ZMod (F.order d)) =
+      ∑ α ∈ (Finset.univ : Finset (ZMod (F.order d))).erase 0, f α :=
+    Finset.sum_nbij Units.val (fun u _ => Finset.mem_erase.mpr ⟨u.ne_zero, Finset.mem_univ _⟩)
+      (fun _ _ _ _ h => Units.ext h)
+      (fun α hα => ⟨Units.mk0 α (Finset.mem_erase.mp hα).1, Finset.mem_univ _, rfl⟩)
+      (fun _ _ => rfl)
+  have hf0 : f 0 = 1 := by
+    simpa [f] using congrArg (· true)
+      ((PMF.map_congr_on_support (ext 0)
+        (fun r => decide (((r.map Prod.snd).getD 0) • F.generator d = 0)) (fun _ => true)
+        fun r hr => by simp [hzero r hr]).trans (PMF.bind_const (ext 0) (PMF.pure true)))
+  have hS_le : ∑ α : (ZMod (F.order d))ˣ, f (α : ZMod (F.order d)) ≤ (F.order d - 1 : ℕ) :=
+    (Finset.sum_le_sum fun _ _ => PMF.coe_le_one _ _).trans_eq
+      (by simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one, hcardU])
   apply ENNReal.toNNReal_mono (PMF.apply_ne_top _ _)
-  simp only [oneWayGame, fiatShamirNIZKSimExtractGame, pmf_norm]
-  refine Probability.PMF.bind_apply_mono_on_support _ _ fun ⟨α, u⟩ _ =>
-    Probability.PMF.bind_apply_mono_on_support _ _ fun r hr => ?_
-  rcases r with _ | ⟨y, w⟩
-  · simp
-  · by_cases hadm : admissible u y = true
-    · have hyu := hmsg u y w hr hadm
-      subst hyu
-      simp [hadm]
-    · simp [hadm]
+  rw [PMF.bind_apply, tsum_fintype]
+  refine (Finset.sum_le_sum fun (α : (ZMod (F.order d))ˣ) _ => mul_le_mul_of_nonneg_left
+    (show _ ≤ f α by
+      simp only [fiatShamirNIZKSimExtractGame, f, pmf_norm]
+      refine Probability.PMF.bind_apply_mono_on_support _ _ fun r hr => ?_
+      rcases r with _ | ⟨y, w⟩
+      · simp
+      · by_cases hadm : admissible ((α : ZMod (F.order d)) • F.generator d) y = true
+        · have hy := hmsg _ y w hr hadm
+          simp [hy, hy ▸ hadm]
+        · simp [hadm]) zero_le).trans ?_
+  simp only [oneWayGame, schnorrKeyGen, pmf_norm, PMF.bind_apply, tsum_fintype,
+    PMF.uniformOfFintype_apply, ZMod.card, hcardU, ← Finset.mul_sum]
+  change _ ≤ (F.order d : ℝ≥0∞)⁻¹ * ∑ α : ZMod (F.order d), f α
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod (F.order d))), ← hsum_eq, hf0,
+    ← ENNReal.div_eq_inv_mul, ← ENNReal.div_eq_inv_mul,
+    ENNReal.div_le_iff_le_mul (Or.inl (Nat.cast_ne_zero.mpr (by omega)))
+      (Or.inl (ENNReal.natCast_ne_top _)), mul_comm, ← mul_div_assoc,
+    ENNReal.le_div_iff_mul_le (Or.inl (Nat.cast_ne_zero.mpr (by omega)))
+      (Or.inl (ENNReal.natCast_ne_top _)), mul_comm, mul_add, mul_one,
+    show (F.order d : ℝ≥0∞) = ((F.order d - 1 : ℕ) : ℝ≥0∞) + 1 by
+      exact_mod_cast (by omega : F.order d = F.order d - 1 + 1), add_mul, one_mul, add_comm]
+  exact add_le_add hS_le le_rfl
 
 end HandlerTransport
 
@@ -403,24 +449,89 @@ private theorem post_schnorrNativeNIZKExt_eq (decodeOuter checkWitness : Bool)
   cases decodeOuter with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, F.decode_encode, Bool.true_and]
-    cases ht : F.decode (description n) a with
-    | none => simp [PMF.bind_const]
-    | some t =>
-      refine congrArg (PMF.bind _) (funext fun (ch, _) => congrArg PMF.pure ?_)
-      rw [← hct, ← ht, F.schnorrOptSigma_verify_decode]
-      simp [DecodablePrimeOrderGroupFamily.isElem, ht]
-  | true =>
-    simp only [↓reduceIte]
-    cases hy : F.decode (description n) a with
-    | none => simp [PMF.bind_const]
-    | some y =>
-      cases ht : F.decode (description n) ((Decoder.bits.pair Decoder.bits).decode b).1 with
+    split_ifs with hok
+    · cases ht : F.decode (description n) a with
       | none => simp [PMF.bind_const]
       | some t =>
         refine congrArg (PMF.bind _) (funext fun (ch, _) => congrArg PMF.pure ?_)
-        rw [← hct, ← ht, F.schnorrOptSigma_verify_decode, F.encode_eq_of_decode_eq_some hy]
-        exact Bool.eq_iff_iff.mpr
-          (by simp [DecodablePrimeOrderGroupFamily.isElem, ht, (F.encode_injective _).eq_iff])
+        rw [← hct, ← ht, F.schnorrOptSigma_verify_decode]
+        simp [DecodablePrimeOrderGroupFamily.isElem, ht]
+    · simp [PMF.bind_const]
+  | true =>
+    simp only [↓reduceIte]
+    split_ifs with hok
+    · cases hy : F.decode (description n) a with
+      | none => simp [PMF.bind_const]
+      | some y =>
+        cases ht : F.decode (description n) ((Decoder.bits.pair Decoder.bits).decode b).1 with
+        | none => simp [PMF.bind_const]
+        | some t =>
+          refine congrArg (PMF.bind _) (funext fun (ch, _) => congrArg PMF.pure ?_)
+          rw [← hct, ← ht, F.schnorrOptSigma_verify_decode, F.encode_eq_of_decode_eq_some hy]
+          exact Bool.eq_iff_iff.mpr
+            (by simp [DecodablePrimeOrderGroupFamily.isElem, ht, (F.encode_injective _).eq_iff])
+    · simp [PMF.bind_const]
+
+private theorem mem_support_simFork_zero_eq_none
+    (decodeOuter checkWitness : Bool)
+    {simulate : F.Carrier (description n) → BitString (width n) →
+      PMF (Option (F.Carrier (description n)) × ZMod (F.order (description n)))}
+    (src : SimCoinSource (F.Carrier (description n)) (Option (F.Carrier (description n)))
+      (BitString (width n)) (ZMod (F.order (description n))) simulate)
+    (valid : ZMod (F.order (description n)) → F.Carrier (description n) → Bool)
+    (r : Option (F.Carrier (description n) × ZMod (F.order (description n))))
+    (hr : r ∈ ((Probability.Forking.fork
+      (simForkCoins src
+        (F.schnorrNIZKSimProver machine c e keyC keyD n (description n) (width n)
+          decodeOuter checkWitness 0)
+        (savedCoinBudget c e keyC keyD n + savedCoinBudget c e keyC keyD n))
+      (OracleComp.forkingAlgorithm (Classical.arbitrary _) (savedCoinBudget c e keyC keyD n + 1)
+        (simForkingProg (F.schnorrOptSigma (description n) hm) src valid
+          (fun y => if decodeOuter then decide (y = 0) else true)
+          (F.schnorrNIZKSimProver machine c e keyC keyD n (description n) (width n)
+            decodeOuter checkWitness 0)))).map fun res =>
+      res.map fun x =>
+        (x.2.1.1.2.message,
+          F.schnorrOptExtract (description n) hm x.2.1.1.2.message x.2.1.1.2.commitment
+            x.2.1.1.2.challenge x.2.1.1.2.response x.2.2.1.2.challenge
+            x.2.2.1.2.response)).support) :
+    r = none := by
+  supp_cases hr [Probability.Forking.fork] with ⟨res, ⟨s, -, ans, ans', htap⟩, rfl⟩
+  rcases res with _ | ⟨j, ⟨⟨_, o⟩, _⟩, ⟨⟨_, o'⟩, _⟩⟩
+  · rfl
+  · exfalso
+    simp only [Probability.Forking.onTapes] at htap
+    generalize hfa : OracleComp.forkingAlgorithm (Classical.arbitrary _) _ _ s ans = fa at htap
+    rcases fa with ⟨_ | j₀, ⟨_, out⟩, _⟩
+    · simp at htap
+    · simp only [OracleComp.forkingAlgorithm, simForkingProg, ForkingReduction.program,
+        schnorrNIZKSimProver, OracleComp.runWithAnswers_bind, OracleComp.interpret_map,
+        StateT.run_map, OracleComp.runWithAnswers_map] at hfa
+      generalize OracleComp.runWithAnswers (Classical.arbitrary _) _ (List.ofFn ans) = r at hfa
+      rcases r with ⟨⟨outRaw, st⟩, _⟩
+      have hrej (ch : BitString (width n)) :
+          (FiatShamirNIZK.check (F.schnorrOptSigma (description n) hm)
+            (fun y => if decodeOuter then decide (y = 0) else true)).accepts
+            (F.decodeNIZKOutput (description n) decodeOuter 0 outRaw).1
+            (F.decodeNIZKOutput (description n) decodeOuter 0 outRaw).2.1 ch
+            (F.decodeNIZKOutput (description n) decodeOuter 0 outRaw).2.2 = false := by
+        cases decodeOuter <;> simp only [decodeNIZKOutput, FiatShamirNIZK.check,
+          Bool.false_eq_true, ↓reduceIte, bne_self_eq_false, Bool.false_and,
+          schnorrOptSigma_verify_none, Bool.and_false]
+        split_ifs with hok
+        · rcases ha : F.decode (description n) outRaw.1 with _ | y
+          · simp
+          · have hne : y ≠ 0 := fun h0 =>
+              (bne_iff_ne.mp (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hok).1).1)
+                (h0 ▸ F.encode_eq_of_decode_eq_some ha)
+            simp [hne]
+        · simp
+      simp only [ForkingReduction.finish] at hfa
+      split at hfa <;>
+        simp only [OracleComp.runWithAnswers_pure, OracleComp.runWithAnswers_map_query,
+          ForkingReduction.verdict, hrej, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+          OracleComp.validIndex, forkNamedPosition, Option.bind_none, Prod.mk.injEq,
+          reduceCtorEq, false_and] at hfa
 
 private theorem msg_of_mem_support_simExtract [Fintype (F.Carrier (description n))]
     (checkWitness : Bool)
@@ -453,11 +564,12 @@ private theorem msg_of_mem_support_simExtract [Fintype (F.Carrier (description n
       rcases r with ⟨⟨_, st⟩, _⟩
       simp only [decodeNIZKOutput, Bool.false_eq_true, ↓reduceIte, ForkingReduction.finish,
         FiatShamirNIZK.check] at hfa
-      split at hfa <;>
-        (simp only [OracleComp.runWithAnswers_pure, OracleComp.runWithAnswers_map_query,
-          ForkingReduction.verdict, Prod.mk.injEq] at hfa
-         obtain ⟨-, ⟨-, ho⟩, -⟩ := hfa
-         exact (congrArg ForkingReduction.Outcome.message ho).symm)
+      split_ifs at hfa <;>
+        (split at hfa <;>
+          (simp only [OracleComp.runWithAnswers_pure, OracleComp.runWithAnswers_map_query,
+            ForkingReduction.verdict, Prod.mk.injEq] at hfa
+           obtain ⟨-, ⟨-, ho⟩, -⟩ := hfa
+           exact (congrArg ForkingReduction.Outcome.message ho).symm))
 
 private noncomputable abbrev idealExtGame (decodeOuter checkWitness : Bool)
     (u : F.Carrier (description n)) : Game :=
@@ -476,21 +588,26 @@ include hm hkey hsaved
 
 private theorem closeTo_schnorrNativeNIZKExt (decodeOuter checkWitness : Bool) :
     CloseTo (nativeExtGame F decodeOuter checkWitness n (description n) (width n) prover)
-      ((schnorrKeyGen (F.generator (description n))).bind
-        fun (p : ZMod (F.order (description n)) × F.Carrier (description n)) =>
-          idealExtGame machine c e keyC keyD description width n hm decodeOuter checkWitness p.2)
+      ((PMF.uniformOfFintype (ZMod (F.order (description n)))ˣ).bind
+        fun α =>
+          idealExtGame machine c e keyC keyD description width n hm decodeOuter checkWitness
+            ((α : ZMod (F.order (description n))) • F.generator (description n)))
       ((if checkWitness then
         (((savedCoinBudget c e keyC keyD n + 1 : ℕ) : ℝ≥0) * (1 / 2 ^ n : ℝ≥0))
       else (1 / 2 ^ n : ℝ≥0) : ℝ≥0) : ℝ≥0∞) := by
   rw [show nativeExtGame F decodeOuter checkWitness n (description n) (width n) prover =
-      (ProbComp.eval (F.schnorrSigKeyGen n (description n))).bind fun (pk, _) =>
+      (ProbComp.eval (F.nonzeroSigKeyGen n (description n))).bind fun (pk, _) =>
         (ProbOracleComp.runWith (nativeExtHandler F checkWitness n (description n) (width n))
           (prover pk) ([], [])).bind (F.schnorrNativeNIZKPost (description n) decodeOuter pk) from
     by cases checkWitness <;> cases decodeOuter <;> rfl]
-  refine (((F.closeTo_schnorrSigKeyGen n (description n)).symm.bind_left _).trans
+  have hkg := (F.toPrimeOrderGroupFamily.closeTo_sampleNonzeroExp_units n (description n)).map
+    fun α : ZMod (F.order (description n)) =>
+      (F.encode (description n) (α • F.generator (description n)), F.encScalar (description n) α)
+  rw [← PrimeOrderGroupFamily.eval_nonzeroSigKeyGen] at hkg
+  refine ((hkg.bind_left _).trans
     (show CloseTo _ _ (if checkWitness then savedCoinBudget c e keyC keyD n * (1 / 2 ^ n : ℝ≥0)
       else 0) from ?_)).mono ?_
-  · simp only [schnorrIdealKeyGen, schnorrKeyGen, pmf_norm]
+  · simp only [PMF.map_comp, pmf_norm]
     peel_binds α
     rw [runWith_savedCoins_decode machine c e keyC keyD prover n _ _ ([], [])
         (hkey _) (hsaved _ (hkey _) _ _ _), PMF.bind_bind]
@@ -506,11 +623,8 @@ private theorem closeTo_schnorrNativeNIZKExt (decodeOuter checkWitness : Bool) :
         true _ _ coins, ← runWith_schnorrNIZKRealHandler_ideal _ hm]
       exact (closeTo_runWith_schnorrNIZKRealHandler _ n (isQueryBounded_savedWordReplay machine _
         (fun _ _ => IsCostBounded.query _) c e keyC keyD n _ coins) ([], [])).bind_left _
-  · cases checkWitness <;> simp only [Bool.false_eq_true, ↓reduceIte, add_zero]
-    · exact le_rfl
-    · exact le_of_eq (by
-        push_cast
-        ring)
+  · cases checkWitness <;>
+      simp [ENNReal.coe_add, ENNReal.coe_mul, Nat.cast_add, add_mul, add_comm]
 
 private theorem succProbability_schnorrNativeNIZKExt_step (decodeOuter checkWitness : Bool)
     (G_dl : Game)
@@ -528,6 +642,7 @@ private theorem succProbability_schnorrNativeNIZKExt_step (decodeOuter checkWitn
             (fun y => if decodeOuter then decide (y = u) else true) (ext u)) : ℝ)))
     (hmsg : ∀ u y w, some (y, w) ∈ (ext u).support →
       (if decodeOuter then decide (y = u) else true) = true → y = u)
+    (hzero : ∀ r ∈ (ext 0).support, r = none)
     (hdl : G_dl = oneWayGame (schnorrKeyGen (F.generator (description n)))
       (fun α u => α • F.generator (description n) = u)
       (fun u => (ext u).map fun r => (r.map Prod.snd).getD 0)) :
@@ -544,13 +659,13 @@ private theorem succProbability_schnorrNativeNIZKExt_step (decodeOuter checkWitn
   let m := width n
   let B := savedCoinBudget c e keyC keyD n
   have hsqrt := Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left (NNReal.coe_le_coe.mpr
-    (succProbability_simExtractGame_le_oneWay d
-      (fun u y => if decodeOuter then decide (y = u) else true) ext hmsg))
+    (succProbability_simExtractGame_units_le_oneWay d
+      (fun u y => if decodeOuter then decide (y = u) else true) ext hmsg hzero))
     (by positivity : (0 : ℝ) ≤ B + 1))
   have hworld := Game.coe_succProbability_le_add_of_advantage_le (NNReal.coe_le_coe.mpr
     (Game.closeTo_iff_advantage_le.mp (closeTo_schnorrNativeNIZKExt machine c e keyC keyD
       description width prover n hm hkey hsaved decodeOuter checkWitness)))
-  have havg := game_bind_schnorrKeyGen_le_add_sqrt d
+  have havg := game_bind_units_le_add_sqrt d
     (idealExtGame machine c e keyC keyD description width n hm decodeOuter checkWitness)
     (fun u => fiatShamirNIZKSimExtractGame (fun α y => α • F.generator d = y)
       (fun y => if decodeOuter then decide (y = u) else true) (ext u)) _ (B + 1) (by positivity) hpt
@@ -591,6 +706,8 @@ theorem succProbability_schnorrNativeNIZKRealExtGameOn_bound :
           (F.schnorrOptSampledSimCoinSource n _ (width n)) (fun y => decide (y = u))
           (F.callBounded_schnorrNIZKSimProver machine c e keyC keyD n _ (width n) true true u))
     (fun _ _ _ _ hadm => of_decide_eq_true (by simpa using hadm))
+    (mem_support_simFork_zero_eq_none machine c e keyC keyD description width n hm
+      true true _ _)
     (discreteLogGame_schnorrNIZKSimExtractor machine c e keyC keyD width description n hm)
 
 /-- Quantitative single-parameter witness-gated real-prove extraction bound for
@@ -623,6 +740,8 @@ theorem succProbability_schnorrNativeNIZKRealExtGame_bound :
           (F.callBounded_schnorrNIZKSimProver machine c e keyC keyD n _ (width n) false true u))
     (fun u y w hr _ => msg_of_mem_support_simExtract machine c e keyC keyD description width n hm
       true _ u y w hr)
+    (mem_support_simFork_zero_eq_none machine c e keyC keyD description width n hm
+      false true _ _)
     (discreteLogGame_schnorrNIZKSimPiExtractor machine c e keyC keyD width description n hm)
 
 /-- Quantitative single-parameter witness-free adaptive simulation-extractability bound for
@@ -645,6 +764,8 @@ theorem succProbability_schnorrNativeNIZKSimExtGameOn_bound :
           (fun y => decide (y = u))
           (F.callBounded_schnorrNIZKSimProver machine c e keyC keyD n _ (width n) true false u))
     (fun _ _ _ _ hadm => of_decide_eq_true (by simpa using hadm))
+    (mem_support_simFork_zero_eq_none machine c e keyC keyD description width n hm
+      true false _ _)
     (discreteLogGame_schnorrNIZKSimExtExtractor machine c e keyC keyD width description n hm)
 
 /-- Quantitative single-parameter witness-free adaptive simulation-extractability bound for
@@ -670,6 +791,8 @@ theorem succProbability_schnorrNativeNIZKSimExtGame_bound :
     (fun u y w hr _ =>
       msg_of_mem_support_simExtract machine c e keyC keyD description width n hm
         false _ u y w hr)
+    (mem_support_simFork_zero_eq_none machine c e keyC keyD description width n hm
+      false false _ _)
     (discreteLogGame_schnorrNIZKSimExtPiExtractor machine c e keyC keyD width description n hm)
 
 end ConcreteBounds

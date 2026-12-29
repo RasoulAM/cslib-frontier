@@ -699,23 +699,129 @@ example :
     have h1 : (2 : ZMod (schnorrDecodableGroups.order d23)) = 1 :=
       schnorrDecodableGroups.smul_generator_injective d23 (by simpa using h)
     exact absurd h1 (by decide)
+  have hsc1 : schnorrDecodableGroups.isScalarWord d23 (1 : ℕ).bits = true := by
+    rw [PrimeOrderGroupFamily.isScalarWord_eq_true_iff_ofBits]
+    exact ⟨by decide, by decide⟩
+  have hsc2 : schnorrDecodableGroups.isScalarWord d23 (2 : ℕ).bits = true := by
+    rw [PrimeOrderGroupFamily.isScalarWord_eq_true_iff_ofBits]
+    exact ⟨by decide, by decide⟩
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf,
       DecodablePrimeOrderGroupFamily.decodeNIZKPoint]
-  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, ↓reduceIte,
-      Decoder.decode_enc, hdec5]
+  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, ↓reduceIte, Decoder.decode_enc, beq_self_eq_true, hsc1, Bool.and_self, hdec5]
   · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf,
-      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, ↓reduceIte,
-      Decoder.decode_enc, hdec2, ofBits_bits, Nat.cast_ofNat, hne2, decide_false]
+      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, ↓reduceIte, Decoder.decode_enc, beq_self_eq_true, hsc2, Bool.and_self, hdec2,
+      ofBits_bits, Nat.cast_ofNat, hne2, decide_false]
   · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf,
-      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, ↓reduceIte,
-      Decoder.decode_enc, hdec2, ofBits_bits, Nat.cast_one, one_smul, decide_true, ↓reduceIte]
-  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, ↓reduceIte,
-      hdec5]
+      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, ↓reduceIte, Decoder.decode_enc, beq_self_eq_true, hsc1, Bool.and_self, hdec2,
+      ofBits_bits, Nat.cast_one, one_smul, decide_true]
+  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, Bool.not_false,
+      Bool.true_or, ↓reduceIte, hdec5]
   · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf,
-      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, ↓reduceIte, hdec2]
-  · simp [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, hdec5]
+      DecodablePrimeOrderGroupFamily.schnorrNIZKValid, Bool.false_eq_true, Bool.not_false,
+      Bool.true_or, ↓reduceIte, hdec2]
+  · simp [DecodablePrimeOrderGroupFamily.decodeNIZKOutput]
   · simp [nizkSelectCoin]
   · simp [nizkSelectCoin]
+
+open Turing.MultiTapeTM DecodablePrimeOrderGroupFamily in
+/-- Canonical framing, scalar range, and non-identity statement boundaries on `d23`:
+1. `nizkQuerySlotOf` (`checkWitness = true`) rejects non-canonical framing (`[true]`),
+   trailing-`false` witness padding (`(1 : ℕ).bits ++ [false]`), and mod-`11` lifted witnesses
+   (`(12 : ℕ).bits`).
+2. `decodeNIZKOutput` accepts canonical `(2, 2, 1)` in both modes and maps identity statements
+   (`(1 : ℕ).bits`), same-length malformed framing (`[true, true, true]`), trailing-`false`
+   responses, and mod-`11` lifted responses (`(12 : ℕ).bits`) to commitment `none`.
+3. `schnorrNativeNIZKPost` (`decodeOuter = true`) accepts canonical `encProd encBits encBits
+   ((1 : ℕ).bits, [])` (`[true, true, false]`) on `pk = (2 : ℕ).bits` with cached zero challenge
+   and rejects the same-length malformed encoding `[true, true, true]`. -/
+example :
+    let g := schnorrDecodableGroups.generator d23
+    let gW := (2 : ℕ).bits
+    let idW := (1 : ℕ).bits
+    let z0 : BitString 2 := fun _ => false
+    let cache0 : List ((schnorrDecodableGroups.Carrier d23 ×
+        Option (schnorrDecodableGroups.Carrier d23)) × BitString 2) := [((g, some 0), z0)]
+    let canonProof0 := encProd encBits encBits (idW, [])
+    let malProof0 : List Bool := [true, true, true]
+    schnorrDecodableGroups.nizkQuerySlotOf d23 true (false, [true]) = [] ∧
+      schnorrDecodableGroups.nizkQuerySlotOf d23 true
+        (false, encProd encBits encBits ((1 : ℕ).bits ++ [false], gW)) = [] ∧
+      schnorrDecodableGroups.nizkQuerySlotOf d23 true
+        (false, encProd encBits encBits ((12 : ℕ).bits, gW)) = [] ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 true g (idW, canonProof0) = (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 true g (gW, malProof0) = (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 true g
+        (gW, encProd encBits encBits (gW, (1 : ℕ).bits ++ [false])) = (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 true g
+        (gW, encProd encBits encBits (gW, (12 : ℕ).bits)) = (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 true g
+        (gW, encProd encBits encBits (gW, (1 : ℕ).bits)) = (g, (some g, 1)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 false 0 (idW, []) = (0, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 false g (gW, (1 : ℕ).bits ++ [false]) =
+        (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 false g (gW, (12 : ℕ).bits) = (g, (none, 0)) ∧
+      schnorrDecodableGroups.decodeNIZKOutput d23 false g (gW, (1 : ℕ).bits) = (g, (some g, 1)) ∧
+      malProof0.length = canonProof0.length ∧
+      schnorrDecodableGroups.schnorrNativeNIZKPost d23 true gW ((gW, canonProof0), (cache0, [])) =
+        PMF.pure true ∧
+      schnorrDecodableGroups.schnorrNativeNIZKPost d23 true gW ((gW, malProof0), (cache0, [])) =
+        PMF.pure false := by
+  dsimp only
+  have hid : schnorrDecodableGroups.encode d23 0 = (1 : ℕ).bits := by
+    change ((1 : (ZMod 23)ˣ).val.val).bits = (1 : ℕ).bits
+    rfl
+  have hgen : schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23) =
+      (2 : ℕ).bits := SchnorrGroup.encode_generator d23
+  have hdec0 : schnorrDecodableGroups.decode d23 (1 : ℕ).bits = some 0 := by
+    rw [← hid, schnorrDecodableGroups.decode_encode]
+  have hdec2 : schnorrDecodableGroups.decode d23 (2 : ℕ).bits =
+      some (schnorrDecodableGroups.generator d23) := by
+    rw [← hgen, schnorrDecodableGroups.decode_encode]
+  have hsc1 : schnorrDecodableGroups.isScalarWord d23 (1 : ℕ).bits = true := by
+    rw [PrimeOrderGroupFamily.isScalarWord_eq_true_iff_ofBits]
+    exact ⟨by decide, by decide⟩
+  have hscPad : schnorrDecodableGroups.isScalarWord d23 ((1 : ℕ).bits ++ [false]) = false :=
+    PrimeOrderGroupFamily.isScalarWord_append_false _ _ _
+  have hsc12 : schnorrDecodableGroups.isScalarWord d23 (12 : ℕ).bits = false :=
+    PrimeOrderGroupFamily.isScalarWord_of_le_ofBits
+      schnorrDecodableGroups.toPrimeOrderGroupFamily d23 (by decide)
+  have hmal : (encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode [true, true, true])
+      == [true, true, true]) = false := by decide
+  have hmal1 : (encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode [true]) ==
+      [true]) = false := by decide
+  have hne21 : ((2 : ℕ).bits != (1 : ℕ).bits) = true := by decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by decide, ?_, ?_⟩
+  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, hmal1, Bool.false_and, ↓reduceIte]
+  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, Decoder.decode_enc, hscPad, Bool.and_false, ↓reduceIte]
+  · simp only [DecodablePrimeOrderGroupFamily.nizkQuerySlotOf, Bool.false_eq_true, Bool.not_true,
+      Bool.false_or, Decoder.decode_enc, hsc12, Bool.and_false, ↓reduceIte]
+  · simp [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, hid]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, ↓reduceIte, hmal, Bool.and_false,
+      Bool.false_and, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, ↓reduceIte, Decoder.decode_enc,
+      hscPad, Bool.and_false, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, ↓reduceIte, Decoder.decode_enc,
+      hsc12, Bool.and_false, Bool.false_eq_true]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, ↓reduceIte, Decoder.decode_enc,
+      hid, hne21, beq_self_eq_true, hsc1, Bool.and_self, hdec2, ofBits_bits, Nat.cast_one]
+  · simp [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, hid]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, Bool.false_eq_true, ↓reduceIte,
+      hscPad, Bool.and_false]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, Bool.false_eq_true, ↓reduceIte,
+      hsc12, Bool.and_false]
+  · simp only [DecodablePrimeOrderGroupFamily.decodeNIZKOutput, Bool.false_eq_true, ↓reduceIte,
+      hgen, hid, hne21, hsc1, Bool.and_self, hdec2, ofBits_bits, Nat.cast_one]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte,
+      Decoder.decode_enc, hid, beq_self_eq_true, PrimeOrderGroupFamily.isScalarWord_nil,
+      hne21, Bool.and_self, hdec2, hdec0, oracle, memoize]
+    simp [← hgen, ← hid, ofBits]
+  · simp only [DecodablePrimeOrderGroupFamily.schnorrNativeNIZKPost, ↓reduceIte, hmal,
+      Bool.and_false, Bool.false_and, Bool.false_eq_true]
 
 end CslibFrontierTests.Crypto.FiatShamirNIZK
