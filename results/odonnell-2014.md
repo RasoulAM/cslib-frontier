@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 95 | 0 | 22 | 0 | 19 | **69.9%** | 63.3% |
-| Theorem | 309 | 9 | 2.9% | 300 | 174 | 7 | 49 | 0 | 70 | **60.3%** | 58.6% |
+| Theorem | 309 | 9 | 2.9% | 300 | 176 | 7 | 48 | 0 | 69 | **61.0%** | 59.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 135 | 6 | 27 | 0 | 157 | **43.4%** | 32.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **445** | **13** | **108** | **0** | **261** | **55.4%** | **44.0%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 137 | 7 | 27 | 0 | 154 | **44.3%** | 32.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **449** | **14** | **107** | **0** | **257** | **56.0%** | **44.5%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 11 | **82.1%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 27 | 3 | 7 | 40 | **39.0%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 31 | 4 | 6 | 36 | **45.5%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **30 covered** (39.0% of formalizable; 27 direct, 3 source corrected), 7 partial, 40 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **35 covered** (45.5% of formalizable; 31 direct, 4 source corrected), 6 partial, 36 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -536,8 +536,8 @@ Audited 87 items (77 formalizable, 10 not reusable): **30 covered** (39.0% of fo
 | 6.28, Proposition 6.28 (Bentness preserved by character twists and GL_n(𝔽_2)) | Theorem | 152 | **Not located.** Affine invariance of bent functions is not located. |
 | 6.29, Proposition 6.29 (Maiorana–McFarland bent functions) | Theorem | 152 | **Not located.** `IP_{2n}(x, y) g(y)` bent construction is not located. |
 | 6.30, Theorem 6.30 (Explicit ε-biased set of size ≤ 16 (n/ε)^2) | Theorem | 153 | **Partial.** `Cslib.BitString.powering`, `Cslib.BitString.isSmallBias_powering`, and `Cslib.BitString.exists_isSmallBias_uniformOfFintype_map` in [SmallBias/Powering.lean](../CslibFrontier/Probability/SmallBias/Powering.lean) formalize the AGHP powering construction and bias bound; certified `poly(n/ε)` deterministic generation time and exact `16 (n/ε)^2` wrapper remain open. |
-| 6.31, Proposition 6.31 (Linear k-wise independent subspace via matrix column sums) | Theorem | 154 | **Partial.** `Cslib.BitString.IsSmallBias.isKWiseSmallBias_map_dotProduct` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean) covers the sufficiency direction (`ε = 0`); the converse ('only if') is not stated. |
-| 6.32, Theorem 6.32 (BCH parity-check matrix with k-wise independent columns) | Theorem | 154 | **Not located.** Explicit `((k-1)ℓ + 1) × 2^ℓ` BCH-style parity-check matrix over `𝔽_2` is not located. |
+| 6.31, Proposition 6.31 (Linear k-wise independent subspace via matrix column sums) | Theorem | 154 | **Covered.** `Cslib.BitString.isKWiseSmallBias_uniformOfFinset_rowSpace_iff`, `Cslib.BitString.isKWiseSmallBias_map_dotProduct_iff`, and `Cslib.BitString.uniformOfFintype_map_dotProduct_eq_uniformOfFinset` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
+| 6.32, Theorem 6.32 (BCH parity-check matrix with k-wise independent columns) | Theorem | 154 | **Covered.** `Cslib.BitString.bchCols`, `Cslib.BitString.sum_bchCols_ne_zero`, and `Cslib.BitString.exists_bchMatrix_kwise_indep` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
 | 6.33, Corollary 6.33 (Deterministic k-wise independent subspace of size ≤ 2k n^{k-1}) | Theorem | 154 | **Partial.** `Cslib.Probability.isKWiseIndependentHash_polynomialHash` in [KWiseIndependent/Polynomial.lean](../CslibFrontier/Probability/KWiseIndependent/Polynomial.lean) gives a different polynomial-hash `k`-wise independent family, without the BCH subspace construction or certified deterministic `poly(n^k)` enumeration time. |
 | 6.34, Lemma 6.34 (Mapping an ε-biased density through a k-independent matrix) | Lemma | 155 | **Covered.** `Cslib.BitString.IsSmallBias.isKWiseSmallBias_map_dotProduct` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean). |
 | 6.35, Theorem 6.35 (Explicit (ε, k)-wise independent set of size O(k log(n) / ε)^2) | Theorem | 155 | **Not located.** Composition of Theorem 6.32 and Lemma 6.34 with deterministic running-time bound is not located. |
@@ -583,9 +583,9 @@ Audited 87 items (77 formalizable, 10 not reusable): **30 covered** (39.0% of fo
 | Ex. 6.23, Improved bias and block-inner-product modification of Theorem 6.30 | Exercise | 166 | **Not located.** Refinements of the AGHP powering construction are not located. |
 | Ex. 6.24, Random multiset of size O(n/ε^2) is ε-biased w.h.p. | Exercise | 166 | **Covered.** `Cslib.BitString.exists_isSmallBias_map_of_ceil_le` and `Cslib.BitString.exists_isSmallBiasMultiset_of_rat` in [SmallBias/Random.lean](../CslibFrontier/Probability/SmallBias/Random.lean). |
 | Ex. 6.25, Freivalds' matrix-multiplication verification and derandomization | Exercise | 166 | **Not located.** Freivalds' algorithm and its `ε`-biased derandomization are not located. |
-| Ex. 6.26, Pairwise independence (k = 2) with m = ℓ | Exercise | 166 | **Not located.** Simplified `k = 2` BCH construction is not located. |
-| Ex. 6.27, Deleting even-power rows in Theorem 6.32 to get size 2(2n)^{floor(k/2)} | Exercise | 167 | **Not located.** Frobenius-squaring halving of BCH parity-check rows is not located. |
-| Ex. 6.28, Lower bound Ω(n^{floor(k/2)}) on support size of k-wise independent distributions | Exercise | 167 | **Not located.** Alon–Babai–Itai support-size lower bound for `k`-wise independence is not located. |
+| Ex. 6.26, Pairwise independence (k = 2) with m = ℓ | Exercise | 166 | **Covered (source corrected).** `Cslib.BitString.exists_pairwise_indep_matrix_of_lt_two_pow` and `Cslib.BitString.exists_pairwise_indep_rowSpace_card_le` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). Source correction: the literal carryover `n = 2^ℓ` from Theorem 6.32 cannot be achieved with `m = ℓ` because `𝔽₂^ℓ` has only `2^ℓ - 1` nonzero vectors; the sharp range `n < 2^ℓ` gives a pairwise independent linear subspace of size `≤ 2n` for every `n ≥ 1` via `m = ⌈log₂(n + 1)⌉` (existence and cardinality only; Corollary 6.33's deterministic running time remains open). |
+| Ex. 6.27, Deleting even-power rows in Theorem 6.32 to get size 2(2n)^{floor(k/2)} | Exercise | 167 | **Covered.** `Cslib.BitString.card_ne_zero_or_exists_sum_odd_pow_ne_zero`, `Cslib.BitString.exists_bchOddMatrix_kwise_indep`, and `Cslib.BitString.exists_kwise_indep_rowSpace_card_le` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
+| Ex. 6.28, Lower bound Ω(n^{floor(k/2)}) on support size of k-wise independent distributions | Exercise | 167 | **Covered.** `Cslib.BitString.orthonormal_sampleChi_of_isKWiseSmallBias`, `Cslib.BitString.card_le_of_isKWiseSmallBias_map`, `Cslib.BitString.sum_choose_le_card_support_of_isKWiseSmallBias`, `Cslib.BitString.sum_choose_add_choose_le_card_support_of_isKWiseSmallBias_odd`, `Cslib.BitString.sum_choose_le_of_isKWiseSmallBias_map`, and `Cslib.BitString.sum_choose_add_choose_le_of_isKWiseSmallBias_map_odd` in [SmallBias/KWiseSupportBound.lean](../CslibFrontier/Probability/SmallBias/KWiseSupportBound.lean) (registered `odonnell-kwise-rao-support-bound`). |
 | Ex. 6.29, Convolution preserves fooling of translation-closed classes | Exercise | 167 | **Not located.** Fooling-closure under convolution is not located. |
 | Ex. 6.30, Exact learning of degree-ℓ 𝔽_2-polynomials from random examples | Exercise | 167 | **Not located.** Sample and algorithmic exact learning of low-degree `𝔽_2`-polynomials is not located. |
 | Ex. 6.31, Prove Lemma 6.37 | Exercise | 167 | **Not reusable.** Proof-completion exercise duplicating Lemma 6.37 with no separate reusable statement. |
