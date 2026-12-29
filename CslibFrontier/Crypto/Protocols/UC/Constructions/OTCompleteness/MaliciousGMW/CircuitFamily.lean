@@ -142,15 +142,21 @@ fixed-circuit `ComputableInPolyTime.of_finite` / `Decoder.finite` state and circ
   execution-level fixed-`κ` bridges to `fsfe (MPC.circuitFunctionality n (wIn κ) (wOut κ) (C κ))`.
 * `Cslib.Crypto.Protocols.UC.length_sfeFamilyPartyPort_reply`,
   `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_le_of_valid`,
-  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_inputWith_le`: exact party reply length,
-  `O(κ + n * wIn κ)` encoded-state bound on valid states, and per-step input state growth.
-* `Cslib.Crypto.Protocols.UC.computable_bitString_apply`,
-  `Cslib.Crypto.Protocols.UC.computable_bitString_update_true`: polynomial-time `encBitString`
-  indexing and single-bit `true` update.
+  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_inputWith_le`,
+  `Cslib.Crypto.Protocols.UC.length_encSFEFamilyState_backdoor`: exact party reply length,
+  `O(κ + n * wIn κ)` encoded-state bound on valid states, per-step input state growth, and
+  backdoor encoded-length invariance.
+* `Cslib.Crypto.Protocols.UC.computable_wOut_of_code`,
+  `Cslib.Crypto.Protocols.UC.computable_bitString_apply`,
+  `Cslib.Crypto.Protocols.UC.computable_bitString_update_true`,
+  `Cslib.Crypto.Protocols.UC.computable_sfe_allSubmitted`: polynomial-time output-width extraction
+  (for arbitrary input-wire count), `encBitString` indexing and single-bit `true` update, and
+  all-submitted check.
 * `Cslib.Crypto.Protocols.UC.SFEFamilyState.computable_inputWith`,
+  `Cslib.Crypto.Protocols.UC.computable_sfeFamilyState_backdoor`,
   `Cslib.Crypto.Protocols.UC.SFEFamilyState.isPPT_of_inputWith`,
-  `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isPPT`: shared polynomial-time input-step and
-  uniform strict-PPT certificates over `(sfeFamilyPartyPort n, sfeBackPort n)`.
+  `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isPPT`: shared polynomial-time input-step,
+  backdoor-step, and uniform strict-PPT certificates over `(sfeFamilyPartyPort n, sfeBackPort n)`.
 * `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_repliesFitOn`,
   `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_replyCap`,
   `Cslib.Crypto.Protocols.UC.fsfeCircuitFamily_isReplyBounded_iff`: reachable reply-length bounds,
@@ -896,6 +902,15 @@ theorem length_encSFEFamilyState_inputWith_le {n : ℕ} [NeZero n] (wIn : ℕ �
     all_goals exact Nat.le_add_right _ _
   · exact Nat.le_add_right _ _
 
+/-- Backdoor activations preserve the encoded state length of `SFEFamilyState`. -/
+theorem length_encSFEFamilyState_backdoor {n : ℕ} (q : SFEBackdoor n) (s : SFEFamilyState n) :
+    (encSFEFamilyState n (SFEFamilyState.backdoor q s).2).length =
+      (encSFEFamilyState n s).length := by
+  cases q <;> dsimp only [SFEFamilyState.backdoor, SFEState.backdoor] <;> (try split_ifs) <;>
+    simp only [encSFEFamilyState_apply, encSFEFamilyStateFields, encSFEBitsState_apply,
+      encSFEBitsStateFields, length_encProd, encBitString_apply, List.length_ofFn, encBool_apply,
+      List.length_singleton]
+
 /-! ### Uniform strict-PPT certificate (no `of_finite` on states, circuits, or status replies) -/
 
 section PolyTime
@@ -903,10 +918,11 @@ section PolyTime
 open ComputableInPolyTime
 
 /-- For fixed `n ≥ 1` (`[NeZero n]`), the per-party output width `wOut` of a polynomial-time
-uniform circuit family is computable in polynomial time from unary `κ` to unary `encUnary` via
-`(C κ).code.2.length = n * wOut κ`. -/
-theorem computable_wOut_of_code (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
+uniform circuit family with `n * wOut κ` output wires is computable in polynomial time from unary
+`κ` to unary `encUnary` via `(C κ).code.2.length = n * wOut κ`, regardless of the input-wire count
+`m κ`. -/
+theorem computable_wOut_of_code (n : ℕ) [NeZero n] {m wOut : ℕ → ℕ}
+    {C : (κ : ℕ) → Circuit Boolean.signature (m κ) (n * wOut κ)}
     (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
     ComputableInPolyTime wOut encUnary encUnary := by
   have hlen : ComputableInPolyTime (fun κ => (C κ).code.2.length) encUnary encUnary := by
@@ -953,7 +969,9 @@ private theorem computable_sfe_submitted {n : ℕ} {α : Type} {encIn : α ↪ L
   rw [List.map_ofFn]
   rfl
 
-private theorem computable_sfe_allSubmitted {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
+/-- Checking whether all `n` parties have submitted in a computed `encSFEBitsState n` state is
+polynomial-time. -/
+theorem computable_sfe_allSubmitted {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
     {t : α → SFEState n (List Bool)}
     (ht : ComputableInPolyTime t encIn (encSFEBitsState n)) :
     ComputableInPolyTime (fun a => (t a).allSubmitted) encIn encBool := by
@@ -1047,7 +1065,9 @@ theorem SFEFamilyState.computable_inputWith (n : ℕ) [NeZero n] {wIn : ℕ → 
       SFEFamilyState.inputWith, SFEState.input]
     split_ifs <;> rfl
 
-private theorem computable_sfeFamilyState_backdoor (n : ℕ) [NeZero n] :
+/-- The backdoor step `SFEFamilyState.backdoor` is computable in polynomial time over
+`(sfeBackPort n, encSFEFamilyState n)`. -/
+theorem computable_sfeFamilyState_backdoor (n : ℕ) [NeZero n] :
     ComputableInPolyTime
       (fun p : SFEBackdoor n × SFEFamilyState n => SFEFamilyState.backdoor p.1 p.2)
       (encProd (sfeBackPort n).query (encSFEFamilyState n))
@@ -1124,9 +1144,7 @@ theorem SFEFamilyState.isPPT_of_inputWith (n : ℕ) [NeZero n] {wIn : ℕ → �
     preserve_onBackdoor := fun req s res hres => by
       dsimp only [StateT.run] at hres
       supp_cases hres
-      have hfr := backdoor_frame ((sfeBackPort n).queryDecoder.decode req) s
-      change (encSFEFamilyState n _).length ≤ (encSFEFamilyState n s).length + _
-      simp only [length_encSFEFamilyState, hfr.1, hfr.2, Nat.le_add_right] }⟩
+      exact Nat.le_add_right_of_le (le_of_eq (length_encSFEFamilyState_backdoor _ s)) }⟩
 
 /-- **Uniform strict-PPT certificate for `fsfeCircuitFamily`:** for every fixed `n ≥ 1`
 (`[NeZero n]`), whenever `wIn` is polynomial-time computable from unary `κ` to binary `encNat` and
