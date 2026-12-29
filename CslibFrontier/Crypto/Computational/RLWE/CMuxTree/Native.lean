@@ -58,12 +58,14 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.cmuxTree_eq_zero_of_zero`: `cmuxTree` collapses to leaf `0` whenever `b = 0` or
-  `ℓ = 0`.
 * `Cslib.Crypto.RLWE.cmuxTreeStepResidues_eq`: exact semantic agreement of `cmuxTreeStepResidues`
   with one layer of `rgswCMux` under `m ≠ 0 → d ≠ 0 → b ≠ 0 → ℓ ≠ 0 → 0 < q`.
 * `Cslib.Crypto.RLWE.cmuxTreeResidues_eq`: exact semantic agreement of `cmuxTreeResidues` with
   `cmuxTree` under `k ≠ 0 → d ≠ 0 → b ≠ 0 → ℓ ≠ 0 → 0 < q`.
+* `Cslib.Crypto.RLWE.rgswCMux_eq_left_of_zero`: `rgswCMux` returns its left ciphertext whenever
+  `b = 0`, `ℓ = 0`, or the selector RGSW ciphertext is identically zero.
+* `Cslib.Crypto.RLWE.cmuxTree_eq_zero_of_zero`: `cmuxTree` collapses to leaf `0` whenever `b = 0`,
+  `ℓ = 0`, or every selector RGSW ciphertext is identically zero.
 * `Cslib.Crypto.RLWE.computableInPolyTime_cmuxTreeStepResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_cmuxTreeResidues`: uniform `@[fun_prop]` polynomial-time
   Turing machine witnesses (unary `d`; binary `q`, `b`, `ℓ`, and framed residue lists).
@@ -124,27 +126,35 @@ unconditional); returns the first ciphertext (or the length-`d` zero pair if `ct
 
 /-! ### 2. Exact Semantic Equivalences -/
 
-private theorem rgswCMux_eq_left_of_zero {d q b ℓ : ℕ} (h : b = 0 ∨ ℓ = 0)
-    (C : RGSWCiphertext d q ℓ) (ct₀ ct₁ : Ciphertext d q) :
+/-- An RGSW CMux returns its left ciphertext whenever the decomposition base `b` or length `ℓ` is
+zero, or the selector ciphertext `C` is identically zero. -/
+theorem rgswCMux_eq_left_of_zero {d q b ℓ : ℕ} (C : RGSWCiphertext d q ℓ)
+    (h : b = 0 ∨ ℓ = 0 ∨ C = ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩)
+    (ct₀ ct₁ : Ciphertext d q) :
     rgswCMux b ℓ C ct₀ ct₁ = ct₀ := by
   have hzero : rgswExternalProduct b ℓ C (ct₁ - ct₀) = 0 := by
-    rcases h with rfl | rfl
+    rcases h with rfl | rfl | rfl
     · ext i <;> simp [rgswExternalProduct_eq, show ∀ (a : Negacyclic (ZMod q) d) j,
         polyDecomp 0 ℓ a j = 0 from fun _ _ =>
           Negacyclic.ext (funext fun _ => by simp [polyDecomp])]
+    · ext i <;> simp [rgswExternalProduct_eq]
     · ext i <;> simp [rgswExternalProduct_eq]
   rw [rgswCMux_eq, hzero]
   ext i <;> simp
 
 /-- A binary CMux tree collapses to its zeroth leaf whenever the decomposition base `b` or length
-`ℓ` is zero. -/
-theorem cmuxTree_eq_zero_of_zero {d q b ℓ : ℕ} (h : b = 0 ∨ ℓ = 0) :
-    ∀ (k : ℕ) (sel : Fin k → RGSWCiphertext d q ℓ) (cts : Fin (2 ^ k) → Ciphertext d q),
-      cmuxTree b ℓ k sel cts = cts ⟨0, Nat.pow_pos two_pos⟩
-  | 0, _, _ => rfl
-  | k + 1, sel, cts => by
-    rw [cmuxTree, cmuxTree_eq_zero_of_zero h k]
-    exact rgswCMux_eq_left_of_zero h (sel 0) _ _
+`ℓ` is zero, or every selector ciphertext is identically zero. -/
+theorem cmuxTree_eq_zero_of_zero {d q b ℓ : ℕ} :
+    ∀ (k : ℕ) (sel : Fin k → RGSWCiphertext d q ℓ),
+      (b = 0 ∨ ℓ = 0 ∨ ∀ r, sel r = ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩) →
+      ∀ (cts : Fin (2 ^ k) → Ciphertext d q),
+        cmuxTree b ℓ k sel cts = cts ⟨0, Nat.pow_pos two_pos⟩
+  | 0, _, _, _ => rfl
+  | k + 1, sel, h, cts => by
+    have h' : b = 0 ∨ ℓ = 0 ∨ ∀ r : Fin k, sel r.succ = ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩ :=
+      h.imp_right (·.imp_right fun hs r => hs r.succ)
+    rw [cmuxTree, cmuxTree_eq_zero_of_zero k (fun r => sel r.succ) h']
+    exact rgswCMux_eq_left_of_zero (sel 0) (h.imp_right (·.imp_right fun hs => hs 0)) _ _
 
 private theorem pairAdjacent_ofFn {α β : Type*} (g : α → α → β) :
     ∀ (m : ℕ) (f : Fin (2 * m) → α),
@@ -189,7 +199,7 @@ theorem cmuxTreeStepResidues_eq {d q b ℓ m : ℕ}
         have hbool : (b = 0 || ℓ = 0) = true := by rcases hbℓ with rfl | rfl <;> simp
         rw [cmuxTreeStepResidues, hcond, ite_eq_right Bool.false_ne_true, pairAdjacent_ofFn]
         apply List.ext_getElem (by simp) fun j _ _ => ?_
-        simp [hd, hbool, rgswCMux_eq_left_of_zero hbℓ]
+        simp [hd, hbool, rgswCMux_eq_left_of_zero sel (hbℓ.imp_right Or.inl)]
       · push Not at hbℓ
         have hpos : 0 < q := hq hm hd hbℓ.1 hbℓ.2
         have : NeZero q := ⟨hpos.ne'⟩
@@ -252,7 +262,8 @@ theorem cmuxTreeResidues_eq {d q b ℓ k : ℕ}
       · have hbool : ((List.ofFn fun lvl => rgswResidues (sel lvl)).isEmpty ||
             decide (b = 0) || decide (ℓ = 0)) = true := by
           rcases hbℓ with rfl | rfl <;> simp
-        rw [cmuxTreeResidues, ite_eq_right hd, ite_eq_left hbool, cmuxTree_eq_zero_of_zero hbℓ]
+        rw [cmuxTreeResidues, ite_eq_right hd, ite_eq_left hbool,
+          cmuxTree_eq_zero_of_zero k sel (hbℓ.imp_right Or.inl)]
         have hpos : 0 < 2 ^ k := Nat.pow_pos two_pos
         rw [List.headD_eq_head?_getD, List.head?_eq_getElem?, List.getElem?_ofFn, dite_eq_left hpos]
         rfl
