@@ -59,6 +59,8 @@ echo-doubling separations.
 * **Sharp #10521 separations:** `hetCompose_echoDoubling_separation`,
   `hetSlot0EchoEnv_isPPT`, `hetSlot0Echo_repliesFitOn_iff`,
   `hetCompose_slot0_protocolCap_separation`.
+* **Request-cost-bounded composition (without global reply bounds):**
+  `hasPolyRequestCost_link_routeCorrupt`, `close_composeHetFamily_of_cost`.
 
 ## Model boundary
 
@@ -66,9 +68,12 @@ Pull-based, fixed-`n`-party, fixed-`Fin m`-session (depth-1, not dynamic spawnin
 static-corruption, uniform strict-PPT word-port UC model. `Computational.Close` quantifies over
 uniform strict-PPT auxiliary-input samplers (`IsPPTOn encUnary encBits`), not non-uniform advice;
 no equivalence to Canetti's ITM UC theorem ([Canetti2020], Theorem 22, Section 6.3) is claimed.
-`hetComposeExecCutSource` retains `AdversaryRequestCostBounded` (#5293) and the composition
-theorems assume global `Machine.IsReplyBounded` on components (two-slot `slot1Sim` and
-non-reply-bounded steady composition are left outside this module).
+`hetComposeExecCutSource` retains `AdversaryRequestCostBounded` (#5293) and the `Profile.execCut`
+composition theorems assume global `Machine.IsReplyBounded` on components (two-slot `slot1Sim` is
+left outside this module); `close_composeHetFamily_of_cost` instead drops global
+`Machine.IsReplyBounded` by assuming `HasPolyRequestCost` on the environment, a polynomial-time
+per-activation request-cost budget on `ρ`, and `SSP.Package.IsPPT` on each closed ideal slot
+`execMachine (φ j) (S j)` with `j.val + 1 < m`.
 `hetComposeExecCutRuntimeSource` fixes explicit adversary call and reply-cap schedules (#5285).
 
 ## References
@@ -1032,5 +1037,227 @@ private example (C : Finset (Fin 1)) :
   exact ⟨_, b, hbp, fun κ => hw.carry κ (b κ) C _ _ ⟨⟨adversaryCap_dummy unitPartyPort outer C _,
     ReplyCap.of_global _ C (hρR.composeHetFamily bwSigF_rb).routeCorrupt⟩, hrc κ, hwr κ⟩⟩
 end BoundaryWitnesses
+
+/-! ### 8. Heterogeneous composition for request-cost-bounded environments -/
+
+section RequestCost
+
+variable {n : ℕ} {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type} {iI : WordInterface I}
+  {iE : WordInterface E} {M : ℕ → Machine I E}
+
+/-- Total request cost bounded by a polynomial-time function of `(1^κ, z)`. -/
+private abbrev HasCost (iE : WordInterface E) (Z : ℕ → List Bool → ProbOracleComp E Bool) : Prop :=
+  ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+    ∀ κ z, OracleComp.IsCostBounded iE.requestCost (Z κ z) (B (κ, z))
+
+/-- Every activation costs at most a fixed polynomial in `κ` and the request length. -/
+private abbrev StepCost (M : ℕ → Machine I E) (iI : WordInterface I) (iE : WordInterface E) :
+    Prop :=
+  ∃ c d K : ℕ, ∀ κ q s, OracleComp.IsCostBounded iI.requestCost
+    (((M κ).handle q).run s) (c * (4 * κ + K + (iE.request q).length) ^ d)
+
+private theorem StepCost.of_budget {budget : PPTParam n → List Bool → ℕ}
+    (hbudget : PolyBounded (fun x : PPTParam n × List Bool =>
+      (encProd (encPPTParam n) encBits x).length) (fun x => budget x.1 x.2))
+    (C : Finset (Fin n)) (hM : ∀ κ q s, OracleComp.IsCostBounded iI.requestCost
+      (((M κ).handle q).run s) (budget ⟨κ, 0, C⟩ (iE.request q))) : StepCost M iI iE := by
+  obtain ⟨c, d, hcd⟩ := hbudget.exists_le
+  refine ⟨c, d, 2 * Nat.card (Finset (Fin n)) + 6, fun κ q s => (hM κ q s).mono
+    ((hcd (⟨κ, 0, C⟩, iE.request q)).trans (Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ d)))⟩
+  have hcor := length_encFinite_lt C
+  enc_len [encPPTParam_apply, encPPTParamFields]
+
+private theorem HasCost.link (hM : StepCost M iI iE) {Z : ℕ → List Bool → ProbOracleComp E Bool}
+    (hZ : HasCost iE Z) : HasCost iI (fun κ z => (M κ).link (Z κ z)) := by
+  obtain ⟨c, d, K, hstep⟩ := hM
+  obtain ⟨B, hB, hZ⟩ := hZ
+  refine ⟨fun x => B x * (c * (4 * x.1 + K + B x) ^ d), by realize_ppt, fun κ z => ?_⟩
+  let G := c * (4 * κ + K + B (κ, z)) ^ d
+  have hrun {α} (prog : ProbOracleComp E α) (s : (M κ).State) (k : ℕ) (hk : k ≤ B (κ, z))
+      (hprog : OracleComp.IsCostBounded iE.requestCost prog k) :
+      OracleComp.IsCostBounded iI.requestCost ((M κ).runFrom prog s) (k * G) := by
+    induction prog using ProbOracleComp.induction generalizing s k with
+    | pure a => exact .pure _ _
+    | sample_bind j cont ih =>
+      rw [Machine.runFrom_bind, Machine.runFrom_sample, bind_map_left]
+      exact ((ProbOracleComp.isCostBounded_sample _ _).bind fun u => ih u s k hk
+        (by simpa using (OracleComp.IsCostBounded.liftBind_iff.mp hprog).2 u)).mono
+        (Nat.zero_add _).le
+    | query_bind q cont ih =>
+      obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hprog
+      have hle : (iE.request q).length + 1 ≤ k := hle
+      rw [Machine.runFrom_bind, Machine.runFrom_query]
+      refine ((hstep κ q s).bind fun y => ih y.1 y.2 _ ((Nat.sub_le _ _).trans hk)
+        (hcont y.1)).mono ?_
+      have hG : c * (4 * κ + K + (iE.request q).length) ^ d ≤ G :=
+        Nat.mul_le_mul_left c (Nat.pow_le_pow_left (by omega) d)
+      exact (Nat.add_le_add hG (Nat.mul_le_mul_right G (Nat.sub_le_sub_left (Nat.le_add_left 1 _)
+        k))).trans_eq (by rw [Nat.add_comm, ← Nat.succ_mul, Nat.succ_eq_add_one,
+          Nat.sub_add_cancel (by omega)])
+  exact ((ProbOracleComp.isCostBounded_sample _ _).bind fun s =>
+    (OracleComp.isCostBounded_map_iff _ _ _).mpr (hrun _ s _ le_rfl (hZ κ z))).mono
+      (Nat.zero_add _).le
+
+private theorem StepCost.routeCorrupt {In Out NetQ NetR : Type}
+    {M : ℕ → Machine I (protocolSpec n In Out NetQ NetR)}
+    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
+    (hM : StepCost M iI (WordInterface.protocol party net)) (C : Finset (Fin n)) :
+    StepCost (fun κ => UC.routeCorrupt C (M κ)) iI
+      (WordInterface.exec party (WordPort.sum party net)) := by
+  obtain ⟨c, d, K, hM⟩ := hM
+  have hle {a b : ℕ} (κ : ℕ) (h : a ≤ b) : c * (4 * κ + K + a) ^ d ≤ c * (4 * κ + K + b) ^ d :=
+    Nat.mul_le_mul_left c (Nat.pow_le_pow_left (Nat.add_le_add_left h _) d)
+  refine ⟨c, d, K, fun κ q s => ?_⟩
+  rcases q with ⟨i, x⟩ | ⟨i, x⟩ | u <;> dsimp only [UC.routeCorrupt, routeNet]
+  · split_ifs
+    · exact .pure _ _
+    · exact hM κ (.inl (i, x)) s
+  · split_ifs
+    · exact (StateT.run_map _ ((M κ).handle (.inl (i, x))) s).symm ▸
+        (OracleComp.isCostBounded_map_iff _ _ _).mpr
+          ((hM κ (.inl (i, x)) s).mono (hle κ (Nat.le_succ _)))
+    · exact .pure _ _
+  · exact (StateT.run_map _ ((M κ).handle (.inr u)) s).symm ▸
+      (OracleComp.isCostBounded_map_iff _ _ _).mpr ((hM κ (.inr u) s).mono (hle κ (Nat.le_succ _)))
+
+private theorem stepCost_hybridReductionDep {m : ℕ} {ι : Fin m → Type}
+    {E : (j : Fin m) → ι j → Type} (iE : (j : Fin m) → WordInterface (E j)) (j : Fin m)
+    (F : (i : {i : Fin m // i ≠ j}) → SSP.Package OracleSpec.empty (E i.val)) :
+    StepCost (fun κ => SSP.hybridReductionDep j fun i => F i κ) (iE j)
+      (SSP.depSessionInterface iE) := by
+  refine ⟨1, 1, 1, fun κ ⟨i, e⟩ s => ?_⟩
+  by_cases h : i = j
+  · subst h
+    have he : ((SSP.hybridReductionDep i fun k => F k κ).handle ⟨i, e⟩).run s =
+      (fun a => (a, s)) <$> ProbOracleComp.query (spec := E i) e := dite_eq_left rfl
+    refine he ▸ ((OracleComp.isCostBounded_map_iff _ _ _).mpr
+      (OracleComp.IsCostBounded.query (cost := (iE i).requestCost) (.inr e))).mono ?_
+    change ((iE i).request e).length + 1 ≤ 1 * (4 * κ + 1 + ((iE i).request e).length) ^ 1
+    simp only [one_mul, pow_one]
+    omega
+  · have he : ((SSP.hybridReductionDep j fun k => F k κ).handle ⟨i, e⟩).run s =
+      (fun x => (x.1, Function.update s i fun _ => x.2)) <$> ProbOracleComp.sample
+        (Machine.closeProgram (((F ⟨i, h⟩ κ).handle e).run (s i h))) := dite_eq_right h
+    exact he ▸ ((OracleComp.isCostBounded_map_iff _ _ _).mpr
+      (ProbOracleComp.isCostBounded_sample _ _)).mono (Nat.zero_le _)
+
+/-- Linking an environment of polynomial request cost with `routeCorrupt C (M κ)` preserves
+`HasPolyRequestCost` whenever every activation of `M κ` obeys a polynomially bounded request-cost
+budget at reply bound `0` (for example, `M κ = hybridWrap (ρ κ C)` when absorbing a hybrid
+protocol). -/
+theorem hasPolyRequestCost_link_routeCorrupt {In Out NetQ NetR SubIn SubOut SubNQ SubNR : Type}
+    (C : Finset (Fin n))
+    {M : ℕ → Machine (protocolSpec n SubIn SubOut SubNQ SubNR) (protocolSpec n In Out NetQ NetR)}
+    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
+    {subParty : WordPort (Fin n × SubIn) (Option SubOut)} {subNet : WordPort SubNQ SubNR}
+    {budget : PPTParam n → List Bool → ℕ}
+    (hbudget : PolyBounded (fun x : PPTParam n × List Bool =>
+      (encProd (encPPTParam n) encBits x).length) (fun x => budget x.1 x.2))
+    (sends : ∀ κ q s, OracleComp.IsCostBounded (WordInterface.protocol subParty subNet).requestCost
+      (((M κ).handle q).run s)
+      (budget ⟨κ, 0, C⟩ ((WordInterface.protocol party net).request q)))
+    {Z : Environment n In Out (RoutedNetQ n In NetQ) (RoutedNetR Out NetR)}
+    (hZ : HasPolyRequestCost party (WordPort.sum party net) Z) :
+    HasPolyRequestCost subParty subNet (fun κ z => (routeCorrupt C (M κ)).link (Z κ z)) :=
+  HasCost.link ((StepCost.of_budget hbudget C sends).routeCorrupt C) hZ
+
+/-- Heterogeneous computational composition for environments of polynomial request cost, without
+global `Machine.IsReplyBounded` assumptions. Real-slot strict PPT and party-index computability are
+only needed for `0 < j.val`, and closed ideal-slot strict PPT (`SSP.Package.IsPPT` on
+`execMachine (φ j) (S j)`) is only needed for `j.val + 1 < m`. -/
+theorem close_composeHetFamily_of_cost {m : ℕ} {In Out NetQ NetR : Type}
+    {SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Fin m → Type} (C : Finset (Fin n))
+    {ρ : HetMultiHybridProtocol m n In Out NetQ NetR SubIn SubOut}
+    {π : (j : Fin m) → Protocol n (SubIn j) (SubOut j) (NQ₁ j) (NR₁ j)}
+    {φ : (j : Fin m) → Protocol n (SubIn j) (SubOut j) (NQ₂ j) (NR₂ j)}
+    {S : (j : Fin m) → ExecAdversary n (SubIn j) (SubOut j) (NQ₂ j) (NR₂ j)
+      (RoutedNetQ n (SubIn j) (NQ₁ j)) (RoutedNetR (SubOut j) (NR₁ j))}
+    {Z : Environment n In Out
+      (RoutedNetQ n In (HetMultiNetQ m NetQ fun i => RoutedNetQ n (SubIn i) (NQ₁ i)))
+      (RoutedNetR Out (NetR ⊕ ((i : Fin m) × RoutedNetR (SubOut i) (NR₁ i))))}
+    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
+    {subParty : (j : Fin m) → WordPort (Fin n × SubIn j) (Option (SubOut j))}
+    {nq₁ : (j : Fin m) → WordPort (NQ₁ j) (NR₁ j)}
+    (hparty : ComputableInPolyTime (fun w => (party.queryDecoder.decode w).1)
+      encBits (encFinite (Fin n)))
+    (hsubParty : ∀ j : Fin m, 0 < j.val → ComputableInPolyTime
+      (fun w => ((subParty j).queryDecoder.decode w).1) encBits (encFinite (Fin n)))
+    (hρ : ρ.IsPPT party net subParty) {budget : PPTParam n → List Bool → ℕ}
+    (hbudget : ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary)
+    (sends : ∀ p (req : (WordInterface.protocol party net).Channel × List Bool) s,
+      OracleComp.IsCostBounded (hetMultiPartyInterface subParty).requestCost
+        (((ρ p.secParam p.corrupted).handle
+          ((WordInterface.protocol party net).decodeQuery req.1 req.2)).run s) (budget p req.2))
+    (hπ : ∀ j : Fin m, 0 < j.val → (π j).IsPPT (subParty j) (nq₁ j))
+    (hideal : ∀ j : Fin m, j.val + 1 < m →
+      SSP.Package.IsPPT (fun κ => execMachine (φ j) (S j) κ C) WordInterface.empty
+        (WordInterface.exec (subParty j) (WordPort.sum (subParty j) (nq₁ j))))
+    (hZ : Z.IsPPT party (hetOuterNetPort party net subParty nq₁))
+    (hcost : HasPolyRequestCost party (hetOuterNetPort party net subParty nq₁) Z)
+    (hslot : ∀ j (D : Environment n (SubIn j) (SubOut j) (RoutedNetQ n (SubIn j) (NQ₁ j))
+        (RoutedNetR (SubOut j) (NR₁ j))),
+      D.IsPPT (subParty j) (WordPort.sum (subParty j) (nq₁ j)) →
+      HasPolyRequestCost (subParty j) (WordPort.sum (subParty j) (nq₁ j)) D →
+      Close (exec (π j) (dummyAdversary n _ _) C D) (exec (φ j) (S j) C D)) :
+    Close (exec (composeHetFamily ρ π) (dummyAdversary n _ _) C Z)
+      (exec (composeHetFamily ρ φ) (hetMultiHybridSim S) C Z) := by
+  let subNet j := WordPort.sum (subParty j) (nq₁ j)
+  let iE j := WordInterface.exec (subParty j) (subNet j)
+  let W κ (C : Finset (Fin n)) :=
+    pkgMultiHybridWrap (NQ := fun i => RoutedNetQ n (SubIn i) (NQ₁ i))
+      (fun (j : Fin m) r => (⟨j, r⟩ : (i : Fin m) × RoutedNetR (SubOut i) (NR₁ i))) (ρ κ C)
+  have hW : Machine.IsPPTFamily (fun κ C => routeCorrupt C (W κ C)) (SSP.depSessionInterface iE)
+      (WordInterface.exec party (hetOuterNetPort party net subParty nq₁)) :=
+    let ⟨a⟩ := hρ
+    Machine.IsPPTFamily.routeCorrupt hparty ⟨a.hetMultiHybridWrap subNet⟩
+  have hWcost : StepCost (fun κ => routeCorrupt C (W κ C)) (SSP.depSessionInterface iE)
+      (WordInterface.exec party (hetOuterNetPort party net subParty nq₁)) := by
+    have hq := (net.hetMultiNet subNet).queryDecoder.computableInPolyTime.encoding_comp
+    refine .routeCorrupt (.of_budget (budget := fun p w => budget p w + budget p w.tail +
+      budget p [] + (((net.hetMultiNet subNet).query
+        ((net.hetMultiNet subNet).queryDecoder.decode w)).length + 1))
+      (ComputableInPolyTime.polyBounded (by realize_ppt)) C fun κ q s => ?_) C
+    let iP := WordInterface.protocol party (net.hetMultiNet subNet)
+    let w := iP.request q
+    let b0 := budget ⟨κ, 0, C⟩ w + budget ⟨κ, 0, C⟩ w.tail + budget ⟨κ, 0, C⟩ []
+    have h := isCostBounded_pkgMultiHybridWrap_hetMultiNet party net subParty subNet (ρ κ C)
+      (b0 + (((net.hetMultiNet subNet).query
+        ((net.hetMultiNet subNet).queryDecoder.decode w)).length + 1)) (iP.channel q, w) s
+      (fun _ => (sends ⟨κ, 0, C⟩ (.inl (), w) s).mono (show budget _ w ≤ _ by omega))
+      (fun _ _ hnq => by
+        rcases hnq with rfl | ⟨_, rfl⟩
+        · exact (sends ⟨κ, 0, C⟩ (.inr (), w.tail) s).mono (show budget _ w.tail ≤ _ by omega)
+        · exact (sends ⟨κ, 0, C⟩ (.inr (), []) s).mono (show budget _ [] ≤ _ by omega))
+      (Nat.le_add_left _ b0)
+    rwa [WordInterface.decodeQuery_request] at h
+  let A := absorbHetMultiHybrid C ρ Z
+  have hA : SSP.Distinguisher.IsPPT A (SSP.depSessionInterface iE) :=
+    let ⟨cap, hcap, hreach⟩ := hW.replyCapOn_of_cost C Z hcost
+    Machine.isOraclePPTOn_lowerWith_link_of_reachable hZ hW C cap hcap hreach
+  have hAcost : HasCost (SSP.depSessionInterface iE) A := HasCost.link hWcost hcost
+  refine close_composeHetFamily_of_hops fun j => ?_
+  let F (i : {i : Fin m // i ≠ j}) κ :=
+    Game.hybridFamily (fun k => corruptRouter C (π k κ C))
+      (fun k => execMachine (φ k) (S k) κ C) j i.val
+  have hF : SSP.Package.IsPPT (fun κ => SSP.hybridReductionDep j fun i => F i κ)
+      (iE j) (SSP.depSessionInterface iE) := SSP.isPPT_hybridReductionDep j fun i => by
+    by_cases h : i.val < j
+    · exact (funext fun _ => ite_eq_left h : F i = _) ▸ hideal i.val (Nat.lt_of_le_of_lt h j.isLt)
+    · have hpos : 0 < i.val.val := by
+        have := Fin.val_ne_of_ne i.property
+        change ¬ i.val.val < j.val at h
+        omega
+      exact (funext fun _ => ite_eq_right h : F i = _) ▸
+        ((hπ i.val hpos).corruptRouter (hsubParty i.val hpos)).toPackage C
+  have hDeq : hetSessionHopEnv C ρ π φ S Z j =
+      fun κ z => (SSP.hybridReductionDep j fun i => F i κ).link (A κ z) :=
+    funext fun κ => funext fun z => hetSessionHopEnv_apply C ρ π φ S Z j κ z
+  rw [hDeq]
+  let ⟨cap, hcap, hreach⟩ := Machine.IsPPTFamily.replyCapOn_of_cost hF ∅ A hAcost
+  exact hslot j _ (Machine.isOraclePPTOn_lowerWith_link_of_reachable hA hF ∅ cap hcap hreach)
+    (HasCost.link (stepCost_hybridReductionDep iE j F) hAcost)
+
+end RequestCost
 
 end Cslib.Crypto.Protocols.UC
