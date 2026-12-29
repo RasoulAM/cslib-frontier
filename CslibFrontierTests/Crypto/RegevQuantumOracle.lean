@@ -14,6 +14,8 @@ public import CslibFrontier.Crypto.Computational.LWE.QuantumOracleWire
 public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumOracleLift
 public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumOracleStep
 public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumOracleDGS
+public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumOracleSweep
+public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumOracleReduction
 
 import CslibFrontier.Computability.Circuit.Quantum.ProductGaussianStatePrep
 import CslibFrontier.Computability.Circuit.Quantum.ReversibleArith
@@ -25,6 +27,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
 import CslibFrontier.Crypto.Computational.Lattice.QuantumDGSFromLWE
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
+import CslibFrontier.Foundations.Data.Nat.Asymptotics
 import CslibFrontier.Foundations.Probability.Gaussian.RegevSample
 import CslibFrontier.Foundations.Probability.Gaussian.SmoothingFiltrationClosure
 import CslibFrontier.Probability.PMF.Event
@@ -33,15 +36,17 @@ import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Tactic.NormNum.Prime
+import Mathlib.Tactic.Ring
 
 /-!
-# Concrete Boundary and Non-Vacuity Witnesses for Quantum-Oracle Regev Wire, Lift, Step, and DGS
+# Concrete Witnesses for Quantum-Oracle Regev Wire, Lift, Step, DGS, Sweep, and Reduction
 
 External `module` client verifying concrete boundary behavior, nontrivial mid-circuit channel
 preservation at probability `1 / 2`, classical multi-bit `IsPPTOn` recovery, parameterized
 input-reading `QuantumLWESolverCircuit` witnesses, positive `quantumDualBDDFromPool` evaluation,
-stateless `q`-adic lifting / grid-target witnesses, coherent uncomputation failure mass, and
-dimension-zero iterative quantum `DGS` behavior:
+stateless `q`-adic lifting / grid-target witnesses, coherent uncomputation failure mass,
+dimension-zero and `n = 1` iterative quantum `DGS` behavior, unknown-width sweeping, and
+asymptotic reductions:
 
 * `QuantumOracleWire`: `n = 0`/`m = 0` boundary lengths, `n = 2, q = 5, g = 2` sample packing
   round-trip, signed secret decoding modulo `q`, nontrivial mid-circuit channel event preservation
@@ -61,6 +66,10 @@ dimension-zero iterative quantum `DGS` behavior:
   input-reading `QuantumLWESolverCircuit` instantiating both
   `closeTo_quantumDGSCoordsFromQuantumLWE` and `closeTo_quantumDGSFromQuantumLWE` at
   `CloseTo ≤ 9 / 10 < 1`.
+* `RegevQuantumOracleSweep` / `RegevQuantumOracleReduction`: `padDim` on-dimension (`n = 0` and
+  `n ≥ 1`) and off-dimension fallback witnesses, channel average-probability equivalence, and
+  simultaneous non-vacuous instantiation of the asymptotic unitary, channel, and classical-recovery
+  `DGS`, `SIVP`, and `GapSVP` reductions.
 -/
 
 public section
@@ -68,7 +77,7 @@ public section
 namespace CslibFrontierTests.Crypto.RegevQuantumOracle
 
 open Cslib Cslib.Crypto Cslib.Crypto.LWE.TorusGrid Cslib.Crypto.SIS.MR07 Cslib.LinearAlgebra
-open Cslib.Probability Cslib.ProbComp Cslib.Quantum Cslib.Quantum.GateCode
+open Cslib.Probability Cslib.ProbComp Cslib.Quantum Cslib.Quantum.GateCode Filter
 open Cslib.ForMathlib.ZLattice (smoothingParameter_halfPow_le_of_gramSchmidt)
 open InnerProductSpace Matrix ProbabilityTheory Turing.MultiTapeTM
   Turing.MultiTapeTM.ComputableInPolyTime ZLattice
@@ -1422,6 +1431,169 @@ private theorem witness_regevQuantumOracleDGS_dim_one :
     (closeTo_quantumDGSFromQuantumLWE (const inp) (const 0) O 0 rfl hB (by norm_num [inp])
       (by norm_num [inp]) hαq (by positivity) hα_lt ht hO_succ).mono
       (ENNReal.ofReal_le_ofReal hbd)⟩
+
+/-! ### 7. Unknown-Width Sweep and Asymptotic Reduction Non-Vacuity Witnesses -/
+
+/-- `padDim` witness exercising on-dimension `evalPMF` agreement at `n = 0` and `n = 1` (preserving
+input-reading separation) as well as the off-dimension empty-circuit fallback branch (`n' ≠ n`). -/
+theorem witness_padDim_evalPMF :
+    (testDimZeroOracle.padDim (const 0) (const 2) (const 0) (const 1)
+      (id' (encIn := encUnary)) (const 0)).evalPMF 0 [] =
+      testDimZeroOracle.evalPMF 0 [] ∧
+    (testDimZeroOracle.padDim (const 0) (const 2) (const 0) (const 1)
+      (id' (encIn := encUnary)) (const 1)).evalPMF 0 [([0], 0)] =
+      PMF.pure [0] ∧
+    ∃ O : QuantumLWESolverCircuit encUnary (fun κ => κ + 1) (fun κ => 2 * κ + 3)
+      (fun _ => 1) (fun _ => 1),
+      let hn : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary :=
+        unary_add' (id' (encIn := encUnary)) (const 1)
+      let hq : ComputableInPolyTime (fun κ => 2 * κ + 3) encUnary encNat :=
+        binary_add' (binary_mul.comp ((const 2).prod (unary_to_binary.comp id'))) (const 3)
+      let O_on := O.padDim hn hq (const 1) (const 1) (id' (encIn := encUnary)) hn
+      let O_off := O.padDim hn hq (const 1) (const 1) (id' (encIn := encUnary))
+        (unary_add' (id' (encIn := encUnary)) (const 2))
+      O_on.evalPMF 0 [([1], 0)] = O.evalPMF 0 [([1], 0)] ∧
+      O_on.evalPMF 0 [([0], 0)] ≠ O_on.evalPMF 0 [([1], 0)] ∧
+      O_off.evalPMF 0 [([0, 0], 0)] = PMF.pure [0, 0] := by
+  refine ⟨testDimZeroOracle.evalPMF_padDim (const 0) (const 2) (const 0) (const 1)
+      (id' (encIn := encUnary)) (const 0) rfl [], ?_, ?_⟩
+  · simp only [QuantumLWESolverCircuit.evalPMF, QuantumLWESolverCircuit.padDim,
+      testDimZeroDGSInput, Function.comp_apply]
+    have hneq : ((1 : ℕ) == 0) = false := by decide
+    simp only [hneq, Bool.false_eq_true, ↓reduceIte, Circuit.ofCodes_nil, Circuit.run,
+      Circuit.eval_nil, measureOut_ket, inputState, Fin.val_cast, List.drop_zero]
+    rw [PMF.bind_const]
+    exact congrArg PMF.pure (by decide)
+  · obtain ⟨O, -, -, hsep⟩ := witness_quantumLWESolverCircuit_reads_input
+    let hn : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary :=
+      unary_add' (id' (encIn := encUnary)) (const 1)
+    let hq : ComputableInPolyTime (fun κ => 2 * κ + 3) encUnary encNat :=
+      binary_add' (binary_mul.comp ((const 2).prod (unary_to_binary.comp id'))) (const 3)
+    refine ⟨O,
+      O.evalPMF_padDim hn hq (const 1) (const 1) (id' (encIn := encUnary)) hn rfl [([1], 0)],
+      ?_, ?_⟩
+    · rw [O.evalPMF_padDim hn hq (const 1) (const 1) (id' (encIn := encUnary)) hn rfl [([0], 0)],
+        O.evalPMF_padDim hn hq (const 1) (const 1) (id' (encIn := encUnary)) hn rfl [([1], 0)]]
+      simpa using hsep 0
+    · simp only [QuantumLWESolverCircuit.evalPMF, QuantumLWESolverCircuit.padDim,
+        Function.comp_apply]
+      have hneq : ((0 + 2 : ℕ) == 0 + 1) = false := by decide
+      simp only [hneq, Bool.false_eq_true, ↓reduceIte, Circuit.ofCodes_nil, Circuit.run,
+        Circuit.eval_nil, measureOut_ket, inputState, Fin.val_cast, List.drop_zero]
+      rw [PMF.bind_const]
+      exact congrArg PMF.pure (by decide)
+
+/-- Concrete channel average-case success probability agreement with `toCircuitFamily`. -/
+theorem witness_channelTorusLWEAvgProb_eq :
+    channelTorusLWEAvgProb testChannelOracle 1 1 2 0 1 (1 / 4) =
+      (((PMF.uniformOfFintype (Fin 1 → ZMod 2)).bind fun s' =>
+        (PMF.pi fun _ : Fin 1 =>
+            torusGridLWESample 2 0 s' (torusGridGaussian 2 0 √((1 / 4 : ℚ) : ℝ))).bind fun X =>
+          (quantumTorusLWESolverPMF testChannelOracle.toCircuitFamily 1 1 2 0 1
+            (List.ofFn fun i => torusGridSampleToList (X i))).map fun raw =>
+            decide (∀ j : Fin 1, (raw.getD j.val 0 : ZMod 2) = s' j)) true).toReal :=
+  channelTorusLWEAvgProb_eq_toCircuitFamily testChannelOracle 1 1 2 0 1 (1 / 4)
+
+private theorem polySchedule_bounds (κ : ℕ) :
+    let n : ℕ := κ + 1
+    let q : ℕ := 4 * (κ + 1) ^ 2
+    let alphaSq : ℚ := 1 / ((κ + 1 : ℕ) : ℚ)
+    let γ : ℝ :=
+      16 * ((κ + 1 : ℕ) : ℝ) ^ 2 *
+        √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ) + 1)
+    2 * √(n : ℝ) ≤ √(alphaSq : ℝ) * (q : ℝ) ∧
+    16 * (n : ℝ) * √(Real.log ((n * (n + 1) * (n + 1) + 2 : ℕ) : ℝ)) ≤ √(alphaSq : ℝ) * γ ∧
+    16 * (n : ℝ) ≤ √(alphaSq : ℝ) * γ := by
+  intro n q alphaSq γ
+  have hk : (1 : ℝ) ≤ ((κ + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_pos κ
+  have hpos : (0 : ℝ) < √((κ + 1 : ℕ) : ℝ) := Real.sqrt_pos.mpr (by positivity)
+  have hsq : √(alphaSq : ℝ) = 1 / √((κ + 1 : ℕ) : ℝ) := by simp [alphaSq]
+  have hsqrt_le : √((κ + 1 : ℕ) : ℝ) ≤ ((κ + 1 : ℕ) : ℝ) := by
+    rw [Real.sqrt_le_iff]
+    exact ⟨by positivity, by nlinarith⟩
+  have hlog_nn : 0 ≤ Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ) :=
+    Real.log_nonneg (by exact_mod_cast (show 1 ≤ (κ + 1) * (κ + 2) * (κ + 2) + 2 by omega))
+  refine ⟨?_, ?_, ?_⟩
+  · rw [hsq, one_div_mul_eq_div, le_div_iff₀ hpos, mul_assoc, Real.mul_self_sqrt (by positivity)]
+    have hqR : (q : ℝ) = 4 * ((κ + 1 : ℕ) : ℝ) ^ 2 := by
+      push_cast [q]
+      ring
+    rw [hqR]
+    nlinarith
+  · rw [hsq, one_div_mul_eq_div, le_div_iff₀ hpos]
+    have hlog_le : √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ)) ≤
+        √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ) + 1) :=
+      Real.sqrt_le_sqrt (by linarith)
+    have hmul := mul_le_mul (mul_le_mul_of_nonneg_left hsqrt_le
+      (by positivity : (0 : ℝ) ≤ 16 * ((κ + 1 : ℕ) : ℝ))) hlog_le (Real.sqrt_nonneg _)
+      (by positivity)
+    have hcomm : 16 * (n : ℝ) * √(Real.log ((n * (n + 1) * (n + 1) + 2 : ℕ) : ℝ)) *
+        √((κ + 1 : ℕ) : ℝ) =
+        16 * ((κ + 1 : ℕ) : ℝ) * √((κ + 1 : ℕ) : ℝ) *
+          √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ)) := by
+      dsimp only [n]
+      ring
+    rw [hcomm]
+    simpa only [γ, sq, mul_assoc] using hmul
+  · have h1 : (1 : ℝ) ≤ √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ) + 1) :=
+      Real.one_le_sqrt.mpr (by linarith)
+    rw [hsq, one_div_mul_eq_div, le_div_iff₀ hpos]
+    dsimp only [n, γ]
+    nlinarith
+
+/-- Concrete polynomial-modulus parameter schedule (`n κ = κ + 1`, `q κ = 4 * (κ + 1)^2`,
+`m κ = p κ = invErr κ = κ + 1`, `alphaSq κ = 1 / (κ + 1)`, `g κ = sweepGridDepth m p alphaSq`)
+simultaneously instantiating the unitary (`UniformCircuitFamily`), channel
+(`UniformChannelCircuitFamily`), and exact classical `IsPPTOn` recovery reductions for `DGS`,
+`SIVP`, and `GapSVP`. -/
+theorem witness_asymptotic_quantum_reductions_nonvacuous :
+    (∃ S : DGSInput → PMF (List ℤ), IsHybridQPTOn DGSInput.enc (encList encIntBin) S) ∧
+    (∃ A : GIVPInput → PMF IntTable, IsHybridQPTOn GIVPInput.enc IntTable.enc A) ∧
+    (∃ A : GapSVPInput → PMF Bool, IsHybridQPTOn GapSVPInput.enc encBool A) := by
+  let n (κ : ℕ) : ℕ := κ + 1
+  let q (κ : ℕ) : ℕ := 4 * (κ + 1) ^ 2
+  let m (κ : ℕ) : ℕ := κ + 1
+  let p (κ : ℕ) : ℕ := κ + 1
+  let alphaSq (κ : ℕ) : ℚ := 1 / ((κ + 1 : ℕ) : ℚ)
+  let g (κ : ℕ) : ℕ := sweepGridDepth (m κ) (p κ) (alphaSq κ)
+  let γ (κ : ℕ) : ℝ :=
+    16 * ((κ + 1 : ℕ) : ℝ) ^ 2 *
+      √(Real.log (((κ + 1) * (κ + 2) * (κ + 2) + 2 : ℕ) : ℝ) + 1)
+  have : ∀ κ, NeZero (q κ) := fun κ => ⟨by positivity⟩
+  have hn_pt : ComputableInPolyTime n encUnary encUnary := unary_add' id' (const 1)
+  have hq_pt : ComputableInPolyTime q encUnary encNat := by
+    have _ := unary_to_binary.comp hn_pt
+    realize_ppt [q]
+  have hα_pt : ComputableInPolyTime alphaSq encUnary encRat := by
+    have _ := rat_natCast.comp (unary_to_binary.comp hn_pt)
+    realize_ppt [alphaSq]
+  have hg_pt : ComputableInPolyTime g encUnary encUnary :=
+    computableInPolyTime_sweepGridDepth hn_pt hn_pt hα_pt
+  have hn_grow : ∀ c : ℕ, ∀ᶠ κ in atTop, c * Nat.log 2 (κ + 1) ≤ n κ := fun c =>
+    (Nat.eventually_add_mul_log_add_le 0 c 1 Nat.one_lt_two).mono fun κ hκ => by
+      dsimp only [n]
+      omega
+  have hp_pos : ∀ᶠ κ in atTop, 0 < p κ := Eventually.of_forall fun _ => Nat.succ_pos _
+  have hα : ∀ᶠ κ in atTop, alphaSq κ ≤ 1 := Eventually.of_forall fun κ =>
+    div_le_one_of_le₀ (by exact_mod_cast Nat.succ_pos κ) (by positivity)
+  have hαq : ∀ᶠ κ in atTop, 2 * √(n κ : ℝ) ≤ √(alphaSq κ : ℝ) * (q κ : ℝ) :=
+    Eventually.of_forall fun κ => (polySchedule_bounds κ).1
+  have hγ_sivp : ∀ᶠ κ in atTop,
+      16 * (n κ : ℝ) * √(Real.log ((n κ * (m κ + 1) * (p κ + 1) + 2 : ℕ) : ℝ)) ≤
+        √(alphaSq κ : ℝ) * γ κ :=
+    Eventually.of_forall fun κ => (polySchedule_bounds κ).2.1
+  have hγ_gap : ∀ᶠ κ in atTop, 16 * (n κ : ℝ) ≤ √(alphaSq κ : ℝ) * γ κ :=
+    Eventually.of_forall fun κ => (polySchedule_bounds κ).2.2
+  obtain ⟨F_cl, -⟩ := exists_quantumTorusLWESolver_of_isPPTOn hn_pt hq_pt (const 0) hn_pt
+    isPPTOn_coinFlipLWESolver
+  obtain ⟨S, hS, -⟩ := exists_hybridQPT_dgs_of_singleWidth_quantumTorusLWE hn_pt hq_pt hn_pt hn_pt
+    hα_pt hn_grow hp_pos hα hαq hg_pt hn_pt
+    (Eventually.of_forall fun _ => le_rfl) testChannelOracle.toCircuitFamily
+  obtain ⟨A_sivp, hSivp, -⟩ := exists_hybridQPT_sivp_of_singleWidth_channelAvgSearchLWE hn_pt hq_pt
+    hn_pt hn_pt hα_pt hn_grow hp_pos hα hαq hγ_sivp testChannelOracle
+  obtain ⟨A_gap, hGap, -⟩ := exists_hybridQPT_gapSVP_of_singleWidth_quantumAvgSearchLWE hn_pt hq_pt
+    hn_pt hn_pt hα_pt hn_grow hp_pos hα hαq hγ_gap F_cl
+  exact ⟨⟨S, hS⟩, ⟨A_sivp, hSivp⟩, ⟨A_gap, hGap⟩⟩
 
 end CslibFrontierTests.Crypto.RegevQuantumOracle
 

@@ -10,11 +10,13 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.BitString.Block
 public import CslibFrontier.Probability.BitString
+public import CslibFrontier.Probability.IID
 
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.RealExpect
+import Mathlib.Data.List.GetD
 
 /-!
 # Block-Sliced Uniform Coin Folds and Unit-Interval Expectation Helpers
@@ -30,6 +32,10 @@ comparison and iterated-sum identities over `PMF.bind`.
 * `Cslib.Probability.PMF.tsum_toReal_mul_le_bind_toOuterMeasure`,
   `Cslib.Probability.PMF.tsum_bind_uniform_unit_eq`: real-valued expectation comparison and
   dependent `(pool, coins)` iterated-sum splitting for `[0, 1]`-valued integrands.
+* `Cslib.Probability.PMF.foldlM_append_map_indexed`,
+  `Cslib.Probability.PMF.foldlM_append_eq_map_piFin`,
+  `Cslib.Probability.PMF.piFin_prod_map_flatten`: append-only `Fin.foldlM` indexing, `PMF.piFin`
+  equivalence, and 2D table flattening identities.
 
 ## References
 
@@ -185,6 +191,129 @@ theorem tsum_bind_uniform_unit_eq {β : Type*} (μ : PMF β) (coinLen : β → �
       ENNReal.mul_ne_top (PMF.apply_ne_top _ _) ENNReal.ofReal_ne_top)]
     exact congrArg _ (tsum_congr fun c => by
       rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (h0 _ _)])
+
+/-- Mapping an index-dependent transformation over the accumulated list of an append-only
+`Fin.foldlM` equals applying the transformation inside each step. -/
+theorem foldlM_append_map_indexed {α β : Type} (k : ℕ) (step : ℕ → PMF α)
+    (f : ℕ → α → β) (dflt : α) :
+    (Fin.foldlM k (fun acc i => (step i.val).map (fun x => acc ++ [x])) []).map
+        (fun xs => (List.range k).map fun i => f i (xs.getD i dflt)) =
+      Fin.foldlM k (fun acc i => (step i.val).map (fun x => acc ++ [f i.val x])) [] := by
+  have hlen : ∀ m (xs : List α),
+      xs ∈ (Fin.foldlM m (fun acc (i : Fin m) => (step i.val).map (fun x => acc ++ [x])) []).support
+      → xs.length = m := by
+    intro m
+    induction m with
+    | zero =>
+      intro xs hxs
+      rw [Fin.foldlM_zero] at hxs
+      rw [(PMF.mem_support_pure_iff _ _).mp hxs]
+      rfl
+    | succ m ih =>
+      intro xs hxs
+      rw [Fin.foldlM_succ_last] at hxs
+      dsimp only at hxs
+      simp_rw [Fin.val_castSucc, Fin.val_last, PMF.monad_bind_eq_bind] at hxs
+      obtain ⟨prev, hprev, hxs'⟩ := (PMF.mem_support_bind_iff _ _ _).mp hxs
+      obtain ⟨x, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hxs'
+      simp [ih prev hprev]
+  induction k with
+  | zero => simp [Fin.foldlM_zero]
+  | succ k ih =>
+    rw [Fin.foldlM_succ_last, Fin.foldlM_succ_last]
+    dsimp only
+    simp_rw [Fin.val_castSucc, Fin.val_last, PMF.monad_bind_eq_bind]
+    rw [PMF.map_bind, ← ih, PMF.bind_map]
+    refine bind_congr_on_support _ _ _ fun xs hxs => ?_
+    have hxl := hlen k xs hxs
+    simp only [PMF.map_comp, Function.comp_def, List.range_succ, List.map_append,
+      List.map_singleton]
+    refine congrArg (PMF.map · _) (funext fun x => congrArg₂ (· ++ ·) ?_ ?_)
+    · refine List.map_congr_left fun i hi => ?_
+      have hik : i < k := List.mem_range.mp hi
+      rw [List.getD_eq_getElem (xs ++ [x]) dflt (by simp [hxl]; omega),
+        List.getElem_append_left (by omega), List.getD_eq_getElem xs dflt (by omega)]
+    · rw [List.getD_eq_getElem (xs ++ [x]) dflt (by simp [hxl]),
+        List.getElem_append_right (by omega)]
+      simp [hxl]
+
+private theorem piFin_succ_last {β : Type} (k : ℕ) (f : Fin (k + 1) → PMF β) :
+    PMF.piFin f = (PMF.piFin fun i : Fin k => f i.castSucc).bind fun v =>
+      (f (Fin.last k)).map (Fin.snoc v) := by
+  ext w
+  rw [PMF.piFin_apply, Fin.prod_univ_castSucc, PMF.bind_apply,
+    tsum_eq_single (Fin.init w) fun u hu => by
+      rw [PMF.map_apply, tsum_eq_zero_iff.mpr fun x =>
+        ite_eq_right fun h => (hu (by rw [h, Fin.init_snoc])).elim, mul_zero],
+    PMF.piFin_apply, PMF.map_apply, tsum_eq_single (w (Fin.last k)) fun x hx =>
+      ite_eq_right fun h => (hx (by rw [h, Fin.snoc_last])).elim]
+  simp [Fin.snoc_init_self, Fin.init]
+
+/-- An append-only `Fin.foldlM` over `k` independent `PMF` steps equals the `List.ofFn` pushforward
+of `PMF.piFin`. -/
+theorem foldlM_append_eq_map_piFin {β : Type} (k : ℕ) (f : Fin k → PMF β) :
+    Fin.foldlM k (fun acc i => (f i).map (fun x => acc ++ [x])) [] =
+      (PMF.piFin f).map List.ofFn := by
+  induction k with
+  | zero =>
+    rw [Fin.foldlM_zero]
+    exact (PMF.map_const _ []).symm
+  | succ k ih =>
+    rw [Fin.foldlM_succ_last, piFin_succ_last, PMF.map_bind]
+    dsimp only
+    simp_rw [PMF.monad_bind_eq_bind]
+    rw [ih (fun i => f i.castSucc), PMF.bind_map]
+    refine congrArg _ (funext fun v => ?_)
+    rw [PMF.map_comp]
+    refine congrArg (PMF.map · _) (funext fun x => ?_)
+    refine List.ext_getElem (by simp) fun i hi _ => ?_
+    simp only [Function.comp_apply, List.getElem_ofFn, List.getElem_append, List.length_ofFn]
+    by_cases hlt : i < k
+    · rw [dite_eq_left hlt]
+      exact (Fin.snoc_castSucc (α := fun _ => β) x v ⟨i, hlt⟩).symm
+    · obtain rfl : i = k := by
+        simp at hi
+        omega
+      rw [dite_eq_right (lt_irrefl _)]
+      simp only [Nat.sub_self, List.getElem_singleton]
+      change x = Fin.snoc (α := fun _ => β) v x (Fin.last i)
+      exact (Fin.snoc_last (α := fun _ => β) x v).symm
+
+/-- Flattening a `G × T` nested `PMF.piFin` table equals the `List.ofFn` pushforward of the
+`finProdFinEquiv`-indexed product `PMF.piFin`. -/
+theorem piFin_prod_map_flatten {β : Type} (G T : ℕ) (f : Fin G → Fin T → PMF β) :
+    (PMF.piFin fun idx : Fin (G * T) =>
+        f (finProdFinEquiv.symm idx).1 (finProdFinEquiv.symm idx).2).map List.ofFn =
+      (PMF.piFin fun j : Fin G => PMF.piFin fun r : Fin T => f j r).map
+        fun C => (List.ofFn fun j => List.ofFn (C j)).flatten := by
+  have hlaw :
+      (PMF.piFin fun j : Fin G => PMF.piFin fun r : Fin T => f j r).map
+          (fun C (idx : Fin (G * T)) =>
+            C (finProdFinEquiv.symm idx).1 (finProdFinEquiv.symm idx).2) =
+        PMF.piFin fun idx : Fin (G * T) =>
+          f (finProdFinEquiv.symm idx).1 (finProdFinEquiv.symm idx).2 := by
+    ext v
+    rw [PMF.map_apply, PMF.piFin_apply,
+      tsum_eq_single (fun j r => v (finProdFinEquiv (j, r))) fun C hC =>
+        ite_eq_right fun h => (hC (funext fun j => funext fun r => by
+          have := congrFun h (finProdFinEquiv (j, r))
+          simpa using this.symm)).elim]
+    simp only [Prod.mk.eta, Equiv.apply_symm_apply, ↓reduceIte, PMF.piFin_apply]
+    rw [← Fintype.prod_prod_type']
+    simpa [Equiv.symm_apply_apply] using
+      Equiv.prod_comp finProdFinEquiv (fun i : Fin (G * T) =>
+        (f (finProdFinEquiv.symm i).1 (finProdFinEquiv.symm i).2) (v i))
+  rw [← hlaw, PMF.map_comp]
+  refine congrArg (PMF.map · _) (funext fun C => ?_)
+  dsimp only [Function.comp_apply]
+  rw [List.ofFn_mul]
+  refine congrArg List.flatten (congrArg List.ofFn (funext fun j => congrArg List.ofFn
+    (funext fun r => ?_)))
+  have hidx : (finProdFinEquiv (m := G) (n := T)).symm
+      ⟨j.val * T + r.val, by nlinarith [j.isLt, r.isLt]⟩ = (j, r) :=
+    finProdFinEquiv.symm_apply_eq.mpr
+      (Fin.ext (by simp [finProdFinEquiv, Nat.add_comm, Nat.mul_comm]))
+  simp [hidx]
 
 end Cslib.Probability.PMF
 
