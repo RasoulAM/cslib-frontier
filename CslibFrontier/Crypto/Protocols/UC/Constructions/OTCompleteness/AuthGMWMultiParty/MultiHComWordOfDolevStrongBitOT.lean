@@ -9,13 +9,12 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBitOT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfDolevStrong
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.PolyTime
-import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSessionSim
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBCBitOT
 import CslibFrontier.Crypto.Protocols.UC.PPT.HetTwoSlot
-import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
-import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Strict-PPT Multi-Party Commitment over Dolev–Strong and Bit OT
@@ -33,10 +32,10 @@ commitment functionality (`fHCom2Word`) remains (#1212).
 
 * **Tail hop.** `multiHComWordTailSimOfDolevStrongBitOT n t cap` runs `dummyAdversary` on slot `0`
   and the embedded simulators `multiHComPairSimOfBitOT n cap` on the slots `e.succ`. By
-  `advantage_composeHetFamily_le_sum` the hop to `multiHComWordProtocolOfDolevStrong n t cap` costs
-  at most the sum of the per-slot advantages. Slot `0` contributes `0`, and so does every pair whose
-  endpoints have the same corruption status. Each of the at most `C.card * (n - C.card)` remaining
-  pairs contributes at most `2 * max (κ + 1) (2 * κ) * 2⁻¹ ^ κ`. This step holds for every `C`.
+  `advantage_composeHetFamily_multiHComPairSubsOfBitOT_le`, which holds for any protocol in slot
+  `0`, only the `C.card * (n - C.card)` pairs with one corrupted and one honest endpoint contribute
+  to the hop to `multiHComWordProtocolOfDolevStrong n t cap`, each at most
+  `2 * max (κ + 1) (2 * κ) * 2⁻¹ ^ κ`. This step holds for every `C`.
 * **Remaining hop.** `advantage_multiHComWordOfDolevStrong_compSim_le` applies to the tail simulator
   as an adversary. It contributes `multiHComErr n cap C κ` and needs
   `C.card ≤ t ∨ C = Finset.univ`.
@@ -225,21 +224,11 @@ exponential in `n * (t + 2)`, from `DolevStrong.dsGrowthConst`). -/
 theorem multiHComWordProtocolOfDolevStrongBitOT_isPPT (n t : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encUnary) :
     (multiHComWordProtocolOfDolevStrongBitOT n t cap).IsPPT
-      (multiHComPartyPort n) (multiHComOfDolevStrongBitOTCompNetPort n) := by
-  have hbin := ComputableInPolyTime.unary_to_binary.comp hcap
-  obtain ⟨pairCert⟩ := hCom2BitOTWordProtocol_isPPT
-    (show ComputableInPolyTime (multiHComPairCap n cap) encUnary encUnary by
-      realize_ppt [multiHComPairCap])
-  exact composeHetFamily_isPPT_of_steady
-    (Fin.cases (WordPort.computable_partyIndex (multiBCInputPort n)) fun _ =>
-      WordPort.computable_partyIndex hcomIn)
-    (multiHComHybridWordOfBCCert n hbin) (multiHComHybridWordOfBCCert_growth_replyBound n hbin)
-    (multiHComHybridWordOfBCBudget n) (computable_multiHComHybridWordOfBCBudget n)
-    (isCostBounded_multiHComHybridWordOfBC cap)
-    (Fin.cases
-      (multiDSWordProtocol_isPPT n t (computable_multiHComBCCap n hbin)
-        (msgCap := multiHComBCMsgCap) (.const 1))
-      fun e => ⟨pairCert.embedPair (pair0 e) (pair1 e) (pair0_ne_pair1 e)⟩)
+      (multiHComPartyPort n) (multiHComOfDolevStrongBitOTCompNetPort n) :=
+  isPPT_composeHetFamily_multiHComPairSubsOfBitOT n hcap
+    (multiDSWordProtocol_isPPT n t
+      (computable_multiHComBCCap n (ComputableInPolyTime.unary_to_binary.comp hcap))
+      (msgCap := multiHComBCMsgCap) (.const 1))
 
 /-- `multiHComWordTailSimOfDolevStrongBitOT n cap` is `SteadyAdversaryAdmissible` against the
 network of `multiHComWordProtocolOfDolevStrong n t cap`, for every fixed `n ≥ 1` and `cap`
@@ -248,15 +237,8 @@ theorem steadyAdversaryAdmissible_multiHComWordTailSimOfDolevStrongBitOT (n : �
     {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encUnary) :
     SteadyAdversaryAdmissible (multiHComOfDolevStrongRealNetPort n)
       (multiHComOfDolevStrongBitOTRealNetPort n)
-      (multiHComWordTailSimOfDolevStrongBitOT n cap) := by
-  have hpair : ComputableInPolyTime (multiHComPairCap n cap) encUnary encUnary := by
-    realize_ppt [multiHComPairCap]
-  exact .hetMultiHybridSim (multiHComPartyPort n) (multiHComBCNetPort n)
-    (multiHComBCSubPartyPort n) (multiHComOfDolevStrongBitOTSubBackPort n)
-    (multiHComOfDolevStrongSubBackPort n)
-    (Fin.cases (steadyAdversaryAdmissible_dummy n (multiDSRoutedNetPort n)) fun e =>
-      (steadyAdversaryAdmissible_hCom2BitOTSimWord hpair).embedDummySim
-        hcomIn (pair0 e) (pair1 e) (pair0_ne_pair1 e))
+      (multiHComWordTailSimOfDolevStrongBitOT n cap) :=
+  steadyAdversaryAdmissible_multiHComPairSlotSimOfBitOT n hcap (multiDSFullNetPort n)
 
 /-- `multiHComWordSimOfDolevStrongBitOT n t cap` is `SteadyAdversaryAdmissible` for every fixed
 `n ≥ 1` and `t`, and `cap` computable in polynomial time from unary `κ` to unary `cap κ`. An outer
@@ -353,43 +335,6 @@ theorem eval_exec_multiHComWordProtocolOfDolevStrongBitOT_eq_compose {n : ℕ} (
           (dummyAdversary n _ _) C D κ []))
       fun _ _ => rfl) A Z z
 
-/-- At most `C.card * (n - C.card)` unordered pairs have one corrupted and one honest endpoint. -/
-private theorem card_crossing_le {n : ℕ} (C : Finset (Fin n)) :
-    (Finset.univ.filter fun e : Fin (pairCount n) => ¬(pair0 e ∈ C ↔ pair1 e ∈ C)).card ≤
-      C.card * (n - C.card) := by
-  have hprod : (C ×ˢ Cᶜ).card = C.card * (n - C.card) := by
-    rw [Finset.card_product, Finset.card_compl, Fintype.card_fin]
-  rw [← hprod]
-  refine Finset.card_le_card_of_injOn
-    (fun e => if pair0 e ∈ C then (pair0 e, pair1 e) else (pair1 e, pair0 e))
-    (fun e he => ?_) fun e₁ _ e₂ _ h => ?_
-  · have he' := (Finset.mem_filter.mp he).2
-    by_cases h0 : pair0 e ∈ C <;> simp_all
-  · have h₁ := pair0_lt_pair1 e₁
-    have h₂ := pair0_lt_pair1 e₂
-    refine pairAt_injective (Prod.ext (show pair0 e₁ = pair0 e₂ from ?_)
-      (show pair1 e₁ = pair1 e₂ from ?_)) <;>
-    · dsimp only at h
-      split_ifs at h <;> simp only [Prod.mk.injEq] at h <;> omega
-
-/-- One pairwise session costs nothing when its endpoints have the same corruption status, and at
-most the `hCom2BitOTWordProtocol` error otherwise. -/
-private theorem advantage_pairOfBitOT_le {n : ℕ} (cap : ℕ → ℕ) (C : Finset (Fin n))
-    (e : Fin (pairCount n))
-    (D : Environment n HComInput HComOutput (RoutedNetQ n HComInput HCom2BitOTCompNetQ)
-      (RoutedNetR HComOutput HCom2BitOTCompNetR)) (κ : ℕ) (z : List Bool) :
-    advantage (multiHComPairSubsOfBitOT n cap e) (multiHComPairSubsWord n cap e)
-        (dummyAdversary n _ _) (multiHComPairSimOfBitOT n cap e) C D κ z ≤
-      if ¬(pair0 e ∈ C ↔ pair1 e ∈ C) then
-        ((2 * max (κ + 1) (2 * κ) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ else 0 := by
-  rw [advantage, multiHComPairSubsOfBitOT, multiHComPairSubsWord, multiHComPairSimOfBitOT,
-    exec_embedPair_dummy, exec_embedPair_sim]
-  split_ifs with hsame
-  · refine (Game.advantage_eq_zero_iff.mpr
-      (eval_exec_hCom2BitOTWord_dummy_eq (multiHComPairCap n cap) ?_ _ κ z)).le
-    simpa only [mem_pairCorrupt, pairEmb_zero, pairEmb_one] using hsame
-  · exact advantage_hCom2BitOTWord_dummy_le (multiHComPairCap n cap) _ _ κ z
-
 /-- Tail hop: replacing the ideal pairwise `fHCom2Word` sessions of
 `multiHComWordProtocolOfDolevStrong n t cap` by `hCom2BitOTWordProtocol` costs an error only for the
 at most `C.card * (n - C.card)` pairs with one corrupted and one honest endpoint. This holds for
@@ -403,16 +348,8 @@ theorem advantage_multiHComWordOfDolevStrongBitOT_tail_le {n : ℕ} (t : ℕ) (c
     advantage (multiHComWordProtocolOfDolevStrongBitOT n t cap)
         (multiHComWordProtocolOfDolevStrong n t cap) (dummyAdversary n _ _)
         (multiHComWordTailSimOfDolevStrongBitOT n cap) C Z κ z ≤
-      ((C.card * (n - C.card) * (2 * max (κ + 1) (2 * κ)) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ := by
-  refine (advantage_composeHetFamily_le_sum (multiHComHybridWordOfBC n cap) _
-    (multiHComOfDolevStrongSubFamily n t cap) _ C Z κ z).trans ?_
-  rw [Fin.sum_univ_succ]
-  refine (add_le_add (Game.advantage_self _).le
-    (Finset.sum_le_sum fun e _ => advantage_pairOfBitOT_le cap C e _ κ z)).trans ?_
-  rw [zero_add, Finset.sum_ite, Finset.sum_const, Finset.sum_const_zero, add_zero, nsmul_eq_mul,
-    ← mul_assoc, ← Nat.cast_mul]
-  exact mul_le_mul_of_nonneg_right
-    (Nat.cast_le.mpr (Nat.mul_le_mul_right _ (card_crossing_le C))) zero_le
+      ((C.card * (n - C.card) * (2 * max (κ + 1) (2 * κ)) : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ κ :=
+  advantage_composeHetFamily_multiHComPairSubsOfBitOT_le cap _ C Z κ z
 
 private theorem advantage_dummy_le {n : ℕ} (t : ℕ) (cap : ℕ → ℕ) {C : Finset (Fin n)}
     (hC : C.card ≤ t ∨ C = Finset.univ)
@@ -484,9 +421,8 @@ private theorem sampled_advantage_le_global {n : ℕ} (t : ℕ) (cap : ℕ → �
       (Computational.sampled (exec (multiHComWordProtocolOfDolevStrongBitOT n t cap) A C Z) draw κ)
       (Computational.sampled (exec (fMultiHComWord n cap).toProtocol S C Z) draw κ) ≤
       multiHComWordOfBitOTErr n cap κ :=
-  Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z _ => (h z).trans
-    (add_le_add (multiHComErr_le_global n cap C κ) (mul_le_mul_of_nonneg_right
-      (Nat.cast_le.mpr (Nat.mul_le_mul_right _ (card_mul_sub_le_pairCount C))) zero_le))
+  Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z _ =>
+    (h z).trans (multiHComErr_add_crossing_le_global n cap C κ)
 
 /-! ### Concrete and asymptotic emulation steps -/
 

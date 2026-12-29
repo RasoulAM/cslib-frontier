@@ -87,7 +87,8 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
   `Cslib.Crypto.Protocols.UC.multiHComWord_execCut_admissible_witness_of_implicitBroadcast`,
   `Cslib.Crypto.Protocols.UC.multiHComWord_emulatesOn_execCut_admissible_of_implicitBroadcast`:
   witnesses and emulation into the execution-capped target.
-* `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_multiHComWord_execCut`,
+* `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_fMultiHComWord_compSim_of_cost`,
+  `Cslib.Crypto.Protocols.UC.isPPT_ideal_exec_multiHComWord_execCut`,
   `Cslib.Crypto.Protocols.UC.isPPT_real_exec_multiHComWord_execCut`: strict-PPT output laws of the
   untruncated ideal and real executions.
 
@@ -363,6 +364,38 @@ theorem multiHComWord_emulatesOn_execCut_admissible_of_implicitBroadcast (n : �
     ⟨_, multiHComWord_execCut_admissible_witness_of_implicitBroadcast n hcap hpoly control hA⟩
 
 /-! ### Strict-PPT output laws of the untruncated executions -/
+
+/-- One uniform closed strict-PPT machine in `(1^κ, z)` realizes the output law of the untruncated
+ideal execution of `fMultiHComWord n cap` with `compSim S A` (#10521), for every corruption set,
+when the simulator `S` and the adversary `A` are strict PPT and `AdversaryRequestCostBounded` and
+the strict-PPT environment has polynomially bounded request cost. The composed adversary
+`compSim S A` need not be strict PPT: `A` is absorbed into the environment. -/
+theorem isPPT_ideal_exec_fMultiHComWord_compSim_of_cost (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {NetQ NetR Q R : Type}
+    {net : WordPort (RoutedNetQ n (MultiHComInput n) NetQ) (RoutedNetR (MultiHComOutput n) NetR)}
+    {control : WordPort Q R}
+    {S : ExecAdversary n (MultiHComInput n) (MultiHComOutput n) (MultiHComBackdoor n)
+      (Option (MultiHComOutput n)) (RoutedNetQ n (MultiHComInput n) NetQ)
+      (RoutedNetR (MultiHComOutput n) NetR)}
+    (hS : S.IsPPT (multiHComIdealNetPort n) net)
+    (hcostS : AdversaryRequestCostBounded (multiHComIdealNetPort n) net S)
+    {A : ExecAdversary n (MultiHComInput n) (MultiHComOutput n) NetQ NetR Q R}
+    (hA : A.IsPPT net control) (hcostA : AdversaryRequestCostBounded net control A)
+    (C : Finset (Fin n)) {Z : Environment n (MultiHComInput n) (MultiHComOutput n) Q R}
+    (hZ : Z.IsPPT (multiHComPartyPort n) control)
+    (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (multiHComPartyPort n) control).requestCost (Z κ z) (B (κ, z))) :
+    IsPPT encBool (fun κ z =>
+      exec (fMultiHComWord n cap).toProtocol (compSim S A) C Z κ z) := by
+  have hcaps := execCap_fMultiHComWord_of_cost n cap hS hcostS C (absorbAdversary C A Z)
+    (hasPolyRequestCost_absorbAdversary (multiHComPartyPort n) net control hcostA C Z hcost)
+  simp only [exec_compSim]
+  exact isPPT_exec_of_reachable (WordPort.computable_partyIndex (multiHComIn n))
+    (fMultiHComWord_isPPT n hcap).toProtocol hS
+    (hZ.absorbAdversary_of_reachable hA C
+      ((hA.liftAdversary (party := multiHComPartyPort n)).replyCapOn_of_cost C Z hcost))
+    C hcaps.1 hcaps.2
 
 /-- Under `multiHComExecCutSource`, one uniform closed strict-PPT machine in `(1^κ, z)` realizes the
 output law of the untruncated ideal execution of `fMultiHComWord n cap` with
