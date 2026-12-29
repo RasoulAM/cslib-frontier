@@ -568,7 +568,7 @@ register_result "sh-max-cut-search-approximation" where
     preparation and holds on every seed."
 
 register_result "sh-gap-two-csp-eight-labels" where
-  title := "Eight-label gap 2-CSP edge-count lower bounds under SH and randomized SH"
+  title := "Eight-label gap 2-CSP lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
   original := true
   sources := [
@@ -576,12 +576,16 @@ register_result "sh-gap-two-csp-eight-labels" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapTwoCSP_eightLabels_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.gapTwoCSP_eightLabels_power_lower_bounds,
+    Cslib.Complexity.gapTwoCSP_eightLabels_vertexCount_power_lower_bounds
+  ]
   scope := "For well-formed eight-label constraint graphs, distinguish satisfiable instances \
     from those in which every labelling satisfies at most an s fraction of the listed constraints, \
     for 1 − 1/(9 · 2^77) ≤ s < 1. Under SH and randomized SH respectively, deterministic and \
-    bounded-error seeded multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial \
-    in the input encoding length for 0 < p < 1, with m the number of listed constraints."
+    bounded-error seeded multitape solvers cannot run in time 2^O((k + 1)^p) times a polynomial \
+    in the input encoding length for 0 < p < 1, whether k counts listed constraints or declared \
+    vertices."
 
 register_result "sh-max-two-csp-eight-labels-search-approximation" where
   title := "Eight-label Max 2-CSP search approximation lower bounds under SH and randomized SH"

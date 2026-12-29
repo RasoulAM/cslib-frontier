@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearc
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.PCP.Approximation.MaxCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
 import CslibFrontier.Computability.PCP.Encoded.Constraints
 import CslibFrontier.Computability.PCP.Encoded.Count
 import CslibFrontier.Computability.PCP.Encoded.ThreeSAT
@@ -19,11 +20,13 @@ import CslibFrontier.Foundations.Data.Rat.Approximation
 import CslibFrontier.Tactic.PolyTime
 
 /-!
-# Edge-count lower bounds for gap 2-CSP over eight labels
+# Lower bounds for gap 2-CSP over eight labels
 
 The compact formula graph has three edges per 3-CNF clause. It preserves satisfiability, and
 every labelling violates at least one edge for each clause falsified by its induced assignment.
 The fraction of violated constraints is therefore at least one third of the source gap.
+Each width-three clause contributes at most eight declared vertices. A width check makes the
+vertex bound apply on every input to the compiler, including formulas outside the promise.
 
 For search, a rational cutoff on the fraction of violated edges distinguishes successful
 approximation outputs on satisfiable graphs from every labelling on no-instances.
@@ -37,6 +40,8 @@ approximation outputs on satisfiable graphs from every labelling on no-instances
 
 * `Cslib.Complexity.gapTwoCSP_eightLabels_power_lower_bounds` gives edge-count lower bounds
   for well-formed constraint graphs over eight labels under SH and randomized SH.
+* `Cslib.Complexity.gapTwoCSP_eightLabels_vertexCount_power_lower_bounds` gives the decision
+  lower bounds in the number of declared vertices.
 * `Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds` gives the
   corresponding approximation search bounds.
 -/
@@ -46,6 +51,42 @@ public section
 namespace Cslib.Complexity
 
 open Cslib.Logic.PL Cslib.PCP Cslib.PCP.Encoded Turing.MultiTapeTM
+
+private abbrev Label := Fin 3 → Bool
+
+private theorem gapTwoCSP_power_lower_bounds_of_compactCNF {s p : ℝ}
+    (hs : 1 - 1 / (9 * 2 ^ 77) ≤ s) (hs' : s < 1) (hp : 0 < p) (hp' : p < 1)
+    {μ : Graph (Label → Label → Bool) → ℕ} {K : ℕ}
+    (hμ : ∀ φ : CNF ℕ, (∀ c ∈ φ, c.length ≤ 3) → μ (Graph.ofCompactCNF φ) ≤ K * φ.length) :
+    (SH → ¬SolvesWithErrorInPowerExpTime ((GapTwoCSP Label s).restrict {g | g.WellFormed})
+      (Graph.encoding encConstraintTable) ErrorModel.deterministic μ p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime ((GapTwoCSP Label s).restrict {g | g.WellFormed})
+      (Graph.encoding encConstraintTable) ErrorModel.bounded μ p) := by
+  let f (φ : CNF ℕ) := if φ.all (fun c => decide (c.length ≤ 3)) then Graph.ofCompactCNF φ
+    else Graph.ofCompactCNF ([] : CNF ℕ)
+  have hf : ComputableInPolyTime f encCNF (Graph.encoding encConstraintTable) :=
+    ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3)
+      (Graph.isPolyTime_ofCompactCNF (ComputableInPolyTime.id' (encIn := encCNF)))
+      (ComputableInPolyTime.const _)
+  have hagree (φ : CNF ℕ) (hw : ∀ c ∈ φ, c.length ≤ 3) : f φ = Graph.ofCompactCNF φ :=
+    ite_eq_left (by simpa using hw)
+  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := K) hf ?_ ?_ ?_ hp hp'
+  · intro φ hφ
+    have hyes := yes_GapThreeSAT ▸ hφ
+    rw [hagree φ hyes.1]
+    exact ⟨mem_yes_GapTwoCSP.2 ((Graph.satisfiable_ofCompactCNF_iff φ hyes.1).2 hyes.2),
+      Graph.wellFormed_ofCompactCNF φ⟩
+  · intro φ hφ
+    have hno := (mem_no_GapThreeSAT (by norm_num)).1 hφ
+    rw [hagree φ hno.1]
+    have hgap := Graph.le_unsatVal_ofCompactCNF φ ((CNF.le_unsatVal_iff φ).1 hno.2)
+    refine ⟨(mem_no_GapTwoCSP hs').2 ?_, Graph.wellFormed_ofCompactCNF φ⟩
+    linarith
+  · intro φ
+    dsimp only [f]
+    split_ifs with hw
+    · exact (hμ φ (by simpa using hw)).trans (Nat.mul_le_mul_left _ (Nat.le_succ _))
+    · exact (hμ [] (by simp)).trans (by simp)
 
 /-- At soundness `s` from `1 - 1 / (9 * 2 ^ 77)` up to (but excluding) one, SH rules out
 deterministic gap 2-CSP solvers over eight labels, and randomized SH rules out bounded-error
@@ -59,20 +100,23 @@ theorem gapTwoCSP_eightLabels_power_lower_bounds {s p : ℝ}
     (rSH → ¬SolvesWithErrorInPowerExpTime
       ((GapTwoCSP (Fin 3 → Bool) s).restrict {g | g.WellFormed})
       (Graph.encoding encConstraintTable) ErrorModel.bounded (fun g => g.edges.length) p) := by
-  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
-    (Graph.isPolyTime_ofCompactCNF (ComputableInPolyTime.id' (encIn := encCNF))) ?_ ?_ ?_ hp hp'
-  · intro φ hφ
-    have hyes := yes_GapThreeSAT ▸ hφ
-    exact ⟨mem_yes_GapTwoCSP.2 ((Graph.satisfiable_ofCompactCNF_iff φ hyes.1).2 hyes.2),
-      Graph.wellFormed_ofCompactCNF φ⟩
-  · intro φ hφ
-    have hno := (mem_no_GapThreeSAT (by norm_num)).1 hφ
-    have hgap := Graph.le_unsatVal_ofCompactCNF φ ((CNF.le_unsatVal_iff φ).1 hno.2)
-    refine ⟨(mem_no_GapTwoCSP hs').2 ?_, Graph.wellFormed_ofCompactCNF φ⟩
-    linarith
-  · intro φ
-    rw [Graph.length_edges_ofCompactCNF]
-    omega
+  exact gapTwoCSP_power_lower_bounds_of_compactCNF hs hs' hp hp' (K := 3)
+    (fun φ _ => (Graph.length_edges_ofCompactCNF φ).trans_le (Nat.mul_comm _ _).le)
+
+/-- The same eight-label gap decision bound holds with the number of declared vertices as the
+exponent parameter. The input encoding length can still contribute a polynomial factor. -/
+theorem gapTwoCSP_eightLabels_vertexCount_power_lower_bounds {s p : ℝ}
+    (hs : 1 - 1 / (9 * 2 ^ 77) ≤ s) (hs' : s < 1) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime
+      ((GapTwoCSP (Fin 3 → Bool) s).restrict {g | g.WellFormed})
+      (Graph.encoding encConstraintTable) ErrorModel.deterministic Graph.vertices p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime
+      ((GapTwoCSP (Fin 3 → Bool) s).restrict {g | g.WellFormed})
+      (Graph.encoding encConstraintTable) ErrorModel.bounded Graph.vertices p) := by
+  refine gapTwoCSP_power_lower_bounds_of_compactCNF hs hs' hp hp' (K := 8) (fun φ hw => ?_)
+  rw [Graph.vertices_ofCompactCNF]
+  have hlen := CNF.length_vars_le_mul_length hw
+  omega
 
 /-- Return a labelling retaining at least the fraction `ρ` of the optimum satisfied fraction,
 with failure probability at most `ε`, on every well-formed eight-label graph. Missing entries
@@ -84,8 +128,6 @@ listed edges, with polynomial overhead in the graph encoding length. -/
     (fun g (labels : List (Fin 3 → Bool)) => ρ * (1 - (g.toGraph id).unsatVal) ≤
       1 - (g.toGraph id).unsatFrac (fun v => labels.getD v (fun _ => false)))
     (Graph.encoding encConstraintTable) (encList (encPi encBool)) ε (fun g => g.edges.length) p
-
-private abbrev Label := Fin 3 → Bool
 
 private def passesCutoff (num den : ℕ) (x : Graph (Label → Label → Bool) × List Label) : Bool :=
   decide (den * (x.1.edges.countP fun e =>
