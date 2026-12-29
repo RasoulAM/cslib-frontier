@@ -15,6 +15,7 @@ import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
+import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
 
@@ -62,6 +63,8 @@ reply-length caps `limit : ℕ → ℕ`, fixed `n`-party static corruption, pull
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.isQueryBounded_wordRunFrom`: external-query product budget `qM * qZ`
+  of `wordRunFrom`.
 * `Cslib.ProbOracleComp.runWith_encodeOracle_lowerWith`,
   `Cslib.ProbOracleComp.runWith_functionOracle_lowerWith`,
   `Cslib.ProbOracleComp.closeTo_runWith_lowerWith_of_inv`,
@@ -96,6 +99,35 @@ namespace Cslib
 
 open Cslib.Crypto Cslib.Probability
 open scoped ENNReal NNReal
+
+section QueryBudget
+
+namespace Crypto.Protocols.UC
+
+/-- Word-level execution multiplies external-query budgets: a machine making at most `qM` queries
+per activation, run by an environment making at most `qZ` queries, makes at most `qM * qZ`. -/
+theorem isQueryBounded_wordRunFrom {n : ℕ} {ιI : Type} {I : ιI → Type} {In Out AdvQ AdvR : Type}
+    (M : ℕ → Finset (Fin n) → Machine I (execSpec n In Out AdvQ AdvR))
+    (iI : WordInterface I) (party : WordPort (Fin n × In) (Option Out))
+    (adv : WordPort AdvQ AdvR) (codec : StateCodec M) (Z : Environment n In Out AdvQ AdvR)
+    (param : EnvParam → PPTParam n) (envParam : EnvParam → EnvParam) (e : EnvParam) {qM qZ : ℕ}
+    (hM : ∀ q s, (((M (param e).secParam (param e).corrupted).handle q).run s).IsQueryBounded qM)
+    (hZ : (Z (envParam e).secParam (envParam e).aux).IsQueryBounded qZ) (state : List Bool) :
+    (wordRunFrom M iI party adv codec Z param envParam e state).IsQueryBounded (qM * qZ) :=
+  ProbOracleComp.IsCostBounded.run_interpret (fun req st =>
+    (OracleComp.isCostBounded_map_iff _ _ _).mpr
+      (WordInterface.isQueryBounded_lowerWith iI (param e).replyBound (hM _ _)))
+    (by
+      rw [Nat.mul_comm]
+      exact (WordInterface.isQueryBounded_lowerWith (WordInterface.exec party adv)
+        (envParam e).replyBound hZ).mul_of_le
+        (cost' := Sum.elim (fun _ : ℕ => 0)
+          fun _ : (WordInterface.exec party adv).Channel × List Bool => qM)
+        fun q => by cases q <;> simp) state
+
+end Crypto.Protocols.UC
+
+end QueryBudget
 
 section Truncation
 
