@@ -1156,7 +1156,10 @@ theorem MatchesExternal.delete_ge {P : TreeSchedule} {d : P.PaddedDict} {sc : �
     omega
   exact hm.update_real u none (by omega) (by omega)
 
-private theorem MatchesExternal.push_sentinel {P : TreeSchedule} {d : P.PaddedDict} {sc : ℕ}
+/-- Appending sentinel key `sc` (with value `0`) to a padded dictionary of size strictly below
+`P.cap` preserves `MatchesExternal` with sentinel count `sc + 1` and restores padded size
+`P.cap`. -/
+theorem MatchesExternal.push_sentinel {P : TreeSchedule} {d : P.PaddedDict} {sc : ℕ}
     {dict : Dictionary.State P.univ} (hm : P.MatchesExternal d sc dict)
     (hnot_ge : ¬ P.cap ≤ #(P.paddedDom d)) (hsc_lt : sc < P.cap) :
     let s_new := P.sentinelKey ⟨sc, hsc_lt⟩

@@ -47,6 +47,9 @@ and present deletes always delete before inserting so the intermediate set has s
 * `coreMemOf`: backing memory of the decoded `PhysPort.core` slice of a flat packed footprint.
 * `obsSWMem`: `noncomputable` `(seeds, waitEntries)` extractor from a `base = 0` core memory.
 * `obsSW`: `noncomputable` memory-only `(seeds, waitEntries)` extractor from a flat `Data r`.
+* `CoreTreeRep`: quiescent `base = 0` core-memory invariant coupling `TreeMemRep` (`padCard = 1`),
+  `MatchesExternal`, `WellFormedPadded`, and `sentCount = n - (Dictionary.dom dict).card`.
+* `opPhysArgMatch`: register-entry contract on registers `0..2` for a `Dynamic.Op U`.
 
 ## Main results
 
@@ -574,6 +577,36 @@ theorem obsSWMem_of_treeMemRep {w padCard : ℕ}
   Prod.ext (extractAllSeeds_eq_of_treeMemRep hrep) (extractWaitEntries_of_treeMemRep hrep)
 
 end Laws
+
+/-! ## Section 3: Shared Quiescent-State and Register-Entry Contracts -/
+
+/-- Quiescent `base = 0` core-memory invariant for an external dictionary state `dict` under the
+always-full sentinel-padding protocol (`padCard = 1`,
+`sentCount = n - (Dictionary.dom dict).card`). -/
+@[expose] def CoreTreeRep {U V n R p_min q_min p_max q_max : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
+    (scheme : DynamicMatching.Scheme (leafU (canonicalSchedule h)) (leafN (canonicalSchedule h)))
+    (dict : Dictionary.State U) (mem : ℕ → ℕ) : Prop :=
+  let P := canonicalSchedule h
+  ∃ (st : P.TreeState) (dp : P.PaddedDict) (sl : Fin P.paddedUniv → ℕ),
+    TreeMemRep h w 0 scheme st 1 mem ∧
+    P.MatchesExternal dp st.sentCount (castDict h dict) ∧
+    st.WellFormedPadded scheme dp sl ∧
+    st.sentCount = n - (Dictionary.dom dict).card
+
+/-- Register-entry contract on registers `0` (tag), `1` (key), and `2` (value) for
+`Dynamic.Op U`. -/
+@[expose] def opPhysArgMatch {U r : ℕ} (hr : 3 ≤ r) : Dynamic.Op U → (Fin r → ℕ) → Prop
+  | .query u, regs =>
+    regs ⟨0, Nat.lt_of_lt_of_le (by decide) hr⟩ = 0 ∧
+      regs ⟨1, Nat.lt_of_lt_of_le (by decide) hr⟩ = u.val
+  | .insert u v, regs =>
+    regs ⟨0, Nat.lt_of_lt_of_le (by decide) hr⟩ = 1 ∧
+    regs ⟨1, Nat.lt_of_lt_of_le (by decide) hr⟩ = u.val ∧
+    regs ⟨2, Nat.lt_of_lt_of_le (by decide) hr⟩ = v
+  | .delete u, regs =>
+    regs ⟨0, Nat.lt_of_lt_of_le (by decide) hr⟩ = 2 ∧
+    regs ⟨1, Nat.lt_of_lt_of_le (by decide) hr⟩ = u.val
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Dispatch
 
