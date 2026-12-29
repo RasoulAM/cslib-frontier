@@ -914,35 +914,27 @@ theorem computableInPolyTime_decryptWord :
   have hcts : ComputableInPolyTime (fun x : List Bool × List Bool => frames x.2)
       (encProd encBits encBits) (encList encBits) :=
     computableInPolyTime_frames.comp (ComputableInPolyTime.snd encBits encBits)
-  have hframe : ComputableInPolyTime
-      (fun x : List Bool × List Bool => x.2 == encList encBits (frames x.2))
-      (encProd encBits encBits) encBool :=
-    (ComputableInPolyTime.snd encBits encBits).beq hcts.encoding_comp
-  have hvalid : ComputableInPolyTime
-      (fun x : List Bool × List Bool =>
-        isValidSecretKey x.1 && (x.2 == encList encBits (frames x.2)))
-      (encProd encBits encBits) encBool :=
-    ComputableInPolyTime.bool_and.comp (hvsk.prod hframe)
   have hall : ComputableInPolyTime
       (fun x : List Bool × List Bool => (frames x.2).all fun c => (decrypt x.1 c).isSome)
       (encProd encBits encBits) encBool :=
     ComputableInPolyTime.allWithInput hcts (by realize_ppt)
-  have hmap : ComputableInPolyTime
+  have hbw : ComputableInPolyTime
       (fun x : List Bool × List Bool =>
         Encryption.bitwiseDecrypt (fun sk c => (decrypt sk c).getD false) x.1 x.2)
-      (encProd encBits encBits) encBits :=
+      (encProd encBits encBits) (encSilentOption encBits) :=
     Encryption.computableInPolyTime_bitwiseDecrypt (by realize_ppt)
-  refine ((ComputableInPolyTime.bool_and.comp (hvalid.prod hall)).ite
-      ((ComputableInPolyTime.optionSome encBits).comp hmap) (.const none)).of_enc_eq
+  refine ((ComputableInPolyTime.bool_and.comp (hvsk.prod hall)).ite hbw (.const none)).of_enc_eq
     fun ⟨sk, ct⟩ => ?_
   dsimp only [decryptWord, Encryption.bitwiseDecrypt, Function.comp_apply]
-  rw [Cslib.ForMathlib.Option.list_mapM_eq_if_all_isSome false]
+  have hcomm : (encList encBits (frames ct) == ct) = (ct == encList encBits (frames ct)) := by
+    by_cases h : encList encBits (frames ct) = ct <;> simp [h, Ne.symm]
+  rw [Cslib.ForMathlib.Option.list_mapM_eq_if_all_isSome false, hcomm]
   congr 1
-  rcases Bool.eq_false_or_eq_true (isValidSecretKey sk && (ct == encList encBits (frames ct)))
-      with h₁ | h₁ <;>
+  rcases Bool.eq_false_or_eq_true (isValidSecretKey sk) with hsk | hsk <;>
+    rcases Bool.eq_false_or_eq_true (ct == encList encBits (frames ct)) with hf | hf <;>
     rcases Bool.eq_false_or_eq_true ((frames ct).all fun c => (decrypt sk c).isSome)
-      with h₂ | h₂ <;>
-    simp only [h₁, h₂, Bool.and_self, Bool.and_false, Bool.false_and, Bool.false_eq_true,
+      with ha | ha <;>
+    simp only [hsk, hf, ha, Bool.and_self, Bool.and_false, Bool.false_and, Bool.false_eq_true,
       ↓reduceIte]
 
 /-! ### Ideal encryption closeness and CRT-boundary decryption-error analysis -/

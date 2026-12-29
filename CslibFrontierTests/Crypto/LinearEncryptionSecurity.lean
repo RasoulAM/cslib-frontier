@@ -67,6 +67,24 @@ example :
   rw [linearDecryptDet_encode]
   decide
 
+/-- Bitwise word decryption accepts canonically framed bit ciphertexts and rejects malformed
+framing (`[true]` and truncated `[true, false]`). -/
+example :
+    let sk := encProd encNat encNat (2, 3)
+    let cTrue := encodeLinearCiphertext primeFields d7 0 0 1
+    let cFalse := encodeLinearCiphertext primeFields d7 0 0 0
+    linearWordDecryptDet primeFields (fun _ => d7) 0 sk (encList encBits [cTrue, cFalse]) =
+      some [true, false] ∧
+    linearWordDecryptDet primeFields (fun _ => d7) 0 sk [true] = none ∧
+    linearWordDecryptDet primeFields (fun _ => d7) 0 sk [true, false] = none := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [linearWordDecryptDet, Encryption.bitwiseDecrypt_encList, List.map_cons, List.map_nil,
+      linearBitDecryptDet, linearDecryptDet_encode,
+      PrimeOrderGroupFamily.encodeBit_eq_encode_bitElement, PrimeOrderGroupFamily.bitElement]
+    decide
+  · simp [linearWordDecryptDet, Encryption.bitwiseDecrypt, frames_of_ne_nil]
+  · simp [linearWordDecryptDet, Encryption.bitwiseDecrypt, frames_of_ne_nil]
+
 /-! ### Fixed-group nonvacuity for `DLIN` -/
 
 /-- **Fixed-group nonvacuity for `DLIN`**: no constant group description satisfies `DLIN`. -/

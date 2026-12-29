@@ -830,9 +830,9 @@ noncomputable def encryptWord (n : ℕ) (pk : List Bool) (bits : List Bool) :
 def decryptBits (sk : List Bool) (cts : List (List Bool)) : List Bool :=
   cts.map (decrypt sk)
 
-/-- Word-valued bitwise decryption: split a framed ciphertext word via `frames` and decrypt each
-bit (`Encryption.bitwiseDecrypt decrypt`). -/
-def decryptWord (sk ct : List Bool) : List Bool :=
+/-- Word-valued bitwise decryption: split a canonically framed ciphertext word via `frames` and
+decrypt each bit (`Encryption.bitwiseDecrypt decrypt`), returning `none` if framing is invalid. -/
+def decryptWord (sk ct : List Bool) : Option (List Bool) :=
   Encryption.bitwiseDecrypt decrypt sk ct
 
 /-- Componentwise homomorphic XOR of two ciphertext lists. -/
@@ -852,15 +852,16 @@ theorem isPPTOn_encryptBits :
       (fun ⟨n, pk, bits⟩ => encryptBits n pk bits) :=
   isPPTOn_iff_encoded.mpr isPPTOn_encryptWord
 
-/-- `decryptWord sk` on a framed list of bit ciphertexts evaluates `decryptBits sk`. -/
+/-- `decryptWord sk` on a canonically framed list of bit ciphertexts evaluates
+`some (decryptBits sk cts)`. -/
 @[simp] theorem decryptWord_encList (sk : List Bool) (cts : List (List Bool)) :
-    decryptWord sk (encList encBits cts) = decryptBits sk cts :=
+    decryptWord sk (encList encBits cts) = some (decryptBits sk cts) :=
   Encryption.bitwiseDecrypt_encList decrypt sk cts
 
-/-- `decryptWord` is computable in polynomial time. -/
+/-- `decryptWord` is computable in polynomial time under `encSilentOption encBits`. -/
 theorem computableInPolyTime_decryptWord :
     ComputableInPolyTime (fun ⟨sk, ct⟩ => decryptWord sk ct)
-      (encProd encBits encBits) encBits :=
+      (encProd encBits encBits) (encSilentOption encBits) :=
   Encryption.computableInPolyTime_bitwiseDecrypt computableInPolyTime_decrypt
 
 private theorem decryptBits_encryptBits_of_correct {n : ℕ} {pk sk : List Bool}
@@ -900,13 +901,13 @@ theorem decryptBits_xorCiphertexts {gen : ℕ → ProbComp KeyDesc} {n : ℕ}
     | nil => simp
     | cons hhead₂ htail₂ => simp [decrypt_mulCiphertexts hkeys hhead₁ hhead₂, ih htail₂]
 
-/-- Perfect correctness of word-valued bitwise Goldwasser–Micali encryption (`encryptWord` /
+/-- Perfect correctness of word-valued bitwise Goldwasser-Micali encryption (`encryptWord` /
 `decryptWord`). -/
 theorem decryptWord_encryptWord {gen : ℕ → ProbComp KeyDesc} {n : ℕ}
     {keys : List Bool × List Bool} (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encryptWord n keys.1 bits)).support) :
-    decryptWord keys.2 ct = bits :=
+    decryptWord keys.2 ct = some bits :=
   Encryption.bitwiseDecrypt_bitwiseEncrypt (fun b _ h => decrypt_encrypt hkeys b h) bits hct
 
 /-- Perfect correctness of Blum-modulus bitwise Goldwasser–Micali encryption on ciphertext lists. -/
@@ -926,7 +927,7 @@ theorem decryptWord_encryptWord_blumKeyGen {gen : ℕ → ProbComp ModulusDesc} 
     {keys : List Bool × List Bool} (hkeys : keys ∈ (ProbComp.eval (blumKeyGen gen n)).support)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encryptWord n keys.1 bits)).support) :
-    decryptWord keys.2 ct = bits :=
+    decryptWord keys.2 ct = some bits :=
   Encryption.bitwiseDecrypt_bitwiseEncrypt
     (fun b _ h => decrypt_encrypt_blumKeyGen hblum hkeys b h) bits hct
 

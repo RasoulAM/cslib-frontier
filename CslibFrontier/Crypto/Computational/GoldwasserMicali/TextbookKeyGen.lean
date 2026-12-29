@@ -508,12 +508,12 @@ theorem decrypt_encrypt_of_isNonresidueModPrime (d : ModulusDesc) {z_p z_q n : �
 
 /-- Deterministic conditional correctness for bitwise multi-bit encryption: whenever `z_p` and
 `z_q` satisfy `isNonresidueModPrime` for `d : ModulusDesc`, every supported ciphertext of
-`encryptWord` under `textbookPublicKey d.p d.q z_p z_q` decrypts to `bits`. -/
+`encryptWord` under `textbookPublicKey d.p d.q z_p z_q` decrypts to `some bits`. -/
 theorem decryptWord_encryptWord_of_isNonresidueModPrime (d : ModulusDesc) {z_p z_q n : ℕ}
     (hp : isNonresidueModPrime d.p z_p = true) (hq : isNonresidueModPrime d.q z_q = true)
     (bits : List Bool) {ct : List Bool}
     (hct : ct ∈ (ProbComp.eval (encryptWord n (textbookPublicKey d.p d.q z_p z_q) bits)).support) :
-    decryptWord (encProd encNat encNat (d.p, d.q)) ct = bits :=
+    decryptWord (encProd encNat encNat (d.p, d.q)) ct = some bits :=
   Encryption.bitwiseDecrypt_bitwiseEncrypt
     (fun b _ h => decrypt_encrypt_of_isNonresidueModPrime d hp hq b h) bits hct
 
@@ -555,19 +555,19 @@ theorem toOuterMeasure_not_exists_keyDesc_textbookKeyGen_le
   refine (tsum_le_tsum fun d => mul_le_mul_of_nonneg_left (hper d) zero_le).trans_eq ?_
   rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
 
-private theorem closeTo_roundTrip_textbookKeyGen {Msg : Type}
+private theorem closeTo_roundTrip_textbookKeyGen {Msg Out : Type}
     (encProg : ℕ → List Bool → Msg → ProbComp (List Bool))
-    (decFn : List Bool → List Bool → Msg)
-    (gen : ℕ → ProbComp ModulusDesc) (n : ℕ) (msg : Msg)
+    (decFn : List Bool → List Bool → Out)
+    (gen : ℕ → ProbComp ModulusDesc) (n : ℕ) (msg : Msg) (expected : Out)
     (hcorrect : ∀ (k : KeyDesc) {ct : List Bool},
       ct ∈ (ProbComp.eval (encProg n (encProd encNat encNat (k.modulus, k.z)) msg)).support →
-      decFn (encProd encNat encNat (k.p, k.q)) ct = msg) :
+      decFn (encProd encNat encNat (k.p, k.q)) ct = expected) :
     CloseTo
       (ProbComp.eval (do
         let keys ← textbookKeyGen gen n
         let ct ← encProg n keys.1 msg
         return decFn keys.2 ct))
-      (PMF.pure msg) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
+      (PMF.pure expected) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   let good : Set (List Bool × List Bool) :=
     {keys | ∃ k : KeyDesc,
       keys = (encProd encNat encNat (k.modulus, k.z), encProd encNat encNat (k.p, k.q))}
@@ -575,7 +575,7 @@ private theorem closeTo_roundTrip_textbookKeyGen {Msg : Type}
   refine (Probability.PMF.toOuterMeasure_bind_failure_le
     (ProbComp.eval (textbookKeyGen gen n))
     (fun keys => ProbComp.eval (do let ct ← encProg n keys.1 msg; return decFn keys.2 ct))
-    good {msg}ᶜ 0 ?_).trans ?_
+    good {expected}ᶜ 0 ?_).trans ?_
   · rintro keys _ ⟨k, hkeq⟩
     obtain ⟨hpk, hsk⟩ := Prod.ext_iff.mp hkeq
     rw [nonpos_iff_eq_zero]
@@ -589,7 +589,7 @@ private theorem closeTo_roundTrip_textbookKeyGen {Msg : Type}
   · rw [add_zero]
     exact toOuterMeasure_not_exists_keyDesc_textbookKeyGen_le gen n
 
-/-- Statistical round-trip decryption correctness for 1-bit Goldwasser–Micali under
+/-- Statistical round-trip decryption correctness for 1-bit Goldwasser-Micali under
 `textbookKeyGen gen`: for every message bit `m`, generating keys and encrypting `m` decrypts to
 `m` up to at most `1 / 2 ^ n` statistical distance (`CloseTo`). -/
 theorem closeTo_decrypt_encrypt_textbookKeyGen (gen : ℕ → ProbComp ModulusDesc) (n : ℕ)
@@ -600,12 +600,12 @@ theorem closeTo_decrypt_encrypt_textbookKeyGen (gen : ℕ → ProbComp ModulusDe
         let ct ← encrypt n keys.1 m
         return decrypt keys.2 ct))
       (PMF.pure m) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) :=
-  closeTo_roundTrip_textbookKeyGen encrypt decrypt gen n m fun k _ hct => k.decrypt_encrypt m hct
+  closeTo_roundTrip_textbookKeyGen encrypt decrypt gen n m m fun k _ hct => k.decrypt_encrypt m hct
 
-/-- Statistical round-trip decryption correctness for bitwise multi-bit Goldwasser–Micali under
+/-- Statistical round-trip decryption correctness for bitwise multi-bit Goldwasser-Micali under
 `textbookKeyGen gen`: for every bit word `bits`, generating keys and encrypting `bits` with
-`encryptWord` decrypts via `decryptWord` to `bits` up to at most `1 / 2 ^ n` statistical distance
-(`CloseTo`). -/
+`encryptWord` decrypts via `decryptWord` to `some bits` up to at most `1 / 2 ^ n` statistical
+distance (`CloseTo`). -/
 theorem closeTo_decryptWord_encryptWord_textbookKeyGen (gen : ℕ → ProbComp ModulusDesc) (n : ℕ)
     (bits : List Bool) :
     CloseTo
@@ -613,8 +613,8 @@ theorem closeTo_decryptWord_encryptWord_textbookKeyGen (gen : ℕ → ProbComp M
         let keys ← textbookKeyGen gen n
         let ct ← encryptWord n keys.1 bits
         return decryptWord keys.2 ct))
-      (PMF.pure bits) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) :=
-  closeTo_roundTrip_textbookKeyGen encryptWord decryptWord gen n bits fun k _ hct =>
+      (PMF.pure (some bits)) ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) :=
+  closeTo_roundTrip_textbookKeyGen encryptWord decryptWord gen n bits (some bits) fun k _ hct =>
     Encryption.bitwiseDecrypt_bitwiseEncrypt (fun b _ h => k.decrypt_encrypt b h) bits hct
 
 /-! ### Single-bit and multi-bit IND-CPA security from `QuadraticResiduosityHard` alone -/
