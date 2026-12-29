@@ -32,8 +32,9 @@ into ordinary existential second-order logic and preserves truth.
 
 ## Main definitions
 
-* `Cslib.Logic.ESO.Horn.Atom`, `Cslib.Logic.ESO.Horn.Clause`, `Cslib.Logic.ESO.Horn.Sentence`:
-  relation-variable atoms, guarded Horn clauses and SO∃-Horn sentences.
+* `Cslib.Logic.ESO.Horn.Atom`, `Cslib.Logic.ESO.Horn.Clause`,
+  `Cslib.Logic.ESO.Horn.Clause.Activates`, `Cslib.Logic.ESO.Horn.Sentence`: relation-variable
+  atoms, guarded Horn clauses, assignment-level clause activation, and SO∃-Horn sentences.
 * `Cslib.Logic.ESO.Horn.Sentence.Realize`, `Cslib.Logic.ESO.Horn.Sentence.IsQF`: truth and
   Grädel's quantifier-free restriction.
 * `Cslib.Logic.ESO.Horn.Sentence.consequence`, `Cslib.Logic.ESO.Horn.Sentence.leastModel`: the
@@ -103,6 +104,19 @@ structure Clause (L : Language.{u, v}) {V : Type} (arity : V → ℕ) where
 
 variable {L : Language.{u, v}} {L' : Language.{u, v}}
 
+/-- An assignment `v` activates a clause `C` under relations `R` when its guard and every body
+atom hold at `v`. -/
+@[expose]
+def Clause.Activates [L.Structure M] (C : Clause L arity)
+    (R : ∀ i, Set (Fin (arity i) → M)) (v : Fin C.width → M) : Prop :=
+  C.guard.Realize v ∧ ∀ a ∈ C.body, a.Holds R v
+
+/-- Clause activation is monotone in the interpretation of the relation variables. -/
+theorem Clause.Activates.mono [L.Structure M] {C : Clause L arity}
+    {R S : ∀ i, Set (Fin (arity i) → M)} (hRS : R ≤ S) {v : Fin C.width → M}
+    (h : C.Activates R v) : C.Activates S v :=
+  ⟨h.1, fun a ha => (h.2 a ha).mono hRS⟩
+
 /-- A clause holds under relations `R` when every assignment satisfying its guard and body
 satisfies its head; a goal clause forbids such assignments. -/
 @[expose]
@@ -110,6 +124,13 @@ def Clause.Holds [L.Structure M] (C : Clause L arity) (R : ∀ i, Set (Fin (arit
     Prop :=
   ∀ v : Fin C.width → M, C.guard.Realize v → (∀ a ∈ C.body, a.Holds R v) →
     C.head.elim False fun a => a.Holds R v
+
+/-- A clause holds iff every activating assignment satisfies its head. -/
+theorem Clause.holds_iff_activates [L.Structure M] (C : Clause L arity)
+    (R : ∀ i, Set (Fin (arity i) → M)) :
+    C.Holds R ↔ ∀ v : Fin C.width → M, C.Activates R v →
+      C.head.elim False fun a => a.Holds R v :=
+  forall_congr' fun _ => and_imp.symm
 
 /-- Replace the guard of a clause by its image under a formula translation. -/
 def Clause.mapGuard (f : ∀ {α : Type}, L.Formula α → L'.Formula α) (C : Clause L arity) :
@@ -175,11 +196,10 @@ its head and its guard and body hold under `R`. -/
 def consequence (Φ : Sentence L) (M : Type w) [L.Structure M] :
     (∀ i, Set (Fin (Φ.arity i) → M)) →o ∀ i, Set (Fin (Φ.arity i) → M) where
   toFun R i := {x | ∃ C ∈ Φ.clauses, ∃ a, C.head = some a ∧ ∃ v : Fin C.width → M,
-    C.guard.Realize v ∧ (∀ b ∈ C.body, b.Holds R v) ∧
-      (⟨a.rel, v ∘ a.args⟩ : Σ j, Fin (Φ.arity j) → M) = ⟨i, x⟩}
+    C.Activates R v ∧ (⟨a.rel, v ∘ a.args⟩ : Σ j, Fin (Φ.arity j) → M) = ⟨i, x⟩}
   monotone' R S hRS i := by
-    rintro x ⟨C, hC, a, ha, v, hg, hb, he⟩
-    exact ⟨C, hC, a, ha, v, hg, fun b hb' => (hb b hb').mono hRS, he⟩
+    rintro x ⟨C, hC, a, ha, v, hact, he⟩
+    exact ⟨C, hC, a, ha, v, hact.mono hRS, he⟩
 
 /-- The least relations closed under the definite clauses: the least fixed point of the
 immediate-consequence operator. -/
@@ -214,7 +234,7 @@ operator. -/
 theorem closed_iff_consequence_le (Φ : Sentence L) {R : ∀ i, Set (Fin (Φ.arity i) → M)} :
     Φ.Closed R ↔ Φ.consequence M R ≤ R := by
   constructor
-  · rintro hR i x ⟨C, hC, a, ha, v, hg, hb, he⟩
+  · rintro hR i x ⟨C, hC, a, ha, v, ⟨hg, hb⟩, he⟩
     have h := hR C hC (by simp only [ha, Option.isSome_some]) v hg hb
     rw [ha] at h
     cases he
@@ -223,7 +243,7 @@ theorem closed_iff_consequence_le (Φ : Sentence L) {R : ∀ i, Set (Fin (Φ.ari
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp hh
     rw [ha]
     change v ∘ a.args ∈ R a.rel
-    exact hR a.rel ⟨C, hC, a, ha, v, hg, hb, rfl⟩
+    exact hR a.rel ⟨C, hC, a, ha, v, ⟨hg, hb⟩, rfl⟩
 
 /-- The least model is below every closed family of relations. -/
 theorem leastModel_le (Φ : Sentence L) {R : ∀ i, Set (Fin (Φ.arity i) → M)}

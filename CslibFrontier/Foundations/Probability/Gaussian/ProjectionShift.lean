@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
-public import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import CslibFrontier.Foundations.MeasureTheory.Integral.CauchySchwarz
 import CslibFrontier.Foundations.Probability.Gaussian.Moments
 import CslibFrontier.Foundations.Probability.Gaussian.ProjectionMoments
@@ -20,7 +19,7 @@ import Mathlib.Probability.Distributions.Gaussian.Fernique
 # Translation estimates for linear and centered quadratic Gaussian weights
 
 The first two projection weights give bounds homogeneous in the direction
-and linear in the shift, independent of the size of the test derivative.
+and linear in the shift, for any bounded almost everywhere measurable test.
 -/
 
 public section
@@ -32,7 +31,7 @@ namespace Cslib.ForMathlib.ProbabilityTheory
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
   [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-  {v : E} {g g' : E → ℝ} {B L : ℝ}
+  {v : E} {g : E → ℝ} {B : ℝ}
 
 private theorem centered_memLp (u : E) :
     MemLp (fun x => ⟪u, x⟫ ^ 2 - ‖u‖ ^ 2) 2 (stdGaussian E) := by
@@ -78,17 +77,17 @@ private theorem projection_mul_bound {w : E → ℝ} (hw : MemLp w 2 (stdGaussia
   rw [mul_pow]
   exact h.trans (mul_le_mul_of_nonneg_right hs (sq_nonneg _))
 
-private theorem weight_bound {w w' : E → ℝ} {M C : ℝ} (hg : Continuous g)
-    (hb : ∀ x, ‖g x‖ ≤ B) (hd : ∀ x, HasLineDerivAt ℝ g (g' x) x v)
-    (hl : ∀ x, ‖g' x‖ ≤ L) (hw : ∀ x, HasLineDerivAt ℝ w (w' x) x v)
+private theorem weight_bound {w w' : E → ℝ} {M C : ℝ}
+    (hg : AEStronglyMeasurable g (stdGaussian E)) (hb : ∀ x, ‖g x‖ ≤ B)
+    (hw : ∀ x, HasLineDerivAt ℝ w (w' x) x v)
     (hi : MemLp w 2 (stdGaussian E)) (hj : Integrable w' (stdGaussian E))
     (hm : 0 ≤ M) (hs : (∫ x, w x ^ 2 ∂stdGaussian E) ≤ M ^ 2)
     (hc : (∫ x, |w' x| ∂stdGaussian E) ≤ C) :
     |∫ x, (g (x + v) - g x) * w x ∂stdGaussian E| ≤ B * (M * ‖v‖ + C) := by
   have hk : Integrable (fun x => w x * ⟪v, x⟫) (stdGaussian E) :=
     hi.integrable_mul (IsGaussian.memLp_two_id.const_inner v)
-  refine (abs_integral_sub_mul_stdGaussian_le hg hb hd hl hw (hi.integrable one_le_two)
-    hj hk).trans (mul_le_mul_of_nonneg_left ?_ ((norm_nonneg _).trans (hb 0)))
+  refine (abs_integral_sub_mul_stdGaussian_le hg hb hw (hi.integrable one_le_two)
+    (hk.sub hj)).trans (mul_le_mul_of_nonneg_left ?_ ((norm_nonneg _).trans (hb 0)))
   refine le_trans ?_ (add_le_add (projection_mul_bound hi hm hs v) hc)
   rw [← integral_add hk.abs hj.abs]
   exact integral_mono (hk.sub hj).abs (hk.abs.add hj.abs) fun _ => abs_sub _ _
@@ -99,21 +98,19 @@ private theorem line_inner (u v x : E) :
   exact (innerSL ℝ u).hasFDerivAt.hasLineDerivAt v
 
 /-- Weighted translation with a linear projection of the Gaussian. -/
-theorem abs_integral_sub_mul_inner_stdGaussian_le (hg : Continuous g)
-    (hb : ∀ x, ‖g x‖ ≤ B) (hd : ∀ x, HasLineDerivAt ℝ g (g' x) x v)
-    (hl : ∀ x, ‖g' x‖ ≤ L) (u : E) :
+theorem abs_integral_sub_mul_inner_stdGaussian_le
+    (hg : AEStronglyMeasurable g (stdGaussian E)) (hb : ∀ x, ‖g x‖ ≤ B) (u : E) :
     |∫ x, (g (x + v) - g x) * ⟪u, x⟫ ∂stdGaussian E| ≤ 2 * B * ‖u‖ * ‖v‖ := by
   rw [show 2 * B * ‖u‖ * ‖v‖ = B * (‖u‖ * ‖v‖ + ‖u‖ * ‖v‖) by ring]
-  refine weight_bound (w := fun x => ⟪u, x⟫) (w' := fun _ => ⟪u, v⟫) hg hb hd hl
+  refine weight_bound (w := fun x => ⟪u, x⟫) (w' := fun _ => ⟪u, v⟫) hg hb
     (line_inner u v) (IsGaussian.memLp_two_id.const_inner _) (integrable_const _)
     (norm_nonneg _) ?_ ?_
   · rw [integral_inner_pow_stdGaussian u _, integral_sq_gaussianReal, mul_one]
   · simpa using abs_real_inner_le_norm u v
 
 /-- Weighted translation with the centered square of a Gaussian projection. -/
-theorem abs_integral_sub_mul_centered_sq_stdGaussian_le (hg : Continuous g)
-    (hb : ∀ x, ‖g x‖ ≤ B) (hd : ∀ x, HasLineDerivAt ℝ g (g' x) x v)
-    (hl : ∀ x, ‖g' x‖ ≤ L) (u : E) :
+theorem abs_integral_sub_mul_centered_sq_stdGaussian_le
+    (hg : AEStronglyMeasurable g (stdGaussian E)) (hb : ∀ x, ‖g x‖ ≤ B) (u : E) :
     |∫ x, (g (x + v) - g x) * (⟪u, x⟫ ^ 2 - ‖u‖ ^ 2) ∂stdGaussian E| ≤
       4 * B * ‖u‖ ^ 2 * ‖v‖ := by
   let w' (x : E) := 2 * ⟪u, x⟫ * ⟪u, v⟫
@@ -121,7 +118,7 @@ theorem abs_integral_sub_mul_centered_sq_stdGaussian_le (hg : Continuous g)
     ((IsGaussian.integrable_id.const_inner u).const_mul 2).mul_const _
   rw [show 4 * B * ‖u‖ ^ 2 * ‖v‖ =
     B * (2 * ‖u‖ ^ 2 * ‖v‖ + 2 * ‖u‖ ^ 2 * ‖v‖) by ring]
-  refine weight_bound hg hb hd hl ?_ (centered_memLp u) hj (by positivity) ?_ ?_
+  refine weight_bound hg hb ?_ (centered_memLp u) hj (by positivity) ?_ ?_
   · intro x
     simpa [HasLineDerivAt, w'] using! ((line_inner u v x).pow 2).sub_const (‖u‖ ^ 2)
   · rw [centered_moment]
@@ -137,14 +134,9 @@ theorem abs_integral_sub_mul_centered_sq_stdGaussian_le (hg : Continuous g)
 -- a bound below one without using the oscillation of the test.
 private example :
     |∫ x, (cos (x + 1 / 10) - cos x) * (x ^ 2 - 1) ∂stdGaussian ℝ| ≤ 2 / 5 := by
-  have hd (x : ℝ) : HasLineDerivAt ℝ cos (-sin x * (1 / 10)) x (1 / 10) := by
-    simpa only [HasLineDerivAt, smul_eq_mul, zero_mul, add_zero, id_eq, one_mul] using
-      (((hasDerivAt_id (0 : ℝ)).mul_const (1 / 10)).const_add x).cos
-  have hb (x : ℝ) : ‖-sin x * (1 / 10)‖ ≤ 1 / 10 := by
-    rw [norm_mul, norm_neg, Real.norm_eq_abs, Real.norm_of_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 10)]
-    exact mul_le_of_le_one_left (by norm_num) (abs_sin_le_one x)
-  have h := abs_integral_sub_mul_centered_sq_stdGaussian_le continuous_cos
-    (fun x => (Real.norm_eq_abs _).trans_le (abs_cos_le_one x)) hd hb 1
+  have h := abs_integral_sub_mul_centered_sq_stdGaussian_le (v := (1 / 10 : ℝ))
+    continuous_cos.aestronglyMeasurable
+    (fun x => (Real.norm_eq_abs _).trans_le (abs_cos_le_one x)) 1
   simp only [Real.inner_apply, mul_one, one_mul, norm_one, one_pow] at h
   exact h.trans (by norm_num)
 

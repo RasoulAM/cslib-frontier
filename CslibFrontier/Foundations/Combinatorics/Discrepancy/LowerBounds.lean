@@ -64,19 +64,12 @@ theorem mul_card_le_card_mul_sq_matrixDiscrepancy {m n : Type*} [Fintype m] [Fin
       dsimp only [v]
       cases x j <;> norm_num
     simp only [h1, Finset.sum_const, card_univ, nsmul_eq_mul, mul_one]
-  have hrow_sq (i : m) : (A.mulVec v i) ^ 2 ≤ (matrixDiscrepancy A) ^ 2 := by
-    have h1 : |A.mulVec v i| ≤ matrixDiscrepancy A := by
-      rw [← hx]
-      exact abs_sum_mul_le_colorDiscrepancy A v i
-    have h2 : |A.mulVec v i| ^ 2 ≤ (matrixDiscrepancy A) ^ 2 :=
-      pow_le_pow_left₀ (abs_nonneg _) h1 2
-    rwa [sq_abs] at h2
   calc c * (Fintype.card n : ℝ)
       = c * (∑ j : n, v j ^ 2) := by rw [hv_sq]
     _ ≤ ∑ i : m, (A.mulVec v i) ^ 2 := hc v
-    _ ≤ ∑ _i : m, (matrixDiscrepancy A) ^ 2 := Finset.sum_le_sum fun i _ => hrow_sq i
-    _ = (Fintype.card m : ℝ) * (matrixDiscrepancy A) ^ 2 := by
-        rw [Finset.sum_const, card_univ, nsmul_eq_mul]
+    _ ≤ (Fintype.card m : ℝ) * colorDiscrepancy A v ^ 2 :=
+        sum_sq_mulVec_le_card_mul_sq_colorDiscrepancy A v
+    _ = (Fintype.card m : ℝ) * (matrixDiscrepancy A) ^ 2 := by rw [hx]
 
 private theorem sum_sq_mulVec_eq_dotProduct_gram {m n : Type*} [Fintype m] [Fintype n]
     (A : Matrix m n ℝ) (v : n → ℝ) :

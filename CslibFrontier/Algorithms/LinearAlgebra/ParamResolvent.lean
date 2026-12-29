@@ -63,15 +63,17 @@ beyond `N` are ignored (as in `Cslib.LinearAlgebra.SymPoly.evalRows`). Acceptanc
 ## Main definitions
 
 * `Cslib.LinearAlgebra.SymPoly.Term`, `Cslib.LinearAlgebra.SymPoly`, `SymPoly.toMvPolynomial`,
-  `SymPoly.eval`, `SymPoly.mul`, `SymPoly.normalize`, `SymPoly.isZero`.
+  `SymPoly.eval`, `SymPoly.mul`, `SymPoly.normalize`, `SymPoly.isZero`, `SymPoly.isZeroImpl`.
 * `Cslib.LinearAlgebra.SymPoly.evalRows`: the matrix of values of rows of term lists.
-* `Cslib.LinearAlgebra.adjCheck`.
+* `Cslib.LinearAlgebra.adjCheck`, `Cslib.LinearAlgebra.adjCheckImpl`.
 
 ## Main results
 
 * `Cslib.LinearAlgebra.SymPoly.toMvPolynomial_mul`, `toMvPolynomial_normalize`,
-  `toMvPolynomial_eq_zero_of_isZero`, `toMvPolynomial_eq_of_isZero_sub`.
-* `Cslib.LinearAlgebra.adjCheck_mul`, `Cslib.LinearAlgebra.adjCheck_inv`.
+  `toMvPolynomial_eq_zero_of_isZero`, `toMvPolynomial_eq_of_isZero_sub`,
+  `SymPoly.isZero_eq_isZeroImpl`.
+* `Cslib.LinearAlgebra.adjCheck_mul`, `Cslib.LinearAlgebra.adjCheck_inv`,
+  `Cslib.LinearAlgebra.adjCheck_eq_adjCheckImpl`.
 -/
 
 public section
@@ -225,85 +227,304 @@ private theorem toMvPolynomial_map_mul (t : Term) (Q : SymPoly) :
     simp only [mul, List.flatMap_cons, toMvPolynomial_append] at ih ⊢
     rw [ih, toMvPolynomial_cons, add_mul, toMvPolynomial_map_mul]
 
-/-- The polynomial of a keyed term list. -/
-private noncomputable abbrev keyedPoly (l : List (ℕ × Term)) : MvPolynomial ℕ ℚ :=
-  toMvPolynomial (l.map Prod.snd)
+/-- The sum of an additive term valuation over a keyed term list. -/
+private abbrev keyedSum {M : Type*} [AddCommMonoid M] (f : Term → M) (l : List (ℕ × Term)) : M :=
+  (l.map fun x => f x.2).sum
 
-private theorem keyedPoly_cons (x : ℕ × Term) (l : List (ℕ × Term)) :
-    keyedPoly (x :: l) = C x.2.coeff * (x.2.vars.map X).prod + keyedPoly l := by
-  simp [keyedPoly, toMvPolynomial_cons]
-
-/-- `merge` adds the polynomials. -/
-private theorem keyedPoly_merge : ∀ (n : ℕ) (xs ys : List (ℕ × Term)),
-    keyedPoly (normalize.merge n xs ys) = keyedPoly xs + keyedPoly ys
-  | 0, xs, ys => by simp [normalize.merge, keyedPoly]
-  | _ + 1, [], ys => by simp [normalize.merge, keyedPoly]
-  | _ + 1, x :: xs, [] => by simp [normalize.merge, keyedPoly]
-  | n + 1, x :: xs, y :: ys => by
+private theorem keyedSum_merge {M : Type*} [AddCommMonoid M] (f : Term → M)
+    (h0 : ∀ vs, f ⟨vs, 0⟩ = 0) (hadd : ∀ vs a b, f ⟨vs, a + b⟩ = f ⟨vs, a⟩ + f ⟨vs, b⟩) :
+    ∀ (n : ℕ) (xs ys : List (ℕ × Term)),
+      keyedSum f (normalize.merge n xs ys) = keyedSum f xs + keyedSum f ys
+  | 0, xs, ys => by simp [normalize.merge, keyedSum]
+  | _ + 1, [], ys => by simp [normalize.merge, keyedSum]
+  | _ + 1, x :: xs, [] => by simp [normalize.merge, keyedSum]
+  | n + 1, (kx, ⟨vx, cx⟩) :: xs, (ky, ⟨vy, cy⟩) :: ys => by
     unfold normalize.merge
     split_ifs with h₁ h₂ h₃
-    · rw [keyedPoly_merge, keyedPoly_cons, keyedPoly_cons, h₁.2]
-      have h0 : C x.2.coeff * (y.2.vars.map X).prod + C y.2.coeff * (y.2.vars.map X).prod =
-          (0 : MvPolynomial ℕ ℚ) := by rw [← add_mul, ← map_add, h₂, map_zero, zero_mul]
-      rw [add_add_add_comm, h0, zero_add]
-    · rw [keyedPoly_cons, keyedPoly_merge, keyedPoly_cons, keyedPoly_cons, h₁.2, map_add]
-      ring
-    · simp only [keyedPoly_cons, keyedPoly_merge]
-      ring
-    · simp only [keyedPoly_cons, keyedPoly_merge]
-      ring
+    · obtain ⟨_, rfl⟩ := h₁
+      simp only [keyedSum, List.map_cons, List.sum_cons, keyedSum_merge f h0 hadd n]
+      have hxy : f ⟨vx, cx⟩ + f ⟨vx, cy⟩ = 0 := by rw [← hadd, h₂, h0]
+      rw [add_add_add_comm, hxy, zero_add]
+    · obtain ⟨_, rfl⟩ := h₁
+      simp only [keyedSum, List.map_cons, List.sum_cons, keyedSum_merge f h0 hadd n, hadd]
+      rw [add_add_add_comm]
+    · simp only [keyedSum, List.map_cons, List.sum_cons, keyedSum_merge f h0 hadd n, add_assoc]
+    · simp only [keyedSum, List.map_cons, List.sum_cons, keyedSum_merge f h0 hadd n]
+      rw [add_left_comm]
 
-private theorem keyedPoly_mergePairs : ∀ ls : List (List (ℕ × Term)),
-    ((normalize.mergePairs ls).map keyedPoly).sum = (ls.map keyedPoly).sum
+private theorem keyedSum_mergePairs {M : Type*} [AddCommMonoid M] (f : Term → M)
+    (h0 : ∀ vs, f ⟨vs, 0⟩ = 0) (hadd : ∀ vs a b, f ⟨vs, a + b⟩ = f ⟨vs, a⟩ + f ⟨vs, b⟩) :
+    ∀ ls : List (List (ℕ × Term)),
+      ((normalize.mergePairs ls).map (keyedSum f)).sum = (ls.map (keyedSum f)).sum
   | a :: b :: rest => by
-    simp only [normalize.mergePairs, List.map_cons, List.sum_cons, keyedPoly_merge,
-      keyedPoly_mergePairs rest, add_assoc]
+    simp only [normalize.mergePairs, List.map_cons, List.sum_cons, keyedSum_merge f h0 hadd,
+      keyedSum_mergePairs f h0 hadd rest, add_assoc]
   | [] => rfl
   | [_] => rfl
 
-private theorem keyedPoly_mergeAll : ∀ (n : ℕ) (ls : List (List (ℕ × Term))),
-    keyedPoly (normalize.mergeAll n ls) = (ls.map keyedPoly).sum
+private theorem keyedSum_mergeAll {M : Type*} [AddCommMonoid M] (f : Term → M)
+    (h0 : ∀ vs, f ⟨vs, 0⟩ = 0) (hadd : ∀ vs a b, f ⟨vs, a + b⟩ = f ⟨vs, a⟩ + f ⟨vs, b⟩) :
+    ∀ (n : ℕ) (ls : List (List (ℕ × Term))),
+      keyedSum f (normalize.mergeAll n ls) = (ls.map (keyedSum f)).sum
   | 0, ls => by
-    simp only [normalize.mergeAll, keyedPoly, List.map_flatten, toMvPolynomial]
-    rw [List.sum_flatten, List.map_map, List.map_map]
+    simp only [normalize.mergeAll, keyedSum, List.map_flatten, List.sum_flatten, List.map_map]
     rfl
   | _ + 1, [] => rfl
   | _ + 1, [a] => by simp [normalize.mergeAll]
   | n + 1, a :: b :: rest => by
-    rw [normalize.mergeAll, keyedPoly_mergeAll n, keyedPoly_mergePairs]
+    rw [normalize.mergeAll, keyedSum_mergeAll f h0 hadd n, keyedSum_mergePairs f h0 hadd]
 
-private theorem keyedPoly_runs : ∀ l : List (ℕ × Term),
-    ((normalize.runs l).map keyedPoly).sum = keyedPoly l
+private theorem keyedSum_runs {M : Type*} [AddCommMonoid M] (f : Term → M) :
+    ∀ l : List (ℕ × Term), ((normalize.runs l).map (keyedSum f)).sum = keyedSum f l
   | [] => rfl
   | x :: xs => by
-    have ih := keyedPoly_runs xs
+    have ih := keyedSum_runs f xs
     unfold normalize.runs
     split
     · rename_i y r rs h
       rw [h] at ih
-      have h0 : keyedPoly [] = 0 := rfl
-      split_ifs <;> simp only [List.map_cons, List.sum_cons, keyedPoly_cons] at ih ⊢ <;>
-        rw [← ih] <;> simp [h0, add_assoc]
-    · rw [List.map_cons, List.sum_cons, ih, keyedPoly_cons, keyedPoly_cons]
-      simp [keyedPoly]
+      split_ifs <;> simp only [keyedSum, List.map_cons, List.sum_cons] at ih ⊢ <;>
+        rw [← ih] <;> simp [add_assoc]
+    · simp [keyedSum, ih]
 
-private theorem keyedPoly_keys (P : SymPoly) :
-    keyedPoly ((P.filter fun t => t.coeff ≠ 0).map fun t => (normalize.key t.vars, t)) =
-      toMvPolynomial P := by
+private theorem keyedSum_keys {M : Type*} [AddCommMonoid M] (f : Term → M)
+    (h0 : ∀ vs, f ⟨vs, 0⟩ = 0) (P : SymPoly) :
+    keyedSum f ((P.filter fun t => t.coeff ≠ 0).map fun t => (normalize.key t.vars, t)) =
+      (P.map f).sum := by
   induction P with
   | nil => rfl
   | cons t P ih =>
     by_cases ht : t.coeff = 0
-    · simp only [List.filter_cons, ht, ne_eq, not_true_eq_false, decide_false,
-        Bool.false_eq_true, ↓reduceIte, ih, toMvPolynomial_cons, map_zero, zero_mul, zero_add]
+    · rcases t with ⟨vs, c⟩
+      simp only at ht
+      subst ht
+      simp only [List.filter_cons, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+        ↓reduceIte, ih, List.map_cons, List.sum_cons, h0, zero_add]
     · simp only [List.filter_cons, ht, ne_eq, not_false_eq_true, decide_true, ↓reduceIte,
-        List.map_cons, keyedPoly_cons, ih, toMvPolynomial_cons]
+        List.map_cons, keyedSum, List.sum_cons] at ih ⊢
+      rw [ih]
+
+private theorem termSum_normalize {M : Type*} [AddCommMonoid M] (f : Term → M)
+    (h0 : ∀ vs, f ⟨vs, 0⟩ = 0) (hadd : ∀ vs a b, f ⟨vs, a + b⟩ = f ⟨vs, a⟩ + f ⟨vs, b⟩)
+    (P : SymPoly) : ((normalize P).map f).sum = (P.map f).sum := by
+  have hmap : ((normalize P).map f).sum =
+      keyedSum f (normalize.mergeAll P.length (normalize.runs
+        ((P.filter fun t => t.coeff ≠ 0).map fun t => (normalize.key t.vars, t)))) := by
+    simp [normalize, keyedSum, List.map_map, Function.comp_def]
+  rw [hmap, keyedSum_mergeAll f h0 hadd, keyedSum_runs, keyedSum_keys f h0]
 
 /-- `normalize` keeps the polynomial. -/
 @[simp] theorem toMvPolynomial_normalize (P : SymPoly) :
-    toMvPolynomial (normalize P) = toMvPolynomial P := by
-  change keyedPoly (normalize.mergeAll P.length _) = _
-  rw [keyedPoly_mergeAll, keyedPoly_runs, keyedPoly_keys]
+    toMvPolynomial (normalize P) = toMvPolynomial P :=
+  termSum_normalize (fun t => C t.coeff * (t.vars.map X).prod)
+    (fun _ => by simp) (fun _ _ _ => by rw [map_add, add_mul]) P
+
+/-- Total coefficient of terms whose variable list equals `vs` as written. -/
+private def coeffSum (vs : List ℕ) (P : SymPoly) : ℚ :=
+  (P.map fun t => if t.vars = vs then t.coeff else 0).sum
+
+/-- The `(key, vars)` comparison key of a keyed term. -/
+private abbrev termKey (x : ℕ × Term) : ℕ × List ℕ := (x.1, x.2.vars)
+
+private theorem keyLt_of_ne {x y : ℕ × Term} (hne : ¬(x.1 = y.1 ∧ x.2.vars = y.2.vars)) :
+    if normalize.le x y then Prod.Lex (· < ·) (· < ·) (termKey x) (termKey y)
+    else Prod.Lex (· < ·) (· < ·) (termKey y) (termKey x) := by
+  have htri := lt_trichotomy x.2.vars y.2.vars
+  have hlex := List.lex_eq_true_iff_lex (l₁ := y.2.vars) (l₂ := x.2.vars) (· < ·)
+  simp only [decide_eq_true_eq, List.lex_lt] at hlex
+  simp only [normalize.le, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Nat.blt_eq,
+    Nat.beq_eq, Prod.lex_iff]
+  split_ifs <;> grind
+
+/-- Invariant on sorted runs produced inside `normalize`. -/
+private def ValidRun (l : List (ℕ × Term)) : Prop :=
+  (l.map termKey).Pairwise (Prod.Lex (· < ·) (· < ·)) ∧
+    ∀ x ∈ l, x.1 = normalize.key x.2.vars ∧ x.2.coeff ≠ 0
+
+private theorem validRun_merge : ∀ (n : ℕ) (xs ys : List (ℕ × Term)),
+    xs.length + ys.length ≤ n → ValidRun xs → ValidRun ys →
+      ValidRun (normalize.merge n xs ys) ∧
+        ∀ k ∈ (normalize.merge n xs ys).map termKey,
+          k ∈ xs.map termKey ∨ k ∈ ys.map termKey
+  | 0, xs, ys, hn, _, _ => by cases xs <;> cases ys <;> simp_all [normalize.merge, ValidRun]
+  | _ + 1, [], ys, _, _, hy => ⟨hy, fun _ hk => Or.inr hk⟩
+  | _ + 1, x :: xs, [], _, hx, _ => ⟨hx, fun _ hk => Or.inl hk⟩
+  | n + 1, x :: xs, y :: ys, hn, hx, hy => by
+    have hxsV : ValidRun xs := ⟨(List.pairwise_cons.1 hx.1).2, fun z hz => hx.2 z (by grind)⟩
+    have hysV : ValidRun ys := ⟨(List.pairwise_cons.1 hy.1).2, fun z hz => hy.2 z (by grind)⟩
+    unfold normalize.merge
+    split_ifs with heq hc hle
+    · have := validRun_merge n xs ys (by grind) hxsV hysV
+      grind
+    · have := validRun_merge n xs ys (by grind) hxsV hysV
+      have hxy : termKey x = termKey y := Prod.ext heq.1 heq.2
+      simp only [ValidRun, List.map_cons, List.pairwise_cons, List.mem_cons] at hx hy this ⊢
+      grind
+    · have hxy := keyLt_of_ne heq
+      have := validRun_merge n xs (y :: ys) (by grind) hxsV hy
+      simp only [ValidRun, List.map_cons, List.pairwise_cons, List.mem_cons, hle, ↓reduceIte]
+        at hx hy hxy this ⊢
+      grind [-Prod.lex_iff, @Prod.Lex.trans ℕ (List ℕ) (· < ·) (· < ·)]
+    · have hyx := keyLt_of_ne heq
+      have := validRun_merge n (x :: xs) ys (by grind) hx hysV
+      simp only [ValidRun, List.map_cons, List.pairwise_cons, List.mem_cons, hle]
+        at hx hy hyx this ⊢
+      grind [-Prod.lex_iff, @Prod.Lex.trans ℕ (List ℕ) (· < ·) (· < ·)]
+
+private theorem validRun_runs : ∀ l : List (ℕ × Term),
+    (∀ x ∈ l, x.1 = normalize.key x.2.vars ∧ x.2.coeff ≠ 0) →
+      (∀ r ∈ normalize.runs l, ValidRun r) ∧ (normalize.runs l).length ≤ l.length
+  | [], _ => by simp [normalize.runs]
+  | x :: xs, hl => by
+    obtain ⟨ihV, ihL⟩ := validRun_runs xs fun z hz => hl z (List.mem_cons_of_mem _ hz)
+    have hsingle : ValidRun [x] := ⟨by simp, by simp [hl x List.mem_cons_self]⟩
+    unfold normalize.runs
+    split
+    · rename_i y r rs h
+      rw [h] at ihV ihL
+      split_ifs with hxy
+      · have h1 := ihV (y :: r) List.mem_cons_self
+        have h2 := hl x List.mem_cons_self
+        refine ⟨List.forall_mem_cons.2 ⟨?_, fun u hu => ihV u (List.mem_cons_of_mem _ hu)⟩,
+          by grind⟩
+        simp only [ValidRun, List.map_cons, List.pairwise_cons, List.mem_cons] at h1 ⊢
+        grind
+      · exact ⟨List.forall_mem_cons.2 ⟨hsingle, ihV⟩, by grind⟩
+    · exact ⟨List.forall_mem_cons.2 ⟨hsingle, ihV⟩, by grind⟩
+
+private theorem validRun_mergePairs : ∀ ls : List (List (ℕ × Term)),
+    (∀ r ∈ ls, ValidRun r) →
+      (∀ r ∈ normalize.mergePairs ls, ValidRun r) ∧
+        (normalize.mergePairs ls).length ≤ ls.length ∧
+        (2 ≤ ls.length → (normalize.mergePairs ls).length < ls.length)
+  | [] => fun _ => by simp [normalize.mergePairs]
+  | [a] => fun h => ⟨h, le_rfl, fun h2 => by simp at h2⟩
+  | a :: b :: rest => fun h => by
+    obtain ⟨ihV, ihL, _⟩ := validRun_mergePairs rest fun r hr =>
+      h r (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr))
+    exact ⟨List.forall_mem_cons.2 ⟨(validRun_merge (a.length + b.length) a b le_rfl
+      (h a List.mem_cons_self) (h b (List.mem_cons_of_mem _ List.mem_cons_self))).1, ihV⟩,
+      by grind [normalize.mergePairs], fun _ => by grind [normalize.mergePairs]⟩
+
+private theorem validRun_mergeAll : ∀ (n : ℕ) (ls : List (List (ℕ × Term))),
+    ls.length ≤ n → (∀ r ∈ ls, ValidRun r) → ValidRun (normalize.mergeAll n ls)
+  | 0, ls, hn, _ => by cases ls <;> simp_all [normalize.mergeAll, ValidRun]
+  | _ + 1, [], _, _ => by simp [normalize.mergeAll, ValidRun]
+  | _ + 1, [a], _, h => h a List.mem_cons_self
+  | n + 1, a :: b :: rest, hn, h => by
+    obtain ⟨hV, _, hlt⟩ := validRun_mergePairs (a :: b :: rest) h
+    exact validRun_mergeAll n _ (Nat.lt_succ_iff.1 ((hlt (by simp)).trans_le hn)) hV
+
+private theorem isZero_iff (P : SymPoly) : isZero P = true ↔ ∀ vs : List ℕ, coeffSum vs P = 0 := by
+  have hsum : ∀ vs, coeffSum vs (normalize P) = coeffSum vs P := fun vs =>
+    termSum_normalize (fun t => if t.vars = vs then t.coeff else 0)
+      (fun _ => by simp) (fun _ _ _ => by split_ifs <;> simp) P
+  refine ⟨fun h vs => by simpa [List.isEmpty_iff.1 h, coeffSum] using (hsum vs).symm,
+    fun hall => ?_⟩
+  obtain ⟨hR, hRL⟩ := validRun_runs
+    ((P.filter fun t => t.coeff ≠ 0).map fun t => (normalize.key t.vars, t)) fun _ hx => by
+      rcases List.mem_map.1 hx with ⟨_, ht, rfl⟩
+      exact ⟨rfl, of_decide_eq_true (List.mem_filter.1 ht).2⟩
+  have hV := validRun_mergeAll P.length _ (hRL.trans (by simpa using List.length_filter_le _ _)) hR
+  rw [isZero, List.isEmpty_iff, normalize]
+  cases hM : normalize.mergeAll P.length _ with
+  | nil => rfl
+  | cons x xs =>
+    rw [hM] at hV
+    have hhead := hV.2 x List.mem_cons_self
+    have hxs0 : (xs.map fun y => if y.2.vars = x.2.vars then y.2.coeff else 0).sum = 0 :=
+      List.sum_eq_zero fun _ hc => by
+        rcases List.mem_map.1 hc with ⟨y, hy, rfl⟩
+        have := (List.pairwise_cons.1 hV.1).1 (termKey y) (List.mem_map_of_mem hy)
+        have := hV.2 y (List.mem_cons_of_mem _ hy)
+        have := Std.Irrefl.irrefl (r := Prod.Lex (· < ·) (· < ·)) (termKey x)
+        grind
+    have htot := hall x.2.vars
+    rw [← hsum x.2.vars, normalize, hM] at htot
+    simp only [List.map_cons, coeffSum, List.map_map, Function.comp_def, List.sum_cons, ↓reduceIte,
+      hxs0, add_zero] at htot
+    exact (hhead.2 htot).elim
+
+/-- Shared empty coefficient map (allocated once as a closed constant). -/
+private def emptyMap : Std.HashMap (List ℕ) ℚ := Std.HashMap.emptyWithCapacity 0
+
+/-- Update a coefficient map by adding `c` to monomial `vs`, erasing entries that cancel to `0`. -/
+private def addCoeff (m : Std.HashMap (List ℕ) ℚ) (vs : List ℕ) (c : ℚ) :
+    Std.HashMap (List ℕ) ℚ :=
+  if c = 0 then m
+  else
+    let s := m.getD vs 0 + c
+    if s = 0 then m.erase vs else m.insert vs s
+
+/-- Tail-recursive accumulation of all terms of `P` into a coefficient map. -/
+private def accumPoly (m : Std.HashMap (List ℕ) ℚ) : SymPoly → Std.HashMap (List ℕ) ℚ
+  | [] => m
+  | t :: P => accumPoly (addCoeff m t.vars t.coeff) P
+
+/-- Every stored coefficient in the accumulator map is nonzero. -/
+private def ValidMap (m : Std.HashMap (List ℕ) ℚ) : Prop :=
+  ∀ vs : List ℕ, m[vs]? ≠ some 0
+
+private theorem validMap_empty : ValidMap emptyMap := fun _ => by simp [emptyMap]
+
+private theorem addCoeff_spec {m : Std.HashMap (List ℕ) ℚ} (hm : ValidMap m)
+    (vs : List ℕ) (c : ℚ) :
+    ValidMap (addCoeff m vs c) ∧
+      ∀ ws, (addCoeff m vs c).getD ws 0 = m.getD ws 0 + if vs = ws then c else 0 := by
+  dsimp only [addCoeff]
+  split_ifs with hc hs
+  · exact ⟨hm, fun ws => by simp [hc]⟩
+  · refine ⟨fun ws => ?_, fun ws => ?_⟩
+    · rw [Std.HashMap.getElem?_erase]
+      split_ifs <;> simp [hm ws]
+    · by_cases h : vs = ws
+      · simp [← h, hs]
+      · simp [Std.HashMap.getD_erase, beq_eq_false_iff_ne.2 h, h]
+  · refine ⟨fun ws => ?_, fun ws => ?_⟩
+    · rw [Std.HashMap.getElem?_insert]
+      split_ifs <;> simp [hs, hm ws]
+    · by_cases h : vs = ws
+      · simp [← h]
+      · simp [Std.HashMap.getD_insert, beq_eq_false_iff_ne.2 h, h]
+
+private theorem accumPoly_spec (P : SymPoly) :
+    ∀ {m : Std.HashMap (List ℕ) ℚ}, ValidMap m →
+      ValidMap (accumPoly m P) ∧
+        ∀ ws, (accumPoly m P).getD ws 0 = m.getD ws 0 + coeffSum ws P := by
+  induction P with
+  | nil => exact fun hm => ⟨hm, fun ws => by simp [accumPoly, coeffSum]⟩
+  | cons t P ih =>
+    intro m hm
+    obtain ⟨hm1, hg1⟩ := addCoeff_spec hm t.vars t.coeff
+    obtain ⟨hm2, hg2⟩ := ih hm1
+    exact ⟨hm2, fun ws => by simp [accumPoly, hg2 ws, hg1 ws, coeffSum, add_assoc]⟩
+
+private theorem isEmpty_iff_forall_getD {m : Std.HashMap (List ℕ) ℚ} (hm : ValidMap m) :
+    m.isEmpty = true ↔ ∀ vs, m.getD vs 0 = 0 := by
+  rw [Std.HashMap.isEmpty_iff_forall_contains]
+  refine forall_congr' fun vs => ?_
+  rw [Std.HashMap.contains_eq_isSome_getElem?, Std.HashMap.getD_eq_getD_getElem?]
+  cases h : m[vs]? with
+  | none => simp
+  | some c => exact by simp [show c ≠ 0 from fun hc => hm vs (hc ▸ h)]
+
+/-- Compiler backend for `SymPoly.isZero` avoiding base-64 key exponentiation (`64 ^ v`).
+Performs a single pass of `P.length` `Std.HashMap` updates keyed by exact variable lists, erasing
+canceling keys and checking whether the resulting map is empty (expected/amortized lookup and
+update cost is subject to `Std.HashMap` hash collisions, and total work scales with term count,
+variable-list lengths, and arbitrary-precision `ℚ` coefficient bit-lengths). -/
+def isZeroImpl (P : SymPoly) : Bool :=
+  (accumPoly emptyMap P).isEmpty
+
+/-- `SymPoly.isZero` equals `SymPoly.isZeroImpl` for every term list. -/
+@[csimp] theorem isZero_eq_isZeroImpl : @isZero = @isZeroImpl := by
+  funext P
+  apply Bool.eq_iff_iff.2
+  obtain ⟨hV, hG⟩ := accumPoly_spec P validMap_empty
+  rw [isZero_iff, isZeroImpl, isEmpty_iff_forall_getD hV]
+  refine forall_congr' fun vs => ?_
+  rw [hG vs]
+  simp [emptyMap, Std.HashMap.getD_emptyWithCapacity]
 
 /-- Terms cancel when another monomial with the same key stands between them: `x₀ ^ 64` and `x₁`
 both have the key `64`. -/
@@ -395,6 +616,219 @@ where
   residual (r j : ℕ) : SymPoly :=
     ((List.range N).flatMap fun c => mul (entry M r c) (entry Y c j)) ++
       (if r = j then scale (-1) D else [])
+
+private def accumTermMul (m : Std.HashMap (List ℕ) ℚ) (t : Term) :
+    SymPoly → Std.HashMap (List ℕ) ℚ
+  | [] => m
+  | u :: Q => accumTermMul (addCoeff m (mul.mergeVars t.vars u.vars) (t.coeff * u.coeff)) t Q
+
+private def accumMul (m : Std.HashMap (List ℕ) ℚ) :
+    SymPoly → SymPoly → Std.HashMap (List ℕ) ℚ
+  | [], _ => m
+  | _, [] => m
+  | t :: P, Q => accumMul (accumTermMul m t Q) P Q
+
+@[specialize] private def takeMapArr {α β : Type} (f : α → β) :
+    ℕ → List α → Array β → Array β
+  | 0, _, acc => acc
+  | _, [], acc => acc
+  | k + 1, a :: as, acc => takeMapArr f k as (acc.push (f a))
+
+private def toSparseRow (N : ℕ) (row : List SymPoly) : Array (ℕ × SymPoly) :=
+  go 0 row #[]
+where
+  go (c : ℕ) : List SymPoly → Array (ℕ × SymPoly) → Array (ℕ × SymPoly)
+    | [], acc => acc
+    | p :: ps, acc =>
+      if c < N then
+        go (c + 1) ps (if p.isEmpty then acc else acc.push (c, p))
+      else acc
+
+private def toDenseMat (N : ℕ) (rows : List (List SymPoly)) : Array (Array SymPoly) :=
+  takeMapArr (fun row => takeMapArr id N row #[]) N rows #[]
+
+private def toSparseMat (N : ℕ) (rows : List (List SymPoly)) : Array (Array (ℕ × SymPoly)) :=
+  takeMapArr (toSparseRow N) N rows #[]
+
+private def accumRowDot (mRow : Array (ℕ × SymPoly)) (yArr : Array (Array SymPoly)) (j : ℕ)
+    (i : ℕ) (acc : Std.HashMap (List ℕ) ℚ) : Std.HashMap (List ℕ) ℚ :=
+  if h : i < mRow.size then
+    let p := mRow[i]
+    accumRowDot mRow yArr j (i + 1) (accumMul acc p.2 ((yArr.getD p.1 #[]).getD j []))
+  else acc
+termination_by mRow.size - i
+
+@[inline] private def checkEntry (mRow : Array (ℕ × SymPoly)) (yArr : Array (Array SymPoly))
+    (negD : SymPoly) (r j : ℕ) : Bool :=
+  (accumPoly (accumRowDot mRow yArr j 0 emptyMap) (if r = j then negD else [])).isEmpty
+
+private def checkCols (N : ℕ) (mRow : Array (ℕ × SymPoly)) (yArr : Array (Array SymPoly))
+    (negD : SymPoly) (r j : ℕ) : Bool :=
+  if j < N then
+    if checkEntry mRow yArr negD r j then checkCols N mRow yArr negD r (j + 1) else false
+  else true
+termination_by N - j
+
+private def checkRows (N : ℕ) (mArr : Array (Array (ℕ × SymPoly)))
+    (yArr : Array (Array SymPoly)) (negD : SymPoly) (r : ℕ) : Bool :=
+  if r < N then
+    if checkCols N (mArr.getD r #[]) yArr negD r 0 then checkRows N mArr yArr negD (r + 1)
+    else false
+  else true
+termination_by N - r
+
+/-- Compiler backend for `adjCheck` avoiding `O(N)` `List.getD` indexing inside the `N^3` product
+loop and base-64 key exponentiation in `SymPoly.isZero`. Materializes the leading `N × N`
+submatrices of `M` (as sparse non-empty row entries) and `Y` (as dense arrays) once in at most
+`O(N^2)` list traversals, then checks the `N^2` entries (exiting early on `false`) in at most `N`
+row lookups and `N * nnz(M) <= N^3` matrix-entry product steps (constant-factor array reads each),
+accumulating term products directly into a `Std.HashMap` keyed by exact variable lists
+(expected/amortized lookup and update cost is subject to `Std.HashMap` hash collisions, and term
+work scales with polynomial term counts, variable-list lengths, and arbitrary-precision `ℚ`
+coefficient bit-lengths). -/
+def adjCheckImpl (N : ℕ) (M Y : List (List SymPoly)) (D : SymPoly) : Bool :=
+  let mArr := toSparseMat N M
+  let yArr := toDenseMat N Y
+  let negD := scale (-1) D
+  checkRows N mArr yArr negD 0
+
+private theorem accumTermMul_spec (t : Term) (Q : SymPoly) :
+    ∀ {m : Std.HashMap (List ℕ) ℚ}, ValidMap m →
+      ValidMap (accumTermMul m t Q) ∧
+        ∀ ws, (accumTermMul m t Q).getD ws 0 = m.getD ws 0 +
+          coeffSum ws (Q.map fun u => ⟨mul.mergeVars t.vars u.vars, t.coeff * u.coeff⟩) := by
+  induction Q with
+  | nil => exact fun hm => ⟨hm, fun ws => by simp [accumTermMul, coeffSum]⟩
+  | cons u Q ih =>
+    intro m hm
+    obtain ⟨hV1, hG1⟩ := addCoeff_spec hm (mul.mergeVars t.vars u.vars) (t.coeff * u.coeff)
+    obtain ⟨hV2, hG2⟩ := ih hV1
+    exact ⟨hV2, fun ws => by simp [accumTermMul, hG2 ws, hG1 ws, coeffSum, add_assoc]⟩
+
+private theorem accumMul_spec (m : Std.HashMap (List ℕ) ℚ) (P Q : SymPoly) (hm : ValidMap m) :
+    ValidMap (accumMul m P Q) ∧
+      ∀ ws, (accumMul m P Q).getD ws 0 = m.getD ws 0 + coeffSum ws (mul P Q) := by
+  fun_induction accumMul m P Q with
+  | case1 => exact ⟨hm, fun _ => by simp [mul, coeffSum]⟩
+  | case2 P m => exact ⟨hm, fun _ => by simp [show mul P [] = [] from by simp [mul], coeffSum]⟩
+  | case3 m t P Q _ ih =>
+    obtain ⟨hV1, hG1⟩ := accumTermMul_spec t Q hm
+    obtain ⟨hV2, hG2⟩ := ih hV1
+    exact ⟨hV2, fun ws => by simp [hG2 ws, hG1 ws, mul, coeffSum, add_assoc]⟩
+
+private theorem takeMapArr_eq {α β : Type} (f : α → β) :
+    ∀ (k : ℕ) (l : List α) (acc : Array β),
+      takeMapArr f k l acc = acc ++ ((l.take k).map f).toArray
+  | 0, _, acc => by simp [takeMapArr]
+  | _ + 1, [], acc => by simp [takeMapArr]
+  | k + 1, a :: as, acc => by
+    rw [takeMapArr, takeMapArr_eq f k as, List.take_succ_cons, List.map_cons,
+      List.toArray_cons, ← Array.append_assoc, Array.push_eq_append]
+
+private theorem getD_toDenseMat {N c j : ℕ} (Y : List (List SymPoly)) (hc : c < N) (hj : j < N) :
+    ((toDenseMat N Y).getD c #[]).getD j [] = entry Y c j := by
+  simp only [toDenseMat, takeMapArr_eq, Array.empty_append, entry, Array.getD_eq_getD_getElem?,
+    List.getD_eq_getElem?_getD, List.getElem?_toArray, List.getElem?_map, List.getElem?_take,
+    hc, ↓reduceIte]
+  cases Y[c]? <;> simp [List.getElem?_toArray, hj]
+
+private theorem getD_toSparseMat {N r : ℕ} (M : List (List SymPoly)) (hr : r < N) :
+    (toSparseMat N M).getD r #[] = toSparseRow N (M.getD r []) := by
+  simp only [toSparseMat, takeMapArr_eq, Array.empty_append, Array.getD_eq_getD_getElem?,
+    List.getD_eq_getElem?_getD, List.getElem?_toArray, List.getElem?_map, List.getElem?_take,
+    hr, ↓reduceIte]
+  cases M[r]? <;> rfl
+
+private theorem toSparseRow_go_sum (N : ℕ) (f : ℕ → SymPoly) (ws : List ℕ) :
+    ∀ (c : ℕ) (ps : List SymPoly) (acc : Array (ℕ × SymPoly)),
+      ((toSparseRow.go N c ps acc).toList.map fun p => coeffSum ws (mul p.2 (f p.1))).sum =
+        (acc.toList.map fun p => coeffSum ws (mul p.2 (f p.1))).sum +
+          coeffSum ws ((List.range (N - c)).flatMap fun k => mul (ps.getD k []) (f (c + k)))
+  | c, [], acc => by
+    have hz : ((List.range (N - c)).flatMap fun k => mul [] (f (c + k))) = [] :=
+      List.flatMap_eq_nil_iff.2 fun _ _ => rfl
+    simp [toSparseRow.go, hz, coeffSum]
+  | c, p :: ps, acc => by
+    unfold toSparseRow.go
+    by_cases hc : c < N
+    · rw [ite_eq_left hc, toSparseRow_go_sum N f ws (c + 1) ps,
+        show N - c = (N - (c + 1)) + 1 by omega, List.range_succ_eq_map, List.flatMap_cons,
+        List.flatMap_map]
+      split_ifs with hp
+      · simp [List.isEmpty_iff.1 hp, mul, coeffSum, Nat.add_assoc, Nat.add_comm 1]
+      · simp [coeffSum, Nat.add_comm 1, add_assoc]
+    · rw [ite_eq_right hc, show N - c = 0 by omega]
+      simp [coeffSum]
+
+private theorem accumRowDot_spec (mRow : Array (ℕ × SymPoly)) (yArr : Array (Array SymPoly))
+    (j i : ℕ) (acc : Std.HashMap (List ℕ) ℚ) (hacc : ValidMap acc) :
+    ValidMap (accumRowDot mRow yArr j i acc) ∧
+      ∀ ws, (accumRowDot mRow yArr j i acc).getD ws 0 = acc.getD ws 0 +
+        ((mRow.toList.drop i).map fun p =>
+          coeffSum ws (mul p.2 ((yArr.getD p.1 #[]).getD j []))).sum := by
+  fun_induction accumRowDot mRow yArr j i acc with
+  | case1 i acc hi p ih =>
+    obtain ⟨hV1, hG1⟩ := accumMul_spec acc p.2 ((yArr.getD p.1 #[]).getD j []) hacc
+    obtain ⟨hV2, hG2⟩ := ih hV1
+    exact ⟨hV2, fun ws => by
+      rw [hG2 ws, hG1 ws, List.drop_eq_getElem_cons (i := i) (by simpa using hi),
+        List.map_cons, List.sum_cons, add_assoc]
+      rfl⟩
+  | case2 i acc hi =>
+    exact ⟨hacc, fun _ => by
+      rw [List.drop_eq_nil_of_le (by simpa using Nat.le_of_not_lt hi)]
+      simp⟩
+
+private theorem checkEntry_eq {N r j : ℕ} (M Y : List (List SymPoly)) (D : SymPoly) (hj : j < N) :
+    checkEntry (toSparseRow N (M.getD r [])) (toDenseMat N Y) (scale (-1) D) r j =
+      isZero (adjCheck.residual N M Y D r j) := by
+  apply Bool.eq_iff_iff.2
+  obtain ⟨hV0, hG0⟩ :=
+    accumRowDot_spec (toSparseRow N (M.getD r [])) (toDenseMat N Y) j 0 emptyMap validMap_empty
+  obtain ⟨hV1, hG1⟩ := accumPoly_spec (if r = j then scale (-1) D else []) hV0
+  rw [checkEntry, isEmpty_iff_forall_getD hV1, isZero_iff]
+  refine forall_congr' fun ws => ?_
+  have hsr := toSparseRow_go_sum N (fun c => ((toDenseMat N Y).getD c #[]).getD j []) ws 0
+    (M.getD r []) #[]
+  simp only [List.map_nil, List.sum_nil, zero_add, Nat.sub_zero] at hsr
+  rw [hG1 ws, hG0 ws, List.drop_zero, show (toSparseRow N (M.getD r [])).toList =
+    (toSparseRow.go N 0 (M.getD r []) #[]).toList from rfl, hsr,
+    List.flatMap_congr fun c hc => by rw [getD_toDenseMat Y (List.mem_range.1 hc) hj]]
+  simp [emptyMap, Std.HashMap.getD_emptyWithCapacity, adjCheck.residual, entry, coeffSum]
+
+private theorem boundedAll_eq {N : ℕ} {loop step : ℕ → Bool} {P : ℕ → Prop}
+    (hloop : ∀ i, loop i = if i < N then if step i then loop (i + 1) else false else true)
+    (hstep : ∀ i < N, step i = true ↔ P i) :
+    ∀ i, loop i = true ↔ ∀ k, i ≤ k → k < N → P k := by
+  intro i
+  rw [hloop i]
+  split_ifs with hi hs
+  · rw [boundedAll_eq hloop hstep (i + 1)]
+    have hp := (hstep i hi).1 hs
+    exact ⟨fun h k hik hk => (eq_or_lt_of_le hik).elim (· ▸ hp) (fun hlt => h k hlt hk),
+      fun h k hik hk => h k (by omega) hk⟩
+  · exact ⟨by simp, fun h => hs ((hstep i hi).2 (h i le_rfl hi))⟩
+  · exact ⟨fun _ k _ _ => by omega, fun _ => rfl⟩
+termination_by i => N - i
+
+private theorem checkCols_eq (N : ℕ) (M Y : List (List SymPoly)) (D : SymPoly) (r j : ℕ) :
+    checkCols N (toSparseRow N (M.getD r [])) (toDenseMat N Y) (scale (-1) D) r j = true ↔
+      ∀ k, j ≤ k → k < N → isZero (adjCheck.residual N M Y D r k) = true :=
+  boundedAll_eq (fun i => by rw [checkCols]) (fun k hk => by rw [checkEntry_eq M Y D hk]) j
+
+private theorem checkRows_eq (N : ℕ) (M Y : List (List SymPoly)) (D : SymPoly) (r : ℕ) :
+    checkRows N (toSparseMat N M) (toDenseMat N Y) (scale (-1) D) r = true ↔
+      ∀ i, r ≤ i → i < N → ∀ j < N, isZero (adjCheck.residual N M Y D i j) = true :=
+  boundedAll_eq (fun i => by rw [checkRows]) (fun i hi => by
+    rw [getD_toSparseMat M hi, checkCols_eq]
+    exact ⟨fun h j hj => h j (Nat.zero_le _) hj, fun h j _ hj => h j hj⟩) r
+
+/-- `adjCheck` equals `adjCheckImpl` for all dimensions, row matrices, and denominators. -/
+@[csimp] theorem adjCheck_eq_adjCheckImpl : @adjCheck = @adjCheckImpl := by
+  funext N M Y D
+  apply Bool.eq_iff_iff.2
+  simp only [adjCheck, adjCheckImpl, List.all_eq_true, List.mem_range, checkRows_eq]
+  exact ⟨fun h r _ hr j hj => h r hr j hj, fun h r hr j hj => h r (Nat.zero_le _) hr j hj⟩
 
 variable {K : Type*} [CommRing K] [Algebra ℚ K]
 

@@ -111,6 +111,29 @@ register_result "dechter-meiri-pearl-stp-minimal-network" where
     matrix gives each pair of time-points one interval, where the source's networks may give \
     several. No running-time claim."
 
+register_result "murota-integer-schedule-distance-representation" where
+  title := "Canonical distance bounds represent closed integer schedule families (Murota 2003)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Murota2003,
+      theorem := "Proposition 5.3 (1) and the integer membership consequence of (2)",
+      locator := "Section 5.3, Proposition 5.3 and equation (5.8), p. 124" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.exists_isLUB_scheduleDifferences,
+    Cslib.Algorithms.TemporalNetworks.mem_iff_isFeasiblePotential_of_isLUB_scheduleDifferences
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent Codex source check at 4b488a5d2780 against Murota (SIAM, 2003), \
+    p. 124 (PDF p. 143), Proposition 5.3, equation (5.8), and its proof. Evidence: \
+    https://github.com/brandonweeks/cslib-frontier/commit/8ae7bec5460aefbeb112205971c95f902ce49ebc."
+  scope := "For every nonempty family of integer schedules, the least upper bounds of the \
+    target-minus-source differences in WithTop ℤ have zero diagonal and satisfy the directed \
+    triangle inequality. On a finite vertex type, pointwise min and max closure and uniform \
+    integer shift closure give equality of the family with the integer feasible potentials of \
+    its distance graph. Closure under both unit shifts in the source gives all integer shifts \
+    by iteration. Coverage of part (2) is restricted to integer membership."
+
 register_result "morris-stn-dispatchability" where
   title := "A simple temporal network is dispatchable iff joined time-points have vee-paths \
     (after Morris 2016)"

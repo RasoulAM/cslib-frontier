@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.PushRelabel
+import CslibFrontier.Foundations.Data.Fin.FoldSum
 import CslibFrontier.Foundations.Data.Finset.Update
 import CslibFrontier.Foundations.Data.List.Finset
+import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Tactic.Ring
@@ -55,8 +57,8 @@ combinatorial operation/potential bounds, not machine running times.
 * `Cslib.Algorithms.Lean.MaxFlow.Network.RelabelToFront.Before`, `TopoOrder`, `RTFState`,
   `RTFState.init`, `RTFInv`, `rtfMeasure`, `rtfFuel`, `rtfLoop`.
 * `Cslib.Algorithms.Lean.MaxFlow.RelabelToFrontOutput`, `relabelToFrontWith`,
-  `relabelToFront`, `relabelToFrontDense`, `relabelToFrontExact`, `tabulateCA`, `tabulateRTF`,
-  `nonTermFin`.
+  `relabelToFront`, `relabelToFrontImpl`, `relabelToFrontDense`, `relabelToFrontExact`,
+  `tabulateCA`, `tabulateRTF`, `nonTermFin`.
 
 ## Main results
 
@@ -76,6 +78,8 @@ combinatorial operation/potential bounds, not machine running times.
   `2 |V|²` relabels, `2 |V| |E|` saturating pushes,
   `(|V| - 2) * ((|V| - 2) * (2 |V| - 1) + 1) ≤ 2 |V|³` nonsaturating pushes, and `4 |V|³` total
   push/relabel operations.
+* `Cslib.Algorithms.Lean.MaxFlow.relabelToFront_eq_relabelToFrontImpl`: unconditional `@[csimp]`
+  equivalence replacing per-step tabulation in `relabelToFront` with incremental flat-array state.
 * `Cslib.Algorithms.Lean.MaxFlow.relabelToFront_correct`, `relabelToFrontDense_correct`,
   `relabelToFrontExact_correct`: executable `Fin n` specializations with the same correctness and
   push/relabel operation-count bounds.
@@ -1232,11 +1236,376 @@ theorem mem_nonTermFin {n : ℕ} (N : Network (Fin n)) (v : Fin n) :
     v ∈ nonTermFin N ↔ v ≠ N.s ∧ v ≠ N.t := by
   simp [nonTermFin]
 
+private structure RtfArrState (n : ℕ) where
+  flow : Array ℕ
+  excess : Array ℤ
+  height : Array ℕ
+  cur : Array (List (Fin n))
+  hflow : flow.size = n * n
+  hexcess : excess.size = n
+  hht : height.size = n
+  hcur : cur.size = n
+
+private structure RtfArrInv {n : ℕ} (N : Network (Fin n)) (adj : Fin n → List (Fin n))
+    (cap : Array ℕ) (adjArr : Array (List (Fin n))) (st : RtfArrState n) (s : CAState N) :
+    Prop where
+  hcap : cap.size = n * n
+  hadj : adjArr.size = n
+  cap_eq : ∀ u v : Fin n,
+    cap[u.val * n + v.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) hcap.symm) = N.cap u v
+  adj_eq : ∀ u : Fin n, adjArr[u.val]'(lt_of_lt_of_eq u.isLt hadj.symm) = adj u
+  flow_eq : ∀ u v : Fin n,
+    st.flow[u.val * n + v.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) st.hflow.symm) =
+      s.pr.flow u v
+  excess_eq : ∀ u : Fin n, st.excess[u.val]'(lt_of_lt_of_eq u.isLt st.hexcess.symm) =
+    s.pr.flow.excess u
+  height_eq : ∀ u : Fin n, st.height[u.val]'(lt_of_lt_of_eq u.isLt st.hht.symm) = s.pr.height u
+  cur_eq : ∀ u : Fin n, st.cur[u.val]'(lt_of_lt_of_eq u.isLt st.hcur.symm) = s.cur u
+
+@[inline] private def arrResCap (n : ℕ) (cap flow : Array ℕ)
+    (hcap : cap.size = n * n) (hflow : flow.size = n * n) (u v : Fin n) : ℕ :=
+  let uv := u.val * n + v.val
+  let vu := v.val * n + u.val
+  (cap[uv]'(lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) hcap.symm) -
+    flow[uv]'(lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) hflow.symm)) +
+    flow[vu]'(lt_of_lt_of_eq (List.mul_add_lt_sq v.isLt u.isLt) hflow.symm)
+
+private theorem arrResCap_eq {n : ℕ} {N : Network (Fin n)} {cap flow : Array ℕ}
+    {hcap : cap.size = n * n} {hflow : flow.size = n * n} {f : N.Preflow}
+    (hc : ∀ x y : Fin n,
+      cap[x.val * n + y.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq x.isLt y.isLt) hcap.symm) =
+        N.cap x y)
+    (hf : ∀ x y : Fin n,
+      flow[x.val * n + y.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq x.isLt y.isLt) hflow.symm) =
+        f x y)
+    (u v : Fin n) : arrResCap n cap flow hcap hflow u v = f.resCap u v := by
+  simp only [arrResCap, Preflow.resCap, hc, hf]
+
+@[inline] private def pushExcess (n : ℕ) (excess : Array ℤ) (hexcess : excess.size = n)
+    (u v : Fin n) (δ : ℕ) : Array ℤ :=
+  let exu := excess[u.val]'(lt_of_lt_of_eq u.isLt hexcess.symm)
+  let exv := excess[v.val]'(lt_of_lt_of_eq v.isLt hexcess.symm)
+  let excess₁ := excess.set u.val (exu - (δ : ℤ)) (lt_of_lt_of_eq u.isLt hexcess.symm)
+  excess₁.set v.val (exv + (δ : ℤ))
+    (lt_of_lt_of_eq v.isLt (by simpa [excess₁] using hexcess.symm))
+
+private def relabelMinLoop (n : ℕ) (cap flow height : Array ℕ)
+    (hcap : cap.size = n * n) (hflow : flow.size = n * n) (hht : height.size = n)
+    (u : Fin n) (v : ℕ) (found : Bool) (best : ℕ) : ℕ :=
+  if hv : v < n then
+    if 0 < arrResCap n cap flow hcap hflow u ⟨v, hv⟩ then
+      let h := height[v]'(lt_of_lt_of_eq hv hht.symm)
+      relabelMinLoop n cap flow height hcap hflow hht u (v + 1) true
+        (if found then min best h else h)
+    else
+      relabelMinLoop n cap flow height hcap hflow hht u (v + 1) found best
+  else
+    if found then best + 1 else height[u.val]'(lt_of_lt_of_eq u.isLt hht.symm)
+termination_by n - v
+
+private theorem relabelMinLoop_eq {n : ℕ} {N : Network (Fin n)} {cap flow height : Array ℕ}
+    {hcap : cap.size = n * n} {hflow : flow.size = n * n} {hht : height.size = n}
+    {f : N.Preflow} {h : Fin n → ℕ}
+    (hc : ∀ x y : Fin n,
+      cap[x.val * n + y.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq x.isLt y.isLt) hcap.symm) =
+        N.cap x y)
+    (hf : ∀ x y : Fin n,
+      flow[x.val * n + y.val]'(lt_of_lt_of_eq (List.mul_add_lt_sq x.isLt y.isLt) hflow.symm) =
+        f x y)
+    (hh : ∀ x : Fin n, height[x.val]'(lt_of_lt_of_eq x.isLt hht.symm) = h x)
+    (u : Fin n) (v : ℕ) (found : Bool) (best : ℕ)
+    (hinv : ∀ m : ℕ, (found = true ∧ best ≤ m) ↔
+      ∃ w : Fin n, w.val < v ∧ 0 < f.resCap u w ∧ h w ≤ m) :
+    relabelMinLoop n cap flow height hcap hflow hht u v found best = f.relabelHeight h u := by
+  rw [relabelMinLoop]
+  by_cases hv : v < n
+  · simp only [hv, ↓reduceDIte, arrResCap_eq hc hf u ⟨v, hv⟩, hh ⟨v, hv⟩]
+    have hsplit (m : ℕ) : (∃ w : Fin n, w.val < v + 1 ∧ 0 < f.resCap u w ∧ h w ≤ m) ↔
+        (found = true ∧ best ≤ m) ∨ (0 < f.resCap u ⟨v, hv⟩ ∧ h ⟨v, hv⟩ ≤ m) := by
+      simp [Nat.lt_succ_iff_lt_or_eq, or_and_right, exists_or, ← Fin.ext_iff (b := ⟨v, hv⟩), hinv]
+    split_ifs with hrc hfound <;>
+      exact relabelMinLoop_eq hc hf hh u (v + 1) _ _ fun m => by simp_all [hsplit m]
+  · simp only [hv, ↓reduceDIte, Preflow.relabelHeight]
+    have hmem (w : Fin n) (hw : w ∈ f.resNbrs u) : found = true ∧ best ≤ h w :=
+      (hinv (h w)).mpr ⟨w, by omega, (Preflow.mem_resNbrs f u w).mp hw, le_rfl⟩
+    cases found
+    · simp [show ¬ (f.resNbrs u).Nonempty from fun ⟨w, hw⟩ => Bool.false_ne_true (hmem w hw).1, hh]
+    · obtain ⟨w₀, _, hp₀, hle₀⟩ := (hinv best).mp ⟨rfl, le_rfl⟩
+      have hw₀ : w₀ ∈ f.resNbrs u := (Preflow.mem_resNbrs f u w₀).mpr hp₀
+      simp only [↓reduceIte, show (f.resNbrs u).Nonempty from ⟨w₀, hw₀⟩, ↓reduceDIte]
+      exact congrArg (· + 1) <| le_antisymm (Finset.le_inf' _ h fun w hw => (hmem w hw).2)
+        ((Finset.inf'_le h hw₀).trans hle₀)
+termination_by n - v
+
+private def dischargeLoopImpl (n : ℕ) (s t : Fin n)
+    (cap : Array ℕ) (adjArr : Array (List (Fin n)))
+    (hcap : cap.size = n * n) (hadjArr : adjArr.size = n) (u : Fin n)
+    (fuel : ℕ) (flow : Array ℕ) (excess : Array ℤ) (height : Array ℕ)
+    (cur : Array (List (Fin n)))
+    (hflow : flow.size = n * n) (hexcess : excess.size = n)
+    (hht : height.size = n) (hcur : cur.size = n)
+    (opsRev : List (Op (Fin n))) (relabeled : Bool) :
+    RtfArrState n × List (Op (Fin n)) × Bool :=
+  if u != s && u != t && decide (0 < excess[u.val]'(lt_of_lt_of_eq u.isLt hexcess.symm)) then
+    match fuel with
+    | 0 => (⟨flow, excess, height, cur, hflow, hexcess, hht, hcur⟩, opsRev, relabeled)
+    | fuel + 1 =>
+      match cur[u.val]'(lt_of_lt_of_eq u.isLt hcur.symm) with
+      | [] =>
+        let newH := relabelMinLoop n cap flow height hcap hflow hht u 0 false 0
+        let height' := height.set u.val newH (lt_of_lt_of_eq u.isLt hht.symm)
+        let cur' := cur.set u.val (adjArr[u.val]'(lt_of_lt_of_eq u.isLt hadjArr.symm))
+          (lt_of_lt_of_eq u.isLt hcur.symm)
+        dischargeLoopImpl n s t cap adjArr hcap hadjArr u fuel flow excess height' cur'
+          hflow hexcess (by simpa [height'] using hht) (by simpa [cur'] using hcur)
+          (.relabel u :: opsRev) true
+      | v :: vs =>
+        let uv := u.val * n + v.val
+        let vu := v.val * n + u.val
+        let huv := lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) hflow.symm
+        let fuv := flow[uv]'huv
+        let fvu := flow[vu]'(lt_of_lt_of_eq (List.mul_add_lt_sq v.isLt u.isLt) hflow.symm)
+        let rc :=
+          (cap[uv]'(lt_of_lt_of_eq (List.mul_add_lt_sq u.isLt v.isLt) hcap.symm) - fuv) + fvu
+        if decide (0 < rc) &&
+            height[u.val]'(lt_of_lt_of_eq u.isLt hht.symm) ==
+              height[v.val]'(lt_of_lt_of_eq v.isLt hht.symm) + 1 then
+          let δ := min (excess[u.val]'(lt_of_lt_of_eq u.isLt hexcess.symm)).toNat rc
+          let cancel := min δ fvu
+          let flow₁ := flow.set uv (fuv + (δ - cancel)) huv
+          let flow' := flow₁.set vu (fvu - cancel) (lt_of_lt_of_eq
+            (List.mul_add_lt_sq v.isLt u.isLt) (by simpa [flow₁] using hflow.symm))
+          let excess' := pushExcess n excess hexcess u v δ
+          dischargeLoopImpl n s t cap adjArr hcap hadjArr u fuel flow' excess' height cur
+            (by simpa [flow', flow₁] using hflow)
+            (by simpa [excess', pushExcess] using hexcess) hht hcur
+            (.push u v :: opsRev) relabeled
+        else
+          let cur' := cur.set u.val vs (lt_of_lt_of_eq u.isLt hcur.symm)
+          dischargeLoopImpl n s t cap adjArr hcap hadjArr u fuel flow excess height cur'
+            hflow hexcess hht (by simpa [cur'] using hcur) opsRev relabeled
+  else (⟨flow, excess, height, cur, hflow, hexcess, hht, hcur⟩, opsRev, relabeled)
+
+private theorem dischargeLoopImpl_spec {n : ℕ} {N : Network (Fin n)}
+    {adj : Fin n → List (Fin n)} {caNorm : CAState N → CAState N} (hcaNorm : ∀ s, caNorm s = s)
+    {cap : Array ℕ} {adjArr : Array (List (Fin n))} (u : Fin n) :
+    ∀ (fuel : ℕ) (flow : Array ℕ) (excess : Array ℤ) (height : Array ℕ)
+      (cur : Array (List (Fin n))) (hflow : flow.size = n * n) (hexcess : excess.size = n)
+      (hht : height.size = n) (hcur : cur.size = n) (s : CAState N)
+      (opsRev : List (Op (Fin n))) (relabeled : Bool)
+      (hinv : RtfArrInv N adj cap adjArr ⟨flow, excess, height, cur, hflow, hexcess, hht, hcur⟩ s),
+      let r := dischargeLoopImpl n N.s N.t cap adjArr hinv.hcap hinv.hadj u fuel
+        flow excess height cur hflow hexcess hht hcur opsRev relabeled
+      let d := dischargeLoop adj caNorm u fuel s
+      RtfArrInv N adj cap adjArr r.1 d.ca ∧
+        r.2.1 = d.ops.reverse ++ opsRev ∧ r.2.2 = (relabeled || d.relabeled)
+  | 0, _, _, _, _, _, _, _, _, _, _, _, hinv => by simp [dischargeLoopImpl, dischargeLoop, hinv]
+  | fuel + 1, flow, excess, height, cur, hflow, hexcess, hht, hcur, s, opsRev, relabeled, hinv => by
+    rw [dischargeLoopImpl.eq_def]
+    by_cases hact : s.pr.flow.IsActive u
+    · rw [ite_eq_left (by grind [Preflow.IsActive, hinv.excess_eq])]
+      cases hcu : s.cur u with
+      | nil =>
+        simp only [dischargeLoop_relabel hcaNorm hact hcu, (hinv.cur_eq u).trans hcu,
+          relabelMinLoop_eq hinv.cap_eq hinv.flow_eq hinv.height_eq u 0 false 0 (by simp),
+          List.reverse_cons, List.append_assoc, List.singleton_append, Bool.or_true]
+        refine And.imp_right (And.imp_right (·.trans (Bool.true_or _)))
+          (dischargeLoopImpl_spec hcaNorm u fuel _ _ _ _ _ _ _ _ ⟨_, _⟩ _ true ?_)
+        exact ⟨hinv.hcap, hinv.hadj, hinv.cap_eq, hinv.adj_eq, hinv.flow_eq, hinv.excess_eq,
+          fun x => by simp [Array.getElem_set, Fin.val_inj, State.apply_relabel_height,
+            Preflow.relabel, Function.update_apply, hinv.height_eq, eq_comm],
+          fun x => by grind [Fin.val_inj, Function.update_apply, hinv.adj_eq, hinv.cur_eq]⟩
+      | cons v vs =>
+        simp only [(hinv.cur_eq u).trans hcu, hinv.cap_eq, hinv.flow_eq, hinv.height_eq,
+          hinv.excess_eq]
+        by_cases hadm : 0 < s.pr.flow.resCap u v ∧ s.pr.height u = s.pr.height v + 1
+        · rw [ite_eq_left (by grind [Preflow.resCap]), dischargeLoop_push hcaNorm hact hcu hadm]
+          simp only [List.reverse_cons, List.append_assoc, List.singleton_append]
+          refine dischargeLoopImpl_spec hcaNorm u fuel _ _ _ _ _ _ _ _ ⟨_, _⟩ _ _ ?_
+          exact ⟨hinv.hcap, hinv.hadj, hinv.cap_eq, hinv.adj_eq,
+            fun x y => by grind [List.fin_mul_add_inj, State.apply_push_flow, Preflow.push_apply,
+              Preflow.pushFun, Preflow.pushAmount, Preflow.resCap, hinv.flow_eq],
+            fun x => by grind [pushExcess, Fin.val_inj, State.apply_push_flow,
+              Preflow.excess_push, Preflow.pushAmount, Preflow.resCap, hinv.excess_eq],
+            hinv.height_eq, hinv.cur_eq⟩
+        · rw [ite_eq_right (by grind [Preflow.resCap]), dischargeLoop_advance hcaNorm hact hcu hadm]
+          refine dischargeLoopImpl_spec hcaNorm u fuel _ _ _ _ _ _ _ _ ⟨_, _⟩ _ _ ?_
+          exact ⟨hinv.hcap, hinv.hadj, hinv.cap_eq, hinv.adj_eq, hinv.flow_eq, hinv.excess_eq,
+            hinv.height_eq, fun x => by grind [Fin.val_inj, Function.update_apply, hinv.cur_eq]⟩
+    · rw [ite_eq_right (by grind [Preflow.IsActive, hinv.excess_eq]),
+        dischargeLoop_of_not_isActive hact]
+      exact ⟨hinv, rfl, by simp⟩
+
+private def rtfLoopImpl (n : ℕ) (s t : Fin n)
+    (cap : Array ℕ) (adjArr : Array (List (Fin n))) (fuelArr : Array ℕ)
+    (hcap : cap.size = n * n) (hadjArr : adjArr.size = n) (hfuelArr : fuelArr.size = n) :
+    ℕ → RtfArrState n → List (Fin n) → List (Fin n) → List (Op (Fin n)) →
+    RtfArrState n × List (Op (Fin n))
+  | fuel, st, doneRev, todo, opsRev =>
+    match todo with
+    | [] => (st, opsRev)
+    | u :: rest =>
+      match fuel with
+      | 0 => (st, opsRev)
+      | fuel + 1 =>
+        let (st', opsRev', relabeled) :=
+          dischargeLoopImpl n s t cap adjArr hcap hadjArr u
+            (fuelArr[u.val]'(lt_of_lt_of_eq u.isLt hfuelArr.symm))
+            st.flow st.excess st.height st.cur st.hflow st.hexcess st.hht st.hcur opsRev false
+        if relabeled then
+          rtfLoopImpl n s t cap adjArr fuelArr hcap hadjArr hfuelArr
+            fuel st' [u] (doneRev.reverseAux rest) opsRev'
+        else
+          rtfLoopImpl n s t cap adjArr fuelArr hcap hadjArr hfuelArr
+            fuel st' (u :: doneRev) rest opsRev'
+
+private theorem rtfLoopImpl_spec {n : ℕ} {N : Network (Fin n)}
+    {adj : Fin n → List (Fin n)} {caNorm : CAState N → CAState N} (hcaNorm : ∀ s, caNorm s = s)
+    {stNorm : RTFState N → RTFState N} (hstNorm : ∀ st, stNorm st = st)
+    {cap : Array ℕ} {adjArr : Array (List (Fin n))} {fuelArr : Array ℕ}
+    (hfuelArr : fuelArr.size = n)
+    (hfuel : ∀ u : Fin n,
+      fuelArr[u.val]'(lt_of_lt_of_eq u.isLt hfuelArr.symm) = dischargeFuel adj u) :
+    ∀ (fuel : ℕ) (st : RtfArrState n) (s : RTFState N)
+      (doneRev : List (Fin n)) (opsRev : List (Op (Fin n)))
+      (hinv : RtfArrInv N adj cap adjArr st s.ca), s.done = doneRev.reverse →
+      let r := rtfLoopImpl n N.s N.t cap adjArr fuelArr hinv.hcap hinv.hadj hfuelArr
+        fuel st doneRev s.todo opsRev
+      let spec := rtfLoop adj caNorm stNorm fuel s
+      RtfArrInv N adj cap adjArr r.1 spec.2.ca ∧ r.2 = spec.1.reverse ++ opsRev
+  | _, _, ⟨_, _, []⟩, _, _, hinv, _ => by simp [rtfLoopImpl, rtfLoop, hinv]
+  | 0, _, ⟨_, _, _ :: _⟩, _, _, hinv, _ => by simp [rtfLoopImpl, rtfLoop, hinv]
+  | fuel + 1, st, ⟨ca, _, u :: rest⟩, doneRev, opsRev, hinv, rfl => by
+    rw [rtfLoopImpl, rtfLoop, hfuel u]
+    have ⟨hinv', hops', hrel'⟩ := dischargeLoopImpl_spec hcaNorm u (dischargeFuel adj u)
+      st.flow st.excess st.height st.cur st.hflow st.hexcess st.hht st.hcur ca opsRev false hinv
+    simp only [hstNorm, discharge, Bool.false_or] at hinv' hops' hrel' ⊢
+    simp only [hrel', List.reverseAux_eq, List.reverse_append, List.append_assoc, ← hops']
+    split_ifs <;>
+      refine rtfLoopImpl_spec hcaNorm hstNorm hfuelArr hfuel fuel _ ⟨_, _, _⟩ _ _ hinv' ?_
+    all_goals simp
+
+private structure RtfArrInit (n : ℕ) where
+  cap : Array ℕ
+  adjArr : Array (List (Fin n))
+  fuelArr : Array ℕ
+  st : RtfArrState n
+  hcap : cap.size = n * n
+  hadj : adjArr.size = n
+  hfuel : fuelArr.size = n
+
+private def initRtfArr {n : ℕ} (N : Network (Fin n)) (adj : Fin n → List (Fin n)) :
+    RtfArrInit n :=
+  let cap : Array ℕ := Array.ofFn (n := n * n) fun idx =>
+    N.cap ⟨idx.val / n, Nat.div_lt_of_lt_mul idx.isLt⟩ ⟨idx.val % n, Nat.mod_lt _ N.s.pos⟩
+  have hcap : cap.size = n * n := Array.size_ofFn
+  let adjArr : Array (List (Fin n)) := Array.ofFn adj
+  have hadj : adjArr.size = n := Array.size_ofFn
+  let fuelArr : Array ℕ := Array.ofFn fun u : Fin n =>
+    2 * n * (2 * (adjArr[u.val]'(lt_of_lt_of_eq u.isLt hadj.symm)).length + 2)
+  let flow : Array ℕ := Array.ofFn (n := n * n) fun idx =>
+    if idx.val / n = N.s.val then cap[idx.val]'(lt_of_lt_of_eq idx.isLt hcap.symm) else 0
+  let sOut : ℕ := Fin.foldl n
+    (fun acc w => acc + cap[N.s.val * n + w.val]'(lt_of_lt_of_eq
+      (List.mul_add_lt_sq N.s.isLt w.isLt) hcap.symm)) 0
+  let excess : Array ℤ := Array.ofFn fun v : Fin n =>
+    if v = N.s then
+      (cap[N.s.val * n + N.s.val]'(lt_of_lt_of_eq
+        (List.mul_add_lt_sq N.s.isLt N.s.isLt) hcap.symm) : ℤ) - (sOut : ℤ)
+    else (cap[N.s.val * n + v.val]'(lt_of_lt_of_eq
+      (List.mul_add_lt_sq N.s.isLt v.isLt) hcap.symm) : ℤ)
+  let height : Array ℕ := Array.ofFn fun v : Fin n => if v = N.s then n else 0
+  let cur : Array (List (Fin n)) := Array.ofFn fun v : Fin n =>
+    adjArr[v.val]'(lt_of_lt_of_eq v.isLt hadj.symm)
+  ⟨cap, adjArr, fuelArr,
+    ⟨flow, excess, height, cur, Array.size_ofFn, Array.size_ofFn, Array.size_ofFn, Array.size_ofFn⟩,
+    hcap, hadj, Array.size_ofFn⟩
+
+private theorem initRtfArr_inv {n : ℕ} (N : Network (Fin n)) (adj : Fin n → List (Fin n)) :
+    let init := initRtfArr N adj
+    RtfArrInv N adj init.cap init.adjArr init.st (CAState.init N adj) ∧
+      ∀ u : Fin n,
+        init.fuelArr[u.val]'(lt_of_lt_of_eq u.isLt init.hfuel.symm) = dischargeFuel adj u := by
+  have hdiv (u v : Fin n) : (u.val * n + v.val) / n = u.val := by
+    rw [Nat.mul_comm, Nat.mul_add_div N.s.pos, Nat.div_eq_of_lt v.isLt, Nat.add_zero]
+  refine ⟨⟨(initRtfArr N adj).hcap, (initRtfArr N adj).hadj,
+    fun u v => ?_, fun u => ?_, fun u v => ?_, fun v => ?_, fun v => ?_, fun v => ?_⟩, fun u => ?_⟩
+  all_goals simp only [initRtfArr, Array.getElem_ofFn, hdiv, Nat.mul_add_mod_of_lt, Fin.isLt,
+    Fin.eta, Fin.val_inj, Fintype.card_fin, CAState.init, PushRelabel.init, Preflow.initial,
+    Preflow.initialHeight, Preflow.excess, dischargeFuel]
+  rw [Cslib.ForMathlib.Fin.foldl_add, zero_add]
+  split_ifs with h <;> simp [h]
+
 /-- Executable relabel-to-front solver on `Network (Fin n)` with candidate neighbor lists `adj`,
 tabulating state after every step so kernel evaluation (`decide`) avoids stacked updates. -/
 @[expose] def relabelToFront {n : ℕ} (N : Network (Fin n)) (adj : Fin n → List (Fin n)) :
     RelabelToFrontOutput N :=
   relabelToFrontWith N (nonTermFin N) adj tabulateCA tabulateRTF
+
+/-- Incremental flat-array compiler backend for `relabelToFront`: materializes `N.cap` (`n * n`
+evaluations) and `adj` (`n` evaluations) once upfront into flat arrays, then updates `flow`,
+`excess`, `height`, and `cur` in place via constant-count array reads and writes per push and
+cursor advance and an `n`-vertex array scan (`relabelMinLoop`) per relabel (abstracting from
+arbitrary-precision `ℕ`/`ℤ` arithmetic and operand evaluation cost). -/
+def relabelToFrontImpl {n : ℕ} (N : Network (Fin n)) (adj : Fin n → List (Fin n)) :
+    RelabelToFrontOutput N :=
+  if N.s = N.t then ⟨[], Flow.zero N, ∅⟩ else
+    let init := initRtfArr N adj
+    have hinit := initRtfArr_inv N adj
+    let res :=
+      rtfLoopImpl n N.s N.t init.cap init.adjArr init.fuelArr init.hcap init.hadj init.hfuel
+        (rtfFuel (Fin n)) init.st [] (nonTermFin N) []
+    have hfin := rtfLoopImpl_spec tabulateCA_eq tabulateRTF_eq init.hfuel hinit.2 (rtfFuel (Fin n))
+      init.st (RTFState.init N adj (nonTermFin N)) [] [] hinit.1 rfl
+    let flowArr := res.1.flow
+    have hflowArr : flowArr.size = n * n := res.1.hflow
+    let flow : N.Flow :=
+      if hz : ∀ v : Fin n, v ≠ N.s → v ≠ N.t →
+          res.1.excess[v.val]'(lt_of_lt_of_eq v.isLt res.1.hexcess.symm) = 0 then
+        { toFun := fun u v =>
+            flowArr[u.val * n + v.val]'(lt_of_lt_of_eq
+              (List.mul_add_lt_sq u.isLt v.isLt) hflowArr.symm)
+          le_cap := fun u v =>
+            (hfin.1.flow_eq u v).symm ▸
+              (rtfLoop adj tabulateCA tabulateRTF (rtfFuel (Fin n))
+                (RTFState.init N adj (nonTermFin N))).2.ca.pr.flow.le_cap u v
+          conserve := fun v hs ht =>
+            let hfl : (fun u w : Fin n =>
+                flowArr[u.val * n + w.val]'(lt_of_lt_of_eq
+                  (List.mul_add_lt_sq u.isLt w.isLt) hflowArr.symm)) =
+              (rtfLoop adj tabulateCA tabulateRTF (rtfFuel (Fin n))
+                (RTFState.init N adj (nonTermFin N))).2.ca.pr.flow.toFun :=
+              funext fun u => funext fun w => hfin.1.flow_eq u w
+            Eq.subst (motive := fun g : Fin n → Fin n → ℕ =>
+              (∑ u : Fin n, g u v) = (∑ w : Fin n, g v w)) hfl.symm
+              (((rtfLoop adj tabulateCA tabulateRTF (rtfFuel (Fin n))
+                (RTFState.init N adj (nonTermFin N))).2.ca.pr.flow.toFlow
+                fun w hws hwt => (hfin.1.excess_eq w).symm.trans (hz w hws hwt)).conserve v hs ht) }
+      else Flow.zero N
+    let hArr := res.1.height
+    have hhArr : hArr.size = n := res.1.hht
+    let hFn : Fin n → ℕ := fun v => hArr[v.val]'(lt_of_lt_of_eq v.isLt hhArr.symm)
+    let g := gapLevel hFn
+    ⟨res.2.reverse, flow, gapCutOfLevel g hFn⟩
+
+/-- Unconditional `@[csimp]` refinement equating `relabelToFront` with its incremental flat-array
+backend `relabelToFrontImpl`. -/
+@[csimp] theorem relabelToFront_eq_relabelToFrontImpl :
+    @relabelToFront = @relabelToFrontImpl := by
+  funext n N adj
+  unfold relabelToFront relabelToFrontWith relabelToFrontImpl
+  split_ifs with hst
+  · rfl
+  · obtain ⟨hinv, hops⟩ := rtfLoopImpl_spec tabulateCA_eq tabulateRTF_eq
+      (initRtfArr N adj).hfuel (initRtfArr_inv N adj).2 (rtfFuel (Fin n)) (initRtfArr N adj).st
+      (RTFState.init N adj (nonTermFin N)) [] [] (initRtfArr_inv N adj).1 rfl
+    dsimp only [RelabelToFrontOutput.ofState, RTFState.init] at hinv hops ⊢
+    exact (RelabelToFrontOutput.mk.injEq ..).mpr
+      ⟨by simpa using (congrArg List.reverse hops).symm,
+        dite_congr (by simp only [hinv.excess_eq])
+          (fun _ => Flow.ext (funext fun u => funext fun v => (hinv.flow_eq u v).symm))
+          (fun _ => rfl),
+        congrArg gapCut (funext fun v => (hinv.height_eq v).symm)⟩
 
 /-- Dense relabel-to-front solver on `Network (Fin n)` scanning `defaultAdj n` (`List.finRange n`)
 at every vertex. -/

@@ -1401,7 +1401,7 @@ private theorem execMachine_idleProto2_dummy (C : Finset (Fin 2)) :
 
 /-- Concrete `SID = ℕ` witnesses for `composeDynWord` and `dynHybridSimWord` strict-PPT,
 reply-bound, call-budget, codec, and exact `exec` equivalence theorems (covering both
-`composeDynWord_isPPT_of_replyBounded` and `composeDynWord_isPPT_of_stepPolyBounded`). -/
+`composeDynWord_isPPT_of_replyBounded` and `composeDynWord_isPPT_of_steady`). -/
 example (C : Finset (Fin 2)) :
     let π := idleProto (n := 2) Bool Bool Unit Unit ()
     let S := dummyAdversary 2 (RoutedNetQ 2 Bool Unit) (RoutedNetR Bool Unit)
@@ -1461,18 +1461,8 @@ example (C : Finset (Fin 2)) :
   obtain ⟨certρ, hsteady⟩ := certρ₀.exists_steady_of_subsingleton
     (fun _ _ => inferInstanceAs (Subsingleton Unit))
   obtain ⟨certπ⟩ := hπ
-  have hstepπ : StepPolyBounded certπ
-      ((party2Bool.reply none).length + (unitPort.reply ()).length) 0 := by
-    intro _ q ⟨⟩ ⟨r, ⟨⟩⟩ hy
-    rcases q with _ | _ <;>
-      · obtain ⟨rfl, _⟩ := Prod.mk.inj (WordInterface.eq_of_mem_lowerWith_pure hy)
-        simp only [pow_zero, mul_one]
-        exact ⟨by
-            dsimp only [WordInterface.protocol, WordInterface.sum, WordInterface.net]
-            omega,
-          Nat.le_add_right _ _⟩
-  have _hFromStep := composeDynWord_isPPT_of_stepPolyBounded Decoder.unary hparty2 certρ hsteady
-    (fun _ _ => cost0) (PolyBounded.const cost0) hsends hstepπ
+  have _hFromSteady := composeDynWord_isPPT_of_steady Decoder.unary hparty2 certρ hsteady
+    (fun _ _ => cost0) (PolyBounded.const cost0) hsends ⟨certπ⟩
   exact ⟨composeDynWord_isPPT_of_replyBounded Decoder.unary hparty2 queryDynHybrid_isPPT ⟨certπ⟩
       hπR (fun _ _ => cost0) (PolyBounded.const cost0) hsends,
     queryDynHybrid_replyBounded.composeDyn Decoder.unary hπR,

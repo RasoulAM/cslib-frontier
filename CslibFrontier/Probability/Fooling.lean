@@ -84,7 +84,9 @@ seeds give small bias by the powering construction (`exists_isSmallBias_uniformO
 `CslibFrontier.Probability.SmallBias.Powering`). For a sample space `g : σ → ι → Bool` with
 uniform seeds, `Cslib.Probability.PMF.sum_uniformOfFintype_map_mul` turns the expectation under
 `(PMF.uniformOfFintype σ).map g` into the average `𝔼 s, F (g s)`. The sharper bounds of
-[O'Donnell, Exercise 6.32][ODonnell2014] are not formalized.
+[O'Donnell, Exercise 6.32][ODonnell2014] are formalized in
+`CslibFrontier.Foundations.Probability.FourierFooling` (linear) and
+`CslibFrontier.Probability.SmallBias.SharpenedFooling` (square and BLR).
 
 ## References
 

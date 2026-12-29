@@ -38,9 +38,9 @@ unconditional preservation of `gens.length ≤ deg ^ 2` in `Turing.MultiTapeTM.C
 pointwise-fixed base case (`baseAnswer`), sequential orbit/window splitting (`withWindow`,
 `seqNextInstance`, `seqSplitOrbits`), subgroup branching (`BranchCover`, `branchInstance`,
 `branchInstances`, batch `combineBranchAnswers`, incremental `mergeBranchAnswer`), domain
-restriction/lifting (`windowReindex`, `restrictPerm`, `restrictGroup`, `restrictInstance`,
-`liftRestrictedAnswer`), and block-kernel / preprimitive quotient actions (`blockActionPerm`,
-`blockActionGroup`, `blockKernelGroup`, `blockKernelReduction_spec`).
+restriction/lifting (`restrictInstance`, `liftRestrictedAnswer`, built on `Sims.windowReindex`,
+`Sims.restrictPerm`, and `Sims.restrictGroup`), and block-kernel / preprimitive quotient actions
+(`blockActionPerm`, `blockActionGroup`, `blockKernelGroup`, `blockKernelReduction_spec`).
 
 ## Main definitions
 
@@ -50,10 +50,10 @@ restriction/lifting (`windowReindex`, `restrictPerm`, `restrictGroup`, `restrict
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.branchInstance`, `branchInstances`, `BranchCover`,
   `someCosets`, `rawBranchGens`, `combineBranchAnswers`, `mergeBranchAnswer`: subgroup branching,
   batch combination, and incremental DFS-trampoline merging.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.windowReindex`, `restrictPerm`, `restrictGroup`,
-  `restrictStr`, `restrictInstance`, `liftRestrictedAnswer`, `blockActionPerm`, `blockActionGroup`,
-  `extendPermByBlocks`, `truncPerm`, `blockKernelGroup`: domain restriction/lifting, quotient block
-  action, and extended-degree block kernel constructions.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.restrictStr`, `restrictInstance`,
+  `liftRestrictedAnswer`, `blockActionPerm`, `blockActionGroup`, `extendPermByBlocks`, `truncPerm`,
+  `blockKernelGroup`: domain restriction/lifting, quotient block action, and extended-degree block
+  kernel constructions.
 
 ## Main results
 
@@ -848,76 +848,15 @@ end BranchProofs
 
 /-! ### 4. Orbit / domain restriction and lifting -/
 
-private theorem toSubgroupAt_map_eq_range {n m : ℕ} {G : PermGroupGen}
-    (hG_deg : G.deg = n) (hG : G.Valid) (φ : G.toSubgroupAt hG_deg hG →* Perm (Fin m))
-    (f : FinPerm → FinPerm)
-    (hf : ∀ g (hg : g ∈ G.gens), ∃ (hd : (f g).deg = m) (hv : (f g).Valid),
-      (f g).toPermAt hd hv =
-        φ ⟨g.toPermAt ((hG g hg).1.trans hG_deg) (hG g hg).2,
-          G.mem_toSubgroupAt_of_mem_gens hG_deg hG hg⟩) :
-    ∃ hraw : (⟨m, G.gens.map f⟩ : PermGroupGen).Valid,
-      (⟨m, G.gens.map f⟩ : PermGroupGen).toSubgroupAt rfl hraw = φ.range := by
-  have hraw : (⟨m, G.gens.map f⟩ : PermGroupGen).Valid := fun g' hg' => by
-    obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hg'
-    exact ⟨(hf g hg).1, (hf g hg).2.1⟩
-  refine ⟨hraw, ?_⟩
-  rw [PermGroupGen.toSubgroupAt_eq_closure]
-  set S : Set (Perm (Fin n)) := {σ | ∃ (g : FinPerm) (hg : g ∈ G.gens),
-    σ = g.toPermAt ((hG g hg).1.trans hG_deg) (hG g hg).2}
-  have htop : Subgroup.closure (((↑) : G.toSubgroupAt hG_deg hG → Perm (Fin n)) ⁻¹' S) = ⊤ :=
-    (G.toSubgroupAt_eq_closure hG_deg hG).symm ▸ Subgroup.closure_closure_coe_preimage
-  rw [MonoidHom.range_eq_map, ← htop, MonoidHom.map_closure]
-  refine congrArg Subgroup.closure (Set.ext fun π => ?_)
-  simp only [Set.mem_ofPred_eq, Set.mem_image, Set.mem_preimage]
-  exact ⟨fun ⟨_, hg', h⟩ => let ⟨g, hg, he⟩ := List.mem_map.1 hg'
-      ⟨⟨_, G.mem_toSubgroupAt_of_mem_gens hG_deg hG hg⟩, ⟨g, hg, rfl⟩,
-        (hf g hg).2.2.symm.trans (he ▸ h.symm)⟩,
-    fun ⟨⟨_, _⟩, ⟨g, hg, rfl⟩, h⟩ => ⟨f g, List.mem_map.2 ⟨g, hg, rfl⟩, h.symm.trans
-      (hf g hg).2.2.symm⟩⟩
-
-/-- Reindexing equivalence `Fin w.length ≃ {i : Fin n | i.val ∈ w}` in list order. -/
-def windowReindex {n : ℕ} {w : List ℕ} (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n) :
-    Fin w.length ≃ {i : Fin n | i.val ∈ w} where
-  toFun j := ⟨⟨w[j.val], hlt _ (List.getElem_mem j.isLt)⟩, List.getElem_mem j.isLt⟩
-  invFun u := ⟨w.idxOf u.val.val, List.idxOf_lt_length_of_mem u.property⟩
-  left_inv j := Fin.ext (hnd.idxOf_getElem j.val j.isLt)
-  right_inv u := Subtype.ext (Fin.ext (List.getElem_idxOf (List.idxOf_lt_length_of_mem u.property)))
-
-/-- Evaluation formula for `windowReindex` as `w[j.val]`. -/
-@[simp, scoped grind =] theorem windowReindex_val {n : ℕ} {w : List ℕ} (hnd : w.Nodup)
-    (hlt : ∀ u ∈ w, u < n) (j : Fin w.length) :
-    ((windowReindex hnd hlt j : Fin n) : ℕ) = w[j.val] := by rfl
-
-/-- Concrete restriction of `p` to the ordered window `w`: `j ↦ w.idxOf (p.applyNat w[j])`. -/
-@[expose] def restrictPerm (w : List ℕ) (p : FinPerm) : FinPerm :=
-  ⟨w.length, w.map fun u => w.idxOf (p.applyNat u)⟩
-
-/-- Degree of `restrictPerm w p` equals `w.length`. -/
-@[simp, scoped grind =] theorem restrictPerm_deg (w : List ℕ) (p : FinPerm) :
-    (restrictPerm w p).deg = w.length := rfl
-
-/-- Restricted generating set on `Fin w.length`, compressed by `Sims.generate` to `≤ w.length ^ 2`.
--/
-@[expose] def restrictGroup (w : List ℕ) (G : PermGroupGen) : PermGroupGen :=
-  Sims.generate ⟨w.length, G.gens.map (restrictPerm w)⟩
-
-/-- Degree of `restrictGroup w G` equals `w.length`. -/
-@[simp, scoped grind =] theorem restrictGroup_deg (w : List ℕ) (G : PermGroupGen) :
-    (restrictGroup w G).deg = w.length := Sims.generate_deg _
-
-/-- Unconditional Schreier-Sims generator cap on `restrictGroup`. -/
-theorem restrictGroup_gens_length_le (w : List ℕ) (G : PermGroupGen) :
-    (restrictGroup w G).gens.length ≤ w.length ^ 2 := Sims.generate_gens_length_le _
-
 /-- Restrict a symbol list `s` to the positions listed in `w`. -/
 @[expose] def restrictStr (w s : List ℕ) : List ℕ := w.map fun u => s.getD u 0
 
 /-- Restrict a normalized `StringIsoInstance` onto `Fin I.window.length` with full window
-`List.range I.window.length` and Schreier-Sims compressed `restrictGroup`. -/
+`List.range I.window.length` and Schreier-Sims compressed `Sims.restrictGroup`. -/
 @[expose] def restrictInstance (I : StringIsoInstance) : StringIsoInstance :=
   ⟨I.window.length, restrictStr I.window I.firstStr,
     restrictStr I.window I.normalizeCoset.secondStr, List.range I.window.length,
-    FinPerm.id I.window.length, restrictGroup I.window I.group⟩
+    FinPerm.id I.window.length, Sims.restrictGroup I.window I.group⟩
 
 /-- Lift a restricted answer on `Fin I.window.length` back to `Fin I.deg` via `Sims.lift`,
 `Sims.kernel`, and `Sims.generate`, preserving `autGens.gens.length ≤ I.deg ^ 2`. -/
@@ -937,76 +876,6 @@ theorem liftRestrictedAnswer_autGens_length_le {I : StringIsoInstance} {ans' : O
 
 section RestrictionProofs
 
-/-- `restrictPerm w p` is valid whenever `p` is valid of degree `n` and leaves `w` invariant. -/
-theorem restrictPerm_valid {n : ℕ} {w : List ℕ} (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n)
-    {p : FinPerm} (hp_deg : p.deg = n) (hp : p.Valid) (hmap : ∀ u ∈ w, p.applyNat u ∈ w) :
-    (restrictPerm w p).Valid := by
-  refine ⟨by simp only [restrictPerm, List.length_map], hnd.map_on fun u hu v hv heq => ?_,
-    fun y hy => ?_⟩
-  · have hpa : p.applyNat u = p.applyNat v := by
-      have hcongr := congrArg (fun k => w.getD k 0) heq
-      rwa [List.getD_eq_getElem w 0 (List.idxOf_lt_length_of_mem (hmap u hu)),
-        List.getD_eq_getElem w 0 (List.idxOf_lt_length_of_mem (hmap v hv)),
-        List.getElem_idxOf, List.getElem_idxOf] at hcongr
-    exact congrArg Fin.val ((p.toPermAt hp_deg hp).injective (a₁ := ⟨u, hlt u hu⟩)
-      (a₂ := ⟨v, hlt v hv⟩) (Fin.ext (by simpa only [FinPerm.toPermAt_apply] using hpa)))
-  · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hy
-    exact List.idxOf_lt_length_of_mem (hmap u hu)
-
-/-- `restrictPerm w p` denotes `StringIso.restrictHom hW (windowReindex hnd hlt) ⟨p, hpG⟩`. -/
-theorem toPermAt_restrictPerm {n : ℕ} {G : Subgroup (Perm (Fin n))} {w : List ℕ}
-    (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n)
-    (hW : StringIso.IsInvariant G {i : Fin n | i.val ∈ w})
-    {p : FinPerm} (hp_deg : p.deg = n) (hp : p.Valid) (hpG : p.toPermAt hp_deg hp ∈ G)
-    (hv : (restrictPerm w p).Valid) :
-    (restrictPerm w p).toPermAt (restrictPerm_deg w p) hv =
-      StringIso.restrictHom hW (windowReindex hnd hlt) ⟨p.toPermAt hp_deg hp, hpG⟩ := by
-  symm
-  rw [StringIso.restrictHom_eq_iff]
-  intro j
-  apply Fin.ext
-  have hmem : p.applyNat w[j.val] ∈ w := by
-    have h := hW.apply_mem hpG (u := ⟨w[j.val], hlt _ (List.getElem_mem j.isLt)⟩)
-      (List.getElem_mem j.isLt)
-    simpa only [Set.mem_ofPred_eq, FinPerm.toPermAt_apply] using h
-  rw [FinPerm.toPermAt_apply, windowReindex_val, windowReindex_val,
-    ← List.getD_eq_getElem w 0 ((restrictPerm w p).toPermAt (restrictPerm_deg w p) hv j).isLt,
-    FinPerm.toPermAt_apply]
-  have hrp : (restrictPerm w p).applyNat j.val = w.idxOf (p.applyNat w[j.val]) := by
-    rw [restrictPerm, FinPerm.applyNat,
-      List.getD_eq_getElem _ _ ((List.length_map _).symm ▸ j.isLt), List.getElem_map]
-  rw [hrp, List.getD_eq_getElem w 0 (List.idxOf_lt_length_of_mem hmem), List.getElem_idxOf]
-
-private theorem restrictGroup_raw_spec {n : ℕ} {G : PermGroupGen} {w : List ℕ}
-    (hG_deg : G.deg = n) (hG : G.Valid) (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n)
-    (hW : StringIso.IsInvariant (G.toSubgroupAt hG_deg hG) {i : Fin n | i.val ∈ w}) :
-    ∃ hraw : (⟨w.length, G.gens.map (restrictPerm w)⟩ : PermGroupGen).Valid,
-      (⟨w.length, G.gens.map (restrictPerm w)⟩ : PermGroupGen).toSubgroupAt rfl hraw =
-        (StringIso.restrictHom hW (windowReindex hnd hlt)).range :=
-  toSubgroupAt_map_eq_range hG_deg hG (StringIso.restrictHom hW (windowReindex hnd hlt))
-    (restrictPerm w) fun g hg =>
-      let hv := restrictPerm_valid hnd hlt ((hG g hg).1.trans hG_deg) (hG g hg).2
-        (window_invariant_of_isInvariant hG_deg hG hlt hW g hg)
-      ⟨rfl, hv, toPermAt_restrictPerm hnd hlt hW _ _ _ hv⟩
-
-/-- `restrictGroup w G` is valid whenever `w` is duplicate-free, `< n`, and `G`-invariant. -/
-theorem restrictGroup_valid {n : ℕ} {G : PermGroupGen} {w : List ℕ}
-    (hG_deg : G.deg = n) (hG : G.Valid) (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n)
-    (hW : StringIso.IsInvariant (G.toSubgroupAt hG_deg hG) {i : Fin n | i.val ∈ w}) :
-    (restrictGroup w G).Valid :=
-  Sims.generate_valid (restrictGroup_raw_spec hG_deg hG hnd hlt hW).1
-
-/-- `restrictGroup w G` generates `(StringIso.restrictHom hW (windowReindex hnd hlt)).range`. -/
-theorem toSubgroupAt_restrictGroup {n : ℕ} {G : PermGroupGen} {w : List ℕ}
-    (hG_deg : G.deg = n) (hG : G.Valid) (hnd : w.Nodup) (hlt : ∀ u ∈ w, u < n)
-    (hW : StringIso.IsInvariant (G.toSubgroupAt hG_deg hG) {i : Fin n | i.val ∈ w}) :
-    (restrictGroup w G).toSubgroupAt (restrictGroup_deg w G)
-        (restrictGroup_valid hG_deg hG hnd hlt hW) =
-      (StringIso.restrictHom hW (windowReindex hnd hlt)).range := by
-  obtain ⟨hraw, heq⟩ := restrictGroup_raw_spec hG_deg hG hnd hlt hW
-  exact (Sims.toSubgroupAt_generate (G := ⟨w.length, G.gens.map (restrictPerm w)⟩) rfl hraw).trans
-    heq
-
 /-- `restrictInstance I` is valid (with `≤ I.window.length ^ 2` generators) when `I` is valid. -/
 theorem restrictInstance_valid {I : StringIsoInstance} (hI : I.Valid) :
     (restrictInstance I).Valid where
@@ -1016,33 +885,37 @@ theorem restrictInstance_valid {I : StringIsoInstance} (hI : I.Valid) :
   window_lt := fun _ hu => List.mem_range.1 hu
   cosetRep_deg := FinPerm.id_deg _
   cosetRep_valid := FinPerm.id_valid _
-  group_deg := restrictGroup_deg _ _
-  group_valid := restrictGroup_valid hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
+  group_deg := Sims.restrictGroup_deg _ _
+  group_valid := Sims.restrictGroup_valid hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
     hI.isInvariant_windowSet
-  group_gens_length_le := restrictGroup_gens_length_le _ _
+  group_gens_length_le := Sims.restrictGroup_gens_length_le _ _
   window_invariant := fun g hg u hu => by
-    have hv := restrictGroup_valid hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
+    have hv := Sims.restrictGroup_valid hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
       hI.isInvariant_windowSet g hg
     exact List.mem_range.2 ((hv.2.applyNat_lt ((List.mem_range.1 hu).trans_eq
-      (hv.1.trans (restrictGroup_deg _ _)).symm)).trans_eq (hv.1.trans (restrictGroup_deg _ _)))
+      (hv.1.trans (Sims.restrictGroup_deg _ _)).symm)).trans_eq
+      (hv.1.trans (Sims.restrictGroup_deg _ _)))
 
 /-- Exact solution-set characterization of `restrictInstance I` via `StringIso.restrictHom`. -/
 theorem restrictInstance_solutionSet {I : StringIsoInstance} (hI : I.Valid) :
     (restrictInstance I).solutionSet (restrictInstance_valid hI) =
       StringIso.iso Set.univ 1
         (StringIso.restrictHom hI.isInvariant_windowSet
-          (windowReindex hI.window_nodup hI.window_lt)).range
-        (fun j => I.firstFn (windowReindex hI.window_nodup hI.window_lt j))
-        (fun j => I.secondFn (I.repPerm hI (windowReindex hI.window_nodup hI.window_lt j))) := by
+          (Sims.windowReindex hI.window_nodup hI.window_lt)).range
+        (fun j => I.firstFn (Sims.windowReindex hI.window_nodup hI.window_lt j))
+        (fun j => I.secondFn
+          (I.repPerm hI (Sims.windowReindex hI.window_nodup hI.window_lt j))) := by
   have hwin : (restrictInstance I).windowSet = Set.univ :=
     Set.ext fun j => iff_true_intro (List.mem_range.2 j.isLt)
   have hfn₁ : (restrictInstance I).firstFn =
-      fun j => I.firstFn (windowReindex hI.window_nodup hI.window_lt j) := funext fun j => by
+      fun j => I.firstFn (Sims.windowReindex hI.window_nodup hI.window_lt j) := funext fun j => by
     change (I.window.map fun u => I.firstStr.getD u 0).getD j.val 0 = _
-    rw [List.getD_eq_getElem _ _ ((List.length_map _).symm ▸ j.isLt), List.getElem_map]
-    rfl
+    rw [List.getD_eq_getElem _ _ ((List.length_map _).symm ▸ j.isLt), List.getElem_map,
+      StringIsoInstance.firstFn]
+    exact congrArg (fun k => I.firstStr.getD k 0)
+      (Sims.windowReindex_val hI.window_nodup hI.window_lt j).symm
   have hfn₂ : (restrictInstance I).secondFn =
-      fun j => I.secondFn (I.repPerm hI (windowReindex hI.window_nodup hI.window_lt j)) :=
+      fun j => I.secondFn (I.repPerm hI (Sims.windowReindex hI.window_nodup hI.window_lt j)) :=
     funext fun j => by
       change (I.window.map fun u => I.normalizeTarget.getD u 0).getD j.val 0 = _
       rw [List.getD_eq_getElem _ _ ((List.length_map _).symm ▸ j.isLt), List.getElem_map]
@@ -1052,11 +925,12 @@ theorem restrictInstance_solutionSet {I : StringIsoInstance} (hI : I.Valid) :
           hI.window_lt _ (List.getElem_mem j.isLt)),
         List.getElem_map, List.getElem_range, StringIsoInstance.secondFn,
         StringIsoInstance.repPerm, FinPerm.toPermAt_apply]
-      rfl
+      exact congrArg (fun k => I.secondStr.getD (I.cosetRep.applyNat k) 0)
+        (Sims.windowReindex_val hI.window_nodup hI.window_lt j).symm
   rw [StringIsoInstance.solutionSet, hwin,
     show (restrictInstance I).repPerm (restrictInstance_valid hI) = 1 from FinPerm.toPermAt_id _,
     show (restrictInstance I).groupSubgroup (restrictInstance_valid hI) = _ from
-      toSubgroupAt_restrictGroup hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
+      Sims.toSubgroupAt_restrictGroup hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
         hI.isInvariant_windowSet,
     hfn₁, hfn₂]
   rfl
@@ -1067,15 +941,16 @@ private theorem mapsWindowBy_iff_restrictHom {n : ℕ} {G : Subgroup (Perm (Fin 
     {r π' : FinPerm} (hr_deg : r.deg = n) (hr : r.Valid) (hrG : r.toPermAt hr_deg hr ∈ G)
     (hπ_deg : π'.deg = w.length) (hπ : π'.Valid) :
     Sims.MapsWindowBy w r π' ↔
-      StringIso.restrictHom hW (windowReindex hnd hlt) ⟨r.toPermAt hr_deg hr, hrG⟩ =
+      StringIso.restrictHom hW (Sims.windowReindex hnd hlt) ⟨r.toPermAt hr_deg hr, hrG⟩ =
         π'.toPermAt hπ_deg hπ := by
   rw [StringIso.restrictHom_eq_iff, Sims.mapsWindowBy_iff]
   have hpt (j : Fin w.length) :
-      ((r.toPermAt hr_deg hr (windowReindex hnd hlt j) : Fin n) : ℕ) = r.applyNat (w.getD j.val 0) ∧
-      ((windowReindex hnd hlt (π'.toPermAt hπ_deg hπ j) : Fin n) : ℕ) =
+      ((r.toPermAt hr_deg hr (Sims.windowReindex hnd hlt j) : Fin n) : ℕ) =
+          r.applyNat (w.getD j.val 0) ∧
+      ((Sims.windowReindex hnd hlt (π'.toPermAt hπ_deg hπ j) : Fin n) : ℕ) =
         w.getD (π'.applyNat j.val) 0 :=
-    ⟨by rw [FinPerm.toPermAt_apply, windowReindex_val, List.getD_eq_getElem w 0 j.isLt],
-     by rw [windowReindex_val, ← List.getD_eq_getElem w 0 (π'.toPermAt hπ_deg hπ j).isLt,
+    ⟨by rw [FinPerm.toPermAt_apply, Sims.windowReindex_val, List.getD_eq_getElem w 0 j.isLt],
+     by rw [Sims.windowReindex_val, ← List.getD_eq_getElem w 0 (π'.toPermAt hπ_deg hπ j).isLt,
        FinPerm.toPermAt_apply]⟩
   exact ⟨fun h j => Fin.ext ((hpt j).1.trans ((h j.val j.isLt).trans (hpt j).2.symm)),
     fun h j hj => (hpt ⟨j, hj⟩).1.symm.trans ((congrArg Fin.val (h ⟨j, hj⟩)).trans (hpt ⟨j, hj⟩).2)⟩
@@ -1084,12 +959,12 @@ private theorem lift_of_mem_range {I : StringIsoInstance} (hI : I.Valid) {π' : 
     (hπ_deg : π'.deg = I.window.length) (hπ : π'.Valid)
     (hmem : π'.toPermAt hπ_deg hπ ∈
       (StringIso.restrictHom hI.isInvariant_windowSet
-        (windowReindex hI.window_nodup hI.window_lt)).range) :
+        (Sims.windowReindex hI.window_nodup hI.window_lt)).range) :
     ∃ (hdeg : (Sims.lift I.group I.window π').deg = I.deg)
       (hv : (Sims.lift I.group I.window π').Valid)
       (hG : (Sims.lift I.group I.window π').toPermAt hdeg hv ∈ I.groupSubgroup hI),
       StringIso.restrictHom hI.isInvariant_windowSet
-        (windowReindex hI.window_nodup hI.window_lt) ⟨_, hG⟩ = π'.toPermAt hπ_deg hπ := by
+        (Sims.windowReindex hI.window_nodup hI.window_lt) ⟨_, hG⟩ = π'.toPermAt hπ_deg hπ := by
   obtain ⟨⟨r, hrG⟩, hrr⟩ := hmem
   have hrp_eq : (FinPerm.ofEquivPerm r).toPermAt rfl (FinPerm.ofEquivPerm_valid r) = r :=
     (FinPerm.toPermAt_rfl _ _).trans (FinPerm.toEquivPerm_ofEquivPerm r)
@@ -1146,7 +1021,7 @@ theorem liftRestrictedAnswer_isValidAnswer {I : StringIsoInstance} (hI : I.Valid
     (hans' : IsValidAnswer (restrictInstance I) (restrictInstance_valid hI) ans') :
     IsValidAnswer I hI (liftRestrictedAnswer I ans') := by
   have hsol_eq := restrictInstance_solutionSet hI
-  set e := windowReindex hI.window_nodup hI.window_lt
+  set e := Sims.windowReindex hI.window_nodup hI.window_lt
   rcases ans' with _ | c'
   · exact isValidAnswer_none_iff.2 (StringIso.iso_eq_empty_of_restrict hI.isInvariant_windowSet e
       (I.repPerm hI) (hsol_eq ▸ isValidAnswer_none_iff.1 hans'))
@@ -1156,7 +1031,7 @@ theorem liftRestrictedAnswer_isValidAnswer {I : StringIsoInstance} (hI : I.Valid
         (c'.toPermCoset hdeg' hc').rep_mem_denote)).1
     have hsub_le : c'.autGens.toSubgroupAt (hc'.autGens_deg.trans hdeg') hc'.autGens_valid ≤
         (StringIso.restrictHom hI.isInvariant_windowSet e).range :=
-      toSubgroupAt_restrictGroup hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
+      Sims.toSubgroupAt_restrictGroup hI.group_deg hI.group_valid hI.window_nodup hI.window_lt
         hI.isInvariant_windowSet ▸ hans'.subgroup_le hdeg' hc'
     have hlift := fun (g' : FinPerm) (hg' : g' ∈ c'.autGens.gens) =>
       lift_of_mem_range hI ((hc'.autGens_valid g' hg').1.trans (hc'.autGens_deg.trans hdeg'))
@@ -1394,10 +1269,11 @@ private theorem blockActionGroup_raw_spec (hG_deg : G.deg = n) (hG : G.Valid)
     ∃ hraw : (⟨bs.length, G.gens.map (blockActionPerm bs)⟩ : PermGroupGen).Valid,
       (⟨bs.length, G.gens.map (blockActionPerm bs)⟩ : PermGroupGen).toSubgroupAt rfl hraw =
         (blockHom hnd hlt hbs hpb).range :=
-  toSubgroupAt_map_eq_range hG_deg hG (blockHom hnd hlt hbs hpb) (blockActionPerm bs) fun g hg =>
-    let hv := blockActionPerm_valid hnd hlt hbs hpb ((hG g hg).1.trans hG_deg) (hG g hg).2
-      (G.mem_toSubgroupAt_of_mem_gens hG_deg hG hg)
-    ⟨rfl, hv, toPermAt_blockActionPerm hnd hlt hbs hpb _ _ _ hv⟩
+  Sims.toSubgroupAt_map_eq_range hG_deg hG (blockHom hnd hlt hbs hpb) (blockActionPerm bs)
+    fun g hg =>
+      let hv := blockActionPerm_valid hnd hlt hbs hpb ((hG g hg).1.trans hG_deg) (hG g hg).2
+        (G.mem_toSubgroupAt_of_mem_gens hG_deg hG hg)
+      ⟨rfl, hv, toPermAt_blockActionPerm hnd hlt hbs hpb _ _ _ hv⟩
 
 /-- `blockActionGroup bs G` is valid whenever `G` permutes `bs`. -/
 theorem blockActionGroup_valid (hG_deg : G.deg = n) (hG : G.Valid) (hnd : pts.Nodup)
@@ -1423,7 +1299,8 @@ private theorem extendGroup_spec (hG : G.Valid) (hnd : pts.Nodup) (hlt : ∀ p �
     let extG : PermGroupGen := ⟨G.deg + bs.length, G.gens.map (extendPermByBlocks G.deg bs)⟩
     ∃ hextG_v : extG.Valid,
       extG.toSubgroupAt rfl hextG_v = (extendBlockHom hnd hlt hbs hpb).range :=
-  toSubgroupAt_map_eq_range rfl hG (extendBlockHom hnd hlt hbs hpb) (extendPermByBlocks G.deg bs)
+  Sims.toSubgroupAt_map_eq_range rfl hG (extendBlockHom hnd hlt hbs hpb)
+    (extendPermByBlocks G.deg bs)
     fun g hg => by
       have heq := extendPermByBlocks_eq_ofEquivPerm hnd hlt hbs hpb (hG g hg).1 (hG g hg).2
         (G.mem_toSubgroupAt_of_mem_gens rfl hG hg)
@@ -1688,22 +1565,6 @@ variable {γ : Type} {encIn : γ ↪ List Bool}
     hacc hnone hsome).of_enc_eq fun x => by
       unfold mergeBranchAnswer
       cases acc x <;> cases next x <;> rfl
-
-/-- `restrictPerm` is computable in polynomial time. -/
-@[fun_prop] theorem computableInPolyTime_restrictPerm
-    (hw : ComputableInPolyTime w encIn (encList encUnary))
-    (hp : ComputableInPolyTime p encIn encFinPerm) :
-    ComputableInPolyTime (fun x => restrictPerm (w x) (p x)) encIn encFinPerm :=
-  encFinPerm_mk_polyTime (by polytime)
-    (mapWithInput hw (idxOfWithInput (hw.comp (fst encIn encUnary))
-      (FinPerm.computableInPolyTime_applyNat (hp.comp (fst encIn encUnary)) (snd encIn encUnary))))
-
-/-- `restrictGroup` is computable in polynomial time. -/
-@[fun_prop] theorem computableInPolyTime_restrictGroup
-    (hw : ComputableInPolyTime w encIn (encList encUnary))
-    (hG : ComputableInPolyTime G encIn encPermGroupGen) :
-    ComputableInPolyTime (fun x => restrictGroup (w x) (G x)) encIn encPermGroupGen := by
-  polytime [restrictGroup]
 
 /-- `restrictStr` is computable in polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_restrictStr

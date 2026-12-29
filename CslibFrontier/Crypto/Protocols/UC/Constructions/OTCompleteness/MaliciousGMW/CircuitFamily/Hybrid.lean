@@ -86,6 +86,7 @@ bounds, and `Computational.ReplyCap` live in the sibling module
 
 * `Cslib.Crypto.Protocols.UC.length_gmwCodePartyCmds_le`,
   `Cslib.Crypto.Protocols.UC.gmwCodePartyCmds_wiresLt`,
+  `Cslib.Crypto.Protocols.UC.foldl_openTo`,
   `Cslib.Crypto.Protocols.UC.foldl_gmwCodePartyCmds`,
   `Cslib.Crypto.Protocols.UC.length_eq_of_gmwDecodeOpenReplies`,
   `Cslib.Crypto.Protocols.UC.gmwDecodeOpenReplies_eq_gmwDecodedOpenOut`: command-list length,
@@ -575,7 +576,10 @@ private theorem foldl_codeWireCmd {n : ℕ} (wIn : ℕ) (i : Fin n) (val : List 
     constructor <;> funext w j <;> by_cases hji : j = i <;> by_cases hww : w = w₀ <;>
       simp [codeWireInVal, hji, hww, hnone, Ne.symm]
 
-private theorem foldl_openTo {n : ℕ} (i : Fin n) (L : List (ℕ × Fin n)) (s : AuthGMWState n)
+/-- Exact `AuthGMWState` effect of folding a list of in-bounds `AuthGMWInput.openTo` commands from
+party `i`: sets `openVote w r i := true` for every `(w, r) ∈ L` and leaves all other entries and
+fields unchanged. -/
+theorem foldl_openTo {n : ℕ} (i : Fin n) (L : List (ℕ × Fin n)) (s : AuthGMWState n)
     (hbnd : ∀ p ∈ L, p.1 < s.cap) :
     L.foldl (fun st p => (st.onInput i (.openTo p.1 p.2)).2) s =
       { s with openVote := fun w r j =>

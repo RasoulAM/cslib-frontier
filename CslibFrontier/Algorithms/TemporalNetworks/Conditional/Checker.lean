@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Propagation
 public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Algebra.Field.Defs
+import CslibFrontier.Algorithms.ShortestPaths.InPlace
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Horizon
 import CslibFrontier.Algorithms.TemporalNetworks.Saturation
 import Mathlib.Algebra.Module.NatInt
@@ -17,9 +18,7 @@ import Mathlib.Algebra.Order.Archimedean.Basic
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Group.Basic
 import Mathlib.Data.Nat.Cast.Field
-import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.NormNum
 
 /-!
 # A checker for conditional temporal networks
@@ -70,6 +69,8 @@ definition. The program differs as follows.
 
 * `CSTN.check`: the program for a given horizon.
 * `CSTN.isConsistent`: the program without one.
+* `CSTN.isConsistentImpl`: compiled implementation using in-place Bellman-Ford on unlabeled
+  constraints.
 * `CSTN.scale`: the network with the bounds as multiples of one element.
 
 ## Main results
@@ -78,6 +79,8 @@ definition. The program differs as follows.
 * `CSTN.check_iff`: it answers whether there is a viable dynamic strategy within the horizon.
 * `CSTN.isConsistent_iff`, `CSTN.isConsistent_iff_scale`: `isConsistent` answers whether there is a
   viable dynamic strategy, for whole numbers as times and in general.
+* `CSTN.isConsistent_eq_isConsistentImpl`: `@[csimp]` theorem replacing `isConsistent` with
+  `isConsistentImpl` in compiled code.
 * `CSTN.exists_eq_scale`: every finite network with rational bounds is a scaled one.
 
 ## References
@@ -284,6 +287,206 @@ theorem isConsistent_iff (hN : Function.Injective N.obs) :
   refine (exists_isDynamicallyConsistent_iff hN (Int.natCast_nonneg N.maxDelay) neg_maxDelay_le_con
     ?_).symm
   rw [Nat.card_fin, nsmul_eq_mul]
+
+/-! ### Fast consistency check -/
+
+/-- Prepends every finite unlabeled constraint `N.con x y empty` for `y ∈ ys` onto `acc`. -/
+private def collectUnlabeledRow (N : CSTN (Fin n) (Fin k) ℤ) (empty : Fin k → Option Bool)
+    (x : Fin n) : List (Fin n) → List (Fin n × Fin n × ℤ) → List (Fin n × Fin n × ℤ)
+  | [], acc => acc
+  | y :: ys, acc =>
+    let acc' := match N.con x y empty with
+      | ⊤ => acc
+      | (w : ℤ) => (x, y, w) :: acc
+    collectUnlabeledRow N empty x ys acc'
+
+/-- Collects the zero-lower-bound arcs `(x, N.zero, 0)` and finite unlabeled constraints for
+`x ∈ xs` and `y ∈ ys`. -/
+private def collectUnlabeledArcs (N : CSTN (Fin n) (Fin k) ℤ) (empty : Fin k → Option Bool)
+    (ys : List (Fin n)) : List (Fin n) → List (Fin n × Fin n × ℤ) → List (Fin n × Fin n × ℤ)
+  | [], acc => acc
+  | x :: xs, acc =>
+    collectUnlabeledArcs N empty ys xs
+      (collectUnlabeledRow N empty x ys ((x, N.zero, 0) :: acc))
+
+/-- One in-place Bellman-Ford relaxation pass over `arcs`, returning the updated potential vector
+and whether any entry decreased. -/
+private def bfPass :
+    List (Fin n × Fin n × ℤ) → Vector ℤ n → Bool → Vector ℤ n × Bool
+  | [], d, changed => (d, changed)
+  | (u, v, w) :: rest, d, changed =>
+    let cand := d[u] + w
+    if cand < d[v] then
+      bfPass rest (d.set v cand) true
+    else
+      bfPass rest d changed
+
+/-- Runs at most `rem` in-place Bellman-Ford passes, returning `true` on the first pass with no
+update and `false` if every pass relaxes at least one arc. -/
+private def bfLoop (arcs : List (Fin n × Fin n × ℤ)) : ℕ → Vector ℤ n → Bool
+  | 0, _ => false
+  | rem + 1, d =>
+    let res := bfPass arcs d false
+    if res.2 then bfLoop arcs rem res.1 else true
+
+/-- Compiled implementation of `CSTN.isConsistent`: checks feasibility of the unlabeled constraints
+(with `0`-weight lower-bound arcs to `N.zero`) via in-place Bellman-Ford (`n + 1` passes at most),
+which is exact when `k = 0` and immediately rejects unlabeled negative cycles when `k > 0` before
+falling back to `CSTN.check`. -/
+def isConsistentImpl (N : CSTN (Fin n) (Fin k) ℤ) : Bool :=
+  let verts := List.finRange n
+  let arcs := collectUnlabeledArcs N (fun _ => none) verts verts []
+  if bfLoop arcs (n + 1) (Vector.replicate n 0) then
+    if k = 0 then true
+    else N.check ((n - 1 : ℕ) * N.maxDelay)
+  else
+    false
+
+section FastCheck
+
+open ShortestPaths ShortestPaths.InPlace
+
+private theorem isPotential_collectUnlabeledRow {N : CSTN (Fin n) (Fin k) ℤ} {x : Fin n}
+    {t : Fin n → ℤ} (ys : List (Fin n)) (acc : List (Fin n × Fin n × ℤ)) :
+    IsPotential (collectUnlabeledRow N (fun _ => none) x ys acc) t ↔
+      IsPotential acc t ∧ ∀ y ∈ ys, ∀ w : ℤ, N.con x y (fun _ => none) = w → t y ≤ t x + w := by
+  induction ys generalizing acc with
+  | nil => simp [collectUnlabeledRow]
+  | cons y ys ih =>
+    rw [collectUnlabeledRow, ih]
+    cases hw : N.con x y (fun _ => none) <;>
+      simp [hw, IsPotential, ArcGraph.IsFeasiblePotential, tripleGraph, and_assoc, and_left_comm]
+
+private theorem isPotential_collectUnlabeledArcs {N : CSTN (Fin n) (Fin k) ℤ} {t : Fin n → ℤ}
+    (ys xs : List (Fin n)) (acc : List (Fin n × Fin n × ℤ)) :
+    IsPotential (collectUnlabeledArcs N (fun _ => none) ys xs acc) t ↔
+      IsPotential acc t ∧ ∀ x ∈ xs, t N.zero ≤ t x ∧
+        ∀ y ∈ ys, ∀ w : ℤ, N.con x y (fun _ => none) = w → t y ≤ t x + w := by
+  induction xs generalizing acc with
+  | nil => simp [collectUnlabeledArcs]
+  | cons x xs ih =>
+    rw [collectUnlabeledArcs, ih, isPotential_collectUnlabeledRow]
+    simp only [IsPotential, ArcGraph.IsFeasiblePotential, tripleGraph, List.mem_cons,
+      forall_eq_or_imp, add_zero]
+    tauto
+
+private theorem bfPass_fst :
+    ∀ (arcs : List (Fin n × Fin n × ℤ)) (d : Vector ℤ n) (c : Bool) (i : Fin n),
+      (bfPass arcs d c).1[i] = relaxPass arcs (fun j => d[j]) i
+  | [], _, _, _ => rfl
+  | (u, v, w) :: rest, d, c, i => by
+    dsimp only [bfPass, relaxPass, List.foldl_cons, relaxArc]
+    split_ifs with hlt <;> rw [bfPass_fst] <;> congr 1 <;> funext j <;> by_cases hj : j = v
+    · simpa [hj] using hlt.le
+    · simp [hj, Fin.val_ne_of_ne (Ne.symm hj)]
+    · simpa [hj] using not_lt.mp hlt
+    · simp [hj]
+
+private theorem bfPass_snd_eq_false :
+    ∀ (arcs : List (Fin n × Fin n × ℤ)) (d : Vector ℤ n) (c : Bool),
+      (bfPass arcs d c).2 = false ↔ c = false ∧ IsPotential arcs (fun j => d[j])
+  | [], _, _ => by simp [bfPass, IsPotential, ArcGraph.IsFeasiblePotential]
+  | (u, v, w) :: rest, d, c => by
+    dsimp only [bfPass]
+    split_ifs with hlt
+    · simp only [bfPass_snd_eq_false, Bool.true_eq_false, false_and, false_iff, not_and]
+      exact fun _ hp => hlt.not_ge (hp (u, v, w) List.mem_cons_self)
+    · simp only [bfPass_snd_eq_false, IsPotential, ArcGraph.IsFeasiblePotential, tripleGraph,
+        List.mem_cons, forall_eq_or_imp, not_lt.mp hlt, true_and]
+
+private theorem bfLoop_sound {arcs : List (Fin n × Fin n × ℤ)} :
+    ∀ {rem : ℕ} {d : Vector ℤ n}, bfLoop arcs rem d = true → ∃ t, IsPotential arcs t
+  | 0, _, h => nomatch h
+  | rem + 1, d, h => by
+    dsimp only [bfLoop] at h
+    cases hc : (bfPass arcs d false).2 with
+    | false => exact ⟨fun j => d[j], ((bfPass_snd_eq_false arcs d false).mp hc).2⟩
+    | true => exact bfLoop_sound (hc ▸ h)
+
+private theorem bfLoop_complete {arcs : List (Fin n × Fin n × ℤ)} :
+    ∀ (rem k : ℕ) (d : Vector ℤ n),
+      (∀ i, d[i] = (relaxPass arcs)^[k] 0 i) →
+      IsPotential arcs ((relaxPass arcs)^[k + rem] 0) → bfLoop arcs (rem + 1) d = true
+  | 0, k, d, hd, hp =>
+    by simp [bfLoop, (bfPass_snd_eq_false arcs d false).mpr ⟨rfl, (funext hd).symm ▸ hp⟩]
+  | rem + 1, k, d, hd, hp => by
+    dsimp only [bfLoop]
+    cases (bfPass arcs d false).2 with
+    | false => rfl
+    | true =>
+      exact bfLoop_complete rem (k + 1) _ (fun i => by rw [bfPass_fst, Function.iterate_succ_apply',
+        funext hd]) (by simpa [Nat.add_assoc, Nat.add_comm 1 rem] using hp)
+
+private theorem bound_of_unlabeled {N : CSTN (Fin n) (Fin k) ℤ} {h : ℤ} {x : Fin n}
+    {a : Fin 0 → QLit} {d : ℤ}
+    (hb : (⟨N.zero, Fin.elim0, fun u v _ => N.con u v (fun _ => none)⟩ :
+      CSTN (Fin n) (Fin 0) ℤ).Bound h x a d) :
+    N.Bound h x (fun _ => .none) d := by
+  induction hb with
+  | init x => exact .init x
+  | horizon _ ih => exact .horizon (l := fun _ => none) ih
+  | lp hc _ _ _ ih =>
+    exact .lp (l := fun _ => none) (m := fun _ => none) (k := fun _ => none) hc ih
+      (fun _ => rfl) fun _ _ _ h => nomatch h
+  | @r0 p | @r3 p => exact p.elim0
+
+private theorem exists_unlabeled_potential_of_isConsistent {N : CSTN (Fin n) (Fin k) ℤ}
+    (hc : N.isConsistent = true) :
+    ∃ t : Fin n → ℤ, IsPotential
+      (collectUnlabeledArcs N (fun _ => none) (List.finRange n) (List.finRange n) []) t := by
+  let N₀ : CSTN (Fin n) (Fin 0) ℤ := ⟨N.zero, Fin.elim0, fun u v _ => N.con u v (fun _ => none)⟩
+  have hnc₀ : ¬ N₀.HasContradiction ((n - 1 : ℕ) * N.maxDelay) := fun ⟨_, d, h0, hb⟩ =>
+    check_iff_not_hasContradiction.mp hc ⟨fun _ => none, d, h0, bound_of_unlabeled hb⟩
+  obtain ⟨σ, hv, -⟩ :=
+    (CSTN.isDynamicallyConsistent_iff (Function.injective_of_subsingleton _)).mpr hnc₀
+  refine ⟨σ.time Fin.elim0, (isPotential_collectUnlabeledArcs _ _ _).mpr
+    ⟨(fun _ h => nomatch h), fun x _ => ⟨hv.zero Fin.elim0 ▸ hv.nonneg Fin.elim0 x,
+      fun y _ w hw => ?_⟩⟩⟩
+  exact_mod_cast (hw ▸ hv.meets Fin.elim0 x y Fin.elim0 (fun p => p.elim0) :
+    (σ.time Fin.elim0 y : WithTop ℤ) ≤ σ.time Fin.elim0 x + (w : ℤ))
+
+private theorem isConsistent_of_potential_zero {N : CSTN (Fin n) (Fin 0) ℤ} {t : Fin n → ℤ}
+    (ht : IsPotential
+      (collectUnlabeledArcs N (fun _ => none) (List.finRange n) (List.finRange n) []) t) :
+    N.isConsistent = true := by
+  have hall := ((isPotential_collectUnlabeledArcs _ _ _).mp ht).2
+  have ht' : ∀ x, 0 ≤ t x - t N.zero := fun x => sub_nonneg.mpr (hall x (List.mem_finRange x)).1
+  refine (isConsistent_iff (Function.injective_of_subsingleton _)).mpr
+    ⟨∑ x : Fin n, (t x - t N.zero), ⟨fun _ x => t x - t N.zero, fun _ => Fin.elim0⟩,
+      ⟨fun _ => sub_self _, fun _ => ht', fun _ x => Finset.single_le_sum (fun y _ => ht' y)
+        (Finset.mem_univ x), fun _ x y l _ => ?_⟩,
+      ⟨fun _ => Function.injective_of_subsingleton _, fun _ p => p.elim0,
+        fun s₁ s₂ _ _ => Subsingleton.elim s₁ s₂ ▸ ⟨rfl, rfl⟩⟩⟩
+  obtain rfl : l = fun _ => none := Subsingleton.elim _ _
+  cases hw : N.con x y (fun _ => none) with
+  | top => exact le_top
+  | coe w =>
+    have := (hall x (List.mem_finRange x)).2 y (List.mem_finRange y) w hw
+    exact WithTop.coe_le_coe.mpr (show t y - t N.zero ≤ t x - t N.zero + w by omega)
+
+/-- Compiled code replaces `CSTN.isConsistent` with `CSTN.isConsistentImpl`, keeping kernel
+reduction unchanged while deciding `k = 0` networks and unlabeled negative cycles via in-place
+Bellman-Ford. -/
+@[csimp] theorem isConsistent_eq_isConsistentImpl : @isConsistent = @isConsistentImpl := by
+  funext n k N
+  dsimp only [isConsistentImpl]
+  cases hbf : bfLoop (collectUnlabeledArcs N (fun _ => none) (List.finRange n) (List.finRange n) [])
+      (n + 1) (Vector.replicate n 0) with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    refine Bool.eq_false_iff.mpr fun hc => ?_
+    have hpot := Fintype.card_fin n ▸
+      relaxPass_iterate_isPotential (exists_unlabeled_potential_of_isConsistent hc).choose_spec
+    exact Bool.noConfusion (hbf.symm.trans (bfLoop_complete n 0 (Vector.replicate n 0)
+      (fun _ => by simp) (by simpa using hpot)))
+  | true =>
+    simp only [↓reduceIte]
+    split_ifs with hk
+    · subst hk
+      exact isConsistent_of_potential_zero (bfLoop_sound hbf).choose_spec
+    · rfl
+
+end FastCheck
 
 /-! ### Other time domains -/
 

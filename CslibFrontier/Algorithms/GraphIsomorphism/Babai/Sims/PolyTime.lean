@@ -43,8 +43,9 @@ generator-count cap `gens.length ≤ deg ^ 2` across all strong-generating-set o
   encoded inputs), and `buildTable`.
 * **Schreier-Sims group operations:** `ComputableInPolyTime` certificates for `strongGenSet`,
   `generate`, `prefixStabilizer`, `stabilizer`, `kernel`, `memTable`, `mem`, `liftStep`, `lift`
-  (via `ComputableInPolyTime.foldlWith_inv`), `orbitsStep`, and `orbits` (via
-  `ComputableInPolyTime.foldlWith_of_bounded_growth`, reusing `orbitPoints` from `PermRep.lean`).
+  (via `ComputableInPolyTime.foldlWith_inv`), `orbitsStep`, `orbits` (via
+  `ComputableInPolyTime.foldlWith_of_bounded_growth`, reusing `orbitPoints` from `PermRep.lean`),
+  and domain restriction (`restrictPerm`, `restrictGroupRaw`, `restrictGroup`).
 
 ## Main results
 
@@ -65,8 +66,10 @@ generator-count cap `gens.length ≤ deg ^ 2` across all strong-generating-set o
   `computableInPolyTime_stabilizer`, `computableInPolyTime_kernel`,
   `computableInPolyTime_memTable`, `computableInPolyTime_mem`,
   `computableInPolyTime_liftStep`, `computableInPolyTime_lift`,
-  `computableInPolyTime_orbitsStep`, `computableInPolyTime_orbits`: polynomial-time certificates
-  for all Schreier-Sims subgroup, membership, lifting, and orbit-partition operations.
+  `computableInPolyTime_orbitsStep`, `computableInPolyTime_orbits`,
+  `computableInPolyTime_restrictPerm`, `computableInPolyTime_restrictGroupRaw`,
+  `computableInPolyTime_restrictGroup`: polynomial-time certificates for all Schreier-Sims
+  subgroup, membership, lifting, orbit-partition, and domain-restriction operations.
 
 ## References
 
@@ -858,5 +861,31 @@ private theorem computableInPolyTime_orbits_raw :
     (hw : ComputableInPolyTime w encIn (encList encUnary)) :
     ComputableInPolyTime (fun x => orbits (G x) (w x)) encIn (encList (encList encUnary)) :=
   computableInPolyTime_orbits_raw.comp (encOrbitsInput_mk_polyTime hG hw)
+
+/-- `restrictPerm` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_restrictPerm {γ : Type} {encIn : γ ↪ List Bool}
+    {w : γ → List ℕ} {p : γ → FinPerm}
+    (hw : ComputableInPolyTime w encIn (encList encUnary))
+    (hp : ComputableInPolyTime p encIn encFinPerm) :
+    ComputableInPolyTime (fun x => restrictPerm (w x) (p x)) encIn encFinPerm :=
+  encFinPerm_mk_polyTime (by polytime)
+    (mapWithInput hw (idxOfWithInput (hw.comp (fst encIn encUnary))
+      (FinPerm.computableInPolyTime_applyNat (hp.comp (fst encIn encUnary)) (snd encIn encUnary))))
+
+/-- `restrictGroupRaw` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_restrictGroupRaw {γ : Type} {encIn : γ ↪ List Bool}
+    {w : γ → List ℕ} {G : γ → PermGroupGen}
+    (hw : ComputableInPolyTime w encIn (encList encUnary))
+    (hG : ComputableInPolyTime G encIn encPermGroupGen) :
+    ComputableInPolyTime (fun x => restrictGroupRaw (w x) (G x)) encIn encPermGroupGen := by
+  polytime [restrictGroupRaw]
+
+/-- `restrictGroup` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_restrictGroup {γ : Type} {encIn : γ ↪ List Bool}
+    {w : γ → List ℕ} {G : γ → PermGroupGen}
+    (hw : ComputableInPolyTime w encIn (encList encUnary))
+    (hG : ComputableInPolyTime G encIn encPermGroupGen) :
+    ComputableInPolyTime (fun x => restrictGroup (w x) (G x)) encIn encPermGroupGen := by
+  polytime [restrictGroup]
 
 end Cslib.Algorithms.GraphIsomorphism.Babai.Sims

@@ -93,7 +93,8 @@ register_result "odonnell-small-bias-fools-spectral-norm" where
     0 ≤ ε, and any real f on the cube: |∑ x, (X x).toReal * f x − 𝔼 x, f x| ≤ \
     (∑ S, |fourierCoeff f S|) * ε, and the same for fun x => f x ^ 2 with \
     (∑ S, |fourierCoeff f S|) ^ 2 * ε. The hypothesis 0 ≤ ε is needed (with no coordinates the \
-    bias condition is vacuous). The sharper bounds of Exercise 6.32(a) are not formalized."
+    bias condition is vacuous). The sharper bounds of Exercise 6.32(a) are registered separately \
+    as odonnell-sharpened-small-bias-fooling-blr."
 
 register_result "odonnell-derandomized-blr-test" where
   title := "Soundness of the Derandomized BLR Test with an ε-biased distribution"
@@ -124,5 +125,6 @@ register_result "odonnell-derandomized-blr-test" where
     relative Hamming distance 1/2 − √(θ² − ε)/2 of some b ^^ parityOn S; the bounds are \
     vacuous when θ² ≤ ε. Remark 6.45 is stated quantitatively: acceptance at least \
     1 − δ with δ < 1/2 gives distance at most δ + ε/(2(1 − 2δ)), an explicit bound that is not \
-    in the book. The random-bit count n + O(log(n/ε)), a PCP.LocalTest packaging and \
-    Exercises 6.32(b), 6.33 are not formalized."
+    in the book. The random-bit count n + O(log(n/ε)) and a PCP.LocalTest packaging are not \
+    formalized; Exercise 6.32(b) and the counterexample to Exercise 6.33 are registered separately \
+    as odonnell-sharpened-small-bias-fooling-blr."

@@ -25,6 +25,9 @@ any pair of distinct parties `p0 ≠ p1` in `Fin n` (`n ≥ 1`), including the t
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.restrictPairEnv_eq_simulate`,
+  `Cslib.Crypto.Protocols.UC.liftRoutedProgram_eq_simulate`: `ProbOracleComp.simulate`
+  characterizations of `restrictPairEnv` and `liftRoutedProgram`.
 * `Cslib.Crypto.Protocols.UC.Adversary.IsPPT.embedDummySim`: `embedDummySim p0 p1 hne` preserves
   `Adversary.IsPPT` over `WordPort.party inPort` for every fixed `n ≥ 1` and distinct `p0, p1`.
 * `Cslib.Crypto.Protocols.UC.AdversaryRequestCostBounded.embedDummySim`: `embedDummySim p0 p1 hne`
@@ -43,6 +46,24 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Probability Turing.MultiTapeTM
+
+/-- `restrictPairEnv` expressed via `ProbOracleComp.simulate` over `restrictQuery`. -/
+theorem restrictPairEnv_eq_simulate {n : ℕ} {In Out NQ NR : Type}
+    (p0 p1 : Fin n) (hne : p0 ≠ p1)
+    (Z : Environment n In Out (RoutedNetQ n In NQ) (RoutedNetR Out NR)) (κ : ℕ) (z : List Bool) :
+    restrictPairEnv p0 p1 hne Z κ z =
+      ProbOracleComp.simulate (restrictQuery p0 p1 hne) (Z κ z) := by
+  rw [restrictPairEnv, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
+  exact congrArg (OracleComp.interpret · (Z κ z)) (funext fun | .inl _ => rfl | .inr _ => rfl)
+
+/-- `liftRoutedProgram` expressed via `ProbOracleComp.simulate` over `embedRoutedNetQ`. -/
+theorem liftRoutedProgram_eq_simulate {n : ℕ} {In Out NQ NR α : Type}
+    (p0 p1 : Fin n) (hne : p0 ≠ p1)
+    (prog : ProbOracleComp (netSpec (RoutedNetQ 2 In NQ) (RoutedNetR Out NR)) α) :
+    liftRoutedProgram p0 p1 hne prog = ProbOracleComp.simulate
+      (fun q => ProbOracleComp.query (embedRoutedNetQ p0 p1 hne q)) prog := by
+  rw [liftRoutedProgram, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
+  exact congrArg (OracleComp.interpret · prog) (funext fun | .inl _ => rfl | .inr _ => rfl)
 
 section EmbedDummySim
 

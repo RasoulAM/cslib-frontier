@@ -77,6 +77,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.extractBitStepResidues_eq`: exact agreement with `TFHE.extractBitStep`
   under `[NeZero d] [NeZero q]` and `((2 ^ j * (q / 2 ^ p) : ℕ) : ZMod q) ≠ 0 → Odd q`.
+* `Cslib.Crypto.RLWE.TFHE.extractBitsResidues_length`: `extractBitsResidues` returns a list of
+  length `p` whenever `p ≠ 0 → d ≠ 0` and `p ≠ 0 → q ≠ 0`.
 * `Cslib.Crypto.RLWE.TFHE.extractBitsResidues_eq`: exact agreement with `TFHE.extractBits` under
   `[NeZero d]`, `p ≠ 0 → 0 < q`, and `1 < p → 2 ^ p ≤ q → Odd q`.
 * `Cslib.Crypto.RLWE.TFHE.wopPBSResidues_eq`: exact agreement with `TFHE.wopPBS` under
@@ -363,6 +365,29 @@ private theorem wopPBS_eq_zero_of_skip {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [NeZer
   ext i <;> simp [lweKeySwitch_mask, lweKeySwitch_body, sampleExtract_mask, sampleExtract_body,
     Radix.digit_eq_div_pow_mod, Negacyclic.coeffs_smul, Negacyclic.coeffs_one]
 
+/-- `extractBitsResidues` returns a list of length `p` whenever `p ≠ 0 → d ≠ 0` and
+`p ≠ 0 → q ≠ 0` (at `p = 0` it returns `[]` unconditionally). -/
+theorem extractBitsResidues_length {d q : ℕ} (p b_br b_ks ℓ_br ℓ_ks : ℕ)
+    (hd : p ≠ 0 → d ≠ 0) (hq : p ≠ 0 → q ≠ 0)
+    (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
+    (ksk : List (List (List ℕ × ℕ))) (ct : List ℕ × ℕ) :
+    (extractBitsResidues d q p b_br b_ks ℓ_br ℓ_ks bk ksk ct).length = p := by
+  by_cases hp : p = 0
+  · subst hp
+    simp [extractBitsResidues]
+  · let step (x : List (List ℕ × ℕ) × (List ℕ × ℕ)) (i : ℕ) :=
+      let st := extractBitStepResidues d q p i b_br b_ks ℓ_br ℓ_ks bk ksk x.2
+      (st.1 :: x.1, st.2)
+    have hlen (l : List ℕ) (a : List (List ℕ × ℕ)) (c : List ℕ × ℕ) :
+        (l.foldl step (a, c)).1.length = a.length + l.length := by
+      induction l generalizing a c with
+      | nil => simp
+      | cons _ _ ih =>
+        rw [List.foldl_cons, ih]
+        simp [Nat.add_assoc, Nat.add_comm 1]
+    rw [extractBitsResidues, ite_eq_right (by simp [hd hp, hq hp, hp]), List.length_reverse]
+    simpa using hlen (List.range p) [] ct
+
 private theorem extractBitsResidues_lift {n d q : ℕ} [NeZero d] [NeZero q]
     (p b_br b_ks ℓ_br ℓ_ks : ℕ) (hp : p ≠ 0)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
@@ -372,21 +397,20 @@ private theorem extractBitsResidues_lift {n d q : ℕ} [NeZero d] [NeZero q]
   let step (x : List (List ℕ × ℕ) × (List ℕ × ℕ)) (i : ℕ) :=
     let st := extractBitStepResidues d q p i b_br b_ks ℓ_br ℓ_ks bk ksk x.2
     (st.1 :: x.1, st.2)
-  have hfold (l : List ℕ) (a : List (List ℕ × ℕ)) (c : List ℕ × ℕ)
+  have hwf (l : List ℕ) (a : List (List ℕ × ℕ)) (c : List ℕ × ℕ)
       (ha : ∀ s ∈ a, s.1.length = n ∧ (∀ v ∈ s.1, v < q) ∧ s.2 < q) (hc : c.1.length = n) :
-      (l.foldl step (a, c)).1.length = a.length + l.length ∧
-        ∀ s ∈ (l.foldl step (a, c)).1, s.1.length = n ∧ (∀ v ∈ s.1, v < q) ∧ s.2 < q := by
+      ∀ s ∈ (l.foldl step (a, c)).1, s.1.length = n ∧ (∀ v ∈ s.1, v < q) ∧ s.2 < q := by
     induction l generalizing a c with
-    | nil => exact ⟨by simp, ha⟩
-    | cons i is ih =>
+    | nil => exact ha
+    | cons i _ ih =>
       have hst := extractBitStep_wf (d := d) (n := n) (NeZero.pos q) p i b_br b_ks ℓ_br ℓ_ks bk
         ksk c hc
-      simpa only [List.foldl_cons, List.length_cons, Nat.add_assoc, Nat.add_comm 1 is.length] using
-        ih _ _ (fun s hs => (List.mem_cons.mp hs).elim (· ▸ hst.1) (ha s)) hst.2.1
-  have ⟨hl, hm⟩ := hfold (List.range p) [] (lweCtResidues ct) (by simp)
+      exact ih _ _ (fun s hs => (List.mem_cons.mp hs).elim (· ▸ hst.1) (ha s)) hst.2.1
+  have hm := hwf (List.range p) [] (lweCtResidues ct) (by simp)
     (by simp [lweCtResidues, polyResidues])
-  rw [extractBitsResidues, ite_eq_right (by simp [NeZero.ne d, NeZero.ne q, hp])]
-  refine ⟨by simpa using hl, fun s hs => ?_⟩
+  refine ⟨extractBitsResidues_length p b_br b_ks ℓ_br ℓ_ks (fun _ => NeZero.ne d)
+    (fun _ => NeZero.ne q) bk ksk _, fun s hs => ?_⟩
+  rw [extractBitsResidues, ite_eq_right (by simp [NeZero.ne d, NeZero.ne q, hp])] at hs
   obtain ⟨hsl, hsm, hsb⟩ := hm s (List.mem_reverse.mp hs)
   exact ⟨⟨fun i => (s.1[i.val]'(hsl ▸ i.isLt) : ZMod q), (s.2 : ZMod q)⟩, Prod.ext
     (List.ext_getElem (by simp [lweCtResidues, polyResidues, hsl]) fun i hi _ => by
@@ -755,7 +779,8 @@ private example :
         (lweKSKResidues (zKSK 1 0 1 0)) [] ([], 0) = ([], 0) ∧
     extractBitStepResidues 1 2 2 0 1 1 0 0 [] [[]] ([], 0) =
       (let st := extractBitStep 2 0 1 1 (zBK 0 1 2 0) (zKSK 1 0 2 0) ⟨Fin.elim0, 0⟩
-       (lweCtResidues st.1, lweCtResidues st.2)) := by
+       (lweCtResidues st.1, lweCtResidues st.2)) ∧
+    (extractBitsResidues 0 0 0 1 1 0 0 [] [] ([], 0)).length = 0 := by
   intro zBK zKSK zCBK
   have ha1 := extractBitsResidues_eq 0 1 1 (fun h => absurd rfl h) (fun h => by omega)
     (zBK 0 1 0 0) (zKSK 1 0 0 0) ⟨Fin.elim0, 0⟩
@@ -782,10 +807,13 @@ private example :
     by simpa [lweCtResidues, polyResidues, List.ofFn_succ, List.ofFn_zero,
         show (5 : ZMod 0).val = 5 by rfl] using ha5,
     by decide,
-    by simpa [zBK, zKSK, bkResidues, lweKSKResidues, lweCtResidues, polyResidues] using ha6⟩
+    by simpa [zBK, zKSK, bkResidues, lweKSKResidues, lweCtResidues, polyResidues] using ha6,
+    extractBitsResidues_length 0 1 1 0 0 (fun h => absurd rfl h) (fun h => absurd rfl h)
+      [] [] ([], 0)⟩
 
--- `q = 0` separation counterexamples backing `0 < q` in `extractBitStepResidues_eq`,
--- `extractBitsResidues_eq`, and `wopPBSResidues_eq`.
+-- `q = 0` and `p = 1, d = 0` separation counterexamples backing `0 < q` in
+-- `extractBitStepResidues_eq`, `extractBitsResidues_eq`, and `wopPBSResidues_eq`, plus
+-- `p ≠ 0 → d ≠ 0` in `extractBitsResidues_length`.
 private example :
     let zBK (n d q ℓ : ℕ) : Fin n → RGSWCiphertext d q ℓ :=
       fun _ => ⟨fun _ => ⟨0, 0⟩, fun _ => ⟨0, 0⟩⟩
@@ -799,12 +827,13 @@ private example :
     extractBitsResidues 1 0 1 1 1 0 0 [] [] ([1], 0) ≠
       List.ofFn (fun lvl : Fin 1 => lweCtResidues
         (extractBits 1 1 1 (zBK 1 1 0 0) (zKSK 1 1 0 0) ⟨![1], 0⟩ lvl)) ∧
+    (extractBitsResidues 0 1 1 1 1 0 0 [] [] ([], 0)).length ≠ 1 ∧
     wopPBSResidues 1 0 1 1 1 1 0 0 1 1 0 (circuitBootKeyResidues (zCBK 1 1 0 0 0))
         (lweKSKResidues (zKSK 1 1 0 0)) [0, 5] ([1], 0) ≠
       lweCtResidues (wopPBS 1 1 1 1 1 1 (zCBK 1 1 0 0 0) (zKSK 1 1 0 0)
         ![0, 5] ⟨![1], 0⟩) := by
   intro zBK zKSK zCBK
-  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+  refine ⟨fun h => ?_, fun h => ?_, by decide, fun h => ?_⟩
   · have := congrArg (fun x => x.2.1.headD 0) h
     simp [extractBitStepResidues, extractBitStep, lweCtResidues, polyResidues,
       lweKeySwitch_mask] at this

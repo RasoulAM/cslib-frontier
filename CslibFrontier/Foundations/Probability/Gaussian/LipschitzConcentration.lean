@@ -386,6 +386,50 @@ theorem hasSubgaussianMGF_stdGaussian {F : E → ℝ} {K : ℝ≥0} (hF : Lipsch
     (ContinuousAt.tendsto (by fun_prop (disch := simp))).mono_left nhdsWithin_le_nhds
   simpa using ge_of_tendsto hlim (mem_of_superset (Ioo_mem_nhdsLT one_pos) hmgf)
 
+/-- Real-valued Lebesgue density of the standard Gaussian. -/
+noncomputable def stdGaussianDensity (x : E) : ℝ :=
+  exp (-‖x‖ ^ 2 / 2) / √(2 * π) ^ Module.finrank ℝ E
+
+omit [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] in
+/-- The standard Gaussian has full, strictly positive density. -/
+theorem stdGaussianDensity_pos (x : E) : 0 < stdGaussianDensity x := by
+  unfold stdGaussianDensity
+  positivity
+
+omit [FiniteDimensional ℝ E] in
+private theorem measurable_ofReal_density :
+    Measurable fun x : E => ENNReal.ofReal (stdGaussianDensity x) := by
+  unfold stdGaussianDensity
+  fun_prop
+
+/-- Integrability under the standard Gaussian in terms of its real density. -/
+theorem integrable_stdGaussian_iff {g : E → ℝ} :
+    Integrable g (stdGaussian E) ↔ Integrable (fun x => stdGaussianDensity x * g x) := by
+  have hlt : ∀ᵐ x : E, ENNReal.ofReal (stdGaussianDensity x) < ⊤ :=
+    .of_forall fun _ => ENNReal.ofReal_lt_top
+  erw [stdGaussian_eq_withDensity, integrable_withDensity_iff_integrable_smul'
+    measurable_ofReal_density hlt]
+  simp only [ENNReal.toReal_ofReal (stdGaussianDensity_pos _).le, smul_eq_mul]
+
+/-- Evaluate a standard Gaussian expectation against Lebesgue measure. -/
+theorem integral_stdGaussian_eq_integral_density_mul (g : E → ℝ) :
+    ∫ x, g x ∂stdGaussian E = ∫ x, stdGaussianDensity x * g x := by
+  have hlt : ∀ᵐ x : E, ENNReal.ofReal (stdGaussianDensity x) < ⊤ :=
+    .of_forall fun _ => ENNReal.ofReal_lt_top
+  erw [stdGaussian_eq_withDensity, integral_withDensity_eq_integral_toReal_smul
+    measurable_ofReal_density hlt]
+  simp only [ENNReal.toReal_ofReal (stdGaussianDensity_pos _).le, smul_eq_mul]
+
+omit [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] in
+/-- Differentiating the standard Gaussian density produces a linear weight. -/
+theorem hasLineDerivAt_stdGaussianDensity (x v : E) :
+    HasLineDerivAt ℝ stdGaussianDensity (-(stdGaussianDensity x * ⟪v, x⟫)) x v := by
+  unfold stdGaussianDensity
+  refine ((((((hasDerivAt_id (0 : ℝ)).smul_const v).const_add x).norm_sq.neg.div_const
+    2).exp).div_const _).congr_deriv ?_
+  simp only [Pi.neg_apply, id_eq, zero_smul, add_zero, one_smul, real_inner_comm x v]
+  ring
+
 /-- Directional Stein integration by parts under `stdGaussian E`:
 `E[f(x) ⟪v, x⟫] = E[∂_v f(x)]`. -/
 theorem integral_mul_inner_stdGaussian {f f' : E → ℝ} {v : E}
@@ -393,27 +437,16 @@ theorem integral_mul_inner_stdGaussian {f f' : E → ℝ} {v : E}
     (hf : Integrable f (stdGaussian E)) (hf' : Integrable f' (stdGaussian E))
     (hv : Integrable (fun x => f x * ⟪v, x⟫) (stdGaussian E)) :
     ∫ x, f x * ⟪v, x⟫ ∂stdGaussian E = ∫ x, f' x ∂stdGaussian E := by
-  let w (x : E) : ℝ := exp (-‖x‖ ^ 2 / 2) / √(2 * π) ^ Module.finrank ℝ E
-  have hw_meas : Measurable fun x : E => ENNReal.ofReal (w x) := by fun_prop
-  have hlt : ∀ᵐ x, ENNReal.ofReal (w x) < ⊤ := .of_forall fun _ => ENNReal.ofReal_lt_top
-  have hiff {g : E → ℝ} : Integrable g (stdGaussian E) ↔ Integrable (fun x => w x * g x) := by
-    rw [stdGaussian_eq_withDensity, integrable_withDensity_iff_integrable_smul' hw_meas hlt]
-    simp only [ENNReal.toReal_ofReal (by positivity : 0 ≤ w _), smul_eq_mul, w]
-  have hint_eq {g : E → ℝ} : ∫ x, g x ∂stdGaussian E = ∫ x, w x * g x := by
-    rw [stdGaussian_eq_withDensity, integral_withDensity_eq_integral_toReal_smul hw_meas hlt]
-    simp only [ENNReal.toReal_ofReal (by positivity : 0 ≤ w _), smul_eq_mul, w]
-  have hdens (x : E) : HasLineDerivAt ℝ w (-(w x * ⟪v, x⟫)) x v := by
-    refine ((((((hasDerivAt_id (0 : ℝ)).smul_const v).const_add x).norm_sq.neg.div_const
-      2).exp).div_const _).congr_deriv ?_
-    simp only [w, Pi.neg_apply, id_eq, zero_smul, add_zero, one_smul, real_inner_comm x v]
-    ring
   have hparts := integral_bilinear_hasLineDerivAt_right_eq_neg_left_of_integrable
     (B := ContinuousLinearMap.mul ℝ ℝ)
-    (by simpa [mul_assoc, neg_mul, mul_comm (f _)] using (hiff.mp hv).neg) (hiff.mp hf')
-    (hiff.mp hf) (fun x _ => hdens x) (fun x _ => hd x)
+    (by simpa [mul_assoc, neg_mul, mul_comm (f _)] using (integrable_stdGaussian_iff.mp hv).neg)
+    (integrable_stdGaussian_iff.mp hf')
+    (integrable_stdGaussian_iff.mp hf)
+    (fun x _ => hasLineDerivAt_stdGaussianDensity x v) (fun x _ => hd x)
   simp only [ContinuousLinearMap.mul_apply', neg_mul, integral_neg, neg_neg, mul_assoc,
     mul_comm (⟪v, _⟫)] at hparts
-  rw [hint_eq, hint_eq, ← hparts]
+  rw [integral_stdGaussian_eq_integral_density_mul,
+    integral_stdGaussian_eq_integral_density_mul, ← hparts]
 
 end GaussianConcentration
 

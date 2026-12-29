@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.PCP.Approximation.LabelCover.Repetition
 public import CslibFrontier.Computability.PCP.Approximation.MaxCSP
 public import CslibFrontier.Computability.PCP.Encoded.Deloop
+public import CslibFrontier.Computability.PCP.SelectedComposition
 import CslibFrontier.Computability.PCP.Approximation.LabelCover.Incidence
 import CslibFrontier.Tactic.PolyTime
 
@@ -46,6 +47,8 @@ contradiction instance are library adaptations to the executable graph API.
 
 * `Cslib.PCP.Encoded.LabelCoverRepetition.isPolyTime_pow`: for each fixed `k`, the `k`-fold
   repetition is polynomial-time under the framed graph and table encodings.
+* `Cslib.Complexity.exists_GapTwoCSP_GapLabelCover_pow_reduction`: the composed reduction with
+  well-formedness preservation and an edge bound of `(2 * (m + 1)) ^ k`.
 * `Cslib.Complexity.polyTimeReducible_GapTwoCSP_GapLabelCover_pow`: the composed reduction
   from binary CSP to `k`-fold repeated Label Cover, for any finite alphabet.
 * `Cslib.Complexity.GapLabelCover_npHard_pow`: Label Cover over `k`-tuples of the PCP alphabet is
@@ -65,7 +68,7 @@ public section
 
 namespace Cslib.PCP.Encoded.LabelCoverRepetition
 
-open Turing.MultiTapeTM
+open Cslib.Complexity Turing.MultiTapeTM
 
 variable {β γ : Type}
 
@@ -82,30 +85,31 @@ variable [Fintype β] [Finite γ]
 
 private theorem isPolyTime_edges_pow (encG : γ ↪ List Bool) (k : ℕ) :
     ComputableInPolyTime (fun g : Graph (β → γ) => (pow k g).edges)
-      (Graph.encoding (encPi encG)) (encList (Edge.encoding (encPi (encPi encG)))) := by
+      (Graph.encoding (encPi encG)) (encList (Edge.encoding (encRepeatedProjection encG))) := by
   induction k with
   | zero => exact .const _
   | succ k ih =>
     have hc : ComputableInPolyTime
         (fun p : (β → γ) × ((Fin k → β) → Fin k → γ) =>
           fun a : Fin (k + 1) → β => (Fin.cons (p.1 (a 0)) (p.2 (Fin.tail a)) : Fin (k + 1) → γ))
-        (encProd (encPi encG) (encPi (encPi encG))) (encPi (encPi encG)) := .of_finite _
+        (encProd (encPi encG) (encRepeatedProjection encG)) (encRepeatedProjection encG) :=
+      .of_finite _
     have hcons : ComputableInPolyTime
         (fun p : Edge (β → γ) × Edge ((Fin k → β) → Fin k → γ) => consEdge p.1 p.2)
-        (encProd (Edge.encoding (encPi encG)) (Edge.encoding (encPi (encPi encG))))
-        (Edge.encoding (encPi (encPi encG))) :=
+        (encProd (Edge.encoding (encPi encG)) (Edge.encoding (encRepeatedProjection encG)))
+        (Edge.encoding (encRepeatedProjection encG)) :=
       Edge.encoding_mk_polyTime _ (by polytime) (by polytime)
         (hc.comp (by polytime : ComputableInPolyTime
           (fun p : Edge (β → γ) × Edge ((Fin k → β) → Fin k → γ) =>
             (p.1.constraint, p.2.constraint))
-          (encProd (Edge.encoding (encPi encG)) (Edge.encoding (encPi (encPi encG)))) _))
+          (encProd (Edge.encoding (encPi encG)) (Edge.encoding (encRepeatedProjection encG))) _))
     simp only [edges_pow_succ]
     refine ComputableInPolyTime.flatMapWithInput (by polytime)
       (ComputableInPolyTime.mapWithInput (by polytime) ?_)
     exact hcons.comp (by polytime : ComputableInPolyTime
       (fun q : (Graph (β → γ) × Edge (β → γ)) × Edge ((Fin k → β) → Fin k → γ) => (q.1.2, q.2))
       (encProd (encProd (Graph.encoding (encPi encG)) (Edge.encoding (encPi encG)))
-        (Edge.encoding (encPi (encPi encG)))) _)
+        (Edge.encoding (encRepeatedProjection encG))) _)
 
 /-- **For each fixed `k` the `k`-fold repetition is polynomial-time.** The output lists the
 `m ^ k` tuples of the `m` input edges, each with unary endpoints and a complete table on
@@ -120,7 +124,7 @@ degree linear in `k`. -/
 @[fun_prop]
 theorem isPolyTime_pow (encG : γ ↪ List Bool) (k : ℕ) :
     ComputableInPolyTime (pow (β := β) (γ := γ) k)
-      (Graph.encoding (encPi encG)) (Graph.encoding (encPi (encPi encG))) := by
+      (Graph.encoding (encPi encG)) (Graph.encoding (encRepeatedProjection encG)) := by
   have hverts : ComputableInPolyTime (fun g : Graph (β → γ) => tupleCode k fun _ => g.vertices)
       (Graph.encoding (encPi encG)) encUnary :=
     (isPolyTime_tupleCode_const k).comp (by polytime)
@@ -136,15 +140,22 @@ open Cslib.PCP Cslib.PCP.Encoded Turing.MultiTapeTM
 symbols, loop removal, the incidence construction and `k` rounds of parallel repetition reduce
 `GapTwoCSP α (1 - ε)` to Label Cover over `k`-tuples of pairs of symbols and `k`-tuples of
 symbols, with perfect completeness and soundness
-`(1 - (ε / 2)³ / 6000)^{k / log₂ |α|³}`. -/
-theorem polyTimeReducible_GapTwoCSP_GapLabelCover_pow {α : Type} [Fintype α] [DecidableEq α]
+`(1 - (ε / 2)³ / 6000)^{k / log₂ |α|³}`. On an input with `m` edges it lists at most
+`(2 * (m + 1)) ^ k` projection edges, and well-formed inputs have well-formed outputs. -/
+theorem exists_GapTwoCSP_GapLabelCover_pow_reduction {α : Type} [Fintype α] [DecidableEq α]
     (a b : α) (hab : a ≠ b) (encA : α ↪ List Bool) {ε : ℝ} (hε : 0 < ε) (hε1 : ε ≤ 1)
     {k : ℕ} (hk : 0 < k) :
-    PromiseProblem.PolyTimeReducible (Graph.encoding encConstraintTable)
-      (Graph.encoding (encPi (encPi encA))) (GapTwoCSP α (1 - ε))
-      (GapLabelCover (Fin k → α × α) (Fin k → α) 1
-        ((1 - (ε / 2) ^ 3 / 6000) ^
-          ((k : ℝ) / Real.logb 2 (Fintype.card (α × α) * Fintype.card α)))) := by
+    let target := GapLabelCover (Fin k → α × α) (Fin k → α) 1
+      ((1 - (ε / 2) ^ 3 / 6000) ^
+        ((k : ℝ) / Real.logb 2 (Fintype.card (α × α) * Fintype.card α)))
+    ∃ f : Graph (α → α → Bool) → Graph ((Fin k → α × α) → Fin k → α),
+      ComputableInPolyTime f (Graph.encoding encConstraintTable)
+        (Graph.encoding (encRepeatedProjection encA)) ∧
+      Set.MapsTo f (GapTwoCSP α (1 - ε)).yes target.yes ∧
+      Set.MapsTo f (GapTwoCSP α (1 - ε)).no target.no ∧
+      (∀ g, (f g).edges.length ≤ (2 * (g.edges.length + 1)) ^ k) ∧
+      ∀ g, g.WellFormed → (f g).WellFormed := by
+  dsimp only
   let : Nonempty α := ⟨a⟩
   let pairs : List (α × α) := Finset.univ.toList
   have hpairs : ∀ p, p ∈ pairs := fun p => Finset.mem_toList.mpr (Finset.mem_univ p)
@@ -165,7 +176,7 @@ theorem polyTimeReducible_GapTwoCSP_GapLabelCover_pow {α : Type} [Fintype α] [
       (LabelCoverIncidence.reduce pairs a b (Graph.deloop g)),
     (LabelCoverRepetition.isPolyTime_pow encA k).comp
       ((LabelCoverIncidence.isPolyTime_reduce pairs a b encA).comp Graph.isPolyTime_deloop),
-    fun g hg => ?_, fun g hg => ?_⟩
+    fun g hg => ?_, fun g hg => ?_, ?_, ?_⟩
   · have hsat := LabelCoverRepetition.satisfiable_pow k
       (LabelCoverIncidence.satisfiable_reduce pairs hpairs a b
         ((Graph.satisfiable_deloop_iff g).mpr (mem_yes_GapTwoCSP.mp hg)))
@@ -180,6 +191,43 @@ theorem polyTimeReducible_GapTwoCSP_GapLabelCover_pow {α : Type} [Fintype α] [
       (ε := ε / 2) (by linarith) k
     rw [GapLabelCover, PromiseProblem.mem_no_gapMax]
     exact ⟨hpow, by simpa using hs1⟩
+  · intro g
+    rw [LabelCoverRepetition.length_edges_pow]
+    apply Nat.pow_le_pow_left
+    simpa only [Graph.length_edges_deloop, Nat.mul_add, Nat.mul_one] using
+      LabelCoverIncidence.length_edges_reduce_le pairs a b g.deloop
+  · intro g hg
+    exact LabelCoverRepetition.wellFormed_pow k
+      (LabelCoverIncidence.wellFormed_reduce pairs a b hg.deloop)
+
+/-- Loop removal and incidence projections followed by parallel repetition give a
+polynomial-time reduction from binary CSP to repeated Label Cover. -/
+theorem polyTimeReducible_GapTwoCSP_GapLabelCover_pow {α : Type} [Fintype α] [DecidableEq α]
+    (a b : α) (hab : a ≠ b) (encA : α ↪ List Bool) {ε : ℝ} (hε : 0 < ε) (hε1 : ε ≤ 1)
+    {k : ℕ} (hk : 0 < k) :
+    PromiseProblem.PolyTimeReducible (Graph.encoding encConstraintTable)
+      (Graph.encoding (encRepeatedProjection encA)) (GapTwoCSP α (1 - ε))
+      (GapLabelCover (Fin k → α × α) (Fin k → α) 1
+        ((1 - (ε / 2) ^ 3 / 6000) ^
+          ((k : ℝ) / Real.logb 2 (Fintype.card (α × α) * Fintype.card α)))) := by
+  obtain ⟨f, hf, hy, hn, _, _⟩ :=
+    exists_GapTwoCSP_GapLabelCover_pow_reduction a b hab encA hε hε1 hk
+  exact ⟨f, hf, hy, hn⟩
+
+/-- The repetition soundness for the fixed 128-symbol PCP alphabet in explicit form. -/
+theorem labelCover_repetitionSoundness_selectedAlphabet (k : ℕ) :
+    (1 - (1 / 2 ^ 61 / 2 : ℝ) ^ 3 / 6000) ^
+      ((k : ℝ) / Real.logb 2 (Fintype.card (SelectedAlphabet × SelectedAlphabet) *
+        Fintype.card SelectedAlphabet)) =
+    (1 - 1 / (6000 * 2 ^ 186)) ^ ((k : ℝ) / 21) := by
+  have hcard : Real.logb 2 (Fintype.card (SelectedAlphabet × SelectedAlphabet) *
+      Fintype.card SelectedAlphabet) = 21 := by
+    rw [show (Fintype.card (SelectedAlphabet × SelectedAlphabet) *
+      Fintype.card SelectedAlphabet : ℝ) = 2 ^ (21 : ℝ) by
+        simp only [Fintype.card_prod, Fintype.card_bool, Fintype.card_fun, Fintype.card_fin]
+        norm_num]
+    exact Real.logb_rpow (by norm_num) (by norm_num)
+  rw [hcard, show (1 - (1 / 2 ^ 61 / 2 : ℝ) ^ 3 / 6000) = 1 - 1 / (6000 * 2 ^ 186) by norm_num]
 
 /-- **Label Cover is NP-hard at soundness `(1 - 2⁻¹⁸⁶ / 6000)^{k / 21}`** for every `k ≥ 1`, with
 perfect completeness, `128^{2k}` left labels (`k`-tuples of pairs of symbols of the PCP alphabet
@@ -188,23 +236,32 @@ perfect completeness, `128^{2k}` left labels (`k`-tuples of pairs of symbols of 
 astronomically large constants [Holenstein2009]. -/
 theorem GapLabelCover_npHard_pow {k : ℕ} (hk : 0 < k) :
     PromiseProblem.NPHard
-      (Graph.encoding (encPi (encPi (encProd encBool (encPi encBool)))))
+      (Graph.encoding (encRepeatedProjection (encProd encBool (encPi encBool))))
       (GapLabelCover (Fin k → (Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool)))
         (Fin k → Bool × (Fin 6 → Bool)) 1
         ((1 - 1 / (6000 * 2 ^ 186)) ^ ((k : ℝ) / 21))) := by
   have hred := polyTimeReducible_GapTwoCSP_GapLabelCover_pow
     (false, fun _ : Fin 6 => false) (true, fun _ : Fin 6 => false) (by decide)
     (encProd encBool (encPi encBool)) (ε := 1 / 2 ^ 61) (by positivity) (by norm_num) hk
-  have hcard : Real.logb 2 (Fintype.card ((Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool))) *
-      Fintype.card (Bool × (Fin 6 → Bool))) = 21 := by
-    rw [show (Fintype.card ((Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool))) *
-      Fintype.card (Bool × (Fin 6 → Bool)) : ℝ) = 2 ^ (21 : ℝ) by
-        simp only [Fintype.card_prod, Fintype.card_bool, Fintype.card_fun, Fintype.card_fin]
-        norm_num]
-    exact Real.logb_rpow (by norm_num) (by norm_num)
-  rw [hcard, show (1 - (1 / 2 ^ 61 / 2 : ℝ) ^ 3 / 6000) = 1 - 1 / (6000 * 2 ^ 186) by norm_num]
-    at hred
+  rw [labelCover_repetitionSoundness_selectedAlphabet] at hred
   exact GapTwoCSP_npHard.trans hred
+
+/-- For every positive threshold, some positive number of repetition rounds brings the
+soundness bound for the selected alphabet below or equal to that threshold. -/
+theorem exists_labelCover_repetitionSoundness_le {δ : ℝ} (hδ : 0 < δ) :
+    ∃ k : ℕ, 0 < k ∧ (1 - 1 / (6000 * 2 ^ 186) : ℝ) ^ ((k : ℝ) / 21) ≤ δ := by
+  set c : ℝ := 1 - 1 / (6000 * 2 ^ 186) with hc
+  have hc0 : 0 ≤ c := by rw [hc]; norm_num
+  have hc1 : c < 1 := by rw [hc]; norm_num
+  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one hδ hc1
+  refine ⟨21 * (n + 1), by positivity, ?_⟩
+  have hpow : c ^ (((21 * (n + 1) : ℕ) : ℝ) / 21) = c ^ (n + 1) := by
+    rw [← Real.rpow_natCast]
+    congr 1
+    push_cast
+    ring
+  rw [hpow]
+  exact (pow_le_pow_of_le_one hc0 hc1.le (Nat.le_succ n)).trans hn.le
 
 /-- **Label Cover with arbitrarily small soundness is NP-hard**: for every `δ ∈ (0, 1)` there is a
 number of rounds `k` such that Label Cover with `128^{2k}` left labels and `128^k` right labels is
@@ -212,22 +269,12 @@ NP-hard at completeness `1` and soundness `δ`. The number `k` depends on `δ`: 
 with `n ≥ 1` and `(1 - 2⁻¹⁸⁶ / 6000)^n ≤ δ` works, so `k` is astronomically large. -/
 theorem exists_GapLabelCover_npHard {δ : ℝ} (hδ : 0 < δ) (hδ1 : δ < 1) :
     ∃ k : ℕ, 0 < k ∧ PromiseProblem.NPHard
-      (Graph.encoding (encPi (encPi (encProd encBool (encPi encBool)))))
+      (Graph.encoding (encRepeatedProjection (encProd encBool (encPi encBool))))
       (GapLabelCover (Fin k → (Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool)))
         (Fin k → Bool × (Fin 6 → Bool)) 1 δ) := by
-  set c : ℝ := 1 - 1 / (6000 * 2 ^ 186) with hc
-  have hc0 : 0 ≤ c := by rw [hc]; norm_num
-  have hc1 : c < 1 := by rw [hc]; norm_num
-  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one hδ hc1
-  refine ⟨21 * (n + 1), by positivity, (GapLabelCover_npHard_pow (by positivity)).mono
-    (fun g hg => hg) fun g hg => ?_⟩
-  have hpow : c ^ (((21 * (n + 1) : ℕ) : ℝ) / 21) = c ^ (n + 1) := by
-    rw [← Real.rpow_natCast]
-    congr 1
-    push_cast
-    ring
+  obtain ⟨k, hk, hs⟩ := exists_labelCover_repetitionSoundness_le hδ
+  refine ⟨k, hk, (GapLabelCover_npHard_pow hk).mono (fun g hg => hg) fun g hg => ?_⟩
   rw [GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
-  rw [hpow] at hg
-  exact ⟨hg.1.trans ((pow_le_pow_of_le_one hc0 hc1.le (Nat.le_succ n)).trans hn.le), hδ1⟩
+  exact ⟨hg.1.trans hs, hδ1⟩
 
 end Cslib.Complexity

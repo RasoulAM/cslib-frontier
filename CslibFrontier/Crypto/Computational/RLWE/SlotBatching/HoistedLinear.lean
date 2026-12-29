@@ -106,6 +106,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.SlotBatching.odd_invPowModFive`,
   `Cslib.Crypto.RLWE.SlotBatching.galoisAutomorph_invPowModFive_cancel`: oddness of `invPowModFive`
   and `τ_{5 ^ j} (τ_{invPowModFive m j} p) = p` for all `m : ℕ`.
+* `Cslib.Crypto.RLWE.SlotBatching.foldl_materializeCt_add`: materialized `Fin.foldl` of
+  ciphertext additions equals coordinatewise `Fin n` sums.
 * `Cslib.Crypto.RLWE.SlotBatching.hoistedBsgsDiag_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_hoistedBsgsDiag`,
   `Cslib.Crypto.RLWE.SlotBatching.bfv_batchEquiv_decrypt_hoistedBsgsDiag`: full-transform
@@ -206,7 +208,8 @@ theorem galoisAutomorph_invPowModFive_cancel {R : Type*} [CommRing R] {m : ℕ}
 
 /-! ### 2. Materialized Fold Helpers and Shared Utilities -/
 
-private theorem foldl_materializeCt_add {d q : ℕ} :
+/-- Left-folding materialized ciphertext additions over `Fin n` equals the coordinatewise sum. -/
+theorem foldl_materializeCt_add {d q : ℕ} :
     ∀ (n : ℕ) (f : Fin n → Ciphertext d q),
       Fin.foldl n (fun acc i => materializeCiphertext (acc + f i)) 0 =
         ⟨∑ i : Fin n, (f i).mask, ∑ i : Fin n, (f i).body⟩

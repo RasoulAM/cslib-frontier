@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
+import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -36,6 +37,11 @@ bound relative to the callee state is required.
   closed under composition.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.hybridSim`: `SteadyAdversaryAdmissible`
   is preserved when a subroutine simulator is lifted through `UC.hybridSim`.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.of_support_lowerWith_subset`: builds
+  `SteadyAdversaryAdmissible` when truncating network replies to a polynomial-time bound `b₀ κ`
+  loses no supported outcome of an activation.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.isPPT_execMachine`: a steady simulator
+  against a strict-PPT protocol yields a strict-PPT closed ideal execution machine.
 
 These are original library constructions for strict PPT in this library's word-port UC model, not
 statements about interactive Turing machine UC. Removing the `SteadyAdversaryAdmissible`
@@ -246,6 +252,60 @@ theorem hybridSim {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
     all_goals
       exact (((OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)).bind
         fun _ => .pure _ 0).mono (Nat.le_add_left _ _)
+
+/-- A strict-PPT adversary of polynomial request cost is steady when truncating every network reply
+to a polynomial-time computable bound `b₀ κ` of bits loses no supported outcome of an activation. -/
+theorem of_support_lowerWith_subset {NetQ NetR AdvQ AdvR : Type}
+    {net : WordPort NetQ NetR} {control : WordPort AdvQ AdvR}
+    {A : Adversary n AdvQ AdvR NetQ NetR} (hA : A.IsPPT net control) {b₀ : ℕ → ℕ}
+    (hb₀ : ComputableInPolyTime b₀ encUnary encUnary)
+    (hst : ∀ κ C q s b,
+      OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net net) b
+        (((A κ C).handle q).run s)) ⊆
+      OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net net) (b₀ κ)
+        (((A κ C).handle q).run s)))
+    {budget : PPTParam n → List Bool → ℕ}
+    (hbudget : ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam n) encBits) encUnary)
+    (sends : ∀ (p : PPTParam n) req s, OracleComp.IsCostBounded (WordInterface.net net).requestCost
+      (((A p.secParam p.corrupted).handle (control.queryDecoder.decode req)).run s)
+        (budget p req)) :
+    SteadyAdversaryAdmissible net control A := by
+  obtain ⟨a⟩ := hA
+  let cut (p : PPTParam n) : PPTParam n := ⟨p.secParam, b₀ p.secParam, p.corrupted⟩
+  have hcut : ComputableInPolyTime (fun x : PPTParam n × List Bool => (cut x.1, x.2))
+      (encProd (encPPTParam n) encBits) (encProd (encPPTParam n) encBits) := by realize_ppt [cut]
+  refine ⟨⟨{ a with
+    growth := fun p w => a.growth (cut p) w
+    growth_poly := a.growth_poly.comp hcut.polyBounded_length
+    preserve := fun p req s res hres => a.preserve (cut p) req s res ?_ }, fun _ _ _ => le_rfl⟩,
+    budget, hbudget, sends⟩
+  dsimp only [wordHandle] at hres ⊢
+  rw [OracleComp.mem_supportWith_map_iff] at hres ⊢
+  exact hres.imp fun y ⟨hy, he⟩ => ⟨hst _ _ _ _ _ hy, he⟩
+
+/-- A steady simulator against a strict-PPT protocol gives a strict-PPT closed ideal session. -/
+theorem isPPT_execMachine {In Out NetQ NetR AdvQ AdvR : Type}
+    {φ : Protocol n In Out NetQ NetR} {S : ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
+    {adv : WordPort AdvQ AdvR}
+    (hparty : ComputableInPolyTime (fun w => (party.queryDecoder.decode w).1)
+      encBits (encFinite (Fin n)))
+    (hS : SteadyAdversaryAdmissible (WordPort.sum party net) adv S) (hφ : φ.IsPPT party net) :
+    Machine.IsPPTFamily (execMachine φ S) WordInterface.empty (WordInterface.exec party adv) := by
+  obtain ⟨⟨a, ha⟩, budget, hbudget, sends⟩ := hS
+  have hq := party.queryDecoder.computableInPolyTime.encoding_comp
+  refine (a.liftAdversary party).isPPT_comp_of_steady_cost (hφ.corruptRouter hparty) ha
+    (fun p w => budget p w + ((party.query (party.queryDecoder.decode w)).length + 1))
+    (by realize_ppt) fun p req s => ?_
+  rcases req with ⟨⟨⟩ | ⟨⟩, w⟩
+  · exact ((OracleComp.isCostBounded_run_lift _).mpr
+      (OracleComp.IsCostBounded.query
+      (spec := probOracleSpec (protocolSpec n In Out (RoutedNetQ n In NetQ) (RoutedNetR Out NetR)))
+      (cost := (WordInterface.protocol party (party.sum net)).requestCost)
+        (.inr (.inl (party.queryDecoder.decode w))))).mono (Nat.le_add_left _ _)
+  · exact (isCostBounded_liftRightProgram (WordInterface.net party) _ (sends p w s)).mono
+      (Nat.le_add_right _ _)
 
 end SteadyAdversaryAdmissible
 

@@ -10,21 +10,24 @@ module
 public import CslibFrontier.Init
 public import Cslib.Computability.Automata.DA.Basic
 public import Cslib.Computability.Automata.DA.Reachable
+public import Cslib.Computability.Languages.MyhillNerode
 public import CslibFrontier.Algorithms.Reachability.WorklistBFS
+public import CslibFrontier.Computability.Automata.DA.Brzozowski
 public import CslibFrontier.Foundations.Combinatorics.SetPartition.Basic
 public import CslibFrontier.Foundations.Data.List.Sort
 public import Mathlib.Data.FinEnum
 public import Mathlib.Data.List.Lex
 import Cslib.Foundations.Semantics.FLTS.FLTSToLTS
 import Cslib.Foundations.Semantics.LTS.Relation
+import CslibFrontier.Computability.Languages.MyhillNerode
 
 /-!
-# Computable Moore Partition Refinement and Shortest Distinguishing Words
+# Moore DFA Minimization by Partition Refinement and Shortest Distinguishing Words
 
-This module implements computable BFS reachable-state pruning, Moore's partition-refinement
-algorithm ([Moore1956]; [BassinoDavidNicaud2009, Sections 2.2--2.3]), and global shortest
-distinguishing-word extraction for complete finite deterministic automata
-(`Cslib.Automata.DA.FinAcc`) over finite alphabets.
+This module implements Moore's partition-refinement algorithm
+([Moore1956]; [BassinoDavidNicaud2009, Sections 2.2--2.3]) for minimizing complete finite
+deterministic automata (`Cslib.Automata.DA.FinAcc`) over finite alphabets and for extracting
+global shortest distinguishing words between inequivalent reachable states.
 
 Every public definition and typeclass instance is completely computable (zero `noncomputable`
 declarations) and runs without any semantic equivalence oracle:
@@ -33,10 +36,11 @@ declarations) and runs without any semantic equivalence oracle:
    `Setoid.ker`, with executable `blockCount` bridged to `Cslib.SetPartition.blocks` via
    `blockCount_eq_blocks_ker` and canonical ascending numbering via `idxOfSortVec`.
 2. **Computable BFS reachability.** Requiring only `[Fintype State] [DecidableEq State]` and
-   `[FinEnum α]` (without needing `[FinEnum State]`), `reachableList` and `reachableFinDA`
-   instantiate `Cslib.Reachability.worklistBFS` to prune unreachable states into an accessible DFA
-   on `Fin M.reachableList.length`, caching the visited state list and its array view once per
-   reachable-state operation outside the transition, acceptance, and witness-scan lookups.
+   `[FinEnum α]` (without needing `[FinEnum State]`, so `RegularExpression.reachableDerivDA` plugs
+   in directly), `reachableList` and `reachableFinDA` instantiate `Cslib.Reachability.worklistBFS`
+   to prune unreachable states into an accessible DFA on `Fin M.reachableList.length`, caching the
+   visited state list and its array view once per reachable-state operation outside the transition,
+   acceptance, and witness-scan lookups.
 3. **Materialized `Vector`-backed Moore refinement.** `initPartitionVec` and `refinePartitionVec`
    sort successor-block signatures lexicographically into contiguous block indices stored in
    `Vector ℕ n`, proving `k`-equivalence (`mooreRoundVec_eq_iff`) and `n - b` / `n - 2`
@@ -48,10 +52,15 @@ declarations) and runs without any semantic equivalence oracle:
    preserving ordinary-import kernel `decide` reduction); `distinguishingWord` backtracks from the
    first split round to return `none` iff states are equivalent, `some []` iff acceptance differs,
    and a global shortest distinguishing word of length at most `mooreStrictRefinements` otherwise.
+5. **Computable quotient minimization.** `mooreMinimize` constructs the quotient DFA on
+   `Fin M.mooreMinStates` with a precomputed transition table (and a precomputed acceptance table
+   in its `DecidablePred` instance), proving `language_mooreMinimize`,
+   `isMinimalAutomaton_mooreMinimize` (via `Cslib.Automata.DA.FinAcc.isMinimalAutomaton_iff`), and
+   `isMinimalAutomaton_mooreMinimize_reachableDerivDA`.
 
-Scope and attribution: the `k`-equivalence partition refinement, its one-step recurrence, and
-stabilization follow Moore (1956) ([Moore1956]) and Bassino, David, and Nicaud (STACS 2009,
-Sections 2.2--2.3, Proposition 2.1; [BassinoDavidNicaud2009]); note that
+Scope and attribution: the `k`-equivalence partition refinement, its one-step recurrence, quotient
+minimization, and stabilization follow Moore (1956) ([Moore1956]) and Bassino, David, and Nicaud
+(STACS 2009, Sections 2.2--2.3, Proposition 2.1; [BassinoDavidNicaud2009]); note that
 [BassinoDavidNicaud2009, Lemma 2.3] counts main-loop iterations, which can include the terminal
 equality check. The strict-refinement count bound (`mooreRounds_le_sub`,
 `mooreStrictRefinements_le_sub`) and the executable trace-backtracking shortest distinguishing-word
@@ -75,6 +84,8 @@ formalize Word-RAM running-time bounds or the Section 3 average-case analysis of
   equivalence oracle.
 * `Distinguishes`, `distinguishingWord`: distinguishability predicate and shortest
   distinguishing-word extractor from the canonical refinement trace.
+* `mooreMinStates`, `mooreBlock`, `mooreBlockRep`, `mooreQuotient`, `mooreMinimize`:
+  computable quotient DFA construction on `Fin M.mooreMinStates`.
 
 ## Main results
 
@@ -90,9 +101,14 @@ formalize Word-RAM running-time bounds or the Section 3 average-case analysis of
 * `mooreTrace_eq_mooreTraceImpl`, `mooreStrictRefinements_le_sub`,
   `mooreStrictRefinements_minimal`, `mooreFinalPartition_eq_iff`: proved compiler replacement,
   minimality, and semantic exactness of the early-terminating refinement loop.
-* `distinguishingWord_eq_none_iff`, `distinguishingWord_eq_some_nil_iff`,
-  `distinguishingWord_spec`, `length_distinguishingWord_le_rounds`: soundness, completeness,
-  round-0 characterization, and global length optimality of `distinguishingWord`.
+* `distinguishingWord_eq_none_iff`, `distinguishingWord_eq_none_iff_mooreBlock_eq`,
+  `distinguishingWord_eq_some_nil_iff`, `distinguishingWord_spec`,
+  `length_distinguishingWord_le_rounds`: soundness, completeness, round-0 characterization, and
+  global length optimality of `distinguishingWord`.
+* `language_mooreMinimize`, `isMinimalAutomaton_mooreMinimize`,
+  `mem_reachableList_reachableDerivDA`, `isMinimalAutomaton_mooreMinimize_reachableDerivDA`:
+  language preservation, Myhill-Nerode minimality of `mooreMinimize`, and direct minimization of
+  `RegularExpression.reachableDerivDA`.
 
 ## References
 
@@ -1004,5 +1020,289 @@ theorem length_distinguishingWord_le_rounds (M : DA.FinAcc State α) [DecidableP
     (M.reachableIndex p hp) (M.reachableIndex q hq) w hw).2.1
 
 end DistinguishingWords
+
+/-! ### 6. Computable quotient DFA, minimality, and Brzozowski bridge -/
+
+section QuotientMinimization
+
+variable {n : ℕ} {State α : Type*} [FinEnum α]
+
+section QuotientFin
+
+variable (D : DA.FinAcc (Fin n) α) [DecidablePred (· ∈ D.accept)]
+
+/-- Every final block index `b < blockCount D.mooreFinalVec.get` is attained by some state in
+`List.finRange n`. -/
+theorem isSome_find?_mooreFinalVec (b : Fin (blockCount D.mooreFinalVec.get)) :
+    ((List.finRange n).find? (fun i => decide (D.mooreFinalVec[i] = b.val))).isSome = true := by
+  rw [List.find?_isSome]
+  have hb : b.val ∈ Finset.univ.image D.mooreFinalVec.get := by
+    rw [D.image_mooreFinalVec]
+    exact Finset.mem_range.mpr b.isLt
+  obtain ⟨i, -, hi⟩ := Finset.mem_image.mp hb
+  exact ⟨i, List.mem_finRange i, decide_eq_true hi⟩
+
+/-- Computable canonical state representative of final Moore block `b`. -/
+@[expose] def mooreBlockRep (b : Fin (blockCount D.mooreFinalVec.get)) : Fin n :=
+  let finalVec := D.mooreFinalVec
+  ((List.finRange n).find? (fun i => decide (finalVec[i] = b.val))).get
+    (D.isSome_find?_mooreFinalVec b)
+
+/-- The representative of final block `b` lies in block `b`. -/
+@[simp, scoped grind =]
+theorem mooreFinalVec_mooreBlockRep (b : Fin (blockCount D.mooreFinalVec.get)) :
+    D.mooreFinalVec[(D.mooreBlockRep b).val] = b.val := by
+  have hdec := List.find?_some (Option.some_get (D.isSome_find?_mooreFinalVec b)).symm
+  exact of_decide_eq_true hdec
+
+private theorem getElem_foldl_set_of_eq {k : ℕ} {β : Type*} (v : Vector ℕ n)
+    (hv : ∀ i : Fin n, v[i] < k) (f : Fin n → β) (d : β) (b : Fin k)
+    (hb : ∃ j : Fin n, v[j] = b.val) :
+    ∃ j : Fin n, v[j] = b.val ∧
+      (Fin.foldl n (fun acc i => acc.set v[i] (f i) (hv i)) (Vector.replicate k d))[b] = f j := by
+  have hinv : ∀ (m : ℕ) (hm : m ≤ n),
+      (∃ j : Fin n, j.val < m ∧ v[j] = b.val) →
+      ∃ j : Fin n, v[j] = b.val ∧
+        (Fin.foldl m (fun acc i => acc.set v[i.val] (f ⟨i.val, by omega⟩) (hv ⟨i.val, by omega⟩))
+          (Vector.replicate k d))[b] = f j := by
+    intro m
+    induction m with
+    | zero =>
+      intro _ ⟨j, hj, _⟩
+      exact absurd hj (Nat.not_lt_zero _)
+    | succ m ih =>
+      intro hm ⟨j, hj, hvj⟩
+      simp only [Fin.foldl_succ_last]
+      by_cases hbi : v[m] = b.val
+      · refine ⟨⟨m, hm⟩, hbi, ?_⟩
+        simp only [Fin.val_last, Fin.getElem_fin, Vector.getElem_set, hbi, ↓reduceIte]
+      · simp only [Fin.val_last, Fin.getElem_fin, Vector.getElem_set, hbi, ↓reduceIte]
+        have hne : j.val ≠ m := fun h => hbi (h ▸ hvj)
+        exact ih (Nat.le_of_succ_le hm) ⟨j, by omega, hvj⟩
+  obtain ⟨j, hj⟩ := hb
+  exact hinv n le_rfl ⟨j, j.isLt, hj⟩
+
+/-- Computable quotient DFA on `Fin (blockCount D.mooreFinalVec.get)` for an indexed DFA `D`.
+Precomputes the stabilized partition vector, one representative per quotient block, and the full
+quotient transition table once so each transition performs a direct indexed lookup. -/
+@[expose] def mooreQuotient : DA.FinAcc (Fin (blockCount D.mooreFinalVec.get)) α :=
+  let finalVec := D.mooreFinalVec
+  let k := blockCount finalVec.get
+  let reps : Vector (Fin n) k :=
+    Fin.foldl n (fun acc i => acc.set finalVec[i] i (D.mooreFinalVec_lt_blockCount i))
+      (Vector.replicate k D.start)
+  let toIdx := (FinEnum.equiv (α := α)).toFun
+  let fromIdx := (FinEnum.equiv (α := α)).invFun
+  let trTable : Vector (Vector (Fin k) (FinEnum.card α)) k :=
+    Vector.ofFn fun b =>
+      let rep := reps[b]
+      Vector.ofFn fun idx =>
+        ⟨finalVec[D.tr rep (fromIdx idx)], D.mooreFinalVec_lt_blockCount _⟩
+  { tr := fun b a => trTable[b][toIdx a]
+    start := ⟨finalVec[D.start], D.mooreFinalVec_lt_blockCount D.start⟩
+    accept := { b | D.mooreBlockRep b ∈ D.accept } }
+
+/-- Computable acceptance predicate for `D.mooreQuotient`, precomputing the quotient acceptance
+vector once outside per-state lookups at each call site. -/
+@[macro_inline]
+instance instDecidablePredMemAcceptMooreQuotient : DecidablePred (· ∈ D.mooreQuotient.accept) :=
+  let finalVec := D.mooreFinalVec
+  let k := blockCount finalVec.get
+  let accTable : Vector Bool k :=
+    Fin.foldl n
+      (fun acc i =>
+        acc.set finalVec[i] (decide (i ∈ D.accept)) (D.mooreFinalVec_lt_blockCount i))
+      (Vector.replicate k false)
+  fun b =>
+    decidable_of_iff (accTable[b] = true) (by
+      obtain ⟨j, hj, hget⟩ :=
+        getElem_foldl_set_of_eq finalVec D.mooreFinalVec_lt_blockCount
+          (fun i => decide (i ∈ D.accept)) false b
+          ⟨D.mooreBlockRep b, D.mooreFinalVec_mooreBlockRep b⟩
+      rw [hget, decide_eq_true_iff]
+      exact (D.mooreFinalVec_eq_iff j (D.mooreBlockRep b)).mp
+        (hj.trans (D.mooreFinalVec_mooreBlockRep b).symm) [])
+
+private theorem mooreQuotient_tr_block (i : Fin n) (a : α) :
+    D.mooreQuotient.tr ⟨D.mooreFinalVec[i], D.mooreFinalVec_lt_blockCount i⟩ a =
+      ⟨D.mooreFinalVec[D.tr i a], D.mooreFinalVec_lt_blockCount (D.tr i a)⟩ := by
+  refine Fin.ext ?_
+  let b : Fin (blockCount D.mooreFinalVec.get) :=
+    ⟨D.mooreFinalVec[i], D.mooreFinalVec_lt_blockCount i⟩
+  obtain ⟨j, hj, hrep⟩ :=
+    getElem_foldl_set_of_eq D.mooreFinalVec D.mooreFinalVec_lt_blockCount (fun x => x) D.start b
+      ⟨i, rfl⟩
+  have ha : (FinEnum.equiv (α := α)).invFun ((FinEnum.equiv (α := α)).toFun a) = a :=
+    (FinEnum.equiv (α := α)).left_inv a
+  simp only [mooreQuotient, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta, ha]
+  simp only [Fin.getElem_fin, b] at hrep
+  change D.mooreFinalVec[D.tr _ a] = D.mooreFinalVec[D.tr i a]
+  simp only [hrep]
+  rw [D.mooreFinalVec_eq_iff]
+  intro w
+  exact (D.mooreFinalVec_eq_iff j i).mp hj (a :: w)
+
+private theorem mooreQuotient_mtr_block (i : Fin n) (w : List α) :
+    D.mooreQuotient.mtr ⟨D.mooreFinalVec[i], D.mooreFinalVec_lt_blockCount i⟩ w =
+      ⟨D.mooreFinalVec[D.mtr i w], D.mooreFinalVec_lt_blockCount (D.mtr i w)⟩ := by
+  induction w generalizing i with
+  | nil => rfl
+  | cons a w ih =>
+    change D.mooreQuotient.mtr (D.mooreQuotient.tr _ a) w = _
+    rw [mooreQuotient_tr_block]
+    exact ih (D.tr i a)
+
+private theorem mem_accept_mooreQuotient_block (i : Fin n) :
+    (⟨D.mooreFinalVec[i], D.mooreFinalVec_lt_blockCount i⟩ :
+      Fin (blockCount D.mooreFinalVec.get)) ∈ D.mooreQuotient.accept ↔ i ∈ D.accept := by
+  let b : Fin (blockCount D.mooreFinalVec.get) :=
+    ⟨D.mooreFinalVec[i], D.mooreFinalVec_lt_blockCount i⟩
+  exact (D.mooreFinalVec_eq_iff _ _).mp (D.mooreFinalVec_mooreBlockRep b) []
+
+end QuotientFin
+
+variable [Fintype State] [DecidableEq State]
+
+/-- Number of states in the Moore-minimized DFA `M.mooreMinimize`. -/
+@[expose] def mooreMinStates (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)] : ℕ :=
+  blockCount M.reachableFinDA.mooreFinalVec.get
+
+/-- Quotient block state in `Fin M.mooreMinStates` associated to a reachable state of `M`. -/
+@[expose] def mooreBlock (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)]
+    (q : State) (hq : q ∈ M.reachableList) : Fin M.mooreMinStates :=
+  ⟨M.mooreFinalPartition q hq, M.reachableFinDA.mooreFinalVec_lt_blockCount _⟩
+
+/-- Computable Moore-minimized DFA on `Fin M.mooreMinStates`, obtained by pruning unreachable
+states (`reachableFinDA`) and taking the Moore partition-refinement quotient (`mooreQuotient`).
+Binds `M.reachableFinDA` once so BFS, partition refinement, and quotient transition-table
+precomputation each execute once per call. -/
+@[expose] def mooreMinimize (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)] :
+    DA.FinAcc (Fin M.mooreMinStates) α :=
+  let D := M.reachableFinDA
+  D.mooreQuotient
+
+/-- Computable acceptance predicate for `M.mooreMinimize`, precomputing the quotient acceptance
+vector once outside per-state lookups at each call site. -/
+@[macro_inline]
+instance instDecidablePredMemAcceptMooreMinimize (M : DA.FinAcc State α)
+    [DecidablePred (· ∈ M.accept)] : DecidablePred (· ∈ M.mooreMinimize.accept) :=
+  let D := M.reachableFinDA
+  instDecidablePredMemAcceptMooreQuotient D
+
+/-- `M.mooreBlock` is a DFA homomorphism intertwining `M.mtr` and `M.mooreMinimize.mtr`. -/
+@[simp, scoped grind =]
+theorem mtr_mooreMinimize_mooreBlock (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)]
+    (q : State) (hq : q ∈ M.reachableList) (w : List α) :
+    M.mooreMinimize.mtr (M.mooreBlock q hq) w =
+      M.mooreBlock (M.mtr q w) (M.mtr_mem_reachableList hq w) := by
+  have hq' := M.reachableFinDA.mooreQuotient_mtr_block (M.reachableIndex q hq) w
+  refine hq'.trans (Fin.ext ?_)
+  have hidx : M.reachableFinDA.mtr (M.reachableIndex q hq) w =
+      M.reachableIndex (M.mtr q w) (M.mtr_mem_reachableList hq w) := by
+    refine Fin.ext ?_
+    have hget : M.reachableList[(M.reachableFinDA.mtr (M.reachableIndex q hq) w).val] =
+        M.reachableList[(M.reachableIndex (M.mtr q w) (M.mtr_mem_reachableList hq w)).val] := by
+      rw [getElem_reachableList_mtr_reachableFinDA, getElem_reachableList_reachableIndex,
+        getElem_reachableList_reachableIndex]
+    exact (M.nodup_reachableList.getElem_inj_iff).mp hget
+  simp only [mooreBlock, mooreFinalPartition, hidx]
+
+/-- A reachable state is accepting in `M` iff its quotient block is accepting in
+`M.mooreMinimize`. -/
+@[simp, scoped grind =]
+theorem mem_accept_mooreMinimize_mooreBlock (M : DA.FinAcc State α)
+    [DecidablePred (· ∈ M.accept)] (q : State) (hq : q ∈ M.reachableList) :
+    M.mooreBlock q hq ∈ M.mooreMinimize.accept ↔ q ∈ M.accept := by
+  have h := M.reachableFinDA.mem_accept_mooreQuotient_block (M.reachableIndex q hq)
+  change M.mooreBlock q hq ∈ M.mooreMinimize.accept ↔
+    M.reachableList[(M.reachableIndex q hq).val] ∈ M.accept at h
+  rwa [getElem_reachableList_reachableIndex] at h
+
+/-- `M.distinguishingWord` returns `none` iff two reachable states map to the same state in
+`M.mooreMinimize`. -/
+theorem distinguishingWord_eq_none_iff_mooreBlock_eq (M : DA.FinAcc State α)
+    [DecidablePred (· ∈ M.accept)] (p q : State)
+    (hp : p ∈ M.reachableList) (hq : q ∈ M.reachableList) :
+    M.distinguishingWord p q hp hq = none ↔ M.mooreBlock p hp = M.mooreBlock q hq := by
+  rw [M.distinguishingWord_eq_none_iff p q hp hq, ← M.mooreFinalPartition_eq_iff p q hp hq]
+  exact (Fin.ext_iff (a := M.mooreBlock p hp) (b := M.mooreBlock q hq)).symm
+
+/-- **Language preservation of Moore minimization**: `M.mooreMinimize` recognizes the exact same
+language as `M`. -/
+@[simp, scoped grind =]
+theorem language_mooreMinimize (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)] :
+    Acceptor.language M.mooreMinimize = Acceptor.language M := by
+  ext w
+  have hstart : M.mooreMinimize.start = M.mooreBlock M.start M.start_mem_reachableList := by
+    refine Fin.ext ?_
+    have h0 : M.reachableIndex M.start M.start_mem_reachableList = M.reachableFinDA.start := by
+      refine Fin.ext ?_
+      have hget : M.reachableList[(M.reachableIndex M.start M.start_mem_reachableList).val] =
+          M.reachableList[0]'(M.one_le_length_reachableList) := by
+        rw [getElem_reachableList_reachableIndex, getElem_zero_reachableList]
+      exact (M.nodup_reachableList.getElem_inj_iff).mp hget
+    exact congrArg (fun idx : Fin M.reachableList.length => M.reachableFinDA.mooreFinalVec[idx])
+      h0.symm
+  change M.mooreMinimize.mtr M.mooreMinimize.start w ∈ M.mooreMinimize.accept ↔
+    M.mtr M.start w ∈ M.accept
+  rw [hstart, mtr_mooreMinimize_mooreBlock, mem_accept_mooreMinimize_mooreBlock]
+
+/-- The minimized DFA always has at least one state. -/
+theorem one_le_mooreMinStates (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)] :
+    1 ≤ M.mooreMinStates :=
+  Nat.succ_le_of_lt (Nat.zero_le _ |>.trans_lt
+    (M.reachableFinDA.mooreFinalVec_lt_blockCount M.reachableFinDA.start))
+
+scoped grind_pattern one_le_mooreMinStates => M.mooreMinStates
+
+/-- The minimized DFA has no more states than `M` has reachable states. -/
+theorem mooreMinStates_le_length_reachableList (M : DA.FinAcc State α)
+    [DecidablePred (· ∈ M.accept)] : M.mooreMinStates ≤ M.reachableList.length := by
+  simpa only [mooreMinStates, blockCount, Finset.card_univ, Fintype.card_fin] using
+    (Finset.card_image_le (f := M.reachableFinDA.mooreFinalVec.get) (s := Finset.univ))
+
+scoped grind_pattern mooreMinStates_le_length_reachableList => M.mooreMinStates
+
+/-- **Minimality of Moore partition-refinement minimization** (following
+[BassinoDavidNicaud2009, Sections 2.2-2.3]): `M.mooreMinimize` is a minimum-state DFA recognizing
+`Acceptor.language M`, proved directly via `Cslib.Automata.DA.FinAcc.isMinimalAutomaton_iff`. -/
+theorem isMinimalAutomaton_mooreMinimize {State : Type*} {α : Type} [Fintype State]
+    [DecidableEq State] [FinEnum α] (M : DA.FinAcc State α) [DecidablePred (· ∈ M.accept)] :
+    M.mooreMinimize.IsMinimalAutomaton (Acceptor.language M) := by
+  rw [← M.language_mooreMinimize]
+  refine (isMinimalAutomaton_iff (M := M.mooreMinimize)).mpr fun b => ?_
+  let i := M.reachableFinDA.mooreBlockRep b
+  obtain ⟨x, hx⟩ := M.reachable_reachableFinDA i
+  refine ⟨x, fun y => ?_⟩
+  have hlang : Acceptor.language M.mooreMinimize = Acceptor.language M.reachableFinDA := by
+    rw [M.language_mooreMinimize, M.language_reachableFinDA]
+  rw [hlang, _root_.Language.da_nerodeCongruence_iff, hx]
+  have hy : M.mooreMinimize.mtr M.mooreMinimize.start y =
+      ⟨M.reachableFinDA.mooreFinalVec[M.reachableFinDA.mtr M.reachableFinDA.start y],
+        M.reachableFinDA.mooreFinalVec_lt_blockCount _⟩ :=
+    M.reachableFinDA.mooreQuotient_mtr_block M.reachableFinDA.start y
+  rw [hy, Fin.ext_iff, ← M.reachableFinDA.mooreFinalVec_mooreBlockRep b]
+  change M.reachableFinDA.mooreFinalVec[M.reachableFinDA.mtr M.reachableFinDA.start y] =
+      M.reachableFinDA.mooreFinalVec[i] ↔ _
+  rw [M.reachableFinDA.mooreFinalVec_eq_iff]
+  exact forall_congr' fun _ => Iff.comm
+
+/-- Every state of `RegularExpression.reachableDerivDA` lies in its computable `reachableList`. -/
+theorem mem_reachableList_reachableDerivDA {α : Type*} [DecidableEq α] [Fintype α] [FinEnum α]
+    (r : RegularExpression α) (q : r.reachableDerivFinset) :
+    q ∈ r.reachableDerivDA.reachableList := by
+  obtain ⟨w, rfl⟩ := r.reachable_reachableDerivDA q
+  exact r.reachableDerivDA.mtr_mem_reachableList r.reachableDerivDA.start_mem_reachableList w
+
+/-- **Direct Brzozowski-to-Moore minimization**: applying `mooreMinimize` to
+`RegularExpression.reachableDerivDA` yields a computable minimum-state DFA recognizing
+`r.matches'`. -/
+theorem isMinimalAutomaton_mooreMinimize_reachableDerivDA {α : Type} [DecidableEq α] [Fintype α]
+    [FinEnum α] (r : RegularExpression α) :
+    r.reachableDerivDA.mooreMinimize.IsMinimalAutomaton r.matches' := by
+  simpa only [RegularExpression.language_reachableDerivDA] using
+    r.reachableDerivDA.isMinimalAutomaton_mooreMinimize
+
+end QuotientMinimization
 
 end Cslib.Automata.DA.FinAcc

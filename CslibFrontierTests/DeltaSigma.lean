@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests: delta-sigma modulators)
 
 public import CslibFrontier.Languages.Electrical.DeltaSigmaSpur
+import CslibFrontier.Languages.Electrical.ChaoticDeltaSigma
 import CslibFrontier.Languages.Electrical.IncrementalDeltaSigma
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.IntervalCases
@@ -50,6 +51,9 @@ Kernel-checked clients of `CslibFrontier.Languages.Electrical.DeltaSigma`.
 * **Incremental converters** (`CslibFrontier.Languages.Electrical.IncrementalDeltaSigma`): runs
   that satisfy the hypotheses of the accuracy bounds. The ideal first-order modulator, for every
   constant input within the reference, and a second-order modulator with input zero.
+* **A second-order converter that does not overload**: for one modulator with disturbances, an
+  uncertain comparator and an imperfect reset, `InvariantPolyhedronCert` proves the bound on the
+  last integrator that the accuracy theorem assumes, for every input within 70 % of the reference.
 -/
 
 public section
@@ -493,5 +497,159 @@ example {N : ℕ} (hN : 2 ≤ N) : |estimate (1 / 2 * (1 / 2)) 1 bits N| ≤ 4 /
   norm_num [abs_of_pos, div_eq_mul_inv, mul_comm]
 
 end Incremental
+
+/-! ### A second-order converter that does not overload
+
+`z' = z + (u - y) / 2` and `w' = w + z / 2 - y`, up to disturbances of at most `1/500` and `1/250`,
+with a comparator that is uncertain within `± 1/50`, from start values within `± 1/100`. -/
+
+section NoOverload
+
+open Cslib.Electrical.IncrementalDeltaSigma Cslib.LinearAlgebra Mathlib.Tactic.Matrix Finset
+
+/-- The modulator. The inputs are `u` and the two disturbances. The guards overlap in the band
+where the comparator is uncertain. -/
+private def secondOrder : PiecewiseAffine where
+  modes := [⟨[[1, 0], [1/2, 1]], [[1/2, 1, 0], [0, 0, 1]], [-1/2, -1], [⟨[0, -1], 1/50⟩]⟩,
+    ⟨[[1, 0], [1/2, 1]], [[1/2, 1, 0], [0, 0, 1]], [1/2, 1], [⟨[0, 1], 1/50⟩]⟩]
+  input := [⟨[1, 0, 0], 7/10⟩, ⟨[-1, 0, 0], 7/10⟩, ⟨[0, 1, 0], 1/500⟩, ⟨[0, -1, 0], 1/500⟩,
+    ⟨[0, 0, 1], 1/250⟩, ⟨[0, 0, -1], 1/250⟩]
+
+/-- A polygon with 16 sides that the integrators never leave. -/
+private def secondOrderRegion : InvariantPolyhedronCert where
+  region := [⟨[-41/50, 1], 856/625⟩,
+    ⟨[-1, 519/1000], 911/625⟩,
+    ⟨[-1, 0], 1161/500⟩,
+    ⟨[-1, -881/1000], 9683/2500⟩,
+    ⟨[-159/250, -1], 33107/10000⟩,
+    ⟨[-17/125, -1], 22963/10000⟩,
+    ⟨[0, -1], 20403/10000⟩,
+    ⟨[91/250, -1], 129/80⟩,
+    ⟨[41/50, -1], 856/625⟩,
+    ⟨[1, -519/1000], 911/625⟩,
+    ⟨[1, 0], 1161/500⟩,
+    ⟨[1, 881/1000], 9683/2500⟩,
+    ⟨[159/250, 1], 33107/10000⟩,
+    ⟨[17/125, 1], 22963/10000⟩,
+    ⟨[0, 1], 20403/10000⟩,
+    ⟨[-91/250, 1], 129/80⟩]
+  start := [0, 0]
+  input := [0, 0, 0]
+  mult := [[[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11/91, 80/91, 0, 0, 41/100, 0, 41/50, 1],
+      [269361/1148840, 15746/28721, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1/2, 0, 1,
+       519/1000],
+      [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 519/1000, 0, 1/2, 0, 1],
+      [0, 2881/2000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3257239/2000000, 0, 1/2, 0, 1, 0,
+       881/1000],
+      [0, 142/125, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99349/62500, 0, 159/500, 0,
+       159/250, 0, 1],
+      [0, 159/250, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 332521/250000, 0, 17/250, 0,
+       17/125, 0, 1],
+      [0, 1/2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2519/2000, 0, 0, 0, 0, 0, 1],
+      [0, 17/125, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 133823/125000, 91/500, 0, 91/250, 0,
+       0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 8/25, 0, 0, 0, 0, 0, 0, 2606/3125, 41/100, 0, 41/50, 0, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 1481/2000, 0, 0, 0, 0, 0, 0, 269361/2000000, 1/2, 0, 1, 0, 0,
+       519/1000],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1/2, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 881/2000, 1, 0, 0, 0, 0, 0, 1/2, 0, 1, 0, 881/1000],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102/110125, 1000/881, 0, 0, 0, 0, 0, 159/500, 0, 159/250,
+       0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 17/250, 0, 17/125, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 91/125, 34/125, 0, 0, 0, 0, 0, 0, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 91/500, 0, 91/250, 1]],
+    [[0, 8/25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2606/3125, 0, 41/100, 0, 41/50, 1],
+      [0, 1481/2000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 269361/2000000, 0, 1/2, 0, 1,
+       519/1000],
+      [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1/2, 0, 1],
+      [0, 0, 881/2000, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1/2, 0, 1, 0, 881/1000],
+      [0, 0, 102/110125, 1000/881, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159/500, 0,
+       159/250, 0, 1],
+      [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17/250, 0, 17/125, 0, 1],
+      [0, 0, 0, 0, 91/125, 34/125, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+      [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 91/500, 0, 91/250, 0, 0, 1],
+      [0, 0, 0, 0, 0, 0, 11/91, 80/91, 0, 0, 0, 0, 0, 0, 0, 0, 0, 41/100, 0, 41/50, 0, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 269361/1148840, 15746/28721, 0, 0, 0, 0, 0, 0, 0, 1/2, 0, 1, 0,
+       0, 519/1000],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 519/1000, 1/2, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 2881/2000, 0, 0, 0, 0, 0, 0, 3257239/2000000, 1/2, 0, 1, 0,
+       881/1000],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 142/125, 0, 0, 0, 0, 0, 0, 99349/62500, 159/500, 0, 159/250,
+       0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 159/250, 0, 0, 0, 0, 0, 0, 332521/250000, 17/250, 0, 17/125,
+       0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 1/2, 0, 0, 0, 0, 0, 0, 2519/2000, 0, 0, 0, 0, 1],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 17/125, 0, 0, 0, 0, 0, 0, 133823/125000, 0, 91/500, 0, 91/250,
+       1]]]
+
+private theorem secondOrderRegion_check : secondOrderRegion.check secondOrder 2 3 = true := by
+  decide +kernel
+
+variable {u z w y : ℕ → ℝ}
+
+/-- The last integrator stays within `2.041`. -/
+private theorem abs_second_integrator_le (hz0 : |z 0| ≤ 1 / 100) (hw0 : |w 0| ≤ 1 / 100)
+    (hu : ∀ n, |u n| ≤ 7 / 10) (hy : ∀ n, Decides (1 / 50) (w n) (y n))
+    (hz : ∀ n, |z (n + 1) - (z n + 1 / 2 * (u n - y n))| ≤ 1 / 500)
+    (hw : ∀ n, |w (n + 1) - (w n + 1 / 2 * z n - 1 * y n)| ≤ 1 / 250) (n : ℕ) :
+    |w n| ≤ 2041 / 1000 := by
+  have h0 : ![z 0, w 0] ∈ polyhedron 2 secondOrderRegion.region := by
+    have h1 := abs_le.1 hz0
+    have h2 := abs_le.1 hw0
+    simp only [polyhedron, secondOrderRegion, Set.mem_ofPred_eq, List.forall_mem_cons,
+      dotProduct, realOfList, ofList_apply, Fin.sum_univ_two]
+    norm_num
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      linarith [h1.1, h1.2, h2.1, h2.2]
+  have key := InvariantPolyhedronCert.mem_of_check secondOrderRegion_check
+    (x := fun n => ![z n, w n]) h0 (fun n => ?_) n
+  · have b (l : List ℚ) (c : HalfSpace)
+        (hc : HalfSpace.follows 2 secondOrderRegion.region l c = true) :=
+      HalfSpace.dotProduct_le_of_follows hc key
+    have b1 := b (List.replicate 14 0 ++ [1]) ⟨[0, 1], 2041/1000⟩ (by decide +kernel)
+    have b2 := b (List.replicate 6 0 ++ [1]) ⟨[0, -1], 2041/1000⟩ (by decide +kernel)
+    simp only [dotProduct, realOfList, ofList_apply, Fin.sum_univ_two] at b1 b2
+    norm_num at b1 b2
+    exact abs_le.2 ⟨by linarith, b1⟩
+  · -- what each step misses is a disturbance
+    let d : Fin 3 → ℝ := ![u n, z (n + 1) - (z n + 1 / 2 * (u n - y n)),
+      w (n + 1) - (w n + 1 / 2 * z n - 1 * y n)]
+    have hd : d ∈ polyhedron 3 secondOrder.input := by
+      have h1 := abs_le.1 (hu n)
+      have h2 := abs_le.1 (hz n)
+      have h3 := abs_le.1 (hw n)
+      simp only [polyhedron, secondOrder, Set.mem_ofPred_eq, List.forall_mem_cons, d,
+        dotProduct, realOfList, ofList_apply, Fin.sum_univ_three]
+      norm_num
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> linarith [h1.1, h1.2, h2.1, h2.2, h3.1, h3.2]
+    rcases hy n with ⟨h, hs⟩ | ⟨h, hs⟩
+    · refine ⟨_, List.mem_cons_self .., ?_, d, hd, ?_⟩
+      · simp [polyhedron, dotProduct, realOfList, ofList_apply, Fin.sum_univ_two]
+        linarith
+      · funext i
+        fin_cases i <;> simp [AffineMode.next, Matrix.mulVec, dotProduct, realOfRows, realOfList,
+          ofLists_apply, ofList_apply, Fin.sum_univ_two, Fin.sum_univ_three, d, h] <;> ring
+    · refine ⟨_, List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, d, hd, ?_⟩
+      · simp [polyhedron, dotProduct, realOfList, ofList_apply, Fin.sum_univ_two]
+        linarith
+      · funext i
+        fin_cases i <;> simp [AffineMode.next, Matrix.mulVec, dotProduct, realOfRows, realOfList,
+          ofLists_apply, ofList_apply, Fin.sum_univ_two, Fin.sum_univ_three, d, h] <;> ring
+
+/-- **The accuracy without an assumption about overload**: for every constant input `x` within 70 %
+of the reference, the decoded value is within the stated bound of `x`. -/
+private theorem abs_estimate_sub_le {x : ℝ} (hx : |x| ≤ 7 / 10) (hz0 : |z 0| ≤ 1 / 100)
+    (hw0 : |w 0| ≤ 1 / 100) (hy : ∀ n, Decides (1 / 50) (w n) (y n))
+    (hz : ∀ n, |z (n + 1) - (z n + 1 / 2 * (x - y n))| ≤ 1 / 500)
+    (hw : ∀ n, |w (n + 1) - (w n + 1 / 2 * z n - 1 * y n)| ≤ 1 / 250) {N : ℕ} (hN : 2 ≤ N) :
+    |estimate (1 / 2 * (1 / 2)) 1 y N - x| ≤
+      (2041 / 1000 + 1 / 100 + |1 / 2| * (N * (1 / 100) + N.choose 2 * (1 / 500)) + N * (1 / 250)) /
+        (|1 / 2 * (1 / 2)| * N.choose 2) := by
+  have := abs_estimate_sub_rampMean_le (u := fun _ => x) (N := N) (by norm_num) hz0 hw0
+    (fun n _ => hz n) (fun n _ => hw n)
+    (abs_second_integrator_le hz0 hw0 (fun _ => hx) hy hz hw N)
+  rwa [rampMean_const x hN] at this
+
+end NoOverload
 
 end CslibFrontierTests.DeltaSigma

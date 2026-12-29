@@ -70,6 +70,12 @@ variable (ends : E → Sym2 V) (w : E → W) (σ : State V E W) (I : Set E) (m c
 @[expose] def merged : Set E :=
   σ.group ∪ full ends σ I
 
+omit [LinearOrder W] in
+variable {ends σ} in
+/-- With no new forest edge the groups stay. -/
+theorem merged_empty : merged ends σ ∅ = σ.group :=
+  Set.union_eq_self_of_subset_right fun _ h => absurd h.1 (Set.notMem_empty _)
+
 open scoped Classical in
 /-- The merged list of `u`. -/
 noncomputable def mergedList (u : V) : Finset (E × V) :=
@@ -228,6 +234,31 @@ theorem mem_darts_step {d : E × V} :
       (w d.1 : WithTop W) < newThreshold ends w σ I m c' d.2 := by
   classical
   simp [step]
+
+/-- Two length tests that keep the same merged lists give the same phase. -/
+theorem step_congr_test {m' : ℕ}
+    (h : ∀ u, #(mergedList ends σ I u) ≤ m ↔ #(mergedList ends σ I u) ≤ m') :
+    step ends w σ I m c' = step ends w σ I m' c' := by
+  classical
+  have hk (u : V) : Kept ends σ I m u ↔ Kept ends σ I m' u := and_congr_left' (h u)
+  have hr (d : E × V) : Redundant ends w σ I m d ↔ Redundant ends w σ I m' d := by
+    simp only [Redundant, hk]
+  have hc (u : V) : cleanedList ends w σ I m u = cleanedList ends w σ I m' u := by
+    ext d
+    rw [mem_cleanedList, mem_cleanedList, hr]
+  have hs (u : V) : Survives ends w σ I m u ↔ Survives ends w σ I m' u := by
+    simp only [Survives, hk, hc]
+  have ht (u : V) : truncatedList ends w σ I m c' u = truncatedList ends w σ I m' c' u := by
+    ext d
+    rw [mem_truncatedList, mem_truncatedList, hc]
+  have hn (u : V) : newThreshold ends w σ I m c' u = newThreshold ends w σ I m' c' u := by
+    rw [newThreshold, newThreshold, hc, ht]
+  unfold step
+  congr 1
+  · ext d
+    simp only [Finset.mem_filter, hs, ht, hn]
+  · exact Set.ext hs
+  · exact funext hn
 
 end Lists
 

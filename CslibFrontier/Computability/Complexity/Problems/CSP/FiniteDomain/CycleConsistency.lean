@@ -175,7 +175,8 @@ theorem closureRound_wellFormed {d : ℕ} {I : MultiSortedCSP} (hwf : I.WellForm
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hc'
     exact (filterConstraint_spec I.domains (hwf.2.2 c hc)).1
 
-theorem closureRound_domSet_subset (d : ℕ) (I : MultiSortedCSP) (x : ℕ) :
+/-- A single round of `closureRound d` never enlarges any variable's domain set. -/
+public theorem closureRound_domSet_subset (d : ℕ) (I : MultiSortedCSP) (x : ℕ) :
     (closureRound d I).domSet d x ⊆ I.domSet d x := by
   intro a ha
   by_cases hx : x < I.domains.length
@@ -360,7 +361,8 @@ theorem linkedRel_isPolymorphism {d : ℕ} {I : MultiSortedCSP}
 
 /-! ### Internal proof-decomposition lemmas for polynomial-time closure -/
 
-theorem length_encMultiSortedCSP_closureRound_le (d : ℕ) (I : MultiSortedCSP) :
+/-- A single round of `closureRound d` does not increase the `encMultiSortedCSP` encoded length. -/
+public theorem length_encMultiSortedCSP_closureRound_le (d : ℕ) (I : MultiSortedCSP) :
     (encMultiSortedCSP (closureRound d I)).length ≤ (encMultiSortedCSP I).length := by
   have hdom : ∀ (doms : List (List ℕ)) (k : ℕ) (f : List ℕ × ℕ → List ℕ),
       (∀ dx, (f dx).Sublist dx.1) →

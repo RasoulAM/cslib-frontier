@@ -18,8 +18,10 @@ public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Computability.Circuit.Boolean.Hastad.Sharp
 import CslibFrontier.Foundations.BooleanAnalysis.FourierRestriction
+import CslibFrontier.Foundations.BooleanAnalysis.InfluenceBasic
 import CslibFrontier.Foundations.BooleanAnalysis.Majority
 import CslibFrontier.Foundations.BooleanAnalysis.MajorityFourier
+import CslibFrontier.Foundations.BooleanAnalysis.ThresholdDerivative
 import CslibFrontier.Foundations.Data.BitString.AgreeExpect
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Logics.Propositional.DNF.Influence
@@ -117,17 +119,6 @@ open scoped BigOperators
 
 namespace Cslib.BitString
 
-section GeneralCube
-
-variable {ι : Type*} [Fintype ι] [DecidableEq ι]
-
-/-- Negating a Boolean function leaves its total influence unchanged. -/
-private theorem totalInfluence_signVal_not (f : (ι → Bool) → Bool) :
-    totalInfluence (fun x => signVal (!f x)) = totalInfluence (fun x => signVal (f x)) := by
-  simp only [totalInfluence_signVal, ne_eq, Bool.not_inj_iff]
-
-end GeneralCube
-
 /-! ### Exact average sensitivity of `parity` and `majority` -/
 
 /-- **Total influence of `parity`**: every coordinate is always pivotal, so `I[parity n] = n`. -/
@@ -167,12 +158,12 @@ theorem totalInfluence_majority_even (m : ℕ) :
       have hsq (x : BitString (2 * (m + 1))) :
           derivative i (fun y => signVal (majority (2 * (m + 1)) y)) x ^ 2 =
             if #{l ∈ univ.erase i | x l = true} = m then 1 else 0 := by
-        have ht : weight (update x i true) = weight (update x i false) + 1 := by
-          rw [← weight_update_true (x := update x i false) (i := i) (by simp), update_idem]
-        rw [derivative, card_filter_erase_eq_weight_update_false, majority, threshold_apply,
-          threshold_apply, ht, show (2 * (m + 1) + 1) / 2 = m + 1 by omega]
-        simp only [signVal, decide_eq_true_eq]
-        split_ifs <;> first | omega | norm_num
+        have hderiv : derivative i (fun y => signVal (majority (2 * (m + 1)) y)) x =
+            if #{l ∈ univ.erase i | x l = true} = m then 1 else 0 := by
+          simpa [majority, show (2 * (m + 1) + 1) / 2 = m + 1 by omega] using
+            derivative_signVal_threshold (n := 2 * (m + 1)) (j := m + 1) (Nat.succ_pos m) i x
+        rw [hderiv]
+        split_ifs <;> norm_num
       have hch : 2 * (2 * m + 1).choose m = (2 * (m + 1)).choose (m + 1) := by
         rw [show 2 * (m + 1) = (2 * m + 1) + 1 by omega, Nat.choose_succ_succ',
           Nat.choose_symm_half]
@@ -651,8 +642,9 @@ private theorem totalInfluence_fill_le_two_mul_of_shallow {n g s j : ℕ}
     have htd' : (t.depth : ℝ) ≤ ((s - 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : t.depth ≤ s - 1)
     linarith [Nat.cast_nonneg (α := ℝ) (s - 1)]
   · by_cases hop : (p.lines k).op = .not
-    · rw [show (fun x => signVal (p.trace interpretation (ρ.fill x) (.gate k))) = fun x =>
-          signVal (!(p.trace interpretation (ρ.fill x) ((p.lines k).wires ⟨0, by simp [hop]⟩))) from
+    · rw [show (fun x => signVal (p.trace interpretation (ρ.fill x) (.gate k))) =
+          fun x =>
+            signVal (!p.trace interpretation (ρ.fill x) ((p.lines k).wires ⟨0, by simp [hop]⟩)) from
         funext fun x => congrArg signVal <| (p.trace_gate interpretation (ρ.fill x) k).trans
           (interpretation_of_op_eq_not hop _), totalInfluence_signVal_not]
       exact ih _
@@ -793,7 +785,7 @@ theorem totalInfluence_le_of_computes_of_depthWith_le {n d : ℕ} {f : BooleanFu
       rcases exists_const_or_circuit_comp_fill (Nat.pos_of_ne_zero hn0)
           hC'_comp hC'_dep hC'_cost ρ with ⟨b, hb⟩ | ⟨C'', hC''⟩
       · rw [show totalInfluence (fun x => signVal (gstar (ρ.fill x))) = 0 by
-          simp [totalInfluence_signVal, hb]]
+          simp [hb]]
         exact add_nonneg (by positivity) (totalInfluence_nonneg _)
       · linarith [hgstar_max _ (mem_filter.2 ⟨mem_univ _, C'', hC''⟩), Nat.cast_nonneg (α := ℝ) s]
     · rw [ite_eq_right hρb, add_zero, show (fun x => signVal (gstar (ρ.fill x))) =

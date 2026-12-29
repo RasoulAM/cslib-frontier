@@ -70,7 +70,8 @@ private def rhoF (σ cP dP n : ℕ) : ℕ :=
 
 variable (I : PIngr E A)
 
-private theorem certLen_le {h ℓ n : ℕ} (hℓ : ℓ < h) (hn : h ≤ n) :
+/-- The length of the certificates is at most `certLength` at sizes linear in any `n ≥ h > ℓ`. -/
+theorem certLen_le {h ℓ n : ℕ} (hℓ : ℓ < h) (hn : h ≤ n) :
     I.certLen h ℓ ≤ certLength (I.K.S + 5 + n) (n + 2) := by
   have hr : I.rr ℓ ≤ I.K.S + 5 + n := by
     unfold PIngr.rr

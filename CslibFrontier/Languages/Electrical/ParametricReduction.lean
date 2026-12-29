@@ -64,13 +64,17 @@ so each resistor or controlled source with a parameter adds one row to the kept 
 ## Main definitions
 
 * `Cslib.Electrical.ReducedParamCert`, `ReducedParamCert.check`, `ReducedParamCert.numer`,
-  `ReducedParamCert.schurRows`.
+  `ReducedParamCert.rowUpdate`, `ReducedParamCert.rowUpdateImpl`, `ReducedParamCert.schurRows`,
+  `ReducedParamCert.schurRowsImpl`.
 * `Cslib.LinearAlgebra.SymPoly.toParPoly`: a `SymPoly` in `s` and the parameters as a
   `Cslib.LinearAlgebra.BoxGain.ParPoly`, the input of `BoxGain.boxCheck`.
 
 ## Main results
 
 * `Cslib.LinearAlgebra.SymPoly.eval_toParPoly`: `toParPoly` keeps the value.
+* `Cslib.Electrical.ReducedParamCert.rowUpdate_eq_rowUpdateImpl`,
+  `Cslib.Electrical.ReducedParamCert.schurRows_eq_schurRowsImpl`: `@[csimp]` equivalences for the
+  pre-indexed symbolic pencil and sparse-row compiler backends.
 * `Cslib.Electrical.ReducedParamCert.transferFunction_pencil`: if the check accepts, then at every
   point of any field of characteristic zero where `den ≠ 0` the symbolic pencil is invertible and
   entry `(o, q)` of `H (s E - F)⁻¹ G` is `numer / den`, as `ParamCert.transferFunction_pencil`.
@@ -247,12 +251,286 @@ in normal form; zero entries of `Y` are skipped. -/
     let y := -sparseGet (Y.getD a []) j
     if y = 0 then [] else scale y (entry (R.keptRows c) i (R.k + a)))
 
+/-- Precomputed per-row data for evaluating `ParamNetlist.pencilEntry` in a constant number of
+array/stamp lookups and rational operations per column (separate from arbitrary-precision `ℚ`
+bit-lengths and `ℕ` index comparisons), without rebuilding `ParamNetlist.inst` or walking linked
+lists. -/
+private inductive PencilRow where
+  | kcl (nodes row : ℕ) (brs : Array Branch)
+  | fixed (nodes b : ℕ) (br0 : Branch) (s0 : Stamp)
+  | param (nodes b p : ℕ) (br : Branch) (s0 s1 : Stamp)
+
+private def PencilRow.ofBranch (nodes b : ℕ) (br? : Option Branch) (p? : Option ℕ) : PencilRow :=
+  match br? with
+  | none => .fixed nodes b default (default : Branch).elem.stamp
+  | some br =>
+    match p? with
+    | none => .fixed nodes b br br.elem.stamp
+    | some p => .param nodes b p br (br.elem.withValue 0).stamp (br.elem.withValue 1).stamp
+
+private def PencilRow.ofArrays (nodes : ℕ) (brs : Array Branch) (ps : Array (Option ℕ))
+    (r : ℕ) : PencilRow :=
+  if r < nodes then .kcl nodes r brs
+  else .ofBranch nodes (r - nodes) brs[r - nodes]? (ps.getD (r - nodes) none)
+
+private def PencilRow.ofList (c : ParamNetlist) (r : ℕ) : PencilRow :=
+  if r < c.netlist.nodes then .kcl c.netlist.nodes r c.netlist.branches.toArray
+  else .ofBranch c.netlist.nodes (r - c.netlist.nodes)
+    c.netlist.branches[r - c.netlist.nodes]? (c.paramOf (r - c.netlist.nodes))
+
+private def PencilRow.eval : PencilRow → ℕ → SymPoly
+  | .kcl nodes row brs, j =>
+    let f0 := if nodes ≤ j then -(brs.getD (j - nodes) default).incidence (row + 1) else 0
+    scale (-1) (const f0)
+  | .fixed nodes b br0 s0, j =>
+    let v := vrow nodes br0.pos br0.neg j
+    let u := crow nodes b j
+    let e0 := s0.eV * v + s0.eI * u
+    let f0 := s0.fV * v + s0.fI * u + s0.fC * vrow nodes s0.cp s0.cn j
+    mul (var 0) (const e0) ++ scale (-1) (const f0)
+  | .param nodes b p br s0 s1, j =>
+    let v := vrow nodes br.pos br.neg j
+    let u := crow nodes b j
+    let e0 := s0.eV * v + s0.eI * u
+    let de := s1.eV * v + s1.eI * u - e0
+    let f0 := s0.fV * v + s0.fI * u + s0.fC * vrow nodes s0.cp s0.cn j
+    let df := s1.fV * v + s1.fI * u + s1.fC * vrow nodes s1.cp s1.cn j - f0
+    let se := if de = 0 then const e0 else const e0 ++ [⟨[p + 1], de⟩]
+    let sf := if df = 0 then const f0 else const f0 ++ [⟨[p + 1], df⟩]
+    mul (var 0) se ++ scale (-1) sf
+
+private theorem PencilRow.eval_ofArrays (c : ParamNetlist) (r j : ℕ) :
+    (PencilRow.ofArrays c.netlist.nodes c.netlist.branches.toArray c.params.toArray r).eval j =
+      c.pencilEntry r j := by
+  have hb (p : ℕ → ℚ) (b : ℕ) : (c.inst p).branch b =
+      (c.netlist.branches[b]?.map (ParamNetlist.inst.setParam p (c.paramOf b))).getD default := by
+    simp [ParamNetlist.inst, Netlist.branch, List.getD_eq_getElem?_getD, List.getElem?_mapIdx]
+  have hn (p : ℕ → ℚ) : (c.inst p).nodes = c.netlist.nodes := rfl
+  unfold PencilRow.ofArrays ParamNetlist.pencilEntry ParamNetlist.pencilEntry.symEntry
+  by_cases hr : r < c.netlist.nodes
+  · have hi (b k : ℕ) : ((c.inst fun _ => 0).branch b).incidence k =
+        (c.netlist.branches.toArray.getD b default).incidence k := by
+      rw [hb, Array.getD_eq_getD_getElem?, List.getElem?_toArray]
+      cases c.netlist.branches[b]? with
+      | none => rfl
+      | some br => cases c.paramOf b <;> rfl
+    simp [hr, PencilRow.eval, ParamNetlist.rowParam, Netlist.eEntry, Netlist.fEntry, hn,
+      const, mul, hi]
+  · simp only [hr, ↓reduceIte, PencilRow.ofBranch, List.getElem?_toArray,
+      Array.getD_eq_getD_getElem?, ParamNetlist.rowParam, Netlist.eEntry, Netlist.fEntry, hn, hb,
+      ParamNetlist.paramOf, List.getD_eq_getElem?_getD]
+    cases c.netlist.branches[r - c.netlist.nodes]? <;>
+      cases c.params[r - c.netlist.nodes]?.getD none <;>
+        simp only [PencilRow.eval, ParamNetlist.inst.setParam, Option.map_none, Option.map_some,
+          Option.getD_none, Option.getD_some, sub_self, ↓reduceIte]
+    rfl
+
+private def pushScaled (acc : Array Term) (y : ℚ) (p : SymPoly) : Array Term :=
+  p.foldl (fun a t => a.push { t with coeff := y * t.coeff }) acc
+
+private def rowUpdateLoop (pr : PencilRow) (j : ℕ) :
+    ℕ → List (List (ℕ × ℚ)) → List ℕ → Array Term → Array Term
+  | 0, _, _, acc => acc
+  | _ + 1, [], _, acc => acc
+  | _ + 1, _, [], acc => acc
+  | rem + 1, yRow :: ys, col :: cs, acc =>
+    let y := -sparseGet yRow j
+    let acc' := if y = 0 then acc else pushScaled acc y (pr.eval col)
+    rowUpdateLoop pr j rem ys cs acc'
+
+private theorem toList_rowUpdateLoop (pr : PencilRow) (j : ℕ) :
+    ∀ (rem : ℕ) (ys : List (List (ℕ × ℚ))) (cs : List ℕ) (acc : Array Term),
+      (rowUpdateLoop pr j rem ys cs acc).toList =
+        acc.toList ++ (List.range rem).flatMap fun a =>
+          let y := -sparseGet (ys.getD a []) j
+          if y = 0 then [] else scale y ((cs.map pr.eval).getD a [])
+  | 0, _, _, acc => by simp [rowUpdateLoop]
+  | _ + 1, [], _, acc => by simp [rowUpdateLoop]
+  | _ + 1, _ :: _, [], acc => by simp [rowUpdateLoop, scale]
+  | rem + 1, yRow :: ys, col :: cs, acc => by
+    rw [rowUpdateLoop, toList_rowUpdateLoop pr j rem ys cs, List.range_succ_eq_map,
+      List.flatMap_cons, List.flatMap_map]
+    split_ifs with hy
+    · simp [hy]
+    · simp [hy, pushScaled, scale, List.foldl_push_eq_append]
+
+/-- Compiler backend for `ReducedParamCert.rowUpdate`: evaluates only kept row `i` via precomputed
+branch data while walking `Y` and `R.cols.drop R.k` in lockstep, avoiding recomputation of
+`R.keptRows c` and `ParamNetlist.inst`. -/
+def rowUpdateImpl (P : SymPoly) (i : ℕ) (Y : List (List (ℕ × ℚ))) (j : ℕ) : SymPoly :=
+  match if i < R.k then R.rows[i]? else none with
+  | none => normalize P
+  | some rowIdx =>
+    let pr := PencilRow.ofList c rowIdx
+    normalize (rowUpdateLoop pr j (R.r c) Y (R.cols.drop R.k) P.toArray).toList
+
+/-- `ReducedParamCert.rowUpdate` lowers to `ReducedParamCert.rowUpdateImpl`. -/
+@[csimp] theorem rowUpdate_eq_rowUpdateImpl : @rowUpdate = @rowUpdateImpl := by
+  funext R c P i Y j
+  unfold rowUpdate rowUpdateImpl
+  rw [← List.getElem?_take]
+  cases hrow : (R.rows.take R.k)[i]? with
+  | none =>
+    have hk (a : ℕ) : entry (R.keptRows c) i (R.k + a) = [] := by
+      simp [entry, keptRows, List.getD_eq_getElem?_getD, -List.map_take, hrow]
+    simp only [hk, scale, List.map_nil, ite_self]
+    rw [List.flatMap_eq_nil_iff.2 fun _ _ => rfl, List.append_nil]
+  | some rowIdx =>
+    have hpr : PencilRow.ofList c rowIdx =
+        PencilRow.ofArrays c.netlist.nodes c.netlist.branches.toArray c.params.toArray rowIdx := by
+      simp [PencilRow.ofList, PencilRow.ofArrays, List.getElem?_toArray,
+        Array.getD_eq_getD_getElem?, ParamNetlist.paramOf, List.getD_eq_getElem?_getD]
+    have hev : (PencilRow.ofList c rowIdx).eval = c.pencilEntry rowIdx :=
+      funext fun col => hpr ▸ PencilRow.eval_ofArrays c rowIdx col
+    have hk (a : ℕ) : entry (R.keptRows c) i (R.k + a) =
+        ((R.cols.drop R.k).map (PencilRow.ofList c rowIdx).eval).getD a [] := by
+      simp [entry, keptRows, List.getD_eq_getElem?_getD, -List.map_take, hrow, hev,
+        List.getElem?_drop]
+    simp [toList_rowUpdateLoop, hk]
+
 /-- **The Schur complement** `A - B X`, by rows. -/
 @[expose] def schurRows : List (List SymPoly) :=
   (List.range R.k).map fun i => (List.range R.k).map (schurEntry i)
 where
   /-- Entry `(i, j)` of the Schur complement `A - B X`. -/
   schurEntry (i j : ℕ) : SymPoly := R.rowUpdate c (entry (R.keptRows c) i j) i R.X j
+
+private def scatterRow (k : ℕ) (row : List (ℕ × ℚ)) : Array ℚ :=
+  if row.isEmpty then #[]
+  else
+    row.foldl (fun acc e => if h : e.1 < acc.size then acc.set e.1 (acc[e.1] + e.2) else acc)
+      (Array.replicate k 0)
+
+private theorem getD_scatterRow (k : ℕ) (row : List (ℕ × ℚ)) {j : ℕ} (hj : j < k) :
+    (scatterRow k row).getD j 0 = sparseGet row j := by
+  have hfold (l : List (ℕ × ℚ)) (acc : Array ℚ) (hsz : acc.size = k) :
+      (l.foldl (fun a e => if h : e.1 < a.size then a.set e.1 (a[e.1] + e.2) else a) acc).getD j
+        0 = acc.getD j 0 + sparseGet l j := by
+    induction l generalizing acc with
+    | nil => simp
+    | cons e l ih =>
+      rw [List.foldl_cons, sparseGet_cons, ih _ (by split_ifs <;> simp [hsz])]
+      by_cases he : e.1 = j
+      · simp [he, hsz ▸ hj, Array.getD_eq_getD_getElem?, add_assoc]
+      · split_ifs <;> simp [Array.getD_eq_getD_getElem?, hsz, hj, he]
+  cases row with
+  | nil => simp [scatterRow]
+  | cons e l =>
+    simpa [scatterRow, Array.getD_eq_getD_getElem?, hj] using
+      hfold (e :: l) (Array.replicate k 0) (by simp)
+
+private def collectBRow (pr : PencilRow) :
+    ℕ → ℕ → List ℕ → Array (ℕ × SymPoly) → Array (ℕ × SymPoly)
+  | 0, _, _, acc => acc
+  | _ + 1, _, [], acc => acc
+  | rem + 1, a, col :: cs, acc =>
+    let p := pr.eval col
+    let acc' := if p.isEmpty then acc else acc.push (a, p)
+    collectBRow pr rem (a + 1) cs acc'
+
+private theorem flatMap_collectBRow (pr : PencilRow) (g : ℕ × SymPoly → SymPoly)
+    (hg : ∀ x, g (x, []) = []) :
+    ∀ (rem a : ℕ) (cs : List ℕ) (acc : Array (ℕ × SymPoly)),
+      (collectBRow pr rem a cs acc).toList.flatMap g =
+        acc.toList.flatMap g ++ (List.range rem).flatMap fun d =>
+          g (a + d, (cs.map pr.eval).getD d [])
+  | 0, _, _, acc => by simp [collectBRow]
+  | _ + 1, _, [], acc => by simp [collectBRow, hg]
+  | rem + 1, a, col :: cs, acc => by
+    rw [collectBRow, flatMap_collectBRow pr g hg rem (a + 1) cs, List.range_succ_eq_map,
+      List.flatMap_cons, List.flatMap_map]
+    have hhead : (if (pr.eval col).isEmpty then acc else acc.push (a, pr.eval col)).toList.flatMap
+        g = acc.toList.flatMap g ++ g (a, pr.eval col) := by
+      cases pr.eval col <;> simp [hg]
+    simp only [hhead, List.map_cons, List.getD_cons_zero, List.getD_cons_succ, Nat.add_zero,
+      List.append_assoc]
+    exact congrArg (acc.toList.flatMap g ++ ·) (congrArg (g (a, pr.eval col) ++ ·)
+      (List.flatMap_congr fun d _ => by rw [Nat.add_right_comm a 1 d, Nat.add_assoc]))
+
+private theorem toList_foldl_bRow (xMat : Array (Array ℚ)) (j : ℕ) (l : List (ℕ × SymPoly))
+    (acc : Array Term) :
+    (l.foldl (fun a ap =>
+      let y := -((xMat.getD ap.1 #[]).getD j 0)
+      if y = 0 then a else pushScaled a y ap.2) acc).toList =
+      acc.toList ++ l.flatMap fun ap =>
+        let y := -((xMat.getD ap.1 #[]).getD j 0)
+        if y = 0 then [] else scale y ap.2 := by
+  induction l generalizing acc with
+  | nil => simp
+  | cons ap l ih =>
+    simp only [List.foldl_cons, List.flatMap_cons, ih]
+    split_ifs <;> simp [pushScaled, scale]
+
+/-- Compiler backend for `ReducedParamCert.schurRows`: pre-indexes netlist branches, parameters,
+columns, and the first `R.r c` sparse rows of `R.X` once, and filters each kept row of `B` to
+non-empty symbolic entries before scanning columns `0 .. R.k - 1`. -/
+def schurRowsImpl : List (List SymPoly) :=
+  if R.k == 0 then []
+  else
+    let brs := c.netlist.branches.toArray
+    let ps := c.params.toArray
+    let rowsArr := R.rows.toArray
+    let colsArr := R.cols.toArray
+    let colsRest := R.cols.drop R.k
+    let xMat := (R.X.take (R.r c)).toArray.map (scatterRow R.k)
+    (List.range R.k).map fun i =>
+      if hi : i < rowsArr.size then
+        let pr := PencilRow.ofArrays c.netlist.nodes brs ps rowsArr[i]
+        let bRow := collectBRow pr xMat.size 0 colsRest #[]
+        (List.range R.k).map fun j =>
+          let p0 := if hj : j < colsArr.size then pr.eval colsArr[j] else []
+          let acc := bRow.foldl (init := p0.toArray) fun a ap =>
+            let y := -((xMat.getD ap.1 #[]).getD j 0)
+            if y = 0 then a else pushScaled a y ap.2
+          normalize acc.toList
+      else List.replicate R.k []
+
+/-- `ReducedParamCert.schurRows` lowers to `ReducedParamCert.schurRowsImpl`. -/
+@[csimp] theorem schurRows_eq_schurRowsImpl : @schurRows = @schurRowsImpl := by
+  funext R c
+  unfold schurRows schurRowsImpl
+  by_cases hk0 : R.k = 0
+  · simp [hk0]
+  · simp only [hk0, beq_iff_eq, ↓reduceIte]
+    refine List.map_congr_left fun i hi => ?_
+    have hik : i < R.k := List.mem_range.1 hi
+    set xMat := (R.X.take (R.r c)).toArray.map (scatterRow R.k)
+    by_cases hrow : i < R.rows.length
+    · simp only [List.size_toArray, hrow, ↓reduceDIte, List.getElem_toArray]
+      refine List.map_congr_left fun j hj => ?_
+      have hjk : j < R.k := List.mem_range.1 hj
+      set pr := PencilRow.ofArrays c.netlist.nodes c.netlist.branches.toArray c.params.toArray
+        R.rows[i]
+      have hev : pr.eval = c.pencilEntry R.rows[i] :=
+        funext fun col => PencilRow.eval_ofArrays c R.rows[i] col
+      have hA : (if hj' : j < R.cols.length then pr.eval R.cols[j] else []) =
+          entry (R.keptRows c) i j := by
+        split_ifs with hlt <;>
+          simp [entry, keptRows, List.getD_eq_getElem?_getD, hik, hrow, hlt, hev]
+      have hxGet (a : ℕ) (ha : a < xMat.size) :
+          (xMat.getD a #[]).getD j 0 = sparseGet (R.X.getD a []) j := by
+        have hlt := Nat.lt_min.1 (by simpa [xMat] using ha)
+        simp [xMat, Array.getD_eq_getD_getElem?, hlt.1, hlt.2, getD_scatterRow R.k _ hjk]
+      rw [schurRows.schurEntry, rowUpdate, ← Array.foldl_toList, toList_foldl_bRow,
+        flatMap_collectBRow pr _ (fun _ => by simp [scale])]
+      simp only [Nat.zero_add, hA, List.flatMap_nil, List.nil_append]
+      congr 2
+      have hsz : xMat.size = min (R.r c) R.X.length := by simp [xMat]
+      rw [show R.r c = xMat.size + (R.r c - xMat.size) by omega,
+        List.range_add, List.flatMap_append, List.flatMap_map,
+        List.flatMap_eq_nil_iff (l := List.range (R.r c - xMat.size)).2 fun d hd => by
+          have := List.mem_range.1 hd
+          rw [List.getD_eq_default _ _ (show R.X.length ≤ xMat.size + d by omega)]
+          simp,
+        List.append_nil]
+      refine List.flatMap_congr fun a ha => ?_
+      rw [hxGet a (List.mem_range.1 ha)]
+      simp [entry, keptRows, List.getD_eq_getElem?_getD, hik, hrow, hev, List.getElem?_drop]
+    · have hnil (j : ℕ) : schurRows.schurEntry R c i j = [] := by
+        rw [schurRows.schurEntry, rowUpdate_eq_rowUpdateImpl, rowUpdateImpl]
+        simp [entry, keptRows, List.getD_eq_getElem?_getD, Nat.not_lt.1 hrow,
+          SymPoly.normalize, SymPoly.normalize.mergeAll, SymPoly.normalize.runs]
+      simp [List.size_toArray, hrow, funext hnil, List.map_const']
 
 /-- **The numerator** from input `q` to probe `o`: entry `(o, q)` of
 `(H₁ - H₂ X) adj (G₁ - B W) + (H₂ W) den`, with the probe rows `H`, in normal form

@@ -7,10 +7,11 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (executable Moore minimization and witness tests)
 
+public import CslibFrontier.Computability.Automata.DA.Brzozowski
 public import CslibFrontier.Computability.Automata.DA.MooreMinimization
 
 /-!
-# Executable Tests for Moore Partition Refinement and Shortest Distinguishing Words
+# Executable Tests for Moore DFA Minimization and Shortest Distinguishing Words
 
 Kernel-checked strict-`module` tests (`decide`, without `sorry`, custom axioms, or
 `native_decide`) exercising `CslibFrontier.Computability.Automata.DA.MooreMinimization`:
@@ -18,23 +19,31 @@ Kernel-checked strict-`module` tests (`decide`, without `sorry`, custom axioms, 
 1. **`demoDFA` (6 states, binary alphabet `Fin 2`):** combines an unreachable accepting state (`5`),
    two equivalent reachable states (`1` and `2`), a round-0 acceptance separation (`0` vs `4`,
    `some []`), a round-1 separation (`1` vs `3`, `some [1]`), and a pair separated only after two
-   letters (`0` vs `3`, `some [0, 1]`), verifying `blockCount = 4` and final partition agreement.
+   letters (`0` vs `3`, `some [0, 1]`), verifying `mooreMinStates = 4`, final partition agreement,
+   and quotient acceptance.
 2. **Boundary DFAs (`b = 1`, `Empty` alphabet, tight `n - 2`):**
    * `unreachOnlyAccDFA`: all reachable states rejecting with an unreachable accepting state
-     (`mooreInitialBlocks = 1`, `mooreStrictRefinements = 0`, final block count `1`).
+     (`mooreInitialBlocks = 1`, `mooreStrictRefinements = 0`, `mooreMinStates = 1`).
    * `allAccDFA`: all reachable states accepting, verifying canonical block renumbering to `0`
-     (`mooreInitialBlocks = 1`, `mooreStrictRefinements = 0`, final block count `1`).
+     (`mooreInitialBlocks = 1`, `mooreStrictRefinements = 0`, `mooreMinStates = 1`).
    * `allAcc4DFA`: 4-state all-accepting reachable cycle (`fuel = 3`), verifying immediate
-     round-0 stabilization (`mooreTrace.length = 1`, `mooreStrictRefinements = 0`).
+     round-0 stabilization (`mooreTrace.length = 1`, `mooreStrictRefinements = 0`,
+     `mooreMinStates = 1`).
    * `emptyAlphaDFA`: empty alphabet (`Empty`) boundary.
    * `chain4DFA`: tight 4-state unary chain hitting `mooreStrictRefinements = 4 - 2 = 2`.
+3. **Direct `RegularExpression.reachableDerivDA` integration:**
+   * Strict state reduction (`4 -> 3`) and `none` distinguishing word on equivalent derivatives of
+     `char 0 * (char 0).star + char 1 * (1 + char 0 * (char 0).star)`.
+   * Length-2 minimal distinguishing word `some [0, 1]` on `char 0 * char 1`.
+   * Minimization and concrete word acceptance/rejection on
+     `(char 0 + char 1).star * char 0 * char 1`.
 -/
 
 public section
 
 namespace CslibFrontierTests.Computability.Automata.DA.MooreMinimization
 
-open Cslib Cslib.Automata Cslib.Automata.DA Cslib.Automata.DA.FinAcc
+open Cslib Cslib.Automata Cslib.Automata.DA Cslib.Automata.DA.FinAcc RegularExpression
 
 /-- Six-state binary DFA with unreachable accepting state `5`, equivalent reachable states `1`
 and `2`, and pair `(0, 3)` separated only after two letters (`[0, 1]`). -/
@@ -171,5 +180,70 @@ example :
       chain4DFA.distinguishingWord 1 2 (by decide) (by decide) = some [0] ∧
       chain4DFA.distinguishingWord 2 3 (by decide) (by decide) = some [] := by
   decide
+
+-- Quotient minimization checks (`mooreMinStates`, `mooreBlock`, and minimized DFA acceptance).
+example :
+    demoDFA.mooreMinStates = 4 ∧
+      demoDFA.mooreBlock 1 (by decide) = demoDFA.mooreBlock 2 (by decide) ∧
+      demoDFA.mooreMinimize.mtr demoDFA.mooreMinimize.start [0, 1] ∈ demoDFA.mooreMinimize.accept ∧
+      demoDFA.mooreMinimize.mtr demoDFA.mooreMinimize.start [1, 1] ∈ demoDFA.mooreMinimize.accept ∧
+      demoDFA.mooreMinimize.mtr demoDFA.mooreMinimize.start [0, 0] ∉ demoDFA.mooreMinimize.accept ∧
+      demoDFA.mooreMinimize.mtr demoDFA.mooreMinimize.start [] ∉ demoDFA.mooreMinimize.accept ∧
+      unreachOnlyAccDFA.mooreMinStates = 1 ∧
+      unreachOnlyAccDFA.mooreMinimize.start ∉ unreachOnlyAccDFA.mooreMinimize.accept ∧
+      allAccDFA.mooreMinStates = 1 ∧
+      allAccDFA.mooreMinimize.start ∈ allAccDFA.mooreMinimize.accept ∧
+      allAcc4DFA.mooreMinStates = 1 ∧
+      allAcc4DFA.mooreMinimize.start ∈ allAcc4DFA.mooreMinimize.accept ∧
+      emptyAlphaDFA.mooreMinStates = 1 ∧
+      chain4DFA.mooreMinStates = 4 := by
+  decide
+
+/-- Regex with 4 reachable normalized Brzozowski derivatives that collapses to 3 minimal states. -/
+@[expose] def rShrink : RegularExpression (Fin 2) :=
+  char (0 : Fin 2) * (char (0 : Fin 2)).star +
+    char (1 : Fin 2) * (1 + char (0 : Fin 2) * (char (0 : Fin 2)).star)
+
+/-- Two-letter regex `01` whose start and dead derivative states separate only at length 2. -/
+@[expose] def rTwoStep : RegularExpression (Fin 2) :=
+  char (0 : Fin 2) * char (1 : Fin 2)
+
+/-- Regex `(0 + 1)* 0 1` recognizing binary words ending in `01`. -/
+@[expose] def rEnd01 : RegularExpression (Fin 2) :=
+  (char (0 : Fin 2) + char (1 : Fin 2)).star * char (0 : Fin 2) * char (1 : Fin 2)
+
+-- Direct `RegularExpression.reachableDerivDA` minimization and distinguishing words.
+example :
+    rShrink.reachableDerivFinset.card = 4 ∧
+      rShrink.reachableDerivDA.mooreMinStates = 3 ∧
+      rShrink.reachableDerivDA.tr rShrink.reachableDerivDA.start 0 ≠
+        rShrink.reachableDerivDA.tr rShrink.reachableDerivDA.start 1 ∧
+      rShrink.reachableDerivDA.distinguishingWord
+        (rShrink.reachableDerivDA.tr rShrink.reachableDerivDA.start 0)
+        (rShrink.reachableDerivDA.tr rShrink.reachableDerivDA.start 1)
+        (mem_reachableList_reachableDerivDA rShrink _)
+        (mem_reachableList_reachableDerivDA rShrink _) = none := by
+  decide
+
+example :
+    rTwoStep.reachableDerivDA.mooreMinStates = 4 ∧
+      rTwoStep.reachableDerivDA.distinguishingWord
+        rTwoStep.reachableDerivDA.start
+        (rTwoStep.reachableDerivDA.tr rTwoStep.reachableDerivDA.start 1)
+        (mem_reachableList_reachableDerivDA rTwoStep _)
+        (mem_reachableList_reachableDerivDA rTwoStep _) = some [0, 1] ∧
+      rEnd01.reachableDerivDA.mooreMinStates = 3 ∧
+      rEnd01.reachableDerivDA.mooreMinimize.mtr rEnd01.reachableDerivDA.mooreMinimize.start
+        [0, 1, 0, 1] ∈ rEnd01.reachableDerivDA.mooreMinimize.accept ∧
+      rEnd01.reachableDerivDA.mooreMinimize.mtr rEnd01.reachableDerivDA.mooreMinimize.start
+        [0, 1, 0] ∉ rEnd01.reachableDerivDA.mooreMinimize.accept := by
+  decide
+
+/-- Combining the general minimality theorem with the `decide` evaluation on `rShrink` certifies
+that `rShrink.matches'` has exactly `3` Myhill-Nerode classes. -/
+theorem card_nerodeQuotient_rShrink : Nat.card rShrink.matches'.NerodeQuotient = 3 := by
+  have hmin := (isMinimalAutomaton_mooreMinimize_reachableDerivDA rShrink).2
+  have hcard : rShrink.reachableDerivDA.mooreMinStates = 3 := by decide
+  rw [← hmin, Nat.card_eq_fintype_card, Fintype.card_fin, hcard]
 
 end CslibFrontierTests.Computability.Automata.DA.MooreMinimization

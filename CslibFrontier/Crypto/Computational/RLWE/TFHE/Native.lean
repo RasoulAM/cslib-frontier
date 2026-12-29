@@ -29,11 +29,11 @@ bootstrapping (PBS) pipeline over `Negacyclic (ZMod q) d` and scalar `LWECiphert
    `encBKResidues`, `lweCtResidues`, `lweKSKResidues`, `bkResidues`): pair- and list-framed binary
    residue encodings for scalar LWE ciphertexts, LWE key-switching keys, and RGSW bootstrapping
    keys.
-2. **Monomial rotation and scalar LWE operations** (`monomialMulResidues`, `ctMonomialMulResidues`,
-   `lweAddResidues`, `lweSubResidues`, `lweNegResidues`, `lwePhaseResidues`, `lweLinCombResidues`,
-   `sampleExtractAtResidues`, `sampleExtractResidues`, `lweModSwitchResidues`,
-   `lweKeySwitchResidues`). Monomial rotation
-   reduces `e` modulo `2 * d` (using `0` when `d = 0`) so `e` stays binary (`encNat`), and LWE
+2. **Scalar LWE operations** (`lweAddResidues`, `lweSubResidues`, `lweNegResidues`,
+   `lwePhaseResidues`, `lweLinCombResidues`, `sampleExtractAtResidues`, `sampleExtractResidues`,
+   `lweModSwitchResidues`, `lweKeySwitchResidues`), reusing `monomialMulResidues` and
+   `ctMonomialMulResidues` from `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`.
+   LWE
    key-switching caps loop bounds at `min d ksk.length` and `min ℓ_ks row.length` so `d`, `q`,
    `b_ks`, and `ℓ_ks` stay binary (`encNat`).
 3. **Blind rotation and end-to-end PBS** (`blindRotateAccResidues`, `blindRotateResidues`,
@@ -63,8 +63,6 @@ No `CslibFrontierResults/` entry is claimed.
   ciphertexts, LWE key-switching keys, and RGSW bootstrapping keys.
 * `Cslib.Crypto.RLWE.TFHE.lweCtResidues`, `Cslib.Crypto.RLWE.TFHE.lweKSKResidues`,
   `Cslib.Crypto.RLWE.TFHE.bkResidues`: canonical residue projections of the algebraic records.
-* `Cslib.Crypto.RLWE.TFHE.monomialMulResidues`, `Cslib.Crypto.RLWE.TFHE.ctMonomialMulResidues`:
-  native negacyclic multiplication by `X^e` on polynomials and RLWE ciphertexts.
 * `Cslib.Crypto.RLWE.TFHE.lweAddResidues`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues`,
   `Cslib.Crypto.RLWE.TFHE.lweNegResidues`, `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues`,
   `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues`, `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues`,
@@ -79,9 +77,7 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.TFHE.monomialMulResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.ctMonomialMulResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.lweAddResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues_eq`,
+* `Cslib.Crypto.RLWE.TFHE.lweAddResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweNegResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues_eq`,
@@ -93,9 +89,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.blindRotateResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.pbsResidues_eq`:
   exact agreement with the algebraic TFHE operations on canonical residue projections.
-* `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_monomialMulResidues`,
-  `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_ctMonomialMulResidues`,
-  `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweAddResidues`,
+* `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweAddResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweSubResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweNegResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lwePhaseResidues`,
@@ -109,8 +103,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_blindRotateResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_pbsResidues`:
   uniform polynomial-time Turing machine witnesses.
-* `Cslib.Crypto.RLWE.TFHE.monomialMulResidues_bounds`,
-  `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`,
+* `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`,
   `Cslib.Crypto.RLWE.TFHE.encCtResidues_length_le_of_bounds`:
   length and residue-bound invariants for polynomial-time blind-rotation folds.
 
@@ -165,21 +158,6 @@ abbrev encBKResidues : List (List (List ℕ × List ℕ) × List (List ℕ × Li
   List.ofFn fun i => rgswResidues (bk i)
 
 /-! ### 2. Native TFHE Primitives and End-to-End PBS -/
-
-/-- Native negacyclic multiplication by `X^e` modulo `q` on a length-`d` coefficient list. Reduces
-`e` modulo `2 * d` (using `0` when `d = 0`), keeping `e` in binary (`encNat`). -/
-@[expose] def monomialMulResidues (d q e : ℕ) (p : List ℕ) : List ℕ :=
-  let e' := if d = 0 then 0 else e % (2 * d)
-  let r := e' % d
-  let qbit := e' / d
-  (List.range d).map fun i =>
-    let idx := if r ≤ i then i - r else d + i - r
-    let v := p.getD idx 0 % q
-    if (qbit + if r ≤ i then 0 else 1) % 2 = 0 then v else (q - v) % q
-
-/-- Native negacyclic multiplication of an RLWE ciphertext residue pair by `X^e` modulo `q`. -/
-@[expose] def ctMonomialMulResidues (d q e : ℕ) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
-  (monomialMulResidues d q e ct.1, monomialMulResidues d q e ct.2)
 
 /-- Native componentwise scalar LWE ciphertext addition modulo `q`, truncating the mask to the
 shorter input list. -/
@@ -288,55 +266,6 @@ dimension `ct.1.length`. -/
   lweKeySwitchResidues d ct.1.length q b_ks ℓ_ks ksk (sampleExtractResidues d q acc)
 
 /-! ### 3. Exact Semantic Equivalences -/
-
-private theorem negOne_pow_mod_two_mul {q : ℕ} [NeZero q] (k : ℕ) (z : ZMod q) :
-    ((-1 : ZMod q) ^ k * z).val = if k % 2 = 0 then z.val else (q - z.val) % q := by
-  rw [← Nat.div_add_mod k 2, pow_add, pow_mul, neg_one_sq, one_pow, one_mul]
-  rcases Nat.mod_two_eq_zero_or_one k with hk | hk
-  · simp [hk]
-  · simp [hk, ← ZMod.neg_val']
-
-/-- `monomialMulResidues` agrees with `negacyclicMonomial e * p` on canonical residue lists. -/
-theorem monomialMulResidues_eq {d q : ℕ} [NeZero q] (e : ℕ) (p : Negacyclic (ZMod q) d) :
-    monomialMulResidues d q e (polyResidues p.coeffs) =
-      polyResidues (negacyclicMonomial e * p).coeffs := by
-  cases d with
-  | zero => simp [monomialMulResidues, polyResidues]
-  | succ d =>
-    have hd : 0 < d + 1 := Nat.succ_pos d
-    have hmod : e % (2 * (d + 1)) % (d + 1) = e % (d + 1) :=
-      Nat.mod_mod_of_dvd e (dvd_mul_left (d + 1) 2)
-    have hqpar : e % (2 * (d + 1)) / (d + 1) % 2 = e / (d + 1) % 2 := by
-      have hdiv : e = (e / (2 * (d + 1))) * (2 * (d + 1)) + e % (2 * (d + 1)) :=
-        (Nat.div_add_mod' e (2 * (d + 1))).symm
-      have he : e / (d + 1) = e / (2 * (d + 1)) * 2 + e % (2 * (d + 1)) / (d + 1) := by
-        conv_lhs => rw [hdiv]
-        rw [show e / (2 * (d + 1)) * (2 * (d + 1)) = (d + 1) * (e / (2 * (d + 1)) * 2) by ring,
-          Nat.mul_add_div hd]
-      rw [he]
-      omega
-    apply List.ext_getElem (by simp [monomialMulResidues, polyResidues]) fun i hi _ => ?_
-    have hid : i < d + 1 := by simpa [monomialMulResidues] using hi
-    have hidx : (if e % (d + 1) ≤ i then i - e % (d + 1) else d + 1 + i - e % (d + 1)) < d + 1 := by
-      have := Nat.mod_lt e hd
-      split_ifs <;> omega
-    simp only [monomialMulResidues, Nat.succ_ne_zero, ↓reduceIte, hmod, polyResidues,
-      List.getElem_map, List.getElem_range, List.getElem_ofFn, List.getD_eq_getElem?_getD,
-      List.getElem?_ofFn, hidx, ↓reduceDIte, Option.getD_some,
-      Nat.mod_eq_of_lt (ZMod.val_lt _), Negacyclic.coeffs_negacyclicMonomial_mul,
-      negOne_pow_mod_two_mul]
-    have hpar : (e % (2 * (d + 1)) / (d + 1) + if e % (d + 1) ≤ i then 0 else 1) % 2 =
-        (e / (d + 1) + if e % (d + 1) ≤ i then 0 else 1) % 2 := by
-      omega
-    rw [hpar]
-
-/-- `ctMonomialMulResidues` agrees with `Ciphertext.mulConst (negacyclicMonomial e)` on canonical
-residue lists. -/
-theorem ctMonomialMulResidues_eq {d q : ℕ} [NeZero q] (e : ℕ) (ct : Ciphertext d q) :
-    ctMonomialMulResidues d q e (ctResidues ct) =
-      ctResidues (ct.mulConst (negacyclicMonomial e)) := by
-  simp only [ctMonomialMulResidues, ctResidues, monomialMulResidues_eq, Ciphertext.mulConst,
-    mul_comm]
 
 /-- `lweAddResidues` agrees with `LWECiphertext` addition on canonical residue pairs. -/
 theorem lweAddResidues_eq {n q : ℕ} [NeZero q] (ct₁ ct₂ : LWECiphertext n q) :
@@ -656,21 +585,6 @@ private theorem blindRotateAcc_step_inv (d q b_g ℓ : ℕ) (hq : q ≠ 0)
     (ctSubResidues q rot acc)).2 hacc.2.1
   exact ⟨h1.1, h2.1, h1.2, h2.2⟩
 
-/-- Every output of `monomialMulResidues` has length at most `d` and every residue strictly below
-`q` whenever `d ≠ 0 → q ≠ 0`. -/
-theorem monomialMulResidues_bounds (d q e : ℕ) (hq : d ≠ 0 → q ≠ 0) (p : List ℕ) :
-    (monomialMulResidues d q e p).length ≤ d ∧
-      ∀ r ∈ monomialMulResidues d q e p, r < q := by
-  by_cases hd : d = 0
-  · subst hd
-    simp [monomialMulResidues]
-  have hpos : 0 < q := Nat.pos_of_ne_zero (hq hd)
-  refine ⟨by simp [monomialMulResidues], ?_⟩
-  intro r hr
-  simp only [monomialMulResidues, List.mem_map] at hr
-  rcases hr with ⟨_, _, rfl⟩
-  split_ifs <;> exact Nat.mod_lt _ hpos
-
 /-- Both output coordinate lists of `rgswExternalProductResidues` have length at most `d` and
 every residue strictly below `q` whenever `d ≠ 0 → q ≠ 0`. -/
 theorem rgswExternalProductResidues_bounds (d q b ℓ : ℕ) (hq : d ≠ 0 → q ≠ 0)
@@ -691,43 +605,6 @@ theorem rgswExternalProductResidues_bounds (d q b ℓ : ℕ) (hq : d ≠ 0 → q
       rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
       exact Nat.mod_lt _ (Nat.pos_of_ne_zero (hq hd))⟩
   exact ⟨(hadd _ _ _ _).1, (hadd _ _ _ _).1, (hadd _ _ _ _).2, (hadd _ _ _ _).2⟩
-
-/-- `monomialMulResidues` is computable in polynomial time with unary `d` and binary `q`, `e`. -/
-@[fun_prop]
-theorem computableInPolyTime_monomialMulResidues {α : Type} {enc : α ↪ List Bool}
-    {d q e : α → ℕ} {p : α → List ℕ}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hq : ComputableInPolyTime q enc encNat)
-    (he : ComputableInPolyTime e enc encNat)
-    (hp : ComputableInPolyTime p enc (encList encNat)) :
-    ComputableInPolyTime (fun x => monomialMulResidues (d x) (q x) (e x) (p x))
-      enc (encList encNat) := by
-  have he' : ComputableInPolyTime
-      (fun x => if d x = 0 then 0 else e x % (2 * d x)) enc encUnary := by
-    have hEq : (fun x => if d x = 0 then 0 else e x % (2 * d x)) =
-        fun x => min (2 * d x) (e x % (2 * d x)) := funext fun x => by
-      by_cases h : d x = 0
-      · simp [h]
-      · rw [ite_eq_right h]
-        exact (Nat.min_eq_right
-          (Nat.mod_lt _ (Nat.mul_pos two_pos (Nat.pos_of_ne_zero h))).le).symm
-    rw [hEq]
-    realize_ppt
-  unfold monomialMulResidues
-  dsimp only
-  realize_ppt
-
-/-- `ctMonomialMulResidues` is computable in polynomial time with unary `d` and binary `q`, `e`. -/
-@[fun_prop]
-theorem computableInPolyTime_ctMonomialMulResidues {α : Type} {enc : α ↪ List Bool}
-    {d q e : α → ℕ} {ct : α → List ℕ × List ℕ}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hq : ComputableInPolyTime q enc encNat)
-    (he : ComputableInPolyTime e enc encNat)
-    (hct : ComputableInPolyTime ct enc encCtResidues) :
-    ComputableInPolyTime (fun x => ctMonomialMulResidues (d x) (q x) (e x) (ct x))
-      enc encCtResidues := by
-  realize_ppt [ctMonomialMulResidues]
 
 /-- `lweAddResidues` is computable in polynomial time with binary `q`. -/
 @[fun_prop]
@@ -1048,11 +925,6 @@ private def witNativeLWECtD : LWECiphertext 2 13 := ⟨![11, 7], 5⟩
 private def witNativeLUT : List ℕ := [1, 3]
 
 private example :
-    monomialMulResidues 2 13 3 [11, 7] = [7, 2] ∧
-      ctMonomialMulResidues 2 13 5 (ctResidues witNativeCtR) = ([6, 11], [8, 3]) := by
-  decide
-
-private example :
     lweAddResidues 13 (lweCtResidues witNativeLWECt) (lweCtResidues witNativeLWECt2) = ([0], 4) ∧
       lweSubResidues 13 (lweCtResidues witNativeLWECt) (lweCtResidues witNativeLWECt2) =
         ([5], 8) ∧
@@ -1077,8 +949,7 @@ private example :
   decide
 
 private example :
-    monomialMulResidues 0 13 3 [] = [] ∧
-      lweKeySwitchResidues 2 1 13 2 0 [[]] (lweCtResidues witNativeLWECtD) = ([0], 5) ∧
+    lweKeySwitchResidues 2 1 13 2 0 [[]] (lweCtResidues witNativeLWECtD) = ([0], 5) ∧
       lweKeySwitchResidues 2 1 13 0 2 (lweKSKResidues witNativeLWEKSK)
         (lweCtResidues witNativeLWECtD) = ([0], 5) ∧
       lweModSwitchResidues 0 4 (lweCtResidues witNativeLWECt) = ([0], 0) ∧

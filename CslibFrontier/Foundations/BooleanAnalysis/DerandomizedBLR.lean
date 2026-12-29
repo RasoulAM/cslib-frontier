@@ -81,8 +81,10 @@ two steps with the affinity test (`exists_sum_fourierCoeff_signVal_pow_four_le` 
 show that the point mass at `0` accepts a conjunction with no Fourier coefficient above `1/2`,
 so Theorem 6.44 proves that this point mass is not `ε`-biased for any `ε < 3/4`. The test is
 an expectation over the cube: it is not packaged as a `PCP.LocalTest`, its count of
-`n + O(log(n/ε))` random bits is not stated, and the improvements of
-[O'Donnell, Exercises 6.32 and 6.33][ODonnell2014] are not formalized.
+`n + O(log(n/ε))` random bits is not stated. The sharpened bounds of
+[O'Donnell, Exercise 6.32(b)][ODonnell2014] and a formal counterexample to the printed statement of
+[O'Donnell, Exercise 6.33][ODonnell2014] are in
+`CslibFrontier.Probability.SmallBias.SharpenedFooling`.
 
 ## References
 
@@ -147,6 +149,37 @@ theorem derandomizedBLRAcceptance_parityOn (X : PMF (ι → Bool)) (S : Finset �
     derandomizedBLRAcceptance X (parityOn S) = 1 :=
   derandomizedBLRAcceptance_of_map_add X (parityOn_add S)
 
+/-- The three spectral ingredients shared by the derandomized BLR soundness proofs:
+`(2 * derandomizedBLRAcceptance X f - 1) ^ 2 ≤ ∑ y, (X y).toReal * G y ^ 2`, `‖Ĝ‖₁ = 1`, and
+`𝔼 y, G y ^ 2 = ∑ S, F̂(S) ^ 4`, where `F x = signVal (f x)` and `G = convolution F F`. -/
+theorem derandomizedBLRAcceptance_spectral_bounds (X : PMF (ι → Bool)) (f : (ι → Bool) → Bool) :
+    let F : (ι → Bool) → ℝ := fun x => signVal (f x)
+    let G := convolution F F
+    (2 * derandomizedBLRAcceptance X f - 1) ^ 2 ≤ ∑ y, (X y).toReal * G y ^ 2 ∧
+      ∑ S, |fourierCoeff G S| = 1 ∧
+      𝔼 y, G y ^ 2 = ∑ S, fourierCoeff F S ^ 4 := by
+  set F : (ι → Bool) → ℝ := fun x => signVal (f x)
+  set G := convolution F F
+  set p : (ι → Bool) → ℝ := fun y => (X y).toReal
+  have hθ : 2 * derandomizedBLRAcceptance X f - 1 = ∑ y, p y * (F y * G y) := by
+    rw [derandomizedBLRAcceptance_eq_sum_mul_convolution]
+    ring
+  have hcs : (∑ y, p y * (F y * G y)) ^ 2 ≤ ∑ y, p y * G y ^ 2 := by
+    have h := sum_sq_le_sum_mul_sum_of_sq_le_mul univ (r := fun y => p y * (F y * G y))
+      (f := p) (g := fun y => p y * G y ^ 2) (fun y _ => ENNReal.toReal_nonneg)
+      (fun y _ => mul_nonneg ENNReal.toReal_nonneg (sq_nonneg _)) fun y _ => by
+        have hF : F y ^ 2 = 1 := by simp only [F, sq, signVal_mul_self]
+        rw [mul_pow, mul_pow, hF, one_mul, sq (p y), mul_assoc]
+    rwa [show ∑ y, p y = 1 from Probability.PMF.sum_toReal X, one_mul] at h
+  have hnorm : ∑ S, |fourierCoeff G S| = 1 := by
+    simp only [G, fourierCoeff_convolution, ← sq, abs_sq]
+    exact sum_fourierCoeff_sq_signVal f
+  have hG4 : 𝔼 y, G y ^ 2 = ∑ S, fourierCoeff F S ^ 4 := by
+    rw [expect_sq_eq_sum_fourierCoeff_sq]
+    simp only [G, fourierCoeff_convolution]
+    exact sum_congr rfl fun S _ => by ring
+  exact ⟨hθ ▸ hcs, hnorm, hG4⟩
+
 /-- **Soundness of the derandomized BLR test**, spectral form: if `X` is `ε`-biased and the test
 accepts `f` with probability `1/2 + θ/2`, then `θ² - ε ≤ F̂(S)²` for some `S`, where `F` reads `f`
 as signs; this is the core of [O'Donnell, Theorem 6.44][ODonnell2014]. Here
@@ -156,33 +189,11 @@ theorem exists_two_mul_derandomizedBLRAcceptance_sub_one_sq_sub_le_fourierCoeff_
     (hε : 0 ≤ ε) {X : PMF (ι → Bool)} (hX : IsSmallBias ε X) (f : (ι → Bool) → Bool) :
     ∃ S, (2 * derandomizedBLRAcceptance X f - 1) ^ 2 - ε ≤
       fourierCoeff (fun x => signVal (f x)) S ^ 2 := by
-  set F : (ι → Bool) → ℝ := fun x => signVal (f x)
-  set G := convolution F F
-  set p : (ι → Bool) → ℝ := fun y => (X y).toReal
-  have hθ : 2 * derandomizedBLRAcceptance X f - 1 = ∑ y, p y * (F y * G y) := by
-    rw [derandomizedBLRAcceptance_eq_sum_mul_convolution]
-    ring
-  -- Cauchy–Schwarz under `X`, using `F y ^ 2 = 1`.
-  have hcs : (∑ y, p y * (F y * G y)) ^ 2 ≤ ∑ y, p y * G y ^ 2 := by
-    have h := sum_sq_le_sum_mul_sum_of_sq_le_mul univ (r := fun y => p y * (F y * G y))
-      (f := p) (g := fun y => p y * G y ^ 2) (fun y _ => ENNReal.toReal_nonneg)
-      (fun y _ => mul_nonneg ENNReal.toReal_nonneg (sq_nonneg _)) fun y _ => by
-        have hF : F y ^ 2 = 1 := by simp only [F, sq, signVal_mul_self]
-        rw [mul_pow, mul_pow, hF, one_mul, sq (p y), mul_assoc]
-    rwa [show ∑ y, p y = 1 from Probability.PMF.sum_toReal X, one_mul] at h
-  -- `X` fools `G ^ 2`, since `‖Ĝ‖₁ = ∑_S F̂(S)² = 1`.
-  have hnorm : ∑ S, |fourierCoeff G S| = 1 := by
-    simp only [G, fourierCoeff_convolution, ← sq, abs_sq]
-    exact sum_fourierCoeff_sq_signVal f
-  have hfool := hX.fools_sq hε G
-  rw [Fools, hnorm, one_pow, one_mul, expect_sq_eq_sum_fourierCoeff_sq] at hfool
-  have hG4 : ∑ S, fourierCoeff G S ^ 2 = ∑ S, fourierCoeff F S ^ 4 := by
-    simp only [G, fourierCoeff_convolution]
-    exact sum_congr rfl fun S _ => by ring
+  obtain ⟨hcs, hnorm, hG4⟩ := derandomizedBLRAcceptance_spectral_bounds X f
+  have hfool := hX.fools_sq hε (convolution (fun x => signVal (f x)) (fun x => signVal (f x)))
+  rw [Fools, hnorm, one_pow, one_mul, hG4] at hfool
   obtain ⟨S, hS⟩ := exists_sum_fourierCoeff_signVal_pow_four_le f
-  refine ⟨S, ?_⟩
-  rw [hθ]
-  linarith [(abs_le.1 hfool).2]
+  exact ⟨S, by linarith [(abs_le.1 hfool).right]⟩
 
 /-- **Soundness of the derandomized BLR test**, correlation form
 [O'Donnell, Theorem 6.44][ODonnell2014]: if `X` is `ε`-biased and the test accepts `f` with

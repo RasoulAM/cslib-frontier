@@ -10,13 +10,16 @@ module
 import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.UnitSampling
+import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.HonestServerReduction
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.RealUnified
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.Sampling
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.Sampling.Internal
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVOPRF.Security
+import CslibFrontier.Crypto.Protocols.UC.Functionality.VOPRFConcrete
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontierTests.Crypto.Pairing
@@ -43,6 +46,9 @@ Concrete boundary and non-vacuity witnesses on the Schnorr prime-order group `d2
    `prob_zkCollision_le`, `eval_exec_voprf_of_bothCorrupt`, `advantage_voprf_le_bad`,
    `advantage_voprf_corruptServer_le` (`≤ 1 / 11 < 1`), and
    `voprf_corruptServer_ucWithinCalls_dummy_indistinguishableWithin` (`≤ 3 / 11 < 1`).
+5. Concrete `fvoprf` bounds, negative separations (`fvoprfNoTicket`, `fvoprfLeakyTable`,
+   `fvoprfWrongKey`, `fvoprfMutableKey`, `fvoprfLeaky`), `mapVOPRFClientEvalInput` boundaries, and
+   `0`-query fresh-guess sharpness witnesses (`voprfZeroGuessEnv`).
 -/
 
 set_option linter.privateModule false
@@ -1555,6 +1561,683 @@ example (F : DecodablePrimeOrderGroupFamily) (dec : Decoder F.encDesc)
       (zTwo_absorbed_isPPT F dec C) (helem C)⟩
 
 end UCVOPRFHonestServer
+
+section ConcreteBounds
+
+/-! ### 5. Concrete security bounds, separations, and sharpness witnesses on `fvoprf` -/
+
+private abbrev Param := Unit
+private abbrev Key := List Bool
+private abbrev VOut := VOPRFOutput Param Key
+private abbrev VBackQ := VOPRFBackQ Key
+private abbrev VBackR := VOPRFBackR Param Key
+private abbrev VNetQ := RoutedNetQ 2 VOPRFInput VBackQ
+private abbrev VNetR := RoutedNetR VOut VBackR
+private abbrev VState := VOPRFState Param Key
+private abbrev VSpec := execSpec 2 VOPRFInput VOut VNetQ VNetR
+private abbrev VEnv := Environment 2 VOPRFInput VOut VNetQ VNetR
+private abbrev VDummy := dummyAdversary 2 VNetQ VNetR
+
+private def unitGen : ℕ → ProbComp Unit := fun _ => pure ()
+private def swapHead : List Bool → List Bool
+  | b :: bs => (!b) :: bs
+  | [] => [true]
+
+private def withinVOPRFQueries {AdvQ AdvR : Type} (z : List Bool) (κ q : ℕ)
+    (Z : Environment 2 VOPRFInput VOut AdvQ AdvR) : Prop :=
+  (Z κ z).IsQueryBounded q ∧ VOPRFAvoidsPoll (Z κ z)
+
+/-! ### Helper for running deterministic dummy-adversary single-state games -/
+
+private theorem exec_dummy_voprf_init
+    (onIn : Fin 2 → VOPRFInput → VState → ProbComp (Option VOut × VState))
+    (onBack : VBackQ → VState → ProbComp (VBackR × VState)) (κ : ℕ) (C : Finset (Fin 2)) :
+    (execMachine ({ State := VState, init := (fvoprf unitGen out8).init,
+                    onInput := onIn, onBackdoor := onBack } :
+      IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR).toProtocol VDummy κ C).init.eval =
+      PMF.pure ((), {
+        secParam := κ, param := (), committedKey := none,
+        serverCorrupt := decide ((0 : Fin 2) ∈ C),
+        clientCorrupt := decide ((1 : Fin 2) ∈ C) }) := by
+  dsimp only [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+    IdealFunctionality.toProtocol, fvoprf, unitGen, VDummy, dummyAdversary, Machine.id]
+  simp only [pure_bind, ProbComp.eval_pure]
+
+private theorem closeEval_exec_dummy_inr
+    (F : IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR) (κ : ℕ) (C : Finset (Fin 2))
+    (q : VNetQ) (s : F.State) :
+    Machine.closeEval (((execMachine F.toProtocol VDummy κ C).handle (.inr q)).run ((), s)) =
+      (idealNetOracle F C q s).map fun (r, s') => (r, (), s') := by
+  refine (closeEval_execMachine_ideal_inr F VDummy κ C q () s).trans ?_
+  dsimp only [VDummy, dummyAdversary, netSpec, Machine.id, StateT.lift, StateT.run,
+    bind_assoc, pure_bind, map_eq_pure_bind]
+  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+    ProbOracleComp.runWith_pure, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  rfl
+
+private theorem closeEval_exec_dummy_backdoor
+    (F : IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR) (κ : ℕ) (C : Finset (Fin 2))
+    (q : VBackQ) (s : F.State) :
+    Machine.closeEval (((execMachine F.toProtocol VDummy κ C).handle (.inr (.inr q))).run ((), s)) =
+      (F.onBackdoor q s).eval.map fun (r, s') => (.inr r, (), s') := by
+  refine (closeEval_exec_dummy_inr F κ C (.inr q) s).trans ?_
+  rw [idealNetOracle_inr F C q s]
+  simp [StateT.run, pmf_norm]
+
+private theorem eval_closeProgram_eq {β : Type} (q : ProbOracleComp OracleSpec.empty β) :
+    ProbComp.eval (Machine.closeProgram q) = Machine.closeEval q := rfl
+
+/-! ### 1. Ticket conservation and `fvoprfNoTicket` separation -/
+
+private def fvoprfNoTicketOnInput (outBits : ℕ → ℕ) (i : Fin 2) (x : VOPRFInput) (s : VState) :
+    ProbComp (Option VOut × VState) :=
+  if i = 1 then
+    match x with
+    | .eval inp =>
+      if s.clientCorrupt && !s.serverCorrupt then do
+        let (y, s') ← evalTable outBits (none, inp) { s with used := s.used + 1 }
+        return (some (.value y), s')
+      else fvoprfOnInput outBits i x s
+    | _ => fvoprfOnInput outBits i x s
+  else fvoprfOnInput outBits i x s
+
+private def fvoprfNoTicket (gen : ℕ → ProbComp Unit) (outBits : ℕ → ℕ) :
+    IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR where
+  State := VState
+  init κ C := (fvoprf gen outBits).init κ C
+  onInput i x s := fvoprfNoTicketOnInput outBits i x s
+  onBackdoor q s := fvoprfOnBackdoor outBits q s
+
+private def noTicketAttack (x₀ : List Bool) : VEnv :=
+  fun _ _ => do
+    let _ ← queryAdv (.inl (1, .eval x₀))
+    return true
+
+private theorem noTicketAttack_isQueryBounded (x₀ : List Bool) (κ : ℕ) (z : List Bool) :
+    (noTicketAttack x₀ κ z).IsQueryBounded 1 := by
+  dsimp only [noTicketAttack, queryAdv]
+  exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+
+private theorem succProbability_noTicketAttack :
+    Game.succProbability
+      (voprfTicketViolationGame (fvoprfNoTicket unitGen out8) VOPRFState.used VOPRFState.allowed
+        VDummy ({1} : Finset (Fin 2)) [] (noTicketAttack [true]) 0) = 1 := by
+  let F := fvoprfNoTicket unitGen out8
+  let C : Finset (Fin 2) := {1}
+  let s₀ : VState := {
+    secParam := 0, param := (), committedKey := none,
+    serverCorrupt := decide ((0 : Fin 2) ∈ C),
+    clientCorrupt := decide ((1 : Fin 2) ∈ C) }
+  let st₀ : (execMachine F.toProtocol VDummy 0 C).State := ((), s₀)
+  have h1 : (1 : Fin 2) ∈ C := by decide
+  have hstep :
+      (Machine.closeProgram do
+        let (_, st₁) ← (execMachine F.toProtocol VDummy 0 C).runFrom
+          (noTicketAttack [true] 0 []) st₀
+        return decide (st₁.2.allowed < st₁.2.used)).eval = PMF.pure true := by
+    dsimp only [noTicketAttack, queryAdv]
+    rw [eval_closeProgram_eq, Machine.closeEval_bind, Machine.runFrom_bind, Machine.runFrom_query]
+    have hsub : Machine.closeEval
+        (((execMachine F.toProtocol VDummy 0 C).handle (.inr (.inl (1, .eval [true])))).run
+          st₀) =
+        (dyadicSample out8 0).eval.map fun y =>
+          (.inl (some (.value y)),
+            (((), { s₀ with used := 1, table := [((none, [true]), y)] }) :
+              (execMachine F.toProtocol VDummy 0 C).State)) := by
+      refine (closeEval_exec_dummy_inr F 0 C (.inl (1, .eval [true])) s₀).trans ?_
+      rw [idealNetOracle_inl F C 1 (.eval [true]) s₀]
+      simp only [h1, ↓reduceIte, F, fvoprfNoTicket, fvoprfNoTicketOnInput, VOPRF.evalTable,
+        evalRandomOracleOn, evalRandomOracle, StateT.run, s₀, C, decide_true,
+        show decide ((0 : Fin 2) ∈ ({1} : Finset (Fin 2))) = false by decide,
+        Bool.not_false, Bool.and_true, memoize_nil, ProbComp.eval_bind, ProbComp.eval_pure,
+        Nat.zero_add, pmf_norm]
+      rfl
+    rw [Machine.closeEval_bind, hsub]
+    refine (PMF.bind_bind _ _ _).trans ?_
+    refine (PMF.bind_bind _ _ _).trans ?_
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun y _ => ?_).trans (PMF.bind_const _ _)
+    simp only [Machine.runFrom_pure, Machine.closeEval_pure, s₀, C]
+    refine (PMF.pure_bind _ _).trans ((PMF.pure_bind _ _).trans ?_)
+    exact congrArg PMF.pure rfl
+  have hgame :
+      voprfTicketViolationGame F VOPRFState.used VOPRFState.allowed VDummy C []
+        (noTicketAttack [true]) 0 = PMF.pure true := by
+    dsimp only [voprfTicketViolationGame]
+    rw [Machine.closeProgram_bind, Machine.closeProgram_sample, ProbComp.eval_bind]
+    have hinit : (execMachine F.toProtocol VDummy 0 C).init.eval = PMF.pure st₀ :=
+      exec_dummy_voprf_init _ _ 0 C
+    rw [hinit]
+    exact (PMF.pure_bind _ _).trans hstep
+  change Game.succProbability
+    (voprfTicketViolationGame F VOPRFState.used VOPRFState.allowed VDummy C []
+      (noTicketAttack [true]) 0) = 1
+  simp [Game.succProbability, hgame]
+
+private example :
+    Game.succProbability
+      (voprfTicketViolationGame (fvoprf unitGen out8) VOPRFState.used VOPRFState.allowed
+        VDummy ({1} : Finset (Fin 2)) [] (noTicketAttack [true]) 0) = 0 :=
+  nonpos_iff_eq_zero.mp <|
+    fvoprf_ticketConservation_succWithin unitGen out8 VDummy ({1} : Finset (Fin 2)) []
+      Game.WithinQueries 0 1 (noTicketAttack [true]) (noTicketAttack_isQueryBounded [true] 0 [])
+private example :
+    ¬ Game.SuccWithin
+      (voprfTicketViolationGame (fvoprfNoTicket unitGen out8) VOPRFState.used VOPRFState.allowed
+        VDummy ({1} : Finset (Fin 2)) [])
+      Game.WithinQueries (fun _ _ => (1 : ℝ≥0) / 2) := by
+  refine Game.SuccWithin.not_of_lt 0 1 (noTicketAttack [true])
+    (noTicketAttack_isQueryBounded [true] 0 []) ?_
+  rw [succProbability_noTicketAttack]
+  norm_num
+
+/-! ### 2. Honest-table isolation and `fvoprfLeakyTable` separation -/
+
+private def fvoprfLeakyTable (gen : ℕ → ProbComp Unit) (outBits : ℕ → ℕ) :
+    IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR where
+  State := VState
+  init κ C := (fvoprf gen outBits).init κ C
+  onInput i x s := fvoprfOnInput outBits i x s
+  onBackdoor q s :=
+    match q with
+    | .offlineEval pk inp => do
+      let (y, s') ← evalTable outBits (some pk, inp) s
+      return (.evalResult (some y), s')
+    | _ => fvoprfOnBackdoor outBits q s
+
+private def offlineProbeEnv : VEnv :=
+  fun _ _ => do
+    let _ ← queryAdv (.inr (.offlineEval [true] [false]))
+    return true
+
+private theorem offlineProbeEnv_isQueryBounded (κ : ℕ) (z : List Bool) :
+    (offlineProbeEnv κ z).IsQueryBounded 1 := by
+  dsimp only [offlineProbeEnv, queryAdv]
+  exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+
+private theorem succProbability_offlineProbe_leakyTable :
+    Game.succProbability
+      (voprfHonestTableViolationGame (fvoprfLeakyTable unitGen out8)
+        VOPRFState.table VDummy ∅ [] offlineProbeEnv 0) = 1 := by
+  let F := fvoprfLeakyTable unitGen out8
+  let s₀ : VState := {
+    secParam := 0, param := (), committedKey := none,
+    serverCorrupt := false, clientCorrupt := false }
+  let st₀ : (execMachine F.toProtocol VDummy 0 ∅).State := ((), s₀)
+  have hstep :
+      (Machine.closeProgram do
+        let (_, st₁) ← (execMachine F.toProtocol VDummy 0 ∅).runFrom
+          (offlineProbeEnv 0 []) st₀
+        return decide ((0 : Fin 2) ∉ (∅ : Finset (Fin 2))) &&
+          st₁.2.table.any fun ((tag, _), _) => tag.isSome).eval =
+      PMF.pure true := by
+    dsimp only [offlineProbeEnv, queryAdv]
+    rw [eval_closeProgram_eq, Machine.closeEval_bind, Machine.runFrom_bind, Machine.runFrom_query]
+    have hsub : Machine.closeEval
+        (((execMachine F.toProtocol VDummy 0 ∅).handle
+          (.inr (.inr (.offlineEval [true] [false])))).run st₀) =
+        (dyadicSample out8 0).eval.map fun y =>
+          (.inr (.evalResult (some y)),
+            (((), { s₀ with table := [((some [true], [false]), y)] }) :
+              (execMachine F.toProtocol VDummy 0 ∅).State)) := by
+      refine (closeEval_exec_dummy_backdoor F 0 ∅ (.offlineEval [true] [false]) s₀).trans ?_
+      simp only [F, fvoprfLeakyTable, VOPRF.evalTable, evalRandomOracleOn, evalRandomOracle,
+        StateT.run, s₀, memoize_nil, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+      rfl
+    rw [Machine.closeEval_bind, hsub]
+    refine (PMF.bind_bind _ _ _).trans ?_
+    refine (PMF.bind_bind _ _ _).trans ?_
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun y _ => ?_).trans (PMF.bind_const _ _)
+    simp only [Machine.runFrom_pure, Machine.closeEval_pure, s₀]
+    refine (PMF.pure_bind _ _).trans ((PMF.pure_bind _ _).trans ?_)
+    exact congrArg PMF.pure rfl
+  have hgame :
+      voprfHonestTableViolationGame F VOPRFState.table
+        VDummy ∅ [] offlineProbeEnv 0 = PMF.pure true := by
+    dsimp only [voprfHonestTableViolationGame]
+    rw [Machine.closeProgram_bind, Machine.closeProgram_sample, ProbComp.eval_bind]
+    have hinit : (execMachine F.toProtocol VDummy 0 ∅).init.eval = PMF.pure st₀ :=
+      exec_dummy_voprf_init _ _ 0 ∅
+    rw [hinit]
+    exact (PMF.pure_bind _ _).trans hstep
+  change Game.succProbability
+    (voprfHonestTableViolationGame F VOPRFState.table
+      VDummy ∅ [] offlineProbeEnv 0) = 1
+  simp [Game.succProbability, hgame]
+
+private example :
+    Game.succProbability
+      (voprfHonestTableViolationGame (fvoprf unitGen out8)
+        VOPRFState.table VDummy ∅ [] offlineProbeEnv 0) = 0 :=
+  nonpos_iff_eq_zero.mp <|
+    fvoprf_honestTable_succWithin unitGen out8 VDummy ∅ [] Game.WithinQueries 0 1
+      offlineProbeEnv (offlineProbeEnv_isQueryBounded 0 [])
+
+private example :
+    ¬ Game.SuccWithin
+      (voprfHonestTableViolationGame (fvoprfLeakyTable unitGen out8)
+        VOPRFState.table VDummy ∅ [])
+      Game.WithinQueries (fun _ _ => (1 : ℝ≥0) / 2) := by
+  refine Game.SuccWithin.not_of_lt 0 1 offlineProbeEnv (offlineProbeEnv_isQueryBounded 0 []) ?_
+  rw [succProbability_offlineProbe_leakyTable]
+  norm_num
+
+/-! ### 3. Key-commitment consistency and `fvoprfWrongKey` separation -/
+
+private def fvoprfWrongKey (gen : ℕ → ProbComp Unit) (outBits : ℕ → ℕ) :
+    IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR where
+  State := VState
+  init κ C := (fvoprf gen outBits).init κ C
+  onInput i x s := fvoprfOnInput outBits i x s
+  onBackdoor q s :=
+    match q with
+    | .deliver =>
+      match s.pending with
+      | some inp =>
+        let s' := { s with pending := none, ready := some { input := inp, value := 42 } }
+        pure (.status s'.toStatus, s')
+      | none => pure (.status s.toStatus, s)
+    | _ => fvoprfOnBackdoor outBits q s
+
+private def deliverAttack : VEnv :=
+  fun _ _ => do
+    let _ ← queryParty 1 (.eval [false])
+    let _ ← queryAdv (.inr .deliver)
+    return true
+
+private theorem deliverAttack_isQueryBounded (κ : ℕ) (z : List Bool) :
+    (deliverAttack κ z).IsQueryBounded 2 := by
+  dsimp only [deliverAttack, queryParty, queryAdv]
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 1 ≤ 2)
+  exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+
+private theorem succProbability_deliverAttack_wrongKey :
+    Game.succProbability
+      (voprfConsistencyViolationGame (fvoprfWrongKey unitGen out8) VOPRFState.committedKey
+        VOPRFState.serverCorrupt VOPRFState.ready VOPRFState.table
+        VDummy ({0} : Finset (Fin 2)) [] deliverAttack 0) = 1 := by
+  let F := fvoprfWrongKey unitGen out8
+  let C : Finset (Fin 2) := {0}
+  let s₀ : VState := {
+    secParam := 0, param := (), committedKey := none,
+    serverCorrupt := true, clientCorrupt := false }
+  let s₁ : VState := { s₀ with pending := some [false] }
+  let s₂ : VState := { s₀ with pending := none, ready := some ⟨[false], 42⟩ }
+  let st₀ : (execMachine F.toProtocol VDummy 0 C).State := ((), s₀)
+  let st₁ : (execMachine F.toProtocol VDummy 0 C).State := ((), s₁)
+  let st₂ : (execMachine F.toProtocol VDummy 0 C).State := ((), s₂)
+  have h1 : (1 : Fin 2) ∉ C := by decide
+  have hl : ((execMachine F.toProtocol VDummy 0 C).handle (.inl (1, .eval [false]))).run
+      st₀ = pure (none, st₁) := by
+    rw [execMachine_handle_inl_of_notMem F.toProtocol VDummy 0 C h1]
+    simp [F, fvoprfWrongKey, fvoprfOnInput, IdealFunctionality.toProtocol, s₀, s₁, st₀, st₁,
+      StateT.run]
+  have hr : Machine.closeEval (((execMachine F.toProtocol VDummy 0 C).handle
+      (.inr (.inr .deliver))).run st₁) = PMF.pure (.inr (.status s₂.toStatus), st₂) := by
+    refine (closeEval_exec_dummy_backdoor F 0 C .deliver s₁).trans ?_
+    simp [F, fvoprfWrongKey, s₁, s₂, st₂, pmf_norm]
+  have hgame :
+      voprfConsistencyViolationGame F VOPRFState.committedKey VOPRFState.serverCorrupt
+        VOPRFState.ready VOPRFState.table VDummy C [] deliverAttack 0 = PMF.pure true := by
+    dsimp only [voprfConsistencyViolationGame]
+    rw [Machine.closeProgram_bind, Machine.closeProgram_sample, ProbComp.eval_bind]
+    have hinit : (execMachine F.toProtocol VDummy 0 C).init.eval = PMF.pure st₀ :=
+      exec_dummy_voprf_init _ _ 0 C
+    rw [hinit]
+    refine (PMF.pure_bind _ _).trans ?_
+    dsimp only [deliverAttack, queryParty, queryAdv]
+    rw [eval_closeProgram_eq, Machine.closeEval_bind, Machine.runFrom_bind, Machine.runFrom_query,
+      hl, pure_bind, Machine.runFrom_bind, Machine.runFrom_query, Machine.closeEval_bind, hr,
+      PMF.pure_bind]
+    change (Machine.closeEval (pure (true, st₂))).bind _ = PMF.pure true
+    rw [Machine.closeEval_pure, PMF.pure_bind]
+    simp [s₀, s₂, st₂]
+  change Game.succProbability
+    (voprfConsistencyViolationGame F VOPRFState.committedKey VOPRFState.serverCorrupt
+      VOPRFState.ready VOPRFState.table VDummy C [] deliverAttack 0) = 1
+  simp [Game.succProbability, hgame]
+
+private example :
+    Game.succProbability
+      (voprfConsistencyViolationGame (fvoprf unitGen out8) VOPRFState.committedKey
+        VOPRFState.serverCorrupt VOPRFState.ready VOPRFState.table
+        VDummy ({0} : Finset (Fin 2)) [] deliverAttack 0) = 0 :=
+  nonpos_iff_eq_zero.mp <|
+    fvoprf_consistency_succWithin unitGen out8 VDummy ({0} : Finset (Fin 2)) []
+      Game.WithinQueries 0 2 deliverAttack (deliverAttack_isQueryBounded 0 [])
+
+private example :
+    ¬ Game.SuccWithin
+      (voprfConsistencyViolationGame (fvoprfWrongKey unitGen out8) VOPRFState.committedKey
+        VOPRFState.serverCorrupt VOPRFState.ready VOPRFState.table
+        VDummy ({0} : Finset (Fin 2)) [])
+      Game.WithinQueries (fun _ _ => (1 : ℝ≥0) / 2) := by
+  refine Game.SuccWithin.not_of_lt 0 2 deliverAttack (deliverAttack_isQueryBounded 0 []) ?_
+  rw [succProbability_deliverAttack_wrongKey]
+  norm_num
+
+/-! ### 4. Two-stage non-equivocation and `fvoprfMutableKey` separation -/
+
+private def fvoprfMutableKey (gen : ℕ → ProbComp Unit) (outBits : ℕ → ℕ) :
+    IdealFunctionality 2 VOPRFInput VOut VBackQ VBackR where
+  State := VState
+  init κ C := (fvoprf gen outBits).init κ C
+  onInput i x s := fvoprfOnInput outBits i x s
+  onBackdoor q s :=
+    match q with
+    | .registerKey pk =>
+      let s' := { s with committedKey := some pk }
+      pure (.status s'.toStatus, s')
+    | _ => fvoprfOnBackdoor outBits q s
+
+private def equivAttack :
+    ℕ → List Bool → ProbOracleComp VSpec (ProbOracleComp VSpec Unit) :=
+  fun _ _ => do
+    let _ ← queryAdv (.inr (.registerKey [true]))
+    let _ ← queryParty 1 (.eval [false])
+    let _ ← queryAdv (.inr .deliver)
+    return do
+      let _ ← queryAdv (.inr (.registerKey [false]))
+      let _ ← queryParty 1 (.eval [false])
+      let _ ← queryAdv (.inr .deliver)
+      return ()
+
+private theorem equivAttack_isQueryBounded (κ : ℕ) (z : List Bool) :
+    (equivAttack κ z).IsQueryBounded 3 := by
+  dsimp only [equivAttack, queryParty, queryAdv]
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 2 ≤ 3)
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 1 ≤ 2)
+  exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+
+private theorem succProbability_equivAttack_mutableKey :
+    Game.succProbability
+      (voprfEquivocationGame (fvoprfMutableKey unitGen out8) VOPRFState.committedKey
+        VOPRFState.ready VDummy ({0} : Finset (Fin 2)) [] equivAttack 0) = 1 := by
+  let F := fvoprfMutableKey unitGen out8
+  let stOf (s : VState) : (execMachine F.toProtocol VDummy 0 {0}).State := ((), s)
+  have hround {β : Type} (s : VState) (pk : Key) (rest : ProbOracleComp VSpec β)
+      (hsec : s.secParam = 0) (hp : s.pending = none) (hc : s.clientCorrupt = false)
+      (hsc : s.serverCorrupt = true)
+      (hmiss : s.table = [] ∨ ∃ y₀, s.table = [((some [true], [false]), y₀)] ∧ pk = [false]) :
+      Machine.closeEval ((execMachine F.toProtocol VDummy 0 {0}).runFrom
+        (queryAdv (.inr (.registerKey pk)) >>= fun _ => queryParty 1 (.eval [false]) >>=
+          fun _ => queryAdv (.inr .deliver) >>= fun _ => rest) (stOf s)) =
+      (dyadicSample out8 0).eval.bind fun y => Machine.closeEval
+        ((execMachine F.toProtocol VDummy 0 {0}).runFrom rest (stOf { s with
+          committedKey := some pk, pending := none, ready := some ⟨[false], y⟩,
+          table := ((some pk, [false]), y) :: s.table })) := by
+    let sb : VState := { s with committedKey := some pk, pending := some [false], ready := none }
+    dsimp only [queryAdv, queryParty]
+    rw [Machine.runFrom_bind, Machine.runFrom_query, Machine.closeEval_bind,
+      ((closeEval_exec_dummy_backdoor F 0 {0} (.registerKey pk) s).trans
+        (by simp [F, fvoprfMutableKey, stOf, pmf_norm]) :
+        _ = PMF.pure (Sum.inr (.status { s with committedKey := some pk }.toStatus),
+          stOf { s with committedKey := some pk })),
+      PMF.pure_bind, Machine.runFrom_bind, Machine.runFrom_query,
+      show ((execMachine F.toProtocol VDummy 0 {0}).handle (.inl (1, .eval [false]))).run
+        (stOf { s with committedKey := some pk }) = pure (none, stOf sb) by
+          rw [execMachine_handle_inl_of_notMem F.toProtocol VDummy 0 {0} (by decide)]
+          simp [F, fvoprfMutableKey, fvoprfOnInput, IdealFunctionality.toProtocol, sb, hp, hc,
+            stOf, StateT.run],
+      pure_bind, Machine.runFrom_bind, Machine.runFrom_query, Machine.closeEval_bind,
+      ((closeEval_exec_dummy_backdoor F 0 {0} .deliver sb).trans (by
+        simp only [F, fvoprfMutableKey, fvoprfOnBackdoor, sb, hsec, hsc, ↓reduceIte, PMF.map,
+          VOPRF.evalTable, evalRandomOracleOn, evalRandomOracle, StateT.run, stOf, pmf_norm]
+        rcases hmiss with ht | ⟨y₀, ht, rfl⟩
+        · simp [ht, memoize, pmf_norm, Function.comp_def]
+        · simp only [ht, memoize]
+          change (ProbComp.eval (dyadicSample out8 0 >>= fun v =>
+            pure (v, [((some [false], [false]), v), ((some [true], [false]), y₀)]))).bind _ = _
+          simp [pmf_norm, Function.comp_def]) :
+        _ = (dyadicSample out8 0).eval.map fun y =>
+          let s' : VState := { sb with pending := none, table := ((some pk, [false]), y) :: sb.table
+                                       ready := some { input := [false], value := y } }
+          (Sum.inr (.status s'.toStatus), stOf s'))]
+    simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, sb]
+  have hgame : voprfEquivocationGame F VOPRFState.committedKey VOPRFState.ready VDummy {0} []
+      equivAttack 0 = PMF.pure true := by
+    dsimp only [voprfEquivocationGame, equivAttack]
+    rw [Machine.closeProgram_bind, Machine.closeProgram_sample, ProbComp.eval_bind,
+      show (execMachine F.toProtocol VDummy 0 {0}).init.eval = PMF.pure (stOf _) from
+        exec_dummy_voprf_init F.onInput F.onBackdoor 0 {0}, PMF.pure_bind, eval_closeProgram_eq,
+      Machine.closeEval_bind, hround _ [true] _ rfl rfl rfl rfl (Or.inl rfl), PMF.bind_bind]
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun y _ => ?_).trans (PMF.bind_const _ _)
+    rw [Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_bind, Machine.closeEval_bind,
+      hround _ [false] _ rfl rfl rfl rfl (Or.inr ⟨y, rfl, rfl⟩), PMF.bind_bind]
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun y₂ _ => ?_).trans (PMF.bind_const _ _)
+    rw [Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_bind]
+    simp [stOf]
+  simpa [Game.succProbability, F] using congrArg Game.succProbability hgame
+
+private example :
+    Game.succProbability
+      (voprfEquivocationGame (fvoprf unitGen out8) VOPRFState.committedKey VOPRFState.ready
+        VDummy ({0} : Finset (Fin 2)) [] equivAttack 0) = 0 :=
+  nonpos_iff_eq_zero.mp <|
+    fvoprf_noEquivocation_succWithin unitGen out8 VDummy ({0} : Finset (Fin 2)) []
+      Game.WithinQueries 0 3 equivAttack (equivAttack_isQueryBounded 0 [])
+
+private example :
+    ¬ Game.SuccWithin
+      (voprfEquivocationGame (fvoprfMutableKey unitGen out8) VOPRFState.committedKey
+        VOPRFState.ready VDummy ({0} : Finset (Fin 2)) [])
+      Game.WithinQueries (fun _ _ => (1 : ℝ≥0) / 2) := by
+  refine Game.SuccWithin.not_of_lt 0 3 equivAttack (equivAttack_isQueryBounded 0 []) ?_
+  rw [succProbability_equivAttack_mutableKey]
+  norm_num
+
+/-! ### 5. Client-input privacy and `fvoprfLeaky` separation -/
+
+private inductive VOPRFLeakyBackQ : Type
+  | base (q : VBackQ)
+  | leakInput
+  deriving DecidableEq, Repr
+
+private inductive VOPRFLeakyBackR : Type
+  | base (r : VBackR)
+  | leaked (inp : Option (List Bool))
+  deriving DecidableEq, Repr
+
+private def fvoprfLeaky (gen : ℕ → ProbComp Unit) (outBits : ℕ → ℕ) :
+    IdealFunctionality 2 VOPRFInput VOut VOPRFLeakyBackQ VOPRFLeakyBackR where
+  State := VState
+  init κ C := (fvoprf gen outBits).init κ C
+  onInput i x s := fvoprfOnInput outBits i x s
+  onBackdoor
+    | .base q₀, s => (fun (r, s') => (.base r, s')) <$> fvoprfOnBackdoor outBits q₀ s
+    | .leakInput, s => pure (.leaked s.pending, s)
+
+private def leakProbeEnv (x₀ x : List Bool) :
+    Environment 2 VOPRFInput VOut (RoutedNetQ 2 VOPRFInput VOPRFLeakyBackQ)
+      (RoutedNetR VOut VOPRFLeakyBackR) :=
+  fun _ _ => do
+    let _ ← queryParty 1 (.eval x)
+    let r ← queryAdv (.inr .leakInput)
+    return match r with | .inr (.leaked (some inp)) => decide (inp = x₀) | _ => false
+
+private abbrev leakAttack (x₀ : List Bool) := leakProbeEnv x₀ x₀
+
+private theorem leakAttack_avoidsPoll (x₀ : List Bool) (κ : ℕ) (z : List Bool) :
+    VOPRFAvoidsPoll (leakAttack x₀ κ z) := by
+  dsimp only [VOPRFAvoidsPoll, leakAttack, leakProbeEnv, queryParty, queryAdv]
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query (by simp)) fun _ => ?_
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query True.intro) fun r => ?_
+  rcases r with _ | ⟨_ | ⟨_ | _⟩⟩
+  all_goals exact OracleComp.QueriesSatisfy.pure _
+
+private theorem leakAttack_isQueryBounded (x₀ : List Bool) (κ : ℕ) (z : List Bool) :
+    (leakAttack x₀ κ z).IsQueryBounded 2 := by
+  dsimp only [leakAttack, leakProbeEnv, queryParty, queryAdv]
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 1 ≤ 2)
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun r => ?_).mono (by decide : 1 + 0 ≤ 1)
+  rcases r with _ | ⟨_ | ⟨_ | _⟩⟩
+  all_goals exact .pure _ 0
+
+private theorem eval_exec_fvoprfLeaky (x₀ x : List Bool) (κ : ℕ) (z : List Bool) :
+    (exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+      (leakProbeEnv x₀ x) κ z).eval = PMF.pure (decide (x = x₀)) := by
+  let F := fvoprfLeaky unitGen out8
+  let s₀ : (corruptRouter ∅ (F.toProtocol κ ∅)).State :=
+    ({ secParam := κ, param := (), serverCorrupt := false, clientCorrupt := false } : VState)
+  let s₁ : (corruptRouter ∅ (F.toProtocol κ ∅)).State :=
+    ({ secParam := κ, param := (), serverCorrupt := false, clientCorrupt := false,
+       pending := some x } : VState)
+  have hinit : (corruptRouter ∅ (F.toProtocol κ ∅)).init.eval = PMF.pure s₀ := by
+    simp [corruptRouter, IdealFunctionality.toProtocol, F, fvoprfLeaky, fvoprf, unitGen, s₀]
+  have hl : ((corruptRouter ∅ (F.toProtocol κ ∅)).handle (.inl (1, .eval x))).run s₀ =
+      pure (none, s₁) := by
+    rw [corruptRouter_handle_inl_of_notMem ∅ _ (by decide : (1 : Fin 2) ∉ (∅ : Finset (Fin 2)))]
+    simp [F, fvoprfLeaky, fvoprfOnInput, IdealFunctionality.toProtocol, s₀, s₁, StateT.run]
+    rfl
+  have hr : ((corruptRouter ∅ (F.toProtocol κ ∅)).handle (.inr (.inr .leakInput))).run s₁ =
+      pure (.inr (.leaked (some x)), s₁) := by
+    rw [corruptRouter_handle_inr_inr]
+    rfl
+  rw [exec_dummyAdversary, Machine.eval_run_eq_bind_closeEval, hinit, PMF.pure_bind]
+  dsimp only [leakProbeEnv, queryParty, queryAdv]
+  rw [Machine.runFrom_bind, Machine.runFrom_query, hl, pure_bind, Machine.runFrom_bind,
+    Machine.runFrom_query, hr, pure_bind, Machine.runFrom_pure, Machine.closeEval_pure,
+    PMF.map, PMF.pure_bind]
+  rfl
+
+private theorem advantage_leakAttack_fvoprfLeaky (f : List Bool → List Bool) (x₀ : List Bool)
+    (hne : f x₀ ≠ x₀) (κ : ℕ) (z : List Bool) :
+    Game.advantage
+      (exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        (mapVOPRFClientEvalEnv f (leakAttack x₀)) κ z).eval
+      (exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        (leakAttack x₀) κ z).eval = 1 := by
+  have hmap : mapVOPRFClientEvalEnv f (leakAttack x₀) κ z = leakProbeEnv x₀ (f x₀) κ z := by
+    simp only [mapVOPRFClientEvalEnv, leakAttack, leakProbeEnv, mapVOPRFClientEvalInput,
+      queryParty, queryAdv, OracleComp.interpret_bind]
+    refine congrArg _ (funext fun _ => congrArg _ (funext fun r => ?_))
+    rcases r with _ | ⟨_ | ⟨_ | _⟩⟩
+    all_goals rfl
+  rw [show exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        (mapVOPRFClientEvalEnv f (leakAttack x₀)) κ z =
+      exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        (leakProbeEnv x₀ (f x₀)) κ z by simp only [exec, hmap],
+    eval_exec_fvoprfLeaky x₀ (f x₀) κ z, eval_exec_fvoprfLeaky x₀ x₀ κ z]
+  simp [hne, Game.advantage, Game.succProbability]
+
+private def multiQueryEnv : VEnv :=
+  fun _ _ => do
+    let _ ← queryAdv (.inr (.registerKey [true]))
+    let _ ← queryParty 0 .allow
+    let _ ← queryParty 1 (.eval [false])
+    let _ ← queryAdv (.inr .deliver)
+    let r ← queryAdv (.inr .status)
+    match r with
+    | .inr (.status st) => return st.pending
+    | _ => return false
+
+private theorem multiQueryEnv_avoidsPoll (κ : ℕ) (z : List Bool) :
+    VOPRFAvoidsPoll (multiQueryEnv κ z) := by
+  dsimp only [VOPRFAvoidsPoll, multiQueryEnv, queryParty, queryAdv]
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query True.intro) fun _ => ?_
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query (by simp)) fun _ => ?_
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query (by simp)) fun _ => ?_
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query True.intro) fun _ => ?_
+  refine OracleComp.QueriesSatisfy.bind (OracleComp.QueriesSatisfy.query True.intro) fun r => ?_
+  rcases r with _ | ⟨_ | _⟩
+  all_goals exact OracleComp.QueriesSatisfy.pure _
+
+private def corruptClientPollEnv : VEnv :=
+  fun _ _ => do
+    let _ ← queryParty 1 (.eval [false])
+    let r ← queryParty 1 .poll
+    return r.isSome
+
+private example (κ : ℕ) :
+    Game.advantage
+      (exec (fvoprf unitGen out8).toProtocol VDummy ({0} : Finset (Fin 2))
+        (mapVOPRFClientEvalEnv swapHead multiQueryEnv) κ [false]).eval
+      (exec (fvoprf unitGen out8).toProtocol VDummy ({0} : Finset (Fin 2))
+        multiQueryEnv κ [false]).eval = 0 ∧
+    Game.advantage
+      (exec (fvoprf unitGen out8).toProtocol VDummy ({1} : Finset (Fin 2))
+        (mapVOPRFClientEvalEnv swapHead corruptClientPollEnv) κ []).eval
+      (exec (fvoprf unitGen out8).toProtocol VDummy ({1} : Finset (Fin 2))
+        corruptClientPollEnv κ []).eval = 0 := by
+  refine ⟨?_, ?_⟩
+  · rw [eval_exec_fvoprf_mapVOPRFClientEvalEnv_eq unitGen out8 VDummy ({0} : Finset (Fin 2))
+      swapHead multiQueryEnv κ [false] (fun _ => multiQueryEnv_avoidsPoll κ [false])]
+    exact Game.advantage_self _
+  · rw [eval_exec_fvoprf_mapVOPRFClientEvalEnv_eq unitGen out8 VDummy ({1} : Finset (Fin 2))
+      swapHead corruptClientPollEnv κ []
+        (fun h => absurd (by decide : (1 : Fin 2) ∈ ({1} : Finset (Fin 2))) h)]
+    exact Game.advantage_self _
+
+private example :
+    mapVOPRFClientEvalInput swapHead (.eval [false]) = .eval [true] ∧
+      mapVOPRFClientEvalInput swapHead .poll = .poll := ⟨rfl, rfl⟩
+
+private example :
+    Game.IndistinguishableWithin
+      (fun Z κ' => (exec (fvoprf unitGen out8).toProtocol VDummy ∅
+        (mapVOPRFClientEvalEnv swapHead Z) κ' [true]).eval)
+      (fun Z κ' => (exec (fvoprf unitGen out8).toProtocol VDummy ∅ Z κ' [true]).eval)
+      (withinVOPRFQueries [true]) (fun _ _ => 0) :=
+  fvoprf_clientPrivacy_indistinguishableWithin unitGen out8 VDummy ∅ swapHead [true]
+    (withinVOPRFQueries [true]) (fun _ _ _ _ hW => hW.2)
+
+private example :
+    ¬ Game.IndistinguishableWithin
+      (fun Z κ' => (exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        (mapVOPRFClientEvalEnv swapHead Z) κ' [true]).eval)
+      (fun Z κ' => (exec (fvoprfLeaky unitGen out8).toProtocol (dummyAdversary 2 _ _) ∅
+        Z κ' [true]).eval)
+      (withinVOPRFQueries [true]) (fun _ _ => (1 : ℝ≥0) / 2) := by
+  refine Game.IndistinguishableWithin.not_of_lt 0 2 (leakAttack [false])
+    ⟨leakAttack_isQueryBounded [false] 0 [true], leakAttack_avoidsPoll [false] 0 [true]⟩ ?_
+  rw [advantage_leakAttack_fvoprfLeaky swapHead [false] (by decide) 0 [true]]
+  norm_num
+
+/-! ### 6. Fresh-guess bound and `0`-query sharpness witness (`voprfZeroGuessEnv`) -/
+
+private def queryGuessEnv :
+    ℕ → List Bool → ProbOracleComp VSpec ((Option Key × List Bool) × ℕ) :=
+  fun _ _ => do
+    let _ ← queryAdv (.inr (.registerKey [true]))
+    let _ ← queryParty 1 (.eval [false])
+    let _ ← queryAdv (.inr .deliver)
+    return ((none, [true]), 5)
+
+private theorem queryGuessEnv_isQueryBounded (κ : ℕ) (z : List Bool) :
+    (queryGuessEnv κ z).IsQueryBounded 3 := by
+  dsimp only [queryGuessEnv, queryParty, queryAdv]
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 2 ≤ 3)
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ?_).mono (by decide : 1 + 1 ≤ 2)
+  exact (ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0
+
+private example :
+    Game.succProbability
+      (voprfFreshGuessGame unitGen (fun κ => κ + 2) VDummy ∅ [false] queryGuessEnv 1) ≤
+        (1 : ℝ≥0) / 8 := by
+  have h := fvoprf_freshGuess_succWithin unitGen (fun κ => κ + 2) VDummy ∅ [false]
+    Game.WithinQueries 1 3 queryGuessEnv (queryGuessEnv_isQueryBounded 1 [false])
+  exact h.trans_eq (by norm_num)
+
+private example :
+    ¬ Game.SuccWithin
+      (voprfFreshGuessGame unitGen (fun κ => κ + 2) VDummy ({1} : Finset (Fin 2)) [])
+      Game.WithinQueries (fun κ _ => ((2 : ℝ≥0) ^ (κ + 3))⁻¹) := by
+  refine Game.SuccWithin.not_of_lt 0 0 (voprfZeroGuessEnv (none, []))
+    (voprfZeroGuessEnv_isQueryBounded (none, []) 0 []) ?_
+  rw [succProbability_voprfZeroGuessEnv_fvoprf unitGen (fun κ => κ + 2) VDummy
+    ({1} : Finset (Fin 2)) [] (none, []) 0]
+  norm_num
+
+private example :
+    ¬ Game.SuccWithin
+      (voprfFreshGuessGame unitGen (fun κ => κ + 2) VDummy ({0} : Finset (Fin 2)) [])
+      Game.WithinQueries (fun κ _ => ((2 : ℝ≥0) ^ (κ + 3))⁻¹) := by
+  refine Game.SuccWithin.not_of_lt 0 0 (voprfZeroGuessEnv (some [true], [false]))
+    (voprfZeroGuessEnv_isQueryBounded (some [true], [false]) 0 []) ?_
+  rw [succProbability_voprfZeroGuessEnv_fvoprf unitGen (fun κ => κ + 2) VDummy
+    ({0} : Finset (Fin 2)) [] (some [true], [false]) 0]
+  norm_num
+
+end ConcreteBounds
 
 /-! ### 6. Dyadic fair-coin sampling bridge tests (`UCVOPRF.Sampling*`) -/
 

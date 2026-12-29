@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.BooleanAnalysis.Influence
 public import CslibFrontier.Foundations.Data.BitString.Balanced
+public import CslibFrontier.Foundations.Data.BitString.IterCompose
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Analysis.SpecialFunctions.Log.NegMulLog
 import CslibFrontier.Tactic.SumRing
@@ -54,9 +55,10 @@ coordinatewise with `false < true`.
 * `Cslib.BitString.feiRatio`: raw FEI ratio `H(f) / I(f)`.
 * `Cslib.BitString.feiAsympRatio`: asymptotic composition ratio `H(f) / (I(f) - 1)`.
 * `Cslib.BitString.substCoord`: single-coordinate substitution on disjoint variables.
-* `Cslib.BitString.composeAll`: full disjoint composition on `ι × κ`.
+* `Cslib.BitString.composeAll`: full disjoint composition on `ι × κ`
+  (re-exported from `Data.BitString.IterCompose`).
 * `Cslib.BitString.IterCoord`, `Cslib.BitString.iterCompose`: `(k + 1)`-fold disjoint
-  iterated composition.
+  iterated composition (re-exported from `Data.BitString.IterCompose`).
 
 ## Main results
 
@@ -564,11 +566,6 @@ section ComposeAll
 
 variable {ι κ : Type*} [Fintype ι] [DecidableEq ι] [Fintype κ] [DecidableEq κ]
 
-/-- Full disjoint composition `(g ∘ h)(x) = g(i ↦ h(j ↦ x(i, j)))` on `ι × κ`. -/
-@[expose] def composeAll (g : (ι → Bool) → Bool) (h : (κ → Bool) → Bool)
-    (x : ι × κ → Bool) : Bool :=
-  g fun i => h fun j => x (i, j)
-
 /-- Fiber of `U ⊆ ι × κ` at outer coordinate `i`. -/
 @[expose] def fiberSnd (U : Finset (ι × κ)) (i : ι) : Finset κ :=
   univ.filter fun j => (i, j) ∈ U
@@ -608,12 +605,6 @@ theorem chi_ofFibers (T : ι → Finset κ) (x : ι × κ → Bool) :
   rw [chi_eq_prod_univ, Fintype.prod_prod_type]
   exact prod_congr rfl fun i _ => by
     simp only [chi_eq_prod_univ, ofFibers, mem_filter, mem_univ, true_and]
-
-omit [Fintype ι] [DecidableEq ι] [Fintype κ] [DecidableEq κ] in
-/-- Monotonicity of full disjoint composition. -/
-theorem composeAll_monotone {g : (ι → Bool) → Bool} {h : (κ → Bool) → Bool}
-    (hg : Monotone g) (hh : Monotone h) : Monotone (composeAll g h) :=
-  fun _ _ hxy => hg fun i => hh fun j => hxy (i, j)
 
 private theorem sum_over_fibers_by_supp {F : (S : Finset ι) → (S → Finset κ) → ℝ}
     (hzero : ∀ (S : Finset ι) (T : S → Finset κ), (∃ i, T i = ∅) → F S T = 0) :
@@ -801,49 +792,11 @@ theorem totalInfluence_composeAll (g : (ι → Bool) → Bool)
 
 /-! ### Iterated disjoint composition `iterCompose` -/
 
-/-- Coordinate index type for the `(k + 1)`-fold disjoint iterated composition of a function on
-`ι`: `IterCoord ι 0 = ι`, `IterCoord ι (k + 1) = ι × IterCoord ι k`. -/
-@[expose] def IterCoord (ι : Type*) : ℕ → Type _
-  | 0 => ι
-  | k + 1 => ι × IterCoord ι k
-
-instance instFintypeIterCoord (k : ℕ) : Fintype (IterCoord ι k) :=
-  match k with
-  | 0 => inferInstanceAs (Fintype ι)
-  | k + 1 => let _ := instFintypeIterCoord k; inferInstanceAs (Fintype (ι × IterCoord ι k))
-
-instance instDecidableEqIterCoord (k : ℕ) : DecidableEq (IterCoord ι k) :=
-  match k with
-  | 0 => inferInstanceAs (DecidableEq ι)
-  | k + 1 => let _ := instDecidableEqIterCoord k; inferInstanceAs (DecidableEq (ι × IterCoord ι k))
-
-omit [DecidableEq ι] in
-/-- Cardinality of `IterCoord ι k` is `|ι| ^ (k + 1)`. -/
-theorem card_iterCoord (k : ℕ) :
-    Fintype.card (IterCoord ι k) = Fintype.card ι ^ (k + 1) := by
-  induction k with
-  | zero => simp only [IterCoord, zero_add, pow_one]; rfl
-  | succ k ih =>
-    change Fintype.card (ι × IterCoord ι k) = _
-    rw [Fintype.card_prod, ih, ← pow_succ']
-
-/-- The `(k + 1)`-fold disjoint iterated composition `g^{(k+1)}` on `IterCoord ι k`. -/
-@[expose] def iterCompose (g : (ι → Bool) → Bool) : (k : ℕ) → (IterCoord ι k → Bool) → Bool
-  | 0 => g
-  | k + 1 => composeAll g (iterCompose g k)
-
 /-- `iterCompose g k` is balanced whenever `g` is balanced. -/
 theorem iterCompose_isBalanced {g : (ι → Bool) → Bool} (hg : IsBalanced g) :
     ∀ k : ℕ, IsBalanced (iterCompose g k)
   | 0 => hg
   | k + 1 => composeAll_isBalanced hg (iterCompose_isBalanced hg k)
-
-omit [Fintype ι] [DecidableEq ι] in
-/-- `iterCompose g k` is monotone whenever `g` is monotone. -/
-theorem iterCompose_monotone {g : (ι → Bool) → Bool} (hg : Monotone g) :
-    ∀ k : ℕ, Monotone (iterCompose g k)
-  | 0 => hg
-  | k + 1 => composeAll_monotone hg (iterCompose_monotone hg k)
 
 /-- Total influence of the `(k + 1)`-fold iterated disjoint composition:
 `I(g^{(k+1)}) = I(g) ^ (k + 1)`. -/

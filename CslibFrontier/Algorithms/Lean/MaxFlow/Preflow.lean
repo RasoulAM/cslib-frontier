@@ -12,8 +12,6 @@ public import CslibFrontier.Algorithms.Lean.MaxFlow.Basic
 public import Mathlib.Data.Finset.Lattice.Fold
 public import Mathlib.Data.Fintype.Card
 import CslibFrontier.Tactic.FinsetCard
-import Mathlib.Algebra.BigOperators.Group.Finset.Basic
-import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Order.Interval.Finset.Nat
@@ -45,8 +43,8 @@ Section 26.4) on the integral networks of `CslibFrontier.Algorithms.Lean.MaxFlow
   `Preflow.ResReachable`, `Preflow.toFlow`.
 * `Preflow.IsValidLabeling`, `Preflow.push`, `Preflow.relabel`, `Preflow.CanPush`,
   `Preflow.CanRelabel`, `Preflow.initial`, `Preflow.initialHeight`.
-* `Preflow.gapLevel`, `Preflow.gapCut`: the least empty level of a labeling and the vertices above
-  it.
+* `Preflow.gapLevel`, `Preflow.gapCutOfLevel`, `Preflow.gapCut`: the least empty level of a
+  labeling, the vertices above a given threshold level, and the vertices above `gapLevel`.
 
 ## Main results
 
@@ -374,12 +372,16 @@ theorem IsValidLabeling.gapLevel_spec {f : N.Preflow} {h : V → ℕ} (hh : f.Is
       (List.find?_some (p := fun k => decide (0 < k ∧ ∀ v, h v ≠ k)) hfind)
     exact ⟨hj0, List.mem_range.mp (List.mem_of_find?_eq_some hfind), hj⟩
 
+/-- The cut induced by a threshold level `g`: the vertices strictly above `g`. -/
+@[expose] def gapCutOfLevel (g : ℕ) (h : V → ℕ) : Finset V :=
+  Finset.univ.filter fun v => g < h v
+
 /-- The gap cut of a labeling: the vertices strictly above `gapLevel h`. -/
 @[expose] def gapCut (h : V → ℕ) : Finset V :=
-  Finset.univ.filter fun v => gapLevel h < h v
+  gapCutOfLevel (gapLevel h) h
 
 theorem mem_gapCut {h : V → ℕ} {v : V} : v ∈ gapCut h ↔ gapLevel h < h v := by
-  simp [gapCut]
+  simp [gapCut, gapCutOfLevel]
 
 theorem IsValidLabeling.isCut_gapCut {f : N.Preflow} {h : V → ℕ} (hh : f.IsValidLabeling h) :
     N.IsCut (gapCut h) := by

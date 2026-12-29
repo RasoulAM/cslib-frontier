@@ -294,11 +294,13 @@ theorem G_apply (r : Fin c.size) (q : Fin c.inputs) :
 theorem b_apply (r : Fin c.size) : c.mna.b r = (c.bEntry r : ℝ) := by
   simp [mna, descriptorOfRows, bList, ofList_apply, List.getD_eq_getElem?_getD]
 
-private theorem E_mulVec_castAdd (z : Fin c.size → ℝ) (k : Fin c.nodes) :
+/-- The node rows of `E z` vanish. -/
+theorem E_mulVec_castAdd (z : Fin c.size → ℝ) (k : Fin c.nodes) :
     (c.mna.E *ᵥ z) (Fin.castAdd _ k) = 0 := by
   simp [mulVec, dotProduct, E_apply, eEntry]
 
-private theorem E_mulVec_natAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
+/-- The branch rows of `E z`: the stamp's combination of the branch voltage and current. -/
+theorem E_mulVec_natAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
     (b : Fin c.branches.length) :
     (c.mna.E *ᵥ Fin.append φ i) (Fin.natAdd _ b) =
       ((c.branches.get b).elem.stamp.eV : ℝ) *
@@ -328,7 +330,8 @@ theorem mna_E_mulVec_append (φ : Fin c.nodes → ℝ) (i : Fin c.branches.lengt
   · rw [E_mulVec_natAdd, Fin.append_right, stored]
     cases (c.branches.get b).elem <;> simp [Element.stamp]
 
-private theorem F_mulVec_castAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
+/-- The node rows of `F z`: minus the currents leaving the node. -/
+theorem F_mulVec_castAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
     (k : Fin c.nodes) :
     (c.mna.F *ᵥ Fin.append φ i) (Fin.castAdd _ k) =
       -∑ b, ((c.branches.get b).incidence (k + 1) : ℝ) * i b := by
@@ -337,7 +340,9 @@ private theorem F_mulVec_castAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.
     zero_add, ← Finset.sum_neg_distrib]
   simp [F_apply, fEntry, branch_eq]
 
-private theorem F_mulVec_natAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
+/-- The branch rows of `F z`: the stamp's combination of the branch voltage, the branch current and
+the control voltage. -/
+theorem F_mulVec_natAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.length → ℝ)
     (b : Fin c.branches.length) :
     (c.mna.F *ᵥ Fin.append φ i) (Fin.natAdd _ b) =
       ((c.branches.get b).elem.stamp.fV : ℝ) *
@@ -351,11 +356,13 @@ private theorem F_mulVec_natAdd (φ : Fin c.nodes → ℝ) (i : Fin c.branches.l
     Rat.cast_add, Rat.cast_mul, add_mul, Finset.sum_add_distrib, mul_assoc,
     ← Finset.mul_sum, sum_vrow, sum_crow]
 
-private theorem G_mulVec_castAdd (w : Fin c.inputs → ℝ) (k : Fin c.nodes) :
+/-- The node rows of `G w` vanish. -/
+theorem G_mulVec_castAdd (w : Fin c.inputs → ℝ) (k : Fin c.nodes) :
     (c.mna.G *ᵥ w) (Fin.castAdd _ k) = 0 := by
   simp [mulVec, dotProduct, G_apply, gEntry]
 
-private theorem G_mulVec_natAdd (w : Fin c.inputs → ℝ) (b : Fin c.branches.length) :
+/-- The branch rows of `G w`: the input of the branch. -/
+theorem G_mulVec_natAdd (w : Fin c.inputs → ℝ) (b : Fin c.branches.length) :
     (c.mna.G *ᵥ w) (Fin.natAdd _ b) = inputValue w (c.branches.get b).elem.stamp.input := by
   simp only [mulVec, dotProduct, G_apply, gEntry, Fin.val_natAdd,
     show ¬ (c.nodes + b.val < c.nodes) by omega, ↓reduceIte, Nat.add_sub_cancel_left, branch_eq]
@@ -370,10 +377,12 @@ private theorem G_mulVec_natAdd (w : Fin c.inputs → ℝ) (b : Fin c.branches.l
         Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
     · exact Finset.sum_eq_zero fun j _ => by simp [show q ≠ j.val by omega]
 
-private theorem b_castAdd (k : Fin c.nodes) : c.mna.b (Fin.castAdd _ k) = 0 := by
+/-- The node entries of `b` vanish. -/
+theorem b_castAdd (k : Fin c.nodes) : c.mna.b (Fin.castAdd _ k) = 0 := by
   simp [b_apply, bEntry]
 
-private theorem b_natAdd (b : Fin c.branches.length) :
+/-- The branch entries of `b`: the source values. -/
+theorem b_natAdd (b : Fin c.branches.length) :
     c.mna.b (Fin.natAdd _ b) = ((c.branches.get b).elem.stamp.src : ℝ) := by
   simp [b_apply, bEntry, branch_eq]
 

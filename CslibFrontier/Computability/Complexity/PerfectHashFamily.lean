@@ -25,6 +25,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Search
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Foundations.Data.List.Lex
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
 
@@ -58,6 +59,11 @@ multi-tape deterministic polynomial-time certificate.
 * `Cslib.Complexity.execHashPrime`: bounded-search computation of `Cslib.hashPrime`.
 * `Cslib.Complexity.genPerfectHashFamily`: duplicate-free, lexicographically sorted enumeration of
   `Cslib.perfectHashFamily n r`.
+* `Cslib.Complexity.genPerfectHashFamilyImpl`: compiled backend for `genPerfectHashFamily`
+  hoisting `execHashPrime`, sharing equal recursive halves, deduplicating colour lookup tables,
+  decomposing coordinates at `p ^ Nat.log p q` to share prefixes and suffix hash rows, evaluating
+  hashes via iterative digit extraction, and merging and sorting prefix groups with
+  `List.mergeSort`.
 
 ## Interface lemmas
 
@@ -71,6 +77,8 @@ multi-tape deterministic polynomial-time certificate.
 
 * `Cslib.Complexity.execHashPrime_eq`, `Cslib.Complexity.computableInPolyTime_execHashPrime`:
   agreement with `Cslib.hashPrime` and unary polynomial-time certificate.
+* `Cslib.Complexity.genPerfectHashFamily_eq_genPerfectHashFamilyImpl`: unconditional `@[csimp]`
+  replacement equating `genPerfectHashFamily` with `genPerfectHashFamilyImpl`.
 * `Cslib.Complexity.mem_genPerfectHashFamily`, `Cslib.Complexity.nodup_genPerfectHashFamily`,
   `Cslib.Complexity.length_eq_of_mem_genPerfectHashFamily`,
   `Cslib.Complexity.length_genPerfectHashFamily`,
@@ -271,6 +279,207 @@ private theorem pairwise_lt_phfStep (q s : ℕ) (g₁s g₂s : List (List ℕ)) 
         ((List.perm_insertionSort (· ≤ ·) xs.dedup).nodup_iff.mpr (List.nodup_dedup xs))).imp
         fun ⟨h1, h2⟩ => lt_of_le_of_ne h1 h2
     exact hsort _
+
+private def evalLinearHashLoop (p : ℕ) : ℕ → ℕ → ℕ → ℕ → ℕ
+  | 0, _, _, acc => acc % p
+  | d + 1, idx, x, acc =>
+    evalLinearHashLoop p d (idx / p) (x / p) (acc + (idx % p) * (x % p))
+
+private def mergePrefStep (acc : List (List ℕ × List (List ℕ)))
+    (e : List ℕ × List (List ℕ)) : List (List ℕ × List (List ℕ)) :=
+  match acc with
+  | (k, ss) :: rest => if e.1 == k then (k, e.2 ++ ss) :: rest else e :: acc
+  | [] => [e]
+
+private def phfYs (p d B idxLo : ℕ) : List ℕ :=
+  (List.range B).map fun x => evalLinearHashLoop p d idxLo x 0
+
+private def phfSufCoords (q B : ℕ) : List (ℕ × ℕ) :=
+  (List.range (q - B)).map fun u => (u % B, (B + u) / B)
+
+private def phfLut (p half θ : ℕ) (g₁ g₂ : Array ℕ) : Array ℕ :=
+  ((List.range p).map fun y => if y < θ then g₁.getD y 0 else half + g₂.getD y 0).toArray
+
+private def phfLuts (p half : ℕ) (g₁Arrs g₂Arrs : List (Array ℕ)) : List (Array ℕ) :=
+  (Std.HashSet.ofList ((List.range p).flatMap fun θ => g₁Arrs.flatMap fun g₁ =>
+    g₂Arrs.map fun g₂ => phfLut p half θ g₁ g₂)).toList
+
+private def phfSufYs (p aHi : ℕ) (ys : Array ℕ) (sufCoords : List (ℕ × ℕ)) : List ℕ :=
+  sufCoords.map fun rc => (ys.getD rc.1 0 + aHi * rc.2) % p
+
+private def phfPairs (q p d : ℕ) (luts : List (Array ℕ)) : List (List ℕ × List (List ℕ)) :=
+  let B := p ^ d
+  let aHis := List.range p
+  let sufCoords := phfSufCoords q B
+  (List.range B).flatMap fun idxLo =>
+    let ysList := phfYs p d B idxLo
+    let ys := ysList.toArray
+    let sufYs := aHis.map fun aHi => phfSufYs p aHi ys sufCoords
+    luts.map fun lut =>
+      (ysList.map fun y => lut.getD y 0, sufYs.map fun sy => sy.map fun y => lut.getD y 0)
+
+private def phfGrouped (pairs : List (List ℕ × List (List ℕ))) :
+    List (List ℕ × List (List ℕ)) :=
+  ((pairs.mergeSort fun a b => decide (a.1 ≤ b.1)).foldl mergePrefStep []).reverse
+
+private def phfDedupSort (xs : List (List ℕ)) : List (List ℕ) :=
+  (Std.HashSet.ofList xs).toList.mergeSort (· ≤ ·)
+
+private def phfStepImpl (q s p : ℕ) (g₁Arrs g₂Arrs : List (Array ℕ)) : List (List ℕ) :=
+  (phfGrouped (phfPairs q p (Nat.log p q) (phfLuts p (s / 2) g₁Arrs g₂Arrs))).flatMap fun e =>
+    (phfDedupSort e.2).map (e.1 ++ ·)
+
+/-- Compiled backend for `genPerfectHashFamily` that hoists `execHashPrime`, shares equal recursive
+halves, deduplicates colour lookup tables, decomposes domain coordinates at `p ^ Nat.log p q` to
+share prefixes and suffix hash rows across lookup tables, evaluates hashes via iterative digit
+extraction, and merges and sorts prefix groups with `List.mergeSort`. -/
+def genPerfectHashFamilyImpl (n r : ℕ) : List (List ℕ) :=
+  if n = 0 then []
+  else if r < 2 then
+    if r = 0 then [] else [List.replicate n 0]
+  else
+    let p := execHashPrime r
+    let half := r / 2
+    let g₁Arrs := (genPerfectHashFamilyImpl p half).map List.toArray
+    let g₂Arrs := if half = r - half then g₁Arrs
+      else (genPerfectHashFamilyImpl p (r - half)).map List.toArray
+    phfStepImpl n r p g₁Arrs g₂Arrs
+termination_by r
+
+private theorem evalLinearHashLoop_eq (p : ℕ) :
+    ∀ d idx x acc,
+      evalLinearHashLoop p d idx x acc =
+        (acc + ((List.range d).map fun i => (idx / p ^ i % p) * (x / p ^ i % p)).sum) % p
+  | 0, _, _, _ => by simp [evalLinearHashLoop]
+  | d + 1, _, _, _ => by simp [evalLinearHashLoop, evalLinearHashLoop_eq p d,
+      List.range_succ_eq_map, Function.comp_def, Nat.div_div_eq_div_mul, ← pow_succ', Nat.add_assoc]
+
+private theorem evalLinearHash_split {p d idxLo aHi x : ℕ} (hp : 0 < p)
+    (hidxLo : idxLo < p ^ d) (haHi : aHi < p) (hx : x < p ^ (d + 1)) :
+    evalLinearHash p (d + 1) (idxLo + aHi * p ^ d) x =
+      (evalLinearHash p d idxLo (x % p ^ d) + aHi * (x / p ^ d)) % p := by
+  have hdig (u k i : ℕ) (hi : i < d) : (u + k * p ^ d) / p ^ i % p = u / p ^ i % p := by
+    rw [show p ^ d = p * p ^ (d - i - 1) * p ^ i from Nat.pow_succ' .. ▸ Nat.pow_add .. ▸
+        congrArg (p ^ ·) (by omega), ← Nat.mul_assoc,
+      Nat.add_mul_div_right _ _ (Nat.pow_pos hp), mul_left_comm, Nat.add_mul_mod_self_left]
+  rw [evalLinearHash, evalLinearHash, List.range_succ, List.map_append, List.sum_append,
+    List.map_singleton, List.sum_singleton, Nat.add_mul_div_right _ _ (Nat.pow_pos hp),
+    Nat.div_eq_of_lt hidxLo, Nat.zero_add, Nat.mod_eq_of_lt haHi,
+    Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (by rwa [pow_succ', mul_comm] at hx)), ← Nat.mod_add_mod]
+  exact congrArg (fun t => (t % p + aHi * (x / p ^ d)) % p) (congrArg List.sum
+    (List.map_congr_left fun i hi => by rw [hdig idxLo aHi i (List.mem_range.mp hi),
+      ← hdig (x % p ^ d) (x / p ^ d) i (List.mem_range.mp hi), Nat.mod_add_div']))
+
+private theorem foldl_mergePrefStep : ∀ (xs acc : List (List ℕ × List (List ℕ))),
+    xs.Pairwise (fun a b => a.1 ≤ b.1) → acc.Pairwise (fun a b => b.1 < a.1) →
+    (∀ a ∈ acc, ∀ x ∈ xs, a.1 ≤ x.1) →
+    (xs.foldl mergePrefStep acc).Pairwise (fun a b => b.1 < a.1) ∧
+    ∀ p t, (∃ ss, (p, ss) ∈ xs.foldl mergePrefStep acc ∧ t ∈ ss) ↔
+      (∃ ss, (p, ss) ∈ acc ∧ t ∈ ss) ∨ ∃ e ∈ xs, e.1 = p ∧ t ∈ e.2
+  | [], _, _, hacc, _ => ⟨hacc, by simp⟩
+  | (ek, es) :: xs, [], hxs, _, _ =>
+    let ⟨h1, h2⟩ := foldl_mergePrefStep xs [(ek, es)] (List.pairwise_cons.mp hxs).2
+      (List.pairwise_singleton _ _) (by grind [List.pairwise_cons])
+    ⟨h1, fun p t => by simpa [mergePrefStep, eq_comm] using h2 p t⟩
+  | (ek, es) :: xs, (k, ss) :: rest, hxs, hacc, hle =>
+    let ⟨h1, h2⟩ := foldl_mergePrefStep xs _ (List.pairwise_cons.mp hxs).2
+      (if h : ek = k then by simpa [mergePrefStep, h] using hacc else
+        have hk := lt_of_le_of_ne (hle _ (.head _) _ (.head _)) (Ne.symm h)
+        by grind [mergePrefStep, List.pairwise_cons, lt_trans])
+      (by grind [mergePrefStep, List.pairwise_cons])
+    ⟨h1, fun p t => (List.foldl_cons .. ▸ h2 p t).trans <| by by_cases h : ek = k <;>
+      simp [mergePrefStep, h, or_and_right, exists_or, and_assoc, and_or_left,
+        eq_comm (a := p), or_assoc, or_left_comm]⟩
+
+private theorem combineHash_eq_append {q s idxLo aHi θ : ℕ} {l₁ l₂ : List ℕ}
+    (hq : q ≠ 0) (hidxLo : idxLo < Cslib.hashPrime s ^ Nat.log (Cslib.hashPrime s) q)
+    (haHi : aHi < Cslib.hashPrime s) :
+    combineHash q s (Nat.log (Cslib.hashPrime s) q + 1)
+      (idxLo + aHi * Cslib.hashPrime s ^ Nat.log (Cslib.hashPrime s) q) θ l₁ l₂ =
+      (phfYs (Cslib.hashPrime s) (Nat.log (Cslib.hashPrime s) q)
+        (Cslib.hashPrime s ^ Nat.log (Cslib.hashPrime s) q) idxLo).map
+        ((phfLut (Cslib.hashPrime s) (s / 2) θ l₁.toArray l₂.toArray).getD · 0) ++
+        (phfSufYs (Cslib.hashPrime s) aHi
+          (phfYs (Cslib.hashPrime s) (Nat.log (Cslib.hashPrime s) q)
+            (Cslib.hashPrime s ^ Nat.log (Cslib.hashPrime s) q) idxLo).toArray
+          (phfSufCoords q (Cslib.hashPrime s ^ Nat.log (Cslib.hashPrime s) q))).map
+          ((phfLut (Cslib.hashPrime s) (s / 2) θ l₁.toArray l₂.toArray).getD · 0) := by
+  have hp := (Cslib.hashPrime_spec s).1
+  have hB := Nat.pow_log_le_self (Cslib.hashPrime s) hq
+  rw [combineHash, execHashPrime_eq, (congrArg List.range (Nat.add_sub_of_le hB).symm).trans
+    List.range_add]
+  simp only [phfYs, phfSufYs, phfSufCoords, List.map_append, List.map_map, Function.comp_def]
+  refine congrArg₂ (· ++ ·) (List.map_congr_left fun x h => ?_) (List.map_congr_left fun u h => ?_)
+  · rw [evalLinearHash_split hp.pos hidxLo haHi (((List.mem_range.mp h).trans_le hB).trans
+      (Nat.lt_pow_succ_log_self hp.one_lt q)), Nat.mod_eq_of_lt (List.mem_range.mp h),
+      Nat.div_eq_of_lt (List.mem_range.mp h)]
+    simp [evalLinearHash, evalLinearHashLoop_eq, phfLut, List.getElem?_range (Nat.mod_lt _ hp.pos),
+      Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
+  · rw [evalLinearHash_split hp.pos hidxLo haHi ((Nat.add_lt_of_lt_sub'
+      (List.mem_range.mp h)).trans (Nat.lt_pow_succ_log_self hp.one_lt q))]
+    simp [evalLinearHash, evalLinearHashLoop_eq, phfLut, List.getElem?_range (Nat.mod_lt _ hp.pos),
+      Array.getD_eq_getD_getElem?, List.getElem?_range (Nat.mod_lt u (Nat.pow_pos hp.pos)),
+      List.getD_eq_getElem?_getD]
+
+private theorem phfStepImpl_eq {q s : ℕ} (hq : q ≠ 0) (hs : 2 ≤ s) (g₁s g₂s : List (List ℕ)) :
+    phfStepImpl q s (execHashPrime s) (g₁s.map List.toArray) (g₂s.map List.toArray) =
+      phfStep q s g₁s g₂s := by
+  rw [execHashPrime_eq s, phfStepImpl]
+  let p := Cslib.hashPrime s
+  let B := p ^ Nat.log p q
+  let pairs := phfPairs q p (Nat.log p q)
+    (phfLuts p (s / 2) (g₁s.map List.toArray) (g₂s.map List.toArray))
+  have hds {xs x} : x ∈ phfDedupSort xs ↔ x ∈ xs := by simp [phfDedupSort]
+  obtain ⟨hgrp_pw, hgrp_mem⟩ := foldl_mergePrefStep _ [] ((List.pairwise_mergeSort
+    (fun _ _ _ h1 h2 => decide_eq_true ((of_decide_eq_true h1).trans (of_decide_eq_true h2)))
+    (fun a b => by simpa using le_total a.1 b.1) pairs).imp of_decide_eq_true) .nil (by simp)
+  have hmem {pref suf} : (∃ ss, (pref, ss) ∈ phfGrouped pairs ∧ suf ∈ ss) ↔
+      ∃ i < B, ∃ θ < p, ∃ l₁ ∈ g₁s, ∃ l₂ ∈ g₂s,
+        (phfYs p (Nat.log p q) B i).map
+          ((phfLut p (s / 2) θ l₁.toArray l₂.toArray).getD · 0) = pref ∧
+        ∃ a < p, (phfSufYs p a (phfYs p (Nat.log p q) B i).toArray (phfSufCoords q B)).map
+          ((phfLut p (s / 2) θ l₁.toArray l₂.toArray).getD · 0) = suf := by
+    simp only [phfGrouped, List.mem_reverse, hgrp_mem]
+    simp [pairs, phfPairs, phfLuts, B, exists_and_left, and_assoc]
+  refine List.Pairwise.eq_of_mem_iff ?_ (pairwise_lt_phfStep q s g₁s g₂s) fun l => ?_
+  · refine List.pairwise_flatMap.mpr ⟨fun e _ => List.pairwise_map.mpr
+        (((List.pairwise_mergeSort' (· ≤ ·) _).and ((List.mergeSort_perm _ _).nodup_iff.mpr
+          (Std.HashSet.distinct_toList.imp beq_eq_false_iff_ne.mp))).imp
+        fun ⟨h1, h2⟩ => List.Lex.append_left (· < ·) (lt_of_le_of_ne h1 h2) e.1),
+      (List.pairwise_reverse.mpr hgrp_pw).imp_of_mem fun {e₁ e₂} he₁ he₂ hlt x hx y hy => ?_⟩
+    obtain ⟨⟨_, ht₁, rfl⟩, ⟨_, ht₂, rfl⟩⟩ := And.intro (List.mem_map.mp hx) (List.mem_map.mp hy)
+    obtain ⟨⟨_, _, _, _, _, _, _, _, h1, _⟩, ⟨_, _, _, _, _, _, _, _, h2, _⟩⟩ :=
+      And.intro (hmem.mp ⟨e₁.2, he₁, hds.mp ht₁⟩) (hmem.mp ⟨e₂.2, he₂, hds.mp ht₂⟩)
+    exact Cslib.ForMathlib.List.append_lt_append_of_lt_of_length_eq hlt
+      (by simp [← h1, ← h2, phfYs]) _ _
+  · simp only [mem_phfStep_of_two_le hq hs, List.mem_flatMap, List.mem_map, hds]
+    constructor
+    · rintro ⟨⟨pref, ss⟩, hm, suf, hsuf, rfl⟩
+      obtain ⟨i, hi, θ, hθ, l₁, hl₁, l₂, hl₂, h1, a, ha, h2⟩ := hmem.mp ⟨ss, hm, hsuf⟩
+      exact ⟨i + a * B, by nlinarith [pow_succ' p (Nat.log p q), show B = p ^ Nat.log p q from rfl],
+        θ, hθ, l₁, hl₁, l₂, hl₂, h1 ▸ h2 ▸ combineHash_eq_append hq hi ha⟩
+    · rintro ⟨idx, hidx, θ, hθ, l₁, hl₁, l₂, hl₂, rfl⟩
+      have hi : idx % B < B := Nat.mod_lt idx (Nat.pow_pos (Cslib.hashPrime_spec s).1.pos)
+      have ha : idx / B < p := Nat.div_lt_of_lt_mul (by rwa [pow_succ', mul_comm] at hidx)
+      obtain ⟨ss, hm, hsuf⟩ := hmem.mpr ⟨_, hi, _, hθ, _, hl₁, _, hl₂, rfl, _, ha, rfl⟩
+      exact ⟨(_, ss), hm, _, hsuf, by rw [← combineHash_eq_append hq hi ha, Nat.mul_comm,
+        Nat.mod_add_div]⟩
+
+/-- Unconditional compiler replacement equating `genPerfectHashFamily` with
+`genPerfectHashFamilyImpl`. -/
+@[csimp] theorem genPerfectHashFamily_eq_genPerfectHashFamilyImpl :
+    @genPerfectHashFamily = @genPerfectHashFamilyImpl := by
+  funext n r
+  induction r using Nat.strong_induction_on generalizing n with
+  | ind r ih =>
+    rw [genPerfectHashFamilyImpl]
+    split_ifs with hn hr hr0
+    · simp [hn, genPerfectHashFamily_eq_nil]
+    · simp [hr0, genPerfectHashFamily_eq_nil]
+    · exact (by omega : r = 1) ▸ genPerfectHashFamily_one hn
+    · rw [genPerfectHashFamily, dite_eq_right hr, ← phfStepImpl_eq hn (by omega),
+        ih (r / 2) (by omega), ih (r - r / 2) (by omega)]
+      grind
 
 private theorem pairwise_lt_genPerfectHashFamily (n r : ℕ) :
     (genPerfectHashFamily n r).Pairwise (· < ·) := by

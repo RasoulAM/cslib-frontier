@@ -73,6 +73,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitchResidues_eq_zero`: `privFuncKeySwitchResidues` returns
+  `(List.replicate d 0, List.replicate d 0)` whenever `d = 0`, `ℓ = 0`, or `b = 0`.
+* `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitch_eq_zero`: `privFuncKeySwitch` returns `⟨0, 0⟩` whenever
+  `d = 0`, `ℓ = 0`, or `b = 0`.
 * `Cslib.Crypto.RLWE.TFHE.circuitBootstrap_eq_zero`: `circuitBootstrap` returns the identically
   zero RGSW ciphertext whenever `ℓ_pf = 0` or `b_pf = 0`.
 * `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitchResidues_eq`,
@@ -231,7 +235,9 @@ private theorem pfksSumPart_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ)
       Nat.mod_eq_of_lt (ZMod.val_lt _), Radix.digit_mod_min_size, Radix.digit_eq_div_pow_mod,
       ← pow_mul, mul_comm b j.val]
 
-private theorem privFuncKeySwitchResidues_eq_zero {d q b ℓ : ℕ}
+/-- `privFuncKeySwitchResidues` returns `(List.replicate d 0, List.replicate d 0)` whenever
+`d = 0`, `ℓ = 0`, or `b = 0`. -/
+theorem privFuncKeySwitchResidues_eq_zero {d q b ℓ : ℕ}
     (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
     (ksk : List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)) (ct : List ℕ × ℕ) :
     privFuncKeySwitchResidues d q b ℓ ksk ct = (List.replicate d 0, List.replicate d 0) := by
@@ -250,7 +256,7 @@ private theorem privFuncKeySwitchResidues_eq_zero {d q b ℓ : ℕ}
         simp [subResidues, Nat.mod_one, -List.getD_eq_getElem?_getD, hrep]
 
 /-- `privFuncKeySwitch` returns `⟨0, 0⟩` whenever `d = 0`, `ℓ = 0`, or `b = 0`. -/
-private theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
+theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
     (ksk : PrivFuncKSKey n d q ℓ) (ct : LWECiphertext n q) :
     privFuncKeySwitch b ksk ct = ⟨0, 0⟩ := by
   rcases h with rfl | rfl | rfl

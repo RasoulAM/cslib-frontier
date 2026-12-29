@@ -8,9 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
+public import Mathlib.Order.SupClosed
 import CslibFrontier.Algorithms.ShortestPaths.DistancePotential
+import CslibFrontier.Foundations.Algebra.Order.WithTop
 import Mathlib.Algebra.Order.Group.Int -- shake: keep (`IsOrderedAddMonoid ℤ`, by instance search)
 import Mathlib.Data.Fin.VecNotation
+import Mathlib.Order.ConditionallyCompleteLattice.WithTop
+import Mathlib.Order.Int.ConditionallyCompleteOrder
 
 /-!
 # The minimal network of a simple temporal network
@@ -33,7 +37,13 @@ These are Theorem 3.3 and Corollaries 3.4 and 3.5 of [DechterMeiriPearl1991]. Th
 step is the source's. The proofs are about shortest distances and feasible potentials in any
 weighted graph, in `CslibFrontier.Algorithms.ShortestPaths.DistancePotential`.
 
-## Differences from the source
+Conversely, a nonempty family of integer schedules determines a canonical distance matrix by
+taking the least upper bound of each target-minus-source difference. On finitely many
+time-points, closure under pointwise min, pointwise max and uniform integer shifts suffices for
+the feasible potentials of that matrix to recover the family.
+This is Proposition 5.3 (1) and the integer membership consequence of (2) in [Murota2003].
+
+## Differences from the temporal constraint networks source
 
 * Times lie in any linearly ordered commutative group rather than the reals, so integer bounds
   have integer schedules. Subtraction is needed: over the nonpositive integers, the single
@@ -70,10 +80,17 @@ weighted graph, in `CslibFrontier.Algorithms.ShortestPaths.DistancePotential`.
 * `Cslib.Algorithms.TemporalNetworks.le_of_forall_isFeasiblePotential_of_close_eq_inr`: the closed
   matrix is the minimal network.
 
+* `Cslib.Algorithms.TemporalNetworks.exists_isLUB_scheduleDifferences`: the canonical integer
+  difference bounds have zero diagonal and satisfy the directed triangle inequality.
+* `Cslib.Algorithms.TemporalNetworks.mem_iff_isFeasiblePotential_of_isLUB_scheduleDifferences`:
+  the canonical bounds describe membership in a closed family of integer schedules.
+
 ## References
 
 * [Dechter, Meiri and Pearl, *Temporal constraint networks*][DechterMeiriPearl1991], Section 3:
   Theorem 3.3 and Corollaries 3.4 and 3.5; Appendix A: proof of Corollary 3.5.
+* [Murota, *Discrete Convex Analysis*][Murota2003], §5.3, Proposition 5.3 (1), equation (5.8),
+  and the integer membership consequence of (2), p. 124.
 -/
 
 public section
@@ -198,8 +215,141 @@ theorem le_of_forall_isFeasiblePotential_of_close_eq_inr [Nontrivial G]
   rw [← zeroDiag_of_ne D' hij]
   exact hd.le_of_forall (fun s hs => hM s (hd.isFeasiblePotential_iff.mpr hs)) i j
 
+/-! ### Canonical bounds of an integer schedule family -/
+
+/-- The canonical bounds (equation (5.8) of [Murota2003], §5.3, p. 124) of a nonempty integer
+schedule family have zero diagonal and satisfy the directed triangle inequality
+(Proposition 5.3 (1)). Each bound is the least upper bound of the differences from its source
+to its target. The bounds and triangle inequality hold for arbitrary vertex types. -/
+theorem exists_isLUB_scheduleDifferences {S : Set (V → ℤ)} (hS : S.Nonempty) :
+    ∃ D : V → V → WithTop ℤ,
+      (∀ i j, IsLUB ((fun s => ((s j - s i : ℤ) : WithTop ℤ)) '' S) (D i j)) ∧
+      (∀ i, D i i = 0) ∧ (∀ i j k, D i k ≤ D i j + D j k) := by
+  let D (i j : V) : WithTop ℤ := sSup ((fun s => ((s j - s i : ℤ) : WithTop ℤ)) '' S)
+  have hD (i j : V) : IsLUB ((fun s => ((s j - s i : ℤ) : WithTop ℤ)) '' S) (D i j) :=
+    WithTop.isLUB_sSup' (hS.image _)
+  refine ⟨D, hD, ?_, ?_⟩
+  · intro i
+    obtain ⟨s, hs⟩ := hS
+    refine le_antisymm ((hD i i).2 ?_) ?_
+    · rintro _ ⟨t, _, rfl⟩
+      simp
+    · simpa only [sub_self, WithTop.coe_zero] using (hD i i).1 ⟨s, hs, rfl⟩
+  · intro i j k
+    apply (hD i k).2
+    rintro _ ⟨s, hs, rfl⟩
+    change ((s k - s i : ℤ) : WithTop ℤ) ≤ D i j + D j k
+    have he : s k - s i = (s j - s i) + (s k - s j) := by omega
+    rw [he, WithTop.coe_add]
+    exact add_le_add ((hD i j).1 ⟨s, hs, rfl⟩) ((hD j k).1 ⟨s, hs, rfl⟩)
+
+/-- The integer membership consequence of [Murota2003], §5.3, Proposition 5.3 (2), p. 124.
+For a nonempty family closed under pointwise min, pointwise max and uniform integer shifts,
+the canonical bounds (5.8) describe exactly the family's schedules as feasible potentials.
+Finiteness is used to assemble a schedule using pointwise maxima and minima. -/
+theorem mem_iff_isFeasiblePotential_of_isLUB_scheduleDifferences [Finite V]
+    {S : Set (V → ℤ)} (hS : S.Nonempty) (hL : IsSublattice S)
+    (hshift : ∀ s ∈ S, ∀ c : ℤ, (fun v => s v + c) ∈ S)
+    {D : V → V → WithTop ℤ}
+    (hD : ∀ i j, IsLUB ((fun s => ((s j - s i : ℤ) : WithTop ℤ)) '' S) (D i j))
+    {q : V → ℤ} : q ∈ S ↔ (distanceGraph D).IsFeasiblePotential (fun _ => True) q := by
+  classical
+  simp only [isFeasiblePotential_distanceGraph_iff, ForMathlib.WithTop.coe_le_coe_add_iff]
+  refine ⟨fun hq i j => (hD i j).1 ⟨q, hq, rfl⟩, fun hq => ?_⟩
+  cases isEmpty_or_nonempty V with
+  | inl h =>
+    obtain ⟨s, hs⟩ := hS
+    exact (funext fun i => (h.false i).elim : s = q) ▸ hs
+  | inr h =>
+    let := Fintype.ofFinite V
+    -- Align each pair's witness at its source, so that it dominates the candidate at its target.
+    have pair (i j : V) : ∃ s ∈ S, s i = q i ∧ q j ≤ s j := by
+      have hlt : ((q j - q i - 1 : ℤ) : WithTop ℤ) < D i j :=
+        (WithTop.coe_lt_coe.mpr (by omega)).trans_le (hq i j)
+      obtain ⟨_, ⟨s, hs, rfl⟩, hlt⟩ := (lt_isLUB_iff (hD i j)).mp hlt
+      have hdiff : q j - q i - 1 < s j - s i := WithTop.coe_lt_coe.mp hlt
+      refine ⟨fun v => s v + (q i - s i), hshift s hs _, ?_, ?_⟩
+      · change s i + (q i - s i) = q i
+        omega
+      · change q j ≤ s j + (q i - s i)
+        omega
+    choose s hs hsource htarget using pair
+    let allVertices : (Finset.univ : Finset V).Nonempty := Finset.univ_nonempty
+    let p (i : V) : V → ℤ := Finset.univ.sup' allVertices (s i)
+    have hp i : p i ∈ S := hL.supClosed.finsetSup'_mem allVertices (fun j _ => hs i j)
+    have hpSource i : p i i = q i := by
+      change (Finset.univ.sup' allVertices (s i)) i = q i
+      rw [Finset.sup'_apply]
+      exact Finset.sup'_eq_of_forall allVertices _ fun j _ => hsource i j
+    have hpTarget i j : q j ≤ p i j := by
+      change q j ≤ (Finset.univ.sup' allVertices (s i)) j
+      rw [Finset.sup'_apply]
+      exact (htarget i j).trans (Finset.le_sup' (fun k => s i k j) (Finset.mem_univ j))
+    have hmin := hL.infClosed.finsetInf'_mem allVertices (fun i _ => hp i)
+    have hEq : Finset.univ.inf' allVertices p = q := by
+      funext j
+      rw [Finset.inf'_apply]
+      exact le_antisymm
+        ((Finset.inf'_le (fun i => p i j) (Finset.mem_univ j)).trans (hpSource j).le)
+        ((Finset.le_inf'_iff allVertices (fun i => p i j)).mpr fun i _ => hpTarget i j)
+    exact hEq ▸ hmin
+
 /-! ### Boundary cases
 
+The unique schedule on the empty vertex type belongs to the nonempty family. -/
+
+private example (q : Empty → ℤ) : q ∈ ({0} : Set (Empty → ℤ)) := by
+  obtain ⟨D, hD, _, _⟩ := exists_isLUB_scheduleDifferences (Set.singleton_nonempty (0 : Empty → ℤ))
+  have hshift : ∀ s ∈ ({0} : Set (Empty → ℤ)), ∀ c : ℤ,
+      (fun v => s v + c) ∈ ({0} : Set (Empty → ℤ)) := by
+    intro s _ c
+    exact Set.mem_singleton_iff.mpr (funext fun v => v.elim)
+  exact (mem_iff_isFeasiblePotential_of_isLUB_scheduleDifferences
+    (Set.singleton_nonempty _) isSublattice_singleton hshift hD).mpr
+    (isFeasiblePotential_distanceGraph_iff.mpr fun i => i.elim)
+
+/-! Requiring the `true` vertex to be at least two units later yields a tight negative bound
+from `true` to `false` and an unbounded difference in the other direction. -/
+
+private example :
+    let S : Set (Bool → ℤ) := {s | s false + 2 ≤ s true}
+    ∃ D : Bool → Bool → WithTop ℤ, D true false = (-2 : ℤ) ∧ D false true = ⊤ ∧
+      ∀ q, q ∈ S ↔ (distanceGraph D).IsFeasiblePotential (fun _ => True) q := by
+  intro S
+  have witness (n : ℤ) (hn : 2 ≤ n) : (fun b : Bool => if b then n else 0) ∈ S := by
+    simpa [S] using hn
+  have hS : S.Nonempty := ⟨_, witness 2 le_rfl⟩
+  have hL : IsSublattice S := by
+    constructor
+    · intro s hs t ht
+      change s false + 2 ≤ s true at hs
+      change t false + 2 ≤ t true at ht
+      change max (s false) (t false) + 2 ≤ max (s true) (t true)
+      omega
+    · intro s hs t ht
+      change s false + 2 ≤ s true at hs
+      change t false + 2 ≤ t true at ht
+      change min (s false) (t false) + 2 ≤ min (s true) (t true)
+      omega
+  have hshift : ∀ s ∈ S, ∀ c : ℤ, (fun v => s v + c) ∈ S := by
+    intro s hs c
+    change s false + 2 ≤ s true at hs
+    change s false + c + 2 ≤ s true + c
+    omega
+  obtain ⟨D, hD, _, _⟩ := exists_isLUB_scheduleDifferences hS
+  refine ⟨D, ?_, ?_, fun _ =>
+    mem_iff_isFeasiblePotential_of_isLUB_scheduleDifferences hS hL hshift hD⟩
+  · refine le_antisymm ((hD true false).2 ?_) ((hD true false).1 ⟨_, witness 2 le_rfl, rfl⟩)
+    rintro _ ⟨s, hs, rfl⟩
+    change s false + 2 ≤ s true at hs
+    exact WithTop.coe_le_coe.mpr (by omega)
+  · apply (hD false true).unique
+    refine WithTop.isLUB_top_iff.mpr (.inr (not_bddAbove_iff.mpr fun b => ?_))
+    refine ⟨max 2 (b + 1), ⟨_, witness (max 2 (b + 1)) (le_max_left ..), ?_⟩, ?_⟩
+    · simp
+    · omega
+
+/-!
 Three time-points with `t 1 ≤ t 0 + 5` and `t 0 ≤ t 1 - 3`, the third unconstrained. Closing leaves
 `2` on two diagonal entries and `⊤` on the last. -/
 

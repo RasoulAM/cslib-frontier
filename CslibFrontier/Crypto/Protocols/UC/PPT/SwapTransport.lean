@@ -245,15 +245,6 @@ private theorem env_isPPT_adapt {In Out Q R : Type}
 
 /-! ### 3. Uniform strict-PPT and steady-admissibility certificates -/
 
-private theorem liftRoutedProgram_eq_simulate {n : ℕ} {In Out NQ NR α : Type}
-    (p0 p1 : Fin n) (hne : p0 ≠ p1)
-    (prog : ProbOracleComp (netSpec (RoutedNetQ 2 In NQ) (RoutedNetR Out NR)) α) :
-    liftRoutedProgram p0 p1 hne prog =
-      ProbOracleComp.simulate
-        (fun q => ProbOracleComp.query (embedRoutedNetQ p0 p1 hne q)) prog := by
-  rw [liftRoutedProgram, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
-  exact congrArg (OracleComp.interpret · prog) (funext fun | .inl _ => rfl | .inr _ => rfl)
-
 private def pairSwapMachine {In Out AdvQ AdvR NQ NR : Type} (qMap : AdvQ → AdvQ)
     (M : ExecAdversary 2 In Out NQ NR AdvQ AdvR) : ExecAdversary 2 In Out NQ NR AdvQ AdvR :=
   fun κ C =>
