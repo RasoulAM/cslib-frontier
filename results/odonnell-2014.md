@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 95 | 0 | 22 | 0 | 19 | **69.9%** | 63.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 176 | 7 | 48 | 0 | 69 | **61.0%** | 59.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 141 | 7 | 27 | 0 | 150 | **45.5%** | 33.6% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **453** | **14** | **107** | **0** | **253** | **56.5%** | **44.9%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 143 | 7 | 27 | 1 | 147 | **46.2%** | 34.1% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **455** | **14** | **107** | **1** | **250** | **56.7%** | **45.1%** |
 
 ### Rationale for non-reusable items
 
@@ -29,19 +29,19 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 
 ### Coverage breakdown by chapter
 
-| Chapter | Title | Total | Not reusable | Formalizable | Covered | Source corrected | Partial | Not located | Covered / Formalizable % |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
-| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 85 | 0 | 13 | 8 | **80.2%** |
-| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 11 | **82.1%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 35 | 4 | 6 | 32 | **50.6%** |
-| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
-| Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
-| Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 32 | **44.0%** |
-| Chapter 10 | Advanced hypercontractivity | 102 | 34 (33.3%) | 68 | 3 | 1 | 15 | 49 | **5.9%** |
-| Chapter 11 | Gaussian space and Invariance Principles | 141 | 37 (26.2%) | 104 | 43 | 0 | 17 | 44 | **41.3%** |
+| Chapter | Title | Total | Not reusable | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | 0 | **100.0%** |
+| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 85 | 0 | 13 | 0 | 8 | **80.2%** |
+| Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 0 | 11 | **82.1%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 37 | 4 | 6 | 1 | 29 | **53.2%** |
+| Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
+| Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
+| Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
+| Chapter 10 | Advanced hypercontractivity | 102 | 34 (33.3%) | 68 | 3 | 1 | 15 | 0 | 49 | **5.9%** |
+| Chapter 11 | Gaussian space and Invariance Principles | 141 | 37 (26.2%) | 104 | 43 | 0 | 17 | 0 | 44 | **41.3%** |
 
 ## Chapter 1: Boolean functions and the Fourier expansion
 
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **39 covered** (50.6% of formalizable; 35 direct, 4 source corrected), 6 partial, 32 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **41 covered** (53.2% of formalizable; 37 direct, 4 source corrected), 6 partial, 1 source issue, 29 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -589,8 +589,8 @@ Audited 87 items (77 formalizable, 10 not reusable): **39 covered** (50.6% of fo
 | Ex. 6.29, Convolution preserves fooling of translation-closed classes | Exercise | 167 | **Covered.** `Cslib.BitString.fools_xorPMF_of_translation_closed`, `Cslib.BitString.fools_xorPMF_of_forall_fools_translate`, and `Cslib.BitString.fools_xorPMF_of_lowDegree` in [SmallBias/ConvolutionFooling.lean](../CslibFrontier/Probability/SmallBias/ConvolutionFooling.lean) (registered `odonnell-convolution-preserves-fooling`). |
 | Ex. 6.30, Exact learning of degree-ℓ 𝔽_2-polynomials from random examples | Exercise | 167 | **Not located.** Sample and algorithmic exact learning of low-degree `𝔽_2`-polynomials is not located. |
 | Ex. 6.31, Prove Lemma 6.37 | Exercise | 167 | **Not reusable.** Proof-completion exercise duplicating Lemma 6.37 with no separate reusable statement. |
-| Ex. 6.32, Sharpened Lemma 6.38, Corollary 6.39, and Theorem 6.44 | Exercise | 168 | **Not located.** Explicitly noted as unformalized in [Fooling.lean](../CslibFrontier/Probability/Fooling.lean) and [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean). |
-| Ex. 6.33, Factor-2 improvement in Theorem 6.44 near acceptance probability 1 | Exercise | 168 | **Not located.** Explicitly noted as unformalized in [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean). |
+| Ex. 6.32, Sharpened Lemma 6.38, Corollary 6.39, and Theorem 6.44 | Exercise | 168 | **Covered.** `Cslib.Probability.fools_nonempty_L1_of_isSmallBias` in [FourierFooling.lean](../CslibFrontier/Foundations/Probability/FourierFooling.lean) and `Cslib.BitString.IsSmallBias.fools_sq_sub_expect_sq` (part (a)), together with `Cslib.BitString.exists_sq_sub_le_one_sub_mul_fourierCoeff_sq_derandomizedBLR` and `Cslib.BitString.exists_sqrt_div_sqrt_le_abs_fourierCoeff_of_le_derandomizedBLRAcceptance` (part (b)) in [SmallBias/SharpenedFooling.lean](../CslibFrontier/Probability/SmallBias/SharpenedFooling.lean) (registered `odonnell-sharpened-small-bias-fooling-blr`). |
+| Ex. 6.33, Factor-2 improvement in Theorem 6.44 near acceptance probability 1 | Exercise | 168 | **Source issue.** While the exercise's first sentence restricts to acceptance probability near `1`, its unrestricted "Specifically" clause is formally refuted by `Cslib.BitString.exists_counterexample_odonnell_exercise_6_33` in [SmallBias/SharpenedFooling.lean](../CslibFrontier/Probability/SmallBias/SharpenedFooling.lean) (registered `odonnell-sharpened-small-bias-fooling-blr`): even at `ε = 0` (uniform `X`), `f(x) = (weight x = 1 ∨ weight x = 4)` on `Fin 4 → Bool` passes the derandomized BLR test with probability `83/128 = 1 - 45/128`, yet every Fourier coefficient of `signVal ∘ f` has magnitude at most `3/8 < √(19/64) = √(1 - 2(45/128))` (leaving the near-`1`, `δ → 0` regime untouched). |
 | Ex. 6.34, Gowers U^k uniformity norms and Cauchy–Schwarz–Gowers inequality | Exercise | 168 | **Not located.** Gowers norms `‖f‖_{U^k}` and their monotonicity/inverse properties are not located. |
 
 ## Chapter 7: Property testing, PCPPs, and CSPs
