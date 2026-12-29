@@ -10,10 +10,12 @@ module
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TwoAffineSelectors
 public import CslibFrontier.Logics.FirstOrder.Polarity
 public import CslibFrontier.Logics.SecondOrder.Horn.FiniteIteration
+public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.CliqueLowerBound
+public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Counting
 public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Spec
 
 /-!
-# Tests: Negation-bounded SO∃-Horn infrastructure
+# Tests: Negation-bounded SO∃-Horn k-Clique lower bound
 
 Concrete module-encapsulated checks (ordinary `public import`, no `import all`) covering:
 
@@ -25,7 +27,10 @@ Concrete module-encapsulated checks (ordinary `public import`, no `import all`) 
   `⊤` vs `⊥`, `mem_sizedGraph_Clique_iff`, and 1-stage `evalNegBits` flipping bit `0`;
 * both the sharp-overlap (`card = 1`) witness and a multi-block (`|I| = 3`) cross-block
   phantom-triangle witness at `p = 3, s = 3, h = 3` preserving boundary coverage of
-  `Cslib.TwoAffineSelectors` after retiring its temporary client.
+  `Cslib.TwoAffineSelectors` after retiring its temporary client;
+* concrete specializations of `boundedTargetStmt_negBudget`, `boundedTargetStmt_of_le_negBudget`,
+  and `boundedTargetStmt_of_eventually_le_negBudget` to `b = 0`, `b(v) = Nat.log 2 v`, and the
+  non-trivial `EPosSentence` `hasEdge`, plus `cliqueFree_colorGraph`.
 -/
 
 public section
@@ -303,5 +308,48 @@ example :
   · exact Or.inl (Or.inr ⟨by simp, by simp, hxz.symm⟩)
   · exact Or.inr ⟨by simp, by simp, hyz.symm⟩
   · exact absurd rfl hab
+
+/-! ### 5. Headline k-Clique lower bound (`CliqueLowerBound.lean` & `Counting.lean`) -/
+
+/-- Concrete evaluation of `negBudget` at `v = 2 ^ 64`: `2 * 64 - 14 * 6 = 44`. -/
+example : negBudget (2 ^ 64) = 44 := by
+  decide
+
+/-- Concrete evaluation of `negBudget` at `v = 2 ^ 128`: `2 * 128 - 14 * 7 = 158`. -/
+example : negBudget (2 ^ 128) = 158 := by
+  decide
+
+/-- Purely monotone (`b = 0`) `SO∃-Horn` impossibility follows from
+`boundedTargetStmt_of_le_negBudget`. -/
+example : BoundedTargetStmt (fun _ => 0) :=
+  boundedTargetStmt_of_le_negBudget (fun _ => 0) (fun _ => Nat.zero_le _)
+
+/-- Logarithmic (`b v = Nat.log 2 v`) negation-bounded `SO∃-Horn` impossibility follows from
+`boundedTargetStmt_of_eventually_le_negBudget` (since `14 * Nat.log 2 m ≤ m` for `m ≥ 128`). -/
+example : BoundedTargetStmt (fun v => Nat.log 2 v) := by
+  refine boundedTargetStmt_of_eventually_le_negBudget _ ⟨2 ^ 128, fun v hv => ?_⟩
+  have hlog : 128 ≤ Nat.log 2 v := (Nat.le_log_iff_pow_le (by omega) (by omega)).mpr hv
+  have hll : 7 ≤ Nat.log 2 (Nat.log 2 v) :=
+    (Nat.le_log_iff_pow_le (by omega) (by omega)).mpr (by omega)
+  have hpow : 2 ^ Nat.log 2 (Nat.log 2 v) ≤ Nat.log 2 v :=
+    Nat.pow_log_le_self 2 (by omega)
+  have h14 : ∀ k ≥ 7, 14 * k ≤ 2 ^ k := fun k hk => by
+    induction k, hk using Nat.le_induction with
+    | base => decide
+    | succ m hm ih =>
+      rw [pow_succ']
+      omega
+  have := h14 _ hll
+  unfold negBudget
+  omega
+
+/-- Non-trivial `EPosSentence` (`hasEdge`) instantiation of the headline theorem. -/
+example : ¬ DecidesClique negBudget hasEdge hasEdge :=
+  boundedTargetStmt_negBudget hasEdge hasEdge
+
+/-- `colorGraph` on a 4-vertex block with 2 colors is 3-clique-free. -/
+example (U : Finset (Fin 4)) (χ : Fin 4 → Fin 2) :
+    (colorGraph U χ).CliqueFree 3 :=
+  cliqueFree_colorGraph (h := 3) (by decide) U χ
 
 end CslibFrontierTests.NegationBoundedHorn
