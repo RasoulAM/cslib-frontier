@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.P
 public import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Coupling
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.OfBCBitOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.OfDolevStrong
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Simulation
@@ -2765,6 +2766,154 @@ private example (z : List Bool)
       mpGMWMultiStride, mpGMWPairStride, mulExtCap, mulSlotStride, mulCheckReps, mulOTLen,
       pairCount, gmwCircuitFamilyCap, gmwCapVal_eq, gmwOutBase_eq, size_xorRandCircuit, hs, hp]
     norm_num
+
+/-! #### Composition with malicious GMW over explicit broadcast and bit OT -/
+
+private abbrev RandBCOTQ (n : ℕ) :=
+  RoutedNetQ n (SFEInput (List Bool)) (RandSFEOfBCBitOTNetQ n)
+private abbrev RandBCOTR (n : ℕ) :=
+  RoutedNetR (SFEOutput (List Bool)) (RandSFEOfBCBitOTNetR n)
+
+/-- Advantage of `Z` against the `n`-party coin flip over explicit broadcast and bit OT. -/
+private noncomputable abbrev flipAdvBCOT (n : ℕ) (Cset : Finset (Fin n))
+    (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) (RandBCOTQ n) (RandBCOTR n)) :
+    ℕ → List Bool → ℝ≥0 :=
+  advantage
+    (randSFEProtocolOfBCBitOT n (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily)
+    (flipProt n) (dummyAdversary n _ _)
+    (compSim
+      (randSFESimOfBCBitOT n (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily)
+      (dummyAdversary n _ _))
+    Cset Z
+
+-- Positive non-vacuity for `randSFEOfBCBitOTExecCutSource` and `randSFEOfBCBitOTExecCutCallSource`:
+-- for three parties, every corruption set (including non-downward-closed `{1, 2}`), and every `κ`,
+-- the `(κ, z)`-reading `randSFEEnv`, growing `coinSwapFamily`, growing sampler `1 ^ κ`, and
+-- `dummyAdversary` inhabit both `ExecCut` source profiles, both `ExecCut` target profiles, real
+-- `ExecCap`, and strict-PPT output laws of both untruncated executions.
+private example (Cset : Finset (Fin 3)) (κ : ℕ) :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let party := sfeFamilyPartyPort 3
+    let port := randSFEOfBCBitOTRealNetPort 3
+    let D := dummyAdversary 3 (RandBCOTQ 3) (RandBCOTR 3)
+    let Z : Environment 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+        (RandBCOTQ 3) (RandBCOTR 3) :=
+      randSFEEnv 3 fun _ _ => .inr (.inl ())
+    let π := randSFEProtocolOfBCBitOT 3 w w coinSwapOut coinSwapFamily
+    let S := compSim (randSFESimOfBCBitOT 3 w w coinSwapOut coinSwapFamily) D
+    let F := (fsfeRandCircuitFamily 3 w w coinSwapOut coinSwapFamily).toProtocol
+    let draw : Computational.Sampler := fun k => pure (encUnary k)
+    (randSFEOfBCBitOTExecCutSource 3 port).Eligible port D ∧
+      (randSFEOfBCBitOTExecCutSource 3 port).Tests party port D Cset Z ∧
+      (randSFEOfBCBitOTExecCutCallSource 3 port).tester κ 4 D Cset Z draw ∧
+      (randSFEExecCutTarget 3 w w coinSwapOut coinSwapFamily port).Tests party port S Cset Z ∧
+      (randSFEExecCutCallTarget 3 w w coinSwapOut coinSwapFamily port).tester κ 4 S Cset Z draw ∧
+      Computational.ExecCap party (randSFEOfBCBitOTNetPort 3) port π D Cset Z ∧
+      IsPPT encBool (fun k z => exec F S Cset Z k z) ∧
+      IsPPT encBool (fun k z => exec π D Cset Z k z) := by
+  intro w party port D Z π S F draw
+  have hw := computable_coinSwapWidth
+  have hcode := computable_coinSwapFamily_code 3
+  have hD : (randSFEOfBCBitOTExecCutSource 3 port).Eligible port D :=
+    randSFEOfBCBitOTSource_eligible_dummy 3
+  have hZ : Z.IsPPT party port := randSFEEnv_isPPT 3 port (.const _)
+  have hZc : HasPolyRequestCost party port Z := randSFEEnv_cost 3 port (.const _)
+  have htest : (randSFEOfBCBitOTExecCutCallSource 3 port).tester κ 4 D Cset Z draw :=
+    ⟨⟨hZ, hZc⟩, .inr fun z _ =>
+      (isQueryBounded_absorb_randSFEEnv Cset _ κ z).of_le fun c => by cases c <;> simp⟩
+  have hS := hD.2.isPPT_compSim (randSFESimOfBCBitOT_isPPT coinSwapFamily hw hw hcode)
+  exact ⟨hD, ⟨hZ, hZc⟩, htest,
+    ⟨hZ, execCap_fsfeRandCircuitFamily_of_cost coinSwapFamily
+      (computable_wOut_of_code 3 hcode).polynomiallyBounded hS Cset hZc⟩,
+    (randSFEOfBCBitOT_execCut_concreteWitness_of_syncBarrier coinSwapFamily hw hw hcode hD).carry
+      κ 4 Cset Z draw htest,
+    execCap_randSFEProtocolOfBCBitOT_of_cost coinSwapFamily hw hw hcode hD.1
+      hD.2.requestCostBounded Cset hZc,
+    isPPT_ideal_exec_randSFEOfBCBitOT_of_cost coinSwapFamily hw hw hcode hD.1
+      hD.2.requestCostBounded Cset hZ hZc,
+    isPPT_real_exec_randSFEOfBCBitOT_of_cost coinSwapFamily hw hw hcode hD.1
+      hD.2.requestCostBounded Cset hZ hZc⟩
+
+-- Hidden randomness: every party outputs the random bit, and the protocol emulates this coin flip
+-- among three parties into the capped target. At `κ = 64` an environment with four calls has
+-- advantage below `1 / 2` for the corruption set `{1, 2}`, a majority that is not downward closed.
+private example {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) (z : List Bool) :
+    (∀ (b : Bool) (i : Fin 3),
+        randCircuitEval 3 0 1 1 (coinFlipFamily 0) [b] (fun _ => []) i = [b]) ∧
+      Computational.EmulatesOn (sfeFamilyPartyPort 3) ctl (randSFEOfBCBitOTExecCutSource 3 ctl)
+        (randSFEExecCutTarget 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily ctl)
+        (randSFEProtocolOfBCBitOT 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily)
+        (flipProt 3) ∧
+      ∀ Z, ProbOracleComp.IsQueryBounded (Z 64 z) 4 → flipAdvBCOT 3 {1, 2} Z 64 z < 2⁻¹ := by
+  refine ⟨randCircuitEval_coinFlip 0,
+    randSFEOfBCBitOT_emulatesOn_execCut_of_syncBarrier _ (.const 0) (.const 1)
+      (.const (encOut := Boolean.encCode) (coinFlipFamily (n := 3) 0).code),
+    fun Z hq => (advantage_randSFEOfBCBitOT_compSim_le 3 _ _ _ _ _ _ Z 64 4 z
+      (by rwa [absorbAdversary_dummy])).trans_lt ?_⟩
+  have hs : (coinFlipFamily (n := 3) 64).size = 0 := rfl
+  have hp : (pairList 3).length = 3 := by decide
+  simp only [randSFEOfBCBitOTErr, maliciousGMWCircuitFamilyComposeCalls, authGMWOfBCBitOTErr,
+    hComMulBitOTOTErr, hComMulOTErr, hComMulOTCalls, hComMulBitOTSlotSimBudget,
+    authGMWBCHybridBudget, authGMWHybridBudget, ucAbsorbBound, authGMWOfBitOTBaseErr,
+    authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, hComMulOfHCom2Err, authGMWWordErr, authGMWMultiCap,
+    authGMWPairCap, mpGMWMultiStride, mpGMWPairStride, mulExtCap, mulSlotStride, mulCheckReps,
+    mulOTLen, pairCount, gmwCircuitFamilyCap, gmwCapVal_eq, gmwOutBase_eq, size_xorRandCircuit, hs,
+    hp]
+  norm_num
+
+-- Boundary cases, for every environment, without a bound on calls: no party, one party, all
+-- parties corrupted (exact), and no party corrupted (below `1 / 2` at `κ = 64`).
+private example (κ : ℕ) (z : List Bool) :
+    (∀ Z, flipAdvBCOT 0 ∅ Z κ z = 0) ∧ (∀ Cset Z, flipAdvBCOT 1 Cset Z κ z = 0) ∧
+      (∀ Z, flipAdvBCOT 3 Finset.univ Z κ z = 0) ∧ ∀ Z, flipAdvBCOT 3 ∅ Z 64 z < 2⁻¹ := by
+  refine ⟨fun Z => ?_, fun Cset Z => ?_, fun Z => ?_, fun Z =>
+    (advantage_randSFEOfBCBitOT_compSim_le_of_empty 3 _ _ _ _ _ Z 64 z).trans_lt ?_⟩
+  · rw [flipAdvBCOT, advantage, eval_exec_randSFEOfBCBitOT_eq_of_le_one _ _ _ _ _ zero_le_one,
+      Game.advantage_self]
+  · rw [flipAdvBCOT, advantage, eval_exec_randSFEOfBCBitOT_eq_of_le_one _ _ _ _ _ le_rfl,
+      Game.advantage_self]
+  · rw [flipAdvBCOT, advantage, eval_exec_randSFEOfBCBitOT_eq_of_univ, Game.advantage_self]
+  · have hs : (coinFlipFamily (n := 3) 64).size = 0 := rfl
+    have hp : (pairList 3).length = 3 := by decide
+    simp only [authGMWPairCap, mpGMWPairStride, mulExtCap, mulSlotStride, mulCheckReps, mulOTLen,
+      pairCount, gmwCircuitFamilyCap, gmwCapVal_eq, gmwOutBase_eq, size_xorRandCircuit, hs, hp]
+    norm_num
+
+-- Echo doubling (`#10521`), for three parties and every corruption set: the uncapped profiles admit
+-- the steady `doublingAdv` with `feedbackEnv`, which make only `κ + 1` external calls, but replies
+-- of length `2 ^ (κ + 1)` exceed every execution cap. So the capped profiles reject this pair, and
+-- `randSFESimOfBCBitOT` gives no witness (asymptotic or call-indexed) into the capped target.
+private example (Cset : Finset (Fin 3)) (κ : ℕ) (draw : Computational.Sampler) :
+    let party := sfeFamilyPartyPort 3
+    let A := doublingAdv 3 (RandBCOTQ 3) (RandBCOTR 3)
+    let Z := feedbackEnv 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    let π := randSFEProtocolOfBCBitOT 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily
+    let S := compSim
+      (randSFESimOfBCBitOT 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily) A
+    let F := flipProt 3
+    let cut := randSFEExecCutTarget 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily msgPort
+    (randSFEOfBCBitOTSource 3 msgPort).Tests party msgPort A Cset Z ∧
+      ¬ (randSFEOfBCBitOTExecCutSource 3 msgPort).Tests party msgPort A Cset Z ∧
+      ¬ Computational.Witness party msgPort (randSFEOfBCBitOTSource 3 msgPort) cut π F A S ∧
+      (randSFEOfBCBitOTCallSource 3 msgPort).tester κ (κ + 1) A Cset Z draw ∧
+      ∀ Φ ε, ¬ Computational.ConcreteWitness (randSFEOfBCBitOTCallSource 3 msgPort)
+        (randSFEExecCutCallTarget 3 (fun _ => 0) (fun _ => 1) (fun _ => 1) coinFlipFamily msgPort)
+        π F A S Φ ε := by
+  intro party A Z π S F cut
+  have hZ : (randSFEOfBCBitOTSource 3 msgPort).Tests party msgPort A Cset Z :=
+    ⟨feedbackEnv_isPPT party, .inr ⟨Polynomial.X + 1, fun k z => by
+      simpa using isQueryBounded_absorb_feedbackEnv Cset k z⟩⟩
+  have hZc : (randSFEOfBCBitOTCallSource 3 msgPort).tester κ (κ + 1) A Cset Z draw :=
+    .inr fun z _ => isQueryBounded_absorb_feedbackEnv Cset κ z
+  have hnoS : ¬ cut.Tests party msgPort S Cset Z := fun h =>
+    not_adversaryCap_feedbackEnv party Cset (compSim_doublingAdv_handle _ Cset) h.2.1
+  have hA : (randSFEOfBCBitOTSource 3 msgPort).Eligible msgPort A :=
+    ⟨doublingAdv_isPPT _, doublingAdv_steady _⟩
+  have hS := hA.2.isPPT_compSim (randSFESimOfBCBitOT_isPPT coinFlipFamily (.const 0) (.const 1)
+    (.const (encOut := Boolean.encCode) (coinFlipFamily (n := 3) 0).code))
+  exact ⟨hZ, fun h => hnoS ⟨h.1, execCap_fsfeRandCircuitFamily_of_cost _ (.const 1) hS Cset h.2⟩,
+    fun h => hnoS (h.carry Cset Z hZ), hZc,
+    fun _ _ w => hnoS (w.carry κ (κ + 1) Cset Z draw hZc)⟩
 
 /-! #### Direct coverage of `Functionality`, `Hybrid`, `FullCorruption`, `Operation`, `Coupling`,
 `Simulation`, and `Realize` APIs -/
