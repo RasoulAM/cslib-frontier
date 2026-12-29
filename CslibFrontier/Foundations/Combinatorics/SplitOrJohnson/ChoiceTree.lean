@@ -30,8 +30,9 @@ to `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`). Coherent Split-or-Joh
 
 * `ChoiceTree`: canonical choice tree (`ChoiceTree.leaf`, `ChoiceTree.node`) with `count`,
   `AllLeaves`, `Live`, `Reach`, `leaves`, `bind`, `trans`, and group action `act`.
-* `CellJohnson`, `IsCellJohnson`, `SplitJohnsonOut`, `Choice`, `SplitJohnsonTree`, `ValidOut`:
-  Split-or-Johnson output structures over `ColoredPartition` and cell-based Johnson embeddings.
+* `CellJohnson`, `IsCellJohnson`, `SplitJohnsonOut`, `Choice`, `SplitJohnsonTree`, `ValidOut`,
+  `CellJohnson.trim`, `trimOut`: Split-or-Johnson output structures over `ColoredPartition`,
+  cell-based Johnson embeddings, and carrier-restricted trimming.
 * `relab2`: two-argument group-action relabeling on maps `X → Y → β`.
 * `addPiece`, `addPieceOut`, `withPiece`: attaching dropped pieces to partitions and choice trees.
 
@@ -42,6 +43,8 @@ to `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`). Coherent Split-or-Joh
   `ChoiceTree.trans_bind_act`: structural, counting, and equivariance theorems.
 * `IsCellJohnson.toJohnsonEmbedding`: embeds every valid `CellJohnson` into
   `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`.
+* `CellJohnson.trim_smul`, `trimOut_smul`, `IsCellJohnson.trim`, `ValidOut.trim`: trimming a
+  `CellJohnson` embedding outside its carrier preserves validity and `Equiv.Perm` equivariance.
 * `isColoredPartition_addPiece`, `withPiece_valid`, `withPiece_act`: dropped pieces preserve
   validity, path count, and permutation equivariance.
 * `filter_smul_eq`, `image_smul_finset`, `card_filter_smul_finset`, `exists_mem_smul_finset`,
@@ -55,13 +58,15 @@ to `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`). Coherent Split-or-Joh
   [CTree.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/CTree.lean),
   [Output.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/Output.lean),
   [BipartiteBasic.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/BipartiteBasic.lean),
+  [Relabel.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/Relabel.lean),
   and
-  [Relabel.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/Relabel.lean).
+  [Trim.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/Align/Trim.lean).
   Modified per Apache-2.0 Section 4(b): reused `ColoredPartition`, `IsColoredPartition`,
   `ColoredPartition.relabel`, and `JohnsonEmbedding` directly from `CoherentConfig`; wrapped
   `Choice` as a named structure; unified two-argument relabeling into polymorphic `relab2` over
   `X → Y → β`; added the `IsCellJohnson.toJohnsonEmbedding` bridge into
-  `CoherentConfig.JohnsonEmbedding`; and added scoped `simp`/`grind` APIs and non-vacuity boundary
+  `CoherentConfig.JohnsonEmbedding`; co-located `CellJohnson.trim`/`trimOut` beside
+  `CellJohnson`/`ValidOut`; and added scoped `simp`/`grind` APIs and non-vacuity boundary
   witnesses.
 * László Babai, *Graph Isomorphism in Quasipolynomial Time*, `arXiv:1512.03547v2` (2016) and
   [Babai2017GraphIsomorphism], Definition 4.0.4 and Definition 5.1.1.
@@ -626,6 +631,105 @@ theorem relab2_apply {G X Y β : Type*} [Group G] [MulAction G X] [MulAction G Y
 
 end Outputs
 
+/-! ### Trimming Johnson embeddings -/
+
+section Trim
+
+variable {α : Type*} [DecidableEq α]
+
+/-- Trim a `CellJohnson` embedding so that `embed v = ∅` whenever `v ∉ carrier`. -/
+def CellJohnson.trim (J : CellJohnson α) : CellJohnson α where
+  carrier := J.carrier
+  cells := J.cells
+  subsetSize := J.subsetSize
+  embed v := if v ∈ J.carrier then J.embed v else ∅
+
+/-- Unfolding `CellJohnson.trim` on `carrier`. -/
+@[simp, scoped grind =] theorem CellJohnson.trim_carrier (J : CellJohnson α) :
+    J.trim.carrier = J.carrier := by rw [CellJohnson.trim]
+
+/-- Unfolding `CellJohnson.trim` on `cells`. -/
+@[simp, scoped grind =] theorem CellJohnson.trim_cells (J : CellJohnson α) :
+    J.trim.cells = J.cells := by rw [CellJohnson.trim]
+
+/-- Unfolding `CellJohnson.trim` on `subsetSize`. -/
+@[simp, scoped grind =] theorem CellJohnson.trim_subsetSize (J : CellJohnson α) :
+    J.trim.subsetSize = J.subsetSize := by rw [CellJohnson.trim]
+
+/-- Unfolding `CellJohnson.trim` on `embed`. -/
+@[simp, scoped grind =] theorem CellJohnson.trim_embed (J : CellJohnson α) (v : α) :
+    J.trim.embed v = if v ∈ J.carrier then J.embed v else ∅ := by rw [CellJohnson.trim]
+
+/-- Trim Johnson leaves while leaving partition leaves and `none` unchanged. -/
+@[expose] def trimOut : Option (SplitJohnsonOut α) → Option (SplitJohnsonOut α)
+  | some (.inr J) => some (.inr J.trim)
+  | o => o
+
+/-- `trimOut` preserves `none`. -/
+@[simp, scoped grind =] theorem trimOut_none : trimOut (none : Option (SplitJohnsonOut α)) = none :=
+  rfl
+
+/-- `trimOut` preserves partition leaves. -/
+@[simp, scoped grind =] theorem trimOut_inl (p : ColoredPartition α ℕ) :
+    trimOut (some (.inl p)) = some (.inl p) := rfl
+
+/-- `trimOut` trims Johnson leaves. -/
+@[simp, scoped grind =] theorem trimOut_inr (J : CellJohnson α) :
+    trimOut (some (.inr J)) = some (.inr J.trim) := rfl
+
+/-- Trimming a `CellJohnson` commutes with `Equiv.Perm α`. -/
+theorem CellJohnson.trim_smul (σ : Equiv.Perm α) (J : CellJohnson α) :
+    (σ • J).trim = σ • J.trim := by
+  refine CellJohnson.ext (by simp) (by simp) (by simp) (funext fun v => ?_)
+  simp only [trim_embed, smul_carrier, smul_embed, ← inv_smul_mem_iff]
+  split_ifs
+  · rfl
+  · exact (smul_finset_empty σ).symm
+
+/-- `trimOut` commutes with `Equiv.Perm α`. -/
+theorem trimOut_smul (σ : Equiv.Perm α) (o : Option (SplitJohnsonOut α)) :
+    trimOut (σ • o) = σ • trimOut o := by
+  rcases o with _ | p | J
+  · rfl
+  · rfl
+  · simp only [Option.smul_some, Sum.smul_inr, trimOut_inr, CellJohnson.trim_smul]
+
+/-- Trimming preserves `IsCellJohnson`. -/
+theorem IsCellJohnson.trim {V : Finset α} {t : ℕ} {J : CellJohnson α}
+    (h : IsCellJohnson V t J) : IsCellJohnson V t J.trim where
+  carrier_subset := by rw [CellJohnson.trim_carrier]; exact h.carrier_subset
+  threshold_lt_card := by rw [CellJohnson.trim_carrier]; exact h.threshold_lt_card
+  two_le_subsetSize := by rw [CellJohnson.trim_subsetSize]; exact h.two_le_subsetSize
+  two_mul_subsetSize_le := by
+    rw [CellJohnson.trim_subsetSize, CellJohnson.trim_cells]
+    exact h.two_mul_subsetSize_le
+  cells_nonempty := by rw [CellJohnson.trim_cells]; exact h.cells_nonempty
+  cells_disjoint := by rw [CellJohnson.trim_cells]; exact h.cells_disjoint
+  maps_to v hv := by
+    rw [CellJohnson.trim_carrier] at hv
+    rw [CellJohnson.trim_embed, CellJohnson.trim_cells, CellJohnson.trim_subsetSize,
+      ite_eq_left hv]
+    exact h.maps_to v hv
+  injOn v hv w hw he := by
+    rw [CellJohnson.trim_carrier] at hv hw
+    rw [CellJohnson.trim_embed, CellJohnson.trim_embed, ite_eq_left hv, ite_eq_left hw] at he
+    exact h.injOn v hv w hw he
+  surjOn T hT := by
+    rw [CellJohnson.trim_cells, CellJohnson.trim_subsetSize] at hT
+    obtain ⟨v, hv, hfv⟩ := h.surjOn T hT
+    exact ⟨v, by rwa [CellJohnson.trim_carrier],
+      by rw [CellJohnson.trim_embed, ite_eq_left hv, hfv]⟩
+
+/-- Trimming preserves `ValidOut`. -/
+theorem ValidOut.trim {V : Finset α} {t : ℕ} {o : Option (SplitJohnsonOut α)}
+    (h : ValidOut V t o) : ValidOut V t (trimOut o) := by
+  rcases o with _ | p | J
+  · exact h
+  · exact h
+  · exact IsCellJohnson.trim h
+
+end Trim
+
 /-! ### Pointwise group-action and relabeling helpers -/
 
 section PointwiseRelabel
@@ -864,7 +968,7 @@ private example :
       ⟨V, Λ, 2, fun q => match q with
         | .inl v => v.val.image fun i => {Sum.inr i}
         | .inr _ => ∅⟩
-    IsCellJohnson V 5 J ∧
+    IsCellJohnson V 5 J ∧ IsCellJohnson V 5 J.trim ∧
       Nonempty (JohnsonEmbedding J.carrier (fun u v => (J.embed u \ J.embed v).card)
         J.cells.card J.subsetSize) := by
   intro V Λ J
@@ -901,7 +1005,7 @@ private example :
             let ⟨i, _, hi⟩ := mem_image.mp (hTsub ha); ⟨i, hi ▸ ha, hi⟩⟩
       exact ⟨.inl ⟨S, by rw [← card_image_of_injective S hinj, hTimg, hTcard]⟩,
         mem_map_of_mem _ (mem_univ _), hTimg⟩
-  exact ⟨hJ, hJ.toJohnsonEmbedding⟩
+  exact ⟨hJ, hJ.trim, hJ.toJohnsonEmbedding⟩
 
 end Witnesses
 

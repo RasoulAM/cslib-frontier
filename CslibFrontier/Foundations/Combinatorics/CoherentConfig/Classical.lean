@@ -42,6 +42,8 @@ and the Johnson-scheme recognition bridge into `Cslib.ForMathlib.SimpleGraph.Joh
 ## Main results
 
 * `Cslib.Combinatorics.CoherentConfig.IsCoh2On.interNum_eq`,
+  `Cslib.Combinatorics.CoherentConfig.IsCoh2On.card_colorClass_out_eq`,
+  `Cslib.Combinatorics.CoherentConfig.IsCoh2On.card_colorClass_in_eq`,
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.outValency_eq`,
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.inValency_eq`,
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.inValency_eq_outValency`,
@@ -59,8 +61,9 @@ and the Johnson-scheme recognition bridge into `Cslib.ForMathlib.SimpleGraph.Joh
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.twinAll_iff`,
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.contract_deg_blocks`,
   `Cslib.Combinatorics.CoherentConfig.IsCoh2On.contract_deg_points`,
-  `Cslib.Combinatorics.CoherentConfig.IsUniprimitive.exists_common`: twin determination,
-  contraction semiregularity, and uniprimitive common neighbors.
+  `Cslib.Combinatorics.CoherentConfig.IsUniprimitive.exists_common`,
+  `Cslib.Combinatorics.CoherentConfig.IsUniprimitive.three_le_card`: twin determination,
+  contraction semiregularity, uniprimitive common neighbors, and the three-vertex lower bound.
 * `Cslib.Combinatorics.CoherentConfig.ray_chaudhuri_wilson`: the Ray-Chaudhuri–Wilson inequality
   for `t`-designs (`|V|.choose s ≤ |B|`).
 * `Cslib.Combinatorics.CoherentConfig.eq_of_large_clique`,
@@ -85,7 +88,9 @@ and the Johnson-scheme recognition bridge into `Cslib.ForMathlib.SimpleGraph.Joh
   scoped `simp`/`grind` APIs, delegated Fisher's inequality in `eq_of_large_clique` to
   `CslibFrontier.Foundations.Combinatorics.SetFamily.Oddtown`, reproved `ray_chaudhuri_wilson`
   via inclusion-matrix factorization and Gottlieb's rank theorem from
-  `CslibFrontier.Foundations.Combinatorics.SetFamily.FranklWilsonInclusion`, and added the sharp
+  `CslibFrontier.Foundations.Combinatorics.SetFamily.FranklWilsonInclusion`, added two-color-class
+  biregularity (`card_colorClass_out_eq`, `card_colorClass_in_eq`) and
+  `IsUniprimitive.three_le_card`, and added the sharp
   Johnson-scheme recognition bridge into `Cslib.ForMathlib.SimpleGraph.JohnsonScheme`.
 * László Babai, *Graph Isomorphism in Quasipolynomial Time*, `arXiv:1512.03547v2` (2016) and
   [Babai2017GraphIsomorphism].
@@ -175,6 +180,35 @@ theorem IsCoh2On.interNum_eq [DecidableEq α] {S : Finset R} {c : R → R → α
     {x y x' y' : R} (hx : x ∈ S) (hy : y ∈ S) (hx' : x' ∈ S) (hy' : y' ∈ S)
     (h : c x y = c x' y') (r s : α) : interNum S c x y r s = interNum S c x' y' r s :=
   hc.card_filter_pred hx hy hx' hy' h (fun a b => a = r ∧ b = s)
+
+/-- Out-degree from a vertex `z ∈ S` into a color class `{y ∈ S | c x y = r}` along color `g`
+depends only on `c x z` (left biregularity of two color classes from a base point `x`). -/
+theorem IsCoh2On.card_colorClass_out_eq [DecidableEq α] {S : Finset R} {c : R → R → α}
+    (hc : IsCoh2On S c) {x z z' : R} (hx : x ∈ S) (hz : z ∈ S) (hz' : z' ∈ S)
+    (h : c x z = c x z') (r g : α) :
+    ((S.filter fun y => c x y = r).filter fun y => c z y = g).card =
+      ((S.filter fun y => c x y = r).filter fun y => c z' y = g).card := by
+  classical
+  let G (b : α) : Prop := ∃ p ∈ S, ∃ q ∈ S, c q p = b ∧ c p q = g
+  have key (u : R) (hu : u ∈ S) :
+      (S.filter fun y => c x y = r).filter (fun y => c u y = g) =
+        S.filter fun y => c x y = r ∧ G (c y u) := by
+    rw [filter_filter]
+    exact filter_congr fun y hy => and_congr_right fun _ =>
+      ⟨fun e => ⟨u, hu, y, hy, rfl, e⟩,
+        fun ⟨p, hp, q, hq, e, hpq⟩ => (hc.transpose_eq hq hp hy hu e).symm.trans hpq⟩
+  rw [key z hz, key z' hz']
+  exact hc.card_filter_pred hx hz hx hz' h (fun a b => a = r ∧ G b)
+
+/-- In-degree into a vertex `y ∈ S` from a color class `{z ∈ S | c x z = r}` along color `g`
+depends only on `c x y` (right biregularity of two color classes from a base point `x`). -/
+theorem IsCoh2On.card_colorClass_in_eq [DecidableEq α] {S : Finset R} {c : R → R → α}
+    (hc : IsCoh2On S c) {x y y' : R} (hx : x ∈ S) (hy : y ∈ S) (hy' : y' ∈ S)
+    (h : c x y = c x y') (r g : α) :
+    ((S.filter fun z => c x z = r).filter fun z => c z y = g).card =
+      ((S.filter fun z => c x z = r).filter fun z => c z y' = g).card := by
+  rw [filter_filter, filter_filter, ← interNum_eq_card_filter, ← interNum_eq_card_filter]
+  exact hc.interNum_eq hx hy hx hy' h r g
 
 /-- Out-valencies depend only on the vertex color (Helfgott–Bajpai–Dona, Exercise 2.17). -/
 theorem IsCoh2On.outValency_eq [DecidableEq α] {S : Finset R} {c : R → R → α} (hc : IsCoh2On S c)
@@ -686,6 +720,25 @@ theorem IsUniprimitive.exists_common {S : Finset R} {c : R → R → α}
     rw [card_insert_of_notMem hxnot, e1] at hle
     simp only [inValency, outValency] at e2 e3
     omega
+
+/-- Every uniprimitive classical coherent configuration has at least `3` vertices. -/
+theorem IsUniprimitive.three_le_card {S : Finset R} {c : R → R → α}
+    (hc : IsCoh2On S c) (hu : IsUniprimitive S c) : 3 ≤ S.card := by
+  classical
+  obtain ⟨u, huS, v, hvS, huv⟩ : ∃ u ∈ S, ∃ v ∈ S, u ≠ v := by
+    by_contra! h
+    exact hu.not_isClique (isClique_iff.mpr fun u huS v hvS _ _ _ _ huv =>
+      absurd (h u huS v hvS) huv)
+  obtain ⟨y, hyS, hy1, hy2⟩ := hu.exists_common hc huS hvS
+  have hyu : y ≠ u := fun e => hy2 (e ▸ rfl)
+  have hyv : y ≠ v := fun e => hy1 (e ▸ rfl)
+  have hsub : ({y, u, v} : Finset R) ⊆ S := by
+    intro w hw
+    simp only [mem_insert, mem_singleton] at hw
+    rcases hw with rfl | rfl | rfl <;> assumption
+  have hcard : ({y, u, v} : Finset R).card = 3 := by
+    rw [card_insert_of_notMem (by simp [hyu, hyv]), card_pair huv]
+  exact hcard ▸ card_le_card hsub
 
 end ComponentsAndContraction
 
