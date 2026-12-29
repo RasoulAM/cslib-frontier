@@ -51,7 +51,8 @@ Over the total binary `WordPort` presentations of
 * **Exact dyadic sharpness:** when `¬ ∃ k, Fintype.card M = 2 ^ k`, neither `helperOTProtocol M` nor
   `helperOTSim M` is strict PPT, because at `C = {0}` querying `deliverH2S` reveals a uniform mask
   hitting `0` with probability `(Fintype.card M)⁻¹`, which no closed fair-coin
-  `Turing.MultiTapePTM` run can emit (`Turing.MultiTapePTM.eval_runClosed_apply_ne_inv`).
+  `Turing.MultiTapePTM` run can emit
+  (`Turing.MultiTapePTM.eval_runClosed_apply_ne_inv_of_not_two_pow`).
 
 ## Model boundary
 
@@ -489,19 +490,6 @@ private theorem not_isPPT_of_eval_eq_peekMask {M : Type} [AddCommGroup M] [Finty
       (exec (helperOTProtocol M) (dummyAdversary 3 _ _) {0} (peekMaskEnv M) 0 []).eval) :
     False := by
   classical
-  have hodd : ∀ m : ℕ, 0 < m → (¬ ∃ k, m = 2 ^ k) → ∃ p, p.Prime ∧ p ≠ 2 ∧ p ∣ m := by
-    intro m
-    induction m using Nat.strong_induction_on with
-    | ind m ih =>
-      intro hm hmnd
-      by_cases h2 : 2 ∣ m
-      · obtain ⟨q, rfl⟩ := h2
-        obtain ⟨p, hpp, hp2, hpq⟩ := ih q (by omega) (by omega)
-          fun ⟨k, hk⟩ => hmnd ⟨k + 1, by rw [hk, pow_succ']⟩
-        exact ⟨p, hpp, hp2, dvd_mul_of_dvd_right hpq 2⟩
-      · obtain ⟨p, hpp, hpm⟩ := Nat.exists_prime_and_dvd fun h1 => hmnd ⟨0, h1⟩
-        exact ⟨p, hpp, fun h => h2 (h ▸ hpm), hpm⟩
-  obtain ⟨p, hpp, hp2, hpm⟩ := hodd (Fintype.card M) Fintype.card_pos hnd
   have hreal : (exec (helperOTProtocol M) (dummyAdversary 3 _ _) {0}
       (peekMaskEnv M) 0 []).eval =
       (PMF.uniformOfFintype M).bind fun r0 => PMF.pure (decide (r0 = 0)) := by
@@ -522,7 +510,8 @@ private theorem not_isPPT_of_eval_eq_peekMask {M : Type} [AddCommGroup M] [Finty
   have hmap : ((prog 0 []).eval.map encBool) (encBool true) = (Fintype.card M : ℝ≥0∞)⁻¹ := by
     rw [PMF.map_apply, tsum_fintype, Fintype.sum_bool]
     simp [hprob]
-  exact machine.eval_runClosed_apply_ne_inv _ _ (encBool true) hpp hp2 hpm (htm.symm.trans hmap)
+  exact machine.eval_runClosed_apply_ne_inv_of_not_two_pow _ _ (encBool true) hnd
+    (htm.symm.trans hmap)
 
 /-- When `Fintype.card M` is not a power of two, `helperOTProtocol M` is not strict PPT over
 `(helperOTPartyPort decM, helperOTNetPort decM)`: at `C = {0}`, `deliverH2S` reveals a uniform

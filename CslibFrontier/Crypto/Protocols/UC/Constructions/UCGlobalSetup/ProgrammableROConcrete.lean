@@ -266,7 +266,7 @@ variable (X Val : Type) [DecidableEq X] [Fintype Val] [Nonempty Val]
 
 /-- Typed local private random oracle ideal functionality over query domain `X` and digest space
 `Val`. -/
-noncomputable def indepTypedROFunc : IdealFunctionality 1 X Val Unit Unit where
+@[expose] noncomputable def indepTypedROFunc : IdealFunctionality 1 X Val Unit Unit where
   State := State (X := X) Unit (fun _ => Val)
   init := fun _ _ => pure empty
   onInput := fun _ x s =>
@@ -274,14 +274,16 @@ noncomputable def indepTypedROFunc : IdealFunctionality 1 X Val Unit Unit where
       read (X := X) (V := fun _ : X => Val) () x s
   onBackdoor := fun _ s => pure ((), s)
 
-private def localProgROFront : HybridFunctionality 1 X Val Unit Unit (fun _ : X => Val) where
+/-- Stateless single-party hybrid front-end forwarding party queries `(0, x)` to a local oracle on
+`X → Val`. -/
+@[expose] def localProgROFront : HybridFunctionality 1 X Val Unit Unit (fun _ : X => Val) where
   State := Unit
   init := fun _ _ => pure ()
   onInput := fun _ x => StateT.lift (some <$> ProbOracleComp.query (spec := fun _ : X => Val) x)
   onBackdoor := fun _ s => pure ((), s)
 
 /-- Closed local single-session `ProgrammableRO.read` oracle machine on `X → Val`. -/
-noncomputable def localProgROSetup :
+@[expose] noncomputable def localProgROSetup :
     ℕ → Finset (Fin 1) → Machine OracleSpec.empty (fun _ : X => Val) :=
   fun _ _ => {
     State := State (X := X) Unit (fun _ => Val)
@@ -292,7 +294,7 @@ noncomputable def localProgROSetup :
 
 /-- Closed local programmable random-oracle protocol `(localProgROFront).close (localProgROSetup)`.
 -/
-noncomputable def localProgROProto : Protocol 1 X Val Unit Unit :=
+@[expose] noncomputable def localProgROProto : Protocol 1 X Val Unit Unit :=
   (localProgROFront X Val).close (localProgROSetup X Val)
 
 /-- Exact execution-distribution equality between `localProgROProto` and `indepTypedROFunc`
@@ -350,7 +352,7 @@ theorem localProgROProto_emulatesOn_indepTypedROFunc {AdvQ AdvR : Type}
 
 /-- Closed local setup identical to `localProgROSetup` except that on the initial cache miss at
 `x₀` when sampling `v₀`, it returns `v₀` while silently programming `v₁` into `cells () x₀`. -/
-noncomputable def localProgRODriftSetup [DecidableEq Val] (x₀ : X) (v₀ v₁ : Val) :
+@[expose] noncomputable def localProgRODriftSetup [DecidableEq Val] (x₀ : X) (v₀ v₁ : Val) :
     ℕ → Finset (Fin 1) → Machine OracleSpec.empty (fun _ : X => Val) :=
   fun _ _ => {
     State := State (X := X) Unit (fun _ => Val)
@@ -366,7 +368,7 @@ noncomputable def localProgRODriftSetup [DecidableEq Val] (x₀ : X) (v₀ v₁ 
 
 /-- Closed local programmable random-oracle protocol with single-miss silent programming drift
 `(x₀, v₀ ↦ v₁)`. -/
-noncomputable def localProgRODriftProto [DecidableEq Val] (x₀ : X) (v₀ v₁ : Val) :
+@[expose] noncomputable def localProgRODriftProto [DecidableEq Val] (x₀ : X) (v₀ v₁ : Val) :
     Protocol 1 X Val Unit Unit :=
   (localProgROFront X Val).close (localProgRODriftSetup X Val x₀ v₀ v₁)
 
@@ -461,7 +463,7 @@ theorem localProgROProto_drift_ssp_within_one_eq_zero [DecidableEq Val]
 
 /-- Minimal `2`-query distinguisher on `1`-party plain UC querying party `(0, x₀)` twice and
 checking whether both digests agree. -/
-def localProgRODriftCheckEnv [DecidableEq Val] {AdvQ AdvR : Type} (x₀ : X) :
+@[expose] def localProgRODriftCheckEnv [DecidableEq Val] {AdvQ AdvR : Type} (x₀ : X) :
     Environment 1 X Val AdvQ AdvR := fun _ _ => do
   let r₁ ← ProbOracleComp.query (spec := execSpec 1 X Val AdvQ AdvR) (.inl ((0 : Fin 1), x₀))
   let r₂ ← ProbOracleComp.query (spec := execSpec 1 X Val AdvQ AdvR) (.inl ((0 : Fin 1), x₀))
@@ -590,7 +592,7 @@ variable {n : ℕ} {Sid X Val : Type}
 
 /-- Authenticated `ProgrammableRO` reader protocol over reserved domain `D`, forwarding each party
 `i`'s queries `(i, x)` to `(.component ⟨t, some i⟩, .read t x)`. -/
-def progROReaderProto (X Val : Type) (t : Sid) (D : Set (Position Sid n))
+@[expose] def progROReaderProto (X Val : Type) (t : Sid) (D : Set (Position Sid n))
     (ht_party : ∀ i : Fin n, (⟨t, some i⟩ : Position Sid n) ∈ D) :
     GlobalProtocol n X Val Unit Unit (Inside D (Reply Sid (fun _ : X => Val))) :=
   fun _ _ => {
@@ -606,7 +608,7 @@ def progROReaderProto (X Val : Type) (t : Sid) (D : Set (Position Sid n))
 /-- Authenticated `ProgrammableRO` controller-reinstall protocol over `D`: reads `(t, x)` using
 party position `⟨t, some i⟩` and batch-reinstalls `[⟨x, v⟩]` using controller position
 `⟨t, none⟩` (succeeding with `some v` iff authorized). -/
-def progROReinstallProto (X Val : Type) (t : Sid) (D : Set (Position Sid n))
+@[expose] def progROReinstallProto (X Val : Type) (t : Sid) (D : Set (Position Sid n))
     (ht_ctrl : (⟨t, none⟩ : Position Sid n) ∈ D)
     (ht_party : ∀ i : Fin n, (⟨t, some i⟩ : Position Sid n) ∈ D) :
     GlobalProtocol n X Val Unit Unit (Inside D (Reply Sid (fun _ : X => Val))) :=

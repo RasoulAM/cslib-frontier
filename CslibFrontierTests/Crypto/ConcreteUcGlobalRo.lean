@@ -6,9 +6,11 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.GlobalROConcrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ObservableROConcrete
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ProgrammableROConcrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ProgrammableROExecCut
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -32,7 +34,14 @@ Non-vacuous concrete finite-security checks for
   `Val := Fin 3`), zero-cost observe-only and cached runs, tight authenticated `GlobalExec`
   budgets, non-zero-query `.observe`/`.program` erasure on `Inside D` protocols and logging-policy
   invariance, `0`-error authorized `.observe` realization and composition, and sharp `1`-vs-`2` /
-  `0`-vs-`1` separations (including plain-UC `ConcreteProfile.ofCalls` refutation at `qZ = 1`).
+  `0`-vs-`1` separations (including plain-UC `ConcreteProfile.ofCalls` refutation at `qZ = 1`);
+* `ProgrammableROExecCut` focused non-vacuity and boundary witnesses (reusing `roUnitNetPort`,
+  `roBitsPort`, and `localROPartyPort` from `UCGlobalSetup.ExecCut`): `Bool` `BoundedEmulation`
+  contrasted with `Fin 3` `1 / 3` vs `< 1 / 3` drift and dyadic `IsPPT` sharpness, infinite-domain
+  (`List Bool`) sharpness contrast alongside closed real/ideal `IsPPT` execution and infinite-`Val`
+  (`List Bool`) `localProgRODriftCheckEnv_isPPT`, interactive `GlobalExec` `IsPPT` with a
+  non-constant direct global `.read` query over both `Bool` and infinite `List Bool` session IDs,
+  and `#10521` echo-doubling separation at `C = ∅` and `C = {(0 : Fin 1)}`.
 -/
 
 set_option linter.privateModule false
@@ -888,5 +897,405 @@ private theorem obsRO_plain_uc_separation
       (by norm_num)⟩
 
 end ObservableROChecks
+
+section ProgrammableROExecCutChecks
+
+open Cslib.Crypto.Protocols.UC.GlobalPort
+open Cslib.Crypto.Protocols.UC.ProgrammableRO
+open Cslib.Probability Turing.MultiTapeTM
+
+private noncomputable abbrev boolParty : WordPort (Fin 1 × Bool) (Option Bool) :=
+  WordPort.party (n := 1) (WordPort.ofDecoder Decoder.bool Decoder.bool)
+
+private noncomputable abbrev boolNet :
+    WordPort (RoutedNetQ 1 Bool Unit) (RoutedNetR Bool Unit) :=
+  WordPort.sum boolParty roUnitNetPort
+
+private noncomputable abbrev fin3Party : WordPort (Fin 1 × Bool) (Option (Fin 3)) :=
+  WordPort.party (n := 1) (WordPort.ofDecoder Decoder.bool (Decoder.finite (Fin 3)))
+
+private noncomputable abbrev bitsParty : WordPort (Fin 1 × List Bool) (Option Bool) :=
+  WordPort.party (n := 1) (WordPort.ofDecoder Decoder.bits Decoder.bool)
+
+private noncomputable abbrev boolGlobalIface :
+    WordInterface (Stamped (Position Bool 1) (Reply Bool (fun _ : Bool => Bool))) :=
+  progROGlobalInterface 1 Decoder.bool Decoder.bool Decoder.bool
+
+private theorem progRO_fin3_drift_and_dyadic_sharpness :
+    let net := WordPort.sum fin3Party roUnitNetPort
+    let minCap : ℕ → ℕ := fun κ => κ + 1
+    Computational.BoundedEmulation boolParty boolNet roUnitNetPort roUnitNetPort
+        (localProgROProto Bool Bool) (indepTypedROFunc Bool Bool).toProtocol ∧
+      Computational.ConcreteEmulates
+        (progROExecCutRuntimeSource Bool (Fin 3) fin3Party roUnitNetPort net minCap)
+        (progRODriftExecCutRuntimeTarget Bool (Fin 3) fin3Party roUnitNetPort net false 0 1 minCap)
+        (localProgROProto Bool (Fin 3)) (localProgRODriftProto Bool (Fin 3) false 0 1)
+        (fun _ b => b) (fun _ _ => (1 / 3 : ℝ≥0)) ∧
+      (∃ budget : ℕ → Computational.RuntimeBudget,
+        Computational.RuntimeBudget.IsPolynomial budget ∧
+        ¬ Computational.ConcreteEmulates
+            (progROExecCutRuntimeSource Bool (Fin 3) fin3Party roUnitNetPort net minCap)
+            (progRODriftExecCutRuntimeTarget Bool (Fin 3) fin3Party roUnitNetPort net
+              false 0 1 minCap)
+            (localProgROProto Bool (Fin 3)) (localProgRODriftProto Bool (Fin 3) false 0 1)
+            (fun _ b => b) (fun _ _ => (1 / 4 : ℝ≥0))) ∧
+      ¬ Computational.EmulatesOn fin3Party net
+          (progROExecCutSource Bool (Fin 3) fin3Party roUnitNetPort net)
+          (progRODriftExecCutTarget Bool (Fin 3) fin3Party roUnitNetPort net false 0 1)
+          (localProgROProto Bool (Fin 3)) (localProgRODriftProto Bool (Fin 3) false 0 1) ∧
+      ¬ Computational.BoundedEmulation fin3Party net roUnitNetPort roUnitNetPort
+          (localProgROProto Bool (Fin 3)) (localProgRODriftProto Bool (Fin 3) false 0 1) ∧
+      ¬ (indepTypedROFunc Bool (Fin 3)).IsPPT fin3Party roUnitNetPort ∧
+      ¬ (localProgROProto Bool (Fin 3)).IsPPT fin3Party roUnitNetPort ∧
+      ¬ (localProgRODriftProto Bool (Fin 3) false 0 1).IsPPT fin3Party roUnitNetPort := by
+  intro net minCap
+  have hnd : ¬ ∃ k, Fintype.card (Fin 3) = 2 ^ k := by
+    rintro ⟨_ | _ | k, hk⟩
+    · simp at hk
+    · simp at hk
+    · rw [Fintype.card_fin] at hk
+      have h4 : 2 ^ 2 ≤ 2 ^ (k + 2) := Nat.pow_le_pow_right (by decide) (by omega)
+      omega
+  have hcard : (Fintype.card (Fin 3) : ℝ≥0)⁻¹ = (1 / 3 : ℝ≥0) := by
+    rw [Fintype.card_fin]
+    norm_num
+  have hpoly : PolynomiallyBounded minCap :=
+    ⟨2, Filter.eventually_atTop.mpr ⟨2, fun κ hκ => by
+      dsimp only [minCap]
+      nlinarith⟩⟩
+  obtain ⟨budget, hbud, href⟩ := exists_budget_not_localProgRO_drift_concreteEmulates Bool (Fin 3)
+    false (0 : Fin 3) (1 : Fin 3) fin3Party roUnitNetPort net (by decide) minCap hpoly
+  have hlt : (1 / 4 : ℝ≥0) < (Fintype.card (Fin 3) : ℝ≥0)⁻¹ := by
+    rw [hcard]
+    norm_num
+  have hDrift := localProgRO_drift_execCut_concreteEmulates Bool (Fin 3) false (0 : Fin 3)
+    (1 : Fin 3) fin3Party roUnitNetPort net minCap
+  rw [hcard] at hDrift
+  exact ⟨localProgRO_boundedEmulation_of_fixedFinite Bool Bool boolParty roUnitNetPort
+      ⟨1, by decide⟩ boolNet,
+    hDrift, ⟨budget, hbud, href _ (fun _ b => b) (fun _ _ => (1 / 4 : ℝ≥0)) 0 hlt⟩,
+    not_localProgRO_drift_execCut_emulatesOn Bool (Fin 3) false 0 1 fin3Party roUnitNetPort net
+      (by decide) _,
+    not_localProgRO_drift_boundedEmulation Bool (Fin 3) false 0 1 fin3Party roUnitNetPort net
+      (by decide),
+    not_indepTypedROFunc_isPPT_of_not_dyadic Bool (Fin 3) fin3Party roUnitNetPort hnd,
+    not_localProgROProto_isPPT_of_not_dyadic Bool (Fin 3) fin3Party roUnitNetPort hnd,
+    not_localProgRODriftProto_isPPT_of_not_dyadic Bool (Fin 3) fin3Party roUnitNetPort false 0 1
+      hnd⟩
+
+private theorem progRO_infiniteDomain_sharpness_contrast :
+    let net := WordPort.sum bitsParty roUnitNetPort
+    Computational.EmulatesOn bitsParty net
+        (progROExecCutSource (List Bool) Bool bitsParty roUnitNetPort net)
+        (progROExecCutTarget (List Bool) Bool bitsParty roUnitNetPort net)
+        (localProgROProto (List Bool) Bool) (indepTypedROFunc (List Bool) Bool).toProtocol ∧
+      ¬ (indepTypedROFunc (List Bool) Bool).IsPPT bitsParty roUnitNetPort ∧
+      ¬ (localProgROProto (List Bool) Bool).IsPPT bitsParty roUnitNetPort ∧
+      ¬ (localProgRODriftProto (List Bool) Bool [] false true).IsPPT bitsParty roUnitNetPort :=
+  ⟨localProgRO_execCut_emulatesOn (List Bool) Bool bitsParty roUnitNetPort _,
+    not_indepTypedROFunc_isPPT_of_infinite (List Bool) Bool bitsParty roUnitNetPort,
+    not_localProgROProto_isPPT_of_infinite (List Bool) Bool bitsParty roUnitNetPort,
+    not_localProgRODriftProto_isPPT_of_infinite (List Bool) Bool bitsParty roUnitNetPort []
+      false true⟩
+
+private theorem progRO_infiniteDomain_closedExec_and_driftEnv :
+    let A₀ := dummyAdversary 1 (RoutedNetQ 1 (List Bool) Unit) (RoutedNetR Bool Unit)
+    let Z₀ := localProgRODriftCheckEnv (List Bool) Bool
+      (AdvQ := RoutedNetQ 1 (List Bool) Unit) (AdvR := RoutedNetR Bool Unit) [true]
+    (localProgRODriftCheckEnv (List Bool) (List Bool) [false]).IsPPT localROPartyPort roBitsPort ∧
+      ∀ C : Finset (Fin 1),
+        IsPPT encBool (fun κ z => exec (localProgROProto (List Bool) Bool) A₀ C Z₀ κ z) ∧
+        IsPPT encBool (fun κ z => exec (indepTypedROFunc (List Bool) Bool).toProtocol
+          A₀ C Z₀ κ z) := by
+  intro A₀ Z₀
+  let net := WordPort.sum bitsParty roUnitNetPort
+  have hdyad : ∃ k, Fintype.card Bool = 2 ^ k := ⟨1, by decide⟩
+  have hA := progROExecCutSource_eligible_dummy (List Bool) Bool bitsParty roUnitNetPort
+  have hZ := localProgRODriftCheckEnv_isPPT (List Bool) Bool [true] bitsParty net
+  refine ⟨localProgRODriftCheckEnv_isPPT (List Bool) (List Bool) [false] localROPartyPort
+      roBitsPort, fun C => ?_⟩
+  have hT := progROExecCutSource_tests_dummy (List Bool) Bool bitsParty roUnitNetPort C hZ
+  exact ⟨isPPT_real_exec_localProgRO_execCut (List Bool) Bool bitsParty roUnitNetPort hdyad net
+      hA C hT,
+    isPPT_ideal_exec_indepTypedRO_execCut (List Bool) Bool bitsParty roUnitNetPort hdyad net
+      hA C ((tests_progROExecCutTarget_iff (List Bool) Bool bitsParty roUnitNetPort net A₀ C Z₀).mpr
+        ((tests_progROExecCutSource_iff (List Bool) Bool bitsParty roUnitNetPort net A₀ C Z₀).mp
+          hT))⟩
+
+/-- Interactive global environment querying party `0`, then reading a session and key decoded from
+`z`. -/
+private def boolGlobalEnv {Sid : Type} {encSid : Sid ↪ List Bool} (decSid : Decoder encSid) :
+    GlobalEnvironment 1 Bool Bool (RoutedNetQ 1 Bool Unit) (RoutedNetR Bool Unit)
+      (Stamped (Position Sid 1) (Reply Sid (fun _ : Bool => Bool))) := fun _ z => do
+  let sp := execSpec 1 Bool Bool (RoutedNetQ 1 Bool Unit) (RoutedNetR Bool Unit) ⊕ₒ
+    Stamped (Position Sid 1) (Reply Sid (fun _ : Bool => Bool))
+  let r₁ ← ProbOracleComp.query (spec := sp) (.inl (.inl ((0 : Fin 1), false)))
+  let r₂ ← ProbOracleComp.query (spec := sp)
+    (.inr (.environment, .read (decSid.decode z) (Decoder.bool.decode z)))
+  return decide (@Eq (Option Bool) r₁ (some r₂))
+
+private theorem boolGlobalEnv_isPPT {Sid : Type} {encSid : Sid ↪ List Bool}
+    (decSid : Decoder encSid) :
+    (boolGlobalEnv decSid).IsPPT boolParty boolNet
+      (progROGlobalInterface 1 decSid Decoder.bool Decoder.bool) := by
+  let decB := Decoder.bool
+  let iG := progROGlobalInterface 1 decSid decB decB
+  let iAll := (WordInterface.exec boolParty boolNet).sum iG
+  let Q := ((Fin 1 × Bool) ⊕ RoutedNetQ 1 Bool Unit) ⊕
+    (Caller (Position Sid 1) × Request Sid (fun _ : Bool => Bool))
+  have haux : ComputableInPolyTime (fun p : EnvParam × List Bool => p.1.aux)
+      (encProd encEnvParam encBits) encBits := by realize_ppt
+  have hreq₂ : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      iAll.request (.inr (.environment, .read (decSid.decode p.1.aux) (decB.decode p.1.aux))))
+      (encProd encEnvParam encBits) encBits :=
+    (((ComputableInPolyTime.const (encOut := encProgROCaller 1 encSid) .environment).prod
+      ((decSid.computableInPolyTime.comp haux).prod
+        (decB.computableInPolyTime.comp haux))).encoding_comp).of_enc_eq fun _ => by
+      simp only [iAll, iG, WordInterface.sum, Sum.elim_inr, progROGlobalInterface_request_read,
+        Function.comp_apply]
+  have hpost : ComputableInPolyTime (fun ⟨⟨_, w₁⟩, w₂⟩ =>
+      decide (boolParty.replyDecoder.decode w₁ = some (decB.decode w₂)))
+      (encProd (encProd encEnvParam encBits) encBits) encBool :=
+    (ComputableInPolyTime.of_finite fun r : Option Bool × Bool => decide (r.1 = some r.2)).comp
+      ((boolParty.replyDecoder.computableInPolyTime.comp
+          ((ComputableInPolyTime.snd _ _).comp (.fst _ _))).prod
+        (decB.computableInPolyTime.comp (.snd _ _)))
+  have hlim₂ : ComputableInPolyTime (fun p : EnvParam × List Bool => p.1.replyBound)
+      (encProd encEnvParam encBits) encUnary := by realize_ppt
+  have hinner := iAll.isOraclePPTOn_lowerWith_queryBind
+    (q := fun p : EnvParam × List Bool =>
+      (.inr (.environment, .read (decSid.decode p.1.aux) (decB.decode p.1.aux)) : Q))
+    (k := fun p w₂ => pure (decide (boolParty.replyDecoder.decode p.2 = some (decB.decode w₂))))
+    ((ComputableInPolyTime.const (encOut := encFinite iAll.Channel)
+      (Sum.inr false : iAll.Channel)).of_enc_eq fun _ => congrArg (encFinite iAll.Channel)
+        (congrArg Sum.inr (progROGlobalInterface_channel_read 1 decSid decB decB _ _ _)))
+    hreq₂ hlim₂ (iAll.isOraclePPTOn_lowerWith_pure (lim := fun ⟨⟨e, _⟩, _⟩ => e.replyBound) hpost)
+  refine (iAll.isOraclePPTOn_lowerWith_queryBind
+    (q := fun _ : EnvParam => (.inl (.inl ((0 : Fin 1), false)) : Q))
+    (k := fun e w₁ => ProbOracleComp.query
+        (.inr (.environment, .read (decSid.decode e.aux) (decB.decode e.aux))) >>=
+      fun r₂ => pure (decide (boolParty.replyDecoder.decode w₁ = some (decB.decode (encBool r₂)))))
+    (.const _) (.const _) (by realize_ppt)
+    (hinner.congr fun _ _ _ _ => rfl)).congr fun _ _ _ _ => ?_
+  refine congrArg (fun m => ProbOracleComp.runWith _ (ProbOracleComp.lowerWith iAll _ m) _) ?_
+  dsimp only [boolGlobalEnv, decB]
+  congr 1
+  funext r₁
+  congr 1
+  funext r₂
+  change Option Bool at r₁
+  change Bool at r₂
+  change pure (decide (boolParty.replyDecoder.decode (boolParty.reply r₁) =
+    some (Decoder.bool.decode (encBool r₂)))) = _
+  rw [boolParty.replyDecoder.decode_enc, Decoder.bool.decode_enc]
+
+private theorem progRO_interactive_globalExec_witness :
+    let gAdv := gDummyAdversary 1 (RoutedNetQ 1 Bool Unit) (RoutedNetR Bool Unit)
+      (Stamped (Position Bool 1) (Reply Bool (fun _ : Bool => Bool)))
+    IsPPT encBool (fun κ z => GlobalExec (resource 1 Bool (fun _ : Bool => Bool))
+        (bindTarget (inside Set.univ) (progROReaderProto Bool Bool true Set.univ fun _ => trivial))
+        gAdv ∅ (boolGlobalEnv .bool) κ z) ∧
+      IsPPT encBool (fun κ z => GlobalExec (resource 1 Bool (fun _ : Bool => Bool))
+        (bindTarget (inside Set.univ)
+          (progROReinstallProto Bool Bool true Set.univ trivial fun _ => trivial))
+        gAdv {(0 : Fin 1)} (boolGlobalEnv .bool) κ z) := by
+  have hdyad : ∃ k, Fintype.card Bool = 2 ^ k := ⟨1, by decide⟩
+  have hGA := GlobalAdversary.isPPT_gDummyAdversary 1 boolNet boolGlobalIface
+  have hGAR := Machine.isReplyBounded_gDummyAdversary 1 boolNet boolGlobalIface
+  exact ⟨isPPT_globalExec_progROReader_of_fixedFinite true Set.univ .bool .bool .bool
+      boolParty roUnitNetPort boolNet hdyad (fun _ => trivial) hGA hGAR
+      (boolGlobalEnv_isPPT .bool) ∅,
+    isPPT_globalExec_progROReinstall_of_fixedFinite true Set.univ .bool .bool .bool
+      boolParty roUnitNetPort boolNet hdyad trivial (fun _ => trivial) hGA hGAR
+      (boolGlobalEnv_isPPT .bool) {(0 : Fin 1)}⟩
+
+private theorem progRO_infiniteSid_globalExec_witness :
+    let gAdv := gDummyAdversary 1 (RoutedNetQ 1 Bool Unit) (RoutedNetR Bool Unit)
+      (Stamped (Position (List Bool) 1) (Reply (List Bool) (fun _ : Bool => Bool)))
+    IsPPT encBool (fun κ z => GlobalExec (resource 1 (List Bool) (fun _ : Bool => Bool))
+        (bindTarget (inside Set.univ)
+          (progROReaderProto Bool Bool [true, false] Set.univ fun _ => trivial))
+        gAdv ∅ (boolGlobalEnv .bits) κ z) ∧
+      IsPPT encBool (fun κ z => GlobalExec (resource 1 (List Bool) (fun _ : Bool => Bool))
+        (bindTarget (inside Set.univ)
+          (progROReinstallProto Bool Bool [true, false] Set.univ trivial fun _ => trivial))
+        gAdv {(0 : Fin 1)} (boolGlobalEnv .bits) κ z) := by
+  let iG := progROGlobalInterface 1 Decoder.bits Decoder.bool Decoder.bool
+  have hdyad : ∃ k, Fintype.card Bool = 2 ^ k := ⟨1, by decide⟩
+  have hGA := GlobalAdversary.isPPT_gDummyAdversary 1 boolNet iG
+  have hGAR := Machine.isReplyBounded_gDummyAdversary 1 boolNet iG
+  exact ⟨isPPT_globalExec_progROReader_of_fixedFinite [true, false] Set.univ .bits .bool .bool
+      boolParty roUnitNetPort boolNet hdyad (fun _ => trivial) hGA hGAR
+      (boolGlobalEnv_isPPT .bits) ∅,
+    isPPT_globalExec_progROReinstall_of_fixedFinite [true, false] Set.univ .bits .bool .bool
+      boolParty roUnitNetPort boolNet hdyad trivial (fun _ => trivial) hGA hGAR
+      (boolGlobalEnv_isPPT .bits) {(0 : Fin 1)}⟩
+
+private def progRODoublingAdv :
+    ExecAdversary 1 Bool Bool Unit Unit (List Bool) (List Bool) :=
+  fun _ _ => ⟨PUnit, pure PUnit.unit, fun w _ => pure (w ++ w, PUnit.unit)⟩
+
+private def progROFeedbackEnv : Environment 1 Bool Bool (List Bool) (List Bool) := fun κ _ => do
+  let _ ← OracleComp.iterate (κ + 1)
+    (fun w => ProbOracleComp.query
+      (spec := execSpec 1 Bool Bool (List Bool) (List Bool)) (.inr w)) [true]
+  pure true
+
+private theorem progRODoublingAdv_isPPT :
+    progRODoublingAdv.IsPPT boolNet roBitsPort :=
+  ⟨{ codec := fun _ _ => punitWordCodec
+     init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+     handle := by
+       let EArg := encHandlerCall (encPPTParam 1) (encFinite Unit) encBits
+       have hdbl : ComputableInPolyTime
+           (fun x : PPTParam 1 × (Unit × List Bool) × List Bool =>
+             let (_, (_, w), _) := x
+             (w ++ w, ([] : List Bool)))
+           EArg (encProd encBits encBits) := by
+         realize_ppt [EArg, encHandlerCall]
+       exact hdbl.isOraclePPTOn.congr
+         fun _ _ o t => congrArg (fun prog => ProbOracleComp.runWith o prog t) rfl
+     normalize := ComputableInPolyTime.const []
+     growth := fun _ _ => 0
+     growth_poly := PolyBounded.const 0
+     preserve := fun _ _ _ _ hx => by
+       obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
+       exact le_rfl }⟩
+
+private theorem progROFeedbackEnv_isPPT :
+    progROFeedbackEnv.IsPPT boolParty roBitsPort := by
+  let iE := WordInterface.exec boolParty roBitsPort
+  let step (e : EnvParam) (w : List Bool) : FunctionOracleComp iE.Channel (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query
+      (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), w)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hstep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun p => step p.1 p.2) :=
+    IsOraclePPTOn.query_take (Sum.inr () : iE.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop) (ComputableInPolyTime.const [true])
+    hstep (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
+      hlim.polyBounded_length)
+    (fun _ _ next hnext => by
+      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
+  refine (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
+  have hlo : ∀ k w, ProbOracleComp.lowerWith iE e.replyBound
+      (OracleComp.iterate k (fun u => ProbOracleComp.query
+        (spec := execSpec 1 Bool Bool (List Bool) (List Bool)) (.inr u)) w) =
+      OracleComp.iterate k (fun u => List.take e.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), u)) w := fun k => by
+    induction k with
+    | zero => exact fun _ => rfl
+    | succ k ih =>
+      intro w
+      rw [OracleComp.iterate_succ, OracleComp.iterate_succ, ProbOracleComp.lowerWith_bind, ih]
+      rfl
+  rw [progROFeedbackEnv, ProbOracleComp.lowerWith_bind, hlo, map_eq_bind_pure_comp]
+  rfl
+
+private theorem progRO_two_pow_mul_le_of_repliesFitOn {ιI : Type} {I : ιI → Type}
+    {iI : WordInterface I} {M : Machine I (execSpec 1 Bool Bool (List Bool) (List Bool))}
+    (hM : ∀ w s, ∃ s', (M.handle (.inr w)).run s = pure (w ++ w, s')) {L : ℕ}
+    (cont : List Bool → ProbOracleComp (execSpec 1 Bool Bool (List Bool) (List Bool)) Bool)
+    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State)
+    (hfit : RepliesFitOn M iI (WordInterface.exec boolParty roBitsPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query
+        (spec := execSpec 1 Bool Bool (List Bool) (List Bool)) (.inr u)) w >>= cont)
+      s PUnit.unit) :
+    2 ^ k * w.length ≤ L := by
+  induction k generalizing w s with
+  | zero => omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    generalize hp : (ProbOracleComp.query (spec := execSpec 1 Bool Bool
+      (List Bool) (List Bool)) (.inr w) >>= _) = prog at hfit
+    cases hfit with
+    | pure _ _ _ | coin _ => cases hp
+    | query fits next =>
+      cases hp
+      obtain ⟨s', hs'⟩ := hM w s
+      have hmem : ((w ++ w, s'), PUnit.unit) ∈ (ProbOracleComp.runWith
+          (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+          (ProbOracleComp.lowerWith iI 0 ((M.handle (.inr w)).run s)) PUnit.unit).support := by
+        rw [hs']
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hlen : (w ++ w).length ≤ L := fits _ hmem
+      rcases k.eq_zero_or_pos with rfl | hk
+      · simpa [two_mul] using hlen
+      · have h := ih hk (w ++ w) s' (next _ hmem)
+        rw [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at h
+        exact h
+
+private theorem not_adversaryCap_progRODoubling (C : Finset (Fin 1)) :
+    ¬ Computational.AdversaryCap boolParty boolNet roBitsPort
+      progRODoublingAdv C progROFeedbackEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
+    fun_prop
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s₀, hs₀⟩ := (progRODoublingAdv κ C).init.eval.support_nonempty
+  have h := progRO_two_pow_mul_le_of_repliesFitOn (M := liftAdversary (progRODoublingAdv κ C))
+    (fun w s => ⟨s, by
+      simp only [liftAdversary, Machine.liftRight, progRODoublingAdv, StateT.run,
+        Machine.liftRightProgram_pure]
+      rfl⟩)
+    (fun _ => pure true) (κ + 1) κ.succ_pos [true] s₀
+    (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit s₀ hs₀)
+  simp only [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- `#10521` echo-doubling separation at `C = ∅`: uncapped `Profile.all` admits
+`(progRODoublingAdv, progROFeedbackEnv)` and `ProtocolCap` holds, while both
+`progROExecCutSource` and `progROExecCutTarget` reject it. -/
+private theorem progRO_echoDoubling_empty :
+    (Computational.Profile.all (n := 1) (I := Bool) (O := Bool) (Q := List Bool) (R := List Bool)
+        boolNet).Eligible roBitsPort progRODoublingAdv ∧
+      (Computational.Profile.all (n := 1) (I := Bool) (O := Bool) (Q := List Bool) (R := List Bool)
+        boolNet).Tests boolParty roBitsPort progRODoublingAdv ∅ progROFeedbackEnv ∧
+      Computational.ProtocolCap boolParty roUnitNetPort (localProgROProto Bool Bool)
+        progRODoublingAdv ∅ progROFeedbackEnv ∧
+      Computational.ProtocolCap boolParty roUnitNetPort (indepTypedROFunc Bool Bool).toProtocol
+        progRODoublingAdv ∅ progROFeedbackEnv ∧
+      ¬ (progROExecCutSource Bool Bool boolParty roUnitNetPort roBitsPort).Tests boolParty
+        roBitsPort progRODoublingAdv ∅ progROFeedbackEnv ∧
+      ¬ (progROExecCutTarget Bool Bool boolParty roUnitNetPort roBitsPort).Tests boolParty
+        roBitsPort progRODoublingAdv ∅ progROFeedbackEnv :=
+  ⟨⟨progRODoublingAdv_isPPT, trivial⟩, ⟨progROFeedbackEnv_isPPT, trivial⟩,
+    protocolCap_localProgROProto Bool Bool boolParty roUnitNetPort _ ∅ _,
+    protocolCap_indepTypedROFunc Bool Bool boolParty roUnitNetPort _ ∅ _,
+    fun ⟨_, hAdv, _⟩ => not_adversaryCap_progRODoubling ∅ hAdv,
+    fun ⟨_, hAdv, _⟩ => not_adversaryCap_progRODoubling ∅ hAdv⟩
+
+/-- `#10521` echo-doubling separation at `C = {(0 : Fin 1)}`. -/
+private theorem progRO_echoDoubling_corrupt :
+    (Computational.Profile.all (n := 1) (I := Bool) (O := Bool) (Q := List Bool) (R := List Bool)
+        boolNet).Eligible roBitsPort progRODoublingAdv ∧
+      (Computational.Profile.all (n := 1) (I := Bool) (O := Bool) (Q := List Bool) (R := List Bool)
+        boolNet).Tests boolParty roBitsPort progRODoublingAdv {(0 : Fin 1)} progROFeedbackEnv ∧
+      Computational.ProtocolCap boolParty roUnitNetPort (localProgROProto Bool Bool)
+        progRODoublingAdv {(0 : Fin 1)} progROFeedbackEnv ∧
+      Computational.ProtocolCap boolParty roUnitNetPort (indepTypedROFunc Bool Bool).toProtocol
+        progRODoublingAdv {(0 : Fin 1)} progROFeedbackEnv ∧
+      ¬ (progROExecCutSource Bool Bool boolParty roUnitNetPort roBitsPort).Tests boolParty
+        roBitsPort progRODoublingAdv {(0 : Fin 1)} progROFeedbackEnv ∧
+      ¬ (progROExecCutTarget Bool Bool boolParty roUnitNetPort roBitsPort).Tests boolParty
+        roBitsPort progRODoublingAdv {(0 : Fin 1)} progROFeedbackEnv :=
+  ⟨⟨progRODoublingAdv_isPPT, trivial⟩, ⟨progROFeedbackEnv_isPPT, trivial⟩,
+    protocolCap_localProgROProto Bool Bool boolParty roUnitNetPort _ {(0 : Fin 1)} _,
+    protocolCap_indepTypedROFunc Bool Bool boolParty roUnitNetPort _ {(0 : Fin 1)} _,
+    fun ⟨_, hAdv, _⟩ => not_adversaryCap_progRODoubling {(0 : Fin 1)} hAdv,
+    fun ⟨_, hAdv, _⟩ => not_adversaryCap_progRODoubling {(0 : Fin 1)} hAdv⟩
+
+end ProgrammableROExecCutChecks
 
 end CslibFrontierTests.Crypto.ConcreteUcGlobalRo
