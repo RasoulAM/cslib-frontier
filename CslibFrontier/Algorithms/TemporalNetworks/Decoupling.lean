@@ -84,6 +84,9 @@ within the current distances: `pick i j` is the preferred value, moved into that
 * `Cslib.Algorithms.TemporalNetworks.isDecoupling_iff_of_isShortestDistanceMatrix`: the same with
   the distances of each agent's own network and those of `D`.
 * `Cslib.Algorithms.TemporalNetworks.decouple`: the greedy program.
+* `Cslib.Algorithms.TemporalNetworks.decoupleImpl`,
+  `Cslib.Algorithms.TemporalNetworks.decouple_eq_decoupleImpl`: flat-array compiler backend for
+  `decouple` and its unconditional `@[csimp]` equivalence.
 * `Cslib.Algorithms.TemporalNetworks.isDecoupling_of_decouple_eq_some`,
   `Cslib.Algorithms.TemporalNetworks.isSome_decouple_iff`: it is sound and complete.
 * `Cslib.Algorithms.TemporalNetworks.IsDecoupling.exists_decouple_eq_some`: every decoupling is
@@ -819,6 +822,278 @@ theorem IsDecoupling.exists_decouple_eq_some (hC : IsDecoupling z owner D C) :
     · simp
 
 end Program
+
+/-! ### Flat-array compiler backend -/
+
+section CompilerImpl
+
+omit [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] [DecidableEq V]
+
+private theorem readMatrix_flatIdx {n : ℕ} (arr : Vector (WithTop G) (n * n)) (i j : Fin n) :
+    arr[n * i.val + j.val]'(Nat.mul_add_lt_mul_of_lt_of_lt i.isLt j.isLt) =
+      readMatrix arr i j := by
+  simp only [readMatrix, fetch, finProdFinEquiv, Equiv.coe_fn_mk, Nat.add_comm]
+
+private theorem storeMatrix_readMatrix {n : ℕ} (S : Vector (WithTop G) (n * n)) :
+    storeMatrix (readMatrix S) = S :=
+  Vector.ext fun k hk => by simp [storeMatrix, readMatrix, store, fetch, Nat.mod_add_div]
+
+/-- Lowers `arr[idx]` to `cand` in place (when unshared) if `arr[idx] = ⊤` or `cand < cur`. -/
+@[inline]
+private def setMinFlat {n : ℕ} (decLT : DecidableLT G) (arr : Vector (WithTop G) (n * n))
+    (idx : ℕ) (hidx : idx < n * n) (cand : G) : Vector (WithTop G) (n * n) :=
+  match arr[idx] with
+  | ⊤ => arr.set idx (cand : WithTop G) hidx
+  | (cur : G) => @ite _ (cand < cur) (decLT cand cur) (arr.set idx (cand : WithTop G) hidx) arr
+
+/-- Relaxes row `x` of a flat `n × n` matrix in place (when unshared) against `cx + row[j]`
+for columns `≥ j`. -/
+private def relaxRowFlat {n : ℕ} (addG : G → G → G) (decLT : DecidableLT G)
+    (cx : G) (row : Vector (WithTop G) n) (arr : Vector (WithTop G) (n * n))
+    (x : Fin n) (rowOff : ℕ) (hrow : rowOff = n * x.val) (j : ℕ) :
+    Vector (WithTop G) (n * n) :=
+  if hj : j < n then
+    let arr' := match row[j] with
+      | ⊤ => arr
+      | (ry : G) =>
+        let hidx : rowOff + j < n * n := hrow.symm ▸ Nat.mul_add_lt_mul_of_lt_of_lt x.isLt hj
+        setMinFlat decLT arr (rowOff + j) hidx (addG cx ry)
+    relaxRowFlat addG decLT cx row arr' x rowOff hrow (j + 1)
+  else arr
+termination_by n - j
+
+/-- Relaxes rows `≥ i` of a flat `n × n` matrix in place (when unshared) against
+`col[i] + row[j]`. -/
+private def relaxMatFlat {n : ℕ} (addG : G → G → G) (decLT : DecidableLT G)
+    (col row : Vector (WithTop G) n) (arr : Vector (WithTop G) (n * n)) (i : ℕ) :
+    Vector (WithTop G) (n * n) :=
+  if hi : i < n then
+    let arr' := match col[i] with
+      | ⊤ => arr
+      | (cx : G) => relaxRowFlat addG decLT cx row arr ⟨i, hi⟩ (n * i) rfl 0
+    relaxMatFlat addG decLT col row arr' (i + 1)
+  else arr
+termination_by n - i
+
+end CompilerImpl
+
+section CompilerDecouple
+
+omit [IsOrderedAddMonoid G] [DecidableEq V]
+
+/-- Runs Floyd-Warshall pivot rounds over `List.finRange n` on a flat `n × n` matrix via
+`closeWith`. -/
+private def closeFlat {n : ℕ} (addG : G → G → G) (decLT : DecidableLT G)
+    (arr : Vector (WithTop G) (n * n)) : Fin n ⊕ Vector (WithTop G) (n * n) :=
+  closeWith (fun a i j => a[n * i.val + j.val]'(Nat.mul_add_lt_mul_of_lt_of_lt i.isLt j.isLt))
+    (fun a k =>
+      let col : Vector (WithTop G) n := Vector.ofFn fun x =>
+        a[n * x.val + k.val]'(Nat.mul_add_lt_mul_of_lt_of_lt x.isLt k.isLt)
+      let row : Vector (WithTop G) n := Vector.ofFn fun y =>
+        a[n * k.val + y.val]'(Nat.mul_add_lt_mul_of_lt_of_lt k.isLt y.isLt)
+      relaxMatFlat addG decLT col row a 0)
+    arr (List.finRange n)
+
+/-- Processes cross-pairs `(i, j)` for fixed `i ≠ z` and `j ≥ j₀` on a flat `n × n` matrix. -/
+private def decoupleRowFlat {n : ℕ} [DecidableEq ι] (addG : G → G → G) (decLT : DecidableLT G)
+    (z : Fin n) (owner : Fin n → ι) (pick : Fin n → Fin n → G) (D : Fin n → Fin n → WithTop G)
+    (i : Fin n) (oi : ι) (arr : Vector (WithTop G) (n * n)) (j : ℕ) :
+    Vector (WithTop G) (n * n) :=
+  if hj : j < n then
+    let jf : Fin n := ⟨j, hj⟩
+    let arr' :=
+      if jf = z ∨ oi = owner jf then arr
+      else match D i jf with
+        | ⊤ => arr
+        | (w : G) =>
+          let eiz := arr[n * i.val + z.val]'(Nat.mul_add_lt_mul_of_lt_of_lt i.isLt z.isLt)
+          let ezj := arr[n * z.val + jf.val]'(Nat.mul_add_lt_mul_of_lt_of_lt z.isLt jf.isLt)
+          let need : Bool := match eiz, ezj with
+            | (a0 : G), (b0 : G) => @decide (w < addG a0 b0) (decLT w (addG a0 b0))
+            | _, _ => true
+          match need with
+          | true =>
+            let a := boundToRef eiz ezj w (pick i jf)
+            let h1 := Nat.mul_add_lt_mul_of_lt_of_lt i.isLt z.isLt
+            let h2 := Nat.mul_add_lt_mul_of_lt_of_lt z.isLt jf.isLt
+            let tightened := setMinFlat decLT (setMinFlat decLT arr (n * i.val + z.val) h1 a)
+              (n * z.val + jf.val) h2 (w - a)
+            match closeFlat addG decLT tightened with
+            | .inl _ => arr
+            | .inr arr₂ => arr₂
+          | false => arr
+    decoupleRowFlat addG decLT z owner pick D i oi arr' (j + 1)
+  else arr
+termination_by n - j
+
+/-- Processes cross-pairs `(i, j)` for rows `i ≥ i₀` on a flat `n × n` matrix. -/
+private def decoupleRowsFlat {n : ℕ} [DecidableEq ι] (addG : G → G → G) (decLT : DecidableLT G)
+    (z : Fin n) (owner : Fin n → ι) (pick : Fin n → Fin n → G) (D : Fin n → Fin n → WithTop G)
+    (arr : Vector (WithTop G) (n * n)) (i : ℕ) : Vector (WithTop G) (n * n) :=
+  if hi : i < n then
+    let r : Fin n := ⟨i, hi⟩
+    let arr' := if r = z then arr
+      else decoupleRowFlat addG decLT z owner pick D r (owner r) arr 0
+    decoupleRowsFlat addG decLT z owner pick D arr' (i + 1)
+  else arr
+termination_by n - i
+
+/-- Flat-array compiler backend for `decouple`.
+
+Materializes `D` into one flat `n × n` vector, runs Floyd-Warshall rounds in place (`closeFlat`)
+using transient length-`n` column/row vectors, and folds tightening cross-pairs directly without
+allocating `crossPairs`, `lowerRef` closures, or per-step `PivotLookupTree`/`storeMatrix` tables.
+Separate from caller-supplied `[DecidableEq ι]`, `[AddCommGroup G]`, `[LinearOrder G]`, `owner`,
+`pick`, and `D` evaluation costs, it performs `O(n^3)` `WithTop G` operations for the initial
+closure plus `O(n^3)` `WithTop G` operations per tightened cross-pair (`O(n^5)` worst-case across
+at most `n^2` cross-pairs), with `O(n^2)` matrix storage and `O(1)` array lookup per output query.
+An unconditional `@[csimp]` replacement cannot skip pivots without `[IsOrderedAddMonoid G]` in
+`decouple`'s signature. -/
+def decoupleImpl {n : ℕ} [DecidableEq ι] (z : Fin n) (owner : Fin n → ι)
+    (pick : Fin n → Fin n → G) (D : Fin n → Fin n → WithTop G) :
+    Option (Fin n → Fin n → WithTop G) :=
+  let addG : G → G → G := Add.add
+  let decLT : DecidableLT G := inferInstance
+  match closeFlat addG decLT (storeMatrix D) with
+  | .inl _ => none
+  | .inr arr =>
+    let arr' := decoupleRowsFlat addG decLT z owner pick D arr 0
+    some fun i j =>
+      if i = z ∨ j = z ∨ owner i = owner j then
+        arr'[n * i.val + j.val]'(Nat.mul_add_lt_mul_of_lt_of_lt i.isLt j.isLt)
+      else ⊤
+
+omit [AddCommGroup G] in
+private theorem setMinFlat_get {n : ℕ} (decLT : DecidableLT G) (arr : Vector (WithTop G) (n * n))
+    (u v : Fin n) (cand : G) :
+    readMatrix (setMinFlat decLT arr
+        (n * u.val + v.val) (Nat.mul_add_lt_mul_of_lt_of_lt u.isLt v.isLt) cand) =
+      tightenArc (readMatrix arr) u v (cand : WithTop G) := funext₂ fun a b => by
+  simp only [setMinFlat, tightenArc, ← readMatrix_flatIdx]
+  by_cases h : a = u ∧ b = v
+  · obtain ⟨rfl, rfl⟩ := h
+    cases hcur : arr[n * a.val + b.val]'(Nat.mul_add_lt_mul_of_lt_of_lt a.isLt b.isLt) <;>
+      simp only [Vector.getElem_set_self, min_def, and_self, ↓reduceIte] <;>
+      split_ifs <;> simp_all
+  · have hne : n * u.val + v.val ≠ n * a.val + b.val := fun h' => h <| Prod.mk.inj <|
+      finProdFinEquiv.injective <| Fin.ext <| by
+        simpa only [finProdFinEquiv, Equiv.coe_fn_mk, Nat.add_comm] using h'.symm
+    cases arr[n * u.val + v.val]'(Nat.mul_add_lt_mul_of_lt_of_lt u.isLt v.isLt) with
+    | top => simp [h, hne]
+    | coe cur => by_cases hlt : cand < cur <;> simp [h, hne, hlt]
+
+private theorem relaxRowFlat_get {n : ℕ} (decLT : DecidableLT G) (cx : G)
+    (row : Vector (WithTop G) n) (arr : Vector (WithTop G) (n * n))
+    (x : Fin n) (rowOff : ℕ) (hrow : rowOff = n * x.val) (j : ℕ) (a b : Fin n) :
+    readMatrix (relaxRowFlat (· + ·) decLT cx row arr x rowOff hrow j) a b =
+      if a = x ∧ j ≤ b.val then min (readMatrix arr a b) ((cx : WithTop G) + row[b.val])
+      else readMatrix arr a b := by
+  unfold relaxRowFlat
+  by_cases hj : j < n
+  · rw [dite_eq_left hj, relaxRowFlat_get decLT cx row _ x rowOff hrow (j + 1) a b]
+    subst hrow
+    cases hry : row[j] with
+    | top => split_ifs <;> first | rfl | omega | simp [show b.val = j by omega, hry]
+    | coe ry =>
+      simp only [setMinFlat_get decLT arr x ⟨j, hj⟩ (cx + ry), tightenArc, Fin.ext_iff]
+      split_ifs <;> first | rfl | omega | simp [show b.val = j by omega, hry, ← WithTop.coe_add]
+  · rw [dite_eq_right hj, ite_eq_right (by omega)]
+termination_by n - j
+
+private theorem relaxMatFlat_get {n : ℕ} (decLT : DecidableLT G)
+    (col row : Vector (WithTop G) n) (arr : Vector (WithTop G) (n * n)) (i : ℕ) (a b : Fin n) :
+    readMatrix (relaxMatFlat (· + ·) decLT col row arr i) a b =
+      if i ≤ a.val then min (readMatrix arr a b) (col[a.val] + row[b.val])
+      else readMatrix arr a b := by
+  unfold relaxMatFlat
+  by_cases hi : i < n
+  · rw [dite_eq_left hi, relaxMatFlat_get decLT col row _ (i + 1) a b]
+    cases hci : col[i] with
+    | top => split_ifs <;> first | rfl | omega | simp [show a.val = i by omega, hci]
+    | coe cx =>
+      simp only [relaxRowFlat_get, Fin.ext_iff, Nat.zero_le, and_true]
+      split_ifs <;> first | rfl | omega | simp [show a.val = i by omega, hci]
+  · rw [dite_eq_right hi, ite_eq_right (by omega)]
+termination_by n - i
+
+private theorem closeFlat_spec {n : ℕ} (decLT : DecidableLT G) (arr : Vector (WithTop G) (n * n)) :
+    (closeFlat (· + ·) decLT arr).map id readMatrix =
+      close (readMatrix arr) (List.finRange n) := by
+  rw [closeFlat, show (fun (a : Vector (WithTop G) (n * n)) (i j : Fin n) =>
+      a[n * i.val + j.val]'_) = readMatrix from funext fun a => funext₂ (readMatrix_flatIdx a)]
+  exact map_closeWith (fun a k => funext₂ fun x y => by
+    simp [relaxMatFlat_get, readMatrix_flatIdx, relax]) arr (List.finRange n)
+
+private theorem decoupleRowFlat_spec {n : ℕ} [DecidableEq ι] (decLT : DecidableLT G)
+    (z : Fin n) (owner : Fin n → ι) (pick : Fin n → Fin n → G) (D : Fin n → Fin n → WithTop G)
+    (i : Fin n) (hiz : i ≠ z) (arr : Vector (WithTop G) (n * n)) (j : ℕ) :
+    decoupleRowFlat (· + ·) decLT z owner pick D i (owner i) arr j =
+      ((List.finRange n).drop j).foldl (fun S c =>
+        if IsLocalPair z owner i c then S else decoupleStep z D pick S (i, c)) arr := by
+  unfold decoupleRowFlat
+  by_cases hj : j < n
+  · rw [dite_eq_left hj, List.drop_eq_getElem_cons (by simpa using hj), List.getElem_finRange,
+      Fin.cast_mk, List.foldl_cons, decoupleRowFlat_spec decLT z owner pick D i hiz _ (j + 1)]
+    congr 1
+    by_cases hl : (⟨j, hj⟩ : Fin n) = z ∨ owner i = owner ⟨j, hj⟩
+    · simp [hl, IsLocalPair]
+    simp only [hl, ite_false, IsLocalPair, hiz, false_or, decoupleStep]
+    cases D i ⟨j, hj⟩ with
+    | top => simp
+    | coe w =>
+      simp only [WithTop.coe_ne_top, dite_false, WithTop.untop_coe,
+        readMatrix_flatIdx arr i z, readMatrix_flatIdx arr z ⟨j, hj⟩]
+      rw [show ∀ x y : WithTop G, (match x, y with
+            | (a0 : G), (b0 : G) => @decide (w < a0 + b0) (decLT w (a0 + b0)) | _, _ => true) =
+          !decide (x + y ≤ w) from by
+        rintro (_ | _) (_ | _) <;>
+          simp [WithTop.none_eq_top, WithTop.optionSome_eq_some, ← WithTop.coe_add, ← not_le]]
+      by_cases hle : readMatrix arr i z + readMatrix arr z ⟨j, hj⟩ ≤ w
+      · simp [hle]
+      simp only [hle, decide_false, Bool.not_false, ite_false]
+      set a := boundToRef (readMatrix arr i z) (readMatrix arr z ⟨j, hj⟩) w (pick i ⟨j, hj⟩)
+      have hcf := closeFlat_spec decLT (setMinFlat decLT
+        (setMinFlat decLT arr _ (Nat.mul_add_lt_mul_of_lt_of_lt i.isLt z.isLt) a)
+        _ (Nat.mul_add_lt_mul_of_lt_of_lt z.isLt hj) (w - a))
+      rw [setMinFlat_get decLT _ z ⟨j, hj⟩, setMinFlat_get, ← lowerRef] at hcf
+      cases hres : closeFlat (· + ·) decLT _ <;> simp [← hcf, hres, storeMatrix_readMatrix]
+  · simp [hj, List.drop_eq_nil_of_le ((@List.length_finRange n).symm ▸ Nat.le_of_not_lt hj)]
+termination_by n - j
+
+private theorem decoupleRowsFlat_spec {n : ℕ} [DecidableEq ι] (decLT : DecidableLT G)
+    (z : Fin n) (owner : Fin n → ι) (pick : Fin n → Fin n → G) (D : Fin n → Fin n → WithTop G)
+    (arr : Vector (WithTop G) (n * n)) (i : ℕ) :
+    decoupleRowsFlat (· + ·) decLT z owner pick D arr i =
+      ((List.finRange n).drop i).foldl (fun acc r => (List.finRange n).foldl (fun S c =>
+        if IsLocalPair z owner r c then S else decoupleStep z D pick S (r, c)) acc) arr := by
+  unfold decoupleRowsFlat
+  by_cases hi : i < n
+  · rw [dite_eq_left hi, List.drop_eq_getElem_cons (by simpa using hi),
+      List.getElem_finRange, List.foldl_cons, decoupleRowsFlat_spec decLT z owner pick D _ (i + 1)]
+    congr 1
+    by_cases hrz : (⟨i, hi⟩ : Fin n) = z
+    · simp [hrz, IsLocalPair]
+    · simp [hrz, decoupleRowFlat_spec decLT z owner pick D ⟨i, hi⟩ hrz arr 0]
+  · simp [hi, List.drop_eq_nil_of_le ((@List.length_finRange n).symm ▸ Nat.le_of_not_lt hi)]
+termination_by n - i
+
+end CompilerDecouple
+
+omit [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] [DecidableEq V] in
+/-- Unconditional compiler replacement of `decouple` by `decoupleImpl`. -/
+@[csimp] theorem decouple_eq_decoupleImpl : @decouple = @decoupleImpl := by
+  funext ι G _ _ n _ z owner pick D
+  simp only [decouple, decoupleImpl, show (Add.add : G → G → G) = (· + ·) from rfl]
+  conv_lhs => rw [← readMatrix_storeMatrix D, ← closeFlat_spec (inferInstance : DecidableLT G)]
+  cases closeFlat (· + ·) (inferInstance : DecidableLT G) (storeMatrix D) with
+  | inl k => rfl
+  | inr arr =>
+    simp only [Sum.map_inr, readMatrix_storeMatrix, storeMatrix_readMatrix, decoupleRowsFlat_spec,
+      List.drop_zero, crossPairs, List.foldl_filter, List.product, List.foldl_flatMap,
+      List.foldl_map, decide_not, Bool.not_eq_eq_eq_not, Bool.not_true,
+      decide_eq_false_iff_not, ite_not]
+    exact congrArg some (funext₂ fun i j =>
+      ite_congr rfl (fun _ => (readMatrix_flatIdx _ i j).symm) (fun _ => rfl))
 
 /-! ### Examples
 
