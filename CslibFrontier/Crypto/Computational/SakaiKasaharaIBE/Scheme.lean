@@ -42,13 +42,12 @@ asymmetric `BiDecodablePairingGroupFamily`, plus decryption completeness linked 
   `skWord` and canonical `G₁` subgroup membership and non-identity on `pk.pkWord` and `ct.uWord`,
   returning `none` on any non-subgroup or identity input.
 
-## Exponent-encoded target-group message convention
+## Target-group message convention
 
-`skEncrypt` takes a natural-number message scalar `mNat : ℕ` and encodes it into the target group
-`P.GT` in exponential-ElGamal style as `mNat • gT` before masking it with `r • pair g₁' g₁`.
-Consequently, scalars `m₀, m₁ : ℕ` with `m₀ ≡ m₁ [MOD q]` produce identical ciphertext
-distributions, and `skDecrypt` recovers `some (P.GT.encode d ((mNat : ZMod q) • gT))` rather than
-the integer `mNat` itself (cf. `skDecrypt_skEncrypt`).
+`skEncryptWord` and `skEncrypt` take an encoded target-group element word `mWord : List Bool`
+directly and mask it additively in `P.GT` via `P.GT.add (d, mWord, mask)`. When `mWord` is a
+canonical encoding `P.GT.encode d m` for `m : P.GT.Carrier d`, `skDecrypt` recovers
+`some (P.GT.encode d m)` (cf. `skDecrypt_skEncryptWord` and `skDecrypt_skEncrypt`).
 
 ## Main definitions
 
@@ -77,8 +76,8 @@ the integer `mNat` itself (cf. `skDecrypt_skEncrypt`).
   `Cslib.Crypto.SakaiKasaharaIBE.skEncryptWord_eq`,
   `Cslib.Crypto.SakaiKasaharaIBE.skDecrypt_skEncryptWord`,
   `Cslib.Crypto.SakaiKasaharaIBE.skDecrypt_skEncrypt`: extraction agreement, encryption agreement,
-  and word-level decryption completeness recovering `some (P.GT.encode d ((mNat : ZMod q) • gT))`
-  whenever `idTag < q` and `(s + idTag : ZMod q) ≠ 0`.
+  and word-level decryption completeness recovering `some (P.GT.encode d m)` whenever `idTag < q`
+  and `(s + idTag : ZMod q) ≠ 0`.
 -/
 
 public section
@@ -309,23 +308,21 @@ theorem skEncryptWord_eq (P : BiDecodablePairingGroupFamily) (d : P.G₀.Desc)
     P.pairEncoded_encode, P.GT.smul_encode, P.GT.add_encode, hid, hr0, hrq, decide_true,
     bne_iff_ne.mpr hg₁ne, bne_iff_ne.mpr hpkne, bne_iff_ne.mpr hbasene, Bool.and_self, ↓reduceIte]
 
-/-- Probabilistic word-level encryption of an exponent-encoded message scalar `mNat : ℕ` to
-canonical identity tag `idTag < q` using nonzero randomness `r ← sampleNonzeroExp`. Maps `mNat`
-into the target group `P.GT` as `mNat • gT` (so scalars congruent modulo `q` induce identical
-ciphertext distributions; `skDecrypt` recovers `some (P.GT.encode d ((mNat : ZMod q) • gT))`,
-not `mNat`), returning `none` if `pk` or `idTag` fails validation. -/
+/-- Probabilistic word-level encryption of an encoded target-group message `mWord` to canonical
+identity tag `idTag < q` using nonzero randomness `r ← sampleNonzeroExp`. Masks `mWord` directly in
+`P.GT` via `skEncryptWord` (so `skDecrypt` recovers `some (P.GT.encode d m)` when
+`mWord = P.GT.encode d m`), returning `none` if `pk` or `idTag` fails validation. -/
 @[expose] noncomputable def skEncrypt (P : BiDecodablePairingGroupFamily) (n : ℕ)
-    (pk : PublicKey P.toPairingGroupFamily) (idTag mNat : ℕ) :
+    (pk : PublicKey P.toPairingGroupFamily) (idTag : ℕ) (mWord : List Bool) :
     ProbComp (Option CiphertextWord) := do
   let r ← P.G₀.sampleNonzeroExp n pk.desc
-  let mWord := P.GT.smul (pk.desc, mNat, P.GT.toFamily.encode pk.desc (P.GT.generator pk.desc))
   return skEncryptWord P pk idTag r mWord
 
 /-- Uniform strict-PPT certificate for `skEncrypt`. -/
 theorem isPPTOn_skEncrypt (P : BiDecodablePairingGroupFamily) :
     IsPPTOn
       (encProd encUnary
-        (encProd (encPublicKey P.toPairingGroupFamily) (encProd encNat encNat)))
+        (encProd (encPublicKey P.toPairingGroupFamily) (encProd encNat encBits)))
       (encSilentOption encCiphertextWord)
       (fun input => skEncrypt P input.1 input.2.1 input.2.2.1 input.2.2.2) := by
   have _ := computableInPolyTime_skEncryptWord P
@@ -334,9 +331,8 @@ theorem isPPTOn_skEncrypt (P : BiDecodablePairingGroupFamily) :
 /-- Deterministic word-level decryption over a `BiDecodablePairingGroupFamily`, validating
 canonical `G₀` subgroup membership and non-identity on `pk.g₁Word` and `skWord` and canonical `G₁`
 subgroup membership and non-identity on `pk.pkWord` and `ct.uWord`. Returns `some` of the encoded
-`P.GT` message element word (for exponent-encoded ciphertexts from `skEncrypt`,
-`some (P.GT.encode d ((mNat : ZMod q) • gT))` rather than `mNat`), or `none` on any malformed or
-identity input. -/
+`P.GT` message element word (recovering `some (P.GT.encode d m)` on valid encryptions of
+`P.GT.encode d m`), or `none` on any malformed or identity input. -/
 @[expose] def skDecrypt (P : BiDecodablePairingGroupFamily)
     (pk : PublicKey P.toPairingGroupFamily) (skWord : List Bool)
     (ct : CiphertextWord) : Option (List Bool) :=
@@ -417,21 +413,21 @@ theorem skDecrypt_skEncryptWord (P : BiDecodablePairingGroupFamily) (d : P.G₀.
   simpa [Params.decrypt, Params.mpk, toParams] using
     (toParams P.toPairingGroupFamily d β).decrypt_encrypt hne (rNat : ZMod (P.G₀.order d)) m
 
-/-- Word-level decryption completeness for exponent-encoded messages: for any key pair
-`(pk, sk) ← skKeyGen`, canonical identity `idTag < q` with `sk.sNat + idTag ≢ 0 (mod q)`, and
-ciphertext `ctOpt ← skEncrypt n pk idTag mNat`, extraction and encryption both succeed and
-`skDecrypt` recovers `some (P.GT.encode d ((mNat : ZMod q) • gT))` (not the scalar `mNat`). -/
+/-- Word-level decryption completeness for target-group messages: for any key pair
+`(pk, sk) ← skKeyGen`, canonical identity `idTag < q` with `sk.sNat + idTag ≢ 0 (mod q)`,
+target-group message `m : P.GT.Carrier d`, and ciphertext
+`ctOpt ← skEncrypt n pk idTag (P.GT.encode d m)`, extraction and encryption both succeed and
+`skDecrypt` recovers `some (P.GT.encode d m)`. -/
 theorem skDecrypt_skEncrypt (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P.G₀.Desc)
     {pk : PublicKey P.toPairingGroupFamily} {sk : SecretKey P.toPairingGroupFamily}
     (hk : (pk, sk) ∈ (ProbComp.eval (skKeyGen P.toPairingGroupFamily n d)).support)
-    {idTag : ℕ} (hid : idTag < P.G₀.order d) (mNat : ℕ) {ctOpt : Option CiphertextWord}
-    (he : ctOpt ∈ (ProbComp.eval (skEncrypt P n pk idTag mNat)).support)
+    {idTag : ℕ} (hid : idTag < P.G₀.order d) (m : P.GT.Carrier d) {ctOpt : Option CiphertextWord}
+    (he : ctOpt ∈ (ProbComp.eval (skEncrypt P n pk idTag (P.GT.encode d m))).support)
     (hne : ((sk.sNat + idTag : ℕ) : ZMod (P.G₀.order d)) ≠ 0) :
     ∃ skWord ct,
       skExtract P.toPairingGroupFamily sk idTag = some skWord ∧
         ctOpt = some ct ∧
-        skDecrypt P pk skWord ct =
-          some (P.GT.encode d ((mNat : ZMod (P.G₀.order d)) • P.GT.generator d)) := by
+        skDecrypt P pk skWord ct = some (P.GT.encode d m) := by
   supp_cases hk [skKeyGen, skKeyGenPair] with ⟨β, hβ, s, hs, rfl, rfl⟩
   supp_cases he [skEncrypt] with ⟨r, hr, rfl⟩
   have ⟨hβ1, hβq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hβ
@@ -444,12 +440,12 @@ theorem skDecrypt_skEncrypt (P : BiDecodablePairingGroupFamily) (n : ℕ) (d : P
   have hex := skExtract_eq_encode P.toPairingGroupFamily ⟨d, β, s⟩ idTag
     (Nat.succ_le_iff.mp hβ1) hβq (Nat.succ_le_iff.mp hs1) hsq hid hne
   have hct := skEncryptWord_eq P d hβne hsne hid
-    (Nat.succ_le_iff.mp hr1) hrq ((mNat : ZMod (P.G₀.order d)) • P.GT.generator d) hne'
+    (Nat.succ_le_iff.mp hr1) hrq m hne'
   have hdec := skDecrypt_skEncryptWord P d hβne hsne hid
-    (Nat.succ_le_iff.mp hr1) hrq ((mNat : ZMod (P.G₀.order d)) • P.GT.generator d) hne'
+    (Nat.succ_le_iff.mp hr1) hrq m hne'
   dsimp only at hct hdec
   rw [hct, Option.bind_some] at hdec
-  rw [P.G₀.smul_encode, P.G₁.smul_encode, P.GT.smul_encode]
+  rw [P.G₀.smul_encode, P.G₁.smul_encode]
   exact ⟨_, _, hex, hct, hdec⟩
 
 end Cslib.Crypto.SakaiKasaharaIBE

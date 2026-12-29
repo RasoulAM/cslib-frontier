@@ -8,12 +8,14 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.DiffieHellman.Static
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Computational.Pairing.SOK.Concrete
 import CslibFrontier.Crypto.Computational.SakaiKasaharaIBE.Security
 import CslibFrontier.Crypto.Computational.Signcryption.Concrete
-import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Crypto.Protocols.Signcryption.Security
 import CslibFrontier.Crypto.Protocols.TripartiteDH
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
@@ -466,6 +468,7 @@ example :
 
 open Cslib Cslib.Crypto Cslib.Crypto.Encryption Cslib.Probability Turing.MultiTapeTM
 open CslibFrontierTests.Crypto.Pairing
+open scoped NNReal
 
 /-- Concrete word-level `skExtract`, `skEncryptWord`, and `skDecrypt` checks on
 `biDecodablePrimePairing` at `d7`: honest extraction `(2 + 3)⁻¹ * 3 = 2` and decryption round-trip
@@ -785,25 +788,25 @@ example (idStar idWord : List Bool) (st : RealROMState) :
       ENNReal.mul_inv (.inl two_ne_zero) (.inl ENNReal.ofNat_ne_top), ← two_mul, ← mul_assoc,
       ENNReal.mul_inv_cancel two_ne_zero ENNReal.ofNat_ne_top, one_mul]
 
-/-- Non-trivial input-reading `SelectiveIBEAdversaryOf ℕ Bool` witness querying channel `false`
-in both `choose` and `guess`. -/
-private def inputReadingSelectiveAdv : SelectiveIBEAdversaryOf ℕ Bool where
+/-- Non-trivial input-reading `SelectiveIBEAdversaryOf (List Bool) Bool` witness querying channel
+`false` in both `choose` and `guess`. -/
+private def inputReadingSelectiveAdv : SelectiveIBEAdversaryOf (List Bool) Bool where
   target n := pure (true :: encUnary n, false :: encUnary n)
   choose _ st₀ mpk := do
     let reply ← List.take 16 <$> ProbOracleComp.query
       (spec := fun _ : Bool × List Bool => List Bool) (false, st₀)
-    return { msg₀ := mpk.length, msg₁ := mpk.length + reply.length + 1, state := reply }
+    return { msg₀ := List.take 16 mpk, msg₁ := reply, state := reply }
   guess _ st₁ ct := do
     let reply ← List.take 16 <$> ProbOracleComp.query
       (spec := fun _ : Bool × List Bool => List Bool) (false, ct)
     return decide (reply = st₁)
 
-/-- `inputReadingSelectiveAdv` satisfies `SelectiveIBEAdversaryOf.IsPPT encNat`, and its
-`QDBDHI` reduction `qdbdhiAdversary` is uniform strict-PPT. -/
-example : inputReadingSelectiveAdv.IsPPT encNat ∧
-    ∀ (P : PairingGroupFamily) (bit : Bool),
-      (qdbdhiAdversary P (fun n => n + 1) bit inputReadingSelectiveAdv).IsPPT := by
-  have hA : inputReadingSelectiveAdv.IsPPT encNat := by
+/-- `inputReadingSelectiveAdv` satisfies `SelectiveIBEAdversaryOf.IsPPT encBits`, and its
+`QDBDHI` reduction `qdbdhiAdversary` is uniform strict-PPT for every `CanonicalElemMembership`. -/
+example : inputReadingSelectiveAdv.IsPPT encBits ∧
+    ∀ (P : PairingGroupFamily) (cm : CanonicalElemMembership P.GT.toFamily) (bit : Bool),
+      (qdbdhiAdversary P cm (fun n => n + 1) bit inputReadingSelectiveAdv).IsPPT := by
+  have hA : inputReadingSelectiveAdv.IsPPT encBits := by
     refine ⟨?_, ?_, ?_⟩
     · dsimp only [inputReadingSelectiveAdv]
       have _ : ComputableInPolyTime (fun n : ℕ => encUnary n) encUnary encBits :=
@@ -813,8 +816,443 @@ example : inputReadingSelectiveAdv.IsPPT encNat ∧
       realize_ppt
     · dsimp only [inputReadingSelectiveAdv, Encryption.encGuessInput]
       realize_ppt
-  exact ⟨hA, fun P bit =>
-    isPPT_qdbdhiAdversary P (fun n => n + 1) (by realize_ppt) bit inputReadingSelectiveAdv hA⟩
+  exact ⟨hA, fun P cm bit =>
+    isPPT_qdbdhiAdversary P cm (fun n => n + 1) (by realize_ppt) bit inputReadingSelectiveAdv hA⟩
+
+/-- Constant 0-query target-group selective adversary outputting challenge `(m₀, m₁)` and always
+guessing `true`. -/
+private def constTargetAdv (m₀ m₁ : List Bool) : SelectiveIBEAdversaryOf (List Bool) Bool where
+  target _ := pure ([true], [])
+  choose _ _ _ := pure { msg₀ := m₀, msg₁ := m₁, state := [] }
+  guess _ _ _ := pure true
+
+/-- Positive `CanonicalElemMembership` instantiation and guard-enforcement witness on
+`biDecodablePrimePairing` with `primeDecodableFields.toCanonicalElemMembership`: exercises
+`isPPTOn_skEncrypt`, `skSelectiveROMSecure_of_qdbdhi`, rejection of inadmissible `msg₀`
+(`Nat.bits 7`) and inadmissible `msg₁` (`[false]`) with `PMF.pure false`, and non-trivial
+acceptance (`≠ PMF.pure false`) of valid canonical target-group messages `(0, 1)` on `d7`. -/
+example :
+    let P := biDecodablePrimePairing
+    let cm : CanonicalElemMembership P.GT.toFamily := primeDecodableFields.toCanonicalElemMembership
+    let m0 := P.GT.encode d7 (0 : ZMod 7)
+    let m1 := P.GT.encode d7 (1 : ZMod 7)
+    IsPPTOn
+        (encProd encUnary
+          (encProd (encPublicKey P.toPairingGroupFamily) (encProd encNat encBits)))
+        (encSilentOption encCiphertextWord)
+        (fun input => skEncrypt P input.1 input.2.1 input.2.2.1 input.2.2.2) ∧
+      (∀ (setup : ℕ → PMF P.G₀.Desc),
+        (∀ deg : ℕ → ℕ, PolynomiallyBounded deg → P.toPairingGroupFamily.QDBDHI deg setup) →
+        (∃ c k : ℕ, ∀ n, ∀ d ∈ (setup n).support,
+          (P.G₀.encDesc d).length ≤ c * (n + 1) ^ k) →
+        SKSelectiveROMSecure P cm setup) ∧
+      (∀ (bit : Bool) (n : ℕ),
+        skSelectiveROMGame P cm (fun _ => PMF.pure d7) (constTargetAdv (Nat.bits 7) m1) bit n =
+          PMF.pure false) ∧
+      (∀ (bit : Bool) (n : ℕ),
+        skSelectiveROMGame P cm (fun _ => PMF.pure d7) (constTargetAdv m1 [false]) bit n =
+          PMF.pure false) ∧
+      (∀ (bit : Bool) (n : ℕ),
+        skSelectiveROMGame P cm (fun _ => PMF.pure d7) (constTargetAdv m0 m1) bit n ≠
+          PMF.pure false) := by
+  intro P cm m0 m1
+  have hbad7 : cm.isElem d7 (Nat.bits 7) = false := by decide
+  have hbadF : cm.isElem d7 [false] = false := by decide
+  have hok0 : cm.isElem d7 m0 = true := cm.isElem_encode d7 0
+  have hok1 : cm.isElem d7 m1 = true := cm.isElem_encode d7 1
+  refine ⟨isPPTOn_skEncrypt P,
+    fun setup hQ hlen => skSelectiveROMSecure_of_qdbdhi P cm setup hQ hlen,
+    fun bit n => ?_, fun bit n => ?_, fun bit n hEq => ?_⟩
+  · simp only [skSelectiveROMGame, constTargetAdv, ProbComp.eval_pure, ProbOracleComp.runWith_pure,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, hbad7, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
+  · simp only [skSelectiveROMGame, constTargetAdv, ProbComp.eval_pure, ProbOracleComp.runWith_pure,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind, hbadF, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
+  · obtain ⟨β, hβ⟩ := PMF.support_nonempty (ProbComp.eval (P.G₀.sampleNonzeroExp n d7))
+    obtain ⟨s, hs⟩ := PMF.support_nonempty (ProbComp.eval (P.G₀.sampleNonzeroExp n d7))
+    obtain ⟨r, hr⟩ := PMF.support_nonempty (ProbComp.eval (P.G₀.sampleNonzeroExp n d7))
+    have hβne := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d7 hβ
+    have hsne := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d7 hs
+    have ⟨hr1, hrq⟩ := P.G₀.mem_support_sampleNonzeroExp n d7 hr
+    have hne : (s : ZMod 7) + ((0 : ℕ) : ZMod 7) ≠ 0 := by simpa using hsne
+    have hct := skEncryptWord_eq P d7 hβne hsne (by decide : 0 < P.G₀.order d7)
+      (Nat.succ_le_iff.mp hr1) hrq (if bit then (1 : ZMod 7) else 0) hne
+    have hmem : true ∈ (skSelectiveROMGame P cm (fun _ => PMF.pure d7)
+        (constTargetAdv m0 m1) bit n).support := by
+      simp only [skSelectiveROMGame, constTargetAdv, skKeyGen, skEncrypt, realLookupOrSample,
+        Cslib.memoize_nil, ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_pure,
+        PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, hok0, hok1,
+        Bool.and_self, ↓reduceIte, _root_.PMF.mem_support_bind_iff, _root_.PMF.mem_support_map_iff,
+        PMF.mem_support_uniformOfFintype, true_and]
+      refine ⟨β, hβ, s, hs, 0, ⟨(0 : ZMod 7), rfl⟩, r, hr, ?_⟩
+      have hm : (if bit = true then m1 else m0) =
+          P.GT.encode d7 (if bit then (1 : ZMod 7) else 0) := by cases bit <;> rfl
+      rw [hm]
+      dsimp only [skKeyGenPair]
+      rw [P.G₀.smul_encode, P.G₁.smul_encode, hct]
+      simp only [Bool.not_false, Bool.and_self, _root_.PMF.mem_support_pure_iff]
+    rw [hEq, PMF.support_pure] at hmem
+    exact Bool.noConfusion hmem
+
+/-- Backdoored word-level encryption that omits the target-group mask whenever
+`mWord == P.pairEncoded (pk.desc, pk.g₁Word, pk.pkWord)`. -/
+private def skEncryptWordBackdoor (P : BiDecodablePairingGroupFamily)
+    (pk : PublicKey P.toPairingGroupFamily) (idTag rNat : ℕ)
+    (mWord : List Bool) : Option CiphertextWord :=
+  match skEncryptWord P pk idTag rNat mWord with
+  | none => none
+  | some ct =>
+    if mWord == P.pairEncoded (pk.desc, pk.g₁Word, pk.pkWord) then
+      some ⟨ct.uWord, mWord⟩
+    else
+      some ct
+
+/-- Selective-ID ROM `IND-sID-CPA` game with `skEncryptWordBackdoor` replacing `skEncrypt`. -/
+private noncomputable def skSelectiveROMGameBackdoor (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (setup : ℕ → PMF P.G₀.Desc)
+    (A : SelectiveIBEAdversaryOf (List Bool) Bool) (bit : Bool) (n : ℕ) : Game := do
+  let d ← setup n
+  let (idStar, st₀) ← ProbComp.eval (A.target n)
+  let (pk, sk) ← ProbComp.eval (skKeyGen P.toPairingGroupFamily n d)
+  let (chOut, s₁) ← ProbOracleComp.runWith (realROHandler P.toPairingGroupFamily idStar sk)
+    (A.choose n st₀ (encPublicKey P.toPairingGroupFamily pk)) ⟨[], false⟩
+  if cm.isElem d chOut.msg₀ && cm.isElem d chOut.msg₁ then
+    let (wStar, c₂) ← realLookupOrSample P.toPairingGroupFamily d idStar s₁.cache
+    let mWord := if bit then chOut.msg₁ else chOut.msg₀
+    let r ← ProbComp.eval (P.G₀.sampleNonzeroExp n pk.desc)
+    match skEncryptWordBackdoor P pk wStar r mWord with
+    | none => return false
+    | some ct =>
+      let (b', s₃) ← ProbOracleComp.runWith (realROHandler P.toPairingGroupFamily idStar sk)
+        (A.guess n chOut.state (encCiphertextWord ct)) ⟨c₂, s₁.queriedTarget⟩
+      return (b' && !s₃.queriedTarget)
+  else
+    return false
+
+/-- 0-query target-group selective adversary breaking `skEncryptWordBackdoor`: extracts `(g₁', pk)`
+from `mpk`, outputs `m₀ := P.pairEncoded (d n, g₁', pk)` and
+`m₁ := P.GT.encode (d n) (P.GT.generator (d n))`, and checks `ct.vWord == m₀`. -/
+private def backdoorTargetAdv (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc) :
+    SelectiveIBEAdversaryOf (List Bool) Bool where
+  target _ := pure ([], [])
+  choose n _ mpk :=
+    let rest := dropDelimited mpk
+    let m₀ := P.pairEncoded (d n, undelimit rest, dropDelimited rest)
+    pure { msg₀ := m₀, msg₁ := P.GT.encode (d n) (P.GT.generator (d n)), state := m₀ }
+  guess _ m₀ ct :=
+    pure (dropDelimited ct == m₀)
+
+private theorem isPPT_backdoorTargetAdv (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
+    (hd : ComputableInPolyTime d encUnary P.G₀.encDesc) :
+    (backdoorTargetAdv P d).IsPPT encBits := by
+  refine ⟨?_, ?_, ?_⟩
+  · dsimp only [backdoorTargetAdv]
+    realize_ppt
+  · dsimp only [backdoorTargetAdv]
+    realize_ppt
+  · dsimp only [backdoorTargetAdv, Encryption.encGuessInput]
+    have hbeq : ∀ a b : List Bool, (a == b) = decide (a = b) := fun a b => beq_eq_decide a b
+    simp only [hbeq]
+    realize_ppt
+
+private theorem skKeyGenPair_pairEncoded (P : PairingGroupFamily) (d : P.G₀.Desc) (β s : ℕ) :
+    let pk := (skKeyGenPair P d β s).1
+    pk = ⟨d, P.G₀.encode d ((β : ZMod (P.G₀.order d)) • P.G₀.generator d),
+      P.G₁.encode d ((s : ZMod (P.G₀.order d)) • P.G₁.generator d)⟩ ∧
+    P.pairEncoded (d, pk.g₁Word, pk.pkWord) =
+      P.GT.encode d (((β : ZMod (P.G₀.order d)) * (s : ZMod (P.G₀.order d))) •
+        P.GT.generator d) := by
+  have hpk : (skKeyGenPair P d β s).1 =
+      ⟨d, P.G₀.encode d ((β : ZMod (P.G₀.order d)) • P.G₀.generator d),
+        P.G₁.encode d ((s : ZMod (P.G₀.order d)) • P.G₁.generator d)⟩ := by
+    simp [skKeyGenPair, P.G₀.smul_encode, P.G₁.smul_encode]
+  exact ⟨hpk, by simp [hpk, P.pairEncoded_encode, P.pair_generator, smul_smul, mul_comm]⟩
+
+private theorem skSelectiveROMGameBackdoor_backdoorTargetAdv
+    (P : BiDecodablePairingGroupFamily) (cm : CanonicalElemMembership P.GT.toFamily)
+    (d : ℕ → P.G₀.Desc) (bit : Bool) (n : ℕ) :
+    skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k))
+        (backdoorTargetAdv P.toPairingGroupFamily d) bit n =
+      (ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))).bind fun β =>
+        (ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))).bind fun s =>
+          let pk := (skKeyGenPair P.toPairingGroupFamily (d n) β s).1
+          let m₀ := P.pairEncoded (d n, pk.g₁Word, pk.pkWord)
+          let mWord := if bit then P.GT.encode (d n) (P.GT.generator (d n)) else m₀
+          (PMF.uniformOfFintype (ZMod (P.G₀.order (d n)))).bind fun z =>
+            (ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))).bind fun r =>
+              match skEncryptWordBackdoor P pk z.val r mWord with
+              | none => PMF.pure false
+              | some ct => PMF.pure (ct.vWord == m₀) := by
+  unfold skSelectiveROMGameBackdoor backdoorTargetAdv skKeyGen
+  simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_pure,
+    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
+    encPublicKey_apply, dropDelimited_encProd, undelimit_encProd_encBits, encBits_apply]
+  refine PMF.bind_congr_on_support _ _ _ fun β _ =>
+    PMF.bind_congr_on_support _ _ _ fun s _ => ?_
+  have hm₀ := (skKeyGenPair_pairEncoded P.toPairingGroupFamily (d n) β s).2
+  have hcm0 : cm.isElem (d n)
+      (P.pairEncoded (d n, (skKeyGenPair P.toPairingGroupFamily (d n) β s).1.g₁Word,
+        (skKeyGenPair P.toPairingGroupFamily (d n) β s).1.pkWord)) = true :=
+    hm₀ ▸ cm.isElem_encode (d n) _
+  simp only [hcm0, cm.isElem_encode, Bool.and_self, ↓reduceIte, realLookupOrSample,
+    Cslib.memoize_nil, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_map,
+    Function.comp_apply, PMF.bind_bind, PMF.pure_bind]
+  refine PMF.bind_congr_on_support _ _ _ fun z _ =>
+    PMF.bind_congr_on_support _ _ _ fun r _ => ?_
+  cases skEncryptWordBackdoor P (skKeyGenPair P.toPairingGroupFamily (d n) β s).1 z.val r
+      (if bit = true then P.GT.encode (d n) (P.GT.generator (d n))
+        else P.pairEncoded (d n, (skKeyGenPair P.toPairingGroupFamily (d n) β s).1.g₁Word,
+          (skKeyGenPair P.toPairingGroupFamily (d n) β s).1.pkWord)) with
+  | none => rfl
+  | some ct =>
+    simp only [encCiphertextWord_apply, dropDelimited_encProd_encBits, Bool.not_false,
+      Bool.and_true]
+
+private theorem skEncryptWordBackdoor_eq_none_of_add_eq_zero (P : BiDecodablePairingGroupFamily)
+    (d : P.G₀.Desc) (β s : ℕ) (z : ZMod (P.G₀.order d)) (r : ℕ) (mWord : List Bool)
+    (hz : (s : ZMod (P.G₀.order d)) + (z.val : ZMod (P.G₀.order d)) = 0) :
+    skEncryptWordBackdoor P (skKeyGenPair P.toPairingGroupFamily d β s).1 z.val r mWord =
+      none := by
+  have hbase0 : P.G₁.add (d, (skKeyGenPair P.toPairingGroupFamily d β s).1.pkWord,
+      P.G₁.smul (d, z.val, P.G₁.toFamily.encode d (P.G₁.generator d))) = P.G₁.encode d 0 := by
+    rw [(skKeyGenPair_pairEncoded P.toPairingGroupFamily d β s).1, P.G₁.smul_encode,
+      P.G₁.add_encode, ← add_smul, hz, zero_smul]
+  rw [skEncryptWordBackdoor, (skEncryptWord_eq_none_iff P _ z.val r mWord).mpr fun h =>
+    h.2.2.2.2.2.2.2 hbase0]
+
+private theorem skEncryptWord_keyGenPair_eq (P : BiDecodablePairingGroupFamily) (n : ℕ)
+    (d : P.G₀.Desc) {β s r : ℕ}
+    (hβ : β ∈ (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).support)
+    (hs : s ∈ (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).support)
+    (hr : r ∈ (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).support)
+    (z : ZMod (P.G₀.order d)) (m : P.GT.Carrier d)
+    (hne : (s : ZMod (P.G₀.order d)) + (z.val : ZMod (P.G₀.order d)) ≠ 0) :
+    skEncryptWord P (skKeyGenPair P.toPairingGroupFamily d β s).1 z.val r (P.GT.encode d m) =
+      some ⟨P.G₁.encode d ((toParams P.toPairingGroupFamily d β).encrypt
+        ((s : ZMod (P.G₀.order d)) • P.G₁.generator d) z.val r m).u,
+        P.GT.encode d ((toParams P.toPairingGroupFamily d β).encrypt
+          ((s : ZMod (P.G₀.order d)) • P.G₁.generator d) z.val r m).v⟩ := by
+  have ⟨hr1, hrq⟩ := P.G₀.mem_support_sampleNonzeroExp n d hr
+  have hct := skEncryptWord_eq P d
+    (P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hβ)
+    (P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hs)
+    (ZMod.val_lt z) (Nat.succ_le_iff.mp hr1) hrq m hne
+  dsimp only at hct
+  rwa [← (skKeyGenPair_pairEncoded P.toPairingGroupFamily d β s).1] at hct
+
+private theorem le_backdoor_false_succ_prob (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ) :
+    1 - (P.G₀.order (d n) : ENNReal)⁻¹ ≤
+      (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k))
+        (backdoorTargetAdv P.toPairingGroupFamily d) false n) true := by
+  have : Fact (P.G₀.order (d n)).Prime := ⟨P.G₀.prime_order (d n)⟩
+  set q := P.G₀.order (d n)
+  rw [skSelectiveROMGameBackdoor_backdoorTargetAdv]
+  refine Probability.PMF.le_bind_apply_on_support _ fun β hβ =>
+    Probability.PMF.le_bind_apply_on_support _ fun s hs => ?_
+  have hm₀ := (skKeyGenPair_pairEncoded P.toPairingGroupFamily (d n) β s).2
+  set pk := (skKeyGenPair P.toPairingGroupFamily (d n) β s).1
+  set m₀ := P.pairEncoded (d n, pk.g₁Word, pk.pkWord)
+  have hstep (z : ZMod q) (r : ℕ)
+      (hr : r ∈ (ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))).support) :
+      (match skEncryptWordBackdoor P pk z.val r m₀ with
+      | none => PMF.pure false
+      | some ct => PMF.pure (ct.vWord == m₀)) = PMF.pure (decide (z ≠ -(s : ZMod q))) := by
+    by_cases hz : (s : ZMod q) + (z.val : ZMod q) = 0
+    · rw [skEncryptWordBackdoor_eq_none_of_add_eq_zero P (d n) β s z r m₀ hz]
+      have hzeq : z = -(s : ZMod q) := by
+        rw [ZMod.natCast_zmod_val] at hz
+        exact eq_neg_of_add_eq_zero_right hz
+      simp [hzeq]
+    · have hne : z ≠ -(s : ZMod q) := fun h =>
+        hz (by rw [ZMod.natCast_zmod_val, h, add_neg_cancel])
+      have hct := skEncryptWord_keyGenPair_eq P n (d n) hβ hs hr z
+        (((β : ZMod q) * (s : ZMod q)) • P.GT.generator (d n)) hz
+      rw [← hm₀] at hct
+      dsimp only [m₀, pk] at hct ⊢
+      simp only [skEncryptWordBackdoor, hct, show (skKeyGenPair _ _ _ _).1.desc = d n from rfl,
+        beq_self_eq_true, ↓reduceIte, decide_eq_true hne]
+  let g : Game :=
+    (PMF.uniformOfFintype (ZMod q)).bind fun z => PMF.pure (decide (z ≠ -(s : ZMod q)))
+  have hbind : ((PMF.uniformOfFintype (ZMod q)).bind fun z =>
+      (ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))).bind fun r =>
+        match skEncryptWordBackdoor P pk z.val r m₀ with
+        | none => PMF.pure false
+        | some ct => PMF.pure (ct.vWord == m₀)) = g :=
+    PMF.bind_congr_on_support _ _ _ fun z _ =>
+      (PMF.bind_congr_on_support _ _ _ fun r hr => hstep z r hr).trans (PMF.bind_const _ _)
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [hbind]
+  have hfalse : g false ≤ (q : ENNReal)⁻¹ := by
+    have heq : g false = ((PMF.uniformOfFintype (ZMod q)).bind fun z =>
+        PMF.pure (decide (z = -(s : ZMod q)))) true := by
+      simp only [g, PMF.bind_apply, PMF.pure_apply]
+      refine tsum_congr fun z => by by_cases h : z = -(s : ZMod q) <;> simp [h]
+    rw [heq]
+    exact (Probability.PMF.uniformOfFintype_bind_pure_apply_true_le fun a ha b hb =>
+      (decide_eq_true_eq.mp ha).trans (decide_eq_true_eq.mp hb).symm).trans_eq (by rw [ZMod.card])
+  have htot : g true + g false = 1 := by
+    simpa [tsum_fintype, Fintype.sum_bool] using PMF.tsum_coe g
+  exact tsub_le_iff_right.mpr (htot ▸ add_le_add le_rfl hfalse)
+
+private theorem backdoor_true_succ_prob_le (P : BiDecodablePairingGroupFamily)
+    (cm : CanonicalElemMembership P.GT.toFamily) (d : ℕ → P.G₀.Desc) (n : ℕ) :
+    (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k))
+      (backdoorTargetAdv P.toPairingGroupFamily d) true n) true ≤
+      2 * ((P.G₀.order (d n) - 1 : ℕ) : ENNReal)⁻¹ + 2 * ((1 / 2 ^ n : ℝ≥0) : ENNReal) := by
+  have hpr : Fact (P.G₀.order (d n)).Prime := ⟨P.G₀.prime_order (d n)⟩
+  set q := P.G₀.order (d n)
+  let sμ := ProbComp.eval (P.G₀.sampleNonzeroExp n (d n))
+  let hit (β s r : ZMod q) : Bool := decide (β * s = 1) || decide (1 + r * β = β * s)
+  let hitGame (μ : PMF (ZMod q)) : Game :=
+    μ.bind fun β => sμ.bind fun s => μ.bind fun r => PMF.pure (hit β (s : ZMod q) r)
+  calc (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k))
+          (backdoorTargetAdv P.toPairingGroupFamily d) true n) true
+      ≤ hitGame (sμ.map Nat.cast) true := by
+        simp only [skSelectiveROMGameBackdoor_backdoorTargetAdv, hitGame, PMF.bind_map,
+          Function.comp_def, ↓reduceIte]
+        refine Probability.PMF.bind_apply_mono_on_support _ true fun β hβ =>
+          Probability.PMF.bind_apply_mono_on_support _ true fun s hs => ?_
+        have hm₀ := (skKeyGenPair_pairEncoded P.toPairingGroupFamily (d n) β s).2
+        rw [PMF.bind_comm]
+        refine Probability.PMF.bind_apply_mono_on_support _ true fun r hr =>
+          Probability.PMF.bind_apply_le_on_support _ fun z _ => ?_
+        by_cases hne : (s : ZMod q) + (z.val : ZMod q) = 0
+        · simp [skEncryptWordBackdoor_eq_none_of_add_eq_zero P (d n) β s z r _ hne]
+        · by_cases hhit : hit (β : ZMod q) s r = true
+          · simpa only [hhit, PMF.pure_apply_self] using PMF.coe_le_one _ _
+          · simp only [hit, Bool.or_eq_true, decide_eq_true_eq, not_or] at hhit
+            have hct := skEncryptWord_keyGenPair_eq P n (d n) hβ hs hr z (P.GT.generator (d n)) hne
+            have hneGT {x : ZMod q} (hx : x ≠ (β : ZMod q) * s) :
+                P.GT.encode (d n) (x • P.GT.generator (d n)) ≠
+                  P.GT.encode (d n) (((β : ZMod q) * s) • P.GT.generator (d n)) :=
+              fun h => hx (P.GT.toFamily.smul_generator_injective (d n) (P.GT.encode_injective _ h))
+            have h1 := one_smul (ZMod q) (P.GT.generator (d n)) ▸ hneGT (Ne.symm hhit.1)
+            have h2 := (by rw [add_smul, one_smul] : (1 + (r : ZMod q) * β) • P.GT.generator (d n) =
+              P.GT.generator (d n) + ((r : ZMod q) * β) • P.GT.generator (d n)) ▸ hneGT hhit.2
+            simp [skEncryptWordBackdoor, hct, show (skKeyGenPair _ _ _ _).1.desc = d n from rfl,
+              hm₀, beq_false_of_ne h1, beq_false_of_ne h2, Params.encrypt, toParams, map_smul,
+              LinearMap.smul_apply, P.pair_generator, smul_smul]
+    _ ≤ hitGame ((PMF.uniformOfFintype (ZMod q)ˣ).map Units.val) true +
+          2 * ((1 / 2 ^ n : ℝ≥0) : ENNReal) := by
+        have h1 := (P.G₀.closeTo_sampleNonzeroExp_units n (d n)).bind fun β _ =>
+          (CloseTo.refl sμ).bind fun s _ => (P.G₀.closeTo_sampleNonzeroExp_units n (d n)).bind
+            fun r _ => CloseTo.refl (PMF.pure (hit β (s : ZMod q) r))
+        simpa only [PMF.toOuterMeasure_apply_singleton] using
+          (h1.mono (le_of_eq (by ring : _ = 2 * ((1 / 2 ^ n : ℝ≥0) : ENNReal)))) {true}
+    _ ≤ 2 * ((q - 1 : ℕ) : ENNReal)⁻¹ + 2 * ((1 / 2 ^ n : ℝ≥0) : ENNReal) := by
+        refine add_le_add ?_ le_rfl
+        simp only [hitGame, PMF.bind_map, Function.comp_def]
+        rw [PMF.bind_comm]
+        refine Probability.PMF.bind_apply_le_on_support _ fun s hs => ?_
+        have hsne := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) hs
+        have hsplit (a b : Bool) :
+            (PMF.pure (a || b)) true ≤ (PMF.pure a) true + (PMF.pure b) true := by
+          cases a <;> cases b <;> simp
+        refine (Probability.PMF.bind_apply_le_add_on_support _ true fun uβ _ =>
+          Probability.PMF.bind_apply_le_add_on_support _ true fun ur _ => hsplit _ _).trans ?_
+        rw [two_mul, ← Nat.totient_prime hpr.out, ← ZMod.card_units_eq_totient]
+        refine add_le_add ?_ (Probability.PMF.bind_apply_le_on_support _ fun uβ _ =>
+          Probability.PMF.uniformOfFintype_bind_pure_apply_true_le fun a ha b hb => Units.ext
+            (mul_right_cancel₀ uβ.ne_zero (add_left_cancel ((decide_eq_true_eq.mp ha).trans
+              (decide_eq_true_eq.mp hb).symm))))
+        simp only [PMF.bind_const]
+        exact Probability.PMF.uniformOfFintype_bind_pure_apply_true_le fun a ha b hb => Units.ext
+          (mul_right_cancel₀ hsne ((decide_eq_true_eq.mp ha).trans (decide_eq_true_eq.mp hb).symm))
+
+/-- Negative backdoor falsification witness: for every `BiDecodablePairingGroupFamily` `P`,
+canonical target-group membership predicate `cm : CanonicalElemMembership P.GT.toFamily`, and
+polynomial-time parameter schedule `d : ℕ → P.G₀.Desc` with `5 ≤ P.G₀.order (d n)`, the 0-query
+strict-PPT target-group adversary `backdoorTargetAdv P.toPairingGroupFamily d` (outputting
+`m₀ = P.pairEncoded (d n, pk.g₁Word, pk.pkWord)` and
+`m₁ = P.GT.encode (d n) (P.GT.generator (d n))`) achieves advantage at least `19 / 80` for all
+`n ≥ 5` against `skSelectiveROMGameBackdoor` (and concretely on `biDecodablePrimePairing` at `d7`),
+refuting target-group `IND-sID-CPA` security of the backdoored game. -/
+example (P : BiDecodablePairingGroupFamily) (cm : CanonicalElemMembership P.GT.toFamily)
+    (d : ℕ → P.G₀.Desc) (hd : ComputableInPolyTime d encUnary P.G₀.encDesc)
+    (hq : ∀ n, 5 ≤ P.G₀.order (d n)) :
+    let adv := backdoorTargetAdv P.toPairingGroupFamily d
+    let adv7 := backdoorTargetAdv biDecodablePrimePairing.toPairingGroupFamily (fun _ => d7)
+    adv.IsPPT encBits ∧
+      (∀ n st mpk, (adv.choose n st mpk).IsQueryBounded 0) ∧
+      (∀ n st ct, (adv.guess n st ct).IsQueryBounded 0) ∧
+      (∀ n, 5 ≤ n → (19 / 80 : ℝ≥0) ≤
+        Game.advantage (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k)) adv false n)
+          (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k)) adv true n)) ∧
+      (¬ ∀ A : SelectiveIBEAdversaryOf (List Bool) Bool, A.IsPPT encBits →
+        Negligible fun n =>
+          Game.advantage (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k)) A false n)
+            (skSelectiveROMGameBackdoor P cm (fun k => PMF.pure (d k)) A true n)) ∧
+      (∀ n, 5 ≤ n → (19 / 80 : ℝ≥0) ≤
+        Game.advantage
+          (skSelectiveROMGameBackdoor biDecodablePrimePairing
+            primeDecodableFields.toCanonicalElemMembership (fun _ => PMF.pure d7) adv7 false n)
+          (skSelectiveROMGameBackdoor biDecodablePrimePairing
+            primeDecodableFields.toCanonicalElemMembership (fun _ => PMF.pure d7) adv7 true n)) ∧
+      (¬ ∀ A : SelectiveIBEAdversaryOf (List Bool) Bool, A.IsPPT encBits →
+        Negligible fun n =>
+          Game.advantage
+            (skSelectiveROMGameBackdoor biDecodablePrimePairing
+              primeDecodableFields.toCanonicalElemMembership (fun _ => PMF.pure d7) A false n)
+            (skSelectiveROMGameBackdoor biDecodablePrimePairing
+              primeDecodableFields.toCanonicalElemMembership (fun _ => PMF.pure d7) A true n)) := by
+  have hadv : ∀ (Q : BiDecodablePairingGroupFamily)
+      (cmQ : CanonicalElemMembership Q.GT.toFamily) (dQ : ℕ → Q.G₀.Desc),
+      (∀ n, 5 ≤ Q.G₀.order (dQ n)) → ∀ n, 5 ≤ n → (19 / 80 : ℝ≥0) ≤
+        Game.advantage
+          (skSelectiveROMGameBackdoor Q cmQ (fun k => PMF.pure (dQ k))
+            (backdoorTargetAdv Q.toPairingGroupFamily dQ) false n)
+          (skSelectiveROMGameBackdoor Q cmQ (fun k => PMF.pure (dQ k))
+            (backdoorTargetAdv Q.toPairingGroupFamily dQ) true n) := by
+    intro Q cmQ dQ hqQ n hn
+    have hF : (4 / 5 : ℝ≥0) ≤
+        (skSelectiveROMGameBackdoor Q cmQ (fun k => PMF.pure (dQ k))
+          (backdoorTargetAdv Q.toPairingGroupFamily dQ) false n).succProbability := by
+      rw [Game.le_succProbability_iff_le_apply_true]
+      refine le_trans ?_ (le_backdoor_false_succ_prob Q cmQ dQ n)
+      have hinv : (Q.G₀.order (dQ n) : ENNReal)⁻¹ ≤ (5 : ENNReal)⁻¹ :=
+        ENNReal.inv_le_inv.mpr (by exact_mod_cast hqQ n)
+      have h45 : ((4 / 5 : ℝ≥0) : ENNReal) = 1 - (5 : ENNReal)⁻¹ := by
+        refine ENNReal.eq_sub_of_add_eq (ENNReal.inv_ne_top.mpr (by norm_num)) ?_
+        change ((4 / 5 : ℝ≥0) : ENNReal) + ((5 : ℝ≥0) : ENNReal)⁻¹ = ((1 : ℝ≥0) : ENNReal)
+        rw [← ENNReal.coe_inv (by norm_num : (5 : ℝ≥0) ≠ 0), ← ENNReal.coe_add]
+        exact congrArg ENNReal.ofNNReal (by norm_num)
+      exact h45 ▸ tsub_le_tsub_left hinv 1
+    have hT : (skSelectiveROMGameBackdoor Q cmQ (fun k => PMF.pure (dQ k))
+          (backdoorTargetAdv Q.toPairingGroupFamily dQ) true n).succProbability ≤
+        (9 / 16 : ℝ≥0) := by
+      rw [Game.succProbability_le_iff_apply_true_le]
+      refine (backdoor_true_succ_prob_le Q cmQ dQ n).trans ?_
+      have hinv4 : ((Q.G₀.order (dQ n) - 1 : ℕ) : ENNReal)⁻¹ ≤ (4 : ENNReal)⁻¹ :=
+        ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.sub_le_sub_right (hqQ n) 1)
+      have hpow : ((1 / 2 ^ n : ℝ≥0) : ENNReal) ≤ ((1 / 2 ^ 5 : ℝ≥0) : ENNReal) :=
+        ENNReal.coe_le_coe.mpr (div_le_div_of_nonneg_left zero_le_one (by positivity)
+          (pow_le_pow_right₀ (by norm_num : (1 : ℝ≥0) ≤ 2) hn))
+      refine (add_le_add (mul_le_mul_of_nonneg_left hinv4 zero_le)
+        (mul_le_mul_of_nonneg_left hpow zero_le)).trans_eq ?_
+      change ((2 : ℝ≥0) : ENNReal) * ((4 : ℝ≥0) : ENNReal)⁻¹ +
+          ((2 : ℝ≥0) : ENNReal) * ((1 / 2 ^ 5 : ℝ≥0) : ENNReal) = ((9 / 16 : ℝ≥0) : ENNReal)
+      rw [← ENNReal.coe_inv (by norm_num : (4 : ℝ≥0) ≠ 0),
+        ← ENNReal.coe_mul, ← ENNReal.coe_mul, ← ENNReal.coe_add]
+      exact congrArg ENNReal.ofNNReal (by norm_num)
+    exact ((tsub_eq_of_eq_add (by norm_num : (4 / 5 : ℝ≥0) = 19 / 80 + 9 / 16)).symm ▸
+      Game.tsub_le_advantage_of_le hF hT)
+  have hbound := hadv P cm d hq
+  have hbound7 := hadv biDecodablePrimePairing primeDecodableFields.toCanonicalElemMembership
+    (fun _ => d7) (fun _ => by decide)
+  refine ⟨isPPT_backdoorTargetAdv P.toPairingGroupFamily d hd,
+    fun _ _ _ => OracleComp.IsCostBounded.pure _ 0,
+    fun _ _ _ => OracleComp.IsCostBounded.pure _ 0,
+    hbound,
+    fun hsec => not_negligible_of_eventually_ge (c := (19 / 80 : ℝ≥0)) (by norm_num)
+      (Filter.eventually_atTop.mpr ⟨5, hbound⟩)
+      (hsec _ (isPPT_backdoorTargetAdv P.toPairingGroupFamily d hd)),
+    hbound7,
+    fun hsec => not_negligible_of_eventually_ge (c := (19 / 80 : ℝ≥0)) (by norm_num)
+      (Filter.eventually_atTop.mpr ⟨5, hbound7⟩)
+      (hsec _ (isPPT_backdoorTargetAdv biDecodablePrimePairing.toPairingGroupFamily (fun _ => d7)
+        (ComputableInPolyTime.const d7)))⟩
 
 end CslibFrontierTests.Crypto.SakaiKasaharaIBE
 
