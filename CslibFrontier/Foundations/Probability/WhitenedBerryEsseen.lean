@@ -58,6 +58,18 @@ private theorem sqrt_inv_sqrt_apply (hS : S.PosDef) (x : EuclideanSpace ℝ ι) 
     Matrix.mul_nonsing_inv _ ((isUnit_iff_isUnit_det _).mp hu), map_one]
   rfl
 
+private theorem inv_sqrt_quadratic (hS : S.PosDef) (x : EuclideanSpace ℝ ι) :
+    let y := toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)⁻¹ x
+    y ⬝ᵥ S *ᵥ y = ‖x‖ ^ 2 := by
+  let A := toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)
+  let y := toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)⁻¹ x
+  have ha : IsSelfAdjoint A := (CFC.sqrt_nonneg S).isSelfAdjoint.map _
+  have he : A y = x := sqrt_inv_sqrt_apply hS x
+  change y ⬝ᵥ S *ᵥ y = _
+  rw [← inner_toEuclideanCLM, ← CFC.sqrt_mul_sqrt_self S hS.posSemidef.nonneg, map_mul]
+  change ⟪y, A (A y)⟫ = _
+  rw [← ContinuousLinearMap.adjoint_inner_left, ha.adjoint_eq, he, real_inner_self_eq_norm_sq]
+
 /-- If the sum of directional second moments is given by the quadratic form of
 `S`, whitening turns that form into the squared Euclidean norm. No independence
 or centering is required for this identity. -/
@@ -74,15 +86,27 @@ theorem sum_integral_sq_inner_inv_sqrt (hS : S.PosDef)
     rwa [ha.adjoint_eq, hw, hw] at h
   change ∑ j, ∫ ω, ⟪t, W (X j ω)⟫ ^ 2 ∂P = _
   simp_rw [hs]
-  rw [hcov, ← inner_toEuclideanCLM, ← CFC.sqrt_mul_sqrt_self S hS.posSemidef.nonneg, map_mul]
-  change ⟪W t, A (A (W t))⟫ = _
-  rw [← ContinuousLinearMap.adjoint_inner_left, ha.adjoint_eq, hw, real_inner_self_eq_norm_sq]
+  rw [hcov]
+  exact inv_sqrt_quadratic hS t
 
-private theorem directional_second_moments (hind : iIndepFun X P)
+/-- A uniform lower bound on the quadratic form gives the corresponding upper
+bound for the inverse square root. -/
+theorem mul_norm_inv_sqrt_le (hS : S.PosDef) {r : ℝ}
+    (h : ∀ t : EuclideanSpace ℝ ι, r ^ 2 * ‖t‖ ^ 2 ≤ t ⬝ᵥ S *ᵥ t)
+    (x : EuclideanSpace ℝ ι) :
+    r * ‖toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)⁻¹ x‖ ≤ ‖x‖ := by
+  have hq := (h _).trans_eq (inv_sqrt_quadratic hS x)
+  rw [← mul_pow] at hq
+  exact le_of_sq_le_sq hq (norm_nonneg _)
+
+omit [DecidableEq ι] in
+/-- The covariance of a sum of independent centered random vectors is positive
+semidefinite. Its quadratic form is the sum of the directional second moments,
+including when the covariance is singular. -/
+theorem posSemidef_and_sum_integral_sq_inner (hind : iIndepFun X P)
     (hL2 : ∀ j, MemLp (X j) 2 P) (hmean : ∀ j, ∫ ω, X j ω ∂P = 0)
-    (hcov : ∀ i k, cov[fun ω => (∑ j, X j ω) i, fun ω => (∑ j, X j ω) k; P] = S i k)
-    (hS : IsUnit S) :
-    S.PosDef ∧ ∀ t : EuclideanSpace ℝ ι, ∑ j, ∫ ω, ⟪t, X j ω⟫ ^ 2 ∂P = t ⬝ᵥ S *ᵥ t := by
+    (hcov : ∀ i k, cov[fun ω => (∑ j, X j ω) i, fun ω => (∑ j, X j ω) k; P] = S i k) :
+    S.PosSemidef ∧ ∀ t : EuclideanSpace ℝ ι, ∑ j, ∫ ω, ⟪t, X j ω⟫ ^ 2 ∂P = t ⬝ᵥ S *ᵥ t := by
   have : IsProbabilityMeasure P := hind.isProbabilityMeasure
   let Z (i : ι) (ω : Ω) := (∑ j, X j ω) i
   have hz (i) : MemLp (Z i) 2 P :=
@@ -91,7 +115,7 @@ private theorem directional_second_moments (hind : iIndepFun X P)
   have he : Matrix.of (fun i k => cov[Z i, Z k; P]) = S := Matrix.ext hcov
   have hpos := posSemidef_covariance hz
   rw [he] at hpos
-  refine ⟨hpos.posDef_iff_isUnit.mpr hS, fun t => ?_⟩
+  refine ⟨hpos, fun t => ?_⟩
   let Y (j : κ) (ω : Ω) := ⟪t, X j ω⟫
   have hy (j) : MemLp (Y j) 2 P := (hL2 j).const_inner _
   have hi : iIndepFun Y P := hind.comp (fun _ x => ⟪t, x⟫) (fun _ => by fun_prop)
@@ -120,8 +144,9 @@ private theorem whitened_data (hind : iIndepFun X P)
       P.real {ω | ∑ j, X j ω ∈ U} - (multivariateGaussian 0 S).real U =
         P.real {ω | ∑ j, Y j ω ∈ A ⁻¹' U} - (stdGaussian _).real (A ⁻¹' U) := by
   have : IsProbabilityMeasure P := hind.isProbabilityMeasure
-  obtain ⟨hp, hv⟩ := directional_second_moments hind
-    (fun j => (hL3 j).mono_exponent (by norm_num)) hmean hcov hS
+  obtain ⟨hps, hv⟩ := posSemidef_and_sum_integral_sq_inner hind
+    (fun j => (hL3 j).mono_exponent (by norm_num)) hmean hcov
+  have hp := hps.posDef_iff_isUnit.mpr hS
   let A := toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)
   let W := toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt S)⁻¹
   refine ⟨hind.comp (fun _ => W) (fun _ => W.continuous.measurable),
@@ -238,8 +263,8 @@ theorem berryEsseen_sum_mem_slab (hind : iIndepFun X P)
     by_cases h : (0 : ℝ) ∈ I <;> simp [ht, h, hn]
   have hAt : A t ≠ 0 := by
     intro h
-    have hp := (directional_second_moments hind (fun j => (hL3 j).mono_exponent (by norm_num))
-      hmean hcov hS).1
+    have hp := (posSemidef_and_sum_integral_sq_inner hind
+      (fun j => (hL3 j).mono_exponent (by norm_num)) hmean hcov).1.posDef_iff_isUnit.mpr hS
     have hinj : Function.Injective A.toLinearMap := LinearMap.injective_iff_surjective.mpr
       fun x => ⟨_, sqrt_inv_sqrt_apply hp x⟩
     exact ht (hinj (h.trans (map_zero A).symm))
