@@ -8,8 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
-public import CslibFrontier.Computability.PCP.Approximation.MaxCSP
+public import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
 import CslibFrontier.Computability.PCP.Encoded.GapTheorem
 
@@ -25,6 +24,8 @@ source clause count.
 
 * `Cslib.Complexity.gapTwoCSP_amplified_power_lower_bounds` gives edge-count lower bounds
   for well-formed 128-label constraint graphs under SH and randomized SH.
+* `Cslib.Complexity.maxTwoCSP_amplified_approximation_power_lower_bounds` gives the corresponding
+  approximation search bounds.
 -/
 
 public section
@@ -85,5 +86,19 @@ theorem gapTwoCSP_amplified_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p <
       (f φ).edges.length ≤ factor ^ Nat.clog 2 budget * (start φ).edges.length := hsize φ
       _ = K * φ.length := by rw [hstartSize, ← Nat.mul_assoc]
       _ ≤ K * (φ.length + 1) := Nat.mul_le_mul_left _ (Nat.le_succ _)
+
+/-- On well-formed 128-label graphs, a labelling retaining more than `1 - 1 / 2 ^ 61` of the
+optimum cannot be found under SH in the deterministic edge-count time bound or under randomized
+SH in the corresponding bounded-error time bound. -/
+theorem maxTwoCSP_amplified_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / 2 ^ 61 < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxTwoCSPOverInPowerExpTime
+      (encProd encBool (encPi encBool) : (Bool × (Fin 6 → Bool)) ↪ List Bool) ρ 0 p) ∧
+    (rSH → ¬ApproximatesMaxTwoCSPOverInPowerExpTime
+      (encProd encBool (encPi encBool) : (Bool × (Fin 6 → Bool)) ↪ List Bool) ρ (1 / 3) p) := by
+  have hs : (1 - 1 / 2 ^ 61 : ℝ) < 1 := by norm_num
+  obtain ⟨hdet, hrand⟩ := gapTwoCSP_amplified_power_lower_bounds hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hs hρ),
+    fun hrSH h => hrand hrSH (h.solves_gap (E := ErrorModel.bounded) hs hρ)⟩
 
 end Cslib.Complexity

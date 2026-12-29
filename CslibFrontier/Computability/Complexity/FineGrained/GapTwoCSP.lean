@@ -33,8 +33,9 @@ approximation outputs on satisfiable graphs from every labelling on no-instances
 
 ## Main definitions
 
-* `Cslib.Complexity.ApproximatesMaxTwoCSPInPowerExpTime` specifies approximation by a list
-  of vertex labels on well-formed eight-label constraint graphs.
+* `Cslib.Complexity.ApproximatesMaxTwoCSPOverInPowerExpTime` specifies approximation by a list
+  of vertex labels on well-formed constraint graphs over an encoded alphabet.
+* `Cslib.Complexity.ApproximatesMaxTwoCSPInPowerExpTime` specializes this to eight labels.
 
 ## Main results
 
@@ -42,6 +43,8 @@ approximation outputs on satisfiable graphs from every labelling on no-instances
   for well-formed constraint graphs over eight labels under SH and randomized SH.
 * `Cslib.Complexity.gapTwoCSP_eightLabels_vertexCount_power_lower_bounds` gives the decision
   lower bounds in the number of declared vertices.
+* `Cslib.Complexity.ApproximatesMaxTwoCSPOverInPowerExpTime.solves_gap` converts approximation
+  search to gap decision over an encoded alphabet.
 * `Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds` gives the
   approximation search bounds in the edge count.
 * `Cslib.Complexity.maxTwoCSP_eightLabels_vertexCount_approximation_power_lower_bounds` gives
@@ -121,46 +124,59 @@ theorem gapTwoCSP_eightLabels_vertexCount_power_lower_bounds {s p : ℝ}
   omega
 
 /-- Return a labelling retaining at least the fraction `ρ` of the optimum satisfied fraction,
-with failure probability at most `ε`, on every well-formed eight-label graph. Missing entries
-are interpreted as the all-false label. Time is exponential in the `p`-th power of the specified
+with failure probability at most `ε`, on every well-formed graph over the encoded alphabet.
+Missing entries use the default alphabet symbol. Time is exponential in the `p`-th power of the
 graph measure, with polynomial overhead in the graph encoding length. The default measure counts
 listed edges. -/
-@[expose] def ApproximatesMaxTwoCSPInPowerExpTime (ρ ε p : ℝ)
-    (measure : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) → ℕ := fun g => g.edges.length) :
+@[expose] def ApproximatesMaxTwoCSPOverInPowerExpTime {α : Type} [Fintype α] [Inhabited α]
+    (alphabet : α ↪ List Bool) (ρ ε p : ℝ)
+    (measure : Graph (α → α → Bool) → ℕ := fun g => g.edges.length) :
     Prop :=
   SearchesWithErrorInPowerExpTime
-    {g : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) | g.WellFormed}
-    (fun g (labels : List (Fin 3 → Bool)) => ρ * (1 - (g.toGraph id).unsatVal) ≤
-      1 - (g.toGraph id).unsatFrac (fun v => labels.getD v (fun _ => false)))
-    (Graph.encoding encConstraintTable) (encList (encPi encBool)) ε measure p
+    {g : Graph (α → α → Bool) | g.WellFormed}
+    (fun g (labels : List α) => ρ * (1 - (g.toGraph id).unsatVal) ≤
+      1 - (g.toGraph id).unsatFrac (fun v => labels.getD v default))
+    (Graph.encoding encConstraintTable) (encList alphabet) ε measure p
 
-private def passesCutoff (num den : ℕ) (x : Graph (Label → Label → Bool) × List Label) : Bool :=
+/-- The eight-label approximation predicate, with missing entries interpreted as all-false. -/
+abbrev ApproximatesMaxTwoCSPInPowerExpTime (ρ ε p : ℝ)
+    (measure : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) → ℕ := fun g => g.edges.length) :
+    Prop :=
+  ApproximatesMaxTwoCSPOverInPowerExpTime (encPi encBool : (Fin 3 → Bool) ↪ List Bool) ρ ε p measure
+
+private def passesCutoff {α : Type} [Inhabited α] (num den : ℕ)
+    (x : Graph (α → α → Bool) × List α) : Bool :=
   decide (den * (x.1.edges.countP fun e =>
-    !e.constraint (x.2.getD e.src (fun _ => false)) (x.2.getD e.dst (fun _ => false))) ≤
+    !e.constraint (x.2.getD e.src default) (x.2.getD e.dst default)) ≤
     num * x.1.edges.length)
 
-private example : passesCutoff 1 2 (⟨0, []⟩, []) = true := by decide
+private example : passesCutoff (α := Label) 1 2 (⟨0, []⟩, []) = true := by decide
 
 private example :
-    passesCutoff 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, [fun _ => true]) = true ∧
-      passesCutoff 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, []) = false := by decide
+    passesCutoff (α := Label) 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, [fun _ => true]) = true ∧
+      passesCutoff (α := Label) 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, []) = false := by decide
 
-private theorem computableInPolyTime_passesCutoff (num den : ℕ) :
+private theorem computableInPolyTime_passesCutoff {α : Type} [Fintype α] [Inhabited α]
+    (alphabet : α ↪ List Bool) (num den : ℕ) :
     ComputableInPolyTime (passesCutoff num den)
-      (encProd (Graph.encoding encConstraintTable) (encList (encPi encBool))) encBool := by
-  have hEval := Graph.isPolyTime_constraintTableEval (α := Label) (encPi encBool)
+      (encProd (Graph.encoding encConstraintTable) (encList alphabet)) encBool := by
+  have hEval := Graph.isPolyTime_constraintTableEval alphabet
   polytime [passesCutoff]
 
-private theorem ApproximatesMaxTwoCSPInPowerExpTime.solves_gap {ρ s p : ℝ} {E : ErrorModel}
-    {measure : Graph (Label → Label → Bool) → ℕ}
-    (h : ApproximatesMaxTwoCSPInPowerExpTime ρ E.yesErr p measure) (hs : s < 1) (hgap : s < ρ) :
-    SolvesWithErrorInPowerExpTime ((GapTwoCSP Label s).restrict {g | g.WellFormed})
+/-- A score test for one approximation output solves the gap problem when the retained
+fraction exceeds soundness. It preserves the graph measure and the seed and error bounds. -/
+theorem ApproximatesMaxTwoCSPOverInPowerExpTime.solves_gap
+    {α : Type} [Fintype α] [Inhabited α] {alphabet : α ↪ List Bool}
+    {ρ s p : ℝ} {E : ErrorModel} {measure : Graph (α → α → Bool) → ℕ}
+    (h : ApproximatesMaxTwoCSPOverInPowerExpTime alphabet ρ E.yesErr p measure)
+    (hs : s < 1) (hgap : s < ρ) :
+    SolvesWithErrorInPowerExpTime ((GapTwoCSP α s).restrict {g | g.WellFormed})
       (Graph.encoding encConstraintTable) E measure p := by
   obtain ⟨num, den, hden, hlo, hhi⟩ :=
     exists_nat_div_nat_btwn (sub_pos.mpr hs) (show 1 - ρ < 1 - s by linarith)
   have hdenR : (0 : ℝ) < den := Nat.cast_pos.mpr hden
   refine SearchesWithErrorInPowerExpTime.solvesWithError h (fun _ hg => hg.2)
-    (computableInPolyTime_passesCutoff num den) ?_ ?_
+    (computableInPolyTime_passesCutoff alphabet num den) ?_ ?_
   · intro g hg labels hgood
     have hzero := (g.toGraph id).unsatVal_eq_zero_iff.mpr (mem_yes_GapTwoCSP.mp hg.1)
     by_cases hm : g.edges.length = 0
@@ -175,7 +191,7 @@ private theorem ApproximatesMaxTwoCSPInPowerExpTime.solves_gap {ρ s p : ℝ} {E
     nlinarith [mul_le_mul_of_nonneg_left hfrac hdenR.le]
   · intro g hg labels
     have hfrac := ((mem_no_GapTwoCSP hs).mp hg.1).trans
-      ((g.toGraph id).unsatVal_le (fun v => labels.getD v (fun _ => false)))
+      ((g.toGraph id).unsatVal_le (fun v => labels.getD v default))
     simp only [Graph.unsatFrac_toGraph, id_eq] at hfrac
     have hm : g.edges.length ≠ 0 := fun hm => by
       simp only [hm, Nat.cast_zero, div_zero] at hfrac
