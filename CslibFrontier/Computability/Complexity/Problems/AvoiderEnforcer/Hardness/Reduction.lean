@@ -21,7 +21,7 @@ enforcer moves first. The avoider wins the instance exactly when the formula is 
 correctness of an adaptation of the gadget reduction in the proof of [Gledel and Oijid, Theorem
 2][GledelOijid2023], with the enforcer moving first, existential-first formulas in any CNF, and
 `10n + 2` cells, as described in the construction module. Its polynomial time and the hardness
-statement are left to the module that states them.
+statements are in `Cslib.Complexity.AvoiderEnforcer_pspaceComplete` and the results after it.
 
 ## Main results
 
