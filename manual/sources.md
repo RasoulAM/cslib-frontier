@@ -7598,6 +7598,16 @@ Tao Jiang and B. Ravikumar.
 *SIAM Journal on Computing* 22(6), 1117–1141, 1993 (bibliography key `JiangRavikumar1993`). https://doi.org/10.1137/0222067 . Bibliographic metadata from `references.bib`; the full journal PDF was not inspected on disk in this pass.
 Cited in [Reduction.lean](../CslibFrontier/Computability/Complexity/Problems/MinCC/Reduction.lean) alongside [hiraharailangoloff2025](#hiraharailangoloff2025) for the vertex-cover-to-rectangle-cover reduction gadget.
 
+<a id="jls21"></a>
+## jls21
+
+Aayush Jain, Huijia Lin and Amit Sahai.
+"Indistinguishability Obfuscation from Well-Founded Assumptions."
+*Proceedings of the 53rd Annual ACM SIGACT Symposium on Theory of Computing (STOC 2021)*, 60-73, ACM, 2021 (bibliography key `JainLinSahai2021`). https://doi.org/10.1145/3406325.3451093 ; preprint arXiv:2008.09317v1, https://arxiv.org/pdf/2008.09317v1 (August 18, 2020; submitted August 21, 2020; 42 PDF pages, printed pp. 1-40; SHA-256 `1c9a39a7df97a88c7a4f1c5b6a2120b23ba6fb70786474758c7607dddc32a3f4`).
+Checked firsthand on 2026-12-29 UTC against arXiv:2008.09317v1 (printed pages with PDF pages in parentheses): §1.1 (p. 2 / PDF p. 4, the SXDH assumption on asymmetric bilinear groups `G_1, G_2, G_T` of prime order `p` with canonical generators `g_1, g_2` and DDH in both `G_1` and `G_2`), §2 Definition 2.1 (p. 5 / PDF p. 7, `(T, ε)`-indistinguishability and sub-exponential indistinguishability at `T(λ) = 2^{λ^c}` for some constant `c > 0`), §5 Theorem 5.2 (p. 21 / PDF p. 23, 1-key weakly selective NC0 FE from sub-exponential SXDH, LWE, and perturbation resilient generators over an efficiently samplable `λ`-bit prime `p`), §5 Theorem 5.5 (p. 22 / PDF p. 24, main sub-exponential iO theorem from sub-exponential SXDH, LWE, LPN, and NC0 PRGs), Appendix B Ingredients (p. 38 / PDF p. 40, efficiently computable prime modulus `p = p(λ) = O(2^λ)` and bilinear-group PHFE from SXDH), and Appendix B `Dec(sk, ct)` (p. 40 / PDF p. 42, target-group brute-force discrete logarithm over polynomially bounded exponents `y_j + 2 e'_j`).
+The published STOC 2021 proceedings PDF was not inspected locally; all module and inventory locators follow arXiv:2008.09317v1.
+Cited by [SXDH.lean](../CslibFrontier/Crypto/Computational/Pairing/SXDH.lean), [SubExpMDDH.lean](../CslibFrontier/Crypto/Computational/Pairing/SubExpMDDH.lean), and [BoundedDLog.lean](../CslibFrontier/Crypto/Computational/Pairing/BoundedDLog.lean).
+
 <a id="jnvwy2020lowindividualdegree"></a>
 ## jnvwy2020lowindividualdegree
 
