@@ -249,8 +249,9 @@ theorem ckksMulRescaleResidues_eq {d q q' ℓ : ℕ} (b : ℕ) (rlk : KeySwitchK
         (ctResidues ct₁) (ctResidues ct₂)).1.length = d ∧
         (mulRelinResidues d 0 b ℓ (kskResidues rlk)
           (ctResidues ct₁) (ctResidues ct₂)).2.length = d := by
-      simp [mulRelinResidues, relinResidues, ctSubResidues, keySwitchResidues, ctTensorResidues,
-        subResidues, padResidues, negacyclicMulResidues, negacyclicInnerResidues]
+      simp [mulRelinResidues, relinResidues, ctSubResidues, keySwitchResidues,
+        keySwitchWithResidues, ctTensorResidues, subResidues, padResidues,
+        negacyclicMulResidues, negacyclicInnerResidues]
     refine Prod.ext ?_ ?_
     · rw [ckksMulRescaleResidues, ctModSwitchResidues, hlen _ hmul_len.1]
       exact List.ext_getElem (by simp [ctResidues, polyResidues]) fun _ _ _ => by
