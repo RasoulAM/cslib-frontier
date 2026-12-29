@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
+import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -565,6 +566,22 @@ register_result "sh-max-cut-search-approximation" where
     same bound with failure probability at most one third. The unweighted graph measure m \
     counts distinct edges of the induced simple graph. The running time includes seed \
     preparation and holds on every seed."
+
+register_result "sh-gap-two-csp-eight-labels" where
+  title := "Eight-label gap 2-CSP edge-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapTwoCSP_eightLabels_power_lower_bounds]
+  scope := "For well-formed eight-label constraint graphs, distinguish satisfiable instances \
+    from those in which every labelling satisfies at most an s fraction of the listed constraints, \
+    for 1 − 1/(9 · 2^77) ≤ s < 1. Under SH and randomized SH respectively, deterministic and \
+    bounded-error seeded multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial \
+    in the input encoding length for 0 < p < 1, with m the number of listed constraints."
 
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
