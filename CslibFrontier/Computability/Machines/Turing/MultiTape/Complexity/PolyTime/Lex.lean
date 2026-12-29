@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 public import Mathlib.Data.List.Lex
 import CslibFrontier.Foundations.Data.List.Lex
 import CslibFrontier.Tactic.PolyTime
@@ -24,6 +25,11 @@ with `false < true`).
 
 * `Turing.MultiTapeTM.ComputableInPolyTime.list_lex_le`: `decide (x ≤ y)` for the lexicographic
   order on framed lists is polynomial-time given a polynomial-time strict element comparison.
+* `Turing.MultiTapeTM.ComputableInPolyTime.list_lex_le_of_le`: `decide (x ≤ y)` on framed lists
+  from a polynomial-time non-strict element comparison `≤`.
+* `Turing.MultiTapeTM.ComputableInPolyTime.list_lex_le_unary`,
+  `Turing.MultiTapeTM.ComputableInPolyTime.list_lex_le_list_unary`: lexicographic `≤` on unary
+  `List ℕ` and `List (List ℕ)`.
 * `Turing.MultiTapeTM.ComputableInPolyTime.bits_lex_le`: `decide (x ≤ y)` for the lexicographic
   order on bit strings is polynomial-time.
 -/
@@ -78,6 +84,43 @@ theorem ComputableInPolyTime.list_lex_le {α : Type} [LinearOrder α] {encA : α
   exact (optionElimWithInput (body := fun _ (p : α × α) => decide (p.1 < p.2))
     hfind hlen (hlt.comp (snd _ _))).of_enc_eq fun p =>
     congrArg encBool (lexLe_eq_decide p.1 p.2).symm
+
+/-- **Lexicographic comparison of framed lists** is polynomial-time whenever non-strict element
+comparison `≤` is polynomial-time. -/
+theorem ComputableInPolyTime.list_lex_le_of_le {α : Type} [LinearOrder α] {encA : α ↪ List Bool}
+    (hle : ComputableInPolyTime (fun p : α × α => decide (p.1 ≤ p.2))
+      (encProd encA encA) encBool) :
+    ComputableInPolyTime (fun p : List α × List α => decide (p.1 ≤ p.2))
+      (encProd (encList encA) (encList encA)) encBool := by
+  have hne : ComputableInPolyTime (fun p : α × α => decide (p.1 ≠ p.2))
+      (encProd encA encA) encBool := by
+    have heq := decide_eq' (fst encA encA) (snd encA encA)
+    simpa only [ne_eq, _root_.decide_not, Function.comp_def] using bool_not.comp heq
+  have hcmp : ComputableInPolyTime
+      (fun p : α × α => decide (p.1 ≤ p.2) && decide (p.1 ≠ p.2))
+      (encProd encA encA) encBool :=
+    bool_and.comp (hle.prod hne)
+  have hlt : ComputableInPolyTime
+      (fun p : α × α => @decide (p.1 < p.2) (LinearOrder.toDecidableLT p.1 p.2))
+      (encProd encA encA) encBool :=
+    hcmp.of_enc_eq fun p => congrArg encBool <| by
+      rw [Bool.eq_iff_iff, Bool.and_eq_true,
+        @decide_eq_true_iff _ (LinearOrder.toDecidableLT p.1 p.2),
+        decide_eq_true_eq, decide_eq_true_eq]
+      exact lt_iff_le_and_ne
+  exact list_lex_le hlt
+
+/-- **Lexicographic comparison of unary `List ℕ`** is polynomial-time. -/
+theorem ComputableInPolyTime.list_lex_le_unary :
+    ComputableInPolyTime (fun p : List ℕ × List ℕ => decide (p.1 ≤ p.2))
+      (encProd (encList encUnary) (encList encUnary)) encBool :=
+  list_lex_le unary_lt
+
+/-- **Lexicographic comparison of unary `List (List ℕ)`** is polynomial-time. -/
+theorem ComputableInPolyTime.list_lex_le_list_unary :
+    ComputableInPolyTime (fun p : List (List ℕ) × List (List ℕ) => decide (p.1 ≤ p.2))
+      (encProd (encList (encList encUnary)) (encList (encList encUnary))) encBool :=
+  list_lex_le_of_le list_lex_le_unary
 
 /-- **Lexicographic comparison of bit strings** is polynomial-time. -/
 theorem ComputableInPolyTime.bits_lex_le :

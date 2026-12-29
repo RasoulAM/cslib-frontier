@@ -898,15 +898,17 @@ private theorem daryCol_const_of_invariant {V₂ : Finset (Finset α)}
   omega
 
 omit [DecidableEq α] in
-private theorem nbr_injOn {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
-    (d : ℕ) : Set.InjOn (nbr V₂ A) (tfDeg V₁ V₂ A d) := fun x hx y hy hxy =>
+/-- Neighborhood sets are injective on each twin-free degree class `tfDeg V₁ V₂ A d`. -/
+theorem nbr_injOn {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool} (d : ℕ) :
+    Set.InjOn (nbr V₂ A) (tfDeg V₁ V₂ A d) := fun x hx y hy hxy =>
   let ⟨hx₁, hxtw, _⟩ := mem_tfDeg.mp (mem_coe.mp hx)
   card_le_one.mp hxtw.le x (self_mem_bipTwinClass hx₁) y <|
     mem_bipTwinClass.mpr ⟨(mem_tfDeg.mp (mem_coe.mp hy)).1, fun s hs =>
       Bool.eq_iff_iff.mpr (by simpa [mem_nbr, hs] using congrArg (s ∈ ·) hxy)⟩
 
 omit [DecidableEq α] in
-private theorem bounds_of_mem_bigDegs {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
+/-- Every degree `d₁ ∈ bigDegs t V₁ V₂ A` satisfies `2 ≤ d₁` and `d₁ + 2 ≤ |V₂|` under `BInv`. -/
+theorem bounds_of_mem_bigDegs {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
     {A : α → Finset α → Bool} (h : BInv t V₁ V₂ A) {d₁ : ℕ} (hd : d₁ ∈ bigDegs t V₁ V₂ A) :
     2 ≤ d₁ ∧ d₁ + 2 ≤ V₂.card := by
   classical
@@ -928,16 +930,17 @@ private theorem bounds_of_mem_bigDegs {t : ℕ} {V₁ : Finset α} {V₂ : Finse
       · rw [show V₂.card = d₁ + 1 by omega, Nat.choose_succ_self_right]; omega
   omega
 
-private theorem fOf_mem {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
-    {d₁ : ℕ} {x : α} (hx : x ∈ tfDeg V₁ V₂ A d₁) :
-    fOf V₂ A d₁ x ∈ V₂.powersetCard (sOf V₂.card d₁) := by
+/-- `fOf V₂ A d₁` maps `tfDeg V₁ V₂ A d₁` into `sOf`-element subsets of `V₂`. -/
+theorem fOf_mem {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool} {d₁ : ℕ}
+    {x : α} (hx : x ∈ tfDeg V₁ V₂ A d₁) : fOf V₂ A d₁ x ∈ V₂.powersetCard (sOf V₂.card d₁) := by
   have hc : (nbr V₂ A x).card = d₁ := (mem_tfDeg.mp hx).2.2
   have hsub : nbr V₂ A x ⊆ V₂ := filter_subset _ _
   rw [mem_powersetCard, fOf, sOf]
   split_ifs <;> [exact ⟨sdiff_subset, by rw [card_sdiff_of_subset hsub, hc]⟩; exact ⟨hsub, hc⟩]
 
-private theorem fOf_injOn {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
-    (d₁ : ℕ) : Set.InjOn (fOf V₂ A d₁) (tfDeg V₁ V₂ A d₁) := fun x hx y hy hxy => by
+/-- `fOf V₂ A d₁` is injective on `tfDeg V₁ V₂ A d₁`. -/
+theorem fOf_injOn {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool} (d₁ : ℕ) :
+    Set.InjOn (fOf V₂ A d₁) (tfDeg V₁ V₂ A d₁) := fun x hx y hy hxy => by
   refine nbr_injOn d₁ hx hy ?_
   rw [fOf, fOf] at hxy
   split_ifs at hxy
@@ -946,7 +949,8 @@ private theorem fOf_injOn {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α
   · exact hxy
 
 omit [DecidableEq α] in
-private theorem six_le_of_not_isBase {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
+/-- Outside the base case (`¬ IsBase t |V₂|`), `BInv` implies `6 ≤ |V₂|`. -/
+theorem six_le_of_not_isBase {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
     {A : α → Finset α → Bool} (h : BInv t V₁ V₂ A) (hb : ¬ IsBase t V₂.card) : 6 ≤ V₂.card := by
   rw [isBase_iff] at hb
   have hvpos : 0 < V₂.card := Nat.pos_of_ne_zero fun hv0 => hb (by simp [hv0])
@@ -984,17 +988,17 @@ private theorem johnson_valid {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finse
     fun T hT => mem_image.mp (heq.symm ▸ hT)⟩
 
 omit [DecidableEq α] in
-private theorem two_le_arity {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
-    {A : α → Finset α → Bool} (h : BInv t V₁ V₂ A) (hb : ¬ IsBase t V₂.card) {d₁ : ℕ}
-    (hd : d₁ ∈ bigDegs t V₁ V₂ A) : 2 ≤ arity V₂.card (sOf V₂.card d₁) (tfDeg V₁ V₂ A d₁).card := by
+/-- Outside the base case, the `d`-ary WL arity for any `d₁ ∈ bigDegs` is at least `2`. -/
+theorem two_le_arity {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
+    (h : BInv t V₁ V₂ A) (hb : ¬ IsBase t V₂.card) {d₁ : ℕ} (hd : d₁ ∈ bigDegs t V₁ V₂ A) :
+    2 ≤ arity V₂.card (sOf V₂.card d₁) (tfDeg V₁ V₂ A d₁).card := by
   obtain ⟨hd2, hdv⟩ := bounds_of_mem_bigDegs h hd
   have : 2 ≤ sOf V₂.card d₁ := by unfold sOf; split_ifs <;> omega
   have := six_le_of_not_isBase h hb
   have := (mem_bigDegs.mp hd).2
   have := h.v_le
   have : 0 < Nat.clog V₂.card (tfDeg V₁ V₂ A d₁).card := Nat.clog_pos (by omega) (by omega)
-  rw [arity]
-  omega
+  exact le_min (by omega) (by omega)
 
 /-- **Ray-Chaudhuri-Wilson twin bound for uniform hypergraphs**: if `H` is a proper `s`-uniform
 hypergraph on `V₂` (`1 < |H|`, `|H| ≠ |V₂|.choose s`) with
@@ -1049,9 +1053,10 @@ theorem card_bigTwins_daryCol_lt {V₂ : Finset (Finset α)} {H : Finset (Finset
     · rw [min_eq_right h3.le, Nat.choose_symm hsv] at hrcw
       exact hHproper (le_antisymm hHle hrcw)
 
-private theorem bigTwins_card_lt {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)}
-    {A : α → Finset α → Bool} (h : BInv t V₁ V₂ A) (hb : ¬ IsBase t V₂.card) {d₁ : ℕ}
-    (hd : d₁ ∈ bigDegs t V₁ V₂ A)
+/-- Outside the base case and Johnson equality, `bigTwins` of the `d`-ary hypergraph coloring has
+cardinality strictly less than `|V₂|`. -/
+theorem bigTwins_card_lt {t : ℕ} {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
+    (h : BInv t V₁ V₂ A) (hb : ¬ IsBase t V₂.card) {d₁ : ℕ} (hd : d₁ ∈ bigDegs t V₁ V₂ A)
     (hJ : (tfDeg V₁ V₂ A d₁).card ≠ V₂.card.choose (sOf V₂.card d₁)) :
     (bigTwins V₂ (daryCol V₂ ((tfDeg V₁ V₂ A d₁).image (fOf V₂ A d₁))
       (arity V₂.card (sOf V₂.card d₁) (tfDeg V₁ V₂ A d₁).card))).card < V₂.card := by
@@ -1103,15 +1108,15 @@ private abbrev inlE : α ↪ α ⊕ Finset α := ⟨Sum.inl, Sum.inl_injective�
 private abbrev inrE : Finset α ↪ α ⊕ Finset α := ⟨Sum.inr, Sum.inr_injective⟩
 
 omit [DecidableEq α] in
-private theorem dominant_fiber_eq {β : Type*} {S : Finset β} {f : β → ℕ} {k : ℕ}
-    (hk : S.card < 2 * k + 2) {s₀ : β} (hbig : k < (S.filter fun y => f y = f s₀).card) :
-    (S.filter fun y => k < (S.filter fun z => f z = f y).card) =
-      S.filter fun y => f y = f s₀ := by
+/-- When `|S| < 2 * k + 2`, any fiber of `f` of size `> k` is the unique such fiber in `S`. -/
+theorem dominant_fiber_eq {β : Type*} {S : Finset β} {f : β → ℕ} {k : ℕ} (hk : S.card < 2 * k + 2)
+    {s₀ : β} (hbig : k < (S.filter fun y => f y = f s₀).card) :
+    (S.filter fun y => k < (S.filter fun z => f z = f y).card) = S.filter fun y => f y = f s₀ := by
   classical
   refine filter_congr fun y _ => ⟨fun hy => ?_, fun he => by simpa only [he] using hbig⟩
   by_contra hne
-  have hdisj := disjoint_filter (s := S) (p := fun z => f z = f y) (q := fun z => f z = f s₀)
-    |>.mpr fun _ _ h1 h2 => hne (h1.symm.trans h2)
+  have hdisj : Disjoint (S.filter fun z => f z = f y) (S.filter fun z => f z = f s₀) :=
+    disjoint_filter.mpr fun _ _ h1 h2 => hne (h1.symm.trans h2)
   have hsub := union_subset (filter_subset (fun z => f z = f y) S)
     (filter_subset (fun z => f z = f s₀) S)
   finset_card
@@ -1433,9 +1438,9 @@ private theorem base_valid [DecidableEq α] {t : ℕ} {V₁ : Finset α} {V₂ :
     let ⟨hy₁, hye⟩ := mem_filter.mp hy
     mem_bipTwinClass.mpr ⟨hy₁, nbrCode_eq hl hye.symm⟩).trans (h.twin_le x hx)
 
-private theorem bipTwinClass_tfDeg {V₁ : Finset α} {V₂ : Finset (Finset α)}
-    {A : α → Finset α → Bool} {d : ℕ} {x : α} (hx : x ∈ tfDeg V₁ V₂ A d) :
-    bipTwinClass (tfDeg V₁ V₂ A d) V₂ A x = {x} :=
+/-- Every point of `tfDeg V₁ V₂ A d` has singleton bipartite twin class inside `tfDeg V₁ V₂ A d`. -/
+theorem bipTwinClass_tfDeg {V₁ : Finset α} {V₂ : Finset (Finset α)} {A : α → Finset α → Bool}
+    {d : ℕ} {x : α} (hx : x ∈ tfDeg V₁ V₂ A d) : bipTwinClass (tfDeg V₁ V₂ A d) V₂ A x = {x} :=
   let ⟨hx₁, hxtw, _⟩ := mem_tfDeg.mp hx
   Subset.antisymm (fun y hy => let ⟨hy₁, hy₂⟩ := mem_bipTwinClass.mp hy
     mem_singleton.mpr (card_le_one.mp hxtw.le y
