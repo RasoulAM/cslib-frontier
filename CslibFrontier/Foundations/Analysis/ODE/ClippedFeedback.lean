@@ -182,6 +182,21 @@ theorem continuous_field (hg : ∀ k, Continuous (g k)) : Continuous (field A B 
   ((continuous_const.matrix_mulVec continuous_id).add (continuous_const.matrix_mulVec
     (continuous_pi fun k => (hg k).comp (by fun_prop)))).add continuous_const
 
+/-- The field of the system is Lipschitz when the feedback laws are. -/
+theorem exists_lipschitzWith_field {L : m → ℝ≥0} (hg : ∀ k, LipschitzWith (L k) (g k)) :
+    ∃ Kf, LipschitzWith Kf (field A B C g f e) := by
+  let LA := A.mulVecLin.toContinuousLinearMap
+  let LB := B.mulVecLin.toContinuousLinearMap
+  let LC := C.mulVecLin.toContinuousLinearMap
+  have hw : LipschitzWith (Finset.univ.sup L * ‖LC‖₊) fun x k => g k (e k - LC x k) := by
+    refine LipschitzWith.of_dist_le_mul fun x y => (dist_pi_le_iff (by positivity)).2 fun k => ?_
+    refine ((hg k).dist_le_mul _ _).trans ?_
+    rw [dist_sub_left, NNReal.coe_mul, mul_assoc]
+    refine mul_le_mul (NNReal.coe_le_coe.2 (Finset.le_sup (Finset.mem_univ k))) ?_ dist_nonneg
+      (NNReal.coe_nonneg _)
+    exact (dist_le_pi_dist _ _ k).trans (LC.lipschitzWith.dist_le_mul x y)
+  exact ⟨_, (LA.lipschitzWith.add (LB.lipschitzWith.comp hw)).add (LipschitzWith.const f)⟩
+
 /-- For locally Lipschitz laws the field is Lipschitz on every ball. -/
 theorem exists_lipschitzOnWith_field (hl : ∀ k, LocallyLipschitz (g k)) (R : ℝ) :
     ∃ K, LipschitzOnWith K (field A B C g f e) (Metric.closedBall 0 R) := by

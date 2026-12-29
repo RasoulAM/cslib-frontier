@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.Electrical.ClampedNetlistRefutation
 public import CslibFrontier.Languages.Electrical.SeveralClamps
+import CslibFrontier.Languages.Electrical.CircuitState
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
 import Mathlib.LinearAlgebra.Matrix.Integer
 
@@ -143,23 +144,6 @@ private theorem ofLists_modeRows (γ : Fin K.length → ℚ) :
   ext i j
   simp
 
-/-- The field of the system is Lipschitz when the laws of the clamps are. -/
-private theorem exists_lipschitzWith_field {n m : Type*} [Fintype n] [Fintype m]
-    {A : Matrix n n ℝ} {B : Matrix n m ℝ} {C : Matrix m n ℝ} {g : m → ℝ → ℝ} {L : m → ℝ≥0}
-    (hg : ∀ k, LipschitzWith (L k) (g k)) (f : n → ℝ) (e : m → ℝ) :
-    ∃ Kf, LipschitzWith Kf (field A B C g f e) := by
-  let LA := A.mulVecLin.toContinuousLinearMap
-  let LB := B.mulVecLin.toContinuousLinearMap
-  let LC := C.mulVecLin.toContinuousLinearMap
-  have hw : LipschitzWith (Finset.univ.sup L * ‖LC‖₊) fun x k => g k (e k - LC x k) := by
-    refine LipschitzWith.of_dist_le_mul fun x y => (dist_pi_le_iff (by positivity)).2 fun k => ?_
-    refine ((hg k).dist_le_mul _ _).trans ?_
-    rw [dist_sub_left, NNReal.coe_mul, mul_assoc]
-    refine mul_le_mul (NNReal.coe_le_coe.2 (Finset.le_sup (Finset.mem_univ k))) ?_ dist_nonneg
-      (NNReal.coe_nonneg _)
-    exact (dist_le_pi_dist _ _ k).trans (LC.lipschitzWith.dist_le_mul x y)
-  exact ⟨_, (LA.lipschitzWith.add (LB.lipschitzWith.comp hw)).add (LipschitzWith.const f)⟩
-
 /-- Almost no solution of the system converges to a state where every clamp is strictly inside its
 state `m k`, if the matrix of these states has a growing mode. -/
 private theorem volume_mode_eq_zero {R : Fin K.length → Rails} (hR : ∀ k, (R k).check = true)
@@ -171,9 +155,10 @@ private theorem volume_mode_eq_zero {R : Fin K.length → Rails} (hR : ∀ k, (R
         (cert.model c K).toSystem.C (fun k => (R k).current) f e) (Ici 0) ∧
       ∃ z, (∀ k, e k - ((cert.model c K).toSystem.C *ᵥ z) k ∈ (R k).interior (m k)) ∧
         Tendsto x atTop (𝓝 z)} = 0 := by
-  obtain ⟨Kf, hf⟩ := exists_lipschitzWith_field (A := (cert.model c K).toSystem.A)
+  obtain ⟨Kf, hf⟩ := Cslib.ForMathlib.ClippedFeedback.exists_lipschitzWith_field
+    (A := (cert.model c K).toSystem.A)
     (B := (cert.model c K).toSystem.B) (C := (cert.model c K).toSystem.C)
-    (fun k => (R k).lipschitzWith_current) f e
+    fun k => (R k).lipschitzWith_current
   have hgrow := Cslib.ForMathlib.exists_lt_norm_of_tendsto_norm_toLp
     (InstabilityCert.tendsto_norm_of_check hinst hrate)
   have hopen : IsOpen {z : Fin cert.dec.k → ℝ | ∀ k,
