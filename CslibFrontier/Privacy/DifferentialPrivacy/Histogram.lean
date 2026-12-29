@@ -215,6 +215,45 @@ end GroupPrivacy
 
 section RowCountTransfer
 
+/-- Under `HammingAdjacent`, two datasets that differ at row `i` have identical `rowCount` on
+every item `a` other than `x i` and `y i`. -/
+theorem rowCount_eq_of_ne_of_hammingAdjacent {ι X : Type*} [Fintype ι] [DecidableEq X]
+    {x y : ι → X} (hxy : HammingAdjacent x y) {i : ι} (hi : x i ≠ y i) {a : X}
+    (ha1 : a ≠ x i) (ha2 : a ≠ y i) : rowCount x a = rowCount y a := by
+  simp only [rowCount_apply]
+  congr 1
+  ext j
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  rcases eq_or_ne j i with rfl | hji
+  · exact ⟨fun h => absurd h.symm ha1, fun h => absurd h.symm ha2⟩
+  · rw [hxy.eq_of_ne hi hji]
+
+/-- Under `HammingAdjacent`, each bin count `rowCount x a` changes by at most `1`. -/
+theorem natDist_rowCount_le_one_of_hammingAdjacent {ι X : Type*} [Fintype ι] [DecidableEq X]
+    {x y : ι → X} (hxy : HammingAdjacent x y) (a : X) :
+    Nat.dist (rowCount x a) (rowCount y a) ≤ 1 := by
+  classical
+  by_cases heq : x = y
+  · subst heq; simp
+  obtain ⟨i, hi⟩ := Function.ne_iff.mp heq
+  have hcard (z : ι → X) : rowCount z a =
+      (if z i = a then 1 else 0) + (Finset.univ.erase i |>.filter (fun j => z j = a)).card := by
+    rw [rowCount_apply]
+    conv_lhs => rw [← Finset.insert_erase (Finset.mem_univ i)]
+    rw [Finset.filter_insert]
+    split_ifs with hz
+    · rw [Finset.card_insert_of_notMem (by simp), add_comm]
+    · simp
+  have herase : (Finset.univ.erase i |>.filter (fun j => x j = a)) =
+      (Finset.univ.erase i |>.filter (fun j => y j = a)) := by
+    ext j
+    simp only [Finset.mem_filter, Finset.mem_erase, Finset.mem_univ, and_true]
+    exact ⟨fun ⟨hji, hx⟩ => ⟨hji, hxy.eq_of_ne hi hji ▸ hx⟩,
+      fun ⟨hji, hy⟩ => ⟨hji, (hxy.eq_of_ne hi hji).symm ▸ hy⟩⟩
+  rw [hcard x, hcard y, herase]
+  simp only [Nat.dist]
+  split_ifs <;> omega
+
 variable {ι X : Type*} [Fintype ι] [Fintype X] [DecidableEq X]
 
 /-- The total weight of the histogram of `x : ι → X` equals the number of rows `|ι|`. -/

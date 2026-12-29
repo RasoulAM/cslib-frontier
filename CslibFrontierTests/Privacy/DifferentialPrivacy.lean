@@ -9,8 +9,10 @@ import CslibFrontier.MachineLearning.StatisticalQuery.LowDegree
 import CslibFrontier.Privacy.DifferentialPrivacy.AboveThreshold
 import CslibFrontier.Privacy.DifferentialPrivacy.AdvancedComposition
 import CslibFrontier.Privacy.DifferentialPrivacy.BayesianPrivacy
+import CslibFrontier.Privacy.DifferentialPrivacy.Combinators
 import CslibFrontier.Privacy.DifferentialPrivacy.Composition
 import CslibFrontier.Privacy.DifferentialPrivacy.DiscreteLaplace
+import CslibFrontier.Privacy.DifferentialPrivacy.DiscreteLaplaceHistogram
 import CslibFrontier.Privacy.DifferentialPrivacy.ExponentialMechanism
 import CslibFrontier.Privacy.DifferentialPrivacy.FingerprintingLowerBound
 import CslibFrontier.Privacy.DifferentialPrivacy.InformationBounds
@@ -44,6 +46,10 @@ import Mathlib.Analysis.Complex.ExponentialBounds
   (`sensitivity_average_unit`), each with tightness witnesses.
 * Continuous Laplace mechanism on `ℝ` ([Vadhan2016, Definition 1.2 & Theorem 1.3, p. 8]):
   `PairwiseClose` guessing bound, and failure when `σ = 0`, `B < GS_q`, `B < 0`, or `β = 0`.
+* OpenDP-style combinators (`Combinators.lean`): domain-narrowing clamping composed directly with
+  `boundedMeanTransformation`, end-to-end DP/RDP/zCDP bridges, heterogeneous `composeFin`,
+  history-dependent `adaptiveComposition`, and disjoint-partition parallel composition with
+  same-bucket distance-`2` tightness witness.
 -/
 
 namespace CslibFrontierTests.Privacy.DifferentialPrivacy
@@ -2074,3 +2080,186 @@ example :
   exact absurd hbad (by simp)
 
 end CslibFrontierTests.Privacy.SmoothedDP
+
+namespace CslibFrontierTests.Privacy.OpenDPCombinators
+
+open Cslib.Privacy
+open scoped ENNReal
+
+private noncomputable def histMeas (X : Type*) [Fintype X] (t : ℝ) (ht : 0 < t) :
+    Measurement (β := X → ℤ) Set.univ (symmetricDistanceMetric X)
+      pureDPMeasure.toPrivacyMeasure where
+  eval := discreteLaplaceHistogram t ht
+  privacyMap d := (d : ℝ) / t
+  privacy d _ _ _ _ hdist S := by
+    have hdp := (differentiallyPrivate_discreteLaplaceHistogram (X := X)
+      (ε := 1 / t) (by positivity)).histogramL1Dist_le_of_pure d
+    have hinv : (1 : ℝ) / (1 / t) = t := one_div_one_div t
+    simpa only [hinv, mul_one_div, add_zero] using hdp hdist S
+
+/-- Clamping narrows `Set.univ` to `[0, 10]^4` so `boundedMeanTransformation` composes directly
+over `hammingMetric` with stability `10 / 4` at `d = 1`, whereas the unclamped empirical mean has
+unbounded sensitivity (counterexample at `0` vs `100`). -/
+example :
+    let meanT := (boundedMeanTransformation (Fin 4) 0 10 (by norm_num)).comp
+      (clampTransformation (Fin 4) 0 10 (by norm_num))
+    meanT.stabilityMap 1 = (10 - 0) / 4 ∧
+    ¬ Sensitivity (HammingAdjacent (ι := Fin 4) (X := ℝ))
+        (fun x => (Fintype.card (Fin 4) : ℝ)⁻¹ * ∑ i, x i) (10 / 4) := by
+  intro meanT
+  refine ⟨by simp [meanT, Transformation.comp, clampTransformation, boundedMeanTransformation],
+    fun hsens => ?_⟩
+  let x0 : Fin 4 → ℝ := fun _ => 0
+  let x1 : Fin 4 → ℝ := Function.update x0 0 100
+  have hbound := hsens (hammingAdjacent_update x0 0 100)
+  have hval : |(Fintype.card (Fin 4) : ℝ)⁻¹ * ∑ i, x0 i -
+      (Fintype.card (Fin 4) : ℝ)⁻¹ * ∑ i, x1 i| = 25 := by
+    simp [x0, x1, Fin.sum_univ_four]
+    norm_num
+  linarith
+
+/-- End-to-end OpenDP chaining and multi-measure bridge: `rowCountTransformation` composed with
+`mapHistogramTransformation` and a discrete-Laplace histogram `Measurement` produces a pure-DP
+measurement under `hammingMetric`, upgrades via `toZCDPOfPure` to `ZeroConcentratedDP`, specializes
+to `RenyiDifferentiallyPrivate`, and converts sharply to `DifferentiallyPrivate` via
+`zcdpToApproxDPSharp`. -/
+example :
+    let T := (mapHistogramTransformation
+      (fun a : Fin 6 => (⟨a.val % 3, Nat.mod_lt _ (by norm_num)⟩ : Fin 3))).comp
+      (rowCountTransformation (Fin 5) (Fin 6))
+    let Mpure := (histMeas (Fin 3) 2 (by norm_num)).compTransformation T
+    let Mzcdp := Mpure.toZCDPOfPure fun _ _ _ h => by
+      simpa only [hammingMetric, hammingDist_comm] using h
+    let Mrdp := Mzcdp.mapMeasure (zcdpToRenyi 2 one_lt_two)
+    let Mapprox := Mzcdp.mapMeasure (zcdpToApproxDPSharp 2)
+    DifferentiallyPrivate (fun x y : Fin 5 → Fin 6 => hammingDist x y ≤ 1) Mpure.eval 1 0 ∧
+    ZeroConcentratedDP (fun x y : Fin 5 → Fin 6 => hammingDist x y ≤ 1) Mzcdp.eval (1 / 2) ∧
+    RenyiDifferentiallyPrivate (fun x y : Fin 5 → Fin 6 => hammingDist x y ≤ 1) Mrdp.eval 2 1 ∧
+    DifferentiallyPrivate (fun x y : Fin 5 → Fin 6 => hammingDist x y ≤ 1) Mapprox.eval 2
+      (zcdpDelta (1 / 2) 2) := by
+  intro T Mpure Mzcdp Mrdp Mapprox
+  have hpure : Mpure.privacyMap 1 = 1 := by
+    simp [Mpure, T, Measurement.compTransformation, Transformation.comp,
+      histMeas, mapHistogramTransformation, rowCountTransformation]
+  have hzcdp : Mzcdp.privacyMap 1 = 1 / 2 := by
+    simp [Mzcdp, Measurement.toZCDPOfPure, hpure]
+  have hrdp : Mrdp.privacyMap 1 = 1 := by
+    simp [Mrdp, Measurement.mapMeasure, zcdpToRenyi, hzcdp]
+  have happrox : Mapprox.privacyMap 1 = (2, zcdpDelta (1 / 2) 2) := by
+    simp [Mapprox, Measurement.mapMeasure, zcdpToApproxDPSharp, hzcdp]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa only [hpure, hammingMetric] using Mpure.differentiallyPrivate_of_pure 1
+  · simpa only [hzcdp, hammingMetric] using Mzcdp.zeroConcentratedDP 1 (by rw [hzcdp]; norm_num)
+  · simpa only [hrdp, hammingMetric] using
+      Mrdp.renyiDifferentiallyPrivate one_lt_two 1 (by rw [hrdp]; norm_num)
+  · simpa only [happrox, hammingMetric] using Mapprox.differentiallyPrivate 1
+
+/-- Heterogeneous `composeFin` combining an integer discrete-Laplace measurement (`ℤ`) and a
+Boolean exponential-mechanism measurement (`Bool`) lifted via `Measurement.ofPureDP` over `Fin 2`,
+summing via `composeBudget_eq_sum`. -/
+example :
+    let hM0 : DifferentiallyPrivate (HammingAdjacent (ι := Fin 4) (X := Bool))
+        (addNoise (fun x : Fin 4 → Bool => ((Finset.univ.filter fun i => x i = true).card : ℤ))
+          (discreteLaplace (1 / (1 / 2 : ℝ)) (by norm_num))) (1 / 2) 0 :=
+      differentiallyPrivate_addNoise_discreteLaplace one_pos (fun x y hxy => by
+        have h1 : Nat.dist (Finset.univ.filter fun i => x i = true).card
+            (Finset.univ.filter fun i => y i = true).card ≤ 1 := by
+          simpa only [rowCount_apply] using natDist_rowCount_le_one_of_hammingAdjacent hxy true
+        change |(((Finset.univ.filter fun i => x i = true).card : ℤ) : ℝ) -
+          (((Finset.univ.filter fun i => y i = true).card : ℤ) : ℝ)| ≤ 1
+        rw [abs_sub_le_iff]
+        simp only [Nat.dist] at h1
+        exact ⟨by exact_mod_cast (show ((Finset.univ.filter fun i => x i = true).card : ℤ) -
+            ((Finset.univ.filter fun i => y i = true).card : ℤ) ≤ 1 by omega),
+          by exact_mod_cast (show ((Finset.univ.filter fun i => y i = true).card : ℤ) -
+            ((Finset.univ.filter fun i => x i = true).card : ℤ) ≤ 1 by omega)⟩) (by norm_num)
+    let hM1 : DifferentiallyPrivate (HammingAdjacent (ι := Fin 4) (X := Bool))
+        (exponentialMechanism (fun (x : Fin 4 → Bool) (b : Bool) => if x 0 = b then (1 : ℝ) else 0)
+          1 (1 / 2)) (1 / 2) 0 :=
+      differentiallyPrivate_exponentialMechanism one_pos (by norm_num)
+        fun _ _ _ r => by split_ifs <;> norm_num
+    let β : Fin 2 → Type := ![ℤ, Bool]
+    let Ms : (i : Fin 2) → Measurement (β := β i) Set.univ
+        (adjMetric (HammingAdjacent (ι := Fin 4) (X := Bool))) pureDPMeasure.toPrivacyMeasure :=
+      Fin.cases (Measurement.ofPureDP hM0) (Fin.cases (Measurement.ofPureDP hM1) (fun i => i.elim0))
+    DifferentiallyPrivate (HammingAdjacent (ι := Fin 4) (X := Bool))
+      (Measurement.composeFin Ms).eval 1 0 := by
+  intro hM0 hM1 β Ms
+  have hbud : (Measurement.composeFin Ms).privacyMap () = 1 := by
+    change composeBudget pureDPMeasure (fun i => (Ms i).privacyMap ()) = 1
+    rw [composeBudget_eq_sum pureDPMeasure rfl rfl, Fin.sum_univ_two]
+    have h0 : (Ms 0).privacyMap () = 1 / 2 := rfl
+    have h1 : (Ms 1).privacyMap () = 1 / 2 := rfl
+    rw [h0, h1]
+    norm_num
+  have h := (Measurement.composeFin Ms).differentiallyPrivate_of_pure ()
+  rw [hbud] at h
+  exact h
+
+/-- Disjoint-partition parallel composition across `4` buckets over `Fin 8`:
+1. Add/remove `HistogramAdjacent` incurs budget `1` (pure DP) and `1 / 2` (zCDP), independent of
+   the `4` buckets;
+2. Row-replacement `HammingAdjacent` via `parallelPartitionRowCount` incurs budget `2` (pure DP),
+   matching the concrete tightness witness where two rows sharing the same bucket (`0` and `4` mod
+   `4`) produce `histogramL1Dist = 2` inside bucket `0`. -/
+example :
+    let key : Fin 8 → Fin 4 := fun a => ⟨a.val % 4, Nat.mod_lt _ (by norm_num)⟩
+    let M : Fin 4 → Measurement (β := Fin 8 → ℤ) Set.univ (symmetricDistanceMetric (Fin 8))
+        pureDPMeasure.toPrivacyMeasure :=
+      fun _ => histMeas (Fin 8) 1 one_pos
+    let Mz : Fin 4 → Measurement (β := Fin 8 → ℤ) Set.univ (symmetricDistanceMetric (Fin 8))
+        zcdpMeasure.toPrivacyMeasure :=
+      fun k => (M k).toZCDPOfPure fun _ _ _ h => by
+        simpa only [symmetricDistanceMetric, histogramL1Dist_comm] using h
+    DifferentiallyPrivate (HistogramAdjacent (X := Fin 8))
+      (Measurement.parallelPartition key M 1 (fun _ => by simp [M, histMeas])).eval 1 0 ∧
+    ZeroConcentratedDP (HistogramAdjacent (X := Fin 8))
+      (Measurement.parallelPartition key Mz (1 / 2) (fun _ => by
+        simp [Mz, M, Measurement.toZCDPOfPure, histMeas])).eval (1 / 2) ∧
+    DifferentiallyPrivate (HammingAdjacent (ι := Fin 3) (X := Fin 8))
+      (Measurement.parallelPartitionRowCount (ι := Fin 3) key M 2
+        (fun _ => by simp [M, histMeas])
+        (fun _ _ _ => by simp [M, pureDPMeasure, histMeas]; norm_num)).eval 2 0 ∧
+    histogramL1Dist
+      (filterHistogram (fun a : Fin 8 => key a = 0) (rowCount (fun _ : Fin 3 => (0 : Fin 8))))
+      (filterHistogram (fun a : Fin 8 => key a = 0)
+        (rowCount (Function.update (fun _ : Fin 3 => (0 : Fin 8)) 0 (4 : Fin 8)))) = 2 := by
+  intro key M Mz
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact (Measurement.parallelPartition key M 1 (fun _ => by
+      simp [M, histMeas])).differentiallyPrivate_of_pure ()
+  · exact (Measurement.parallelPartition key Mz (1 / 2) (fun _ => by
+      simp [Mz, M, Measurement.toZCDPOfPure, histMeas])).zeroConcentratedDP () (by
+      change (0 : ℝ) ≤ 1 / 2; norm_num)
+  · exact (Measurement.parallelPartitionRowCount (ι := Fin 3) key M 2
+      (fun _ => by simp [M, histMeas])
+      (fun _ _ _ => by
+        simp [M, pureDPMeasure, histMeas]
+        norm_num)).differentiallyPrivate_of_pure ()
+  · simp only [histogramL1Dist, filterHistogram, rowCount_apply, key, Fin.sum_univ_eight]
+    decide
+
+/-- History-dependent `2`-round adaptive composition via `Measurement.adaptiveComposition` and
+`adaptiveBudget_eq_sum`: round `1` flips the exponential-mechanism target based on the parity of
+round `0`'s output, while the total pure-DP budget sums to `1`. -/
+example :
+    let step (hist : List Bool) :
+        Measurement (β := Bool) Set.univ (adjMetric (HammingAdjacent (ι := Fin 4) (X := Bool)))
+          pureDPMeasure.toPrivacyMeasure :=
+      Measurement.ofPureDP (differentiallyPrivate_exponentialMechanism
+        (Adj := HammingAdjacent (ι := Fin 4) (X := Bool))
+        (u := fun x b => if x 0 = (b ^^ (hist.headD false)) then 1 else 0)
+        one_pos (by norm_num) fun _ _ _ r => by dsimp only; split_ifs <;> norm_num)
+    let Madapt := Measurement.adaptiveComposition step (fun _ _ => (1 / 2 : ℝ)) 2
+      (fun _ _ _ => le_rfl)
+    DifferentiallyPrivate (HammingAdjacent (ι := Fin 4) (X := Bool)) Madapt.eval 1 0 := by
+  intro step Madapt
+  have hbud : Madapt.privacyMap () = 1 := by
+    change adaptiveBudget pureDPMeasure (fun _ => (1 / 2 : ℝ)) 2 = 1
+    rw [adaptiveBudget_eq_sum pureDPMeasure rfl rfl]
+    norm_num [Finset.sum_range_succ]
+  have h := Madapt.differentiallyPrivate_of_pure ()
+  rw [hbud] at h
+  exact h
+
+end CslibFrontierTests.Privacy.OpenDPCombinators

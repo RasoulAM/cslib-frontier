@@ -5638,6 +5638,15 @@ Ariel Gabizon, Zachary J. Williamson, and Oana Ciobotaru.
 IACR Cryptology ePrint Archive, Paper 2019/953, 2019 (bibliography key `GabizonWilliamsonCiobotaru2019`). https://eprint.iacr.org/2019/953 . Bibliographic metadata checked from secondary records; the primary PDF was not inspected locally on disk, so no internal section, page, or theorem locators are attributed here.
 Cited as background motivation in [PIOP.lean](../CslibFrontier/Crypto/Protocols/Plonk/PIOP.lean) and [KZG.lean](../CslibFrontier/Crypto/Protocols/Plonk/KZG.lean) for PLONK 3-wire gate/copy arithmetization, multiplicative-subgroup univariate PIOP completeness and `(7n + 2) / |F|` soundness, and batched KZG compilation with shifted-trapdoor extraction and `(7n + 3) / |F|` escape probability (AGM knowledge soundness, Fiat–Shamir compilation, zero-knowledge blinding, and computational `t`-SDH PPT reductions are out of scope).
 
+<a id="gaboardihayvadhan2024"></a>
+## gaboardihayvadhan2024
+
+Marco Gaboardi, Michael Hay, and Salil Vadhan.
+"Programming Frameworks for Differential Privacy."
+Preprint `arXiv:2403.11088v1` (March 17, 2024; bibliography key `GaboardiHayVadhan2024`), https://arxiv.org/abs/2403.11088.
+Checked firsthand on 2026-12-22 against `arXiv:2403.11088v1` (20 pp., SHA-256 `15bdf57cbb75d56f3efe697e5e17a53c098aa10fb3da1204399630c227e53f03`): §2.1 (pages 4–6, global stability, equation (1) `1`-stable map transformations, Chaining Rules 1–2, footnote 3 bounded-DP 2-stability under disjoint partitioning, and general closeness relations in OpenDP) and §2.2 (pages 7–10, non-adaptive and adaptive composition, disjoint-partition parallel composition, and extensible composition combinators).
+Cited as conceptual background in [Combinators.lean](../CslibFrontier/Privacy/DifferentialPrivacy/Combinators.lean), whose combinator API is registered as a library-original formulation (`original := true`, `sources := []`) rather than a numbered theorem claim from the survey or from the uninspected May 2020 OpenDP manuscript.
+
 <a id="gajulapallilivolkovich2024"></a>
 ## gajulapallilivolkovich2024
 

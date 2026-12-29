@@ -267,12 +267,6 @@ private theorem hockeyStick_piFintype_le {E α : Type*} [Fintype E]
     (hockeyStick_piFin_le (fun i => μ (σ i)) (fun i => ν (σ i)) (fun i => ε (σ i))
       (fun i => δ (σ i)) fun i => h (σ i))
 
-private theorem piFintype_map_eval {E α : Type*} [Fintype E] (μ : E → PMF α) (y : E) :
-    (Probability.PMF.piFintype μ).map (fun w => w y) = μ y := by
-  let σ : Fin (Fintype.card E) ≃ E := (Fintype.equivFin E).symm
-  rw [Probability.PMF.piFintype_eq_map_piFin μ σ, PMF.map_comp]
-  simpa [Function.comp_def] using Probability.PMF.piFin_map_eval (fun i => μ (σ i)) (σ.symm y)
-
 end ProductHelpers
 
 section Mechanism
@@ -375,27 +369,6 @@ theorem differentiallyPrivate_stabilityHistogram_rowCount {ι X : Type*}
     rw [Probability.PMF.hockeyStick_self hone]
     exact zero_le
   · obtain ⟨i, hxi⟩ := Function.ne_iff.mp hxy
-    have hrc (b : X) :
-        rowCount x b = ((Finset.univ.erase i).filter (fun j => x j = b)).card +
-          (if x i = b then 1 else 0) ∧
-        rowCount y b = ((Finset.univ.erase i).filter (fun j => x j = b)).card +
-          (if y i = b then 1 else 0) := by
-      have hcount (z : ι → X) :
-          rowCount z b = ((Finset.univ.erase i).filter (fun j => z j = b)).card +
-            (if z i = b then 1 else 0) := by
-        rw [rowCount_apply]
-        nth_rw 1 [← Finset.insert_erase (Finset.mem_univ i)]
-        rw [Finset.filter_insert]
-        by_cases hzb : z i = b
-        · simp only [hzb, ↓reduceIte, Finset.card_insert_of_notMem
-            (fun h => Finset.notMem_erase i Finset.univ (Finset.mem_filter.mp h).1)]
-        · simp [hzb]
-      have herase : ((Finset.univ.erase i).filter (fun j => y j = b)).card =
-          ((Finset.univ.erase i).filter (fun j => x j = b)).card := by
-        congr 1
-        exact Finset.filter_congr fun j hj => by
-          rw [hadj.eq_of_ne hxi (Finset.mem_erase.mp hj).1]
-      exact ⟨hcount x, herase ▸ hcount y⟩
     have hhs := hockeyStick_piFintype_le
       (fun b => thresholdedDiscreteLaplace (2 / ε) (by positivity)
         (1 + (2 / ε) * Real.log (2 / δ)) (rowCount x b))
@@ -404,12 +377,9 @@ theorem differentiallyPrivate_stabilityHistogram_rowCount {ι X : Type*}
       (fun b => if b = x i ∨ b = y i then ε / 2 else 0)
       (fun b => if b = x i ∨ b = y i then ENNReal.ofReal (δ / 2) else 0)
       (fun b => by
-        obtain ⟨hcx, hcy⟩ := hrc b
         by_cases hb : b = x i ∨ b = y i
         · simp only [hb, ↓reduceIte]
-          have hdist : Nat.dist (rowCount x b) (rowCount y b) ≤ 1 := by
-            rw [hcx, hcy]
-            split_ifs <;> simp [Nat.dist]
+          have hdist := natDist_rowCount_le_one_of_hammingAdjacent hadj b
           have hstep := hockeyStick_thresholdedDiscreteLaplace_le
             (t := 2 / ε) (by positivity) (1 + (2 / ε) * Real.log (2 / δ)) hdist
           have he1 : 1 / (2 / ε) = ε / 2 := by field_simp
@@ -418,9 +388,7 @@ theorem differentiallyPrivate_stabilityHistogram_rowCount {ι X : Type*}
               ← Real.log_inv, inv_div]
           rwa [he1, hd1, Real.exp_log (by positivity)] at hstep
         · push Not at hb
-          have hbx : ¬ x i = b := Ne.symm hb.1
-          have hby : ¬ y i = b := Ne.symm hb.2
-          have hsame : rowCount x b = rowCount y b := by simp [hcx, hcy, hbx, hby]
+          have hsame := rowCount_eq_of_ne_of_hammingAdjacent hadj hxi hb.1 hb.2
           simp only [hb.1, hb.2, or_self, ↓reduceIte, hsame, Real.exp_zero, ENNReal.ofReal_one,
             Probability.PMF.hockeyStick_self le_rfl, le_refl])
     have hset : Finset.univ.filter (fun b : X => b = x i ∨ b = y i) = {x i, y i} := by
@@ -550,7 +518,8 @@ theorem stabilityHistogram_accuracy {X : Type*} [Fintype X]
                 {a : X → ℤ | r < |(a y : ℝ) - (h y : ℝ)|} =
               (thresholdedDiscreteLaplace t ht τ (h y)).toOuterMeasure
                 {z : ℤ | r < |(z : ℝ) - (h y : ℝ)|} := by
-            rw [← piFintype_map_eval (fun b => thresholdedDiscreteLaplace t ht τ (h b)) y,
+            rw [← Probability.PMF.piFintype_map_eval
+              (fun b => thresholdedDiscreteLaplace t ht τ (h b)) y,
               PMF.toOuterMeasure_map_apply]
             rfl
           rw [hmarg]

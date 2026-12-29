@@ -33,6 +33,9 @@ together with:
   leaves expectations invariant when `g w y` is insensitive to `w e`.
 * `Cslib.Probability.PMF.combineFinsetElem`, `Cslib.Probability.PMF.piFintype_finset_eq_bind_erase`:
   peeling a single distinguished element `x₀ : I` out of `piFintype μ` over a `Finset α`.
+* `Cslib.Probability.PMF.piFintype_comp_equiv`, `Cslib.Probability.PMF.piFintype_eq_bind_erase`,
+  `Cslib.Probability.PMF.piFintype_eq_bind_erase_pair`: reindexing and peeling one or two
+  distinguished coordinates out of `piFintype μ`.
 -/
 
 @[expose] public section
@@ -197,6 +200,90 @@ theorem tsum_piFintype_decouple [DecidableEq E] (μ : E → PMF α) (e : E)
 
 end ProductDistribution
 
+section CoordinatePeeling
+
+/-- Reindexing `piFintype` along an equivalence `σ : E' ≃ E`. -/
+theorem piFintype_comp_equiv {E E' α : Type*} [Fintype E] [Fintype E']
+    (μ : E → PMF α) (σ : E' ≃ E) :
+    piFintype (fun i => μ (σ i)) = (piFintype μ).map fun w i => w (σ i) := by
+  ext w
+  rw [piFintype_apply,
+    map_apply_eq_of_unique _ (a₀ := fun x => w (σ.symm x)) (funext fun i => by simp)
+      fun v _ h => funext fun x => by simpa using congrFun h (σ.symm x),
+    piFintype_apply]
+  exact Fintype.prod_equiv σ (fun i => μ (σ i) (w i)) (fun x => μ x (w (σ.symm x))) fun i => by
+    simp
+
+/-- Peeling one coordinate `e : E` out of `piFintype μ`: drawing from `piFintype μ` equals
+drawing `y` from `μ e` and splicing it into an independent draw from the remaining coordinates
+`{i : E // i ≠ e}`. -/
+theorem piFintype_eq_bind_erase {E α : Type*} [Fintype E] [DecidableEq E]
+    (μ : E → PMF α) (e : E) :
+    piFintype μ =
+      (μ e).bind fun y =>
+        (piFintype (fun i : {i : E // i ≠ e} => μ i.val)).map fun rest i =>
+          if h : i = e then y else rest ⟨i, h⟩ := by
+  ext w
+  let rest₀ : {i : E // i ≠ e} → α := fun i => w i.val
+  have hcomb : (fun i => if h : i = e then w e else rest₀ ⟨i, h⟩) = w := by
+    ext i
+    by_cases h : i = e <;> simp [rest₀, h]
+  rw [piFintype_apply, PMF.bind_apply, tsum_eq_single (w e)]
+  · rw [PMF.map_apply, tsum_eq_single rest₀, ite_eq_left hcomb.symm, piFintype_apply]
+    · rw [← Finset.mul_prod_erase Finset.univ (fun i : E => μ i (w i)) (Finset.mem_univ e)]
+      congr 1
+      let eqv : {i : E // i ≠ e} ≃ ↥(Finset.univ.erase e) :=
+        { toFun := fun ⟨i, hi⟩ => ⟨i, Finset.mem_erase.mpr ⟨hi, Finset.mem_univ i⟩⟩
+          invFun := fun ⟨i, hi⟩ => ⟨i, (Finset.mem_erase.mp hi).1⟩
+          left_inv := fun _ => rfl
+          right_inv := fun _ => rfl }
+      rw [← Finset.prod_attach (Finset.univ.erase e)]
+      exact (Fintype.prod_equiv eqv _ _ fun _ => rfl).symm
+    · intro rest hrest
+      exact ite_eq_right fun h => hrest (funext fun ⟨i, hi⟩ => by
+        simpa [rest₀, hi] using congrFun h.symm i)
+  · intro y hy
+    rw [PMF.map_apply, tsum_eq_zero_iff.mpr, mul_zero]
+    intro rest
+    exact ite_eq_right fun h => hy (by simpa using congrFun h.symm e)
+
+/-- Peeling two distinct coordinates `e₁ ≠ e₂` out of `piFintype μ`: drawing from `piFintype μ`
+equals drawing `(y₁, y₂)` independently from `μ e₁` and `μ e₂` and splicing them into an
+independent draw from `{i : E // i ≠ e₁ ∧ i ≠ e₂}`. -/
+theorem piFintype_eq_bind_erase_pair {E α : Type*} [Fintype E] [DecidableEq E]
+    (μ : E → PMF α) {e₁ e₂ : E} (hne : e₁ ≠ e₂) :
+    piFintype μ =
+      ((μ e₁).bind fun y₁ => (μ e₂).bind fun y₂ => PMF.pure (y₁, y₂)).bind fun p =>
+        (piFintype (fun i : {i : E // i ≠ e₁ ∧ i ≠ e₂} => μ i.val)).map fun rest i =>
+          if h₁ : i = e₁ then p.1
+          else if h₂ : i = e₂ then p.2
+          else rest ⟨i, h₁, h₂⟩ := by
+  let e₂' : {i : E // i ≠ e₁} := ⟨e₂, hne.symm⟩
+  let σ : {j : {i : E // i ≠ e₁} // j ≠ e₂'} ≃ {i : E // i ≠ e₁ ∧ i ≠ e₂} :=
+    { toFun := fun ⟨⟨i, hi₁⟩, hi₂⟩ => ⟨i, hi₁, fun h => hi₂ (Subtype.ext h)⟩
+      invFun := fun ⟨i, hi₁, hi₂⟩ => ⟨⟨i, hi₁⟩, fun h => hi₂ (congrArg Subtype.val h)⟩
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+  rw [piFintype_eq_bind_erase μ e₁]
+  simp only [PMF.bind_bind, PMF.pure_bind]
+  refine congrArg ((μ e₁).bind) (funext fun y₁ => ?_)
+  rw [piFintype_eq_bind_erase (fun i : {i : E // i ≠ e₁} => μ i.val) e₂', PMF.map_bind]
+  refine congrArg ((μ e₂).bind) (funext fun y₂ => ?_)
+  have hre : piFintype (fun j : {j : {i : E // i ≠ e₁} // j ≠ e₂'} => μ j.val.val) =
+      (piFintype (fun i : {i : E // i ≠ e₁ ∧ i ≠ e₂} => μ i.val)).map fun w j => w (σ j) :=
+    piFintype_comp_equiv (fun i : {i : E // i ≠ e₁ ∧ i ≠ e₂} => μ i.val) σ
+  rw [hre, PMF.map_comp, PMF.map_comp]
+  refine congrArg (PMF.map · _) (funext fun rest => funext fun i => ?_)
+  by_cases h₁ : i = e₁
+  · simp [h₁]
+  · by_cases h₂ : i = e₂
+    · subst h₂
+      simp [h₁, e₂']
+    · have h₂' : (⟨i, h₁⟩ : {i : E // i ≠ e₁}) ≠ e₂' := fun h => h₂ (congrArg Subtype.val h)
+      simp [h₁, h₂, h₂', σ]
+
+end CoordinatePeeling
+
 section FinsetErase
 
 /-- Recombine a distinguished value `y` at coordinate `x₀ : I` with an assignment `rest` on
@@ -213,38 +300,23 @@ theorem piFintype_finset_eq_bind_erase {α : Type*} [DecidableEq α] {β : Type*
       (piFintype (fun i : ↥(I.erase x₀.val) =>
           μ ⟨i.val, (Finset.mem_erase.mp i.property).2⟩)).bind fun rest =>
         (μ x₀).map fun y => combineFinsetElem x₀ y rest := by
-  ext f
-  let rest₀ : ↥(I.erase x₀.val) → β := fun i => f ⟨i.val, (Finset.mem_erase.mp i.property).2⟩
-  have hcomb : combineFinsetElem x₀ (f x₀) rest₀ = f := by
-    ext i
-    by_cases h : i = x₀ <;> simp [combineFinsetElem, rest₀, h]
-  have huniq : ∀ (rest : ↥(I.erase x₀.val) → β) (y : β),
-      combineFinsetElem x₀ y rest = f → rest = rest₀ ∧ y = f x₀ := fun rest y h => by
-    refine ⟨funext fun ⟨i, hi⟩ => ?_, ?_⟩
-    · have hi' := congrFun h ⟨i, (Finset.mem_erase.mp hi).2⟩
-      have hne : (⟨i, (Finset.mem_erase.mp hi).2⟩ : I) ≠ x₀ :=
-        fun heq => (Finset.mem_erase.mp hi).1 (congrArg Subtype.val heq)
-      simpa [combineFinsetElem, rest₀, hne] using hi'
-    · simpa [combineFinsetElem] using congrFun h x₀
-  rw [piFintype_apply, PMF.bind_apply, tsum_eq_single rest₀]
-  · rw [PMF.map_apply, tsum_eq_single (f x₀), ite_eq_left hcomb.symm, piFintype_apply, mul_comm]
-    · rw [← Finset.mul_prod_erase Finset.univ (fun i : I => μ i (f i)) (Finset.mem_univ x₀)]
-      congr 1
-      let eqv : ↥(I.erase x₀.val) ≃ ↥(Finset.univ.erase x₀) :=
-        { toFun := fun ⟨i, hi⟩ => ⟨⟨i, (Finset.mem_erase.mp hi).2⟩, Finset.mem_erase.mpr
-            ⟨fun heq => (Finset.mem_erase.mp hi).1 (congrArg Subtype.val heq), Finset.mem_univ _⟩⟩
-          invFun := fun ⟨i, hi⟩ => ⟨i.val, Finset.mem_erase.mpr
-            ⟨fun h => (Finset.mem_erase.mp hi).1 (Subtype.ext h), i.property⟩⟩
-          left_inv := fun _ => rfl
-          right_inv := fun _ => rfl }
-      rw [← Finset.prod_attach (Finset.univ.erase x₀)]
-      exact (Fintype.prod_equiv eqv _ _ fun _ => rfl).symm
-    · intro y hy
-      exact ite_eq_right fun h => hy (huniq rest₀ y h.symm).2
-  · intro rest hrest
-    rw [PMF.map_apply, tsum_eq_zero_iff.mpr, mul_zero]
-    intro y
-    exact ite_eq_right fun h => hrest (huniq rest y h.symm).1
+  let σ : {i : I // i ≠ x₀} ≃ ↥(I.erase x₀.val) :=
+    { toFun := fun ⟨i, hi⟩ =>
+        ⟨i.val, Finset.mem_erase.mpr ⟨fun h => hi (Subtype.ext h), i.property⟩⟩
+      invFun := fun ⟨i, hi⟩ =>
+        ⟨⟨i, (Finset.mem_erase.mp hi).2⟩,
+          fun h => (Finset.mem_erase.mp hi).1 (congrArg Subtype.val h)⟩
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+  have hre : piFintype (fun i : {i : I // i ≠ x₀} => μ i.val) =
+      (piFintype (fun i : ↥(I.erase x₀.val) =>
+        μ ⟨i.val, (Finset.mem_erase.mp i.property).2⟩)).map fun w i => w (σ i) :=
+    piFintype_comp_equiv
+      (fun i : ↥(I.erase x₀.val) => μ ⟨i.val, (Finset.mem_erase.mp i.property).2⟩) σ
+  rw [piFintype_eq_bind_erase μ x₀, hre]
+  simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+  rw [PMF.bind_comm]
+  rfl
 
 end FinsetErase
 
