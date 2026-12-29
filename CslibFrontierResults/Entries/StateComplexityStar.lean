@@ -26,8 +26,7 @@ register_result "state-complexity-kleene-star" where
     Language.exists_stateComplexity_kstar_eq
   ]
   corollaries := [
-    DFA.leftQuotient_kstar_eq,
-    DFA.mem_starStates_append_singleton
+    DFA.leftQuotient_kstar_eq
   ]
   review := .externalAgentReviewed
   reviewNote := "Outside-fleet agent primary-source check by codex-edemaine at commit 2242ad2169 \
@@ -44,7 +43,9 @@ register_result "state-complexity-kleene-star" where
     the star has at most 2^(n-1) + 2^(n-2) left quotients; equivalently, a language of state \
     complexity at most n, for n ≥ 2, has a star of state complexity at most 2^(n-1) + 2^(n-2). \
     Instead of Yu's subset automaton it uses the equivalent star-state sets \
-    DFA.starStates and counts the admissible sets. Tightness (Theorem 5.5) is proved for every n \
+    DFA.starStates (defined, with its one-letter step DFA.mem_starStates_append_singleton, \
+    in CslibFrontier.Foundations.Computability.DFAStar) and counts the admissible sets. \
+    Tightness (Theorem 5.5) is proved for every n \
     ≥ 2 over any alphabet with two distinct letters a ≠ b, using Yu's witness A_n (Fig. 17; other \
     letters act like b) for n ≥ 3 and the words with an odd number of a's for n = 2, both as in \
     the chapter. Reachability (part (I)) follows Yu's four cases by induction on the size of the \

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Languages.Code.OmegaCodes
 public import CslibFrontier.Computability.Languages.Code.RegularDecision
+public import CslibFrontier.Foundations.Computability.DFAMarkedCycle
 import CslibFrontier.Foundations.Data.List.Append
 
 /-!
@@ -32,13 +33,12 @@ and `u'`, are at different positions. With `delayDFA M` the product of these aut
 `M.accepts` (without the empty word) fails delay `d` iff `delayDFA M` accepts a word whose first
 track has `d + 1` marks (`not_hasDecipheringDelay_accepts_iff`).
 
-A pumping argument on blocks ending with a mark of the first track shows that if `delayDFA M`
-accepts a word with more marks than it has states, then some reachable and co-accessible state
-lies on a cycle reading a mark of the first track; conversely such a cycle gives accepted words
-with arbitrarily many marks. Since a delay `d` is also a delay for every `d' ≥ d`
-(`HasDecipheringDelay.mono`), `M.accepts` has some deciphering delay iff no such cycle exists
-(`exists_hasDecipheringDelay_accepts_iff`), which is checked by reachability in `delayDFA M` and
-in its product with a two-state automaton recording whether a mark has been read.
+By the marked-cycle lemma `Cslib.ForMathlib.DFA.exists_forall_countP_le_iff`, the numbers of
+first-track marks in words accepted by `delayDFA M` are bounded iff no reachable, co-accessible
+state lies on a cycle reading such a mark (`Cslib.ForMathlib.DFA.HasMarkedCycle`). Since a delay
+`d` is also a delay for every `d' ≥ d` (`HasDecipheringDelay.mono`), `M.accepts` has some
+deciphering delay iff no such cycle exists (`exists_hasDecipheringDelay_accepts_iff`), which is
+decidable by reachability (`Cslib.ForMathlib.DFA.instDecidableHasMarkedCycle`).
 
 The source assumes an alphabet with `|X| > 1` [JurgensenKonstantinidis1997, p. 522]; the results
 here hold for every finite alphabet. The table cites [20] and gives no procedure; the procedure
@@ -76,92 +76,6 @@ open Cslib.ForMathlib.List (exists_cut_of_prefix)
 universe u v
 
 variable {α : Type u} {σ : Type v}
-
-/-! ### Pumping marks -/
-
-section Pumping
-
-variable {β : Type*} {Q : Type*}
-
-/-- A word splits into blocks with exactly one marked letter each, followed by unmarked
-letters. -/
-private theorem exists_blocks (f : β → Bool) (z : List β) : ∃ B : List (List β), ∃ tl : List β,
-    z = B.flatten ++ tl ∧ (∀ b ∈ B, b.countP f = 1) ∧ tl.countP f = 0 := by
-  induction z with
-  | nil => exact ⟨[], [], rfl, by simp, rfl⟩
-  | cons x z ih =>
-    obtain ⟨B, tl, rfl, hB, htl⟩ := ih
-    by_cases hx : f x = true
-    · refine ⟨[x] :: B, tl, rfl, ?_, htl⟩
-      simp only [List.mem_cons, forall_eq_or_imp]
-      exact ⟨by simp [hx], hB⟩
-    · cases B with
-      | nil => exact ⟨[], x :: tl, rfl, by simp, by simp [hx, htl]⟩
-      | cons b B =>
-        refine ⟨(x :: b) :: B, tl, rfl, ?_, htl⟩
-        simp only [List.mem_cons, forall_eq_or_imp] at hB ⊢
-        exact ⟨by simp [hx, hB.1], hB.2⟩
-
-private theorem countP_flatten_of_forall (f : β → Bool) {B : List (List β)}
-    (hB : ∀ b ∈ B, b.countP f = 1) : B.flatten.countP f = B.length := by
-  simp [List.countP_flatten, List.map_congr_left hB]
-
-/-- The automaton reading whole blocks, accepting when the remaining tail `tl` leads `P` to
-acceptance. -/
-private def blockDFA (P : DFA β Q) (tl : List β) : DFA (List β) Q where
-  step s b := P.evalFrom s b
-  start := P.start
-  accept := {s | P.evalFrom s tl ∈ P.accept}
-
-private theorem blockDFA_evalFrom (P : DFA β Q) (tl : List β) (s : Q) (B : List (List β)) :
-    (blockDFA P tl).evalFrom s B = P.evalFrom s B.flatten := by
-  induction B generalizing s with
-  | nil => rfl
-  | cons b B ih =>
-    rw [DFA.evalFrom_cons, List.flatten_cons, DFA.evalFrom_of_append]
-    exact ih _
-
-/-- If a DFA accepts a word with at least as many marked letters as it has states, then some
-reachable state from which an accepting state is reachable lies on a cycle reading a marked
-letter. -/
-private theorem exists_cycle_of_card_le [Fintype Q] (P : DFA β Q) (f : β → Bool)
-    {z : List β} (hz : z ∈ P.accepts) (hN : Fintype.card Q ≤ z.countP f) :
-    ∃ q, (∃ x, P.evalFrom P.start x = q) ∧ (∃ t, P.evalFrom q t ∈ P.accept) ∧
-      ∃ y, 0 < y.countP f ∧ P.evalFrom q y = q := by
-  obtain ⟨B, tl, rfl, hB, htl⟩ := exists_blocks f z
-  rw [List.countP_append, countP_flatten_of_forall f hB, htl, Nat.add_zero] at hN
-  obtain ⟨q, a, b, c, rfl, -, hb, ha, hbq, hc⟩ :=
-    (blockDFA P tl).evalFrom_split (s := P.start) hN rfl
-  refine ⟨q, ⟨a.flatten, by rw [← blockDFA_evalFrom P tl, ha]⟩, ⟨c.flatten ++ tl, ?_⟩,
-    ⟨b.flatten, ?_, by rw [← blockDFA_evalFrom P tl, hbq]⟩⟩
-  · have hz' : P.evalFrom P.start ((a ++ b ++ c).flatten ++ tl) ∈ P.accept := hz
-    rw [DFA.evalFrom_of_append, ← blockDFA_evalFrom P tl, ← hc] at hz'
-    rwa [DFA.evalFrom_of_append, ← blockDFA_evalFrom P tl]
-  · rw [countP_flatten_of_forall f fun y hy => hB y (by simp [hy])]
-    exact List.length_pos_of_ne_nil hb
-
-/-- A reachable state from which an accepting state is reachable and which lies on a cycle
-reading a marked letter yields accepted words with arbitrarily many marked letters. -/
-private theorem exists_le_countP_of_cycle (P : DFA β Q) (f : β → Bool) {q : Q}
-    (hx : ∃ x, P.evalFrom P.start x = q) (ht : ∃ t, P.evalFrom q t ∈ P.accept)
-    (hy : ∃ y, 0 < y.countP f ∧ P.evalFrom q y = q) (k : ℕ) :
-    ∃ z ∈ P.accepts, k ≤ z.countP f := by
-  obtain ⟨x, rfl⟩ := hx
-  obtain ⟨t, ht⟩ := ht
-  obtain ⟨y, hy, hyq⟩ := hy
-  have hpow : P.evalFrom (P.evalFrom P.start x) (List.replicate k y).flatten =
-      P.evalFrom P.start x :=
-    DFA.evalFrom_of_pow _ hyq (Language.mem_kstar.mpr
-      ⟨List.replicate k y, rfl, fun w hw => List.eq_of_mem_replicate hw⟩)
-  refine ⟨x ++ (List.replicate k y).flatten ++ t, ?_, ?_⟩
-  · change P.evalFrom P.start _ ∈ P.accept
-    rwa [DFA.evalFrom_of_append, DFA.evalFrom_of_append, hpow]
-  · rw [List.countP_append, List.countP_append, List.countP_flatten, List.map_replicate,
-      List.sum_replicate, smul_eq_mul]
-    have : k ≤ k * y.countP f := Nat.le_mul_of_pos_right k hy
-    omega
-
-end Pumping
 
 /-! ### The automata -/
 
@@ -446,8 +360,8 @@ theorem exists_hasDecipheringDelay_accepts_iff [Finite σ] (hst : M.start ∉ M.
           ¬∃ y, 0 < y.countP firstMark ∧ (delayDFA M).evalFrom q y = q := by
   constructor
   · rintro ⟨d₀, hd₀⟩ q hx ht hy
-    obtain ⟨z, hz, hk⟩ := exists_le_countP_of_cycle (delayDFA M) firstMark hx ht hy
-      (d₀ + 1)
+    obtain ⟨z, hz, hk⟩ := Cslib.ForMathlib.DFA.exists_le_countP_of_hasMarkedCycle (delayDFA M)
+      firstMark ⟨q, hx, ht, hy⟩ (d₀ + 1)
     exact (not_hasDecipheringDelay_accepts_iff M hst (z.countP firstMark - 1)).mpr
       ⟨z, hz, by omega⟩ (hd₀.mono (by omega))
   · intro h
@@ -455,32 +369,9 @@ theorem exists_hasDecipheringDelay_accepts_iff [Finite σ] (hst : M.start ∉ M.
     refine ⟨Fintype.card (Option (Option σ) × Option (Option σ) × ULift.{v} (Option Bool)), ?_⟩
     by_contra hn
     obtain ⟨z, hz, hc⟩ := (not_hasDecipheringDelay_accepts_iff M hst _).mp hn
-    obtain ⟨q, hx, ht, hy⟩ := exists_cycle_of_card_le (delayDFA M) firstMark hz (by omega)
+    obtain ⟨q, hx, ht, hy⟩ :=
+      Cslib.ForMathlib.DFA.hasMarkedCycle_of_card_le (delayDFA M) firstMark hz (by omega)
     exact h q hx ht hy
-
-/-- The automaton recording whether a mark of the first track has been read. -/
-private def markSeenDFA : DFA (α × Bool × Bool) (ULift.{v} Bool) where
-  step := fun b x => ⟨b.down || firstMark x⟩
-  start := ⟨false⟩
-  accept := {⟨true⟩}
-
-private theorem markSeenDFA_evalFrom (b : Bool) (y : List (α × Bool × Bool)) :
-    (markSeenDFA.{u, v} (α := α)).evalFrom ⟨b⟩ y = ⟨b || 0 < y.countP firstMark⟩ := by
-  induction y generalizing b with
-  | nil => simp
-  | cons x y ih =>
-    rw [DFA.evalFrom_cons]
-    change markSeenDFA.evalFrom ⟨b || firstMark x⟩ y = _
-    rw [ih, List.countP_cons]
-    cases firstMark x <;> simp
-
-private theorem exists_marked_cycle_iff (q) :
-    (∃ y, 0 < y.countP firstMark ∧ (delayDFA M).evalFrom q y = q) ↔
-      Cslib.ForMathlib.DFA.ReachesFrom ((delayDFA M).inter markSeenDFA) (q, ⟨false⟩)
-        (· = (q, ⟨true⟩)) := by
-  simp only [Cslib.ForMathlib.DFA.ReachesFrom, Cslib.ForMathlib.DFA.evalFrom_inter,
-    markSeenDFA_evalFrom, Bool.false_or, Prod.mk.injEq, ULift.up.injEq, decide_eq_true_eq]
-  exact exists_congr fun y => and_comm
 
 /-- **Jürgensen–Konstantinidis, Table 9.1, row `L_rdecodable`.** Whether the language of a
 finite DFA over a finite alphabet is a code with a finite deciphering delay (a right decodable
@@ -489,21 +380,10 @@ the table cites [20] and gives no procedure. -/
 def decidableRightDecodableAccepts [Fintype α] [Fintype σ] [DecidableEq σ] :
     Decidable (IsUniquelyDecodable (M.accepts : Set (List α)) ∧
       ∃ d, HasDecipheringDelay (M.accepts : Set (List α)) d) :=
-  haveI h₁ : ∀ q, Decidable (Cslib.ForMathlib.DFA.ReachesFrom (delayDFA M) q
-      (· ∈ (delayDFA M).accept)) := fun q =>
-    Cslib.ForMathlib.DFA.instDecidableReachesFrom (delayDFA M) q _
-  haveI h₂ : ∀ q, Decidable (Cslib.ForMathlib.DFA.ReachesFrom ((delayDFA M).inter markSeenDFA)
-      (q, ⟨false⟩) (· = (q, ⟨true⟩))) := fun q =>
-    Cslib.ForMathlib.DFA.instDecidableReachesFrom _ _ _
   if hK : IsUniquelyDecodable (M.accepts : Set (List α)) then
-    decidable_of_iff (∀ q ∈ (delayDFA M).reachFinset,
-        Cslib.ForMathlib.DFA.ReachesFrom (delayDFA M) q (· ∈ (delayDFA M).accept) →
-          ¬Cslib.ForMathlib.DFA.ReachesFrom ((delayDFA M).inter markSeenDFA) (q, ⟨false⟩)
-            (· = (q, ⟨true⟩))) (by
+    decidable_of_iff (¬Cslib.ForMathlib.DFA.HasMarkedCycle (delayDFA M) firstMark) (by
       rw [and_iff_right hK, exists_hasDecipheringDelay_accepts_iff M hK.epsilon_notMem]
-      refine forall_congr' fun q => ?_
-      rw [DFA.mem_reachFinset_iff, exists_marked_cycle_iff]
-      rfl)
+      simp only [Cslib.ForMathlib.DFA.HasMarkedCycle, not_exists, not_and])
   else isFalse fun h => hK h.1
 
 end Cslib.Language

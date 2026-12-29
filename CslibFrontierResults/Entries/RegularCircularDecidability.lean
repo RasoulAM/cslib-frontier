@@ -45,7 +45,8 @@ register_result "regular-circular-code-decidability" where
     M.accepts, Cslib.Language.decidableUniformlySynchronousCodeAcceptsOfFinite decides whether \
     M.accepts is a code that is uniformly synchronous for some delay (Definition 4.2 for the \
     noiseless channel and η = *, via Corollary 6.1); the finiteness proof is an argument. \
-    Not formalized: the L_unif-synch entry for infinite regular languages ([73]), where \
-    circular and uniformly synchronous codes differ; the rows L_rdecodable/L_ldecodable and \
-    L_precirc. The source assumes an alphabet with |X| > 1 (p. 522); the results here hold \
-    for every finite alphabet."
+    The L_unif-synch entry for infinite regular languages ([73]), where circular and \
+    uniformly synchronous codes differ, is the entry \
+    regular-uniform-synchronization-decidability. Not formalized here: L_precirc. The source \
+    assumes an alphabet with |X| > 1 (p. 522); the results here hold for every finite \
+    alphabet."

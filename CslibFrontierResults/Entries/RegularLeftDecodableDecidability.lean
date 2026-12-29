@@ -36,6 +36,7 @@ register_result "regular-left-decodable-decidability" where
     reversed transitions gives a DFA for the reversed language (accepts_reverseDFA), codes are \
     invariant under reversal, and the bounded-delay procedure \
     Cslib.Language.decidableRightDecodableAccepts (entry \
-    regular-deciphering-delay-decidability) runs on that DFA. Not formalized: the ω-code entry \
-    K^ω, L_unif-synch for infinite regular languages and L_precirc. The source assumes an \
+    regular-deciphering-delay-decidability) runs on that DFA. L_unif-synch for infinite \
+    regular languages is the entry regular-uniform-synchronization-decidability. Not \
+    formalized: the ω-code entry K^ω and L_precirc. The source assumes an \
     alphabet with |X| > 1 (p. 522); the results here hold for every finite alphabet."
