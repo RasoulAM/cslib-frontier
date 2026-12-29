@@ -179,6 +179,17 @@ theorem histogramL1Dist_eq_two_mul_sum_sub_of_weight_eq {h₁ h₂ : Histogram X
     omega
   simp only [histogramL1Dist, Nat.dist, Finset.sum_add_distrib, ← heq, two_mul]
 
+/-- Real-cast `ℓ₁` distance between two histograms:
+`∑ a, |(h₁ a : ℝ) - (h₂ a : ℝ)| = (histogramL1Dist h₁ h₂ : ℝ)`. -/
+theorem sum_abs_sub_histogram_eq (h₁ h₂ : Histogram X) :
+    ∑ a : X, |(h₁ a : ℝ) - (h₂ a : ℝ)| = (histogramL1Dist h₁ h₂ : ℝ) := by
+  simp only [histogramL1Dist, Nat.cast_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  have hnat : ((h₁ a : ℤ) - (h₂ a : ℤ)).natAbs = Nat.dist (h₁ a) (h₂ a) := by
+    unfold Nat.dist
+    omega
+  rw [← hnat, Nat.cast_natAbs, Int.cast_abs, Int.cast_sub, Int.cast_natCast, Int.cast_natCast]
+
 end Basic
 
 section GroupPrivacy
@@ -261,6 +272,15 @@ theorem histogramWeight_rowCount (x : ι → X) :
     histogramWeight (rowCount x) = Fintype.card ι := by
   simp only [histogramWeight, rowCount_apply, ← Finset.card_univ (α := ι)]
   exact (Finset.card_eq_sum_card_fiberwise (f := x) fun _ _ => Finset.mem_univ _).symm
+
+/-- Grouping a row-wise sum `∑ i, f (x i)` by item multiplicities `rowCount x y`. -/
+theorem sum_apply_eq_sum_rowCount {R : Type*} [Semiring R] (f : X → R) (x : ι → X) :
+    ∑ i : ι, f (x i) = ∑ y : X, (rowCount x y : R) * f y := by
+  rw [← Finset.sum_fiberwise_of_maps_to (t := (Finset.univ : Finset X)) (g := x)
+    (fun _ _ => Finset.mem_univ _)]
+  refine Finset.sum_congr rfl fun y _ => ?_
+  rw [Finset.sum_congr rfl (fun i hi => by rw [(Finset.mem_filter.mp hi).2]),
+    Finset.sum_const, nsmul_eq_mul, rowCount_apply]
 
 /-- For datasets of equal length `|ι|`, `ℓ₁` distance between histograms is twice the excess. -/
 theorem histogramL1Dist_rowCount_eq_two_mul_countExcess (x y : ι → X) :

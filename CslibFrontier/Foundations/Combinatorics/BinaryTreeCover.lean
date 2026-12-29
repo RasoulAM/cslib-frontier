@@ -23,6 +23,8 @@ binary tree of height `h` (`n = 2 ^ h` leaves) and proves the logarithmic cover-
 ## Main definitions
 
 * `Cslib.CompleteBinaryTree.Node`: nodes `(level, index)` in a complete binary tree of height `h`.
+* `Cslib.CompleteBinaryTree.Node.ancestor`, `Cslib.CompleteBinaryTree.Node.inPrefix`: unique
+  level ancestors and the canonical dyadic prefix decomposition of `{u | u < m}`.
 * `Cslib.CompleteBinaryTree.Covers`: `Covers W S` holds when the leaves descending from `W` are
   precisely `S`.
 * `Cslib.CompleteBinaryTree.cover`: canonical minimal covering set `cover S` of `S`.
@@ -34,6 +36,9 @@ binary tree of height `h` (`n = 2 ^ h` leaves) and proves the logarithmic cover-
   `(cover S).card`.
 * `Cslib.CompleteBinaryTree.card_cover_le`: for `1 ≤ r` and `S.card + r = 2 ^ h`,
   `(cover S).card ≤ r * Real.logb 2 (2 ^ h / r)` (Theorem 5.8).
+* `Cslib.CompleteBinaryTree.Node.existsUnique_inPrefix_coversLeaf`,
+  `Cslib.CompleteBinaryTree.Node.card_inPrefix_le`: exact dyadic prefix partition of `{u | u < m}`
+  into at most `max 1 h` nodes (at most `h` when `m < 2 ^ h`).
 
 ## Deviations from [BonehShoup2023]
 
@@ -84,7 +89,8 @@ def Node.CoversLeaf {h : ℕ} (v : Node h) (i : Fin (2 ^ h)) : Prop :=
 instance {h : ℕ} (v : Node h) (i : Fin (2 ^ h)) : Decidable (v.CoversLeaf i) :=
   inferInstanceAs (Decidable (i.val / 2 ^ v.level = v.index))
 
-private theorem Node.root_coversLeaf {h : ℕ} (i : Fin (2 ^ h)) : (Node.root h).CoversLeaf i := by
+/-- The root node covers every leaf of the complete binary tree. -/
+theorem Node.root_coversLeaf {h : ℕ} (i : Fin (2 ^ h)) : (Node.root h).CoversLeaf i := by
   simp [Node.CoversLeaf, Node.root, Nat.div_eq_of_lt i.isLt]
 
 /-- Embedding of the left subtree of height `h` into height `h + 1`. -/
@@ -337,6 +343,210 @@ theorem card_cover_le {h r : ℕ} {S : Finset (Fin (2 ^ h))}
     subst hrsum
     cast_linarith [hhalf h1 hS1, hhalf h2 hS2,
       add_mul_logb_le (Nat.cast_pos.2 h1 : (0 : ℝ) < r1) (Nat.cast_pos.2 h2)]
+
+section PrefixCover
+
+/-- The only node at level `h` is the root `Node.root h`. -/
+theorem Node.eq_root_of_level_eq {h : ℕ} {v : Node h} (hv : v.level = h) : v = Node.root h := by
+  refine Node.ext hv ?_
+  have hlt : v.index < 1 := calc
+    v.index < 2 ^ (h - v.level) := v.index_lt
+    _ = 1 := by rw [hv, Nat.sub_self, pow_zero]
+  change v.index = 0
+  omega
+
+/-- Equivalence between `Node h` and the dependent pair of its level and block index. -/
+@[expose] def Node.equivSigma (h : ℕ) :
+    Node h ≃ (l : Fin (h + 1)) × Fin (2 ^ (h - l.val)) where
+  toFun v := ⟨⟨v.level, Nat.lt_succ_of_le v.level_le⟩, ⟨v.index, v.index_lt⟩⟩
+  invFun p := ⟨p.1.val, p.2.val, Nat.lt_succ_iff.mp p.1.isLt, p.2.isLt⟩
+  left_inv := fun ⟨_, _, _, _⟩ => rfl
+  right_inv := fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ => rfl
+
+instance (h : ℕ) : Fintype (Node h) :=
+  Fintype.ofEquiv _ (Node.equivSigma h).symm
+
+/-- The unique node at level `l` covering leaf `u : Fin (2 ^ h)`. -/
+@[expose] def Node.ancestor {h : ℕ} (u : Fin (2 ^ h)) (l : Fin (h + 1)) : Node h :=
+  ⟨l.val, u.val / 2 ^ l.val, Nat.lt_succ_iff.mp l.isLt, Nat.div_lt_of_lt_mul <| by
+    calc u.val < 2 ^ h := u.isLt
+      _ = 2 ^ (l.val + (h - l.val)) := by
+        congr 1
+        omega
+      _ = 2 ^ l.val * 2 ^ (h - l.val) := pow_add 2 l.val (h - l.val)⟩
+
+/-- A node `v` covers leaf `u` iff `v` is the unique ancestor of `u` at `v.level`. -/
+theorem Node.coversLeaf_iff_eq_ancestor {h : ℕ} (v : Node h) (u : Fin (2 ^ h)) :
+    v.CoversLeaf u ↔ v = Node.ancestor u ⟨v.level, Nat.lt_succ_of_le v.level_le⟩ := by
+  constructor
+  · intro hv
+    exact Node.ext rfl hv.symm
+  · intro hv
+    rw [hv]
+    rfl
+
+/-- Predicate selecting the canonical dyadic nodes whose disjoint subtrees partition `{u | u < m}`:
+at level `l`, the block with index `m / 2 ^ l - 1` is selected iff bit `l` of `m` is `1`. -/
+@[expose] def Node.inPrefix {h : ℕ} (m : ℕ) (v : Node h) : Prop :=
+  (m / 2 ^ v.level) % 2 = 1 ∧ v.index + 1 = m / 2 ^ v.level
+
+instance {h : ℕ} (m : ℕ) (v : Node h) : Decidable (v.inPrefix m) :=
+  inferInstanceAs
+    (Decidable ((m / 2 ^ v.level) % 2 = 1 ∧ v.index + 1 = m / 2 ^ v.level))
+
+/-- No node is selected for the empty prefix `m = 0`. -/
+@[simp] theorem Node.not_inPrefix_zero {h : ℕ} (v : Node h) : ¬ v.inPrefix 0 := by
+  simp [Node.inPrefix]
+
+/-- At each level, at most one node belongs to `inPrefix m`. -/
+theorem Node.eq_of_inPrefix_of_level_eq {h m : ℕ} {v₁ v₂ : Node h}
+    (h₁ : v₁.inPrefix m) (h₂ : v₂.inPrefix m) (hl : v₁.level = v₂.level) : v₁ = v₂ := by
+  refine Node.ext hl ?_
+  have e1 := h₁.2
+  have e2 := h₂.2
+  rw [hl] at e1
+  omega
+
+/-- Every prefix `m < 2 ^ h` uses at most `h` dyadic nodes (none at the root level `h`). -/
+theorem Node.card_inPrefix_le_of_lt {h m : ℕ} (hm : m < 2 ^ h) :
+    (Finset.univ.filter fun v : Node h => v.inPrefix m).card ≤ h := by
+  let S := Finset.univ.filter fun v : Node h => v.inPrefix m
+  have hinj : Set.InjOn (fun v : Node h => v.level) S := by
+    intro v₁ hv₁ v₂ hv₂ heq
+    exact eq_of_inPrefix_of_level_eq (Finset.mem_filter.mp hv₁).2
+      (Finset.mem_filter.mp hv₂).2 heq
+  have himg : S.image (fun v : Node h => v.level) ⊆ Finset.range h := by
+    intro k hk
+    obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hk
+    have hmem := (Finset.mem_filter.mp hv).2
+    refine Finset.mem_range.mpr ?_
+    have hle : v.level ≤ h := v.level_le
+    by_contra hge
+    have heq : v.level = h := by omega
+    have hlt : m < 2 ^ v.level := by
+      rw [heq]
+      exact hm
+    have hdiv : m / 2 ^ v.level = 0 := Nat.div_eq_of_lt hlt
+    have := hmem.1
+    omega
+  calc S.card = (S.image fun v : Node h => v.level).card :=
+        (Finset.card_image_of_injOn hinj).symm
+    _ ≤ (Finset.range h).card := Finset.card_le_card himg
+    _ = h := Finset.card_range h
+
+/-- The full prefix `m = 2 ^ h` uses exactly one dyadic node (the root). -/
+theorem Node.card_inPrefix_two_pow (h : ℕ) :
+    (Finset.univ.filter fun v : Node h => v.inPrefix (2 ^ h)).card = 1 := by
+  have hfilter : (Finset.univ.filter fun v : Node h => v.inPrefix (2 ^ h)) = {Node.root h} := by
+    ext v
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
+    constructor
+    · intro hv
+      have hl : v.level = h := by
+        have hle := v.level_le
+        by_contra hne
+        have hlt : v.level < h := by omega
+        have hpow : 2 ^ h = 2 ^ v.level * 2 ^ (h - v.level) := by
+          rw [← pow_add]
+          congr 1
+          omega
+        have hdiv : 2 ^ h / 2 ^ v.level = 2 ^ (h - v.level) := by
+          rw [hpow, Nat.mul_div_right _ (by positivity)]
+        have heven : 2 ^ (h - v.level) % 2 = 0 := by
+          obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : h - v.level ≠ 0)
+          rw [hk, pow_succ]
+          omega
+        have := hv.1
+        omega
+      exact eq_root_of_level_eq hl
+    · rintro rfl
+      simp [Node.inPrefix, Node.root]
+  rw [hfilter, Finset.card_singleton]
+
+/-- Every prefix `m ≤ 2 ^ h` uses at most `max 1 h` dyadic nodes. -/
+theorem Node.card_inPrefix_le {h m : ℕ} (hm : m ≤ 2 ^ h) :
+    (Finset.univ.filter fun v : Node h => v.inPrefix m).card ≤ max 1 h := by
+  rcases hm.eq_or_lt with rfl | hlt
+  · rw [card_inPrefix_two_pow]
+    exact le_max_left 1 h
+  · exact (card_inPrefix_le_of_lt hlt).trans (le_max_right 1 h)
+
+/-- Every leaf covered by a node in `inPrefix m` lies strictly below `m`. -/
+theorem Node.lt_of_inPrefix_of_coversLeaf {h m : ℕ} {v : Node h} {u : Fin (2 ^ h)}
+    (hp : v.inPrefix m) (hc : v.CoversLeaf u) : u.val < m := by
+  have h1 : u.val < 2 ^ v.level * (u.val / 2 ^ v.level + 1) :=
+    Nat.lt_mul_div_succ u.val (Nat.two_pow_pos _)
+  have h2 : (m / 2 ^ v.level) * 2 ^ v.level ≤ m :=
+    Nat.div_mul_le_self m (2 ^ v.level)
+  have h3 : u.val / 2 ^ v.level + 1 = m / 2 ^ v.level := by
+    rw [hc, hp.2]
+  have h4 : u.val < (m / 2 ^ v.level) * 2 ^ v.level := by
+    rw [← h3, Nat.mul_comm]
+    exact h1
+  omega
+
+private theorem level_le_of_inPrefix_of_coversLeaf {h m : ℕ} {v₁ v₂ : Node h}
+    {u : Fin (2 ^ h)} (hp₁ : v₁.inPrefix m) (hc₁ : v₁.CoversLeaf u)
+    (hp₂ : v₂.inPrefix m) (hc₂ : v₂.CoversLeaf u) : v₂.level ≤ v₁.level := by
+  by_contra hlt
+  push Not at hlt
+  have hpow : 2 ^ v₂.level = 2 ^ v₁.level * 2 ^ (v₂.level - v₁.level) := by
+    rw [← pow_add]
+    congr 1
+    omega
+  have hpow2 : 2 ^ (v₂.level - v₁.level) = 2 * 2 ^ (v₂.level - v₁.level - 1) := by
+    conv_lhs => rw [show v₂.level - v₁.level = (v₂.level - v₁.level - 1) + 1 by omega, pow_succ']
+  have hstep : (u.val / 2 ^ v₁.level) / 2 = (m / 2 ^ v₁.level) / 2 := by
+    have h1 := hp₁.1
+    have h2 : u.val / 2 ^ v₁.level + 1 = m / 2 ^ v₁.level := by rw [hc₁, hp₁.2]
+    omega
+  have hu2 : u.val / 2 ^ v₂.level = m / 2 ^ v₂.level := by
+    rw [hpow, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, hpow2,
+      ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, hstep]
+  have hcontra : u.val / 2 ^ v₂.level + 1 = m / 2 ^ v₂.level := by rw [hc₂, hp₂.2]
+  omega
+
+/-- Every leaf `u < m` (`m ≤ 2 ^ h`) is covered by a unique dyadic node in `inPrefix m`. -/
+theorem Node.existsUnique_inPrefix_coversLeaf {h m : ℕ} (hm : m ≤ 2 ^ h) {u : Fin (2 ^ h)}
+    (hu : u.val < m) : ∃! v : Node h, v.inPrefix m ∧ v.CoversLeaf u := by
+  let S : Finset (Fin (h + 1)) := Finset.univ.filter fun l => u.val / 2 ^ l.val < m / 2 ^ l.val
+  have h0 : (⟨0, Nat.zero_lt_succ h⟩ : Fin (h + 1)) ∈ S := by
+    simp [S, hu]
+  let l := S.max' ⟨_, h0⟩
+  have hl_mem : l ∈ S := Finset.max'_mem S ⟨_, h0⟩
+  have hl_lt : u.val / 2 ^ l.val < m / 2 ^ l.val := (Finset.mem_filter.mp hl_mem).2
+  have hbit : (m / 2 ^ l.val) % 2 = 1 ∧ u.val / 2 ^ l.val + 1 = m / 2 ^ l.val := by
+    by_cases htop : l.val = h
+    · have hu_lt : u.val < 2 ^ l.val := by
+        rw [htop]
+        exact u.isLt
+      have hu0 : u.val / 2 ^ l.val = 0 := Nat.div_eq_of_lt hu_lt
+      have hm1 : m / 2 ^ l.val ≤ 1 := by
+        rw [htop]
+        exact (Nat.div_le_div_right hm).trans_eq (Nat.div_self (Nat.two_pow_pos _))
+      omega
+    · let l' : Fin (h + 1) := ⟨l.val + 1, by omega⟩
+      have hl'_not : l' ∉ S := fun hmem => by
+        have hle := Finset.le_max' S l' hmem
+        have : l'.val ≤ l.val := hle
+        simp only [l'] at this
+        omega
+      have hge : m / 2 ^ (l.val + 1) ≤ u.val / 2 ^ (l.val + 1) := by
+        simp only [S, Finset.mem_filter, Finset.mem_univ, true_and, not_lt, l'] at hl'_not
+        exact hl'_not
+      have hle : u.val / 2 ^ (l.val + 1) ≤ m / 2 ^ (l.val + 1) := Nat.div_le_div_right hu.le
+      have heq : (u.val / 2 ^ l.val) / 2 = (m / 2 ^ l.val) / 2 := by
+        rw [Nat.div_div_eq_div_mul, Nat.div_div_eq_div_mul, ← pow_succ]
+        exact le_antisymm hle hge
+      omega
+  have hanc_p : (Node.ancestor u l).inPrefix m := hbit
+  have hanc_c : (Node.ancestor u l).CoversLeaf u := rfl
+  refine ⟨Node.ancestor u l, ⟨hanc_p, hanc_c⟩, fun v ⟨hvp, hvc⟩ => ?_⟩
+  have hle1 := level_le_of_inPrefix_of_coversLeaf hanc_p hanc_c hvp hvc
+  have hle2 := level_le_of_inPrefix_of_coversLeaf hvp hvc hanc_p hanc_c
+  exact Node.eq_of_inPrefix_of_level_eq hvp hanc_p (le_antisymm hle1 hle2)
+
+end PrefixCover
 
 end Cslib.CompleteBinaryTree
 
