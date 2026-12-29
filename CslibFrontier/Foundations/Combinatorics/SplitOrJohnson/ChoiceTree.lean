@@ -44,6 +44,9 @@ to `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`). Coherent Split-or-Joh
   `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`.
 * `isColoredPartition_addPiece`, `withPiece_valid`, `withPiece_act`: dropped pieces preserve
   validity, path count, and permutation equivariance.
+* `filter_smul_eq`, `image_smul_finset`, `card_filter_smul_finset`, `exists_mem_smul_finset`,
+  `forall_mem_smul_finset`, `image_smul_comp`, `smul_finset_eq_map_toPerm`, `ofColoring_smul`,
+  `bipTwinClass_smul`: shared pointwise `MulAction` and relabeling equivariance lemmas.
 
 ## References
 
@@ -51,8 +54,9 @@ to `Cslib.Combinatorics.CoherentConfig.JohnsonEmbedding`). Coherent Split-or-Joh
   (Apache-2.0, commit `70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a`),
   [CTree.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/CTree.lean),
   [Output.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/Output.lean),
+  [BipartiteBasic.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/BipartiteBasic.lean),
   and
-  [BipartiteBasic.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/BipartiteBasic.lean).
+  [Relabel.lean](https://github.com/troyjlee/graph-iso-lean/blob/70d55e26b7fbf8a8725b5faf65c3372a2aa5c26a/lean/GraphIso/SplitJohnson/Relabel.lean).
   Modified per Apache-2.0 Section 4(b): reused `ColoredPartition`, `IsColoredPartition`,
   `ColoredPartition.relabel`, and `JohnsonEmbedding` directly from `CoherentConfig`; wrapped
   `Choice` as a named structure; unified two-argument relabeling into polymorphic `relab2` over
@@ -621,6 +625,83 @@ theorem relab2_apply {G X Y β : Type*} [Group G] [MulAction G X] [MulAction G Y
   simp only [relab2, mul_inv_rev, mul_smul]
 
 end Outputs
+
+/-! ### Pointwise group-action and relabeling helpers -/
+
+section PointwiseRelabel
+
+/-- Filtering a translated `Finset` by `p` agrees with translating the filter by the pulled-back
+predicate `q`. -/
+theorem filter_smul_eq {G X : Type*} [Group G] [MulAction G X] [DecidableEq X] (g : G)
+    (S : Finset X) {p q : X → Prop} [DecidablePred p] [DecidablePred q]
+    (h : ∀ x, p (g • x) ↔ q x) : (g • S).filter p = g • S.filter q := by
+  ext x
+  rw [mem_filter, ← inv_smul_mem_iff, ← inv_smul_mem_iff, mem_filter, ← h, smul_inv_smul]
+
+/-- Image of a translated `Finset` along `f` equals the image along `x ↦ f (g • x)`. -/
+theorem image_smul_finset {G X β : Type*} [SMul G X] [DecidableEq X] [DecidableEq β] (g : G)
+    (S : Finset X) (f : X → β) : (g • S).image f = S.image fun x => f (g • x) := by
+  rw [smul_finset_def, image_image]
+  rfl
+
+/-- Cardinality of a filtered translated `Finset` equals the cardinality of the pulled-back
+filter. -/
+theorem card_filter_smul_finset {G X : Type*} [Group G] [MulAction G X] [DecidableEq X] (g : G)
+    (S : Finset X) (p : X → Prop) [DecidablePred p] :
+    ((g • S).filter p).card = (S.filter fun x => p (g • x)).card := by
+  rw [filter_smul_eq g S (fun _ => Iff.rfl), card_smul_finset]
+
+/-- Existential quantification over a translated `Finset` pulls back to `S`. -/
+theorem exists_mem_smul_finset {G X : Type*} [SMul G X] [DecidableEq X] {g : G} {S : Finset X}
+    {p : X → Prop} : (∃ x ∈ g • S, p x) ↔ ∃ x ∈ S, p (g • x) :=
+  ⟨fun ⟨_, hx, h⟩ =>
+      let ⟨x, hx, he⟩ := mem_smul_finset.mp hx
+      ⟨x, hx, he ▸ h⟩,
+    fun ⟨x, hx, h⟩ => ⟨g • x, smul_mem_smul_finset hx, h⟩⟩
+
+/-- Universal quantification over a translated `Finset` pulls back to `S`. -/
+theorem forall_mem_smul_finset {G X : Type*} [SMul G X] [DecidableEq X] {g : G} {S : Finset X}
+    {p : X → Prop} : (∀ x ∈ g • S, p x) ↔ ∀ x ∈ S, p (g • x) :=
+  ⟨fun h _ hx => h _ (smul_mem_smul_finset hx),
+    fun h _ hx =>
+      let ⟨x, hx, he⟩ := mem_smul_finset.mp hx
+      he ▸ h x hx⟩
+
+/-- Image of a `Finset` under `x ↦ g • f x` equals the translated image `g • S.image f`. -/
+theorem image_smul_comp {G X β : Type*} [SMul G β] [DecidableEq β] (g : G) (S : Finset X)
+    (f : X → β) : S.image (fun x => g • f x) = g • S.image f := by
+  rw [smul_finset_def, image_image]
+  rfl
+
+/-- Pointwise translation of a `Finset` by a group element equals `Finset.map` along
+`MulAction.toPerm`. -/
+theorem smul_finset_eq_map_toPerm {G X : Type*} [Group G] [MulAction G X] [DecidableEq X] (g : G)
+    (S : Finset X) : g • S = S.map (MulAction.toPerm g).toEmbedding := by
+  rw [map_eq_image, smul_finset_def]
+  rfl
+
+/-- `ColoredPartition.ofColoring` commutes with permutation relabeling. -/
+theorem ofColoring_smul {α β : Type*} [DecidableEq α] [DecidableEq β] (σ : Equiv.Perm α)
+    (S : Finset α) {f f' : α → β} (hf : ∀ y, f' (σ • y) = f y) :
+    ColoredPartition.ofColoring (σ • S) f' = σ • ColoredPartition.ofColoring S f := by
+  have hfe : f' = fun v => f (σ.symm v) := funext fun v => by
+    have := hf (σ⁻¹ • v)
+    rwa [smul_inv_smul] at this
+  rw [hfe, smul_finset_eq_map_toPerm]
+  exact (ColoredPartition.ofColoring_relabel S f σ).symm
+
+/-- Bipartite twin classes commute with simultaneous group actions preserving adjacency. -/
+theorem bipTwinClass_smul {X Y : Type*} [DecidableEq X] [DecidableEq Y]
+    {G : Type*} [Group G] [MulAction G X] [MulAction G Y] (g : G) (V₁ : Finset X) (V₂ : Finset Y)
+    {A A' : X → Y → Bool} (hA : ∀ a b, A' (g • a) (g • b) = A a b) (x : X) :
+    bipTwinClass (g • V₁) (g • V₂) A' (g • x) = g • bipTwinClass V₁ V₂ A x := by
+  ext y
+  rw [mem_bipTwinClass, ← inv_smul_mem_iff, ← inv_smul_mem_iff, mem_bipTwinClass]
+  refine and_congr_right fun _ => ?_
+  rw [forall_mem_smul_finset]
+  exact forall₂_congr fun s _ => by rw [hA, ← hA (g⁻¹ • y) s, smul_inv_smul]
+
+end PointwiseRelabel
 
 /-! ### Dropped pieces -/
 

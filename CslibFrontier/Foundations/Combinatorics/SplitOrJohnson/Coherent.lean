@@ -645,56 +645,14 @@ end CoherentSoJ
 
 section Relabel
 
-section GenericRelabel
-
-variable {G X β : Type*} [Group G] [MulAction G X] [DecidableEq X]
-
-private theorem filter_smul_eq (g : G) (S : Finset X) {p q : X → Prop} [DecidablePred p]
-    [DecidablePred q] (h : ∀ x, p (g • x) ↔ q x) : (g • S).filter p = g • S.filter q := by
-  ext x
-  rw [mem_filter, ← inv_smul_mem_iff, ← inv_smul_mem_iff, mem_filter, ← h, smul_inv_smul]
-
-@[local simp] private theorem image_smul_finset [DecidableEq β] (g : G) (S : Finset X)
-    (f : X → β) : (g • S).image f = S.image fun x => f (g • x) := by
-  rw [smul_finset_def, image_image]
-  rfl
-
-@[local simp] private theorem card_filter_smul_finset (g : G) (S : Finset X) (p : X → Prop)
-    [DecidablePred p] : ((g • S).filter p).card = (S.filter fun x => p (g • x)).card := by
-  rw [filter_smul_eq g S (fun _ => Iff.rfl), card_smul_finset]
-
-@[local simp] private theorem exists_mem_smul_finset {g : G} {S : Finset X} {p : X → Prop} :
-    (∃ x ∈ g • S, p x) ↔ ∃ x ∈ S, p (g • x) :=
-  ⟨fun ⟨x, hx, h⟩ => ⟨g⁻¹ • x, inv_smul_mem_iff.mpr hx, by rwa [smul_inv_smul]⟩,
-    fun ⟨x, hx, h⟩ => ⟨g • x, smul_mem_smul_finset hx, h⟩⟩
-
-@[local simp] private theorem forall_mem_smul_finset {g : G} {S : Finset X} {p : X → Prop} :
-    (∀ x ∈ g • S, p x) ↔ ∀ x ∈ S, p (g • x) :=
-  ⟨fun h x hx => h _ (smul_mem_smul_finset hx), fun h x hx => by
-    have := h _ (inv_smul_mem_iff.mpr hx)
-    rwa [smul_inv_smul] at this⟩
-
-@[local simp] private theorem image_singleton_smul_finset (g : G) (S : Finset X) :
-    (g • S).image (singleton : X → Finset X) = g • S.image singleton := by
-  rw [image_smul_finset, smul_finset_def, image_image]
-  exact image_congr fun x _ => (smul_finset_singleton (a := g) x).symm
-
-omit [MulAction G X] [DecidableEq X] in
-private theorem image_smul_comp [DecidableEq β] [MulAction G β] (g : G) (S : Finset X)
-    (f : X → β) : S.image (fun x => g • f x) = g • S.image f := by
-  rw [smul_finset_def, image_image]
-  rfl
-
-private theorem smul_finset_eq_map_toPerm (g : G) (S : Finset X) :
-    g • S = S.map (MulAction.toPerm g).toEmbedding := by
-  rw [map_eq_image, smul_finset_def]
-  rfl
-
-end GenericRelabel
-
 section CohSojRelabel
 
 variable {R : Type*} [DecidableEq R]
+
+@[local simp] private theorem image_singleton_smul_finset (σ : Equiv.Perm R) (S : Finset R) :
+    (σ • S).image (singleton : R → Finset R) = σ • S.image singleton := by
+  rw [image_smul_finset, smul_finset_def, image_image]
+  exact image_congr fun x _ => (smul_finset_singleton (a := σ) x).symm
 
 @[local simp] private theorem offCols_smul (σ : Equiv.Perm R) (S : Finset R) (c : R → R → ℕ) :
     offCols (σ • S) (relab2 σ c) = offCols S c := by
@@ -728,24 +686,6 @@ private theorem colorComp_smul' (σ : Equiv.Perm R) (S : Finset R) (c : R → R 
     exact ⟨fun ⟨y, hy, h⟩ => ⟨σ⁻¹ • y, smul_mem_smul_finset hy, h⟩,
       fun ⟨_, hy, h⟩ => let ⟨y₀, hy₀, he⟩ := mem_smul_finset.mp hy
         ⟨y₀, hy₀, by rwa [he]⟩⟩)
-
-private theorem ofColoring_smul (σ : Equiv.Perm R) (S : Finset R) {f f' : R → ℕ}
-    (hf : ∀ y, f' (σ • y) = f y) :
-    ColoredPartition.ofColoring (σ • S) f' = σ • ColoredPartition.ofColoring S f := by
-  have hfe : f' = fun v => f (σ.symm v) := funext fun v => by
-    have := hf (σ⁻¹ • v); rwa [smul_inv_smul] at this
-  rw [hfe, smul_finset_eq_map_toPerm]
-  exact (ColoredPartition.ofColoring_relabel S f σ).symm
-
-private theorem bipTwinClass_smul {X Y : Type*} [DecidableEq X] [DecidableEq Y]
-    {G : Type*} [Group G] [MulAction G X] [MulAction G Y] (g : G) (V₁ : Finset X) (V₂ : Finset Y)
-    {A A' : X → Y → Bool} (hA : ∀ a b, A' (g • a) (g • b) = A a b) (x : X) :
-    bipTwinClass (g • V₁) (g • V₂) A' (g • x) = g • bipTwinClass V₁ V₂ A x := by
-  ext y
-  rw [mem_bipTwinClass, ← inv_smul_mem_iff, ← inv_smul_mem_iff, mem_bipTwinClass]
-  refine and_congr_right fun _ => ?_
-  rw [forall_mem_smul_finset]
-  exact forall₂_congr fun s _ => by rw [hA, ← hA (g⁻¹ • y) s, smul_inv_smul]
 
 @[local simp] private theorem crossCols_smul (σ : Equiv.Perm R) (C₁ C₂ : Finset R)
     (c : R → R → ℕ) : ((σ • C₁) ×ˢ (σ • C₂)).image (fun p => relab2 σ c p.1 p.2) =
