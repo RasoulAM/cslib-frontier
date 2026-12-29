@@ -357,12 +357,10 @@ private theorem keySwitchResidues_zero_mod (d b ℓ : ℕ)
   have hpad : padResidues d 0 (List.replicate d 0) = List.replicate d 0 :=
     List.ext_getElem (by simp [padResidues]) fun i hi _ => by
       simp [padResidues, show i < d by simpa [padResidues] using hi]
-  change (subResidues 0 (List.replicate d 0)
-      (negacyclicInnerResidues d 0 (polyDecompResidues d 0 b (min ksk.length ℓ) a)
-        (ksk.map Prod.fst)),
+  let u := polyDecompResidues d 0 b (min ksk.length ℓ) a
+  change (subResidues 0 (List.replicate d 0) (negacyclicInnerResidues d 0 u (ksk.map Prod.fst)),
     subResidues 0 (padResidues d 0 (List.replicate d 0))
-      (negacyclicInnerResidues d 0 (polyDecompResidues d 0 b (min ksk.length ℓ) a)
-        (ksk.map Prod.snd))) = _
+      (negacyclicInnerResidues d 0 u (ksk.map Prod.snd))) = _
   rw [hpad, hsub _ (by simp [negacyclicInnerResidues]), hsub _ (by simp [negacyclicInnerResidues])]
 
 private theorem lwePackPubFuncKSResidues_eq_zero_mod {n d ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
@@ -376,32 +374,27 @@ private theorem lwePackPubFuncKSResidues_eq_zero_mod {n d ℓ p : ℕ} (hp : p �
       (∑ k : Fin p, if c.val = k.val then v k else 0) =
         if h : c.val < p then v ⟨c.val, h⟩ else 0 := by
     split_ifs with h
-    · exact (Finset.sum_eq_single ⟨c.val, h⟩ (fun k _ hk =>
-        ite_eq_right fun he => hk (Fin.ext he.symm)) fun hm =>
-        absurd (Finset.mem_univ _) hm).trans (by simp)
+    · exact (Finset.sum_eq_single ⟨c.val, h⟩ (fun k _ hk => ite_eq_right fun he =>
+        hk (Fin.ext he.symm)) fun hm => absurd (Finset.mem_univ _) hm).trans (by simp)
     · exact Finset.sum_eq_zero fun k _ => ite_eq_right (by omega)
-  have hks_alg (isMask : Bool) :
-      (∑ i : Fin n,
-        let ks := keySwitch b ℓ (pksk.keys i)
-          ⟨∑ k : Fin p, (cts k).mask i • Negacyclic.ofCoeffs fun r : Fin d =>
-            if r = k.castLE hp then (1 : ZMod 0) else 0, 0⟩
-        if isMask then ks.mask else ks.body) = 0 := by
+  have hks_alg (isMask : Bool) : (∑ i : Fin n,
+      let ks := keySwitch b ℓ (pksk.keys i) ⟨∑ k : Fin p, (cts k).mask i •
+        Negacyclic.ofCoeffs fun r : Fin d => if r = k.castLE hp then (1 : ZMod 0) else 0, 0⟩
+      if isMask then ks.mask else ks.body) = 0 := by
     rcases hz with rfl | rfl | rfl
     · simp
-    · exact Finset.sum_eq_zero fun i _ => by cases isMask <;> simp [keySwitch, keySwitchWith]
-    · exact Finset.sum_eq_zero fun i _ => by
-        cases isMask <;> simp [keySwitch, keySwitchWith,
-          show ∀ a : Negacyclic (ZMod 0) d, polyDecomp 0 ℓ a = 0 from fun _ =>
-            funext fun _ => Negacyclic.ext (funext fun _ => by simp)]
+    · exact Finset.sum_eq_zero fun _ _ => by cases isMask <;> simp [keySwitch, keySwitchWith]
+    · exact Finset.sum_eq_zero fun _ _ => by cases isMask <;> simp [keySwitch, keySwitchWith,
+        show ∀ a : Negacyclic (ZMod 0) d, polyDecomp 0 ℓ a = 0 from fun _ =>
+          funext fun _ => Negacyclic.ext (funext fun _ => by simp)]
+  have hzip : ((List.range p).map fun k => (List.range d).map fun r => if r = k then 1 else 0).zip
+      (List.ofFn fun k => lweCtResidues (cts k)) = List.ofFn fun k : Fin p =>
+      (List.ofFn fun r : Fin d => if r.val = k.val then 1 else 0, lweCtResidues (cts k)) := by
+    simp [List.map_range_eq_ofFn, Cslib.ForMathlib.List.zip_ofFn]
   rw [lwePackPubFuncKSResidues, pubFuncKeySwitchResidues]
   dsimp only
   simp only [List.length_ofFn, Nat.mod_zero, hd0, decide_false, Bool.false_or]
-  rw [show ((List.range p).map fun k => (List.range d).map fun r => if r = k then 1 else 0).zip
-      (List.ofFn fun k => lweCtResidues (cts k)) =
-      List.ofFn fun k : Fin p =>
-        (List.ofFn fun r : Fin d => if r.val = k.val then 1 else 0, lweCtResidues (cts k)) by
-    simp [List.map_range_eq_ofFn, Cslib.ForMathlib.List.zip_ofFn],
-    ite_eq_right (by simp [hp0])]
+  rw [hzip, ite_eq_right (by simp [hp0])]
   simp only [keySwitchResidues_zero_mod, List.map_const', List.length_range, List.map_range_eq_ofFn,
     List.map_ofFn, Function.comp_def, lweCtResidues, List.getD_eq_getElem?_getD,
     lwePackPubFuncKS, pubFuncKeySwitch_eq_sum]
@@ -415,9 +408,8 @@ private theorem lwePackPubFuncKSResidues_eq_zero_mod {n d ℓ p : ℕ} (hp : p �
   simp only [List.getElem_ofFn, ctResidues, polyResidues, hb, add_zero]
   simp only [Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
     smul_eq_mul, mul_ite, mul_one, mul_zero, Fin.ext_iff, Fin.val_castLE,
-    hpick (fun k => (cts k).body) ⟨c, hcd⟩]
-  simp only [List.getElem?_ofFn, List.getElem?_replicate, hcd, dite_true, Option.getD_some,
-    List.map_replicate, List.sum_replicate, List.sum_ofFn, mul_ite, mul_one, mul_zero,
+    hpick (fun k => (cts k).body) ⟨c, hcd⟩, List.getElem?_ofFn, List.getElem?_replicate, hcd,
+    dite_true, Option.getD_some, List.map_replicate, List.sum_replicate, List.sum_ofFn,
     hpick (fun k => (cts k).body.val) ⟨c, hcd⟩]
   split_ifs <;> rfl
 
@@ -442,22 +434,17 @@ theorem lwePackPubFuncKSResidues_eq {n d q ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
       by_contra h
       push Not at h
       exact Nat.lt_irrefl 0 (hq hp0 h.1 h.2.1 h.2.2)
+  have h1 : 1 % q = (1 : ZMod q).val := by
+    rcases q with _ | _ | q
+    · exact absurd rfl hq0
+    · simp [Subsingleton.elim (1 : ZMod 1) 0]
+    · let : Fact (1 < q + 2) := ⟨by omega⟩
+      simp [ZMod.val_one]
   have hfs : ((List.range (List.ofFn fun k => lweCtResidues (cts k)).length).map fun k =>
       (List.range d).map fun r => if r = k then 1 % q else 0) =
       List.ofFn fun k : Fin p => polyResidues (Negacyclic.ofCoeffs fun r : Fin d =>
         if r = k.castLE hp then (1 : ZMod q) else 0).coeffs := by
-    rw [List.length_ofFn, List.map_range_eq_ofFn]
-    refine congrArg List.ofFn <| funext fun k => ?_
-    rw [polyResidues, List.map_range_eq_ofFn]
-    refine congrArg List.ofFn <| funext fun r => ?_
-    simp only [Fin.ext_iff, Fin.val_castLE]
-    split_ifs
-    · rcases q with _ | _ | q
-      · exact absurd rfl hq0
-      · simp [Subsingleton.elim (1 : ZMod 1) 0]
-      · let : Fact (1 < q + 2) := ⟨by omega⟩
-        simp [ZMod.val_one]
-    · simp
+    simp [polyResidues, List.map_range_eq_ofFn, Fin.ext_iff, h1, apply_ite ZMod.val]
   rw [lwePackPubFuncKSResidues]
   dsimp only
   rw [hfs, lwePackPubFuncKS]
