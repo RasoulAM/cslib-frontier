@@ -67,6 +67,8 @@ proved separately.
 * `Cslib.PCP.Encoded.LabelCoverSmooth.unsatVal_badGraph`: `badGraph a b` has value `1 / 2` when
   `a ≠ b`.
 * `Cslib.PCP.Encoded.LabelCoverSmooth.satisfiable_reduce`: perfect completeness.
+* `Cslib.PCP.Encoded.LabelCoverSmooth.length_edges_reduce_le` and
+  `Cslib.PCP.Encoded.LabelCoverSmooth.wellFormed_reduce`: size and endpoint bounds.
 * `Cslib.PCP.Encoded.LabelCoverSmooth.noParallelEdges_reduce`: loopless inputs give instances
   without parallel edges.
 * `Cslib.PCP.Encoded.LabelCoverSmooth.isSmooth_reduce`: unconditional `1 / (t + 1)`-smoothness.
@@ -252,6 +254,60 @@ private theorem length_edges_smoothIncidence (pairs : List (α × α)) (fallback
     (smoothIncidence pairs fallback t G).edges.length =
       G.edges.length ^ (t + 1) * ((t + 1) * 2) := by
   simp [smoothIncidence, List.length_flatMap]
+
+/-- The smooth incidence reduction has degree-`t + 1` edge growth, including the fixed
+two-edge source used when an input constraint has no satisfying pair. -/
+theorem length_edges_reduce_le [DecidableEq α] (pairs : List (α × α)) (a b : α) (t : ℕ)
+    (G : Graph (α → α → Bool)) :
+    (reduce pairs a b t G).edges.length ≤ (2 * (G.edges.length + 1)) ^ (t + 1) * ((t + 1) * 2) := by
+  unfold reduce
+  split <;> rw [length_edges_smoothIncidence] <;>
+    apply Nat.mul_le_mul_right <;> apply Nat.pow_le_pow_left
+  · change 2 ≤ 2 * (G.edges.length + 1)
+    omega
+  · omega
+
+private theorem wellFormed_smoothIncidence (pairs : List (α × α)) (fallback : α × α)
+    (t : ℕ) {G : Graph (α → α → Bool)} (hG : G.WellFormed) :
+    (smoothIncidence pairs fallback t G).WellFormed := by
+  intro d hd
+  obtain ⟨e, he, hd⟩ := List.mem_flatMap.mp hd
+  obtain ⟨j, _, hd⟩ := List.mem_flatMap.mp hd
+  have hidx (i : Fin (t + 1)) : (e i).2 ≤ G.edges.length := by
+    obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp
+      (List.mk_mem_zipIdx_iff_getElem?.mp (LabelCoverRepetition.mem_tuples.mp he i))
+    exact hlt.le
+  have hend := hG _ (List.fst_mem_of_mem_zipIdx (LabelCoverRepetition.mem_tuples.mp he j))
+  have hleft := LabelCoverRepetition.tupleCode_mono (t + 1) hidx
+  have hright (v : ℕ) (hv : v ≤ G.vertices) :
+      Nat.pair j.val (Nat.pair (LabelCoverRepetition.tupleCode t
+        (fun r => (e (j.succAbove r)).2)) v) ≤
+      Nat.pair t
+        (Nat.pair (LabelCoverRepetition.tupleCode t fun _ => G.edges.length) G.vertices) := by
+    have hj : j.val ≤ t := Nat.le_of_lt_succ j.isLt
+    refine (StrictMono.monotone (fun _ _ => Nat.pair_lt_pair_left _) hj).trans ?_
+    apply StrictMono.monotone (fun _ _ => Nat.pair_lt_pair_right _)
+    exact (StrictMono.monotone (fun _ _ => Nat.pair_lt_pair_left _)
+      (LabelCoverRepetition.tupleCode_mono t fun r => hidx (j.succAbove r))).trans
+      (StrictMono.monotone (fun _ _ => Nat.pair_lt_pair_right _) hv)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl
+  · exact ⟨Nat.lt_succ_of_le (hleft.trans (le_max_left _ _)),
+      Nat.lt_succ_of_le ((hright _ hend.1.le).trans (le_max_right _ _))⟩
+  · exact ⟨Nat.lt_succ_of_le (hleft.trans (le_max_left _ _)),
+      Nat.lt_succ_of_le ((hright _ hend.2.le).trans (le_max_right _ _))⟩
+
+/-- Smooth incidence after the empty-relation guard preserves endpoint bounds. -/
+theorem wellFormed_reduce [DecidableEq α] (pairs : List (α × α)) (a b : α) (t : ℕ)
+    {G : Graph (α → α → Bool)} (hG : G.WellFormed) :
+    (reduce pairs a b t G).WellFormed := by
+  unfold reduce
+  split
+  · apply wellFormed_smoothIncidence
+    intro d hd
+    simp only [badGraph, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl <;> norm_num [badGraph]
+  · exact wellFormed_smoothIncidence pairs (a, a) t hG
 
 private theorem nodup_tuples {β : Type*} {l : List β} (hl : l.Nodup) :
     ∀ k : ℕ, (LabelCoverRepetition.tuples k l).Nodup

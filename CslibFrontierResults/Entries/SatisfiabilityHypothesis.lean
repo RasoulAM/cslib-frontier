@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
+import CslibFrontier.Computability.Complexity.FineGrained.GapSmoothLabelCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSPAmplified
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSPRegular
@@ -723,6 +724,24 @@ register_result "sh-gap-label-cover-repeated" where
     power satisfies 0 < p and k · p < 1. For any requested soundness δ strictly between zero and \
     one, the corollary chooses a single k that provides the bound at soundness δ for this whole \
     range of powers."
+
+register_result "sh-gap-label-cover-smooth" where
+  title := "SH and randomized SH lower bounds for smooth, large-image Label Cover"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapSmoothLabelCover_power_lower_bounds]
+  scope := "For fixed smooth incidence parameter t and repetition count k ≥ 1, distinguish \
+    perfect completeness from value at most (1 − 1/(6000 · 2¹⁸⁶))^(k/(28t + 21)). The \
+    well-formed projection instances have smoothness at most 1/(t + 1) and every projection \
+    has an image of size at least 128^(2tk). Under SH and randomized SH, respectively, \
+    deterministic and bounded-error seeded multitape solvers cannot do so in worst-case time \
+    2^O((m + 1)^p) times a polynomial in the encoded input length, where m counts listed \
+    projection edges and 0 < p < 1/((t + 1)k)."
 
 register_result "sh-gap-independent-set-clique" where
   title := "Gap Independent Set and Clique vertex-count lower bounds under SH and randomized SH"
