@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Logics.Propositional.CSP.Occurrence.Enumeration
 public import CslibFrontier.Logics.Propositional.CSP.Edge.DAGPaths
 public import CslibFrontier.Logics.Propositional.CSP.Edge.Walk.Operations
+import CslibFrontier.Foundations.Data.List.KeyedFlatMap
 
 /-!
 # Chronological edge-CSP forest search
@@ -37,8 +38,13 @@ mathematical correctness of its returned events and exhaustion requires separate
 ## Main definitions
 
 * `search`: total deterministic forest-growing search.
+* `searchImpl`: pre-indexed, incremental compiler backend for `search`.
 * `Meeting.prunedDAG`: the terminal graph required by Lemma 34's moreover clause.
 * `Log.ancestry`: actual parent-port reconstruction through older expansions.
+
+## Main results
+
+* `search_eq_searchImpl`: unconditional `@[csimp]` equivalence between `search` and `searchImpl`.
 -/
 
 public section
@@ -339,5 +345,365 @@ decreasing_by exact length_filter_erase_lt (List.mem_of_find?_eq_some _hnext)
 delta-matroids belong to correctness theorems; the program itself is total on arbitrary CSPs. -/
 @[expose] def search (sem : Rel → List Bool → Bool) (f : OccurrenceLabeling F Bool) :
     Result F := run sem f (roots f) [] (incidenceList F)
+
+/-- Base constraint validity summary: zero, one, or at least two invalid constraints. -/
+private inductive ValidityStatus (n : ℕ) where
+  | allValid
+  | oneInvalid (idx : Fin n)
+  | manyInvalid
+
+/-- Whether every constraint other than `i` is valid under the base labeling. -/
+private def ValidityStatus.otherValid {n : ℕ} : ValidityStatus n → Fin n → Bool
+  | .allValid, _ => true
+  | .oneInvalid j, i => decide (i = j)
+  | .manyInvalid, _ => false
+
+/-- Pre-indexed data for one constraint: its relation, typed ports with cached variables and base
+labels, and base Boolean tuple. -/
+private structure CEntry (Rel V : Type*) (F : CSP Rel V) where
+  rel : Rel
+  ports : List (Occurrence F × V × Bool)
+  tuple : Array Bool
+
+/-- Outcome of an incremental local-partner scan, carrying newly discovered variables and the
+updated parent-constraint lookup table when the scan continues. -/
+private inductive ScanOut (F : CSP Rel V) where
+  | continued (outputs : List (Occurrence F)) (newVars : List V)
+      (vis : List (V × Option (Fin F.length)))
+  | meeting (outputs : List (Occurrence F)) (output : Occurrence F)
+
+omit [DecidableEq V] in
+/-- Filter out `input` and `outputs` from remaining occurrences while marking variables in
+`newVars` as visited. -/
+private def updateRem [BEq (Occurrence F)] [BEq V]
+    (input : Occurrence F) (outputs : List (Occurrence F)) (newVars : List V) :
+    List (Occurrence F × V × Bool) → List (Occurrence F × V × Bool) →
+    List (Occurrence F × V × Bool)
+  | [], acc => acc.reverse
+  | (o, v, vis) :: rest, acc =>
+    if o != input && !outputs.contains o then
+      updateRem input outputs newVars rest ((o, v, vis || newVars.contains v) :: acc)
+    else updateRem input outputs newVars rest acc
+
+omit [DecidableEq V] in
+private theorem updateRem_eq [BEq (Occurrence F)] [BEq V]
+    (input : Occurrence F) (os : List (Occurrence F)) (nv : List V)
+    (rem acc : List (Occurrence F × V × Bool)) :
+    updateRem input os nv rem acc = acc.reverse ++
+      (rem.filter fun p => p.1 != input && !os.contains p.1).map
+        fun p => (p.1, p.2.1, p.2.2 || nv.contains p.2.1) := by
+  induction rem generalizing acc with
+  | nil => simp [updateRem]
+  | cons e rest ih =>
+    simp only [updateRem, List.filter_cons]
+    split <;> simp [ih, List.reverse_cons, List.append_assoc]
+
+omit [DecidableEq V] in
+/-- Scan constraint entries by descending index to classify base validity as zero, one, or at
+least two invalid constraints. -/
+private def statusOf (sem : Rel → List Bool → Bool) (info : Array (CEntry Rel V F))
+    (hsz : info.size = F.length) :
+    (k : ℕ) → k ≤ info.size → ValidityStatus F.length → ValidityStatus F.length
+  | 0, _, st => st
+  | k + 1, hk, st =>
+    let ce := info[k]
+    if sem ce.rel ce.tuple.toList then
+      statusOf sem info hsz k (Nat.le_of_lt hk) st
+    else
+      match st with
+      | .allValid => statusOf sem info hsz k (Nat.le_of_lt hk) (.oneInvalid ⟨k, hsz ▸ hk⟩)
+      | .oneInvalid _ | .manyInvalid => .manyInvalid
+
+omit [DecidableEq V] in
+/-- Fused local-partner filter and step-4 scan over one constraint's ports. -/
+private def scanPorts [BEq V] (sem : Rel → List Bool → Bool) (rel : Rel)
+    (c : Fin F.length) (iv : V) (t1 : Array Bool) :
+    List (Occurrence F) → List V → List (V × Option (Fin F.length)) →
+    List (Occurrence F × V × Bool) → ScanOut F
+  | outRev, nv, vis, [] => .continued outRev.reverse nv vis
+  | outRev, nv, vis, (b, bv, _) :: bs =>
+    if iv != bv && sem rel (t1.modify b.pos.val (!·)).toList then
+      match vis.lookup bv with
+      | none =>
+        scanPorts sem rel c iv t1 (b :: outRev) (bv :: nv) ((bv, some b.constraint) :: vis) bs
+      | some (some pc) =>
+        if pc.val == c.val then scanPorts sem rel c iv t1 outRev nv vis bs
+        else .meeting outRev.reverse b
+      | some none => .meeting outRev.reverse b
+    else scanPorts sem rel c iv t1 outRev nv vis bs
+
+omit [DecidableEq V] in
+/-- Run the fused local-partner scan for one expansion, skipping immediately when another
+constraint is base-invalid. -/
+private def stepScan [BEq V] (sem : Rel → List Bool → Bool) (info : Array (CEntry Rel V F))
+    (hsz : info.size = F.length) (status : ValidityStatus F.length)
+    (vis : List (V × Option (Fin F.length))) (input : Occurrence F) (iv : V) : ScanOut F :=
+  if status.otherValid input.constraint then
+    let ce := info[input.constraint.val]'(input.constraint.isLt.trans_eq hsz.symm)
+    scanPorts sem ce.rel input.constraint iv (ce.tuple.modify input.pos.val (!·))
+      [] [] vis ce.ports
+  else .continued [] [] vis
+
+omit [DecidableEq V] in
+/-- Incremental forest-search loop matching `run` with pre-indexed constraint tables and cached
+remaining-port reachability. -/
+private def runImpl [BEq (Occurrence F)] [BEq V]
+    (sem : Rel → List Bool → Bool) (info : Array (CEntry Rel V F))
+    (hsz : info.size = F.length) (status : ValidityStatus F.length)
+    (rs : List V) (classify : Meeting F → Result F) :
+    ℕ → Log F → List (V × Option (Fin F.length)) → List (Occurrence F × V × Bool) → Result F
+  | 0, es, _, _ => .exhausted es
+  | fuel + 1, es, vis, rem =>
+    match rem.find? (·.2.2) with
+    | none => .exhausted es
+    | some e =>
+      match stepScan sem info hsz status vis e.1 e.2.1 with
+      | .meeting outputs output => classify ⟨rs, es, ⟨e.1, outputs⟩, output⟩
+      | .continued outputs newVars vis' =>
+        runImpl sem info hsz status rs classify fuel (⟨e.1, outputs⟩ :: es) vis'
+          (updateRem e.1 outputs newVars rem [])
+
+omit [DecidableEq V] in
+/-- Build typed port triples and base Boolean tuple for constraint `i` by descending index. -/
+private def buildPorts (f : OccurrenceLabeling F Bool) (i : Fin F.length) (sc : Array V)
+    (hsc : sc.size = F[i.val].scope.length) :
+    (k : ℕ) → k ≤ sc.size → List (Occurrence F × V × Bool) → List Bool →
+    List (Occurrence F × V × Bool) × List Bool
+  | 0, _, ps, bs => (ps, bs)
+  | k + 1, hk, ps, bs =>
+    let o : Occurrence F := ⟨i, ⟨k, hsc ▸ hk⟩⟩
+    let b := f o
+    buildPorts f i sc hsc k (Nat.le_of_lt hk) ((o, sc[k], b) :: ps) (b :: bs)
+
+omit [DecidableEq V] in
+/-- Build pre-indexed constraint entries by descending index over `F.toArray`. -/
+private def buildInfoAux (f : OccurrenceLabeling F Bool) (cs : Array (Constraint Rel V))
+    (hcs : cs.toList = F) :
+    (k : ℕ) → k ≤ cs.size → List (CEntry Rel V F) → List (CEntry Rel V F)
+  | 0, _, acc => acc
+  | k + 1, hk, acc =>
+    let i : Fin F.length := ⟨k, by simpa [← hcs] using hk⟩
+    let c := cs[k]
+    let sc := c.scope.toArray
+    have hsc : sc.size = F[i.val].scope.length := by simp [sc, c, i, ← hcs]
+    let p := buildPorts f i sc hsc sc.size (Nat.le_refl _) [] []
+    buildInfoAux f cs hcs k (Nat.le_of_lt hk) (⟨c.rel, p.1, p.2.toArray⟩ :: acc)
+
+omit [DecidableEq V] in
+/-- Pre-index each constraint's relation, typed ports, and base Boolean tuple once. -/
+private def buildInfo (f : OccurrenceLabeling F Bool) : Array (CEntry Rel V F) :=
+  let cs := F.toArray
+  (buildInfoAux f cs List.toList_toArray cs.size (Nat.le_refl _) []).toArray
+
+omit [DecidableEq V] in
+private theorem buildPorts_eq (f : OccurrenceLabeling F Bool) (i : Fin F.length) (k : ℕ)
+    (hk : k ≤ F[i.val].scope.toArray.size)
+    (ps : List (Occurrence F × V × Bool)) (bs : List Bool) :
+    buildPorts f i F[i.val].scope.toArray (by simp) k hk ps bs =
+      (((List.finRange F[i.val].scope.length).take k).map
+          (fun q => (⟨i, q⟩, (⟨i, q⟩ : Occurrence F).var, f ⟨i, q⟩)) ++ ps,
+        ((List.finRange F[i.val].scope.length).take k).map (fun q => f ⟨i, q⟩) ++ bs) := by
+  induction k generalizing ps bs with
+  | zero => rfl
+  | succ k ih =>
+    rw [buildPorts, ih (by omega), List.take_add_one, List.getElem?_eq_getElem (by simpa using hk)]
+    simp [Occurrence.var]
+
+omit [DecidableEq V] in
+private theorem buildInfoAux_eq (f : OccurrenceLabeling F Bool) (k : ℕ) (hk : k ≤ F.toArray.size)
+    (acc : List (CEntry Rel V F)) :
+    buildInfoAux f F.toArray List.toList_toArray k hk acc =
+      ((List.finRange F.length).take k).map (fun i =>
+        ⟨F[i.val].rel,
+          List.ofFn fun j => (⟨i, j⟩, (⟨i, j⟩ : Occurrence F).var, f ⟨i, j⟩),
+          (localTuple f i).toArray⟩) ++ acc := by
+  induction k generalizing acc with
+  | zero => rfl
+  | succ k ih =>
+    simp only [buildInfoAux, ih (by omega), List.take_add_one, List.getElem_toArray]
+    rw [buildPorts_eq, List.getElem?_eq_getElem (by simpa using hk)]
+    simp [List.ofFn_eq_map, localTuple]
+
+omit [DecidableEq V] in
+private theorem buildInfo_eq (f : OccurrenceLabeling F Bool) :
+    buildInfo f = Array.ofFn fun i : Fin F.length =>
+      ⟨F[i.val].rel,
+        List.ofFn fun j => (⟨i, j⟩, (⟨i, j⟩ : Occurrence F).var, f ⟨i, j⟩),
+        (localTuple f i).toArray⟩ :=
+  Array.toList_inj.mp (by simp [buildInfo, buildInfoAux_eq, List.ofFn_eq_map])
+
+omit [DecidableEq V] in
+/-- Compute inconsistent roots from cached occurrence-variable-label triples in incidence order. -/
+private def rootsImpl [BEq V] (baseOccs : List (Occurrence F × V × Bool)) : List V :=
+  let fs := (baseOccs.filter fun e => !e.2.2).map (·.2.1)
+  let ts := (baseOccs.filter fun e => e.2.2).map (·.2.1)
+  ((baseOccs.map (·.2.1)).filter fun v => fs.contains v && ts.contains v).eraseDups
+
+/-- Pre-indexed, incremental compiler backend for `search`. Evaluates `f` once per occurrence and
+`sem` at most once per constraint up front, then checks only local two-port flips of the expanded
+constraint while maintaining incremental visited and parent-constraint metadata. -/
+def searchImpl (sem : Rel → List Bool → Bool) (f : OccurrenceLabeling F Bool) : Result F :=
+  letI : BEq (Occurrence F) := @instBEqOfDecidableEq _ Occurrence.instDecidableEq
+  letI : BEq V := instBEqOfDecidableEq
+  let info := buildInfo f
+  have hsz : info.size = F.length := by simp [info, buildInfo_eq]
+  let status := statusOf sem info hsz info.size (Nat.le_refl _) .allValid
+  let baseOccs := info.toList.flatMap (·.ports)
+  let rs := rootsImpl baseOccs
+  let rem := baseOccs.map fun (o, v, _) => (o, v, rs.contains v)
+  let classify (m : Meeting F) : Result F :=
+    if m.left.walk.start = m.right.walk.start then .blossom m else .augment m
+  runImpl sem info hsz status rs classify rem.length [] (rs.map fun v => (v, none)) rem
+
+private def parentSpec (rs : List V) (es : Log F) (v : V) : Option (Option (Fin F.length)) :=
+  if es.Visited rs v then some ((es.parent? v).map fun p => p.output.constraint) else none
+
+private def ScanOk (rs : List V) (older : Log F) (input : Occurrence F)
+    (out : ScanOut F) (res : ScanResult F) : Prop :=
+  match out, res with
+  | .meeting os b, .meeting os' b' => os = os' ∧ b = b'
+  | .continued os nv vis, .continued os' =>
+    os = os' ∧ (∀ v, List.lookup v vis = parentSpec rs (⟨input, os⟩ :: older) v) ∧
+      (∀ v, v ∈ nv ↔ v ∈ os.map Occurrence.var)
+  | _, _ => False
+
+omit [DecidableEq V] in
+private theorem statusOf_otherValid (sem : Rel → List Bool → Bool)
+    (info : Array (CEntry Rel V F)) (hsz : info.size = F.length) (k : ℕ) (hk : k ≤ info.size)
+    (st : ValidityStatus F.length) (hst : ∀ a, st = .oneInvalid a → k ≤ a.val) (i : Fin F.length) :
+    (statusOf sem info hsz k hk st).otherValid i = true ↔
+      st.otherValid i = true ∧ ∀ j : Fin F.length, j.val < k → j ≠ i →
+        sem (info[j.val]'(j.isLt.trans_eq hsz.symm)).rel
+          (info[j.val]'(j.isLt.trans_eq hsz.symm)).tuple.toList = true := by
+  induction k generalizing st with
+  | zero => simp [statusOf]
+  | succ k ih =>
+    simp only [statusOf]
+    split
+    · grind [ih (Nat.le_of_lt hk) st fun a ha => Nat.le_of_succ_le (hst a ha)]
+    · cases st <;> simp only [ValidityStatus.otherValid] <;>
+        grind [ih (by omega) (.oneInvalid ⟨k, hk.trans_eq hsz⟩) fun _ h =>
+          ValidityStatus.oneInvalid.inj h ▸ Nat.le_refl k, ValidityStatus.otherValid, Fin.ext_iff,
+          Nat.lt_succ_self (⟨k, hk.trans_eq hsz⟩ : Fin F.length).val]
+
+private theorem partners_eq (sem : Rel → List Bool → Bool) (f : OccurrenceLabeling F Bool)
+    (status : ValidityStatus F.length)
+    (hstat : ∀ i, status.otherValid i = true ↔
+      ∀ j : Fin F.length, j ≠ i → sem F[j.val].rel (localTuple f j) = true)
+    (ci : Fin F.length) (pi : Fin F[ci.val].scope.length) :
+    partners sem f ⟨ci, pi⟩ =
+      (List.ofFn fun q : Fin F[ci.val].scope.length => (⟨ci, q⟩ : Occurrence F)).filter fun b =>
+        status.otherValid ci && ((⟨ci, pi⟩ : Occurrence F).var != b.var && sem F[ci.val].rel
+          (((localTuple f ci).toArray.modify pi.val (!·)).modify b.pos.val (!·)).toList) := by
+  rw [partners, incidenceList, List.ofFn_eq_map, ← List.flatMap_def, List.filter_flatMap,
+    List.flatMap_eq_if_mem_of_eq_nil (List.nodup_finRange _) _ ci fun k _ hk => by
+      simp [List.filter_eq_nil_iff, List.mem_ofFn, Ne.symm hk], ite_eq_left (List.mem_finRange ci)]
+  refine List.filter_congr fun b hb => ?_
+  obtain ⟨q, rfl⟩ := List.mem_ofFn.mp hb
+  have hmod : (((localTuple f ci).toArray.modify pi.val (!·)).modify q.val (!·)).toList =
+      localTuple (pairFlip f ⟨ci, pi⟩ ⟨ci, q⟩) ci := List.ext_getElem (by simp [localTuple])
+    fun m _ _ => by by_cases h1 : q.val = m <;> by_cases h2 : pi.val = m <;>
+      simp [localTuple, pairFlip, BitString.flipOn_apply, h1, h2, Fin.ext_iff, Ne.symm]
+  have hne (j : Fin F.length) (hj : j ≠ ci) : localTuple (pairFlip f ⟨ci, pi⟩ ⟨ci, q⟩) j =
+      localTuple f j := by simp [localTuple, pairFlip, BitString.flipOn_apply, hj]
+  grind [ValidLabeling]
+
+private theorem lookup_cons_parentSpec {rs : List V} {older : Log F} {input b : Occurrence F}
+    {outRev : List (Occurrence F)} {vis : List (V × Option (Fin F.length))}
+    (hvis : ∀ v, List.lookup v vis = parentSpec rs (⟨input, outRev.reverse⟩ :: older) v)
+    (hf : ¬ Log.Visited rs (⟨input, outRev.reverse⟩ :: older) b.var) (v : V) :
+    List.lookup v ((b.var, some b.constraint) :: vis) =
+      parentSpec rs (⟨input, (b :: outRev).reverse⟩ :: older) v := by
+  have hnone : outRev.reverse.find? (fun o => o.var == b.var) = none :=
+    List.find?_eq_none.mpr fun o ho => by grind [Log.Visited, Log.children]
+  grind [hvis v, parentSpec, Log.Visited, Log.children, Log.parent?, List.reverse_cons]
+
+private theorem scanPorts_spec {sem : Rel → List Bool → Bool} {rel : Rel} {t1 : Array Bool}
+    {rs : List V} {older : Log F} {input : Occurrence F} {f : OccurrenceLabeling F Bool}
+    (outRev : List (Occurrence F)) (nv : List V) (vis : List (V × Option (Fin F.length)))
+    (bs : List (Occurrence F))
+    (hvis : ∀ v, List.lookup v vis = parentSpec rs (⟨input, outRev.reverse⟩ :: older) v)
+    (hnv : ∀ v, v ∈ nv ↔ v ∈ outRev.map Occurrence.var) :
+    ScanOk rs older input
+      (scanPorts sem rel input.constraint input.var t1 outRev nv vis
+        (bs.map fun b => (b, b.var, f b)))
+      (scan rs older input outRev.reverse
+        (bs.filter fun b =>
+          input.var != b.var && sem rel (t1.modify b.pos.val (!·)).toList)) := by
+  induction bs generalizing outRev nv vis with
+  | nil => exact ⟨rfl, hvis, fun v => by simpa [List.map_reverse] using hnv v⟩
+  | cons b bs ih =>
+    simp only [List.map_cons, scanPorts, List.filter_cons]
+    split
+    · simp only [scan, hvis b.var, parentSpec]
+      by_cases hv : Log.Visited rs (⟨input, outRev.reverse⟩ :: older) b.var
+      · rcases hpar : Log.parent? (⟨input, outRev.reverse⟩ :: older) b.var with _ | pa <;>
+          simp_all [Log.SameParent, Fin.val_inj, ScanOk]
+        by_cases hc : pa.output.constraint = input.constraint <;> simp_all
+      · simpa [hv, ← List.reverse_cons] using ih (b :: outRev) (b.var :: nv)
+          ((b.var, some b.constraint) :: vis) (lookup_cons_parentSpec hvis hv) (by grind)
+    · next hp => simpa only [hp, Bool.false_eq_true, ↓reduceIte] using ih outRev nv vis hvis hnv
+
+private theorem runImpl_eq_run {sem : Rel → List Bool → Bool} {f : OccurrenceLabeling F Bool}
+    (hsz : (buildInfo f).size = F.length) (status : ValidityStatus F.length)
+    (hstat : ∀ i, status.otherValid i = true ↔
+      ∀ j : Fin F.length, j ≠ i → sem F[j.val].rel (localTuple f j) = true)
+    (rs : List V) (fuel : ℕ) (es : Log F) (vis : List (V × Option (Fin F.length)))
+    (rem : List (Occurrence F × V × Bool)) (hfuel : rem.length ≤ fuel)
+    (hvis : ∀ v, List.lookup v vis = parentSpec rs es v)
+    (hrem : ∀ e ∈ rem, e.2.1 = e.1.var ∧ e.2.2 = decide (es.Visited rs e.1.var))
+    (hfresh : ∀ e ∈ rem, e.1 ∉ es.used) :
+    runImpl sem (buildInfo f) hsz status rs
+      (fun m => if m.left.walk.start = m.right.walk.start then .blossom m else .augment m)
+      fuel es vis rem = run sem f rs es (rem.map Prod.fst) := by
+  induction fuel generalizing es vis rem with
+  | zero => simp [List.eq_nil_of_length_eq_zero (Nat.le_zero.mp hfuel), runImpl, run]
+  | succ fuel ih =>
+    rw [runImpl, run, List.find?_map, ← List.head?_filter (p := _ ∘ Prod.fst), Function.comp_def,
+      List.filter_congr fun e he => (hrem e he).2.symm, List.head?_filter]
+    cases hnext : rem.find? (·.2.2) with
+    | none => rfl
+    | some e =>
+      simp only [Option.map_some]
+      have hvis0 (v : V) : List.lookup v vis = parentSpec rs (⟨e.1, []⟩ :: es) v := by
+        grind [hvis v, parentSpec, Log.Visited, Log.children, Log.parent?]
+      have hscan : ScanOk rs es e.1 (stepScan sem (buildInfo f) hsz status vis e.1 e.2.1)
+          (scan rs es e.1 [] (partners sem f e.1)) := by
+        rw [(hrem e (List.mem_of_find?_eq_some hnext)).1, stepScan, partners_eq sem f status hstat]
+        cases status.otherValid e.1.constraint
+        · simp [scan, ScanOk, hvis0]
+        · simpa [buildInfo_eq, Occurrence.var, List.map_ofFn, Function.comp_def] using
+            scanPorts_spec [] [] vis (List.ofFn fun q => ⟨e.1.constraint, q⟩) hvis0 (by simp)
+      rcases hso : stepScan sem (buildInfo f) hsz status vis e.1 e.2.1 with
+        ⟨os, nv', vis'⟩ | ⟨os, b⟩ <;> rcases hs : scan rs es e.1 [] (partners sem f e.1) with
+        ⟨os'⟩ | ⟨os', b'⟩ <;> simp only [hso, hs, ScanOk] at hscan
+      · rcases hscan with ⟨rfl, hvis', hnv'⟩
+        have hmap : (updateRem e.1 os nv' rem []).map Prod.fst =
+          ((rem.map Prod.fst).erase e.1).filter fun a => decide (a ∉ Log.used (⟨e.1, os⟩ :: es)) :=
+          by rw [updateRem_eq, List.reverse_nil, List.nil_append, List.map_map, ← List.erase_filter,
+               List.erase_of_not_mem (by simp [Log.used]), List.filter_map]
+             exact congrArg _ (List.filter_congr fun p hp => by grind [Log.used, hfresh p hp])
+        simpa only [← hmap] using ih _ _ _ (by grind [congrArg List.length hmap,
+            length_filter_erase_lt (List.mem_map_of_mem (List.mem_of_find?_eq_some hnext))]) hvis'
+          (fun x hx => by grind [updateRem_eq, Log.Visited, Log.children])
+          (fun x hx => by grind [updateRem_eq, Log.used])
+      · grind
+
+omit [DecidableEq V] in
+/-- Unconditional compiler equivalence between `search` and `searchImpl`. -/
+@[csimp] theorem search_eq_searchImpl.{u, v} : @search.{u, v} = @searchImpl.{u, v} := by
+  funext Rel V F _ sem f
+  simp only [search, searchImpl, show (buildInfo f).toList.flatMap (·.ports) =
+    (incidenceList F).map fun o => (o, o.var, f o) by simp [buildInfo_eq, incidenceList,
+      Occurrence.var, List.ofFn_eq_map, List.flatMap_def, Function.comp_def],
+    show rootsImpl ((incidenceList F).map fun o => (o, o.var, f o)) = roots f by
+      simp only [rootsImpl, roots, List.map_map, Function.comp_def, List.filter_map]
+      exact congrArg (List.eraseDups ∘ List.map Occurrence.var)
+        (List.filter_congr fun o _ => by grind [mem_incidenceList, Inconsistent])]
+  rw [runImpl_eq_run _ _ (fun i => (statusOf_otherValid sem _ (by simp [buildInfo_eq]) _ le_rfl
+    .allValid (by simp) i).trans (by simp [ValidityStatus.otherValid, buildInfo_eq])) (roots f) _
+    [] _ _ le_rfl (fun v => by induction roots f <;> grind [parentSpec, Log.Visited, Log.children,
+      Log.parent?]) (by simp [Log.Visited, Log.children]) (by simp [Log.used])]
+  simp [Function.comp_def]
 
 end Cslib.Logic.PL.CSP.Forest
