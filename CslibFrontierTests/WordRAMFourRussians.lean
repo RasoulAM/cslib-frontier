@@ -21,7 +21,7 @@ Covers `extendBitOps` per-op caps, `prefixIndex`, `StorageBackend.wordAligned` e
 checks for `compileCode`, `compileCodeReloc`, `buildPrefixTableCode`, and
 `buildBankCode`, `AlgoReduce` regression witnesses for `clipData`, `projMixed`, `capMixedCode`,
 `elimMixed_execBounded_of_lowering`, `elimMixed_execCodeDist_of_lowering`, and
-`elimMixed_execBounded`.
+`elimMixed_execBounded`, plus negative witnesses for `Op.BoundedAccess` and `ExecCodeDistBounded`.
 -/
 
 set_option linter.privateModule false
@@ -602,23 +602,27 @@ theorem test_algoReduce_execBounded_of_lowering :
       (hy0.symm.trans (congrArg (fun z : Data _ => z.regs (Fin.castAdd (4 + rAux) 0)) heq))
       (show (0 : ℕ) ≠ 5 by decide)⟩
 
-/-- Non-vacuous `r = 2` witness for `elimMixed_execCodeDist_of_lowering` using an explicit `opOk`
-filter and memory-preserving invariant `Inv`. -/
+/-- Non-vacuous `r = 2` witness for `elimMixed_execCodeDist_of_lowering` using explicit `randOk`
+and `opOk` filters, certifying `ExecCodeDistBounded` and zeroed memory at or above `2 + extra`. -/
 theorem test_algoReduce_execCodeDist :
     ∃ (rAux wMin K' : ℕ) (extra build : ℕ → ℕ → ℕ) (compiled : Code .standard (2 + (4 + rAux))),
       let w := max (max 16 wMin) (2 + extra 1 1 + 1)
-      ∃ μ', ExecCodeDist w compiled (arZeroData rAux w) μ' (K' * (1 : ENNReal) + build 1 1) ∧
-        μ'.map (projMixed 2) = PMF.pure (arZeroX.set 0 0) ∧ arZeroX.set 0 0 ≠ arZeroX := by
+      ∃ μ', ExecCodeDistBounded w (2 + extra 1 1) compiled (arZeroData rAux w) μ'
+          (K' * (1 : ENNReal) + build 1 1) ∧
+        μ'.map (projMixed 2) = PMF.pure (arZeroX.set 0 0) ∧
+        (∀ y' ∈ μ'.support, y'.Bounded w ∧ ∀ a, 2 + extra 1 1 ≤ a → y'.mem a = 0) ∧
+        arZeroX.set 0 0 ≠ arZeroX := by
   obtain ⟨rAux, wMin, K', _, extra, build, compiled, _, _, _, hrun⟩ :=
     elimMixed_execCodeDist_of_lowering arZeroFamily arZeroCode arZeroLowering
   have hw16 : 16 ≤ max (max 16 wMin) (2 + extra 1 1 + 1) :=
     (le_max_left 16 wMin).trans (le_max_left _ _)
   obtain ⟨hdb, hex, hge⟩ := arZero_setup (rAux := rAux) hw16
-  obtain ⟨μ', hμ', hproj, _⟩ := hrun (fun z => z.mem 0 = 7 ∧ ∀ a, 2 ≤ a → z.mem a = 0)
+  obtain ⟨μ', hμ', hproj, hsup', _⟩ := hrun (fun z => z.mem 0 = 7 ∧ ∀ a, 2 ≤ a → z.mem a = 0)
     (max_le ((by decide : 1 * 1 ≤ 16).trans hw16) ((le_max_right 16 wMin).trans (le_max_left _ _)))
     ((Nat.lt_succ_self _).trans_le ((le_max_right _ _).trans Nat.lt_two_pow_self.le)) hdb
     (fun i => by fin_cases i <;> rfl) rfl rfl rfl rfl (fun _ _ => rfl) hge hge ⟨rfl, hge⟩
-    (fun _ _ _ _ hz _ => hz) (· = .alu (.inr (0 : Fin (1 + 0))) 0 ![1, 1]) rfl (by
+    (fun _ _ => False) trivial (fun _ _ h => h.elim)
+    (· = .alu (.inr (0 : Fin (1 + 0))) 0 ![1, 1]) rfl (by
       rintro _ rfl z y hz hev
       have ⟨_, _, hv⟩ : ∃ v, (arZeroFamily.toBasis .standard (some 1) (some 1)).interp _ (.inr 0)
           (z.regs ∘ ![1, 1]) = some v ∧ Data.put _ z 0 v = some y := Option.bind_eq_some_iff.mp hev
@@ -628,7 +632,37 @@ theorem test_algoReduce_execCodeDist :
       exact ⟨trivial, hz⟩)
     (ExecCodeDist.of_execWithin hex.toExecWithin)
   exact ⟨rAux, wMin, K', extra, build, compiled, μ', by simpa only [Nat.cast_one] using hμ', hproj,
-    fun h => absurd (congrFun (congrArg Data.regs h) 0) (by decide)⟩
+    hsup', fun h => absurd (congrFun (congrArg Data.regs h) 0) (by decide)⟩
+
+/-- Negative witness: `.load` at an address register holding `a ≥ M` fails `Op.BoundedAccess M`. -/
+theorem test_load_ge_not_boundedAccess {B : Basis} {r M : ℕ} (d a : Fin r) (x : Data r)
+    (ha : M ≤ x.regs a) : ¬(Op.load (B := B) d a).BoundedAccess M x :=
+  not_lt_of_ge ha
+
+/-- Negative witness: `.store` at an address register holding `a ≥ M` fails
+`ExecCodeDistBounded w M` for every output distribution `μ` and expected-time bound `T`. -/
+theorem test_store_ge_not_execCodeDistBounded {B : Basis} {r w M : ℕ} (a s : Fin r) {x : Data r}
+    (ha : M ≤ x.regs a) {μ : PMF (Data r)} {T : ENNReal} :
+    ¬ExecCodeDistBounded w M (.op (.store (B := B) a s)) x μ T := by
+  intro h
+  generalize hc : (Code.op (.store (B := B) a s)) = c at h
+  induction h with
+  | of_execRand hm =>
+    induction hm with
+    | @op o _ _ hb _ =>
+      obtain rfl : Op.store a s = o := by simpa [Code.op] using hc
+      exact not_lt_of_ge ha hb
+    | _ => cases hc
+  | mono _ _ ih => exact ih ha hc
+  | seq _ _ _ _ | branch_pos _ _ _ | branch_neg _ _ _ | loop_iter _ _ _ _ _
+  | loopUntil_iter _ _ _ _ _ | loop_geometric _ _ _ _ _ _ _ _ _ => cases hc
+
+/-- Negative witness: any derivation whose output support modifies memory at an address `a ≥ L`
+fails `ExecCodeDistBounded w L`. -/
+theorem test_mem_change_ge_not_execCodeDistBounded {B : Basis} {r w L a : ℕ} {c : Code B r}
+    {x y : Data r} {μ : PMF (Data r)} {T : ENNReal} (ha : L ≤ a) (hy : y ∈ μ.support)
+    (hne : y.mem a ≠ x.mem a) : ¬ExecCodeDistBounded w L c x μ T :=
+  fun h => hne (h.mem_eq_of_ge y hy a ha)
 
 private abbrev arMixedFamily : MixedOpFamily where
   qCompat := 1

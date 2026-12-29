@@ -323,11 +323,13 @@ theorem elimFriendly_fullWord_of_logTime (F : MixedOpFamily)
       hrun (max_le le_rfl hw_min) hfit hd hdr h0 hL hM hw hlt hge hex
     exact ⟨y', hy'.mono (by nlinarith), hyr, hym⟩
 
-/-- Randomized full-word (`Lc = 0`, `Lf = w`) corollary via `elimMixed_execCodeDist_of_lowering`
-when every friendly operation satisfies `FullWordFriendly`, guarding `opOk` operations and requiring
-`w ≤ logWidth Cw M` for the `extra`/`build` estimates (`Cw = 0` restricts those estimates to
-`w = 0`), while the distributional execution clause has no `logWidth` guard and applies whenever
-`wMin ≤ w` and `Fits w (M + extra w)`. -/
+/-- Randomized full-word (`Lc = 0`, `Lf = w`) space-bounded corollary via
+`elimMixed_execCodeDist_of_lowering` when every friendly operation satisfies `FullWordFriendly`,
+scoping deterministic operations (`Code.AllOps`) and random draws (`Code.AllRands`) to those
+present in `capMixedCode 0 w c`, and requiring `w ≤ logWidth Cw M` for the `extra`/`build`
+estimates (`Cw = 0` restricts those estimates to `w = 0`), while the frontier-bounded
+distributional execution clause (`ExecCodeDistBounded w (M + extra w)`) has no `logWidth` guard
+and applies whenever `wMin ≤ w` and `Fits w (M + extra w)`. -/
 theorem elimFriendly_fullWord_execCodeDist (F : MixedOpFamily)
     (h1 : ∀ j, FullWordFriendly (F.friendly j)) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) (Cw : ℕ) {δ : ℝ} (hδ : 0 < δ) :
@@ -346,13 +348,17 @@ theorem elimFriendly_fullWord_execCodeDist (F : MixedOpFamily)
         (∀ a < M, d.mem a = x.mem a) → (∀ a, M ≤ a → d.mem a = 0) →
         (∀ a, M ≤ a → x.mem a = 0) →
         Inv x →
-        (∀ z dst src v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
+        ∀ (randOk : Fin r → Fin r → Prop),
+          Code.AllRands randOk (capMixedCode 0 w c) →
+          (∀ dst src, randOk dst src → ∀ z v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
         ∀ (opOk : Op (F.toBasis .standard (some 0) (some w)) r → Prop),
           Code.AllOps opOk (capMixedCode 0 w c) →
           (∀ o, opOk o → ∀ z y, Inv z → o.eval w z = some y → o.BoundedAccess M z ∧ Inv y) →
           ExecCodeDist w (capMixedCode 0 w c) x μ T →
-          ∃ μ', ExecCodeDist w compiled d μ' ((K : ℝ≥0∞) * T + (build w : ℝ≥0∞)) ∧
-            (μ'.map (projMixed M)) = μ := by
+          ∃ μ', ExecCodeDistBounded w (M + extra w) compiled d μ'
+              ((K : ℝ≥0∞) * T + (build w : ℝ≥0∞)) ∧
+            (μ'.map (projMixed M)) = μ ∧
+            ∀ y' ∈ μ'.support, y'.Bounded w ∧ ∀ a, M + extra w ≤ a → y'.mem a = 0 := by
   let ε : ℝ := min δ 1 / (max Cw 1 : ℕ)
   have hε : 0 < ε := div_pos (lt_min hδ zero_lt_one) (by exact_mod_cast (by omega : 0 < max Cw 1))
   obtain ⟨L, haOne⟩ := F.exists_lowering_widthOne StorageBackend.wordAligned h1 hε
@@ -360,10 +366,12 @@ theorem elimFriendly_fullWord_execCodeDist (F : MixedOpFamily)
     elimMixed_execCodeDist_of_lowering F c L
   refine ⟨rAux, wMin, K', 3 * C, fun w => extra 0 w, fun w => build 0 w, compiled, hnw',
     fun hwM => friendly_rpow_pair hδ hwM (hbd 0 _), ?_⟩
-  intro Inv w M x d μ T hw_min hfit hd hdr h0 hL hM hw hlt hge hx_ge hIxs hIs opOk hCode hIo hcd
-  obtain ⟨μ', hμ', hpmf, _⟩ := hrun Inv (by simpa only [haOne, one_mul] using max_le le_rfl hw_min)
-    hfit hd hdr h0 hL hM hw hlt hge hx_ge hIxs hIs opOk hCode hIo hcd
-  exact ⟨μ', hμ', hpmf⟩
+  intro Inv w M x d μ T hw_min hfit hd hdr h0 hL hM hw hlt hge hx_ge
+    hIxs randOk hRands hIs opOk hCode hIo hcd
+  obtain ⟨μ', hμ', hpmf, hsup', _⟩ := hrun Inv
+    (by simpa only [haOne, one_mul] using max_le le_rfl hw_min)
+    hfit hd hdr h0 hL hM hw hlt hge hx_ge hIxs randOk hRands hIs opOk hCode hIo hcd
+  exact ⟨μ', hμ', hpmf, hsup'⟩
 
 /-! ## §2. End-to-End Witness (`popcountBitOp` & `arrayPopcount_standard`) -/
 
@@ -835,6 +843,12 @@ private def acTestInitData (rAux w M Lf : ℕ) : Data (2 + (4 + rAux)) where
     else if i.val = 3 then Lf else if i.val = 4 then M else if i.val = 5 then w else 0
   mem a := if a = 0 then 7 else 0
 
+private def acDistInitData (rAux w : ℕ) : Data (4 + (4 + rAux)) where
+  regs i :=
+    if i.val = 1 ∨ i.val = 5 ∨ i.val = 7 then w
+    else if i.val = 3 ∨ i.val = 6 then 1 else 0
+  mem a := if a = 0 then 2 ^ w - 1 else 0
+
 private theorem acTestInit_ok {rAux w Lf : ℕ} (hw : 4 ≤ w) (hLf : Lf ≤ w) :
     let M := 2 ^ (w - 1)
     w ≤ logWidth 1 M ∧ 2 ^ w = M + M ∧ (acTestInitData rAux w M Lf).Bounded w ∧
@@ -967,59 +981,76 @@ private example :
     n, by simpa only [List.length_replicate] using hn, hsum ▸ hex⟩
 
 private example :
-    ∃ (rAux wMin K C : ℕ) (build : ℕ → ℕ) (compiled : Code .standard (2 + (4 + rAux))),
+    ∃ (rAux w : ℕ) (K : ℕ) (extra build : ℕ → ℕ) (compiled : Code .standard (4 + (4 + rAux))),
       ¬compiled.ReadsWidth ∧
-      let w := max (max 6 wMin) (2 * C + 1)
-      let M := 2 ^ (w - 1)
-      let x : Data 2 := ⟨![5, w], fun a => if a = 0 then 7 else 0⟩
-      ∃ μ', ExecCodeDist w compiled (acTestInitData rAux w M w) μ' (K * 1 + build w) ∧
-        μ'.map (projMixed M) = PMF.pure (x.set 0 2) ∧ (x.set 0 2).mem 0 = 7 ∧
-        (x.set 0 2).regs 0 ≠ x.regs 0 := by
-  let op0 : Op (popcountFamily.toBasis .standard none none) 2 :=
-    .alu (.inr (0 : Fin (0 + 1))) 0 ![1, 0]
-  obtain ⟨rAux, wMin, K, C, extra, build, compiled, hnw2, hbd, hrun⟩ :=
+      let x : Data 4 := ⟨![0, w, 0, 1], fun a => if a = 0 then 2 ^ w - 1 else 0⟩
+      let x₂ : Data 4 := (x.set 2 (2 ^ w - 1)).set 2 (2 ^ w - 1).bitIndices.length
+      let μ : PMF (Data 4) := (ProbComp.unifFin 1).eval.map fun k => x₂.set 3 k.val
+      ∃ μ', ExecCodeDistBounded w (1 + extra w) compiled (acDistInitData rAux w) μ'
+          (K * 3 + build w) ∧
+        μ'.map (projMixed 1) = μ ∧
+        (∀ y' ∈ μ'.support, y'.Bounded w ∧ ∀ a, 1 + extra w ≤ a → y'.mem a = 0) ∧
+        1 ≤ x.mem 0 ∧ x₂.set 3 0 ∈ μ.support ∧ x₂.set 3 1 ∈ μ.support ∧
+        x₂.set 3 0 ≠ x₂.set 3 1 := by
+  let opPop : Op (popcountFamily.toBasis .standard none none) 4 :=
+    .alu (.inr ⟨0, Nat.zero_lt_one⟩) 2 ![1, 2]
+  let c : Code (popcountFamily.toBasis .standard none none) 4 :=
+    .seq (.op (.load 2 0)) (.seq (.op opPop) (.rand 3 3))
+  obtain ⟨rAux, wMin, K, _, extra, build, compiled, hnw2, hbd, hrun⟩ :=
     elimFriendly_fullWord_execCodeDist popcountFamily
-      (Fin.forall_fin_one.mpr popcountBitOp_fullWordFriendly) (.op op0) 1
-      (by norm_num : (0 : ℝ) < 1 / 2)
-  let w := max (max 6 wMin) (2 * C + 1)
-  let M := 2 ^ (w - 1)
-  let x : Data 2 := ⟨![5, w], fun a => if a = 0 then 7 else 0⟩
-  have h6 : 6 ≤ w := (le_max_left 6 wMin).trans (le_max_left _ _)
-  have h01 : ∀ n < 16, Fits w n := fun n hn =>
-    hn.trans_le (Nat.pow_le_pow_right two_pos (by omega : 4 ≤ w))
-  obtain ⟨hw_log, h2M, hdb, hge0⟩ := acTestInit_ok (rAux := rAux) (Lf := w) (by omega) le_rfl
-  obtain ⟨he, _⟩ := hbd hw_log
-  have hsq : (M : ℝ) ^ (1 / 2 : ℝ) * (M : ℝ) ^ (1 / 2 : ℝ) = M :=
-    (Real.rpow_add (by positivity : (0 : ℝ) < M) _ _).symm.trans (by norm_num)
-  have hcm : C ^ 2 < M := (Nat.pow_lt_pow_left Nat.lt_two_pow_self two_ne_zero).trans_le
-    (pow_mul 2 C 2 ▸ Nat.pow_le_pow_right two_pos (by omega))
-  have hrp : 0 < (M : ℝ) ^ (1 / 2 : ℝ) := Real.rpow_pos_of_pos (by positivity) _
-  have hex_lt : extra w < M := Nat.cast_lt.mp <| he.trans_lt <| by
-    rw [max_eq_left (by exact_mod_cast (Nat.one_le_two_pow : 1 ≤ M))]
-    nlinarith [show (C : ℝ) ^ 2 < M by exact_mod_cast hcm]
-  obtain ⟨μ', hμ', hmap⟩ := hrun (fun z => z.regs 0 < w + 1 ∧ z.regs 1 < w + 1) (M := M) (x := x)
-    (d := acTestInitData rAux w M w) (μ := PMF.pure (x.set 0 2)) (T := 1)
-    ((le_max_right 6 wMin).trans (le_max_left _ _))
-    (show M + extra w < 2 ^ w by omega) hdb
-    (fun i => by fin_cases i <;> rfl) rfl rfl rfl rfl (fun _ _ => rfl) hge0 hge0
-    ⟨show 5 < w + 1 by omega, show w < w + 1 by omega⟩
-    (fun z dst src v ⟨h0, h1⟩ hv => by
-      have hv' : v < w + 1 := hv.trans_lt (by fin_cases src <;> assumption)
-      grind)
-    (· = .alu (.inr (0 : Fin (0 + 1))) 0 ![1, 0]) rfl
+      (Fin.forall_fin_one.mpr popcountBitOp_fullWordFriendly) c 1 (by norm_num : (0 : ℝ) < 1 / 2)
+  obtain ⟨w, hw, hfit⟩ := exists_fits_sqrt (max 6 wMin) 1 fun h => (hbd h).1
+  have h6 : 6 ≤ w := (le_max_left 6 wMin).trans hw
+  have hlt : 2 ^ w - 1 < 2 ^ w := Nat.sub_lt (Nat.two_pow_pos w) one_pos
+  have h1 : Fits w 1 := fits_one (by omega)
+  let x : Data 4 := ⟨![0, w, 0, 1], fun a => if a = 0 then 2 ^ w - 1 else 0⟩
+  let x₁ : Data 4 := x.set 2 (2 ^ w - 1)
+  let x₂ : Data 4 := x₁.set 2 (2 ^ w - 1).bitIndices.length
+  let μ : PMF (Data 4) := (ProbComp.unifFin 1).eval.map fun k => x₂.set 3 k.val
+  have hge0 : ∀ a, 1 ≤ a → (acDistInitData rAux w).mem a = 0 := fun _ ha =>
+    ite_eq_right_iff.mpr fun h0 => by omega
+  have hdb : (acDistInitData rAux w).Bounded w :=
+    ⟨fun _ => by
+      dsimp only [acDistInitData]
+      split_ifs <;> first | exact Nat.lt_two_pow_self | exact h1 | exact fits_zero w,
+     fun _ => by
+      dsimp only [acDistInitData]
+      split_ifs <;> first | exact hlt | exact fits_zero w⟩
+  let B := popcountFamily.toBasis .standard (some 0) (some w)
+  have hdist1 : ExecCodeDist (B := B) w (.op (.load 2 0)) x (PMF.pure x₁) 1 := by
+    simpa only [Nat.cast_one] using
+      (ExecCodeDist.of_execWithin (ExecWithin.op (B := B) (o := .load 2 0) (x := x) (y := x₁)
+        (by simp [Op.eval, x, x₁])) : ExecCodeDist w _ x (PMF.pure x₁) ((1 : ℕ) : ℝ≥0∞))
+  have hdist2 : ExecCodeDist w (capMixedCode 0 w (.op opPop)) x₁ (PMF.pure x₂) 1 := by
+    simpa only [Nat.cast_one] using (ExecCodeDist.of_execWithin (exec_popcountFamily_alu
+      (w := w) (M := 1) (d := x₁) (v := 2 ^ w - 1) 2 1 2 (by simp [x₁, x]) (by simp [x₁]) hlt
+      ((popcountBitOp_le w ⟨2 ^ w - 1, hlt⟩).trans_lt Nat.lt_two_pow_self)).toExecWithin :
+      ExecCodeDist w _ x₁ (PMF.pure x₂) ((1 : ℕ) : ℝ≥0∞))
+  have hdist3 : ExecCodeDist (B := B) w (.rand 3 3) x₂ μ 1 := by
+    have hx2_3 : x₂.regs 3 = 1 := by simp [x₂, x₁, x]
+    refine (ExecCodeDist.of_execRand (ExecRand.rand (B := B) (dst := 3) (src := 3) (x := x₂)
+      (hx2_3 ▸ h1))).congr_dist ?_ (by simp [ProbComp.expect_map, ProbComp.expect_const])
+    rw [hx2_3]
+    simp [μ, ProbComp.eval_map]
+  obtain ⟨μ', hμ', hmap, hsup'⟩ := hrun (fun z => z.regs 0 < 1) (M := 1) (x := x)
+    (d := acDistInitData rAux w) (μ := μ) (T := 3) ((le_max_right 6 wMin).trans hw)
+    (Nat.add_comm 1 (extra w) ▸ hfit) hdb (fun i => by fin_cases i <;> rfl) rfl rfl rfl rfl
+    (fun _ _ => rfl) hge0 hge0 one_pos (fun dst _ => dst ≠ 0)
+    ⟨trivial, trivial, show (3 : Fin 4) ≠ 0 by decide⟩ (fun dst _ hne z v hz _ => by grind)
+    (fun o => o = .load 2 0 ∨ o = capMixedOp 0 w opPop) ⟨Or.inl rfl, Or.inr rfl, trivial⟩
     (by
-      rintro _ rfl z y ⟨_, hz1⟩ ho
-      obtain ⟨v, hv, hp⟩ := Option.bind_eq_some_iff.mp ho
-      obtain ⟨_, hx, hv'⟩ := extendBitOps_interp_inr_eq_some.mp hv
-      obtain ⟨_, rfl⟩ := Data.put_eq_some.mp hp
-      have hle : v ≤ z.regs 1 := hv' ▸ popcountBitOp_le (z.regs 1) ⟨z.regs 0, hx⟩
-      exact ⟨trivial, by grind, by grind⟩)
-    (by
-      simpa only [Nat.cast_one] using (ExecCodeDist.of_execWithin (exec_popcountFamily_alu
-        (w := w) (M := M) (d := x) (v := 5) 0 1 0 rfl rfl (h01 5 (by decide))
-        (h01 2 (by decide))).toExecWithin :
-        ExecCodeDist w (capMixedCode 0 w (.op op0)) x (PMF.pure (x.set 0 2)) ((1 : ℕ) : ℝ≥0∞)))
-  exact ⟨rAux, wMin, K, C, build, compiled, hnw2 id, μ', hμ', hmap, rfl,
-    show (2 : ℕ) ≠ 5 by decide⟩
+      rintro o (rfl | rfl) z y hz ho
+      · obtain rfl := Option.some.inj ho
+        exact ⟨hz, by grind⟩
+      · obtain ⟨v, _, hp⟩ := Option.bind_eq_some_iff.mp ho
+        obtain ⟨_, rfl⟩ := Data.put_eq_some.mp hp
+        exact ⟨trivial, by grind⟩)
+    ((hdist1.seq_pure (hdist2.seq_pure hdist3)).congr_dist rfl (by norm_num))
+  exact ⟨rAux, w, K, extra, build, compiled, hnw2 (by simp [c, opPop, Code.ReadsWidth,
+      Op.ReadsWidth, popcountFamily, MixedOpFamily.toBasis, extendBitOps]),
+    μ', hμ', hmap, hsup', Nat.le_sub_of_add_le (Nat.pow_le_pow_right two_pos (by omega : 1 ≤ w)),
+    (PMF.mem_support_map_iff _ _ _).mpr ⟨⟨0, by decide⟩, by simp, rfl⟩,
+    (PMF.mem_support_map_iff _ _ _).mpr ⟨⟨1, by decide⟩, by simp, rfl⟩,
+    fun h => absurd (congrFun (congrArg Data.regs h) 3) (by simp)⟩
 
 end Cslib.WordRAM.FourRussians

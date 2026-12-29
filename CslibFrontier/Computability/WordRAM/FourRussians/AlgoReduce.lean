@@ -20,8 +20,13 @@ import CslibFrontier.Probability.PMF.Map
 
 Compiles arbitrary structured, flat, and randomized algorithms over a `MixedOpFamily` into single
 fixed standard Word-RAM programs (`Code .standard`, `Program .standard`) using Layout B
-(`tabBase = M`, unshifted caller `[0, M)`), within `O(2^((c+1)*Lc) + 2^(ε*Lf))` extra words and
-build instructions (constants depending on the family and `ε`).
+(`tabBase = M`, unshifted caller `[0, M)`). The structured `Code` endpoints in §2 certify
+frontier-bounded execution within `M + extra Lc Lf` words (`ExecBounded`, `ExecRandBounded`,
+`ExecCodeDistBounded`), with `extra Lc Lf` and `build Lc Lf` bounded by
+`O(2^((c+1)*Lc) + 2^(ε*Lf))` (constants depending on the family and `ε`). The flat `Program`
+endpoints in §3 certify time, output correctness, and (for `elimMixed_program_halts`)
+fault-freedom and almost-sure halting without certifying a target space bound on the flat
+`Program`; there `extra` appears only in the addressability premise `Fits w (M + extra ...)`.
 
 ## Main definitions
 
@@ -36,15 +41,17 @@ build instructions (constants depending on the family and `ε`).
   `Cslib.WordRAM.FourRussians.elimMixed_execBounded`,
   `Cslib.WordRAM.FourRussians.elimMixed_execRandBounded`,
   `Cslib.WordRAM.FourRussians.elimMixed_execCodeDist_of_lowering`,
-  `Cslib.WordRAM.FourRussians.elimMixed_execCodeDist`: `n`-free deterministic, randomized, and
-  distributional Layout-B reductions over `MixedOpFamily`.
+  `Cslib.WordRAM.FourRussians.elimMixed_execCodeDist`: `n`-free frontier-bounded deterministic,
+  randomized, and distributional Layout-B reductions over `MixedOpFamily` (with
+  `ExecCodeDistBounded` space certification and `Code.AllOps` / `Code.AllRands` scoping).
 * `Cslib.WordRAM.FourRussians.liftParamsReg_width_post`,
   `Cslib.WordRAM.FourRussians.paramsPrefix_init_execWithin`,
   `Cslib.WordRAM.FourRussians.elimMixed_computesInTime`,
   `Cslib.WordRAM.FourRussians.elimMixed_uniformComputableInTime`,
   `Cslib.WordRAM.FourRussians.elimMixed_uniformDecidableInTime`,
-  `Cslib.WordRAM.FourRussians.elimMixed_program_halts`: flat `Program`, decision, and randomized
-  halting lowering endpoints.
+  `Cslib.WordRAM.FourRussians.elimMixed_program_halts`: time- and halting-only flat `Program`,
+  decision, and randomized halting lowering endpoints (`extra` used solely in
+  `Fits w (M + extra ...)`).
 -/
 
 public section
@@ -811,8 +818,11 @@ theorem elimMixed_execRandBounded (F : MixedOpFamily) {r : ℕ}
     hw0 (max_le ((le_max_left _ _).trans haw) hw0) hprog_all hok hfw
     hfit hd_bd hd_x hd_lc hd_lf hd_m hd_w hd_mlt hd_mge hm_run
 
-/-- Distributional `n`-free Four-Russians elimination parameterized by a `MixedLowering` witness,
-shared by `elimMixed_execCodeDist` and callers supplying an explicit lowering. -/
+/-- Frontier-bounded distributional `n`-free Four-Russians elimination parameterized by a
+`MixedLowering` witness, shared by `elimMixed_execCodeDist` and callers supplying an explicit
+lowering. Scopes deterministic operations via `Code.AllOps` and random draws via `Code.AllRands`,
+and certifies `ExecCodeDistBounded w (M + extra Lc Lf)` together with word-boundedness and zeroed
+memory at or above `M + extra Lc Lf` on `μ'.support`. -/
 theorem elimMixed_execCodeDist_of_lowering (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) {ε : ℝ}
     (L : MixedLowering F StorageBackend.wordAligned ε) :
@@ -833,13 +843,17 @@ theorem elimMixed_execCodeDist_of_lowering (F : MixedOpFamily) {r : ℕ}
         (∀ a < M, d.mem a = x.mem a) → (∀ a, M ≤ a → d.mem a = 0) →
         (∀ a, M ≤ a → x.mem a = 0) →
         Inv x →
-        (∀ z dst src v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
+        ∀ (randOk : Fin r → Fin r → Prop),
+          Code.AllRands randOk (capMixedCode Lc Lf c) →
+          (∀ dst src, randOk dst src → ∀ z v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
         ∀ (opOk : Op (F.toBasis .standard (some Lc) (some Lf)) r → Prop),
           Code.AllOps opOk (capMixedCode Lc Lf c) →
           (∀ o, opOk o → ∀ z y, Inv z → o.eval w z = some y → o.BoundedAccess M z ∧ Inv y) →
           ExecCodeDist w (capMixedCode Lc Lf c) x μ T →
-          ∃ μ', ExecCodeDist w compiled d μ' ((K' : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞)) ∧
+          ∃ μ', ExecCodeDistBounded w (M + extra Lc Lf) compiled d μ'
+              ((K' : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞)) ∧
             (μ'.map (projMixed M)) = μ ∧
+            (∀ y' ∈ μ'.support, y'.Bounded w ∧ ∀ a, M + extra Lc Lf ≤ a → y'.mem a = 0) ∧
             ∀ y ∈ μ.support, y.Bounded w ∧ ∀ a, M ≤ a → y.mem a = 0 := by
   let B := mixedBankSpec L
   let mScr := max B.buildScr L.nScr
@@ -852,51 +866,50 @@ theorem elimMixed_execCodeDist_of_lowering (F : MixedOpFamily) {r : ℕ}
     (le_max_right _ _).trans (le_max_left _ _),
     sum_pow_bound_extra_build L hsum mScr, ?_⟩
   intro Inv w Lc Lf M x d μ T haw hfit hd_bd hd_x hd_lc hd_lf hd_m hd_w
-    hd_mlt hd_mge hx_mge hInv_x hInv_set opOk hCode hInv_op hdist
+    hd_mlt hd_mge hx_mge hInv_x randOk hRands hInv_set opOk hCode hInv_op hdist
   obtain ⟨hw0, hprog_all, hok, hfw⟩ := elimMixed_prefix_bounds' L haw hfit
   have hclip : clipData M x = x := Data.ext rfl (funext fun a => by grind [hx_mge a])
-  obtain ⟨y0, ⟨n0, hn0, he0⟩, hy0_eq, hrep, htab⟩ :=
+  obtain ⟨y0, hy0, hy0_eq, hrep, htab⟩ :=
     mixedPrefix_execBounded B mScr (le_max_left _ _) hw0 hfit hprog_all
       hd_bd hd_x hd_lc hd_lf hd_m hd_w hd_mlt hd_mge hx_mge
-  obtain ⟨hcd, hsup⟩ := expandCode_execCodeDist_inv
-    (K := L.K + L.nScr)
+  obtain ⟨hcd, hsup⟩ := expandCode_execCodeDistBounded_inv
+    (L' := M + B.extraWords Lc Lf) (K := L.K + L.nScr)
     (compileOp := compileMixedOp (capC? := some Lc) (capF? := some Lf)
       mScr (le_max_right _ _) L.emitOp)
     (mixedEmb B mScr M Lc Lf w y0.mem)
     (mixedEmb_injective B mScr M Lc Lf w y0.mem) (fun z => Inv z ∧ MixedInv M w z)
-    opOk (L.one_le_K.trans (Nat.le_add_right _ _))
+    opOk randOk (L.one_le_K.trans (Nat.le_add_right _ _))
     (mixedEmb_set B mScr M Lc Lf w y0.mem)
-    (fun z dst src _ hz hv => ⟨hInv_set z dst src _ hz.1 hv, mixedInv_set dst src hz.2 hv⟩)
+    (fun dst src hok_r z _ hz hv =>
+      ⟨hInv_set dst src hok_r z _ hz.1 hv, mixedInv_set dst src hz.2 hv⟩)
     (fun o u v hoOk hu ho => by
       obtain ⟨hb, hi'⟩ := hInv_op o hoOk u v hu.1 ho
       obtain ⟨hy', hm'⟩ := mixedStep_execBounded L mScr (le_max_right _ _)
         (max_le ((le_max_left _ _).trans haw) hw0) hok (hd_lc ▸ hd_bd.1 _)
         (hd_lf ▸ hd_bd.1 _) (hd_m ▸ hd_bd.1 _) hfw hrep htab o hb hu.2 ho
-      exact ⟨hy'.toExecWithin, hi', hm'⟩)
-    (c := capMixedCode Lc Lf c) hCode
+      exact ⟨hy', hi', hm'⟩)
+    (c := capMixedCode Lc Lf c) hCode hRands
     ⟨hInv_x, hclip ▸ clipData_inv_of_d hd_bd hd_x hd_mlt⟩ hdist
   rw [← hy0_eq, expand_compileMixedOp_capMixedCode] at hcd
-  have hpre : ExecCodeDist w _ d (PMF.pure y0) (B.buildTime Lc Lf + mScr : ℕ) :=
-    ExecCodeDist.of_execWithin (ExecBounded.toExecWithin ⟨n0, hn0, he0⟩)
-  have hseq : ExecCodeDist w
+  have hseq : ExecCodeDistBounded w (M + B.extraWords Lc Lf)
       (mixedCompiled B mScr (le_max_left _ _) (le_max_right _ _) L.emitOp c) d
       (μ.map (mixedEmb B mScr M Lc Lf w y0.mem))
-      (((L.K + L.nScr : ℕ) : ℝ≥0∞) * T + ((B.buildTime Lc Lf + mScr : ℕ) : ℝ≥0∞)) := by
-    dsimp only [mixedCompiled]
-    exact (hpre.seq
-      (μ₂ := fun _ => μ.map (mixedEmb B mScr M Lc Lf w y0.mem))
-      (T₂ := fun _ => ((L.K + L.nScr : ℕ) : ℝ≥0∞) * T)
-      fun z hz => by
-        rw [PMF.mem_support_pure_iff] at hz
-        rcases hz with rfl
-        exact hcd).congr_dist (PMF.pure_bind y0 _)
-          (by simp only [PMF.pure_apply, ite_mul, one_mul, zero_mul, tsum_ite_eq, add_comm, le_rfl])
-  exact ⟨μ.map (mixedEmb B mScr M Lc Lf w y0.mem), hseq,
+      (((L.K + L.nScr : ℕ) : ℝ≥0∞) * T + ((B.buildTime Lc Lf + mScr : ℕ) : ℝ≥0∞)) :=
+    ((ExecCodeDistBounded.of_execBounded hy0).seq_pure hcd).congr_dist rfl (by rw [add_comm])
+  refine ⟨μ.map (mixedEmb B mScr M Lc Lf w y0.mem), hseq,
     pmf_map_projMixed_eq_self B mScr M Lc Lf w y0.mem fun y hy => (hsup y hy).2,
-    fun y hy => (hsup y hy).2⟩
+    fun y' hy' => ?_, fun y hy => (hsup y hy).2⟩
+  obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hy'
+  exact ⟨mixedEmb_bounded hok htab (hd_lc ▸ hd_bd.1 _) (hd_lf ▸ hd_bd.1 _)
+      (hd_m ▸ hd_bd.1 _) hfw (hsup y hy).2.1,
+    fun a ha => (hseq.mem_eq_of_ge _ hy' a ha).trans
+      (hd_mge a ((Nat.le_add_right M _).trans ha))⟩
 
-/-- Distributional `n`-free Four-Russians elimination theorem (handles `loop_geometric`) in
-Layout B (`tabBase = M`), under an invariant `Inv` guaranteeing `o.BoundedAccess M`. -/
+/-- Frontier-bounded distributional `n`-free Four-Russians elimination theorem (handles
+`loop_geometric`) in Layout B (`tabBase = M`), under an invariant `Inv` guaranteeing
+`o.BoundedAccess M` for operations in `Code.AllOps` and preserved by draws in `Code.AllRands`.
+Certifies `ExecCodeDistBounded w (M + extra Lc Lf)` together with word-boundedness and zeroed
+memory at or above `M + extra Lc Lf` on `μ'.support`. -/
 theorem elimMixed_execCodeDist (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) {ε : ℝ} (hε : 0 < ε) :
     ∃ (rAux aMax cMax wMin K C : ℕ) (extra build : ℕ → ℕ → ℕ)
@@ -914,13 +927,17 @@ theorem elimMixed_execCodeDist (F : MixedOpFamily) {r : ℕ}
         (∀ a < M, d.mem a = x.mem a) → (∀ a, M ≤ a → d.mem a = 0) →
         (∀ a, M ≤ a → x.mem a = 0) →
         Inv x →
-        (∀ z dst src v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
+        ∀ (randOk : Fin r → Fin r → Prop),
+          Code.AllRands randOk (capMixedCode Lc Lf c) →
+          (∀ dst src, randOk dst src → ∀ z v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
         ∀ (opOk : Op (F.toBasis .standard (some Lc) (some Lf)) r → Prop),
           Code.AllOps opOk (capMixedCode Lc Lf c) →
           (∀ o, opOk o → ∀ z y, Inv z → o.eval w z = some y → o.BoundedAccess M z ∧ Inv y) →
           ExecCodeDist w (capMixedCode Lc Lf c) x μ T →
-          ∃ μ', ExecCodeDist w compiled d μ' ((K : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞)) ∧
+          ∃ μ', ExecCodeDistBounded w (M + extra Lc Lf) compiled d μ'
+              ((K : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞)) ∧
             (μ'.map (projMixed M)) = μ ∧
+            (∀ y' ∈ μ'.support, y'.Bounded w ∧ ∀ a, M + extra Lc Lf ≤ a → y'.mem a = 0) ∧
             ∀ y ∈ μ.support, y.Bounded w ∧ ∀ a, M ≤ a → y.mem a = 0 := by
   obtain ⟨L⟩ := F.exists_lowering StorageBackend.wordAligned hε
   obtain ⟨rAux, wMin, K', C, extra, build, compiled, hnw', hwMin, hbd, hrun⟩ :=
@@ -928,7 +945,12 @@ theorem elimMixed_execCodeDist (F : MixedOpFamily) {r : ℕ}
   exact ⟨rAux, L.aMax, L.cMax, wMin, K', C, extra, build, compiled, hnw', hwMin, hbd, hrun⟩
 
 
-/-! ## §3. Flat `Program`, Decision, & Randomized-Flat Endpoints -/
+/-! ## §3. Time- & Halting-Only Flat `Program`, Decision, & Randomized-Flat Endpoints
+
+These flat `Program` endpoints certify execution time, output correctness, and (for
+`elimMixed_program_halts`) fault-freedom and almost-sure halting without certifying a target space
+bound on the flat `Program`; `extra` enters only through the addressability premise
+`Fits w (M + extra ...)`. -/
 
 /-- Register embedding lifting `r + 4` parameter-setup registers into `r + (4 + rAux)`. -/
 @[expose] def liftParamsReg (r rAux : ℕ) (i : Fin (r + 4)) : Fin (r + (4 + rAux)) :=
@@ -1037,7 +1059,8 @@ theorem paramsPrefix_init_execWithin {r rAux : ℕ}
 
 /-- Compile a `MixedOpFamily` code paired with a parameter-setup gadget `paramsCode` (computing
 `(Lc, Lf, M)` in registers `r, r + 1, r + 2` while preserving `Data.init`) into one fixed
-`Program .standard`. -/
+`Program .standard`. Certifies time and output correctness only (no target space bound on the flat
+`Program`; `extra` is used solely in the addressability premise `Fits w (M + extra ...)`). -/
 theorem elimMixed_computesInTime {α : Type*} (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) (out : Fin r)
     (paramsCode : Code .standard (r + 4))
@@ -1077,7 +1100,9 @@ theorem elimMixed_computesInTime {α : Type*} (F : MixedOpFamily) {r : ℕ}
   refine ⟨y', (hd.seq hy'.toExecWithin).mono (by omega), ?_⟩
   rw [hy'r, hyo]
 
-/-- Uniform fixed-program computability over `Basis.standard` via `elimMixed_computesInTime`. -/
+/-- Time-only uniform fixed-program computability over `Basis.standard` via
+`elimMixed_computesInTime` (no target space bound on the flat `Program`; `extra` is used solely in
+`Fits w (M + extra ...)`). -/
 theorem elimMixed_uniformComputableInTime {α : Type*} (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) (out : Fin r)
     (paramsCode : Code .standard (r + 4))
@@ -1107,7 +1132,8 @@ theorem elimMixed_uniformComputableInTime {α : Type*} (F : MixedOpFamily) {r : 
   exact ⟨aMax, cMax, wMin, K, C, extra, build, hwMin, hbd,
     fun hadmit => ⟨rTot, p, hp, hadmit⟩⟩
 
-/-- Uniform decision procedure lowering onto `Basis.standard`. -/
+/-- Time-only uniform decision procedure lowering onto `Basis.standard` (no target space bound on
+the flat `Program`; `extra` is used solely in `Fits w (M + extra ...)`). -/
 theorem elimMixed_uniformDecidableInTime {α : Type*} (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) (out : Fin r)
     (paramsCode : Code .standard (r + 4))
@@ -1149,8 +1175,11 @@ theorem elimMixed_uniformDecidableInTime {α : Type*} (F : MixedOpFamily) {r : �
     rw [hy'r]
     exact hyiff⟩
 
-/-- Randomized flat-program lowering via `ExecCodeDist.program_halts`, preserving expected time,
-fault-freedom, almost-sure halting, and output probabilities. -/
+/-- Time- and halting-only randomized flat-program lowering via `ExecCodeDist.program_halts`,
+preserving expected time, fault-freedom, almost-sure halting, and output probabilities while
+scoping operations via `Code.AllOps` and random draws via `Code.AllRands`. Does not certify a
+target space bound on the flat `Program`; `extra` is used solely in the addressability premise
+`Fits w (M + extra Lc Lf)`. -/
 theorem elimMixed_program_halts (F : MixedOpFamily) {r : ℕ}
     (c : Code (F.toBasis .standard none none) r) (out : Fin r)
     (paramsCode : Code .standard (r + 4)) {ε : ℝ} (hε : 0 < ε) :
@@ -1170,7 +1199,9 @@ theorem elimMixed_program_halts (F : MixedOpFamily) {r : ℕ}
         y0.regs ⟨r, by omega⟩ = Lc → y0.regs ⟨r + 1, by omega⟩ = Lf →
         y0.regs ⟨r + 2, by omega⟩ = M →
         Inv (.init input) →
-        (∀ z dst src v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
+        ∀ (randOk : Fin r → Fin r → Prop),
+          Code.AllRands randOk (capMixedCode Lc Lf c) →
+          (∀ dst src, randOk dst src → ∀ z v, Inv z → v ≤ z.regs src → Inv (z.set dst v)) →
         ∀ (opOk : Op (F.toBasis .standard (some Lc) (some Lf)) r → Prop),
           Code.AllOps opOk (capMixedCode Lc Lf c) →
           (∀ o, opOk o → ∀ z y, Inv z → o.eval w z = some y → o.BoundedAccess M z ∧ Inv y) →
@@ -1193,20 +1224,14 @@ theorem elimMixed_program_halts (F : MixedOpFamily) {r : ℕ}
   refine ⟨rAux, aMax, cMax, wMin, K, C, extra, build,
     fullCode.program (Fin.castAdd (4 + rAux) out), hwMin, hbd, ?_⟩
   intro Inv w Lc Lf M Tp input y0 μ T haw hlen hfit hif hp hpm hpr hplc hplf hpmv
-    hInv0 hInv_s opOk hCode hInv_o hcd
+    hInv0 randOk hRands hInv_s opOk hCode hInv_o hcd
   obtain ⟨d, hd, hdbd, hdr, hdlc, hdlf, hdm, hdw, hd_lt, hd_ge, hge_init⟩ :=
     paramsPrefix_init_execWithin (rAux := rAux) paramsCode hif hlen hp hpm hpr hplc hplf hpmv
-  obtain ⟨μ', hμ', hpmf, _⟩ := hdist Inv haw hfit hdbd hdr hdlc hdlf
-    hdm hdw hd_lt hd_ge hge_init hInv0 hInv_s opOk hCode hInv_o hcd
+  obtain ⟨μ', hμ', hpmf, _, _⟩ := hdist Inv haw hfit hdbd hdr hdlc hdlf
+    hdm hdw hd_lt hd_ge hge_init hInv0 randOk hRands hInv_s opOk hCode hInv_o hcd
   have hfull : ExecCodeDist w fullCode (.init input) μ'
       ((Tp + 1 : ℕ) + ((K : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞))) :=
-    ((ExecCodeDist.of_execWithin hd).seq
-      (μ₂ := fun _ => μ') (T₂ := fun _ => (K : ℝ≥0∞) * T + (build Lc Lf : ℝ≥0∞))
-      fun z hz => by
-        simp only [PMF.support_pure, Set.mem_singleton_iff] at hz
-        subst hz
-        exact hμ').congr_dist (PMF.pure_bind d _)
-          (by simp only [PMF.pure_apply, ite_mul, one_mul, zero_mul, tsum_ite_eq, le_rfl])
+    (ExecCodeDist.of_execWithin hd).seq_pure hμ'.toExecCodeDist
   obtain ⟨htime, hff, hash, heval⟩ := hfull.program_halts (Fin.castAdd (4 + rAux) out)
   refine ⟨μ', hpmf, ?_, hff, fun hT => hash ?_, heval⟩
   · simpa only [Nat.cast_add, Nat.cast_one, add_assoc] using htime
