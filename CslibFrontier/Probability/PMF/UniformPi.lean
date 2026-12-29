@@ -21,14 +21,15 @@ import CslibFrontier.Tactic.UniformRelabel
 Collision probabilities when sampling a uniformly random function `f : ι → α`: a fixed coordinate
 matches a constant `v` with probability `(Fintype.card α)⁻¹` (`eval_uniformOfFintype_pi_eq_const`),
 and two distinct coordinates `r₀ ≠ r₁` agree with probability `(Fintype.card α)⁻¹`
-(`eval_uniformOfFintype_pi_eq_pair`).
+(`eval_uniformOfFintype_pi_eq_pair`, `toOuterMeasure_uniformOfFintype_pi_eq_pair`).
 
 ## Main results
 
 * `Cslib.Probability.PMF.eval_uniformOfFintype_pi_eq_const`: probability that a uniform random
   function matches a constant at a given input.
-* `Cslib.Probability.PMF.eval_uniformOfFintype_pi_eq_pair`: probability that a uniform random
-  function collides on two distinct inputs.
+* `Cslib.Probability.PMF.eval_uniformOfFintype_pi_eq_pair`,
+  `Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_pi_eq_pair`: probability that a uniform
+  random function collides on two distinct inputs.
 * `Cslib.Probability.PMF.bind_uniformOfFintype_comp`,
   `Cslib.Probability.PMF.bind_uniformOfFintype_comp_prod`: transporting a `PMF.bind` through a
   uniform-preserving map (including into a product of two uniform draws).
@@ -111,6 +112,16 @@ theorem eval_uniformOfFintype_pi_eq_pair {ι α : Type*} [Fintype ι] [Decidable
   rw [bind_uniformOfFintype_pi_pair hne (fun x₀ x₁ => PMF.pure (decide (x₀ = x₁)))]
   exact bind_apply_of_forall _ uniformOfFintype_bind_decide_eq_apply_true
 
+/-- Two distinct coordinates `r₀ ≠ r₁` of a uniformly random function `f : ι → α` agree with
+probability `(Fintype.card α)⁻¹`. -/
+theorem toOuterMeasure_uniformOfFintype_pi_eq_pair {ι α : Type*} [Fintype ι] [DecidableEq ι]
+    [Fintype α] [Nonempty α] {r₀ r₁ : ι} (hne : r₀ ≠ r₁) :
+    (PMF.uniformOfFintype (ι → α)).toOuterMeasure {f | f r₀ = f r₁} =
+      (Fintype.card α : ℝ≥0∞)⁻¹ := by
+  classical
+  rw [← bind_pure_decide_apply_true]
+  exact eval_uniformOfFintype_pi_eq_pair hne
+
 /-- Splitting a uniform distribution on `Fin (d + 1) → α` into its head coordinate and tail. -/
 theorem uniformOfFintype_fin_succ {α : Type*} [Fintype α] [Nonempty α] (d : ℕ) :
     PMF.uniformOfFintype (Fin (d + 1) → α) =
@@ -141,13 +152,11 @@ theorem toOuterMeasure_not_injective_uniformOfFintype_le (ι α : Type*) [Fintyp
     [Fintype α] [Nonempty α] :
     (PMF.uniformOfFintype (ι → α)).toOuterMeasure {f | ¬ Function.Injective f} ≤
       ((Fintype.card ι).choose 2 : ℝ≥0∞) / Fintype.card α := by
-  classical
   rw [div_eq_mul_inv, ← Finset.card_univ]
   exact (MeasureTheory.measure_mono fun f hf => by
       simpa [Function.Injective, and_comm] using hf).trans
     (toOuterMeasure_exists_pair_le _ Finset.univ (fun f i j => f i = f j) (fun _ _ _ => Eq.symm)
-      fun i _ j _ hne => (bind_pure_decide_apply_true _ (fun f : ι → α => f i = f j) ▸
-        eval_uniformOfFintype_pi_eq_pair hne).le)
+      fun _ _ _ _ hne => (toOuterMeasure_uniformOfFintype_pi_eq_pair hne).le)
 
 /-- Whenever `2 ≤ |ι|`, a uniformly random function `f : ι → α` collides with strictly positive
 probability (witnessed by any constant function). -/
