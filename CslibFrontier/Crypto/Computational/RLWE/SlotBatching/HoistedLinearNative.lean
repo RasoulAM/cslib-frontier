@@ -550,7 +550,8 @@ theorem doubleHoistedHybridBsgsDiagResidues_eq {m Q t b ℓ P n₁ n₂ : ℕ}
         (0 : Ciphertext (2 ^ m) (Q * P)) by simp [ctResidues, ← polyResidues_zero (q := Q * P)]]
       exact hoisted_baby_eq invBabyKeys (polyDecomp b ℓ ct.mask) _ (fun h1lt => by
         simpa [h1lt, kskResidues, ctResidues] using polyDecompResidues_cast_eq
-          (Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero h0p.1)) ct.mask) 0]
+          (fun _ _ _ _ => NeZero.pos Q)
+          (fun _ _ _ _ => Nat.le_mul_of_pos_right Q (Nat.pos_of_ne_zero h0p.1)) ct.mask) 0]
   have hmd (i : ℕ) (hin : i < n₂) : doubleHoistedBabyModDownResidues (2 ^ m) t P Q babyExtL
       (dpL.getD i []) = ctResidues (doubleHoistedBabyModDown t P n₁ (Vector.ofFn babyExtFn)
         (diagPt ⟨i, hin⟩)) := by
