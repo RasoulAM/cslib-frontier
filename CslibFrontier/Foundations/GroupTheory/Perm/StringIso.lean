@@ -78,8 +78,9 @@ windowed string-isomorphism problem in Mathlib's left-coset convention for `Equi
 * `Cslib.GroupTheory.StringIso.iso_eq_smul_aut`, `iso_eq_smul_iso_one`: the solution-coset
   theorem and coset-shift normalization.
 * `Cslib.GroupTheory.StringIso.IsoAnswer.IsCorrect.union_ofCoset`,
-  `IsoAnswer.IsCorrect.combineBranches`: soundness of sequential window processing and subgroup
-  branch combination.
+  `IsoAnswer.IsCorrect.combineBranches`, `IsoAnswer.branchSubgroup_append_singleton`,
+  `IsoAnswer.branchSubgroup_singleton`: soundness of sequential window processing, subgroup
+  branch combination, and incremental branch-subgroup updates.
 * `Cslib.GroupTheory.StringIso.iso_eq_of_restrict`, `iso_eq_iUnion_of_blockKernel`,
   `IsBlockPartition.existsUnique_mem`, `PermutesBlocks.normal_blockKernel`: exact lifting from
   restricted window actions, block-partition uniqueness, normality of the block kernel, and
@@ -1103,6 +1104,41 @@ theorem branchSubgroup_le_iff {τ₀ : Perm Ω} {cs : List (PermCoset Ω)} {H : 
       exact hG c hc hg'
     · rintro g ⟨c, hc, rfl⟩
       exact hR c hc
+
+/-- Appending a single branch coset `b` joins its subgroup `b.group` and representative difference
+`τ₀⁻¹ * b.rep` into `branchSubgroup`. -/
+theorem branchSubgroup_append_singleton (τ₀ : Perm Ω) (cs : List (PermCoset Ω))
+    (b : PermCoset Ω) :
+    branchSubgroup τ₀ (cs ++ [b]) =
+      branchSubgroup τ₀ cs ⊔ b.group ⊔ Subgroup.closure {τ₀⁻¹ * b.rep} := by
+  have hmemG {l : List (PermCoset Ω)} {pc} (hpc : pc ∈ l) {g} (hg : g ∈ pc.group) :
+      g ∈ branchSubgroup τ₀ l :=
+    (branchSubgroup_eq_closure τ₀ l).symm ▸
+      Subgroup.subset_closure (Or.inl (Set.mem_iUnion₂.2 ⟨pc, hpc, hg⟩))
+  have hmemR {l : List (PermCoset Ω)} {pc} (hpc : pc ∈ l) : τ₀⁻¹ * pc.rep ∈ branchSubgroup τ₀ l :=
+    (branchSubgroup_eq_closure τ₀ l).symm ▸ Subgroup.subset_closure (Or.inr ⟨pc, hpc, rfl⟩)
+  exact le_antisymm (branchSubgroup_le_iff.2
+      ⟨fun _ hpc _ hg => (List.mem_append.1 hpc).elim
+        (fun h => Subgroup.mem_sup_left (Subgroup.mem_sup_left (hmemG h hg)))
+        (fun h => Subgroup.mem_sup_left (Subgroup.mem_sup_right (List.mem_singleton.1 h ▸ hg))),
+       fun _ hpc => (List.mem_append.1 hpc).elim
+        (fun h => Subgroup.mem_sup_left (Subgroup.mem_sup_left (hmemR h)))
+        fun h => List.mem_singleton.1 h ▸
+          Subgroup.mem_sup_right (Subgroup.subset_closure (Set.mem_singleton _))⟩)
+    (sup_le (sup_le (branchSubgroup_le_iff.2
+        ⟨fun _ h _ hg => hmemG (List.mem_append_left _ h) hg,
+         fun _ h => hmemR (List.mem_append_left _ h)⟩)
+      fun _ hg => hmemG (List.mem_append_right _ List.mem_cons_self) hg)
+      ((Subgroup.closure_le _).2 (Set.singleton_subset_iff.2
+        (hmemR (List.mem_append_right _ List.mem_cons_self)))))
+
+/-- A singleton branch list anchored at its own representative recovers its subgroup `c.group`. -/
+@[simp, scoped grind =] theorem branchSubgroup_singleton (c : PermCoset Ω) :
+    branchSubgroup c.rep [c] = c.group := by
+  have h := branchSubgroup_append_singleton c.rep [] c
+  rw [List.nil_append, branchSubgroup_nil, bot_sup_eq, inv_mul_cancel,
+    Subgroup.closure_singleton_one, sup_bot_eq] at h
+  exact h
 
 /-- Combine a list of branch answers into a single `IsoAnswer`. -/
 def combineBranches (as : List (IsoAnswer Ω)) : IsoAnswer Ω :=
