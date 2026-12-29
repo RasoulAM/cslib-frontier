@@ -79,6 +79,8 @@ for this library.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.VOPRF.voprfSimEnsureHChalSampled_isQueryBounded`: external query bound
+  `0` for `voprfSimEnsureHChalSampled` (private coin draws uncharged).
 * `Cslib.Crypto.Protocols.UC.VOPRF.voprfSimSampledHandle_isQueryBounded`: per-activation external
   query bound `2` for `voprfSimSampledHandle` (private coin draws uncharged).
 * `Cslib.Crypto.Protocols.UC.VOPRF.closeTo_eval_exec_voprfSimSampled`,
@@ -310,8 +312,10 @@ against `fvoprf` across all static corruption sets `C : Finset (Fin 2)`. -/
 
 /-! ### Per-activation external query bound -/
 
-private theorem qb_ensureHChal (F : DecodablePrimeOrderGroupFamily) (κ : ℕ) (tr : DLEQTranscript)
-    (c : VOPRFSimCore F) : (voprfSimEnsureHChalSampled F κ tr c).IsQueryBounded 0 := by
+/-- `voprfSimEnsureHChalSampled` makes no external queries (private coin draws are uncharged). -/
+theorem voprfSimEnsureHChalSampled_isQueryBounded (F : DecodablePrimeOrderGroupFamily) (κ : ℕ)
+    (tr : DLEQTranscript) (c : VOPRFSimCore F) :
+    (voprfSimEnsureHChalSampled F κ tr c).IsQueryBounded 0 := by
   unfold voprfSimEnsureHChalSampled
   cases c.hChalCache.lookup tr <;>
     first | exact .pure _ 0 | exact ProbOracleComp.isCostBounded_sample_bind fun _ => .pure _ 0
@@ -335,7 +339,7 @@ private theorem qb_handleRO (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ 
   | hashChal d tr =>
     dsimp only [voprfSimHandleROSampled]
     split_ifs
-    · exact (qb_ensureHChal F κ tr c).bind_pure.mono (Nat.zero_le 1)
+    · exact (voprfSimEnsureHChalSampled_isQueryBounded F κ tr c).bind_pure.mono (Nat.zero_le 1)
     · cases c.roOther.lookup (.hashChal d tr) <;>
         first | exact .pure _ 1 | exact ProbOracleComp.isCostBounded_sample_bind fun _ => .pure _ 1
   | hashOut x u =>
@@ -399,13 +403,13 @@ theorem voprfSimSampledHandle_isQueryBounded (F : DecodablePrimeOrderGroupFamily
       dsimp only
       split_ifs <;> try exact .pure _ 1
       exact ((ProbOracleComp.isCostBounded_sample (fun _ => 1) _).bind (m := 0) fun _ =>
-        (qb_ensureHChal F κ _ c).bind_pure).mono (by omega)
+        (voprfSimEnsureHChalSampled_isQueryBounded F κ _ c).bind_pure).mono (by omega)
     | deliverToClient _ =>
       dsimp only [voprfSimHandleNetSampled]
       cases st.committedKey <;> cases c.simBlinded <;> try exact .pure _ 1
       dsimp only
       split_ifs <;> try exact .pure _ 1
-      all_goals exact ((qb_ensureHChal F κ _ c).bind (m := 1) fun _ => by
+      all_goals exact ((voprfSimEnsureHChalSampled_isQueryBounded F κ _ c).bind (m := 1) fun _ => by
         split_ifs <;> first | exact .bind_pure (.query _) | exact .pure _ 1).mono (by omega)
     | _ => exact .pure _ 1
   · dsimp only [voprfSimSampledHandle]
