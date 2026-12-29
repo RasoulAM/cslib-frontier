@@ -122,7 +122,8 @@ singleton `[[v]]`, this gives `H 0 = v`, sign included
   `Cslib.LinearAlgebra.RatLTI.numCoeffs`, `RatLTI.gainNum`, `RatLTI.gainDen`.
 * `Cslib.LinearAlgebra.FreqBand`, `FreqBand.within`, `FreqBand.ofHertz`,
   `Cslib.LinearAlgebra.coverBands`, `Cslib.LinearAlgebra.piecesCover`, `RatLTI.gainLe`,
-  `RatLTI.gainGe`, `Cslib.LinearAlgebra.dbLe`, `Cslib.LinearAlgebra.dbGe`, `RatLTI.dcGain`,
+  `RatLTI.gainGe`, `Cslib.LinearAlgebra.dbLe`, `Cslib.LinearAlgebra.dbLeImpl`,
+  `Cslib.LinearAlgebra.dbGe`, `Cslib.LinearAlgebra.dbGeImpl`, `RatLTI.dcGain`,
   `RatLTI.dcCheck`.
 * `Cslib.LinearAlgebra.GainVerdict`, `GainVerdict.HoldsWhere`, `GainVerdict.Holds`,
   `RatLTI.sqGainAt`, `RatLTI.pointOk`, `RatLTI.gainLeVerdict`, `RatLTI.gainGeVerdict`,
@@ -146,7 +147,9 @@ singleton `[[v]]`, this gives `H 0 = v`, sign included
 * `RatLTI.norm_le_db_of_gainLe`, `RatLTI.rpow_le_norm_of_gainGe`, `RatLTI.db_le_of_gainGe`:
   decibel forms.
 * `Cslib.LinearAlgebra.dbLe_eq_true_iff`, `Cslib.LinearAlgebra.dbGe_eq_true_iff`: the decibel
-  checks decide `0 ≤ x ∧ x ≤ 10 ^ (L / 10)` and `0 < x ∧ 10 ^ (L / 10) ≤ x`.
+  checks decide `0 ≤ x ∧ x ≤ 10 ^ (L / 10)` and `0 < x ∧ 10 ^ (L / 10) ≤ x`;
+  `Cslib.LinearAlgebra.dbLe_eq_dbLeImpl` and `Cslib.LinearAlgebra.dbGe_eq_dbGeImpl`: `@[csimp]`
+  equivalences for their compiler backends.
 * `RatLTI.sq_norm_eq_sqGainAt`: the exact squared gain at an accepted rational frequency.
 * `RatLTI.gainLeVerdict_holds`, `RatLTI.gainGeVerdict_holds`, `RatLTI.dbLeVerdict_holds`,
   `RatLTI.dbGeVerdict_holds`: each verdict is correct; `RatLTI.gainLeVerdict_violated`: an
@@ -921,6 +924,270 @@ terms (and `0 < x`). -/
   decide (0 < x) &&
     if 0 ≤ L.num then decide (10 ^ L.num.toNat ≤ x ^ (10 * L.den))
     else decide (1 ≤ x ^ (10 * L.den) * 10 ^ (-L.num).toNat)
+
+/-- Dyadic natural-number enclosure `[lo * 2 ^ e, hi * 2 ^ e]`. -/
+private structure PowIntv where
+  lo : ℕ
+  hi : ℕ
+  e : ℕ
+
+private def PowIntv.Contains (I : PowIntv) (x : ℕ) : Prop :=
+  I.lo * 2 ^ I.e ≤ x ∧ x ≤ I.hi * 2 ^ I.e
+
+private def PowIntv.norm (p : ℕ) (I : PowIntv) : PowIntv :=
+  if p < I.hi.log2 then
+    let s := I.hi.log2 - p
+    ⟨I.lo >>> s, (I.hi >>> s) + 1, I.e + s⟩
+  else I
+
+private theorem PowIntv.norm_contains {p : ℕ} {I : PowIntv} {x : ℕ} (h : I.Contains x) :
+    (I.norm p).Contains x := by
+  simp only [norm, Contains]
+  split_ifs
+  · simp only [Nat.shiftRight_eq_div_pow, Nat.pow_add, mul_comm (2 ^ I.e), ← mul_assoc]
+    refine ⟨(Nat.mul_le_mul_right _ (Nat.div_mul_le_self I.lo _)).trans h.1, h.2.trans ?_⟩
+    rw [mul_comm (_ + 1)]
+    exact Nat.mul_le_mul_right _ (Nat.lt_mul_div_succ I.hi (Nat.two_pow_pos _)).le
+  · exact h
+
+private def PowIntv.mul (p : ℕ) (I J : PowIntv) : PowIntv :=
+  PowIntv.norm p ⟨I.lo * J.lo, I.hi * J.hi, I.e + J.e⟩
+
+private theorem PowIntv.mul_contains {p : ℕ} {I J : PowIntv} {x y : ℕ}
+    (hx : I.Contains x) (hy : J.Contains y) : (I.mul p J).Contains (x * y) :=
+  norm_contains
+    ⟨by simpa [Nat.pow_add, mul_mul_mul_comm] using Nat.mul_le_mul hx.1 hy.1,
+     by simpa [Nat.pow_add, mul_mul_mul_comm] using Nat.mul_le_mul hx.2 hy.2⟩
+
+private def PowIntv.powAux (p : ℕ) (acc base : PowIntv) (k : ℕ) : PowIntv :=
+  if k = 0 then acc
+  else
+    let acc' := if k % 2 == 1 then acc.mul p base else acc
+    powAux p acc' (base.mul p base) (k / 2)
+
+private theorem PowIntv.powAux_contains (p : ℕ) (k : ℕ) {acc base : PowIntv} {a b : ℕ}
+    (ha : acc.Contains a) (hb : base.Contains b) :
+    (powAux p acc base k).Contains (a * b ^ k) := by
+  rw [powAux]
+  by_cases hk : k = 0
+  · simpa [hk] using ha
+  · simp only [hk, ↓reduceIte]
+    have hacc : (if k % 2 == 1 then acc.mul p base else acc).Contains (a * b ^ (k % 2)) := by
+      rcases Nat.mod_two_eq_zero_or_one k with hm | hm <;> simp [hm, ha, mul_contains ha hb]
+    have heq : a * b ^ (k % 2) * (b * b) ^ (k / 2) = a * b ^ k := by
+      rw [← sq, ← pow_mul, mul_assoc, ← pow_add, add_comm (k % 2), Nat.div_add_mod]
+    exact heq ▸ powAux_contains p (k / 2) hacc (mul_contains hb hb)
+termination_by k
+
+private def PowIntv.pow (p x k : ℕ) : PowIntv :=
+  powAux p ⟨1, 1, 0⟩ (PowIntv.norm p ⟨x, x, 0⟩) k
+
+private theorem PowIntv.pow_contains (p x k : ℕ) : (PowIntv.pow p x k).Contains (x ^ k) := by
+  simpa [PowIntv.pow] using
+    powAux_contains p k (a := 1) (b := x) ⟨by simp, by simp⟩ (norm_contains ⟨by simp, by simp⟩)
+
+/-- Checks `a * 2 ^ ea < b * 2 ^ eb` while bounding shifts: the left-shift branch (`a <<< d`) is
+guarded by `a.log2 + d ≤ b.log2`, and the right-shift branch (`a >>> d`) only runs for
+`d ≤ a.log2`. Sound for all inputs; complete when `0 < a` (satisfied at `.hi` call sites). -/
+private def ltPow2 (a ea b eb : ℕ) : Bool :=
+  if ea ≤ eb then
+    let d := eb - ea
+    if a.log2 < d then 0 < b else (a >>> d) < b
+  else
+    let d := ea - eb
+    a.log2 + d ≤ b.log2 && (a <<< d) < b
+
+private theorem ltPow2_sound {a ea b eb : ℕ} (h : ltPow2 a ea b eb = true) :
+    a * 2 ^ ea < b * 2 ^ eb := by
+  by_cases he : ea ≤ eb
+  · rw [← Nat.sub_add_cancel he, Nat.pow_add, ← mul_assoc]
+    refine Nat.mul_lt_mul_of_pos_right ?_ (Nat.two_pow_pos ea)
+    simp only [ltPow2, he, ↓reduceIte, Nat.shiftRight_eq_div_pow] at h
+    split_ifs at h with hd
+    · exact (Nat.lt_log2_self.trans_le (Nat.pow_le_pow_right (by decide) hd)).trans_le
+        (Nat.le_mul_of_pos_left _ (of_decide_eq_true h))
+    · exact (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).1 (of_decide_eq_true h)
+  · simp only [ltPow2, he, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq, Nat.shiftLeft_eq] at h
+    simpa [mul_assoc, ← Nat.pow_add, Nat.sub_add_cancel (Nat.le_of_not_ge he)] using
+      Nat.mul_lt_mul_of_pos_right h.2 (Nat.two_pow_pos eb)
+
+private def cmpDyadic (u v n m : ℕ) : ℕ → ℕ → Option Ordering
+  | 0, _ => none
+  | fuel + 1, p =>
+    let lhs := PowIntv.pow p u n
+    let rhs := (PowIntv.pow p v n).mul p (PowIntv.pow p 10 m)
+    if ltPow2 lhs.hi lhs.e rhs.lo rhs.e then some .lt
+    else if ltPow2 rhs.hi rhs.e lhs.lo lhs.e then some .gt
+    else cmpDyadic u v n m fuel (2 * p)
+
+private theorem cmpDyadic_sound {u v n m fuel p : ℕ} {ord : Ordering}
+    (h : cmpDyadic u v n m fuel p = some ord) :
+    ord = compare (u ^ n) (v ^ n * 10 ^ m) := by
+  induction fuel generalizing p with
+  | zero => simp [cmpDyadic] at h
+  | succ fuel ih =>
+    simp only [cmpDyadic] at h
+    have hl := PowIntv.pow_contains p u n
+    have hr :=
+      PowIntv.mul_contains (p := p) (PowIntv.pow_contains p v n) (PowIntv.pow_contains p 10 m)
+    split_ifs at h with hlt hgt
+    · rcases Option.some.inj h with rfl
+      exact (Nat.compare_eq_lt.2 (hl.2.trans_lt ((ltPow2_sound hlt).trans_le hr.1))).symm
+    · rcases Option.some.inj h with rfl
+      exact (Nat.compare_eq_gt.2 (hr.2.trans_lt ((ltPow2_sound hgt).trans_le hl.1))).symm
+    · exact ih h
+
+private theorem compare_pow_right {a b n : ℕ} (hn : 0 < n) :
+    compare (a ^ n) (b ^ n) = compare a b := by
+  simp [Nat.compare_eq_ite_lt, Nat.pow_lt_pow_iff_left hn.ne']
+
+private theorem pow_lt_mul_pow_ten_of_log2 {u v n m : ℕ} (hv : 0 < v) (hn : 0 < n)
+    (h : n * (u.log2 + 1) ≤ n * v.log2 + 3 * m) : u ^ n < v ^ n * 10 ^ m := by
+  calc u ^ n < 2 ^ (n * (u.log2 + 1)) := by
+        simpa [← Nat.pow_mul, mul_comm] using Nat.pow_lt_pow_left Nat.lt_log2_self hn.ne'
+    _ ≤ 2 ^ (n * v.log2 + 3 * m) := Nat.pow_le_pow_right (by decide) h
+    _ ≤ v ^ n * 10 ^ m := by
+        simpa only [← Nat.pow_mul, ← Nat.pow_add, mul_comm n] using Nat.mul_le_mul
+          (Nat.pow_le_pow_left (Nat.log2_self_le hv.ne') n)
+          (Nat.pow_le_pow_left (by decide : 2 ^ 3 ≤ 10) m)
+
+private theorem mul_pow_ten_lt_pow_of_log2 {u v n m : ℕ} (hu : 0 < u) (hn : 0 < n)
+    (h : n * (v.log2 + 1) + 4 * m ≤ n * u.log2) : v ^ n * 10 ^ m < u ^ n := by
+  calc v ^ n * 10 ^ m < 2 ^ (n * (v.log2 + 1) + 4 * m) := by
+        simpa only [← Nat.pow_mul, ← Nat.pow_add, mul_comm n] using
+          (Nat.mul_lt_mul_of_pos_right
+            (Nat.pow_lt_pow_left (Nat.lt_log2_self (n := v)) hn.ne')
+            (Nat.pow_pos (by decide : 0 < 10))).trans_le
+            (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by decide : 10 ≤ 2 ^ 4) m))
+    _ ≤ 2 ^ (n * u.log2) := Nat.pow_le_pow_right (by decide) h
+    _ ≤ u ^ n := by
+        simpa [← Nat.pow_mul, mul_comm] using Nat.pow_le_pow_left (Nat.log2_self_le hu.ne') n
+
+private def cmpPowTen (u v n m : ℕ) : Ordering :=
+  if m == 0 then compare u v
+  else if u ≤ v then .lt
+  else if n * (u.log2 + 1) ≤ n * v.log2 + 3 * m then .lt
+  else if n * (v.log2 + 1) + 4 * m ≤ n * u.log2 then .gt
+  else if m % n == 0 then compare u (v * 10 ^ (m / n))
+  else
+    match cmpDyadic u v n m 16 (Nat.log2 (max n m) + 64) with
+    | some ord => ord
+    | none => compare (u ^ n) (v ^ n * 10 ^ m)
+
+private theorem cmpPowTen_eq {u v n m : ℕ} (hu : 0 < u) (hv : 0 < v) (hn : 0 < n) :
+    cmpPowTen u v n m = compare (u ^ n) (v ^ n * 10 ^ m) := by
+  unfold cmpPowTen
+  split_ifs with hm huv hlt2 hgt2 hdiv
+  · simpa [show m = 0 by simpa using hm] using (compare_pow_right hn).symm
+  · exact (Nat.compare_eq_lt.2 ((Nat.pow_le_pow_left huv n).trans_lt
+      (lt_mul_of_one_lt_right (Nat.pow_pos hv) (one_lt_pow₀ (by decide) (by simpa using hm))))).symm
+  · exact (Nat.compare_eq_lt.2 (pow_lt_mul_pow_ten_of_log2 hv hn hlt2)).symm
+  · exact (Nat.compare_eq_gt.2 (mul_pow_ten_lt_pow_of_log2 hu hn hgt2)).symm
+  · have hpow : (v * 10 ^ (m / n)) ^ n = v ^ n * 10 ^ m := by
+      rw [mul_pow, ← Nat.pow_mul, mul_comm _ n,
+        Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero (by simpa using hdiv))]
+    rw [← hpow, compare_pow_right hn]
+  · cases hd : cmpDyadic u v n m 16 (Nat.log2 (max n m) + 64) with
+    | none => rfl
+    | some ord => exact cmpDyadic_sound hd
+
+private theorem rat_pow_eq_div {x : ℚ} (hx : 0 < x.num) (n : ℕ) :
+    x ^ n = ((x.num.toNat ^ n : ℕ) : ℚ) / ((x.den ^ n : ℕ) : ℚ) := by
+  rw [← Rat.num_div_den (x ^ n), Rat.num_pow, Rat.den_pow]
+  push_cast
+  rw [← Int.cast_natCast x.num.toNat, Int.toNat_of_nonneg hx.le]
+
+private theorem decide_rat_pow_le_ten {x : ℚ} (hx : 0 < x.num) {n m : ℕ} (hn : 0 < n) :
+    decide (x ^ n ≤ (10 : ℚ) ^ m) = (cmpPowTen x.num.toNat x.den n m).isLE ∧
+    decide ((10 : ℚ) ^ m ≤ x ^ n) = (cmpPowTen x.num.toNat x.den n m).isGE := by
+  have hdp : (0 : ℚ) < ((x.den ^ n : ℕ) : ℚ) := by positivity
+  rw [cmpPowTen_eq (by omega) x.den_pos hn, rat_pow_eq_div hx]
+  constructor <;> refine Bool.eq_iff_iff.2 ?_
+  · rw [decide_eq_true_eq, Nat.isLE_compare, div_le_iff₀ hdp, mul_comm ((10 : ℚ) ^ m)]
+    exact_mod_cast Iff.rfl
+  · rw [decide_eq_true_eq, Nat.isGE_compare, le_div_iff₀ hdp, mul_comm]
+    exact_mod_cast Iff.rfl
+
+private theorem decide_rat_pow_mul_ten_le_one {x : ℚ} (hx : 0 < x.num) {n m : ℕ} (hn : 0 < n) :
+    decide (x ^ n * (10 : ℚ) ^ m ≤ 1) = (cmpPowTen x.den x.num.toNat n m).isGE ∧
+    decide (1 ≤ x ^ n * (10 : ℚ) ^ m) = (cmpPowTen x.den x.num.toNat n m).isLE := by
+  have hdp : (0 : ℚ) < ((x.den ^ n : ℕ) : ℚ) := by positivity
+  rw [cmpPowTen_eq x.den_pos (by omega) hn, rat_pow_eq_div hx]
+  constructor <;> refine Bool.eq_iff_iff.2 ?_
+  · rw [decide_eq_true_eq, Nat.isGE_compare, div_mul_eq_mul_div, div_le_iff₀ hdp, one_mul]
+    exact_mod_cast Iff.rfl
+  · rw [decide_eq_true_eq, Nat.isLE_compare, div_mul_eq_mul_div, le_div_iff₀ hdp, one_mul]
+    exact_mod_cast Iff.rfl
+
+/-- Compiler backend for `dbLe` using bit-length fast paths and certified adaptive-precision dyadic
+interval exponentiation, with an exact fallback if finite precision rounds do not separate the
+comparison. -/
+def dbLeImpl (x L : ℚ) : Bool :=
+  if x.num < 0 then false
+  else if x.num == 0 then true
+  else
+    let a := x.num.toNat
+    let d := x.den
+    let n := 10 * L.den
+    let m := L.num.natAbs
+    if 0 ≤ L.num then (cmpPowTen a d n m).isLE
+    else (cmpPowTen d a n m).isGE
+
+/-- `@[csimp]` soundness of `dbLeImpl`. -/
+@[csimp] theorem dbLe_eq_dbLeImpl : @dbLe = @dbLeImpl := by
+  funext x L
+  unfold dbLe dbLeImpl
+  dsimp only
+  by_cases hneg : x.num < 0
+  · simp [hneg, mt (Rat.num_nonneg (q := x)).2 (by omega)]
+  · by_cases hzero : x.num = 0
+    · have hx : x = 0 := Rat.num_eq_zero.1 hzero
+      have hden := L.den_pos
+      subst hx
+      simp only [Rat.num_zero, lt_self_iff_false, ↓reduceIte, beq_self_eq_true, le_refl,
+        decide_true, Bool.true_and, zero_pow (show 10 * L.den ≠ 0 by omega)]
+      split_ifs <;> simp
+    · have hxpos : 0 < x.num := by omega
+      have hden := L.den_pos
+      have hn : 0 < 10 * L.den := by omega
+      rw [decide_eq_true (Rat.num_nonneg.1 hxpos.le), Bool.true_and]
+      simp only [hneg, beq_false_of_ne hzero, Bool.false_eq_true, ↓reduceIte]
+      by_cases hL : 0 ≤ L.num
+      · simp only [hL, ↓reduceIte, show L.num.natAbs = L.num.toNat by omega]
+        exact (decide_rat_pow_le_ten hxpos hn).1
+      · simp only [hL, ↓reduceIte, show L.num.natAbs = (-L.num).toNat by omega]
+        exact (decide_rat_pow_mul_ten_le_one hxpos hn).1
+
+/-- Compiler backend for `dbGe` using bit-length fast paths and certified adaptive-precision dyadic
+interval exponentiation, with an exact fallback if finite precision rounds do not separate the
+comparison. -/
+def dbGeImpl (x L : ℚ) : Bool :=
+  if x.num ≤ 0 then false
+  else
+    let a := x.num.toNat
+    let d := x.den
+    let n := 10 * L.den
+    let m := L.num.natAbs
+    if 0 ≤ L.num then (cmpPowTen a d n m).isGE
+    else (cmpPowTen d a n m).isLE
+
+/-- `@[csimp]` soundness of `dbGeImpl`. -/
+@[csimp] theorem dbGe_eq_dbGeImpl : @dbGe = @dbGeImpl := by
+  funext x L
+  unfold dbGe dbGeImpl
+  dsimp only
+  by_cases hle : x.num ≤ 0
+  · simp [hle, mt (Rat.num_pos (a := x)).2 (by omega)]
+  · have hxpos : 0 < x.num := by omega
+    have hden := L.den_pos
+    have hn : 0 < 10 * L.den := by omega
+    rw [decide_eq_true (Rat.num_pos.1 hxpos), Bool.true_and]
+    simp only [hle, ↓reduceIte]
+    by_cases hL : 0 ≤ L.num
+    · simp only [hL, ↓reduceIte, show L.num.natAbs = L.num.toNat by omega]
+      exact (decide_rat_pow_le_ten hxpos hn).2
+    · simp only [hL, ↓reduceIte, show L.num.natAbs = (-L.num).toNat by omega]
+      exact (decide_rat_pow_mul_ten_le_one hxpos hn).2
 
 private theorem ten_zpow_num (L : ℚ) :
     (10 : ℝ) ^ ((L.num : ℝ)) =
