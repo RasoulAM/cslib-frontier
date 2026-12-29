@@ -8,10 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.PCP.Approximation.MaxCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.PCP.Encoded.Constraints
+import CslibFrontier.Computability.PCP.Encoded.Count
 import CslibFrontier.Computability.PCP.Encoded.ThreeSAT
+import CslibFrontier.Foundations.Data.Rat.Approximation
+import CslibFrontier.Tactic.PolyTime
 
 /-!
 # Edge-count lower bounds for gap 2-CSP over eight labels
@@ -20,17 +25,27 @@ The compact formula graph has three edges per 3-CNF clause. It preserves satisfi
 every labelling violates at least one edge for each clause falsified by its induced assignment.
 The fraction of violated constraints is therefore at least one third of the source gap.
 
+For search, a rational cutoff on the fraction of violated edges distinguishes successful
+approximation outputs on satisfiable graphs from every labelling on no-instances.
+
+## Main definitions
+
+* `Cslib.Complexity.ApproximatesMaxTwoCSPInPowerExpTime` specifies approximation by a list
+  of vertex labels on well-formed eight-label constraint graphs.
+
 ## Main results
 
 * `Cslib.Complexity.gapTwoCSP_eightLabels_power_lower_bounds` gives edge-count lower bounds
   for well-formed constraint graphs over eight labels under SH and randomized SH.
+* `Cslib.Complexity.maxTwoCSP_eightLabels_approximation_power_lower_bounds` gives the
+  corresponding approximation search bounds.
 -/
 
 public section
 
 namespace Cslib.Complexity
 
-open Cslib.Logic.PL Cslib.PCP.Encoded Turing.MultiTapeTM
+open Cslib.Logic.PL Cslib.PCP Cslib.PCP.Encoded Turing.MultiTapeTM
 
 /-- At soundness `s` from `1 - 1 / (9 * 2 ^ 77)` up to (but excluding) one, SH rules out
 deterministic gap 2-CSP solvers over eight labels, and randomized SH rules out bounded-error
@@ -58,5 +73,83 @@ theorem gapTwoCSP_eightLabels_power_lower_bounds {s p : ℝ}
   · intro φ
     rw [Graph.length_edges_ofCompactCNF]
     omega
+
+/-- Return a labelling retaining at least the fraction `ρ` of the optimum satisfied fraction,
+with failure probability at most `ε`, on every well-formed eight-label graph. Missing entries
+are interpreted as the all-false label. Time is exponential in the `p`-th power of the number of
+listed edges, with polynomial overhead in the graph encoding length. -/
+@[expose] def ApproximatesMaxTwoCSPInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime
+    {g : Graph ((Fin 3 → Bool) → (Fin 3 → Bool) → Bool) | g.WellFormed}
+    (fun g (labels : List (Fin 3 → Bool)) => ρ * (1 - (g.toGraph id).unsatVal) ≤
+      1 - (g.toGraph id).unsatFrac (fun v => labels.getD v (fun _ => false)))
+    (Graph.encoding encConstraintTable) (encList (encPi encBool)) ε (fun g => g.edges.length) p
+
+private abbrev Label := Fin 3 → Bool
+
+private def passesCutoff (num den : ℕ) (x : Graph (Label → Label → Bool) × List Label) : Bool :=
+  decide (den * (x.1.edges.countP fun e =>
+    !e.constraint (x.2.getD e.src (fun _ => false)) (x.2.getD e.dst (fun _ => false))) ≤
+    num * x.1.edges.length)
+
+private example : passesCutoff 1 2 (⟨0, []⟩, []) = true := by decide
+
+private example :
+    passesCutoff 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, [fun _ => true]) = true ∧
+      passesCutoff 1 2 (⟨1, [⟨0, 0, fun a _ => a 0⟩]⟩, []) = false := by decide
+
+private theorem computableInPolyTime_passesCutoff (num den : ℕ) :
+    ComputableInPolyTime (passesCutoff num den)
+      (encProd (Graph.encoding encConstraintTable) (encList (encPi encBool))) encBool := by
+  have hEval := Graph.isPolyTime_constraintTableEval (α := Label) (encPi encBool)
+  polytime [passesCutoff]
+
+private theorem ApproximatesMaxTwoCSPInPowerExpTime.solves_gap {ρ s p : ℝ} {E : ErrorModel}
+    (h : ApproximatesMaxTwoCSPInPowerExpTime ρ E.yesErr p) (hs : s < 1) (hgap : s < ρ) :
+    SolvesWithErrorInPowerExpTime ((GapTwoCSP Label s).restrict {g | g.WellFormed})
+      (Graph.encoding encConstraintTable) E (fun g => g.edges.length) p := by
+  obtain ⟨num, den, hden, hlo, hhi⟩ :=
+    exists_nat_div_nat_btwn (sub_pos.mpr hs) (show 1 - ρ < 1 - s by linarith)
+  have hdenR : (0 : ℝ) < den := Nat.cast_pos.mpr hden
+  refine SearchesWithErrorInPowerExpTime.solvesWithError h (fun _ hg => hg.2)
+    (computableInPolyTime_passesCutoff num den) ?_ ?_
+  · intro g hg labels hgood
+    have hzero := (g.toGraph id).unsatVal_eq_zero_iff.mpr (mem_yes_GapTwoCSP.mp hg.1)
+    by_cases hm : g.edges.length = 0
+    · simp [passesCutoff, List.length_eq_zero_iff.mp hm]
+    have hmR : (0 : ℝ) < g.edges.length := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hm)
+    simp only [hzero, sub_zero, mul_one, Graph.unsatFrac_toGraph, id_eq] at hgood
+    refine decide_eq_true ?_
+    apply Nat.cast_le (α := ℝ).mp
+    push_cast
+    have hfrac := (div_le_iff₀ hmR).mp (le_sub_comm.mp hgood)
+    have hthreshold := mul_le_mul_of_nonneg_right ((lt_div_iff₀ hdenR).mp hlo).le hmR.le
+    nlinarith [mul_le_mul_of_nonneg_left hfrac hdenR.le]
+  · intro g hg labels
+    have hfrac := ((mem_no_GapTwoCSP hs).mp hg.1).trans
+      ((g.toGraph id).unsatVal_le (fun v => labels.getD v (fun _ => false)))
+    simp only [Graph.unsatFrac_toGraph, id_eq] at hfrac
+    have hm : g.edges.length ≠ 0 := fun hm => by
+      simp only [hm, Nat.cast_zero, div_zero] at hfrac
+      linarith
+    have hmR : (0 : ℝ) < g.edges.length := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hm)
+    have hcount := (le_div_iff₀ hmR).mp hfrac
+    refine decide_eq_false fun hpass => ?_
+    have hpassR := Nat.cast_le (α := ℝ).mpr hpass
+    push_cast at hpassR
+    have hthreshold := mul_lt_mul_of_pos_right ((div_lt_iff₀ hdenR).mp hhi) hmR
+    nlinarith [mul_le_mul_of_nonneg_left hcount hdenR.le]
+
+/-- Under SH and randomized SH, respectively, a deterministic or bounded-error algorithm cannot
+return an eight-label assignment retaining more than `1 - 1 / (9 * 2 ^ 77)` of the optimum
+in exponential time with subunit positive exponent power in the number of listed edges. -/
+theorem maxTwoCSP_eightLabels_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (9 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxTwoCSPInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesMaxTwoCSPInPowerExpTime ρ (1 / 3) p) := by
+  have hs : (1 - 1 / (9 * 2 ^ 77) : ℝ) < 1 := by norm_num
+  obtain ⟨hdet, hrand⟩ := gapTwoCSP_eightLabels_power_lower_bounds le_rfl hs hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hs hρ),
+    fun hrSH h => hrand hrSH (h.solves_gap (E := ErrorModel.bounded) hs hρ)⟩
 
 end Cslib.Complexity
