@@ -61,12 +61,15 @@ labelled nodes and degree `2` at all other nodes. This gives:
   `LexBasisAdjP`, `LexBasisAdjQ`, `LexNode`, `lexGraph`: lexicographic Lemke–Howson graph.
 * `Cslib.GameTheory.BimatrixGame.lexLHTableaux`, `lexLHRun`, `lexLHOfInt`, `lexLHOfRat`:
   executable exact-integer lexicographic Lemke–Howson solvers.
+* `Cslib.GameTheory.BimatrixGame.lexLHLoopImpl`: materialized compiler backend for `lexLHLoop`.
 
 ## Main results
 
 * `Cslib.GameTheory.BimatrixGame.even_ncard_lexCompletelyLabeled`,
   `odd_ncard_lexCompletelyLabeled_ne_origin`: parity of lexicographically completely labelled basis
   pairs for arbitrary (possibly degenerate) bimatrix games under (3.5).
+* `Cslib.GameTheory.BimatrixGame.lexLHLoop_eq_lexLHLoopImpl`: `@[csimp]` replacement routing
+  `lexLHLoop` to the materialized backend `lexLHLoopImpl`.
 * `Cslib.GameTheory.BimatrixGame.lexLHTableaux_spec`: guaranteed termination at a non-origin
   completely labelled tableau pair for any missing label `k`.
 * `Cslib.GameTheory.BimatrixGame.lexLHRun_isNash`, `lexLHOfInt_isNash`, `lexLHOfRat_isNash`:
@@ -703,6 +706,116 @@ theorem odd_ncard_lexCompletelyLabeled_ne_origin {m n : ℕ} [NeZero (m + n)]
       let tabQ' := tabQ.pivot pRow enter
       if leave = k then some (tabP, tabQ')
       else lexLHLoop k fuel tabP tabQ' false leave
+
+/-- Tabulate an `IntegerTableau` over `Fin m ⊕ Fin n` into flat `Vector` buffers so subsequent
+entry lookups take `O(1)` time without traversing nested pivot closures. -/
+private def materializeTableau {r m n : ℕ}
+    (T : IntegerTableau r (Fin m ⊕ Fin n)) : IntegerTableau r (Fin m ⊕ Fin n) :=
+  let basisVec : Vector (Fin m ⊕ Fin n) r := Vector.ofFn T.basis
+  let rhsVec : Vector ℤ r := Vector.ofFn T.rhs
+  let matL : Vector ℤ (m * r) := Vector.ofFn fun idx =>
+    let hm : 0 < m := Nat.pos_of_mul_pos_right (Nat.zero_lt_of_lt idx.isLt)
+    T.mat ⟨idx.val / m, Nat.div_lt_of_lt_mul idx.isLt⟩ (.inl ⟨idx.val % m, Nat.mod_lt _ hm⟩)
+  let matR : Vector ℤ (n * r) := Vector.ofFn fun idx =>
+    let hn : 0 < n := Nat.pos_of_mul_pos_right (Nat.zero_lt_of_lt idx.isLt)
+    T.mat ⟨idx.val / n, Nat.div_lt_of_lt_mul idx.isLt⟩ (.inr ⟨idx.val % n, Nat.mod_lt _ hn⟩)
+  { basis := fun i => basisVec[i.val]
+    mat := fun i j =>
+      match j with
+      | .inl a => matL[m * i.val + a.val]'(
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) (Nat.mul_le_mul_left m i.isLt))
+      | .inr b => matR[n * i.val + b.val]'(
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left b.isLt _) (Nat.mul_le_mul_left n i.isLt))
+    rhs := fun i => rhsVec[i.val]
+    detVal := T.detVal }
+
+private theorem materializeTableau_eq {r m n : ℕ}
+    (T : IntegerTableau r (Fin m ⊕ Fin n)) :
+    materializeTableau T = T := by
+  apply IntegerTableau.ext
+  · funext i
+    simp only [materializeTableau, Vector.getElem_ofFn, Fin.eta]
+  · ext i j
+    cases j with
+    | inl a =>
+      have hm : 0 < m := Nat.zero_lt_of_lt a.isLt
+      simp only [materializeTableau, Vector.getElem_ofFn, Nat.mul_add_div hm,
+        Nat.div_eq_of_lt a.isLt, Nat.add_zero, Nat.mul_add_mod, Nat.mod_eq_of_lt a.isLt, Fin.eta]
+    | inr b =>
+      have hn : 0 < n := Nat.zero_lt_of_lt b.isLt
+      simp only [materializeTableau, Vector.getElem_ofFn, Nat.mul_add_div hn,
+        Nat.div_eq_of_lt b.isLt, Nat.add_zero, Nat.mul_add_mod, Nat.mod_eq_of_lt b.isLt, Fin.eta]
+  · funext i
+    simp only [materializeTableau, Vector.getElem_ofFn, Fin.eta]
+  · rfl
+
+private def lexLHLoopAux {m n : ℕ} (k : Fin m ⊕ Fin n) :
+    ℕ → IntegerTableau n (Fin m ⊕ Fin n) → IntegerTableau m (Fin m ⊕ Fin n) →
+    Bool → Fin m ⊕ Fin n →
+    Option (IntegerTableau n (Fin m ⊕ Fin n) × IntegerTableau m (Fin m ⊕ Fin n))
+  | 0, _, _, _, _ => none
+  | fuel + 1, tabP, tabQ, false, enter =>
+    match tabP.lexMinRatioRow? Sum.inr enter with
+    | none => none
+    | some pRow =>
+      let leave := tabP.basis pRow
+      let tabP' := materializeTableau (tabP.pivot pRow enter)
+      if leave = k then some (tabP', tabQ)
+      else lexLHLoopAux k fuel tabP' tabQ true leave
+  | fuel + 1, tabP, tabQ, true, enter =>
+    match tabQ.lexMinRatioRow? Sum.inl enter with
+    | none => none
+    | some pRow =>
+      let leave := tabQ.basis pRow
+      let tabQ' := materializeTableau (tabQ.pivot pRow enter)
+      if leave = k then some (tabP, tabQ')
+      else lexLHLoopAux k fuel tabP tabQ' false leave
+
+/-- Materialized compiler implementation of `lexLHLoop`: tabulates both tableaux at entry and
+after each pivot into flat `Vector` buffers so compiled runs avoid exponential pivot closure
+blowup while leaving kernel reduction of `lexLHLoop` unchanged. -/
+def lexLHLoopImpl {m n : ℕ} (k : Fin m ⊕ Fin n) (fuel : ℕ)
+    (tabP : IntegerTableau n (Fin m ⊕ Fin n)) (tabQ : IntegerTableau m (Fin m ⊕ Fin n))
+    (side : Bool) (enter : Fin m ⊕ Fin n) :
+    Option (IntegerTableau n (Fin m ⊕ Fin n) × IntegerTableau m (Fin m ⊕ Fin n)) :=
+  if fuel = 0 then none
+  else lexLHLoopAux k fuel (materializeTableau tabP) (materializeTableau tabQ) side enter
+
+/-- Compiled code replaces `lexLHLoop` with `lexLHLoopImpl`, materializing both tableaux on entry
+and after every pivot while preserving the exact specification of `lexLHLoop`. -/
+@[csimp] theorem lexLHLoop_eq_lexLHLoopImpl : @lexLHLoop = @lexLHLoopImpl := by
+  funext m n k fuel tabP tabQ side enter
+  have haux : ∀ (f : ℕ) (tP : IntegerTableau n (Fin m ⊕ Fin n))
+      (tQ : IntegerTableau m (Fin m ⊕ Fin n)) (s : Bool) (e : Fin m ⊕ Fin n),
+      lexLHLoopAux k f tP tQ s e = lexLHLoop k f tP tQ s e := by
+    intro f
+    induction f with
+    | zero =>
+      intro _ _ _ _
+      rfl
+    | succ f ih =>
+      intro tP tQ s e
+      cases s <;> simp only [lexLHLoopAux, lexLHLoop]
+      · cases tP.lexMinRatioRow? Sum.inr e with
+        | none => rfl
+        | some pRow =>
+          dsimp only
+          rw [materializeTableau_eq]
+          split_ifs
+          · rfl
+          · exact ih _ _ _ _
+      · cases tQ.lexMinRatioRow? Sum.inl e with
+        | none => rfl
+        | some pRow =>
+          dsimp only
+          rw [materializeTableau_eq]
+          split_ifs
+          · rfl
+          · exact ih _ _ _ _
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    simp only [lexLHLoopImpl, Nat.add_one_ne_zero, ↓reduceIte, haux, materializeTableau_eq]
 
 /-- Run lexicographic integer Lemke–Howson from the artificial origin `(0, 0)` with missing label
 `k`, returning the terminal completely labelled integer tableau pair. -/
