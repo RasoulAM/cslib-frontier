@@ -333,6 +333,14 @@ smoothed step is monotone, two-sided around `u` and `C^∞`). It exists beside M
 noncomputable def stepSmoothing (m : ℕ) (u h : ℝ) : ℝ → ℝ :=
   (movingAverage h)^[m] fun s => max 0 (min 1 ((u + (m + 1) * h - s) / h))
 
+/-- The first smoothed step is the interval average of a single ramp. -/
+theorem _root_.Cslib.ForMathlib.Real.stepSmoothing_one_eq_integral (u h s : ℝ) :
+    stepSmoothing 1 u h s =
+      h⁻¹ * ∫ t in s..s + h, max 0 (min 1 ((u + 2 * h - t) / h)) := by
+  rw [stepSmoothing, Function.iterate_one, movingAverage_def,
+    integral_comp_add_left (fun t => max 0 (min 1 ((u + ((1 : ℕ) + 1 : ℝ) * h - t) / h))) s]
+  norm_num
+
 /-- The ramp `s ↦ max 0 (min 1 ((b - s) / h))` is `h⁻¹`-Lipschitz. -/
 private theorem lipschitzWith_ramp (b : ℝ) (hh : 0 < h) :
     LipschitzWith h⁻¹.toNNReal fun s => max 0 (min 1 ((b - s) / h)) := by
@@ -342,6 +350,29 @@ private theorem lipschitzWith_ramp (b : ℝ) (hh : 0 < h) :
         abs_div, abs_of_pos hh, show b - s - (b - s') = -(s - s') by ring, abs_neg,
         div_eq_inv_mul]
   exact (haff.const_min 1).const_max 0
+
+/-- Averaging the ramp preserves both monotonicity and its Lipschitz constant. -/
+theorem _root_.Cslib.ForMathlib.Real.antitone_lipschitzWith_stepSmoothing
+    (m : ℕ) (u : ℝ) (hh : 0 < h) :
+    Antitone (stepSmoothing m u h) ∧ LipschitzWith h⁻¹.toNNReal (stepSmoothing m u h) := by
+  have avg (n : ℕ) (φ : ℝ → ℝ) (ha : Antitone φ) (hl : LipschitzWith h⁻¹.toNNReal φ) :
+      Antitone ((movingAverage h)^[n] φ) ∧
+        LipschitzWith h⁻¹.toNNReal ((movingAverage h)^[n] φ) := by
+    induction n with
+    | zero => exact ⟨ha, hl⟩
+    | succ n ih =>
+      rw [Function.iterate_succ_apply']
+      refine ⟨?_, ih.2.movingAverage h⟩
+      intro x y hxy
+      rw [movingAverage_def, movingAverage_def]
+      apply mul_le_mul_of_nonneg_left _ (by positivity)
+      exact integral_mono_on hh.le (intervalIntegrable_comp_add ih.2.continuous _ _ _)
+        (intervalIntegrable_comp_add ih.2.continuous _ _ _) fun t _ =>
+          ih.1 (add_le_add_left hxy t)
+  refine avg m _ ?_ (lipschitzWith_ramp _ hh)
+  intro x y hxy
+  exact max_le_max le_rfl (min_le_min le_rfl
+    (div_le_div_of_nonneg_right (sub_le_sub_left hxy _) hh.le))
 
 /-- The ramp takes values in `[0, 1]`. -/
 private theorem ramp_mem_Icc (b s : ℝ) : max 0 (min 1 ((b - s) / h)) ∈ Icc (0 : ℝ) 1 :=

@@ -14,7 +14,6 @@ public import Mathlib.Topology.MetricSpace.Thickening
 import CslibFrontier.Foundations.MeasureTheory.Measure.Regular
 import CslibFrontier.Foundations.Probability.ConvexTest
 import CslibFrontier.Foundations.Probability.Gaussian.PolyhedralShell
-import Mathlib.Analysis.InnerProductSpace.Dual
 import Mathlib.Tactic.Linarith
 
 /-!

@@ -12,7 +12,6 @@ public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.MeasureTheory.Measure.Regular
 import CslibFrontier.Foundations.Probability.Gaussian.Dilation
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Order.Disjointed
 import Mathlib.Tactic.Linarith
 
 /-!

@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.MeasureTheory.Integral.Hellinger
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
-import Mathlib.MeasureTheory.Measure.Haar.NormedSpace
 import Mathlib.Tactic.Linarith
 
 /-!

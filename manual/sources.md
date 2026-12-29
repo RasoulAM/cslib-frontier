@@ -10553,6 +10553,15 @@ For the direct proof here it suffices to separate finite sets of witnesses near 
 [Dilation](../CslibFrontier/Foundations/Probability/Gaussian/Dilation.lean) bounds the change in Gaussian mass under these operations.
 The dilation step uses the shared [Hellinger affinity bound](../CslibFrontier/Foundations/MeasureTheory/Integral/Hellinger.lean).
 The [boundary registry entry](../CslibFrontierResults/Entries/ODonnellGaussianBoundary.lean) records this independent geometric estimate for the Gaussian law alone.
+[SquaredDistance](../CslibFrontier/Foundations/Analysis/InnerProductSpace/SquaredDistance.lean) proves that squared distance to a convex set in a real Hilbert space has a 2-Lipschitz derivative.
+[ConvexCutoff](../CslibFrontier/Foundations/Analysis/InnerProductSpace/ConvexCutoff.lean) applies the first [smoothed step](../CslibFrontier/Foundations/Analysis/Calculus/LipschitzSmoothing.lean) at half-width to the distance from a nonempty set.
+The interval average equals a second difference of squared distances, giving a differentiable test for convex sets that equals one on the set and zero outside its open ε-neighborhood for ε > 0.
+It takes values in [0,1] and has convex upper levels, Lipschitz constant at most `2/ε` and derivative Lipschitz constant at most `16/ε²`.
+[ConvexSmoothing](../CslibFrontier/Foundations/Probability/Gaussian/ConvexSmoothing.lean) shows that a uniform bound δ on the difference of cutoff integrals for closed convex sets at one width gives a bound `δ + 7 d^(1/4) ε` on the mass gap on every convex set for a finite Borel measure against a standard Gaussian.
+Conversely a comparison on closed convex sets transfers to the cutoff integrals without loss for any two finite measures on a real normed space where every open set is measurable.
+[Bentkus, Lemmas 2.1–2.2, p. 402](https://doi.org/10.4213/tvp230) gives a smoothing inequality for random vectors and a Euclidean cutoff with derivative Lipschitz constant at most `8/ε²`.
+The Hilbert-space construction uses the outer profile in [Raič, Lemma 2.1, pp. 8–9](https://arxiv.org/pdf/1802.06475v4#page=8).
+The [smoothing registry entries](../CslibFrontierResults/Entries/ODonnellConvexSmoothing.lean) record both independent results.
 The general third-moment estimate in Theorem 5.38 remains open in this formalization.
 Exercise 5.32 (§5.6, p. 138) asks for the limiting noise stability of the strict upper Hamming balls of Proposition 5.25.
 [HammingBallStability](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallStability.lean) proves convergence to `Λρ(μ, μ)` uniformly over every real threshold `t` and `−1 ≤ ρ ≤ 1`, where `μ = 1 − Φ(t)`.
