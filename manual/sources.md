@@ -10471,6 +10471,20 @@ Read on 2026-11-12: §2.1, p. 43, Definition 2.1 (`Majₙ(x) = sgn(x₁ + ⋯ + 
 For Proposition 5.27 on the same page, the two [Mills ratio bounds](../CslibFrontier/Foundations/Probability/Gaussian/MillsRatio.lean) give `1 − Φ(t) ∼ φ(t)/t`, hence `U(α) ∼ α√(2 ln(1/α))` as `α → 0⁺`.
 For Exercise 5.43 (§5.6, p. 139), differentiating twice gives `U′ = −Φ⁻¹` and `U″ = −1/U` on the open interval, so the continuous extension is strictly concave on `[0, 1]`.
 The [Gaussian profile entries](../CslibFrontierResults/Entries/ODonnellGaussianIsoperimetric.lean) register these claims.
+Exercise 5.44 (§5.6, p. 139) is false for the printed range `[−1, 1]`.
+[RegularLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) proves an independent correction for functions with range `[−b,1]` and mean absolute value at most `(1+b)α` for `b ≥ 0` and `0 < α ≤ 1/2`.
+For singleton magnitudes at most `ε`, it bounds degree-one weight by `((1+b)U(α))² + (1+b)(4+60Φ⁻¹(1−α))ε`.
+[RegularExcess](../CslibFrontier/Foundations/BooleanAnalysis/RegularExcess.lean) compares the expected maximum of a regular sign sum and a threshold to its Gaussian counterpart via right derivatives.
+[SignedLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/SignedLevelOne.lean) takes a Hamming ball of limiting mass just below `α` and subtracts `b` times its reflection to prove the leading term is optimal among uniform bounds with linear error.
+At mass bound `m`, this gives `U(m)²` for nonnegative functions when `0 < m ≤ 1/2` and `4U(m/2)²` for signed functions in `[−1,1]` when `0 < m ≤ 1`.
+Strict concavity gives `2U(m/2) > U(m)`, refuting the signed claim at every mass in the exercise.
+The same argument identifies the exact range correction for the exercise, keeping its mass constraint and leading term unchanged.
+Fix `0 < m ≤ 1` and `b ≥ 0`.
+A constant C independent of n, f and ε makes `W¹[f] ≤ U(m)² + Cε` hold on `[−b,1]` at mass bound m if and only if `b = 0` and `m ≤ 1/2`.
+For `m ≤ 1/2`, strict concavity gives `(1+b)U(m/(1+b)) > U(m)` whenever `b > 0`.
+For `m > 1/2`, even nonnegative functions at mass bound 1/2 rule out the printed term because `U(1/2) > U(m)`.
+Thus for the printed `0 < m < 1/2`, replacing `[−1,1]` by `[0,1]` suffices and every extension allowing a fixed negative interval fails.
+[ODonnellRegularLevelOne](../CslibFrontierResults/Entries/ODonnellRegularLevelOne.lean) registers this range correction and the signed counterexamples separately from the independent asymmetric bound and optimality result.
 For the restatement of Proposition 5.25, the threshold `−Φ⁻¹(α)` gives balls with mean tending to `α` and degree-one weight tending to `U(α)²`.
 Thus for every `ε > 0`, all sufficiently small target volumes and then all sufficiently large dimensions, the balls achieve more than `1 − ε` times the sharp indicator bound at their actual volume.
 The [Hamming ball entries](../CslibFrontierResults/Entries/ODonnellHammingBall.lean) record this part of Remark 5.28 (p. 126).
