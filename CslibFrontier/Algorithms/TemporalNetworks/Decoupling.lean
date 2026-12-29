@@ -145,14 +145,25 @@ theorem isDecoupling_close_iff [AddCommMonoid G] [LinearOrder G] [IsOrderedAddMo
 variable [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G] {z : V} {owner : V → ι}
   {D C C' : V → V → WithTop G} {ks : List V}
 
-/-- Moving both times by `c` keeps an entry. -/
-private theorem coe_add_le_iff {a b c : G} {e : WithTop G} :
-    ((a + c : G) : WithTop G) ≤ (b + c : G) + e ↔ (a : WithTop G) ≤ b + e := by
-  cases e with
-  | top => simp
-  | coe e =>
-    norm_cast
-    rw [add_right_comm, add_le_add_iff_right]
+/-- A common shift preserves the entries on an agent's time-points and the reference. -/
+private theorem MeetsOwn.add_const {a : ι} {t : V → G} (ht : MeetsOwn z owner C a t) (c : G) :
+    MeetsOwn z owner C a (fun v => t v + c) := by
+  let p (e : {ij : V × V // C ij.1 ij.2 ≠ ⊤}) :=
+    (e.val.1 = z ∨ owner e.val.1 = a) ∧ (e.val.2 = z ∨ owner e.val.2 = a)
+  have h : (distanceGraph C).IsFeasiblePotential p t := by
+    intro e he
+    apply WithTop.coe_le_coe.mp
+    rw [WithTop.coe_add, coe_distanceGraph_weight]
+    exact ht e.val.1 e.val.2 he.1 he.2
+  have h' := (ArcGraph.isFeasiblePotential_add_const_iff c).mpr h
+  intro i j hi hj
+  by_cases hC : C i j = ⊤
+  · simp [hC]
+  · let e : {ij : V × V // C ij.1 ij.2 ≠ ⊤} := ⟨(i, j), hC⟩
+    have hw : ((distanceGraph C).weight e : WithTop G) = C i j :=
+      coe_distanceGraph_weight C e
+    rw [← hw, ← WithTop.coe_add]
+    exact WithTop.coe_le_coe.mpr (h' e ⟨hi, hj⟩)
 
 /-- Times that agree on `z` and meet each agent's own entries merge to a schedule of `C`. -/
 private theorem isFeasiblePotential_merge (hC : ∀ i j, C i j ≠ ⊤ → IsLocalPair z owner i j)
@@ -186,12 +197,11 @@ theorem isDecoupling_iff_merge (hC : ∀ i j, C i j ≠ ⊤ → IsLocalPair z ow
     refine ⟨hC, ?_, fun s hs => ?_⟩
     · choose t ht using hne
       exact ⟨_, isFeasiblePotential_merge hC (t := fun a v => t a v + -t a z)
-        fun a => ⟨add_neg_cancel _, fun i j hi hj => coe_add_le_iff.mpr (ht a i j hi hj)⟩⟩
-    · rw [isFeasiblePotential_distanceGraph_iff] at hs ⊢
-      intro i j
-      exact coe_add_le_iff.mp (isFeasiblePotential_distanceGraph_iff.mp
-        (hmerge (fun _ v => s v + -s z)
-          fun a => ⟨add_neg_cancel _, fun i j _ _ => coe_add_le_iff.mpr (hs i j)⟩) i j)
+        fun a => ⟨add_neg_cancel _, (ht a).add_const _⟩⟩
+    · have hs' := (ArcGraph.isFeasiblePotential_add_const_iff (-s z)).mpr hs
+      exact (ArcGraph.isFeasiblePotential_add_const_iff (-s z)).mp
+        (hmerge (fun _ v => s v + -s z) fun _ =>
+          ⟨add_neg_cancel _, fun i j _ _ => isFeasiblePotential_distanceGraph_iff.mp hs' i j⟩)
 
 /-- Across different owners, the gap between two independently chosen times, each measured from
 its own schedule's reference time, satisfies the original bound. Each schedule need only meet
@@ -213,7 +223,7 @@ theorem IsDecoupling.sub_le_of_owner_ne (h : IsDecoupling z owner D C)
     · simpa only [u, hi, ite_false, hj, hne.symm, ite_true] using ht
     simpa only [u, hi, hj, ite_false] using hr a
   have hm := hmerge (fun a v => u a v + -u a z) fun a =>
-    ⟨add_neg_cancel _, fun x y hx hy => coe_add_le_iff.mpr (hu a x y hx hy)⟩
+    ⟨add_neg_cancel _, (hu a).add_const _⟩
   simpa only [u, ite_true, hne.symm, ite_false, sub_eq_add_neg] using
     coe_le_coe_add_iff.mp (isFeasiblePotential_distanceGraph_iff.mp hm i j)
 
@@ -451,7 +461,7 @@ theorem exists_isDecoupling_iff :
       · norm_cast
         rw [add_sub_cancel]
       · simp
-    · rw [isFeasiblePotential_distanceGraph_iff] at hs ht ⊢
+    · rw [isFeasiblePotential_distanceGraph_iff] at ht
       have key : ∀ v, t v = s v + (t z - s z) := fun v => by
         have h₁ := ht z v
         have h₂ := ht v z
@@ -459,9 +469,8 @@ theorem exists_isDecoupling_iff :
         norm_cast at h₁ h₂
         refine le_antisymm (h₁.trans_eq (by abel)) ?_
         exact (add_le_add_right h₂ (s v - s z)).trans_eq' (by abel) |>.trans_eq (by abel)
-      intro i j
-      rw [key i, key j]
-      exact coe_add_le_iff.mpr (hs i j)
+      rw [funext key]
+      exact (ArcGraph.isFeasiblePotential_add_const_iff (t z - s z)).mpr hs
 
 /-! ### The program -/
 

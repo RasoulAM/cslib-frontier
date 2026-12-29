@@ -230,7 +230,8 @@ theorem IsDecoupling.isRelativeDecoupling [DecidablePred (· ∈ W)] (h : IsDeco
       fun v hv => ite_eq_right hv⟩
     have hs' := isFeasiblePotential_dropPoints_iff.mp hs
     have ht' : ∀ i j, ((t j + (s z - t z) : G) : WithTop G) ≤ (t i + (s z - t z) : G) + C i j :=
-      isFeasiblePotential_distanceGraph_iff.mp ((isFeasiblePotential_add_const_iff _).mpr ht)
+      isFeasiblePotential_distanceGraph_iff.mp
+        ((ArcGraph.isFeasiblePotential_add_const_iff _).mpr ht)
     rw [isFeasiblePotential_distanceGraph_iff]
     intro i j
     by_cases hc : C i j = ⊤
@@ -270,8 +271,9 @@ theorem isRelativeDecoupling_iff_merge
     refine ⟨hC, h₃.consistent, fun s hs => ?_⟩
     obtain ⟨t, ht, hts⟩ := h₂ (fun _ v => s v + -s z) fun a => ⟨add_neg_cancel _,
       fun i j _ _ => isFeasiblePotential_distanceGraph_iff.mp
-        ((isFeasiblePotential_add_const_iff _).mpr hs) i j⟩
-    refine ⟨fun v => t v + s z, (isFeasiblePotential_add_const_iff _).mpr ht, fun v hv => ?_⟩
+        ((ArcGraph.isFeasiblePotential_add_const_iff _).mpr hs) i j⟩
+    refine ⟨fun v => t v + s z, (ArcGraph.isFeasiblePotential_add_const_iff _).mpr ht,
+      fun v hv => ?_⟩
     simpa using congrArg (· + s z) (hts hv)
 
 /-- **A network has a relative decoupling exactly when it has a schedule.** The time-points may be

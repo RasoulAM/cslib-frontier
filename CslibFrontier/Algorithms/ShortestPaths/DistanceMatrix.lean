@@ -115,14 +115,6 @@ theorem walkWeight_neg_of_forall [IsOrderedAddMonoid G] {D : V → V → WithTop
     exact (add_le_of_nonpos_right (walkWeight_neg_of_forall (by simp)
       fun c hc => h c (List.mem_cons_of_mem _ hc)).le).trans_lt (h a (by simp))
 
-/-- Adding `c` to all values keeps a potential feasible. -/
-theorem isFeasiblePotential_add_const_iff [IsOrderedCancelAddMonoid G] {D : V → V → WithTop G}
-    {s : V → G} (c : G) :
-    (distanceGraph D).IsFeasiblePotential (fun _ => True) (fun v => s v + c) ↔
-      (distanceGraph D).IsFeasiblePotential (fun _ => True) s := by
-  simp only [isFeasiblePotential_distanceGraph_iff, WithTop.coe_add,
-    add_right_comm _ (c : WithTop G), WithTop.add_le_add_iff_right WithTop.coe_ne_top]
-
 /-- The feasible potentials of a graph with one more arc. -/
 theorem isFeasiblePotential_tightenArc_iff [IsOrderedAddMonoid G] [DecidableEq V]
     {D : V → V → WithTop G} {u v : V} {c : G} {s : V → G} :

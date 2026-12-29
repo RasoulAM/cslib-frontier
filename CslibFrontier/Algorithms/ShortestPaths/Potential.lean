@@ -52,6 +52,9 @@ and vertex enumeration `vs : List V` for the executable algorithm).
 
 * `Cslib.Algorithms.ShortestPaths.ArcGraph.IsFeasiblePotential.le_add_walkWeight`: a feasible
   potential grows along a walk by at most the weight of the walk.
+* `Cslib.Algorithms.ShortestPaths.ArcGraph.IsFeasiblePotential.min`,
+  `ArcGraph.IsFeasiblePotential.sup`, and `ArcGraph.isFeasiblePotential_add_const_iff`: feasible
+  potentials are closed under pointwise minimum, supremum, and constant shifts.
 * `Cslib.Algorithms.ShortestPaths.ArcGraph.findNegCycleOrPotential_spec`: `findNegCycleOrPotential`
   returns either a negative-weight simple directed cycle or a feasible vertex potential.
 * `Cslib.Algorithms.ShortestPaths.ArcGraph.exists_isFeasiblePotential_iff_not_exists_negSimpleCycle`
@@ -216,6 +219,30 @@ variable {V E W : Type*}
 @[expose] def IsFeasiblePotential [AddMonoid W] [LE W] (G : ArcGraph V E W) (p : E → Prop)
     (π : V → W) : Prop :=
   ∀ e, p e → π (G.dst e) ≤ π (G.src e) + G.weight e
+
+/-- The pointwise minimum of two feasible potentials for the same active arcs is feasible. -/
+theorem IsFeasiblePotential.min [AddMonoid W] [LinearOrder W]
+    {G : ArcGraph V E W} {p : E → Prop} {s t : V → W}
+    (hs : G.IsFeasiblePotential p s) (ht : G.IsFeasiblePotential p t) :
+    G.IsFeasiblePotential p (fun v => min (s v) (t v)) := by
+  intro e he
+  rcases min_choice (s (G.src e)) (t (G.src e)) with h | h
+  · simpa only [h] using (min_le_left (s (G.dst e)) (t (G.dst e))).trans (hs e he)
+  · simpa only [h] using (min_le_right (s (G.dst e)) (t (G.dst e))).trans (ht e he)
+
+/-- The pointwise supremum of two feasible potentials for the same active arcs is feasible. -/
+theorem IsFeasiblePotential.sup [AddMonoid W] [SemilatticeSup W] [AddRightMono W]
+    {G : ArcGraph V E W} {p : E → Prop} {s t : V → W}
+    (hs : G.IsFeasiblePotential p s) (ht : G.IsFeasiblePotential p t) :
+    G.IsFeasiblePotential p (fun v => s v ⊔ t v) := fun e he =>
+  sup_le ((hs e he).trans (add_le_add_left le_sup_left _))
+    ((ht e he).trans (add_le_add_left le_sup_right _))
+
+/-- Adding a common constant to every vertex preserves and reflects feasibility. -/
+theorem isFeasiblePotential_add_const_iff [AddCommMonoid W] [LE W] [AddRightMono W]
+    [AddRightReflectLE W] {G : ArcGraph V E W} {p : E → Prop} {s : V → W} (c : W) :
+    G.IsFeasiblePotential p (fun v => s v + c) ↔ G.IsFeasiblePotential p s := by
+  simp only [IsFeasiblePotential, add_right_comm _ c, add_le_add_iff_right]
 
 /-- A feasible potential grows along a walk by at most the weight of the walk. -/
 theorem IsFeasiblePotential.le_add_walkWeight [AddCommMonoid W] [Preorder W]
