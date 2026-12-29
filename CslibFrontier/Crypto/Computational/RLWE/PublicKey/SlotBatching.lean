@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.Native
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.PolyTime.Int.ExactDiv
-import CslibFrontier.Crypto.Computational.Encryption.PolyTime
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Tactic.RealizePPT
 
@@ -142,21 +141,24 @@ private theorem isValidSlotMatrix_two_pow {m : ℕ} (hm : 1 ≤ m) {slots : List
   simp [isValidSlotMatrix, Nat.size_pow, h2le, h1, h2]
 
 /-- Fail-closed native SIMD-packed BFV plaintext encoder for ring dimension `d`: returns `some`
-scaled (`BFV.delta q t = q / t` modulo `q`) framed word when `isValidSlotMatrix d slots` holds, and
-`none` on invalid dimensions or mismatched/wrong-width rows. -/
+scaled (`BFV.delta q t = q / t` modulo `q`) framed length-`d` residue word when
+`isValidSlotMatrix d slots` holds, and `none` on invalid dimensions or mismatched/wrong-width
+rows. -/
 @[expose] def bfvSlotEncodeWord (d q t ζ : ℕ) (slots : List ℕ × List ℕ) : Option (List Bool) :=
   if isValidSlotMatrix d slots then
-    some (encList encNat (scaleResidues q (BFV.delta q t) (slotEncodeResidues t ζ slots)))
+    some (encList encNat
+      (padResidues d q (scaleResidues q (BFV.delta q t) (slotEncodeResidues t ζ slots))))
   else
     none
 
 /-- Fail-closed native SIMD-packed BGV plaintext encoder for ring dimension `d`: returns `some`
-centered-lift (`valMinAbsResidue t` modulo `q`) framed word when `isValidSlotMatrix d slots` holds,
-and `none` on invalid dimensions or mismatched/wrong-width rows. -/
+centered-lift (`valMinAbsResidue t` modulo `q`) framed length-`d` residue word when
+`isValidSlotMatrix d slots` holds, and `none` on invalid dimensions or mismatched/wrong-width
+rows. -/
 @[expose] def bgvSlotEncodeWord (d q t ζ : ℕ) (slots : List ℕ × List ℕ) : Option (List Bool) :=
   if isValidSlotMatrix d slots then
-    some (encList encNat
-      ((slotEncodeResidues t ζ slots).map fun r => (valMinAbsResidue t r % (q : ℤ)).toNat))
+    some (encList encNat (padResidues d q
+      ((slotEncodeResidues t ζ slots).map fun r => (valMinAbsResidue t r % (q : ℤ)).toNat)))
   else
     none
 
@@ -183,6 +185,17 @@ decode `[]` as zero slots). -/
 
 /-! ### 2. Semantic Bridges -/
 
+private theorem padResidues_map_polyResidues {d q t : ℕ} (f : ℕ → ℕ)
+    (v : Fin d → ZMod t) (w : Fin d → ZMod q)
+    (h : ∀ i : Fin d, f (v i).val % q = (w i).val) :
+    padResidues d q ((polyResidues v).map f) = polyResidues w := by
+  refine List.ext_getElem (by simp [padResidues, polyResidues]) fun i hi _ => ?_
+  have hi' : i < d := by simpa [padResidues] using hi
+  simp only [padResidues, polyResidues, List.getElem_map, List.getElem_range,
+    List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_ofFn, hi', ↓reduceDIte,
+    Option.map_some, Option.getD_some, List.getElem_ofFn]
+  exact h ⟨i, hi'⟩
+
 /-- `bfvSlotEncodeWord` at dimension `2 ^ m` (`1 ≤ m`) encodes `slotMatrixResidues u` as `some`
 scaled `BFV.plainLift` of `(batchEquiv hm ζ hprim).symm u`. -/
 theorem bfvSlotEncodeWord_eq {m q t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
@@ -190,15 +203,13 @@ theorem bfvSlotEncodeWord_eq {m q t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : Z
     bfvSlotEncodeWord (2 ^ m) q t ζ.val (slotMatrixResidues u) =
       some (encList encNat (coeffResidues (castPoly (q := q)
         ((BFV.delta q t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm u))))) := by
-  have hval : isValidSlotMatrix (2 ^ m) (slotMatrixResidues u) = true :=
-    isValidSlotMatrix_two_pow hm (by simp [slotMatrixResidues]) (by simp [slotMatrixResidues])
-  rw [bfvSlotEncodeWord, ite_eq_left hval, slotEncodeResidues_eq hm ζ hprim,
-    coeffResidues_eq_polyResidues]
+  rw [bfvSlotEncodeWord, ite_eq_left (isValidSlotMatrix_two_pow hm (by simp [slotMatrixResidues])
+    (by simp [slotMatrixResidues])), slotEncodeResidues_eq hm ζ hprim,
+    coeffResidues_eq_polyResidues, scaleResidues]
   congr 2
-  simp only [scaleResidues, polyResidues, List.map_ofFn, Function.comp_def, castPoly,
-    coeffs_mapPoly, Int.coe_castRingHom, coeffs_smul, BFV.coeffs_plainLift, Int.cast_mul,
-    Int.cast_natCast, Pi.smul_apply, smul_eq_mul]
-  refine congrArg List.ofFn (funext fun i => ?_)
+  refine padResidues_map_polyResidues _ _ _ fun i => ?_
+  simp only [castPoly, coeffs_mapPoly, Int.coe_castRingHom, coeffs_smul, BFV.coeffs_plainLift,
+    Int.cast_mul, Int.cast_natCast, Pi.smul_apply, smul_eq_mul, Nat.mod_mod]
   by_cases hq : q = 0
   · subst hq
     simp
@@ -211,16 +222,14 @@ theorem bgvSlotEncodeWord_eq {m q t : ℕ} [NeZero q] [Fact t.Prime] (hm : 1 ≤
     bgvSlotEncodeWord (2 ^ m) q t ζ.val (slotMatrixResidues u) =
       some (encList encNat (coeffResidues (castPoly (q := q)
         (centerLiftPoly ((batchEquiv hm ζ hprim).symm u))))) := by
-  have hval : isValidSlotMatrix (2 ^ m) (slotMatrixResidues u) = true :=
-    isValidSlotMatrix_two_pow hm (by simp [slotMatrixResidues]) (by simp [slotMatrixResidues])
-  rw [bgvSlotEncodeWord, ite_eq_left hval, slotEncodeResidues_eq hm ζ hprim,
+  rw [bgvSlotEncodeWord, ite_eq_left (isValidSlotMatrix_two_pow hm (by simp [slotMatrixResidues])
+    (by simp [slotMatrixResidues])), slotEncodeResidues_eq hm ζ hprim,
     coeffResidues_eq_polyResidues]
   congr 2
-  simp only [polyResidues, List.map_ofFn, Function.comp_def, castPoly, coeffs_mapPoly,
-    Int.coe_castRingHom, coeffs_centerLiftPoly]
-  refine congrArg List.ofFn (funext fun i => ?_)
-  rw [valMinAbsResidue_val]
-  exact (congrArg Int.toNat (ZMod.val_intCast _)).symm
+  refine padResidues_map_polyResidues _ _ _ fun i => ?_
+  simp only [castPoly, coeffs_mapPoly, Int.coe_castRingHom, coeffs_centerLiftPoly]
+  rw [valMinAbsResidue_val, ← ZMod.val_intCast, Int.toNat_natCast,
+    Nat.mod_eq_of_lt (ZMod.val_lt _)]
 
 /-- `bfvSlotDecryptWord` agrees with `slotMatrixResidues ∘ batchEquiv ∘ BFV.decrypt`. -/
 theorem bfvSlotDecryptWord_eq {m t q : ℕ} [NeZero q] [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
@@ -323,37 +332,95 @@ private theorem computableInPolyTime_bgvSlotDecryptWord {d t q ζ : ℕ → ℕ}
   have hdec := computableInPolyTime_bgvDecryptWord hd ht hq
   realize_ppt [bgvSlotDecryptWord]
 
-private theorem slotEncrypt_indCPAOn {d : ℕ → ℕ}
+private theorem validMsgWord_padResidues {d q : ℕ} [NeZero q] (l : List ℕ) :
+    validMsgWord d q (encList encNat (padResidues d q l)) = true := by
+  rw [padResidues_eq_polyResidues]
+  exact validMsgWord_polyResidues _
+
+private theorem isPPT_choose_lift {M : Type} {encM : M ↪ List Bool}
+    {adv : Encryption.AdversaryOf (List ℕ × List ℕ)}
+    (hadv : adv.IsPPT encSlotMatrixResidues)
+    {g : ℕ → List ℕ × List ℕ → M}
+    (hg : ComputableInPolyTime (fun p : ℕ × List ℕ × List ℕ => g p.1 p.2)
+      (encProd encUnary encSlotMatrixResidues) encM)
+    {hSt : ℕ → List Bool → List ℕ × List ℕ → List ℕ × List ℕ → List Bool → List Bool}
+    (hSt_ppt : ComputableInPolyTime
+      (fun x : (ℕ × List Bool) × (((List ℕ × List ℕ) × (List ℕ × List ℕ)) × List Bool) =>
+        hSt x.1.1 x.1.2 x.2.1.1 x.2.1.2 x.2.2)
+      (encProd (encProd encUnary encBits)
+        (encProd (encProd encSlotMatrixResidues encSlotMatrixResidues) encBits)) encBits) :
+    IsPPT (Encryption.encChoiceOut encM) (fun κ pk => do
+      let c ← adv.choose κ pk
+      return ⟨⟨g κ c.msg₀, g κ c.msg₁⟩, hSt κ pk c.msg₀ c.msg₁ c.state⟩) := by
+  let E := encProd (encProd encUnary encBits) (Encryption.encChoiceOut encSlotMatrixResidues)
+  have hdecC : ComputableInPolyTime
+      (fun c : Encryption.ChoiceOut (List ℕ × List ℕ) => (c.toMessagePair, c.state))
+      (Encryption.encChoiceOut encSlotMatrixResidues)
+      (encProd (encMessagePair encSlotMatrixResidues) encBits) := .of_eq fun _ => rfl
+  have htoM : ComputableInPolyTime
+      (fun p : (ℕ × List Bool) × Encryption.ChoiceOut (List ℕ × List ℕ) => p.2.toMessagePair)
+      E (encMessagePair encSlotMatrixResidues) :=
+    (ComputableInPolyTime.fst' hdecC).comp (ComputableInPolyTime.snd' .id')
+  have hst : ComputableInPolyTime
+      (fun p : (ℕ × List Bool) × Encryption.ChoiceOut (List ℕ × List ℕ) => p.2.state)
+      E encBits :=
+    (ComputableInPolyTime.snd' hdecC).comp (ComputableInPolyTime.snd' .id')
+  have hm0 := encMessagePair_msg₀_polyTime htoM
+  have hm1 := encMessagePair_msg₁_polyTime htoM
+  have hst' : ComputableInPolyTime
+      (fun p : (ℕ × List Bool) × Encryption.ChoiceOut (List ℕ × List ℕ) =>
+        hSt p.1.1 p.1.2 p.2.msg₀ p.2.msg₁ p.2.state) E encBits :=
+    hSt_ppt.comp ((ComputableInPolyTime.fst' .id').prod ((hm0.prod hm1).prod hst))
+  exact (hadv.choose.on.map_with (f := fun p (c : Encryption.ChoiceOut (List ℕ × List ℕ)) =>
+      Encryption.ChoiceOut.mk ⟨g p.1 c.msg₀, g p.1 c.msg₁⟩ (hSt p.1 p.2 c.msg₀ c.msg₁ c.state))
+    (Encryption.encChoiceOut_mk_polyTime encM (by realize_ppt) hst')).congr
+    (fun _ => by simp only [bind_pure_comp])
+
+private theorem slotEncrypt_indCPAOn {F : Family}
     {keyGen : ℕ → ProbComp (List Bool × List Bool)}
     {encF : ℕ → List Bool → List Bool → ProbComp (List Bool)}
     {encMsg : ℕ → List ℕ × List ℕ → Option (List Bool)}
-    (hd : ComputableInPolyTime d encUnary encUnary)
+    (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hpre : ComputableInPolyTime (fun p : ℕ × List ℕ × List ℕ => encMsg p.1 p.2)
       (encProd encUnary encSlotMatrixResidues) (encOption encBits))
-    (hsome : ∀ κ u, isValidSlotMatrix (d κ) u = true → ∃ msg, encMsg κ u = some msg)
-    (hind : Encryption.INDCPAOf encBits keyGen encF) :
-    Encryption.INDCPAOn (validSlotChallenge d) encSlotMatrixResidues keyGen
+    (hsome : ∀ κ u, isValidSlotMatrix (F.d κ) u = true →
+      ∃ msg, encMsg κ u = some msg ∧ validMsgWord (F.d κ) (F.q κ) msg = true)
+    (hind : Encryption.INDCPAOn F.validMessages encBits keyGen encF) :
+    Encryption.INDCPAOn (validSlotChallenge F.d) encSlotMatrixResidues keyGen
       (encryptSlotWord encF encMsg) := by
   have hraw : ComputableInPolyTime (fun p : ℕ × List ℕ × List ℕ => (encMsg p.1 p.2).getD [])
       (encProd encUnary encSlotMatrixResidues) encBits := by realize_ppt
-  have hbase := (hind.preprocess_msg (fun κ u => (encMsg κ u).getD []) hraw).indcpaOn
-    (computableInPolyTime_validSlotChallenge hd)
+  have hvalS := computableInPolyTime_validSlotChallenge hd
   intro adv hadv
+  let adv' : Encryption.AdversaryOf (List Bool) :=
+    { choose := fun κ pk => do
+        let c ← adv.choose κ pk
+        return ⟨⟨(encMsg κ c.msg₀).getD [], (encMsg κ c.msg₁).getD []⟩,
+          validSlotChallenge F.d κ pk c.msg₀ c.msg₁ :: c.state⟩
+      guess := fun κ st ct =>
+        if st.headD false then adv.guess κ st.tail ct else pure false }
+  have hadv' : adv'.IsPPT encBits :=
+    ⟨isPPT_choose_lift (g := fun κ u => (encMsg κ u).getD []) hadv hraw
+      (hSt := fun κ pk m₀ m₁ st => validSlotChallenge F.d κ pk m₀ m₁ :: st) (by realize_ppt),
+      by
+        have _ := hadv.guess
+        realize_ppt [adv']⟩
   have heq (bit : Bool) (κ : ℕ) :
-      ProbComp.eval (Encryption.gameOn (validSlotChallenge d) keyGen
+      ProbComp.eval (Encryption.gameOn (validSlotChallenge F.d) keyGen
           (encryptSlotWord encF encMsg) adv bit κ) =
-        ProbComp.eval (Encryption.gameOn (validSlotChallenge d) keyGen
-          (fun κ pk u => encF κ pk ((encMsg κ u).getD [])) adv bit κ) := by
-    simp only [Encryption.eval_gameOn]
-    refine congrArg _ (funext fun pk => congrArg _ (funext fun c => ?_))
-    by_cases hv : validSlotChallenge d κ pk c.msg₀ c.msg₁ = true
-    · simp only [hv, ↓reduceIte]
-      have h0 : isValidSlotMatrix (d κ) c.msg₀ = true := (Bool.and_eq_true _ _).mp hv |>.1
-      have h1 : isValidSlotMatrix (d κ) c.msg₁ = true := (Bool.and_eq_true _ _).mp hv |>.2
-      obtain ⟨msg, hmsg⟩ := hsome κ (if bit then c.msg₁ else c.msg₀) (by cases bit <;> simpa)
-      simp [encryptSlotWord, hmsg]
-    · simp [hv]
-  simpa only [heq] using hbase adv hadv
+        ProbComp.eval (Encryption.gameOn F.validMessages keyGen encF adv' bit κ) := by
+    simp only [Encryption.eval_gameOn, adv', pmf_norm]
+    refine congrArg _ (funext fun kp => congrArg _ (funext fun c => ?_))
+    by_cases hv : validSlotChallenge F.d κ kp.1 c.msg₀ c.msg₁ = true
+    · obtain ⟨h0, h1⟩ := (Bool.and_eq_true _ _).mp hv
+      obtain ⟨m0, hm0, hvm0⟩ := hsome κ c.msg₀ h0
+      obtain ⟨m1, hm1, hvm1⟩ := hsome κ c.msg₁ h1
+      have hvm : F.validMessages κ kp.1 m0 m1 = true := by
+        simp [Family.validMessages, hvm0, hvm1]
+      cases bit <;> simp [hv, encryptSlotWord, hm0, hm1, hvm]
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte, List.headD_cons]
+      split_ifs <;> simp [PMF.bind_const]
+  simpa only [heq] using hind adv' hadv'
 
 /-! ### 4. SIMD-Packed BFV and BGV `IND-CPA` Security Theorems -/
 
@@ -375,8 +442,8 @@ theorem bfvSlot_indCPAOn_of_decisionModuleLWEWith {F : Family} {t ζ : ℕ → �
   have hη : ComputableInPolyTime F.η encUnary encNat :=
     (ComputableInPolyTime.const 1).of_enc_eq fun κ => congrArg encNat (hη1 κ)
   slotEncrypt_indCPAOn hd (computableInPolyTime_bfvSlotEncodeWord hd hq ht hζ)
-    (fun κ u hv => ⟨_, by rw [bfvSlotEncodeWord, ite_eq_left hv]⟩)
-    (Family.indCPAOf_of_decisionModuleLWEWith hd hq hη hU hE0 hE1
+    (fun κ u hv => ⟨_, by rw [bfvSlotEncodeWord, ite_eq_left hv], validMsgWord_padResidues _⟩)
+    (Family.indCPAOn_of_decisionModuleLWEWith hd hq hη hU hE0 hE1
       (fun κ => (hη1 κ).symm ▸ Nat.coprime_one_left _) hpk henc)
 
 /-- Chosen-message security for plain SIMD-packed BGV public-key encryption under
@@ -396,8 +463,8 @@ theorem bgvSlot_indCPAOn_of_decisionModuleLWEWith {F : Family} {t ζ : ℕ → �
     Encryption.INDCPAOn (validSlotChallenge F.d) encSlotMatrixResidues F.keyGen
       (encryptSlotWord F.encrypt fun κ => bgvSlotEncodeWord (F.d κ) (F.q κ) (t κ) (ζ κ)) :=
   slotEncrypt_indCPAOn hd (computableInPolyTime_bgvSlotEncodeWord hd hq ht hζ)
-    (fun κ u hv => ⟨_, by rw [bgvSlotEncodeWord, ite_eq_left hv]⟩)
-    (Family.indCPAOf_of_decisionModuleLWEWith hd hq hη hU hE0 hE1 hcop hpk henc)
+    (fun κ u hv => ⟨_, by rw [bgvSlotEncodeWord, ite_eq_left hv], validMsgWord_padResidues _⟩)
+    (Family.indCPAOn_of_decisionModuleLWEWith hd hq hη hU hE0 hE1 hcop hpk henc)
 
 /-- Conditional step deriving chosen-message security for SIMD-packed BFV encryption with a public
 relinearization key under `validSlotChallenge F.d`: follows from `RLWE.BFV.CircularSecure` and
@@ -418,8 +485,8 @@ theorem bfvSlot_indCPAOn_withRelin_of_circularSecure {F : Family} {b ℓ t ζ : 
       (encryptSlotWord (encryptWithAuxKey F)
         fun κ => bfvSlotEncodeWord (F.d κ) (F.q κ) (t κ) (ζ κ)) :=
   slotEncrypt_indCPAOn hd (computableInPolyTime_bfvSlotEncodeWord hd hq ht hζ)
-    (fun κ u hv => ⟨_, by rw [bfvSlotEncodeWord, ite_eq_left hv]⟩)
-    (bfv_indCPAOf_withRelin_of_circularSecure hη1 hd hq hℓ hU hE0 hE1 hcirc henc)
+    (fun κ u hv => ⟨_, by rw [bfvSlotEncodeWord, ite_eq_left hv], validMsgWord_padResidues _⟩)
+    (bfv_indCPAOn_withRelin_of_circularSecure hη1 hd hq hℓ hU hE0 hE1 hcirc henc)
 
 /-- Conditional step deriving chosen-message security for SIMD-packed BGV encryption with public
 relinearization and substitution keys under `validSlotChallenge F.d`: follows from
@@ -443,8 +510,8 @@ theorem bgvSlot_indCPAOn_withEvalKeys_of_circularSecure {F : Family} {b ℓ k t 
       (encryptSlotWord (encryptWithAuxKey F)
         fun κ => bgvSlotEncodeWord (F.d κ) (F.q κ) (t κ) (ζ κ)) :=
   slotEncrypt_indCPAOn hd (computableInPolyTime_bgvSlotEncodeWord hd hq ht hζ)
-    (fun κ u hv => ⟨_, by rw [bgvSlotEncodeWord, ite_eq_left hv]⟩)
-    (bgv_indCPAOf_withEvalKeys_of_circularSecure hk_odd hd hq hη hℓ hU hE0 hE1 hcop hcirc henc)
+    (fun κ u hv => ⟨_, by rw [bgvSlotEncodeWord, ite_eq_left hv], validMsgWord_padResidues _⟩)
+    (bgv_indCPAOn_withEvalKeys_of_circularSecure hk_odd hd hq hη hℓ hU hE0 hE1 hcop hcirc henc)
 
 /-! ### 5. Key-Recovery Hardness from SIMD-Packed `IND-CPA` -/
 
@@ -502,27 +569,9 @@ private theorem indCPAOf_normSlotMatrix {F : Family} {m : ℕ → ℕ}
         let c ← adv.choose κ pk
         return ⟨⟨normSlotMatrix (F.d κ) c.msg₀, normSlotMatrix (F.d κ) c.msg₁⟩, c.state⟩
       guess := adv.guess }
-  have hadv' : adv'.IsPPT encSlotMatrixResidues := by
-    let E := encProd (encProd encUnary encBits) (Encryption.encChoiceOut encSlotMatrixResidues)
-    have hdecC : ComputableInPolyTime
-        (fun c : Encryption.ChoiceOut (List ℕ × List ℕ) => (c.toMessagePair, c.state))
-        (Encryption.encChoiceOut encSlotMatrixResidues)
-        (encProd (encMessagePair encSlotMatrixResidues) encBits) := .of_eq fun _ => rfl
-    have htoM : ComputableInPolyTime
-        (fun p : (ℕ × List Bool) × Encryption.ChoiceOut (List ℕ × List ℕ) => p.2.toMessagePair)
-        E (encMessagePair encSlotMatrixResidues) :=
-      (ComputableInPolyTime.fst' hdecC).comp (ComputableInPolyTime.snd' .id')
-    have hst : ComputableInPolyTime
-        (fun p : (ℕ × List Bool) × Encryption.ChoiceOut (List ℕ × List ℕ) => p.2.state)
-        E encBits :=
-      (ComputableInPolyTime.snd' hdecC).comp (ComputableInPolyTime.snd' .id')
-    have _ := encMessagePair_msg₀_polyTime htoM
-    have _ := encMessagePair_msg₁_polyTime htoM
-    exact ⟨(hadv.choose.on.map_with (f := fun p (c : Encryption.ChoiceOut (List ℕ × List ℕ)) =>
-        Encryption.ChoiceOut.mk ⟨normSlotMatrix (F.d p.1) c.msg₀,
-          normSlotMatrix (F.d p.1) c.msg₁⟩ c.state)
-      (Encryption.encChoiceOut_mk_polyTime encSlotMatrixResidues (by realize_ppt) hst)).congr
-      (fun _ => by simp only [adv', bind_pure_comp]), hadv.guess⟩
+  have hadv' : adv'.IsPPT encSlotMatrixResidues :=
+    ⟨isPPT_choose_lift (g := fun κ u => normSlotMatrix (F.d κ) u) hadv hnorm_ppt
+      (hSt := fun _ _ _ _ st => st) (by realize_ppt), hadv.guess⟩
   have heq (bit : Bool) (κ : ℕ) :
       ProbComp.eval (Encryption.game F.keyGen
           (fun κ pk u => enc κ pk (normSlotMatrix (F.d κ) u)) adv bit κ) =

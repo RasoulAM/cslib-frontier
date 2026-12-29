@@ -228,11 +228,13 @@ private theorem abs_centerLift_le_of_exceedsBoundRes_false {d q B : ℕ} {l : Li
     let ct ← F.encrypt κ pk msg
     return decide (dec sk ct ≠ expected)
 
-/-- Five-tail union bound over fresh public-key generation and encryption: if every bounded tuple
+/-- Five-tail union bound over fresh public-key generation and encryption for any canonical
+plaintext word (`validMsgWord (F.d κ) (F.q κ) msg = true`): if every bounded tuple
 `(s, e, u, e₀, e₁)` (with centered lifts within `B_s, B_epk, B_u, B_e0, B_e1`) and every mask `a`
 satisfies `pred sk ct = false`, then sampling `(pk, sk) ← F.keyGen κ` and `ct ← F.encrypt κ pk msg`
 returns `true` with probability at most `δ_s + δ_epk + δ_u + δ_e0 + δ_e1`. -/
 theorem succProbability_pkEncrypt_bind_le (F : Family) (κ : ℕ) (msg : List Bool)
+    (hmsg : validMsgWord (F.d κ) (F.q κ) msg = true)
     (B_s B_epk B_u B_e0 B_e1 : ℕ) (pred : List Bool → List Bool → Bool)
     (δ_s δ_epk δ_u δ_e0 δ_e1 : ℝ≥0)
     (hδs : Game.succProbability
@@ -261,7 +263,7 @@ theorem succProbability_pkEncrypt_bind_le (F : Family) (κ : ℕ) (msg : List Bo
         return pred sk ct) ≤ δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
   rw [Game.succProbability, ← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
     ← PMF.toOuterMeasure_apply_singleton]
-  simp only [pmf_norm, F.eval_keyGen, F.eval_encrypt, ENNReal.coe_add]
+  simp only [pmf_norm, F.eval_keyGen, F.eval_encrypt _ _ _ hmsg, ENNReal.coe_add]
   have hs := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδs
   have he := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδepk
   have hu := Game.succProbability_map_le_iff_toOuterMeasure_le.mp hδu
@@ -327,7 +329,8 @@ private theorem succProbability_decryptWord_le (F : Family) (κ t : ℕ)
     Game.succProbability (pkDecryptErrorGame F dec
       (encList encNat (coeffResidues msgPoly)) (encList encNat (coeffResidues m)) κ) ≤
       δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
-  refine succProbability_pkEncrypt_bind_le F κ _ B_s B_epk B_u B_e' B_e'
+  refine succProbability_pkEncrypt_bind_le F κ _ (validMsgWord_coeffResidues msgPoly)
+    B_s B_epk B_u B_e' B_e'
     (fun sk ct => decide (dec sk ct ≠ encList encNat (coeffResidues m)))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
     fun s e u e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
@@ -506,8 +509,9 @@ private example :
     Decoder.decode_enc _ _
   have hgame : pkDecryptErrorGame (witConstFamily 1 [30, 0]) (bfvDecryptWord 2 3 97) msgBfv exp 0 =
       PMF.pure true := by
+    have hmsg : validMsgWord 2 97 msgBfv = true := validMsgWord_coeffResidues _
     simp only [pkDecryptErrorGame, pmf_norm, Family.eval_keyGen, Family.eval_encrypt,
-      witConstFamily, hdec]
+      witConstFamily, hmsg, hdec]
     simp only [show ∀ aL, decide _ = true from fun aL => decide_eq_true (hneq aL), PMF.bind_const]
   simp [hgame, Game.succProbability]
 

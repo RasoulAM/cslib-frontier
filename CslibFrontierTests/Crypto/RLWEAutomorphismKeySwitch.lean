@@ -10,17 +10,11 @@ module
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CollectiveEvalKeys
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CollectiveRKG
-import CslibFrontier.Crypto.Computational.RLWE.PublicKey.ThresholdFHE
 import CslibFrontier.Crypto.Computational.RLWE.SearchToDecision.Efficient
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Concrete Witnesses for RLWE Galois Automorphisms, Key-Switching, and Search-to-Decision
@@ -48,7 +42,7 @@ External-module computable checks and multi-premise non-vacuity witnesses for
 5. **Collective `AutKey` and `RKG` protocol witnesses**: joint non-degenerate growing-family
    instantiation (`d κ = 2 ^ Nat.size (κ + 1) ≥ 2`, `q κ = 288 * (d κ) ^ 3 + 1`, `η = 3`,
    `m κ = κ + 1`, `ℓ = 1`, `b = 1`, `k = 3`) for `isPPTOn_passiveCollectiveKeyGenWith{Aut,RKG}` and
-   both conditional `INDCPAOf` composition steps (`hkey_ind` and `henc` remain open hypotheses),
+   both conditional `INDCPAOn` composition steps (`hkey_ind` and `henc` remain open hypotheses),
    plus concrete `d = 2, q = 17, η = 1, m = 1, ℓ = 1, b = 1, k = 3` nonzero-mask, nonzero-secret
    support witnesses for `passiveCollectiveKeyGenWithAut`, `passiveCollectiveKeyGenWithRKG`, and
    `idealRKGView` (matching the real RKG view inside `idealRKGView`).
@@ -593,7 +587,7 @@ example :
             (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk_u =>
               encProd encBits encBits (encKeySwitchKeyResidues (kskResidues autk_u), pk_u)) →
         DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
-        Encryption.INDCPAOf encBits
+        Encryption.INDCPAOn F.validMessages encBits
           (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
             (fun _ => 3))
           (encryptWithAuxKey F)) ∧
@@ -603,7 +597,7 @@ example :
             Prod.fst)
           (idealRKGView F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)) →
         DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
-        Encryption.INDCPAOf encBits
+        Encryption.INDCPAOn F.validMessages encBits
           (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1))
           (encryptWithAuxKey F)) := by
   intro F
@@ -645,11 +639,11 @@ example :
       (ComputableInPolyTime.const 3) hS hS,
     isPPTOn_passiveCollectiveKeyGenWithRKG hd hq (ComputableInPolyTime.const 3) hm
       (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1) hS hS hS hS hS,
-    fun hkey henc => passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable
+    fun hkey henc => passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable
       hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
       (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 3) (fun _ => by decide)
       hS hS hS hS hS hcop3 hkey henc,
-    fun hkey henc => passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable
+    fun hkey henc => passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable
       hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
       hS hS hS hS hS hcop3 hkey henc⟩
 

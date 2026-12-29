@@ -42,24 +42,24 @@ necessity breaks (2-round collective relinearization key generation `RKG` lives 
 
 1. **1-round collective automorphism key generation (`RTG`)** (`collectiveAutKeyWord`,
    `honestAutAndPK`, `encCorruptAutView`, `passiveCollectiveKeyGenWithAut`,
-   `passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable`, `collective_aut_bgv_decrypt_eq`):
+   `passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable`, `collective_aut_bgv_decrypt_eq`):
    fail-closed word-level combiner matching `ThresholdFHE.collectiveAutKey`, static-passive
    `(m κ + 1)`-party key generator exposing all `m κ` honestly sampled corrupt parties' secrets,
    public-key errors, and automorphism-key errors alongside `(autk_agg, pk_agg)`, conditional
-   composition step deriving unrestricted `Encryption.INDCPAOf` from an open single-party
+   composition step deriving `Encryption.INDCPAOn F.validMessages` from an open single-party
    `(autk_h, pk_h)` pseudorandomness hypothesis (via `Equiv.prodShear` on `pk` and body-shift
    relabeling on `autk`, independent of `m κ`) plus rank-1 two-sample `DecisionModuleLWEWith`, and
    collective BGV automorphism with 1-round threshold decryption.
 2. **Full-coalition and rushing rogue-key necessity (`Adv = 1`)** (`fullCoalitionKeyGen`,
-   `fullCoalitionAdv`, `advantage_fullCoalition_eq_one`, `not_indCPAOf_fullCoalition`,
+   `fullCoalitionAdv`, `advantage_fullCoalition_eq_one`, `not_indCPAOn_fullCoalition`,
    `rogueKey_collective_evalKeys`, `rogueKey_advantage_eq_one`): proves that both hypotheses of
    the static-passive model are necessary. When zero honest parties remain, an explicit uniform
    strict PPT adversary recovers the aggregate secret from the exposed corrupt view and achieves
-   exact `Encryption.advantage = 1` (refuting `Encryption.INDCPAOf`). Under rushing malicious share
-   generation, a single corrupt party cancels the honest public-key, automorphism-key, and both
-   RKG-round share bodies to install an adversary-chosen secret `s_adv`. Setting `s_adv = 0` yields
-   exact `Encryption.advantage = 1` independent of the honest secret, public-key error, and
-   encryption mask coins.
+   exact `Encryption.advantage = 1` (refuting `Encryption.INDCPAOn F.validMessages`). Under rushing
+   malicious share generation, a single corrupt party cancels the honest public-key,
+   automorphism-key, and both RKG-round share bodies to install an adversary-chosen secret `s_adv`.
+   Setting `s_adv = 0` yields exact `Encryption.advantage = 1` independent of the honest secret,
+   public-key error, and encryption mask coins.
 
 ## Scope
 
@@ -77,12 +77,12 @@ sharing (`n = m κ + 1` with `1` honest party and `m κ` static-passive corrupti
 (`corruptBodySum`, `combinePKWord`, `sampleCorruptShares`, `pk_eq_collectivePK`, `sum_sShares_eq`,
 `collectivePK_ct_phase_bd`).
 
-`passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable` is a conditional composition step,
+`passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable` is a conditional composition step,
 not a standalone security proof from plain `DecisionModuleLWEWith`: its hypothesis `hkey_ind`
 assumes single-party `(autk_h, pk_h)` pseudorandomness on `honestAutAndPK` directly (leaving the
 derivation of automorphism-key pseudorandomness from a standard circular/KDM assumption open;
 compare `CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean`'s
-`bgv_indCPAOf_withEvalKeys_of_circularSecure`). Active malicious
+`bgv_indCPAOn_withEvalKeys_of_circularSecure`). Active malicious
 zero-knowledge proofs, adaptive corruption, `t`-of-`n` Shamir evaluation keys,
 BFV/CKKS collective evaluation-key decryption wrappers, and `IND-CPA^D` partial-decryption oracles
 are outside scope. The BGV decryption theorem weakens `[NeZero t]` to `d ≠ 0 → t ≠ 0`, `hcop` to
@@ -90,7 +90,7 @@ are outside scope. The BGV decryption theorem weakens `[NeZero t]` to `d ≠ 0 �
 `d ≠ 0 → t ≠ 1 → n * B_s ≠ 0 → q ≤ 2 ^ (ℓ * b)`, and `hdec` to `d ≠ 0 → t ≠ 1 →`, and guards
 `hu` on `n * B_e ≠ 0 →` and `he₀` on `n * B_s ≠ 0 →`. The full-coalition and rogue-key breaks guard
 noise-support bounds on `(F.η κ : ZMod (F.q κ)) ≠ 0 →` (and zero-factor guards), restrict `hE1_bd`
-to coordinate `⟨0, hd⟩`, and `not_indCPAOf_fullCoalition` accepts `κ`-indexed bounds occurring
+to coordinate `⟨0, hd⟩`, and `not_indCPAOn_fullCoalition` accepts `κ`-indexed bounds occurring
 frequently (`∃ᶠ κ in Filter.atTop`). Word combiner `*_eq` theorems guard `[NeZero q]` as
 `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
 
@@ -116,14 +116,14 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_honestAutAndPK`,
   `Cslib.Crypto.RLWE.PublicKey.eval_passiveCollectiveKeyGenWithAut`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGenWithAut`,
-  `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable`,
+  `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable`,
   `Cslib.Crypto.RLWE.PublicKey.collective_aut_bgv_decrypt_eq`: correctness, PPT realizability,
   conditional `IND-CPA` composition step, and 1-round threshold BGV decryption for 1-round `AutKey`.
 * `Cslib.Crypto.RLWE.PublicKey.eval_fullCoalitionKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_fullCoalitionKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPT_fullCoalitionAdv`,
   `Cslib.Crypto.RLWE.PublicKey.advantage_fullCoalition_eq_one`,
-  `Cslib.Crypto.RLWE.PublicKey.not_indCPAOf_fullCoalition`,
+  `Cslib.Crypto.RLWE.PublicKey.not_indCPAOn_fullCoalition`,
   `Cslib.Crypto.RLWE.PublicKey.rogueKey_collective_evalKeys`,
   `Cslib.Crypto.RLWE.PublicKey.rogueKey_advantage_eq_one`: exact `Adv = 1` full-coalition and
   rushing rogue-key breaks.
@@ -653,9 +653,9 @@ private theorem idealAutView_eq_lift (F : Family) (m b ℓ k : ℕ → ℕ) (κ 
 1-round collective Galois automorphism key (`n = m κ + 1`, one honest party): assumes single-party
 `(autk_h, pk_h)` pseudorandomness on `honestAutAndPK` (`hkey_ind`, independent of `m κ` — leaving
 the reduction from a circular/KDM assumption open) and rank-1 two-sample `DecisionModuleLWEWith`
-to obtain unrestricted `Encryption.INDCPAOf` even with all `m κ` corrupt secrets, PK errors, and
+to obtain `Encryption.INDCPAOn F.validMessages` even with all `m κ` corrupt secrets, PK errors, and
 aut-key errors exposed alongside `(autk_agg, pk_agg)`. -/
-theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
+theorem passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable {F : Family}
     {m b ℓ k : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
     (hq : ComputableInPolyTime F.q encUnary encNat) (hη : ComputableInPolyTime F.η encUnary encNat)
@@ -674,7 +674,7 @@ theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
         (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk_u =>
           encProd encBits encBits (encKeySwitchKeyResidues (kskResidues autk_u), pk_u)))
     (henc : DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw) :
-    Encryption.INDCPAOf encBits (passiveCollectiveKeyGenWithAut F m b ℓ k)
+    Encryption.INDCPAOn F.validMessages encBits (passiveCollectiveKeyGenWithAut F m b ℓ k)
       (encryptWithAuxKey F) := by
   let sampleAux (κ : ℕ) : ProbComp (List Bool) := do
     let corr ← sampleCorruptAutView F m ℓ κ
@@ -719,7 +719,7 @@ theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
             encProd encBits encBits
               (encProd encBits encBits (encCorruptAutView corr, autk_u), pk_u)
       simpa only [PMF.bind_map, Function.comp_def, kskResidues, ctResidues] using h1⟩
-  exact indCPAOf_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGenWithAut F m b ℓ k)
+  exact indCPAOn_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGenWithAut F m b ℓ k)
     sampleAux haux_ppt (hbound.trans hstat.computationallyIndistinguishable.symm)
     hd hq hη hU hE0 hE1 hcop henc
 
@@ -880,11 +880,14 @@ theorem isPPTOn_fullCoalitionKeyGen {F : Family} {m : ℕ → ℕ}
   realize_ppt [fullCoalitionKeyGen, sumResidues, ctWord, mulAddRes]
 
 /-- Explicit 0-query distinguishing adversary for full-coalition / zero-key breaks: chooses
-`m₀ = encList encNat []` and `m₁ = encList encNat [F.q κ / 2]`, saves the public key view, sums
+canonical `m₀ = encList encNat (List.replicate (F.d κ) 0)` and
+`m₁ = encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)`, saves the public key view, sums
 all exposed corrupt secret shares to form `sk`, evaluates `phaseWordResidues`, and outputs `true`
 iff twice the centered magnitude of coordinate `0` is at least `F.q κ / 2`. -/
 def fullCoalitionAdv (F : Family) : Encryption.AdversaryOf (List Bool) where
-  choose κ pkView := pure ⟨⟨encList encNat [], encList encNat [F.q κ / 2]⟩, pkView⟩
+  choose κ pkView :=
+    pure ⟨⟨encList encNat (List.replicate (F.d κ) 0),
+      encList encNat (F.q κ / 2 :: List.replicate (F.d κ - 1) 0)⟩, pkView⟩
   guess κ pkView ct :=
     let aux := ((Decoder.pair Decoder.bits Decoder.bits).decode pkView).1
     let corr := (Decoder.list (Decoder.pair (Decoder.list Decoder.nat)
@@ -931,13 +934,23 @@ theorem isPPT_fullCoalitionAdv {F : Family}
   refine ⟨?_, ?_⟩
   · have hch : ComputableInPolyTime
         (fun x : ℕ × List Bool =>
-          (⟨⟨encList encNat [], encList encNat [F.q x.1 / 2]⟩, x.2⟩ :
+          (⟨⟨encList encNat (List.replicate (F.d x.1) 0),
+            encList encNat (F.q x.1 / 2 :: List.replicate (F.d x.1 - 1) 0)⟩, x.2⟩ :
             Encryption.ChoiceOut (List Bool)))
         (encProd encUnary encBits) (Encryption.encChoiceOut encBits) := by
-      have hm₀ : ComputableInPolyTime (fun _ : ℕ × List Bool => encList encNat [])
-          (encProd encUnary encBits) encBits := ComputableInPolyTime.const _
-      have hm₁ : ComputableInPolyTime (fun x : ℕ × List Bool => encList encNat [F.q x.1 / 2])
-          (encProd encUnary encBits) encBits := by realize_ppt
+      have hm₀ : ComputableInPolyTime
+          (fun x : ℕ × List Bool => encList encNat (List.replicate (F.d x.1) 0))
+          (encProd encUnary encBits) encBits :=
+        (by realize_ppt : ComputableInPolyTime
+          (fun x : ℕ × List Bool => List.replicate (F.d x.1) 0)
+          (encProd encUnary encBits) (encList encNat)).encoding_comp
+      have hm₁ : ComputableInPolyTime
+          (fun x : ℕ × List Bool =>
+            encList encNat (F.q x.1 / 2 :: List.replicate (F.d x.1 - 1) 0))
+          (encProd encUnary encBits) encBits :=
+        (by realize_ppt : ComputableInPolyTime
+          (fun x : ℕ × List Bool => F.q x.1 / 2 :: List.replicate (F.d x.1 - 1) 0)
+          (encProd encUnary encBits) (encList encNat)).encoding_comp
       realize_ppt [Encryption.encChoiceOut]
     exact hch.isPPTOn
   · have hsk : ComputableInPolyTime
@@ -1036,20 +1049,36 @@ private theorem fullCoalitionAdv_guess_of_noise {d q : ℕ} [NeZero q] (hd : 1 �
     have hq_half_le := valMinAbs_half_add_ge (by omega : B ≤ q / 2) (v.coeffs ⟨0, hd⟩) hv
     exact decide_eq_true (by omega)
 
+private theorem validMsgWord_half {d q : ℕ} [NeZero q] (hd : 1 ≤ d) :
+    validMsgWord d q (encList encNat (q / 2 :: List.replicate (d - 1) 0)) = true :=
+  validMsgWord_encList (by simp; omega) fun r hr =>
+    (List.mem_cons.mp hr).elim
+      (fun h => h ▸ Nat.div_lt_self (NeZero.pos q) one_lt_two)
+      (fun h => (List.eq_of_mem_replicate h).symm ▸ NeZero.pos q)
+
+private theorem validMsgWord_half_bit {d q : ℕ} [NeZero q] (hd : 1 ≤ d) (bit : Bool) :
+    validMsgWord d q
+      (if bit then encList encNat (q / 2 :: List.replicate (d - 1) 0)
+        else encList encNat (List.replicate d 0)) = true :=
+  Bool.casesOn bit validMsgWord_replicate_zero (validMsgWord_half hd)
+
 private theorem decode_half_bit_msg {d q : ℕ} (bit : Bool) :
     decodePolyResidues d q ((Decoder.list Decoder.nat).decode
-      (if bit then encList encNat [q / 2] else encList encNat [])) =
+      (if bit then encList encNat (q / 2 :: List.replicate (d - 1) 0)
+        else encList encNat (List.replicate d 0))) =
       Negacyclic.ofCoeffs (fun i =>
         if i.val = 0 then ((if bit then q / 2 else 0 : ℕ) : ZMod q) else 0) := by
   cases bit with
   | false =>
     ext i
-    rw [ite_eq_right Bool.false_ne_true, Decoder.decode_enc]
-    simp [decodePolyResidues]
+    rw [ite_eq_right Bool.false_ne_true, Decoder.decode_enc, decodePolyResidues_replicate_zero]
+    simp
   | true =>
     ext i
     simp only [↓reduceIte, Decoder.decode_enc, decodePolyResidues, coeffs_ofCoeffs]
-    cases i.val <;> simp
+    rcases i with ⟨_ | k, hk⟩
+    · simp
+    · simp [List.getD_eq_getElem?_getD, show k < d - 1 by omega]
 
 private theorem fullCoalition_pk_and_noise {F : Family} {m : ℕ → ℕ}
     {B_s B_e B_u B_e' : ℕ} (κ : ℕ) (hd : 1 ≤ F.d κ)
@@ -1174,14 +1203,15 @@ theorem advantage_fullCoalition_eq_one {F : Family} {m : ℕ → ℕ}
         |((decodePolyResidues (F.d κ) (F.q κ) e).coeffs ⟨0, hd⟩).valMinAbs| ≤ (B_e' : ℤ))
     (hB : 2 * (F.η κ * pkNoiseBound (F.d κ) (m κ * B_s) (m κ * B_e) B_u B_e') < F.q κ / 2) :
     Encryption.advantage
-      (Encryption.game (fullCoalitionKeyGen F m) (encryptWithAuxKey F) (fullCoalitionAdv F))
-      κ = 1 := by
+      (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F m) (encryptWithAuxKey F)
+        (fullCoalitionAdv F)) κ = 1 := by
   have hbit (bit : Bool) :
-      ProbComp.eval (Encryption.game (fullCoalitionKeyGen F m) (encryptWithAuxKey F)
-        (fullCoalitionAdv F) bit κ) = PMF.pure bit := by
+      ProbComp.eval (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F m)
+        (encryptWithAuxKey F) (fullCoalitionAdv F) bit κ) = PMF.pure bit := by
     rw [Encryption.eval_gameOn, eval_fullCoalitionKeyGen]
-    simp only [pmf_norm, fullCoalitionAdv, encryptWithAuxKey_encProd, Family.eval_encrypt,
-      Decoder.decode_enc, ↓reduceIte]
+    simp only [pmf_norm, fullCoalitionAdv, Family.validMessages, validMsgWord_replicate_zero,
+      validMsgWord_half hd, Bool.and_self, encryptWithAuxKey_encProd,
+      Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit), Decoder.decode_enc, ↓reduceIte]
     refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
       PMF.bind_eq_pure_of_forall_mem_support fun corr hcorr =>
       PMF.bind_eq_pure_of_forall_mem_support fun u hu =>
@@ -1202,8 +1232,9 @@ theorem advantage_fullCoalition_eq_one {F : Family} {m : ℕ → ℕ}
 
 /-- **Necessity of at least one honest party**: when zero honest parties remain and the
 full-coalition break hypotheses (with `κ`-indexed bounds) hold frequently as `κ → ∞`,
-`fullCoalitionKeyGen` is NOT `Encryption.INDCPAOf` (against `encryptWithAuxKey F`). -/
-theorem not_indCPAOf_fullCoalition {F : Family} {m : ℕ → ℕ}
+`fullCoalitionKeyGen` is NOT `Encryption.INDCPAOn F.validMessages` (against
+`encryptWithAuxKey F`). -/
+theorem not_indCPAOn_fullCoalition {F : Family} {m : ℕ → ℕ}
     {B_s B_e B_u B_e' : ℕ → ℕ}
     (hd_ppt : ComputableInPolyTime F.d encUnary encUnary)
     (hq_ppt : ComputableInPolyTime F.q encUnary encNat)
@@ -1224,7 +1255,8 @@ theorem not_indCPAOf_fullCoalition {F : Family} {m : ℕ → ℕ}
         |((decodePolyResidues (F.d κ) (F.q κ) e).coeffs ⟨0, hd⟩).valMinAbs| ≤ (B_e' κ : ℤ)) ∧
       2 * (F.η κ * pkNoiseBound (F.d κ) (m κ * B_s κ) (m κ * B_e κ) (B_u κ) (B_e' κ)) <
         F.q κ / 2) :
-    ¬ Encryption.INDCPAOf encBits (fullCoalitionKeyGen F m) (encryptWithAuxKey F) :=
+    ¬ Encryption.INDCPAOn F.validMessages encBits (fullCoalitionKeyGen F m)
+      (encryptWithAuxKey F) :=
   fun hind => not_negligible_of_frequently_ge one_ne_zero
     (hfreq.mono fun κ ⟨hd, hS, hE, hU, hE0, hE1, hB⟩ =>
       (advantage_fullCoalition_eq_one κ hd hS hE hU hE0 hE1 hB).ge)
@@ -1287,20 +1319,23 @@ theorem rogueKey_advantage_eq_one {F : Family} {B_e' : ℕ} (κ : ℕ)
       let pk_agg := ctWord (F.d κ') (F.q κ') a (List.replicate (F.d κ') 0)
       return (encProd encBits encBits (encCorruptShares [], pk_agg), sk_h)
     Encryption.advantage
-      (Encryption.game rogueKeyGen (encryptWithAuxKey F) (fullCoalitionAdv F)) κ = 1 := by
+      (Encryption.gameOn F.validMessages rogueKeyGen (encryptWithAuxKey F) (fullCoalitionAdv F))
+      κ = 1 := by
   intro rogueKeyGen
   have hbit (bit : Bool) :
-      ProbComp.eval (Encryption.game rogueKeyGen (encryptWithAuxKey F)
+      ProbComp.eval (Encryption.gameOn F.validMessages rogueKeyGen (encryptWithAuxKey F)
         (fullCoalitionAdv F) bit κ) = PMF.pure bit := by
     rw [Encryption.eval_gameOn]
     simp only [rogueKeyGen, pmf_norm, Family.eval_keyGen, decode_encodeCiphertext,
-      List.headD_cons, padResidues_eq_polyResidues, fullCoalitionAdv, encryptWithAuxKey_encProd,
-      Decoder.decode_enc, ↓reduceIte]
+      List.headD_cons, padResidues_eq_polyResidues, fullCoalitionAdv, Family.validMessages,
+      validMsgWord_replicate_zero, validMsgWord_half hd, Bool.and_self,
+      encryptWithAuxKey_encProd, Decoder.decode_enc, ↓reduceIte]
     refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
       PMF.bind_eq_pure_of_forall_mem_support fun s_h _ =>
       PMF.bind_eq_pure_of_forall_mem_support fun e_h _ => ?_
     dsimp only [keyGenDet]
-    rw [ctWord_zero_body_eq (decodePolyResidues (F.d κ) (F.q κ) aL), Family.eval_encrypt]
+    rw [ctWord_zero_body_eq (decodePolyResidues (F.d κ) (F.q κ) aL),
+      Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit)]
     simp only [pmf_norm]
     refine PMF.bind_eq_pure_of_forall_mem_support fun u _ =>
       PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
@@ -1486,7 +1521,7 @@ private example :
 
 -- W3: Closed `Adv = 1` negative witnesses at `d = 2, q = 257, η = 1` (with unbounded coord-1
 -- `e₁ = [1, 200]`) and modular-zero `η = 4, q = 4`, instantiating `advantage_fullCoalition_eq_one`,
--- `not_indCPAOf_fullCoalition`, `rogueKey_collective_evalKeys`, and `rogueKey_advantage_eq_one`.
+-- `not_indCPAOn_fullCoalition`, `rogueKey_collective_evalKeys`, and `rogueKey_advantage_eq_one`.
 private example :
     let F : Family :=
       { d := fun _ => 2, q := fun _ => 257, η := fun _ => 1
@@ -1499,12 +1534,13 @@ private example :
         sampleU := fun _ => pure [10, 20], sampleE0 := fun _ => pure [10, 20]
         sampleE1 := fun _ => pure [10, 20] }
     Encryption.advantage
-        (Encryption.game (fullCoalitionKeyGen F (fun _ => 2)) (encryptWithAuxKey F)
-          (fullCoalitionAdv F)) 0 = 1 ∧
+        (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F (fun _ => 2))
+          (encryptWithAuxKey F) (fullCoalitionAdv F)) 0 = 1 ∧
       Encryption.advantage
-        (Encryption.game (fullCoalitionKeyGen F0η (fun _ => 2)) (encryptWithAuxKey F0η)
-          (fullCoalitionAdv F0η)) 0 = 1 ∧
-      ¬ Encryption.INDCPAOf encBits (fullCoalitionKeyGen F (fun _ => 2)) (encryptWithAuxKey F) ∧
+        (Encryption.gameOn F0η.validMessages (fullCoalitionKeyGen F0η (fun _ => 2))
+          (encryptWithAuxKey F0η) (fullCoalitionAdv F0η)) 0 = 1 ∧
+      ¬ Encryption.INDCPAOn F.validMessages encBits (fullCoalitionKeyGen F (fun _ => 2))
+          (encryptWithAuxKey F) ∧
       (∀ (a : Negacyclic (ZMod 257) 2) (aAut : Fin 2 → Negacyclic (ZMod 257) 2)
           (pk_h : Ciphertext 2 257) (autk_h r1_h r2_h : KeySwitchKey 2 257 2),
         let pk_r : Ciphertext 2 257 := ⟨a, (keyGenDet 1 0 a 0).body - pk_h.body⟩
@@ -1518,7 +1554,7 @@ private example :
           ThresholdFHE.sumKeySwitchKeys ![r1_h, r1_r] = ⟨fun _ => 0⟩ ∧
           ThresholdFHE.sumKeySwitchKeys ![r2_h, r2_r] = ⟨fun _ => 0⟩) ∧
       Encryption.advantage
-        (Encryption.game (fun κ' => do
+        (Encryption.gameOn F.validMessages (fun κ' => do
           let (pk_h, sk_h) ← F.keyGen κ'
           let key := decodeRLWEBatchResidues 1 (F.d κ') pk_h
           let a := padResidues (F.d κ') (F.q κ') (key.1.headD [])
@@ -1545,7 +1581,7 @@ private example :
     advantage_fullCoalition_eq_one (B_s := 0) (B_e := 0) (B_u := 0) (B_e' := 0) 0 (by decide)
       (fun h => (h hη0).elim) (fun h => (h hη0).elim) (fun h => (h hη0).elim)
       (fun h => (h hη0).elim) (fun h => (h hη0).elim) (by norm_num [F0η, pkNoiseBound]),
-    not_indCPAOf_fullCoalition (B_s := fun _ => 1) (B_e := fun _ => 1) (B_u := fun _ => 1)
+    not_indCPAOn_fullCoalition (B_s := fun _ => 1) (B_e := fun _ => 1) (B_u := fun _ => 1)
       (B_e' := fun _ => 1) (ComputableInPolyTime.const 2) (ComputableInPolyTime.const 257)
       (Filter.Frequently.of_forall fun _ =>
         ⟨Nat.le_succ 1, fun _ _ => h1, fun _ _ => h1, fun _ _ => h1, fun _ _ => h1,
