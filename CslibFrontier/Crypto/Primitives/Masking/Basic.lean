@@ -453,8 +453,8 @@ theorem idGadget_isTPINI (F : Type*) (d t : ℕ) : (idGadget F d).IsTPINI t := b
   refine ⟨∅, fun x =>
     PMF.pure ⟨fun w => Empty.elim w.val,
       Finset.restrict₂ (π := fun _ => F) (Finset.subset_union_right (s₁ := ∅)) x⟩,
-    by simp, fun a => ?_⟩
-  simp only [UnaryGadget.observe, idGadget, PMF.pure_map]
+    Finset.card_empty ▸ Nat.zero_le _, fun a => ?_⟩
+  simp only [UnaryGadget.observe, idGadget, rhl_inline]
   congr 1
 
 /-- Over any nontrivial type `F`, the identity gadget is not `t`-SNI for `1 ≤ t`, separating
@@ -462,18 +462,16 @@ theorem idGadget_isTPINI (F : Type*) (d t : ℕ) : (idGadget F d).IsTPINI t := b
 theorem not_idGadget_isTSNI {F : Type*} [Nontrivial F] {d t : ℕ} (ht : 1 ≤ t) :
     ¬ (idGadget F d).IsTSNI t := by
   intro h
-  obtain ⟨I, sim, hcard, hsim⟩ := h ∅ {0} (by simpa using ht)
+  obtain ⟨I, sim, hcard, hsim⟩ := h ∅ {0}
+    (by simpa only [Finset.card_empty, Finset.card_singleton, Nat.zero_add] using ht)
   have hI : I = ∅ := Finset.card_eq_zero.mp (Nat.eq_zero_of_le_zero hcard)
   obtain ⟨x, y, hxy⟩ := exists_pair_ne F
-  have hrest : I.restrict (fun _ : Fin (d + 1) => x) = I.restrict (fun _ : Fin (d + 1) => y) := by
-    funext ⟨i, hi⟩
-    simp [hI] at hi
-  have heq : (idGadget F d).observe ∅ {0} (fun _ => x) =
-      (idGadget F d).observe ∅ {0} (fun _ => y) := by
-    rw [hsim, hsim, hrest]
-  simp only [UnaryGadget.observe, idGadget, PMF.pure_map] at heq
-  have hsupp := congrArg PMF.support heq
-  simp only [PMF.support_pure, Set.singleton_eq_singleton_iff] at hsupp
+  have hrest : I.restrict (fun _ : Fin (d + 1) => x) = I.restrict (fun _ : Fin (d + 1) => y) :=
+    funext fun ⟨_, hi⟩ => (Finset.notMem_empty _ (hI ▸ hi)).elim
+  have heq := (hsim (fun _ => x)).trans (hrest ▸ (hsim (fun _ => y)).symm)
+  simp only [UnaryGadget.observe, idGadget, rhl_inline] at heq
+  have hsupp := Set.singleton_eq_singleton_iff.mp
+    (by simpa only [PMF.support_pure] using congrArg PMF.support heq)
   exact hxy (congrFun (congrArg ProbeView.output hsupp) ⟨0, Finset.mem_singleton_self 0⟩)
 
 end Cslib.Crypto.Primitives.Masking

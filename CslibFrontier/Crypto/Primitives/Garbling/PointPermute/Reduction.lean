@@ -129,15 +129,14 @@ private theorem uniformList_map_keyFn_permFn (k n s : ℕ) :
         List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega)]
       simp
   rw [show (n + s) * (2 * (k + 1) + 1) = (n + s) + (n + s) * 2 * (k + 1) by ring,
-    BitString.uniformList_add, PMF.map_bind]
+    BitString.uniformList_add]
+  simp only [rhl_inline]
   calc _ = (BitString.uniformList (n + s)).bind (fun front =>
           (BitString.uniformList ((n + s) * 2 * (k + 1))).map fun back =>
             (keys back, perms front)) := by
-        refine Probability.PMF.bind_congr_on_support _ _ _ fun front hfront => ?_
-        rw [PMF.map_comp]
-        congr 1
-        funext back
-        exact hsplit front (BitString.length_of_mem_support_uniformList hfront) back
+        refine Probability.PMF.bind_congr_on_support _ _ _ fun front hfront =>
+          congrArg (PMF.map · _) (funext fun back =>
+            hsplit front (BitString.length_of_mem_support_uniformList hfront) back)
     _ = ((PMF.uniformOfFintype (Wire n s → Bool)).bind fun perm =>
           (PMF.uniformOfFintype (Wire n s × Bool → BitString (k + 1))).map fun key =>
             (key, perm)) := by
@@ -434,7 +433,7 @@ private theorem eval_prvSimExperiment_true {σ : Type} (B : ℕ → PrvSimAdvers
     (k : ℕ) (S : PrvSimulator ValidTopo) :
     ProbComp.eval (prvSimExperiment (scheme family) phiTopo k S (B k) true) =
       prvSimHybrid family B k 0 := by
-  simp only [prvSimExperiment, prvSimHybrid, ProbComp.eval_bind]
+  simp only [prvSimExperiment, prvSimHybrid, rhl_inline]
   refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
   have hin : (scheme family).inLen query.fn = query.fn.val.n := rfl
   dsimp only
@@ -451,7 +450,7 @@ private theorem eval_prvSimExperiment_false {σ : Type} (B : ℕ → PrvSimAdver
       query.input.length = query.fn.val.n → query.fn.val.n + query.fn.val.q ≤ c) :
     ProbComp.eval (prvSimExperiment (scheme family) phiTopo k (simWord family k) (B k) false) =
       prvSimHybrid family B k c := by
-  simp only [prvSimExperiment, prvSimHybrid, ProbComp.eval_bind]
+  simp only [prvSimExperiment, prvSimHybrid, rhl_inline]
   refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨query, state⟩ hmem => ?_
   have hin : (scheme family).inLen query.fn = query.fn.val.n := rfl
   have hev : (scheme family).ev query.fn query.input = query.fn.val.evalCirc query.input := rfl
@@ -498,8 +497,8 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
     dsimp only
     split_ifs with hx
     · rhl_swap right j to_front
-      simp only [← eval_realExperiment_reduction, PRF.realExperiment, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
+      simp only [← eval_realExperiment_reduction, PRF.realExperiment, ProbComp.eval_uniform,
+        rhl_inline]
     · rw [PMF.bind_const, PMF.bind_const]
   · simp only [Fin.is_lt, ↓reduceIte, PRF.idealExperiment, ProbComp.eval_bind,
       ProbComp.eval_uniform, eval_run_prvSimReduction, prvSimHybrid]
@@ -511,7 +510,7 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
         ((Nat.mul_le_mul_left 8 ((Nat.le_add_left _ _).trans (hP query state hmem hx))).trans hk)
       rhl_swap right j to_front
       simp only [← eval_idealExperiment_reduction _ _ _ _ htw, PRF.idealExperiment,
-        ProbComp.eval_bind, ProbComp.eval_uniform]
+        ProbComp.eval_uniform, rhl_inline]
     · rw [PMF.bind_const, PMF.bind_const]
 
 /-! ### Efficiency -/
@@ -815,7 +814,7 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
       replyStep k = fun rs => replyStepWord (k + 2) (BitString.lowBits k rs.length) rs := rfl
   simp only [BitString.eval_sampleList, ProbComp.eval_uniform, ProbOracleComp.runWith_bind,
     ProbOracleComp.runWith_sample, hdec, hybViewWord_eq family k f hx, ← htab, ← hfill,
-    PMF.bind_map, Function.comp_def, hrepStep, hkp]
+    rhl_inline, hrepStep, hkp]
 
 include hf hB in
 /-- **Efficiency of the reduction.** For every family computed in polynomial time, every uniform

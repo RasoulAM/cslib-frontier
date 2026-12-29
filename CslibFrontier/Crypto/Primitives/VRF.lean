@@ -358,13 +358,11 @@ private theorem eval_adaptive_at_eq_selective [DecidableEq X] [Fintype Y] [Nonem
             (adaptiveToSelective xGuess A pk yStar)) := by
   cases isRandom with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, PMF.pure_bind]
+    simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline]
     rw [← eval_adaptive_at_fixedY vrf pk sk xGuess (vrf.eval sk xGuess).1 A]
-    congr 1
-    funext ⟨⟨xStar, st⟩, qs₁⟩
+    refine congrArg _ (funext fun ⟨⟨xStar, st⟩, qs₁⟩ => ?_)
     by_cases hx : xStar = xGuess
-    · subst hx
-      rfl
+    · exact hx ▸ rfl
     · simp only [bind_filter_ne_eq_pure_false hx]
   | true =>
     simp only [↓reduceIte]

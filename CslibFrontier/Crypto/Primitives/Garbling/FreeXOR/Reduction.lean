@@ -428,8 +428,8 @@ private theorem runWith_prvSimReductionWord_eq {σ State : Type}
       exact (ProbOracleComp.runWith_map ..).trans (by rw [ProbOracleComp.runWith_query]; rfl)
     rw [← uniformList_map_labelOfWord_equiv (wireEquiv query.fn) k, PMF.bind_map]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun coins _ => ?_
-    simp only [Function.comp_def, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, hdec]
-    rw [runWith_buildView_eq hash query.fn hguard.1 coins oracle s, PMF.bind_map]
+    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, hdec,
+      runWith_buildView_eq hash query.fn hguard.1 coins oracle s, rhl_inline]
     rfl
   · rw [ite_eq_right hguard, ite_eq_right hguard]
 
@@ -476,8 +476,7 @@ theorem eval_run_prvSimReduction {σ : Type} (B : ℕ → PrvSimAdversary ValidC
               (some (viewWord k _ (freeCircuit query.fn) V)))).run
               fun q => pure (O (CCR.keyOnlyEmbed _ _ q)))
         else ProbComp.eval ((B k).guess state none) := by
-  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample, rhl_inline]
   refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
   dsimp only
   split_ifs
@@ -506,12 +505,10 @@ private theorem eval_prvView (k : ℕ) (query : Query ValidCircuit)
           (G.view (BitString.ofList query.fn.val.n query.input)) := by
   have hcoins : (scheme hash).coins k query.fn =
       (k + 1) + (query.fn.val.n + query.fn.val.q) * (k + 2) := rfl
-  simp only [Scheme.prvView, garble, bind_pure_comp, ProbComp.eval_map, ProbComp.eval_bind,
-    Scheme.eval_garble, ProbComp.eval_uniform, hcoins, PMF.map_comp, Function.comp_def,
-    PMF.uniformOfFintype_bind_map, ← uniformList_map_offsetKey_labels (wireEquiv query.fn) k]
-  refine congrArg _ (funext fun coins => ?_)
-  dsimp only [Function.comp_apply]
-  congr 1
+  simp only [Scheme.prvView, garble, bind_pure_comp, Scheme.eval_garble, ProbComp.eval_uniform,
+    hcoins, PMF.uniformOfFintype_bind_map,
+    ← uniformList_map_offsetKey_labels (wireEquiv query.fn) k, rhl_inline]
+  refine congrArg (PMF.map · _) (funext fun coins => ?_)
   rw [gb_eq_encodeGarbled]
   simp only [viewWord, encodeGarbled, Garbled.view, PrvView.mk.injEq]
   exact ⟨rfl, PointPermute.projectiveEncode_labelBits (n := query.fn.val.n) _ hx, rfl⟩
