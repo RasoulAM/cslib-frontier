@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.PRAM.Sort.ColePermutation
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Computability.PRAM.Tables
 import Mathlib.Logic.Equiv.Fin.Basic
 
 /-!
@@ -79,12 +80,9 @@ private theorem RecordLayout.dest_injective (layout : RecordLayout n f M) :
   let a := (finProdFinEquiv : Fin f × Fin n ≃ Fin (f * n)).symm i
   let b := (finProdFinEquiv : Fin f × Fin n ≃ Fin (f * n)).symm j
   change (layout.column a.1).cell a.2 = (layout.column b.1).cell b.2 at equal
-  have matching : a.1 = b.1 := by
-    by_contra ne
-    exact Set.disjoint_left.mp (layout.separate ne) ⟨a.2, rfl⟩ ⟨b.2, equal.symm⟩
-  have slot := (layout.column b.1).cell_injective
-    ((congrArg (fun c => (layout.column c).cell a.2) matching).symm.trans equal)
-  exact finProdFinEquiv.symm.injective (Prod.ext matching slot)
+  obtain ⟨matching, slot⟩ :=
+    (⟨layout.column, layout.separate⟩ : Tables (fun _ : Fin f => n) M).cell_eq_iff.1 equal
+  exact finProdFinEquiv.symm.injective (Prod.ext matching (Fin.ext slot))
 
 private theorem RecordLayout.gather_eval (layout : RecordLayout n f M)
     {memory : Memory M w} (width : M ≤ 2 ^ w) (p : Equiv.Perm (Fin n)) {key : Fin n → ℕ}
