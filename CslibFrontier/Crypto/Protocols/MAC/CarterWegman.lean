@@ -21,7 +21,7 @@ import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -209,8 +209,8 @@ probability **exactly** `1 / |Y|`, regardless of the hash family `hash` or key d
 theorem zeroQueryGame_apply_true (seed : PMF K) (hash : K → M → Y) (forger : PMF (M × Y)) :
     Pr[zeroQueryGame seed hash forger] = (Fintype.card Y : ℝ)⁻¹ := by
   have h : zeroQueryGame seed hash forger true = (Fintype.card Y : ENNReal)⁻¹ := by
-    simp only [pmf_norm, zeroQueryGame]
-    pmf_hoist forger
+    simp only [zeroQueryGame, rhl_inline]
+    rhl_swap left p to_front
     exact bind_apply_of_forall forger fun ⟨m', t'⟩ =>
       bind_apply_of_forall seed fun k => uniform_bind_verify_apply_true_ennreal hash k m' t'
   rw [h, ENNReal.toReal_inv, ENNReal.toReal_natCast]
@@ -271,16 +271,14 @@ theorem oneTimeGame_eq_bind_uniform (seed : PMF K) (hash : K → M → Y)
           (forger.forge m t).bind fun p =>
             seed.bind fun k =>
               PMF.pure (decide (p.1 ≠ m) && verify hash k (-hash k m + t) p.1 p.2) := by
-  dsimp only [oneTimeGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
+  simp only [oneTimeGame, sign, rhl_inline]
+  rhl_swap left m before r
   conv_lhs =>
-    enter [2, k]
-    rw [PMF.bind_comm]
-    enter [2, m]
-    simp only [sign]
+    enter [2, k, 2, m]
     rw [PMF.uniformOfFintype_bind_add_offset (hash k m) fun t r =>
       (forger.forge m t).bind fun p =>
         PMF.pure (decide (p.1 ≠ m) && verify hash k r p.1 p.2)]
-  pmf_swap
+  rhl_swap left k after p
 
 /-- **One-time Carter–Wegman EUF-CMA security** (the Carter–Wegman instance of
 [BonehShoup2023], Theorem 7.12; [WegmanCarter1981]): if `hash` is `ε`-almost-Δ-universal under
@@ -291,8 +289,8 @@ theorem oneTimeGame_le {seed : PMF K} {hash : K → M → Y} {ε : ℝ≥0}
     Pr[oneTimeGame seed hash forger] ≤ ε := by
   refine ENNReal.toReal_le_of_le_ofReal (NNReal.coe_nonneg _) ?_
   rw [ENNReal.ofReal_coe_nnreal]
-  simp only [pmf_norm, oneTimeGame]
-  pmf_hoist forger.query
+  simp only [oneTimeGame, rhl_inline]
+  rhl_swap left m to_front
   exact bind_apply_le_on_support forger.query fun m _ =>
     hh.bind_uniform_offset_le m (forger.forge m) Prod.fst Prod.snd
 
@@ -483,7 +481,6 @@ theorem counterSlotGame_le {seed : PMF K} {hash : K → M → Y} {ε : ℝ≥0}
     Pr[counterSlotGame seed hash forger] ≤ ε := by
   refine ENNReal.toReal_le_of_le_ofReal (NNReal.coe_nonneg _) ?_
   rw [ENNReal.ofReal_coe_nnreal]
-  dsimp only [counterSlotGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
   have hrun (k : K) (s : forger.Coins) :
       (((OracleComp.interpret (counterRealHandler hash k) (forger.forge s)).run []).bind
         fun res => PMF.pure (checkCounterSlot hash k res.2 res.1)) =
@@ -493,10 +490,10 @@ theorem counterSlotGame_le {seed : PMF K} {hash : K → M → Y} {ε : ℝ≥0}
     simp only [transcriptToPads, List.map_nil] at h
     rw [h, PMF.bind_map]
     rfl
-  simp only [hrun]
-  pmf_hoist forger.coins
+  simp only [counterSlotGame, rhl_inline, hrun]
+  rhl_swap left s to_front
   refine bind_apply_le_on_support forger.coins fun s _ => ?_
-  pmf_hoist ((OracleComp.interpret counterSimHandler (forger.forge s)).run [])
+  rhl_swap left res to_front
   refine bind_apply_le_on_support _ fun ⟨⟨idx, m', t'⟩, tr⟩ _ => ?_
   simp only [checkCounterSlot, transcriptToPads, List.getElem?_map]
   cases tr[idx]? with
@@ -685,9 +682,8 @@ theorem eval_prfRealGame_prfLogDistinguisher {Entry Out : Type}
       let sk ← carterWegmanKeyGen seed n
       let out ← ((adversary n []).runState (realOracle sk)).run []
       pure (realCheck sk out)) := by
-  simp only [pmf_norm, prfRealGame, id_eq, prfLogDistinguisher, carterWegmanKeyGen,
-    Functor.map_map, ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_sample,
-    ProbOracleComp.run_query]
+  simp only [prfRealGame, id_eq, prfLogDistinguisher, carterWegmanKeyGen, Functor.map_map,
+    rhl_inline]
   peel_binds prfKey k
   rw [BitString.eval_sampleList] at prfKey_mem
   have hprfLen : prfKey.length = n := BitString.length_of_mem_support_uniformList prfKey_mem
@@ -738,10 +734,9 @@ theorem eval_prfIdealGame_prfLogDistinguisher_le
               fun res =>
             PMF.pure (typedCheck k table res)] := by
   refine ENNReal.toReal_mono (PMF.apply_ne_top _ _) ?_
-  simp only [pmf_norm, prfIdealGame, id_eq, prfLogDistinguisher, Functor.map_map,
-    ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_sample,
-    ProbOracleComp.run_query, ProbComp.eval_uniform]
-  pmf_hoist (ProbComp.eval (seed n))
+  simp only [prfIdealGame, id_eq, prfLogDistinguisher, Functor.map_map, rhl_inline,
+    ProbComp.eval_uniform]
+  rhl_swap left k to_front
   refine bind_apply_mono_on_support (ProbComp.eval (seed n)) true fun k _ => ?_
   refine bind_apply_mono_on_support (PMF.uniformOfFintype (BitString n → BitString n)) true
     fun table _ => ?_

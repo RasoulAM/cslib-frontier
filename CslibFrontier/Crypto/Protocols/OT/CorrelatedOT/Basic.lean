@@ -12,8 +12,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.Basic
 public import CslibFrontier.Crypto.Protocols.MPC.RandomOT
 import Mathlib.Tactic.DeriveFintype
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Ideal Shared-Offset Correlated Random Oblivious Transfer (`F_COT`)
@@ -243,23 +242,6 @@ theorem eval_cotWorld (R : Type) [Add R] [Fintype R] [Nonempty R] (k : ℕ)
 
 /-! ### Receiver-view conditional law and separation from independent Random-OT -/
 
-/-- Shifting `zeroPad` by `fun j => if choice j then delta else 0` under `PMF.uniformOfFintype`
-reparameterizes `cotSample delta zeroPad choice` in terms of `chosenPad`. -/
-private theorem cotIdealDist_shift_zeroPad {R : Type} [AddGroup R] [Fintype R]
-    {k : ℕ} (delta : R) (choice : Fin k → Bool) :
-    (PMF.uniformOfFintype (Fin k → R)).bind
-        (fun zeroPad => PMF.pure (cotSample delta zeroPad choice)) =
-      (PMF.uniformOfFintype (Fin k → R)).bind fun chosenPad =>
-        PMF.pure (⟨delta, fun j => chosenPad j - (if choice j then delta else 0),
-          choice, chosenPad⟩ : COTCorrelation R k) := by
-  relabel_uniform (Equiv.addRight fun j => if choice j then delta else 0)
-  congr 1
-  ext j
-  · rfl
-  · simp [cotSample]
-  · rfl
-  · by_cases h : choice j <;> simp [cotSample, h]
-
 /-- **Receiver-view conditional law of `cotIdealDist`:** sampling from `cotIdealDist R k` is
 identically distributed to sampling the receiver's view `(choice, chosenPad)` uniformly and then
 drawing an independent uniform global offset `delta : R` determining
@@ -271,10 +253,16 @@ theorem cotIdealDist_receiver_view_law (R : Type) [AddGroup R] [Fintype R]
         (PMF.uniformOfFintype (Fin k → R)).bind fun chosenPad =>
           (PMF.uniformOfFintype R).map fun delta =>
             ⟨delta, fun j => chosenPad j - (if choice j then delta else 0), choice, chosenPad⟩ := by
-  simp only [cotIdealDist, pmf_norm]
-  pmf_hoist (PMF.uniformOfFintype (Fin k → Bool))
-  simp_rw [cotIdealDist_shift_zeroPad]
-  pmf_swap
+  simp only [cotIdealDist, rhl_inline]
+  rhl_swap left choice to_front
+  rhl_swap right delta after choice
+  rhl_prob_le
+  rhl_rnd with choice
+  rhl_rnd with delta
+  rhl_rnd using (Equiv.addRight fun j => if choice j then delta else 0) with zeroPad
+  rhl_pure
+  ext j <;> simp [cotSample]
+  split_ifs <;> simp
 
 /-- **Separation between shared-offset `F_COT` and independent Random-OT:** whenever `2 ≤ k` and
 `2 ≤ Fintype.card R` over any finite nonempty additive type `R`, embedding `cotIdealDist R k` into

@@ -14,7 +14,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Represented
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Lazy/eager equivalence of the coupled `FO-notbot` game
@@ -254,8 +254,7 @@ theorem eval_coupledFilterGame_eq_bind_query (S : Scheme PK SK M R CT K)
   peel_binds keys mStar rStar
   rw [PMF.bind_comm]
   peel_binds kRand
-  symm
-  rw [OracleComp.run_interpret_bind, OracleComp.run_interpret_query]
+  conv_rhs => rw [OracleComp.run_interpret_bind, OracleComp.run_interpret_query]
   simp only [pmf_norm]
   rfl
 
@@ -295,9 +294,8 @@ theorem eagerCoupled_eq_bind_complete_query [Fintype M] [Finite R] [Fintype CT] 
                   A ⟨keys.1, cStar, if b then kRand else k⟩) := by
   simp only [RandomOracle.complete_ofList_singleton, RandomOracle.ofList_nil,
     RandomOracle.complete_empty, interp_norm, hH, pmf_norm, encT]
-  peel_binds keys
-  pmf_hoist (ProbComp.eval S.sampleMsg)
-  peel_binds mStar
+  rhl_swap left mStar after keys
+  peel_binds keys mStar
   refine Eq.symm (Eq.trans ?_
     (bind_pi_update (fun _ : M => ProbComp.eval S.pke.sampleCoins) mStar
       (fun rStar G =>
@@ -310,7 +308,8 @@ theorem eagerCoupled_eq_bind_complete_query [Fintype M] [Finite R] [Fintype CT] 
                 (false, mStar, S.pke.encDet keys.1 mStar rStar)⟩))))
   peel_binds rStar
   unfold keyTable
-  pmf_swap
+  rhl_swap right kRand to_front
+  rhl_swap right Hq after Hraw
 
 /-- **Lazy/eager equivalence of the coupled game**: the lazy coupled game `S.coupledGame A b`
 has the output distribution of the eager coupled game `S.eagerCoupledGame A b`. -/

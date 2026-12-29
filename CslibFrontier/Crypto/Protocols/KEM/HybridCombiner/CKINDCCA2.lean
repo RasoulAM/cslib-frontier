@@ -18,7 +18,7 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Probabilistic
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -572,24 +572,18 @@ private theorem eval_prfIdealGame_hybridToLeftPRF2_eq_stateless
             k1.1 k1.2 e1.2 k2.1 k2.2 e2.2 tbl)
           (A.phase2 n stA (encKEMChallenge (encHybridPublicKey ⟨k1.1, k2.1⟩,
             (List.ofFn y, encHybridCiphertext ⟨e1.2, e2.2⟩)))) PMF.pure := by
-  simp only [prfIdealGame, hybridToLeftPRF2, hybridToLeftPRFBody, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbComp.eval_bind]
-  pmf_hoist (ProbComp.eval (kem₂.keyGen n))
-  peel_binds k2
-  pmf_hoist (ProbComp.eval (kem₂.encaps n k2.1))
-  peel_binds e2
-  pmf_hoist (ProbComp.eval (kem₁.keyGen n))
-  peel_binds k1
-  pmf_hoist (ProbComp.eval (hybridLocalPhase1 kem₁ kem₂ kdf ctx A ⟨n, k1.1, k1.2, k2.1, k2.2⟩))
-  peel_binds stA
-  pmf_hoist (ProbComp.eval (kem₁.encaps n k1.1))
-  peel_binds e1
+  simp only [prfIdealGame, hybridToLeftPRF2, hybridToLeftPRFBody, Cslib.Tactic.PRHL.runBindNamed,
+    ProbOracleComp.run_sample, Cslib.Tactic.PRHL.evalBindNamed]
+  rhl_swap left k2 to_front
+  rhl_swap left e2 after k2
+  rhl_swap left table after e1
+  peel_binds k2 e2 k1 stA e1
   have hqLenStar := challenge_query_length hWF1 hWF2 hctxLen k1_mem k2_mem e1_mem e2_mem
   let xStar := BitString.ofList (inLen n) (e2.1 ++ ctx ⟨n, e1.2, e2.2, k1.1, k2.1⟩)
   cases b with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-      BitString.eval_sampleList, BitString.uniformList, ProbComp.eval_uniform, pmf_norm]
+    simp only [Bool.false_eq_true, ↓reduceIte, BitString.eval_sampleList, BitString.uniformList,
+      ProbComp.eval_uniform, pmf_norm, ProbOracleComp.run_bind, ProbOracleComp.run_sample]
     peel_binds table y
     rw [ProbOracleComp.run_simulate,
       funext fun req => c2priStatelessOracle_eq_run (kdf := kdf) (outLen := outLen)
@@ -632,7 +626,7 @@ private theorem eval_c2priGame_hybridToSecondC2PRI_eq_eager
   simp only [c2priGame, hybridToSecondC2PRI, c2priPhase2Run, BitString.eval_sampleList,
     BitString.uniformList, pmf_norm]
   peel_binds k2 e2 k1 stA e1
-  rw [PMF.bind_comm (PMF.uniformOfFintype (BitString (inLen n) → BitString (outLen n)))]
+  rhl_swap right y to_front
   peel_binds y
   let prog := A.phase2 n stA (encKEMChallenge
     (encHybridPublicKey ⟨k1.1, k2.1⟩, (List.ofFn y, encHybridCiphertext ⟨e1.2, e2.2⟩)))

@@ -21,7 +21,7 @@ import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -398,8 +398,7 @@ private theorem seed_uniform_probOracleComp_checkRandomNonceSUF_le_simulated {α
         (fun a tr' padFn hnot => by simp [checkRandomNonceOrCollision, hnot])
   congr 1
   simp only [PMF.map, Function.comp_def, hsim]
-  let simPMF := ProbOracleComp.runWith randomNonceSimHandler prog []
-  pmf_hoist simPMF
+  rhl_swap left res to_front
 
 private theorem seed_uniform_probOracleComp_checkRandomNonceSUF_le_sum_add_max {α : Type}
     {seed : PMF K} {hash : K → M → Y} {ε : ℝ≥0}
@@ -468,9 +467,8 @@ theorem randomNonceStrongGame_le_sum_add_max {seed : PMF K} {hash : K → M → 
       ((∑ i ∈ Finset.range Q, i : ℕ) : ℝ) / Fintype.card N +
         max (ε : ℝ) (Fintype.card Y : ℝ)⁻¹ := by
   refine ENNReal.toReal_le_of_le_ofReal (by positivity) ?_
-  dsimp only [randomNonceStrongGame, maskedRandomNonceStrongGame, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure]
-  pmf_hoist forger.coins
+  simp only [randomNonceStrongGame, maskedRandomNonceStrongGame, pmf_norm]
+  rhl_swap left s to_front
   refine bind_apply_le_on_support forger.coins fun s _ => ?_
   ennreal_to_real
   simpa only [ProbOracleComp.runWith_liftRight, OracleComp.runWith_eq_run_interpret] using

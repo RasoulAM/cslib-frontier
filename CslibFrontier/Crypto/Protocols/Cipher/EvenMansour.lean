@@ -20,7 +20,7 @@ import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -581,8 +581,7 @@ theorem evenMansourIdealGame_eq_lazy (program : OracleComp (EvenMansourSpec G) B
           have h2 := congrArg (fun m : PMF (G × Equiv.Perm G) =>
             (complete ce).bind fun E => m.map fun (v, π) => (v, E, π)) (answer_complete qπ cπ hπ)
           simp only [pmf_norm, idealLazyHandler, sim, readH, sumHandler, PMF.map] at h2 ⊢
-          rw [← h2]
-          pmf_swap)
+          rw [← h2, PMF.bind_comm])
       program ([], []) ⟨isPartialBijection_nil, isPartialBijection_nil⟩)
   simp only [OracleComp.run_interpret_readOnly readH program] at hsim
   simpa only [sim, complete_nil, readH, ← pure_evalTwoPerms, pmf_norm, PMF.map, PMF.bind_const,
@@ -594,7 +593,7 @@ theorem evenMansourRealGame_liftLeft_eq_ideal (program : OracleComp (PermOracleS
     evenMansourRealGame (liftLeft program) = evenMansourIdealGame (liftLeft program) := by
   simp only [evenMansourRealGame, evenMansourIdealGame, evalEvenMansour, pmf_norm]
   simp_rw [evalTwoPerms_liftLeft _ _ (1 : Equiv.Perm G) program]
-  pmf_hoist (PMF.uniformOfFintype (G × G))
+  rhl_swap left k to_front
   drop_uniform with k
   relabel_uniform (evenMansourPermEquiv k.1 k.2)
 

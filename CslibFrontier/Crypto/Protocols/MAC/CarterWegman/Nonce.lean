@@ -28,7 +28,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -265,8 +265,8 @@ theorem probOracleComp_uniform_bind_run_interpret_nonceFnHandler {α β : Type}
   | pure a => simp
   | sample_bind m cont ih =>
     simp only [ProbOracleComp.runWith_sample_bind, PMF.bind_bind]
-    pmf_swap with i
-    exact ih i tr
+    rhl_swap left a to_front
+    exact congrArg (PMF.bind _) (funext fun i => ih i tr)
   | query_bind q cont ih =>
     rcases q with ⟨m, x⟩
     by_cases hnodup : (tr.map (fun e => e.1.2)).Nodup
@@ -519,12 +519,11 @@ private theorem seed_uniform_probOracleComp_checkNonceSUF_eq_simulated {α : Typ
           (PMF.uniformOfFintype (N → Y)).bind fun table =>
             PMF.pure (checkNonceSUF hash k (reconstructPadFn hash k res.2 table)
               res.2 (out res.1))) := by
-  simp only [fun k => by
-    simpa only [reconstructPadFn_nil] using
-      probOracleComp_uniform_bind_run_interpret_nonceFnHandler hash k prog []
-        (fun a tr padFn => PMF.pure (checkNonceSUF hash k padFn tr (out a))) (PMF.pure false)
-        (fun a tr padFn hnot => by simp [checkNonceSUF, hnot])]
-  pmf_hoist (ProbOracleComp.runWith nonceSimHandler prog [])
+  refine (congrArg (PMF.bind seed) (funext fun k =>
+    probOracleComp_uniform_bind_run_interpret_nonceFnHandler hash k prog []
+      (fun a tr padFn => PMF.pure (checkNonceSUF hash k padFn tr (out a))) (PMF.pure false)
+      (fun _ _ _ hnot => by simp [checkNonceSUF, hnot]))).trans ?_
+  rhl_swap left res to_front
 
 private theorem seed_uniform_probOracleComp_checkNonceSUF_le_max {α : Type}
     {seed : PMF K} {hash : K → M → Y} {ε : ℝ≥0} (hh : IsDeltaUniversalHash seed hash ε)
@@ -597,7 +596,7 @@ theorem nonceStrongGame_le_max {seed : PMF K} {hash : K → M → Y} {ε : ℝ�
     Pr[nonceStrongGame seed hash forger] ≤ max (ε : ℝ) (Fintype.card Y : ℝ)⁻¹ := by
   refine ENNReal.toReal_le_of_le_ofReal (by positivity) ?_
   simp only [pmf_norm, nonceStrongGame, maskedNonceStrongGame]
-  pmf_hoist forger.coins
+  rhl_swap left s to_front
   exact bind_apply_le_on_support forger.coins fun s _ => by
     ennreal_to_real
     simpa only [ProbOracleComp.runWith_liftRight, OracleComp.runWith_eq_run_interpret, id_eq] using

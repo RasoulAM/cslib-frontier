@@ -19,7 +19,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Decoupling the implicit-rejection seed of `FO-notbot`
@@ -201,12 +201,11 @@ private theorem expect_hitSeed_le [Fintype M] [Finite R] [Fintype CT] [Finite K]
     (S : Scheme PK SK M R CT K) (A : ROAdversary PK M R CT K) {qG qH : ℕ}
     (hq : ROQueryBounds A qG qH) {p : ℝ≥0} (hp : ∀ m, ProbComp.eval S.sampleMsg m ≤ p)
     (b : Bool) : S.expect (S.hitSeed A b) true ≤ qH * p := by
-  refine Probability.PMF.bind_apply_le_on_support _ fun _ _ => ?_
-  iterate 5
-    rw [PMF.bind_comm (ProbComp.eval S.sampleMsg)]
+  dsimp only [expect, hitSeed, PMF.map]
+  rhl_swap left s after kRand
+  iterate 6
     refine Probability.PMF.bind_apply_le_on_support _ fun _ _ => ?_
-  dsimp only [hitSeed, PMF.map]
-  rw [PMF.bind_comm (ProbComp.eval S.sampleMsg)]
+  rw [PMF.bind_comm]
   refine Probability.PMF.bind_apply_le_on_support _ fun x hx => ?_
   have hlen : x.2.length ≤ qH := by
     simpa using OracleComp.length_le_of_mem_support_traceHandler (hq _).2 _ (fun q _ => logM q)
@@ -234,10 +233,10 @@ private theorem eagerIndCcaGame_eq_expect [Fintype M] [Finite R] [Fintype CT] [F
     (S : Scheme PK SK M R CT K) (A : ROAdversary PK M R CT K) (b : Bool) :
     S.eagerIndCcaGame A b = S.expect (S.runReal A b) := by
   simp only [eagerIndCcaGame, expect, coinTable, keyTable, keyGenNotBot, encapsNotBot, encapsBot,
-    pmf_norm]
+    rhl_inline]
   peel_binds keys s G
   -- Fix the challenge before selecting the table entries used by rejection.
-  pmf_hoist (ProbComp.eval S.sampleMsg)
+  rhl_swap left m to_front
   peel_binds m
   conv_lhs =>
     rw [pi_eq_bind_map_fbTable _ (S.usesFallback G keys.1 keys.2 (encT S.pke G keys.1 m)) s,
