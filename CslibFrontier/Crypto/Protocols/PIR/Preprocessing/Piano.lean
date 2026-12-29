@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Basic
 public import Mathlib.Algebra.Ring.BooleanRing
 import CslibFrontier.Foundations.Data.List.Finset
 import CslibFrontier.Probability.Product.Resample
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -383,9 +383,8 @@ theorem eval_pianoStepSets_uniform (x : Chunk × Offset) :
       let B ← ProbComp.uniform (Chunk → Offset)
       pure (pianoStepSets x (T, B))) =
       PMF.uniformOfFintype ((Fin M₁ → Chunk → Offset) × (Chunk → Offset)) := by
-  simp only [pmf_norm, ProbComp.eval_uniform]
-  rw [uniformOfFintype_bind_bind_pianoStepSets x PMF.pure, ← PMF.uniformOfFintype_prod]
-  rfl
+  simp only [ProbComp.eval_uniform, rhl_inline,
+    uniformOfFintype_bind_bind_pianoStepSets x PMF.pure, ← PMF.uniformOfFintype_prod, PMF.map]
 
 /-- Ideal-random-set single-step primary-table uniformity helper after
 [Zhou, Park, Zheng and Shi, Lemma C.2][ZhouParkZhengShi2024] (not Theorem 3.2 or computational PRF
@@ -397,8 +396,8 @@ theorem eval_pianoRefreshedTable_uniform (x : Chunk × Offset) :
       let B ← ProbComp.uniform (Chunk → Offset)
       pure (pianoStepSets x (T, B)).1) =
       PMF.uniformOfFintype (Fin M₁ → Chunk → Offset) := by
-  simp only [pmf_norm, ProbComp.eval_uniform]
-  simp [uniformOfFintype_bind_bind_pianoStepSets x (fun p => PMF.pure p.1), PMF.bind_const]
+  simp only [ProbComp.eval_uniform, rhl_inline,
+    uniformOfFintype_bind_bind_pianoStepSets x (fun p => PMF.pure p.1), PMF.bind_const]
 
 /-- Ideal-random-set single-step server-query uniformity helper after
 [Zhou, Park, Zheng and Shi, Lemma C.2][ZhouParkZhengShi2024] (not Theorem 3.2 or computational PRF
@@ -410,8 +409,8 @@ theorem eval_pianoServerQuery_uniform (x : Chunk × Offset) :
       let B ← ProbComp.uniform (Chunk → Offset)
       pure (pianoStepSets x (T, B)).2) =
       PMF.uniformOfFintype (Chunk → Offset) := by
-  simp only [pmf_norm, ProbComp.eval_uniform]
-  simp [uniformOfFintype_bind_bind_pianoStepSets x (fun p => PMF.pure p.2), PMF.bind_const]
+  simp only [ProbComp.eval_uniform, rhl_inline,
+    uniformOfFintype_bind_bind_pianoStepSets x (fun p => PMF.pure p.2), PMF.bind_const]
 
 omit [DecidableEq Offset] in
 private theorem uniform_bind_replaceInChunk {ε : Type*} (j : Chunk)
@@ -488,7 +487,7 @@ theorem eval_compactedQuery_uniform {m : ℕ} [Fintype Offset] [DecidableEq Offs
       PMF.uniformOfFintype (Fin m → Offset) := by
   rw [← uniformOfFintype_map_compactedOffsets x.1,
     ← eval_pianoServerQuery_uniform (M₁ := M₁) x]
-  simp only [pmf_norm]
+  simp only [rhl_inline]
 
 /-! ### Figure 1 `HintTable`, single-pass chunk streaming, and deterministic correctness -/
 
@@ -861,8 +860,8 @@ theorem eval_step_pianoIdealScheme (db : Chunk × Offset → Bool) (t : HintTabl
       PMF.pure (t.onlineStep db x) := by
   simp only [Scheme.step, pianoIdealScheme, onlineStep]
   split_ifs with hk
-  · cases findHint t.primarySets x <;> simp
-  · simp only [pmf_norm, PMF.bind_const]
+  · cases findHint t.primarySets x <;> simp only [rhl_inline]
+  · simp only [rhl_inline, PMF.bind_const]
 
 /-- Multi-step honest execution of `pianoIdealScheme` starting from `t` evaluates deterministically
 to `t.runOnlineSteps db xs`. -/
@@ -922,10 +921,9 @@ private theorem eval_map_snd_realAdaptiveFromWithTable {St : Type}
     (ProbComp.eval (realAdaptiveFromWithTable P adv k h st)).map Prod.snd =
       ProbComp.eval (P.realAdaptiveFrom adv k h st) := by
   induction k generalizing h st with
-  | zero => simp [realAdaptiveFromWithTable, Scheme.realAdaptiveFrom]
+  | zero => simp only [realAdaptiveFromWithTable, Scheme.realAdaptiveFrom, rhl_inline]
   | succ k ih =>
-    simp only [realAdaptiveFromWithTable, Scheme.realAdaptiveFrom, ProbComp.eval_bind,
-      PMF.map_bind]
+    simp only [realAdaptiveFromWithTable, Scheme.realAdaptiveFrom, rhl_inline]
     congr 1 with p : 1
     exact ih p.1 p.2
 
@@ -1011,9 +1009,9 @@ theorem eval_pianoIdealScheme_query_refresh_proj {ε A' : Type}
   simp only [pianoIdealScheme]
   split_ifs with hk
   · cases hfind : findHint h.primarySets x <;>
-      simp only [pmf_norm, pianoStepSets, hfind, replaceInChunk_self, replaceInChunk_idem] <;>
+      simp only [rhl_inline, pianoStepSets, hfind, replaceInChunk_self, replaceInChunk_idem] <;>
       exact congrArg _ (funext fun pa => hFK pa.1 _ _ rfl rfl)
-  · simp only [pmf_norm, ProbComp.eval_uniform]
+  · simp only [rhl_inline, ProbComp.eval_uniform]
     exact congrArg _ (funext fun q => congrArg _ (funext fun pa => hFK pa.1 q h rfl rfl))
 
 private theorem eval_realAdaptiveFromWithTable_pianoIdealScheme {St : Type}
@@ -1024,11 +1022,9 @@ private theorem eval_realAdaptiveFromWithTable_pianoIdealScheme {St : Type}
         (fun p => (p.1.primarySets, p.2)) =
       runProjectedAdaptive adv h.replOffsets h.backupSets k h.primarySets h.used st := by
   induction k generalizing h st with
-  | zero =>
-    simp [realAdaptiveFromWithTable, runProjectedAdaptive]
+  | zero => simp only [realAdaptiveFromWithTable, runProjectedAdaptive, rhl_inline]
   | succ k ih =>
-    simp only [realAdaptiveFromWithTable, Scheme.realAdaptiveStep, runProjectedAdaptive,
-      pmf_norm, PMF.map_bind]
+    simp only [realAdaptiveFromWithTable, Scheme.realAdaptiveStep, runProjectedAdaptive, rhl_inline]
     congr 1 with p : 1
     rw [eval_pianoIdealScheme_query_refresh_proj h p.2
       (fun q => ProbComp.eval (adv.onQuery p.1 q))
@@ -1117,9 +1113,11 @@ theorem uniform_bind_pianoStepSets_entry {ε : Type*}
     rw [Probability.PMF.uniformOfFintype_bind_entry x.1 idx
       (fun bak B => K (pianoStepSets x (T, replaceInChunk B x.1 r)) repl bak)
       (fun bak a => funext fun _ => hbak _ repl bak a)]
-  pmf_swap with repl bak
-  exact (congrArg _ (funext fun T =>
-    (PMF.bind_comm _ _ _).trans (uniform_bind_replaceInChunk x.1 _))).trans
+  rhl_swap left repl to_front
+  rhl_swap left g after repl
+  rhl_swap left a before r
+  refine congrArg _ (funext fun repl => congrArg _ (funext fun bak => ?_))
+  exact (congrArg _ (funext fun T => uniform_bind_replaceInChunk x.1 _)).trans
     (uniformOfFintype_bind_bind_pianoStepSets x (fun p => K p repl bak))
 
 private theorem uniform_runProjectedAdaptive_eq_prod {St : Type}
@@ -1133,13 +1131,12 @@ private theorem uniform_runProjectedAdaptive_eq_prod {St : Type}
         fun st' => (PMF.uniformOfFintype (Fin M₁ → Chunk → Offset)).map (·, st') := by
   induction k generalizing u st with
   | zero =>
-    simp only [runProjectedAdaptive, idealAdaptiveView, ProbComp.eval_pure, PMF.pure_bind,
-      PMF.bind_const, PMF.map]
-    rfl
+    simp only [runProjectedAdaptive, idealAdaptiveView, PMF.bind_const, PMF.map, rhl_inline]
   | succ k ih =>
-    simp only [runProjectedAdaptive, idealAdaptiveView, idealAdaptiveStep, pmf_norm,
-      ProbComp.eval_uniform]
-    pmf_swap with p
+    simp only [runProjectedAdaptive, idealAdaptiveView, idealAdaptiveStep, ProbComp.eval_uniform,
+      rhl_inline]
+    rhl_swap left p to_front
+    refine congrArg _ (funext fun p => ?_)
     split_ifs with hk
     · set idx : Fin M₂ := ⟨u p.2.1, hk⟩
       set u' : Chunk → ℕ := Function.update u p.2.1 (u p.2.1 + 1)
@@ -1152,11 +1149,15 @@ private theorem uniform_runProjectedAdaptive_eq_prod {St : Type}
         (fun tq repl bak a => congrArg _ (funext fun sa =>
           runProjectedAdaptive_congr adv k tq.1 u' sa.1
             (fun _ _ _ => rfl) (update_entry_eq_of_le bak u p.2.1 hk a)))]
-      pmf_swap with q sa
+      dsimp only
+      rhl_swap left q to_front
+      rhl_swap left sa after q
+      refine congrArg _ (funext fun q => congrArg _ (funext fun sa => ?_))
       rw [← ih u' sa.1]
-      pmf_swap
-    · pmf_swap with q sa
-      exact ih u sa.1
+      rhl_swap left T' to_front
+    · rhl_swap left q to_front
+      rhl_swap left sa after q
+      exact congrArg _ (funext fun q => congrArg _ (funext fun sa => ih u sa.1))
 
 /-- Adaptive primary-table uniformity conditional on seen server messages (ideal-random-set
 step for [Zhou, Park, Zheng and Shi, Lemma C.2][ZhouParkZhengShi2024], pp. 24–26; PRF-generated
@@ -1171,16 +1172,14 @@ theorem eval_realAdaptiveWithPrimarySets_pianoIdealScheme {St : Type}
       (PMF.uniformOfFintype (Fin M₁ → Chunk → Offset)).bind fun T =>
         (ProbComp.eval (idealAdaptiveView (ProbComp.uniform (Chunk → Offset)) adv k st₀)).map
           fun st => (T, st) := by
-  simp only [realAdaptiveWithPrimarySets, ProbComp.eval_bind, ProbComp.eval_pure]
-  simp_rw [show ∀ h₀ : HintTable M₁ M₂ Chunk Offset,
-      (ProbComp.eval
-        (realAdaptiveFromWithTable (pianoIdealScheme M₁ M₂ Chunk Offset) adv k h₀ st₀)).bind
-        (fun p => PMF.pure (p.1.primarySets, p.2)) =
-      runProjectedAdaptive adv h₀.replOffsets h₀.backupSets k h₀.primarySets h₀.used st₀ from
-      fun h₀ => eval_realAdaptiveFromWithTable_pianoIdealScheme adv k h₀ st₀]
-  simp only [pianoIdealScheme, pmf_norm, ProbComp.eval_uniform, streamPreprocess, streamUpTo,
-    uniform_runProjectedAdaptive_eq_prod, PMF.map]
-  pmf_swap
+  have hproj (h₀ : HintTable M₁ M₂ Chunk Offset) :=
+    eval_realAdaptiveFromWithTable_pianoIdealScheme adv k h₀ st₀
+  simp only [PMF.map, rhl_inline] at hproj
+  simp only [realAdaptiveWithPrimarySets, rhl_inline]
+  simp_rw [hproj]
+  simp only [pianoIdealScheme, ProbComp.eval_uniform, streamPreprocess, streamUpTo,
+    uniform_runProjectedAdaptive_eq_prod, PMF.map, rhl_inline]
+  rhl_swap left x to_front
 
 /-- Ideal-random-set multi-query adaptive perfect privacy step for `pianoIdealScheme` (after
 [Zhou, Park, Zheng and Shi, Definition 3.1 & Theorem C.1 `Real*`][ZhouParkZhengShi2024]); this is
@@ -1198,10 +1197,9 @@ theorem isPerfectlyPrivateWith_pianoIdealScheme :
       ProbComp.eval ((pianoIdealScheme M₁ M₂ Chunk Offset).realAdaptiveView adv db k st₀) =
         (ProbComp.eval (realAdaptiveWithPrimarySets (M₁ := M₁) (M₂ := M₂) adv db k st₀)).map
           Prod.snd := by
-    simp only [Scheme.realAdaptiveView, realAdaptiveWithPrimarySets, pmf_norm,
-      ← eval_map_snd_realAdaptiveFromWithTable, PMF.map]
-  rw [hmarg, eval_realAdaptiveWithPrimarySets_pianoIdealScheme, PMF.map_bind]
-  simp only [PMF.map_comp, Function.comp_def, PMF.bind_const]
+    simp only [Scheme.realAdaptiveView, realAdaptiveWithPrimarySets,
+      ← eval_map_snd_realAdaptiveFromWithTable, PMF.map, rhl_inline]
+  simp only [hmarg, eval_realAdaptiveWithPrimarySets_pianoIdealScheme, rhl_inline, PMF.bind_const]
   exact PMF.map_id _
 
 /-- Ideal-random-set existential adaptive perfect privacy step for `pianoIdealScheme` (not

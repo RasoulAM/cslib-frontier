@@ -13,7 +13,7 @@ public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Algebra.Module.Defs
 import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Foundations.Algebra.Module.ZModPrimeOrder
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -842,9 +842,8 @@ noncomputable def passiveCommitRfcLaw [NeZero q] (hq : 5 ≤ q) (pwe : G) :
 /-- The passive commit transcript law is invariant under swapping the two peers' commits. -/
 theorem passiveCommitFullLaw_swap [NeZero q] (pwe : G) :
     (passiveCommitFullLaw q pwe).map Prod.swap = passiveCommitFullLaw q pwe := by
-  simp only [passiveCommitFullLaw, PMF.map_bind, PMF.map_comp, Function.comp_def, Prod.swap_prod_mk]
-  simp only [PMF.map, Function.comp_def]
-  pmf_swap
+  simp only [passiveCommitFullLaw, PMF.map, rhl_inline, Prod.swap_prod_mk]
+  rhl_swap left x to_front
 
 /-- Bijection `(rand, mask) ↦ commitFull pwe rand mask` from `ZMod q × ZMod q` to `CommitMsg q G`
 in any prime-order group `G` (`Fintype.card G = q`, `pwe ≠ 0`). -/
@@ -877,9 +876,8 @@ theorem commitFullLaw_uniform [Fact q.Prime] [Fintype G]
     commitFullLaw q pwe = PMF.uniformOfFintype (CommitMsg q G) := by
   have hprod : commitFullLaw q pwe =
       (PMF.uniformOfFintype (ZMod q × ZMod q)).map (commitFullEquiv q hcard hpwe) := by
-    rw [← PMF.uniformOfFintype_prod]
-    simp only [commitFullLaw, commitFullEquiv, Equiv.coe_fn_mk, PMF.map_bind, PMF.map_comp,
-      Function.comp_def]
+    simp only [← PMF.uniformOfFintype_prod, commitFullLaw, commitFullEquiv, Equiv.coe_fn_mk,
+      rhl_inline]
   rw [hprod]
   relabel_uniform (commitFullEquiv q hcard hpwe) with p
 
@@ -901,14 +899,9 @@ theorem passiveCommitFullLaw_eq_of_ne_zero [Fact q.Prime] [Fintype G]
 `(ZMod q)ˣ × (ZMod q)ˣ` is within statistical distance `2 / q` of `commitFullLaw q pwe`. -/
 theorem closeTo_commitUnitLaw_commitFullLaw [Fact q.Prime] (pwe : G) :
     CloseTo (commitUnitLaw q pwe) (commitFullLaw q pwe) (2 * (q : ℝ≥0∞)⁻¹) := by
-  have h1 : commitUnitLaw q pwe =
-      ((PMF.uniformOfFintype (ZMod q)ˣ).map Units.val).bind fun r =>
-        ((PMF.uniformOfFintype (ZMod q)ˣ).map Units.val).map fun m => commitFull pwe r m := by
-    simp only [commitUnitLaw, commit, PMF.bind_map, PMF.map_comp, Function.comp_def]
-  rw [h1, commitFullLaw]
   have hu := (closeTo_uniformOfFintype_zmod_units q).symm
-  have hstep := CloseTo.bind hu (fun r _ => hu.map (commitFull pwe r))
-  simpa only [two_mul] using hstep
+  simpa only [commitUnitLaw, commitFullLaw, commit, rhl_inline, two_mul] using
+    CloseTo.bind hu fun r _ => hu.map (commitFull pwe r)
 
 /-- **Unit-to-Full Passive Commit Pair Distance (`≤ 4 / q`):** a two-message passive unit-sampled
 Dragonfly commit transcript is within statistical distance `4 / q` of `passiveCommitFullLaw q pwe`.
@@ -988,9 +981,7 @@ theorem closeTo_commitRfcLaw_commitFullLaw [NeZero q] (hq : 5 ≤ q) (pwe : G) :
   let μ := PMF.uniformOfFintype (ZMod q × ZMod q)
   let ν := PMF.uniformOfFinset S hS
   have hfull : commitFullLaw q pwe = μ.map fun p => commitFull pwe p.1 p.2 := by
-    rw [show μ = (PMF.uniformOfFintype (ZMod q)).bind fun r =>
-        (PMF.uniformOfFintype (ZMod q)).map (r, ·) from (PMF.uniformOfFintype_prod ..).symm]
-    simp only [commitFullLaw, PMF.map_bind, PMF.map_comp, Function.comp_def]
+    simp only [μ, ← PMF.uniformOfFintype_prod, commitFullLaw, rhl_inline]
   have hclose : CloseTo μ ν (μ.toOuterMeasure {p | p ∉ S}) :=
     CloseTo.of_le_off_event {p | p ∉ S} fun p hp => by
       have hpS : p ∈ S := by simpa only [Set.mem_ofPred_eq, not_not] using hp

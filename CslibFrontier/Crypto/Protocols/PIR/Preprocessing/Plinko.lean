@@ -14,7 +14,7 @@ public import Mathlib.Algebra.Ring.BooleanRing
 public import Mathlib.Data.Finset.Sort
 import CslibFrontier.Foundations.Data.Finset.OrderedFilter
 import CslibFrontier.Foundations.Data.List.Finset
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import CslibFrontier.Tactic.UpdateSimp
@@ -905,16 +905,16 @@ theorem eval_step_plinkoScheme {iF : InvertiblePRF Key (Fin (nReg + nBackup)) (F
   cases hcache : st.cache x with
   | some cj =>
     obtain ⟨hadb, -⟩ := hvalid.valid_cache x cj.1 cj.2 hcache
-    simp only [nextState, refreshPlinkoState, hcache, Option.map_some, hadb, pmf_norm,
+    simp only [nextState, refreshPlinkoState, hcache, Option.map_some, hadb, rhl_inline,
       PMF.bind_const]
   | none =>
     rcases hcan with hc | ⟨hget_some, _⟩
-    · simp [hcache] at hc
+    · simp only [hcache, Option.isSome_none, Bool.false_eq_true] at hc
     · obtain ⟨⟨j, P, p, o⟩, hget⟩ := Option.isSome_iff_exists.mp hget_some
       obtain ⟨-, hxP, hox, hp⟩ := hvalid.getHint_spec hcorr hget
       simp only [nextState, refreshPlinkoState, hcache, hget, Option.map_none,
         Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Option.map_some, hp,
-        plinkoReconstruct_plinkoAnswer_eq db x P o _ _ hxP hox, pmf_norm, PMF.bind_const]
+        plinkoReconstruct_plinkoAnswer_eq db x P o _ _ hxP hox, rhl_inline, PMF.bind_const]
 
 /-- Conditional multi-query correctness of `plinkoScheme` under `CanAnswerSeq` (deterministic
 availability core of [Hoover, Patel, Persiano and Yeo, Section 5.2 and
@@ -1013,9 +1013,8 @@ private theorem uniformOfFintype_bind_buildQuery {c w : ℕ} [Fact (Even c)] [Ne
           (PMF.uniformOfFintype (Fin w)).bind fun r =>
             k (buildQuery x P.val o.val b r)) =
       (ProbComp.eval (plinkoSim c w)).bind k := by
-  simp only [plinkoSim, ProbComp.eval_uniform, pmf_norm]
-  pmf_hoist (PMF.uniformOfFintype Bool)
-  rw [PMF.bind_comm]
+  simp only [plinkoSim, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left b before o
   relabel_uniform (queryBlocksEquiv Fact.out x.1) with S
   relabel_uniform (queryOffsetsEquiv x)
 
@@ -1034,8 +1033,7 @@ theorem eval_buildQuery_conditioned_eq_plinkoSim {c w : ℕ} [Fact (Even c)] [Ne
       let r ← ProbComp.uniform (Fin w)
       pure (buildQuery x P.val o.val b r)) =
       ProbComp.eval (plinkoSim c w) := by
-  simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  exact (uniformOfFintype_bind_buildQuery x PMF.pure).trans (PMF.bind_pure _)
+  simpa only [ProbComp.eval_uniform, rhl_inline] using uniformOfFintype_bind_buildQuery x PMF.pure
 
 /-- Idealized stand-in for Plinko (not an implementation of
 [Hoover, Patel, Persiano and Yeo, Section 5.2][HooverPatelPersianoYeo2025]; full-client privacy is
@@ -1072,8 +1070,7 @@ against every adaptive server. -/
 theorem isPerfectlyPrivateWith_plinkoHybridScheme :
     (plinkoHybridScheme c w).IsPerfectlyPrivateWith (plinkoSim c w) :=
   Scheme.isPerfectlyPrivateWith_of_eval_query_snd fun _ x => by
-    simpa only [plinkoHybridScheme, pmf_norm, PMF.map_bind, PMF.pure_map] using
-      eval_buildQuery_conditioned_eq_plinkoSim x
+    simpa only [plinkoHybridScheme, rhl_inline] using eval_buildQuery_conditioned_eq_plinkoSim x
 
 /-- Existential perfect privacy for the idealized stand-in `plinkoHybridScheme` (which has no iPRF,
 keys or hint table; not privacy of `plinkoScheme`, #5736). -/

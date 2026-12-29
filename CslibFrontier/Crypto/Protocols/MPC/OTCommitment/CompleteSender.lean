@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Session
 public import CslibFrontier.Computability.Probabilistic.Oracle
 public import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.EventBind
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Complete corrupted-sender executions
@@ -187,8 +188,7 @@ private theorem eval_realSenderHandler {Output : Type} (k : ℕ) (choices : List
       (fun request st => ProbComp.eval (realSenderHandler k choices request st))
       (fun s => (s, selectedBits s.tables choices))
       (fun request s => by
-        rw [realSenderHandler_selected k choices hchoices request s]
-        simp)
+        simp only [realSenderHandler_selected k choices hchoices request s, rhl_inline])
       program .initial).symm
 
 private theorem eval_idealSenderHandler {Output : Type} (k : ℕ) (choices : List Bool)
@@ -205,9 +205,7 @@ private theorem eval_idealSenderHandler {Output : Type} (k : ℕ) (choices : Lis
       (fun request (s : Session) => PMF.pure ([], s.advance k request))
       (fun request st => ProbComp.eval (idealSenderHandler k choices request st))
       (fun s => (s, s.idealStore k choices (selectedBits s.tables choices)))
-      (fun request s => by
-        rw [idealSenderHandler_store]
-        simp)
+      (fun request s => by simp only [idealSenderHandler_store, rhl_inline])
       program .initial).symm
 
 /-- Real execution factors through the choice-independent complete sender session. The
@@ -219,10 +217,9 @@ theorem eval_completeSenderReal {Output : Type} (k : ℕ)
       let choices ← PMF.uniformOfFintype (Fin k → Bool)
       pure (s.receipt,
         s.observation k (List.ofFn choices) (selectedBits s.tables (List.ofFn choices)), out)) := by
-  simp only [completeSenderReal, ProbComp.eval_bind, ProbComp.eval_pure,
-    BitString.eval_sampleList, BitString.uniformList, PMF.bind_map, Function.comp_def]
-  simp_rw [eval_realSenderHandler k (List.ofFn _) List.length_ofFn, PMF.bind_map]
-  exact PMF.bind_comm _ _ _
+  simp only [completeSenderReal, BitString.eval_sampleList, BitString.uniformList,
+    eval_realSenderHandler k (List.ofFn _) List.length_ofFn, rhl_inline]
+  rhl_swap right choices to_front
 
 /-- The same complete sender session determines ideal execution. The online handler still
 commits at seal, before later commands; this equality only reorders independent private coins. -/
@@ -234,10 +231,9 @@ theorem eval_completeSenderIdeal {Output : Type} (k : ℕ)
       pure (s.receipt, Phased.observe
         (s.idealStore k (List.ofFn choices) (selectedBits s.tables (List.ofFn choices))),
         out)) := by
-  simp only [completeSenderIdeal, ProbComp.eval_bind, ProbComp.eval_pure,
-    BitString.eval_sampleList, BitString.uniformList, PMF.bind_map,
-    eval_idealSenderHandler]
-  exact PMF.bind_comm _ _ _
+  simp only [completeSenderIdeal, BitString.eval_sampleList, BitString.uniformList,
+    eval_idealSenderHandler, rhl_inline]
+  rhl_swap right choices to_front
 
 open scoped ENNReal
 
@@ -291,8 +287,8 @@ theorem completeSender_coupled {Output : Type} (k : ℕ)
     let received := selectedBits s.tables (List.ofFn c)
     pure ((s.receipt, s.observation k (List.ofFn c) received, out),
       (s.receipt, Phased.observe (s.idealStore k (List.ofFn c) received), out))
-  refine ⟨joint, by simp [joint, PMF.map_bind], by simp [joint, PMF.map_bind], ?_⟩
-  simp only [joint, Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure]
+  refine ⟨joint, by simp only [joint, rhl_inline], by simp only [joint, rhl_inline], ?_⟩
+  simp only [joint, rhl_inline]
   refine (Probability.PMF.toOuterMeasure_bind_failure_le _ _ Set.univ _
     ((2 : ℝ≥0∞)⁻¹ ^ (k - k / 2)) fun ⟨out, s⟩ hs _ => ?_).trans (by simp)
   change ((PMF.uniformOfFintype (Fin k → Bool)).map _).toOuterMeasure _ ≤ _

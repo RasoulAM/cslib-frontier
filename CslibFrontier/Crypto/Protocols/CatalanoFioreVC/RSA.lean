@@ -25,6 +25,7 @@ import CslibFrontier.Foundations.Algebra.Group.ZPowCoprime
 import CslibFrontier.Foundations.Data.Nat.ResidueSum
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformEval
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
@@ -1264,9 +1265,8 @@ theorem succProbability_positionBindingGame_le_rsaUnitInversionGame (gen : RSAGe
       Game.coe_succProbability_ennreal, Game.coe_succProbability_ennreal,
       ← ENNReal.inv_mul_le_iff (Nat.cast_ne_zero.mpr hlen.ne') (ENNReal.natCast_ne_top _),
       rsaUnitInversionGame_eq_uniform_challenge, rsaGenWithExponents, dite_eq_left hlen]
-    dsimp only [positionBindingGame, rsaVCSetup, guoVCSetup, rsaGUOSetup, Game.withSetup,
-      positionBindingToRSA, RSADesc.unitResidue]
-    simp only [pmf_norm, PMF.bind_bind, PMF.pure_bind]
+    simp only [positionBindingGame, rsaVCSetup, guoVCSetup, rsaGUOSetup, Game.withSetup,
+      positionBindingToRSA, RSADesc.unitResidue, rhl_inline]
     have hscale {α : Type} (μ : PMF α) (f g : α → PMF Bool)
         (h : ∀ a ∈ μ.support, ((primes n).length : ℝ≥0∞)⁻¹ * f a true ≤ g a true) :
         ((primes n).length : ℝ≥0∞)⁻¹ * (μ.bind f) true ≤ (μ.bind g) true := by
@@ -1276,20 +1276,13 @@ theorem succProbability_positionBindingGame_le_rsaUnitInversionGame (gen : RSAGe
       · simp [ha]
       · simpa only [mul_left_comm (μ a)] using
           mul_le_mul_of_nonneg_left (h a ((PMF.mem_support_iff μ a).mpr ha)) (zero_le (a := μ a))
-    have hcomm {α β γ : Type} (μ : PMF α) (ν : PMF β) (κ : β → PMF γ) (g : α → β → γ → PMF Bool) :
-        (μ.bind fun a => ν.bind fun b => (κ b).bind fun c => g a b c) =
-        (ν.bind fun b => (κ b).bind fun c => μ.bind fun a => g a b c) := by
-      rw [PMF.bind_comm]
-      exact congrArg (PMF.bind _) (funext fun _ => PMF.bind_comm _ _ _)
-    refine hscale (gen n) _ _ fun desc hdesc => le_trans ?_
-      (le_of_eq (congrArg (fun p : PMF Bool => p true) (hcomm
-        (PMF.uniformOfFintype (Fin (primes n).length)) (PMF.uniformOfFintype (ZMod desc.modulus)ˣ)
-        (fun y => ProbComp.eval
-          (A n (derivePublicParams desc.modulus (y : ZMod desc.modulus).val (primes n))))
-        (fun i y eqv => PMF.pure (decide
-          (rsaEval desc.modulus (withExponent desc ((primes n)[i.val]'i.isLt)).e
-            (extractRootMod desc.modulus (y : ZMod desc.modulus).val (primes n) eqv.pos
-              eqv.msg₁ eqv.msg₂ eqv.open₁ eqv.open₂) = (y : ZMod desc.modulus).val)))).symm))
+    refine hscale (gen n) _ _ fun desc hdesc => ?_
+    change _ ≤ ((PMF.uniformOfFintype (Fin (primes n).length)).bind fun i =>
+      (PMF.uniformOfFintype (ZMod desc.modulus)ˣ).bind fun y =>
+        (ProbComp.eval
+          (A n (derivePublicParams desc.modulus (y : ZMod desc.modulus).val (primes n)))).bind
+          fun eqv => _) true
+    rhl_swap right i after eqv
     refine hscale _ _ _ fun y _ => hscale _ _ _ fun eqv _ => ?_
     by_cases hvalid : eqv.isValid
         (derivePublicParams desc.modulus (y : ZMod desc.modulus).val (primes n)) = true
@@ -1302,8 +1295,10 @@ theorem succProbability_positionBindingGame_le_rsaUnitInversionGame (gen : RSAGe
         (Finset.single_le_sum (fun _ _ => zero_le)
           (Finset.mem_univ (⟨eqv.pos, hi⟩ : Fin (primes n).length))))
     · simp [Bool.eq_false_iff.mpr hvalid]
-  · simp [Game.succProbability, positionBindingGame, rsaVCSetup, guoVCSetup, Game.withSetup,
-      pmf_norm, Equivocation.isValid, verifyMod, derivePublicParams, Nat.eq_zero_of_not_pos hlen]
+  · simp only [Game.succProbability, positionBindingGame, rsaVCSetup, guoVCSetup, Game.withSetup,
+      rhl_inline, Equivocation.isValid, verifyMod, derivePublicParams, Nat.eq_zero_of_not_pos hlen,
+      Nat.not_lt_zero, decide_false, Bool.and_false, Bool.false_and, PMF.bind_const,
+      PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero, zero_le]
 
 /-- **Per-parameter reduction bound to standard RSA (`rsaInversionGame`)**: combining
 `succProbability_positionBindingGame_le_rsaUnitInversionGame` with Theorem 10.5
@@ -1395,9 +1390,8 @@ theorem succProbability_positionBindingGame_le_strongRSAGame (setup : ℕ → PM
     (hnd : (primes n).Nodup) (hprimes : ∀ e ∈ primes n, e.Prime) :
     Game.succProbability (positionBindingGame (guoVCSetup setup primes) A n) ≤
       Game.succProbability (strongRSAGame setup (positionBindingToStrongRSA primes A) n) := by
-  dsimp only [positionBindingGame, guoVCSetup, strongRSAGame, Game.withSetup,
-    positionBindingToStrongRSA]
-  simp only [pmf_norm]
+  simp only [positionBindingGame, guoVCSetup, strongRSAGame, Game.withSetup,
+    positionBindingToStrongRSA, rhl_inline]
   refine Game.succProbability_bind_mono_on_support (setup n) fun p _ =>
     Game.succProbability_bind_mono_on_support _ fun eqv _ => ?_
   by_cases hvalid : eqv.isValid (derivePublicParams p.modulus p.base (primes n)) = true
@@ -1513,9 +1507,9 @@ theorem not_positionBinding_of_knownOrder {setup : ℕ → PMF GUOParams} {prime
     refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun pp hpp => ?_
     obtain ⟨p, hp, rfl⟩ := (PMF.mem_support_map_iff ..).mp hpp
     obtain ⟨hN, hag, hcop⟩ := hsupp p hp
-    simp only [pmf_norm]
+    simp only [rhl_inline]
     exact congrArg PMF.pure (isValid_knownOrderEquivocator hN hpos he1 hag hcop)
-  simp [Game.succProbability, heq]
+  simp only [Game.succProbability, heq, PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one, le_refl]
 
 /-! ### Positive and boundary validation witnesses -/
 

@@ -10,13 +10,12 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.MultiWordForgerCertificate
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.MultiWordCertificates
-import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Realizing `fMultiSyncSigWord` from EUF-CMA signatures over `fMultiSyncNet`
@@ -230,13 +229,13 @@ private theorem runWith_tagSign_mapM_query {n : ℕ} (S : WordSignatureScheme) (
             (spec := fun _ : Unit × List Bool => List Bool) ((), m)) qd =
         (msgs.mapM ((taggedWordSig S k).sign sk)).eval.map
           fun sigs => (sigs, (msgs.map (tagSyncSigMsg k)).reverse ++ qd)
-  | [], _ => by simp [ProbOracleComp.runWith_pure]
+  | [], _ => by
+    simp only [List.mapM_nil, List.map_nil, List.reverse_nil, List.nil_append,
+      ProbOracleComp.runWith_pure, rhl_inline]
   | m :: ms, qd => by
-    simp only [List.mapM_cons, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, tagSignStep, signStep_eq, taggedWordSig,
-      ProbComp.eval_bind, ProbComp.eval_pure,
-      runWith_tagSign_mapM_query S sk k ms, PMF.bind_map, PMF.map_bind, PMF.pure_map,
-      Function.comp_def, List.map_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+    simp only [List.mapM_cons, tagSignStep, signStep_eq, taggedWordSig,
+      runWith_tagSign_mapM_query S sk k ms, runWith_norm, rhl_inline, List.map_cons,
+      List.reverse_cons, List.append_assoc, List.singleton_append]
 
 private theorem runWith_tagSign_mapM_sample {n : ℕ} (S : WordSignatureScheme)
     (sk sk' : List Bool) (k : MultiBCSid n) :
@@ -245,11 +244,9 @@ private theorem runWith_tagSign_mapM_sample {n : ℕ} (S : WordSignatureScheme)
           (msgs.mapM fun m => (ProbOracleComp.sample ((taggedWordSig S k).sign sk' m) :
             FunctionOracleComp Unit (List Bool))) qd =
         (msgs.mapM ((taggedWordSig S k).sign sk')).eval.map fun sigs => (sigs, qd)
-  | [], _ => by simp [ProbOracleComp.runWith_pure]
+  | [], _ => by simp only [List.mapM_nil, ProbOracleComp.runWith_pure, rhl_inline]
   | m :: ms, qd => by
-    simp only [List.mapM_cons, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-      ProbOracleComp.runWith_pure, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_map,
-      PMF.map_bind, PMF.pure_map, Function.comp_def, runWith_tagSign_mapM_sample S sk sk' k ms]
+    simp only [List.mapM_cons, runWith_tagSign_mapM_sample S sk sk' k ms, runWith_norm, rhl_inline]
 
 private theorem taggedSessStep_eq {n : ℕ} (S : WordSignatureScheme) (rounds : ℕ)
     (C : Finset (Fin n)) (target : Fin n) (keys : Fin n → SyncSigKeyPair) (k : MultiBCSid n)
@@ -269,41 +266,45 @@ private theorem taggedSessStep_eq {n : ℕ} (S : WordSignatureScheme) (rounds : 
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rcases sq with ⟨i, x⟩ | _ | ⟨⟨i⟩⟩ | subQ
     · by_cases hi : i ∈ C
-      · cases x <;> simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
-          syncSigNextSigned, syncSigNextLatch, hi, ProbOracleComp.runWith_pure]
+      · cases x <;> simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
+          syncSigNextSigned, syncSigNextLatch, hi, not_true_eq_false, false_and, Option.isSome_none,
+          Bool.false_eq_true, ↓reduceIte, List.nil_append, ProbOracleComp.runWith_pure, rhl_inline]
       · cases x with
         | readInbox =>
-          simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep, syncSigNextSigned,
-            syncSigNextLatch, hi, ProbOracleComp.runWith_pure]
+          simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
+            syncSigNextSigned, syncSigNextLatch, hi, Option.isSome_none, Bool.false_eq_true,
+            ↓reduceIte, List.nil_append, ProbOracleComp.runWith_pure, rhl_inline]
         | sendRound r chains =>
           by_cases hc : r = fnet.currentRound ∧ fnet.currentRound < rounds ∧ fnet.ready i = false
           · simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
               syncSigNextSigned, syncSigNextLatch, hi, not_false_eq_true, hc, and_self, true_and,
               Option.isSome_none, Bool.false_eq_true, ↓reduceIte, signRoundBatch, signRoundBatchM,
-              ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_pure,
-              hpk i]
+              runWith_norm, hpk i]
             by_cases ht : i = target
             · subst ht
-              simp only [↓reduceIte, runWith_tagSign_mapM_query, ProbComp.eval_map, PMF.bind_map,
-                PMF.map_comp, Function.comp_def, List.map_map]
-              exact PMF.bind_pure_comp _ _
+              simp only [↓reduceIte, runWith_tagSign_mapM_query, List.map_map, PMF.map,
+                Prod.map_apply, id_eq, rhl_inline]
             · have hsk : (fks i).sk = (keys i).sk := by
                 dsimp only at hk
                 rw [hk, Function.update_of_ne ht]
-              simp only [ht, ↓reduceIte, runWith_tagSign_mapM_sample, hsk, ProbComp.eval_map,
-                PMF.bind_map, PMF.map_comp, Function.comp_def, List.nil_append]
-              exact PMF.bind_pure_comp _ _
+              simp only [ht, ↓reduceIte, runWith_tagSign_mapM_sample, hsk, List.nil_append, PMF.map,
+                Prod.map_apply, id_eq, rhl_inline]
           · have hc' : ¬(r = fnet.currentRound ∧ fnet.currentRound < rounds ∧
                 fnet.ready i = false ∧ i = target) := fun ⟨h1, h2, h3, _⟩ => hc ⟨h1, h2, h3⟩
-            simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep, syncSigNextSigned,
-              syncSigNextLatch, hi, hc, hc', ProbOracleComp.runWith_pure]
-    · simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigNextSigned, syncSigNextLatch,
-        ProbOracleComp.runWith_pure]
-    · by_cases hi : i ∈ C <;> simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
-        syncSigNextSigned, syncSigNextLatch, hi, hpk i, ProbOracleComp.runWith_pure]
+            simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep,
+              syncSigNextSigned, syncSigNextLatch, hi, hc, hc', and_false, Option.isSome_none,
+              Bool.false_eq_true, ↓reduceIte, List.nil_append, ProbOracleComp.runWith_pure,
+              rhl_inline]
+    · simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigNextSigned, syncSigNextLatch,
+        Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.nil_append,
+        ProbOracleComp.runWith_pure, rhl_inline]
+    · by_cases hi : i ∈ C <;> simp only [syncSigForgeLive, syncSigRoutedProtoStep,
+        syncSigProtocolStep, syncSigNextSigned, syncSigNextLatch, hi, hpk i, Option.isSome_none,
+        Bool.false_eq_true, ↓reduceIte, List.nil_append, ProbOracleComp.runWith_pure, rhl_inline]
     · rcases subQ with _ | (_ | _ | _ | _) <;>
-        simp [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep, syncSigNextSigned,
-          syncSigNextLatch, ProbOracleComp.runWith_pure]
+        simp only [syncSigForgeLive, syncSigRoutedProtoStep, syncSigProtocolStep, syncSigNextSigned,
+          syncSigNextLatch, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.nil_append,
+          ProbOracleComp.runWith_pure, rhl_inline]
   · cases hln
 
 private structure MForgeInv {n : ℕ} (S : WordSignatureScheme) (C : Finset (Fin n))
@@ -336,7 +337,8 @@ private theorem mForgeStep_map_fst {n : ℕ} (S : WordSignatureScheme) (rounds c
   rcases t with ⟨s, qd⟩
   dsimp only [mForgeStep, multiSyncSigForgeMachine, StateT.run, mLocalForgeStep]
   cases hln : s.latch with
-  | some _ => simp [ProbOracleComp.runWith_pure]
+  | some _ => simp only [Option.isSome_some, ↓reduceIte, ProbOracleComp.runWith_pure, rhl_inline,
+      Prod.map_apply, id_eq]
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rcases q with ⟨i, k, x⟩ | _ | nq <;> dsimp only
@@ -346,19 +348,20 @@ private theorem mForgeStep_map_fst {n : ℕ} (S : WordSignatureScheme) (rounds c
           (y.1.1.map (filterSyncSigOut msgCap), s.updateSession k y.1.2))
           (taggedSessStep_eq S rounds C target keys k (.inl (i, x)) (s.getSession C k) qd
             (h.sessKeys k) (h.noSessLatch hln k))
-        simp only [PMF.map_comp, Function.comp_def, Prod.map_apply, id_eq] at he ⊢
+        simp only [rhl_inline, Prod.map_apply, id_eq] at he ⊢
         exact he
-      · simp [hg, ProbOracleComp.runWith_pure]
-    · simp [ProbOracleComp.runWith_pure]
+      · simp only [hg, ↓reduceIte, ProbOracleComp.runWith_pure, rhl_inline, Prod.map_apply, id_eq]
+    · simp only [ProbOracleComp.runWith_pure, rhl_inline, Prod.map_apply, id_eq]
     · by_cases hg : multiSyncSigNetQFits C cap nq = true
       · let p := multiSyncSigFullNetQEquiv n nq
         rw [ite_eq_left hg, ite_eq_left hg, ProbOracleComp.runWith_map]
         have he := congrArg (PMF.map fun y => (y.1.1, s.updateSession p.1 y.1.2))
           (taggedSessStep_eq S rounds C target keys p.1 (.inr (.inr p.2))
             (s.getSession C p.1) qd (h.sessKeys p.1) (h.noSessLatch hln p.1))
-        simp only [PMF.map_comp, Function.comp_def, Prod.map_apply, id_eq] at he ⊢
+        simp only [rhl_inline, Prod.map_apply, id_eq] at he ⊢
         exact he
-      · simp [hg, ProbOracleComp.runWith_pure]
+      · simp only [hg, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_pure, rhl_inline,
+          Prod.map_apply, id_eq]
 
 private theorem routedProtoStep_honestPk {n : ℕ} {S : WordSignatureScheme} {sd : Fin n}
     {rounds : ℕ} {C : Finset (Fin n)} {keys : Fin n → SyncSigKeyPair} {sq : SExecQ n}
@@ -403,8 +406,7 @@ private theorem taggedSessStep_inv {n : ℕ} (S : WordSignatureScheme) (rounds :
     MForgeInv S C target keys (s.updateSession k fs', qd') := by
   have hfsl := h.noSessLatch hln k
   rw [taggedSessStep_eq S rounds C target keys k sq _ qd (h.sessKeys k) hfsl] at hm
-  simp only [sLocalForgeStep, PMF.map_comp, Function.comp_def, PMF.mem_support_map_iff,
-    Prod.mk.injEq] at hm
+  simp only [sLocalForgeStep, rhl_inline, PMF.mem_support_map_iff, Prod.mk.injEq] at hm
   obtain ⟨⟨r₀, net'⟩, hr₀, ⟨-, rfl⟩, rfl⟩ := hm
   have hpk' := routedProtoStep_honestPk (h.honestPk k) hr₀
   refine ⟨h.keysEq, fun k' => ?_, fun hl' k' => ?_, fun k' j hj => ?_,
@@ -522,14 +524,13 @@ private theorem map_runWith_mForgeStep_eq_frozen {n : ℕ} (S : WordSignatureSch
       have hm := congrArg (PMF.map fun x : MultiSyncSigExecSpec n q × MultiSyncSigForgeState n =>
         (x.1, (x.2.getSession C, x.2.latch)))
         (mForgeStep_map_fst S rounds cap msgCap C target keys q t ht)
-      simp only [PMF.map_comp, Function.comp_def] at hm
+      simp only [rhl_inline] at hm
       refine hm.trans ?_
       dsimp only [mLocalForgeStep, mForgeViewStep, repF]
       split_ifs
-      · simp
+      · simp only [rhl_inline]
       · rcases q with ⟨_, _, _⟩ | _ | _ <;> dsimp only <;> try split_ifs
-        all_goals
-          simp only [PMF.map_comp, PMF.pure_map, Function.comp_def, getSession_updateSession]
+        all_goals simp only [rhl_inline, getSession_updateSession]
         all_goals rfl)
     P ({ keys := keys₀ }, []) (mForgeInv_init S C target keys)
   have h2 := ProbOracleComp.runWith_map_state
@@ -545,16 +546,14 @@ private theorem map_runWith_mForgeStep_eq_frozen {n : ℕ} (S : WordSignatureSch
       dsimp only [multiSyncSigFrozenStep, multiSyncSigRealStep, multiSyncSigLiftJointStep,
         mForgeViewStep, repJ, sLocalForgeStep, syncSigRealStep]
       split_ifs
-      · simp
+      · simp only [rhl_inline]
       · rcases q with ⟨_, _, _⟩ | _ | _ <;> dsimp only <;> try split_ifs
-        all_goals
-          simp only [PMF.map_comp, PMF.pure_map, Function.comp_def,
-            MultiSyncSigJointState.updateSession, hu]
+        all_goals simp only [rhl_inline, MultiSyncSigJointState.updateSession, hu]
         all_goals rfl)
     P (multiSyncSigJointInit C)
   have ha := congrArg (PMF.map fun x : Bool × MForgeView n => x.2.2) h1
   have hb := congrArg (PMF.map fun x : Bool × MForgeView n => x.2.2) h2
-  simp only [PMF.map_comp, Function.comp_def, repF, repJ] at ha hb
+  simp only [rhl_inline, repF, repJ] at ha hb
   exact ha.trans hb.symm
 
 /-! ### Concrete `(n - C.card)`-loss EUF-CMA advantage bounds -/
@@ -598,23 +597,22 @@ private theorem sum_eufCmaGame_forgerAt_eq {n : ℕ} (S : WordSignatureScheme) (
         (S.eufCmaGame (multiSyncSigForger S n rounds cap msgCap C Z draw) κ).eval true from
     this _ rfl
   rintro (_ | ⟨d, tl⟩) hhs
-  · simp
+  · simp only [List.length_nil, Finset.univ_eq_empty, Finset.sum_empty, Nat.cast_zero, zero_mul]
   · have hgame : (S.eufCmaGame (multiSyncSigForger S n rounds cap msgCap C Z draw) κ).eval =
         (PMF.uniformOfFintype (Fin (tl.length + 1))).bind fun idx =>
           (S.eufCmaGame (multiSyncSigForgerAt S n rounds cap msgCap C Z draw
             ((d :: tl).getD idx.val d)) κ).eval := by
-      simp only [eval_eufCmaGame_eq, multiSyncSigForger, hhs, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_sample, ProbComp.eval_unifFin, PMF.map_bind, PMF.bind_map,
-        Function.comp_def]
-      exact PMF.bind_comm _ _ _
+      simp only [eval_eufCmaGame_eq, multiSyncSigForger, hhs, ProbComp.eval_unifFin, runWith_norm,
+        rhl_inline]
+      rhl_swap right kp to_front
     rw [hgame, PMF.bind_apply, tsum_fintype]
     simp only [List.length_cons, PMF.uniformOfFintype_apply, Fintype.card_fin, ← Finset.mul_sum,
       ← mul_assoc]
     rw [ENNReal.mul_inv_cancel (by exact_mod_cast Nat.succ_ne_zero tl.length)
       (ENNReal.natCast_ne_top _), one_mul]
     exact Finset.sum_congr rfl fun idx _ => by
-      simp [List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem (show idx.val < (d :: tl).length from idx.isLt)]
+      simp only [List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem (show idx.val < (d :: tl).length from idx.isLt), Option.getD_some]
 
 private theorem eval_eufCmaGame_forgerAt {n : ℕ} (S : WordSignatureScheme) (rounds : ℕ)
     (cap msgCap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin n)) (Z : MForgeEnv n)
@@ -625,8 +623,7 @@ private theorem eval_eufCmaGame_forgerAt {n : ℕ} (S : WordSignatureScheme) (ro
   rw [eval_eufCmaGame_eq]
   have hres : (S.keyGen κ).eval.bind (fun kp => (sampleHonestKeys S n κ C).eval.map fun keys =>
       Function.update keys target ⟨kp.1, kp.2⟩) = (sampleHonestKeys S n κ C).eval := by
-    simpa only [sampleHonestKeys, ht, ↓reduceIte, ProbComp.eval_map, PMF.bind_map,
-      Function.comp_def] using ProbComp.eval_bind_pi_update
+    simpa only [sampleHonestKeys, ht, ↓reduceIte, rhl_inline] using ProbComp.eval_bind_pi_update
       (fun i : Fin n => if i ∈ C then pure ⟨[], []⟩
         else (fun p => (⟨p.1, p.2⟩ : SyncSigKeyPair)) <$> S.keyGen κ) target
   have hL : ∀ kp : List Bool × List Bool,
@@ -636,20 +633,19 @@ private theorem eval_eufCmaGame_forgerAt {n : ℕ} (S : WordSignatureScheme) (ro
       (draw κ).eval.bind fun z => (sampleHonestKeys S n κ C).eval.bind fun keys =>
         mForgeWin S rounds (cap κ) (msgCap κ) C (Function.update keys target ⟨kp.1, kp.2⟩)
           (Z κ z) target := fun kp => by
-    simp only [multiSyncSigForgerAt, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-      ProbOracleComp.runWith_pure, PMF.map_bind, PMF.bind_map, Function.comp_def]
+    simp only [multiSyncSigForgerAt, runWith_norm, rhl_inline]
     refine congrArg (PMF.bind _) (funext fun z => congrArg (PMF.bind _) (funext fun keys => ?_))
     have hr := congrArg (PMF.map fun ⟨⟨msg, sig⟩, queried⟩ =>
         !queried.contains msg && S.verify kp.1 msg sig)
       (runWith_mForgeMachine_eq S rounds (cap κ) (msgCap κ) C target kp.2
         { keys := Function.update keys target ⟨kp.1, []⟩ } (Z κ z))
-    simp only [PMF.map_bind, PMF.map_comp, Function.comp_def, mForgeWin,
-      Function.update_self, Function.update_idem] at hr ⊢
+    simp only [rhl_inline, mForgeWin, Function.update_self, Function.update_idem] at hr ⊢
     exact (congrArg (PMF.bind _) (funext fun a => by
       cases a.1.2.latch <;> rfl)).trans hr
   simp_rw [hL]
-  pmf_swap with z
-  simpa only [PMF.bind_bind, PMF.bind_map, Function.comp_def] using
+  rhl_swap left z to_front
+  refine congrArg (PMF.bind _) (funext fun z => ?_)
+  simpa only [rhl_inline] using
     congrArg (fun μ => μ.bind (mForgeWin S rounds (cap κ) (msgCap κ) C · (Z κ z) target)) hres
 
 private theorem frozen_bad_le_sum_forgerAt {n : ℕ} (S : WordSignatureScheme)
@@ -827,8 +823,7 @@ private theorem mForgeStep_sim_real {n κ : ℕ} (S : WordSignatureScheme) (roun
     obtain ⟨rfl, hs⟩ := Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hm')
     simp [hs])
   all_goals
-    simp only [sLocalForgeStep, PMF.map_comp, Function.comp_def, PMF.mem_support_map_iff,
-      Prod.mk.injEq] at hm'
+    simp only [sLocalForgeStep, rhl_inline, PMF.mem_support_map_iff, Prod.mk.injEq] at hm'
     obtain ⟨⟨r₀, net₀⟩, hr₀, rfl, hs⟩ := hm'
     rw [ProbComp.eval_map, PMF.mem_support_map_iff]
     exact ⟨(r₀, net₀), hr₀, Prod.ext rfl (by simp only [← hs, toProtoNet,
@@ -867,8 +862,7 @@ private theorem eval_eufCmaGame_forgerAt_window {n : ℕ} [NeZero n] (S : WordSi
         ⟨_, mForgeStep_sim_real S rounds cap msgCap C target bk q hi hl hm, rfl⟩)
     (fun _ _ hl _ _ hm => by
       simp only [mForgeStep, multiSyncSigForgeMachine, StateT.run, Option.ne_none_iff_isSome.mp hl,
-        ↓reduceIte, ProbOracleComp.runWith_pure, PMF.pure_map, PMF.mem_support_pure_iff,
-        Prod.mk.injEq] at hm
+        ↓reduceIte, runWith_norm, rhl_inline, PMF.mem_support_pure_iff, Prod.mk.injEq] at hm
       exact hm.2 ▸ ⟨hl, rfl⟩)
     ({ keys := Function.update bk.keys target ⟨(bk.keys target).pk, []⟩ }, []) rfl
     (mForgeInv_init S C target bk.keys) rfl
@@ -879,7 +873,7 @@ private theorem eval_eufCmaGame_forgerAt_window {n : ℕ} [NeZero n] (S : WordSi
   have hp := congrArg (PMF.map fun y : Option (MultiSyncSigLatch n) × List (List Bool) =>
     !y.2.contains (multiForgeOut target y.1).1 &&
       S.verify (bk.keys target).pk (multiForgeOut target y.1).1 (multiForgeOut target y.1).2) hwin
-  simp only [PMF.map_comp, Function.comp_def] at hp
+  simp only [rhl_inline] at hp
   exact hp
 
 /-- Exact dyadic-scaled success-probability equality between `multiSyncSigForger` and its strict
@@ -917,24 +911,20 @@ theorem succProbability_eufCmaGame_multiSyncSigCutForger {n : ℕ} [NeZero n]
         (multiSyncSigCutForger S n rounds cap msgCap C Z draw sigBound replyCap) κ).eval =
       (PMF.uniformOfFintype (Fin (dyadicSize hs.length))).bind fun j =>
         if j.val < hs.length then μW else PMF.pure false := by
-    simp only [μW, eval_eufCmaGame_eq, multiSyncSigCutForger, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_sample, ProbComp.eval_sampleDyadicIndex, PMF.bind_map, PMF.map_bind,
-      Function.comp_def]
-    pmf_swap with j
+    simp only [μW, eval_eufCmaGame_eq, multiSyncSigCutForger, ProbComp.eval_sampleDyadicIndex,
+      runWith_norm, rhl_inline]
+    rhl_swap left a to_front
+    refine congrArg (PMF.bind _) (funext fun j => ?_)
     by_cases hj : j.val < hs.length
     · simp only [hj, show j.val < (honestSignersList C).length from hj, ↓reduceIte,
         ProbOracleComp.runWith_simulate]
       refine PMF.bind_congr_on_support _ _ _ fun kp hkp => congrArg (PMF.map _)
         (congrArg (fun o => ProbOracleComp.runWith o _ []) (funext fun req => funext fun qd => ?_))
-      simp only [syncSigCutTargetSign, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-        signStep_eq, PMF.map_comp, Function.comp_def]
+      simp only [syncSigCutTargetSign, signStep_eq, runWith_norm, rhl_inline]
       exact PMF.bind_congr_on_support _ _ _ fun sig hsig => by
-        simp [List.take_of_length_le (hsigBound kp hkp req.2 sig hsig)]
-    · simp only [hj, ↓reduceIte, hs, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-        signStep_eq, PMF.map_comp, PMF.bind_map, PMF.pure_map, Function.comp_def,
-        Prod.map_apply, id_eq, List.contains_cons, beq_self_eq_true, Bool.true_or, Bool.not_true,
-        Bool.false_and, PMF.bind_const]
+        simp only [Function.comp_apply, List.take_of_length_le (hsigBound kp hkp req.2 sig hsig)]
+    · simp only [hj, ↓reduceIte, hs, signStep_eq, runWith_norm, rhl_inline, List.contains_cons,
+        beq_self_eq_true, Bool.true_or, Bool.not_true, Bool.false_and, PMF.bind_const]
   simp only [Game.succProbability, ← ENNReal.toNNReal_natCast, ← ENNReal.toNNReal_mul]
   refine congrArg ENNReal.toNNReal ?_
   rw [hlaw, PMF.bind_apply, tsum_fintype, ← length_honestSignersList C]

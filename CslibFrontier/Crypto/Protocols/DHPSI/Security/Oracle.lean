@@ -15,13 +15,12 @@ import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -143,7 +142,8 @@ private theorem runWith_dhpsiZModOracle_eq (F : DecodablePrimeOrderGroupFamily) 
   intro q s
   have hlu := List.lookup_map_snd s (fun t : ZMod (F.order d) => F.encode d (t • F.generator d)) q
   rcases h : s.lookup q with _ | t <;>
-    simp [dhpsiZModOracle, dhpsiROOracle, dhpsiEncodeCache, memoize, hlu, h, pmf_norm]
+    simp only [dhpsiZModOracle, dhpsiROOracle, dhpsiEncodeCache, memoize, hlu, h, Option.map_none,
+      Option.map_some, List.map_cons, rhl_inline]
 
 /-- Combined adaptive input-selection and canonical hash-query prefix program. -/
 @[expose] noncomputable def dhpsiPrefixComp (F : DecodablePrimeOrderGroupFamily)
@@ -737,13 +737,13 @@ private theorem memoize_bind_comm_lookup {Query Digest γ : Type} [BEq Query] [L
   · subst h12
     rfl
   · have h21 : q₂ ≠ q₁ := Ne.symm h12
-    rcases h₁ : c.lookup q₁ with _ | v₁ <;> rcases h₂ : c.lookup q₂ with _ | v₂
-    · simp only [memoize, h₁, h₂, List.lookup_cons_of_ne h21, List.lookup_cons_of_ne h12, pmf_norm]
-      pmf_swap with w v
-      exact hk _ _ (lookup_cons_cons_comm h12 w v c)
-    · simp only [memoize, h₁, h₂, List.lookup_cons_of_ne h21, pmf_norm]
-    · simp only [memoize, h₁, h₂, List.lookup_cons_of_ne h12, pmf_norm]
-    · simp only [memoize, h₁, h₂, pmf_norm]
+    rcases h₁ : c.lookup q₁ with _ | v₁ <;> rcases h₂ : c.lookup q₂ with _ | v₂ <;>
+      simp only [memoize, h₁, h₂, List.lookup_cons_of_ne h21, List.lookup_cons_of_ne h12,
+        rhl_inline]
+    change _ = (ν q₂).bind fun v => _
+    rhl_swap right value to_front
+    exact congrArg _ (funext fun v => congrArg _ (funext fun w =>
+      hk _ _ (lookup_cons_cons_comm h12 w v c)))
 
 private theorem runWith_dhpsiROOracle_hashList_cons_snd (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (x : List Bool) (ls : List (List Bool))
@@ -753,8 +753,7 @@ private theorem runWith_dhpsiROOracle_hashList_cons_snd (F : DecodablePrimeOrder
       (dhpsiROOracle F d ((), x) c).bind fun r =>
         (ProbOracleComp.runWith (dhpsiROOracle F d) (dhpsiHashListComp (dhpsiHashLen F d) ls)
           r.2).map Prod.snd := by
-  simp_rw [← PMF.bind_pure_comp]
-  simp only [dhpsiHashListComp, List.mapM_cons, runWith_norm, pmf_norm, Prod.map, id_def]
+  simp only [dhpsiHashListComp, List.mapM_cons, PMF.map, runWith_norm, rhl_inline]
 
 private theorem runWith_dhpsiROOracle_queryOne_comm_list (F : DecodablePrimeOrderGroupFamily)
     (d : F.Desc) (q : Unit × List Bool) (l : List (List Bool))
@@ -767,9 +766,9 @@ private theorem runWith_dhpsiROOracle_queryOne_comm_list (F : DecodablePrimeOrde
       ((ProbOracleComp.runWith (dhpsiROOracle F d) (dhpsiHashListComp (dhpsiHashLen F d) l) c).bind
         fun s => (dhpsiROOracle F d q s.2).bind fun r => k r.2) := by
   induction l generalizing c with
-  | nil => simp [dhpsiHashListComp, runWith_norm]
+  | nil => simp only [dhpsiHashListComp, List.mapM_nil, runWith_norm, rhl_inline]
   | cons y ys ih =>
-    simp only [dhpsiHashListComp, List.mapM_cons, runWith_norm, pmf_norm, Prod.map, id_def]
+    simp only [dhpsiHashListComp, List.mapM_cons, runWith_norm, rhl_inline]
     have hswap := memoize_bind_comm_lookup (fun _ : Unit × List Bool =>
       (PMF.uniformOfFintype (ZMod (F.order d))).map fun t => F.encode d (t • F.generator d))
       q ((), y) c (fun st => (ProbOracleComp.runWith (dhpsiROOracle F d)
@@ -800,10 +799,10 @@ private theorem runWith_dhpsiROOracle_queryHashes_comm (F : DecodablePrimeOrderG
   induction l₁ with
   | nil =>
     intro c
-    simp [dhpsiHashListComp, runWith_norm]
+    simp only [dhpsiHashListComp, List.mapM_nil, runWith_norm, rhl_inline]
   | cons x l₁ ih =>
     intro c
-    simp only [dhpsiHashListComp, List.mapM_cons, runWith_norm, pmf_norm, Prod.map, id_def]
+    simp only [dhpsiHashListComp, List.mapM_cons, runWith_norm, rhl_inline]
     simp_rw [ih]
     exact runWith_dhpsiROOracle_queryOne_comm_list F d ((), x) (dhpsiCanonWords ys) c _
       (fun _ _ h =>
@@ -897,16 +896,14 @@ theorem runWith_dhpsiROOracle_queryHashes_filter_of_pairs (F : DecodablePrimeOrd
   induction ls with
   | nil =>
     intro c _
-    simp [dhpsiHashListComp, runWith_norm]
+    simp only [List.filter_nil, dhpsiHashListComp, List.mapM_nil, runWith_norm, rhl_inline]
   | cons x ls ih =>
     intro c hc
     by_cases hx : x ∈ keep
     · rcases Option.isSome_iff_exists.mp (hc x hx) with ⟨v, hv⟩
       simp only [List.filter_cons, hx, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [runWith_dhpsiROOracle_hashList_cons_snd,
-        show dhpsiROOracle F d ((), x) c = PMF.pure (v, c) by simp [dhpsiROOracle, memoize, hv],
-        PMF.pure_bind]
-      exact ih c hc
+      rw [runWith_dhpsiROOracle_hashList_cons_snd]
+      simpa only [dhpsiROOracle, memoize, hv, rhl_inline] using ih c hc
     · simp only [List.filter_cons, hx, decide_false, Bool.not_false, ↓reduceIte]
       rw [runWith_dhpsiROOracle_hashList_cons_snd, runWith_dhpsiROOracle_hashList_cons_snd]
       refine Probability.PMF.bind_congr_on_support _ _ _ fun ⟨w, st'⟩ hm => ih st' fun z hz => ?_
@@ -1015,9 +1012,8 @@ theorem advantage_bind_dhpsiSampleRandElems_le (F : DecodablePrimeOrderGroupFami
   have h1 : ProbComp.eval (dhpsiSampleRandElems F n d count) =
       (PMF.iid (ProbComp.eval (F.sampleExp n d)) count).map fun f =>
         List.ofFn fun i => F.encode d ((f i : ZMod (F.order d)) • F.generator d) := by
-    unfold dhpsiSampleRandElems
-    rw [ProbComp.eval_replicate_iid, ProbComp.eval_map, PMF.iid_map, PMF.map_comp]
-    simp only [Function.comp_def, dhpsiSimBlindWord_encode]
+    simp only [dhpsiSampleRandElems, ProbComp.eval_replicate_iid, PMF.iid_map, rhl_inline,
+      dhpsiSimBlindWord_encode]
   rw [h1, PMF.iid_map, PMF.bind_map, PMF.bind_map]
   exact F.advantage_bind_iid_sampleExp_le n d count fun f =>
     k (List.ofFn fun i => F.encode d (f i • F.generator d))

@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Protocols.Ligero.UnindexedLeafIOP
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Tactic.GameHop.UntilBad
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Tactic.NormNum
@@ -526,16 +526,17 @@ theorem unindexed_fixed_inj_nonce_eq_overlay [Field F] [DecidableEq F] [Fintype 
   have hkinj := encUnindexedLeaf_injective_of_nonce_inj codec.colEnc (ligeroHonestCol m0 V) hnu
   rw [hinit]
   dsimp only [bcsProveUnindexedExposed, unindexedOverlayAtChal]
-  simp only [Probability.PMF.monad_bind_eq_bind, runWith_bind, runWith_bcs_liftLeft,
-    runWith_pi_query_empty σ n _ hkinj, runWith_bcsFsLoop_presample, runWith_pure, pmf_norm]
-  pmf_swap with chals y
+  simp only [runWith_bind, runWith_bcs_liftLeft, runWith_pi_query_empty σ n _ hkinj,
+    runWith_bcsFsLoop_presample, rhl_inline]
+  rhl_swap right y to_front
+  peel_binds y chals
   have hsum : ∀ (c' ov : Cache MerkleHashSpec)
         (cFS : Cache (BCSFSSpec (ComposedStmt F μ dSc m nLin nQuad w n k α)
           (ComposedChal F m nLin nQuad n rRep t))),
       cacheOverlay (Cache.sum c' cFS) (Cache.sum ov (fun _ => none)) =
         Cache.sum (cacheOverlay c' ov) cFS :=
     fun _ _ _ => funext fun | .inl _ => rfl | .inr _ => rfl
-  simp_rw [hsum]
+  simp only [hsum]
   refine Eq.trans ?_ ((congrArg (PMF.bind · fun pc =>
       (runWith (answer (bcsOracleDist _ _ σ)) (D pc.1)
         (Cache.sum pc.2 (bcsProgramFS x pc.1.roots chals))).map Prod.fst)
@@ -573,12 +574,9 @@ theorem unindexed_overlay_step_closeTo_of_card [Field F] [DecidableEq F] [Fintyp
     (fun _ => BitString nonceBits)).symm
   have hsplit : (PMF.uniformOfFintype _).map eSplit =
       PMF.uniformOfFintype (Fin n → BitString nonceBits) := by relabel_uniform eSplit
-  rw [← hsplit, PMF.bind_map, ← uniformOfFintype_prod, PMF.bind_bind]
-  dsimp only [unindexedOverlayAtChal, unindexedRunFromView, Function.comp_def]
-  simp only [Probability.PMF.monad_bind_eq_bind]
+  simp only [← hsplit, ← uniformOfFintype_prod, unindexedOverlayAtChal, unindexedRunFromView,
+    rhl_inline]
   peel_binds openNu
-  rw [PMF.bind_map]
-  dsimp only [Function.comp_def]
   have ho : ∀ unopNu (s : ↥S), eSplit (openNu, unopNu) s.val = openNu s := fun _ s => by
     simp only [eSplit, Equiv.piEquivPiSubtypeProd_symm_apply, s.property, ↓reduceDIte]
   have hu : ∀ unopNu (u : {i : Fin n // i ∉ S}), eSplit (openNu, unopNu) u.val = unopNu u :=
@@ -628,7 +626,8 @@ theorem unindexed_bcsProve_closeTo_view [Field F] [DecidableEq F] [Fintype F] [N
       ((PMF.uniformOfFintype (Fin (μ + 3) → ComposedChal F m nLin nQuad n rRep t)).bind fun chals =>
         unindexedRunFromView codec d x chals (mkUnindexedView x V m0 chals) D)
       (((q_MT * n : ℕ) : ℝ≥0∞) / 2 ^ nonceBits) := by
-    dsimp only [hyb]; rw [PMF.bind_comm]
+    dsimp only [hyb]
+    rhl_swap left chals to_front
     refine CloseTo.bind_right _ fun chals _ => ?_
     simpa only [Nat.sub_zero] using
       unindexed_overlay_step_closeTo_of_card codec d x V m0 chals (Nat.zero_le _) D hMT
@@ -660,13 +659,8 @@ theorem unindexed_bcs_rom_hvzk_lift [Field F] [DecidableEq F] [Fintype F] [NeZer
     unindexed_bcsProve_closeTo_view codec hnd x vm.1 vm.2 D hMT
   refine h1.trans ?_
   peel_binds chals
-  have hmap : (μWit.bind fun vm =>
-        unindexedRunFromView codec d x chals (mkUnindexedView x vm.1 vm.2 chals) D) =
-      (μWit.map fun vm => mkUnindexedView x vm.1 vm.2 chals).bind
-        (fun tr => unindexedRunFromView codec d x chals tr D) := by
-    rw [PMF.bind_map]; rfl
-  rw [hmap]
-  exact (hhvzk chals).bind_left _
+  simpa only [rhl_inline] using
+    (hhvzk chals).bind_left fun tr => unindexedRunFromView codec d x chals tr D
 
 /-- Real-valued distinguishing-advantage bound for un-indexed `H(nonce || col)` BCS proofs from an
 `ε_hvzk`-HVZK simulator `simView` (`0 ≤ ε_hvzk`; specialize `ε_hvzk = 0` for exact HVZK):

@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Languages.Probabilistic.Simulation.CloseTo
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -289,8 +290,8 @@ theorem closeTo_hessGameOracle_ideal_step (n : ℕ) (s : ZMod (P.G₀.order d))
             P.G₀.encScalar d v),
           { st with h1Cache := qh.2, h2Cache := h2', signed := (dm.1, dm.2) :: st.signed })
       convert ((P.G₀.closeTo_uniform_sampleExp n d).symm).bind_left body using 1
-      · simp only [pmf_norm, Function.comp_def, body, dm, hessExtractWord_encode,
-          hessCommitWord_eq, toParams_commit, hessSignCoreWord_encode, encodeSig]
+      · simp only [rhl_inline, body, dm, hessExtractWord_encode, hessCommitWord_eq,
+          toParams_commit, hessSignCoreWord_encode, encodeSig]
       · simp
 
 omit [Fintype (P.G₀.Carrier d)] in
@@ -312,10 +313,9 @@ private theorem hessSimSign_relabel (s : ZMod (P.G₀.order d)) (id msg : List B
             (id, msg) :: st.signed⟩ : HessGameState P d))) := by
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   obtain ⟨qLog, hqid⟩ := (P.G₀.smul_generator_bijective d).surjective qid
-  rw [← Probability.PMF.uniformOfFintype_prod, PMF.bind_bind]
-  simp only [PMF.bind_map, Function.comp_def]
-  conv_lhs => rw [PMF.bind_comm]
-  conv_rhs => rw [PMF.bind_comm]
+  simp only [← Probability.PMF.uniformOfFintype_prod, rhl_inline]
+  rhl_swap left x to_front
+  rhl_swap right v to_front
   peel_binds v
   relabel_uniform ← (Equiv.addRight (v * (s * qLog))) with k
   have hu : (k + v * (s * qLog)) • P.G₀.generator d = v • (s • qid) + k • P.G₀.generator d := by
@@ -337,7 +337,7 @@ private theorem closeTo_hessIdeal_sim_step (s : ZMod (P.G₀.order d)) (B : ℕ)
       exact (CloseTo.refl _).mono zero_le
   | sign =>
       set dm := hessPairDecoder.decode req
-      simp only [hessIdealOracle, hessSimOracle, hessSimPairOracle, hessOracleWithSign, pmf_norm]
+      simp only [hessIdealOracle, hessSimOracle, hessSimPairOracle, hessOracleWithSign, rhl_inline]
       peel_binds qh
       rw [hessSimSign_relabel P d s dm.1 dm.2 qh.1 qh.2 st]
       let ptOf (k : ZMod (P.G₀.order d)) : List Bool :=
@@ -362,10 +362,8 @@ private theorem closeTo_hessIdeal_sim_step (s : ZMod (P.G₀.order d)) (B : ℕ)
       refine (Interactive.CloseTo.bind_of_eq_on (PMF.uniformOfFintype (ZMod (P.G₀.order d))) _ _
         _ fun k _ hk => ?_).mono hbad
       change ((ROMSignature.oracle (ZMod (P.G₀.order d)) (ptOf k)).run st.h2Cache).bind _ = _
-      rw [ROMSignature.run_oracle_of_lookup_eq_none (Digest := ZMod (P.G₀.order d))
-        (Option.not_isSome_iff_eq_none.mp hk)]
-      simp only [pmf_norm]
-      rfl
+      simp only [ROMSignature.run_oracle_of_lookup_eq_none (Digest := ZMod (P.G₀.order d))
+        (Option.not_isSome_iff_eq_none.mp hk), ptOf, dm, rhl_inline]
 
 /-- **Game 1 → Game 2 (ZK signing simulation across `B` queries)**: on any `B`-query-bounded
 program starting from empty `h2Cache`, replacing `hessIdealOracle` with `hessSimOracle` changes
@@ -398,10 +396,10 @@ theorem closeTo_runWith_hessIdeal_sim (s : ZMod (P.G₀.order d)) {α : Type}
     (fun k q st hinv a st' hmem =>
       (Nat.add_le_add_right (hlenStep q st a st' hmem) k).trans (by omega))
     (fun k q st hinv => by
-      simpa only [Nat.cast_one, one_mul, pmf_norm, Prod.mk.eta] using
+      simpa only [Nat.cast_one, one_mul, rhl_inline, Prod.mk.eta] using
         closeTo_hessIdeal_sim_step P d s B q st (by omega))
     prog hB ⟨[], [], [], []⟩ (by simp)
-  simpa only [OracleComp.runWith_eq_run_interpret, pmf_norm, Prod.mk.eta, Nat.cast_mul,
+  simpa only [OracleComp.runWith_eq_run_interpret, rhl_inline, Prod.mk.eta, Nat.cast_mul,
     mul_div_assoc] using h
 
 end Games
