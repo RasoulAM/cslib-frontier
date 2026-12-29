@@ -7,8 +7,20 @@ Authors: Karn Seth
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.AcceptCount
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
-import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCVSS.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.PPT
+import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Languages.Probabilistic.Sampling.F4
+import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.RealizePPT
+import Mathlib.Data.Finsupp.Encodable -- shake: keep
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -1037,5 +1049,1125 @@ example (κ : ℕ) :
   simp [Game.succProbability, heval, ← hid]
 
 end CommittedE2E
+
+/-!
+## `Profile.execCut`, Strict-PPT, and Separation Tests (`UCVSS/Ports`, `UCVSS/ExecCut`)
+
+Exercises all 42 public declarations of `UCVSS/Ports.lean` (11) and `UCVSS/ExecCut.lean` (31):
+`𝔽₄` (`n = 3, t = 1`, bounded `codecF4` and unbounded `codecF4Unb`, port round-trips, threshold
+accept/reject, certificates, caps, concrete/asymptotic emulation, `fvssHiding` separation),
+`(κ, z)`-scaling environments (`scaleBitsEnv`, `scaleShareEnv`) with `unarySampler`, non-steady
+`saveShareAdv`, `#10521` echo-doubling separation (`vssDoublingAdv`, `vssFeedbackEnv`), and
+odd-prime Schnorr `(23, 11, 2)` (`ZMod 11`: `t = 0` exact emulation, `t = 1` dyadic-free
+results, and `1 / 11` dyadic-boundary refutations of `vssProtocol.IsPPT` and `vssSim.IsPPT`).
+-/
+
+section ExecCutTests
+
+open Cslib Cslib.ForMathlib Cslib.Probability Cslib.Crypto.Protocols.SecretSharing
+  Turing.MultiTapeTM
+
+/-! ### 1. Concrete `𝔽₄` (`n = 3, t = 1, dealer = 0, g = 1`) setup and codecs -/
+
+private abbrev F4 : Type := QuadraticAlgebra (ZMod 2) 1 1
+
+private instance : DecidableEq F4 := Cslib.F4.equivBits.decidableEq
+
+private def encF4 : F4 ↪ List Bool :=
+  Cslib.F4.equivBits.toEmbedding.trans (encProd encBool encBool)
+
+private def decF4 : Decoder encF4 :=
+  (Decoder.bool.pair .bool).mapEquiv Cslib.F4.equivBits
+
+private def f4Pt : Fin 3 → Bool × Bool
+  | 0 => (true, false)
+  | 1 => (false, true)
+  | 2 => (true, true)
+
+private def paramsF4 : Shamir.Params F4 (Fin 3) where
+  threshold := 1
+  threshold_lt_card := by decide
+  point i := Cslib.F4.equivBits.symm (f4Pt i)
+  point_injective i j h := by
+    have hp := Cslib.F4.equivBits.symm.injective h
+    fin_cases i <;> fin_cases j <;> first | rfl | exact absurd hp (by decide)
+  point_nonzero i h := by
+    have h0 : Cslib.F4.equivBits (0 : F4) = (false, false) := rfl
+    have hp := congrArg Cslib.F4.equivBits h
+    rw [Equiv.apply_symm_apply, h0] at hp
+    fin_cases i <;> exact absurd hp (by decide)
+
+private theorem hdyadF4 : ∃ k, Fintype.card F4 ^ paramsF4.threshold = 2 ^ k :=
+  ⟨2, by simp [paramsF4, Cslib.F4.card]⟩
+
+private theorem length_encF4 (x : F4) : (encF4 x).length = 4 := by
+  change (encProd encBool encBool (Cslib.F4.equivBits x)).length = 4
+  enc_len
+
+private def codecF4 : ShareCodec F4 where
+  enc := encF4
+  dec w := if w.length ≤ 4 then some (decF4.decode w) else none
+  dec_enc x := by simp [length_encF4, decF4.decode_enc]
+
+private theorem codecF4_dec_poly :
+    ComputableInPolyTime codecF4.dec encBits (encSilentOption encF4) := by
+  have _ := decF4.computableInPolyTime
+  realize_ppt [codecF4]
+
+private theorem codecF4_dec_len (w : List Bool) (hw : (codecF4.dec w).isSome = true) :
+    w.length ≤ 4 := by
+  dsimp only [codecF4] at hw
+  split_ifs at hw with h
+  · exact h
+  · simp at hw
+
+private def codecF4Unb : ShareCodec F4 where
+  enc := encF4
+  dec w := some (decF4.decode w)
+  dec_enc x := congrArg some (decF4.decode_enc x)
+
+private theorem codecF4Unb_dec_poly :
+    ComputableInPolyTime codecF4Unb.dec encBits (encSilentOption encF4) := by
+  have _ := decF4.computableInPolyTime
+  realize_ppt [codecF4Unb]
+
+private abbrev partyPF4 := vssPartyPort 3 decF4
+private abbrev backPF4 := vssBackPort 3 decF4 decF4
+private abbrev protoNetPF4 := vssProtocolNetPort 3 1 decF4 decF4
+private abbrev realPF4 := vssRealNetPort 3 1 decF4 decF4
+private abbrev idealPF4 := vssIdealNetPort 3 decF4 decF4
+private abbrev F4RealQ := RoutedNetQ 3 (VSSInput F4) (VSSFullNetQ 3 F4 F4 1)
+private abbrev F4RealR := RoutedNetR (VSSOutput F4) (VSSFullNetR 3 F4 F4 1)
+private def bitsPort : WordPort (List Bool) (List Bool) := WordPort.ofDecoder .bits .bits
+
+private def unarySampler : Computational.Sampler := fun κ => pure (List.replicate κ true)
+
+private theorem unarySampler_isPPT : IsPPTOn encUnary encBits unarySampler :=
+  (ComputableInPolyTime.bitsReplicate true).isPPTOn
+
+private theorem adm_empty : VSSCorruptAdmissible (0 : Fin 3) 1 ∅ :=
+  ⟨fun _ => Nat.zero_le _, fun h => (Finset.notMem_empty _ h).elim⟩
+
+private theorem adm_honest2 : VSSCorruptAdmissible (0 : Fin 3) 1 {2} :=
+  ⟨fun _ => by decide, fun h => absurd h (by decide)⟩
+
+private theorem adm_corrupt0 : VSSCorruptAdmissible (0 : Fin 3) 1 {0} :=
+  ⟨fun h => absurd (by decide) h, fun _ => by decide⟩
+
+/-! ### 2. Port round-trips, threshold boundaries, and `𝔽₄` certificates -/
+
+private example (w : List Bool) (s : F4) :
+    (vssInputPort decF4).queryDecoder.decode ((vssInputPort decF4).query (.deal s)) = .deal s ∧
+    (vssInputPort decF4).replyDecoder.decode
+      ((vssInputPort decF4).reply (.reconstructed s)) = .reconstructed s ∧
+    partyPF4.queryDecoder.decode (partyPF4.query (1, .openReq)) = (1, .openReq) ∧
+    backPF4.queryDecoder.decode (backPF4.query (.corruptDeal (some s))) = .corruptDeal (some s) ∧
+    backPF4.replyDecoder.decode (backPF4.reply .ack) = .ack ∧
+    vssSubInEquiv 3 F4 F4 1 (.sendShare 2 w) = .inl (2, w) ∧
+    (vssSubInEquiv 3 F4 F4 1).symm (vssSubInEquiv 3 F4 F4 1 .recvShare) = .recvShare ∧
+    vssSubOutEquiv 3 F4 F4 1 (.shareOut w) = .inl w ∧
+    (vssSubOutEquiv 3 F4 F4 1).symm (vssSubOutEquiv 3 F4 F4 1 (.openOut (.delivered (some s)))) =
+      .openOut (.delivered (some s)) ∧
+    (vssSubInputPort 3 1 decF4 decF4).queryDecoder.decode
+      ((vssSubInputPort 3 1 decF4 decF4).query (.sendShare 2 w)) = .sendShare 2 w ∧
+    (vssNetBackPort 3 1 decF4 decF4).queryDecoder.decode
+      ((vssNetBackPort 3 1 decF4 decF4).query (.commitB .poll)) = .commitB .poll ∧
+    (vssHybridNetPort 3).queryDecoder.decode
+      ((vssHybridNetPort 3).query (.stepPartyCheck 1)) = .stepPartyCheck 1 ∧
+    protoNetPF4.queryDecoder.decode (protoNetPF4.query (.inl .stepDealer)) = .inl .stepDealer ∧
+    realPF4.replyDecoder.decode (realPF4.reply (.inr (.inr (.inl (some (.shareOut w)))))) =
+      .inr (.inr (.inl (some (.shareOut w)))) ∧
+    idealPF4.queryDecoder.decode (idealPF4.query (.inr .finalizeDeal)) = .inr .finalizeDeal ∧
+    (∀ B : ℕ, (codecF4Unb.dec (List.replicate (B + 1) true)).isSome = true ∧
+      B < (List.replicate (B + 1) true).length) :=
+  ⟨Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    Decoder.decode_enc _ _, Decoder.decode_enc _ _, rfl, Equiv.symm_apply_apply _ _, rfl,
+    Equiv.symm_apply_apply _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    Decoder.decode_enc _ _, fun _ => ⟨rfl, by simp⟩⟩
+
+private example :
+    VSSCorruptAdmissible (0 : Fin 3) 1 ∅ ∧
+    VSSCorruptAdmissible (0 : Fin 3) 1 {2} ∧
+    VSSCorruptAdmissible (0 : Fin 3) 1 {0} ∧
+    ¬ VSSCorruptAdmissible (0 : Fin 3) 1 {1, 2} ∧
+    ¬ VSSCorruptAdmissible (0 : Fin 3) 1 {0, 1} ∧
+    ¬ VSSCorruptAdmissible (0 : Fin 3) 1 Finset.univ ∧
+    ¬ (vssExecCutSource 3 0 1 decF4 decF4 realPF4).Tests partyPF4 realPF4
+        (dummyAdversary 3 _ _) {1, 2} (commitLeakEnv 3 0 F4 F4 1 1) ∧
+    ¬ (vssExecCutSource 3 0 1 decF4 decF4 realPF4).Tests partyPF4 realPF4
+        (dummyAdversary 3 _ _) {0, 1} (commitLeakEnv 3 0 F4 F4 1 1) ∧
+    ¬ (vssExecCutSource 3 0 1 decF4 decF4 realPF4).Tests partyPF4 realPF4
+        (dummyAdversary 3 _ _) Finset.univ (commitLeakEnv 3 0 F4 F4 1 1) := by
+  have h12 : ¬ VSSCorruptAdmissible (0 : Fin 3) 1 {1, 2} := fun h => by
+    have := h.1 (by decide)
+    norm_num at this
+  have h01 : ¬ VSSCorruptAdmissible (0 : Fin 3) 1 {0, 1} := fun h => by
+    have := h.2 (by decide)
+    norm_num at this
+  have hu : ¬ VSSCorruptAdmissible (0 : Fin 3) 1 Finset.univ := fun h => by
+    have := h.2 (by decide)
+    norm_num at this
+  exact ⟨adm_empty, adm_honest2, adm_corrupt0, h12, h01, hu,
+    fun h => h12 h.2.2, fun h => h01 h.2.2, fun h => hu h.2.2⟩
+
+private example :
+    (fvss 3 0 F4 (List Bool) (fun s => encF4 s)).IsPPT partyPF4
+      (vssBackPort 3 decF4 .bits) ∧
+    (fvssCommitted 3 0 F4 F4 (1 : F4)).IsPPT partyPF4 backPF4 ∧
+    Machine.IsReplyBounded (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol WordInterface.empty
+      (WordInterface.protocol partyPF4 backPF4) ∧
+    SteadyAdversaryAdmissible idealPF4 realPF4 (vssSim 3 0 F4 F4 paramsF4 1 codecF4) ∧
+    (vssSim 3 0 F4 F4 paramsF4 1 codecF4).IsPPT idealPF4 realPF4 ∧
+    (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4).IsPPT partyPF4 protoNetPF4 ∧
+    (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb).IsPPT partyPF4 protoNetPF4 ∧
+    AdversaryRequestCostBounded idealPF4 realPF4 (vssSim 3 0 F4 F4 paramsF4 1 codecF4) ∧
+    Computational.ExecCap partyPF4 backPF4 realPF4 (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (vssSim 3 0 F4 F4 paramsF4 1 codecF4) {2} (commitLeakEnv 3 0 F4 F4 1 1) :=
+  ⟨fvss_isPPT 3 0 (fun s => encF4 s) decF4 .bits,
+    fvss_isPPT 3 0 (fun s : F4 => s • (1 : F4)) decF4 decF4,
+    fvss_isReplyBounded 3 0 (fun s : F4 => s • (1 : F4)) decF4 decF4,
+    vssSim_steadyAdversaryAdmissible 3 0 paramsF4 1 codecF4 decF4 decF4 codecF4_dec_poly hdyadF4,
+    vssSim_isPPT 3 0 paramsF4 1 codecF4 decF4 decF4 codecF4_dec_poly hdyadF4,
+    vssProtocol_isPPT 3 0 paramsF4 1 codecF4 decF4 decF4 codecF4_dec_poly hdyadF4,
+    vssProtocol_isPPT 3 0 paramsF4 1 codecF4Unb decF4 decF4 codecF4Unb_dec_poly hdyadF4,
+    adversaryRequestCostBounded_vssSim 3 0 paramsF4 1 codecF4 decF4 decF4,
+    execCap_fvss_of_cost 3 0 (fun s : F4 => s • (1 : F4)) decF4 decF4 realPF4
+      (vssSim_isPPT 3 0 paramsF4 1 codecF4 decF4 decF4 codecF4_dec_poly hdyadF4) {2} _
+      (commitLeakEnv_hasPolyRequestCost 3 0 1 (1 : F4) decF4 decF4)⟩
+
+/-! ### 3. `(κ, z)`-scaling environments and `𝔽₄` concrete/asymptotic emulation -/
+
+private def scaleBitsEnv : Environment 3 (VSSInput F4) (VSSOutput F4) (List Bool) (List Bool) :=
+  fun κ z => do
+    let _ ← queryParty 0 (.deal 1)
+    let r ← queryAdv (List.replicate κ true ++ z)
+    pure (decide (κ + z.length ≤ r.length))
+
+private theorem scaleBitsEnv_isPPT : scaleBitsEnv.IsPPT partyPF4 bitsPort := by
+  let iE := WordInterface.exec partyPF4 bitsPort
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hword : ComputableInPolyTime (fun e : EnvParam => List.replicate e.secParam true ++ e.aux)
+      encEnvParam encBits :=
+    ComputableInPolyTime.bitsAppend
+      ((ComputableInPolyTime.bitsReplicate true).comp (by realize_ppt)) (by realize_ppt)
+  have hpost : ComputableInPolyTime
+      (fun p : EnvParam × List Bool => decide (p.1.secParam + p.1.aux.length ≤ p.2.length))
+      (encProd encEnvParam encBits) encBool := by realize_ppt
+  exact (iE.isOraclePPTOn_lowerWith_queryIgnore (fun _ : EnvParam => .inl (0, .deal (1 : F4)))
+    (.const _) (.const _) hlim
+    (iE.isOraclePPTOn_lowerWith_queryBind
+      (q := fun e : EnvParam => .inr (List.replicate e.secParam true ++ e.aux))
+      (k := fun e w => pure (decide (e.secParam + e.aux.length ≤ w.length)))
+      (.const (iE.channel (.inr []))) hword hlim
+      (iE.isOraclePPTOn_lowerWith_pure (lim := fun p : EnvParam × List Bool => p.1.replyBound)
+        hpost))).congr fun _ _ _ _ => rfl
+
+private theorem scaleBitsEnv_cost : HasPolyRequestCost partyPF4 bitsPort scaleBitsEnv := by
+  let iE := WordInterface.exec partyPF4 bitsPort
+  let c0 := iE.requestCost (.inr (.inl (0, .deal (1 : F4))))
+  refine ⟨fun p => c0 + (p.1 + p.2.length + 1), by realize_ppt [c0], fun κ z => ?_⟩
+  dsimp only [scaleBitsEnv, queryParty, queryAdv, ProbOracleComp.query]
+  refine ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+    (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+    OracleComp.IsCostBounded.pure _ 0).mono ?_
+  simp only [c0, iE, WordInterface.requestCost, WordInterface.sum,
+    WordInterface.net, bitsPort, WordPort.ofDecoder, Decoder.bits, Sum.elim_inr, encBits_apply,
+    List.length_append, List.length_replicate]
+  omega
+
+private example (B : ℕ) :
+    ¬ OracleComp.IsCostBounded (WordInterface.exec partyPF4 bitsPort).requestCost
+        (scaleBitsEnv (B + 1) []) B ∧
+    ¬ OracleComp.IsCostBounded (WordInterface.exec partyPF4 bitsPort).requestCost
+        (scaleBitsEnv 0 (List.replicate (B + 1) false)) B := by
+  have hlb (κ : ℕ) (z : List Bool) (h : OracleComp.IsCostBounded
+      (WordInterface.exec partyPF4 bitsPort).requestCost (scaleBitsEnv κ z) B) :
+      κ + z.length + 1 ≤ B := by
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h).2 none).mono (Nat.sub_le _ _)
+    have h2 : (List.replicate κ true ++ z).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    simpa only [List.length_append, List.length_replicate] using h2
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := hlb (B + 1) [] h
+    simp at this
+  · have := hlb 0 (List.replicate (B + 1) false) h
+    simp at this
+
+private def scaleShareEnv : Environment 3 (VSSInput F4) (VSSOutput F4) F4RealQ F4RealR :=
+  fun κ z => do
+    let _ ← queryAdv (.inr (.inr (.inl (0, .sendShare 1 (List.replicate κ true ++ z)))))
+    pure true
+
+private theorem scaleShareEnv_isPPT : scaleShareEnv.IsPPT partyPF4 realPF4 := by
+  let iE := WordInterface.exec partyPF4 realPF4
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hword : ComputableInPolyTime (fun e : EnvParam => List.replicate e.secParam true ++ e.aux)
+      encEnvParam encBits :=
+    ComputableInPolyTime.bitsAppend
+      ((ComputableInPolyTime.bitsReplicate true).comp (by realize_ppt)) (by realize_ppt)
+  have hsub : ComputableInPolyTime
+      (fun w : List Bool => (VSSSubIn.sendShare (n := 3) (F := F4) (G := F4) (t := 1) 1 w))
+      encBits (vssSubInputPort 3 1 decF4 decF4).query :=
+    ((ComputableInPolyTime.sumInl (encProd (encFinEnum (Fin 3)) encBits) encUnit).comp
+      ((ComputableInPolyTime.const (encOut := encFinEnum (Fin 3)) 1).prod .id')).of_enc_eq
+      fun _ => rfl
+  have hq : ComputableInPolyTime
+      (fun e : EnvParam => (Sum.inr (Sum.inr (Sum.inl
+        ((0 : Fin 3), VSSSubIn.sendShare 1 (List.replicate e.secParam true ++ e.aux)))) : F4RealQ))
+      encEnvParam realPF4.query :=
+    (ComputableInPolyTime.sumInr partyPF4.query protoNetPF4.query).comp
+      ((ComputableInPolyTime.sumInr (vssHybridNetPort 3).query _).comp
+        ((ComputableInPolyTime.sumInl _ (vssNetBackPort 3 1 decF4 decF4).query).comp
+          ((ComputableInPolyTime.const (encOut := encFinEnum (Fin 3)) 0).prod
+            (hsub.comp hword))))
+  exact (iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun e : EnvParam => .inr (.inr (.inr (.inl
+      (0, .sendShare 1 (List.replicate e.secParam true ++ e.aux))))))
+    (.const (iE.channel (.inr (.inr (.inr (.inl (0, .sendShare 1 []))))))) hq.encoding_comp hlim
+    (iE.isOraclePPTOn_lowerWith_pure (ComputableInPolyTime.const true))).congr fun _ _ _ _ => rfl
+
+private theorem scaleShareEnv_cost : HasPolyRequestCost partyPF4 realPF4 scaleShareEnv := by
+  let iE := WordInterface.exec partyPF4 realPF4
+  let k0 := 2 * (encFinEnum (Fin 3) 0).length + 2 * (encFinEnum (Fin 3) 1).length + 7
+  refine ⟨fun p => p.1 + p.2.length + k0, by realize_ppt [k0], fun κ z => ?_⟩
+  dsimp only [scaleShareEnv, queryAdv, ProbOracleComp.query]
+  refine ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+    OracleComp.IsCostBounded.pure _ 0).mono ?_
+  have hlen (w : List Bool) :
+      (realPF4.query (.inr (.inr (.inl (0, .sendShare 1 w))))).length =
+        2 * (encFinEnum (Fin 3) 0).length + 2 * (encFinEnum (Fin 3) 1).length + w.length + 6 := by
+    have hs : ((vssSubInputPort 3 1 decF4 decF4).query (.sendShare 1 w)).length =
+        2 * (encFinEnum (Fin 3) 1).length + w.length + 2 := by
+      change (encSum (encProd (encFinEnum (Fin 3)) encBits) encUnit (.inl (1, w))).length = _
+      enc_len
+    change (encSum partyPF4.query (encSum (vssHybridNetPort 3).query
+      (encSum (encProd (encFinEnum (Fin 3)) (vssSubInputPort 3 1 decF4 decF4).query)
+        (vssNetBackPort 3 1 decF4 decF4).query))
+      (.inr (.inr (.inl (0, .sendShare 1 w))))).length = _
+    enc_len [hs]
+  change (realPF4.query _).length + 1 + 0 ≤ _
+  rw [hlen, List.length_append, List.length_replicate]
+  omega
+
+private def vssDoublingAdv :
+    ExecAdversary 3 (VSSInput F4) (VSSOutput F4)
+      (VSSFullNetQ 3 F4 F4 1) (VSSFullNetR 3 F4 F4 1) (List Bool) (List Bool) :=
+  fun _ _ => { State := Unit, init := pure (), handle := fun w () => pure (w ++ w, ()) }
+
+private theorem vssDoublingAdv_steady :
+    SteadyAdversaryAdmissible realPF4 bitsPort vssDoublingAdv := by
+  have hstep : ComputableInPolyTime
+      (fun x : (PPTParam 3 × Unit) × List Bool => (x.2 ++ x.2, ()))
+      (encProd (encProd (encPPTParam 3) encUnit) bitsPort.query)
+      (encProd bitsPort.reply encUnit) :=
+    (ComputableInPolyTime.bitsAppend (.snd _ _) (.snd _ _)).prod (.const ())
+  refine SteadyAdversaryAdmissible.of_decoder Decoder.unit (.const ())
+    (realPF4.lowerWith_pure (lim := fun x => x.1.1.replyBound) hstep) 0 0
+    (fun _ _ _ _ y _ => by
+      cases y.2
+      exact Nat.le_add_right _ _)
+    (fun _ _ _ _ => OracleComp.IsCostBounded.pure _ _)
+
+private theorem vssDoublingAdv_isPPT : vssDoublingAdv.IsPPT realPF4 bitsPort :=
+  let ⟨cert, _⟩ := vssDoublingAdv_steady.steady
+  ⟨cert⟩
+
+private theorem f4_emul_at (C : Finset (Fin 3)) (hC : VSSCorruptAdmissible (0 : Fin 3) 1 C) :
+    (∀ κ, Game.advantage
+      (Computational.sampled (exec (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb)
+        (dummyAdversary 3 _ _) C scaleShareEnv) unarySampler κ)
+      (Computational.sampled (exec (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+        (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) C scaleShareEnv) unarySampler κ) = 0) ∧
+    (∀ κ, Game.advantage
+      (Computational.sampled (exec (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb)
+        vssDoublingAdv C scaleBitsEnv) unarySampler κ)
+      (Computational.sampled (exec (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+        (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) vssDoublingAdv) C scaleBitsEnv)
+        unarySampler κ) = 0) ∧
+    (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 realPF4).Tests partyPF4 realPF4
+      (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) C scaleShareEnv ∧
+    (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 bitsPort).Tests partyPF4 bitsPort
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) vssDoublingAdv) C scaleBitsEnv ∧
+    IsPPT encBool (fun κ z => exec (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) C scaleShareEnv κ z) ∧
+    Computational.ProtocolCap partyPF4 protoNetPF4
+      (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb) vssDoublingAdv C scaleBitsEnv := by
+  have h1 : (1 : F4) ≠ 0 := one_ne_zero
+  have hdw := vss_execCut_dummy_concreteWitness 3 0 paramsF4 h1 codecF4Unb decF4 decF4
+    codecF4Unb_dec_poly hdyadF4 id
+  have hcw := vss_execCut_concreteWitness 3 0 paramsF4 h1 codecF4Unb decF4 decF4
+    codecF4Unb_dec_poly hdyadF4 bitsPort (fun _ => 0) ⟨vssDoublingAdv_isPPT, vssDoublingAdv_steady⟩
+  have hda := vss_execCut_dummy_witness 3 0 paramsF4 h1 codecF4Unb decF4 decF4
+    codecF4Unb_dec_poly hdyadF4
+  have hwa := vss_execCut_witness 3 0 paramsF4 h1 codecF4Unb decF4 decF4 codecF4Unb_dec_poly
+    hdyadF4 bitsPort ⟨vssDoublingAdv_isPPT, vssDoublingAdv_steady⟩
+  obtain ⟨b1, _, hm1, hr1⟩ := Computational.exists_polyRuntimeSchedule
+    scaleShareEnv_isPPT unarySampler_isPPT id .id
+  obtain ⟨b2, _, hm2, hr2⟩ := Computational.exists_polyRuntimeSchedule
+    scaleBitsEnv_isPPT unarySampler_isPPT (fun _ => 0) (.const 0)
+  exact ⟨fun κ => le_antisymm (hdw.bound κ (b1 κ) C scaleShareEnv unarySampler
+      ⟨⟨scaleShareEnv_cost, hC⟩, hm1 κ, hr1 κ⟩) zero_le,
+    fun κ => le_antisymm (hcw.bound κ (b2 κ) C scaleBitsEnv unarySampler
+      ⟨⟨scaleBitsEnv_cost, hC⟩, hm2 κ, hr2 κ⟩) zero_le,
+    hda.carry C scaleShareEnv ⟨scaleShareEnv_isPPT, scaleShareEnv_cost, hC⟩,
+    hwa.carry C scaleBitsEnv ⟨scaleBitsEnv_isPPT, scaleBitsEnv_cost, hC⟩,
+    isPPT_ideal_exec_vss_dummy_execCut 3 0 paramsF4 1 codecF4Unb decF4 decF4
+      codecF4Unb_dec_poly hdyadF4 C scaleShareEnv_isPPT scaleShareEnv_cost,
+    protocolCap_vssProtocol_of_cost 3 0 paramsF4 1 codecF4Unb decF4 decF4 bitsPort
+      vssDoublingAdv_steady.requestCostBounded C scaleBitsEnv scaleBitsEnv_cost⟩
+
+private example :
+    Computational.ConcreteEmulates
+      (Computational.ConcreteProfile.ofRuntime partyPF4 bitsPort
+        (vssExecCutSource 3 0 1 decF4 decF4 bitsPort) (fun _ => 0))
+      (Computational.ConcreteProfile.ofRuntime partyPF4 bitsPort
+        (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 bitsPort) (fun _ => 0))
+      (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb) (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (fun _ r => r) (fun _ _ => 0) ∧
+    Computational.EmulatesOn partyPF4 bitsPort (vssExecCutSource 3 0 1 decF4 decF4 bitsPort)
+      (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 bitsPort)
+      (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb) (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol ∧
+    (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 realPF4).Tests partyPF4 realPF4
+      (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) {2} scaleShareEnv ∧
+    (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 realPF4).Tests partyPF4 realPF4
+      (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) {0} scaleShareEnv :=
+  ⟨vss_execCut_concreteEmulates 3 0 paramsF4 one_ne_zero codecF4Unb decF4 decF4
+      codecF4Unb_dec_poly hdyadF4 bitsPort (fun _ => 0),
+    vss_execCut_emulatesOn 3 0 paramsF4 one_ne_zero codecF4Unb decF4 decF4
+      codecF4Unb_dec_poly hdyadF4 bitsPort,
+    (f4_emul_at {2} adm_honest2).2.2.1, (f4_emul_at {0} adm_corrupt0).2.2.1⟩
+
+private example :
+    (vssExecCutSource 3 0 1 decF4 decF4 realPF4).Eligible realPF4 (dummyAdversary 3 _ _) ∧
+    (commitLeakEnv 3 0 F4 F4 1 (1 : F4)).IsPPT partyPF4 realPF4 ∧
+    (∃ b : ℕ → Computational.RuntimeBudget, Computational.RuntimeBudget.IsPolynomial b ∧
+      ∀ (ε : ℕ → Computational.RuntimeBudget → ℝ≥0) (κ : ℕ), ε κ (b κ) < 1 / 2 →
+        ¬ Computational.ConcreteEmulates
+          (Computational.ConcreteProfile.ofRuntime partyPF4 realPF4
+            (vssExecCutSource 3 0 1 decF4 decF4 realPF4) (fun _ => 0))
+          (Computational.ConcreteProfile.ofRuntime partyPF4 realPF4
+            (Computational.Profile.execCut partyPF4 (vssBackPort 3 decF4 .unit) realPF4
+              (fvssHiding 3 0 F4).toProtocol) (fun _ => 0))
+          (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4) (fvssHiding 3 0 F4).toProtocol
+          (fun _ r => r) ε) ∧
+    ¬ Computational.ConcreteEmulates
+        (Computational.ConcreteProfile.ofRuntime partyPF4 realPF4
+          (vssExecCutSource 3 0 1 decF4 decF4 realPF4) (fun _ => 0))
+        (Computational.ConcreteProfile.ofRuntime partyPF4 realPF4
+          (Computational.Profile.execCut partyPF4 (vssBackPort 3 decF4 .unit) realPF4
+            (fvssHiding 3 0 F4).toProtocol) (fun _ => 0))
+        (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4) (fvssHiding 3 0 F4).toProtocol
+        (fun _ r => r) (fun _ _ => 1 / 4) ∧
+    ¬ Computational.EmulatesOn partyPF4 realPF4
+        (vssExecCutSource 3 0 1 decF4 decF4 realPF4)
+        (Computational.Profile.execCut partyPF4 (vssBackPort 3 decF4 .unit) realPF4
+          (fvssHiding 3 0 F4).toProtocol)
+        (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4) (fvssHiding 3 0 F4).toProtocol ∧
+    ¬ Computational.Realizes (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4) (fvssHiding 3 0 F4)
+        partyPF4 realPF4 protoNetPF4 (vssBackPort 3 decF4 .unit) := by
+  obtain ⟨b, hb, hnot⟩ := exists_budget_not_vssProtocol_concreteEmulates_fvssHiding 3 0 paramsF4
+    (one_ne_zero : (1 : F4) ≠ 0) codecF4 decF4 decF4 (fun _ => 0) (.const 0)
+  exact ⟨vssExecCutSource_eligible_dummy 3 0 1 decF4 decF4,
+    commitLeakEnv_isPPT 3 0 1 (1 : F4) decF4 decF4,
+    ⟨b, hb, hnot _ _⟩,
+    hnot _ _ (fun _ _ => 1 / 4) 0 (by norm_num),
+    not_vssProtocol_emulatesOn_fvssHiding 3 0 paramsF4 one_ne_zero codecF4 decF4 decF4 _,
+    not_vssProtocol_realizes_fvssHiding_comp 3 0 paramsF4 one_ne_zero codecF4 decF4 decF4⟩
+
+/-! ### 4. Non-steady adversary witness (`saveShareAdv`) -/
+
+private def saveShareAdv :
+    ExecAdversary 3 (VSSInput F4) (VSSOutput F4)
+      (VSSFullNetQ 3 F4 F4 1) (VSSFullNetR 3 F4 F4 1) (List Bool) (List Bool) :=
+  fun _ _ =>
+    { State := List Bool
+      init := pure []
+      handle := fun _ s => do
+        let r ← ProbOracleComp.query (spec := netSpec F4RealQ F4RealR)
+          (.inr (.inr (.inl (0, .recvShare))))
+        pure (s, realPF4.reply r) }
+
+private theorem saveShareAdv_isPPT : saveShareAdv.IsPPT realPF4 bitsPort := by
+  let iN := WordInterface.net realPF4
+  let iE := WordInterface.net bitsPort
+  let eArg := encHandlerCall (encPPTParam 3) (encFinite iE.Channel) encBits
+  let q0 : F4RealQ := .inr (.inr (.inl (0, .recvShare)))
+  obtain ⟨bound, hbound_poly, hbound_le⟩ := iN.exists_polyBounded_reply_take (n := 3)
+  obtain ⟨c, d, hcd⟩ := hbound_poly.exists_le
+  have hq : IsOraclePPTOn (Operation := iN.Channel) eArg encBits fun x =>
+      iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0) :=
+    iN.isOraclePPTOn_lowerWith_query (.const (iN.channel q0)) (.const (iN.request q0))
+      (by realize_ppt [eArg, encHandlerCall])
+  have hmap := hq.map_with (f := fun x w => (x.2.2, w))
+    (by realize_ppt [eArg, encHandlerCall] :
+      ComputableInPolyTime (fun p : (PPTParam 3 × (iE.Channel × List Bool) × List Bool) ×
+          List Bool => (p.1.2.2, p.2)) (encProd eArg encBits) (encProd encBits encBits))
+  have hfst := (ComputableInPolyTime.fst (encPPTParam 3) encBits).polyBounded_length
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder .bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 3) (encOut := encBits)
+      ([] : List Bool)).isPPTOn.congr fun _ => by
+        change (pure [] : ProbComp (List Bool)).eval =
+          (encBits <$> (pure [] : ProbComp (List Bool))).eval
+        rw [map_pure, encBits_apply]
+    handle := hmap.of_eq fun _ => by
+      dsimp only [wordHandle, saveShareAdv, StateT.run, iN]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [Functor.map_map, ProbOracleComp.lowerWith_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder .bits
+    growth := fun p _ => bound p
+    growth_poly := ((PolyBounded.const c).mul ((hfst.add (.const 1)).pow d)).mono fun x => hcd x.1
+    preserve := fun p _ _ _ hy => ?_ }⟩
+  dsimp only [wordHandle, saveShareAdv, StateT.run] at hy
+  rw [ProbOracleComp.lowerWith_bind] at hy
+  simp only [ProbOracleComp.lowerWith_pure] at hy
+  obtain ⟨z, hz, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  obtain ⟨r, hr, hzr⟩ := OracleComp.mem_supportWith_bind_iff.mp hz
+  obtain rfl := OracleComp.eq_of_mem_supportWith_pure hzr
+  obtain ⟨u, hu, rfl⟩ := iN.exists_word_of_mem_support_lowerWith_query p.replyBound q0 hr
+  have hb := hbound_le p q0 u
+  rw [List.take_of_length_le hu] at hb
+  exact hb.trans (Nat.le_add_left _ _)
+
+private theorem saveShareAdv_cost : AdversaryRequestCostBounded realPF4 bitsPort saveShareAdv :=
+  ⟨fun _ _ => (realPF4.query (.inr (.inr (.inl (0, .recvShare))))).length + 1, .const _,
+    fun _ _ _ => ((OracleComp.IsCostBounded.query (cost := (WordInterface.net realPF4).requestCost)
+      (Sum.inr (.inr (.inr (.inl (0, .recvShare)))))).bind fun _ => .pure _ 0).mono (le_of_eq (by
+        simp only [WordInterface.net, WordInterface.requestCost, Sum.elim_inr, Nat.add_zero]))⟩
+
+private theorem not_steady_saveShareAdv :
+    ¬ SteadyAdversaryAdmissible realPF4 bitsPort saveShareAdv := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let s0 : (saveShareAdv 0 ∅).State := []
+  let L := ((cert.codec 0 ∅).enc s0).length + cert.growth ⟨0, 0, ∅⟩ []
+  let m := 2 * L + 1
+  let shareR (f : Fin m → Bool) : F4RealR := .inr (.inr (.inl (some (.shareOut (List.ofFn f)))))
+  let replyOf (f : Fin m → Bool) : List Bool := realPF4.reply (shareR f)
+  let cap := (Finset.univ : Finset (Fin m → Bool)).sup fun f => (replyOf f).length
+  have hlen (f : Fin m → Bool) : ((cert.codec 0 ∅).enc (replyOf f)).length ≤ L := by
+    have hmem : (encBits [], (cert.codec 0 ∅).enc (replyOf f)) ∈ OracleComp.support
+        (wordHandle saveShareAdv (WordInterface.net realPF4) (WordInterface.net bitsPort)
+          cert.codec ⟨0, cap, ∅⟩ ((), []) ((cert.codec 0 ∅).enc s0)) := by
+      rw [wordHandle, WordCodec.decode_enc]
+      dsimp only [saveShareAdv, StateT.run, s0]
+      rw [ProbOracleComp.lowerWith_bind]
+      refine OracleComp.mem_supportWith_map_iff.mpr ⟨([], replyOf f),
+        OracleComp.mem_supportWith_bind_iff.mpr ⟨shareR f,
+          (WordInterface.net realPF4).mem_support_lowerWith_query
+            (.inr (.inr (.inl (0, .recvShare)))) (shareR f) cap
+            (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
+      rw [ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _
+    exact (cert.preserve ⟨0, cap, ∅⟩ ((), []) s0 _ hmem).trans
+      (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
+  let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
+    let w := (cert.codec 0 ∅).enc (replyOf f)
+    (⟨w.length, Nat.lt_succ_of_le (hlen f)⟩, fun i => w.getD i false)
+  have hφ : Function.Injective φ := fun f₁ f₂ h => by
+    have hlenEq : ((cert.codec 0 ∅).enc (replyOf f₁)).length =
+        ((cert.codec 0 ∅).enc (replyOf f₂)).length := congrArg (fun x => x.1.val) h
+    have hw : (cert.codec 0 ∅).enc (replyOf f₁) = (cert.codec 0 ∅).enc (replyOf f₂) :=
+      List.ext_getElem hlenEq fun i hi _ => by
+        have hbit := congrFun (congrArg Prod.snd h) ⟨i, hi.trans_le (hlen f₁)⟩
+        simpa only [φ, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+          List.getElem?_eq_getElem (hlenEq ▸ hi), Option.getD_some] using hbit
+    have hrep := realPF4.reply.injective ((cert.codec 0 ∅).enc.injective hw)
+    exact List.ofFn_injective (VSSSubOut.shareOut.inj (Option.some.inj
+      (Sum.inl.inj (Sum.inr.inj (Sum.inr.inj hrep)))))
+  have hcard := Fintype.card_le_of_injective φ hφ
+  simp only [Fintype.card_fun, Fintype.card_bool, Fintype.card_prod, Fintype.card_fin] at hcard
+  have hlt : L + 1 < 2 ^ (L + 1) := Nat.lt_pow_self (by decide)
+  have hm : 2 ^ m = 2 ^ (L + 1) * 2 ^ L := by
+    rw [show m = (L + 1) + L by omega, pow_add]
+  have hmul := Nat.mul_lt_mul_of_pos_right hlt (pow_pos (show 0 < 2 by decide) L)
+  omega
+
+private example : ¬ (vssExecCutSource 3 0 1 decF4 decF4 bitsPort).Eligible bitsPort saveShareAdv :=
+  fun h => not_steady_saveShareAdv h.2
+
+private example (C : Finset (Fin 3)) :
+    Computational.ExecCap partyPF4 protoNetPF4 bitsPort
+      (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb) saveShareAdv C scaleBitsEnv ∧
+    Computational.ExecCap partyPF4 backPF4 bitsPort (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) saveShareAdv) C scaleBitsEnv ∧
+    IsPPT encBool (fun κ z => exec (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4Unb)
+      saveShareAdv C scaleBitsEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4Unb) saveShareAdv) C scaleBitsEnv κ z) :=
+  ⟨execCap_vssProtocol_of_cost 3 0 paramsF4 1 codecF4Unb decF4 decF4 bitsPort
+      saveShareAdv_isPPT saveShareAdv_cost C scaleBitsEnv scaleBitsEnv_cost,
+    execCap_fvssCommitted_compSim_vssSim_of_cost 3 0 paramsF4 1 codecF4Unb decF4 decF4 bitsPort
+      saveShareAdv_isPPT saveShareAdv_cost C scaleBitsEnv scaleBitsEnv_cost,
+    isPPT_real_exec_vss_execCut 3 0 paramsF4 1 codecF4Unb decF4 decF4 codecF4Unb_dec_poly hdyadF4
+      bitsPort saveShareAdv_isPPT saveShareAdv_cost C scaleBitsEnv_isPPT scaleBitsEnv_cost,
+    isPPT_ideal_exec_vss_execCut 3 0 paramsF4 1 codecF4Unb decF4 decF4 codecF4Unb_dec_poly hdyadF4
+      bitsPort saveShareAdv_isPPT saveShareAdv_cost C scaleBitsEnv_isPPT scaleBitsEnv_cost⟩
+
+/-! ### 5. `#10521` echo-doubling separation -/
+
+private def vssFeedbackStep (w : List Bool) :
+    ProbOracleComp (execSpec 3 (VSSInput F4) (VSSOutput F4) (List Bool) (List Bool)) (List Bool) :=
+  queryAdv w
+
+private def vssFeedbackEnv : Environment 3 (VSSInput F4) (VSSOutput F4) (List Bool) (List Bool) :=
+  fun κ _ => (fun _ => true) <$> OracleComp.iterate (κ + 1) vssFeedbackStep [true]
+
+private theorem vssFeedbackEnv_isPPT : vssFeedbackEnv.IsPPT partyPF4 bitsPort := by
+  let iE := WordInterface.exec partyPF4 bitsPort
+  let stepFn : EnvParam → List Bool → FunctionOracleComp iE.Channel (List Bool) := fun e u =>
+    List.take e.replyBound <$> ProbOracleComp.query
+      (spec := fun _ : iE.Channel × List Bool => List Bool)
+      (iE.channel (.inr u), iE.request (.inr u))
+  have hStep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun pair : EnvParam × List Bool => stepFn pair.1 pair.2) :=
+    IsOraclePPTOn.query_take_with (opEncoding := encFinite iE.Channel)
+      (.const (iE.channel (.inr []))) (.snd encEnvParam encBits) (by realize_ppt)
+  have hSize : PolyBounded (fun e : EnvParam => (encEnvParam e).length)
+      (fun e => 1 + e.replyBound) :=
+    ((PolyBounded.const 1).add PolyBounded.self).mono fun e => by
+      have : e.replyBound ≤ (encEnvParam e).length := by enc_len [encEnvParam_apply]
+      omega
+  have hIter := (IsOraclePPTOn.iterateWith_spec (initial := fun _ : EnvParam => [true])
+    (count := fun e : EnvParam => e.secParam + 1) (step := stepFn) (by realize_ppt)
+    (.const (encOut := encBits) [true]) hStep
+    (fun e _ w => w.length ≤ 1 + e.replyBound) (fun _ => by simp)
+    (fun _ _ _ _ _ _ hmem => by
+      obtain ⟨_, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hmem
+      exact (List.length_take_le _ _).trans (Nat.le_add_left _ _))
+    (size := fun e => 1 + e.replyBound) hSize
+    (fun _ _ _ _ h => by simpa [encBits_apply] using h)).1
+  refine (hIter.map (ComputableInPolyTime.const (encOut := encBool) true)).congr fun e _ _ _ => ?_
+  have hlo (k : ℕ) (w : List Bool) :
+      ProbOracleComp.lowerWith iE e.replyBound (OracleComp.iterate k vssFeedbackStep w) =
+      OracleComp.iterate k (fun u => List.take e.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool)
+        (iE.channel (.inr u), iE.request (.inr u))) w := by
+    induction k generalizing w with
+    | zero => rw [OracleComp.iterate_zero, OracleComp.iterate_zero, ProbOracleComp.lowerWith_pure]
+    | succ k ih =>
+      rw [OracleComp.iterate_succ, OracleComp.iterate_succ, ProbOracleComp.lowerWith_bind, ih]
+      rfl
+  simp [vssFeedbackEnv, ProbOracleComp.lowerWith_map, hlo, stepFn, iE]
+
+private theorem two_pow_mul_le_of_repliesFitOn {ιI : Type} {I : ιI → Type} {iI : WordInterface I}
+    {m : Machine I (execSpec 3 (VSSInput F4) (VSSOutput F4) (List Bool) (List Bool))} {L : ℕ}
+    (oracle : iI.Channel × List Bool → StateT Unit PMF (List Bool))
+    (hm : ∀ (w : List Bool) (s0 : m.State), ProbOracleComp.runWith oracle
+      (ProbOracleComp.lowerWith iI 0 ((m.handle (.inr w)).run s0)) () = PMF.pure ((w ++ w, s0), ()))
+    (k : ℕ) (w : List Bool) (s0 : m.State)
+    (hfit : RepliesFitOn m iI (WordInterface.exec partyPF4 bitsPort) 0 L oracle
+      (OracleComp.iterate (k + 1) vssFeedbackStep w) s0 ()) :
+    w.length * 2 ^ (k + 1) ≤ L := by
+  induction k generalizing w s0 with
+  | zero =>
+    rw [OracleComp.iterate_succ_bind] at hfit
+    cases hfit with
+    | query fits _ =>
+      have hlen := fits ((w ++ w, s0), ()) (by simp [hm])
+      simp only [WordInterface.exec, WordInterface.sum, WordInterface.net, bitsPort,
+        WordPort.ofDecoder, Decoder.bits, encBits_apply, List.length_append] at hlen
+      omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind] at hfit
+    cases hfit with
+    | query _ next =>
+      have hsub := ih (w ++ w) s0 (by
+        simpa only [PFunctor.FreeM.bind_eq_bind, pure_bind] using
+          next ((w ++ w, s0), ()) (by simp [hm]))
+      rw [List.length_append] at hsub
+      calc w.length * 2 ^ (k + 2) = (w.length + w.length) * 2 ^ (k + 1) := by ring
+        _ ≤ L := hsub
+
+private theorem repliesFitOn_of_map {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
+    {iI : WordInterface I} {iE : WordInterface E} {m : Machine I E} {limit L : ℕ} {State : Type}
+    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)} {α β : Type} (f : α → β)
+    {p : ProbOracleComp E α} {s0 : m.State} {s : State}
+    (h : RepliesFitOn m iI iE limit L oracle (f <$> p) s0 s) :
+    RepliesFitOn m iI iE limit L oracle p s0 s := by
+  induction p using OracleComp.induction generalizing s0 s with
+  | pure _ => exact .pure _ _ _
+  | query_bind q _ ih =>
+    rcases q with _ | _
+    · cases h with
+      | coin next => exact .coin fun a => ih a (next a)
+    · cases h with
+      | query fits next => exact .query fits fun x hx => ih x.1.1 (next x hx)
+
+private theorem not_adversaryCap_vssFeedback {NQ NR : Type}
+    {net : WordPort (RoutedNetQ 3 (VSSInput F4) NQ) (RoutedNetR (VSSOutput F4) NR)}
+    (A : ExecAdversary 3 (VSSInput F4) (VSSOutput F4) NQ NR (List Bool) (List Bool))
+    (C : Finset (Fin 3))
+    (hm : ∀ (κ : ℕ) (w : List Bool) (s0 : (liftAdversary (A κ C)).State),
+      ProbOracleComp.runWith (fun _ => StateT.lift (PMF.pure []))
+        (ProbOracleComp.lowerWith (WordInterface.exec partyPF4 net) 0
+          (((liftAdversary (A κ C)).handle (.inr w)).run s0)) () = PMF.pure ((w ++ w, s0), ())) :
+    ¬ Computational.AdversaryCap partyPF4 net bitsPort A C vssFeedbackEnv := by
+  rintro ⟨cap, hcap, hfit⟩
+  obtain ⟨c₀, d₀, hbound⟩ := hcap.polyBounded.exists_le
+  have hpow (κ : ℕ) : 2 ^ (κ + 1) ≤ c₀ * (2 * κ + 12) ^ d₀ := by
+    let e : EnvParam := ⟨κ, 0, []⟩
+    obtain ⟨s0, hs0⟩ := PMF.support_nonempty (liftAdversary (A κ C)).init.eval
+    have hf := hfit e Unit (fun _ => StateT.lift (PMF.pure [])) () s0 hs0
+    have hmul := two_pow_mul_le_of_repliesFitOn _ (hm κ) κ [true] s0
+      (repliesFitOn_of_map (fun _ => true) hf)
+    have henc : (encEnvParam e).length + 1 ≤ 2 * κ + 12 := by
+      dsimp only [e]
+      enc_len [encEnvParam_apply]
+    simpa using hmul.trans ((hbound e).trans (Nat.mul_le_mul_left c₀ (Nat.pow_le_pow_left henc d₀)))
+  obtain ⟨k, hk⟩ := (eventually_mul_add_one_pow_lt_pow ((c₀ : ℝ) * 12 ^ d₀) d₀
+    (by norm_num : (1 : ℝ) < 2)).exists
+  have hleR : (2 : ℝ) ^ (k + 1) ≤ (c₀ : ℝ) * (2 * (k : ℝ) + 12) ^ d₀ := by exact_mod_cast hpow k
+  have h2 : (2 * (k : ℝ) + 12) ^ d₀ ≤ (12 : ℝ) ^ d₀ * ((k : ℝ) + 1) ^ d₀ := by
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ (by positivity) (by linarith) d₀
+  have hpow2 : (2 : ℝ) ^ k ≤ (2 : ℝ) ^ (k + 1) := by
+    rw [pow_succ]
+    nlinarith [pow_pos (by norm_num : (0 : ℝ) < 2) k]
+  nlinarith
+
+private example (C : Finset (Fin 3)) :
+    (vssExecCutSource 3 0 1 decF4 decF4 bitsPort).Eligible bitsPort vssDoublingAdv ∧
+    (Computational.Profile.all idealPF4).Eligible bitsPort
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4) vssDoublingAdv) ∧
+    (Computational.Profile.all idealPF4).Tests partyPF4 bitsPort
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4) vssDoublingAdv) C vssFeedbackEnv ∧
+    Computational.ProtocolCap partyPF4 protoNetPF4
+      (vssProtocol 3 0 F4 F4 paramsF4 1 codecF4) vssDoublingAdv C vssFeedbackEnv ∧
+    Computational.ProtocolCap partyPF4 backPF4 (fvssCommitted 3 0 F4 F4 (1 : F4)).toProtocol
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4) vssDoublingAdv) C vssFeedbackEnv :=
+  ⟨⟨vssDoublingAdv_isPPT, vssDoublingAdv_steady⟩,
+    ⟨vssDoublingAdv_steady.isPPT_compSim
+      (vssSim_isPPT 3 0 paramsF4 1 codecF4 decF4 decF4 codecF4_dec_poly hdyadF4), trivial⟩,
+    ⟨vssFeedbackEnv_isPPT, trivial⟩,
+    protocolCap_vssProtocol_of_dec_bound 3 0 paramsF4 1 codecF4 decF4 decF4 4 codecF4_dec_len _ C _,
+    protocolCap_fvss 3 0 (fun s : F4 => s • (1 : F4)) decF4 decF4 _ C _⟩
+
+private example (C : Finset (Fin 3)) :
+    ¬ (vssExecCutTarget 3 0 (1 : F4) decF4 decF4 bitsPort).Tests partyPF4 bitsPort
+      (compSim (vssSim 3 0 F4 F4 paramsF4 1 codecF4) vssDoublingAdv) C vssFeedbackEnv ∧
+    ¬ (vssExecCutSource 3 0 1 decF4 decF4 bitsPort).Tests partyPF4 bitsPort
+      vssDoublingAdv C vssFeedbackEnv := by
+  let S := vssSim 3 0 F4 F4 paramsF4 1 codecF4
+  have hIdeal : ¬ Computational.AdversaryCap partyPF4 idealPF4 bitsPort
+      (compSim S vssDoublingAdv) C vssFeedbackEnv :=
+    not_adversaryCap_vssFeedback _ C fun κ w ⟨⟨⟩, sS⟩ => by
+      have hr : (S κ C).runFrom (pure (w ++ w, ())) sS = pure ((w ++ w, ()), sS) :=
+        Machine.runFrom_pure _ _ _
+      change ProbOracleComp.runWith _ (ProbOracleComp.lowerWith _ 0
+        (Machine.liftRightProgram (partySpec 3 (VSSInput F4) (VSSOutput F4))
+          ((Equiv.prodAssoc (List Bool) Unit (S κ C).State) <$>
+            (S κ C).runFrom (pure (w ++ w, ())) sS))) () = PMF.pure ((w ++ w, ((), sS)), ())
+      rw [hr, map_pure]
+      change ProbOracleComp.runWith _
+        (ProbOracleComp.lowerWith _ 0 (pure (w ++ w, ((), sS)))) () =
+        PMF.pure ((w ++ w, ((), sS)), ())
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  have hReal : ¬ Computational.AdversaryCap partyPF4 realPF4 bitsPort
+      vssDoublingAdv C vssFeedbackEnv :=
+    not_adversaryCap_vssFeedback _ C fun _ w ⟨⟩ => by
+      change ProbOracleComp.runWith _ (ProbOracleComp.lowerWith _ 0 (pure (w ++ w, ()))) () =
+        PMF.pure ((w ++ w, ()), ())
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  exact ⟨fun h => hIdeal h.2.1,
+    fun h => hReal (execCap_vssProtocol_of_cost 3 0 paramsF4 1 codecF4 decF4 decF4 bitsPort
+      vssDoublingAdv_isPPT vssDoublingAdv_steady.requestCostBounded C _ h.2.1).1⟩
+
+/-! ### 6. Odd-prime Schnorr `(23, 11, 2)` (`ZMod 11`): `t = 0`, `t = 1`, and dyadic sharpness -/
+
+private instance : Finite G23 :=
+  Nat.finite_of_card_ne_zero (by
+    rw [schnorrGroups.card_carrier]
+    decide)
+
+private noncomputable def decQ23 : Decoder (encFinite Q23) := Decoder.finite Q23
+private noncomputable def decG23 : Decoder (encFinite G23) := Decoder.finite G23
+
+private def lookupUnary23 : ℕ → ℕ → Option Q23
+  | 0, _ => none
+  | k + 1, m => if m = k then some (k : Q23) else lookupUnary23 k m
+
+private theorem codec23_dec_poly :
+    ComputableInPolyTime codec23.dec encBits (encSilentOption (encFinite Q23)) := by
+  have hlk : ∀ k, ComputableInPolyTime (lookupUnary23 k) encUnary
+      (encSilentOption (encFinite Q23)) := by
+    intro k
+    induction k with
+    | zero => exact .const none
+    | succ k ih =>
+      have heq : ComputableInPolyTime (fun m : ℕ => decide (m = k)) encUnary encBool := by
+        realize_ppt
+      exact ComputableInPolyTime.ite_decide heq (.const (some (k : Q23))) ih
+  have hall : ComputableInPolyTime (fun w : List Bool => w.all id) encBits encBool :=
+    ComputableInPolyTime.bitsAllWithInput .id' (.snd encBits encBool)
+  have hlen : ComputableInPolyTime (fun w : List Bool => w.length) encBits encUnary := by
+    realize_ppt
+  have hspec : ∀ k m, lookupUnary23 k m = if m < k then some (m : Q23) else none := by
+    intro k m
+    induction k with
+    | zero => simp [lookupUnary23]
+    | succ k ih =>
+      dsimp only [lookupUnary23]
+      by_cases hmk : m = k
+      · simp [hmk]
+      · simp only [hmk, ↓reduceIte, ih]
+        by_cases hlt : m < k <;> simp [hlt, show (m < k + 1) ↔ m < k by omega]
+  refine (ComputableInPolyTime.ite_decide (condition := fun w : List Bool => w.all id = true)
+    (hall.of_enc_eq fun w => by cases w.all id <;> rfl) ((hlk 11).comp hlen)
+    (.const none)).of_enc_eq fun w => congrArg (encSilentOption (encFinite Q23)) ?_
+  dsimp only [codec23, Function.comp_apply]
+  rw [hspec 11 w.length]
+  have hord : (w.length < schnorrGroups.order d23) ↔ w.length < 11 := Iff.rfl
+  by_cases ha : w.all id = true <;> by_cases hl : w.length < 11 <;>
+    simp only [ha, hl, hord, Bool.false_eq_true, and_self, and_false, false_and, ↓reduceDIte,
+      ↓reduceIte]
+
+private noncomputable def params23_t0 : Shamir.Params Q23 (Fin 3) where
+  threshold := 0
+  threshold_lt_card := by decide
+  point := params23.point
+  point_injective := params23.point_injective
+  point_nonzero := params23.point_nonzero
+
+private example :
+    (vssProtocol 3 0 Q23 G23 params23_t0 g23 codec23).IsPPT (vssPartyPort 3 decQ23)
+      (vssProtocolNetPort 3 0 decQ23 decG23) ∧
+    (vssSim 3 0 Q23 G23 params23_t0 g23 codec23).IsPPT (vssIdealNetPort 3 decQ23 decG23)
+      (vssRealNetPort 3 0 decQ23 decG23) ∧
+    Computational.EmulatesOn (vssPartyPort 3 decQ23) (vssRealNetPort 3 0 decQ23 decG23)
+      (vssExecCutSource 3 0 0 decQ23 decG23 (vssRealNetPort 3 0 decQ23 decG23))
+      (vssExecCutTarget 3 0 g23 decQ23 decG23 (vssRealNetPort 3 0 decQ23 decG23))
+      (vssProtocol 3 0 Q23 G23 params23_t0 g23 codec23)
+      (fvssCommitted 3 0 Q23 G23 g23).toProtocol ∧
+    VSSCorruptAdmissible (0 : Fin 3) 0 ∅ ∧
+    VSSCorruptAdmissible (0 : Fin 3) 0 {0} ∧
+    Computational.ProtocolCap (vssPartyPort 3 decQ23) (vssProtocolNetPort 3 1 decQ23 decG23)
+      (vssProtocol 3 0 Q23 G23 params23 g23 codec23) (dummyAdversary 3 _ _) {2}
+      (commitLeakEnv 3 0 Q23 G23 1 g23) ∧
+    Computational.ExecCap (vssPartyPort 3 decQ23) (vssBackPort 3 decQ23 decG23)
+      (vssRealNetPort 3 1 decQ23 decG23) (fvssCommitted 3 0 Q23 G23 g23).toProtocol
+      (vssSim 3 0 Q23 G23 params23 g23 codec23) {0} (commitLeakEnv 3 0 Q23 G23 1 g23) ∧
+    ¬ Computational.EmulatesOn (vssPartyPort 3 decQ23) (vssRealNetPort 3 1 decQ23 decG23)
+      (vssExecCutSource 3 0 1 decQ23 decG23 (vssRealNetPort 3 1 decQ23 decG23))
+      (Computational.Profile.execCut (vssPartyPort 3 decQ23) (vssBackPort 3 decQ23 .unit)
+        (vssRealNetPort 3 1 decQ23 decG23) (fvssHiding 3 0 Q23).toProtocol)
+      (vssProtocol 3 0 Q23 G23 params23 g23 codec23) (fvssHiding 3 0 Q23).toProtocol ∧
+    ¬ Computational.Realizes (vssProtocol 3 0 Q23 G23 params23 g23 codec23) (fvssHiding 3 0 Q23)
+      (vssPartyPort 3 decQ23) (vssRealNetPort 3 1 decQ23 decG23)
+      (vssProtocolNetPort 3 1 decQ23 decG23) (vssBackPort 3 decQ23 .unit) := by
+  have hd0 : ∃ k, Fintype.card Q23 ^ params23_t0.threshold = 2 ^ k := ⟨0, by simp [params23_t0]⟩
+  have hg := schnorrGroups.generator_ne_zero d23
+  have hlen23 (w : List Bool) (hw : (codec23.dec w).isSome = true) : w.length ≤ 10 := by
+    dsimp only [codec23] at hw
+    split_ifs at hw with h
+    · have : w.length < 11 := h.2
+      omega
+    · simp at hw
+  exact ⟨vssProtocol_isPPT 3 0 params23_t0 g23 codec23 decQ23 decG23 codec23_dec_poly hd0,
+    vssSim_isPPT 3 0 params23_t0 g23 codec23 decQ23 decG23 codec23_dec_poly hd0,
+    vss_execCut_emulatesOn 3 0 params23_t0 hg codec23 decQ23 decG23 codec23_dec_poly hd0 _,
+    ⟨fun _ => Nat.zero_le _, fun h => (Finset.notMem_empty _ h).elim⟩,
+    ⟨fun h => absurd (by decide) h, fun _ => by decide⟩,
+    protocolCap_vssProtocol_of_dec_bound 3 0 params23 g23 codec23 decQ23 decG23 10 hlen23 _ _ _,
+    execCap_fvssCommitted_vssSim_of_cost 3 0 params23 g23 codec23 decQ23 decG23 {0} _
+      (commitLeakEnv_hasPolyRequestCost 3 0 1 g23 decQ23 decG23),
+    not_vssProtocol_emulatesOn_fvssHiding 3 0 params23 hg codec23 decQ23 decG23 _,
+    not_vssProtocol_realizes_fvssHiding_comp 3 0 params23 hg codec23 decQ23 decG23⟩
+
+private def coeff1ZeroPred :
+    RoutedNetR (VSSOutput Q23) (VSSFullNetR 3 Q23 G23 params23.threshold) → Bool
+  | .inr (.inr (.inr (.commitR (.status (some C_vec) _ _)))) =>
+      decide (C_vec ⟨1, Nat.lt_succ_self 1⟩ = 0)
+  | _ => false
+
+private def coeff1ZeroEnv :
+    Environment 3 (VSSInput Q23) (VSSOutput Q23)
+      (RoutedNetQ 3 (VSSInput Q23) (VSSFullNetQ 3 Q23 G23 params23.threshold))
+      (RoutedNetR (VSSOutput Q23) (VSSFullNetR 3 Q23 G23 params23.threshold)) :=
+  fun _ _ => do
+    let _ ← queryParty 0 (.deal 0)
+    let _ ← queryAdv (.inr (.inl .stepDealer))
+    let res ← queryAdv (.inr (.inr (.inr (.commitB .poll))))
+    pure (coeff1ZeroPred res)
+
+private theorem coeff1ZeroEnv_isPPT :
+    coeff1ZeroEnv.IsPPT (vssPartyPort 3 decQ23)
+      (vssRealNetPort 3 params23.threshold decQ23 decG23) := by
+  let realP := vssRealNetPort 3 params23.threshold decQ23 decG23
+  let iE := WordInterface.exec (vssPartyPort 3 decQ23) realP
+  have hfinB : Finite (VSSNetBackR 3 Q23 G23 params23.threshold) := by
+    have _ : ∀ M [Finite M], Finite (BroadcastBackR 3 M) := fun M _ =>
+      Finite.of_injective (fun r : BroadcastBackR 3 M => match r with
+        | .ack => none | .status a b c => some (a, b, c)) fun x y h => by
+          cases x <;> cases y <;> simp_all
+    have _ : Finite SmtStatus := Finite.of_injective
+      (fun s : SmtStatus => (s.submitted, s.live, s.receiverActive))
+      fun ⟨_, _, _⟩ ⟨_, _, _⟩ h => by simp_all
+    exact Finite.of_injective (fun r : VSSNetBackR 3 Q23 G23 params23.threshold => match r with
+      | .commitR x => Sum.inl x
+      | .shareR x => Sum.inr (Sum.inl x)
+      | .complainR x => Sum.inr (Sum.inr (Sum.inl x))
+      | .resolveR x => Sum.inr (Sum.inr (Sum.inr (Sum.inl x)))
+      | .openR x => Sum.inr (Sum.inr (Sum.inr (Sum.inr x)))) fun x y h => by
+        cases x <;> cases y <;> simp_all
+  have hpred : ComputableInPolyTime coeff1ZeroPred realP.reply encBool :=
+    (ComputableInPolyTime.sumElim (.const false) (ComputableInPolyTime.sumElim (.const false)
+      (ComputableInPolyTime.sumElim (.const false) (ComputableInPolyTime.of_finite fun br =>
+        coeff1ZeroPred (.inr (.inr (.inr br))))))).of_enc_eq
+      fun r => by rcases r with _ | _ | _ | _ <;> rfl
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hpost := hpred.comp (realP.replyDecoder.computableInPolyTime.comp
+    (ComputableInPolyTime.snd encEnvParam encBits))
+  refine (iE.isOraclePPTOn_lowerWith_queryIgnore (fun _ : EnvParam => .inl (0, .deal 0))
+    (.const _) (.const _) hlim
+    (iE.isOraclePPTOn_lowerWith_queryIgnore (fun _ : EnvParam => .inr (.inr (.inl .stepDealer)))
+      (.const _) (.const _) hlim
+      (iE.isOraclePPTOn_lowerWith_queryBind
+        (q := fun _ : EnvParam => .inr (.inr (.inr (.inr (.commitB .poll)))))
+        (k := fun _ w => pure (coeff1ZeroPred (realP.replyDecoder.decode w)))
+        (.const _) (.const _) hlim
+        (iE.isOraclePPTOn_lowerWith_pure (lim := fun p : EnvParam × List Bool => p.1.replyBound)
+          hpost)))).congr fun _ _ _ _ => ?_
+  refine congrArg (fun m => ProbOracleComp.runWith _ (ProbOracleComp.lowerWith iE _ m) _) ?_
+  dsimp only [coeff1ZeroEnv, queryParty, queryAdv]
+  congr 1
+  funext _
+  congr 1
+  funext _
+  congr 1
+  funext res
+  change pure (coeff1ZeroPred (realP.replyDecoder.decode (realP.reply res))) = _
+  rw [realP.replyDecoder.decode_enc]
+
+private theorem coeff1ZeroEnv_cost :
+    HasPolyRequestCost (vssPartyPort 3 decQ23)
+      (vssRealNetPort 3 params23.threshold decQ23 decG23) coeff1ZeroEnv := by
+  let iE := WordInterface.exec (vssPartyPort 3 decQ23)
+    (vssRealNetPort 3 params23.threshold decQ23 decG23)
+  refine ⟨fun _ => iE.requestCost (.inr (.inl (0, .deal 0))) +
+      (iE.requestCost (.inr (.inr (.inr (.inl .stepDealer)))) +
+        (iE.requestCost (.inr (.inr (.inr (.inr (.inr (.commitB .poll)))))) + 0)),
+    .const _, fun _ _ => ?_⟩
+  exact (OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0
+
+private theorem eval_coeff1ZeroEnv_true :
+    (exec (vssProtocol 3 0 Q23 G23 params23 g23 codec23) (dummyAdversary 3 _ _) ∅
+      coeff1ZeroEnv 0 []).eval true = (11 : ENNReal)⁻¹ := by
+  let stN₀ := VSSNetState.init 3 0 Q23 G23 params23.threshold 0 ∅
+  let P := vssP 0 ∅
+  let s₀ : P.State := ({}, stN₀)
+  let st₁ : P.State := ({ dealerInput := some 0 }, stN₀)
+  let st₂ (r : Shamir.Randomness params23) : P.State :=
+    stepDealerWithRand 0 params23 g23 codec23 r 0 { dealerInput := some 0 } stN₀
+  have hp1 : Machine.closeEval ((P.handle (.inl (0, .deal 0))).run s₀) = PMF.pure (none, st₁) :=
+    (closeEval_real_party 0 params23 g23 codec23 0 ∅ 0 (.deal 0) {} stN₀).trans (by
+      simp only [Finset.notMem_empty, ↓reduceIte, decide_true, Option.isNone_none, Bool.not_false,
+        Bool.and_self, st₁]
+      rfl)
+  have hp2 : Machine.closeEval ((P.handle (.inr (.inr (.inl .stepDealer)))).run st₁) =
+      PMF.map (fun r => (Sum.inr (Sum.inl VSSHybridNetR.ack), st₂ r))
+        (ProbComp.uniform (Shamir.Randomness params23)).eval :=
+    (closeEval_real_stepDealer 0 params23 g23 codec23 0 ∅
+      ({ dealerInput := some 0 } : VSSHybridState 3 Q23 G23 params23) stN₀).trans (by
+      simp only [Finset.notMem_empty, ↓reduceIte, Bool.false_eq_true, st₂]
+      rfl)
+  have hp3 (r : Shamir.Randomness params23) :
+      Machine.closeEval ((P.handle (.inr (.inr (.inr (.inr (.commitB .poll)))))).run (st₂ r)) =
+      PMF.pure (.inr (.inr (.inr (.commitR
+        (.status (some (Shamir.Feldman.commit params23 g23 r 0)) none ∅)))), st₂ r) :=
+    (closeEval_real_subNet 0 params23 g23 codec23 0 ∅ (.inr (.commitB .poll))
+      (st₂ r).1 (st₂ r).2).trans (by
+      change PMF.pure (Sum.inr (Sum.inr (Sum.inr (VSSNetBackR.commitR
+        (.status (st₂ r).2.commitBcast.submitted (st₂ r).2.commitBcast.outcome
+          (st₂ r).2.commitBcast.delivered)))), st₂ r) = _
+      simp [st₂, stepDealerWithRand, stN₀, VSSNetState.init, VSSNetState.onInput,
+        BroadcastState.onInput])
+  let i0 : Fin params23.threshold := ⟨0, Nat.zero_lt_one⟩
+  have hev : (exec (vssProtocol 3 0 Q23 G23 params23 g23 codec23) (dummyAdversary 3 _ _) ∅
+      coeff1ZeroEnv 0 []).eval =
+      (PMF.uniformOfFintype (Shamir.Randomness params23)).bind
+        (fun r => PMF.pure (decide (r i0 = 0))) := by
+    rw [exec_dummyAdversary, Machine.eval_run_of_init_pure P _ (ProbComp.eval_pure s₀)]
+    dsimp only [coeff1ZeroEnv]
+    uc_norm [hp1, hp2, ProbComp.eval_uniform, PMF.bind_map]
+    refine congrArg (PMF.bind _) (funext fun r => ?_)
+    uc_norm [hp3 r]
+    congr 1
+    change decide (Shamir.Feldman.commit params23 g23 r 0 i0.succ = 0) = decide (r i0 = 0)
+    rw [Shamir.Feldman.commit_succ]
+    have hiff : r i0 • g23 = 0 ↔ r i0 = 0 := by
+      rw [← zero_smul Q23 g23]
+      exact (schnorrGroups.smul_generator_injective d23).eq_iff
+    simp [hiff]
+  rw [hev, PMF.bind_apply, tsum_fintype, Finset.sum_eq_single (fun _ => 0)]
+  · simp only [decide_true, PMF.pure_apply, ↓reduceIte, mul_one, PMF.uniformOfFintype_apply]
+    have hc : Fintype.card (Shamir.Randomness params23) = 11 :=
+      (by simp only [Shamir.Randomness, Fintype.card_fun, Fintype.card_fin, Q23, ZMod.card] :
+        Fintype.card (Shamir.Randomness params23) = schnorrGroups.order d23 ^ params23.threshold)
+    simp [hc]
+  · intro r _ hr
+    have h0 : r i0 ≠ 0 := fun h => hr (funext fun i =>
+      (show i = i0 from Fin.ext (Nat.lt_one_iff.mp i.isLt)) ▸ h)
+    simp [h0]
+  · exact fun hmem => absurd (Finset.mem_univ _) hmem
+
+private theorem not_isPPT_of_prob_inv_eleven {prog : ℕ → List Bool → ProbComp Bool}
+    (hp : IsPPT encBool prog) (h11 : (prog 0 []).eval true = (11 : ENNReal)⁻¹) : False := by
+  obtain ⟨_, _, _, machine, _, _, hrun⟩ := hp.on.exists_halting_polyClock
+  have heq := congrArg (fun p : PMF (List Bool) => p (encBool true)) (hrun (0, [])).1
+  have hmap : ((prog 0 []).eval.map encBool) (encBool true) = (11 : ENNReal)⁻¹ := by
+    rw [PMF.map_apply, tsum_fintype, Fintype.sum_bool]
+    simp [h11]
+  exact machine.eval_runClosed_apply_ne_inv _ _ (encBool true)
+    (by norm_num : Nat.Prime 11) (by decide) (dvd_refl 11) (heq.symm.trans hmap)
+
+private example : ¬ (vssProtocol 3 0 Q23 G23 params23 g23 codec23).IsPPT
+    (vssPartyPort 3 decQ23) (vssProtocolNetPort 3 1 decQ23 decG23) := fun hP =>
+  not_isPPT_of_prob_inv_eleven (isPPT_exec_of_cost
+    (WordPort.computable_partyIndex (vssInputPort decQ23)) hP
+    (Adversary.isPPT_dummyAdversary 3 _) (steadyAdversaryAdmissible_dummy 3 _).requestCostBounded
+    ∅ coeff1ZeroEnv_isPPT coeff1ZeroEnv_cost) eval_coeff1ZeroEnv_true
+
+private example : ¬ (vssSim 3 0 Q23 G23 params23 g23 codec23).IsPPT
+    (vssIdealNetPort 3 decQ23 decG23) (vssRealNetPort 3 1 decQ23 decG23) := by
+  intro hS
+  have hid := eval_exec_vssProtocol_eq_ideal 0 params23 (schnorrGroups.generator_ne_zero d23)
+    codec23 0 ∅ (fun _ => Nat.zero_le _) (fun h => (Finset.notMem_empty _ h).elim)
+    (coeff1ZeroEnv 0 [])
+  have hd := congrArg ProbComp.eval
+    (exec_dummyAdversary (vssProtocol 3 0 Q23 G23 params23 g23 codec23) ∅ coeff1ZeroEnv 0 [])
+  exact not_isPPT_of_prob_inv_eleven (isPPT_exec_of_cost
+    (WordPort.computable_partyIndex (vssInputPort decQ23))
+    (fvss_isPPT 3 0 (fun s : Q23 => s • g23) decQ23 decG23).toProtocol hS
+    (adversaryRequestCostBounded_vssSim 3 0 params23 g23 codec23 decQ23 decG23)
+    ∅ coeff1ZeroEnv_isPPT coeff1ZeroEnv_cost)
+    ((congrArg (fun p : PMF Bool => p true) (hd.trans hid).symm).trans eval_coeff1ZeroEnv_true)
+
+/-! ### 7. `SmtState` codec and infinite-`L`/`G` regressions -/
+
+private example (s : SmtState) (dom : ℕ → List Bool → Bool) (i : Fin 2) (x : SmtInput)
+    (b : SmtBackdoor) :
+    smtStateDecoder.decode (encSmtState s) = s ∧
+    (encSmtState s).length = 2 * s.secParam + 2 * (encSilentOption encBits s.msg).length + 12 ∧
+    ((SmtState.input dom i x s).2.secParam = s.secParam) ∧
+    ((SmtState.backdoor b s).2.secParam = s.secParam ∧ (SmtState.backdoor b s).2.msg = s.msg) :=
+  ⟨smtStateDecoder.decode_enc s, length_encSmtState s,
+    (SmtState.input_facts dom i x s).1, SmtState.backdoor_facts b s⟩
+
+private example {S L : Type} [Finite S] (leak : S → L)
+    {encS : S ↪ List Bool} {encL : L ↪ List Bool} (decS : Decoder encS) (decL : Decoder encL)
+    (A : ExecAdversary 3 (VSSInput S) (VSSOutput S) (VSSBackQ 3 S) (VSSBackR 3 S L)
+      (List Bool) (List Bool))
+    (hA : A.IsPPT (vssIdealNetPort 3 decS decL) bitsPort)
+    (C : Finset (Fin 3)) (Z : Environment 3 (VSSInput S) (VSSOutput S) (List Bool) (List Bool))
+    (hZ : HasPolyRequestCost (vssPartyPort 3 decS) bitsPort Z) :
+    Machine.IsReplyBounded (fvss 3 0 S L leak).toProtocol WordInterface.empty
+      (WordInterface.protocol (vssPartyPort 3 decS) (vssBackPort 3 decS decL)) ∧
+    Computational.ProtocolCap (vssPartyPort 3 decS) (vssBackPort 3 decS decL)
+      (fvss 3 0 S L leak).toProtocol A C Z ∧
+    Computational.ExecCap (vssPartyPort 3 decS) (vssBackPort 3 decS decL) bitsPort
+      (fvss 3 0 S L leak).toProtocol A C Z ∧
+    Machine.IsReplyBounded (fvss 3 0 F4 (List Bool) encF4).toProtocol WordInterface.empty
+      (WordInterface.protocol partyPF4 (vssBackPort 3 decF4 .bits)) ∧
+    Computational.ExecCap partyPF4 (vssBackPort 3 decF4 .bits)
+      (vssIdealNetPort 3 decF4 .bits) (fvss 3 0 F4 (List Bool) encF4).toProtocol
+      (dummyAdversary 3 _ _) ∅ (fun _ _ => pure true) :=
+  ⟨fvss_isReplyBounded 3 0 leak decS decL,
+    protocolCap_fvss 3 0 leak decS decL A C Z,
+    execCap_fvss_of_cost 3 0 leak decS decL bitsPort hA C Z hZ,
+    fvss_isReplyBounded 3 0 encF4 decF4 .bits,
+    execCap_fvss_of_cost 3 0 encF4 decF4 .bits (vssIdealNetPort 3 decF4 .bits)
+      (Adversary.isPPT_dummyAdversary 3 _) ∅ (fun _ _ => pure true)
+      ⟨fun _ => 0, .const 0, fun _ _ => .pure true 0⟩⟩
+
+private example {F G : Type} [Field F] [Fintype F] [AddCommGroup G] [Module F G] [DecidableEq G]
+    (params : Shamir.Params F (Fin 3)) {g : G} (hg : g ≠ 0) (codec : ShareCodec F)
+    {encF : F ↪ List Bool} {encG : G ↪ List Bool} (decF : Decoder encF) (decG : Decoder encG) :
+    (commitLeakEnv 3 0 F G 1 g).IsPPT (vssPartyPort 3 decF) (vssRealNetPort 3 1 decF decG) ∧
+    (commitLeakEnv 3 0 F4 (List Bool) 1 [true]).IsPPT partyPF4
+      (vssRealNetPort 3 1 decF4 .bits) ∧
+    (∃ b : ℕ → Computational.RuntimeBudget, Computational.RuntimeBudget.IsPolynomial b ∧
+      ∀ (ε : ℕ → Computational.RuntimeBudget → ℝ≥0) (κ : ℕ), ε κ (b κ) < 1 / 2 →
+        ¬ Computational.ConcreteEmulates
+          (Computational.ConcreteProfile.ofRuntime (vssPartyPort 3 decF)
+            (vssRealNetPort 3 params.threshold decF decG)
+            (vssExecCutSource 3 0 params.threshold decF decG
+              (vssRealNetPort 3 params.threshold decF decG)) (fun _ => 0))
+          (Computational.ConcreteProfile.ofRuntime (vssPartyPort 3 decF)
+            (vssRealNetPort 3 params.threshold decF decG)
+            (Computational.Profile.execCut (vssPartyPort 3 decF) (vssBackPort 3 decF .unit)
+              (vssRealNetPort 3 params.threshold decF decG) (fvssHiding 3 0 F).toProtocol)
+            (fun _ => 0))
+          (vssProtocol 3 0 F G params g codec) (fvssHiding 3 0 F).toProtocol (fun _ r => r) ε) ∧
+    ¬ Computational.EmulatesOn (vssPartyPort 3 decF)
+        (vssRealNetPort 3 params.threshold decF decG)
+        (vssExecCutSource 3 0 params.threshold decF decG
+          (vssRealNetPort 3 params.threshold decF decG))
+        (Computational.Profile.all (vssIdealNetPort 3 decF .unit))
+        (vssProtocol 3 0 F G params g codec) (fvssHiding 3 0 F).toProtocol ∧
+    ¬ Computational.Realizes (vssProtocol 3 0 F G params g codec) (fvssHiding 3 0 F)
+        (vssPartyPort 3 decF) (vssRealNetPort 3 params.threshold decF decG)
+        (vssProtocolNetPort 3 params.threshold decF decG) (vssBackPort 3 decF .unit) := by
+  obtain ⟨b, hb, hnot⟩ := exists_budget_not_vssProtocol_concreteEmulates_fvssHiding 3 0 params
+    hg codec decF decG (fun _ => 0) (.const 0)
+  exact ⟨commitLeakEnv_isPPT 3 0 1 g decF decG,
+    commitLeakEnv_isPPT 3 0 1 [true] decF4 .bits,
+    ⟨b, hb, hnot _ _⟩,
+    not_vssProtocol_emulatesOn_fvssHiding 3 0 params hg codec decF decG _,
+    not_vssProtocol_realizes_fvssHiding_comp 3 0 params hg codec decF decG⟩
+
+private example {F G : Type} [Field F] [Fintype F] [AddCommGroup G] [Module F G] [DecidableEq G]
+    (params : Shamir.Params F (Fin 3)) (g : G) (codec : ShareCodec F)
+    {encF : F ↪ List Bool} {encG : G ↪ List Bool} (decF : Decoder encF) (decG : Decoder encG)
+    (A : ExecAdversary 3 (VSSInput F) (VSSOutput F)
+      (VSSFullNetQ 3 F G params.threshold) (VSSFullNetR 3 F G params.threshold)
+      (List Bool) (List Bool))
+    (hA : A.IsPPT (vssRealNetPort 3 params.threshold decF decG) bitsPort)
+    (hACost : AdversaryRequestCostBounded (vssRealNetPort 3 params.threshold decF decG) bitsPort A)
+    (C : Finset (Fin 3)) (Z : Environment 3 (VSSInput F) (VSSOutput F) (List Bool) (List Bool))
+    (hZ : HasPolyRequestCost (vssPartyPort 3 decF) bitsPort Z) :
+    Computational.ProtocolCap (vssPartyPort 3 decF)
+      (vssProtocolNetPort 3 params.threshold decF decG)
+      (vssProtocol 3 0 F G params g codec) A C Z ∧
+    Computational.ExecCap (vssPartyPort 3 decF)
+      (vssProtocolNetPort 3 params.threshold decF decG) bitsPort
+      (vssProtocol 3 0 F G params g codec) A C Z :=
+  ⟨protocolCap_vssProtocol_of_cost 3 0 params g codec decF decG bitsPort hACost C Z hZ,
+    execCap_vssProtocol_of_cost 3 0 params g codec decF decG bitsPort hA hACost C Z hZ⟩
+
+private example :
+    letI : Infinite (ℕ →₀ F4) := Infinite.of_injective (fun k => Finsupp.single k (1 : F4))
+      (Finsupp.single_left_injective one_ne_zero)
+    letI : Encodable (ℕ →₀ F4) := Encodable.ofCountable _
+    letI : Denumerable (ℕ →₀ F4) := Denumerable.ofEncodableOfInfinite _
+    let decInf := Decoder.unary.mapEquiv (Denumerable.eqv (ℕ →₀ F4))
+    let gInf : ℕ →₀ F4 := Finsupp.single 0 1
+    ¬ Finite (ℕ →₀ F4) ∧
+    Computational.ProtocolCap partyPF4 (vssProtocolNetPort 3 1 decF4 decInf)
+      (vssProtocol 3 0 F4 (ℕ →₀ F4) paramsF4 gInf codecF4Unb) (dummyAdversary 3 _ _) {0}
+      (commitLeakEnv 3 0 F4 (ℕ →₀ F4) 1 gInf) ∧
+    Computational.ExecCap partyPF4 (vssProtocolNetPort 3 1 decF4 decInf)
+      (vssRealNetPort 3 1 decF4 decInf)
+      (vssProtocol 3 0 F4 (ℕ →₀ F4) paramsF4 gInf codecF4Unb) (dummyAdversary 3 _ _) {0}
+      (commitLeakEnv 3 0 F4 (ℕ →₀ F4) 1 gInf) := by
+  let _ : Infinite (ℕ →₀ F4) := Infinite.of_injective (fun k => Finsupp.single k (1 : F4))
+    (Finsupp.single_left_injective one_ne_zero)
+  let _ : Encodable (ℕ →₀ F4) := Encodable.ofCountable _
+  let _ : Denumerable (ℕ →₀ F4) := Denumerable.ofEncodableOfInfinite _
+  let decInf := Decoder.unary.mapEquiv (Denumerable.eqv (ℕ →₀ F4))
+  let gInf : ℕ →₀ F4 := Finsupp.single 0 1
+  let realP := vssRealNetPort 3 1 decF4 decInf
+  have hZ := commitLeakEnv_hasPolyRequestCost 3 0 1 gInf decF4 decInf
+  have hCost := (steadyAdversaryAdmissible_dummy 3 realP).requestCostBounded
+  exact ⟨not_finite_iff_infinite.mpr ‹_›,
+    protocolCap_vssProtocol_of_cost 3 0 paramsF4 gInf codecF4Unb decF4 decInf realP hCost {0} _ hZ,
+    execCap_vssProtocol_of_cost 3 0 paramsF4 gInf codecF4Unb decF4 decInf realP
+      (Adversary.isPPT_dummyAdversary 3 realP) hCost {0} _ hZ⟩
+
+end ExecCutTests
 
 end CslibFrontierTests.Crypto.UCVSS
