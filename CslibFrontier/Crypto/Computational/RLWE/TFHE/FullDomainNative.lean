@@ -73,6 +73,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitch_eq_zero`: `privFuncKeySwitch` returns `⟨0, 0⟩` whenever
+  `d = 0`, `ℓ = 0`, or `b = 0`.
 * `Cslib.Crypto.RLWE.TFHE.circuitBootstrap_eq_zero`: `circuitBootstrap` returns the identically
   zero RGSW ciphertext whenever `ℓ_pf = 0` or `b_pf = 0`.
 * `Cslib.Crypto.RLWE.TFHE.privFuncKeySwitchResidues_eq`,
@@ -250,7 +252,7 @@ private theorem privFuncKeySwitchResidues_eq_zero {d q b ℓ : ℕ}
         simp [subResidues, Nat.mod_one, -List.getD_eq_getElem?_getD, hrep]
 
 /-- `privFuncKeySwitch` returns `⟨0, 0⟩` whenever `d = 0`, `ℓ = 0`, or `b = 0`. -/
-private theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
+theorem privFuncKeySwitch_eq_zero {n d q b ℓ : ℕ} (h : d = 0 ∨ ℓ = 0 ∨ b = 0)
     (ksk : PrivFuncKSKey n d q ℓ) (ct : LWECiphertext n q) :
     privFuncKeySwitch b ksk ct = ⟨0, 0⟩ := by
   rcases h with rfl | rfl | rfl
