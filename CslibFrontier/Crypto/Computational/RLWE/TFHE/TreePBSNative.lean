@@ -961,7 +961,10 @@ private example :
          (lweCtResidues res.1, res.2)) := by
   intro bkR kskR pfksR
   refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by rw [← treeTableResidues_eq_treeTableResiduesImpl]; decide, by decide +kernel,
+    by
+      rw [← treeTableResidues_eq_treeTableResiduesImpl]
+      decide,
+    by decide +kernel,
     treePBSWithCountResidues_eq 2 2 2 (fun _ => by decide) wit17BK wit17TreeKSK wit17PFKS
       wit17DigitsVec.get wit17Table⟩
 
