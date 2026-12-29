@@ -17,6 +17,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.EntryRemoval
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.ExtremeDurations
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.InstantaneousReaction
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.MinimalDispatchability
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.PossibilityLevel
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.QuickRemoval
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.StrategyExtension
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseChecker
@@ -816,3 +817,43 @@ register_result "stnu-possibility-of-failure" where
     IsDynamic.exists_extension extends a dynamic strategy that gives every link its duration to \
     all positive durations and is the main step of the proof. Nothing is said about probability, \
     and no level is computed."
+
+register_result "stnu-least-possibility-of-failure" where
+  title := "Bisection with at most ⌊log₂ L⌋ + 1 controllability checks finds the least \
+    possibility of failure of a dynamic strategy for a simple temporal network with \
+    uncertainty, if the bounds of one of its L levels are controllable, and a lower bound \
+    otherwise"
+  topic := "graph algorithms"
+  original := true
+  sources := [
+    { paper := Klir2006,
+      theorem := "Equations (5.3) and (5.19), Sections 5.2.1, 5.2.3 and 5.2.5 (definitions)",
+      locator := "Section 5.2, pp. 146, 149, 153–154 and 158" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.IsLevelled.failureLevel_spec,
+    Cslib.Algorithms.TemporalNetworks.STNU.failureLevel_le_possibility,
+    Cslib.Algorithms.TemporalNetworks.STNU.exists_possibility_eq_failureLevel,
+    Cslib.Algorithms.TemporalNetworks.STNU.failureLevel_eq_eval_and_countQueries_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-29, at commit 9bdf23f21ac55dcdc218a4493b48144716adf226, \
+    recorded on #24111 \
+    (https://github.com/cslib-community/cslib-frontier/pull/24111#issuecomment-8170928813)."
+  scope := "Finitely many numbered time-points and links, times in any linearly ordered \
+    commutative group, and delayed reaction. The terms are those of \
+    stnu-possibility-of-failure: a strategy is dynamic on all positive durations and gives \
+    every link its duration, it fails where it does not meet every requirement, and the \
+    possibility of a set of durations for all links is the supremum over it of the infimum of \
+    the possibilities of its durations. There is one profile for each link, which the source \
+    calls a basic possibility function, and it need not be normalized. The profiles take their \
+    values in a nondecreasing sequence α 0 ≤ α 1 ≤ … in any complete lattice, where α 0 is the \
+    least element. For each level below L, the bounds that are the cut of the profiles above it \
+    are given, not computed, and make a well-formed network. The bounds of the network itself \
+    play no role. The program returns an index that is at most L, and the levels below L that \
+    are dynamically controllable are those from this index on. Every strategy fails with at \
+    least the possibility at that index, and if the index is below L, some strategy fails with \
+    exactly this possibility. At index L, where no level is controllable, attainment is not \
+    claimed. The bound counts calls of the controllability program, not its running time. The \
+    source has no temporal networks and no such search."

@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.Basic
 public import CslibFrontier.Foundations.Order.Possibility
-import Mathlib.Algebra.Order.Group.Int
-import Mathlib.Data.Fintype.Order
 import Mathlib.Order.Interval.Set.ProjIcc
 import Mathlib.Order.WellFoundedSet
 import Mathlib.Tactic.Abel
@@ -31,7 +29,8 @@ This gives a meaning to bounds that do not always hold. Let each link have a pos
 ([Klir2006][Klir2006], Section 5.2), and let the durations not interact, so that they are together
 as possible as the least possible one. If the bounds are the cut of the profiles above `α`, the
 network is dynamically controllable if and only if some dynamic strategy fails with possibility at
-most `α` (`STNU.exists_possibility_failure_le_iff`).
+most `α` (`STNU.exists_possibility_failure_le_iff`). `PossibilityLevel` searches a list of cuts for
+the least such `α`, and its examples apply the equivalence in both directions.
 
 ## Main definitions
 
@@ -300,55 +299,5 @@ theorem exists_possibility_failure_le_iff [Finite V] {L : Type*} [CompleteLinear
   have : Finite K := Finite.of_injective _ hN.tgt_injective
   simp only [isDynamicallyControllable_iff_exists_isTotalStrategy hN, possibility_compl_le_iff hα,
     hπ, IsSituation]
-
-/-! ### Example
-
-A link takes between `2` and `5` units, or less possibly between `1` and `7`, and must end within
-`5` units. -/
-
-private def deadline (l u : ℤ) : STNU (Fin 2) (Fin 1) ℤ where
-  req i j := if i = 0 ∧ j = 1 then (5 : ℤ) else ⊤
-  act _ := 0
-  tgt _ := 1
-  lower _ := l
-  upper _ := u
-
-private def profile (_ : Fin 1) (d : ℤ) : Fin 3 :=
-  if 2 ≤ d ∧ d ≤ 5 then 2 else if 1 ≤ d ∧ d ≤ 7 then 1 else 0
-
-/-- Some strategy misses the deadline only with the possibility of the outer durations. -/
-private example : ∃ σ, (deadline 2 5).IsTotalStrategy σ ∧
-    possibility profile ((deadline 2 5).successes σ)ᶜ ≤ 1 := by
-  refine (exists_possibility_failure_le_iff (by decide)
-    ⟨by simp [deadline], by simp [deadline], fun _ _ _ => Subsingleton.elim _ _⟩
-    fun k d => ?_).mpr ⟨fun ω i => if i = 0 then 0 else ω 0, ⟨fun ω _ k => ?_, fun ω hω => ?_⟩, ?_⟩
-  · simp only [profile, deadline]
-    split_ifs <;> simp_all
-  · simp [deadline, Subsingleton.elim k 0]
-  · have := (hω 0).2
-    simp only [deadline] at this
-    simp only [Fin.forall_fin_two]
-    have h : (ω 0 : WithTop ℤ) ≤ (5 : ℤ) := by exact_mod_cast this
-    simpa [deadline] using h
-  · intro ω₁ ω₂ _ _ x hx _
-    have : x = 0 := by
-      by_contra h
-      exact hx ⟨0, by simp only [deadline]; omega⟩
-    simp [this]
-
-/-- No strategy excludes it: the outer durations are possible. -/
-private example : ¬ ∃ σ, (deadline 1 7).IsTotalStrategy σ ∧
-    possibility profile ((deadline 1 7).successes σ)ᶜ ≤ 0 := by
-  rw [exists_possibility_failure_le_iff (by decide)
-    ⟨by simp [deadline], by simp [deadline], fun _ _ _ => Subsingleton.elim _ _⟩ fun k d => ?_]
-  · rintro ⟨σ, hv, -⟩
-    have hs : (deadline 1 7).IsSituation fun _ => 7 := fun _ => by simp [deadline]
-    have h₁ : σ (fun _ => 7) 1 = σ (fun _ => 7) 0 + 7 := hv.follows _ hs 0
-    have h₂ : (σ (fun _ => 7) 1 : WithTop ℤ) ≤ σ (fun _ => 7) 0 + (5 : ℤ) := by
-      simpa [deadline] using hv.meets _ hs 0 1
-    have h₃ : σ (fun _ => 7) 1 ≤ σ (fun _ => 7) 0 + 5 := by exact_mod_cast h₂
-    omega
-  · simp only [profile, deadline]
-    split_ifs <;> simp_all; omega
 
 end Cslib.Algorithms.TemporalNetworks.STNU
