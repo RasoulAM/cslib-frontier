@@ -19,14 +19,16 @@ import Mathlib.Data.Nat.Size
 # Total decoders for De Morgan circuit codes
 
 The gates of a De Morgan circuit and its output wire are written as the word `gatesOutputWord C`,
-with operations written by `encOp`. `decOp` and `decGatesOutput` are total polynomial-time
-decoders for these encodings: they read every word, and they invert the encodings on their
-images.
+with operations written by `encOp`. `decOp`, `decGatesOutput`, `decCode`, and `decArityCode` are
+total polynomial-time decoders for these encodings: they read every word, and they invert the
+encodings on their images.
 
 ## Main definitions
 
 * `Cslib.Circuits.Boolean.decOp`: the decoder of `encOp`.
 * `Cslib.Circuits.Boolean.decGatesOutput`: the decoder of a gate list and an output wire.
+* `Cslib.Circuits.Boolean.decCode`: the decoder of `encCode` (gate list and output wire list).
+* `Cslib.Circuits.Boolean.decArityCode`: the decoder of `(numInputs, circuitCode)` pairs.
 * `Cslib.Circuits.Boolean.gatesOutputWord`: the gates and the output wire of a single-output
   circuit, encoded.
 
@@ -76,6 +78,16 @@ def decOp : Decoder encOp where
 /-- Total polynomial-time decoder for `(gates, outputWire)` pairs. -/
 def decGatesOutput : Decoder (encProd (encList encGate) encNat) :=
   Decoder.pair (Decoder.list (Decoder.pair decOp (Decoder.list Decoder.nat))) Decoder.nat
+
+/-- Total polynomial-time decoder for De Morgan circuit codes `Boolean.encCode`. -/
+def decCode : Decoder encCode :=
+  Decoder.pair (Decoder.list (Decoder.pair decOp (Decoder.list Decoder.nat)))
+    (Decoder.list Decoder.nat)
+
+/-- Total polynomial-time decoder for `(numInputs, circuitCode)` pairs
+(`encProd encUnary encCode`). -/
+def decArityCode : Decoder (encProd encUnary encCode) :=
+  Decoder.pair Decoder.unary decCode
 
 /-- The gates and the output wire of a single-output circuit, encoded: the word that
 `decGatesOutput` reads. -/

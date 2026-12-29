@@ -150,17 +150,12 @@ theorem verbatimObfuscator_not_io :
     ¬ verbatimObfuscator.IsSubExpIO ∧ ¬ verbatimObfuscator.IsNonuniformIO :=
   ⟨not_isSubExpIO_of_leak (fun _ _ => rfl), not_isNonuniformIO_of_leak (fun _ _ => rfl)⟩
 
-/-- Total polynomial-time decoder for De Morgan circuit codes `encCode`. -/
-private def decCircuitCode : Decoder encCode :=
-  Decoder.pair (Decoder.list (Decoder.pair decOp (Decoder.list Decoder.nat)))
-    (Decoder.list Decoder.nat)
-
 /-- Input-reading, functionally correct obfuscator encoding `C` via `encCircuit 1` and evaluating
 the decoded De Morgan circuit in polynomial time on input bits. -/
 def evalObfuscator : IndistinguishabilityObfuscator where
   obf _ C := pure (encCircuit 1 C)
   eval P x :=
-    let code := decCircuitCode.decode (Cslib.Encoding.dropDelimited P)
+    let code := decCode.decode (Cslib.Encoding.dropDelimited P)
     evalOutput x code.1 (code.2.getD 0 0)
 
 /-- `evalObfuscator` witnesses input-reading `IndistinguishabilityObfuscator.IsPPT` and
@@ -170,7 +165,7 @@ theorem evalObfuscator_isPPT_and_correct :
   have hPPT : evalObfuscator.IsPPT := by
     refine ⟨(ComputableInPolyTime.of_enc_eq (encD := encBits)
       (encObfInput_circuit_polyTime ComputableInPolyTime.id') fun _ => rfl).isPPTOn, ?_⟩
-    have hcode := decCircuitCode.computableInPolyTime.comp
+    have hcode := decCode.computableInPolyTime.comp
       (ComputableInPolyTime.dropDelimited.comp
         (encEvalInput_program_polyTime ComputableInPolyTime.id'))
     have hout := ComputableInPolyTime.listGetD_binary (encA := encNat) 0 hcode.snd'
@@ -183,7 +178,7 @@ theorem evalObfuscator_isPPT_and_correct :
     subst hP
     dsimp only [evalObfuscator]
     rw [encCircuit_apply, encProd_apply, Cslib.Encoding.dropDelimited_delimit_append,
-      decCircuitCode.decode_enc, Circuit.eval_eq_evalOutput]
+      decCode.decode_enc, Circuit.eval_eq_evalOutput]
     simp [Circuit.code, List.getD_eq_getElem?_getD]
   exact ⟨hPPT, hCorr, not_isUniformIO_of_leak fun _ _ => rfl⟩
 
@@ -1038,7 +1033,7 @@ def evalPKFE : CompactPKFE where
   enc _ _ msg := pure msg
   dec _ sk ct :=
     Cslib.Complexity.evalCircuitOutputs
-      (decCircuitCode.decode (Cslib.Encoding.dropDelimited (Cslib.Encoding.dropDelimited sk))) ct
+      (decCode.decode (Cslib.Encoding.dropDelimited (Cslib.Encoding.dropDelimited sk))) ct
 
 /-- `evalPKFE` and `evalPKFE.toCompactSKFE` witness input-reading `CompactPKFE.IsPPT`,
 `CompactPKFE.Correct`, `CompactSKFE.IsPPT`, and `CompactSKFE.Correct`. -/
@@ -1055,7 +1050,7 @@ theorem evalPKFE_inputReading_isPPT_and_correct :
         (encFEKeyGenInput_circuit_polyTime ComputableInPolyTime.id') fun _ => rfl).isPPTOn,
       (encFEEncInput_msg_polyTime ComputableInPolyTime.id').isPPTOn,
       Cslib.Complexity.computableInPolyTime_evalCircuitOutputs
-        (decCircuitCode.computableInPolyTime.comp (ComputableInPolyTime.dropDelimited.comp
+        (decCode.computableInPolyTime.comp (ComputableInPolyTime.dropDelimited.comp
           (ComputableInPolyTime.dropDelimited.comp
             (encFEDecInput_sk_polyTime ComputableInPolyTime.id'))))
         (encFEDecInput_ct_polyTime ComputableInPolyTime.id')⟩
@@ -1067,7 +1062,7 @@ theorem evalPKFE_inputReading_isPPT_and_correct :
     dsimp only [evalPKFE, encMultiBoolCircuit]
     rw [Function.Embedding.coeFn_mk, encProd_apply, Cslib.Encoding.dropDelimited_delimit_append,
       encBits_apply, encCircuit_apply, encProd_apply, Cslib.Encoding.dropDelimited_delimit_append,
-      decCircuitCode.decode_enc]
+      decCode.decode_enc]
     conv_lhs => rw [← Cslib.BitString.ofFn_ofList hmsg]
     rw [Cslib.Complexity.evalCircuitOutputs_code, MultiBoolCircuit.evalList]
   exact ⟨hPPT, hCorr, CompactPKFE.toCompactSKFE_isPPT hPPT,
