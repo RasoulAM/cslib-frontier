@@ -555,6 +555,14 @@ theorem mem_darts_initial {k : ℕ} {e : E} {x : V} :
   classical
   simp [initial, and_assoc]
 
+/-- An edge with fewer than `k` lighter edges at a vertex is stored there by the initial
+lists when it is in `S` and has the vertex as an end. -/
+theorem mem_darts_initial_of_lt {k : ℕ} {e : E} {x : V}
+    (hk : e ∈ S → x ∈ ends e → #(lighterAt ends w S x e) < k) :
+    (e, x) ∈ (initial ends w S k).darts ↔ e ∈ S ∧ x ∈ ends e := by
+  rw [mem_darts_initial]
+  exact ⟨fun h => ⟨h.1, h.2.1⟩, fun h => ⟨h.1, h.2, hk h.1 h.2⟩⟩
+
 theorem group_initial (k : ℕ) : (initial ends w S k).group = ∅ := by
   simp only [initial]
 
@@ -563,6 +571,15 @@ theorem threshold_initial (k : ℕ) (x : V) :
     (initial ends w S k).threshold x =
       ({f ∈ S | x ∈ ends f ∧ k ≤ #(lighterAt ends w S x f)}).inf fun f => (w f : WithTop W) := by
   simp only [initial]
+
+/-- A vertex at which `k` cuts no edge has no threshold in the initial lists. -/
+theorem threshold_initial_eq_top {k : ℕ} {x : V}
+    (hk : ∀ e ∈ S, x ∈ ends e → #(lighterAt ends w S x e) < k) :
+    (initial ends w S k).threshold x = ⊤ := by
+  classical
+  rw [threshold_initial,
+    Finset.filter_eq_empty_iff.2 fun f hf h => absurd h.2 (not_le.2 (hk f hf h.1)),
+    Finset.inf_empty]
 
 /-- For distinct weights, the initial lists satisfy the requirements for the empty forest,
 on a graph without loops and parallel edges, when the size bound is at most `k + 1`. -/

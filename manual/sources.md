@@ -3702,6 +3702,9 @@ Lemma 4.1 is stated for the stages of §2, and the lists of Phase 0 are shown to
 [Phase.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Phase.lean) defines a phase of a thread on those lists (steps 1 to 3 of procedure Thread i, p. 317), and [Preservation.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Preservation.lean) proves that the lists after a phase that receives further stages satisfy the requirements for the new forest (§5, pp. 307–316).
 The length bound of step 1(b) is a parameter that is at least the paper's bound, and the removal of step 2(b) is a test on the lists alone.
 [Threads.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Threads.lean) defines the threads on those lists, with the stages each phase receives (§3.2, pp. 303–304) and the report of procedure Thread i (p. 317), and proves that the reports are stages of §2, so that the first `⌊log₂ |V|⌋` of them are the minimum spanning forest of a finite graph with distinct weights and no loops or parallel edges.
+If the reports received through a phase form a forest, no edge stored at both ends for that merge closes a circuit with the old groups and the other merging edges.
+[InitialPhase.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/InitialPhase.lean) implements Phase 0 (§4, p. 305) by applying one phase with no incoming edges to the full lists, recovering the entries, groups and thresholds.
+The paper initializes from sorted adjacency lists (§6, pp. 317–318).
 [CircularLists.lean](../CslibFrontier/Foundations/Combinatorics/Multigraph/CircularLists.lean) formalizes the merging of §3.3 (p. 304, Figure 3 on p. 305) for lists given as the cycles of a permutation of entries: if every edge of a forest and its mate exchange their successors, the resulting lists are those of the trees of the forest.
 It states the merge for lists that may have been merged before, and for finitely many stored entries.
 The paper states the merge by an example, without proof, and credits the technique to Tarjan and Vishkin [1985] (p. 304).
@@ -3714,7 +3717,10 @@ This development uses the least entry number as leader and tests whether the lis
 For step 2(b) it takes a minimum for each entry where §5.1 (p. 312) sorts by the list identities received from available mates.
 For step 3(a) it implements selection by counting strictly lighter cleaned entries.
 The file gives recurrences without a machine program.
-Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, that the edges merged in a phase close no circuit, and the time and processor bounds of §6.
+[ThreadTables.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ThreadTables.lean) iterates the phase on tables given the earlier reports and reads the output, which is the report at the last phase.
+It uses `(c + 1) ^ 2` in place of `c ^ 2` for the length test, a power of two for the bounds `c = 2 ^ k - 1` of a thread.
+This can change individual reports while retaining the guarantee that the reports are Borůvka stages.
+Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, and the time and processor bounds of §6.
 Cited in [SpanningForestAndPRAM.lean](../CslibFrontier/Computability/Circuit/Boolean/UniformNC/SpanningForestAndPRAM.lean) as context for the intermediate `O(log n)`-round parallel pointer-jumping forest-flattening step (Chong–Han–Lam's `O(log n)`-time `EREW` PRAM optimal MST algorithm is not formalized there).
 
 <a id="choukumarsolomon2019"></a>
