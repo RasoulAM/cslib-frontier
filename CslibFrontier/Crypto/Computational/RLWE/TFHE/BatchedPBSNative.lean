@@ -236,7 +236,7 @@ theorem mvBlindRotateResidues_eq {d q ℓ n : ℕ} (scale : ℕ)
     have hd : d = 0 := by_contra fun hd => (Nat.not_lt_zero 0) (hq_pos hd)
     subst hd
     simp [mvBlindRotateResidues, blindRotateResidues, blindRotateAccResidues,
-      ctResidues, polyResidues]
+      blindRotateAccWithResidues, ctResidues, polyResidues]
   · let : NeZero q := ⟨hq⟩
     rw [mvBlindRotateResidues]
     dsimp only
@@ -316,7 +316,8 @@ private theorem mvPBSResidues_zero_mod {d ℓ ℓ_ks n : ℕ}
       simp [hjet]
     · simp [negacyclicMulResidues, Nat.eq_zero_of_not_pos hd]
   have hbr0 : mvBlindRotateResidues d 0 b_g ℓ 0 bk ct_in = ([], []) := by
-    simp [mvBlindRotateResidues, blindRotateResidues, blindRotateAccResidues]
+    simp [mvBlindRotateResidues, blindRotateResidues, blindRotateAccResidues,
+      blindRotateAccWithResidues]
   rw [mvExtractResidues, hbr0]
   dsimp only
   simp only [lweKeySwitchResidues, hbody_ext, Nat.mod_zero, Nat.cast_zero, zero_sub,
@@ -670,7 +671,7 @@ private example :
     simp [mvInitPolyResidues, polyResidues, mvInitPoly, hinv2] at hhead
   · have hlen := congrArg (fun p => p.1.length) h
     simp [mvBlindRotateResidues, blindRotateResidues, blindRotateAccResidues,
-      ctResidues, polyResidues] at hlen
+      blindRotateAccWithResidues, ctResidues, polyResidues] at hlen
   · have hbody := congrArg (fun l => (l.headD ([], 0)).2) h
     have hlhs :
         ((batchPBSResidues 2 0 2 2 3 3 (bkResidues (Fin.elim0 : Fin 0 → RGSWCiphertext 2 0 3))
@@ -681,9 +682,10 @@ private example :
             ([], 0)).2 = 0 := by
       have hse : sampleExtractResidues 2 0 ([], []) = ([0, 0], 0) := by decide
       simp only [batchPBSResidues, pbsResidues, blindRotateResidues, blindRotateAccResidues,
-        List.ofFn_succ, List.ofFn_zero, List.zip_cons_cons, List.zip_nil_right,
-        List.map_cons, List.map_nil, List.headD_cons, ↓reduceIte, hse, lweKeySwitchResidues,
-        Nat.mod_zero, Nat.cast_zero, zero_sub, Int.emod_zero, Int.toNat_eq_zero, neg_nonpos]
+        blindRotateAccWithResidues, decide_true, Bool.or_true, List.ofFn_succ, List.ofFn_zero,
+        List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil, List.headD_cons,
+        ↓reduceIte, hse, lweKeySwitchResidues, Nat.mod_zero, Nat.cast_zero, zero_sub,
+        Int.emod_zero, Int.toNat_eq_zero, neg_nonpos]
       exact Int.natCast_nonneg _
     have hrhs :
         ((List.ofFn fun r : Fin 1 => lweCtResidues
