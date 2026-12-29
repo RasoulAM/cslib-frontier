@@ -35,6 +35,8 @@ left-hand side and its right-hand side, with symbols encoded as `T ⊕ ℕ`
   most one nonterminal.
 * `Cslib.Language.ListGrammar`, `Cslib.Language.ListGrammar.toGrammar`: context-free grammars
   over the nonterminals `ℕ` presented by a list of rules, with a `Primcodable` instance.
+* `Cslib.Language.ListGrammar.toCFG`: the same grammar with a computable set of rules, for
+  alphabets with decidable equality (`Cslib.Language.ListGrammar.toCFG_eq_toGrammar`).
 * `Cslib.Language.ListGrammar.linRule`, `Cslib.Language.ListGrammar.termRule`: linear and
   terminal rules over the nonterminals `ℕ`.
 * `Cslib.Language.ListGrammar.mapHom`: the image of a grammar under a homomorphism.
@@ -157,6 +159,18 @@ noncomputable abbrev toGrammar (G : ListGrammar T) : ContextFreeGrammar T where
   NT := ℕ
   initial := G.initial
   rules := by classical exact G.rules.toFinset
+
+/-- The grammar presented by `G`, with a computable set of rules. -/
+abbrev toCFG [DecidableEq T] (G : ListGrammar T) : ContextFreeGrammar T where
+  NT := ℕ
+  initial := G.initial
+  rules := G.rules.toFinset
+
+/-- The computable presentation `toCFG` is the grammar `toGrammar`. -/
+theorem toCFG_eq_toGrammar [DecidableEq T] (G : ListGrammar T) : G.toCFG = G.toGrammar := by
+  unfold toGrammar
+  congr
+  exact Subsingleton.elim _ _
 
 /-- A nonterminal `A` of `G` derives a terminal word `w` iff the right-hand side of some rule of
 `G` with left-hand side `A` derives `w`. -/

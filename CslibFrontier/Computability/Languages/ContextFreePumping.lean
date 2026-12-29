@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Computability.ContextFreeGrammar
+public import Mathlib.Data.Finset.Lattice.Fold
 import CslibFrontier.Computability.Languages.ContextFreeLanguage
 import CslibFrontier.Foundations.Computability.ContextFreeGrammar
 import Mathlib.Tactic.Linarith
@@ -31,6 +32,9 @@ minimum-size derivation trees, together with standard non-context-free separatio
 
 * `Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma`: the pumping lemma for a context-free grammar
   `g`.
+* `Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma_of_le`: every `p ≥ pumpingBound g` is a
+  pumping length, for the explicit, computable bound
+  `Cslib.ForMathlib.ContextFreeGrammar.pumpingBound`.
 * `Cslib.ForMathlib.Language.IsContextFree.pumping_lemma`: the pumping lemma for any context-free
   language `L`.
 * `Cslib.Language.not_isContextFree_pow2`: `{a^{2^n} | n ∈ ℕ}` is not context-free.
@@ -453,12 +457,26 @@ private theorem find_repeat {g : ContextFreeGrammar T} :
             .step r hr hsplit l c' r', d, t₂, hdpos, by simp [List.append_assoc], ?_⟩
           simp only [ParseTree.size, TreeCtx.size]; omega
 
-/-- **Bar-Hillel pumping lemma for context-free grammars** [BarHillelPerlesShamir1961]:
-every context-free grammar `g` admits a pumping length `p ≥ 1` such that every word `w ∈ g.language`
-of length at least `p` splits as `w = u ++ v ++ x ++ y ++ z` with `|v x y| ≤ p`, `v ++ y ≠ []`,
-and `u ++ v^k ++ x ++ y^k ++ z ∈ g.language` for all `k : ℕ`. -/
-theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFreeGrammar T) :
-    ∃ p : ℕ, 1 ≤ p ∧ ∀ w ∈ g.language, p ≤ w.length →
+/-- An explicit pumping length of `g`: the maximum branching factor (at least `2`) raised to one
+more than the number of left-hand sides of rules. -/
+@[expose] def _root_.Cslib.ForMathlib.ContextFreeGrammar.pumpingBound (g : ContextFreeGrammar T)
+    [DecidableEq g.NT] : ℕ :=
+  max 2 (g.rules.sup fun r => r.output.length) ^ ((g.rules.image (·.input)).card + 1)
+
+private theorem pow_le_pumpingBound (g : ContextFreeGrammar T) [DecidableEq g.NT] :
+    maxRhsLen g ^ ((usedNT g).card + 1) ≤ Cslib.ForMathlib.ContextFreeGrammar.pumpingBound g := by
+  have h : usedNT g = g.rules.image (·.input) := by
+    unfold usedNT
+    congr
+    exact Subsingleton.elim _ _
+  rw [h]
+  exact le_of_eq rfl
+
+/-- **Bar-Hillel pumping lemma with an explicit pumping length** [BarHillelPerlesShamir1961]:
+every `p ≥ pumpingBound g` is a pumping length of `g`. -/
+theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma_of_le (g : ContextFreeGrammar T)
+    [DecidableEq g.NT] {p : ℕ} (hp : Cslib.ForMathlib.ContextFreeGrammar.pumpingBound g ≤ p) :
+    ∀ w ∈ g.language, p ≤ w.length →
       ∃ u v x y z : List T,
         w = u ++ v ++ x ++ y ++ z ∧
         (v ++ x ++ y).length ≤ p ∧
@@ -468,10 +486,9 @@ theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFre
   classical
   let m := (usedNT g).card
   let M := maxRhsLen g
-  let p := M ^ (m + 1)
   have hM2 : 2 ≤ M := two_le_maxRhsLen g
-  have hp1 : 1 ≤ p := Nat.one_le_pow _ _ (by omega)
-  refine ⟨p, hp1, fun w hw hlen => ?_⟩
+  have hpp : M ^ (m + 1) ≤ p := (pow_le_pumpingBound g).trans hp
+  intro w hw hlen
   have hex : ∃ n : ℕ, Nonempty {t : ParseTree g (.nonterminal g.initial) w // t.size = n} := by
     obtain ⟨t⟩ := exists_parseTree_of_derives hw
     exact ⟨t.size, ⟨⟨t, rfl⟩⟩⟩
@@ -498,7 +515,8 @@ theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFre
   · refine ⟨u₁ ++ u₂, v, x, y, z₂ ++ z₁, by simp [List.append_assoc], ?_, ?_, ?_⟩
     · have hw₀_le : (u₂ ++ v ++ x ++ y ++ z₂).length ≤ p := by
         have hb := t₀.length_le_pow_height
-        rwa [ht₀_h] at hb
+        rw [ht₀_h] at hb
+        exact hb.trans hpp
       simp only [List.length_append] at hw₀_le ⊢
       omega
     · intro hvy
@@ -516,6 +534,23 @@ theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFre
     · intro k
       have hder := ((c₁.comp c₂).plug ((d.iter k).plug t₂)).derives
       simpa [ContextFreeGrammar.mem_language_iff, List.append_assoc] using hder
+
+/-- **Bar-Hillel pumping lemma for context-free grammars** [BarHillelPerlesShamir1961]:
+every context-free grammar `g` admits a pumping length `p ≥ 1` such that every word `w ∈ g.language`
+of length at least `p` splits as `w = u ++ v ++ x ++ y ++ z` with `|v x y| ≤ p`, `v ++ y ≠ []`,
+and `u ++ v^k ++ x ++ y^k ++ z ∈ g.language` for all `k : ℕ`. -/
+theorem _root_.Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma (g : ContextFreeGrammar T) :
+    ∃ p : ℕ, 1 ≤ p ∧ ∀ w ∈ g.language, p ≤ w.length →
+      ∃ u v x y z : List T,
+        w = u ++ v ++ x ++ y ++ z ∧
+        (v ++ x ++ y).length ≤ p ∧
+        v ++ y ≠ [] ∧
+        ∀ k : ℕ, u ++ (List.replicate k v).flatten ++ x ++
+          (List.replicate k y).flatten ++ z ∈ g.language := by
+  classical
+  refine ⟨Cslib.ForMathlib.ContextFreeGrammar.pumpingBound g, ?_,
+    Cslib.ForMathlib.ContextFreeGrammar.pumping_lemma_of_le g le_rfl⟩
+  exact Nat.one_le_pow _ _ (by omega)
 
 end Pumping
 
