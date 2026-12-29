@@ -69,6 +69,17 @@ namespace Cslib.Complexity
 
 open Cslib.PCP Cslib.PCP.Encoded Turing.MultiTapeTM
 
+/-- Encode a repeated projection as a framed table over tuples of left labels. Each entry
+is a framed table of right-label symbols over the repetition coordinates. Both tables use
+the fixed index order of `encPi`. -/
+noncomputable abbrev encRepeatedProjection {k : ℕ} {β γ : Type} [Fintype β]
+    (encG : γ ↪ List Bool) : ((Fin k → β) → Fin k → γ) ↪ List Bool :=
+  encPi (encPi encG)
+
+private example {k : ℕ} {β γ : Type} [Fintype β] (encG : γ ↪ List Bool)
+    (π : (Fin k → β) → Fin k → γ) :
+    encRepeatedProjection encG π = encPi (encPi encG) π := rfl
+
 /-! ### Label Cover -/
 
 section LabelCover
