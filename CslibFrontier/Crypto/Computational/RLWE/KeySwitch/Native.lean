@@ -416,21 +416,30 @@ theorem mulRelinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitc
   rw [mulRelinResidues, ctTensorResidues_eq, relinResidues_eq, mulRelin]
 
 /-- `galoisAutomorphResidues` with exponent reduced modulo `2 * d` agrees with `galoisAutomorph`
-on canonical residue lists for every `d : ℕ` (including `d = 0, q = 0`), guarding `q ≠ 0` on
-`d ≠ 0`. -/
-theorem galoisAutomorphResidues_mod_polyResidues {d q : ℕ} (hq : d ≠ 0 → q ≠ 0) (g : ℕ)
+on canonical residue lists for every `d : ℕ` (including `d ≤ 1, q = 0`), guarding `q ≠ 0` on
+`1 < d`. -/
+theorem galoisAutomorphResidues_mod_polyResidues {d q : ℕ} (hq : 1 < d → q ≠ 0) (g : ℕ)
     (hg : Odd g) (p : Negacyclic (ZMod q) d) :
     galoisAutomorphResidues d q (g % (2 * d)) (polyResidues p.coeffs) =
       polyResidues (galoisAutomorph g hg p).coeffs := by
-  cases d with
-  | zero => simp [galoisAutomorphResidues, polyResidues]
-  | succ d =>
-    have : NeZero q := ⟨hq (Nat.succ_ne_zero d)⟩
-    have hg' : Odd (g % (2 * (d + 1))) := by
-      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
+  match d with
+  | 0 => simp [galoisAutomorphResidues, polyResidues]
+  | 1 =>
+    simp only [galoisAutomorphResidues, polyResidues, coeffs_galoisAutomorph_eq_sum,
+      List.range_one, List.map_singleton, Nat.zero_mul, Nat.zero_mod, Nat.zero_div,
+      List.sum_singleton, Finset.univ_unique, Fin.default_eq_zero, Fin.isValue,
+      Finset.sum_singleton, Fin.val_zero, Nat.mod_one, ↓reduceIte, pow_zero, one_mul,
+      List.ofFn_succ, List.ofFn_zero, List.getD_cons_zero, List.cons.injEq, and_true]
+    cases q with
+    | zero => rw [Nat.mod_zero, Nat.mod_zero]
+    | succ q => rw [Nat.mod_eq_of_lt (ZMod.val_lt _), Nat.mod_eq_of_lt (ZMod.val_lt _)]
+  | d + 2 =>
+    have : NeZero q := ⟨hq (by omega)⟩
+    have hg' : Odd (g % (2 * (d + 2))) := by
+      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 2))]
       exact Nat.odd_iff.mp hg
-    rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
-      galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
+    rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 2))) hg',
+      galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 2)))]
 
 /-- `automorphKeySwitchResidues` agrees with `automorphKeySwitch` on canonical residue lists. -/
 theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : ℕ) (hk : Odd k)
