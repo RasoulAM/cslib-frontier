@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Native
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryTestBit
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -562,22 +561,6 @@ theorem computableInPolyTime_keyBundleResidues {α : Type} {enc : α ↪ List Bo
     (computableInPolyTime_keyBundlePart hd hq hℓ hbk_g hexps
       (ComputableInPolyTime.snd _ _))).of_enc_eq fun _ => by simp [keyBundleResidues]
 
-private theorem rgswExternalProductResidues_inv (d q b ℓ : ℕ) (hq : q ≠ 0)
-    (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) (acc : List ℕ × List ℕ) :
-    let out := rgswExternalProductResidues d q b ℓ C acc
-    out.1.length ≤ d ∧ out.2.length ≤ d ∧
-      (∀ r ∈ out.1, r < q) ∧ (∀ r ∈ out.2, r < q) := by
-  have hadd (u₁ u₂ r₁ r₂ : List (List ℕ)) :
-      (addResidues q (negacyclicInnerResidues d q u₁ r₁)
-        (negacyclicInnerResidues d q u₂ r₂)).length ≤ d ∧
-      ∀ r ∈ addResidues q (negacyclicInnerResidues d q u₁ r₁)
-        (negacyclicInnerResidues d q u₂ r₂), r < q :=
-    ⟨by simp [addResidues, negacyclicInnerResidues],
-     fun _ hr => by
-       rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
-       exact Nat.mod_lt _ (Nat.pos_of_ne_zero hq)⟩
-  exact ⟨(hadd _ _ _ _).1, (hadd _ _ _ _).1, (hadd _ _ _ _).2, (hadd _ _ _ _).2⟩
-
 /-- `multiBitBlindRotateAccResidues` is computable in uniform polynomial time with unary `d` and
 binary `q`, `b_g`, `ℓ`, `β`, `b`, `bk`, `a`, and `acc₀`. -/
 @[fun_prop]
@@ -603,9 +586,8 @@ theorem computableInPolyTime_multiBitBlindRotateAccResidues {α : Type} {enc : �
       (e : ℕ × List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ))) :=
     if p.1.1.2 = 0 then ([], []) else rgswExternalProductResidues p.1.1.1 p.1.1.2 p.1.2.1 p.1.2.2
       (keyBundleResidues p.1.1.1 p.1.1.2 p.1.2.2 e.2 (BitString.listBlock p.2.1 p.2.2 e.1)) acc
-  let inv (x : α) (acc : List ℕ × List ℕ) := if q x = 0 then acc = ([], [])
-    else acc.1.length ≤ d x ∧ acc.2.length ≤ d x ∧
-      (∀ r ∈ acc.1, r < q x) ∧ (∀ r ∈ acc.2, r < q x)
+  let inv (x : α) (acc : List ℕ × List ℕ) :=
+    acc.1.length ≤ d x ∧ acc.2.length ≤ d x ∧ (∀ r ∈ acc.1, r < q x) ∧ (∀ r ∈ acc.2, r < q x)
   have hdB : PolyBounded (fun x => (enc x).length) d := by
     simpa only [encUnary_apply, List.length_replicate] using hd.polyBounded_length
   have hqB := hq.polyBounded_length
@@ -626,28 +608,22 @@ theorem computableInPolyTime_multiBitBlindRotateAccResidues {α : Type} {enc : �
                  realize_ppt)
     inv
     (fun x => by
-      by_cases hqx : q x = 0 <;> simp only [inv, init, ctMonomialMulResidues, hqx, ↓reduceIte]
-      have hmon (e : ℕ) (p : List ℕ) : (monomialMulResidues (d x) (q x) e p).length ≤ d x ∧
-          ∀ r ∈ monomialMulResidues (d x) (q x) e p, r < q x :=
-        ⟨by simp [monomialMulResidues], fun _ hr => by
-          rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
-          split_ifs <;> exact Nat.mod_lt _ (Nat.pos_of_ne_zero hqx)⟩
-      exact ⟨(hmon _ _).1, (hmon _ _).1, (hmon _ _).2, (hmon _ _).2⟩)
-    (fun x acc _ _ hinv => by
-      by_cases hqx : q x = 0 <;> simp only [inv, step, par, hqx, ↓reduceIte] at hinv ⊢
-      exact rgswExternalProductResidues_inv (d x) (q x) (b_g x) (ℓ x) hqx _ acc)
-    (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) (by growth_poly)
-    (fun x acc hinv => by
       by_cases hqx : q x = 0
-      · simp only [inv, hqx, ite_true] at hinv
-        simp [hinv, encCtResidues, encProd_apply, encList_nil]
-      · simp only [inv, hqx, ite_false] at hinv
-        have hlen (l : List ℕ) (hl : l.length ≤ d x) (hb : ∀ r ∈ l, r < q x) :=
-          length_encList_le_mul encNat hl fun _ hr => length_encNat_mono (hb _ hr).le
-        have := hlen acc.1 hinv.1 hinv.2.2.1
-        have := hlen acc.2 hinv.2.1 hinv.2.2.2
-        simp only [encCtResidues, encProd_apply, List.length_append, length_delimit]
-        linarith)).of_enc_eq fun x => congrArg encCtResidues <| by
+      · simp [inv, init, hqx]
+      · simp only [inv, init, ctMonomialMulResidues, hqx, ↓reduceIte]
+        have h1 := monomialMulResidues_bounds (d x) (q x)
+          (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) (fun _ => hqx) (acc₀ x).1
+        have h2 := monomialMulResidues_bounds (d x) (q x)
+          (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) (fun _ => hqx) (acc₀ x).2
+        exact ⟨h1.1, h2.1, h1.2, h2.2⟩)
+    (fun x acc _ _ hinv => by
+      by_cases hqx : q x = 0
+      · simp [inv, step, par, hqx]
+      · simp only [inv, step, par, hqx, ↓reduceIte] at hinv ⊢
+        exact rgswExternalProductResidues_bounds (d x) (q x) (b_g x) (ℓ x) (fun _ => hqx) _ acc)
+    (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) (by growth_poly)
+    (fun x acc hinv => encCtResidues_length_le_of_bounds (d x) (q x) acc hinv)).of_enc_eq
+    fun x => congrArg encCtResidues <| by
     by_cases hqx : q x = 0 <;>
       simp only [multiBitBlindRotateAccResidues, init, step, par, hqx, ↓reduceIte]
     exact (List.foldl_fixed' (fun _ => rfl) _).symm

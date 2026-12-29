@@ -14,10 +14,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
-import CslibFrontier.Foundations.Algebra.Negacyclic.Monomial
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
 import CslibFrontier.Foundations.Data.ZMod.Basic
-import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -108,6 +106,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_blindRotateResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_pbsResidues`:
   uniform polynomial-time Turing machine witnesses.
+* `Cslib.Crypto.RLWE.TFHE.monomialMulResidues_bounds`,
+  `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`,
+  `Cslib.Crypto.RLWE.TFHE.encCtResidues_length_le_of_bounds`:
+  length and residue-bound invariants for polynomial-time blind-rotation folds.
 
 ## References
 
@@ -623,15 +625,41 @@ private theorem blindRotateAcc_step_inv (d q b_g ℓ : ℕ) (hq : q ≠ 0)
     (ctSubResidues q (ctMonomialMulResidues d q e acc) acc)).2 hacc.2.1
   exact ⟨h1.1, h2.1, h1.2, h2.2⟩
 
-private theorem monomialMulResidues_inv (d q e : ℕ) (hq : q ≠ 0) (p : List ℕ) :
+/-- Every output of `monomialMulResidues` has length at most `d` and every residue strictly below
+`q` whenever `d ≠ 0 → q ≠ 0`. -/
+theorem monomialMulResidues_bounds (d q e : ℕ) (hq : d ≠ 0 → q ≠ 0) (p : List ℕ) :
     (monomialMulResidues d q e p).length ≤ d ∧
       ∀ r ∈ monomialMulResidues d q e p, r < q := by
-  have hpos : 0 < q := Nat.pos_of_ne_zero hq
+  by_cases hd : d = 0
+  · subst hd
+    simp [monomialMulResidues]
+  have hpos : 0 < q := Nat.pos_of_ne_zero (hq hd)
   refine ⟨by simp [monomialMulResidues], ?_⟩
   intro r hr
   simp only [monomialMulResidues, List.mem_map] at hr
   rcases hr with ⟨_, _, rfl⟩
   split_ifs <;> exact Nat.mod_lt _ hpos
+
+/-- Both output coordinate lists of `rgswExternalProductResidues` have length at most `d` and
+every residue strictly below `q` whenever `d ≠ 0 → q ≠ 0`. -/
+theorem rgswExternalProductResidues_bounds (d q b ℓ : ℕ) (hq : d ≠ 0 → q ≠ 0)
+    (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) (acc : List ℕ × List ℕ) :
+    (rgswExternalProductResidues d q b ℓ C acc).1.length ≤ d ∧
+      (rgswExternalProductResidues d q b ℓ C acc).2.length ≤ d ∧
+      (∀ r ∈ (rgswExternalProductResidues d q b ℓ C acc).1, r < q) ∧
+      (∀ r ∈ (rgswExternalProductResidues d q b ℓ C acc).2, r < q) := by
+  by_cases hd : d = 0
+  · subst hd
+    simp [rgswExternalProductResidues, addResidues, negacyclicInnerResidues]
+  have hadd (u₁ u₂ r₁ r₂ : List (List ℕ)) :
+      (addResidues q (negacyclicInnerResidues d q u₁ r₁)
+        (negacyclicInnerResidues d q u₂ r₂)).length ≤ d ∧
+      ∀ r ∈ addResidues q (negacyclicInnerResidues d q u₁ r₁)
+        (negacyclicInnerResidues d q u₂ r₂), r < q :=
+    ⟨by simp [addResidues, negacyclicInnerResidues], fun _ hr => by
+      rcases List.mem_map.mp hr with ⟨_, _, rfl⟩
+      exact Nat.mod_lt _ (Nat.pos_of_ne_zero (hq hd))⟩
+  exact ⟨(hadd _ _ _ _).1, (hadd _ _ _ _).1, (hadd _ _ _ _).2, (hadd _ _ _ _).2⟩
 
 /-- `monomialMulResidues` is computable in polynomial time with unary `d` and binary `q`, `e`. -/
 @[fun_prop]
@@ -802,25 +830,20 @@ theorem computableInPolyTime_lweKeySwitchResidues {α : Type} {enc : α ↪ List
   unfold lweKeySwitchResidues
   realize_ppt
 
-private theorem encCtResidues_length_le_of_inv (d q : ℕ) (acc : List ℕ × List ℕ)
-    (hinv : if q = 0 then acc = ([], [])
-      else acc.1.length ≤ d ∧ acc.2.length ≤ d ∧
-        (∀ r ∈ acc.1, r < q) ∧ (∀ r ∈ acc.2, r < q)) :
+/-- Encoded-length bound for an RLWE ciphertext accumulator with both coordinate lists of length at
+most `d` and every residue strictly below `q` (which forces `acc = ([], [])` when `q = 0`). -/
+theorem encCtResidues_length_le_of_bounds (d q : ℕ) (acc : List ℕ × List ℕ)
+    (hinv : acc.1.length ≤ d ∧ acc.2.length ≤ d ∧
+      (∀ r ∈ acc.1, r < q) ∧ (∀ r ∈ acc.2, r < q)) :
     (encCtResidues acc).length ≤ 3 * (d * (2 * (encNat q).length + 1)) + 1 := by
-  by_cases hq : q = 0
-  · subst hq
-    simp only [ite_true] at hinv
-    rw [hinv]
-    simp [encCtResidues, encProd_apply, encList_nil]
-  · simp only [hq, ite_false] at hinv
-    have h1 := length_encList_le_mul encNat hinv.1 fun _ hr =>
-      length_encNat_mono (hinv.2.2.1 _ hr).le
-    have h2 := length_encList_le_mul encNat hinv.2.1 fun _ hr =>
-      length_encNat_mono (hinv.2.2.2 _ hr).le
-    have hprod : (encCtResidues acc).length ≤
-        2 * (encList encNat acc.1).length + 1 + (encList encNat acc.2).length := by
-      simp [encCtResidues, encProd_apply, List.length_append, length_delimit]
-    linarith
+  have h1 := length_encList_le_mul encNat hinv.1 fun _ hr =>
+    length_encNat_mono (hinv.2.2.1 _ hr).le
+  have h2 := length_encList_le_mul encNat hinv.2.1 fun _ hr =>
+    length_encNat_mono (hinv.2.2.2 _ hr).le
+  have hprod : (encCtResidues acc).length ≤
+      2 * (encList encNat acc.1).length + 1 + (encList encNat acc.2).length := by
+    simp [encCtResidues, encProd_apply, List.length_append, length_delimit]
+  linarith
 
 /-- `blindRotateAccResidues` is computable in polynomial time with unary `d` and binary `q`, `b_g`,
 `ℓ`, `b`. -/
@@ -851,9 +874,7 @@ theorem computableInPolyTime_blindRotateAccResidues {α : Type} {enc : α ↪ Li
     else rgswCMuxResidues p.1.1 p.1.2 p.2.1 p.2.2 e.1 acc
       (ctMonomialMulResidues p.1.1 p.1.2 e.2 acc)
   let inv (x : α) (acc : List ℕ × List ℕ) : Prop :=
-    if q x = 0 then acc = ([], [])
-    else acc.1.length ≤ d x ∧ acc.2.length ≤ d x ∧
-      (∀ r ∈ acc.1, r < q x) ∧ (∀ r ∈ acc.2, r < q x)
+    acc.1.length ≤ d x ∧ acc.2.length ≤ d x ∧ (∀ r ∈ acc.1, r < q x) ∧ (∀ r ∈ acc.2, r < q x)
   have hdB : PolyBounded (fun x => (enc x).length) d := by
     simpa only [encUnary_apply, List.length_replicate] using hd.polyBounded_length
   have hqB : PolyBounded (fun x => (enc x).length) (fun x => (encNat (q x)).length) :=
@@ -871,17 +892,21 @@ theorem computableInPolyTime_blindRotateAccResidues {α : Type} {enc : α ↪ Li
         dsimp only [step]
         realize_ppt) inv
       (fun x => by
-        by_cases hqx : q x = 0 <;> simp only [inv, init, hqx, ↓reduceIte]
-        have h1 := monomialMulResidues_inv (d x) (q x)
-          (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) hqx (acc₀ x).1
-        have h2 := monomialMulResidues_inv (d x) (q x)
-          (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) hqx (acc₀ x).2
-        exact ⟨h1.1, h2.1, h1.2, h2.2⟩)
+        by_cases hqx : q x = 0
+        · simp [inv, init, hqx]
+        · simp only [inv, init, hqx, ↓reduceIte]
+          have h1 := monomialMulResidues_bounds (d x) (q x)
+            (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) (fun _ => hqx) (acc₀ x).1
+          have h2 := monomialMulResidues_bounds (d x) (q x)
+            (if d x = 0 then 0 else 2 * d x - b x % (2 * d x)) (fun _ => hqx) (acc₀ x).2
+          exact ⟨h1.1, h2.1, h1.2, h2.2⟩)
       (fun x acc entry _ hinv => by
-        by_cases hqx : q x = 0 <;> simp only [inv, step, par, hqx, ↓reduceIte] at hinv ⊢
-        exact blindRotateAcc_step_inv (d x) (q x) (b_g x) (ℓ x) hqx entry.1 entry.2 acc hinv)
+        by_cases hqx : q x = 0
+        · simp [inv, step, par, hqx]
+        · simp only [inv, step, par, hqx, ↓reduceIte] at hinv ⊢
+          exact blindRotateAcc_step_inv (d x) (q x) (b_g x) (ℓ x) hqx entry.1 entry.2 acc hinv)
       (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)
-      (by growth_poly) (fun x acc hinv => encCtResidues_length_le_of_inv (d x) (q x) acc hinv)
+      (by growth_poly) (fun x acc hinv => encCtResidues_length_le_of_bounds (d x) (q x) acc hinv)
   refine ComputableInPolyTime.of_enc_eq hfold fun x => congrArg encCtResidues ?_
   by_cases hqx : q x = 0 <;> simp only [blindRotateAccResidues, init, step, par, hqx, ↓reduceIte]
   exact (by induction ((bk x).zip (a x)) with | nil => rfl | cons _ _ ih => exact ih)
