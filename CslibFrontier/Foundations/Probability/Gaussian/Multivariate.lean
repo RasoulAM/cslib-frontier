@@ -55,6 +55,9 @@ a centered Gaussian of variance `‖WithLp.toLp 2 a‖ ^ 2`, the squared Euclide
   `√(a ⬝ᵥ a)` is the Euclidean norm of `a`, positive for `a ≠ 0`.
 * `ProbabilityTheory.measureReal_pi_gaussianReal_eq`: the product measure of standard Gaussians
   carries events to the standard Gaussian measure on `EuclideanSpace ℝ ι`.
+* `Cslib.ForMathlib.ProbabilityTheory.measurePreserving_rot_prod_gaussianReal`,
+  `Cslib.ForMathlib.ProbabilityTheory.gaussianReal_prod_map_rot`: rotational invariance of 2D
+  unit-variance Gaussian products.
 -/
 
 public section
@@ -181,3 +184,78 @@ theorem measureReal_pi_gaussianReal_eq {ι : Type*} [Fintype ι]
   (measurePreserving_toLp_pi_gaussianReal ι).measureReal_preimage hs.nullMeasurableSet
 
 end ProbabilityTheory
+
+open ProbabilityTheory
+
+namespace Cslib.ForMathlib.ProbabilityTheory
+
+/-- **2D rotational invariance of standard Gaussians.** Any planar rotation
+`(x, y) ↦ (c * x + s * y, -s * x + c * y)` with `c ^ 2 + s ^ 2 = 1` preserves
+`(gaussianReal 0 1).prod (gaussianReal 0 1)`. -/
+theorem measurePreserving_rot_prod_gaussianReal {c s : ℝ} (hcs : c ^ 2 + s ^ 2 = 1) :
+    MeasurePreserving (fun p : ℝ × ℝ => (c * p.1 + s * p.2, -s * p.1 + c * p.2))
+      ((gaussianReal 0 1).prod (gaussianReal 0 1))
+      ((gaussianReal 0 1).prod (gaussianReal 0 1)) := by
+  let u : EuclideanSpace ℝ (Fin 2) := WithLp.toLp 2 ![c, s]
+  let v : EuclideanSpace ℝ (Fin 2) := WithLp.toLp 2 ![-s, c]
+  have huv : ⟪u, v⟫ = 0 := by
+    simp only [u, v, EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one]
+    ring
+  have hu : ‖u‖₊ ^ 2 = 1 := NNReal.eq <| by
+    simp only [NNReal.coe_pow, coe_nnNorm, NNReal.coe_one, ← real_inner_self_eq_norm_sq, u,
+      EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one]
+    nlinarith
+  have hv : ‖v‖₊ ^ 2 = 1 := NNReal.eq <| by
+    simp only [NNReal.coe_pow, coe_nnNorm, NNReal.coe_one, ← real_inner_self_eq_norm_sq, v,
+      EuclideanSpace.inner_toLp_toLp, star_trivial, dotProduct, Fin.sum_univ_two,
+      Matrix.cons_val_zero, Matrix.cons_val_one]
+    nlinarith
+  have mp3 : MeasurePreserving (fun x : EuclideanSpace ℝ (Fin 2) => (⟪u, x⟫, ⟪v, x⟫))
+      (stdGaussian (EuclideanSpace ℝ (Fin 2)))
+      ((gaussianReal 0 1).prod (gaussianReal 0 1)) :=
+    ⟨by fun_prop, by rw [stdGaussian_map_inner_prod huv, hu, hv]⟩
+  convert mp3.comp ((measurePreserving_toLp_pi_gaussianReal (Fin 2)).comp
+    (measurePreserving_piFinTwo (fun _ : Fin 2 => gaussianReal 0 1)).symm) using 1
+  funext p
+  ext <;>
+    simp [u, v, EuclideanSpace.inner_toLp_toLp, dotProduct, Fin.sum_univ_two,
+      MeasurableEquiv.piFinTwo, mul_comm]
+
+/-- **Rotational invariance of shifted 2D unit-variance Gaussians.** An orthogonal rotation
+`(x, y) ↦ (c * x + s * y, -s * x + c * y)` with `c ^ 2 + s ^ 2 = 1` pushes
+`𝒩(a, 1) × 𝒩(b, 1)` forward to `𝒩(c * a + s * b, 1) × 𝒩(-s * a + c * b, 1)`. -/
+theorem gaussianReal_prod_map_rot {c s : ℝ} (hcs : c ^ 2 + s ^ 2 = 1) (a b : ℝ) :
+    ((gaussianReal a 1).prod (gaussianReal b 1)).map
+        (fun p : ℝ × ℝ => (c * p.1 + s * p.2, -s * p.1 + c * p.2)) =
+      (gaussianReal (c * a + s * b) 1).prod (gaussianReal (-s * a + c * b) 1) := by
+  let rotFn : ℝ × ℝ → ℝ × ℝ := fun p => (c * p.1 + s * p.2, -s * p.1 + c * p.2)
+  have hrot_m : Measurable rotFn := by
+    unfold rotFn
+    fun_prop
+  have hshift : ∀ u v : ℝ, (gaussianReal u 1).prod (gaussianReal v 1) =
+      ((gaussianReal 0 1).prod (gaussianReal 0 1)).map (Prod.map (· + u) (· + v)) := fun u v => by
+    rw [← Measure.map_prod_map _ _ (by fun_prop) (by fun_prop), gaussianReal_map_add_const,
+      gaussianReal_map_add_const, zero_add, zero_add]
+  calc ((gaussianReal a 1).prod (gaussianReal b 1)).map rotFn
+      = (((gaussianReal 0 1).prod (gaussianReal 0 1)).map
+          (Prod.map (· + a) (· + b))).map rotFn := by rw [hshift a b]
+    _ = ((gaussianReal 0 1).prod (gaussianReal 0 1)).map
+          (rotFn ∘ Prod.map (· + a) (· + b)) := Measure.map_map hrot_m (by fun_prop)
+    _ = ((gaussianReal 0 1).prod (gaussianReal 0 1)).map
+          (Prod.map (· + (c * a + s * b)) (· + (-s * a + c * b)) ∘ rotFn) := by
+        congr 1
+        funext ⟨x, y⟩
+        simp only [Function.comp_apply, Prod.map_apply, rotFn]
+        ext <;> ring
+    _ = (((gaussianReal 0 1).prod (gaussianReal 0 1)).map rotFn).map
+          (Prod.map (· + (c * a + s * b)) (· + (-s * a + c * b))) :=
+        (Measure.map_map (by fun_prop) hrot_m).symm
+    _ = ((gaussianReal 0 1).prod (gaussianReal 0 1)).map
+          (Prod.map (· + (c * a + s * b)) (· + (-s * a + c * b))) := by
+        rw [(measurePreserving_rot_prod_gaussianReal hcs).map_eq]
+    _ = (gaussianReal (c * a + s * b) 1).prod (gaussianReal (-s * a + c * b) 1) :=
+        (hshift _ _).symm
+
+end Cslib.ForMathlib.ProbabilityTheory

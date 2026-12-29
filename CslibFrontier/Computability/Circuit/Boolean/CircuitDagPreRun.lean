@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Circuit.Boolean.CircuitDagOutPreBound
 public import CslibFrontier.Computability.Circuit.Boolean.CircuitDagOutRun
 public import CslibFrontier.Computability.Circuit.Boolean.SubstExprRangePolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.WireExprCandsPolyTime
+import CslibFrontier.Foundations.Data.List.Dedup
+import CslibFrontier.Foundations.Data.List.PosIndex
 import CslibFrontier.Foundations.Logic.Function.Iterate
 
 /-!
@@ -47,6 +49,9 @@ answer of `Dag.outPreimagesDesc`, a list of at most `cap` outputs, within `steps
 * `PreCont`, `PreState`, `PrePar`: the frames, states and parameters of the machine.
 * `preRetStep`, `preCallStep`, `preRunStep`: a return step, a call step, and one step of the
   machine.
+* `preRetStepImpl`, `preCallStepImpl`, `outPreimagesBoundedImpl`: compiled backends for
+  `preRetStep`, `preCallStep`, and `outPreimagesBounded` using single-pass output scans, hash-set
+  deduplication, array-backed tables, lazy leaf wire indices, and early exit on terminal states.
 * `outPreimagesBounded`: output preimages by the machine, with a step budget.
 * `PreReturns`: a run returns a given answer within a step budget.
 * `PreExecBound`: every call on a node returns the answer of `Dag.outPreimagesDesc` within a step
@@ -58,6 +63,9 @@ The rules assume a `Dag` whose children precede their parents, with bounded wire
 cache `K`. The append and composition rules bound only the answers that exist, not every answer
 as `Dag.OutPreBound` does, since a lookup through a substitution node may answer `none`.
 
+* `preRetStep_eq_preRetStepImpl`, `preCallStep_eq_preCallStepImpl`,
+  `outPreimagesBounded_eq_outPreimagesBoundedImpl`: proved `@[csimp]` compiler replacements for
+  `preRetStep`, `preCallStep`, and `outPreimagesBounded`.
 * `outPreimagesBounded_eq`: under `PreExecBound` at node `i`, for `i < fuel ≤ D.nodes.length`,
   `outPreimagesBounded` with the `Dag.allGates` table returns `Dag.outPreimagesDesc`.
 * `preExecBound_leaf`: one step suffices at a leaf when `Dag.OutPreBound` holds at `cap`.
@@ -150,6 +158,33 @@ def preWireCap {W S F : Type*} (D : Dag W S F) (K : DagCache) (fuel w0 : ℕ) : 
 
 section Step
 
+private def listWithinCaps (cap wireCap : ℕ) : List ℕ → ℕ → Bool
+  | [], n => decide (n ≤ cap)
+  | x :: xs, n =>
+    if x ≤ wireCap ∧ n < cap then listWithinCaps cap wireCap xs (n + 1) else false
+
+private theorem listWithinCaps_eq (cap wireCap : ℕ) :
+    ∀ (xs : List ℕ) (n : ℕ),
+      listWithinCaps cap wireCap xs n =
+        decide (n + xs.length ≤ cap ∧ (xs.all fun v => decide (v ≤ wireCap)) = true)
+  | [], n => by simp [listWithinCaps]
+  | x :: xs, n => by
+    simp only [listWithinCaps, List.length_cons, List.all_cons, Bool.and_eq_true,
+      decide_eq_true_eq]
+    split_ifs with h
+    · rw [listWithinCaps_eq cap wireCap xs (n + 1)]
+      exact decide_eq_decide.mpr ⟨fun ⟨h1, h2⟩ => ⟨by omega, h.1, h2⟩,
+        fun ⟨h1, _, h2⟩ => ⟨by omega, h2⟩⟩
+    · symm
+      exact decide_eq_false fun ⟨h1, h2, _⟩ => h ⟨h2, by omega⟩
+
+private def preRetListImpl (cap wireCap : ℕ) (xs : List ℕ) (ks : List PreCont) : PreState :=
+  if listWithinCaps cap wireCap xs 0 then .ret (some xs) ks else .fail
+
+private theorem preRetListImpl_eq (cap wireCap : ℕ) (xs : List ℕ) (ks : List PreCont) :
+    preRetListImpl cap wireCap xs ks = preRetList cap wireCap xs ks := by
+  simp only [preRetListImpl, preRetList, listWithinCaps_eq, Nat.zero_add, decide_eq_true_eq]
+
 variable {F : Type*}
 
 /-- One return step: pass the list `xs` to the frame `k`, then to the frames `ks`. -/
@@ -171,7 +206,93 @@ def preRetStep (par : PrePar F) (xs : List ℕ) (k : PreCont) (ks : List PreCont
         .call f d o (.compNext f d (acc ++ xs) rest :: ks)
       else .fail
 
+/-- Compiled implementation of `preRetStep` that checks composition length caps without building
+`acc ++ xs` twice and deduplicates in linear time via a hash set. -/
+@[no_expose] def preRetStepImpl (par : PrePar F) (xs : List ℕ) (k : PreCont)
+    (ks : List PreCont) : PreState :=
+  match k with
+  | .mapAdd off => preRetListImpl par.cap par.wireCap (xs.map (off + ·)) ks
+  | .appSecond f d wR oc =>
+    if wR ≤ par.wireCap then .call f d wR (.appJoin xs oc :: ks) else .fail
+  | .appJoin osL oc => preRetListImpl par.cap par.wireCap (osL ++ xs.map (oc + ·)) ks
+  | .compCollect f d =>
+    match xs with
+    | [] => .ret (some []) ks
+    | o :: rest => if o ≤ par.wireCap then .call f d o (.compNext f d [] rest :: ks) else .fail
+  | .compNext f d acc rem =>
+    match rem with
+    | [] =>
+      preRetListImpl par.cap par.wireCap
+        (Cslib.ForMathlib.List.dedupRev (xs.reverseAux acc.reverse)) ks
+    | o :: rest =>
+      if o ≤ par.wireCap ∧ acc.length + xs.length ≤ par.cap * par.cap then
+        .call f d o (.compNext f d (acc ++ xs) rest :: ks)
+      else .fail
+
+/-- Compiler replacement of `preRetStep` by `preRetStepImpl`. -/
+@[csimp] theorem preRetStep_eq_preRetStepImpl : @preRetStep = @preRetStepImpl := by
+  funext F par xs k ks
+  cases k with
+  | mapAdd off => exact (preRetListImpl_eq _ _ _ _).symm
+  | appSecond f d wR oc => rfl
+  | appJoin osL oc => exact (preRetListImpl_eq _ _ _ _).symm
+  | compCollect f d => cases xs <;> rfl
+  | compNext f d acc rem =>
+    cases rem with
+    | nil =>
+      rw [preRetStep, preRetStepImpl, preRetListImpl_eq, Cslib.ForMathlib.List.dedupRev_eq,
+        List.reverseAux_eq, List.reverse_append, List.reverse_reverse, List.reverse_reverse]
+    | cons o rest =>
+      simp only [preRetStep, preRetStepImpl, List.length_append]
+
 variable [DagCodeFamily F] [DagCodeFamilySums F]
+
+@[nospecialize]
+private def piMembersRev (fam : F) (k w : ℕ) : List ℕ → List ℕ → List ℕ
+  | [], acc => acc
+  | t :: ts, acc =>
+    if t < k then
+      piMembersRev fam k w ts
+        (Cslib.ForMathlib.List.filterIndicesRev (· == w) (memberOutputSum fam t)
+          (DagCodeFamily.member fam t).2 0 acc)
+    else
+      piMembersRev fam k w ts acc
+
+private theorem piMembersRev_eq (fam : F) (k w : ℕ) :
+    ∀ (ts acc : List ℕ),
+      (piMembersRev fam k w ts acc).reverse =
+        acc.reverse ++ ((ts.filter (· < k)).flatMap fun t =>
+          let outs := (DagCodeFamily.member fam t).2
+          ((List.range outs.length).filter fun r => outs[r]? == some w).map
+            (memberOutputSum fam t + ·))
+  | [], acc => by simp [piMembersRev]
+  | t :: ts, acc => by
+    simp only [piMembersRev, List.filter_cons]
+    by_cases ht : t < k
+    · simp only [ht, ↓reduceIte, decide_true, List.flatMap_cons, piMembersRev_eq fam k w ts,
+        Cslib.ForMathlib.List.filterIndicesRev_beq, List.append_assoc, Nat.zero_add]
+    · simp only [ht, ↓reduceIte, decide_false, Bool.false_eq_true, piMembersRev_eq fam k w ts]
+
+private def balancedMatchRev (D : Dag WireExpr SubstExpr F) (K : DagCache)
+    (outSteps fuel i w : ℕ) : ℕ → ℕ → List ℕ → List ℕ
+  | 0, _, acc => acc
+  | rem + 1, o, acc =>
+    let acc' :=
+      if outDescBounded D K outSteps fuel i o == some (some w) then o :: acc else acc
+    balancedMatchRev D K outSteps fuel i w rem (o + 1) acc'
+
+private theorem balancedMatchRev_eq (D : Dag WireExpr SubstExpr F) (K : DagCache)
+    (outSteps fuel i w : ℕ) :
+    ∀ (rem o : ℕ) (acc : List ℕ),
+      (balancedMatchRev D K outSteps fuel i w rem o acc).reverse =
+        acc.reverse ++ ((List.range' o rem).filter fun j =>
+          outDescBounded D K outSteps fuel i j == some (some w))
+  | 0, _, acc => by simp [balancedMatchRev]
+  | rem + 1, o, acc => by
+    simp only [balancedMatchRev, List.range'_succ, List.filter_cons]
+    rw [balancedMatchRev_eq D K outSteps fuel i w rem (o + 1)]
+    cases (outDescBounded D K outSteps fuel i o == some (some w)) <;>
+      simp [List.reverse_cons, List.append_assoc]
 
 /-- One call step on node `i`, wire `w` and node fuel `fuel`. The members of an appended family
 `fam` on `n` inputs with `k` members that may read an input wire `w` are `members fam n k w`. Main's
@@ -261,6 +382,129 @@ def preCallStep (members : F → ℕ → ℕ → ℕ → List ℕ) (par : PrePar
           else .fail
   else .fail
 
+/-- Compiled implementation of `preCallStep` using single-pass output scans, hash-set
+deduplication, and bounded balanced-node scans. -/
+@[no_expose, nospecialize] def preCallStepImpl (members : F → ℕ → ℕ → ℕ → List ℕ) (par : PrePar F)
+    (fuel i w : ℕ) (ks : List PreCont) : PreState :=
+  if w ≤ par.wireCap then
+    match fuel with
+    | 0 => .ret none []
+    | f + 1 =>
+      match par.dag.nodes[i]? with
+      | none => .ret (some []) ks
+      | some node =>
+        if par.noSubst.getD i false && decide (node.inputs + par.cache.size i ≤ w) then
+          .ret (some []) ks
+        else
+          match node with
+          | .leaf _ cd =>
+            preRetListImpl par.cap par.wireCap (Cslib.ForMathlib.List.filterIndices (· == w) cd.2)
+              ks
+          | .gen _ fam t =>
+            let outs := (DagCodeFamily.member fam t).2
+            preRetListImpl par.cap par.wireCap (Cslib.ForMathlib.List.filterIndices (· == w) outs)
+              ks
+          | .wire _ m e =>
+            preRetListImpl par.cap par.wireCap (wirePreimagesBounded e par.cap w m) ks
+          | .subst n m ρ =>
+            if w < n then
+              preRetListImpl par.cap par.wireCap (substPreimagesBounded ρ par.cap w m) ks
+            else if w < n + 2 then .ret none [] else .ret (some []) ks
+          | .propagate count =>
+            if 2 * count + 2 ≤ w ∧ (w - 2 * count) % 2 = 0 ∧
+                (w - 2 * count) / 2 - 1 < count then
+              preRetListImpl par.cap par.wireCap [(w - 2 * count) / 2 - 1] ks
+            else .ret (some []) ks
+          | .append n c d =>
+            let sc := par.cache.size c
+            let oc := par.cache.outputCount c
+            if w < n then .call f c w (.appSecond f d w oc :: ks)
+            else if w < n + sc then .call f c w ks
+            else .call f d (w - sc) (.mapAdd oc :: ks)
+          | .parallel n p a b =>
+            let sa := par.cache.size a
+            let oa := par.cache.outputCount a
+            if w < n then .call f a w ks
+            else if w < n + p then .call f b (w - n) (.mapAdd oa :: ks)
+            else if w < n + p + sa then .call f a (w - p) ks
+            else .call f b (w - (n + sa)) (.mapAdd oa :: ks)
+          | .replicate n k c =>
+            let sc := par.cache.size c
+            let oc := par.cache.outputCount c
+            if w < k * n then .call f c (w % n) (.mapAdd (w / n * oc) :: ks)
+            else if 0 < sc ∧ (w - k * n) / sc < k then
+              if n + (w - k * n) % sc ≤ par.wireCap then
+                .call f c (n + (w - k * n) % sc) (.mapAdd ((w - k * n) / sc * oc) :: ks)
+              else .fail
+            else .ret (some []) ks
+          | .comp n d c =>
+            let sc := par.cache.size c
+            let mc := par.cache.outputCount c
+            if n + sc ≤ w then
+              if mc + (w - (n + sc)) ≤ par.wireCap then .call f d (mc + (w - (n + sc))) ks
+              else .fail
+            else if par.allGates.getD d false then .ret (some []) ks
+            else .call f c w (.compCollect f d :: ks)
+          | .pi n k fam =>
+            if n ≤ w then
+              if w - n < memberSizeSum fam k then
+                let t := locateBlock (memberSizeSum fam) k (w - n)
+                let outs := (DagCodeFamily.member fam t).2
+                let shift := memberSizeSum fam t
+                preRetListImpl par.cap par.wireCap
+                  (Cslib.ForMathlib.List.filterIndicesRev (fun x => shiftCodeWire n shift x == w)
+                    (memberOutputSum fam t) outs 0 []).reverse ks
+              else .ret (some []) ks
+            else
+              preRetListImpl par.cap par.wireCap
+                (Cslib.ForMathlib.List.dedupRev (piMembersRev fam k w (members fam n k w) [])) ks
+          | .balanced _ _ unit k _ =>
+            if k = 0 then .call f unit w ks
+            else
+              let oc := par.cache.outputCount i
+              if oc ≤ par.cap then
+                preRetListImpl par.cap par.wireCap
+                  (balancedMatchRev par.dag par.cache par.outSteps (f + 1) i w oc 0 []).reverse ks
+              else .fail
+  else .fail
+
+/-- Compiler replacement of `preCallStep` by `preCallStepImpl`. -/
+@[csimp] theorem preCallStep_eq_preCallStepImpl : @preCallStep = @preCallStepImpl := by
+  funext F _ _ members par fuel i w ks
+  dsimp only [preCallStep, preCallStepImpl]
+  by_cases hw : w ≤ par.wireCap <;> simp only [hw, ↓reduceIte]
+  cases fuel with
+  | zero => rfl
+  | succ f =>
+    rcases hx : par.dag.nodes[i]? with _ | node
+    · simp only [ite_self]
+    · dsimp only
+      rw [Dag.inputs_of_getElem? par.dag hx]
+      cases (par.noSubst.getD i false && decide (node.inputs + par.cache.size i ≤ w))
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        cases node with
+        | leaf | gen =>
+          dsimp only
+          rw [preRetListImpl_eq, Cslib.ForMathlib.List.filterIndices_beq]
+        | wire => exact (preRetListImpl_eq _ _ _ _).symm
+        | subst | propagate =>
+          dsimp only
+          split_ifs <;> simp [preRetListImpl_eq]
+        | append | parallel | replicate | comp => rfl
+        | pi n k fam =>
+          dsimp only
+          split_ifs <;> try rfl
+          · simp only [preRetListImpl_eq, Cslib.ForMathlib.List.filterIndicesRev_map_beq,
+              List.reverse_nil, List.nil_append, Nat.zero_add]
+          · simp only [preRetListImpl_eq, Cslib.ForMathlib.List.dedupRev_eq, piMembersRev_eq,
+              List.reverse_nil, List.nil_append]
+        | balanced _ _ unit k _ =>
+          dsimp only
+          split_ifs with hk hoc <;> try rfl
+          rw [preRetListImpl_eq, balancedMatchRev_eq, List.reverse_nil, List.nil_append,
+            ← List.range_eq_range', ← Cslib.ForMathlib.List.filter_range_decide_lt_and hoc]
+      · simp only [↓reduceIte]
+
 /-- One step of the output-preimage machine. A failed search clears the stack, and a list is
 passed to the top frame. Some steps pass a list on without checking it, so the caps of `par` bound
 the next state only when they bound this one. -/
@@ -282,6 +526,371 @@ def outPreimagesBounded (members : F → ℕ → ℕ → ℕ → List ℕ) (D : 
       (.call fuel i w []) with
   | .ret val [] => some val
   | _ => none
+
+private inductive FastCont
+  | mapAdd (off : ℕ)
+  | appSecond (fuel d wR oc : ℕ)
+  | appJoin (osL : List ℕ) (oc : ℕ)
+  | compCollect (fuel d : ℕ)
+  | compNext (fuel d : ℕ) (accRev : List ℕ) (accLen : ℕ) (rem : List ℕ)
+
+private def FastCont.toPreCont : FastCont → PreCont
+  | .mapAdd off => .mapAdd off
+  | .appSecond f d wR oc => .appSecond f d wR oc
+  | .appJoin osL oc => .appJoin osL oc
+  | .compCollect f d => .compCollect f d
+  | .compNext f d accRev _ rem => .compNext f d accRev.reverse rem
+
+private def FastCont.Ok : FastCont → Prop
+  | .compNext _ _ accRev accLen _ => accLen = accRev.length
+  | _ => True
+
+private inductive FastState
+  | call (fuel i w : ℕ) (ks : List FastCont)
+  | ret (val : Option (List ℕ)) (ks : List FastCont)
+  | fail
+
+private def FastState.toPreState : FastState → PreState
+  | .call fuel i w ks => .call fuel i w (ks.map FastCont.toPreCont)
+  | .ret val ks => .ret val (ks.map FastCont.toPreCont)
+  | .fail => .fail
+
+private def FastState.Ok : FastState → Prop
+  | .call _ _ _ ks => ∀ k ∈ ks, k.Ok
+  | .ret _ ks => ∀ k ∈ ks, k.Ok
+  | .fail => True
+
+private inductive LeafCache
+  | unvisited
+  | visitedOnce
+  | indexed (m : Std.HashMap ℕ (List ℕ))
+
+private def LeafCacheOk (nodes : Array (DagNode WireExpr SubstExpr F))
+    (lc : Array LeafCache) : Prop :=
+  ∀ (i : ℕ) (m : Std.HashMap ℕ (List ℕ)), lc[i]? = some (LeafCache.indexed m) →
+    ∃ (n : ℕ) (cd : List (Op × List ℕ) × List ℕ), nodes[i]? = some (DagNode.leaf n cd) ∧
+      ∀ w, m.getD w [] = (List.range cd.2.length).filter fun o => cd.2[o]? == some w
+
+private structure FastPrePar (F : Type*) where
+  dag : Dag WireExpr SubstExpr F
+  cache : DagCache
+  nodes : Array (DagNode WireExpr SubstExpr F)
+  sizes : Array ℕ
+  outputs : Array ℕ
+  allGates : Array Bool
+  noSubst : Array Bool
+  outSteps : ℕ
+  cap : ℕ
+  capSq : ℕ
+  wireCap : ℕ
+
+private def mkFastPrePar (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap wireCap : ℕ) : FastPrePar F :=
+  let ns := D.noSubst
+  ⟨D, K, D.nodes.toArray, K.sizes.toArray, K.outputs.toArray, AG.toArray, ns.toArray,
+    outSteps, cap, cap * cap, wireCap⟩
+
+private def fastRetList (cap wireCap : ℕ) (xs : List ℕ) (ks : List FastCont) : FastState :=
+  if listWithinCaps cap wireCap xs 0 then .ret (some xs) ks else .fail
+
+private theorem fastRetList_spec (cap wireCap : ℕ) (xs : List ℕ) (ks : List FastCont)
+    (hks : ∀ k ∈ ks, k.Ok) :
+    (fastRetList cap wireCap xs ks).toPreState =
+        preRetList cap wireCap xs (ks.map FastCont.toPreCont) ∧
+      (fastRetList cap wireCap xs ks).Ok := by
+  simp only [fastRetList, preRetList, listWithinCaps_eq, Nat.zero_add, decide_eq_true_eq]
+  by_cases h : xs.length ≤ cap ∧ (xs.all fun v => decide (v ≤ wireCap)) = true
+  · simp only [h, and_self, ↓reduceIte]
+    exact ⟨rfl, hks⟩
+  · simp only [h, ↓reduceIte]
+    exact ⟨rfl, trivial⟩
+
+private def fastRetStep (par : FastPrePar F) (xs : List ℕ) (k : FastCont)
+    (ks : List FastCont) : FastState :=
+  match k with
+  | .mapAdd off => fastRetList par.cap par.wireCap (xs.map (off + ·)) ks
+  | .appSecond f d wR oc =>
+    if wR ≤ par.wireCap then .call f d wR (.appJoin xs oc :: ks) else .fail
+  | .appJoin osL oc => fastRetList par.cap par.wireCap (osL ++ xs.map (oc + ·)) ks
+  | .compCollect f d =>
+    match xs with
+    | [] => .ret (some []) ks
+    | o :: rest =>
+      if o ≤ par.wireCap then .call f d o (.compNext f d [] 0 rest :: ks) else .fail
+  | .compNext f d accRev accLen rem =>
+    match rem with
+    | [] =>
+      fastRetList par.cap par.wireCap (Cslib.ForMathlib.List.dedupRev (xs.reverseAux accRev)) ks
+    | o :: rest =>
+      let newLen := accLen + xs.length
+      if o ≤ par.wireCap ∧ newLen ≤ par.capSq then
+        .call f d o (.compNext f d (xs.reverseAux accRev) newLen rest :: ks)
+      else .fail
+
+omit [DagCodeFamily F] [DagCodeFamilySums F] in
+private theorem fastRetStep_spec (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap wireCap : ℕ) (xs : List ℕ) (k : FastCont) (ks : List FastCont)
+    (hk : k.Ok) (hks : ∀ c ∈ ks, c.Ok) :
+    let st := fastRetStep (mkFastPrePar D K AG outSteps cap wireCap) xs k ks
+    st.toPreState = preRetStep ⟨D, K, AG, D.noSubst, outSteps, cap, wireCap⟩ xs
+        k.toPreCont (ks.map FastCont.toPreCont) ∧ st.Ok := by
+  cases k <;> dsimp only [fastRetStep, mkFastPrePar, FastCont.toPreCont, preRetStep] <;>
+    try exact fastRetList_spec _ _ _ _ hks
+  · split_ifs <;> first
+      | exact ⟨rfl, List.forall_mem_cons.mpr ⟨trivial, hks⟩⟩ | exact ⟨rfl, trivial⟩
+  · cases xs <;> dsimp only <;> (try split_ifs) <;> first
+      | exact ⟨rfl, hks⟩ | exact ⟨rfl, List.forall_mem_cons.mpr ⟨rfl, hks⟩⟩ | exact ⟨rfl, trivial⟩
+  · rename_i accRev accLen rem
+    cases rem <;> dsimp only
+    · rw [Cslib.ForMathlib.List.dedupRev_eq, List.reverseAux_eq, List.reverse_append,
+        List.reverse_reverse]
+      exact fastRetList_spec _ _ _ _ hks
+    · rw [List.length_append, List.length_reverse, ← hk]
+      split_ifs
+      · refine ⟨by simp [FastState.toPreState, FastCont.toPreCont, List.reverseAux_eq],
+          List.forall_mem_cons.mpr ⟨?_, hks⟩⟩
+        simpa [FastCont.Ok, List.reverseAux_eq, Nat.add_comm] using congrArg (xs.length + ·) hk
+      · exact ⟨rfl, trivial⟩
+
+private def fastLeafStep (par : FastPrePar F) (i w : ℕ) (cd : List (Op × List ℕ) × List ℕ)
+    (ks : List FastCont) (lc : Array LeafCache) : FastState × Array LeafCache :=
+  match lc[i]? with
+  | some (.indexed m) =>
+    let xs := m.getD w []
+    (fastRetList par.cap par.wireCap xs ks, lc)
+  | some .visitedOnce =>
+    let m := Cslib.ForMathlib.List.posIndex cd.2
+    let xs := m.getD w []
+    (fastRetList par.cap par.wireCap xs ks, lc.setIfInBounds i (.indexed m))
+  | some .unvisited =>
+    let xs := Cslib.ForMathlib.List.filterIndices (· == w) cd.2
+    (fastRetList par.cap par.wireCap xs ks, lc.setIfInBounds i .visitedOnce)
+  | none =>
+    (fastRetList par.cap par.wireCap (Cslib.ForMathlib.List.filterIndices (· == w) cd.2) ks, lc)
+
+omit [DagCodeFamily F] [DagCodeFamilySums F] in
+private theorem leafCacheOk_set {nodes : Array (DagNode WireExpr SubstExpr F)}
+    {lc : Array LeafCache} {i : ℕ} {entry : LeafCache}
+    (hlc : LeafCacheOk nodes lc)
+    (he : ∀ m, entry = .indexed m → ∃ n cd, nodes[i]? = some (.leaf n cd) ∧
+      ∀ w, m.getD w [] = (List.range cd.2.length).filter fun o => cd.2[o]? == some w) :
+    LeafCacheOk nodes (lc.setIfInBounds i entry) := by
+  intro j m hj
+  rw [Array.getElem?_setIfInBounds] at hj
+  split_ifs at hj with hji
+  · exact hji ▸ he m (Option.some.inj hj)
+  · exact hlc j m hj
+
+omit [DagCodeFamily F] [DagCodeFamilySums F] in
+private theorem fastLeafStep_spec (par : FastPrePar F) (i w n : ℕ)
+    (cd : List (Op × List ℕ) × List ℕ) (ks : List FastCont) (lc : Array LeafCache)
+    (hx : par.nodes[i]? = some (.leaf n cd)) (hks : ∀ k ∈ ks, k.Ok)
+    (hlc : LeafCacheOk par.nodes lc) :
+    let res := fastLeafStep par i w cd ks lc
+    res.1.toPreState = preRetList par.cap par.wireCap
+        ((List.range cd.2.length).filter fun o => cd.2[o]? == some w)
+        (ks.map FastCont.toPreCont) ∧
+      res.1.Ok ∧ LeafCacheOk par.nodes res.2 := by
+  dsimp only [fastLeafStep]
+  have hret := fastRetList_spec par.cap par.wireCap
+    ((List.range cd.2.length).filter fun o => cd.2[o]? == some w) ks hks
+  rcases hci : lc[i]? with _ | (_ | _ | m) <;> dsimp only
+  · simpa only [Cslib.ForMathlib.List.filterIndices_beq] using ⟨hret.1, hret.2, hlc⟩
+  · simpa only [Cslib.ForMathlib.List.filterIndices_beq] using
+      ⟨hret.1, hret.2, leafCacheOk_set hlc fun _ h => nomatch h⟩
+  · simpa only [Cslib.ForMathlib.List.posIndex_getD] using
+      ⟨hret.1, hret.2, leafCacheOk_set hlc fun _ h =>
+        LeafCache.indexed.inj h ▸ ⟨n, cd, hx, Cslib.ForMathlib.List.posIndex_getD cd.2⟩⟩
+  · obtain ⟨_, _, hx', hm⟩ := hlc i m hci
+    cases hx.symm.trans hx'
+    simpa only [hm w] using ⟨hret.1, hret.2, hlc⟩
+
+@[nospecialize]
+private def fastCallStep (members : F → ℕ → ℕ → ℕ → List ℕ) (par : FastPrePar F)
+    (fuel i w : ℕ) (ks : List FastCont) (lc : Array LeafCache) : FastState × Array LeafCache :=
+  if w ≤ par.wireCap then
+    match fuel with
+    | 0 => (.ret none [], lc)
+    | f + 1 =>
+      match par.nodes[i]? with
+      | none => (.ret (some []) ks, lc)
+      | some node =>
+        if par.noSubst.getD i false && decide (node.inputs + par.sizes.getD i 0 ≤ w) then
+          (.ret (some []) ks, lc)
+        else
+          match node with
+          | .leaf _ cd => fastLeafStep par i w cd ks lc
+          | .gen _ fam t =>
+            let outs := (DagCodeFamily.member fam t).2
+            (fastRetList par.cap par.wireCap
+              (Cslib.ForMathlib.List.filterIndices (· == w) outs) ks, lc)
+          | .wire _ m e =>
+            (fastRetList par.cap par.wireCap (wirePreimagesBounded e par.cap w m) ks, lc)
+          | .subst n m ρ =>
+            if w < n then
+              (fastRetList par.cap par.wireCap (substPreimagesBounded ρ par.cap w m) ks, lc)
+            else if w < n + 2 then (.ret none [], lc) else (.ret (some []) ks, lc)
+          | .propagate count =>
+            if 2 * count + 2 ≤ w ∧ (w - 2 * count) % 2 = 0 ∧
+                (w - 2 * count) / 2 - 1 < count then
+              (fastRetList par.cap par.wireCap [(w - 2 * count) / 2 - 1] ks, lc)
+            else (.ret (some []) ks, lc)
+          | .append n c d =>
+            let sc := par.sizes.getD c 0
+            let oc := par.outputs.getD c 0
+            if w < n then (.call f c w (.appSecond f d w oc :: ks), lc)
+            else if w < n + sc then (.call f c w ks, lc)
+            else (.call f d (w - sc) (.mapAdd oc :: ks), lc)
+          | .parallel n p a b =>
+            let sa := par.sizes.getD a 0
+            let oa := par.outputs.getD a 0
+            if w < n then (.call f a w ks, lc)
+            else if w < n + p then (.call f b (w - n) (.mapAdd oa :: ks), lc)
+            else if w < n + p + sa then (.call f a (w - p) ks, lc)
+            else (.call f b (w - (n + sa)) (.mapAdd oa :: ks), lc)
+          | .replicate n k c =>
+            let sc := par.sizes.getD c 0
+            let oc := par.outputs.getD c 0
+            if w < k * n then (.call f c (w % n) (.mapAdd (w / n * oc) :: ks), lc)
+            else if 0 < sc ∧ (w - k * n) / sc < k then
+              if n + (w - k * n) % sc ≤ par.wireCap then
+                (.call f c (n + (w - k * n) % sc) (.mapAdd ((w - k * n) / sc * oc) :: ks), lc)
+              else (.fail, lc)
+            else (.ret (some []) ks, lc)
+          | .comp n d c =>
+            let sc := par.sizes.getD c 0
+            let mc := par.outputs.getD c 0
+            if n + sc ≤ w then
+              if mc + (w - (n + sc)) ≤ par.wireCap then (.call f d (mc + (w - (n + sc))) ks, lc)
+              else (.fail, lc)
+            else if par.allGates.getD d false then (.ret (some []) ks, lc)
+            else (.call f c w (.compCollect f d :: ks), lc)
+          | .pi n k fam =>
+            if n ≤ w then
+              if w - n < memberSizeSum fam k then
+                let t := locateBlock (memberSizeSum fam) k (w - n)
+                let outs := (DagCodeFamily.member fam t).2
+                let shift := memberSizeSum fam t
+                (fastRetList par.cap par.wireCap
+                  (Cslib.ForMathlib.List.filterIndicesRev (fun x => shiftCodeWire n shift x == w)
+                    (memberOutputSum fam t) outs 0 []).reverse ks, lc)
+              else (.ret (some []) ks, lc)
+            else
+              (fastRetList par.cap par.wireCap
+                (Cslib.ForMathlib.List.dedupRev (piMembersRev fam k w (members fam n k w) [])) ks,
+                lc)
+          | .balanced _ _ unit k _ =>
+            if k = 0 then (.call f unit w ks, lc)
+            else
+              let oc := par.outputs.getD i 0
+              if oc ≤ par.cap then
+                (fastRetList par.cap par.wireCap
+                  (balancedMatchRev par.dag par.cache par.outSteps (f + 1) i w oc 0 []).reverse ks,
+                  lc)
+              else (.fail, lc)
+  else (.fail, lc)
+
+private theorem fastCallStep_spec (members : F → ℕ → ℕ → ℕ → List ℕ)
+    (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap wireCap fuel i w : ℕ) (ks : List FastCont) (lc : Array LeafCache)
+    (hks : ∀ k ∈ ks, k.Ok) (hlc : LeafCacheOk D.nodes.toArray lc) :
+    let res := fastCallStep members (mkFastPrePar D K AG outSteps cap wireCap) fuel i w ks lc
+    res.1.toPreState = preCallStep members ⟨D, K, AG, D.noSubst, outSteps, cap, wireCap⟩
+        fuel i w (ks.map FastCont.toPreCont) ∧
+      res.1.Ok ∧ LeafCacheOk D.nodes.toArray res.2 := by
+  rw [preCallStep_eq_preCallStepImpl]
+  dsimp only [fastCallStep, preCallStepImpl, mkFastPrePar]
+  unfold DagCache.size DagCache.outputCount
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.getElem?_toArray,
+    Array.getD_eq_getD_getElem?, ← List.getD_eq_getElem?_getD]
+  by_cases hw : w ≤ wireCap <;> simp only [hw, ↓reduceIte]
+  · cases fuel
+    · exact ⟨rfl, (fun _ h => nomatch h), hlc⟩
+    · rcases hx : D.nodes[i]? with _ | node <;> dsimp only
+      · exact ⟨rfl, hks, hlc⟩
+      · by_cases hns : D.noSubst.getD i false = true ∧ node.inputs + K.sizes.getD i 0 ≤ w <;>
+          simp only [hns, and_self, ↓reduceIte]
+        · exact ⟨rfl, hks, hlc⟩
+        · cases node with
+          | leaf n cd =>
+            dsimp only
+            rw [preRetListImpl_eq, Cslib.ForMathlib.List.filterIndices_beq]
+            exact fastLeafStep_spec _ i w n cd ks lc (by simpa [mkFastPrePar] using hx) hks hlc
+          | _ =>
+            dsimp only
+            (try split_ifs) <;> first
+              | exact ⟨(preRetListImpl_eq ..).symm ▸ (fastRetList_spec _ _ _ _ hks).1,
+                  (fastRetList_spec _ _ _ _ hks).2, hlc⟩
+              | exact ⟨rfl, List.forall_mem_cons.mpr ⟨trivial, hks⟩, hlc⟩
+              | exact ⟨rfl, hks, hlc⟩
+              | exact ⟨rfl, (fun _ h => nomatch h), hlc⟩ | exact ⟨rfl, trivial, hlc⟩
+  · exact ⟨rfl, trivial, hlc⟩
+
+@[nospecialize]
+private def runFastLoop (members : F → ℕ → ℕ → ℕ → List ℕ) (par : FastPrePar F) :
+    ℕ → FastState → Array LeafCache → Option (Option (List ℕ))
+  | 0, st, _ =>
+    match st with
+    | .ret val [] => some val
+    | _ => none
+  | steps + 1, st, lc =>
+    match st with
+    | .fail => none
+    | .ret none _ => some none
+    | .ret (some xs) [] => some (some xs)
+    | .ret (some xs) (k :: ks) =>
+      runFastLoop members par steps (fastRetStep par xs k ks) lc
+    | .call fuel i w ks =>
+      let res := fastCallStep members par fuel i w ks lc
+      runFastLoop members par steps res.1 res.2
+
+private theorem runFastLoop_eq (members : F → ℕ → ℕ → ℕ → List ℕ)
+    (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap wireCap : ℕ) :
+    ∀ (steps : ℕ) (st : FastState) (lc : Array LeafCache),
+      st.Ok → LeafCacheOk D.nodes.toArray lc →
+      runFastLoop members (mkFastPrePar D K AG outSteps cap wireCap) steps st lc =
+        match (preRunStep members ⟨D, K, AG, D.noSubst, outSteps, cap, wireCap⟩)^[steps]
+            st.toPreState with
+        | .ret val [] => some val
+        | _ => none
+  | 0, .call .., _, _, _ | 0, .fail, _, _, _ => rfl
+  | 0, .ret _ ks, _, _, _ => by cases ks <;> rfl
+  | steps + 1, .fail, _, _, _ | steps + 1, .ret none _, _, _, _
+  | steps + 1, .ret (some _) [], _, _, _ => by
+    rw [Function.iterate_succ_apply]
+    simp only [runFastLoop, FastState.toPreState, List.map_nil, preRunStep]
+    rw [Function.iterate_fixed rfl steps]
+  | steps + 1, .ret (some xs) (k :: ks), lc, hok, hlc => by
+    have h := fastRetStep_spec D K AG outSteps cap wireCap xs k ks
+      (hok k List.mem_cons_self) fun c hc => hok c (List.mem_cons_of_mem _ hc)
+    rw [runFastLoop, runFastLoop_eq _ _ _ _ _ _ _ steps _ lc h.2 hlc,
+      Function.iterate_succ_apply, FastState.toPreState, List.map_cons, preRunStep, h.1]
+  | steps + 1, .call fuel i w ks, lc, hok, hlc => by
+    have h := fastCallStep_spec members D K AG outSteps cap wireCap fuel i w ks lc hok hlc
+    rw [runFastLoop, runFastLoop_eq _ _ _ _ _ _ _ steps _ _ h.2.1 h.2.2,
+      Function.iterate_succ_apply, FastState.toPreState, preRunStep, h.1]
+
+/-- Compiled implementation of `outPreimagesBounded` that materializes DAG and cache tables into
+arrays once, accumulates composition outputs in reverse with constant-time length tracking, lazily
+indexes repeated leaf lookups, and exits as soon as the machine reaches a terminal state. -/
+@[no_expose, nospecialize] def outPreimagesBoundedImpl (members : F → ℕ → ℕ → ℕ → List ℕ)
+    (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap steps fuel i w : ℕ) : Option (Option (List ℕ)) :=
+  let par := mkFastPrePar D K AG outSteps cap (preWireCap D K fuel w)
+  let lc := Array.replicate par.nodes.size LeafCache.unvisited
+  runFastLoop members par steps (.call fuel i w []) lc
+
+/-- Compiler replacement of `outPreimagesBounded` by `outPreimagesBoundedImpl`. -/
+@[csimp] theorem outPreimagesBounded_eq_outPreimagesBoundedImpl :
+    @outPreimagesBounded = @outPreimagesBoundedImpl := by
+  funext F _ _ members D K AG outSteps cap steps fuel i w
+  refine (runFastLoop_eq members D K AG outSteps cap (preWireCap D K fuel w) steps
+    (.call fuel i w []) _ (fun _ h => nomatch h) ?_).symm
+  intro j m hj
+  rw [Array.getElem?_replicate] at hj
+  split_ifs at hj
+  cases hj
 
 /-- Within `budget` steps, the run from `start` returns `answer`: a list of at most `par.cap`
 outputs is passed to the frames `ks`, and a failed search clears the stack. -/
@@ -562,19 +1171,12 @@ theorem preExecBound_balanced_pos {outSteps cap i n op unit k : ℕ} {fam : F}
     refine PreReturns.of_ret hD hB hK hi hwc le_rfl
       (by simp only [Dag.outPreimagesDesc, hx, hk0, ↓reduceIte]; rfl)
       ((List.length_filter_le _ _).trans (by rw [List.length_range]; exact houts)) ?_
-    have hhigh : ((List.range (cap - K.outputCount i)).map (K.outputCount i + ·)).filter
-        (fun o => decide (o < K.outputCount i) &&
-          (outDescBounded D K outSteps (f + 1) i o == some (some w))) = [] :=
-      List.filter_eq_nil_iff.mpr fun o ho => by
-        obtain ⟨j, _, rfl⟩ := List.mem_map.mp ho
-        simp
     have hfilt : (List.range cap).filter (fun o => decide (o < K.outputCount i) &&
         (outDescBounded D K outSteps (f + 1) i o == some (some w))) =
         (List.range (K.outputCount i)).filter fun o => D.outDesc K (f + 1) i o == some w := by
-      rw [show cap = K.outputCount i + (cap - K.outputCount i) by omega, List.range_add,
-        List.filter_append, hhigh, List.append_nil]
-      refine List.filter_congr fun o ho => ?_
-      rw [outDescBounded_eq hD hB hK hi hOS, decide_eq_true (List.mem_range.mp ho), Bool.true_and]
+      rw [Cslib.ForMathlib.List.filter_range_decide_lt_and houts]
+      refine List.filter_congr fun o _ => ?_
+      rw [outDescBounded_eq hD hB hK hi hOS]
       cases D.outDesc K (f + 1) i o <;> simp
     simp only [preRunStep, preCallStep, hwCap, hsh, Bool.false_eq_true, ↓reduceIte, hx, hk0]
     rw [ite_eq_left houts, hfilt]

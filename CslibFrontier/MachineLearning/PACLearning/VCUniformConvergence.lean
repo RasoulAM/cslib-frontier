@@ -25,10 +25,13 @@ Chervonenkis* bounds the probability that the relative frequency of some event `
 `μ^m {S | ∃ g ∈ G, ε ≤ |#{i | g (S i)} / m - μ {g = true}|} ≤ 4 Π_G(2m) exp (-m ε² / 8)`,
 
 where `Π_G` is the growth function [VapnikChervonenkis1971; AnthonyBartlett1999, Theorem 4.3].
-Applied to the loss class of a binary concept class `C` and a distribution `D` on labeled
-examples, this says that `m` i.i.d. examples fail to be `ε`-representative for `C` (in the sense of
+Applied to the loss class of a binary concept class `C` and a probability measure `D` on labeled
+examples, for `0 < m`, `m` i.i.d. examples fail to be `ε`-representative for `C` (where
+`IsRepresentative` requires `0 < m` and `IsProbabilityMeasure D`,
 [ShalevShwartzBenDavid2014, Definition 4.1]) with probability at most
-`4 Π_C(2m) exp (-m ε² / 8)`. With Sauer's lemma, the explicit sample size
+`4 Π_C(2m) exp (-m ε² / 8)`. The `0 < m` premise is necessary because for an empty class `C = ∅` at
+`m = 0`, the failure event has mass `1` while the unguarded RHS is `0`. With Sauer's lemma, the
+explicit sample size
 
 `uniformConvergenceSampleSize d ε δ = (16 / ε²) (2 d log (10 / ε) + log (4 / δ))`
 
@@ -52,11 +55,13 @@ The ghost-sample step is stated separately, for any bound on the fraction of bad
 (`measure_pi_exists_le_abs_card_filter_div_sub_measure_le_of_card_filter_swapSamples_le`);
 `AgnosticVCSharp.lean` bounds that fraction by chaining instead of the union over labelings.
 
-The theorem is stated with `≤ |…|` (a deviation of at least `ε`), which is slightly stronger than
-the strict form `> ε` in the sources, and for all `ε ≥ 0` and `m`; when `4 Π_G(2m) exp (-m ε² / 8)`
-is at least `1` it is trivial. The domain is assumed countable with measurable singletons, so that
-every set of samples is measurable. Over general domains the theorem needs a measurability
-hypothesis on the class, which is not formalized here.
+The relative-frequency theorem is stated with `≤ |…|` (a deviation of at least `ε`), which is
+slightly stronger than the strict form `> ε` in the sources, and holds for all `ε ≥ 0` and `m`;
+when `4 Π_G(2m) exp (-m ε² / 8)` is at least `1` it is trivial. The `IsRepresentative` growth-
+function tail requires `0 < m` because `IsRepresentative` rejects empty samples (`m = 0`). The
+domain is assumed countable with measurable singletons, so that every set of samples is measurable.
+Over general domains the theorem needs a measurability hypothesis on the class, which is not
+formalized here.
 
 ## Main definitions
 
@@ -71,8 +76,12 @@ hypothesis on the class, which is not formalized here.
   frequencies** for a Boolean class, with the bound `4 Π_G(2m) exp (-m ε² / 8)`.
 - `measure_pi_exists_le_abs_empiricalMiscount_div_sub_error_le`: the same bound for the empirical
   errors of a binary concept class.
-- `measure_pi_not_isRepresentative_le_growthFunction`: `m` i.i.d. examples fail to be
-  `ε`-representative with probability at most `4 Π_C(2m) exp (-m ε² / 8)`.
+- `measure_pi_not_isRepresentative_le_growthFunction`: for `0 < m`, `m` i.i.d. examples fail to be
+  `ε`-representative with probability at most `4 Π_C(2m) exp (-m ε² / 8)` (the `0 < m` premise is
+  required because for an empty class at `m = 0`, the failure event has mass `1` while the
+  unguarded RHS is `0`).
+- `uniformConvergenceSampleSize_pos`: `uniformConvergenceSampleSize d ε δ` is positive for
+  `0 < ε ≤ 10` and `0 < δ < 1`.
 - `four_mul_growthFunction_mul_exp_le_of_uniformConvergenceSampleSize_le`: the explicit sample size
   brings this below `δ`.
 - `measure_pi_not_isRepresentative_le_of_uniformConvergenceSampleSize_le`: uniform convergence with
@@ -284,15 +293,18 @@ theorem measure_pi_exists_le_abs_empiricalMiscount_div_sub_error_le (D : Measure
     by simpa only [empiricalMiscount, error, decide_eq_true_eq] using hS⟩
 
 /-- **Uniform convergence for a class with a bounded growth function** on a countable domain
-[VapnikChervonenkis1971; AnthonyBartlett1999, Theorem 4.3]: `m` i.i.d. examples fail to be
-`ε`-representative for `C` with probability at most `4 Π_C(2m) exp (-m ε² / 8)`. -/
+[VapnikChervonenkis1971; AnthonyBartlett1999, Theorem 4.3]: for `0 < m`, `m` i.i.d. examples fail
+to be `ε`-representative for `C` with probability at most `4 Π_C(2m) exp (-m ε² / 8)`. The `0 < m`
+premise is necessary because for an empty class `C = ∅` at `m = 0`, the failure event has mass `1`
+while the unguarded RHS is `0`. -/
 theorem measure_pi_not_isRepresentative_le_growthFunction (D : Measure (α × Bool))
-    [IsProbabilityMeasure D] (C : ConceptClass α Bool) (m : ℕ) {ε : ℝ} (hε : 0 ≤ ε) :
+    [IsProbabilityMeasure D] (C : ConceptClass α Bool) (m : ℕ) (hm : 0 < m) {ε : ℝ} (hε : 0 ≤ ε) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
       ENNReal.ofReal (4 * growthFunction C (m + m) * Real.exp (-(m * ε ^ 2 / 8))) := by
   refine le_trans (measure_mono fun S hS => ?_)
     (measure_pi_exists_le_abs_empiricalMiscount_div_sub_error_le D C m hε)
-  simp only [IsRepresentative, not_forall, not_le, Set.mem_ofPred_eq] at hS
+  simp only [IsRepresentative, hm, ‹IsProbabilityMeasure D›, true_and, not_forall, not_le,
+    Set.mem_ofPred_eq] at hS
   exact hS.imp fun _ ⟨hh, hlt⟩ => ⟨hh, hlt.le⟩
 
 end Classification
@@ -302,6 +314,15 @@ end Classification
 /-- The uniform convergence sample size `(16 / ε²) (2 d log (10 / ε) + log (4 / δ))`. -/
 @[expose] noncomputable def uniformConvergenceSampleSize (d : ℕ) (ε δ : ℝ) : ℝ :=
   16 / ε ^ 2 * (2 * d * Real.log (10 / ε) + Real.log (4 / δ))
+
+/-- `uniformConvergenceSampleSize d ε δ` is positive whenever `0 < ε ≤ 10` and `0 < δ < 1`. -/
+theorem uniformConvergenceSampleSize_pos (d : ℕ) {ε δ : ℝ} (hε : 0 < ε) (hε10 : ε ≤ 10)
+    (hδ : 0 < δ) (hδ1 : δ < 1) :
+    0 < uniformConvergenceSampleSize d ε δ := by
+  have hlog10 : 0 ≤ Real.log (10 / ε) := Real.log_nonneg ((le_div_iff₀ hε).2 (by linarith))
+  have hlog4 : 0 < Real.log (4 / δ) := Real.log_pos ((lt_div_iff₀ hδ).2 (by linarith))
+  rw [uniformConvergenceSampleSize]
+  positivity
 
 section SampleSize
 
@@ -339,8 +360,12 @@ theorem measure_pi_not_isRepresentative_le_of_uniformConvergenceSampleSize_le
     (D : Measure (α × Bool)) [IsProbabilityMeasure D] {C : ConceptClass α Bool} {d : ℕ}
     (hC : ∀ W : Finset α, SetShatters C ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ} (hε : 0 < ε)
     (hε10 : ε ≤ 10) (hδ : 0 < δ) (hm : uniformConvergenceSampleSize d ε δ ≤ m) :
-    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ :=
-  (measure_pi_not_isRepresentative_le_growthFunction D C m hε.le).trans
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤ ENNReal.ofReal δ := by
+  rcases le_or_gt 1 δ with hδ1 | hδ1
+  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
+  have hm_pos : 0 < m :=
+    Nat.cast_pos.1 ((uniformConvergenceSampleSize_pos d hε hε10 hδ hδ1).trans_le hm)
+  exact (measure_pi_not_isRepresentative_le_growthFunction D C m hm_pos hε.le).trans
     (ENNReal.ofReal_le_ofReal
       (four_mul_growthFunction_mul_exp_le_of_uniformConvergenceSampleSize_le hC hε hε10 hδ hm))
 

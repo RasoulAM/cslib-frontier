@@ -103,6 +103,7 @@ realization of `fapake` by `OQUAKE+` and `CPaceOQUAKE+` is not proved here** (`#
   (`PolyBounded 1` for `fapakeUniform`).
 * `fapake_keys_mem_domain`, `fapakeUniform_keys_length`: reachable-state key-domain preservation
   for `fapake` and exact `k.length = keyLen κ` enforcement for `fapakeUniform`.
+* `mem_support_fapakeOnBackdoor_newKey`: support case split for `fapakeOnBackdoor` on `.newKey`.
 * `fapakeOnInput_preserves_serverCorrupt`, `fapakeOnBackdoor_preserves_serverCorrupt`: static
   `serverCorrupt` flag preservation across party inputs and backdoor queries.
 * `fapake_offlineTestPwd_requires_compromise`,
@@ -833,7 +834,10 @@ private theorem fapakeOnInput_inv {Key : Type} {allowCompromise : APAKEUserId �
       · cases hrec : s.getRecord 1 sid <;> [exact hP.openSession s 1 sid _ hrec hs; exact hs]
       · exact hs
 
-private theorem mem_support_fapakeOnBackdoor_newKey {Key : Type} (sampleKey : ℕ → ProbComp Key)
+/-- Support characterization of `fapakeOnBackdoor` on `.newKey`: the target session is absent
+(returning `none`), already completed (leaving the state unchanged), or newly assigned an outcome
+(setting `outcome := some out` for some `out`). -/
+theorem mem_support_fapakeOnBackdoor_newKey {Key : Type} (sampleKey : ℕ → ProbComp Key)
     {keyDom : ℕ → Key → Bool} (sid : PAKESessionId) (p : Fin 2) (chosenKey? : Option Key)
     (s : APAKEState Key) {r : APAKEBackR × APAKEState Key}
     (hr : r ∈ (fapakeOnBackdoor sampleKey (.newKey sid p chosenKey?) s keyDom).eval.support) :

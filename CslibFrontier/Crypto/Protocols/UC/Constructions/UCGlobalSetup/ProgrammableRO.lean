@@ -80,6 +80,10 @@ structure State (Sid : Type) (V : X → Type) where
   /-- Current answers from sampling or programming. -/
   cells : Sid → RandomOracle.Cache V
 
+/-- A `State` over finite session, query, and range types is finite. -/
+instance State.instFinite [Finite Sid] [Finite X] [∀ x, Finite (V x)] : Finite (State Sid V) :=
+  Finite.of_injective State.cells fun ⟨_⟩ ⟨_⟩ h => congrArg State.mk h
+
 /-- Initial state before any public reads or writes. -/
 @[expose] def empty : State Sid V := ⟨fun _ _ => none⟩
 

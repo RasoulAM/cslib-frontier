@@ -30,10 +30,17 @@ exactly `2 ^ |S| / 2 ^ n` with the full inner product. In particular, this inclu
 and all coordinate pairs. The formulas are proved directly in the library's existing Fourier
 normalization.
 
+## Main definitions
+
+* `Cslib.BitString.dotProductOneSet`: the one fiber `{(u, v) ∈ {0, 1}^{2n} | u ⬝ᵥ v = true}`.
+
 ## Main results
 
 * `Cslib.BitString.fourierCoeff_signVal_dotProduct_fstBits_sndBits`: the exact spectrum.
 * `Cslib.BitString.abs_fourierCoeff_signVal_dotProduct_fstBits_sndBits`: flatness of the spectrum.
+* `Cslib.BitString.expect_signVal_dotProduct_fstBits_sndBits`: uniform expectation `2⁻ⁿ` of
+  `signVal (u ⬝ᵥ v)`.
+* `Cslib.BitString.dotProductOneSet_nonempty`: nonemptiness of `dotProductOneSet n` for `1 ≤ n`.
 * `Cslib.BitString.abs_expect_signVal_dotProduct_mul_le`: correlation is bounded by the spectral
   norm divided by `2 ^ n`.
 * `Cslib.BitString.expect_signVal_dotProduct_mul_signVal_sum`: the exact correlation obtained by
@@ -150,5 +157,31 @@ theorem expect_signVal_dotProduct_mul_signVal_sum (S : Finset (Fin n)) :
     · simp only [Fintype.expect_bool]
       norm_num [hi, Bool.mul_eq_and, signVal]
   simp only [h, prod_div_distrib, prod_ite_mem_eq, prod_const, card_univ, Fintype.card_fin]
+
+/-- The one fiber `{(u, v) ∈ {0, 1}^{2n} | u ⬝ᵥ v = true}` of the inner product modulo two. -/
+@[expose] def dotProductOneSet (n : ℕ) : Finset (BitString (n + n)) :=
+  univ.filter fun z => (fstBits z ⬝ᵥ sndBits z) = true
+
+/-- For `n ≥ 1`, the one fiber of `IP_n` is nonempty (witnessed by the string with only coordinates
+`0` and `n` set to `true`). -/
+theorem dotProductOneSet_nonempty {n : ℕ} (hn : 1 ≤ n) : (dotProductOneSet n).Nonempty := by
+  let z : BitString (n + n) := fun i => decide (i.val = 0 ∨ i.val = n)
+  refine ⟨z, mem_filter.mpr ⟨mem_univ z, ?_⟩⟩
+  have hdot : fstBits z ⬝ᵥ sndBits z = ∑ i : Fin n, fstBits z i * sndBits z i := rfl
+  rw [hdot, sum_eq_single (⟨0, hn⟩ : Fin n)]
+  · simp [z, fstBits, sndBits, Bool.mul_eq_and]
+  · intro j _ hj
+    have hj0 : j.val ≠ 0 := fun h => hj (Fin.ext h)
+    have hjn : j.val ≠ n := by omega
+    have h0 : (0 : Bool) = false := rfl
+    simp [z, fstBits, sndBits, hj0, hjn, Bool.mul_eq_and, h0]
+  · intro h
+    exact absurd (mem_univ _) h
+
+/-- Uniform expectation of `signVal (u ⬝ᵥ v)` equals `2⁻ⁿ`. -/
+theorem expect_signVal_dotProduct_fstBits_sndBits (n : ℕ) :
+    (𝔼 z : BitString (n + n), signVal (fstBits z ⬝ᵥ sndBits z)) = 1 / (2 : ℝ) ^ n := by
+  simpa [Bool.zero_eq_false, signVal_false] using
+    expect_signVal_dotProduct_mul_signVal_sum (n := n) ∅
 
 end Cslib.BitString

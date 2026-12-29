@@ -44,8 +44,19 @@ Learners are semantic maps: no running time is claimed.
 - `ucSampleComplexity H 𝒟 ε δ`: the `ℕ∞`-valued uniform convergence sample complexity
   `m^{UC}_H(ε, δ)` [ShalevShwartzBenDavid2014, Definition 4.3] (`⊤` when no finite threshold
   exists).
-- `ucRate H 𝒟 m δ`: the pointwise minimal uniform-convergence accuracy at fixed `(m, δ)`, bounded
-  above by [ShalevShwartzBenDavid2014, Equation (7.1)]'s `inf {ε : m^{UC}_H(ε, δ) ≤ m}`.
+- `ucRate H 𝒟 m δ`: for `m > 0`, the pointwise minimal nonnegative uniform-convergence accuracy at
+  fixed `(m, δ)` (taking `sInf` over `{1}` union all qualifying nonnegative accuracies; at `m = 0`
+  and `δ < 1`, this falls back to `1` when `𝒟` contains a probability measure and equals `0` when
+  `𝒟` contains no probability measure, in particular when `𝒟 = ∅`). By
+  `ucRate_le_of_ucSampleComplexity_le`, `ucRate H 𝒟 m δ` is bounded above by every nonnegative `ε`
+  with `ucSampleComplexity H 𝒟 ε δ ≤ m` (forcing `0 < m`), and hence by the infimum over those
+  Lean candidates `{ε ≥ 0 : ucSampleComplexity H 𝒟 ε δ ≤ m}` when that set is nonempty. By
+  contrast, [ShalevShwartzBenDavid2014, Section 7.2, Equation (7.1), p. 86] defines a minimum over
+  accuracies `ε ∈ (0, 1)` (with `δ ∈ (0, 1)`) and specifies neither the extended `ε ≥ 0` domain nor
+  the `m = 0` fallback; accordingly, `ucRate_le_of_ucSampleComplexity_le` bounds `ucRate H 𝒟 m δ`
+  above by that Equation (7.1) minimum over `ε ∈ (0, 1)` whenever it exists and satisfies the Lean
+  sample-size premise, keeping the `ε ≥ 0` extension and `m = 0` fallback separate from
+  Equation (7.1).
 - `IsSRM A H pen`: on every sample, `A` outputs a minimizer of `L_S(h) + pen i` over `h ∈ H i`.
 
 ## Main results
@@ -55,7 +66,7 @@ Learners are semantic maps: no running time is claimed.
   representativeness form.
 - `Weighting.measure_pi_exists_lt_error_le`: its one-sided form `L_D(h) ≤ L_S(h) + ε i m (w i · δ)`.
 - `isRepresentative_one`, `ucSampleComplexity_pos`, `hasUniformConvergenceRate_ucRate`,
-  `ucRate_mono`, `ucRate_le_of_ucSampleComplexity_le`: every sample is `1`-representative,
+  `ucRate_mono`, `ucRate_le_of_ucSampleComplexity_le`: every nonempty sample is `1`-representative,
   `ucSampleComplexity` is positive, and `ucRate` is an attained uniform convergence rate that is
   monotone in the class, antitone in `δ`, and bounded by `ε` whenever
   `ucSampleComplexity H 𝒟 ε δ ≤ m`.
@@ -191,10 +202,10 @@ theorem HasUniformConvergenceRate.mono {H : ConceptClass α β} {𝒟 : Set (Mea
   exact (measure_mono fun _ hS => mt (fun hrep => hrep.mono (hε m δ)) hS).trans
     (hH D hD m hm δ hδ)
 
-/-- Every labeled sample is `1`-representative for the 0-1 loss. -/
+/-- Every nonempty labeled sample is `1`-representative for the 0-1 loss. -/
 theorem isRepresentative_one (D : Measure (α × β)) [IsProbabilityMeasure D]
-    (H : ConceptClass α β) {m : ℕ} (S : LabeledSample α β m) :
-    IsRepresentative D H 1 S := fun h _ => by
+    (H : ConceptClass α β) {m : ℕ} (hm : 0 < m) (S : LabeledSample α β m) :
+    IsRepresentative D H 1 S := ⟨hm, ‹_›, fun h _ => by
   have h1 : (empiricalMiscount h S : ℝ) / m ≤ 1 :=
     div_le_one_of_le₀
       (by exact_mod_cast (Finset.card_filter_le _ _).trans_eq (Finset.card_fin m))
@@ -204,13 +215,13 @@ theorem isRepresentative_one (D : Measure (α × β)) [IsProbabilityMeasure D]
       ENNReal.toReal_mono ENNReal.one_ne_top (prob_le_one (μ := D) (s := {p | h p.1 ≠ p.2}))
   exact abs_sub_le_iff.mpr
     ⟨by linarith [ENNReal.toReal_nonneg (a := error D h)],
-     by linarith [show (0 : ℝ) ≤ (empiricalMiscount h S : ℝ) / m by positivity]⟩
+     by linarith [show (0 : ℝ) ≤ (empiricalMiscount h S : ℝ) / m by positivity]⟩⟩
 
 private theorem measure_pi_not_isRepresentative_one (D : Measure (α × β)) [IsProbabilityMeasure D]
-    (H : ConceptClass α β) (m : ℕ) :
+    (H : ConceptClass α β) {m : ℕ} (hm : 0 < m) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H 1 S} = 0 := by
   have hemp : {S : LabeledSample α β m | ¬ IsRepresentative D H 1 S} = ∅ :=
-    Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D H S)
+    Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D H hm S)
   simp only [hemp, measure_empty]
 
 /-- The *uniform convergence sample complexity* `m^{UC}_H(ε, δ)` of `H` over `𝒟`
@@ -230,22 +241,35 @@ theorem ucSampleComplexity_pos (H : ConceptClass α β) (𝒟 : Set (Measure (α
   lt_of_lt_of_le (by decide : (0 : ℕ∞) < 1) <|
     le_iInf fun _ => le_iInf fun h => by exact_mod_cast h.1
 
-/-- The *minimal uniform-convergence accuracy* `ε_H(m, δ)` at sample size `m` and confidence `δ`:
-the pointwise infimum of all nonnegative accuracies `ε` such that `m` i.i.d. examples fail to be
-`ε`-representative for `H` with probability at most `δ` under every `D ∈ 𝒟`. This is bounded
-above by [ShalevShwartzBenDavid2014, Equation (7.1), p. 86]'s `inf {ε : m^{UC}_H(ε, δ) ≤ m}`
-(`ucRate_le_of_ucSampleComplexity_le`) and avoids degenerate collapse at `m = 0` or `δ ≤ 0`. -/
+/-- The pointwise infimum of `{1}` together with all nonnegative accuracies `ε` such that `m`
+i.i.d. examples fail to be `ε`-representative for `H` with probability at most `δ` under every
+probability measure `D ∈ 𝒟`. For `m > 0`, `1` already satisfies the tail bound by
+`isRepresentative_one`, so `ucRate H 𝒟 m δ` is the minimal nonnegative uniform-convergence
+accuracy `ε_H(m, δ)` at `(m, δ)`. At `m = 0` and `δ < 1`, no accuracy satisfies the tail bound on
+any probability measure (since `IsRepresentative` requires `0 < m`), so including `1` yields the
+fallback `1` whenever `𝒟` contains a probability measure; if `𝒟` contains no probability measure
+(in particular `𝒟 = ∅`), every nonnegative accuracy satisfies the tail condition vacuously and the
+infimum is `0`. For every nonnegative `ε` with `ucSampleComplexity H 𝒟 ε δ ≤ m` (which forces
+`0 < m` via `ucSampleComplexity_pos`), `ucRate_le_of_ucSampleComplexity_le` bounds `ucRate H 𝒟 m δ`
+above by `ε`, and hence by the infimum over those Lean candidates
+`{ε ≥ 0 : ucSampleComplexity H 𝒟 ε δ ≤ m}` when that set is nonempty. By contrast,
+[ShalevShwartzBenDavid2014, Section 7.2, Equation (7.1), p. 86] defines a minimum over accuracies
+`ε ∈ (0, 1)` (with `δ ∈ (0, 1)`) and specifies neither this extended `ε ≥ 0` domain nor the `m = 0`
+fallback. Consequently, `ucRate_le_of_ucSampleComplexity_le` bounds `ucRate H 𝒟 m δ` above by
+Equation (7.1)'s minimum over `ε ∈ (0, 1)` whenever that minimum exists and satisfies the Lean
+sample-size premise, while the `ε ≥ 0` extension and `m = 0` fallback remain separate from
+Equation (7.1). -/
 @[expose] noncomputable def ucRate (H : ConceptClass α β) (𝒟 : Set (Measure (α × β)))
     (m : ℕ) (δ : ℝ) : ℝ :=
-  sInf {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
-    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ}
+  sInf ({1} ∪ {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ})
 
 /-- `ucRate H 𝒟` attains its defining infimum by continuity of measure from below, so it is itself
 a valid uniform convergence rate for `H` over `𝒟`
 [ShalevShwartzBenDavid2014, Equation (7.1), p. 86]. -/
 theorem hasUniformConvergenceRate_ucRate (H : ConceptClass α β) (𝒟 : Set (Measure (α × β))) :
     HasUniformConvergenceRate H 𝒟 (ucRate H 𝒟) := by
-  intro D _ hD m _ δ _
+  intro D _ hD m hm δ _
   let s : ℕ → Set (LabeledSample α β m) :=
     fun k => {S | ¬ IsRepresentative D H (ucRate H 𝒟 m δ + 1 / (k + 1 : ℝ)) S}
   have hs_mono : Monotone s := fun j k hjk S hS hrep => hS <| hrep.mono <| by
@@ -254,7 +278,8 @@ theorem hasUniformConvergenceRate_ucRate (H : ConceptClass α β) (𝒟 : Set (M
     linarith
   have hs_union : ⋃ k, s k = {S | ¬ IsRepresentative D H (ucRate H 𝒟 m δ) S} := by
     ext S
-    simp only [Set.mem_iUnion, s, Set.mem_ofPred_eq, IsRepresentative, not_forall, not_le]
+    simp only [Set.mem_iUnion, s, Set.mem_ofPred_eq, IsRepresentative, hm, ‹IsProbabilityMeasure D›,
+      true_and, not_forall, not_le]
     refine ⟨fun ⟨k, h, hh, hlt⟩ => ?_, fun ⟨h, hh, hlt⟩ => ?_⟩
     · have hk : (0 : ℝ) < 1 / (k + 1 : ℝ) := by positivity
       exact ⟨h, hh, by linarith⟩
@@ -264,9 +289,12 @@ theorem hasUniformConvergenceRate_ucRate (H : ConceptClass α β) (𝒟 : Set (M
   refine iSup_le fun k => ?_
   have h1 : (1 : ℝ) ∈ {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
       Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ} :=
-    ⟨zero_le_one, fun D _ _ => by rw [measure_pi_not_isRepresentative_one]; exact zero_le⟩
-  obtain ⟨ε', ⟨_, hε'⟩, hε'lt⟩ := exists_lt_of_csInf_lt ⟨1, h1⟩
+    ⟨zero_le_one, fun D _ _ => by rw [measure_pi_not_isRepresentative_one D H hm]; exact zero_le⟩
+  obtain ⟨ε', hε'mem, hε'lt⟩ := exists_lt_of_csInf_lt ⟨1, Set.mem_union_left _ rfl⟩
     (lt_add_of_pos_right (ucRate H 𝒟 m δ) (by positivity : (0 : ℝ) < 1 / (k + 1 : ℝ)))
+  have hε' : ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+      Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε' S} ≤ ENNReal.ofReal δ :=
+    hε'mem.elim (fun heq => heq ▸ h1.2) fun h => h.2
   exact (measure_mono (s := s k) (t := {S | ¬ IsRepresentative D H ε' S})
     fun _ hS hrep => hS (hrep.mono hε'lt.le)).trans (hε' D hD)
 
@@ -274,14 +302,12 @@ theorem hasUniformConvergenceRate_ucRate (H : ConceptClass α β) (𝒟 : Set (M
 theorem ucRate_mono {H H' : ConceptClass α β} {𝒟 : Set (Measure (α × β))} {m : ℕ}
     {δ δ' : ℝ} (hHH' : H ⊆ H') (hδ : δ' ≤ δ) :
     ucRate H 𝒟 m δ ≤ ucRate H' 𝒟 m δ' := by
-  have h1 : (1 : ℝ) ∈ {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
-      Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H' ε S} ≤ ENNReal.ofReal δ'} :=
-    ⟨zero_le_one, fun D _ _ => by rw [measure_pi_not_isRepresentative_one]; exact zero_le⟩
-  refine csInf_le_csInf ⟨0, fun _ h => h.1⟩ ⟨1, h1⟩ fun ε ⟨hε0, hε⟩ =>
-    ⟨hε0, fun D _ hD => ?_⟩
+  refine csInf_le_csInf ⟨0, fun _ h => h.elim (fun heq => heq ▸ zero_le_one) fun h => h.1⟩
+    ⟨1, Set.mem_union_left _ rfl⟩ (Set.union_subset_union_right _ fun ε ⟨hε0, hε⟩ =>
+      ⟨hε0, fun D _ hD => ?_⟩)
   refine (measure_mono (s := {S | ¬ IsRepresentative D H ε S})
     (t := {S | ¬ IsRepresentative D H' ε S})
-    fun _ hS hrep => hS fun h hh => hrep h (hHH' hh)).trans ?_
+    fun _ hS hrep => hS ⟨hrep.1, hrep.2.1, fun h hh => hrep.2.2 h (hHH' hh)⟩).trans ?_
   exact (hε D hD).trans (ENNReal.ofReal_le_ofReal hδ)
 
 /-- **Equation (7.1) monotonicity bridge** [ShalevShwartzBenDavid2014, Equation (7.1), p. 86]: if
@@ -302,7 +328,8 @@ theorem ucRate_le_of_ucSampleComplexity_le {H : ConceptClass α β}
         exact_mod_cast Nat.succ_le_of_lt (lt_of_not_ge fun h => hno ⟨m₀, h, hm₀⟩)
     exact absurd (Nat.cast_le.mp (hle.trans hm)) (by omega)
   obtain ⟨m₀, hm₀m, _, hrep⟩ := hex
-  exact csInf_le ⟨0, fun _ h => h.1⟩ ⟨hε0, fun D _ hD => hrep m hm₀m D hD⟩
+  exact csInf_le ⟨0, fun _ h => h.elim (fun heq => heq ▸ zero_le_one) fun h => h.1⟩
+    (Set.mem_union_right _ ⟨hε0, fun D _ hD => hrep m hm₀m D hD⟩)
 
 /-- **Uniform convergence for a finite class**, rate form [ShalevShwartzBenDavid2014, Corollary
 4.6]: a finite class `H` has uniform convergence rate `√(log (2 |H| / δ) / (2 m))` over all
@@ -312,7 +339,7 @@ theorem hasUniformConvergenceRate_finset {H : Finset (α → β)}
     HasUniformConvergenceRate (H : Set (α → β)) Set.univ
       fun m δ => √(Real.log (2 * H.card / δ) / (2 * m)) := by
   intro D _ _ m hm δ hδ
-  refine measure_pi_not_isRepresentative_le_of_log_le D hH (Real.sqrt_nonneg _) hδ ?_
+  refine measure_pi_not_isRepresentative_le_of_log_le D hH hm (Real.sqrt_nonneg _) hδ ?_
   set L := Real.log (2 * H.card / δ)
   rcases le_or_gt L 0 with hL | hL
   · exact hL.trans (by positivity)
@@ -462,7 +489,7 @@ theorem Weighting.measure_pi_exists_lt_error_le {H : ι → ConceptClass α β}
   refine (measure_mono fun S => ?_).trans
     (w.measure_pi_exists_not_isRepresentative_le hH D hD hm hδ)
   rintro ⟨i, h, hh, hlt⟩
-  exact ⟨i, fun hrep => by linarith [(abs_le.1 (hrep h hh)).1]⟩
+  exact ⟨i, fun hrep => by linarith [(abs_le.1 (hrep.2.2 h hh)).1]⟩
 
 /-- **Excess risk of SRM** [ShalevShwartzBenDavid2014, Theorem 7.5, proof]: an SRM learner whose
 penalties dominate the rates `ε i m (w i · δ)` satisfies, with probability at least `1 - δ`,
@@ -482,8 +509,8 @@ theorem IsSRM.measure_pi_exists_lt_error_le {H : ι → ConceptClass α β}
   rw [mem_ofPred_eq]
   by_contra! hbad
   obtain ⟨i, hAi, hmin⟩ := hA S
-  linarith [(abs_le.1 (((hbad i).mono (hpen i)) _ hAi)).1,
-    (abs_le.1 (((hbad j).mono (hpen j)) h hh)).2, hmin j h hh]
+  linarith [(abs_le.1 (((hbad i).mono (hpen i)).2.2 _ hAi)).1,
+    (abs_le.1 (((hbad j).mono (hpen j)).2.2 h hh)).2, hmin j h hh]
 
 end SRM
 

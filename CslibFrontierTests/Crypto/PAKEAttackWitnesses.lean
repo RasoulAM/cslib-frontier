@@ -10,17 +10,30 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.APAKE
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.PAKE
+import CslibFrontier.Computability.Probabilistic.Sampling.BitString
 import CslibFrontier.Crypto.Negligible.InversePolynomial
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.ExecCut
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.IdealCap
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.ImpossibilityGORO
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.ImpossibilityGRO
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.LocalIdealEager
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.LocalIdealGhostInvBack
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.LocalIdealGhostSimConfirm
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.PortBounds
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.RealCap
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.RealClean
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.SimCertificate
 import CslibFrontier.Crypto.Protocols.UC.Constructions.PAKEtoAPAKE.StolenVerifier
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Crypto.Protocols.UC.PPT.RepliesFitPost
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.RealizePPT
+import Mathlib.Data.Set.Finite.List
+import Mathlib.Tactic.NormNum
 
 /-!
 # Concrete UC non-realization attack witnesses for `fpake` and `fapake`
@@ -1751,5 +1764,773 @@ example :
       beq_eq_false_iff_ne.mpr hkey, s6, sid, k, h10]
 
 end PAKEtoAPAKERealizeWitnesses
+
+/-! ### Word ports, strict-PPT certificates, reply caps, and `execCut` emulation (`PAKEtoAPAKE`) -/
+
+section PAKEtoAPAKEExecCutTests
+
+open Cslib.Crypto.Protocols.UC.PAKEtoAPAKE Turing.MultiTapeTM
+open Cslib.ForMathlib.List (assocWeightSum assocWeightSum_upsertAssoc_of_none
+  assocWeightSum_upsertAssoc_of_some upsertAssoc)
+
+private abbrev p2aBitsPort : WordPort (List Bool) (List Bool) :=
+  WordPort.ofDecoder Decoder.bits Decoder.bits
+
+private abbrev p2aRealQ : Type := RoutedNetQ 2 APAKEInput PAKEtoAPAKELocalNetQ
+private abbrev p2aRealR : Type := RoutedNetR (APAKEOutput (List Bool)) PAKEtoAPAKELocalNetR
+private abbrev p2aIdealR : Type := RoutedNetR (APAKEOutput (List Bool)) APAKEBackR
+private abbrev p2aBitsExecSpec :=
+  execSpec 2 APAKEInput (APAKEOutput (List Bool)) (List Bool) (List Bool)
+
+private abbrev p2aEncInputSum :
+    ((APAKEUserId × List Bool) ⊕ (APAKEUserId × List Bool) ⊕ APAKEUserId ⊕
+      (PAKESessionId × APAKEUserId) ⊕ (PAKESessionId × APAKEUserId × List Bool) ⊕
+      PAKESessionId) ↪ List Bool :=
+  encSum (encProd encAPAKEUserId encBits) (encSum (encProd encAPAKEUserId encBits)
+    (encSum encAPAKEUserId (encSum (encProd encPAKESessionId encAPAKEUserId)
+      (encSum (encProd encPAKESessionId (encProd encAPAKEUserId encBits)) encPAKESessionId))))
+
+/-- Non-constant `(κ, z)`-scaling environment storing a `κ`-bit password under user id `z` and
+polling session id `z` on party `0`. -/
+private def p2aScaleEnv {Q R : Type} :
+    Environment 2 APAKEInput (APAKEOutput (List Bool)) Q R := fun κ z => do
+  let _ ← queryParty 0 (.storePwdFile ⟨z⟩ (encUnary κ))
+  let o ← queryParty 0 (.poll ⟨z⟩)
+  pure o.isSome
+
+private theorem p2aScaleEnv_isPPT {Q R : Type} (port : WordPort Q R) :
+    (p2aScaleEnv (Q := Q) (R := R)).IsPPT apakePartyPort port := by
+  let iE := WordInterface.exec apakePartyPort port
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hsec : ComputableInPolyTime (fun e : EnvParam => e.secParam) encEnvParam encUnary := by
+    fun_prop
+  have haux : ComputableInPolyTime (fun e : EnvParam => e.aux) encEnvParam encBits := by
+    fun_prop
+  have hpw : ComputableInPolyTime (fun e : EnvParam => encUnary e.secParam) encEnvParam encBits :=
+    hsec.encoding_comp
+  have hs1 : ComputableInPolyTime (fun e : EnvParam =>
+      ((0 : Fin 2), Sum.inl (APAKEUserId.mk e.aux, encUnary e.secParam)))
+      encEnvParam (encProd encParty2 p2aEncInputSum) := by
+    realize_ppt [p2aEncInputSum]
+  have hs2 : ComputableInPolyTime (fun p : EnvParam × List Bool =>
+      ((0 : Fin 2), Sum.inr (.inr (.inr (.inr (.inr (PAKESessionId.mk p.1.aux)))))))
+      (encProd encEnvParam encBits) (encProd encParty2 p2aEncInputSum) := by
+    realize_ppt [p2aEncInputSum]
+  have hq1 := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ()) hs1.encoding_comp hlim
+  have hq2 := IsOraclePPTOn.query_take (Operation := iE.Channel) (.inl ()) hs2.encoding_comp
+    (hlim.comp (.fst encEnvParam encBits))
+  have _ := apakePartyPort.replyDecoder.computableInPolyTime
+  have hfin : ComputableInPolyTime (fun u : List Bool =>
+      (apakePartyPort.replyDecoder.decode u).isSome) encBits encBool := by realize_ppt
+  refine (hq1.bind_with
+    (second := fun e _ => (fun u => (apakePartyPort.replyDecoder.decode u).isSome) <$>
+      List.take e.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool)
+        (.inl (), encProd encParty2 p2aEncInputSum
+          (0, .inr (.inr (.inr (.inr (.inr (PAKESessionId.mk e.aux))))))))
+    (hq2.map hfin)).congr fun _ _ o t => ?_
+  apply congrArg (fun prog => ProbOracleComp.runWith o prog t)
+  simp only [p2aScaleEnv, queryParty, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+    ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+    map_eq_bind_pure_comp, Function.comp_def, iE, WordInterface.exec,
+    WordInterface.sum, WordInterface.net, Sum.map_inl, Sum.elim_inl]
+  rfl
+
+private theorem p2aScaleEnv_cost {Q R : Type} (port : WordPort Q R) :
+    HasPolyRequestCost apakePartyPort port (p2aScaleEnv (Q := Q) (R := R)) := by
+  refine ⟨fun p => 4 * p.2.length + p.1 + 20, by realize_ppt, fun κ z => ?_⟩
+  have hp0 : (encParty2 0).length ≤ 1 := by simp [encParty2, encFinEnum_fin_apply]
+  have h1 : (apakePartyPort.query (0, .storePwdFile ⟨z⟩ (encUnary κ))).length ≤
+      2 * z.length + κ + 5 := by
+    have : (encAPAKEUserId ⟨z⟩).length = z.length := rfl
+    have : (encUnary κ).length = κ := by simp [encUnary_apply]
+    change (encProd encParty2 p2aEncInputSum (0, .inl (⟨z⟩, encUnary κ))).length ≤ _
+    enc_len
+  have h2 : (apakePartyPort.query (0, .poll ⟨z⟩)).length ≤ z.length + 8 := by
+    have : (encPAKESessionId ⟨z⟩).length = z.length := rfl
+    change (encProd encParty2 p2aEncInputSum
+      (0, .inr (.inr (.inr (.inr (.inr ⟨z⟩)))))).length ≤ _
+    enc_len
+  refine ((OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0).mono ?_
+  change (apakePartyPort.query (0, .storePwdFile ⟨z⟩ (encUnary κ))).length + 1 +
+    ((apakePartyPort.query (0, .poll ⟨z⟩)).length + 1 + 0) ≤ 4 * z.length + κ + 20
+  omega
+
+/-- Stateless echo-doubling adversary over `p2aBitsPort`, parameterized over any network port. -/
+private def p2aEchoDoubleAdv {NQ NR : Type} :
+    Adversary 2 (List Bool) (List Bool) NQ NR := fun _ _ =>
+  { State := PUnit
+    init := pure PUnit.unit
+    handle := fun w _ => pure (w ++ w, PUnit.unit) }
+
+private def p2aEchoDoubleAdvCert {NQ NR : Type} (net : WordPort NQ NR) :
+    PPTCertificate (p2aEchoDoubleAdv (NQ := NQ) (NR := NR))
+      (WordInterface.net net) (WordInterface.net p2aBitsPort) where
+  codec := fun _ _ => punitWordCodec
+  init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+  handle := by
+    let EArg := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+    have hdbl : ComputableInPolyTime
+        (fun x : PPTParam 2 × (Unit × List Bool) × List Bool =>
+          let (_, (_, w), _) := x
+          (w ++ w, ([] : List Bool)))
+        EArg (encProd encBits encBits) := by
+      realize_ppt [EArg, encHandlerCall]
+    exact hdbl.isOraclePPTOn.congr
+      fun _ _ o t => congrArg (fun prog => ProbOracleComp.runWith o prog t) rfl
+  normalize := ComputableInPolyTime.const []
+  growth := fun _ _ => 0
+  growth_poly := PolyBounded.const 0
+  preserve := fun _ _ _ _ hx => by
+    obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
+    exact le_rfl
+
+private theorem p2aEchoDoubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (p2aEchoDoubleAdv (NQ := NQ) (NR := NR)).IsPPT net p2aBitsPort :=
+  ⟨p2aEchoDoubleAdvCert net⟩
+
+private theorem p2aEchoDoubleAdv_steady {NQ NR : Type} (net : WordPort NQ NR) :
+    SteadyAdversaryAdmissible net p2aBitsPort p2aEchoDoubleAdv :=
+  ⟨⟨p2aEchoDoubleAdvCert net, fun _ _ _ => le_rfl⟩,
+    ⟨fun _ _ => 0, .const 0, fun _ _ _ => OracleComp.IsCostBounded.pure _ 0⟩⟩
+
+/-- Strict-PPT feedback environment feeding `p2aEchoDoubleAdv`'s reply back `κ + 1` times. -/
+private def p2aEchoFeedbackEnv :
+    Environment 2 APAKEInput (APAKEOutput (List Bool)) (List Bool) (List Bool) := fun κ _ => do
+  let _ ← OracleComp.iterate (κ + 1)
+    (fun w => ProbOracleComp.query (spec := p2aBitsExecSpec) (.inr w)) [true]
+  pure true
+
+private theorem p2aEchoFeedbackEnv_isPPT :
+    p2aEchoFeedbackEnv.IsPPT apakePartyPort p2aBitsPort := by
+  let iE := WordInterface.exec apakePartyPort p2aBitsPort
+  let step (e : EnvParam) (w : List Bool) : FunctionOracleComp iE.Channel (List Bool) :=
+    List.take e.replyBound <$>
+      ProbOracleComp.query (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), w)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hstep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun p => step p.1 p.2) :=
+    IsOraclePPTOn.query_take (Sum.inr () : iE.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop) (ComputableInPolyTime.const [true])
+    hstep (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
+      hlim.polyBounded_length)
+    (fun _ _ _ hnext => by
+      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
+  refine (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
+  rw [p2aEchoFeedbackEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+    ProbOracleComp.simulate_pure, map_eq_bind_pure_comp, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  refine congrArg (fun p => p >>= fun _ => pure true)
+    (congrArg (fun f => OracleComp.iterate (e.secParam + 1) f [true]) (funext fun _ => ?_))
+  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate,
+    ProbOracleComp.simulate_query]
+  rfl
+
+private theorem p2aEcho_not_hasPolyRequestCost :
+    ¬ HasPolyRequestCost apakePartyPort p2aBitsPort p2aEchoFeedbackEnv := by
+  rintro ⟨B, -, hB⟩
+  have h := hB 1 []
+  rw [p2aEchoFeedbackEnv, OracleComp.iterate_succ_bind, bind_assoc] at h
+  obtain ⟨-, h1⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+  let big : List Bool := List.replicate (B (1, []) + 1) true
+  have hstep : OracleComp.IsCostBounded
+      (WordInterface.exec apakePartyPort p2aBitsPort).requestCost
+      (OracleComp.iterate 1 (fun w => ProbOracleComp.query (spec := p2aBitsExecSpec) (.inr w)) big
+        >>= fun _ => pure true)
+      (B (1, []) - (WordInterface.exec apakePartyPort p2aBitsPort).requestCost
+        (.inr (.inr [true]))) := by
+    simpa only [PFunctor.FreeM.pure_bind] using h1 big
+  rw [OracleComp.iterate_succ_bind, bind_assoc] at hstep
+  obtain ⟨h2, -⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hstep
+  change big.length + 1 ≤ B (1, []) - _ at h2
+  have hblen : big.length = B (1, []) + 1 := List.length_replicate
+  omega
+
+private theorem p2aEcho_two_pow_mul_le {ιI : Type} {I : ιI → Type} {iI : WordInterface I}
+    {M : Machine I p2aBitsExecSpec}
+    (hM : ∀ w s, ∃ s', (M.handle (.inr w)).run s = pure (w ++ w, s')) {L : ℕ}
+    (cont : List Bool → ProbOracleComp p2aBitsExecSpec Bool)
+    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State)
+    (hfit : RepliesFitOn M iI (WordInterface.exec apakePartyPort p2aBitsPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query (spec := p2aBitsExecSpec) (.inr u)) w
+        >>= cont) s PUnit.unit) :
+    2 ^ k * w.length ≤ L := by
+  induction k generalizing w s with
+  | zero => omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    generalize hp : (ProbOracleComp.query (spec := p2aBitsExecSpec) (.inr w) >>= _) = prog at hfit
+    cases hfit with
+    | pure _ _ _ | coin _ => cases hp
+    | query fits next =>
+      cases hp
+      obtain ⟨s', hs'⟩ := hM w s
+      have hmem : ((w ++ w, s'), PUnit.unit) ∈ (ProbOracleComp.runWith
+          (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+          (ProbOracleComp.lowerWith iI 0 ((M.handle (.inr w)).run s)) PUnit.unit).support := by
+        rw [hs']
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hlen : (w ++ w).length ≤ L := fits _ hmem
+      rcases k.eq_zero_or_pos with rfl | hk
+      · simpa [two_mul] using hlen
+      · have h := ih hk (w ++ w) s' (next _ hmem)
+        rwa [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at h
+
+private theorem p2aEcho_not_adversaryCap {NQ NR : Type}
+    (net : WordPort (RoutedNetQ 2 APAKEInput NQ) (RoutedNetR (APAKEOutput (List Bool)) NR))
+    (C : Finset (Fin 2)) :
+    ¬ Computational.AdversaryCap apakePartyPort net p2aBitsPort
+        p2aEchoDoubleAdv C p2aEchoFeedbackEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
+    fun_prop
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s₀, hs₀⟩ := (p2aEchoDoubleAdv (NQ := RoutedNetQ 2 APAKEInput NQ)
+    (NR := RoutedNetR (APAKEOutput (List Bool)) NR) κ C).init.eval.support_nonempty
+  have h := p2aEcho_two_pow_mul_le (M := liftAdversary (p2aEchoDoubleAdv κ C))
+    (fun _ s => ⟨s, by
+      simp only [liftAdversary, Machine.liftRight, p2aEchoDoubleAdv, StateT.run,
+        Machine.liftRightProgram_pure]
+      rfl⟩)
+    (fun _ => pure true) (κ + 1) κ.succ_pos [true] s₀
+    (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit s₀ hs₀)
+  simp only [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Stateful non-steady adversary storing the encoded reply to a fixed network query `q`. -/
+private def p2aStashAdv {Q R : Type} (net : WordPort Q R) (q : Q) :
+    Adversary 2 (List Bool) (List Bool) Q R := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle := fun _ s => (fun r => (s, net.reply r)) <$> queryNet q }
+
+private theorem p2aStashAdv_isPPT {Q R : Type} (net : WordPort Q R) (q : Q) :
+    (p2aStashAdv net q).IsPPT net p2aBitsPort := by
+  let iN := WordInterface.net net
+  let EArg :=
+    encHandlerCall (encPPTParam 2) (encFinite (WordInterface.net p2aBitsPort).Channel) encBits
+  obtain ⟨bound, hbound, hle⟩ := iN.exists_polyBounded_reply_take (n := 2)
+  have hq := iN.isOraclePPTOn_lowerWith_query (input := EArg) (query := fun _ => q)
+    (limit := fun x => x.1.replyBound) (.const _) (.const _) (by
+      unfold EArg encHandlerCall
+      fun_prop)
+  refine ⟨{ codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+            init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+            handle := (hq.map_with (f := fun x w => (x.2.2, w)) (by realize_ppt)).of_eq fun _ => ?_
+            normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+            growth := fun p _ => bound p
+            growth_poly := hbound.comp
+              (ComputableInPolyTime.fst (encPPTParam 2) encBits).polyBounded_length
+            preserve := fun p _ _ _ hy => ?_ }⟩
+  · dsimp only [wordHandle, p2aStashAdv, StateT.run]
+    rw [ProbOracleComp.lowerWith_map, Functor.map_map, Functor.map_map]
+    rfl
+  · dsimp only [wordHandle, p2aStashAdv, StateT.run] at hy
+    rw [ProbOracleComp.lowerWith_map, Functor.map_map] at hy
+    obtain ⟨r, hr, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+    obtain ⟨u, hu, rfl⟩ := iN.exists_word_of_mem_support_lowerWith_query p.replyBound q hr
+    have hb := hle p q u
+    rw [List.take_of_length_le hu] at hb
+    exact hb.trans (Nat.le_add_left _ _)
+
+private theorem p2aStashAdv_cost {Q R : Type} (net : WordPort Q R) (q : Q) :
+    AdversaryRequestCostBounded net p2aBitsPort (p2aStashAdv net q) :=
+  ⟨fun _ _ => (net.query q).length + 1, .const _, fun _ _ _ =>
+    (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)⟩
+
+private theorem not_steady_p2aStashAdv {Q R : Type} (net : WordPort Q R) (q : Q) {r : ℕ → R}
+    (hr : Function.Injective r) :
+    ¬ SteadyAdversaryAdmissible net p2aBitsPort (p2aStashAdv net q) := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let s₀ : (p2aStashAdv net q 0 ∅).State := ([] : List Bool)
+  let st (k : ℕ) : (p2aStashAdv net q 0 ∅).State := net.reply (r k)
+  let req : (WordInterface.net p2aBitsPort).Channel × List Bool := ((), [])
+  refine Set.infinite_of_injective_forall_mem (f := fun k => (cert.codec 0 ∅).enc (st k))
+    (fun _ _ h => hr (net.reply.injective ((cert.codec 0 ∅).enc.injective h))) (fun k => ?_)
+    (List.finite_length_le Bool (((cert.codec 0 ∅).enc s₀).length + cert.growth ⟨0, 0, ∅⟩ []))
+  let cap := (net.reply (r k)).length
+  have hmem : (encBits [], (cert.codec 0 ∅).enc (st k)) ∈ OracleComp.support
+      (wordHandle (p2aStashAdv net q) (WordInterface.net net) (WordInterface.net p2aBitsPort)
+        cert.codec ⟨0, cap, ∅⟩ req ((cert.codec 0 ∅).enc s₀)) := by
+    rw [wordHandle, WordCodec.decode_enc]
+    dsimp only [p2aStashAdv, StateT.run]
+    rw [ProbOracleComp.lowerWith_map, Functor.map_map]
+    exact OracleComp.mem_supportWith_map_iff.mpr ⟨r k,
+      (WordInterface.net net).mem_support_lowerWith_query q (r k) cap le_rfl, rfl⟩
+  exact (cert.preserve ⟨0, cap, ∅⟩ req s₀ _ hmem).trans
+    (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
+
+/-! #### 1. `ExecCut` positive witnesses, non-steady laws, separations, and unboundedness -/
+
+/-- Positive `Profile.execCut` emulation of `fapakeStaticUniform` across all `C : Finset (Fin 2)`,
+for both `id` and zero `keyLen` (no lower bound on `keyLen`), dummy and non-dummy control ports,
+extracting `Negligible` advantage over `BitString.uniformBits`. -/
+private example (C : Finset (Fin 2)) :
+    (pakeToApakeExecCutSource pakeToApakeRealNetPort).Eligible pakeToApakeRealNetPort
+      (dummyAdversary 2 p2aRealQ p2aRealR) ∧
+    (pakeToApakeExecCutTarget id pakeToApakeRealNetPort).Tests apakePartyPort
+      pakeToApakeRealNetPort (pakeToApakeSimClean id id id id) C p2aScaleEnv ∧
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pakeToApakeStaticProtocol id id id id)
+        (dummyAdversary 2 p2aRealQ p2aRealR) C p2aScaleEnv) BitString.uniformBits κ)
+      (Computational.sampled (exec (fapakeStaticUniform id).toProtocol
+        (pakeToApakeSimClean id id id id) C p2aScaleEnv) BitString.uniformBits κ)) ∧
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pakeToApakeStaticProtocol id id (fun _ => 0) id)
+        p2aEchoDoubleAdv C p2aScaleEnv) BitString.uniformBits κ)
+      (Computational.sampled (exec (fapakeStaticUniform (fun _ => 0)).toProtocol
+        (compSim (pakeToApakeSimClean id id (fun _ => 0) id) p2aEchoDoubleAdv) C p2aScaleEnv)
+        BitString.uniformBits κ)) ∧
+    Computational.EmulatesOn apakePartyPort p2aBitsPort
+      (pakeToApakeExecCutSource p2aBitsPort) (pakeToApakeExecCutTarget (fun _ => 0) p2aBitsPort)
+      (pakeToApakeStaticProtocol id id (fun _ => 0) id)
+      (fapakeStaticUniform (fun _ => 0)).toProtocol := by
+  have hev : ∀ᶠ κ : ℕ in Filter.atTop, κ ≤ id κ := Filter.Eventually.of_forall fun _ => le_rfl
+  have hP0 : PAKEtoAPAKEParamsEfficient id id (fun _ => 0) id := ⟨.id', .id', .const 0, .id'⟩
+  have hdraw : IsPPTOn encUnary encBits BitString.uniformBits :=
+    (ComputableInPolyTime.id' (encIn := encUnary)).uniformBits
+  have hwD := pakeToApakeStatic_execCut_dummy_witness PAKEtoAPAKEParamsEfficient.id hev hev hev
+  have hZR := And.intro (p2aScaleEnv_isPPT pakeToApakeRealNetPort)
+    (p2aScaleEnv_cost pakeToApakeRealNetPort)
+  have hZB := And.intro (p2aScaleEnv_isPPT p2aBitsPort) (p2aScaleEnv_cost p2aBitsPort)
+  have hElig : (pakeToApakeExecCutSource p2aBitsPort).Eligible p2aBitsPort p2aEchoDoubleAdv :=
+    ⟨p2aEchoDoubleAdv_isPPT _, p2aEchoDoubleAdv_steady _⟩
+  have hwA := pakeToApakeStatic_execCut_witness hP0 hev hev hev p2aBitsPort hElig
+  exact ⟨pakeToApakeExecCutSource_eligible_dummy, hwD.carry C p2aScaleEnv hZR,
+    hwD.close C p2aScaleEnv hZR BitString.uniformBits hdraw,
+    hwA.close C p2aScaleEnv hZB BitString.uniformBits hdraw,
+    pakeToApakeStatic_emulatesOn_execCut hP0 hev hev hev p2aBitsPort⟩
+
+/-- Positive corrupt-server (`C = {0}` and `C = {0, 1}`) `Profile.execCut` emulation of unmodified
+`fapakeUniform` by `pakeToApakeLocalProtocol`, paired with rejection of `∅` and `{1}`. -/
+private example :
+    (fapakeExecCutTarget id pakeToApakeRealNetPort).Tests apakePartyPort pakeToApakeRealNetPort
+      (pakeToApakeSimClean id id id id) {0} p2aScaleEnv ∧
+    (fapakeExecCutTarget id p2aBitsPort).Tests apakePartyPort p2aBitsPort
+      (compSim (pakeToApakeSimClean id id id id) p2aEchoDoubleAdv) {0, 1} p2aScaleEnv ∧
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pakeToApakeLocalProtocol id id id id)
+        (dummyAdversary 2 p2aRealQ p2aRealR) {0} p2aScaleEnv) BitString.uniformBits κ)
+      (Computational.sampled (exec (fapakeUniform id).toProtocol
+        (pakeToApakeSimClean id id id id) {0} p2aScaleEnv) BitString.uniformBits κ)) ∧
+    Computational.EmulatesOn apakePartyPort p2aBitsPort
+      (pakeToApakeCorruptServerExecCutSource p2aBitsPort) (fapakeExecCutTarget id p2aBitsPort)
+      (pakeToApakeLocalProtocol id id id id) (fapakeUniform id).toProtocol ∧
+    ¬ (pakeToApakeCorruptServerExecCutSource p2aBitsPort).Tests apakePartyPort p2aBitsPort
+        p2aEchoDoubleAdv ∅ p2aScaleEnv ∧
+    ¬ (pakeToApakeCorruptServerExecCutSource p2aBitsPort).Tests apakePartyPort p2aBitsPort
+        p2aEchoDoubleAdv {1} p2aScaleEnv := by
+  have hev : ∀ᶠ κ : ℕ in Filter.atTop, κ ≤ id κ := Filter.Eventually.of_forall fun _ => le_rfl
+  have hP := PAKEtoAPAKEParamsEfficient.id
+  have hdraw : IsPPTOn encUnary encBits BitString.uniformBits :=
+    (ComputableInPolyTime.id' (encIn := encUnary)).uniformBits
+  have hwD := pakeToApakeLocal_execCut_corruptServer_dummy_witness hP hev hev hev
+  have hElig : (pakeToApakeCorruptServerExecCutSource p2aBitsPort).Eligible
+      p2aBitsPort p2aEchoDoubleAdv := ⟨p2aEchoDoubleAdv_isPPT _, p2aEchoDoubleAdv_steady _⟩
+  have hwA := pakeToApakeLocal_execCut_corruptServer_witness hP hev hev hev p2aBitsPort hElig
+  have hZ0 : (pakeToApakeCorruptServerExecCutSource pakeToApakeRealNetPort).Tests apakePartyPort
+      pakeToApakeRealNetPort (dummyAdversary 2 p2aRealQ p2aRealR) {0} p2aScaleEnv :=
+    ⟨p2aScaleEnv_isPPT _, p2aScaleEnv_cost _, by simp⟩
+  have hZ01 : (pakeToApakeCorruptServerExecCutSource p2aBitsPort).Tests apakePartyPort
+      p2aBitsPort p2aEchoDoubleAdv {0, 1} p2aScaleEnv :=
+    ⟨p2aScaleEnv_isPPT _, p2aScaleEnv_cost _, by simp⟩
+  exact ⟨hwD.carry {0} p2aScaleEnv hZ0, hwA.carry {0, 1} p2aScaleEnv hZ01,
+    hwD.close {0} p2aScaleEnv hZ0 BitString.uniformBits hdraw,
+    pakeToApakeLocal_emulatesOn_execCut_corruptServer hP hev hev hev p2aBitsPort,
+    fun h => by simpa using h.2.2, fun h => by simpa using h.2.2⟩
+
+/-- Minimal-hypothesis `ProtocolCap` and `ExecCap` with arbitrary `PolynomiallyBounded` schedules
+(no `ComputableInPolyTime`), arbitrary ideal adversary `S` (no `IsPPT` or cost bound), and a
+non-steady real adversary `p2aStashAdv`. -/
+private example (allow : Bool) (C : Finset (Fin 2)) (sL oL kL cL : ℕ → ℕ)
+    (hsL : ∀ κ, sL κ ≤ κ) (hoL : ∀ κ, oL κ ≤ κ) (hkL : ∀ κ, kL κ ≤ κ) (hcL : ∀ κ, cL κ ≤ κ)
+    (S : ExecAdversary 2 APAKEInput (APAKEOutput (List Bool))
+      (APAKEBackQ (List Bool)) APAKEBackR (List Bool) (List Bool)) :
+    let qR : p2aRealQ := .inr (.sub 1 (.inr ⟨⟨[]⟩, [], []⟩))
+    let A := p2aStashAdv pakeToApakeRealNetPort qR
+    let Sst := p2aStashAdv apakeIdealNetPort (.inr .listFiles)
+    ¬ SteadyAdversaryAdmissible pakeToApakeRealNetPort p2aBitsPort A ∧
+    ¬ (pakeToApakeExecCutSource p2aBitsPort).Eligible p2aBitsPort A ∧
+    Computational.ProtocolCap apakePartyPort apakeBackPort
+      (selectFapake allow kL).toProtocol S C p2aScaleEnv ∧
+    Computational.ProtocolCap apakePartyPort apakeBackPort
+      (fapakeCleanProto allow kL) S C p2aScaleEnv ∧
+    Computational.ProtocolCap apakePartyPort pakeToApakeLocalNetPort
+      (pakeToApakeLocalClean allow sL oL kL cL) A C p2aScaleEnv ∧
+    Computational.ProtocolCap apakePartyPort pakeToApakeLocalNetPort
+      (composeHetFamily (pakeToApakeLocalHybrid allow sL kL)
+        (pakeToApakeSubProtocols oL kL cL)) A C p2aScaleEnv ∧
+    Computational.ExecCap apakePartyPort apakeBackPort p2aBitsPort
+      (selectFapake allow kL).toProtocol Sst C p2aScaleEnv ∧
+    Computational.ExecCap apakePartyPort apakeBackPort p2aBitsPort
+      (selectFapake allow id).toProtocol
+      (compSim (pakeToApakeSimClean id id id id) A) C p2aScaleEnv ∧
+    Computational.ExecCap apakePartyPort pakeToApakeLocalNetPort p2aBitsPort
+      (composeHetFamily (pakeToApakeLocalHybrid allow sL kL)
+        (pakeToApakeSubProtocols oL kL cL)) A C p2aScaleEnv := by
+  have hp : ∀ {f : ℕ → ℕ}, (∀ κ, f κ ≤ κ) → PolynomiallyBounded f := fun hf =>
+    polynomiallyBounded_iff_le.mpr ⟨1, 1, fun κ => by simpa using Nat.le_succ_of_le (hf κ)⟩
+  have hZ := p2aScaleEnv_cost p2aBitsPort
+  let qR : p2aRealQ := .inr (.sub 1 (.inr ⟨⟨[]⟩, [], []⟩))
+  have hns : ¬ SteadyAdversaryAdmissible pakeToApakeRealNetPort p2aBitsPort
+      (p2aStashAdv pakeToApakeRealNetPort qR) :=
+    not_steady_p2aStashAdv _ qR
+      (r := fun k => (.inr (.inr ⟨1, .inr (List.replicate k true)⟩) : p2aRealR)) fun _ _ h => by
+      have h1 := eq_of_heq (Sigma.mk.inj (Sum.inr.inj (Sum.inr.inj h))).2
+      simpa using congrArg List.length (Sum.inr.inj h1)
+  have hAp := p2aStashAdv_isPPT pakeToApakeRealNetPort qR
+  have hAc := p2aStashAdv_cost pakeToApakeRealNetPort qR
+  have hRealCap := protocolCap_pakeToApakeLocal allow (hp hsL) (hp hoL) (hp hkL) (hp hcL)
+    p2aBitsPort hAc C p2aScaleEnv hZ
+  exact ⟨hns, fun h => hns h.2,
+    protocolCap_selectFapake allow (hp hkL) p2aBitsPort S C p2aScaleEnv hZ,
+    protocolCap_fapakeCleanProto allow (hp hkL) p2aBitsPort S C p2aScaleEnv hZ,
+    Computational.protocolCap_of_eval_exec_eq
+      (fun Z' κ => eval_exec_pakeToApakeLocalClean_eq allow sL oL kL cL _ C Z' κ []) hRealCap,
+    hRealCap,
+    execCap_selectFapake_of_cost allow (hp hkL) p2aBitsPort
+      (p2aStashAdv_isPPT apakeIdealNetPort (.inr .listFiles)) C p2aScaleEnv hZ,
+    execCap_selectFapake_compSim_pakeToApakeSimClean_of_cost allow
+      PAKEtoAPAKEParamsEfficient.id p2aBitsPort hAp hAc C p2aScaleEnv hZ,
+    execCap_pakeToApakeLocal_of_cost allow (hp hsL) (hp hoL) (hp hkL) (hp hcL)
+      p2aBitsPort hAp hAc C p2aScaleEnv hZ⟩
+
+/-- All four closed steadiness-free `IsPPT` execution laws hold on non-steady `p2aStashAdv` (and
+`isPPT_ideal_exec_selectFapake_of_cost` also accepts `pakeToApakeSimClean` directly without any
+`AdversaryRequestCostBounded` premise) and with zero length schedules (no eventual lower bounds). -/
+private example (allow : Bool) (C : Finset (Fin 2)) :
+    let z0 : ℕ → ℕ := fun _ => 0
+    let A := p2aStashAdv pakeToApakeRealNetPort (.inr (.sub 1 (.inr ⟨⟨[]⟩, [], []⟩)))
+    let Sst := p2aStashAdv apakeIdealNetPort (.inr .listFiles)
+    ¬ SteadyAdversaryAdmissible apakeIdealNetPort p2aBitsPort Sst ∧
+    IsPPT encBool (fun κ z => exec (selectFapake allow z0).toProtocol Sst C p2aScaleEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (selectFapake allow z0).toProtocol
+      (pakeToApakeSimClean z0 z0 z0 z0) C p2aScaleEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (selectFapake allow z0).toProtocol
+      (compSim (pakeToApakeSimClean z0 z0 z0 z0) A) C p2aScaleEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (selectFapake allow z0).toProtocol
+      (compSim (pakeToApakeSim z0 z0 z0 z0) A) C p2aScaleEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (composeHetFamily (pakeToApakeLocalHybrid allow z0 z0)
+      (pakeToApakeSubProtocols z0 z0 z0)) A C p2aScaleEnv κ z) := by
+  have hP0 : PAKEtoAPAKEParamsEfficient (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0) :=
+    ⟨.const 0, .const 0, .const 0, .const 0⟩
+  have hnsI : ¬ SteadyAdversaryAdmissible apakeIdealNetPort p2aBitsPort
+      (p2aStashAdv apakeIdealNetPort (.inr .listFiles)) :=
+    not_steady_p2aStashAdv apakeIdealNetPort (.inr .listFiles)
+      (r := fun k => (.inr (.fileList [(⟨List.replicate k true⟩, false)]) : p2aIdealR))
+      fun _ _ h => by
+        have h1 := (List.cons.inj (APAKEBackR.fileList.inj (Sum.inr.inj h))).1
+        simpa using congrArg (fun p : APAKEUserId × Bool => p.1.raw.length) h1
+  let qR : p2aRealQ := .inr (.sub 1 (.inr ⟨⟨[]⟩, [], []⟩))
+  have hAp := p2aStashAdv_isPPT pakeToApakeRealNetPort qR
+  have hAc := p2aStashAdv_cost pakeToApakeRealNetPort qR
+  have hZp := p2aScaleEnv_isPPT p2aBitsPort
+  have hZc := p2aScaleEnv_cost p2aBitsPort
+  exact ⟨hnsI,
+    isPPT_ideal_exec_selectFapake_of_cost allow (.const 0) p2aBitsPort
+      (p2aStashAdv_isPPT apakeIdealNetPort (.inr .listFiles)) C hZp hZc,
+    isPPT_ideal_exec_selectFapake_of_cost allow (.const 0) pakeToApakeRealNetPort
+      (pakeToApakeSimClean_isPPT hP0) C (p2aScaleEnv_isPPT _) (p2aScaleEnv_cost _),
+    isPPT_ideal_exec_pakeToApake_of_cost allow hP0 p2aBitsPort hAp hAc C hZp hZc,
+    isPPT_ideal_exec_pakeToApakeSim_of_cost allow hP0 p2aBitsPort hAp hAc C hZp hZc,
+    isPPT_real_exec_pakeToApake_of_cost allow hP0 p2aBitsPort hAp hAc C hZp hZc⟩
+
+/-- `#10521` echo-doubling separation on the real source profiles: `p2aEchoDoubleAdv` is eligible
+(including `SteadyAdversaryAdmissible`) and uncapped `Profile.all` accepts `p2aEchoFeedbackEnv`,
+whereas both source profiles reject it via `¬ HasPolyRequestCost` and `AdversaryCap` also fails. -/
+private example (C : Finset (Fin 2)) :
+    (pakeToApakeExecCutSource p2aBitsPort).Eligible p2aBitsPort p2aEchoDoubleAdv ∧
+    (Computational.Profile.all pakeToApakeRealNetPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv ∧
+    ¬ (pakeToApakeExecCutSource p2aBitsPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv ∧
+    ¬ (pakeToApakeCorruptServerExecCutSource p2aBitsPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv ∧
+    ¬ Computational.AdversaryCap apakePartyPort pakeToApakeRealNetPort p2aBitsPort
+      p2aEchoDoubleAdv C p2aEchoFeedbackEnv :=
+  ⟨⟨p2aEchoDoubleAdv_isPPT _, p2aEchoDoubleAdv_steady _⟩, ⟨p2aEchoFeedbackEnv_isPPT, trivial⟩,
+    fun h => p2aEcho_not_hasPolyRequestCost h.2, fun h => p2aEcho_not_hasPolyRequestCost h.2.1,
+    p2aEcho_not_adversaryCap pakeToApakeRealNetPort C⟩
+
+/-- `#10521` echo-doubling separation on the ideal `Profile.execCut` target profiles: uncapped
+`Profile.all` accepts `p2aEchoFeedbackEnv`, whereas `pakeToApakeExecCutTarget` and
+`fapakeExecCutTarget` both reject it via `¬ AdversaryCap`. -/
+private example (keyLen : ℕ → ℕ) (C : Finset (Fin 2)) :
+    (pakeToApakeExecCutTarget keyLen p2aBitsPort).Eligible p2aBitsPort p2aEchoDoubleAdv ∧
+    (Computational.Profile.all apakeIdealNetPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv ∧
+    ¬ (pakeToApakeExecCutTarget keyLen p2aBitsPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv ∧
+    ¬ (fapakeExecCutTarget keyLen p2aBitsPort).Tests
+      apakePartyPort p2aBitsPort p2aEchoDoubleAdv C p2aEchoFeedbackEnv :=
+  ⟨⟨p2aEchoDoubleAdv_isPPT _, trivial⟩, ⟨p2aEchoFeedbackEnv_isPPT, trivial⟩,
+    fun h => p2aEcho_not_adversaryCap apakeIdealNetPort C h.2.1,
+    fun h => p2aEcho_not_adversaryCap apakeIdealNetPort C h.2.1⟩
+
+/-- Global unboundedness of `(fapakeStaticUniform keyLen).toProtocol` and `fapakeCleanProto` via
+`listFiles` on a state holding an arbitrarily long user id. -/
+private example (allow : Bool) (keyLen : ℕ → ℕ) :
+    ¬ Machine.IsReplyBounded (fapakeStaticUniform keyLen).toProtocol WordInterface.empty
+        (WordInterface.protocol apakePartyPort apakeBackPort) ∧
+    ¬ Machine.IsReplyBounded (fapakeCleanProto allow keyLen) WordInterface.empty
+        (WordInterface.protocol apakePartyPort apakeBackPort) := by
+  have hlen : ∀ (w : List Bool),
+      w.length < (apakeBackPort.reply (.fileList [(⟨w⟩, false)])).length := fun w => by
+    have : (encAPAKEUserId ⟨w⟩).length = w.length := rfl
+    change w.length < (encAPAKEUserFlags [(⟨w⟩, false)]).length + 1
+    simp only [encAPAKEUserFlags, length_encList, List.map_cons, List.map_nil, List.sum_cons,
+      List.sum_nil, length_encProd, this]
+    omega
+  constructor <;> rintro ⟨bound, -, hb⟩
+  · let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let w := List.replicate (bound p + 1) true
+    let s : APAKEState (List Bool) :=
+      { secParam := 0, serverCorrupt := false, clientCorrupt := false,
+        files := [(⟨w⟩, { password := [], compromised := false })] }
+    have hmem : (APAKEBackR.fileList [(⟨w⟩, false)], s) ∈ OracleComp.support
+        (ProbOracleComp.lowerWith WordInterface.empty 0
+          ((((fapakeStaticUniform keyLen).toProtocol 0 ∅).handle (.inr .listFiles)).run s)) := by
+      simp only [fapakeStaticUniform, fapakeStatic, IdealFunctionality.toProtocol, fapakeOnBackdoor,
+        APAKEState.fileViews, StateT.run, ProbOracleComp.lowerWith_sample,
+        ProbOracleComp.support_sample, ProbComp.eval_pure, PMF.support_pure, List.map_cons,
+        List.map_nil, s]
+      exact Set.mem_singleton _
+    have hle := hb p (.inr .listFiles) s _ hmem
+    have hgt := hlen w
+    change (apakeBackPort.reply (.fileList [(⟨w⟩, false)])).length ≤ bound p at hle
+    have hwl : w.length = bound p + 1 := List.length_replicate
+    omega
+  · let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let w := List.replicate (bound p + 1) true
+    let s : APAKEState (List Bool) :=
+      { secParam := 0, serverCorrupt := false, clientCorrupt := false,
+        files := [(⟨w⟩, { password := [], compromised := false })] }
+    have hmem : (APAKEBackR.fileList [(⟨w⟩, false)], s) ∈ OracleComp.support
+        (ProbOracleComp.lowerWith WordInterface.empty 0
+          (((fapakeCleanProto allow keyLen 0 ∅).handle (.inr .listFiles)).run s)) := by
+      simp only [fapakeCleanProto, cleanAPAKEState, fapakeOnBackdoor, APAKEState.fileViews,
+        StateT.run, ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample,
+        ProbComp.eval_pure, PMF.support_pure, List.map_cons, List.map_nil, s]
+      exact Set.mem_singleton _
+    have hle := hb p (.inr .listFiles) s _ hmem
+    have hgt := hlen w
+    change (apakeBackPort.reply (.fileList [(⟨w⟩, false)])).length ≤ bound p at hle
+    have hwl : w.length = bound p + 1 := List.length_replicate
+    omega
+
+/-- Global unboundedness of `pakeToApakeLocalClean` and `pakeToApakeStaticProtocol` via
+`readServerSalt` on a state holding an arbitrarily long user id. -/
+private example (allow : Bool) (saltLen outLen keyLen kcLen : ℕ → ℕ) :
+    ¬ Machine.IsReplyBounded (pakeToApakeLocalClean allow saltLen outLen keyLen kcLen)
+        WordInterface.empty (WordInterface.protocol apakePartyPort pakeToApakeLocalNetPort) ∧
+    ¬ Machine.IsReplyBounded (pakeToApakeStaticProtocol saltLen outLen keyLen kcLen)
+        WordInterface.empty (WordInterface.protocol apakePartyPort pakeToApakeLocalNetPort) := by
+  have hlen : ∀ (w : List Bool),
+      w.length < (pakeToApakeLocalNetPort.reply (.inl (.serverSalt (some (⟨w⟩, []))))).length :=
+    fun w => by
+      rw [length_localNet_reply_outer]
+      have : (encAPAKEUserId ⟨w⟩).length = w.length := rfl
+      change w.length < (encProd encAPAKEUserId encBits (⟨w⟩, [])).length + 3 + 1
+      enc_len
+  constructor <;> rintro ⟨bound, -, hb⟩
+  · let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let w := List.replicate (bound p + 1) true
+    let st : RealLocalState :=
+      { realLocalInit 0 ∅ with proto := { (realLocalInit 0 ∅).proto with
+          serverSessions := [(⟨[]⟩, { uid := ⟨w⟩, salt := [] })] } }
+    have hmem : ((Sum.inl (.serverSalt (some (⟨w⟩, []))) : PAKEtoAPAKELocalNetR), st) ∈
+        OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty 0
+          (((pakeToApakeLocalClean allow saltLen outLen keyLen kcLen 0 ∅).handle
+            (.inr (.outer (.readServerSalt ⟨[]⟩)))).run st)) := by
+      simp only [pakeToApakeLocalClean, cleanRealLocalState, realLocalCleanNet,
+        realLocalCleanOuterNet, realLocalInit, PAKEtoAPAKEState.getServer, StateT.run,
+        Finset.notMem_empty, ↓reduceIte, List.map_nil, List.lookup_cons, beq_self_eq_true,
+        Option.map_some, pure_bind, ProbOracleComp.lowerWith_sample, ProbOracleComp.support_sample,
+        ProbComp.eval_pure, PMF.support_pure, st]
+      exact Set.mem_singleton _
+    have hle : (pakeToApakeLocalNetPort.reply (.inl (.serverSalt (some (⟨w⟩, []))))).length ≤
+        bound p := hb p (.inr (.outer (.readServerSalt ⟨[]⟩))) st _ hmem
+    have hgt := hlen w
+    have hwl : w.length = bound p + 1 := List.length_replicate
+    omega
+  · let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let w := List.replicate (bound p + 1) true
+    obtain ⟨s₀, -⟩ :=
+      (pakeToApakeStaticProtocol saltLen outLen keyLen kcLen 0 ∅).init.eval.support_nonempty
+    let pr : PAKEtoAPAKEState :=
+      { secParam := 0, serverCorrupt := false, clientCorrupt := false,
+        serverSessions := [(⟨[]⟩, { uid := ⟨w⟩, salt := [] })] }
+    let s : (pakeToApakeStaticProtocol saltLen outLen keyLen kcLen 0 ∅).State := (pr, s₀.2)
+    have hmem : ((Sum.inl (.serverSalt (some (⟨w⟩, []))) : PAKEtoAPAKELocalNetR), s) ∈
+        OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty 0
+          (((pakeToApakeStaticProtocol saltLen outLen keyLen kcLen 0 ∅).handle
+            (.inr (.outer (.readServerSalt ⟨[]⟩)))).run s)) := by
+      have hstep : (((pakeToApakeStaticProtocol saltLen outLen keyLen kcLen 0 ∅).handle
+          (.inr (.outer (.readServerSalt ⟨[]⟩)))).run s) =
+          pure (.inl (.serverSalt (some (⟨w⟩, []))), s) := by
+        dsimp only [pakeToApakeStaticProtocol, composeHetFamily, pkgComposeHetFamily,
+          pkgMultiHybridWrap, Machine.comp, pakeToApakeLocalHybrid, pakeToApakeCore,
+          PAKEtoAPAKEState.getServer, StateT.run, Functor.map, StateT.map, s, pr]
+        simp only [Finset.notMem_empty, ↓reduceIte, List.lookup_cons, beq_self_eq_true]
+        rfl
+      rw [hstep, ProbOracleComp.lowerWith_pure]
+      simp only [OracleComp.supportWith_pure, Set.mem_singleton_iff]
+    have hle : (pakeToApakeLocalNetPort.reply (.inl (.serverSalt (some (⟨w⟩, []))))).length ≤
+        bound p := hb p (.inr (.outer (.readServerSalt ⟨[]⟩))) s _ hmem
+    have hgt := hlen w
+    have hwl : w.length = bound p + 1 := List.length_replicate
+    omega
+
+/-- Global unboundedness of `pakeToApakeSimClean`: neither `Machine.IsReplyBounded` (via
+`readClientConfirm` echoing a stored `kcC`) nor `AdversaryRequestCostBounded` (via
+`deliverServerConfirm` forwarding a stored compromised `b₁.key` to `newKey`). -/
+private example (saltLen outLen keyLen kcLen : ℕ → ℕ) :
+    ¬ Machine.IsReplyBounded (pakeToApakeSimClean saltLen outLen keyLen kcLen)
+        (WordInterface.net apakeIdealNetPort) (WordInterface.net pakeToApakeRealNetPort) ∧
+    ¬ AdversaryRequestCostBounded apakeIdealNetPort pakeToApakeRealNetPort
+        (pakeToApakeSimClean saltLen outLen keyLen kcLen) := by
+  constructor
+  · rintro ⟨bound, -, hb⟩
+    let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let w := List.replicate (bound p + 1) true
+    let cr : SimClientRec :=
+      { uid := ⟨[]⟩, salt := [], pakeBundle := some { key := [], kcS := [], kcC := w } }
+    let s : PAKEtoAPAKESimState :=
+      { secParam := 0, serverCorrupt := false, clientCorrupt := false,
+        clientSessions := [(⟨[]⟩, cr)] }
+    let q : p2aRealQ := .inr (.outer (.readClientConfirm ⟨[]⟩))
+    have hmem : ((.inr (.inl (.confirmTag (some w))) : p2aRealR), s) ∈ OracleComp.support
+        (ProbOracleComp.lowerWith (WordInterface.net apakeIdealNetPort) 0
+          (((pakeToApakeSimClean saltLen outLen keyLen kcLen 0 ∅).handle q).run s)) := by
+      simp only [pakeToApakeSimClean, cleanSimState, pakeToApakeSim, simHandleOuterNet,
+        PAKEtoAPAKESimState.getClient, StateT.run, List.map_nil, Bool.false_eq_true, ↓reduceIte,
+        List.lookup_cons, beq_self_eq_true, Option.bind_some, Option.map_some, pure_bind,
+        ProbOracleComp.lowerWith_pure, OracleComp.supportWith_pure, q, s, cr]
+      exact Set.mem_singleton _
+    have hle : (pakeToApakeLocalNetPort.reply (.inl (.confirmTag (some w)))).length + 1 ≤
+        bound p := hb p q s _ hmem
+    rw [length_localNet_reply_outer] at hle
+    change w.length + 4 + 1 + 1 ≤ bound p at hle
+    have hwl : w.length = bound p + 1 := List.length_replicate
+    omega
+  · rintro ⟨budget, -, hb⟩
+    let p : PPTParam 2 := ⟨0, 0, ∅⟩
+    let q : p2aRealQ := .inr (.outer (.deliverServerConfirm ⟨[]⟩ []))
+    let req := pakeToApakeRealNetPort.query q
+    let w := List.replicate (budget p req + 1) true
+    let cr : SimClientRec :=
+      { uid := ⟨[]⟩, salt := [], pakeStatus := .compromised,
+        pakeBundle := some { key := w, kcS := [], kcC := [] }, confirmed := false }
+    let s : PAKEtoAPAKESimState :=
+      { secParam := 0, serverCorrupt := false, clientCorrupt := false,
+        clientSessions := [(⟨[]⟩, cr)] }
+    have hc := hb p req s
+    rw [show pakeToApakeRealNetPort.queryDecoder.decode req = q from
+      pakeToApakeRealNetPort.queryDecoder.decode_enc q] at hc
+    simp only [pakeToApakeSimClean, cleanSimState, pakeToApakeSim, simHandleOuterNet,
+      queryIdealBackdoor, PAKEtoAPAKESimState.getClient, StateT.run, List.map_nil,
+      List.lookup_cons, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, bind_assoc,
+      q, s, cr] at hc
+    obtain ⟨h1, -⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hc
+    change (apakeBackPort.query (.newKey ⟨[]⟩ 1 (some w))).length + 1 + 1 ≤ budget p req at h1
+    have hw : w.length ≤ (apakeBackPort.query (.newKey ⟨[]⟩ 1 (some w))).length := by
+      change w.length ≤
+        (encProd encPAKESessionId (encProd encParty2 encOptBits) (⟨[]⟩, 1, some w)).length + 12
+      have : (encOptBits (some w)).length = w.length + 1 := rfl
+      enc_len
+    have hwl : w.length = budget p req + 1 := List.length_replicate
+    omega
+
+/-! #### 2. Sanitization clamping boundaries and promoted-helper checks -/
+
+/-- Off-invariant clamping boundaries for `cleanAPAKEState`, `cleanRealLocalState` (clamping
+`.fresh` bundles, files, `ro`, and `pake.secParam` while keeping `.compromised` bundles intact), and
+`cleanSimState` (clamping `files` and resetting `secParam` while keeping `clientSessions` intact).
+-/
+private example :
+    let u : APAKEUserId := ⟨[true]⟩
+    let sid : PAKESessionId := ⟨[false]⟩
+    let hq : PAKEtoAPAKEHashQuery := ⟨u, [true], [false]⟩
+    let bigB : PAKEKeyBundle := ⟨[true, false], [true, true], [false, false]⟩
+    let badI : APAKEState (List Bool) :=
+      { secParam := 9, serverCorrupt := false, clientCorrupt := false,
+        sessions := [(⟨0, sid⟩, ⟨u, some [true], .fresh, some (.key [true, false, true])⟩)] }
+    let clI := cleanAPAKEState id 1 badI
+    let badR : RealLocalState :=
+      { proto := { (realLocalInit 0 ∅).proto with
+          files := [(u, ⟨[true, false], [true, true], false⟩)] }
+        pake := { (realLocalInit 9 ∅).pake with
+          sessions := [(⟨0, sid⟩, ⟨[], .fresh, some bigB⟩),
+            (⟨1, sid⟩, ⟨[], .compromised, some bigB⟩)] }
+        ro := [(hq, [true, false, true])] }
+    let clR := cleanRealLocalState id id id id 1 badR
+    let cr : SimClientRec := ⟨u, [false], .compromised, some bigB, true⟩
+    let badS : PAKEtoAPAKESimState :=
+      { secParam := 7, serverCorrupt := false, clientCorrupt := false,
+        files := [(u, ⟨[true, false], [true, true]⟩)], clientSessions := [(sid, cr)] }
+    let clS := cleanSimState id id 1 badS
+    cleanAPAKEOutput 1 (.key [true, false]) = .key [] ∧
+    cleanAPAKEOutput 1 (.key [true]) = .key [true] ∧
+    cleanAPAKEOutput 1 .abort = .abort ∧
+    clI.secParam = 1 ∧ APAKECleanInv id 1 clI ∧ cleanAPAKEState id 1 clI = clI ∧
+    cleanPAKEKeyBundle 1 1 bigB = ⟨[], [], []⟩ ∧
+    cleanPAKEKeyBundle 2 2 bigB = bigB ∧
+    clR.proto.files = [(u, ⟨[], [], false⟩)] ∧
+    clR.pake.secParam = 1 ∧
+    clR.pake.sessions = [(⟨0, sid⟩, ⟨[], .fresh, some ⟨[], [], []⟩⟩),
+      (⟨1, sid⟩, ⟨[], .compromised, some bigB⟩)] ∧
+    clR.ro = [(hq, [])] ∧
+    RealCleanInv id id id id 1 clR ∧ cleanRealLocalState id id id id 1 clR = clR ∧
+    clS.secParam = 1 ∧ clS.files = [(u, ⟨[], []⟩)] ∧ clS.clientSessions = [(sid, cr)] ∧
+    SimCleanInv id id 1 clS ∧ cleanSimState id id 1 clS = clS :=
+  ⟨rfl, rfl, rfl, rfl, cleanAPAKEState_inv id 1 _, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, cleanRealLocalState_inv id id id id 1 _,
+    cleanRealLocalState_eq_of_inv (cleanRealLocalState_inv id id id id 1 _),
+    rfl, rfl, rfl, cleanSimState_inv id id 1 _, rfl⟩
+
+/-- Boundary checks for the promoted `length_clampWord_le_self`,
+`assocWeightSum_upsertAssoc_of_{some,none}` (empty, miss, and duplicate-key first-match), and
+`encWithReserve` / `decWithReserve` (round-trip and discarding a mismatched reserve prefix). -/
+private example :
+    let xs : List (ℕ × ℕ) := [(1, 2), (1, 9)]
+    let res : List Bool → ℕ := fun _ => 3
+    let hres : ComputableInPolyTime res encBits encUnary := .const 3
+    (clampWord 1 [true, false]).length ≤ 2 ∧
+    (clampWord 2 [true, false]).length ≤ 2 ∧
+    assocWeightSum (fun _ v => v) (upsertAssoc 1 5 xs) + 2 =
+      assocWeightSum (fun _ v => v) xs + 5 ∧
+    assocWeightSum (fun _ v => v) (upsertAssoc 2 7 xs) =
+      assocWeightSum (fun _ v => v) xs + 7 ∧
+    assocWeightSum (fun _ v => v) (upsertAssoc 0 4 ([] : List (ℕ × ℕ))) = 4 ∧
+    (encWithReserve encBits res [true, false]).length = 2 * 3 + 2 + 1 ∧
+    (decWithReserve Decoder.bits res hres).decode (encWithReserve encBits res [true, false]) =
+      [true, false] ∧
+    (decWithReserve Decoder.bits res hres).decode (encProd encUnary encBits (0, [true])) =
+      [true] :=
+  ⟨length_clampWord_le_self 1 [true, false],
+    length_clampWord_le_self 2 [true, false],
+    assocWeightSum_upsertAssoc_of_some (fun _ v => v) 5 rfl,
+    assocWeightSum_upsertAssoc_of_none (fun _ v => v) 7 rfl,
+    assocWeightSum_upsertAssoc_of_none (fun _ v => v) 4 rfl,
+    length_encWithReserve encBits _ [true, false],
+    (decWithReserve Decoder.bits _ _).decode_enc [true, false],
+    by
+      change Decoder.bits.decode (dropDelimited (encProd encUnary encBits (0, [true]))) = [true]
+      rw [encProd_apply, dropDelimited_delimit_append, Decoder.bits.decode_enc]⟩
+
+end PAKEtoAPAKEExecCutTests
 
 end CslibFrontierTests.Crypto.PAKEAttackWitnesses

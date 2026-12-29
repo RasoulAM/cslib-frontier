@@ -20,6 +20,7 @@ import CslibFrontier.Privacy.DifferentialPrivacy.Laplace
 import CslibFrontier.Privacy.DifferentialPrivacy.LocalSensitivity
 import CslibFrontier.Privacy.DifferentialPrivacy.PackingCharacterization
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivatePAC
+import CslibFrontier.Privacy.DifferentialPrivacy.PrivateParities
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivateSQ
 import CslibFrontier.Privacy.DifferentialPrivacy.RandomizedResponse
 import CslibFrontier.Privacy.DifferentialPrivacy.SmallDB
@@ -1497,6 +1498,70 @@ example :
     simp [privateERMUtility_apply, h1, h2]
 
 end CslibFrontierTests.Privacy.PrivatePAC
+
+namespace CslibFrontierTests.Privacy.PrivateParities
+
+open MeasureTheory Cslib Cslib.Privacy Cslib.MachineLearning.PACLearning
+
+/-- Concrete affine-subspace halving witness for `card_consistentParities_update_zero_le_two_mul`
+on `Fin 2 → Bool`: adding one linearly independent parity constraint halves the consistent parity
+set from `4` to `2` (tight equality `4 = 2 * 2`). -/
+example :
+    let S : LabeledSample (Fin 2 → Bool) Bool 1 := ![((fun i => decide (i = 0)), true)]
+    (consistentParities S).card = 2 ∧
+      (consistentParities (Function.update S 0 (fun _ => false, false))).card = 4 := by
+  decide
+
+/-- Concrete boundary witness for `parityKeepProb` and the exact Claim 8.6 privacy parameter:
+`parityKeepProb 0 = 0`, `parityKeepProb 1 < 1`, and at `p = 1 / 2` the exact privacy loss
+`log ((1 + p) / (1 - p)) = log 3` strictly exceeds `2 * p = 1`. -/
+example :
+    (parityKeepProb 0 : ℝ) = 0 ∧
+      (parityKeepProb 1 : ℝ) < 1 ∧
+      2 * (1 / 2 : ℝ) < Real.log ((1 + (1 / 2 : ℝ)) / (1 - (1 / 2 : ℝ))) := by
+  refine ⟨parityKeepProb_val_of_nonpos le_rfl, parityKeepProb_lt_one 1, ?_⟩
+  rw [show (1 + (1 / 2 : ℝ)) / (1 - (1 / 2 : ℝ)) = 3 by norm_num,
+    show 2 * (1 / 2 : ℝ) = 1 by norm_num, Real.lt_log_iff_exp_lt (by norm_num)]
+  linarith [Real.exp_one_lt_d9]
+
+/-- Concrete non-vacuous proper private PAC learning witness for `parityClass (Fin 4)` (`16`
+parities on `{0, 1} ^ 4`): with `t = 5` disjoint blocks of `m = 100` examples (`500` total
+examples) and `ε = 1`, `privateParityLearner 5 100 (parityKeepProb 1)` is a proper
+`(1 / 4, 1 / 10)`-accurate, exact `(1, 0)`-differentially private PAC learner over all realizable
+distributions on `(Fin 4 → Bool) × Bool`. -/
+example :
+    IsPrivatePACLearner (privateParityLearner (ι := Fin 4) 5 100 (parityKeepProb 1))
+        (parityClass (Fin 4)) (realizableDistributions (parityClass (Fin 4))) (1 / 4) (1 / 10) 1 0 ∧
+      (∀ S, (privateParityLearner (ι := Fin 4) 5 100 (parityKeepProb 1) S).support ⊆
+        parityClass (Fin 4)) ∧
+      (1 / 4 : ℝ) < 1 ∧ (1 / 10 : ℝ) < 1 := by
+  have hlog2_ge : (0.69 : ℝ) < Real.log 2 := by linarith [Real.log_two_gt_d9]
+  have hlog2_le : Real.log 2 < 0.7 := by linarith [Real.log_two_lt_d9]
+  have hlog20_le : Real.log (2 / (1 / 10 : ℝ)) ≤ 3.4 := by
+    rw [show (2 : ℝ) / (1 / 10 : ℝ) = 20 by norm_num, Real.log_le_iff_le_exp (by norm_num)]
+    have hpow : (2.7 : ℝ) ^ (3 : ℕ) ≤ Real.exp 3 := by
+      have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2.7)
+        (by linarith [Real.exp_one_gt_d9] : (2.7 : ℝ) ≤ Real.exp 1) 3
+      rwa [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at this
+    have hexp_ge : Real.exp 3 * 1.4 ≤ Real.exp 3.4 := by
+      have h04 : (1.4 : ℝ) ≤ Real.exp 0.4 := by linarith [Real.add_one_le_exp (0.4 : ℝ)]
+      calc Real.exp 3 * 1.4 ≤ Real.exp 3 * Real.exp 0.4 := by gcongr
+        _ = Real.exp 3.4 := by rw [← Real.exp_add]; norm_num
+    nlinarith
+  have ht : Real.log (2 / (1 / 10 : ℝ)) ≤ (5 : ℕ) * Real.log 2 := by
+    norm_num
+    linarith
+  have hm :
+      (2 + (1 : ℝ)) * ((Fintype.card (Fin 4) : ℕ) * Real.log 2 + Real.log (2 / (1 / 10 : ℝ))) ≤
+        1 * (1 / 4 : ℝ) * (100 : ℕ) := by
+    simp only [Fintype.card_fin, Nat.cast_ofNat]
+    linarith
+  obtain ⟨hpac, hprop⟩ := isPrivatePACLearner_privateParityLearner_calibrated (ι := Fin 4)
+    (t := 5) (m := 100) (α_err := 1 / 4) (β_conf := 1 / 10) (ε := 1)
+    (by norm_num) zero_le_one ht hm
+  exact ⟨hpac, hprop, by norm_num, by norm_num⟩
+
+end CslibFrontierTests.Privacy.PrivateParities
 
 /-!
 # Local sensitivity, Propose-Test-Release, and stability-based mode

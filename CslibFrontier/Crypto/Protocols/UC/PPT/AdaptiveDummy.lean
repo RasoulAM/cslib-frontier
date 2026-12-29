@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Finite
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveDummyAdversary
+public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Link
 public import CslibFrontier.Crypto.Protocols.UC.PortCodec
 import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
@@ -20,7 +21,9 @@ import CslibFrontier.Tactic.RealizePPT
 Library infrastructure toward #5293 and #6043 (no cited result): equips the snapshot adaptive-UC
 interfaces of `CslibFrontier.Crypto.Protocols.UC.Adaptive` and `AdaptiveDummyAdversary` with total
 word-port presentations and uniform strict-PPT predicates (`AdaptiveAdversary.IsPPT`,
-`AdaptiveEnvironment.IsPPT`), and directly certifies `absorbAdaptiveAdversary`.
+`AdaptiveEnvironment.IsPPT`), directly certifies `absorbAdaptiveAdversary`, and lifts
+dummy-adversary `Computational.Close` theorems to arbitrary strict-PPT adaptive adversaries via
+`compAdaptiveSim`.
 
 No implication is claimed between these strict-PPT predicates and the call-budget predicates
 (`PolyBounded`) of `UC.Adaptive`, nor to Canetti's ITM adaptive UC model ([Canetti2020],
@@ -44,6 +47,9 @@ Section 7.1).
 * `Cslib.Crypto.Protocols.UC.AdaptiveEnvironment.IsPPT.absorbAdaptiveAdversary_of_reachable`,
   `Cslib.Crypto.Protocols.UC.AdaptiveEnvironment.IsPPT.absorbAdaptiveAdversary`: direct strict-PPT
   witnesses for `absorbAdaptiveAdversary`.
+* `Cslib.Crypto.Protocols.UC.close_compAdaptiveSim_of_dummy`: lift a dummy-adversary
+  `Computational.Close` closure over any `iParty.sum (WordInterface.net net)` interface to an
+  arbitrary strict-PPT adaptive adversary via `compAdaptiveSim` under `Computational.ReplyCapOn`.
 -/
 
 public section
@@ -236,5 +242,47 @@ theorem AdaptiveEnvironment.IsPPT.absorbAdaptiveAdversary
   hZ.absorbAdaptiveAdversary_of_reachable hA
     (Computational.ReplyCapOn.of_global Z ∅
       (hAR.liftRight (iL := WordInterface.adaptiveParty party)))
+
+/-- Library infrastructure (no cited result), toward #5293 and #6043: lift a dummy-adversary
+`Computational.Close` closure at `absorbAdaptiveAdversary A Z` over an arbitrary
+`iParty.sum (WordInterface.net net)` interface to an arbitrary strict-PPT adaptive adversary `A`
+via `compAdaptiveSim`, given a reachable reply cap `hcap` on
+`liftAdaptiveAdversary (A.machine ·)`. -/
+theorem close_compAdaptiveSim_of_dummy
+    {mode : CorruptionMode} {n : ℕ}
+    {In Out NetQ₁ NetR₁ View₁ NetQ₂ NetR₂ View₂ AdvQ AdvR : Type}
+    {iParty : WordInterface (adaptivePartySpec n In Out)}
+    {net : WordPort (AdaptiveNetQ n In NetQ₁) (AdaptiveNetR Out NetR₁ View₁)}
+    {control : WordPort AdvQ AdvR}
+    {P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁}
+    {Q : AdaptiveProtocol n In Out NetQ₂ NetR₂ View₂}
+    {S : AdaptiveAdversary n In Out NetQ₂ NetR₂ View₂
+      (AdaptiveNetQ n In NetQ₁) (AdaptiveNetR Out NetR₁ View₁)}
+    {A : AdaptiveAdversary n In Out NetQ₁ NetR₁ View₁ AdvQ AdvR}
+    (hA : A.IsPPT net control)
+    {Z : AdaptiveEnvironment n In Out AdvQ AdvR}
+    (hZ : IsOraclePPTOn encEnvParam encBool fun e =>
+      ProbOracleComp.lowerWith (iParty.sum (WordInterface.net control))
+        e.replyBound (Z e.secParam e.aux))
+    (hcap : Computational.ReplyCapOn (n := 0) (fun κ _ => liftAdaptiveAdversary (A.machine κ))
+      (iParty.sum (WordInterface.net net)) (iParty.sum (WordInterface.net control)) ∅ Z)
+    (hdummy :
+      IsOraclePPTOn encEnvParam encBool (fun e =>
+        ProbOracleComp.lowerWith (iParty.sum (WordInterface.net net)) e.replyBound
+          (absorbAdaptiveAdversary A Z e.secParam e.aux)) →
+      Computational.Close
+        (adaptiveExec mode P (adaptiveDummyAdversary A.initial NetQ₁ NetR₁)
+          (absorbAdaptiveAdversary A Z))
+        (adaptiveExec mode Q S (absorbAdaptiveAdversary A Z))) :
+    Computational.Close
+      (adaptiveExec mode P A Z)
+      (adaptiveExec mode Q (compAdaptiveSim S A) Z) := by
+  obtain ⟨cap, hcapPoly, hreach⟩ := hcap
+  intro draw hdraw
+  dsimp only [Computational.sampled]
+  simp_rw [adaptiveExec_eq_adaptiveExec_dummy mode P A Z,
+    adaptiveExec_compAdaptiveSim mode Q S A Z]
+  exact hdummy (Machine.isOraclePPTOn_lowerWith_link_of_reachable hZ
+    (hA.liftRight (iL := iParty)) ∅ cap hcapPoly hreach) draw hdraw
 
 end Cslib.Crypto.Protocols.UC

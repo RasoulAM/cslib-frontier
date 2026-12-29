@@ -78,6 +78,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.TFHE.autBlindRotate_eq`, `Cslib.Crypto.RLWE.TFHE.autPBS_eq`:
+  definitional unfolding equations for `autBlindRotate` and `autPBS`.
 * `Cslib.Crypto.RLWE.TFHE.autBlindRotate_eq_autBlindRotateImpl`: `@[csimp]` compiler replacement
   eliminating exponential closure nesting across coset-walk steps.
 * `Cslib.Crypto.RLWE.TFHE.phase_autBlindRotate`: coset-walk blind-rotation phase identity and
@@ -213,6 +215,31 @@ def autBlindRotate {m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
     abk.akNeg acc₁
   let acc₃ := posCosetWalk b_g b_ak abk a acc₂
   acc₃.mulConst (negacyclicMonomial (2 * 2 ^ m - b.val))
+
+/-- Definitional coset-walk unfolding of `autBlindRotate` into `Fin.foldl (2 ^ m / 2)` passes over
+`mulBucket`, `automorphKeySwitch`, `galoisAutomorph`, and `negacyclicMonomial`. -/
+theorem autBlindRotate_eq {m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+    (abk : AutBootKey m q ℓ_g ℓ_ak n) (a : Fin n → ZMod (2 * 2 ^ m)) (b : ZMod (2 * 2 ^ m))
+    (tv : Negacyclic (ZMod q) (2 ^ m)) :
+    let h := 2 ^ m / 2
+    let acc₀ : Ciphertext (2 ^ m) q :=
+      ⟨0, galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) tv⟩
+    let acc₁ := Fin.foldl h
+      (fun acc r =>
+        automorphKeySwitch b_ak ℓ_ak 5 odd_five abk.ak5
+          (mulBucket b_g abk.bk a (-((5 : ZMod (2 * 2 ^ m)) ^ (h - r.val))) acc))
+      acc₀
+    let acc₂ := automorphKeySwitch b_ak ℓ_ak (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m)
+      abk.akNeg acc₁
+    let acc₃ := Fin.foldl h
+      (fun acc r =>
+        mulBucket b_g abk.bk a ((5 : ZMod (2 * 2 ^ m)) ^ (h - 1 - r.val))
+          (automorphKeySwitch b_ak ℓ_ak 5 odd_five abk.ak5 acc))
+      acc₂
+    autBlindRotate b_g b_ak abk a b tv =
+      acc₃.mulConst (negacyclicMonomial (2 * 2 ^ m - b.val)) := by
+  unfold autBlindRotate negCosetWalk posCosetWalk
+  rfl
 
 /-! ### 1b. Materialized `Vector`-Backed Implementation of `autBlindRotate` -/
 
@@ -1239,6 +1266,18 @@ def autPBS {m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (b_g b_ak b_ks : ℕ)
   let ct_ms := lweModSwitchOdd (2 * 2 ^ m) ct_in
   let acc := autBlindRotate b_g b_ak abk ct_ms.mask ct_ms.body (testPoly f)
   lweKeySwitch b_ks ksk (sampleExtract acc)
+
+/-- Definitional unfolding of `autPBS` into `lweModSwitchOdd`, `autBlindRotate`, `sampleExtract`,
+and `lweKeySwitch`. -/
+theorem autPBS_eq {m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (b_g b_ak b_ks : ℕ)
+    (abk : AutBootKey m q ℓ_g ℓ_ak n) (ksk : LWEKeySwitchKey (2 ^ m) n q ℓ_ks)
+    (f : ZMod (2 * 2 ^ m) → ZMod q) (ct_in : LWECiphertext n q) :
+    let : NeZero (2 ^ m) := ⟨(Nat.two_pow_pos m).ne'⟩
+    let ct_ms := lweModSwitchOdd (2 * 2 ^ m) ct_in
+    let acc := autBlindRotate b_g b_ak abk ct_ms.mask ct_ms.body (testPoly f)
+    autPBS b_g b_ak b_ks abk ksk f ct_in = lweKeySwitch b_ks ksk (sampleExtract acc) := by
+  unfold autPBS
+  rfl
 
 /-- Raw automorphic PBS phase identity and input-independent noise bound `autPBSNoiseBound`. -/
 theorem phase_autPBS {m q ℓ_g ℓ_ak ℓ_ks n : ℕ} [NeZero q] (hm : 1 ≤ m)

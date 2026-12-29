@@ -16,6 +16,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import CslibFrontier.Computability.Probabilistic.PPT
 public import CslibFrontier.Crypto.Computational.LWE.TorusGrid
 public import CslibFrontier.Foundations.Probability.Gaussian.RegevSample
+public import CslibFrontier.Languages.Probabilistic.Repeat
+public import CslibFrontier.Languages.Probabilistic.UniformNat
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Probabilistic.UniformNat
@@ -151,6 +153,15 @@ noncomputable def rerandomizeTorusLWESolver (n q g width : ℕ)
   let u ← OracleComp.replicate n (ProbComp.sampleModNat width q)
   let guess ← W (shiftTorusGridSamples q g u samples)
   return (List.range n).map fun j => guess.getD j 0 - (u.getD j 0 : ℤ)
+
+/-- `PMF` semantics of `rerandomizeTorusLWESolver`. -/
+theorem eval_rerandomizeTorusLWESolver (n q g width : ℕ)
+    (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (samples : List (List ℕ × ℕ)) :
+    ProbComp.eval (rerandomizeTorusLWESolver n q g width W samples) =
+      (ProbComp.eval (OracleComp.replicate n (ProbComp.sampleModNat width q))).bind fun u =>
+        (ProbComp.eval (W (shiftTorusGridSamples q g u samples))).map fun guess =>
+          (List.range n).map fun j => guess.getD j 0 - (u.getD j 0 : ℤ) := by
+  simp [rerandomizeTorusLWESolver, PMF.map]
 
 /-- Worst-case-to-average-case search-LWE wrapper for arbitrary modulus `q`: the `g = 0`
 specialization of `rerandomizeTorusLWESolver`, sampling `n` approximately uniform residues `u`

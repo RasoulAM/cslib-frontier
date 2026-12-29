@@ -28,8 +28,9 @@ Library infrastructure in this library's local pull-based UC word-port model (no
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.VOPRF.voprfROPayloadLen`,
-  `Cslib.Crypto.Protocols.UC.VOPRF.voprfExecPayloadLen`: payload-length measures on decoded
-  `VOPRFROQuery F` and `VOPRFExecSpec F` queries.
+  `Cslib.Crypto.Protocols.UC.VOPRF.voprfExecPayloadLen`,
+  `Cslib.Crypto.Protocols.UC.VOPRF.voprfReqPayloadBound`: payload-length measures on decoded
+  `VOPRFROQuery F`, `VOPRFExecSpec F`, and raw `voprfExecWire` request words.
 * `Cslib.Crypto.Protocols.UC.VOPRF.voprfRedBaseGrowth`: shared per-query base encoded-state growth
   bound for the honest-server `UCVOPRF` reductions.
 * `Cslib.Crypto.Protocols.UC.VOPRF.voprfExecWordHandler`,
@@ -42,8 +43,9 @@ Library infrastructure in this library's local pull-based UC word-port model (no
   `Cslib.Crypto.Protocols.UC.VOPRF.length_encDLEQTranscript_dleqVerifyTranscript_le`,
   `Cslib.Crypto.Protocols.UC.VOPRF.isCostBounded_voprfChalCost_of_isQueryBounded`: word-level
   transcript and challenge-cost helpers.
-* `Cslib.Crypto.Protocols.UC.VOPRF.computableInPolyTime_voprfRedBaseGrowth`: unary polynomial-time
-  computability of `voprfRedBaseGrowth`.
+* `Cslib.Crypto.Protocols.UC.VOPRF.computableInPolyTime_voprfRedBaseGrowth`,
+  `Cslib.Crypto.Protocols.UC.VOPRF.polyBounded_voprfReqPayloadBound`: unary polynomial-time
+  computability of `voprfRedBaseGrowth` and polynomial bound on `voprfReqPayloadBound`.
 * `Cslib.Crypto.Protocols.UC.VOPRF.exists_poly_queryBound_voprfLowerWith`: uniform polynomial query
   bound on lowered strict-PPT absorbed environments.
 * `Cslib.Crypto.Protocols.UC.VOPRF.runWith_voprfExecWordHandler_lowerWith`: exact execution
@@ -180,12 +182,15 @@ handler). -/
   dsimp only [voprfRedBaseGrowth]
   realize_ppt
 
-private noncomputable def voprfReqPayloadBound (F : DecodablePrimeOrderGroupFamily)
+/-- Combined payload-length upper bound for a raw request word decoded on either channel of
+`voprfExecWire F descDecoder`. -/
+@[expose] noncomputable def voprfReqPayloadBound (F : DecodablePrimeOrderGroupFamily)
     (descDecoder : Decoder F.encDesc) (req : List Bool) : ℕ :=
   voprfExecPayloadLen F (.inl ((voprfPartyPort F descDecoder).queryDecoder.decode req)) +
     voprfExecPayloadLen F (.inr ((voprfRealNetPort F descDecoder).queryDecoder.decode req))
 
-private theorem polyBounded_voprfReqPayloadBound (F : DecodablePrimeOrderGroupFamily)
+/-- `voprfReqPayloadBound` is polynomially bounded in the raw request word length. -/
+theorem polyBounded_voprfReqPayloadBound (F : DecodablePrimeOrderGroupFamily)
     (descDecoder : Decoder F.encDesc) :
     PolyBounded (fun w : List Bool => w.length) (voprfReqPayloadBound F descDecoder) := by
   have hro : ComputableInPolyTime (voprfROPayloadLen F)

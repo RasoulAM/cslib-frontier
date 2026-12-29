@@ -321,6 +321,25 @@ end SweepDefs
 
 section SweepBounds
 
+/-- Exact pointwise `PMF` unfolding of `sweepWidthTorusLWESolver` for any sample list. -/
+theorem eval_sweepWidthTorusLWESolver {n q g m width prec trials gridSteps noisePrec : ℕ}
+    (alphaSq : ℚ) (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (samples : List (List ℕ × ℕ)) :
+    ProbComp.eval (sweepWidthTorusLWESolver n q g m width prec trials gridSteps noisePrec alphaSq
+      W samples) =
+    (PMF.piFin fun j : Fin (gridSteps + 1) => PMF.piFin fun r : Fin trials =>
+      let gammaSq := sweepAddedNoiseSq alphaSq gridSteps j.val
+      let inp := RoundedGaussianInput.ofPrecision noisePrec (q * 2 ^ g) gammaSq 0
+      ProbComp.eval (addTorusGridNoiseSamples q g gammaSq inp.gridBits inp.tail inp.prec
+          inp.maxTrials ((samples.drop (r.val * m)).take m) >>=
+        rerandomizeTorusLWESolver n q g width W)).map fun C =>
+      (((List.ofFn fun j => List.ofFn (C j)).flatten).find? fun cand =>
+        verifyTorusLWECheck q g prec cand (samples.drop (trials * m))).getD
+          (List.replicate n 0) := by
+  simp only [sweepWidthTorusLWESolver, sweepTrial, ProbComp.eval_bind, ProbComp.eval_pure,
+    ProbComp.eval_mapM_range]
+  rw [PMF.piFin_map _ (fun _ => List.ofFn), PMF.map_comp, PMF.bind_map]
+  simp only [PMF.map, Function.comp_def]
+
 /-- Exact product-measure factorization of `sweepWidthTorusLWESolver`: under `trials * m + mVer`
 i.i.d. samples from `μ`, the solver factors into `trials` independent `m`-sample blocks (reused
 across all `gridSteps + 1` added-noise levels) followed by an independent `mVer`-sample
@@ -703,6 +722,64 @@ theorem succProb_sweepWidthTorusLWESolver_primeSearchGame_exp_ge {n m q g prec p
   succProb_sweepWidthTorusLWESolver_discretize_exp_ge hp s halphaSq halphaSq1 hg hprec hβ0 hβ
     (wordSolverToListSolver q W)
     (hW.trans (succProb_wordSolverToListSolver_ge_primeSearchGame _ W))
+
+/-- Polynomial upper bound on the `SIVP` log-argument `2 * n * (1 + 2 ^ 36 * U ^ 8)` where
+`U = n * (sweepTotalSamples m p n + 1)` and `V = n * (m + 1) * (p + 1) + 2`. -/
+theorem sweepTotalSamples_sivp_arg_le {n m p : ℕ} (hn : 36 ≤ n) :
+    let V : ℕ := n * (m + 1) * (p + 1) + 2
+    let U : ℕ := n * (sweepTotalSamples m p n + 1)
+    2 * (n : ℝ) * (1 + 1 / (1 / ((2 : ℝ) ^ 36 * (U : ℝ) ^ 8))) ≤ (V : ℝ) ^ (57 : ℕ) := by
+  intro V U
+  rw [one_div_one_div]
+  have hmp : 1 ≤ (m + 1) * (p + 1) := Nat.mul_pos (Nat.succ_pos m) (Nat.succ_pos p)
+  have hV38 : 38 ≤ V := by
+    dsimp [V]
+    nlinarith
+  have hnV : n ≤ V := by
+    dsimp [V]
+    nlinarith
+  have htr : ampTrials p n ≤ 4 * V := by
+    have h1 : 2 * p * (n + 1) ≤ 4 * (n * (p + 1)) := by nlinarith
+    have h2 : n * (p + 1) ≤ n * (m + 1) * (p + 1) :=
+      Nat.mul_le_mul_right (p + 1) (Nat.le_mul_of_pos_right n (Nat.succ_pos m))
+    dsimp [ampTrials, V]
+    omega
+  have htrm : ampTrials p n * m ≤ 4 * V := by
+    dsimp [ampTrials, V]
+    nlinarith
+  have hclog_le : Nat.clog 2 ((sweepGridSteps m p + 1) * ampTrials p n + 1) ≤ 3 * V := by
+    have hG : sweepGridSteps m p + 1 ≤ 5 * V := by
+      dsimp [sweepGridSteps, V]
+      nlinarith
+    have hprod : (sweepGridSteps m p + 1) * ampTrials p n + 1 ≤ V ^ 3 := by
+      have hmul := Nat.mul_le_mul hG htr
+      nlinarith [show V ^ 3 = V * V ^ 2 by ring, Nat.one_le_pow 2 V (by omega),
+        show 5 * V * (4 * V) = 20 * V ^ 2 by ring]
+    exact (Nat.clog_le_iff_le_pow Nat.one_lt_two).mpr <| hprod.trans <|
+      (Nat.pow_le_pow_left Nat.lt_two_pow_self.le 3).trans_eq (by rw [← pow_mul, mul_comm])
+  have hU_le : U ≤ 81000 * V ^ 2 := by
+    have hM_le : sweepTotalSamples m p n + 1 ≤ 81000 * V := by
+      dsimp [sweepTotalSamples, sweepVerSamples]
+      linarith [htrm, hclog_le, hnV, hV38]
+    exact (Nat.mul_le_mul hnV hM_le).trans_eq (by ring)
+  have hU1 : 1 ≤ 2 ^ 36 * U ^ 8 :=
+    Nat.mul_pos (by positivity) (Nat.one_le_pow 8 U (Nat.mul_pos (by omega) (Nat.succ_pos _)))
+  exact_mod_cast (show 2 * n * (1 + 2 ^ 36 * U ^ 8) ≤ V ^ 57 from calc
+    2 * n * (1 + 2 ^ 36 * U ^ 8) ≤ 2 * V * (2 ^ 37 * U ^ 8) :=
+        Nat.mul_le_mul (Nat.mul_le_mul_left 2 hnV) (by omega)
+    _ = 2 ^ 38 * V * U ^ 8 := by ring
+    _ ≤ 38 ^ 8 * V * (38 ^ 4 * V ^ 2) ^ 8 :=
+        Nat.mul_le_mul (Nat.mul_le_mul_right V (by decide : 2 ^ 38 ≤ 38 ^ 8))
+          (Nat.pow_le_pow_left
+            (hU_le.trans (Nat.mul_le_mul_right _ (by decide : 81000 ≤ 38 ^ 4))) 8)
+    _ = (38 ^ 8 * (38 ^ 4) ^ 8) * (V * (V ^ 2) ^ 8) := by
+        rw [mul_pow]
+        ac_rfl
+    _ = 38 ^ 40 * V ^ 17 := by
+        rw [← pow_mul, ← pow_mul, ← pow_add,
+          show V * V ^ (2 * 8) = V ^ 17 from (pow_succ' V 16).symm]
+    _ ≤ V ^ 40 * V ^ 17 := Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hV38 40)
+    _ = V ^ 57 := by rw [← pow_add])
 
 end SweepBounds
 

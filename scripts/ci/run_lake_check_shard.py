@@ -198,8 +198,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="crypto-protocols-uc",
         prefixes=("CslibFrontier.Crypto.Protocols.UC",),
         description="Universal composability protocols",
-        max_batch_modules=800,
-        paranoid_max_batch_modules=350,
+        max_batch_modules=320,
+        paranoid_max_batch_modules=240,
     ),
     ShardSpec(
         name="crypto-protocols-other",

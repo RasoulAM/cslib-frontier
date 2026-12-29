@@ -42,6 +42,8 @@ for nondeterministic and bounded-error deciders are in
   is the accepting count divided by `2 ^ τ`.
 * `Turing.MultiTapePTM.half_lt_eval_runClosed_apply_iff`: strict majority acceptance, as an
   integer comparison `2 ^ τ < 2 * acceptCount`.
+* `Turing.MultiTapePTM.eval_runClosed_apply_ne_inv_of_not_two_pow`: no closed fair-coin run emits
+  any word with probability `m⁻¹` when `m` is not a power of two.
 * `Turing.MultiTapePTM.eval_runClosed_apply_ne_inv`: no closed fair-coin run emits any word with
   probability `m⁻¹` when `m` is divisible by an odd prime.
 * `Turing.MultiTapePTM.runClosedCoins_eq_output_stepCoins`: the replay on upstream
@@ -81,9 +83,9 @@ theorem half_lt_eval_runClosed_apply_iff :
   exact_mod_cast Iff.rfl
 
 /-- **Non-dyadic point masses are unreachable.** No closed fair-coin run emits any word `w` with
-probability `m⁻¹` when `m` is divisible by an odd prime `p`. -/
-theorem eval_runClosed_apply_ne_inv (w : List Bool) {m p : ℕ}
-    (hp : Nat.Prime p) (hp2 : p ≠ 2) (hpm : p ∣ m) :
+probability `m⁻¹` when `m` is not a power of two. -/
+theorem eval_runClosed_apply_ne_inv_of_not_two_pow (w : List Bool) {m : ℕ}
+    (hnd : ¬ ∃ j, m = 2 ^ j) :
     ProbComp.eval (machine.runClosed τ input) w ≠ (m : ℝ≥0∞)⁻¹ := by
   intro heq
   rw [eval_runClosed_eq_map_coins, BitString.uniformList_map_apply] at heq
@@ -98,8 +100,16 @@ theorem eval_runClosed_apply_ne_inv (w : List Bool) {m p : ℕ}
     rw [← h1, mul_comm ((2 : ℝ≥0∞) ^ τ), ← mul_assoc,
       ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr hm0) (ENNReal.natCast_ne_top m), one_mul]
   have hnat : 2 ^ τ = m * c := by exact_mod_cast h2
-  have hdvd : p ∣ 2 ^ τ := hpm.trans ⟨c, hnat⟩
-  exact hp2 ((Nat.prime_dvd_prime_iff_eq hp Nat.prime_two).mp (hp.dvd_of_dvd_pow hdvd))
+  obtain ⟨j, -, rfl⟩ := (Nat.dvd_prime_pow Nat.prime_two).mp ⟨c, hnat⟩
+  exact hnd ⟨j, rfl⟩
+
+/-- **Non-dyadic point masses are unreachable (odd-prime witness).** No closed fair-coin run emits
+any word `w` with probability `m⁻¹` when `m` is divisible by an odd prime `p`. -/
+theorem eval_runClosed_apply_ne_inv (w : List Bool) {m p : ℕ}
+    (hp : Nat.Prime p) (hp2 : p ≠ 2) (hpm : p ∣ m) :
+    ProbComp.eval (machine.runClosed τ input) w ≠ (m : ℝ≥0∞)⁻¹ :=
+  machine.eval_runClosed_apply_ne_inv_of_not_two_pow input τ w fun ⟨_, hj⟩ =>
+    hp2 ((Nat.prime_dvd_prime_iff_eq hp Nat.prime_two).mp (hp.dvd_of_dvd_pow (hj ▸ hpm)))
 
 /-- The replay on the configurations of the shared interpreter is the replay on upstream
 configurations, by deterministic steps under each coin. -/

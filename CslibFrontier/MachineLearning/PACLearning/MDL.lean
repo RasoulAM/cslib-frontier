@@ -130,7 +130,7 @@ theorem measure_pi_exists_le_abs_sub_le (hd : IsPrefixFreeDescription C d)
     (fun h => hasUniformConvergenceRate_singleton (hmeas h h.property)) D (mem_univ D) hm hδ)
   rintro ⟨h, hh, hlt⟩
   refine ⟨⟨h, hh⟩, fun hrep => ?_⟩
-  have := hrep h rfl
+  have := hrep.2.2 h rfl
   rw [weighting_apply, log_two_div_mul _ hδ] at this
   exact (not_le.2 hlt) this
 

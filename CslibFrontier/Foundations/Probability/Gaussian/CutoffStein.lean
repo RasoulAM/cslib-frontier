@@ -11,11 +11,9 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.InnerProductSpace.ConvexCutoff
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.Probability.Gaussian.ConvexGradient
-import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
-import CslibFrontier.Foundations.Probability.Gaussian.Moments
-import CslibFrontier.Foundations.Probability.Gaussian.Multivariate
+import CslibFrontier.Foundations.Probability.Gaussian.ProjectionMoments
+import CslibFrontier.Foundations.Probability.Gaussian.WeightedShift
 import Mathlib.Analysis.Calculus.LineDeriv.Measurable
-import Mathlib.Analysis.Normed.Module.Normalize
 import Mathlib.Probability.Distributions.Gaussian.Fernique
 
 /-!
@@ -38,20 +36,6 @@ namespace Cslib.ForMathlib.ProbabilityTheory
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
   [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
 
-/-- First absolute moment of a linear projection of a standard Gaussian. -/
-theorem integral_abs_inner_stdGaussian (u : E) :
-    (∫ x, |⟪u, x⟫| ∂stdGaussian E) = ‖u‖ * √(2 / π) := by
-  by_cases hu : u = 0
-  · simp [hu]
-  let v := NormedSpace.normalize u
-  have hv : ‖v‖ = 1 := NormedSpace.norm_normalize hu
-  have he (x : E) : |⟪u, x⟫| = ‖u‖ * |⟪v, x⟫| := by
-    rw [← abs_of_nonneg (norm_nonneg u), ← abs_mul, ← real_inner_smul_left,
-      show ‖u‖ • v = u from NormedSpace.norm_smul_normalize _]
-  simp_rw [he]
-  rw [integral_const_mul, ← integral_map (f := fun r : ℝ => |r|)
-    (by fun_prop) (by fun_prop), stdGaussian_map_inner_unit hv, integral_abs_gaussianReal]
-
 private theorem centered_sq_stein {f f' : E → ℝ} {u : E} {B C : ℝ} (hf : Continuous f)
     (hb : ∀ x, ‖f x‖ ≤ B) (hd : ∀ x, HasLineDerivAt ℝ f (f' x) x u)
     (hc : ∀ x, ‖f' x‖ ≤ C) :
@@ -69,21 +53,11 @@ private theorem centered_sq_stein {f f' : E → ℝ} {u : E} {B C : ℝ} (hf : C
   have h₃ := hi.bdd_mul hm (.of_forall hc)
   have h₄ : Integrable (fun x => f x * ‖u‖ ^ 2) G :=
     (integrable_const _).bdd_mul hf.aestronglyMeasurable (.of_forall hb)
-  have hp (x : E) : HasLineDerivAt ℝ (fun y => f y * ⟪u, y⟫)
-      (f' x * ⟪u, x⟫ + f x * ‖u‖ ^ 2) x u := by
-    have hl : HasDerivAt (fun t : ℝ => ⟪u, x + t • u⟫) (‖u‖ ^ 2) 0 := by
-      simpa only [inner_add_right, real_inner_smul_right, real_inner_self_eq_norm_sq,
-        id_eq, one_mul] using ((hasDerivAt_id (0 : ℝ)).mul_const (‖u‖ ^ 2)).const_add ⟪u, x⟫
-    have h : HasDerivAt (fun t : ℝ => f (x + t • u)) (f' x) 0 := hd x
-    simpa only [HasLineDerivAt, zero_smul, add_zero] using! h.mul hl
-  have hin : Integrable (fun x => f x * ⟪u, x⟫ * ⟪u, x⟫) G := by
-    simpa only [sq, mul_assoc] using h₂
-  have ht := integral_mul_inner_stdGaussian hp h₁ (h₃.add h₄) hin
-  simp only [mul_assoc, ← sq] at ht
-  simp_rw [mul_sub]
-  rw [integral_sub h₂ h₄]
-  rw [integral_add h₃ h₄] at ht
-  exact sub_eq_of_eq_add ht
+  have hw (x : E) : HasLineDerivAt ℝ (fun y => ⟪u, y⟫) (‖u‖ ^ 2) x u := by
+    rw [← real_inner_self_eq_norm_sq]
+    exact (innerSL ℝ u).hasFDerivAt.hasLineDerivAt u
+  simpa only [← sq] using (integral_lineDeriv_mul_stdGaussian hd hw h₁ h₃ h₄
+    (by simpa only [sq] using h₂)).symm
 
 private theorem centered_sq_shift {f : E → ℝ} {s B M : ℝ} {a b : E}
     (hf : Differentiable ℝ f) (hb : ∀ z, ‖f z‖ ≤ B)

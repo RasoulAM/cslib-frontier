@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.PRAM.Block
 public import CslibFrontier.Computability.PRAM.StageSpec
+import CslibFrontier.Computability.PRAM.JobStage
 
 /-!
 # Exclusive writes to contiguous blocks
@@ -48,30 +49,20 @@ theorem Block.write_spec (block : Block n M) (lanes : n ≤ P)
     (Program.stage (block.write code) : Program P).FramedSpec rule memory (Set.range block.cell)
       ⟨steps + 3, 1 + n * (steps + 2), M + n * (registers + 1)⟩
       (fun m => ∀ i, (m (block.cell i)).val = value i) := by
-  choose data read values time live using eval
-  let row (i : Fin n) : LocalResult (Option (Write M w)) :=
-    ⟨some ⟨block.cell i, (data i).value⟩, 1 + (data i).steps + 1,
-      max 1 ((data i).registers + 1)⟩
-  have run (i : Fin n) :
-      (Lane.store (.literal (block.cell i).val) (code i)).eval memory = some (row i) :=
-    Lane.eval_store_of_eval (Expr.eval_literal _ (addresses i)) (read i) (block.cell i).isLt
-  have disjoint : Stage.Exclusive row := by
-    intro i j a b ha hb eq
-    cases ha
-    cases hb
-    exact block.cell_injective eq
-  rw [show steps + 3 = 1 + (steps + 2) by omega]
-  unfold Block.write
-  refine Stage.prefix_framedSpec lanes row run (fun _ => disjoint) ?_ ?_ ?_ ?_
-  · intro i wr h
-    cases h
-    exact ⟨i, rfl⟩
-  · intro i
-    change 1 + (data i).steps + 1 ≤ steps + 2
-    have := time i
-    omega
-  · exact fun i => max_le (Nat.succ_pos _) (Nat.succ_le_succ (live i))
-  · intro after committed i
-    exact (congrArg Subtype.val (committed.written disjoint (p := i) rfl)).trans (values i)
+  let lane (i : Fin n) : Lane := .store (.literal (block.cell i).val) (code i)
+  have schedule : block.write code = (stageOf ((List.finRange n).map lane) : Stage P) := by
+    unfold Block.write stageOf Stage.prefix
+    apply congrArg Stage.mk
+    funext p
+    simp [lane]
+  rw [schedule, Nat.add_comm (steps + 2) 1]
+  refine (storeStage_spec (memory := memory) (t := steps + 2) (r := registers + 1)
+    (written := Set.range block.cell) (List.finRange n) lane List.length_finRange.le
+    lanes (List.nodup_finRange n) (fun i _ => block.cell i) (fun i _ => value i) ?_
+    (fun _ _ _ _ eq => block.cell_injective eq) (fun i _ => ⟨i, rfl⟩)).map ?_
+  · intro i _
+    simpa only [lane, Fin.ext_iff, Nat.add_comm 1 steps, max_eq_right (Nat.le_add_left 1 registers)]
+      using (Evaluates.literal memory (addresses i)).store (eval i) (block.cell i).isLt
+  · exact fun _ written i => written i (List.mem_finRange i)
 
 end Cslib.PRAM

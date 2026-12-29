@@ -11,9 +11,10 @@ public import CslibFrontier.MachineLearning.PACLearning.VCUniformConvergence
 
 /-! # ε-approximations for classes of finite VC dimension on countable domains
 
-A finite sequence `S` of points is an *ε-approximation* for a class `G` of Boolean functions under
-a probability measure `μ` when, for every `g ∈ G`, the relative frequency of `{g = true}` in `S` is
-within `ε` of `μ {g = true}`. Vapnik and Chervonenkis showed that a class of finite VC dimension
+A nonempty finite sequence `S : Fin m → Z` (`0 < m`) is an *ε-approximation* for a class `G` of
+Boolean functions under `μ` when `0 < m`, `μ` is a probability measure (`IsProbabilityMeasure μ`),
+and for every `g ∈ G`, the relative frequency of `{g = true}` in `S` differs from `μ {g = true}`
+by less than `ε`. Vapnik and Chervonenkis showed that a class of finite VC dimension
 has ε-approximations of a size independent of `μ` [VapnikChervonenkis1971; MoranYehudayoff2016,
 Theorem 2.1]. Here this follows from their uniform convergence theorem
 (`VCUniformConvergence.lean`): `m` i.i.d. samples from `μ` fail to be an ε-approximation with
@@ -29,8 +30,8 @@ given as probability mass functions on a countable type are covered through `PMF
 
 ## Main definitions
 
-- `IsEpsApprox μ G ε S`: every `g ∈ G` has relative frequency in `S` within `ε` of
-  `μ {g = true}`.
+- `IsEpsApprox μ G ε S`: `0 < m`, `IsProbabilityMeasure μ`, and every `g ∈ G` has relative
+  frequency in `S` strictly within `ε` of `μ {g = true}`.
 
 ## Main results
 
@@ -55,13 +56,15 @@ namespace Cslib.MachineLearning.PACLearning
 
 variable {Z : Type*} [MeasurableSpace Z]
 
-/-- The sequence `S` is an *ε-approximation* for the class `G` under the measure `μ`: for every
-`g ∈ G`, the fraction of the points of `S` at which `g` is `true` differs from `μ {g = true}` by
-less than `ε` [MoranYehudayoff2016, Theorem 2.1]. -/
+/-- The sequence `S : Fin m → Z` is an *ε-approximation* for the class `G` under `μ`: `0 < m`,
+`μ` is a probability measure (`IsProbabilityMeasure μ`), and for every `g ∈ G`, the fraction of
+the points of `S` at which `g` is `true` differs from `μ {g = true}` by less than `ε`
+[MoranYehudayoff2016, Theorem 2.1]. -/
 @[expose] def IsEpsApprox (μ : Measure Z) (G : ConceptClass Z Bool) (ε : ℝ) {m : ℕ}
     (S : Fin m → Z) : Prop :=
-  ∀ g ∈ G, |((Finset.univ.filter fun i => g (S i) = true).card : ℝ) / m -
-    (μ {z | g z = true}).toReal| < ε
+  0 < m ∧ IsProbabilityMeasure μ ∧
+    ∀ g ∈ G, |((Finset.univ.filter fun i => g (S i) = true).card : ℝ) / m -
+      (μ {z | g z = true}).toReal| < ε
 
 variable [MeasurableSingletonClass Z] [Countable Z]
 
@@ -72,13 +75,18 @@ theorem measure_pi_not_isEpsApprox_le_of_uniformConvergenceSampleSize_le (μ : M
     [IsProbabilityMeasure μ] {G : ConceptClass Z Bool} {d : ℕ}
     (hG : ∀ W : Finset Z, SetShatters G ↑W → W.card ≤ d) {m : ℕ} {ε δ : ℝ} (hε : 0 < ε)
     (hε10 : ε ≤ 10) (hδ : 0 < δ) (hm : uniformConvergenceSampleSize d ε δ ≤ m) :
-    Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsApprox μ G ε S} ≤ ENNReal.ofReal δ :=
+    Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsApprox μ G ε S} ≤ ENNReal.ofReal δ := by
+  rcases le_or_gt 1 δ with hδ1 | hδ1
+  · exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
+  have hm_pos : 0 < m :=
+    Nat.cast_pos.1 ((uniformConvergenceSampleSize_pos d hε hε10 hδ hδ1).trans_le hm)
   calc Measure.pi (fun _ : Fin m => μ) {S | ¬ IsEpsApprox μ G ε S}
       ≤ Measure.pi (fun _ : Fin m => μ)
           {S | ∃ g ∈ G, ε ≤ |((Finset.univ.filter fun i => g (S i) = true).card : ℝ) / m -
             (μ {z | g z = true}).toReal|} :=
         measure_mono fun S hS => by
-          simpa only [IsEpsApprox, not_forall, not_lt, exists_prop] using hS
+          simpa only [IsEpsApprox, hm_pos, ‹IsProbabilityMeasure μ›, true_and, not_forall, not_lt,
+            exists_prop] using hS
     _ ≤ ENNReal.ofReal (4 * growthFunction G (m + m) * Real.exp (-(m * ε ^ 2 / 8))) :=
         measure_pi_exists_le_abs_card_filter_div_sub_measure_le μ G m hε.le
     _ ≤ ENNReal.ofReal δ := ENNReal.ofReal_le_ofReal

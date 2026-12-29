@@ -14,8 +14,8 @@ public import Mathlib.Data.Nat.Size
 The binary size of a nonzero integer coefficient `a` is `Nat.size |a| + 1`, which is the bit size
 `⌈log₂(1 + |a|)⌉ + ⌈log₂(1 + 1)⌉` of the fraction `a / 1` in Section 2.2 of
 [Braulov, Filmus, Smal][BraulovFilmusSmal2026], and `0` costs nothing
-(`Cslib.Logic.PL.Hitting.bitCost`). This file shows that it is subadditive and bounds the binary
-size of `1` plus a sum by the binary sizes of the summands.
+(`Cslib.Logic.PL.Hitting.bitCost`). This file shows that it is subadditive. The binary length of
+`1` plus a sum is bounded by `Cslib.ForMathlib.Nat.size_one_add_sum_le`.
 
 A term `(c, D)` of a refutation with an integer weight `c` is replaced by `|c|` copies of
 `(sign c, D)` (`Cslib.Logic.PL.Hitting.unitTerms`). This preserves the weighted number of falsified

@@ -514,7 +514,9 @@ theorem differentiallyPrivate_discreteLaplaceHistogram_rowCount {ι : Type*} [Fi
     ring
   simpa only [show 2 * (ε / 2) = ε by ring] using hhalf.comp_rowCount_of_pure (ι := ι)
 
-private theorem toOuterMeasure_exists_le_of_card {α ι : Type*} [Fintype ι] (p : PMF α)
+/-- Uniform finite union bound for `PMF.toOuterMeasure` with empty-index and `2 * |ι| < β`
+edge cases handled directly. -/
+theorem toOuterMeasure_exists_le_of_card {α ι : Type*} [Fintype ι] (p : PMF α)
     {β : ℝ} (P : ι → α → Prop)
     (hbound : 0 < Fintype.card ι → β ≤ 2 * (Fintype.card ι : ℝ) →
       ∀ i : ι, p.toOuterMeasure {a | P i a} ≤ ENNReal.ofReal (β / Fintype.card ι)) :
@@ -522,7 +524,8 @@ private theorem toOuterMeasure_exists_le_of_card {α ι : Type*} [Fintype ι] (p
   rcases isEmpty_or_nonempty ι with hE | hNE
   · have : {a : α | ∃ i : ι, P i a} = ∅ :=
       Set.eq_empty_of_forall_notMem fun _ ⟨i, _⟩ => hE.elim i
-    rw [this]; simp
+    rw [this]
+    simp
   have hcard : 0 < Fintype.card ι := Fintype.card_pos
   have hcardR : (0 : ℝ) < Fintype.card ι := Nat.cast_pos.mpr hcard
   by_cases hbig : 2 * (Fintype.card ι : ℝ) < β
@@ -706,15 +709,6 @@ theorem differentiallyPrivate_discreteLaplaceCountingQueries {ι : Type*} [Finty
     [DecidableEq X] {ε : ℝ} (hε : 0 < ε) (q : Q → X → ℝ) :
     DifferentiallyPrivate HammingAdjacent (discreteLaplaceCountingQueries (ι := ι) ε hε q) ε 0 :=
   (differentiallyPrivate_discreteLaplacePointQueries hε).map _
-
-private theorem sum_apply_eq_sum_rowCount {ι : Type*} [Fintype ι] [DecidableEq X]
-    (f : X → ℝ) (x : ι → X) :
-    ∑ i : ι, f (x i) = ∑ y : X, (rowCount x y : ℝ) * f y := by
-  rw [← Finset.sum_fiberwise_of_maps_to (t := (Finset.univ : Finset X)) (g := x)
-    (fun _ _ => Finset.mem_univ _)]
-  refine Finset.sum_congr rfl fun y _ => ?_
-  rw [Finset.sum_congr rfl (fun i hi => by rw [(Finset.mem_filter.mp hi).2]),
-    Finset.sum_const, nsmul_eq_mul, rowCount_apply]
 
 /-- **Accuracy of `discreteLaplaceCountingQueries`** ([Vadhan2016, §2.3, Theorem 2.9, p. 20],
 unconditional Bernstein form): for any nonempty dataset `x : ι → X`, finite family

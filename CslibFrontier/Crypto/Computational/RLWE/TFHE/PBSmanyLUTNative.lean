@@ -382,7 +382,8 @@ private example :
   have hlhs : ((pbsManyLUTResidues 1 0 0 0 0 0 (bkResidues bk0) (lweKSKResidues ksk0)
       (manyLUTTablesResidues fs1) (lweCtResidues ctIn0)).getD 0 ([], 0)).2 = 0 := by
     simp [pbsManyLUTResidues, blindRotateResidues, blindRotateAccResidues,
-      sampleExtractAtResidues, lweKeySwitchResidues, manyLUTTablesResidues]
+      blindRotateAccWithResidues, sampleExtractAtResidues, lweKeySwitchResidues,
+      manyLUTTablesResidues]
   have hrhs : (((pbsManyLUT 0 0 1 bk0 ksk0 fs1 ctIn0).toList.map lweCtResidues).getD 0
       ([], 0)).2 = 1 := by
     rw [pbsManyLUT, dite_eq_left (by decide)]

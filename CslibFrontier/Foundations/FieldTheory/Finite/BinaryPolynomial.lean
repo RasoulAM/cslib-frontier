@@ -37,8 +37,8 @@ an exhaustive search over codes finds the irreducible polynomial of least code
 ## Main definitions
 
 * `Cslib.polyOfBits`: the binary polynomial with a given coefficient list.
-* `Cslib.mulXMod`, `Cslib.modBits`: reduction modulo a binary
-  polynomial.
+* `Cslib.mulXMod`, `Cslib.mulXModArr`, `Cslib.modBits`: reduction modulo a binary
+  polynomial (list and array-backed).
 * `Cslib.modMulBits`: table-free modular multiplication.
 * `Cslib.isIrreducibleCode`: the irreducibility test by trial division.
 * `Cslib.leastIrreducibleCode`: the exhaustive search for the least code.
@@ -54,6 +54,9 @@ an exhaustive search over codes finds the irreducible polynomial of least code
 * `Cslib.isIrreducibleCode_iff`: trial division decides irreducibility.
 * `Cslib.polyOfCode_leastIrreducibleCode`: the search finds `leastIrreducible p`.
 * `Cslib.leastIrreducible_eight`: the degree-eight least irreducible polynomial has code `283`.
+* `Cslib.length_mulXMod`, `Cslib.length_mulXMod_iterate`, `Cslib.mulXModArr_toList`,
+  `Cslib.modBits_monomial_eq_iterate`: length preservation, array equivalence, and iterated-shift
+  characterization for `mulXMod` and monomial remainders.
 * `Cslib.pow_eq_sum_powerTable`: powers of a root in the power basis.
 
 ## References
@@ -214,10 +217,62 @@ def mulXMod (g r : List Bool) : List Bool :=
   (if (false :: r).getD (g.length - 1) false then (false :: r).zipWith xor g
     else false :: r).take (g.length - 1)
 
-private theorem length_mulXMod (g r : List Bool) (h : r.length = g.length - 1) :
+/-- Multiplication by `X` modulo `g` preserves coefficient-list length `g.length - 1`. -/
+theorem length_mulXMod (g r : List Bool) (h : r.length = g.length - 1) :
     (mulXMod g r).length = g.length - 1 := by
   unfold mulXMod
   split_ifs <;> simp only [List.length_take, List.length_zipWith, List.length_cons, h] <;> omega
+
+/-- Iterated multiplication by `X` modulo `g` preserves coefficient-list length `g.length - 1`. -/
+theorem length_mulXMod_iterate (g p : List Bool) (hp : p.length = g.length - 1) (m : ℕ) :
+    ((mulXMod g)^[m] p).length = g.length - 1 := by
+  induction m generalizing p with
+  | zero => exact hp
+  | succ m ih =>
+    rw [Function.iterate_succ_apply]
+    exact ih _ (length_mulXMod g p hp)
+
+/-- Array-backed multiplication by `X` modulo the polynomial with coefficient array `gArr`, on
+coefficient arrays of size `gArr.size - 1`. -/
+def mulXModArr (gArr r : Array Bool) : Array Bool :=
+  let d := gArr.size - 1
+  if r.getD (d - 1) false then
+    Array.ofFn fun i : Fin d =>
+      xor (if i.val = 0 then false else r.getD (i.val - 1) false) (gArr.getD i.val false)
+  else
+    Array.ofFn fun i : Fin d =>
+      if i.val = 0 then false else r.getD (i.val - 1) false
+
+/-- `mulXModArr gArr r` has size `gArr.size - 1`. -/
+@[simp]
+theorem size_mulXModArr (gArr r : Array Bool) : (mulXModArr gArr r).size = gArr.size - 1 := by
+  dsimp only [mulXModArr]
+  split_ifs <;> simp
+
+/-- `mulXModArr` agrees with `mulXMod` on coefficient arrays of size `g.length - 1`. -/
+theorem mulXModArr_toList (g : List Bool) (r : Array Bool) (hr : r.size = g.length - 1) :
+    (mulXModArr g.toArray r).toList = mulXMod g r.toList := by
+  have hlen_rhs : (mulXMod g r.toList).length = g.length - 1 :=
+    length_mulXMod g r.toList (by simpa using hr)
+  refine List.ext_getElem (by simp [hlen_rhs]) fun i hi _ => ?_
+  have hid : i < g.length - 1 := by simpa using hi
+  have htop : (false :: r.toList).getD (g.length - 1) false = r.getD (g.length - 1 - 1) false := by
+    conv_lhs => rw [show g.length - 1 = (g.length - 1 - 1) + 1 by omega]
+    rw [List.getD_cons_succ, List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?,
+      Array.getElem?_toList]
+  dsimp only [mulXModArr, mulXMod]
+  simp only [List.size_toArray, htop]
+  split_ifs
+  · cases i with
+    | zero =>
+      simp [Array.getD_eq_getD_getElem?, List.getElem?_eq_getElem (by omega : 0 < g.length)]
+    | succ m =>
+      simp [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by omega : m < r.size),
+        List.getElem?_eq_getElem (by omega : m + 1 < g.length)]
+  · cases i with
+    | zero => simp
+    | succ m =>
+      simp [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by omega : m < r.size)]
 
 private theorem mk_polyOfBits_mulXMod (l r : List Bool) (h : r.length = l.length) :
     AdjoinRoot.mk (polyOfBits (l ++ [true])) (polyOfBits (mulXMod (l ++ [true]) r)) =
@@ -543,6 +598,26 @@ theorem leastIrreducible_eight : leastIrreducible 8 = polyOfCode 283 := by
     leastIrreducibleCode_eight]
 
 /-! ### Remainders of powers -/
+
+/-- The remainder of the monomial `X ^ e` modulo `g` equals `e` iterated applications of
+`mulXMod g` to the constant-one coefficient word of length `g.length - 1`. -/
+theorem modBits_monomial_eq_iterate (g : List Bool) (e : ℕ) :
+    modBits g (List.replicate e false ++ [true]) =
+      (mulXMod g)^[e] ((true :: List.replicate (g.length - 2) false).take (g.length - 1)) := by
+  have hfold (s : List Bool × List Bool) :
+      (List.replicate e false).foldl (modStep g) s = ((mulXMod g)^[e] s.1, s.2) := by
+    rw [← List.map_replicate (f := fun _ : Unit => false) (a := ()), List.foldl_map,
+      List.foldl_const, List.length_replicate]
+    exact Prod.ext
+      (Function.Semiconj.iterate_right (f := Prod.fst) (ga := fun p => modStep g p false)
+        (gb := mulXMod g) (fun _ => rfl) e s)
+      ((Function.Semiconj.iterate_right (f := Prod.snd) (ga := fun p => modStep g p false)
+        (gb := id) (fun _ => rfl) e s).trans (congrFun (Function.iterate_id e) s.2))
+  have hlen_p0 : ((true :: List.replicate (g.length - 2) false).take (g.length - 1)).length =
+      g.length - 1 := by grind
+  dsimp only [modBits]
+  rw [List.foldl_append, hfold, List.foldl_cons, List.foldl_nil, modStep]
+  exact List.ext_getElem (by simp [length_mulXMod_iterate g _ hlen_p0 e]) fun _ _ _ => by simp
 
 /-- The coefficient lists of the remainders of `X ^ e`, `e < 2 (g.length - 1)`, modulo the
 polynomial with coefficient list `g`. -/

@@ -342,7 +342,7 @@ theorem bfvMulResidues_eq {d t q b ℓ : ℕ} (rlk : KeySwitchKey d q ℓ)
           obtain ⟨_, ⟨p1, p2, hp, rfl⟩, rfl⟩ := hx
           rw [List.eq_of_mem_replicate (List.of_mem_zip hp).1, hmul0]
           simp [List.getD_eq_getElem?_getD, hid]
-      simp only [keySwitchResidues, hdec, hin, hpad0, hsub0]
+      simp only [keySwitchResidues, keySwitchWithResidues, hdec, hin, hpad0, hsub0]
     have hpd0 (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
       Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
     rw [bfvMulResidues, bfvTensorMulResidues_eq]

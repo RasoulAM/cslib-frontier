@@ -17,9 +17,7 @@ import CslibFrontier.MachineLearning.PACLearning.Compression.VCDimension
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.MeasureTheory.Measure.Real
-import Mathlib.Tactic.TFAE
 
 /-!
 # Sample compression schemes for VC classes (Moran–Yehudayoff)
@@ -144,20 +142,14 @@ private theorem vcSampleSize_one_third_half_pos (d : ℕ) :
   have h2 : 0 < Real.log (4 / (1 / 2)) := Real.log_pos (by norm_num)
   positivity
 
-private theorem uniformConvergenceSampleSize_one_sixth_half_pos (dStar : ℕ) :
-    0 < uniformConvergenceSampleSize dStar (1 / 6) (1 / 2) := by
-  rw [uniformConvergenceSampleSize]
-  have h1 : 0 ≤ Real.log (10 / (1 / 6)) := Real.log_nonneg (by norm_num)
-  have h2 : 0 < Real.log (4 / (1 / 2)) := Real.log_pos (by norm_num)
-  positivity
-
 /-- The subsample size `moranYehudayoffSubsampleSize d` is strictly positive. -/
 theorem moranYehudayoffSubsampleSize_pos (d : ℕ) : 0 < moranYehudayoffSubsampleSize d :=
   Nat.ceil_pos.2 (vcSampleSize_one_third_half_pos d)
 
 /-- The majority-ensemble size `moranYehudayoffMajoritySize dStar` is strictly positive. -/
 theorem moranYehudayoffMajoritySize_pos (dStar : ℕ) : 0 < moranYehudayoffMajoritySize dStar :=
-  Nat.ceil_pos.2 (uniformConvergenceSampleSize_one_sixth_half_pos dStar)
+  Nat.ceil_pos.2
+    (uniformConvergenceSampleSize_pos dStar (by norm_num) (by norm_num) (by norm_num) (by norm_num))
 
 /-- Explicit linear bound `moranYehudayoffSubsampleSize d ≤ 120 * d + 60`. -/
 theorem moranYehudayoffSubsampleSize_le (d : ℕ) :
@@ -283,10 +275,9 @@ theorem exists_majority_subsamples_of_dualVCDim {C : ConceptClass α Bool} {d dS
     (fun W hW => SetShatters.card_le_of_comp hdual hW) (ε := 1 / 6) (δ := 1 / 2)
     (by norm_num) (by norm_num) (by norm_num) (by norm_num) ht
   refine ⟨B, fun i => ?_⟩
-  have htpos : (0 : ℝ) < t :=
-    lt_of_lt_of_le (uniformConvergenceSampleSize_one_sixth_half_pos dStar) ht
+  have htpos : (0 : ℝ) < t := Nat.cast_pos.2 hB.1
   let g : (Fin s → Fin m) → Bool := (fun c : ↥C => (c : α → Bool) (S i).1) ∘ φ
-  have happrox := abs_lt.1 (hB g ⟨_, mem_dualClass.2 ⟨(S i).1, rfl⟩, rfl⟩)
+  have happrox := abs_lt.1 (hB.2.2 g ⟨_, mem_dualClass.2 ⟨(S i).1, rfl⟩, rfl⟩)
   set c := (Finset.univ.filter fun j => g (B j) = true).card
   have hμi : (μ.toMeasure {b | A (S ∘ b) (S i).1 ≠ (S i).2}).toReal ≤ 1 / 3 := by
     rw [PMF.toMeasure_apply_eq_toOuterMeasure]
@@ -354,8 +345,9 @@ theorem exists_finset_compression_of_dualVCDim {C : ConceptClass α Bool} {d dSt
           ∀ i : Fin m, ρ T info (S i).1 = (S i).2 := by
   classical
   have hs_pos : 0 < s := Nat.cast_pos.1 ((vcSampleSize_one_third_half_pos d).trans_le hs)
-  have ht_pos : 0 < t :=
-    Nat.cast_pos.1 ((uniformConvergenceSampleSize_one_sixth_half_pos dStar).trans_le ht)
+  have ht_pos : 0 < t := Nat.cast_pos.1 <|
+    (uniformConvergenceSampleSize_pos dStar (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num)).trans_le ht
   refine ⟨finsetSideReconstruct A t, fun {m} S hS => ?_⟩
   rcases Nat.eq_zero_or_pos m with rfl | hm
   · exact ⟨∅, fun _ _ => ⟨0, Nat.mul_pos ht_pos hs_pos⟩,

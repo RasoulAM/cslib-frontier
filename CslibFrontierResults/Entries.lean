@@ -4336,17 +4336,13 @@ register_result "fundamental-theorem-statistical-learning" where
     Cslib.MachineLearning.PACLearning.isPACLearnable_univ_iff_hasFiniteVCDim,
     Cslib.MachineLearning.PACLearning.isPACLearnable_realizableDistributions_iff_hasFiniteVCDim
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    ShalevShwartzBenDavid2014 (Section 6.4, Theorem 6.7, p. 72): tfae_hasFiniteVCDim and its \
-    agnostic and realizable iff corollaries match all six equivalent statements of Theorem 6.7 on \
-    countable domains with measurable singletons, with all formal-setting choices documented in \
-    scope. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
-    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
-    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
+  review := .recorded
+  reviewNote := "Reset to recorded after strengthening IsRepresentative with explicit 0 < m and \
+    IsProbabilityMeasure D guards in UniformConvergence.lean; pending separate-context delta \
+    primary-source review."
   scope := "Binary classes with the 0-1 loss on a countable domain with measurable singletons. \
-    Uniform convergence and learnability by every ERM use one sample-size threshold for all \
+    Uniform convergence uses IsRepresentative (requiring 0 < m and IsProbabilityMeasure D), and \
+    both uniform convergence and learnability by every ERM use one sample-size threshold for all \
     ERMs, where the source lets it depend on the ERM rule; the equivalence is unaffected. \
     Agnostic learnability implies finite VC dimension on every domain with measurable \
     singletons (IsPACLearnable.hasFiniteVCDim_of_univ). The quantitative bounds of Theorem 6.8 \
@@ -4465,8 +4461,10 @@ register_result "srm-nonuniform-learnability" where
   review := .recorded
   reviewNote := "Updated Lean statements so IsNonuniformLearnable directly uses fixed-learner \
     Definition 7.1 quantifier order (∃ A, IsNonuniformLearnerFor A C 𝒟), ucSampleComplexity is \
-    ℕ∞-valued, ucRate is the pointwise infimum at fixed (m, δ), and Theorem 7.5 gives the \
-    Basel-weighted SRM bound; pending separate-context delta primary-source review."
+    ℕ∞-valued, ucRate takes the infimum over {1} union the nonnegative accuracies with failure \
+    probability at most δ (under IsRepresentative with explicit 0 < m and IsProbabilityMeasure D \
+    guards), and Theorem 7.5 gives the Basel-weighted SRM bound; pending separate-context delta \
+    primary-source review."
   scope := "IsNonuniformLearnable C 𝒟 is defined directly as ∃ A, IsNonuniformLearnerFor A C 𝒟 \
     (matching Definition 7.1's single (ε, δ)-independent rule A, with no weakened (ε, δ)-dependent \
     companion) and is proved for countable unions of uniformly convergent classes via a \
@@ -4477,9 +4475,22 @@ register_result "srm-nonuniform-learnability" where
     1-indexed 6 / (π² n²)), ucSampleComplexity is ℕ∞-valued (⊤ when no finite threshold exists, \
     finite for uniformly convergent classes at positive ε, δ via \
     HasUniformConvergence.ucSampleComplexity_lt_top), and ucRate is the pointwise infimum at \
-    fixed (m, δ) of nonnegative accuracies ε with failure probability at most δ under every \
-    D ∈ 𝒟 (bounded above by Equation (7.1)'s inf {ε : m^{UC}(ε, δ) ≤ m} via \
-    ucRate_le_of_ucSampleComplexity_le). Bridged through SRM.lean's \
+    fixed (m, δ) of {1} union the nonnegative accuracies ε with failure probability at most δ \
+    under every probability measure D ∈ 𝒟 (using IsRepresentative, which requires 0 < m and \
+    IsProbabilityMeasure D; for m > 0 this is the minimal nonnegative accuracy, while at m = 0 and \
+    δ < 1 including 1 keeps ucRate equal to 1 whenever 𝒟 contains a probability measure, whereas \
+    if 𝒟 contains no probability measure, in particular 𝒟 = ∅, every nonnegative accuracy \
+    satisfies the tail condition vacuously so the infimum is 0). By \
+    ucRate_le_of_ucSampleComplexity_le, ucRate H 𝒟 m δ is bounded above by every nonnegative ε \
+    with ucSampleComplexity H 𝒟 ε δ ≤ m (forcing 0 < m), and hence by the infimum over those Lean \
+    candidates {ε ≥ 0 : ucSampleComplexity H 𝒟 ε δ ≤ m} when that set is nonempty. By contrast, \
+    Shalev-Shwartz & Ben-David (2014, Section 7.2, Equation (7.1), p. 86) defines a minimum over \
+    accuracies ε ∈ (0, 1) (with δ ∈ (0, 1)) and specifies neither the extended ε ≥ 0 domain nor \
+    the m = 0 fallback; consequently, ucRate_le_of_ucSampleComplexity_le bounds ucRate above by \
+    Equation (7.1)'s minimum over ε ∈ (0, 1) whenever that minimum exists and satisfies the Lean \
+    sample-size premise, keeping the ε ≥ 0 extension and m = 0 fallback separate from \
+    Equation (7.1). \
+    Bridged through SRM.lean's \
     IsSRM.measure_pi_exists_lt_error_le, IsSRM.measure_pi_lt_error_le_of_ucSampleComplexity_le \
     and IsSRM.measure_pi_lt_error_le_basel prove that Pr[error(A(S)) > error(h) + ε] ≤ δ for \
     every h ∈ H n and any given SRM rule A with ucRate penalties whenever the sample-size premise \
@@ -4613,19 +4624,16 @@ register_result "agnostic-vc-sharp-rate" where
     Cslib.MachineLearning.PACLearning.isPACLearnerFor_univ_of_chainingSampleSize_le,
     Cslib.MachineLearning.PACLearning.sampleComplexity_univ_le_chainingSampleSize
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    ShalevShwartzBenDavid2014 (Section 6.4, Theorem 6.8, pp. 72-73): formalizes the sharp O((d + \
-    log(1/delta)) / eps^2) upper bounds of items 1 (uniform convergence) and 2 (agnostic PAC \
-    learning) on countable domains with measurable singletons, with explicit constants and partial \
-    scope clearly stated. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
-    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
-    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
+  review := .recorded
+  reviewNote := "Reset to recorded after strengthening IsRepresentative with explicit 0 < m and \
+    IsProbabilityMeasure D guards in UniformConvergence.lean; pending separate-context delta \
+    primary-source review."
   scope := "Upper bounds of items 1 and 2 only, on countable domains with measurable \
-    singletons ([Countable α] [MeasurableSingletonClass α]): uniform convergence and agnostic \
-    PAC learning by ERM from (16384 d + 32 log (4/δ)) / ε² and (65536 d + 128 log (4/δ)) / ε² \
-    examples, where d bounds the shattered finite sets. The constants are explicit and \
+    singletons ([Countable α] [MeasurableSingletonClass α]): uniform convergence (via \
+    measure_pi_not_isRepresentative_le_of_chainingSampleSize_le and IsRepresentative, which \
+    requires 0 < m and IsProbabilityMeasure D) and agnostic PAC learning by ERM from \
+    (16384 d + 32 log (4/δ)) / ε² and (65536 d + 128 log (4/δ)) / ε² examples, where d bounds \
+    the shattered finite sets. The constants are explicit and \
     unoptimized. Lower bounds for items 2 and 3 are registered separately under \
     pac-quantitative-sample-complexity-lower-bounds; realizable item 3 upper bounds, the \
     item 1 uniform-convergence lower bound, and uncountable-domain upper bounds (requiring a \

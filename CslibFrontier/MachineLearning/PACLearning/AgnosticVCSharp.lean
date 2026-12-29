@@ -257,9 +257,12 @@ theorem measure_pi_not_isRepresentative_le_exp_of_lossClass (D : Measure (α × 
     {m : ℕ} {ε : ℝ} (hε : 0 ≤ ε) (hm : 16384 * d ≤ m * ε ^ 2) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D C ε S} ≤
       ENNReal.ofReal (4 * Real.exp (-(m * ε ^ 2 / 32))) := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm0
+  · exact prob_le_one.trans (by norm_num)
   refine le_trans (measure_mono fun S hS => ?_)
     (measure_pi_exists_le_abs_card_filter_div_sub_measure_le_exp D hloss hε hm)
-  simp only [IsRepresentative, not_forall, not_le, Set.mem_ofPred_eq] at hS
+  simp only [IsRepresentative, hm0, ‹IsProbabilityMeasure D›, true_and, not_forall, not_le,
+    Set.mem_ofPred_eq] at hS
   obtain ⟨h, hh, hlt⟩ := hS
   refine ⟨fun p => decide (h p.1 ≠ p.2), mem_lossClass.2 ⟨h, hh, rfl⟩, ?_⟩
   simpa only [empiricalMiscount, error, decide_eq_true_eq] using hlt.le

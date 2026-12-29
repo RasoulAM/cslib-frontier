@@ -11,8 +11,6 @@ public import CslibFrontier.Algorithms.PRAM.ComponentLabeling.Entries
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.Doubling
 public import CslibFrontier.Foundations.Combinatorics.Multigraph.CircularLists
 import CslibFrontier.Foundations.GroupTheory.Perm.CycleWindow
-import CslibFrontier.Foundations.GroupTheory.Perm.CycleOrder
-import Mathlib.Dynamics.PeriodicPts.Lemmas
 
 /-!
 # Labelling the trees of a forest by doubling
@@ -66,7 +64,8 @@ open Cslib.ForMathlib.Nat (pairSwap pairSwap_div_two pairSwap_lt_two_mul pairSwa
   pairSwapFin_pairSwapFin pairSwapFin_ne)
 open Cslib.FunctionalGraph
 open Cslib.ForMathlib.Equiv.Perm
-open Cslib.ForMathlib.Equiv.Perm.CycleOrder (IsCyclicSucc sentinel_min)
+open Cslib.ForMathlib.Equiv.Perm.CycleOrder
+  (IsCyclicSucc sentinel_min succOfMinima succOfMinima_lt)
 
 variable (m R : ℕ) (left right mark : ℕ → ℕ)
 
@@ -82,10 +81,8 @@ variable (m R : ℕ) (left right mark : ℕ → ℕ)
 
 /-- The cyclic successor among the entries of marked edges at one vertex. -/
 @[expose] def nxt (d : ℕ) : ℕ :=
-  if mark (d / 2) ≠ 0 then
-    (if up m R left right mark d < 2 * m then up m R left right mark d
-      else wrap m R left right mark d)
-  else d
+  succOfMinima (2 * m) (fun x => mark (x / 2) ≠ 0)
+    (up m R left right mark) (wrap m R left right mark) d
 
 /-- The successor on the tour of a tree: cross the edge, then go on around the vertex. The
 inner test keeps `ptr d` an entry whatever the number of rounds (`ptr_lt`), which a table
@@ -124,13 +121,8 @@ private theorem isLeast_wrap (hR : 2 * m ≤ 2 ^ R) {d : ℕ} (hd : d < 2 * m) :
 
 /-- With enough rounds, the successor at a vertex is an entry. -/
 theorem nxt_lt (hR : 2 * m ≤ 2 ^ R) {d : ℕ} (hd : d < 2 * m) :
-    nxt m R left right mark d < 2 * m := by
-  unfold nxt
-  split_ifs with hst hlt
-  · exact hlt
-  · exact ((sentinel_min (g := fun z => z) (isLeast_wrap hR hd) fun z hz _ => hz).1
-      ⟨d, hd, hst, rfl⟩).1
-  · exact hd
+    nxt m R left right mark d < 2 * m :=
+  succOfMinima_lt hd (fun _ => isLeast_wrap hR hd) fun hst => ⟨d, hd, hst, rfl⟩
 
 /-- The successor on the tour is an entry, whatever the number of rounds. -/
 theorem ptr_lt {d : ℕ} (hd : d < 2 * m) : ptr m R left right mark d < 2 * m := by
@@ -193,7 +185,7 @@ private theorem exists_listing (hR : 2 * m ≤ 2 ^ R) (hends : ∀ j, ends j = s
     unfold ptr
     by_cases h : mark (d.val / 2) = 0
     · rw [cross_of_eq h]
-      unfold nxt
+      unfold nxt succOfMinima
       simp only [h, ne_eq, not_true_eq_false, ↓reduceIte]
     · rw [cross_of_ne h]
       change nxt m R left right mark (pairSwap d) = _
