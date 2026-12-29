@@ -7,9 +7,10 @@ Authors: Matthew Doty
 module
 -- upstream: candidate
 
-public import CslibFrontier.Languages.Electrical.ClampedNetlistRefutation
+public import CslibFrontier.Languages.Electrical.CircuitState
+public import CslibFrontier.Languages.Electrical.ClampedNetlist
+public import CslibFrontier.Languages.Electrical.Rails
 public import CslibFrontier.Languages.Electrical.SeveralClamps
-import CslibFrontier.Languages.Electrical.CircuitState
 import CslibFrontier.Foundations.Analysis.ODE.Autonomous
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
 import Mathlib.LinearAlgebra.Matrix.Integer

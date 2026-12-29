@@ -618,11 +618,6 @@ namespace Netlist
 
 variable (c : Netlist) (p q : ℕ)
 
-/-- The voltage `φ_p - φ_q` for the unknowns `z`, which lists the node potentials, then the branch
-currents. -/
-@[expose] def nodeVoltage (z : List ℚ) (p q : ℕ) : ℚ :=
-  potential (fun j : Fin c.nodes => z.getD j 0) p - potential (fun j : Fin c.nodes => z.getD j 0) q
-
 /-- The source terms `G u + b` of the modified nodal equations, for the input values `w`. -/
 @[expose] def sourceList (w : ℕ → ℚ) : List ℚ :=
   (List.range c.size).map fun r =>
@@ -635,19 +630,6 @@ currents. -/
     ((c.withClamp p q).sourceList fun j => if j < c.inputs then u.getD j 0 else w) z
 
 variable {c p q}
-
-private theorem potential_ratCast {n : ℕ} (φ : Fin n → ℚ) (k : ℕ) :
-    potential (fun j => (φ j : ℝ)) k = (potential φ k : ℚ) := by
-  unfold potential
-  split_ifs <;> simp
-
-/-- A voltage read from the list `z` is that of its real unknowns. -/
-theorem nodeVoltage_cast (z : List ℚ) (a b : ℕ) :
-    potential (fun j => realOfList c.size z (Fin.castAdd _ j)) a -
-      potential (fun j => realOfList c.size z (Fin.castAdd _ j)) b =
-        (c.nodeVoltage z a b : ℚ) := by
-  rw [nodeVoltage, Rat.cast_sub, ← potential_ratCast, ← potential_ratCast]
-  simp [realOfList, ofList_apply]
 
 /-- The list of the source terms is `G w + b`. -/
 theorem realOfList_sourceList (w : ℕ → ℚ) :

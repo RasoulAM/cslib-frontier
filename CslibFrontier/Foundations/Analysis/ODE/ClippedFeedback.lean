@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Analysis.ODE.ForwardExistence
 public import Mathlib.LinearAlgebra.Matrix.PosDef
+import CslibFrontier.Foundations.Analysis.Convex.QuadraticForm
 import CslibFrontier.Foundations.Analysis.Kakutani
 import CslibFrontier.Foundations.Analysis.Normed.Coercive
 import CslibFrontier.Foundations.Analysis.ODE.LinearLyapunov
@@ -69,17 +70,6 @@ private theorem isCompact_ellipsoid (hP : P.PosDef) (R : ℝ) :
     (isBounded_iff_forall_norm_le.2 ⟨√(R / m), fun x (hx : _ ≤ R) => ?_⟩)
   exact Real.le_sqrt_of_sq_le ((le_div_iff₀' hm).2 ((hle x).trans hx))
 
-private theorem convex_ellipsoid (hP : P.PosDef) (R : ℝ) :
-    Convex ℝ {x : n → ℝ | x ⬝ᵥ P *ᵥ x ≤ R} := by
-  intro x (hx : _ ≤ R) y (hy : _ ≤ R) a b ha hb hab
-  have h := hP.posSemidef.dotProduct_mulVec_nonneg (x - y)
-  obtain rfl : b = 1 - a := by linarith
-  simp only [star_trivial, mulVec_sub, dotProduct_sub, sub_dotProduct] at h
-  simp only [mem_ofPred_eq, mulVec_add, mulVec_smul, dotProduct_add, add_dotProduct,
-    dotProduct_smul, smul_dotProduct, smul_eq_mul]
-  nlinarith [mul_le_mul_of_nonneg_left hx ha, mul_le_mul_of_nonneg_left hy hb,
-    mul_nonneg (mul_nonneg ha hb) h]
-
 /-- **A continuous field that points inwards on the boundary of an ellipsoid vanishes in it.** -/
 theorem exists_eq_zero_of_inward (hP : P.PosDef) {F : (n → ℝ) → n → ℝ} (hF : Continuous F) {R : ℝ}
     (hR : 0 < R) (h : ∀ x, x ⬝ᵥ P *ᵥ x = R → x ⬝ᵥ P *ᵥ F x < 0) : ∃ x, F x = 0 := by
@@ -96,7 +86,8 @@ theorem exists_eq_zero_of_inward (hP : P.PosDef) {F : (n → ℝ) → n → ℝ}
     ring
   obtain ⟨x, -, hx⟩ := Cslib.Brouwer.exists_isFixedPt_of_isCompact_convex
     (K := {x : n → ℝ | x ⬝ᵥ P *ᵥ x ≤ R}) ⟨0, by simpa using hR.le⟩ (isCompact_ellipsoid hP R)
-    (convex_ellipsoid hP R) (f := fun x => s x • (x + F x)) (fun x _ => by
+    (by simpa using (convexOn_dotProduct_mulVec hP.posSemidef).convex_le R)
+    (f := fun x => s x • (x + F x)) (fun x _ => by
       rw [mem_ofPred_eq, hsV, ← Real.sq_sqrt hR.le]
       refine pow_le_pow_left₀ (mul_nonneg (div_nonneg hR'.le (hmax _).le) (Real.sqrt_nonneg _)) ?_ 2
       rw [div_mul_eq_mul_div, div_le_iff₀ (hmax _)]

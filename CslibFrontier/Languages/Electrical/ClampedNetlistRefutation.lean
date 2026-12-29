@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Languages.Electrical.CircuitState
 public import CslibFrontier.Languages.Electrical.ClampedNetlist
+public import CslibFrontier.Languages.Electrical.Rails
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
 
 /-!
@@ -53,7 +54,6 @@ kinds of certificate below give trajectories that exist on `[0, ∞)`.
 
 ## Main definitions
 
-* `Cslib.Electrical.Rails`, `Cslib.Electrical.Rails.current`.
 * `Cslib.Electrical.Netlist.NeedNotSettle`: the conclusion.
 * `Cslib.Electrical.ClampRefutation`, `Cslib.Electrical.ClampRefutation.check`.
 
@@ -72,59 +72,6 @@ open MeasureTheory Set Filter Topology Matrix Mathlib.Tactic.Matrix Cslib.Linear
 open scoped NNReal
 
 namespace Cslib.Electrical
-
-/-! ### Supply rails -/
-
-/-- Supply rails: a clamp that carries no current between the voltages `lo` and `hi` and has the
-conductance `conductance` beyond them. -/
-structure Rails where
-  /-- The lower rail, in volts. -/
-  lo : ℚ
-  /-- The upper rail, in volts. -/
-  hi : ℚ
-  /-- The conductance beyond the rails, in siemens. -/
-  conductance : ℚ
-  deriving DecidableEq, Repr
-
-namespace Rails
-
-variable (R : Rails)
-
-/-- The rails are in order and conduct. -/
-@[expose] def check : Bool := R.lo < R.hi && 0 < R.conductance
-
-/-- The current of the clamp at the voltage `v`, over the rationals or the reals. -/
-@[expose] def current {K : Type*} [Field K] [LinearOrder K] (v : K) : K :=
-  R.conductance * (max (v - R.hi) 0 + min (v - R.lo) 0)
-
-variable {R}
-
-private theorem current_ratCast (v : ℚ) : R.current (v : ℝ) = (R.current v : ℚ) := by
-  simp [current]
-
-private theorem conductance_pos (h : R.check = true) : (0 : ℝ) < R.conductance := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact_mod_cast h.2
-
-/-- The law of the rails is nondecreasing. -/
-theorem monotone_current (h : R.check = true) : Monotone (R.current (K := ℝ)) := fun a b hab =>
-  mul_le_mul_of_nonneg_left (add_le_add (max_le_max_right _ (by linarith))
-    (min_le_min_right _ (by linarith))) (conductance_pos h).le
-
-private theorem current_eq_zero {v : ℝ} (hl : R.lo ≤ v) (hh : v ≤ R.hi) : R.current v = 0 := by
-  rw [current, max_eq_right (by linarith), min_eq_right (by linarith), add_zero, mul_zero]
-
-variable (R) in
-/-- The law of the rails is Lipschitz. -/
-theorem lipschitzWith_current :
-    LipschitzWith (‖(R.conductance : ℝ)‖₊ * 2) (R.current (K := ℝ)) := by
-  have h (a : ℝ) : LipschitzWith 1 fun v : ℝ => v - a :=
-    LipschitzWith.of_dist_le_mul fun x y => by simp
-  rw [← one_add_one_eq_two]
-  exact (lipschitzWith_smul (R.conductance : ℝ)).comp
-    (((h _).max_const 0).add ((h _).min_const 0))
-
-end Rails
 
 /-! ### Steady states -/
 
@@ -155,13 +102,6 @@ constant input values `u`. -/
 @[expose] def isClampedSteady (R : Rails) (u z : List ℚ) : Bool :=
   c.isSteadyAt p q u (R.current (c.nodeVoltage z p q)) z
 
-/-- The charge or flux of branch `b`, over the rationals. -/
-@[expose] def storedAt (z : List ℚ) (b : ℕ) : ℚ :=
-  match (c.branch b).elem with
-  | .capacitor C => C * c.nodeVoltage z (c.branch b).pos (c.branch b).neg
-  | .inductor L => L * z.getD (c.nodes + b) 0
-  | _ => 0
-
 variable {c p q}
 
 /-- An accepted steady state solves the modified nodal equations with the current of its clamp. -/
@@ -182,12 +122,6 @@ theorem isClampedTrajectoryOn_of_isClampedSteady (hc : (c.withClamp p q).check =
       (fun _ b => realOfList (c.withClamp p q).size z (Fin.natAdd _ b)) (Ici 0) :=
   ClampCert.isClampedTrajectoryOn_of_isSolutionOn hc (isSolutionOn_of_isClampedSteady h)
     fun _ _ => congrArg _ (nodeVoltage_cast (c := c.withClamp p q) z p q).symm
-
-private theorem stored_realOfList (z : List ℚ) (b : Fin c.branches.length) :
-    c.stored (fun j => realOfList c.size z (Fin.castAdd _ j))
-      (fun b => realOfList c.size z (Fin.natAdd _ b)) b = (c.storedAt z b : ℚ) := by
-  simp only [stored, storedAt, branch_eq, nodeVoltage_cast]
-  split <;> simp_all [realOfList, ofList_apply]
 
 end Netlist
 

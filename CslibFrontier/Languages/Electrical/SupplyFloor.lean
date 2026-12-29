@@ -7,6 +7,7 @@ Authors: Matthew Doty
 module
 -- upstream: candidate
 
+public import CslibFrontier.Languages.Electrical.CircuitState
 public import CslibFrontier.Languages.Electrical.ClampedNetlist
 import CslibFrontier.Foundations.Analysis.ODE.InvariantEllipsoid
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
