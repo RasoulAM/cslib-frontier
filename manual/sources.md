@@ -5016,6 +5016,15 @@ Vitaly Feldman, Elena Grigorescu, Lev Reyzin, Santosh S. Vempala and Ying Xiao.
 "Statistical Algorithms and a Lower Bound for Detecting Planted Cliques."
 *Journal of the ACM* 64(2), Article 8, 1–37, 2017. https://doi.org/10.1145/3046674 . Public-access manuscript at https://par.nsf.gov/servlets/purl/10074091 . Cited by [VStat.lean](../CslibFrontier/MachineLearning/StatisticalQuery/VStat.lean) for `VSTAT(N)`, statistical dimension with average correlation `SDA`, and the Bernoulli-variance decision lower bound (Theorem 3.7); the true-variance `vstatValid` bound is an adaptation with different hypotheses and constants.
 
+<a id="feldmanmcmillantalwar2021"></a>
+## feldmanmcmillantalwar2021
+
+Vitaly Feldman, Audra McMillan and Kunal Talwar.
+"Hiding Among the Clones: A Simple and Nearly Optimal Analysis of Privacy Amplification by Shuffling." arXiv:2012.12803v3 [cs.LG], 7 Sep 2021 (https://arxiv.org/abs/2012.12803v3).
+Locally inspected PDF `arXiv:2012.12803v3` (SHA-256 `266205a134b06df2d8e69fdae952a9c9b03e6af28a2b331e7e4bc12087d32e97`): Section 2 (Definitions 2.1–2.2, Lemma 2.3, pp. 4–5), Section 3 (Theorem 3.1 equation (1) on pp. 5–6, Theorem 3.2 on p. 6, Lemma 3.3 equation (2) on p. 7, Lemma 3.4 on p. 8, equations (3)–(6) on pp. 9–10, Lemma 3.5 equation (7) on p. 10, Definition 3.6, Lemma 3.7, and Theorem 3.8 on p. 11), Section 6.1 (p. 19), Appendix A (Lemma A.1, pp. 25–27), and Appendix C (proofs of Lemma 3.7 and Theorem 3.8, pp. 27–31).
+Cited by [ShuffleAmplification.lean](../CslibFrontier/Privacy/DifferentialPrivacy/ShuffleAmplification.lean) for the clone reduction (`exists_postprocessing_adaptiveShuffle_of_cloneDecomp`, `exists_postprocessing_adaptiveShuffle`, `exists_binaryRR_decomp`, `exists_leftover_decomp`), divergence reductions (`hockeyStick_adaptiveShuffle_le`, `renyiDiv_adaptiveShuffle_le`, `efDiv_adaptiveShuffle_le`), closed-form clone-pair hockey-stick bounds (`hockeyStick_cloneP0_cloneQ0_le`, `hockeyStick_cloneP_cloneQ_le`), pure and approximate shuffle amplification (`differentiallyPrivate_adaptiveShuffle`, `differentiallyPrivate_shuffleReports`, `differentiallyPrivate_multisetReports`, `differentiallyPrivate_adaptiveShuffle_approx`, invoking `hockeyStick_le_iff_exists_closeTo` and `DifferentiallyPrivate.exists_closeTo` from `SmoothedDP.lean` for Lemma 3.7), and the shuffled binary randomized response corollary (`differentiallyPrivate_shuffleReports_randomizedResponseLaw`).
+Formal-setting deviations relative to the paper: all distributions are discrete `PMF`s over a common round output type `S` (rather than per-round output spaces `S^(i)`), and Theorems 3.1 and 3.8 require `0 < δ ≤ 1` (matching Lemma 3.5 and excluding `δ = 0` where `log (2 / δ)` and `log (4 / δ)` are undefined) with the division-free threshold `16 * log (2 / δ) ≤ exp (-ε₀) * n`.
+
 <a id="feldmanmicali1997"></a>
 ## feldmanmicali1997
 

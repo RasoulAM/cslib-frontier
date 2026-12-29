@@ -22,6 +22,8 @@ together with:
   belongs to the support of its marginal.
 * `Cslib.Probability.PMF.piFintype_eq_map_piFin`: identification with pushing `PMF.piFin (μ ∘ σ)`
   along any arrival bijection `σ : Fin n ≃ E`.
+* `Cslib.Probability.PMF.piFin_map_comp_perm`: reindexing `PMF.piFin p` along a permutation
+  `π : Equiv.Perm (Fin n)` permutes the coordinate laws `p ∘ π`.
 * `Cslib.Probability.PMF.iid_eq_piFintype`: identification of `iid μ k` with `piFintype` of a
   constant family.
 * `Cslib.Probability.PMF.tsum_prod_fintype`: Tonelli/Fubini factorization for `ℝ≥0∞`-valued
@@ -77,6 +79,16 @@ theorem piFintype_eq_map_piFin (μ : E → PMF α) {n : ℕ} (σ : Fin n ≃ E) 
     piFintype μ = (piFin (fun i => μ (σ i))).map fun v x => v (σ.symm x) := by
   ext w
   rw [piFintype_apply, map_piFin_apply]
+
+/-- Reindexing `piFin` along a permutation `π : Equiv.Perm (Fin n)` permutes the coordinate laws. -/
+theorem piFin_map_comp_perm {n : ℕ} {α : Type*} (p : Fin n → PMF α) (π : Equiv.Perm (Fin n)) :
+    (piFin p).map (fun z => z ∘ π) = piFin (p ∘ π) := by
+  have h1 := piFintype_eq_map_piFin (p ∘ π) π.symm
+  have h2 := piFintype_eq_map_piFin (p ∘ π) (Equiv.refl (Fin n))
+  simp only [Function.comp_apply, Equiv.apply_symm_apply, Equiv.symm_symm, Equiv.refl_apply,
+    Equiv.refl_symm] at h1 h2
+  simpa only [Function.comp_def, show (fun v : Fin n → α => fun x => v x) = id from rfl,
+    PMF.map_id] using h1.symm.trans h2
 
 /-- `iid μ k` agrees with `piFintype` of the constant family `fun _ : Fin k => μ`. -/
 theorem iid_eq_piFintype (μ : PMF α) (k : ℕ) :
