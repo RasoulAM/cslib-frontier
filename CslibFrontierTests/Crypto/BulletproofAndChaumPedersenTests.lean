@@ -7,12 +7,16 @@ Authors: Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Computational.BulletproofIPA.Concrete
 import CslibFrontier.Crypto.Computational.BulletproofIPA.MultiRoundSound
 import CslibFrontier.Crypto.Computational.ChaumPedersenProtocol.Verifier
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.BulletproofIPA.Concrete
+import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.PrimeFieldGroups
 import Mathlib.NumberTheory.Bertrand
@@ -847,6 +851,341 @@ example (P : primeFields.IPARound1Prover) (n : ℕ) :
     rw [PMF.support_pure, Set.mem_singleton_iff] at hd
     subst hd
     decide
+
+/-! ### Coupled extraction transparency, positive nonzero-target, and `fakeExtract` witnesses -/
+
+private def d257 : primeFields.Desc := ⟨257, by norm_num⟩
+
+private noncomputable def fixedTargetWord (d : primeFields.Desc) : List Bool :=
+  primeFields.encode d (1 : ZMod (primeFields.order d))
+
+private theorem fixedTargetWord_ne_zero (d : primeFields.Desc) :
+    fixedTargetWord d ≠ primeFields.encode d 0 := by
+  have : Fact (primeFields.order d).Prime := ⟨d.property⟩
+  intro h
+  exact one_ne_zero (primeFields.encode_injective d h)
+
+private noncomputable def invG0 (d : primeFields.Desc) (gw : IPAGensWord) :
+    ZMod (primeFields.order d) :=
+  letI : Fact (primeFields.order d).Prime := ⟨d.property⟩
+  (ofBits (gw.g.getD 0 []) : ZMod (primeFields.order d))⁻¹
+
+private noncomputable def fixedTargetWitness (d : primeFields.Desc) (gw : IPAGensWord) :
+    IPAWitness (ZMod (primeFields.order d)) 2 :=
+  ⟨![invG0 d gw, 0], ![0, 0]⟩
+
+private noncomputable def fixedTargetP : primeFields.IPARound1Prover where
+  commit _ input :=
+    let a0 := (invG0 input.1 input.2).val
+    return (fixedTargetWord input.1,
+      ⟨primeFields.smul (input.1, a0, input.2.g.getD 1 []), primeFields.encode input.1 0⟩, [])
+  respond _ input _ x :=
+    return ipaFoldWitnessWord (primeFields.order input.1)
+      (fixedTargetWitness input.1 input.2).toWord x
+
+private noncomputable def mixedTargetP : primeFields.IPARound1Prover where
+  commit n input := do
+    let b ← ProbComp.unifFin 1
+    if b = 0 then fixedTargetP.commit n input
+    else return (primeFields.encode input.1 0,
+      ⟨primeFields.encode input.1 0, primeFields.encode input.1 0⟩, [])
+  respond := fixedTargetP.respond
+
+private def fakeExtract :
+    ℕ → primeFields.Desc × IPAGensWord → ProbComp (Option (List Bool × IPAWitnessWord)) :=
+  fun _ input =>
+    return if 11 ≤ primeFields.order input.1 then
+      some (primeFields.encode input.1 0, ⟨[0, 0], [0, 0]⟩)
+    else none
+
+private lemma fixedTargetP_acceptProp (d : primeFields.Desc)
+    (gens : IPAGens (ZMod (primeFields.order d)) (primeFields.Carrier d) 2)
+    (hg0 : gens.g 0 ≠ 0) (x : (ZMod (primeFields.order d))ˣ) :
+    let gw := gens.toWord primeFields d
+    primeFields.ipaRound1AcceptProp d gens (fixedTargetWord d)
+      ⟨primeFields.smul (d, (invG0 d gw).val, gw.g.getD 1 []), primeFields.encode d 0⟩ x
+      (ipaFoldWitnessWord (primeFields.order d) (fixedTargetWitness d gw).toWord x.val.val) := by
+  have : Fact (primeFields.order d).Prime := ⟨d.property⟩
+  intro gw
+  let w := fixedTargetWitness d gw
+  have hinv : invG0 d gw = (gens.g 0)⁻¹ := by
+    simp [invG0, gw, IPAGens.toWord, primeFields, ofBits_bits]
+  have hcom : ipaCommit gens w = 1 := by
+    simp only [ipaCommit, dotProduct, Fin.sum_univ_two, w, fixedTargetWitness,
+      Matrix.cons_val_zero, Matrix.cons_val_one, hinv, smul_eq_mul, zero_mul, mul_zero, add_zero]
+    exact inv_mul_cancel₀ hg0
+  have hrnd : (ipaCrossTerms (k := 0) gens w).toWord primeFields d =
+      ⟨primeFields.smul (d, (invG0 d gw).val, gw.g.getD 1 []), primeFields.encode d 0⟩ := by
+    have hL : (ipaCrossTerms (k := 0) gens w).L = (invG0 d gw) • gens.g 1 := by
+      simp [ipaCrossTerms, dotProduct, leftHalf, rightHalf, leftIdx, rightIdx, w,
+        fixedTargetWitness]
+    have hR : (ipaCrossTerms (k := 0) gens w).R = 0 := by
+      simp [ipaCrossTerms, dotProduct, leftHalf, rightHalf, leftIdx, rightIdx, w,
+        fixedTargetWitness]
+    have hg1 : gw.g.getD 1 [] = primeFields.encode d (gens.g 1) := by
+      simp [gw, IPAGens.toWord]
+    have hsm : primeFields.smul (d, (invG0 d gw).val, gw.g.getD 1 []) =
+        primeFields.encode d ((invG0 d gw) • gens.g 1) := by
+      rw [hg1, primeFields.smul_encode, ZMod.natCast_zmod_val]
+    exact IPARoundWord.ext (by rw [IPARound.toWord, hL, hsm]) (by simp [IPARound.toWord, hR])
+  have hfw : ipaFoldWitnessWord (primeFields.order d) w.toWord x.val.val =
+      (ipaFoldWitness (k := 0) w x).toWord := ipaFoldWitnessWord_toWord (k := 0) w x
+  have hw1 : wordToWitness (primeFields.order d) 1
+      (ipaFoldWitnessWord (primeFields.order d) w.toWord x.val.val) =
+      ipaFoldWitness (k := 0) w x := by
+    rw [hfw]; ext i <;> fin_cases i <;> simp [wordToWitness, IPAWitness.toWord]
+  have hlen :
+      (ipaFoldWitnessWord (primeFields.order d) w.toWord x.val.val).a.length = 1 ∧
+      (ipaFoldWitnessWord (primeFields.order d) w.toWord x.val.val).b.length = 1 := by
+    rw [hfw]; simp [IPAWitness.toWord]
+  refine ⟨1, ipaCrossTerms (k := 0) gens w, rfl, hrnd.symm, hlen.1, hlen.2, ?_⟩
+  rw [hw1, ← hcom]
+  exact ipaCommit_fold (k := 0) gens w x
+
+private lemma prob_sampleGens_g0_ne_zero_ge :
+    (1 - 1 / (257 : ℝ) - 5 / (2 : ℝ) ^ 10) ≤
+      Game.succProbability ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind
+        fun gw => PMF.pure (open Classical in decide
+          (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+            gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))) := by
+  classical
+  have : Fact (primeFields.order d257).Prime := ⟨d257.property⟩
+  let cont (gw : IPAGensWord) : Game :=
+    PMF.pure (decide (∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+      gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0))
+  let ideal : Game :=
+    ((primeFields.ipaIdealGensLaw d257 2).map (IPAGens.toWord primeFields d257)).bind cont
+  have hclose : CloseTo ideal
+      ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind cont)
+      ((5 : ℝ≥0) / 2 ^ 10 : ℝ≥0) := by
+    rw [show ((5 : ℝ≥0) / 2 ^ 10 : ℝ≥0) = ((2 * (2 : ℕ) + 1 : ℝ≥0) / 2 ^ 10 : ℝ≥0) by norm_num]
+    exact (primeFields.closeTo_ipaSampleGensWord 10 d257 2).bind_left cont
+  have hpt := hclose {true}
+  simp only [PMF.toOuterMeasure_apply_singleton] at hpt
+  have hsub : (Game.succProbability ideal : ℝ) - 5 / (2 : ℝ) ^ 10 ≤
+      Game.succProbability
+        ((ProbComp.eval (primeFields.ipaSampleGensWord 10 d257 2)).bind cont) := by
+    have htr := ENNReal.toReal_mono
+      (ENNReal.add_ne_top.mpr ⟨PMF.apply_ne_top _ _, ENNReal.coe_ne_top⟩) hpt
+    rw [ENNReal.toReal_add (PMF.apply_ne_top _ _) ENNReal.coe_ne_top, ENNReal.coe_toReal] at htr
+    push_cast [Game.coe_succProbability] at htr ⊢
+    linarith
+  let f : (Fin 5 → ZMod (primeFields.order d257)) →+ ZMod (primeFields.order d257) :=
+    ⟨⟨fun e => e 0, rfl⟩, fun _ _ => rfl⟩
+  have hmap := Probability.PMF.uniformOfFintype_map_addHom f fun a => ⟨fun _ => a, rfl⟩
+  have hideal_false : ideal false = (257 : ENNReal)⁻¹ := by
+    have heq : ideal = ((PMF.uniformOfFintype (Fin 5 → ZMod (primeFields.order d257))).map f).bind
+        fun a => PMF.pure (decide (a ≠ 0)) := by
+      simp only [ideal, PrimeOrderGroupFamily.ipaIdealGensLaw, PMF.bind_map, cont,
+        Function.comp_def]
+      congr 1
+      funext e
+      refine congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
+      simp only [f, AddMonoidHom.coe_mk, ZeroHom.coe_mk, decide_eq_true_eq]
+      refine ⟨fun ⟨gens, hg, hne⟩ => ?_, fun hne => ⟨primeFields.ipaGensOfExps d257 2 e, rfl, ?_⟩⟩
+      · rw [primeFields.toWord_injective d257 2 hg] at hne
+        simpa [PrimeOrderGroupFamily.ipaGensOfExps] using hne
+      · simpa [PrimeOrderGroupFamily.ipaGensOfExps] using hne
+    rw [heq, hmap, PMF.bind_apply, tsum_eq_single 0 fun a ha => by simp [ha]]
+    simp only [ne_eq, not_true_eq_false, decide_false, PMF.pure_apply_self, mul_one,
+      Probability.PMF.uniformOfFintype_apply, ZMod.card]
+    rfl
+  have hideal_true : (Game.succProbability ideal : ℝ) = 1 - 1 / (257 : ℝ) := by
+    have hsum := PMF.tsum_coe ideal
+    rw [tsum_bool, hideal_false] at hsum
+    have htr := congrArg ENNReal.toReal hsum
+    rw [ENNReal.toReal_add (by simp) (PMF.apply_ne_top _ _), ENNReal.toReal_one,
+      ENNReal.toReal_inv, ENNReal.toReal_ofNat] at htr
+    rw [Game.coe_succProbability]
+    linarith
+  linarith
+
+private lemma fixedTargetP_accept_ge (Q : primeFields.Desc → IPAGensWord → List Bool → Prop)
+    (hQ : ∀ gw, Q d257 gw (fixedTargetWord d257)) :
+    (1 - 1 / (257 : ℝ) - 5 / (2 : ℝ) ^ 10) ≤
+      Game.succProbability
+        (primeFields.ipaRound1AcceptGameOn (fun _ => PMF.pure d257) Q fixedTargetP 10) := by
+  classical
+  have : Fact (primeFields.order d257).Prime := ⟨d257.property⟩
+  refine prob_sampleGens_g0_ne_zero_ge.trans (NNReal.coe_le_coe.mpr (ENNReal.coe_le_coe.mp ?_))
+  simp only [Game.coe_succProbability_ennreal, PrimeOrderGroupFamily.ipaRound1AcceptGameOn,
+    fixedTargetP, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_pure,
+    PMF.pure_bind]
+  refine Probability.PMF.bind_apply_mono_on_support _ _ fun gw _ => ?_
+  by_cases hgw : ∃ gens : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+      gens.toWord primeFields d257 = gw ∧ gens.g 0 ≠ 0
+  · obtain ⟨gens, rfl, hg0⟩ := hgw
+    let p (x : (ZMod (primeFields.order d257))ˣ) : Bool :=
+      decide (Q d257 (gens.toWord primeFields d257) (fixedTargetWord d257) ∧
+        ∃ gens_1 : IPAGens (ZMod (primeFields.order d257)) (primeFields.Carrier d257) 2,
+          gens_1.toWord primeFields d257 = gens.toWord primeFields d257 ∧
+          primeFields.ipaRound1AcceptProp d257 gens_1 (fixedTargetWord d257)
+            ⟨primeFields.smul (d257, (invG0 d257 (gens.toWord primeFields d257)).val,
+                (gens.toWord primeFields d257).g.getD 1 []),
+              primeFields.encode d257 0⟩ x
+            (ipaFoldWitnessWord (primeFields.order d257)
+              (fixedTargetWitness d257 (gens.toWord primeFields d257)).toWord x.val.val))
+    have hp : ∀ x, p x = true := fun x =>
+      decide_eq_true ⟨hQ _, gens, rfl, fixedTargetP_acceptProp d257 gens hg0 x⟩
+    change _ ≤ ((PMF.uniformOfFintype (ZMod (primeFields.order d257))ˣ).bind
+      fun x => PMF.pure (p x)) true
+    simp only [hp, PMF.bind_const, PMF.pure_apply_self]
+    exact PMF.coe_le_one _ true
+  · rw [decide_eq_false hgw, PMF.pure_apply]
+    simp
+
+/-- Downstream transparency and commitment-support coupling witness: in a non-`import all` module,
+`primeFields.ipaTreeExtract` unfolds directly to reveal `proverToStepAdversary`,
+`allFourSquaresDistinct`, and `ipaExtractStepWord`, and every non-`none` output `some (tw, ww)` of
+`primeFields.ipaTreeExtract fixedTargetP` carries the fixed nonzero target
+`tw = fixedTargetWord d ≠ primeFields.encode d 0`. -/
+example (n : ℕ) (d : primeFields.Desc) (gw : IPAGensWord)
+    {tw : List Bool} {ww : IPAWitnessWord}
+    (hmem : some (tw, ww) ∈
+      (ProbComp.eval (primeFields.ipaTreeExtract fixedTargetP n (d, gw))).support) :
+    tw = fixedTargetWord d ∧ tw ≠ primeFields.encode d 0 := by
+  have h1 : some (tw, ww) ∈ (ProbComp.eval (do
+      let tr ← primeFields.proverToStepAdversary fixedTargetP n (d, gw)
+      return if allFourSquaresDistinct (primeFields.order d) tr.challenges then
+        (primeFields.ipaExtractStepWord d
+          (tr.challenges.getD 0 0) (tr.challenges.getD 1 0)
+          (tr.challenges.getD 2 0) (tr.challenges.getD 3 0)
+          (tr.witnesses.getD 0 ⟨[], []⟩) (tr.witnesses.getD 1 ⟨[], []⟩)
+          (tr.witnesses.getD 2 ⟨[], []⟩) (tr.witnesses.getD 3 ⟨[], []⟩)).witness?.map
+          (fun wWord => (tr.target, wWord))
+      else none)).support := by
+    simpa only [PrimeOrderGroupFamily.ipaTreeExtract] using hmem
+  obtain ⟨rw, st, hcom⟩ := primeFields.exists_commit_of_mem_support_ipaTreeExtract fixedTargetP n
+    (d, gw) h1
+  simp only [fixedTargetP, ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hcom
+  exact ⟨hcom.1, hcom.1 ▸ fixedTargetWord_ne_zero d⟩
+
+/-- Positive coupled-extraction witness for `fixedTargetP` on `d257` (`n = 10`):
+`fixedTargetWord d257 ≠ encode 0`, and `ipaTreeExtract fixedTargetP` extracts a valid opening of
+`fixedTargetWord d257` with probability `≥ 4 / 5` in both `ipaExtractSuccGame` (for
+`Q := (· = fixedTargetWord d)`) and `ipaTreeExtractSuccGame`. -/
+example :
+    fixedTargetWord d257 ≠ primeFields.encode d257 0 ∧
+      (4 / 5 : ℝ) ≤ Game.succProbability
+        (primeFields.ipaExtractSuccGame (fun _ => PMF.pure d257)
+          (fun d _ tw => tw = fixedTargetWord d) fixedTargetP
+          (primeFields.ipaTreeExtract fixedTargetP) 10) ∧
+      (4 / 5 : ℝ) ≤ Game.succProbability
+        (primeFields.ipaTreeExtractSuccGame (fun _ => PMF.pure d257) fixedTargetP 10) := by
+  have hm : ∀ d ∈ (PMF.pure d257).support, 257 ≤ primeFields.order d := fun d hd => by
+    rw [PMF.mem_support_pure_iff] at hd; subst hd; decide
+  have hQ : (4 / 5 : ℝ) ≤ Game.succProbability
+      (primeFields.ipaExtractSuccGame (fun _ => PMF.pure d257)
+        (fun d _ tw => tw = fixedTargetWord d) fixedTargetP
+        (primeFields.ipaTreeExtract fixedTargetP) 10) := by
+    have hbd := primeFields.pow_four_succProbability_ipaRound1AcceptGameOn_le
+      (fun _ => PMF.pure d257) (fun d _ tw => tw = fixedTargetWord d) fixedTargetP 10 257
+      (by norm_num) hm
+    rw [primeFields.ipaTreeExtractFailGame_eq_zero_of_respond_foldWitness _ fixedTargetP 10
+      fun d _ gw _ => ⟨fixedTargetWitness d gw, fun _ _ => rfl⟩] at hbd
+    have hpow := pow_le_pow_left₀ (by norm_num)
+      (fixedTargetP_accept_ge (fun d _ tw => tw = fixedTargetWord d) fun _ => rfl) 4
+    simp only [NNReal.coe_zero, add_zero] at hbd
+    norm_num at hpow hbd ⊢
+    linarith
+  have hT : (4 / 5 : ℝ) ≤ Game.succProbability
+      (primeFields.ipaTreeExtractSuccGame (fun _ => PMF.pure d257) fixedTargetP 10) := by
+    have hbd := primeFields.pow_four_succProbability_ipaRound1AcceptGame_le
+      (fun _ => PMF.pure d257) fixedTargetP 10 257 (by norm_num) hm
+    rw [primeFields.ipaTreeExtractFailGame_eq_zero_of_respond_foldWitness _ fixedTargetP 10
+        fun d _ gw _ => ⟨fixedTargetWitness d gw, fun _ _ => rfl⟩,
+      PrimeOrderGroupFamily.ipaRound1AcceptGame] at hbd
+    have hpow := pow_le_pow_left₀ (by norm_num)
+      (fixedTargetP_accept_ge (fun _ _ _ => True) fun _ => trivial) 4
+    simp only [NNReal.coe_zero, add_zero] at hbd
+    norm_num at hpow hbd ⊢
+    linarith
+  exact ⟨fixedTargetWord_ne_zero d257, hQ, hT⟩
+
+/-- Positive target-predicated extraction witness for `mixedTargetP` on `d257` (`n = 10`): even
+when `mixedTargetP.commit` places half its mass on `encode 0`, `ipaTreeExtract mixedTargetP`
+extracts a valid opening of `fixedTargetWord d257` with probability `≥ 1 / 200` under
+`Q := (· = fixedTargetWord d)`. -/
+example :
+    (1 / 200 : ℝ) ≤ Game.succProbability
+      (primeFields.ipaExtractSuccGame (fun _ => PMF.pure d257)
+        (fun d _ tw => tw = fixedTargetWord d) mixedTargetP
+        (primeFields.ipaTreeExtract mixedTargetP) 10) := by
+  let Q : primeFields.Desc → IPAGensWord → List Bool → Prop := fun d _ tw => tw = fixedTargetWord d
+  have haccFixed := fixedTargetP_accept_ge Q fun _ => rfl
+  have hhalf : (2 : ENNReal)⁻¹ *
+      primeFields.ipaRound1AcceptGameOn (fun _ => PMF.pure d257) Q fixedTargetP 10 true ≤
+      primeFields.ipaRound1AcceptGameOn (fun _ => PMF.pure d257) Q mixedTargetP 10 true := by
+    simp only [PrimeOrderGroupFamily.ipaRound1AcceptGameOn, mixedTargetP,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_bind, PMF.pure_bind,
+      PMF.bind_bind]
+    rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
+    refine tsum_le_tsum fun gw => ?_
+    rw [mul_left_comm]
+    refine mul_le_mul_of_nonneg_left ?_ zero_le
+    have hcoin : ProbComp.eval (ProbComp.unifFin 1) = PMF.uniformOfFintype (Fin 2) := by
+      simp [ProbComp.eval, ProbComp.unifFin, ProbComp.unifOracle]
+    rw [hcoin, PMF.bind_apply (PMF.uniformOfFintype (Fin 2)), tsum_fintype, Fin.sum_univ_two]
+    simp only [Probability.PMF.uniformOfFintype_apply, Fintype.card_fin, Nat.cast_ofNat,
+      ↓reduceIte, Fin.one_eq_zero_iff, OfNat.ofNat_ne_one]
+    exact le_self_add
+  have haccMixed : (1 / 2 : ℝ) * (1 - 1 / (257 : ℝ) - 5 / (2 : ℝ) ^ 10) ≤
+      Game.succProbability
+        (primeFields.ipaRound1AcceptGameOn (fun _ => PMF.pure d257) Q mixedTargetP 10) := by
+    have htr := ENNReal.toReal_mono (PMF.apply_ne_top _ _) hhalf
+    rw [ENNReal.toReal_mul, ENNReal.toReal_inv, ENNReal.toReal_ofNat,
+      ← Game.coe_succProbability, ← Game.coe_succProbability] at htr
+    nlinarith
+  have hm : ∀ d ∈ (PMF.pure d257).support, 257 ≤ primeFields.order d := fun d hd => by
+    rw [PMF.mem_support_pure_iff] at hd; subst hd; decide
+  have hbdM := primeFields.pow_four_succProbability_ipaRound1AcceptGameOn_le
+    (fun _ => PMF.pure d257) Q mixedTargetP 10 257 (by norm_num) hm
+  rw [primeFields.ipaTreeExtractFailGame_eq_zero_of_respond_foldWitness _ mixedTargetP 10
+    fun d _ gw _ => ⟨fixedTargetWitness d gw, fun _ _ => rfl⟩] at hbdM
+  have hpowM := pow_le_pow_left₀ (by norm_num) haccMixed 4
+  simp only [NNReal.coe_zero, add_zero] at hbdM
+  norm_num at hpowM hbdM ⊢
+  linarith
+
+/-- Negative `fakeExtract` witnesses on `d257` (`n = 10`): the `P`-ignoring dummy extractor
+outputting `(encode 0, ⟨[0, 0], [0, 0]⟩)` succeeds with probability `0` in `ipaExtractSuccGame`
+both (1) under `Q := True` against `fixedTargetP` (via the `P.commit`-support coupling check) and
+(2) under `Q := (· = fixedTargetWord d)` against `mixedTargetP` even though `encode 0` lies in
+`mixedTargetP.commit`'s support. -/
+example (gw : IPAGensWord) :
+    (primeFields.encode d257 0, ⟨primeFields.encode d257 0, primeFields.encode d257 0⟩, []) ∈
+        (ProbComp.eval (mixedTargetP.commit 10 (d257, gw))).support ∧
+      Game.succProbability
+        (primeFields.ipaExtractSuccGame (fun _ => PMF.pure d257) (fun _ _ _ => True)
+          fixedTargetP fakeExtract 10) = 0 ∧
+      Game.succProbability
+        (primeFields.ipaExtractSuccGame (fun _ => PMF.pure d257)
+          (fun d _ tw => tw = fixedTargetWord d) mixedTargetP fakeExtract 10) = 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [mixedTargetP, ProbComp.eval_bind, PMF.mem_support_bind_iff]
+    refine ⟨1, ?_, by simp⟩
+    simp [ProbComp.eval, ProbComp.unifFin, ProbComp.unifOracle]
+  · refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    simp only [PrimeOrderGroupFamily.ipaExtractSuccGame, fakeExtract,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hb
+    rcases hb with ⟨d, rfl, gw', _, res, rfl, rfl⟩
+    have h11 : 11 ≤ primeFields.order d257 := by decide
+    simp only [h11, ↓reduceIte, decide_eq_false_iff_not]
+    rintro ⟨_, _, tw, ww, hres, _, ⟨rw, st, hcom⟩, _⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at hres
+    simp only [fixedTargetP, ProbComp.eval_pure, PMF.mem_support_pure_iff, Prod.mk.injEq] at hcom
+    exact fixedTargetWord_ne_zero d257 (hcom.1.symm.trans hres.1.symm)
+  · refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    simp only [PrimeOrderGroupFamily.ipaExtractSuccGame, fakeExtract,
+      PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_pure,
+      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hb
+    rcases hb with ⟨d, rfl, gw', _, res, rfl, rfl⟩
+    have h11 : 11 ≤ primeFields.order d257 := by decide
+    simp only [h11, ↓reduceIte, decide_eq_false_iff_not]
+    rintro ⟨_, _, tw, ww, hres, hQ, _⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at hres
+    exact fixedTargetWord_ne_zero d257 (hQ.symm.trans hres.1.symm)
 
 end CslibFrontierTests.Crypto.BulletproofIPASecurity
 

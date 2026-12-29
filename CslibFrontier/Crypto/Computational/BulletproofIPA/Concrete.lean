@@ -8,9 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.BulletproofIPA.Security
-import CslibFrontier.Crypto.Computational.BulletproofIPA.ForkCommon
 import CslibFrontier.Crypto.Game.AttackReplay
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
@@ -38,20 +37,24 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
    `Negligible` soundness (`negligible_ipaStepSound_of_controlWithin`).
 3. **Finite-control 1-round (`2 → 1`) tree-forking extraction (`IPARound1ControlProfile`,
    `WithinIPARound1Control`, `exists_withinIPAStepControl_proverToStepAdversary`,
-   `ipaTreeExtractFail_succWithin_of_control`, `pow_four_ipaRound1Accept_le_of_control`):**
+   `ipaTreeExtractFail_succWithin_of_control`, `pow_four_ipaRound1AcceptOn_le_of_control`,
+   `pow_four_ipaRound1Accept_le_of_control`):**
    Composes `P.commit`, four fair-coin nonzero challenge samples, and four forked calls to
-   `P.respond` with fixed finite-control overheads, yielding explicit 4th-power concrete extraction
-   bounds and asymptotic recovery.
+   `P.respond` with fixed finite-control overheads, yielding explicit target-predicated and
+   unpredicated 4th-power concrete extraction bounds and asymptotic recovery.
 4. **Sharpness and impossibility witnesses:**
    * `zeroGensStepAdversary`, `inv_sq_sub_le_succProbability_ipaStepSoundGame`,
      `not_ipaStepSound_succWithin_const`: unconditional constant-profile attack outputting `P = 0`,
      `(L, R) = (0, 0)`, challenges `[1, 2, 3, 4]`, and witnesses `([1], [0]), ([2], [0]),
      ([3], [0]), ([0], [0])`, winning whenever the first two sampled `g`-generators collide to `0`
      (probability at least `M⁻² - 5 / 2 ^ n` for primes `11 ≤ q ≤ M`).
-   * `ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`: unconditional impossibility showing that
+   * `ipaExtractSuccGame_eq_zero_of_order_le_seven`,
+     `ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`: unconditional impossibility showing that
      for every setup producing groups of order at most `7`, no prover ever succeeds in
-     `ipaTreeExtractSuccGame` (since at most `3` nonzero squares exist modulo `q ≤ 7`), witnessing
-     sharpness of the `12 / (m - 1)` term in `pow_four_succProbability_ipaRound1AcceptGame_le`.
+     `ipaExtractSuccGame` / `ipaTreeExtractSuccGame` with `ipaTreeExtract` (since at most `3`
+     nonzero squares exist modulo `q ≤ 7`), witnessing sharpness of the `12 / (m - 1)` term in
+     `pow_four_succProbability_ipaRound1AcceptGameOn_le` /
+     `pow_four_succProbability_ipaRound1AcceptGame_le`.
 
 ## Main definitions
 
@@ -70,10 +73,13 @@ asymptotic recovery, and unconditional/complexity-theoretic tightness witnesses 
 * `Cslib.Crypto.PrimeOrderGroupFamily.exists_withinDiscreteLogControl_ipaStepToDLAdversary`,
   `.ipaStepSound_succWithin_of_control`, `.negligible_ipaStepSound_of_controlWithin`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.exists_withinIPAStepControl_proverToStepAdversary`,
-  `.ipaTreeExtractFail_succWithin_of_control`, `.pow_four_ipaRound1Accept_le_of_control`,
+  `.ipaTreeExtractFail_succWithin_of_control`, `.pow_four_ipaRound1AcceptOn_le_of_control`,
+  `.pow_four_ipaRound1Accept_le_of_control`,
+  `.succProbability_ipaRound1AcceptOn_pow_four_of_controlWithin`,
   `.succProbability_ipaRound1Accept_pow_four_of_controlWithin`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.inv_sq_sub_le_succProbability_ipaStepSoundGame`,
-  `.not_ipaStepSound_succWithin_const`, `.ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`.
+  `.not_ipaStepSound_succWithin_const`, `.ipaExtractSuccGame_eq_zero_of_order_le_seven`,
+  `.ipaTreeExtractSuccGame_eq_zero_of_order_le_seven`.
 -/
 
 public section
@@ -517,6 +523,41 @@ theorem ipaTreeExtractFail_succWithin_of_control {setup : ℕ → PMF F.Desc}
   rw [hslack]
   linarith
 
+/-- **Concrete target-predicated 1-round (`2 → 1`) finite-control knowledge extraction bound.**
+For any `Game.SuccWithin` discrete-log bound `εDL` and target predicate `Q`, every finite-control
+prover `P` under `B` satisfies `(ε_accept n)^4 ≤ succProb(ipaExtractSuccGame) + εDL(n, B_DL) +
+ipaStepSlack(n, m, 0) + ipaRound1Slack(n, m)`. -/
+theorem pow_four_ipaRound1AcceptOn_le_of_control {setup : ℕ → PMF F.Desc}
+    {m : ℕ → ℕ} (hm1 : ∀ n, 1 < m n) (hm : ∀ n, ∀ d ∈ (setup n).support, m n ≤ F.order d)
+    {εDL : ℕ → ControlProfile → ℝ≥0}
+    (hdlog : Game.SuccWithin (F.discreteLogGame setup) (WithinDiscreteLogControl F) εDL) :
+    ∃ Bmap : IPARound1ControlProfile → ControlProfile,
+      (∀ B, PolynomiallyBounded B.commit.profile → PolynomiallyBounded B.respond.profile →
+        PolynomiallyBounded (Bmap B).profile) ∧
+      ∀ (Q : F.Desc → IPAGensWord → List Bool → Prop)
+        (n : ℕ) (B : IPARound1ControlProfile) (P : F.IPARound1Prover),
+        F.WithinIPARound1Control n B P →
+        (Game.succProbability (F.ipaRound1AcceptGameOn setup Q P n) : ℝ) ^ 4 ≤
+          Game.succProbability (F.ipaExtractSuccGame setup Q P (F.ipaTreeExtract P) n) +
+            εDL n (Bmap B) + ipaStepSlack n (m n) (fun _ => 0) + ipaRound1Slack n (m n) := by
+  obtain ⟨kGlue, sGlue, c, d, _, _, hfail⟩ :=
+    F.ipaTreeExtractFail_succWithin_of_control (fun n => lt_trans Nat.zero_lt_one (hm1 n)) hm hdlog
+  refine ⟨ipaTreeExtractControlProfile kGlue sGlue c d, fun B hc hr => ?_, fun Q n B P hP => ?_⟩
+  · exact polynomiallyBounded_ipaStepToDLSteps (polynomiallyBounded_proverToStepSteps hc hr)
+  · have h4 :=
+      F.pow_four_succProbability_ipaRound1AcceptGameOn_le setup Q P n (m n) (hm1 n) (hm n)
+    have hf := NNReal.coe_le_coe.mpr (hfail n B P hP)
+    have hm_sub : (((m n - 1 : ℕ) : ℝ≥0) : ℝ) = (m n : ℝ) - 1 := by
+      have := hm1 n
+      rw [NNReal.coe_natCast, Nat.cast_sub (by omega), Nat.cast_one]
+    have hrslack : (ipaRound1Slack n (m n) : ℝ) =
+        12 / ((m n : ℝ) - 1) + 4 / (2 : ℝ) ^ n := by
+      simp only [ipaRound1Slack, NNReal.coe_add, NNReal.coe_div, NNReal.coe_ofNat, NNReal.coe_pow,
+        hm_sub]
+    rw [NNReal.coe_add] at hf
+    rw [hrslack]
+    linarith
+
 /-- **Concrete 1-round (`2 → 1`) finite-control knowledge extraction bound.** For any
 `Game.SuccWithin` discrete-log bound `εDL`, every finite-control prover `P` under `B` satisfies
 `(ε_accept n)^4 ≤ succProb(ipaTreeExtractSuccGame n) + εDL(n, B_DL) + ipaStepSlack(n, m, 0) +
@@ -533,22 +574,21 @@ theorem pow_four_ipaRound1Accept_le_of_control {setup : ℕ → PMF F.Desc}
         (Game.succProbability (F.ipaRound1AcceptGame setup P n) : ℝ) ^ 4 ≤
           Game.succProbability (F.ipaTreeExtractSuccGame setup P n) +
             εDL n (Bmap B) + ipaStepSlack n (m n) (fun _ => 0) + ipaRound1Slack n (m n) := by
-  obtain ⟨kGlue, sGlue, c, d, _, _, hfail⟩ :=
-    F.ipaTreeExtractFail_succWithin_of_control (fun n => lt_trans Nat.zero_lt_one (hm1 n)) hm hdlog
-  refine ⟨ipaTreeExtractControlProfile kGlue sGlue c d, fun B hc hr => ?_, fun n B P hP => ?_⟩
-  · exact polynomiallyBounded_ipaStepToDLSteps (polynomiallyBounded_proverToStepSteps hc hr)
-  · have h4 := F.pow_four_succProbability_ipaRound1AcceptGame_le setup P n (m n) (hm1 n) (hm n)
-    have hf := NNReal.coe_le_coe.mpr (hfail n B P hP)
-    have hm_sub : (((m n - 1 : ℕ) : ℝ≥0) : ℝ) = (m n : ℝ) - 1 := by
-      have := hm1 n
-      rw [NNReal.coe_natCast, Nat.cast_sub (by omega), Nat.cast_one]
-    have hrslack : (ipaRound1Slack n (m n) : ℝ) =
-        12 / ((m n : ℝ) - 1) + 4 / (2 : ℝ) ^ n := by
-      simp only [ipaRound1Slack, NNReal.coe_add, NNReal.coe_div, NNReal.coe_ofNat, NNReal.coe_pow,
-        hm_sub]
-    rw [NNReal.coe_add] at hf
-    rw [hrslack]
-    linarith
+  obtain ⟨Bmap, hpoly, hbd⟩ := F.pow_four_ipaRound1AcceptOn_le_of_control hm1 hm hdlog
+  exact ⟨Bmap, hpoly, fun n B P hP => hbd (fun _ _ _ => True) n B P hP⟩
+
+/-- Recover asymptotic target-predicated 1-round (`2 → 1`) knowledge extraction under
+finite-control `DiscreteLog`. -/
+theorem succProbability_ipaRound1AcceptOn_pow_four_of_controlWithin {setup : ℕ → PMF F.Desc}
+    {εDL : ℕ → ControlProfile → ℝ≥0}
+    (hdlog : Game.SuccWithin (F.discreteLogGame setup) (WithinDiscreteLogControl F) εDL)
+    (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile → Negligible fun n => εDL n B)
+    (Q : F.Desc → IPAGensWord → List Bool → Prop)
+    {P : F.IPARound1Prover} (hP : P.IsPPT) :
+    ∃ ν : ℕ → ℝ≥0, Negligible ν ∧ ∀ n,
+      (Game.succProbability (F.ipaRound1AcceptGameOn setup Q P n) : ℝ) ^ 4 ≤
+        Game.succProbability (F.ipaExtractSuccGame setup Q P (F.ipaTreeExtract P) n) + ν n :=
+  (F.discreteLog_of_controlWithin hdlog hneg).succProbability_ipaRound1AcceptGameOn_pow_four_le Q hP
 
 /-- Recover asymptotic 1-round (`2 → 1`) knowledge extraction under finite-control `DiscreteLog`. -/
 theorem succProbability_ipaRound1Accept_pow_four_of_controlWithin {setup : ℕ → PMF F.Desc}
@@ -559,7 +599,7 @@ theorem succProbability_ipaRound1Accept_pow_four_of_controlWithin {setup : ℕ �
     ∃ ν : ℕ → ℝ≥0, Negligible ν ∧ ∀ n,
       (Game.succProbability (F.ipaRound1AcceptGame setup P n) : ℝ) ^ 4 ≤
         Game.succProbability (F.ipaTreeExtractSuccGame setup P n) + ν n :=
-  (F.discreteLog_of_controlWithin hdlog hneg).succProbability_ipaRound1AcceptGame_pow_four_le hP
+  F.succProbability_ipaRound1AcceptOn_pow_four_of_controlWithin hdlog hneg (fun _ _ _ => True) hP
 
 /-! ## Sharpness and impossibility witnesses -/
 
@@ -770,19 +810,28 @@ theorem not_ipaStepSound_succWithin_const (setup : ℕ → PMF F.Desc) {n M : �
     exact hlt.trans_le hbd
   exact hsucc.not_of_lt n B F.zeroGensStepAdversary (hB n) hlt_nn
 
-/-- **Unconditional small-order 1-round impossibility:** whenever every supported group at `n` has
-prime order `q ≤ 7`, at most `3` nonzero squares exist modulo `q`, so no 1-round prover ever
-triggers successful 4-fork extraction (`ipaTreeExtractSuccGame` succeeds with probability `0`). -/
-theorem ipaTreeExtractSuccGame_eq_zero_of_order_le_seven (setup : ℕ → PMF F.Desc)
+/-- **Unconditional small-order target-predicated 1-round impossibility:** whenever every supported
+group at `n` has prime order `q ≤ 7`, at most `3` nonzero squares exist modulo `q`, so no 1-round
+prover ever triggers successful 4-fork extraction in `ipaExtractSuccGame` with `ipaTreeExtract`. -/
+theorem ipaExtractSuccGame_eq_zero_of_order_le_seven (setup : ℕ → PMF F.Desc)
+    (Q : F.Desc → IPAGensWord → List Bool → Prop)
     (P : F.IPARound1Prover) (n : ℕ) (h7 : ∀ d ∈ (setup n).support, F.order d ≤ 7) :
-    Game.succProbability (F.ipaTreeExtractSuccGame setup P n) = 0 := by
+    Game.succProbability (F.ipaExtractSuccGame setup Q P (F.ipaTreeExtract P) n) = 0 := by
   refine Game.succProbability_eq_zero_of_support fun b hb => ?_
-  supp_cases hb [ipaTreeExtractSuccGame] with ⟨d, hd, gw, _, res, hres, rfl⟩
+  supp_cases hb [ipaExtractSuccGame] with ⟨d, hd, gw, _, res, hres, rfl⟩
   cases res with
   | none => simp
   | some _ =>
     obtain ⟨x, hx⟩ := F.exists_four_distinct_sq_of_mem_support_ipaTreeExtract P n d gw hres
     exact (four_distinct_sq_false_of_prime_le_seven (F.prime_order d) (h7 d hd) x hx).elim
+
+/-- **Unconditional small-order 1-round impossibility:** whenever every supported group at `n` has
+prime order `q ≤ 7`, at most `3` nonzero squares exist modulo `q`, so no 1-round prover ever
+triggers successful 4-fork extraction (`ipaTreeExtractSuccGame` succeeds with probability `0`). -/
+theorem ipaTreeExtractSuccGame_eq_zero_of_order_le_seven (setup : ℕ → PMF F.Desc)
+    (P : F.IPARound1Prover) (n : ℕ) (h7 : ∀ d ∈ (setup n).support, F.order d ≤ 7) :
+    Game.succProbability (F.ipaTreeExtractSuccGame setup P n) = 0 :=
+  F.ipaExtractSuccGame_eq_zero_of_order_le_seven setup (fun _ _ _ => True) P n h7
 
 end Cslib.Crypto.PrimeOrderGroupFamily
 
