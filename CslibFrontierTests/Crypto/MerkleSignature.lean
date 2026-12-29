@@ -16,7 +16,9 @@ Merkle signatures over Lamport's one-time scheme on the identity function, with 
 hash and two leaves: an honest signature at each leaf verifies, and changing the message, the
 leaf, or naming an index outside the tree is rejected. The indexed signing oracle signs at a fresh
 leaf and refuses a repeated leaf or one outside the tree. The capacity hypothesis holds for constant
-depth and for depth `Nat.clog 2 (n + 1)`, whose capacity grows linearly.
+depth and for depth `Nat.clog 2 (n + 1)`, whose capacity grows linearly. Counter-stateful
+verification accepts canonical `encProd encUnary encBits` signature words and rejects non-canonical
+unary framing and malformed empty or single-bit words.
 -/
 
 namespace CslibFrontierTests.Crypto.MerkleSignature
@@ -199,6 +201,18 @@ example : twoLeaves.counterVerify (publicKey truncHash key keys) [false, false, 
 -- The signature of leaf `0` re-indexed to leaf `1` is rejected.
 example : twoLeaves.counterVerify (publicKey truncHash key keys) msg
     (encProd encUnary encBits (1, sigAt 0 sk₀)) = false := by
+  decide +kernel
+
+-- Non-canonical unary framing of the valid leaf `1` signature is distinct from `counterSigAt 1 sk₁`
+-- and rejected by `counterVerify`.
+example : delimit (List.replicate 1 false) ++ sigAt 1 sk₁ ≠ counterSigAt 1 sk₁ ∧
+    twoLeaves.counterVerify (publicKey truncHash key keys) msg
+      (delimit (List.replicate 1 false) ++ sigAt 1 sk₁) = false := by
+  decide +kernel
+
+-- Malformed empty and single-bit signature words are rejected by `counterVerify`.
+example : twoLeaves.counterVerify (publicKey truncHash key keys) msg [] = false ∧
+    twoLeaves.counterVerify (publicKey truncHash key keys) msg [true] = false := by
   decide +kernel
 
 -- Completeness, as a theorem instance: the counter word of any supported signature at a leaf below
