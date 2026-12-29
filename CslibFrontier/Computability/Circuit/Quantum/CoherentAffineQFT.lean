@@ -297,19 +297,28 @@ def coherentAffineQFTCodes (t r a : ℕ) (F G : List GateCode) : List DyadicGate
     length_qftNDCodes]
 
 /-- Every gate in `coherentAffineQFTCodes t r a F G` is well formed on `W` qubits whenever `F`
-and `G` are classical on `W` qubits, `r * t ≤ a`, and `a + r * t ≤ W`. -/
-theorem wellFormed_coherentAffineQFTCodes {t r a W : ℕ} {F G : List GateCode}
-    (ha : r * t ≤ a) (hW : a + r * t ≤ W) (hF : IsClassical W F) (hG : IsClassical W G) :
+and `G` are well formed on `W` qubits, `r * t ≤ a`, and `a + r * t ≤ W`. -/
+theorem wellFormed_coherentAffineQFTCodes_of_wellFormed {t r a W : ℕ} {F G : List GateCode}
+    (ha : r * t ≤ a) (hW : a + r * t ≤ W)
+    (hF : ∀ g ∈ F, g.WellFormed W) (hG : ∀ g ∈ G, g.WellFormed W) :
     ∀ g ∈ coherentAffineQFTCodes t r a F G, g.WellFormed W := by
   intro g hg
   simp only [coherentAffineQFTCodes, List.mem_append, List.mem_map] at hg
   rcases hg with ⟨g₀, hg₀, rfl⟩ | hg
   · rcases hg₀ with (hg₀ | hg₀) | hg₀
-    · exact (hF g₀ hg₀).2
-    · exact (hG g₀ hg₀).2
+    · exact hF g₀ hg₀
+    · exact hG g₀ hg₀
     · exact (isClassical_relocateRevCodes ha hW g₀ hg₀).2
   · have hg' := (wellFormed_qftNDCodes t r g hg).shift (by omega : 0 + r * t ≤ W)
     rwa [DyadicGateCode.shift_zero] at hg'
+
+/-- Every gate in `coherentAffineQFTCodes t r a F G` is well formed on `W` qubits whenever `F`
+and `G` are classical on `W` qubits, `r * t ≤ a`, and `a + r * t ≤ W`. -/
+theorem wellFormed_coherentAffineQFTCodes {t r a W : ℕ} {F G : List GateCode}
+    (ha : r * t ≤ a) (hW : a + r * t ≤ W) (hF : IsClassical W F) (hG : IsClassical W G) :
+    ∀ g ∈ coherentAffineQFTCodes t r a F G, g.WellFormed W :=
+  wellFormed_coherentAffineQFTCodes_of_wellFormed ha hW
+    (fun g hg => (hF g hg).2) (fun g hg => (hG g hg).2)
 
 /-- The coherent affine-shift pipeline is computable in polynomial time from polynomial-time
 widths and classical code lists. -/
@@ -330,7 +339,9 @@ theorem computableInPolyTime_coherentAffineQFTCodes {γ : Type} {enc : γ ↪ Li
     ComputableInPolyTime.comp' computableInPolyTime_qftNDCodes (ComputableInPolyTime.pair ht hr)
   polytime [coherentAffineQFTCodes]
 
-private theorem ofDyadicCodes_coherentAffineQFTCodes (W t r a : ℕ) (F G : List GateCode) :
+/-- Unfolding `Circuit.ofDyadicCodes W (coherentAffineQFTCodes t r a F G)` into its four
+sequential circuit stages. -/
+theorem ofDyadicCodes_coherentAffineQFTCodes (W t r a : ℕ) (F G : List GateCode) :
     Circuit.ofDyadicCodes W (coherentAffineQFTCodes t r a F G) =
       Circuit.ofCodes W F ++ Circuit.ofCodes W G ++ Circuit.ofCodes W (relocateRevCodes t r a) ++
         Circuit.ofDyadicCodes W (qftNDCodes t r) := by

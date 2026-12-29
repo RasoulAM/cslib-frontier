@@ -362,16 +362,73 @@ theorem closeTo_bind_regevQuantumStep_of_bdd_prob {α β : Type} {n : ℕ}
 
 /-! ### 2. Partial-failure coherent uncomputation on the truncation ball -/
 
-private def encBallPair (n t : ℕ) (p : (Fin n → ℤ) × (Fin n → ℤ)) : BitString ((n + n) * t) :=
+/-- Fixed-width `(n + n) * t`-bit encoding of a truncation-ball pair `(u, z)` modulo `2 ^ t`. -/
+@[expose] def encBallPair (n t : ℕ) (p : (Fin n → ℤ) × (Fin n → ℤ)) : BitString ((n + n) * t) :=
   BitString.ofList ((n + n) * t)
     (encodeVecModPow2 (fun i => (p.1 i : ZMod (2 ^ t))) ++
       encodeVecModPow2 (fun i => (p.2 i : ZMod (2 ^ t))))
 
-private theorem ofFn_encBallPair {n t : ℕ} (p : (Fin n → ℤ) × (Fin n → ℤ)) :
+/-- Bit-list readout of `encBallPair`. -/
+theorem ofFn_encBallPair {n t : ℕ} (p : (Fin n → ℤ) × (Fin n → ℤ)) :
     List.ofFn (encBallPair n t p) =
       encodeVecModPow2 (fun i => (p.1 i : ZMod (2 ^ t))) ++
         encodeVecModPow2 (fun i => (p.2 i : ZMod (2 ^ t))) :=
   BitString.ofFn_ofList (by simp [Nat.add_mul])
+
+/-- Normalize an unnormalized `L²` approximation bound between a dyadic circuit `C` acting on the
+truncation-ball superposition over `encBallPair` and the `QFT` of
+`truncatedLatticeGaussianVec`. -/
+theorem norm_eval_normalize_ball_sub_le {n M t W : ℕ}
+    {B₀ : Matrix (Fin n) (Fin n) ℤ} (hB₀ : B₀.det ≠ 0) (hM : 0 < M)
+    (hW : (n + n) * t + n * t ≤ W) (hnt : 0 + n * t ≤ W) (C : List DyadicGateCode)
+    {T s Ru d badSum : ℝ} (hd : 2 * d < minimum (intLattice B₀))
+    (hnoWrap : 2 * (M : ℝ) * (‖matR B₀‖ * Ru + d) < ((2 ^ t : ℕ) : ℝ)) (hbad0 : 0 ≤ badSum)
+    (hraw :
+      let Ball := (finite_truncatedGaussianBall (n := n) M Ru d).toFinset
+      ‖(Circuit.ofDyadicCodes W C).eval
+          (∑ p ∈ Ball, ((gaussianWeight T (toVecℤ p.1) *
+              gaussianWeight ((M : ℝ) * s) (toVecℤ p.2) : ℝ) : ℂ) •
+            ket (inputState W (List.ofFn (encBallPair n t p)))) -
+        (Circuit.ofDyadicCodes W (qftNDCodes t n)).eval
+          (embedState (blockEmb 0 hnt) (inputState W [])
+            (truncatedLatticeGaussianVec B₀ M t T s Ru d))‖ ≤ √2 * √badSum) :
+    let Ball := (finite_truncatedGaussianBall (n := n) M Ru d).toFinset
+    ‖(Circuit.ofDyadicCodes W C).eval
+        (normalize (∑ p ∈ Ball, ((gaussianWeight T (toVecℤ p.1) *
+            gaussianWeight ((M : ℝ) * s) (toVecℤ p.2) : ℝ) : ℂ) •
+          ket (inputState W (List.ofFn (encBallPair n t p))))) -
+      (Circuit.ofDyadicCodes W (qftNDCodes t n)).eval
+        (embedState (blockEmb 0 hnt) (inputState W [])
+          (normalize (truncatedLatticeGaussianVec B₀ M t T s Ru d)))‖ ≤
+      √2 * √(badSum / ∑ p ∈ Ball,
+        (gaussianWeight T (toVecℤ p.1) * gaussianWeight ((M : ℝ) * s) (toVecℤ p.2)) ^ 2) := by
+  let hf := finite_truncatedGaussianBall (n := n) M Ru d
+  set Ball := hf.toFinset
+  have hsh_inj : Set.InjOn (fun p : _ × _ => affineLatticeShift B₀ M (2 ^ t) p.1 p.2) Ball :=
+    hf.coe_toFinset ▸ injOn_affineLatticeShift hB₀ hM hd hnoWrap
+  set Z : ℝ := √(∑ p ∈ Ball, ballAmp M T s p ^ 2)
+  have hvIn_norm : ‖∑ p ∈ Ball, (ballAmp M T s p : ℂ) •
+      ket (inputState W (List.ofFn (encBallPair n t p)))‖ = Z := by
+    rw [norm_sum_smul_ket_of_injOn fun p₁ h₁ p₂ h₂ h => hsh_inj h₁ h₂ (by
+      let f (x : BitString ((n + n) * t)) : Fin n → ZMod (2 ^ t) :=
+        affineShiftVec ⟨t, (M : ℤ), RowTable.ofMatrix B₀⟩ (List.ofFn x)
+      have h12 := congrArg f (List.ofFn_injective (inputState_inj (by simp)
+        (by simpa only [List.length_ofFn] using (Nat.le_add_right _ _).trans hW) h))
+      simpa only [f, ofFn_encBallPair, affineShiftVec_ofMatrix_intCast] using h12)]
+    simp only [Z, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+  have hΨ_norm : ‖truncatedLatticeGaussianVec B₀ M t T s Ru d‖ = Z := by
+    rw [truncatedLatticeGaussianVec_eq_sum_ket B₀ M t T s Ru d Ball fun _ => hf.mem_toFinset,
+      norm_sum_smul_ket_of_injOn fun _ h₁ _ h₂ h =>
+        hsh_inj h₁ h₂ ((bitsEquivZModVec t n).symm.injective h)]
+    simp only [Z, ballAmp, Complex.norm_real, Real.norm_eq_abs, sq_abs]
+  change ‖(Circuit.ofDyadicCodes W C).eval (normalize (∑ p ∈ Ball, (ballAmp M T s p : ℂ) •
+      ket (inputState W (List.ofFn (encBallPair n t p))))) - _‖ ≤ _
+  rw [NormedSpace.normalize, NormedSpace.normalize, hvIn_norm, hΨ_norm, ← Complex.coe_smul,
+    ← Complex.coe_smul, map_smul, map_smul, map_smul, ← smul_sub, norm_smul, Complex.norm_real,
+    Real.norm_of_nonneg (inv_nonneg.mpr (Real.sqrt_nonneg _))]
+  refine (mul_le_mul_of_nonneg_left hraw (inv_nonneg.mpr (Real.sqrt_nonneg _))).trans_eq ?_
+  rw [mul_left_comm, inv_mul_eq_div, ← Real.sqrt_div hbad0]
+  rfl
 
 private theorem norm_eval_coherentAffineQFTCodes_ball_sub_le {n M t W : ℕ}
     {B₀ : Matrix (Fin n) (Fin n) ℤ} (hB₀ : B₀.det ≠ 0) (hM : 0 < M)
@@ -407,21 +464,6 @@ private theorem norm_eval_coherentAffineQFTCodes_ball_sub_le {n M t W : ℕ}
     encodeVecModPow2_affineShiftVec inst (List.ofFn x)
   have hsh_inj : Set.InjOn (fun p : _ × _ => affineLatticeShift B₀ M (2 ^ t) p.1 p.2) Ball :=
     hf.coe_toFinset ▸ injOn_affineLatticeShift hB₀ hM hd hnoWrap
-  set vIn : Qubits W := ∑ p ∈ Ball, (ballAmp M T s p : ℂ) •
-    ket (inputState W (List.ofFn (encBallPair n t p)))
-  set Ψ := truncatedLatticeGaussianVec B₀ M t T s Ru d
-  set Z : ℝ := √(∑ p ∈ Ball, ballAmp M T s p ^ 2)
-  have hvIn_norm : ‖vIn‖ = Z := by
-    rw [norm_sum_smul_ket_of_injOn fun p₁ h₁ p₂ h₂ h => hsh_inj h₁ h₂ ((hf_enc p₁).symm.trans
-      ((congrArg f (List.ofFn_injective (inputState_inj (by simp)
-        (by simpa only [List.length_ofFn] using (Nat.le_add_right _ _).trans hW) h))).trans
-        (hf_enc p₂)))]
-    simp only [Z, Complex.norm_real, Real.norm_eq_abs, sq_abs]
-  have hΨ_eq := truncatedLatticeGaussianVec_eq_sum_ket B₀ M t T s Ru d Ball fun _ => hf.mem_toFinset
-  have hΨ_norm : ‖Ψ‖ = Z := by
-    rw [show Ψ = _ from hΨ_eq, norm_sum_smul_ket_of_injOn fun _ h₁ _ h₂ h =>
-      hsh_inj h₁ h₂ ((bitsEquivZModVec t n).symm.injective h)]
-    simp only [Z, ballAmp, Complex.norm_real, Real.norm_eq_abs, sq_abs]
   let S := Ball.filter (bddSolvesGrid B₀ M (2 ^ t) d solve)
   have hraw := norm_eval_coherentAffineQFTCodes_sub_of_injOn (F := F) (G := G)
     (Nat.mul_le_mul_right t (Nat.le_add_left n n)) hW (f := f)
@@ -430,31 +472,27 @@ private theorem norm_eval_coherentAffineQFTCodes_ball_sub_le {n M t W : ℕ}
     (fun p₁ h₁ p₂ h₂ h => hsh_inj h₁ h₂ ((hf_enc p₁).symm.trans (h.trans (hf_enc p₂))))
     (fun p hp => by
       obtain ⟨hu, hz⟩ := hf.mem_toFinset.mp (Finset.mem_filter.mp hp).1
-      have hlen : (affineShiftModPow2Bits inst (List.ofFn (encBallPair n t p))).length = n * t :=
-        length_affineShiftModPow2Bits inst _
-      rw [henc, BitString.ofFn_ofList hlen, ofFn_encBallPair,
+      rw [henc, BitString.ofFn_ofList (by simp [inst]), ofFn_encBallPair,
         bddUncomputeBits_affineShiftModPow2Bits hB₀ hM hd hnoWrap hu hz (Finset.mem_filter.mp hp).2]
       rfl) (fun p => (ballAmp M T s p : ℂ))
   have hOut_eq : (∑ p ∈ Ball, (ballAmp M T s p : ℂ) • ket (inputState W (List.ofFn
       ((bitsEquivZModVec t n).symm (f (encBallPair n t p)))))) =
-      embedState (blockEmb 0 hnt) (inputState W []) Ψ := by
-    rw [show Ψ = _ from hΨ_eq, map_sum]
+      embedState (blockEmb 0 hnt) (inputState W [])
+        (truncatedLatticeGaussianVec B₀ M t T s Ru d) := by
+    rw [truncatedLatticeGaussianVec_eq_sum_ket B₀ M t T s Ru d Ball fun _ => hf.mem_toFinset,
+      map_sum]
     exact Finset.sum_congr rfl fun p _ => by
       simp only [hf_enc p, map_smul, embedState_ket, glue_blockEmb_inputState hnt [] rfl,
         List.nil_append, ballAmp]
-  simp only [show List.ofFn (0 : BitString (n * t)) = List.replicate (n * t) false from
-    List.ofFn_const _ false, inputState_append_replicate_false, hOut_eq] at hraw
   have hbad : ∑ p ∈ Ball \ S, ‖(ballAmp M T s p : ℂ)‖ ^ 2 =
       ∑ p ∈ Ball, if bddSolvesGrid B₀ M (2 ^ t) d solve p then 0 else ballAmp M T s p ^ 2 := by
     rw [Finset.sdiff_eq_filter, Finset.sum_filter]
     exact Finset.sum_congr rfl fun p hp => by
       by_cases hs : bddSolvesGrid B₀ M (2 ^ t) d solve p <;> simp [S, hp, hs]
-  rw [NormedSpace.normalize, NormedSpace.normalize, hvIn_norm, hΨ_norm, ← Complex.coe_smul,
-    ← Complex.coe_smul, map_smul, map_smul, map_smul, ← smul_sub, norm_smul, Complex.norm_real,
-    Real.norm_of_nonneg (inv_nonneg.mpr (Real.sqrt_nonneg _))]
-  refine (mul_le_mul_of_nonneg_left hraw (inv_nonneg.mpr (Real.sqrt_nonneg _))).trans_eq ?_
-  rw [mul_left_comm, inv_mul_eq_div, ← Real.sqrt_div (by positivity), hbad]
-  rfl
+  simp only [show List.ofFn (0 : BitString (n * t)) = List.replicate (n * t) false from
+    List.ofFn_const _ false, inputState_append_replicate_false, hOut_eq, hbad] at hraw
+  exact norm_eval_normalize_ball_sub_le hB₀ hM hW hnt _ hd hnoWrap
+    (Finset.sum_nonneg fun _ _ => by split_ifs <;> positivity) hraw
 
 private theorem norm_eval_coherentAffineQFTCodes_productGaussian_sub_le {n M t W : ℕ}
     {B₀ : Matrix (Fin n) (Fin n) ℤ} (hB₀ : B₀.det ≠ 0) (hM : 0 < M)
@@ -562,6 +600,90 @@ theorem closeTo_measureOut_coherentAffineQFTCodes_of_bdd_partial {n M t W : ℕ}
     hunc hψ).mono (ENNReal.ofReal_le_ofReal ?_)
   linarith [norm_normalize_truncatedLatticeGaussianVec_sub_le hB₀ t hMpos hT hs hRu hd0]
 
+/-- General dual-lattice `CloseTo` error bound from a truncation-ball `L²` approximation bound for
+an arbitrary dyadic circuit `C` on `W` qubits: combines the input-Gaussian tail bound, the
+exponential `QFT` truncation/dual-sampling bounds, and the ball error `failErr`. -/
+-- game-spelling: exempt[ennreal-in-signature] (CloseTo uses ℝ≥0∞; matches RegevQuantumStepCompiled)
+theorem closeTo_measureOut_qftDualDecode_of_ball_sub_le {n M t W : ℕ}
+    {B₀ : Matrix (Fin n) (Fin n) ℤ} (hB₀ : B₀.det ≠ 0)
+    (hW : (n + n) * t + n * t ≤ W) {C : List DyadicGateCode}
+    {T s Ru d R δ failErr : ℝ} (hT : 0 < T) (hs : 0 < s) (hRu : 0 ≤ Ru) (hd0 : 0 ≤ d)
+    (hd : 2 * d < minimum (intLattice B₀))
+    (hnoWrap : 2 * (M : ℝ) * (‖matR B₀‖ * Ru + d) < ((2 ^ t : ℕ) : ℝ))
+    (hR : 0 ≤ R) (hδ0 : 0 ≤ δ) (hδ1 : δ < 1 / 2)
+    (hM : R + ‖(matR B₀)⁻¹‖ * δ < (M : ℝ) / 2)
+    (hball : ‖(Circuit.ofDyadicCodes W C).eval
+        (normalize (∑ p ∈ (finite_truncatedGaussianBall (n := n) M Ru d).toFinset,
+          ((gaussianWeight T (toVecℤ p.1) * gaussianWeight ((M : ℝ) * s) (toVecℤ p.2) : ℝ) : ℂ) •
+            ket (inputState W (encodeVecModPow2 (fun i => (p.1 i : ZMod (2 ^ t))) ++
+              encodeVecModPow2 (fun i => (p.2 i : ZMod (2 ^ t))))))) -
+      (Circuit.ofDyadicCodes W (qftNDCodes t n)).eval
+        (embedState (blockEmb 0 (by omega : 0 + n * t ≤ W)) (inputState W [])
+          (normalize (truncatedLatticeGaussianVec B₀ M t T s Ru d)))‖ ≤ failErr)
+    {ψ : Qubits W} (hψ : ‖ψ‖ = 1) :
+    letI : IsZLattice ℝ (intLattice B₀) := isZLattice_intLattice hB₀
+    letI : DiscreteTopology (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀)) :=
+      discreteTopology_dualSubmodule (intLattice B₀)
+    CloseTo
+      (measureOut ((Circuit.ofDyadicCodes W C).eval ψ)
+        (by rw [Circuit.norm_eval, hψ])
+        (fun y => qftDualDecode B₀ hB₀ M (2 ^ t)
+          (bitsEquivZModVec t n (BitString.ofList (n * t) (List.ofFn y)))))
+      (discreteGaussian (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀))
+        (1 / (√2 * s)) (by positivity) 0)
+      (ENNReal.ofReal (‖ψ - productGaussianInputState n t W T ((M : ℝ) * s)‖ +
+        2 * qftTruncationExpBound B₀ M (2 ^ t) T s Ru d +
+        qftDualSamplingExpBound B₀ M (2 ^ t) T s R δ + failErr)) := by
+  by_cases hbd : qftDualSamplingExpBound B₀ M (2 ^ t) T s R δ ≤ 1
+  · have hMpos : 0 < M :=
+      (Nat.cast_pos (α := ℝ)).mp (by linarith [mul_nonneg (norm_nonneg (matR B₀)⁻¹) hδ0])
+    have hn : 0 < n := Nat.pos_of_ne_zero fun h0 => by
+      subst h0
+      have hbot : intLattice B₀ = ⊥ := eq_bot_iff.mpr fun v _ =>
+        (Submodule.mem_bot ℤ).mpr (PiLp.ext fun i => i.elim0)
+      rw [hbot, ZLattice.minimum_bot] at hd
+      linarith
+    have hRuW : 2 * Ru < ((2 ^ t : ℕ) : ℝ) := by
+      have hB1 : (1 : ℝ) ≤ ‖matR B₀‖ := one_le_norm_matR_of_det_ne_zero hB₀ ⟨0, hn⟩
+      have hM1 : (1 : ℝ) ≤ (M : ℝ) := by exact_mod_cast hMpos
+      nlinarith [mul_le_mul_of_nonneg_right hM1 (hRu.trans (le_mul_of_one_le_left hRu hB1))]
+    have hnt : 0 + n * t ≤ W := by omega
+    let ψB : Qubits W := normalize (∑ p ∈ (finite_truncatedGaussianBall (n := n) M Ru d).toFinset,
+      (ballAmp M T s p : ℂ) • ket (inputState W (List.ofFn (encBallPair n t p))))
+    have hprod : ‖(Circuit.ofDyadicCodes W C).eval
+          (productGaussianInputState n t W T ((M : ℝ) * s)) -
+        (Circuit.ofDyadicCodes W (qftNDCodes t n)).eval
+          (embedState (blockEmb 0 hnt) (inputState W [])
+            (normalize (truncatedLatticeGaussianVec B₀ M t T s Ru d)))‖ ≤
+        2 * √((2 : ℝ) ^ n * Real.exp (-3 * π * Ru ^ 2 / (2 * T ^ 2)) +
+          (2 : ℝ) ^ n * Real.exp (-3 * π * d ^ 2 / (2 * s ^ 2))) + failErr := by
+      refine (norm_sub_le_norm_sub_add_norm_sub _ ((Circuit.ofDyadicCodes W C).eval ψB) _).trans ?_
+      rw [← map_sub, Circuit.norm_eval]
+      refine add_le_add ?_ (by simpa only [ψB, ballAmp, ofFn_encBallPair] using hball)
+      simpa only [ψB, ballAmp, ofFn_encBallPair] using
+        norm_productGaussianInputState_sub_normalize_ball_le hMpos (by omega) hT hs hRu hd0 hRuW
+          (by nlinarith [mul_nonneg (norm_nonneg (matR B₀)) hRu])
+    have htail : 2 * √((2 : ℝ) ^ n * Real.exp (-3 * π * Ru ^ 2 / (2 * T ^ 2)) +
+        (2 : ℝ) ^ n * Real.exp (-3 * π * d ^ 2 / (2 * s ^ 2))) ≤
+        qftTruncationExpBound B₀ M (2 ^ t) T s Ru d :=
+      mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (by
+        have h1 : 0 ≤ (2 : ℝ) ^ n * Real.exp (-3 * π * d ^ 2 / (2 * s ^ 2)) := by positivity
+        have h2 : 0 ≤ 4 * (2 * √2) ^ n * Real.exp (-3 * π * ((2 ^ t : ℕ) : ℝ) ^ 2 /
+            (64 * max s (T * ‖matR B₀‖) ^ 2 * (M : ℝ) ^ 2)) := by positivity
+        linarith)) zero_le_two
+    refine (closeTo_measureOut_qftDualDecode_of_norm_sub_le hB₀ hnt hT hs hRu hd0 hR hδ0 hδ1 hM
+      hprod hψ).mono (ENNReal.ofReal_le_ofReal ?_)
+    linarith [norm_normalize_truncatedLatticeGaussianVec_sub_le_exp hB₀ t hMpos hT hs hRu hd0 hd.le,
+      qftDualSamplingError_le_expBound hB₀ hMpos (Nat.two_pow_pos t) hT hs hR hδ0 hbd]
+  · intro E
+    have htr : 0 ≤ qftTruncationExpBound B₀ M (2 ^ t) T s Ru d :=
+      mul_nonneg zero_le_two (Real.sqrt_nonneg _)
+    refine (PMF.toOuterMeasure_le_one _ E).trans (le_trans ?_ le_add_self)
+    rw [← ENNReal.ofReal_one]
+    exact ENNReal.ofReal_le_ofReal (by
+      linarith [norm_nonneg (ψ - productGaussianInputState n t W T ((M : ℝ) * s)),
+        (norm_nonneg _).trans hball])
+
 private theorem exists_regevQuantumStepCoreCodes_partial {α : Type} {enc : α ↪ List Bool}
     {inst : α → AffineShiftInstance} {solve : α × List ℚ → List ℤ}
     (hinst : ComputableInPolyTime inst enc encAffineShiftInstance)
@@ -605,49 +727,30 @@ private theorem exists_regevQuantumStepCoreCodes_partial {α : Type} {enc : α �
     hle, fun a => wellFormed_coherentAffineQFTCodes (Nat.mul_le_mul_right _ (Nat.le_add_left _ _))
       (hle a) (hclsF a) (hclsG a), ?_⟩
   intro a n t M B₀ hinst_eq hB₀ T s Ru d R δ hT hs hRu hd0 hd hnoWrap hR hδ0 hδ1 hM W hW ψ hψ
-  by_cases hbd : qftDualSamplingExpBound B₀ M (2 ^ t) T s R δ ≤ 1
-  · have hMpos : 0 < M :=
-      (Nat.cast_pos (α := ℝ)).mp (by linarith [mul_nonneg (norm_nonneg (matR B₀)⁻¹) hδ0])
-    have hW' : (n + n) * t + n * t ≤ W := by
-      simpa only [hinst_eq, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix] using
-        (hle a).trans hW
-    have hnt : 0 + n * t ≤ W := by omega
-    let PFG (I : AffineShiftInstance) : Prop :=
-      ∀ (x : BitString ((I.basis.numCols + I.basis.numRows) * I.bitWidth))
-        (y : BitString (I.basis.numRows * I.bitWidth)),
-        (Circuit.ofCodes W (F a)).eval (ket (inputState W (List.ofFn x ++ List.ofFn y))) =
-          ket (inputState W (List.ofFn x ++ List.ofFn (y + BitString.ofList _
-            (affineShiftModPow2Bits I (List.ofFn x))))) ∧
-        (Circuit.ofCodes W (G a)).eval (ket (inputState W (List.ofFn x ++ List.ofFn y))) =
-          ket (inputState W (List.ofFn (x + BitString.ofList _
-            (bddUncomputeBits I (fun tgt => solve (a, tgt)) (List.ofFn y))) ++ List.ofFn y))
-    have hFG : PFG ⟨t, (M : ℤ), RowTable.ofMatrix B₀⟩ :=
-      Eq.ndrec (motive := PFG) (fun x y => ⟨hFket a W hW x y, hGket a W hW x y⟩) hinst_eq
-    dsimp +instances only [PFG, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix] at hFG
-    simp only [hinst_eq, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix]
-    have hunc := norm_eval_coherentAffineQFTCodes_productGaussian_sub_le hB₀ hMpos hW' hnt
-      (fun x y => (hFG x y).1) (fun u v => (hFG u v).2) hT hs hRu hd0 hd hnoWrap
-    have htail : 2 * √((2 : ℝ) ^ n * Real.exp (-3 * π * Ru ^ 2 / (2 * T ^ 2)) +
-        (2 : ℝ) ^ n * Real.exp (-3 * π * d ^ 2 / (2 * s ^ 2))) ≤
-        qftTruncationExpBound B₀ M (2 ^ t) T s Ru d := by
-      refine mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) zero_le_two
-      have h1 : 0 ≤ (2 : ℝ) ^ n * Real.exp (-3 * π * d ^ 2 / (2 * s ^ 2)) := by positivity
-      have h2 : 0 ≤ 4 * (2 * √2) ^ n * Real.exp (-3 * π * ((2 ^ t : ℕ) : ℝ) ^ 2 /
-          (64 * max s (T * ‖matR B₀‖) ^ 2 * (M : ℝ) ^ 2)) := by positivity
-      linarith
-    refine (closeTo_measureOut_qftDualDecode_of_norm_sub_le hB₀ hnt hT hs hRu hd0 hR hδ0 hδ1 hM
-      hunc hψ).mono (ENNReal.ofReal_le_ofReal ?_)
-    linarith [norm_normalize_truncatedLatticeGaussianVec_sub_le_exp hB₀ t hMpos hT hs hRu hd0 hd.le,
-      qftDualSamplingError_le_expBound hB₀ hMpos (Nat.two_pow_pos t) hT hs hR hδ0 hbd]
-  · intro E
-    have htr : 0 ≤ qftTruncationExpBound B₀ M (2 ^ t) T s Ru d :=
-      mul_nonneg zero_le_two (Real.sqrt_nonneg _)
-    have hbm : 0 ≤ √2 * √(bddBallBadMass B₀ M (2 ^ t) T s Ru d (fun tgt => solve (a, tgt))) := by
-      positivity
-    refine (PMF.toOuterMeasure_le_one _ E).trans (le_trans ?_ le_add_self)
-    rw [← ENNReal.ofReal_one]
-    exact ENNReal.ofReal_le_ofReal
-      (by linarith [norm_nonneg (ψ - productGaussianInputState n t W T ((M : ℝ) * s))])
+  have hMpos : 0 < M :=
+    (Nat.cast_pos (α := ℝ)).mp (by linarith [mul_nonneg (norm_nonneg (matR B₀)⁻¹) hδ0])
+  have hW' : (n + n) * t + n * t ≤ W := by
+    simpa only [hinst_eq, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix] using
+      (hle a).trans hW
+  let PFG (I : AffineShiftInstance) : Prop :=
+    ∀ (x : BitString ((I.basis.numCols + I.basis.numRows) * I.bitWidth))
+      (y : BitString (I.basis.numRows * I.bitWidth)),
+      (Circuit.ofCodes W (F a)).eval (ket (inputState W (List.ofFn x ++ List.ofFn y))) =
+        ket (inputState W (List.ofFn x ++ List.ofFn (y + BitString.ofList _
+          (affineShiftModPow2Bits I (List.ofFn x))))) ∧
+      (Circuit.ofCodes W (G a)).eval (ket (inputState W (List.ofFn x ++ List.ofFn y))) =
+        ket (inputState W (List.ofFn (x + BitString.ofList _
+          (bddUncomputeBits I (fun tgt => solve (a, tgt)) (List.ofFn y))) ++ List.ofFn y))
+  have hFG : PFG ⟨t, (M : ℤ), RowTable.ofMatrix B₀⟩ :=
+    Eq.ndrec (motive := PFG) (fun x y => ⟨hFket a W hW x y, hGket a W hW x y⟩) hinst_eq
+  dsimp +instances only [PFG, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix] at hFG
+  simp only [hinst_eq, RowTable.numCols_ofMatrix, RowTable.numRows_ofMatrix]
+  exact closeTo_measureOut_qftDualDecode_of_ball_sub_le hB₀ hW' hT hs hRu hd0 hd hnoWrap hR hδ0 hδ1
+    hM
+    (by
+      simpa only [ballAmp, ofFn_encBallPair] using
+        norm_eval_coherentAffineQFTCodes_ball_sub_le hB₀ hMpos hW' (by omega)
+          (fun x y => (hFG x y).1) (fun u v => (hFG u v).2) hd hnoWrap) hψ
 
 /-! ### 3. Primal basis-coordinate readout and compiled `GateCode` quantum step -/
 
@@ -804,11 +907,143 @@ private theorem closeTo_compiled_primalCoords {n t M m invEps W : ℕ}
   rw [ENNReal.ofReal_add (nonneg_of_one_le_natCast_mul hεc) hεs]
   exact hcomp.trans hdyad
 
+private theorem closeTo_compiled_primalCoords_of_dual {n M t m invEps W : ℕ}
+    {B : Matrix (Fin n) (Fin n) ℤ} (hB : B.det ≠ 0) (hnt : n * t ≤ m)
+    {gs : List DyadicGateCode} (hgs : ∀ g ∈ gs, g.WellFormed m)
+    (hW : dyadicCompileWidth m (dyadicCompilePrec invEps gs.length) ≤ W)
+    {s' ε_comp ε_step : ℝ} (hs' : 0 < s') (hεc : 1 ≤ (invEps : ℝ) * ε_comp) (hεs : 0 ≤ ε_step)
+    {ψ : Qubits m} (hψ : ‖ψ‖ = 1)
+    (hdual :
+      let B₀ := scaledDualBasis B
+      let s₀ := |(B.det : ℝ)| / (√2 * s')
+      letI : IsZLattice ℝ (intLattice B₀) := isZLattice_intLattice (det_scaledDualBasis_ne_zero hB)
+      letI : DiscreteTopology
+          (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀)) :=
+        discreteTopology_dualSubmodule _
+      CloseTo
+        (measureOut ((Circuit.ofDyadicCodes m gs).eval ψ) (by rw [Circuit.norm_eval, hψ])
+          (fun y => qftDualDecode B₀ (det_scaledDualBasis_ne_zero hB) M (2 ^ t)
+            (bitsEquivZModVec t n (BitString.ofList (n * t) (List.ofFn y)))))
+        (discreteGaussian (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀))
+          (1 / (√2 * s₀)) (by
+            have : 0 < |(B.det : ℝ)| := abs_pos.mpr (Int.cast_ne_zero.mpr hB)
+            positivity) 0) (ENNReal.ofReal ε_step)) :
+    CloseTo
+      (measureOut
+        ((Circuit.ofCodes W (compileDyadicCodesInvEps m invEps gs)).eval
+          (embedRealEncode ((le_dyadicCompileWidth m _).trans hW) ψ))
+        (by rw [Circuit.norm_eval, norm_embedRealEncode, hψ])
+        (fun y => qftDualDecodeCoordsBits
+          ⟨t, (M : ℤ), scaledDualIntTable (RowTable.ofMatrix B)⟩ (List.ofFn y)))
+      ((discreteGaussian (intLattice B) s' hs' 0).map
+        fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j)
+      (ENNReal.ofReal (ε_comp + ε_step)) :=
+  closeTo_compiled_primalCoords B hnt hgs hW hψ hεc hεs
+    (closeTo_primalCoords_of_dual hB hs' (by rw [Circuit.norm_eval, hψ]) hdual)
+
 private theorem stepExpSum_nonneg {n M Q : ℕ} (B₀ : Matrix (Fin n) (Fin n) ℤ)
     {T s Ru d R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 ≤ δ) :
     0 ≤ 2 * qftTruncationExpBound B₀ M Q T s Ru d + qftDualSamplingExpBound B₀ M Q T s R δ :=
   add_nonneg (mul_nonneg zero_le_two (mul_nonneg zero_le_two (Real.sqrt_nonneg _)))
     (qftDualSamplingExpBound_nonneg B₀ hR hδ)
+
+/-- Compile any uniform polynomial-time `DyadicGateCode` dual-lattice Regev step core family
+`(wCore, core)` paired with a `DyadicGateCode` state-preparation family `(wPrep, prep)` into a
+native `{H, NOT, CNOT, Toffoli}` `GateCode` primal basis-coordinate sampling circuit family. -/
+-- game-spelling: exempt[ennreal-in-signature] (CloseTo uses ℝ≥0∞; matches RegevQuantumStepCompiled)
+theorem exists_regevStepCompiledPrimal_of_core {α : Type} {enc : α ↪ List Bool}
+    {inst : α → AffineShiftInstance} {wCore : α → ℕ} {core : α → List DyadicGateCode}
+    {wPrep : α → ℕ} {prep : α → List DyadicGateCode} {invEps : α → ℕ}
+    (hwCore : ComputableInPolyTime wCore enc encUnary)
+    (hcore : ComputableInPolyTime core enc (encList encDyadicGateCode))
+    (hleCore : ∀ a, ((inst a).basis.numRows + (inst a).basis.numRows) * (inst a).bitWidth +
+      (inst a).basis.numRows * (inst a).bitWidth ≤ wCore a)
+    (hWFCore : ∀ a, ∀ g ∈ core a, g.WellFormed (wCore a))
+    (hwPrep : ComputableInPolyTime wPrep enc encUnary)
+    (hprep : ComputableInPolyTime prep enc (encList encDyadicGateCode))
+    (hprepWF : ∀ a, ∀ g ∈ prep a, g.WellFormed (wPrep a))
+    (hinvEps : ComputableInPolyTime invEps enc encUnary) :
+    ∃ (w : α → ℕ) (G : α → List GateCode),
+      ComputableInPolyTime w enc encUnary ∧
+      ComputableInPolyTime G enc (encList encGateCode) ∧
+      (∀ a, wPrep a + 1 ≤ w a ∧
+        ((inst a).basis.numRows + (inst a).basis.numRows) * (inst a).bitWidth +
+          (inst a).basis.numRows * (inst a).bitWidth + 1 ≤ w a) ∧
+      (∀ a, ∀ g ∈ G a, g.WellFormed (w a)) ∧
+      ∀ (a : α) {n t M : ℕ} {B : Matrix (Fin n) (Fin n) ℤ} (hB : B.det ≠ 0),
+        (n + n) * t ≤ wPrep a →
+        ∀ {T s' Ru d R δ ε_prep ε_comp failErr : ℝ} (hs' : 0 < s'),
+          let B₀ := scaledDualBasis B
+          let s₀ := |(B.det : ℝ)| / (√2 * s')
+          let w₀ := max (wPrep a) (wCore a)
+          0 ≤ R → 0 ≤ δ → 0 ≤ failErr →
+          ‖(Circuit.ofDyadicCodes (wPrep a) (prep a)).run (inputState (wPrep a) []) -
+            productGaussianInputState n t (wPrep a) T ((M : ℝ) * s₀)‖ ≤ ε_prep →
+          1 ≤ (invEps a : ℝ) * ε_comp →
+          (letI : IsZLattice ℝ (intLattice B₀) :=
+              isZLattice_intLattice (det_scaledDualBasis_ne_zero hB)
+           letI : DiscreteTopology
+               (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀)) :=
+             discreteTopology_dualSubmodule (intLattice B₀)
+           let ψ := (Circuit.ofDyadicCodes w₀ (prep a)).run (inputState w₀ [])
+           CloseTo
+             (measureOut ((Circuit.ofDyadicCodes w₀ (core a)).eval ψ)
+               (by rw [Circuit.norm_eval, Circuit.norm_run])
+               (fun y => qftDualDecode B₀ (det_scaledDualBasis_ne_zero hB) M (2 ^ t)
+                 (bitsEquivZModVec t n (BitString.ofList (n * t) (List.ofFn y)))))
+             (discreteGaussian
+               (dualSubmodule (innerₗ (EuclideanSpace ℝ (Fin n))) (intLattice B₀))
+               (1 / (√2 * s₀)) (by
+                 have : 0 < s₀ := div_pos (abs_pos.mpr (Int.cast_ne_zero.mpr hB)) (by positivity)
+                 positivity) 0)
+             (ENNReal.ofReal (‖ψ - productGaussianInputState n t w₀ T ((M : ℝ) * s₀)‖ +
+               2 * qftTruncationExpBound B₀ M (2 ^ t) T s₀ Ru d +
+               qftDualSamplingExpBound B₀ M (2 ^ t) T s₀ R δ + failErr))) →
+          ∀ W, w a ≤ W →
+            CloseTo
+              (measureOut ((Circuit.ofCodes W (G a)).run (inputState W []))
+                (Circuit.norm_run _ _)
+                (fun y => qftDualDecodeCoordsBits
+                  ⟨t, (M : ℤ), scaledDualIntTable (RowTable.ofMatrix B)⟩ (List.ofFn y)))
+              ((discreteGaussian (intLattice B) s' hs' 0).map
+                fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j)
+              (ENNReal.ofReal (ε_comp + ε_prep +
+                2 * qftTruncationExpBound B₀ M (2 ^ t) T s₀ Ru d +
+                qftDualSamplingExpBound B₀ M (2 ^ t) T s₀ R δ + failErr)) := by
+  let w₀ (a : α) : ℕ := max (wPrep a) (wCore a)
+  let C (a : α) : List DyadicGateCode := prep a ++ core a
+  have hw₀ := ComputableInPolyTime.unary_max' hwPrep hwCore
+  have hC : ComputableInPolyTime C enc (encList encDyadicGateCode) := by polytime [C]
+  have hCWF (a : α) (g) (hg : g ∈ C a) : g.WellFormed (w₀ a) := (List.mem_append.mp hg).elim
+    (fun h => DyadicGateCode.shift_zero g ▸
+      (hprepWF a g h).shift (offset := 0) (by dsimp [w₀]; omega))
+    (fun h => DyadicGateCode.shift_zero g ▸
+      (hWFCore a g h).shift (offset := 0) (by dsimp [w₀]; omega))
+  refine ⟨fun a => dyadicCompileWidth (w₀ a) (dyadicCompilePrec (invEps a) (C a).length),
+    fun a => compileDyadicCodesInvEps (w₀ a) (invEps a) (C a),
+    computableInPolyTime_dyadicCompileWidthInvEps hw₀ hinvEps hC,
+    computableInPolyTime_compileDyadicCodesInvEps hw₀ hinvEps hC, fun a =>
+      ⟨(Nat.add_le_add_right (le_max_left _ _) 1).trans (le_dyadicCompileWidth _ _),
+        (Nat.add_le_add_right ((hleCore a).trans (le_max_right _ _)) 1).trans
+          (le_dyadicCompileWidth _ _)⟩,
+    fun a => wellFormed_compileDyadicCodesInvEps (hCWF a) le_rfl, ?_⟩
+  intro a n t M B hB hntP T s' Ru d R δ ε_prep ε_comp failErr hs' B₀ s₀ w₀' hR hδ0 hfail0
+    hεp hεc hdual W hW
+  dsimp only [w₀'] at hdual
+  rw [norm_run_sub_productGaussian_widen (hprepWF a) hntP (le_max_left _ _)] at hdual
+  rw [add_assoc ε_comp, add_assoc ε_comp, add_assoc ε_comp]
+  simpa only [Circuit.run, embedRealEncode_ket_inputState ((le_dyadicCompileWidth _ _).trans hW)
+      (show ([] : List Bool).length ≤ w₀ a from Nat.zero_le _)] using
+    closeTo_compiled_primalCoords_of_dual hB
+      ((Nat.mul_le_mul_right t (Nat.le_add_left n n)).trans (hntP.trans (le_max_left _ _)))
+      (hCWF a) hW hs' hεc
+      (by linarith [(norm_nonneg _).trans hεp,
+        stepExpSum_nonneg (M := M) (Q := 2 ^ t) (T := T) (s := s₀) (Ru := Ru) (d := d) B₀ hR hδ0])
+      (norm_ket (inputState (w₀ a) []))
+      (by
+        simpa only [Circuit.run, show C a = prep a ++ core a from rfl,
+          Circuit.ofDyadicCodes_append, Circuit.eval_append] using
+          hdual.mono (ENNReal.ofReal_le_ofReal (by linarith)))
 
 /-- **Uniform polynomial-time compiled native `GateCode` primal quantum BDD-to-DGS step (pointwise
 partial-failure bound, parameterized by `prep`)**: intermediate step toward `#1213`. Given a
@@ -868,64 +1103,22 @@ theorem exists_regevQuantumStepCompiledPrimal_of_prep {α : Type} {enc : α ↪ 
                   qftDualSamplingExpBound B₀ M (2 ^ t) T s₀ R δ +
                   √2 * √(bddBallBadMass B₀ M (2 ^ t) T s₀ Ru d
                     (fun tgt => solve (a, tgt))))) := by
-  let dualInst : α → AffineShiftInstance := fun a =>
+  let dualInst (a : α) : AffineShiftInstance :=
     ⟨(inst a).bitWidth, (inst a).scale, scaledDualIntTable (inst a).basis⟩
   obtain ⟨wCore, core, hwCore, hcore, hleCore, hWFCore, hsemCore⟩ :=
     exists_regevQuantumStepCoreCodes_partial (inst := dualInst) (by polytime [dualInst]) hsolve
-  let w₀ : α → ℕ := fun a => max (wPrep a) (wCore a)
-  let C : α → List DyadicGateCode := fun a => prep a ++ core a
-  have hw₀ := ComputableInPolyTime.unary_max' hwPrep hwCore
-  have hC : ComputableInPolyTime C enc (encList encDyadicGateCode) := by polytime [C]
-  have hCWF (a : α) (g) (hg : g ∈ C a) : g.WellFormed (max (wPrep a) (wCore a)) := by
-    rcases List.mem_append.mp hg with hg | hg
-    · exact DyadicGateCode.shift_zero g ▸ (hprepWF a g hg).shift (by omega)
-    · exact DyadicGateCode.shift_zero g ▸ (hWFCore a g hg).shift (by omega)
-  let w : α → ℕ := fun a => dyadicCompileWidth (w₀ a) (dyadicCompilePrec (invEps a) (C a).length)
-  let G : α → List GateCode := fun a => compileDyadicCodesInvEps (w₀ a) (invEps a) (C a)
-  refine ⟨w, G, computableInPolyTime_dyadicCompileWidthInvEps hw₀ hinvEps hC,
-    computableInPolyTime_compileDyadicCodesInvEps hw₀ hinvEps hC, fun a => ?_,
-    fun a => wellFormed_compileDyadicCodesInvEps (hCWF a) le_rfl, ?_⟩
-  · have htab := scaledDualIntTable_of_entry (T := (inst a).basis) rfl
-      (B := Matrix.of fun i j => (inst a).basis.entry i.val j.val) (fun _ _ => rfl)
-    have h1 : w₀ a + 1 ≤ w a := le_dyadicCompileWidth _ _
-    have h2 : ((inst a).basis.numRows + (inst a).basis.numRows) * (inst a).bitWidth +
-        (inst a).basis.numRows * (inst a).bitWidth ≤ wCore a := by
+  obtain ⟨w, G, hw, hG, hle, hWF, hsem⟩ := exists_regevStepCompiledPrimal_of_core (inst := inst)
+    hwCore hcore (fun a => by
+      have htab := scaledDualIntTable_of_entry (T := (inst a).basis) rfl
+        (B := Matrix.of fun i j => (inst a).basis.entry i.val j.val) fun _ _ => rfl
       simpa only [dualInst, htab, RowTable.numRows_ofMatrix, RowTable.numCols_ofMatrix] using
-        hleCore a
-    exact ⟨(Nat.add_le_add_right (le_max_left _ _) 1).trans h1,
-      (Nat.add_le_add_right (h2.trans (le_max_right _ _)) 1).trans h1⟩
-  · intro a n t M B hinst_eq hB hntP T s' Ru d R δ ε_prep ε_comp hT hs' hRu hd0 B₀ s₀ hd hnoWrap
-      hR hδ0 hδ1 hM hεp hεc W hW
-    have hs₀ : 0 < s₀ := div_pos (abs_pos.mpr (Int.cast_ne_zero.mpr hB)) (by positivity)
-    have hdual_eq : dualInst a = ⟨t, (M : ℤ), RowTable.ofMatrix B₀⟩ := by
-      simp only [dualInst, hinst_eq, scaledDualIntTable_ofMatrix, B₀]
-    have hnt_w₀ : n * t ≤ w₀ a :=
-      (Nat.mul_le_mul_right t (Nat.le_add_left n n)).trans (hntP.trans (le_max_left _ _))
-    have hdual := hsemCore a hdual_eq (det_scaledDualBasis_ne_zero hB) hT hs₀ hRu hd0 hd hnoWrap
-      hR hδ0 hδ1 hM (w₀ a) (le_max_right _ _)
-      (Circuit.norm_run (Circuit.ofDyadicCodes (w₀ a) (prep a)) (inputState (w₀ a) []))
-    rw [norm_run_sub_productGaussian_widen (hprepWF a) hntP (le_max_left _ _)] at hdual
-    have hrun : (Circuit.ofDyadicCodes (w₀ a) (C a)).eval (ket (inputState (w₀ a) [])) =
-        (Circuit.ofDyadicCodes (w₀ a) (core a)).eval
-          ((Circuit.ofDyadicCodes (w₀ a) (prep a)).run (inputState (w₀ a) [])) := by
-      rw [Circuit.run, show C a = prep a ++ core a from rfl, Circuit.ofDyadicCodes_append,
-        Circuit.eval_append]
-    set ε_step := ε_prep + 2 * qftTruncationExpBound B₀ M (2 ^ t) T s₀ Ru d +
-      qftDualSamplingExpBound B₀ M (2 ^ t) T s₀ R δ +
-      √2 * √(bddBallBadMass B₀ M (2 ^ t) T s₀ Ru d (fun tgt => solve (a, tgt)))
-    have hdyad := closeTo_primalCoords_of_dual hB hs' (by rw [Circuit.norm_eval, Circuit.norm_run])
-      (hdual.mono (ENNReal.ofReal_le_ofReal (by linarith : _ ≤ ε_step)))
-    have hstep_nn : 0 ≤ ε_step := by
-      have hbm : 0 ≤ √2 * √(bddBallBadMass B₀ M (2 ^ t) T s₀ Ru d (fun tgt => solve (a, tgt))) := by
-        positivity
-      linarith [(norm_nonneg _).trans hεp,
-        stepExpSum_nonneg (M := M) (Q := 2 ^ t) (T := T) (s := s₀) (Ru := Ru) (d := d) B₀ hR hδ0]
-    have hres := closeTo_compiled_primalCoords B hnt_w₀ (hCWF a) hW
-      (norm_ket (inputState (w₀ a) [])) hεc hstep_nn (by simpa only [hrun] using hdyad)
-    simp only [embedRealEncode_ket_inputState ((le_dyadicCompileWidth _ _).trans hW)
-      (show ([] : List Bool).length ≤ w₀ a from Nat.zero_le _)] at hres
-    simp only [Circuit.run, G]
-    exact hres.mono (ENNReal.ofReal_le_ofReal (by linarith))
+        hleCore a) hWFCore hwPrep hprep hprepWF hinvEps
+  refine ⟨w, G, hw, hG, hle, hWF, fun a _ _ _ B hinst_eq hB hntP _ _ _ _ _ _ _ _ hT hs' hRu hd0
+      hd hnoWrap hR hδ0 hδ1 hM hεp hεc W hW => hsem a hB hntP hs' hR hδ0 (by positivity) hεp hεc
+      (hsemCore a (by simp only [dualInst, hinst_eq, scaledDualIntTable_ofMatrix])
+        (det_scaledDualBasis_ne_zero hB) hT
+        (div_pos (abs_pos.mpr (Int.cast_ne_zero.mpr hB)) (by positivity))
+        hRu hd0 hd hnoWrap hR hδ0 hδ1 hM _ (le_max_right _ _) (Circuit.norm_run _ _)) W hW⟩
 
 /-- **Probabilistic-BDD `PMF.bind` corollary of `exists_regevQuantumStepCompiledPrimal_of_prep`**:
 intermediate step toward `#1213`. Produces a single polynomial-time uniform, well-formed native

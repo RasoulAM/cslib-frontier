@@ -14,6 +14,8 @@ public import CslibFrontier.Crypto.Computational.Lattice.RegevQuantumStepCompile
 public import CslibFrontier.Crypto.Computational.Lattice.RegevStepParams
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Computational.Lattice.SampleDPolyTime
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Probability.PMF.Expect
@@ -231,6 +233,8 @@ enc_structure enc (α : Type) (encCtx : α ↪ List Bool) : QuantumDGSRound α w
 
 end QuantumDGSRound
 
+open scoped QuantumDGSRound
+
 private theorem dualLiftRounds_mono (T : IntTable) {d₁ d₂ : ℚ} (hd₁ : 0 ≤ d₁) (hle : d₁ ≤ d₂) :
     dualLiftRounds T d₁ ≤ dualLiftRounds T d₂ := by
   unfold dualLiftRounds
@@ -387,6 +391,75 @@ resulting basis-coordinate lists via `List.ofFn`. -/
   (PMF.iid (regevDGSStepSample (coinLen pool) (width pool) (gates pool) decodeInst) poolSize).map
     List.ofFn
 
+/-- Generic pool-reuse `CloseTo` averaging bound for `regevDGSNextPool` over an arbitrary
+`[0, 1]`-valued per-`(pool, coins)` error mass `mass` whose expected square root over the joint
+`(pool, coins)` distribution is at most `√δ_bdd`. -/
+-- game-spelling: exempt[ennreal-in-signature] (CloseTo uses ℝ≥0∞; matches QuantumDGSPool)
+theorem closeTo_bind_regevDGSNextPool_of_sqrt_mass
+    (μ_pool : PMF (List (List ℤ))) (ν_ideal : PMF (List ℤ)) (poolSize : ℕ)
+    (coinLen : List (List ℤ) → ℕ)
+    (width : List (List ℤ) → List Bool → ℕ)
+    (gates : List (List ℤ) → List Bool → List GateCode)
+    (decodeInst : AffineShiftInstance)
+    {ε_base δ_bdd : ℝ} (hε : 0 ≤ ε_base)
+    (mass : List (List ℤ) → List Bool → ℝ)
+    (hmass1 : ∀ pool coins, mass pool coins ≤ 1)
+    (hrun : ∀ pool ∈ μ_pool.support, ∀ coins ∈ (BitString.uniformList (coinLen pool)).support,
+      CloseTo
+        (measureOut
+          ((Circuit.ofCodes (width pool coins) (gates pool coins)).run
+            (inputState (width pool coins) []))
+          (Circuit.norm_run _ _)
+          (fun y => qftDualDecodeCoordsBits decodeInst (List.ofFn y)))
+        ν_ideal
+        (ENNReal.ofReal (ε_base + √2 * √(mass pool coins))))
+    (hsqrt : (∑' p : List (List ℤ) × List Bool,
+        ((μ_pool.bind fun pool => (BitString.uniformList (coinLen pool)).map (pool, ·)) p).toReal *
+          √(mass p.1 p.2)) ≤ √δ_bdd) :
+    CloseTo (μ_pool.bind (regevDGSNextPool poolSize coinLen width gates decodeInst))
+      ((PMF.iid ν_ideal poolSize).map List.ofFn)
+      (ENNReal.ofReal ((poolSize : ℝ) * (ε_base + √2 * √δ_bdd))) := by
+  let joint := μ_pool.bind fun pool => (BitString.uniformList (coinLen pool)).map (pool, ·)
+  let errR (p : List (List ℤ) × List Bool) : ℝ := ε_base + √2 * √(mass p.1 p.2)
+  have hpool : ∀ pool ∈ μ_pool.support,
+      CloseTo (regevDGSNextPool poolSize coinLen width gates decodeInst pool)
+        ((PMF.iid ν_ideal poolSize).map List.ofFn)
+        ((poolSize : ℝ≥0∞) *
+          ∑' coins, BitString.uniformList (coinLen pool) coins *
+            ENNReal.ofReal (errR (pool, coins))) := fun pool hp => by
+    have h1 := CloseTo.bind_right_tsum (BitString.uniformList (coinLen pool))
+      (g := fun _ => ν_ideal) (hrun pool hp)
+    rw [PMF.bind_const] at h1
+    exact (h1.iid poolSize).map List.ofFn
+  have hmix := CloseTo.bind_right_tsum μ_pool
+    (g := fun _ => (PMF.iid ν_ideal poolSize).map List.ofFn) hpool
+  rw [PMF.bind_const] at hmix
+  refine hmix.mono ?_
+  have hpull : (∑' pool, μ_pool pool * ((poolSize : ℝ≥0∞) *
+      ∑' coins, BitString.uniformList (coinLen pool) coins *
+        ENNReal.ofReal (errR (pool, coins)))) =
+      (poolSize : ℝ≥0∞) * ∑' p, joint p * ENNReal.ofReal (errR p) := by
+    simp_rw [mul_left_comm (μ_pool _) (poolSize : ℝ≥0∞), ENNReal.tsum_mul_left]
+    rw [PMF.tsum_bind_mul]
+    simp_rw [PMF.tsum_map_mul]
+  rw [hpull, ENNReal.ofReal_mul (Nat.cast_nonneg poolSize), ENNReal.ofReal_natCast]
+  refine mul_le_mul_of_nonneg_left ?_ zero_le
+  have hsum_sq : Summable fun p => (joint p).toReal * √(mass p.1 p.2) :=
+    PMF.summable_toReal_mul_of_abs_le joint _ (C := 1) fun p _ =>
+      (abs_of_nonneg (Real.sqrt_nonneg _)).trans_le (Real.sqrt_le_one.mpr (hmass1 p.1 p.2))
+  have hsum_err : Summable fun p => (joint p).toReal * errR p := by
+    simpa only [errR, mul_add, mul_left_comm _ √2] using
+      ((PMF.summable_toReal joint).mul_right ε_base).add (hsum_sq.mul_left √2)
+  have hterm (p : List (List ℤ) × List Bool) :
+      joint p * ENNReal.ofReal (errR p) = ENNReal.ofReal ((joint p).toReal * errR p) := by
+    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (joint.apply_ne_top p)]
+  simp_rw [hterm]
+  rw [← ENNReal.ofReal_tsum_of_nonneg
+    (fun p => mul_nonneg ENNReal.toReal_nonneg (add_nonneg hε (by positivity))) hsum_err]
+  refine ENNReal.ofReal_le_ofReal ?_
+  rw [PMF.tsum_toReal_mul_affine joint ε_base √2 hsum_sq]
+  linarith [mul_le_mul_of_nonneg_left hsqrt (Real.sqrt_nonneg 2)]
+
 /-- **Pool-reuse `CloseTo` bound for `regevDGSNextPool`:** if, for every supported pool `pool` and
 every coin tape `coins` of length `coinLen pool`, the single compiled `GateCode` execution is
 within `ε_base + √2 * √(bddBallBadMass ... (solve pool coins))` of `ν_ideal` (with `0 ≤ ε_base`),
@@ -425,54 +498,13 @@ theorem closeTo_bind_regevDGSNextPool_of_bdd_prob {n : ℕ}
               (affineLatticeShift B₀ M Q u z))).getD i.val 0)}).toReal ≤ δ_bdd) :
     CloseTo (μ_pool.bind (regevDGSNextPool poolSize coinLen width gates decodeInst))
       ((PMF.iid ν_ideal poolSize).map List.ofFn)
-      (ENNReal.ofReal ((poolSize : ℝ) * (ε_base + √2 * √δ_bdd))) := by
-  let joint := μ_pool.bind fun pool => (BitString.uniformList (coinLen pool)).map (pool, ·)
-  let errR (p : List (List ℤ) × List Bool) : ℝ :=
-    ε_base + √2 * √(bddBallBadMass B₀ M Q T s Ru d (solve p.1 p.2))
-  have hpool : ∀ pool ∈ μ_pool.support,
-      CloseTo (regevDGSNextPool poolSize coinLen width gates decodeInst pool)
-        ((PMF.iid ν_ideal poolSize).map List.ofFn)
-        ((poolSize : ℝ≥0∞) *
-          ∑' coins, BitString.uniformList (coinLen pool) coins *
-            ENNReal.ofReal (errR (pool, coins))) := fun pool hp => by
-    have h1 := CloseTo.bind_right_tsum (BitString.uniformList (coinLen pool))
-      (g := fun _ => ν_ideal) (hrun pool hp)
-    rw [PMF.bind_const] at h1
-    exact (h1.iid poolSize).map List.ofFn
-  have hmix := CloseTo.bind_right_tsum μ_pool
-    (g := fun _ => (PMF.iid ν_ideal poolSize).map List.ofFn) hpool
-  rw [PMF.bind_const] at hmix
-  refine hmix.mono ?_
-  have hpull : (∑' pool, μ_pool pool * ((poolSize : ℝ≥0∞) *
-      ∑' coins, BitString.uniformList (coinLen pool) coins *
-        ENNReal.ofReal (errR (pool, coins)))) =
-      (poolSize : ℝ≥0∞) * ∑' p, joint p * ENNReal.ofReal (errR p) := by
-    simp_rw [mul_left_comm (μ_pool _) (poolSize : ℝ≥0∞), ENNReal.tsum_mul_left]
-    rw [PMF.tsum_bind_mul]
-    simp_rw [PMF.tsum_map_mul]
-  rw [hpull, ENNReal.ofReal_mul (Nat.cast_nonneg poolSize), ENNReal.ofReal_natCast]
-  refine mul_le_mul_of_nonneg_left ?_ zero_le
-  have herr_nn (p : List (List ℤ) × List Bool) : 0 ≤ errR p := add_nonneg hε (by positivity)
-  have hsum_sq : Summable fun p =>
-      (joint p).toReal * √(bddBallBadMass B₀ M Q T s Ru d (solve p.1 p.2)) :=
-    PMF.summable_toReal_mul_of_abs_le joint _ (C := 1) fun p _ =>
-      (abs_of_nonneg (Real.sqrt_nonneg _)).trans_le
-        (Real.sqrt_le_one.mpr (bddBallBadMass_le_one ..))
-  have hsum_err : Summable fun p => (joint p).toReal * errR p := by
-    simpa only [errR, mul_add, mul_left_comm _ √2] using
-      ((PMF.summable_toReal joint).mul_right ε_base).add (hsum_sq.mul_left √2)
-  have hterm (p : List (List ℤ) × List Bool) :
-      joint p * ENNReal.ofReal (errR p) = ENNReal.ofReal ((joint p).toReal * errR p) := by
-    rw [ENNReal.ofReal_mul ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (joint.apply_ne_top p)]
-  simp_rw [hterm]
-  rw [← ENNReal.ofReal_tsum_of_nonneg
-    (fun p => mul_nonneg ENNReal.toReal_nonneg (herr_nn p)) hsum_err]
-  refine ENNReal.ofReal_le_ofReal ?_
-  dsimp only [errR]
-  rw [PMF.tsum_toReal_mul_affine joint ε_base √2 hsum_sq]
-  have hj := tsum_toReal_mul_sqrt_bddBallBadMass_le joint B₀ M Q T s Ru d
-    (fun p => solve p.1 p.2) hfail
-  linarith [mul_le_mul_of_nonneg_left hj (Real.sqrt_nonneg 2)]
+      (ENNReal.ofReal ((poolSize : ℝ) * (ε_base + √2 * √δ_bdd))) :=
+  closeTo_bind_regevDGSNextPool_of_sqrt_mass μ_pool ν_ideal poolSize coinLen width gates decodeInst
+    hε (fun pool coins => bddBallBadMass B₀ M Q T s Ru d (solve pool coins))
+    (fun _ _ => bddBallBadMass_le_one ..) hrun
+    (tsum_toReal_mul_sqrt_bddBallBadMass_le
+      (μ_pool.bind fun pool => (BitString.uniformList (coinLen pool)).map (pool, ·))
+      B₀ M Q T s Ru d (fun p => solve p.1 p.2) hfail)
 
 /-- **Additive `CloseTo` induction for iterative pool-reuse quantum `DGS`:** starting from an
 initial pool distribution `μ₀` within `poolSize * δ₀` of `poolSize` i.i.d. draws from `ideal 0`, if
@@ -578,6 +610,144 @@ theorem closeTo_regevDGSInitPool {n : ℕ} {inp : QuantumDGSInput}
   rw [regevDGSInitPool, hbasis, RowTable.numRows_ofMatrix,
     ENNReal.ofReal_mul (Nat.cast_nonneg _), ENNReal.ofReal_natCast]
   exact (hbase.iid inp.poolSize).map List.ofFn
+
+/-- Dimension-zero boundary contract for `regevDGSStepSample`: when `T.numRows = 0`, decoding via
+`scaledDualIntTable T` always returns `[]`, so `regevDGSStepSample` equals `PMF.pure []`. -/
+theorem regevDGSStepSample_of_numRows_zero (coinLen : ℕ) (width : List Bool → ℕ)
+    (gates : List Bool → List GateCode) {T : IntTable} (h0 : T.numRows = 0) (M t : ℕ) :
+    regevDGSStepSample coinLen width gates ⟨t, (M : ℤ), scaledDualIntTable T⟩ = PMF.pure [] := by
+  have hdec (yWord : List Bool) :
+      qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩ yWord = [] := by
+    have htab := scaledDualIntTable_of_entry (T := T) h0
+      (B := (default : Matrix (Fin 0) (Fin 0) ℤ)) (fun i => i.elim0)
+    simp [htab, qftDualDecodeCoordsBits_ofMatrix]
+  simp only [regevDGSStepSample, hdec, measureOut]
+  exact (congrArg _ (funext fun _ => PMF.map_const _ [])).trans (PMF.bind_const _ _)
+
+/-- Unconditional `IsHybridQPTOn` certificate for a single fresh-coin compiled quantum step
+`regevDGSStepSample` parameterized over a `QuantumDGSRound` context. -/
+theorem isHybridQPTOn_regevDGSStepSample {α : Type} {encCtx : α ↪ List Bool}
+    {cfg : α → QuantumDGSInput}
+    {coinLen : QuantumDGSRound α → ℕ}
+    {width : QuantumDGSRound α × List Bool → ℕ}
+    {gates : QuantumDGSRound α × List Bool → List GateCode}
+    (hcfg : ComputableInPolyTime cfg encCtx QuantumDGSInput.enc)
+    (hcoinLen : ComputableInPolyTime coinLen (QuantumDGSRound.enc α encCtx) encUnary)
+    (hwidth : ComputableInPolyTime width
+      (encProd (QuantumDGSRound.enc α encCtx) encBits) encUnary)
+    (hgates : ComputableInPolyTime gates
+      (encProd (QuantumDGSRound.enc α encCtx) encBits) (encList encGateCode))
+    (hwf : ∀ s, ∀ g ∈ gates s, g.WellFormed (width s)) :
+    IsHybridQPTOn (QuantumDGSRound.enc α encCtx) (encList encIntBin)
+      (fun r => regevDGSStepSample (coinLen r) (fun c => width (r, c)) (fun c => gates (r, c))
+        (roundDecodeInst (cfg r.ctx) r.round)) := by
+  let eR := QuantumDGSRound.enc α encCtx
+  let eS := encProd eR encBits
+  have hcoins : IsHybridQPTOn eR encBits (fun r => BitString.uniformList (coinLen r)) :=
+    hcoinLen.sampleList.isHybridQPTOn.congr fun r => BitString.eval_sampleList (coinLen r)
+  have hdecInst : ComputableInPolyTime
+      (fun r : QuantumDGSRound α => roundDecodeInst (cfg r.ctx) r.round)
+      eR encAffineShiftInstance :=
+    computableInPolyTime_roundDecodeInst.comp
+      ((hcfg.comp (QuantumDGSRound.enc_ctx_polyTime α encCtx (id' (encIn := eR)))).prod
+        (QuantumDGSRound.enc_round_polyTime α encCtx (id' (encIn := eR))))
+  have hdec : ComputableInPolyTime
+      (fun q : (QuantumDGSRound α × List Bool) × List Bool =>
+        qftDualDecodeCoordsBits (roundDecodeInst (cfg q.1.1.ctx) q.1.1.round) q.2)
+      (encProd eS encBits) (encList encIntBin) :=
+    computableInPolyTime_qftDualDecodeCoordsBits.comp
+      ((hdecInst.comp ((fst eR encBits).comp (fst eS encBits))).prod (snd eS encBits))
+  exact hcoins.bind_with (IsHybridQPTOn.measureCircuitOut (init := fun _ => [])
+    hwidth hgates (const []) (fun _ => Nat.zero_le _) hwf hdec)
+
+private theorem qftDualDecodeCoordsBits_scaledDual_take (T : IntTable) (t M : ℕ)
+    (yWord : List Bool) :
+    qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩ yWord =
+      qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩ (yWord.take (T.numRows * t)) := by
+  have htab := scaledDualIntTable_of_entry (T := T) rfl
+    (B := Matrix.of fun r c => T.entry r.val c.val) (fun _ _ => rfl)
+  simp only [htab, qftDualDecodeCoordsBits_ofMatrix]
+  exact congrArg _ (congrArg _ (congrArg _ (funext fun l => by
+    simp only [BitString.ofList, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt l.isLt])))
+
+/-- Unconditional `IsHybridQPTOn` certificate for `rounds a` iterations of the pool-reuse Markov
+kernel `regevDGSNextPool` initialized from `regevDGSInitPool (cfg a)`. -/
+theorem isHybridQPTOn_regevDGSPoolLoop {α : Type} {encCtx : α ↪ List Bool}
+    {cfg : α → QuantumDGSInput}
+    {coinLen : QuantumDGSRound α → ℕ}
+    {width : QuantumDGSRound α × List Bool → ℕ}
+    {gates : QuantumDGSRound α × List Bool → List GateCode}
+    {rounds : α → ℕ}
+    (hcfg : ComputableInPolyTime cfg encCtx QuantumDGSInput.enc)
+    (hcoinLen : ComputableInPolyTime coinLen (QuantumDGSRound.enc α encCtx) encUnary)
+    (hwidth : ComputableInPolyTime width
+      (encProd (QuantumDGSRound.enc α encCtx) encBits) encUnary)
+    (hgates : ComputableInPolyTime gates
+      (encProd (QuantumDGSRound.enc α encCtx) encBits) (encList encGateCode))
+    (hwf : ∀ s, ∀ g ∈ gates s, g.WellFormed (width s))
+    (hrounds : ComputableInPolyTime rounds encCtx encUnary) :
+    IsHybridQPTOn encCtx encDGSPool (fun a =>
+      (regevDGSInitPool (cfg a)).bind fun p₀ =>
+        Fin.foldlM (rounds a) (fun pool i =>
+          regevDGSNextPool (cfg a).poolSize (fun q => coinLen ⟨a, i.val, q⟩)
+            (fun q c => width (⟨a, i.val, q⟩, c)) (fun q c => gates (⟨a, i.val, q⟩, c))
+            (roundDecodeInst (cfg a) i.val) pool) p₀) := by
+  have hinit := isHybridQPTOn_regevDGSInitPool.preprocess hcfg
+  have hN := QuantumDGSInput.computableInPolyTime_poolSize.comp hcfg
+  let nextPool (a : α) (i : ℕ) (pool : List (List ℤ)) : PMF (List (List ℤ)) :=
+    regevDGSNextPool (cfg a).poolSize (fun q => coinLen ⟨a, i, q⟩)
+      (fun q c => width (⟨a, i, q⟩, c)) (fun q c => gates (⟨a, i, q⟩, c))
+      (roundDecodeInst (cfg a) i) pool
+  have hstep : IsHybridQPTOn (encProd encCtx (encProd encUnary encDGSPool)) encDGSPool
+      (fun (a, k, pool) => nextPool a k pool) :=
+    ((isHybridQPTOn_regevDGSStepSample hcfg hcoinLen hwidth hgates hwf).preprocess
+      (QuantumDGSRound.enc_mk_polyTime α encCtx (fst encCtx _)
+        ((fst encUnary encDGSPool).comp (snd encCtx _))
+        ((snd encUnary encDGSPool).comp (snd encCtx _)))).iid_ofFn (hN.comp (fst encCtx _))
+  have hpair := (hcfg.comp (fst encCtx encUnary)).prod (snd encCtx encUnary)
+  obtain ⟨cI, dI, hlenI⟩ :=
+    (computableInPolyTime_roundDecodeInst.comp hpair).polyBounded_length.exists_le
+  obtain ⟨cT, dT, hlenT⟩ := (unary_mul'
+    (IntTable.enc_numRows_polyTime ((QuantumDGSInput.enc_basisB_polyTime hcfg).comp (fst _ _)))
+    (RegevStepParams.enc_bitWidth_polyTime (computableInPolyTime_regevStepParams.comp
+      (computableInPolyTime_roundStepInput.comp hpair)))).polyBounded.exists_le
+  obtain ⟨cD, dD, hlenD⟩ :=
+    computableInPolyTime_qftDualDecodeCoordsBits.polyBounded_length.exists_le
+  obtain ⟨c₀, d₀, hlen₀⟩ := hinit.length_le
+  let idx (a : α) : ℕ := 2 * (encCtx a).length + rounds a + 2
+  let bound (a : α) : ℕ := max (c₀ * ((encCtx a).length + 1) ^ d₀)
+    ((cfg a).poolSize * (2 * (cD * (2 * (cI * idx a ^ dI) + cT * idx a ^ dT + 2) ^ dD) + 1))
+  refine (IsHybridQPTOn.finFoldlM_spec (step := nextPool) hrounds hinit hstep
+    (fun a _ pool => (encDGSPool pool).length ≤ bound a)
+    (fun a pool hp => (hlen₀ a pool hp).trans (le_max_left _ _))
+    (fun a i pool hi _ next hnext => ?_) (by
+      have _ := hrounds.polyBounded
+      have _ := hN.polyBounded
+      dsimp only [bound, idx]
+      growth_poly) (fun _ _ _ _ h => h)).1
+  obtain ⟨f, hf, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hnext
+  refine (length_encList_le (encList encIntBin) (List.ofFn f)
+      (b := cD * (2 * (cI * idx a ^ dI) + cT * idx a ^ dT + 2) ^ dD) fun v hv => ?_).trans
+    (by simpa only [List.length_ofFn] using le_max_right _ _)
+  obtain ⟨j, rfl⟩ := List.mem_ofFn.mp hv
+  obtain ⟨_, -, hy⟩ := (PMF.mem_support_bind_iff _ _ _).mp
+    ((Cslib.Probability.PMF.mem_support_iid_iff _ _).mp hf j)
+  obtain ⟨y, -, hy_eq⟩ := (PMF.mem_support_map_iff _ _ _).mp hy
+  let p := regevStepParams (roundStepInput (cfg a) i)
+  rw [← hy_eq, roundDecodeInst, qftDualDecodeCoordsBits_scaledDual_take]
+  have hidx : (encProd encCtx encUnary (a, i)).length + 1 ≤ idx a := by
+    simp only [idx, length_encProd, encUnary_apply, List.length_replicate]
+    omega
+  have hI : (encAffineShiftInstance (roundDecodeInst (cfg a) i)).length ≤ cI * idx a ^ dI :=
+    (hlenI (a, i)).trans (Nat.mul_le_mul_left cI (Nat.pow_le_pow_left hidx dI))
+  have hT : ((List.ofFn y).take ((cfg a).basisB.numRows * p.bitWidth)).length ≤ cT * idx a ^ dT :=
+    (List.length_take_le _ _).trans
+      ((hlenT (a, i)).trans (Nat.mul_le_mul_left cT (Nat.pow_le_pow_left hidx dT)))
+  refine (hlenD (roundDecodeInst (cfg a) i, _)).trans
+    (Nat.mul_le_mul_left cD (Nat.pow_le_pow_left ?_ dD))
+  simp only [length_encProd, encBits_apply]
+  dsimp only [p] at hT ⊢
+  omega
 
 end Cslib.Crypto
 

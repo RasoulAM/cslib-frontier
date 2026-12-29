@@ -8,10 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Circuit.Quantum.ProductGaussianStatePrep
 public import CslibFrontier.Crypto.Computational.Lattice.QuantumDGSPool
 public import CslibFrontier.Crypto.Computational.Lattice.SIVPFromDGS
 
-import CslibFrontier.Computability.Circuit.Quantum.ProductGaussianStatePrep
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
@@ -224,27 +224,8 @@ private theorem length_encList_qftGridTargetList_le {n : ℕ} (M t : ℕ)
   · simp only [qftGridTargetList, List.length_ofFn, gridTargetEncBound]
     ring
 
-private theorem qftDualDecodeCoordsBits_scaledDual_take (T : IntTable) (M t : ℕ)
-    (yWord : List Bool) :
-    qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩ yWord =
-      qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩
-        (yWord.take (T.numRows * t)) := by
-  have htab := scaledDualIntTable_of_entry (T := T) rfl
-    (B := Matrix.of fun i j => T.entry i.val j.val) (fun _ _ => rfl)
-  rw [htab, qftDualDecodeCoordsBits_ofMatrix, qftDualDecodeCoordsBits_ofMatrix]
-  congr 3
-  funext i
-  simp only [BitString.ofList, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt i.isLt]
-
-private theorem qftDualDecodeCoordsBits_scaledDual_of_numRows_zero {T : IntTable}
-    (h0 : T.numRows = 0) (M t : ℕ) (yWord : List Bool) :
-    qftDualDecodeCoordsBits ⟨t, (M : ℤ), scaledDualIntTable T⟩ yWord = [] := by
-  have htab := scaledDualIntTable_of_entry (T := T) h0
-    (B := (default : Matrix (Fin 0) (Fin 0) ℤ)) (fun i => i.elim0)
-  rw [htab, qftDualDecodeCoordsBits_ofMatrix]
-  simp
-
-private def stepPrepInst (inp : RegevStepInput) : ProductGaussianPrepInstance :=
+/-- Product-Gaussian state-preparation instance derived from a single Regev step input. -/
+@[expose] def regevStepPrepInst (inp : RegevStepInput) : ProductGaussianPrepInstance :=
   let p := regevStepParams inp
   ⟨inp.basisB.numRows, p.bitWidth, p.prepU.sSq, p.prepZ.sSq,
     p.prepU.tail, p.prepU.prec, p.prepU.quadPoints⟩
@@ -268,8 +249,9 @@ private theorem computableInPolyTime_roundPrimalInst :
   have _ := computableInPolyTime_roundStepInput
   polytime [roundPrimalInst]
 
-private theorem computableInPolyTime_stepPrepInst :
-    ComputableInPolyTime stepPrepInst RegevStepInput.enc encProductGaussianPrepInstance :=
+/-- Polynomial-time certificate for `regevStepPrepInst`. -/
+theorem computableInPolyTime_regevStepPrepInst :
+    ComputableInPolyTime regevStepPrepInst RegevStepInput.enc encProductGaussianPrepInstance :=
   let hp := computableInPolyTime_regevStepParams
   let hpU := RegevStepParams.enc_prepU_polyTime hp
   encProductGaussianPrepInstance_mk_polyTime
@@ -360,7 +342,7 @@ private structure CompiledRegevStep {α : Type} (encCtx : α ↪ List Bool)
             (|(B.det : ℝ)| / (√2 * √(sInp.nextWidthSq : ℝ))) (p.uRadius : ℝ) d₀
             (fun tgt => solve ((⟨a, k, pool⟩, coins), tgt)))))
 
-private theorem step_prep_error_of_family
+private theorem regevStep_prep_error_of_family
     {wP : ProductGaussianPrepInstance → ℕ}
     {gP : ProductGaussianPrepInstance → List DyadicGateCode}
     (hacc : ∀ inst (T rZ : ℝ),
@@ -374,7 +356,7 @@ private theorem step_prep_error_of_family
     (hbasis : sInp.basisB = RowTable.ofMatrix B) (hB : B.det ≠ 0) (hnext : 0 < sInp.nextWidthSq) :
     let p := regevStepParams sInp
     let s₀ := |(B.det : ℝ)| / (√2 * √(sInp.nextWidthSq : ℝ))
-    let inst := stepPrepInst sInp
+    let inst := regevStepPrepInst sInp
     ‖(Circuit.ofDyadicCodes (wP inst) (gP inst)).run (inputState (wP inst) []) -
         productGaussianInputState n p.bitWidth (wP inst) (p.windowWidth : ℝ)
           ((p.gridScale : ℝ) * s₀)‖ ≤
@@ -389,10 +371,88 @@ private theorem step_prep_error_of_family
   cases hU : (regevStepParams sInp).prepU
   cases hZ : (regevStepParams sInp).prepZ
   simp only [hU, hZ] at hdU hdZ htZ hpZ hqZ
-  simpa only [inst, p, stepPrepInst, ProductGaussianPrepInstance.instU,
+  simpa only [inst, p, regevStepPrepInst, ProductGaussianPrepInstance.instU,
     ProductGaussianPrepInstance.instZ, hbasis, RowTable.numRows_ofMatrix, hU, hZ, hdU, hdZ, htZ,
     hpZ, hqZ] using hacc inst (p.windowWidth : ℝ) ((p.gridScale : ℝ) * s₀) hsU_R hsZ_eq hsU1
     hsZ1 htail1 hquad1
+
+/-- Specialize a compiled primal Regev-step `CloseTo` guarantee (from either a classical-oracle
+or quantum-oracle step) to `regevStepParams sInp` and `exists_productGaussianPrepFamily`, absorbing
+compilation, state-preparation, truncation, and dual-sampling errors into
+`1 / max 1 sInp.invStepEps + 8 * exp (-4 * n)`. -/
+-- game-spelling: exempt[ennreal-in-signature] (CloseTo uses ℝ≥0∞; matches QuantumDGSFromLWE)
+theorem regevStep_closeTo_of_primal_spec {n : ℕ} {sInp : RegevStepInput}
+    {B : Matrix (Fin n) (Fin n) ℤ} {wP : ProductGaussianPrepInstance → ℕ}
+    {gP : ProductGaussianPrepInstance → List DyadicGateCode}
+    (hwP_le : ∀ inst, (inst.dim + inst.dim) * inst.depth ≤ wP inst)
+    (hacc : ∀ (inst : ProductGaussianPrepInstance) (T rZ : ℝ),
+      (inst.sSqU : ℝ) = T ^ 2 / 2 → (inst.sSqZ : ℝ) = rZ ^ 2 / 2 →
+      (1 : ℚ) ≤ inst.sSqU → (1 : ℚ) ≤ inst.sSqZ →
+      1 ≤ inst.tail → 1 ≤ inst.quadPoints →
+      ‖(Circuit.ofDyadicCodes (wP inst) (gP inst)).run (inputState (wP inst) []) -
+          productGaussianInputState inst.dim inst.depth (wP inst) T rZ‖ ≤
+        (inst.dim : ℝ) * gaussianStatePrepError inst.instU +
+          (inst.dim : ℝ) * gaussianStatePrepError inst.instZ)
+    (hbasis : sInp.basisB = RowTable.ofMatrix B) (hB : B.det ≠ 0)
+    (hnext : 0 < sInp.nextWidthSq) {d₀ errTerm : ℝ}
+    (hd_le : d₀ ≤ |(B.det : ℝ)| * √(sInp.dualDistSq : ℝ))
+    (hmin : 2 * d₀ < minimum (intLattice (scaledDualBasis B)))
+    (hds : √2 * √(n : ℝ) ≤ d₀ / (|(B.det : ℝ)| / (√2 * √(sInp.nextWidthSq : ℝ))))
+    {μ : PMF (List ℤ)}
+    (hsem :
+      let p := regevStepParams sInp
+      let B₀ := scaledDualBasis B
+      let s₀ := |(B.det : ℝ)| / (√2 * √(sInp.nextWidthSq : ℝ))
+      let ε_prep := (n : ℝ) * gaussianStatePrepError p.prepU +
+        (n : ℝ) * gaussianStatePrepError p.prepZ
+      let ε_comp := 1 / (p.invEps : ℝ)
+      (n + n) * p.bitWidth ≤ wP (regevStepPrepInst sInp) →
+      0 < (p.windowWidth : ℝ) → 0 ≤ (p.uRadius : ℝ) → 0 ≤ d₀ → 2 * d₀ < minimum (intLattice B₀) →
+      2 * (p.gridScale : ℝ) * (‖matR B₀‖ * (p.uRadius : ℝ) + d₀) < ((2 ^ p.bitWidth : ℕ) : ℝ) →
+      0 ≤ (p.dualRadius : ℝ) → 0 ≤ (p.delta : ℝ) → (p.delta : ℝ) < 1 / 2 →
+      (p.dualRadius : ℝ) + ‖(matR B₀)⁻¹‖ * (p.delta : ℝ) < (p.gridScale : ℝ) / 2 →
+      ‖(Circuit.ofDyadicCodes (wP (regevStepPrepInst sInp))
+          (gP (regevStepPrepInst sInp))).run
+          (inputState (wP (regevStepPrepInst sInp)) []) -
+        productGaussianInputState n p.bitWidth (wP (regevStepPrepInst sInp)) (p.windowWidth : ℝ)
+          ((p.gridScale : ℝ) * s₀)‖ ≤ ε_prep →
+      1 ≤ (p.invEps : ℝ) * ε_comp →
+      CloseTo μ
+        ((discreteGaussian (intLattice B) √(sInp.nextWidthSq : ℝ)
+            (Real.sqrt_pos.mpr (Rat.cast_pos.mpr hnext)) 0).map
+          fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j)
+        (ENNReal.ofReal (ε_comp + ε_prep +
+          2 * qftTruncationExpBound B₀ p.gridScale (2 ^ p.bitWidth) (p.windowWidth : ℝ) s₀
+            (p.uRadius : ℝ) d₀ +
+          qftDualSamplingExpBound B₀ p.gridScale (2 ^ p.bitWidth) (p.windowWidth : ℝ) s₀
+            (p.dualRadius : ℝ) (p.delta : ℝ) + errTerm))) :
+    CloseTo μ
+      ((discreteGaussian (intLattice B) √(sInp.nextWidthSq : ℝ)
+          (Real.sqrt_pos.mpr (Rat.cast_pos.mpr hnext)) 0).map
+        fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j)
+      (ENNReal.ofReal (1 / ((max 1 sInp.invStepEps : ℕ) : ℝ) +
+        8 * Real.exp (-4 * (n : ℝ)) + errTerm)) := by
+  have hδ := regevStepParams_delta_bounds sInp
+  have hs0 : 0 < |(B.det : ℝ)| / (√2 * √(sInp.nextWidthSq : ℝ)) :=
+    div_pos (abs_pos.mpr (Int.cast_ne_zero.mpr hB))
+      (mul_pos (Real.sqrt_pos.mpr zero_lt_two) (Real.sqrt_pos.mpr (Rat.cast_pos.mpr hnext)))
+  have hd0 : 0 ≤ d₀ :=
+    (zero_mul _).symm.trans_le ((le_div_iff₀ hs0).mp (le_trans (by positivity) hds))
+  exact (hsem (by
+      have hdim : (regevStepPrepInst sInp).dim = n :=
+        (congrArg RowTable.numRows hbasis).trans (RowTable.numRows_ofMatrix B)
+      simpa only [hdim,
+        show (regevStepPrepInst sInp).depth = (regevStepParams sInp).bitWidth from rfl]
+        using hwP_le (regevStepPrepInst sInp))
+    (Nat.cast_pos.mpr (regevStepParams_windowWidth_bounds sInp).1)
+    (Nat.cast_nonneg _) hd0 hmin (regevStepParams_noWrap hbasis hd_le)
+    (Nat.cast_nonneg _) (Rat.cast_nonneg.mpr hδ.1.le)
+    (lt_of_le_of_lt (by simpa using (Rat.cast_le (K := ℝ)).mpr hδ.2) (by norm_num))
+    (regevStepParams_gridScale_spec hbasis hB).2
+    (regevStep_prep_error_of_family hacc hbasis hB hnext)
+    (mul_one_div_cancel (Nat.cast_pos.mpr (regevStepParams_invEps sInp ▸ by positivity)).ne').ge
+    ).mono (ENNReal.ofReal_le_ofReal
+      (add_le_add (regevStepParams_totalError_le hbasis hB hnext hds) le_rfl))
 
 private abbrev ScaledDualBDDOk {n : ℕ} (inp : QuantumDGSInput)
     (B : Matrix (Fin n) (Fin n) ℤ) (hB : B.det ≠ 0)
@@ -454,7 +514,7 @@ private theorem nonempty_compiledRegevStep
     (hinp.prod (QuantumDGSRound.enc_round_polyTime α encCtx (id' (encIn := eR)))).comp
       (fst eR encBits)
   have hsInpS := computableInPolyTime_roundStepInput.comp hpairS
-  have hpInstS := computableInPolyTime_stepPrepInst.comp hsInpS
+  have hpInstS := computableInPolyTime_regevStepPrepInst.comp hsInpS
   obtain ⟨wP, gP, _, _, hwP, hgP, hwP_le, _, _, hgP_wf, hgP_acc⟩ := exists_productGaussianPrepFamily
   obtain ⟨w, G, hw, hG, -, hG_wf, hsem⟩ := exists_regevQuantumStepCompiledPrimal_of_prep
     (enc := encProd eR encBits) (computableInPolyTime_roundPrimalInst.comp hpairS) hsolve
@@ -465,25 +525,14 @@ private theorem nonempty_compiledRegevStep
     refine hlaw r _ _ (Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ d))
     simpa only [eR, length_encProd, hrows] using Nat.add_le_add_right
       (Nat.add_le_add_left (length_encList_qftGridTargetList_le p.gridScale p.bitWidth y) _) 1
-  · intro a k pool coins n B hbasis hB sInp p B₀ hnext d₀ hd0 hd_le hmin hds
-    have hδ := regevStepParams_delta_bounds sInp
+  · intro a k pool coins n B hbasis hB sInp p B₀ hnext d₀ _ hd_le hmin hds
     rw [show roundDecodeInst (cfg a) k = ⟨p.bitWidth, (p.gridScale : ℤ),
       scaledDualIntTable (RowTable.ofMatrix B)⟩ by simp [roundDecodeInst, sInp, p, hbasis]]
-    exact (hsem (⟨a, k, pool⟩, coins) (by simp [roundPrimalInst, sInp, hbasis])
-      hB (by
-        change (n + n) * p.bitWidth ≤ wP (stepPrepInst sInp)
-        simpa only [stepPrepInst, show sInp.basisB = RowTable.ofMatrix B from hbasis,
-          RowTable.numRows_ofMatrix, p] using hwP_le (stepPrepInst sInp))
-      (Nat.cast_pos.mpr (regevStepParams_windowWidth_bounds sInp).1)
-      (Real.sqrt_pos.mpr (Rat.cast_pos.mpr hnext)) (Nat.cast_nonneg _) hd0 hmin
-      (regevStepParams_noWrap hbasis hd_le) (Nat.cast_nonneg _) (Rat.cast_nonneg.mpr hδ.1.le)
-      (lt_of_le_of_lt (by simpa using (Rat.cast_le (K := ℝ)).mpr hδ.2) (by norm_num))
-      (regevStepParams_gridScale_spec hbasis hB).2
-      (step_prep_error_of_family hgP_acc hbasis hB hnext)
-      (ε_comp := 1 / (p.invEps : ℝ))
-      (mul_one_div_cancel (Nat.cast_pos.mpr (regevStepParams_invEps sInp ▸ by positivity)).ne').ge
-      (w (⟨a, k, pool⟩, coins)) le_rfl).mono (ENNReal.ofReal_le_ofReal
-      (add_le_add (regevStepParams_totalError_le hbasis hB hnext hds) le_rfl))
+    exact regevStep_closeTo_of_primal_spec hwP_le hgP_acc hbasis hB hnext hd_le hmin hds
+      fun hnt hT hRu hd0' hmin' hnw hR hδ0 hδ1 hM hεp hεc =>
+        hsem (⟨a, k, pool⟩, coins) (by simp [roundPrimalInst, sInp, hbasis]) hB hnt hT
+          (Real.sqrt_pos.mpr (Rat.cast_pos.mpr hnext)) hRu hd0' hmin' hnw hR hδ0 hδ1 hM hεp hεc
+          (w (⟨a, k, pool⟩, coins)) le_rfl
 
 private noncomputable def chooseCompiledStep
     (hcfg : ComputableInPolyTime cfg encCtx QuantumDGSInput.enc)
@@ -517,92 +566,15 @@ private theorem CompiledRegevStep.isHybridQPTOn_sample
     (hcfg : ComputableInPolyTime cfg encCtx QuantumDGSInput.enc)
     (cs : CompiledRegevStep encCtx cfg bdd) :
     IsHybridQPTOn (QuantumDGSRound.enc α encCtx) (encList encIntBin)
-      (fun r => cs.sample r.ctx r.round r.pool) := by
-  let eR := QuantumDGSRound.enc α encCtx
-  let eS := encProd eR encBits
-  let dec (s : QuantumDGSRound α × List Bool) (y : List Bool) : List ℤ :=
-    qftDualDecodeCoordsBits (roundDecodeInst (cfg s.1.ctx) s.1.round) y
-  have hcoins : IsHybridQPTOn eR encBits (fun r => BitString.uniformList (cs.coinLen r)) :=
-    cs.hcoinLen.sampleList.isHybridQPTOn.congr fun r => BitString.eval_sampleList (cs.coinLen r)
-  have hdecInst : ComputableInPolyTime
-      (fun r : QuantumDGSRound α => roundDecodeInst (cfg r.ctx) r.round)
-      eR encAffineShiftInstance :=
-    computableInPolyTime_roundDecodeInst.comp
-      ((hcfg.comp (QuantumDGSRound.enc_ctx_polyTime α encCtx (id' (encIn := eR)))).prod
-        (QuantumDGSRound.enc_round_polyTime α encCtx (id' (encIn := eR))))
-  have hdec : ComputableInPolyTime
-      (fun p : (QuantumDGSRound α × List Bool) × List Bool => dec p.1 p.2)
-      (encProd eS encBits) (encList encIntBin) :=
-    computableInPolyTime_qftDualDecodeCoordsBits.comp
-      ((hdecInst.comp ((fst eR encBits).comp (fst eS encBits))).prod (snd eS encBits))
-  have hmeas := IsHybridQPTOn.measureCircuitOut (init := fun _ => []) (decode := dec)
-    cs.hwidth cs.hgates (const []) (fun _ => Nat.zero_le _) cs.hwellFormed hdec
-  exact hcoins.bind_with hmeas
+      (fun r => cs.sample r.ctx r.round r.pool) :=
+  isHybridQPTOn_regevDGSStepSample hcfg cs.hcoinLen cs.hwidth cs.hgates cs.hwellFormed
 
 private theorem CompiledRegevStep.isHybridQPTOn_poolLoop
     (hcfg : ComputableInPolyTime cfg encCtx QuantumDGSInput.enc)
     (cs : CompiledRegevStep encCtx cfg bdd)
     {rounds : α → ℕ} (hrounds : ComputableInPolyTime rounds encCtx encUnary) :
-    IsHybridQPTOn encCtx encDGSPool (fun a => cs.poolLoop (rounds a) a) := by
-  have hinit := isHybridQPTOn_regevDGSInitPool.preprocess hcfg
-  have hN := QuantumDGSInput.computableInPolyTime_poolSize.comp hcfg
-  have htoRound := QuantumDGSRound.enc_mk_polyTime α encCtx
-    (fst encCtx (encProd encUnary encDGSPool))
-    ((fst encUnary encDGSPool).comp (snd encCtx (encProd encUnary encDGSPool)))
-    ((snd encUnary encDGSPool).comp (snd encCtx (encProd encUnary encDGSPool)))
-  have hstep : IsHybridQPTOn (encProd encCtx (encProd encUnary encDGSPool)) encDGSPool
-      (fun (a, k, pool) => cs.nextPool a k pool) :=
-    ((cs.isHybridQPTOn_sample hcfg).preprocess htoRound).iid_ofFn (hN.comp (fst _ _))
-  have hpair := (hcfg.comp (fst encCtx encUnary)).prod (snd encCtx encUnary)
-  have hnt := unary_mul'
-    (IntTable.enc_numRows_polyTime ((QuantumDGSInput.enc_basisB_polyTime hcfg).comp (fst _ _)))
-    (RegevStepParams.enc_bitWidth_polyTime
-      (computableInPolyTime_regevStepParams.comp (computableInPolyTime_roundStepInput.comp hpair)))
-  obtain ⟨c₀, d₀, hlen₀⟩ := hinit.length_le
-  obtain ⟨cD, dD, hlenD⟩ :=
-    computableInPolyTime_qftDualDecodeCoordsBits.polyBounded_length.exists_le
-  obtain ⟨cI, dI, hlenI⟩ :=
-    (computableInPolyTime_roundDecodeInst.comp hpair).polyBounded_length.exists_le
-  obtain ⟨cT, dT, hlenT⟩ := hnt.polyBounded.exists_le
-  let idxB (a : α) : ℕ := 2 * (encCtx a).length + 1 + rounds a + 1
-  let elemB (a : α) : ℕ := cD * (2 * (cI * idxB a ^ dI) + 1 + cT * idxB a ^ dT + 1) ^ dD
-  let size (a : α) : ℕ :=
-    max (c₀ * ((encCtx a).length + 1) ^ d₀) ((cfg a).poolSize * (2 * elemB a + 1))
-  have hsize : PolyBounded (fun a => (encCtx a).length) size := by
-    have _ := hrounds.polyBounded
-    have _ := hN.polyBounded
-    dsimp only [size, elemB, idxB]
-    growth_poly
-  refine (IsHybridQPTOn.finFoldlM_spec hrounds hinit hstep
-    (fun a _ pool => (encDGSPool pool).length ≤ size a)
-    (fun a pool hp => (hlen₀ a pool hp).trans (le_max_left _ _))
-    (fun a i pool hi _ next hnext => ?_) hsize (fun _ _ _ _ h => h)).1
-  obtain ⟨f, hf, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hnext
-  have hfi := (Cslib.Probability.PMF.mem_support_iid_iff _ _).mp hf
-  refine (length_encList_le (encList encIntBin) (List.ofFn f) (b := elemB a) fun v hv => ?_).trans
-    (by simpa only [List.length_ofFn] using le_max_right _ _)
-  obtain ⟨j, rfl⟩ := List.mem_ofFn.mp hv
-  obtain ⟨_, -, hy⟩ := (PMF.mem_support_bind_iff _ _ _).mp (hfi j)
-  obtain ⟨y, -, hy_eq⟩ := (PMF.mem_support_map_iff _ _ _).mp hy
-  rw [← hy_eq]
-  let p := regevStepParams (roundStepInput (cfg a) i)
-  let nt := (cfg a).basisB.numRows * p.bitWidth
-  change (encList encIntBin (qftDualDecodeCoordsBits
-    ⟨p.bitWidth, (p.gridScale : ℤ), scaledDualIntTable (cfg a).basisB⟩ (List.ofFn y))).length ≤ _
-  rw [qftDualDecodeCoordsBits_scaledDual_take (cfg a).basisB p.gridScale p.bitWidth (List.ofFn y)]
-  refine (hlenD (roundDecodeInst (cfg a) i, (List.ofFn y).take nt)).trans ?_
-  have hidx : (encProd encCtx encUnary (a, i)).length + 1 ≤ idxB a := by
-    rw [length_encProd, encUnary_apply, List.length_replicate]
-    dsimp only [idxB]
-    omega
-  have hI : (encAffineShiftInstance (roundDecodeInst (cfg a) i)).length ≤ cI * idxB a ^ dI :=
-    (hlenI (a, i)).trans (Nat.mul_le_mul_left cI (Nat.pow_le_pow_left hidx dI))
-  have hT : ((List.ofFn y).take nt).length ≤ cT * idxB a ^ dT :=
-    (List.length_take_le _ _).trans
-      ((hlenT (a, i)).trans (Nat.mul_le_mul_left cT (Nat.pow_le_pow_left hidx dT)))
-  rw [length_encProd, encBits_apply]
-  dsimp only
-  exact Nat.mul_le_mul_left cD (Nat.pow_le_pow_left (by omega) dD)
+    IsHybridQPTOn encCtx encDGSPool (fun a => cs.poolLoop (rounds a) a) :=
+  isHybridQPTOn_regevDGSPoolLoop hcfg cs.hcoinLen cs.hwidth cs.hgates cs.hwellFormed hrounds
 
 private theorem CompiledRegevStep.bdd_failProb_le
     (cs : CompiledRegevStep encCtx cfg bdd) (a : α) {n : ℕ}
@@ -772,10 +744,8 @@ private theorem CompiledRegevStep.closeTo_poolLoop
 private theorem CompiledRegevStep.sample_of_numRows_zero
     (cs : CompiledRegevStep encCtx cfg bdd) {a : α} (h0 : (cfg a).basisB.numRows = 0)
     (k : ℕ) (pool : List (List ℤ)) :
-    cs.sample a k pool = PMF.pure [] := by
-  simp only [CompiledRegevStep.sample, regevDGSStepSample, roundDecodeInst,
-    qftDualDecodeCoordsBits_scaledDual_of_numRows_zero h0, measureOut]
-  exact (congrArg _ (funext fun _ => PMF.map_const _ [])).trans (PMF.bind_const _ _)
+    cs.sample a k pool = PMF.pure [] :=
+  regevDGSStepSample_of_numRows_zero _ _ _ h0 _ _
 
 end CompiledStep
 
