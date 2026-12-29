@@ -15,7 +15,7 @@ public import CslibFrontier.Crypto.Primitives.PRG.Circuit
 public import CslibFrontier.Foundations.Data.BitString.List
 public import CslibFrontier.Probability.BitString
 public import Cslib.Computability.Circuit.Composition
-import CslibFrontier.Computability.Circuit.Boolean.Substitution
+public import CslibFrontier.Computability.Circuit.Boolean.Substitution
 import CslibFrontier.Computability.Circuit.Boolean.TMToCircuit
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
@@ -45,6 +45,8 @@ substitution costing at most two gates, and fixed-width ensembles embed into and
 
 * `Cslib.Crypto.toFixedBitString`: length-preserving framed embedding of `List Bool` (up to
   length `w`) into `BitString (2 * w + 1)`.
+* `Cslib.Crypto.delimitExactSub`: wire/constant substitution framing an exact-width `BitString w`
+  into `BitString (2 * w + 1)`.
 * `Cslib.Crypto.circuitDistinguishingAdvantage`: `Game.advantage` of a De Morgan circuit
   distinguisher between two word distributions.
 * `Cslib.Crypto.CircuitIndistinguishableAt`: concrete `(sizeBound, err)` circuit
@@ -56,8 +58,10 @@ substitution costing at most two gates, and fixed-width ensembles embed into and
 
 ## Main results
 
-* `Cslib.Crypto.undelimit_ofFn_toFixedBitString`, `Cslib.Crypto.toFixedBitString_injective_on`:
-  framed words of length at most `w` round-trip through `Cslib.Encoding.undelimit`.
+* `Cslib.Crypto.undelimit_ofFn_toFixedBitString`, `Cslib.Crypto.toFixedBitString_injective_on`,
+  `Cslib.Crypto.toFixedBitString_ofFn_eq_substitute`:
+  framed words of length at most `w` round-trip through `Cslib.Encoding.undelimit`, and framing an
+  exact-width `BitString w` equals `substitute (delimitExactSub w)`.
 * `Cslib.Crypto.CircuitIndistinguishableAt.refl`,
   `Cslib.Crypto.CircuitIndistinguishableAt.symm`,
   `Cslib.Crypto.CircuitIndistinguishableAt.trans`,
@@ -204,12 +208,17 @@ private theorem toFixedBitString_pad_eq_substitute {w₁ w₂ : ℕ} {bs : List 
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hlen]
     rfl
 
-private def delimitExactSub (w : ℕ) (j : Fin (2 * w + 1)) : Fin w ⊕ Bool :=
+/-- Wire/constant substitution framing an exact-width `w`-bit string `y` into
+`toFixedBitString w (List.ofFn y)` (`true` at even positions `< 2 * w`, `y (j / 2)` at odd
+positions `< 2 * w`, and terminating `false` at position `2 * w`). -/
+@[expose] def delimitExactSub (w : ℕ) (j : Fin (2 * w + 1)) : Fin w ⊕ Bool :=
   if h : j.val < 2 * w then
     if j.val % 2 = 0 then .inr true else .inl ⟨j.val / 2, by omega⟩
   else .inr false
 
-private theorem toFixedBitString_ofFn_eq_substitute {w : ℕ} (y : BitString w) :
+/-- Framing an exact-width `BitString w` via `toFixedBitString w ∘ List.ofFn` is realized by the
+wire/constant substitution `delimitExactSub w`. -/
+theorem toFixedBitString_ofFn_eq_substitute {w : ℕ} (y : BitString w) :
     toFixedBitString w (List.ofFn y) = substitute (delimitExactSub w) y := by
   funext j
   simp only [toFixedBitString, BitString.ofList, substitute, delimitExactSub]

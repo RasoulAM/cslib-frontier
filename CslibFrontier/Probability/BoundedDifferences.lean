@@ -454,7 +454,9 @@ end HasBoundedDifferences
 
 section HoeffdingPi
 
-private theorem sum_pi_mul_sum_div (p : ∀ i, PMF (α i)) (g : ∀ i, α i → ℝ) (k : ℝ) :
+/-- Expectation of a scaled coordinate sum `(∑ i, g i (y i)) / k` under a finite product
+distribution `PMF.pi p`. -/
+theorem sum_pi_mul_sum_div (p : ∀ i, PMF (α i)) (g : ∀ i, α i → ℝ) (k : ℝ) :
     ∑ y, (pi p y).toReal * ((∑ i, g i (y i)) / k) =
       (∑ i, ∑ x, (p i x).toReal * g i x) / k := by
   simp_rw [Finset.sum_div]
