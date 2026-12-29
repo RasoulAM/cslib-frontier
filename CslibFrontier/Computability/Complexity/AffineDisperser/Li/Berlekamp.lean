@@ -15,6 +15,7 @@ public import CslibFrontier.Foundations.Data.BitString.List.ZModTwo
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.DivMod
 public import CslibFrontier.Foundations.LinearAlgebra.KernelVector
 import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
+import CslibFrontier.Foundations.Data.BitString.List.PackBits
 import CslibFrontier.Foundations.Data.List.Blocks
 import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.Lookup
@@ -35,10 +36,13 @@ and `Cslib.LinearAlgebra.kernelVec`.
 
 * `Cslib.AffineDisperser.Li.polyTrim`, `polyAdd`, `polyMul`, `polyDivMod`, `polyGcd`,
   `polyComposePow`: explicit bit-list operations for `𝔽₂[X]`.
-* `Cslib.AffineDisperser.Li.kernelStepBits`, `kernelBasisBits`, `kernelVecBits`:
-  explicit `𝔽₂` Gaussian elimination returning a canonical nonzero kernel vector when one exists.
-* `Cslib.AffineDisperser.Li.berlekampMatrix`, `berlekampStep`, `berlekampIrreducibleFactor`:
-  deterministic Berlekamp factoring algorithm over `𝔽₂`.
+* `Cslib.AffineDisperser.Li.kernelStepBits`, `kernelBasisBits`, `kernelVecBits`,
+  `kernelVecBitsImpl`: explicit `𝔽₂` Gaussian elimination returning a canonical nonzero kernel
+  vector when one exists, with a bit-packed compiled backend.
+* `Cslib.AffineDisperser.Li.berlekampMatrix`, `berlekampMatrixImpl`, `berlekampStep`,
+  `berlekampIrreducibleFactor`, `berlekampIrreducibleFactorImpl`: deterministic Berlekamp factoring
+  algorithm over `𝔽₂`, with array-backed matrix construction and fixed-point early-exit compiled
+  backends.
 
 ## Main results
 
@@ -50,6 +54,11 @@ and `Cslib.LinearAlgebra.kernelVec`.
   `Cslib.AffineDisperser.Li.mulVec_kernelVecBits`,
   `Cslib.AffineDisperser.Li.kernelVecBits_any_of_exists`: equivalence between `kernelVecBits` and
   `Cslib.LinearAlgebra.kernelVec`.
+* `Cslib.AffineDisperser.Li.kernelVecBits_eq_kernelVecBitsImpl`,
+  `Cslib.AffineDisperser.Li.berlekampMatrix_eq_berlekampMatrixImpl`,
+  `Cslib.AffineDisperser.Li.berlekampIrreducibleFactor_eq_berlekampIrreducibleFactorImpl`:
+  unconditional `@[csimp]` compiler replacements for `kernelVecBits`, `berlekampMatrix`, and
+  `berlekampIrreducibleFactor`.
 * `Cslib.AffineDisperser.Li.polyOfBits_berlekampIrreducibleFactor_dvd` and
   `Cslib.AffineDisperser.Li.irreducible_polyOfBits_berlekampIrreducibleFactor`: for every
   squarefree binary polynomial `g` of positive degree, `berlekampIrreducibleFactor g` produces an
@@ -430,6 +439,140 @@ theorem polyOfBits_polyComposePow {q : ℕ} (hq : 0 < q) (f : List Bool) :
 @[expose] def kernelVecBits (n : ℕ) (M : List (List Bool)) : List Bool :=
   ((kernelBasisBits n M).find? fun v => v.any id).getD (List.replicate n false)
 
+private def elimFromNat (aMask piv : ℕ) (basis : Array ℕ) (i : ℕ) : Array ℕ :=
+  if hi : i < basis.size then
+    let v := basis[i]'hi
+    let basis' :=
+      if v != 0 && natParityLoop (aMask &&& v) false then basis.set i (v ^^^ piv) hi
+      else basis
+    elimFromNat aMask piv basis' (i + 1)
+  else basis
+termination_by basis.size - i
+decreasing_by
+  split_ifs
+  · simp only [Array.size_set]
+    omega
+  · omega
+
+private def kernelStepNat (n : ℕ) (basis : Array ℕ) (a : List Bool) : Array ℕ :=
+  let aMask := packBitsLoop n 0 a 0
+  if aMask == 0 then basis
+  else
+    match basis.findFinIdx? fun v => v != 0 && natParityLoop (aMask &&& v) false with
+    | none => basis
+    | some p =>
+      let piv := basis[p.val]'p.isLt
+      elimFromNat aMask piv (basis.set p.val 0 p.isLt) (p.val + 1)
+
+/-- Bit-packed compiler implementation of `kernelVecBits` using word-parallel `Nat` bitmasks and
+in-place array updates over the `n` basis vectors. -/
+def kernelVecBitsImpl (n : ℕ) (M : List (List Bool)) : List Bool :=
+  let init := Array.ofFn fun i : Fin n => 1 <<< i.val
+  let basis := M.foldl (kernelStepNat n) init
+  match basis.find? (· != 0) with
+  | some m => lowBits n m
+  | none => List.replicate n false
+
+private theorem getElem?_elimFromNat (aMask piv : ℕ) (basis : Array ℕ) (i j : ℕ) :
+    (elimFromNat aMask piv basis i)[j]? =
+      (basis[j]?).map fun v =>
+        if i ≤ j ∧ (v != 0 && natParityLoop (aMask &&& v) false) = true then v ^^^ piv else v := by
+  fun_induction elimFromNat aMask piv basis i with
+  | case1 basis i hi v b' ih =>
+    rw [ih]
+    by_cases hji : j = i
+    · subst hji
+      simp [b', v, hi, apply_ite (fun a : Array ℕ => a[j]?), apply_ite Option.some]
+    · simp [b', apply_ite (fun a : Array ℕ => a[j]?), Array.getElem?_set_ne hi (Ne.symm hji),
+        show (i + 1 ≤ j) ↔ (i ≤ j) from by omega]
+  | case2 basis i hge =>
+    by_cases hj : j < basis.size
+    · simp [Array.getElem?_eq_getElem hj, show ¬ i ≤ j by omega]
+    · simp [Array.getElem?_eq_none (Nat.le_of_not_lt hj)]
+
+private theorem mem_kernelStepNat_lt (n : ℕ) (basis : Array ℕ) (a : List Bool)
+    (hhi : ∀ v ∈ basis, v < 2 ^ n) : ∀ v ∈ kernelStepNat n basis a, v < 2 ^ n := by
+  dsimp only [kernelStepNat]
+  split_ifs
+  · exact hhi
+  · cases basis.findFinIdx? _ with
+    | none => exact hhi
+    | some p =>
+      intro x hx
+      obtain ⟨j, hj⟩ := Array.mem_iff_getElem?.mp hx
+      obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp ((getElem?_elimFromNat ..).symm.trans hj)
+      have hy_lt : y < 2 ^ n := (Array.mem_or_eq_of_mem_set
+        (Array.mem_iff_getElem?.mpr ⟨j, hy⟩)).elim (hhi y) (· ▸ Nat.two_pow_pos n)
+      split_ifs
+      · exact Nat.xor_lt_two_pow hy_lt (hhi _ (Array.getElem_mem p.isLt))
+      · exact hy_lt
+
+private theorem map_lowBits_kernelStepNat (n : ℕ) (basis : Array ℕ) (a : List Bool) :
+    (kernelStepNat n basis a).toList.map (lowBits n) =
+      kernelStepBits a (basis.toList.map (lowBits n)) := by
+  let pred (v : ℕ) := v != 0 && natParityLoop (packBitsLoop n 0 a 0 &&& v) false
+  have hdot (v : ℕ) : listDot a (lowBits n v) = pred v := listDot_lowBits_eq n a v
+  have hzero (hz : ∀ v ∈ basis, pred v = false) :
+      kernelStepBits a (basis.toList.map (lowBits n)) = basis.toList.map (lowBits n) := by
+    have hnot : true ∉ (basis.toList.map (lowBits n)).map (listDot a) := by
+      simpa [hdot, Array.mem_toList_iff] using hz
+    dsimp only [kernelStepBits]
+    rw [List.idxOf_eq_length hnot, List.length_map, ite_eq_right (Nat.lt_irrefl _)]
+  dsimp only [kernelStepNat]
+  split_ifs with ha0
+  · exact (hzero fun v _ => by simp [pred, beq_iff_eq.mp ha0]).symm
+  · cases hres : basis.findFinIdx? pred with
+    | none =>
+      exact (hzero fun v hv =>
+        Bool.eq_false_iff.mpr (Array.findFinIdx?_eq_none_iff.mp hres v hv)).symm
+    | some p =>
+      obtain ⟨hp_hit, hp_min⟩ := Array.findFinIdx?_eq_some_iff.mp hres
+      simp only [Fin.getElem_fin] at hp_hit hp_min
+      have hidx : ((basis.toList.map (lowBits n)).map (listDot a)).idxOf true = p.val :=
+        (List.findIdx_eq (by simp [p.isLt])).mpr ⟨by simp [hdot, hp_hit], fun j hj => by
+          simp [hdot, Bool.eq_false_iff.mpr (hp_min ⟨j, lt_trans hj p.isLt⟩ hj)]⟩
+      dsimp only [kernelStepBits]
+      rw [hidx, ite_eq_left (by simp [p.isLt]),
+        List.getD_eq_getElem _ _ (by simp [p.isLt]), List.getElem_map]
+      refine List.ext_getElem? fun j => ?_
+      simp only [List.getElem?_map, Array.getElem?_toList, getElem?_elimFromNat,
+        Array.getElem?_set, Option.map_map, Function.comp_def, hdot]
+      by_cases hj : j < basis.size
+      · simp only [Array.getElem?_eq_getElem hj, Option.map_some]
+        rcases lt_trichotomy j p.val with hlt | rfl | hgt
+        · simp [Nat.ne_of_gt hlt, show ¬ p.val + 1 ≤ j by omega,
+            Bool.eq_false_iff.mpr (hp_min ⟨j, hj⟩ hlt)]
+        · simp only [↓reduceIte, show ¬ p.val + 1 ≤ p.val by omega, false_and, hp_hit,
+            Array.getElem_toList, zipWith_xor_lowBits, Nat.xor_self, Option.map_some]
+        · simp [Nat.ne_of_lt hgt, show p.val + 1 ≤ j by omega, pred, zipWith_xor_lowBits,
+            apply_ite (lowBits n)]
+      · simp [show p.val ≠ j by omega, Array.getElem?_eq_none (Nat.le_of_not_lt hj)]
+
+/-- Unconditional compiler replacement of `kernelVecBits` by bit-packed `kernelVecBitsImpl`. -/
+@[csimp] theorem kernelVecBits_eq_kernelVecBitsImpl : @kernelVecBits = @kernelVecBitsImpl := by
+  funext n M
+  let init : Array ℕ := Array.ofFn fun i : Fin n => 1 <<< i.val
+  have hinit_hi : ∀ v ∈ init, v < 2 ^ n := by
+    simpa [init, Nat.one_shiftLeft] using
+      fun i : Fin n => Nat.pow_lt_pow_right Nat.one_lt_two i.isLt
+  have hinit_map : init.toList.map (lowBits n) = listSingles n :=
+    List.ext_getElem (by simp [init, listSingles]) fun _ _ _ =>
+      List.ext_getElem (by simp [init, listSingles, listSingle]) fun _ _ _ => by
+        simp [init, listSingles, listSingle, lowBits, Nat.one_shiftLeft, Nat.testBit_two_pow]
+  have hhi : ∀ v ∈ M.foldl (kernelStepNat n) init, v < 2 ^ n :=
+    List.foldlRecOn M (kernelStepNat n) hinit_hi fun b hb a _ => mem_kernelStepNat_lt n b a hb
+  have hmap : kernelBasisBits n M = (M.foldl (kernelStepNat n) init).toList.map (lowBits n) := by
+    rw [kernelBasisBits, ← hinit_map]
+    exact List.foldl_hom (fun b : Array ℕ => b.toList.map (lowBits n))
+      fun b a => (map_lowBits_kernelStepNat n b a).symm
+  have hfind : ((M.foldl (kernelStepNat n) init).find? (· != 0)).map (lowBits n) =
+      (kernelBasisBits n M).find? fun v => v.any id := by
+    rw [hmap, ← Array.find?_toList, List.find?_map]
+    exact congrArg (Option.map (lowBits n)) <| List.find?_congr rfl fun m hm =>
+      (any_id_lowBits_of_lt (hhi m (Array.mem_toList_iff.mp hm))).symm
+  simp only [kernelVecBits, kernelVecBitsImpl, ← hfind]
+  cases (M.foldl (kernelStepNat n) init).find? (· != 0) <;> rfl
+
 /-- `kernelStepBits` preserves row count and row length `n`. -/
 theorem length_kernelStepBits {n : ℕ} {a : List Bool} {N : List (List Bool)}
     (hN_len : N.length = n) (hN_mem : ∀ v ∈ N, v.length = n) :
@@ -604,6 +747,97 @@ with zero constant coefficient (`d = g.length - 1`). Has `d` rows and `d - 1` co
       let j := k + 1
       xor ((tab.getD (2 * j) []).getD i false) (decide (i == j))
 
+private def evenPowersLoop (gArr : Array Bool) :
+    ℕ → Array Bool → Array (Array Bool) → Array (Array Bool)
+  | 0, _, acc => acc
+  | rem + 1, cur, acc =>
+    let next := mulXModArr gArr (mulXModArr gArr cur)
+    evenPowersLoop gArr rem next (acc.push next)
+
+/-- Array-backed compiler implementation of `berlekampMatrix` computing the even power table
+`X ^ (2 * j) mod g` incrementally in `O(d^2)` operations and indexing columns in `O(1)`. -/
+def berlekampMatrixImpl (g : List Bool) : List (List Bool) :=
+  let gArr := g.toArray
+  let d := gArr.size - 1
+  let p0 := Array.ofFn fun i : Fin d => decide (i.val = 0)
+  let cols := evenPowersLoop gArr (d - 1) p0 (Array.mkEmpty (d - 1))
+  List.ofFn fun i : Fin d =>
+    List.ofFn fun k : Fin (d - 1) =>
+      xor ((cols.getD k.val #[]).getD i.val false) (decide (i.val == k.val + 1))
+
+private theorem size_evenPowersLoop (gArr : Array Bool) (rem : ℕ) (cur : Array Bool)
+    (acc : Array (Array Bool)) :
+    (evenPowersLoop gArr rem cur acc).size = acc.size + rem := by
+  induction rem generalizing cur acc with
+  | zero => rfl
+  | succ rem ih =>
+    rw [evenPowersLoop, ih, Array.size_push]
+    omega
+
+private theorem getElem_evenPowersLoop (g : List Bool) (rem s : ℕ) (cur : Array Bool)
+    (acc : Array (Array Bool))
+    (hcur : cur.toList = (mulXMod g)^[2 * s]
+      ((true :: List.replicate (g.length - 2) false).take (g.length - 1)))
+    (hsz : acc.size = s)
+    (hacc : ∀ m (hm : m < s),
+      (acc[m]'(by omega)).toList = (mulXMod g)^[2 * (m + 1)]
+        ((true :: List.replicate (g.length - 2) false).take (g.length - 1)))
+    (m : ℕ) (hm : m < s + rem) :
+    ((evenPowersLoop g.toArray rem cur acc)[m]'(size_evenPowersLoop .. ▸ hsz ▸ hm)).toList =
+      modBits g (List.replicate (2 * (m + 1)) false ++ [true]) := by
+  induction rem generalizing s cur acc with
+  | zero => simpa only [evenPowersLoop, modBits_monomial_eq_iterate] using hacc m (by omega)
+  | succ rem ih =>
+    have hcur_sz : cur.size = g.length - 1 := by
+      rw [← Array.length_toList, hcur]
+      exact length_mulXMod_iterate g _ (by
+        simp only [List.length_take, List.length_cons, List.length_replicate]
+        omega) (2 * s)
+    have hnext : (mulXModArr g.toArray (mulXModArr g.toArray cur)).toList =
+        (mulXMod g)^[2 * (s + 1)]
+          ((true :: List.replicate (g.length - 2) false).take (g.length - 1)) := by
+      rw [mulXModArr_toList g _ (by simp), mulXModArr_toList g cur hcur_sz, hcur,
+        show 2 * (s + 1) = (2 * s + 1) + 1 by omega, Function.iterate_succ_apply',
+        Function.iterate_succ_apply']
+    exact ih (s + 1) _ (acc.push _) hnext (by simp [hsz]) (fun k hk => by
+      simp only [Array.getElem_push, hsz]
+      split_ifs with hks
+      · exact hacc k hks
+      · exact (show k = s by omega) ▸ hnext) (by omega)
+
+/-- Unconditional compiler replacement of `berlekampMatrix` by array-backed
+`berlekampMatrixImpl`. -/
+@[csimp] theorem berlekampMatrix_eq_berlekampMatrixImpl :
+    @berlekampMatrix = @berlekampMatrixImpl := by
+  funext g
+  dsimp only [berlekampMatrix, berlekampMatrixImpl]
+  simp only [List.size_toArray, List.map_range_eq_ofFn]
+  set p0 : Array Bool := Array.ofFn fun i : Fin (g.length - 1) => decide (i.val = 0)
+  set cols := evenPowersLoop g.toArray (g.length - 1 - 1) p0 (Array.mkEmpty (g.length - 1 - 1))
+  have hp0 : p0.toList = (true :: List.replicate (g.length - 2) false).take (g.length - 1) := by
+    refine List.ext_getElem (by
+      simp only [p0, Array.length_toList, Array.size_ofFn, List.length_take, List.length_cons,
+        List.length_replicate]
+      omega) fun i hi _ => ?_
+    cases i <;> simp [p0]
+  refine congrArg List.ofFn <| funext fun i => congrArg List.ofFn <| funext fun k => ?_
+  have hcols_sz : cols.size = g.length - 1 - 1 := (size_evenPowersLoop ..).trans (Nat.zero_add _)
+  have hcol := getElem_evenPowersLoop g (g.length - 1 - 1) 0 p0
+    (Array.mkEmpty (g.length - 1 - 1)) (by simpa using hp0) rfl (fun _ hm => by omega) k.val
+    (by omega)
+  have hpt : (powerTable g).getD (2 * (k.val + 1)) [] =
+      modBits g (List.replicate (2 * (k.val + 1)) false ++ [true]) := by
+    rw [List.getD_eq_getElem _ _ (by
+      simp only [powerTable, List.length_map, List.length_range]
+      omega)]
+    simp [powerTable]
+  refine congrArg (xor · _) ?_
+  change ((powerTable g).getD (2 * (k.val + 1)) []).getD i.val false =
+    (cols.getD k.val #[]).getD i.val false
+  rw [hpt, List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+    Array.getElem?_eq_getElem (by omega : k.val < cols.size), Option.getD_some,
+    ← Array.getElem?_toList, hcol]
+
 /-- One deterministic Berlekamp splitting step on `g`. -/
 @[expose] def berlekampStep (g : List Bool) : List Bool :=
   let gt := polyTrim g
@@ -616,6 +850,35 @@ with zero constant coefficient (`d = g.length - 1`). Has `d` rows and `d - 1` co
 /-- Deterministic Berlekamp irreducible factor extractor over `𝔽₂`. -/
 @[expose] def berlekampIrreducibleFactor (g : List Bool) : List Bool :=
   (berlekampStep)^[g.length] (polyTrim g)
+
+private def berlekampIterateLoop : ℕ → List Bool → List Bool
+  | 0, cur => cur
+  | n + 1, cur =>
+    let next := berlekampStep cur
+    if next == cur then cur
+    else berlekampIterateLoop n next
+
+/-- Fixed-point early-exit compiler implementation of `berlekampIrreducibleFactor`. -/
+def berlekampIrreducibleFactorImpl (g : List Bool) : List Bool :=
+  berlekampIterateLoop g.length (polyTrim g)
+
+/-- Unconditional compiler replacement of `berlekampIrreducibleFactor` with fixed-point early
+exit. -/
+@[csimp] theorem berlekampIrreducibleFactor_eq_berlekampIrreducibleFactorImpl :
+    @berlekampIrreducibleFactor = @berlekampIrreducibleFactorImpl := by
+  funext g
+  suffices ∀ n cur, berlekampIterateLoop n cur = (berlekampStep)^[n] cur by
+    exact (this g.length (polyTrim g)).symm
+  intro n
+  induction n with
+  | zero => exact fun _ => rfl
+  | succ n ih =>
+    intro cur
+    dsimp only [berlekampIterateLoop]
+    split_ifs with h
+    · exact (Function.iterate_fixed (beq_iff_eq.mp h) (n + 1)).symm
+    · rw [Function.iterate_succ_apply]
+      exact ih (berlekampStep cur)
 
 private theorem berlekampMatrix_mulVec_eq_zero_iff {l : List Bool}
     (v : Fin (l.length - 1) → ZMod 2) :
