@@ -14,9 +14,9 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 95 | 0 | 22 | 0 | 19 | **69.9%** | 63.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 176 | 7 | 48 | 0 | 69 | **61.0%** | 59.2% |
-| Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 143 | 7 | 27 | 1 | 147 | **46.2%** | 34.1% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **455** | **14** | **107** | **1** | **250** | **56.7%** | **45.1%** |
+| Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
+| Exercise | 440 | 115 | 26.1% | 325 | 145 | 7 | 27 | 1 | 145 | **46.8%** | 34.5% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **458** | **14** | **107** | **1** | **247** | **57.1%** | **45.3%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 0 | 11 | **82.1%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 37 | 4 | 6 | 1 | 29 | **53.2%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 40 | 4 | 6 | 1 | 26 | **57.1%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **41 covered** (53.2% of formalizable; 37 direct, 4 source corrected), 6 partial, 1 source issue, 29 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **44 covered** (57.1% of formalizable; 40 direct, 4 source corrected), 6 partial, 1 source issue, 26 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -512,7 +512,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **41 covered** (53.2% of fo
 | 6.5, Definition 6.5 (ε-biased probability density / distribution) | Definition | 144 | **Covered.** `Cslib.BitString.bias` and `Cslib.BitString.IsSmallBias` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean), bridged to `IsFourierRegular ε (density X)` by `Cslib.BitString.isSmallBias_iff_isFourierRegular_density` in [SmallBias/Regularity.lean](../CslibFrontier/Probability/SmallBias/Regularity.lean) (registered `odonnell-density-kwise-regularity`). |
 | 6.6, Example 6.6 (1-biased and 0-biased densities) | Lemma | 144 | **Partial.** `Cslib.BitString.isSmallBias_uniformOfFintype` and `Cslib.BitString.isSmallBias_one` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean) cover `0`-bias of uniform and `1`-bias of all distributions, and `Cslib.BitString.isSmallBias_zero_iff` in [SmallBias/Regularity.lean](../CslibFrontier/Probability/SmallBias/Regularity.lean) proves uniqueness of the `0`-biased distribution (registered `odonnell-density-kwise-regularity`); proper-subspace maximal bias and `E = {0, 1}` are not stated separately. |
 | 6.7, Proposition 6.7 (Detecting ε-regularity via the fourth spectral moment) | Theorem | 145 | **Covered (source corrected).** `Cslib.BitString.sum_fourierCoeff_pow_four_sub_le_of_isFourierRegular` and `Cslib.BitString.pow_four_le_sum_fourierCoeff_pow_four_sub_of_not_isFourierRegular` in [Regularity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Regularity.lean) (registered `odonnell-regularity-fourth-moment`). Source correction: part (2) requires `0 ≤ ε`, which fails for negative `ε` when `n ≥ 1`. |
-| 6.8, Fact 6.8 (Expected stable influence of a random function) | Lemma | 145 | **Not located.** Expected `(1-δ)`-stable influence of a random Boolean function is not located. |
+| 6.8, Fact 6.8 (Expected stable influence of a random function) | Lemma | 145 | **Covered.** `Cslib.BitString.expect_stableInfluence_signVal` in [StableInfluenceSeparations.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluenceSeparations.lean) (registered `odonnell-stable-influence-random-and-junta`), reusing `Cslib.BitString.expect_fourierCoeff_signVal_sq` from [SpectrumObstructions.lean](../CslibFrontier/Foundations/BooleanAnalysis/SpectrumObstructions.lean). |
 | 6.9, Definition 6.9 ((ε, δ)-small stable influences / no notable coordinates) | Definition | 145 | **Covered.** Expressed via `∀ i, stableInfluence (1 - δ) f i ≤ ε` using `Cslib.BitString.stableInfluence` in [StableInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluence.lean), [DictatorVsNoNotables.lean](../CslibFrontier/Logics/Propositional/CSP/DictatorVsNoNotables.lean), and [InvarianceNoise.lean](../CslibFrontier/Foundations/BooleanAnalysis/InvarianceNoise.lean). |
 | 6.10, Example 6.10 (Examples of functions with no notable coordinates) | Lemma | 145 | **Not reusable.** Expository survey example listing constants, majority, and parities with no new theorem statement. |
 | 6.11, Definition 6.11 ((ε, k)-regular functions and (ε, k)-wise independent distributions) | Definition | 146 | **Covered.** `Cslib.BitString.IsKWiseFourierRegular` and `Cslib.BitString.isKWiseFourierRegular_card_iff` in [Regularity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Regularity.lean), with `Cslib.BitString.IsKWiseSmallBias` in [SmallBias.lean](../CslibFrontier/Probability/SmallBias.lean) bridged to `IsKWiseFourierRegular ε k (density X)` by `Cslib.BitString.isKWiseSmallBias_iff_isKWiseFourierRegular_density` in [SmallBias/Regularity.lean](../CslibFrontier/Probability/SmallBias/Regularity.lean) (registered `odonnell-kwise-regularity-restrictions`, `odonnell-density-kwise-regularity`). |
@@ -560,9 +560,9 @@ Audited 87 items (77 formalizable, 10 not reusable): **41 covered** (53.2% of fo
 | 6.50, Proposition 6.50 (Difference of two translates lowers 𝔽_2-degree) | Theorem | 162 | **Not located.** `deg_{𝔽_2}(f(x+y) - f(x+y')) ≤ d - 1` is not located. |
 | Ex. 6.1, Variance of Fourier coefficients of a p-biased random function | Exercise | 163 | **Not located.** Exact variance computation `Var[f̂(S)]` in the setting of Proposition 6.1 is not located. |
 | Ex. 6.2, Prove Fact 6.8 | Exercise | 163 | **Not reusable.** Proof-completion exercise duplicating Fact 6.8 with no separate reusable statement. |
-| Ex. 6.3, Nonconstant k-junta has a coordinate with large stable influence | Exercise | 163 | **Not located.** Lower bound `Inf_i^{(1-δ)}[f] ≥ (1/2 - δ/2)^{k-1} / k` for nonconstant `k`-juntas is not located. |
+| Ex. 6.3, Nonconstant k-junta has a coordinate with large stable influence | Exercise | 163 | **Covered.** `Cslib.BitString.exists_stableInfluence_ge_of_dependsOn` in [StableInfluenceSeparations.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluenceSeparations.lean) (registered `odonnell-stable-influence-random-and-junta`). |
 | Ex. 6.4, d-fold convolution of an ε-biased density is ε^d-biased | Exercise | 164 | **Not located.** Convolution power bias decay is not located. |
-| Ex. 6.5, Separations between regularity, small influences, and small stable influences | Exercise | 164 | **Not located.** Four-part comparison of pseudorandomness notions is not located. |
+| Ex. 6.5, Separations between regularity, small influences, and small stable influences | Exercise | 164 | **Covered.** All eight parts `(a–h)` in [StableInfluenceSeparations.lean](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluenceSeparations.lean) (registered `odonnell-pseudorandomness-separations`): `isFourierRegular_sqrt_of_influence_le`, `exists_isFourierRegular_two_pow_neg_not_influence_le`, `exists_stableInfluence_le_not_isFourierRegular`, `stableInfluence_zero_xor_majority`, `one_sub_sqrt_le_stableInfluence_zero_xor_majority`, `isFourierRegular_xor_majority`, `isKWiseFourierRegular_sqrt_div_of_stableInfluence_le`, `forall_stableInfluence_zero_le_iff_isKWiseFourierRegular_sqrt`, `influence_le_of_monotone_of_abs_fourierCoeff_singleton_le`, and `isFourierRegular_of_monotone_of_abs_fourierCoeff_singleton_le`. |
 | Ex. 6.6, Variance of restricted mean and probabilistic proof of Proposition 6.12(2) | Exercise | 164 | **Covered.** `Cslib.BitString.expect_expect_piecewise_sub_expect_sq` (part (a)) and `Cslib.BitString.exists_lt_abs_expect_piecewise_sub_expect_of_not_isKWiseFourierRegular` (part (b)) in [Regularity.lean](../CslibFrontier/Foundations/BooleanAnalysis/Regularity.lean) (registered `odonnell-kwise-regularity-restrictions`). |
 | Ex. 6.7, Exact bias of the uniform distribution on supp(IP_n) | Exercise | 164 | **Covered.** `Cslib.BitString.uniformInnerProductSupport`, `Cslib.BitString.abs_bias_uniformInnerProductSupport`, and `Cslib.BitString.isSmallBias_uniformInnerProductSupport_iff` in [SmallBias/InnerProductSupport.lean](../CslibFrontier/Probability/SmallBias/InnerProductSupport.lean) (registered `odonnell-inner-product-support-bias`). |
 | Ex. 6.8, Prove Proposition 6.13 | Exercise | 164 | **Not reusable.** Proof-completion exercise duplicating Proposition 6.13 with no separate reusable statement. |
