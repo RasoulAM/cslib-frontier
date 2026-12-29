@@ -158,7 +158,7 @@ private theorem extreme_mem {m : ℕ} (hm : f.perInput.length = m) {U : List Sig
     · exact le_rfl
     · exact hU r (List.mem_of_getElem? h)
   have hr' : ((U.getD q default).lo : ℝ) ≤ (U.getD q default).hi := by exact_mod_cast hr
-  rw [realOfList_extreme hm, SignalRange.toSet]
+  rw [realOfList_extreme hm, RatInterval.toSet]
   split_ifs
   exacts [⟨hr', le_rfl⟩, ⟨le_rfl, hr'⟩]
 

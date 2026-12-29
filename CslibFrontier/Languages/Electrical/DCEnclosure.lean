@@ -52,8 +52,8 @@ of the claim, which `Text.DCRange.holds_of_checkEnclosureOn_cut` discharges for 
 
 ## Main definitions
 
-* `Cslib.Electrical.SignalRange.mid`, `SignalRange.rad`, `SignalRange.affineMid`,
-  `SignalRange.affineRad`: an affine form of inputs in ranges.
+* `Cslib.Electrical.SignalRange.affineMid`, `SignalRange.affineRad`: an affine form of inputs in
+  ranges.
 * `Cslib.Electrical.Netlist.dcBox`: the DC equations over ranges of element values as rank-one
   changes of the centre.
 * `Cslib.Electrical.Netlist.dcEnclosure`: the enclosure of a reading, or `none` if the structural
@@ -99,18 +99,6 @@ namespace Cslib.Electrical
 
 namespace SignalRange
 
-/-- The middle of the range. -/
-@[expose] def mid (r : SignalRange) : ℚ := (r.lo + r.hi) / 2
-
-/-- Half the width of the range. -/
-@[expose] def rad (r : SignalRange) : ℚ := (r.hi - r.lo) / 2
-
-/-- A value in the range is within half the width of the middle. -/
-theorem abs_sub_mid_le {r : SignalRange} {x : ℝ} (h : x ∈ r.toSet) : |x - r.mid| ≤ r.rad := by
-  rw [toSet, mem_Icc] at h
-  rw [abs_le, mid, rad]
-  constructor <;> cast_linarith only [h.1, h.2]
-
 /-- The value of `a₀ + Σ_k a_k u_k` with every input `u_k` at the middle of its range in `U`. -/
 @[expose] def affineMid (U : List SignalRange) (a₀ : ℚ) (a : List ℚ) : ℚ :=
   a₀ + rowDot a ((List.range a.length).map fun k => (U.getD k default).mid)
@@ -139,7 +127,7 @@ theorem abs_affine_sub_le {q : ℕ} {U : List SignalRange} {a : List ℚ} (ha : 
   rw [hmid, hrad, add_sub_add_left_eq_sub, ← Finset.sum_sub_distrib]
   refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun k _ => ?_)
   rw [← mul_sub, abs_mul]
-  exact mul_le_mul_of_nonneg_left (abs_sub_mid_le (hu k)) (abs_nonneg _)
+  exact mul_le_mul_of_nonneg_left (RatInterval.abs_sub_mid_le (hu k)) (abs_nonneg _)
 
 end SignalRange
 
@@ -426,7 +414,7 @@ theorem mem_of_dcEnclosure {p : Probe} {U : List SignalRange} {cert : RankOneCer
     ((List.range c'.size).map (p.entry c.nodes)) hu
   rw [dotProduct_probe p φ i hv.nodes, abs_le] at h₁
   rw [abs_le] at h₂
-  rw [SignalRange.toSet, mem_Icc]
+  rw [RatInterval.toSet, mem_Icc]
   constructor <;> cast_linarith only [h₁.1, h₁.2, h₂.1, h₂.2]
 
 end Netlist

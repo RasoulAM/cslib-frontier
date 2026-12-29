@@ -410,7 +410,7 @@ theorem exists_constantPower {u₁ : Fin c₁.inputs → ℝ} (hu₁ : c₁.Inpu
     (ClampCert.clampInput c₁ p q u₁ 0) l₁ (Fin.append φ₀ i₀) (Fin.append φ₁ i₁) (fun l hl => by
       rw [hports]
       refine Fin.lastCases (n := c₁.inputs) ?_ fun j => ?_
-      · simpa [ClampCert.clampInput, portRange, hc₁.inputs, SignalRange.toSet] using hl
+      · simpa [ClampCert.clampInput, portRange, hc₁.inputs, RatInterval.toSet] using hl
       · simpa [ClampCert.clampInput, portRange, ← hc₁.inputs] using hu₁ j) hl₁
     (by
       rw [hports]

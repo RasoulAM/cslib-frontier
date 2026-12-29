@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Languages.Electrical.LinearCircuit.Semantics
+public import CslibFrontier.Languages.Electrical.RatInterval
 
 /-!
 # Ranges of the input signals of a netlist
@@ -17,32 +18,16 @@ for every value of the source declares a range for it.
 
 ## Main definitions
 
-* `Cslib.Electrical.SignalRange`: a range with rational ends, and `SignalRange.toSet`.
+* `Cslib.Electrical.SignalRange`: the range of an input, a `Cslib.Electrical.RatInterval`.
 * `Cslib.Electrical.Netlist.InputsWithin`: the inputs of a netlist are in their ranges.
 -/
 
 public section
 
-open Set
-
 namespace Cslib.Electrical
 
-/-- The range of an input signal. -/
-structure SignalRange where
-  /-- The least value. -/
-  lo : ℚ
-  /-- The greatest value. -/
-  hi : ℚ
-  deriving @[expose] DecidableEq, Repr
-
-instance : Inhabited SignalRange := ⟨⟨0, 0⟩⟩
-
-namespace SignalRange
-
-/-- The range as a set of real numbers. -/
-@[expose] def toSet (r : SignalRange) : Set ℝ := Icc (r.lo : ℝ) r.hi
-
-end SignalRange
+/-- The range of an input signal: a rational interval. -/
+abbrev SignalRange := RatInterval
 
 namespace Netlist
 
