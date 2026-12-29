@@ -54,10 +54,11 @@ witnesses for `TFHE.pubFuncKeySwitch`, `TFHE.lwePackPubFuncKS`, `TFHE.slotBasisP
 `TFHE.lwePackSlotsPubFuncKS`. Only the ring degree `d` uses unary `encUnary`; `n`, `q`, `b`, `ℓ`,
 `t`, `ζ`, `row`, `col`, and all ciphertext, key, and polynomial residues use binary `encNat` (or
 `encIntBin` for signed `slotBasisPolyResidues` outputs). The semantic equivalence
-`pubFuncKeySwitchResidues_eq` and `lwePackPubFuncKSResidues_eq` hold under
-`d ≠ 0 → p ≠ 0 → 0 < q` (including `q = 0` when `d = 0` or `p = 0`, and all `n, b, ℓ : ℕ`);
-`slotBasisPolyResidues_eq` and `lwePackSlotsPubFuncKSResidues_eq` assume `[Fact t.Prime]`, `1 ≤ m`,
-and `IsPrimitiveRoot ζ (2 * 2^m)` (with `[NeZero q]` additionally on
+`pubFuncKeySwitchResidues_eq` holds under `d ≠ 0 → p ≠ 0 → 0 < q` (including `q = 0` when `d = 0` or
+`p = 0`, and all `n, b, ℓ : ℕ`); `lwePackPubFuncKSResidues_eq` holds under `p ≤ d` and
+`p ≠ 0 → n ≠ 0 → ℓ ≠ 0 → b ≠ 0 → 0 < q` (including `q = 0` whenever `p = 0`, `n = 0`, `ℓ = 0`, or
+`b = 0`); `slotBasisPolyResidues_eq` and `lwePackSlotsPubFuncKSResidues_eq` assume `[Fact t.Prime]`,
+`1 ≤ m`, and `IsPrimitiveRoot ζ (2 * 2^m)` (with `[NeZero q]` additionally on
 `lwePackSlotsPubFuncKSResidues_eq`). Sampling, noise bounds, and security or hardness claims remain
 in separate modules.
 
@@ -81,11 +82,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitchResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKSResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.slotBasisPolyResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.lwePackSlotsPubFuncKSResidues_eq`: exact semantic agreement with
-  `TFHE.pubFuncKeySwitch`, `TFHE.lwePackPubFuncKS`, `TFHE.slotBasisPoly`, and
+* `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitchResidues_eq` (`d ≠ 0 → p ≠ 0 → 0 < q`),
+  `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKSResidues_eq` (`p ≠ 0 → n ≠ 0 → ℓ ≠ 0 → b ≠ 0 → 0 < q`),
+  `Cslib.Crypto.RLWE.TFHE.slotBasisPolyResidues_eq`, and
+  `Cslib.Crypto.RLWE.TFHE.lwePackSlotsPubFuncKSResidues_eq` (`[NeZero q]`): exact semantic agreement
+  with `TFHE.pubFuncKeySwitch`, `TFHE.lwePackPubFuncKS`, `TFHE.slotBasisPoly`, and
   `TFHE.lwePackSlotsPubFuncKS`.
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_pubFuncKeySwitchResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lwePackPubFuncKSResidues`,
@@ -346,14 +347,126 @@ theorem pubFuncKeySwitchResidues_eq {n d q ℓ p : ℕ} (b : ℕ)
     Negacyclic.coeffs_add, Pi.add_apply, ZMod.val_add]
   rw [← Nat.add_mod_mod, hsum]
 
+private theorem keySwitchResidues_zero_mod (d b ℓ : ℕ)
+    (ksk : List (List ℕ × List ℕ)) (a : List ℕ) :
+    keySwitchResidues d 0 b ℓ ksk (a, List.replicate d 0) =
+      (List.replicate d 0, List.replicate d 0) := by
+  have hsub (l : List ℕ) (hl : l.length = d) :
+      subResidues 0 (List.replicate d 0) l = List.replicate d 0 :=
+    List.ext_getElem (by simp [subResidues, hl]) fun _ _ _ => by simp [subResidues]
+  have hpad : padResidues d 0 (List.replicate d 0) = List.replicate d 0 :=
+    List.ext_getElem (by simp [padResidues]) fun _ _ _ => by
+      simp only [padResidues, List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD,
+        List.getElem?_replicate, List.getElem_replicate, Nat.mod_zero]
+      split_ifs <;> rfl
+  change (subResidues 0 (List.replicate d 0)
+      (negacyclicInnerResidues d 0 (polyDecompResidues d 0 b (min ksk.length ℓ) a)
+        (ksk.map Prod.fst)),
+    subResidues 0 (padResidues d 0 (List.replicate d 0))
+      (negacyclicInnerResidues d 0 (polyDecompResidues d 0 b (min ksk.length ℓ) a)
+        (ksk.map Prod.snd))) = _
+  rw [hpad, hsub _ (by simp [negacyclicInnerResidues]), hsub _ (by simp [negacyclicInnerResidues])]
+
+private theorem lwePackPubFuncKSResidues_eq_zero_mod {n d ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
+    (hp0 : p ≠ 0) (hz : n = 0 ∨ ℓ = 0 ∨ b = 0)
+    (pksk : PubFuncKSKey n d 0 ℓ) (cts : Fin p → LWECiphertext n 0) :
+    lwePackPubFuncKSResidues n d 0 b ℓ (pubFuncKSKResidues pksk)
+        (List.ofFn fun k => lweCtResidues (cts k)) =
+      ctResidues (lwePackPubFuncKS hp b pksk cts) := by
+  have hd0 : d ≠ 0 := by omega
+  have hks_zero (l : List (List ℕ × List ℕ)) (a : List ℕ) :
+      keySwitchResidues d 0 b ℓ l (a, List.replicate d 0) =
+        (List.replicate d 0, List.replicate d 0) := keySwitchResidues_zero_mod d b ℓ l a
+  have hbAgg (c : Fin d) :
+      ((List.ofFn fun k : Fin p =>
+          (cts k).body.val * (List.ofFn fun r : Fin d =>
+            if r.val = k.val then 1 else 0)[c.val]?.getD 0).sum) =
+        if h : c.val < p then (cts ⟨c.val, h⟩).body.val else 0 := by
+    simp only [List.getElem?_ofFn, c.isLt, dite_true, Option.getD_some,
+      List.sum_ofFn, mul_ite, mul_one, mul_zero]
+    split_ifs with h
+    · rw [Finset.sum_eq_single ⟨c.val, h⟩
+        (fun k _ hk => ite_eq_right (by intro he; exact hk (Fin.ext he.symm)))
+        (fun hm => absurd (Finset.mem_univ _) hm)]
+      simp
+    · exact Finset.sum_eq_zero fun k _ => ite_eq_right (by omega)
+  have hks_zero_alg (isMask : Bool) :
+      (∑ i : Fin n,
+        let ks := keySwitch b ℓ (pksk.keys i)
+          ⟨∑ k : Fin p, (cts k).mask i • Negacyclic.ofCoeffs fun r : Fin d =>
+            if r = k.castLE hp then (1 : ZMod 0) else 0, 0⟩
+        if isMask then ks.mask else ks.body) = 0 := by
+    rcases hz with rfl | rfl | rfl
+    · simp
+    · exact Finset.sum_eq_zero fun i _ => by cases isMask <;> simp [keySwitch, keySwitchWith]
+    · have hpd : ∀ (a : Negacyclic (ZMod 0) d), polyDecomp 0 ℓ a = 0 := fun a =>
+        funext fun _ => Negacyclic.ext (funext fun _ => by simp)
+      exact Finset.sum_eq_zero fun i _ => by cases isMask <;> simp [keySwitch, keySwitchWith, hpd]
+  have hbody_alg (c : Fin d) :
+      ((∑ k : Fin p, (cts k).body • Negacyclic.ofCoeffs fun r : Fin d =>
+          if r = k.castLE hp then (1 : ZMod 0) else 0).coeffs c).val =
+        if h : c.val < p then (cts ⟨c.val, h⟩).body.val else 0 := by
+    simp only [Negacyclic.coeffs_sum, Finset.sum_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+      smul_eq_mul, mul_ite, mul_one, mul_zero]
+    split_ifs with h
+    · rw [Finset.sum_eq_single ⟨c.val, h⟩
+        (fun k _ hk => ite_eq_right (by intro he; exact hk (Fin.ext (congrArg Fin.val he).symm)))
+        (fun hm => absurd (Finset.mem_univ _) hm)]
+      simp
+    · rw [Finset.sum_eq_zero fun k _ => ite_eq_right (fun he => h (by
+        have := congrArg Fin.val he
+        simp only [Fin.val_castLE] at this
+        omega))]
+      rfl
+  rw [lwePackPubFuncKSResidues, pubFuncKeySwitchResidues]
+  dsimp only
+  simp only [List.length_ofFn, Nat.mod_zero, hd0, decide_false, Bool.false_or]
+  rw [show ((List.range p).map fun k => (List.range d).map fun r => if r = k then 1 else 0).zip
+      (List.ofFn fun k => lweCtResidues (cts k)) =
+      List.ofFn fun k : Fin p =>
+        (List.ofFn fun r : Fin d => if r.val = k.val then 1 else 0, lweCtResidues (cts k)) by
+    simp [List.map_range_eq_ofFn, Cslib.ForMathlib.List.zip_ofFn]]
+  rw [ite_eq_right (by simp [hp0])]
+  simp only [hks_zero, List.map_const', List.length_range, List.map_range_eq_ofFn, List.map_ofFn,
+    Function.comp_def, lweCtResidues, List.getD_eq_getElem?_getD, lwePackPubFuncKS,
+    pubFuncKeySwitch_eq_sum]
+  have hmask_alg := hks_zero_alg true
+  have hbody_ks := hks_zero_alg false
+  simp only [↓reduceIte, Bool.false_eq_true] at hmask_alg hbody_ks
+  refine Prod.ext (List.ext_getElem (by simp [ctResidues, polyResidues]) fun _ _ _ => by
+      simp [ctResidues, polyResidues, hmask_alg])
+    (List.ext_getElem (by simp [ctResidues, polyResidues]) fun c hc _ => ?_)
+  have hcd : c < d := by simpa using hc
+  simp only [List.getElem_ofFn, ctResidues, polyResidues, hbody_ks, add_zero, hbody_alg ⟨c, hcd⟩]
+  have hks0 : (List.map (fun ks : List ℕ × List ℕ => ks.2[c]?.getD 0)
+      (List.replicate (min (pubFuncKSKResidues pksk).length n)
+        (List.replicate d 0, List.replicate d 0))).sum = 0 := by
+    simp [hcd]
+  rw [hks0, add_zero]
+  simpa [List.getElem?_ofFn, hcd] using hbAgg ⟨c, hcd⟩
+
 /-- `lwePackPubFuncKSResidues` agrees with `TFHE.lwePackPubFuncKS` whenever `p ≤ d` and
-`d ≠ 0 → p ≠ 0 → 0 < q`. -/
+`p ≠ 0 → n ≠ 0 → ℓ ≠ 0 → b ≠ 0 → 0 < q` (holding unconditionally at `q = 0` whenever `p = 0`,
+`n = 0`, `ℓ = 0`, or `b = 0`). -/
 theorem lwePackPubFuncKSResidues_eq {n d q ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
-    (hq : d ≠ 0 → p ≠ 0 → 0 < q) (pksk : PubFuncKSKey n d q ℓ)
+    (hq : p ≠ 0 → n ≠ 0 → ℓ ≠ 0 → b ≠ 0 → 0 < q) (pksk : PubFuncKSKey n d q ℓ)
     (cts : Fin p → LWECiphertext n q) :
     lwePackPubFuncKSResidues n d q b ℓ (pubFuncKSKResidues pksk)
         (List.ofFn fun k => lweCtResidues (cts k)) =
       ctResidues (lwePackPubFuncKS hp b pksk cts) := by
+  by_cases hq0 : q = 0
+  · subst hq0
+    by_cases hp0 : p = 0
+    · subst hp0
+      have h0 := pubFuncKeySwitchResidues_eq b (fun _ h => absurd rfl h) pksk cts
+        (fun k => Negacyclic.ofCoeffs fun r : Fin d =>
+          if r = k.castLE hp then (1 : ZMod 0) else 0)
+      simpa [lwePackPubFuncKSResidues, lwePackPubFuncKS] using h0
+    · have hz : n = 0 ∨ ℓ = 0 ∨ b = 0 := by
+        by_contra h
+        push Not at h
+        exact Nat.lt_irrefl 0 (hq hp0 h.1 h.2.1 h.2.2)
+      exact lwePackPubFuncKSResidues_eq_zero_mod hp b hp0 hz pksk cts
   have hfs : ((List.range (List.ofFn fun k => lweCtResidues (cts k)).length).map fun k =>
       (List.range d).map fun r => if r = k then 1 % q else 0) =
       List.ofFn fun k : Fin p =>
@@ -367,7 +480,7 @@ theorem lwePackPubFuncKSResidues_eq {n d q ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
     simp only [Fin.ext_iff, Fin.val_castLE]
     split_ifs
     · cases q with
-      | zero => simp
+      | zero => exact absurd rfl hq0
       | succ q =>
         cases q with
         | zero => simp [Subsingleton.elim (1 : ZMod 1) 0]
@@ -378,7 +491,7 @@ theorem lwePackPubFuncKSResidues_eq {n d q ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
   rw [lwePackPubFuncKSResidues]
   dsimp only
   rw [hfs, lwePackPubFuncKS]
-  exact pubFuncKeySwitchResidues_eq b hq pksk cts _
+  exact pubFuncKeySwitchResidues_eq b (fun _ _ => Nat.pos_of_ne_zero hq0) pksk cts _
 
 /-- `slotBasisPolyResidues` agrees with `List.ofFn (slotBasisPoly hm ζ hprim row col).coeffs` for
 all `1 ≤ m`, prime `t`, and primitive `2 * 2 ^ m`-th root `ζ : ZMod t`. -/
@@ -415,34 +528,8 @@ theorem slotBasisPolyResidues_eq {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ :
   simp [polyResidues, List.map_ofFn, Function.comp_def, slotBasisPoly, materializePoly_eq,
     valMinAbsResidue_val, centerLiftPoly]
 
-private def rowMajorEquiv {m : ℕ} (hm : 1 ≤ m) : Fin 2 × Fin (2 ^ m / 2) ≃ Fin (2 ^ m) where
-  toFun rc := ⟨rc.1.val * (2 ^ m / 2) + rc.2.val, by
-    have hd : 2 * (2 ^ m / 2) = 2 ^ m := Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
-    have hlt := rc.2.isLt
-    rcases (show rc.1.val = 0 ∨ rc.1.val = 1 by omega) with h | h
-    · rw [h, Nat.zero_mul, Nat.zero_add]
-      omega
-    · rw [h, Nat.one_mul]
-      omega⟩
-  invFun idx :=
-    let half := 2 ^ m / 2
-    have hpos : 0 < half := by
-      have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hm
-      omega
-    have hd : 2 * half = 2 ^ m := Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
-    (⟨idx.val / half, Nat.div_lt_of_lt_mul (show idx.val < half * 2 by omega)⟩,
-     ⟨idx.val % half, Nat.mod_lt _ hpos⟩)
-  left_inv rc := by
-    have hpos : 0 < 2 ^ m / 2 := by
-      have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hm
-      omega
-    ext
-    · rcases (show rc.1.val = 0 ∨ rc.1.val = 1 by omega) with h | h <;>
-        simp [h, Nat.div_eq_of_lt rc.2.isLt, Nat.add_div_left _ hpos]
-    · simp [Nat.mod_eq_of_lt rc.2.isLt]
-  right_inv idx := by
-    ext
-    simp [Nat.div_add_mod']
+private def rowMajorEquiv {m : ℕ} (hm : 1 ≤ m) : Fin 2 × Fin (2 ^ m / 2) ≃ Fin (2 ^ m) :=
+  finProdFinEquiv.trans (finCongr (Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))))
 
 private theorem ofFn_append_ofFn_rowMajor {m : ℕ} {α : Type} (hm : 1 ≤ m)
     (g : Fin 2 → Fin (2 ^ m / 2) → α) :
@@ -450,30 +537,25 @@ private theorem ofFn_append_ofFn_rowMajor {m : ℕ} {α : Type} (hm : 1 ≤ m)
       List.ofFn fun idx : Fin (2 ^ m) =>
         let rc := (rowMajorEquiv hm).symm idx
         g rc.1 rc.2 := by
-  have hd : 2 ^ m / 2 + 2 ^ m / 2 = 2 ^ m := by
-    have := Nat.mul_div_cancel' (dvd_pow_self 2 (by omega : m ≠ 0))
-    omega
-  have hpos : 0 < 2 ^ m / 2 := by
-    have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 1 ≤ 2) hm
-    omega
-  apply List.ext_getElem (by simp [hd]) fun i hi _ => ?_
-  have hid : i < 2 ^ m := by simpa [hd] using hi
-  by_cases hlt : i < 2 ^ m / 2
-  · simp only [List.getElem_append_left (show i < (List.ofFn fun col => g 0 col).length by
-      simpa using hlt), List.getElem_ofFn, rowMajorEquiv, Equiv.coe_fn_symm_mk,
-      Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-    rfl
-  · have hsub : i - 2 ^ m / 2 < 2 ^ m / 2 := by omega
-    have hdiv : i / (2 ^ m / 2) = 1 := by
-      rw [show i = 2 ^ m / 2 + (i - 2 ^ m / 2) by omega, Nat.add_div_left _ hpos,
-        Nat.div_eq_of_lt hsub]
-    have hmod : i % (2 ^ m / 2) = i - 2 ^ m / 2 := by
-      conv_lhs => rw [show i = 2 ^ m / 2 + (i - 2 ^ m / 2) by omega]
-      rw [Nat.add_mod_left, Nat.mod_eq_of_lt hsub]
-    simp only [List.getElem_append_right (show (List.ofFn fun col => g 0 col).length ≤ i by
-      simpa using Nat.le_of_not_lt hlt), List.length_ofFn, List.getElem_ofFn, rowMajorEquiv,
-      Equiv.coe_fn_symm_mk, hdiv, hmod]
-    exact congrArg (g 1) (Fin.ext (by omega))
+  have hd : 2 * (2 ^ m / 2) = 2 ^ m := Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
+  symm
+  have hcast := List.ofFn_congr hd.symm (fun idx : Fin (2 ^ m) =>
+    g ((rowMajorEquiv hm).symm idx).1 ((rowMajorEquiv hm).symm idx).2)
+  dsimp only
+  rw [hcast, List.ofFn_mul]
+  have hrc (i : Fin 2) (j : Fin (2 ^ m / 2)) :
+      (rowMajorEquiv hm).symm (Fin.cast hd ⟨i.val * (2 ^ m / 2) + j.val, by
+        have := (finProdFinEquiv (i, j)).isLt
+        simp only [finProdFinEquiv_apply_val] at this
+        nlinarith⟩) = (i, j) := by
+    rw [Equiv.symm_apply_eq]
+    ext
+    simp only [rowMajorEquiv, Equiv.trans_apply, finCongr_apply, Fin.val_cast,
+      finProdFinEquiv_apply_val]
+    ring
+  simp only [List.ofFn_succ, List.ofFn_zero, List.flatten_cons, List.flatten_nil, List.append_nil,
+    hrc]
+  rfl
 
 /-- `lwePackSlotsPubFuncKSResidues` agrees with `TFHE.lwePackSlotsPubFuncKS` on row-major
 `slotLWECtsResidues` for all `1 ≤ m`, prime `t`, primitive `2 * 2 ^ m`-th root `ζ : ZMod t`, and
@@ -572,7 +654,7 @@ theorem computableInPolyTime_pubFuncKeySwitchResidues {α : Type} {enc : α ↪ 
     (hb : ComputableInPolyTime b enc encNat)
     (hℓ : ComputableInPolyTime ℓ enc encNat)
     (hpksk : ComputableInPolyTime pksk enc encPubFuncKSKResidues)
-    (hfs : ComputableInPolyTime fs enc (encList (encList encNat)))
+    (hfs : ComputableInPolyTime fs enc encPolyVecResidues)
     (hcts : ComputableInPolyTime cts enc (encList encLWECtResidues)) :
     ComputableInPolyTime
       (fun x => pubFuncKeySwitchResidues (n x) (d x) (q x) (b x) (ℓ x) (pksk x) (fs x) (cts x))
@@ -793,9 +875,10 @@ private example :
     hval, by decide⟩
 
 -- W2: degenerate and boundary checks (`n = 0`, `p = 0`, `d = 0`, `q = 0`, `b = 0`, `ℓ = 0`,
--- `t = 0` and `t = 1` at `d = 0`, empty/mismatched lists), plus a `q = 0` counterexample showing
--- `0 < q` is needed in `pubFuncKeySwitchResidues_eq` when `d ≠ 0 ∧ p ≠ 0` even at `n = 0, b = 0,
--- ℓ = 0`.
+-- `t = 0` and `t = 1` at `d = 0`, empty/mismatched lists), `q = 0` checks for
+-- `lwePackPubFuncKSResidues` at `n = 0`, `ℓ = 0`, `b = 0` (including `[-1, 2]`), plus `q = 0`
+-- counterexamples showing the guards on `pubFuncKeySwitchResidues_eq` and
+-- `lwePackPubFuncKSResidues_eq` are needed.
 private example :
     pubFuncKeySwitchResidues 0 0 0 0 0 [] [] [] = ([], []) ∧
     pubFuncKeySwitchResidues 1 2 0 1 1 [[]] [] [([3], 5)] = ([0, 0], [0, 0]) ∧
@@ -806,22 +889,46 @@ private example :
     pubFuncKeySwitchResidues 1 2 17 2 0 [[]] [[1, 0]] [([5], 6)] = ([0, 0], [6, 0]) ∧
     lwePackPubFuncKSResidues 0 2 0 0 0 [] [] = ([0, 0], [0, 0]) ∧
     lwePackPubFuncKSResidues 0 2 17 2 2 [] [([], 4), ([], 5)] = ([0, 0], [4, 5]) ∧
+    lwePackPubFuncKSResidues 0 2 0 1 1 [] [([3], 5), ([4], 6)] = ([0, 0], [5, 6]) ∧
+    lwePackPubFuncKSResidues 1 2 0 1 0 [[]] [([3], 5), ([4], 6)] = ([0, 0], [5, 6]) ∧
+    lwePackPubFuncKSResidues 1 2 0 0 1 [[([1, 2], [3, 4])]] [([3], 5), ([4], 6)] =
+      ([0, 0], [5, 6]) ∧
+    lwePackPubFuncKSResidues 0 2 0 1 1 []
+        (List.ofFn fun k : Fin 2 =>
+          lweCtResidues ((![⟨Fin.elim0, (-1 : ZMod 0)⟩, ⟨Fin.elim0, 2⟩] :
+            Fin 2 → LWECiphertext 0 0) k)) =
+      ([0, 0], [1, 2]) ∧
     slotBasisPolyResidues 0 17 2 0 0 = [] ∧
     slotBasisPolyResidues 0 0 2 0 0 = [] ∧
     slotBasisPolyResidues 0 1 0 0 0 = [] ∧
     pubFuncKeySwitchResidues 0 1 0 0 0 [] [[1], [1]] [([], 1), ([], 2)] ≠
       ctResidues (pubFuncKeySwitch (n := 0) (d := 1) (q := 0) (ℓ := 0) (p := 2) 0 ⟨Fin.elim0⟩
-        ![⟨Fin.elim0, (-1 : ZMod 0)⟩, ⟨Fin.elim0, (2 : ZMod 0)⟩] fun _ => 1) := by
+        ![⟨Fin.elim0, (-1 : ZMod 0)⟩, ⟨Fin.elim0, (2 : ZMod 0)⟩] fun _ => 1) ∧
+    lwePackPubFuncKSResidues 1 1 0 1 1 [[([1], [1])]] [([1], 0)] ≠
+      ctResidues (lwePackPubFuncKS (n := 1) (d := 1) (q := 0) (ℓ := 1) (p := 1) le_rfl 1
+        ⟨fun _ => ⟨fun _ => ⟨1, 1⟩⟩⟩ ![⟨![1], 0⟩]) := by
   refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
-    by decide, by decide, by decide, by decide, by decide, ?_⟩
-  intro h
-  have h1 := congrArg (fun x => x.2.getD 0 0) h
-  rw [pubFuncKeySwitch_eq_sum] at h1
-  simp only [ctResidues, polyResidues, Finset.univ_eq_empty, Finset.sum_empty, add_zero,
-    Fin.sum_univ_two, List.getD_eq_getElem?_getD, List.getElem?_ofFn, Nat.zero_lt_one,
-    dite_true, Option.getD_some, Matrix.cons_val_zero, Matrix.cons_val_one] at h1
-  rw [← add_smul, show (-1 + 2 : ZMod 0) = 1 by ring, one_smul, Negacyclic.coeffs_one] at h1
-  revert h1
-  decide
+    by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, ?_, ?_⟩
+  · intro h
+    have h1 := congrArg (fun x => x.2.getD 0 0) h
+    rw [pubFuncKeySwitch_eq_sum] at h1
+    simp only [ctResidues, polyResidues, Finset.univ_eq_empty, Finset.sum_empty, add_zero,
+      Fin.sum_univ_two, List.getD_eq_getElem?_getD, List.getElem?_ofFn, Nat.zero_lt_one,
+      dite_true, Option.getD_some, Matrix.cons_val_zero, Matrix.cons_val_one] at h1
+    rw [← add_smul, show (-1 + 2 : ZMod 0) = 1 by ring, one_smul, Negacyclic.coeffs_one] at h1
+    revert h1
+    decide
+  · intro h
+    have h1 := congrArg (fun x => x.1.getD 0 0) h
+    rw [lwePackPubFuncKS, pubFuncKeySwitch_eq_sum] at h1
+    simp only [ctResidues, polyResidues, Fin.sum_univ_one, keySwitch, keySwitchWith,
+      List.getD_eq_getElem?_getD, List.getElem?_ofFn, Nat.zero_lt_one, dite_true,
+      Option.getD_some] at h1
+    have h0 : (lwePackPubFuncKSResidues 1 1 0 1 1 [[([1], [1])]] [([1], 0)]).1[0]?.getD 0 = 0 := by
+      decide
+    rw [h0] at h1
+    revert h1
+    decide
 
 end Cslib.Crypto.RLWE.TFHE
