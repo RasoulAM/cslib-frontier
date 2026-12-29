@@ -18,6 +18,10 @@ import CslibFrontier.Probability.PMF.Map
 The native draw order is identified with the axis, prime-coordinate and comparison
 word types of the Cartier entry evaluator. The caller's shared exponent words determine
 the unsigned box test and the matrix indices delivered to the evaluator.
+
+`TorusEntryAddresses.entryPins` is the list of native guess pins of the entry template.
+`TorusEntryAddresses.nativePins_eq` shows that it does not depend on the matrix indices or the
+exponents, and `TorusEntryAddresses.nativePins_length_eq` gives its length.
 -/
 
 public section
@@ -102,6 +106,20 @@ theorem TorusEntryAddresses.entry_eq_publicTorusEntryOfGuesses {c I M : ℕ}
     rfl
   simp only [hs, ht, hm, axis, torusEntryAxis, publicTorusAxisOfBits, point, Equiv.apply_symm_apply]
 
+/-- The native guess pins of the entry template at the addresses `addr`, for the field circuit
+`code`, the matrix indices `i` and `j` and the exponents `μ`: each variable pin of the template
+`publicTorusEntryOfGuesses` with blank guesses becomes a shared read or a fresh choice, and every
+other pin a literal. -/
+@[expose] noncomputable def TorusEntryAddresses.entryPins {c I M : ℕ}
+    (addr : TorusEntryAddresses c I M (Nat.clog 2 a)) (e : Option ι ≃ Fin c)
+    (B : Module.Basis (Fin a) (ZMod p) k) (u S H W : ℕ)
+    (V : Module.Basis (Fin b) (ZMod p) (EvaluationField k p ((p ^ u - 1) * S)))
+    (code : List (ArithOp ℕ × List ℕ) × List ℕ) (i j : Index ι (Fin a) H) (μ : Option ι → ℕ) :
+    List Cslib.WordRAM.GuessFrame.Pin :=
+  (addr.layout (torusEntryAxis (k := k) (p := p) e u S H I M i j μ) b (Nat.clog 2 p)).nativePins
+    (publicTorusEntryOfGuesses e B u S H W I M V i j μ (fun _ _ _ => false) code (fun _ => false))
+    torusReadOrDraw
+
 /-- The precompiled entry template depends on the shared addresses and the field circuit.
 The selected matrix indices and monomial change only the words stored at those addresses. -/
 theorem TorusEntryAddresses.nativePins_eq {c I M : ℕ}
@@ -110,15 +128,11 @@ theorem TorusEntryAddresses.nativePins_eq {c I M : ℕ}
     (V : Module.Basis (Fin b) (ZMod p) (EvaluationField k p ((p ^ u - 1) * S)))
     (code : List (ArithOp ℕ × List ℕ) × List ℕ)
     (i j i' j' : Index ι (Fin a) H) (μ μ' : Option ι → ℕ) :
-    let pins (x y : Index ι (Fin a) H) (m : Option ι → ℕ) :=
-      let fixed := publicTorusEntryOfGuesses e B u S H W I M V x y m
-        (fun _ _ _ => false) code (fun _ => false)
-      let axis := torusEntryAxis (k := k) (p := p) e u S H I M x y m
-      (addr.layout axis b (Nat.clog 2 p)).nativePins fixed torusReadOrDraw
-    pins i j μ = pins i' j' μ' := by
-  simp only [PublicTorusLayout.nativePins, PublicTorusLayout.pins, TorusEntryAddresses.layout,
-    PublicAxisLayout.pins, List.flatMap_def, List.map_ofFn, Function.comp_def,
-    publicTorusEntryOfGuesses,
+    addr.entryPins e B u S H W V code i j μ =
+      addr.entryPins e B u S H W V code i' j' μ' := by
+  simp only [TorusEntryAddresses.entryPins, PublicTorusLayout.nativePins, PublicTorusLayout.pins,
+    TorusEntryAddresses.layout, PublicAxisLayout.pins, List.flatMap_def, List.map_ofFn,
+    Function.comp_def, publicTorusEntryOfGuesses,
     rawTorusEntryOfGuesses, rawTorusEntryOfIndices, torusEntryAxis, publicTorusAxisOfBits,
     entryCoordinateOfIndices]
 
@@ -130,14 +144,12 @@ theorem TorusEntryAddresses.nativePins_length_eq {c I M : ℕ}
     (i j : Index ι (Fin a) H) (μ : Option ι → ℕ)
     (code : List (ArithOp ℕ × List ℕ) × List ℕ)
     (words : Option ι → Fin b → BitString (Nat.clog 2 p)) (guess : BitString (Nat.clog 2 p)) :
-    let fixed := publicTorusEntryOfGuesses e B u S H W I M V i j μ
-      (fun _ _ _ => false) code (fun _ => false)
-    let axis := torusEntryAxis (k := k) (p := p) e u S H I M i j μ
-    let s := Nat.clog 2 p
-    let pins := (addr.layout axis b s).nativePins fixed torusReadOrDraw
-    pins.length = (encPublicTorusEntry
+    (addr.entryPins e B u S H W V code i j μ).length = (encPublicTorusEntry
       (publicTorusEntryOfGuesses e B u S H W I M V i j μ words code guess)).length := by
-  intro fixed axis s pins
+  let fixed := publicTorusEntryOfGuesses e B u S H W I M V i j μ
+    (fun _ _ _ => false) code (fun _ => false)
+  let axis := torusEntryAxis (k := k) (p := p) e u S H I M i j μ
+  let s := Nat.clog 2 p
   change ((addr.layout axis b s).nativePins fixed torusReadOrDraw).length = _
   rw [PublicTorusLayout.nativePins, List.length_map,
     ← List.length_map (f := Sum.elim (fun _ => false) id), PublicTorusLayout.map_pins]

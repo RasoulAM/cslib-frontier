@@ -21,15 +21,17 @@ deterministic bit frame can reuse the scratch bank of the guess program.
 ## Main definitions
 
 * `CartierImage` describes the two frames and the evaluator configuration below scratch.
+* `FixedCartierEntry` says that a program evaluates a Cartier entry from a `CartierImage` that
+  holds its bit pins, its guess pins and its scratch sizes.
 
 ## Main results
 
 * `CartierImage.of_packed` recovers the image from the header with its adjacent
   evaluator words and the two consecutive descriptor tables.
 
-* `exists_fixed_cartier_entry` gives one program with polynomial bounds, exact
-  binary depth and acceptance probability equal to the Cartier choice count
-  divided by the size of the full guess space.
+* `exists_fixed_cartier_entry` gives one program with polynomial bounds that satisfies
+  `FixedCartierEntry`: exact binary depth and acceptance probability equal to the Cartier
+  choice count divided by the size of the full guess space.
 
 ## References
 
@@ -81,58 +83,74 @@ theorem CartierImage.of_packed {mem : ℕ → ℕ} {header dst table decode raw 
   exact ⟨table, table + 2 * len, header + 7, bits, guess, ptr.get 0 (by simp), cfg,
     bt, gt, by omega, by omega, by omega, by omega⟩
 
+/-- The program `code`, with configuration register `cfgReg`, output register `out`, clock `T` and
+scratch sizes `sd`, `U` and `se`, evaluates a Cartier entry. For every finite field `k`, input box
+`src` and pair of indices `i` and `j`, assume that `cfgReg` holds the address `header` of a
+`CartierImage` with destination `dst`, the bit pins of `src`, the guess pins
+`TorusEntryAddresses.entryPins` of the entry template for `i`, `j` and `m` at `dst`, and scratch
+sizes `sd n`, `U n` and `se (U n)`, where `n` is the number of guess pins. Assume also that the
+indices and the exponents `m` are boxed at `src`, that `circuit` decides the entry threshold of `g`
+on these indices, that `2 * H < 2 ^ I`, that the exponents are below `2 ^ M`, that the sources lie
+below `dst`, that the source words of the bit pins fit `w` bits and that the end `dst + len + res`
+of the work area fits `w` bits. Then every run ends within `cartierEntryClock T len n` steps with at
+most `R` coin flips, changes no word outside the work area `[dst, dst + len + res)`, has exact
+binary depth `R`, and register `out` holds `1` with probability
+`Nat.card (BinaryPolynomialEntryChoices …) / 2 ^ R`. -/
+@[expose] def FixedCartierEntry {r : ℕ} (code : Code .exact r) (cfgReg out : Fin r)
+    (T sd se U : ℕ → ℕ) : Prop :=
+  ∀ {ι k : Type*} [Fintype ι] [DecidableEq ι] [Field k] [Finite k]
+    {p a b h c H : ℕ} [Fact p.Prime] [CharP k p] [Algebra (ZMod p) k]
+    (param : ι ≃ Fin h) (axes : Option ι ≃ Fin c) (src : TorusEntryInput.Layout)
+    (B : Module.Basis (Fin a) (ZMod p) k) (u S W I M : ℕ)
+    (V : Module.Basis (Fin b) (ZMod p) (EvaluationField k p ((p ^ u - 1) * S)))
+    (g : ι → MvPolynomial (Option ι) k) (i j : Index ι (Fin a) H) (m : ι → ℕ)
+    (circuit : List (ArithOp ℕ × List ℕ) × List ℕ)
+    (w header dst : ℕ) (x : Data r),
+    let μ := fun l : Option ι => l.elim 0 m
+    let len := TorusEntryInput.span c I M (Nat.clog 2 a)
+    let base := dst + len
+    let addr := TorusEntryAddresses.packed c I M (Nat.clog 2 a) dst
+    let sources := TorusEntryInput.addresses param axes src
+    let pins := TorusEntryInput.pins I M (Nat.clog 2 a) sources
+    let guesses := addr.entryPins axes B u S H W V circuit i j μ
+    let n := guesses.length
+    let R := c * (b * Nat.clog 2 p) + Nat.clog 2 p
+    let res := entryReservation n (sd n) (U n) (se (U n))
+    x.regs cfgReg = header →
+    CartierImage x.mem header dst pins guesses (sd n) (U n) (se (U n)) →
+    TorusEntryInput.Boxed src param i j m x.mem →
+    2 * H < 2 ^ I → (∀ l, μ l < 2 ^ M) →
+    (∀ z guess, (rawTorusEntryOfIndices axes B u S H W V i j μ z circuit guess).accepts =
+      decide (guess < polynomialEntryThreshold B u S H g (fun l => (μ l : ℤ)) i j z)) →
+    sources.Below dst →
+    (∀ addr' bit, BitFrame.Source.bit addr' bit ∈ pins → Fits w (x.mem addr')) →
+    Fits w (base + res) →
+    ∃ law : PMF Bool,
+      ExecRandLaw w code x
+        (fun y => ∀ z, z < dst ∨ base + res ≤ z → y.mem z = x.mem z)
+        (cartierEntryClock T len n) R
+        (fun y => decide (y.regs out = 1)) law ∧
+      AtDepth R (codeComp w code x) ∧
+      law true = (Nat.card (BinaryPolynomialEntryChoices B u S H V g
+        (fun l => (μ l : ℤ)) i j) : ENNReal) / 2 ^ R
+
 /-- A single program packs a boxed pair of indices, guesses an entry and tests it.
 The tables and evaluator configuration lie below the two adjacent work areas.
 The caller supplies the correctness of the arithmetic circuit on these indices. -/
 theorem exists_fixed_cartier_entry :
     ∃ (r : ℕ) (code : Code .exact r) (cfgReg out : Fin r) (T sd se U : ℕ → ℕ),
       PolynomiallyBounded T ∧ PolynomiallyBounded sd ∧ PolynomiallyBounded se ∧
-      PolynomiallyBounded U ∧
-      ∀ {ι k : Type*} [Fintype ι] [DecidableEq ι] [Field k] [Finite k]
-        {p a b h c H : ℕ} [Fact p.Prime] [CharP k p] [Algebra (ZMod p) k]
-        (param : ι ≃ Fin h) (axes : Option ι ≃ Fin c) (src : TorusEntryInput.Layout)
-        (B : Module.Basis (Fin a) (ZMod p) k) (u S W I M : ℕ)
-        (V : Module.Basis (Fin b) (ZMod p) (EvaluationField k p ((p ^ u - 1) * S)))
-        (g : ι → MvPolynomial (Option ι) k) (i j : Index ι (Fin a) H) (m : ι → ℕ)
-        (circuit : List (ArithOp ℕ × List ℕ) × List ℕ)
-        (w header dst : ℕ) (x : Data r),
-        let μ := fun l : Option ι => l.elim 0 m
-        let len := TorusEntryInput.span c I M (Nat.clog 2 a)
-        let base := dst + len
-        let addr := TorusEntryAddresses.packed c I M (Nat.clog 2 a) dst
-        let axis := torusEntryAxis (k := k) (p := p) axes u S H I M i j μ
-        let fixed := publicTorusEntryOfGuesses axes B u S H W I M V i j μ
-          (fun _ _ _ => false) circuit (fun _ => false)
-        let sources := TorusEntryInput.addresses param axes src
-        let pins := TorusEntryInput.pins I M (Nat.clog 2 a) sources
-        let guesses := (addr.layout axis b (Nat.clog 2 p)).nativePins fixed torusReadOrDraw
-        let n := guesses.length
-        let R := c * (b * Nat.clog 2 p) + Nat.clog 2 p
-        let res := entryReservation n (sd n) (U n) (se (U n))
-        x.regs cfgReg = header →
-        CartierImage x.mem header dst pins guesses (sd n) (U n) (se (U n)) →
-        TorusEntryInput.Boxed src param i j m x.mem →
-        2 * H < 2 ^ I → (∀ l, μ l < 2 ^ M) →
-        (∀ z guess, (rawTorusEntryOfIndices axes B u S H W V i j μ z circuit guess).accepts =
-          decide (guess < polynomialEntryThreshold B u S H g (fun l => (μ l : ℤ)) i j z)) →
-        sources.Below dst →
-        (∀ addr' bit, BitFrame.Source.bit addr' bit ∈ pins → Fits w (x.mem addr')) →
-        Fits w (base + res) →
-        ∃ law : PMF Bool,
-          ExecRandLaw w code x
-            (fun y => ∀ z, z < dst ∨ base + res ≤ z → y.mem z = x.mem z)
-            (cartierEntryClock T len n) R
-            (fun y => decide (y.regs out = 1)) law ∧
-          AtDepth R (codeComp w code x) ∧
-          law true = (Nat.card (BinaryPolynomialEntryChoices B u S H V g
-            (fun l => (μ l : ℤ)) i j) : ENNReal) / 2 ^ R := by
+      PolynomiallyBounded U ∧ FixedCartierEntry code cfgReg out T sd se U := by
   obtain ⟨r, test, out, T, sd, se, U, ht, hs, he, hu, run⟩ := exists_torusEntry_guess_pipeline
   let bank : Fin 10 ↪ Fin (11 + r) := Fin.castLEEmb (by omega)
   refine ⟨_, (BitFrame.Header.code bank).seq test, FrameHeader.ptr _, out, T, sd, se, U,
     ht, hs, he, hu, ?_⟩
   intro ι k _ _ _ _ p a b h c H _ _ _ param axes src B u S W I M V g i j m circuit
-    w header dst x μ len base addr axis fixed sources pins guesses n R res
+    w header dst x μ len base addr sources pins guesses n R res
     hp stored box hI hM correct safe read space
+  let axis := torusEntryAxis (k := k) (p := p) axes u S H I M i j μ
+  let fixed := publicTorusEntryOfGuesses axes B u S H W I M V i j μ
+    (fun _ _ _ => false) circuit (fun _ => false)
   obtain ⟨bitTable, guessTable, cfg, bits, hdr, field, conf, bt, gt, below, bitEnd, guessEnd,
     cfgEnd⟩ := stored
   have size : pins.length = len := TorusEntryInput.pins_length sources

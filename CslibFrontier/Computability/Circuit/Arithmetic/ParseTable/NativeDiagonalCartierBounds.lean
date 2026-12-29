@@ -67,11 +67,7 @@ three more steps for the caller's call into the entry procedure. -/
   ∀ bitBase : ℕ,
     let bitLen := TorusEntryInput.span (h + 1) I_e M_e (Nat.clog 2 a)
     let addr := TorusEntryAddresses.packed (h + 1) I_e M_e (Nat.clog 2 a) bitBase
-    let axis := torusEntryAxis (k := F_e) (p := p) axes u S H I_e M_e seed seed (fun _ => 0)
-    let fixed := publicTorusEntryOfGuesses axes B_e u S H W_e I_e M_e V_e seed seed
-      (fun _ => 0) (fun _ _ _ => false) circuit (fun _ => false)
-    let nGuess := ((addr.layout axis b_e (Nat.clog 2 p)).nativePins fixed
-      torusReadOrDraw).length
+    let nGuess := (addr.entryPins axes B_e u S H W_e V_e circuit seed seed (fun _ => 0)).length
     let res := entryReservation nGuess (sd nGuess) (U_c nGuess) (se (U_c nGuess))
     let entryT := cartierEntryClock (fun m => 3 + T_entry m) bitLen nGuess
     I_e ≤ budget ∧ M_e ≤ budget ∧ a ≤ budget ∧ bitLen ≤ budget ∧ nGuess ≤ budget ∧
@@ -228,7 +224,7 @@ theorem exists_cartier_poly_budget
     fun_prop
   intro n s wc limit hlimit p _ R h a u S b_e F_e _ _ _ _ B_e axes V_e seed circuit
     M D colL H I_e M_e W_e K_col V_col hL hS hp ha hu hCode
-    bitBase bitLen addr axis fixed nGuess res entryT
+    bitBase bitLen addr nGuess res entryT
   replace hlimit : indexBound M + M + columnGridWidth M + 18 * bitBound M +
     15 * guessBound M + cost M + 34 ≤ limit := hlimit
   have hnM : n ≤ M := (Nat.le_add_left ..).trans (Nat.le_add_right ..)
