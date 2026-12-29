@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Regularity
 public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.SamplePre
 
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
+import CslibFrontier.Foundations.Combinatorics.Janson
 import CslibFrontier.Foundations.Probability.Gaussian.CenteredTail
 import CslibFrontier.Foundations.Probability.Gaussian.RegevSample
 import CslibFrontier.Probability.PMF.DensityBounds
@@ -563,19 +564,6 @@ private theorem smoothingParameter_intLatticeReal_sixteenth_le_three_halves :
   rw [Module.finrank_self, pow_one]
   linarith only [hneg]
 
-private theorem one_sub_div_pow_le {ε : ℝ} (hε0 : 0 ≤ ε) (m : ℕ) :
-    1 - ((1 - ε) / (1 + ε)) ^ m ≤ 2 * (m : ℝ) * ε := by
-  have hden : 0 < 1 + ε := by linarith only [hε0]
-  have hbern := one_add_mul_le_pow
-    (show (-2 : ℝ) ≤ -(2 * ε / (1 + ε)) from
-      neg_le_neg ((div_le_iff₀ hden).mpr (by linarith only [hε0]))) m
-  rw [show 1 + -(2 * ε / (1 + ε)) = (1 - ε) / (1 + ε) by field_simp [hden.ne']; ring,
-    mul_neg] at hbern
-  have hm : (m : ℝ) * (2 * ε / (1 + ε)) ≤ 2 * (m : ℝ) * ε :=
-    (mul_le_mul_of_nonneg_left (div_le_self (by linarith only [hε0]) (by linarith only [hε0]))
-      (Nat.cast_nonneg m)).trans_eq (by ring)
-  linarith only [hbern, hm]
-
 private theorem div_le_half_pow {a b : ℝ} {κ : ℕ} (hb : 0 < b) (h : (2 : ℝ) ^ κ * a ≤ b) :
     a / b ≤ (1 / 2 : ℝ) ^ κ :=
   (div_le_iff₀ hb).mpr <|
@@ -641,7 +629,7 @@ theorem negligible_gpvMPPreimageError {n mbar w bound N : ℕ → ℕ}
         2 * (↑(mbar κ + n κ * w κ) : ℝ) * (1 / 2 : ℝ) ^ κ := by
       rw [coe_mp12SampleDBound (by positivity)
         (pow_lt_one₀ (by norm_num) (by norm_num) (Nat.succ_ne_zero κ))]
-      exact (mul_le_mul_of_nonneg_left (one_sub_div_pow_le (by positivity) _)
+      exact (mul_le_mul_of_nonneg_left (Cslib.one_sub_div_pow_le (by positivity) _)
         (by norm_num)).trans_eq (by rw [pow_succ']; ring)
     rw [gpvMPPreimageError, NNReal.coe_add, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_ofNat]
     linarith only [ht1, ht2, ht3]

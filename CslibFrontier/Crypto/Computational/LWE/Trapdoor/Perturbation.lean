@@ -74,7 +74,8 @@ of `Perturbation.GadgetMod`, `Perturbation.SampleDCore`, and `Matrix.PosDefMetri
 * `Cslib.Crypto.LWE.Trapdoor.isPPTOn_pptSampleGadgetCoset`,
   `Cslib.Crypto.LWE.Trapdoor.mem_support_pptSampleGadgetCoset_syndrome`,
   `Cslib.Crypto.LWE.Trapdoor.closeTo_pptSampleGadgetCoset`,
-  `Cslib.Crypto.LWE.Trapdoor.mem_support_pptSampleScalarCoset_norm_le`: strict-PPT, syndrome,
+  `Cslib.Crypto.LWE.Trapdoor.mem_support_pptSampleScalarCoset_norm_le`,
+  `Cslib.Crypto.LWE.Trapdoor.mem_support_pptSampleGadgetCoset_norm_le`: strict-PPT, syndrome,
   `CloseTo`, and norm guarantees for `pptSampleGadgetCoset`.
 * `Cslib.Crypto.LWE.Trapdoor.posDef_perturbationCov`,
   `Cslib.Crypto.LWE.Trapdoor.isPPTOn_pptSamplePerturbation`,
@@ -87,7 +88,7 @@ of `Perturbation.GadgetMod`, `Perturbation.SampleDCore`, and `Matrix.PosDefMetri
 * Concrete finite-parameter bounds, uniform strict-PPT certificates over `ProbComp`, and inline
   quantitative `< 1` non-vacuity witnesses for both `closeTo_pptSampleGadgetCoset` and
   `closeTo_pptSamplePerturbation`; the MP12 convolution theorem, trapdoor generator, preimage
-  sampler, and `MP12TrapdoorIdeal` upgrade build on this module in downstream files.
+  sampler, and `DualRegev.GPVTrapdoor` adapter build on this module in downstream files.
 * Builds natively on in-repo `Trapdoor/{Gadget,Basic,SamplePre,MP12}` (Karn Seth, Abdulrahman
   Diaa, Samuel Schlesinger), `Algorithms/LatticeReduction/SampleD` (Abdulrahman Diaa),
   `Crypto/Computational/Lattice/SampleDPolyTime` (Samuel Schlesinger, Phillipp Schoppmann),
@@ -802,6 +803,42 @@ theorem mem_support_pptSampleScalarCoset_norm_le {q w : ℕ} (hq : 1 ≤ q) (hqw
               (norm_gramSchmidt_scalarBasisMod_le q w k) (by norm_num))) 2
       _ = (w : ℝ) * ((tail : ℝ) * s + 3 * Real.sqrt 5) ^ 2 := by simp
   exact (pow_le_pow_iff_left₀ (norm_nonneg _) (by positivity) two_ne_zero).mp hle
+
+/-- Unconditional Euclidean norm bound on 100% of `pptSampleGadgetCoset` support. -/
+theorem mem_support_pptSampleGadgetCoset_norm_le {n q w : ℕ} (hq : 1 ≤ q) (hqw : q ≤ 2 ^ w)
+    (u : Fin n → ZMod q) (sGSq : ℚ) (sG : ℝ) (hsG : 0 < sG)
+    (hsG_eq : (sGSq : ℝ) = sG ^ 2) (tail prec maxTrials : ℕ) {z : List ℤ}
+    (hz : z ∈ (ProbComp.eval (pptSampleGadgetCoset
+      ⟨q, w, List.ofFn fun i => (u i).val, sGSq, tail, prec, maxTrials⟩)).support) :
+    ‖gpvIntToEuclid fun k : Fin (n * w) => z.getD k.val 0‖ ≤
+      Real.sqrt (n * w : ℕ) * ((tail : ℝ) * sG + 3 * Real.sqrt 5) := by
+  obtain ⟨blocks, rfl, _, hall, hlens⟩ :=
+    mem_support_pptSampleGadgetCoset_blocks u sGSq tail prec maxTrials hz
+  have hsq : ‖gpvIntToEuclid fun k : Fin (n * w) => blocks.flatten.getD k.val 0‖ ^ 2 ≤
+      (Real.sqrt (n * w : ℕ) * ((tail : ℝ) * sG + 3 * Real.sqrt 5)) ^ 2 := by
+    rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _), EuclideanSpace.norm_sq_eq,
+      ← finProdFinEquiv.sum_comp, Fintype.sum_prod_type]
+    have hblock_sq (i : Fin n) :
+        (∑ j : Fin w, ‖gpvIntToEuclid (fun k : Fin (n * w) => blocks.flatten.getD k.val 0)
+            (finProdFinEquiv (i, j))‖ ^ 2) ≤
+          (w : ℝ) * ((tail : ℝ) * sG + 3 * Real.sqrt 5) ^ 2 := by
+      have hnorm := mem_support_pptSampleScalarCoset_norm_le hq hqw (u i) sGSq sG hsG hsG_eq
+        tail prec maxTrials (hall i)
+      have hsq' := pow_le_pow_left₀ (norm_nonneg _) hnorm 2
+      rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg _), EuclideanSpace.norm_sq_eq] at hsq'
+      refine le_trans (le_of_eq (Finset.sum_congr rfl fun j _ => ?_)) hsq'
+      have hflat := Cslib.ForMathlib.List.flatten_getD_of_length_eq blocks w hlens i.val j.val
+        j.isLt 0
+      simp only [gpvIntToEuclid, finProdFinEquiv, Equiv.coe_fn_mk]
+      rw [add_comm, mul_comm, hflat]
+    calc ∑ i : Fin n, ∑ j : Fin w,
+            ‖gpvIntToEuclid (fun k : Fin (n * w) => blocks.flatten.getD k.val 0)
+              (finProdFinEquiv (i, j))‖ ^ 2
+        ≤ ∑ _i : Fin n, (w : ℝ) * ((tail : ℝ) * sG + 3 * Real.sqrt 5) ^ 2 :=
+          Finset.sum_le_sum fun i _ => hblock_sq i
+      _ = ((n * w : ℕ) : ℝ) * ((tail : ℝ) * sG + 3 * Real.sqrt 5) ^ 2 := by
+          simp [Nat.cast_mul, mul_assoc]
+  exact (pow_le_pow_iff_left₀ (norm_nonneg _) (by positivity) two_ne_zero).mp hsq
 
 end GadgetCosetSampler
 

@@ -435,6 +435,23 @@ theorem one_add_pow_le_one_add_two_mul {a : ℝ} (ha : 0 ≤ a) {N : ℕ} (h : a
   have hP : (1 + a) ^ N ≤ 2 := by nlinarith
   nlinarith
 
+omit [DecidableEq U] [Fintype U] in
+/-- `1 - ((1 - ε) / (1 + ε)) ^ m ≤ 2 m ε` for all `0 ≤ ε` and `m : ℕ`. -/
+theorem one_sub_div_pow_le {ε : ℝ} (hε0 : 0 ≤ ε) (m : ℕ) :
+    1 - ((1 - ε) / (1 + ε)) ^ m ≤ 2 * (m : ℝ) * ε := by
+  have hden : 0 < 1 + ε := by linarith only [hε0]
+  have hbern := one_add_mul_le_pow
+    (show (-2 : ℝ) ≤ -(2 * ε / (1 + ε)) from
+      neg_le_neg ((div_le_iff₀ hden).mpr (by linarith only [hε0]))) m
+  have hrew : (1 : ℝ) + -(2 * ε / (1 + ε)) = (1 - ε) / (1 + ε) := by
+    field_simp [hden.ne']
+    ring
+  rw [hrew, mul_neg] at hbern
+  have hm : (m : ℝ) * (2 * ε / (1 + ε)) ≤ 2 * (m : ℝ) * ε :=
+    (mul_le_mul_of_nonneg_left (div_le_self (by linarith only [hε0]) (by linarith only [hε0]))
+      (Nat.cast_nonneg m)).trans_eq (by ring)
+  linarith only [hbern, hm]
+
 /-- **Few subsets avoid every pattern on a spread family**, in exponential form: if `X` is an
 `r`-spread family of `N`-element sets with `16 N (D + 1) ≤ r`, then at most a `2 ^ (-D - 1)`
 fraction of the subsets of `U` avoid the pattern `β x` on every `x ∈ X`. -/

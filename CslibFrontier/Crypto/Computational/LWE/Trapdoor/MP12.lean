@@ -72,9 +72,9 @@ noncomputable preimage-sampling steps closing the Gram–Schmidt norm gap left o
    not the MP12 Section 5.4 PPT perturbation sampler; PPT realization remains tracked in `#6861`,
    `#1213`, and `#640`), and our Gram–Schmidt bounds so that the smoothing condition on `s` is
    stated purely in terms of `(n, mbar, w, η_R, ε)` with pure `ℝ≥0` bounds and a public Gaussian
-   tail bound on `mp12TruncationTail`. Packages `MP12TrapdoorIdeal` with an adapter into
-   `DualRegev.GPVTrapdoor` (incurring the `√5` constant from `SamplePre.lean`'s forward-ordered
-   `gpvMPFullBasis`, whereas untrimmed `mpFullBasis` achieves the sharp constant `2`).
+   tail bound on `mp12TruncationTail` (incurring the `√5` constant from `SamplePre.lean`'s
+   forward-ordered `gpvMPFullBasis`, whereas untrimmed `mpFullBasis` achieves the sharp
+   constant `2`).
 
 ## Main definitions
 
@@ -89,10 +89,8 @@ noncomputable preimage-sampling steps closing the Gram–Schmidt norm gap left o
   `Cslib.Crypto.LWE.Trapdoor.tagSwitchMatrix`, `Cslib.Crypto.LWE.Trapdoor.frdTaggedMatrix`:
   trapdoor column extension and FRD tag switching.
 * `Cslib.Crypto.LWE.Trapdoor.mp12SampleDBound`, `Cslib.Crypto.LWE.Trapdoor.mp12QuantBound`,
-  `Cslib.Crypto.LWE.Trapdoor.mp12GaussianTailBound`, `Cslib.Crypto.LWE.Trapdoor.mp12TruncationTail`,
-  `Cslib.Crypto.LWE.Trapdoor.MP12TrapdoorIdeal`: `ℝ≥0` statistical closeness / tail bounds and
-  idealized noncomputable trapdoor bundle with `DualRegev.GPVTrapdoor` adapter
-  (`MP12TrapdoorIdeal.toDualRegev`).
+  `Cslib.Crypto.LWE.Trapdoor.mp12GaussianTailBound`, `Cslib.Crypto.LWE.Trapdoor.mp12TruncationTail`:
+  `ℝ≥0` statistical closeness and tail bounds for idealized preimage sampling.
 
 ## Main results
 
@@ -115,9 +113,8 @@ noncomputable preimage-sampling steps closing the Gram–Schmidt norm gap left o
   `Cslib.Crypto.LWE.Trapdoor.mp12SamplePreIdeal_closeTo_cosetGaussian`,
   `Cslib.Crypto.LWE.Trapdoor.mp12SamplePreIdeal_closeTo_cosetGaussian_of_entry_bound`,
   `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal_publicMatrix_closeTo_uniform`,
-  `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian_of_smoothing`,
-  `Cslib.Crypto.LWE.Trapdoor.MP12TrapdoorIdeal.unified_soundness`: idealized noncomputable
-  preimage-sampling closeness, tail bounds, and `DualRegev.GPVTrapdoor` soundness steps.
+  `Cslib.Crypto.LWE.Trapdoor.gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian_of_smoothing`:
+  idealized noncomputable preimage-sampling closeness, tail bounds, and regularity steps.
 
 ## References
 
@@ -1414,98 +1411,6 @@ theorem gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian_of_smoothing
   rw [hquant, htail, hsd, ← ENNReal.coe_add, ← ENNReal.coe_add] at h
   exact h
 
-/-- Idealized noncomputable Micciancio–Peikert trapdoor parameter bundle for adapting
-`SamplePre.lean`'s noncomputable lookup-table sampler `gpvMPTrapdoorIdeal` into
-`DualRegev.GPVTrapdoor` (intermediate step, not the MP12 Section 5.4 PPT perturbation sampler;
-PPT realization tracked in `#6861`, `#1213`, and `#640`). Because `gpvMPTrapdoorIdeal` wraps
-`SamplePre.lean`'s forward-ordered `gpvMPFullBasis`, smoothing hypotheses on `MP12TrapdoorIdeal`
-use the `√5` Gram–Schmidt constant rather than the sharp reverse-order constant `2` achieved by
-`mpFullBasis`. -/
-structure MP12TrapdoorIdeal (n mbar w : ℕ) where
-  /-- Centered-binomial trapdoor entry bound `η_R`. -/
-  trapdoorBound : ℕ
-  /-- Coordinatewise `ℓ_∞` truncation bound on sampled preimages. -/
-  bound : ℕ
-  /-- Finite-table quantization precision `N`. -/
-  quantPrecision : ℕ
-  /-- Positivity of quantization precision. -/
-  quantPrecision_pos : 0 < quantPrecision
-  /-- Discrete-Gaussian sampling width `s`. -/
-  width : ℝ
-  /-- Positivity of sampling width. -/
-  width_pos : 0 < width
-
-/-- Idealized noncomputable adapter from `MP12TrapdoorIdeal` to `DualRegev.GPVTrapdoor`, wrapping
-`SamplePre.lean`'s noncomputable lookup-table `gpvMPTrapdoorIdeal` (PPT realization tracked in
-`#6861`, `#1213`, and `#640`). -/
-noncomputable def MP12TrapdoorIdeal.toDualRegev {n mbar w : ℕ} (P : MP12TrapdoorIdeal n mbar w) :
-    DualRegev.GPVTrapdoor n (mbar + n * w) w (GPVMPTrapdoorData n mbar w) :=
-  gpvMPTrapdoorIdeal n mbar w P.trapdoorBound P.bound P.quantPrecision P.quantPrecision_pos P.width
-    P.width_pos
-
-/-- Unfolding equation for `MP12TrapdoorIdeal.toDualRegev`. -/
-@[simp, scoped grind =] theorem MP12TrapdoorIdeal.toDualRegev_eq {n mbar w : ℕ}
-    (P : MP12TrapdoorIdeal n mbar w) :
-    P.toDualRegev = gpvMPTrapdoorIdeal n mbar w P.trapdoorBound P.bound P.quantPrecision
-      P.quantPrecision_pos P.width P.width_pos := by
-  unfold toDualRegev
-  rfl
-
-/-- Public support characterization for `(ProbComp.eval P.toDualRegev.trapGen).support`, allowing
-external callers to discharge keypair-support hypotheses without `import all`. -/
-theorem MP12TrapdoorIdeal.mem_support_toDualRegev_trapGen_iff {n mbar w : ℕ}
-    (P : MP12TrapdoorIdeal n mbar w)
-    (A : Matrix (Fin (mbar + n * w)) (Fin n) (ZMod (2 ^ w)))
-    (dat : GPVMPTrapdoorData n mbar w) :
-    (A, dat) ∈ (ProbComp.eval P.toDualRegev.trapGen).support ↔
-      (∀ j p, (dat.R j p).natAbs ≤ P.trapdoorBound) ∧
-        A = gpvMPToDualRegevMatrix (untaggedMatrix w dat.Abar dat.R) :=
-  mem_support_gpvMPTrapdoorIdeal_trapGen_iff n mbar w P.trapdoorBound P.bound P.quantPrecision
-    P.quantPrecision_pos P.width P.width_pos A dat
-
-/-- Idealized noncomputable unified soundness step for `MP12TrapdoorIdeal` (intermediate step over
-`SamplePre.lean`'s noncomputable lookup-table `gpvMPTrapdoorIdeal`, not the MP12 Section 5.4 PPT
-perturbation sampler; PPT realization tracked in `#6861`, `#1213`, and `#640`): for any
-`P : MP12TrapdoorIdeal n mbar w` with `1 ≤ P.trapdoorBound`,
-`max 1 (n * w * P.trapdoorBound) ≤ P.bound`, and
-`√5 * √(1 + mbar * n * w * P.trapdoorBound²) * η_ε(ℤ) ≤ P.width` (with the forward-order `√5`
-factor inherited from `gpvMPFullBasis`, vs sharp `2` for untrimmed `mpFullBasis`), `P.toDualRegev`
-simultaneously satisfies:
-1. public-matrix regularity within `lhlBound n mbar w` of uniform;
-2. `DualRegev.GPVTrapdoor.SamplesShortPreimages P.bound`;
-3. preimage closeness to `gpvCosetGaussian` within the explicit `ℝ≥0` bound
-   `mp12QuantBound + mp12TruncationTail + mp12SampleDBound`, with zero unproved Gram–Schmidt
-   hypothesis. -/
-theorem MP12TrapdoorIdeal.unified_soundness {n mbar w : ℕ} (P : MP12TrapdoorIdeal n mbar w)
-    (hη : 1 ≤ P.trapdoorBound) (hbound : max 1 (n * w * P.trapdoorBound) ≤ P.bound)
-    {ε : ℝ} (hε0 : 0 < ε) (hε1 : ε < 1)
-    (hsmooth : Real.sqrt 5 *
-      Real.sqrt (1 + (mbar : ℝ) * (n : ℝ) * (w : ℝ) * (P.trapdoorBound : ℝ) ^ 2) *
-      ZLattice.smoothingParameter ZLattice.intLatticeReal ε ≤ P.width) :
-    CloseTo ((ProbComp.eval P.toDualRegev.trapGen).map Prod.fst)
-        (PMF.uniformOfFintype (Matrix (Fin (mbar + n * w)) (Fin n) (ZMod (2 ^ w))))
-        (lhlBound n mbar w) ∧
-      P.toDualRegev.SamplesShortPreimages P.bound ∧
-      ∀ {A : Matrix (Fin (mbar + n * w)) (Fin n) (ZMod (2 ^ w))}
-        {Abar : Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w))}
-        {R : Matrix (Fin mbar) (Fin n × Fin w) ℤ},
-        (A, ⟨Abar, R⟩) ∈ (ProbComp.eval P.toDualRegev.trapGen).support →
-        ∀ u : Fin n → ZMod (2 ^ w),
-          let t := gpvMPInvertSyndrome (1 : Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) R u
-          let T := gpvMPFullBasis Abar R (mul_one _)
-          CloseTo (ProbComp.eval (P.toDualRegev.samplePre ⟨Abar, R⟩ u))
-            (gpvCosetGaussian A P.width P.width_pos t)
-            (mp12QuantBound (mbar + n * w) P.bound P.quantPrecision +
-              mp12TruncationTail T P.width P.width_pos t P.bound +
-              mp12SampleDBound (mbar + n * w) ε) :=
-  ⟨gpvMPTrapdoorIdeal_publicMatrix_closeTo_uniform n mbar w P.trapdoorBound P.bound
-      P.quantPrecision P.quantPrecision_pos P.width P.width_pos hη,
-   gpvMPTrapdoorIdeal_samplesShortPreimages n mbar w P.trapdoorBound P.bound P.quantPrecision
-      P.quantPrecision_pos P.width P.width_pos hbound,
-   fun hkeys u => gpvMPTrapdoorIdeal_samplePre_closeTo_cosetGaussian_of_smoothing n mbar w
-      P.trapdoorBound P.bound P.quantPrecision P.quantPrecision_pos P.width P.width_pos hbound
-      hkeys u ε hε0 hε1 hsmooth⟩
-
 end PreimageSampling
 
 /-! ### 6. Checked concrete non-vacuity witnesses -/
@@ -1535,82 +1440,5 @@ private example (Abar : Matrix (Fin 1) (Fin 2) (ZMod (2 ^ 2)))
     simp [u₀, u₁] at h0
   exact ⟨isHTagTrapdoor_frdTaggedMatrix 2 Polynomial.irreducible_X Polynomial.natDegree_X
     Abar R hne, frdTaggedMatrix_self 2 f Abar R u₀⟩
-
-/-- Concrete non-vacuity witness for `MP12TrapdoorIdeal.unified_soundness` at `(n = 1, mbar = 8,
-w = 2, trapdoorBound = 1, ε = 1 / 100)`: exhibits `P : MP12TrapdoorIdeal 1 8 2` with
-`bound = max 2 ⌈s * √10⌉₊` and `quantPrecision = 10 * (2 * bound + 1) ^ 10` such that all
-hypotheses hold, `(gpvMPToDualRegevMatrix (untaggedMatrix 2 0 0), ⟨0, 0⟩)` lies in
-`P.toDualRegev.trapGen` support, `lhlBound 1 8 2 < 1`, AND the **full combined 3-term `CloseTo`
-error sum** `mp12QuantBound + mp12TruncationTail + mp12SampleDBound` is strictly `< 1` for every
-supported keypair and every syndrome `u`. -/
-private example :
-    ∃ P : MP12TrapdoorIdeal 1 8 2,
-      1 ≤ P.trapdoorBound ∧
-      max 1 (1 * 2 * P.trapdoorBound) ≤ P.bound ∧
-      lhlBound 1 8 2 < 1 ∧
-      Real.sqrt 5 * Real.sqrt (1 + (8 : ℝ) * 1 * 2 * (P.trapdoorBound : ℝ) ^ 2) *
-        ZLattice.smoothingParameter ZLattice.intLatticeReal (1 / 100 : ℝ) ≤ P.width ∧
-      (gpvMPToDualRegevMatrix (untaggedMatrix 2 (0 : Matrix (Fin 1) (Fin 8) (ZMod (2 ^ 2)))
-          (0 : Matrix (Fin 8) (Fin 1 × Fin 2) ℤ)), ⟨0, 0⟩) ∈
-        (ProbComp.eval P.toDualRegev.trapGen).support ∧
-      ∀ {A : Matrix (Fin (8 + 1 * 2)) (Fin 1) (ZMod (2 ^ 2))}
-        {Abar : Matrix (Fin 1) (Fin 8) (ZMod (2 ^ 2))}
-        {R : Matrix (Fin 8) (Fin 1 × Fin 2) ℤ},
-        (A, ⟨Abar, R⟩) ∈ (ProbComp.eval P.toDualRegev.trapGen).support →
-        ∀ u : Fin 1 → ZMod (2 ^ 2),
-          let t := gpvMPInvertSyndrome (1 : Matrix (Fin 1) (Fin 1) (ZMod (2 ^ 2))) R u
-          let T := gpvMPFullBasis Abar R (mul_one _)
-          mp12QuantBound (8 + 1 * 2) P.bound P.quantPrecision +
-            mp12TruncationTail T P.width P.width_pos t P.bound +
-            mp12SampleDBound (8 + 1 * 2) (1 / 100 : ℝ) < 1 := by
-  let s : ℝ := Real.sqrt 5 * Real.sqrt (1 + (8 : ℝ) * 1 * 2 * (1 : ℝ) ^ 2) *
-    ZLattice.smoothingParameter ZLattice.intLatticeReal (1 / 100 : ℝ) + 1
-  have hs_pos : 0 < s := by
-    have hη0 := ZLattice.smoothingParameter_nonneg ZLattice.intLatticeReal (1 / 100 : ℝ)
-    have hmul : 0 ≤ Real.sqrt 5 * Real.sqrt (1 + (8 : ℝ) * 1 * 2 * (1 : ℝ) ^ 2) *
-        ZLattice.smoothingParameter ZLattice.intLatticeReal (1 / 100 : ℝ) := by
-      positivity
-    dsimp only [s]
-    linarith
-  let bound : ℕ := max 2 ⌈s * Real.sqrt (8 + 1 * 2 : ℕ)⌉₊
-  let N : ℕ := 10 * (2 * bound + 1) ^ 10
-  have hN : 0 < N := by positivity
-  let P : MP12TrapdoorIdeal 1 8 2 := ⟨1, bound, N, hN, s, hs_pos⟩
-  have hbound_ge : s * Real.sqrt (8 + 1 * 2 : ℕ) ≤ (bound : ℝ) :=
-    (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 2 _)
-  refine ⟨P, le_rfl, le_max_left 2 _, ?_, by simp [P, s], ?_, ?_⟩
-  · rw [← NNReal.coe_lt_coe]
-    simp only [lhlBound, NNReal.coe_div, NNReal.coe_mul, NNReal.coe_natCast, NNReal.coe_ofNat,
-      NNReal.coe_one, Real.coe_sqrt, NNReal.coe_pow]
-    rw [show (2 : ℝ) ^ (2 * 1) / (2 : ℝ) ^ 8 = (1 / 8) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-    norm_num
-  · exact (P.mem_support_toDualRegev_trapGen_iff _ _).2 ⟨fun _ _ => by simp [P], rfl⟩
-  · intro A Abar R hkeys u t T
-    have hR : ∀ j p, (R j p).natAbs ≤ 1 := ((P.mem_support_toDualRegev_trapGen_iff A ⟨Abar, R⟩).1
-      hkeys).1
-    have htail := mp12TruncationTail_gpvMPFullBasis_le_of_entry_bound Abar R (mul_one _) hR
-      s hs_pos t bound (ε := 1 / 100) (by norm_num) (by norm_num)
-      (by simp [s]) hbound_ge
-    have hq : (mp12QuantBound 10 bound N : ℝ) = 1 / 10 := by
-      have hpos : (0 : ℝ) < ((2 * bound + 1 : ℕ) : ℝ) ^ 10 := by positivity
-      simp only [mp12QuantBound, N, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_natCast,
-        Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]
-      push_cast
-      field_simp [hpos.ne']
-    have hg : (mp12GaussianTailBound 10 (1 / 100 : ℝ) : ℝ) < 1 / 100 := by
-      rw [coe_mp12GaussianTailBound (by norm_num) (by norm_num)]
-      norm_num
-    have hsd : (mp12SampleDBound 10 (1 / 100 : ℝ) : ℝ) < 1 / 5 := by
-      rw [coe_mp12SampleDBound (by norm_num) (by norm_num)]
-      norm_num
-    have htail_r : (mp12TruncationTail T P.width P.width_pos t P.bound : ℝ) ≤
-        (mp12GaussianTailBound 10 (1 / 100 : ℝ) : ℝ) + (mp12SampleDBound 10 (1 / 100 : ℝ) : ℝ) := by
-      exact_mod_cast htail
-    rw [← NNReal.coe_lt_coe]
-    push_cast
-    change (mp12QuantBound 10 bound N : ℝ) +
-        (mp12TruncationTail T P.width P.width_pos t P.bound : ℝ) +
-        (mp12SampleDBound 10 (1 / 100 : ℝ) : ℝ) < 1
-    linarith
 
 end Cslib.Crypto.LWE.Trapdoor
