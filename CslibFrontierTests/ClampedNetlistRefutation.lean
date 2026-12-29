@@ -19,8 +19,8 @@ output of an untrusted generator, is checked by the kernel (`decide +kernel`).
 * **An output stage with positive feedback** (`latchText`), with rails at `±5` V behind 1 Ω: it has
   a steady state at each rail, so it can stay stuck at either.
 * **Three lags in a ring** (`ringText`, loop gain `-27`), with the same rails at the last stage: the
-  rest state between the rails has a growing mode. Starts of trajectories that do not converge to it
-  are dense. That the circuit then oscillates is not claimed.
+  rest state between the rails has a growing mode. Almost no trajectory converges to it, and the
+  starts of those that do not are dense. That the circuit then oscillates is not claimed.
 * **Rejections**: the certificates with other rails, another conductance, another input or another
   node, one steady state listed twice, a wrong steady state, a rate of zero, one that is too large,
   a rest state at a rail, and rails in the wrong order.
@@ -168,6 +168,10 @@ theorem ring_check :
 /-- **The ring need not settle** with these rails and the source at its `0.1` V. -/
 theorem ring_needNotSettle : ring.NeedNotSettle 3 0 rails.current fun j => ([].getD j 0 : ℚ) :=
   ClampRefutation.needNotSettle_of_check ring_check
+
+/-- For almost every choice of potentials and currents, the trajectories of the ring from their
+charges do not converge to the rest state. -/
+example := ClampRefutation.ae_not_tendsto_of_check ring_check
 
 /-- Within `10⁻¹⁸` coulombs, in each capacitor charge, of every start there is a trajectory that
 does not converge to the rest state. -/
