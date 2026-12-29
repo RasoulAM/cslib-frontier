@@ -11,16 +11,13 @@ public import CslibFrontier.Init
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 public import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
-import Mathlib.Analysis.Calculus.LineDeriv.Measurable
-import Mathlib.Analysis.Calculus.ParametricIntegral
 
 /-!
 # Weighted translations of Gaussian integrals
 
-Differentiate the expected translated test along a segment. A directional
-integration by parts puts the derivative on the Gaussian density and the weight,
-so the final estimate depends only on the uniform bound on the test. The
-derivative bound on the test is used only to justify differentiation.
+A change of variables shifts the weight and Gaussian density together.
+The fundamental theorem of calculus along each line then gives a formula
+valid even for bounded tests with discontinuities.
 -/
 
 public section
@@ -32,7 +29,7 @@ namespace Cslib.ForMathlib.ProbabilityTheory
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
   [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-  {v : E} {g g' w w' : E → ℝ} {B L : ℝ}
+  {v : E} {g g' w w' : E → ℝ} {B : ℝ}
 
 /-- Weighted directional Gaussian integration by parts. Transfer the derivative
 of `g` to the Gaussian density and the weight `w`. Only the products appearing
@@ -59,61 +56,98 @@ theorem integral_lineDeriv_mul_stdGaussian
   rw [integral_sub hl hk]
   exact (sub_eq_of_eq_add hs).symm
 
-/-- Translate a bounded test along a single direction under a weighted standard
-Gaussian integral. Only derivatives along the translation direction are needed. -/
-theorem abs_integral_sub_mul_stdGaussian_le (hg : Continuous g)
-    (hb : ∀ x, ‖g x‖ ≤ B) (hd : ∀ x, HasLineDerivAt ℝ g (g' x) x v)
-    (hl : ∀ x, ‖g' x‖ ≤ L) (hw : ∀ x, HasLineDerivAt ℝ w (w' x) x v)
-    (hi : Integrable w (stdGaussian E)) (hj : Integrable w' (stdGaussian E))
-    (hk : Integrable (fun x => w x * ⟪v, x⟫) (stdGaussian E)) :
+omit [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] in
+private theorem shift_density_deriv {H K : E → ℝ}
+    (hd : ∀ x, HasLineDerivAt ℝ H (-K x) x v) (y : E) (t : ℝ) :
+    HasDerivAt (fun a : ℝ => H (y - a • v)) (K (y - t • v)) t := by
+  have h : HasDerivAt (fun a : ℝ => H (y - t • v + a • v)) (-K (y - t • v)) (t - t) := by
+    rw [sub_self]
+    exact hd _
+  have he (a : ℝ) : y - t • v + (t - a) • v = y - a • v := by rw [sub_smul]; abel
+  simpa [Function.comp_def, he] using
+    HasDerivAt.scomp (h := fun a : ℝ => t - a) t h ((hasDerivAt_id' t).const_sub t)
+
+private theorem integral_shift_weight (g H : E → ℝ) (u : E) :
+    (∫ y, g y * H (y - u)) = ∫ x, g (x + u) * H x := by
+  rw [← integral_sub_right_eq_self (fun x => g (x + u) * H x) u]
+  simp only [sub_add_cancel]
+
+/-- Integrate the derivative of a translated density along the segment.
+The shear preserves product measure, hence an integrable derivative on the
+space is integrable on almost every segment. -/
+private theorem volume_transport {H K : E → ℝ}
+    (hd : ∀ x, HasLineDerivAt ℝ H (-K x) x v) (hi : Integrable H) (hj : Integrable K)
+    (hg : AEStronglyMeasurable g) (hb : ∀ x, ‖g x‖ ≤ B) :
+    (∫ y, g y * H (y - v)) - (∫ y, g y * H y) =
+      ∫ t in Ioc (0 : ℝ) 1, ∫ x, g (x + t • v) * K x := by
+  let m := volume.restrict (Ioc (0 : ℝ) 1)
+  have hs : MeasurePreserving (fun p : ℝ × E => (p.1, p.2 - p.1 • v))
+      (m.prod volume) (m.prod volume) :=
+    MeasurePreserving.skew_product (g := fun t y => y - t • v) (MeasurePreserving.id m)
+      (by unfold Function.uncurry; fun_prop) (.of_forall fun t => map_sub_right_eq_self _ _)
+  have hK : Integrable (fun p : ℝ × E => K (p.2 - p.1 • v)) (m.prod volume) :=
+    hs.integrable_comp_of_integrable (hj.comp_snd m)
+  have hp : Integrable (Function.uncurry fun (t : ℝ) (y : E) => g y * K (y - t • v))
+      (m.prod volume) := hK.bdd_mul hg.comp_snd (.of_forall fun p => hb p.2)
+  simp_rw [← integral_shift_weight g K]
+  rw [integral_integral_swap hp, ← integral_sub ((hi.comp_sub_right v).bdd_mul hg
+    (.of_forall hb)) (hi.bdd_mul hg (.of_forall hb))]
+  refine integral_congr_ae ?_
+  filter_upwards [(integrable_prod_iff' hK.1).mp hK |>.1] with y hy
+  have h := intervalIntegral.integral_eq_sub_of_hasDerivAt
+    (fun t _ => shift_density_deriv hd y t)
+    ((intervalIntegrable_iff_integrableOn_Ioc_of_le zero_le_one).mpr hy)
+  rw [intervalIntegral.integral_of_le zero_le_one, one_smul, zero_smul, sub_zero] at h
+  rw [integral_const_mul, h, mul_sub]
+
+/-- A finite Gaussian translation is the integral along the translation
+segment of the weighted directional integration by parts formula. The test
+only needs to be bounded and almost everywhere measurable. -/
+theorem integral_sub_mul_stdGaussian_eq (hg : AEStronglyMeasurable g (stdGaussian E))
+    (hb : ∀ x, ‖g x‖ ≤ B) (hw : ∀ x, HasLineDerivAt ℝ w (w' x) x v)
+    (hi : Integrable w (stdGaussian E))
+    (hk : Integrable (fun x => w x * ⟪v, x⟫ - w' x) (stdGaussian E)) :
+    (∫ x, (g (x + v) - g x) * w x ∂stdGaussian E) =
+      ∫ t in Ioc (0 : ℝ) 1, ∫ x, g (x + t • v) * (w x * ⟪v, x⟫ - w' x) ∂stdGaussian E := by
+  let H (x : E) := stdGaussianDensity x * w x
+  let K (x : E) := stdGaussianDensity x * (w x * ⟪v, x⟫ - w' x)
+  have hd (x : E) : HasLineDerivAt ℝ H (-K x) x v := by
+    have h : HasDerivAt (fun a : ℝ => stdGaussianDensity (x + a • v))
+        (-(stdGaussianDensity x * ⟪v, x⟫)) 0 := hasLineDerivAt_stdGaussianDensity x v
+    have k : HasDerivAt (fun a : ℝ => w (x + a • v)) (w' x) 0 := hw x
+    unfold HasLineDerivAt H K
+    refine (h.mul k).congr_deriv ?_
+    simp only [zero_smul, add_zero]
+    ring
+  have hg' : AEStronglyMeasurable g := hg.mono_ac (by
+    rw [stdGaussian_eq_withDensity]
+    exact withDensity_absolutelyContinuous' (by fun_prop)
+      (.of_forall fun _ => ENNReal.ofReal_ne_zero_iff.mpr (by positivity)))
+  have hH : Integrable H := integrable_stdGaussian_iff.mp hi
+  have h := volume_transport hd hH (integrable_stdGaussian_iff.mp hk) hg' hb
+  rw [integral_shift_weight] at h
+  have hgv : AEStronglyMeasurable (fun x => g (x + v)) := hg'.comp_quasiMeasurePreserving
+    (measurePreserving_add_right volume v).quasiMeasurePreserving
+  rw [← integral_sub (hH.bdd_mul hgv (.of_forall fun x => hb (x + v)))
+    (hH.bdd_mul hg' (.of_forall hb))] at h
+  simp_rw [integral_stdGaussian_eq_integral_density_mul]
+  simpa only [H, K, sub_mul, mul_sub, mul_left_comm (stdGaussianDensity _)] using h
+
+/-- A translation estimate for bounded measurable tests under a weighted
+Gaussian integral. Only the weight is differentiated. -/
+theorem abs_integral_sub_mul_stdGaussian_le (hg : AEStronglyMeasurable g (stdGaussian E))
+    (hb : ∀ x, ‖g x‖ ≤ B) (hw : ∀ x, HasLineDerivAt ℝ w (w' x) x v)
+    (hi : Integrable w (stdGaussian E))
+    (hk : Integrable (fun x => w x * ⟪v, x⟫ - w' x) (stdGaussian E)) :
     |∫ x, (g (x + v) - g x) * w x ∂stdGaussian E| ≤
       B * (∫ x, |w x * ⟪v, x⟫ - w' x| ∂stdGaussian E) := by
-  let G := stdGaussian E
-  let f (t : ℝ) (x : E) := g (x + t • v)
-  let d (t : ℝ) (x : E) := g' (x + t • v)
-  have hc (t) : Continuous (f t) := by unfold f; fun_prop
-  have he (t : ℝ) (x : E) : HasLineDerivAt ℝ (f t) (d t x) x v := by
-    simpa only [HasLineDerivAt, f, d, add_right_comm x (_ • v) (t • v)] using
-      hd (x + t • v)
-  have hm (t) : AEStronglyMeasurable (d t) G := by
-    rw [show d t = fun x => lineDeriv ℝ (f t) x v from funext fun x => (he t x).lineDeriv.symm]
-    exact aestronglyMeasurable_lineDeriv (hc t) G
-  have hf (t) : Integrable (fun x => f t x * w x) G :=
-    hi.bdd_mul (hc t).aestronglyMeasurable (.of_forall fun _ => hb _)
-  have hD (t) : Integrable (fun x => d t x * w x) G :=
-    hi.bdd_mul (hm t) (.of_forall fun _ => hl _)
-  have hp (x : E) (t : ℝ) : HasDerivAt (fun a => f a x) (d t x) t := by
-    have h : HasDerivAt (fun a : ℝ => g (x + t • v + a • v)) (d t x) (t - t) := by
-      rw [sub_self]
-      exact hd _
-    have h' := HasDerivAt.scomp (h := fun x : ℝ => x - t) t h ((hasDerivAt_id' t).sub_const t)
-    simpa [Function.comp_def, f, add_assoc, ← add_smul] using h'
-  let p (t : ℝ) := ∫ x, f t x * w x ∂G
-  let p' (t : ℝ) := ∫ x, d t x * w x ∂G
-  have hdr (t) : HasDerivAt p (p' t) t := by
-    refine (hasDerivAt_integral_of_dominated_loc_of_deriv_le
-      (bound := fun x => L * ‖w x‖) (F := fun t x => f t x * w x)
-      (F' := fun t x => d t x * w x) univ_mem (.of_forall fun a => (hf a).1)
-      (hf t) (hD t).1 (.of_forall fun x a _ => ?_) (hi.norm.const_mul _)
-      (.of_forall fun x a _ => (hp x a).mul_const _)).2
-    rw [norm_mul]
-    exact mul_le_mul_of_nonneg_right (hl _) (norm_nonneg _)
-  have hbound (t) : ‖p' t‖ ≤ B * (∫ x, |w x * ⟪v, x⟫ - w' x| ∂G) := by
-    have h₁ := hj.bdd_mul (hc t).aestronglyMeasurable (.of_forall fun _ => hb _)
-    have h₂ := hk.bdd_mul (hc t).aestronglyMeasurable (.of_forall fun _ => hb _)
-    unfold p'
-    rw [integral_lineDeriv_mul_stdGaussian (he t) hw (hf t) (hD t) h₁ h₂, ← integral_const_mul]
-    apply norm_integral_le_of_norm_le ((hk.sub hj).abs.const_mul B)
-    filter_upwards with x
+  rw [integral_sub_mul_stdGaussian_eq hg hb hw hi hk, ← Real.norm_eq_abs]
+  refine (norm_integral_le_of_norm_le_const (C := B *
+    ∫ x, |w x * ⟪v, x⟫ - w' x| ∂stdGaussian E) (.of_forall fun t => ?_)).trans_eq ?_
+  · rw [← integral_const_mul]
+    refine norm_integral_le_of_norm_le (hk.abs.const_mul B) (.of_forall fun x => ?_)
     rw [norm_mul, Real.norm_eq_abs (_ - _)]
     exact mul_le_mul_of_nonneg_right (hb _) (abs_nonneg _)
-  have h := norm_image_sub_le_of_norm_deriv_le_segment_01'
-    (fun t _ => (hdr t).hasDerivWithinAt) (fun t _ => hbound t)
-  have h₀ := hf 0
-  have h₁ := hf 1
-  simp only [p, f, one_smul, zero_smul, add_zero, Real.norm_eq_abs] at h₀ h₁ h
-  simp_rw [sub_mul]
-  rw [integral_sub h₁ h₀]
-  exact h
+  · simp [Measure.real, Real.volume_Ioc]
 
 end Cslib.ForMathlib.ProbabilityTheory
