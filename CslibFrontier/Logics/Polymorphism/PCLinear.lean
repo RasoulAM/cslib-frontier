@@ -97,6 +97,33 @@ factor in the internal inductive decomposition and downstream multi-sorted CSP d
   Finite α ∧ Nontrivial α ∧ A.IsPolynomiallyComplete ∧ A.IsBinAbsFree ∧
     A.IsCentralFree ∧ A.HasTaylorTerm
 
+/-- `IsGoodPC` transports across any `wnuSig m` algebra isomorphism `e : α ≃ β`. -/
+public theorem IsGoodPC.of_equiv {m : ℕ} [NeZero m] {α β : Type*}
+    {A : IdemAlg (wnuSig m) α} {B : IdemAlg (wnuSig m) β} (hA : IsGoodPC A) (e : α ≃ β)
+    (he : ∀ x : Fin m → α, e (A.op (wnuOp m) x) = B.op (wnuOp m) (e ∘ x)) :
+    IsGoodPC B := by
+  have he_all : ∀ {n : ℕ} (f : (wnuSig m).toLanguage.Functions n) (x : Fin n → α),
+      e (A.op f x) = B.op f (e ∘ x) := by
+    rintro _ ⟨rfl⟩ x
+    exact he x
+  obtain ⟨hfin, ⟨a₁, a₂, hne⟩, hPC, hbin, hcent, k, t, htay⟩ := hA
+  have hpre {P : Set α → Prop} {Q : Set β → Prop}
+      (hP : ∀ S, S.Nonempty → S ≠ Set.univ → ¬ P S) (hPQ : ∀ S, Q S → P (e ⁻¹' S)) :
+      ∀ S, S.Nonempty → S ≠ Set.univ → ¬ Q S := fun S ⟨b, hb⟩ hU hQ =>
+    hP (e ⁻¹' S) ⟨e.symm b, Set.mem_preimage.mpr ((e.apply_symm_apply b).symm ▸ hb)⟩
+      (fun hpreU => hU (Set.eq_univ_of_forall fun y =>
+        e.apply_symm_apply y ▸ Set.eq_univ_iff_forall.mp hpreU (e.symm y)))
+      (hPQ S hQ)
+  refine ⟨Finite.of_equiv α e, ⟨e a₁, e a₂, e.injective.ne hne⟩, hPC.of_equiv e he_all,
+    hpre hbin fun _ h => h.preimage e he_all, hpre hcent fun _ h => h.preimage e he_all,
+    k, t, fun i => ?_⟩
+  obtain ⟨u, v, huv, heq⟩ := htay i
+  refine ⟨u, v, huv, fun x y => ?_⟩
+  have harg (w : Fin k → Bool) :
+      (fun j => if w j then x else y) = e ∘ fun j => if w j then e.symm x else e.symm y :=
+    funext fun j => by rw [Function.comp_apply, apply_ite e, e.apply_symm_apply, e.apply_symm_apply]
+  rw [harg u, harg v, ← map_eval e he_all, ← map_eval e he_all, heq]
+
 /-- Inductive structural decomposition of a subalgebra `R ⊆ (∀ j : Fin n, β j) × δ` that projects
 onto every admissible polynomially complete factor `β j` and onto the entire finite
 coordinatewise-sum `AddCommGroup` factor `δ`: `δ` decouples completely, and the `PC` projection is
@@ -473,129 +500,6 @@ theorem subsingleton_isGoodPC_parts {sig : AlgSig} {α : Type*} [Subsingleton α
 end
 
 /-! ### Non-vacuity and boundary witnesses -/
-
-/-- Non-vacuity witness for `subdirect_pc_primeLinear_decomp`: a 3-coordinate mixed product of
-two copies of the 3-element minority-first special WNU algebra `minFirst` on `Fin 3`
-(`if x 0 = x 1 then x 2 else if x 0 = x 2 then x 1 else x 0`, which is polynomially complete,
-binary-absorption-free, central-free, and Taylor — unlike the majority-based dual discriminator,
-whose singletons are central) and `ZMod 2` with ternary sum, with `R` equating coordinates `0` and
-`1` while leaving coordinate `2` decoupled. -/
-private example :
-    let minFirst : (Fin 3 → Fin 3) → Fin 3 := fun x =>
-      if x 0 = x 1 then x 2 else if x 0 = x 2 then x 1 else x 0
-    let M : IdemAlg (wnuSig 3) (Fin 3) := wnuAlg 3 minFirst (fun a => by simp [minFirst])
-    let Z2 : IdemAlg (wnuSig 3) (ZMod 2) :=
-      addCommGroupWNUAlg 3 (ZMod 2) (fun a => by fin_cases a <;> rfl)
-    let α : Fin 3 → Type := fun i => match i with | 0 => Fin 3 | 1 => Fin 3 | 2 => ZMod 2
-    let A : ∀ i, IdemAlg (wnuSig 3) (α i) := fun i => match i with | 0 => M | 1 => M | 2 => Z2
-    let R : Set (∀ i, α i) := {t | t 0 = t 1}
-    (∀ i,
-      ((A i).IsPolynomiallyComplete ∧ (A i).IsBinAbsFree ∧
-        (A i).IsCentralFree ∧ (A i).HasTaylorTerm) ∨
-      (A i).IsPrimeLinearWNU) ∧
-    (IdemAlg.pi A).IsSubalg R ∧
-    (∀ (i : Fin 3) (a : α i), ∃ t ∈ R, t i = a) ∧
-    (∀ t : ∀ i, α i,
-      t ∈ R ↔
-        (∀ i j : Fin 3, (A i).IsPolynomiallyComplete → (A j).IsPolynomiallyComplete →
-          ∃ u ∈ R, u i = t i ∧ u j = t j) ∧
-        (∃ v ∈ R, ∀ i : Fin 3, (A i).IsPrimeLinearWNU → v i = t i)) := by
-  intro minFirst M Z2 α A R
-  have hupd (x y : Fin 3) (i : Fin 3) : minFirst (Function.update (fun _ => x) i y) = y := by
-    fin_cases i <;> fin_cases x <;> fin_cases y <;> decide
-  have hMspec : M.IsSpecialWNUTerm (wnuTerm 3) :=
-    ⟨⟨by decide, fun x y i j => (hupd x y i).trans (hupd x y j).symm⟩,
-      fun x y i => hupd x _ i⟩
-  have hMabs : M.IsAbsFree := by
-    rintro B ⟨b₀, hb₀⟩ hBneU ⟨k, t, ht⟩
-    obtain ⟨y, hy⟩ : ∃ y : Fin 3, y ∉ B := by
-      by_contra hall; push Not at hall; exact hBneU (Set.eq_univ_of_forall hall)
-    let φ : ZMod 2 → Fin 3 := fun z => if z = 0 then b₀ else y
-    have hφ : ∀ {n : ℕ} (f : (wnuSig 3).toLanguage.Functions n) (x : Fin n → ZMod 2),
-        φ (Z2.op f x) = M.op f (φ ∘ x) := by
-      rintro _ ⟨rfl⟩ x
-      change φ (∑ i : Fin 3, x i) = minFirst (φ ∘ x)
-      rw [Fin.sum_univ_three]
-      have hby : b₀ ≠ y := fun h => hy (h ▸ hb₀)
-      have hz2 (z : ZMod 2) : z = 0 ∨ z = 1 := by
-        fin_cases z <;> [exact .inl rfl; exact .inr rfl]
-      have h11 : (1 : ZMod 2) + 1 = 0 := by decide
-      have h3 (u v w : ZMod 2) : φ (u + v + w) = minFirst ![φ u, φ v, φ w] := by
-        rcases hz2 u with rfl | rfl <;> rcases hz2 v with rfl | rfl <;>
-          rcases hz2 w with rfl | rfl <;>
-          simp only [φ, minFirst, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val,
-            add_zero, zero_add, h11, show (1 : ZMod 2) ≠ 0 by decide, ↓reduceIte, hby, hby.symm]
-      exact (h3 (x 0) (x 1) (x 2)).trans
-        (congrArg minFirst (funext fun i => by fin_cases i <;> rfl))
-    exact isAbsFree_of_addCommGroup_sum (A := Z2) (fun _ => rfl) (φ ⁻¹' B)
-      ⟨0, by simpa only [Set.mem_preimage, φ, ↓reduceIte] using hb₀⟩
-      (fun hU => hy <| by
-        simpa only [Set.mem_preimage, φ, show (1 : ZMod 2) ≠ 0 by decide, ↓reduceIte] using
-          Set.eq_univ_iff_forall.mp hU 1)
-      ⟨k, t, ht.preimage φ hφ⟩
-  have hMsimp : M.IsSimple := fun θ hθ => or_iff_not_imp_left.mpr fun hid => by
-    obtain ⟨⟨a, b⟩, hab, hne⟩ : ∃ p : Fin 3 × Fin 3, p ∈ θ ∧ p.1 ≠ p.2 := by
-      by_contra hall; push Not at hall
-      exact hid <| Set.ext fun ⟨x, y⟩ => ⟨fun h => hall (x, y) h, fun h => h ▸ hθ.1.refl x⟩
-    have hall (c : Fin 3) : (c, a) ∈ θ := by
-      by_cases hca : c = a
-      · exact hca ▸ hθ.1.refl a
-      by_cases hcb : c = b
-      · exact hcb ▸ hθ.1.symm hab
-      simpa only [prod_op, Function.comp_def, M, wnuAlg_op, minFirst, Matrix.cons_val_zero,
-        Matrix.cons_val_one, Matrix.cons_val, ↓reduceIte, hne, Ne.symm hca] using
-        hθ.2.op_mem (wnuOp 3) ![(a, a), (a, b), (c, c)] fun i => by
-          fin_cases i <;> [exact hθ.1.refl a; exact hab; exact hθ.1.refl c]
-    exact Set.eq_univ_of_forall fun ⟨x, y⟩ => hθ.1.trans (hall x) (hθ.1.symm (hall y))
-  have hMpc : M.IsPolynomiallyComplete := by
-    let mkEquiv {σ} (hσ : M.IsCong σ) (hσne : σ ≠ Set.univ) : Fin 3 ≃ Quotient hσ.setoid :=
-      Equiv.ofBijective (Quotient.mk hσ.setoid)
-        ⟨fun a b h => show (a, b) ∈ (SetRel.id : Set (Fin 3 × Fin 3)) from
-          (hMsimp σ hσ).resolve_right hσne ▸ (@Quotient.exact _ hσ.setoid a b h),
-          Quotient.mk_surjective⟩
-    rcases zhuk_four_types_of_specialWNU M hMspec (by simp) with
-      ⟨B, hne, hneU, t, ht⟩ | ⟨C, hne, hneU, hC⟩ | ⟨σ, hσ, hσne, hqPC⟩ | ⟨σ, hσ, hσne, hqLin⟩
-    · exact (hMabs B hne hneU ⟨2, t, ht⟩).elim
-    · exact (hMabs C hne hneU hC.1).elim
-    · let e := mkEquiv hσ hσne
-      intro k f
-      obtain ⟨t, ht⟩ := hqPC k fun q => e (f (e.symm ∘ q))
-      let σMap : Fin k ⊕ Quotient hσ.setoid → (wnuSig 3).toLanguage.Term (Fin k ⊕ Fin 3) :=
-        Sum.elim (fun i => .var (.inl i)) (fun q => .var (.inr (e.symm q)))
-      refine ⟨t.subst σMap, fun x => e.injective ?_⟩
-      let _ := M.toStructure
-      have hsub : M.eval (t.subst σMap) (Sum.elim x id) = M.eval t (Sum.elim x e.symm) :=
-        (Term.realize_subst ..).trans <|
-          congrArg (Term.realize · t) (funext (Sum.rec (fun _ => rfl) fun _ => rfl))
-      have harg : (fun s => e (Sum.elim x e.symm s)) = Sum.elim (e ∘ x) id :=
-        funext (Sum.rec (fun _ => rfl) fun q => e.apply_symm_apply q)
-      rw [hsub]
-      change Quotient.mk hσ.setoid (M.eval t (Sum.elim x e.symm)) = e (f x)
-      rw [← hσ.quotAlg_eval_mk]
-      exact (congrArg (hσ.quotAlg.eval t) harg).trans <| (ht (e ∘ x)).trans <|
-        congrArg (e ∘ f) (funext fun i => e.symm_apply_apply (x i))
-    · obtain ⟨_, p, hp, e, he⟩ := hqLin
-      have : NeZero p := ⟨hp.ne_zero⟩
-      have hcard := (Nat.card_congr ((mkEquiv hσ hσne).trans e)).symm
-      rw [Nat.card_zmod, Nat.card_eq_fintype_card, Fintype.card_fin] at hcard
-      exact absurd (hcard ▸ primeLinear_dvd_sub_one e he) (by decide)
-  have hclass : ∀ i,
-      ((A i).IsPolynomiallyComplete ∧ (A i).IsBinAbsFree ∧
-        (A i).IsCentralFree ∧ (A i).HasTaylorTerm) ∨ (A i).IsPrimeLinearWNU := fun i =>
-    match i with
-    | 0 | 1 => Or.inl ⟨hMpc, fun B h₁ h₂ ⟨t, ht⟩ => hMabs B h₁ h₂ ⟨2, t, ht⟩,
-        fun C h₁ h₂ hC => hMabs C h₁ h₂ hC.1, ⟨3, wnuTerm 3, isTaylorTerm_of_isWNUTerm hMspec.1⟩⟩
-    | 2 => Or.inr ⟨by decide, 2, Nat.prime_two, Equiv.refl (ZMod 2), fun _ => rfl⟩
-  have hRsub : (IdemAlg.pi A).IsSubalg R := by
-    rintro _ ⟨rfl⟩ _ hx
-    exact congrArg minFirst (funext hx)
-  have hsub (i : Fin 3) (a : α i) : ∃ t ∈ R, t i = a := match i with
-    | 0 | 1 => ⟨fun j => match j with | 0 | 1 => a | 2 => 0, rfl, rfl⟩
-    | 2 => ⟨fun j => match j with | 0 | 1 => 0 | 2 => a, rfl, rfl⟩
-  have : ∀ i, Finite (α i) := fun i => match i with
-    | 0 | 1 => inferInstanceAs (Finite (Fin 3))
-    | 2 => inferInstanceAs (Finite (ZMod 2))
-  exact ⟨hclass, hRsub, hsub, (subdirect_pc_primeLinear_decomp A hclass hRsub hsub).1⟩
 
 /-- Non-vacuity witness for `isPrimeLinearWNU_subalg_affine_and_prime_split`: distinct primes `2`
 and `3` at arity `m = 7` (`2 ∣ 6` and `3 ∣ 6`) with proper affine subalgebra `R = {t | t 0 = 1}`

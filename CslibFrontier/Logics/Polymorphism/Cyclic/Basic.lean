@@ -90,6 +90,40 @@ theorem IsCong.quotAlg_eval_mk {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} 
     simp only [eval, FirstOrder.Language.Term.realize_func, funMap_toStructure, ih]
     exact hθ.quotAlg_op_mk f _
 
+/-- The equality relation `SetRel.id` is a congruence on every idempotent algebra. -/
+theorem isCong_id {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : A.IsCong SetRel.id :=
+  ⟨⟨fun _ => rfl, Eq.symm, Eq.trans⟩, fun _ f _ hx => congrArg (A.op f) (funext hx)⟩
+
+/-- When a congruence equals `SetRel.id`, `Quotient.mk` induces a bijection to the quotient. -/
+noncomputable def IsCong.equivOfEqId {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id) : α ≃ Quotient hθ.setoid :=
+  Equiv.ofBijective (Quotient.mk hθ.setoid)
+    ⟨fun _ _ h => SetRel.mem_id.mp (hid ▸ Quotient.exact h), Quotient.mk_surjective⟩
+
+/-- Applying `IsCong.equivOfEqId` returns `Quotient.mk hθ.setoid a`. -/
+@[simp]
+theorem IsCong.equivOfEqId_apply {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id) (a : α) :
+    hθ.equivOfEqId hid a = Quotient.mk hθ.setoid a := by
+  rfl
+
+/-- The equivalence `IsCong.equivOfEqId` preserves every basic operation. -/
+theorem IsCong.equivOfEqId_op {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id)
+    {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → α) :
+    hθ.equivOfEqId hid (A.op f x) = hθ.quotAlg.op f (hθ.equivOfEqId hid ∘ x) := by
+  exact (hθ.quotAlg_op_mk f x).symm
+
+/-- The inverse of `IsCong.equivOfEqId` preserves every basic operation. -/
+theorem IsCong.equivOfEqId_symm_op {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id)
+    {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → Quotient hθ.setoid) :
+    (hθ.equivOfEqId hid).symm (hθ.quotAlg.op f x) = A.op f ((hθ.equivOfEqId hid).symm ∘ x) := by
+  exact (hθ.equivOfEqId hid).symm_apply_eq.mpr <|
+    (congrArg (hθ.quotAlg.op f) (funext fun i =>
+      ((hθ.equivOfEqId hid).apply_symm_apply (x i)).symm)).trans
+      (hθ.quotAlg_op_mk f ((hθ.equivOfEqId hid).symm ∘ x))
+
 /-- `A` is simple if its only congruences are equality (`SetRel.id`) and `Set.univ`. -/
 @[expose] def IsSimple {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : Prop :=
   ∀ θ : SetRel α α, A.IsCong θ → θ = SetRel.id ∨ θ = Set.univ
@@ -109,8 +143,7 @@ theorem exists_maxProperCong {sig : AlgSig} {α : Type*} [Finite α]
   have hid_mem : (SetRel.id : Set (α × α)).toFinset ∈ props := by
     refine Finset.mem_filter.mpr ⟨Finset.mem_univ _, ?_, ?_⟩
     · rw [Set.coe_toFinset]
-      exact ⟨⟨fun _ => rfl, fun h => h.symm, fun h1 h2 => h1.trans h2⟩,
-        fun _ f _ hx => congrArg (A.op f) (funext hx)⟩
+      exact isCong_id A
     · rw [Set.coe_toFinset]
       obtain ⟨a, b, hab⟩ := exists_pair_ne α
       exact fun hU => hab (show (a, b) ∈ (SetRel.id : Set (α × α)) from hU.symm ▸ trivial)

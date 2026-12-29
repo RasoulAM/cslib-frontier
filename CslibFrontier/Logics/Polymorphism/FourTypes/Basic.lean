@@ -159,10 +159,41 @@ by a formal term with parameters in `α`. -/
     (f : (Fin k → α) → α) : Prop :=
   ∃ t : sig.toLanguage.Term (Fin k ⊕ α), ∀ x : Fin k → α, A.eval t (Sum.elim x id) = f x
 
+/-- Every reflexive subalgebra `Γ` of a finite power `A.pow r` is preserved by every polynomial
+operation of `A`. -/
+theorem polyOp_mem_of_refl_isSubalg {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {r : ℕ} {Γ : Set (Fin r → α)} (hΓ : (A.pow r).IsSubalg Γ)
+    (hrefl : ∀ c : α, (fun _ : Fin r => c) ∈ Γ)
+    {k : ℕ} {f : (Fin k → α) → α} (hf : A.IsPolyOp f)
+    {xs : Fin k → Fin r → α} (hxs : ∀ i, xs i ∈ Γ) :
+    (fun j => f (fun i => xs i j)) ∈ Γ := by
+  obtain ⟨t, ht⟩ := hf
+  have hmem : (A.pow r).eval t (Sum.elim xs fun c _ => c) ∈ Γ :=
+    hΓ.eval_mem t (Sum.rec hxs hrefl)
+  have heq : (fun j => f (fun i => xs i j)) = (A.pow r).eval t (Sum.elim xs fun c _ => c) :=
+    funext fun j => by
+      rw [pow, eval_pi, ← ht]
+      exact congrArg (A.eval t) (funext (Sum.rec (fun _ => rfl) fun _ => rfl))
+  exact heq ▸ hmem
+
 /-- `A` is *polynomially complete* if every finite-arity operation on `α` is a polynomial operation
 of `A`. -/
 @[expose] def IsPolynomiallyComplete {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : Prop :=
   ∀ (k : ℕ) (f : (Fin k → α) → α), A.IsPolyOp f
+
+/-- Polynomial completeness transports across any `sig`-algebra isomorphism `e : α ≃ β`. -/
+theorem IsPolynomiallyComplete.of_equiv {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (hA : A.IsPolynomiallyComplete) (e : α ≃ β)
+    (he : ∀ {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → α),
+      e (A.op f x) = B.op f (e ∘ x)) :
+    B.IsPolynomiallyComplete := fun k f => by
+  obtain ⟨t, ht⟩ := hA k fun x => e.symm (f (e ∘ x))
+  refine ⟨t.relabel (Sum.map id e), fun y => ?_⟩
+  let _ := B.toStructure
+  have harg : Sum.elim y id ∘ Sum.map id e = e ∘ Sum.elim (e.symm ∘ y) id :=
+    funext (Sum.rec (fun i => (e.apply_symm_apply (y i)).symm) fun _ => rfl)
+  rw [eval, Term.realize_relabel, harg, ← eval, ← map_eval e he, ht, e.apply_symm_apply]
+  exact congrArg f (funext fun i => e.apply_symm_apply (y i))
 
 /-- Every polynomially complete idempotent algebra is simple (any congruence identifying distinct
 `a ≠ b` relates `a` to any `c` via a unary polynomial mapping `a ↦ a` and `b ↦ c`). -/

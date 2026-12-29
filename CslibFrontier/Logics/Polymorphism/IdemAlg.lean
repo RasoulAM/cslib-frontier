@@ -394,6 +394,30 @@ theorem IsSubalg.prod {sig : AlgSig.{w}} {α : Type u} {β : Type v}
     (hS : A.IsSubalg S) (hT : B.IsSubalg T) : (A.prod B).IsSubalg (S ×ˢ T) :=
   fun n f _ hx => ⟨hS n f _ (fun i => (hx i).1), hT n f _ (fun i => (hx i).2)⟩
 
+/-- The image of a subalgebra `S` of `A` under a homomorphism `f : A → B` is a subalgebra of `B`,
+delegating to `FirstOrder.Language.Substructure.map`. -/
+theorem IsSubalg.image {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    {S : Set α} (hS : A.IsSubalg S) : B.IsSubalg (f '' S) :=
+  let : sig.toLanguage.Structure α := A.toStructure
+  let : sig.toLanguage.Structure β := B.toStructure
+  let φ : sig.toLanguage.Hom α β := ⟨f, hf, fun {n} r => (sig.isAlgebraic n).elim r⟩
+  fun _ => (Substructure.map φ ⟨S, fun {n} => hS n⟩).fun_mem
+
+/-- The preimage of a subalgebra `T` of `B` under a homomorphism `f : A → B` is a subalgebra of `A`,
+delegating to `FirstOrder.Language.Substructure.comap`. -/
+theorem IsSubalg.preimage {sig : AlgSig.{w}} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    {T : Set β} (hT : B.IsSubalg T) : A.IsSubalg (f ⁻¹' T) :=
+  let : sig.toLanguage.Structure α := A.toStructure
+  let : sig.toLanguage.Structure β := B.toStructure
+  let φ : sig.toLanguage.Hom α β := ⟨f, hf, fun {n} r => (sig.isAlgebraic n).elim r⟩
+  fun _ => (Substructure.comap φ ⟨T, fun {n} => hT n⟩).fun_mem
+
 /-- Restricting an `IdemAlg` to the subtype of a subalgebra `S`. -/
 @[expose] def IsSubalg.subtypeAlg {sig : AlgSig.{w}} {α : Type u} {A : IdemAlg sig α}
     {S : Set α} (hS : A.IsSubalg S) : IdemAlg sig S where

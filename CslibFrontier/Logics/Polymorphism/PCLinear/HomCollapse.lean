@@ -75,23 +75,6 @@ universe u v w
 
 /-! ### Internal homomorphism, simplicity, and injectivity helpers -/
 
-/-- Every reflexive subalgebra `Γ` of a finite power `C.pow r` is preserved by every polynomial
-operation of `C`. -/
-theorem polyOp_mem_of_refl_isSubalg {sig : AlgSig} {γ : Type*} {C : IdemAlg sig γ}
-    {r : ℕ} {Γ : Set (Fin r → γ)} (hΓ : (C.pow r).IsSubalg Γ)
-    (hrefl : ∀ c : γ, (fun _ : Fin r => c) ∈ Γ)
-    {k : ℕ} {f : (Fin k → γ) → γ} (hf : C.IsPolyOp f)
-    {xs : Fin k → Fin r → γ} (hxs : ∀ i, xs i ∈ Γ) :
-    (fun j => f (fun i => xs i j)) ∈ Γ := by
-  obtain ⟨t, ht⟩ := hf
-  have hmem : (C.pow r).eval t (Sum.elim xs fun c _ => c) ∈ Γ :=
-    hΓ.eval_mem t (Sum.rec hxs hrefl)
-  have heq : (fun j => f (fun i => xs i j)) = (C.pow r).eval t (Sum.elim xs fun c _ => c) :=
-    funext fun j => by
-      rw [pow, eval_pi, ← ht]
-      exact congrArg (C.eval t) (funext (Sum.rec (fun _ => rfl) fun _ => rfl))
-  exact heq ▸ hmem
-
 /-- No nontrivial algebra over the unary idempotent signature `wnuSig 1` is polynomially complete
 (every unary term evaluates to either a variable or a constant). -/
 theorem not_isPolynomiallyComplete_of_wnuSig_one {γ : Type*} [Nontrivial γ]

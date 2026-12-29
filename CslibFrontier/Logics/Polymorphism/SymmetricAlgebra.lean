@@ -189,19 +189,12 @@ theorem map_eval (f : SymHom A B) {ι : Type*} (t : symSig.toLanguage.Term ι) (
     congr 1; funext j; exact ih j
 
 theorem isSubalg_preimage (f : SymHom A B) {S : Set β} (hS : B.IsSubalg S) :
-    A.IsSubalg (f.toFun ⁻¹' S) := by
-  intro _ g x hx
-  change f.toFun (A.op g x) ∈ S
-  rw [f.map_op]
-  exact hS.op_mem g _ hx
+    A.IsSubalg (f.toFun ⁻¹' S) :=
+  hS.preimage f.toFun f.map_op
 
 theorem isSubalg_image (f : SymHom A B) {S : Set α} (hS : A.IsSubalg S) :
-    B.IsSubalg (f.toFun '' S) := by
-  intro _ g y hy
-  choose x hxS hxf using hy
-  refine ⟨A.op g x, hS.op_mem g x hxS, ?_⟩
-  rw [f.map_op]
-  congr 1; funext i; exact hxf i
+    B.IsSubalg (f.toFun '' S) :=
+  hS.image f.toFun f.map_op
 
 /-- Composition of `SymAlg` homomorphisms. -/
 def comp (g : SymHom B C) (f : SymHom A B) : SymHom A C where
