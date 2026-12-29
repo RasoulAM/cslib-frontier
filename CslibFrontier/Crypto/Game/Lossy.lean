@@ -25,7 +25,6 @@ import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Lossy and tight security reductions
@@ -446,11 +445,15 @@ private theorem ltdfUniformMaskGame_false_eq_true {σ : Type} [Nonempty X] [Fint
         (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun choice =>
           (PMF.uniformOfFintype M).bind fun u =>
             ProbComp.eval (A.guess choice.2 ⟨F.eval pk x, u⟩) := by
+    rhl_prob_le
     simp only [ltdfUniformMaskGame, uniformMapSeededUniform, rhl_inline]
-    refine congrArg _ (funext fun x => congrArg _ (funext fun s => ?_))
+    rhl_bind with x
+    rhl_bind with s
     rhl_swap left choice to_front
-    refine congrArg _ (funext fun choice => ?_)
-    relabel_uniform (· + choice.1.select bit)
+    rhl_bind with choice
+    rhl_rnd using (· + choice.1.select bit) with u
+    · rhl_step
+    · exact Finite.injective_iff_bijective.mp fun _ _ => add_right_cancel
   rw [hshift false, hshift true]
 
 /-- Replacing `sampleX` with exact `$ᵗ X` inside `ltdfLossyLrExperiment` shifts the experiment by
@@ -465,10 +468,11 @@ private theorem ltdfLossyLrExperiment_sample_advantage_le {σ : Type} [Nonempty 
       (ltdfLossyLrExperiment F seed hash ($ᵗ X) A bit) ≤ δ := by
   simp only [Experiment.advantage, ltdfLossyLrExperiment, eval_lrExperiment, ProbComp.eval_uniform,
     rhl_inline, ↓reduceIte]
-  peel_binds pk
-  peel_binds s
-  peel_binds pair_st
-  exact Game.advantage_bind_le_of_closeTo hclose _
+  rhl_prob_le
+  rhl_bind with pk
+  rhl_bind with s
+  rhl_bind with pair_st
+  exact Game.PRHL.approxCoupled_eq_iff_closeTo.mpr (hclose.bind_left _)
 
 /-- Shared statistical hiding proof on lossy keys under exact uniform `$ᵗ X`. -/
 private theorem ltdfLossyLrExperiment_uniform_advantage_le {σ : Type} [Nonempty X]
@@ -605,9 +609,8 @@ theorem ltdfCommitment_correct [DecidableEq M] [Add M] [Nontrivial M]
     (sampleX : ProbComp X) :
     (ltdfCommitment F seed hash sampleX).Correct := by
   intro pub _ m c x hcx
-  supp_cases hcx [ltdfCommitment] with ⟨r, -, hr⟩
-  rcases hr with ⟨rfl, rfl⟩
-  simp [ltdfCommitment]
+  supp_cases hcx [ltdfCommitment] with ⟨r, -, rfl, rfl⟩
+  simp only [ltdfCommitment, decide_true]
 
 /-- **Unconditional adaptive statistical hiding** for `ltdfCommitment` in
 `Commitment.Scheme.hidingExperiment` ([BonehShoup2023], Section 8.12, Definition 8.8): against any
@@ -962,8 +965,9 @@ private theorem advantage_impersonationReduction_sample_le {σ : Type}
     Experiment.advantage (I.impersonationReduction sampleCh A pk)
       (I.impersonationReduction ($ᵗ Ch) A pk) ≤ δ := by
   simp only [Experiment.advantage, impersonationReduction, ProbComp.eval_uniform, rhl_inline]
-  peel_binds ts
-  exact Game.advantage_bind_le_of_closeTo hclose _
+  rhl_prob_le
+  rhl_bind with ts
+  exact Game.PRHL.approxCoupled_eq_iff_closeTo.mpr (hclose.bind_left _)
 
 /-- **Tight impersonation soundness for lossy identification** (concrete single-instance reduction
 step without rewinding loss, after [AbdallaFouqueLyubashevskyTibouchi2012], locator not verified
@@ -990,14 +994,18 @@ theorem succProbability_impersonationExperiment_le {σ : Type}
         (I.keyIndExperimentReal (I.impersonationReduction sampleCh A)) ≤ δ := by
     rw [Experiment.advantage, ← hreal_unif, Game.advantage_comm]
     simp only [keyIndExperimentReal, rhl_inline]
-    peel_binds keys
-    exact I.advantage_impersonationReduction_sample_le sampleCh hclose A keys.2
+    rhl_prob_le
+    rhl_bind with keys
+    exact Game.PRHL.approxCoupled_eq_iff_closeTo.mpr (Game.closeTo_iff_advantage_le.mpr
+      (I.advantage_impersonationReduction_sample_le sampleCh hclose A keys.2))
   have hlossy_hop :
       Experiment.advantage (I.keyIndExperimentLossy (I.impersonationReduction sampleCh A))
         (I.keyIndExperimentLossy (I.impersonationReduction ($ᵗ Ch) A)) ≤ δ := by
     simp only [Experiment.advantage, keyIndExperimentLossy, rhl_inline]
-    peel_binds pk
-    exact I.advantage_impersonationReduction_sample_le sampleCh hclose A pk
+    rhl_prob_le
+    rhl_bind with pk
+    exact Game.PRHL.approxCoupled_eq_iff_closeTo.mpr (Game.closeTo_iff_advantage_le.mpr
+      (I.advantage_impersonationReduction_sample_le sampleCh hclose A pk))
   have hlossy_unif :
       Experiment.succProbability (I.keyIndExperimentLossy (I.impersonationReduction ($ᵗ Ch) A)) ≤
         I.lossySoundness :=
@@ -1013,16 +1021,8 @@ theorem succProbability_impersonationExperiment_le {σ : Type}
         Experiment.advantage (I.keyIndExperimentReal (I.impersonationReduction sampleCh A))
           (I.keyIndExperimentLossy (I.impersonationReduction sampleCh A)) :=
     (Game.succProbability_le_add_of_advantage_le le_rfl).trans (add_le_add hlossy le_rfl)
-  have hstep₂ := (Game.succProbability_le_add_of_advantage_le hreal_hop).trans
-    (add_le_add hstep₁ le_rfl)
-  calc
-    Experiment.succProbability (I.impersonationExperiment A)
-      ≤ I.lossySoundness + δ +
-          Experiment.advantage (I.keyIndExperimentReal (I.impersonationReduction sampleCh A))
-            (I.keyIndExperimentLossy (I.impersonationReduction sampleCh A)) + δ := hstep₂
-    _ = Experiment.advantage (I.keyIndExperimentReal (I.impersonationReduction sampleCh A))
-          (I.keyIndExperimentLossy (I.impersonationReduction sampleCh A)) +
-        I.lossySoundness + 2 * δ := by ring
+  exact ((Game.succProbability_le_add_of_advantage_le hreal_hop).trans
+    (add_le_add hstep₁ le_rfl)).trans_eq (by ring)
 
 end LossyIdentification
 
@@ -1154,9 +1154,9 @@ theorem succProbability_adaptiveExperiment_eq (R : AdaptiveToSelective Tag) :
     · simp only [Bool.and_true, ↓reduceIte, PMF.bind_apply, PMF.pure_apply, tsum_fintype,
         PMF.uniformOfFintype_apply, true_eq_decide_iff]
       rw [Finset.sum_eq_single out.target]
-      · simp [mul_comm]
+      · simp only [↓reduceIte, mul_one, mul_comm]
       · intro t _ ht
-        simp [Ne.symm ht]
+        simp only [Ne.symm ht, ↓reduceIte, mul_zero]
       · intro h
         exact absurd (Finset.mem_univ _) h
   apply NNReal.coe_injective
@@ -1203,9 +1203,11 @@ private theorem coe_succProbability_selectiveCoinExperiment (R : AdaptiveToSelec
             (Fintype.card Tag : ENNReal)⁻¹ * (2 : ENNReal)⁻¹ :=
           Finset.sum_congr rfl fun guess hguess => by
             have hne : out.target ≠ guess := (Finset.mem_erase.mp hguess).1.symm
-            simp [hne, PMF.uniformOfFintype_apply]
+            simp only [hne, ↓reduceIte, PMF.uniformOfFintype_apply, Fintype.card_bool,
+              Nat.cast_ofNat]
       _ = ((Fintype.card Tag - 1 : ℕ) : ENNReal) * ((Fintype.card Tag : ENNReal)⁻¹ * 2⁻¹) := by
-          simp [Finset.card_erase_of_mem]
+          simp only [Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ _),
+            Finset.card_univ, nsmul_eq_mul]
   have htrue :
       ProbComp.eval R.selectiveCoinExperiment true =
         (Fintype.card Tag : ENNReal)⁻¹ * ProbComp.eval R.adaptiveExperiment true +
@@ -1235,15 +1237,8 @@ theorem advantage_adaptiveExperiment_coin_eq (R₀ R₁ : AdaptiveToSelective Ta
     ← Experiment.coe_succProbability, ← Experiment.coe_succProbability,
     ← Experiment.coe_succProbability, ← Experiment.coe_succProbability,
     coe_succProbability_selectiveCoinExperiment R₀,
-    coe_succProbability_selectiveCoinExperiment R₁]
-  have hsub :
-      ((Experiment.succProbability R₀.adaptiveExperiment : ℝ) / Fintype.card Tag +
-          (1 - (Fintype.card Tag : ℝ)⁻¹) / 2) -
-        ((Experiment.succProbability R₁.adaptiveExperiment : ℝ) / Fintype.card Tag +
-          (1 - (Fintype.card Tag : ℝ)⁻¹) / 2) =
-      ((Experiment.succProbability R₀.adaptiveExperiment : ℝ) -
-        Experiment.succProbability R₁.adaptiveExperiment) / Fintype.card Tag := by ring
-  rw [hsub, abs_div, Nat.abs_cast, mul_div_cancel₀ _ hcard0]
+    coe_succProbability_selectiveCoinExperiment R₁,
+    add_sub_add_right_eq_sub, ← sub_div, abs_div, Nat.abs_cast, mul_div_cancel₀ _ hcard0]
 
 /-- **Exact complexity-leveraging equality for guessing bias**: because mismatch outputs a fair
 coin, `selectiveCoinExperiment` also scales `Game.guessingAdvantage` (bias away from `1 / 2`) by
@@ -1257,13 +1252,11 @@ theorem guessingAdvantage_adaptiveExperiment_eq (R : AdaptiveToSelective Tag) :
   rw [NNReal.coe_mul, NNReal.coe_natCast, Game.coe_guessingAdvantage, Game.coe_guessingAdvantage,
     ← Experiment.succProbability, ← Experiment.succProbability,
     coe_succProbability_selectiveCoinExperiment R]
-  have hsub :
-      (Experiment.succProbability R.adaptiveExperiment : ℝ) / Fintype.card Tag +
-          (1 - (Fintype.card Tag : ℝ)⁻¹) / 2 - 1 / 2 =
-        ((Experiment.succProbability R.adaptiveExperiment : ℝ) - 1 / 2) / Fintype.card Tag := by
-    field_simp [hcard0]
-    ring
-  rw [hsub, abs_div, Nat.abs_cast, mul_div_cancel₀ _ hcard0]
+  rw [show ∀ x : ℝ, (Fintype.card Tag : ℝ) * |x| = |(Fintype.card Tag : ℝ) * x| from
+    fun x => by rw [abs_mul, Nat.abs_cast]]
+  congr 1
+  field_simp [hcard0]
+  ring
 
 end AdaptiveToSelective
 
@@ -1647,20 +1640,12 @@ private theorem isPPTOn_uniform_of_equiv_bool_prod {α : Type} [Fintype α] [Non
       ComputableInPolyTime.of_finite _
     realize_ppt
   refine htwo.congr fun _ => ?_
-  ext a
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_apply,
-    PMF.pure_apply, PMF.uniformOfFintype_apply, tsum_bool]
-  have hcard : Fintype.card α = 4 := by
-    simpa only [Fintype.card_prod, Fintype.card_bool] using Fintype.card_congr e.symm
-  rw [hcard]
-  obtain ⟨⟨b₀, b₁⟩, rfl⟩ := e.surjective a
-  have hquarter : (2 : ENNReal)⁻¹ * (2 : ENNReal)⁻¹ = (4 : ENNReal)⁻¹ := by
-    rw [← ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num))]
-    norm_num
-  cases b₀ <;> cases b₁ <;>
-    simp only [e.injective.eq_iff, Prod.mk.injEq, and_self, Bool.true_eq_false,
-      Bool.false_eq_true, and_false, false_and, ↓reduceIte, mul_one, mul_zero, add_zero,
-      zero_add, Fintype.card_bool, Nat.cast_ofNat, hquarter]
+  simp only [rhl_inline, ProbComp.eval_uniform]
+  simp only [← Function.comp_def PMF.pure, PMF.bind_pure_comp,
+    Probability.PMF.uniformOfFintype_bind_map]
+  rhl_prob_le
+  rhl_rnd using e
+  rhl_pure
 
 /-- Positive power-of-two `IsPPTOn` witness: on `toyLtdf` (`|X| = 4`) and `toyLossyId`
 (`|Ch| = 4`), both `isPPTOn_ltdfIndCpaReduction` and
@@ -1720,12 +1705,12 @@ private theorem toyMod3Sigma_complete :
       ∀ tz ∈ (toyMod3Sigma.transcript keys.1 keys.2 ch).support,
         toyMod3Sigma.Accepts keys.2 tz.1 ch tz.2 := by
   intro keys hkeys ch tz htz
-  simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hkeys
+  simp only [rhl_inline, PMF.support_pure, Set.mem_singleton_iff] at hkeys
   subst hkeys
-  simp only [Protocols.SigmaProtocol.transcript, toyMod3Sigma, PMF.pure_map, PMF.support_pure,
+  simp only [Protocols.SigmaProtocol.transcript, toyMod3Sigma, rhl_inline, PMF.support_pure,
     Set.mem_singleton_iff] at htz
   subst htz
-  simp [Protocols.SigmaProtocol.Accepts, toyMod3Sigma]
+  simp only [Protocols.SigmaProtocol.Accepts, toyMod3Sigma, ↓reduceIte, decide_true]
 
 /-- Lossy challenge cardinality bound (`≤ 1`) for `toyMod3Sigma`. -/
 private theorem toyMod3Sigma_lossyCard :
@@ -1733,7 +1718,7 @@ private theorem toyMod3Sigma_lossyCard :
       ∃ S : Finset (ZMod 3), S.card ≤ 1 ∧
         ∀ ch, (∃ resp, toyMod3Sigma.verify pk cmt ch resp = true) → ch ∈ S := by
   intro pk hpk _
-  simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hpk
+  simp only [rhl_inline, PMF.support_pure, Set.mem_singleton_iff] at hpk
   subst hpk
   refine ⟨{(0 : ZMod 3)}, by rw [Finset.card_singleton], fun ch hch => ?_⟩
   simp only [toyMod3Sigma, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq, exists_const] at hch

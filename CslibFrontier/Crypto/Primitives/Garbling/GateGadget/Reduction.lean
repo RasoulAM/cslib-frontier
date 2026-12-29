@@ -19,7 +19,7 @@ import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -144,22 +144,16 @@ theorem uniformList_map_offsetKey_labels {α : Type*} [Fintype α] [DecidableEq 
         (fun coins => (offsetKey k coins,
           fun a : α => labelOfWord k (inputWord k coins (e a)))) =
       PMF.uniformOfFintype (BitString (k + 1) × (α → BitString (k + 1) × Bool)) := by
-  rw [BitString.uniformList_add, PMF.map_bind]
-  calc _ = (BitString.uniformList (k + 1)).bind fun front =>
-        ((BitString.uniformList (m * (k + 2))).map fun back (a : α) =>
-          labelOfWord k (BitString.listRow (k + 2) (e a) back)).map
-            fun Z => (BitString.ofList (k + 1) front, Z) := by
-        refine Probability.PMF.bind_congr_on_support _ _ _ fun front hfront => ?_
-        have hlen := BitString.length_of_mem_support_uniformList hfront
-        rw [PMF.map_comp, PMF.map_comp]
-        congr 1
-        funext back
-        refine Prod.ext (BitString.ofList_append_of_le hlen.ge _) (funext fun a => ?_)
-        simp only [Function.comp_apply, inputWord, List.drop_left' hlen]
-    _ = _ := by
-        rw [uniformList_map_labelOfWord_equiv e k, ← PMF.uniformOfFintype_prod,
-          ← BitString.uniformList_ofList, PMF.bind_map]
-        rfl
+  rw [BitString.uniformList_add, ← PMF.uniformOfFintype_prod, ← BitString.uniformList_ofList,
+    ← uniformList_map_labelOfWord_equiv e k]
+  simp only [rhl_inline]
+  rhl_prob_le
+  rhl_bind with front
+  have hlen := BitString.length_of_mem_support_uniformList front_mem
+  rhl_bind with back
+  rhl_pure
+  refine Prod.ext (BitString.ofList_append_of_le hlen.ge _) (funext fun a => ?_)
+  simp only [inputWord, List.drop_left' hlen]
 
 /-! ### Gate-loop records and compiled reduction -/
 
@@ -302,13 +296,16 @@ private theorem lowBits_budget_add {k off a b : ℕ} (hbound : off + (a + b) ≤
       omega
     have h₃ : ∃ j < a + b, BitString.lowBits k (off + j) = List.ofFn t :=
       ⟨i, by omega, hit⟩
-    simp [show ∃ j < a, BitString.lowBits k (off + j) = List.ofFn t from ⟨i, hi, hit⟩, h₂, h₃]
+    simp only [show ∃ j < a, BitString.lowBits k (off + j) = List.ofFn t from ⟨i, hi, hit⟩,
+      h₂, h₃, ↓reduceIte, add_zero, le_rfl]
   · by_cases h₂ : ∃ j < b, BitString.lowBits k (off + a + j) = List.ofFn t
     · obtain ⟨j, hj, hjt⟩ := h₂
       have h₃ : ∃ m < a + b, BitString.lowBits k (off + m) = List.ofFn t :=
         ⟨a + j, by omega, by rwa [← Nat.add_assoc]⟩
-      simp [h₁, show ∃ j < b, BitString.lowBits k (off + a + j) = List.ofFn t from ⟨j, hj, hjt⟩, h₃]
-    · simp [h₁, h₂]
+      simp only [h₁,
+        show ∃ j < b, BitString.lowBits k (off + a + j) = List.ofFn t from ⟨j, hj, hjt⟩,
+        h₃, ↓reduceIte, zero_add, le_rfl]
+    · simp only [h₁, h₂, ↓reduceIte, add_zero, Nat.zero_le]
 
 private theorem isCostBounded_iterate_slotRequest (inp : RedGateIn) (t : BitString inp.secParam)
     (m : ℕ) (hm : R.numQuery * inp.gate + m ≤ 2 ^ inp.secParam) :
@@ -342,7 +339,7 @@ private theorem isCostBounded_iterate_slotRequest (inp : RedGateIn) (t : BitStri
         (a := m) (b := 1) hm t
       simpa only [Nat.lt_one_iff, exists_eq_left, Nat.add_zero] using hstep
     · supp_cases hrs [replyStepWord]
-      simp [hlen _ ‹_›]
+      simp only [List.length_append, List.length_singleton, hlen _ ‹_›]
 
 private theorem exists_of_mem_support_reductionStep {d : GateLoopData} {st next : GateLoopState}
     (hnext : next ∈ (R.reductionStep d st).support) :
@@ -351,7 +348,8 @@ private theorem exists_of_mem_support_reductionStep {d : GateLoopData} {st next 
   supp_cases hnext [reductionStep]
   · exact ⟨_, _, rfl, List.length_take_le _ _, Nat.zero_le _⟩
   · have hcoin : (mkGateIn G d st.labels).gateCoin.length ≤ (mkGateIn G d st.labels).secParam + 2 :=
-      by dsimp only [mkGateIn]; split <;> simp
+      by dsimp only [mkGateIn]; split <;>
+        simp only [BitString.length_listRow, le_rfl, List.length_nil, Nat.zero_le]
     exact ⟨_, _, rfl, R.length_outLabel_le _ _ hcoin, R.length_outBlock_le _ _ hcoin⟩
 
 private theorem isCostBounded_iterate_reductionStep (d : GateLoopData) (t : BitString d.param)
@@ -379,21 +377,16 @@ private theorem isCostBounded_iterate_reductionStep (d : GateLoopData) (t : BitS
       split
       · exact OracleComp.IsCostBounded.pure _ _
       · have hgate : (mkGateIn G d st.labels).gate = c := by
-          simp [mkGateIn, hlen st hst]
-        have hq := (R.isCostBounded_iterate_slotRequest (mkGateIn G d st.labels) t R.numQuery
-          (by
-            change R.numQuery * (mkGateIn G d st.labels).gate + R.numQuery ≤ 2 ^ d.param
-            rw [hgate]
-            omega)).1
-        rw [hgate] at hq
-        exact hq.bind_pure.mono (by simp [mkGateIn])
+          simp only [mkGateIn, hlen st hst, Nat.add_sub_cancel_left]
+        exact (R.isCostBounded_iterate_slotRequest (mkGateIn G d st.labels) t R.numQuery
+          (hgate.symm ▸ hmul ▸ hc)).1.bind_pure.mono (hgate ▸ le_rfl)
     · rw [hmul]
       simpa only [Nat.zero_add] using
         lowBits_budget_add (k := d.param) (off := 0) (a := R.numQuery * c) (b := R.numQuery)
           (by omega) t
     · supp_cases hst with ⟨st', hst', hnext⟩
       obtain ⟨label, block, rfl, -, -⟩ := R.exists_of_mem_support_reductionStep hnext
-      simp [hlen st' hst', Nat.add_assoc]
+      simp only [List.length_append, List.length_singleton, hlen st' hst', Nat.add_assoc]
 
 /-- At every security parameter `k`, the compiled reduction `R.prvSimReduction`, adapted through
 `CCR.codec k`, queries each `k`-bit tweak at most once on every execution path. -/
@@ -413,7 +406,7 @@ theorem isTweakUnique_prvSimReduction {Fn σ : Type} (toConv : Fn → Convention
       ⟨k, (toConv query.fn).n, (toConv query.fn).gateList,
         (toConv query.fn).wires query.input (toConv query.fn).q, coins⟩
       t ⟨BitString.listRows (toConv query.fn).n (k + 2) coins, []⟩
-      (by simp) (toConv query.fn).q hguard.2).1
+      (BitString.length_listRows ..) (toConv query.fn).q hguard.2).1
     exact (hloop.bind_pure.bind_zero_right fun _ =>
       ProbOracleComp.isCostBounded_sample _ _).mono (by split_ifs <;> omega)
   · rw [ite_eq_right hguard]
@@ -456,13 +449,14 @@ private theorem length_transcript_iterate_reductionStep {State : Type}
   induction c generalizing st s' tr with
   | zero =>
     supp_cases h [runWith_norm, OracleComp.iterate_zero]
-    exact ⟨hinit, by simp⟩
+    exact ⟨hinit, by simp only [List.take_zero, List.countP_nil, Nat.mul_zero, Nat.add_zero]⟩
   | succ c ih =>
     have hclt : c < d.gates.length := hc
     supp_cases h [runWith_norm, OracleComp.iterate_succ] with ⟨⟨st₁, s₁, tr₁⟩, h₁, h₂⟩
     obtain ⟨hlen₁, htr₁⟩ := ih hclt.le h₁
     have hnext : nextGate d st₁.labels = d.gates[c] := by
-      simp [nextGate, hlen₁, List.getD_eq_getElem?_getD, hclt]
+      simp only [nextGate, hlen₁, Nat.add_sub_cancel_left, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem hclt, Option.getD_some]
     rw [List.take_add_one, List.getElem?_eq_getElem hclt, Option.toList_some, List.countP_append,
       List.countP_singleton]
     unfold reductionStep at h₂
@@ -473,11 +467,11 @@ private theorem length_transcript_iterate_reductionStep {State : Type}
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
       subst hst
       have hqlen := length_transcript_iterate_replyStepWord oracle _ _ R.numQuery s₁ tr₁ hrs
-      refine ⟨by simp [hlen₁, Nat.add_assoc], ?_⟩
+      refine ⟨by simp only [List.length_append, List.length_singleton, hlen₁, Nat.add_assoc], ?_⟩
       rw [hqlen, htr₁, Nat.mul_add, Nat.mul_one, Nat.add_assoc]
     · simp only [hfr, ↓reduceIte, Bool.not_true, Bool.false_eq_true, Nat.add_zero] at h₂ ⊢
       supp_cases h₂ [runWith_norm]
-      exact ⟨by simp [hlen₁, Nat.add_assoc], htr₁⟩
+      exact ⟨by simp only [List.length_append, List.length_singleton, hlen₁, Nat.add_assoc], htr₁⟩
 
 /-- On any logged execution of `R.prvSimReduction toConv B k []` against a stateful function oracle,
 the transcript length is determined by the adversary's chosen query: `R.numQuery` requests per
@@ -503,10 +497,10 @@ theorem exists_of_mem_support_runWith_prvSimReduction {Fn σ State : Type}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair
     supp_cases hbv [runWith_norm, buildView] with ⟨⟨st', s₂, tr₂⟩, hloop, -, hpair₂⟩
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair₂
-    have htr := (R.length_transcript_iterate_reductionStep oracle _ _ (by simp)
-      (by simp : (toConv q.fn).q ≤ (toConv q.fn).gateList.length) s [] hloop).2
+    have htr := (R.length_transcript_iterate_reductionStep oracle _ _ (BitString.length_listRows ..)
+      (ConventionalCircuit.length_gateList _).ge s [] hloop).2
     rw [htr, List.length_nil, Nat.zero_add,
-      List.take_of_length_le (by simp : (toConv q.fn).gateList.length ≤ (toConv q.fn).q),
+      List.take_of_length_le (ConventionalCircuit.length_gateList _).le,
       List.count_eq_countP]
     congr 1
     simp only [ConventionalCircuit.gateList, truthTable, List.ofFn_eq_map, List.countP_map]
@@ -539,7 +533,7 @@ private theorem run_queryGate {k : ℕ} (inp : RedGateIn) (hk : inp.secParam = k
   rw [List.map_range_eq_ofFn]
   refine congrArg List.ofFn (funext fun j => ?_)
   simp only [j.isLt, ↓reduceDIte]
-  exact List.take_of_length_le (by simp)
+  exact List.take_of_length_le (length_labelBits _).le
 
 private def labelsUpTo {k n sz : ℕ} (E : Wire n sz → BitString (k + 1) × Bool) (s : ℕ) :
     List (List Bool) :=
@@ -596,25 +590,30 @@ private theorem labelsUpTo_zero {k n sz : ℕ} (coins : List Bool)
     (E : Wire n sz → BitString (k + 1) × Bool)
     (hinit : ∀ i : Fin n, E (.input i) = labelOfWord k (BitString.listRow (k + 2) i coins)) :
     BitString.listRows n (k + 2) coins = labelsUpTo E 0 := by
-  refine List.ext_getElem (by simp [labelsUpTo]) fun i h₁ _ => ?_
+  refine List.ext_getElem
+    (by simp only [labelsUpTo, BitString.length_listRows, List.length_take, List.length_ofFn,
+      Nat.add_zero, Nat.min_eq_left (Nat.le_add_right n sz)]) fun i h₁ _ => ?_
   simp only [BitString.length_listRows] at h₁
-  simp [labelsUpTo, BitString.listRows,
+  simp only [labelsUpTo, BitString.listRows, List.getElem_map, List.getElem_range,
+    List.getElem_take, List.getElem_ofFn,
     show (Wire.ofNat i (by omega) : Wire n sz) = .input ⟨i, h₁⟩ from
-      Wire.toNat_injective (by simp),
+      Wire.toNat_injective (Wire.toNat_ofNat ..),
     hinit ⟨i, h₁⟩, labelBits_labelOfWord (BitString.length_listRow _ _ _)]
 
 private theorem labelsUpTo_succ {k n sz : ℕ} (E : Wire n sz → BitString (k + 1) × Bool)
     (g : Fin sz) :
     labelsUpTo E (g.val + 1) = labelsUpTo E g.val ++ [labelBits (E (.gate g))] := by
-  simp [labelsUpTo, ← Nat.add_assoc, List.take_add_one, Nat.add_lt_add_left g.isLt _,
+  simp only [labelsUpTo, ← Nat.add_assoc, List.take_add_one, List.getElem?_ofFn,
+    Nat.add_lt_add_left g.isLt _, ↓reduceDIte, Option.toList_some,
     show (Wire.ofNat (n + g.val) (Nat.add_lt_add_left g.isLt _) : Wire n sz) =
-      .gate g from Wire.toNat_injective (by simp)]
+      .gate g from Wire.toNat_injective (Wire.toNat_ofNat ..)]
 
 private theorem blocksUpTo_succ (G : WordGadget) (f : ConventionalCircuit)
     (blk : Fin f.q → List Bool) (g : Fin f.q) :
     blocksUpTo G f blk (g.val + 1) = blocksUpTo G f blk g.val ++
       [if G.isFreeTable (truthTable (f.G g)) then [] else blk g] := by
-  simp [blocksUpTo, List.take_add_one, g.isLt]
+  simp only [blocksUpTo, List.take_add_one, List.getElem?_ofFn, g.isLt, ↓reduceDIte,
+    Option.toList_some]
 
 private theorem run_reductionStep
     (hleft : ∀ g, (leftW g).toNat = f.val.A g - 1)
@@ -657,9 +656,9 @@ private theorem run_reductionStep
       simp only [mkGateIn, stepGateIn, hnext, hlen, hl, hr, hla, hlb, d, Nat.add_sub_cancel_left,
         htrace, show (f.val.wires x f.val.q).getD (f.val.n + g.val) false = trace (.gate g) from
           htrace (.gate g)]
-    simp only [Bool.false_eq_true, ↓reduceIte, hinp, ProbOracleComp.run_bind]
-    rw [R.run_queryGate (k := k) _ rfl O qs hqs, pure_bind, ProbOracleComp.run_pure, hout, hblk]
-  · simp only [↓reduceIte, ProbOracleComp.run_pure, ← labelBits_add, d,
+    simp only [Bool.false_eq_true, ↓reduceIte, hinp, R.run_queryGate (k := k) _ rfl O qs hqs,
+      hout, hblk, rhl_inline]
+  · simp only [↓reduceIte, rhl_inline, ← labelBits_add, d,
       List.take_of_length_le (length_labelBits _).le, hfree hfr]
 
 private theorem reductionView_eq_of_labels
@@ -687,10 +686,13 @@ private theorem reductionView_eq_of_labels
       (fun g => by rw [gateList_getD]) (fun _ _ => rfl)]
     refine congrArg (fun b => PointPermute.encFn (_, b.flatten))
       (congrArg List.ofFn (funext fun g => ?_))
-    cases hfr : G.isFreeTable (truthTable (f.val.G g)) <;>
-      simp [blocksUpTo, List.take_of_length_le List.length_ofFn.le,
-        List.getD_eq_getElem?_getD, g.isLt, hfr]
-  · simp [hinit, labelBits_labelOfWord (BitString.length_listRow _ _ _)]
+    cases hfr : G.isFreeTable (truthTable (f.val.G g))
+    · simp only [blocksUpTo, List.take_of_length_le List.length_ofFn.le,
+        List.getD_eq_getElem?_getD, List.getElem?_ofFn, g.isLt, ↓reduceDIte, Option.getD_some,
+        hfr, Bool.false_eq_true, ↓reduceIte, List.ofFn_succ, List.ofFn_zero, List.flatten_cons,
+        List.flatten_nil, List.append_nil]
+    · simp only [↓reduceIte]
+  · simp only [hinit, labelBits_labelOfWord (BitString.length_listRow _ _ _)]
   · refine congrArg List.ofFn (funext fun o => ?_)
     have ho := hout o
     rw [← ho, labelsUpTo, PointPermute.getD_take_labels E (by omega) (by omega),
@@ -748,15 +750,14 @@ theorem run_buildView {k sz : ℕ} (f : ValidCircuit) (hsz : sz = f.val.q) (x co
     intro s hs
     induction s with
     | zero =>
-      rw [OracleComp.iterate_zero, ProbOracleComp.run_pure, labelsUpTo_zero coins E hinit]
+      simp only [OracleComp.iterate_zero, labelsUpTo_zero coins E hinit, rhl_inline]
       rfl
     | succ s ih =>
-      rw [OracleComp.iterate_succ, ProbOracleComp.run_bind, ih (by omega), pure_bind]
+      simp only [OracleComp.iterate_succ, ih (by omega), rhl_inline]
       exact R.run_reductionStep f x coins O E blk hleft hright htrace ⟨s, hs⟩
         (hfree ⟨s, hs⟩) (hnonfree ⟨s, hs⟩)
-  simp only [buildView, ProbOracleComp.run_bind, hiter f.val.q le_rfl, pure_bind,
-    ProbOracleComp.run_pure, reductionView_eq_of_labels f x coins E blk hout htrace hinit,
-    Fin.cast_refl, id_eq]
+  simp only [buildView, hiter f.val.q le_rfl,
+    reductionView_eq_of_labels f x coins E blk hout htrace hinit, Fin.cast_refl, id_eq, rhl_inline]
 
 private theorem labelsUpTo_congr {k n sz : ℕ}
     {E₁ E₂ : Wire n sz → BitString (k + 1) × Bool} {s : ℕ}
@@ -906,8 +907,7 @@ theorem runWith_buildView {P Q T State : Type} [DecidableEq P] {k sz : ℕ}
             htrace (.gate g)]
       simp only [Bool.false_eq_true, ↓reduceIte, hinp, ProbOracleComp.runWith_bind,
         ProbOracleComp.runWith_pure]
-      rw [show ProbOracleComp.runWith adaptedOracle (typedStep g t) s = _ from hstepEq s,
-        PMF.map_comp]
+      rw [show ProbOracleComp.runWith adaptedOracle (typedStep g t) s = _ from hstepEq s]
       have hqg := runWith_iterate_replyStepWord_tabulate (k + 2)
         (fun x => (CCR.codec k).encodeQuery (toCCR x)) (labelOfWord k) (labelOfWord_take k) oracle
         (R.slotRequest (stepGateIn (G := G) f coins (E t) (leftW := leftW) (rightW := rightW)
@@ -918,9 +918,10 @@ theorem runWith_buildView {P Q T State : Type} [DecidableEq P] {k sz : ℕ}
       change (ProbOracleComp.runWith oracle (R.queryGate _) s).map
           (fun p => (GateLoopState.mk (ls ++ [R.outLabel _ p.1])
             (blocksUpTo G f.val (blk t) g.val ++ [R.outBlock _ p.1]), p.2)) = _
-      rw [← hqg, PMF.map_comp]
+      rw [← hqg]
+      simp only [rhl_inline]
       refine congrArg (fun fn => PMF.map fn _) (funext fun ⟨rs, s'⟩ => ?_)
-      dsimp only [Function.comp_def, List.length_nil, Nat.zero_add]
+      dsimp only [List.length_nil, Nat.zero_add]
       set tbl : P → BitString (k + 1) × Bool :=
         fun x => if x ∈ ps then labelOfWord k (rs.getD (ps.idxOf x) []) else 0
       obtain ⟨hL, hB⟩ := houtEq rs
@@ -930,11 +931,9 @@ theorem runWith_buildView {P Q T State : Type} [DecidableEq P] {k sz : ℕ}
       rw [← labelsUpTo_congr hEstab, ← blocksUpTo_congr hBstab]
     · obtain ⟨t', hstepEq, hEstab, hBstab, hEgate⟩ := hfree g t hfr
       simp only [↓reduceIte, ProbOracleComp.runWith_pure, ← labelBits_add, d,
-        List.take_of_length_le (length_labelBits _).le, ← hEgate]
-      rw [show ProbOracleComp.runWith adaptedOracle (typedStep g t) s = _ from hstepEq s,
-        PMF.pure_map]
-      simp only [labelsUpTo_succ, blocksUpTo_succ, hfr, ↓reduceIte, labelsUpTo_congr hEstab,
-        blocksUpTo_congr hBstab, ls]
+        List.take_of_length_le (length_labelBits _).le, ← hEgate,
+        show ProbOracleComp.runWith adaptedOracle (typedStep g t) s = _ from hstepEq s, rhl_inline,
+        labelsUpTo_succ, blocksUpTo_succ, hfr, labelsUpTo_congr hEstab, blocksUpTo_congr hBstab, ls]
   have hiter : ∀ (n : ℕ) (hn : n ≤ f.val.q),
       ProbOracleComp.runWith oracle
           (OracleComp.iterate n (R.reductionStep d)
@@ -944,14 +943,14 @@ theorem runWith_buildView {P Q T State : Type} [DecidableEq P] {k sz : ℕ}
     intro n hn
     induction n with
     | zero =>
-      rw [OracleComp.iterate_zero, ProbOracleComp.runWith_pure,
-        show ProbOracleComp.runWith adaptedOracle (typedLoop 0) s₀ = _ from hloop0 s₀, PMF.pure_map,
-        labelsUpTo_zero coins (E t₀) hinit]
+      simp only [OracleComp.iterate_zero, ProbOracleComp.runWith_pure,
+        show ProbOracleComp.runWith adaptedOracle (typedLoop 0) s₀ = _ from hloop0 s₀,
+        labelsUpTo_zero coins (E t₀) hinit, rhl_inline]
       rfl
     | succ n ih =>
-      rw [OracleComp.iterate_succ, ProbOracleComp.runWith_bind, ih (by omega), PMF.bind_map,
+      simp only [OracleComp.iterate_succ, ProbOracleComp.runWith_bind, ih (by omega),
         show ProbOracleComp.runWith adaptedOracle (typedLoop (n + 1)) s₀ = _ from
-          hloopS ⟨n, hn⟩ s₀, PMF.map_bind]
+          hloopS ⟨n, hn⟩ s₀, rhl_inline]
       exact PMF.bind_congr_on_support _ _ _ fun ⟨t, s⟩ _ => hstep ⟨n, hn⟩ t s
   have hsupp_init : ∀ (n : ℕ) (hn : n ≤ f.val.q) {t : T} {s : State},
       (t, s) ∈ (ProbOracleComp.runWith adaptedOracle (typedLoop n) s₀).support →
@@ -981,9 +980,10 @@ theorem runWith_buildView {P Q T State : Type} [DecidableEq P] {k sz : ℕ}
           hstepEq s₁, PMF.support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ht₂
         exact ht₂.1 ▸ (hEstab (.input i) hi).trans (ih (by omega) ht₁ i)
   simp only [buildView, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure]
-  rw [hiter f.val.q le_rfl, PMF.bind_map, PMF.map]
+  rw [hiter f.val.q le_rfl]
+  simp only [rhl_inline, PMF.map]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨t, s⟩ hmem => ?_
-  simp only [Function.comp_def, reductionView_eq_of_labels f x coins (E t) (blk t) hout htrace
+  simp only [reductionView_eq_of_labels f x coins (E t) (blk t) hout htrace
     (hsupp_init f.val.q le_rfl hmem), Fin.cast_refl, id_eq]
 
 /-- **Fixed-oracle law of `prvSimReduction`.** Unfolds the choose stage, validity/capacity guard
@@ -1009,17 +1009,16 @@ theorem eval_run_prvSimReduction {Fn σ : Type} (toConv : Fn → ConventionalCir
             R.numQuery * (toConv query.fn).q ≤ 2 ^ k then
           rhs query state
         else ProbComp.eval ((B k).guess state none) := by
-  simp only [prvSimReduction, OracleCodec.run_adapt, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [prvSimReduction, OracleCodec.run_adapt, rhl_inline]
   refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
   dsimp only
   by_cases hguard : query.input.length = (toConv query.fn).n ∧
       R.numQuery * (toConv query.fn).q ≤ 2 ^ k
   · rw [ite_eq_left hguard, ite_eq_left hguard]
-    simp only [ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
-      BitString.eval_sampleList]
+    simp only [BitString.eval_sampleList, rhl_inline]
     exact hrhs query state hguard.1 hguard.2
-  · rw [ite_eq_right hguard, ite_eq_right hguard, ProbOracleComp.run_sample]
+  · rw [ite_eq_right hguard, ite_eq_right hguard]
+    simp only [rhl_inline]
 
 /-! ### Exact `prv.sim`-to-CCR advantage transfer -/
 
@@ -1066,42 +1065,40 @@ theorem prvSimAdvantage_eq_ccr_of_prog {Fn Λ σ Q : Type} [Fintype Q] [Decidabl
   have hprvTrue := eval_prvSimExperiment_eq_bind (G.scheme toConv) Φ k S (B k) true
     (fun q => R.numQuery * (toConv q.fn).q ≤ 2 ^ k) hq (fun _ => id)
     (fun q => ProbComp.eval ((G.scheme toConv).prvView k q))
-    (fun _ _ _ _ => by simp [PMF.map_id])
+    (fun _ _ _ _ => by simp only [↓reduceIte, PMF.map_id])
   have hprvFalse := eval_prvSimExperiment_eq_bind (G.scheme toConv) Φ k S (B k) false
     (fun q => R.numQuery * (toConv q.fn).q ≤ 2 ^ k) hq (fun _ => id)
     (fun q => ProbComp.eval (S ((toConv q.fn).evalCirc q.input) (Φ.phi q.fn)))
-    (fun _ _ _ _ => by simp [WordGadget.scheme, PMF.map_id])
+    (fun _ _ _ _ => by simp only [Bool.false_eq_true, ↓reduceIte, WordGadget.scheme, PMF.map_id])
   have hccrReal :
       ProbComp.eval (PRF.realExperiment (CCR.keyed (CCR.atLevel hash k) CCR.offset CCR.offset)
           ((CCR.codec k).adapt prog)) =
         ProbComp.eval (prvSimExperiment (G.scheme toConv) Φ k S (B k) true) := by
     rw [hprvTrue]
-    simp only [PRF.realExperiment, ProbComp.eval_bind, ProbComp.eval_uniform, hrun]
-    pmf_swap with qs
-    rcases qs with ⟨query, state⟩
-    dsimp only [id]
+    simp only [PRF.realExperiment, ProbComp.eval_uniform, hrun, rhl_inline]
+    rw [PMF.bind_comm]
+    refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
     by_cases hguard : query.input.length = (toConv query.fn).n ∧
         R.numQuery * (toConv query.fn).q ≤ 2 ^ k
     · simp only [show (G.scheme toConv).inLen query.fn = (toConv query.fn).n from rfl,
-        hguard, and_self, ↓reduceIte]
+        hguard, and_self, ↓reduceIte, id_eq]
       rw [← hreal query state hguard.1 hguard.2]
-      simp only [PRF.realExperiment, ProbComp.eval_bind, ProbComp.eval_uniform, hkeyed]
+      simp only [PRF.realExperiment, ProbComp.eval_uniform, hkeyed, rhl_inline]
     · simp only [show (G.scheme toConv).inLen query.fn = (toConv query.fn).n from rfl,
         hguard, ↓reduceIte, PMF.bind_const]
   have hccrIdeal :
       ProbComp.eval (PRF.idealExperiment ((CCR.codec k).adapt prog)) =
         ProbComp.eval (prvSimExperiment (G.scheme toConv) Φ k S (B k) false) := by
     rw [hprvFalse]
-    simp only [PRF.idealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform, hrun]
-    pmf_swap with qs
-    rcases qs with ⟨query, state⟩
-    dsimp only [id]
+    simp only [PRF.idealExperiment, ProbComp.eval_uniform, hrun, rhl_inline]
+    rw [PMF.bind_comm]
+    refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
     by_cases hguard : query.input.length = (toConv query.fn).n ∧
         R.numQuery * (toConv query.fn).q ≤ 2 ^ k
     · simp only [show (G.scheme toConv).inLen query.fn = (toConv query.fn).n from rfl,
-        hguard, and_self, ↓reduceIte]
+        hguard, and_self, ↓reduceIte, id_eq]
       rw [← hideal query state hguard.1 hguard.2]
-      simp only [PRF.idealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform]
+      simp only [PRF.idealExperiment, ProbComp.eval_uniform, rhl_inline]
       rw [← PMF.uniformOfFintype_pi_map_comp_embedding embed, PMF.bind_map]
       rfl
     · simp only [show (G.scheme toConv).inLen query.fn = (toConv query.fn).n from rfl,

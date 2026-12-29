@@ -13,7 +13,6 @@ import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.Uniform.Fiber
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Seeded Fallible Linear OKVS and Coset-Masked Uniformity
@@ -161,10 +160,7 @@ theorem decode_cosetEncodeMat (O : SeededLinearOKVS K R Seed n m) {C : ℕ} {see
     (O.okvsOfSeed seed).decode (T c) (keys i) = vals c i := by
   unfold cosetEncodeMat at hcoset
   split_ifs at hcoset with hok
-  have hcol : O.cosetEncode seed keys (vals c) (r c) = some (T c) := by
-    have hTc := congrFun (Option.some.inj hcoset) c
-    rw [← hTc, Option.some_get]
-  exact O.decode_cosetEncode hcol i
+  exact O.decode_cosetEncode (by rw [← congrFun (Option.some.inj hcoset) c, Option.some_get]) i
 
 private theorem exists_section (O : SeededLinearOKVS K R Seed n m) {seed : Seed}
     {keys : Fin n → K} (hok : (O.detEncode seed keys 0).isSome) :
@@ -193,8 +189,8 @@ theorem toOuterMeasure_seedDist_bind_le_failBound {α : Type*}
     (hgood : ∀ s, (O.detEncode s keys 0).isSome → (body s).toOuterMeasure E ≤ err) :
     (O.seedDist.bind body).toOuterMeasure E ≤ O.failBound + err := by
   refine (PMF.toOuterMeasure_bind_le_add O.seedDist body {s | (O.detEncode s keys 0).isNone} E err
-    fun s _ hs => hgood s ?_).trans (add_le_add (O.encode_fail_le keys hinj) le_rfl)
-  cases h : O.detEncode s keys 0 <;> simp_all
+    fun s _ hs => hgood s (Option.isNone_eq_false_iff.mp (Bool.eq_false_iff.mpr hs))).trans
+    (add_le_add (O.encode_fail_le keys hinj) le_rfl)
 
 /-- If two seed-conditioned distributions `f s` and `g s` are `err`-close (`CloseTo`) on every
 seed `s` where `O.detEncode` succeeds on injective `keys`, then `O.seedDist.bind f` and
@@ -207,7 +203,7 @@ theorem closeTo_seedDist_bind_le_failBound {α : Type*}
   intro E
   have hbd := PMF.toOuterMeasure_bind_le_add_of_le O.seedDist f g E E
     {s | (O.detEncode s keys 0).isNone} err fun s _ hs =>
-      hgood s (by cases h : O.detEncode s keys 0 <;> simp_all) E
+      hgood s (Option.isNone_eq_false_iff.mp (Bool.eq_false_iff.mpr hs)) E
   rw [add_assoc, add_comm err] at hbd
   exact hbd.trans (add_le_add le_rfl (add_le_add (O.encode_fail_le keys hinj) le_rfl))
 
@@ -296,20 +292,17 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
       left_inv := fun _ => rfl
       right_inv := fun _ => rfl }
   refine Eq.trans ?_ (hfib.trans ?_)
-  · rhl_swap left u to_front
-    relabel_uniform eu with u
-    refine congrArg (PMF.bind _) (funext fun r => ?_)
-    simp only [Function.comp_apply, cosetEncodeMat, hok, ↓reduceDIte, cosetEncode]
-    have hcol : ∀ c, (fun i => (if hi : i ∈ Q then vals c i else eu u c ⟨i, hi⟩) -
-        (O.okvsOfSeed seed).decode (r c) (keys i)) =
-        fun i => ((fun p => if hp : p ∈ Q' then vals' p else u ⟨p, hp⟩) - f r) (c, i) := by
-      intro c
-      funext i
-      by_cases hi : i ∈ Q <;> simp only [hi, Q', vals', eu, f, decodeMatAddHom, ↓reduceDIte,
-        Finset.mem_product, Finset.mem_univ, true_and, Pi.sub_apply, Equiv.coe_fn_mk,
-        AddMonoidHom.coe_mk, ZeroHom.coe_mk]
-    simp only [hcol, hs, Option.map_some, Option.get_some]
-    exact congrArg (fun x => PMF.pure (some x)) (funext fun c => add_comm _ (r c))
+  · rhl_prob_le
+    rhl_swap left u to_front
+    rhl_rnd using eu.symm with u
+    rhl_bind with r
+    rhl_pure
+    simp only [cosetEncodeMat, cosetEncode, hs, Option.map_some, Option.get_some]
+    refine congrArg some (funext fun c => (add_comm _ _).trans (congrArg (· + r c) (congrArg s ?_)))
+    funext i
+    by_cases hi : i ∈ Q <;> simp only [hi, Q', vals', eu, f, decodeMatAddHom, ↓reduceDIte,
+      Finset.mem_product, Finset.mem_univ, true_and, Pi.sub_apply, Equiv.symm_mk, Equiv.coe_fn_mk,
+      AddMonoidHom.coe_mk, ZeroHom.coe_mk]
   let eT : {T : Fin C → Fin m → R // ∀ p ∈ Q', f T p = vals' p} ≃
       {T : Fin C → Fin m → R //
         ∀ c, ∀ i ∈ Q, (O.okvsOfSeed seed).decode (T c) (keys i) = vals c i} :=
@@ -321,7 +314,9 @@ theorem cosetEncodeMat_uniform_on_subset (O : SeededLinearOKVS K R Seed n m)
   have : Nonempty {T : Fin C → Fin m → R //
       ∀ c, ∀ i ∈ Q, (O.okvsOfSeed seed).decode (T c) (keys i) = vals c i} :=
     O.cosetEncodeMat_subset_nonempty Q hok
-  relabel_uniform eT
+  rhl_prob_le
+  rhl_rnd using eT
+  rhl_pure
 
 /-- For an admissible seed (`hok : (O.detEncode seed keys 0).isSome`), under a uniform additive pad
 `pad` and uniform coset mask `r`, the OKVS matrix `O.cosetEncodeMat seed keys (vals + pad) r` is
@@ -350,9 +345,11 @@ theorem cosetEncodeMat_joint_uniform (O : SeededLinearOKVS K R Seed n m) {C : �
       right_inv := fun w => funext fun col => funext fun i => add_sub_cancel _ _ }
   rw [← congrArg (PMF.map fun T => (some T, fun i col => f T col i - vals i col))
     (PMF.uniformOfFintype_bind_shifted_add_uniform f sMat)]
+  rhl_prob_le
   simp only [rhl_inline]
-  relabel_uniform ePad with pad
-  refine congrArg (PMF.map · _) (funext fun r => ?_)
+  rhl_rnd using ePad with pad
+  rhl_bind with r
+  rhl_pure
   have hT : O.cosetEncodeMat seed keys (fun col i => vals i col + pad i col) r =
       some (sMat (ePad pad - f r) + r) := by
     simp only [cosetEncodeMat, cosetEncode, hs, Option.map_some, Option.get_some]

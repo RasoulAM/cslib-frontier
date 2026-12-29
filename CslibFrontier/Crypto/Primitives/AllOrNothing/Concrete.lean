@@ -16,7 +16,6 @@ import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Concrete Game-Based Security for Linear All-or-Nothing Transforms
@@ -109,12 +108,11 @@ theorem indistinguishableWithin_aontObsGame_of_observedDist_eq {Resource : Type*
     Game.IndistinguishableWithin (aontObsGame M O false) (aontObsGame M O true) Within
       (fun _ _ => 0) := by
   intro n _ adv _
-  have heq : aontObsGame M O false adv n = aontObsGame M O true adv n := by
-    rw [aontObsGame_eq_bind_observedDist, aontObsGame_eq_bind_observedDist]
-    congr 1
-    funext pair
-    simp only [Bool.cond_false, Bool.cond_true, hobs n pair.1 pair.2]
-  rw [heq, Game.advantage_self]
+  rhl_prob_le
+  rw [aontObsGame_eq_bind_observedDist, aontObsGame_eq_bind_observedDist]
+  rhl_bind with pair
+  simp only [Bool.cond_false, Bool.cond_true, hobs n pair.1 pair.2]
+  rhl_step
 
 private theorem transform_revVandermonde_eq_eval {F : Type*} [CommRing F] {k r : ℕ}
     (α : Fin (k + r) → F) (m : Fin k → F) (rVec : Fin r → F) (i : Fin (k + r)) :
@@ -201,32 +199,29 @@ private theorem revVandermonde_observedDist_eq_zero {F : Type*} [CommRing F] [Fi
   rcases O.eq_empty_or_nonempty with rfl | hOne
   · exact PMF.eq_of_subsingleton _ _
   obtain ⟨shift, heval_eq⟩ := revVandermonde_exists_shift α hOne hcard m
-  have hmap_shift :
-      (fun rVec (i : O) => transform (revVandermonde α) m rVec i.val) =
-        (fun rVec' (i : O) => transform (revVandermonde α) 0 rVec' i.val) ∘
-          (fun rVec => rVec + shift) := by
-    funext rVec ⟨i, hi⟩
-    have hm_split := transform_revVandermonde_eq_eval α m rVec i
-    have h0_split := transform_revVandermonde_eq_eval α 0 (rVec + shift) i
-    have hm0 := transform_revVandermonde_eq_eval α m 0 i
-    have h0s := transform_revVandermonde_eq_eval α 0 shift i
-    have hlin : (∑ b : Fin r, Polynomial.C (rVec b + shift b) *
-          Polynomial.X ^ (r - 1 - b.val)).eval (α i) =
-        (∑ b : Fin r, Polynomial.C (rVec b) * Polynomial.X ^ (r - 1 - b.val)).eval (α i) +
-        (∑ b : Fin r, Polynomial.C (shift b) * Polynomial.X ^ (r - 1 - b.val)).eval (α i) := by
-      have hev : ∀ p : Polynomial F, p.eval (α i) = Polynomial.evalRingHom (α i) p := fun _ => rfl
-      simp only [hev, map_sum, map_mul, map_pow]
-      simp only [← hev, Polynomial.eval_C, Polynomial.eval_X, add_mul, Finset.sum_add_distrib]
-    dsimp only [Function.comp_apply]
-    rw [hm_split, h0_split, Polynomial.eval_add, Polynomial.eval_add]
-    simp_rw [Pi.add_apply]
-    rw [hlin]
-    simp only [Pi.zero_apply, map_zero, zero_mul, Finset.sum_const_zero, zero_add,
-      Polynomial.eval_zero] at h0s ⊢
-    simp only [Pi.zero_apply, map_zero, zero_mul, Finset.sum_const_zero, add_zero] at hm0
-    rw [← hm0, heval_eq i hi, h0s, add_comm]
-  rw [observedDist, observedDist, hmap_shift, ← PMF.map_comp,
-    Cslib.Probability.PMF.uniformOfFintype_map_add_right]
+  simp only [observedDist]
+  rhl_prob_le
+  rhl_rnd using Equiv.addRight shift with rVec
+  rhl_pure
+  funext ⟨i, hi⟩
+  have hm_split := transform_revVandermonde_eq_eval α m rVec i
+  have h0_split := transform_revVandermonde_eq_eval α 0 (rVec + shift) i
+  have hm0 := transform_revVandermonde_eq_eval α m 0 i
+  have h0s := transform_revVandermonde_eq_eval α 0 shift i
+  have hlin : (∑ b : Fin r, Polynomial.C (rVec b + shift b) *
+        Polynomial.X ^ (r - 1 - b.val)).eval (α i) =
+      (∑ b : Fin r, Polynomial.C (rVec b) * Polynomial.X ^ (r - 1 - b.val)).eval (α i) +
+      (∑ b : Fin r, Polynomial.C (shift b) * Polynomial.X ^ (r - 1 - b.val)).eval (α i) := by
+    have hev : ∀ p : Polynomial F, p.eval (α i) = Polynomial.evalRingHom (α i) p := fun _ => rfl
+    simp only [hev, map_sum, map_mul, map_pow]
+    simp only [← hev, Polynomial.eval_C, Polynomial.eval_X, add_mul, Finset.sum_add_distrib]
+  rw [hm_split, h0_split, Polynomial.eval_add, Polynomial.eval_add]
+  simp_rw [Pi.add_apply]
+  rw [hlin]
+  simp only [Pi.zero_apply, map_zero, zero_mul, Finset.sum_const_zero, zero_add,
+    Polynomial.eval_zero] at h0s ⊢
+  simp only [Pi.zero_apply, map_zero, zero_mul, Finset.sum_const_zero, add_zero] at hm0
+  rw [← hm0, heval_eq i hi, h0s, add_comm]
 
 /-- Concrete `0`-error `Game.IndistinguishableWithin` threshold secrecy for the column-reversed
 Vandermonde `(k, r)`-AONT over any commutative ring whenever `(O n).card ≤ r n`. -/
@@ -441,11 +436,10 @@ theorem indistinguishableWithin_oneAontCoordGame_offDiagOnes {Resource : Type*}
       (oneAontRealGame (fun n => offDiagOnes (F n) (s n)) i j₀)
       (oneAontIdealGame F s j₀) Within (fun _ _ => 0) := by
   intro n _ dist _
-  have heq : oneAontRealGame (fun n => offDiagOnes (F n) (s n)) i j₀ dist n =
-      oneAontIdealGame F s j₀ dist n := by
-    simp only [oneAontRealGame, oneAontIdealGame]
-    relabel_uniform (offDiagOnesPunctureCoordEquiv (hs2 n))
-  rw [heq, Game.advantage_self]
+  rhl_prob_le
+  simp only [oneAontRealGame, oneAontIdealGame]
+  rhl_rnd using offDiagOnesPunctureCoordEquiv (hs2 n)
+  exact Game.PRHL.rhl_rnd_eq _
 
 /-- Deterministic `recoverCoord`-based distinguisher comparing `recoverCoord M⁻¹ i j₀ v` against
 the challenge field element `u`. -/
@@ -480,10 +474,9 @@ theorem not_indistinguishableWithin_oneAontCoordGame_of_inv_zero {Resource : Typ
   let dist : ∀ m, ({j : Fin (s m) // j ≠ j₀ m} → F m) × F m → PMF Bool :=
     fun m => recoverCoordDist (M m) (i m) (j₀ m)
   have hreal : oneAontRealGame M i j₀ dist n = PMF.pure true := by
-    rw [oneAontRealGame]
-    drop_uniform with x
-    simp only [dist, recoverCoordDist,
-      recoverCoord_puncture_eq (Matrix.nonsing_inv_mul (M n) hdet) hzero x, decide_true]
+    simp only [oneAontRealGame, dist, recoverCoordDist,
+      recoverCoord_puncture_eq (Matrix.nonsing_inv_mul (M n) hdet) hzero, decide_true,
+      PMF.bind_const]
   refine Game.IndistinguishableWithin.not_of_lt n r₀ dist hWithin ?_
   rw [hreal, Game.advantage_pure_true_left, Game.failProbability_eq,
     (Game.succProbability_eq_iff_apply_true_eq (c := (Fintype.card (F n) : ℝ≥0)⁻¹)).mpr (by

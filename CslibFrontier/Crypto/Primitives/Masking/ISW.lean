@@ -13,8 +13,8 @@ public import CslibFrontier.Crypto.Primitives.Masking.Composition
 
 import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.FinsetCard
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Non-Adaptive Finite-Ring ISW Masking Gadget Abstractions
@@ -141,11 +141,11 @@ private def mkPair {d : ℕ} (i j : Fin (d + 1)) (hne : i ≠ j) : PairIdx d :=
 
 private theorem mkPair_of_lt {d : ℕ} {i j : Fin (d + 1)} (h : i < j) :
     mkPair i j h.ne = ⟨i, j, h⟩ := by
-  simp [mkPair, h]
+  simp only [mkPair, h, ↓reduceDIte]
 
 private theorem mkPair_of_gt {d : ℕ} {i j : Fin (d + 1)} (h : j < i) :
     mkPair i j h.ne' = ⟨j, i, h⟩ := by
-  simp [mkPair, not_lt.mpr h.le]
+  simp only [mkPair, not_lt.mpr h.le, ↓reduceDIte]
 
 private theorem mkPair_eq_iff {d : ℕ} {i j : Fin (d + 1)} (hne : i ≠ j) (p : PairIdx d) :
     mkPair i j hne = p ↔ (i = p.lo ∧ j = p.hi) ∨ (i = p.hi ∧ j = p.lo) := by
@@ -161,15 +161,12 @@ private theorem eq_of_mkPair_eq_pad {d : ℕ} {O_out : Finset (Fin (d + 1))}
     {x y j k : Fin (d + 1)} (hx : x ∈ O_out) (hk : k ∉ O_out)
     (hne₁ : x ≠ j) (hne₂ : y ≠ k) (h : mkPair y k hne₂ = mkPair x j hne₁) :
     y = x ∧ k = j := by
-  have h1 := (mkPair_eq_iff hne₂ (mkPair x j hne₁)).mp h
-  have h2 := (mkPair_eq_iff hne₁ (mkPair x j hne₁)).mp rfl
-  rcases h1 with ⟨hl, hr⟩ | ⟨hr, hl⟩
-  · rcases h2 with ⟨hl', hr'⟩ | ⟨hr', hl'⟩
-    · exact ⟨hl.trans hl'.symm, hr.trans hr'.symm⟩
-    · exact absurd (hr.trans hr'.symm ▸ hx) hk
-  · rcases h2 with ⟨hl', hr'⟩ | ⟨hr', hl'⟩
-    · exact absurd (hl.trans hl'.symm ▸ hx) hk
-    · exact ⟨hr.trans hr'.symm, hl.trans hl'.symm⟩
+  rcases (mkPair_eq_iff hne₂ (mkPair x j hne₁)).mp h with ⟨hl, hr⟩ | ⟨hr, hl⟩ <;>
+    rcases (mkPair_eq_iff hne₁ (mkPair x j hne₁)).mp rfl with ⟨hl', hr'⟩ | ⟨hr', hl'⟩
+  · exact ⟨hl.trans hl'.symm, hr.trans hr'.symm⟩
+  · exact absurd (hr.trans hr'.symm ▸ hx) hk
+  · exact absurd (hl.trans hl'.symm ▸ hx) hk
+  · exact ⟨hr.trans hr'.symm, hl.trans hl'.symm⟩
 
 private theorem sum_lt_eq_sum_pairs {F : Type*} [AddCommMonoid F] {d : ℕ}
     (f : Fin (d + 1) → Fin (d + 1) → F) :
@@ -364,12 +361,10 @@ theorem maskedAdd_isTPINI (F : Type*) [AddCommMonoid F] (d t : ℕ) :
      fun i => aS ⟨i.val, Finset.mem_union_right S i.property⟩ +
        bS ⟨i.val, Finset.mem_union_right S i.property⟩⟩,
     Finset.card_image_le, fun a b => ?_⟩
-  simp only [BinaryGadget.observe, maskedAdd, PMF.pure_map]
+  simp only [BinaryGadget.observe, maskedAdd, rhl_inline]
   congr 1
   ext ⟨w, hw⟩
-  · cases w with
-    | inA _ => rfl
-    | inB _ => rfl
+  · cases w <;> rfl
   · rfl
 
 /-! ### 2. ISW mask refresh (`iswRefresh`) -/
@@ -423,21 +418,18 @@ theorem decode_iswRefresh {F : Type*} [AddCommGroup F] {d : ℕ}
     (a : Sharing F d) (r : PairIdx d → F) :
     decode (iswRefreshOutput a r) = decode a := by
   unfold decode iswRefreshOutput
-  rw [sum_fin_sq_eq_diag_add_pairs (refreshEntry a r)]
-  have hdiag : ∀ i : Fin (d + 1), refreshEntry a r i i = a i := fun i => by
-    simp [refreshEntry]
-  have hpairs : ∀ p : PairIdx d, refreshEntry a r p.lo p.hi + refreshEntry a r p.hi p.lo = 0 :=
-    fun p => by
-      simp [refreshEntry, p.lt, not_lt.mpr p.lt.le]
-  simp [hdiag, hpairs]
+  rw [sum_fin_sq_eq_diag_add_pairs (refreshEntry a r),
+    Finset.sum_eq_zero (s := (Finset.univ : Finset (PairIdx d))) fun p _ => by
+      simp only [refreshEntry, p.lt, ↓reduceDIte, not_lt.mpr p.lt.le, neg_add_cancel],
+    add_zero]
+  exact Finset.sum_congr rfl fun i _ => by simp only [refreshEntry, lt_irrefl, ↓reduceDIte]
 
 /-- Every execution trace of `iswRefresh` decodes to `decode a`. -/
 theorem iswRefresh_correct {F : Type*} [AddCommGroup F] [Fintype F] {d : ℕ}
     (a : Sharing F d) {tr : GadgetTrace F d (RefreshWire d)}
     (htr : tr ∈ ((iswRefresh F d).eval a).support) :
     decode tr.output = decode a := by
-  simp only [iswRefresh, PMF.mem_support_map_iff] at htr
-  obtain ⟨r, _, rfl⟩ := htr
+  obtain ⟨r, _, rfl⟩ := (PMF.mem_support_map_iff ..).mp htr
   exact decode_iswRefresh a r
 
 private theorem iswRefreshOutput_zero_add {F : Type*} [AddCommGroup F] {d : ℕ}
@@ -446,7 +438,7 @@ private theorem iswRefreshOutput_zero_add {F : Type*} [AddCommGroup F] {d : ℕ}
   simp only [iswRefreshOutput, ← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun j _ => ?_
   unfold refreshEntry
-  split_ifs <;> simp [Pi.add_apply, add_comm]
+  split_ifs <;> simp only [Pi.add_apply, neg_add, Pi.zero_apply, add_zero]
 
 private theorem iswRefreshOutput_eq_zero_add {F : Type*} [AddCommGroup F] {d : ℕ}
     (a : Sharing F d) (r : PairIdx d → F) (i : Fin (d + 1)) :
@@ -454,7 +446,7 @@ private theorem iswRefreshOutput_eq_zero_add {F : Type*} [AddCommGroup F] {d : �
   simp only [iswRefreshOutput, ← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun j _ => ?_
   unfold refreshEntry
-  split_ifs <;> simp
+  split_ifs <;> simp only [Pi.zero_apply, neg_zero, zero_add, add_zero]
 
 private theorem refreshEntry_zero_eq_signed {F : Type*} [AddCommGroup F] {d : ℕ}
     (r : PairIdx d → F) {i k : Fin (d + 1)} (hne : i ≠ k) :
@@ -499,8 +491,11 @@ private theorem observe_eq_of_iswPad {F : Type*} [AddCommGroup F] [Fintype F]
       · exact (P.padPair_nonA y hy).1 hlo
       · exact (P.padPair_nonA y hy).2 hhi
       · exact P.pair_not_used y (show P.padPair y ∈ P_used from hy ▸ hp)
-    simp [Pi.add_apply, hpad0]
-  relabel_uniform (Equiv.addRight (shift + padDelta)) with r
+    simp only [Pi.add_apply, hpad0, add_zero]
+  simp only [rhl_inline]
+  rhl_prob_le
+  rhl_rnd using Equiv.addRight (shift + padDelta) with r
+  rhl_pure
   apply ProbeView.ext
   · funext ⟨w, hw⟩
     exact hwire r (r + (shift + padDelta)) w hw (hkeep r)
@@ -580,7 +575,7 @@ theorem iswRefresh_isTSNI (F : Type*) [AddCommGroup F] [Fintype F] (t : ℕ) :
   | rand p =>
     have hpP : p ∈ P_used := Finset.mem_biUnion.mpr
       ⟨.rand p, Finset.mem_filter.mpr ⟨hw, trivial⟩, by simp [pairOf]⟩
-    simpa [iswRefreshTrace] using (hr' p (Or.inr (Or.inr hpP))).symm
+    simpa only [iswRefreshTrace, Pi.zero_apply, add_zero] using (hr' p (Or.inr (Or.inr hpP))).symm
   | partialSum i k =>
     have hiA : i ∈ A := Finset.mem_biUnion.mpr
       ⟨.partialSum i k, Finset.mem_filter.mpr ⟨hw, by simp [isRand]⟩, by simp [rowOf]⟩
@@ -666,8 +661,7 @@ theorem iswMul_correct {F : Type*} [CommRing F] [Fintype F] {d : ℕ}
     (a b : Sharing F d) {tr : GadgetTrace F d (MulWire d)}
     (htr : tr ∈ ((iswMul F d).eval a b).support) :
     decode tr.output = decode a * decode b := by
-  simp only [iswMul, PMF.mem_support_map_iff] at htr
-  obtain ⟨r, _, rfl⟩ := htr
+  obtain ⟨r, _, rfl⟩ := (PMF.mem_support_map_iff ..).mp htr
   exact decode_iswMul a b r
 
 /-! #### Two-pass index selection helpers for `iswMul_isTSNI` -/
@@ -903,11 +897,8 @@ theorem decode_iswSquare {F : Type*} [CommRing F] [Fintype F] {t : ℕ} (a : Sha
     {tr : GadgetTrace F t (SeqWire (RefreshWire t) (MulWire t) t)}
     (htr : tr ∈ ((iswSquare F t).eval a).support) :
     decode tr.output = decode a * decode a := by
-  dsimp only [iswSquare, BinaryGadget.fanoutWithRefresh] at htr
-  supp_cases htr with ⟨tr₁, htr₁, tr₂, htr₂, rfl⟩
-  have h1 := iswRefresh_correct a htr₁
-  have h2 := iswMul_correct a tr₁.output htr₂
-  simpa only [h1] using h2
+  supp_cases htr [iswSquare, BinaryGadget.fanoutWithRefresh] with ⟨tr₁, htr₁, tr₂, htr₂, rfl⟩
+  simpa only [iswRefresh_correct a htr₁] using iswMul_correct a tr₁.output htr₂
 
 /-! ### 5. Checked negative attack witness (`brokenMul`) -/
 
@@ -938,15 +929,13 @@ deriving DecidableEq
 theorem brokenMul_correct {F : Type*} [CommRing F] [Fintype F] {d : ℕ} (a b : Sharing F d)
     {tr : GadgetTrace F d (BrokenMulWire d)} (htr : tr ∈ ((brokenMul F d).eval a b).support) :
     decode tr.output = decode a * decode b := by
-  simp only [brokenMul, PMF.mem_support_map_iff] at htr
-  obtain ⟨out, hout, rfl⟩ := htr
+  obtain ⟨out, hout, rfl⟩ := (PMF.mem_support_map_iff ..).mp htr
   exact decode_encodeSecret hout
 
 /-- The output sharing of `brokenMul` alone is freshly uniformly distributed. -/
 theorem brokenMul_outputDist {F : Type*} [CommRing F] [Fintype F] {d : ℕ} (a b : Sharing F d) :
     (brokenMul F d).outputDist a b = encodeSecret d (decode a * decode b) := by
-  simp only [BinaryGadget.outputDist, brokenMul, PMF.map_comp]
-  exact PMF.map_id _
+  exact (PMF.map_comp ..).trans (PMF.map_id _)
 
 /-- **Single-probe attack witness with exact `Game.advantage = 1`**: probing only the single
 internal wire `BrokenMulWire.unmaskedProd` (`|O_int| = 1`, `O_out = ∅`) distinguishes secret
@@ -965,11 +954,16 @@ theorem brokenMul_attack_advantage_one (F : Type*) [CommRing F] [Fintype F] [Dec
         (encodeSecret d (1 : F)).bind ((brokenMul F d).observe O_int O_out a)).map D) = 1 := by
   intro O_int O_out D
   refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_
-  all_goals
-    intro _ hr
+  · intro _ hr
     supp_cases hr [BinaryGadget.observe, brokenMul] with
       ⟨_, ⟨a, ha, b, hb, _, ⟨_, _, rfl⟩, rfl⟩, rfl⟩
-    simp [D, GadgetTrace.observe, decode_encodeSecret ha, decode_encodeSecret hb]
+    simp only [D, GadgetTrace.observe, Finset.restrict, decode_encodeSecret ha,
+      decode_encodeSecret hb, mul_one, decide_true]
+  · intro _ hr
+    supp_cases hr [BinaryGadget.observe, brokenMul] with
+      ⟨_, ⟨a, ha, b, hb, _, ⟨_, _, rfl⟩, rfl⟩, rfl⟩
+    simp only [D, GadgetTrace.observe, Finset.restrict, decode_encodeSecret ha,
+      decode_encodeSecret hb, zero_mul, zero_ne_one, decide_false]
 
 /-- Over any nontrivial finite commutative ring `F`, `brokenMul` is not `t`-probing secure for
 any `t ≥ 1`. -/
@@ -979,12 +973,10 @@ theorem not_brokenMul_isTProbingSecure (F : Type*) [CommRing F] [Fintype F]
   classical
   intro hsec
   have hzero := hsec.advantage_eq_zero (O_int := {.unmaskedProd}) (O_out := ∅)
-    (by simpa using ht)
+    (by simpa only [Finset.card_singleton, Finset.card_empty, add_zero] using ht)
     (fun view => decide (view.internal ⟨.unmaskedProd, Finset.mem_singleton_self _⟩ = 1))
     (1 : F) (1 : F) (0 : F) (1 : F)
-  have hone := brokenMul_attack_advantage_one F d
-  rw [hone] at hzero
-  exact one_ne_zero hzero
+  exact one_ne_zero ((brokenMul_attack_advantage_one F d).symm.trans hzero)
 
 /-! ### 6. Concrete `ZMod 2` (Boolean masking) non-vacuity checks -/
 

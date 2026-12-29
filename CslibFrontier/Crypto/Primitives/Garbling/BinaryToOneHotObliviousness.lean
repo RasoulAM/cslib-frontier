@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.PRHL
-import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Abel
 
 /-!
@@ -156,9 +155,8 @@ private theorem isQueryBounded_oracleSteps (H : L → T → L)
   induction n with
   | zero => exact OracleComp.IsCostBounded.pure _ 0
   | succ n ih =>
-    exact (ih (Fin.init x) (Fin.init A)).bind fun prev =>
-      (ProbOracleComp.IsQueryBounded.query (spec := fun _ : CCR.Query L T => L)
-        ⟨prev.2 (Fin.init x), tw n (Fin.init x), x (Fin.last (n + 1))⟩).bind_pure
+    exact (ih (Fin.init x) (Fin.init A)).bind fun _ =>
+      (ProbOracleComp.IsQueryBounded.query (spec := fun _ : CCR.Query L T => L) _).bind_pure
 
 /-- When different steps use different tweaks, the reduction's evaluation makes at most one query
 with each tweak. -/
@@ -189,10 +187,9 @@ private theorem runSteps_oracle [Module (ZMod 2) L] (H : L → T → L)
     exact Prod.ext (funext fun i => i.elim0)
       (by simpa only [evaluate, runSteps] using evaluate_garble H tw Δ 0 X x)
   | succ n ih =>
-    have hA : (Fin.init fun t => X t + bitOffset Δ (x t)) =
-        fun t => Fin.init X t + bitOffset Δ (Fin.init x t) := rfl
     simp only [runSteps]
-    rw [hA, ih (Fin.init x) (Fin.init X)]
+    rw [show (Fin.init fun t => X t + bitOffset Δ (x t)) =
+      fun t => Fin.init X t + bitOffset Δ (Fin.init x t) from rfl, ih (Fin.init x) (Fin.init X)]
     set G := (garble H tw Δ n (Fin.init X)).1
     have hrest : ∑ j ∈ Finset.univ.erase (Fin.init x),
         H (G j + bitOffset Δ (oneHot (Fin.init x) j)) (tw n j) =
@@ -212,9 +209,7 @@ private theorem runSteps_oracle [Module (ZMod 2) L] (H : L → T → L)
         bitOffset Δ (x (Fin.last (n + 1)))).trans (ZModModule.add_self _))
     rw [hct]
     refine Prod.ext rfl ?_
-    dsimp only
-    rw [evalStep_garbleStep, Fin.snoc_init_self]
-    rfl
+    simp only [evalStep_garbleStep, Fin.snoc_init_self, garble, G]
 
 variable [Fintype L]
 
@@ -275,12 +270,13 @@ theorem realGame_reduction [Module (ZMod 2) L] [Fintype Key] [Nonempty Key] (H :
     (D : OneHotView L n → ProbComp Bool) :
     ProbComp.eval (PRF.realExperiment (CCR.keyed H δ δ) (reduction H tw n x D)) =
       realGame H tw δ n x D := by
-  simp only [PRF.realExperiment, realGame, reduction, run_oracleSteps, ProbComp.eval_uniform,
-    rhl_inline]
-  congr 1 with k : 1
-  -- The input labels are the zero-labels shifted by the offsets of the bits of `x`.
-  relabel_uniform ← (Equiv.addRight fun t => bitOffset (δ k) (x t)) with X
-  simp only [Equiv.coe_addRight, Pi.add_def, CCR.keyed, runSteps_oracle]
+  symm
+  rhl_prob_le
+  simp only [PRF.realExperiment, realGame, reduction, run_oracleSteps, rhl_inline]
+  rhl_bind with k
+  rhl_rnd using Equiv.addRight (fun t => bitOffset (δ k) (x t)) with X
+  simp only [Pi.add_def, CCR.keyed, runSteps_oracle]
+  rhl_step
 
 /-- Against the fresh uniform oracle, the ciphertexts produced by `oracleSteps` are uniform on
 `Fin n → L`. -/
@@ -296,23 +292,23 @@ private theorem eval_run_oracleSteps_bind_fst {β : Type} (H : L → T → L)
     exact ((congrArg _ (funext fun c => congrArg g (Subsingleton.elim c Fin.elim0))).trans
       (PMF.bind_const _ _)).symm
   | succ n ih =>
-    simp only [oracleSteps, ProbComp.eval_uniform, rhl_inline]
+    simp only [oracleSteps, rhl_inline]
     calc _
-        = (ProbComp.eval ((oracleSteps H tw n (Fin.init x) (Fin.init A)).run
-            fun _ => ProbComp.uniform L)).bind fun prev =>
-              (PMF.uniformOfFintype L).bind fun c => g (Fin.snoc prev.1 c) := by
-          refine congrArg _ (funext fun prev => ?_)
-          relabel_uniform (Equiv.addLeft (A (Fin.last (n + 1)) +
-            ∑ j ∈ Finset.univ.erase (Fin.init x), H (prev.2 j) (tw n j))) with r
-          congr 2
-          simp only [Equiv.coe_addLeft]
-          abel
-      _ = (PMF.uniformOfFintype (Fin n → L)).bind fun ct =>
-            (PMF.uniformOfFintype L).bind fun c => g (Fin.snoc ct c) :=
-          ih (Fin.init x) (Fin.init A) fun ct =>
-            (PMF.uniformOfFintype L).bind fun c => g (Fin.snoc ct c)
+        = (PMF.uniformOfFintype (Fin n → L)).bind fun ct =>
+            (PMF.uniformOfFintype L).bind fun c => g (Fin.snoc ct c) := by
+          rw [← ih (Fin.init x) (Fin.init A)]
+          rhl_prob_le
+          rhl_bind with prev
+          rhl_rnd using Equiv.addLeft (A (Fin.last (n + 1)) +
+            ∑ j ∈ Finset.univ.erase (Fin.init x), H (prev.2 j) (tw n j)) with r
+          rw [add_right_comm]
+          rhl_step
+      _ = (PMF.uniformOfFintype ((Fin n → L) × L)).bind fun p => g (Fin.snoc p.1 p.2) := by
+          simp only [← PMF.uniformOfFintype_prod, rhl_inline]
       _ = (PMF.uniformOfFintype (Fin (n + 1) → L)).bind g := by
-          relabel_uniform ((Equiv.prodComm (Fin n → L) L).trans (Fin.snocEquiv fun _ => L))
+          rhl_prob_le
+          rhl_rnd using (Equiv.prodComm (Fin n → L) L).trans (Fin.snocEquiv fun _ => L)
+          exact Game.PRHL.rhl_rnd_eq _
 
 variable [DecidableEq L] [Fintype T] [DecidableEq T]
 

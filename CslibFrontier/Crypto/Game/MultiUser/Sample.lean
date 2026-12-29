@@ -14,7 +14,6 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Generic Multi-User Non-Interactive Sampler Lift and Hybrid Engine
@@ -105,10 +104,10 @@ invoke `D n` on it. -/
 theorem eval_muUniformSlot {users : ℕ → ℕ} {n : ℕ} [NeZero (users n)] :
     ProbComp.eval (muUniformSlot users n) =
       (PMF.uniformOfFintype (Fin (users n))).map Fin.val := by
-  have hpos : 0 < users n := NeZero.pos (users n)
-  have heq : users n - 1 + 1 = users n := Nat.sub_add_cancel hpos
-  simp only [muUniformSlot, hpos, ↓reduceIte, ProbComp.eval_map, ProbComp.eval_unifFin]
-  relabel_uniform (finCongr heq)
+  simp only [muUniformSlot, NeZero.pos (users n), ↓reduceIte, rhl_inline, ProbComp.eval_unifFin]
+  rhl_prob_le
+  rhl_rnd using finCongr (Nat.sub_add_cancel (NeZero.pos (users n)))
+  rhl_pure
 
 /-- `muDyadicSlot` has the uniform distribution on `Fin (dyadicSize (users n - 1))` whenever
 `0 < users n`. -/
@@ -202,13 +201,15 @@ private theorem eval_muSampleHybridGame_zero (users : ℕ → ℕ)
     (realSample idealSample : ℕ → ProbComp (List Bool)) (D : Distinguisher) (n : ℕ) :
     ProbComp.eval (muSampleHybridGame users realSample idealSample D n 0) =
       ProbComp.eval (muSampleGame users idealSample D n) := by
-  simp [muSampleHybridGame, muSampleGame]
+  simp only [muSampleHybridGame, muSampleGame, OracleComp.replicate_zero, Nat.sub_zero,
+    List.nil_append, rhl_inline]
 
 private theorem eval_muSampleHybridGame_users (users : ℕ → ℕ)
     (realSample idealSample : ℕ → ProbComp (List Bool)) (D : Distinguisher) (n : ℕ) :
     ProbComp.eval (muSampleHybridGame users realSample idealSample D n (users n)) =
       ProbComp.eval (muSampleGame users realSample D n) := by
-  simp [muSampleHybridGame, muSampleGame]
+  simp only [muSampleHybridGame, muSampleGame, Nat.sub_self, OracleComp.replicate_zero,
+    List.append_nil, rhl_inline]
 
 private theorem eval_singleSampleGame_real_atSlot (users : ℕ → ℕ)
     (realSample idealSample : ℕ → ProbComp (List Bool)) (D : Distinguisher)
@@ -281,19 +282,18 @@ theorem advantage_muSampleGame_eq_mul_hybrid (users : ℕ → ℕ) (sampleSlot :
     · rhl_swap right x to_front
       congr 1 with i : 1
       by_cases hi : i.val < users n
-      · simpa only [hi, ↓reduceIte, singleSampleGame, ProbComp.eval_bind] using
+      · simpa only [hi, ↓reduceIte, singleSampleGame, rhl_inline] using
           (eval_singleSampleGame_real_atSlot users realSample idealSample D hi).symm
-      · simp only [hi, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const]
+      · simp only [hi, ↓reduceIte, rhl_inline, PMF.bind_const]
     · rhl_swap right x to_front
       congr 1 with i : 1
       by_cases hi : i.val < users n
-      · simpa only [hi, ↓reduceIte, singleSampleGame, ProbComp.eval_bind] using
+      · simpa only [hi, ↓reduceIte, singleSampleGame, rhl_inline] using
           (eval_singleSampleGame_ideal_atSlot users realSample idealSample D hi).symm
-      · simp only [hi, ↓reduceIte, ProbComp.eval_pure, PMF.bind_const]
-  · have hzero : users n = 0 := Nat.eq_zero_of_not_pos hpos
-    simp only [hzero, muSampleGame, singleSampleGame, muSampleToSingleUserHybrid,
-      OracleComp.replicate_zero, lt_self_iff_false, ↓reduceIte, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.bind_const, Game.advantage_self, mul_zero]
+      · simp only [hi, ↓reduceIte, rhl_inline, PMF.bind_const]
+  · simp only [Nat.eq_zero_of_not_pos hpos, muSampleGame, singleSampleGame,
+      muSampleToSingleUserHybrid, OracleComp.replicate_zero, lt_self_iff_false, ↓reduceIte,
+      rhl_inline, PMF.bind_const, Game.advantage_self, mul_zero]
 
 /-- Concrete `ℝ≥0` multi-user hybrid bound with exact factor `users n` using the uniform slot
 sampler `muUniformSlot`. -/
@@ -313,8 +313,8 @@ theorem advantage_muSampleGame_le_mul_unif (users : ℕ → ℕ)
   · have : NeZero (users n) := ⟨Nat.ne_of_gt hpos⟩
     exact (advantage_muSampleGame_eq_mul_hybrid users (muUniformSlot users)
       realSample idealSample D n (users n) le_rfl (fun _ => eval_muUniformSlot)).le
-  · have hzero : users n = 0 := Nat.eq_zero_of_not_pos hpos
-    simp [hzero, muSampleGame]
+  · simp only [Nat.eq_zero_of_not_pos hpos, muSampleGame, OracleComp.replicate_zero,
+      Game.advantage_self, zero_le]
 
 /-- Shared dyadic-slot bound helper: if `0 < m` and `lhs ≤ dyadicSize (m - 1) * rhs` whenever
 `m ≤ dyadicSize (m - 1)`, then `lhs ≤ (2 * m) * rhs`. -/
@@ -322,14 +322,10 @@ theorem le_two_mul_of_dyadic_bound {m : ℕ} {lhs rhs : ℝ≥0} (hpos : 0 < m)
     (h : ∀ [NeZero (dyadicSize (m - 1))],
       m ≤ dyadicSize (m - 1) → lhs ≤ (dyadicSize (m - 1) : ℝ≥0) * rhs) :
     lhs ≤ ((2 * m : ℕ) : ℝ≥0) * rhs := by
-  have hcap : m ≤ dyadicSize (m - 1) := by
-    have hlt := lt_dyadicSize (m - 1)
-    omega
-  have hle : dyadicSize (m - 1) ≤ 2 * m := by
-    have h := dyadicSize_le (m - 1)
-    omega
+  have hlt := lt_dyadicSize (m - 1)
+  have hle := dyadicSize_le (m - 1)
   have : NeZero (dyadicSize (m - 1)) := ⟨Nat.ne_of_gt (dyadicSize_pos _)⟩
-  exact (h hcap).trans (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hle) zero_le)
+  exact (h (by omega)).trans (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (by omega)) zero_le)
 
 /-- Concrete `ℝ≥0` multi-user hybrid bound for the strict fair-coin PPT reduction using
 `muDyadicSlot`, with factor at most `2 * users n`. -/
@@ -345,12 +341,12 @@ theorem advantage_muSampleGame_le_two_mul_dyadic (users : ℕ → ℕ)
             (muSampleToSingleUserHybrid users (muDyadicSlot users) realSample idealSample D)
             n)) := by
   by_cases hpos : 0 < users n
-  · refine le_two_mul_of_dyadic_bound hpos fun hcap => ?_
-    exact (advantage_muSampleGame_eq_mul_hybrid users (muDyadicSlot users)
-      realSample idealSample D n (dyadicSize (users n - 1)) hcap
-      (fun _ => eval_muDyadicSlot hpos)).le
-  · have hzero : users n = 0 := Nat.eq_zero_of_not_pos hpos
-    simp [hzero, muSampleGame]
+  · exact le_two_mul_of_dyadic_bound hpos fun hcap =>
+      (advantage_muSampleGame_eq_mul_hybrid users (muDyadicSlot users)
+        realSample idealSample D n (dyadicSize (users n - 1)) hcap
+        (fun _ => eval_muDyadicSlot hpos)).le
+  · simp only [Nat.eq_zero_of_not_pos hpos, muSampleGame, OracleComp.replicate_zero,
+      Game.advantage_self, zero_le]
 
 /-! ### Statistical Concrete-Error and Asymptotic Multi-User Indistinguishability -/
 
@@ -387,7 +383,7 @@ theorem indistinguishableWithError_muSampleGame_unbounded {users : ℕ → ℕ}
             (muSampleHybridAtSlot users realSample idealSample D slot) n))
       ≤ ∑ _ ∈ Finset.range (users n), ε n :=
         Finset.sum_le_sum fun slot _ => hsingle _ trivial n
-    _ = (users n : ℝ≥0) * ε n := by simp
+    _ = (users n : ℝ≥0) * ε n := by simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
 
 /-- Twice any unary polynomial-time user-count schedule is polynomially bounded. -/
 theorem polynomiallyBounded_two_mul_of_unary {users : ℕ → ℕ}
@@ -395,10 +391,8 @@ theorem polynomiallyBounded_two_mul_of_unary {users : ℕ → ℕ}
     PolynomiallyBounded (fun n => 2 * users n) := by
   obtain ⟨c, d, hlen⟩ := husers.polyBounded_length.exists_le
   refine polynomiallyBounded_iff_le.mpr ⟨2 * c, d, fun n => ?_⟩
-  have h1 := hlen n
-  simp only [encUnary_apply, List.length_replicate] at h1
-  have h2 := Nat.mul_le_mul_left 2 h1
-  simpa only [Nat.mul_assoc] using h2
+  simpa only [encUnary_apply, List.length_replicate, Nat.mul_assoc] using
+    Nat.mul_le_mul_left 2 (hlen n)
 
 /-- **Asymptotic non-interactive multi-user hybrid theorem**: single-user indistinguishability
 implies `users n`-user indistinguishability for any unary polynomial-time user count
