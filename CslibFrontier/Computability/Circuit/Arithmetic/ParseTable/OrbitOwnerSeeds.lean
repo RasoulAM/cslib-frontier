@@ -47,7 +47,8 @@ base, indexed by the value of the layout bits (`BlockTables.layoutTable`), with 
 * `BlockTables.getD_orbitSeedTable`: the row of the seed table at the value of the layout bits of a
   summand is the owner row of these layout bits, as seeds.
 * `BlockTables.orbitSeedTable_congr`: the seed table reads neither the networks nor the guess
-  tapes, when both selections have scalar banks at the base for the layout bits of every summand.
+  tapes, when for the layout bits of every summand either both selections or neither have a
+  summand with these layout bits and a scalar bank at the base.
 * `BlockTables.length_getD_orbitSeedTable_le`, `BlockTables.cursor_lt_of_mem_getD_orbitSeedTable`,
   `BlockTables.length_laneBase_of_mem_getD_orbitSeedTable`: bounds on every row of the table.
 -/
@@ -86,21 +87,26 @@ theorem getD_orbitSeedTable (j : I) (b : Fin (B.outputBases t n)) :
 /-- **The seed table reads neither the networks nor the guess tapes.** Let `fixed'` select the
 summands `paths` on the fixed grid from any input network `N'`, with any output networks and guess
 tapes. If for the layout bits of every summand some summand with these layout bits has a scalar bank
-at `(b, 0)` in `fixed` (`hb`) and some in `fixed'` (`hb'`), then the seed table of the base `b` is
-the same for `fixed` and `fixed'`. -/
+at `(b, 0)` in `fixed` exactly when some has one in `fixed'` (`hb`), then the seed table of the base
+`b` is the same for `fixed` and `fixed'`. Where neither has one, both rows are empty. -/
 theorem orbitSeedTable_congr {N' : L.Network K} {M' : (i : I) → (F i).Network K}
     {dec' : SelectionDecoder (B.IterationTape r t n) I}
     (fixed' : ∀ i, (paths i).MatchesGridWords B valid N' (M' i) (dec'.write i))
     (b : Fin (B.outputBases t n))
-    (hb : ∀ j, ∃ i, (paths i).layouts = (paths j).layouts ∧
-      Nonempty (((sel i).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar))
-    (hb' : ∀ j, ∃ i, (paths i).layouts = (paths j).layouts ∧
-      Nonempty (((SelectedBlocks.ofMatchesGridWords (fixed' i)).prepared
-        (RecordFamily.original _)).ScalarBank (b, 0) scalar)) :
+    (hb : ∀ j, (∃ i, (paths i).layouts = (paths j).layouts ∧
+      Nonempty (((sel i).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar)) ↔
+      ∃ i, (paths i).layouts = (paths j).layouts ∧
+        Nonempty (((SelectedBlocks.ofMatchesGridWords (fixed' i)).prepared
+          (RecordFamily.original _)).ScalarBank (b, 0) scalar)) :
     orbitSeedTable orders scalar fixed b = orbitSeedTable orders scalar fixed' b := by
   refine layoutTable_congr fun j => ?_
-  obtain ⟨i, hi, hbi⟩ := hb j
-  obtain ⟨i', hi', hbi'⟩ := hb' j
+  by_cases h : ∃ i, (paths i).layouts = (paths j).layouts ∧
+      Nonempty (((sel i).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar)
+  swap
+  · rw [orbitOwnerRow_eq_nil orders scalar fixed _ b h,
+      orbitOwnerRow_eq_nil orders scalar fixed' _ b (mt (hb j).mpr h)]
+  obtain ⟨i, hi, hbi⟩ := h
+  obtain ⟨i', hi', hbi'⟩ := (hb j).mp ⟨i, hi, hbi⟩
   rw [← hi, orbitOwnerRow_eq orders scalar fixed i b hbi, hi, ← hi',
     orbitOwnerRow_eq orders scalar fixed' i' b hbi',
     ownerList_eq_of_layouts orders scalar (hi.trans hi'.symm) _ _ _ hbi hbi']
