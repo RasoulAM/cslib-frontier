@@ -30,15 +30,17 @@ divergence* `hockeyStick c p q = ∑' a, (p a - c * q a)` is the total truncated
 ## Main results
 
 * `Cslib.Probability.PMF.toOuterMeasure_le_mul_add_hockeyStick`,
+  `Cslib.Probability.PMF.hockeyStick_eq_toOuterMeasure_sub`,
   `Cslib.Probability.PMF.forall_toOuterMeasure_le_iff_hockeyStick_le`: variational event
-  characterization.
+  characterization and optimal-event excess identity.
 * `Cslib.Probability.PMF.hockeyStick_eq_zero_iff`,
   `Cslib.Probability.PMF.hockeyStick_one_le_iff_closeTo`: pure-ratio and `c = 1` characterizations.
 * `Cslib.Probability.PMF.tsum_mul_le_mul_tsum_mul_add_hockeyStick`,
   `Cslib.Probability.PMF.tsum_mul_le_add_of_closeTo`: `[0, 1]`-valued expectation transfer.
 * `Cslib.Probability.PMF.hockeyStick_eq_efDiv`: identification as a Csiszár `f`-divergence.
-* `Cslib.Probability.PMF.hockeyStick_bind_le`, `Cslib.Probability.PMF.hockeyStick_map_le`:
-  data processing via `FDivergence`.
+* `Cslib.Probability.PMF.hockeyStick_bind_le`, `Cslib.Probability.PMF.hockeyStick_map_le`,
+  `Cslib.Probability.PMF.hockeyStick_map_equiv`: data processing and equivalence invariance via
+  `FDivergence`.
 * `Cslib.Probability.PMF.hockeyStick_mul_le`: multiplicative triangle inequality across an
   intermediate distribution.
 * `Cslib.Probability.PMF.hockeyStick_bind_pair_le`: adaptive two-stage composition.
@@ -248,24 +250,33 @@ theorem toOuterMeasure_le_mul_add_hockeyStick (c : ℝ≥0∞) (p q : PMF α) (S
     _ = c * q.toOuterMeasure S + hockeyStick c p q := by
       rw [tsum_add, ENNReal.tsum_mul_left, _root_.PMF.toOuterMeasure_apply, hockeyStick]
 
+/-- The hockey-stick divergence equals the excess on the optimal event `T = {a | c * q a < p a}`:
+`hockeyStick c p q = p.toOuterMeasure T - c * q.toOuterMeasure T`. -/
+theorem hockeyStick_eq_toOuterMeasure_sub (c : ℝ≥0∞) (p q : PMF α) :
+    hockeyStick c p q =
+      p.toOuterMeasure {a | c * q a < p a} - c * q.toOuterMeasure {a | c * q a < p a} := by
+  classical
+  set T : Set α := {a | c * q a < p a}
+  have hsplit : hockeyStick c p q + c * q.toOuterMeasure T = p.toOuterMeasure T := by
+    rw [_root_.PMF.toOuterMeasure_apply, _root_.PMF.toOuterMeasure_apply, hockeyStick,
+      ← ENNReal.tsum_mul_left, ← tsum_add]
+    refine tsum_congr fun a => ?_
+    by_cases ha : a ∈ T
+    · simpa only [Set.indicator_of_mem ha] using tsub_add_cancel_of_le ha.le
+    · simpa only [Set.indicator_of_notMem ha, mul_zero, add_zero] using
+        tsub_eq_zero_of_le (not_lt.mp ha)
+  exact ENNReal.eq_sub_of_add_eq
+    (ne_top_of_le_ne_top (toOuterMeasure_ne_top p T) (le_add_self.trans_eq hsplit)) hsplit
+
 /-- For a finite factor `c`, the event bounds `p(S) ≤ c · q(S) + δ` hold for all events `S`
 if and only if `hockeyStick c p q ≤ δ`. The event `{a | c · q a < p a}` attains the excess. -/
-theorem forall_toOuterMeasure_le_iff_hockeyStick_le {c : ℝ≥0∞} (hc : c ≠ ⊤) (p q : PMF α)
+theorem forall_toOuterMeasure_le_iff_hockeyStick_le {c : ℝ≥0∞} (_hc : c ≠ ⊤) (p q : PMF α)
     (δ : ℝ≥0∞) :
     (∀ S : Set α, p.toOuterMeasure S ≤ c * q.toOuterMeasure S + δ) ↔ hockeyStick c p q ≤ δ := by
-  classical
   constructor
   · intro h
-    set T : Set α := {a | c * q a < p a}
-    have hsplit : p.toOuterMeasure T = c * q.toOuterMeasure T + hockeyStick c p q := by
-      rw [_root_.PMF.toOuterMeasure_apply, _root_.PMF.toOuterMeasure_apply, hockeyStick,
-        ← ENNReal.tsum_mul_left, ← tsum_add]
-      refine tsum_congr fun a => ?_
-      by_cases ha : a ∈ T
-      · simpa only [Set.indicator_of_mem ha] using (add_tsub_cancel_of_le ha.le).symm
-      · simpa [Set.indicator_of_notMem ha] using (tsub_eq_zero_of_le (not_lt.mp ha)).symm
-    exact (ENNReal.add_le_add_iff_left (ENNReal.mul_ne_top hc (toOuterMeasure_ne_top q T))).mp
-      (hsplit ▸ h T)
+    rw [hockeyStick_eq_toOuterMeasure_sub c p q]
+    exact tsub_le_iff_left.mpr (h _)
   · exact fun h S => (toOuterMeasure_le_mul_add_hockeyStick c p q S).trans (add_le_add le_rfl h)
 
 /-- The hockey-stick divergence vanishes if and only if `p` is pointwise bounded by `c · q`. -/
@@ -357,6 +368,13 @@ theorem hockeyStick_bind_le (c : ℝ≥0∞) (p q : PMF α) (K : α → PMF β) 
 theorem hockeyStick_map_le (c : ℝ≥0∞) (p q : PMF α) (f : α → β) :
     hockeyStick c (p.map f) (q.map f) ≤ hockeyStick c p q := by
   simpa only [_root_.PMF.bind_pure_comp] using hockeyStick_bind_le c p q (_root_.PMF.pure ∘ f)
+
+/-- Reindexing both distributions by an equivalence preserves hockey-stick divergence. -/
+theorem hockeyStick_map_equiv (c : ℝ≥0∞) (p q : PMF α) (e : α ≃ β) :
+    hockeyStick c (p.map e) (q.map e) = hockeyStick c p q := by
+  refine le_antisymm (hockeyStick_map_le c p q e) ?_
+  have h := hockeyStick_map_le c (p.map e) (q.map e) e.symm
+  simpa only [_root_.PMF.map_comp, Equiv.symm_comp_self, _root_.PMF.map_id] using h
 
 /-- **Multiplicative triangle inequality** (group privacy step): comparing `p` to `r` at factor
 `c₁ * c₂` is bounded by `hockeyStick c₁ p q + c₁ * hockeyStick c₂ q r`. -/
