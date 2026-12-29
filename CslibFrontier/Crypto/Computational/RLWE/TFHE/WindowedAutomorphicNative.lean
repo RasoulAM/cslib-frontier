@@ -67,7 +67,6 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.activeIndicesResidues`: native active-bucket index filter over
   `List.range (d / 2)` using `powMod`.
 * `Cslib.Crypto.RLWE.TFHE.applyJumpResidues`: native quotient/remainder `w`-key automorphism jump.
-* `Cslib.Crypto.RLWE.TFHE.walkActiveResidues`: native `List.foldl` active-bucket coset walker.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotateResidues`: native windowed automorphic blind
   rotation with empty leading-bucket and empty-coset skipping.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutPBSResidues`: native end-to-end windowed automorphic
@@ -79,13 +78,11 @@ No `CslibFrontierResults/` entry is claimed.
   for all `m, n : ℕ` and both coset flags.
 * `Cslib.Crypto.RLWE.TFHE.applyJumpResidues_eq`: agreement with `applyJump` under
   `w ≠ 0 → δ ≠ 0 → 0 < q`.
-* `Cslib.Crypto.RLWE.TFHE.walkActiveResidues_eq`: agreement with `walkActive` under `0 < q`.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotateResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutPBSResidues_eq`: agreement with `windowedAutBlindRotate` and
   `windowedAutPBS` under `0 < q` (for all `w, m, n, b_g, b_ak, b_ks, ℓ_g, ℓ_ak, ℓ_ks`).
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_activeIndicesResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_applyJumpResidues`,
-  `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_walkActiveResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_windowedAutBlindRotateResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_windowedAutPBSResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine witnesses.
@@ -156,23 +153,18 @@ applying `δ / w` full width-`w` key-switches followed by an optional width-`δ 
       let gRem := if d = 0 then 0 else powMod (2 * d) 5 rem
       automorphKeySwitchResidues d q b_ak ℓ_ak gRem (ak.getD (rem - 1) []) full
 
-/-- Native `List.foldl` coset walker over active bucket indices, failing closed to `([], [])` at
-`q = 0`. When `neg = true`, targets `-5^(d / 2 - r) mod (2 * d)`; when `neg = false`, targets
-`5^(d / 2 - 1 - r) mod (2 * d)`. -/
-@[expose] def walkActiveResidues (neg : Bool) (d q b_g b_ak ℓ_g ℓ_ak : ℕ)
+private def walkActiveResidues (neg : Bool) (d q b_g b_ak ℓ_g ℓ_ak : ℕ)
     (wbk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ)))
     (a : List ℕ) (endPos r₀ : ℕ) (rs : List ℕ) (init : List ℕ × List ℕ) : List ℕ × List ℕ :=
-  if q = 0 then ([], [])
-  else
-    let (bk, akList, _) := wbk
-    let target (r : ℕ) :=
-      if neg then (2 * d - powMod (2 * d) 5 (d / 2 - r)) % (2 * d)
-      else powMod (2 * d) 5 (d / 2 - 1 - r)
-    let st := rs.foldl (fun st r =>
-      let c := applyJumpResidues d q b_ak ℓ_ak akList (r - st.1) st.2
-      (r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
-    applyJumpResidues d q b_ak ℓ_ak akList (endPos - st.1) st.2
+  let (bk, akList, _) := wbk
+  let target (r : ℕ) :=
+    if neg then (2 * d - powMod (2 * d) 5 (d / 2 - r)) % (2 * d)
+    else powMod (2 * d) 5 (d / 2 - 1 - r)
+  let st := rs.foldl (fun st r =>
+    let c := applyJumpResidues d q b_ak ℓ_ak akList (r - st.1) st.2
+    (r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
+  applyJumpResidues d q b_ak ℓ_ak akList (endPos - st.1) st.2
 
 /-- Native windowed `w`-key automorphic blind rotation over degree-`d` residue lists with empty
 leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
@@ -187,6 +179,11 @@ leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
     let m2 := 2 * d
     let negTarget (r : ℕ) := (m2 - powMod m2 5 (h - r)) % m2
     let posTarget (r : ℕ) := powMod m2 5 (h - 1 - r)
+    let walk (target : ℕ → ℕ) (endPos r₀ : ℕ) (rs : List ℕ) (init : List ℕ × List ℕ) :=
+      let st := rs.foldl (fun st r =>
+        let c := applyJumpResidues d q b_ak ℓ_ak akList (r - st.1) st.2
+        (r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
+      applyJumpResidues d q b_ak ℓ_ak akList (endPos - st.1) st.2
     let negs := activeIndicesResidues d a true
     let poss := activeIndicesResidues d a false
     let accNeg := match negs with
@@ -197,7 +194,7 @@ leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
           (galoisAutomorphResidues d q (m2 - 1) tv)
         let acc₀ := mulBucketResidues d q b_g ℓ_g bk a (negTarget r₀)
           (List.replicate d 0, padResidues d q initTv)
-        let c := walkActiveResidues true d q b_g b_ak ℓ_g ℓ_ak wbk a h r₀ rs acc₀
+        let c := walk negTarget h r₀ rs acc₀
         automorphKeySwitchResidues d q b_ak ℓ_ak (m2 - 1) akNeg c
     let accPos := match poss with
       | [] => accNeg
@@ -208,7 +205,7 @@ leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
             (List.replicate d 0, padResidues d q (galoisAutomorphResidues d q gP tv))
           else applyJumpResidues d q b_ak ℓ_ak akList (p₀ + 1) accNeg
         let acc₀ := mulBucketResidues d q b_g ℓ_g bk a (posTarget p₀) pre
-        walkActiveResidues false d q b_g b_ak ℓ_g ℓ_ak wbk a (h - 1) p₀ ps acc₀
+        walk posTarget (h - 1) p₀ ps acc₀
     ctMonomialMulResidues d q (if d = 0 then 0 else m2 - b % m2) accPos
 
 /-- Native end-to-end windowed automorphic TFHE programmable bootstrapping:
@@ -290,16 +287,18 @@ theorem applyJumpResidues_eq {w m q ℓ_ak : ℕ} (b_ak δ : ℕ)
   · rw [ite_eq_right hrem, dite_eq_left (Nat.pos_of_ne_zero hrem)]
     exact hstep (δ % w) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt δ hw)) _
 
-/-- `walkActiveResidues` agrees with `walkActive` on canonical residue representations whenever
-`0 < q` (for both coset flags). -/
-theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ) (hq : 0 < q) (neg : Bool)
-    (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
+private theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ) (hq : 0 < q)
+    (neg : Bool) (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
     (a : Fin n → ZMod (2 * 2 ^ m)) (endPos r₀ : ℕ) (rs : List ℕ)
     (acc : Ciphertext (2 ^ m) q) :
+    let target := if neg then negCosetTarget m else posCosetTarget m
     walkActiveResidues neg (2 ^ m) q b_g b_ak ℓ_g ℓ_ak (windowedAutBootKeyResidues wbk)
         (polyResidues a) endPos r₀ rs (ctResidues acc) =
-      ctResidues (walkActive b_g b_ak wbk.bk wbk.ak a
-        (if neg then negCosetTarget m else posCosetTarget m) endPos r₀ rs acc) := by
+      ctResidues (
+        let st := rs.foldl (fun st r =>
+          (r, mulBucket b_g wbk.bk a (target r) (applyJump w b_ak wbk.ak (r - st.1) st.2)))
+          (r₀, acc)
+        applyJump w b_ak wbk.ak (endPos - st.1) st.2) := by
   have : NeZero q := ⟨hq.ne'⟩
   have : NeZero (2 * 2 ^ m) := ⟨by positivity⟩
   have ht (r : ℕ) : (if neg then (2 * 2 ^ m - powMod (2 * 2 ^ m) 5 (2 ^ m / 2 - r)) % (2 * 2 ^ m)
@@ -308,8 +307,7 @@ theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ) (hq 
     cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, negCosetTarget, posCosetTarget]
     · rw [powMod_five_eq_zmod_val]
     · rw [powMod_five_eq_zmod_val, ← ZMod.neg_val']
-  rw [walkActiveResidues, ite_eq_right hq.ne', walkActive_eq_foldl]
-  dsimp only [windowedAutBootKeyResidues]
+  dsimp only [walkActiveResidues, windowedAutBootKeyResidues]
   suffices hfold : ∀ (l : List ℕ) (p : ℕ) (c : Ciphertext (2 ^ m) q),
       l.foldl (fun st r =>
         (r, mulBucketResidues (2 ^ m) q b_g ℓ_g (bkResidues wbk.bk) (polyResidues a)
@@ -358,11 +356,12 @@ theorem windowedAutBlindRotateResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak
       (List.replicate (2 ^ m) 0, polyResidues p.coeffs) = ctResidues ⟨0, p⟩ := Prod.ext hzero rfl
   have hb : (if 2 ^ m = 0 then 0 else 2 * 2 ^ m - b.val % (2 * 2 ^ m)) = 2 * 2 ^ m - b.val := by
     simp [Nat.mod_eq_of_lt (ZMod.val_lt b)]
-  have hwalk (neg : Bool) := walkActiveResidues_eq b_g b_ak hq neg wbk a
-  dsimp only [windowedAutBootKeyResidues] at hwalk
+  have hwalkT := walkActiveResidues_eq b_g b_ak hq true wbk a
+  have hwalkF := walkActiveResidues_eq b_g b_ak hq false wbk a
+  simp only [windowedAutBootKeyResidues, walkActiveResidues, ↓reduceIte,
+    Bool.false_eq_true] at hwalkT hwalkF
   rw [windowedAutBlindRotateResidues, ite_eq_right hq.ne', windowedAutBlindRotate_eq]
   dsimp only [windowedAutBootKeyResidues]
-  simp only [← walkActive_eq_foldl]
   rw [hb, activeIndicesResidues_eq a true, activeIndicesResidues_eq a false]
   simp only [↓reduceIte, Bool.false_eq_true]
   refine (congrArg (ctMonomialMulResidues (2 ^ m) q (2 * 2 ^ m - b.val)) ?_).trans
@@ -376,22 +375,22 @@ theorem windowedAutBlindRotateResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak
     simp only [List.isEmpty_nil, ↓reduceIte]
     rw [hrot (p₀ + 1), hct0, powMod_five_eq_zmod_val,
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq)]
-    exact hwalk false _ p₀ ps _
+    exact hwalkF _ p₀ ps _
   · rename_i r₀ rs
     rw [galoisAutomorphResidues_polyResidues _ (odd_two_mul_two_pow_sub_one m), hrot r₀, hct0,
       powMod_five_eq_zmod_val, ← ZMod.neg_val', mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq),
-      hwalk true, automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m)]
+      hwalkT, automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m)]
     rfl
   · rename_i r₀ rs p₀ ps
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
     rw [galoisAutomorphResidues_polyResidues _ (odd_two_mul_two_pow_sub_one m), hrot r₀, hct0,
       powMod_five_eq_zmod_val m (2 ^ m / 2 - r₀), ← ZMod.neg_val',
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq),
-      hwalk true, automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m),
+      hwalkT, automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m),
       applyJumpResidues_eq b_ak _ (fun _ _ => hq) wbk.ak _,
       powMod_five_eq_zmod_val m (2 ^ m / 2 - 1 - p₀),
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq)]
-    exact hwalk false _ p₀ ps _
+    exact hwalkF _ p₀ ps _
 
 /-- `windowedAutPBSResidues` agrees with `windowedAutPBS` on canonical residue representations
 whenever `0 < q`. -/
@@ -411,31 +410,52 @@ theorem windowedAutPBSResidues_eq {w m q ℓ_g ℓ_ak ℓ_ks n : ℕ} (b_g b_ak 
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Witnesses -/
 
-private theorem applyJumpResidues_bounds (d q b_ak ℓ_ak : ℕ)
-    (ak : List (List (List ℕ × List ℕ))) (δ : ℕ) (ct : List ℕ × List ℕ)
-    (hct : ct.1.length ≤ d ∧ ct.2.length ≤ d ∧ (∀ r ∈ ct.1, r < q) ∧ (∀ r ∈ ct.2, r < q)) :
-    (applyJumpResidues d q b_ak ℓ_ak ak δ ct).1.length ≤ d ∧
-      (applyJumpResidues d q b_ak ℓ_ak ak δ ct).2.length ≤ d ∧
-      (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).1, r < q) ∧
-      (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).2, r < q) := by
+private theorem applyJumpResidues_eq_or_bounds (d q b_ak ℓ_ak : ℕ)
+    (ak : List (List (List ℕ × List ℕ))) (δ : ℕ) (ct : List ℕ × List ℕ) :
+    applyJumpResidues d q b_ak ℓ_ak ak δ ct = ct ∨
+      ((applyJumpResidues d q b_ak ℓ_ak ak δ ct).1.length ≤ d ∧
+       (applyJumpResidues d q b_ak ℓ_ak ak δ ct).2.length ≤ d ∧
+       (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).1, r < q) ∧
+       (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).2, r < q)) := by
   unfold applyJumpResidues
   dsimp only
   by_cases h0 : ak.length = 0 ∨ δ = 0
-  · rcases h0 with h | h <;> simpa [h] using hct
+  · exact Or.inl (by rcases h0 with h | h <;> simp [h])
   rcases not_or.mp h0 with ⟨h1, h2⟩
   simp only [h1, h2, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   by_cases hq : q = 0
-  · simp [hq]
+  · exact Or.inr (by simp [hq])
   simp only [hq, ↓reduceIte]
   by_cases hrem : δ % ak.length = 0
   · rw [ite_eq_left hrem]
-    induction δ / ak.length with
-    | zero => exact hct
-    | succ _ _ =>
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      exact automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _
+    have hq_pos : 0 < δ / ak.length := Nat.div_pos
+      (Nat.le_of_dvd (Nat.pos_of_ne_zero h2) (Nat.dvd_of_mod_eq_zero hrem)) (Nat.pos_of_ne_zero h1)
+    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hq_pos.ne'
+    rw [hk, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact Or.inr (automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _)
   · rw [ite_eq_right hrem]
-    exact automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _
+    exact Or.inr (automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _)
+
+private theorem mulBucketResidues_eq_or_bounds (d q b_g ℓ_g : ℕ)
+    (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
+    (a : List ℕ) (target : ℕ) (acc : List ℕ × List ℕ) :
+    mulBucketResidues d q b_g ℓ_g bk a target acc = acc ∨
+      ((mulBucketResidues d q b_g ℓ_g bk a target acc).1.length ≤ d ∧
+       (mulBucketResidues d q b_g ℓ_g bk a target acc).2.length ≤ d ∧
+       (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).1, r < q) ∧
+       (∀ r ∈ (mulBucketResidues d q b_g ℓ_g bk a target acc).2, r < q)) := by
+  by_cases hq : q = 0
+  · exact Or.inl (by simp [mulBucketResidues, hq])
+  rw [mulBucketResidues, ite_eq_right hq]
+  generalize bk.zip a = l
+  induction l generalizing acc with
+  | nil => exact Or.inl rfl
+  | cons p _ ih =>
+    by_cases h : p.2 = target
+    · simp only [List.foldl_cons, h, ↓reduceIte]
+      exact (ih _).elim (fun e => Or.inr (e ▸
+        rgswExternalProductResidues_bounds d q b_g ℓ_g (fun _ => hq) p.1 acc)) Or.inr
+    · simpa only [List.foldl_cons, h, ↓reduceIte] using ih acc
 
 private theorem powMod_five_polyTime {α : Type} {enc : α ↪ List Bool} {M e : α → ℕ}
     (hM : ComputableInPolyTime M enc encNat) (he : ComputableInPolyTime e enc encNat) :
@@ -599,11 +619,7 @@ private def negCosetResidues (d q b_g b_ak ℓ_g ℓ_ak : ℕ)
       automorphKeySwitchResidues d q b_ak ℓ_ak (2 * d - 1) wbk.2.2
         (walkActiveResidues true d q b_g b_ak ℓ_g ℓ_ak wbk a (d / 2) r₀ rs acc₀)
 
-/-- `walkActiveResidues` is computable in polynomial time with unary `d` and binary `q`, `b_g`,
-`b_ak`, `ℓ_g`, `ℓ_ak`, `endPos`, `r₀`, `wbk`, `a`, `rs`, `init`, assuming `endPos ≤ d`, every
-entry of `rs` is `≤ d`, and `init` satisfies the `(d, q)` residue bounds. -/
-@[fun_prop]
-theorem computableInPolyTime_walkActiveResidues {α : Type} {enc : α ↪ List Bool}
+private theorem walkActiveResidues_polyTime {α : Type} {enc : α ↪ List Bool}
     {d q b_g b_ak ℓ_g ℓ_ak endPos r₀ : α → ℕ}
     {wbk : α → List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ×
       (List (List (List ℕ × List ℕ)) × List (List ℕ × List ℕ))}
@@ -616,9 +632,7 @@ theorem computableInPolyTime_walkActiveResidues {α : Type} {enc : α ↪ List B
     (hend : ComputableInPolyTime endPos enc encNat) (hend_le : ∀ x, endPos x ≤ d x)
     (hr₀ : ComputableInPolyTime r₀ enc encNat)
     (hrs : ComputableInPolyTime rs enc (encList encNat)) (hrs_le : ∀ x r, r ∈ rs x → r ≤ d x)
-    (hinit : ComputableInPolyTime init enc encCtResidues)
-    (hinit_inv : ∀ x, (init x).1.length ≤ d x ∧ (init x).2.length ≤ d x ∧
-      (∀ v ∈ (init x).1, v < q x) ∧ (∀ v ∈ (init x).2, v < q x)) :
+    (hinit : ComputableInPolyTime init enc encCtResidues) :
     ComputableInPolyTime
       (fun x => walkActiveResidues neg (d x) (q x) (b_g x) (b_ak x) (ℓ_g x) (ℓ_ak x)
         (wbk x) (a x) (endPos x) (r₀ x) (rs x) (init x)) enc encCtResidues := by
@@ -634,6 +648,7 @@ theorem computableInPolyTime_walkActiveResidues {α : Type} {enc : α ↪ List B
   have _ := hq.polyBounded_length
   have _ := (ComputableInPolyTime.unary_to_binary.comp hd).polyBounded_length
   have _ := hr₀.polyBounded_length
+  have _ := hinit.polyBounded_length
   have _ := ComputableInPolyTime.foldlWith_inv (encP := encWinParam) (encA := encNat)
     (encB := encProd encNat encCtResidues) (par := par) (step := step)
     (by realize_ppt) hrs (hr₀.prod hinit) (by
@@ -648,21 +663,33 @@ theorem computableInPolyTime_walkActiveResidues {α : Type} {enc : α ↪ List B
       have _ := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.binary_min_unary'
         hdU (by realize_ppt : ComputableInPolyTime (fun t => t.2) e encNat))
       cases neg <;> simp only [step, Bool.false_eq_true, ↓reduceIte] at * <;> realize_ppt)
-    (fun x st => (st.1 = r₀ x ∨ st.1 ≤ d x) ∧ st.2.1.length ≤ d x ∧ st.2.2.length ≤ d x ∧
-      (∀ v ∈ st.2.1, v < q x) ∧ (∀ v ∈ st.2.2, v < q x)) (fun x => ⟨Or.inl rfl, hinit_inv x⟩)
-    (fun _ _ r _ hinv => ⟨Or.inr (Nat.min_le_left _ r),
-      mulBucketResidues_bounds _ _ _ _ _ _ _ _ (applyJumpResidues_bounds _ _ _ _ _ _ _ hinv.2)⟩)
+    (fun x st => (st.1 = r₀ x ∨ st.1 ≤ d x) ∧ (st.2 = init x ∨
+      (st.2.1.length ≤ d x ∧ st.2.2.length ≤ d x ∧
+       (∀ v ∈ st.2.1, v < q x) ∧ (∀ v ∈ st.2.2, v < q x))))
+    (fun _ => ⟨Or.inl rfl, Or.inl rfl⟩)
+    (fun _ _ r _ hinv => ⟨Or.inr (Nat.min_le_left _ r), by
+      dsimp only [step, par]
+      rcases mulBucketResidues_eq_or_bounds _ _ _ _ _ _ _ _ with hm | hm
+      · rw [hm]
+        exact (applyJumpResidues_eq_or_bounds _ _ _ _ _ _ _).elim
+          (fun ha => ha ▸ hinv.2) Or.inr
+      · exact Or.inr hm⟩)
     (size := fun x => 2 * ((encNat (r₀ x)).length + (encNat (d x)).length) + 1 +
-      (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)) (by growth_poly) fun x st hinv => by
+      ((encCtResidues (init x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)))
+    (by growth_poly) fun x st hinv => by
       have h1 : (encNat st.1).length ≤ (encNat (r₀ x)).length + (encNat (d x)).length :=
         hinv.1.elim (fun e => e.symm ▸ Nat.le_add_right _ _)
           fun hle => (length_encNat_mono hle).trans (Nat.le_add_left _ _)
-      have h2 := encCtResidues_length_le_of_bounds (d x) (q x) st.2 hinv.2
+      have h2 : (encCtResidues st.2).length ≤
+          (encCtResidues (init x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) :=
+        hinv.2.elim (fun e => e.symm ▸ Nat.le_add_right _ _)
+          fun hbd => (encCtResidues_length_le_of_bounds (d x) (q x) st.2 hbd).trans
+            (Nat.le_add_left _ _)
       have hp := length_encProd encNat encCtResidues st
       omega
   have _ := ComputableInPolyTime.binary_min_unary' hd (by realize_ppt : ComputableInPolyTime
     (fun x => endPos x - ((rs x).foldl (step (par x)) (r₀ x, init x)).1) enc encNat)
-  refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], []) else
+  refine (show ComputableInPolyTime (fun x =>
     let st := (rs x).foldl (step (par x)) (r₀ x, init x)
     applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1 (min (d x) (endPos x - st.1)) st.2)
     enc encCtResidues by realize_ppt).of_enc_eq fun x => congrArg encCtResidues <| by
@@ -678,17 +705,8 @@ theorem computableInPolyTime_walkActiveResidues {α : Type} {enc : α ↪ List B
         simp only [List.foldl_cons, step, par, Nat.min_eq_right (hl r (by simp)),
           Nat.min_eq_right ((Nat.sub_le r p).trans (hl r (by simp)))]
         exact ih (fun y hy => hl y (by simp [hy])) r _
-    by_cases hqx : q x = 0 <;> simp only [walkActiveResidues, hqx, ↓reduceIte,
-      hgo (rs x) (hrs_le x), Nat.min_eq_right ((Nat.sub_le _ _).trans (hend_le x))]
-
-private theorem padResidues_inv (d q : ℕ) (l : List ℕ) (hq : q ≠ 0) :
-    (List.replicate d 0, padResidues d q l).1.length ≤ d ∧
-    (List.replicate d 0, padResidues d q l).2.length ≤ d ∧
-    (∀ v ∈ (List.replicate d 0, padResidues d q l).1, v < q) ∧
-    (∀ v ∈ (List.replicate d 0, padResidues d q l).2, v < q) :=
-  ⟨by simp, by simp [padResidues], by simp [Nat.pos_of_ne_zero hq], fun _ hv =>
-    let ⟨_, _, h⟩ := List.mem_map.mp hv
-    h ▸ Nat.mod_lt _ (Nat.pos_of_ne_zero hq)⟩
+    simp only [walkActiveResidues, hgo (rs x) (hrs_le x),
+      Nat.min_eq_right ((Nat.sub_le _ _).trans (hend_le x))]
 
 private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
     {d q b_g b_ak ℓ_g ℓ_ak : α → ℕ}
@@ -706,7 +724,7 @@ private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
   let negs (x : α) := activeIndicesResidues (d x) (a x) true
   have _ := ComputableInPolyTime.unary_to_binary.comp hd
   have _ : ComputableInPolyTime negs enc (encList encNat) := by realize_ppt
-  let negInit (x : α) := if q x = 0 then ([], []) else
+  let negInit (x : α) :=
     mulBucketResidues (d x) (q x) (b_g x) (ℓ_g x) (wbk x).1 (a x)
       ((2 * d x - powMod (2 * d x) 5 (d x / 2 - (negs x).headD 0)) % (2 * d x))
       (List.replicate (d x) 0, padResidues (d x) (q x) (galoisAutomorphResidues (d x) (q x)
@@ -717,14 +735,11 @@ private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
     have _ := powMod_five_polyTime (M := fun x => 2 * d x) (by realize_ppt)
       (e := fun x => d x / 2 - (negs x).headD 0) (by realize_ppt)
     realize_ppt [negInit]
-  have _ := computableInPolyTime_walkActiveResidues true hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
+  have _ := walkActiveResidues_polyTime true hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
     (endPos := fun x => d x / 2) (by realize_ppt) (fun _ => Nat.div_le_self _ _)
     (r₀ := fun x => (negs x).headD 0) (by realize_ppt) (rs := fun x => (negs x).tail)
     (by realize_ppt) (fun _ _ hr => (List.mem_range.mp (List.mem_of_mem_filter
-      (List.mem_of_mem_tail hr))).le.trans (Nat.div_le_self _ _)) hnegInit (fun x =>
-      if hqx : q x = 0 then by simp [negInit, hqx] else by
-        simpa only [negInit, hqx, ↓reduceIte] using
-          mulBucketResidues_bounds _ _ _ _ _ _ _ _ (padResidues_inv _ _ _ hqx))
+      (List.mem_of_mem_tail hr))).le.trans (Nat.div_le_self _ _)) hnegInit
   refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], [])
     else if (negs x).isEmpty then (List.replicate (d x) 0, padResidues (d x) (q x) (tv x))
     else automorphKeySwitchResidues (d x) (q x) (b_ak x) (ℓ_ak x) (2 * d x - 1) (wbk x).2.2
@@ -758,7 +773,7 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
   have _ : ComputableInPolyTime negs enc (encList encNat) := by realize_ppt
   have _ : ComputableInPolyTime poss enc (encList encNat) := by realize_ppt
   have _ := negCoset_polyTime hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha htv
-  let posInit (x : α) := if q x = 0 then ([], []) else
+  let posInit (x : α) :=
     mulBucketResidues (d x) (q x) (b_g x) (ℓ_g x) (wbk x).1 (a x)
       (powMod (2 * d x) 5 (d x / 2 - 1 - (poss x).headD 0))
       (if (negs x).isEmpty then (List.replicate (d x) 0, padResidues (d x) (q x)
@@ -774,18 +789,11 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
     have _ := powMod_five_polyTime (M := fun x => 2 * d x) (by realize_ppt)
       (e := fun x => d x / 2 - 1 - (poss x).headD 0) (by realize_ppt)
     realize_ppt [posInit]
-  have _ := computableInPolyTime_walkActiveResidues false hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
+  have _ := walkActiveResidues_polyTime false hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
     (endPos := fun x => d x / 2 - 1) (by realize_ppt) (fun _ => by omega)
     (r₀ := fun x => (poss x).headD 0) (by realize_ppt) (rs := fun x => (poss x).tail)
     (by realize_ppt) (fun _ _ hr => (List.mem_range.mp (List.mem_of_mem_filter
-      (List.mem_of_mem_tail hr))).le.trans (Nat.div_le_self _ _)) hposInit (fun x =>
-      if hqx : q x = 0 then by simp [posInit, hqx] else by
-        simpa only [posInit, hqx, ↓reduceIte] using mulBucketResidues_bounds _ _ _ _ _ _ _ _
-          (by cases hne : negs x with
-            | nil => simpa [hne] using padResidues_inv _ _ _ hqx
-            | cons _ _ => exact applyJumpResidues_bounds _ _ _ _ _ _ _ (by
-              simpa [negCosetResidues, negs, hqx, hne] using automorphKeySwitchResidues_bounds
-                (d x) (q x) (b_ak x) (ℓ_ak x) (2 * d x - 1) (fun _ => hqx) (wbk x).2.2 _)))
+      (List.mem_of_mem_tail hr))).le.trans (Nat.div_le_self _ _)) hposInit
   refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], [])
     else ctMonomialMulResidues (d x) (q x) (if d x = 0 then 0 else 2 * d x - b x % (2 * d x))
       (if (poss x).isEmpty then negCosetResidues (d x) (q x) (b_g x) (b_ak x) (ℓ_g x) (ℓ_ak x)
@@ -795,12 +803,13 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
     by_cases hqx : q x = 0
     · simp [windowedAutBlindRotateResidues, hqx]
     · cases hpe : poss x with
-      | nil => simp [windowedAutBlindRotateResidues, negCosetResidues, hqx, hpe, poss]
+      | nil =>
+        simp [windowedAutBlindRotateResidues, negCosetResidues, walkActiveResidues, hqx, hpe, poss]
       | cons p₀ ps =>
         have hp0 := List.mem_range.mp (List.mem_of_mem_filter (hpe ▸ List.mem_cons_self))
-        simp only [windowedAutBlindRotateResidues, posInit, negCosetResidues, hqx, hpe,
-          List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.headD_cons, List.tail_cons,
-          Nat.min_eq_right (by omega : p₀ + 1 ≤ d x), negs, poss]
+        simp only [windowedAutBlindRotateResidues, posInit, negCosetResidues, walkActiveResidues,
+          hqx, hpe, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.headD_cons,
+          List.tail_cons, Nat.min_eq_right (by omega : p₀ + 1 ≤ d x), negs, poss]
 
 /-- `windowedAutPBSResidues` is computable in polynomial time with unary `d` and binary `q`,
 `b_g`, `b_ak`, `b_ks`, `ℓ_g`, `ℓ_ak`, `ℓ_ks`, `wbk`, `ksk`, `tv`, `ct_in`. -/

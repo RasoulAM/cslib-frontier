@@ -68,8 +68,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.windowedAutMaxSteps`: coset targets, active index filter, recursive
   `Nat.ceilDiv` gap accumulator, exact input-dependent automorphism key-switch count, and
   input-independent worst-case step bound.
-* `Cslib.Crypto.RLWE.TFHE.applyJump`, `Cslib.Crypto.RLWE.TFHE.walkActive`: greedy width-`w`
-  automorphism jump and list-recursive coset walker over active bucket indices.
+* `Cslib.Crypto.RLWE.TFHE.applyJump`: greedy width-`w` automorphism jump.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBRNoiseBound`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate`,
   `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotateImpl`: additive blind-rotation noise bound,
@@ -84,8 +83,6 @@ No `CslibFrontierResults/` entry is claimed.
   compiler replacement eliminating closure nesting and reducing Galois exponents via `Nat.powMod`.
 * `Cslib.Crypto.RLWE.TFHE.applyJump_eq_div_mod`: quotient/remainder `Fin.foldl` characterization
   of `applyJump`.
-* `Cslib.Crypto.RLWE.TFHE.walkActive_eq_foldl`: non-recursive `List.foldl` characterization of
-  `walkActive` using `applyJump`.
 * `Cslib.Crypto.RLWE.TFHE.windowedAutBlindRotate_eq`: non-recursive `List.foldl` characterization
   of `windowedAutBlindRotate` using `applyJump`.
 
@@ -295,7 +292,7 @@ termination_by δ
 
 /-- Walks a list of active bucket positions starting from `prev`, applying `applyJump` across each
 gap and `mulBucket` at each active index, then jumping from the last position to `endPos`. -/
-def walkActive {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+private def walkActive {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
     (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak)
     (a : Fin n → ZMod (2 * 2 ^ m)) (target : ℕ → ZMod (2 * 2 ^ m)) (endPos : ℕ) :
@@ -540,7 +537,7 @@ theorem applyJump_eq_div_mod {w m q ℓ_ak : ℕ} (b_ak : ℕ)
     · rw [dite_eq_right (by omega : ¬ (0 < w ∧ 0 < δ)), dite_eq_right hw]
 
 /-- Non-recursive `List.foldl` characterization of `walkActive` using `applyJump`. -/
-theorem walkActive_eq_foldl {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
+private theorem walkActive_eq_foldl {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
     (ak : Fin w → KeySwitchKey (2 ^ m) q ℓ_ak)
     (a : Fin n → ZMod (2 * 2 ^ m)) (target : ℕ → ZMod (2 * 2 ^ m))

@@ -83,8 +83,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.keySwitchResidues_eq`,
   `Cslib.Crypto.RLWE.ctTensorResidues_eq`, `Cslib.Crypto.RLWE.relinResidues_eq`,
   `Cslib.Crypto.RLWE.mulRelinResidues_eq`, `Cslib.Crypto.RLWE.automorphKeySwitchResidues_eq`,
+  `Cslib.Crypto.RLWE.automorphKeySwitchResidues_bounds`,
   `Cslib.Crypto.RLWE.rgswExternalProductResidues_eq`, `Cslib.Crypto.RLWE.rgswCMuxResidues_eq`:
-  exact agreement with the corresponding algebraic operations on canonical residue projections.
+  exact agreement with the corresponding algebraic operations on canonical residue projections
+  (and output length/`< q` residue bounds for `automorphKeySwitchResidues` under
+  `d ≠ 0 → q ≠ 0`).
 * `Cslib.Crypto.RLWE.computableInPolyTime_polyDecompResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_ctAddResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_ctSubResidues`,
@@ -527,6 +530,29 @@ theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : 
     simp only [automorphKeySwitchResidues, Nat.succ_ne_zero, ↓reduceIte, ctResidues,
       galoisAutomorphResidues_mod_polyResidues (fun _ => NeZero.ne q) k hk]
     exact keySwitchResidues_eq b ksk (ct.mapAut k hk)
+
+/-- `automorphKeySwitchResidues` produces residue lists of length `≤ d` with entries `< q`
+whenever `d ≠ 0 → q ≠ 0`. -/
+theorem automorphKeySwitchResidues_bounds (d q b_ak ℓ_ak k : ℕ) (hq : d ≠ 0 → q ≠ 0)
+    (ksk : List (List ℕ × List ℕ)) (c : List ℕ × List ℕ) :
+    (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1.length ≤ d ∧
+      (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2.length ≤ d ∧
+      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1, r < q) ∧
+      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2, r < q) := by
+  by_cases hd : d = 0
+  · subst hd
+    simp [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues,
+      subResidues, padResidues]
+  have hp : (0 : ℤ) < q := Int.natCast_pos.mpr (Nat.pos_of_ne_zero (hq hd))
+  have h (l₁ : List ℕ) (u v : List (List ℕ)) :
+      (subResidues q l₁ (negacyclicInnerResidues d q u v)).length ≤ d ∧
+      ∀ r ∈ subResidues q l₁ (negacyclicInnerResidues d q u v), r < q :=
+    ⟨by simp [subResidues, negacyclicInnerResidues], fun _ hr =>
+      let ⟨_, _, e⟩ := List.mem_map.mp hr
+      Int.ofNat_lt.mp (e ▸ (Int.toNat_of_nonneg (Int.emod_nonneg _ hp.ne')).symm ▸
+        Int.emod_lt_of_pos _ hp)⟩
+  dsimp only [automorphKeySwitchResidues]
+  exact ⟨(h _ _ _).1, (h _ _ _).1, (h _ _ _).2, (h _ _ _).2⟩
 
 /-- `rgswExternalProductResidues` agrees with `rgswExternalProduct` on canonical residue lists. -/
 theorem rgswExternalProductResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ)

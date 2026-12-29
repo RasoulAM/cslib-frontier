@@ -73,10 +73,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.autBlindRotateResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.autPBSResidues_eq`: agreement with `autBlindRotate` and `autPBS` under
   `[NeZero q]`.
-* `Cslib.Crypto.RLWE.TFHE.mulBucketResidues_bounds`,
-  `Cslib.Crypto.RLWE.TFHE.automorphKeySwitchResidues_bounds`: output length and residue range
-  bounds for `mulBucketResidues` (unconditional) and `automorphKeySwitchResidues`
-  (`d ≠ 0 → q ≠ 0`).
+* `Cslib.Crypto.RLWE.TFHE.mulBucketResidues_bounds`: unconditional output length and residue range
+  bounds for `mulBucketResidues`.
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_roundOddResidue`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweModSwitchOddResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_mulBucketResidues`,
@@ -362,29 +360,6 @@ theorem mulBucketResidues_bounds (d q b_g ℓ_g : ℕ)
       by_cases h : p.2 = target
       · simpa [h] using rgswExternalProductResidues_bounds d q b_g ℓ_g (fun _ => hq) p.1 acc
       · simpa [h] using hacc)
-
-/-- `automorphKeySwitchResidues` produces residue lists of length `≤ d` with entries `< q`
-whenever `d ≠ 0 → q ≠ 0`. -/
-theorem automorphKeySwitchResidues_bounds (d q b_ak ℓ_ak k : ℕ) (hq : d ≠ 0 → q ≠ 0)
-    (ksk : List (List ℕ × List ℕ)) (c : List ℕ × List ℕ) :
-    (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1.length ≤ d ∧
-      (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2.length ≤ d ∧
-      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).1, r < q) ∧
-      (∀ r ∈ (automorphKeySwitchResidues d q b_ak ℓ_ak k ksk c).2, r < q) := by
-  by_cases hd : d = 0
-  · subst hd
-    simp [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues,
-      subResidues, padResidues]
-  have hp : (0 : ℤ) < q := Int.natCast_pos.mpr (Nat.pos_of_ne_zero (hq hd))
-  have h (l₁ : List ℕ) (u v : List (List ℕ)) :
-      (subResidues q l₁ (negacyclicInnerResidues d q u v)).length ≤ d ∧
-      ∀ r ∈ subResidues q l₁ (negacyclicInnerResidues d q u v), r < q :=
-    ⟨by simp [subResidues, negacyclicInnerResidues], fun _ hr =>
-      let ⟨_, _, e⟩ := List.mem_map.mp hr
-      Int.ofNat_lt.mp (e ▸ (Int.toNat_of_nonneg (Int.emod_nonneg _ hp.ne')).symm ▸
-        Int.emod_lt_of_pos _ hp)⟩
-  dsimp only [automorphKeySwitchResidues]
-  exact ⟨(h _ _ _).1, (h _ _ _).1, (h _ _ _).2, (h _ _ _).2⟩
 
 /-- `roundOddResidue` is computable in polynomial time with all parameters binary (`encNat`). -/
 @[fun_prop]
