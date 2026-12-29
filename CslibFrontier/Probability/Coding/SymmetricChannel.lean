@@ -194,6 +194,19 @@ theorem qarySymmetric_apply_toReal (hp : p ∈ Set.Icc 0 1) (x y : F) :
   rw [PMF.map_equiv_apply, qaryNoise_apply_toReal]
   simp only [ne_eq, Equiv.symm_apply_eq, Equiv.coe_addLeft, add_zero, ite_not]
 
+/-- The likelihood of a word on the q-ary symmetric channel depends only on its distance. -/
+theorem pi_qarySymmetric_apply_toReal (hp : p ∈ Set.Icc 0 1) (x y : ι → F) :
+    (PMF.pi (qarySymmetric hp ∘ x) y).toReal =
+      (p / (Fintype.card F - 1 : ℝ)) ^ hammingDist x y *
+        (1 - p) ^ (Fintype.card ι - hammingDist x y) := by
+  have h : PMF.pi (qarySymmetric hp ∘ x) y = PMF.pi (fun _ => qaryNoise hp) (-x + y) := by
+    rw [PMF.pi_apply, PMF.pi_apply]
+    refine prod_congr rfl fun i _ => ?_
+    change (qaryNoise hp).map (Equiv.addLeft (x i)) (y i) = _
+    rw [PMF.map_equiv_apply]
+    rfl
+  rw [h, qaryNoise_mass, hammingDist_eq_hammingNorm]
+
 /-- Send a fixed vector through independent channel uses, or equivalently add
 independent symbol errors to it. -/
 theorem memorylessError_qarySymmetric (hp : p ∈ Set.Icc 0 1) {M : Type*}

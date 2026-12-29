@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Data.Code.NearestDecoding
 public import CslibFrontier.Foundations.BooleanAnalysis.Bernoulli
+public import CslibFrontier.Probability.Coding.MaximumLikelihoodDecoder
 public import CslibFrontier.Probability.Product
 public import CslibFrontier.Probability.PMF.Coin
 public import Mathlib.Analysis.Complex.Exponential
@@ -41,7 +42,8 @@ A code with message set `M` is an encoder `E : M → (ι → Bool)` with a decod
 fails to recover `m` from the channel output on `E m`. A decoder is a nearest-codeword decoder
 (`Cslib.BitString.IsNearestDecoder`) if it always returns a message whose codeword is closest to
 the received word; such decoders exist for every finite nonempty message set, and for `p ≤ 1 / 2`
-they are maximum-likelihood decoders (`Cslib.BitString.bsc_apply_toReal_le_of_isNearestDecoder`).
+they are maximum-likelihood decoders
+(`Cslib.BitString.IsNearestDecoder.isMaximumLikelihoodDecoder_bsc`).
 Achievability of the capacity `1 - h₂(p)` by random codes is in
 `CslibFrontier.Probability.BitString.BinarySymmetricChannel.Achievability`.
 
@@ -59,7 +61,7 @@ Achievability of the capacity `1 - h₂(p)` by random codes is in
 * `Cslib.BitString.bscNoise_apply_toReal`, `Cslib.BitString.bsc_apply_toReal`: the masses of the
   noise and of the channel output.
 * `Cslib.BitString.exists_isNearestDecoder`: nearest-codeword decoders exist.
-* `Cslib.BitString.bsc_apply_toReal_le_of_isNearestDecoder`: nearest-codeword decoding is
+* `Cslib.BitString.IsNearestDecoder.isMaximumLikelihoodDecoder_bsc`: nearest-codeword decoding is
   maximum-likelihood decoding for `p ≤ 1 / 2`.
 * `Cslib.BitString.decodingError_def`, `Cslib.BitString.decodingError_eq_bernoulliAverage`: the
   error probability as a probability of the channel output and as an average over the noise.
@@ -188,10 +190,11 @@ theorem decodingError_def (p : I) (E : M → ι → Bool) (D : (ι → Bool) →
 
 /-- **Nearest-codeword decoding is maximum-likelihood decoding** on `BSC_p` for `p ≤ 1 / 2`: the
 decoded codeword is at least as likely to produce the received word as any other codeword. -/
-theorem bsc_apply_toReal_le_of_isNearestDecoder {E : M → ι → Bool} {D : (ι → Bool) → M}
-    (hD : IsNearestDecoder E D) (p : I) (hp : (p : ℝ) ≤ 1 / 2) (y : ι → Bool) (m : M) :
-    (bsc p (E m) y).toReal ≤ (bsc p (E (D y)) y).toReal :=
-  bsc_apply_toReal_anti p hp (hD y m)
+theorem IsNearestDecoder.isMaximumLikelihoodDecoder_bsc {E : M → ι → Bool} {D : (ι → Bool) → M}
+    (hD : IsNearestDecoder E D) (p : I) (hp : (p : ℝ) ≤ 1 / 2) :
+    Code.IsMaximumLikelihoodDecoder (bsc p) E D := fun y m =>
+  (ENNReal.toReal_le_toReal (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)).mp
+    (bsc_apply_toReal_anti p hp (hD y m))
 
 variable [DecidableEq ι]
 

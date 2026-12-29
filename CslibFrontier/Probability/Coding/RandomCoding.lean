@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Probability.Coding.MaximumLikelihoodDecoder
 public import CslibFrontier.Probability.Product
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Probability.ProbabilityMassFunction.Basic
@@ -53,7 +54,7 @@ With the setting of `Cslib.Code.sum_prod_toOuterMeasure_le_gallager`, the probab
 decoded wrongly, averaged over the encoder, is at most
 `∑_y ∑_c W(y | c) P(c) ((|U| - 1) Prob_{x ∼ P} {W(y | x) ≥ W(y | c)}) ^ ρ`. -/
 theorem sum_prod_toOuterMeasure_le_sum_sum_rpow (W : X → PMF Y) (P : PMF X)
-    (D : (U → X) → Y → U) (hD : ∀ (ε : U → X) (y : Y) (v : U), W (ε v) y ≤ W (ε (D ε y)) y) (u : U)
+    (D : (U → X) → Y → U) (hD : ∀ ε, IsMaximumLikelihoodDecoder W ε (D ε)) (u : U)
     {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
     ∑ ε : U → X, (Cslib.Probability.PMF.pi (fun _ : U => P) ε).toReal *
         ((W (ε u)).toOuterMeasure {y | D ε y ≠ u}).toReal ≤
@@ -152,7 +153,7 @@ maximum-likelihood decoder for each encoder `ε`. For every message `u` and `ρ 
 probability that `u` is decoded wrongly, averaged over the encoder, is at most
 `(|U| - 1) ^ ρ ∑_y (∑_x P(x) W(y | x) ^ (1 / (1 + ρ))) ^ (1 + ρ)`. -/
 theorem sum_prod_toOuterMeasure_le_gallager (W : X → PMF Y) (P : PMF X)
-    (D : (U → X) → Y → U) (hD : ∀ (ε : U → X) (y : Y) (v : U), W (ε v) y ≤ W (ε (D ε y)) y) (u : U)
+    (D : (U → X) → Y → U) (hD : ∀ ε, IsMaximumLikelihoodDecoder W ε (D ε)) (u : U)
     {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
     ∑ ε : U → X, (Cslib.Probability.PMF.pi (fun _ : U => P) ε).toReal *
         ((W (ε u)).toOuterMeasure {y | D ε y ≠ u}).toReal ≤
