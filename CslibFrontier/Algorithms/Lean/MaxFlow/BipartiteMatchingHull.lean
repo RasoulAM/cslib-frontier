@@ -7,11 +7,13 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
+public import Mathlib.LinearAlgebra.AffineSpace.AffineSubspace.Defs
+public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.LinearAlgebra.Matrix.Defs
-import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 import Mathlib.Analysis.Convex.Birkhoff
 
 /-!
@@ -35,6 +37,10 @@ matrix, then projects permutation matrices to the allowed edges of the original 
   form a convex set.
 * `Cslib.Algorithms.Lean.MaxFlow.matchingPolytope_eq_convexHull`: feasible matrices are the
   convex hull of all matching indicators, for arbitrary finite left and right vertex types.
+* `Cslib.Algorithms.Lean.MaxFlow.mem_affineSpan_matchingPolytope_iff`: the affine span consists
+  of matrices vanishing on nonedges.
+* `Cslib.Algorithms.Lean.MaxFlow.finrank_direction_affineSpan_matchingPolytope`: the affine
+  dimension is the number of edges.
 
 ## References
 
@@ -125,6 +131,59 @@ theorem convex_matchingPolytope (G : L × R → Bool) :
   · intro j
     exact sum_convexCombination_le_one ha hb hab
       (f := fun i => x i j) (g := fun i => y i j) (hcx j) (hcy j)
+
+private theorem mem_span_bipartiteEdges_stdBasis_iff (G : L × R → Bool)
+    (x : Matrix L R ℝ) :
+    x ∈ Submodule.span ℝ (Matrix.stdBasis ℝ L R '' (bipartiteEdges G : Set (L × R))) ↔
+      ∀ i j, G (i, j) = false → x i j = 0 := by
+  rw [Module.Basis.mem_span_image, Finsupp.support_subset_iff]
+  have repr_apply (i : L) (j : R) : (Matrix.stdBasis ℝ L R).repr x (i, j) = x i j := by
+    simp [Matrix.stdBasis, Module.Basis.map]
+  simp only [Prod.forall, Finset.mem_coe, mem_bipartiteEdges, Bool.not_eq_true, repr_apply]
+
+private theorem affineSpan_matchingPolytope_eq_toAffineSubspace (G : L × R → Bool) :
+    affineSpan ℝ (matchingPolytope G) =
+      (Submodule.span ℝ
+        (Matrix.stdBasis ℝ L R '' (bipartiteEdges G : Set (L × R)))).toAffineSubspace := by
+  classical
+  have hempty : matchingIndicator (∅ : Finset (L × R)) = (0 : Matrix L R ℝ) := by
+    ext i j
+    simp [matchingIndicator]
+  have hzero : (0 : Matrix L R ℝ) ∈ matchingPolytope G := by
+    rw [← hempty, matchingIndicator_mem_matchingPolytope_iff]
+    simp [IsMatching]
+  rw [affineSpan_eq_span_of_zero_mem (subset_affineSpan ℝ _ hzero)]
+  congr 1
+  apply le_antisymm
+  · exact Submodule.span_le.mpr fun x hx =>
+      (mem_span_bipartiteEdges_stdBasis_iff G x).mpr hx.2.1
+  · apply Submodule.span_le.mpr
+    rintro _ ⟨⟨i, j⟩, hedge, rfl⟩
+    have h : G (i, j) = true := mem_bipartiteEdges.mp hedge
+    apply Submodule.subset_span
+    rw [Matrix.stdBasis_eq_single]
+    have hindicator : matchingIndicator {(i, j)} = Matrix.single i j (1 : ℝ) := by
+      ext a b
+      simp [matchingIndicator, Matrix.single_apply, Prod.mk.injEq, eq_comm]
+    rw [← hindicator, matchingIndicator_mem_matchingPolytope_iff]
+    simp only [IsMatching, mem_singleton]
+    grind
+
+/-- A matrix belongs to the affine span of the bipartite matching polytope exactly when it
+vanishes on nonedges. -/
+theorem mem_affineSpan_matchingPolytope_iff (G : L × R → Bool) (x : Matrix L R ℝ) :
+    x ∈ affineSpan ℝ (matchingPolytope G) ↔ ∀ i j, G (i, j) = false → x i j = 0 := by
+  rw [affineSpan_matchingPolytope_eq_toAffineSubspace, Submodule.mem_toAffineSubspace]
+  exact mem_span_bipartiteEdges_stdBasis_iff G x
+
+/-- The affine dimension of the bipartite matching polytope equals the number of allowed pairs. -/
+theorem finrank_direction_affineSpan_matchingPolytope (G : L × R → Bool) :
+    Module.finrank ℝ (affineSpan ℝ (matchingPolytope G)).direction = (bipartiteEdges G).card := by
+  let b := Matrix.stdBasis ℝ L R
+  rw [affineSpan_matchingPolytope_eq_toAffineSubspace, Submodule.toAffineSubspace_direction]
+  change Module.finrank ℝ (Submodule.span ℝ (b '' (bipartiteEdges G : Set (L × R)))) = _
+  rw [finrank_span_set_eq_ncard ((b.linearIndepOn _).id_image),
+    Set.ncard_image_of_injective _ b.injective, Set.ncard_coe_finset]
 
 variable [DecidableEq L] [DecidableEq R]
 
@@ -226,5 +285,24 @@ private example :
   · simp [matchingPolytope, G, Fin.sum_univ_two, -one_div, one_half_pos.le, one_half_lt_one.le]
   · intro h
     exact one_half_pos.ne' (h.2.1 0 1 (by decide))
+
+-- Removing one pair leaves three dimensions and excludes nonzero weight on that pair.
+private example :
+    let G : Bool × Bool → Bool := fun e => !(e.1 && e.2)
+    Module.finrank ℝ (affineSpan ℝ (matchingPolytope G)).direction = 3 ∧
+      (Matrix.of fun (_ _ : Bool) => (1 : ℝ)) ∉ affineSpan ℝ (matchingPolytope G) := by
+  intro G
+  constructor
+  · rw [finrank_direction_affineSpan_matchingPolytope]
+    decide
+  · intro hx
+    exact one_ne_zero ((mem_affineSpan_matchingPolytope_iff G _).mp hx true true (by decide))
+
+-- An edgeless graph has affine dimension zero even with nonempty vertex types.
+private example :
+    Module.finrank ℝ
+      (affineSpan ℝ (matchingPolytope (fun _ : Unit × Unit => false))).direction = 0 := by
+  rw [finrank_direction_affineSpan_matchingPolytope]
+  decide
 
 end Cslib.Algorithms.Lean.MaxFlow
