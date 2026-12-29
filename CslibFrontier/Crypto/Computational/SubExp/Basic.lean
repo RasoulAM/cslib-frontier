@@ -79,7 +79,9 @@ substitution costing at most two gates, and fixed-width ensembles embed into and
 * `Cslib.Crypto.CircuitIndistinguishableAt.advantage_le_of_computableInTime`,
   `Cslib.Crypto.CircuitIndistinguishableAt.advantage_le_of_computableInPolyTime`: concrete bridges
   from circuit indistinguishability to time-bounded and polynomial-time deterministic advised tests.
-* `Cslib.Crypto.SubExpCircuitIndistinguishableWithExp.nonuniformlyIndistinguishable`,
+* `Cslib.Crypto.SubExpCircuitIndistinguishableWithExp.of_width_le`,
+  `Cslib.Crypto.SubExpCircuitIndistinguishableWithExp.eventually_const_error`,
+  `Cslib.Crypto.SubExpCircuitIndistinguishableWithExp.nonuniformlyIndistinguishable`,
   `Cslib.Crypto.SubExpCircuitIndistinguishable.nonuniformlyIndistinguishable`,
   `Cslib.Crypto.SubExpCircuitIndistinguishable.computationallyIndistinguishable`: sub-exponential
   circuit indistinguishability (at polynomially bounded width) implies nonuniform and uniform
@@ -631,6 +633,40 @@ theorem trans {d₁ d₂ : ℕ} {width : ℕ → ℕ} {X Y Z : ℕ → PMF (List
   have hsum : ((2 : ℝ≥0) ^ (m + 1))⁻¹ + ((2 : ℝ≥0) ^ (m + 1))⁻¹ = ((2 : ℝ≥0) ^ m)⁻¹ := by
     rw [← two_mul, pow_succ', mul_inv, ← mul_assoc, mul_inv_cancel₀ (by norm_num), one_mul]
   exact hsum.le
+
+/-- Widening the declared width schedule from `w₁` to `w₂ ≥ w₁` preserves sub-exponential circuit
+indistinguishability at reciprocal exponent `d + 1`. -/
+theorem of_width_le {d : ℕ} {w₁ w₂ : ℕ → ℕ} {X Y : ℕ → PMF (List Bool)}
+    (hw : ∀ κ, w₁ κ ≤ w₂ κ) (h : SubExpCircuitIndistinguishableWithExp d w₁ X Y) :
+    SubExpCircuitIndistinguishableWithExp (d + 1) w₂ X Y := by
+  obtain ⟨-, hX, hY, hS⟩ := h
+  refine ⟨Nat.succ_pos d, fun κ bs hbs => (hX κ bs hbs).trans (hw κ),
+    fun κ bs hbs => (hY κ bs hbs).trans (hw κ), ?_⟩
+  filter_upwards [hS, Cslib.ForMathlib.Nat.eventually_mul_add_pow_le d 1 2] with κ hκ hsh m hm
+  have hsz : 2 ^ m + 2 ≤ 2 ^ (m + 2) := by
+    have := Nat.one_le_pow m 2 (by omega)
+    have : 2 ^ (m + 2) = 4 * 2 ^ m := by ring
+    omega
+  refine ((hκ (m + 2) (by simpa only [one_mul] using hsh m hm)).mono hsz ?_).of_width_le (hw κ)
+  exact inv_anti₀ (by positivity)
+    (by exact_mod_cast Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : m ≤ m + 2))
+
+/-- Sub-exponential circuit indistinguishability implies concrete `(2 ^ m, γ)` circuit
+indistinguishability for any constant tolerance `γ > 0` at the same reciprocal exponent `d`. -/
+theorem eventually_const_error {d : ℕ} {width : ℕ → ℕ} {X Y : ℕ → PMF (List Bool)}
+    (h : SubExpCircuitIndistinguishableWithExp d width X Y) {γ : ℝ≥0} (hγ : 0 < γ) :
+    ∀ᶠ κ in atTop, ∀ m : ℕ, m ^ d ≤ κ →
+      CircuitIndistinguishableAt (width κ) (2 ^ m) γ (X κ) (Y κ) := by
+  obtain ⟨hd, -, -, hS⟩ := h
+  have hrootLow : PolynomiallyLowerBounded (Nat.nthRoot d) :=
+    ⟨1, d, fun κ => by simpa only [one_mul] using (Nat.lt_pow_nthRoot_add_one hd.ne' κ).le⟩
+  have h0 : Tendsto (fun κ => ((2 : ℝ≥0) ^ Nat.nthRoot d κ)⁻¹) atTop (nhds 0) := by
+    simpa only [pow_zero, one_mul] using
+      negligible_inv_two_pow_of_polynomiallyLowerBounded hrootLow 0
+  have hneg := h0.eventually (Iio_mem_nhds hγ)
+  exact hS.mp (hneg.mono fun κ hlt hκ m hm =>
+    (hκ (Nat.nthRoot d κ) (Nat.pow_nthRoot_le (.inl hd.ne'))).mono
+      (Nat.pow_le_pow_right (by omega) ((Nat.le_nthRoot_iff hd.ne').2 hm)) hlt.le)
 
 /-- Forget the explicit reciprocal exponent to obtain `SubExpCircuitIndistinguishable`. -/
 theorem subExp {d : ℕ} {width : ℕ → ℕ} {X Y : ℕ → PMF (List Bool)}
