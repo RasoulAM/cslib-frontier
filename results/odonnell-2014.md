@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 95 | 0 | 22 | 0 | 19 | **69.9%** | 63.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 176 | 7 | 48 | 0 | 69 | **61.0%** | 59.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 41 | 0 | 10 | 0 | 15 | **62.1%** | 28.9% |
-| Exercise | 440 | 115 | 26.1% | 325 | 137 | 7 | 27 | 0 | 154 | **44.3%** | 32.7% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **449** | **14** | **107** | **0** | **257** | **56.0%** | **44.5%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 139 | 7 | 27 | 0 | 152 | **44.9%** | 33.2% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **451** | **14** | **107** | **0** | **255** | **56.2%** | **44.7%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 1 | 11 | **82.1%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 31 | 4 | 6 | 36 | **45.5%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 33 | 4 | 6 | 34 | **48.1%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **35 covered** (45.5% of formalizable; 31 direct, 4 source corrected), 6 partial, 36 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **37 covered** (48.1% of formalizable; 33 direct, 4 source corrected), 6 partial, 34 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -569,7 +569,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **35 covered** (45.5% of fo
 | Ex. 6.9, 𝔽_2-polynomial representation of Equ_n | Exercise | 164 | **Not reusable.** Routine algebraic expansion drill computing the ANF of the equality function. |
 | Ex. 6.10, Real Möbius inversion and proof of Proposition 6.21 | Exercise | 164 | **Covered.** `Cslib.BitString.subsetMobius`, `Cslib.BitString.eq_sum_subsetMobius_smul_monomial`, and `Cslib.BitString.subsetMobius_monomial` in [Mobius.lean](../CslibFrontier/Foundations/BooleanAnalysis/Mobius.lean). |
 | Ex. 6.11, 𝔽_2 Schwartz–Zippel lemma on the hypercube | Exercise | 165 | **Not located.** `Pr[f(x) ≠ 0] ≥ 2^{-k}` for nonzero `deg_{𝔽_2}(f) ≤ k` is not located. |
-| Ex. 6.12, Bounding 𝔽_2-degree by log(sparsity) and granularity | Exercise | 165 | **Not located.** Bounds `deg_{𝔽_2}(f) ≤ log(sparsity(f̂))` and granularity bound are not located. |
+| Ex. 6.12, Bounding 𝔽_2-degree by log(sparsity) and granularity | Exercise | 165 | **Covered.** `Cslib.BitString.totalDegree_bitVal_le_of_granular` (part (b)), `Cslib.BitString.totalDegree_bitVal_le_log_sparsity`, and `Cslib.BitString.two_pow_totalDegree_bitVal_le_sparsity` (part (a)) in [GranularDegree.lean](../CslibFrontier/Foundations/BooleanAnalysis/GranularDegree.lean) (registered `odonnell-f2-degree-granularity-sparsity`). |
 | Ex. 6.13, Bent functions on n > 2 bits have 𝔽_2-degree at most n/2 | Exercise | 165 | **Not located.** Rothaus bound `deg_{𝔽_2}(f) ≤ n/2` for bent functions is not located. |
 | Ex. 6.14, Prove Theorem 6.25 via multilinear squaring | Exercise | 165 | **Covered (source corrected).** `Cslib.BitString.fourierCoeff_sq_of_forall_card_gt_two_thirds` (part (a), direct) and `Cslib.BitString.IsCorrelationImmune.three_mul_succ_le_two_mul_card` (part (b), source corrected: adds nonconstancy to the printed Theorem 6.25 statement) in [CorrelationImmunity.lean](../CslibFrontier/Foundations/BooleanAnalysis/CorrelationImmunity.lean) (registered `odonnell-correlation-immunity-bound`). |
 | Ex. 6.15, Sharpness constructions for Siegenthaler's Theorem and Theorem 6.25 | Exercise | 165 | **Covered.** `Cslib.BitString.exists_isCorrelationImmune_unbiased_totalDegree_eq` (part (a)), `Cslib.BitString.exists_isCorrelationImmune_one_totalDegree_eq` (part (b)), and `Cslib.BitString.exists_isCorrelationImmune_biased_two_thirds` (part (c)) in [CorrelationImmunity.lean](../CslibFrontier/Foundations/BooleanAnalysis/CorrelationImmunity.lean) (registered `odonnell-siegenthaler-sharpness`). |
@@ -586,7 +586,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **35 covered** (45.5% of fo
 | Ex. 6.26, Pairwise independence (k = 2) with m = ℓ | Exercise | 166 | **Covered (source corrected).** `Cslib.BitString.exists_pairwise_indep_matrix_of_lt_two_pow` and `Cslib.BitString.exists_pairwise_indep_rowSpace_card_le` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). Source correction: the literal carryover `n = 2^ℓ` from Theorem 6.32 cannot be achieved with `m = ℓ` because `𝔽₂^ℓ` has only `2^ℓ - 1` nonzero vectors; the sharp range `n < 2^ℓ` gives a pairwise independent linear subspace of size `≤ 2n` for every `n ≥ 1` via `m = ⌈log₂(n + 1)⌉` (existence and cardinality only; Corollary 6.33's deterministic running time remains open). |
 | Ex. 6.27, Deleting even-power rows in Theorem 6.32 to get size 2(2n)^{floor(k/2)} | Exercise | 167 | **Covered.** `Cslib.BitString.card_ne_zero_or_exists_sum_odd_pow_ne_zero`, `Cslib.BitString.exists_bchOddMatrix_kwise_indep`, and `Cslib.BitString.exists_kwise_indep_rowSpace_card_le` in [SmallBias/BCH.lean](../CslibFrontier/Probability/SmallBias/BCH.lean) (registered `odonnell-kwise-linear-bch`). |
 | Ex. 6.28, Lower bound Ω(n^{floor(k/2)}) on support size of k-wise independent distributions | Exercise | 167 | **Covered.** `Cslib.BitString.orthonormal_sampleChi_of_isKWiseSmallBias`, `Cslib.BitString.card_le_of_isKWiseSmallBias_map`, `Cslib.BitString.sum_choose_le_card_support_of_isKWiseSmallBias`, `Cslib.BitString.sum_choose_add_choose_le_card_support_of_isKWiseSmallBias_odd`, `Cslib.BitString.sum_choose_le_of_isKWiseSmallBias_map`, and `Cslib.BitString.sum_choose_add_choose_le_of_isKWiseSmallBias_map_odd` in [SmallBias/KWiseSupportBound.lean](../CslibFrontier/Probability/SmallBias/KWiseSupportBound.lean) (registered `odonnell-kwise-rao-support-bound`). |
-| Ex. 6.29, Convolution preserves fooling of translation-closed classes | Exercise | 167 | **Not located.** Fooling-closure under convolution is not located. |
+| Ex. 6.29, Convolution preserves fooling of translation-closed classes | Exercise | 167 | **Covered.** `Cslib.BitString.fools_xorPMF_of_translation_closed`, `Cslib.BitString.fools_xorPMF_of_forall_fools_translate`, and `Cslib.BitString.fools_xorPMF_of_lowDegree` in [SmallBias/ConvolutionFooling.lean](../CslibFrontier/Probability/SmallBias/ConvolutionFooling.lean) (registered `odonnell-convolution-preserves-fooling`). |
 | Ex. 6.30, Exact learning of degree-ℓ 𝔽_2-polynomials from random examples | Exercise | 167 | **Not located.** Sample and algorithmic exact learning of low-degree `𝔽_2`-polynomials is not located. |
 | Ex. 6.31, Prove Lemma 6.37 | Exercise | 167 | **Not reusable.** Proof-completion exercise duplicating Lemma 6.37 with no separate reusable statement. |
 | Ex. 6.32, Sharpened Lemma 6.38, Corollary 6.39, and Theorem 6.44 | Exercise | 168 | **Not located.** Explicitly noted as unformalized in [Fooling.lean](../CslibFrontier/Probability/Fooling.lean) and [DerandomizedBLR.lean](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean). |
