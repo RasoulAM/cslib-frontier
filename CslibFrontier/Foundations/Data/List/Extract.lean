@@ -30,6 +30,8 @@ concatenation of languages, split a factor at an intermediate position with it.
 * `List.getElem?_extract`, `List.mem_extract_iff_getElem?`: the entries of a factor by position.
 * `List.take_eq_take_append_extract`, `List.drop_eq_extract_append_drop`: a prefix or suffix split
   at an intermediate position.
+* `Cslib.ForMathlib.List.slice_clamp_eq`: clamping both endpoints of a half-open slice
+  `(xs.drop l).take (r - l)` to `xs.length` leaves the slice unchanged.
 -/
 
 public section
@@ -124,3 +126,25 @@ theorem drop_eq_extract_append_drop {α : Type*} (l : List α) {a b : ℕ} (hab 
     rw [drop_drop]; congr 1; omega, take_append_drop]
 
 end List
+
+namespace Cslib.ForMathlib.List
+
+/-- Clamping both endpoints of a half-open slice `(xs.drop l).take (r - l)` to `xs.length` leaves
+the slice unchanged. -/
+theorem slice_clamp_eq {α : Type*} (xs : List α) (l r : ℕ) :
+    (xs.drop (min l xs.length)).take (min r xs.length - min l xs.length) =
+      (xs.drop l).take (r - l) := by
+  by_cases hlr : l ≤ r
+  · by_cases hl : l ≤ xs.length
+    · rw [Nat.min_eq_left hl]
+      by_cases hr : r ≤ xs.length
+      · rw [Nat.min_eq_left hr]
+      · rw [Nat.min_eq_right (by omega), List.take_of_length_le (by rw [List.length_drop]),
+          List.take_of_length_le (by rw [List.length_drop]; omega)]
+    · rw [Nat.min_eq_right (by omega), Nat.min_eq_right (by omega), Nat.sub_self, List.take_zero,
+        List.drop_of_length_le (by omega)]
+      simp
+  · rw [Nat.sub_eq_zero_of_le (by omega), Nat.sub_eq_zero_of_le (by omega)]
+    simp
+
+end Cslib.ForMathlib.List

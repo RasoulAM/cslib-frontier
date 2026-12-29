@@ -33,6 +33,8 @@ They are generalized from the canonical incidence-path occupancy proofs.
   the elements filtered out.
 * `List.any_id_le_of_forall₂`, `List.all_id_le_of_forall₂`: `List.any id` and `List.all id` are
   monotone with respect to `List.Forall₂ (· ≤ ·)`.
+* `Cslib.ForMathlib.List.filter_take_eq_take_countP`: filtering a prefix `xs.take i` equals
+  taking the first `(xs.take i).countP q` entries of `xs.filter q`.
 -/
 
 public section
@@ -163,3 +165,19 @@ theorem all_id_le_of_forall₂ {u v : List Bool} (h : List.Forall₂ (· ≤ ·)
     exact min_le_min hab ih
 
 end List
+
+namespace Cslib.ForMathlib.List
+
+/-- Filtering a prefix `xs.take i` by `q` equals taking the first `(xs.take i).countP q` entries
+of `xs.filter q`. -/
+theorem filter_take_eq_take_countP {α : Type*} (xs : List α) (q : α → Bool) (i : ℕ) :
+    (xs.take i).filter q = (xs.filter q).take ((xs.take i).countP q) := by
+  induction xs generalizing i with
+  | nil => simp
+  | cons x xs ih =>
+    cases i with
+    | zero => simp
+    | succ i =>
+      cases hq : q x <;> simp [List.take_succ_cons, hq, ih]
+
+end Cslib.ForMathlib.List
