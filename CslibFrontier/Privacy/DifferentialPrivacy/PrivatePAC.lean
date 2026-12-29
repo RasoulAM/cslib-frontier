@@ -326,26 +326,23 @@ private theorem privateERM_toOuterMeasure_gt_error_le_of_isRepresentative
   rw [privateERMUtility_apply] at hopt_u ⊢
   linarith
 
-/-- Boundary helper: when `1 ≤ β_conf` or `1 ≤ α_err`, the expected failure probability of
-`privateERM` is trivially at most `ENNReal.ofReal β_conf`. -/
-private theorem lintegral_privateERM_error_le_of_one_le
-    {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] [DecidableEq β]
-    (D : Measure (α × β)) [IsProbabilityMeasure D]
-    {H : Finset (α → β)} (hH : H.Nonempty) {m : ℕ} {ε α_err β_conf : ℝ}
+/-- Boundary helper: when `1 ≤ β_conf` or `1 ≤ α_err`, the expected excess-error probability of
+any `PMF`-valued learner is trivially at most `ENNReal.ofReal β_conf`. -/
+theorem lintegral_toOuterMeasure_gt_optimalError_le_of_one_le
+    {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] {m : ℕ}
+    (L : LabeledSample α β m → PMF (α → β)) (C : ConceptClass α β)
+    (D : Measure (α × β)) [IsProbabilityMeasure D] {α_err β_conf : ℝ}
     (h : 1 ≤ β_conf ∨ 1 ≤ α_err) :
-    ∫⁻ S, (privateERM H hH m ε S).toOuterMeasure
-        {h | optimalError D (H : Set (α → β)) + ENNReal.ofReal α_err < error D h}
+    ∫⁻ S, (L S).toOuterMeasure {h | optimalError D C + ENNReal.ofReal α_err < error D h}
       ∂(Measure.pi fun _ : Fin m => D) ≤ ENNReal.ofReal β_conf := by
   rcases h with hβ1 | hα1
-  · calc ∫⁻ S, (privateERM H hH m ε S).toOuterMeasure
-            {h | optimalError D (H : Set (α → β)) + ENNReal.ofReal α_err < error D h}
+  · calc ∫⁻ S, (L S).toOuterMeasure {h | optimalError D C + ENNReal.ofReal α_err < error D h}
           ∂(Measure.pi fun _ : Fin m => D)
         ≤ ∫⁻ _S, (1 : ℝ≥0∞) ∂(Measure.pi fun _ : Fin m => D) :=
           lintegral_mono fun S => Probability.PMF.toOuterMeasure_le_one _ _
       _ = 1 := by simp
       _ ≤ ENNReal.ofReal β_conf := ENNReal.one_le_ofReal.mpr hβ1
-  · have hempty :
-        {h : α → β | optimalError D (H : Set (α → β)) + ENNReal.ofReal α_err < error D h} = ∅ := by
+  · have hempty : {h : α → β | optimalError D C + ENNReal.ofReal α_err < error D h} = ∅ := by
       ext h
       simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_lt]
       exact (prob_le_one (μ := D)).trans
@@ -438,7 +435,8 @@ theorem isPrivatePACLearner_privateERM_of_finite
   refine ⟨differentiallyPrivate_privateERM H hH m hε, fun D _ _ =>
     ⟨(measurable_privateERM_toOuterMeasure hH m ε hmeas _).aemeasurable, ?_⟩⟩
   by_cases htriv : 1 ≤ β_conf ∨ 1 ≤ α_err
-  · exact lintegral_privateERM_error_le_of_one_le D hH htriv
+  · exact lintegral_toOuterMeasure_gt_optimalError_le_of_one_le
+      (privateERM H hH m ε) (H : Set (α → β)) D htriv
   push Not at htriv
   obtain ⟨hβ1, _⟩ := htriv
   obtain ⟨hm, hα, hε_pos⟩ := pos_of_dp_budget hH hβ hβ1 hε hm_dp
@@ -475,7 +473,8 @@ theorem isPrivatePACLearner_privateERM_of_vcDim
   refine ⟨differentiallyPrivate_privateERM H hH m hε, fun D _ _ =>
     ⟨(measurable_privateERM_toOuterMeasure hH m ε (fun _ _ => .of_discrete) _).aemeasurable, ?_⟩⟩
   by_cases htriv : 1 ≤ β_conf ∨ 1 ≤ α_err
-  · exact lintegral_privateERM_error_le_of_one_le D hH htriv
+  · exact lintegral_toOuterMeasure_gt_optimalError_le_of_one_le
+      (privateERM H hH m ε) (H : Set (α → Bool)) D htriv
   push Not at htriv
   obtain ⟨hβ1, hα1⟩ := htriv
   obtain ⟨hm, hα, hε_pos⟩ := pos_of_dp_budget hH hβ hβ1 hε hm_dp
