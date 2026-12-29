@@ -90,7 +90,8 @@ open Cslib.DataStructure Cslib.DataStructure.DisjointSet
 
 /-! ### Structural lemmas for `Batteries.UnionFind` -/
 
-private theorem unionFind_ext {u v : Batteries.UnionFind} (h : u.arr = v.arr) : u = v := by
+/-- Two `Batteries.UnionFind` forests are equal whenever their underlying node arrays coincide. -/
+theorem unionFind_ext {u v : Batteries.UnionFind} (h : u.arr = v.arr) : u = v := by
   cases u
   cases v
   cases h

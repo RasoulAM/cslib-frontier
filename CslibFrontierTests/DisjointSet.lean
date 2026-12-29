@@ -8,6 +8,7 @@ module
 -- upstream: local-only (test driver)
 
 public import CslibFrontier.DataStructure.DisjointSet.UnionFind
+public import CslibFrontier.DataStructure.DisjointSet.RollbackUnionFind
 
 /-!
 # Worked disjoint-set and union-find examples
@@ -183,5 +184,130 @@ example :
   have hrk : unrankedChain.rank 3 = 3 := rfl
   have hsz : Nat.log 2 unrankedChain.size = 2 := rfl
   omega
+
+section RollbackUnionFindTests
+
+open Cslib.DataStructure.DisjointSet.RollbackUnionFind
+
+-- Empty (`n = 0`) and singleton (`n = 1`) rollback boundary cases.
+example :
+    (RollbackUnionFind.init 0).numComp = 0 ∧
+      (RollbackUnionFind.init 0).mark = 0 ∧
+      (rollbackTo (RollbackUnionFind.init 0) 0).state = RollbackUnionFind.init 0 ∧
+      (rollbackTo (RollbackUnionFind.init 0) 0).undos = 0 ∧
+      (rollbackTo (RollbackUnionFind.init 0) 5).state = RollbackUnionFind.init 0 ∧
+      (applyEdges (RollbackUnionFind.init 0) []).state = RollbackUnionFind.init 0 ∧
+      (applyEdges (RollbackUnionFind.init 0) []).parentInspections = 0 ∧
+      (RollbackUnionFind.union (RollbackUnionFind.init 1) 0 0).merged = false ∧
+      (RollbackUnionFind.union (RollbackUnionFind.init 1) 0 0).state = RollbackUnionFind.init 1 ∧
+      (RollbackUnionFind.union (RollbackUnionFind.init 1) 0 0).steps = 2 ∧
+      (RollbackUnionFind.same (RollbackUnionFind.init 1) 0 0).answer = true ∧
+      (RollbackUnionFind.same (RollbackUnionFind.init 1) 0 0).steps = 2 ∧
+      (rollbackTo (RollbackUnionFind.init 1) 0).undos = 0 := by
+  decide
+
+-- Mixed effective unions, redundant unions, and self-loops rolled back to a saved mark restore
+-- the exact `State` (all parents, ranks, component count, and undo history) with `undos <= len`.
+example :
+    let s₁ := (applyEdges (RollbackUnionFind.init 5) [(0, 1)]).state
+    let es : List (Fin 5 × Fin 5) := [(1, 2), (0, 2), (2, 2), (3, 4), (4, 3), (0, 0)]
+    let app := applyEdges s₁ es
+    let rb := rollbackTo app.state s₁.mark
+    s₁.mark = 1 ∧
+      app.state.mark = 3 ∧
+      app.state.numComp = 2 ∧
+      (RollbackUnionFind.same app.state 0 2).answer = true ∧
+      (RollbackUnionFind.same app.state 3 4).answer = true ∧
+      (RollbackUnionFind.same app.state 0 3).answer = false ∧
+      rb.undos = 2 ∧
+      rb.undos ≤ es.length ∧
+      rb.state = s₁ ∧
+      (∀ i : Fin 5, rb.state.parent i.val = s₁.parent i.val) ∧
+      (∀ i : Fin 5, rb.state.rank i.val = s₁.rank i.val) ∧
+      rb.state.numComp = s₁.numComp ∧
+      rb.state.history = s₁.history := by
+  decide
+
+-- Two distinct branches starting from the same saved mark `m`: Branch A merges `(0, 2)` along
+-- with redundant `(0, 1)` and self-loop `(2, 2)`, then rolls back to `m`; Branch B starts from
+-- the restored state, merges `(1, 3)` while verifying `(0, 2)` is disconnected, and rolls back.
+example :
+    let sBase := (applyEdges (RollbackUnionFind.init 4) [(0, 1)]).state
+    let m := sBase.mark
+    let sA := (applyEdges sBase [(0, 2), (0, 1), (2, 2)]).state
+    let rbA := rollbackTo sA m
+    let sB := (applyEdges rbA.state [(1, 3)]).state
+    let rbB := rollbackTo sB m
+    m = 1 ∧
+      sA.mark = 2 ∧
+      sA.numComp = 2 ∧
+      (RollbackUnionFind.same sA 0 2).answer = true ∧
+      (RollbackUnionFind.same sA 1 3).answer = false ∧
+      rbA.undos = 1 ∧
+      rbA.state = sBase ∧
+      sB.mark = 2 ∧
+      sB.numComp = 2 ∧
+      (RollbackUnionFind.same sB 0 2).answer = false ∧
+      (RollbackUnionFind.same sB 1 3).answer = true ∧
+      (RollbackUnionFind.same sB 0 3).answer = true ∧
+      rbB.undos = 1 ∧
+      rbB.state = sBase := by
+  decide
+
+-- Balanced 4-element tree (`0 -> 1 -> 3`, `2 -> 3`) built via `RollbackUnionFind`: `findRoot`
+-- achieves the tight `Nat.log 2 4 + 1 = 3` inspection bound, and repeated `same` queries do not
+-- compress `parent 0` so both queries inspect `3 + 1 = 4` nodes.
+private def rollbackFourChain : RollbackUnionFind.State 4 :=
+  (applyEdges (RollbackUnionFind.init 4) [(0, 1), (2, 3), (1, 3)]).state
+
+example :
+    rollbackFourChain.numComp = 1 ∧
+      rollbackFourChain.mark = 3 ∧
+      rollbackFourChain.parent 0 = 1 ∧
+      rollbackFourChain.parent 1 = 3 ∧
+      rollbackFourChain.parent 2 = 3 ∧
+      rollbackFourChain.parent 3 = 3 ∧
+      rollbackFourChain.rank 3 = 2 ∧
+      (findRoot rollbackFourChain 0).root = 3 ∧
+      (findRoot rollbackFourChain 0).steps = 3 ∧
+      (findRoot rollbackFourChain 0).steps = Nat.log 2 4 + 1 ∧
+      (RollbackUnionFind.same rollbackFourChain 0 3).answer = true ∧
+      (RollbackUnionFind.same rollbackFourChain 0 3).steps = 4 := by
+  decide
+
+-- Concrete witness that path compression breaks root-link-only rollback:
+-- compressing vertex `0` in `stateFourChain` (`0 -> 1 -> 3`, `2 -> 3`) rewrites `parent 0 := 3`,
+-- so undoing only the last root link (`1 -> 3`, rank bumped) via `undoArr` resets `parent 1 := 1`
+-- and `rank 3 := 1` yet leaves `parent 0 = 3` (keeping `0` falsely attached to `3`).
+-- By contrast, `RollbackUnionFind` leaves `parent 0 = 1` across `same 0 3`, and `undoOne`
+-- cleanly separates `{0, 1}` from `{2, 3}`.
+example :
+    let comp := compressWithSteps stateFourChain.uf ⟨0, by decide⟩
+    let lastLink : UndoEntry 4 := { child := 1, winner := 3, rankBumped := true }
+    let badArr := undoArr comp.forest.arr
+      ((compressWithSteps_size stateFourChain.uf ⟨0, by decide⟩).trans stateFourChain.size_eq)
+      lastLink
+    let undone := undoOne rollbackFourChain
+    comp.forest.parent 0 = 3 ∧
+      Batteries.UnionFind.parentD badArr 1 = 1 ∧
+      Batteries.UnionFind.rankD badArr 3 = 1 ∧
+      Batteries.UnionFind.parentD badArr 0 = 3 ∧
+      (RollbackUnionFind.same rollbackFourChain 0 3).answer = true ∧
+      undone.parent 0 = 1 ∧
+      undone.parent 1 = 1 ∧
+      undone.rank 3 = 1 ∧
+      undone.numComp = 2 ∧
+      (RollbackUnionFind.same undone 0 3).answer = false ∧
+      (RollbackUnionFind.same undone 0 1).answer = true := by
+  decide
+
+-- Scoped `grind` automation smoke test across the module boundary.
+example {n : ℕ} (s : RollbackUnionFind.State n) (es : List (Fin n × Fin n)) :
+    (rollbackTo (applyEdges s es).state s.mark).state = s ∧
+      (rollbackTo (applyEdges s es).state s.mark).undos ≤ es.length ∧
+      (applyEdges s es).parentInspections ≤ es.length * (2 * (Nat.log 2 n + 1)) := by
+  grind
+
+end RollbackUnionFindTests
 
 end CslibFrontierTests.DisjointSet
