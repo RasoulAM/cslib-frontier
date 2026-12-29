@@ -90,12 +90,8 @@ theorem jobArena_le_bits_length (seg : Segments) : jobArena seg ≤ seg.bits.len
     | cons x xs ih =>
       simp only [List.length_cons, List.map_cons, List.sum_cons]
       omega
-  have hRecv : (WordEmitter.stream true seg.recv).length = 2 * seg.recv.length := by
-    simp only [WordEmitter.stream, ↓reduceIte, List.length_flatMap, List.length_cons,
-      List.length_nil, List.map_const', List.sum_replicate, smul_eq_mul]
-    omega
-  simp only [jobArena, Segments.bits, List.length_append, hRecv, List.length_cons,
-    List.length_nil]
+  simp only [jobArena, Segments.bits, List.length_append, WordEmitter.length_stream,
+    Bool.toNat_true, List.length_cons, List.length_nil]
   omega
 
 /-- The segments of job `(b, s)`: the base `baseObj`, the lane `s` with windows `wps`, the

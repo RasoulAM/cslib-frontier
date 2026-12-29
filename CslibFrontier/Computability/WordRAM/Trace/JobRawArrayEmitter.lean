@@ -24,6 +24,7 @@ The caller controls the job delimiters.
 ## Main results
 
 * `WordEmitter.stream_append` splits a stream across consecutive segments.
+* `WordEmitter.length_stream` gives the length of a stream.
 * `RawArray.emit_span` gives the exact tick count, emitted commands and register frame.
 -/
 
@@ -38,6 +39,15 @@ namespace Cslib.WordRAM.RegisterTrace.Jobs.WordEmitter
 theorem stream_append (tagged : Bool) (xs ys : List Bool) :
     stream tagged (xs ++ ys) = stream tagged xs ++ stream tagged ys := by
   cases tagged <;> simp [stream]
+
+/-- A stream has one bit per stored bit, and one more per stored bit when tagged. -/
+theorem length_stream (tagged : Bool) (bits : List Bool) :
+    (stream tagged bits).length = (tagged.toNat + 1) * bits.length := by
+  cases tagged
+  · simp [stream]
+  · simp only [stream, ↓reduceIte, List.length_flatMap, List.length_cons, List.length_nil,
+      List.map_const', List.sum_replicate, smul_eq_mul, Bool.toNat_true]
+    omega
 
 end Cslib.WordRAM.RegisterTrace.Jobs.WordEmitter
 

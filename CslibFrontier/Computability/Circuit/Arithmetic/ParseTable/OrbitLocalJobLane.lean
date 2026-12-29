@@ -14,6 +14,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.LocalDe
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.LaneShiftBitAffine
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SelectedScalarCoverage
 import CslibFrontier.Computability.WordRAM.ListSlice
+import CslibFrontier.Foundations.Data.BitString.List.Operations
 import Mathlib.Data.List.GetD
 
 /-!
@@ -38,7 +39,10 @@ On a level with `k` cursors and `h` lane bits, every position `(c, ℓ)` of the 
 at exactly one terminal position, and the positions with cursor zero have each lane `ℓ < 2 ^ h`
 exactly once. So a cost summed over the windows of all terminal positions is the cost of the
 window of every lane plus `(k - 1) * 2 ^ h` times the cost of no window
-(`sum_orbitLocalJobLane_windowParams`).
+(`sum_orbitLocalJobLane_windowParams`), when the scalar list covers the grid and the port tables.
+Over any scalar list, the row of the seed table at a terminal position is empty or lists the owners
+at the base of its orbit, whose translates are its owners, so the sum is at most that
+(`sum_orbitLocalJobLane_windowParams_le`).
 
 ## Main definitions
 
@@ -51,6 +55,7 @@ window of every lane plus `(k - 1) * 2 ^ h` times the cost of no window
   `WriteLocalJobLane.SeedSpec`.
 * `sum_orbitLocalJobLane_windowParams`: the sum of a cost over the windows of all terminal
   positions.
+* `sum_orbitLocalJobLane_windowParams_le`: a bound on that sum over any scalar list.
 -/
 
 public section
@@ -341,6 +346,24 @@ theorem seedSpec_orbitLocalJobLane
   · simp only [hCur, ↓reduceIte]
     exact .mkNone (Nat.pos_of_ne_zero hCur)
 
+/-- On a level with `k > 0` cursors, a cost of the window of the lane of every position with cursor
+zero and of no window at every other position sums to the costs of the windows of all lanes plus
+`(k - 1) * 2 ^ h` times the cost of no window. -/
+private theorem sum_cursor_windows {k h : ℕ} (hk : 0 < k) (f : Option FreeWindowParams → ℕ)
+    (win : ℕ → FreeWindowParams) :
+    ∑ u : NumberedPosition k h,
+        f (if u.1.val = 0 then some (win (BitString.equivFin h u.2).val) else none) =
+      (∑ ℓ : Fin (2 ^ h), f (some (win ℓ.val))) + (k - 1) * 2 ^ h * f none := by
+  rw [Fintype.sum_prod_type]
+  let c0 : Fin k := ⟨0, hk⟩
+  rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ c0)]
+  congr 1
+  · simp only [c0, ↓reduceIte]
+    exact Fintype.sum_equiv (BitString.equivFin h) _ _ fun _ => rfl
+  · rw [Nat.mul_assoc, ← (by simp : (Finset.univ.erase c0).card = k - 1)]
+    refine Finset.sum_const_nat fun c hc => ?_
+    simp [show c.val ≠ 0 from fun he => (Finset.mem_erase.mp hc).1 (Fin.ext he)]
+
 /-- **The windows of all terminal positions.** Let every entry of the shrinking grid and of the
 port tables occur in `scalar`, let the level have `k > 0` cursors, and let `j` be a summand.
 Summing a cost `f` over the windows of `orbitLocalJobLane` at all terminal positions, for the
@@ -402,16 +425,71 @@ theorem sum_orbitLocalJobLane_windowParams
   simp_rw [hFiber]
   rw [Fintype.sum_fiberwise (g := (paths j).place)
     (f := fun u : NumberedPosition k h =>
-      f (if u.1.val = 0 then some (win (BitString.equivFin h u.2).val) else none)),
-    Fintype.sum_prod_type]
-  let c0 : Fin k := ⟨0, hk⟩
-  rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ c0)]
-  congr 1
-  · simp only [c0, ↓reduceIte]
-    exact Fintype.sum_equiv (BitString.equivFin h) _ _ fun _ => rfl
-  · rw [Nat.mul_assoc, ← (by simp : (Finset.univ.erase c0).card = k - 1)]
-    refine Finset.sum_const_nat fun c hc => ?_
-    simp [show c.val ≠ 0 from fun he => (Finset.mem_erase.mp hc).1 (Fin.ext he), h]
+      f (if u.1.val = 0 then some (win (BitString.equivFin h u.2).val) else none))]
+  exact sum_cursor_windows hk f win
+
+omit [CommSemiring K] [DecidableEq D] in
+/-- Iterations with the same layout bits place alike. -/
+private theorem place_eq_of_layouts {F₁ F₂ : Level (T.outputBases depth k)
+    (2 ^ T.degrees.headD T.port) r} (h₁ : VertexIteration T r depth L F₁)
+    (h₂ : VertexIteration T r depth L F₂) (h : h₁.layouts = h₂.layouts) : h₁.place = h₂.place := by
+  obtain ⟨rfl, ⟨⟩⟩ := VertexIteration.eq_of_layouts h₁ h₂ h
+  rfl
+
+/-- **The windows of all terminal positions, for any scalar list.** Summing a cost `f` over the
+windows of `orbitLocalJobLane` at all terminal positions, for the layout bits of a summand `j`,
+gives at most the cost of the window record of every lane `ℓ < 2 ^ h` plus `(k - 1) * 2 ^ h` times
+the cost of no window, where `h = T.inputLanes r depth`. The row of the seed table at a terminal
+position `x` is empty, or lists the owners at the base `(x.1, 0)` of a summand with the layout bits
+of `j`; their translates by the input lane of `x.2` are the owners of `x` in `j`. -/
+theorem sum_orbitLocalJobLane_windowParams_le
+    (fixed : ∀ i, (paths i).MatchesGridWords T v N (M i) (dec.write i))
+    (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
+    (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
+    (family : PublicControl.Family) (alu : ExactArithmetic.Family)
+    {rV : ℕ} (w n t : ℕ) (p : List (Instruction .exact rV)) (pc : ℕ)
+    (origStartRow : List ℕ) (adviceV : List (Fin (2 ^ ((w + 1) + 1)) × Fin (2 ^ (w + 1))))
+    (dst : Fin 23) (headLen R wc sz low clock mLit : ℕ)
+    (ν : Param (n * 2) sz n →₀ ℕ) (j : I) (f : Option FreeWindowParams → ℕ) :
+    let h := T.inputLanes r depth
+    let win (ℓ : ℕ) := freeWindowForLane emit addr sel cmp family alu w n t p pc dst
+      origStartRow adviceV headLen R wc sz h low clock mLit ν ℓ
+    (∑ x : NumberedPosition (T.outputBases depth k) r,
+      ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p pc origStartRow
+        adviceV dst headLen R wc sz low clock mLit ν (paths j).layouts x).windowParams.map
+          f).sum) ≤
+      (∑ ℓ : Fin (2 ^ h), f (some (win ℓ.val))) + (k - 1) * 2 ^ h * f none := by
+  intro h win
+  have hFiber (x : NumberedPosition (T.outputBases depth k) r) :
+      ((orbitLocalJobLane scalar fixed emit addr sel cmp family alu w n t p pc origStartRow
+        adviceV dst headLen R wc sz low clock mLit ν (paths j).layouts x).windowParams.map
+          f).sum ≤
+      ∑ u : {u : NumberedPosition k h // (paths j).place u = x},
+        f (if u.val.1.val = 0 then some (win (BitString.equivFin h u.val.2).val) else none) := by
+    rw [orbitLocalJobLane, getD_orbitSeedTable _ _ fixed j x.1]
+    by_cases hb : ∃ i, (paths i).layouts = (paths j).layouts ∧ Nonempty
+        (((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed i)).prepared
+          (RecordFamily.original _)).ScalarBank (x.1, 0) scalar)
+    · obtain ⟨i, hlay, ⟨b₀⟩⟩ := hb
+      have hx : shiftNum x.2 (x.1, 0) = x := Prod.ext rfl (zero_add x.2)
+      rw [← hlay, orbitOwnerRow_eq _ _ fixed i x.1 ⟨b₀⟩,
+        NativeOwnerSchedule.SelectedBlocks.ownerList_eq_ofFn _ _ _ _ b₀, List.map_map,
+        List.map_map, List.map_ofFn, List.sum_ofFn]
+      let own := ((NativeOwnerSchedule.SelectedBlocks.ofMatchesGridWords (fixed i)).bundle
+        (laneOrders canonicalOrders) _ (AddrOrder.original _) (x.1, 0) b₀).owners
+      refine (Fintype.sum_equiv (own.symm.trans (((paths i).fiberShift x.2 (x.1, 0)).trans
+        (Equiv.subtypeEquivRight fun u => by rw [hx, place_eq_of_layouts _ _ hlay]))) _ _
+          fun a => ?_).le
+      simp only [Function.comp_apply, ← BitString.ofFn_add, BitString.lsbValue_ofFn]
+      rfl
+    · simp [orbitOwnerRow_eq_nil _ _ fixed _ _ hb]
+  refine (Finset.sum_le_sum fun x _ => hFiber x).trans ?_
+  rw [Fintype.sum_fiberwise (g := (paths j).place)
+    (f := fun u : NumberedPosition k h =>
+      f (if u.1.val = 0 then some (win (BitString.equivFin h u.2).val) else none))]
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · simp
+  exact (sum_cursor_windows hk f win).le
 
 end Orbit
 
