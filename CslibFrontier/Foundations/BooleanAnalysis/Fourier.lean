@@ -174,6 +174,12 @@ theorem sum_powerset_chi_mul_chi (K : Finset ι) (x y : ι → Bool)
 theorem chi_const_true (S : Finset ι) : chi R S (fun _ => true) = (-1) ^ #S := by
   simp only [chi, Bool.toNat_true, pow_one, prod_const]
 
+/-- Pulling back a bit string along an embedding `e : κ ↪ ι` maps the character of `S` to the
+character of `S.map e`. -/
+theorem chi_comp_embedding {κ : Type*} (e : κ ↪ ι) (S : Finset κ) (x : ι → Bool) :
+    chi R S (x ∘ e) = chi R (S.map e) x := by
+  simp only [chi, prod_map, Function.comp_apply]
+
 section DecidableEq
 
 variable [DecidableEq ι]
@@ -420,8 +426,8 @@ theorem fourierCoeff_comp_arrowCongr {κ : Type*} [Fintype κ] [DecidableEq κ] 
       fourierCoeff g (S.map e.toEmbedding) := by
   refine Fintype.expect_equiv (e.arrowCongr (Equiv.refl Bool)) _ _ fun x =>
     congrArg (_ * ·) ?_
-  simp only [chi, prod_map, Equiv.arrowCongr_apply, Function.comp_apply, Equiv.refl_apply,
-    Equiv.coe_toEmbedding, Equiv.symm_apply_apply]
+  rw [← chi_comp_embedding e.toEmbedding]
+  exact congrArg (chi ℝ S) (funext fun i => by simp)
 
 /-- The coefficient on the empty set is the expectation. -/
 @[simp] theorem fourierCoeff_empty (f : (ι → Bool) → ℝ) : fourierCoeff f ∅ = 𝔼 x, f x := by

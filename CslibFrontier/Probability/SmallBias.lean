@@ -240,17 +240,31 @@ theorem isKWiseSmallBias_card_iff {ε : ℝ} {X : PMF (ι → Bool)} :
 
 section Marginal
 
+/-- Pulling back a distribution `X` on `ι → Bool` along an embedding `e : κ ↪ ι` maps the bias at
+`S` to the bias of `X` at `S.map e`. -/
+theorem bias_map_comp_embedding {κ : Type*} [Fintype κ] [DecidableEq κ]
+    (X : PMF (ι → Bool)) (e : κ ↪ ι) (S : Finset κ) :
+    bias (X.map fun x => x ∘ e) S = bias X (S.map e) :=
+  (bias_map X (fun x => x ∘ e) S).trans
+    (sum_congr rfl fun _ _ => congrArg _ (chi_comp_embedding e S _))
+
+/-- Pulling back an `ε`-biased distribution along an embedding `e : κ ↪ ι` preserves `ε`-bias. -/
+theorem IsSmallBias.map_comp_embedding {κ : Type*} [Fintype κ] [DecidableEq κ]
+    {ε : ℝ} {X : PMF (ι → Bool)} (hX : IsSmallBias ε X) (e : κ ↪ ι) :
+    IsSmallBias ε (X.map fun x => x ∘ e) := fun S hS =>
+  bias_map_comp_embedding X e S ▸ hX _ hS.map
+
 omit [Fintype ι] [DecidableEq ι] in
 /-- The character of a set `S` of coordinates in `T` at the restriction of `x` to `T` is the
 character of `S`, as a set of coordinates of `x`. -/
 theorem chi_restrict (T : Finset ι) (S : Finset T) (x : ι → Bool) :
-    chi ℝ S (T.restrict x) = chi ℝ (S.map (Function.Embedding.subtype (· ∈ T))) x := by
-  simp [chi, prod_map]
+    chi ℝ S (T.restrict x) = chi ℝ (S.map (Function.Embedding.subtype (· ∈ T))) x :=
+  chi_comp_embedding (Function.Embedding.subtype (· ∈ T)) S x
 
 /-- The marginal of `X` on a set `T` of coordinates has the biases of `X` at the subsets of `T`. -/
 theorem bias_map_restrict (X : PMF (ι → Bool)) (T : Finset ι) (S : Finset T) :
     bias (X.map T.restrict) S = bias X (S.map (Function.Embedding.subtype (· ∈ T))) :=
-  (bias_map X T.restrict S).trans (sum_congr rfl fun _ _ => congrArg _ (chi_restrict T S _))
+  bias_map_comp_embedding X (Function.Embedding.subtype (· ∈ T)) S
 
 namespace IsKWiseSmallBias
 

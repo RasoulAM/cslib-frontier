@@ -27,17 +27,13 @@ open Finset
 /-- Permuting coordinates of a distribution relabels the character subset in `bias`. -/
 theorem bias_map_perm {ι : Type*} [Fintype ι] [DecidableEq ι]
     (X : PMF (ι → Bool)) (π : Equiv.Perm ι) (S : Finset ι) :
-    bias (X.map (fun x i => x (π i))) S = bias X (S.map π.toEmbedding) := by
-  rw [bias_map, bias]
-  refine sum_congr rfl fun x _ => congrArg ((X x).toReal * ·) ?_
-  rw [chi, chi, Finset.prod_map]
-  rfl
+    bias (X.map (fun x i => x (π i))) S = bias X (S.map π.toEmbedding) :=
+  bias_map_comp_embedding X π.toEmbedding S
 
 /-- Small-bias distributions are invariant under coordinate permutations. -/
 theorem IsSmallBias.map_perm {ι : Type*} [Fintype ι] [DecidableEq ι]
     {δ : ℝ} {X : PMF (ι → Bool)} (hX : IsSmallBias δ X) (π : Equiv.Perm ι) :
-    IsSmallBias δ (X.map (fun x i => x (π i))) := fun S hSne => by
-  rw [bias_map_perm]
-  exact hX _ hSne.map
+    IsSmallBias δ (X.map (fun x i => x (π i))) :=
+  hX.map_comp_embedding π.toEmbedding
 
 end Cslib.BitString
