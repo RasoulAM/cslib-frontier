@@ -10,8 +10,11 @@ module
 public import CslibFrontier.Crypto.Game.Inversion
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.MintPresent.Basic
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Shared Commit–Mint–Present combinators, extraction games, and opening inversion
@@ -336,18 +339,10 @@ theorem multiExtractFailExperiment_succProbability_eq_zero_of_sound {Stmt Wit Pr
     (hsound : ∀ s p, P.verify s p = true → ∃ w, extract s p = some w ∧ P.rel s w)
     (B : ProbComp (List (Stmt × Proof))) :
     (multiExtractFailExperiment P extract B).succProbability = 0 := by
-  have hany (pairs : List (Stmt × Proof)) :
-      (open Classical in pairs.any fun sp =>
-        P.verify sp.1 sp.2 &&
-          match extract sp.1 sp.2 with | none => true | some w => !decide (P.rel sp.1 w)) =
-        false :=
-    List.any_eq_false.mpr fun sp _ => by
-      simp only [extractFail_eq_false_of_sound hsound sp, Bool.false_eq_true, not_false_eq_true]
-  have heval : (multiExtractFailExperiment P extract B).eval = PMF.pure false := by
-    simp only [multiExtractFailExperiment, ProbComp.eval_bind, ProbComp.eval_pure, hany,
-      PMF.bind_const]
-  simp only [Experiment.succProbability, Game.succProbability, heval, PMF.pure_apply,
-    Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [multiExtractFailExperiment] with ⟨pairs, -, rfl⟩
+  exact List.any_eq_false.mpr fun sp _ => by
+    simp only [extractFail_eq_false_of_sound hsound sp, Bool.false_eq_true, not_false_eq_true]
 
 /-- If `extract` recovers a valid witness for every verifying `(stmt, proof)` pair, then
 `simExtractFailExperiment` has success probability `0`. -/
@@ -357,22 +352,13 @@ theorem simExtractFailExperiment_succProbability_eq_zero_of_sound {Stmt Wit Proo
     (hsound : ∀ s p, P.verify s p = true → ∃ w, extract s p = some w ∧ P.rel s w)
     (B : ProbOracleComp (fun _ : Stmt => Proof) (Option (Stmt × Proof))) :
     (simExtractFailExperiment P extract B).succProbability = 0 := by
-  have hstep (r : Option (Stmt × Proof) × List (Stmt × Proof)) :
-      (open Classical in match r.1 with
-        | none => pure false
-        | some sp => pure (decide (sp.1 ∉ r.2.map Prod.fst) && P.verify sp.1 sp.2 &&
-            match extract sp.1 sp.2 with
-            | none => true
-            | some w => !decide (P.rel sp.1 w)) : ProbComp Bool).eval =
-        PMF.pure false := by
-    rcases r with ⟨none | sp, log⟩
-    · exact ProbComp.eval_pure false
-    · simp only [Bool.and_assoc, extractFail_eq_false_of_sound hsound sp, Bool.and_false,
-        ProbComp.eval_pure]
-  have heval : (simExtractFailExperiment P extract B).eval = PMF.pure false := by
-    simp only [simExtractFailExperiment, ProbComp.eval_bind, hstep, PMF.bind_const]
-  simp only [Experiment.succProbability, Game.succProbability, heval, PMF.pure_apply,
-    Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [simExtractFailExperiment] with ⟨⟨none | sp, log⟩, -, hb⟩
+  · supp_cases hb
+    rfl
+  · simp only [Bool.and_assoc, extractFail_eq_false_of_sound hsound sp, Bool.and_false] at hb
+    supp_cases hb
+    rfl
 
 /-! ### Opening inversion from commitment hiding and binding -/
 
@@ -462,31 +448,28 @@ private example :
   have hsound : ∀ s p, P.verify s p = true → ∃ w, extGood s p = some w ∧ P.rel s w :=
     fun s p h => ⟨p, rfl, of_decide_eq_true h⟩
   refine ⟨multiExtractFailExperiment_succProbability_eq_zero_of_sound P extGood hsound _,
-    NNReal.eq ?_, NNReal.eq ?_,
+    Game.succProbability_eq_one_of_support fun b hb => ?_,
+    Game.succProbability_eq_one_of_support fun b hb => ?_,
     simExtractFailExperiment_succProbability_eq_zero_of_sound P extGood hsound _,
-    NNReal.eq ?_, NNReal.eq ?_, NNReal.eq ?_⟩
-  · simp only [multiExtractFailExperiment, P, extWrong, Experiment.succProbability,
-      Game.succProbability, pmf_norm, List.any_cons, List.any_nil, Bool.not_true, decide_true,
-      Bool.true_eq_false, decide_false, Bool.not_false, Bool.and_true, Bool.or_false,
-      PMF.pure_apply_self, ENNReal.toNNReal_one, NNReal.coe_one]
-  · simp only [multiExtractFailExperiment, P, extBad, Experiment.succProbability,
-      Game.succProbability, pmf_norm, List.any_cons, List.any_nil, decide_true, Bool.and_true,
-      Bool.or_false, PMF.pure_apply_self, ENNReal.toNNReal_one, NNReal.coe_one]
-  · simp only [simExtractFailExperiment, P, extBad, Experiment.succProbability,
-      Game.succProbability, ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure,
-      pmf_norm, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero,
-      NNReal.coe_zero]
-  · simp only [simExtractFailExperiment, P, extBad, BReplay, Experiment.succProbability,
-      Game.succProbability, ProbOracleComp.runLog, ProbOracleComp.runState_bind,
-      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-      StateT.run_pure]
+    Game.succProbability_eq_zero_of_support fun b hb => ?_,
+    Game.succProbability_eq_zero_of_support fun b hb => ?_,
+    Game.succProbability_eq_one_of_support fun b hb => ?_⟩
+  · supp_cases hb [multiExtractFailExperiment, P, extWrong]
+    simp
+  · supp_cases hb [multiExtractFailExperiment, P, extBad]
+    simp
+  · supp_cases hb [simExtractFailExperiment, P, extBad, ProbOracleComp.runLog,
+      ProbOracleComp.runState_pure, StateT.run_pure]
+    rfl
+  · simp only [simExtractFailExperiment, P, extBad, BReplay, ProbOracleComp.runLog,
+      ProbOracleComp.runState_bind, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
+      StateT.run_bind, StateT.run_pure] at hb
     simp only [StateT.run, pmf_norm, List.nil_append, List.map_cons, List.map_nil,
-      List.mem_singleton, not_true_eq_false, decide_false, Bool.false_and, PMF.pure_apply,
-      Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero, NNReal.coe_zero]
-  · simp only [simExtractFailExperiment, P, extBad, BFresh, Experiment.succProbability,
-      Game.succProbability, ProbOracleComp.runLog, ProbOracleComp.runState_pure, StateT.run_pure,
-      pmf_norm, List.map_nil, List.not_mem_nil, not_false_eq_true, decide_true, Bool.and_true,
-      PMF.pure_apply_self, ENNReal.toNNReal_one, NNReal.coe_one]
+      List.mem_singleton, not_true_eq_false, decide_false, Bool.false_and] at hb
+    exact (PMF.mem_support_pure_iff ..).mp hb
+  · supp_cases hb [simExtractFailExperiment, P, extBad, BFresh, ProbOracleComp.runLog,
+      ProbOracleComp.runState_pure, StateT.run_pure]
+    simp
 
 private example :
     let C : BlindCom (Fin 2) (Fin 2) (Fin 2) := ⟨ProbComp.unifFin 1, (· + ·)⟩
@@ -513,12 +496,9 @@ private example :
       BlindCom.toCommitmentScheme, blindComInvBindingAdv, C, I, zero_add,
       show decide ((0 : Fin 2) ≠ 1) = true by decide, decide_true, Bool.and_true, pmf_norm,
       PMF.bind_const]
-  refine ⟨NNReal.eq ?_, NNReal.eq ?_, NNReal.eq ?_⟩
-  · simp only [Experiment.succProbability, Game.succProbability, hinv, PMF.pure_apply_self,
-      ENNReal.toNNReal_one, NNReal.coe_one]
-  · simp only [Experiment.advantage, hhid false, hhid true, Game.advantage_self, NNReal.coe_zero]
-  · simp only [Experiment.succProbability, Game.succProbability, hbind, PMF.pure_apply_self,
-      ENNReal.toNNReal_one, NNReal.coe_one]
+  refine ⟨Game.succProbability_eq_one_iff.mpr hinv,
+    by rw [Experiment.advantage, hhid false, hhid true, Game.advantage_self],
+    Game.succProbability_eq_one_iff.mpr hbind⟩
 
 private example :
     let otpBlindCom : BlindCom (Fin 2) (Fin 2) (Fin 2) := ⟨ProbComp.unifFin 1, (· + ·)⟩

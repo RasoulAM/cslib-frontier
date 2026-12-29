@@ -13,10 +13,11 @@ public import CslibFrontier.Crypto.Protocols.DAP.VIDPF
 public import CslibFrontier.Crypto.Protocols.HPKE.BaseSecurity
 public import CslibFrontier.Init
 public import CslibFrontier.Languages.Probabilistic.BitString
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # DAP and Mastic VIDPF Security Games and Minimal Defensive Counterexamples
@@ -1322,23 +1323,16 @@ theorem uncheckedDAP_missingAAD_splicing_attack
         (missingAadSplicingAdv s₀ s₁) false)
       (uncheckedNoAadReportConfExperiment E ks aead labelBits targetRole valid
         (missingAadSplicingAdv s₀ s₁) true) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval
-        (uncheckedNoAadReportConfExperiment E ks aead labelBits targetRole valid
-          (missingAadSplicingAdv s₀ s₁) b) =
-        PMF.pure b := by
-    intro b
+  have hsupp (b : Bool) : ∀ x ∈ (ProbComp.eval (uncheckedNoAadReportConfExperiment E ks aead
+      labelBits targetRole valid (missingAadSplicingAdv s₀ s₁) b)).support, x = b := by
+    intro x hx
     have hneqQ : ∀ encStar ctStar : List Bool,
         (⟨encStar, [], [true], [], ctStar⟩ : DAPReportQuery) ≠
-          ⟨encStar, [], [false], [], ctStar⟩ := by
-      intro encStar ctStar h
-      have hm := congrArg DAPReportQuery.metaBits h
-      cases hm
+          ⟨encStar, [], [false], [], ctStar⟩ := fun _ _ h => by
+      cases congrArg DAPReportQuery.metaBits h
     simp only [uncheckedNoAadReportConfExperiment, missingAadSplicingAdv, hval, ↓reduceIte,
-      pmf_norm, runWith_norm]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-    refine PMF.bind_eq_pure_of_forall_mem_support fun encOut henc => ?_
-    have hdec : E.decaps keys.2 encOut.1 = some encOut.2 := hCorr keys hkeys encOut henc
+      pmf_norm, runWith_norm] at hx
+    supp_cases hx with ⟨keys, hkeys, encOut, henc, hx⟩
     have hbeqF : ((⟨encOut.1, [], [true], [],
         aead.encrypt (ks encOut.2 (dapWordInfo labelBits targetRole)).1
           (if b then s₁ else s₀) [] (ks encOut.2 (dapWordInfo labelBits targetRole)).2⟩ :
@@ -1346,17 +1340,18 @@ theorem uncheckedDAP_missingAAD_splicing_attack
         aead.encrypt (ks encOut.2 (dapWordInfo labelBits targetRole)).1
           (if b then s₁ else s₀) [] (ks encOut.2 (dapWordInfo labelBits targetRole)).2⟩) =
         false := beq_false_of_ne (hneqQ _ _)
-    simp only [decDAPReportQuery.decode_enc, hbeqF, Bool.false_eq_true, ↓reduceIte, hdec,
-      Option.bind_some, pmf_norm]
-    rw [hAead]
+    simp only [decDAPReportQuery.decode_enc, hbeqF, Bool.false_eq_true, ↓reduceIte,
+      hCorr keys hkeys encOut henc, Option.bind_some, pmf_norm] at hx
+    rcases hx with ⟨_, ha, rfl⟩
+    rw [hAead, PMF.mem_support_pure_iff] at ha
+    subst ha
     cases b
     · simp only [Bool.false_eq_true, ↓reduceIte, beq_false_of_ne (take_encSilentOption_ne hne)]
     · have htake1 : (encSilentOption encBits (some s₁)).take (s₁.length + 2) =
           encSilentOption encBits (some s₁) :=
         List.take_of_length_le (by simp [encSilentOption_some])
       simp only [↓reduceIte, htake1, beq_self_eq_true]
-  simp only [Experiment.advantage, heval false, heval true]
-  rw [Game.advantage_comm, Game.advantage_pure_false, Game.succProbability_pure_true]
+  exact Game.advantage_eq_one_of_support (by decide) (hsupp false) (hsupp true)
 
 /-- **Minimal Defensive Unchecked-VIDPF Off-Path Corruption Counterexample:**
 if the `H_proof` verification check is omitted, a malicious client can alter level-`0`'s `seedCW`
@@ -1481,20 +1476,9 @@ theorem vidpfSameCtrlPadConsistencyGame_constantHash_succProbability_one (n : �
       (vidpfSameCtrlPadConsistencyGame gen hNode (fun _ m => m)
         (fun _ => 1) (fun _ => 1) (fun _ _ _ => pure sub) n) = 0 := by
   intro gen hNode sub
-  have hinc : ∀ kNode kProof : List Bool,
-      vidpfWordSameCtrlPadInconsistent gen hNode (fun _ _ => [false]) 1 kNode kProof 1 sub =
-        true :=
-    fun _ _ => rfl
-  have hno : ∀ kNode kProof : List Bool,
-      vidpfWordSameCtrlPadInconsistent gen hNode (fun _ m => m) 1 kNode kProof 1 sub =
-        false :=
-    fun _ _ => rfl
-  refine ⟨?_, ?_⟩
-  · simp only [vidpfSameCtrlPadConsistencyGame, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, hinc, PMF.bind_const, Game.succProbability, PMF.pure_apply_self,
-      ENNReal.toNNReal_one]
-  · simp only [vidpfSameCtrlPadConsistencyGame, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, hno, PMF.bind_const, Game.succProbability_pure_false]
+  refine ⟨Game.succProbability_eq_one_of_support fun b hb => ?_,
+    Game.succProbability_eq_zero_of_support fun b hb => ?_⟩ <;>
+    (supp_cases hb [vidpfSameCtrlPadConsistencyGame]; rfl)
 
 -- Contrasting constant-`hNode` witness at non-degenerate `ν = 1` and injective `hProof`:
 -- with `ctrlL = false` (equal control bits `false = false` and divergent `outPad`
@@ -1518,20 +1502,9 @@ private example (n : ℕ) :
       (vidpfSameCtrlPadConsistencyGame gen hNodeSep (fun _ m => m)
         (fun _ => 1) (fun _ => 1) (fun _ _ _ => pure sub) n) = 0 := by
   intro gen hNodeSep sub
-  have hinc : ∀ kNode kProof : List Bool,
-      vidpfWordSameCtrlPadInconsistent gen (fun _ _ => [false]) (fun _ m => m) 1 kNode kProof 1 sub
-        = true :=
-    fun _ _ => rfl
-  have hno : ∀ kNode kProof : List Bool,
-      vidpfWordSameCtrlPadInconsistent gen hNodeSep (fun _ m => m) 1 kNode kProof 1 sub =
-        false :=
-    fun _ _ => rfl
-  refine ⟨?_, ?_⟩
-  · simp only [vidpfSameCtrlPadConsistencyGame, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, hinc, PMF.bind_const, Game.succProbability, PMF.pure_apply_self,
-      ENNReal.toNNReal_one]
-  · simp only [vidpfSameCtrlPadConsistencyGame, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, hno, PMF.bind_const, Game.succProbability_pure_false]
+  refine ⟨Game.succProbability_eq_one_of_support fun b hb => ?_,
+    Game.succProbability_eq_zero_of_support fun b hb => ?_⟩ <;>
+    (supp_cases hb [vidpfSameCtrlPadConsistencyGame]; rfl)
 
 -- Positive honest 1-hot witness exercising the word/typed bridge and negative 4-XOR 2-hot boundary
 -- witness for `vidpfWordSameCtrlPadInconsistent`:
@@ -1697,13 +1670,8 @@ theorem dapReportConfExperiment_plaintextAead_advantage_one
       (dapReportConfExperiment E (fun _ _ => ([], [])) aead labelBits targetRole
         (fun _ _ => true) A true) = 1 := by
   intro E aead A
-  have h0 : ProbComp.eval (dapReportConfExperiment E (fun _ _ => ([], [])) aead labelBits
-      targetRole (fun _ _ => true) A false) = PMF.pure false := by
-    simp [dapReportConfExperiment, E, aead, A]
-  have h1 : ProbComp.eval (dapReportConfExperiment E (fun _ _ => ([], [])) aead labelBits
-      targetRole (fun _ _ => true) A true) = PMF.pure true := by
-    simp [dapReportConfExperiment, E, aead, A]
-  simp [Experiment.advantage, h0, h1, Game.advantage, Game.succProbability]
+  refine Game.advantage_eq_one_of_support (b₁ := false) (b₂ := true) (by decide) ?_ ?_ <;>
+    (intro b hb; simpa [dapReportConfExperiment, E, aead, A] using hb)
 
 -- Concrete non-vacuity check for `uncheckedVIDPF_offPath_corruption_attack` with a single shared
 -- tampered public share (`k₀Bad.pub = k₁Bad.pub`) and `vidpfVerify` rejection.

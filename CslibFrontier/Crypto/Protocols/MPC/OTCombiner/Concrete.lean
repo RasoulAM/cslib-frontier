@@ -10,7 +10,8 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.Advantage.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.OTCombiner
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security and leakage refutations for OT combiners
@@ -113,22 +114,6 @@ theorem inputIndistinguishableWithin_robust23OTBatchProtocol (k : ℕ) (R : Type
 
 /-! ### Protocol-level advantage-`1` attacks and simulator impossibility -/
 
-private theorem jointRealGame_eq_pure_of_extract {spec : MultiOracleSpec}
-    {sc : Schedule 2 spec} {Coins In Out : Fin 2 → Type}
-    (proto : Protocol 2 spec sc In Coins Out) (W : MultiOracleWorld spec) (I : Finset (Fin 2))
-    (x : (i : Fin 2) → In i) {α : Type}
-    (extract : ((i : I) → PartyView In Coins sc i) → α)
-    (D : JointDistinguisher sc In Coins Out I) {a : α} {b : Bool}
-    (hD : ∀ r, extract r.1 = a → D r = pure b)
-    (hext : ∀ y ∈ ((proto.realJoint W I x).map (extract ∘ Prod.fst)).support, y = a)
-    (n : ℕ) :
-    jointRealGame proto W I x D n = PMF.pure b := by
-  rw [jointRealGame]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun r hr => ?_
-  have hy : extract r.1 ∈ ((proto.realJoint W I x).map (extract ∘ Prod.fst)).support :=
-    (PMF.mem_support_map_iff _ _ _).mpr ⟨r, hr, rfl⟩
-  rw [hD r (hext _ hy), ProbComp.eval_pure]
-
 private theorem advantage_jointRealGame_eq_one_of_extract {spec : MultiOracleSpec}
     {sc : Schedule 2 spec} {Coins In Out : Fin 2 → Type}
     (proto : Protocol 2 spec sc In Coins Out) (W : MultiOracleWorld spec) (I : Finset (Fin 2))
@@ -141,10 +126,13 @@ private theorem advantage_jointRealGame_eq_one_of_extract {spec : MultiOracleSpe
     (hext1 : ∀ y ∈ ((proto.realJoint W I x₁).map (extract ∘ Prod.fst)).support, y = a₁)
     (n : ℕ) :
     Game.advantage (jointRealGame proto W I x₀ D n) (jointRealGame proto W I x₁ D n) = 1 := by
-  have h0 := jointRealGame_eq_pure_of_extract proto W I x₀ extract D hD0 hext0 n
-  have h1 := jointRealGame_eq_pure_of_extract proto W I x₁ extract D hD1 hext1 n
-  rw [h0, h1]
-  simp [Game.advantage, Game.succProbability, PMF.pure_apply]
+  refine Game.advantage_eq_one_of_support (b₁ := false) (b₂ := true) (by decide)
+    (fun b hb => by
+      supp_cases hb [jointRealGame] with ⟨r, hr, hDb⟩
+      simpa [hD0 r (hext0 _ ((PMF.mem_support_map_iff _ _ _).mpr ⟨r, hr, rfl⟩))] using hDb)
+    (fun b hb => by
+      supp_cases hb [jointRealGame] with ⟨r, hr, hDb⟩
+      simpa [hD1 r (hext1 _ ((PMF.mem_support_map_iff _ _ _).mpr ⟨r, hr, rfl⟩))] using hDb)
 
 private theorem not_batchOT_indistinguishableWithin_of_extract {spec : MultiOracleSpec}
     {sc : Schedule 2 spec} {Coins : Fin 2 → Type}

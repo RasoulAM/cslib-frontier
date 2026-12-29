@@ -13,8 +13,9 @@ public import CslibFrontier.Crypto.Primitives.ByteString
 public import CslibFrontier.Crypto.Protocols.Threshold.Signature
 public import CslibFrontier.Languages.Probabilistic.Notation
 public import CslibFrontier.Languages.Probabilistic.SampleEach
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Core Unified Blind, Multi-, and Threshold Signature Interfaces and Games
@@ -409,14 +410,11 @@ variable {PK SK M Cmt Chal Resp St USt Sig : Type}
 theorem prob_correctnessExperiment_of_correct
     {B : BlindSignature PK SK M Cmt Chal Resp St USt Sig} (hB : B.Correct) (m : M) :
     Pr[B.correctnessExperiment m] = 1 := by
-  have heval : ProbComp.eval (B.correctnessExperiment m) = PMF.pure true := by
-    simp only [correctnessExperiment, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp hkp => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres => ?_
-    obtain ⟨sig, rfl, hver⟩ := hB kp hkp m res hres
-    simp only [hver, ProbComp.eval_pure]
   rw [← Experiment.coe_succProbability, Experiment.succProbability,
-    Game.succProbability_eq_one_iff.mpr heval, NNReal.coe_one]
+    Game.succProbability_eq_one_of_support fun b hb => ?_, NNReal.coe_one]
+  supp_cases hb [correctnessExperiment] with ⟨kp, hkp, res, hres, rfl⟩
+  obtain ⟨sig, rfl, hver⟩ := hB kp hkp m res hres
+  exact hver
 
 /-- Hook into `Cslib.Crypto.Signature.Scheme` with `Option Sig` signatures. -/
 @[expose] def toSignatureScheme (B : BlindSignature PK SK M Cmt Chal Resp St USt Sig)
@@ -528,12 +526,10 @@ theorem omufAccept_eq_true_iff [DecidableEq M] [DecidableEq Sig]
 theorem omufExperiment_empty_advantage_zero [DecidableEq M] [DecidableEq Sig]
     (B : BlindSignature PK SK M Cmt Chal Resp St USt Sig) :
     Game.advantage (ProbComp.eval (B.omufExperiment fun _ => pure [])) (PMF.pure false) = 0 := by
-  have heval : ProbComp.eval (B.omufExperiment fun _ => pure []) = PMF.pure false := by
-    simp only [omufExperiment, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp _ => ?_
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind,
-      omufAccept_nil]
-  rw [heval, Game.advantage_self]
+  rw [Game.advantage_pure_false]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [omufExperiment, ProbOracleComp.runState_pure, StateT.run_pure]
+  exact omufAccept_nil ..
 
 /-- Checked negative witness for OMUF: any blind signature scheme whose verifier accepts a fixed
 `(m, sig)` under every supported public key is broken in zero oracle queries with advantage `1`. -/
@@ -542,19 +538,12 @@ theorem omufExperiment_trivial_verify_advantage_one [DecidableEq M] [DecidableEq
     (hver : ∀ kp ∈ (ProbComp.eval B.keyGen).support, B.verify kp.pk m sig = true) :
     Game.advantage (ProbComp.eval (B.omufExperiment fun _ => pure [⟨m, sig⟩]))
       (PMF.pure false) = 1 := by
-  have heval : ProbComp.eval (B.omufExperiment fun _ => pure [⟨m, sig⟩]) = PMF.pure true := by
-    simp only [omufExperiment, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp hkp => ?_
-    have hacc : B.omufAccept kp.pk 0 [⟨m, sig⟩] = true :=
-      (B.omufAccept_eq_true_iff kp.pk 0 [⟨m, sig⟩]).mpr
-        ⟨by simp only [List.length_singleton, Nat.zero_lt_one], List.nodup_singleton _,
-          fun pair hpair => by
-            simp only [List.mem_singleton] at hpair
-            subst hpair
-            exact hver kp hkp⟩
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind,
-      OMUFOracleState.empty, hacc]
-  rw [heval, Game.advantage_pure_of_ne (by decide)]
+  refine Game.advantage_eq_one_of_support (b₁ := true) (b₂ := false) (by decide)
+    (fun b hb => ?_) (fun _ h => (PMF.mem_support_pure_iff ..).mp h)
+  supp_cases hb [omufExperiment, ProbOracleComp.runState_pure, StateT.run_pure] with ⟨kp, hkp, rfl⟩
+  exact (B.omufAccept_eq_true_iff kp.pk 0 [⟨m, sig⟩]).mpr
+    ⟨by simp only [List.length_singleton, Nat.zero_lt_one], List.nodup_singleton _,
+      fun pair hpair => by simpa only [List.mem_singleton.mp hpair] using hver kp hkp⟩
 
 /-- Asymptotic one-more unforgeability (`OMUF`) against an admissibility class `Admissible`. -/
 @[expose] def OMUF
@@ -730,15 +719,12 @@ theorem prob_honestExperiment_of_correct
     {MS : MultiSignature n PK SK M NonceSec NoncePub PartialSig Sig}
     (hMS : MS.Correct) (m : M) :
     Pr[MS.honestExperiment m] = 1 := by
-  have heval : ProbComp.eval (MS.honestExperiment m) = PMF.pure true := by
-    simp only [honestExperiment, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kps hkps => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun nonces hnonces => ?_
-    obtain ⟨hvp, hver⟩ := hMS kps ((ProbComp.mem_support_replicateFin_iff n MS.keyGen kps).mp hkps)
-      nonces ((ProbComp.mem_support_replicateFin_iff n MS.nonceGen nonces).mp hnonces) m
-    simp only [hvp, implies_true, decide_true, Bool.true_and, hver, ProbComp.eval_pure]
   rw [← Experiment.coe_succProbability, Experiment.succProbability,
-    Game.succProbability_eq_one_iff.mpr heval, NNReal.coe_one]
+    Game.succProbability_eq_one_of_support fun b hb => ?_, NNReal.coe_one]
+  supp_cases hb [honestExperiment] with ⟨kps, hkps, nonces, hnonces, rfl⟩
+  obtain ⟨hvp, hver⟩ := hMS kps ((ProbComp.mem_support_replicateFin_iff n MS.keyGen kps).mp hkps)
+    nonces ((ProbComp.mem_support_replicateFin_iff n MS.nonceGen nonces).mp hnonces) m
+  simp only [hvp, implies_true, decide_true, Bool.true_and, hver]
 
 /-- Query to the two-phase rushing honest-cosigner signing oracle in rogue-key `EUF-CMA`. -/
 inductive RogueKeyOracleReq (n : ℕ) (PK M NoncePub : Type) : Type where
@@ -983,15 +969,12 @@ theorem prob_honestExperiment_of_correct [Fintype Party]
     {TS : ThresholdSignature Party PK SK M NonceSec Commit Share Sig}
     (hTS : TS.Correct) {quorum : Finset Party} (hq : TS.threshold ≤ quorum.card) (m : M) :
     Pr[TS.honestExperiment quorum m] = 1 := by
-  have heval : ProbComp.eval (TS.honestExperiment quorum m) = PMF.pure true := by
-    simp only [honestExperiment, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun nonces hnonces => ?_
-    obtain ⟨_, sig, hagg, hver⟩ := hTS keys hkeys quorum hq m nonces
-      (fun i _ => (ProbComp.mem_support_sampleEach_iff _ nonces).mp hnonces i)
-    simp only [hagg, hver, ProbComp.eval_pure]
   rw [← Experiment.coe_succProbability, Experiment.succProbability,
-    Game.succProbability_eq_one_iff.mpr heval, NNReal.coe_one]
+    Game.succProbability_eq_one_of_support fun b hb => ?_, NNReal.coe_one]
+  supp_cases hb [honestExperiment] with ⟨keys, hkeys, nonces, hnonces, rfl⟩
+  obtain ⟨_, sig, hagg, hver⟩ := hTS keys hkeys quorum hq m nonces
+    (fun i _ => (ProbComp.mem_support_sampleEach_iff _ nonces).mp hnonces i)
+  simp only [hagg, hver]
 
 /-- **Identifiable abort, minimum-quorum enforcement, accurate blaming with non-framing, and
 aggregation consistency**: sub-threshold quorums (`quorum.card < TS.threshold`) are rejected with
@@ -1180,16 +1163,11 @@ theorem tsStaticUfCmaExperimentWithCap_advantage_zero_of_cap_le [DecidableEq Par
       corruptCap ≤ choice.corrupt.card) :
     Game.advantage (ProbComp.eval (TS.tsStaticUfCmaExperimentWithCap corruptCap A))
       (PMF.pure false) = 0 := by
-  have heval :
-      ProbComp.eval (TS.tsStaticUfCmaExperimentWithCap corruptCap A) = PMF.pure false := by
-    simp only [tsStaticUfCmaExperimentWithCap, ProbComp.eval_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun choice hchoice => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys _ => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun out _ => ?_
-    have hnotlt : ¬ choice.corrupt.card < corruptCap := Nat.not_lt.mpr (hcap choice hchoice)
-    rcases out with ⟨_ | forgery, finalSt⟩ <;>
-      simp only [hnotlt, decide_false, Bool.false_and, ProbComp.eval_pure]
-  rw [heval, Game.advantage_self]
+  rw [Game.advantage_pure_false]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [tsStaticUfCmaExperimentWithCap] with ⟨choice, hchoice, -, -, ⟨_ | fg, _⟩, -, rfl⟩
+  · rfl
+  · simp only [Nat.not_lt.mpr (hcap choice hchoice), decide_false, Bool.false_and]
 
 /-- Standard static-corruption `t`-of-`n` threshold unforgeability (`StaticTSUFCMA`) experiment
 (`< t` static corruptions, per-party untrusted-coordinator signing oracle, unqueried-message

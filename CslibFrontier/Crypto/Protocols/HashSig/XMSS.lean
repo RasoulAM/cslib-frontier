@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.HashSig.WOTSPlus
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # eXtended Merkle Signature Scheme (XMSS and XMSS^MT, RFC 8391 Section 4)
@@ -1164,26 +1166,19 @@ theorem xmssTreeSig_leaf_reuse_attack_advantage_one (spec : XMSSHashSpec) (param
         (xmssTreeLeafReuseAttacker spec params layer tree idx)) = 1 ∧
       Game.advantage (xmssTreeLeafReuseGame spec params layer tree idx
         (xmssTreeLeafReuseAttacker spec params layer tree idx)) (PMF.pure false) = 1 := by
-  have hone :
-      xmssTreeLeafReuseGame spec params layer tree idx
-          (xmssTreeLeafReuseAttacker spec params layer tree idx) = PMF.pure true := by
-    simp only [xmssTreeLeafReuseGame, xmssTreeLeafReuseAttacker, zeroMsg_length, maxMsg_length,
-      freshMsg_length params.wots.n_pos, ↓reduceDIte, ProbComp.eval_bind, ProbComp.eval_pure]
-    refine (PMF.bind_congr_on_support _ _ _ fun seed _ => ?_).trans
-      (PMF.bind_const _ (PMF.pure true))
-    refine (PMF.bind_congr_on_support _ _ _ fun leafSKs _ => ?_).trans
-      (PMF.bind_const _ (PMF.pure true))
+  have hsupp : ∀ b ∈ (xmssTreeLeafReuseGame spec params layer tree idx
+      (xmssTreeLeafReuseAttacker spec params layer tree idx)).support, b = true := fun b hb => by
+    supp_cases hb [xmssTreeLeafReuseGame, xmssTreeLeafReuseAttacker, zeroMsg_length, maxMsg_length,
+      freshMsg_length params.wots.n_pos, ↓reduceDIte] with ⟨seed, -, leafSKs, -, rfl⟩
     have hrec := wotsRecoverSK_zero_max spec.toWOTSHashSpec params.wots
       (toByteListVec (leafSKs idx)) seed.toList
       (ADRS.ots layer tree ⟨idx.val, lt_trans idx.isLt params.h_lt⟩ 0 0 0)
-    refine congrArg PMF.pure (decide_eq_true ⟨freshMsg_ne_zeroMsg _, freshMsg_ne_maxMsg _, ?_⟩)
-    have hroot := xmssRootFromSig_xmssTreeSig spec params layer tree seed.toList leafSKs idx
-      (freshMsg_length params.wots.n_pos)
-    simpa only [xmssTreeSig, xmssGenPK, hrec] using hroot
-  exact ⟨by simp only [Game.succProbability, hone, PMF.pure_apply, ↓reduceIte,
-      ENNReal.toNNReal_one],
-    by simp only [Game.advantage_pure_false, Game.succProbability, hone, PMF.pure_apply, ↓reduceIte,
-      ENNReal.toNNReal_one]⟩
+    refine decide_eq_true ⟨freshMsg_ne_zeroMsg _, freshMsg_ne_maxMsg _, ?_⟩
+    simpa only [xmssTreeSig, xmssGenPK, hrec] using
+      xmssRootFromSig_xmssTreeSig spec params layer tree seed.toList leafSKs idx
+        (freshMsg_length params.wots.n_pos)
+  exact ⟨Game.succProbability_eq_one_of_support hsupp,
+    Game.advantage_eq_one_of_support (by decide) hsupp fun _ => (PMF.mem_support_pure_iff ..).mp⟩
 
 /-- Multi-query message-level stateful XMSS leaf-reuse experiment: the signer signs `k` messages
 `msgs : Fin k → List Byte` reusing the SAME leaf `idx` (hence the same
@@ -1275,15 +1270,12 @@ private theorem xmssReuseGame_succ_and_adv_one {params : XMSSParams}
       f seed skPRF leafSKs
     Game.succProbability g = 1 ∧ Game.advantage g (PMF.pure false) = 1 := by
   intro g
-  have hone : g = PMF.pure true := by
-    simp only [g, ProbComp.eval_bind]
-    refine (PMF.bind_congr_on_support _ _ _ fun seed _ =>
-      (PMF.bind_congr_on_support _ _ _ fun skPRF _ =>
-        (PMF.bind_congr_on_support _ _ _ fun leafSKs _ => hf seed skPRF leafSKs).trans
-          (PMF.bind_const _ (PMF.pure true))).trans
-        (PMF.bind_const _ (PMF.pure true))).trans (PMF.bind_const _ (PMF.pure true))
-  simp only [Game.advantage_pure_false, Game.succProbability, hone, PMF.pure_apply, ↓reduceIte,
-    ENNReal.toNNReal_one, and_self]
+  have hsupp : ∀ b ∈ g.support, b = true := fun b hb => by
+    supp_cases hb [g] with ⟨seed, -, skPRF, -, leafSKs, -, hf'⟩
+    rw [hf seed skPRF leafSKs] at hf'
+    exact (PMF.mem_support_pure_iff ..).mp hf'
+  exact ⟨Game.succProbability_eq_one_of_support hsupp,
+    Game.advantage_eq_one_of_support (by decide) hsupp fun _ => (PMF.mem_support_pure_iff ..).mp⟩
 
 /-- **Deterministic forgery identity for `xmssMultiLeafReuseForger`**: for fixed
 `(seed, r, leafSKs)`, when the realized `msgBytesWithChecksum` base-`w` digit vectors of `msgs`

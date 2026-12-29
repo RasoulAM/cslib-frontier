@@ -14,12 +14,14 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Pedersen.Asymp
 public import CslibFrontier.Crypto.Protocols.Threshold.DKG.GJKR
 public import CslibFrontier.Languages.Probabilistic.Notation
 
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -320,19 +322,15 @@ theorem Verifiable.equivocationGame_succProbability_eq_zero
     (A : PMF (Equivocation Party Commit Share)) :
     Game.succProbability (vss.equivocationGame A) = 0 ∧
       Pr[vss.equivocationGame A] = 0 := by
-  have hfalse : vss.equivocationGame A = PMF.pure false := by
+  have hzero : Game.succProbability (vss.equivocationGame A) = 0 := by
     classical
-    unfold equivocationGame
-    have hfun : (fun e => decide (vss.EquivocationValid e)) = fun _ => false := by
-      funext e
-      rw [decide_eq_false_iff_not]
-      rintro ⟨⟨hA₁, hV₁⟩, ⟨hA₂, hV₂⟩, hne⟩
-      exact hne (hver e.commit e.first.parties e.second.parties hA₁ hA₂ _ _
-        (fun i => hV₁ i.val i.property) (fun i => hV₂ i.val i.property))
-    rw [hfun]
-    simp only [PMF.map, Function.comp_def, PMF.bind_const]
-  rw [hfalse]
-  exact ⟨by simp [Game.succProbability], by simp⟩
+    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    supp_cases hb [equivocationGame] with ⟨e, -, rfl⟩
+    rw [decide_eq_false_iff_not]
+    rintro ⟨⟨hA₁, hV₁⟩, ⟨hA₂, hV₂⟩, hne⟩
+    exact hne (hver e.commit e.first.parties e.second.parties hA₁ hA₂ _ _
+      (fun i => hV₁ i.val i.property) (fun i => hV₂ i.val i.property))
+  exact ⟨hzero, by rw [← Game.coe_succProbability, hzero, NNReal.coe_zero]⟩
 
 /-- **Secret-recovery (one-wayness) game**: sample a uniformly random secret `s`, give adversary
 `A` coalition `I`'s view, and accept iff `A` recovers `s`. -/
@@ -955,18 +953,17 @@ theorem naiveUnverifiedVSS_equivocation_succProbability_eq_one (params : Shamir.
       Pr[(naiveUnverifiedVSS params).equivocationGame naiveEquivocator] = 1 ∧
       Game.advantage ((naiveUnverifiedVSS params).equivocationGame naiveEquivocator)
         (PMF.pure false) = 1 := by
-  have hvalid : (naiveUnverifiedVSS params).EquivocationValid
-      ⟨(), ⟨Finset.univ, fun _ => 0⟩, ⟨Finset.univ, fun _ => 1⟩⟩ :=
-    ⟨⟨Shamir.authorized_univ params, fun _ _ => trivial⟩,
+  have hsupp : ∀ b ∈ ((naiveUnverifiedVSS params).equivocationGame naiveEquivocator).support,
+      b = true := fun b hb => by
+    classical
+    supp_cases hb [VSSScheme.equivocationGame, naiveEquivocator]
+    exact decide_eq_true ⟨⟨Shamir.authorized_univ params, fun _ _ => trivial⟩,
       ⟨Shamir.authorized_univ params, fun _ _ => trivial⟩, by
       simp only [naiveUnverifiedVSS_reconstruct, reconstruct_const_univ]
       exact zero_ne_one⟩
-  have hgame : (naiveUnverifiedVSS params).equivocationGame naiveEquivocator =
-      PMF.pure true := by
-    classical
-    simp [VSSScheme.equivocationGame, naiveEquivocator, hvalid]
-  rw [hgame]
-  exact ⟨by simp [Game.succProbability], by simp, by simp [Game.succProbability]⟩
+  have h1 := Game.succProbability_eq_one_of_support hsupp
+  exact ⟨h1, by rw [← Game.coe_succProbability, h1, NNReal.coe_one],
+    Game.advantage_eq_one_of_support (by decide) hsupp fun _ => (PMF.mem_support_pure_iff ..).mp⟩
 
 /-- `naiveUnverifiedVSS` fails unconditional verifiability. -/
 theorem naiveUnverifiedVSS_not_verifiable (params : Shamir.Params F Party) :
@@ -1026,13 +1023,14 @@ theorem pedersenTrapdoorEquivocator_succProbability_eq_one (params : Shamir.Para
             ring
     · simp only [pedersenVSS_reconstruct, reconstruct_const_univ]
       exact hne
-  have hgame : (pedersenVSS params g (α • g)).equivocationGame
-      (pedersenTrapdoorEquivocator params g α s₁ r₁ s₂) = PMF.pure true := by
+  have hsupp : ∀ b ∈ ((pedersenVSS params g (α • g)).equivocationGame
+      (pedersenTrapdoorEquivocator params g α s₁ r₁ s₂)).support, b = true := fun b hb => by
     classical
-    dsimp only [r₂] at hvalid
-    simp [VSSScheme.equivocationGame, pedersenTrapdoorEquivocator, hvalid]
-  rw [hgame]
-  exact ⟨by simp [Game.succProbability], by simp, by simp [Game.succProbability]⟩
+    supp_cases hb [VSSScheme.equivocationGame, pedersenTrapdoorEquivocator]
+    exact decide_eq_true hvalid
+  have h1 := Game.succProbability_eq_one_of_support hsupp
+  exact ⟨h1, by rw [← Game.coe_succProbability, h1, NNReal.coe_one],
+    Game.advantage_eq_one_of_support (by decide) hsupp fun _ => (PMF.mem_support_pure_iff ..).mp⟩
 
 /-- Pedersen VSS is NOT unconditionally verifiable when `h = α • g` with `α ≠ 0` (its binding is
 strictly computational under `DiscreteLog`). -/
@@ -1055,18 +1053,10 @@ private example (params : Shamir.Params F Party) (g h : G) (s : F) :
         ⟨d.commit, ⟨Finset.univ, d.shares⟩, ⟨Finset.univ, d.shares⟩⟩
     Game.succProbability ((pedersenVSS params g h).equivocationGame honestAttempt) = 0 := by
   intro honestAttempt
-  have hgame : (pedersenVSS params g h).equivocationGame honestAttempt = PMF.pure false := by
-    classical
-    simp only [VSSScheme.equivocationGame, honestAttempt, PMF.map_comp]
-    have hfun : ((fun e => decide ((pedersenVSS params g h).EquivocationValid e)) ∘
-        fun d : Dealing Party (Fin (params.threshold + 1) → G) (Shamir.Pedersen.Share F) =>
-          ⟨d.commit, ⟨Finset.univ, d.shares⟩, ⟨Finset.univ, d.shares⟩⟩) = fun _ => false := by
-      funext d
-      simp [VSSScheme.EquivocationValid]
-    rw [hfun]
-    simp only [PMF.map, Function.comp_def, PMF.bind_const]
-  rw [hgame]
-  simp [Game.succProbability]
+  classical
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [VSSScheme.equivocationGame, honestAttempt] with ⟨_, ⟨d, -, rfl⟩, rfl⟩
+  simp [VSSScheme.EquivocationValid]
 
 /-- **Checked secret-recovery attack witness (`VSSScheme.secretRecoveryGame`, `= 1`)**: when the
 discrete logarithm in `G` with respect to `g` is inverted by `inv : G → F` (`inv (s • g) = s`),
@@ -1078,13 +1068,13 @@ theorem feldmanVSS_secretRecovery_eq_one_of_dlogOracle (params : Shamir.Params F
         (fun view => PMF.pure (inv (view.commit 0)))) = 1 ∧
       Pr[(feldmanVSS params g).secretRecoveryGame I
         (fun view => PMF.pure (inv (view.commit 0)))] = 1 := by
-  have hgame : (feldmanVSS params g).secretRecoveryGame I
-        (fun view => PMF.pure (inv (view.commit 0))) = PMF.pure true := by
-    classical
-    simp [VSSScheme.secretRecoveryGame, VSSScheme.coalitionView, feldmanVSS, PMF.map_comp,
-      PMF.bind_map, Function.comp_def, hinv, PMF.bind_const]
-  rw [hgame]
-  exact ⟨by simp [Game.succProbability], by simp⟩
+  have h1 : Game.succProbability ((feldmanVSS params g).secretRecoveryGame I
+      (fun view => PMF.pure (inv (view.commit 0)))) = 1 :=
+    Game.succProbability_eq_one_of_support fun b hb => by
+      classical
+      supp_cases hb [VSSScheme.secretRecoveryGame, VSSScheme.coalitionView, feldmanVSS]
+      simp [hinv]
+  exact ⟨h1, by rw [← Game.coe_succProbability, h1, NNReal.coe_one]⟩
 
 end AttackWitnesses
 

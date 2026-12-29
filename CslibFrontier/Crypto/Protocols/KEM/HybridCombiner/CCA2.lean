@@ -9,6 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Protocols.KEM.HybridCombiner
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Support
@@ -468,18 +470,11 @@ theorem succProbability_typedC2PRIExperiment_eq_zero_of_bind [DecidableEq CT] [D
         ∀ ct', ct' ≠ enc.1 → E.decaps keys.2 ct' ≠ some enc.2)
     (A : PK → SK → CT → K → ProbComp CT) :
     Experiment.succProbability (typedC2PRIExperiment E A) = 0 := by
-  have hEval : ProbComp.eval (typedC2PRIExperiment E A) = PMF.pure false := by
-    simp only [typedC2PRIExperiment, ProbComp.eval_bind, ProbComp.eval_pure]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun enc henc =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun ct' _ => ?_
-    have hfalse : isC2PRIWin E keys.2 enc.1 enc.2 ct' = false := by
-      by_contra hne
-      obtain ⟨hneCt, hdec⟩ := isC2PRIWin_eq_true_iff.mp (Bool.eq_true_of_not_eq_false hne)
-      exact hBind keys hkeys enc henc ct' hneCt hdec
-    simp only [hfalse]
-  simp only [Experiment.succProbability, hEval, Game.succProbability, PMF.pure_apply,
-    Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [typedC2PRIExperiment] with ⟨keys, hkeys, enc, henc, ct', -, rfl⟩
+  by_contra hne
+  obtain ⟨hneCt, hdec⟩ := isC2PRIWin_eq_true_iff.mp (Bool.eq_true_of_not_eq_false hne)
+  exact hBind keys hkeys enc henc ct' hneCt hdec
 
 end TypedC2PRI
 
@@ -909,16 +904,9 @@ private theorem flipHead_c2priWin (n : ℕ) :
 theorem typedConstKey_c2pri_succProbability_eq_one (n : ℕ) :
     Experiment.succProbability (typedC2PRIExperiment (constKeyWordKEM.toKEM n)
       fun _ _ ct _ => pure ((!(ct.headD false)) :: ct.tail)) = 1 := by
-  have hkg : (constKeyWordKEM.toKEM n).keyGen =
-      pure (List.replicate n false, List.replicate n false) := rfl
-  have henc : (constKeyWordKEM.toKEM n).encaps (List.replicate n false) =
-      pure (List.replicate (n + 1) false, List.replicate n false) := by
-    simp only [WordKEM.toKEM, constKeyWordKEM, map_pure]
-  have hEval : ProbComp.eval (typedC2PRIExperiment (constKeyWordKEM.toKEM n)
-      fun _ _ ct _ => pure ((!(ct.headD false)) :: ct.tail)) = PMF.pure true := by
-    simp only [typedC2PRIExperiment, hkg, henc, pure_bind, ProbComp.eval_pure, flipHead_c2priWin n]
-  simp only [Experiment.succProbability, hEval, Game.succProbability, PMF.pure_apply, ↓reduceIte,
-    ENNReal.toNNReal_one]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [typedC2PRIExperiment, WordKEM.toKEM, constKeyWordKEM]
+  exact flipHead_c2priWin n
 
 /-- **Checked negative witness for `typedC2PRIOracleExperiment` (success probability = 1)**. -/
 theorem typedConstKey_c2priOracle_succProbability_eq_one (n : ℕ) :
@@ -935,26 +923,18 @@ theorem typedConstKey_c2priOracle_succProbability_eq_one (n : ℕ) :
 /-- **Checked negative witness for `c2priGame` (success probability = 1)**. -/
 theorem succProbability_c2priGame_constKey_eq_one (n : ℕ) :
     Game.succProbability (ProbComp.eval (c2priGame constKeyWordKEM constKeyC2PRIAttack n)) = 1 := by
-  have hkg : constKeyWordKEM.keyGen n = pure (List.replicate n false, List.replicate n false) := rfl
-  have henc : constKeyWordKEM.encaps n (List.replicate n false) =
-      pure (List.replicate n false, List.replicate (n + 1) false) := rfl
-  have hEval : ProbComp.eval (c2priGame constKeyWordKEM constKeyC2PRIAttack n) = PMF.pure true := by
-    simp only [c2priGame, hkg, henc, constKeyC2PRIAttack, pure_bind, ProbComp.eval_pure,
-      flipHead_c2priWin n]
-  simp only [hEval, Game.succProbability, PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [c2priGame, constKeyWordKEM, constKeyC2PRIAttack]
+  exact flipHead_c2priWin n
 
 /-- **Checked negative witness for `c2priOracleGame` (success probability = 1)**. -/
 theorem succProbability_c2priOracleGame_constKey_eq_one (n : ℕ) :
     Game.succProbability
       (ProbComp.eval (c2priOracleGame constKeyWordKEM constKeyC2PRIOracleAttack n)) = 1 := by
-  have hkg : constKeyWordKEM.keyGen n = pure (List.replicate n false, List.replicate n false) := rfl
-  have henc : constKeyWordKEM.encaps n (List.replicate n false) =
-      pure (List.replicate n false, List.replicate (n + 1) false) := rfl
-  have hEval : ProbComp.eval (c2priOracleGame constKeyWordKEM constKeyC2PRIOracleAttack n) =
-      PMF.pure true := by
-    simp only [c2priOracleGame, hkg, henc, constKeyC2PRIOracleAttack, OracleComp.interpret_pure,
-      StateT.run_pure, pure_bind, ProbComp.eval_pure, flipHead_c2priWin n]
-  simp only [hEval, Game.succProbability, PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [c2priOracleGame, constKeyWordKEM, constKeyC2PRIOracleAttack,
+    OracleComp.interpret_pure, StateT.run_pure]
+  exact flipHead_c2priWin n
 
 /-- **Checked refutation of `WordKEM.C2PRI`** for `constKeyWordKEM`. -/
 theorem not_wordC2PRI_constKey : ¬ constKeyWordKEM.C2PRI := by
