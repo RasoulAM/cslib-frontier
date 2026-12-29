@@ -65,8 +65,15 @@ theorem IsERM.measure_pi_lt_error_le (D : Measure (α × β)) [IsProbabilityMeas
     Measure.pi (fun _ : Fin m => D)
         {S | optimalError D (H : Set (α → β)) + ENNReal.ofReal ε < error D (A S)} ≤
       H.card * ENNReal.ofReal (2 * Real.exp (-m * ε ^ 2 / 2)) := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · have hHne : H.Nonempty := by
+      obtain ⟨hmem, -⟩ := hA Fin.elim0
+      exact ⟨A Fin.elim0, Finset.mem_coe.1 hmem⟩
+    have hcard : (1 : ℝ≥0∞) ≤ H.card := by exact_mod_cast hHne.card_pos
+    exact prob_le_one.trans
+      (by simpa using mul_le_mul' hcard (by norm_num : (1 : ℝ≥0∞) ≤ ENNReal.ofReal 2))
   refine (measure_mono fun S hS => ?_).trans
-    ((measure_pi_not_isRepresentative_le D hH m (ε := ε / 2) (by positivity)).trans_eq ?_)
+    ((measure_pi_not_isRepresentative_le D hH m hm (ε := ε / 2) (by positivity)).trans_eq ?_)
   · exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
   · rw [show -2 * (m : ℝ) * (ε / 2) ^ 2 = -m * ε ^ 2 / 2 by ring]
 
@@ -81,8 +88,19 @@ theorem IsERM.measure_pi_lt_error_le_of_log_le (D : Measure (α × β)) [IsProba
     Measure.pi (fun _ : Fin m => D)
         {S | optimalError D (H : Set (α → β)) + ENNReal.ofReal ε < error D (A S)} ≤
       ENNReal.ofReal δ := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm0
+  · have hHne : H.Nonempty := by
+      obtain ⟨hmem, -⟩ := hA Fin.elim0
+      exact ⟨A Fin.elim0, Finset.mem_coe.1 hmem⟩
+    have hcard : (1 : ℝ) ≤ H.card := by exact_mod_cast hHne.card_pos
+    have hlog : Real.log (2 * H.card / δ) ≤ 0 := by linarith
+    have hdiv : 2 * (H.card : ℝ) / δ ≤ 1 := (Real.log_nonpos_iff (by positivity)).1 hlog
+    have hδ1 : 1 ≤ δ := by
+      rw [div_le_one hδ] at hdiv
+      linarith
+    exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal hδ1)
   refine (measure_mono fun S hS => ?_).trans
-    (measure_pi_not_isRepresentative_le_of_log_le D hH (ε := ε / 2) (by positivity) hδ ?_)
+    (measure_pi_not_isRepresentative_le_of_log_le D hH hm0 (ε := ε / 2) (by positivity) hδ ?_)
   · exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
   · rw [show 2 * (m : ℝ) * (ε / 2) ^ 2 = ε ^ 2 * m / 2 by ring]
     linarith

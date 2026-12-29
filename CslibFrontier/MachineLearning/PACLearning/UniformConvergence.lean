@@ -14,18 +14,20 @@ public import Mathlib.MeasureTheory.Constructions.Pi
 import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.Product.MapMeasure
-import Mathlib.Probability.ProbabilityMassFunction.Constructions
 
 /-! # Uniform convergence of empirical errors
 
-A labeled sample is *ε-representative* for a class `C` under a distribution `D` on `α × β` if the
-empirical error of every hypothesis of `C` on the sample is within `ε` of its true error
+A labeled sample `S` of size `m` is *ε-representative* for a class `C` under `D` on `α × β` if
+`0 < m`, `D` is a probability measure (`IsProbabilityMeasure D`), and the empirical error of every
+hypothesis of `C` on the sample is within `ε` of its true error
 [ShalevShwartzBenDavid2014, Definition 4.1]. For a single hypothesis, Hoeffding's inequality bounds
 the probability that `m` i.i.d. examples misestimate its error by `ε` by `2 exp (-2 m ε²)`
-[Hoeffding1963]. A union bound gives uniform convergence for a finite class
-[ShalevShwartzBenDavid2014, Section 4.2]. On an `ε / 2`-representative sample every empirical risk
-minimizer is within `ε` of the best error in the class [ShalevShwartzBenDavid2014, Lemma 4.2]. This
-is the agnostic route to PAC learning: no concept of the class needs to fit the distribution.
+[Hoeffding1963]. For `0 < m`, a union bound gives uniform convergence for a finite class with tail
+bound `|H| · 2 exp (-2 m ε²)` [ShalevShwartzBenDavid2014, Section 4.2]; the `0 < m` premise is
+necessary because for an empty hypothesis class `H = ∅` at `m = 0`, the failure event has mass `1`
+while the unguarded RHS is `0`. On an `ε / 2`-representative sample every empirical risk minimizer
+is within `ε` of the best error in the class [ShalevShwartzBenDavid2014, Lemma 4.2]. This is the
+agnostic route to PAC learning: no concept of the class needs to fit the distribution.
 
 The domain and label spaces are arbitrary measurable spaces. Each hypothesis needs a measurable
 misclassification set; `measurableSet_misclassified` supplies this for measurable hypotheses with
@@ -37,7 +39,8 @@ misclassification set. Uniform convergence for infinite classes of finite VC dim
 
 ## Main definitions
 
-- `IsRepresentative D C ε S`: the sample `S` is `ε`-representative for `C` under `D`.
+- `IsRepresentative D C ε S`: `0 < m`, `IsProbabilityMeasure D`, and the empirical error of every
+  `h ∈ C` on `S` is within `ε` of its true error under `D`.
 
 ## Main results
 
@@ -45,7 +48,8 @@ misclassification set. Uniform convergence for infinite classes of finite VC dim
   frequency of one measurable event.
 - `measure_pi_le_abs_empiricalMiscount_div_sub_error`: Hoeffding's inequality for the empirical
   error of one hypothesis.
-- `measure_pi_not_isRepresentative_le`: uniform convergence for a finite class.
+- `measure_pi_not_isRepresentative_le`: uniform convergence for a finite class for `0 < m` (and
+  sample-size form `measure_pi_not_isRepresentative_le_of_log_le`).
 - `IsRepresentative.error_le_optimalError_add`: ERM on an `ε / 2`-representative sample is
   `ε`-optimal.
 
@@ -65,12 +69,14 @@ namespace Cslib.MachineLearning.PACLearning
 
 variable {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] [DecidableEq β]
 
-/-- A labeled sample `S` is *ε-representative* for the class `C` under `D` if the empirical error
+/-- A labeled sample `S` of size `m` is *ε-representative* for the class `C` under `D` if `0 < m`,
+`D` is a probability measure (`IsProbabilityMeasure D`), and the empirical error
 `empiricalMiscount h S / m` of every `h ∈ C` is within `ε` of its true error
 [ShalevShwartzBenDavid2014, Definition 4.1]. -/
 @[expose] def IsRepresentative (D : Measure (α × β)) (C : ConceptClass α β) (ε : ℝ) {m : ℕ}
     (S : LabeledSample α β m) : Prop :=
-  ∀ h ∈ C, |(empiricalMiscount h S : ℝ) / m - (error D h).toReal| ≤ ε
+  0 < m ∧ IsProbabilityMeasure D ∧
+    ∀ h ∈ C, |(empiricalMiscount h S : ℝ) / m - (error D h).toReal| ≤ ε
 
 section Hoeffding
 
@@ -147,18 +153,20 @@ theorem measure_pi_le_abs_empiricalMiscount_div_sub_error (D : Measure (α × β
   simp only [hset] at h
   simpa only [hcount, error] using h
 
-/-- **Uniform convergence for a finite class** [ShalevShwartzBenDavid2014, Section 4.2]: `m` i.i.d.
-examples fail to be `ε`-representative for a finite class `H` with probability at most
-`|H| · 2 exp (-2 m ε²)`. -/
+/-- **Uniform convergence for a finite class** [ShalevShwartzBenDavid2014, Section 4.2]: for
+`0 < m`, `m` i.i.d. examples fail to be `ε`-representative for a finite class `H` with probability
+at most `|H| · 2 exp (-2 m ε²)`. The `0 < m` premise is necessary because for `H = ∅` at `m = 0`,
+the failure event has mass `1` while the unguarded RHS is `0`. -/
 theorem measure_pi_not_isRepresentative_le (D : Measure (α × β)) [IsProbabilityMeasure D]
     {H : Finset (α → β)} (hH : ∀ h ∈ H, MeasurableSet {p : α × β | h p.1 ≠ p.2})
-    (m : ℕ) {ε : ℝ} (hε : 0 ≤ ε) :
+    (m : ℕ) (hm : 0 < m) {ε : ℝ} (hε : 0 ≤ ε) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D (H : Set (α → β)) ε S} ≤
       H.card * ENNReal.ofReal (2 * Real.exp (-2 * m * ε ^ 2)) := by
   have hsub : {S : LabeledSample α β m | ¬ IsRepresentative D (H : Set (α → β)) ε S} ⊆
       ⋃ h ∈ H, {S | ε ≤ |(empiricalMiscount h S : ℝ) / m - (error D h).toReal|} := by
     intro S hS
-    simp only [IsRepresentative, Finset.mem_coe, not_forall, not_le, Set.mem_ofPred_eq] at hS
+    simp only [IsRepresentative, hm, ‹IsProbabilityMeasure D›, true_and, Finset.mem_coe, not_forall,
+      not_le, Set.mem_ofPred_eq] at hS
     obtain ⟨h, hh, hlt⟩ := hS
     exact Set.mem_biUnion hh hlt.le
   refine (measure_mono hsub).trans ((measure_biUnion_finset_le _ _).trans ?_)
@@ -170,16 +178,16 @@ theorem measure_pi_not_isRepresentative_le (D : Measure (α × β)) [IsProbabili
     _ = H.card * ENNReal.ofReal (2 * Real.exp (-2 * m * ε ^ 2)) := by
         rw [Finset.sum_const, nsmul_eq_mul]
 
-/-- **Uniform convergence for a finite class**, sample-size form: `m` i.i.d. examples fail to be
-`ε`-representative for a finite class `H` with probability at most `δ` once
+/-- **Uniform convergence for a finite class**, sample-size form: `m > 0` i.i.d. examples fail to
+be `ε`-representative for a finite class `H` with probability at most `δ` once
 `log (2 |H| / δ) ≤ 2 m ε²`. -/
 theorem measure_pi_not_isRepresentative_le_of_log_le (D : Measure (α × β))
     [IsProbabilityMeasure D] {H : Finset (α → β)}
-    (hH : ∀ h ∈ H, MeasurableSet {p : α × β | h p.1 ≠ p.2}) {m : ℕ} {ε δ : ℝ} (hε : 0 ≤ ε)
-    (hδ : 0 < δ) (hm : Real.log (2 * H.card / δ) ≤ 2 * m * ε ^ 2) :
+    (hH : ∀ h ∈ H, MeasurableSet {p : α × β | h p.1 ≠ p.2}) {m : ℕ} (hm0 : 0 < m) {ε δ : ℝ}
+    (hε : 0 ≤ ε) (hδ : 0 < δ) (hm : Real.log (2 * H.card / δ) ≤ 2 * m * ε ^ 2) :
     Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D (H : Set (α → β)) ε S} ≤
       ENNReal.ofReal δ := by
-  refine (measure_pi_not_isRepresentative_le D hH m hε).trans ?_
+  refine (measure_pi_not_isRepresentative_le D hH m hm0 hε).trans ?_
   rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg _)]
   refine ENNReal.ofReal_le_ofReal ?_
   rcases Nat.eq_zero_or_pos H.card with h0 | hn
@@ -197,10 +205,11 @@ theorem measure_pi_not_isRepresentative_le_of_log_le (D : Measure (α × β))
 /-- **ERM on a representative sample** [ShalevShwartzBenDavid2014, Lemma 4.2]: on an
 `ε / 2`-representative sample for `C`, every empirical risk minimizer for `C` outputs a hypothesis
 whose error is at most `optimalError D C + ε`. The class need not be finite. -/
-theorem IsRepresentative.error_le_optimalError_add {D : Measure (α × β)} [IsProbabilityMeasure D]
+theorem IsRepresentative.error_le_optimalError_add {D : Measure (α × β)}
     {C : ConceptClass α β} {m : ℕ} {A : Learner α β m} (hA : IsERM A C) {S : LabeledSample α β m}
     {ε : ℝ} (hS : IsRepresentative D C (ε / 2) S) :
     error D (A S) ≤ optimalError D C + ENNReal.ofReal ε := by
+  have : IsProbabilityMeasure D := hS.2.1
   obtain ⟨hAC, hmin⟩ := hA S
   simp only [optimalError, ENNReal.iInf_add, le_iInf_iff]
   intro h hh
@@ -209,12 +218,13 @@ theorem IsRepresentative.error_le_optimalError_add {D : Measure (α × β)} [IsP
     exact_mod_cast hmin h hh
   have hfin (g : α → β) : error D g ≠ ⊤ := measure_ne_top _ _
   rw [← ENNReal.ofReal_toReal (hfin (A S)), ← ENNReal.ofReal_toReal (hfin h),
-    ← ENNReal.ofReal_add ENNReal.toReal_nonneg (by linarith [(abs_nonneg _).trans (hS h hh)])]
-  exact ENNReal.ofReal_le_ofReal (by linarith [(abs_le.1 (hS _ hAC)).1, (abs_le.1 (hS h hh)).2])
+    ← ENNReal.ofReal_add ENNReal.toReal_nonneg (by linarith [(abs_nonneg _).trans (hS.2.2 h hh)])]
+  exact ENNReal.ofReal_le_ofReal
+    (by linarith [(abs_le.1 (hS.2.2 _ hAC)).1, (abs_le.1 (hS.2.2 h hh)).2])
 
 /-- An `ε`-representative sample is `ε'`-representative for every `ε' ≥ ε`. -/
 theorem IsRepresentative.mono {D : Measure (α × β)} {C : ConceptClass α β} {ε ε' : ℝ} {m : ℕ}
     {S : LabeledSample α β m} (hS : IsRepresentative D C ε S) (hε : ε ≤ ε') :
-    IsRepresentative D C ε' S := fun h hh => (hS h hh).trans hε
+    IsRepresentative D C ε' S := ⟨hS.1, hS.2.1, fun h hh => (hS.2.2 h hh).trans hε⟩
 
 end Cslib.MachineLearning.PACLearning

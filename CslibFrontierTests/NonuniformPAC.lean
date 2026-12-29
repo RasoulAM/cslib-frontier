@@ -341,7 +341,7 @@ theorem hasUniformConvergence_thresholdPrefix (n : ℕ) :
   refine ⟨Nat.ceil (Real.log (2 * F.card / δ) / (2 * ε ^ 2)) + 1, fun m hm D _ _ => ?_⟩
   rw [← hF]
   refine measure_pi_not_isRepresentative_le_of_log_le D
-    (fun h _ => measurableSet_misclassified_nat h) hε.le hδ ?_
+    (fun h _ => measurableSet_misclassified_nat h) (by omega) hε.le hδ ?_
   have hceil : Real.log (2 * F.card / δ) / (2 * ε ^ 2) ≤ m :=
     (Nat.le_ceil _).trans (by exact_mod_cast Nat.le_of_succ_le hm)
   exact ((div_le_iff₀ (by positivity)).1 hceil).trans_eq (by ring)
@@ -380,10 +380,8 @@ private theorem measure_pi_bernoulliZero_allTrue_pos {p : ℝ≥0} (hp0 : 0 < p)
 
 private theorem ucRate_le_one_test (H : ConceptClass ℕ Bool) (m : ℕ) (δ : ℝ) :
     ucRate H Set.univ m δ ≤ 1 :=
-  csInf_le ⟨0, fun _ h => h.1⟩ ⟨zero_le_one, fun D _ _ => by
-    have hemp : {S : LabeledSample ℕ Bool m | ¬ IsRepresentative D H 1 S} = ∅ :=
-      Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D H S)
-    simp only [hemp, measure_empty, zero_le]⟩
+  csInf_le ⟨0, fun _ h => h.elim (fun heq => heq ▸ zero_le_one) fun h => h.1⟩
+    (Set.mem_union_left _ rfl)
 
 /-- **Non-UC class returns `⊤`**: `ucSampleComplexity finsetIndicators Set.univ (1 / 2) (1 / 2) = ⊤`
 because for any sample size `m`, under the uniform measure on `{(0, false), ..., (2m, false)}`,
@@ -438,7 +436,7 @@ example : ucSampleComplexity finsetIndicators Set.univ (1 / 2) (1 / 2) = ⊤ := 
       have hcast : (m + 1 : ℝ) ≤ s.card := by exact_mod_cast hscard
       have hNcast : (N : ℝ) = 2 * m + 1 := by exact_mod_cast (rfl : N = 2 * m + 1)
       linarith
-    have hbd := hrep h ⟨s, rfl⟩
+    have hbd := hrep.2.2 h ⟨s, rfl⟩
     rw [hmis, Nat.cast_zero, zero_div, zero_sub, abs_neg,
       abs_of_nonneg ENNReal.toReal_nonneg] at hbd
     linarith
@@ -471,7 +469,7 @@ example : (∀ δ ≤ 0, ucSampleComplexity (thresholdPrefix 0) Set.univ (1 / 4)
       intro hrep
       have hmis : empiricalMiscount (threshold 0) S₀ = 0 := by
         simp [empiricalMiscount, threshold, S₀]
-      have hbd := hrep (threshold 0) ⟨0, le_rfl, rfl⟩
+      have hbd := hrep.2.2 (threshold 0) ⟨0, le_rfl, rfl⟩
       rw [hmis, Nat.cast_zero, zero_div, herr] at hbd
       norm_num at hbd
     have hpos : (0 : ℝ≥0∞) < Measure.pi (fun _ : Fin m => bernoulliZero half) {S₀} :=
@@ -486,7 +484,7 @@ example : (∀ δ ≤ 0, ucSampleComplexity (thresholdPrefix 0) Set.univ (1 / 4)
         {S : LabeledSample ℕ Bool m |
           ¬ IsRepresentative (bernoulliZero half) (thresholdPrefix 0) 0 S} := by
       intro S _ hrep
-      have hbd := hrep (threshold 0) ⟨0, le_rfl, rfl⟩
+      have hbd := hrep.2.2 (threshold 0) ⟨0, le_rfl, rfl⟩
       rw [herr, abs_nonpos_iff, sub_eq_zero, div_eq_iff (by positivity : (m : ℝ) ≠ 0)] at hbd
       have heq : 2 * empiricalMiscount (threshold 0) S = 2 * m₀ + 1 := by
         exact_mod_cast (by linarith : (2 : ℝ) * empiricalMiscount (threshold 0) S = m)
@@ -505,28 +503,15 @@ and at every `m : ℕ` for every `δ ≤ 0` (witnessed by `bernoulliZero ((1 - �
 example : (∀ δ < (1 : ℝ), ucRate (thresholdPrefix 0) Set.univ 0 δ = 1) ∧
     (∀ (m : ℕ) (δ : ℝ), δ ≤ 0 → ucRate (thresholdPrefix 0) Set.univ m δ = 1) := by
   refine ⟨fun δ hδ => le_antisymm (ucRate_le_one_test _ _ _) (le_csInf
-    ⟨1, zero_le_one, fun D _ _ => by
-      have hemp :
-          {S : LabeledSample ℕ Bool 0 | ¬ IsRepresentative D (thresholdPrefix 0) 1 S} = ∅ :=
-        Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D _ S)
-      simp only [hemp, measure_empty, zero_le]⟩ fun ε ⟨_, hε⟩ => ?_),
+    ⟨1, Set.mem_union_left _ rfl⟩ fun ε hε => hε.elim (fun heq => heq ▸ le_rfl) fun ⟨_, hε⟩ => ?_),
     fun m δ hδ => le_antisymm (ucRate_le_one_test _ _ _) (le_csInf
-      ⟨1, zero_le_one, fun D _ _ => by
-        have hemp :
-            {S : LabeledSample ℕ Bool m | ¬ IsRepresentative D (thresholdPrefix 0) 1 S} = ∅ :=
-          Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D _ S)
-        simp only [hemp, measure_empty, zero_le]⟩ fun ε ⟨hε0, hε⟩ => ?_)⟩
+      ⟨1, Set.mem_union_left _ rfl⟩ fun ε hε =>
+        hε.elim (fun heq => heq ▸ le_rfl) fun ⟨hε0, hε⟩ => ?_)⟩
   · by_contra hlt
-    push Not at hlt
     have hsub : Set.univ ⊆
         {S : LabeledSample ℕ Bool 0 |
-          ¬ IsRepresentative (Measure.dirac (0, false)) (thresholdPrefix 0) ε S} := by
-      intro S _ hrep
-      have hbd := hrep (threshold 0) ⟨0, le_rfl, rfl⟩
-      have herr : error (Measure.dirac (0, false)) (threshold 0) = 1 := by
-        simp [error, threshold]
-      rw [herr, ENNReal.toReal_one, Nat.cast_zero, div_zero, zero_sub, abs_neg, abs_one] at hbd
-      linarith
+          ¬ IsRepresentative (Measure.dirac (0, false)) (thresholdPrefix 0) ε S} :=
+      fun _ _ hrep => Nat.lt_irrefl 0 hrep.1
     have h1 : (1 : ℝ≥0∞) ≤ ENNReal.ofReal δ := by
       have := (measure_mono hsub).trans (hε (Measure.dirac (0, false)) (Set.mem_univ _))
       rwa [measure_univ] at this
@@ -545,7 +530,7 @@ example : (∀ δ < (1 : ℝ), ucRate (thresholdPrefix 0) Set.univ 0 δ = 1) ∧
       intro hrep
       have hmis : empiricalMiscount (threshold 0) S₀ = 0 := by
         simp [empiricalMiscount, threshold, S₀]
-      have hbd := hrep (threshold 0) ⟨0, le_rfl, rfl⟩
+      have hbd := hrep.2.2 (threshold 0) ⟨0, le_rfl, rfl⟩
       have herr : (error (bernoulliZero p) (threshold 0)).toReal = 1 - (p : ℝ) := by
         rw [error_bernoulliZero_threshold_zero,
           ENNReal.toReal_sub_of_le (by exact_mod_cast hp1) ENNReal.one_ne_top,
@@ -592,7 +577,7 @@ example :
       simp [thresholdPrefix]
     rw [← hsing]
     refine measure_pi_not_isRepresentative_le_of_log_le D
-      (H := {threshold 0}) (fun h _ => measurableSet_misclassified_nat h)
+      (H := {threshold 0}) (fun h _ => measurableSet_misclassified_nat h) (by omega)
       (by norm_num) (by positivity) ?_
     have hceil : Real.log (2 / (6 * (1 / 20 : ℝ) / (Real.pi * ((0 : ℕ) + 1)) ^ 2)) /
         (2 * ((1 / 10 : ℝ) / 2) ^ 2) ≤ m :=

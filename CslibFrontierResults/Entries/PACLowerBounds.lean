@@ -73,28 +73,23 @@ register_result "multiclass-pac-fundamental-theorem" where
     isPACLearnable_realizableDistributions_iff_hasFiniteNatarajanDim,
     isPACLearnable_univ_iff_hasFiniteNatarajanDim
   ]
-  review := .agentReviewed
-  reviewNote := "Independent agent source and statement audit by reviewer-t1-1c-shard7 on \
-    2026-12-11 at commit 6234d7e3c2 (not human review). Checked all seven registered theorems \
-    and section typeclass hypotheses ([Countable α] [Finite β] [Nonempty β], guarded \
-    rsampleComplexity Nonempty witnesses) against ShalevShwartzBenDavid2014 HUJI open PDF \
-    (https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/understanding-machine-learning-theory-algorithms.pdf, \
-    449 pp., SHA-256 5ad0c69c), §29.2 Theorem 29.3 (and §29.1 Defs. 29.1–29.2 for shattering \
-    and Natarajan dimension, HUJI PDF p. 403; CUP print pagination may differ per title-page \
-    notice). Paywalled historical references \
-    Natarajan1989 and BenDavidCesaBianchiHausslerLong1995 were not inspected and are credited in \
-    scope rather than sources."
+  review := .recorded
+  reviewNote := "Reset to recorded after strengthening IsRepresentative (used by \
+    HasUniformConvergence in tfae_hasFiniteNatarajanDim) with explicit 0 < m and \
+    IsProbabilityMeasure D guards in UniformConvergence.lean; pending separate-context delta \
+    primary-source review."
   scope := "Multiclass realizable Ω((d + log(1 / δ)) / ε) and agnostic \
     Ω((d + log(1 / δ)) / ε²) lower bounds (lower-bound halves of ShalevShwartzBenDavid2014 \
-    Theorem 29.3(2)–(3), with Natarajan shattering and dimension from §29.1 Defs. 29.1–29.2) via \
+    Theorem 29.3(2)-(3), with Natarajan shattering and dimension from §29.1 Defs. 29.1-29.2) via \
     reduction from Natarajan-shattered sets to binary learning on arbitrary spaces with \
     [MeasurableSingletonClass α] [MeasurableSingletonClass β], together with the qualitative \
     6-way multiclass fundamental theorem analogous to binary Theorem 6.7 \
-    (tfae_hasFiniteNatarajanDim, \
-    isPACLearnable_realizableDistributions_iff_hasFiniteNatarajanDim, \
+    (tfae_hasFiniteNatarajanDim, where HasUniformConvergence uses IsRepresentative requiring \
+    0 < m and IsProbabilityMeasure D; \
+    isPACLearnable_realizableDistributions_iff_hasFiniteNatarajanDim; \
     isPACLearnable_univ_iff_hasFiniteNatarajanDim) restricted to countable domains [Countable α] \
     with finite nonempty label sets [Finite β] [Nonempty β]; quantitative upper bounds of \
-    Theorem 29.3(1)–(3), the uniform-convergence lower bound of part (1), uncountable-domain \
+    Theorem 29.3(1)-(3), the uniform-convergence lower bound of part (1), uncountable-domain \
     upper bounds/equivalence (#5084), and infinite-label DS dimension are not claimed here. \
     Paywalled historical origins Natarajan1989 and BenDavidCesaBianchiHausslerLong1995 are \
     credited here."

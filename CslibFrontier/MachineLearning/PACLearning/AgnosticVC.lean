@@ -73,9 +73,19 @@ theorem IsERM.measure_pi_lt_error_le_growthFunction (D : Measure (α × Bool))
     (hA : IsERM A C) {ε : ℝ} (hε : 0 ≤ ε) :
     Measure.pi (fun _ : Fin m => D) {S | optimalError D C + ENNReal.ofReal ε < error D (A S)} ≤
       ENNReal.ofReal (4 * growthFunction C (m + m) * Real.exp (-(m * ε ^ 2 / 32))) := by
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · obtain ⟨hmem, -⟩ := hA Fin.elim0
+    have hgf : (1 : ℝ) ≤ growthFunction C 0 := mod_cast
+      (((Set.ncard_pos (Set.toFinite _)).2
+        ⟨fun i => (A Fin.elim0) (Fin.elim0 i),
+          mem_restriction.2 ⟨A Fin.elim0, hmem, fun _ => rfl⟩⟩).trans_le
+        (ncard_restriction_le_growthFunction C Fin.elim0))
+    exact prob_le_one.trans (ENNReal.ofReal_one ▸ ENNReal.ofReal_le_ofReal (by
+      simp only [Nat.add_zero, Nat.cast_zero, zero_mul, zero_div, neg_zero, Real.exp_zero, mul_one]
+      linarith))
   refine (measure_mono fun S hS => ?_).trans
-    ((measure_pi_not_isRepresentative_le_growthFunction D C m (ε := ε / 2) (by positivity)).trans_eq
-      ?_)
+    ((measure_pi_not_isRepresentative_le_growthFunction D C m hm (ε := ε / 2)
+      (by positivity)).trans_eq ?_)
   · exact fun hrep => (not_le.2 hS) (hrep.error_le_optimalError_add hA)
   · rw [show (m : ℝ) * (ε / 2) ^ 2 / 8 = m * ε ^ 2 / 32 by ring]
 

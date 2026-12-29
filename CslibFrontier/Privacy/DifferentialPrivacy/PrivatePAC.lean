@@ -288,7 +288,7 @@ private theorem privateERM_toOuterMeasure_gt_error_le_of_isRepresentative
   have hopt_eq : optimalError D (H : Set (α → β)) = error D hstar :=
     le_antisymm (iInf₂_le hstar hhstarH) (le_iInf₂ hhstar_min)
   have hfin (g : α → β) : error D g ≠ ⊤ := measure_ne_top D _
-  have hα₁ : 0 ≤ α₁ := (abs_nonneg _).trans (hS hstar hhstarH)
+  have hα₁ : 0 ≤ α₁ := (abs_nonneg _).trans (hS.2.2 hstar hhstarH)
   have hm_pos : (0 : ℝ) < m := Nat.cast_pos.mpr hm
   have hexp_bound := exponentialMechanism_toOuterMeasure_utility_le_opt_sub_log_card
     (u := fun (S : LabeledSample α β m) (h : H) => privateERMUtility S h.val)
@@ -305,8 +305,8 @@ private theorem privateERM_toOuterMeasure_gt_error_le_of_isRepresentative
     have hnonneg : 0 ≤ 2 * α₁ + α₂ := by linarith
     ennreal_to_real at hh
     linarith
-  have hrep_h := (abs_le.mp (hS h.val h.property)).1
-  have hrep_star := (abs_le.mp (hS hstar hhstarH)).2
+  have hrep_h := (abs_le.mp (hS.2.2 h.val h.property)).1
+  have hrep_star := (abs_le.mp (hS.2.2 hstar hhstarH)).2
   have hgap_div :
       α₂ < (empiricalMiscount h.val S : ℝ) / m - (empiricalMiscount hstar S : ℝ) / m := by
     linarith
@@ -442,8 +442,8 @@ theorem isPrivatePACLearner_privateERM_of_finite
   push Not at htriv
   obtain ⟨hβ1, _⟩ := htriv
   obtain ⟨hm, hα, hε_pos⟩ := pos_of_dp_budget hH hβ hβ1 hε hm_dp
-  have huc := measure_pi_not_isRepresentative_le_of_log_le D hmeas
-    (m := m) (ε := α_err / 4) (δ := β_conf / 2) (by positivity) (by positivity) (by
+  have huc := measure_pi_not_isRepresentative_le_of_log_le D hmeas hm
+    (ε := α_err / 4) (δ := β_conf / 2) (by positivity) (by positivity) (by
       rw [show 2 * (H.card : ℝ) / (β_conf / 2) = 4 * H.card / β_conf by
         field_simp [hβ.ne']; ring]
       linarith [show 2 * (m : ℝ) * (α_err / 4) ^ 2 = α_err ^ 2 * m / 8 by ring])

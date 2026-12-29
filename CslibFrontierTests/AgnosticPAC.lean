@@ -5,12 +5,14 @@ Authors: Samuel Schlesinger
 -/
 
 import CslibFrontier.MachineLearning.PACLearning.AgnosticFiniteClass
+import CslibFrontier.MachineLearning.PACLearning.EpsilonApproximation
 import CslibFrontierTests.RealizablePAC
 
-/-! Checks for agnostic PAC learning of finite classes: a noisy distribution that no class
-realizes but under which the two constant hypotheses have optimal error `1 / 2`; a sample that is
-exactly representative and samples that are not; and the agnostic Occam bound for the constants
-with explicit parameters, together with a matching check that zero examples do not suffice. -/
+/-! Checks for agnostic PAC learning of finite classes and ε-approximations: a noisy distribution
+that no class realizes but under which the two constant hypotheses have optimal error `1 / 2`;
+positive and negative witnesses for `IsRepresentative` and `IsEpsApprox` (including empty-sample
+and infinite-measure rejections); and the agnostic Occam bound for the constants with explicit
+parameters, together with a matching check that zero examples do not suffice. -/
 
 namespace CslibFrontierTests.AgnosticPAC
 
@@ -52,7 +54,7 @@ theorem optimalError_noisy_constants :
 /-- The sample that sees both labels of `false` estimates the error of each constant exactly. -/
 example : IsRepresentative noisy (constants : Set (Bool → Bool)) 0
     (![(false, true), (false, false)] : LabeledSample Bool Bool 2) := by
-  intro h hh
+  refine ⟨by decide, inferInstance, fun h hh => ?_⟩
   simp only [constants, Finset.coe_insert, Finset.coe_singleton, Set.mem_insert_iff,
     Set.mem_singleton_iff] at hh
   have hS (b : Bool) : empiricalMiscount (fun _ => b)
@@ -67,13 +69,74 @@ error is `0` or `1`, while the true error is `1 / 2`. -/
 example (S : LabeledSample Bool Bool 1) :
     ¬ IsRepresentative noisy (constants : Set (Bool → Bool)) (1 / 4) S := by
   intro hS
-  have h := hS _ (const_mem_constants true)
+  have h := hS.2.2 _ (const_mem_constants true)
   rw [error_noisy] at h
   have hle : empiricalMiscount (fun _ => true) S ≤ 1 :=
     (Finset.card_filter_le _ _).trans_eq (by simp)
   interval_cases hk : empiricalMiscount (fun _ => true) S <;>
     · rw [abs_le] at h
       norm_num at h
+
+/-- An empty sample (`m = 0`) is never representative, even on a probability measure and at
+tolerance `1`. -/
+example : ¬ IsRepresentative noisy (constants : Set (Bool → Bool)) 1
+    (Fin.elim0 : LabeledSample Bool Bool 0) :=
+  fun hS => Nat.lt_irrefl 0 hS.1
+
+/-- An infinite counting measure fails `IsRepresentative` even on a nonempty sample whose empirical
+miscount is `0` and whose `ENNReal.toReal` error is `0`. -/
+example :
+    ¬ IsRepresentative ((Measure.count : Measure ℕ).map fun n => (n, true))
+      ({fun n : ℕ => decide (n = 0)} : ConceptClass ℕ Bool) 0
+      (fun _ : Fin 1 => (0, true)) := by
+  intro hS
+  have hprob : ((Measure.count : Measure ℕ).map fun n => (n, true)) Set.univ = 1 :=
+    hS.2.1.measure_univ
+  rw [Measure.map_apply (measurable_of_countable _) MeasurableSet.univ, Set.preimage_univ,
+    Measure.count_apply_infinite Set.infinite_univ] at hprob
+  exact ENNReal.top_ne_one hprob
+
+/-! ### ε-approximations -/
+
+/-- The fair Bernoulli probability measure on `Bool`. -/
+noncomputable def fairBool : Measure Bool :=
+  (2⁻¹ : ℝ≥0∞) • Measure.dirac true + (2⁻¹ : ℝ≥0∞) • Measure.dirac false
+
+instance : IsProbabilityMeasure fairBool := by
+  constructor
+  simp only [fairBool, add_apply, smul_apply, measure_univ, smul_eq_mul, mul_one]
+  exact ENNReal.inv_two_add_inv_two
+
+/-- On `fairBool`, the balanced 2-point sample is a `1 / 4`-approximation for `{id}`. -/
+example : IsEpsApprox fairBool ({id} : ConceptClass Bool Bool) (1 / 4)
+    (![true, false] : Fin 2 → Bool) := by
+  refine ⟨by decide, inferInstance, fun g hg => ?_⟩
+  rcases Set.mem_singleton_iff.1 hg with rfl
+  have hcard :
+      (Finset.univ.filter fun i : Fin 2 => (![true, false] : Fin 2 → Bool) i = true).card = 1 := by
+    decide
+  have hmeas : fairBool {z : Bool | z = true} = 2⁻¹ := by
+    simp [fairBool]
+  simp only [id_eq]
+  rw [hcard, hmeas]
+  norm_num
+
+/-- An empty sample (`m = 0`) is never an ε-approximation, even on a probability measure and at
+tolerance `1`. -/
+example : ¬ IsEpsApprox fairBool ({id} : ConceptClass Bool Bool) 1
+    (Fin.elim0 : Fin 0 → Bool) :=
+  fun hS => Nat.lt_irrefl 0 hS.1
+
+/-- An infinite counting measure fails `IsEpsApprox` even on a nonempty sample whose empirical hit
+count is `0` and whose `ENNReal.toReal` measure is `0`. -/
+example :
+    ¬ IsEpsApprox (Measure.count : Measure ℕ)
+      ({fun n : ℕ => decide (1 ≤ n)} : ConceptClass ℕ Bool) (1 / 2)
+      (fun _ : Fin 1 => (0 : ℕ)) := by
+  intro hS
+  have hprob : (Measure.count : Measure ℕ) Set.univ = 1 := hS.2.1.measure_univ
+  rw [Measure.count_apply_infinite Set.infinite_univ] at hprob
+  exact ENNReal.top_ne_one hprob
 
 /-! ### The agnostic Occam bound -/
 

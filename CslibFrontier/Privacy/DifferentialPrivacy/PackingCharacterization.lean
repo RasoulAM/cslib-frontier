@@ -19,7 +19,6 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.Convex.Combination
 
 /-!
 # Packing lower bounds for non-redundant queries and packing characterization of pure DP
@@ -602,7 +601,7 @@ theorem exists_dataset_approx_mem_queryPolytope {q : Q → X → Bool} {d m : �
       _ = ∑ v ∈ V, w v * v j := Finset.sum_coe_sort V (fun v => w v * v j)
       _ = (∑ v ∈ V, w v • v) j := by simp [Finset.sum_apply]
       _ = a j := congrFun hcm j
-  simpa only [countingQueryVec, qV, Fintype.card_fin, hmeas] using hz (qV j) ⟨j, rfl⟩
+  simpa only [countingQueryVec, qV, Fintype.card_fin, hmeas] using hz.2.2 (qV j) ⟨j, rfl⟩
 
 /-- **Padded-approximation packing step** ([Vadhan2016, §5.2, Theorem 5.15(1) proof, p. 45]):
 given a finite strictly `β`-separated set `S ⊆ Q → ℝ` where every `a ∈ S` is approximated within

@@ -31,9 +31,9 @@ measured against `optimalError D C`.
 A countable union `⋃ i, H i` of classes with uniform convergence rates `ε i m δ → 0` is
 nonuniformly learnable by a single `(ε, δ)`-independent SRM rule (`isNonuniformLearnable_iUnion`)
 using a diagonalized confidence schedule `δ_m → 0` [ShalevShwartzBenDavid2014, Theorem 7.3], and
-for a fixed confidence `δ` any SRM rule with pointwise minimal uniform-convergence penalties
-`ucRate` achieves excess risk at most `ε` over every `h ∈ H n` with probability at least `1 - δ`
-whenever `m^{UC}_{H n}(ε / 2, 6 δ / (π (n + 1))²) ≤ m` under the 0-indexed Basel weighting
+for a fixed confidence `δ` any SRM rule with uniform-convergence penalties `ucRate` (pointwise
+minimal for `m > 0`) achieves excess risk at most `ε` over every `h ∈ H n` with probability at least
+`1 - δ` whenever `m^{UC}_{H n}(ε / 2, 6 δ / (π (n + 1))²) ≤ m` under the 0-indexed Basel weighting
 `Weighting.basel` [ShalevShwartzBenDavid2014, Theorem 7.5, pp. 87-88]
 (`IsSRM.measure_pi_lt_error_le_of_ucSampleComplexity_le`, `IsSRM.measure_pi_lt_error_le_basel`,
 `exists_srm_nonuniform_rate_basel`). In particular every countable class whose hypotheses have
@@ -351,9 +351,10 @@ theorem HasUniformConvergence.ucSampleComplexity_lt_top [DecidableEq β]
     {ε δ : ℝ} (hε0 : 0 < ε) (hδ0 : 0 < δ) :
     ucSampleComplexity H 𝒟 ε δ < ⊤ := by
   by_cases hε1 : 1 ≤ ε
-  · refine lt_of_le_of_lt (iInf₂_le 1 ⟨one_pos, fun m _ D _ _ => ?_⟩) (ENat.natCast_lt_top 1)
+  · refine lt_of_le_of_lt (iInf₂_le 1 ⟨one_pos, fun m hm D _ _ => ?_⟩) (ENat.natCast_lt_top 1)
     have hemp : {S : LabeledSample α β m | ¬ IsRepresentative D H ε S} = ∅ :=
-      Set.eq_empty_of_forall_notMem fun S hS => hS ((isRepresentative_one D H S).mono hε1)
+      Set.eq_empty_of_forall_notMem fun S hS =>
+        hS ((isRepresentative_one D H (lt_of_lt_of_le one_pos hm) S).mono hε1)
     simp only [hemp, measure_empty, zero_le]
   · by_cases hδ1 : 1 ≤ δ
     · refine lt_of_le_of_lt (iInf₂_le 1 ⟨one_pos, fun m _ D _ _ => ?_⟩) (ENat.natCast_lt_top 1)
@@ -377,7 +378,8 @@ theorem HasUniformConvergence.exists_hasUniformConvergenceRate [DecidableEq β]
   obtain ⟨m₀, hm₀⟩ := ENat.ne_top_iff_exists.mp
     (hH.ucSampleComplexity_lt_top (half_pos hη) hδ).ne
   refine ⟨m₀, fun m hm => ?_⟩
-  have hnonneg : 0 ≤ ucRate H 𝒟 m δ := Real.sInf_nonneg fun _ h => h.1
+  have hnonneg : 0 ≤ ucRate H 𝒟 m δ :=
+    Real.sInf_nonneg fun _ h => h.elim (fun heq => heq ▸ zero_le_one) fun h => h.1
   rw [Real.dist_eq, sub_zero, abs_of_nonneg hnonneg]
   refine (ucRate_le_of_ucSampleComplexity_le (half_pos hη).le ?_).trans_lt (half_lt_self hη)
   exact hm₀ ▸ Nat.cast_le.mpr hm
