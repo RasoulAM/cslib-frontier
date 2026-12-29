@@ -472,13 +472,17 @@ register_result "sh-max-lin-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.maxLin_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.maxLin_widthThree_approximation_power_lower_bounds,
+    Cslib.Complexity.maxLin_approximation_power_lower_bounds
+  ]
   scope := "For any retained fraction ρ > 1 − 1/(3 · 2^77) and power 0 < p < 1, SH rules out \
     an algorithm returning an assignment satisfying at least ρ times the optimum number of \
     equations in time 2^O((m + 1)^p) times a polynomial in the binary input length. Randomized \
     SH gives the same bound with failure probability at most one third. The output bits follow \
     the distinct occurring labels, m counts equations with repetitions, and the worst-case \
-    seeded clock includes seed preparation."
+    seeded clock includes seed preparation. The same bound holds when the approximation \
+    guarantee is required only for systems with at most three occurrences per equation."
 
 register_result "sh-gap-max-two-sat" where
   title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"

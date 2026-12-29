@@ -306,8 +306,12 @@ open Cslib.Complexity Cslib.Logic.PL
 defaults the second coordinate to false. -/
 example :
     let F : XORSAT.System := [⟨[2 ^ 128, 2 ^ 128, 7], true⟩, ⟨[2 ^ 128], true⟩]
-    F.countSat (XORSAT.assignment F [true, true]) = 2 ∧
-      F.countSat (XORSAT.assignment F [true]) = 1 := by decide
+    (∀ e ∈ F, e.vars.length ≤ 3) ∧
+      F.countSat (XORSAT.assignment F [true, true]) = 2 ∧
+      F.countSat (XORSAT.assignment F [true]) = 1 := by
+  refine ⟨fun e he => ?_, by decide⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl <;> decide
 
 /-- The clause `x₀ ∨ ¬x₀ ∨ x₁` is satisfied by every assignment, so four of its seven equations
 hold, even though a variable repeats. -/
