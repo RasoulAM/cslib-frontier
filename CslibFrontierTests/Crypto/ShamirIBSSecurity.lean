@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Computational.ShamirIBS.Security
 import CslibFrontier.Crypto.Computational.ShamirIBS.Concrete
 import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.NormNum.Prime
 
@@ -17,9 +18,11 @@ import Mathlib.Tactic.NormNum.Prime
 # Concrete checks and clients for RSA Shamir IBS security
 
 Validates `Cslib.Crypto.ShamirIBS` on concrete `ZMod 35` witnesses (`desc35`), concrete fork
-extraction and `eval_shamirForkPass` execution, an unconditional Bertrand-prime family client
-of both `RSAUnitOneWay.shamirIBSEufIdCma` and `RSAOneWay.shamirIBSEufIdCma`, and the explicit
-non-vacuity refutation `not_eufIdCma_rsa35` via `not_eufIdCma_of_bounded_totient`.
+extraction and `eval_shamirForkPass` execution, a randomized Bertrand-prime RSA generator client
+(`uniformBertrandRSAGen`, satisfying unconditional key-size and exponent bounds while deriving
+`EUFIDCMA` conditionally on `RSAUnitOneWay` or `RSAOneWay`), positive non-degeneracy and
+deterministic-generator falsification witnesses (`not_rsaOneWay_pure_of_computable`), and the
+explicit non-vacuity refutation `not_eufIdCma_rsa35` via `not_eufIdCma_of_bounded_totient`.
 -/
 
 set_option linter.privateModule false
@@ -306,147 +309,190 @@ example :
   intro answers banks
   exact eval_shamirForkPass haltingPTM 0 0 0 0 0 desc35.publicKey banks [] answers rfl _
 
-/-! ### Unconditional RSA family via Bertrand's postulate -/
+/-! ### Randomized Bertrand-prime RSA generator -/
 
-private theorem exists_bertrandPrime (m : ℕ) (hm : m ≠ 0) :
-    ∃ p, p.Prime ∧ m < p ∧ p ≤ 2 * m :=
-  Nat.exists_prime_lt_and_le_two_mul m hm
+private def bertrandTripleFinset (n : ℕ) : Finset (ℕ × ℕ × ℕ) :=
+  ((Finset.Ioc (2 ^ n) (2 * 2 ^ n)).filter Nat.Prime) ×ˢ
+    ((Finset.Ioc (2 * 2 ^ n) (4 * 2 ^ n)).filter Nat.Prime) ×ˢ
+    ((Finset.Ioc (4 * 2 ^ n) (8 * 2 ^ n)).filter Nat.Prime)
 
-private noncomputable def bertrandRSADesc (n : ℕ) : RSADesc :=
-  let hpEx := exists_bertrandPrime (2 ^ n) (pow_ne_zero n two_ne_zero)
-  let hqEx := exists_bertrandPrime (2 * 2 ^ n) (mul_ne_zero two_ne_zero (pow_ne_zero n two_ne_zero))
-  let heEx := exists_bertrandPrime (4 * 2 ^ n)
-    (mul_ne_zero (by norm_num) (pow_ne_zero n two_ne_zero))
-  let p := hpEx.choose
-  let q := hqEx.choose
-  let e := heEx.choose
-  have hp : p.Prime := hpEx.choose_spec.1
-  have hq : q.Prime := hqEx.choose_spec.1
-  have heP : e.Prime := heEx.choose_spec.1
-  have hp_lt_q : p ≠ q := by
-    have h1 : p ≤ 2 * 2 ^ n := hpEx.choose_spec.2.2
-    have h2 : 2 * 2 ^ n < q := hqEx.choose_spec.2.1
-    omega
-  have hp_cop : e.Coprime (p - 1) := heP.coprime_iff_not_dvd.mpr <|
+private theorem bertrandTripleFinset_nonempty (n : ℕ) : (bertrandTripleFinset n).Nonempty := by
+  have h1 : 2 ^ n ≠ 0 := pow_ne_zero n two_ne_zero
+  obtain ⟨p, hp, hp1, hp2⟩ := Nat.exists_prime_lt_and_le_two_mul (2 ^ n) h1
+  obtain ⟨q, hq, hq1, hq2⟩ := Nat.exists_prime_lt_and_le_two_mul (2 * 2 ^ n) (by positivity)
+  obtain ⟨e, he, he1, he2⟩ := Nat.exists_prime_lt_and_le_two_mul (4 * 2 ^ n) (by positivity)
+  refine ⟨(p, q, e), ?_⟩
+  simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc]
+  exact ⟨⟨⟨hp1, hp2⟩, hp⟩, ⟨⟨hq1, by omega⟩, hq⟩, ⟨⟨he1, by omega⟩, he⟩⟩
+
+private def mkBertrandRSADesc (n : ℕ) (t : ℕ × ℕ × ℕ) (ht : t ∈ bertrandTripleFinset n) :
+    RSADesc :=
+  have hmem :
+      ((2 ^ n < t.1 ∧ t.1 ≤ 2 * 2 ^ n) ∧ t.1.Prime) ∧
+      ((2 * 2 ^ n < t.2.1 ∧ t.2.1 ≤ 4 * 2 ^ n) ∧ t.2.1.Prime) ∧
+      ((4 * 2 ^ n < t.2.2 ∧ t.2.2 ≤ 8 * 2 ^ n) ∧ t.2.2.Prime) := by
+    simpa only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter,
+      Finset.mem_Ioc] using ht
+  have hp : t.1.Prime := hmem.1.2
+  have hq : t.2.1.Prime := hmem.2.1.2
+  have heP : t.2.2.Prime := hmem.2.2.2
+  have hp_lt_q : t.1 ≠ t.2.1 := by omega
+  have hp_cop : t.2.2.Coprime (t.1 - 1) := heP.coprime_iff_not_dvd.mpr <|
     Nat.not_dvd_of_pos_of_lt (Nat.sub_pos_of_lt hp.one_lt) (by
-      have h1 : p ≤ 2 * 2 ^ n := hpEx.choose_spec.2.2
-      have h2 : 4 * 2 ^ n < e := heEx.choose_spec.2.1
       have hpow : 1 ≤ 2 ^ n := Nat.one_le_two_pow
       omega)
-  have hq_cop : e.Coprime (q - 1) := heP.coprime_iff_not_dvd.mpr <|
-    Nat.not_dvd_of_pos_of_lt (Nat.sub_pos_of_lt hq.one_lt) (by
-      have h1 : q ≤ 2 * (2 * 2 ^ n) := hqEx.choose_spec.2.2
-      have h2 : 4 * 2 ^ n < e := heEx.choose_spec.2.1
-      omega)
-  have he_cop : e.Coprime ((p - 1) * (q - 1)) := hp_cop.mul_right hq_cop
-  have htot0 : 0 < (p - 1) * (q - 1) :=
+  have hq_cop : t.2.2.Coprime (t.2.1 - 1) := heP.coprime_iff_not_dvd.mpr <|
+    Nat.not_dvd_of_pos_of_lt (Nat.sub_pos_of_lt hq.one_lt) (by omega)
+  have he_cop : t.2.2.Coprime ((t.1 - 1) * (t.2.1 - 1)) := hp_cop.mul_right hq_cop
+  have htot0 : 0 < (t.1 - 1) * (t.2.1 - 1) :=
     Nat.mul_pos (Nat.sub_pos_of_lt hp.one_lt) (Nat.sub_pos_of_lt hq.one_lt)
-  { p := p
-    q := q
-    e := e
-    d := BinaryGcd.modInv e ((p - 1) * (q - 1))
+  { p := t.1
+    q := t.2.1
+    e := t.2.2
+    d := BinaryGcd.modInv t.2.2 ((t.1 - 1) * (t.2.1 - 1))
     hp := hp
     hq := hq
     hpq := hp_lt_q
     he := he_cop
     hed := BinaryGcd.mul_modInv_modEq_one htot0 he_cop }
 
-private noncomputable def bertrandRSAGen : RSAGen :=
-  fun n => PMF.pure (bertrandRSADesc n)
+private noncomputable def uniformBertrandRSAGen : RSAGen := fun n =>
+  (PMF.uniformOfFinset (bertrandTripleFinset n).attach
+    (Finset.attach_nonempty_iff.mpr (bertrandTripleFinset_nonempty n))).map
+    fun t => mkBertrandRSADesc n t.val t.property
 
-private theorem bertrandRSADesc_size (n : ℕ) :
-    n ≤ (bertrandRSADesc n).p.size ∧ n ≤ (bertrandRSADesc n).q.size := by
-  have hp : 2 ^ n ≤ (bertrandRSADesc n).p :=
-    (exists_bertrandPrime (2 ^ n) (pow_ne_zero n two_ne_zero)).choose_spec.2.1.le
-  have hq : 2 ^ n ≤ (bertrandRSADesc n).q := by
-    have h1 : 2 * 2 ^ n < (bertrandRSADesc n).q :=
-      (exists_bertrandPrime (2 * 2 ^ n)
-        (mul_ne_zero two_ne_zero (pow_ne_zero n two_ne_zero))).choose_spec.2.1
-    omega
-  exact ⟨Nat.le_of_lt (Nat.lt_size.mpr hp), Nat.le_of_lt (Nat.lt_size.mpr hq)⟩
+private theorem uniformBertrandRSAGen_size (n : ℕ) :
+    ∀ desc ∈ (uniformBertrandRSAGen n).support, n ≤ desc.p.size ∧ n ≤ desc.q.size := by
+  intro desc hdesc
+  rw [uniformBertrandRSAGen, PMF.support_map] at hdesc
+  rcases hdesc with ⟨⟨⟨p, q, e⟩, ht⟩, -, rfl⟩
+  simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc] at ht
+  change n ≤ p.size ∧ n ≤ q.size
+  exact ⟨Nat.le_of_lt (Nat.lt_size.mpr ht.1.1.1.le),
+    Nat.le_of_lt (Nat.lt_size.mpr (by omega))⟩
 
-private theorem bertrandRSADesc_minFac (n : ℕ) :
-    2 ^ n < (bertrandRSADesc n).e.minFac := by
-  have heEx := exists_bertrandPrime (4 * 2 ^ n)
-    (mul_ne_zero (by norm_num) (pow_ne_zero n two_ne_zero))
-  have heP : (bertrandRSADesc n).e.Prime := heEx.choose_spec.1
-  rw [heP.minFac_eq]
-  have he_gt : 4 * 2 ^ n < (bertrandRSADesc n).e := heEx.choose_spec.2.1
+private theorem uniformBertrandRSAGen_minFac (n : ℕ) :
+    ∀ desc ∈ (uniformBertrandRSAGen n).support, 2 ^ n < desc.e.minFac := by
+  intro desc hdesc
+  rw [uniformBertrandRSAGen, PMF.support_map] at hdesc
+  rcases hdesc with ⟨⟨⟨p, q, e⟩, ht⟩, -, rfl⟩
+  simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc] at ht
+  change 2 ^ n < e.minFac
+  rw [ht.2.2.2.minFac_eq]
   have hpow : 1 ≤ 2 ^ n := Nat.one_le_two_pow
   omega
 
-private theorem bertrandRSADesc_pubKey_len (n : ℕ) :
-    (encRSAPublicKey (bertrandRSADesc n).publicKey).length ≤ 5 * n + 13 := by
-  have hp_le : (bertrandRSADesc n).p ≤ 2 * 2 ^ n :=
-    (exists_bertrandPrime (2 ^ n) (pow_ne_zero n two_ne_zero)).choose_spec.2.2
-  have hq_le : (bertrandRSADesc n).q ≤ 4 * 2 ^ n := by
-    have hq := (exists_bertrandPrime (2 * 2 ^ n)
-      (mul_ne_zero two_ne_zero (pow_ne_zero n two_ne_zero))).choose_spec.2.2
-    change (bertrandRSADesc n).q ≤ 2 * (2 * 2 ^ n) at hq
-    omega
-  have he_le : (bertrandRSADesc n).e ≤ 8 * 2 ^ n := by
-    have he := (exists_bertrandPrime (4 * 2 ^ n)
-      (mul_ne_zero (by norm_num) (pow_ne_zero n two_ne_zero))).choose_spec.2.2
-    change (bertrandRSADesc n).e ≤ 2 * (4 * 2 ^ n) at he
-    omega
-  have hN_lt : (bertrandRSADesc n).modulus < 2 ^ (2 * n + 4) := by
-    have hmul : (bertrandRSADesc n).p * (bertrandRSADesc n).q ≤ (2 * 2 ^ n) * (4 * 2 ^ n) :=
-      Nat.mul_le_mul hp_le hq_le
-    have hpow : (2 * 2 ^ n) * (4 * 2 ^ n) < 2 ^ (2 * n + 4) := by
-      have : (2 : ℕ) ^ (2 * n + 4) = 16 * (2 ^ n * 2 ^ n) := by
-        rw [pow_add, two_mul, pow_add]
-        ring
-      have hpos : 0 < 2 ^ n * 2 ^ n := Nat.mul_pos (Nat.two_pow_pos n) (Nat.two_pow_pos n)
-      linarith
-    exact lt_of_le_of_lt hmul hpow
-  have he_lt : (bertrandRSADesc n).e < 2 ^ (n + 4) := by
-    have hpow : (2 : ℕ) ^ (n + 4) = 16 * 2 ^ n := by rw [pow_add]; ring
+private theorem uniformBertrandRSAGen_pubKey_len (n : ℕ) :
+    ∀ desc ∈ (uniformBertrandRSAGen n).support,
+      (encRSAPublicKey desc.publicKey).length ≤ 5 * n + 13 := by
+  intro desc hdesc
+  rw [uniformBertrandRSAGen, PMF.support_map] at hdesc
+  rcases hdesc with ⟨⟨⟨p, q, e⟩, ht⟩, -, rfl⟩
+  simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc] at ht
+  have hN_lt : p * q < 2 ^ (2 * n + 4) := by
+    have hmul : p * q ≤ (2 * 2 ^ n) * (4 * 2 ^ n) := Nat.mul_le_mul ht.1.1.2 ht.2.1.1.2
+    have hpow : (2 : ℕ) ^ (2 * n + 4) = 16 * (2 ^ n * 2 ^ n) := by
+      rw [pow_add, two_mul, pow_add]
+      ring
+    have hpos : 0 < 2 ^ n * 2 ^ n := Nat.mul_pos (Nat.two_pow_pos n) (Nat.two_pow_pos n)
+    linarith
+  have he_lt : e < 2 ^ (n + 4) := by
+    have hpow : (2 : ℕ) ^ (n + 4) = 16 * 2 ^ n := by
+      rw [pow_add]
+      ring
     have hpos : 0 < 2 ^ n := Nat.two_pow_pos n
     omega
-  have hN_size : (bertrandRSADesc n).modulus.size ≤ 2 * n + 4 := Nat.size_le.mpr hN_lt
-  have he_size : (bertrandRSADesc n).e.size ≤ n + 4 := Nat.size_le.mpr he_lt
-  change ((encProd Encoding.encNat Encoding.encNat)
-    ((bertrandRSADesc n).modulus, (bertrandRSADesc n).e)).length ≤ _
+  have hN_size : (p * q).size ≤ 2 * n + 4 := Nat.size_le.mpr hN_lt
+  have he_size : e.size ≤ n + 4 := Nat.size_le.mpr he_lt
+  change ((encProd Encoding.encNat Encoding.encNat) (p * q, e)).length ≤ _
   rw [length_encProd, Encoding.encNat_apply, Encoding.encNat_apply]
   dsimp only
   rw [Nat.size_eq_bits_len, Nat.size_eq_bits_len]
   omega
 
-/-- Client application of `RSAUnitOneWay.shamirIBSEufIdCma` on `bertrandRSAGen`. -/
-example (h : RSAUnitOneWay bertrandRSAGen) :
-    EUFIDCMA bertrandRSAGen id :=
-  h.shamirIBSEufIdCma (challengeWidth := id) (by fun_prop)
-    (by simpa using negligible_const_div_two_pow 1)
-    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_pubKey_len n⟩
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_size n)
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_minFac n)
+/-- Positive non-degeneracy witness: `uniformBertrandRSAGen 2` has strictly more than one distinct
+RSA key description in its support (e.g. `(5, 11, 17)` and `(7, 11, 17)`). -/
+private example :
+    1 < (uniformBertrandRSAGen 2).support.ncard ∧
+      ∃ d₁ ∈ (uniformBertrandRSAGen 2).support,
+        ∃ d₂ ∈ (uniformBertrandRSAGen 2).support, d₁ ≠ d₂ := by
+  have ht1 : (5, 11, 17) ∈ bertrandTripleFinset 2 := by
+    simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc]
+    refine ⟨⟨by decide, by norm_num⟩, ⟨by decide, by norm_num⟩, ⟨by decide, by norm_num⟩⟩
+  have ht2 : (7, 11, 17) ∈ bertrandTripleFinset 2 := by
+    simp only [bertrandTripleFinset, Finset.mem_product, Finset.mem_filter, Finset.mem_Ioc]
+    refine ⟨⟨by decide, by norm_num⟩, ⟨by decide, by norm_num⟩, ⟨by decide, by norm_num⟩⟩
+  have hd1 : mkBertrandRSADesc 2 (5, 11, 17) ht1 ∈ (uniformBertrandRSAGen 2).support := by
+    rw [uniformBertrandRSAGen, PMF.support_map]
+    exact ⟨⟨(5, 11, 17), ht1⟩, by simp [PMF.mem_support_iff, PMF.uniformOfFinset_apply], rfl⟩
+  have hd2 : mkBertrandRSADesc 2 (7, 11, 17) ht2 ∈ (uniformBertrandRSAGen 2).support := by
+    rw [uniformBertrandRSAGen, PMF.support_map]
+    exact ⟨⟨(7, 11, 17), ht2⟩, by simp [PMF.mem_support_iff, PMF.uniformOfFinset_apply], rfl⟩
+  have hne : mkBertrandRSADesc 2 (5, 11, 17) ht1 ≠ mkBertrandRSADesc 2 (7, 11, 17) ht2 := by
+    intro h
+    have hp := congrArg RSADesc.p h
+    norm_num [mkBertrandRSADesc] at hp
+  have hfin : (uniformBertrandRSAGen 2).support.Finite := by
+    rw [uniformBertrandRSAGen, PMF.support_map]
+    exact (Set.toFinite _).image _
+  exact ⟨(Set.one_lt_ncard hfin).mpr ⟨_, hd1, _, hd2, hne⟩, _, hd1, _, hd2, hne⟩
 
-/-- Client application of `RSAOneWay.shamirIBSEufIdCma` on `bertrandRSAGen`. -/
-example (h : RSAOneWay bertrandRSAGen) :
-    EUFIDCMA bertrandRSAGen id :=
+/-- Negative falsification witness: any deterministic point-mass RSA generator whose private
+exponent `fun n => (f n).d` is polynomial-time computable refutes `RSAOneWay`. -/
+private theorem not_rsaOneWay_pure_of_computable (f : ℕ → RSADesc)
+    (hd : ComputableInPolyTime (fun n => (f n).d) encUnary encNat) :
+    ¬ RSAOneWay (fun n => PMF.pure (f n)) := by
+  intro hrsa
+  let inv : RSAInverter := fun n pk y =>
+    pure ⟨rsaInvert pk.N (f n).d y, Nat.mod_lt _ y.pos⟩
+  have hinv : inv.IsPPT := by
+    have hsec : ComputableInPolyTime RSAInput.secParam encRSAInput encUnary := by realize_ppt
+    have hN : ComputableInPolyTime (fun x : RSAInput => x.publicKey.N) encRSAInput encNat := by
+      realize_ppt
+    have hy : ComputableInPolyTime (fun x : RSAInput => (x.challenge : ℕ)) encRSAInput encNat := by
+      realize_ppt
+    have hcomp := computableInPolyTime_rsaInvert hN (hd.comp hsec) hy (fun x => x.challenge.pos)
+    simpa only [RSAInverter.IsPPT, inv, map_pure, Function.comp_def] using hcomp.isPPTOn
+  have hneg := hrsa inv hinv
+  have hgame (n : ℕ) : rsaInversionGame (fun m => PMF.pure (f m)) inv n = PMF.pure true := by
+    rw [rsaInversionGame_eq]
+    simp only [inv, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.pure_bind,
+      ProbComp.eval_pure]
+    have hwin (x : Fin (f n).modulus) :
+        (⟨rsaInvert (f n).modulus (f n).d ((f n).publicKey.eval x),
+          Nat.mod_lt _ ((f n).publicKey.eval x).pos⟩ : Fin (f n).modulus) = x :=
+      Fin.ext (rsaInvert_rsaEval (f n) x.isLt)
+    simp only [hwin, decide_true, PMF.bind_const]
+  have hone : (fun n => Game.succProbability (rsaInversionGame (fun m => PMF.pure (f m)) inv n)) =
+      fun _ => 1 := funext fun n => by simp [hgame n, Game.succProbability]
+  rw [hone] at hneg
+  exact not_negligible_const one_ne_zero hneg
+
+private example : ¬ RSAOneWay (fun _ => PMF.pure desc35) :=
+  not_rsaOneWay_pure_of_computable (fun _ => desc35) (by realize_ppt)
+
+private example (desc : RSADesc) : ¬ RSAOneWay (fun _ => PMF.pure desc) :=
+  not_rsaOneWay_pure_of_computable (fun _ => desc) (ComputableInPolyTime.const desc.d)
+
+/-- Conditional client application of `RSAUnitOneWay.shamirIBSEufIdCma` on the randomized
+Bertrand-prime generator `uniformBertrandRSAGen`. -/
+example (h : RSAUnitOneWay uniformBertrandRSAGen) :
+    EUFIDCMA uniformBertrandRSAGen id :=
   h.shamirIBSEufIdCma (challengeWidth := id) (by fun_prop)
     (by simpa using negligible_const_div_two_pow 1)
-    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_pubKey_len n⟩
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_size n)
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_minFac n)
+    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall uniformBertrandRSAGen_pubKey_len⟩
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_size)
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_minFac)
+
+/-- Conditional client application of `RSAOneWay.shamirIBSEufIdCma` on the randomized
+Bertrand-prime generator `uniformBertrandRSAGen`. -/
+example (h : RSAOneWay uniformBertrandRSAGen) :
+    EUFIDCMA uniformBertrandRSAGen id :=
+  h.shamirIBSEufIdCma (challengeWidth := id) (by fun_prop)
+    (by simpa using negligible_const_div_two_pow 1)
+    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall uniformBertrandRSAGen_pubKey_len⟩
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_size)
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_minFac)
 
 /-! ### Unconditional non-vacuity refutation on fixed `ZMod 35` -/
 
@@ -465,15 +511,12 @@ private theorem shamirConcreteError_lt_one_sample :
   norm_num
 
 private theorem not_eufIdCma_bertrand_const_challenge :
-    ¬ EUFIDCMA bertrandRSAGen (fun _ => 2) :=
+    ¬ EUFIDCMA uniformBertrandRSAGen (fun _ => 2) :=
   not_eufIdCma_of_not_negligible_challenge (fun _ => 2)
     (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      have hmin := bertrandRSADesc_minFac n
-      have hpos : 0 < (bertrandRSADesc n).e := (bertrandRSADesc n).e_pos
+      have hmin := uniformBertrandRSAGen_minFac n desc hdesc
       have h1 : 1 ≤ 2 ^ n := Nat.one_le_two_pow
-      exact lt_of_lt_of_le (by omega) (Nat.minFac_le hpos))
+      exact lt_of_lt_of_le (by omega) (Nat.minFac_le desc.e_pos))
     (by simpa using not_negligible_const (show (1 / 2 ^ 2 : ℝ≥0) ≠ 0 by norm_num))
 
 private def desc35e1 : RSADesc where
@@ -511,24 +554,15 @@ private example (desc : RSADesc) (he : 2 ≤ desc.e) {c : ℕ} (hc : Nat.Coprime
   ⟨nontrivialUnit_zmodUnitToNat hu', verifyWord_simSignCoreWord desc he hc u hr⟩
 
 private example {εRSA : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0}
-    (hrsa : Game.SuccWithin (rsaInversionGame bertrandRSAGen) WithinRSAInversionControl εRSA)
+    (hrsa : Game.SuccWithin (rsaInversionGame uniformBertrandRSAGen) WithinRSAInversionControl εRSA)
     (hneg : ∀ b : Probability.ControlTime.ControlProfile,
       PolynomiallyBounded b.profile → Negligible fun n => εRSA n b) :
-    EUFIDCMA bertrandRSAGen id :=
+    EUFIDCMA uniformBertrandRSAGen id :=
   shamirIBSEufIdCma_of_rsaControlWithin hrsa hneg (by fun_prop)
     (by simpa using negligible_const_div_two_pow 1)
-    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_pubKey_len n⟩
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_size n)
-    (Filter.Eventually.of_forall fun n desc hdesc => by
-      simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hdesc
-      subst hdesc
-      exact bertrandRSADesc_minFac n)
+    ⟨fun n => 5 * n + 13, by fun_prop, Filter.Eventually.of_forall uniformBertrandRSAGen_pubKey_len⟩
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_size)
+    (Filter.Eventually.of_forall uniformBertrandRSAGen_minFac)
 
 /-! ### Hoisted `ControlProfile` reuse across `(gen, εRSA)` and concrete `< 1` instantiation -/
 
@@ -578,82 +612,146 @@ private theorem emptyForger_hcoins (n : ℕ) (pk : List Bool) (Store : Type)
   · rw [PMF.mem_support_iff, not_not] at hc
     rw [hc, zero_mul, zero_mul]
 
-private theorem bertrandRSAGen_shamirHyps {n m : ℕ} (hnm : n ≤ m)
-    (hcap : 5 * m + 13 ≤ 18 * (n + 1) ^ 1) :
-    (∀ desc ∈ (bertrandRSAGen m).support,
+private theorem uniformBertrandRSAGen_shamirHyps {n m : ℕ} (hnm : n ≤ m)
+    (hcap : 5 * m + 13 ≤ 18 * (n + 1)) :
+    (∀ desc ∈ (uniformBertrandRSAGen m).support,
       (encRSAPublicKey desc.publicKey).length ≤ 18 * (n + 1) ^ 1) ∧
-    (∀ desc ∈ (bertrandRSAGen m).support, n ≤ desc.p.size ∧ n ≤ desc.q.size) ∧
-    (∀ desc ∈ (bertrandRSAGen m).support, 2 ^ n < desc.e.minFac) := by
-  refine ⟨fun desc hd => ?_, fun desc hd => ?_, fun desc hd => ?_⟩ <;>
-    (simp only [bertrandRSAGen, PMF.mem_support_pure_iff] at hd; subst hd)
-  · exact (bertrandRSADesc_pubKey_len m).trans hcap
-  · have hs := bertrandRSADesc_size m; exact ⟨hnm.trans hs.1, hnm.trans hs.2⟩
-  · exact (Nat.pow_le_pow_right (by decide) hnm).trans_lt (bertrandRSADesc_minFac m)
+    (∀ desc ∈ (uniformBertrandRSAGen m).support, n ≤ desc.p.size ∧ n ≤ desc.q.size) ∧
+    (∀ desc ∈ (uniformBertrandRSAGen m).support, 2 ^ n < desc.e.minFac) := by
+  refine ⟨fun desc hd => ?_, fun desc hd => ?_, fun desc hd => ?_⟩
+  · simpa only [pow_one] using (uniformBertrandRSAGen_pubKey_len m desc hd).trans hcap
+  · have hs := uniformBertrandRSAGen_size m desc hd
+    exact ⟨hnm.trans hs.1, hnm.trans hs.2⟩
+  · exact (Nat.pow_le_pow_right (by decide) hnm).trans_lt
+      (uniformBertrandRSAGen_minFac m desc hd)
 
-private theorem shamirConcreteError_two_18_lt_one {ε : ℝ≥0} (hε : ε ≤ (2 ^ 12 : ℝ≥0)⁻¹) :
-    shamirConcreteError 2 18 18 ε < 1 :=
-  (shamirConcreteError_mono hε).trans_lt
-    (shamirConcreteError_lt_one (by decide) (by decide) (by norm_num))
+private theorem shamirConcreteError_two_lt_one {n : ℕ} (hn : 18 ≤ n) {ε : ℝ≥0}
+    (hε : ε ≤ (2 ^ 12 : ℝ≥0)⁻¹) :
+    shamirConcreteError 2 n n ε < 1 := by
+  have hpow : 2 ^ 18 ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn
+  refine (shamirConcreteError_mono hε).trans_lt ?_
+  exact shamirConcreteError_lt_one
+    ((by decide : 640 * (2 + 2) ^ 2 * (2 + 1) ^ 2 ≤ 2 ^ 18).trans hpow)
+    ((by decide : 8 * (2 + 2) * (2 + 1) ≤ 2 ^ 18).trans hpow) (by norm_num)
+
+private theorem eventually_le_inv_two_pow_twelve {ε : ℕ → ℝ≥0} (hneg : Negligible ε) :
+    ∀ᶠ n in Filter.atTop, ε n ≤ (2 ^ 12 : ℝ≥0)⁻¹ := by
+  have hev := hneg.eventually_le_inv_polynomial (p := fun _ => 2 ^ 12) (by fun_prop)
+    (fun _ => by positivity)
+  filter_upwards [hev] with n hn
+  rw [← NNReal.coe_le_coe]
+  simpa only [one_div, NNReal.coe_inv, NNReal.coe_pow, NNReal.coe_ofNat, Nat.cast_pow,
+    Nat.cast_ofNat] using hn
 
 /-- Positive client check reusing one hoisted `ControlProfile` `b` from
 `exists_withinRSAInversionControl_shamirIBSEufIdCma_le` across two distinct `(gen, εRSA)` pairs
-(`bertrandRSAGen` and `fun m => bertrandRSAGen (m + 1)`), and composing with
-`shamirConcreteError_lt_one` at `n = 18` to obtain a concrete `< 1` bound. -/
+(`uniformBertrandRSAGen` and `fun m => uniformBertrandRSAGen (m + 1)`), assuming negligibility of
+`ε₁` along polynomially bounded profiles to derive eventual (and `∃ n ≥ 18`) `< 1` bounds without
+freezing an uncalibrated small `n`. -/
 private example :
     ∃ b : Probability.ControlTime.ControlProfile,
       PolynomiallyBounded b.profile ∧
       (∀ n : ℕ, WithinRSAInversionControl n b
         (shamirToRSAInverter emptyForgeryPTM 2 0 18 1 id)) ∧
       ∀ {ε₁ ε₂ : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0},
-        Game.SuccWithin (rsaUnitInversionGame bertrandRSAGen) WithinRSAInversionControl ε₁ →
-        Game.SuccWithin (rsaUnitInversionGame (fun m => bertrandRSAGen (m + 1)))
+        Game.SuccWithin (rsaUnitInversionGame uniformBertrandRSAGen) WithinRSAInversionControl ε₁ →
+        Game.SuccWithin (rsaUnitInversionGame (fun m => uniformBertrandRSAGen (m + 1)))
           WithinRSAInversionControl ε₂ →
-        ε₁ 18 b ≤ (2 ^ 12 : ℝ≥0)⁻¹ →
-        Game.succProbability (shamirIBSEufIdCmaGame bertrandRSAGen id emptyForger 18) < 1 ∧
-        Game.succProbability
-          (shamirIBSEufIdCmaGame (fun m => bertrandRSAGen (m + 1)) id emptyForger 18) ≤
-          shamirConcreteError 2 18 18 (ε₂ 18 b) := by
+        (∀ B : Probability.ControlTime.ControlProfile,
+          PolynomiallyBounded B.profile → Negligible fun n => ε₁ n B) →
+        (∀ᶠ n in Filter.atTop,
+          Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1) ∧
+        (∃ n ≥ 18,
+          Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1) ∧
+        ∀ n : ℕ,
+          Game.succProbability
+            (shamirIBSEufIdCmaGame (fun m => uniformBertrandRSAGen (m + 1)) id emptyForger n) ≤
+            shamirConcreteError 2 n n (ε₂ n b) := by
   obtain ⟨b, hbPoly, hbw, htrans⟩ :=
     exists_withinRSAInversionControl_shamirIBSEufIdCma_le emptyForgeryPTM 2 0 18 1
       (challengeWidth := id) (by fun_prop)
-  refine ⟨b, hbPoly, hbw, fun {ε₁ ε₂} hrsa₁ hrsa₂ hε₁ => ?_⟩
-  obtain ⟨hk1, hs1, hw1⟩ := bertrandRSAGen_shamirHyps (n := 18) (m := 18) le_rfl (by decide)
-  obtain ⟨hk2, hs2, hw2⟩ := bertrandRSAGen_shamirHyps (n := 18) (m := 19) (by decide) (by decide)
-  have h1 := htrans bertrandRSAGen hrsa₁ emptyForger 18 hk1 (fun pk _ => emptyForger_hcoins 18 pk)
-    hs1 hw1
-  have h2 := htrans (fun m => bertrandRSAGen (m + 1)) hrsa₂ emptyForger 18 hk2
-    (fun pk _ => emptyForger_hcoins 18 pk) hs2 hw2
-  simp only [savedCoinBudget, pow_zero, mul_one, id_eq] at h1 h2
-  exact ⟨h1.trans_lt (shamirConcreteError_two_18_lt_one hε₁), h2⟩
+  refine ⟨b, hbPoly, hbw, fun {ε₁ ε₂} hrsa₁ hrsa₂ hneg₁ => ?_⟩
+  have hev : ∀ᶠ n in Filter.atTop,
+      Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1 := by
+    filter_upwards [Filter.eventually_ge_atTop 18,
+      eventually_le_inv_two_pow_twelve (hneg₁ b hbPoly)] with n hn hε
+    obtain ⟨hk1, hs1, hw1⟩ := uniformBertrandRSAGen_shamirHyps (n := n) (m := n) le_rfl (by omega)
+    have h1 := htrans uniformBertrandRSAGen hrsa₁ emptyForger n hk1
+      (fun pk _ => emptyForger_hcoins n pk) hs1 hw1
+    simp only [savedCoinBudget, pow_zero, mul_one, id_eq] at h1
+    exact h1.trans_lt (shamirConcreteError_two_lt_one hn hε)
+  refine ⟨hev, ((Filter.eventually_ge_atTop 18).and hev).exists, fun n => ?_⟩
+  obtain ⟨hk2, hs2, hw2⟩ := uniformBertrandRSAGen_shamirHyps (n := n) (m := n + 1)
+    (Nat.le_succ n) (by omega)
+  have h2 := htrans (fun m => uniformBertrandRSAGen (m + 1)) hrsa₂ emptyForger n hk2
+    (fun pk _ => emptyForger_hcoins n pk) hs2 hw2
+  simpa only [savedCoinBudget, pow_zero, mul_one, id_eq] using h2
 
 /-- Positive client check reusing one hoisted `ControlProfile` `b` from
 `exists_withinRSAInversionControl_shamirIBSEufIdCma_le_rsaInversion` across two distinct
-`(gen, εRSA)` pairs for standard `rsaInversionGame`, composing with `shamirConcreteError_lt_one`. -/
+`(gen, εRSA)` pairs for standard `rsaInversionGame`, assuming negligibility of `ε₁` along
+polynomially bounded profiles to derive eventual (and `∃ n ≥ 18`) `< 1` bounds. -/
 private example :
     ∃ b : Probability.ControlTime.ControlProfile,
       PolynomiallyBounded b.profile ∧
       (∀ n : ℕ, WithinRSAInversionControl n b
         (unitRSAToRSA (shamirToRSAInverter emptyForgeryPTM 2 0 18 1 id))) ∧
       ∀ {ε₁ ε₂ : ℕ → Probability.ControlTime.ControlProfile → ℝ≥0},
-        Game.SuccWithin (rsaInversionGame bertrandRSAGen) WithinRSAInversionControl ε₁ →
-        Game.SuccWithin (rsaInversionGame (fun m => bertrandRSAGen (m + 1)))
+        Game.SuccWithin (rsaInversionGame uniformBertrandRSAGen) WithinRSAInversionControl ε₁ →
+        Game.SuccWithin (rsaInversionGame (fun m => uniformBertrandRSAGen (m + 1)))
           WithinRSAInversionControl ε₂ →
-        ε₁ 18 b ≤ (2 ^ 12 : ℝ≥0)⁻¹ →
-        Game.succProbability (shamirIBSEufIdCmaGame bertrandRSAGen id emptyForger 18) < 1 ∧
-        Game.succProbability
-          (shamirIBSEufIdCmaGame (fun m => bertrandRSAGen (m + 1)) id emptyForger 18) ≤
-          shamirConcreteError 2 18 18 (ε₂ 18 b) := by
+        (∀ B : Probability.ControlTime.ControlProfile,
+          PolynomiallyBounded B.profile → Negligible fun n => ε₁ n B) →
+        (∀ᶠ n in Filter.atTop,
+          Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1) ∧
+        (∃ n ≥ 18,
+          Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1) ∧
+        ∀ n : ℕ,
+          Game.succProbability
+            (shamirIBSEufIdCmaGame (fun m => uniformBertrandRSAGen (m + 1)) id emptyForger n) ≤
+            shamirConcreteError 2 n n (ε₂ n b) := by
   obtain ⟨b, hbPoly, hbw, htrans⟩ :=
     exists_withinRSAInversionControl_shamirIBSEufIdCma_le_rsaInversion emptyForgeryPTM 2 0 18 1
       (challengeWidth := id) (by fun_prop)
-  refine ⟨b, hbPoly, hbw, fun {ε₁ ε₂} hrsa₁ hrsa₂ hε₁ => ?_⟩
-  obtain ⟨hk1, hs1, hw1⟩ := bertrandRSAGen_shamirHyps (n := 18) (m := 18) le_rfl (by decide)
-  obtain ⟨hk2, hs2, hw2⟩ := bertrandRSAGen_shamirHyps (n := 18) (m := 19) (by decide) (by decide)
-  have h1 := htrans bertrandRSAGen hrsa₁ emptyForger 18 hk1 (fun pk _ => emptyForger_hcoins 18 pk)
-    hs1 hw1
-  have h2 := htrans (fun m => bertrandRSAGen (m + 1)) hrsa₂ emptyForger 18 hk2
-    (fun pk _ => emptyForger_hcoins 18 pk) hs2 hw2
-  simp only [savedCoinBudget, pow_zero, mul_one, id_eq] at h1 h2
-  exact ⟨h1.trans_lt (shamirConcreteError_two_18_lt_one hε₁), h2⟩
+  refine ⟨b, hbPoly, hbw, fun {ε₁ ε₂} hrsa₁ hrsa₂ hneg₁ => ?_⟩
+  have hev : ∀ᶠ n in Filter.atTop,
+      Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1 := by
+    filter_upwards [Filter.eventually_ge_atTop 18,
+      eventually_le_inv_two_pow_twelve (hneg₁ b hbPoly)] with n hn hε
+    obtain ⟨hk1, hs1, hw1⟩ := uniformBertrandRSAGen_shamirHyps (n := n) (m := n) le_rfl (by omega)
+    have h1 := htrans uniformBertrandRSAGen hrsa₁ emptyForger n hk1
+      (fun pk _ => emptyForger_hcoins n pk) hs1 hw1
+    simp only [savedCoinBudget, pow_zero, mul_one, id_eq] at h1
+    exact h1.trans_lt (shamirConcreteError_two_lt_one hn hε)
+  refine ⟨hev, ((Filter.eventually_ge_atTop 18).and hev).exists, fun n => ?_⟩
+  obtain ⟨hk2, hs2, hw2⟩ := uniformBertrandRSAGen_shamirHyps (n := n) (m := n + 1)
+    (Nat.le_succ n) (by omega)
+  have h2 := htrans (fun m => uniformBertrandRSAGen (m + 1)) hrsa₂ emptyForger n hk2
+    (fun pk _ => emptyForger_hcoins n pk) hs2 hw2
+  simpa only [savedCoinBudget, pow_zero, mul_one, id_eq] using h2
+
+/-- Fixed cryptographic-size (`n = 1536`, >3072-bit semiprimes) concrete `< 1` witness using
+`succProbability_shamirIBSEufIdCma_le_concrete` directly on `uniformBertrandRSAGen`. -/
+private example
+    (hinv : Game.succProbability
+      (rsaUnitInversionGame uniformBertrandRSAGen
+        (shamirToRSAInverter emptyForgeryPTM 2 0 18 1 id) 1536) ≤ (2 ^ 12 : ℝ≥0)⁻¹) :
+    Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger 1536) ≤
+      shamirConcreteError 2 1536 1536 ((2 ^ 12 : ℝ≥0)⁻¹) ∧
+    Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger 1536) < 1 := by
+  have hgen : ∀ n : ℕ, 18 ≤ n →
+      Game.succProbability (rsaUnitInversionGame uniformBertrandRSAGen
+        (shamirToRSAInverter emptyForgeryPTM 2 0 18 1 id) n) ≤ (2 ^ 12 : ℝ≥0)⁻¹ →
+      Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) ≤
+        shamirConcreteError 2 n n ((2 ^ 12 : ℝ≥0)⁻¹) ∧
+      Game.succProbability (shamirIBSEufIdCmaGame uniformBertrandRSAGen id emptyForger n) < 1 := by
+    intro n hn hinv'
+    obtain ⟨hk, hs, hw⟩ := uniformBertrandRSAGen_shamirHyps (n := n) (m := n) le_rfl (by omega)
+    have hconc := succProbability_shamirIBSEufIdCma_le_concrete uniformBertrandRSAGen id emptyForger
+      emptyForgeryPTM 2 0 18 1 n hk (fun pk _ => emptyForger_hcoins n pk) hs hw
+    simp only [savedCoinBudget, pow_zero, mul_one, id_eq] at hconc
+    have hle := hconc.trans (shamirConcreteError_mono hinv')
+    exact ⟨hle, hle.trans_lt (shamirConcreteError_two_lt_one hn le_rfl)⟩
+  exact hgen 1536 (by decide) hinv
 
 end CslibFrontierTests.Crypto.ShamirIBSSecurity

@@ -12,13 +12,18 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Proj
 import CslibFrontier.Crypto.Computational.OkamotoUchiyama.Security
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Foundations.Data.Nat.ChineseRemainder
+import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.NumberTheory.Bertrand
+import Mathlib.Tactic.NormNum.Prime
 
 /-!
 # Tests for Okamoto–Uchiyama Key Generation and Security
 
-Concrete executable `decide` checks, bounded Bertrand witness satisfiability for `hsize`, and the
-assumption non-vacuity witness `not_pSubgroupHard_const` for
+Concrete executable `decide` checks, a data-carrying randomized Bertrand modulus sampler
+(`BertrandModulus`, `bertrandGen`) satisfying `hsize` with preserved prime-order and bit-length
+bounds and non-degenerate support, and assumption non-vacuity witnesses (`not_pSubgroupHard_const`
+and `not_pSubgroupHard_of_deterministic_isPPTOn`) for
 `CslibFrontier.Crypto.Computational.OkamotoUchiyama.KeyGen` and
 `CslibFrontier.Crypto.Computational.OkamotoUchiyama.Security`.
 -/
@@ -259,58 +264,138 @@ theorem encrypt_support_nonzero_randomness (d : Desc) (n m : ℕ) :
     obtain ⟨rRaw, _, hr0⟩ := h0
     omega
 
-/-! ### Bounded Bertrand Prime Witness Satisfying `hsize` Unconditionally -/
+/-! ### Randomized Bertrand Prime Modulus Family Satisfying `hsize` Unconditionally -/
 
-/-- Unconditional Bertrand witness giving distinct odd primes `2 < p < q` with `2 ^ n < p`,
-hence `n ≤ d.p.size`. -/
-theorem exists_bounded_ouModulusDesc (n : ℕ) :
-    ∃ d : ModulusDesc, n ≤ d.p.size := by
+/-- Data-carrying finite subtype of Bertrand-bounded odd prime pairs preserving `2 ^ n < d.p`,
+`d.p < d.q`, `n ≤ d.p.size`, and polynomial bit-length bounds without `Prop` erasure. -/
+private abbrev BertrandModulus (n : ℕ) : Type :=
+  { d : ModulusDesc //
+    max 2 (2 ^ n) < d.p ∧ d.p ≤ 2 * max 2 (2 ^ n) ∧
+    2 * max 2 (2 ^ n) < d.q ∧ d.q ≤ 4 * max 2 (2 ^ n) }
+
+private instance (n : ℕ) : Nonempty (BertrandModulus n) := by
   let k := max 2 (2 ^ n)
-  have hk_ne : k ≠ 0 := by omega
-  obtain ⟨p, hp, hkp, _⟩ := Nat.exists_prime_lt_and_le_two_mul k hk_ne
-  obtain ⟨q, hq, hpq, _⟩ := Nat.exists_prime_lt_and_le_two_mul p hp.ne_zero
-  have hp2n : 2 ^ n < p := lt_of_le_of_lt (le_max_right 2 (2 ^ n)) hkp
-  have hp_gt2 : 2 < p := lt_of_le_of_lt (le_max_left 2 (2 ^ n)) hkp
-  have hq_gt2 : 2 < q := lt_trans hp_gt2 hpq
-  exact ⟨⟨p, q, hp, hq, hpq.ne, hp_gt2, hq_gt2⟩, (Nat.lt_size.mpr hp2n.le).le⟩
+  obtain ⟨p, hp, hkp, hp2k⟩ := Nat.exists_prime_lt_and_le_two_mul k (by omega)
+  obtain ⟨q, hq, h2kq, hq4k⟩ := Nat.exists_prime_lt_and_le_two_mul (2 * k) (by omega)
+  refine ⟨⟨⟨p, q, hp, hq, by omega, by omega, by omega⟩, hkp, hp2k, h2kq, ?_⟩⟩
+  change q ≤ 4 * k
+  omega
 
-/-- Noncomputable Bertrand modulus sampler witnessing joint satisfiability of `hsize`. -/
-noncomputable def bertrandGen (n : ℕ) : ProbComp ModulusDesc :=
-  pure (exists_bounded_ouModulusDesc n).choose
+private noncomputable instance (n : ℕ) : Fintype (BertrandModulus n) := by
+  let f : BertrandModulus n → Fin (2 * max 2 (2 ^ n) + 1) × Fin (4 * max 2 (2 ^ n) + 1) :=
+    fun b =>
+      (⟨b.val.p, by have := b.property.2.1; omega⟩,
+       ⟨b.val.q, by have := b.property.2.2.2; omega⟩)
+  refine Fintype.ofInjective f fun a b hab => ?_
+  have hp : a.val.p = b.val.p := congrArg (fun x => x.1.val) hab
+  have hq : a.val.q = b.val.q := congrArg (fun x => x.2.val) hab
+  exact Subtype.ext (ModulusDesc.toPair.injective (Prod.ext hp hq))
 
-theorem size_bertrandGen (n : ℕ) :
-    ∀ d ∈ (ProbComp.eval (bertrandGen n)).support, n ≤ d.p.size := by
+/-- Randomized uniform Bertrand modulus sampler over `BertrandModulus n`. -/
+private noncomputable def bertrandGen (n : ℕ) : ProbComp ModulusDesc :=
+  Subtype.val <$> ProbComp.uniform (BertrandModulus n)
+
+private theorem bertrandGen_bounds (n : ℕ) :
+    ∀ d ∈ (ProbComp.eval (bertrandGen n)).support,
+      2 ^ n < d.p ∧ d.p < d.q ∧ n ≤ d.p.size ∧ n ≤ d.q.size ∧
+        d.p.size ≤ n + 3 ∧ d.q.size ≤ n + 4 := by
   intro d hd
-  simp only [bertrandGen, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hd
-  subst hd
-  exact (exists_bounded_ouModulusDesc n).choose_spec
+  simp only [bertrandGen, ProbComp.eval_map, ProbComp.eval_uniform, PMF.mem_support_map_iff] at hd
+  rcases hd with ⟨b, -, rfl⟩
+  obtain ⟨hkp, hp2k, h2kq, hq4k⟩ := b.property
+  have hpow : 1 ≤ 2 ^ n := Nat.one_le_two_pow
+  have hp2n : 2 ^ n < b.val.p := lt_of_le_of_lt (le_max_right 2 (2 ^ n)) hkp
+  have hp_lt_q : b.val.p < b.val.q := lt_of_le_of_lt hp2k h2kq
+  refine ⟨hp2n, hp_lt_q, (Nat.lt_size.mpr hp2n.le).le,
+    (Nat.lt_size.mpr (hp2n.trans hp_lt_q).le).le, Nat.size_le.mpr ?_, Nat.size_le.mpr ?_⟩
+  · rw [pow_add]
+    omega
+  · rw [pow_add]
+    omega
 
-/-- At `bertrandGen`, `PSubgroupHard` is the sole premise of `PSubgroupHard.indcpaOn`. -/
+private theorem size_bertrandGen (n : ℕ) :
+    ∀ d ∈ (ProbComp.eval (bertrandGen n)).support, n ≤ d.p.size :=
+  fun d hd => (bertrandGen_bounds n d hd).2.2.1
+
+/-- Positive witness preserving `2 ^ n < d.p`, `d.p < d.q`, and polynomial prime bit-lengths on the
+support of `bertrandGen n`, together with non-degeneracy (`∃ d₁ ≠ d₂`) at `n = 2`. -/
+example (n : ℕ) :
+    (∀ d ∈ (ProbComp.eval (bertrandGen n)).support,
+      2 ^ n < d.p ∧ d.p < d.q ∧ d.p.size ≤ n + 3 ∧ d.q.size ≤ n + 4) ∧
+    (∃ d₁ ∈ (ProbComp.eval (bertrandGen 2)).support,
+      ∃ d₂ ∈ (ProbComp.eval (bertrandGen 2)).support, d₁ ≠ d₂) := by
+  let b₁ : BertrandModulus 2 :=
+    ⟨⟨5, 11, by norm_num, by norm_num, by decide, by decide, by decide⟩,
+      by decide, by decide, by decide, by decide⟩
+  let b₂ : BertrandModulus 2 :=
+    ⟨⟨7, 11, by norm_num, by norm_num, by decide, by decide, by decide⟩,
+      by decide, by decide, by decide, by decide⟩
+  refine ⟨fun d hd => ?_, b₁.val, ?_, b₂.val, ?_, fun h => ?_⟩
+  · obtain ⟨hp2n, hpq, -, -, hps, hqs⟩ := bertrandGen_bounds n d hd
+    exact ⟨hp2n, hpq, hps, hqs⟩
+  · simp only [bertrandGen, ProbComp.eval_map, ProbComp.eval_uniform, PMF.mem_support_map_iff]
+    exact ⟨b₁, Probability.PMF.mem_support_uniformOfFintype b₁, rfl⟩
+  · simp only [bertrandGen, ProbComp.eval_map, ProbComp.eval_uniform, PMF.mem_support_map_iff]
+    exact ⟨b₂, Probability.PMF.mem_support_uniformOfFintype b₂, rfl⟩
+  · have hp := congrArg ModulusDesc.p h
+    norm_num [b₁, b₂] at hp
+
+/-- At randomized `bertrandGen`, `PSubgroupHard` is the sole premise of `PSubgroupHard.indcpaOn`. -/
 theorem bertrand_indcpaOn (hPS : PSubgroupHard fun n => ProbComp.eval (bertrandGen n)) :
     Encryption.INDCPAOn validMessages encNat (keyGenFromModulus bertrandGen) encrypt :=
   hPS.indcpaOn size_bertrandGen
 
-/-! ### Non-Vacuity: `PSubgroupHard` Fails on Constant Modulus Distributions -/
+/-! ### Non-Vacuity: `PSubgroupHard` Fails on Constant and Deterministic-PPT Modulus Samplers -/
 
-/-- `PSubgroupHard` fails on any constant modulus distribution `fun _ => PMF.pure d` because
-`PSubgroupHard.modulusFactoringHard` would make factoring `modulus d.p d.q` hard. -/
-theorem not_pSubgroupHard_const (d : ModulusDesc) : ¬ PSubgroupHard (fun _ => PMF.pure d) := by
-  intro h
-  have hfac := h.modulusFactoringHard
-  have hneg := hfac (fun _ _ => pure (d.p, d.p * d.q))
-    (ComputableInPolyTime.const (d.p, d.p * d.q)).isPPTOn
-  have hp1 : 1 < d.p := d.prime_p.one_lt
-  have hq1 : 1 < d.q := d.prime_q.one_lt
-  have hpq1 : 1 < d.p * d.q := by nlinarith
-  have hmul : d.p * (d.p * d.q) = modulus d.p d.q := by
-    unfold modulus
-    ring
+/-- Negative witness: `PSubgroupHard` fails on any deterministic polynomial-time modulus generator
+`gen` (`∀ n, ProbComp.eval (gen n) = PMF.pure (d n)`), because rerunning `gen n` factors
+`modulus (d n).p (d n).q` with probability `1`. -/
+private theorem not_pSubgroupHard_of_deterministic_isPPTOn {gen : ℕ → ProbComp ModulusDesc}
+    {d : ℕ → ModulusDesc} (hgen : IsPPTOn encUnary encModulusDesc gen)
+    (hdet : ∀ n, ProbComp.eval (gen n) = PMF.pure (d n)) :
+    ¬ PSubgroupHard (fun n => ProbComp.eval (gen n)) := by
+  intro hPS
+  have hfac := hPS.modulusFactoringHard
+  let F : ℕ → ℕ → ProbComp (ℕ × ℕ) := fun n _ =>
+    (fun m : ModulusDesc => (m.p, m.p * m.q)) <$> gen n
+  have hF : IsPPTOn (encProd encUnary encNat) (encProd encNat encNat) (fun p => F p.1 p.2) := by
+    have hproj : ComputableInPolyTime (fun m : ModulusDesc => (m.p, m.p * m.q))
+        encModulusDesc (encProd encNat encNat) := by
+      have _ := computableInPolyTime_modulusDesc_p
+      have _ := computableInPolyTime_modulusDesc_q
+      realize_ppt
+    exact (hgen.preprocess (by realize_ppt)).map hproj
+  have hneg := hfac F hF
   have heval (n : ℕ) :
-      modulusFactoringGame (fun k => (PMF.pure d).map fun d' => modulus d'.p d'.q)
-        (fun _ _ => pure (d.p, d.p * d.q)) n = PMF.pure true := by
-    simp [modulusFactoringGame, hp1, hpq1, hmul]
+      modulusFactoringGame (fun k => (ProbComp.eval (gen k)).map fun m => modulus m.p m.q) F n =
+        PMF.pure true := by
+    have hp1 : 1 < (d n).p := (d n).prime_p.one_lt
+    have hq1 : 1 < (d n).q := (d n).prime_q.one_lt
+    have hpq1 : 1 < (d n).p * (d n).q := by nlinarith
+    have hmul : (d n).p * ((d n).p * (d n).q) = modulus (d n).p (d n).q := by
+      unfold modulus
+      ring
+    simp [modulusFactoringGame, F, hdet, hp1, hpq1, hmul]
   simp only [heval] at hneg
   exact not_negligible_const (by simp [Game.succProbability]) hneg
+
+/-- `PSubgroupHard` fails on any constant modulus distribution `fun _ => PMF.pure d` as an immediate
+instance of `not_pSubgroupHard_of_deterministic_isPPTOn`. -/
+theorem not_pSubgroupHard_const (d : ModulusDesc) : ¬ PSubgroupHard (fun _ => PMF.pure d) :=
+  not_pSubgroupHard_of_deterministic_isPPTOn (gen := fun _ => pure d) (d := fun _ => d)
+    (ComputableInPolyTime.const d).isPPTOn (fun _ => ProbComp.eval_pure d)
+
+/-- Non-constant deterministic PPT instance of `not_pSubgroupHard_of_deterministic_isPPTOn`. -/
+example (d₀ d₁ : ModulusDesc) :
+    ¬ PSubgroupHard (fun n => ProbComp.eval (pure (if n = 0 then d₀ else d₁))) :=
+  not_pSubgroupHard_of_deterministic_isPPTOn (d := fun n => if n = 0 then d₀ else d₁)
+    (by
+      have h0 : ComputableInPolyTime (fun _ : ℕ => d₀) encUnary encModulusDesc :=
+        ComputableInPolyTime.const d₀
+      have h1 : ComputableInPolyTime (fun _ : ℕ => d₁) encUnary encModulusDesc :=
+        ComputableInPolyTime.const d₁
+      realize_ppt)
+    (fun _ => ProbComp.eval_pure _)
 
 /-! ### Regression Checks: Mod-`p` / Mod-`q` Trivial-Base Rejection and Non-Degenerate `h ≠ 1` -/
 

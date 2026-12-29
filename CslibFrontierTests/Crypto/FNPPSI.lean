@@ -340,19 +340,37 @@ example :
   exact ⟨ovC, ovG, B, ovC.polynomiallyBounded_profile hBc, ovG.polynomiallyBounded_profile hBg,
     fun n => hlift n breakFNP35 B (hwB n)⟩
 
+private theorem two_mul_dyadic_two_mul_inv24_le :
+    2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24) ≤ 1 / 2 := by
+  have hdy : (Probability.dyadicSize (1 + 1) : ℝ≥0) ≤ 6 := by
+    exact_mod_cast Probability.dyadicSize_le (1 + 1)
+  exact (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hdy (by norm_num))
+    (by norm_num)).trans_eq (by norm_num)
+
+private theorem two_mul_dyadic_two_mul_native_lt_two_pow {n : ℕ} (hn : 16 ≤ n) :
+    2 * Probability.dyadicSize (1 + 1) * (12 * n ^ 2 + 12 * n + 14) < 2 ^ n := by
+  have h12 : 12 * (12 * n ^ 2 + 12 * n + 14) < 2 ^ n := by
+    induction n, hn using Nat.le_induction with
+    | base => decide
+    | succ k hk ih =>
+      have hk2 : 16 * k ≤ k ^ 2 := by
+        rw [sq]
+        exact Nat.mul_le_mul_right k hk
+      have hexp : 12 * (12 * (k + 1) ^ 2 + 12 * (k + 1) + 14) =
+          144 * k ^ 2 + 432 * k + 456 := by ring
+      have hpow : 2 ^ (k + 1) = 2 * 2 ^ k := by ring
+      omega
+  have hdy : 2 * Probability.dyadicSize (1 + 1) ≤ 12 :=
+    (Nat.mul_le_mul_left 2 (Probability.dyadicSize_le (1 + 1)))
+  exact (Nat.mul_le_mul_right _ hdy).trans_lt h12
+
 example :
     fnpConcreteClientError 1 (1 / 24) 7 < 1 ∧
-    fnpNativeConcreteClientError 1 (1 / 24) 16 < 1 := by
-  have hdy : Probability.dyadicSize (1 + 1) ≤ 6 := Probability.dyadicSize_le (1 + 1)
-  have hε : 2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24) ≤ 1 / 2 := by
-    have hle : (Probability.dyadicSize (1 + 1) : ℝ≥0) ≤ 6 := by exact_mod_cast hdy
-    calc 2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24)
-        ≤ 2 * 6 * (1 / 24) :=
-          mul_le_mul_of_nonneg_right
-            (mul_le_mul_of_nonneg_left hle (by norm_num)) (by norm_num)
-      _ = 1 / 2 := by norm_num
-  refine ⟨fnpConcreteClientError_lt_one_of_bounds hε (by omega),
-    fnpNativeConcreteClientError_lt_one_of_bounds hε (by omega)⟩
+    fnpNativeConcreteClientError 1 (1 / 24) 16 < 1 :=
+  ⟨fnpConcreteClientError_lt_one_of_bounds two_mul_dyadic_two_mul_inv24_le
+    ((Nat.mul_le_mul_left 20 (Probability.dyadicSize_le (1 + 1))).trans_lt (by decide)),
+   fnpNativeConcreteClientError_lt_one_of_bounds two_mul_dyadic_two_mul_inv24_le
+    (two_mul_dyadic_two_mul_native_lt_two_pow le_rfl)⟩
 
 example :
     ¬ Game.IndistinguishableWithin
@@ -374,39 +392,50 @@ example :
     advantage_fnpWordClientGame_totientCPAAdv_eq_one (nX := fun _ => 1) desc35 hpk le_rfl
   simpa only [Encryption.advantage, mul_zero] using zero_lt_one.trans_eq h1.symm
 
+-- Positive hoisted-quantifier and capped-budget witness for
+-- `fnpWordClient_indcpaControlWithin_nativePaillier` over the full non-vacuous regime `16 ≤ n`:
+-- a single `(ovC, ovG, kGlue, sGlue, c, d)` precedes `(n, B, δ)`, preserves
+-- `PolynomiallyBounded W.profile`, and yields
+-- `advantage ≤ fnpNativeConcreteClientError 1 δ n < 1` for every `WithinStageControl` adversary
+-- whenever `16 ≤ n` and `δ ≤ 1 / 24`.
+open scoped Classical in
 example :
-    ∃ (ovC ovG : SampleKeepStageOverhead) (kGlue sGlue c d : ℕ) (B : StageControlProfile),
-      PolynomiallyBounded B.choose.profile ∧
-      PolynomiallyBounded B.guess.profile ∧
-      (∀ n, WithinStageControl (encList encNat) n B breakFNP35) ∧
-      ∀ {εDCR : ℕ → ControlProfile → ℝ≥0},
+    ∃ (ovC ovG : SampleKeepStageOverhead) (kGlue sGlue c d : ℕ),
+      ∀ (n : ℕ) (B : StageControlProfile) (δ : ℝ≥0),
+        16 ≤ n →
+        PolynomiallyBounded B.choose.profile →
+        PolynomiallyBounded B.guess.profile →
+        δ ≤ 1 / 24 →
+        let W := twoStageWrapperControlProfile kGlue sGlue c d
+          ⟨ovC.controlProfile B.choose, ovG.controlProfile B.guess⟩
+        let εCap : ℕ → ControlProfile → ℝ≥0 := fun k b =>
+          if k = n ∧ b.tapes ≤ W.tapes ∧ b.states ≤ W.states ∧
+              ∀ m, b.profile m ≤ W.profile m then δ else 1
         Game.IndistinguishableWithin (dcrRealGame Paillier.balancedModulusSetup)
-          (dcrRandomGame Paillier.balancedModulusSetup) Paillier.WithinDCRControl εDCR →
-        εDCR 16 (twoStageWrapperControlProfile kGlue sGlue c d
-          ⟨ovC.controlProfile B.choose, ovG.controlProfile B.guess⟩) ≤ 1 / 24 →
-        Encryption.advantage (optGameOn (fnpValidClientSets fun _ => 1) Paillier.nativeKeyGen
-          (fnpWordClientMsg fun _ => 1) breakFNP35) 16 < 1 := by
+          (dcrRandomGame Paillier.balancedModulusSetup) Paillier.WithinDCRControl εCap →
+        PolynomiallyBounded W.profile ∧
+          ∀ adv, WithinStageControl (encList encNat) n B adv →
+            Encryption.advantage (optGameOn (fnpValidClientSets fun _ => 1) Paillier.nativeKeyGen
+              (fnpWordClientMsg fun _ => 1) adv) n ≤ fnpNativeConcreteClientError 1 δ n ∧
+            Encryption.advantage (optGameOn (fnpValidClientSets fun _ => 1) Paillier.nativeKeyGen
+              (fnpWordClientMsg fun _ => 1) adv) n < 1 := by
   have hnX : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := by realize_ppt
   obtain ⟨ovC, ovG, kGlue, sGlue, c, d, hconc⟩ :=
     fnpWordClient_indcpaControlWithin_nativePaillier hnX
-  obtain ⟨B, hBc, hBg, hwB⟩ := isPPT_breakFNP35.exists_withinStageControl
-  refine ⟨ovC, ovG, kGlue, sGlue, c, d, B, hBc, hBg, hwB, fun {εDCR} hDCR hε16 => ?_⟩
-  have hdy : Probability.dyadicSize (1 + 1) ≤ 6 := Probability.dyadicSize_le (1 + 1)
-  have hε : 2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24) ≤ 1 / 2 := by
-    have hle : (Probability.dyadicSize (1 + 1) : ℝ≥0) ≤ 6 := by exact_mod_cast hdy
-    calc 2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24)
-        ≤ 2 * 6 * (1 / 24) :=
-          mul_le_mul_of_nonneg_right
-            (mul_le_mul_of_nonneg_left hle (by norm_num)) (by norm_num)
-      _ = 1 / 2 := by norm_num
-  have hmono :
-      fnpNativeConcreteClientError 1 (εDCR 16 (twoStageWrapperControlProfile kGlue sGlue c d
-        ⟨ovC.controlProfile B.choose, ovG.controlProfile B.guess⟩)) 16 ≤
-      fnpNativeConcreteClientError 1 (1 / 24) 16 := by
-    unfold fnpNativeConcreteClientError
-    gcongr
-  exact (hconc hDCR 16 B breakFNP35 (hwB 16)).trans_lt
-    (hmono.trans_lt (fnpNativeConcreteClientError_lt_one_of_bounds hε (by omega)))
+  refine ⟨ovC, ovG, kGlue, sGlue, c, d, ?_⟩
+  intro n B δ hn hBc hBg hδ W εCap hDCR
+  refine ⟨polynomiallyBounded_twoStageWrapperSteps (ovC.polynomiallyBounded_profile hBc)
+    (ovG.polynomiallyBounded_profile hBg), fun adv hA => ?_⟩
+  have hle : Encryption.advantage (optGameOn (fnpValidClientSets fun _ => 1) Paillier.nativeKeyGen
+      (fnpWordClientMsg fun _ => 1) adv) n ≤ fnpNativeConcreteClientError 1 (εCap n W) n :=
+    hconc hDCR n B adv hA
+  have hcap : εCap n W = δ :=
+    ite_eq_left_iff.mpr fun h => absurd ⟨rfl, le_rfl, le_rfl, fun _ => le_rfl⟩ h
+  rw [hcap] at hle
+  have hε : 2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * δ ≤ 1 / 2 :=
+    (mul_le_mul_of_nonneg_left hδ zero_le).trans two_mul_dyadic_two_mul_inv24_le
+  exact ⟨hle, hle.trans_lt (fnpNativeConcreteClientError_lt_one_of_bounds hε
+    (two_mul_dyadic_two_mul_native_lt_two_pow hn))⟩
 
 example :
     ∃ B : StageControlProfile,
@@ -438,13 +467,6 @@ example (A : AdversaryOf (List ℕ)) {n : ℕ} (hn : n < 3) :
       Paillier.eval_genBalancedModulus_lt_three hn, PMF.pure_bind, Option.map_none]
   simp only [Encryption.advantage, optGameOn, ProbComp.eval_bind, hnk, PMF.pure_bind,
     ProbComp.eval_pure, Game.advantage_self]
-
-private theorem two_mul_dyadic_two_mul_inv24_le :
-    2 * (Probability.dyadicSize (1 + 1) : ℝ≥0) * (1 / 24) ≤ 1 / 2 := by
-  have hdy : (Probability.dyadicSize (1 + 1) : ℝ≥0) ≤ 6 := by
-    exact_mod_cast Probability.dyadicSize_le (1 + 1)
-  exact (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hdy (by norm_num))
-    (by norm_num)).trans_eq (by norm_num)
 
 -- Positive hoisted-quantifier and capped-budget witness for the idealized infallible-generator
 -- step `fnpWordClient_indcpaControlWithin_paillier`: a single `(ovC, ovG, kGlue, sGlue, c, d)`
