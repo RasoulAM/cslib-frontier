@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.MultiSorted
+public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.DomainAlg
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Affine.MultiPrime
 public import CslibFrontier.Logics.Polymorphism.PCLinear
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
@@ -54,12 +55,14 @@ This is an independent formulation citing [Barto and Kozik][BartoKozik2012] and
 
 ## Main definitions
 
-All public definitions (`LinearQuotientMap`, `encLinearQuotientMap`,
+All public prime-linear quotient definitions (`LinearQuotientMap`, `encLinearQuotientMap`,
 `LinearQuotientMap.linearVars`, `linearModuli`, `eval`, `WellFormed`, `projectAssignment`,
 `quotientSolutionSet`, `IsWNUQuotient`, `compileConstraintPrimeBlock`,
-`compileConstraintEquations`, `compileMultiSortedLinear`, `solveMultiSortedLinear`,
-`MultiSortedCSP.domWNUAlg`) are re-exported from
-`CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.MultiSortedLinear.Defs`.
+`compileConstraintEquations`, `compileMultiSortedLinear`, `solveMultiSortedLinear`) are
+re-exported from
+`CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.MultiSortedLinear.Defs`, and
+`MultiSortedCSP.domWNUAlg` is re-exported from
+`CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.DomainAlg`.
 
 ## Main results
 

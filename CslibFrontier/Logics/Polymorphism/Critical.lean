@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Logics.Polymorphism.IdemAlg
 public import CslibFrontier.Logics.Polymorphism.Cyclic.Basic
 
-import Mathlib.Order.Irreducible
+import CslibFrontier.Foundations.Order.Irreducible
 
 /-!
 # Coordinate Rectangularity Congruences and Critical-Relation Decomposition
@@ -80,6 +80,23 @@ public section
 @[expose] def IsSubdirectPi {ι : Type u} {α : ι → Type v} (R : Set (∀ i, α i)) : Prop :=
   ∀ (i : ι) (a : α i), ∃ t ∈ R, t i = a
 
+/-- A proper subdirect relation `R ⊆ ∀ i, α i` on a finite index type `ι` has index-type
+cardinality at least two whenever the empty-index case is nonempty (on a singleton index type,
+`IsSubdirectPi` alone forces `R = Set.univ`, even on an empty carrier). -/
+theorem IsSubdirectPi.two_le_card {ι : Type u} [Fintype ι] {α : ι → Type v} {R : Set (∀ i, α i)}
+    (hsub : IsSubdirectPi R) (hproper : R ≠ Set.univ) (hne : IsEmpty ι → R.Nonempty) :
+    2 ≤ Fintype.card ι := by
+  by_contra! h
+  refine hproper (Set.eq_univ_of_forall fun u => ?_)
+  by_cases hemp : IsEmpty ι
+  · obtain ⟨t, ht⟩ := hne hemp
+    exact (funext isEmptyElim : u = t) ▸ ht
+  · obtain ⟨i₀⟩ := not_isEmpty_iff.mp hemp
+    obtain ⟨t, ht, ht0⟩ := hsub i₀ (u i₀)
+    have hut : u = t := funext fun i =>
+      (Fintype.card_le_one_iff.mp (Nat.lt_succ_iff.mp h) i i₀) ▸ ht0.symm
+    exact hut ▸ ht
+
 /-- An indexed relation `R ⊆ ∀ i, α i` is rectangular at coordinate `i` if whenever `a` and `b`
 both extend some tuple `t` into `R` at coordinate `i`, every tuple `u` extended by `a` at `i` is
 also extended by `b` at `i`. -/
@@ -103,6 +120,17 @@ related iff replacing coordinate `i` by `a` or `b` preserves membership in `R` f
   A.IsSubalg R ∧ R ≠ Set.univ ∧ ∀ S T : Set α, A.IsSubalg S → A.IsSubalg T → R = S ∩ T →
     R = S ∨ R = T
 
+/-- A meet-irreducible subalgebra `R` of `A` is inf-irreducible in the substructure lattice. -/
+private theorem IsMeetIrredSubalg.infIrred {sig : AlgSig.{w}} {α : Type u}
+    {A : IdemAlg sig α} {R : Set α} (hR : A.IsMeetIrredSubalg R) :
+    let _ := A.toStructure
+    InfIrred (⟨R, fun {n} => hR.1 n⟩ : sig.toLanguage.Substructure α) :=
+  let _ := A.toStructure
+  ⟨fun hmax => hR.2.1 (Set.Subset.antisymm (Set.subset_univ _) (hmax le_top)),
+    fun S T hST => (hR.2.2 S T (fun _ => S.fun_mem) (fun _ => T.fun_mem)
+      (congrArg SetLike.coe hST).symm).imp (SetLike.ext'_iff.mpr ·.symm)
+      (SetLike.ext'_iff.mpr ·.symm)⟩
+
 /-- If a meet-irreducible subalgebra `R` of `A` equals the intersection of finitely many
 subalgebras `F k` (`k ∈ s`), then `R = F k` for some `k ∈ s`. -/
 theorem IsMeetIrredSubalg.exists_mem_finset_eq {sig : AlgSig.{w}} {α : Type u} {κ : Type*}
@@ -111,20 +139,30 @@ theorem IsMeetIrredSubalg.exists_mem_finset_eq {sig : AlgSig.{w}} {α : Type u} 
     (heq : ∀ x : α, x ∈ R ↔ ∀ k ∈ s, x ∈ F k) :
     ∃ k ∈ s, R = F k := by
   let _ := A.toStructure
-  let RSub : sig.toLanguage.Substructure α := ⟨R, fun {n} => hR.1 n⟩
-  have hirr : InfIrred RSub :=
-    ⟨fun hmax => hR.2.1 (Set.Subset.antisymm (Set.subset_univ _) (hmax le_top)),
-      fun S T hST => (hR.2.2 S T (fun _ => S.fun_mem) (fun _ => T.fun_mem)
-        (congrArg SetLike.coe hST).symm).imp (SetLike.ext'_iff.mpr ·.symm)
-        (SetLike.ext'_iff.mpr ·.symm)⟩
   let FSub (k : {k // k ∈ s}) : sig.toLanguage.Substructure α :=
     ⟨F k.val, fun {n} => hF k.val k.property n⟩
-  obtain ⟨⟨k, hks⟩, _, hRk⟩ := hirr.finset_inf_eq (s := s.attach) (f := FSub) <|
+  obtain ⟨⟨k, hks⟩, _, hRk⟩ := hR.infIrred.finset_inf_eq (s := s.attach) (f := FSub) <|
     SetLike.ext fun x => by
       simp only [Finset.inf_eq_iInf, FirstOrder.Language.Substructure.mem_iInf, Finset.mem_attach,
         true_implies, Subtype.forall]
       exact (heq x).symm
   exact ⟨k, hks, (congrArg SetLike.coe hRk).symm⟩
+
+/-- In a finite idempotent algebra `A`, the intersection of all subalgebras strictly containing a
+meet-irreducible subalgebra `R` is itself a subalgebra strictly containing `R`, hence the unique
+least strict subalgebra cover of `R`. -/
+theorem IsMeetIrredSubalg.uniqueCover_spec {sig : AlgSig.{w}} {α : Type u} [Finite α]
+    {A : IdemAlg sig α} {R : Set α} (hmir : A.IsMeetIrredSubalg R) :
+    let Rstar := ⋂₀ {R' : Set α | A.IsSubalg R' ∧ R ⊂ R'}
+    A.IsSubalg Rstar ∧ R ⊂ Rstar ∧ ∀ R' : Set α, A.IsSubalg R' → R ⊂ R' → Rstar ⊆ R' := by
+  let _ := A.toStructure
+  have : Finite (sig.toLanguage.Substructure α) := Finite.of_injective _ SetLike.coe_injective
+  obtain ⟨C, ⟨hRC, hmin⟩, _⟩ := Cslib.ForMathlib.InfIrred.exists_unique_cover hmir.infIrred
+  exact ⟨fun n f x hx R' hR' => hR'.1 n f x fun i => hx i R' hR',
+    (SetLike.coe_ssubset_coe.mpr hRC).trans_le
+      (Set.subset_sInter fun R' hR' =>
+        hmin ⟨R', fun {n} => hR'.1 n⟩ (SetLike.coe_ssubset_coe.mp hR'.2)),
+    fun R' hR' hRR' => Set.sInter_subset_of_mem ⟨hR', hRR'⟩⟩
 
 /-- An indexed relation `R ⊆ ∀ i, α i` is critical for a family `A` of idempotent algebras if it
 is subdirect, meet-irreducible as a subalgebra of `IdemAlg.pi A`, and has no universal coordinate
@@ -132,6 +170,55 @@ relation `conAt R i` (every coordinate is essential). -/
 @[expose] def IsCriticalRel {sig : AlgSig.{w}} {ι : Type u} [DecidableEq ι] {α : ι → Type v}
     (A : ∀ i, IdemAlg sig (α i)) (R : Set (∀ i, α i)) : Prop :=
   IsSubdirectPi R ∧ (IdemAlg.pi A).IsMeetIrredSubalg R ∧ ∀ i : ι, conAt R i ≠ Set.univ
+
+/-- Transport `IsCriticalRel` backward along `Equiv.piCongr e g` induced by an index bijection
+`e : ι₁ ≃ ι₂` and coordinatewise algebra isomorphisms `g : ∀ j, β₁ j ≃ β₂ (e j)`. -/
+theorem IsCriticalRel.preimage_piCongr {sig : AlgSig.{w}}
+    {ι₁ : Type u} {ι₂ : Type*} [DecidableEq ι₁] [DecidableEq ι₂]
+    {β₁ : ι₁ → Type v} {β₂ : ι₂ → Type*}
+    {A₁ : ∀ j, IdemAlg sig (β₁ j)} {A₂ : ∀ i, IdemAlg sig (β₂ i)}
+    (e : ι₁ ≃ ι₂) (g : ∀ j, β₁ j ≃ β₂ (e j))
+    (hg : ∀ (j : ι₁) {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → β₁ j),
+      g j ((A₁ j).op f x) = (A₂ (e j)).op f (g j ∘ x))
+    {Q : Set (∀ i, β₂ i)} (hQ : IsCriticalRel A₂ Q) :
+    IsCriticalRel A₁ (e.piCongr g ⁻¹' Q) := by
+  let Φ := e.piCongr g
+  have hΦ_op {n : ℕ} (f : sig.toLanguage.Functions n) (x : Fin n → ∀ j, β₁ j) :
+      Φ ((IdemAlg.pi A₁).op f x) = (IdemAlg.pi A₂).op f (Φ ∘ x) :=
+    funext fun i => by
+      obtain ⟨j, rfl⟩ := e.surjective i
+      simpa only [Φ, Equiv.piCongr_apply_apply, pi_op, Function.comp_def] using
+        hg j f fun k => x k j
+  have hΦ_symm_op {n : ℕ} (f : sig.toLanguage.Functions n) (y : Fin n → ∀ i, β₂ i) :
+      Φ.symm ((IdemAlg.pi A₂).op f y) = (IdemAlg.pi A₁).op f (Φ.symm ∘ y) :=
+    Φ.injective <| by
+      have hcomp : Φ ∘ Φ.symm ∘ y = y := funext fun _ => Φ.apply_symm_apply _
+      rw [Φ.apply_symm_apply, hΦ_op, hcomp]
+  obtain ⟨hsub, ⟨hQ_sub, hQ_ne, hQ_mir⟩, hcon⟩ := hQ
+  have hpre {X : Set (∀ j, β₁ j)} (h : Q = Φ.symm ⁻¹' X) : e.piCongr g ⁻¹' Q = X :=
+    Set.ext fun t => by
+      simpa only [Set.mem_preimage, Equiv.symm_apply_apply] using Set.ext_iff.mp h (Φ t)
+  refine ⟨fun j a => ?_, ⟨hQ_sub.preimage Φ hΦ_op,
+    fun hU => hQ_ne (Φ.surjective.preimage_injective (hU.trans Set.preimage_univ.symm)),
+    fun S T hS hT hST => (hQ_mir (Φ.symm ⁻¹' S) (Φ.symm ⁻¹' T)
+      (hS.preimage Φ.symm hΦ_symm_op) (hT.preimage Φ.symm hΦ_symm_op) <| Set.ext fun u => by
+        simpa only [Set.mem_preimage, Equiv.apply_symm_apply, Set.mem_inter_iff] using
+          Set.ext_iff.mp hST ((e.piCongr g).symm u)).imp hpre hpre⟩, fun j hU => ?_⟩
+  · obtain ⟨u, huQ, huj⟩ := hsub (e j) (g j a)
+    exact ⟨Φ.symm u, by rwa [Set.mem_preimage, Equiv.apply_symm_apply],
+      (g j).injective <| by
+        simpa only [Φ, Equiv.piCongr_symm_apply, Equiv.apply_symm_apply] using huj⟩
+  · have hupd (t : ∀ j', β₁ j') (a : β₁ j) :
+        e.piCongr g (Function.update t j a) = Function.update (e.piCongr g t) (e j) (g j a) :=
+      funext fun i => by
+        obtain ⟨j', rfl⟩ := e.surjective i
+        rcases eq_or_ne j' j with rfl | hj'
+        · simp only [Equiv.piCongr_apply_apply, Function.update_self]
+        · simp only [Equiv.piCongr_apply_apply, Function.update_of_ne hj',
+            Function.update_of_ne (e.injective.ne hj')]
+    exact hcon (e j) <| Set.eq_univ_of_forall fun p u => by
+      simpa only [Set.mem_preimage, hupd, Equiv.apply_symm_apply] using
+        Set.eq_univ_iff_forall.mp hU ((g j).symm p.1, (g j).symm p.2) ((e.piCongr g).symm u)
 
 /-! ### Coordinate congruence from rectangularity -/
 

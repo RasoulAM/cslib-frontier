@@ -16,10 +16,10 @@ public import CslibFrontier.Logics.Polymorphism.Critical
 public import Mathlib.Data.ZMod.Basic
 
 import CslibFrontier.Foundations.Data.ZMod.SubgroupEquations
+import CslibFrontier.Foundations.Order.Irreducible
 import CslibFrontier.Logics.Polymorphism.FourTypes
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Field.ZMod
-import Mathlib.Order.Irreducible
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FinCases
 
@@ -351,33 +351,22 @@ theorem exists_unique_cover_of_isMeetIrredCong {sig : AlgSig.{w}}
     {σ : SetRel α α} (hσ : A.IsMeetIrredCong σ) :
     ∃! σstar : SetRel α α, A.IsCong σstar ∧ σ ⊂ σstar ∧
       ∀ θ : SetRel α α, A.IsCong θ → σ ⊂ θ → σstar ⊆ θ := by
-  classical
   have hinter : ∀ (θ₁ θ₂ : SetRel α α), A.IsCong θ₁ → A.IsCong θ₂ → A.IsCong (θ₁ ∩ θ₂) :=
     fun _ _ h1 h2 =>
       ⟨⟨fun a => ⟨h1.1.refl a, h2.1.refl a⟩, fun h => ⟨h1.1.symm h.1, h2.1.symm h.2⟩,
         fun hab hbc => ⟨h1.1.trans hab.1 hbc.1, h2.1.trans hab.2 hbc.2⟩⟩, h1.2.inter h2.2⟩
   let _ : SemilatticeInf {θ : SetRel α α // A.IsCong θ} :=
     Subtype.semilatticeInf fun θ₁ θ₂ h1 h2 => hinter θ₁ θ₂ h1 h2
-  let _ : OrderTop {θ : SetRel α α // A.IsCong θ} :=
-    { top := ⟨Set.univ, isCong_univ A⟩, le_top := fun _ => Set.subset_univ _ }
-  have : Fintype {θ : SetRel α α // A.IsCong θ} := Fintype.ofFinite _
-  let s : Finset {θ : SetRel α α // A.IsCong θ} := Finset.univ.filter fun θ => ⟨σ, hσ.1⟩ < θ
-  let σstar : {θ : SetRel α α // A.IsCong θ} := s.inf id
   have hσ_irr : InfIrred (⟨σ, hσ.1⟩ : {θ : SetRel α α // A.IsCong θ}) :=
-    ⟨fun hmax => hσ.2.1 (Set.Subset.antisymm (Set.subset_univ _) (hmax (le_top))),
+    ⟨fun hmax => hσ.2.1 (Set.Subset.antisymm (Set.subset_univ _)
+      (hmax (b := ⟨Set.univ, isCong_univ A⟩) (Set.subset_univ _))),
       fun θ₁ θ₂ heq => (hσ.2.2 θ₁.val θ₂.val θ₁.property θ₂.property
         (congrArg Subtype.val heq).symm).imp
         (fun h => Subtype.ext h.symm) (fun h => Subtype.ext h.symm)⟩
-  have hσ_le : (⟨σ, hσ.1⟩ : {θ : SetRel α α // A.IsCong θ}) ≤ σstar :=
-    Finset.le_inf fun θ hθ => (Finset.mem_filter.mp hθ).2.le
-  have hσ_lt : σ ⊂ σstar.val := lt_of_le_of_ne hσ_le fun heq => by
-    obtain ⟨θ, hθs, hθeq⟩ := hσ_irr.finset_inf_eq (Subtype.ext heq.symm)
-    exact (Finset.mem_filter.mp hθs).2.ne' hθeq
-  have hmin : ∀ θ : SetRel α α, A.IsCong θ → σ ⊂ θ → σstar.val ⊆ θ := fun θ hθ hlt =>
-    Finset.inf_le (f := id)
-      (Finset.mem_filter.mpr ⟨Finset.mem_univ (⟨θ, hθ⟩ : {θ : SetRel α α // A.IsCong θ}), hlt⟩)
-  exact ⟨σstar.val, ⟨σstar.property, hσ_lt, hmin⟩, fun θ' ⟨hθ', hlt', hmin'⟩ =>
-    (hmin' σstar.val σstar.property hσ_lt).antisymm (hmin θ' hθ' hlt')⟩
+  obtain ⟨σstar, ⟨hσ_lt, hmin⟩, huniq⟩ := Cslib.ForMathlib.InfIrred.exists_unique_cover hσ_irr
+  exact ⟨σstar.val, ⟨σstar.property, hσ_lt, fun θ hθ hlt => hmin ⟨θ, hθ⟩ hlt⟩,
+    fun θ' ⟨hθ', hlt', hmin'⟩ =>
+      congrArg Subtype.val (huniq ⟨θ', hθ'⟩ ⟨hlt', fun θ hlt => hmin' θ.val θ.property hlt⟩)⟩
 
 end
 

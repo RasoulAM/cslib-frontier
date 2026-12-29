@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.DomainAlg
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.MultiSortedLinear.Defs
 public import CslibFrontier.Logics.Polymorphism.PCLinear
 

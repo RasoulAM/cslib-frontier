@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.MultiSorted
 public import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Affine.MultiPrime
-public import CslibFrontier.Logics.Polymorphism.FourTypes.Basic
 
 import Mathlib.Data.List.GetD
 
@@ -20,8 +19,7 @@ import Mathlib.Data.List.GetD
 This module defines the prime-linear quotient specification (`LinearQuotientMap`,
 `encLinearQuotientMap`), its projection and quotient solution semantics
 (`LinearQuotientMap.linearVars`, `linearModuli`, `eval`, `WellFormed`, `projectAssignment`,
-`quotientSolutionSet`, `IsWNUQuotient`), the domain WNU algebra builder
-(`MultiSortedCSP.domWNUAlg`), and the executable linear-equation compiler and solver
+`quotientSolutionSet`, `IsWNUQuotient`), and the executable linear-equation compiler and solver
 (`compileConstraintPrimeBlock`, `compileConstraintEquations`, `compileMultiSortedLinear`,
 `solveMultiSortedLinear`).
 
@@ -50,8 +48,6 @@ variable occurrences sum).
   `Cslib.Complexity.FinCSP.compileMultiSortedLinear`,
   `Cslib.Complexity.FinCSP.solveMultiSortedLinear`: executable compilation into `MultiPrimeInstance`
   and delegation to `MultiPrimeCoset.solveLinear`.
-* `Cslib.Complexity.FinCSP.MultiSortedCSP.domWNUAlg`: induced `IdemAlg (wnuSig m)` on each
-  variable subdomain `I.domSet d x.val`.
 
 ## Main results
 
@@ -302,17 +298,6 @@ and delegating to `MultiPrimeCoset.solveLinear`. -/
 @[expose] def solveMultiSortedLinear (I : MultiSortedCSP) (q : LinearQuotientMap) :
     Option MultiPrimeCoset :=
   MultiPrimeCoset.solveLinear (compileMultiSortedLinear I q)
-
-/-- Induced `IdemAlg (wnuSig m)` on the subdomain `I.domSet d x.val` of variable `x` from an
-idempotent polymorphism `w` of `I`. -/
-@[expose] def MultiSortedCSP.domWNUAlg {m : ℕ} [NeZero m] (I : MultiSortedCSP) (d : ℕ)
-    (w : (Fin m → Fin d) → Fin d) (hw_idem : ∀ a : Fin d, w (fun _ => a) = a)
-    (hpoly : I.HasPolymorphism d w) (x : Fin I.numVars) :
-    Cslib.Logic.Polymorphism.IdemAlg (Cslib.Logic.Polymorphism.IdemAlg.wnuSig m)
-      (I.domSet d x.val) :=
-  Cslib.Logic.Polymorphism.IdemAlg.wnuAlg m
-    (fun a => ⟨w (fun k => (a k).val), hpoly.1 x.val x.isLt _ fun k => (a k).property⟩)
-    (fun a => Subtype.ext (hw_idem a.val))
 
 end Cslib.Complexity.FinCSP
 
