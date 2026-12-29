@@ -71,6 +71,8 @@ Element values are rational, as in `ToleranceDecl`; input values are real.
 * `Netlist.readDets`, `ReadingForm`, `Netlist.readingForm`, `ReadingForm.read`,
   `ReadingForm.extreme`.
 * `DCRange` and its `Holds`, `wellPosed`, `readings`, `violations` and `check`; `CornerReading`.
+* `DCRange.readingsOn`: the corner readings of a part of the box, such as a piece of
+  `ToleranceDecl.cut`.
 
 ## Main results
 
@@ -80,6 +82,12 @@ Element values are rational, as in `ToleranceDecl`; input values are real.
   operating point of an admitted instance, with inputs in their ranges.
 * `DCRange.exists_of_mem_violations`: for well-posed data a reported violation is such an operating
   point whose reading is outside the bounds.
+* `DCRange.existsUnique_isOperatingPoint`, `DCRange.eval_eq_read`: for well-posed data every
+  admitted instance has exactly one operating point, and the probe reads the value of the reading
+  form there.
+* `DCRange.eval_mem_Icc_of_readingsOn`, `DCRange.exists_of_mem_readingsOn`: on a part of the box
+  whose corners are admitted, the reading lies between the least and the greatest corner reading
+  of that part, and each corner reading is attained.
 * `DCRange.not_holds_of_checkDCContradiction`, `DCRange.not_holds_of_checkDCAmbiguity`: the claim
   fails if an admitted instance has no operating point, or more than one
   (`CslibFrontier.Languages.Electrical.DCCertificate`).
@@ -508,16 +516,21 @@ nominal values. -/
     S.sources.all (fun r => decide (r.lo ≤ r.hi)) &&
     S.tol.corners.all fun θ => decide (0 < (S.form P S.nominal).det * (S.form P θ).det)
 
+/-- The least and the greatest reading over the input ranges at each corner of a part `D'` of the
+tolerance box: a declaration with narrower ranges, such as a piece of `ToleranceDecl.cut`. The
+instance at a corner is that of the whole declaration `S.tol`. -/
+@[expose] def readingsOn (D' : ToleranceDecl) : List CornerReading :=
+  D'.corners.flatMap fun θ =>
+    let f := S.form P θ
+    [false, true].map fun up => ⟨θ, f.extreme S.sources up, f.read (f.extreme S.sources up)⟩
+
 /-- The least and the greatest reading over the input ranges at each corner of the tolerance box.
 For well-posed data (`wellPosed P = true`), each entry is the reading at an operating point of an
 admitted instance with inputs in their ranges (`exists_of_mem_readings`), and the least and the
 greatest value among them are the exact ends of the range of the reading
 (`holds_iff_violations`). For other data the entries are computed all the same and are not
 certified; at a corner where the determinant vanishes the computed reading is `0`. -/
-@[expose] def readings : List CornerReading :=
-  S.tol.corners.flatMap fun θ =>
-    let f := S.form P θ
-    [false, true].map fun up => ⟨θ, f.extreme S.sources up, f.read (f.extreme S.sources up)⟩
+@[expose] def readings : List CornerReading := S.readingsOn P S.tol
 
 /-- The corner readings outside the required bounds. For well-posed data each of them is a
 certified violation (`exists_of_mem_violations`); for other data the entries are not certified. -/
@@ -583,14 +596,20 @@ private theorem coordAffine_numAt (hw : S.wellPosed P = true) (w : List ℚ) :
   (coordAffine_detAt hw 1).add
     (ToleranceDecl.CoordAffine.sum _ fun q _ => (coordAffine_detAt hw (q + 2)).const_mul _)
 
-/-- **Corners decide linear conditions on a reading**: if the determinant has a fixed sign at the
-corners, a condition that `α y + δ` lies in a convex set, on the reading `y` at the input values
-`w`, holds on the whole box when it holds at the corners. -/
-private theorem forall_admits {T : Set ℚ} (hT : Convex ℚ T) (hw : S.wellPosed P = true)
-    (w : List ℚ) (α δ : ℚ) (hc : ∀ θ ∈ S.tol.corners, α * (S.form P θ).read w + δ ∈ T)
-    {θ : List ℚ} (hθ : S.tol.Admits θ) :
-    0 < (S.form P S.nominal).det * (S.form P θ).det ∧ α * (S.form P θ).read w + δ ∈ T := by
+/-- The determinant keeps the sign it has at the nominal values, on the whole box. -/
+private theorem det_pos (hw : S.wellPosed P = true) {θ : List ℚ} (hθ : S.tol.Admits θ) :
+    0 < (S.form P S.nominal).det * detAt S P 0 θ := by
   obtain ⟨-, -, -, -, -, hcor⟩ := wellPosed_iff.1 hw
+  exact ToleranceDecl.mem_of_forall_corner (convex_Ioi (0 : ℚ))
+    ((coordAffine_detAt hw 0).const_mul _) (fun θ hθ => form_det (S := S) θ ▸ hcor θ hθ) hθ
+
+/-- **Corners decide linear conditions on a reading**, on a part `D'` of the box: a condition that
+`α y + δ` lies in a convex set, on the reading `y` at the input values `w`, holds on `D'` when it
+holds at the corners of `D'`. -/
+private theorem forall_admits {T : Set ℚ} (hT : Convex ℚ T) (hw : S.wellPosed P = true)
+    {D' : ToleranceDecl} (hsub : ∀ θ ∈ D'.corners, S.tol.Admits θ) (w : List ℚ) (α δ : ℚ)
+    (hc : ∀ θ ∈ D'.corners, α * (S.form P θ).read w + δ ∈ T) {θ : List ℚ} (hθ : D'.Admits θ) :
+    α * (S.form P θ).read w + δ ∈ T := by
   -- The condition is a quotient of combinations of the determinants.
   have hq (θ : List ℚ) (h : 0 < (S.form P S.nominal).det * detAt S P 0 θ) :
       α * (S.form P θ).read w + δ =
@@ -599,12 +618,12 @@ private theorem forall_admits {T : Set ℚ} (hT : Convex ℚ T) (hw : S.wellPose
     rw [form_read]
     field_simp
     ring
-  have hcd (θ : List ℚ) (hθ : θ ∈ S.tol.corners) :
-      0 < (S.form P S.nominal).det * detAt S P 0 θ := form_det (S := S) θ ▸ hcor θ hθ
+  have hcd (θ : List ℚ) (hθ : θ ∈ D'.corners) := det_pos hw (hsub θ hθ)
   obtain ⟨h₁, h₂⟩ := ToleranceDecl.div_mem_of_forall_corner hT
     (((coordAffine_detAt hw 0).const_mul δ).add ((coordAffine_numAt hw w).const_mul (-α)))
     (coordAffine_detAt hw 0) hcd (fun θ hθ => by rw [← hq θ (hcd θ hθ)]; exact hc θ hθ) hθ
-  exact ⟨by rw [form_det θ]; exact h₁, by rw [hq θ h₁]; exact h₂⟩
+  rw [hq θ h₁]
+  exact h₂
 
 /-- The operating points of an admitted instance, through its reading form. -/
 private theorem operatingPoint_spec (hw : S.wellPosed P = true) {θ : List ℚ}
@@ -613,56 +632,121 @@ private theorem operatingPoint_spec (hw : S.wellPosed P = true) {θ : List ℚ}
       (S.circuit P θ).IsOperatingPoint u z.1 z.2) ∧
     ∀ φ i, (S.circuit P θ).IsOperatingPoint u φ i → S.reading.eval φ i = (S.form P θ).eval u := by
   obtain ⟨hD, -, hP, -⟩ := wellPosed_iff.1 hw
-  have hd := (forall_admits (convex_Ioi (0 : ℚ)) hw [] 0 1 (fun _ _ => by simp) hθ).1
+  have hd := det_pos hw hθ
   exact Netlist.readingForm_spec (ToleranceDecl.substitute_check hP hD hθ)
     (fun h0 => by
       change (S.form P θ).det = 0 at h0
-      simp [h0] at hd) u
+      simp [← form_det, h0] at hd) u
 
-private theorem mem_readings {θ : List ℚ} (hθ : θ ∈ S.tol.corners) (up : Bool) :
-    (⟨θ, (S.form P θ).extreme S.sources up,
-      (S.form P θ).read ((S.form P θ).extreme S.sources up)⟩ : CornerReading) ∈ S.readings P :=
+private theorem mem_readingsOn {D' : ToleranceDecl} {θ : List ℚ} (hθ : θ ∈ D'.corners)
+    (up : Bool) : (⟨θ, (S.form P θ).extreme S.sources up,
+      (S.form P θ).read ((S.form P θ).extreme S.sources up)⟩ : CornerReading) ∈
+        S.readingsOn P D' :=
   List.mem_flatMap.2 ⟨θ, hθ, List.mem_map.2 ⟨up, by cases up <;> simp, rfl⟩⟩
+
+/-- **The range of the reading over a part of the box**: a lower bound of the corner readings of
+`D'` is a lower bound of the reading form of every instance in `D'`, at all input values in their
+ranges, and likewise an upper bound. -/
+private theorem eval_bounds (hw : S.wellPosed P = true) {D' : ToleranceDecl}
+    (hsub : ∀ θ ∈ D'.corners, S.tol.Admits θ) {θ : List ℚ} (hθ : D'.Admits θ)
+    {u : Fin (S.circuit P θ).inputs → ℝ} (hu : (S.circuit P θ).InputsWithin S.sources u) :
+    (∀ a : ℚ, (∀ w ∈ S.readingsOn P D', a ≤ w.value) → (a : ℝ) ≤ (S.form P θ).eval u) ∧
+      ∀ b : ℚ, (∀ w ∈ S.readingsOn P D', w.value ≤ b) → (S.form P θ).eval u ≤ b := by
+  obtain ⟨-, -, -, -, hU, -⟩ := wellPosed_iff.1 hw
+  have hm (θ : List ℚ) := length_perInput (S := S) (P := P) θ
+  -- At a corner, the reading at inputs in their ranges lies between the corner's extremes.
+  have hc {θ' : List ℚ} (up : Bool) :
+      (S.form P θ').read ((S.form P θ').extreme S.sources false) ≤
+          (S.form P θ').read ((S.form P θ).extreme S.sources up) ∧
+        (S.form P θ').read ((S.form P θ).extreme S.sources up) ≤
+          (S.form P θ').read ((S.form P θ').extreme S.sources true) := by
+    have hle := ReadingForm.read_extreme_le (hm θ') (ReadingForm.extreme_mem (hm θ) hU up)
+    rw [ReadingForm.eval_realOfList (hm θ')] at hle
+    exact ⟨by exact_mod_cast hle.1, by exact_mod_cast hle.2⟩
+  obtain ⟨h₁, h₂⟩ := ReadingForm.read_extreme_le (hm θ) hu
+  refine ⟨fun a ha => le_trans ?_ h₁, fun b hb => h₂.trans ?_⟩
+  · have h := forall_admits (convex_Ici 0) hw hsub ((S.form P θ).extreme S.sources false) 1 (-a)
+      (fun θ' hθ' => by
+        rw [mem_Ici]
+        linarith [ha _ (mem_readingsOn (P := P) hθ' false), (hc (θ' := θ') false).1]) hθ
+    rw [mem_Ici] at h
+    have : a ≤ (S.form P θ).read ((S.form P θ).extreme S.sources false) := by linarith
+    exact_mod_cast this
+  · have h := forall_admits (convex_Ici 0) hw hsub ((S.form P θ).extreme S.sources true) (-1) b
+      (fun θ' hθ' => by
+        rw [mem_Ici]
+        linarith [hb _ (mem_readingsOn (P := P) hθ' true), (hc (θ' := θ') true).2]) hθ
+    rw [mem_Ici] at h
+    have : (S.form P θ).read ((S.form P θ).extreme S.sources true) ≤ b := by linarith
+    exact_mod_cast this
+
+/-- The corners of the box are admitted, for well-posed data. -/
+private theorem admits_of_mem_corners (hw : S.wellPosed P = true) :
+    ∀ θ ∈ S.tol.corners, S.tol.Admits θ := fun _ hθ =>
+  ToleranceDecl.admits_of_mem_corners
+    (fun t ht => ((wellPosed_iff.1 hw).1.2.2.1 t ht).2.1) hθ
 
 /-- **The range of the reading**: if no corner reading violates the bounds, the reading form of
 every admitted instance is within the bounds at all input values in their ranges. -/
 private theorem within_of_violations (hw : S.wellPosed P = true) (hv : S.violations P = [])
     {θ : List ℚ} (hθ : S.tol.Admits θ) {u : Fin (S.circuit P θ).inputs → ℝ}
     (hu : (S.circuit P θ).InputsWithin S.sources u) : S.Within ((S.form P θ).eval u) := by
+  have hin (w : CornerReading) (h : w ∈ S.readings P) : S.Within (w.value : ℝ) :=
+    (within_iff _).1 (by simpa using List.filter_eq_nil_iff.1 hv w h)
+  obtain ⟨h₁, h₂⟩ := eval_bounds hw (admits_of_mem_corners hw) hθ hu
+  exact ⟨fun a ha => h₁ a fun w h => by exact_mod_cast (hin w h).1 a ha,
+    fun b hb => h₂ b fun w h => by exact_mod_cast (hin w h).2 b hb⟩
+
+/-- **Every admitted instance has exactly one operating point**, for well-posed data and every
+input. -/
+theorem existsUnique_isOperatingPoint (hw : S.wellPosed P = true) {θ : List ℚ}
+    (hθ : S.tol.Admits θ) (u : Fin (S.circuit P θ).inputs → ℝ) :
+    ∃! z : (Fin (S.circuit P θ).nodes → ℝ) × (Fin (S.circuit P θ).branches.length → ℝ),
+      (S.circuit P θ).IsOperatingPoint u z.1 z.2 :=
+  (operatingPoint_spec hw hθ u).1
+
+/-- **The reading at rational input values**: for well-posed data, at an operating point of an
+admitted instance with the input values `w`, the probe reads `(S.form P θ).read w`. -/
+theorem eval_eq_read (hw : S.wellPosed P = true) {θ : List ℚ} (hθ : S.tol.Admits θ)
+    (w : List ℚ) {φ : Fin (S.circuit P θ).nodes → ℝ}
+    {i : Fin (S.circuit P θ).branches.length → ℝ}
+    (hop : (S.circuit P θ).IsOperatingPoint (realOfList (S.circuit P θ).inputs w) φ i) :
+    S.reading.eval φ i = ((S.form P θ).read w : ℝ) := by
+  rw [(operatingPoint_spec hw hθ _).2 φ i hop]
+  exact ReadingForm.eval_realOfList (length_perInput θ) _
+
+/-- **The reading over a part of the box**: for well-posed data, let the corners of `D'` be
+admitted and all corner readings of `D'` lie in `[a, b]`. Then at every operating point of an
+instance in `D'`, with input values in their ranges, the probe reads a value in `[a, b]`. -/
+theorem eval_mem_Icc_of_readingsOn (hw : S.wellPosed P = true) {D' : ToleranceDecl}
+    (hsub : ∀ θ ∈ D'.corners, S.tol.Admits θ) {a b : ℚ}
+    (hr : ∀ w ∈ S.readingsOn P D', a ≤ w.value ∧ w.value ≤ b) {θ : List ℚ}
+    (hθ : D'.Admits θ) {u : Fin (S.circuit P θ).inputs → ℝ}
+    (hu : (S.circuit P θ).InputsWithin S.sources u) {φ : Fin (S.circuit P θ).nodes → ℝ}
+    {i : Fin (S.circuit P θ).branches.length → ℝ} (hop : (S.circuit P θ).IsOperatingPoint u φ i) :
+    S.reading.eval φ i ∈ Icc (a : ℝ) b := by
+  rw [(operatingPoint_spec hw (ToleranceDecl.admits_of_forall_corner hsub hθ) u).2 φ i hop]
+  obtain ⟨h₁, h₂⟩ := eval_bounds hw hsub hθ hu
+  exact ⟨h₁ a fun w h => (hr w h).1, h₂ b fun w h => (hr w h).2⟩
+
+/-- **A computed reading is attained**, on a part `D'` of the box whose corners are admitted: for
+well-posed data, every entry `w` of `readingsOn D'` is an admitted instance with input values in
+their ranges that has an operating point at which the probe reads `w.value`. -/
+theorem exists_of_mem_readingsOn (hw : S.wellPosed P = true) {D' : ToleranceDecl}
+    (hsub : ∀ θ ∈ D'.corners, S.tol.Admits θ) {w : CornerReading} (h : w ∈ S.readingsOn P D') :
+    S.tol.Admits w.θ ∧
+      (S.circuit P w.θ).InputsWithin S.sources (realOfList (S.circuit P w.θ).inputs w.inputs) ∧
+      ∃ φ i, (S.circuit P w.θ).IsOperatingPoint (realOfList (S.circuit P w.θ).inputs w.inputs)
+        φ i ∧ S.reading.eval φ i = w.value := by
   obtain ⟨-, -, -, -, hU, -⟩ := wellPosed_iff.1 hw
-  have hm (θ : List ℚ) := length_perInput (S := S) (P := P) θ
-  -- At a corner, the reading at inputs in their ranges is within the bounds.
-  have hc {θ' : List ℚ} (hθ' : θ' ∈ S.tol.corners) (up : Bool) :
-      S.Within ((S.form P θ').read ((S.form P θ).extreme S.sources up)) := by
-    have hin (b : Bool) := (within_iff _).1 (by
-      simpa using List.filter_eq_nil_iff.1 hv _ (mem_readings (P := P) hθ' b))
-    have hle := ReadingForm.read_extreme_le (hm θ')
-      (ReadingForm.extreme_mem (hm θ) hU up)
-    rw [ReadingForm.eval_realOfList (hm θ')] at hle
-    exact ⟨fun a ha => ((hin false).1 a ha).trans hle.1,
-      fun b hb => hle.2.trans ((hin true).2 b hb)⟩
-  obtain ⟨h₁, h₂⟩ := ReadingForm.read_extreme_le (hm θ) hu
-  refine ⟨fun a ha => le_trans ?_ h₁, fun b hb => h₂.trans ?_⟩
-  · have h := (forall_admits (convex_Ici 0) hw ((S.form P θ).extreme S.sources false) 1 (-a)
-      (fun θ' hθ' => by
-        have := (hc hθ' false).1 a ha
-        rw [mem_Ici]
-        have : a ≤ (S.form P θ').read ((S.form P θ).extreme S.sources false) := by
-          exact_mod_cast this
-        linarith) hθ).2
-    rw [mem_Ici] at h
-    have : a ≤ (S.form P θ).read ((S.form P θ).extreme S.sources false) := by linarith
-    exact_mod_cast this
-  · have h := (forall_admits (convex_Ici 0) hw ((S.form P θ).extreme S.sources true) (-1) b
-      (fun θ' hθ' => by
-        have := (hc hθ' true).2 b hb
-        rw [mem_Ici]
-        have : (S.form P θ').read ((S.form P θ).extreme S.sources true) ≤ b := by
-          exact_mod_cast this
-        linarith) hθ).2
-    rw [mem_Ici] at h
-    have : (S.form P θ).read ((S.form P θ).extreme S.sources true) ≤ b := by linarith
-    exact_mod_cast this
+  obtain ⟨θ, hθ, hm⟩ := List.mem_flatMap.1 h
+  obtain ⟨up, -, rfl⟩ := List.mem_map.1 hm
+  have hθ' := hsub θ hθ
+  obtain ⟨z, hz, -⟩ := existsUnique_isOperatingPoint hw hθ'
+    (realOfList (S.circuit P θ).inputs ((S.form P θ).extreme S.sources up))
+  have hl := length_perInput (S := S) (P := P) θ
+  refine ⟨hθ', ReadingForm.extreme_mem hl hU up, z.1, z.2, hz, ?_⟩
+  exact eval_eq_read hw hθ' ((S.form P θ).extreme S.sources up) hz
 
 /-- **A computed reading is attained**: for well-posed data, every entry `w` of `readings` is an
 admitted instance with input values in their ranges that has an operating point at which the probe
@@ -672,17 +756,8 @@ theorem exists_of_mem_readings (hw : S.wellPosed P = true) {w : CornerReading}
     S.tol.Admits w.θ ∧
       (S.circuit P w.θ).InputsWithin S.sources (realOfList (S.circuit P w.θ).inputs w.inputs) ∧
       ∃ φ i, (S.circuit P w.θ).IsOperatingPoint (realOfList (S.circuit P w.θ).inputs w.inputs)
-        φ i ∧ S.reading.eval φ i = w.value := by
-  obtain ⟨hD, -, -, -, hU, -⟩ := wellPosed_iff.1 hw
-  obtain ⟨θ, hθ, hm⟩ := List.mem_flatMap.1 h
-  obtain ⟨up, -, rfl⟩ := List.mem_map.1 hm
-  have hθ' := ToleranceDecl.admits_of_mem_corners (fun t ht => (hD.2.2.1 t ht).2.1) hθ
-  have hl := length_perInput (S := S) (P := P) θ
-  obtain ⟨⟨z, hz, -⟩, hr⟩ := operatingPoint_spec hw hθ'
-    (realOfList (S.circuit P θ).inputs ((S.form P θ).extreme S.sources up))
-  refine ⟨hθ', ReadingForm.extreme_mem hl hU up, z.1, z.2, hz, ?_⟩
-  rw [hr _ _ hz]
-  exact ReadingForm.eval_realOfList hl _
+        φ i ∧ S.reading.eval φ i = w.value :=
+  exists_of_mem_readingsOn hw (admits_of_mem_corners hw) h
 
 /-- **A reported violation is real**: for well-posed data, every entry `w` of `violations` is an
 admitted instance with input values in their ranges, it has an operating point at which the probe

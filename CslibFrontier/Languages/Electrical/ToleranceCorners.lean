@@ -35,6 +35,8 @@ suffice.
 
 * `Cslib.Electrical.Text.ToleranceDecl.corners`: the corners of the declared box.
 * `Cslib.Electrical.Text.ToleranceDecl.CoordAffine`: affine in each parameter separately.
+* `Cslib.Electrical.Text.ToleranceDecl.withRange`, `Cslib.Electrical.Text.ToleranceDecl.cut`:
+  a part of the box, and its pieces along one parameter.
 * `Cslib.Electrical.Text.ToleranceDecl.VariesAffinely`: a branch that depends on a number only
   through its stamp, affinely.
 
@@ -47,6 +49,9 @@ suffice.
 * `ToleranceDecl.substitute_check`: an admitted instance is well formed.
 * `ToleranceDecl.exists_variesAffinely`: one parameter changes at most one branch, affinely.
 * `ToleranceDecl.row_affine`: then at most one row of the DC equations changes, affinely.
+* `ToleranceDecl.admits_of_forall_corner`: a box with its corners in another box lies in it.
+* `ToleranceDecl.exists_admits_cut`: the pieces of a box along one parameter
+  (`ToleranceDecl.cut`) cover it.
 
 The proofs do not follow a source.
 -/
@@ -76,6 +81,31 @@ theorem admits_of_mem_corners {D : ToleranceDecl} (hD : ∀ t ∈ D, t.lo ≤ t.
     have ht := hD t List.mem_cons_self
     obtain ⟨θ, hθ, rfl | rfl⟩ := h <;>
       exact .cons (by simp [ht]) (ih (fun t h => hD t (List.mem_cons_of_mem _ h)) hθ)
+
+private theorem exists_mem_corners : ∀ D : ToleranceDecl, ∃ θ, θ ∈ D.corners
+  | [] => ⟨[], by simp [corners]⟩
+  | t :: D => by
+    obtain ⟨θ, hθ⟩ := exists_mem_corners D
+    exact ⟨t.lo :: θ, List.mem_flatMap.2 ⟨θ, hθ, by simp⟩⟩
+
+/-- **A box with its corners in another box lies in it**: if `D` admits every corner of `D'`, it
+admits every value vector that `D'` admits. -/
+theorem admits_of_forall_corner {D D' : ToleranceDecl} (h : ∀ θ ∈ D'.corners, D.Admits θ)
+    {θ : List ℚ} (hθ : D'.Admits θ) : D.Admits θ := by
+  induction hθ generalizing D with
+  | nil => exact h [] (by simp [corners])
+  | @cons t x D' θ hx _ ih =>
+    have hc (y : ℚ) (hy : y = t.lo ∨ y = t.hi) {c : List ℚ} (hc : c ∈ corners D') :
+        D.Admits (y :: c) :=
+      h _ (List.mem_flatMap.2 ⟨c, hc, by simpa using hy⟩)
+    obtain ⟨c, hc₀⟩ := exists_mem_corners D'
+    cases D with
+    | nil => exact nomatch hc t.lo (.inl rfl) hc₀
+    | cons s D =>
+      obtain ⟨⟨h₁, -⟩, -⟩ := List.forall₂_cons.1 (hc t.lo (.inl rfl) hc₀)
+      obtain ⟨⟨-, h₂⟩, -⟩ := List.forall₂_cons.1 (hc t.hi (.inr rfl) hc₀)
+      exact .cons ⟨h₁.trans hx.1, hx.2.trans h₂⟩
+        (ih fun c' hc' => (List.forall₂_cons.1 (hc t.lo (.inl rfl) hc')).2)
 
 /-- A function of parameter values that is affine in each parameter separately. -/
 @[expose] def CoordAffine (g : List ℚ → ℚ) : Prop :=
@@ -161,6 +191,57 @@ theorem div_mem_of_forall_corner {T : Set ℚ} (hT : Convex ℚ T) {D : Toleranc
   obtain ⟨c₁, hc₁, h₁⟩ := key 1
   obtain ⟨c₂, hc₂, h₂⟩ := key (-1)
   exact hT.ordConnected.out (hcn c₁ hc₁) (hcn c₂ hc₂) ⟨by linarith, by linarith⟩
+
+/-! ### Pieces of a box -/
+
+/-- The declaration with the range of parameter `k` replaced by `[a, b]`: a part of the box when
+`[a, b]` lies in the range of that parameter. The elements that the parameters set are the same, so
+the instances are those of the whole declaration. (`ToleranceDecl.onBox` replaces all ranges at
+once; it is defined with the stability certificates, which this module does not import.) -/
+@[expose] def withRange : ToleranceDecl → ℕ → ℚ → ℚ → ToleranceDecl
+  | [], _, _, _ => []
+  | t :: D, 0, a, b => { t with lo := a, hi := b } :: D
+  | t :: D, k + 1, a, b => t :: withRange D k a b
+
+/-- The pieces of the box along parameter `k`: one for each pair of consecutive cuts. -/
+@[expose] def cut (D : ToleranceDecl) (k : ℕ) : List ℚ → List ToleranceDecl
+  | a :: b :: cuts => D.withRange k a b :: cut D k (b :: cuts)
+  | _ => []
+
+/-- Values admitted by a declaration, with parameter `k` in `[a, b]`, are admitted by the piece. -/
+theorem admits_withRange {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ) {k : ℕ} {a b : ℚ}
+    (hk : ∀ x ∈ θ[k]?, a ≤ x ∧ x ≤ b) : (D.withRange k a b).Admits θ := by
+  induction hθ generalizing k with
+  | nil => exact .nil
+  | @cons t x D θ hx hθ ih =>
+    cases k with
+    | zero => exact .cons (hk x (by simp)) hθ
+    | succ k => exact .cons hx (ih fun y hy => hk y (by simpa using hy))
+
+/-- **The pieces cover the box**: if the cuts start at the lower end of the range of parameter `k`
+and finish at its upper end, every admitted value vector is admitted by one of the pieces. The
+cuts need not be ordered. -/
+theorem exists_admits_cut {D : ToleranceDecl} {θ : List ℚ} (hθ : D.Admits θ) {k : ℕ} :
+    ∀ {cuts : List ℚ}, (∀ x ∈ θ[k]?, (∀ a ∈ cuts.head?, a ≤ x) ∧ ∀ b ∈ cuts.getLast?, x ≤ b) →
+      2 ≤ cuts.length → ∃ D' ∈ D.cut k cuts, D'.Admits θ
+  | [], _, h => by simp at h
+  | [_], _, h => by simp at h
+  | a :: b :: cuts, hx, _ => by
+    by_cases hb : ∀ x ∈ θ[k]?, x ≤ b
+    · exact ⟨_, List.mem_cons_self,
+        admits_withRange hθ fun x hx' => ⟨(hx x hx').1 a rfl, hb x hx'⟩⟩
+    · push Not at hb
+      obtain ⟨x, hxk, hbx⟩ := hb
+      have hc : 2 ≤ (b :: cuts).length := by
+        rcases cuts with _ | ⟨c, cs⟩
+        · exact absurd ((hx x hxk).2 b rfl) (not_le.2 hbx)
+        · simp
+      obtain ⟨D', hD', h⟩ := exists_admits_cut hθ (cuts := b :: cuts) (fun y hy => by
+        obtain rfl : y = x := Option.some.inj (hy.symm.trans hxk)
+        exact ⟨fun a' ha' => by obtain rfl : b = a' := by simpa using ha'
+                                exact hbx.le,
+          fun b' hb' => (hx y hy).2 b' (by simpa [List.getLast?_cons_cons] using hb')⟩) hc
+      exact ⟨D', List.mem_cons_of_mem _ hD', h⟩
 
 /-- When each parameter lists at most one element, one parameter value changes the value of at
 most one declared name, linearly. -/
