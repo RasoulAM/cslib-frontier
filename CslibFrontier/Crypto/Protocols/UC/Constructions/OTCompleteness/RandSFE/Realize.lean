@@ -48,7 +48,8 @@ corruption set, with the strict-PPT simulator `randSFESim`. The results are stat
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.randSFESource`, `Cslib.Crypto.Protocols.UC.randSFEExecCutSource`,
-  `Cslib.Crypto.Protocols.UC.randSFEExecCutTarget`: UC profiles. The uncapped targets use
+  `Cslib.Crypto.Protocols.UC.randSFEExecCutTarget`,
+  `Cslib.Crypto.Protocols.UC.randSFEExecCutCallTarget`: UC profiles. The uncapped targets use
   `Computational.Profile.all (sfeFamilyIdealNetPort n)` (and its `Computational.ConcreteProfile`
   runtime lift) directly, avoiding a dependency on the malicious-GMW realization modules.
 
@@ -126,6 +127,17 @@ of `fsfeRandCircuitFamily` (`Computational.ExecCap`, `#10521`). -/
       (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
   Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
     (fsfeRandCircuitFamily n wIn wRand wOut C).toProtocol
+
+/-- `randSFEExecCutTarget` with a trivial call index `ℕ`, for call-indexed concrete emulation into
+the execution-capped target (`#10521`). -/
+@[expose] def randSFEExecCutCallTarget (n : ℕ) [NeZero n] (wIn wRand wOut : ℕ → ℕ)
+    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    Computational.ConcreteProfile n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR ℕ where
+  adversary := (randSFEExecCutTarget n wIn wRand wOut C ctl).Eligible ctl
+  tester _ _ S Cset Z _ := (randSFEExecCutTarget n wIn wRand wOut C ctl).Tests
+    (sfeFamilyPartyPort n) ctl S Cset Z
 
 section Efficient
 
