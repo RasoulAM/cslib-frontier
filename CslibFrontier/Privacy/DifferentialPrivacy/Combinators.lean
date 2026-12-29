@@ -952,10 +952,10 @@ section Primitives
 
 /-- Domain-narrowing clamp transformation `x i ↦ max a (min b (x i))` mapping `Set.univ` into the
 bounded-range domain `{x | ∀ i, a ≤ x i ∧ x i ≤ b}`, `1`-stable under `hammingMetric`. -/
-@[expose] noncomputable def clampTransformation (ι : Type*) [Fintype ι]
-    (a b : ℝ) (hab : a ≤ b) :
-    Transformation Set.univ {x : ι → ℝ | ∀ i, a ≤ x i ∧ x i ≤ b}
-      (hammingMetric ι ℝ) (hammingMetric ι ℝ) where
+@[expose] def clampTransformation (ι : Type*) {α : Type*} [Fintype ι] [LinearOrder α]
+    (a b : α) (hab : a ≤ b) :
+    Transformation Set.univ {x : ι → α | ∀ i, a ≤ x i ∧ x i ≤ b}
+      (hammingMetric ι α) (hammingMetric ι α) where
   eval x i := max a (min b (x i))
   mapsTo x _ i := ⟨le_max_left a _, max_le hab (min_le_left b (x i))⟩
   stabilityMap d := d
