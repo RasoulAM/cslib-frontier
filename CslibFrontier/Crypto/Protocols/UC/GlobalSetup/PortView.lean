@@ -32,11 +32,15 @@ connected client. The deployment chooses which views to grant.
 
 * `bindTarget` and `bindOuter` translate direct calls by a protocol and its parent.
 * `bindAdv` and `bindEnv` translate direct calls by the adversary and the environment.
+* `mapGlobalPort` translates stamped or scoped global-port requests along a per-request oracle
+  program, preserving caller stamps and the left port.
 
 ## Main results
 
 The identities `gAbsorbAdversary_bind` and `gAbsorbHybrid_bind` move a common view outside
-the absorbed context. The simulator laws move it in the opposite direction. All are
+the absorbed context. The simulator laws move it in the opposite direction. Likewise,
+`mapGlobalPort_comp` composes stamp-preserving per-request translations, and
+`gAbsorbAdversary_mapGlobalPort` moves one outside an absorbed adversary. All are
 equalities of machines or programs, before linking a single stateful setup. Bounds
 count oracle calls and private samples, with no time charge for computing a view.
 -/
@@ -487,5 +491,67 @@ theorem bindTarget_gCompose (f : Q → R)
       (((gHybridWrap (NQ := RoutedNetQ n X U) (NR := RoutedNetR Y V)
         (ρ κ C)).handle q).run s₁) s₂)
   exact (Functor.map_map _ _ _).symm.trans (congrArg (Equiv.prodAssoc _ _ _ <$> ·) he.symm)
+
+/-- Translate the global-port requests of a stamped or scoped program along `σ`, preserving caller
+stamps and the left port. -/
+@[expose] def mapGlobalPort {I Q₁ Q₂ : Type} {R₁ : Q₁ → Type} {R₂ : Q₂ → Type}
+    {α : Type} (σ : (q : Q₁) → ProbOracleComp R₂ (R₁ q))
+    (p : ProbOracleComp (L ⊕ₒ (fun r : I × Q₁ => R₁ r.2)) α) :
+    ProbOracleComp (L ⊕ₒ (fun r : I × Q₂ => R₂ r.2)) α :=
+  ProbOracleComp.simulate (fun
+    | .inl i => ProbOracleComp.query (spec := L ⊕ₒ (fun r : I × Q₂ => R₂ r.2)) (.inl i)
+    | .inr (c, q) => ProbOracleComp.simulate
+        (fun r => ProbOracleComp.query (spec := L ⊕ₒ (fun r : I × Q₂ => R₂ r.2)) (.inr (c, r)))
+        (σ q)) p
+
+/-- Composing two `mapGlobalPort` translations matches the composed per-request translator. -/
+theorem mapGlobalPort_comp {I α Q₁ Q₂ Q₃ : Type}
+    {R₁ : Q₁ → Type} {R₂ : Q₂ → Type} {R₃ : Q₃ → Type}
+    (σ₁ : (q : Q₁) → ProbOracleComp R₂ (R₁ q)) (σ₂ : (q : Q₂) → ProbOracleComp R₃ (R₂ q))
+    (σ₃ : (q : Q₁) → ProbOracleComp R₃ (R₁ q))
+    (h : ∀ q, ProbOracleComp.simulate σ₂ (σ₁ q) = σ₃ q)
+    (p : ProbOracleComp (L ⊕ₒ (fun r : I × Q₁ => R₁ r.2)) α) :
+    mapGlobalPort σ₂ (mapGlobalPort σ₁ p) = mapGlobalPort σ₃ p := by
+  simp only [mapGlobalPort, ProbOracleComp.simulate_simulate]
+  refine congrArg (ProbOracleComp.simulate · p) (funext fun | .inl _ => rfl | .inr (_, q) => ?_)
+  simp only [ProbOracleComp.simulate_simulate, ProbOracleComp.simulate_query, ← h q]
+
+/-- Absorbing an adversary whose global-port calls are translated by `mapGlobalPort σ` into an
+environment translated by `mapGlobalPort σ` commutes with `mapGlobalPort σ`. -/
+theorem gAbsorbAdversary_mapGlobalPort {AQ AR I Q₁ Q₂ : Type}
+    {R₁ : Q₁ → Type} {R₂ : Q₂ → Type} (σ : (q : Q₁) → ProbOracleComp R₂ (R₁ q))
+    (C : Finset (Fin n))
+    (A : GlobalAdversary n AQ AR NQ NR (fun r : I × Q₁ => R₁ r.2))
+    (Z : GlobalEnvironment n In Out AQ AR (fun r : I × Q₁ => R₁ r.2)) (κ : ℕ) (z : List Bool) :
+    gAbsorbAdversary C (fun k c => ⟨_, (A k c).init, fun q s =>
+        mapGlobalPort σ (((A k c).handle q).run s)⟩) (fun k w => mapGlobalPort σ (Z k w)) κ z =
+      mapGlobalPort σ (gAbsorbAdversary C A Z κ z) := by
+  let M₁ := gLiftAdversary (n := n) (In := In) (Out := Out)
+    ⟨(A κ C).State, (A κ C).init, fun q s => mapGlobalPort σ (((A κ C).handle q).run s)⟩
+  refine Machine.link_simulate_left M₁ (gLiftAdversary (A κ C)) id _ _ (id_map _).symm
+    (fun q s => ?_) (Z κ z)
+  simp only [M₁, gLiftAdversary, Prod.map_id, id_map] at s ⊢
+  rcases q with (p | q) | ⟨c, g⟩
+  · exact (Machine.runFrom_query M₁ (.inl (.inl p)) s).trans (by
+      simp [M₁, gLiftAdversary, StateT.run, StateT.lift, bind_pure_comp, mapGlobalPort])
+  · refine (Machine.runFrom_query M₁ (.inl (.inr q)) s).trans ?_
+    simp only [M₁, gLiftAdversary, StateT.run, liftNetWithG, mapGlobalPort,
+      ProbOracleComp.simulate, OracleComp.substitute_eq_interpret, OracleComp.interpret_interpret]
+    refine congrArg (OracleComp.interpret · (((A κ C).handle q).run s)) (funext fun
+      | .inl _ | .inr (.inl _) => by simp [OracleComp.sumHandler, ProbOracleComp.sample,
+          ProbComp.unifFin, ProbOracleComp.query]
+      | .inr (.inr _) => by
+        simp only [OracleComp.sumHandler, ProbOracleComp.query, OracleComp.interpret_query,
+          OracleComp.interpret_interpret]
+        exact congrArg (OracleComp.interpret · (σ _)) (funext fun q' => by
+          cases q' <;> simp [OracleComp.sumHandler, ProbOracleComp.sample, ProbComp.unifFin]))
+  · refine (Machine.runFrom_simulate_of_forward M₁ s
+      (fun r => ProbOracleComp.query (Sum.inr (c, r)))
+      (fun r => ProbOracleComp.query (Sum.inr (c, r)))
+      (fun r => (Machine.runFrom_query M₁ (.inr (c, r)) s).trans (by
+        simp [M₁, gLiftAdversary, StateT.run, StateT.lift, bind_pure_comp])) (σ g)).trans ?_
+    simp only [StateT.run, StateT.lift, bind_pure_comp, ProbOracleComp.simulate_map,
+      ProbOracleComp.simulate_query]
+    rfl
 
 end Cslib.Crypto.Protocols.UC.GlobalPort
