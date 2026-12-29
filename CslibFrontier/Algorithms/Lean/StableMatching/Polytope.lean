@@ -12,6 +12,7 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Analysis.Convex.Extreme
 public import Mathlib.Analysis.Convex.Hull
 public import Mathlib.Basic.Real.Basic
+import CslibFrontier.Foundations.Analysis.Convex.BoxExtremePoints
 import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -503,13 +504,14 @@ theorem extremePoints_stablePolytope :
     I.stablePolytope.extremePoints ℝ = matchingMatrix '' {μ : Matching n | I.IsStable μ} := by
   refine Set.Subset.antisymm (I.stablePolytope_eq_convexHull ▸ extremePoints_convexHull_subset) ?_
   rintro _ ⟨μ, hstab, rfl⟩
-  refine ⟨(I.matchingMatrix_mem_stablePolytope_iff μ).2 hstab, ?_⟩
-  rintro x₁ hx₁ x₂ hx₂ ⟨a, b, ha, hb, hab, hseg⟩
-  ext p r
-  have hval := congrFun (congrFun hseg p) r
-  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, matchingMatrix] at hval ⊢
-  split_ifs at hval ⊢ <;> nlinarith [hx₁.1 p r, hx₂.1 p r,
-    I.entry_le_one_of_mem_stablePolytope hx₁ p r, I.entry_le_one_of_mem_stablePolytope hx₂ p r]
+  refine Cslib.ForMathlib.mem_extremePoints_of_binary_entries
+    ((I.matchingMatrix_mem_stablePolytope_iff μ).2 hstab)
+    (fun _ hx p r => ⟨hx.1 p r, I.entry_le_one_of_mem_stablePolytope hx p r⟩) ?_
+  intro p r
+  unfold matchingMatrix
+  split_ifs
+  · exact Or.inr rfl
+  · exact Or.inl rfl
 
 end Instance
 
