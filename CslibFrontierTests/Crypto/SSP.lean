@@ -363,6 +363,19 @@ example {ιI ιE : Type} {I : ιI → Type} {E : ιE → Type}
   push_cast
   norm_num
 
+private example
+    (real ideal : (j : Fin 2) → Machine OracleSpec.empty
+      (Fin.cases (motive := fun j => Fin.cases Unit (fun _ => Bool) j → Type)
+        (fun _ => Bool) (fun _ _ => ℕ) j))
+    {A : ProbOracleComp (depSessionSpec
+      (Fin.cases (motive := fun j => Fin.cases Unit (fun _ => Bool) j → Type)
+        (fun _ => Bool) fun _ _ => ℕ)) Bool}
+    (hA : ProbOracleComp.IsQueryBounded A 3) :
+    ProbOracleComp.IsQueryBounded (hybridDistinguisherDep real ideal A 0) 3 ∧
+      ProbOracleComp.IsQueryBounded (hybridDistinguisherDep real ideal A 1) 3 :=
+  ⟨isExtQueryBounded_hybridDistinguisherDep real ideal 0 hA,
+    isExtQueryBounded_hybridDistinguisherDep real ideal 1 hA⟩
+
 /-! ### 2. `UC.Impossibility.CommitmentConcrete`: direct plain-model trade-off refutation -/
 
 private def trivialPlainCom : PlainCommitmentScheme Bool Bool where

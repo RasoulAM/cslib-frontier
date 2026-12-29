@@ -7933,7 +7933,7 @@ private example {AdvQ AdvR : Type} (t κ q : ℕ) (z : List Bool) (Cset : Finset
   intro wIn wOut C P F Sim
   have hp0 : pairCount 0 = 0 := by decide
   exact ⟨by
-      simp [maliciousGMWCircuitFamilyOfDolevStrongBitOTErr, authGMWOfDolevStrongBitOTErr,
+      simp [maliciousGMWCircuitFamilyOfDolevStrongBitOTErr, authGMWOfBCBitOTErr,
         authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, authGMWWordErr, hp0],
     eval_exec_maliciousGMWCircuitFamilyOfDolevStrongBitOT_dummy_eq_of_le_one (Nat.zero_le 1) t
       wIn wOut C Cset ZD κ z,
@@ -7991,9 +7991,9 @@ private theorem err_growingNot3_120 :
           ((mulExtCap (authGMWPairCap cap) 120 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 120) <
             authGMWOfBitOTBaseErr 3 cap 120 ∧
         authGMWOfBitOTBaseErr 3 cap 120 <
-          authGMWOfDolevStrongBitOTErr 3 cap 120 (ucAbsorbBound 4 (cap 120 + 3 * (121 + 1))) ∧
-        authGMWOfDolevStrongBitOTErr 3 cap 120 (ucAbsorbBound 4 (cap 120 + 3 * (121 + 1))) < 1 := by
-    simp only [authGMWOfDolevStrongBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
+          authGMWOfBCBitOTErr 3 cap 120 (ucAbsorbBound 4 (cap 120 + 3 * (121 + 1))) ∧
+        authGMWOfBCBitOTErr 3 cap 120 (ucAbsorbBound 4 (cap 120 + 3 * (121 + 1))) < 1 := by
+    simp only [authGMWOfBCBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
       authGMWOfHCom2OTBaseErr, hComMulOfHCom2Err, authGMWWordErr, hComMulBitOTOTErr, hComMulOTErr,
       hComMulOTCalls, hComMulBitOTSlotSimBudget, ucAbsorbBound, authGMWBCHybridBudget,
       authGMWHybridBudget, authGMWMultiCap, mpGMWMultiStride, authGMWPairCap, mpGMWPairStride,
@@ -8009,8 +8009,8 @@ private theorem err_andOr2_120_lt_one :
       Circuit.length_code_fst]
     simp only [Circuit.code, List.length_ofFn, bitwiseAndOrFamily, width]
   have hnum (cap : ℕ → ℕ) (hcap : cap 120 = 1454) :
-      authGMWOfDolevStrongBitOTErr 2 cap 120 (ucAbsorbBound 0 (cap 120 + 2 * (121 + 1))) < 1 := by
-    simp only [authGMWOfDolevStrongBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
+      authGMWOfBCBitOTErr 2 cap 120 (ucAbsorbBound 0 (cap 120 + 2 * (121 + 1))) < 1 := by
+    simp only [authGMWOfBCBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
       authGMWOfHCom2OTBaseErr, hComMulOfHCom2Err, authGMWWordErr, hComMulBitOTOTErr, hComMulOTErr,
       hComMulOTCalls, hComMulBitOTSlotSimBudget, ucAbsorbBound, authGMWBCHybridBudget,
       authGMWHybridBudget, authGMWMultiCap, mpGMWMultiStride, authGMWPairCap, mpGMWPairStride,
@@ -8033,7 +8033,7 @@ private example (q : ℕ) :
   intro cap1 wExp Cexp
   have hp1 : pairCount 1 = 0 := by decide
   have hc1 : cap1 120 = 728 := by simpa [cap1] using cap_growingNot 1 120
-  refine ⟨by simp [maliciousGMWCircuitFamilyOfDolevStrongBitOTErr, authGMWOfDolevStrongBitOTErr,
+  refine ⟨by simp [maliciousGMWCircuitFamilyOfDolevStrongBitOTErr, authGMWOfBCBitOTErr,
       cap1, hp1], ?_, fun hneg => ?_⟩
   · simp only [authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, authGMWWordErr,
       authGMWMultiCap, mpGMWMultiStride, hp1, hc1]

@@ -70,6 +70,8 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
   on the request cost of the environment.
 * `Cslib.Crypto.Protocols.UC.authGMWExecCutTarget`: the `Computational.Profile.execCut` target for
   `fAuthGMWWord n cap`.
+* `Cslib.Crypto.Protocols.UC.authGMWExecCutCallTarget`: `authGMWExecCutTarget` lifted to a trivially
+  call-indexed `Computational.ConcreteProfile` (`ℕ`).
 
 ## Main results
 
@@ -125,6 +127,17 @@ admits a test only when both links of the untruncated ideal execution carry repl
     Computational.Profile n (AuthGMWInput n) AuthGMWOutput (AuthGMWBackQ n) (AuthGMWBackR n) Q R :=
   Computational.Profile.execCut (authGMWPartyPort n) (authGMWBackPort n) control
     (fAuthGMWWord n cap).toProtocol
+
+/-- Library definition (no cited definition): `authGMWExecCutTarget n cap control` with a trivial
+call index `ℕ`, for call-indexed concrete emulation into the execution-capped target (`#10521`),
+mirroring `hComMulExecCutCallTarget`. -/
+@[expose] def authGMWExecCutCallTarget (n : ℕ) [NeZero n] (cap : ℕ → ℕ) {Q R : Type}
+    (control : WordPort Q R) :
+    Computational.ConcreteProfile n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWBackQ n) (AuthGMWBackR n) Q R ℕ where
+  adversary := (authGMWExecCutTarget n cap control).Eligible control
+  tester _ _ S C Z _ :=
+    (authGMWExecCutTarget n cap control).Tests (authGMWPartyPort n) control S C Z
 
 /-! ### Ideal-side execution caps -/
 

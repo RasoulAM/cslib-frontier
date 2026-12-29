@@ -114,6 +114,9 @@ assumption. No equivalence with interactive Turing machine UC [Canetti2020] is c
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.computable_authGMWCaps_unary`,
+  `Cslib.Crypto.Protocols.UC.authGMWOfBitOTBaseErr_eq`: unary polynomial-time computability of the
+  derived subroutine capacities and sum decomposition of `authGMWOfBitOTBaseErr`.
 * `Cslib.Crypto.Protocols.UC.authGMWWordProtocolOfBitOT_isPPT`,
   `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWWordSlotSimOfBitOT`,
   `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWWordSimOfBitOT`,
@@ -262,9 +265,23 @@ and `embedDummySim` of `hComMulWordSlotSimOfBitOT` on each pairwise session `e.s
   authGMWBitOTComErr n κ +
     authGMWOfHCom2OTErr n cap κ (ucAbsorbBound q (authGMWBitOTSlotSimBudget n κ))
 
+/-- Decomposition of `authGMWOfBitOTBaseErr` into the `MultiHComWordOfBitOT`, pairwise
+`HComMulWordOfBitOT`, and outer `authGMWWordErr` terms. -/
+theorem authGMWOfBitOTBaseErr_eq (n : ℕ) (cap : ℕ → ℕ) (κ : ℕ) :
+    authGMWOfBitOTBaseErr n cap κ =
+      multiHComWordOfBitOTErr n (authGMWMultiCap n cap) κ +
+        (pairCount n : ℝ≥0) * hComMulOfBitOTErr (authGMWPairCap cap) κ +
+        authGMWWordErr n cap κ := by
+  simp only [multiHComWordOfBitOTErr, hComMulOfBitOTErr, authGMWOfBitOTBaseErr,
+    authGMWBitOTComErr, authGMWOfHCom2OTBaseErr]
+  push_cast
+  ring
+
 /-! ### Strict-PPT and steadiness certificates -/
 
-private theorem computable_authGMWCaps_unary (n : ℕ) {cap : ℕ → ℕ}
+/-- Whenever `cap` is computable in polynomial time from unary `κ` to unary `cap κ`, so are the
+derived `authGMWMultiCap`, `authGMWPairCap`, and `multiHComPairCap` schedules. -/
+theorem computable_authGMWCaps_unary (n : ℕ) {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encUnary) :
     ComputableInPolyTime (authGMWMultiCap n cap) encUnary encUnary ∧
       ComputableInPolyTime (authGMWPairCap cap) encUnary encUnary ∧

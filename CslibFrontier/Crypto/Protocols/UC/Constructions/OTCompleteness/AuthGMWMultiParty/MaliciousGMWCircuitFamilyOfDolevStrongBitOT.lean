@@ -292,11 +292,11 @@ the control port, adversary, corruption set, environment, and auxiliary-input sa
 
 /-- Statistical error of `maliciousGMWCircuitFamilyProtocolOfDolevStrongBitOT n t wIn wOut C`
 against `fsfeCircuitFamily n wIn wOut C` when `q` external calls enter the composition (independent
-of `t`, since both Dolev–Strong slots add zero error): `authGMWOfDolevStrongBitOTErr` at capacity
+of `t`, since both Dolev–Strong slots add zero error): `authGMWOfBCBitOTErr` at capacity
 `gmwCircuitFamilyCap n wIn wOut C` and absorbed call count
 `maliciousGMWCircuitFamilyComposeCalls n wIn wOut C κ q`. -/
 @[expose] noncomputable def maliciousGMWCircuitFamilyOfDolevStrongBitOTErr (κ q : ℕ) : ℝ≥0 :=
-  authGMWOfDolevStrongBitOTErr n (gmwCircuitFamilyCap n wIn wOut C) κ
+  authGMWOfBCBitOTErr n (gmwCircuitFamilyCap n wIn wOut C) κ
     (maliciousGMWCircuitFamilyComposeCalls n wIn wOut C κ q)
 
 /-- Library construction (no cited definition; intermediate step of `#1212`): uncapped threshold-`t`
@@ -585,7 +585,7 @@ theorem negligible_maliciousGMWCircuitFamilyOfDolevStrongBitOTErr (n : ℕ) {wIn
     (hcap : PolynomiallyBounded (gmwCircuitFamilyCap n wIn wOut C))
     (hq : PolynomiallyBounded q) :
     Negligible (fun κ => maliciousGMWCircuitFamilyOfDolevStrongBitOTErr n wIn wOut C κ (q κ)) :=
-  negligible_authGMWOfDolevStrongBitOTErr n hcap
+  negligible_authGMWOfBCBitOTErr n hcap
     (polynomiallyBounded_maliciousGMWCircuitFamilyComposeCalls n C hcap hq)
 
 /-! ### Uniform strict PPT for the composed protocol and simulators -/

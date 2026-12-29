@@ -186,7 +186,7 @@ All declarations below live in `Cslib.Crypto.Protocols.UC`.
 * `maliciousGMWWordSimOfDolevStrongBitOT`: composed straight-line dummy-adversary simulator against
   `fsfe (MPC.circuitFunctionality n wIn wOut C)`.
 * `maliciousGMWWordOfDolevStrongBitOTErr`: call-indexed statistical error atop
-  `authGMWOfDolevStrongBitOTErr`.
+  `authGMWOfBCBitOTErr`.
 * `maliciousGMWWordOfDolevStrongBitOTThresholdSource`,
   `maliciousGMWWordOfDolevStrongBitOTThresholdCallSource`,
   `maliciousGMWWordOfDolevStrongBitOTExecCutThresholdSource`,
@@ -308,12 +308,12 @@ corruption set, environment, and auxiliary-input sampler. -/
     (hybridSim (authGMWWordSimOfDolevStrongBitOT n t (gmwCap n wIn wOut C)))
 
 /-- Statistical error of `maliciousGMWWordProtocolOfDolevStrongBitOT n t wIn wOut C` when `q`
-external calls enter the composition: `authGMWOfDolevStrongBitOTErr` at capacity
+external calls enter the composition: `authGMWOfBCBitOTErr` at capacity
 `gmwCap n wIn wOut C`, after absorbing `maliciousGMWAuthHybrid` (constant call budget
 `gmwHybridBudget n wIn wOut C`). -/
 @[expose] noncomputable def maliciousGMWWordOfDolevStrongBitOTErr (n wIn wOut : ℕ)
     (C : Circuit Boolean.signature (n * wIn) (n * wOut)) (κ q : ℕ) : ℝ≥0 :=
-  authGMWOfDolevStrongBitOTErr n (gmwCap n wIn wOut C) κ
+  authGMWOfBCBitOTErr n (gmwCap n wIn wOut C) κ
     (ucAbsorbBound q (gmwHybridBudget n wIn wOut C))
 
 /-- Library construction (no cited definition): uncapped threshold-`t` real-world computational UC
@@ -641,7 +641,7 @@ theorem negligible_maliciousGMWWordOfDolevStrongBitOTErr (n wIn wOut : ℕ)
     (C : Circuit Boolean.signature (n * wIn) (n * wOut)) {q : ℕ → ℕ}
     (hq : PolynomiallyBounded q) :
     Negligible (fun κ => maliciousGMWWordOfDolevStrongBitOTErr n wIn wOut C κ (q κ)) :=
-  negligible_authGMWOfDolevStrongBitOTErr n (.const (gmwCapVal n wIn wOut C))
+  negligible_authGMWOfBCBitOTErr n (.const (gmwCapVal n wIn wOut C))
     (by
       unfold ucAbsorbBound
       fun_prop)

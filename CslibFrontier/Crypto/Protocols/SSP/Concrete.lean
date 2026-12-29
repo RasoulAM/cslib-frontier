@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SSP.Hybrid
 public import CslibFrontier.Crypto.Protocols.SSP.ParFinLazy
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 
 /-!
 # Concrete Security for State-Separating Proofs (`SSP`)
@@ -32,10 +34,11 @@ and `CslibFrontier.Crypto.Protocols.SSP.ParFinLazy` to explicit resource-indexed
 
 All statements are original library infrastructure in the statistical, call-bounded package
 model: packages and distinguishers have unbounded local computation, and no computational
-assumption is used. The budgets are `OracleComp.IsQueryBounded` on `ProbOracleComp`, which charges
-`1` for every external query **and** every private random sample. This is a coarser count than
-`ProbOracleComp.IsQueryBounded` (used for instance in `UC.MachineClosenessConcrete`), which charges
-only external queries.
+assumption is used. The `Game.IndistinguishableWithin` budgets are `OracleComp.IsQueryBounded` on
+`ProbOracleComp`, which charges `1` for every external query **and** every private random sample.
+`isExtQueryBounded_hybridDistinguisherDep` instead uses the finer `ProbOracleComp.IsQueryBounded`
+(also used in `UC.MachineClosenessConcrete`), which charges only external queries and requires no
+call-budget premise on sibling slots.
 
 The pointwise lemmas (`advantage_parFin_le_sum_of_isQueryBounded`,
 `advantage_globalWorld_le_sum_of_isQueryBounded`, `advantage_parFinLazy_le_of_isQueryBounded`) are
@@ -49,6 +52,9 @@ them.
   `Cslib.Crypto.Protocols.SSP.ssp_comp_indistinguishableWithin_queries`: sequential package
   composition (`Machine.comp`) with zero error loss and exact query-budget transfer
   `tR κ + q * (tR κ + 1)`.
+* `Cslib.Crypto.Protocols.SSP.isExtQueryBounded_hybridDistinguisherDep`: `hybridDistinguisherDep`
+  preserves an external-query bound `ProbOracleComp.IsQueryBounded` (private coins uncharged) with
+  no call-budget premise on sibling sessions.
 * `Cslib.Crypto.Protocols.SSP.advantage_parFin_le_sum_of_isQueryBounded`,
   `Cslib.Crypto.Protocols.SSP.ssp_parFin_indistinguishableWithin_queries`,
   `Cslib.Crypto.Protocols.SSP.ssp_parFin_const_indistinguishableWithin_queries`: concrete eager
@@ -114,6 +120,30 @@ theorem ssp_comp_indistinguishableWithin_queries
     Machine.isQueryBounded_link (hR κ) hA
 
 /-! ### Concrete eager parallel composition (`SSP.parFin` & `SSP.globalWorld`) -/
+
+/-- External-query budget of the heterogeneous single-session distinguisher at hop `j₀`: because
+`hybridReductionDep` simulates every sibling session `j ≠ j₀` locally via closed `ProbComp` sampling
+and forwards only `j₀`, it preserves `ProbOracleComp.IsQueryBounded` (private coins uncharged) with
+no call-budget premise on `real` or `ideal`. -/
+theorem isExtQueryBounded_hybridDistinguisherDep {m : ℕ} {ι : Fin m → Type}
+    {E : (j : Fin m) → ι j → Type}
+    (real ideal : (j : Fin m) → Machine OracleSpec.empty (E j))
+    {A : ProbOracleComp (depSessionSpec E) Bool} (j₀ : Fin m) {q : ℕ}
+    (hA : ProbOracleComp.IsQueryBounded A q) :
+    ProbOracleComp.IsQueryBounded (hybridDistinguisherDep real ideal A j₀) q := by
+  have hred : (hybridReductionDep j₀ fun i =>
+      Game.hybridFamily real ideal j₀.val i.val).IsExtQueryBounded 1 := by
+    rintro ⟨j, e⟩ r
+    dsimp only [hybridReductionDep, StateT.run]
+    by_cases h : j = j₀
+    · subst h
+      simp only [↓reduceDIte]
+      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query e)
+    · simp only [h, ↓reduceDIte]
+      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        ((ProbOracleComp.IsQueryBounded.sample _).mono (Nat.zero_le 1))
+  rw [hybridDistinguisherDep]
+  simpa only [Nat.one_mul] using Machine.isExtQueryBounded_link hred hA
 
 /-- Pointwise eager multi-session hybrid bound for `SSP.parFin`: if every session pair
 `(real j, ideal j)` is `ε j`-indistinguishable against distinguishers of query budget

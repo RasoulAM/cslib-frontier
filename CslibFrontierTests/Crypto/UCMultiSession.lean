@@ -3477,12 +3477,12 @@ private theorem dsboErr_52_4_bounds :
       mpGMWPairStride, mulExtCap, mulSlotStride, mulOTLen, mulCheckReps, gmwCap,
       gmwCapVal_dsboAndOr₃, hp3]
     norm_num
-  · rw [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfDolevStrongBitOTErr]
+  · rw [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfBCBitOTErr]
     refine lt_add_of_pos_right _ ?_
     rw [hp3, hbud, hComMulBitOTOTErr, hComMulOTErr, hComMulOTCalls, hComMulBitOTSlotSimBudget,
       ucAbsorbBound, authGMWBCHybridBudget, authGMWHybridBudget]
     norm_num
-  · simp only [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfDolevStrongBitOTErr,
+  · simp only [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfBCBitOTErr,
       authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, hComMulOfHCom2Err,
       authGMWWordErr, hComMulBitOTOTErr, hComMulOTErr, hComMulOTCalls, hComMulBitOTSlotSimBudget,
       ucAbsorbBound, authGMWBCHybridBudget, authGMWHybridBudget, authGMWMultiCap, mpGMWMultiStride,
@@ -4051,7 +4051,7 @@ private example (n t wIn wOut : ℕ)
   have hd0 : ∀ i j : Fin 3, i < j → j ∈ ({0} : Finset (Fin 3)) → i ∈ ({0} : Finset (Fin 3)) :=
     fun i j hij hj => absurd (Finset.mem_singleton.mp hj ▸ hij) (not_lt_of_ge (Nat.zero_le _))
   exact ⟨by
-      simp only [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfDolevStrongBitOTErr,
+      simp only [maliciousGMWWordOfDolevStrongBitOTErr, authGMWOfBCBitOTErr,
         authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, authGMWWordErr, hp0,
         Nat.zero_sub, mul_zero, zero_mul, Nat.cast_zero, add_zero],
     dsboErr_52_4_bounds.1, dsboErr_52_4_bounds.2.1, dsboErr_52_4_bounds.2.2.1,

@@ -9,22 +9,22 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWExecCut
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.HandlerBounds
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBCBitOT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBitOT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfDolevStrong
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfDolevStrongBitOT
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Protocols.SSP.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.ProtocolPPT
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
 import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSessionSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.RequestCostCalls
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
-import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Strict-PPT `n`-Party Authenticated GMW over Dolev–Strong and Bit OT
@@ -61,9 +61,9 @@ closed strict-PPT output laws) are proved here.
   bound `q` (`ProbOracleComp.IsQueryBounded`, private coins uncharged) into an all-call bound before
   absorbing `authGMWHybridWordOfBC` (giving `ucAbsorbBound q (authGMWBCHybridBudget n)` calls).
   Because `SSP.hybridReductionDep` simulates every other slot locally via closed `ProbComp` sampling
-  and forwards only the target slot, `Machine.isExtQueryBounded_link` preserves that external-call
-  count with no call-budget premise on the sibling slots; a second coin-fixing step and
-  `restrictPairEnv_isQueryBounded` discharge `advantage_hComMulWordProtocolOfBitOT_dummy_le`.
+  and forwards only the target slot, `SSP.isExtQueryBounded_hybridDistinguisherDep` preserves that
+  external-call count with no call-budget premise on the sibling slots; a second coin-fixing step
+  and `restrictPairEnv_isQueryBounded` discharge `advantage_hComMulWordProtocolOfBitOT_dummy_le`.
 * **Outer hop and error.** `advantage_authGMWWordOfDolevStrong_compSim_le` adds the outer error. The
   call-independent terms sum to the existing `authGMWOfBitOTBaseErr n cap κ` (both Dolev–Strong
   slots add zero error). Whenever `C` is downward closed (`∀ i j, i < j → j ∈ C → i ∈ C`), no call
@@ -120,9 +120,9 @@ retained synchronous barriers and the corruption-threshold restriction.
   the two-value relay cap and per-round deduplication of [DolevStrong1983], §4, Theorem 3; no
   quadratic communication bound is claimed.
 * **Boundary cases (`n = 0, 1`, `C = ∅`, `C = Finset.univ`).** The expansion equality and pointwise
-  bounds hold for every `n : ℕ` (including `n = 0` and `n = 1`) and arbitrary `cap`;
-  `negligible_authGMWOfDolevStrongBitOTErr` holds for every `n : ℕ` and polynomially bounded `cap`
-  and `q`. Ports, profiles, strict-PPT certificates, execution caps,
+  bounds hold for every `n : ℕ` (including `n = 0` and `n = 1`) and arbitrary `cap`; the shared
+  `negligible_authGMWOfBCBitOTErr` (from `AuthGMWWordOfBCBitOT`) holds for every `n : ℕ` and
+  polynomially bounded `cap` and `q`. Ports, profiles, strict-PPT certificates, execution caps,
   output laws, and emulation theorems require `[NeZero n]` (at `n = 0`, `Fin 0 × AuthGMWInput 0` and
   `AuthGMWOfDolevStrongBitOTSubBackQ 0 0` are empty, so no total `WordPort` exists). For `n ≤ 1`,
   `pairCount n = 0` and simulation is exact for all `t` and `C` (though the uniform bound
@@ -148,11 +148,10 @@ retained synchronous barriers and the corruption-threshold restriction.
   non-uniform advice. Only the word-state `fAuthGMWWord n cap` is targeted (its execution law equals
   `fAuthGMW n cap` by `eval_exec_fAuthGMWWord_eq`).
 * **Computability.** `authGMWWordProtocolOfDolevStrongBitOT`,
-  `authGMWWordTailSimOfDolevStrongBitOT`, `authGMWWordSimOfDolevStrongBitOT`, and the three
+  `authGMWWordTailSimOfDolevStrongBitOT`, `authGMWWordSimOfDolevStrongBitOT`, and the two
   `Computational.ConcreteProfile` definitions are computable Lean definitions (not marked
-  `noncomputable`). The three word ports, the two `Computational.Profile` definitions, and
-  `authGMWOfDolevStrongBitOTErr` are `noncomputable` (the ports inherit `noncomputable` from the
-  imported `WordPort`s, and the error takes values in `ℝ≥0`).
+  `noncomputable`). The three word ports and the two `Computational.Profile` definitions are
+  `noncomputable` (the ports inherit `noncomputable` from the imported `WordPort`s).
 
 ## Main definitions
 
@@ -167,11 +166,11 @@ All declarations below live in `Cslib.Crypto.Protocols.UC`.
 * `authGMWWordProtocolOfDolevStrongBitOT`: the composed protocol.
 * `authGMWWordTailSimOfDolevStrongBitOT`, `authGMWWordSimOfDolevStrongBitOT`: simulators against
   `authGMWWordProtocolOfDolevStrong` and `fAuthGMWWord`.
-* `authGMWOfDolevStrongBitOTErr`: call-indexed statistical error atop `authGMWOfBitOTBaseErr`.
 * `authGMWOfDolevStrongBitOTThresholdSource`, `authGMWOfDolevStrongBitOTThresholdCallSource`,
   `authGMWOfDolevStrongBitOTExecCutThresholdSource`,
-  `authGMWOfDolevStrongBitOTExecCutThresholdCallSource`, `authGMWExecCutCallTarget`: uncapped and
-  execution-capped source profiles and call-indexed execution-capped target profile.
+  `authGMWOfDolevStrongBitOTExecCutThresholdCallSource`: uncapped and execution-capped source
+  profiles (reusing `authGMWOfBCBitOTErr` from `AuthGMWWordOfBCBitOT` and
+  `authGMWExecCutCallTarget` from `AuthGMWExecCut`).
 
 ## Main results
 
@@ -188,8 +187,8 @@ All declarations below live in `Cslib.Crypto.Protocols.UC`.
   `advantage_authGMWWordOfDolevStrongBitOT_compSim_le`,
   `advantage_authGMWWordOfDolevStrongBitOT_compSim_le_of_exact`,
   `advantage_authGMWWordOfDolevStrongBitOT_compSim_le_of_empty_or_univ`,
-  `eval_exec_authGMWWordOfDolevStrongBitOT_dummy_eq_of_le_one`,
-  `negligible_authGMWOfDolevStrongBitOTErr`: pointwise bounds, `n ≤ 1` exactness, and negligibility.
+  `eval_exec_authGMWWordOfDolevStrongBitOT_dummy_eq_of_le_one`: pointwise bounds and `n ≤ 1`
+  exactness (reusing `negligible_authGMWOfBCBitOTErr` from `AuthGMWWordOfBCBitOT`).
 * `authGMWOfDolevStrongBitOTThresholdSource_eligible_dummy`: `dummyAdversary` eligibility.
 * `authGMWWordOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le`,
   `authGMWWordOfDolevStrongBitOT_concreteEmulates_of_syncBarrier_of_card_le`,
@@ -328,21 +327,7 @@ before the corruption set, environment, and auxiliary-input sampler. -/
       (AuthGMWOfDolevStrongBitOTRealQ n) (AuthGMWOfDolevStrongBitOTRealR n) :=
   compSim (authGMWWordSimOfDolevStrong n t cap) (authGMWWordTailSimOfDolevStrongBitOT n t cap)
 
-/-- Total statistical error of `authGMWWordProtocolOfDolevStrongBitOT n t cap` against
-`fAuthGMWWord n cap` when `q` external calls enter the composition: `authGMWOfBitOTBaseErr` plus
-`pairCount n` copies of `hComMulBitOTOTErr` at `ucAbsorbBound q (authGMWBCHybridBudget n)`. -/
-@[expose] noncomputable def authGMWOfDolevStrongBitOTErr (n : ℕ) (cap : ℕ → ℕ) (κ q : ℕ) : ℝ≥0 :=
-  authGMWOfBitOTBaseErr n cap κ +
-    (pairCount n : ℝ≥0) * hComMulBitOTOTErr κ (ucAbsorbBound q (authGMWBCHybridBudget n))
-
 /-! ### Uniform strict-PPT and steadiness certificates -/
-
-private theorem computable_caps_unary (n : ℕ) {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encUnary) :
-    ComputableInPolyTime (authGMWMultiCap n cap) encUnary encUnary ∧
-      ComputableInPolyTime (authGMWPairCap cap) encUnary encUnary :=
-  ⟨by realize_ppt [authGMWMultiCap, mpGMWMultiStride],
-    by realize_ppt [authGMWPairCap, mpGMWPairStride]⟩
 
 /-- For every fixed `n ≥ 1`, `t : ℕ`, and `cap` computable in polynomial time from unary `κ` to
 unary `cap κ`, `authGMWWordProtocolOfDolevStrongBitOT n t cap` is uniform strict PPT (with implicit
@@ -352,7 +337,7 @@ theorem authGMWWordProtocolOfDolevStrongBitOT_isPPT (n t : ℕ) [NeZero n] {cap 
     (authGMWWordProtocolOfDolevStrongBitOT n t cap).IsPPT
       (authGMWPartyPort n) (authGMWOfDolevStrongBitOTCompNetPort n) := by
   have hbin := ComputableInPolyTime.unary_to_binary.comp hcap
-  obtain ⟨hmulti, hpair⟩ := computable_caps_unary n hcap
+  obtain ⟨hmulti, hpair, -⟩ := computable_authGMWCaps_unary n hcap
   obtain ⟨certMul⟩ := hComMulWordProtocolOfBitOT_isPPT hpair
   exact composeHetFamily_isPPT_of_steady
     (Fin.cases (WordPort.computable_partyIndex (multiBCInputPort n))
@@ -375,7 +360,7 @@ theorem steadyAdversaryAdmissible_authGMWWordTailSimOfDolevStrongBitOT (n t : �
     SteadyAdversaryAdmissible (authGMWOfDolevStrongRealNetPort n)
       (authGMWOfDolevStrongBitOTRealNetPort n)
       (authGMWWordTailSimOfDolevStrongBitOT n t cap) := by
-  obtain ⟨hmulti, hpair⟩ := computable_caps_unary n hcap
+  obtain ⟨hmulti, hpair, -⟩ := computable_authGMWCaps_unary n hcap
   exact .hetMultiHybridSim (authGMWPartyPort n) (authGMWBCNetPort n)
     (authGMWBCSubPartyPort n) (authGMWOfDolevStrongBitOTSubBackPort n)
     (authGMWOfDolevStrongSubBackPort n)
@@ -476,26 +461,6 @@ private abbrev tailSimFamily (n t : ℕ) (cap : ℕ → ℕ) :
       fun e => embedDummySim (pair0 e) (pair1 e) (pair0_ne_pair1 e)
         (hComMulWordSimOfBitOT (authGMWPairCap cap)))
 
-private theorem isExtQueryBounded_hybridDistinguisherDep {m : ℕ} {ι : Fin m → Type}
-    {E : (j : Fin m) → ι j → Type}
-    (real ideal : (j : Fin m) → Machine OracleSpec.empty (E j))
-    {A : ProbOracleComp (SSP.depSessionSpec E) Bool} (j₀ : Fin m) {q : ℕ}
-    (hA : ProbOracleComp.IsQueryBounded A q) :
-    ProbOracleComp.IsQueryBounded (SSP.hybridDistinguisherDep real ideal A j₀) q := by
-  have hred : (SSP.hybridReductionDep j₀ fun i =>
-      Game.hybridFamily real ideal j₀.val i.val).IsExtQueryBounded 1 := by
-    rintro ⟨j, e⟩ r
-    dsimp only [SSP.hybridReductionDep, StateT.run]
-    by_cases h : j = j₀
-    · subst h
-      simp only [↓reduceDIte]
-      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query e)
-    · simp only [h, ↓reduceDIte]
-      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-        ((ProbOracleComp.IsQueryBounded.sample _).mono (Nat.zero_le 1))
-  rw [SSP.hybridDistinguisherDep]
-  simpa only [Nat.one_mul] using Machine.isExtQueryBounded_link hred hA
-
 private theorem advantage_tail_le_of_pair {n : ℕ} (t : ℕ) (cap : ℕ → ℕ) {C : Finset (Fin n)}
     (hC : C.card ≤ t ∨ C = Finset.univ)
     (Z : Environment n (AuthGMWInput n) AuthGMWOutput
@@ -541,16 +506,6 @@ private theorem advantage_tail_le_of_pair {n : ℕ} (t : ℕ) (cap : ℕ → ℕ
     (add_le_add h1 (Finset.sum_le_sum fun e _ => hpair e _ rfl))).trans_eq ?_
   simp only [zero_add, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
-private theorem base_err_eq (n : ℕ) (cap : ℕ → ℕ) (κ : ℕ) :
-    multiHComWordOfBitOTErr n (authGMWMultiCap n cap) κ +
-        (pairCount n : ℝ≥0) * hComMulOfBitOTErr (authGMWPairCap cap) κ +
-        authGMWWordErr n cap κ =
-      authGMWOfBitOTBaseErr n cap κ := by
-  simp only [multiHComWordOfBitOTErr, hComMulOfBitOTErr, authGMWOfBitOTBaseErr,
-    authGMWBitOTComErr, authGMWOfHCom2OTBaseErr]
-  push_cast
-  ring
-
 private theorem advantage_compSim_le_of_tail {n : ℕ} (t : ℕ) (cap : ℕ → ℕ) {Q R : Type}
     (A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
       (AuthGMWOfDolevStrongBitOTCompNetQ n) (AuthGMWOfDolevStrongBitOTCompNetR n) Q R)
@@ -578,7 +533,7 @@ private theorem advantage_compSim_le_of_tail {n : ℕ} (t : ℕ) (cap : ℕ → 
   refine ((advantage_triangle _ (authGMWWordProtocolOfDolevStrong n t cap) _ _
     (authGMWWordTailSimOfDolevStrongBitOT n t cap) _ C _ κ z).trans
       (add_le_add (htail.trans (add_le_add_left hmh _)) hout)).trans_eq ?_
-  rw [← base_err_eq]
+  rw [authGMWOfBitOTBaseErr_eq]
   ring
 
 /-- Tail hop: replacing slot `1` (`fMultiHComWord`) by `multiHComWordProtocolOfDolevStrongBitOT` and
@@ -609,7 +564,7 @@ theorem advantage_authGMWWordOfDolevStrongBitOT_tail_le {n : ℕ} (t : ℕ) (cap
   refine hle.trans (advantage_tail_le_of_pair t cap hC (fun _ _ => prog) κ z fun e Ze hZe => ?_)
   have hhop : ProbOracleComp.IsQueryBounded (Ze κ z)
       (ucAbsorbBound q (authGMWBCHybridBudget n)) := by
-    have h := isExtQueryBounded_hybridDistinguisherDep
+    have h := SSP.isExtQueryBounded_hybridDistinguisherDep
       (fun j => corruptRouter C (subFamily n t cap j κ C))
       (fun j => execMachine (authGMWOfDolevStrongSubFamily n t cap j)
         (tailSimFamily n t cap j) κ C) e.succ.succ habs
@@ -629,7 +584,7 @@ instances and local `fot Bool`; pull-based word-port model, not ITM UC [Canetti2
 `t`, `cap`, adversary `A`, static corruption set with `C.card ≤ t ∨ C = Finset.univ`, and
 environment `Z` making together at most `q` external calls (`ProbOracleComp.IsQueryBounded`, private
 coins uncharged), the distinguishing advantage is at most
-`authGMWOfDolevStrongBitOTErr n cap κ q`. -/
+`authGMWOfBCBitOTErr n cap κ q`. -/
 theorem advantage_authGMWWordOfDolevStrongBitOT_compSim_le {n : ℕ} (t : ℕ) (cap : ℕ → ℕ)
     {Q R : Type}
     (A : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
@@ -639,7 +594,7 @@ theorem advantage_authGMWWordOfDolevStrongBitOT_compSim_le {n : ℕ} (t : ℕ) (
     (hq : ProbOracleComp.IsQueryBounded (absorbAdversary C A Z κ z) q) :
     advantage (authGMWWordProtocolOfDolevStrongBitOT n t cap) (fAuthGMWWord n cap).toProtocol A
         (compSim (authGMWWordSimOfDolevStrongBitOT n t cap) A) C Z κ z ≤
-      authGMWOfDolevStrongBitOTErr n cap κ q :=
+      authGMWOfBCBitOTErr n cap κ q :=
   advantage_compSim_le_of_tail t cap A hC Z κ z
     (advantage_authGMWWordOfDolevStrongBitOT_tail_le t cap hC (absorbAdversary C A Z) κ q z hq)
 
@@ -724,29 +679,7 @@ theorem eval_exec_authGMWWordOfDolevStrongBitOT_dummy_eq_of_le_one {n : ℕ} (hn
   exact (advantage_authGMWWordOfDolevStrongBitOT_compSim_le_of_empty_or_univ t cap
     (dummyAdversary n _ _) hC Z κ z).trans_eq (by simp [hp])
 
-/-- `authGMWOfDolevStrongBitOTErr n cap κ (q κ)` is negligible for every fixed `n : ℕ` (including
-`n = 0`) and polynomially bounded capacity and external-call schedules `cap`, `q`. -/
-theorem negligible_authGMWOfDolevStrongBitOTErr (n : ℕ) {cap q : ℕ → ℕ}
-    (hcapPoly : PolynomiallyBounded cap) (hq : PolynomiallyBounded q) :
-    Negligible (fun κ => authGMWOfDolevStrongBitOTErr n cap κ (q κ)) := by
-  have hq' : PolynomiallyBounded (fun κ => ucAbsorbBound (q κ) (authGMWBCHybridBudget n)) := by
-    unfold ucAbsorbBound
-    fun_prop
-  have hmh := negligible_multiHComWordOfBitOTErr n (authGMWMultiCap_polynomiallyBounded n hcapPoly)
-  have hmul := negligible_hComMulOfBitOTTotalErr (authGMWPairCap_polynomiallyBounded hcapPoly) hq'
-  have hag := negligible_authGMWWordErr n hcapPoly
-  have heq : (fun κ => authGMWOfDolevStrongBitOTErr n cap κ (q κ)) = fun κ =>
-      multiHComWordOfBitOTErr n (authGMWMultiCap n cap) κ +
-        (pairCount n : ℝ≥0) * hComMulOfBitOTTotalErr (authGMWPairCap cap) κ
-          (ucAbsorbBound (q κ) (authGMWBCHybridBudget n)) +
-        authGMWWordErr n cap κ := by
-    funext κ
-    simp only [authGMWOfDolevStrongBitOTErr, ← base_err_eq, hComMulOfBitOTTotalErr]
-    ring
-  rw [heq]
-  negligible
-
-/-! ### Source and target profiles -/
+/-! ### Source profiles -/
 
 /-- Library construction (intermediate step of `#1212`): uncapped threshold-`t` real-world
 computational UC profile for `authGMWWordProtocolOfDolevStrongBitOT n t cap`. Adversaries are
@@ -805,17 +738,6 @@ uncharged) of `absorbAdversary C A Z` when `C` is not downward closed (`#10521`,
       ((∀ i j : Fin n, i < j → j ∈ C → i ∈ C) ∨
         ∀ z ∈ (draw κ).eval.support, ProbOracleComp.IsQueryBounded (absorbAdversary C A Z κ z) q)
 
-/-- Library definition (no cited definition): `authGMWExecCutTarget n cap control` with a trivial
-call index `ℕ`, for call-indexed concrete emulation into the execution-capped target (`#10521`),
-mirroring `hComMulExecCutCallTarget`. -/
-@[expose] def authGMWExecCutCallTarget (n : ℕ) [NeZero n] (cap : ℕ → ℕ) {Q R : Type}
-    (control : WordPort Q R) :
-    Computational.ConcreteProfile n (AuthGMWInput n) AuthGMWOutput
-      (AuthGMWBackQ n) (AuthGMWBackR n) Q R ℕ where
-  adversary := (authGMWExecCutTarget n cap control).Eligible control
-  tester _ _ S C Z _ :=
-    (authGMWExecCutTarget n cap control).Tests (authGMWPartyPort n) control S C Z
-
 /-- `dummyAdversary` is eligible for `authGMWOfDolevStrongBitOTThresholdSource` (and definitionally
 for `authGMWOfDolevStrongBitOTExecCutThresholdSource`) over
 `authGMWOfDolevStrongBitOTRealNetPort n`. -/
@@ -835,7 +757,7 @@ local `fot Bool` (restrictions as in the module docstring, including
 is not downward closed, and uncapped target `#10521`; not ITM UC [Canetti2020]): call-indexed
 `Computational.ConcreteWitness` pairing every eligible `A` with
 `compSim (authGMWWordSimOfDolevStrongBitOT n t cap) A` and error
-`authGMWOfDolevStrongBitOTErr n cap`. -/
+`authGMWOfBCBitOTErr n cap`. -/
 theorem authGMWWordOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le (n t : ℕ)
     [NeZero n] {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encUnary)
     {Q R : Type} (control : WordPort Q R)
@@ -846,7 +768,7 @@ theorem authGMWWordOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le 
       (authGMWOfDolevStrongBitOTThresholdCallSource n t control) (authGMWWordCallTarget n control)
       (authGMWWordProtocolOfDolevStrongBitOT n t cap) (fAuthGMWWord n cap).toProtocol A
       (compSim (authGMWWordSimOfDolevStrongBitOT n t cap) A) (fun _ q => q)
-      (authGMWOfDolevStrongBitOTErr n cap) where
+      (authGMWOfBCBitOTErr n cap) where
   eligible := ⟨isPPT_compSim_authGMWWordSimOfDolevStrongBitOT n t hcap hA.2, trivial⟩
   carry _ _ _ _ _ _ := trivial
   bound κ q _ Z draw h := Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z hz =>
@@ -860,14 +782,14 @@ local `fot Bool` (restrictions as in
 `authGMWWordOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le`; neither
 `Computational.BoundedEmulation` nor ITM UC [Canetti2020]): call-indexed
 `Computational.ConcreteEmulates` into `authGMWWordCallTarget n control` with adversary-uniform
-error `authGMWOfDolevStrongBitOTErr n cap`. -/
+error `authGMWOfBCBitOTErr n cap`. -/
 theorem authGMWWordOfDolevStrongBitOT_concreteEmulates_of_syncBarrier_of_card_le (n t : ℕ)
     [NeZero n] {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encUnary)
     {Q R : Type} (control : WordPort Q R) :
     Computational.ConcreteEmulates
       (authGMWOfDolevStrongBitOTThresholdCallSource n t control) (authGMWWordCallTarget n control)
       (authGMWWordProtocolOfDolevStrongBitOT n t cap) (fAuthGMWWord n cap).toProtocol
-      (fun _ q => q) (authGMWOfDolevStrongBitOTErr n cap) :=
+      (fun _ q => q) (authGMWOfBCBitOTErr n cap) :=
   fun _ hA =>
     ⟨_, authGMWWordOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le n t hcap control hA⟩
 
@@ -891,10 +813,10 @@ theorem authGMWWordOfDolevStrongBitOT_admissibleWitness_of_syncBarrier_of_card_l
   refine ⟨w.eligible, fun _ _ h => ⟨h.1, trivial⟩, fun C Z hZ draw _ => ?_⟩
   obtain hdown | ⟨pZ, hpZ⟩ := hZ.2.2
   · exact negligible_of_le
-      (negligible_authGMWOfDolevStrongBitOTErr n hcap.polynomiallyBounded (.const 0))
+      (negligible_authGMWOfBCBitOTErr n hcap.polynomiallyBounded (.const 0))
       fun κ => w.bound κ 0 C Z draw ⟨hZ.2.1, .inl hdown⟩
   · exact negligible_of_le
-      (negligible_authGMWOfDolevStrongBitOTErr n hcap.polynomiallyBounded (by fun_prop))
+      (negligible_authGMWOfBCBitOTErr n hcap.polynomiallyBounded (by fun_prop))
       fun κ => w.bound κ (pZ.eval κ) C Z draw ⟨hZ.2.1, .inr fun z _ => hpZ κ z⟩
 
 /-- Synchronous-barrier step of `#1212` over two local `DolevStrong.fMultiSyncSigWord` instances and
@@ -958,7 +880,7 @@ theorem execCap_authGMWWordProtocolOfDolevStrongBitOT_of_cost (n t : ℕ) [NeZer
 local `fot Bool` (restrictions as in the module docstring, including `C.card ≤ t ∨ C = Finset.univ`,
 `SteadyAdversaryAdmissible` `#5293`, `HasPolyRequestCost`, and external-call index when `C` is not
 downward closed `#10521`; not ITM UC [Canetti2020]): call-indexed `Computational.ConcreteWitness`
-into `authGMWExecCutCallTarget n cap control` with error `authGMWOfDolevStrongBitOTErr n cap`. -/
+into `authGMWExecCutCallTarget n cap control` with error `authGMWOfBCBitOTErr n cap`. -/
 theorem authGMWWordOfDolevStrongBitOT_execCut_concreteWitness_of_syncBarrier_of_card_le (n t : ℕ)
     [NeZero n] {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encUnary)
     {Q R : Type} (control : WordPort Q R)
@@ -970,7 +892,7 @@ theorem authGMWWordOfDolevStrongBitOT_execCut_concreteWitness_of_syncBarrier_of_
       (authGMWExecCutCallTarget n cap control)
       (authGMWWordProtocolOfDolevStrongBitOT n t cap) (fAuthGMWWord n cap).toProtocol A
       (compSim (authGMWWordSimOfDolevStrongBitOT n t cap) A) (fun _ q => q)
-      (authGMWOfDolevStrongBitOTErr n cap) where
+      (authGMWOfBCBitOTErr n cap) where
   eligible := ⟨isPPT_compSim_authGMWWordSimOfDolevStrongBitOT n t hcap hA.2, trivial⟩
   carry
     | _, _, C, Z, _, ⟨⟨hZ, _, hcost⟩, _⟩ => ⟨hZ, execCap_fAuthGMWWord_compSim_of_cost n cap
@@ -985,7 +907,7 @@ local `fot Bool` (restrictions as in
 `authGMWWordOfDolevStrongBitOT_execCut_concreteWitness_of_syncBarrier_of_card_le`; neither
 `Computational.BoundedEmulation` nor ITM UC [Canetti2020]): call-indexed
 `Computational.ConcreteEmulates` into `authGMWExecCutCallTarget n cap control` with
-adversary-uniform error `authGMWOfDolevStrongBitOTErr n cap`. -/
+adversary-uniform error `authGMWOfBCBitOTErr n cap`. -/
 theorem authGMWWordOfDolevStrongBitOT_execCut_concreteEmulates_of_syncBarrier_of_card_le (n t : ℕ)
     [NeZero n] {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encUnary)
     {Q R : Type} (control : WordPort Q R) :
@@ -993,7 +915,7 @@ theorem authGMWWordOfDolevStrongBitOT_execCut_concreteEmulates_of_syncBarrier_of
       (authGMWOfDolevStrongBitOTExecCutThresholdCallSource n t control)
       (authGMWExecCutCallTarget n cap control)
       (authGMWWordProtocolOfDolevStrongBitOT n t cap) (fAuthGMWWord n cap).toProtocol
-      (fun _ q => q) (authGMWOfDolevStrongBitOTErr n cap) :=
+      (fun _ q => q) (authGMWOfBCBitOTErr n cap) :=
   fun _ hA =>
     ⟨_, authGMWWordOfDolevStrongBitOT_execCut_concreteWitness_of_syncBarrier_of_card_le n t hcap
       control hA⟩
@@ -1022,7 +944,7 @@ theorem authGMWWordOfDolevStrongBitOT_execCut_admissible_witness_of_syncBarrier_
   obtain ⟨q, hq, hcalls⟩ := exists_polynomiallyBounded_calls_of_requestCost
     (hasPolyRequestCost_absorbAdversary (authGMWPartyPort n)
       (authGMWOfDolevStrongBitOTRealNetPort n) control hA.2.requestCostBounded C Z hZ.2.2) hdraw
-  exact negligible_of_le (negligible_authGMWOfDolevStrongBitOTErr n hcap.polynomiallyBounded hq)
+  exact negligible_of_le (negligible_authGMWOfBCBitOTErr n hcap.polynomiallyBounded hq)
     fun κ => w.bound κ (q κ) C Z draw ⟨hZ, .inr (hcalls κ)⟩
 
 /-- Synchronous-barrier step of `#1212` over two local `DolevStrong.fMultiSyncSigWord` instances and

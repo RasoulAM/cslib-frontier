@@ -84,14 +84,15 @@ exercising `JointStateSignature.Composed`:
    execution-capped results, a rejected corruption set, and a broken protocol that refutes the
    emulation statement.
 10. Multi-party authenticated GMW over Dolev–Strong and bit OT (`AuthGMWWordOfDolevStrongBitOT`,
-    #1212, #10521), in a separate namespace at the end of the file: exercises all 44 public
-    declarations across `n = 0, 1, 2, 3, 4` and `C = ∅`, downward-closed, non-downward-closed, and
-    `Finset.univ`, including port round trips and wire separation, exact `n ≤ 1` simulation,
-    explicit `0 < err < 1` bounds at `κ = 60` and non-negligibility for `cap κ = 2 ^ κ`, a
-    `(κ, z)`-scaling interactive environment (unbounded in `κ` alone and in `z.length` alone),
-    threshold and call-budget rejections, a non-steady reply-stashing adversary, an echo-doubling
-    `#10521` separation from `authGMWWordTarget`, and a broken-protocol refutation of both
-    asymptotic and concrete execution-capped emulation.
+    #1212, #10521), in a separate namespace at the end of the file: exercises all 41 public
+    declarations (plus shared `authGMWOfBCBitOTErr`, `negligible_authGMWOfBCBitOTErr`, and
+    `authGMWExecCutCallTarget`) across `n = 0, 1, 2, 3, 4` and `C = ∅`, downward-closed,
+    non-downward-closed, and `Finset.univ`, including port round trips and wire separation,
+    exact `n ≤ 1` simulation, explicit `0 < err < 1` bounds at `κ = 60` and non-negligibility for
+    `cap κ = 2 ^ κ`, a `(κ, z)`-scaling interactive environment (unbounded in `κ` alone and in
+    `z.length` alone), threshold and call-budget rejections, a non-steady reply-stashing adversary,
+    an echo-doubling `#10521` separation from `authGMWWordTarget`, and a broken-protocol refutation
+    of both asymptotic and concrete execution-capped emulation.
 -/
 
 namespace CslibFrontierTests.Crypto.UCJointStateComposed
@@ -3025,15 +3026,15 @@ private example (κ : ℕ) (z : List Bool) (C₁ : Finset (Fin 1))
 /-! ### Explicit error bounds, pointwise theorems, and negligibility -/
 
 private theorem err_60_lt (n : ℕ) (hn : n ∈ ({1, 2, 3, 4} : Finset ℕ)) :
-    0 < authGMWOfDolevStrongBitOTErr n mhCap 60 4 ∧
-      authGMWOfDolevStrongBitOTErr n mhCap 60 4 < 1 := by
+    0 < authGMWOfBCBitOTErr n mhCap 60 4 ∧
+      authGMWOfBCBitOTErr n mhCap 60 4 < 1 := by
   have hp1 : pairCount 1 = 0 := by decide
   have hp2 : pairCount 2 = 1 := by decide
   have hp3 : pairCount 3 = 3 := by decide
   have hp4 : pairCount 4 = 6 := by decide
   simp only [Finset.mem_insert, Finset.mem_singleton] at hn
   rcases hn with rfl | rfl | rfl | rfl <;>
-    (simp only [authGMWOfDolevStrongBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
+    (simp only [authGMWOfBCBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
       authGMWOfHCom2OTBaseErr, hComMulOfHCom2Err, authGMWWordErr, hComMulBitOTOTErr, hComMulOTErr,
       hComMulOTCalls, hComMulBitOTSlotSimBudget, ucAbsorbBound, authGMWBCHybridBudget,
       authGMWHybridBudget, authGMWMultiCap, mpGMWMultiStride, authGMWPairCap, mpGMWPairStride,
@@ -3045,35 +3046,35 @@ private theorem err_60_lt (n : ℕ) (hn : n ∈ ({1, 2, 3, 4} : Finset ℕ)) :
 `empty/univ < base < total < 1` at `n = 3, κ = 60, q = 4`; negligibility at `n = 0` and `n = 3`;
 and non-negligibility when `cap κ = 2 ^ κ` at `n = 3`. -/
 private example (κ q : ℕ) :
-    authGMWOfDolevStrongBitOTErr 0 mhCap κ q = 0 ∧
-      authGMWOfDolevStrongBitOTErr 1 mhCap 60 4 = authGMWOfBitOTBaseErr 1 mhCap 60 ∧
+    authGMWOfBCBitOTErr 0 mhCap κ q = 0 ∧
+      authGMWOfBCBitOTErr 1 mhCap 60 4 = authGMWOfBitOTBaseErr 1 mhCap 60 ∧
       authGMWOfBitOTBaseErr 1 mhCap 60 =
         (authGMWMultiCap 1 mhCap 60 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 61 ∧
       0 < authGMWOfBitOTBaseErr 1 mhCap 60 ∧
       (pairCount 3 : ℝ≥0) * ((mulExtCap (authGMWPairCap mhCap) 60 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 60) <
         authGMWOfBitOTBaseErr 3 mhCap 60 ∧
-      authGMWOfBitOTBaseErr 3 mhCap 60 < authGMWOfDolevStrongBitOTErr 3 mhCap 60 4 ∧
-      Negligible (fun k => authGMWOfDolevStrongBitOTErr 0 mhCap k (k + 1)) ∧
-      Negligible (fun k => authGMWOfDolevStrongBitOTErr 3 mhCap k (k + 1)) ∧
-      ¬ Negligible (fun k => authGMWOfDolevStrongBitOTErr 3 (fun m => 2 ^ m) k 0) := by
+      authGMWOfBitOTBaseErr 3 mhCap 60 < authGMWOfBCBitOTErr 3 mhCap 60 4 ∧
+      Negligible (fun k => authGMWOfBCBitOTErr 0 mhCap k (k + 1)) ∧
+      Negligible (fun k => authGMWOfBCBitOTErr 3 mhCap k (k + 1)) ∧
+      ¬ Negligible (fun k => authGMWOfBCBitOTErr 3 (fun m => 2 ^ m) k 0) := by
   have hpoly : PolynomiallyBounded mhCap := mhCap_polyTime.polynomiallyBounded
   have hq : PolynomiallyBounded (fun k : ℕ => k + 1) := by fun_prop
   have hp0 : pairCount 0 = 0 := by decide
   have hp1 : pairCount 1 = 0 := by decide
   have hp3 : pairCount 3 = 3 := by decide
-  refine ⟨by simp [authGMWOfDolevStrongBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
+  refine ⟨by simp [authGMWOfBCBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
       authGMWOfHCom2OTBaseErr, authGMWWordErr, hp0],
-    by simp [authGMWOfDolevStrongBitOTErr, hp1],
+    by simp [authGMWOfBCBitOTErr, hp1],
     by simp [authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, authGMWWordErr,
       hp1],
-    by simpa [authGMWOfDolevStrongBitOTErr, hp1] using (err_60_lt 1 (by decide)).1,
-    ?_, ?_, negligible_authGMWOfDolevStrongBitOTErr 0 hpoly hq,
-    negligible_authGMWOfDolevStrongBitOTErr 3 hpoly hq, fun hneg => ?_⟩
+    by simpa [authGMWOfBCBitOTErr, hp1] using (err_60_lt 1 (by decide)).1,
+    ?_, ?_, negligible_authGMWOfBCBitOTErr 0 hpoly hq,
+    negligible_authGMWOfBCBitOTErr 3 hpoly hq, fun hneg => ?_⟩
   · simp only [authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr,
       hComMulOfHCom2Err, authGMWWordErr, authGMWMultiCap, mpGMWMultiStride, authGMWPairCap,
       mpGMWPairStride, mulExtCap, mulSlotStride, mulOTLen, mulCheckReps, hp3, mhCap]
     norm_num
-  · simp only [authGMWOfDolevStrongBitOTErr, hComMulBitOTOTErr, hComMulOTErr, hComMulOTCalls,
+  · simp only [authGMWOfBCBitOTErr, hComMulBitOTOTErr, hComMulOTErr, hComMulOTCalls,
       hComMulBitOTSlotSimBudget, ucAbsorbBound, authGMWBCHybridBudget, authGMWHybridBudget, hp3]
     exact lt_add_of_pos_right _ (by norm_num)
   · refine not_negligible_const (c := 15) (by norm_num) (negligible_of_le hneg fun k => ?_)
@@ -3274,7 +3275,7 @@ private def agCloseEnv (n : ℕ) (i : Fin n) (q₂ : AuthGMWOfDolevStrongBitOTRe
 private theorem ag_uncapped_closeout (n t κ₀ : ℕ) [NeZero n] (i : Fin n)
     (q₂ : AuthGMWOfDolevStrongBitOTRealQ n) (C : Finset (Fin n))
     (hC : C.card ≤ t ∨ C = Finset.univ)
-    (hlt : authGMWOfDolevStrongBitOTErr n mhCap κ₀ 4 < 1) :
+    (hlt : authGMWOfBCBitOTErr n mhCap κ₀ 4 < 1) :
     (authGMWOfDolevStrongBitOTThresholdSource n t (authGMWOfDolevStrongBitOTRealNetPort n)).Tests
         (authGMWPartyPort n) (authGMWOfDolevStrongBitOTRealNetPort n)
         (dummyAdversary n (AuthGMWOfDolevStrongBitOTRealQ n) (AuthGMWOfDolevStrongBitOTRealR n))
@@ -3339,7 +3340,7 @@ private theorem ag_uncapped_closeout (n t κ₀ : ℕ) [NeZero n] (i : Fin n)
 private theorem ag_execCut_closeout (n t κ₀ : ℕ) [NeZero n] (i : Fin n)
     (q₂ : AuthGMWOfDolevStrongBitOTRealQ n) (C : Finset (Fin n))
     (hC : C.card ≤ t ∨ C = Finset.univ)
-    (hlt : authGMWOfDolevStrongBitOTErr n mhCap κ₀ 4 < 1) :
+    (hlt : authGMWOfBCBitOTErr n mhCap κ₀ 4 < 1) :
     (authGMWOfDolevStrongBitOTExecCutThresholdSource n t
         (authGMWOfDolevStrongBitOTRealNetPort n)).Tests
         (authGMWPartyPort n) (authGMWOfDolevStrongBitOTRealNetPort n)
@@ -3483,11 +3484,11 @@ private example {Q R : Type} (control : WordPort Q R) (P : ℕ → Bool) (C : Fi
   And.intro (authGMWWordOfDolevStrongBitOT_concreteEmulates_of_syncBarrier_of_card_le 3 1
     mhCap_polyTime agBitsPort : Computational.ConcreteEmulates agCallSrc3
       (authGMWWordCallTarget 3 agBitsPort) agProto3 (fAuthGMWWord 3 mhCap).toProtocol
-      (fun _ q => q) (authGMWOfDolevStrongBitOTErr 3 mhCap)) <|
+      (fun _ q => q) (authGMWOfBCBitOTErr 3 mhCap)) <|
   And.intro (authGMWWordOfDolevStrongBitOT_execCut_concreteEmulates_of_syncBarrier_of_card_le 3 1
     mhCap_polyTime agBitsPort : Computational.ConcreteEmulates agExecCallSrc3 agExecCallTgt3
       agProto3 (fAuthGMWWord 3 mhCap).toProtocol (fun _ q => q)
-      (authGMWOfDolevStrongBitOTErr 3 mhCap))
+      (authGMWOfBCBitOTErr 3 mhCap))
     (execCap_authGMWWordProtocolOfDolevStrongBitOT_of_cost 3 1 mhCap_polyTime hD.1
       hD.2.requestCostBounded C ZP hcostP)
 
@@ -3950,7 +3951,7 @@ private example :
       ¬ Computational.ConcreteEmulates
         (authGMWOfDolevStrongBitOTExecCutThresholdCallSource 3 1 port)
         (authGMWExecCutCallTarget 3 mhCap port) agForge3 (fAuthGMWWord 3 mhCap).toProtocol
-        (fun _ q => q) (authGMWOfDolevStrongBitOTErr 3 mhCap) := by
+        (fun _ q => q) (authGMWOfBCBitOTErr 3 mhCap) := by
   intro port
   have hD := authGMWOfDolevStrongBitOTThresholdSource_eligible_dummy 3 1
   have hE : (authGMWOfDolevStrongBitOTExecCutThresholdSource 3 1 port).Tests
