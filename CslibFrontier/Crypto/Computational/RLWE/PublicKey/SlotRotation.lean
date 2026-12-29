@@ -534,19 +534,21 @@ theorem succProbability_pkBFVSlotRotateDecryptErrorGame_le_of_validKSK
       (bfvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val) msg (slotMatrixResidues u) κ) ≤
       δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
   intro msg
-  refine succProbability_pkEncrypt_bind_le F κ msg B_s B_e B_u B_e' B_e'
+  let m_q := castPoly (q := F.q κ)
+    ((BFV.delta (F.q κ) t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm u))
+  have hmsg : msg = encList encNat (coeffResidues m_q) := by
+    simp [msg, m_q, bfvSlotEncodeWord_eq hm ζ hprim u]
+  have hmsg_valid : validMsgWord (F.d κ) (F.q κ) msg = true := by
+    rw [hd, hmsg]
+    exact validMsgWord_coeffResidues m_q
+  refine succProbability_pkEncrypt_bind_le F κ msg hmsg_valid B_s B_e B_u B_e' B_e'
     (fun sk ct => decide (bfvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val sk
       (rotateSlotCtWord (F.d κ) (F.q κ) b ℓ r (kskOf sk) ct) ≠
         slotRotatePlainResidues r (slotMatrixResidues u)))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
     fun s e u_epk e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
   obtain ⟨ksk, e_int, hksk, hautk, he_int⟩ := hks s sL hsL hs
-  have hmsg : msg = encList encNat (coeffResidues (castPoly (q := F.q κ)
-      ((BFV.delta (F.q κ) t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm u)))) := by
-    simp [msg, bfvSlotEncodeWord_eq hm ζ hprim u]
   rw [decide_eq_false_iff_not, not_not, hksk, hmsg, hη, Decoder.decode_enc]
-  let m_q := castPoly (q := F.q κ)
-    ((BFV.delta (F.q κ) t : ℤ) • BFV.plainLift ((batchEquiv hm ζ hprim).symm u))
   exact pkSlotRotateDecrypt_eq_of_dim_eq (m := m) (q := F.q κ) (η := 1) hd
     (fun s' => IsKSK b (castPoly s') (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s'))
       ksk e_int)
@@ -596,18 +598,20 @@ theorem succProbability_pkBGVSlotRotateDecryptErrorGame_le_of_validKSK
       (bgvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val) msg (slotMatrixResidues u) κ) ≤
       δ_s + δ_epk + δ_u + δ_e0 + δ_e1 := by
   intro msg
-  refine succProbability_pkEncrypt_bind_le F κ msg B_s B_e B_u B_e' B_e'
+  let m_q := castPoly (q := F.q κ) (centerLiftPoly ((batchEquiv hm ζ hprim).symm u))
+  have hmsg : msg = encList encNat (coeffResidues m_q) := by
+    simp [msg, m_q, bgvSlotEncodeWord_eq hm ζ hprim u]
+  have hmsg_valid : validMsgWord (F.d κ) (F.q κ) msg = true := by
+    rw [hd, hmsg]
+    exact validMsgWord_coeffResidues m_q
+  refine succProbability_pkEncrypt_bind_le F κ msg hmsg_valid B_s B_e B_u B_e' B_e'
     (fun sk ct => decide (bgvSlotDecryptWord (F.d κ) t (F.q κ) ζ.val sk
       (rotateSlotCtWord (F.d κ) (F.q κ) b ℓ r (kskOf sk) ct) ≠
         slotRotatePlainResidues r (slotMatrixResidues u)))
     δ_s δ_epk δ_u δ_e0 δ_e1 hδs hδepk hδu hδe0 hδe1
     fun s e u_epk e₀ e₁ a sL hsL hs he hu he0 he1 => ?_
   obtain ⟨ksk, e_int, hksk, hautk, he_int⟩ := hks s sL hsL hs
-  have hmsg : msg = encList encNat (coeffResidues (castPoly (q := F.q κ)
-      (centerLiftPoly ((batchEquiv hm ζ hprim).symm u)))) := by
-    simp [msg, bgvSlotEncodeWord_eq hm ζ hprim u]
   rw [decide_eq_false_iff_not, not_not, hksk, hmsg, hη, Decoder.decode_enc]
-  let m_q := castPoly (q := F.q κ) (centerLiftPoly ((batchEquiv hm ζ hprim).symm u))
   exact pkSlotRotateDecrypt_eq_of_dim_eq (m := m) (q := F.q κ) (η := t) hd
     (fun s' => IsKSK b (castPoly s') (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly s'))
       ksk fun j => (t : ℤ) • e_int j)
@@ -616,7 +620,6 @@ theorem succProbability_pkBGVSlotRotateDecryptErrorGame_le_of_validKSK
     fun s' e' u' e0' e1' a' hsL' hs' he' hu' he0' he1' hautk' =>
       bgv_slotRotate_encryptDet_eq hm ζ hprim s' e' u' e0' e1' a' ksk e_int u sL hsL'
         hautk' he_int hs' he' hu' he0' he1' hq_g hdec
-
 
 /-! ### 4. Concrete Non-Degenerate and Boundary Witnesses -/
 
@@ -850,18 +853,19 @@ private example :
   rw [show pkSlotRotateDecryptErrorGame (witRotFamily 1 sL zL zL zL e1L) 2 6 1
       (fun _ => kskResidues kskZ) (bfvSlotDecryptWord 4 17 4093 2) msgBfv
       ([15, 11], [16, 13]) 0 = PMF.pure true by
-    simp only [pkSlotRotateDecryptErrorGame, witRotFamily, pmf_norm, Family.eval_keyGen,
-      Family.eval_encrypt]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
-      congrArg PMF.pure (decide_eq_true ?_)
     let mPoly := (batchEquiv (m := 2) (by decide) (2 : ZMod 17) hprim).symm u
-    have henc := bfvSlotEncodeWord_eq (m := 2) (by decide) (q := 4093) (t := 17)
-      (2 : ZMod 17) hprim u
-    rw [witZ_val] at henc
     have hmsg : msgBfv = encList encNat (coeffResidues (castPoly (q := 4093)
         ((BFV.delta 4093 17 : ℤ) • BFV.plainLift mPoly))) := by
-      rw [show msgBfv = (bfvSlotEncodeWord 4 4093 17 2 (slotMatrixResidues u)).getD [] by
-        rw [witSlots_eq], show bfvSlotEncodeWord 4 4093 17 2 _ = _ from henc, Option.getD_some]
+      have henc := bfvSlotEncodeWord_eq (m := 2) (by decide) (q := 4093) (t := 17)
+        (2 : ZMod 17) hprim u
+      rw [witZ_val] at henc
+      change (bfvSlotEncodeWord 4 4093 17 2 ([15, 11], [16, 13])).getD [] = _
+      rw [← witSlots_eq, show bfvSlotEncodeWord 4 4093 17 2 _ = _ from henc, Option.getD_some]
+    have hmv : validMsgWord 4 4093 msgBfv = true := hmsg.symm ▸ validMsgWord_coeffResidues _
+    simp only [pkSlotRotateDecryptErrorGame, pmf_norm, Family.eval_keyGen,
+      Family.eval_encrypt, witRotFamily, hmv]
+    refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
+      congrArg PMF.pure (decide_eq_true ?_)
     have h0d : decodePolyResidues 4 4093 zL = (0 : Negacyclic (ZMod 4093) 4) :=
       Negacyclic.ext (funext fun i => by fin_cases i <;> decide)
     have h1 : (decodePolyResidues 4 4093 e1L : Negacyclic (ZMod 4093) 4) =
