@@ -26,6 +26,7 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -339,7 +340,7 @@ theorem eval_vecExperiment [DecidableEq G] (A : X → ProbComp G) :
     ProbComp.eval (H.vecExperiment A) =
       (PMF.uniformOfFintype G).bind fun a =>
         (ProbComp.eval (A (H.act a H.base))).map fun a' => decide (a' = a) := by
-  simp only [vecExperiment, H.act_left_inj, ProbComp.eval_uniform, pmf_norm, PMF.map]
+  simp only [vecExperiment, H.act_left_inj, ProbComp.eval_uniform, rhl_inline, PMF.map]
 
 /-- Fixed-space parallelization (GA-CDH) experiment ([Zhandry2025], Assumption 2.5, p. 18;
 [Smith2018], Definition 5, p. 15): sample uniform `a, b ← G`, give `A` the elements `a ★ base` and
@@ -369,7 +370,7 @@ theorem vecAdvantage_le_gaCDHAdvantage_vecToGACDH (A : X → ProbComp G) :
       Experiment.succProbability (H.gaCDHExperiment (H.vecToGACDH A)) := by
   classical
   simp only [Experiment.succProbability, vecExperiment, gaCDHExperiment, vecToGACDH, H.act_left_inj,
-    ProbComp.eval_uniform, pmf_norm]
+    ProbComp.eval_uniform, rhl_inline]
   refine Game.succProbability_bind_mono_on_support _ fun a _ => ?_
   rw [← PMF.bind_const (PMF.uniformOfFintype G) (PMF.bind _ _)]
   refine Game.succProbability_bind_mono_on_support _ fun b _ =>
@@ -388,11 +389,10 @@ theorem probability_gaDDHRandomExperiment_gaCDHToGADDH_le (A : X → X → ProbC
     Pr[H.gaDDHRandomExperiment (gaCDHToGADDH A)] ≤ 1 / Fintype.card G := by
   have hle : ProbComp.eval (H.gaDDHRandomExperiment (gaCDHToGADDH A)) true ≤
       (Fintype.card G : ℝ≥0∞)⁻¹ := by
-    simp only [gaDDHRandomExperiment, gaCDHToGADDH, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform]
-    refine PMF.bind_apply_le_on_support _ fun a _ => ?_
-    refine PMF.bind_apply_le_on_support _ fun b _ => ?_
-    rw [PMF.bind_comm]
+    simp only [gaDDHRandomExperiment, gaCDHToGADDH, ProbComp.eval_uniform, rhl_inline]
+    refine PMF.bind_apply_le_on_support _ fun a _ =>
+      PMF.bind_apply_le_on_support _ fun b _ => ?_
+    rhl_swap left z to_front
     refine PMF.bind_apply_le_on_support _ fun z _ => ?_
     exact PMF.uniformOfFintype_bind_pure_apply_true_le fun c hc c' hc' =>
       H.act_left_injective H.base ((of_decide_eq_true hc).symm.trans (of_decide_eq_true hc'))
@@ -809,8 +809,8 @@ theorem isPPT_vecToGACDH {A : F.VecAdversary} (hA : A.IsPPT) : (F.vecToGACDH A).
       (⟨x.secParam, x.params, x.leftElem⟩ : F.VecInput)) (by fun_prop)).map_with
     (f := fun x w => F.evalActWord (x.params, w, F.encElem x.params x.rightElem))
     (by fun_prop)).congr fun x => ?_
-  simp only [vecToGACDH, HardHomogeneousSpace.vecToGACDH, F.evalActWord_encode, pmf_norm,
-    PMF.map, Function.comp_def]
+  simp only [vecToGACDH, HardHomogeneousSpace.vecToGACDH, F.evalActWord_encode, PMF.map,
+    rhl_inline]
 
 /-- **GA-CDH implies Vectorization** ([Smith2018], Section 11, p. 18; [Zhandry2025], Section 2.3):
 if parallelization is hard for `setup`, then vectorization is hard for `setup`. -/
@@ -898,10 +898,9 @@ theorem succProbability_vecExperiment_constZero (d : F.Desc) (n : ℕ) :
     Game.succProbability
       (ProbComp.eval ((F.space d).vecExperiment (F.constZeroVecAdversary n d))) =
       (Fintype.card (F.Group d) : ℝ≥0)⁻¹ := by
-  rw [(F.space d).eval_vecExperiment]
-  simp only [constZeroVecAdversary, ProbComp.eval_pure, PMF.pure_map, Game.succProbability,
-    PMF.bind_apply, PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq, mul_ite, mul_one,
-    mul_zero, tsum_ite_eq', PMF.uniformOfFintype_apply, ENNReal.toNNReal_inv,
+  simp only [(F.space d).eval_vecExperiment, constZeroVecAdversary, rhl_inline,
+    Game.succProbability, PMF.bind_apply, PMF.pure_apply, eq_comm (a := true), decide_eq_true_eq,
+    mul_ite, mul_one, mul_zero, tsum_ite_eq', PMF.uniformOfFintype_apply, ENNReal.toNNReal_inv,
     ENNReal.toNNReal_natCast]
 
 /-- On a fixed space `d` with `2 ≤ |G|`, `constZeroVecAdversary` has success probability `< 1`
@@ -968,7 +967,7 @@ theorem succProbability_gaCDHExperiment_constBase (d : F.Desc) (n : ℕ) :
     simp_rw [hinner]
     rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
   simp only [HardHomogeneousSpace.gaCDHExperiment, constBaseGACDHAdversary, Game.succProbability,
-    ProbComp.eval_uniform, pmf_norm]
+    ProbComp.eval_uniform, rhl_inline]
   rw [houter, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
 
 /-- On a fixed space `d` with `2 ≤ |G|`, `constBaseGACDHAdversary` has success probability `< 1`. -/
@@ -994,7 +993,7 @@ theorem advantage_gaDDH_constFalse (setup : ℕ → PMF F.Desc) (n : ℕ) :
       (F.gaDDHRandomGame setup F.constFalseGADDHDistinguisher n) = 0 := by
   simp only [gaDDHRealGame, gaDDHRandomGame, Game.withSetup,
     HardHomogeneousSpace.gaDDHRealExperiment, HardHomogeneousSpace.gaDDHRandomExperiment,
-    constFalseGADDHDistinguisher, pmf_norm, PMF.bind_const, Game.advantage_self]
+    constFalseGADDHDistinguisher, rhl_inline, PMF.bind_const, Game.advantage_self]
 
 /-- Identity-test GA-DDH distinguisher: accepts iff `u = base d` and `w = v`. -/
 def identityTestGADDH : F.GADDHDistinguisher :=
@@ -1231,11 +1230,10 @@ theorem isPPT_zmodVecAttacker : zmodVecAttacker.IsPPT := by
 every setup law. -/
 theorem succProbability_vecGame_zmodVecAttacker (setup : ℕ → PMF ℕ+) (n : ℕ) :
     Game.succProbability (zmodTranslationFamily.vecGame setup zmodVecAttacker n) = 1 := by
-  have heq : zmodTranslationFamily.vecGame setup zmodVecAttacker n = PMF.pure true := by
-    simp only [GroupActionFamily.vecGame, Game.withSetup, HardHomogeneousSpace.vecExperiment,
-      zmodVecAttacker, zmodTranslationFamily, zmodTranslationSpace, pmf_norm, add_zero,
-      decide_true, PMF.bind_const]
-  simp [heq, Game.succProbability]
+  simp only [GroupActionFamily.vecGame, Game.withSetup, HardHomogeneousSpace.vecExperiment,
+    zmodVecAttacker, zmodTranslationFamily, zmodTranslationSpace, rhl_inline, add_zero,
+    decide_true, PMF.bind_const, Game.succProbability, PMF.pure_apply, ↓reduceIte,
+    ENNReal.toNNReal_one]
 
 /-- **`Vectorization` fails on `zmodTranslationFamily` for every setup law.** -/
 theorem not_vectorization_zmodTranslationFamily (setup : ℕ → PMF ℕ+) :
@@ -1267,20 +1265,13 @@ every setup law. -/
 theorem succProbability_gaCDHGame_zmodGACDHAttacker
     (setup : ℕ → PMF zmodTranslationFamily.Desc) (n : ℕ) :
     Game.succProbability (zmodTranslationFamily.gaCDHGame setup zmodGACDHAttacker n) = 1 := by
-  have hinner (q : zmodTranslationFamily.Desc) :
-      ProbComp.eval ((zmodTranslationFamily.space q).gaCDHExperiment (zmodGACDHAttacker n q)) =
-        PMF.pure true := by
-    have hdec (a b : zmodTranslationFamily.Group q) :
-        decide (zmodTranslationFamily.act q (zmodTranslationFamily.act q a
-            (zmodTranslationFamily.base q)) (zmodTranslationFamily.act q b
-            (zmodTranslationFamily.base q)) =
-          zmodTranslationFamily.act q (a + b) (zmodTranslationFamily.base q)) = true :=
-      decide_eq_true (by change (a + 0) + (b + 0) = (a + b) + 0; simp)
-    simp only [HardHomogeneousSpace.gaCDHExperiment, zmodGACDHAttacker, pmf_norm, hdec,
-      PMF.bind_const]
-  have heq : zmodTranslationFamily.gaCDHGame setup zmodGACDHAttacker n = PMF.pure true := by
-    simp only [GroupActionFamily.gaCDHGame, Game.withSetup, hinner, PMF.bind_const]
-  simp [heq, Game.succProbability]
+  simp only [GroupActionFamily.gaCDHGame, Game.withSetup, HardHomogeneousSpace.gaCDHExperiment,
+    zmodGACDHAttacker, GroupActionFamily.act, zmodTranslationFamily, zmodTranslationSpace,
+    rhl_inline, add_zero, Game.succProbability]
+  refine (congrArg ENNReal.toNNReal (PMF.bind_apply_of_forall _ fun _ =>
+    PMF.bind_apply_of_forall _ fun _ => PMF.bind_apply_of_forall _ fun _ => ?_)).trans
+    ENNReal.toNNReal_one
+  exact (congrArg (fun b => PMF.pure b true) (decide_eq_true rfl)).trans (PMF.pure_apply_self true)
 
 /-- **`GACDH` fails on `zmodTranslationFamily` for every setup law.** -/
 theorem not_gaCDH_zmodTranslationFamily (setup : ℕ → PMF zmodTranslationFamily.Desc) :
@@ -1315,18 +1306,13 @@ theorem isPPT_zmodGADDHAttacker : zmodGADDHAttacker.IsPPT := by
 /-- In the real GA-DDH game on `zmodTranslationFamily`, `zmodGADDHAttacker` always accepts. -/
 theorem gaDDHRealGame_zmodGADDHAttacker (setup : ℕ → PMF zmodTranslationFamily.Desc) (n : ℕ) :
     zmodTranslationFamily.gaDDHRealGame setup zmodGADDHAttacker n = PMF.pure true := by
-  have hinner (q : zmodTranslationFamily.Desc) :
-      ProbComp.eval ((zmodTranslationFamily.space q).gaDDHRealExperiment
-        (zmodGADDHAttacker n q)) = PMF.pure true := by
-    have hdec (a b : zmodTranslationFamily.Group q) :
-        decide (zmodTranslationFamily.act q (a + b) (zmodTranslationFamily.base q) =
-          zmodTranslationFamily.act q (zmodTranslationFamily.act q a
-            (zmodTranslationFamily.base q)) (zmodTranslationFamily.act q b
-            (zmodTranslationFamily.base q))) = true :=
-      decide_eq_true (by change (a + b) + 0 = (a + 0) + (b + 0); simp)
-    simp only [HardHomogeneousSpace.gaDDHRealExperiment, zmodGADDHAttacker, pmf_norm, hdec,
-      PMF.bind_const]
-  simp only [GroupActionFamily.gaDDHRealGame, Game.withSetup, hinner, PMF.bind_const]
+  simp only [GroupActionFamily.gaDDHRealGame, Game.withSetup,
+    HardHomogeneousSpace.gaDDHRealExperiment, zmodGADDHAttacker, GroupActionFamily.act,
+    zmodTranslationFamily, zmodTranslationSpace, rhl_inline, add_zero]
+  exact (PMF.bind_congr_on_support _ _ _ fun _ _ =>
+    (PMF.bind_congr_on_support _ _ _ fun _ _ =>
+      (PMF.bind_congr_on_support _ _ _ fun _ _ => congrArg PMF.pure (decide_eq_true rfl)).trans
+        (PMF.bind_const _ _)).trans (PMF.bind_const _ _)).trans (PMF.bind_const _ _)
 
 /-- In the fixed-parameter random GA-DDH experiment on `zmodTranslationFamily`, `zmodGADDHAttacker`
 accepts with exact probability `1 / q`. -/
@@ -1374,15 +1360,10 @@ theorem advantage_gaDDH_zmodGADDHAttacker_const (q : zmodTranslationFamily.Desc)
       (zmodTranslationFamily.gaDDHRandomGame (fun _ => PMF.pure q) zmodGADDHAttacker n) =
       1 - (PNat.val q : ℝ≥0)⁻¹ := by
   have hle : (PNat.val q : ℝ≥0)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by exact_mod_cast q.pos)
-  rw [gaDDHRealGame_zmodGADDHAttacker]
-  have hrand : Game.succProbability
-      (zmodTranslationFamily.gaDDHRandomGame (fun _ => PMF.pure q) zmodGADDHAttacker n) =
-      (PNat.val q : ℝ≥0)⁻¹ := by
-    simpa only [GroupActionFamily.gaDDHRandomGame, Game.withSetup, PMF.pure_bind] using
-      succProbability_gaDDHRandom_zmodGADDHAttacker q n
-  have htrue : Game.succProbability (PMF.pure true) = 1 := by simp [Game.succProbability]
-  simp only [Game.advantage, htrue, hrand, NNReal.nnDist_eq, max_eq_left_iff,
-    tsub_eq_zero_of_le hle, zero_le]
+  simp only [Game.advantage, gaDDHRealGame_zmodGADDHAttacker, GroupActionFamily.gaDDHRandomGame,
+    Game.withSetup, rhl_inline, succProbability_gaDDHRandom_zmodGADDHAttacker,
+    Game.succProbability, PMF.pure_apply, ↓reduceIte, ENNReal.toNNReal_one, NNReal.nnDist_eq,
+    max_eq_left_iff, tsub_eq_zero_of_le hle, zero_le]
 
 /-- Whenever every supported modulus at parameter `n` satisfies `2 ≤ q`, `zmodGADDHAttacker`
 achieves GA-DDH advantage at least `1 / 2`. -/

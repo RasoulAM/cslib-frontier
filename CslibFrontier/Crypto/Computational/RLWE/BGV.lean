@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.RankOne
 
 import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # BGV Conditional Leveled Evaluation and Fixed-Message Confidentiality
@@ -778,7 +778,7 @@ theorem encryptLaw_map_castPoly {d q t : ℕ} [NeZero q]
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
       let e ← intErrorLaw
       return encrypt t s a e m := by
-  simp only [encryptLaw, encrypt, pmf_norm]
+  simp only [encryptLaw, encrypt, rhl_inline]
 
 /-- Distribution of a symmetric BGV ciphertext encrypting `m`, factored through `encryptLaw`. -/
 @[expose] noncomputable def ciphertextLaw {d q t : ℕ} [NeZero q]
@@ -807,10 +807,7 @@ private theorem encryptLaw_eq_sample_map {d q t : ℕ} [NeZero q] (hcop : Nat.Co
       let e ← errorLaw
       return scaleShiftCt t (castPoly (centerLiftPoly m))
         (pairToCtEquiv d q (A, ModuleLWE.sample A s e)) := by
-  unfold encryptLaw
-  simp only [pmf_norm]
-  rw [← uniform_map_smul_mat hcop, PMF.bind_map]
-  dsimp only [Function.comp_def]
+  simp only [encryptLaw, ← uniform_map_smul_mat hcop, rhl_inline]
   refine congrArg (PMF.bind _) (funext fun A =>
     congrArg (PMF.bind _) (funext fun e => congrArg PMF.pure ?_))
   simp only [encryptMod, scaleShiftCt, pairToCtEquiv_apply, ofCoeffs_sample_one]
@@ -824,10 +821,7 @@ theorem ciphertextLaw_eq_moduleLWE_map {d q t : ℕ} [NeZero q] (hcop : Nat.Copr
     ciphertextLaw (polyLaw secretLaw) (polyLaw errorLaw) m =
       (ModuleLWE.sampleLaw secretLaw errorLaw).map
         (fun p => scaleShiftCt t (castPoly (centerLiftPoly m)) (pairToCtEquiv d q p)) := by
-  unfold ciphertextLaw ModuleLWE.sampleLaw
-  simp only [pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun s => ?_)
-  simpa only [pmf_norm] using encryptLaw_eq_sample_map hcop errorLaw s m
+  simp only [ciphertextLaw, ModuleLWE.sampleLaw, encryptLaw_eq_sample_map hcop, rhl_inline]
 
 /-- Pushing forward a uniform rank-1 pair under `scaleShiftCt t m_q` yields
 `uniformCiphertext d q`. -/
@@ -861,16 +855,15 @@ theorem fixedMessage_advantage_le {d q t : ℕ} [NeZero q] (hcop : Nat.Coprime t
           (fun ct => ProbComp.eval (D ct)) =
         ModuleLWE.realGame secretLaw errorLaw (fun A b =>
           D (scaleShiftCt t (castPoly (centerLiftPoly m)) (pairToCtEquiv d q (A, b)))) := by
-    rw [ciphertextLaw_eq_moduleLWE_map hcop]
-    simp only [ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, pmf_norm]
-    exact congrArg secretLaw.bind (funext fun s => PMF.bind_comm _ _ _)
+    simp only [ciphertextLaw_eq_moduleLWE_map hcop, ModuleLWE.realGame,
+      ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, rhl_inline]
+    rhl_swap right A before e
   have hrand (m : Negacyclic (ZMod t) d) :
       (uniformCiphertext d q).bind (fun ct => ProbComp.eval (D ct)) =
         ModuleLWE.randomGame (fun A b =>
           D (scaleShiftCt t (castPoly (centerLiftPoly m)) (pairToCtEquiv d q (A, b)))) := by
-    rw [← uniform_map_scaleShiftCt hcop (castPoly (centerLiftPoly m)), PMF.bind_map,
-      ModuleLWE.randomGame_eq]
-    rfl
+    simp only [← uniform_map_scaleShiftCt hcop (castPoly (centerLiftPoly m)),
+      ModuleLWE.randomGame_eq, rhl_inline]
   refine (Game.advantage_triangle _
     ((uniformCiphertext d q).bind fun ct => ProbComp.eval (D ct)) _).trans (add_le_add ?_ ?_)
   · rw [hgame m₀, hrand m₀]; rfl
@@ -1048,7 +1041,7 @@ theorem withEvalKeysLaw_map_castPoly {d q t : ℕ} (ℓ : ℕ) [NeZero q] (b k :
       let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
       let e ← intErrorLaw
       return (⟨rlk, autk⟩, encrypt t s a e m) := by
-  simp only [withEvalKeysLaw, encryptLaw_map_castPoly, pmf_norm]
+  simp only [withEvalKeysLaw, encryptLaw_map_castPoly, rhl_inline]
 
 /-- Hybrid joint distribution where `(rlk, autk)` are independent uniform evaluation keys. -/
 @[expose] noncomputable def withUniformEvalKeysLaw {d q t : ℕ} (ℓ : ℕ) [NeZero q]
@@ -1087,8 +1080,8 @@ theorem evalKey_fixedMessage_advantage_le {d q t ℓ : ℕ} [NeZero q]
   have hhyb_eq (m : Negacyclic (ZMod t) d) :
       evalD (withUniformEvalKeysLaw ℓ secP errP m) =
         (ciphertextLaw secP errP m).bind fun ct => ProbComp.eval (D_unif ct) := by
-    simp only [evalD, withUniformEvalKeysLaw, D_unif, pmf_norm, ProbComp.eval_uniform]
-    exact PMF.bind_comm _ _ _
+    simp only [evalD, withUniformEvalKeysLaw, D_unif, rhl_inline, ProbComp.eval_uniform]
+    rhl_swap left ct to_front
   have hmid := fixedMessage_advantage_le hcop secretLaw errorLaw m₀ m₁ D_unif
   rw [← hhyb_eq m₀, ← hhyb_eq m₁] at hmid
   refine ((Game.advantage_triangle _ (evalD (withUniformEvalKeysLaw ℓ secP errP m₀)) _).trans
@@ -1164,8 +1157,8 @@ theorem circularRealEnsemble_map_evalKeySampleProj (d q t b ℓ k : ℕ → ℕ)
     (κ : ℕ) :
     (circularRealEnsemble d q t b ℓ k hk secret error κ).map evalKeySampleProj =
       ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) d q secret error κ := by
-  unfold circularRealEnsemble ModuleLWE.realEnsemble ModuleLWE.sampleLaw
-  simp only [evalKeySampleProj, encodeEvalAndSample, Decoder.decode_enc, pmf_norm, PMF.bind_const]
+  simp only [circularRealEnsemble, ModuleLWE.realEnsemble, ModuleLWE.sampleLaw, evalKeySampleProj,
+    encodeEvalAndSample, Decoder.decode_enc, rhl_inline, PMF.bind_const]
 
 /-- Projecting `circularIdealEnsemble` through `evalKeySampleProj` yields rank-1
 `ModuleLWE.uniformEnsemble`. -/
@@ -1173,9 +1166,8 @@ theorem circularIdealEnsemble_map_evalKeySampleProj (d q ℓ : ℕ → ℕ) [∀
     (κ : ℕ) :
     (circularIdealEnsemble d q ℓ κ).map evalKeySampleProj =
       ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) d q κ := by
-  unfold circularIdealEnsemble ModuleLWE.uniformEnsemble
-  simp only [evalKeySampleProj, encodeEvalAndSample, Decoder.decode_enc, pmf_norm, PMF.bind_const]
-  rfl
+  simp only [circularIdealEnsemble, ModuleLWE.uniformEnsemble, evalKeySampleProj,
+    encodeEvalAndSample, Decoder.decode_enc, PMF.map, rhl_inline, PMF.bind_const]
 
 /-- Projecting out the sample component from `CircularSecure` yields rank-1
 `DecisionModuleLWEWith`. -/
@@ -1245,12 +1237,8 @@ theorem circularRealEnsemble_map_evalKeyScaleShiftWord (d q t b ℓ k : ℕ → 
         (evalKeyScaleShiftWord (q κ) (t κ)
           (coeffResidues (castPoly (q := q κ) (centerLiftPoly (m κ))))) =
       evalKeyEncodedEnsemble d q t b ℓ k hk secret error m κ := by
-  unfold circularRealEnsemble evalKeyEncodedEnsemble withEvalKeysLaw
-  simp only [pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun s => congrArg (PMF.bind _) (funext fun rlk =>
-    congrArg (PMF.bind _) (funext fun autk => ?_)))
-  rw [encryptLaw_eq_sample_map hcop (error κ) s (m κ)]
-  simp only [pmf_norm, evalKeyScaleShiftWord_encodeEvalAndSample]
+  simp only [circularRealEnsemble, evalKeyEncodedEnsemble, withEvalKeysLaw,
+    encryptLaw_eq_sample_map hcop, evalKeyScaleShiftWord_encodeEvalAndSample, rhl_inline]
   rfl
 
 /-- Pushing forward `circularIdealEnsemble` through `evalKeyScaleShiftWord` preserves uniformity
@@ -1262,14 +1250,9 @@ theorem circularIdealEnsemble_map_evalKeyScaleShiftWord (d q t ℓ : ℕ → ℕ
         (evalKeyScaleShiftWord (q κ) (t κ)
           (coeffResidues (castPoly (q := q κ) (centerLiftPoly (m κ))))) =
       circularIdealEnsemble d q ℓ κ := by
-  unfold circularIdealEnsemble
-  simp only [pmf_norm]
-  refine congrArg (PMF.bind _) (funext fun evk => ?_)
-  conv_rhs =>
-    rw [← uniform_map_scaleShiftSample hcop (castPoly (centerLiftPoly (m κ))), PMF.bind_map]
-  dsimp only [Function.comp_def]
-  exact congrArg (PMF.bind _) (funext fun p =>
-    congrArg PMF.pure (evalKeyScaleShiftWord_encodeEvalAndSample (m κ) evk p))
+  simp only [circularIdealEnsemble, evalKeyScaleShiftWord_encodeEvalAndSample, rhl_inline]
+  conv_rhs => rw [← uniform_map_scaleShiftSample hcop (castPoly (centerLiftPoly (m κ)))]
+  simp only [rhl_inline]
 
 /-- Fixed-message confidentiality step with BGV relinearization and substitution keys (Galois
 keys when `Nat.Coprime k d`): under the novel joint pseudorandomness assumption `CircularSecure` and

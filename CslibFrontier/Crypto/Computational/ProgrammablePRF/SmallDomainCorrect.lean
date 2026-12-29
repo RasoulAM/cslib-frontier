@@ -20,9 +20,11 @@ import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.UniformNat
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.Exponential
 import Mathlib.Analysis.Complex.ExponentialBounds
@@ -306,11 +308,8 @@ number below `2 ^ b`. -/
 private theorem uniformList_bind_binaryValue (b : ℕ) (P : ℕ → Bool) :
     ((uniformList b).bind fun s => PMF.pure (P (binaryValue s))) =
       (PMF.uniformOfFintype (Fin (2 ^ b))).bind fun j => PMF.pure (P j) := by
-  rw [show ((uniformList b).bind fun s => PMF.pure (P (binaryValue s))) =
-      ((uniformList b).map binaryValue).bind fun c => PMF.pure (P c) from
-    (PMF.bind_map (uniformList b) binaryValue fun c => PMF.pure (P c)).symm,
-    uniformList_binaryValue, PMF.bind_map]
-  rfl
+  simpa only [rhl_inline] using
+    congrArg (PMF.bind · fun c => PMF.pure (P c)) (uniformList_binaryValue b)
 
 /-- Whether no row of `n`-bit words starts with a uniform `b`-bit word is whether no row's bin
 (`leafBin b`) is a uniform number below `2 ^ b`. -/
@@ -342,8 +341,7 @@ private theorem emptyProb_eq_real
       distinguishingGame (generatorEnsemble (ballLeaves generator ballBits) n)
         (emptyBinTest binBits ballBits n) true := by
   simp only [emptyProb, smallDomainPRF, distinguishingGame_eq_bind, generatorEnsemble,
-    emptyBinTest, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
-    PMF.map_bind, PMF.pure_map, PMF.monad_bind_eq_bind, PMF.bind_map]
+    emptyBinTest, BitString.eval_sampleList, rhl_inline]
   congr 1
   refine PMF.bind_congr_on_support _ _ _ fun key hkey => ?_
   have hlen := length_of_mem_support_uniformList hkey
@@ -351,16 +349,12 @@ private theorem emptyProb_eq_real
   -- The padding key is unused; `change` also normalizes the decidability instance that mentions it.
   change ((uniformList key.length).bind fun _ => (uniformList (binBits key.length)).bind fun s =>
     PMF.pure (decide (ballsInBin generator binBits ballBits key.length key s t = []))) = _
-  rw [PMF.bind_const, Function.comp_apply, show statBallBits ballBits key.length =
+  rw [PMF.bind_const, show statBallBits ballBits key.length =
     ballBits key.length from min_eq_left hball,
     listRows_ballLeaves_of_length generator ballBits hlength key hball]
   -- The bin of ball `w` before the offset, and the uniform offset as a number `j`.
   set ℓ : List Bool → ℕ := fun w =>
     leafBin (binBits key.length) (eval generator key (padTo key.length w)) with hℓ
-  have hσ : (PMF.uniformOfFintype (Fin (2 ^ binBits key.length))).map
-      (Equiv.subLeft (⟨t, ht⟩ : Fin (2 ^ binBits key.length))) =
-        PMF.uniformOfFintype (Fin (2 ^ binBits key.length)) :=
-    Probability.PMF.uniformOfFintype_map_equiv _
   calc _ = (uniformList (binBits key.length)).bind fun s => PMF.pure (decide
         (∀ w ∈ allWords (ballBits key.length),
           ¬(ℓ w + binaryValue s) % 2 ^ binBits key.length = t)) := by
@@ -384,9 +378,9 @@ private theorem emptyProb_eq_real
           not_congr (add_mod_eq_iff (leafBin_lt _ _) ht j))
     _ = (PMF.uniformOfFintype (Fin (2 ^ binBits key.length))).bind fun j => PMF.pure (decide
         (∀ w ∈ allWords (ballBits key.length), ℓ w ≠ j)) := by
-        conv_rhs => rw [← hσ]
-        rw [PMF.bind_map]
-        rfl
+        exact Probability.PMF.uniformOfFintype_bind_equiv
+          (Equiv.subLeft (⟨t, ht⟩ : Fin (2 ^ binBits key.length)))
+          fun j => PMF.pure (decide (∀ w ∈ allWords (ballBits key.length), ℓ w ≠ j))
     _ = _ := by
         rw [uniformList_bind_all_take hbin _ (by simp [length_eval hlength])]
         simp [List.all_eq, hℓ]
@@ -401,20 +395,18 @@ private noncomputable def missProb (n : ℕ) : ℝ≥0 :=
 private theorem ideal_eq {n : ℕ} (hbin : binBits n ≤ n) (hball : ballBits n ≤ n) :
     distinguishingGame (uniformList (2 ^ statBallBits ballBits n * n))
       (emptyBinTest binBits ballBits n) true = missProb binBits ballBits n := by
-  simp only [distinguishingGame_eq_bind, emptyBinTest, ProbComp.eval_bind, ProbComp.eval_pure,
-    BitString.eval_sampleList, PMF.monad_bind_eq_bind]
-  rw [show statBallBits ballBits n = ballBits n from min_eq_left hball]
+  simp only [distinguishingGame_eq_bind, emptyBinTest, BitString.eval_sampleList,
+    show statBallBits ballBits n = ballBits n from min_eq_left hball, rhl_inline]
   -- Read each row's bin, and the sampled bin as a number.
   simp only [fun w => uniformList_bind_all_take hbin (listRows (2 ^ ballBits n) n w)
     fun _ => length_of_mem_listRows]
   -- The bins of a uniform word are a uniform function from balls to bins.
-  have hbins := PMF.bind_map (uniformList (2 ^ ballBits n * n))
-    (fun w => (listRows (2 ^ ballBits n) n w).map (leafBin (binBits n)))
-    fun L => (PMF.uniformOfFintype (Fin (2 ^ binBits n))).bind fun j => PMF.pure
-      (L.all fun y => !decide (y = j))
-  rw [uniformList_map_listRows_leafBin hbin, PMF.bind_map] at hbins
-  simp only [Function.comp_def] at hbins
-  rw [← hbins, PMF.bind_comm]
+  have hbins := congrArg (PMF.bind · fun L => (PMF.uniformOfFintype (Fin (2 ^ binBits n))).bind
+    fun j => PMF.pure (L.all fun y => !decide (y = j)))
+    (uniformList_map_listRows_leafBin (a := ballBits n) hbin)
+  simp only [rhl_inline] at hbins
+  rw [hbins]
+  rhl_swap left j to_front
   refine Probability.PMF.bind_apply_of_forall _ fun j => ?_
   change ((PMF.uniformOfFintype (Fin (2 ^ ballBits n) → Fin (2 ^ binBits n))).map fun F =>
     (List.ofFn fun i => (F i : ℕ)).all fun y => !decide (y = j)) true = _

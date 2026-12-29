@@ -9,8 +9,10 @@ module
 
 public import CslibFrontier.Probability.PMF
 public import Mathlib.Data.ZMod.Defs
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Waters (2005) Standard-Model Signatures: Integer-Programming Counting Bounds
@@ -153,16 +155,8 @@ theorem prob_watersF_eq_zero (n K m : ℕ) [NeZero K] [NeZero m] (hnK : n < K)
           PMF.pure (decide (watersF m k.val x'.val
             (List.ofFn fun i => (x i).val) msg = 0))) true =
       (1 : ℝ≥0∞) / (K * m) := by
-  simp_rw [PMF.bind_comm (PMF.uniformOfFintype (Fin m)) (PMF.uniformOfFintype (Fin n → Fin m))]
-  rw [PMF.bind_comm]
-  suffices ∀ x : Fin n → Fin m,
-      ((PMF.uniformOfFintype (Fin K)).bind fun k =>
-        (PMF.uniformOfFintype (Fin m)).bind fun x' =>
-          PMF.pure (decide (watersF m k.val x'.val
-            (List.ofFn fun i => (x i).val) msg = 0))) true = (1 : ℝ≥0∞) / (K * m) by
-    simp only [PMF.bind_apply, this]
-    rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
-  intro x
+  rhl_swap left x to_front
+  refine PMF.bind_apply_of_forall _ fun x => ?_
   let R := watersFNatSum 0 (List.ofFn fun i => (x i).val) msg
   let x'0 : Fin m := ⟨(-(R : ZMod m)).val, ZMod.val_lt _⟩
   have hdvd : m ∣ x'0.val + R := (ZMod.natCast_eq_zero_iff _ _).mp (by simp [x'0])
@@ -223,11 +217,10 @@ theorem prob_watersF_pair_eq_zero_le (n K m : ℕ) [NeZero K] [NeZero m]
     push Not at h
     exact hne (List.ext_getElem (hm1.trans hm2.symm) fun i hi _ => h ⟨i, hm1 ▸ hi⟩)
   let split := (Equiv.piSplitAt i₀ fun _ : Fin n => Fin m).symm
-  simp_rw [PMF.bind_comm (PMF.uniformOfFintype (Fin m)) (PMF.uniformOfFintype (Fin n → Fin m))]
-  rw [PMF.bind_comm, ← PMF.uniformOfFintype_bind_bind_equiv split, PMF.bind_comm]
+  rhl_swap left x to_front
+  rw [← PMF.uniformOfFintype_bind_bind_equiv ((Equiv.prodComm _ _).trans split)]
+  refine PMF.bind_apply_le_on_support _ fun y _ => ?_
   simp only [PMF.bind_apply]
-  refine (tsum_le_tsum (fun y => mul_le_mul' le_rfl (?_ : _ ≤ (1 : ℝ≥0∞) / (K * m * m)))).trans_eq
-    (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
   let P : Fin m × Fin K × Fin m → Prop := fun t =>
     watersF m t.2.1.val t.2.2.val (List.ofFn fun i => (split (t.1, y) i).val) m1 = 0 ∧
       watersF m t.2.1.val t.2.2.val (List.ofFn fun i => (split (t.1, y) i).val) m2 = 0
@@ -284,7 +277,7 @@ theorem inv_le_prob_watersGood {n K m : ℕ} [NeZero K] [NeZero m] (hnK : n < K)
   let prob (P : Fin K × Fin m × (Fin n → Fin m) → Prop) [DecidablePred P] : ℝ≥0∞ :=
     (μ.bind fun t => PMF.pure (decide (P t))) true
   suffices (1 : ℝ) / (2 * K * m) ≤ (prob (fun t => f t Mstar ∧ ∀ M ∈ queried, ¬ f t M)).toReal by
-    simpa only [prob, μ, f, PMF.bind_bind, PMF.pure_bind, ne_eq] using this
+    simpa only [prob, μ, f, rhl_inline, ne_eq] using this
   have hunion : ∀ l : List (List Bool),
       prob (fun t => f t Mstar) ≤ prob (fun t => f t Mstar ∧ ∀ M ∈ l, ¬ f t M) +
         (l.map fun M => prob (fun t => f t Mstar ∧ f t M)).sum := by
@@ -302,15 +295,14 @@ theorem inv_le_prob_watersGood {n K m : ℕ} [NeZero K] [NeZero m] (hnK : n < K)
   have hbound : (1 : ℝ≥0∞) / (K * m) ≤ prob (fun t => f t Mstar ∧ ∀ M ∈ queried, ¬ f t M) +
       queried.length * ((1 : ℝ≥0∞) / (K * m * m)) := by
     have hstar : prob (fun t => f t Mstar) = (1 : ℝ≥0∞) / (K * m) := by
-      simpa only [prob, μ, f, PMF.bind_bind, PMF.pure_bind] using
-        prob_watersF_eq_zero n K m hnK Mstar
+      simpa only [prob, μ, f, rhl_inline] using prob_watersF_eq_zero n K m hnK Mstar
     have hqsum : (queried.map fun M => prob (fun t => f t Mstar ∧ f t M)).sum ≤
         queried.length * ((1 : ℝ≥0∞) / (K * m * m)) := by
       simpa [List.length_map, nsmul_eq_mul] using
         List.sum_le_length_nsmul (queried.map fun M => prob (fun t => f t Mstar ∧ f t M))
           ((1 : ℝ≥0∞) / (K * m * m)) fun r hr => by
             obtain ⟨M, hMq, rfl⟩ := List.mem_map.mp hr
-            simpa only [prob, μ, f, PMF.bind_bind, PMF.pure_bind] using
+            simpa only [prob, μ, f, rhl_inline] using
               prob_watersF_pair_eq_zero_le n K m hMstar (hqLen M hMq)
                 (fun heq => hfresh (heq ▸ hMq))
     exact hstar ▸ (hunion queried).trans (add_le_add le_rfl hqsum)

@@ -23,6 +23,7 @@ import CslibFrontier.Computability.Probabilistic.CoinTape
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Foundations.Data.Nat.NthRootGrowth
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Sub-exponential De Morgan circuit indistinguishability
@@ -689,8 +690,8 @@ private theorem distinguishingGame_advised_eq_bind_coins
   intro pre coinLen
   rw [distinguishingGame_eq_bind]
   refine (PMF.bind_congr_on_support P _
-    (fun word => (BitString.uniformList coinLen).map fun coins =>
-      (rawEval coins (pre ++ word)).headD false) fun word hword => ?_).trans ?_
+    (fun word => (BitString.uniformList coinLen).bind fun coins =>
+      PMF.pure ((rawEval coins (pre ++ word)).headD false)) fun word hword => ?_).trans ?_
   · have hEnc : encAdvisedInput ((κ, adv), word) = pre ++ word :=
       encAdvisedInput_eq_delimit_append κ adv word
     have hlen : (encAdvisedInput ((κ, adv), word)).length ≤ pre.length + width := by
@@ -699,8 +700,8 @@ private theorem distinguishingGame_advised_eq_bind_coins
     rw [← hEnc]
     exact hlaw ((κ, adv), word) coinLen
       (Nat.mul_le_mul_left c (Nat.pow_le_pow_left (Nat.add_le_add_right hlen 1) dCoin))
-  · simp only [PMF.map, Function.comp_def]
-    exact PMF.bind_comm P (BitString.uniformList coinLen) _
+  · simp only [PMF.map, rhl_inline]
+    rhl_swap left coins to_front
 
 /-- **Sub-exponential circuit indistinguishability implies nonuniform computational
 indistinguishability**: if `X` and `Y` are sub-exponentially indistinguishable against De Morgan
@@ -802,21 +803,11 @@ theorem CircuitIndistinguishableAt.prg_secure {Seed : Type*} [Fintype Seed] [Non
       wire.eval interpretation (toFixedBitString w (List.ofFn y)) = y := by
     funext i
     simp [wire, toFixedBitString_odd, List.getD_eq_getElem?_getD]
-  have hreal : G.realExperiment (fun input => PMF.pure (D.eval interpretation input 0)) =
-      (G.outputDist.map List.ofFn).map
-        (fun bs => (D.comp wire).eval interpretation (toFixedBitString w bs) 0) := by
-    simp only [PRG.Generator.realExperiment, PMF.map, Function.comp_def,
-      PMF.bind_bind, PMF.pure_bind, Circuit.eval_comp, hwire]
-  have hideal : PRG.Generator.idealExperiment
-        (fun input => PMF.pure (D.eval interpretation input 0)) =
-      (BitString.uniformList w).map
-        (fun bs => (D.comp wire).eval interpretation (toFixedBitString w bs) 0) := by
-    simp only [PRG.Generator.idealExperiment, BitString.uniformList, PMF.map,
-      Function.comp_def, PMF.bind_bind, PMF.pure_bind, Circuit.eval_comp, hwire]
-  rw [PRG.Generator.advantage_eq_game, hreal, hideal]
-  exact NNReal.coe_le_coe.mpr (hsec (D.comp wire) (by
-    simp only [Circuit.size_comp, wire, Circuit.size_wiring, zero_add]
-    exact hDsize))
+  simpa only [PRG.Generator.advantage_eq_game, PRG.Generator.realExperiment,
+    PRG.Generator.idealExperiment, BitString.uniformList, circuitDistinguishingAdvantage, PMF.map,
+    rhl_inline, Circuit.eval_comp, hwire] using
+    NNReal.coe_le_coe.mpr (hsec (D.comp wire) (by
+      simpa only [Circuit.size_comp, wire, Circuit.size_wiring, zero_add] using hDsize))
 
 /-- Concrete `PRG.Generator.Secure` against `PRG.IsCircuitTest (sizeBound + 2)` implies concrete
 circuit indistinguishability `CircuitIndistinguishableAt w sizeBound err` of the generator's word
@@ -840,19 +831,10 @@ theorem CircuitIndistinguishableAt.of_prg_secure {Seed : Type*} [Fintype Seed] [
         (fun y => PMF.pure ((D.comp F).eval interpretation y 0)) :=
       (PRG.isCircuitTest_iff_exists_circuit _).mpr
         ⟨D.comp F, by simp only [Circuit.size_comp, F, size_substituteCircuit]; omega, rfl⟩
-    have hreal : (G.outputDist.map List.ofFn).map
-          (fun bs => D.eval interpretation (toFixedBitString w bs) 0) =
-        G.realExperiment (fun y => PMF.pure ((D.comp F).eval interpretation y 0)) := by
-      simp only [PRG.Generator.realExperiment, PMF.map, Function.comp_def,
-        PMF.bind_bind, PMF.pure_bind, Circuit.eval_comp, hF]
-    have hideal : (BitString.uniformList w).map
-          (fun bs => D.eval interpretation (toFixedBitString w bs) 0) =
-        PRG.Generator.idealExperiment (fun y => PMF.pure ((D.comp F).eval interpretation y 0)) := by
-      simp only [PRG.Generator.idealExperiment, BitString.uniformList, PMF.map,
-        Function.comp_def, PMF.bind_bind, PMF.pure_bind, Circuit.eval_comp, hF]
     rw [← NNReal.coe_le_coe]
-    simpa only [circuitDistinguishingAdvantage, hreal, hideal, ← PRG.Generator.advantage_eq_game]
-      using h _ hadm
+    simpa only [circuitDistinguishingAdvantage, PRG.Generator.advantage_eq_game,
+      PRG.Generator.realExperiment, PRG.Generator.idealExperiment, BitString.uniformList, PMF.map,
+      rhl_inline, Circuit.eval_comp, hF] using h _ hadm
 
 /-- Sub-exponential circuit indistinguishability of a length-doubling generator family implies
 `Cslib.Crypto.PRG.IsSubexponentiallySecure` with the exact same reciprocal exponent `d`. -/

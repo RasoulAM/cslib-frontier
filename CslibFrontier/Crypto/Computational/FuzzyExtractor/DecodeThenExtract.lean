@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Basic
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -196,8 +196,7 @@ theorem uniform_bind_decode_bind_apply_false_le {m n q : ℕ} [NeZero q]
     ((PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q))).bind fun A =>
       (ProbComp.eval (decode A (A.mulVec s + e))).bind (k A)) false ≤
       decodeGame decode s e false := by
-  simp only [decodeGame, decodeCheck, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbComp.eval_uniform]
+  simp only [decodeGame, decodeCheck, ProbComp.eval_uniform, rhl_inline]
   refine PMF.bind_apply_mono_on_support _ false fun A _ =>
     PMF.bind_apply_mono_on_support _ false fun sOpt _ => ?_
   by_cases h : sOpt = some s
@@ -230,12 +229,11 @@ theorem failProbability_reproduceGame_decodeThenExtract_le {m n q : ℕ} [NeZero
     (hδ : ∀ s : Fin n → ZMod q, Game.failProbability (decodeGame decode s (w - w')) ≤ δ) :
     Game.failProbability ((decodeThenExtract m n q decode ext).reproduceGame w w') ≤ δ := by
   rw [Game.failProbability_le_iff_apply_false_le]
-  simp only [pmf_norm, FuzzyExtractor.reproduceGame, FuzzyExtractor.reproduceCheck,
+  simp only [rhl_inline, FuzzyExtractor.reproduceGame, FuzzyExtractor.reproduceCheck,
     decodeThenExtract, ProbComp.eval_uniform, add_sub_assoc]
-  pmf_hoist (PMF.uniformOfFintype (Fin n → ZMod q))
-  refine PMF.bind_apply_le_on_support _ fun s _ => ?_
-  pmf_hoist (PMF.uniformOfFintype Seed)
-  refine PMF.bind_apply_le_on_support _ fun x _ => ?_
+  rhl_swap left A after x
+  refine PMF.bind_apply_le_on_support _ fun s _ =>
+    PMF.bind_apply_le_on_support _ fun x _ => ?_
   exact uniform_bind_decode_bind_apply_false_le_of_failProbability_le decode s (w - w') _
     (fun A => by simp) (hδ s)
 
@@ -268,7 +266,8 @@ private theorem uniform_bind_offset {m n q : ℕ} [NeZero q] {α : Type}
       (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q))).bind fun A =>
         (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s =>
           (PMF.uniformOfFintype (Fin m → ZMod q)).bind fun u => G A s u := by
-  pmf_swap with A s
+  rhl_swap left u after s
+  refine congrArg _ (funext fun A => congrArg _ (funext fun s => ?_))
   exact Probability.PMF.uniformOfFintype_bind_equiv (Equiv.addLeft (A.mulVec s)) (G A s)
 
 /-- Sanity check for a uniform source: with `W` uniform on `Fin m → ZMod q` and the additive key
@@ -281,17 +280,16 @@ theorem realDistribution_decodeThenExtract_add_uniform (m n q : ℕ) [NeZero q]
         (PMF.uniformOfFintype (Fin m → ZMod q)) =
       (decodeThenExtract m n q decode fun (s x : Fin n → ZMod q) => s + x).idealDistribution
         (PMF.uniformOfFintype (Fin m → ZMod q)) := by
-  simp only [pmf_norm, realDistribution, idealDistribution, decodeThenExtract,
+  simp only [rhl_inline, realDistribution, idealDistribution, decodeThenExtract,
     ProbComp.eval_uniform]
   refine (uniform_bind_offset fun A s c => (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun x =>
     PMF.pure (s + x, DecodeHelper.mk A c x)).trans (Eq.trans ?_
       (uniform_bind_offset fun A _ c => (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun x =>
         (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun u =>
           PMF.pure (u, DecodeHelper.mk A c x)).symm)
-  conv_rhs => enter [2, A]; rw [PMF.bind_const]
-  pmf_swap with A c
-  pmf_hoist (occ := 2) (PMF.uniformOfFintype (Fin n → ZMod q))
-  congr 1 with x : 1
+  simp only [PMF.bind_const]
+  rhl_swap left s after x
+  refine congrArg _ (funext fun A => congrArg _ (funext fun c => congrArg _ (funext fun x => ?_)))
   relabel_uniform (· + x)
 
 /-- On a uniform source with the additive key derivation `ext s x = s + x`, every distinguisher
@@ -358,15 +356,15 @@ theorem realDistribution_lweFuzzyExtractor_uniform (m k l q : ℕ) [NeZero q]
         (PMF.uniformOfFintype (Fin m → ZMod q)) =
       (lweFuzzyExtractor m k l q decode).idealDistribution
         (PMF.uniformOfFintype (Fin m → ZMod q)) := by
-  simp only [pmf_norm, realDistribution, idealDistribution, lweFuzzyExtractor, decodeThenExtract,
+  simp only [rhl_inline, realDistribution, idealDistribution, lweFuzzyExtractor, decodeThenExtract,
     ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_unit]
   rw [uniform_bind_offset fun A s c =>
     PMF.pure (fun i => s (Fin.castAdd l i), DecodeHelper.mk A c ()),
     uniform_bind_offset fun A _ c =>
     (PMF.uniformOfFintype (Fin k → ZMod q)).bind fun u => PMF.pure (u, DecodeHelper.mk A c ())]
-  congr 1 with A : 1
-  rw [PMF.bind_const]
-  pmf_swap with c
+  simp only [PMF.bind_const]
+  rhl_swap left s after u
+  refine congrArg _ (funext fun A => congrArg _ (funext fun c => ?_))
   refine Eq.trans ?_ (PMF.bind_const (PMF.uniformOfFintype (Fin l → ZMod q)) _)
   relabel_uniform ((Equiv.prodComm _ _).trans (Fin.appendEquiv k l)) with p
   simp [Fin.appendEquiv, Fin.append_left]
@@ -407,14 +405,12 @@ private theorem realGame_embed (W : PMF (Fin m → ZMod q))
         (PMF.uniformOfFintype (Matrix (Fin m) (Fin (k + l)) (ZMod q))).bind fun A =>
           (PMF.uniformOfFintype (Fin (k + l) → ZMod q)).bind fun x =>
             F (fun i => x (Fin.castAdd l i)) A (A.mulVec x + w) := by
-  conv_rhs =>
-    enter [2, w]
-    rw [← Probability.PMF.uniformOfFintype_bind_bind_equiv joinColsEquiv]
-    enter [2, A₁, 2, A₂]
-    rw [← Probability.PMF.uniformOfFintype_bind_bind_equiv (Fin.appendEquiv k l)]
-  simp only [joinColsEquiv, Fin.appendEquiv, Equiv.coe_fn_mk, Fin.append_left,
+  simp only [← Probability.PMF.uniformOfFintype_bind_bind_equiv joinColsEquiv,
+    ← Probability.PMF.uniformOfFintype_bind_bind_equiv (Fin.appendEquiv k l),
+    joinColsEquiv, Fin.appendEquiv, Equiv.coe_fn_mk, Fin.append_left,
     joinCols_mulVec_append, add_assoc]
-  pmf_swap
+  rhl_swap left x₂ after x₁
+  rhl_swap left A₁ before A₂
 
 /-- The LWE real game of `hardcoreKeyReduction D` (uniform secret, error law `W`) is the real
 fuzzy-extractor game of `lweFuzzyExtractor`. -/
@@ -425,7 +421,7 @@ private theorem realGame_hardcoreKeyReduction
     (D : (Fin k → ZMod q) → DecodeHelper m (k + l) q Unit → Experiment) :
     LWE.realGame (PMF.uniformOfFintype (Fin l → ZMod q)) W (hardcoreKeyReduction D) =
       (lweFuzzyExtractor m k l q decode).realGame W D := by
-  simp only [pmf_norm, LWE.realGame, LWE.eval_realExperiment, hardcoreKeyReduction,
+  simp only [rhl_inline, LWE.realGame, LWE.eval_realExperiment, hardcoreKeyReduction,
     lweFuzzyExtractor, decodeThenExtract, realGame, Game.withSetup, realExperiment,
     ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_unit]
   exact realGame_embed (k := k) W fun x₁ A c => ProbComp.eval (D x₁ ⟨A, c, ()⟩)
@@ -439,7 +435,7 @@ private theorem realGame_hardcoreUniformReduction
     (D : (Fin k → ZMod q) → DecodeHelper m (k + l) q Unit → Experiment) :
     LWE.realGame (PMF.uniformOfFintype (Fin l → ZMod q)) W (hardcoreUniformReduction D) =
       (lweFuzzyExtractor m k l q decode).idealGame W D := by
-  simp only [pmf_norm, LWE.realGame, LWE.eval_realExperiment, hardcoreUniformReduction,
+  simp only [rhl_inline, LWE.realGame, LWE.eval_realExperiment, hardcoreUniformReduction,
     lweFuzzyExtractor, decodeThenExtract, idealGame, Game.withSetup, idealExperiment,
     ProbComp.eval_uniform, Probability.PMF.uniformOfFintype_unit]
   exact realGame_embed (k := k) W fun _ A c =>
@@ -451,14 +447,13 @@ private theorem randomGame_hardcoreKeyReduction
     (D : (Fin k → ZMod q) → DecodeHelper m (k + l) q Unit → Experiment) :
     LWE.randomGame (hardcoreKeyReduction D) = LWE.randomGame (hardcoreUniformReduction D) := by
   simp only [LWE.randomGame, LWE.eval_randomExperiment, hardcoreKeyReduction,
-    hardcoreUniformReduction, ProbComp.eval_bind, ProbComp.eval_uniform]
-  congr 1 with A₂ : 1
-  refine (uniform_bind_offset fun A₁ x₁ c =>
-      ProbComp.eval (D x₁ ⟨joinCols A₁ A₂, c, ()⟩)).trans
-    (Eq.trans ?_ (uniform_bind_offset fun A₁ _ c =>
-      (PMF.uniformOfFintype (Fin k → ZMod q)).bind fun r =>
-        ProbComp.eval (D r ⟨joinCols A₁ A₂, c, ()⟩)).symm)
-  pmf_swap
+    hardcoreUniformReduction, ProbComp.eval_uniform, rhl_inline]
+  refine congrArg _ (funext fun A₂ => ?_)
+  rw [uniform_bind_offset fun A₁ x₁ c => ProbComp.eval (D x₁ ⟨joinCols A₁ A₂, c, ()⟩),
+    uniform_bind_offset fun A₁ _ c => (PMF.uniformOfFintype (Fin k → ZMod q)).bind fun r =>
+      ProbComp.eval (D r ⟨joinCols A₁ A₂, c, ()⟩)]
+  simp only [PMF.bind_const]
+  rhl_swap left s after u
 
 /-- Security of Construction 4.1 from decisional LWE in dimension `l`
 ([FullerMengReyzin2020], Lemma 4.7 and the security part of Theorem 4.11): for every source `W`

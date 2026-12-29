@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.Statistical
 import CslibFrontier.Probability.Hellinger
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SumRing
 
 /-!
@@ -177,10 +178,10 @@ private theorem fixed_observations_le (C : QuantumSigningForger) (s : Level) (H 
     (C.observations (H.withKeySeedExpansion s seed (Fin.append p K)) s sv rows j).map (test K)
   let ref := seeds.bind fun K => (C.observations H s sv rows j).map (test K)
   have hmass : ref true ≤ 2 * (2 ^ 256 : ℝ≥0∞)⁻¹ := by
-    simp only [ref, observations, PMF.map_comp]
+    simp only [ref, observations, rhl_inline]
     change (seeds.bind fun K => (C.serviceAddress H s sv rows j).bind fun addr =>
       PMF.pure (test K (signingSeedCandidates (C := C) (sv.map RowSigner.hash) addr))) true ≤ _
-    rw [PMF.bind_comm]
+    rhl_swap left addr to_front
     exact PMF.bind_apply_le_on_support _ fun addr _ =>
       prob_signingSeedCandidates_le (C := C) (sv.map RowSigner.hash) addr
   have href : ‖amps (fun _ => ref)‖ ≤ √(2 / 2 ^ 256) := by
@@ -208,14 +209,12 @@ theorem signingSeedPredictionGame_le (C : QuantumSigningForger) (s : Level) (bas
       (√(2 / 2 ^ 256) + j * (2 / 2 ^ 128)) ^ 2 := by
   rw [← C.keySeedDeviceGame_true s base ha hb n j, Game.coe_succProbability]
   refine ENNReal.toReal_le_of_le_ofReal (sq_nonneg _) ?_
-  simp only [keySeedDeviceGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ↓reduceIte]
-  rw [PMF.bind_comm]
-  refine PMF.bind_apply_le_on_support _ fun rows _ => ?_
-  rw [PMF.bind_comm]
-  refine PMF.bind_apply_le_on_support _ fun H _ => ?_
-  rw [PMF.bind_comm]
-  exact PMF.bind_apply_le_on_support _ fun p _ =>
-    fixed_observations_le C s H p (rowSigner (setupOracle H s p) s fun _ => 0) rows j
+  simp only [keySeedDeviceGame, rhl_inline, ↓reduceIte]
+  rhl_swap left seed after p
+  exact PMF.bind_apply_le_on_support _ fun rows _ =>
+    PMF.bind_apply_le_on_support _ fun H _ =>
+      PMF.bind_apply_le_on_support _ fun p _ =>
+        fixed_observations_le C s H p (rowSigner (setupOracle H s p) s fun _ => 0) rows j
 
 /-- Upper bound on the shared-device success amplitude for any final signed-trial event.
 The private signing-seed prediction bound controls the address measured at each coherent

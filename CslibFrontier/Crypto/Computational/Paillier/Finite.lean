@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.CompositeResiduosity.Finite
 public import CslibFrontier.Crypto.Computational.TwoStage
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.FieldTheory.Finite.Basic
 
@@ -124,9 +124,8 @@ theorem paillierDecrypt_oneAddPowHom_mul (hcop : N.Coprime N.totient)
 theorem mem_support_paillierEncrypt {m : ZMod N} {c : (ZMod (N ^ 2))ˣ} :
     c ∈ (ProbComp.eval (paillierEncrypt N m)).support ↔
       ∃ r : (ZMod N)ˣ, c = oneAddPowHom N (.ofAdd m) * powSelfHom N r := by
-  simp only [paillierEncrypt, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.mem_support_bind_iff, PMF.mem_support_uniformOfFintype, true_and,
-    PMF.mem_support_pure_iff]
+  simp only [paillierEncrypt, ProbComp.eval_uniform, rhl_inline, PMF.mem_support_bind_iff,
+    PMF.mem_support_uniformOfFintype, true_and, PMF.mem_support_pure_iff]
 
 /-- Fixed-modulus correctness for the typed model (after [KatzLindell2020], Construction 15.11; see
 `Cslib.Crypto.Paillier.decrypt_encrypt` in `CslibFrontier.Crypto.Computational.Paillier` for the
@@ -182,12 +181,10 @@ theorem eval_paillierEncrypt_mul_paillierEncrypt (m₁ m₂ : ZMod N) :
         let c₂ ← paillierEncrypt N m₂
         return c₁ * c₂) =
       ProbComp.eval (paillierEncrypt N (m₁ + m₂)) := by
-  have h : ∀ c₁ ∈ (ProbComp.eval (paillierEncrypt N m₁)).support,
-      ProbComp.eval (do let c₂ ← paillierEncrypt N m₂; return c₁ * c₂) =
-        ProbComp.eval (paillierEncrypt N (m₁ + m₂)) := fun c₁ hc₁ => by
-    rw [← eval_mul_paillierEncrypt hc₁ m₂, ProbComp.eval_bind]
-    exact PMF.bind_pure_comp _ _
-  rw [ProbComp.eval_bind, Cslib.Probability.PMF.bind_congr_on_support _ _ _ h, PMF.bind_const]
+  simp only [rhl_inline]
+  exact (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun c₁ hc₁ => by
+    simpa only [PMF.map, rhl_inline] using eval_mul_paillierEncrypt hc₁ m₂).trans
+    (PMF.bind_const _ _)
 
 /-! ### Fixed-modulus chosen-plaintext reduction step -/
 
@@ -227,8 +224,8 @@ theorem eval_dcrRealExperiment_paillierToDCR {σ : Type}
     ProbComp.eval (dcrRealExperiment N (paillierToDCR N A b)) =
       ProbComp.eval (paillierCPAExperiment N A b) := by
   simp only [eval_dcrRealExperiment, paillierToDCR, paillierCPAExperiment,
-    eval_lrExperiment, ite_true, paillierEncrypt, ProbComp.eval_uniform, pmf_norm]
-  pmf_swap
+    eval_lrExperiment, ite_true, paillierEncrypt, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap right r to_front
 
 /-- Fixed-modulus random-world step (in the proof of [KatzLindell2020], Theorem 15.13): at modulus
 `N`, a uniform DCR challenge hides the message—multiplying the uniform unit by `(1 + N) ^ m` leaves
@@ -242,8 +239,9 @@ theorem eval_dcrRandomExperiment_paillierToDCR {σ : Type}
         (PMF.uniformOfFintype (ZMod (N ^ 2))ˣ).bind fun y => ProbComp.eval (A.guess p.2 y) := by
     intro b
     simp only [dcrRandomExperiment, paillierToDCR, eval_lrExperiment, ite_true,
-      ProbComp.eval_uniform, pmf_norm]
-    pmf_swap with p
+      ProbComp.eval_uniform, rhl_inline]
+    rhl_swap left p to_front
+    refine congrArg _ (funext fun p => ?_)
     relabel_uniform (Equiv.mulLeft (oneAddPowHom N (.ofAdd (p.1.select b))))
   rw [key, key]
 

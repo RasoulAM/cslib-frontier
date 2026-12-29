@@ -15,7 +15,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.BindCompare
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -274,77 +274,32 @@ theorem lorHybridGameOn_step_gap {Msg : Type}
           (gameOn valid keyGen encrypt
             (lorToSingleAt valid encrypt Q adversary split) true n)) := by
   by_cases hlt : split < Q n
-  · have hrem0 : Q n - split = (Q n - split - 1) + 1 := by omega
-    have lhs_eq (bit : Bool) :
-        ProbComp.eval
-          (lorHybridGameOn valid keyGen encrypt Q adversary (Bool.rec split (split + 1) bit) n) =
-          (do
-            let keys ← ProbComp.eval (keyGen n)
-            let st₀ ← ProbComp.eval (adversary.start n keys.1)
-            let mid ← ProbComp.eval (lorRunOn valid encrypt adversary n keys.1 true split (st₀, []))
-            let choice ← ProbComp.eval (adversary.query n mid.1 mid.2)
-            let c ← ProbComp.eval
-              (if valid n keys.1 choice.msg₀ choice.msg₁ then
-                encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀)
-              else pure [])
-            let final ← ProbComp.eval
-              (lorRunOn valid encrypt adversary n keys.1 false (Q n - split - 1)
-                (choice.state, c :: mid.2))
-            ProbComp.eval (adversary.guess n final.1 final.2)) := by
-      cases bit
-      · simp only [Bool.false_eq_true, ↓reduceIte, lorHybridGameOn, lorHybridDistinguisherOn,
-          Nat.min_eq_left hlt.le]
-        have htail (pk : List Bool) (mid : List Bool × List (List Bool)) :
-            lorRunOn valid encrypt adversary n pk false (Q n - split) mid =
-              lorStepOn valid encrypt adversary n pk false mid >>=
-                lorRunOn valid encrypt adversary n pk false (Q n - split - 1) := by
-          unfold lorRunOn; conv_lhs => rw [hrem0, OracleComp.iterate_succ_bind]
-        simp_rw [htail]
-        simp only [lorStepOn, pmf_norm, Bool.false_eq_true, ↓reduceIte]
-      · simp only [↓reduceIte, lorHybridGameOn, lorHybridDistinguisherOn, Nat.min_eq_left hlt,
-          Nat.sub_add_eq (Q n) split 1]
-        have hfront (pk st₀) : lorRunOn valid encrypt adversary n pk true (split + 1) (st₀, []) =
-            lorRunOn valid encrypt adversary n pk true split (st₀, []) >>=
-              lorStepOn valid encrypt adversary n pk true := OracleComp.iterate_succ _ _ _
-        simp_rw [hfront]
-        simp only [lorStepOn, pmf_norm, ↓reduceIte]
-    have rhs_eq (bit : Bool) :
-        ProbComp.eval
-          (gameOn valid keyGen encrypt (lorToSingleAt valid encrypt Q adversary split) bit n) =
-          (do
-            let keys ← ProbComp.eval (keyGen n)
-            let st₀ ← ProbComp.eval (adversary.start n keys.1)
-            let mid ← ProbComp.eval (lorRunOn valid encrypt adversary n keys.1 true split (st₀, []))
-            let choice ← ProbComp.eval (adversary.query n mid.1 mid.2)
-            if valid n keys.1 choice.msg₀ choice.msg₁ then
-              let c ← ProbComp.eval
-                (encrypt n keys.1 (if bit then choice.msg₁ else choice.msg₀))
-              let final ← ProbComp.eval
-                (lorRunOn valid encrypt adversary n keys.1 false (Q n - split - 1)
-                  (choice.state, c :: mid.2))
-              ProbComp.eval (adversary.guess n final.1 final.2)
-            else PMF.pure false) := by
-      simp only [gameOn, lorToSingleAt, decide_eq_true hlt, ↓reduceIte, pmf_norm,
-        apply_ite ProbComp.eval, lorToSingleStateDecoder.decode_enc]
-    rw [lhs_eq false, lhs_eq true, rhs_eq false, rhs_eq true]
-    simp only [PMF.monad_bind_eq_bind]
+  · have htail (pk mid) : lorRunOn valid encrypt adversary n pk false (Q n - split) mid =
+        lorStepOn valid encrypt adversary n pk false mid >>=
+          lorRunOn valid encrypt adversary n pk false (Q n - split - 1) := by
+      unfold lorRunOn
+      conv_lhs => rw [show Q n - split = Q n - split - 1 + 1 by omega, OracleComp.iterate_succ_bind]
+    have hfront (pk st₀) : lorRunOn valid encrypt adversary n pk true (split + 1) (st₀, []) =
+        lorRunOn valid encrypt adversary n pk true split (st₀, []) >>=
+          lorStepOn valid encrypt adversary n pk true := OracleComp.iterate_succ _ _ _
     refine Game.succProbability_sub_eq_of_add_eq ?_
+    simp only [lorHybridGameOn, lorHybridDistinguisherOn, Nat.min_eq_left hlt.le,
+      Nat.min_eq_left hlt, Nat.sub_add_eq (Q n) split 1, htail, hfront, lorStepOn, gameOn,
+      lorToSingleAt, decide_eq_true hlt, Bool.false_eq_true, ↓reduceIte, apply_ite ProbComp.eval,
+      lorToSingleStateDecoder.decode_enc, rhl_inline]
     refine PMF.bind_apply_add_eq_on_support fun keys _ =>
       PMF.bind_apply_add_eq_on_support fun st₀ _ =>
       PMF.bind_apply_add_eq_on_support fun mid _ =>
       PMF.bind_apply_add_eq_on_support fun choice _ => ?_
     cases valid n keys.1 choice.msg₀ choice.msg₁
-    · simp only [Bool.false_eq_true, ↓reduceIte, pmf_norm]
+    · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline]
     · exact add_comm _ _
   · have hle := Nat.le_of_not_lt hlt
-    have heqR (bit : Bool) : ProbComp.eval
-        (gameOn valid keyGen encrypt (lorToSingleAt valid encrypt Q adversary split) bit n) =
-        PMF.pure false := by
-      simp only [gameOn, lorToSingleAt, decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte,
-        pmf_norm, apply_ite ProbComp.eval, decode_rejectLoRToSingleState, PMF.bind_const, ite_self]
-    rw [eval_lorHybridGameOn_of_le valid keyGen encrypt Q adversary hle,
+    simp only [eval_lorHybridGameOn_of_le valid keyGen encrypt Q adversary hle,
       eval_lorHybridGameOn_of_le valid keyGen encrypt Q adversary (Nat.le_succ_of_le hle),
-      sub_self, heqR false, heqR true, sub_self]
+      gameOn, lorToSingleAt, decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte,
+      apply_ite ProbComp.eval, decode_rejectLoRToSingleState, rhl_inline, PMF.bind_const, ite_self,
+      sub_self]
 
 /-- Running `lorToSingle` in `gameOn` averages `lorToSingleAt` uniformly over
 `Fin (dyadicSize (Q n))`, padding indices `i.val ≥ Q n` with `PMF.pure false`. -/
@@ -359,13 +314,15 @@ theorem eval_gameOn_lorToSingle {Msg : Type}
           ProbComp.eval
             (gameOn valid keyGen encrypt (lorToSingleAt valid encrypt Q adversary i.val) bit n)
         else PMF.pure false := by
-  simp only [gameOn, lorToSingle, ProbComp.eval_sampleDyadicIndex, pmf_norm]
-  pmf_swap with i
+  simp only [gameOn, lorToSingle, rhl_inline]
+  rhl_swap left split to_front
+  simp only [ProbComp.eval_sampleDyadicIndex, rhl_inline]
+  refine congrArg _ (funext fun i => ?_)
   by_cases hi : i.val < Q n
-  · simp only [hi, ↓reduceIte]; rfl
-  · rw [ite_eq_right_of_eq_false (c := i.val < Q n) (h := eq_false hi)]
-    simp only [lorToSingleAt, decide_eq_false hi, Bool.false_eq_true, ↓reduceIte,
-      apply_ite ProbComp.eval, decode_rejectLoRToSingleState, pmf_norm, PMF.bind_const, ite_self]
+  · simp only [hi, ↓reduceIte]
+    rfl
+  · simp only [hi, lorToSingleAt, decide_false, Bool.false_eq_true, ↓reduceIte,
+      apply_ite ProbComp.eval, decode_rejectLoRToSingleState, rhl_inline, PMF.bind_const, ite_self]
 
 /-- Both exact identities at once: the cut index is uniform on `Fin capacity` with
 `Q n ≤ capacity`, and indices `≥ Q n` output `false`. -/
