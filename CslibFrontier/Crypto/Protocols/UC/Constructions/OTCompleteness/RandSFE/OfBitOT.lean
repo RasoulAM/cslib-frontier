@@ -83,6 +83,7 @@ the support of every strict-PPT sampler of auxiliary inputs.
   `Cslib.Crypto.Protocols.UC.negligible_randSFEOfBitOTErr`: advantage bounds.
 * `Cslib.Crypto.Protocols.UC.randSFEOfBitOT_concreteWitness_of_syncBarrier`,
   `Cslib.Crypto.Protocols.UC.randSFEOfBitOT_emulatesOn_of_syncBarrier`,
+  `Cslib.Crypto.Protocols.UC.randSFEOfBitOT_execCut_witness_of_syncBarrier`,
   `Cslib.Crypto.Protocols.UC.randSFEOfBitOT_emulatesOn_execCut_of_syncBarrier`: emulation.
 * `Cslib.Crypto.Protocols.UC.execCap_randSFEProtocolOfBitOT_of_cost`,
   `Cslib.Crypto.Protocols.UC.isPPT_real_exec_randSFEOfBitOT_of_cost`,
@@ -437,6 +438,26 @@ private theorem close_randSFEOfBitOT_of_cost
   exact hle.trans h
 
 /-- Intermediate synchronous-barrier and implicit-broadcast step toward `#1212` (environments with
+`HasPolyRequestCost` and no bound on calls; not interactive Turing machine UC): designated
+execution-cut witness pairing every eligible adversary `A` with
+`compSim (randSFESimOfBitOT …) A` (`#10521`). -/
+theorem randSFEOfBitOT_execCut_witness_of_syncBarrier
+    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (RandSFEOfBitOTNetQ n) (RandSFEOfBitOTNetR n) AdvQ AdvR}
+    (hA : (randSFEOfBitOTExecCutSource n ctl).Eligible ctl A) :
+    Computational.Witness (sfeFamilyPartyPort n) ctl (randSFEOfBitOTExecCutSource n ctl)
+      (randSFEExecCutTarget n wIn wRand wOut C ctl)
+      (randSFEProtocolOfBitOT n wIn wRand wOut C)
+      (fsfeRandCircuitFamily n wIn wRand wOut C).toProtocol
+      A (compSim (randSFESimOfBitOT n wIn wRand wOut C) A) :=
+  have hS := hA.2.isPPT_compSim (randSFESimOfBitOT_isPPT C hwIn hwRand hC)
+  ⟨⟨hS, trivial⟩,
+    fun Cset _ hZ => ⟨hZ.1, execCap_fsfeRandCircuitFamily_of_cost C
+      (computable_wOut_of_code n hC).polynomiallyBounded hS Cset hZ.2⟩,
+    fun Cset _ hZ => close_randSFEOfBitOT_of_cost C hwIn hwRand hC hA.2.requestCostBounded Cset
+      hZ.2⟩
+
+/-- Intermediate synchronous-barrier and implicit-broadcast step toward `#1212` (environments with
 `HasPolyRequestCost` and no bound on calls; not interactive Turing machine UC):
 `randSFEProtocolOfBitOT` emulates `fsfeRandCircuitFamily` into the target with an execution cap
 (`#10521`). -/
@@ -445,12 +466,7 @@ theorem randSFEOfBitOT_emulatesOn_execCut_of_syncBarrier :
       (randSFEExecCutTarget n wIn wRand wOut C ctl)
       (randSFEProtocolOfBitOT n wIn wRand wOut C)
       (fsfeRandCircuitFamily n wIn wRand wOut C).toProtocol := fun _ hA =>
-  have hS := hA.2.isPPT_compSim (randSFESimOfBitOT_isPPT C hwIn hwRand hC)
-  ⟨_, ⟨hS, trivial⟩,
-    fun Cset _ hZ => ⟨hZ.1, execCap_fsfeRandCircuitFamily_of_cost C
-      (computable_wOut_of_code n hC).polynomiallyBounded hS Cset hZ.2⟩,
-    fun Cset _ hZ => close_randSFEOfBitOT_of_cost C hwIn hwRand hC hA.2.requestCostBounded Cset
-      hZ.2⟩
+  ⟨_, randSFEOfBitOT_execCut_witness_of_syncBarrier C hwIn hwRand hC hA⟩
 
 /-- The output of the untruncated real execution over bit OT is a uniform strict-PPT function of
 `(1^κ, z)`. -/

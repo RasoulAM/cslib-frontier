@@ -262,7 +262,7 @@ private theorem bind_input_posterior {κ : ℕ} {i₀ i : Fin n} {x : List Bool}
         ((Sum.inl none : Reply n), toReal i₀ ⟨y.2, gh⟩ r)) =
       (BitString.uniformList (wRand κ)).map fun r => (Sum.inl none,
         toReal i₀ ⟨⟨g.ideal.base.submit wIn i x, g.ideal.tape⟩, gh⟩ r) := by
-  dsimp only [RandSFEFamilyState.input]
+  dsimp only [RandSFEFamilyState.input, RandSFEFamilyState.inputWith]
   rw [hnot, Bool.not_false, Bool.true_and]
   by_cases hall : (g.ideal.base.submit wIn i x).sfe.allSubmitted = true
   · rw [ite_eq_left hall, ProbComp.eval_map, BitString.eval_uniformBits, hg.tape_length,
@@ -282,7 +282,8 @@ private theorem input_rejected {i : Fin n} {x : List Bool} (s : RandSFEFamilySta
     · exact absurd ⟨h1, Option.isNone_iff_eq_none.mp h2⟩ hrej
     · rfl
     · rfl
-  simp only [RandSFEFamilyState.input, hb, Bool.not_and_self, Bool.false_eq_true, ↓reduceIte]
+  simp only [RandSFEFamilyState.input, RandSFEFamilyState.inputWith, hb, Bool.not_and_self,
+    Bool.false_eq_true, ↓reduceIte]
 
 private theorem bind_uniform_submit_accepted {κ : ℕ} {i₀ i : Fin n} {x : List Bool}
     {t : Option (List Bool)} {g : RandSFEGhost n} (hg : g.Valid wIn wRand κ i₀)
@@ -366,7 +367,8 @@ theorem RandSFEGhost.bind_tapePosterior_realStep {κ : ℕ} {i₀ : Fin n} {op :
     rfl
   | submit _ _ _ => exact bind_tapePosterior_submit wIn wRand wOut C hg hop
   | poll _ =>
-    simp only [step, RandSFEFamilyState.input, pure_bind, ProbComp.eval_pure, PMF.pure_bind]
+    simp only [step, RandSFEFamilyState.input, RandSFEFamilyState.inputWith, pure_bind,
+      ProbComp.eval_pure, PMF.pure_bind]
     refine Probability.PMF.bind_congr_on_support _ _ _ fun r hr => ?_
     dsimp only [realStep]
     rw [detInput_query_toReal wIn wRand wOut C hg hr]
@@ -404,7 +406,7 @@ theorem RandSFEGhost.valid_step {κ : ℕ} {i₀ : Fin n} {op : RandSFEOp n}
     have hrlen := length_of_mem_randSFETapeLaw hop hr
     by_cases hacc : x.length = wIn g.ideal.base.secParam ∧ g.ideal.base.sfe.inputs i = none
     · have hbase : y'.2.base = g.ideal.base.submit wIn i x ∧ y'.2.tape.length = wRand κ := by
-        dsimp only [RandSFEFamilyState.input] at hy'
+        dsimp only [RandSFEFamilyState.input, RandSFEFamilyState.inputWith] at hy'
         split_ifs at hy'
         · rw [ProbComp.eval_map, BitString.eval_uniformBits, PMF.mem_support_map_iff] at hy'
           obtain ⟨t', ht', rfl⟩ := hy'

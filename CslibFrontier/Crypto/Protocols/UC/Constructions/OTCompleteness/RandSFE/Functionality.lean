@@ -69,6 +69,7 @@ pp. 1043–1044.
 * `Cslib.Crypto.Protocols.UC.randCircuitEval`: a party's output word of a circuit on all inputs and
   a tape.
 * `Cslib.Crypto.Protocols.UC.RandSFEFamilyState`, `Cslib.Crypto.Protocols.UC.SFEFamilyState.submit`,
+  `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.inputWith`,
   `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.input`,
   `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.backdoor`: state and activations.
 * `Cslib.Crypto.Protocols.UC.fsfeRandCircuitFamily`: the ideal functionality.
@@ -78,8 +79,11 @@ pp. 1043–1044.
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.length_randCircuitEval`: exact output width of `randCircuitEval`.
-* `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.isPPTOn_input`,
-  `Cslib.Crypto.Protocols.UC.fsfeRandCircuitFamily_isPPT`: uniform strict PPT.
+* `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.isPPTOn_inputWith`,
+  `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.isPPTOn_input`,
+  `Cslib.Crypto.Protocols.UC.RandSFEFamilyState.isPPT_of_inputWith`,
+  `Cslib.Crypto.Protocols.UC.fsfeRandCircuitFamily_isPPT`: shared and circuit-family uniform strict
+  PPT.
 * `Cslib.Crypto.Protocols.UC.fsfeRandCircuitFamily_replyCap`: polynomial bound on every reply of an
   execution, for every corruption set and environment.
 
@@ -132,10 +136,11 @@ and any other word is ignored. It does not involve the circuit. -/
     (s : SFEFamilyState n) : SFEFamilyState n :=
   (SFEFamilyState.inputWith wIn (fun _ _ _ => []) i (.input val) s).2
 
-/-- Party activation of `fsfeRandCircuitFamily`. The submission that completes the inputs draws a
-uniform tape of the stored length; a poll evaluates the circuit on the inputs and the tape. -/
-@[expose] def RandSFEFamilyState.input {n : ℕ} (wIn wRand wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+/-- Party activation of randomized secure function evaluation with abort, with outputs given by
+`eval κ tape : (Fin n → List Bool) → Fin n → List Bool`. The submission that completes the inputs
+draws a uniform tape of the stored length; a poll returns `SFEState.partyOutput`. -/
+@[expose] def RandSFEFamilyState.inputWith {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool)
     (i : Fin n) (x : SFEInput (List Bool)) (s : RandSFEFamilyState n) :
     ProbComp (Option (SFEOutput (List Bool)) × RandSFEFamilyState n) :=
   match x with
@@ -145,9 +150,36 @@ uniform tape of the stored length; a poll evaluates the circuit on the inputs an
       (fun r => (none, { base := b, tape := r })) <$> BitString.uniformBits s.tape.length
     else pure (none, { s with base := b })
   | .query =>
-    let κ := s.base.secParam
-    pure (s.base.sfe.partyOutput
-      (randCircuitEval n (wIn κ) (wRand κ) (wOut κ) (C κ) s.tape) i, s)
+    pure (s.base.sfe.partyOutput (eval s.base.secParam s.tape) i, s)
+
+/-- `RandSFEFamilyState.inputWith` on `.input val` records `val` via `SFEFamilyState.submit` and
+draws a fresh uniform tape of length `s.tape.length` iff this submission completes all inputs. -/
+@[simp] theorem RandSFEFamilyState.inputWith_input {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (val : List Bool) (s : RandSFEFamilyState n) :
+    RandSFEFamilyState.inputWith wIn eval i (.input val) s =
+      let b := s.base.submit wIn i val
+      if !s.base.sfe.allSubmitted && b.sfe.allSubmitted then
+        (fun r => (none, { base := b, tape := r })) <$> BitString.uniformBits s.tape.length
+      else pure (none, { s with base := b }) := rfl
+
+/-- `RandSFEFamilyState.inputWith` on `.query` returns `SFEState.partyOutput` without changing `s`.
+-/
+@[simp] theorem RandSFEFamilyState.inputWith_query {n : ℕ} (wIn : ℕ → ℕ)
+    (eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool)
+    (i : Fin n) (s : RandSFEFamilyState n) :
+    RandSFEFamilyState.inputWith wIn eval i .query s =
+      pure (s.base.sfe.partyOutput (eval s.base.secParam s.tape) i, s) := rfl
+
+/-- Party activation of `fsfeRandCircuitFamily`, instantiating `RandSFEFamilyState.inputWith` at
+`randCircuitEval`. The submission that completes the inputs draws a uniform tape of the stored
+length; a poll evaluates the circuit on the inputs and the tape. -/
+@[expose] def RandSFEFamilyState.input {n : ℕ} (wIn wRand wOut : ℕ → ℕ)
+    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+    (i : Fin n) (x : SFEInput (List Bool)) (s : RandSFEFamilyState n) :
+    ProbComp (Option (SFEOutput (List Bool)) × RandSFEFamilyState n) :=
+  RandSFEFamilyState.inputWith wIn
+    (fun κ tape => randCircuitEval n (wIn κ) (wRand κ) (wOut κ) (C κ) tape) i x s
 
 /-- Backdoor activation of `fsfeRandCircuitFamily`: that of `fsfeCircuitFamily`, with the tape
 neither changed nor leaked. -/
@@ -177,99 +209,67 @@ section PolyTime
 
 open ComputableInPolyTime
 
-private theorem computable_randSFE_submit {n : ℕ} [NeZero n] {α : Type} {encIn : α ↪ List Bool}
-    {wIn : ℕ → ℕ} (hwIn : ComputableInPolyTime wIn encUnary encNat)
-    {s : α → SFEFamilyState n} {idx : α → Fin n} {val : α → List Bool}
-    (hs : ComputableInPolyTime s encIn (encSFEFamilyState n))
-    (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n)))
-    (hval : ComputableInPolyTime val encIn encBits) :
-    ComputableInPolyTime (fun a => (s a).submit wIn (idx a) (val a))
-      encIn (encSFEFamilyState n) := by
-  have hin : ComputableInPolyTime (fun a => SFEInput.input (val a)) encIn
-      sfeFamilyInputPort.query := ((optionSome encBits).comp hval).of_enc_eq fun _ => rfl
-  exact ((SFEFamilyState.computable_inputWith n hwIn (eval := fun _ _ _ => [])
-    (fun _ => const [])).comp ((hidx.prod hin).prod hs)).snd'
-
 private theorem isPPTOn_randSFE_input_submit {n : ℕ} [NeZero n] {α : Type} {encIn : α ↪ List Bool}
     {wIn : ℕ → ℕ} (hwIn : ComputableInPolyTime wIn encUnary encNat)
+    (eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool)
     {s : α → RandSFEFamilyState n} {idx : α → Fin n} {val : α → List Bool}
     (hs : ComputableInPolyTime s encIn (encRandSFEFamilyState n))
     (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n)))
-    (hval : ComputableInPolyTime val encIn encBits)
-    (wRand wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)) :
+    (hval : ComputableInPolyTime val encIn encBits) :
     IsPPTOn encIn (encProd (sfeFamilyPartyPort n).reply (encRandSFEFamilyState n))
-      (fun a => RandSFEFamilyState.input wIn wRand wOut C (idx a) (.input (val a)) (s a)) := by
+      (fun a => RandSFEFamilyState.inputWith wIn eval (idx a) (.input (val a)) (s a)) := by
   have hb := encRandSFEFamilyState_base_polyTime n hs
   have ht := encRandSFEFamilyState_tape_polyTime n hs
-  have hb' := computable_randSFE_submit hwIn hb hidx hval
+  have hin : ComputableInPolyTime (fun a => SFEInput.input (val a)) encIn
+      sfeFamilyInputPort.query := ((optionSome encBits).comp hval).of_enc_eq fun _ => rfl
+  have hb' := ((SFEFamilyState.computable_inputWith n hwIn (eval := fun _ _ _ => [])
+    (fun _ => const [])).comp ((hidx.prod hin).prod hb)).snd'
   have hall := computable_sfe_allSubmitted (encSFEFamilyState_sfe_polyTime n hb)
   have hall' := computable_sfe_allSubmitted (encSFEFamilyState_sfe_polyTime n hb')
-  have hmk : ComputableInPolyTime
-      (fun p : α × List Bool => ((none : Option (SFEOutput (List Bool))),
-        ({ base := (s p.1).base.submit wIn (idx p.1) (val p.1), tape := p.2 } :
-          RandSFEFamilyState n)))
-      (encProd encIn encBits)
-      (encProd (sfeFamilyPartyPort n).reply (encRandSFEFamilyState n)) :=
-    (const none).prod (encRandSFEFamilyState_mk_polyTime n (hb'.comp (fst _ _)) (snd _ _))
+  have hmk := (const (encOut := (sfeFamilyPartyPort n).reply) none).prod
+    (encRandSFEFamilyState_mk_polyTime n (hb'.comp (fst encIn encBits)) (snd encIn encBits))
   have hsamp := (ComputableInPolyTime.uniformBits (length_bits.comp ht)).map_with
     (f := fun a r => ((none : Option (SFEOutput (List Bool))),
       ({ base := (s a).base.submit wIn (idx a) (val a), tape := r } : RandSFEFamilyState n))) hmk
-  have hpure : IsPPTOn encIn (encProd (sfeFamilyPartyPort n).reply (encRandSFEFamilyState n))
-      (fun a => pure ((none : Option (SFEOutput (List Bool))),
-        ({ base := (s a).base.submit wIn (idx a) (val a), tape := (s a).tape } :
-          RandSFEFamilyState n))) :=
-    ((const none).prod (encRandSFEFamilyState_mk_polyTime n hb' ht)).isPPTOn
+  have hpure := ((const (encOut := (sfeFamilyPartyPort n).reply) none).prod
+    (encRandSFEFamilyState_mk_polyTime n hb' ht)).isPPTOn
   exact IsPPTOn.cond (by realize_ppt) hsamp hpure
 
-private theorem computable_randCircuitEval {n : ℕ} {α : Type} {encIn : α ↪ List Bool}
-    {wIn wRand wOut : ℕ → ℕ}
+private theorem computable_randCircuitEval {n : ℕ} [NeZero n] {wIn wRand wOut : ℕ → ℕ}
     {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)}
-    (hwOut : ComputableInPolyTime wOut encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {s : α → RandSFEFamilyState n} {idx : α → Fin n}
-    (hs : ComputableInPolyTime s encIn (encRandSFEFamilyState n))
-    (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n))) :
+    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) (i : Fin n) :
     ComputableInPolyTime
-      (fun a => randCircuitEval n (wIn (s a).base.secParam) (wRand (s a).base.secParam)
-        (wOut (s a).base.secParam) (C (s a).base.secParam) (s a).tape
-        (fun j => ((s a).base.sfe.inputs j).getD []) (idx a))
-      encIn encBits := by
-  have hb := encRandSFEFamilyState_base_polyTime n hs
-  have ht := encRandSFEFamilyState_tape_polyTime n hs
-  have hκ := encSFEFamilyState_secParam_polyTime n hb
-  have hins := ofFn_finFn (encSFEBitsState_inputs_polyTime n (encSFEFamilyState_sfe_polyTime n hb))
-  have hwords : ComputableInPolyTime
-      (fun a => (List.ofFn (s a).base.sfe.inputs).map fun o => o.getD [])
-      encIn (encList encBits) := by realize_ppt
-  have hflat : ComputableInPolyTime
-      (fun a => (List.ofFn fun j => ((s a).base.sfe.inputs j).getD []).flatten) encIn encBits :=
-    (bitsFlatten hwords).of_enc_eq fun a => by
-      simp only [encBits_apply, List.map_ofFn, Function.comp_def]
+      (fun ((κ, tape), x) => randCircuitEval n (wIn κ) (wRand κ) (wOut κ) (C κ) tape x i)
+      (encProd (encProd encUnary encBits) (encFinFn n encBits)) encBits := by
+  have hpair := fst (encProd encUnary encBits) (encFinFn n encBits)
+  have hκ := hpair.fst'
+  have hx := snd (encProd encUnary encBits) (encFinFn n encBits)
   have heval := Cslib.Complexity.computableInPolyTime_evalCircuitOutputs (hC.comp hκ)
-    (hflat.bitsAppend ht)
-  have hi := finVal hidx
-  have hw : ComputableInPolyTime (fun a => wOut (s a).base.secParam) encIn encUnary :=
-    hwOut.comp hκ
-  exact bitsTakeWithInput (bitsDropWithInput heval (by realize_ppt)) hw
+    ((bitsFlatten (ofFn_finFn hx)).bitsAppend hpair.snd')
+  have hw := (computable_wOut_of_code n hC).comp hκ
+  exact (bitsTakeWithInput (bitsDropWithInput heval (unary_mul' (const i.val) hw)) hw).of_enc_eq
+    fun ⟨⟨_, _⟩, _⟩ => rfl
 
 private theorem computable_randSFE_query {n : ℕ} [NeZero n] {α : Type} {encIn : α ↪ List Bool}
-    {wIn wRand wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ)}
-    (hwOut : ComputableInPolyTime wOut encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
+    {eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool}
+    (heval : ∀ i, ComputableInPolyTime (fun ((κ, tape), x) => eval κ tape x i)
+      (encProd (encProd encUnary encBits) (encFinFn n encBits)) encBits)
     {s : α → RandSFEFamilyState n} {idx : α → Fin n}
     (hs : ComputableInPolyTime s encIn (encRandSFEFamilyState n))
     (hidx : ComputableInPolyTime idx encIn (encFinEnum (Fin n))) :
     ComputableInPolyTime
-      (fun a => (s a).base.sfe.partyOutput
-        (randCircuitEval n (wIn (s a).base.secParam) (wRand (s a).base.secParam)
-          (wOut (s a).base.secParam) (C (s a).base.secParam) (s a).tape) (idx a))
+      (fun a => (s a).base.sfe.partyOutput (eval (s a).base.secParam (s a).tape) (idx a))
       encIn (sfeFamilyPartyPort n).reply := by
-  have ht := encSFEFamilyState_sfe_polyTime n (encRandSFEFamilyState_base_polyTime n hs)
+  have hb := encRandSFEFamilyState_base_polyTime n hs
+  have ht := encSFEFamilyState_sfe_polyTime n hb
+  have hins := encSFEBitsState_inputs_polyTime n ht
+  have hx := finFn fun j => (optionGetD encBits).comp
+    (((finFn_apply (encSilentOption encBits) j).comp hins).prod (const []))
+  have harg := ((encSFEFamilyState_secParam_polyTime n hb).prod
+    (encRandSFEFamilyState_tape_polyTime n hs)).prod hx
+  have hev := hidx.finite_cases fun i => (heval i).comp harg
   have hdel := computable_bitString_apply (encSFEBitsState_delivered_polyTime n ht) hidx
-  have hout := (optionSome (encSilentOption encBits)).comp
-    ((optionSome encBits).comp (computable_randCircuitEval hwOut hC hs hidx))
+  have hout := (optionSome (encSilentOption encBits)).comp ((optionSome encBits).comp hev)
   refine (hdel.ite' ((computable_sfe_allSubmitted ht).ite' hout (const none))
     ((encSFEBitsState_aborted_polyTime n ht).ite' (const (some none)) (const none))).of_enc_eq
     fun a => ?_
@@ -283,6 +283,28 @@ private theorem computable_randSFE_query {n : ℕ} [NeZero n] {α : Type} {encIn
     simp only [Bool.false_eq_true, ↓reduceIte]
     split_ifs <;> rfl
 
+/-- `RandSFEFamilyState.inputWith` is strict PPT in the binary codecs of the party port and of the
+state whenever `wIn` and every party's evaluation map `eval` are polynomial-time computable. -/
+theorem RandSFEFamilyState.isPPTOn_inputWith (n : ℕ) [NeZero n] {wIn : ℕ → ℕ}
+    {eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool}
+    (hwIn : ComputableInPolyTime wIn encUnary encNat)
+    (heval : ∀ i, ComputableInPolyTime (fun ((κ, tape), x) => eval κ tape x i)
+      (encProd (encProd encUnary encBits) (encFinFn n encBits)) encBits) :
+    IsPPTOn (encProd (sfeFamilyPartyPort n).query (encRandSFEFamilyState n))
+      (encProd (sfeFamilyPartyPort n).reply (encRandSFEFamilyState n))
+      (fun ((i, x), s) => RandSFEFamilyState.inputWith wIn eval i x s) := by
+  let encIn := encProd (sfeFamilyPartyPort n).query (encRandSFEFamilyState n)
+  have hq : ComputableInPolyTime Prod.fst encIn
+      (encProd (encFinEnum (Fin n)) sfeFamilyInputPort.query) := by realize_ppt
+  have hs : ComputableInPolyTime Prod.snd encIn (encRandSFEFamilyState n) := by realize_ppt
+  have hopt : ComputableInPolyTime (fun ((_, x), _) => sfeInputEquiv (List Bool) x)
+      encIn (encSilentOption encBits) := hq.snd'.of_enc_eq fun _ => rfl
+  have hquery := ((computable_randSFE_query heval hs hq.fst').prod hs).isPPTOn
+  have hsub := isPPTOn_randSFE_input_submit hwIn eval hs hq.fst'
+    (val := fun ((_, x), _) => (sfeInputEquiv (List Bool) x).getD []) (by realize_ppt)
+  refine (IsPPTOn.cond hopt.optionIsSome hsub hquery).congr fun ⟨⟨i, x⟩, s⟩ => ?_
+  cases x <;> rfl
+
 /-- Party activations of `fsfeRandCircuitFamily` are strict PPT in the binary codecs of the party
 port and of the state. Unary computability of `wOut` is derived from `hC`. -/
 theorem RandSFEFamilyState.isPPTOn_input (n : ℕ) [NeZero n] {wIn wRand wOut : ℕ → ℕ}
@@ -292,20 +314,9 @@ theorem RandSFEFamilyState.isPPTOn_input (n : ℕ) [NeZero n] {wIn wRand wOut : 
     IsPPTOn (encProd (sfeFamilyPartyPort n).query (encRandSFEFamilyState n))
       (encProd (sfeFamilyPartyPort n).reply (encRandSFEFamilyState n))
       (fun p : (Fin n × SFEInput (List Bool)) × RandSFEFamilyState n =>
-        RandSFEFamilyState.input wIn wRand wOut C p.1.1 p.1.2 p.2) := by
-  let encIn := encProd (sfeFamilyPartyPort n).query (encRandSFEFamilyState n)
-  have hq : ComputableInPolyTime Prod.fst encIn
-      (encProd (encFinEnum (Fin n)) sfeFamilyInputPort.query) := by realize_ppt
-  have hs : ComputableInPolyTime Prod.snd encIn (encRandSFEFamilyState n) := by realize_ppt
-  have hopt : ComputableInPolyTime (fun ((_, x), _) => sfeInputEquiv (List Bool) x)
-      encIn (encSilentOption encBits) := hq.snd'.of_enc_eq fun _ => rfl
-  have hquery := ((computable_randSFE_query (computable_wOut_of_code n hC) hC hs
-    hq.fst').prod hs).isPPTOn
-  have hsub := isPPTOn_randSFE_input_submit hwIn hs hq.fst'
-    (val := fun ((_, x), _) => (sfeInputEquiv (List Bool) x).getD []) (by realize_ppt)
-    wRand wOut C
-  refine (IsPPTOn.cond hopt.optionIsSome hsub hquery).congr fun ⟨⟨i, x⟩, s⟩ => ?_
-  cases x <;> rfl
+        RandSFEFamilyState.input wIn wRand wOut C p.1.1 p.1.2 p.2) :=
+  (RandSFEFamilyState.isPPTOn_inputWith n hwIn (computable_randCircuitEval hC)).congr
+    fun ⟨⟨_, _⟩, _⟩ => rfl
 
 private theorem computable_randSFEFamilyState_backdoor (n : ℕ) [NeZero n] :
     ComputableInPolyTime
@@ -328,10 +339,10 @@ private theorem length_encRandSFEFamilyState (n : ℕ) (s : RandSFEFamilyState n
   simp only [encRandSFEFamilyState_apply, encRandSFEFamilyStateFields, length_encProd,
     encBits_apply]
 
-private theorem length_encRandSFEFamilyState_input_le {n : ℕ} [NeZero n] (wIn wRand wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+private theorem length_encRandSFEFamilyState_inputWith_le {n : ℕ} [NeZero n] (wIn : ℕ → ℕ)
+    (eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool)
     (q : Fin n × SFEInput (List Bool)) (s : RandSFEFamilyState n) :
-    ∀ r ∈ (RandSFEFamilyState.input wIn wRand wOut C q.1 q.2 s).eval.support,
+    ∀ r ∈ (RandSFEFamilyState.inputWith wIn eval q.1 q.2 s).eval.support,
       (encRandSFEFamilyState n r.2).length ≤
         (encRandSFEFamilyState n s).length + 8 * ((sfeFamilyPartyPort n).query q).length := by
   rcases q with ⟨i, (v | _)⟩ <;> intro r hr
@@ -339,7 +350,7 @@ private theorem length_encRandSFEFamilyState_input_le {n : ℕ} [NeZero n] (wIn 
         (encSFEFamilyState n s.base).length +
           4 * ((sfeFamilyPartyPort n).query (i, .input v)).length :=
       length_encSFEFamilyState_inputWith_le wIn (fun _ _ _ => []) (i, .input v) s.base
-    dsimp only [RandSFEFamilyState.input] at hr
+    dsimp only [RandSFEFamilyState.inputWith] at hr
     split_ifs at hr
     · rw [ProbComp.eval_map, BitString.eval_uniformBits, PMF.mem_support_map_iff] at hr
       obtain ⟨t, ht, rfl⟩ := hr
@@ -352,14 +363,25 @@ private theorem length_encRandSFEFamilyState_input_le {n : ℕ} [NeZero n] (wIn 
   · obtain rfl := (PMF.mem_support_pure_iff _ _).mp hr
     exact Nat.le_add_right _ _
 
-/-- `fsfeRandCircuitFamily` is uniform strict PPT for every fixed `n ≥ 1` and every uniform circuit
-family with polynomial-time computable input and tape widths. -/
-theorem fsfeRandCircuitFamily_isPPT (n : ℕ) [NeZero n] {wIn wRand wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+/-- Every `RandSFEFamilyState`-based ideal functionality whose party step is
+`RandSFEFamilyState.inputWith wIn eval` (initializing the `false`-filled placeholder tape of length
+`wRand κ` and delegating backdoors to `RandSFEFamilyState.backdoor`) is uniform strict PPT over
+`(sfeFamilyPartyPort n, sfeBackPort n)` whenever `wIn` is computable in polynomial time from unary
+`κ` to binary `encNat`, `wRand` is computable in polynomial time from unary `κ` to unary `encUnary`,
+and every party's evaluation map `eval` is computable in polynomial time. -/
+theorem RandSFEFamilyState.isPPT_of_inputWith (n : ℕ) [NeZero n] {wIn wRand : ℕ → ℕ}
+    {eval : ℕ → List Bool → (Fin n → List Bool) → Fin n → List Bool}
     (hwIn : ComputableInPolyTime wIn encUnary encNat)
     (hwRand : ComputableInPolyTime wRand encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
-    (fsfeRandCircuitFamily n wIn wRand wOut C).IsPPT (sfeFamilyPartyPort n) (sfeBackPort n) := by
+    (heval : ∀ i, ComputableInPolyTime (fun ((κ, tape), x) => eval κ tape x i)
+      (encProd (encProd encUnary encBits) (encFinFn n encBits)) encBits) :
+    IdealFunctionality.IsPPT
+      { State := RandSFEFamilyState n
+        init := fun κ _ =>
+          pure { base := { secParam := κ }, tape := List.replicate (wRand κ) false }
+        onInput := fun i x s => RandSFEFamilyState.inputWith wIn eval i x s
+        onBackdoor := fun q s => pure (RandSFEFamilyState.backdoor q s) }
+      (sfeFamilyPartyPort n) (sfeBackPort n) := by
   let party := sfeFamilyPartyPort n
   let dec := randSFEFamilyStateDecoder n
   have hκ := ComputableInPolyTime.fst encUnary (encFinite (Finset (Fin n)))
@@ -375,25 +397,35 @@ theorem fsfeRandCircuitFamily_isPPT (n : ℕ) [NeZero n] {wIn wRand wOut : ℕ �
   exact ⟨{
     stateCodec := WordCodec.ofDecoder dec
     init := isPPTOn_iff_encoded.mp hinit.isPPTOn
-    onInput := ((RandSFEFamilyState.isPPTOn_input n hwIn hC).map
+    onInput := ((RandSFEFamilyState.isPPTOn_inputWith n hwIn heval).map
       (f := fun r => (party.reply r.1, encRandSFEFamilyState n r.2))
       (.of_eq fun _ => rfl)).preprocess hdec
     onBackdoor := IdealFunctionality.wordStep_isPPTOn dec
       (fun p : SFEBackdoor n × RandSFEFamilyState n => RandSFEFamilyState.backdoor p.1 p.2)
-      (fsfeRandCircuitFamily n wIn wRand wOut C).onBackdoor (fun _ _ => rfl)
+      (fun q s => pure (RandSFEFamilyState.backdoor q s)) (fun _ _ => rfl)
       (computable_randSFEFamilyState_backdoor n)
     normalize := dec.computableInPolyTime.encoding_comp
     growth := fun req => 8 * (party.query (party.queryDecoder.decode req)).length
     growth_poly := (PolyBounded.const 8).mul
       party.queryDecoder.computableInPolyTime.polyBounded_length
     preserve_onInput := fun _ (s : RandSFEFamilyState n) result hres =>
-      length_encRandSFEFamilyState_input_le wIn wRand wOut C _ s result hres
+      length_encRandSFEFamilyState_inputWith_le wIn eval _ s result hres
     preserve_onBackdoor := fun _ (s : RandSFEFamilyState n) result hres => by
       obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := result)).mp hres
       refine Nat.le_add_right_of_le (le_of_eq ?_)
       change (encRandSFEFamilyState n _).length = (encRandSFEFamilyState n s).length
       simp only [length_encRandSFEFamilyState, RandSFEFamilyState.backdoor,
         length_encSFEFamilyState_backdoor] }⟩
+
+/-- `fsfeRandCircuitFamily` is uniform strict PPT for every fixed `n ≥ 1` and every uniform circuit
+family with polynomial-time computable input and tape widths. -/
+theorem fsfeRandCircuitFamily_isPPT (n : ℕ) [NeZero n] {wIn wRand wOut : ℕ → ℕ}
+    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ + wRand κ) (n * wOut κ))
+    (hwIn : ComputableInPolyTime wIn encUnary encNat)
+    (hwRand : ComputableInPolyTime wRand encUnary encUnary)
+    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
+    (fsfeRandCircuitFamily n wIn wRand wOut C).IsPPT (sfeFamilyPartyPort n) (sfeBackPort n) :=
+  RandSFEFamilyState.isPPT_of_inputWith n hwIn hwRand (computable_randCircuitEval hC)
 
 /-! ### Reply bound -/
 
@@ -410,7 +442,7 @@ private theorem length_party_reply_randSFE_input_le {n : ℕ} [NeZero n] (wIn wR
     have hsec : (s.base.submit wIn i v).secParam = s.base.secParam := by
       dsimp only [SFEFamilyState.submit, SFEFamilyState.inputWith]
       split_ifs <;> rfl
-    dsimp only [RandSFEFamilyState.input] at hr
+    dsimp only [RandSFEFamilyState.input, RandSFEFamilyState.inputWith] at hr
     split_ifs at hr
     · rw [ProbComp.eval_map, PMF.mem_support_map_iff] at hr
       obtain ⟨t, _, rfl⟩ := hr

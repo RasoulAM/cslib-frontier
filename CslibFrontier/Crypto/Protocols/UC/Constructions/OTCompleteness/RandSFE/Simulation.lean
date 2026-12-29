@@ -121,7 +121,7 @@ private theorem eval_real_eq_ghost (κ : ℕ) {Cset : Finset (Fin n)} {i₀ : Fi
 private theorem input_map_none (i : Fin n) (x : List Bool) (s : RandSFEFamilyState n) :
     (RandSFEFamilyState.input wIn wRand wOut C i (.input x) s).eval.map (fun y => (none, y.2)) =
       (RandSFEFamilyState.input wIn wRand wOut C i (.input x) s).eval := by
-  dsimp only [RandSFEFamilyState.input]
+  dsimp only [RandSFEFamilyState.input, RandSFEFamilyState.inputWith]
   split_ifs
   · rw [ProbComp.eval_map, PMF.map_comp]
     rfl
