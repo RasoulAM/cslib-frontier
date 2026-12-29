@@ -33,7 +33,8 @@ bootstrapping (PBS) pipeline over `Negacyclic (ZMod q) d` and scalar `LWECiphert
    keys.
 2. **Monomial rotation and scalar LWE operations** (`monomialMulResidues`, `ctMonomialMulResidues`,
    `lweAddResidues`, `lweSubResidues`, `lweNegResidues`, `lwePhaseResidues`, `lweLinCombResidues`,
-   `sampleExtractResidues`, `lweModSwitchResidues`, `lweKeySwitchResidues`). Monomial rotation
+   `sampleExtractAtResidues`, `sampleExtractResidues`, `lweModSwitchResidues`,
+   `lweKeySwitchResidues`). Monomial rotation
    reduces `e` modulo `2 * d` (using `0` when `d = 0`) so `e` stays binary (`encNat`), and LWE
    key-switching caps loop bounds at `min d ksk.length` and `min ℓ_ks row.length` so `d`, `q`,
    `b_ks`, and `ℓ_ks` stay binary (`encNat`).
@@ -68,7 +69,8 @@ No `CslibFrontierResults/` entry is claimed.
   native negacyclic multiplication by `X^e` on polynomials and RLWE ciphertexts.
 * `Cslib.Crypto.RLWE.TFHE.lweAddResidues`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues`,
   `Cslib.Crypto.RLWE.TFHE.lweNegResidues`, `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues`,
-  `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues`, `Cslib.Crypto.RLWE.TFHE.sampleExtractResidues`,
+  `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues`, `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues`,
+  `Cslib.Crypto.RLWE.TFHE.sampleExtractResidues`,
   `Cslib.Crypto.RLWE.TFHE.lweModSwitchResidues`, `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues`:
   native scalar LWE arithmetic, phase, linear combination, sample extraction, modulus switching,
   and base-`2^b` key switching.
@@ -83,6 +85,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.lweAddResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lweSubResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweNegResidues_eq`, `Cslib.Crypto.RLWE.TFHE.lwePhaseResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweLinCombResidues_eq`,
+  `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.sampleExtractResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweModSwitchResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.lweKeySwitchResidues_eq`,
@@ -97,6 +100,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweNegResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lwePhaseResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweLinCombResidues`,
+  `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_sampleExtractAtResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_sampleExtractResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweModSwitchResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweKeySwitchResidues`,
@@ -203,12 +207,18 @@ length-`n` mask list and body residue. -/
   let body := (terms.map fun (wi, _, body) => ((wi * ((body % q : ℕ) : ℤ)) % (q : ℤ)).toNat).sum % q
   (mask, body)
 
-/-- Native RLWE-to-LWE sample extraction of coefficient `0`, producing a length-`d` mask list and
-body residue modulo `q`. -/
-@[expose] def sampleExtractResidues (d q : ℕ) (ct : List ℕ × List ℕ) : List ℕ × ℕ :=
+/-- Direct row-`r` native negacyclic sample extraction producing a length-`d` mask list and body
+residue modulo `q`, generalizing coefficient-`0` extraction without constructing a `d × d`
+negacyclic multiplication matrix. -/
+@[expose] def sampleExtractAtResidues (d q r : ℕ) (ct : List ℕ × List ℕ) : List ℕ × ℕ :=
   let mask := (List.range d).map fun j =>
-    if j = 0 then ct.1.getD 0 0 % q else (q - ct.1.getD (d - j) 0 % q) % q
-  (mask, ct.2.getD 0 0 % q)
+    if j ≤ r then ct.1.getD (r - j) 0 % q else (q - ct.1.getD (d + r - j) 0 % q) % q
+  (mask, ct.2.getD r 0 % q)
+
+/-- Native RLWE-to-LWE sample extraction of coefficient `0`, producing a length-`d` mask list and
+body residue modulo `q` by specializing `sampleExtractAtResidues` at `r = 0`. -/
+@[expose] def sampleExtractResidues (d q : ℕ) (ct : List ℕ × List ℕ) : List ℕ × ℕ :=
+  sampleExtractAtResidues d q 0 ct
 
 /-- Native nearest-integer modulus switching of a scalar LWE ciphertext from `q` to `q'` via
 `ZMod.modulusSwitchResidue`. -/
@@ -400,23 +410,47 @@ theorem lweLinCombResidues_eq {n q k : ℕ} [NeZero q] (w : Fin k → ℤ)
     rw [hlhs]
     simpa [lweCtResidues, lweLinComb] using hterm fun r => (cts r).body
 
+/-- `sampleExtractAtResidues` agrees with row-`r` negacyclic extraction whenever
+`r.val + 1 < d → 0 < q` (when `r.val + 1 = d`, no coefficient is negated and both sides agree even
+at `q = 0`). -/
+theorem sampleExtractAtResidues_eq {d q : ℕ} (r : Fin d) (hq : r.val + 1 < d → 0 < q)
+    (ct : Ciphertext d q) :
+    sampleExtractAtResidues d q r.val (ctResidues ct) =
+      lweCtResidues ⟨Cslib.rotMatrix ct.mask.coeffs r, ct.body.coeffs r⟩ := by
+  have hmod (z : ZMod q) : z.val % q = z.val := by
+    cases q with
+    | zero => exact Nat.mod_zero z.val
+    | succ q => exact Nat.mod_eq_of_lt (ZMod.val_lt z)
+  apply Prod.ext
+  · apply List.ext_getElem (by simp [sampleExtractAtResidues, lweCtResidues, polyResidues])
+      fun j hj _ => ?_
+    have hjd : j < d := by simpa [sampleExtractAtResidues] using hj
+    simp only [sampleExtractAtResidues, List.getElem_map, List.getElem_range, ctResidues,
+      lweCtResidues, polyResidues, List.getElem_ofFn, Cslib.rotMatrix, Matrix.of_apply]
+    split_ifs with hle
+    · have hsub : r.val - j < d := by omega
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hsub, ↓reduceDIte,
+        Option.getD_some, hmod]
+    · have hlt : r.val + 1 < d := by omega
+      let : NeZero q := ⟨(hq hlt).ne'⟩
+      have hidx : d + r.val - j < d := by omega
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hidx, ↓reduceDIte,
+        Option.getD_some, hmod, ZMod.neg_val']
+  · simp only [sampleExtractAtResidues, ctResidues, lweCtResidues, polyResidues,
+      List.getD_eq_getElem?_getD, List.getElem?_ofFn, r.isLt, ↓reduceDIte, Option.getD_some, hmod]
+
 /-- `sampleExtractResidues` agrees with `sampleExtract` on canonical residue lists. -/
 theorem sampleExtractResidues_eq {d q : ℕ} [NeZero d] [NeZero q] (ct : Ciphertext d q) :
     sampleExtractResidues d q (ctResidues ct) = lweCtResidues (sampleExtract ct) := by
-  have hd : 0 < d := NeZero.pos d
-  apply Prod.ext
-  · apply List.ext_getElem
-      (by simp [sampleExtractResidues, lweCtResidues, polyResidues]) fun j hj _ => ?_
-    have hjd : j < d := by simpa [sampleExtractResidues] using hj
-    simp only [sampleExtractResidues, ctResidues, lweCtResidues, polyResidues, sampleExtract_mask,
-      List.getElem_map, List.getElem_range, List.getElem_ofFn]
-    by_cases hj0 : j = 0
-    · simp [hj0, List.getD_eq_getElem?_getD, hd, Nat.mod_eq_of_lt (ZMod.val_lt _)]
-    · have hsub : d - j < d := by omega
-      simp [hj0, List.getD_eq_getElem?_getD, hsub, Nat.mod_eq_of_lt (ZMod.val_lt _),
-        ← ZMod.neg_val']
-  · simp [sampleExtractResidues, ctResidues, lweCtResidues, sampleExtract_body, polyResidues,
-      List.getD_eq_getElem?_getD, hd, Nat.mod_eq_of_lt (ZMod.val_lt _)]
+  rw [sampleExtractResidues, sampleExtractAtResidues_eq ⟨0, NeZero.pos d⟩
+    (fun _ => NeZero.pos q) ct]
+  congr 2
+  · funext j
+    by_cases hj : j.val = 0
+    · simp [Cslib.rotMatrix, sampleExtract_mask, show j = 0 from Fin.ext hj]
+    · simp [Cslib.rotMatrix, sampleExtract_mask, hj,
+        show j ≠ 0 from fun h => hj (congrArg Fin.val h)]
+  · simp [sampleExtract_body]
 
 /-- `lweModSwitchResidues` agrees with `lweModSwitch` on canonical residue pairs for all moduli
 `q, q' : ℕ` (including `q = 0` and `q' = 0`). -/
@@ -691,6 +725,41 @@ theorem computableInPolyTime_lweLinCombResidues {α : Type} {enc : α ↪ List B
   unfold lweLinCombResidues
   realize_ppt
 
+/-- `sampleExtractAtResidues` is computable in polynomial time with unary `d` and binary `q`,
+`r`. -/
+@[fun_prop]
+theorem computableInPolyTime_sampleExtractAtResidues {α : Type} {enc : α ↪ List Bool}
+    {d q r : α → ℕ} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hr : ComputableInPolyTime r enc encNat)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime (fun x => sampleExtractAtResidues (d x) (q x) (r x) (ct x))
+      enc encLWECtResidues := by
+  let r' (x : α) := min (d x + (ct x).1.length + (ct x).2.length) (r x)
+  have hr' : ComputableInPolyTime r' enc encUnary :=
+    ComputableInPolyTime.binary_min_unary' (by realize_ppt) hr
+  have hcomp : ComputableInPolyTime
+      (fun x => sampleExtractAtResidues (d x) (q x) (r' x) (ct x)) enc encLWECtResidues := by
+    unfold sampleExtractAtResidues
+    realize_ppt
+  refine hcomp.of_enc_eq fun x => congrArg encLWECtResidues ?_
+  have hget (l : List ℕ) {i j : ℕ} (hi : l.length ≤ i) (hj : l.length ≤ j) :
+      l.getD i 0 = l.getD j 0 := by
+    rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hi, List.getElem?_eq_none hj]
+  by_cases hle : r x ≤ d x + (ct x).1.length + (ct x).2.length
+  · simp [r', Nat.min_eq_right hle]
+  · apply Prod.ext
+    · apply List.ext_getElem (by simp [sampleExtractAtResidues]) fun j hj _ => ?_
+      have hjd : j < d x := by simpa [sampleExtractAtResidues] using hj
+      simp only [sampleExtractAtResidues, List.getElem_map, List.getElem_range, r',
+        Nat.min_eq_left (Nat.le_of_not_ge hle), show j ≤ d x + (ct x).1.length + (ct x).2.length
+          by omega, show j ≤ r x by omega, ↓reduceIte]
+      exact congrArg (· % q x) (hget (ct x).1 (by omega) (by omega))
+    · simp only [sampleExtractAtResidues, r', Nat.min_eq_left (Nat.le_of_not_ge hle)]
+      exact congrArg (· % q x) (hget (ct x).2 (by omega) (by omega))
+
 /-- `sampleExtractResidues` is computable in polynomial time with unary `d` and binary `q`. -/
 @[fun_prop]
 theorem computableInPolyTime_sampleExtractResidues {α : Type} {enc : α ↪ List Bool}
@@ -699,9 +768,8 @@ theorem computableInPolyTime_sampleExtractResidues {α : Type} {enc : α ↪ Lis
     (hq : ComputableInPolyTime q enc encNat)
     (hct : ComputableInPolyTime ct enc encCtResidues) :
     ComputableInPolyTime (fun x => sampleExtractResidues (d x) (q x) (ct x))
-      enc encLWECtResidues := by
-  unfold sampleExtractResidues
-  realize_ppt
+      enc encLWECtResidues :=
+  computableInPolyTime_sampleExtractAtResidues hd hq (by realize_ppt) hct
 
 /-- `lweModSwitchResidues` is computable in polynomial time with binary `q`, `q'`. -/
 @[fun_prop]
@@ -919,6 +987,28 @@ private example :
       lweModSwitchResidues 13 0 (lweCtResidues witNativeLWECt) = ([0], 0) ∧
       blindRotateAccResidues 2 0 2 2 [] [3] 1 ([1], [2]) = ([], []) ∧
       blindRotateResidues 2 13 2 2 [] [] 1 witNativeLUT = ([0, 0], [3, 12]) := by
+  decide
+
+private example :
+    let ctSep : Ciphertext 2 0 := ⟨Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![0, 0]⟩
+    (∀ ct0 : Ciphertext 2 0,
+      sampleExtractAtResidues 2 0 1 (ctResidues ct0) =
+        lweCtResidues ⟨Cslib.rotMatrix ct0.mask.coeffs ⟨1, by decide⟩,
+          ct0.body.coeffs ⟨1, by decide⟩⟩) ∧
+    (∀ ct1 : Ciphertext 1 0,
+      sampleExtractAtResidues 1 0 0 (ctResidues ct1) =
+        lweCtResidues ⟨Cslib.rotMatrix ct1.mask.coeffs ⟨0, by decide⟩,
+          ct1.body.coeffs ⟨0, by decide⟩⟩) ∧
+    sampleExtractAtResidues 2 0 0 (ctResidues ctSep) ≠
+      lweCtResidues ⟨Cslib.rotMatrix ctSep.mask.coeffs ⟨0, by decide⟩,
+        ctSep.body.coeffs ⟨0, by decide⟩⟩ := by
+  intro ctSep
+  refine ⟨fun ct0 => sampleExtractAtResidues_eq ⟨1, by decide⟩ (fun h => absurd h (by decide)) ct0,
+    fun ct1 => sampleExtractAtResidues_eq ⟨0, by decide⟩ (fun h => absurd h (by decide)) ct1,
+    fun h => ?_⟩
+  have hm := congrArg (fun p => p.1.getD 1 0) h
+  simp only [sampleExtractAtResidues, ctResidues, lweCtResidues, polyResidues, ctSep] at hm
+  revert hm
   decide
 
 end Cslib.Crypto.RLWE.TFHE

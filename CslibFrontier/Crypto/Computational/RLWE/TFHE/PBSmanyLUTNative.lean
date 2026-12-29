@@ -26,30 +26,25 @@ scalar `LWECiphertext n q` (background: [ChillottiGamaGeorgievaIzabachene2016],
    `manyLUTTestPolyResidues`, `manyLUTTestPolyResidues_eq`): interleaves `κ = fs.length` lookup
    tables on `ZMod (2 * (d / κ))` into a length-`d` coefficient list, zero-padding trailing
    indices `j ≥ κ * (d / κ)`.
-2. **Direct row-`r` sample extraction** (`sampleExtractAtResidues`, `sampleExtractAtResidues_eq`):
-   computes row `r` of the negacyclic multiplication matrix directly in length `d`, generalizing
-   `sampleExtractResidues` at `r = 0` without forming the `d × d` matrix from
-   `rotMatrixResidues`.
-3. **Single-blind-rotation multi-LUT PBS** (`pbsManyLUTResidues`, `pbsManyLUTResidues_eq`):
+2. **Single-blind-rotation multi-LUT PBS** (`pbsManyLUTResidues`, `pbsManyLUTResidues_eq`):
    derives `κ = fs.length` and `n = ct_in.1.length`, composes `lweModSwitchResidues`, exponent
-   lifting modulo `2 * d`, one `blindRotateResidues` call, `κ` `sampleExtractAtResidues` calls,
-   and `κ` `lweKeySwitchResidues` calls when `0 < κ ∧ κ ≤ d ∧ d % κ = 0`, and returns
-   `List.replicate κ (List.replicate n 0, 0)` otherwise.
+   lifting modulo `2 * d`, one `blindRotateResidues` call, `κ` `sampleExtractAtResidues` calls
+   from `CslibFrontier/Crypto/Computational/RLWE/TFHE/Native.lean`, and `κ` `lweKeySwitchResidues`
+   calls when `0 < κ ∧ κ ≤ d ∧ d % κ = 0`, and returns `List.replicate κ (List.replicate n 0, 0)`
+   otherwise.
 
 ## Scope
 
-All operations reuse `encBKResidues`, `encLWEKSKResidues`, and `encLWECtResidues` from
-`CslibFrontier/Crypto/Computational/RLWE/TFHE/Native.lean`, `encCtResidues` from
-`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`, and `encPolyVecResidues` and
-`scaleResidues` from `CslibFrontier/Crypto/Computational/SIS/Native.lean`. Only the ring degree `d`
-uses unary `encUnary`; `q`, `b_g`, `b_ks`, `ℓ`, `ℓ_ks`, and `r` use binary `encNat`, while `κ` and
-`n` are derived from `fs.length` and `ct_in.1.length`. No asymptotic runtime claim is proved.
+All operations reuse `encBKResidues`, `encLWEKSKResidues`, `encLWECtResidues`, and
+`sampleExtractAtResidues` from `CslibFrontier/Crypto/Computational/RLWE/TFHE/Native.lean`,
+`encCtResidues` from `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`, and
+`encPolyVecResidues` and `scaleResidues` from
+`CslibFrontier/Crypto/Computational/SIS/Native.lean`. Only the ring degree `d` uses unary
+`encUnary`; `q`, `b_g`, `b_ks`, `ℓ`, and `ℓ_ks` use binary `encNat`, while `κ` and `n` are derived
+from `fs.length` and `ct_in.1.length`. No asymptotic runtime claim is proved.
 
 On the degenerate modulus `q = 0`:
 * `manyLUTTestPolyResidues_eq` holds unconditionally for all `d`, `q`, and `κ`.
-* `sampleExtractAtResidues_eq` holds under `r.val + 1 < d → 0 < q` (when `r.val + 1 = d`, no
-  coefficient is negated, so both sides agree at `q = 0`) and can fail otherwise (see the
-  boundary examples below for a separating instance).
 * `pbsManyLUTResidues_eq` holds under `0 < κ → κ ≤ d → κ ∣ d → 0 < q` (when
   `¬ (0 < κ ∧ κ ≤ d ∧ κ ∣ d)`, both sides return `κ` zero ciphertexts even at `q = 0`) and can
   fail otherwise (see the boundary examples below for a separating instance).
@@ -65,8 +60,6 @@ No `CslibFrontierResults/` entry is claimed.
   lookup tables on `ZMod (2 * (d / κ))`.
 * `Cslib.Crypto.RLWE.TFHE.manyLUTTestPolyResidues`: native residue-list realization of
   `manyLUTTestPoly`, deriving `κ = fs.length`.
-* `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues`: direct row-`r` native negacyclic sample
-  extraction generalizing `sampleExtractResidues`.
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUTResidues`: native single-blind-rotation multi-LUT PBS
   deriving `κ = fs.length` and `n = ct_in.1.length`.
 
@@ -74,12 +67,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.manyLUTTestPolyResidues_eq`: unconditional agreement with
   `manyLUTTestPoly` on canonical residue projections.
-* `Cslib.Crypto.RLWE.TFHE.sampleExtractAtResidues_eq`: exact agreement with
-  `⟨Cslib.rotMatrix ct.mask.coeffs r, ct.body.coeffs r⟩` under `r.val + 1 < d → 0 < q`.
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUTResidues_eq`: exact agreement with `pbsManyLUT` under
   `0 < κ → κ ≤ d → κ ∣ d → 0 < q`.
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_manyLUTTestPolyResidues`,
-  `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_sampleExtractAtResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_pbsManyLUTResidues`: uniform `@[fun_prop]`
   polynomial-time Turing machine witnesses with `encUnary` restricted to `d`.
 
@@ -119,14 +109,6 @@ zero-padding indices `j ≥ κ * (d / κ)`. -/
   let κ := fs.length
   (List.range d).map fun j =>
     if 0 < κ ∧ j < κ * (d / κ) then (fs.getD (j % κ) []).getD (j / κ) 0 else 0
-
-/-- Direct row-`r` native negacyclic sample extraction producing a length-`d` mask list and body
-residue modulo `q`, generalizing `sampleExtractResidues` at `r = 0` without constructing the
-`d × d` matrix from `rotMatrixResidues`. -/
-@[expose] def sampleExtractAtResidues (d q r : ℕ) (ct : List ℕ × List ℕ) : List ℕ × ℕ :=
-  let mask := (List.range d).map fun j =>
-    if j ≤ r then ct.1.getD (r - j) 0 % q else (q - ct.1.getD (d + r - j) 0 % q) % q
-  (mask, ct.2.getD r 0 % q)
 
 /-- Native single-blind-rotation multi-LUT PBS deriving `κ := fs.length` and `n := ct_in.1.length`.
 When `0 < κ ∧ κ ≤ d ∧ d % κ = 0`, composes `lweModSwitchResidues`, exponent lifting modulo
@@ -168,35 +150,6 @@ theorem manyLUTTestPolyResidues_eq {d q κ : ℕ}
     simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hm, hd, ↓reduceDIte,
       Option.getD_some]
   · simp
-
-/-- `sampleExtractAtResidues` agrees with row-`r` negacyclic extraction whenever
-`r.val + 1 < d → 0 < q` (when `r.val + 1 = d`, no coefficient is negated and both sides agree even
-at `q = 0`). -/
-theorem sampleExtractAtResidues_eq {d q : ℕ} (r : Fin d) (hq : r.val + 1 < d → 0 < q)
-    (ct : Ciphertext d q) :
-    sampleExtractAtResidues d q r.val (ctResidues ct) =
-      lweCtResidues ⟨Cslib.rotMatrix ct.mask.coeffs r, ct.body.coeffs r⟩ := by
-  have hmod (z : ZMod q) : z.val % q = z.val := by
-    cases q with
-    | zero => exact Nat.mod_zero z.val
-    | succ q => exact Nat.mod_eq_of_lt (ZMod.val_lt z)
-  apply Prod.ext
-  · apply List.ext_getElem (by simp [sampleExtractAtResidues, lweCtResidues, polyResidues])
-      fun j hj _ => ?_
-    have hjd : j < d := by simpa [sampleExtractAtResidues] using hj
-    simp only [sampleExtractAtResidues, List.getElem_map, List.getElem_range, ctResidues,
-      lweCtResidues, polyResidues, List.getElem_ofFn, Cslib.rotMatrix, Matrix.of_apply]
-    split_ifs with hle
-    · have hsub : r.val - j < d := by omega
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hsub, ↓reduceDIte,
-        Option.getD_some, hmod]
-    · have hlt : r.val + 1 < d := by omega
-      let : NeZero q := ⟨(hq hlt).ne'⟩
-      have hidx : d + r.val - j < d := by omega
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_ofFn, hidx, ↓reduceDIte,
-        Option.getD_some, hmod, ZMod.neg_val']
-  · simp only [sampleExtractAtResidues, ctResidues, lweCtResidues, polyResidues,
-      List.getD_eq_getElem?_getD, List.getElem?_ofFn, r.isLt, ↓reduceDIte, Option.getD_some, hmod]
 
 /-- `pbsManyLUTResidues` agrees with `pbsManyLUT` on canonical residue projections whenever
 `0 < κ → κ ≤ d → κ ∣ d → 0 < q` (outside `0 < κ ∧ κ ≤ d ∧ κ ∣ d`, both sides return `κ` zero
@@ -260,41 +213,6 @@ theorem computableInPolyTime_manyLUTTestPolyResidues {α : Type} {enc : α ↪ L
       enc (encList encNat) := by
   unfold manyLUTTestPolyResidues
   realize_ppt
-
-/-- `sampleExtractAtResidues` is computable in polynomial time with unary `d` and binary `q`,
-`r`. -/
-@[fun_prop]
-theorem computableInPolyTime_sampleExtractAtResidues {α : Type} {enc : α ↪ List Bool}
-    {d q r : α → ℕ} {ct : α → List ℕ × List ℕ}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (hq : ComputableInPolyTime q enc encNat)
-    (hr : ComputableInPolyTime r enc encNat)
-    (hct : ComputableInPolyTime ct enc encCtResidues) :
-    ComputableInPolyTime (fun x => sampleExtractAtResidues (d x) (q x) (r x) (ct x))
-      enc encLWECtResidues := by
-  let r' (x : α) := min (d x + (ct x).1.length + (ct x).2.length) (r x)
-  have hr' : ComputableInPolyTime r' enc encUnary :=
-    ComputableInPolyTime.binary_min_unary' (by realize_ppt) hr
-  have hcomp : ComputableInPolyTime
-      (fun x => sampleExtractAtResidues (d x) (q x) (r' x) (ct x)) enc encLWECtResidues := by
-    unfold sampleExtractAtResidues
-    realize_ppt
-  refine hcomp.of_enc_eq fun x => congrArg encLWECtResidues ?_
-  have hget (l : List ℕ) {i j : ℕ} (hi : l.length ≤ i) (hj : l.length ≤ j) :
-      l.getD i 0 = l.getD j 0 := by
-    rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_none hi, List.getElem?_eq_none hj]
-  by_cases hle : r x ≤ d x + (ct x).1.length + (ct x).2.length
-  · simp [r', Nat.min_eq_right hle]
-  · apply Prod.ext
-    · apply List.ext_getElem (by simp [sampleExtractAtResidues]) fun j hj _ => ?_
-      have hjd : j < d x := by simpa [sampleExtractAtResidues] using hj
-      simp only [sampleExtractAtResidues, List.getElem_map, List.getElem_range, r',
-        Nat.min_eq_left (Nat.le_of_not_ge hle), show j ≤ d x + (ct x).1.length + (ct x).2.length
-          by omega, show j ≤ r x by omega, ↓reduceIte]
-      exact congrArg (· % q x) (hget (ct x).1 (by omega) (by omega))
-    · simp only [sampleExtractAtResidues, r', Nat.min_eq_left (Nat.le_of_not_ge hle)]
-      exact congrArg (· % q x) (hget (ct x).2 (by omega) (by omega))
 
 /-- `pbsManyLUTResidues` is computable in polynomial time with unary `d` and binary `q`, `b_g`,
 `b_ks`, `ℓ`, `ℓ_ks`, deriving `κ = fs.length` and `n = ct_in.1.length`. -/
@@ -406,11 +324,9 @@ private example :
     by decide +kernel⟩
 
 -- Witness W2: boundary cases (`κ = 0`, `d = 0`, `¬ (κ ∣ d)` at `q = 0` and `q = 17`, `κ > d` at
--- `q = 0`, `n = 0` at `q = 17`, `q = 1`, `sampleExtractAtResidues_eq` at `r = d - 1, q = 0`,
--- `manyLUTTestPolyResidues_eq` at `q = 0`) and concrete `≠` separations at `q = 0` for
--- `sampleExtractAtResidues_eq` (`r.val + 1 < d`) and `pbsManyLUTResidues_eq`.
+-- `q = 0`, `n = 0` at `q = 17`, `q = 1`, `manyLUTTestPolyResidues_eq` at `q = 0`) and concrete `≠`
+-- separation at `q = 0` for `pbsManyLUTResidues_eq`.
 private example :
-    let ctSep : Ciphertext 2 0 := ⟨Negacyclic.ofCoeffs ![0, 1], Negacyclic.ofCoeffs ![0, 0]⟩
     let fs1 : Fin 1 → ZMod (2 * (1 / 1)) → ZMod 0 := fun _ _ => 1
     let bk0 : Fin 0 → RGSWCiphertext 1 0 0 := Fin.elim0
     let ksk0 : LWEKeySwitchKey 1 0 0 0 := ⟨fun _ r => r.elim0⟩
@@ -444,23 +360,12 @@ private example :
     pbsManyLUTResidues 1 1 0 0 0 0 (bkResidues bk1) (lweKSKResidues ksk1)
         (manyLUTTablesResidues fs_1) (lweCtResidues ctIn1) =
       (pbsManyLUT 0 0 1 bk1 ksk1 fs_1 ctIn1).toList.map lweCtResidues ∧
-    (∀ ct0 : Ciphertext 2 0,
-      sampleExtractAtResidues 2 0 1 (ctResidues ct0) =
-        lweCtResidues ⟨Cslib.rotMatrix ct0.mask.coeffs ⟨1, by decide⟩,
-          ct0.body.coeffs ⟨1, by decide⟩⟩) ∧
-    (∀ ct1 : Ciphertext 1 0,
-      sampleExtractAtResidues 1 0 0 (ctResidues ct1) =
-        lweCtResidues ⟨Cslib.rotMatrix ct1.mask.coeffs ⟨0, by decide⟩,
-          ct1.body.coeffs ⟨0, by decide⟩⟩) ∧
     manyLUTTestPolyResidues 1 (manyLUTTablesResidues fs1) =
       polyResidues (manyLUTTestPoly 1 fs1).coeffs ∧
-    sampleExtractAtResidues 2 0 0 (ctResidues ctSep) ≠
-      lweCtResidues ⟨Cslib.rotMatrix ctSep.mask.coeffs ⟨0, by decide⟩,
-        ctSep.body.coeffs ⟨0, by decide⟩⟩ ∧
     pbsManyLUTResidues 1 0 0 0 0 0 (bkResidues bk0) (lweKSKResidues ksk0)
         (manyLUTTablesResidues fs1) (lweCtResidues ctIn0) ≠
       (pbsManyLUT 0 0 1 bk0 ksk0 fs1 ctIn0).toList.map lweCtResidues := by
-  intro ctSep fs1 bk0 ksk0 ctIn0 bk17 ksk17 fs17 bk3 ksk3 fs3 fs3_17 bk1 ksk1 fs_1 ctIn1
+  intro fs1 bk0 ksk0 ctIn0 bk17 ksk17 fs17 bk3 ksk3 fs3 fs3_17 bk1 ksk1 fs_1 ctIn1
   refine ⟨pbsManyLUTResidues_eq 0 0 (fun h => absurd h (by decide))
       (Fin.elim0 : Fin 0 → RGSWCiphertext 4 0 0) ⟨fun _ r => r.elim0⟩ (fun r => r.elim0)
       ⟨Fin.elim0, 0⟩,
@@ -471,33 +376,26 @@ private example :
     pbsManyLUTResidues_eq 0 0 (fun _ _ _ => by decide) bk17 ksk17 fs3_17 ⟨Fin.elim0, 0⟩,
     pbsManyLUTResidues_eq 0 0 (fun _ _ _ => by decide) bk17 ksk17 fs17 ⟨Fin.elim0, 0⟩,
     pbsManyLUTResidues_eq 0 0 (fun _ _ _ => by decide) bk1 ksk1 fs_1 ctIn1,
-    fun ct0 => sampleExtractAtResidues_eq ⟨1, by decide⟩ (fun h => absurd h (by decide)) ct0,
-    fun ct1 => sampleExtractAtResidues_eq ⟨0, by decide⟩ (fun h => absurd h (by decide)) ct1,
-    manyLUTTestPolyResidues_eq fs1, ?_, ?_⟩
-  · intro h
-    have hm := congrArg (fun p => p.1.getD 1 0) h
-    simp only [sampleExtractAtResidues, ctResidues, lweCtResidues, polyResidues, ctSep] at hm
-    revert hm
+    manyLUTTestPolyResidues_eq fs1, ?_⟩
+  intro h
+  have hb := congrArg (fun l => (l.getD 0 ([], 0)).2) h
+  have hlhs : ((pbsManyLUTResidues 1 0 0 0 0 0 (bkResidues bk0) (lweKSKResidues ksk0)
+      (manyLUTTablesResidues fs1) (lweCtResidues ctIn0)).getD 0 ([], 0)).2 = 0 := by
+    simp [pbsManyLUTResidues, blindRotateResidues, blindRotateAccResidues,
+      sampleExtractAtResidues, lweKeySwitchResidues, manyLUTTablesResidues]
+  have hrhs : (((pbsManyLUT 0 0 1 bk0 ksk0 fs1 ctIn0).toList.map lweCtResidues).getD 0
+      ([], 0)).2 = 1 := by
+    rw [pbsManyLUT, dite_eq_left (by decide)]
+    simp only [Vector.toList_ofFn, List.map_ofFn, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
+      Nat.one_pos, ↓reduceDIte, Option.getD_some, Function.comp_def, materializeLWECt_eq,
+      materializeCiphertext_eq, lweCtResidues, lweKeySwitch_body, Finset.univ_eq_empty,
+      Finset.sum_empty, blindRotate_eq, Fin.foldl_zero, Ciphertext.mulConst,
+      manyLUTTestPoly, materializePoly_eq, fs1, lweModSwitch_body, ctIn0,
+      Nat.div_self Nat.one_pos, mul_one,
+      show ZMod.modulusSwitch 2 (0 : ZMod 0) = 0 by
+        simp [ZMod.modulusSwitch]]
     decide
-  · intro h
-    have hb := congrArg (fun l => (l.getD 0 ([], 0)).2) h
-    have hlhs : ((pbsManyLUTResidues 1 0 0 0 0 0 (bkResidues bk0) (lweKSKResidues ksk0)
-        (manyLUTTablesResidues fs1) (lweCtResidues ctIn0)).getD 0 ([], 0)).2 = 0 := by
-      simp [pbsManyLUTResidues, blindRotateResidues, blindRotateAccResidues,
-        sampleExtractAtResidues, lweKeySwitchResidues, manyLUTTablesResidues]
-    have hrhs : (((pbsManyLUT 0 0 1 bk0 ksk0 fs1 ctIn0).toList.map lweCtResidues).getD 0
-        ([], 0)).2 = 1 := by
-      rw [pbsManyLUT, dite_eq_left (by decide)]
-      simp only [Vector.toList_ofFn, List.map_ofFn, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
-        Nat.one_pos, ↓reduceDIte, Option.getD_some, Function.comp_def, materializeLWECt_eq,
-        materializeCiphertext_eq, lweCtResidues, lweKeySwitch_body, Finset.univ_eq_empty,
-        Finset.sum_empty, blindRotate_eq, Fin.foldl_zero, Ciphertext.mulConst,
-        manyLUTTestPoly, materializePoly_eq, fs1, lweModSwitch_body, ctIn0,
-        Nat.div_self Nat.one_pos, mul_one,
-        show ZMod.modulusSwitch 2 (0 : ZMod 0) = 0 by
-          simp [ZMod.modulusSwitch]]
-      decide
-    rw [hlhs, hrhs] at hb
-    exact absurd hb (by decide)
+  rw [hlhs, hrhs] at hb
+  exact absurd hb (by decide)
 
 end Cslib.Crypto.RLWE.TFHE
