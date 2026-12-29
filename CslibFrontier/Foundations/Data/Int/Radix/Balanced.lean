@@ -218,13 +218,9 @@ theorem intDecomp_one_base :
 
 private theorem geom_step_eq {B : ℕ} (hB : 2 ≤ B) (r : ℕ) :
     1 + B * ((B ^ r - 1) / (B - 1)) = (B ^ (r + 1) - 1) / (B - 1) := by
-  have hd (n : ℕ) : B - 1 ∣ B ^ n - 1 := by simpa using Nat.sub_dvd_pow_sub_pow B 1 n
-  apply Nat.eq_of_mul_eq_mul_left (by omega : 0 < B - 1)
-  rw [Nat.mul_div_cancel' (hd (r + 1)), mul_add, mul_one, ← mul_assoc, mul_comm (B - 1) B,
-    mul_assoc, Nat.mul_div_cancel' (hd r)]
-  zify [Nat.one_le_pow r B (by omega), Nat.one_le_pow (r + 1) B (by omega), show 1 ≤ B by omega]
-  rw [pow_succ']
-  linear_combination
+  rw [← Nat.geomSum_eq hB, ← Nat.geomSum_eq hB, Finset.sum_range_succ', pow_zero, add_comm,
+    Finset.mul_sum]
+  simp only [pow_succ']
 
 private theorem valMinAbs_step_eq_ediv_add (B : ℕ) (x : ℤ) :
     (x - (x : ZMod B).valMinAbs) / (B : ℤ) = (x + (((B - 1) / 2 : ℕ) : ℤ)) / (B : ℤ) := by

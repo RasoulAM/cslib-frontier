@@ -72,10 +72,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.negResidues_polyResidues`, `Cslib.Crypto.RLWE.padResidues_polyResidues`,
-  `Cslib.Crypto.RLWE.kskResidues_map_fst`, `Cslib.Crypto.RLWE.kskResidues_map_snd`,
-  `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`: residue-list projection and inner-product
-  lemmas reused by key-switching realizations.
 * `Cslib.Crypto.RLWE.polyDecompResidues_eq`, `Cslib.Crypto.RLWE.ctAddResidues_eq`,
   `Cslib.Crypto.RLWE.ctSubResidues_eq`, `Cslib.Crypto.RLWE.ctNegResidues_eq`,
   `Cslib.Crypto.RLWE.ctMulConstResidues_eq`, `Cslib.Crypto.RLWE.keySwitchWithResidues_eq`,
@@ -98,6 +94,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.computableInPolyTime_rgswExternalProductResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`:
   uniform polynomial-time Turing machine witnesses.
+* `Cslib.Crypto.RLWE.polyResidues_zero`, `Cslib.Crypto.RLWE.negResidues_polyResidues`,
+  `Cslib.Crypto.RLWE.padResidues_polyResidues`, `Cslib.Crypto.RLWE.kskResidues_map_fst`,
+  `Cslib.Crypto.RLWE.kskResidues_map_snd`, `Cslib.Crypto.RLWE.negacyclicInnerResidues_castPoly`,
+  `Cslib.Crypto.RLWE.galoisAutomorphResidues_mod_polyResidues`: auxiliary residue-list projection,
+  inner-product, and reduced-exponent automorphism lemmas reused by key-switching realizations.
 
 ## References
 
@@ -267,12 +268,16 @@ dropped by the inner product zip. -/
 
 /-! ### Exact Semantic Equivalences -/
 
+/-- `List.replicate d 0` is the canonical residue representation of the zero polynomial over
+`ZMod q`. -/
+theorem polyResidues_zero {d q : ℕ} :
+    List.replicate d 0 = polyResidues (0 : Fin d → ZMod q) :=
+  List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
+
 /-- Subtracting `polyResidues f` from `List.replicate d 0` modulo `q` equals `polyResidues (-f)`. -/
 theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :
     subResidues q (List.replicate d 0) (polyResidues f) = polyResidues (-f) := by
-  have hzero : List.replicate d 0 = polyResidues (0 : Fin d → ZMod q) := by
-    apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
-  rw [hzero, subResidues_polyResidues, zero_sub]
+  rw [polyResidues_zero (q := q), subResidues_polyResidues, zero_sub]
 
 /-- `padResidues` is the identity on canonical `polyResidues f` for every modulus `q : ℕ`. -/
 theorem padResidues_polyResidues {d q : ℕ} (f : Fin d → ZMod q) :
@@ -396,13 +401,11 @@ theorem relinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitchKe
     (qct : QuadCiphertext (ZMod q) d) :
     relinResidues d q b ℓ (kskResidues rlk) (quadCtResidues qct) =
       ctResidues (relin b ℓ rlk qct) := by
-  have hzero : List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs := by
-    apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
   have hneg : subResidues q (List.replicate d 0) (padResidues d q (polyResidues qct.c1.coeffs)) =
       polyResidues (-qct.c1).coeffs := by
     rw [padResidues_polyResidues, negResidues_polyResidues, Negacyclic.coeffs_neg]
   have hks := keySwitchResidues_eq b rlk ⟨qct.c2, 0⟩
-  simp only [ctResidues, ← hzero] at hks
+  simp only [ctResidues, Negacyclic.coeffs_zero, ← polyResidues_zero (q := q)] at hks
   rw [relinResidues, quadCtResidues, hneg, padResidues_polyResidues, hks, relin]
   exact ctSubResidues_eq ⟨-qct.c1, qct.c0⟩ (keySwitch b ℓ rlk ⟨qct.c2, 0⟩)
 
@@ -412,6 +415,18 @@ theorem mulRelinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitc
     mulRelinResidues d q b ℓ (kskResidues rlk) (ctResidues ct₁) (ctResidues ct₂) =
       ctResidues (mulRelin b ℓ rlk ct₁ ct₂) := by
   rw [mulRelinResidues, ctTensorResidues_eq, relinResidues_eq, mulRelin]
+
+/-- `galoisAutomorphResidues` with exponent reduced modulo `2 * (d + 1)` agrees with
+`galoisAutomorph` on canonical residue lists. -/
+theorem galoisAutomorphResidues_mod_polyResidues {d q : ℕ} [NeZero q] (g : ℕ) (hg : Odd g)
+    (p : Negacyclic (ZMod q) (d + 1)) :
+    galoisAutomorphResidues (d + 1) q (g % (2 * (d + 1))) (polyResidues p.coeffs) =
+      polyResidues (galoisAutomorph g hg p).coeffs := by
+  have hg' : Odd (g % (2 * (d + 1))) := by
+    rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
+    exact Nat.odd_iff.mp hg
+  rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
+    galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
 
 /-- `automorphKeySwitchResidues` agrees with `automorphKeySwitch` on canonical residue lists. -/
 theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : ℕ) (hk : Odd k)
@@ -423,15 +438,8 @@ theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : 
     simp [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues, ctResidues,
       polyResidues, padResidues, negacyclicInnerResidues, subResidues]
   | succ d =>
-    have hk' : Odd (k % (2 * (d + 1))) := by
-      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
-      exact Nat.odd_iff.mp hk
-    have hgal (p : Negacyclic (ZMod q) (d + 1)) :
-        galoisAutomorphResidues (d + 1) q (k % (2 * (d + 1))) (polyResidues p.coeffs) =
-          polyResidues (galoisAutomorph k hk p).coeffs := by
-      rw [galoisAutomorphResidues_polyResidues (k % (2 * (d + 1))) hk',
-        galoisAutomorph_congr hk' hk (Nat.mod_mod k (2 * (d + 1)))]
-    simp only [automorphKeySwitchResidues, Nat.succ_ne_zero, ↓reduceIte, ctResidues, hgal]
+    simp only [automorphKeySwitchResidues, Nat.succ_ne_zero, ↓reduceIte, ctResidues,
+      galoisAutomorphResidues_mod_polyResidues k hk]
     exact keySwitchResidues_eq b ksk (ct.mapAut k hk)
 
 /-- `rgswExternalProductResidues` agrees with `rgswExternalProduct` on canonical residue lists. -/
