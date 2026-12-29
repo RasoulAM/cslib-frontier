@@ -33,8 +33,10 @@ and finite set systems `F : m → Finset n`:
 
 ## Main results
 
-* `Cslib.Combinatorics.Discrepancy.colorDiscrepancy_add_le`: subadditivity of `ℓ∞`-coloring
-  discrepancy (`colorDiscrepancy A (χ₁ + χ₂) ≤ colorDiscrepancy A χ₁ + colorDiscrepancy A χ₂`).
+* `Cslib.Combinatorics.Discrepancy.colorDiscrepancy_add_le`,
+  `Cslib.Combinatorics.Discrepancy.colorDiscrepancy_submatrix_le`,
+  `Cslib.Combinatorics.Discrepancy.sum_sq_mulVec_le_card_mul_sq_colorDiscrepancy`: subadditivity,
+  submatrix/reindexing monotonicity, and squared `ℓ₂` row-sum bound for `ℓ∞`-coloring discrepancy.
 * `Cslib.Combinatorics.Discrepancy.matrixDiscrepancy_nonneg`,
   `Cslib.Combinatorics.Discrepancy.exists_coloring_eq_matrixDiscrepancy`,
   `Cslib.Combinatorics.Discrepancy.matrixDiscrepancy_le_iff`,
@@ -108,6 +110,20 @@ theorem abs_sum_mul_le_colorDiscrepancy (A : Matrix m n ℝ) (χ : n → ℝ) (i
   rw [dite_eq_left hm]
   exact Finset.le_sup' (f := fun i => |∑ j : n, A i j * χ j|) (mem_univ i)
 
+/-- The squared `ℓ₂` norm of the row sums `A *ᵥ χ` is at most
+`|m| * (colorDiscrepancy A χ) ^ 2`. -/
+theorem sum_sq_mulVec_le_card_mul_sq_colorDiscrepancy (A : Matrix m n ℝ) (χ : n → ℝ) :
+    ∑ i : m, (A.mulVec χ i) ^ 2 ≤ (Fintype.card m : ℝ) * colorDiscrepancy A χ ^ 2 := by
+  calc ∑ i : m, (A.mulVec χ i) ^ 2
+      ≤ ∑ _i : m, colorDiscrepancy A χ ^ 2 := Finset.sum_le_sum fun i _ => by
+        have h1 : |A.mulVec χ i| ≤ colorDiscrepancy A χ :=
+          abs_sum_mul_le_colorDiscrepancy A χ i
+        have h2 : |A.mulVec χ i| ^ 2 ≤ colorDiscrepancy A χ ^ 2 :=
+          pow_le_pow_left₀ (abs_nonneg _) h1 2
+        rwa [sq_abs] at h2
+    _ = (Fintype.card m : ℝ) * colorDiscrepancy A χ ^ 2 := by
+        rw [Finset.sum_const, card_univ, nsmul_eq_mul]
+
 theorem colorDiscrepancy_le_iff (A : Matrix m n ℝ) (χ : n → ℝ) {B : ℝ} :
     colorDiscrepancy A χ ≤ B ↔ 0 ≤ B ∧ ∀ i : m, |∑ j : n, A i j * χ j| ≤ B := by
   constructor
@@ -131,6 +147,21 @@ theorem colorDiscrepancy_add_le (A : Matrix m n ℝ) (χ₁ χ₂ : n → ℝ) :
   rw [hsum]
   exact (abs_add_le _ _).trans (add_le_add
     (abs_sum_mul_le_colorDiscrepancy A χ₁ i) (abs_sum_mul_le_colorDiscrepancy A χ₂ i))
+
+/-- Reindexing rows by `f : m' → m` and columns by an equivalence `e₂ : n' ≃ n` cannot increase
+`colorDiscrepancy`. -/
+theorem colorDiscrepancy_submatrix_le {m' n' : Type*} [Fintype m'] [Fintype n']
+    (A : Matrix m n ℝ) (f : m' → m) (e₂ : n' ≃ n) (χ : n → ℝ) :
+    colorDiscrepancy (A.submatrix f e₂) (χ ∘ e₂) ≤ colorDiscrepancy A χ := by
+  rw [colorDiscrepancy_le_iff]
+  refine ⟨colorDiscrepancy_nonneg A χ, fun i' => ?_⟩
+  have hrow :
+      ∑ j', A.submatrix f e₂ i' j' * (χ ∘ e₂) j' = ∑ j, A (f i') j * χ j := by
+    have hcomp : (χ ∘ e₂) ∘ e₂.symm = χ := funext fun j => congrArg χ (e₂.apply_symm_apply j)
+    simpa only [Matrix.mulVec, dotProduct, Function.comp_apply, hcomp] using
+      congrFun (Matrix.submatrix_mulVec_equiv A (χ ∘ e₂) f e₂) i'
+  rw [hrow]
+  exact abs_sum_mul_le_colorDiscrepancy A χ (f i')
 
 theorem matrixDiscrepancy_nonneg [DecidableEq n] (A : Matrix m n ℝ) : 0 ≤ matrixDiscrepancy A := by
   unfold matrixDiscrepancy
@@ -166,45 +197,26 @@ theorem matrixDiscrepancy_le_iff [DecidableEq n] (A : Matrix m n ℝ) {B : ℝ} 
     exact (matrixDiscrepancy_le_colorDiscrepancy A x).trans
       ((colorDiscrepancy_le_iff A _).2 ⟨hB, hi⟩)
 
+private theorem matrixDiscrepancy_submatrix_le {m' n' : Type*} [Fintype m'] [Fintype n']
+    [DecidableEq n] [DecidableEq n'] (A : Matrix m n ℝ) (f : m' → m) (e₂ : n' ≃ n) :
+    matrixDiscrepancy (A.submatrix f e₂) ≤ matrixDiscrepancy A := by
+  obtain ⟨x, hx⟩ := exists_coloring_eq_matrixDiscrepancy A
+  calc matrixDiscrepancy (A.submatrix f e₂)
+      ≤ colorDiscrepancy (A.submatrix f e₂) ((fun j => if x j then 1 else -1) ∘ e₂) :=
+        matrixDiscrepancy_le_colorDiscrepancy _ (x ∘ e₂)
+    _ ≤ colorDiscrepancy A (fun j => if x j then 1 else -1) :=
+        colorDiscrepancy_submatrix_le A f e₂ _
+    _ = matrixDiscrepancy A := hx
+
 /-- Reindexing rows and columns by equivalences preserves `matrixDiscrepancy`. -/
 theorem matrixDiscrepancy_submatrix_equiv {m' n' : Type*} [Fintype m'] [Fintype n']
     [DecidableEq n] [DecidableEq n'] (A : Matrix m n ℝ) (e₁ : m' ≃ m) (e₂ : n' ≃ n) :
     matrixDiscrepancy (A.submatrix e₁ e₂) = matrixDiscrepancy A := by
-  have hcol (x : n → Bool) :
-      colorDiscrepancy (A.submatrix e₁ e₂) (fun j => if x (e₂ j) then 1 else -1) =
-        colorDiscrepancy A (fun j => if x j then 1 else -1) := by
-    apply le_antisymm
-    · rw [colorDiscrepancy_le_iff]
-      refine ⟨colorDiscrepancy_nonneg A _, fun i => ?_⟩
-      have hsum : ∑ j : n', A.submatrix e₁ e₂ i j * (if x (e₂ j) then (1 : ℝ) else -1) =
-          ∑ j : n, A (e₁ i) j * (if x j then (1 : ℝ) else -1) :=
-        Equiv.sum_comp e₂ fun j => A (e₁ i) j * (if x j then (1 : ℝ) else -1)
-      rw [hsum]
-      exact abs_sum_mul_le_colorDiscrepancy A _ (e₁ i)
-    · rw [colorDiscrepancy_le_iff]
-      refine ⟨colorDiscrepancy_nonneg _ _, fun i => ?_⟩
-      have hsum : ∑ j : n, A i j * (if x j then (1 : ℝ) else -1) =
-          ∑ j : n', A.submatrix e₁ e₂ (e₁.symm i) j * (if x (e₂ j) then (1 : ℝ) else -1) := by
-        simpa only [Matrix.submatrix_apply, Equiv.apply_symm_apply] using
-          (Equiv.sum_comp e₂ fun j => A i j * (if x j then (1 : ℝ) else -1)).symm
-      rw [hsum]
-      exact abs_sum_mul_le_colorDiscrepancy (A.submatrix e₁ e₂) _ (e₁.symm i)
-  apply le_antisymm
-  · obtain ⟨x, hx⟩ := exists_coloring_eq_matrixDiscrepancy A
-    calc matrixDiscrepancy (A.submatrix e₁ e₂)
-        ≤ colorDiscrepancy (A.submatrix e₁ e₂) (fun j => if x (e₂ j) then 1 else -1) :=
-          matrixDiscrepancy_le_colorDiscrepancy _ (fun j => x (e₂ j))
-      _ = colorDiscrepancy A (fun j => if x j then 1 else -1) := hcol x
-      _ = matrixDiscrepancy A := hx
-  · obtain ⟨x', hx'⟩ := exists_coloring_eq_matrixDiscrepancy (A.submatrix e₁ e₂)
-    calc matrixDiscrepancy A
-        ≤ colorDiscrepancy A (fun j => if x' (e₂.symm j) then 1 else -1) :=
-          matrixDiscrepancy_le_colorDiscrepancy A (fun j => x' (e₂.symm j))
-      _ = colorDiscrepancy (A.submatrix e₁ e₂)
-            (fun j => if x' (e₂.symm (e₂ j)) then 1 else -1) := (hcol _).symm
-      _ = colorDiscrepancy (A.submatrix e₁ e₂) (fun j => if x' j then 1 else -1) := by
-          simp only [Equiv.symm_apply_apply]
-      _ = matrixDiscrepancy (A.submatrix e₁ e₂) := hx'
+  refine le_antisymm (matrixDiscrepancy_submatrix_le A e₁ e₂) ?_
+  have hback : (A.submatrix e₁ e₂).submatrix e₁.symm e₂.symm = A := by
+    ext i j
+    simp only [Matrix.submatrix_apply, Equiv.apply_symm_apply]
+  simpa only [hback] using matrixDiscrepancy_submatrix_le (A.submatrix e₁ e₂) e₁.symm e₂.symm
 
 theorem matrixDiscrepancy_submatrix_le_hereditaryDiscrepancy [DecidableEq n]
     (A : Matrix m n ℝ) (J : Finset n) :
@@ -214,16 +226,9 @@ theorem matrixDiscrepancy_submatrix_le_hereditaryDiscrepancy [DecidableEq n]
 
 theorem matrixDiscrepancy_le_hereditaryDiscrepancy [DecidableEq n] (A : Matrix m n ℝ) :
     matrixDiscrepancy A ≤ hereditaryDiscrepancy A := by
-  let U : Finset n := Finset.univ
-  let eU : U ≃ n :=
-    { toFun := Subtype.val
-      invFun := fun j => ⟨j, mem_univ j⟩
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  have heq : matrixDiscrepancy (A.submatrix id (Subtype.val : U → n)) = matrixDiscrepancy A :=
-    matrixDiscrepancy_submatrix_equiv A (Equiv.refl m) eU
-  rw [← heq]
-  exact matrixDiscrepancy_submatrix_le_hereditaryDiscrepancy A U
+  rw [← matrixDiscrepancy_submatrix_equiv A (Equiv.refl m)
+    (Equiv.subtypeUnivEquiv Finset.mem_univ)]
+  exact matrixDiscrepancy_submatrix_le_hereditaryDiscrepancy A Finset.univ
 
 theorem hereditaryDiscrepancy_nonneg [DecidableEq n] (A : Matrix m n ℝ) :
     0 ≤ hereditaryDiscrepancy A :=
