@@ -575,7 +575,7 @@ theorem isClosed_slepianWolfRegion [Finite α] [Finite β] (p : PMF (α × β)) 
 
 /-- An `EReal`-valued `limsup` of a real-valued family is at most a finite real `R` iff the values
 are eventually at most `R + ε` for every `ε > 0`. -/
-private theorem limsup_coe_le_iff {ι : Type*} {l : Filter ι} (u : ι → ℝ) (R : ℝ) :
+theorem limsup_coe_le_iff {ι : Type*} {l : Filter ι} (u : ι → ℝ) (R : ℝ) :
     Filter.limsup (fun i => (u i : EReal)) l ≤ (R : EReal) ↔
       ∀ ε : ℝ, 0 < ε → ∀ᶠ i in l, u i ≤ R + ε := by
   rw [Filter.limsup_le_iff']
