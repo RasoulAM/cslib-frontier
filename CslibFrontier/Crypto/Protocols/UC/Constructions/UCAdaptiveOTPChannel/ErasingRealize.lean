@@ -982,17 +982,7 @@ theorem close_bhOTPChannel_fsmt_compAdaptiveSim_of_ddh (F : DecodablePrimeOrderG
     Computational.Close
       (adaptiveExec .adaptive (bhOTPChannel F d) A Z)
       (adaptiveExec .adaptive (fsmtGroupAdaptive F d)
-        (compAdaptiveSim (bhOTPSim F d A.initial) A) Z) := by
-  obtain ⟨cap, hcapPoly, hreach⟩ := hcap
-  have hAZ : IsOraclePPTOn encEnvParam encBool fun e =>
-      ProbOracleComp.lowerWith bhDummyInterface e.replyBound
-        (absorbAdaptiveAdversary A Z e.secParam e.aux) :=
-    Machine.isOraclePPTOn_lowerWith_link_of_reachable hZ
-      (hA.liftRight (iL := bhAdaptivePartyInterface)) ∅ cap hcapPoly hreach
-  intro draw hdraw
-  dsimp only [Computational.sampled]
-  simp_rw [adaptiveExec_eq_adaptiveExec_dummy .adaptive (bhOTPChannel F d) A Z,
-    adaptiveExec_compAdaptiveSim .adaptive (fsmtGroupAdaptive F d) (bhOTPSim F d A.initial) A Z]
-  exact close_bhOTPChannel_fsmt_of_ddh F (C₀ := A.initial) hddh hAZ draw hdraw
+        (compAdaptiveSim (bhOTPSim F d A.initial) A) Z) :=
+  close_compAdaptiveSim_of_dummy hA hZ hcap (close_bhOTPChannel_fsmt_of_ddh F hddh)
 
 end Cslib.Crypto.Protocols.UC

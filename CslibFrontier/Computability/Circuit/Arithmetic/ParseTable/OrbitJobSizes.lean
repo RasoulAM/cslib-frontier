@@ -33,6 +33,12 @@ of its encoded lane data, terms for the claim and the halo, two bits per receive
 (`NativeLocalJob.length_eLocalJob_orbit_le`). So the encoded job is bounded by its encoded base, a
 bound on the window records and the number of received bits, uniformly in the terminal position,
 the layout bits, the guess bits and the claim (`NativeLocalJob.length_eLocalJob_orbitLocalJob_le`).
+The bound is the function `NativeLocalJob.orbitJobLength` of these quantities.
+
+## Main definitions
+
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.orbitJobLength`: the bound on the length of
+  an encoded issued job.
 
 ## Main results
 
@@ -104,6 +110,18 @@ open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables
 open Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock
 open CompressorClaims
 
+/-- **The bound on an issued job**, at depth `depth` and public widths from `Wd`, for an encoded
+base of at most `baseMax` bits, `h` input lanes, window records of at most `Bwin` bits, a claim of
+`card` words of `digits` bits and `recvLen` received bits: four times `baseMax`, plus
+`2 * (2 * h + 1 + divisor T.degrees ^ depth * (2 * Bwin + 3))` bits for the lane data,
+`4 * (card * (2 * digits + 1))` for the claim, `4 * (unionLengthBound T T.fieldGrowth depth Wd * 3)`
+for the halo, two bits per received bit and `9` more. -/
+@[expose] def orbitJobLength {K D : Type} [Fintype D] (T : BlockTables K D)
+    (depth Wd baseMax h Bwin card digits recvLen : ℕ) : ℕ :=
+  4 * baseMax + 2 * (2 * h + 1 + BinaryLane.divisor T.degrees ^ depth * (2 * Bwin + 3)) +
+    4 * (card * (2 * digits + 1)) + 4 * (unionLengthBound T T.fieldGrowth depth Wd * 3) +
+    2 * recvLen + 9
+
 variable {K D : Type} [CommSemiring K] [Fintype D] [DecidableEq D]
   {T : BlockTables K D} {v : T.Valid} (e : D ≃ Fin (Fintype.card D)) {card : ℕ}
   (scalar : Fin card → K) {r depth k : ℕ}
@@ -145,11 +163,8 @@ theorem length_eLocalJob_orbit_le (st : LocalJobStatic) {Wd : ℕ}
 /-- **The length of an issued job.** If the window record of every lane `ℓ < 2 ^ h`, for
 `h = T.inputLanes r depth` input lanes, encodes in at most `Bwin` bits, then the job
 `orbitLocalJob` at every terminal position `x`, for every layout `lam`, guess bits `c`, received
-bits `recv` and claim `claim` of `card` words of `digits` bits, encodes in at most four times its
-encoded base, plus `2 * (2 * h + 1 + divisor T.degrees ^ depth * (2 * Bwin + 3))` bits for the
-lane data, `4 * (card * (2 * digits + 1))` for the claim,
-`4 * (unionLengthBound T T.fieldGrowth depth Wd * 3)` for the halo, two bits per received bit and
-`9` more. -/
+bits `recv` and claim `claim` of `card` words of `digits` bits, encodes in at most
+`orbitJobLength` of its encoded base length, `h`, `Bwin`, `card`, `digits` and `recv.length`. -/
 theorem length_eLocalJob_orbitLocalJob_le (rep : List (List Bool) → I)
     (emit : EventOutput.Family) (addr : PublicWiring.AddressFamily)
     (sel : PublicWiring.SelectFamily) (cmp : RowAdjacency.Family)
@@ -169,11 +184,8 @@ theorem length_eLocalJob_orbitLocalJob_le (rep : List (List Bool) → I)
     let job := orbitLocalJob e scalar fixed rep emit addr sel cmp family alu w n t p pc
       origStartRow adviceV dst checker innerProcessor Wd root m padded qDir R wc sz low clock kBus
       mLit startRow ν lam c x recv claim
-    (eLocalJob job).length ≤ 4 * (eLocalJobBase job.static.base).length +
-      2 * (2 * T.inputLanes r depth + 1 +
-        BinaryLane.divisor T.degrees ^ depth * (2 * Bwin + 3)) +
-      4 * (card * (2 * digits + 1)) + 4 * (unionLengthBound T T.fieldGrowth depth Wd * 3) +
-      2 * recv.length + 9 := by
+    (eLocalJob job).length ≤ orbitJobLength T depth Wd (eLocalJobBase job.static.base).length
+      (T.inputLanes r depth) Bwin card digits recv.length := by
   intro job
   have hJob := length_eLocalJob_orbit_le e (L := L) job.static c x recv claim
   have hLane := length_eLocalJobLane_le job.static.lane (W := Bwin) fun y hy => by
@@ -184,7 +196,7 @@ theorem length_eLocalJob_orbitLocalJob_le (rep : List (List Bool) → I)
     simpa only [List.length_zipWith, List.length_ofFn] using min_le_right _ _
   have hSeeds := length_getD_orbitSeedTable_le (laneOrders canonicalOrders) scalar fixed x.1
     (BitString.lsbValue lam.flatten)
-  simp only [job, orbitLocalJob, orbitLocalJobLane, List.length_ofFn,
+  simp only [job, orbitLocalJob, orbitLocalJobLane, orbitJobLength, List.length_ofFn,
     List.length_map] at hJob hLane ⊢
   have := Nat.mul_le_mul_right (2 * Bwin + 3) hSeeds
   omega

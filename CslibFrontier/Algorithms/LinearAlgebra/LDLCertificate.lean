@@ -367,21 +367,26 @@ theorem isShape_rowsMap₂ [Zero α] [Zero β] (f : α → β → γ) (m n : ℕ
 
 end ListOps
 
-/-- A list of `n₁` entries padded with `n₂` zeros reads as the vector `(v, 0)`, with the first
-`n₁` coordinates first. -/
-theorem ofList_append_replicate_zero {n₁ n₂ : ℕ} {l : List ℚ} (hl : l.length = n₁) :
-    ofList (n₁ + n₂) (l ++ List.replicate n₂ 0) =
-      Sum.elim (ofList n₁ l) 0 ∘ finSumFinEquiv.symm := by
+/-- A list of `n₁` entries followed by another list reads as the pair of the two vectors, with the
+first `n₁` coordinates first. -/
+theorem ofList_append {n₁ n₂ : ℕ} {l : List ℚ} (hl : l.length = n₁) (l' : List ℚ) :
+    ofList (n₁ + n₂) (l ++ l') = Sum.elim (ofList n₁ l) (ofList n₂ l') ∘ finSumFinEquiv.symm := by
   funext i
   obtain ⟨s, rfl⟩ := finSumFinEquiv.surjective i
   simp only [Function.comp_apply, Equiv.symm_apply_apply]
   rcases s with a | b
   · rw [Sum.elim_inl, ofList_apply, ofList_apply, finSumFinEquiv_apply_left, Fin.val_castAdd,
       List.getD_append _ _ _ _ (by omega)]
-  · rw [Sum.elim_inr, Pi.zero_apply, ofList_apply, finSumFinEquiv_apply_right, Fin.val_natAdd,
-      List.getD_append_right _ _ _ _ (by omega)]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]
-    split <;> rfl
+  · rw [Sum.elim_inr, ofList_apply, ofList_apply, finSumFinEquiv_apply_right, Fin.val_natAdd,
+      List.getD_append_right _ _ _ _ (by omega), hl, Nat.add_sub_cancel_left]
+
+/-- A list of `n₁` entries padded with `n₂` zeros reads as the vector `(v, 0)`, with the first
+`n₁` coordinates first. -/
+theorem ofList_append_replicate_zero {n₁ n₂ : ℕ} {l : List ℚ} (hl : l.length = n₁) :
+    ofList (n₁ + n₂) (l ++ List.replicate n₂ 0) =
+      Sum.elim (ofList n₁ l) 0 ∘ finSumFinEquiv.symm := by
+  rw [ofList_append hl, show ofList n₂ (List.replicate n₂ (0 : ℚ)) = 0 from
+    funext fun i => by simp [ofList_apply, List.getD_eq_getElem?_getD]]
 
 /-! ### Integer scaling of rational rows -/
 

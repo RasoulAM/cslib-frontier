@@ -62,6 +62,10 @@ canonical incomplete-list stable-matching lattice
   Tamari rotation order, and `n`-node full binary trees.
 * `Cslib.Combinatorics.TamariLatticeAndStableRoommates.IsTamariBracketVec`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.TamariBracketVec`,
+  `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketMeet`,
+  `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketMeetImpl`,
+  `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketJoin`,
+  `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketJoinImpl`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.tamariBracketCode`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.treeToBracketVec`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketVecToTree`,
@@ -83,6 +87,9 @@ canonical incomplete-list stable-matching lattice
 
 * `Cslib.Combinatorics.TamariLatticeAndStableRoommates.card_tamariTreeOfSize`:
   `Fintype.card (TamariTreeOfSize n) = catalan n`.
+* `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketMeet_eq_bracketMeetImpl` and
+  `Cslib.Combinatorics.TamariLatticeAndStableRoommates.bracketJoin_eq_bracketJoinImpl`
+  (proved `@[csimp]` compiler replacements for materialized Tamari bracket-vector operations).
 * `Cslib.Combinatorics.TamariLatticeAndStableRoommates.tamariTreeOfSize_le_iff`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.tamariBracketVec_le_iff`,
   `Cslib.Combinatorics.TamariLatticeAndStableRoommates.treeToBracketVec_val`,
@@ -235,15 +242,34 @@ private def bracketVecEquivFinSubtype (n : ℕ) :
     fun w => instDecidablePredIsTamariBracketVec n (fun i => (w i).val)
   Fintype.ofEquiv _ (bracketVecEquivFinSubtype n).symm
 
-/-! #### Private lattice operations on `TamariBracketVec n` -/
+/-! #### Lattice operations on `TamariBracketVec n` -/
 
-private def bracketMeet {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
+/-- Coordinatewise meet on Huang-Tamari bracket vectors. Callers should use `⊓` via
+`instLatticeTamariBracketVec`; this unexposed definition anchors the `@[csimp]` replacement. -/
+def bracketMeet {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
   ⟨fun i => min (u.val i) (w.val i),
     ⟨fun i => ⟨le_min (u.prop.1 i).1 (w.prop.1 i).1,
         lt_of_le_of_lt (min_le_left _ _) (u.prop.1 i).2⟩,
       fun i j hij hji => le_min
         ((min_le_left _ _).trans (u.prop.2 i j hij (hji.trans (min_le_left _ _))))
         ((min_le_right _ _).trans (w.prop.2 i j hij (hji.trans (min_le_right _ _))))⟩⟩
+
+/-- Compiler implementation of `bracketMeet` that materializes `min (u.val i) (w.val i)` into a
+`Vector ℕ n` via `Vector.ofFn` (one evaluation of `u.val` and `w.val` per coordinate). -/
+def bracketMeetImpl {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
+  let arr : Vector ℕ n := Vector.ofFn fun i => min (u.val i) (w.val i)
+  ⟨arr.get, by
+    have hget : arr.get = fun i => min (u.val i) (w.val i) :=
+      funext fun i => Vector.getElem_ofFn ..
+    rw [hget]
+    exact (bracketMeet u w).prop⟩
+
+/-- Proved compiler replacement of `bracketMeet` by `bracketMeetImpl`. -/
+@[csimp] theorem bracketMeet_eq_bracketMeetImpl : @bracketMeet = @bracketMeetImpl := by
+  funext n u w
+  apply Subtype.ext
+  funext i
+  exact (Vector.getElem_ofFn ..).symm
 
 private def bracketClosureStep {n : ℕ} (z : Fin n → ℕ) (i : Fin n) : ℕ :=
   if hi : i.val ≤ z i then
@@ -349,13 +375,155 @@ private theorem bracketClosureStep_iter_fixed {n : ℕ} {z : Fin n → ℕ}
   have := hgrow (n * n) le_rfl
   omega
 
-private def bracketJoin {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
+/-- Join on Huang-Tamari bracket vectors via iterated bracket closure of the pointwise maximum.
+Callers should use `⊔` via `instLatticeTamariBracketVec`; this unexposed definition anchors the
+`@[csimp]` replacement. -/
+def bracketJoin {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
   let m : Fin n → ℕ := fun i => max (u.val i) (w.val i)
   have hm : ∀ i : Fin n, i.val ≤ m i ∧ m i < n := fun i =>
     ⟨(u.prop.1 i).1.trans (le_max_left _ _), max_lt (u.prop.1 i).2 (w.prop.1 i).2⟩
   ⟨bracketClosureStep^[n * n] m,
     bracketClosureStep_fixed_isBracket (bracketClosureStep_iter_bounds hm (n * n))
       (bracketClosureStep_iter_fixed hm)⟩
+
+private def extendBracket {n : ℕ} (arr : Vector ℕ n) : ℕ → ℕ → ℕ → ℕ
+  | 0, _, cur => cur
+  | fuel + 1, j, cur =>
+      if hj : j < n then
+        if j ≤ cur then
+          let vj := arr[j]
+          if j ≤ vj then
+            extendBracket arr fuel (vj + 1) (max cur vj)
+          else
+            extendBracket arr fuel (j + 1) cur
+        else cur
+      else cur
+
+private theorem extendBracket_spec {n : ℕ} (arr : Vector ℕ n) (k : ℕ) (hk : k < n)
+    (hb : ∀ t : Fin n, t.val ≤ arr[t.val] ∧ arr[t.val] < n)
+    (hsuf : ∀ a b : Fin n, k < a.val → a ≤ b → b.val ≤ arr[a.val] → arr[b.val] ≤ arr[a.val]) :
+    ∀ (fuel j cur : ℕ),
+      k < j → cur < n → n - j ≤ fuel →
+      (∀ t : Fin n, k < t.val → t.val < j → t.val ≤ cur → arr[t.val] ≤ cur) →
+      (∀ v : TamariBracketVec n, (∀ t : Fin n, arr[t.val] ≤ v.val t) → cur ≤ v.val ⟨k, hk⟩) →
+      let r := extendBracket arr fuel j cur
+      cur ≤ r ∧ r < n ∧
+        (∀ t : Fin n, k < t.val → t.val ≤ r → arr[t.val] ≤ r) ∧
+        (∀ v : TamariBracketVec n, (∀ t : Fin n, arr[t.val] ≤ v.val t) → r ≤ v.val ⟨k, hk⟩)
+  | 0, _, _, _, hcn, hfuel, hpre, hub =>
+      ⟨le_rfl, hcn, fun t hkt htr => hpre t hkt (by omega) htr, hub⟩
+  | fuel + 1, j, cur, hkj, hcn, hfuel, hpre, hub => by
+      unfold extendBracket
+      dsimp only
+      split_ifs with hj hle hjb
+      · have hres := extendBracket_spec arr k hk hb hsuf fuel (arr[j] + 1) (max cur arr[j])
+          (by omega) (max_lt hcn (hb ⟨j, hj⟩).2) (by omega)
+          (fun t hkt htj htmax => by
+            by_cases htlt : t.val < j
+            · exact (hpre t hkt htlt (by omega)).trans (le_max_left _ _)
+            · exact (hsuf ⟨j, hj⟩ t hkj (Fin.mk_le_mk.mpr (by omega)) (by dsimp only; omega)).trans
+                (le_max_right _ _))
+          (fun v hv => max_le (hub v hv) <| (hv ⟨j, hj⟩).trans <|
+            v.prop.2 ⟨k, hk⟩ ⟨j, hj⟩ (Fin.mk_le_mk.mpr (by omega)) (hle.trans (hub v hv)))
+        exact ⟨(le_max_left _ _).trans hres.1, hres.2.1, hres.2.2.1, hres.2.2.2⟩
+      · exact absurd (hb ⟨j, hj⟩).1 hjb
+      · exact ⟨le_rfl, hcn, fun t hkt htr => hpre t hkt (by omega) htr, hub⟩
+      · exact ⟨le_rfl, hcn, fun t hkt htr => hpre t hkt (by omega) htr, hub⟩
+
+private def closeBracketDown {n : ℕ} (arr : Vector ℕ n) : (k : ℕ) → k ≤ n → Vector ℕ n
+  | 0, _ => arr
+  | k + 1, hk =>
+      let cur := extendBracket arr (n - (k + 1)) (k + 1) arr[k]
+      closeBracketDown (arr.set k cur (by omega)) k (by omega)
+
+private theorem closeBracketDown_spec {n : ℕ} :
+    ∀ (k : ℕ) (hk : k ≤ n) (arr : Vector ℕ n),
+      (∀ t : Fin n, t.val ≤ arr[t.val] ∧ arr[t.val] < n) →
+      (∀ a b : Fin n, k ≤ a.val → a ≤ b → b.val ≤ arr[a.val] → arr[b.val] ≤ arr[a.val]) →
+      let res := closeBracketDown arr k hk
+      IsTamariBracketVec n res.get ∧
+        (∀ t : Fin n, arr[t.val] ≤ res[t.val]) ∧
+        (∀ v : TamariBracketVec n, (∀ t : Fin n, arr[t.val] ≤ v.val t) →
+          ∀ t : Fin n, res[t.val] ≤ v.val t)
+  | 0, _, _, hb, hsuf =>
+      ⟨⟨hb, fun a b hab hba => hsuf a b (Nat.zero_le _) hab hba⟩,
+        fun _ => le_rfl, fun _ hv t => hv t⟩
+  | k + 1, hk, arr, hb, hsuf => by
+      have hklt : k < n := Nat.lt_of_succ_le hk
+      have hxt := extendBracket_spec arr k hklt hb (fun a b hka hab hba => hsuf a b hka hab hba)
+        (n - (k + 1)) (k + 1) arr[k] (Nat.lt_succ_self k) (hb ⟨k, hklt⟩).2 le_rfl
+        (fun _ hkt htj => by omega) (fun v hv => hv ⟨k, hklt⟩)
+      set cur := extendBracket arr (n - (k + 1)) (k + 1) arr[k]
+      set arr' := arr.set k cur hklt
+      have hget : ∀ t : Fin n, arr'[t.val] = if t.val = k then cur else arr[t.val] := fun t => by
+        simp only [arr', Vector.getElem_set, eq_comm]
+      have hb' : ∀ t : Fin n, t.val ≤ arr'[t.val] ∧ arr'[t.val] < n := fun t => by
+        rw [hget t]
+        split_ifs with htk
+        · have hk_le : k ≤ arr[k] := (hb ⟨k, hklt⟩).1
+          exact ⟨(by omega : t.val ≤ arr[k]).trans hxt.1, hxt.2.1⟩
+        · exact hb t
+      have hsuf' : ∀ a b : Fin n, k ≤ a.val → a ≤ b → b.val ≤ arr'[a.val] →
+          arr'[b.val] ≤ arr'[a.val] := fun a b hka hab hba => by
+        rw [hget a] at hba ⊢
+        rw [hget b]
+        by_cases ha : a.val = k
+        · simp only [ha, ↓reduceIte] at hba ⊢
+          by_cases hbk : b.val = k
+          · simp only [hbk, ↓reduceIte, le_rfl]
+          · simp only [hbk, ↓reduceIte]
+            exact hxt.2.2.1 b (by omega) hba
+        · have hbk : b.val ≠ k :=
+            Nat.ne_of_gt (lt_of_lt_of_le (Nat.lt_of_le_of_ne hka (Ne.symm ha)) hab)
+          simp only [ha, hbk, ↓reduceIte] at hba ⊢
+          exact hsuf a b (by omega) hab hba
+      have hres := closeBracketDown_spec k (Nat.le_of_succ_le hk) arr' hb' hsuf'
+      refine ⟨hres.1, fun t => le_trans ?_ (hres.2.1 t), fun v hv t => hres.2.2 v (fun s => ?_) t⟩
+      · rw [hget t]
+        split_ifs with htk
+        · exact (congrArg (fun i : Fin n => arr[i.val])
+            (Fin.ext htk : t = ⟨k, hklt⟩)).trans_le hxt.1
+        · exact le_rfl
+      · rw [hget s]
+        split_ifs with hsk
+        · exact (Fin.ext hsk : s = ⟨k, hklt⟩) ▸ hxt.2.2.2 v hv
+        · exact hv s
+
+/-- Compiler implementation of `bracketJoin` that materializes `max (u.val i) (w.val i)` into a
+`Vector ℕ n` via `Vector.ofFn` (one evaluation of `u.val` and `w.val` per coordinate, whose cost
+depends on the operand functions) and then runs a single right-to-left suffix closure pass
+performing `O(n)` array accesses and `Vector.set` updates on the materialized vector. -/
+def bracketJoinImpl {n : ℕ} (u w : TamariBracketVec n) : TamariBracketVec n :=
+  let init : Vector ℕ n := Vector.ofFn fun i => max (u.val i) (w.val i)
+  let res := closeBracketDown init n le_rfl
+  ⟨res.get, (closeBracketDown_spec n le_rfl init
+    (fun i => by
+      simp only [init, Vector.getElem_ofFn]
+      exact ⟨(u.prop.1 i).1.trans (le_max_left _ _), max_lt (u.prop.1 i).2 (w.prop.1 i).2⟩)
+    (fun _ _ ha => by omega)).1⟩
+
+/-- Proved compiler replacement of `bracketJoin` by `bracketJoinImpl`. -/
+@[csimp] theorem bracketJoin_eq_bracketJoinImpl : @bracketJoin = @bracketJoinImpl := by
+  funext n u w
+  let init : Vector ℕ n := Vector.ofFn fun i => max (u.val i) (w.val i)
+  have hinit : ∀ i : Fin n, init[i.val] = max (u.val i) (w.val i) := fun i =>
+    Vector.getElem_ofFn ..
+  have hspec := closeBracketDown_spec n le_rfl init
+    (fun i => by
+      rw [hinit i]
+      exact ⟨(u.prop.1 i).1.trans (le_max_left _ _), max_lt (u.prop.1 i).2 (w.prop.1 i).2⟩)
+    (fun _ _ ha => by omega)
+  apply Subtype.ext
+  funext i
+  refine le_antisymm ?_ ?_
+  · exact bracketClosureStep_iter_le_of_le (v := bracketJoinImpl u w)
+      (fun j => by
+        rw [← hinit j]
+        exact hspec.2.1 j) (n * n) i
+  · exact hspec.2.2 (bracketJoin u w)
+      (fun j => by
+        rw [hinit j]
+        exact bracketClosureStep_iter_mono (fun k => max (u.val k) (w.val k)) (n * n) j) i
 
 /-- Lattice structure on Huang–Tamari bracket vectors (coordinatewise meet and closure join). -/
 @[no_expose] instance instLatticeTamariBracketVec (n : ℕ) : Lattice (TamariBracketVec n) where

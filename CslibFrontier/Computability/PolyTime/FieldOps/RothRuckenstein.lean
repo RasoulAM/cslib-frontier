@@ -29,11 +29,15 @@ coefficient tables `List (List α)` are decoded by the shared `Cslib.FieldOps.bi
 * `Cslib.FieldOps.rrLevels`, `Cslib.FieldOps.rrRoots`: breadth-first frontier and root list over
   a candidate list `enum : List α`, built from the list primitives `isZero`, `rowIsZero`,
   `bivIsZero`, `evalZeroPoly`, `maxRowLen`, `xVal`, `stripX`, `shiftYStep`, `shiftY`, `rrStep`.
+* `Cslib.FieldOps.xValImpl`, `Cslib.FieldOps.shiftYImpl`: single-pass scan and prefix-factored
+  `@[csimp]` compiler backends for `xVal` and `shiftY`.
 * `Cslib.FieldOps.nodeEnum`: canonical candidate list `ops.node 0, ..., ops.node (q - 1)`.
 * `Cslib.FieldOps.encCoeffTable`: `encList (encList encα)` encoding of coefficient tables.
 
 ## Main results
 
+* `Cslib.FieldOps.xVal_eq_xValImpl`, `Cslib.FieldOps.shiftY_eq_shiftYImpl`: unconditional
+  `@[csimp]` refinement theorems.
 * `Cslib.FieldOps.Lawful.rrLevels_map`, `Cslib.FieldOps.Lawful.rrRoots_map`: exact correspondence
   with `Cslib.Code.RothRuckenstein.{rrLevels, rrRoots}`.
 * `Cslib.FieldOps.Lawful.length_rrLevels_le`, `Cslib.FieldOps.Lawful.length_rrRoots_le`: frontier
@@ -69,6 +73,11 @@ variable {α : Type}
 @[expose] def maxRowLen (Q : List (List α)) : ℕ :=
   Q.foldl (fun m r => max m r.length) 0
 
+private theorem le_maxRowLen_of_mem {Q : List (List α)} {r : List α} (hr : r ∈ Q) :
+    r.length ≤ maxRowLen Q := by
+  rw [maxRowLen, ← List.foldl_map]
+  exact List.le_max_of_mem (List.mem_cons_of_mem 0 (List.mem_map_of_mem hr))
+
 /-- Test whether `a : α` represents zero modulo `ops.norm`. -/
 @[expose] def isZero (ops : FieldOps α) [DecidableEq α] (a : α) : Bool :=
   decide (ops.norm a = ops.norm ops.zero)
@@ -92,6 +101,122 @@ constant term. -/
   ((List.range (maxRowLen Q)).find? fun i =>
     Q.any fun row => !ops.isZero (row.getD i ops.zero)).getD 0
 
+private def xValRow (ops : FieldOps α) [DecidableEq α] (z0 : α) :
+    List α → ℕ → Option ℕ → Option ℕ
+  | [], _, best => best
+  | a :: as, i, best =>
+    match best with
+    | some b =>
+      if b ≤ i then some b
+      else if ops.norm a = z0 then xValRow ops z0 as (i + 1) (some b)
+      else some i
+    | none =>
+      if ops.norm a = z0 then xValRow ops z0 as (i + 1) none
+      else some i
+
+private def xValRows (ops : FieldOps α) [DecidableEq α] (z0 : α) :
+    List (List α) → Option ℕ → Option ℕ
+  | [], best => best
+  | _ :: _, some 0 => some 0
+  | row :: rows, none => xValRows ops z0 rows (xValRow ops z0 row 0 none)
+  | row :: rows, some (b + 1) => xValRows ops z0 rows (xValRow ops z0 row 0 (some (b + 1)))
+
+/-- Single-pass `@[csimp]` backend for `FieldOps.xVal` that scans each row at most once up to the
+smallest nonzero column index found so far, performing at most `(Q.map List.length).sum` calls to
+`ops.norm` and equality checks (returning immediately on column `0`). -/
+def xValImpl (ops : FieldOps α) [DecidableEq α] (Q : List (List α)) : ℕ :=
+  (xValRows ops (ops.norm ops.zero) Q none).getD 0
+
+private theorem xValRow_eq (ops : FieldOps α) [DecidableEq α] (z0 : α) :
+    ∀ (row : List α) (i : ℕ) (best : Option ℕ),
+      min (α := WithTop ℕ) best
+          ((row.findIdx? fun a => !decide (ops.norm a = z0)).map (i + ·)) =
+        xValRow ops z0 row i best
+  | [], _, _ => min_eq_left (le_top (α := WithTop ℕ))
+  | a :: as, i, best => by
+    by_cases hle : ∃ b, best = some b ∧ b ≤ i
+    · obtain ⟨b, rfl, hbi⟩ := hle
+      simp only [xValRow, hbi, ↓reduceIte]
+      cases (a :: as).findIdx? _ with
+      | none => exact min_eq_left (le_top (α := WithTop ℕ))
+      | some k => exact min_eq_left (WithTop.coe_le_coe.mpr (hbi.trans (Nat.le_add_right i k)))
+    · have hstep : xValRow ops z0 (a :: as) i best =
+          if ops.norm a = z0 then xValRow ops z0 as (i + 1) best else some i := by
+        cases best with
+        | none => rfl
+        | some b => simp [xValRow, show ¬ b ≤ i from fun h => hle ⟨b, rfl, h⟩]
+      rw [hstep]
+      by_cases ha : ops.norm a = z0
+      · rw [ite_eq_left ha, ← xValRow_eq ops z0 as (i + 1) best, List.findIdx?_cons]
+        simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_map]
+        rw [show (i + ·) ∘ Nat.succ = (i + 1 + ·) from
+          funext fun k => by simp only [Function.comp_apply]; omega]
+      · simp only [ha, ↓reduceIte, List.findIdx?_cons, decide_false, Bool.not_false,
+          Option.map_some, Nat.add_zero]
+        cases best with
+        | none => exact min_eq_right (le_top (α := WithTop ℕ))
+        | some b =>
+          exact min_eq_right (WithTop.coe_le_coe.mpr (Nat.le_of_not_ge fun h => hle ⟨b, rfl, h⟩))
+
+private theorem xValRows_eq (ops : FieldOps α) [DecidableEq α] (z0 : α) :
+    ∀ (Q : List (List α)) (best : Option ℕ),
+      min (α := WithTop ℕ) best
+          (Q.filterMap (·.findIdx? fun a => !decide (ops.norm a = z0))).minimum =
+        xValRows ops z0 Q best
+  | [], _ => min_eq_left (le_top (α := WithTop ℕ))
+  | _ :: _, some 0 => min_eq_left (zero_le (α := WithTop ℕ))
+  | row :: rows, none | row :: rows, some (_ + 1) => by
+    rw [xValRows, ← xValRows_eq ops z0 rows, ← xValRow_eq]
+    simp only [Nat.zero_add, Option.map_id', List.filterMap_cons]
+    cases row.findIdx? (fun a => !decide (ops.norm a = z0)) with
+    | none =>
+      exact (congrArg (min (α := WithTop ℕ) · _) (min_eq_left (le_top (α := WithTop ℕ)))).symm
+    | some k =>
+      rw [List.minimum_cons]
+      exact (min_assoc ..).symm
+
+/-- Unconditional `@[csimp]` refinement replacing `FieldOps.xVal` with `FieldOps.xValImpl`. -/
+@[csimp]
+theorem xVal_eq_xValImpl : @xVal = @xValImpl := by
+  funext α ops inst Q
+  dsimp only [xVal, xValImpl]
+  set p : α → Bool := fun a => !decide (ops.norm a = ops.norm ops.zero)
+  have hrows : (Q.filterMap (·.findIdx? p)).minimum = xValRows ops (ops.norm ops.zero) Q none :=
+    (min_eq_right (le_top (α := WithTop ℕ))).symm.trans (xValRows_eq ops (ops.norm ops.zero) Q none)
+  have hle_of_any {i : ℕ} (hi : (Q.any fun row => !ops.isZero (row.getD i ops.zero)) = true) :
+      ∃ k ∈ Q.filterMap (·.findIdx? p), k ≤ i := by
+    obtain ⟨r, hr, hne⟩ := List.any_eq_true.mp hi
+    have hilt : i < r.length :=
+      Nat.lt_of_not_ge fun hge => by simp [List.getElem?_eq_none hge, isZero] at hne
+    have hpi : p r[i] = true := by simpa [isZero, p, hilt] using hne
+    cases hk : r.findIdx? p with
+    | none =>
+      exact absurd (List.findIdx?_eq_none_iff.mp hk _ (List.getElem_mem hilt)) (by simp [hpi])
+    | some k =>
+      exact ⟨k, List.mem_filterMap.mpr ⟨r, hr, hk⟩,
+        Nat.le_of_not_gt fun hlt => (List.findIdx?_eq_some_iff_getElem.mp hk).2.2 i hlt hpi⟩
+  have hfalse {i : ℕ} (h : (Q.any fun row => !ops.isZero (row.getD i ops.zero)) = true → False) :
+      (!Q.any fun row => !ops.isZero (row.getD i ops.zero)) = true :=
+    (Bool.not_eq_true' _).mpr (Bool.eq_false_iff.mpr h)
+  cases hres : xValRows ops (ops.norm ops.zero) Q none with
+  | none =>
+    rw [hres] at hrows
+    refine congrArg (·.getD 0) (List.find?_range_eq_none.2 fun i _ => hfalse fun ht => ?_)
+    obtain ⟨k, hk, _⟩ := hle_of_any ht
+    simp [List.minimum_eq_top.mp hrows] at hk
+  | some d =>
+    rw [hres] at hrows
+    obtain ⟨hmem, hmin⟩ := List.minimum_eq_coe_iff.mp hrows
+    obtain ⟨r, hr, hfind⟩ := List.mem_filterMap.mp hmem
+    obtain ⟨hd_lt, hp_d, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hfind
+    have hd_any : (Q.any fun row => !ops.isZero (row.getD d ops.zero)) = true :=
+      List.any_eq_true.mpr ⟨r, hr, by simpa [isZero, p, hd_lt] using hp_d⟩
+    rw [List.find?_range_eq_some.2 ⟨hd_any,
+      List.mem_range.2 (hd_lt.trans_le (le_maxRowLen_of_mem hr)),
+      fun i hi => hfalse (i := i) fun ht => ?_⟩, Option.getD_some]
+    obtain ⟨k, hk, hki⟩ := hle_of_any ht
+    exact absurd (hmin k hk) (by omega)
+
 /-- Strip the common power `X ^ (ops.xVal Q)` from every row of `Q`. -/
 @[expose] def stripX (ops : FieldOps α) [DecidableEq α] (Q : List (List α)) : List (List α) :=
   let d := ops.xVal Q
@@ -107,6 +232,205 @@ constant term. -/
 /-- Compute the bivariate Roth–Ruckenstein shift `Q(X, β + X * Y₁)` over `ops`. -/
 @[expose] def shiftY (ops : FieldOps α) (Q : List (List α)) (β : α) : List (List α) :=
   Q.reverse.foldl (fun R c => ops.shiftYStep β c R) []
+
+private def paddScaledLoop (ops : FieldOps α) (β : α) : List α → List α → List α → List α
+  | [], [], acc => acc.reverse
+  | a :: ps, [], acc => paddScaledLoop ops β ps [] (ops.add (ops.mul β a) ops.zero :: acc)
+  | [], b :: qs, acc => paddScaledLoop ops β [] qs (ops.add ops.zero b :: acc)
+  | a :: ps, b :: qs, acc => paddScaledLoop ops β ps qs (ops.add (ops.mul β a) b :: acc)
+
+private def lowPrefix (ops : FieldOps α) (β : α) : ℕ → ℕ → List α
+  | 0, k => List.iterate (ops.add ops.zero) (ops.add ops.zero ops.zero) k
+  | s + 1, k =>
+    ((lowPrefix ops β s k).scanl (fun cur a => ops.add (ops.mul β a) cur) ops.zero).tail
+
+private def lowPrefixBaseLoop (ops : FieldOps α) (prev : α) : ℕ → List α → List α
+  | 0, acc => acc.reverse
+  | n + 1, acc =>
+    let cur := ops.add ops.zero prev
+    lowPrefixBaseLoop ops cur n (cur :: acc)
+
+private def lowPrefixNextLoop (ops : FieldOps α) (β : α) (acc : α) :
+    List α → List α → List α
+  | [], out | [_], out => out.reverse
+  | a :: b :: rest, out =>
+    let cur := ops.add (ops.mul β a) acc
+    lowPrefixNextLoop ops β cur (b :: rest) (cur :: out)
+
+private def shiftYTailsTailLoop (ops : FieldOps α) (β : α) :
+    List α → List (List α) → List (List α) → List (List α)
+  | prev, [], acc => (ops.padd [] prev :: acc).reverse
+  | prev, next :: rest, acc =>
+    shiftYTailsTailLoop ops β next rest (paddScaledLoop ops β next prev [] :: acc)
+
+private def shiftYTailsStep (ops : FieldOps α) (β : α) (c : List α)
+    (T : List (List α)) : List (List α) :=
+  match T with
+  | [] => [ops.padd c []]
+  | t0 :: rest => ops.padd c (ops.psmul β t0) :: shiftYTailsTailLoop ops β t0 rest []
+
+private def attachLowPrefixes (ops : FieldOps α) (β : α) :
+    List α → List (List α) → List (List α) → List (List α)
+  | _, [], acc => acc
+  | pref, t :: ts, acc =>
+    attachLowPrefixes ops β (lowPrefixNextLoop ops β ops.zero pref []) ts ((pref ++ t) :: acc)
+
+/-- Prefix-factored tail-recursive `@[csimp]` backend for `FieldOps.shiftY`: for `m = Q.length`
+rows of maximum width `W = maxRowLen Q`, runs the Horner fold over unshifted row tails of length
+at most `W` (`O(m^2)` row updates and `O(W * m^2)` list visits and `ops.add`/`ops.mul` calls) and
+attaches the `j`-element lower-triangle prefixes in a single pass (`O(m^2)` `ops.add`/`ops.mul`
+calls and cons allocations). -/
+def shiftYImpl (ops : FieldOps α) (Q : List (List α)) (β : α) : List (List α) :=
+  let T := Q.reverse.foldl (fun acc c => shiftYTailsStep ops β c acc) []
+  attachLowPrefixes ops β (lowPrefixBaseLoop ops ops.zero (T.length - 1) []) T.reverse []
+
+private theorem length_lowPrefix (ops : FieldOps α) (β : α) :
+    ∀ (s k : ℕ), (lowPrefix ops β s k).length = k
+  | 0, _ => by simp [lowPrefix]
+  | s + 1, k => by simp [lowPrefix, length_lowPrefix ops β s k]
+
+private theorem lowPrefixBaseLoop_eq (ops : FieldOps α) :
+    ∀ (prev : α) (n : ℕ) (acc : List α),
+      lowPrefixBaseLoop ops prev n acc =
+        acc.reverse ++ List.iterate (ops.add ops.zero) (ops.add ops.zero prev) n
+  | _, 0, _ => by simp [lowPrefixBaseLoop]
+  | _, n + 1, _ => by simp [lowPrefixBaseLoop, List.iterate, lowPrefixBaseLoop_eq ops _ n]
+
+private theorem lowPrefixNextLoop_eq (ops : FieldOps α) (β : α) :
+    ∀ (acc : α) (l out : List α),
+      lowPrefixNextLoop ops β acc l out =
+        out.reverse ++ (l.dropLast.scanl (fun cur a => ops.add (ops.mul β a) cur) acc).tail
+  | _, [], _ | _, [_], _ => by simp [lowPrefixNextLoop]
+  | _, _ :: b :: rest, _ => by
+    rw [lowPrefixNextLoop, lowPrefixNextLoop_eq, List.reverse_cons, List.append_assoc,
+      List.singleton_append, List.dropLast_cons_cons, List.scanl_cons, List.tail_cons]
+    cases (b :: rest).dropLast <;> simp
+
+private theorem lowPrefix_dropLast (ops : FieldOps α) (β : α) :
+    ∀ (s k : ℕ), (lowPrefix ops β s (k + 1)).dropLast = lowPrefix ops β s k
+  | 0, k => by
+    simp only [lowPrefix, List.dropLast_eq_take, List.length_iterate, Nat.add_sub_cancel,
+      List.take_iterate, Nat.min_eq_left (Nat.le_succ k)]
+  | s + 1, k => List.ext_getElem (by simp [length_lowPrefix]) fun i h1 _ => by
+    simp only [lowPrefix, List.getElem_dropLast, List.getElem_tail]
+    rw [← List.getElem_take (j := k + 1) (h := by simp [length_lowPrefix] at h1 ⊢; omega)]
+    simp only [List.take_scanl, ← lowPrefix_dropLast ops β s k, List.dropLast_eq_take,
+      length_lowPrefix, Nat.add_sub_cancel]
+
+private theorem lowPrefix_zero_succ (ops : FieldOps α) (β : α) (k : ℕ) :
+    lowPrefix ops β 0 (k + 1) = ops.padd [] (ops.zero :: lowPrefix ops β 0 k) :=
+  List.ext_getElem (by simp [lowPrefix]) fun
+    | 0, _, _ => by simp [lowPrefix, padd]
+    | j + 1, hi, _ => by
+      simp only [lowPrefix, padd, List.getElem_iterate, List.getElem_map, List.getElem_range,
+        List.getD_nil, List.getD_cons_succ, Function.iterate_succ_apply']
+      rw [List.getD_eq_getElem _ _ (by simp [lowPrefix] at hi ⊢; omega), List.getElem_iterate]
+
+private theorem lowPrefix_succ_succ (ops : FieldOps α) (β : α) (s k : ℕ) :
+    lowPrefix ops β (s + 1) (k + 1) =
+      ops.padd (ops.psmul β (lowPrefix ops β s (k + 1)))
+        (ops.zero :: lowPrefix ops β (s + 1) k) := by
+  rw [← lowPrefix_dropLast ops β (s + 1) k]
+  refine List.ext_getElem (by simp [length_lowPrefix]) fun
+    | 0, _, _ => by
+      simp [padd, psmul, lowPrefix, length_lowPrefix, -List.getElem_scanl,
+        List.getElem_succ_scanl, List.getElem_scanl_zero]
+    | j + 1, hi, _ => by
+      have hj : j + 1 < k + 1 := by simpa [length_lowPrefix] using hi
+      simp [padd, psmul, lowPrefix, length_lowPrefix, hj, -List.getElem_scanl,
+        List.getElem_succ_scanl]
+
+private theorem attachLowPrefixes_eq (ops : FieldOps α) (β : α) :
+    ∀ (s : ℕ) (ts acc : List (List α)),
+      attachLowPrefixes ops β (lowPrefix ops β s (ts.length - 1)) ts acc =
+        (ts.reverse.zipIdx.map fun p =>
+          lowPrefix ops β (s + (ts.length - 1 - p.2)) p.2 ++ p.1) ++ acc
+  | _, [], _ | _, [_], _ => by simp [attachLowPrefixes]
+  | s, t :: t' :: ts', acc => by
+    rw [attachLowPrefixes, List.length_cons, List.length_cons, Nat.add_sub_cancel,
+      lowPrefixNextLoop_eq, List.reverse_nil, List.nil_append, lowPrefix_dropLast, ← lowPrefix,
+      show ts'.length = (t' :: ts').length - 1 from rfl, attachLowPrefixes_eq ops β (s + 1),
+      List.reverse_cons (a := t), List.zipIdx_append, List.map_append, List.append_assoc]
+    refine congrArg₂ (· ++ ·) (List.map_congr_left fun p hp => ?_) (by simp [List.zipIdx_cons])
+    have hp_lt : p.2 < ts'.length + 1 := by simpa using (List.mem_zipIdx hp).2.1
+    rw [show s + 1 + ((t' :: ts').length - 1 - p.2) =
+      s + ((t' :: ts').length - 1 + 1 - p.2) by simp; omega]
+
+private theorem paddScaledLoop_eq (ops : FieldOps α) (β : α) :
+    ∀ (P Q acc : List α),
+      paddScaledLoop ops β P Q acc = acc.reverse ++ ops.padd (ops.psmul β P) Q
+  | [], [], _ => by simp [paddScaledLoop, psmul, padd]
+  | [], _ :: qs, _ => by simp [paddScaledLoop, paddScaledLoop_eq ops β [] qs, psmul, padd_nil_cons]
+  | _ :: ps, [], _ => by
+    rw [paddScaledLoop, paddScaledLoop_eq ops β ps [], List.reverse_cons, List.append_assoc]
+    simp [psmul, padd, List.range_succ_eq_map, Function.comp_def]
+  | _ :: ps, _ :: qs, _ => by
+    simp [paddScaledLoop, paddScaledLoop_eq ops β ps qs, psmul, padd_cons_cons]
+
+private theorem shiftYTailsTailLoop_eq (ops : FieldOps α) (β : α) :
+    ∀ (prev : List α) (rest acc : List (List α)),
+      shiftYTailsTailLoop ops β prev rest acc =
+        acc.reverse ++ (List.range (rest.length + 1)).map fun j =>
+          ops.padd (ops.psmul β ((prev :: rest).getD (j + 1) [])) ((prev :: rest).getD j [])
+  | _, [], _ => by simp [shiftYTailsTailLoop, psmul]
+  | _, _ :: _, _ => by
+    simp [shiftYTailsTailLoop, shiftYTailsTailLoop_eq, paddScaledLoop_eq,
+      List.range_succ_eq_map, Function.comp_def]
+
+private theorem shiftYTailsStep_eq (ops : FieldOps α) (β : α) (c : List α)
+    (T : List (List α)) :
+    shiftYTailsStep ops β c T =
+      ops.padd c (ops.psmul β (T.getD 0 [])) ::
+        (List.range T.length).map fun j =>
+          ops.padd (ops.psmul β (T.getD (j + 1) [])) (T.getD j []) := by
+  cases T <;> simp [shiftYTailsStep, shiftYTailsTailLoop_eq, psmul]
+
+private theorem shiftY_eq_zipIdx_tails (ops : FieldOps α) (β : α) :
+    ∀ (Q : List (List α)),
+      ops.shiftY Q β =
+        let T := Q.reverse.foldl (fun acc c => shiftYTailsStep ops β c acc) []
+        T.zipIdx.map fun p => lowPrefix ops β (T.length - 1 - p.2) p.2 ++ p.1
+  | [] => rfl
+  | c :: cs => by
+    have ih := shiftY_eq_zipIdx_tails ops β cs
+    simp only [shiftY, List.foldl_reverse] at ih ⊢
+    rw [List.foldr_cons, List.foldr_cons, ih]
+    set T := cs.foldr (fun x y => shiftYTailsStep ops β x y) []
+    have hT' := shiftYTailsStep_eq ops β c T
+    have hlenT' : (shiftYTailsStep ops β c T).length = T.length + 1 := by simp [hT']
+    set R := T.zipIdx.map fun p => lowPrefix ops β (T.length - 1 - p.2) p.2 ++ p.1
+    have hRget {k : ℕ} (hk : k < T.length) :
+        R.getD k [] = lowPrefix ops β (T.length - 1 - k) k ++ T[k] :=
+      (List.getD_eq_getElem R [] (by simpa [R] using hk)).trans (by simp [R])
+    refine List.ext_getElem (by simp [shiftYStep, R, hlenT']) fun
+      | 0, _, _ => by
+        have h0 (s : ℕ) := List.eq_nil_of_length_eq_zero (length_lowPrefix ops β s 0)
+        have hR0 : R.getD 0 [] = T.getD 0 [] := by cases hT : T <;> simp [R, hT, h0]
+        simp only [shiftYStep, hT', List.getElem_cons_zero, List.getElem_map, List.getElem_zipIdx,
+          zero_add, hR0, h0, List.nil_append]
+      | j + 1, hi1, _ => by
+        have hj : j < T.length := by simpa [shiftYStep, R] using hi1
+        simp only [List.getElem_map, List.getElem_zipIdx, hlenT', Nat.add_sub_cancel, zero_add,
+          show T.length - (j + 1) = T.length - 1 - j by omega]
+        simp only [shiftYStep, hT', List.getElem_cons_succ, List.getElem_map, List.getElem_range,
+          hRget hj, List.getD_eq_getElem _ _ hj, ← List.cons_append]
+        by_cases hj1 : j + 1 < T.length
+        · rw [hRget hj1, List.getD_eq_getElem _ _ hj1, psmul, List.map_append, ← psmul, ← psmul,
+            padd_append_of_length_eq ops (by simp [length_lowPrefix]),
+            show T.length - 1 - j = T.length - 1 - (j + 1) + 1 by omega, ← lowPrefix_succ_succ]
+        · rw [List.getD_eq_default R [] (by simp [R]; omega), List.getD_eq_default T [] (by omega),
+            show T.length - 1 - j = 0 by omega, psmul, List.map_nil, padd_nil_append,
+            ← lowPrefix_zero_succ]
+
+/-- Unconditional `@[csimp]` refinement replacing `FieldOps.shiftY` with
+`FieldOps.shiftYImpl`. -/
+@[csimp]
+theorem shiftY_eq_shiftYImpl : @shiftY = @shiftYImpl := by
+  funext α ops Q β
+  rw [shiftY_eq_zipIdx_tails]
+  simpa [shiftYImpl, lowPrefixBaseLoop_eq, lowPrefix] using
+    (attachLowPrefixes_eq ops β 0
+      (Q.reverse.foldl (fun acc c => shiftYTailsStep ops β c acc) []).reverse []).symm
 
 /-- Single breadth-first Roth–Ruckenstein frontier expansion step over candidate elements
 `enum : List α`. -/
@@ -136,24 +460,6 @@ end Definitions
 section ListStructural
 
 variable {α : Type}
-
-private theorem le_maxRowLen_of_mem {Q : List (List α)} {r : List α} (hr : r ∈ Q) :
-    r.length ≤ maxRowLen Q := by
-  have hgen : ∀ (l : List (List α)) (m : ℕ),
-      (r ∈ l → r.length ≤ l.foldl (fun acc row => max acc row.length) m) ∧
-        m ≤ l.foldl (fun acc row => max acc row.length) m := by
-    intro l
-    induction l with
-    | nil =>
-      intro m
-      exact ⟨fun h => absurd h List.not_mem_nil, le_rfl⟩
-    | cons x xs ih =>
-      intro m
-      refine ⟨fun h => ?_, (le_max_left m x.length).trans (ih (max m x.length)).2⟩
-      rcases List.mem_cons.mp h with rfl | hxs
-      · exact (le_max_right m r.length).trans (ih (max m r.length)).2
-      · exact (ih (max m x.length)).1 hxs
-  exact (hgen Q 0).1 hr
 
 private theorem maxRowLen_le {Q : List (List α)} {B : ℕ}
     (hB : ∀ r ∈ Q, r.length ≤ B) : maxRowLen Q ≤ B :=

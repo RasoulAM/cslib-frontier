@@ -27,11 +27,13 @@ Polynomial-time certificates (`FieldOps.IsPolyTime`) and the `ZMod p` instantiat
 
 * `Cslib.FieldOps`, `Cslib.FieldOps.RingLawful`, `Cslib.FieldOps.Lawful`.
 * `Cslib.FieldOps.listProd`, `Cslib.FieldOps.lagrangeEval`, `Cslib.FieldOps.padd`,
-  `Cslib.FieldOps.psmul`, `Cslib.FieldOps.pmulLinear`, `Cslib.FieldOps.peval`,
-  `Cslib.FieldOps.basisNum`, `Cslib.FieldOps.basisDen`, `Cslib.FieldOps.interp`.
+  `Cslib.FieldOps.paddImpl`, `Cslib.FieldOps.psmul`, `Cslib.FieldOps.pmulLinear`,
+  `Cslib.FieldOps.peval`, `Cslib.FieldOps.basisNum`, `Cslib.FieldOps.basisDen`,
+  `Cslib.FieldOps.interp`.
 
 ## Main results
 
+* `Cslib.FieldOps.padd_eq_paddImpl`: unconditional `@[csimp]` refinement for `Cslib.FieldOps.padd`.
 * `Cslib.FieldOps.RingLawful.ofCoeffList_interp`,
   `Cslib.FieldOps.RingLawful.eval_ofCoeffList_interp`,
   `Cslib.FieldOps.RingLawful.isUnit_toRing_basisDen`.
@@ -90,6 +92,69 @@ at `z` using `ops`. -/
 @[expose] def padd (ops : FieldOps α) (P Q : List α) : List α :=
   (List.range (max P.length Q.length)).map fun k =>
     ops.add (P.getD k ops.zero) (Q.getD k ops.zero)
+
+private def paddFastLoop (ops : FieldOps α) : List α → List α → List α → List α
+  | [], [], acc => acc.reverse
+  | a :: ps, [], acc => paddFastLoop ops ps [] (ops.add a ops.zero :: acc)
+  | [], b :: qs, acc => paddFastLoop ops [] qs (ops.add ops.zero b :: acc)
+  | a :: ps, b :: qs, acc => paddFastLoop ops ps qs (ops.add a b :: acc)
+
+/-- Tail-recursive `@[csimp]` backend for `FieldOps.padd` that traverses each input list once,
+performing `max P.length Q.length` `ops.add` calls instead of repeated `List.getD` indexing. -/
+def paddImpl (ops : FieldOps α) (P Q : List α) : List α :=
+  paddFastLoop ops P Q []
+
+/-- Adding two nonempty polynomial coefficient lists adds their heads and tails. -/
+theorem padd_cons_cons (ops : FieldOps α) (a b : α) (ps qs : List α) :
+    ops.padd (a :: ps) (b :: qs) = ops.add a b :: ops.padd ps qs := by
+  simp [padd, Nat.succ_max_succ, List.range_succ_eq_map, Function.comp_def]
+
+/-- Adding `[]` on the left to a nonempty polynomial coefficient list adds `ops.zero` to each
+entry. -/
+theorem padd_nil_cons (ops : FieldOps α) (b : α) (qs : List α) :
+    ops.padd [] (b :: qs) = ops.add ops.zero b :: ops.padd [] qs := by
+  simp [padd, List.range_succ_eq_map, Function.comp_def]
+
+/-- `ops.padd` distributes over `++` when the prefixes have equal length. -/
+theorem padd_append_of_length_eq (ops : FieldOps α) {u1 u2 : List α}
+    (hlen : u1.length = u2.length) (v1 v2 : List α) :
+    ops.padd (u1 ++ v1) (u2 ++ v2) = ops.padd u1 u2 ++ ops.padd v1 v2 := by
+  induction u1 generalizing u2 with
+  | nil =>
+    cases u2 with
+    | nil => simp [padd]
+    | cons _ _ => exact absurd hlen (by simp)
+  | cons a u1 ih =>
+    cases u2 with
+    | nil => exact absurd hlen (by simp)
+    | cons b u2 => simp only [List.cons_append, padd_cons_cons, ih (Nat.succ.inj hlen)]
+
+/-- Adding `[]` on the left distributes over `++`. -/
+theorem padd_nil_append (ops : FieldOps α) (u2 v2 : List α) :
+    ops.padd [] (u2 ++ v2) = ops.padd [] u2 ++ ops.padd [] v2 := by
+  induction u2 with
+  | nil => simp [padd]
+  | cons b u2 ih => simp only [List.cons_append, padd_nil_cons, ih]
+
+private theorem paddFastLoop_eq (ops : FieldOps α) (P Q acc : List α) :
+    paddFastLoop ops P Q acc = acc.reverse ++ ops.padd P Q := by
+  induction P generalizing Q acc with
+  | nil =>
+    induction Q generalizing acc with
+    | nil => simp [paddFastLoop, padd]
+    | cons b qs ih => simp [paddFastLoop, ih, padd_nil_cons]
+  | cons a ps ih =>
+    cases Q with
+    | nil =>
+      rw [paddFastLoop, ih, List.reverse_cons, List.append_assoc]
+      simp [padd, List.range_succ_eq_map, Function.comp_def]
+    | cons b qs => simp [paddFastLoop, ih, padd_cons_cons]
+
+/-- Unconditional `@[csimp]` refinement replacing `FieldOps.padd` with `FieldOps.paddImpl`. -/
+@[csimp]
+theorem padd_eq_paddImpl : @padd = @paddImpl := by
+  funext α ops P Q
+  simp [paddImpl, paddFastLoop_eq]
 
 /-- Scaling a polynomial coefficient list by a ring element. -/
 @[expose] def psmul (ops : FieldOps α) (c : α) (P : List α) : List α :=

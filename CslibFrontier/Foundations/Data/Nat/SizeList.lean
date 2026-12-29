@@ -10,16 +10,19 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Algebra.BigOperators.Group.List.Defs
 public import Mathlib.Data.Nat.Size
+import CslibFrontier.Foundations.Data.Nat.BinarySize
 import Mathlib.Tactic.Linarith
 
 /-!
-# Binary lengths of list sums
+# Binary lengths of list sums and products
 
-The binary length of one plus a sum of natural numbers is at most the sum of the binary lengths of
-the summands, plus one.
+Iterating `Nat.size_mul_le`, the binary length of the product of a list of natural numbers is at
+most the sum of the binary lengths of its entries, plus one for the empty product. The binary
+length of one plus a sum of natural numbers obeys the same bound.
 
 ## Main results
 
+* `Cslib.ForMathlib.Nat.size_list_prod_le`: `l.prod.size ≤ (l.map Nat.size).sum + 1`.
 * `Cslib.ForMathlib.Nat.size_one_add_sum_le`:
   `(1 + (L.map f).sum).size ≤ (L.map fun a => (f a).size).sum + 1`.
 -/
@@ -27,6 +30,16 @@ the summands, plus one.
 public section
 
 namespace Cslib.ForMathlib.Nat
+
+/-- The binary length of the product of a list is at most the sum of the binary lengths of its
+entries, plus one for the empty product. -/
+theorem size_list_prod_le (l : List ℕ) : l.prod.size ≤ (l.map Nat.size).sum + 1 := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    simp only [List.prod_cons, List.map_cons, List.sum_cons]
+    have := _root_.Nat.size_mul_le a l.prod
+    omega
 
 private theorem one_add_sum_le_two_pow {α : Type*} (L : List α) (f : α → ℕ) :
     1 + (L.map f).sum ≤ 2 ^ (L.map fun a => Nat.size (f a)).sum := by

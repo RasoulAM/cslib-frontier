@@ -120,12 +120,6 @@ namespace Cslib.MCSP
 
 open Circuits Circuits.Boolean Turing.MultiTapeTM Complexity
 
-/-- Certificate length is monotone in both the input arity and the gate budget. -/
-private theorem certLength_mono {m₁ m₂ s₁ s₂ : ℕ} (hm : m₁ ≤ m₂) (hs : s₁ ≤ s₂) :
-    certLength m₁ s₁ ≤ certLength m₂ s₂ := by
-  unfold certLength
-  gcongr
-
 /-- Enumerating all bit strings of length `k ≤ Nat.log 2 (f a)` fits in a polynomial bound on
 `g a` whenever `f a` is polynomially bounded in `g a`. -/
 private theorem exists_polyBound_two_pow_mul {α : Type} {f g : α → ℕ} {c d : ℕ}

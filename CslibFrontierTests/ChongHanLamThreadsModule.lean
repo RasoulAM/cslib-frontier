@@ -7,13 +7,13 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Algorithms.Lean.ChongHanLam.Stored
 import CslibFrontier.Algorithms.Lean.ChongHanLam.Threads
+import CslibFrontier.Algorithms.PRAM.ComponentLabeling.PhaseTables
 import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-! Clients of the Chong–Han–Lam threads, of the merging of circular lists, of the lists
-of a thread stored as circular lists, and of the cyclic successor, under module
-encapsulation. -/
+of a thread stored as circular lists, of the cyclic successor, and of a phase on tables,
+under module encapsulation. -/
 
 set_option linter.privateModule false
 
@@ -139,3 +139,93 @@ example : ∃ σ : Perm (Fin 4), ⇑σ = (· + 2) ∧
     (fun _ => Set.toFinite _)
     ⟨by simp only [IsLeast, lowerBounds, Set.mem_ofPred_eq]; decide,
       by simp only [IsLeast, lowerBounds, Set.mem_ofPred_eq]; decide⟩
+
+-- Without `pt (mate x) ≠ pt x`, `IsEntries.dart_inj` fails: the two entries of a loop have
+-- the same edge and the same vertex.
+example : IsEntries (fun _ : Unit => s((), ())) (fun _ : Bool => ()) (fun _ : Bool => ()) not :=
+  ⟨fun _ => rfl, fun _ => rfl, fun {d d'} _ => by cases d <;> cases d' <;> simp⟩
+
+section PhaseTables
+
+open Cslib.PRAM.ComponentLabeling Cslib.PRAM.ComponentLabeling.ListPhase
+
+/-- One edge between the vertices `0` and `1`. -/
+private abbrev oneEnds : Fin 1 → Sym2 (Fin 2) := fun _ => s(0, 1)
+
+/-- The edge is stored at both ends, in two lists of one entry, with no threshold. -/
+private abbrev oneState : State (Fin 2) (Fin 1) ℕ where
+  darts := Finset.univ.image fun d : Fin (2 * 1) => (edgeOf d, ptOf (fun _ => 0) (fun _ => 1) d)
+  group := ∅
+  live := Set.univ
+  threshold := fun _ => ⊤
+
+/-- The tables of `oneState`: both entries stored, each its own successor, and the edge
+flagged as a new forest edge of weight `0`. -/
+private abbrev oneInput : Input where
+  R := 1
+  cap := 1
+  top := 1
+  wt := fun _ => 0
+  pres := fun _ => 1
+  succ := id
+  thr := fun _ => 1
+  inI := fun _ => 1
+
+private theorem oneEncodes :
+    Encodes 1 (fun _ => 1) id (fun _ => 1) oneEnds (fun _ => 0) (fun _ => 1) oneState where
+  stores := ⟨1, fun _ => rfl,
+    ⟨fun _ => Iff.rfl, fun {d d'} _ _ => by
+      rw [Perm.sameCycle_one, joins_empty_iff]
+      revert d d'
+      decide⟩,
+    fun d => iff_of_true (Finset.mem_image_of_mem _ (Finset.mem_univ d)) one_ne_zero,
+    fun h => by
+      obtain ⟨d, -, hd⟩ := Finset.mem_image.1 h
+      exact ⟨d, congrArg Prod.fst hd, congrArg Prod.snd hd⟩⟩
+  threshold _ _ := (decode_of_le le_rfl).symm
+  loopless := by decide
+
+-- The hypotheses of `Encodes.step` can be met. The edge is stored at both ends and is a new
+-- forest edge, so the phase merges the two lists into one.
+example : Encodes 1 oneInput.pres' (oneInput.succ' 1) oneInput.nthr oneEnds (fun _ => 0)
+    (fun _ => 1) (step oneEnds (oneInput.weight 1) oneState Set.univ (2 ^ 1) 1) :=
+  oneEncodes.step (a := oneInput) (I := Set.univ) (fun _ => rfl)
+    (fun _ _ => iff_of_true one_ne_zero trivial) (fun _ _ => Nat.one_pos) fun e _ x y hxy => by
+      have hset : (oneState.group ∪ full oneEnds oneState Set.univ \ {e} : Set (Fin 1)) = ∅ :=
+        Set.eq_empty_of_forall_notMem fun b hb =>
+          hb.elim id fun hb => hb.2 (Subsingleton.elim b e)
+      rw [hset, joins_empty_iff]
+      rintro rfl
+      rcases Sym2.eq_iff.1 hxy with ⟨h0, h1⟩ | ⟨h0, h1⟩ <;>
+        exact absurd (h0.trans h1.symm) (by decide)
+
+-- Cleanup drops both entries of the internal edge. Relinking fixes an unstored entry
+-- even when both minima return the sentinel.
+example : oneInput.pres' 1 = 0 ∧ oneInput.up 1 1 = 2 ∧ oneInput.wrap 1 1 = 2 ∧
+    oneInput.succ' 1 1 = 1 := by decide
+
+-- Two equally light edges at a common vertex both pass the cutoff at rank one.
+private def tied : Input :=
+  { oneInput with
+    top := 2
+    wt := fun _ => 1
+    thr := fun _ => 2
+    inI := fun _ => 0
+    succ := fun x => if x = 0 then 2 else if x = 2 then 0 else x }
+
+example : tied.rank 0 = 0 ∧ tied.rank 2 = 0 ∧ tied.pres' 0 = 1 ∧ tied.pres' 2 = 1 ∧
+    tied.succ' 2 0 = 2 ∧ tied.succ' 2 2 = 0 := by decide
+
+-- The mates 1 and 3 share a long list. Their two-entry windows have different leaders.
+-- The cheaper parallel edge is missed by `light`, but the mate's list fails `kept`.
+private def longMate : Input :=
+  { tied with
+    top := 3
+    thr := fun _ => 3
+    wt := fun e => if e = 0 then 1 else if e = 1 then 0 else 2
+    succ := fun x => match x with | 1 => 3 | 3 => 4 | 4 => 1 | _ => tied.succ x }
+
+example : longMate.short 0 = 1 ∧ longMate.short 1 = 0 ∧ longMate.lead 1 ≠ longMate.lead 3 ∧
+    longMate.light 0 = 1 ∧ longMate.kept 1 = 0 ∧ longMate.red 0 = 0 := by decide
+
+end PhaseTables

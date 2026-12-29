@@ -124,16 +124,16 @@ theorem gapTwoCSP_eightLabels_vertexCount_power_lower_bounds {s p : ℝ}
   omega
 
 /-- Return a labelling retaining at least the fraction `ρ` of the optimum satisfied fraction,
-with failure probability at most `ε`, on every well-formed graph over the encoded alphabet.
-Missing entries use the default alphabet symbol. Time is exponential in the `p`-th power of the
-graph measure, with polynomial overhead in the graph encoding length. The default measure counts
-listed edges. -/
+with failure probability at most `ε`, on the specified domain over the encoded alphabet. Missing
+entries use the default alphabet symbol. Time is exponential in the `p`-th power of the graph
+measure, with polynomial overhead in the graph encoding length. By default the domain is the
+well-formed graphs and the measure counts listed edges. -/
 @[expose] def ApproximatesMaxTwoCSPOverInPowerExpTime {α : Type} [Fintype α] [Inhabited α]
     (alphabet : α ↪ List Bool) (ρ ε p : ℝ)
-    (measure : Graph (α → α → Bool) → ℕ := fun g => g.edges.length) :
+    (measure : Graph (α → α → Bool) → ℕ := fun g => g.edges.length)
+    (domain : Set (Graph (α → α → Bool)) := {g | g.WellFormed}) :
     Prop :=
-  SearchesWithErrorInPowerExpTime
-    {g : Graph (α → α → Bool) | g.WellFormed}
+  SearchesWithErrorInPowerExpTime domain
     (fun g (labels : List α) => ρ * (1 - (g.toGraph id).unsatVal) ≤
       1 - (g.toGraph id).unsatFrac (fun v => labels.getD v default))
     (Graph.encoding encConstraintTable) (encList alphabet) ε measure p
@@ -168,9 +168,10 @@ fraction exceeds soundness. It preserves the graph measure and the seed and erro
 theorem ApproximatesMaxTwoCSPOverInPowerExpTime.solves_gap
     {α : Type} [Fintype α] [Inhabited α] {alphabet : α ↪ List Bool}
     {ρ s p : ℝ} {E : ErrorModel} {measure : Graph (α → α → Bool) → ℕ}
-    (h : ApproximatesMaxTwoCSPOverInPowerExpTime alphabet ρ E.yesErr p measure)
+    {domain : Set (Graph (α → α → Bool))}
+    (h : ApproximatesMaxTwoCSPOverInPowerExpTime alphabet ρ E.yesErr p measure domain)
     (hs : s < 1) (hgap : s < ρ) :
-    SolvesWithErrorInPowerExpTime ((GapTwoCSP α s).restrict {g | g.WellFormed})
+    SolvesWithErrorInPowerExpTime ((GapTwoCSP α s).restrict domain)
       (Graph.encoding encConstraintTable) E measure p := by
   obtain ⟨num, den, hden, hlo, hhi⟩ :=
     exists_nat_div_nat_btwn (sub_pos.mpr hs) (show 1 - ρ < 1 - s by linarith)

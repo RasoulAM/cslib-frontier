@@ -9,6 +9,9 @@ module
 
 public import CslibFrontier.Algorithms.Lean.ChongHanLam.Phase
 public import CslibFrontier.Foundations.Combinatorics.Multigraph.CircularLists
+public import Mathlib.Dynamics.PeriodicPts.Defs
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
 /-!
 # Chong–Han–Lam threads: lists stored as circular lists of entries
@@ -17,7 +20,9 @@ The lists of a thread of [ChongHanLam2001] are circular linked lists (§4). Here
 `d` stands for the edge `edge d` at its end `pt d`, and the entry `mate d` for the same
 edge at its other end (`IsEntries`). A set `D` of stored entries and a permutation `next`,
 which gives the successor in a list, store the lists (`Stores`). This file states the two
-changes that one phase (`step`) makes to such lists:
+changes that one phase (`step`) makes to such lists, and reads the lists and the tests of
+the phase on the cycles of the merged lists (`Stores.kept_pt_iff`, `Stores.redundant_iff`,
+`Stores.mem_cleanedList_pt`, `Stores.card_filter_cleanedList_pt`). The two changes:
 
 * the merging of step 1(a) of procedure Thread i is one exchange of successors across the
   edges stored at both ends (`Stores.isListing_merged`), as in §3.3, when these edges
@@ -42,6 +47,12 @@ No pointers, machine or time: the lists are the cycles of a permutation.
 * `Cslib.Algorithms.ChongHanLam.Stores.isListing_merged`: merging by exchanging
   successors.
 * `Cslib.Algorithms.ChongHanLam.Stores.step`: the lists after a phase.
+* `Cslib.Algorithms.ChongHanLam.Stores.mem_mergedList_pt`,
+  `Cslib.Algorithms.ChongHanLam.Stores.kept_pt_iff`,
+  `Cslib.Algorithms.ChongHanLam.Stores.redundant_iff`,
+  `Cslib.Algorithms.ChongHanLam.Stores.mem_cleanedList_pt`,
+  `Cslib.Algorithms.ChongHanLam.Stores.card_filter_cleanedList_pt`: the lists and the
+  tests of a phase, read on the cycles of the merged lists.
 
 ## References
 
@@ -53,7 +64,7 @@ public section
 
 namespace Cslib.Algorithms.ChongHanLam
 
-open Cslib.Multigraph Equiv Cslib.ForMathlib.Equiv.Perm
+open Cslib.Multigraph Equiv Equiv.Perm Function Finset Cslib.ForMathlib.Equiv.Perm
 
 variable {V E W δ : Type*} [LinearOrder W]
 
@@ -67,6 +78,24 @@ structure IsEntries (ends : E → Sym2 V) (edge : δ → E) (pt : δ → V) (mat
   ends_edge (d : δ) : ends (edge d) = s(pt d, pt (mate d))
   /-- An edge has no entries other than an entry and its mate. -/
   eq_or_eq_mate {d d' : δ} : edge d' = edge d → d' = d ∨ d' = mate d
+
+omit [LinearOrder W] in
+/-- The mate of the mate is the entry. -/
+theorem IsEntries.mate_mate {ends : E → Sym2 V} {edge : δ → E} {pt : δ → V} {mate : δ → δ}
+    (he : IsEntries ends edge pt mate) (d : δ) : mate (mate d) = d :=
+  (he.eq_or_eq_mate (he.edge_mate d).symm).elim (fun h => (congrArg mate h.symm).trans h.symm)
+    Eq.symm
+
+omit [LinearOrder W] in
+/-- An entry of an edge that is not a loop is determined by its edge and its vertex. -/
+theorem IsEntries.dart_inj {ends : E → Sym2 V} {edge : δ → E} {pt : δ → V} {mate : δ → δ}
+    (he : IsEntries ends edge pt mate) {x y : δ} (hx : pt (mate x) ≠ pt x)
+    (hedge : edge x = edge y) (hpt : pt x = pt y) : x = y := by
+  rcases he.eq_or_eq_mate hedge with heq | heq
+  · exact heq
+  · refine absurd ?_ hx
+    rw [heq, he.mate_mate]
+    exact hpt.symm.trans (congrArg pt heq)
 
 /-- The stored entries `D` with the successor `next` store the lists `σ`: the stored
 entries are the entries of the lists, and two of them are in one circular list exactly
@@ -160,6 +189,132 @@ theorem step [PartialOrder δ] (h : Stores ends σ edge pt D next) (hD : D.Finit
       hm.sameCycle_iff (hsub hd) (hsub hd'))
   exact ⟨next', hnext, hlist, fun d => (hD' d).symm,
     fun hdart => h.exists_entry (mem_darts_step.1 hdart).1⟩
+
+section Cycles
+
+variable (hm : IsListing ends (ChongHanLam.merged ends σ I) pt D P)
+include hm
+
+omit [LinearOrder W] in
+/-- The merged list of a stored entry is its cycle. -/
+theorem mem_mergedList_pt (h : Stores ends σ edge pt D next) {d : δ}
+    (hd : d ∈ D) {e : E} {x : V} :
+    (e, x) ∈ mergedList ends σ I (pt d) ↔ ∃ y, P.SameCycle d y ∧ edge y = e ∧ pt y = x := by
+  rw [mem_mergedList]
+  constructor
+  · rintro ⟨hdart, hj⟩
+    obtain ⟨y, rfl, rfl⟩ := h.exists_entry hdart
+    exact ⟨y, (hm.sameCycle_iff hd ((h.mem_darts y).1 hdart)).2 hj, rfl, rfl⟩
+  · rintro ⟨y, hc, rfl, rfl⟩
+    have hy : y ∈ D := (SameCycle.iff_of_forall_apply_iff hm.apply_mem_iff hc).1 hd
+    exact ⟨(h.mem_darts y).2 hy, (hm.sameCycle_iff hd hy).1 hc⟩
+
+omit hm [LinearOrder W] in
+-- A set of entries of the merged list of `d` has as many elements as the part of the cycle
+-- of `d` it comes from.
+private theorem card_eq_ncard (he : IsEntries ends edge pt mate)
+    {d : δ} (hloop : ∀ y, P.SameCycle d y → pt (mate y) ≠ pt y) {s : Finset (E × V)}
+    {q : δ → Prop}
+    (hs : ∀ e x, (e, x) ∈ s ↔ ∃ y, P.SameCycle d y ∧ q y ∧ edge y = e ∧ pt y = x) :
+    #s = {y | P.SameCycle d y ∧ q y}.ncard := by
+  have himg : (s : Set (E × V)) = (fun y => (edge y, pt y)) '' {y | P.SameCycle d y ∧ q y} := by
+    ext ⟨e, x⟩
+    rw [Finset.mem_coe, hs]
+    constructor
+    · rintro ⟨y, hc, hq, rfl, rfl⟩
+      exact ⟨y, ⟨hc, hq⟩, rfl⟩
+    · rintro ⟨y, ⟨hc, hq⟩, heq⟩
+      exact ⟨y, hc, hq, congrArg Prod.fst heq, congrArg Prod.snd heq⟩
+  have hinj : Set.InjOn (fun y => (edge y, pt y)) {y | P.SameCycle d y ∧ q y} :=
+    fun y hy z _ hyz =>
+      he.dart_inj (hloop y hy.1) (congrArg Prod.fst hyz) (congrArg Prod.snd hyz)
+  rw [← Set.ncard_coe_finset, himg, hinj.ncard_image]
+
+omit [LinearOrder W] in
+-- A merged list has as many entries as the period of its cycle.
+private theorem card_mergedList_pt (h : Stores ends σ edge pt D next)
+    (he : IsEntries ends edge pt mate) {d : δ} (hloop : ∀ y, P.SameCycle d y → pt (mate y) ≠ pt y)
+    (hd : d ∈ D) :
+    #(mergedList ends σ I (pt d)) = minimalPeriod P d := by
+  rw [card_eq_ncard he hloop (q := fun _ => True) fun e x =>
+    (h.mem_mergedList_pt hm hd).trans (by simp only [true_and]), ← ncard_sameCycle]
+  simp only [and_true]
+
+omit [LinearOrder W] in
+/-- A merged list is kept when its cycle has period at most `m` and the mate of every entry
+of an edge of `I` is stored. -/
+theorem kept_pt_iff (h : Stores ends σ edge pt D next) (he : IsEntries ends edge pt mate)
+    {d : δ} (hloop : ∀ y, P.SameCycle d y → pt (mate y) ≠ pt y) (hd : d ∈ D) :
+    Kept ends σ I m (pt d) ↔
+      minimalPeriod P d ≤ m ∧ ∀ y, P.SameCycle d y → edge y ∈ I → mate y ∈ D := by
+  rw [← h.card_mergedList_pt hm he hloop hd]
+  refine and_congr_right fun _ => ⟨fun hk y hc hI => ?_, fun hk a ha hI => ?_⟩
+  · exact ((h.edge_mem_full_iff he).1
+      (hk (edge y, pt y) ((h.mem_mergedList_pt hm hd).2 ⟨y, hc, rfl, rfl⟩) hI)).2.2
+  · obtain ⟨e, x⟩ := a
+    obtain ⟨y, hc, rfl, rfl⟩ := (h.mem_mergedList_pt hm hd).1 ha
+    exact (h.edge_mem_full_iff he).2
+      ⟨hI, (SameCycle.iff_of_forall_apply_iff hm.apply_mem_iff hc).1 hd, hk y hc hI⟩
+
+/-- An entry is removed when its mate is stored in a kept list, and either that list is
+its own, or its list has an entry of a lighter edge whose mate is in the list of its
+mate. -/
+theorem redundant_iff (h : Stores ends σ edge pt D next)
+    (he : IsEntries ends edge pt mate) {d : δ} (hd : d ∈ D) :
+    Redundant ends w σ I m (edge d, pt d) ↔
+      mate d ∈ D ∧ Kept ends σ I m (pt (mate d)) ∧
+        (P.SameCycle d (mate d) ∨ ∃ y, P.SameCycle d y ∧ mate y ∈ D ∧
+          P.SameCycle (mate d) (mate y) ∧ w (edge y) < w (edge d)) := by
+  have hmem (z : δ) : (edge z, pt (mate z)) ∈ σ.darts ↔ mate z ∈ D := by
+    rw [← h.mem_darts (mate z), he.edge_mate]
+  constructor
+  · rintro ⟨y, hends, hdart, hkept, hcase⟩
+    obtain rfl : pt (mate d) = y := Sym2.congr_right.1 ((he.ends_edge d).symm.trans hends)
+    have hmd : mate d ∈ D := (hmem d).1 hdart
+    refine ⟨hmd, hkept, hcase.imp (fun hj => (hm.sameCycle_iff hd hmd).2 hj) ?_⟩
+    rintro ⟨e, x', y', hx', hy', hends', hj, hj', hlt⟩
+    obtain ⟨z, rfl, rfl⟩ := h.exists_entry hx'
+    obtain rfl : pt (mate z) = y' := Sym2.congr_right.1 ((he.ends_edge z).symm.trans hends')
+    have hz : z ∈ D := (h.mem_darts z).1 hx'
+    have hmz : mate z ∈ D := (hmem z).1 hy'
+    exact ⟨z, (hm.sameCycle_iff hd hz).2 hj, hmz, (hm.sameCycle_iff hmd hmz).2 hj', hlt⟩
+  · rintro ⟨hmd, hkept, hcase⟩
+    refine ⟨pt (mate d), he.ends_edge d, (hmem d).2 hmd, hkept,
+      hcase.imp (fun hc => (hm.sameCycle_iff hd hmd).1 hc) ?_⟩
+    rintro ⟨z, hc, hmz, hc', hlt⟩
+    have hz : z ∈ D := (SameCycle.iff_of_forall_apply_iff hm.apply_mem_iff hc).1 hd
+    exact ⟨edge z, pt z, pt (mate z), (h.mem_darts z).2 hz, (hmem z).2 hmz, he.ends_edge z,
+      (hm.sameCycle_iff hd hz).1 hc, (hm.sameCycle_iff hmd hmz).1 hc', hlt⟩
+
+/-- The cleaned list of a stored entry: the entries of its cycle that are not removed. -/
+theorem mem_cleanedList_pt (h : Stores ends σ edge pt D next) {d : δ}
+    (hd : d ∈ D) {e : E} {x : V} :
+    (e, x) ∈ cleanedList ends w σ I m (pt d) ↔ ∃ y, P.SameCycle d y ∧
+      ¬Redundant ends w σ I m (edge y, pt y) ∧ edge y = e ∧ pt y = x := by
+  rw [mem_cleanedList, h.mem_mergedList_pt hm hd]
+  constructor
+  · rintro ⟨⟨y, hc, rfl, rfl⟩, hr⟩
+    exact ⟨y, hc, hr, rfl, rfl⟩
+  · rintro ⟨y, hc, hr, rfl, rfl⟩
+    exact ⟨⟨y, hc, rfl, rfl⟩, hr⟩
+
+open scoped Classical in
+/-- The number of entries of a cleaned list below a weight, counted on the cycle. -/
+theorem card_filter_cleanedList_pt (h : Stores ends σ edge pt D next)
+    (he : IsEntries ends edge pt mate) {d : δ} (hloop : ∀ y, P.SameCycle d y → pt (mate y) ≠ pt y)
+    (hd : d ∈ D) (v : W) :
+    #{a ∈ cleanedList ends w σ I m (pt d) | w a.1 < v} =
+      {y | P.SameCycle d y ∧
+        (¬Redundant ends w σ I m (edge y, pt y) ∧ w (edge y) < v)}.ncard := by
+  refine card_eq_ncard he hloop fun e x => ?_
+  rw [Finset.mem_filter, h.mem_cleanedList_pt hm hd]
+  constructor
+  · rintro ⟨⟨y, hc, hr, rfl, rfl⟩, hlt⟩
+    exact ⟨y, hc, ⟨hr, hlt⟩, rfl, rfl⟩
+  · rintro ⟨y, hc, ⟨hr, hlt⟩, rfl, rfl⟩
+    exact ⟨⟨y, hc, hr, rfl, rfl⟩, hlt⟩
+
+end Cycles
 
 end Stores
 

@@ -15,7 +15,8 @@ The opposite unit clauses `x` and `¬x` refute the one-variable CNF `[x, ¬x]`. 
 tautological weakening `x ∨ ¬x` of `x` with any nonzero weight keeps a weighted hitting refutation:
 the tautology is falsified by no assignment, so it contributes `0` to `weightSum`, even at the
 assignment that agrees with its partial assignment `cubeOf`. The conversion to a Nullstellensatz
-refutation drops it. The last example runs Theorem 3.3 both ways on the two unit clauses. -/
+refutation drops it. The next example runs Theorem 3.3 both ways on the two unit clauses, and the
+last ones run items 4 and 5 of Theorem 3.4 both ways on a fractional hitting refutation. -/
 
 set_option linter.privateModule false
 
@@ -91,5 +92,53 @@ example : ∃ P : Fin (units.toPCRPolys ℤ).length → MvPolynomial (Literal Un
   obtain ⟨P, hP, -, hnn, hcost⟩ := exists_nsr_unary_nonneg_of_isRefutation h hW
   obtain ⟨Ds, hDs, hlen, hwidth⟩ := exists_refutation_of_nsr_unary_nonneg hP hnn
   exact ⟨P, hP, by simpa [units] using hcost, Ds, hDs, hlen, hwidth⟩
+
+/-- A fractional hitting refutation of `x ∧ ¬x`: `x` with weight `1` and `¬x` twice with weight
+`1 / 2`. -/
+def halves : List (WeightedClause ℚ Unit) :=
+  [⟨1, [((), true)]⟩, ⟨1 / 2, [((), false)]⟩, ⟨1 / 2, [((), false)]⟩]
+
+theorem halves_isWeightedRefutation : IsWeightedRefutation units halves where
+  weight_ne_zero t ht := by
+    simp only [halves, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl <;> norm_num
+  weakens t ht := by
+    simp only [halves, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl
+    · exact ⟨[((), true)], by simp [units], fun l hl => hl⟩
+    · exact ⟨[((), false)], by simp [units], fun l hl => hl⟩
+    · exact ⟨[((), false)], by simp [units], fun l hl => hl⟩
+  weightSum_eq_one σ := by
+    cases h : σ () <;> norm_num [weightSum, halves, Clause.eval, Literal.eval, h]
+
+/-- `1` costs `1 + 1` bits and `1 / 2` costs `1 + 2`. -/
+theorem ratSize_halves : ratSize halves = 8 := by
+  simp only [ratSize, halves, ratBitCost, one_div, List.map_cons, Rat.num_ofNat, isUnit_one,
+    Int.natAbs_of_isUnit, Nat.size_one, Rat.den_ofNat, Nat.reduceAdd, Rat.num_inv, Nat.cast_one,
+    mul_one, Rat.den_inv, OfNat.ofNat_ne_zero, ↓reduceIte, Int.reduceAbs, List.map_nil,
+    List.sum_cons, List.sum_nil, add_zero]
+  decide
+
+/-- Items 4 and 5 of Theorem 3.4 both ways on `halves`: a Nullstellensatz refutation over `ℚ` with
+nonnegative multipliers of the clause polynomials and bit size at most `19 * 19`, and back a
+fractional hitting refutation whose bit size is at most that of the multipliers. -/
+example : ∃ P : Fin (units.toPCRPolys ℚ).length → MvPolynomial (Literal Unit) ℚ,
+    NS.IsProof (units.toPCRPolys ℚ) P 1 ∧ coeffCost ratBitCost P ≤ 19 * 19 ∧
+      ∃ L : List (WeightedClause ℚ Unit), IsWeightedRefutation units L ∧
+        ratSize L ≤ coeffCost ratBitCost P ∧ ∀ t ∈ L, 0 ≤ t.weight := by
+  have hW : ∀ t ∈ halves, t.clause.width ≤ 1 := by
+    intro t ht
+    simp only [halves, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl <;> decide
+  have hA : ∀ t ∈ halves, t.weight ∈ Subsemiring.nonneg ℚ := by
+    intro t ht
+    simp only [halves, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl <;> norm_num [Subsemiring.mem_nonneg]
+  obtain ⟨P, hP, -, hnn, hcost⟩ :=
+    exists_nsr_ratBitCost_of_isWeightedRefutation halves_isWeightedRefutation hW _ hA
+  obtain ⟨L, hL, hsize, -, hL0⟩ := exists_isWeightedRefutation_of_nsr_ratBitCost hP _ hnn
+  refine ⟨P, hP, ?_, L, hL, hsize, fun t ht => Subsemiring.mem_nonneg.1 (hL0 t ht)⟩
+  rw [ratSize_halves] at hcost
+  simpa [halves] using hcost
 
 end CslibFrontierTests.Logics.Propositional.Algebraic.Hitting

@@ -10,8 +10,6 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Data.Fintype.Card
 public import Mathlib.Logic.Relation
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.List.Nodup
 
 /-!
 # Worklist breadth-first search with early stopping
@@ -33,7 +31,10 @@ coarse or exponential state-space upper bounds `fuel`.
 
 ## Main results
 
+* `Cslib.Reachability.prefix_worklistBFS`: `visited` is a prefix of the returned list, preserving
+  initial vertex order (including index `0`).
 * `Cslib.Reachability.subset_worklistBFS`: initially visited vertices remain in the result.
+* `Cslib.Reachability.nodup_worklistBFS`: `worklistBFS` preserves duplicate-freeness of `visited`.
 * `Cslib.Reachability.worklistBFS_subset_reachable`: every returned vertex is reachable from some
   start vertex.
 * `Cslib.Reachability.mem_worklistBFS_iff`: when `Fintype.card V ≤ fuel`,
@@ -55,15 +56,40 @@ Stops immediately once `frontier` becomes empty, visiting only vertices reachabl
     let next := ((frontier.flatMap step).filter fun v => !decide (v ∈ visited)).dedup
     worklistBFS step n (visited ++ next) next
 
+/-- `visited` is a prefix of `worklistBFS step fuel visited frontier`, so initially visited
+vertices preserve their positions (including index `0` when `visited` is nonempty). -/
+theorem prefix_worklistBFS {V : Type*} [DecidableEq V]
+    (step : V → List V) :
+    ∀ (fuel : ℕ) (visited frontier : List V),
+      visited <+: worklistBFS step fuel visited frontier
+  | 0, visited, _ => List.prefix_refl visited
+  | _ + 1, visited, [] => List.prefix_refl visited
+  | n + 1, visited, _ :: _ =>
+    (List.prefix_append visited _).trans (prefix_worklistBFS step n (visited ++ _) _)
+
 /-- Every vertex already in `visited` remains in `worklistBFS step fuel visited frontier`. -/
 theorem subset_worklistBFS {V : Type*} [DecidableEq V]
+    (step : V → List V) (fuel : ℕ) (visited frontier : List V) {x : V}
+    (hx : x ∈ visited) : x ∈ worklistBFS step fuel visited frontier :=
+  (prefix_worklistBFS step fuel visited frontier).subset hx
+
+private theorem nodup_visited_append_next {V : Type*} [DecidableEq V]
+    (step : V → List V) {visited frontier : List V} (hnd : visited.Nodup) :
+    (visited ++ ((frontier.flatMap step).filter fun v => !decide (v ∈ visited)).dedup).Nodup := by
+  refine List.nodup_append.mpr ⟨hnd, List.nodup_dedup _, fun x hx y hy heq => ?_⟩
+  subst heq
+  have hfilt := (List.mem_filter.mp (List.mem_dedup.mp hy)).2
+  simp [hx] at hfilt
+
+/-- `worklistBFS` preserves duplicate-freeness of `visited`. -/
+theorem nodup_worklistBFS {V : Type*} [DecidableEq V]
     (step : V → List V) :
-    ∀ (fuel : ℕ) (visited frontier : List V) {x : V},
-      x ∈ visited → x ∈ worklistBFS step fuel visited frontier
-  | 0, _, _, _, hx => hx
-  | _ + 1, _, [], _, hx => hx
-  | n + 1, visited, _ :: _, _, hx =>
-    subset_worklistBFS step n (visited ++ _) _ (List.mem_append_left _ hx)
+    ∀ (fuel : ℕ) {visited : List V} (frontier : List V),
+      visited.Nodup → (worklistBFS step fuel visited frontier).Nodup
+  | 0, _, _, hnd => hnd
+  | _ + 1, _, [], hnd => hnd
+  | n + 1, _, _ :: _, hnd =>
+    nodup_worklistBFS step n _ (nodup_visited_append_next step hnd)
 
 /-- Every vertex returned by `worklistBFS` is reachable from `starts` when both `visited` and
 `frontier` contain only vertices reachable from `starts`. -/
@@ -116,15 +142,7 @@ private theorem worklistBFS_closed {V : Type*} [Fintype V] [DecidableEq V]
   | n + 1, visited, a :: rest, hnd, hcard, hclosed, u, hu, v, hv => by
     dsimp only [worklistBFS] at hu ⊢
     set next := (((a :: rest).flatMap step).filter fun w => !decide (w ∈ visited)).dedup
-    have hdisj : ∀ w ∈ next, w ∉ visited := by
-      intro w hw
-      have hw' : w ∈ ((a :: rest).flatMap step).filter fun w => !decide (w ∈ visited) :=
-        List.mem_dedup.mp hw
-      have hfilt := (List.mem_filter.mp hw').2
-      simpa using hfilt
-    have hnd_next : next.Nodup := List.nodup_dedup _
-    have hnd' : (visited ++ next).Nodup :=
-      List.nodup_append.mpr ⟨hnd, hnd_next, fun x hx y hy heq => hdisj y hy (heq ▸ hx)⟩
+    have hnd' : (visited ++ next).Nodup := nodup_visited_append_next step hnd
     have hclosed' : ∀ x ∈ visited ++ next, x ∉ next → ∀ y ∈ step x, y ∈ visited ++ next := by
       intro x hx hx_not y hy
       have hx_vis : x ∈ visited := by

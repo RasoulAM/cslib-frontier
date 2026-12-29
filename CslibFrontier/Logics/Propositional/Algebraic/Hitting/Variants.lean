@@ -30,13 +30,8 @@ Section 2.2 of the source:
 
 This file proves Theorem 3.3 and items 1–3 of Theorem 3.4, in both directions with explicit bounds;
 the size of a Nullstellensatz refutation is the cost of the coefficients of its multipliers
-(`Cslib.Logic.PL.Hitting.coeffCost`). Items 4 and 5 are not proved in the direction from hitting to
-Nullstellensatz refutations: over `ℚ` with the nonnegative rationals as subsemiring of weights,
-`Cslib.Logic.PL.Hitting.exists_nsr_monomials_of_isWeightedRefutation` bounds the number of
-monomials and keeps the nonnegativity, but nothing here bounds the bit size of the coefficients.
-In the other direction `Cslib.Logic.PL.Hitting.exists_isWeightedRefutation_of_nsr` bounds the cost
-of the weights by that of the multipliers for every cost, in particular for the bit size of
-fractions, and keeps the nonnegativity.
+(`Cslib.Logic.PL.Hitting.coeffCost`). Items 4 and 5 are in
+`CslibFrontier.Logics.Propositional.Algebraic.Hitting.Fractional`.
 
 ## Main results
 

@@ -8,8 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Order.Bounds.Basic
-import Mathlib.Logic.Function.Iterate
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 /-!
 # Pointer doubling
@@ -31,6 +32,7 @@ computes the least value of the window.
   least value of the window.
 * `Cslib.FunctionalGraph.Doubling.window_map`: doubling commutes with a change of
   representation.
+* `Cslib.FunctionalGraph.Doubling.window_add`: doubling with `+` sums the window.
 * `Cslib.FunctionalGraph.Doubling.isLeast_rowMin`: the least value on the numbers below `N`.
 -/
 
@@ -58,6 +60,17 @@ theorem window_map {α' β' : Type*} {φ : α → α'} {ψ : β → β'} {op : �
     change ψ (op (window op g v r x) (window op g v r (g^[2 ^ r] x))) =
       op' (window op' g' v' r (φ x)) (window op' g' v' r (g'^[2 ^ r] (φ x)))
     rw [hop, ih, ih, (hg.iterate_right _).eq]
+
+/-- Doubling with `+` sums the window. -/
+theorem window_add [AddCommMonoid β] (g : α → α) (v : α → β) (r : ℕ) (x : α) :
+    window (· + ·) g v r x = ∑ k ∈ Finset.range (2 ^ r), v (g^[k] x) := by
+  induction r generalizing x with
+  | zero => simp [window]
+  | succ r ih =>
+    change window (· + ·) g v r x + window (· + ·) g v r (g^[2 ^ r] x) = _
+    rw [ih, ih, pow_succ, Nat.mul_two, Finset.sum_range_add]
+    exact congrArg _ (Finset.sum_congr rfl fun k _ => by
+      rw [Nat.add_comm, Function.iterate_add_apply])
 
 /-- Doubling with `min` gives the least value of the window. -/
 theorem isLeast_window_min [LinearOrder β] (g : α → α) (v : α → β) (r : ℕ) (x : α) :

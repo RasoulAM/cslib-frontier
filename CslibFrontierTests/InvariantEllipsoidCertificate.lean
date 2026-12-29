@@ -5,10 +5,11 @@ Authors: Matthew Doty
 -/
 
 module
--- upstream: local-only (tests of the certificates of invariant ellipsoids)
+-- upstream: local-only (tests of the certificates of invariant sets)
 
 import CslibFrontier.Algorithms.LinearAlgebra.ClippedFeedbackRegionCertificate
 import CslibFrontier.Algorithms.LinearAlgebra.InvariantEllipsoidCertificate
+import CslibFrontier.Algorithms.LinearAlgebra.InvariantPolyhedronCertificate
 import Mathlib.Analysis.Calculus.ContDiff.RCLike
 import Mathlib.Analysis.Calculus.Deriv.Prod
 
@@ -159,6 +160,92 @@ example {x : ℝ → Fin 1 → ℝ} {w : ℝ → Fin 1 → ℝ} {a b : ℝ}
     0 < affine offsetLoop.output (x t) (w t) :=
   (InvariantEllipsoidCert.stays_of_isStateOutput offsetCert_check (by decide +kernel) hx hw h₀
     ht).2
+
+/-! ### A polyhedron that a clocked system never leaves
+
+One state and a comparator that subtracts `1` when `x ≥ 0` and adds `1` when `x ≤ 0`:
+`x' = x + w - 1` or `x' = x + w + 1`, with `|w| ≤ 3/5`. At `x = 0` both modes are allowed. The
+interval `[-8/5, 8/5]` is never left. -/
+
+/-- The system: one mode for each decision of the comparator. -/
+def comparator : PiecewiseAffine where
+  modes := [⟨[[1]], [[1]], [-1], [⟨[-1], 0⟩]⟩, ⟨[[1]], [[1]], [1], [⟨[1], 0⟩]⟩]
+  input := [⟨[1], 3 / 5⟩, ⟨[-1], 3 / 5⟩]
+
+/-- The interval, and why it is never left: for `x ≥ 0`, `x + w - 1 ≤ x` and
+`x + w - 1 ≥ w - 1`, and the same for `x ≤ 0`. -/
+def interval : InvariantPolyhedronCert where
+  region := [⟨[1], 8 / 5⟩, ⟨[-1], 8 / 5⟩]
+  start := [0]
+  input := [0]
+  mult := [[[1, 0, 0, 1], [0, 0, 1, 0, 1]], [[0, 0, 1, 1], [0, 1, 0, 0, 1]]]
+
+theorem interval_check : interval.check comparator 1 1 = true := by decide +kernel
+
+/-- The statement in plain terms. -/
+theorem comparator_bounded {x w q : ℕ → ℝ} (hw : ∀ t, |w t| ≤ 3 / 5) (h0 : |x 0| ≤ 8 / 5)
+    (hq : ∀ t, q t = 1 ∧ 0 ≤ x t ∨ q t = -1 ∧ x t ≤ 0)
+    (hx : ∀ t, x (t + 1) = x t + w t - q t) (t : ℕ) : |x t| ≤ 8 / 5 := by
+  have hdot (a : ℚ) (y : ℝ) : realOfList 1 [a] ⬝ᵥ (fun _ => y) = a * y := by
+    simp [dotProduct, realOfList, ofList_apply]
+  have hmem (y : ℝ) (b : ℚ) :
+      (fun _ => y) ∈ polyhedron 1 [⟨[1], b⟩, ⟨[-1], b⟩] ↔ |y| ≤ b := by
+    simp [polyhedron, hdot, abs_le, neg_le, and_comm]
+  have hnext (m : AffineMode) (hm : m ∈ comparator.modes) (y v : ℝ) :
+      m.next 1 1 (fun _ => y) (fun _ => v) = fun _ => y + v + ((m.c.getD 0 0 : ℚ) : ℝ) := by
+    simp only [comparator, List.mem_cons, List.not_mem_nil, or_false] at hm
+    funext i
+    rcases hm with rfl | rfl <;>
+      simp [AffineMode.next, Matrix.mulVec, dotProduct, realOfRows, realOfList, ofLists_apply,
+        ofList_apply]
+  have key := InvariantPolyhedronCert.mem_of_check interval_check (x := fun t _ => x t)
+    ((hmem _ _).2 (by simpa using h0)) (fun t => ?_) t
+  · simpa using (hmem _ _).1 key
+  · have hw' := (hmem (w t) (3 / 5)).2 (by simpa using hw t)
+    rcases hq t with ⟨h, h'⟩ | ⟨h, h'⟩
+    · have hm : ⟨[[1]], [[1]], [-1], [⟨[-1], 0⟩]⟩ ∈ comparator.modes := List.mem_cons_self ..
+      exact ⟨_, hm, by simpa [polyhedron, hdot] using h', _, hw', by
+        rw [hnext _ hm]; simp [hx, h, sub_eq_add_neg]⟩
+    · have hm : ⟨[[1]], [[1]], [1], [⟨[1], 0⟩]⟩ ∈ comparator.modes :=
+        List.mem_cons_of_mem _ (List.mem_cons_self ..)
+      exact ⟨_, hm, by simpa [polyhedron, hdot] using h', _, hw', by
+        rw [hnext _ hm]; simp [hx, h]⟩
+
+/-- The certificate is about something: the region has a point, and there is an input. -/
+example : (polyhedron 1 interval.region).Nonempty ∧ (polyhedron 1 comparator.input).Nonempty :=
+  ⟨⟨_, InvariantPolyhedronCert.start_mem interval_check⟩,
+    ⟨_, InvariantPolyhedronCert.input_mem interval_check⟩⟩
+
+/-- A smaller interval is rejected: from `0` the state can reach `8/5`. -/
+example : ({ interval with region := [⟨[1], 3 / 2⟩, ⟨[-1], 3 / 2⟩] } :
+    InvariantPolyhedronCert).check comparator 1 1 = false := by decide +kernel
+
+/-- Rejected: a negative multiplier, although the combination is the right inequality with a small
+enough bound. -/
+example : ({ interval with mult := [[[0, 0, -1, 1], [0, 0, 1, 0, 1]], interval.mult.getD 1 []] } :
+    InvariantPolyhedronCert).check comparator 1 1 = false := by decide +kernel
+
+/-- Rejected: a start outside the region, an input that is not allowed, and multipliers for one
+mode only. -/
+example : ({ interval with start := [2] } : InvariantPolyhedronCert).check comparator 1 1 = false ∧
+    ({ interval with input := [1] } : InvariantPolyhedronCert).check comparator 1 1 = false ∧
+    ({ interval with mult := interval.mult.take 1 } : InvariantPolyhedronCert).check comparator 1 1
+      = false := by
+  decide +kernel
+
+/-- Rejected: a start and an input of the wrong length. -/
+example : ({ interval with start := [0, 7] } : InvariantPolyhedronCert).check comparator 1 1
+      = false ∧
+    ({ interval with input := [] } : InvariantPolyhedronCert).check comparator 1 1 = false := by
+  decide +kernel
+
+/-- Rejected: a system without modes, and one with a row that is too long in the first matrix. Only
+the shape is wrong there: the multipliers fit, because the arithmetic ignores the extra entry. -/
+example : ({ interval with mult := [] } : InvariantPolyhedronCert).check ⟨[], comparator.input⟩ 1 1
+      = false ∧
+    interval.check { comparator with
+      modes := ⟨[[1, 0]], [[1]], [-1], [⟨[-1], 0⟩]⟩ :: comparator.modes.drop 1 } 1 1 = false := by
+  decide +kernel
 
 end CslibFrontierTests.InvariantEllipsoidCertificate
 

@@ -234,7 +234,7 @@ private theorem gLiftAdversary_handle_inr
   (StateT.run_lift _ s).trans (bind_pure_comp _ _)
 
 /-- Sharing the global port commutes with composition. -/
-private theorem shareRight_comp_shareRight {ιI ιE₁ ιE₂ : Type} {I : ιI → Type}
+theorem shareRight_comp_shareRight {ιI ιE₁ ιE₂ : Type} {I : ιI → Type}
     {E₁ : ιE₁ → Type} {E₂ : ιE₂ → Type} (A : Machine (E₁ ⊕ₒ I) E₂) (P : Machine I E₁) :
     shareRight (A.comp (shareRight P)) = (passRight A).comp (shareRight P) := by
   simp only [shareRight, passRight, Machine.comp]
@@ -558,7 +558,9 @@ private theorem runFrom_gLiftAdversary_liftNetWithG
     rw [liftNetWithG_bind, hq]
     exact bind_congr fun (a, s') => ih a s'
 
-private theorem gLiftAdversary_comp
+/-- Lifting a composed global-setup adversary `A.comp (passRight S)` equals composing the lifted
+adversaries `gLiftAdversary A` and `gLiftAdversary S`. -/
+theorem gLiftAdversary_comp
     (A : Machine (netSpec NetQ₁ NetR₁ ⊕ₒ GSpec) (netSpec AdvQ AdvR))
     (S : Machine (netSpec NetQ₂ NetR₂ ⊕ₒ GSpec) (netSpec NetQ₁ NetR₁)) :
     gLiftAdversary (n := n) (In := In) (Out := Out) (A.comp (passRight S)) =
@@ -1011,7 +1013,9 @@ private theorem runFrom_passRight_routeCorrupt_liftNet_gLiftSubNet
     exact (Machine.runFrom_query (passRight (routeCorrupt C (gHybridWrap M))) (.inr g) s).trans
       (passRight_handle_inr _ g s)
 
-private theorem gHybridSimMachine_handle_inr_inr
+/-- Subroutine-network activation of `gHybridSimMachine` runs `S` through `gLiftSubNet` and tags the
+reply with `Sum.inr ∘ Sum.inr`. -/
+theorem gHybridSimMachine_handle_inr_inr
     (S : Machine (netSpec (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂) ⊕ₒ GSpec)
       (netSpec (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)))
     (q : RoutedNetQ n SubIn NQ₁) (s : S.State) :
@@ -1020,7 +1024,9 @@ private theorem gHybridSimMachine_handle_inr_inr
       (fun p => (Sum.inr (Sum.inr p.1), p.2)) <$> gLiftSubNet ((S.handle q).run s) :=
   (congrArg gLiftSubNet (StateT.run_map _ _ _)).trans (OracleComp.interpret_map _ _ _)
 
-private theorem handle_swap_g
+/-- Single-activation commutation of a lifted `gHybridSimMachine S` past the wrapped, routed hybrid
+parent `M`, up to swapping the two machine states. -/
+theorem handle_swap_g
     (C : Finset (Fin n))
     (M : Machine (partySpec n SubIn SubOut ⊕ₒ GSpec) (protocolSpec n In Out NetQ NetR))
     (S : Machine (netSpec (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂) ⊕ₒ GSpec)

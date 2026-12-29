@@ -187,6 +187,11 @@ private theorem rowsVecMul_spec (n : ℕ) : ∀ (w : List ℚ) (rows : List (Lis
   | [], rows => by simp [rowsVecMul, rowDot, List.getD_eq_getElem?_getD]
   | _ :: _, [] => by simp [rowsVecMul, rowDot, List.getD_eq_getElem?_getD]
 
+/-- `rowsVecMul` gives `n` entries. -/
+theorem length_rowsVecMul (n : ℕ) (w : List ℚ) (rows : List (List ℚ)) :
+    (rowsVecMul n w rows).length = n :=
+  (rowsVecMul_spec n w rows).1
+
 /-- `rowsVecMul` computes the product `w ᵥ* M` of a row vector with `k` entries and the `k × n`
 matrix of the rows. -/
 theorem ofList_rowsVecMul (n k : ℕ) {w : List ℚ} (hw : w.length ≤ k) (rows : List (List ℚ)) :
@@ -196,6 +201,13 @@ theorem ofList_rowsVecMul (n k : ℕ) {w : List ℚ} (hw : w.length ≤ k) (rows
   simp only [vecMul, dotProduct, ofList_apply, ofLists_apply]
   refine Finset.sum_congr rfl fun r _ => congrArg _ ?_
   exact List.getD_map (l := rows) (d := []) (f := fun r : List ℚ => r.getD j 0)
+
+/-- `rowsVecMul` computes the product of a row vector with the real matrix. -/
+theorem realOfList_rowsVecMul (n k : ℕ) {w : List ℚ} (hw : w.length ≤ k) (rows : List (List ℚ)) :
+    realOfList n (rowsVecMul n w rows) = realOfList k w ᵥ* realOfRows k n rows := by
+  funext j
+  simp only [realOfList, ofList_rowsVecMul n k hw]
+  exact RingHom.map_vecMul (Rat.castHom ℝ) (ofLists k n rows) (ofList k w) j
 
 /-- The first `n` entries of a list read as the same vector of `n` entries. -/
 theorem ofList_take {α : Type*} [Zero α] (n : ℕ) (l : List α) :

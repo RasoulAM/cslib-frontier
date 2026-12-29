@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Selector
 public import CslibFrontier.Computability.Circuit.Arithmetic.HamiltonianCycle
 public import CslibFrontier.Foundations.GroupTheory.Perm.InvariantSign
 public import CslibFrontier.Computability.Circuit.Boolean.IncidenceCNF.Vandermonde
+import CslibFrontier.Foundations.Algebra.BigOperators.ZPowSum
 
 /-!
 # The Hamiltonian cycle polynomial as a spin sum
@@ -116,17 +117,10 @@ abbrev Sel (n : ℕ) := Σ q : Eqn n, Fin (2 * eqnRange n q + 1)
 
 variable {K}
 
-private theorem zpow_sum_eq_prod {ι : Type*} (s : Finset ι) (f : ι → ℤ) {ρ : K} (hρ : ρ ≠ 0) :
-    ρ ^ (∑ i ∈ s, f i) = ∏ i ∈ s, ρ ^ f i := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert a s ha ih => rw [sum_insert ha, prod_insert ha, zpow_add₀ hρ, ih]
-
 /-- The cross weights to a selector multiply to `ρ` to the power of its form. -/
 theorem prod_crossWeight (r : Fin n) {ρ : K} (hρ : ρ ≠ 0) (x : Bit n → Bool) (b : Sel n) :
     (∏ a, if x a then crossWeight K r ρ a b else 1) = C (ρ ^ form r b.1 x) := by
-  rw [form, zpow_sum_eq_prod _ _ hρ, map_prod]
+  rw [form, Cslib.ForMathlib.Finset.zpow_sum_eq_prod _ _ hρ, map_prod]
   refine prod_congr rfl fun a _ => ?_
   by_cases hx : x a <;> simp [crossWeight, hx]
 
