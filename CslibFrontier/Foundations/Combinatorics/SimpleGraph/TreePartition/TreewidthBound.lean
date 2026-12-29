@@ -564,9 +564,8 @@ private def glueTrees {C : Type*} {Ic : C → Type*}
     · rcases h with ⟨_, hadj⟩
       exact (Tc c).loopless.irrefl i hadj⟩
 
-/-- Star-gluing a finite family of finite trees produces a tree (via
-`SimpleGraph.parentGraph_isTree_of_rank`). -/
-private theorem glueTrees_isTree {C : Type*} {Ic : C → Type*} [Finite C] [∀ c, Finite (Ic c)]
+/-- Star-gluing a family of trees produces a tree (via `SimpleGraph.parentGraph_isTree_of_rank`). -/
+private theorem glueTrees_isTree {C : Type*} {Ic : C → Type*}
     (Tc : ∀ c, SimpleGraph (Ic c)) (rc : ∀ c, Ic c) (hTree : ∀ c, (Tc c).IsTree) :
     (glueTrees Tc rc).IsTree := by
   classical
@@ -914,7 +913,7 @@ private theorem gluedTreePartition_adj_or_eq {G : SimpleGraph V} {U Br : Finset 
 open scoped Classical in
 /-- Star-glued tree partition on `Option (Σ c, Fin (nc c))` assembling a root bag `Br` with child
 tree partitions `Pc` on the connected components of `U \ Br`. -/
-private noncomputable def gluedTreePartition [Fintype V] {G : SimpleGraph V} {U Br : Finset V}
+private noncomputable def gluedTreePartition {G : SimpleGraph V} {U Br : Finset V}
     (nc : (G.induce ((U \ Br : Finset V) : Set V)).ConnectedComponent → ℕ)
     (Pc : ∀ c, TreePartition (G.induce (compVerts G U Br c : Set V)) (Fin (nc c)))
     (rc : ∀ c, Fin (nc c))
@@ -934,7 +933,7 @@ open scoped Classical in
 /-- Star-glue a root bag `Br ⊆ U` of size at most `W` with child tree partitions of width at most
 `W` on every connected component of `G.induce (U \ Br)` whose root bags absorb all neighbors of
 `Br`, producing a finite tree partition of `G.induce U` of width at most `W` with `A ⊆ bag r'`. -/
-private theorem glueComponentPartitions [Finite V] {G : SimpleGraph V} {U A Br : Finset V} {W : ℕ}
+private theorem glueComponentPartitions {G : SimpleGraph V} {U A Br : Finset V} {W : ℕ}
     (hA : A ⊆ Br) (hBr_card : Br.card ≤ W)
     (hchild : ∀ c : (G.induce ((U \ Br : Finset V) : Set V)).ConnectedComponent,
       ∃ (nc : ℕ) (Pc : TreePartition (G.induce (compVerts G U Br c : Set V)) (Fin nc))
@@ -944,7 +943,6 @@ private theorem glueComponentPartitions [Finite V] {G : SimpleGraph V} {U A Br :
     ∃ (n : ℕ) (P : TreePartition (G.induce (U : Set V)) (Fin n)) (r' : Fin n),
       P.width ≤ W ∧ ∀ v : {v : V // v ∈ U}, v.val ∈ A → v ∈ P.bag r' := by
   classical
-  have : Fintype V := Fintype.ofFinite V
   let Comp := (G.induce ((U \ Br : Finset V) : Set V)).ConnectedComponent
   choose nc Pc rc hWc hrootc using hchild
   let Pnew := gluedTreePartition nc Pc rc hrootc

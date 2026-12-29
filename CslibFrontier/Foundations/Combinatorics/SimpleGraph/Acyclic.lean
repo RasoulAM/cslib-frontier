@@ -155,36 +155,31 @@ theorem parentGraph_adj_of_rank (hr : p r = r) (hrk : ∀ x, x ≠ r → rk (p x
   · exact ⟨fun h => (hrk x hx).ne' (congrArg rk h), Or.inl rfl⟩
   · exact ⟨fun h => (hrk y hy).ne (congrArg rk h), Or.inr rfl⟩
 
-/-- A parent function on a finite type with a root `r = p r` and a rank that drops along `p`
-away from `r` describes a tree. -/
-theorem parentGraph_isTree_of_rank [Finite ι] (hr : p r = r)
+/-- A parent function with a root `r = p r` and a rank that drops along `p` away from `r`
+describes a tree. -/
+theorem parentGraph_isTree_of_rank (hr : p r = r)
     (hrk : ∀ x, x ≠ r → rk (p x) < rk x) : (parentGraph p).IsTree := by
   classical
-  have := Fintype.ofFinite ι
-  have hadj {x : ι} (hx : x ≠ r) : (parentGraph p).Adj x (p x) :=
-    (parentGraph_adj_of_rank hr hrk).2 (Or.inl ⟨hx, rfl⟩)
+  have hadj_iff {x y : ι} := parentGraph_adj_of_rank hr hrk (x := x) (y := y)
   have hreach (x : ι) : (parentGraph p).Reachable x r := by
     induction x using (measure rk).wf.induction with
     | h x ih =>
-      exact if hx : x = r then hx ▸ .refl _ else (hadj hx).reachable.trans (ih _ (hrk x hx))
-  rw [isTree_iff_connected_and_card]
-  refine ⟨{ preconnected := fun x y => (hreach x).trans (hreach y).symm, nonempty := ⟨r⟩ }, ?_⟩
-  have hf : Function.Bijective (fun x : {x : ι // x ≠ r} =>
-      (⟨s(x.val, p x.val), hadj x.property⟩ : (parentGraph p).edgeSet)) := by
-    refine ⟨fun ⟨x, hx⟩ ⟨y, hy⟩ h => ?_, fun ⟨e, he⟩ => ?_⟩
-    · rcases Sym2.eq_iff.1 (congrArg Subtype.val h) with ⟨h, -⟩ | ⟨rfl, h2⟩
-      · exact Subtype.ext h
-      · have h3 := hrk _ hx
-        rw [h2] at h3
-        exact (lt_asymm h3 (hrk y hy)).elim
-    · induction e using Sym2.ind with | mk x y =>
-      rcases (parentGraph_adj_of_rank hr hrk).1 ((mem_edgeSet _).1 he) with ⟨hx, rfl⟩ | ⟨hy, rfl⟩
-      · exact ⟨⟨x, hx⟩, rfl⟩
-      · exact ⟨⟨y, hy⟩, Subtype.ext Sym2.eq_swap⟩
-  rw [← Nat.card_eq_of_bijective _ hf]
-  simp only [Nat.card_eq_fintype_card, Fintype.card_subtype_compl, Fintype.card_subtype_eq]
-  have := Fintype.card_pos_iff.mpr ⟨r⟩
-  omega
+      exact if hx : x = r then hx ▸ .refl _ else
+        (hadj_iff.2 (Or.inl ⟨hx, rfl⟩)).reachable.trans (ih _ (hrk x hx))
+  refine ⟨{ preconnected := fun x y => (hreach x).trans (hreach y).symm, nonempty := ⟨r⟩ },
+    fun v c hc => ?_⟩
+  obtain ⟨m, hm, hmax⟩ := c.support.toFinset.exists_max_image rk
+    ⟨v, List.mem_toFinset.mpr c.start_mem_support⟩
+  let c' := c.rotate m (List.mem_toFinset.mp hm)
+  have hc' : c'.IsCycle := hc.rotate (List.mem_toFinset.mp hm)
+  have huniq {x} (hmx : (parentGraph p).Adj m x) (hx : x ∈ c'.support) : x = p m := by
+    have hxle := hmax x (List.mem_toFinset.mpr ((c.mem_support_rotate_iff m _).mp hx))
+    rcases hadj_iff.mp hmx with ⟨-, rfl⟩ | ⟨hxr, hpx⟩
+    · rfl
+    · exact absurd (hpx ▸ hrk x hxr) (Nat.not_lt.mpr hxle)
+  exact hc'.snd_ne_penultimate
+    ((huniq (c'.adj_snd hc'.not_nil) (c'.getVert_mem_support 1)).trans
+      (huniq (c'.adj_penultimate hc'.not_nil).symm (c'.getVert_mem_support _)).symm)
 
 end Rank
 
