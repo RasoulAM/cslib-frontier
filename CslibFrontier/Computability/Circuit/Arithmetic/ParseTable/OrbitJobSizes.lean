@@ -27,15 +27,19 @@ recipe has hidden width at most `iterOpsCountBound T.degrees k * root ^ 10` once
 An issued job is its base, its lane data, the words of its claim, its halo words and its received
 bits. Its lane data have one shift bit per input lane and at most `divisor T.degrees ^ depth`
 window records, its claim has `card` words of at most `digits` bits, and its halo has at most
-`unionLengthBound T T.fieldGrowth depth Wd` words of one bit. So the encoded job is bounded by its
-encoded base, a bound on the window records and the number of received bits, uniformly in the
-terminal position, the layout bits, the guess bits and the claim
-(`NativeLocalJob.length_eLocalJob_orbitLocalJob_le`).
+`unionLengthBound T T.fieldGrowth depth Wd` words of one bit. For any base and lane data, a job
+with such a claim and halo has at most four times the bits of its encoded base, plus twice the bits
+of its encoded lane data, terms for the claim and the halo, two bits per received bit and `9` more
+(`NativeLocalJob.length_eLocalJob_orbit_le`). So the encoded job is bounded by its encoded base, a
+bound on the window records and the number of received bits, uniformly in the terminal position,
+the layout bits, the guess bits and the claim (`NativeLocalJob.length_eLocalJob_orbitLocalJob_le`).
 
 ## Main results
 
 * `Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables.hidden_extract_le`: the hidden
   width of the recipe of a summand at a terminal position.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.length_eLocalJob_orbit_le`: the length of
+  an encoded job with the claim and halo of an orbit and any base and lane data.
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.length_eLocalJob_orbitLocalJob_le`: the
   length of an encoded issued job.
 -/
@@ -109,6 +113,35 @@ variable {K D : Type} [CommSemiring K] [Fintype D] [DecidableEq D]
   {dec : SelectionDecoder (T.IterationTape r depth k) I}
   (fixed : ∀ i, (paths i).MatchesGridWords T v N (M i) (dec.write i))
 
+omit [CommSemiring K] [DecidableEq D] in
+/-- **A job with the claim and halo of an orbit.** The local job with any static part `st`, the
+words of a claim `claim` of `cc` words of `digits` bits, the halo words `orbitHaloWords` of the
+guess bits `c` at a terminal position `x` and the received bits `recv` encodes in at most four
+times its encoded base, plus twice its encoded lane data, `4 * (cc * (2 * digits + 1))` bits for
+the claim, `4 * (unionLengthBound T T.fieldGrowth depth Wd * 3)` for the halo, two bits per
+received bit and `9` more. -/
+theorem length_eLocalJob_orbit_le (st : LocalJobStatic) {Wd : ℕ}
+    (c : BitString (guessBitCharge T T.fieldGrowth r depth k Wd))
+    (x : NumberedPosition (T.outputBases depth k) r) (recv : List Bool) {cc digits : ℕ}
+    (claim : Claim cc digits) :
+    (eLocalJob ⟨st, CompressorClaimRow.words claim, orbitHaloWords e L c x, recv⟩).length ≤
+      4 * (eLocalJobBase st.base).length + 2 * (eLocalJobLane st.lane).length +
+        4 * (cc * (2 * digits + 1)) + 4 * (unionLengthBound T T.fieldGrowth depth Wd * 3) +
+        2 * recv.length + 9 := by
+  have hJob := length_eLocalJob_le ⟨st, CompressorClaimRow.words claim, orbitHaloWords e L c x,
+    recv⟩ (B_claim := digits) (B_halo := 1)
+    (fun _ (hz : _ ∈ CompressorClaimRow.words claim) => by
+      obtain ⟨_, _, rfl⟩ := List.getElem_of_mem hz
+      rw [CompressorClaimRow.words_get]
+      exact Nat.size_le.mpr (Fin.isLt _))
+    (fun _ hz => by
+      obtain ⟨b, _, rfl⟩ := List.mem_map.mp hz
+      cases b <;> decide)
+  have hHalo := unionLength_le e (growth := T.fieldGrowth) (Wd := Wd) L (x.1, 0)
+  simp only [orbitHaloWords, List.length_ofFn, List.length_map,
+    CompressorClaimRow.words_length] at hJob ⊢
+  omega
+
 /-- **The length of an issued job.** If the window record of every lane `ℓ < 2 ^ h`, for
 `h = T.inputLanes r depth` input lanes, encodes in at most `Bwin` bits, then the job
 `orbitLocalJob` at every terminal position `x`, for every layout `lam`, guess bits `c`, received
@@ -142,14 +175,7 @@ theorem length_eLocalJob_orbitLocalJob_le (rep : List (List Bool) → I)
       4 * (card * (2 * digits + 1)) + 4 * (unionLengthBound T T.fieldGrowth depth Wd * 3) +
       2 * recv.length + 9 := by
   intro job
-  have hJob := length_eLocalJob_le job (B_claim := digits) (B_halo := 1)
-    (fun _ (hz : _ ∈ CompressorClaimRow.words claim) => by
-      obtain ⟨_, _, rfl⟩ := List.getElem_of_mem hz
-      rw [CompressorClaimRow.words_get]
-      exact Nat.size_le.mpr (Fin.isLt _))
-    (fun _ hz => by
-      obtain ⟨b, _, rfl⟩ := List.mem_map.mp hz
-      cases b <;> decide)
+  have hJob := length_eLocalJob_orbit_le e (L := L) job.static c x recv claim
   have hLane := length_eLocalJobLane_le job.static.lane (W := Bwin) fun y hy => by
     obtain ⟨s, _, hs⟩ := List.mem_map.mp hy
     split_ifs at hs
@@ -158,9 +184,8 @@ theorem length_eLocalJob_orbitLocalJob_le (rep : List (List Bool) → I)
     simpa only [List.length_zipWith, List.length_ofFn] using min_le_right _ _
   have hSeeds := length_getD_orbitSeedTable_le (laneOrders canonicalOrders) scalar fixed x.1
     (BitString.lsbValue lam.flatten)
-  have hHalo := unionLength_le e (growth := T.fieldGrowth) (Wd := Wd) L (x.1, 0)
-  simp only [job, orbitLocalJob, orbitLocalJobLane, orbitHaloWords, List.length_ofFn,
-    List.length_map, CompressorClaimRow.words_length] at hJob hLane ⊢
+  simp only [job, orbitLocalJob, orbitLocalJobLane, List.length_ofFn,
+    List.length_map] at hJob hLane ⊢
   have := Nat.mul_le_mul_right (2 * Bwin + 3) hSeeds
   omega
 
