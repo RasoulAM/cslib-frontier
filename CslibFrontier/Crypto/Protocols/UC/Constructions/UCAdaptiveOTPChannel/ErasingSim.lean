@@ -39,6 +39,9 @@ follow-up work under #8377.
   `Cslib.Crypto.Protocols.UC.bhSimSync`, `Cslib.Crypto.Protocols.UC.bhSimDeliverC`,
   `Cslib.Crypto.Protocols.UC.bhSimBody`, `Cslib.Crypto.Protocols.UC.bhOTPSim`: adaptive simulator
   and its query/sync/delivery subroutines.
+* `Cslib.Crypto.Protocols.UC.FsmtRouterSpec`, `Cslib.Crypto.Protocols.UC.fsmtRun`: routed oracle
+  signature and honest-start runner for `fsmtGroupAdaptive`, shared with downstream completeness
+  proofs.
 * `Cslib.Crypto.Protocols.UC.bhPlainFinish`, `Cslib.Crypto.Protocols.UC.bhPlainHandle`,
   `Cslib.Crypto.Protocols.UC.bhMidPlainMachine`: ghost-free mid hybrid machine.
 
@@ -46,6 +49,10 @@ follow-up work under #8377.
 
 * `Cslib.Crypto.Protocols.UC.bhOTPSim_polyBounded`: `bhOTPSim` makes at most `9` calls per
   activation (`Polynomial.C 9`).
+* `Cslib.Crypto.Protocols.UC.fsmtRun_party`, `Cslib.Crypto.Protocols.UC.fsmtRun_backdoor`,
+  `Cslib.Crypto.Protocols.UC.fsmtRun_sample`,
+  `Cslib.Crypto.Protocols.UC.eval_adaptiveExec_fsmt_eq_fsmtRun`: step and honest-start execution
+  equations for `fsmtRun`.
 * `Cslib.Crypto.Protocols.UC.eval_adaptiveExec_fsmt_bhOTPSim_honest_complete`: honest-run
   completeness of `bhOTPSim` against `fsmtGroupAdaptive` on `bhHonestEnv` with probability `1`.
 * `Cslib.Crypto.Protocols.UC.eval_bhMid_true_eq_plain`: stripping ghost flags leaves
@@ -362,10 +369,13 @@ theorem bhOTPSim_polyBounded (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F
     OracleComp.IsCostBounded.bind (qb_bhSimSync F (d κ) st)
       (fun st₁ => qb_bhSimBody F (d κ) q st₁)⟩
 
-private abbrev FsmtRouterSpec :=
+/-- Routed oracle signature of `adaptiveRouter .adaptive (fsmtGroupAdaptive F d) κ ∅`. -/
+abbrev FsmtRouterSpec :=
   adaptiveProtocolSpec 2 SmtInput (List Bool) SmtBackdoor SmtStatus (Option (List Bool))
 
-private def fsmtRun {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ)
+/-- Run a program against the honest-start (`corrupted = ∅`) adaptive router of
+`fsmtGroupAdaptive F d` from inner state `s` and snapshot trace `tr`. -/
+@[expose] def fsmtRun {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ)
     (prog : ProbOracleComp FsmtRouterSpec α) (s : AdaptiveSmtState)
     (tr : Fin 2 → List (Option (List Bool))) :
     ProbOracleComp OracleSpec.empty
@@ -373,7 +383,8 @@ private def fsmtRun {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ �
   (adaptiveRouter .adaptive (fsmtGroupAdaptive F d) κ ∅).runFrom prog
     { inner := s, corrupted := ∅, trace := tr }
 
-private theorem fsmtRun_party {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
+/-- Step equation for an honest-party query under `fsmtRun`. -/
+theorem fsmtRun_party {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (κ : ℕ) (i : Fin 2) (x : SmtInput) (s : AdaptiveSmtState)
     (tr : Fin 2 → List (Option (List Bool)))
     (k : FsmtRouterSpec (.inl (.party i x)) → ProbOracleComp FsmtRouterSpec α) :
@@ -385,7 +396,8 @@ private theorem fsmtRun_party {α : Type} (F : DecodablePrimeOrderGroupFamily) (
   simp only [Machine.runFrom_query, adaptiveRouter, fsmtGroupAdaptive,
     AdaptiveProtocol.recordSnapshot, StateT.run, Finset.notMem_empty, ↓reduceIte, pure_bind]
 
-private theorem fsmtRun_backdoor {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
+/-- Step equation for an ideal backdoor query under `fsmtRun`. -/
+theorem fsmtRun_backdoor {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (κ : ℕ) (q : SmtBackdoor) (s : AdaptiveSmtState) (tr : Fin 2 → List (Option (List Bool)))
     (k : FsmtRouterSpec (.inr (.net q)) → ProbOracleComp FsmtRouterSpec α) :
     fsmtRun F d κ (ProbOracleComp.query (spec := FsmtRouterSpec) (.inr (.net q)) >>= k) s tr =
@@ -396,7 +408,8 @@ private theorem fsmtRun_backdoor {α : Type} (F : DecodablePrimeOrderGroupFamily
   simp only [Machine.runFrom_query, adaptiveRouter, fsmtGroupAdaptive,
     AdaptiveProtocol.recordSnapshot, StateT.run, pure_bind]
 
-private theorem fsmtRun_sample {α β : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
+/-- Step equation for a probabilistic sample under `fsmtRun`. -/
+theorem fsmtRun_sample {α β : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (κ : ℕ) (p : ProbComp α) (s : AdaptiveSmtState) (tr : Fin 2 → List (Option (List Bool)))
     (k : α → ProbOracleComp FsmtRouterSpec β) :
     fsmtRun F d κ (ProbOracleComp.sample p >>= k) s tr =
@@ -405,10 +418,28 @@ private theorem fsmtRun_sample {α β : Type} (F : DecodablePrimeOrderGroupFamil
   exact (Machine.runFrom_bind _ _ _ _).trans
     ((congrArg (· >>= _) (Machine.runFrom_sample _ p _)).trans (bind_map_left _ _ _))
 
-private theorem fsmtRun_pure {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
+/-- Step equation for `pure` under `fsmtRun`. -/
+theorem fsmtRun_pure {α : Type} (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (κ : ℕ) (a : α) (s : AdaptiveSmtState) (tr : Fin 2 → List (Option (List Bool))) :
     fsmtRun F d κ (pure a) s tr = pure (a, { inner := s, corrupted := ∅, trace := tr }) :=
   Machine.runFrom_pure _ a _
+
+/-- Rewrite an honest-start (`S.initial κ = ∅`) ideal execution against `fsmtGroupAdaptive F d`
+into `fsmtRun` from the initial `AdaptiveSmtState` and its initial snapshot trace. -/
+theorem eval_adaptiveExec_fsmt_eq_fsmtRun {AdvQ AdvR : Type}
+    (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (S : AdaptiveAdversary 2 SmtInput (List Bool) SmtBackdoor SmtStatus (Option (List Bool))
+      AdvQ AdvR)
+    (Z : AdaptiveEnvironment 2 SmtInput (List Bool) AdvQ AdvR) (κ : ℕ) (z : List Bool)
+    (hS : S.initial κ = ∅) :
+    (adaptiveExec .adaptive (fsmtGroupAdaptive F d) S Z κ z).eval =
+      Machine.closeEval (Prod.fst <$> fsmtRun F d κ
+        ((liftAdaptiveAdversary (S.machine κ)).link (Z κ z))
+        { smt := { secParam := κ } }
+        (fun j => [fsmtGroupReveal κ { smt := { secParam := κ } } j])) := by
+  rw [adaptiveExec, adaptiveExecMachine, hS, Machine.run_comp]
+  change Machine.closeEval ((adaptiveRouter .adaptive (fsmtGroupAdaptive F d) κ ∅).link _) = _
+  congr 1
 
 attribute [local uc_norm] fsmtRun_party fsmtRun_backdoor fsmtRun_sample fsmtRun_pure
 
@@ -429,24 +460,8 @@ theorem eval_adaptiveExec_fsmt_bhOTPSim_honest_complete (F : DecodablePrimeOrder
     (d : ℕ → F.Desc) (m : (κ : ℕ) → F.Carrier (d κ)) (κ : ℕ) (z : List Bool) :
     (adaptiveExec .adaptive (fsmtGroupAdaptive F d)
       (bhOTPSim F d (fun _ => ∅)) (bhHonestEnv F d m) κ z).eval = PMF.pure true := by
-  rw [adaptiveExec, adaptiveExecMachine, Machine.run_comp]
+  rw [eval_adaptiveExec_fsmt_eq_fsmtRun _ _ _ _ _ _ rfl]
   have hne : (1 : Fin 2) ≠ 0 := by decide
-  have hlink : (adaptiveRouter .adaptive (fsmtGroupAdaptive F d) κ ∅).link
-      ((liftAdaptiveAdversary ((bhOTPSim F d (fun _ => ∅)).machine κ)).link
-        (bhHonestEnv F d m κ z)) =
-      Prod.fst <$> fsmtRun F d κ
-        ((liftAdaptiveAdversary ((bhOTPSim F d (fun _ => ∅)).machine κ)).link
-          (bhHonestEnv F d m κ z))
-        { smt := { secParam := κ } }
-        (fun j => [fsmtGroupReveal κ { smt := { secParam := κ } } j]) := by
-    simp only [Machine.link, fsmtRun, adaptiveRouter, fsmtGroupAdaptive,
-      AdaptiveProtocol.applyInitialCorruptions, Finset.notMem_empty, ↓reduceIte,
-      ProbOracleComp.sample_pure, pure_bind]
-    rfl
-  change Machine.closeEval ((adaptiveRouter .adaptive (fsmtGroupAdaptive F d) κ ∅).link
-    ((liftAdaptiveAdversary ((bhOTPSim F d (fun _ => ∅)).machine κ)).link
-      (bhHonestEnv F d m κ z))) = PMF.pure true
-  rw [hlink]
   fsmt_step [Machine.link, bhHonestEnv, liftAdaptiveAdversary, Machine.liftRight, bhOTPSim,
     StateT.run_lift, StateT.run, StateT.mk, F.isElem_encode, bhSimSync, bhSimSyncSender]
   drop_uniform with a
