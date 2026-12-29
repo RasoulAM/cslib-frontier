@@ -40,7 +40,7 @@ namespace Cslib.Crypto.RLWE
 open Cslib Cslib.Crypto Turing.MultiTapeTM
 
 /-- Native residue-list computation of `galoisAutomorph k hk` modulo `q`. -/
-def galoisAutomorphResidues (d q k : ℕ) (p : List ℕ) : List ℕ :=
+@[expose] def galoisAutomorphResidues (d q k : ℕ) (p : List ℕ) : List ℕ :=
   (List.range d).map fun i =>
     ((List.range d).map fun j =>
       if (j * k) % d = i then

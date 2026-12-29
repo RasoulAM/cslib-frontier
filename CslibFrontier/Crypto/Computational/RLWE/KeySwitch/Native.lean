@@ -268,16 +268,15 @@ dropped by the inner product zip. -/
 
 /-! ### Exact Semantic Equivalences -/
 
-/-- `List.replicate d 0` is the canonical residue representation of the zero polynomial over
-`ZMod q`. -/
+/-- `polyResidues` maps the zero polynomial over `ZMod q` to `List.replicate d 0`. -/
 theorem polyResidues_zero {d q : ℕ} :
-    List.replicate d 0 = polyResidues (0 : Fin d → ZMod q) :=
+    polyResidues (0 : Fin d → ZMod q) = List.replicate d 0 :=
   List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
 
 /-- Subtracting `polyResidues f` from `List.replicate d 0` modulo `q` equals `polyResidues (-f)`. -/
 theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :
     subResidues q (List.replicate d 0) (polyResidues f) = polyResidues (-f) := by
-  rw [polyResidues_zero (q := q), subResidues_polyResidues, zero_sub]
+  rw [← polyResidues_zero (q := q), subResidues_polyResidues, zero_sub]
 
 /-- `padResidues` is the identity on canonical `polyResidues f` for every modulus `q : ℕ`. -/
 theorem padResidues_polyResidues {d q : ℕ} (f : Fin d → ZMod q) :
@@ -405,7 +404,7 @@ theorem relinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitchKe
       polyResidues (-qct.c1).coeffs := by
     rw [padResidues_polyResidues, negResidues_polyResidues, Negacyclic.coeffs_neg]
   have hks := keySwitchResidues_eq b rlk ⟨qct.c2, 0⟩
-  simp only [ctResidues, Negacyclic.coeffs_zero, ← polyResidues_zero (q := q)] at hks
+  simp only [ctResidues, Negacyclic.coeffs_zero, polyResidues_zero] at hks
   rw [relinResidues, quadCtResidues, hneg, padResidues_polyResidues, hks, relin]
   exact ctSubResidues_eq ⟨-qct.c1, qct.c0⟩ (keySwitch b ℓ rlk ⟨qct.c2, 0⟩)
 
@@ -416,17 +415,22 @@ theorem mulRelinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitc
       ctResidues (mulRelin b ℓ rlk ct₁ ct₂) := by
   rw [mulRelinResidues, ctTensorResidues_eq, relinResidues_eq, mulRelin]
 
-/-- `galoisAutomorphResidues` with exponent reduced modulo `2 * (d + 1)` agrees with
-`galoisAutomorph` on canonical residue lists. -/
-theorem galoisAutomorphResidues_mod_polyResidues {d q : ℕ} [NeZero q] (g : ℕ) (hg : Odd g)
-    (p : Negacyclic (ZMod q) (d + 1)) :
-    galoisAutomorphResidues (d + 1) q (g % (2 * (d + 1))) (polyResidues p.coeffs) =
+/-- `galoisAutomorphResidues` with exponent reduced modulo `2 * d` agrees with `galoisAutomorph`
+on canonical residue lists for every `d : ℕ` (including `d = 0, q = 0`), guarding `q ≠ 0` on
+`d ≠ 0`. -/
+theorem galoisAutomorphResidues_mod_polyResidues {d q : ℕ} (hq : d ≠ 0 → q ≠ 0) (g : ℕ)
+    (hg : Odd g) (p : Negacyclic (ZMod q) d) :
+    galoisAutomorphResidues d q (g % (2 * d)) (polyResidues p.coeffs) =
       polyResidues (galoisAutomorph g hg p).coeffs := by
-  have hg' : Odd (g % (2 * (d + 1))) := by
-    rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
-    exact Nat.odd_iff.mp hg
-  rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
-    galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
+  cases d with
+  | zero => simp [galoisAutomorphResidues, polyResidues]
+  | succ d =>
+    have : NeZero q := ⟨hq (Nat.succ_ne_zero d)⟩
+    have hg' : Odd (g % (2 * (d + 1))) := by
+      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
+      exact Nat.odd_iff.mp hg
+    rw [galoisAutomorphResidues_polyResidues (g % (2 * (d + 1))) hg',
+      galoisAutomorph_congr hg' hg (Nat.mod_mod g (2 * (d + 1)))]
 
 /-- `automorphKeySwitchResidues` agrees with `automorphKeySwitch` on canonical residue lists. -/
 theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : ℕ) (hk : Odd k)
@@ -439,7 +443,7 @@ theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : 
       polyResidues, padResidues, negacyclicInnerResidues, subResidues]
   | succ d =>
     simp only [automorphKeySwitchResidues, Nat.succ_ne_zero, ↓reduceIte, ctResidues,
-      galoisAutomorphResidues_mod_polyResidues k hk]
+      galoisAutomorphResidues_mod_polyResidues (fun _ => NeZero.ne q) k hk]
     exact keySwitchResidues_eq b ksk (ct.mapAut k hk)
 
 /-- `rgswExternalProductResidues` agrees with `rgswExternalProduct` on canonical residue lists. -/
