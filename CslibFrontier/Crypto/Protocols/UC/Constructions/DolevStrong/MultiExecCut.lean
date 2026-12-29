@@ -139,8 +139,10 @@ UC [Canetti2020] is claimed.
 
 * `Cslib.Crypto.Protocols.UC.DolevStrong.adversaryRequestCostBounded_multiDSWordSim`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.execCap_fMultiBCWord_of_cost`,
+  `Cslib.Crypto.Protocols.UC.DolevStrong.protocolCap_fMultiBCWord_multiDSWordSim`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.execCap_multiDSWordProtocol_of_cost`: simulator
-  request-cost bound and ideal/real `Computational.ExecCap` theorems.
+  request-cost bound and ideal/real `Computational.ProtocolCap` / `Computational.ExecCap`
+  theorems.
 * `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWord_execCut_concreteWitness_of_card_le`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWord_execCut_concreteEmulates_of_card_le`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWord_execCut_dummy_witness_of_card_le`,
@@ -840,7 +842,12 @@ private theorem queriesSatisfy_liftSim_runFrom {n t : ℕ} [NeZero n] (cap msgCa
         have : _ + (k + (((multiDSRoutedNetPort n).query qc).length + 1)) * _ ≤ _ := htbl
         exact ih y.1 (by omega) y.2 (by nlinarith)
 
-private theorem protocolCap_fMultiBCWord_multiDSWordSim (n t : ℕ) [NeZero n]
+/-- Library theorem: cap-hypothesis-free ideal-side `Computational.ProtocolCap` for
+`(fMultiBCWord n cap msgCap).toProtocol` paired with `multiDSWordSim n t cap msgCap` against any
+`HasPolyRequestCost` environment `Z`, for every threshold `t`, static corruption set `C`, and
+arbitrary `cap msgCap : ℕ → ℕ` (requiring neither `ComputableInPolyTime` nor `PolynomiallyBounded`
+on `cap` or `msgCap`, nor `Environment.IsPPT`). -/
+theorem protocolCap_fMultiBCWord_multiDSWordSim (n t : ℕ) [NeZero n]
     (cap msgCap : ℕ → ℕ) (C : Finset (Fin n))
     (Z : Environment n (MultiBCInput n) (BroadcastOutput (List Bool))
       (RoutedNetQ n (MultiBCInput n) (MultiDSFullNetQ n))

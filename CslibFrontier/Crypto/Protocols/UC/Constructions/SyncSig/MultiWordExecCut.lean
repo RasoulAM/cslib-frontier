@@ -127,6 +127,9 @@ channel and per-session round-`0` rogue-key-capable PKI `fMultiSyncNet n rounds 
 * `Cslib.Crypto.Protocols.UC.isCostBounded_multiSyncSigSim`,
   `Cslib.Crypto.Protocols.UC.injectedSize_multiSyncSigSim_step_le`: per-activation outgoing request
   cost and injection-buffer potential growth of `multiSyncSigSim`.
+* `Cslib.Crypto.Protocols.UC.exists_multiSyncSigProtocol_sessionBounds`: cap-hypothesis-free
+  per-session additive reply-length and state-growth bounds for `multiSyncSigProtocol` behind
+  `corruptRouter`.
 * `Cslib.Crypto.Protocols.UC.protocolCap_fMultiSyncSigWord_of_cost`,
   `Cslib.Crypto.Protocols.UC.protocolCap_multiSyncSigProtocol_of_cost`,
   `Cslib.Crypto.Protocols.UC.execCap_multiSyncSigProtocol_of_cost`,
@@ -161,7 +164,8 @@ namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Probability Cslib.Probability.ControlTime Turing.MultiTapeTM
 open Cslib.ForMathlib.List
-  (upsertAssoc assocWeightSum assocWeightSum_getD_le assocWeightSum_upsertAssoc_le)
+  (upsertAssoc lookup_upsertAssoc assocWeightSum assocWeightSum_getD_le
+    assocWeightSum_upsertAssoc_le)
 open DolevStrong
   (MultiSyncSigIn MultiSyncSigBackQ MultiSyncSigWordState multiSyncSigInPort multiSyncSigPartyPort
     multiSyncSigBackPort multiSyncSigIdealNetPort fMultiSyncSigWord fMultiSyncSigWord_isPPT
@@ -942,6 +946,178 @@ theorem protocolCap_multiSyncSigProtocol_of_cost (S : WordSignatureScheme) (n : 
     (fun q s y hcor hps hqB hy => multiSyncSigProtocol_step_le hsign (hinit e.secParam) hP hN hU
       q s y hcor hps hqB hy) oracle (hZB e.secParam e.aux) _ sO le_rfl rfl
     (by simp [tagSimPot, assocWeightSum, MultiSyncNetState.init, Smax])
+
+private noncomputable def protoSessSize {m κ : ℕ} {S : WordSignatureScheme} (rounds cS dS : ℕ)
+    (k : MultiBCSid (m + 1)) (sP : MultiSyncSigProtoState S (m + 1) κ) : ℕ :=
+  (encSyncSigSimPadded m rounds cS dS
+    ⟨tagSyncSigKeys k sP.1.keys, tagSyncSigNet k (sP.2.getSession k)⟩).length
+
+private theorem protoGrowth_mono (m rounds cS dS : ℕ) :
+    Monotone (fun q => protoGrowth m rounds cS dS q + 13) := fun _ _ h =>
+  Nat.add_le_add_right (Nat.mul_le_mul_left _
+    (by linarith [syncSigBatchExtra_mono (m + 1) cS dS h])) 13
+
+private abbrev multiSyncSigRealKeyOf (m : ℕ) : MultiSyncSigRealQ (m + 1) → MultiBCSid (m + 1) :=
+  Sum.elim (fun _ => ⟨0, 0⟩) fun nq => (multiSyncSigFullNetQEquiv (m + 1) nq).1
+
+private theorem protoSessSize_step_upsert_le {m rounds cS dS κ ql repLen : ℕ}
+    {S : WordSignatureScheme}
+    (hsign : ∀ x : List Bool × List Bool,
+      ∀ sig ∈ ((keyTaggedWordSig S (m + 1)).sign x.1 x.2).eval.support,
+        sig.length ≤ cS * ((encProd encBits encBits x).length + 1) ^ dS)
+    (C : Finset (Fin (m + 1))) (sP : MultiSyncSigProtoState S (m + 1) κ)
+    (k : MultiBCSid (m + 1))
+    (q0 : (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) ⊕ SyncSigFullNetQ (m + 1))
+    {v} (net' : SyncNetState (m + 1) (SyncSignedChain (m + 1)))
+    (hv : v ∈ (syncSigProtocolStep (keyTaggedWordSig S (m + 1)) k.sender rounds C q0
+      (tagSyncSigKeys k sP.1.keys, tagSyncSigNet k (sP.2.getSession k))).eval.support)
+    (hv2 : v.2 = (tagSyncSigKeys k sP.1.keys, tagSyncSigNet k net'))
+    (hql : (match q0 with
+      | .inl pq => ((syncSigPartyPort (m + 1)).query pq).length
+      | .inr nq => ((syncSigFullNetPort (m + 1)).query nq).length) ≤ ql)
+    (hrep : repLen ≤ 2 * (encSyncNetState m (sP.2.getSession k)).length + 13) :
+    repLen ≤ protoSessSize rounds cS dS k sP + (protoGrowth m rounds cS dS ql + 13) ∧
+      protoSessSize rounds cS dS k
+          (sP.1, { sP.2 with sessions := upsertAssoc k net' sP.2.sessions }) ≤
+        protoSessSize rounds cS dS k sP + (protoGrowth m rounds cS dS ql + 13) ∧
+      ∀ k', k' ≠ k →
+        protoSessSize rounds cS dS k'
+            (sP.1, { sP.2 with sessions := upsertAssoc k net' sP.2.sessions }) =
+          protoSessSize rounds cS dS k' sP := by
+  have h0 := length_syncSigProtocolStep_le (rounds := rounds) hsign k.sender C q0 _
+    (ProbComp.support_eval _ ▸ hv)
+  rw [hv2] at h0
+  have hpg := (Nat.le_add_right _ 13).trans (protoGrowth_mono m rounds cS dS hql)
+  have hpks : (encSyncSigPks (m + 1) (sP.2.getSession k).pks).length ≤
+      (encSyncSigPks (m + 1) (tagSyncSigNet k (sP.2.getSession k)).pks).length := by
+    simp only [encSyncSigPks, length_encFinFn, tagSyncSigNet]
+    refine Finset.sum_le_sum fun i _ => ?_
+    rcases (sP.2.getSession k).pks i with _ | pk <;>
+      enc_len [Option.map_none, Option.map_some, length_tagSyncSigMsg]
+  have hpad : 2 * (encSyncNetState m (sP.2.getSession k)).length ≤
+      protoSessSize rounds cS dS k sP := by
+    have ⟨h1, h2⟩ := And.intro (length_encSyncNetState (sP.2.getSession k))
+      (length_encSyncNetState (tagSyncSigNet k (sP.2.getSession k)))
+    dsimp only [tagSyncSigNet] at h2 hpks
+    change _ ≤ (encProd (encSyncSigSimRaw m) encUnary
+      (⟨tagSyncSigKeys k sP.1.keys, tagSyncSigNet k (sP.2.getSession k)⟩, _)).length
+    enc_len [encSyncSigSimRaw_apply, encSyncSigSimRawFields, tagSyncSigNet]
+  refine ⟨hrep.trans (Nat.add_le_add hpad (Nat.le_add_left 13 _)), ?_,
+    fun k' hne => by simp [protoSessSize, MultiSyncNetState.getSession, hne]⟩
+  cases q0 <;> simpa only [protoSessSize, MultiSyncNetState.getSession, lookup_upsertAssoc,
+    ↓reduceIte, Option.getD_some, syncSigProtoSimEquiv, Equiv.coe_fn_mk] using
+    h0.trans (Nat.add_le_add_left hpg _)
+
+private theorem multiSyncSigProtocol_sess_step_le {m rounds cS dS κ b : ℕ}
+    {S : WordSignatureScheme}
+    (hsign : ∀ x : List Bool × List Bool,
+      ∀ sig ∈ ((keyTaggedWordSig S (m + 1)).sign x.1 x.2).eval.support,
+        sig.length ≤ cS * ((encProd encBits encBits x).length + 1) ^ dS)
+    (cap msgCap : ℕ → ℕ) (C : Finset (Fin (m + 1)))
+    (q : (Fin (m + 1) × MultiSyncSigIn (m + 1)) ⊕ MultiSyncSigRealQ (m + 1))
+    (sP : MultiSyncSigProtoState S (m + 1) κ) (y)
+    (hy : y ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty b
+      (((corruptRouter C (multiSyncSigProtocol S (m + 1) rounds cap msgCap κ C)).handle q).run
+        sP))) :
+    let k := match q with | .inl (_, (k, _)) => k | .inr sq => multiSyncSigRealKeyOf m sq
+    let ql := match q with
+      | .inl (i, (_, x)) => ((syncSigPartyPort (m + 1)).query (i, x)).length
+      | .inr sq => ((multiSyncSigRealNetPort (m + 1)).query sq).length
+    ((WordInterface.protocol (multiSyncSigPartyPort (m + 1))
+        (multiSyncSigRealNetPort (m + 1))).reply q y.1).length ≤
+        protoSessSize rounds cS dS k sP + (protoGrowth m rounds cS dS ql + 13) ∧
+      protoSessSize rounds cS dS k y.2 ≤
+        protoSessSize rounds cS dS k sP + (protoGrowth m rounds cS dS ql + 13) ∧
+      ∀ k', k' ≠ k →
+        protoSessSize rounds cS dS k' y.2 = protoSessSize rounds cS dS k' sP := by
+  have hc := closeEval_corruptRouter_multiSyncSigProtocol .. ▸
+    mem_closeEval_of_mem_lowerWith_empty hy
+  obtain ⟨⟨rep, net'⟩, hr, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hc
+  have h13 (k ql) : 13 ≤ protoSessSize rounds cS dS k sP + (protoGrowth m rounds cS dS ql + 13) :=
+    (Nat.le_add_left 13 _).trans (Nat.le_add_left _ _)
+  have hpure {r} (h : (rep, net') ∈ (pure (r, sP.2) : ProbComp _).eval.support) :=
+    Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp (ProbComp.eval_pure _ ▸ h))
+  rcases q with ⟨i, k, x⟩ | (_ | nq)
+  · dsimp only [multiSyncSigRoutedProtoStep] at hr ⊢
+    split_ifs at hr
+    · supp_cases hr [syncSigRoutedProtoStep, ProbComp.eval_map, PMF.map_comp] with ⟨u, hu, heq⟩
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      have hrl := (length_filterSyncSigOut_opt_le (msgCap κ) u.1).trans
+        (length_syncSigProtocolStep_reply_le _ _ _ (.inl (i, x)) _ (ProbComp.support_eval _ ▸ hu))
+      exact protoSessSize_step_upsert_le hsign C sP k (.inl (i, x)) u.2.2 (by
+        rw [syncSigProtocolStep_keyTagged_inl, ProbComp.eval_map, PMF.mem_support_map_iff]
+        exact ⟨u, hu, rfl⟩) rfl le_rfl (hrl.trans (Nat.le_succ _))
+    · obtain ⟨rfl, rfl⟩ := hpure hr
+      exact ⟨Nat.zero_le _, Nat.le_add_right _ _, fun _ _ => rfl⟩
+  · obtain ⟨rfl, rfl⟩ := hpure hr
+    exact ⟨(show 1 ≤ 13 by decide).trans (h13 _ _), Nat.le_add_right _ _, fun _ _ => rfl⟩
+  · dsimp only [multiSyncSigRoutedProtoStep, multiSyncSigRealKeyOf, Sum.elim_inr] at hr ⊢
+    set kp := multiSyncSigFullNetQEquiv (m + 1) nq
+    split_ifs at hr
+    · supp_cases hr [syncSigRoutedProtoStep, ProbComp.eval_map, PMF.map_comp] with ⟨u, hu, heq⟩
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      obtain ⟨v, hv, hveq⟩ := (PMF.mem_support_map_iff _ _ _).mp (by
+        rw [← ProbComp.eval_map, syncSigProtocolStep_keyTagged_inr S kp.1 kp.1.sender rounds C
+          kp.2 sP.1.keys (sP.2.getSession kp.1), ProbComp.eval_map, PMF.mem_support_map_iff]
+        exact ⟨u, hu, rfl⟩)
+      have hrl := length_syncSigProtocolStep_reply_le (taggedWordSig S kp.1) kp.1.sender C
+        (.inr kp.2) (sP.1.keys, sP.2.getSession kp.1) (ProbComp.support_eval _ ▸ hu)
+      exact protoSessSize_step_upsert_le hsign C sP kp.1 (.inr (tagSyncSigFullNetQ kp.1 kp.2))
+        u.2.2 hv (Prod.mk.inj hveq).2
+        ((length_tagSyncSigFullNetQ_equiv_le nq).2.trans (Nat.le_succ _))
+        (Nat.add_le_add_right hrl 1)
+    · obtain ⟨rfl, rfl⟩ := hpure hr
+      exact ⟨((Nat.add_le_add_right (length_multiSyncSigNetReject_le nq) 1).trans
+        (by decide : 11 ≤ 13)).trans (h13 _ _), Nat.le_add_right _ _, fun _ _ => rfl⟩
+
+/-- Library theorem: per-session additive reply-length and state-growth bounds for
+`multiSyncSigProtocol S n rounds cap msgCap` behind `corruptRouter C`, for every signature scheme
+`S`, `n ≥ 1`, round count `rounds`, static corruption set `C`, and **arbitrary**
+`cap, msgCap : ℕ → ℕ` (no `ComputableInPolyTime`, `PolynomiallyBounded`, or `S.EUFCMA` required;
+`#1212`, `#10521`). Each activation modifies at most one `MultiBCSid n` session (with
+`|encMultiBCSid n (keyOf sq)| ≤ |query sq|` on network queries) and leaves every other session's
+size unchanged. -/
+theorem exists_multiSyncSigProtocol_sessionBounds (S : WordSignatureScheme) (n : ℕ) [NeZero n]
+    (rounds : ℕ) (cap msgCap : ℕ → ℕ) (C : Finset (Fin n)) :
+    ∃ (keyOf : MultiSyncSigRealQ n → MultiBCSid n) (grow : ℕ → ℕ) (cI dI : ℕ)
+      (size : ∀ κ, MultiBCSid n → MultiSyncSigProtoState S n κ → ℕ),
+      (∀ sq, (encMultiBCSid n (keyOf sq)).length ≤
+        ((multiSyncSigRealNetPort n).query sq).length) ∧
+      Monotone grow ∧ ComputableInPolyTime grow encUnary encUnary ∧
+      (∀ κ s, s ∈ (multiSyncSigProtocol S n rounds cap msgCap κ C).init.eval.support →
+        ∀ k, size κ k s ≤ cI * (κ + (encMultiBCSid n k).length + 1) ^ dI) ∧
+      ∀ (κ b : ℕ) (q : (Fin n × MultiSyncSigIn n) ⊕ MultiSyncSigRealQ n)
+        (s : MultiSyncSigProtoState S n κ) (y),
+        y ∈ OracleComp.support (ProbOracleComp.lowerWith WordInterface.empty b
+          (((corruptRouter C (multiSyncSigProtocol S n rounds cap msgCap κ C)).handle q).run s)) →
+        let k := match q with | .inl (_, (k, _)) => k | .inr sq => keyOf sq
+        let ql := match q with
+          | .inl (i, (_, x)) => ((syncSigPartyPort n).query (i, x)).length
+          | .inr sq => ((multiSyncSigRealNetPort n).query sq).length
+        ((WordInterface.protocol (multiSyncSigPartyPort n)
+            (multiSyncSigRealNetPort n)).reply q y.1).length ≤ size κ k s + grow ql ∧
+          size κ k y.2 ≤ size κ k s + grow ql ∧
+          ∀ k', k' ≠ k → size κ k' y.2 = size κ k' s := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, (Nat.sub_add_cancel (NeZero.pos n)).symm⟩
+  obtain ⟨cS, dS, hsign⟩ := (keyTaggedWordSig S (m + 1)).sign_ppt.length_le
+  obtain ⟨cI, dI, hinit⟩ := exists_tagSimInit_length_le S m rounds cS dS C
+  refine ⟨multiSyncSigRealKeyOf m, fun q => protoGrowth m rounds cS dS q + 13, cI, dI,
+    fun _ => protoSessSize rounds cS dS,
+    Sum.rec (fun _ => by
+        have := length_encNat_le_self 0
+        change (encProd encNat (encFinEnum (Fin (m + 1))) (0, 0)).length ≤ _ + 1
+        enc_len [encFinEnum_fin_apply, Fin.val_zero])
+      fun nq => (length_tagSyncSigFullNetQ_equiv_le nq).1.trans (Nat.le_succ _),
+    protoGrowth_mono m rounds cS dS, by realize_ppt [protoGrowth, syncSigBatchExtra],
+    fun κ s hs k => ?_,
+    fun _ _ q s y hy => by
+      rcases q with ⟨_, _, _⟩ | _ <;>
+        exact multiSyncSigProtocol_sess_step_le hsign cap msgCap C _ s y hy⟩
+  obtain ⟨bk, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp ((ProbComp.eval_map _ _) ▸
+    Eq.mp (congrArg (fun p : ProbComp (MultiSyncSigProtoState S (m + 1) κ) =>
+      s ∈ p.eval.support) (multiSyncSigProtocol_init_eq S rounds cap msgCap κ C)) hs)
+  simpa only [protoSessSize, MultiSyncNetState.getSession, MultiSyncNetState.init,
+    List.lookup_nil, Option.getD_none, tagSyncSigNet, Option.map_none] using hinit κ bk k
 
 private theorem multiSyncSigSim_exists_pot_bounds (S : WordSignatureScheme) (n : ℕ) [NeZero n]
     (rounds : ℕ) (cap : ℕ → ℕ) (C : Finset (Fin n)) :

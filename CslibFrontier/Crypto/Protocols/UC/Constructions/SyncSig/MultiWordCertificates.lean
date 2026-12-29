@@ -80,6 +80,7 @@ length bound, and `SyncSigBoundedKeys` bounds every first-touch entry insertion 
   `Cslib.Crypto.Protocols.UC.registerKey_tagSyncSigNet`,
   `Cslib.Crypto.Protocols.UC.syncSigProtocolStep_keyTagged_inl`,
   `Cslib.Crypto.Protocols.UC.syncSigProtocolStep_keyTagged_inr`,
+  `Cslib.Crypto.Protocols.UC.syncSigSim_handle_keyTagged`,
   `Cslib.Crypto.Protocols.UC.exists_mem_support_syncSigSim_keyTagged`,
   `Cslib.Crypto.Protocols.UC.length_tagSyncSigFullNetQ_equiv_le`,
   `Cslib.Crypto.Protocols.UC.computable_tagSyncSigFullNetQ`,
@@ -493,6 +494,25 @@ private theorem simHandle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureSchem
           SyncSigSimState.advance, mapFullNetR, Sum.map_inr, mapBackR]
       · simp [ite_eq_right hall, mapFullNetR, mapBackR]
     · simp [ite_eq_right hlt, mapFullNetR, mapBackR]
+
+/-- Network-port commutation of `syncSigSim` between `keyTaggedWordSig S n` (after
+`untagSyncSigFullNetR`) and `taggedWordSig S k`. -/
+theorem syncSigSim_handle_keyTagged {n : ℕ} [NeZero n] (S : WordSignatureScheme)
+    (k : MultiBCSid n) (sd : Fin n) (rounds κ : ℕ) (C : Finset (Fin n))
+    (nq : SyncSigFullNetQ n) (st : SyncSigSimState n) :
+    (fun r => (Sum.map id (untagSyncSigFullNetR n) r.1, r.2)) <$>
+        ((syncSigSim (keyTaggedWordSig S n) n sd rounds κ C).handle
+          (.inr (tagSyncSigFullNetQ k nq))).run
+          ⟨tagSyncSigKeys k st.keys, tagSyncSigNet k st.net⟩ =
+      (fun r => (r.1, (⟨tagSyncSigKeys k st.keys, tagSyncSigNet k r.2.net⟩ :
+          SyncSigSimState n))) <$>
+        ((syncSigSim (taggedWordSig S k) n sd rounds κ C).handle (.inr nq)).run st := by
+  change _ <$> ((syncSigSim (keyTaggedWordSig S n) n sd rounds κ C).handle
+    (.inr (tagFullNetQ k nq))).run (tagSimState k st) = _
+  rw [simHandle_keyTagged]
+  refine (Functor.map_map _ _ _).trans
+    (congrArg (· <$> _) (funext fun ⟨rep, _⟩ => Prod.ext ?_ rfl))
+  cases rep <;> simp [untagSyncSigFullNetR, untagFullNetR_tag]
 
 /-! ### Polynomial-time tagging, routing, guard, and key-clamping helpers -/
 

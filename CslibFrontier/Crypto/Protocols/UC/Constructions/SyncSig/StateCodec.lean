@@ -81,8 +81,9 @@ computable library infrastructure (no cited definition; no security or `Emulates
   step-counter, prefix-chain injection, honest-outbox, and round-advance network-length bounds.
 * `Cslib.Crypto.Protocols.UC.length_assembleSignedBatch_le`: prefix-injective batch length bound.
 * `Cslib.Crypto.Protocols.UC.length_syncSigProtocolStep_le`,
+  `Cslib.Crypto.Protocols.UC.length_syncSigProtocolStep_reply_le`,
   `Cslib.Crypto.Protocols.UC.length_syncSigSim_handle_le`: additive per-step padded-state growth
-  bounds for `syncSigProtocolStep` and lowered `syncSigSim`.
+  and linear reply-length bounds for `syncSigProtocolStep` and lowered `syncSigSim`.
 * `Cslib.Crypto.Protocols.UC.isPPTOn_signRoundBatch`,
   `Cslib.Crypto.Protocols.UC.isPPTOn_sampleMissingOutboxes`,
   `Cslib.Crypto.Protocols.UC.isPPTOn_syncSigSimInit`,
@@ -902,6 +903,76 @@ theorem length_syncSigProtocolStep_le {m rounds cS dS : ℕ} {S : WordSignatureS
     have hq : ((syncNetBackPort (m + 1)).query bq).length ≤ qlen :=
       (Nat.le_succ _).trans (Nat.le_succ _)
     exact length_simPadded_of_net_le ⟨keys, net⟩ hst hlen (by omega)
+
+/-- Linear per-step encoded-reply length bound for `syncSigProtocolStep`. -/
+theorem length_syncSigProtocolStep_reply_le {m rounds : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (C : Finset (Fin (m + 1)))
+    (q : (Fin (m + 1) × SyncSigIn (m + 1) (List Bool)) ⊕ SyncSigFullNetQ (m + 1))
+    (st : SyncSigProtoState (m + 1)) {y}
+    (hy : y ∈ OracleComp.support (syncSigProtocolStep S sender rounds C q st)) :
+    ((WordInterface.protocol (syncSigPartyPort (m + 1))
+      (syncSigFullNetPort (m + 1))).reply q y.1).length ≤
+      2 * (encSyncNetState m st.2).length + 12 := by
+  rcases st with ⟨keys, net⟩
+  have hnl := length_encSyncNetState net
+  rcases q with ⟨i, x⟩ | ⟨⟨i⟩⟩ | (⟨i, x⟩ | bq) <;>
+    dsimp only [WordInterface.protocol, WordInterface.sum, WordInterface.net]
+  · dsimp only [syncSigProtocolStep] at hy
+    by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte] at hy
+    · exact OracleComp.eq_of_mem_supportWith_pure hy ▸ by simp [length_syncSigPartyPort_reply]
+    cases x with
+    | readInbox =>
+      obtain rfl := OracleComp.eq_of_mem_supportWith_pure hy
+      have hsub := (length_encSortedFinset_image_le (encSyncSignedChain (m + 1))
+        (encSyncSigChain (m + 1)) length_encSyncSigChain_toChain_le _).trans
+        ((length_encSortedFinset_subset _ (show verifiedInbox S sender net.pks net.currentRound
+            (if net.currentRound = 0 then ∅ else net.prevInbox i) ⊆ net.prevInbox i by
+          dsimp only [verifiedInbox]
+          split_ifs <;> simp [Finset.filter_subset])).trans (length_syncNet_prevInbox_le net i))
+      simp only [length_syncSigPartyPort_reply, encChainSet] at hsub ⊢
+      omega
+    | sendRound r _ =>
+      dsimp only at hy
+      by_cases hc : r = net.currentRound ∧ net.currentRound < rounds ∧ net.ready i = false <;>
+        simp only [hc, ↓reduceIte] at hy
+      · obtain ⟨_, -, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+        simp [length_syncSigPartyPort_reply]
+      · exact OracleComp.eq_of_mem_supportWith_pure hy ▸ by simp [length_syncSigPartyPort_reply]
+  · dsimp only [syncSigProtocolStep] at hy
+    split_ifs at hy <;> obtain rfl := OracleComp.eq_of_mem_supportWith_pure hy <;>
+      exact (show _ ≤ 1 from le_rfl).trans (by omega)
+  · obtain rfl := OracleComp.eq_of_mem_supportWith_pure hy
+    by_cases hi : i ∈ C <;> simp only [routedPure_inl, hi, ↓reduceIte]
+    · cases x with
+      | registerKey _ => exact (show _ ≤ 3 from le_rfl).trans (by omega)
+      | sendRound _ _ =>
+        dsimp only [SyncNetState.onInput]
+        split_ifs <;> exact (show _ ≤ 3 from le_rfl).trans (by omega)
+      | readInbox =>
+        have hpi := (length_encSortedFinset_subset (encSyncSignedChain (m + 1))
+          (s := if net.currentRound = 0 then ∅ else net.prevInbox i)
+          (by split_ifs <;> simp)).trans (length_syncNet_prevInbox_le net i)
+        change (encSilentOption (encSilentOption (encProd encNat (encProd encBool
+          (encProd (encSyncSigPks (m + 1)) (encSignedChainSet (m + 1))))))
+          (some (some (net.currentRound, net.ready i, net.pks, _)))).length + 2 ≤ _
+        enc_len [encSignedChainSet]
+    · exact (show _ ≤ 2 from le_rfl).trans (by omega)
+  · obtain rfl := OracleComp.eq_of_mem_supportWith_pure hy
+    simp only [routedPure_inr]
+    cases bq with
+    | inspectKey i =>
+      have hp := length_encFinFn_entry_le (encSilentOption encBits) net.pks i
+      change (encSilentOption encBits (net.pks i)).length + 3 ≤ _
+      dsimp only [encSyncSigPks] at hnl
+      omega
+    | inspectParty i =>
+      have ho := length_encFinFn_entry_le (encSignedChainSet (m + 1)) net.outbox i
+      change (encProd encNat (encProd encBool (encSignedChainSet (m + 1)))
+        (net.currentRound, net.ready i, net.outbox i)).length + 4 ≤ _
+      enc_len
+    | inject _ _ | advanceRound =>
+      dsimp only [SyncNetState.onBackdoor]
+      split_ifs <;> exact (show _ ≤ 6 from le_rfl).trans (by omega)
 
 /-- Encoded network-state growth under `SyncSigSimState.advance` with honest keys filled in. -/
 theorem length_advance_net_le {m : ℕ} (C : Finset (Fin (m + 1)))
