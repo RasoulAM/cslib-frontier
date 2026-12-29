@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Languages.Electrical.ClampedNetlistRefutation
 public import CslibFrontier.Languages.Electrical.SeveralClamps
 import CslibFrontier.Languages.Electrical.CircuitState
+import CslibFrontier.Foundations.Analysis.ODE.Autonomous
 import CslibFrontier.Foundations.Analysis.ODE.UnstableEquilibrium
 import Mathlib.LinearAlgebra.Matrix.Integer
 
@@ -26,11 +27,20 @@ trajectory comes to rest with the clamps strictly in these states**
 (`UnstableModeCert.ae_not_tendsto_of_check`). It is not needed to know the rest state, or whether
 there is one, and the result holds for every constant input.
 
+`NoRestCert` treats all combinations of states, for given input values. In each one the clamp
+voltages at rest are determined and lie strictly outside the states, so there is no rest state, or
+they lie strictly inside and the circuit has a growing mode. Then **almost no trajectory comes to
+rest anywhere**: its charges and fluxes have no limit (`NoRestCert.ae_not_tendsto_of_check`). Not
+covered are circuits with a rest state exactly at a rail, and combinations of states whose equations
+do not determine the clamp voltages. There are `3 ^ K.length` combinations;
+for each one the checker does a lookup in the certificate and a few matrix products.
+
 ## What is not claimed
 
 * "Almost every" is in the sense of Lebesgue measure on the starts. It does not decide any one
   start, such as the state in which all charges and fluxes are zero.
-* The trajectories may come to rest with the clamps in other states, oscillate, or grow for ever.
+* After an `UnstableModeCert` the trajectories may come to rest with the clamps in other states,
+  oscillate, or grow for ever; after a `NoRestCert`, oscillate or grow for ever.
 * The law of the clamps is fixed. Nothing is said about other rails or conductances.
 -/
 
@@ -52,7 +62,7 @@ inductive RailMode where
   | between
   /-- Above the upper rail, conducting. -/
   | above
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Fintype, Repr
 
 namespace Rails
 
@@ -70,7 +80,7 @@ variable (R : Rails)
   | _ => R.conductance
 
 /-- The current at zero volts of the line that the law follows in the state `m`. -/
-private def offset : RailMode → ℚ
+@[expose] def offset : RailMode → ℚ
   | .below => -R.conductance * R.lo
   | .between => 0
   | .above => -R.conductance * R.hi
@@ -103,6 +113,41 @@ private theorem current_eq_of_mem (h : R.check = true) {m : RailMode} {v : ℝ}
     · push_cast
       ring
     · simp
+
+/-- Whether the voltage `v` is strictly inside the state `m`. -/
+@[expose] def isInside (R : Rails) (v : ℚ) : RailMode → Bool
+  | .below => v < R.lo
+  | .between => R.lo < v && v < R.hi
+  | .above => R.hi < v
+
+/-- Whether the voltage `v` is strictly outside the state `m`: not in it, nor at its end. -/
+@[expose] def isOutside (R : Rails) (v : ℚ) : RailMode → Bool
+  | .below => R.lo < v
+  | .between => v < R.lo || R.hi < v
+  | .above => v < R.hi
+
+private theorem mem_interior_of_isInside {m : RailMode} {v : ℚ} (h : R.isInside v m = true) :
+    (v : ℝ) ∈ R.interior m := by
+  cases m <;> simpa [isInside, interior] using h
+
+private theorem notMem_closure_of_isOutside (hR : R.check = true) {m : RailMode} {v : ℚ}
+    (h : R.isOutside v m = true) : (v : ℝ) ∉ closure (R.interior m) := by
+  cases m
+  · simpa [isOutside, interior] using h
+  · rw [interior, closure_Ioo (lo_lt_hi hR).ne, mem_Icc, not_and_or, not_le, not_le]
+    simpa [isOutside] using h
+  · simpa [isOutside, interior] using h
+
+/-- Every voltage is in some state, or at its end. -/
+private theorem exists_mem_closure (hR : R.check = true) (v : ℝ) :
+    ∃ m, v ∈ closure (R.interior m) := by
+  rcases le_total v R.lo with h | h
+  · exact ⟨.below, by simpa [interior] using h⟩
+  rcases le_total v R.hi with h' | h'
+  · refine ⟨.between, ?_⟩
+    rw [interior, closure_Ioo (lo_lt_hi hR).ne]
+    exact ⟨h, h'⟩
+  · exact ⟨.above, by simpa [interior] using h'⟩
 
 end Rails
 
@@ -224,5 +269,222 @@ theorem ae_not_tendsto_of_check (h : cert.check c K R m = true) (u : Fin c.input
   exact hm k
 
 end UnstableModeCert
+
+/-! ### No rest state in any combination of states -/
+
+/-- Untrusted data about the rest states with the clamps in given states: there is none, or none
+that is stable. -/
+structure ModeRestCert where
+  /-- One row `y` for each clamp. The products of these rows and the state matrix of the states are
+  the voltage rows of the clamps, so the clamp voltages at rest are determined. -/
+  Y : List (List ℚ)
+  /-- A growing mode, needed only if these voltages are inside the states: the symmetric matrix of
+  the instability certificate, and the certificate. -/
+  growing : Option (List (List ℚ) × InstabilityCert)
+
+/-- An untrusted certificate that almost no trajectory of a circuit with supply rails comes to
+rest. -/
+structure NoRestCert extends ClampLoopCert where
+  /-- Node potentials, then branch currents, of the circuit at rest with the clamp currents `w₀`.
+  This need not be a rest state of the circuit with the rails. -/
+  z₀ : List ℚ
+  /-- The clamp currents of `z₀`. -/
+  w₀ : List ℚ
+  /-- The data for every combination of states. -/
+  modes : List (List RailMode × ModeRestCert)
+
+namespace NoRestCert
+
+variable (cert : NoRestCert) (c : Netlist) (K : List Clamp) (R : Fin K.length → Rails)
+
+/-- The voltage of clamp `k` in `z₀`. -/
+@[expose] def voltage (k : Fin K.length) : ℚ :=
+  (c.withClamps K).nodeVoltage cert.z₀ K[k].pos K[k].neg
+
+/-- The voltages at which the clamps are at rest in the states `m`. -/
+@[expose] def restVoltage (m : Fin K.length → RailMode) (Y : List (List ℚ)) (k : Fin K.length) :
+    ℚ :=
+  cert.voltage c K k + (rowsMulVec K.length cert.dec.k Y (rowsMulVec cert.dec.k K.length
+    (cert.model c K).B (List.ofFn fun k => (R k).slope (m k) * cert.voltage c K k +
+      (R k).offset (m k) - cert.w₀.getD k 0))).getD k 0
+
+/-- Whether `r` shows that the circuit has no rest state with the clamps in the states `m`, or that
+it has a growing mode there and no rest state at a rail. -/
+@[expose] def checkMode (m : Fin K.length → RailMode) (r : ModeRestCert) : Bool :=
+  (rowsMul K.length cert.dec.k cert.dec.k r.Y (cert.modeRows c K fun k => (R k).slope (m k)) ==
+    List.ofFn fun k : Fin K.length => List.ofFn fun j : Fin cert.dec.k =>
+      rowsEntry (cert.model c K).C k j) &&
+  ((List.finRange K.length).any (fun k =>
+      (R k).isOutside (cert.restVoltage c K R m r.Y k) (m k)) ||
+    (List.finRange K.length).all (fun k =>
+      (R k).isInside (cert.restVoltage c K R m r.Y k) (m k)) &&
+    match r.growing with
+    | none => false
+    | some (P, inst) => inst.check cert.dec.k (cert.modeRows c K fun k => (R k).slope (m k)) P &&
+        0 < inst.rate)
+
+/-- Whether `cert` is accepted for the circuit `c` with the clamps `K`, whose laws are those of the
+rails `R`, and the constant input values `u`. A rest state at a rail, and a combination of states
+that does not determine the clamp voltages, are rejected. -/
+@[expose] def check (u : List ℚ) : Bool :=
+  let c' := c.withClamps K
+  cert.toClampLoopCert.check c K && (List.finRange K.length).all (fun k => (R k).check) &&
+    isEquilibriumSparse c'.size c'.fSparse (c'.sourceList fun j =>
+      if j < c.inputs then u.getD j 0 else cert.w₀.getD (j - c.inputs) 0) cert.z₀ &&
+    decide (∀ m : Fin K.length → RailMode, (match cert.modes.lookup (List.ofFn m) with
+      | none => false
+      | some r => cert.checkMode c K R m r) = true)
+
+variable {cert c K R}
+
+/-- The clamp voltages of a rest state in the states `m` are those of `restVoltage`. -/
+private theorem eq_restVoltage (hR : ∀ k, (R k).check = true) {m : Fin K.length → RailMode}
+    {Y : List (List ℚ)}
+    (hY : rowsMul K.length cert.dec.k cert.dec.k Y (cert.modeRows c K fun k => (R k).slope (m k)) =
+      List.ofFn fun k : Fin K.length => List.ofFn fun j : Fin cert.dec.k =>
+        rowsEntry (cert.model c K).C k j)
+    {f : Fin cert.dec.k → ℝ} {e : Fin K.length → ℝ} {x₀ x : Fin cert.dec.k → ℝ}
+    (hx₀ : (cert.model c K).toSystem.A *ᵥ x₀ + (cert.model c K).toSystem.B *ᵥ
+      (fun k : Fin K.length => ((cert.w₀.getD k 0 : ℚ) : ℝ)) + f = 0)
+    (hv₀ : ∀ k, (cert.voltage c K k : ℝ) = e k - ((cert.model c K).toSystem.C *ᵥ x₀) k)
+    (hx : field (cert.model c K).toSystem.A (cert.model c K).toSystem.B
+      (cert.model c K).toSystem.C (fun k => (R k).current) f e x = 0)
+    (hm : ∀ k, e k - ((cert.model c K).toSystem.C *ᵥ x) k ∈ closure ((R k).interior (m k)))
+    (k : Fin K.length) :
+    e k - ((cert.model c K).toSystem.C *ᵥ x) k = cert.restVoltage c K R m Y k := by
+  set A := (cert.model c K).toSystem.A
+  set B := (cert.model c K).toSystem.B with hB
+  set C := (cert.model c K).toSystem.C with hC
+  set γ : Fin K.length → ℚ := fun k => (R k).slope (m k)
+  let h : Fin K.length → ℝ := fun k => γ k * cert.voltage c K k + (R k).offset (m k) -
+    ((cert.w₀.getD k 0 : ℚ) : ℝ)
+  have hw : (fun k => (R k).current (e k - (C *ᵥ x) k)) = h +
+      (fun k : Fin K.length => ((cert.w₀.getD k 0 : ℚ) : ℝ)) -
+        (diagonal (fun k => (γ k : ℝ)) * C) *ᵥ (x - x₀) := by
+    funext k
+    simp only [Rails.current_eq_of_mem (hR k) (hm k), Pi.sub_apply, Pi.add_apply, h, hv₀,
+      ← mulVec_mulVec, mulVec_diagonal, mulVec_sub]
+    ring
+  have hM : (A - B * (diagonal (fun k => (γ k : ℝ)) * C)) *ᵥ (x - x₀) = -(B *ᵥ h) := by
+    rw [field, hw, ← hx₀] at hx
+    simp only [mulVec_sub, mulVec_add, sub_mulVec, ← mulVec_mulVec] at hx ⊢
+    rw [← sub_eq_zero] at hx ⊢
+    rw [← hx]
+    abel
+  have hCY : C = realOfRows K.length cert.dec.k Y *
+      (A - B * (diagonal (fun k => (γ k : ℝ)) * C)) := by
+    rw [← ClampLoopCert.ofLists_modeRows γ]
+    refine Eq.trans ?_ (realOfRows_mul K.length cert.dec.k cert.dec.k Y _).symm
+    rw [hY]
+    ext k j
+    simp [realOfRows, hC, ofLists_apply, ofList_apply, rowsEntry, RatLTI.toSystem,
+      List.getD_eq_getElem?_getD]
+  have hCx : C *ᵥ (x - x₀) = -(realOfRows K.length cert.dec.k Y *ᵥ (B *ᵥ h)) := by
+    rw [← mulVec_neg, ← hM, mulVec_mulVec, ← hCY]
+  have hh : realOfList cert.dec.k (rowsMulVec cert.dec.k K.length (cert.model c K).B
+      (List.ofFn fun k => (R k).slope (m k) * cert.voltage c K k + (R k).offset (m k) -
+        cert.w₀.getD k 0)) = B *ᵥ h := by
+    rw [← realOfRows_mulVec]
+    refine congrArg (B *ᵥ ·) (funext fun k => ?_)
+    simp [realOfList, ofList_apply, h, γ, List.getD_eq_getElem?_getD]
+  have := congrFun hCx k
+  rw [mulVec_sub, Pi.sub_apply, Pi.neg_apply] at this
+  rw [restVoltage, Rat.cast_add, cast_getD_rowsMulVec, hv₀, hh]
+  linarith
+
+/-- For almost every start, no solution of the system converges to a rest state in the states `m`,
+or at their ends. -/
+private theorem ae_not_tendsto_mode (hR : ∀ k, (R k).check = true) {m : Fin K.length → RailMode}
+    {r : ModeRestCert} (hm : cert.checkMode c K R m r = true) {f : Fin cert.dec.k → ℝ}
+    {e : Fin K.length → ℝ} {x₀ : Fin cert.dec.k → ℝ}
+    (hx₀ : (cert.model c K).toSystem.A *ᵥ x₀ + (cert.model c K).toSystem.B *ᵥ
+      (fun k : Fin K.length => ((cert.w₀.getD k 0 : ℚ) : ℝ)) + f = 0)
+    (hv₀ : ∀ k, (cert.voltage c K k : ℝ) = e k - ((cert.model c K).toSystem.C *ᵥ x₀) k)
+    {X : ((Fin c.nodes → ℝ) × (Fin (c.withClamps K).branches.length → ℝ)) →ₗ[ℝ]
+      Fin cert.dec.k → ℝ} (hX : Function.Surjective X) :
+    ∀ᵐ s, ∀ x : ℝ → Fin cert.dec.k → ℝ, x 0 = X s →
+      IsIntegralCurveOn x (fun _ => field (cert.model c K).toSystem.A (cert.model c K).toSystem.B
+        (cert.model c K).toSystem.C (fun k => (R k).current) f e) (Ici 0) →
+      ∀ z, field (cert.model c K).toSystem.A (cert.model c K).toSystem.B
+          (cert.model c K).toSystem.C (fun k => (R k).current) f e z = 0 →
+        (∀ k, e k - ((cert.model c K).toSystem.C *ᵥ z) k ∈ closure ((R k).interior (m k))) →
+        ¬Tendsto x atTop (𝓝 z) := by
+  rw [checkMode, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true] at hm
+  obtain ⟨hY, hout | ⟨hin, hgrow⟩⟩ := hm
+  · refine .of_forall fun s x _ _ z hz hzm _ => ?_
+    obtain ⟨k, -, hk⟩ := List.any_eq_true.1 hout
+    exact Rails.notMem_closure_of_isOutside (hR k) hk
+      (eq_restVoltage hR hY hx₀ hv₀ hz hzm k ▸ hzm k)
+  · split at hgrow
+    · simp at hgrow
+    rw [Bool.and_eq_true, decide_eq_true_eq] at hgrow
+    filter_upwards [Netlist.ae_notMem_of_volume_eq_zero hX
+      (ClampLoopCert.volume_mode_eq_zero hR hgrow.1 hgrow.2 f e)]
+      with s hs x hx₁ hx z hz hzm hlim
+    refine hs ⟨x, hx₁, hx, z, fun k => ?_, hlim⟩
+    rw [eq_restVoltage hR hY hx₀ hv₀ hz hzm k]
+    exact Rails.mem_interior_of_isInside (List.all_eq_true.1 hin k (List.mem_finRange k))
+
+/-- What an accepted `z₀` proves. -/
+private theorem exists_reference {u : List ℚ} (h : cert.check c K R u = true) :
+    (c.withClamps K).mna.F *ᵥ realOfList _ cert.z₀ + (c.withClamps K).mna.G *ᵥ
+      (Fin.append (fun j => (u.getD j 0 : ℝ)) fun k => ((cert.w₀.getD k 0 : ℚ) : ℝ) :
+        Fin (c.inputs + K.length) → ℝ) + (c.withClamps K).mna.b = 0 := by
+  simp only [check, Bool.and_eq_true] at h
+  have hz : (c.withClamps K).mna.F *ᵥ realOfList _ cert.z₀ +
+      realOfList _ ((c.withClamps K).sourceList _) = 0 := isEquilibrium_of_isEquilibriumSparse
+    (S := { (c.withClamps K).mna with b := realOfList _ ((c.withClamps K).sourceList _) })
+    Netlist.mna_F_eq rfl h.1.2
+  rw [Netlist.realOfList_sourceList, ← add_assoc] at hz
+  rw [← hz]
+  congr 3
+  refine funext (Fin.addCases (m := c.inputs) (fun j => ?_) fun k => ?_)
+  · exact (Fin.append_left _ _ j).trans (by simp)
+  · exact (Fin.append_right _ _ k).trans (by simp)
+
+/-- **Almost no trajectory comes to rest.** Let the certificate be accepted. For almost every choice
+of node potentials and branch currents, the charges and fluxes of a trajectory on `[0, ∞)` that
+starts with theirs have no limit at all. The trajectory may oscillate or grow for ever. "Almost
+every" does not decide any one start, such as all zeros. -/
+theorem ae_not_tendsto_of_check {u : List ℚ} (h : cert.check c K R u = true) :
+    ∀ᵐ s : (Fin c.nodes → ℝ) × (Fin (c.withClamps K).branches.length → ℝ), ∀ φ i,
+      c.IsClippedTrajectoryOn K (fun k => (R k).current) (fun j => (u.getD j 0 : ℝ)) φ i (Ici 0) →
+      (c.withClamps K).stored (φ 0) (i 0) = (c.withClamps K).stored s.1 s.2 →
+      ¬∃ q, Tendsto (fun t => (c.withClamps K).stored (φ t) (i t)) atTop (𝓝 q) := by
+  have hz := exists_reference h
+  simp only [check, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies,
+    decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hc, hR⟩, -⟩, hall⟩ := h
+  obtain ⟨S⟩ :=
+    ClampLoopCert.nonempty_coordinates hc (fun k => (R k).lipschitzWith_current.continuous)
+      fun j => (u.getD j 0 : ℝ)
+  obtain ⟨x₀, hx₀, hv₀⟩ := S.exists_state_eq _ _ hz
+  replace hv₀ k : (cert.voltage c K k : ℝ) = S.e k - ((cert.model c K).toSystem.C *ᵥ x₀) k :=
+    (Netlist.nodeVoltage_cast (c := c.withClamps K) cert.z₀ _ _).symm.trans (hv₀ k)
+  obtain ⟨Kf, hf⟩ := Cslib.ForMathlib.ClippedFeedback.exists_lipschitzWith_field
+    (A := (cert.model c K).toSystem.A)
+    (B := (cert.model c K).toSystem.B) (C := (cert.model c K).toSystem.C)
+    fun k => (R k).lipschitzWith_current
+  have key (m : Fin K.length → RailMode) := by
+    have hm := hall m
+    split at hm
+    · simp at hm
+    exact ae_not_tendsto_mode hR hm hx₀ hv₀ S.surjective_state
+  filter_upwards [ae_all_iff.2 key] with s hs φ i hφ h₀ ⟨q, hq⟩
+  have hx := S.hasDerivWithinAt_state φ i hφ
+  have hlim : Tendsto (fun t => S.state (φ t, i t)) atTop (𝓝 (S.ofStored q)) := by
+    simpa only [S.state_eq_ofStored, Function.comp_def] using
+      (S.continuous_ofStored.tendsto q).comp hq
+  choose m hm using fun k => Rails.exists_mem_closure (hR k)
+    (S.e k - ((cert.model c K).toSystem.C *ᵥ S.ofStored q) k)
+  refine hs m _ (by rw [S.state_eq_ofStored, h₀, ← S.state_eq_ofStored]) hx (S.ofStored q) ?_ hm
+    hlim
+  obtain ⟨y, hy₀, hy⟩ :=
+    Cslib.ForMathlib.exists_isIntegralCurve_of_lipschitzWith hf (S.state (φ 0, i 0))
+  exact hy.apply_eq_zero_of_tendsto hf.continuous (hlim.congr' ((eventually_ge_atTop 0).mono
+    fun t ht => (IsIntegralCurveOn.eqOn_Ici hf hx (hy.isIntegralCurveOn _)
+      hy₀.symm) ht))
+
+end NoRestCert
 
 end Cslib.Electrical

@@ -19,8 +19,11 @@ supply rails at `a` and at `lim`. The certificate is the output of an untrusted 
 checked by the kernel (`decide +kernel`).
 
 * **Unstable between the rails**: almost no trajectory comes to rest there, for any constant input.
+* **No rest anywhere** with `1` V at the input: no other combination of states has a rest state, so
+  almost no trajectory has a limit.
 * **Rejections**: the certificate for a state in which a clamp conducts, a rate of zero, a rate that
-  is too large, and rails in the wrong order.
+  is too large, rails in the wrong order, another input, missing data, and a rest state exactly at a
+  rail.
 -/
 
 set_option linter.privateModule false
@@ -103,6 +106,53 @@ example :
       { ampCert with inst.rate := 0 }.check amp places rails (fun _ => .between) = false ∧
       { ampCert with inst.rate := 200000 }.check amp places rails (fun _ => .between) = false ∧
       ampCert.check amp places (fun _ => ⟨5, -3, 1⟩) (fun _ => .between) = false := by
+  decide +kernel
+
+/-! ### No rest state at all -/
+
+/-- With `1` V at the input: the rest state between the rails, and the data that there is none in
+any other combination of states. -/
+def ampNoRest : NoRestCert where
+  toClampLoopCert := ampCert.toClampLoopCert
+  z₀ := [1, 100000 / 200001, 200000 / 200001, 200000 / 200001, 0, 1 / 2000010, 1 / 2000010, 0, 100
+    / 200001, 100 / 200001, 0, 0, 0, 0, 0]
+  w₀ := [0, 0]
+  modes := [
+    ([.below, .below], ⟨[[2001 / 200120200100, -1 / 10006010005, -2003 / 200120200100], [1 /
+      100060100050, 1000001 / 1000601000500000, 900001 / 10006010005000000]], none⟩),
+    ([.below, .between], ⟨[[1 / 120000100, -1 / 6000005, -3 / 120000100], [1 / 60000050, 1000001 /
+      600000500000, 900001 / 6000005000000]], none⟩),
+    ([.below, .above], ⟨[[2001 / 200120200100, -1 / 10006010005, -2003 / 200120200100], [1 /
+      100060100050, 1000001 / 1000601000500000, 900001 / 10006010005000000]], none⟩),
+    ([.between, .below], ⟨[[2001 / 20200100, -1 / 1010005, -2003 / 20200100], [1 / 10100050, 1 /
+      101000500000, -99999 / 1010005000000]], none⟩),
+    ([.between, .between], ⟨[[1 / 20000100, -1 / 1000005, -1 / 6666700], [1 / 10000050, 1 /
+      100000500000, -33333 / 333335000000]], some (ampCert.P, ampCert.inst)⟩),
+    ([.between, .above], ⟨[[2001 / 20200100, -1 / 1010005, -2003 / 20200100], [1 / 10100050, 1 /
+      101000500000, -99999 / 1010005000000]], none⟩),
+    ([.above, .below], ⟨[[2001 / 200120200100, -1 / 10006010005, -2003 / 200120200100], [1 /
+      100060100050, 1000001 / 1000601000500000, 900001 / 10006010005000000]], none⟩),
+    ([.above, .between], ⟨[[1 / 120000100, -1 / 6000005, -3 / 120000100], [1 / 60000050, 1000001 /
+      600000500000, 900001 / 6000005000000]], none⟩),
+    ([.above, .above], ⟨[[2001 / 200120200100, -1 / 10006010005, -2003 / 200120200100], [1 /
+      100060100050, 1000001 / 1000601000500000, 900001 / 10006010005000000]], none⟩)]
+
+theorem ampNoRest_check : ampNoRest.check amp places rails [1] = true := by decide +kernel
+
+/-- With `1` V at the input, almost no trajectory comes to rest anywhere. -/
+example := ampNoRest.ae_not_tendsto_of_check ampNoRest_check
+
+/-- The data `r` without its growing mode. -/
+def noGrowth (r : ModeRestCert) : ModeRestCert := { r with growing := none }
+
+/-- Rejected: another input; data missing for one combination; no growing mode for the rest state; a
+rest state exactly at a rail. -/
+example :
+    ampNoRest.check amp places rails [2] = false ∧
+      { ampNoRest with modes := ampNoRest.modes.tail }.check amp places rails [1] = false ∧
+      { ampNoRest with modes := ampNoRest.modes.map (Prod.map id noGrowth) }.check
+        amp places rails [1] = false ∧
+      ampNoRest.check amp places (fun _ => ⟨-3, 100000 / 200001, 1⟩) [1] = false := by
   decide +kernel
 
 end CslibFrontierTests.SeveralClampsRefutation

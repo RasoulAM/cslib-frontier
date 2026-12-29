@@ -229,6 +229,8 @@ structure Coordinates (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
   continuous_potentials : Continuous potentials
   /-- The currents are continuous in the state. -/
   continuous_currents : Continuous currents
+  /-- The state is continuous in the charges and fluxes. -/
+  continuous_ofStored : Continuous ofStored
   /-- The charges and fluxes determine the state. -/
   state_eq_ofStored : ∀ φ i, state (φ, i) = ofStored ((c.withClamps K).stored φ i)
   /-- The potentials and currents of a state have its charges and fluxes. -/
@@ -237,6 +239,14 @@ structure Coordinates (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
   /-- The clamp voltages of a state. -/
   clampVoltage_potentials : ∀ x k,
     Netlist.clampVoltage (potentials x) k = e k - ((cert.model c K).toSystem.C *ᵥ x) k
+  /-- Constant unknowns `z` that solve the equations with constant clamp currents `w` give a state
+  at which the state equation holds with these currents. -/
+  exists_state_eq : ∀ (w : Fin K.length → ℝ) (z : Fin (c.withClamps K).size → ℝ),
+    (c.withClamps K).mna.F *ᵥ z + (c.withClamps K).mna.G *ᵥ
+        (Fin.append u w : Fin (c.inputs + K.length) → ℝ) + (c.withClamps K).mna.b = 0 →
+    ∃ x, (cert.model c K).toSystem.A *ᵥ x + (cert.model c K).toSystem.B *ᵥ w + f = 0 ∧
+      ∀ k, Netlist.clampVoltage (c := c) (fun j => z (Fin.castAdd _ j)) k =
+        e k - ((cert.model c K).toSystem.C *ᵥ x) k
   /-- Every solution of the state equation gives a trajectory. -/
   isClippedTrajectoryOn : ∀ x : ℝ → Fin cert.dec.k → ℝ,
     (∀ t ≥ 0, HasDerivWithinAt x (field (cert.model c K).toSystem.A (cert.model c K).toSystem.B
@@ -249,6 +259,28 @@ structure Coordinates (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
   /-- The potentials and currents of a trajectory are those of its state. -/
   eq_of_isClippedTrajectoryOn : ∀ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) → ∀ t ≥ 0,
     φ t = potentials (state (φ t, i t)) ∧ i t = currents (state (φ t, i t))
+
+/-- A constant solution of the circuit equations in the coordinates of `exists_loop`. -/
+private theorem exists_constant_state {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ]
+    [DecidableEq ρ] {D : (c.withClamps K).mna.IndexOneDecoupling κ ρ} {A : Matrix κ κ ℝ}
+    {B : Matrix κ (Fin K.length) ℝ} {C : Matrix (Fin K.length) κ ℝ} {f : κ → ℝ}
+    {e : Fin K.length → ℝ}
+    (hD : ∀ (x : κ → ℝ) (w : Fin K.length → ℝ),
+      D.A *ᵥ x + D.B *ᵥ ports u w + D.c = A *ᵥ x + B *ᵥ w + f ∧
+      ∀ k, Netlist.clampVoltage (c := c) (fun j => D.reconstruct x (ports u w) (Fin.castAdd _ j))
+        k = e k - (C *ᵥ x) k)
+    {w : Fin K.length → ℝ} {z : Fin (c.withClamps K).size → ℝ}
+    (hz : (c.withClamps K).mna.F *ᵥ z + (c.withClamps K).mna.G *ᵥ ports u w +
+      (c.withClamps K).mna.b = 0) :
+    ∃ x, A *ᵥ x + B *ᵥ w + f = 0 ∧
+      ∀ k, Netlist.clampVoltage (c := c) (fun j => z (Fin.castAdd _ j)) k = e k - (C *ᵥ x) k := by
+  have hsol : (c.withClamps K).mna.IsSolutionOn (fun _ => ports u w) (fun _ => z) (Ici 0) :=
+    fun t _ => (hasDerivWithinAt_const t _ _).congr_deriv hz.symm
+  obtain ⟨hr, hx⟩ := (D.isSolutionOn_iff (uniqueDiffOn_Ici 0)).1 hsol
+  have hzero := (uniqueDiffOn_Ici (0 : ℝ) 0 self_mem_Ici).eq_deriv _ (hx 0 self_mem_Ici)
+    (hasDerivWithinAt_const _ _ _)
+  refine ⟨D.Q₁' *ᵥ z, (hD _ w).1.symm.trans hzero, fun k => ?_⟩
+  rw [← (hD _ w).2 k, ← hr 0 self_mem_Ici]
 
 private theorem continuous_ports {κ : Type*} {W : (κ → ℝ) → Fin K.length → ℝ}
     (hW : Continuous W) : Continuous fun x => ports u (W x) := by
@@ -272,7 +304,6 @@ theorem nonempty_coordinates (h : cert.check c K = true) (hg : ∀ k, Continuous
   obtain ⟨D, f, e, hD⟩ := exists_loop h u
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨-, hc⟩, -⟩, -⟩, -⟩ := h
-  -- the clamp currents and all unknowns as functions of the state
   let W (x : Fin cert.dec.k → ℝ) (k : Fin K.length) : ℝ :=
     g k (e k - ((cert.model c K).toSystem.C *ᵥ x) k)
   let Z x := D.reconstruct x (ports u (W x))
@@ -318,9 +349,11 @@ theorem nonempty_coordinates (h : cert.check c K = true) (hg : ∀ k, Continuous
     surjective_state := hX
     continuous_potentials := by fun_prop
     continuous_currents := by fun_prop
+    continuous_ofStored := continuous_const.matrix_mulVec (by fun_prop)
     state_eq_ofStored := fun φ i => (hXs φ i).trans (Netlist.state_eq_mulVec_stored D _ _)
     stored_state := fun φ i => (hXs φ i).symm ▸ Netlist.stored_reconstruct D φ i _ rfl
     clampVoltage_potentials := fun x => (hD x (W x)).2
+    exists_state_eq := fun _ _ => exists_constant_state hD
     isClippedTrajectoryOn := fun x hx => by
       have := Netlist.isTrajectoryOn_of_isSolutionOn hc (uniqueDiffOn_Ici 0)
         (D.isSolutionOn_reconstruct (u := fun t => ports u (W (x t)))
