@@ -58,6 +58,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.cmuxTree_eq_zero_of_zero`: `cmuxTree` collapses to leaf `0` whenever `b = 0` or
+  `ℓ = 0`.
 * `Cslib.Crypto.RLWE.cmuxTreeStepResidues_eq`: exact semantic agreement of `cmuxTreeStepResidues`
   with one layer of `rgswCMux` under `m ≠ 0 → d ≠ 0 → b ≠ 0 → ℓ ≠ 0 → 0 < q`.
 * `Cslib.Crypto.RLWE.cmuxTreeResidues_eq`: exact semantic agreement of `cmuxTreeResidues` with
@@ -134,7 +136,9 @@ private theorem rgswCMux_eq_left_of_zero {d q b ℓ : ℕ} (h : b = 0 ∨ ℓ = 
   rw [rgswCMux_eq, hzero]
   ext i <;> simp
 
-private theorem cmuxTree_eq_zero_of_zero {d q b ℓ : ℕ} (h : b = 0 ∨ ℓ = 0) :
+/-- A binary CMux tree collapses to its zeroth leaf whenever the decomposition base `b` or length
+`ℓ` is zero. -/
+theorem cmuxTree_eq_zero_of_zero {d q b ℓ : ℕ} (h : b = 0 ∨ ℓ = 0) :
     ∀ (k : ℕ) (sel : Fin k → RGSWCiphertext d q ℓ) (cts : Fin (2 ^ k) → Ciphertext d q),
       cmuxTree b ℓ k sel cts = cts ⟨0, Nat.pow_pos two_pos⟩
   | 0, _, _ => rfl

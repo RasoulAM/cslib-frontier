@@ -123,7 +123,7 @@ to `2 * d`, runs two blind rotations with `constSignLUT` (computing the halving 
   else
     let s := powMod q 2 (p - 1 - j)
     let ctShift : List ℕ × ℕ :=
-      (ct.1.map fun a => s * a % q, (s * ct.2 % q + (q - q / 4)) % q)
+      (scaleResidues q s ct.1, (s * ct.2 % q + (q - q / 4)) % q)
     let ctMs := lweModSwitchResidues q (2 * d) ctShift
     let runBR (tv : ℕ) :=
       lweKeySwitchResidues d ct.1.length q b_ks ℓ_ks ksk
@@ -198,7 +198,7 @@ private theorem extractBitStep_run_eq {n d q ℓ_br ℓ_ks : ℕ} [NeZero d] [Ne
     let ctShift : LWECiphertext n q :=
       ⟨(2 ^ (p - 1 - j) : ZMod q) • ct.mask, (2 ^ (p - 1 - j) : ZMod q) • ct.body - (q / 4 : ℕ)⟩
     let ctMs := lweModSwitchResidues q (2 * d)
-      ((lweCtResidues ct).1.map fun a => powMod q 2 (p - 1 - j) * a % q,
+      (scaleResidues q (powMod q 2 (p - 1 - j)) (lweCtResidues ct).1,
        (powMod q 2 (p - 1 - j) * (lweCtResidues ct).2 % q + (q - q / 4)) % q)
     lweKeySwitchResidues d (lweCtResidues ct).1.length q b_ks ℓ_ks (lweKSKResidues ksk)
       (sampleExtractResidues d q (blindRotateResidues d q b_br ℓ_br (bkResidues bk)
@@ -209,16 +209,13 @@ private theorem extractBitStep_run_eq {n d q ℓ_br ℓ_ks : ℕ} [NeZero d] [Ne
   have : NeZero (2 * d) := ⟨Nat.mul_ne_zero (by decide) (NeZero.ne d)⟩
   dsimp only
   have hshift :
-      ((lweCtResidues ct).1.map fun a => powMod q 2 (p - 1 - j) * a % q,
+      (scaleResidues q (powMod q 2 (p - 1 - j)) (lweCtResidues ct).1,
         (powMod q 2 (p - 1 - j) * (lweCtResidues ct).2 % q + (q - q / 4)) % q) =
       lweCtResidues (⟨(2 ^ (p - 1 - j) : ZMod q) • ct.mask,
         (2 ^ (p - 1 - j) : ZMod q) • ct.body - (q / 4 : ℕ)⟩ : LWECiphertext n q) := by
     apply Prod.ext
-    · exact List.ext_getElem (by simp [lweCtResidues, polyResidues]) fun i hi _ => by
-        simp only [lweCtResidues, polyResidues, List.getElem_map, List.getElem_ofFn,
-          Pi.smul_apply, smul_eq_mul, powMod_of_ne_zero (NeZero.ne q)]
-        rw [← ZMod.val_natCast_of_lt (Nat.mod_lt _ (NeZero.pos q)), ZMod.natCast_mod, Nat.cast_mul,
-          ZMod.natCast_mod, Nat.cast_pow, Nat.cast_ofNat, ZMod.natCast_zmod_val]
+    · simp only [lweCtResidues, powMod_of_ne_zero (NeZero.ne q), scaleResidues_polyResidues,
+        ZMod.natCast_mod, Nat.cast_pow, Nat.cast_ofNat]
     · simp only [lweCtResidues, smul_eq_mul, powMod_of_ne_zero (NeZero.ne q)]
       rw [← ZMod.val_natCast_of_lt (Nat.mod_lt _ (NeZero.pos q)), ZMod.natCast_mod]
       simp only [Nat.cast_add, ZMod.natCast_mod, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat,
@@ -326,10 +323,6 @@ theorem extractBitsResidues_eq {n d q ℓ_br ℓ_ks : ℕ} [NeZero d]
       simpa [extractBits] using
         extractBits_foldl_eq p b_br b_ks hstep bk ksk p 0 (by omega) [] ct
 
-private theorem toNat_emod_lt {q : ℕ} (hq : 0 < q) (a : ℤ) : (a % (q : ℤ)).toNat < q :=
-  (Int.toNat_lt (Int.emod_nonneg _ (Int.natCast_ne_zero.mpr hq.ne'))).mpr
-    (Int.emod_lt_of_pos _ (Int.natCast_pos.mpr hq))
-
 private theorem extractBitStep_wf {d q n : ℕ} [NeZero d] (hq : 0 < q)
     (p j b_br b_ks ℓ_br ℓ_ks : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
@@ -344,29 +337,20 @@ private theorem extractBitStep_wf {d q n : ℕ} [NeZero d] (hq : 0 < q)
      fun _ hv => by
        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
        exact Nat.mod_lt _ hq,
-     toNat_emod_lt hq _⟩
+     Int.natMod_lt hq.ne'⟩
   dsimp only [extractBitStepResidues]
   rw [ite_eq_right (by simp [NeZero.ne d, hq.ne'])]
   refine ⟨hks _, by simp [lweSubResidues, subResidues, lweKeySwitchResidues, hcur], ?_,
-    toNat_emod_lt hq _⟩
+    Int.natMod_lt hq.ne'⟩
   intro _ hv
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
-  exact toNat_emod_lt hq _
+  exact Int.natMod_lt hq.ne'
 
 private theorem wopPBS_eq_zero_of_skip {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [NeZero d]
     (p b_br b_pf b_out ℓ_out b_ks : ℕ) (hskip : p = 0 ∨ ℓ_out = 0 ∨ b_out = 0)
     (cbk : CircuitBootKey n d q ℓ_br ℓ_pf) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (table : Fin (2 ^ p) → ZMod q) (ct : LWECiphertext n q) :
     wopPBS p b_br b_pf b_out ℓ_out b_ks cbk ksk table ct = ⟨0, table 0⟩ := by
-  have hcmux (b ℓ k : ℕ) (hbℓ : ℓ = 0 ∨ b = 0) (s : Fin k → RGSWCiphertext d q ℓ)
-      (f : Fin (2 ^ k) → Ciphertext d q) : cmuxTree b ℓ k s f = f 0 := by
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [cmuxTree, ih]
-      rcases hbℓ with rfl | rfl <;> ext i <;> simp [rgswCMux_eq, rgswExternalProduct_eq,
-        show ∀ (m : ℕ) (a : Negacyclic (ZMod q) d) j, polyDecomp 0 m a j = 0 from
-          fun _ _ _ => Negacyclic.ext (funext fun _ => by simp [polyDecomp])]
   rw [wopPBS]
   dsimp only
   rw [show cmuxTree b_out ℓ_out p (fun i => circuitBootstrap b_br b_pf b_out ℓ_out cbk
@@ -374,8 +358,8 @@ private theorem wopPBS_eq_zero_of_skip {n d q ℓ_br ℓ_pf ℓ_ks : ℕ} [NeZer
       ⟨0, table 0 • 1⟩ by
     rcases hskip with rfl | rfl | rfl
     · rfl
-    · exact hcmux b_out 0 p (Or.inl rfl) _ _
-    · exact hcmux 0 ℓ_out p (Or.inr rfl) _ _]
+    · exact cmuxTree_eq_zero_of_zero (Or.inr rfl) p _ _
+    · exact cmuxTree_eq_zero_of_zero (Or.inl rfl) p _ _]
   ext i <;> simp [lweKeySwitch_mask, lweKeySwitch_body, sampleExtract_mask, sampleExtract_body,
     Radix.digit_eq_div_pow_mod, Negacyclic.coeffs_smul, Negacyclic.coeffs_one]
 
@@ -510,12 +494,12 @@ theorem computableInPolyTime_extractBitStepResidues {α : Type} {enc : α ↪ Li
       (fun x => ((q x + 1) / 2 * (powMod (q x) 2 (j x) * (q x >>> p x) % q x)) % q x)
       enc encNat := by realize_ppt
   have hctShift : ComputableInPolyTime
-      (fun x => ((ct x).1.map fun a => powMod (q x) 2 (p x - 1 - j x) * a % q x,
+      (fun x => (scaleResidues (q x) (powMod (q x) 2 (p x - 1 - j x)) (ct x).1,
         (powMod (q x) 2 (p x - 1 - j x) * (ct x).2 % q x + (q x - q x / 4)) % q x))
       enc encLWECtResidues := by realize_ppt
   have hctMs : ComputableInPolyTime
       (fun x => lweModSwitchResidues (q x) (2 * d x)
-        ((ct x).1.map fun a => powMod (q x) 2 (p x - 1 - j x) * a % q x,
+        (scaleResidues (q x) (powMod (q x) 2 (p x - 1 - j x)) (ct x).1,
          (powMod (q x) 2 (p x - 1 - j x) * (ct x).2 % q x + (q x - q x / 4)) % q x))
       enc encLWECtResidues := by realize_ppt
   have hrun (tv : α → ℕ) (htv : ComputableInPolyTime tv enc encNat) :=
@@ -534,10 +518,10 @@ theorem computableInPolyTime_extractBitStepResidues {α : Type} {enc : α ↪ Li
           (sampleExtractResidues (d x) (q x)
             (blindRotateResidues (d x) (q x) (b_br x) (ℓ_br x) (bk x)
               (lweModSwitchResidues (q x) (2 * d x)
-                ((ct x).1.map fun a => powMod (q x) 2 (p x - 1 - j x) * a % q x,
+                (scaleResidues (q x) (powMod (q x) 2 (p x - 1 - j x)) (ct x).1,
                  (powMod (q x) 2 (p x - 1 - j x) * (ct x).2 % q x + (q x - q x / 4)) % q x)).1
               (lweModSwitchResidues (q x) (2 * d x)
-                ((ct x).1.map fun a => powMod (q x) 2 (p x - 1 - j x) * a % q x,
+                (scaleResidues (q x) (powMod (q x) 2 (p x - 1 - j x)) (ct x).1,
                  (powMod (q x) 2 (p x - 1 - j x) * (ct x).2 % q x + (q x - q x / 4)) % q x)).2
               (List.replicate (d x)
                 (((q x + 1) / 2 * (powMod (q x) 2 (j x) * (q x >>> p x) % q x)) % q x))))
