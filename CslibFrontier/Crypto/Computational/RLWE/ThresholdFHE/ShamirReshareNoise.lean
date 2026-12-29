@@ -14,12 +14,12 @@ public import CslibFrontier.Probability.IID
 
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Probability.IID.Event
-import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.Product.SubGaussian
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum.Prime
 
@@ -231,15 +231,10 @@ private theorem succProbability_shamirReshare_eq_zero_of_deg {d t q k n k' n' : 
           (Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn' hnq'))).bind fun r_h =>
           (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
             errLaw.bind fun e =>
-              smudgLaw'.map fun e_sm' => decide (dec s r r_h a e e_sm' ≠ m)) = 0 := by
-  refine Game.succProbability_eq_zero_iff.mpr <|
-    PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    PMF.map_eq_pure_iff.mpr fun _ _ => ?_
-  simp [negacyclic_zmod_eq_of_deg_zero_or_mod_one hdeg _ m]
+              smudgLaw'.map fun e_sm' => decide (dec s r r_h a e e_sm' ≠ m)) = 0 :=
+  Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb
+    simp [negacyclic_zmod_eq_of_deg_zero_or_mod_one hdeg _ m]
 
 private theorem succProbability_shamirReshare_le_of_eq {d t : ℕ} {g g' : Game} {δ : ℝ≥0}
     (ht : d ≠ 0 → 0 < t) (hdeg_zero : d = 0 ∨ t = 1 → g.succProbability = 0)
@@ -367,16 +362,10 @@ private theorem succProbability_shamirEpoch_shift_eq_one {d q k n E : ℕ} [Fact
           (Fin E → Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))).bind fun δ =>
           (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
             (errLaw.map (· + e_shift)).bind fun er =>
-              (PMF.piFin smudgLaw).map fun e_sm => fail s r₀ δ a er e_sm) = 1 := by
-  refine Game.succProbability_eq_one_iff.mpr <|
-    PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun r₀ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun δ _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun er' her' =>
-    PMF.map_eq_pure_iff.mpr fun e_sm hsm_supp => ?_
-  obtain ⟨er, her, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp her'
-  exact hpoint s er her r₀ δ a e_sm ((PMF.mem_support_piFin_iff smudgLaw e_sm).mp hsm_supp e₀)
+              (PMF.piFin smudgLaw).map fun e_sm => fail s r₀ δ a er e_sm) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb with ⟨s, _, r₀, δ, a, _, ⟨er, her, rfl⟩, e_sm, hsm_supp, rfl⟩
+    exact hpoint s er her r₀ δ a e_sm ((PMF.mem_support_piFin_iff smudgLaw e_sm).mp hsm_supp e₀)
 
 /-! ### Section 1: Dynamic-Committee `(k, n) → (k', n')` Shamir Re-Sharing Error Games -/
 

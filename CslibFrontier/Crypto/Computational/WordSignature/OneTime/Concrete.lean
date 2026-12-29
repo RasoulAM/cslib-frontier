@@ -9,13 +9,13 @@ module
 
 public import CslibFrontier.Crypto.Computational.WordSignature.OneTime
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Trace
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete 1-query transfer and malleability breaks for word-level one-time signatures
@@ -182,19 +182,14 @@ output message `msg n` was queried to the signing oracle. -/
 theorem eval_eufCmaGame_tweakOneTimeForger (S : WordSignatureScheme)
     (replyBound : ℕ → ℕ) (msg : ℕ → List Bool)
     (tweak : ℕ → List Bool → List Bool → List Bool) (n : ℕ) :
-    ProbComp.eval (S.eufCmaGame (tweakOneTimeForger replyBound msg tweak) n) = PMF.pure false := by
-  unfold eufCmaGame
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys _ => ?_
-  simp only [tweakOneTimeForger, ProbOracleComp.query, OracleComp.interpret_bind,
-    OracleComp.interpret_map, OracleComp.interpret_query, OracleComp.interpret_pure,
-    OracleComp.sumHandler, StateT.run_bind, StateT.run_map, StateT.run_pure]
-  dsimp only [signingOracle, SignatureScheme.signingOracleOf, SignatureScheme.signingOracleOn,
-    StateT.run]
-  simp only [↓reduceIte, ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure,
-    pmf_norm, PMF.pure_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun sig _ => ?_
-  simp [List.contains_eq_mem]
+    ProbComp.eval (S.eufCmaGame (tweakOneTimeForger replyBound msg tweak) n) = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun _ hb => by
+    simp only [eufCmaGame, tweakOneTimeForger, ProbOracleComp.query, OracleComp.interpret_bind,
+      OracleComp.interpret_map, OracleComp.interpret_query, OracleComp.interpret_pure,
+      OracleComp.sumHandler, StateT.run_bind, StateT.run_map, StateT.run_pure] at hb
+    supp_cases hb [signingOracle, SignatureScheme.signingOracleOf, SignatureScheme.signingOracleOn,
+      StateT.run, pmf_norm]
+    simp [List.contains_eq_mem]
 
 /-- `tweakOneTimeForger` wins `sufOneTimeGame` with probability `1` (`PMF.pure true`) whenever for
 every supported keypair `(pk, sk)` and signature `sig ← S.sign sk (msg n)`,
@@ -208,20 +203,15 @@ theorem eval_sufOneTimeGame_tweakOneTimeForger_eq_pure_true (S : WordSignatureSc
         sig.length ≤ replyBound n ∧ tweak n keys.1 sig ≠ sig ∧
           S.verify keys.1 (msg n) (tweak n keys.1 sig) = true) :
     ProbComp.eval (S.sufOneTimeGame (tweakOneTimeForger replyBound msg tweak) n) =
-      PMF.pure true := by
-  unfold sufOneTimeGame
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  simp only [tweakOneTimeForger, ProbOracleComp.query, OracleComp.interpret_bind,
-    OracleComp.interpret_map, OracleComp.interpret_query, OracleComp.interpret_pure,
-    OracleComp.sumHandler, StateT.run_bind, StateT.run_map, StateT.run_pure]
-  dsimp only [oneTimeSigningPairOracle, StateT.run]
-  simp only [List.isEmpty_nil, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_map,
-    ProbComp.eval_pure, pmf_norm, PMF.pure_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun sig hsig => ?_
-  obtain ⟨hlen, hne, hv⟩ := htweak keys hkeys sig hsig
-  rw [List.take_of_length_le hlen]
-  simp [hne, hv, List.contains_eq_mem]
+      PMF.pure true :=
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun _ hb => by
+    simp only [sufOneTimeGame, tweakOneTimeForger, ProbOracleComp.query, OracleComp.interpret_bind,
+      OracleComp.interpret_map, OracleComp.interpret_query, OracleComp.interpret_pure,
+      OracleComp.sumHandler, StateT.run_bind, StateT.run_map, StateT.run_pure] at hb
+    supp_cases hb [oneTimeSigningPairOracle, StateT.run, List.isEmpty_nil, pmf_norm] with
+      ⟨keys, hkeys, sig, hsig, rfl⟩
+    obtain ⟨hlen, hne, hv⟩ := htweak keys hkeys sig hsig
+    simp [List.take_of_length_le hlen, hne, hv, List.contains_eq_mem]
 
 /-- Asymptotic `¬ OneTimeSUFCMA` break from polynomial-time signature tweaking. -/
 theorem not_oneTimeSUFCMA_of_malleable {S : WordSignatureScheme}
@@ -277,11 +267,10 @@ theorem eval_sufOneTimeGame_constOneTimeForger_eq_pure_true (S : WordSignatureSc
     (msg sig : ℕ → List Bool → List Bool) (n : ℕ)
     (hver : ∀ keys ∈ (ProbComp.eval (S.keyGen n)).support,
       S.verify keys.1 (msg n keys.1) (sig n keys.1) = true) :
-    ProbComp.eval (S.sufOneTimeGame (constOneTimeForger msg sig) n) = PMF.pure true := by
-  unfold sufOneTimeGame
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  simp [constOneTimeForger, hver keys hkeys, OracleComp.interpret_pure, StateT.run_pure,
-    ProbComp.eval_pure]
+    ProbComp.eval (S.sufOneTimeGame (constOneTimeForger msg sig) n) = PMF.pure true :=
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [sufOneTimeGame, constOneTimeForger, OracleComp.interpret_pure,
+      StateT.run_pure] with ⟨keys, hkeys, rfl⟩
+    simp [hver keys hkeys]
 
 end Cslib.Crypto.WordSignatureScheme

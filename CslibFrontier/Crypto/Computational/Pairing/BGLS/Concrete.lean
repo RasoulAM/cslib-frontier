@@ -13,14 +13,16 @@ public import CslibFrontier.Crypto.Computational.Pairing.BGLS.Security
 public import CslibFrontier.Crypto.Computational.Pairing.ControlConcrete
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.Pairing.BLSSecurity
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Fixed-clock reductions, finite-control steps, and rogue-key refutations for BGLS
@@ -524,35 +526,29 @@ succeeds with exact probability `1` (`PMF.pure true`) and `0` queries for every 
 `d`. -/
 theorem wordUnrestrictedGame_rogueKeyForger_eq_pure_true (P : BiDecodablePairingGroupFamily)
     (d : P.G₀.Desc) (n : ℕ) [Fintype (P.G₀.Carrier d)] :
-    wordUnrestrictedGame P n d (wordRogueKeyForger P.toPairingGroupFamily n) = PMF.pure true := by
-  unfold wordUnrestrictedGame
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ hkeys => ?_
-  rw [PrimeOrderGroupFamily.eval_schnorrSigKeyGen, PMF.mem_support_map_iff] at hkeys
-  obtain ⟨α, -, hα⟩ := hkeys
-  let α' : ZMod (P.G₀.order d) := α
-  let pkElem : P.G₁.Carrier d := α' • P.G₁.generator d
-  have hα' : P.G₁.encode d pkElem = pk := by
-    simpa [pkElem, α', PrimeOrderGroupFamily.Companion.toFamily] using congrArg Prod.fst hα
-  rw [← hα']
-  have hneg : P.G₁.smul (d, P.G₀.order d - 1, P.G₁.encode d pkElem) = P.G₁.encode d (-pkElem) := by
-    rw [P.G₁.smul_encode, ZMod.natCast_self_sub_one, neg_one_smul]
-  have he₁_pk : P.isElem₁ (d, P.G₁.encode d pkElem) = true := P.G₁Dec.isElem_encode d pkElem
-  have he₁_neg : P.isElem₁ (d, P.G₁.encode d (-pkElem)) = true :=
-    P.G₁Dec.isElem_encode d (-pkElem)
-  have he₀_zero : P.isElem₀ (d, P.G₀.encode d 0) = true :=
-    P.toDecodableG₀.isElem_encode d (0 : P.G₀.Carrier d)
-  have h₁ : (ROMSignature.oracle (P.G₀.Carrier d) ([] : List Bool)).run [] =
-      (PMF.uniformOfFintype (P.G₀.Carrier d)).bind fun c => PMF.pure (c, [([], c)]) :=
-    ROMSignature.run_oracle_of_lookup_eq_none rfl
-  have h₂ : ∀ c : P.G₀.Carrier d,
-      (ROMSignature.oracle (P.G₀.Carrier d) ([] : List Bool)).run [([], c)] =
-        PMF.pure (c, [([], c)]) :=
-    fun c => ROMSignature.run_oracle_of_lookup_eq_some (by simp)
-  simp only [wordRogueKeyForger, ROMSignature.routeWordProgram, OracleComp.interpret_pure,
-    ProbOracleComp.runWith_pure, hashAll, interp_norm]
-  rw [hneg]
-  simp [h₁, h₂, he₁_pk, he₁_neg, he₀_zero, AggregateSignature.asigFresh,
-    P.pairEncoded_encode, P.GT.add_encode, PMF.bind_const]
+    wordUnrestrictedGame P n d (wordRogueKeyForger P.toPairingGroupFamily n) = PMF.pure true :=
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun _ hb => by
+    have h₁ : (ROMSignature.oracle (P.G₀.Carrier d) ([] : List Bool)).run [] =
+        (PMF.uniformOfFintype (P.G₀.Carrier d)).bind fun c => PMF.pure (c, [([], c)]) :=
+      ROMSignature.run_oracle_of_lookup_eq_none rfl
+    have h₂ : ∀ c : P.G₀.Carrier d,
+        (ROMSignature.oracle (P.G₀.Carrier d) ([] : List Bool)).run [([], c)] =
+          PMF.pure (c, [([], c)]) :=
+      fun c => ROMSignature.run_oracle_of_lookup_eq_some (by simp)
+    supp_cases hb [wordUnrestrictedGame, PrimeOrderGroupFamily.eval_schnorrSigKeyGen,
+      PrimeOrderGroupFamily.Companion.toFamily, wordRogueKeyForger, ROMSignature.routeWordProgram,
+      OracleComp.interpret_pure, ProbOracleComp.runWith_pure, hashAll, List.mapM_cons,
+      List.mapM_nil, interp_norm, StateT.run_bind, StateT.run_pure, h₁, h₂, pmf_norm] with
+      ⟨α, _, c, rfl⟩
+    let α' : ZMod (P.G₀.order d) := α
+    have hneg : P.G₁.smul (d, P.G₀.order d - 1, P.G₁.encode d (α' • P.G₁.generator d)) =
+        P.G₁.encode d (-(α' • P.G₁.generator d)) := by
+      rw [P.G₁.smul_encode, ZMod.natCast_self_sub_one, neg_one_smul]
+    have he₁ (x : P.G₁.Carrier d) : P.isElem₁ (d, P.G₁.encode d x) = true :=
+      P.G₁Dec.isElem_encode d x
+    have he₀ : P.isElem₀ (d, P.G₀.encode d 0) = true :=
+      P.toDecodableG₀.isElem_encode d (0 : P.G₀.Carrier d)
+    simp [α', hneg, he₁, he₀, AggregateSignature.asigFresh, P.pairEncoded_encode, P.GT.add_encode]
 
 /-- **`ms.Nodup` rogue-key separation:** the exact same `0`-query `wordRogueKeyForger` succeeds
 with exact probability `0` (`PMF.pure false`) in `wordDistinctGame` because `ms = [[], []]` is not
@@ -708,14 +704,13 @@ theorem wordKoskGame_zeroSig_eq_pure_false (P : DecodablePairingGroupFamily)
     (d : P.G₀.Desc) (n : ℕ) [Fintype (P.G₀.Carrier d)] :
     wordKoskGame P n d (wordKoskZeroSigForger P.toPairingGroupFamily n) = PMF.pure false := by
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-  unfold wordKoskGame
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ hkeys => ?_
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun _ hb => ?_
+  supp_cases hb [wordKoskGame, wordKoskZeroSigForger, routeWordProgram, OracleComp.interpret_pure,
+    ProbOracleComp.runWith_pure, hashAll, List.mapM_cons, List.mapM_nil, interp_norm,
+    StateT.run_bind, StateT.run_pure, pmf_norm] with ⟨⟨pk, sk⟩, hkeys, ⟨h, _⟩, _, rfl⟩
   obtain ⟨α, hα, rfl⟩ :=
     mem_support_eval_G₁_nonzeroSigKeyGen P.toPairingGroupFamily n d hkeys
-  simp only [wordKoskZeroSigForger, routeWordProgram, OracleComp.interpret_pure,
-    ProbOracleComp.runWith_pure, hashAll, List.mapM_cons, List.mapM_nil, interp_norm,
-    StateT.run_bind, StateT.run_pure, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨h, _⟩ _ => ?_
   by_cases hh : h = 0
   · subst hh
     simp
@@ -743,14 +738,13 @@ theorem wordDistinctGame_zeroSig_eq_pure_false (P : BiDecodablePairingGroupFamil
     wordDistinctGame P n d (wordDistinctZeroSigForger P.toPairingGroupFamily n) =
       PMF.pure false := by
   have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
-  unfold wordDistinctGame
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ hkeys => ?_
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun _ hb => ?_
+  supp_cases hb [wordDistinctGame, wordDistinctZeroSigForger, routeWordProgram,
+    OracleComp.interpret_pure, ProbOracleComp.runWith_pure, hashAll, List.mapM_cons, List.mapM_nil,
+    interp_norm, StateT.run_bind, StateT.run_pure, pmf_norm] with ⟨⟨pk, sk⟩, hkeys, ⟨h, _⟩, _, rfl⟩
   obtain ⟨α, hα, rfl⟩ :=
     mem_support_eval_G₁_nonzeroSigKeyGen P.toPairingGroupFamily n d hkeys
-  simp only [wordDistinctZeroSigForger, routeWordProgram, OracleComp.interpret_pure,
-    ProbOracleComp.runWith_pure, hashAll, List.mapM_cons, List.mapM_nil, interp_norm,
-    StateT.run_bind, StateT.run_pure, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨h, _⟩ _ => ?_
   by_cases hh : h = 0
   · subst hh
     rw [wordAggregateVerify_eq_false_of_mem_zero_digest P d _ List.mem_cons_self _,

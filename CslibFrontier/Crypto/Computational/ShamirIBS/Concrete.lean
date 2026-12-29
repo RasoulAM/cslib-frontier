@@ -11,10 +11,13 @@ public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.RSAUnitInversion.Concrete
 public import CslibFrontier.Crypto.Computational.ShamirIBS.Security
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Bounds, Finite-Control Transfers, and Separations for RSA Shamir IBS
@@ -705,14 +708,9 @@ theorem shamirIBSEufIdCmaGame_eq_pure_false_of_e_le_one
     (program : ℕ → List Bool →
       FunctionOracleComp ShamirOracleOp (List Bool × List Bool × List Bool))
     {n : ℕ} (he : ∀ desc ∈ (gen n).support, desc.e ≤ 1) :
-    shamirIBSEufIdCmaGame gen challengeWidth program n = PMF.pure false := by
-  unfold shamirIBSEufIdCmaGame
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun desc hdesc => ?_).trans
-    (PMF.bind_const _ (PMF.pure false))
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun p _ => ?_).trans
-    (PMF.bind_const _ (PMF.pure false))
-  rcases p with ⟨⟨id, msg, sig⟩, st⟩
-  simp only [shamirFinishCheck, verifyWord_of_e_le_one (pk := desc.publicKey) (he desc hdesc),
-    Bool.false_and, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_const]
+    shamirIBSEufIdCmaGame gen challengeWidth program n = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb [shamirIBSEufIdCmaGame, shamirFinishCheck] with ⟨d, hd, _, _, _, _, _, _, rfl⟩
+    simp [verifyWord_of_e_le_one (pk := d.publicKey) (he d hd)]
 
 end Cslib.Crypto.ShamirIBS

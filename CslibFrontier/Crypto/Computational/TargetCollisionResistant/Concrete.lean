@@ -11,10 +11,12 @@ public import CslibFrontier.Crypto.Computational.EnhancedTargetCollisionResistan
 public import CslibFrontier.Crypto.Computational.FlipHeadBit
 public import CslibFrontier.Crypto.Computational.SecondPreimageResistant.XorTarget
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security of target collision resistance, enhanced TCR, and tree UOWHF
@@ -255,13 +257,12 @@ private theorem succProbability_enhancedTargetCollisionGame_pure_eq_one
     (hwin : ∀ k, k.length = keyLen n →
       valid n m₀ = true ∧ valid n (f k).2 = true ∧ (f k).1.length = keyLen n ∧
         f k ≠ (k, m₀) ∧ H n (f k).1 (f k).2 = H n k m₀) :
-    Game.succProbability (ProbComp.eval (enhancedTargetCollisionGame keyLen H valid A n)) = 1 := by
-  simp only [enhancedTargetCollisionGame, hchoose, hfind, ProbComp.eval_bind, ProbComp.eval_pure,
-    pure_bind, BitString.eval_sampleList]
-  exact Game.succProbability_bind_eq_of_support _ fun k hk =>
-    Game.succProbability_eq_one_iff.mpr <| congrArg PMF.pure <|
-      isEnhancedTargetCollision_eq_true_iff.mpr <|
-        hwin k (BitString.length_of_mem_support_uniformList hk)
+    Game.succProbability (ProbComp.eval (enhancedTargetCollisionGame keyLen H valid A n)) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [enhancedTargetCollisionGame, hchoose, hfind, BitString.eval_sampleList] with
+      ⟨k, hk, rfl⟩
+    exact isEnhancedTargetCollision_eq_true_iff.mpr <|
+      hwin k (BitString.length_of_mem_support_uniformList hk)
 
 /-- **Exact probability-`1` enhanced target-collision break via `keyFlipEnhancedAdversary`**: at any
 `n` with `1 ≤ keyLen n`, valid `m₀`, and invariance `H n (flipHeadBit k) m₀ = H n k m₀`,
@@ -283,13 +284,12 @@ private theorem succProbability_targetCollisionGame_eq_zero_of_inj
     {valid : ℕ → List Bool → Bool} (adversary : TargetCollisionFinder) (n : ℕ)
     (hinj : ∀ k m₀ m₁, valid n m₀ = true → valid n m₁ = true → H n k m₀ = H n k m₁ → m₀ = m₁) :
     Game.succProbability (ProbComp.eval (targetCollisionGame keyLen H valid adversary n)) = 0 :=
-  Game.succProbability_eq_zero_iff.mpr <| by
-    have hno (k m₀ m₁ : List Bool) : isCollision (H n) valid n k m₀ m₁ = false :=
-      Bool.eq_false_iff.mpr fun h =>
-        let ⟨hm₀, hm₁, hne, heq⟩ := isCollision_eq_true_iff.mp h
-        hne (hinj k m₀ m₁ hm₀ hm₁ heq)
-    simp only [targetCollisionGame, ProbComp.eval_bind, ProbComp.eval_pure,
-      BitString.eval_sampleList, hno, PMF.bind_const]
+  Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb [targetCollisionGame, BitString.eval_sampleList] with
+      ⟨choice, _, k, _, m₁, _, rfl⟩
+    exact Bool.eq_false_iff.mpr fun h =>
+      let ⟨hm₀, hm₁, hne, heq⟩ := isCollision_eq_true_iff.mp h
+      hne (hinj k choice.1 m₁ hm₀ hm₁ heq)
 
 /-- **Zero-error raw-game `targetCollisionGame` bound for non-compressing
 `appendTailKeyHash (fun n _ m => f n m)`**: for key-independent `f` injective on `valid n`, fixing
@@ -595,16 +595,15 @@ theorem succProbability_collisionGame_targetedPairHash_eq_one {n : ℕ} (hn : 1 
     Game.succProbability
       (ProbComp.eval
         (collisionGame targetedPairHash (fun m x => x.length == m)
-          targetedPairCollisionFinder n)) = 1 := by
-  simp only [collisionGame, targetedPairCollisionFinder, ProbComp.eval_bind, ProbComp.eval_pure,
-    pure_bind, BitString.eval_sampleList]
-  exact Game.succProbability_bind_eq_of_support _ fun k hk =>
-    Game.succProbability_eq_one_iff.mpr <| congrArg PMF.pure <| isCollision_eq_true_iff.mpr <|
-      have hk_len := BitString.length_of_mem_support_uniformList hk
-      ⟨beq_iff_eq.mpr hk_len,
-        beq_iff_eq.mpr ((length_flipHeadBit_of_ne_nil
-          (List.ne_nil_of_length_pos (hk_len ▸ hn))).trans hk_len),
-        (flipHeadBit_ne_self k).symm, targetedPairHash_self_eq_flipHeadBit k⟩
+          targetedPairCollisionFinder n)) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [collisionGame, targetedPairCollisionFinder, BitString.eval_sampleList] with
+      ⟨k, hk, rfl⟩
+    have hk_len := BitString.length_of_mem_support_uniformList hk
+    exact isCollision_eq_true_iff.mpr ⟨beq_iff_eq.mpr hk_len,
+      beq_iff_eq.mpr ((length_flipHeadBit_of_ne_nil
+        (List.ne_nil_of_length_pos (hk_len ▸ hn))).trans hk_len),
+      (flipHeadBit_ne_self k).symm, targetedPairHash_self_eq_flipHeadBit k⟩
 
 /-! ### Non-compressing `n`-bit raw-game TCR vs. eTCR separation (`xorTargetHash id`) -/
 

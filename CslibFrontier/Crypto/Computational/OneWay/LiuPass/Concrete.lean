@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.OneWay.LiuPassConverse
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
@@ -16,6 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Game-Based Liu–Pass Bounds and Boundary Attacks
@@ -148,21 +150,12 @@ so every heuristic `H` has success probability `0` in `kolmogorovApproxGame` (an
 `kolmogorovOneSidedGame` and `kolmogorovExactGame`). -/
 theorem succProbability_kolmogorovApprox_zeroTime_eq_zero {t g : ℕ → ℕ} {n : ℕ}
     (ht0 : t n = 0) (H : List Bool → ProbComp ℕ) :
-    Game.succProbability (kolmogorovApproxGame t g H n) = 0 := by
-  have hzero : kolmogorovApproxGame t g H n true = 0 := by
-    simp only [kolmogorovApproxGame, pmf_norm, PMF.bind_apply, tsum_eq_zero_iff]
-    intro x
-    by_cases hx : x ∈ (BitString.uniformList n).support
-    · have hlen := BitString.length_of_mem_support_uniformList hx
-      have htop : timeBoundedAt (t x.length) x = ⊤ := by
-        rw [hlen, ht0, timeBoundedAt_zero]
-      simp only [PMF.pure_apply, timeBounded_eq_timeBoundedAt, htop, top_le_iff,
-        ENat.natCast_ne_top, false_and, decide_false, Bool.true_eq_false, ↓reduceIte,
-        mul_zero, tsum_zero]
-    · rw [PMF.mem_support_iff, not_not] at hx
-      rw [hx, zero_mul]
-  rw [← NNReal.coe_inj, Game.coe_succProbability, hzero]
-  simp
+    Game.succProbability (kolmogorovApproxGame t g H n) = 0 :=
+  Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb [kolmogorovApproxGame] with ⟨x, hx, v, _, rfl⟩
+    have htop : timeBoundedAt (t x.length) x = ⊤ := by
+      rw [BitString.length_of_mem_support_uniformList hx, ht0, timeBoundedAt_zero]
+    simp [htop]
 
 /-- At `t n = 0`, every heuristic has success probability `0` in `kolmogorovOneSidedGame`. -/
 theorem succProbability_kolmogorovOneSided_zeroTime_eq_zero {t g : ℕ → ℕ} {n : ℕ}
@@ -532,16 +525,13 @@ theorem mildlyHardOnAverage_of_concrete_generator_within {HRes PRGRes : Type*} {
 g n`, `constZeroHeuristic` wins `kolmogorovOneSidedGame` with probability `1`. -/
 theorem succProbability_kolmogorovOneSided_largeWindow_eq_one {t g : ℕ → ℕ} {n : ℕ}
     (ht : n + 1 ≤ t n) (hg : maxComplexity n ≤ g n) :
-    Game.succProbability (kolmogorovOneSidedGame t g constZeroHeuristic n) = 1 := by
-  simp only [kolmogorovOneSidedGame, constZeroHeuristic, ProbComp.eval_pure, pmf_norm,
-    PMF.pure_bind]
-  refine Game.succProbability_bind_eq_of_support _ fun x hx =>
-    Game.succProbability_eq_one_iff.mpr ?_
-  have hlen := BitString.length_of_mem_support_uniformList hx
-  have htx : x.length + 1 ≤ t x.length := hlen ▸ ht
-  have hle : timeBounded t x ≤ ((g n : ℕ) : ℕ∞) :=
-    (timeBounded_le_length_add htx).trans (ENat.natCast_le_natCast.mpr (hlen.symm ▸ hg))
-  simp only [zero_add, Nat.cast_zero, zero_le, and_true, hle, decide_true]
+    Game.succProbability (kolmogorovOneSidedGame t g constZeroHeuristic n) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [kolmogorovOneSidedGame, constZeroHeuristic] with ⟨x, hx, rfl⟩
+    have hlen := BitString.length_of_mem_support_uniformList hx
+    have hle : timeBounded t x ≤ ((g n : ℕ) : ℕ∞) :=
+      (timeBounded_le_length_add (hlen ▸ ht)).trans (ENat.natCast_le_natCast.mpr (hlen.symm ▸ hg))
+    simpa [timeBounded_eq_timeBoundedAt] using hle
 
 /-- **One-sided window-boundary refutation:** `kolmogorovOneSidedGame t g` cannot satisfy
 `Game.SuccWithin` below `1` over any `{Within}` admitting `constZeroHeuristic` when
@@ -589,10 +579,9 @@ theorem succProbability_familyInversionGame_liuPassCore_zeroTime_eq_one {t : ℕ
     Game.succProbability (ProbComp.eval
       (OneWayReindex.familyInversionGame inputSchedule (liuPassCore t)
         liuPassZeroTimeInverter n)) = 1 := by
-  simp only [OneWayReindex.familyInversionGame, liuPassZeroTimeInverter, ProbComp.eval_bind,
-    ProbComp.eval_pure, BitString.eval_sampleList]
-  refine Game.succProbability_bind_eq_of_support _ fun x _ =>
-    Game.succProbability_eq_one_iff.mpr ?_
+  refine Game.succProbability_eq_one_of_support fun _ hb => ?_
+  supp_cases hb [OneWayReindex.familyInversionGame, liuPassZeroTimeInverter,
+    BitString.eval_sampleList] with ⟨x, _, rfl⟩
   have hcore : liuPassCore t n x =
       encProd encUnary (encSilentOption encBits) (decodeLen n x, none) := by
     simp [liuPassCore, ht0, DescriptionMethod.universalTMRunFor_zero]

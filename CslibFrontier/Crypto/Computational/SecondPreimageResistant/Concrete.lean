@@ -13,11 +13,12 @@ public import CslibFrontier.Crypto.Computational.OneWay.Control
 public import CslibFrontier.Crypto.Computational.SecondPreimageResistant.Relations
 public import CslibFrontier.Crypto.Computational.SecondPreimageResistant.XorTarget
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security bounds, finite-control transfers, and separations for second-preimage resistance
@@ -508,17 +509,12 @@ theorem succWithin_secondPreimageGameOn_of_injective {Resource : Type*}
     (Within : ℕ → Resource → SecondPreimageFinder → Prop)
     (hinj : ∀ n x x', x.length = n → valid n x' = true → f x' = f x → x' = x) :
     Game.SuccWithin (fun A n => ProbComp.eval (secondPreimageGameOn f valid A n))
-      Within (fun _ _ => 0) := by
-  intro n _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  unfold secondPreimageGameOn
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun x hx => ?_).trans
-    (PMF.bind_const _ _)
-  have hconst (x' : List Bool) : (valid n x' && (x' != x && f x' == f x)) = false := by
+      Within (fun _ _ => 0) := fun n _ A _ =>
+  (Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb [secondPreimageGameOn, BitString.eval_sampleList] with ⟨x, hx, x', _, rfl⟩
     simp only [Bool.and_eq_false_imp, bne_iff_ne, beq_eq_false_iff_ne]
     exact fun hv hx' hf => hx' (hinj n x x' (BitString.mem_support_uniformList_iff.mp hx) hv hf)
-  simp_rw [hconst, PMF.bind_const]
+  ).le
 
 /-- For `id` (`outLen n = n`, outside strict compression `outLen n < n`), `fun _ y => pure y`
 inverts `id` in `inversionGameOn id valid` with probability `1` whenever `valid n` accepts all
@@ -526,13 +522,10 @@ inverts `id` in `inversionGameOn id valid` with probability `1` whenever `valid 
 theorem succProbability_inversionGameOn_id_eq_one {valid : ℕ → List Bool → Bool} {n : ℕ}
     (hvalid : ∀ w : List Bool, w.length = n → valid n w = true) :
     Game.succProbability
-      (ProbComp.eval (inversionGameOn id valid (fun _ y => pure y) n)) = 1 := by
-  unfold inversionGameOn
-  simp only [id_eq, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
-    PMF.pure_bind]
-  refine Game.succProbability_bind_eq_of_support _ fun x hx =>
-    Game.succProbability_eq_one_iff.mpr ?_
-  simp [hvalid x (BitString.mem_support_uniformList_iff.mp hx)]
+      (ProbComp.eval (inversionGameOn id valid (fun _ y => pure y) n)) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [inversionGameOn, BitString.eval_sampleList] with ⟨x, hx, rfl⟩
+    simp [hvalid x (BitString.mem_support_uniformList_iff.mp hx)]
 
 /-- **Sharpness of `outLen n < n` compression in SPR → OWF**: `id` satisfies exact `0`-error SPR
 (`succWithin_secondPreimageGameOn_of_injective`), yet refutes any `Game.SuccWithin` one-wayness
@@ -776,16 +769,15 @@ theorem succProbability_targetCollisionGame_xorTargetHash_unrestricted_eq_one
     Game.succProbability
       (ProbComp.eval
         (targetCollisionGame id (xorTargetHash H) (fun _ _ => true) xorTargetPaddingFinder n)) =
-      1 := by
-  have hxor (k : List Bool) : BitString.listXor n [k, []] = BitString.listXor n [k, [false]] := by
+      1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [targetCollisionGame, xorTargetPaddingFinder, BitString.eval_sampleList] with
+      ⟨k, _, rfl⟩
     have h01 : BitString.ofList n [] = BitString.ofList n [false] := by
-      ext ⟨i, _⟩; cases i <;> simp [BitString.ofList]
-    rw [BitString.listXor_pair, BitString.listXor_pair, h01]
-  simp only [targetCollisionGame, xorTargetPaddingFinder, id_eq, ProbComp.eval_bind,
-    ProbComp.eval_pure, BitString.eval_sampleList, PMF.pure_bind]
-  refine Game.succProbability_bind_eq_of_support _ fun k _ =>
-    Game.succProbability_eq_one_iff.mpr (congrArg PMF.pure (isCollision_eq_true_iff.mpr
-      ⟨rfl, rfl, by decide, by simp [xorTargetHash, hxor k]⟩))
+      ext ⟨i, _⟩
+      cases i <;> simp [BitString.ofList]
+    exact isCollision_eq_true_iff.mpr ⟨rfl, rfl, by decide, by
+      simp [xorTargetHash, BitString.listXor_pair, h01]⟩
 
 /-- **Sharpness of `validFixedLengthInput` in Theorem 8.12 (`< 1` refutation)**: without
 fixed-length message restriction, no `Game.SuccWithin` bound admitting `xorTargetPaddingFinder` can
@@ -824,15 +816,13 @@ theorem succProbability_targetCollisionGame_xorTargetHash_constNil_eq_one
     Game.succProbability
       (ProbComp.eval
         (targetCollisionGame id (xorTargetHash (fun _ => [])) validFixedLengthInput
-          xorTargetSameLengthFinder n)) = 1 := by
-  simp only [targetCollisionGame, xorTargetSameLengthFinder, id_eq, ProbComp.eval_bind,
-    ProbComp.eval_pure, BitString.eval_sampleList, PMF.pure_bind]
-  refine Game.succProbability_bind_eq_of_support _ fun k _ =>
-    Game.succProbability_eq_one_iff.mpr (congrArg PMF.pure (isCollision_eq_true_iff.mpr
-      ⟨by simp, by simp, ?_, rfl⟩))
-  cases n with
-  | zero => omega
-  | succ m => simp [List.replicate_succ]
+          xorTargetSameLengthFinder n)) = 1 :=
+  Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [targetCollisionGame, xorTargetSameLengthFinder]
+    refine isCollision_eq_true_iff.mpr ⟨by simp, by simp, ?_, rfl⟩
+    cases n with
+    | zero => omega
+    | succ m => simp [List.replicate_succ]
 
 /-- **Sharpness of `hvalid` in Theorem 8.12 (`< 1` refutation)**: at every `n ≥ 1`, no
 `Game.SuccWithin` bound admitting `xorTargetSameLengthFinder` can achieve `ε n r < 1` against

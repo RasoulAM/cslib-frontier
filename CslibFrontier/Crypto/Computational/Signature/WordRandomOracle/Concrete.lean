@@ -10,13 +10,14 @@ module
 public import CslibFrontier.Crypto.Computational.Signature.WordRandomOracle
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security and SUF/EUF separation for word-RO signatures
@@ -143,7 +144,7 @@ private theorem run_logSigning_inl_nil {Digest : Type} (msg : List Bool) :
       (ProbOracleComp.query (spec := ForgerSpec (List Bool) (List Bool) (List Bool) Digest)
         (.inl msg)) >>= fun sig => pure (sig, [(msg, sig)]) := rfl
 
-private theorem eval_worldGame_tweakForger_eq_pure {Digest SK : Type}
+private theorem eval_worldGame_tweakForger_support {Digest SK : Type}
     [Fintype Digest] [Nonempty Digest]
     (digestEncoding : Digest ↪ List Bool)
     (scheme : Scheme (List Bool) SK (List Bool) (List Bool) (List Bool) Digest)
@@ -159,20 +160,17 @@ private theorem eval_worldGame_tweakForger_eq_pure {Digest SK : Type}
         (scheme.verify keys.1 (msg n) (tweak n keys.1 (out.1.take (replyBound n))))).run
           out.2).support,
         accept ver.1 (msg n, tweak n keys.1 (out.1.take (replyBound n))) [(msg n, out.1)] = b) :
-    worldGame scheme (fun pk => routeWordProgram digestEncoding
-        (tweakForger replyBound msg tweak n pk)) accept = PMF.pure b := by
-  unfold worldGame
-  refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ hkeys => ?_
-  rw [eval_world_worldRealize]
-  simp only [routeWordProgram, tweakForger, runLoggedForger, liftOracleForger,
-    wordQuery, ProbOracleComp.query, interp_norm, pmf_norm]
-  rw [run_logSigning_inl_nil]
-  simp only [runWith_norm, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-    forgerWorldImpl, pmf_norm]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun sc hsc => ?_
-  refine PMF.bind_eq_pure_of_forall_mem_support fun out hout => ?_
-  refine PMF.bind_eq_pure_of_forall_mem_support fun ver hver => ?_
-  exact congrArg PMF.pure (hb (pk, sk) hkeys sc hsc out hout ver hver)
+    ∀ r ∈ (worldGame scheme (fun pk => routeWordProgram digestEncoding
+        (tweakForger replyBound msg tweak n pk)) accept).support, r = b := by
+  intro _ hr
+  supp_cases hr [worldGame] with ⟨⟨pk, sk⟩, hkeys, hr⟩
+  rw [eval_world_worldRealize] at hr
+  simp only [routeWordProgram, tweakForger, runLoggedForger, liftOracleForger, wordQuery,
+    ProbOracleComp.query, interp_norm, pmf_norm] at hr
+  rw [run_logSigning_inl_nil] at hr
+  supp_cases hr [runWith_norm, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+    forgerWorldImpl, pmf_norm] with ⟨sc, hsc, out, hout, ver, hver, rfl⟩
+  exact hb (pk, sk) hkeys sc hsc out hout ver hver
 
 /-- `tweakForger` never wins `wordEufCmaGame` (`PMF.pure false`) because its output message `msg n`
 was queried to the signing oracle. -/
@@ -182,8 +180,9 @@ theorem wordEufCmaGame_tweakForger {Digest SK : Type} [Fintype Digest] [Nonempty
     (replyBound : ℕ → ℕ) (msg : ℕ → List Bool)
     (tweak : ℕ → List Bool → List Bool → List Bool) (n : ℕ) :
     wordEufCmaGame digestEncoding scheme (tweakForger replyBound msg tweak n) = PMF.pure false :=
-  eval_worldGame_tweakForger_eq_pure digestEncoding scheme replyBound msg tweak n _ false
-    fun _ _ _ _ _ _ _ _ => by simp [List.contains_eq_mem]
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support <|
+    eval_worldGame_tweakForger_support digestEncoding scheme replyBound msg tweak n _ false
+      fun _ _ _ _ _ _ _ _ => by simp [List.contains_eq_mem]
 
 /-- `tweakForger` wins `wordSufCmaGame` with probability `1` (`PMF.pure true`) whenever for every
 supported keypair `(pk, sk)` and every reachable fresh-cache signing execution `(sig, cache')` on
@@ -204,12 +203,13 @@ theorem wordSufCmaGame_tweakForger_eq_one {Digest SK : Type} [Fintype Digest] [N
           (scheme.verify keys.1 (msg n) (tweak n keys.1 out.1))).run out.2).support,
           ver.1 = true) :
     wordSufCmaGame digestEncoding scheme (tweakForger replyBound msg tweak n) = PMF.pure true :=
-  eval_worldGame_tweakForger_eq_pure digestEncoding scheme replyBound msg tweak n _ true
-    fun keys hkeys sc hsc out hout ver hver => by
-      obtain ⟨hlen, hne, hv⟩ := htweak keys hkeys sc hsc out hout
-      have htake : out.1.take (replyBound n) = out.1 := List.take_of_length_le hlen
-      rw [htake] at hver ⊢
-      simp [hv ver hver, hne, List.contains_eq_mem]
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support <|
+    eval_worldGame_tweakForger_support digestEncoding scheme replyBound msg tweak n _ true
+      fun keys hkeys sc hsc out hout ver hver => by
+        obtain ⟨hlen, hne, hv⟩ := htweak keys hkeys sc hsc out hout
+        have htake : out.1.take (replyBound n) = out.1 := List.take_of_length_le hlen
+        rw [htake] at hver ⊢
+        simp [hv ver hver, hne, List.contains_eq_mem]
 
 /-- Concrete SUF-CMA non-security from malleable signatures: for any resource predicate `Within`
 satisfied by `tweakForger replyBound msg tweak` at some `(n, r)` with `ε n r < 1` where
@@ -388,8 +388,7 @@ theorem isPPTOn_concreteForkRun {Caller S : Type} {k : ℕ} {Control : Type} [Fi
       ⟨fun m => C * (m + 1) ^ D, by fun_prop, fun ⟨a, w⟩ =>
         Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by enc_len) D)⟩ ?_
     intro a req st hst result hresult
-    simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hresult
-    subst hresult
+    supp_cases hresult
     by_cases hlt : used st < q a
     · simpa only [capForkStep, hlt, ↓reduceIte] using hpreserve a req st hst
     · simp only [capForkStep, hlt, ↓reduceIte, hst, Nat.le_add_right, and_self]

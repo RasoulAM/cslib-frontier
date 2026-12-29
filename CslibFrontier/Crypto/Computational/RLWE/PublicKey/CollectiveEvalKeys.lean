@@ -15,10 +15,9 @@ import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.EvalKeys
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -1206,29 +1205,24 @@ theorem advantage_fullCoalition_eq_one {F : Family} {m : ℕ → ℕ}
       (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F m) (encryptWithAuxKey F)
         (fullCoalitionAdv F)) κ = 1 := by
   have hbit (bit : Bool) :
-      ProbComp.eval (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F m)
-        (encryptWithAuxKey F) (fullCoalitionAdv F) bit κ) = PMF.pure bit := by
-    rw [Encryption.eval_gameOn, eval_fullCoalitionKeyGen]
-    simp only [pmf_norm, fullCoalitionAdv, Family.validMessages, validMsgWord_replicate_zero,
-      validMsgWord_half hd, Bool.and_self, encryptWithAuxKey_encProd,
-      Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit), Decoder.decode_enc, ↓reduceIte]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun corr hcorr =>
-      PMF.bind_eq_pure_of_forall_mem_support fun u hu =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e₀ he₀ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e₁ he₁ => ?_
+      ∀ b ∈ (ProbComp.eval (Encryption.gameOn F.validMessages (fullCoalitionKeyGen F m)
+        (encryptWithAuxKey F) (fullCoalitionAdv F) bit κ)).support, b = bit := by
+    intro _ hb
+    supp_cases hb [Encryption.eval_gameOn, eval_fullCoalitionKeyGen, pmf_norm, fullCoalitionAdv,
+      Family.validMessages, validMsgWord_replicate_zero, validMsgWord_half hd, Bool.and_self,
+      encryptWithAuxKey_encProd, Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit),
+      Decoder.decode_enc] with ⟨aL, _, corr, hcorr, u, hu, e₀, he₀, e₁, he₁, rfl⟩
     let m0 := if bit then F.q κ / 2 else 0
     obtain ⟨sZ, pk, v, hpk, hs_eq, hv_bd, hph⟩ := fullCoalition_pk_and_noise κ hd
       hS_bd hE_bd hU_bd hE0_bd hE1_bd aL u e₀ e₁ corr m0 hcorr hu he₀ he₁
     rw [← hpk, decode_half_bit_msg (d := F.d κ) (q := F.q κ) bit]
-    refine congrArg PMF.pure ?_
     have hg := fullCoalitionAdv_guess_of_noise hd hB _ (castPoly sZ) corr hs_eq v hv_bd
       m0 (by cases bit <;> simp [m0]) hph
     have hdec_eq : decide (m0 = F.q κ / 2) = bit := by
       cases bit <;> simp [m0]
       omega
     exact hg.trans hdec_eq
-  rw [Encryption.advantage, hbit false, hbit true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
 
 /-- **Necessity of at least one honest party**: when zero honest parties remain and the
 full-coalition break hypotheses (with `κ`-indexed bounds) hold frequently as `κ → ∞`,
@@ -1323,23 +1317,17 @@ theorem rogueKey_advantage_eq_one {F : Family} {B_e' : ℕ} (κ : ℕ)
       κ = 1 := by
   intro rogueKeyGen
   have hbit (bit : Bool) :
-      ProbComp.eval (Encryption.gameOn F.validMessages rogueKeyGen (encryptWithAuxKey F)
-        (fullCoalitionAdv F) bit κ) = PMF.pure bit := by
-    rw [Encryption.eval_gameOn]
-    simp only [rogueKeyGen, pmf_norm, Family.eval_keyGen, decode_encodeCiphertext,
-      List.headD_cons, padResidues_eq_polyResidues, fullCoalitionAdv, Family.validMessages,
-      validMsgWord_replicate_zero, validMsgWord_half hd, Bool.and_self,
-      encryptWithAuxKey_encProd, Decoder.decode_enc, ↓reduceIte]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun aL _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun s_h _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e_h _ => ?_
-    dsimp only [keyGenDet]
+      ∀ b ∈ (ProbComp.eval (Encryption.gameOn F.validMessages rogueKeyGen (encryptWithAuxKey F)
+        (fullCoalitionAdv F) bit κ)).support, b = bit := by
+    intro _ hb
+    supp_cases hb [Encryption.eval_gameOn, rogueKeyGen, pmf_norm, Family.eval_keyGen,
+      decode_encodeCiphertext, List.headD_cons, padResidues_eq_polyResidues, fullCoalitionAdv,
+      Family.validMessages, validMsgWord_replicate_zero, validMsgWord_half hd, Bool.and_self,
+      encryptWithAuxKey_encProd, Decoder.decode_enc, keyGenDet] with
+      ⟨aL, _, s_h, _, e_h, _, ct, hct, rfl⟩
     rw [ctWord_zero_body_eq (decodePolyResidues (F.d κ) (F.q κ) aL),
-      Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit)]
-    simp only [pmf_norm]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun u _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun e₁ he₁ => congrArg PMF.pure ?_
+      Family.eval_encrypt _ _ _ _ (validMsgWord_half_bit hd bit)] at hct
+    supp_cases hct [pmf_norm] with ⟨u, _, e₀, _, e₁, he₁, rfl⟩
     let e₁Z : Negacyclic ℤ (F.d κ) :=
       Negacyclic.ofCoeffs fun r => ((decodePolyResidues (F.d κ) (F.q κ) e₁).coeffs r).valMinAbs
     let v : Negacyclic ℤ (F.d κ) :=
@@ -1370,7 +1358,7 @@ theorem rogueKey_advantage_eq_one {F : Family} {B_e' : ℕ} (κ : ℕ)
       cases bit <;> simp [m0]
       omega
     exact hg.trans hdec_eq
-  rw [Encryption.advantage, hbit false, hbit true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
 
 /-! ### 4. Inline Witnesses -/
 

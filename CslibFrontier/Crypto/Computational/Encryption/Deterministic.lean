@@ -9,9 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Computational.Encryption.Basic
 public import CslibFrontier.Crypto.Encoding
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Deterministic public-key encryption is not semantically secure
@@ -121,12 +123,11 @@ theorem eval_cpaExperiment_detAdversary_false [BEq C] [LawfulBEq C] (E : PKE PK 
     (valid : PK → M → M → Bool) {m₀ m₁ : M}
     (hdet : ∀ keys ∈ (ProbComp.eval E.keyGen).support,
       ∃ c, ProbComp.eval (E.encrypt keys.1 m₀) = PMF.pure c) :
-    ProbComp.eval (E.cpaExperiment valid (E.detAdversary m₀ m₁) false) = PMF.pure false := by
-  simp only [cpaExperiment, ProbComp.eval_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  obtain ⟨c, hc⟩ := hdet keys hkeys
-  by_cases hv : valid keys.1 m₀ m₁ = true <;>
-    simp [lrExperiment, detAdversary, hv, hc]
+    ProbComp.eval (E.cpaExperiment valid (E.detAdversary m₀ m₁) false) = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun _ hb => by
+    supp_cases hb [cpaExperiment, lrExperiment, detAdversary] with ⟨keys, hkeys, hb⟩
+    obtain ⟨c, hc⟩ := hdet keys hkeys
+    by_cases hv : valid keys.1 m₀ m₁ = true <;> simpa [hv, hc] using hb
 
 /-- In experiment `true`, if `(m₀, m₁)` is admissible and no ciphertext in the support of
 `E.encrypt keys.1 m₁` belongs to the support of `E.encrypt keys.1 m₀` on any supported key pair
@@ -138,15 +139,11 @@ theorem eval_cpaExperiment_detAdversary_true [BEq C] [LawfulBEq C] (E : PKE PK S
     (hne : ∀ keys ∈ (ProbComp.eval E.keyGen).support,
       ∀ c₁ ∈ (ProbComp.eval (E.encrypt keys.1 m₁)).support,
         c₁ ∉ (ProbComp.eval (E.encrypt keys.1 m₀)).support) :
-    ProbComp.eval (E.cpaExperiment valid (E.detAdversary m₀ m₁) true) = PMF.pure true := by
-  simp only [cpaExperiment, ProbComp.eval_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  simp only [lrExperiment, detAdversary, pure_bind, hvalid keys hkeys, ↓reduceIte,
-    MessagePair.select_true, ProbComp.eval_bind, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun c₁ hc₁ => ?_
-  refine PMF.bind_eq_pure_of_forall_mem_support fun c₀ hc₀ => ?_
-  have : c₁ ≠ c₀ := fun h => hne keys hkeys c₁ hc₁ (h ▸ hc₀)
-  rw [show (c₁ != c₀) = true from bne_iff_ne.mpr this]
+    ProbComp.eval (E.cpaExperiment valid (E.detAdversary m₀ m₁) true) = PMF.pure true :=
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun _ hb => by
+    supp_cases hb [cpaExperiment, lrExperiment, detAdversary] with ⟨keys, hkeys, hb⟩
+    supp_cases hb [hvalid keys hkeys] with ⟨c₁, hc₁, c₀, hc₀, rfl⟩
+    exact bne_iff_ne.mpr fun h => hne keys hkeys c₁ hc₁ (h ▸ hc₀)
 
 /-- Under the hypotheses of `eval_cpaExperiment_detAdversary_false` and
 `eval_cpaExperiment_detAdversary_true`, `E.detAdversary m₀ m₁` achieves chosen-plaintext advantage
@@ -160,10 +157,10 @@ theorem advantage_cpaExperiment_detAdversary [BEq C] [LawfulBEq C] (E : PKE PK S
       ∀ c₁ ∈ (ProbComp.eval (E.encrypt keys.1 m₁)).support,
         c₁ ∉ (ProbComp.eval (E.encrypt keys.1 m₀)).support) :
     Experiment.advantage (E.cpaExperiment valid (E.detAdversary m₀ m₁) false)
-      (E.cpaExperiment valid (E.detAdversary m₀ m₁) true) = 1 := by
-  rw [Experiment.advantage, eval_cpaExperiment_detAdversary_false E valid hdet,
-    eval_cpaExperiment_detAdversary_true E valid hvalid hne]
-  simp [Game.advantage, Game.succProbability]
+      (E.cpaExperiment valid (E.detAdversary m₀ m₁) true) = 1 :=
+  Game.advantage_eq_one_of_support Bool.false_ne_true
+    (by simp [eval_cpaExperiment_detAdversary_false E valid hdet])
+    (by simp [eval_cpaExperiment_detAdversary_true E valid hvalid hne])
 
 /-- A correct scheme never encrypts two distinct messages to the same ciphertext under any
 supported key pair. -/
