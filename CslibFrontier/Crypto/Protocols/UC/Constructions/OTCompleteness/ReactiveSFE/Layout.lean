@@ -77,6 +77,8 @@ circuits, while `reactiveSFECodeStride_pos`, `length_reactiveSFERoundOpenWires`,
   `Cslib.Crypto.Protocols.UC.reactiveSFERoundPartyCmds_wiresLt`: ordering, block-range, membership,
   and wire-bound laws (input membership and open-wire block bounds hold for arbitrary raw
   `CircuitCode`).
+* `Cslib.Crypto.Protocols.UC.div_mod_stride`: quotient and remainder recovery for strided indices
+  `r * stride + loc` with `loc < stride`.
 * `Cslib.Crypto.Protocols.UC.reactiveSFEExpectedVal_zeroBarrier`,
   `Cslib.Crypto.Protocols.UC.reactiveSFEExpectedVal_outWire`,
   `Cslib.Crypto.Protocols.UC.evalWireOp_eq_reactiveSFEExpectedVal`: evaluation soundness via a
@@ -583,7 +585,9 @@ private theorem gmwExpectedVal_one_out {mIn mOut : ℕ}
   simp only [BitString.blocksEquiv_symm_apply, finProdFinEquiv, Equiv.coe_fn_symm_mk]
   exact congrArg x (Fin.ext (by simp [Fin.modNat, Nat.mod_eq_of_lt i.isLt]))
 
-private theorem div_mod_stride {stride r loc : ℕ} (hloc : loc < stride) :
+/-- Recover the round quotient `r` and in-round offset `loc` from a strided wire index
+`r * stride + loc` when `loc < stride`. -/
+theorem div_mod_stride {stride r loc : ℕ} (hloc : loc < stride) :
     (r * stride + loc) / stride = r ∧ (r * stride + loc) % stride = loc := by
   have hpos : 0 < stride := Nat.lt_of_le_of_lt (Nat.zero_le _) hloc
   rw [Nat.add_comm, Nat.add_mul_div_right _ _ hpos, Nat.div_eq_of_lt hloc, Nat.zero_add,

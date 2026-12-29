@@ -84,6 +84,16 @@ encoded-state bound, constant global `Machine.IsReplyBounded`, uniform strict-PP
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.computable_setRow_binary`,
+  `Cslib.Crypto.Protocols.UC.computable_dense_openedBit`,
+  `Cslib.Crypto.Protocols.UC.computable_dense_wireAt`,
+  `Cslib.Crypto.Protocols.UC.computable_optBool_map_opened`,
+  `Cslib.Crypto.Protocols.UC.computable_spec_lookupInBounds`,
+  `Cslib.Crypto.Protocols.UC.computable_finset_nonempty`,
+  `Cslib.Crypto.Protocols.UC.computable_idealReply_submitted`,
+  `Cslib.Crypto.Protocols.UC.computable_sfeReply_openBit`: shared polynomial-time helpers for
+  binary-indexed `DenseAuthState` row updates/lookups, filtered wire-spec lookup, corruption-set
+  nonemptiness, and `sfeFamilyIdealNetPort` status/output-bit reply decoding.
 * `Cslib.Crypto.Protocols.UC.DenseAuthState.computableInPolyTime_evalWireOp`,
   `Cslib.Crypto.Protocols.UC.DenseAuthState.computableInPolyTime_stepInput`,
   `Cslib.Crypto.Protocols.UC.DenseAuthState.computableInPolyTime_stepBackdoor`,
@@ -158,7 +168,8 @@ private theorem computable_bitString_ofFn {n : ℕ} {γ : Type} {encIn : γ ↪ 
     ComputableInPolyTime f encIn (encBitString n) :=
   (listToBits.comp (ofFn hf)).of_enc_eq fun _ => rfl
 
-private theorem computable_setRow_binary {n : ℕ} {α γ : Type} {encIn : γ ↪ List Bool}
+/-- Updating a row list at a binary-encoded index via `DenseAuthState.setRow` is polynomial-time. -/
+theorem computable_setRow_binary {n : ℕ} {α γ : Type} {encIn : γ ↪ List Bool}
     {encRow : (Fin n → α) ↪ List Bool} {l : γ → List (Fin n → α)}
     {w : γ → ℕ} {row : γ → Fin n → α}
     (hl : ComputableInPolyTime l encIn (encList encRow))
@@ -169,7 +180,9 @@ private theorem computable_setRow_binary {n : ℕ} {α γ : Type} {encIn : γ �
   (listSet_binary_with hl hw hrow).of_enc_eq fun a =>
     congrArg (encList encRow) (congrArg ((l a).set (w a)) (funext (Vector.get_ofFn (row a))))
 
-private theorem computable_dense_openedBit {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+/-- Reading a single `DenseAuthState.opened` bit at a binary-encoded wire ID and unary `Fin n`
+party index is polynomial-time. -/
+theorem computable_dense_openedBit {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
     {s : γ → DenseAuthState n} {w : γ → ℕ} {r : γ → Fin n}
     (hs : ComputableInPolyTime s encIn (encDenseAuthState n))
     (hw : ComputableInPolyTime w encIn encNat)
@@ -179,11 +192,12 @@ private theorem computable_dense_openedBit {n : ℕ} {γ : Type} {encIn : γ ↪
   computable_bitString_apply
     (listGetD_binary (fun _ => false) (encDenseAuthState_opened_polyTime n hs) hw) hr
 
-private theorem computable_dense_wireAt {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+/-- Reading a `DenseAuthState.wires` slot at a binary-encoded wire ID is polynomial-time. -/
+theorem computable_dense_wireAt {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
     {s : γ → DenseAuthState n} {w : γ → ℕ}
     (hs : ComputableInPolyTime s encIn (encDenseAuthState n))
     (hw : ComputableInPolyTime w encIn encNat) :
-    ComputableInPolyTime (fun a => (s a).wires.getD (w a) none) encIn encOptBool :=
+    ComputableInPolyTime (fun a => (s a).wires.getD (w a) none) encIn (encSilentOption encBool) :=
   listGetD_binary none (encDenseAuthState_wires_polyTime n hs) hw
 
 private theorem computable_dense_wireCmdRow {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
@@ -226,9 +240,11 @@ private theorem computable_dense_withAborted {n : ℕ} {γ : Type} {encIn : γ �
     (encDenseAuthState_openVote_polyTime n hs) (encDenseAuthState_opened_polyTime n hs)
     (const true) (encDenseAuthState_canAbort_polyTime n hs)
 
-private theorem computable_optBool_map_opened (n : ℕ) [NeZero n] {γ : Type}
+/-- Mapping an `Option Bool` to `Option AuthGMWOutput` via `AuthGMWOutput.opened` is
+polynomial-time over `(authGMWPartyPort n).reply` (without `of_finite`). -/
+theorem computable_optBool_map_opened (n : ℕ) [NeZero n] {γ : Type}
     {encIn : γ ↪ List Bool} {o : γ → Option Bool}
-    (ho : ComputableInPolyTime o encIn encOptBool) :
+    (ho : ComputableInPolyTime o encIn (encSilentOption encBool)) :
     ComputableInPolyTime (fun a => (o a).map AuthGMWOutput.opened)
       encIn (authGMWPartyPort n).reply :=
   (optionElimWithInput (body := fun _ b =>
@@ -571,7 +587,9 @@ private theorem computable_stepBackdoor_deliverWire (n : ℕ) [NeZero n] {γ : T
       dsimp only [Function.comp_apply]
       cases q a <;> rfl
 
-private theorem computable_spec_lookupInBounds (n : ℕ) {γ : Type} {encIn : γ ↪ List Bool}
+/-- Looking up a binary-encoded wire ID `w` in an `encGMWWireSpec n` list and filtering by
+`AuthGMWWireOp.inBounds M` (binary `M`) is polynomial-time for every `n : ℕ`. -/
+theorem computable_spec_lookupInBounds (n : ℕ) {γ : Type} {encIn : γ ↪ List Bool}
     {spec : γ → List (ℕ × AuthGMWWireOp n)} {M w : γ → ℕ}
     (hspec : ComputableInPolyTime spec encIn (encGMWWireSpec n))
     (hM : ComputableInPolyTime M encIn encNat)
@@ -702,14 +720,18 @@ private enc_structure encSimCtx (n : ℕ) : SimCtx n where
   corrupted : (encCorruptSet n),
   state : (encDenseAuthState n)
 
-private theorem computable_finset_nonempty {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
+/-- Deciding `Finset.Nonempty` on a fixed-`n` `encFinite (Finset (Fin n))` corruption set is
+polynomial-time via encoding equality against `∅`. -/
+theorem computable_finset_nonempty {n : ℕ} {γ : Type} {encIn : γ ↪ List Bool}
     {Cset : γ → Finset (Fin n)}
     (hCset : ComputableInPolyTime Cset encIn (encFinite (Finset (Fin n)))) :
     ComputableInPolyTime (fun a => decide (Cset a).Nonempty) encIn encBool :=
   (bool_not.comp (hCset.decide_eq' (const ∅))).of_enc_eq fun a =>
     congrArg encBool (by by_cases h : Cset a = ∅ <;> simp [h, ← Finset.ne_empty_iff_nonempty])
 
-private theorem computable_idealReply_submitted (n : ℕ) [NeZero n] :
+/-- Extracting the `submitted` bitvector from a routed SFE ideal-network reply (defaulting to all
+`false` on non-status replies) is polynomial-time over `(sfeFamilyIdealNetPort n).reply`. -/
+theorem computable_idealReply_submitted (n : ℕ) [NeZero n] :
     ComputableInPolyTime
       (fun r : GMWCircuitFamilyIdealR n =>
         match r with | .inr (.status st) => st.submitted | _ => fun _ => false)
@@ -773,7 +795,9 @@ private theorem isOraclePPTOn_gmwFamilyFlushCorrupt (n : ℕ) [NeZero n] {γ : T
     (port.lowerWith_queryPure (by realize_ppt) (by realize_ppt [port]) (const ()))
     (port.lowerWith_pure (const ()))
 
-private theorem computable_sfeReply_openBit (n : ℕ) [NeZero n] {γ : Type}
+/-- Decoding bit `idx` of a routed SFE `.inl (some (.output y))` reply as `some (.opened _)` (with
+fallback `fall` on all other replies) is polynomial-time over `(sfeFamilyIdealNetPort n).reply`. -/
+theorem computable_sfeReply_openBit (n : ℕ) [NeZero n] {γ : Type}
     {encIn : γ ↪ List Bool} {idx : γ → ℕ} {fall : γ → Option AuthGMWOutput}
     (hidx : ComputableInPolyTime idx encIn encNat)
     (hfall : ComputableInPolyTime fall encIn (authGMWPartyPort n).reply) :
