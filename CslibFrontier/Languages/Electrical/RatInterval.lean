@@ -8,15 +8,17 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Data.List.Defs
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Order.Interval.Set.Defs
+import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import CslibFrontier.Tactic.LinarithCast
 
 /-!
 # Intervals with rational ends
 
-The interval type of the electrical checkers: ranges of input signals and enclosures of
-computed quantities. The ends are not required to be ordered; a
+The interval type of the electrical checkers: ranges of input signals, of temperatures and of
+coefficients, and enclosures of computed quantities. The ends are not required to be ordered; a
 check that needs a nonempty interval tests it.
 
 ## Main definitions
@@ -27,12 +29,16 @@ check that needs a nonempty interval tests it.
   the empty list.
 * `RatInterval.mulMax`: the greatest of the four products of the ends of two intervals, an upper
   bound for the products of their members.
+* `RatInterval.mul`: the least and the greatest of these four products, an interval that contains
+  the products of the members.
+* `RatInterval.between`, `RatInterval.cutsCover`: the intervals between consecutive cuts, and the
+  check that increasing cuts cover an interval.
 
 ## Main results
 
-* `RatInterval.abs_sub_mid_le`, `RatInterval.mem_hull`, `RatInterval.mul_le_mulMax`: a number of an
-  interval is within half its width of the middle, the hull contains the numbers of the list, and a
-  product is at most `mulMax`.
+* `RatInterval.mul_mem_mul`: products of numbers of any sign.
+* `RatInterval.exists_mem_between`: the intervals between cuts cover what lies between the first
+  and the last cut.
 
 The proofs do not follow a source.
 -/
@@ -91,6 +97,57 @@ theorem mul_le_mulMax {v i : RatInterval} {x y : ℝ} (hx : x ∈ v.toSet) (hy :
     rcases le_total 0 (v.lo : ℝ) with ha | ha
     · exact le_max_of_le_right (mul_le_mul_of_nonneg_left hy.2 ha)
     · exact le_max_of_le_left (mul_le_mul_of_nonpos_left hy.1 ha)
+
+/-- The range of the products of a number of the range `v` and a number of the range `i`: the least
+and the greatest of the four products of their ends, which may have any sign. If `v` and `i` are
+nonempty, both ends are such products, so no smaller range contains them all; if one is reversed,
+there are no products and the result means nothing. -/
+@[expose] def mul (v i : RatInterval) : RatInterval where
+  lo := min (min (v.lo * i.lo) (v.lo * i.hi)) (min (v.hi * i.lo) (v.hi * i.hi))
+  hi := mulMax v i
+
+/-- A product of a number in `v` and a number in `i` is in `mul v i`. -/
+theorem mul_mem_mul {v i : RatInterval} {x y : ℝ} (hx : x ∈ v.toSet) (hy : y ∈ i.toSet) :
+    x * y ∈ (mul v i).toSet := by
+  refine ⟨?_, mul_le_mulMax hx hy⟩
+  have h := mul_le_mulMax (v := ⟨-v.hi, -v.lo⟩) (x := -x)
+    (by simpa [toSet, and_comm] using hx) hy
+  simp only [mulMax, neg_mul, max_neg_neg, Rat.cast_neg, neg_le_neg_iff] at h
+  rw [min_comm] at h
+  exact h
+
+/-- The ranges between consecutive numbers of a list of cuts. -/
+@[expose] def between (cuts : List ℚ) : List RatInterval :=
+  cuts.consecutivePairs.map fun p => ⟨p.1, p.2⟩
+
+/-- **The ranges between the cuts cover what lies between the first and the last cut.** The cuts
+need not be ordered. -/
+theorem exists_mem_between {x : ℚ} : ∀ {cuts : List ℚ}, (∀ a ∈ cuts.head?, a ≤ x) →
+    (∀ b ∈ cuts.getLast?, x ≤ b) → 2 ≤ cuts.length → ∃ I ∈ between cuts, I.lo ≤ x ∧ x ≤ I.hi
+  | [], _, _, h => by simp at h
+  | [_], _, _, h => by simp at h
+  | a :: b :: cuts, ha, hb, _ => by
+    rcases le_or_gt x b with h | h
+    · exact ⟨⟨a, b⟩, List.mem_map.2 ⟨(a, b), List.mem_cons_self, rfl⟩, ha a rfl, h⟩
+    · have hl := List.getLast?_eq_some_getLast (List.cons_ne_nil b cuts)
+      obtain ⟨e, he, h₁, h₂⟩ := List.exists_mem_consecutivePairs_boundary (· < x) rfl hl h
+        (not_lt.2 (hb _ (by rw [List.getLast?_cons_cons, hl]; rfl)))
+      exact ⟨⟨e.1, e.2⟩, List.mem_map.2 ⟨e, List.mem_cons_of_mem _ he, rfl⟩, h₁.le, not_lt.1 h₂⟩
+
+/-- Whether increasing cuts cover `[lo, hi]`: there are at least two, none is below the one before
+it, the first is at most `lo` and the last at least `hi`. Lists that are not increasing are
+rejected, also when some of their ranges cover `[lo, hi]`, as for the cuts `2, 0, 2` of `[0, 2]`:
+the range between descending cuts is empty, and the box computed for it would not be. -/
+@[expose] def cutsCover (cuts : List ℚ) (lo hi : ℚ) : Bool :=
+  decide (2 ≤ cuts.length) && (between cuts).all (fun I => decide (I.lo ≤ I.hi)) &&
+    cuts.head?.all (fun a => decide (a ≤ lo)) && cuts.getLast?.all fun b => decide (hi ≤ b)
+
+/-- A number of a covered range is between the first and the last cut. -/
+theorem mem_of_cutsCover {cuts : List ℚ} {lo hi x : ℚ} (h : cutsCover cuts lo hi = true)
+    (hlo : lo ≤ x) (hhi : x ≤ hi) :
+    ((∀ a ∈ cuts.head?, a ≤ x) ∧ ∀ b ∈ cuts.getLast?, x ≤ b) ∧ 2 ≤ cuts.length := by
+  simp only [cutsCover, Bool.and_eq_true, decide_eq_true_eq, Option.all_eq_true] at h
+  exact ⟨⟨fun a ha => (h.1.2 a ha).trans hlo, fun b hb => hhi.trans (h.2 b hb)⟩, h.1.1.1⟩
 
 /-- The least interval that contains the numbers of a nonempty list; `[0, 0]` for the empty list. -/
 @[expose] def hull (l : List ℚ) : RatInterval :=

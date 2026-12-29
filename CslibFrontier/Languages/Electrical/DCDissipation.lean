@@ -44,13 +44,15 @@ of pieces, and the claim follows when the pieces cover the box.
 
 ## Main definitions
 
-* `Dissipation` and its `Holds`, `wellPosed`, `boundOn`, `checkOn`, `check`, `powersOn` and
-  `violationsOn`.
+* `Dissipation` and its `HoldsAt` (the claim at one instance), `Holds`, `wellPosed`, `boundOn`,
+  `checkOn`, `check`, `powersOn` and `violationsOn`.
 
 ## Main results
 
 * `Dissipation.power_le_boundOn`: for well-posed data, the power at every operating point of an
   instance in a part of the box is at most the product bound of that part.
+* `Dissipation.holdsAt_of_checkOn`: an accepted check over pieces proves the claim at every
+  instance in a piece.
 * `Dissipation.holds_of_checkOn`, `Dissipation.holds_of_check`, `Dissipation.holds_of_check_cut`:
   an accepted check proves the claim, for pieces that cover the box, for the whole box, and for
   the pieces along one parameter.
@@ -111,13 +113,17 @@ value. -/
 @[expose] noncomputable def power {n nb : ℕ} (φ : Fin n → ℝ) (i : Fin nb → ℝ) : ℝ :=
   (S.voltage P).reading.eval φ i * S.current.reading.eval φ i
 
-/-- **The claim**: for every admitted instance and all input values in their ranges there is
-exactly one operating point, and the power of the element is at most `maxPower` there. -/
-@[expose] def Holds : Prop :=
-  ∀ θ, S.tol.Admits θ → ∀ u, (S.circuit P θ).InputsWithin S.sources u →
+/-- **The claim at the instance `θ`**: for all input values in their ranges there is exactly one
+operating point, and the power of the element is at most `maxPower` there. -/
+@[expose] def HoldsAt (θ : List ℚ) : Prop :=
+  ∀ u, (S.circuit P θ).InputsWithin S.sources u →
     (∃! z : (Fin (S.circuit P θ).nodes → ℝ) × (Fin (S.circuit P θ).branches.length → ℝ),
       (S.circuit P θ).IsOperatingPoint u z.1 z.2) ∧
     ∀ φ i, (S.circuit P θ).IsOperatingPoint u φ i → S.power P φ i ≤ S.maxPower
+
+/-- **The claim**: for every admitted instance and all input values in their ranges there is
+exactly one operating point, and the power of the element is at most `maxPower` there. -/
+@[expose] def Holds : Prop := ∀ θ, S.tol.Admits θ → S.HoldsAt P θ
 
 /-- **The structural check**: the voltage and the current of the element are well-posed DC range
 data (`DCRange.wellPosed`); in particular the branch is a branch of the netlist. -/
@@ -180,18 +186,23 @@ theorem power_le_boundOn (hw : S.wellPosed P = true) {D' : ToleranceDecl}
     (DCRange.eval_mem_Icc_of_readingsOn hi hsub
       (fun w h => RatInterval.mem_hull (List.mem_map_of_mem h)) hθ hu hop)
 
-/-- **An accepted check over pieces that cover the box proves the claim.** -/
-theorem holds_of_checkOn {Ds : List ToleranceDecl} (h : S.checkOn P Ds = true)
-    (hcover : ∀ θ, S.tol.Admits θ → ∃ D' ∈ Ds, D'.Admits θ) : S.Holds P := by
+/-- **An accepted check over pieces proves the claim at every instance in a piece.** -/
+theorem holdsAt_of_checkOn {Ds : List ToleranceDecl} (h : S.checkOn P Ds = true) {θ : List ℚ}
+    (hθ : ∃ D' ∈ Ds, D'.Admits θ) : S.HoldsAt P θ := by
   simp only [checkOn, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   obtain ⟨hw, hDs⟩ := h
-  intro θ hθ u hu
-  refine ⟨DCRange.existsUnique_isOperatingPoint (wellPosed_iff.1 hw).1 hθ u, fun φ i hop => ?_⟩
-  obtain ⟨D', hD', hθ'⟩ := hcover θ hθ
+  obtain ⟨D', hD', hθ'⟩ := hθ
   obtain ⟨hsub, hb⟩ := hDs D' hD'
-  refine (power_le_boundOn hw (fun θc hc => ToleranceDecl.admits_iff.1 (hsub θc hc)) hθ' hu
-    hop).trans ?_
-  exact_mod_cast hb
+  have hsub' := fun θc hc => ToleranceDecl.admits_iff.1 (hsub θc hc)
+  intro u hu
+  refine ⟨DCRange.existsUnique_isOperatingPoint (wellPosed_iff.1 hw).1
+    (ToleranceDecl.admits_of_forall_corner hsub' hθ') u, fun φ i hop => ?_⟩
+  exact (power_le_boundOn hw hsub' hθ' hu hop).trans (by exact_mod_cast hb)
+
+/-- **An accepted check over pieces that cover the box proves the claim.** -/
+theorem holds_of_checkOn {Ds : List ToleranceDecl} (h : S.checkOn P Ds = true)
+    (hcover : ∀ θ, S.tol.Admits θ → ∃ D' ∈ Ds, D'.Admits θ) : S.Holds P :=
+  fun θ hθ => holdsAt_of_checkOn h (hcover θ hθ)
 
 /-- **An accepted check proves the claim**: for every admitted instance of the netlist and all
 input values in their ranges there is exactly one operating point, and the power of the element is
