@@ -460,9 +460,9 @@ theorem treeSelectLWEResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
       have hrep : ∀ j, (List.replicate d 0)[j]?.getD 0 = 0 := fun j => by
         rw [List.getElem?_replicate]
         split_ifs <;> rfl
-      simp [blindRotateAccResidues, sampleExtractResidues, sampleExtractAtResidues,
-        lweKeySwitchResidues, lweCtResidues, polyResidues, Nat.mod_zero, hrep, List.ofFn_const,
-        Function.comp_def, List.map_const', List.sum_replicate]
+      simp [blindRotateAccResidues, blindRotateAccWithResidues, sampleExtractResidues,
+        sampleExtractAtResidues, lweKeySwitchResidues, lweCtResidues, polyResidues, Nat.mod_zero,
+        hrep, List.ofFn_const, Function.comp_def, List.map_const', List.sum_replicate]
     · have : NeZero q := ⟨hq0⟩
       rw [treeSelectLWEResidues]
       dsimp only
@@ -1097,8 +1097,9 @@ private example :
         Ciphertext.mulConst, Negacyclic.negacyclicMonomial_eq_pow, hX2,
         Fin.foldl_succ_last, Fin.foldl_zero]
     rw [hr] at this
-    simp [treeSelectLWEResidues, blindRotateAccResidues, sampleExtractResidues,
-      sampleExtractAtResidues, lweKeySwitchResidues, lweKSKResidues, zKSK] at this
+    simp [treeSelectLWEResidues, blindRotateAccResidues, blindRotateAccWithResidues,
+      sampleExtractResidues, sampleExtractAtResidues, lweKeySwitchResidues, lweKSKResidues,
+      zKSK] at this
   · have := congrArg Prod.snd h
     simp [treePBSWithCountResidues, treePBSWithCount, treePFKSKeyResidues] at this
   · have := congrArg Prod.snd h
