@@ -40,6 +40,11 @@ results are original consequences of the register definition.
 
 * `Cslib.Code.SystematicCyclic.encode`: parity from the register, followed by the message.
 * `Cslib.Code.SystematicCyclic.encodeTransmission`: transmit the highest coefficient first.
+* `Cslib.Code.SystematicCyclic.parityVec`: materialized `Vector`-backed shift-register evaluator.
+* `Cslib.Code.SystematicCyclic.parityImpl`: compiled `@[csimp]` backend for `parity`.
+* `Cslib.Code.SystematicCyclic.encodeImpl`: compiled `@[csimp]` backend for `encode`.
+* `Cslib.Code.SystematicCyclic.encodeTransmissionImpl`: compiled `@[csimp]` backend for
+  `encodeTransmission`.
 
 ## Main results
 
@@ -53,6 +58,12 @@ results are original consequences of the register definition.
 * `Cslib.Code.SystematicCyclic.encode_systematic`: the message is read back above the parity.
 * `Cslib.Code.SystematicCyclic.ofFn_encodeTransmission`: one left-to-right pass over
   the message suffices to compute all trailing parity symbols.
+* `Cslib.Code.SystematicCyclic.parity_eq_parityImpl`: unconditional `@[csimp]` replacement of
+  `parity` by `parityImpl`.
+* `Cslib.Code.SystematicCyclic.encode_eq_encodeImpl`: unconditional `@[csimp]` replacement of
+  `encode` by `encodeImpl`.
+* `Cslib.Code.SystematicCyclic.encodeTransmission_eq_encodeTransmissionImpl`: unconditional
+  `@[csimp]` replacement of `encodeTransmission` by `encodeTransmissionImpl`.
 
 ## References
 
@@ -80,11 +91,127 @@ is the incoming symbol minus the top cell, so the state is the negative of the o
 def parity [Ring F] (taps : Fin r → F) (m : Fin k → F) : Fin r → F :=
   (List.ofFn m).reverse.foldl (step taps) 0
 
+/-- Update register entries `idx` down to `0` in place using the precomputed `feedback`. -/
+private def shiftReg [Add F] [Mul F] (tapsVec : Vector F r) (feedback : F) :
+    (idx : ℕ) → idx < r → Vector F r → Vector F r
+  | 0, h, reg =>
+    reg.set 0 (feedback * tapsVec[0]) h
+  | i + 1, h, reg =>
+    let val := reg[i] + feedback * tapsVec[i + 1]
+    shiftReg tapsVec feedback i (by omega) (reg.set (i + 1) val h)
+
+/-- Process `m (rem - 1)` down to `m 0` in place on the `r`-cell register vector. -/
+private def parityLoop [Add F] [Sub F] [Mul F] (tapsVec : Vector F r) (hr : 0 < r)
+    (m : Fin k → F) : (rem : ℕ) → rem ≤ k → Vector F r → Vector F r
+  | 0, _, reg => reg
+  | j + 1, h, reg =>
+    let feedback := m ⟨j, h⟩ - reg[r - 1]'(Nat.sub_lt hr Nat.one_pos)
+    let reg' := shiftReg tapsVec feedback (r - 1) (Nat.sub_lt hr Nat.one_pos) reg
+    parityLoop tapsVec hr m j (Nat.le_of_succ_le h) reg'
+
+/-- Materialized `Vector`-backed shift-register evaluator for `parity`. When `0 < r`, it allocates
+two `r`-element arrays (`taps` and the register), evaluates `taps` `r` times and `m` `k` times, and
+performs `k` subtractions, `k * r` multiplications, and `k * (r - 1)` additions while updating the
+register in place (separate from ring operand bit-length costs and caller-supplied `taps`/`m`
+evaluation cost); when `r = 0`, it returns immediately with zero ring operations. -/
+@[noinline] def parityVec [Ring F] (taps : Fin r → F) (m : Fin k → F) : Vector F r :=
+  if hr : 0 < r then
+    parityLoop (Vector.ofFn taps) hr m k le_rfl (Vector.replicate r 0)
+  else
+    Vector.replicate r 0
+
+private theorem getElem_shiftReg [Ring F] (taps : Fin r → F) (feedback : F) :
+    ∀ (idx : ℕ) (h : idx < r) (reg : Vector F r) (j : Fin r),
+      (shiftReg (Vector.ofFn taps) feedback idx h reg)[j.val] =
+        if j.val ≤ idx then
+          (if h0 : 0 < j.val then reg[j.val - 1] else 0) + feedback * taps j
+        else reg[j.val]
+  | 0, h, reg, j => by
+    simp only [shiftReg, Vector.getElem_ofFn]
+    by_cases hj : j.val = 0
+    · have hj0 : j = ⟨0, h⟩ := Fin.ext hj
+      simp only [hj0, le_refl, ↓reduceIte, lt_self_iff_false, ↓reduceDIte, zero_add]
+      exact Vector.getElem_set_self h
+    · simp only [show ¬j.val ≤ 0 by omega, ↓reduceIte]
+      exact Vector.getElem_set_ne h j.isLt (by omega)
+  | i + 1, h, reg, j => by
+    rw [shiftReg, getElem_shiftReg taps feedback i (by omega)]
+    rcases lt_trichotomy j.val (i + 1) with hlt | heq | hgt
+    · simp only [show j.val ≤ i by omega, show j.val ≤ i + 1 by omega, ↓reduceIte]
+      split_ifs with h0
+      · rw [Vector.getElem_set_ne h (by omega) (by omega)]
+      · rfl
+    · have hjeq : j = ⟨i + 1, h⟩ := Fin.ext heq
+      simp only [hjeq, show ¬i + 1 ≤ i by omega, le_refl, ↓reduceIte, Nat.succ_pos, ↓reduceDIte,
+        add_tsub_cancel_right, Vector.getElem_set_self h, Vector.getElem_ofFn]
+    · simp only [show ¬j.val ≤ i by omega, show ¬j.val ≤ i + 1 by omega, ↓reduceIte]
+      exact Vector.getElem_set_ne h j.isLt (by omega)
+
+private theorem getElem_parityLoop [Ring F] (taps : Fin r → F) (hr : 0 < r) (m : Fin k → F) :
+    ∀ (rem : ℕ) (h : rem ≤ k) (reg : Vector F r) (i : Fin r),
+      (parityLoop (Vector.ofFn taps) hr m rem h reg)[i.val] =
+        (List.ofFn fun j : Fin rem => m ⟨j.val, by omega⟩).reverse.foldl (step taps)
+          (fun j : Fin r => reg[j.val]) i
+  | 0, _, reg, i => rfl
+  | j + 1, h, reg, i => by
+    rw [parityLoop, getElem_parityLoop taps hr m j (Nat.le_of_succ_le h)]
+    have hstep :
+        (fun t : Fin r =>
+          (shiftReg (Vector.ofFn taps) (m ⟨j, h⟩ - reg[r - 1]'(Nat.sub_lt hr Nat.one_pos))
+            (r - 1) (Nat.sub_lt hr Nat.one_pos) reg)[t.val]) =
+        step taps (fun t : Fin r => reg[t.val]) (m ⟨j, h⟩) := by
+      funext t
+      rw [getElem_shiftReg, ite_eq_left (by omega)]
+      rfl
+    rw [List.ofFn_succ', List.concat_eq_append, List.reverse_concat, List.foldl_cons, hstep]
+    rfl
+
+private theorem getElem_parityVec [Ring F] (taps : Fin r → F) (m : Fin k → F) (i : Fin r) :
+    (parityVec taps m)[i.val] = parity taps m i := by
+  have hr : 0 < r := Nat.zero_lt_of_lt i.isLt
+  rw [parityVec, dite_eq_left hr, getElem_parityLoop]
+  have h0 : (fun j : Fin r => (Vector.replicate r (0 : F))[j.val]) = 0 := by
+    funext j
+    exact Vector.getElem_replicate j.isLt
+  rw [h0]
+  rfl
+
+/-- Materialized `Vector`-backed compiler implementation of `parity`, computing the `r`-cell
+register once via `parityVec` before returning the coordinate lookup closure. -/
+@[expose, macro_inline] def parityImpl [Ring F] (taps : Fin r → F) (m : Fin k → F) : Fin r → F :=
+  have v := parityVec taps m
+  fun i => v[i.val]
+
+/-- Compiler replacement of `parity` by the materialized shift-register backend `parityImpl`. -/
+@[csimp] theorem parity_eq_parityImpl : @parity = @parityImpl := by
+  funext F r k _ taps m i
+  exact (getElem_parityVec taps m i).symm
+
 /-- Place parity first, followed by the message and any high zero padding. For `n < k + r` the
 word is truncated. The full message fits if `k + r ≤ n`. -/
 @[expose] def encode [Ring F] (n : ℕ) (taps : Fin r → F) (m : Fin k → F) : Fin n → F :=
   fun i => if h : i.val < r then parity taps m ⟨i.val, h⟩
     else if h' : i.val - r < k then m ⟨i.val - r, h'⟩ else 0
+
+/-- Materialized `Vector`-backed compiler implementation of `encode`, computing the parity
+register once via `parityVec` before returning the coordinate lookup closure (capturing the
+register vector, `m`, `r`, `k`, and `0`, without capturing `taps`). -/
+@[expose, macro_inline] def encodeImpl [Ring F] (n : ℕ) (taps : Fin r → F) (m : Fin k → F) :
+    Fin n → F :=
+  have v := parityVec taps m
+  fun i => if h : i.val < r then v[i.val]
+    else if h' : i.val - r < k then m ⟨i.val - r, h'⟩ else 0
+
+/-- Compiler replacement of `encode` by `encodeImpl`, hoisting the parity register outside
+per-coordinate indexing. -/
+@[csimp] theorem encode_eq_encodeImpl :
+    @SystematicCyclic.encode = @SystematicCyclic.encodeImpl := by
+  funext F r k _ n taps m i
+  simp only [encode, encodeImpl]
+  split_ifs with h
+  · exact (getElem_parityVec taps m ⟨i.val, h⟩).symm
+  · rfl
+  · rfl
 
 /-- The message starts immediately above the parity coordinates. -/
 theorem encode_systematic [Ring F] (taps : Fin r → F) (m : Fin k → F)
@@ -203,6 +330,28 @@ If `k + r ≤ n`, the output consists of `n - (k + r)` zeros, the message and th
 Shorter lengths reverse the truncated output of `encode`. -/
 @[expose] def encodeTransmission [Ring F] (n : ℕ) (taps : Fin r → F) (m : Fin k → F) : Fin n → F :=
   encode n taps (m ∘ Fin.rev) ∘ Fin.rev
+
+/-- Materialized `Vector`-backed compiler implementation of `encodeTransmission`, computing the
+parity register once via `parityVec` before returning the coordinate lookup closure (capturing `n`,
+`r`, `k`, `0`, `m`, and the register vector, without capturing `taps`). -/
+@[expose, macro_inline] def encodeTransmissionImpl [Ring F] (n : ℕ) (taps : Fin r → F)
+    (m : Fin k → F) : Fin n → F :=
+  have v := parityVec taps (fun j => m j.rev)
+  fun i =>
+    let j := i.rev.val
+    if h : j < r then v[j]
+    else if h' : j - r < k then m (Fin.rev ⟨j - r, h'⟩) else 0
+
+/-- Compiler replacement of `encodeTransmission` by `encodeTransmissionImpl`, hoisting the parity
+register outside per-coordinate indexing. -/
+@[csimp] theorem encodeTransmission_eq_encodeTransmissionImpl :
+    @encodeTransmission = @encodeTransmissionImpl := by
+  funext F r k _ n taps m i
+  simp only [encodeTransmission, encodeTransmissionImpl, encode, Function.comp_apply]
+  split_ifs with h
+  · exact (getElem_parityVec taps (fun j => m j.rev) ⟨i.rev.val, h⟩).symm
+  · rfl
+  · rfl
 
 variable [Ring F] (taps : Fin r → F)
 
