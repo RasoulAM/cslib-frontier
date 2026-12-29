@@ -5,6 +5,7 @@ Authors: Olivia Daniels
 -/
 module
 -- upstream: candidate
+public import CslibFrontier.Logics.Propositional.Algebraic.Hitting.Fractional
 public import CslibFrontier.Logics.Propositional.Algebraic.Hitting.OfNSR
 public import CslibFrontier.Logics.Propositional.Algebraic.Hitting.ToNSR
 public import CslibFrontier.Logics.Propositional.Algebraic.Hitting.Variants
@@ -35,15 +36,13 @@ formalization of the section.
   `Cslib.Logic.PL.Hitting.exists_signed_refutation_of_nsr_unary`,
   `Cslib.Logic.PL.Hitting.exists_nsr_binary_of_isWeightedRefutation` and
   `Cslib.Logic.PL.Hitting.exists_isWeightedRefutation_of_nsr_binary`: items 1–3 of Theorem 3.4.
-
-Items 4 and 5 of Theorem 3.4 (fractional and signed fractional hitting refutations against
-Nullstellensatz refutations over `ℚ`, in the bit size of fractions) are proved only in the
-direction from Nullstellensatz to hitting refutations, by
-`Cslib.Logic.PL.Hitting.exists_isWeightedRefutation_of_nsr`, which holds for every cost of
-coefficients.
+* `Cslib.Logic.PL.Hitting.exists_nsr_ratBitCost_of_isWeightedRefutation` and
+  `Cslib.Logic.PL.Hitting.exists_isWeightedRefutation_of_nsr_ratBitCost`: items 4 and 5 of
+  Theorem 3.4, fractional and signed fractional hitting refutations against Nullstellensatz
+  refutations over `ℚ` in the bit size of fractions.
 
 ## References
 
 * [G. Braulov, Y. Filmus, A. V. Smal, *Hitting is Nullstellensatz in disguise*,
-  arXiv:2612.37676, Section 3][BraulovFilmusSmal2026]
+  arXiv:2612.37676, Sections 2.2 and 3][BraulovFilmusSmal2026]
 -/
