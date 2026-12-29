@@ -8,9 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBitOT
-public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.Realize
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.Compose
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.SimPPT
 import CslibFrontier.Crypto.Protocols.UC.Machine.CoinFixing
 import CslibFrontier.Crypto.Protocols.UC.PPT.RequestCostCalls
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
@@ -191,19 +190,20 @@ public section
 
 namespace Cslib.Crypto.Protocols.UC
 
-open Cslib.Circuits Cslib.Crypto Cslib.Probability
-open Turing.MultiTapeTM
+open Cslib.Circuits Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
 open scoped NNReal
 
 /-! ### Ports, composed protocol, simulator, error bound, and UC profiles -/
 
 /-- Routed real-world network word port of `maliciousGMWCircuitFamilyProtocolOfBitOT`, pairing
 `sfeFamilyPartyPort n` with the outer `Unit` hybrid channel and `authGMWOfBitOTRealNetPort n`. -/
-noncomputable abbrev maliciousGMWCircuitFamilyOfBitOTRealNetPort (n : ℕ) [NeZero n] :
-    WordPort (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
-      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR n)) :=
-  WordPort.sum (sfeFamilyPartyPort n)
-    (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWOfBitOTRealNetPort n))
+noncomputable abbrev maliciousGMWCircuitFamilyOfBitOTRealNetPort (n : ℕ) [NeZero n] :=
+  maliciousGMWCircuitFamilyComposeRealNetPort n (authGMWOfBitOTRealNetPort n)
+
+section Compose
+
+variable (n : ℕ) (wIn wOut : ℕ → ℕ)
+  (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
 
 /-- Library construction (no cited definition): uniform circuit-family `n`-party malicious GMW
 protocol whose only ideal subroutine is local pairwise `fot Bool`, composing
@@ -211,58 +211,47 @@ protocol whose only ideal subroutine is local pairwise `fot Bool`, composing
 `authGMWWordProtocolOfBitOT n (gmwCircuitFamilyCap n wIn wOut C)`. Inherits the
 synchronous-barrier and implicit-broadcast stand-ins of `authGMWHybridWord` and
 `multiHComHybridWord` (`#1212`). -/
-@[expose] noncomputable def maliciousGMWCircuitFamilyProtocolOfBitOT (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) :
+@[expose] noncomputable def maliciousGMWCircuitFamilyProtocolOfBitOT :
     Protocol n (SFEInput (List Bool)) (SFEOutput (List Bool))
       (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) :=
-  compose (maliciousGMWCircuitFamilyHybrid n wIn wOut C)
-    (authGMWWordProtocolOfBitOT n (gmwCircuitFamilyCap n wIn wOut C))
+  maliciousGMWCircuitFamilyComposeProtocol n wIn wOut C (authGMWWordProtocolOfBitOT n)
 
 /-- Library construction (no cited definition): straight-line dummy-adversary simulator for
 `maliciousGMWCircuitFamilyProtocolOfBitOT` against `fsfeCircuitFamily`, layering
 `maliciousGMWCircuitFamilySim` over `hybridSim` of `authGMWWordSimOfBitOT` at capacity
 `gmwCircuitFamilyCap n wIn wOut C`. -/
-@[expose] noncomputable def maliciousGMWCircuitFamilySimOfBitOT (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) :
-    Adversary n
-      (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
+@[expose] noncomputable def maliciousGMWCircuitFamilySimOfBitOT :
+    Adversary n (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
       (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR n))
       (GMWCircuitFamilyIdealQ n) (GMWCircuitFamilyIdealR n) :=
-  compSim (maliciousGMWCircuitFamilySim n wIn wOut C)
-    (hybridSim (authGMWWordSimOfBitOT n (gmwCircuitFamilyCap n wIn wOut C)))
+  maliciousGMWCircuitFamilyComposeSim n wIn wOut C (authGMWWordSimOfBitOT n)
 
 /-- Statistical error of `maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C` against
 `fsfeCircuitFamily n wIn wOut C` when `q` calls enter the composition: the outer hybrid is exact, so
 only `authGMWOfBitOTErr` at capacity `gmwCircuitFamilyCap n wIn wOut C` and absorbed call count
 `ucAbsorbBound q (gmwCircuitFamilyCap n wIn wOut C κ + n * (wOut κ + 1))` remains. -/
-@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTErr (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) (κ q : ℕ) : ℝ≥0 :=
+@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTErr (κ q : ℕ) : ℝ≥0 :=
   authGMWOfBitOTErr n (gmwCircuitFamilyCap n wIn wOut C) κ
-    (ucAbsorbBound q (gmwCircuitFamilyCap n wIn wOut C κ + n * (wOut κ + 1)))
+    (maliciousGMWCircuitFamilyComposeCalls n wIn wOut C κ q)
 
 /-- Library construction (no cited definition): asymptotic source profile of
 `maliciousGMWCircuitFamilyProtocolOfBitOT` over control port `ctl`. Adversaries are
 `SteadyAdversaryAdmissible` (`#5293`). Environments are unrestricted beyond strict PPT when `Cset`
 is downward closed, and otherwise require a polynomial call bound on `absorbAdversary Cset A Z`
 (`#10521`). -/
-@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTSource (n : ℕ) [NeZero n]
+@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTSource [NeZero n]
     {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
     Computational.Profile n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR where
-  network := maliciousGMWCircuitFamilyOfBitOTRealNetPort n
-  adversary := SteadyAdversaryAdmissible (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl
-  tester A Cset Z := (∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset) ∨
-    ∃ pZ, (absorbAdversary Cset A Z).PolyBounded pZ
+      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR :=
+  maliciousGMWCircuitFamilyDownClosedSource n (authGMWOfBitOTRealNetPort n) ctl
 
 /-- `maliciousGMWCircuitFamilyOfBitOTSource n ctl` indexed by the call count `q : ℕ` of
 `absorbAdversary Cset A Z` when `Cset` is not downward closed. -/
-@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTCallSource (n : ℕ) [NeZero n]
+@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTCallSource [NeZero n]
     {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
     Computational.ConcreteProfile n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR ℕ where
-  adversary := (maliciousGMWCircuitFamilyOfBitOTSource n ctl).Eligible ctl
-  tester κ q A Cset Z draw := (∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset) ∨
-    ∀ z ∈ (draw κ).eval.support, OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) q
+      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR ℕ :=
+  maliciousGMWCircuitFamilyDownClosedCallSource n (authGMWOfBitOTRealNetPort n) ctl
 
 /-- Library construction (no cited definition): hardened source profile for the
 `Computational.Profile.execCut` target `maliciousGMWCircuitFamilyExecCutTarget` (`#10521`). Retains
@@ -270,84 +259,22 @@ the network port and `SteadyAdversaryAdmissible` adversary class (`#5293`) of
 `maliciousGMWCircuitFamilyOfBitOTSource n ctl`, and requires only
 `HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z` of the environment, with no
 `Environment.PolyBounded` call bound for any corruption set. -/
-@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTExecCutSource (n : ℕ) [NeZero n]
+@[expose] noncomputable def maliciousGMWCircuitFamilyOfBitOTExecCutSource [NeZero n]
     {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
     Computational.Profile n (SFEInput (List Bool)) (SFEOutput (List Bool))
       (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR :=
-  { maliciousGMWCircuitFamilyOfBitOTSource n ctl with
-    tester := fun _ _ Z => HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z }
+  maliciousGMWCircuitFamilySteadyExecCutSource n (authGMWOfBitOTRealNetPort n) ctl
 
 /-- `dummyAdversary` is eligible in `maliciousGMWCircuitFamilyOfBitOTSource` (and hence in
 `maliciousGMWCircuitFamilyOfBitOTExecCutSource`) over
 `maliciousGMWCircuitFamilyOfBitOTRealNetPort n`. -/
-theorem maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy (n : ℕ) [NeZero n] :
+theorem maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy [NeZero n] :
     (maliciousGMWCircuitFamilyOfBitOTSource n
       (maliciousGMWCircuitFamilyOfBitOTRealNetPort n)).Eligible
       (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) (dummyAdversary n _ _) :=
-  ⟨Adversary.isPPT_dummyAdversary n _, steadyAdversaryAdmissible_dummy n _⟩
-
-/-! ### Uniform strict PPT for the composed protocol and simulators -/
-
-/-- `maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C` is uniform strict PPT for every fixed
-`n ≥ 1`, unary polynomial-time `wIn`, and polynomial-time computable circuit family `C`. -/
-theorem maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
-    (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C).IsPPT (sfeFamilyPartyPort n)
-      (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
-        (authGMWOfBitOTRealNetPort n)) :=
-  maliciousGMWCircuitFamilyHybrid_isPPT_compose n C hwIn hC
-    (authGMWWordProtocolOfBitOT_isPPT n (computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC))
-
-/-- `maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C` is uniform strict PPT over
-`sfeFamilyIdealNetPort n` and `maliciousGMWCircuitFamilyOfBitOTRealNetPort n`. -/
-theorem maliciousGMWCircuitFamilySimOfBitOT_isPPT (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
-    (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C).IsPPT
-      (sfeFamilyIdealNetPort n) (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) :=
-  have hcap := computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC
-  isPPT_compSim_maliciousGMWCircuitFamilySim n C hwIn hC _
-    ((authGMWWordSimOfBitOT_isPPT n hcap).hybridSim (sfeFamilyPartyPort n)
-      (WordPort.ofDecoder Decoder.unit Decoder.unit))
-
-/-- Every `SteadyAdversaryAdmissible` real-world adversary `A` compiles to the uniform strict-PPT
-simulator `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A` over
-`sfeFamilyIdealNetPort n`. -/
-theorem isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT (n : ℕ) [NeZero n]
-    {wIn wOut : ℕ → ℕ} (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
-    (hA : SteadyAdversaryAdmissible (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A) :
-    (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A).IsPPT
-      (sfeFamilyIdealNetPort n) ctl :=
-  hA.isPPT_compSim (maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC)
+  maliciousGMWCircuitFamilySteadySource_eligible_dummy n (authGMWOfBitOTRealNetPort n)
 
 /-! ### Statistical advantage bounds and negligibility -/
-
-private theorem advantage_dummy_eq_absorbHybrid (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) (Cset : Finset (Fin n))
-    (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
-      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR n)))
-    (κ : ℕ) (z : List Bool) :
-    advantage (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
-        (fsfeCircuitFamily n wIn wOut C).toProtocol
-        (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) Cset Z κ z =
-      advantage (authGMWWordProtocolOfBitOT n (gmwCircuitFamilyCap n wIn wOut C))
-        (fAuthGMWWord n (gmwCircuitFamilyCap n wIn wOut C)).toProtocol
-        (dummyAdversary n _ _)
-        (compSim (authGMWWordSimOfBitOT n (gmwCircuitFamilyCap n wIn wOut C))
-          (dummyAdversary n _ _))
-        Cset (absorbHybrid Cset (maliciousGMWCircuitFamilyHybrid n wIn wOut C) Z) κ z := by
-  rw [advantage_compSim_dummy, ← advantage_compose, advantage, advantage,
-    maliciousGMWCircuitFamilySimOfBitOT, ← eval_exec_maliciousGMWCircuitFamily_compSim_eq]
-  rfl
 
 /-- Intermediate `#1212` step (for the synchronous-barrier and implicit-broadcast protocol described
 in the module docstring; not ITM UC [Canetti2020]): for every `n : ℕ` (including `n = 0`) and every
@@ -355,8 +282,7 @@ environment `Z` making at most `q` calls, the distinguishing advantage between
 `maliciousGMWCircuitFamilyProtocolOfBitOT` with `dummyAdversary` and `fsfeCircuitFamily` with
 `maliciousGMWCircuitFamilySimOfBitOT` is at most
 `maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ q`. -/
-theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) (Cset : Finset (Fin n))
+theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le (Cset : Finset (Fin n))
     (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool))
       (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
       (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR n)))
@@ -364,20 +290,16 @@ theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le (n : ℕ) (wIn wOut 
     advantage (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
         (fsfeCircuitFamily n wIn wOut C).toProtocol
         (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) Cset Z κ z ≤
-      maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ q := by
-  have hρ : (maliciousGMWCircuitFamilyHybrid n wIn wOut C κ Cset).IsBounded
-      (gmwCircuitFamilyCap n wIn wOut C κ + n * (wOut κ + 1)) :=
-    ⟨.pure _ _, isQueryBounded_maliciousGMWCircuitFamilyHybridHandle n wIn wOut C κ⟩
-  rw [advantage_dummy_eq_absorbHybrid]
-  refine advantage_authGMWWordProtocolOfBitOT_compSim_le n _ (dummyAdversary n _ _) Cset _ κ _ z ?_
-  rw [absorbAdversary_dummy]
-  exact Machine.isQueryBounded_link (isBounded_routeCorrupt Cset (isBounded_hybridWrap hρ)) hq
+      maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ q :=
+  (advantage_maliciousGMWCircuitFamilyCompose_dummy_eq n wIn wOut C _ _ Cset Z κ z).trans_le
+    (advantage_authGMWWordProtocolOfBitOT_compSim_le n _ (dummyAdversary n _ _) Cset _ κ _ z
+      (by simpa only [absorbAdversary_dummy] using
+        isQueryBounded_absorbHybrid_maliciousGMWCircuitFamilyHybrid n wIn wOut C Cset hq))
 
 /-- When `Cset` is downward closed, the string-OT error term vanishes and the bound of
 `advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le` drops to `authGMWOfBitOTBaseErr` for every
 `n : ℕ` (including `n = 0`) and every (possibly unbounded) environment. -/
-theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) {Cset : Finset (Fin n)}
+theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact {Cset : Finset (Fin n)}
     (hCset : ∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset)
     (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool))
       (RoutedNetQ n (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ n))
@@ -387,18 +309,18 @@ theorem advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact (n : ℕ) (
         (fsfeCircuitFamily n wIn wOut C).toProtocol
         (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) Cset Z κ z ≤
       authGMWOfBitOTBaseErr n (gmwCircuitFamilyCap n wIn wOut C) κ :=
-  (advantage_dummy_eq_absorbHybrid n wIn wOut C Cset Z κ z).trans_le
+  (advantage_maliciousGMWCircuitFamilyCompose_dummy_eq n wIn wOut C _ _ _ Z κ z).trans_le
     (advantage_authGMWWordProtocolOfBitOT_compSim_le_of_exact n _ (dummyAdversary n _ _) hCset _ κ
       z)
+
+variable {AdvQ AdvR : Type}
+  (A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR)
 
 /-- `advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le` for an arbitrary, possibly unbounded,
 adversary `A` and an environment `Z` that together make at most `q` calls, with simulator
 `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A`. -/
-theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le (n : ℕ) (wIn wOut : ℕ → ℕ)
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)) {AdvQ AdvR : Type}
-    (A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR)
-    (Cset : Finset (Fin n))
+theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le (Cset : Finset (Fin n))
     (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR)
     (κ q : ℕ) (z : List Bool)
     (hq : OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) q) :
@@ -412,12 +334,8 @@ theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le (n : ℕ) (wIn wOu
 /-- `advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact` for an arbitrary, possibly
 unbounded, adversary `A` with simulator
 `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A`. -/
-theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact (n : ℕ)
-    (wIn wOut : ℕ → ℕ) (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    {AdvQ AdvR : Type}
-    (A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR)
-    {Cset : Finset (Fin n)} (hCset : ∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset)
+theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact {Cset : Finset (Fin n)}
+    (hCset : ∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset)
     (Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR)
     (κ : ℕ) (z : List Bool) :
     advantage (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
@@ -427,6 +345,8 @@ theorem advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact (n : ℕ)
   (advantage_compSim ..).trans_le
     (advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact n wIn wOut C hCset _ κ z)
 
+end Compose
+
 /-- `maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ (q κ)` is negligible for every `n : ℕ`
 (including `n = 0`) whenever the wire capacity and the call schedule `q` are polynomially bounded.
 No separate hypothesis on `wOut` is needed because `n * wOut κ` is bounded by the wire capacity. -/
@@ -434,17 +354,51 @@ theorem negligible_maliciousGMWCircuitFamilyOfBitOTErr (n : ℕ) {wIn wOut q : �
     (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
     (hcap : PolynomiallyBounded (gmwCircuitFamilyCap n wIn wOut C))
     (hq : PolynomiallyBounded q) :
-    Negligible (fun κ => maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ (q κ)) := by
-  have hwOut : PolynomiallyBounded (fun κ => n * (wOut κ + 1)) :=
-    (hcap.add (.const n)).mono_of_le fun κ => by
-      dsimp only [gmwCircuitFamilyCap]
-      rw [gmwCapVal_eq, Nat.mul_add, Nat.mul_one]
-      omega
-  refine negligible_authGMWOfBitOTErr n hcap ?_
-  unfold ucAbsorbBound
-  fun_prop
+    Negligible (fun κ => maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ (q κ)) :=
+  negligible_authGMWOfBitOTErr n hcap
+    (polynomiallyBounded_maliciousGMWCircuitFamilyComposeCalls n C hcap hq)
+
+/-! ### Uniform strict PPT for the composed protocol and simulators -/
+
+section Uniform
+
+variable (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
+  (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
+  (hwIn : ComputableInPolyTime wIn encUnary encUnary)
+  (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
+  {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
+  {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
+include hwIn hC
+
+/-- `maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C` is uniform strict PPT for every fixed
+`n ≥ 1`, unary polynomial-time `wIn`, and polynomial-time computable circuit family `C`. -/
+theorem maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT :
+    (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C).IsPPT (sfeFamilyPartyPort n)
+      (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWOfBitOTRealNetPort n)) :=
+  maliciousGMWCircuitFamilyComposeProtocol_isPPT n C hwIn hC
+    (authGMWWordProtocolOfBitOT_isPPT n (computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC))
+
+/-- `maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C` is uniform strict PPT over
+`sfeFamilyIdealNetPort n` and `maliciousGMWCircuitFamilyOfBitOTRealNetPort n`. -/
+theorem maliciousGMWCircuitFamilySimOfBitOT_isPPT :
+    (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C).IsPPT
+      (sfeFamilyIdealNetPort n) (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) :=
+  maliciousGMWCircuitFamilyComposeSim_isPPT n C hwIn hC
+    (authGMWWordSimOfBitOT_isPPT n (computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC))
+
+/-- Every `SteadyAdversaryAdmissible` real-world adversary `A` compiles to the uniform strict-PPT
+simulator `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A` over
+`sfeFamilyIdealNetPort n`. -/
+theorem isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT
+    (hA : SteadyAdversaryAdmissible (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A) :
+    (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A).IsPPT
+      (sfeFamilyIdealNetPort n) ctl :=
+  hA.isPPT_compSim (maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC)
 
 /-! ### Call-indexed concrete and asymptotic emulation -/
+
+variable (ctl)
 
 /-- Intermediate synchronous-barrier / implicit-broadcast step of `#1212`
 (`SteadyAdversaryAdmissible` source `#5293`, call-bounded tester when `Cset` is not downward closed,
@@ -452,13 +406,6 @@ uncapped target `#10521`; not ITM UC [Canetti2020]): call-indexed `Computational
 pairing every eligible adversary `A` with
 `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A` against `fsfeCircuitFamily`. -/
 theorem maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR)
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
     (hA : (maliciousGMWCircuitFamilyOfBitOTSource n ctl).Eligible ctl A) :
     Computational.ConcreteWitness
       (maliciousGMWCircuitFamilyOfBitOTCallSource n ctl)
@@ -466,23 +413,16 @@ theorem maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
       A (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A)
-      (fun _ q => q) (maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C) where
-  eligible := ⟨isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C hwIn hC hA.2, trivial⟩
-  carry _ _ _ _ _ _ := trivial
-  bound κ q Cset Z draw h := Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z hz =>
-    h.elim
-      (fun hCset => (advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact n wIn wOut C A
-        hCset Z κ z).trans (add_le_add_right (le_add_of_nonneg_right zero_le) _))
-      fun hq => advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le n wIn wOut C A Cset Z κ q z
-        (hq z hz)
+      (fun _ q => q) (maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C) :=
+  maliciousGMWCircuitFamily_downClosed_concreteWitness n
+    (isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C hwIn hC hA.2)
+    (fun hCset Z κ _ z => (advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact n wIn
+      wOut C A hCset Z κ z).trans (add_le_add_right (le_add_of_nonneg_right zero_le) _))
+    (advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le n wIn wOut C A)
 
 /-- `maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier` for `dummyAdversary`, with
 `maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C` itself as the simulator. -/
-theorem maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
+theorem maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier :
     Computational.ConcreteWitness
       (maliciousGMWCircuitFamilyOfBitOTCallSource n
         (maliciousGMWCircuitFamilyOfBitOTRealNetPort n))
@@ -490,27 +430,20 @@ theorem maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
       (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C)
-      (fun _ q => q) (maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C) where
-  eligible := ⟨maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC, trivial⟩
-  carry _ _ _ _ _ _ := trivial
-  bound κ q Cset Z draw h := Game.advantage_bind_le_of_support (draw κ).eval _ _ fun z hz =>
-    h.elim
-      (fun hCset => (advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact n wIn wOut C
-        hCset Z κ z).trans (add_le_add_right (le_add_of_nonneg_right zero_le) _))
-      fun hq => advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le n wIn wOut C Cset Z κ q z
-        (by simpa only [absorbAdversary_dummy] using hq z hz)
+      (fun _ q => q) (maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C) :=
+  maliciousGMWCircuitFamily_downClosed_concreteWitness n
+    (maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC)
+    (fun hCset Z κ _ z => (advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact n wIn
+      wOut C hCset Z κ z).trans (add_le_add_right (le_add_of_nonneg_right zero_le) _))
+    fun Cset Z κ q z hq => advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le n wIn wOut C Cset
+      Z κ q z (by simpa only [absorbAdversary_dummy] using hq)
 
 /-- Intermediate synchronous-barrier / implicit-broadcast step of `#1212`
 (`SteadyAdversaryAdmissible` source `#5293`, call-bounded tester when `Cset` is not downward closed,
 uncapped target `#10521`; not ITM UC [Canetti2020]): call-indexed `Computational.ConcreteEmulates`
 of `fsfeCircuitFamily` over local ideal pairwise `fot Bool` alone, with adversary-uniform error
 `maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C κ q`. -/
-theorem maliciousGMWCircuitFamilyOfBitOT_concreteEmulates_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+theorem maliciousGMWCircuitFamilyOfBitOT_concreteEmulates_of_syncBarrier :
     Computational.ConcreteEmulates
       (maliciousGMWCircuitFamilyOfBitOTCallSource n ctl)
       (maliciousGMWCircuitFamilyCallTarget n ctl)
@@ -520,44 +453,11 @@ theorem maliciousGMWCircuitFamilyOfBitOT_concreteEmulates_of_syncBarrier
   fun _ hA => ⟨_, maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier n C hwIn hC ctl
     hA⟩
 
-private theorem witness_of_concreteWitness (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
-    {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR}
-    (w : Computational.ConcreteWitness
-      (maliciousGMWCircuitFamilyOfBitOTCallSource n ctl)
-      (maliciousGMWCircuitFamilyCallTarget n ctl)
-      (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
-      (fsfeCircuitFamily n wIn wOut C).toProtocol
-      A S (fun _ q => q) (maliciousGMWCircuitFamilyOfBitOTErr n wIn wOut C)) :
-    Computational.Witness (sfeFamilyPartyPort n) ctl
-      (maliciousGMWCircuitFamilyOfBitOTSource n ctl)
-      (maliciousGMWCircuitFamilyTarget n AdvQ AdvR)
-      (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
-      (fsfeCircuitFamily n wIn wOut C).toProtocol A S := by
-  have hneg {q : ℕ → ℕ} (hq : PolynomiallyBounded q) :=
-    negligible_maliciousGMWCircuitFamilyOfBitOTErr n C
-      (polynomiallyBounded_gmwCircuitFamilyCap n hwIn hC) hq
-  refine ⟨w.eligible, fun _ _ h => ⟨h.1, trivial⟩, fun Cset Z hZ draw _ => ?_⟩
-  obtain hCset | ⟨pZ, hpZ⟩ := hZ.2
-  · exact negligible_of_le (hneg (.const 0)) fun κ => w.bound κ 0 Cset Z draw (.inl hCset)
-  · exact negligible_of_le (hneg (q := fun κ => pZ.eval κ) (by fun_prop)) fun κ =>
-      w.bound κ (pZ.eval κ) Cset Z draw (.inr fun z _ => hpZ κ z)
-
 /-- Asymptotic counterpart of
 `maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier`, with the same model
 boundary: `maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C` is a `Computational.Witness` for
 `dummyAdversary`. -/
-theorem maliciousGMWCircuitFamilyOfBitOT_dummy_witness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
+theorem maliciousGMWCircuitFamilyOfBitOT_dummy_witness_of_syncBarrier :
     Computational.Witness (sfeFamilyPartyPort n)
       (maliciousGMWCircuitFamilyOfBitOTRealNetPort n)
       (maliciousGMWCircuitFamilyOfBitOTSource n (maliciousGMWCircuitFamilyOfBitOTRealNetPort n))
@@ -565,19 +465,14 @@ theorem maliciousGMWCircuitFamilyOfBitOT_dummy_witness_of_syncBarrier
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
       (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) :=
-  witness_of_concreteWitness n hwIn hC
+  maliciousGMWCircuitFamily_downClosed_witness_of_concreteWitness n
+    (negligible_maliciousGMWCircuitFamilyOfBitOTErr n C
+      (polynomiallyBounded_gmwCircuitFamilyCap n hwIn hC))
     (maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier n C hwIn hC)
 
 /-- Asymptotic counterpart of `maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier`,
 with the same model boundary. -/
 theorem maliciousGMWCircuitFamilyOfBitOT_witness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR)
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
     (hA : (maliciousGMWCircuitFamilyOfBitOTSource n ctl).Eligible ctl A) :
     Computational.Witness (sfeFamilyPartyPort n) ctl
       (maliciousGMWCircuitFamilyOfBitOTSource n ctl)
@@ -585,7 +480,9 @@ theorem maliciousGMWCircuitFamilyOfBitOT_witness_of_syncBarrier
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
       A (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A) :=
-  witness_of_concreteWitness n hwIn hC
+  maliciousGMWCircuitFamily_downClosed_witness_of_concreteWitness n
+    (negligible_maliciousGMWCircuitFamilyOfBitOTErr n C
+      (polynomiallyBounded_gmwCircuitFamilyCap n hwIn hC))
     (maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier n C hwIn hC ctl hA)
 
 /-- Intermediate synchronous-barrier / implicit-broadcast step of `#1212`
@@ -594,12 +491,7 @@ uncapped target `#10521`; neither unrestricted `Computational.Realizes` nor ITM 
 asymptotic uniform strict-PPT `Computational.EmulatesOn` of `fsfeCircuitFamily` directly over local
 ideal pairwise `fot Bool` alone, for every fixed `n ≥ 1` and every uniform circuit family
 `(hwIn, hC)`. -/
-theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_admissible_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_admissible_of_syncBarrier :
     Computational.EmulatesOn (sfeFamilyPartyPort n) ctl
       (maliciousGMWCircuitFamilyOfBitOTSource n ctl)
       (maliciousGMWCircuitFamilyTarget n AdvQ AdvR)
@@ -609,37 +501,7 @@ theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_admissible_of_syncBarrier
 
 /-! ### Execution caps, `Profile.execCut` emulation, and closed execution PPT -/
 
-/-- Real-side `Computational.ExecCap` of `maliciousGMWCircuitFamilyProtocolOfBitOT` for every
-strict-PPT, `AdversaryRequestCostBounded` adversary `A` (`SteadyAdversaryAdmissible` is not needed)
-and every `HasPolyRequestCost` environment `Z` (neither strict PPT of `Z` nor a call bound is
-needed, for any corruption set; `#10521`). -/
-theorem execCap_maliciousGMWCircuitFamilyProtocolOfBitOT_of_cost (n : ℕ) [NeZero n]
-    {wIn wOut : ℕ → ℕ} (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
-    (hA : A.IsPPT (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl)
-    (hcostA : AdversaryRequestCostBounded (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A)
-    (Cset : Finset (Fin n))
-    {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
-    (hZ : HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z) :
-    Computational.ExecCap (sfeFamilyPartyPort n)
-      (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWOfBitOTRealNetPort n))
-      ctl (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C) A Cset Z :=
-  have hrouter := (maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT n C hwIn hC).corruptRouter
-    (WordPort.computable_partyIndex sfeFamilyInputPort)
-  ⟨hA.liftAdversary.replyCapOn_of_cost Cset Z hZ, hrouter.replyCapOn_of_cost Cset _
-    (hasPolyRequestCost_absorbAdversary _ _ _ hcostA Cset Z hZ)⟩
-
-private theorem close_maliciousGMWCircuitFamilyOfBitOT_of_cost (n : ℕ) [NeZero n]
-    {wIn wOut : ℕ → ℕ} (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
+private theorem close_maliciousGMWCircuitFamilyOfBitOT_of_cost {ctl : WordPort AdvQ AdvR}
     (hcostA : AdversaryRequestCostBounded (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A)
     (Cset : Finset (Fin n))
     {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
@@ -666,11 +528,7 @@ private theorem close_maliciousGMWCircuitFamilyOfBitOT_of_cost (n : ℕ) [NeZero
 for any corruption set; not ITM UC [Canetti2020]):
 `maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C` simulates `dummyAdversary` into the
 `Computational.Profile.execCut` target `maliciousGMWCircuitFamilyExecCutTarget` (`#10521`). -/
-theorem maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
+theorem maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier :
     Computational.Witness (sfeFamilyPartyPort n)
       (maliciousGMWCircuitFamilyOfBitOTRealNetPort n)
       (maliciousGMWCircuitFamilyOfBitOTExecCutSource n
@@ -679,16 +537,16 @@ theorem maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
         (maliciousGMWCircuitFamilyOfBitOTRealNetPort n))
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
-      (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) where
-  eligible := ⟨maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC, trivial⟩
-  carry Cset _ hZ := ⟨hZ.1, execCap_fsfeCircuitFamily_of_cost n C
-    (polynomiallyBounded_gmwCircuitFamily_wOut n hC)
-    (maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC) Cset hZ.2⟩
-  close Cset _ hZ :=
-    have hD := maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy n
-    (close_maliciousGMWCircuitFamilyOfBitOT_of_cost n C hwIn hC hD.2.requestCostBounded
-      Cset hZ.2).trans (Computational.Close.of_eval_eq fun κ z => by
-        rw [exec_compSim, absorbAdversary_dummy])
+      (dummyAdversary n _ _) (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) :=
+  maliciousGMWCircuitFamily_execCut_of_witness n (polynomiallyBounded_gmwCircuitFamily_wOut n hC)
+    (src := maliciousGMWCircuitFamilyOfBitOTExecCutSource n _)
+    ⟨⟨maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC, trivial⟩,
+      fun _ _ hZ => ⟨hZ.1, trivial⟩, fun Cset _ hZ =>
+        (close_maliciousGMWCircuitFamilyOfBitOT_of_cost n C hwIn hC
+          (maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy n).2.requestCostBounded
+          Cset hZ.2).trans (Computational.Close.of_eval_eq fun _ _ => by
+            rw [exec_compSim, absorbAdversary_dummy])⟩
+    fun _ _ h => ⟨h, h⟩
 
 /-- Intermediate synchronous-barrier / implicit-broadcast step of `#1212` (over local ideal
 `fot Bool` alone; `SteadyAdversaryAdmissible` source `#5293`; environments with
@@ -697,26 +555,20 @@ theorem maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
 eligible adversary `A` into the `Computational.Profile.execCut` target
 `maliciousGMWCircuitFamilyExecCutTarget` (`#10521`). -/
 theorem maliciousGMWCircuitFamilyOfBitOT_execCut_admissible_witness_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR)
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
     (hA : (maliciousGMWCircuitFamilyOfBitOTExecCutSource n ctl).Eligible ctl A) :
     Computational.Witness (sfeFamilyPartyPort n) ctl
       (maliciousGMWCircuitFamilyOfBitOTExecCutSource n ctl)
       (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl)
       (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C)
       (fsfeCircuitFamily n wIn wOut C).toProtocol
-      A (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A) where
-  eligible := ⟨isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C hwIn hC hA.2, trivial⟩
-  carry Cset _ hZ := ⟨hZ.1, execCap_fsfeCircuitFamily_of_cost n C
-    (polynomiallyBounded_gmwCircuitFamily_wOut n hC)
-    (isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C hwIn hC hA.2) Cset hZ.2⟩
-  close Cset _ hZ := close_maliciousGMWCircuitFamilyOfBitOT_of_cost n C hwIn hC
-    hA.2.requestCostBounded Cset hZ.2
+      A (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A) :=
+  maliciousGMWCircuitFamily_execCut_of_witness n (polynomiallyBounded_gmwCircuitFamily_wOut n hC)
+    (src := maliciousGMWCircuitFamilyOfBitOTExecCutSource n ctl)
+    ⟨⟨isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C hwIn hC hA.2, trivial⟩,
+      fun _ _ hZ => ⟨hZ.1, trivial⟩, fun Cset _ hZ =>
+        close_maliciousGMWCircuitFamilyOfBitOT_of_cost n C hwIn hC hA.2.requestCostBounded
+          Cset hZ.2⟩
+    fun _ _ h => ⟨h, h⟩
 
 /-- Intermediate synchronous-barrier / implicit-broadcast step of `#1212`
 (`SteadyAdversaryAdmissible` source `#5293`; environments with `HasPolyRequestCost` and no
@@ -725,12 +577,7 @@ theorem maliciousGMWCircuitFamilyOfBitOT_execCut_admissible_witness_of_syncBarri
 `fsfeCircuitFamily` directly over local ideal pairwise `fot Bool` alone into
 `maliciousGMWCircuitFamilyExecCutTarget`, whose tests require the untruncated ideal execution to
 stay within `Computational.ExecCap` (`#10521`). -/
-theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_execCut_admissible_of_syncBarrier
-    (n : ℕ) [NeZero n] {wIn wOut : ℕ → ℕ}
-    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_execCut_admissible_of_syncBarrier :
     Computational.EmulatesOn (sfeFamilyPartyPort n) ctl
       (maliciousGMWCircuitFamilyOfBitOTExecCutSource n ctl)
       (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl)
@@ -739,61 +586,52 @@ theorem maliciousGMWCircuitFamilyOfBitOT_emulatesOn_execCut_admissible_of_syncBa
   fun _ hA => ⟨_, maliciousGMWCircuitFamilyOfBitOT_execCut_admissible_witness_of_syncBarrier n C
     hwIn hC ctl hA⟩
 
+variable {ctl}
+  (hA : A.IsPPT (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl)
+  (hcostA : AdversaryRequestCostBounded (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A)
+  (Cset : Finset (Fin n))
+  {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
+include hA hcostA
+
+/-- Real-side `Computational.ExecCap` of `maliciousGMWCircuitFamilyProtocolOfBitOT` for every
+strict-PPT, `AdversaryRequestCostBounded` adversary `A` (`SteadyAdversaryAdmissible` is not needed)
+and every `HasPolyRequestCost` environment `Z` (neither strict PPT of `Z` nor a call bound is
+needed, for any corruption set; `#10521`). -/
+theorem execCap_maliciousGMWCircuitFamilyProtocolOfBitOT_of_cost
+    (hZ : HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z) :
+    Computational.ExecCap (sfeFamilyPartyPort n)
+      (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit) (authGMWOfBitOTRealNetPort n))
+      ctl (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C) A Cset Z :=
+  execCap_sfeFamily_of_cost n (maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT n C hwIn hC)
+    hA hcostA Cset hZ
+
+variable (hZ : Z.IsPPT (sfeFamilyPartyPort n) ctl)
+  (hcostZ : HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z)
+include hZ hcostZ
+
 /-- The untruncated ideal execution of `fsfeCircuitFamily` with
 `compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A` has a uniform strict-PPT output law
 in `(1^κ, z)` for every strict-PPT `AdversaryRequestCostBounded` adversary `A` and every strict-PPT
 `HasPolyRequestCost` environment `Z` (`#10521`). Neither `SteadyAdversaryAdmissible` nor a call
 bound is needed, for any corruption set: `A` is absorbed into `Z` via `exec_compSim`. -/
-theorem isPPT_ideal_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost (n : ℕ) [NeZero n]
-    {wIn wOut : ℕ → ℕ} (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
-    (hA : A.IsPPT (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl)
-    (hcostA : AdversaryRequestCostBounded (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A)
-    (Cset : Finset (Fin n))
-    {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
-    (hZ : Z.IsPPT (sfeFamilyPartyPort n) ctl)
-    (hcostZ : HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z) :
+theorem isPPT_ideal_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost :
     IsPPT encBool (fun κ z => exec (fsfeCircuitFamily n wIn wOut C).toProtocol
-      (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A) Cset Z κ z) := by
-  have hS := maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC
-  have hcaps := execCap_fsfeCircuitFamily_of_cost n C
-    (polynomiallyBounded_gmwCircuitFamily_wOut n hC) hS Cset
-    (hasPolyRequestCost_absorbAdversary (sfeFamilyPartyPort n)
-      (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl hcostA Cset Z hcostZ)
-  simp only [exec_compSim]
-  exact isPPT_exec_of_reachable (WordPort.computable_partyIndex sfeFamilyInputPort)
-    (fsfeCircuitFamily_isPPT n C (ComputableInPolyTime.unary_to_binary.comp hwIn) hC).toProtocol
-    hS (hZ.absorbAdversary_of_reachable hA Cset
-      ((hA.liftAdversary (party := sfeFamilyPartyPort n)).replyCapOn_of_cost Cset Z hcostZ))
-    Cset hcaps.1 hcaps.2
+      (compSim (maliciousGMWCircuitFamilySimOfBitOT n wIn wOut C) A) Cset Z κ z) :=
+  isPPT_ideal_exec_fsfeCircuitFamily_compSim_of_cost n C
+    (ComputableInPolyTime.unary_to_binary.comp hwIn) hC
+    (maliciousGMWCircuitFamilySimOfBitOT_isPPT n C hwIn hC) hA hcostA Cset hZ hcostZ
 
 /-- The untruncated real execution of `maliciousGMWCircuitFamilyProtocolOfBitOT` has a uniform
 strict-PPT output law in `(1^κ, z)` for every strict-PPT `AdversaryRequestCostBounded` adversary `A`
 and every strict-PPT `HasPolyRequestCost` environment `Z` (`#10521`). Neither
 `SteadyAdversaryAdmissible` nor a call bound is needed, for any corruption set. -/
-theorem isPPT_real_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost (n : ℕ) [NeZero n]
-    {wIn wOut : ℕ → ℕ} (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
-    (hwIn : ComputableInPolyTime wIn encUnary encUnary)
-    (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode)
-    {AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
-    {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (Unit ⊕ AuthGMWOfBitOTRealQ n) (Unit ⊕ AuthGMWOfBitOTRealR n) AdvQ AdvR}
-    (hA : A.IsPPT (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl)
-    (hcostA : AdversaryRequestCostBounded (maliciousGMWCircuitFamilyOfBitOTRealNetPort n) ctl A)
-    (Cset : Finset (Fin n))
-    {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
-    (hZ : Z.IsPPT (sfeFamilyPartyPort n) ctl)
-    (hcostZ : HasPolyRequestCost (sfeFamilyPartyPort n) ctl Z) :
+theorem isPPT_real_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost :
     IsPPT encBool (fun κ z =>
       exec (maliciousGMWCircuitFamilyProtocolOfBitOT n wIn wOut C) A Cset Z κ z) :=
-  have hcaps := execCap_maliciousGMWCircuitFamilyProtocolOfBitOT_of_cost n C hwIn hC hA hcostA
-    Cset hcostZ
-  isPPT_exec_of_reachable (WordPort.computable_partyIndex sfeFamilyInputPort)
-    (maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT n C hwIn hC) hA hZ Cset hcaps.1 hcaps.2
+  isPPT_real_exec_sfeFamily_of_cost n (maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT n C hwIn hC)
+    hA hcostA Cset hZ hcostZ
+
+end Uniform
 
 end Cslib.Crypto.Protocols.UC
 
