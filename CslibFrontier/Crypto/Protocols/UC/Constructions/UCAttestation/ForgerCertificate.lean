@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAttestation.Ports
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.LookupUpdate
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Protocols.UC.Norm
@@ -422,19 +423,6 @@ private theorem isOraclePPTOn_attestRoutedForgeWord (S : WordSignatureScheme)
 
 /-! ### Query-budget invariant and state-word growth bounds -/
 
-private theorem length_encList_upsertAssoc_le {α β : Type} [DecidableEq α]
-    (enc : (α × β) ↪ List Bool) (k : α) (v : β) (xs : List (α × β)) :
-    (encList enc (upsertAssoc k v xs)).length ≤
-      (encList enc xs).length + 2 * (enc (k, v)).length + 2 := by
-  induction xs with
-  | nil => enc_len [upsertAssoc]
-  | cons hd tl ih =>
-    rcases hd with ⟨k', v'⟩
-    simp only [upsertAssoc]
-    split_ifs
-    · enc_len
-    · enc_len at ih ⊢
-
 private theorem length_encAttestForgeFull (s : AttestForgeFull) :
     (encAttestForgeFull s).length =
       4 * (encList (encProd encBits encEnclaveRecord) s.slots.enclaves).length +
@@ -469,32 +457,6 @@ private theorem attestForgeInv_mono {M k k' : ℕ} {s : AttestForgeFull}
 private theorem attestForgeInv_init (M : ℕ) (pub : List Bool × List Bool) :
     AttestForgeInv M 0 ⟨{}, pub, {}⟩ :=
   ⟨fun _ h => (List.not_mem_nil h).elim, (fun _ h => by cases h), (fun _ h => by cases h)⟩
-
-private theorem length_encQuoteClaim_le {M : ℕ} {stmt : QuoteClaim}
-    (h1 : stmt.eid.length ≤ M) (h2 : stmt.prog.length ≤ M)
-    (h3 : stmt.inp.length ≤ M) (h4 : stmt.out.length ≤ M) :
-    (encQuoteClaim stmt).length ≤ 8 * M + 4 := by
-  obtain ⟨eid, prog, inp, out⟩ := stmt
-  simp only at h1 h2 h3 h4
-  enc_len [encQuoteClaim_apply, encQuoteClaimFields]
-
-private theorem length_install_query_le {M : ℕ} {eid prog : List Bool}
-    (hq : (attestIOPort.query (.install eid prog)).length ≤ M) :
-    eid.length ≤ M ∧ prog.length ≤ M := by
-  have hq' : (attestIOPort.query (.install eid prog)).length =
-      2 * eid.length + prog.length + 4 := by
-    enc_len [attestIOPort, WordPort.ofDecoder, encAttestInput_apply, encAttestInput_toSum,
-      encAttestInputPayload]
-  omega
-
-private theorem length_sealState_query_le {M : ℕ} {eid payload : List Bool}
-    (hq : (attestIOPort.query (.sealState eid payload)).length ≤ M) :
-    eid.length ≤ M ∧ payload.length ≤ M := by
-  have hq' : (attestIOPort.query (.sealState eid payload)).length =
-      2 * eid.length + payload.length + 7 := by
-    enc_len [attestIOPort, WordPort.ofDecoder, encAttestInput_apply, encAttestInput_toSum,
-      encAttestInputPayload]
-  omega
 
 private theorem attestForgeOnHost_install_preserves {M k : ℕ} {eid prog : List Bool}
     {s : AttestForgeFull} (hq : (attestIOPort.query (.install eid prog)).length ≤ M)
@@ -701,20 +663,6 @@ private theorem attestForgeNetWord_preserves (S : WordSignatureScheme)
             rw [length_encAttestForgeFull, length_encAttestForgeFull]
             enc_len [encVerifyRequest_apply, encVerifyRequestFields] at hreq ⊢⟩
 
-private theorem length_attestIOPort_le_party (q : Fin 2 × AttestInput) :
-    (attestIOPort.query q.2).length ≤ (attestPartyPort.query q).length := by
-  have h := length_encProd (encFinEnum (Fin 2)) attestIOPort.query q
-  change (attestIOPort.query q.2).length ≤
-    (encProd (encFinEnum (Fin 2)) attestIOPort.query q).length
-  omega
-
-private theorem length_attestIOPort_le_realNet (q : Fin 2 × AttestInput) :
-    (attestIOPort.query q.2).length ≤ (attestRealNetPort.query (.inl q)).length := by
-  have h1 := length_attestIOPort_le_party q
-  change (attestIOPort.query q.2).length ≤ (false :: attestPartyPort.query q).length
-  simp only [List.length_cons]
-  omega
-
 /-! ### The cut forger and its strict oracle-PPT certificate -/
 
 /-- Word-level cut quote forger extracted from `(C, Z, draw, cut, cap)`. Given `(κ, pub)`, it
@@ -804,24 +752,6 @@ private theorem isOraclePPTOn_attestWordHandle (S : WordSignatureScheme)
         (encHandlerCall encAttestForgerCall (encFinite (Unit ⊕ Unit)) encBits) _
       realize_ppt [encHandlerCall, param])).of_eq fun ⟨x, req, st⟩ =>
     (wordHandle_attestForgeRouted S H (param x) req st).symm
-
-private theorem exists_attestQuery_poly_bound :
-    ∃ c d : ℕ, ∀ w : List Bool,
-      (attestPartyPort.query (attestPartyPort.queryDecoder.decode w)).length ≤
-          c * (w.length + 1) ^ d ∧
-        (attestRealNetPort.query (attestRealNetPort.queryDecoder.decode w)).length ≤
-          c * (w.length + 1) ^ d := by
-  obtain ⟨cP, dP, hP⟩ := (by realize_ppt : ComputableInPolyTime
-    (fun w => attestPartyPort.query (attestPartyPort.queryDecoder.decode w))
-    encBits encBits).polyBounded_length.exists_le
-  obtain ⟨cN, dN, hN⟩ := (by realize_ppt : ComputableInPolyTime
-    (fun w => attestRealNetPort.query (attestRealNetPort.queryDecoder.decode w))
-    encBits encBits).polyBounded_length.exists_le
-  exact ⟨cP + cN, max dP dN, fun w =>
-    ⟨(hP w).trans (Nat.mul_le_mul (Nat.le_add_right cP cN)
-        (Nat.pow_le_pow_right (Nat.succ_pos _) (le_max_left dP dN))),
-     (hN w).trans (Nat.mul_le_mul (Nat.le_add_left cN cP)
-        (Nat.pow_le_pow_right (Nat.succ_pos _) (le_max_right dP dN)))⟩⟩
 
 private theorem isOraclePPTOn_attestForgeRun (S : WordSignatureScheme)
     {H : List Bool → List Bool → List Bool}

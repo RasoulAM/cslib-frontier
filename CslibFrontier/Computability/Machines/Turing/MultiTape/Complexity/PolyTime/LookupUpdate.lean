@@ -29,8 +29,9 @@ encoded-length identities for hits and misses together with a lookup-value lengt
 * `Turing.MultiTapeTM.ComputableInPolyTime.upsertAssoc_with`: polynomial-time in-place upsert on a
   framed association list for computed keys, values, and lists.
 * `Turing.MultiTapeTM.length_encList_upsertAssoc_of_some`,
-  `Turing.MultiTapeTM.length_encList_upsertAssoc_of_none`: exact framed-list length balance on a
-  matching key and exact appended length on a missing key.
+  `Turing.MultiTapeTM.length_encList_upsertAssoc_of_none`,
+  `Turing.MultiTapeTM.length_encList_upsertAssoc_le`: exact framed-list length balance on a
+  matching key, exact appended length on a missing key, and combined upper bound.
 * `Turing.MultiTapeTM.length_le_encList_of_lookup_some`: any encoded value returned by `List.lookup`
   is no longer than the framed association list.
 -/
@@ -105,6 +106,20 @@ theorem length_encList_upsertAssoc_of_none {K V : Type} [BEq K] [LawfulBEq K] [D
   rw [Cslib.ForMathlib.List.upsertAssoc_eq_append_of_notMem k v' xs hnm]
   simp only [length_encList, List.map_append, List.map_cons, List.map_nil, List.sum_append,
     List.sum_cons, List.sum_nil, Nat.add_zero, Nat.add_assoc]
+
+/-- Upper bound on the framed list encoding length after updating a key with `upsertAssoc`. -/
+theorem length_encList_upsertAssoc_le {K V : Type} [DecidableEq K]
+    (enc : K × V ↪ List Bool) (k : K) (v : V) (xs : List (K × V)) :
+    (encList enc (Cslib.ForMathlib.List.upsertAssoc k v xs)).length ≤
+      (encList enc xs).length + 2 * (enc (k, v)).length + 1 := by
+  let : BEq K := instBEqOfDecidableEq
+  cases h : xs.lookup k with
+  | some _ =>
+    have := length_encList_upsertAssoc_of_some enc v h
+    omega
+  | none =>
+    have := length_encList_upsertAssoc_of_none enc v h
+    omega
 
 /-- The encoded value of any entry returned by `List.lookup` is no longer than the framed
 association list. -/

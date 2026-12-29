@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAttestation
 public import CslibFrontier.Crypto.Protocols.UC.PortCodec
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -52,6 +53,13 @@ computational UC closeness theorem `platQuote_close` in
   `AttestSlots.onVerifier` transition is computable in polynomial time on `encAttestSlots`.
 * `Cslib.Crypto.Protocols.UC.Attestation.computable_attestSlots_enclaveViews`: computing
   `AttestSlots.enclaveViews` is computable in polynomial time on `encAttestSlots`.
+* `Cslib.Crypto.Protocols.UC.Attestation.length_encQuoteClaim_le`,
+  `Cslib.Crypto.Protocols.UC.Attestation.length_install_query_le`,
+  `Cslib.Crypto.Protocols.UC.Attestation.length_sealState_query_le`,
+  `Cslib.Crypto.Protocols.UC.Attestation.length_attestIOPort_le_party`,
+  `Cslib.Crypto.Protocols.UC.Attestation.length_attestIOPort_le_realNet`,
+  `Cslib.Crypto.Protocols.UC.Attestation.exists_attestQuery_poly_bound`: encoded length and decoded
+  query-length bounds for `QuoteClaim`, `AttestInput`, and `attestIOPort` ports.
 
 ## References
 
@@ -288,5 +296,72 @@ theorem computable_attestSlots_onVerifier :
   all_goals
     dsimp only [AttestSlots.onVerifier]
     realize_ppt
+
+/-! ### Encoding and port query length bounds -/
+
+/-- Upper bound on `(encQuoteClaim stmt).length` from per-field bounds `≤ M`. -/
+theorem length_encQuoteClaim_le {M : ℕ} {stmt : QuoteClaim}
+    (h1 : stmt.eid.length ≤ M) (h2 : stmt.prog.length ≤ M)
+    (h3 : stmt.inp.length ≤ M) (h4 : stmt.out.length ≤ M) :
+    (encQuoteClaim stmt).length ≤ 8 * M + 4 := by
+  obtain ⟨eid, prog, inp, out⟩ := stmt
+  simp only at h1 h2 h3 h4
+  enc_len [encQuoteClaim_apply, encQuoteClaimFields]
+
+/-- Extract `eid.length ≤ M` and `prog.length ≤ M` from an `.install` query bounded by `M`. -/
+theorem length_install_query_le {M : ℕ} {eid prog : List Bool}
+    (hq : (attestIOPort.query (.install eid prog)).length ≤ M) :
+    eid.length ≤ M ∧ prog.length ≤ M := by
+  have hq' : (attestIOPort.query (.install eid prog)).length =
+      2 * eid.length + prog.length + 4 := by
+    enc_len [attestIOPort, WordPort.ofDecoder, encAttestInput_apply, encAttestInput_toSum,
+      encAttestInputPayload]
+  omega
+
+/-- Extract `eid.length ≤ M` and `payload.length ≤ M` from a `.sealState` query bounded by `M`. -/
+theorem length_sealState_query_le {M : ℕ} {eid payload : List Bool}
+    (hq : (attestIOPort.query (.sealState eid payload)).length ≤ M) :
+    eid.length ≤ M ∧ payload.length ≤ M := by
+  have hq' : (attestIOPort.query (.sealState eid payload)).length =
+      2 * eid.length + payload.length + 7 := by
+    enc_len [attestIOPort, WordPort.ofDecoder, encAttestInput_apply, encAttestInput_toSum,
+      encAttestInputPayload]
+  omega
+
+/-- `attestIOPort.query q.2` is no longer than `attestPartyPort.query q`. -/
+theorem length_attestIOPort_le_party (q : Fin 2 × AttestInput) :
+    (attestIOPort.query q.2).length ≤ (attestPartyPort.query q).length := by
+  have h := length_encProd (encFinEnum (Fin 2)) attestIOPort.query q
+  change (attestIOPort.query q.2).length ≤
+    (encProd (encFinEnum (Fin 2)) attestIOPort.query q).length
+  omega
+
+/-- `attestIOPort.query q.2` is no longer than `attestRealNetPort.query (.inl q)`. -/
+theorem length_attestIOPort_le_realNet (q : Fin 2 × AttestInput) :
+    (attestIOPort.query q.2).length ≤ (attestRealNetPort.query (.inl q)).length := by
+  have h1 := length_attestIOPort_le_party q
+  change (attestIOPort.query q.2).length ≤ (false :: attestPartyPort.query q).length
+  rw [List.length_cons]
+  omega
+
+/-- Uniform polynomial bound on decoded `attestPartyPort` and `attestRealNetPort` request
+lengths. -/
+theorem exists_attestQuery_poly_bound :
+    ∃ c d : ℕ, ∀ w : List Bool,
+      (attestPartyPort.query (attestPartyPort.queryDecoder.decode w)).length ≤
+          c * (w.length + 1) ^ d ∧
+        (attestRealNetPort.query (attestRealNetPort.queryDecoder.decode w)).length ≤
+          c * (w.length + 1) ^ d := by
+  obtain ⟨cP, dP, hP⟩ := (by realize_ppt : ComputableInPolyTime
+    (fun w => attestPartyPort.query (attestPartyPort.queryDecoder.decode w))
+    encBits encBits).polyBounded_length.exists_le
+  obtain ⟨cN, dN, hN⟩ := (by realize_ppt : ComputableInPolyTime
+    (fun w => attestRealNetPort.query (attestRealNetPort.queryDecoder.decode w))
+    encBits encBits).polyBounded_length.exists_le
+  exact ⟨cP + cN, max dP dN, fun w =>
+    ⟨(hP w).trans (Nat.mul_le_mul (Nat.le_add_right cP cN)
+        (Nat.pow_le_pow_right (Nat.succ_pos _) (le_max_left dP dN))),
+     (hN w).trans (Nat.mul_le_mul (Nat.le_add_left cN cP)
+        (Nat.pow_le_pow_right (Nat.succ_pos _) (le_max_right dP dN)))⟩⟩
 
 end Cslib.Crypto.Protocols.UC.Attestation

@@ -54,10 +54,11 @@ import CslibFrontier.Foundations.Data.List.Lookup
   `Cslib.ForMathlib.List.upsertAssoc_eq_findIdx`: non-recursive `zipIdx` and `List.findIdx`
   characterizations of `upsertAssoc`.
 * `Cslib.ForMathlib.List.upsertAssoc_eq_append_of_notMem`,
+  `Cslib.ForMathlib.List.upsertAssoc_length_le`,
   `Cslib.ForMathlib.List.map_fst_upsertAssoc_of_mem`,
   `Cslib.ForMathlib.List.map_fst_upsertAssoc_of_notMem`,
-  `Cslib.ForMathlib.List.nodup_map_fst_upsertAssoc`: fresh-key append, key-list evolution, and
-  `Nodup` preservation for `upsertAssoc`.
+  `Cslib.ForMathlib.List.nodup_map_fst_upsertAssoc`: fresh-key append, length bound, key-list
+  evolution, and `Nodup` preservation for `upsertAssoc`.
 * `Cslib.ForMathlib.List.assocWeightSum_getD_le`,
   `Cslib.ForMathlib.List.assocWeightSum_upsertAssoc_le`: lookup and `upsertAssoc` weight bounds for
   association lists.
@@ -385,6 +386,16 @@ theorem Cslib.ForMathlib.List.upsertAssoc_eq_append_of_notMem {α β : Type*} [D
     have htl : k ∉ tl.map Prod.fst := fun hm => h (by simp [hm])
     simp only [Cslib.ForMathlib.List.upsertAssoc, hne, ↓reduceIte, List.cons_append]
     exact congrArg ((k', v') :: ·) (ih htl)
+
+/-- `upsertAssoc` increases the length of an association list by at most `1`. -/
+theorem Cslib.ForMathlib.List.upsertAssoc_length_le {α β : Type*} [DecidableEq α]
+    (k : α) (v : β) (xs : List (α × β)) :
+    (Cslib.ForMathlib.List.upsertAssoc k v xs).length ≤ xs.length + 1 := by
+  induction xs with
+  | nil => simp [Cslib.ForMathlib.List.upsertAssoc]
+  | cons _ _ ih =>
+    simp only [Cslib.ForMathlib.List.upsertAssoc]
+    split_ifs <;> simp [ih]
 
 /-- Inserting a fresh key via `upsertAssoc` appends that key to `l.map Prod.fst`. -/
 theorem Cslib.ForMathlib.List.map_fst_upsertAssoc_of_notMem {α β : Type*} [DecidableEq α]
