@@ -759,7 +759,7 @@ theorem computableInPolyTime_stickySumIterate {γ π Out S : Type}
 private def twoIncNextAux (a : ℕ × ℕ) : ℕ × ℕ :=
   let q := if a.1 % 2 = 1 ∨ a.1 = a.2 then
     (fun x : ℕ × ℕ =>
-      if x.1 ≠ 0 ∧ x.1 % 2 = 0 then (x.1 / 2, x.2 / 2) else x)^[a.1] a
+      if x.1 ≠ 0 ∧ x.1 % 2 = 0 then (x.1 / 2, x.2 / 2) else x)^[a.1] (a.1, a.2)
     else a
   (q.1 / 2, q.2 / 2)
 
@@ -839,21 +839,22 @@ theorem extractTwoInclusionCollision_spec {D : Type} [DecidableEq D] {H : List U
       (leafHashInput_injective.ne hne)
       ⟨proof₁, proof₂, root, rfl, h1.2, h2.2⟩
 
-/-- `extractTwoInclusionCollision` is computable in polynomial time whenever `H` and `toBytes` are
-computable in polynomial time and `H`'s encoded digests are polynomially bounded in `encParam d`. -/
+/-- `extractTwoInclusionCollision` is computable in polynomial time on binary-encoded (`encNat`)
+index and size inputs whenever `H` and `toBytes` are computable in polynomial time and `H`'s
+encoded digests are polynomially bounded in `encParam d`. -/
 @[program_certificate]
 theorem computableInPolyTime_extractTwoInclusionCollision {γ Param D : Type} [DecidableEq D]
     {encIn : γ ↪ List Bool} {encParam : Param ↪ List Bool} {encD : D ↪ List Bool}
     {H : Param → List Bool → D} {toBytes : D → List UInt8}
     (hH : ComputableInPolyTime (fun p : Param × List Bool => H p.1 p.2)
       (encProd encParam encBits) encD)
-    (hDlen : ∃ poly : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ poly.eval (encParam d).length)
+    (hDlen : ∃ p : Polynomial ℕ, ∀ d x, (encD (H d x)).length ≤ p.eval (encParam d).length)
     (htoBytes : ComputableInPolyTime toBytes encD encUInt8List)
     {d : γ → Param} {index size : γ → ℕ} {leaf₁ leaf₂ : γ → List UInt8}
     {proof₁ proof₂ : γ → List D}
     (hd : ComputableInPolyTime d encIn encParam)
-    (hindex : ComputableInPolyTime index encIn encUnary)
-    (hsize : ComputableInPolyTime size encIn encUnary)
+    (hindex : ComputableInPolyTime index encIn encNat)
+    (hsize : ComputableInPolyTime size encIn encNat)
     (hleaf₁ : ComputableInPolyTime leaf₁ encIn encUInt8List)
     (hleaf₂ : ComputableInPolyTime leaf₂ encIn encUInt8List)
     (hproof₁ : ComputableInPolyTime proof₁ encIn (encList encD))
@@ -863,27 +864,23 @@ theorem computableInPolyTime_extractTwoInclusionCollision {γ Param D : Type} [D
         (index x) (size x) (leaf₁ x) (leaf₂ x) (proof₁ x) (proof₂ x))
       encIn encByteCollisionOption := by
   have hnext : ComputableInPolyTime twoIncNextAux
-      (encProd encUnary encUnary) (encProd encUnary encUnary) := by
-    have _ := computableInPolyTime_shiftRightWhileEven
+      (encProd encNat encNat) (encProd encNat encNat) := by
+    have _ := computableInPolyTime_shiftRightWhileEven_encNat
     realize_ppt [twoIncNextAux]
-  have hpre₁ : ComputableInPolyTime
-      (fun q : ((ℕ × ℕ) × D) × (D × D) => twoIncPre₁ toBytes q.1.1 q.1.2 q.2)
-      (encProd (encProd (encProd encUnary encUnary) encD) (encProd encD encD)) encUInt8List :=
+  have hpre (proj : D × D → D) (hproj : ComputableInPolyTime proj (encProd encD encD) encD) :
+      ComputableInPolyTime
+        (fun q : ((ℕ × ℕ) × D) × (D × D) =>
+          if q.1.1.1 % 2 = 1 ∨ q.1.1.1 = q.1.1.2 then nodeHashInput toBytes (proj q.2) q.1.2
+          else nodeHashInput toBytes q.1.2 (proj q.2))
+        (encProd (encProd (encProd encNat encNat) encD) (encProd encD encD)) encUInt8List :=
     (computableInPolyTime_condTaggedNodeInput htoBytes 0x01
       (cond := fun q : ((ℕ × ℕ) × D) × (D × D) => decide (q.1.1.1 % 2 = 1 ∨ q.1.1.1 = q.1.1.2))
-      (a := fun q => q.2.1) (b := fun q => q.1.2)
-      (by realize_ppt) (by realize_ppt) (by realize_ppt)).of_enc_eq fun q => by
-      simp only [twoIncPre₁, nodeHashInput, decide_eq_true_eq]
-  have hpre₂ : ComputableInPolyTime
-      (fun q : ((ℕ × ℕ) × D) × (D × D) => twoIncPre₂ toBytes q.1.1 q.1.2 q.2)
-      (encProd (encProd (encProd encUnary encUnary) encD) (encProd encD encD)) encUInt8List :=
-    (computableInPolyTime_condTaggedNodeInput htoBytes 0x01
-      (cond := fun q : ((ℕ × ℕ) × D) × (D × D) => decide (q.1.1.1 % 2 = 1 ∨ q.1.1.1 = q.1.1.2))
-      (a := fun q => q.2.2) (b := fun q => q.1.2)
-      (by realize_ppt) (by realize_ppt) (by realize_ppt)).of_enc_eq fun q => by
-      simp only [twoIncPre₂, nodeHashInput, decide_eq_true_eq]
+      (a := fun q => proj q.2) (b := fun q => q.1.2)
+      (by realize_ppt) (hproj.comp (.snd _ _)) (by realize_ppt)).of_enc_eq fun q => by
+      simp only [nodeHashInput, decide_eq_true_eq]
   exact computableInPolyTime_stickyCollisionFold hH hDlen
-    (by realize_ppt) hnext hpre₁ hpre₂ hd (by realize_ppt)
+    (by realize_ppt) hnext (hpre Prod.fst (.fst encD encD)) (hpre Prod.snd (.snd encD encD))
+    hd (by realize_ppt)
     (computableInPolyTime_leafHashInput hleaf₁) (computableInPolyTime_leafHashInput hleaf₂)
     (by realize_ppt)
     (fun x a => a.1 ≤ index x ∧ a.2 ≤ size x)
@@ -896,8 +893,12 @@ theorem computableInPolyTime_extractTwoInclusionCollision {γ Param D : Type} [D
       · exact ⟨(Nat.div_le_self _ _).trans (hsh.1.trans ha1),
           (Nat.div_le_self _ _).trans (hsh.2.trans ha2)⟩
       · exact ⟨(Nat.div_le_self _ _).trans ha1, (Nat.div_le_self _ _).trans ha2⟩)
-    (sizeAux := fun x => 2 * index x + 1 + size x)
+    (sizeAux := fun x => 2 * (encNat (index x)).length + 1 + (encNat (size x)).length)
     (by growth_poly [hindex.polyBounded_length, hsize.polyBounded_length])
-    (fun _ _ ⟨ha1, ha2⟩ => by enc_len)
+    (fun _ _ ⟨ha1, ha2⟩ => by
+      have h1 := length_encNat_mono ha1
+      have h2 := length_encNat_mono ha2
+      simp only [length_encProd]
+      omega)
 
 end Cslib.Crypto.Protocols.Transparency

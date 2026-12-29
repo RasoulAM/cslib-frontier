@@ -61,9 +61,10 @@ rather than a wire-format transcription. It combines:
    * Adaptive multi-proof ROM wrong-index bound (`ktDLEQVRF_adaptive_wrongIndex_soundness_rom_le`)
      bounding the probability that a forged proof redirects a label's `dleqKTIndex`, derived from
      `DLEQVRF.dleqVRF_adaptive_honestKey_wrongOutput_soundness_rom_le`.
-   * Word-level `DecodablePrimeOrderGroupFamily` completeness (`dleqVRF_kt_word_complete`),
-     showing that for nonzero secret key and non-identity group input, evaluating
-     `DLEQVRF.dleqVRFEval` composed with `ktBuildLookupReceipt` passes `DLEQVRF.dleqVRFVerify`,
+   * Word-level `DecodablePrimeOrderGroupFamily` receipt verifier (`dleqKTVerifyLookup`) and
+     completeness (`dleqVRF_kt_word_complete`), instantiating `KTLookupReceipt` with
+     `DLEQVRF.DLEQVRFEvalOutput` and verifying `DLEQVRF.dleqVRFVerify`, the index derivation
+     binding `receipt.vrfIndex == dleqKTIndex indexHash depth receipt.vrfProof.output`,
      `TLog.verifyInclusion`, and `verifyPrefixProof` with probability `1`.
 
 ## Main definitions
@@ -91,6 +92,9 @@ rather than a wire-format transcription. It combines:
   `Cslib.Crypto.Protocols.Transparency.ktEquivocatorToVRFUniquenessBreaker`,
   `Cslib.Crypto.Protocols.Transparency.ktEquivocatorToCollisionFinder`: VRF uniqueness and Key
   Transparency directory-binding games and certified reductions.
+* `Cslib.Crypto.Protocols.Transparency.dleqKTIndex`,
+  `Cslib.Crypto.Protocols.Transparency.dleqKTVerifyLookup`: `DLEQVRF` prefix-tree index derivation
+  and oracle-aware Key Transparency lookup-receipt verifier.
 
 ## Main results
 
@@ -700,9 +704,9 @@ structure KTDirectoryEquivocationOutput (D PK VRFProof : Type) where
   vrfPK : PK
   /-- Target user label. -/
   label : List UInt8
-  /-- Target epoch index (unary). -/
+  /-- Target epoch index. -/
   epoch : ℕ
-  /-- Total epoch count in the log (unary). -/
+  /-- Total epoch count in the log. -/
   numEpochs : ℕ
   /-- Committed RFC 9162 epoch-log root. -/
   logRoot : D
@@ -716,12 +720,13 @@ structure KTDirectoryEquivocationOutput (D PK VRFProof : Type) where
   receipt₂ : KTLookupReceipt D VRFProof
   deriving DecidableEq, Repr, Inhabited
 
-/-- Encoding of `KTDirectoryEquivocationOutput D PK VRFProof`. -/
+/-- Encoding of `KTDirectoryEquivocationOutput D PK VRFProof` (with binary `encNat` `epoch` and
+`numEpochs`). -/
 enc_structure encKTDirectoryEquivocationOutput
     (D : Type) (encD : D ↪ List Bool) (PK : Type) (encPK : PK ↪ List Bool)
     (VRFProof : Type) (encVRFProof : VRFProof ↪ List Bool) :
     KTDirectoryEquivocationOutput D PK VRFProof where
-  vrfPK : encPK, label : encUInt8List, epoch : encUnary, numEpochs : encUnary,
+  vrfPK : encPK, label : encUInt8List, epoch : encNat, numEpochs : encNat,
   logRoot : encD, value₁ : (encSilentOption encUInt8List), value₂ : (encSilentOption encUInt8List),
   receipt₁ : (encKTLookupReceipt D encD VRFProof encVRFProof),
   receipt₂ : (encKTLookupReceipt D encD VRFProof encVRFProof)
@@ -769,7 +774,8 @@ run `adversary n d`, and accept when it equivocates on a single `(vrfPK, label, 
     return isKTDirectoryEquivocation (byteHash H d) toBytes depth (vrfValidPK d) (vrfVerify d) out
 
 /-- Asymptotic Key Transparency directory binding (equivocation-free lookup): every uniform strict
-PPT `KTDirectoryEquivocator` wins `ktDirectoryEquivocationGame` with negligible probability. -/
+PPT `KTDirectoryEquivocator` (with binary-encoded `epoch` and `numEpochs`) wins
+`ktDirectoryEquivocationGame` with negligible probability. -/
 abbrev KTDirectoryBinding {Param D PK VRFProof : Type} [DecidableEq D]
     (encParam : Param ↪ List Bool) (encD : D ↪ List Bool) (encPK : PK ↪ List Bool)
     (encVRFProof : VRFProof ↪ List Bool)
@@ -1078,12 +1084,33 @@ theorem ktDLEQVRF_adaptive_wrongIndex_soundness_rom_le {q : ℕ} {G C : Type} [A
   exact (NNReal.coe_le_coe.mpr hmono).trans
     (dleqVRF_adaptive_honestKey_wrongOutput_soundness_rom_le hg sk hA)
 
+/-- Oracle-aware Key Transparency lookup-receipt verifier for the word-level `DLEQVRF` over `F`:
+instantiates `KTLookupReceipt` with `DLEQVRFEvalOutput`, verifies the Chaum-Pedersen DLEQ proof
+via `DLEQVRF.dleqVRFVerify`, enforces the index derivation binding
+`receipt.vrfIndex == dleqKTIndex indexHash depth receipt.vrfProof.output`, checks RFC 9162
+epoch-log inclusion of `receipt.epochTreeRoot` into `logRoot`, and checks the sparse prefix-tree
+proof for `(receipt.vrfIndex, valueOpt)` against `receipt.epochTreeRoot`. -/
+@[expose] def dleqKTVerifyLookup {D : Type} [DecidableEq D]
+    (F : DecodablePrimeOrderGroupFamily) (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
+    (H : List UInt8 → D) (toBytes : D → List UInt8)
+    (indexHash : List Bool → List Bool) (depth : ℕ)
+    (pk input : List Bool) (epoch numEpochs : ℕ) (logRoot : D)
+    (valueOpt : Option (List UInt8)) (receipt : KTLookupReceipt D DLEQVRFEvalOutput) :
+    FunctionOracleComp Unit Bool := do
+  let vrfOk ← dleqVRFVerify F chalLen n d pk input receipt.vrfProof.output receipt.vrfProof.proof
+  return vrfOk &&
+    (receipt.vrfIndex == dleqKTIndex indexHash depth receipt.vrfProof.output) &&
+    verifyInclusion H toBytes epoch numEpochs (toBytes receipt.epochTreeRoot)
+      receipt.epochLogProof logRoot &&
+    verifyPrefixProof H toBytes depth receipt.vrfIndex valueOpt
+      receipt.prefixSiblings receipt.epochTreeRoot
+
 /-- **Word-level `DLEQVRF` Key Transparency completeness**: under a constant-serialized-length
 hash `H`, over a `DecodablePrimeOrderGroupFamily` with nonzero secret key `sk % F.order d ≠ 0` and
 non-identity group input `u ≠ 0`, evaluating `DLEQVRF.dleqVRFEval` on `F.encode d u`, deriving
-`vrfIndex := dleqKTIndex indexHash depth evalOut.output`, and building a `ktBuildLookupReceipt`
-at `epoch < epochs.length` simultaneously passes `DLEQVRF.dleqVRFVerify`, `TLog.verifyInclusion`,
-and `verifyPrefixProof` with probability `1`. -/
+`vrfIndex := dleqKTIndex indexHash depth evalOut.output`, and building a
+`KTLookupReceipt D DLEQVRFEvalOutput` via `ktBuildLookupReceipt` at `epoch < epochs.length` passes
+`dleqKTVerifyLookup` for `ptLookup depth epochs[epoch] rcpt.vrfIndex` with probability `1`. -/
 theorem dleqVRF_kt_word_complete {D : Type} [DecidableEq D]
     (F : DecodablePrimeOrderGroupFamily) (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
     (H : List UInt8 → D) (toBytes : D → List UInt8)
@@ -1102,21 +1129,18 @@ theorem dleqVRF_kt_word_complete {D : Type} [DecidableEq D]
       | none => return false
       | some evalOut =>
         let vrfIndex := dleqKTIndex indexHash depth evalOut.output
-        let rcpt := ktBuildLookupReceipt H toBytes depth epochs epoch vrfIndex evalOut.proof
-        let (vrfOk, _) ←
-          ((dleqVRFVerify F chalLen n d pk input evalOut.output rcpt.vrfProof).runState
+        let rcpt := ktBuildLookupReceipt H toBytes depth epochs epoch vrfIndex evalOut
+        let (ok, _) ←
+          ((dleqKTVerifyLookup F chalLen n d H toBytes indexHash depth pk input
+            epoch epochs.length (ktLogRoot H toBytes depth epochs)
+            (ptLookup depth epochs[epoch] rcpt.vrfIndex) rcpt).runState
             (dleqWordRO (chalLen n))).run cache'
-        let logOk := verifyInclusion H toBytes epoch epochs.length (toBytes rcpt.epochTreeRoot)
-          rcpt.epochLogProof (ktLogRoot H toBytes depth epochs)
-        let preOk := verifyPrefixProof H toBytes depth rcpt.vrfIndex
-          (ptLookup depth epochs[epoch] vrfIndex) rcpt.prefixSiblings rcpt.epochTreeRoot
-        return vrfOk && logOk && preOk) = PMF.pure true := by
+        return ok) = PMF.pure true := by
   have hget : epochs.getD epoch .empty = epochs[epoch] := List.getD_eq_getElem epochs .empty he
-  have hinc : ∀ (evalOut : DLEQVRFEvalOutput),
-      verifyInclusion H toBytes epoch epochs.length
-        (toBytes (ptRoot H toBytes depth epochs[epoch]))
-        (inclusionProof H toBytes (ktEpochRoots H toBytes depth epochs) epoch)
-        (ktLogRoot H toBytes depth epochs) = true := fun _ => by
+  have hinc : verifyInclusion H toBytes epoch epochs.length
+      (toBytes (ptRoot H toBytes depth epochs[epoch]))
+      (inclusionProof H toBytes (ktEpochRoots H toBytes depth epochs) epoch)
+      (ktLogRoot H toBytes depth epochs) = true := by
     have h := verifyInclusion_inclusionProof H toBytes hHlen (ktEpochRoots H toBytes depth epochs)
       (index := epoch) (by simpa [ktEpochRoots] using he)
     simpa only [ktEpochRoots, List.length_map, List.getElem_map, ktLogRoot] using h
@@ -1126,47 +1150,16 @@ theorem dleqVRF_kt_word_complete {D : Type} [DecidableEq D]
         (ptProof H toBytes depth epochs[epoch] (dleqKTIndex indexHash depth evalOut.output))
         (ptRoot H toBytes depth epochs[epoch]) = true := fun evalOut =>
     verifyPrefixProof_ptProof H toBytes depth epochs[epoch] _ (length_dleqKTIndex ..)
-  have heq_prog :
-      (do
-        let pk := F.encode d ((sk : ZMod (F.order d)) • F.generator d)
-        let input := F.encode d u
-        let (evalOut, cache') ←
-          ((dleqVRFEval F.toPrimeOrderGroupFamily chalLen n d sk input).runState
-            (dleqWordRO (chalLen n))).run cache
-        match evalOut with
-        | none => return false
-        | some evalOut =>
-          let vrfIndex := dleqKTIndex indexHash depth evalOut.output
-          let rcpt := ktBuildLookupReceipt H toBytes depth epochs epoch vrfIndex evalOut.proof
-          let (vrfOk, _) ←
-            ((dleqVRFVerify F chalLen n d pk input evalOut.output rcpt.vrfProof).runState
-              (dleqWordRO (chalLen n))).run cache'
-          let logOk := verifyInclusion H toBytes epoch epochs.length (toBytes rcpt.epochTreeRoot)
-            rcpt.epochLogProof (ktLogRoot H toBytes depth epochs)
-          let preOk := verifyPrefixProof H toBytes depth rcpt.vrfIndex
-            (ptLookup depth epochs[epoch] vrfIndex) rcpt.prefixSiblings rcpt.epochTreeRoot
-          return vrfOk && logOk && preOk) =
-      (do
-        let pk := F.encode d ((sk : ZMod (F.order d)) • F.generator d)
-        let input := F.encode d u
-        let (evalOut, cache') ←
-          ((dleqVRFEval F.toPrimeOrderGroupFamily chalLen n d sk input).runState
-            (dleqWordRO (chalLen n))).run cache
-        match evalOut with
-        | none => return false
-        | some evalOut =>
-          let (vrfOk, _) ←
-            ((dleqVRFVerify F chalLen n d pk input evalOut.output evalOut.proof).runState
-              (dleqWordRO (chalLen n))).run cache'
-          return vrfOk) := by
-    dsimp only
-    congr 1
-    funext ⟨evalOut, cache'⟩
-    cases evalOut with
-    | none => rfl
-    | some evalOut =>
-      simp only [ktBuildLookupReceipt, hget, hinc evalOut, hpre evalOut, Bool.and_true]
-  rw [heq_prog]
-  exact dleqVRFVerify_of_eval F chalLen n d hsk hu cache
+  rw [← dleqVRFVerify_of_eval F chalLen n d hsk hu cache]
+  simp only [ProbComp.eval_bind]
+  congr 1
+  funext ⟨evalOut, cache'⟩
+  cases evalOut with
+  | none => rfl
+  | some evalOut =>
+    simp only [dleqKTVerifyLookup, ktBuildLookupReceipt, hget, hinc, hpre evalOut,
+      beq_self_eq_true, Bool.and_true, ProbOracleComp.runState_bind,
+      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
 
 end Cslib.Crypto.Protocols.Transparency

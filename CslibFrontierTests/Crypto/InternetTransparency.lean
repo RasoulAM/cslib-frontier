@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.Transparency.CT
 import CslibFrontier.Crypto.Protocols.Transparency.KeyTransparency
@@ -33,8 +34,10 @@ through ordinary public imports (zero `import all`, zero `native_decide`):
    (`unsafeBagPeaks` equivocation contrasted with safe `mmrBagPeaks`).
 3. **IETF Key Transparency (`draft-ietf-keytrans-protocol`)**: kernel-checked `decide` vectors for
    depth-4 sparse prefix-tree inclusion and non-inclusion proofs, multi-epoch
-   `ktBuildLookupReceipt`/`ktVerifyLookup`, boundary rejections, and explicit collision extraction
-   (`extractPrefixCollision`, `extractKTEquivocationCollision`).
+   `ktBuildLookupReceipt`/`ktVerifyLookup`, boundary rejections, explicit collision extraction
+   (`extractPrefixCollision`, `extractKTEquivocationCollision`), binary-epoch (`numEpochs = 2 ^ n`)
+   `KTDirectoryBinding` witnesses, and word-level `dleqKTVerifyLookup` completeness and
+   forged-`vrfIndex` rejection witnesses.
 4. **Joint satisfiability and necessity witnesses**: a concrete joint instantiation theorem firing
    all five asymptotic security reductions simultaneously, paired with strict-PPT refutation
    witnesses proving that omitting collision resistance breaks every security property and omitting
@@ -44,7 +47,7 @@ through ordinary public imports (zero `import all`, zero `native_decide`):
 namespace CslibFrontierTests.Crypto.InternetTransparency
 
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols.TLog Cslib.Crypto.Protocols.Transparency
-open Cslib.Probability Turing.MultiTapeTM
+open Cslib.Crypto.Protocols.DLEQVRF Cslib.Probability Turing.MultiTapeTM
 
 /-! ### Deterministic test hashes -/
 
@@ -445,5 +448,215 @@ example :
       (ktBuildLookupReceipt testHash id 4 ktEpochs 2 ktIdxA ()) = true :=
   ktVerifyLookup_ktBuildLookupReceipt testHash id ⟨3, fun _ => rfl⟩ 4 testVRFVerify () [0x10]
     ktEpochs (epoch := 2) (by decide) ktIdxA () rfl rfl
+
+/-! ### 5. Binary-epoch `KTDirectoryBinding` (`numEpochs = 2 ^ n`) and `dleqKTVerifyLookup` -/
+
+/-- Byte hash keeping the `[0xaa]` and `[0xbb]` branches distinct across all heights `< n` and
+colliding into `[0x00]` only at height `n`. -/
+private def heightNByteHash (n : ℕ) : List UInt8 → List UInt8
+  | 0x11 :: v => v
+  | 0x12 :: b :: _ => [b]
+  | 0x00 :: rest => if n = 0 then [0x00] else rest
+  | 0x01 :: rest => if rest.length ≤ n then rest else [0x00]
+  | _ => [0x00]
+
+/-- Bit-string hash family backed by `heightNByteHash`. -/
+private def heightNHash (n : ℕ) (bits : List Bool) : List UInt8 :=
+  (decUInt8List bits).elim [0x00] (heightNByteHash n)
+
+/-- Equivocation output targeting `numEpochs = 2 ^ n` with an `n`-node inclusion proof. -/
+private def expEpochEquivocationOut (n : ℕ) :
+    KTDirectoryEquivocationOutput (List UInt8) Bool Bool :=
+  let pf := List.replicate n ([0x00] : List UInt8)
+  { vrfPK := false, label := [0x01], epoch := 0, numEpochs := 2 ^ n,
+    logRoot := [0x00], value₁ := some [0xaa], value₂ := some [0xbb],
+    receipt₁ := ⟨[false], false, [0xaa], pf, [[0x00]]⟩,
+    receipt₂ := ⟨[false], false, [0xbb], pf, [[0x00]]⟩ }
+
+/-- **Positive binary-encoding PPT witness**: producing a `KTDirectoryEquivocationOutput` with
+`numEpochs = 2 ^ n` and `O(log numEpochs) = n` inclusion proof nodes satisfies `IsPPTOn` under the
+binary `encNat` epoch encoding (impossible under `encUnary`, where output length is `≥ 2 ^ n`). -/
+private theorem isPPTOn_expEpochEquivocator :
+    IsPPTOn (encProd encUnary encUnary)
+      (encKTDirectoryEquivocationOutput (List UInt8) encUInt8List Bool encBool Bool encBool)
+      (fun p => pure (expEpochEquivocationOut p.1)) := by
+  have hpow : ComputableInPolyTime (fun p : ℕ × ℕ => 2 ^ p.1) (encProd encUnary encUnary) encNat :=
+    ComputableInPolyTime.binary_two_pow.comp (.fst encUnary encUnary)
+  have hpf : ComputableInPolyTime (fun p : ℕ × ℕ => List.replicate p.1 ([0x00] : List UInt8))
+      (encProd encUnary encUnary) (encList encUInt8List) :=
+    ComputableInPolyTime.replicate (.fst encUnary encUnary) (.const [0x00])
+  have hr1 : ComputableInPolyTime
+      (fun p : ℕ × ℕ =>
+        (⟨[false], false, [0xaa], List.replicate p.1 [0x00], [[0x00]]⟩ :
+          KTLookupReceipt (List UInt8) Bool))
+      (encProd encUnary encUnary)
+      (encKTLookupReceipt (List UInt8) encUInt8List Bool encBool) :=
+    encKTLookupReceipt_mk_polyTime (List UInt8) encUInt8List Bool encBool
+      (.const [false]) (.const false) (.const [0xaa]) hpf (.const [[0x00]])
+  have hr2 : ComputableInPolyTime
+      (fun p : ℕ × ℕ =>
+        (⟨[false], false, [0xbb], List.replicate p.1 [0x00], [[0x00]]⟩ :
+          KTLookupReceipt (List UInt8) Bool))
+      (encProd encUnary encUnary)
+      (encKTLookupReceipt (List UInt8) encUInt8List Bool encBool) :=
+    encKTLookupReceipt_mk_polyTime (List UInt8) encUInt8List Bool encBool
+      (.const [false]) (.const false) (.const [0xbb]) hpf (.const [[0x00]])
+  exact (encKTDirectoryEquivocationOutput_mk_polyTime (List UInt8) encUInt8List Bool encBool Bool
+    encBool (.const false) (.const [0x01]) (.const 0) hpow (.const [0x00])
+    (.const (some [0xaa])) (.const (some [0xbb])) hr1 hr2).isPPTOn
+
+private theorem foldInclusion_heightNByteHash (n : ℕ) :
+    ∀ (k : ℕ) (acc : List UInt8), acc.length + (k + 1) = n + 1 →
+      foldInclusion (heightNByteHash n) id 0 (2 ^ (k + 1) - 1) acc
+        (List.replicate (k + 1) [0x00]) = some [0x00]
+  | 0, acc, hlen => by
+    have hacc : ¬ (acc ++ [0x00]).length ≤ n := by grind
+    rw [show 2 ^ 1 - 1 = 1 from rfl, List.replicate_succ, List.replicate_zero, foldInclusion]
+    simp only [one_ne_zero, ↓reduceIte, Nat.zero_mod, zero_ne_one, or_self,
+      show (1 : ℕ) / 2 = 0 from rfl, nodeHash, nodeHashInput, id_eq, heightNByteHash, hacc,
+      foldInclusion]
+  | k + 1, acc, hlen => by
+    have hsn : 2 ^ (k + 2) - 1 ≠ 0 ∧ (2 ^ (k + 2) - 1) / 2 = 2 ^ (k + 1) - 1 := by
+      have := Nat.one_le_two_pow (n := k + 1)
+      rw [Nat.pow_succ]
+      omega
+    rw [List.replicate_succ, foldInclusion, ite_eq_right hsn.1,
+      ite_eq_right (by omega : ¬ (0 % 2 = 1 ∨ 0 = 2 ^ (k + 2) - 1)), Nat.zero_div, hsn.2]
+    simp only [nodeHash, nodeHashInput, id_eq, heightNByteHash,
+      show (acc ++ [0x00]).length ≤ n by grind, ↓reduceIte]
+    exact foldInclusion_heightNByteHash n k (acc ++ [0x00]) (by grind)
+
+/-- **Negative binary-epoch witness**: under `heightNHash`, whose `[0xaa]` and `[0xbb]` log
+branches collide only at height `n`, the `poly(n)`-time adversary `expEpochEquivocationOut` wins
+`ktDirectoryEquivocationGame` at `numEpochs = 2 ^ n` with probability `1`, refuting
+`KTDirectoryBinding`. -/
+example :
+    ¬ KTDirectoryBinding encUnary encUInt8List encBool encBool (fun n => PMF.pure n)
+        heightNHash id 1 (fun _ _ => true) (fun _ => trivialUniqueVRF.verify) := by
+  have hbyte (n : ℕ) (xs : List UInt8) : byteHash heightNHash n xs = heightNByteHash n xs := by
+    simp only [byteHash, heightNHash, decUInt8List_encUInt8List, Option.elim_some]
+  have hinc (n : ℕ) (tag : UInt8) :
+      verifyInclusion (byteHash heightNHash n) id 0 (2 ^ n) [tag]
+        (List.replicate n [0x00]) [0x00] = true := by
+    rw [show byteHash heightNHash n = heightNByteHash n from funext (hbyte n), verifyInclusion,
+      ite_eq_right (Nat.not_le.mpr (Nat.two_pow_pos n)), Bool.and_eq_true]
+    refine ⟨by simp, ?_⟩
+    cases n with
+    | zero => simp [leafHash, leafHashInput, heightNByteHash, foldInclusion]
+    | succ k =>
+      rw [show leafHash (heightNByteHash (k + 1)) [tag] = [tag] by
+        simp [leafHash, leafHashInput, heightNByteHash],
+        foldInclusion_heightNByteHash (k + 1) k [tag] (Nat.add_comm 1 _)]
+      rfl
+  have hkt (n : ℕ) (tag : UInt8) :
+      ktVerifyLookup (byteHash heightNHash n) id 1 trivialUniqueVRF.verify false [0x01] 0 (2 ^ n)
+        [0x00] (some [tag]) ⟨[false], false, [tag], List.replicate n [0x00], [[0x00]]⟩ = true := by
+    simp only [ktVerifyLookup, trivialUniqueVRF, hinc n tag, verifyPrefixProof, ptFoldProof,
+      ptLeafPreimage, ptLeafInput, ptNodeHash, ptNodeInput, hbyte, heightNByteHash,
+      List.length_singleton, List.reverse_cons, List.reverse_nil, List.cons_append,
+      List.nil_append, List.zip_cons_cons, List.zip_nil_left, List.foldl_cons, List.foldl_nil,
+      Bool.false_eq_true, ↓reduceIte, id_eq, beq_self_eq_true, Bool.and_self]
+  intro hInd
+  have hneg := Game.Indistinguishable.negligible_succProbability hInd
+    (fun n _ => pure (expEpochEquivocationOut n)) isPPTOn_expEpochEquivocator
+  refine not_negligible_const one_ne_zero (negligible_of_le hneg fun n => ?_)
+  have hok : isKTDirectoryEquivocation (byteHash heightNHash n) id 1 (fun _ => true)
+      trivialUniqueVRF.verify (expEpochEquivocationOut n) = true :=
+    isKTDirectoryEquivocation_eq_true_iff.mpr
+      ⟨rfl, show some ([0xaa] : List UInt8) ≠ some [0xbb] by decide, hkt n 0xaa, hkt n 0xbb⟩
+  simp [ktDirectoryEquivocationGame, Game.withSetup, Game.succProbability, hok, pmf_norm]
+
+/-- Positive word-level `DLEQVRF` completeness witness exercising `dleqKTVerifyLookup`. -/
+example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {sk : ℕ} (hsk : sk % F.order d ≠ 0)
+    {u : F.Carrier d} (hu : u ≠ 0) :
+    ProbComp.eval (do
+      let pk := F.encode d ((sk : ZMod (F.order d)) • F.generator d)
+      let input := F.encode d u
+      let (evalOut, cache') ←
+        ((dleqVRFEval F.toPrimeOrderGroupFamily id 4 d sk input).runState
+          (dleqWordRO 4)).run []
+      match evalOut with
+      | none => return false
+      | some evalOut =>
+        let vrfIndex := dleqKTIndex id 4 evalOut.output
+        let rcpt := ktBuildLookupReceipt testHash id 4 ktEpochs 2 vrfIndex evalOut
+        let (ok, _) ←
+          ((dleqKTVerifyLookup F id 4 d testHash id id 4 pk input 2 ktEpochs.length
+            (ktLogRoot testHash id 4 ktEpochs)
+            (ptLookup 4 ktEpochs[2] rcpt.vrfIndex) rcpt).runState
+            (dleqWordRO 4)).run cache'
+        return ok) = PMF.pure true :=
+  dleqVRF_kt_word_complete F id 4 d testHash id ⟨3, fun _ => rfl⟩ id 4 hsk hu ktEpochs
+    (epoch := 2) (by decide) []
+
+/-- Flip the head bit of a nonempty bit list to produce a distinct same-length index. -/
+private def flipHeadBit : List Bool → List Bool
+  | b :: bs => (!b) :: bs
+  | [] => []
+
+/-- **Negative `dleqKTVerifyLookup` index-binding witness**: forging `rcpt.vrfIndex` to
+`flipHeadBit (dleqKTIndex id 4 evalOut.output)` still passes `dleqVRFVerify`, `verifyInclusion`,
+and `verifyPrefixProof` individually with probability `1`, yet `dleqKTVerifyLookup` rejects the
+forged receipt with probability `1`. -/
+example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) {sk : ℕ} (hsk : sk % F.order d ≠ 0)
+    {u : F.Carrier d} (hu : u ≠ 0) :
+    ProbComp.eval (do
+      let pk := F.encode d ((sk : ZMod (F.order d)) • F.generator d)
+      let input := F.encode d u
+      let (evalOut, cache') ←
+        ((dleqVRFEval F.toPrimeOrderGroupFamily id 4 d sk input).runState
+          (dleqWordRO 4)).run []
+      match evalOut with
+      | none => return false
+      | some evalOut =>
+        let badIdx := flipHeadBit (dleqKTIndex id 4 evalOut.output)
+        let rcpt := ktBuildLookupReceipt testHash id 4 ktEpochs 2 badIdx evalOut
+        let (vrfOk, _) ←
+          ((dleqVRFVerify F id 4 d pk input rcpt.vrfProof.output rcpt.vrfProof.proof).runState
+            (dleqWordRO 4)).run cache'
+        let logOk := verifyInclusion testHash id 2 ktEpochs.length (id rcpt.epochTreeRoot)
+          rcpt.epochLogProof (ktLogRoot testHash id 4 ktEpochs)
+        let preOk := verifyPrefixProof testHash id 4 rcpt.vrfIndex
+          (ptLookup 4 ktEpochs[2] rcpt.vrfIndex) rcpt.prefixSiblings rcpt.epochTreeRoot
+        let (ktOk, _) ←
+          ((dleqKTVerifyLookup F id 4 d testHash id id 4 pk input 2 ktEpochs.length
+            (ktLogRoot testHash id 4 ktEpochs)
+            (ptLookup 4 ktEpochs[2] rcpt.vrfIndex) rcpt).runState
+            (dleqWordRO 4)).run cache'
+        return vrfOk && logOk && preOk && !ktOk) = PMF.pure true := by
+  have hinc : verifyInclusion testHash id 2 ktEpochs.length
+      (ptRoot testHash id 4 ktEpochs[2])
+      (inclusionProof testHash id (ktEpochRoots testHash id 4 ktEpochs) 2)
+      (ktLogRoot testHash id 4 ktEpochs) = true := by
+    decide +kernel
+  have hflipLen : ∀ bits : List Bool, bits.length = 4 → (flipHeadBit bits).length = 4 := by
+    rintro (_ | ⟨b, bs⟩) hlen
+    · exact hlen
+    · simpa only [flipHeadBit, List.length_cons] using hlen
+  have hflipNe : ∀ bits : List Bool, bits.length = 4 → (flipHeadBit bits == bits) = false := by
+    rintro (_ | ⟨b, bs⟩) hlen
+    · simp at hlen
+    · cases b <;> simp [flipHeadBit]
+  rw [← dleqVRFVerify_of_eval F id 4 d hsk hu []]
+  simp only [ProbComp.eval_bind]
+  refine congrArg (PMF.bind _) (funext fun ⟨evalOut, cache'⟩ => ?_)
+  cases evalOut with
+  | none => rfl
+  | some evalOut =>
+    have hidxLen : (dleqKTIndex id 4 evalOut.output).length = 4 := length_dleqKTIndex id 4 _
+    have hbadNe : (flipHeadBit (dleqKTIndex id 4 evalOut.output) ==
+        dleqKTIndex id 4 evalOut.output) = false := hflipNe _ hidxLen
+    have hpre : verifyPrefixProof testHash id 4 (flipHeadBit (dleqKTIndex id 4 evalOut.output))
+        (ptLookup 4 ktEpochs[2] (flipHeadBit (dleqKTIndex id 4 evalOut.output)))
+        (ptProof testHash id 4 ktEpochs[2] (flipHeadBit (dleqKTIndex id 4 evalOut.output)))
+        (ptRoot testHash id 4 ktEpochs[2]) = true :=
+      verifyPrefixProof_ptProof testHash id 4 ktEpochs[2] _ (hflipLen _ hidxLen)
+    simp only [ktBuildLookupReceipt, show ktEpochs.getD 2 .empty = ktEpochs[2] from rfl,
+      hinc, hpre, id_eq, Bool.and_true, ProbComp.eval_bind]
+    refine congrArg (PMF.bind _) (funext fun ⟨vrfOk, _⟩ => ?_)
+    simp only [dleqKTVerifyLookup, hbadNe, Bool.and_false, Bool.false_and, Bool.not_false,
+      ProbOracleComp.runState_bind, ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.bind_const,
+      Bool.and_true]
 
 end CslibFrontierTests.Crypto.InternetTransparency
