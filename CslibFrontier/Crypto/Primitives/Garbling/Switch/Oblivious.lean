@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.Garbling.CircularCorrelationRobust
 public import CslibFrontier.Crypto.Primitives.Garbling.Switch.Garble
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Per-instance control-bit reduction for garbled switch systems
@@ -381,18 +382,14 @@ theorem realGame_reduction [DecidableEq R] [Fintype L] {S : SwitchSystem n m N R
     interpret_reduceGates_real H col Δ.property 0 S.gates _ _ _
       (by
         rintro _ ⟨i, rfl⟩
-        simp [wireLabel, hσ.1 i]) hS hσ.2
+        simp only [Sum.elim_inl, wireLabel, hσ.1 i, sub_add_cancel]) hS hσ.2
   -- Shifting uniform input labels by `x • Δ` is a bijection.
-  have hshift (Δ : L) : (PMF.uniformOfFintype (Fin n → L)).map (fun K i => K i + x i • Δ) =
-      PMF.uniformOfFintype (Fin n → L) :=
-    PMF.uniformOfFintype_map_equiv (Equiv.addRight fun i => x i • Δ)
   simp only [CCR.Arithmetic.realGame, PRF.realExperiment, ProbOracleComp.run, realGame, garble,
-    reduction, interp_norm, hmat, pure_bind, bind_assoc, ProbComp.eval_bind, ProbComp.eval_uniform]
+    reduction, interp_norm, hmat, ProbComp.eval_uniform, rhl_inline]
   refine congrArg _ (funext fun Δ => ?_)
-  conv_lhs => rw [← hshift Δ.val, PMF.bind_map]
-  exact congrArg _ (funext fun K => by
-    simp only [Function.comp_apply, add_sub_cancel_right, garbleWith]
-    rfl)
+  conv_lhs => rw [← PMF.uniformOfFintype_map_equiv (Equiv.addRight fun i => x i • Δ.val)]
+  simp only [rhl_inline, Equiv.coe_addRight, Pi.add_apply, add_sub_cancel_right, garbleWith]
+  rfl
 
 /-! ### The per-instance reduction identity -/
 
