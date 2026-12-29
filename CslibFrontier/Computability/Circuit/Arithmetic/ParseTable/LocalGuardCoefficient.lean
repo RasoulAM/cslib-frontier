@@ -50,6 +50,8 @@ that of any network with the same widths, such as one with zero tensors.
 * `NativeLocalJob.decodedLevel`: the terminal level of the decoded summand.
 * `NativeLocalJob.flatAdmitBits`, `NativeLocalJob.flatDirectoryRec`: the admission bits and the
   directory record of the flat guard array.
+* `NativeLocalJob.flatGuard`: the admission bits of a flat guard array are admitted and its
+  directory record is public.
 * `NativeLocalJob.flatGuardSum`: the sum over the claim array and the admitted flat guard arrays
   of the evaluated claim totals times the private weight of given job bits.
 * `NativeLocalJob.localGuardFlatSum`: the flat guard sum of the local jobs of a width-level plan.
@@ -164,10 +166,17 @@ private noncomputable def flatGuardEquiv (G outB deg r qDir Rc : ℕ) :
   (h1.trans (Equiv.prodCongr (h2.trans (Equiv.prodCongr (Equiv.refl _) h3)) (Equiv.refl _))).trans
     (Equiv.prodAssoc _ _ _)
 
+/-- **The flat guard**: the admission bits of the flat guard array `cB` satisfy `admit` and its
+directory record is public. -/
+abbrev flatGuard (G outB deg r qDir Rc : ℕ) (admit : BitString G → Prop)
+    (cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1) : Prop :=
+  admit (flatAdmitBits G outB deg r qDir Rc cB) ∧
+    DirectoryTape.PubOK (flatDirectoryRec G outB deg r qDir Rc cB)
+
 /-- **The flat guard sum** of the job bits `bits`: the sum, over the claim array `cA` and the guard
-array `cB` whose admission bits satisfy `admit` and whose directory record is public, of the
-evaluated claim totals times the private weight of the job bits of the positions, listed in the
-order `pos`. -/
+array `cB` whose admission bits satisfy `admit` and whose directory record is public (`flatGuard`),
+of the evaluated claim totals times the private weight of the job bits of the positions, listed in
+the order `pos`. -/
 @[expose] def flatGuardSum (G outB deg r qDir Rc : ℕ) {scalars digits : ℕ}
     (eval : (Fin scalars → ℕ) → ℕ) (admit : BitString G → Prop) [DecidablePred admit]
     (bits : BitString G → DirectoryTape.Rec outB deg r qDir Rc → NumberedPosition outB r →
@@ -175,8 +184,7 @@ order `pos`. -/
     (n : ℕ) (P : Desc) (pos : NumberedPosition outB r ≃ Fin (outB * 2 ^ r)) : ℤ :=
   ∑ cA : Fin (scalars * (outB * 2 ^ r)) → BitString digits,
     ∑ cB : Fin (guardBitCount G outB deg r qDir Rc) → BitString 1,
-      if admit (flatAdmitBits G outB deg r qDir Rc cB) ∧
-          DirectoryTape.PubOK (flatDirectoryRec G outB deg r qDir Rc cB) then
+      if flatGuard G outB deg r qDir Rc admit cB then
         (eval (totals (guessedClaims cA)) : ℤ) * privateWeight n P (List.ofFn fun idx =>
           bits (flatAdmitBits G outB deg r qDir Rc cB) (flatDirectoryRec G outB deg r qDir Rc cB)
             (pos.symm idx) (guessedClaims cA idx))
