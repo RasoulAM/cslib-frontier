@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitOwn
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.LocalDecodeLeaves
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.LaneShiftBitAffine
 import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SelectedScalarCoverage
+import CslibFrontier.Computability.WordRAM.ListSlice
 import Mathlib.Data.List.GetD
 
 /-!
@@ -79,16 +80,6 @@ private theorem source_of_le {wMem out0 top a a' : ℕ} {xs ys : List ℕ} {mem 
     WriteLocalJobLane.Source wMem out0 top a' ys mem :=
   ⟨hys, h.apart.imp hend.trans ha.trans', h.fits.of_le hend⟩
 
-/-- A slice of a represented list is represented at the address of its first entry. -/
-private theorem holdsList_drop_take {a base len : ℕ} {xs : List ℕ} {mem : ℕ → ℕ}
-    (h : Block.HoldsList a xs mem) : Block.HoldsList (a + base) ((xs.drop base).take len) mem := by
-  rcases le_or_gt base xs.length with hb | hb
-  · rw [← List.take_append_drop base xs, Block.holdsList_append_iff, List.length_take_of_le hb]
-      at h
-    exact h.2.take len
-  · rw [List.drop_eq_nil_of_le hb.le, List.take_nil]
-    exact Block.holdsList_nil _ _
-
 /-- An advice slice of `freeWindowForLane` that ends inside the advice is a block that the lane
 writer reads, when the advice values are. -/
 private theorem source_slice {wMem out0 top inp0 base len : ℕ} {mem : ℕ → ℕ}
@@ -97,7 +88,7 @@ private theorem source_slice {wMem out0 top inp0 base len : ℕ} {mem : ℕ → 
     (hB : base + (((adviceV.map (·.1.val)).drop base).take len).length ≤ adviceV.length) :
     WriteLocalJobLane.Source wMem out0 top (inp0 + base)
       (((adviceV.map (·.2.val)).drop base).take len) mem := by
-  refine source_of_le hVals (Nat.le_add_right _ _) ?_ (holdsList_drop_take hVals.holds)
+  refine source_of_le hVals (Nat.le_add_right _ _) ?_ (hVals.holds.drop_take _ _)
   simp only [List.length_take, List.length_drop, List.length_map] at hB ⊢
   omega
 
