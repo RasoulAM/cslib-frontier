@@ -10566,6 +10566,11 @@ The [smoothing registry entries](../CslibFrontierResults/Entries/ODonnellConvexS
 Suppose a comparison error δ for all deletions on measurable convex sets implies an error at most `A γ + δ/4` for quadratic cutoffs of closed convex sets at width `L γ`, with `L > 0`.
 If this step holds up to the original family size on the same probability space, the coefficient on the whitened third-moment sum for any invertible covariance is at most `max(6, 2 A + 14 L d^(1/4))`.
 The [induction registry entry](../CslibFrontierResults/Entries/ODonnellBerryEsseenInduction.lean) includes this conditional result and the verification of the cutoff step with `A = 60` for sums with independent coordinates in some orthonormal basis.
+[ConvexGradient](../CslibFrontier/Foundations/Probability/Gaussian/ConvexGradient.lean) takes a finite Borel measure μ differing by at most δ on measurable convex sets from the image of a d-dimensional standard Gaussian under a linear map that admits preimages of norm at most `1/r` times the output norm, with `r > 0`.
+For a convex set K and ε > 0, let f(z) be the μ-average of the cutoff of K at `t y + z` for a fixed nonzero scale `t`.
+Each translated outer strip has mass at most `B = 7 d^(1/4) ε/(r |t|) + 2δ`, so the derivative of f has Lipschitz constant at most `32 B/ε²`.
+[CutoffStein](../CslibFrontier/Foundations/Probability/Gaussian/CutoffStein.lean) bounds the absolute value of the expectation of `(f(sG + a) − f(sG + b)) (⟪u,G⟫² − ‖u‖²)` for standard Gaussian G in the target space by `32 B ‖a − b‖ |s| ‖u‖² √(2/π)/ε²`.
+The [registry entries](../CslibFrontierResults/Entries/ODonnellCutoffStein.lean) record these estimates for the small-noise part of the comparison.
 The general third-moment estimate in Theorem 5.38 remains open in this formalization.
 Exercise 5.32 (§5.6, p. 138) asks for the limiting noise stability of the strict upper Hamming balls of Proposition 5.25.
 [HammingBallStability](../CslibFrontier/Foundations/BooleanAnalysis/HammingBallStability.lean) proves convergence to `Λρ(μ, μ)` uniformly over every real threshold `t` and `−1 ≤ ρ ≤ 1`, where `μ = 1 − Φ(t)`.
