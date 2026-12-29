@@ -22,7 +22,8 @@ import CslibFrontier.Foundations.Data.Rat.Approximation
 
 Padding to width three and applying the seven-equation gadget transfers the native Max-3SAT
 gap to systems of Boolean linear equations. The equation count grows linearly on every input,
-including the empty formula and formulas with empty clauses.
+including the empty formula and formulas with empty clauses. Each equation lists at most
+three variable occurrences.
 
 Scoring a returned assignment against a rational cutoff also transfers the bound to search.
 
@@ -33,6 +34,7 @@ Scoring a returned assignment against a rational cutoff also transfers the bound
 
 ## Main results
 
+* `Cslib.Complexity.gapLin_widthThree_power_lower_bounds`: the bounds on the width-three promise.
 * `Cslib.Complexity.gapLin_power_lower_bounds`: deterministic and bounded-error lower bounds
   in the equation count under SH and randomized SH, respectively.
 * `Cslib.Complexity.maxLin_approximation_power_lower_bounds`: the corresponding search bounds.
@@ -43,6 +45,28 @@ public section
 namespace Cslib.Complexity
 
 open Turing.MultiTapeTM
+
+/-- The GapLin lower bounds hold even when every equation lists at most three variable
+occurrences. The clock measures the equation count with polynomial encoding overhead. -/
+theorem gapLin_widthThree_power_lower_bounds {s p : ℝ}
+    (hs : 4 / 7 * (1 - 1 / (3 * 2 ^ 77)) < s) (hsL : s ≤ 4 / 7)
+    (hp : 0 < p) (hp' : p < 1) :
+    let Q := (GapLin (4 / 7) s).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+    (SH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.deterministic List.length p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.bounded List.length p) := by
+  let s₀ : ℝ := 1 - 1 / (3 * 2 ^ 77)
+  obtain ⟨f, hf, hfy, hfn, hlen⟩ :=
+    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (s := s₀)
+      (by norm_num [s₀]) (by norm_num [s₀])
+  obtain ⟨hgy, hgn⟩ := GapLin.mapsTo_reduce (s₀ := s₀) hs hsL
+  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 14)
+    (GapLin.computableInPolyTime_reduce.comp hf) ?_ ?_ ?_ hp hp'
+  · exact fun φ hφ => ⟨hgy (hfy hφ), fun _ he => GapLin.width_reduce (f φ) he⟩
+  · exact fun φ hφ => ⟨hgn (hfn hφ), fun _ he => GapLin.width_reduce (f φ) he⟩
+  · intro φ
+    rw [Function.comp_apply, GapLin.length_reduce]
+    have h := hlen φ
+    omega
 
 /-- For completeness `4 / 7` and any soundness above `(4 / 7) * (1 - 1 / (3 * 2 ^ 77))`
 and at most `4 / 7`, SH excludes deterministic GapLin solvers and randomized SH excludes
@@ -55,17 +79,14 @@ theorem gapLin_power_lower_bounds {s p : ℝ}
       XORSAT.encoding ErrorModel.deterministic List.length p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime (GapLin (4 / 7) s)
       XORSAT.encoding ErrorModel.bounded List.length p) := by
-  let s₀ : ℝ := 1 - 1 / (3 * 2 ^ 77)
-  obtain ⟨f, hf, hfy, hfn, hlen⟩ :=
-    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (s := s₀)
-      (by norm_num [s₀]) (by norm_num [s₀])
-  obtain ⟨hgy, hgn⟩ := GapLin.mapsTo_reduce (s₀ := s₀) hs hsL
-  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 14)
-    (GapLin.computableInPolyTime_reduce.comp hf) (hgy.comp hfy) (hgn.comp hfn) ?_ hp hp'
-  intro φ
-  rw [Function.comp_apply, GapLin.length_reduce]
-  have h := hlen φ
-  omega
+  let Q := (GapLin (4 / 7) s).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+  have restrict {E : ErrorModel}
+      (h : SolvesWithErrorInPowerExpTime (GapLin (4 / 7) s) XORSAT.encoding E List.length p) :
+      SolvesWithErrorInPowerExpTime Q XORSAT.encoding E List.length p :=
+    h.of_polyTime_linear_promiseReduction (r := id) ComputableInPolyTime.id'
+      (fun _ hx => hx.1) (fun _ hx => hx.1) (K := 1) (fun _ => by simp) hp.le
+  obtain ⟨hdet, hrand⟩ := gapLin_widthThree_power_lower_bounds hs hsL hp hp'
+  exact ⟨fun hSH h => hdet hSH (restrict h), fun hSH h => hrand hSH (restrict h)⟩
 
 /-- Return an assignment satisfying at least fraction `ρ` of the maximum equation count.
 Output bits follow the compressed variable labels. The clock measures equations, includes seed

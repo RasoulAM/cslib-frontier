@@ -451,13 +451,17 @@ register_result "sh-gap-lin" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapLin_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.gapLin_widthThree_power_lower_bounds,
+    Cslib.Complexity.gapLin_power_lower_bounds
+  ]
   scope := "On binary-encoded systems of Boolean linear equations, the promise separates \
     optimum fractions at least 4/7 from optimum fractions strictly below s, for any \
     (4/7) · (1 − 1/(3 · 2^77)) < s ≤ 4/7. Under SH and randomized SH, respectively, \
     deterministic and bounded-error multitape solvers cannot run in time 2^O((m + 1)^p) \
     times a polynomial in the encoded input length for 0 < p < 1, where m counts equations. \
-    The seeded clock includes seed preparation and holds on every seed."
+    The seeded clock includes seed preparation and holds on every seed. The bound already \
+    holds on systems with at most three variable occurrences per equation, counting repeats."
 
 register_result "sh-max-lin-search-approximation" where
   title := "MaxLin assignment-search lower bounds under SH and randomized SH"

@@ -46,6 +46,8 @@ NP-hardness of `gapLin_{L,s}` with `L = 4 / 7` and `s = 4 / 7 · (1 - 1 / (6 * 2
 
 * `Cslib.Complexity.GapLin.countSat_clauseEquations`: four of seven, or none.
 * `Cslib.Complexity.GapLin.length_reduce`: the equation count of the reduction on every input.
+* `Cslib.Complexity.GapLin.width_reduce`: each output equation has at most three variable
+  occurrences.
 * `Cslib.Complexity.GapLin.mapsTo_reduce`: the reduction preserves both sides of the gap.
 * `Cslib.Complexity.polyTimeReducible_GapExactThreeSAT_GapLin`: MAX-E3SAT with soundness `s₀`
   reduces to `gapLin_{4/7, s}` for every `4 / 7 · s₀ < s ≤ 4 / 7`.
@@ -190,6 +192,15 @@ theorem length_reduce (φ : CNF ℕ) : (reduce φ).length = 7 * max 1 φ.length 
   cases φ with
   | nil => rfl
   | cons c φ => simp [nonempty]
+
+/-- Every output equation has at most three variable occurrences, counting repetitions. -/
+theorem width_reduce (φ : CNF ℕ) {e : AffineEquation ℕ} (he : e ∈ reduce φ) :
+    e.vars.length ≤ 3 := by
+  obtain ⟨c, _, hc⟩ := List.mem_flatMap.1 he
+  obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hc
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+  rcases hl with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    norm_num [oddEquation]
 
 /-- On formulas with clauses of exactly three literals, the proportion of satisfied equations is
 `4 / 7` times the proportion of satisfied clauses. -/

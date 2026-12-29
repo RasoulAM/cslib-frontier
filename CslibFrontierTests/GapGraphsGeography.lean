@@ -87,15 +87,15 @@ private theorem nonempty_of_polyTimeReducible {α β : Type} {encA : α ↪ List
   let ⟨f, _, hyes, hno⟩ := h
   ⟨⟨f a, hyes ha⟩, ⟨f b, hno hb⟩⟩
 
-/-- GapLin has both promised sides at the upper soundness endpoint. Empty formulas still emit
-equations. -/
+/-- Width-three GapLin has both promised sides at the upper soundness endpoint. Empty formulas
+still emit equations. -/
 example :
-    (∃ x, x ∈ (GapLin (4 / 7) (4 / 7)).yes) ∧
-    (∃ x, x ∈ (GapLin (4 / 7) (4 / 7)).no) ∧
-    (GapLin.reduce []).length = 7 := by
+    let Q := (GapLin (4 / 7) (4 / 7)).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
+    (∃ x, x ∈ Q.yes) ∧ (∃ x, x ∈ Q.no) ∧ (GapLin.reduce []).length = 7 := by
   obtain ⟨hyes, hno⟩ := GapLin.mapsTo_reduce (s₀ := s₀)
     (s := 4 / 7) (by norm_num [s₀]) le_rfl
-  refine ⟨⟨_, hyes satFormula_mem_yes⟩, ⟨_, hno contradiction_mem_no⟩, ?_⟩
+  refine ⟨⟨_, hyes satFormula_mem_yes, fun _ he => GapLin.width_reduce satFormula he⟩,
+    ⟨_, hno contradiction_mem_no, fun _ he => GapLin.width_reduce _ he⟩, ?_⟩
   rw [GapLin.length_reduce]
   decide
 
