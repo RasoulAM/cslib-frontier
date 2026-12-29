@@ -27,6 +27,8 @@ determined: exactly one of the two players can force a win
 
 * `Cslib.GameTheory.Positional.AvoiderWinsAt`, `Cslib.GameTheory.Positional.EnforcerWinsAt`: the
   avoider, respectively the enforcer, can force a win from a position.
+* `Cslib.GameTheory.Positional.freeCells`, `Cslib.GameTheory.Positional.avoiderCells`: the position
+  of a board.
 
 ## Main results
 
@@ -81,20 +83,50 @@ section Boards
 variable {cells : Finset C} {A : J → Finset C}
 
 /-- The free cells of a board. -/
-private def freeCells (cells : Finset C) (B : Board Role C) : Finset C :=
+@[expose] def freeCells (cells : Finset C) (B : Board Role C) : Finset C :=
   cells.filter fun x => B x = none
 
 /-- The cells of a board claimed by the avoider. -/
-private def avoiderCells (cells : Finset C) (B : Board Role C) : Finset C :=
+@[expose] def avoiderCells (cells : Finset C) (B : Board Role C) : Finset C :=
   cells.filter fun x => B x = some .avoider
 
-private theorem freeCells_claim (B : Board Role C) (x : C) (r : Role) :
+omit [DecidableEq C] in
+theorem mem_freeCells {B : Board Role C} {x : C} :
+    x ∈ freeCells cells B ↔ x ∈ cells ∧ B x = none :=
+  Finset.mem_filter
+
+omit [DecidableEq C] in
+theorem mem_avoiderCells {B : Board Role C} {x : C} :
+    x ∈ avoiderCells cells B ↔ x ∈ cells ∧ B x = some .avoider :=
+  Finset.mem_filter
+
+omit [DecidableEq C] in
+theorem disjoint_freeCells_avoiderCells (B : Board Role C) :
+    Disjoint (freeCells cells B) (avoiderCells cells B) :=
+  Finset.disjoint_left.2 fun x h₁ h₂ => by
+    simp_all [mem_freeCells, mem_avoiderCells]
+
+omit [DecidableEq C] in
+/-- The free cells depend only on the board's cells of the game. -/
+theorem freeCells_congr {B B' : Board Role C} (h : ∀ x ∈ cells, B x = B' x) :
+    freeCells cells B = freeCells cells B' :=
+  Finset.filter_congr fun x hx => by rw [h x hx]
+
+omit [DecidableEq C] in
+/-- The avoider's cells depend only on the board's cells of the game. -/
+theorem avoiderCells_congr {B B' : Board Role C} (h : ∀ x ∈ cells, B x = B' x) :
+    avoiderCells cells B = avoiderCells cells B' :=
+  Finset.filter_congr fun x hx => by rw [h x hx]
+
+/-- Claiming a cell takes it out of the free cells. -/
+theorem freeCells_claim (B : Board Role C) (x : C) (r : Role) :
     freeCells cells (B.claim x r) = (freeCells cells B).erase x := by
   ext y
   by_cases hy : y = x <;>
     simp [freeCells, Board.claim, Finset.mem_filter, Function.update_apply, hy]
 
-private theorem avoiderCells_claim_avoider {B : Board Role C} {x : C} (hx : x ∈ cells) :
+/-- A cell of the game that the avoider claims is the avoider's. -/
+theorem avoiderCells_claim_avoider {B : Board Role C} {x : C} (hx : x ∈ cells) :
     avoiderCells cells (B.claim x .avoider) = insert x (avoiderCells cells B) := by
   ext y
   by_cases hy : y = x
@@ -103,7 +135,8 @@ private theorem avoiderCells_claim_avoider {B : Board Role C} {x : C} (hx : x �
     simp [hx]
   · simp [avoiderCells, Board.claim, Finset.mem_filter, Function.update_apply, hy]
 
-private theorem avoiderCells_claim_enforcer {B : Board Role C} {x : C} (hx : B x = none) :
+/-- A free cell that the enforcer claims leaves the avoider's cells unchanged. -/
+theorem avoiderCells_claim_enforcer {B : Board Role C} {x : C} (hx : B x = none) :
     avoiderCells cells (B.claim x .enforcer) = avoiderCells cells B := by
   ext y
   by_cases hy : y = x
