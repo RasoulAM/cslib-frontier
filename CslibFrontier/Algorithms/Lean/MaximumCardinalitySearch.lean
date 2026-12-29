@@ -27,8 +27,12 @@ Lemma 1).
 
 Visited vertices are listed with the last one first, so that the list is itself the elimination
 order. Lexicographic breadth-first search (`CslibFrontier.Algorithms.Lean.LexBFS.Basic`) gives
-elimination orders too, with a finer rule for the next vertex. No running time is claimed: the
-search recounts the visited neighbors in every step.
+elimination orders too, with a finer rule for the next vertex. The definitional specification
+`search` recounts the visited neighbors in every step; for compiled execution, `searchImpl`
+(installed via `@[csimp]`) maintains incremental counts in an in-place compacted array, performing
+`|rem| * |vis|` initial adjacency checks (zero when `vis = []`) and at most
+`|rem| * (|rem| + 1) / 2` round adjacency and equality checks (separate from caller-supplied
+`[DecidableRel G.Adj]` and `[DecidableEq V]` decision costs).
 
 ## Proof
 
@@ -44,6 +48,8 @@ neighbors is adjacent to all of `Q`, and visiting it keeps the statement true.
 * `Cslib.Algorithms.Lean.MaximumCardinalitySearch.IsSearchOrder`: the orders that the search can
   produce, for all ways to break ties and all first vertices.
 * `Cslib.Algorithms.Lean.MaximumCardinalitySearch.search`: the search, continued from given visits.
+* `Cslib.Algorithms.Lean.MaximumCardinalitySearch.searchImpl`: compiler implementation of `search`
+  maintaining incremental visited-neighbor counts in an in-place compacted array.
 
 ## Main results
 
@@ -51,6 +57,8 @@ neighbors is adjacent to all of `Q`, and visiting it keeps the statement true.
   orders of chordal graphs are perfect elimination orders.
 * `Cslib.Algorithms.Lean.MaximumCardinalitySearch.isSearchOrder_search`: the search visits every
   vertex, in a search order.
+* `Cslib.Algorithms.Lean.MaximumCardinalitySearch.search_eq_searchImpl`: unconditional `@[csimp]`
+  compiler replacement of `search` by `searchImpl`.
 
 ## References
 
@@ -280,5 +288,181 @@ theorem isSearchOrder_search (vis rem : List V) (hvis : IsSearchOrder G vis)
 termination_by rem.length
 decreasing_by
   exact List.length_filter_lt_length_iff_exists.mpr ⟨_, hv, by simp⟩
+
+/-! ### Incremental array-backed compiler implementation -/
+
+variable (G) in
+/-- Build the initial array of `(u, count G vis u)` pairs in one pass over `rem`, skipping `count`
+calls when `vis` is empty. -/
+private def initCounts (vis : List V) (acc : Array (V × ℕ)) : List V → Array (V × ℕ)
+  | [] => acc
+  | u :: rem =>
+    let c := match vis with
+      | [] => 0
+      | _ :: _ => count G vis u
+    initCounts vis (acc.push (u, c)) rem
+
+omit [DecidableEq V] in
+private theorem toList_initCounts (vis : List V) (acc : Array (V × ℕ)) (rem : List V) :
+    (initCounts G vis acc rem).toList = acc.toList ++ rem.map fun u => (u, count G vis u) := by
+  induction rem generalizing acc with
+  | nil => simp [initCounts]
+  | cons u rem ih => cases vis <;> simp [initCounts, ih, count]
+
+/-- Scan `arr[i..arr.size)` to find the first vertex with strictly maximal stored count. -/
+private def findMax (arr : Array (V × ℕ)) (i : ℕ) (bestV : V) (bestC : ℕ) : V :=
+  if h : i < arr.size then
+    let p := arr[i]
+    if bestC < p.2 then findMax arr (i + 1) p.1 p.2
+    else findMax arr (i + 1) bestV bestC
+  else bestV
+termination_by arr.size - i
+
+omit [DecidableEq V] in
+private theorem some_findMax_eq_foldl {vis rem : List V} {arr : Array (V × ℕ)}
+    (harr : arr.toList = rem.map fun u => (u, count G vis u))
+    (i : ℕ) (bestV : V) (bestC : ℕ) (hbest : bestC = count G vis bestV) :
+    some (findMax arr i bestV bestC) =
+      (rem.drop i).foldl (List.argAux fun b c => count G vis c < count G vis b) (some bestV) := by
+  rw [findMax]
+  have hlen : arr.size = rem.length := by simpa using congrArg List.length harr
+  by_cases hi : i < arr.size
+  · have hi' : i < rem.length := hlen ▸ hi
+    have hget : arr[i] = (rem[i], count G vis rem[i]) := by
+      simpa [harr] using (Array.getElem_toList (xs := arr) (i := i) hi).symm
+    simp only [hi, ↓reduceDIte]
+    rw [List.drop_eq_getElem_cons hi', List.foldl_cons, List.argAux]
+    simp only [hget, hbest]
+    split_ifs
+    · exact some_findMax_eq_foldl harr (i + 1) rem[i] (count G vis rem[i]) rfl
+    · exact some_findMax_eq_foldl harr (i + 1) bestV (count G vis bestV) rfl
+  · have hle : rem.length ≤ i := by omega
+    simp only [hi, ↓reduceDIte, List.drop_eq_nil_of_le hle, List.foldl_nil]
+termination_by arr.size - i
+
+variable (G) in
+/-- Compact `arr` in place by dropping all occurrences of `v` and incrementing the stored count of
+each remaining neighbor of `v`, preserving original relative order. -/
+private def compactUpdate (v : V) (arr : Array (V × ℕ)) (i w : ℕ) (hwi : w ≤ i) :
+    Array (V × ℕ) :=
+  if hi : i < arr.size then
+    let p := arr[i]
+    if p.1 = v then
+      compactUpdate v arr (i + 1) w (Nat.le_succ_of_le hwi)
+    else if G.Adj p.1 v then
+      let arr' := arr.set w (p.1, p.2 + 1) (Nat.lt_of_le_of_lt hwi hi)
+      compactUpdate v arr' (i + 1) (w + 1) (Nat.succ_le_succ hwi)
+    else if w = i then
+      compactUpdate v arr (i + 1) (w + 1) (Nat.succ_le_succ hwi)
+    else
+      let arr' := arr.set w p (Nat.lt_of_le_of_lt hwi hi)
+      compactUpdate v arr' (i + 1) (w + 1) (Nat.succ_le_succ hwi)
+  else
+    arr.shrink w
+termination_by arr.size - i
+
+private theorem toList_compactUpdate (v : V) (arr : Array (V × ℕ)) (i w : ℕ) (hwi : w ≤ i) :
+    (compactUpdate G v arr i w hwi).toList =
+      arr.toList.take w ++
+        (arr.toList.drop i).filterMap fun p =>
+          if p.1 = v then none
+          else some (p.1, if G.Adj p.1 v then p.2 + 1 else p.2) := by
+  rw [compactUpdate]
+  by_cases hi : i < arr.size
+  · have hdrop : arr.toList.drop i = arr[i] :: arr.toList.drop (i + 1) := by
+      simpa [Array.getElem_toList] using List.drop_eq_getElem_cons (l := arr.toList) hi
+    simp only [hi, ↓reduceDIte, hdrop, List.filterMap_cons]
+    by_cases hv : arr[i].1 = v
+    · simp only [hv, ↓reduceIte]
+      exact toList_compactUpdate v arr (i + 1) w (Nat.le_succ_of_le hwi)
+    · have step {arr' : Array (V × ℕ)} {q : V × ℕ} (hset : arr'.toList = arr.toList.set w q) :
+          (compactUpdate G v arr' (i + 1) (w + 1) (Nat.succ_le_succ hwi)).toList =
+            arr.toList.take w ++ q :: (arr.toList.drop (i + 1)).filterMap fun p =>
+              if p.1 = v then none
+              else some (p.1, if G.Adj p.1 v then p.2 + 1 else p.2) := by
+        have hw : w < arr.toList.length := by simpa using Nat.lt_of_le_of_lt hwi hi
+        have hw' : w ≤ arr.size := by simpa using hw.le
+        have hsz : arr'.size = arr.size := by simpa using congrArg List.length hset
+        rw [toList_compactUpdate, hset, List.take_set, List.take_succ_eq_append_getElem hw,
+          List.drop_set, ite_eq_left (by omega)]
+        simp [hw']
+      simp only [hv, ↓reduceIte]
+      split_ifs with hadj hwi'
+      · exact step (Array.toList_set ..)
+      · subst hwi'
+        exact step (by rw [← Array.getElem_toList, List.set_getElem_self])
+      · exact step (Array.toList_set ..)
+  · have hle : arr.toList.length ≤ i := by simpa using Nat.le_of_not_lt hi
+    simp [hi, List.drop_eq_nil_of_le hle]
+termination_by arr.size - i
+
+variable (G) in
+/-- Execute up to `fuel` rounds of incremental maximum cardinality search over the compacted
+remaining-vertex array `arr`. -/
+private def searchLoop : ℕ → List V → Array (V × ℕ) → List V
+  | 0, vis, _ => vis
+  | fuel + 1, vis, arr =>
+    if h : 0 < arr.size then
+      let v := findMax arr 1 arr[0].1 arr[0].2
+      let arr' := compactUpdate G v arr 0 0 (Nat.zero_le 0)
+      searchLoop fuel (v :: vis) arr'
+    else vis
+
+private theorem searchLoop_eq_search :
+    ∀ (fuel : ℕ) (vis rem : List V) (arr : Array (V × ℕ)),
+      rem.length ≤ fuel →
+      arr.toList = rem.map (fun u => (u, count G vis u)) →
+      searchLoop G fuel vis arr = search G vis rem
+  | 0, vis, rem, _, hle, _ => by
+    have hnil : rem = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hle)
+    simp [searchLoop, search, hnil]
+  | fuel + 1, vis, rem, arr, hle, harr => by
+    have hlen : arr.size = rem.length := by simpa using congrArg List.length harr
+    simp only [searchLoop]
+    by_cases hpos : 0 < arr.size
+    · have h0 : 0 < rem.length := hlen ▸ hpos
+      have hget : arr[0] = (rem[0], count G vis rem[0]) := by
+        simpa [harr] using (Array.getElem_toList (xs := arr) (i := 0) hpos).symm
+      let v := findMax arr 1 arr[0].1 arr[0].2
+      have harg : rem.argmax (count G vis) = some v := by
+        rw [List.argmax, ← List.drop_zero (l := rem), List.drop_eq_getElem_cons h0,
+          List.foldl_cons, List.argAux,
+          ← some_findMax_eq_foldl harr 1 rem[0] (count G vis rem[0]) rfl]
+        simp [v, hget]
+      have hfilt : (compactUpdate G v arr 0 0 (Nat.zero_le 0)).toList =
+          (rem.filter fun u => u ≠ v).map fun u => (u, count G (v :: vis) u) := by
+        rw [toList_compactUpdate, List.take_zero, List.nil_append, List.drop_zero, harr,
+          List.filterMap_map, ← List.filterMap_eq_map', List.filterMap_filter]
+        congr 1
+        funext u
+        by_cases huv : u = v
+        · simp [huv]
+        · by_cases hadj : G.Adj u v <;> simp [huv, hadj, count]
+      have hlt : (rem.filter fun u => u ≠ v).length < rem.length :=
+        List.length_filter_lt_length_iff_exists.mpr ⟨_, List.argmax_mem harg, by simp⟩
+      simp only [hpos, ↓reduceDIte]
+      rw [search, harg]
+      exact searchLoop_eq_search fuel _ _ _
+        (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hlt hle)) hfilt
+    · have hnil : rem = [] := List.eq_nil_of_length_eq_zero (by omega)
+      simp [hpos, search, hnil]
+
+variable (G) in
+/-- Compiler implementation of `search` maintaining incremental visited-neighbor counts in an
+in-place compacted array, avoiding repeated `count` scans of `vis`. -/
+def searchImpl (vis rem : List V) : List V :=
+  let arr := initCounts G vis (Array.emptyWithCapacity rem.length) rem
+  searchLoop G arr.size vis arr
+
+/-- Unconditional `@[csimp]` compiler replacement of `search` by `searchImpl`. -/
+@[csimp] theorem search_eq_searchImpl : @search = @searchImpl := by
+  funext V G _ _ vis rem
+  unfold searchImpl
+  have harr : (initCounts G vis (Array.emptyWithCapacity rem.length) rem).toList =
+      rem.map fun u => (u, count G vis u) := by
+    simp [toList_initCounts]
+  have hlen : (initCounts G vis (Array.emptyWithCapacity rem.length) rem).size = rem.length := by
+    simpa using congrArg List.length harr
+  exact (searchLoop_eq_search _ vis rem _ hlen.ge harr).symm
 
 end Cslib.Algorithms.Lean.MaximumCardinalitySearch
