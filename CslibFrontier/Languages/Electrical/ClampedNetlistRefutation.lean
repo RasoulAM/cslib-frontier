@@ -342,7 +342,7 @@ theorem exists_not_tendsto_of_check {dec : SparseDecouplingCert} {real : SparseR
   have hdense := Cslib.ForMathlib.dense_not_tendsto_of_eq_mulVec hF hr hlin
     (by
       rw [hA]
-      exact hgrow)
+      exact fun C => ((eventually_ge_atTop 0).and (hgrow.eventually_gt_atTop C)).exists)
   obtain ⟨a, ⟨x, rfl, hx, hlim⟩, hnear⟩ := hdense.inter_nhds_nonempty
     ((hs.tendsto _).eventually (Metric.ball_mem_nhds _ hε))
   obtain ⟨φ, i, hφ, hxφ⟩ := htraj x fun t _ => (hx t).hasDerivWithinAt
