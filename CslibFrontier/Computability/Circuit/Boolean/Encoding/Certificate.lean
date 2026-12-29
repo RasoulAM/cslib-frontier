@@ -22,7 +22,8 @@ import Mathlib.Data.List.GetD
 
 A verifier that guesses a circuit reads it from a certificate of a fixed length. This file fixes
 such a format for De Morgan circuits with `n` inputs, one output and at most `s` gates, of length
-`certLength n s`, monotone in the number of inputs (`certLength_mono_left`) and at most
+`certLength n s`, monotone in the number of inputs and in the number of gates (`certLength_mono`,
+`certLength_mono_left`) and at most
 `3 (n + s + 1) ^ 2` (`certLength_le_three_mul_sq`). Wire numbers are below `w = n + s` and are
 written in unary in fields of `w` bits (`unaryField`); an operation takes three bits (`Op.bits`).
 A certificate lists the number of gates in a field of `s` bits, the output wire, and then `s` rows
@@ -49,7 +50,8 @@ De Morgan polynomial-time certificate (`Cslib.Circuits.Boolean.computableInPolyT
 
 ## Main results
 
-* `Cslib.Circuits.Boolean.certLength_mono_left`: certificate length is monotone in the input count.
+* `Cslib.Circuits.Boolean.certLength_mono`: certificate length is monotone in the input count and
+  in the gate budget; `Cslib.Circuits.Boolean.certLength_mono_left` in the input count alone.
 * `Cslib.Circuits.Boolean.certLength_le_three_mul_sq`: certificate length is at most
   `3 (n + s + 1) ^ 2`.
 * `Cslib.Circuits.Boolean.length_certificate`: certificates have length `certLength n s`.
@@ -167,10 +169,15 @@ private theorem readRow_gateRow {width : ℕ} {g : Op × List ℕ}
 /-- The length of the certificates of circuits with `n` inputs and at most `s` gates. -/
 def certLength (n s : ℕ) : ℕ := s + (n + s) + s * (3 + 2 * (n + s))
 
-/-- Certificate length is monotone in the number of inputs. -/
-theorem certLength_mono_left {m n : ℕ} (h : m ≤ n) (s : ℕ) : certLength m s ≤ certLength n s := by
+/-- Certificate length is monotone in the number of inputs and in the gate budget. -/
+theorem certLength_mono {m₁ m₂ s₁ s₂ : ℕ} (hm : m₁ ≤ m₂) (hs : s₁ ≤ s₂) :
+    certLength m₁ s₁ ≤ certLength m₂ s₂ := by
   unfold certLength
   gcongr
+
+/-- Certificate length is monotone in the number of inputs. -/
+theorem certLength_mono_left {m n : ℕ} (h : m ≤ n) (s : ℕ) : certLength m s ≤ certLength n s :=
+  certLength_mono h le_rfl
 
 /-- The certificate length is at most `3 (n + s + 1) ^ 2`. -/
 theorem certLength_le_three_mul_sq (n s : ℕ) : certLength n s ≤ 3 * (n + s + 1) ^ 2 := by
