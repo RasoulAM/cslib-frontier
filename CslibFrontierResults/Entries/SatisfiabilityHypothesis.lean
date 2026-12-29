@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSetCover
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSP
 import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSPAmplified
+import CslibFrontier.Computability.Complexity.FineGrained.GapTwoCSPRegular
 import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
@@ -606,6 +607,23 @@ register_result "sh-gap-two-csp-amplified" where
     Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
     solvers cannot run in time 2^O((k + 1)^p) times a polynomial in the input encoding length \
     for 0 < p < 1, whether k counts the listed constraints or the declared vertices."
+
+register_result "sh-gap-two-csp-regular" where
+  title := "Regular 128-label gap 2-CSP lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapTwoCSP_regular_power_lower_bounds]
+  scope := "For well-formed 128-label constraint graphs with 1 + 2 · 257^12 incoming and \
+    outgoing occurrences per declared vertex, distinguish satisfiable instances from those of \
+    value at most 1 − 1/(2 · (1 + 2 · 257^12) · 2^61). Under SH and randomized SH respectively, \
+    deterministic and bounded-error seeded multitape solvers cannot run in time \
+    2^O((m + 1)^p) times a polynomial in the input encoding length for 0 < p < 1, where m \
+    counts the listed constraints."
 
 register_result "sh-max-two-csp-amplified-search-approximation" where
   title := "Amplified 128-label Max 2-CSP search lower bounds under SH and randomized SH"
