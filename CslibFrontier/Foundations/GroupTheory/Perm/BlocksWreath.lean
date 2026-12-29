@@ -31,9 +31,10 @@ remains open under issue #11385.
 
 1. **Block systems and primitivity** ([DixonMortimer1996]):
    characterization of preprimitivity on `MulAction.orbit G B` via block maximality
-   (`isPreprimitive_blockOrbit_iff_maximal`) and existence of a maximal proper block giving a
-   nontrivial preprimitive quotient action (`exists_primitive_block`), using Mathlib's
-   `MulAction.toPermHom G (MulAction.orbit G B)` directly.
+   (`isPreprimitive_blockOrbit_iff_maximal`), equivariant transport of preprimitivity to the range
+   of a permutation representation (`isPreprimitive_of_equivariant`), and existence of a maximal
+   proper block giving a nontrivial preprimitive quotient action (`exists_primitive_block`), using
+   Mathlib's `MulAction.toPermHom G (MulAction.orbit G B)` directly.
 2. **Imprimitive wreath cardinality bounds** ([DixonMortimer1996]):
    injective embedding `blockKernelEmbed` of `(MulAction.toPermHom G (MulAction.orbit G B)).ker`
    into the product of block-wise symmetric groups `(C : MulAction.orbit G B) → Equiv.Perm C`,
@@ -138,6 +139,21 @@ theorem isPreprimitive_blockOrbit_iff_maximal {G : Type*} [Group G] {α : Type*}
           (e.symm_apply_apply _)
       have hbH_top : bH = ⊤ := Subtype.ext (hmax bH.val bH.property.2 hssub)
       simpa [bH] using congrArg e hbH_top
+
+/-- Equivariant transport of preprimitivity to the range of a permutation representation: if `G`
+acts preprimitively on `α` and `e : β ≃ α` intertwines `φ : G →* Equiv.Perm β` with the `G`-action
+on `α`, then `φ.range` acts preprimitively on `β`. -/
+theorem isPreprimitive_of_equivariant {G α β : Type*} [Group G] [MulAction G α]
+    [MulAction.IsPreprimitive G α] (φ : G →* Equiv.Perm β) (e : β ≃ α)
+    (heq : ∀ (g : G) (x : β), e (φ g x) = g • e x) :
+    MulAction.IsPreprimitive φ.range β :=
+  MulAction.IsPreprimitive.of_surjective
+    (f := ({
+      toFun := e.symm
+      map_smul' := fun g a => e.symm_apply_eq.mpr
+        ((heq g (e.symm a)).trans (congrArg (g • ·) (e.apply_symm_apply a))).symm
+    } : α →ₑ[φ.rangeRestrict] β))
+    e.symm.surjective
 
 /-- Every pretransitive action on a nontrivial finite type admits a proper nonempty block `B`
 whose orbit is nontrivial and carries a preprimitive `G`-action. -/
