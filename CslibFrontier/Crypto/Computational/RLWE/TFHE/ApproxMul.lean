@@ -47,13 +47,17 @@ product, CMux, `n`-step blind rotation, and programmable bootstrapping (backgrou
 
 ## Scope
 
-All seven core definitions are `@[expose]` and `100%` computable (`0` `noncomputable` definitions);
-only the `ℝ`/`ℂ` bridge theorems reference `round`, `CKKS.embedInt`, and
-`CKKS.canonicalEmbedRealEquiv`. `approxPBS` shares `let ct' := lweModSwitch (2 * d) ct` once, and
-`approxBlindRotate` is total at `d = 0` (`approxPBS` requires `[NeZero d]`). Under direct
-call-by-value evaluation, separate `.mask`/`.body` sums in `approxKeySwitch` and `let` bindings
-may recompute `u` or `centerLiftPoly` terms unless memoized; no runtime operation-count claims are
-made.
+All eleven public definitions (`IsApproxNegacyclicMul`, `approxKeySwitch`, `approxKeySwitchImpl`,
+`approxRgswExtProd`, `approxRgswExtProdImpl`, `approxRgswCMux`, `approxRgswCMuxImpl`,
+`approxBlindRotate`, `approxBlindRotateImpl`, `approxPBS`, `approxPBSNoiseBound`) are `100%`
+computable (`0` `noncomputable` definitions); the seven specification definitions are `@[expose]`,
+while `approxKeySwitchImpl`, `approxRgswExtProdImpl`, `approxRgswCMuxImpl`, and
+`approxBlindRotateImpl` provide `Vector`-materialized `@[csimp]` compiler replacements that
+tabulate ciphertext polynomials, base-`2 ^ b` gadget digits, center-lifted key entries, and
+accumulators into flat `Vector` buffers between steps. Only the `ℝ`/`ℂ` bridge theorems reference
+`round`, `CKKS.embedInt`, and `CKKS.canonicalEmbedRealEquiv`. `approxPBS` shares
+`let ct' := lweModSwitch (2 * d) ct` once, and `approxBlindRotate` is total at `d = 0`
+(`approxPBS` requires `[NeZero d]`).
 
 Formalizing a concrete IEEE-754 radix-2 Cooley–Tukey butterfly loop and subnormal/overflow machine
 semantics (producing a specific `γ` for a fixed implementation), probabilistic/sub-Gaussian noise
@@ -67,12 +71,18 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.IsApproxNegacyclicMul`: worst-case `ℓ_∞` rounding-error contract for an
   approximate integer negacyclic multiplier on bounded inputs.
-* `Cslib.Crypto.RLWE.TFHE.approxKeySwitch`: RLWE key-switching via `centerLiftPoly` and a supplied
-  approximate multiplier `mul`.
-* `Cslib.Crypto.RLWE.TFHE.approxRgswExtProd`: RGSW external product built from two
-  `approxKeySwitch` calls, matching `rgswExternalProduct`.
-* `Cslib.Crypto.RLWE.TFHE.approxRgswCMux`: homomorphic CMux gate using `approxRgswExtProd`.
-* `Cslib.Crypto.RLWE.TFHE.approxBlindRotate`: `n`-step `approxRgswCMux` blind rotation.
+* `Cslib.Crypto.RLWE.TFHE.approxKeySwitch`, `Cslib.Crypto.RLWE.TFHE.approxKeySwitchImpl`: RLWE
+  key-switching via `centerLiftPoly` and a supplied approximate multiplier `mul`, and its
+  `Vector`-backed `@[csimp]` compiler implementation.
+* `Cslib.Crypto.RLWE.TFHE.approxRgswExtProd`, `Cslib.Crypto.RLWE.TFHE.approxRgswExtProdImpl`:
+  RGSW external product built from two `approxKeySwitch` calls, matching `rgswExternalProduct`,
+  and its `Vector`-backed `@[csimp]` compiler implementation.
+* `Cslib.Crypto.RLWE.TFHE.approxRgswCMux`, `Cslib.Crypto.RLWE.TFHE.approxRgswCMuxImpl`:
+  homomorphic CMux gate using `approxRgswExtProd` and its `Vector`-backed `@[csimp]` compiler
+  implementation.
+* `Cslib.Crypto.RLWE.TFHE.approxBlindRotate`, `Cslib.Crypto.RLWE.TFHE.approxBlindRotateImpl`:
+  `n`-step `approxRgswCMux` blind rotation and its `Vector`-backed `@[csimp]` compiler
+  implementation.
 * `Cslib.Crypto.RLWE.TFHE.approxPBS`: programmable bootstrapping using `approxBlindRotate`
   (interface lemma: `Cslib.Crypto.RLWE.TFHE.approxPBS_mul_eq_pbs` at `mul = (· * ·)`).
 * `Cslib.Crypto.RLWE.TFHE.approxPBSNoiseBound`: `pbsNoiseBound` plus the additive FFT rounding
@@ -86,6 +96,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.abs_round_ifft_perturbation_le`: for `d = 2 ^ m` (`1 ≤ m`), bounds
   rounded inverse canonical-embedding error by `γ * d ^ 2 * B_x * B_y + 1 / 2` under relative
   spectral perturbation `γ`.
+* `Cslib.Crypto.RLWE.TFHE.approxKeySwitch_eq_approxKeySwitchImpl`,
+  `Cslib.Crypto.RLWE.TFHE.approxRgswExtProd_eq_approxRgswExtProdImpl`,
+  `Cslib.Crypto.RLWE.TFHE.approxRgswCMux_eq_approxRgswCMuxImpl`,
+  `Cslib.Crypto.RLWE.TFHE.approxBlindRotate_eq_approxBlindRotateImpl`: `@[csimp]`
+  compiler-replacement equalities to the materialized `Vector`-backed implementations.
 * `Cslib.Crypto.RLWE.TFHE.phase_approxKeySwitch_sub`: `approxKeySwitch` differs from `keySwitch` in
   phase by additive integer error at most `ℓ * (1 + d * B_S) * B_err`.
 * `Cslib.Crypto.RLWE.TFHE.phase_approxRgswExtProd`: `approxRgswExtProd` differs from
@@ -216,6 +231,134 @@ integer multiplier `mul`. Matches `RLWE.keySwitch` when `mul = (· * ·)`. -/
   { mask := -∑ j : Fin ℓ, castPoly (mul (u j) (centerLiftPoly (ksk.entries j).mask))
     body := ct.body - ∑ j : Fin ℓ, castPoly (mul (u j) (centerLiftPoly (ksk.entries j).body)) }
 
+private def approxDecompAccum {d q : ℕ} (b ℓ : ℕ) (sub : Bool)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (entries : Fin ℓ → Ciphertext d q) (src : Vector (ZMod q) d)
+    (init : Vector (ZMod q) d × Vector (ZMod q) d) :
+    Vector (ZMod q) d × Vector (ZMod q) d :=
+  let maskB := 2 ^ b - 1
+  Fin.foldl ℓ (fun acc j =>
+    let shift := j.val * b
+    let uVec : Vector ℤ d :=
+      Vector.ofFn fun i : Fin d => (((src[i.val].val >>> shift) &&& maskB : ℕ) : ℤ)
+    let uPoly : Negacyclic ℤ d := Negacyclic.ofCoeffs fun i => uVec[i.val]
+    let entry := entries j
+    let kmPoly := materializePoly (centerLiftPoly entry.mask)
+    let kbPoly := materializePoly (centerLiftPoly entry.body)
+    let pm : Vector ℤ d := Vector.ofFn (mul uPoly kmPoly).coeffs
+    let pb : Vector ℤ d := Vector.ofFn (mul uPoly kbPoly).coeffs
+    if sub then
+      (Vector.ofFn fun i : Fin d => acc.1[i.val] - (pm[i.val] : ZMod q),
+       Vector.ofFn fun i : Fin d => acc.2[i.val] - (pb[i.val] : ZMod q))
+    else
+      (Vector.ofFn fun i : Fin d => acc.1[i.val] + (pm[i.val] : ZMod q),
+       Vector.ofFn fun i : Fin d => acc.2[i.val] + (pb[i.val] : ZMod q)))
+    init
+
+private theorem approxDecompAccum_eq {d q : ℕ} (b ℓ : ℕ) (sub : Bool)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (entries : Fin ℓ → Ciphertext d q) (src : Vector (ZMod q) d)
+    (init : Vector (ZMod q) d × Vector (ZMod q) d) :
+    let res := approxDecompAccum b ℓ sub mul entries src init
+    let u := polyDecomp b ℓ (Negacyclic.ofCoeffs fun i => src[i.val])
+    let sM := ∑ j : Fin ℓ, castPoly (mul (u j) (centerLiftPoly (entries j).mask))
+    let sB := ∑ j : Fin ℓ, castPoly (mul (u j) (centerLiftPoly (entries j).body))
+    (Negacyclic.ofCoeffs fun i => res.1[i.val]) =
+      (if sub then (Negacyclic.ofCoeffs fun i => init.1[i.val]) - sM
+       else (Negacyclic.ofCoeffs fun i => init.1[i.val]) + sM) ∧
+    (Negacyclic.ofCoeffs fun i => res.2[i.val]) =
+      (if sub then (Negacyclic.ofCoeffs fun i => init.2[i.val]) - sB
+       else (Negacyclic.ofCoeffs fun i => init.2[i.val]) + sB) := by
+  induction ℓ with
+  | zero =>
+    cases sub <;> simp only [approxDecompAccum, Fin.foldl_zero, Fin.sum_univ_zero, sub_zero,
+      add_zero, Bool.false_eq_true, ↓reduceIte, and_self]
+  | succ k ih =>
+    have hu : (Negacyclic.ofCoeffs fun i : Fin d =>
+        (Vector.ofFn fun i : Fin d =>
+          (((src[i.val].val >>> (k * b)) &&& (2 ^ b - 1) : ℕ) : ℤ))[i.val]) =
+        polyDecomp b (k + 1) (Negacyclic.ofCoeffs fun i => src[i.val]) (Fin.last k) := by
+      ext i
+      simp only [Vector.getElem_ofFn, coeffs_polyDecomp, Fin.val_last,
+        Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod]
+    have hprev := ih (fun j => entries j.castSucc)
+    have hfold : approxDecompAccum b (k + 1) sub mul entries src init =
+        let acc := approxDecompAccum b k sub mul (fun j => entries j.castSucc) src init
+        let uVec : Vector ℤ d :=
+          Vector.ofFn fun i : Fin d => (((src[i.val].val >>> (k * b)) &&& (2 ^ b - 1) : ℕ) : ℤ)
+        let uPoly : Negacyclic ℤ d := Negacyclic.ofCoeffs fun i => uVec[i.val]
+        let entry := entries (Fin.last k)
+        let pm : Vector ℤ d :=
+          Vector.ofFn (mul uPoly (materializePoly (centerLiftPoly entry.mask))).coeffs
+        let pb : Vector ℤ d :=
+          Vector.ofFn (mul uPoly (materializePoly (centerLiftPoly entry.body))).coeffs
+        if sub then
+          (Vector.ofFn fun i : Fin d => acc.1[i.val] - (pm[i.val] : ZMod q),
+           Vector.ofFn fun i : Fin d => acc.2[i.val] - (pb[i.val] : ZMod q))
+        else
+          (Vector.ofFn fun i : Fin d => acc.1[i.val] + (pm[i.val] : ZMod q),
+           Vector.ofFn fun i : Fin d => acc.2[i.val] + (pb[i.val] : ZMod q)) := by
+      rw [approxDecompAccum, Fin.foldl_succ_last]
+      rfl
+    dsimp only at hprev ⊢
+    rw [hfold]
+    dsimp only
+    rw [hu, materializePoly_eq, materializePoly_eq]
+    cases sub
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hprev ⊢
+      constructor <;> ext i
+      · have hmi := congrArg (fun p => p.coeffs i) hprev.1
+        simp only [Vector.getElem_ofFn, Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_sum,
+          Finset.sum_apply, coeffs_mapPoly, Int.coe_castRingHom] at hmi ⊢
+        rw [hmi, Fin.sum_univ_castSucc, add_assoc]
+        rfl
+      · have hbi := congrArg (fun p => p.coeffs i) hprev.2
+        simp only [Vector.getElem_ofFn, Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_sum,
+          Finset.sum_apply, coeffs_mapPoly, Int.coe_castRingHom] at hbi ⊢
+        rw [hbi, Fin.sum_univ_castSucc, add_assoc]
+        rfl
+    · simp only [↓reduceIte] at hprev ⊢
+      constructor <;> ext i
+      · have hmi := congrArg (fun p => p.coeffs i) hprev.1
+        simp only [Vector.getElem_ofFn, Negacyclic.coeffs_sub, Pi.sub_apply, Negacyclic.coeffs_sum,
+          Finset.sum_apply, coeffs_mapPoly, Int.coe_castRingHom] at hmi ⊢
+        rw [hmi, Fin.sum_univ_castSucc, sub_add_eq_sub_sub]
+        rfl
+      · have hbi := congrArg (fun p => p.coeffs i) hprev.2
+        simp only [Vector.getElem_ofFn, Negacyclic.coeffs_sub, Pi.sub_apply, Negacyclic.coeffs_sum,
+          Finset.sum_apply, coeffs_mapPoly, Int.coe_castRingHom] at hbi ⊢
+        rw [hbi, Fin.sum_univ_castSucc, sub_add_eq_sub_sub]
+        rfl
+
+private theorem ofCoeffs_replicate_zero {d q : ℕ} :
+    (Negacyclic.ofCoeffs fun i : Fin d => (Vector.replicate d (0 : ZMod q))[i.val]) = 0 := by
+  ext i
+  simp only [Vector.getElem_replicate, Negacyclic.coeffs_zero, Pi.zero_apply]
+
+/-- Materialized `Vector`-backed compiler implementation of `approxKeySwitch`: tabulates `ct.mask`,
+`ct.body`, each base-`2 ^ b` digit polynomial, each center-lifted key entry, and the running
+`(mask, body)` accumulators into flat `Vector` buffers once per call. -/
+def approxKeySwitchImpl {d q : ℕ} (b ℓ : ℕ)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
+  let res := approxDecompAccum b ℓ true mul ksk.entries
+    (Vector.ofFn ct.mask.coeffs) (Vector.replicate d 0, Vector.ofFn ct.body.coeffs)
+  ⟨Negacyclic.ofCoeffs fun i => res.1[i.val], Negacyclic.ofCoeffs fun i => res.2[i.val]⟩
+
+/-- Compiled code replaces `approxKeySwitch` with `approxKeySwitchImpl`, preventing unmaterialized
+`Negacyclic` closure accumulation across chained key-switches. -/
+@[csimp] theorem approxKeySwitch_eq_approxKeySwitchImpl :
+    @approxKeySwitch = @approxKeySwitchImpl := by
+  funext d q b ℓ mul ksk ct
+  have h := approxDecompAccum_eq b ℓ true mul ksk.entries
+    (Vector.ofFn ct.mask.coeffs) (Vector.replicate d 0, Vector.ofFn ct.body.coeffs)
+  have hm : (Negacyclic.ofCoeffs fun i => (Vector.ofFn ct.mask.coeffs)[i.val]) = ct.mask :=
+    materializePoly_eq _
+  have hb : (Negacyclic.ofCoeffs fun i => (Vector.ofFn ct.body.coeffs)[i.val]) = ct.body :=
+    materializePoly_eq _
+  simp only [↓reduceIte, hm, hb, ofCoeffs_replicate_zero, zero_sub] at h
+  exact Ciphertext.ext h.1.symm h.2.symm
+
 /-- Approximate RGSW external product built from two `approxKeySwitch` calls, matching
 `RLWE.rgswExternalProduct` when `mul = (· * ·)`. -/
 @[expose] def approxRgswExtProd {d q : ℕ} (b ℓ : ℕ)
@@ -224,11 +367,89 @@ integer multiplier `mul`. Matches `RLWE.keySwitch` when `mul = (· * ·)`. -/
   -approxKeySwitch b ℓ mul ⟨C.maskPart⟩ ⟨ct.mask, 0⟩ +
     -approxKeySwitch b ℓ mul ⟨C.bodyPart⟩ ⟨ct.body, 0⟩
 
+/-- Materialized `Vector`-backed compiler implementation of `approxRgswExtProd`: tabulates
+`ct.mask`, `ct.body`, their base-`2 ^ b` digits, each center-lifted RGSW entry, and the running
+`(mask, body)` accumulators into flat `Vector` buffers once per call. -/
+def approxRgswExtProdImpl {d q : ℕ} (b ℓ : ℕ)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (C : RGSWCiphertext d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
+  let acc₁ := approxDecompAccum b ℓ false mul C.maskPart
+    (Vector.ofFn ct.mask.coeffs) (Vector.replicate d 0, Vector.replicate d 0)
+  let acc₂ := approxDecompAccum b ℓ false mul C.bodyPart
+    (Vector.ofFn ct.body.coeffs) acc₁
+  ⟨Negacyclic.ofCoeffs fun i => acc₂.1[i.val], Negacyclic.ofCoeffs fun i => acc₂.2[i.val]⟩
+
+/-- Compiled code replaces `approxRgswExtProd` with `approxRgswExtProdImpl`, preventing
+unmaterialized `Negacyclic` closure accumulation across chained external products. -/
+@[csimp] theorem approxRgswExtProd_eq_approxRgswExtProdImpl :
+    @approxRgswExtProd = @approxRgswExtProdImpl := by
+  funext d q b ℓ mul C ct
+  have h₁ := approxDecompAccum_eq b ℓ false mul C.maskPart
+    (Vector.ofFn ct.mask.coeffs) (Vector.replicate d 0, Vector.replicate d 0)
+  have h₂ := approxDecompAccum_eq b ℓ false mul C.bodyPart
+    (Vector.ofFn ct.body.coeffs)
+    (approxDecompAccum b ℓ false mul C.maskPart
+      (Vector.ofFn ct.mask.coeffs) (Vector.replicate d 0, Vector.replicate d 0))
+  have hm : (Negacyclic.ofCoeffs fun i => (Vector.ofFn ct.mask.coeffs)[i.val]) = ct.mask :=
+    materializePoly_eq _
+  have hb : (Negacyclic.ofCoeffs fun i => (Vector.ofFn ct.body.coeffs)[i.val]) = ct.body :=
+    materializePoly_eq _
+  simp only [Bool.false_eq_true, ↓reduceIte, hm, hb, ofCoeffs_replicate_zero, zero_add] at h₁ h₂
+  apply Ciphertext.ext
+  · simp only [approxRgswExtProd, approxKeySwitch, Ciphertext.mask_add, Ciphertext.mask_neg,
+      neg_neg, approxRgswExtProdImpl, h₂.1, h₁.1]
+  · simp only [approxRgswExtProd, approxKeySwitch, Ciphertext.body_add, Ciphertext.body_neg,
+      zero_sub, neg_neg, approxRgswExtProdImpl, h₂.2, h₁.2]
+
 /-- Approximate homomorphic CMux gate: `ct₀ + approxRgswExtProd b ℓ mul C (ct₁ - ct₀)`. -/
 @[expose] def approxRgswCMux {d q : ℕ} (b ℓ : ℕ)
     (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
     (C : RGSWCiphertext d q ℓ) (ct₀ ct₁ : Ciphertext d q) : Ciphertext d q :=
   ct₀ + approxRgswExtProd b ℓ mul C (ct₁ - ct₀)
+
+/-- Materialized `Vector`-backed compiler implementation of `approxRgswCMux`: tabulates `ct₀`,
+`ct₁ - ct₀`, the base-`2 ^ b` gadget digits, each center-lifted RGSW entry, and the output
+ciphertext into flat `Vector` buffers once per call. -/
+def approxRgswCMuxImpl {d q : ℕ} (b ℓ : ℕ)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (C : RGSWCiphertext d q ℓ) (ct₀ ct₁ : Ciphertext d q) : Ciphertext d q :=
+  let m₀ := Vector.ofFn ct₀.mask.coeffs
+  let b₀ := Vector.ofFn ct₀.body.coeffs
+  let dm := Vector.ofFn fun i : Fin d => ct₁.mask.coeffs i - m₀[i.val]
+  let db := Vector.ofFn fun i : Fin d => ct₁.body.coeffs i - b₀[i.val]
+  let acc₁ := approxDecompAccum b ℓ false mul C.maskPart dm (m₀, b₀)
+  let acc₂ := approxDecompAccum b ℓ false mul C.bodyPart db acc₁
+  ⟨Negacyclic.ofCoeffs fun i => acc₂.1[i.val], Negacyclic.ofCoeffs fun i => acc₂.2[i.val]⟩
+
+/-- Compiled code replaces `approxRgswCMux` with `approxRgswCMuxImpl`, materializing intermediate
+difference and output polynomials into flat `Vector` buffers. -/
+@[csimp] theorem approxRgswCMux_eq_approxRgswCMuxImpl :
+    @approxRgswCMux = @approxRgswCMuxImpl := by
+  funext d q b ℓ mul C ct₀ ct₁
+  let m₀ := Vector.ofFn ct₀.mask.coeffs
+  let b₀ := Vector.ofFn ct₀.body.coeffs
+  let dm := Vector.ofFn fun i : Fin d => ct₁.mask.coeffs i - m₀[i.val]
+  let db := Vector.ofFn fun i : Fin d => ct₁.body.coeffs i - b₀[i.val]
+  have h₁ := approxDecompAccum_eq b ℓ false mul C.maskPart dm (m₀, b₀)
+  have h₂ := approxDecompAccum_eq b ℓ false mul C.bodyPart db
+    (approxDecompAccum b ℓ false mul C.maskPart dm (m₀, b₀))
+  have hm₀ : (Negacyclic.ofCoeffs fun i => m₀[i.val]) = ct₀.mask := materializePoly_eq _
+  have hb₀ : (Negacyclic.ofCoeffs fun i => b₀[i.val]) = ct₀.body := materializePoly_eq _
+  have hdm : (Negacyclic.ofCoeffs fun i => dm[i.val]) = ct₁.mask - ct₀.mask := by
+    ext i
+    simp only [dm, m₀, Vector.getElem_ofFn, Negacyclic.coeffs_sub, Pi.sub_apply]
+  have hdb : (Negacyclic.ofCoeffs fun i => db[i.val]) = ct₁.body - ct₀.body := by
+    ext i
+    simp only [db, b₀, Vector.getElem_ofFn, Negacyclic.coeffs_sub, Pi.sub_apply]
+  simp only [Bool.false_eq_true, ↓reduceIte, hm₀, hb₀, hdm, hdb] at h₁ h₂
+  dsimp only [dm, db, m₀, b₀] at h₁ h₂
+  apply Ciphertext.ext
+  · simp only [approxRgswCMux, approxRgswExtProd, approxKeySwitch, Ciphertext.mask_add,
+      Ciphertext.mask_sub, Ciphertext.body_sub, Ciphertext.mask_neg, neg_neg,
+      approxRgswCMuxImpl, h₂.1, h₁.1, add_assoc]
+  · simp only [approxRgswCMux, approxRgswExtProd, approxKeySwitch, Ciphertext.body_add,
+      Ciphertext.mask_sub, Ciphertext.body_sub, Ciphertext.body_neg, zero_sub, neg_neg,
+      approxRgswCMuxImpl, h₂.2, h₁.2, add_assoc]
 
 /-- `approxKeySwitch` differs in phase from exact `keySwitch` by an additive integer error of
 magnitude at most `ℓ * (1 + d * B_S) * B_err`. -/
@@ -344,6 +565,68 @@ theorem phase_approxRgswCMux_bool {d q ℓ B_rgsw B_S B_err : ℕ} [NeZero q] (b
     (bk : Fin n → RGSWCiphertext d q ℓ) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
     (tv : Negacyclic (ZMod q) d) : Ciphertext d q :=
   blindRotateAccWith (fun i => approxRgswCMux b_g ℓ mul (bk i)) a b ⟨0, tv⟩
+
+private def rotatePoly {d q : ℕ} (e : ℕ) (p : Negacyclic (ZMod q) d) : Negacyclic (ZMod q) d :=
+  let rem := e % d
+  let flip := (e / d) % 2 == 1
+  let out : Vector (ZMod q) d := Vector.ofFn fun i : Fin d =>
+    if h : rem ≤ i.val then
+      let c := p.coeffs ⟨i.val - rem, by omega⟩
+      if flip then -c else c
+    else
+      let c := p.coeffs ⟨d + i.val - rem, by
+        have := Nat.mod_lt e (Nat.zero_lt_of_lt i.isLt)
+        omega⟩
+      if flip then c else -c
+  Negacyclic.ofCoeffs fun i => out[i.val]
+
+private theorem rotatePoly_eq {d q : ℕ} (e : ℕ) (p : Negacyclic (ZMod q) d) :
+    rotatePoly e p = negacyclicMonomial e * p := by
+  ext i
+  rw [coeffs_negacyclicMonomial_mul]
+  simp only [rotatePoly, Vector.getElem_ofFn]
+  have hpow (k : ℕ) : (-1 : ZMod q) ^ k = if k % 2 == 1 then -1 else 1 := by
+    rcases Nat.even_or_odd k with ⟨m, rfl⟩ | ⟨m, rfl⟩
+    · simp only [show (m + m) % 2 = 0 by omega, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte,
+        Even.neg_one_pow ⟨m, rfl⟩]
+    · simp only [show (2 * m + 1) % 2 = 1 by omega, beq_self_eq_true, ↓reduceIte,
+        Odd.neg_one_pow ⟨m, rfl⟩]
+  by_cases hrem : e % d ≤ i.val <;> cases hflip : ((e / d) % 2 == 1)
+  · simp only [hrem, hflip, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte, add_zero, hpow, one_mul]
+  · simp only [hrem, hflip, ↓reduceDIte, ↓reduceIte, add_zero, hpow, neg_one_mul]
+  · have hodd : ((e / d + 1) % 2 == 1) = true := by
+      simp only [beq_eq_false_iff_ne, ne_eq] at hflip
+      simp only [beq_iff_eq]
+      omega
+    simp only [hrem, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte, hpow, hodd, neg_one_mul]
+  · have hev : ((e / d + 1) % 2 == 1) = false := by
+      simp only [beq_iff_eq] at hflip
+      simp only [beq_eq_false_iff_ne, ne_eq]
+      omega
+    simp only [hrem, ↓reduceDIte, ↓reduceIte, hpow, hev, Bool.false_eq_true, one_mul]
+
+/-- Materialized `Vector`-backed compiler implementation of `approxBlindRotate`: tabulates the
+initial rotated accumulator, each step's `O(d)` monomial-rotated candidate, and each
+`approxRgswCMuxImpl` output into flat `Vector (ZMod q) d` buffers between steps. -/
+def approxBlindRotateImpl {d q ℓ n : ℕ} (b_g : ℕ)
+    (mul : Negacyclic ℤ d → Negacyclic ℤ d → Negacyclic ℤ d)
+    (bk : Fin n → RGSWCiphertext d q ℓ) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
+    (tv : Negacyclic (ZMod q) d) : Ciphertext d q :=
+  let init : Ciphertext d q := ⟨0, rotatePoly (2 * d - b.val) tv⟩
+  Fin.foldl n
+    (fun acc i =>
+      let e := (a i).val
+      let accRot : Ciphertext d q := ⟨rotatePoly e acc.mask, rotatePoly e acc.body⟩
+      approxRgswCMuxImpl b_g ℓ mul (bk i) acc accRot)
+    init
+
+/-- Compiled code replaces `approxBlindRotate` with `approxBlindRotateImpl`, materializing
+accumulator coefficients into flat `Vector (ZMod q) d` buffers between steps. -/
+@[csimp] theorem approxBlindRotate_eq_approxBlindRotateImpl :
+    @approxBlindRotate = @approxBlindRotateImpl := by
+  funext d q ℓ n b_g mul bk a b tv
+  simp only [approxBlindRotate, blindRotateAccWith_eq, approxBlindRotateImpl,
+    ← approxRgswCMux_eq_approxRgswCMuxImpl, rotatePoly_eq, Ciphertext.mulConst, mul_zero]
 
 /-- Approximate TFHE programmable bootstrapping (`approxPBS`): shares
 `let ct' := lweModSwitch (2 * d) ct`, runs `approxBlindRotate`, sample-extracts coefficient `0`,
