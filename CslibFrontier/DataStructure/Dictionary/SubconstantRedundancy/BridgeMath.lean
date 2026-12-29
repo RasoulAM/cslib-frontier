@@ -45,6 +45,8 @@ and `SubtreeRebuild` under `#5349`):
 
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.primCoordAt_one_snd_eq`: level-`1`
   primitive coordinates are independent of the `SeedAssignment`.
+* `levelCoordEquiv_of_primCoordAt_one`: level-`j` (`1 ≤ j ≤ depth`) coordinate congruence across
+  two seed assignments agreeing at all levels `j ≥ 1` for keys sharing a level-`1` `primCoordAt`.
 * `card_primSetAt_one_filter_eq`: filtered level-`1` `primSetAt` cardinality counts filtered keys
   routed to `u`.
 * `log_n_ge_2560000`, `canonical_nFloor_one_bounds`: canonical `Nat.log 2 n` floor and two-sided
@@ -151,6 +153,52 @@ theorem primSetAt_one_map_liftPrimOne (A : Finset (P.PrimId 1)) :
     fun hp => ⟨liftPrimOne seeds u p, ⟨⟨p, hp, rfl⟩, congrArg Prod.fst (hc p)⟩, by grind⟩⟩
 
 end PrimOne
+
+/-- Two keys sharing the same level-`1` `primCoordAt` under seed assignments `s₁` and `s₂` that
+agree on every seed at levels `1 ≤ j ≤ P.depth` (possibly differing at level `0`) receive the same
+`levelCoordEquiv` at every level `1 ≤ j ≤ P.depth`. -/
+theorem levelCoordEquiv_of_primCoordAt_one {P : TreeSchedule} {s₁ s₂ : P.SeedAssignment}
+    (hs : ∀ j (hj : j ≤ P.depth), 1 ≤ j → ∀ v, s₁.seed j hj v = s₂.seed j hj v)
+    {x₁ x₂ : Fin P.paddedUniv}
+    (hp : s₁.primCoordAt 1 (Nat.one_le_of_lt P.two_le_depth) x₁ =
+      s₂.primCoordAt 1 (Nat.one_le_of_lt P.two_le_depth) x₂) :
+    ∀ j (h1 : 1 ≤ j) (hj : j ≤ P.depth),
+      s₁.levelCoordEquiv j h1 hj x₁ = s₂.levelCoordEquiv j h1 hj x₂ := by
+  intro j
+  induction j with
+  | zero =>
+    intro h1
+    omega
+  | succ m ih =>
+    intro h1 hj
+    cases m with
+    | zero =>
+      rw [s₁.levelCoordEquiv_one, s₂.levelCoordEquiv_one, s₁.levelOneCoordEquiv_apply,
+        s₂.levelOneCoordEquiv_apply, ← s₁.primCoordAt_one hj, ← s₂.primCoordAt_one hj, hp,
+        s₁.primOneToCoordOneEquiv_apply, s₂.primOneToCoordOneEquiv_apply, hs 1 hj le_rfl]
+    | succ k =>
+      have h1m : 1 ≤ k + 1 := Nat.succ_pos k
+      have hm : k + 1 < P.depth := hj
+      rw [s₁.levelCoordEquiv_succ h1m hm, s₂.levelCoordEquiv_succ h1m hm, Equiv.trans_apply,
+        Equiv.trans_apply, ih h1m hm.le, s₁.stepCoordEquiv_apply, s₂.stepCoordEquiv_apply]
+      set cd := s₂.levelCoordEquiv (k + 1) h1m hm.le x₂
+      rw [TreeSchedule.SeedAssignment.routeIdToPrimEquiv_congr h1m hm (cd.node, cd.id)
+        (hs (k + 1) hm.le h1m _)]
+      let pn := s₂.routeIdToPrimEquiv h1m hm (cd.node, cd.id)
+      have hps : s₁.primSuccToIdRemEquiv h1m hm pn = s₂.primSuccToIdRemEquiv h1m hm pn := by
+        have ha1 := s₁.primSuccToIdRemEquiv_apply h1m hm pn
+        have ha2 := s₂.primSuccToIdRemEquiv_apply h1m hm pn
+        rcases hq1 : s₁.primSuccToIdRemEquiv h1m hm pn with ⟨u1, i1, r1⟩
+        rcases hq2 : s₂.primSuccToIdRemEquiv h1m hm pn with ⟨u2, i2, r2⟩
+        rw [hq1] at ha1
+        rw [hq2] at ha2
+        obtain ⟨hu1, hi1, hr1⟩ := ha1
+        obtain ⟨hu2, hi2, hr2⟩ := ha2
+        refine Prod.ext (hu1.trans hu2.symm) (Prod.ext ?_ (Fin.ext (hr1.trans hr2.symm)))
+        rw [hi1, hi2, hs (k + 2) hj (by omega)]
+      dsimp only [pn] at hps
+      dsimp only
+      rw [hps]
 
 /-- Cardinality of a filtered level-`1` `primSetAt` equals the number of keys in `S` routed to `u`
 whose seed-independent `prim1OfPaddedKey` satisfies `pred`. -/
