@@ -125,7 +125,8 @@ theorem roPrependKey_keyAppend_indistinguishableWithin
   fun _ _ _ hQ =>
     le_min (Game.advantage_le_one _ _)
       (NNReal.coe_le_coe.mp (by
-        simpa using roAdvantage_prependKey_keyAppend_le (T := T) κ L hQ))
+        simpa only [NNReal.coe_div, NNReal.coe_natCast, NNReal.coe_pow, NNReal.coe_ofNat] using
+          roAdvantage_prependKey_keyAppend_le (T := T) κ L hQ))
 
 /-- Security-parameter-indexed concrete `Game.IndistinguishableWithin` bound for
 `prependKey (encode n)` under `ROWithinFamilyQueries`. -/
@@ -184,17 +185,15 @@ theorem roWithinQueries_roKeySearchDistinguisher
     (encode : Key → X → M) (x₀ : X) (keys : List Key) (n : ℕ) :
     ROWithinQueries n keys.length (roKeySearchDistinguisher (T := T) encode x₀ keys) := by
   rw [ROWithinQueries, ROAdversary.IsOracleQueryBounded, roKeySearchDistinguisher]
-  have hq := ProbOracleComp.isCostBounded_query (spec := ROSpec X T M T)
-    (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₀)
-  have hloop : ∀ y : T, IsCostBounded (Sum.elim (fun _ => 0) (Sum.elim (fun _ => 0) (fun _ => 1)))
-      (keys.anyM fun k => do
-        let t ← ProbOracleComp.query (spec := ROSpec X T M T) (Sum.inr (encode k x₀))
-        pure (decide (t = y))) (keys.length * 1) := fun y =>
-    IsCostBounded.anyM fun k _ => by
-      have hk := ProbOracleComp.isCostBounded_query (spec := ROSpec X T M T)
-        (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inr (encode k x₀))
-      simpa using hk.bind fun t => IsCostBounded.pure (decide (t = y)) 0
-  simpa using hq.bind hloop
+  simpa only [Sum.elim_inl, Nat.zero_add, Nat.mul_one] using
+    (ProbOracleComp.isCostBounded_query (spec := ROSpec X T M T)
+      (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₀)).bind fun y =>
+    (IsCostBounded.anyM fun k _ => by
+      simpa only [Sum.elim_inr, Nat.add_zero] using
+        (ProbOracleComp.isCostBounded_query (spec := ROSpec X T M T)
+          (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inr (encode k x₀))).bind fun t =>
+          IsCostBounded.pure (decide (t = y)) 0 :
+      IsCostBounded _ (keys.anyM _) (keys.length * 1))
 
 private theorem interpret_anyM_keySearch
     {Key X M T : Type} [DecidableEq T]
@@ -207,14 +206,18 @@ private theorem interpret_anyM_keySearch
           let t ← ProbOracleComp.query (spec := ROSpec X T M T) (Sum.inr (encode k x₀))
           pure (decide (t = y))) =
         PMF.pure (decide (∃ k ∈ keys, O (encode k x₀) = y))
-  | [] => by simp
+  | [] => by
+    simp only [List.anyM_nil, OracleComp.interpret_pure, List.not_mem_nil, false_and,
+      exists_false, decide_false, rhl_inline]
   | k :: rest => by
     have ih := interpret_anyM_keySearch encode x₀ g O y rest
     simp only [List.anyM_cons, OracleComp.interpret_bind, ProbOracleComp.interpret_query,
       rhl_inline]
     by_cases h : O (encode k x₀) = y
-    · simp [h]
-    · simpa [h] using ih
+    · simp only [h, decide_true, ↓reduceIte, OracleComp.interpret_pure, List.mem_cons,
+        exists_eq_or_imp, true_or, rhl_inline]
+    · simpa only [h, decide_false, Bool.false_eq_true, ↓reduceIte, List.mem_cons,
+        exists_eq_or_imp, false_or] using ih
 
 private theorem interpret_roKeySearchDistinguisher
     {Key X M T : Type} [DecidableEq T]
@@ -237,12 +240,9 @@ private theorem iid_exists_eq_prob {T : Type} [Fintype T] [Nonempty T] [Decidabl
     ((PMF.uniformOfFintype (Fin k → T)).bind fun v =>
       PMF.pure (decide (∃ i : Fin k, v i = y))) true =
       1 - (1 - (Fintype.card T : ℝ≥0∞)⁻¹) ^ k := by
-  rw [← PMF.iid_uniformOfFintype, PMF.bind_pure_decide_apply_true]
-  have hset : {v : Fin k → T | ∃ i, v i = y} = {v : Fin k → T | ∃ i, v i ∈ ({y} : Set T)} := by
-    ext v
-    simp
-  rw [hset, PMF.toOuterMeasure_iid_exists, PMF.toOuterMeasure_apply_singleton,
-    PMF.uniformOfFintype_apply]
+  rw [← PMF.iid_uniformOfFintype, PMF.bind_pure_decide_apply_true,
+    show {v : Fin k → T | ∃ i, v i = y} = {v : Fin k → T | ∃ i, v i ∈ ({y} : Set T)} from rfl,
+    PMF.toOuterMeasure_iid_exists, PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]
 
 private theorem uniform_embedding_exists_eq_prob
     {M T : Type} [Fintype M] [DecidableEq M] [Fintype T] [Nonempty T] [DecidableEq T]
@@ -267,12 +267,13 @@ private theorem uniform_embedding_miss_eq_prob
         PMF.pure (decide (∃ i : Fin k, O (e i) = O mStar))) =
       (PMF.uniformOfFintype (Fin (k + 1) → T)).bind fun v =>
         PMF.pure (decide (∃ i : Fin k, v i.succ = v 0)) := by
-    rw [← PMF.uniformOfFintype_pi_map_comp_embedding e', PMF.bind_map]
+    rw [← PMF.uniformOfFintype_pi_map_comp_embedding e']
+    simp only [rhl_inline]
     rfl
   rw [hpull, ← PMF.iid_uniformOfFintype, PMF.iid]
   simp only [rhl_inline, Fin.cons_succ, Fin.cons_zero]
   exact PMF.bind_apply_of_forall _ fun y => by
-    simpa [PMF.iid_uniformOfFintype] using iid_exists_eq_prob k y
+    simpa only [PMF.iid_uniformOfFintype] using iid_exists_eq_prob k y
 
 private theorem advantage_uniform_bind_ite {Key : Type*} [Fintype Key] [Nonempty Key]
     [DecidableEq Key] (ideal : PMF Bool) (f : Key → PMF Bool) (S : Finset Key) (p : ℝ≥0∞)
@@ -284,16 +285,15 @@ private theorem advantage_uniform_bind_ite {Key : Type*} [Fintype Key] [Nonempty
         ((Fintype.card Key - S.card : ℕ) : ℝ≥0∞) * (Fintype.card Key : ℝ≥0∞)⁻¹ * p := by
     rw [PMF.bind_apply, tsum_fintype, ← Finset.sum_add_sum_compl S]
     have hhit : (∑ k ∈ S, (PMF.uniformOfFintype Key) k * f k true) =
-        (S.card : ℝ≥0∞) * (Fintype.card Key : ℝ≥0∞)⁻¹ := by
-      calc _ = ∑ _k ∈ S, (Fintype.card Key : ℝ≥0∞)⁻¹ :=
-            Finset.sum_congr rfl fun k hk => by simp [PMF.uniformOfFintype_apply, hf, hk]
-        _ = _ := by rw [Finset.sum_const, nsmul_eq_mul]
+        (S.card : ℝ≥0∞) * (Fintype.card Key : ℝ≥0∞)⁻¹ :=
+      (Finset.sum_congr rfl (g := fun _ => (Fintype.card Key : ℝ≥0∞)⁻¹) fun k hk => by
+        simp only [PMF.uniformOfFintype_apply, hf, hk, ↓reduceIte, mul_one]).trans
+        (by rw [Finset.sum_const, nsmul_eq_mul])
     have hmiss : (∑ k ∈ Sᶜ, (PMF.uniformOfFintype Key) k * f k true) =
-        ((Fintype.card Key - S.card : ℕ) : ℝ≥0∞) * (Fintype.card Key : ℝ≥0∞)⁻¹ * p := by
-      calc _ = ∑ _k ∈ Sᶜ, (Fintype.card Key : ℝ≥0∞)⁻¹ * p :=
-            Finset.sum_congr rfl fun k hk => by
-              simp [PMF.uniformOfFintype_apply, hf, Finset.mem_compl.mp hk]
-        _ = _ := by rw [Finset.sum_const, nsmul_eq_mul, Finset.card_compl, mul_assoc]
+        ((Fintype.card Key - S.card : ℕ) : ℝ≥0∞) * (Fintype.card Key : ℝ≥0∞)⁻¹ * p :=
+      (Finset.sum_congr rfl (g := fun _ => (Fintype.card Key : ℝ≥0∞)⁻¹ * p) fun k hk => by
+        simp only [PMF.uniformOfFintype_apply, hf, Finset.mem_compl.mp hk, ↓reduceIte]).trans
+        (by rw [Finset.sum_const, nsmul_eq_mul, Finset.card_compl, mul_assoc])
     rw [hhit, hmiss]
   have hp_top : p ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top hp
   have hcard : (Fintype.card Key : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
@@ -324,10 +324,8 @@ theorem roAdvantage_roKeySearchDistinguisher
       ((keys.length : ℝ) / (Fintype.card Key : ℝ)) *
         (1 - (Fintype.card T : ℝ)⁻¹) ^ keys.length := by
   classical
-  let e : Fin keys.length ↪ M := ⟨fun i => encode keys[i] x₀, fun i j hij => by
-    have hk : keys[i] = keys[j] := hencode hij
-    exact Fin.ext (List.Nodup.getElem_inj_iff hnd |>.mp hk)⟩
-  have he : ∀ i, e i = encode keys[i] x₀ := fun _ => rfl
+  let e : Fin keys.length ↪ M := ⟨fun i => encode keys[i] x₀, fun i j hij =>
+    Fin.ext ((List.Nodup.getElem_inj_iff hnd).mp (hencode hij))⟩
   let p_miss : ℝ≥0∞ := 1 - (1 - (Fintype.card T : ℝ≥0∞)⁻¹) ^ keys.length
   have hterm : ∀ kStar : Key,
       ((PMF.uniformOfFintype (M → T)).bind fun O =>
@@ -339,11 +337,10 @@ theorem roAdvantage_roKeySearchDistinguisher
       have hex : ∀ O : M → T,
           decide (∃ j : Fin keys.length, O (encode keys[j] x₀) = O (encode kStar x₀)) = true :=
         fun O => decide_eq_true ⟨⟨i, hi⟩, congrArg (fun k => O (encode k x₀)) hget⟩
-      simp_rw [hex]
-      simp [PMF.bind_const]
+      simp only [hex, PMF.bind_const, PMF.pure_apply_self]
     · have hmStar : ∀ i : Fin keys.length, e i ≠ encode kStar x₀ := fun i h =>
-        hk (List.mem_toFinset.mpr (hencode (he i ▸ h) ▸ List.getElem_mem i.isLt))
-      simpa [p_miss, he] using uniform_embedding_miss_eq_prob (T := T) e hmStar
+        hk (List.mem_toFinset.mpr (hencode h ▸ List.getElem_mem i.isLt))
+      exact uniform_embedding_miss_eq_prob (T := T) e hmStar
   have hp_toReal : 1 - p_miss.toReal = (1 - (Fintype.card T : ℝ)⁻¹) ^ keys.length := by
     have hT_le : (Fintype.card T : ℝ≥0∞)⁻¹ ≤ 1 :=
       ENNReal.inv_le_one.mpr (by exact_mod_cast Fintype.card_pos)
@@ -376,9 +373,9 @@ theorem not_roPrependKey_indistinguishableWithin_of_keySearch
         (fun A _ => ProbComp.eval (roRealExperiment (prependKey encode) A))
         (fun A _ => ProbComp.eval (roIdealExperiment A))
         Within ε := by
-  have ⟨n, r, hw, hlt⟩ := hadm
-  rw [← roAdvantage_roKeySearchDistinguisher (T := T) x₀ hencode hnd, NNReal.coe_lt_coe] at hlt
-  exact Game.IndistinguishableWithin.not_of_lt n r _ hw hlt
+  obtain ⟨n, r, hw, hlt⟩ := hadm
+  exact Game.IndistinguishableWithin.not_of_lt n r _ hw
+    (NNReal.coe_lt_coe.mp (roAdvantage_roKeySearchDistinguisher (T := T) x₀ hencode hnd ▸ hlt))
 
 /-- `0`-RO-query collision distinguisher probing `F(x₀)` and `F(x₁)`. -/
 @[expose] def roCollapseDistinguisher {X Y M T : Type} [DecidableEq Y] (x₀ x₁ : X) :
@@ -392,11 +389,12 @@ theorem roWithinQueries_roCollapseDistinguisher
     {X : Type} (Y M T : Type) [DecidableEq Y] (x₀ x₁ : X) (n : ℕ) :
     ROWithinQueries n 0 (roCollapseDistinguisher (M := M) (T := T) (Y := Y) x₀ x₁) := by
   rw [ROWithinQueries, ROAdversary.IsOracleQueryBounded, roCollapseDistinguisher]
-  have hq0 := ProbOracleComp.isCostBounded_query (spec := ROSpec X Y M T)
-    (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₀)
-  have hq1 := ProbOracleComp.isCostBounded_query (spec := ROSpec X Y M T)
-    (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₁)
-  simpa using hq0.bind fun _ => hq1.bind fun _ => OracleComp.IsCostBounded.pure _ 0
+  simpa only [Sum.elim_inl, Nat.zero_add] using
+    (ProbOracleComp.isCostBounded_query (spec := ROSpec X Y M T)
+      (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₀)).bind fun _ =>
+    (ProbOracleComp.isCostBounded_query (spec := ROSpec X Y M T)
+      (Sum.elim (fun _ => 0) (fun _ => 1)) (Sum.inl x₁)).bind fun _ =>
+    OracleComp.IsCostBounded.pure _ 0
 
 private theorem interpret_roCollapseDistinguisher
     {X M T : Type} [DecidableEq T] (x₀ x₁ : X) (g : X → T) (O : M → T) :
@@ -437,7 +435,7 @@ theorem roAdvantage_roCollapseDistinguisher
         if kStar ∈ coll then 1 else (Fintype.card T : ℝ≥0∞)⁻¹ := by
     intro kStar
     split_ifs with hk
-    · simp [(Finset.mem_filter.mp hk).2, PMF.bind_const]
+    · simp only [(Finset.mem_filter.mp hk).2, decide_true, PMF.bind_const, PMF.pure_apply_self]
     · exact PMF.eval_uniformOfFintype_pi_eq_pair
         (fun h => hk (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩))
   have hT_le : (Fintype.card T : ℝ≥0∞)⁻¹ ≤ 1 :=
@@ -465,8 +463,8 @@ theorem not_roPrependKey_indistinguishableWithin_of_collapse
         (fun A _ => ProbComp.eval (roRealExperiment (prependKey encode) A))
         (fun A _ => ProbComp.eval (roIdealExperiment A))
         Within ε := by
-  have ⟨n, r, hw, hlt⟩ := hadm
-  rw [← roAdvantage_roCollapseDistinguisher (encode := encode) hne, NNReal.coe_lt_coe] at hlt
-  exact Game.IndistinguishableWithin.not_of_lt n r _ hw hlt
+  obtain ⟨n, r, hw, hlt⟩ := hadm
+  exact Game.IndistinguishableWithin.not_of_lt n r _ hw (NNReal.coe_lt_coe.mp
+    (roAdvantage_roCollapseDistinguisher (T := T) (encode := encode) hne ▸ hlt))
 
 end Cslib.Crypto.PRF

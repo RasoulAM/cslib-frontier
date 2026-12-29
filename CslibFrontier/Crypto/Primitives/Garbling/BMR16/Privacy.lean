@@ -591,8 +591,7 @@ private theorem decodeReplyWord_encodeReply (k : ℕ) (ms ks : List ℕ)
       (encList encUnary (labelToWord ms ks L)) = encList encUnary (labelToWord ms ks L) :=
     List.take_of_length_le (encList_unary_le_of_isNormWord
       ⟨length_labelToWord ms ks L, fun _ hy => mem_labelToWord_lt ms ks L hy⟩)
-  dsimp only [decodeReplyWord]
-  rw [codec_encodeReply, htake, Decoder.decode_enc]
+  simp only [decodeReplyWord, codec_encodeReply, htake, Decoder.decode_enc]
   exact labelToWord_injective ms ks q.2.target
     (labelToWord_wordToLabel ms ks q.2.target (length_labelToWord ms ks L)
       fun _ hy => mem_labelToWord_lt ms ks L hy)
@@ -623,16 +622,19 @@ private theorem addModVec_zeroModVec_eq_labelToWord (ms ks : List ℕ) (j : Fin 
     addModVec (sortModAt ms j.val) (sortKeyLenAt ks j.val) w
         (zeroModVec (sortKeyLenAt ks j.val)) =
       labelToWord ms ks (wordToLabel ms ks j w) := by
-  refine List.ext_getElem (by simp [addModVec]) fun r hr1 _ => ?_
-  have hr : r < sortKeyLenAt ks j.val + 1 := by simpa [addModVec] using hr1
-  have hz : (zeroModVec (sortKeyLenAt ks j.val)).getD r 0 = 0 := by
-    simp [zeroModVec, List.getD_eq_getElem?_getD, hr]
-  simp only [addModVec, List.getElem_map, List.getElem_range, hz, Nat.add_zero]
+  refine List.ext_getElem (by simp only [addModVec, List.length_map, List.length_range,
+      labelToWord, List.length_append, List.length_ofFn, List.length_singleton]) fun r hr1 _ => ?_
+  have hr : r < sortKeyLenAt ks j.val + 1 := by
+    simpa only [addModVec, List.length_map, List.length_range] using hr1
+  simp only [addModVec, List.getElem_map, List.getElem_range, zeroModVec,
+    List.getD_eq_getElem?_getD, List.getElem?_replicate, hr, ↓reduceIte, Option.getD_some,
+    Nat.add_zero]
   by_cases hlt : r < sortKeyLenAt ks j.val
-  · simp [labelToWord, wordToLabel, List.getElem_append_left, hlt, ZMod.val_natCast]
-  · have heq : r = sortKeyLenAt ks j.val := by omega
-    subst heq
-    simp [labelToWord, wordToLabel, List.getElem_append_right, ZMod.val_natCast]
+  · simp only [labelToWord, wordToLabel, List.getElem_append_left, List.length_ofFn, hlt,
+      List.getElem_ofFn, ZMod.val_natCast, sortMod, List.getD_eq_getElem?_getD]
+  · obtain rfl : r = sortKeyLenAt ks j.val := by omega
+    simp only [labelToWord, wordToLabel, List.getElem_append_right, List.length_ofFn, le_rfl,
+      Nat.sub_self, List.getElem_singleton, ZMod.val_natCast, sortMod, List.getD_eq_getElem?_getD]
 
 private theorem zmod_sub_val {m : ℕ} [NeZero m] (a b : ℕ) :
     ((a : ZMod m) - (b : ZMod m)).val = (a % m + (m - b % m)) % m := by
@@ -692,7 +694,8 @@ private theorem runWith_projRowLoop {State : Type} (hash : List Bool → List Bo
             labelToWord ms ks (Function.update u (start : ZMod _) a
               ((start + r.val : ℕ) : ZMod _)) := by
         rw [List.reverse_cons, List.append_assoc, List.singleton_append, List.ofFn_succ]
-        refine congrArg (acc.reverse ++ ·) (congrArg₂ List.cons (by simp)
+        refine congrArg (acc.reverse ++ ·)
+          (congrArg₂ List.cons (by simp only [Fin.val_zero, Nat.add_zero, Function.update_self])
           (congrArg List.ofFn (funext fun r => ?_)))
         have hne : ((start + (r.val + 1) : ℕ) : ZMod (sortMod ms i)) ≠ (start : ZMod _) := by
           intro heq
@@ -730,7 +733,7 @@ private theorem runWith_projRowLoop {State : Type} (hash : List Bool → List Bo
         rw [ih (start + 1) _ s1 (by omega)]
         simp only [PMF.map, rhl_inline, hupd, adOr, decodeReplyWord]
   simpa only [projRowLoop, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure,
-    PMF.map, Function.comp_def, Nat.zero_add, List.reverse_nil, List.nil_append, adOr] using
+    PMF.map, rhl_inline, Nat.zero_add, List.reverse_nil, List.nil_append, adOr] using
     hiter (sortModAt ms i.val) 0 [] s (by omega)
 
 private theorem finishProjGate_eq (ms ks : List ℕ) {i j : Fin ms.length}
@@ -844,13 +847,13 @@ private theorem runWith_bmrReduceGateStep_buildGates {State : Type}
             a] using (ZMod.val_natCast (n := sortMod ms j) _).symm
         simp only [bmrReduceGateStep, List.isEmpty_cons, Bool.false_eq_true, List.headD_cons,
           List.tail_cons, h0, h1, ↓reduceIte, ProbOracleComp.runWith_bind,
-          ProbOracleComp.runWith_pure, PMF.bind_bind, PMF.pure_bind, PMF.map_bind,
-          sortsOf_getD Γ g.arg h2.2.1, getD_envLabelsToWord ms ks A g.arg h2.2.1,
-          getD_envResiduesToWord ms V g.arg h2.2.1, reduceM, ZMod.card]
+          ProbOracleComp.runWith_pure, rhl_inline, sortsOf_getD Γ g.arg h2.2.1,
+          getD_envLabelsToWord ms ks A g.arg h2.2.1, getD_envResiduesToWord ms V g.arg h2.2.1,
+          reduceM, ZMod.card]
         rw [runWith_projRowLoop hash k ms ks oracle gateIdx (i := i) (j := j)
-          (A.get a) (V.get a) g.projTable s, PMF.bind_map]
+          (A.get a) (V.get a) g.projTable s]
+        simp only [rhl_inline]
         refine PMF.bind_congr_on_support _ _ _ fun ⟨u, s1⟩ _ => ?_
-        dsimp only [Function.comp_def]
         rw [finishProjGate_eq ms ks u (A.get a) (V.get a), hval]
         simp only [stepGateSorts, gateOutSort, h1, ↓reduceIte]
         let G := reduceRows u ((A.get a).2 - V.get a)
@@ -863,8 +866,8 @@ private theorem runWith_bmrReduceGateStep_buildGates {State : Type}
           (by simpa only [List.foldl_cons, hfold] using houts)
           (Env.cons G.2 A) (Env.cons (φ (V.get a)) V)
           (projTableToWord ms ks G.1 :: tablesRev) s1).trans ?_
-        simp only [PMF.map, PMF.pure_bind, Function.comp_def, tablesToWord,
-          MixedModulusCircuit.eval, List.reverse_cons, List.append_assoc, List.singleton_append]
+        simp only [PMF.map, rhl_inline, tablesToWord, MixedModulusCircuit.eval, List.reverse_cons,
+          List.append_assoc, List.singleton_append]
         rfl
 
 private theorem runWith_bmr16ReductionWord_eq (ms ks : ℕ → List ℕ)
@@ -887,21 +890,21 @@ private theorem runWith_bmr16ReductionWord_eq (ms ks : ℕ → List ℕ)
         (decodeReplyWord k (ms k) (ks k) q <$>
           ProbOracleComp.query ((codec k (ms k) (ks k)).encodeQuery q))) =
         fun q s' => (oracle ((codec k (ms k) (ks k)).encodeQuery q) s').map fun p =>
-          (decodeReplyWord k (ms k) (ks k) q p.1, p.2) := by
-      funext q s'
-      exact (ProbOracleComp.runWith_map ..).trans (by rw [ProbOracleComp.runWith_query]; rfl)
+          (decodeReplyWord k (ms k) (ks k) q p.1, p.2) :=
+      funext₂ fun q s' =>
+        (ProbOracleComp.runWith_map ..).trans (by rw [ProbOracleComp.runWith_query]; rfl)
     obtain ⟨hadmG, houtsG⟩ := admissibleGates_of_admissibleBMR k (ms k) ch hadm
-    simp only [Function.comp_def, bmrReduceLoop, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_pure, ProbOracleComp.runWith_sample, PMF.bind_bind, PMF.pure_bind,
-      hdec, hΓ, (envResiduesToWord_toTypedChallenge_input k (ms k) ch hadm).symm]
+    simp only [rhl_inline, bmrReduceLoop, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_sample, hdec, hΓ,
+      (envResiduesToWord_toTypedChallenge_input k (ms k) ch hadm).symm]
     have hEq := congrArg (·.bind fun q =>
       (ProbComp.eval ((B k).guess state (some ⟨q.1, envLabelsToWord (ms k) (ks k) A,
         decodeWord (ms k) (ks k) q.2.1 q.2.2.1 q.2.2.2.1⟩))).map (·, q.2.2.2.2))
       (runWith_bmrReduceGateStep_buildGates hash k (ms k) (ks k) oracle ch
         ch.circuit.gates 0 T.inSorts ch.circuit.outputs hadmG houtsG A T.input [] s)
-    simpa only [PMF.bind_map, Function.comp_def, T, toTypedChallenge, List.reverse_nil,
+    simpa only [rhl_inline, T, toTypedChallenge, List.reverse_nil,
       List.nil_append, viewToWord, decodeWord_eq_envResiduesToWord] using hEq
-  · simp [hadm]
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
 
 /-- `bmr16Reduction` is uniform strict oracle PPT whenever `ms`, `ks`, `hash`, and `B` are PPT. -/
 theorem isOraclePPT_bmr16Reduction {ms ks : ℕ → List ℕ}
@@ -1023,17 +1026,16 @@ private theorem closeTo_bmr16Real_ccrReal (ms ks : ℕ → List ℕ)
       rw [BMR16.realGame_eq_ccrRealGame]
       simp only [ccrRealGame, BMR16.reduction, OracleComp.interpret_bind,
         ProbOracleComp.interpret_sample, ProbComp.interpret_unifFin, BMR16.interpret_reduceM,
-        pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform]
+        ProbComp.eval_uniform, rhl_inline]
       exact CloseTo.bind_right _ fun δ _ =>
         (closeTo_sampleTypedInputLabels k (ms k) (ks k) T.inSorts).bind_left _
     refine (hreal1.trans hreal2).mono ?_
     rw [← ENNReal.add_div, ← Nat.cast_add]
     refine ENNReal.div_le_div_right (Nat.cast_le.mpr ?_) _
-    have hlenT : T.inSorts.length ≤ M := by
-      have hs := congrArg List.length (sortsOf_toTypedChallenge_inSorts k (ms k) ch hadm)
-      simp only [sortsOf, List.length_map] at hs
-      rw [hs]
-      exact hM ch state hmem
+    have hlenT : T.inSorts.length ≤ M :=
+      (List.length_map _).symm.trans_le
+        ((congrArg List.length (sortsOf_toTypedChallenge_inSorts k (ms k) ch hadm)).trans_le
+          (hM ch state hmem))
     have h1 := offsetSampleCount_le (ms k) (ks k)
     have h2 := (inputLabelSampleCount_le (ks k) T.inSorts).trans (Nat.mul_le_mul_right _ hlenT)
     omega
@@ -1081,20 +1083,17 @@ private theorem closeTo_bmr16Sim_ccrIdeal (ms ks : ℕ → List ℕ)
       rw [BMR16.simGame_eq_ccrIdealGame _ _ _ _ _ (injOn_tweakAt_toTypedChallenge k (ms k) ch hadm)]
       simp only [ccrIdealGame, BMR16.reduction, OracleComp.interpret_bind,
         ProbOracleComp.interpret_sample, ProbComp.interpret_unifFin, BMR16.interpret_reduceM,
-        pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform]
+        ProbComp.eval_uniform, rhl_inline]
       exact CloseTo.bind_right _ fun f _ =>
         (closeTo_sampleTypedInputLabels k (ms k) (ks k) T.inSorts).bind_left _
     refine (hsim1.trans hsim2).mono ?_
     rw [← ENNReal.add_div, ← Nat.cast_add]
     refine ENNReal.div_le_div_right (Nat.cast_le.mpr ?_) _
-    have hlenT : T.inSorts.length ≤ M := by
-      have hs := congrArg List.length (sortsOf_toTypedChallenge_inSorts k (ms k) ch hadm)
-      simp only [sortsOf, List.length_map] at hs
-      rw [hs]
-      exact (hM ch state hmem).1
-    have hsizeT : T.circuit.size ≤ M := by
-      rw [size_toTypedChallenge]
-      exact (hM ch state hmem).2
+    have hlenT : T.inSorts.length ≤ M :=
+      (List.length_map _).symm.trans_le
+        ((congrArg List.length (sortsOf_toTypedChallenge_inSorts k (ms k) ch hadm)).trans_le
+          (hM ch state hmem).1)
+    have hsizeT : T.circuit.size ≤ M := size_toTypedChallenge .. ▸ (hM ch state hmem).2
     have h1 := (inputLabelSampleCount_le (ks k) T.inSorts).trans (Nat.mul_le_mul_right _ hlenT)
     have h2 := (simTablesSampleCount_le (ms k) (ks k) T.circuit).trans
       (Nat.mul_le_mul_right _ hsizeT)

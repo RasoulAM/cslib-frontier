@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Basic
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Rerandomizable garbling schemes
@@ -532,8 +532,6 @@ theorem RandomnessComposition.Invertible.explainGb_bijective {rc : G.RandomnessC
   Function.bijective_iff_has_inverse.mpr ⟨(hinv.unexplainGb · r'),
     fun r => hinv.unexplainGb_explainGb r r', fun r => hinv.explainGb_unexplainGb r r'⟩
 
-/-! ### Reindexing uniform samples -/
-
 /-! ### Explainability from rerandomization privacy -/
 
 /-- Running the explainable-garbling reduction on the real rerandomization-privacy view has the
@@ -543,15 +541,15 @@ theorem eval_explainGbRealExperiment (rc : G.RandomnessComposition) (hinv : rc.I
     ProbComp.eval (G.explainGbRealExperiment rc f x D) =
       ProbComp.eval (G.rerandRealExperiment f x (G.explainGbReduction f D)) := by
   simp only [explainGbRealExperiment, explainGbRealView, explainGbFixedRealView,
-    rerandRealExperiment, rerandRealView, explainGbReduction, bind_assoc, pure_bind,
-    ProbComp.eval_bind, ProbComp.eval_uniform]
-  relabel_uniform (fun p => (rc.explainGb p.1 p.2, hinv.invRerand p.2)) with p
-  · rintro ⟨r₁, r'₁⟩ ⟨r₂, r'₂⟩ h
-    obtain rfl := hinv.invRerand.injective (Prod.mk.inj h).2
-    exact Prod.ext ((hinv.explainGb_bijective _).injective (Prod.mk.inj h).1) rfl
-  · rw [rc.garble_explainGb]
-    dsimp only [rerandGarbled]
-    rw [hinv.rerand_invRerand, encode_permEncoding, hinv.permInput_invRerand]
+    rerandRealExperiment, rerandRealView, explainGbReduction, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left r' to_front
+  rhl_swap right r' to_front
+  rhl_prob_le
+  rhl_rnd using hinv.invRerand with r'
+  rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective r') with r
+  rw [rc.garble_explainGb, rerandGarbled, hinv.rerand_invRerand, encode_permEncoding,
+    hinv.permInput_invRerand]
+  rhl_step
 
 /-- Running the explainable-garbling reduction on the ideal rerandomization-privacy view has the
 same output distribution as the ideal explainable-garbling experiment. -/
@@ -560,9 +558,8 @@ theorem eval_explainGbIdealExperiment (f : F) (x : Fin m → Bool)
     ProbComp.eval (G.explainGbIdealExperiment f x D) =
       ProbComp.eval (G.rerandIdealExperiment f x (G.explainGbReduction f D)) := by
   simp only [explainGbIdealExperiment, explainGbIdealView, explainGbFixedIdealView,
-    rerandIdealExperiment, rerandIdealView, explainGbReduction, bind_assoc, pure_bind,
-    ProbComp.eval_bind, ProbComp.eval_uniform]
-  exact PMF.bind_comm _ _ _
+    rerandIdealExperiment, rerandIdealView, explainGbReduction, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left s to_front
 
 /-- **Explainable garbling from rerandomization privacy.** For every distinguisher `D`, the
 explainable-garbling advantage of `D` equals the rerandomization-privacy advantage of
@@ -591,22 +588,19 @@ theorem eval_explainRerandRealExperiment (rc : G.RandomnessComposition) (hinv : 
     ProbComp.eval (G.explainRerandRealExperiment rc f x D) =
       ProbComp.eval (G.rerandRealExperiment f x (G.explainRerandReductionLeft hinv f D)) := by
   simp only [explainRerandRealExperiment, explainRerandRealView, explainRerandFixedRealView,
-    rerandRealExperiment, rerandRealView, explainRerandReductionLeft, bind_assoc, pure_bind,
-    ProbComp.eval_bind, ProbComp.eval_uniform]
-  relabel_uniform (fun p : G.Coins × G.RerandCoins × G.RerandCoins =>
-    (rc.explainGb p.1 (rc.explainRerand p.2.1 p.2.2),
-     hinv.invRerand p.2.2, rc.explainRerand p.2.1 p.2.2)) with p
-  · rintro ⟨r₀, r₁, r₂⟩ ⟨r₀', r₁', r₂'⟩ h
-    rcases Prod.mk.inj h with ⟨hgb, h2⟩
-    obtain rfl := hinv.invRerand.injective (Prod.mk.inj h2).1
-    obtain rfl := (hinv.explainRerand_bijective _).injective (Prod.mk.inj h2).2
-    exact Prod.ext ((hinv.explainGb_bijective _).injective hgb) rfl
-  · rw [hinv.unexplainGb_explainGb, rc.garble_explainGb]
-    dsimp only [rerandGarbled]
-    rw [rc.rerand_explainRerand]
-    dsimp only [rerandTwice]
-    rw [hinv.rerand_invRerand, encode_permEncoding, permInput_comp hcomp,
-      hinv.permInput_invRerand]
+    rerandRealExperiment, rerandRealView, explainRerandReductionLeft, ProbComp.eval_uniform,
+    rhl_inline]
+  rhl_swap left r₁ to_front
+  rhl_swap left r₂ to_front
+  rhl_swap right r after s
+  rhl_prob_le
+  rhl_rnd using hinv.invRerand with r₂
+  rhl_rnd using Equiv.ofBijective _ (hinv.explainRerand_bijective r₂) with r₁
+  rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective _) with r
+  rw [hinv.unexplainGb_explainGb, rc.garble_explainGb, rerandGarbled, rc.rerand_explainRerand,
+    rerandTwice, hinv.rerand_invRerand, encode_permEncoding, permInput_comp hcomp,
+    hinv.permInput_invRerand]
+  rhl_step
 
 /-- Running the left and right explainable-rerandomization reductions on the ideal
 rerandomization-privacy view gives the same output distribution. -/
@@ -615,15 +609,18 @@ theorem eval_rerandIdealExperiment_explainRerandReductionRight (rc : G.Randomnes
     (D : G.ExplainRerandView → ProbComp Bool) :
     ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionRight f D)) =
       ProbComp.eval (G.rerandIdealExperiment f x (G.explainRerandReductionLeft hinv f D)) := by
-  simp only [rerandIdealExperiment, rerandIdealView, explainRerandReductionRight,
-    explainRerandReductionLeft, bind_assoc, pure_bind, ProbComp.eval_bind,
-    ProbComp.eval_uniform]
-  relabel_uniform (fun p => (rc.explainGb p.1 p.2.2, p.2.1, p.2.2)) with p
-  · rintro ⟨r₁, t₁, s₁⟩ ⟨r₂, t₂, s₂⟩ h
-    simp only [Prod.mk.injEq] at h
-    rcases h with ⟨hr, rfl, rfl⟩
-    exact Prod.ext ((hinv.explainGb_bijective _).injective hr) rfl
-  · rw [hinv.unexplainGb_explainGb]
+  simp only [rerandIdealExperiment, rerandIdealView, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left s to_front
+  rhl_swap right s to_front
+  rhl_prob_le
+  rhl_rnd with t
+  simp only [explainRerandReductionRight, explainRerandReductionLeft, ProbComp.eval_uniform,
+    rhl_inline]
+  rhl_swap left s to_front
+  rhl_swap right s to_front
+  rhl_rnd with s
+  rhl_rnd using Equiv.ofBijective _ (hinv.explainGb_bijective s) with r
+  exact Game.PRHL.coupled_eq_iff.mpr (by rw [hinv.unexplainGb_explainGb])
 
 /-- **Explainable rerandomization from rerandomization privacy.** If the label action respects
 composition of permutations, then for every distinguisher `D` the explainable-rerandomization
@@ -655,13 +652,12 @@ error: the real and ideal views have the same law. -/
 theorem eval_rerandRealView (rc : G.RandomnessComposition)
     (h : ∀ r, Function.Bijective (rc.explainGb r)) (f : F) (x : Fin m → Bool) :
     ProbComp.eval (G.rerandRealView f x) = ProbComp.eval (G.rerandIdealView f x) := by
-  simp only [rerandRealView, rerandIdealView, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure]
-  peel_binds r
-  relabel_uniform (rc.explainGb r) with r'
-  rw [rc.garble_explainGb]
-  dsimp only [rerandGarbled]
-  rw [encode_permEncoding]
+  simp only [rerandRealView, rerandIdealView, ProbComp.eval_uniform, rhl_inline]
+  rhl_prob_le
+  rhl_rnd with r
+  rhl_rnd using Equiv.ofBijective _ (h r) with r'
+  rw [rc.garble_explainGb, rerandGarbled, encode_permEncoding]
+  rhl_pure
 
 /-- If `explainGb r` is a bijection, explainable garbling with fixed coins `r` holds with zero
 error. -/
@@ -669,10 +665,10 @@ theorem eval_explainGbFixedRealView (rc : G.RandomnessComposition) (f : F) (x : 
     (r : G.Coins) (h : Function.Bijective (rc.explainGb r)) :
     ProbComp.eval (G.explainGbFixedRealView rc f x r) =
       ProbComp.eval (G.explainGbFixedIdealView f x r) := by
-  simp only [explainGbFixedRealView, explainGbFixedIdealView, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure]
-  relabel_uniform (rc.explainGb r) with r'
-  rw [rc.garble_explainGb]; rfl
+  simp only [explainGbFixedRealView, explainGbFixedIdealView, ProbComp.eval_uniform, rhl_inline]
+  rhl_prob_le
+  rhl_rnd using Equiv.ofBijective _ h with r'
+  exact rc.garble_explainGb f r r' ▸ Game.PRHL.rhl_refl _ fun _ _ => rfl
 
 /-- If `explainRerand r₁` is a bijection, explainable rerandomization with fixed coins `r` and
 `r₁` holds with zero error. -/
@@ -681,10 +677,11 @@ theorem eval_explainRerandFixedRealView (rc : G.RandomnessComposition) (f : F)
     (h : Function.Bijective (rc.explainRerand r₁)) :
     ProbComp.eval (G.explainRerandFixedRealView rc f x r r₁) =
       ProbComp.eval (G.explainRerandFixedIdealView f x r r₁) := by
-  simp only [explainRerandFixedRealView, explainRerandFixedIdealView, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure]
-  relabel_uniform (rc.explainRerand r₁) with r₂
-  rw [rc.rerand_explainRerand]; rfl
+  simp only [explainRerandFixedRealView, explainRerandFixedIdealView, ProbComp.eval_uniform,
+    rhl_inline]
+  rhl_prob_le
+  rhl_rnd using Equiv.ofBijective _ h with r₂
+  exact rc.rerand_explainRerand f r r₁ r₂ ▸ Game.PRHL.rhl_refl _ fun _ _ => rfl
 
 end RerandomizableGarbling
 

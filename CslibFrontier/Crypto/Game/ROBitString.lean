@@ -22,11 +22,11 @@ import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Game.CloseTo.RandomOracle
 import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -94,9 +94,9 @@ noncomputable def sampleBits (m : ℕ) : ProbComp (BitString m) :=
 /-- `sampleBits m` has the exact uniform distribution on `BitString m`. -/
 @[simp] theorem eval_sampleBits (m : ℕ) :
     ProbComp.eval (sampleBits m) = PMF.uniformOfFintype (BitString m) := by
-  simp only [sampleBits, ProbComp.eval_map, BitString.eval_sampleList, BitString.uniformList,
-    PMF.map_comp]
-  rw [show BitString.ofList m ∘ List.ofFn = id from funext BitString.ofList_ofFn, PMF.map_id]
+  simp only [sampleBits, BitString.eval_sampleList, BitString.uniformList, rhl_inline,
+    BitString.ofList_ofFn]
+  exact PMF.map_id _
 
 /-- Projecting a uniform `w`-bit list to its first `m` bits (`m ≤ w`) gives `U(BitString m)`. -/
 theorem map_ofList_uniformList {m w : ℕ} (hmw : m ≤ w) :
@@ -124,10 +124,10 @@ theorem map_splitBits_uniformList {a b w : ℕ} (habw : a + b ≤ w) :
     · simp only [Function.comp_apply, BitString.ofList, List.getD_eq_getElem?_getD,
         List.getElem?_drop, List.getElem?_take_of_lt (Nat.add_lt_add_left i.isLt a)]
   rw [htake, ← PMF.map_comp, BitString.uniformList_take habw]
-  simp only [PMF.map, Function.comp_def]
+  simp only [PMF.map, rhl_inline]
   rw [BitString.uniformList_bind_split (next := fun u v =>
       PMF.pure (BitString.ofList a u, BitString.ofList b v))]
-  simp only [BitString.uniformList, PMF.bind_map, Function.comp_def, BitString.ofList_ofFn]
+  simp only [BitString.uniformList, rhl_inline, BitString.ofList_ofFn]
 
 /-! ### Section 3: Lazy Bit-String Random-Oracle Handlers and Cache-Drop Bounds -/
 
@@ -176,15 +176,15 @@ private theorem runWith_roDistHandler_eq_answer (w : ℕ) {α : Type}
       refine Prod.ext rfl (funext fun q' => ?_)
       by_cases hq : q' = q
       · subst hq
-        simp [cacheOfList]
-      · simp [cacheOfList, List.lookup_cons,
+        simp only [Function.comp_apply, cacheOfList, List.lookup_cons, beq_self_eq_true,
+          Function.update_self]
+      · simp only [Function.comp_apply, cacheOfList, List.lookup_cons,
           beq_eq_false_iff_ne.mpr (fun h2 => hq (Prod.ext rfl h2)), Function.update_of_ne hq]
     | some v =>
       rw [Cslib.memoize_of_some _ _ _ _ h,
         RandomOracle.answer_of_some _ (cacheOfList cache) q v h]
-      simp only [pure, PMF.pure_map]
-  have hfst : Prod.fst ∘ Prod.map (@id α) cacheOfList = Prod.fst := rfl
-  simpa only [PMF.map_comp, hfst] using congrArg (PMF.map Prod.fst) hmap
+      simp only [pure, rhl_inline]
+  simpa only [rhl_inline, Prod.map_fst, id_eq] using congrArg (PMF.map Prod.fst) hmap
 
 /-- Running `roDistHandler w` from two initial caches with identical `List.lookup` maps produces
 the exact same output marginal. -/
@@ -228,7 +228,7 @@ theorem closeTo_drop_cache_entries {α β : Type} [Fintype α] [Nonempty α] (w 
   · intro a _ q hq
     have hnone : (entries a).lookup q.2 = none :=
       List.lookup_eq_none_iff.2 fun e he => bne_iff_ne.2 fun h => hq ⟨e, he, h.symm⟩
-    simp [cacheOfList, List.lookup_append, hnone]
+    simp only [cacheOfList, List.lookup_append, hnone, Option.none_or]
   · intro q
     exact PMF.toOuterMeasure_uniformOfFintype_le_of_subsingleton (hsub q.2)
 
@@ -244,9 +244,8 @@ theorem closeTo_drop_cache_entry {α β : Type} [Fintype α] [Nonempty α] (w : 
       ((ProbOracleComp.runWith (roDistHandler w) prog base).map Prod.fst)
       ((qMax : ℝ≥0∞) * (Fintype.card α : ℝ≥0∞)⁻¹) :=
   closeTo_drop_cache_entries w (fun a => [(tgt a, v)])
-    (fun _ a₁ ⟨_, h₁, e₁⟩ a₂ ⟨_, h₂, e₂⟩ => by
-      simp only [List.mem_singleton] at h₁ h₂
-      exact hinj ((h₁ ▸ e₁).trans (h₂ ▸ e₂).symm))
+    (fun _ _ ⟨_, h₁, e₁⟩ _ ⟨_, h₂, e₂⟩ =>
+      hinj (((List.mem_singleton.mp h₁) ▸ e₁).trans ((List.mem_singleton.mp h₂) ▸ e₂).symm))
     base prog hQ
 
 /-- Dropping two disjoint secret-keyed entries `[(k₁ a, v₁), (k₂ a, v₂)]` (`a ← U(α)`) prepended to
@@ -303,7 +302,7 @@ private theorem ro_bind_check_step_le {α β : Type} (w : ℕ)
             roCheckVal w init check pred (cont v) ((xq, v) :: pre) a := by
   dsimp only [roCheckVal]
   by_cases hpre : ∃ e ∈ pre, pred e.1 a
-  · simp [hpre]
+  · simp only [hpre, ↓reduceIte, zero_le]
   · by_cases hhit : pred xq a
     · simp only [hpre, hhit, ↓reduceIte]
       exact (PMF.coe_le_one _ _).trans le_self_add
@@ -314,18 +313,18 @@ private theorem ro_bind_check_step_le {α β : Type} (w : ℕ)
         rw [List.lookup_append, hlki, Option.or_none]
       change ((ProbOracleComp.runWith (roDistHandler w) (ProbOracleComp.query ((), xq) >>= cont)
         (pre ++ init a)).bind fun (y, c) => check a y c) true ≤ _
-      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.bind_bind,
-        roDistHandler]
+      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, roDistHandler,
+        rhl_inline]
       cases hl : pre.lookup xq with
       | some v =>
         rw [Cslib.memoize_of_some _ _ _ v (hlk.trans hl)]
-        simp only [pmf_norm, le_rfl]
+        simp only [rhl_inline, le_rfl]
       | none =>
         rw [Cslib.memoize_of_none _ _ _ (hlk.trans hl)]
-        simp only [pmf_norm, PMF.bind_apply]
+        simp only [rhl_inline, PMF.bind_apply]
         exact tsum_le_tsum fun v => by
-          have hcons : ¬ ∃ e ∈ (xq, v) :: pre, pred e.1 a := by simp [hhit, hpre]
-          simp only [hcons, ↓reduceIte, List.cons_append, le_rfl]
+          simp only [List.mem_cons, exists_eq_or_imp, hhit, false_or, hpre, ↓reduceIte,
+            List.cons_append, le_rfl]
 
 open Classical in
 private theorem ro_bind_check_le_with_init_aux {α β : Type} [Fintype α] [Nonempty α] (w : ℕ)
@@ -339,7 +338,7 @@ private theorem ro_bind_check_le_with_init_aux {α β : Type} [Fintype α] [None
       (qMax : ℝ≥0∞) * (Fintype.card α : ℝ≥0∞)⁻¹ + p₀ := by
   induction hQ generalizing pre with
   | pure y n =>
-    simp only [roCheckVal, ProbOracleComp.runWith_pure, PMF.pure_bind]
+    simp only [roCheckVal, ProbOracleComp.runWith_pure, rhl_inline]
     refine (PMF.tsum_mul_le_of_forall_le (PMF.uniformOfFintype α) fun a => ?_).trans le_add_self
     split_ifs with h
     · exact zero_le
@@ -352,8 +351,8 @@ private theorem ro_bind_check_le_with_init_aux {α β : Type} [Fintype α] [None
         (tsum_avg_bind_le (PMF.uniformOfFintype α) (ProbComp.eval (ProbComp.unifFin n)) _
           fun i => ih i pre)
       by_cases h : ∃ e ∈ pre, pred e.1 a
-      · simp [roCheckVal, h]
-      · simp only [roCheckVal, h, ↓reduceIte, ProbOracleComp.runWith_sample_bind, PMF.bind_bind,
+      · simp only [roCheckVal, h, ↓reduceIte, mul_zero, tsum_zero]
+      · simp only [roCheckVal, h, ↓reduceIte, ProbOracleComp.runWith_sample_bind, rhl_inline,
           PMF.bind_apply]
     · simp only [Sum.elim_inr]
       have htail : ∑' a, PMF.uniformOfFintype α a * (match pre.lookup xq with
@@ -371,7 +370,7 @@ private theorem ro_bind_check_le_with_init_aux {α β : Type} [Fintype α] [None
           (Fintype.card α : ℝ≥0∞)⁻¹ := by
         convert PMF.toOuterMeasure_uniformOfFintype_le_of_subsingleton (hsub xq) using 1
         simp only [PMF.toOuterMeasure_apply, Set.indicator, Set.mem_ofPred_eq]
-        exact tsum_congr fun a => by split_ifs <;> simp
+        exact tsum_congr fun a => by split_ifs <;> simp only [mul_one, mul_zero]
       refine (tsum_le_tsum fun a => ?_).trans ((tsum_add.trans_le (add_le_add hhit htail)).trans_eq
         (by rw [Nat.cast_add, Nat.cast_one, add_mul, one_mul, ← add_assoc,
           add_comm (Fintype.card α : ℝ≥0∞)⁻¹]))
@@ -426,15 +425,15 @@ theorem ro_prefix_target_search_le (w m : ℕ) (hmw : m ≤ w) (target : BitStri
   induction hQ with
   | pure x k =>
     intro pre hpre
-    simp only [ProbOracleComp.runWith_pure, PMF.pure_bind]
-    dsimp only [roDistHandler, StateT.run]
+    simp only [ProbOracleComp.runWith_pure, roDistHandler, StateT.run, rhl_inline]
     cases hlk : pre.lookup x with
     | some v =>
       rw [Cslib.memoize_of_some _ _ _ v hlk]
-      simp [hpre (x, v) (List.mem_of_lookup_eq_some hlk)]
+      simp only [rhl_inline, hpre (x, v) (List.mem_of_lookup_eq_some hlk), decide_false,
+        PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, zero_le]
     | none =>
       rw [Cslib.memoize_of_none _ _ _ hlk]
-      simp only [pmf_norm, PMF.map, Function.comp_def]
+      simp only [PMF.map, rhl_inline]
       have hk : (1 : ℝ≥0∞) ≤ ((k + 1 : ℕ) : ℝ≥0∞) := by
         exact_mod_cast Nat.succ_le_succ (Nat.zero_le k)
       exact (uniformList_hit_target_le hmw target).trans
@@ -452,17 +451,17 @@ theorem ro_prefix_target_search_le (w m : ℕ) (hmw : m ≤ w) (target : BitStri
         pre).bind fun (xStar, cache) =>
           ((roDistHandler w ((), xStar)).run cache).map fun (raw, _) =>
             decide (BitString.ofList m raw = target)) true ≤ _
-      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.bind_bind]
-      dsimp only [roDistHandler]
+      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, roDistHandler,
+        rhl_inline]
       cases hlk : pre.lookup xq with
       | some v =>
         rw [Cslib.memoize_of_some _ _ _ v hlk]
-        simp only [pmf_norm]
+        simp only [rhl_inline]
         exact (ih v pre hpre).trans
           (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.le_succ (k + 1)) zero_le)
       | none =>
         rw [Cslib.memoize_of_none _ _ _ hlk]
-        simp only [pmf_norm, PMF.bind_apply]
+        simp only [rhl_inline, PMF.bind_apply]
         have hstep : ∀ v, (BitString.uniformList w) v *
             ((ProbOracleComp.runWith (roDistHandler w) (cont v) ((xq, v) :: pre)).bind
               fun (xStar, cache) => ((roDistHandler w ((), xStar)).run cache).map

@@ -9,6 +9,7 @@ public import CslibFrontier.Crypto.Primitives.BlockCipher.CBCMAC
 public import CslibFrontier.Crypto.Primitives.PRF.PrefixFreeEncoding
 public import CslibFrontier.Languages.Probabilistic.QueryCount
 import CslibFrontier.Probability.Uniform
+import CslibFrontier.Tactic.PRHL
 /-!
 # Length-Prepended CBC-MAC over a Uniform Random Function
 
@@ -84,7 +85,8 @@ def lengthPrependedBlocks {L : ℕ} (x : LengthPrependedInput n L) : List (BitSt
 theorem lengthPrependedBlocks_injective {L : ℕ} :
     Function.Injective (lengthPrependedBlocks (n := n) (L := L)) := by
   rintro ⟨k, f⟩ ⟨k', f'⟩ h
-  obtain rfl : k = k' := Fin.ext (by simpa using congrArg List.length h)
+  obtain rfl :=
+    Fin.ext (List.length_ofFn.symm.trans ((congrArg List.length h).trans List.length_ofFn))
   exact congrArg (Sigma.mk k) (List.ofFn_injective h)
 /-- Prepend the encoded block count `encodeLength x.1` to a block-aligned message `x`, giving a
   nonempty CBC-MAC input of `x.1 + 1 ≤ L + 1` blocks. -/
@@ -112,11 +114,10 @@ theorem lengthPrependedCbcMac_eq {L : ℕ} (g : BitString n → BitString n)
     zero_add]
 /-- Prepending the block count is injective, for any length encoding. -/
 theorem prependLength_injective {L : ℕ} (encodeLength : Fin (L + 1) → BitString n) :
-    Function.Injective (prependLength encodeLength) := by
-  intro x y h
-  have h' := congrArg cbcInputBlocks h
-  rw [cbcInputBlocks_prependLength, cbcInputBlocks_prependLength] at h'
-  exact lengthPrependedBlocks_injective (List.cons_eq_cons.mp h').2
+    Function.Injective (prependLength encodeLength) := fun _ _ h =>
+  lengthPrependedBlocks_injective
+    (List.cons_eq_cons.mp
+      (by simpa only [cbcInputBlocks_prependLength] using congrArg cbcInputBlocks h)).2
 /-- **Length prepending is prefix-free ([KatzLindell2020], Exercise 4.18, p. 143)**: with an
   injective length encoding, no length-prepended input is a prefix of a different one. -/
 theorem not_isPrefix_prependLength {L : ℕ} {encodeLength : Fin (L + 1) → BitString n}
@@ -132,11 +133,10 @@ p. 235): restates `not_isPrefix_prependLength` as `PRF.IsPrefixFreeEncoding`. -/
 theorem isPrefixFreeEncoding_prependLength {L : ℕ}
     {encodeLength : Fin (L + 1) → BitString n} (he : Function.Injective encodeLength) :
     PRF.IsPrefixFreeEncoding
-      (fun x : LengthPrependedInput n L => cbcInputBlocks (prependLength encodeLength x)) := by
-  rw [PRF.IsPrefixFreeEncoding.iff_forall_prefix]
-  refine ⟨fun x => cbcInputBlocks_ne_nil _, fun x y hpre => ?_⟩
-  by_contra hxy
-  exact not_isPrefix_prependLength he hxy hpre
+      (fun x : LengthPrependedInput n L => cbcInputBlocks (prependLength encodeLength x)) :=
+  PRF.IsPrefixFreeEncoding.iff_forall_prefix.mpr
+    ⟨fun _ => cbcInputBlocks_ne_nil _, fun _ _ hpre =>
+      not_not.mp fun hxy => not_isPrefix_prependLength he hxy hpre⟩
 /-- Every list of length-prepended inputs is prefix-free, for an injective length encoding. -/
 theorem cbcPrefixFree_of_forall_mem_range {L : ℕ} {encodeLength : Fin (L + 1) → BitString n}
     (he : Function.Injective encodeLength) {queries : List (CBCInput n (L + 1))}
@@ -199,9 +199,10 @@ theorem cbcQueryRun_prependLengthQueries {L q : ℕ} (encodeLength : Fin (L + 1)
     (∀ z ∈ (cbcQueryRun oracle (prependLengthQueries encodeLength program)).2,
         z ∈ Set.range (prependLength encodeLength)) ∧
       (cbcQueryRun oracle (prependLengthQueries encodeLength program)).2.length ≤ q := by
-  unfold OracleComp.IsQueryBounded at hq
   induction hq with
-  | pure a k => simp
+  | pure a k =>
+    simp only [prependLengthQueries_pure, cbcQueryRun_pure, List.not_mem_nil, false_implies,
+      implies_true, List.length_nil, Nat.zero_le, and_self]
   | liftBind x cont k hcont ih =>
     rw [prependLengthQueries_query_bind, cbcQueryRun_query_bind]
     obtain ⟨hrange, hlength⟩ := ih (oracle (prependLength encodeLength x))
@@ -238,9 +239,8 @@ theorem cbcUniformFunctionSuccess_map_prependLengthQueries {L : ℕ}
     (D : PMF (OracleComp (LengthPrependedSpec n L) Bool)) :
     cbcUniformFunctionSuccess n (L + 1) (D.map (prependLengthQueries encodeLength)) =
       lengthPrependedUniformFunctionSuccess encodeLength D := by
-  unfold cbcUniformFunctionSuccess lengthPrependedUniformFunctionSuccess
-  simp only [Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure, PMF.bind_map,
-    Function.comp_def, cbcQueryRun_fst, interpret_prependLengthQueries]
+  simp only [cbcUniformFunctionSuccess, lengthPrependedUniformFunctionSuccess, rhl_inline,
+    cbcQueryRun_fst, interpret_prependLengthQueries]
   rfl
 /-- The translated distinguisher has the same ideal-world acceptance probability: a uniform
   random function on CBC-MAC inputs, precomposed with the injective map `prependLength`, is a
@@ -250,10 +250,9 @@ theorem cbcIdealSuccess_map_prependLengthQueries {L : ℕ}
     (D : PMF (OracleComp (LengthPrependedSpec n L) Bool)) :
     cbcIdealSuccess n (L + 1) (D.map (prependLengthQueries encodeLength)) =
       lengthPrependedIdealSuccess n L D := by
-  unfold cbcIdealSuccess lengthPrependedIdealSuccess
-  rw [← PMF.uniformOfFintype_map_comp (prependLength_injective encodeLength)]
-  simp only [Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure, PMF.bind_map,
-    Function.comp_def, cbcQueryRun_fst, interpret_prependLengthQueries]
+  rw [cbcIdealSuccess, lengthPrependedIdealSuccess,
+    ← PMF.uniformOfFintype_map_comp (prependLength_injective encodeLength)]
+  simp only [rhl_inline, cbcQueryRun_fst, interpret_prependLengthQueries]
 /-- Information-theoretic uniform-random-function step (#6046) toward length-prepended CBC-MAC PRF
   security ([BonehShoup2023], Section 6.4.1, Theorem 6.3, pp. 226–229, and Sections 6.6–6.6.1,
   Theorem 6.8, pp. 235–236; [KatzLindell2020], Section 4.4, pp. 120–127), bounding length-prepended

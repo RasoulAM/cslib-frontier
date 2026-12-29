@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Protocols.KZG
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Foundations.Data.Polynomial.RingLagrange
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Data.List.GetD
 
 /-!
@@ -667,17 +668,14 @@ theorem kzgSubvectorVC_statelessUpdateCorrect (τDist : PMF (ZMod (P.G₀.order 
   have hLver := kzgVerifySingle_openSingle (P := P) (desc := desc) (d := d) τ hLdeg (ω i)
   dsimp only [kzgSubvectorVC] at hver ⊢
   rw [kzgVerifySingle_eq_true_iff] at hver hLver ⊢
-  have hLval : L.eval (ω i) = if i = j then 1 else 0 := by
-    by_cases hij : i = j
-    · subst hij
-      simpa using _root_.Lagrange.eval_basis_self hω.injOn (Finset.mem_univ i)
-    · simpa [hij] using
-        _root_.Lagrange.eval_basis_of_ne (v := ω) (Ne.symm hij) (Finset.mem_univ i)
   have hval : (if i = j then newMsg else mi) = mi + δ * L.eval (ω i) := by
     by_cases hij : i = j
     · subst hij
-      simp [hLval, δ, hmatch rfl]
-    · simp [hij, hLval]
+      simp only [↓reduceIte, L, _root_.Lagrange.eval_basis_self hω.injOn (Finset.mem_univ i),
+        mul_one, δ, hmatch rfl, add_sub_cancel]
+    · simp only [hij, ↓reduceIte, L,
+        _root_.Lagrange.eval_basis_of_ne (v := ω) (Ne.symm hij) (Finset.mem_univ i), mul_zero,
+        add_zero]
   have hleft :
       C + δ • kzgCommit srs L - (if i = j then newMsg else mi) • P.G₀.generator desc =
         (C - mi • P.G₀.generator desc) +
@@ -715,16 +713,14 @@ theorem succProbability_kzgSubvectorVC_positionBindingGame_le
           (fun τ (w : KZGTrapdoorWitness P desc) =>
             decide (τ ≠ w.point ∧ w.witness = (τ - w.point)⁻¹ • P.G₀.generator desc))
           (fun srs => kzgVCExtractTrapdoor ω <$> adversary srs)) := by
-  have heq :
-      (kzgSubvectorVC P desc d τDist ω).toVectorCommitment.positionBindingGame adversary =
-        Game.witnessSearch τDist (KZGSRS.setup P desc d)
-          (fun τ eqv =>
-            (kzgSubvectorVC P desc d τDist ω).toVectorCommitment.isPositionEquivocation
-              (KZGSRS.setup P desc d τ) eqv)
-          adversary := by
+  rw [show (kzgSubvectorVC P desc d τDist ω).toVectorCommitment.positionBindingGame adversary =
+      Game.witnessSearch τDist (KZGSRS.setup P desc d)
+        (fun τ eqv =>
+          (kzgSubvectorVC P desc d τDist ω).toVectorCommitment.isPositionEquivocation
+            (KZGSRS.setup P desc d τ) eqv)
+        adversary by
     simp only [VectorCommitment.positionBindingGame, Game.witnessSearch, kzgSubvectorVC_setup,
-      Game.withSetup, PMF.bind_map, Function.comp_def, id_eq]
-  rw [heq]
+      Game.withSetup, rhl_inline, id_eq]]
   refine Game.succProbability_witnessSearch_le (fun _ eqv => kzgVCExtractTrapdoor ω eqv)
     (fun τ _ eqv h => ?_) adversary
   have ⟨hne, hv₁, hv₂⟩ :=
@@ -916,8 +912,7 @@ theorem succProbability_positionBindingGame_le [DecidableEq Msg] [DecidableEq Co
       Game.succProbability
         (vt.bot.positionBindingGame (fun pp => verkleExtractBot <$> adversary pp)) := by
   simp only [positionBindingGame, VectorCommitment.positionBindingGame, Game.witnessSearch,
-    ← vt.setup_eq, Game.withSetup, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_map,
-    PMF.bind_map, Function.comp_def]
+    ← vt.setup_eq, Game.withSetup, rhl_inline]
   refine Game.succProbability_bind_le_add_on_support vt.top.setup fun pp _ => ?_
   refine Game.succProbability_bind_pure_le_add (ProbComp.eval (adversary pp)) fun eqv _ hwin => ?_
   have ⟨hne, hv₁, hv₂⟩ := (vt.isEquivocation_eq_true_iff pp eqv).mp hwin
@@ -992,20 +987,25 @@ private example {q : ℕ} (hq : 0 < q) :
     Game.succProbability g = 1 ∧ Game.advantage g (PMF.pure false) = 1 ∧ Pr[g] = 1 := by
   intro g
   have hg : g = PMF.pure true := by
-    simp [g, VectorCommitment.positionBindingGame, Game.witnessSearch, constSubvectorVC,
-      constPositionEquivocator, VectorCommitment.isPositionEquivocation,
-      VectorCommitment.IsPositionEquivocation]
-  simp [hg, Game.advantage_pure_false, Game.succProbability]
+    simp only [g, VectorCommitment.positionBindingGame, Game.witnessSearch, Game.withSetup,
+      constSubvectorVC, constPositionEquivocator, VectorCommitment.isPositionEquivocation,
+      VectorCommitment.IsPositionEquivocation, rhl_inline]
+    rfl
+  simp only [hg, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
+    ENNReal.toNNReal_one, ENNReal.toReal_one, and_self]
 
 private example {q : ℕ} (hq : 0 < q) :
     let g := (constSubvectorVC q Bool).subvectorBindingGame (constSubvectorEquivocator hq)
     Game.succProbability g = 1 ∧ Game.advantage g (PMF.pure false) = 1 ∧ Pr[g] = 1 := by
   intro g
   have hg : g = PMF.pure true := by
-    simp [g, SubvectorCommitment.subvectorBindingGame, Game.witnessSearch, constSubvectorVC,
-      constSubvectorEquivocator, SubvectorCommitment.isSubvectorEquivocation,
-      SubvectorCommitment.IsSubvectorEquivocation]
-  simp [hg, Game.advantage_pure_false, Game.succProbability]
+    simp only [g, SubvectorCommitment.subvectorBindingGame, Game.witnessSearch, Game.withSetup,
+      constSubvectorVC, constSubvectorEquivocator, SubvectorCommitment.isSubvectorEquivocation,
+      SubvectorCommitment.IsSubvectorEquivocation, Finset.mem_singleton, exists_eq_left,
+      rhl_inline]
+    rfl
+  simp only [hg, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
+    ENNReal.toNNReal_one, ENNReal.toReal_one, and_self]
 
 private example {B₁ B₂ : ℕ} (h₁ : 0 < B₁) (h₂ : 0 < B₂) :
     let vt : VerkleTree Unit B₁ B₂ Bool Unit Unit Unit Unit Unit Unit :=
@@ -1015,10 +1015,12 @@ private example {B₁ B₂ : ℕ} (h₁ : 0 < B₁) (h₂ : 0 < B₂) :
     Game.succProbability g = 1 ∧ Game.advantage g (PMF.pure false) = 1 ∧ Pr[g] = 1 := by
   intro vt g
   have hg : g = PMF.pure true := by
-    simp [g, vt, VerkleTree.positionBindingGame, Game.witnessSearch, constSubvectorVC,
-      constVerkleEquivocator, VerkleTree.isEquivocation, VerkleTree.IsEquivocation,
-      VerkleTree.verify]
-  simp [hg, Game.advantage_pure_false, Game.succProbability]
+    simp only [g, vt, VerkleTree.positionBindingGame, Game.witnessSearch, Game.withSetup,
+      constSubvectorVC, constVerkleEquivocator, VerkleTree.isEquivocation,
+      VerkleTree.IsEquivocation, VerkleTree.verify, rhl_inline]
+    rfl
+  simp only [hg, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
+    ENNReal.toNNReal_one, ENNReal.toReal_one, and_self]
 
 private noncomputable def exactSubvectorVC (q : ℕ) (Msg : Type) [DecidableEq Msg] :
     SubvectorCommitment Unit q Msg (Fin q → Msg) Unit Unit Unit where
@@ -1036,15 +1038,12 @@ private example (q : ℕ) (Msg : Type) [DecidableEq Msg] :
       (exactSubvectorVC q Msg).SubvectorCorrectOn (fun _ => True) (fun _ _ _ => True) ∧
       (exactSubvectorVC q Msg).toVectorCommitment.StatelessUpdateCorrectOn
         (fun _ => True) (fun _ _ _ => True) := by
-  refine ⟨fun _ _ _ _ _ => by simp [exactSubvectorVC],
-    fun _ _ _ _ _ => by simp [exactSubvectorVC], ?_⟩
+  refine ⟨fun _ _ _ _ _ => decide_eq_true rfl, fun _ _ _ _ _ => decide_eq_true fun _ _ => rfl, ?_⟩
   intro _ _ C i j mi _ newMsg _ hver _ _
   simp only [exactSubvectorVC, decide_eq_true_eq] at hver ⊢
   by_cases hij : i = j
-  · subst hij
-    rw [Function.update_self, ite_eq_left rfl]
-  · rw [Function.update_of_ne hij, ite_eq_right hij]
-    exact hver
+  · exact hij ▸ (Function.update_self ..).trans (ite_eq_left rfl).symm
+  · exact (Function.update_of_ne hij ..).trans (hver.trans (ite_eq_right hij).symm)
 
 private theorem exactSubvectorVC_perfectPositionBinding (q : ℕ) (Msg : Type) [DecidableEq Msg] :
     (exactSubvectorVC q Msg).toVectorCommitment.PerfectPositionBinding :=
@@ -1089,7 +1088,7 @@ private example (B₁ B₂ : ℕ) (Msg : Type) [DecidableEq Msg]
     (exactSubvectorVC_perfectPositionBinding B₂ Msg)
     (fun pp => VerkleTree.verkleExtractBot <$> adversary pp)
   have h0 : Game.succProbability (vt.positionBindingGame adversary) = 0 :=
-    le_antisymm (by simpa [vt, htop, hbot] using hle) zero_le
+    le_antisymm (by simpa only [vt, htop, hbot, add_zero] using hle) zero_le
   exact ⟨h0, h0.symm ▸ zero_lt_one⟩
 
 end Witnesses

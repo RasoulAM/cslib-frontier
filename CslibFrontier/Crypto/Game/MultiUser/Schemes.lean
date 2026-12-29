@@ -179,8 +179,7 @@ private theorem cpaOracle_reply_length_le (E : SymmetricCipher) {replyBound : �
     cases b
     · exact hbound k hk _ hv.1 r hr req.2
     · exact hbound k hk _ hv.2 r hr req.2
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
-      PMF.mem_support_pure_iff] at hr
+  · simp only [hv, Bool.false_eq_true, ↓reduceIte, rhl_inline, PMF.mem_support_pure_iff] at hr
     subst hr
     exact Nat.zero_le _
 
@@ -249,14 +248,14 @@ theorem INDCPA.indcpaMU {E : SymmetricCipher} (h : E.INDCPA) {users : ℕ → �
 theorem eval_singleForgeGame_ciForgeSpec (E : SymmetricCipher) (adversary : CIAdversary) (n : ℕ) :
     ProbComp.eval (E.ciForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (E.ciGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, ciForgeSpec, ciGame, rhl_inline]
+  simp only [MUForgeSpec.singleForgeGame, ciForgeSpec, ciGame, Bool.false_eq_true, ↓reduceIte,
+    ProbOracleComp.eval_runState, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline]
   congr 1 with k : 1
-  change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
-    (ProbComp.eval (((adversary n []).runState (E.ciEncryptionOracle n k)).run [])).bind _
-  simp only [ProbOracleComp.eval_runState]
   congr 2 with req log : 2
   simp only [MUForgeSpec.singleForgeOracle, ciEncryptionOracle]
-  split_ifs with hlen <;> simp
+  split_ifs with hlen <;>
+    simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
+      PMF.pure_bind, Option.elim_some, Option.elim_none, Function.comp_def]
 
 /-- Multi-user ciphertext-integrity (`INT-CTXT-MU`) experiment with `users n` independent keys:
 each user has an independent secret key, queries are framed as `encMultiKeyRequest (u, msg)`, and
@@ -293,7 +292,7 @@ private theorem isPPTOn_ciForgeSpec_oracleReply (E : SymmetricCipher) :
       fun p => if p.2.2.length == p.1 then E.encrypt p.1 p.2.1 p.2.2 else pure [] := by
     funext ⟨n, k, msg⟩
     simp only [ciForgeSpec]
-    split_ifs <;> simp [Functor.map_map]
+    split_ifs <;> simp only [Functor.map_map, id_map', map_pure]
   rw [heq]
   realize_ppt
 
@@ -323,14 +322,13 @@ theorem succProbability_ciMUGame_le_mul_unif (E : SymmetricCipher) (users : ℕ 
   rw [← E.eval_singleForgeGame_ciForgeSpec]
   refine E.ciForgeSpec.succProbability_muForgeGame_le_mul_unif users replyBound [] adversary n ?_
   intro kp hkp payload step hstep
-  simp only [ciForgeSpec, ProbComp.eval_map, PMF.mem_support_map_iff] at hkp
-  obtain ⟨k, hk, rfl⟩ := hkp
+  obtain ⟨k, hk, rfl⟩ := by
+    simpa only [ciForgeSpec, rhl_inline, PMF.mem_support_map_iff] using hkp
   simp only [ciForgeSpec] at hstep
   split_ifs at hstep with hlen
-  · simp only [ProbComp.eval_map, PMF.mem_support_map_iff] at hstep
-    obtain ⟨ct, hct, rfl⟩ := hstep
+  · obtain ⟨ct, hct, rfl⟩ := by simpa only [rhl_inline, PMF.mem_support_map_iff] using hstep
     exact hbound k hk payload (beq_iff_eq.mp hlen) ct hct
-  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hstep
+  · simp only [rhl_inline, PMF.mem_support_pure_iff] at hstep
     subst hstep
     exact Nat.zero_le _
 
@@ -382,14 +380,13 @@ namespace WordSignatureScheme
 theorem eval_singleForgeGame_eufForgeSpec (S : WordSignatureScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (S.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (S.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte, rhl_inline]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte,
+    ProbOracleComp.eval_runState, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline]
   congr 1 with keys : 1
-  change (ProbComp.eval (((adversary n keys.1).runState _).run [])).bind _ =
-    (ProbComp.eval (((adversary n keys.1).runState (S.signingOracle keys.2)).run [])).bind _
-  simp only [ProbOracleComp.eval_runState]
   congr 2 with req log : 2
-  simp [MUForgeSpec.singleForgeOracle, signingOracle, SignatureScheme.signingOracleOf,
-    SignatureScheme.signingOracleOn]
+  simp only [MUForgeSpec.singleForgeOracle, signingOracle, SignatureScheme.signingOracleOf,
+    SignatureScheme.signingOracleOn, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_map,
+    ProbComp.eval_pure, PMF.bind_map, Option.elim_some, Function.comp_def]
 
 /-- Multi-user unrestricted-message EUF-CMA experiment with `users n` independent signers:
 the adversary receives all `users n` public keys encoded via `encList encBits`, queries framed
@@ -422,7 +419,7 @@ private theorem isPPTOn_eufForgeSpec_oracleReply (S : WordSignatureScheme) :
       Prod.fst <$> S.eufForgeSpec.oracleStep p.1 p.2.1 p.2.2) =
       fun p => S.sign p.2.1 p.2.2 := by
     funext ⟨n, sk, msg⟩
-    simp [eufForgeSpec, Functor.map_map]
+    simp only [eufForgeSpec, Functor.map_map, id_map']
   rw [heq]
   realize_ppt
 
@@ -455,8 +452,8 @@ theorem succProbability_eufCmaMUGame_le_mul_unif (S : WordSignatureScheme) (user
   refine S.eufForgeSpec.succProbability_muForgeGame_le_mul_unif users replyBound ([], [])
     adversary n ?_
   intro kp hkp msg step hstep
-  simp only [eufForgeSpec, ProbComp.eval_map, PMF.mem_support_map_iff] at hstep
-  obtain ⟨sig, hsig, rfl⟩ := hstep
+  obtain ⟨sig, hsig, rfl⟩ := by
+    simpa only [eufForgeSpec, rhl_inline, PMF.mem_support_map_iff] using hstep
   exact hbound kp hkp msg sig hsig
 
 /-- **Asymptotic `EUF-CMA-MU` security (`WordSignatureScheme`)**: single-user `EUFCMA` implies
@@ -487,14 +484,14 @@ namespace SignatureScheme
 theorem eval_singleForgeGame_eufForgeSpec (S : SignatureScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (S.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (S.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte, rhl_inline]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, ↓reduceIte,
+    ProbOracleComp.eval_runState, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline]
   congr 1 with keys : 1
-  change (ProbComp.eval (((adversary n keys.1).runState _).run [])).bind _ =
-    (ProbComp.eval (((adversary n keys.1).runState (S.signingOracle n keys.2)).run [])).bind _
-  simp only [ProbOracleComp.eval_runState]
   congr 2 with req log : 2
   simp only [MUForgeSpec.singleForgeOracle, signingOracle, signingOracleOn]
-  split_ifs with hlen <;> simp
+  split_ifs with hlen <;>
+    simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
+      PMF.pure_bind, Option.elim_some, Option.elim_none, Function.comp_def]
 
 /-- Multi-user `n`-bit EUF-CMA experiment with `users n` independent signers. -/
 @[expose] def eufCmaMUGame (S : SignatureScheme) (users : ℕ → ℕ)
@@ -524,7 +521,7 @@ private theorem isPPTOn_eufForgeSpec_oracleReply (S : SignatureScheme) :
       fun p => if p.2.2.length == p.1 then S.sign p.2.1 p.2.2 else pure [] := by
     funext ⟨n, sk, msg⟩
     simp only [eufForgeSpec]
-    split_ifs <;> simp [Functor.map_map]
+    split_ifs <;> simp only [Functor.map_map, id_map', map_pure]
   rw [heq]
   realize_ppt
 
@@ -558,10 +555,9 @@ theorem succProbability_eufCmaMUGame_le_mul_unif (S : SignatureScheme) (users : 
   intro kp hkp msg step hstep
   simp only [eufForgeSpec] at hstep
   split_ifs at hstep with hlen
-  · simp only [ProbComp.eval_map, PMF.mem_support_map_iff] at hstep
-    obtain ⟨sig, hsig, rfl⟩ := hstep
+  · obtain ⟨sig, hsig, rfl⟩ := by simpa only [rhl_inline, PMF.mem_support_map_iff] using hstep
     exact hbound kp hkp msg (beq_iff_eq.mp hlen) sig hsig
-  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hstep
+  · simp only [rhl_inline, PMF.mem_support_pure_iff] at hstep
     subst hstep
     exact Nat.zero_le _
 
@@ -596,14 +592,14 @@ namespace MACScheme
 theorem eval_singleForgeGame_sufForgeSpec (M : MACScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (M.sufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (M.sufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, sufForgeSpec, sufCmaGame, rhl_inline]
+  simp only [MUForgeSpec.singleForgeGame, sufForgeSpec, sufCmaGame, Bool.false_eq_true, ↓reduceIte,
+    ProbOracleComp.eval_runState, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline]
   congr 1 with sk : 1
-  change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
-    (ProbComp.eval (((adversary n []).runState (M.signingPairOracle n sk)).run [])).bind _
-  simp only [ProbOracleComp.eval_runState]
   congr 2 with req log : 2
   simp only [MUForgeSpec.singleForgeOracle, signingPairOracle, signingPairOracleOn]
-  split_ifs with hlen <;> simp
+  split_ifs with hlen <;>
+    simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
+      PMF.pure_bind, Option.elim_some, Option.elim_none, Function.comp_def]
 
 /-- Multi-user strong MAC unforgeability (`SUF-CMA-MU`) experiment with `users n` independent
 keys. -/
@@ -640,7 +636,7 @@ private theorem isPPTOn_sufForgeSpec_oracleReply (M : MACScheme) :
       fun p => if p.2.2.length == M.msgLen p.1 then M.sign p.2.1 p.2.2 else pure [] := by
     funext ⟨n, sk, msg⟩
     simp only [sufForgeSpec]
-    split_ifs <;> simp [Functor.map_map]
+    split_ifs <;> simp only [Functor.map_map, id_map', map_pure]
   rw [heq]
   realize_ppt
 
@@ -672,14 +668,13 @@ theorem succProbability_sufCmaMUGame_le_mul_unif (M : MACScheme) (users : ℕ �
   refine M.sufForgeSpec.succProbability_muForgeGame_le_mul_unif users replyBound ([], [])
     adversary n ?_
   intro kp hkp msg step hstep
-  simp only [sufForgeSpec, ProbComp.eval_map, PMF.mem_support_map_iff] at hkp
-  obtain ⟨sk, hsk, rfl⟩ := hkp
+  obtain ⟨sk, hsk, rfl⟩ := by
+    simpa only [sufForgeSpec, rhl_inline, PMF.mem_support_map_iff] using hkp
   simp only [sufForgeSpec] at hstep
   split_ifs at hstep with hlen
-  · simp only [ProbComp.eval_map, PMF.mem_support_map_iff] at hstep
-    obtain ⟨tag, htag, rfl⟩ := hstep
+  · obtain ⟨tag, htag, rfl⟩ := by simpa only [rhl_inline, PMF.mem_support_map_iff] using hstep
     exact hbound sk hsk msg (beq_iff_eq.mp hlen) tag htag
-  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hstep
+  · simp only [rhl_inline, PMF.mem_support_pure_iff] at hstep
     subst hstep
     exact Nat.zero_le _
 
@@ -708,14 +703,14 @@ theorem SUFCMA.sufCmaMU {M : MACScheme} (h : M.SUFCMA) {users : ℕ → ℕ}
 theorem eval_singleForgeGame_eufForgeSpec (M : MACScheme) (adversary : Forger) (n : ℕ) :
     ProbComp.eval (M.eufForgeSpec.singleForgeGame adversary n) =
       ProbComp.eval (M.eufCmaGame adversary n) := by
-  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, rhl_inline]
+  simp only [MUForgeSpec.singleForgeGame, eufForgeSpec, eufCmaGame, Bool.false_eq_true, ↓reduceIte,
+    ProbOracleComp.eval_runState, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline]
   congr 1 with sk : 1
-  change (ProbComp.eval (((adversary n []).runState _).run [])).bind _ =
-    (ProbComp.eval (((adversary n []).runState (M.signingOracle n sk)).run [])).bind _
-  simp only [ProbOracleComp.eval_runState]
   congr 2 with req log : 2
   simp only [MUForgeSpec.singleForgeOracle, signingOracle, SignatureScheme.signingOracleOn]
-  split_ifs with hlen <;> simp
+  split_ifs with hlen <;>
+    simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
+      PMF.pure_bind, Option.elim_some, Option.elim_none, Function.comp_def]
 
 /-- Multi-user fresh-message MAC unforgeability (`EUF-CMA-MU`) experiment with `users n`
 independent keys. -/
@@ -746,7 +741,7 @@ private theorem isPPTOn_eufForgeSpec_oracleReply (M : MACScheme) :
       fun p => if p.2.2.length == M.msgLen p.1 then M.sign p.2.1 p.2.2 else pure [] := by
     funext ⟨n, sk, msg⟩
     simp only [eufForgeSpec]
-    split_ifs <;> simp [Functor.map_map]
+    split_ifs <;> simp only [Functor.map_map, id_map', map_pure]
   rw [heq]
   realize_ppt
 
@@ -778,14 +773,13 @@ theorem succProbability_eufCmaMUGame_le_mul_unif (M : MACScheme) (users : ℕ �
   refine M.eufForgeSpec.succProbability_muForgeGame_le_mul_unif users replyBound ([], [])
     adversary n ?_
   intro kp hkp msg step hstep
-  simp only [eufForgeSpec, ProbComp.eval_map, PMF.mem_support_map_iff] at hkp
-  obtain ⟨sk, hsk, rfl⟩ := hkp
+  obtain ⟨sk, hsk, rfl⟩ := by
+    simpa only [eufForgeSpec, rhl_inline, PMF.mem_support_map_iff] using hkp
   simp only [eufForgeSpec] at hstep
   split_ifs at hstep with hlen
-  · simp only [ProbComp.eval_map, PMF.mem_support_map_iff] at hstep
-    obtain ⟨tag, htag, rfl⟩ := hstep
+  · obtain ⟨tag, htag, rfl⟩ := by simpa only [rhl_inline, PMF.mem_support_map_iff] using hstep
     exact hbound sk hsk msg (beq_iff_eq.mp hlen) tag htag
-  · rw [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hstep
+  · simp only [rhl_inline, PMF.mem_support_pure_iff] at hstep
     subst hstep
     exact Nat.zero_le _
 
