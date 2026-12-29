@@ -195,17 +195,6 @@ theorem cmuxTreeStepResidues_eq {d q b ℓ m : ℕ}
         apply List.ext_getElem (by simp) fun j _ _ => ?_
         simp [hd, hbool, rgswCMuxResidues_eq]
 
-private theorem two_mul_lt_pow_succ {k : ℕ} (j : Fin (2 ^ k)) : 2 * j.val < 2 ^ (k + 1) := by
-  have h := j.isLt
-  rw [pow_succ']
-  omega
-
-private theorem two_mul_add_one_lt_pow_succ {k : ℕ} (j : Fin (2 ^ k)) :
-    2 * j.val + 1 < 2 ^ (k + 1) := by
-  have h := j.isLt
-  rw [pow_succ']
-  omega
-
 private theorem cmuxTree_foldl_eq {d q b ℓ : ℕ} [NeZero q] (hd : d ≠ 0) (hb : b ≠ 0) (hℓ : ℓ ≠ 0) :
     ∀ (k : ℕ) (sel : Fin k → RGSWCiphertext d q ℓ) (cts : Fin (2 ^ k) → Ciphertext d q),
       (List.ofFn fun lvl => rgswResidues (sel lvl)).foldl
@@ -218,8 +207,14 @@ private theorem cmuxTree_foldl_eq {d q b ℓ : ℕ} [NeZero q] (hd : d ≠ 0) (h
         (List.ofFn fun j => ctResidues (cts j)) =
         List.ofFn fun j : Fin (2 ^ k) =>
           ctResidues (rgswCMux b ℓ (sel 0)
-            (cts ⟨2 * j.val, two_mul_lt_pow_succ j⟩)
-            (cts ⟨2 * j.val + 1, two_mul_add_one_lt_pow_succ j⟩)) := by
+            (cts ⟨2 * j.val, by
+              have := j.isLt
+              rw [pow_succ']
+              omega⟩)
+            (cts ⟨2 * j.val + 1, by
+              have := j.isLt
+              rw [pow_succ']
+              omega⟩)) := by
       have hcast : ∀ (n : ℕ) (hn : n = 2 * 2 ^ k) (f : Fin n → Ciphertext d q),
           cmuxTreeStepResidues d q b ℓ (rgswResidues (sel 0))
               (List.ofFn fun j => ctResidues (f j)) =
