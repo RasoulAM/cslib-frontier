@@ -68,4 +68,5 @@ register_result "siegenthaler-correlation-immune-f2-degree" where
     characteristic two, at most n - k (truncated subtraction; the \
     source assumes k < n, and for k ≥ n the bound 0 also holds). Proposition 6.24: if moreover \
     𝔼 x, signVal (f x) = 0 (k-resilience) and k + 1 < n, that total degree is at most \
-    n - k - 1. The proof is the source's counting argument. Theorem 6.25 is not covered."
+    n - k - 1. The proof is the source's counting argument. Theorem 6.25 is registered separately \
+    as odonnell-correlation-immunity-bound."
