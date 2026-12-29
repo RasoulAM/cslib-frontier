@@ -137,9 +137,16 @@ collisions).
   `Cslib.Crypto.Protocols.CatalanoFioreVC.positionBindingToStrongRSA`: explicit PPT reductions.
 * `Cslib.Crypto.Protocols.CatalanoFioreVC.knownOrderEquivocator`: explicit PPT attack given a
   multiple of the base's order.
+* `Cslib.Crypto.Protocols.CatalanoFioreVC.genModImpl`, `derivePublicParamsImpl`, `openAtModImpl`,
+  `updateOpenModImpl`, `knownOrderEquivocatorImpl`: sequential and divide-and-conquer `Nat.powMod`
+  compiler backends avoiding intermediate exponent products.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.CatalanoFioreVC.genMod_eq_genModImpl`,
+  `derivePublicParams_eq_derivePublicParamsImpl`, `openAtMod_eq_openAtModImpl`,
+  `updateOpenMod_eq_updateOpenModImpl`, `knownOrderEquivocator_eq_knownOrderEquivocatorImpl`:
+  `@[csimp]` compiler equivalences for the `Nat.powMod` backends.
 * `Cslib.Crypto.Protocols.CatalanoFioreVC.commitMod_eq_none_iff`,
   `openAtMod_eq_none_iff`, `updateCommitMod_eq_none_iff`, `updateOpenMod_eq_none_iff`,
   `verifyMod_openAtMod`, `updateCommitMod_commitMod`, `updateOpenMod_openAtMod`,
@@ -210,6 +217,121 @@ theorem prodExceptTwoList_eq (es : List ℕ) (i j : Fin es.length) :
     prodExceptTwo]
   exact Finset.prod_congr (Finset.ext fun k => by simp [Fin.ext_iff, and_comm]) fun _ _ => rfl
 
+/-- Sequential modular exponentiation folding `Nat.powMod` across a list of exponents. -/
+private def foldlPowMod (N base : ℕ) (es : List ℕ) : ℕ :=
+  es.foldl (fun acc e => Nat.powMod acc e N) base
+
+private theorem foldlPowMod_eq (N a : ℕ) (es : List ℕ) :
+    foldlPowMod N (a % N) es = a ^ es.prod % N := by
+  unfold foldlPowMod
+  induction es generalizing a with
+  | nil => simp
+  | cons e es ih =>
+    rw [List.foldl_cons, Nat.powMod_def, ← Nat.pow_mod, ih, ← pow_mul, List.prod_cons]
+
+/-- Tail-recursive modular exponentiation across `es`, skipping indices `i` and `j`. -/
+private def powModExceptTwoAux (N i j : ℕ) : List ℕ → ℕ → ℕ → ℕ
+  | [], _, acc => acc
+  | e :: es, idx, acc =>
+      powModExceptTwoAux N i j es (idx + 1)
+        (if idx == i || idx == j then acc else Nat.powMod acc e N)
+
+private theorem powModExceptTwoAux_eq (N i j : ℕ) (es : List ℕ) (idx acc : ℕ) :
+    powModExceptTwoAux N i j es idx acc =
+      foldlPowMod N acc
+        (((es.zipIdx idx).filter fun p => p.2 != i && p.2 != j).map Prod.fst) := by
+  induction es generalizing idx acc with
+  | nil => rfl
+  | cons e es ih =>
+    by_cases h1 : idx = i <;> by_cases h2 : idx = j <;>
+      simp [powModExceptTwoAux, foldlPowMod, List.zipIdx_cons, h1, h2, ih]
+
+private theorem prodExceptList_eq_prod_of_le {es : List ℕ} {i : ℕ} (hi : es.length ≤ i) :
+    prodExceptList es i = es.prod := by
+  unfold prodExceptList
+  rw [List.filter_eq_self.mpr fun p hp => by
+      rcases p with ⟨x, j⟩
+      have hj := (List.mem_zipIdx hp).2.1
+      simp only [bne_iff_ne]
+      omega,
+    List.zipIdx_map_fst]
+
+private theorem prodExceptList_append (left right : List ℕ) (k : ℕ) :
+    prodExceptList (left ++ right) k =
+      if k < left.length then prodExceptList left k * right.prod
+      else left.prod * prodExceptList right (k - left.length) := by
+  unfold prodExceptList
+  rw [List.zipIdx_append, Nat.zero_add, List.filter_append, List.map_append, List.prod_append,
+    List.zipIdx_eq_map_add (l := right), List.filter_map, List.map_map]
+  split_ifs with hk
+  · congr 1
+    have hall : ∀ p ∈ right.zipIdx,
+        ((fun q : ℕ × ℕ => q.2 != k) ∘ fun ⟨a, j⟩ => (a, left.length + j)) p = true := by
+      intro ⟨_, j⟩ _
+      simp only [Function.comp_def, bne_iff_ne]
+      omega
+    rw [List.filter_eq_self.mpr hall]
+    simp only [Function.comp_def, List.zipIdx_map_fst]
+  · congr 1
+    · exact prodExceptList_eq_prod_of_le (Nat.le_of_not_lt hk)
+    · congr 1
+      have hfilt : right.zipIdx.filter
+          ((fun q : ℕ × ℕ => q.2 != k) ∘ fun ⟨a, j⟩ => (a, left.length + j)) =
+          right.zipIdx.filter fun p => p.2 != k - left.length := by
+        refine List.filter_congr fun ⟨_, j⟩ _ => ?_
+        rw [Function.comp_apply, Bool.eq_iff_iff]
+        simp only [bne_iff_ne]
+        omega
+      rw [hfilt]
+      exact List.map_congr_left fun ⟨_, _⟩ _ => rfl
+
+/-- Divide-and-conquer product-tree computation of `[base ^ ∏_{j ≠ i} e_j % N | i < es.length]`
+using `O(es.length * log es.length)` `Nat.powMod` calls and zero intermediate exponent products. -/
+private def genListAux (N : ℕ) : ℕ → ℕ → List ℕ → List ℕ
+  | _, _, [] => []
+  | _, base, [_] => [base]
+  | 0, base, es => (List.range es.length).map fun i => powModExceptTwoAux N i i es 0 base
+  | fuel + 1, base, es =>
+      let mid := es.length / 2
+      let left := es.take mid
+      let right := es.drop mid
+      genListAux N fuel (foldlPowMod N base right) left ++
+        genListAux N fuel (foldlPowMod N base left) right
+
+private theorem genListAux_eq (N fuel base : ℕ) (es : List ℕ) :
+    genListAux N fuel (base % N) es =
+      (List.range es.length).map fun i => base ^ prodExceptList es i % N := by
+  induction fuel generalizing base es with
+  | zero =>
+    match es with
+    | [] => rfl
+    | [_] => simp [genListAux, prodExceptList]
+    | _ :: _ :: _ =>
+      simp only [genListAux, powModExceptTwoAux_eq, foldlPowMod_eq, prodExceptList, Bool.and_self]
+  | succ fuel ih =>
+    match es with
+    | [] => rfl
+    | [_] => simp [genListAux, prodExceptList]
+    | e₁ :: e₂ :: rest =>
+      set es' := e₁ :: e₂ :: rest
+      set left := es'.take (es'.length / 2)
+      set right := es'.drop (es'.length / 2)
+      have hlr : left ++ right = es' := List.take_append_drop _ _
+      change genListAux N fuel (foldlPowMod N (base % N) right) left ++
+          genListAux N fuel (foldlPowMod N (base % N) left) right = _
+      rw [foldlPowMod_eq, foldlPowMod_eq, ih, ih]
+      conv_rhs =>
+        rw [show es'.length = left.length + right.length by rw [← List.length_append, hlr]]
+      rw [List.range_add, List.map_append, List.map_map]
+      congr 1
+      · refine List.map_congr_left fun i hi => ?_
+        have hilt : i < left.length := List.mem_range.mp hi
+        rw [← hlr, prodExceptList_append, ite_eq_left hilt, ← pow_mul, mul_comm]
+      · refine List.map_congr_left fun r _ => ?_
+        simp only [Function.comp_def]
+        rw [← hlr, prodExceptList_append, ite_eq_right (by omega), Nat.add_sub_cancel_left,
+          ← pow_mul]
+
 /-! ### Public parameters and modular scheme operations -/
 
 /-- Public parameters of the RSA-group Catalano–Fiore vector commitment: modulus `N`, base unit
@@ -232,10 +354,41 @@ enc_structure encPublicParams : PublicParams where
 @[expose] def genMod (N a : ℕ) (es : List ℕ) (i : ℕ) : ℕ :=
   powMod N a (prodExceptList es i)
 
+/-- Sequential `Nat.powMod` compiler implementation of `genMod`, avoiding intermediate exponent
+products. -/
+def genModImpl (N a : ℕ) (es : List ℕ) (i : ℕ) : ℕ :=
+  if N = 0 then 1 else powModExceptTwoAux N i i es 0 (a % N)
+
+/-- Proved compiler replacement of `genMod` by `genModImpl`. -/
+@[csimp] theorem genMod_eq_genModImpl : @genMod = @genModImpl := by
+  funext N a es i
+  unfold genMod genModImpl
+  split_ifs with hN
+  · simp [powMod, hN]
+  · rw [powMod_of_ne_zero hN, powModExceptTwoAux_eq, foldlPowMod_eq, prodExceptList]
+    simp only [Bool.and_self]
+
 /-- Deterministic key-generation derivation of `PublicParams` from modulus `N`, base `a`, and
 exponents `es`, precomputing `S_i = genMod N a es i` for each `i < es.length`. -/
 @[expose] def derivePublicParams (N a : ℕ) (es : List ℕ) : PublicParams :=
   ⟨N, a, es, (List.range es.length).map (genMod N a es)⟩
+
+/-- Divide-and-conquer `Nat.powMod` compiler implementation of `derivePublicParams`, computing all
+`es.length` position generators in `O(es.length * log es.length)` modular exponentiations without
+multiplying intermediate exponents. -/
+def derivePublicParamsImpl (N a : ℕ) (es : List ℕ) : PublicParams :=
+  ⟨N, a, es, if N = 0 then List.replicate es.length 1 else genListAux N es.length (a % N) es⟩
+
+/-- Proved compiler replacement of `derivePublicParams` by `derivePublicParamsImpl`. -/
+@[csimp] theorem derivePublicParams_eq_derivePublicParamsImpl :
+    @derivePublicParams = @derivePublicParamsImpl := by
+  funext N a es
+  unfold derivePublicParams derivePublicParamsImpl
+  congr 1
+  split_ifs with hN
+  · exact List.ext_getElem (by simp) fun _ _ _ => by simp [genMod, powMod, hN]
+  · rw [genListAux_eq]
+    exact List.map_congr_left fun _ _ => by simp [genMod, powMod_of_ne_zero hN]
 
 /-- `genMod` casts to `CatalanoFioreVC.gen` in `(ZMod N)ˣ`. -/
 theorem natCast_genMod {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ) (i : Fin es.length) :
@@ -257,6 +410,114 @@ Returns `none` unless `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
       (fun acc p => acc * zpowMod pp.modulus p.1 p.2 % pp.modulus) (1 % pp.modulus)
   else none
 
+/-- Single-pass `O(k)` loop accumulating `(a ^ ∏_{r < idx, r ≠ i} e_r % N,
+∏_{j < idx, j ≠ i} (a ^ ∏_{r < idx, r ≠ i, j} e_r) ^ m_j % N)` via `Nat.powMod`. -/
+private def openAtModLoop (N i : ℕ) : List (ℕ × ℤ) → ℕ → ℕ × ℕ → ℕ × ℕ
+  | [], _, st => st
+  | (e, m) :: rest, idx, (g, acc) =>
+      if idx == i then
+        openAtModLoop N i rest (idx + 1) (g, acc)
+      else
+        openAtModLoop N i rest (idx + 1)
+          (Nat.powMod g e N, Nat.powMod acc e N * Nat.powMod g m.natAbs N % N)
+
+private theorem openAtModLoop_append (N i : ℕ) (l₁ l₂ : List (ℕ × ℤ)) (idx : ℕ) (st : ℕ × ℕ) :
+    openAtModLoop N i (l₁ ++ l₂) idx st =
+      openAtModLoop N i l₂ (idx + l₁.length) (openAtModLoop N i l₁ idx st) := by
+  induction l₁ generalizing idx st with
+  | nil => simp [openAtModLoop]
+  | cons p l₁ ih =>
+    rcases p with ⟨e, m⟩
+    rcases st with ⟨g, acc⟩
+    simp only [List.cons_append, openAtModLoop, List.length_cons]
+    split_ifs <;> rw [ih, Nat.add_right_comm, Nat.add_assoc]
+
+private theorem prodExceptList_append_singleton (es : List ℕ) (e i : ℕ) :
+    prodExceptList (es ++ [e]) i =
+      if i = es.length then prodExceptList es i else prodExceptList es i * e := by
+  rw [prodExceptList_append]
+  by_cases h1 : i < es.length
+  · simp [h1, Nat.ne_of_lt h1]
+  · by_cases h2 : i = es.length
+    · rw [ite_eq_right h1, ite_eq_left h2, h2, Nat.sub_self, prodExceptList_eq_prod_of_le le_rfl]
+      simp [prodExceptList]
+    · rw [ite_eq_right h1, ite_eq_right h2, prodExceptList_eq_prod_of_le (es := es) (by omega)]
+      simp [prodExceptList, Nat.ne_of_lt (by omega : 0 < i - es.length)]
+
+private theorem prodExceptTwoList_append_singleton (es : List ℕ) (e i j : ℕ) :
+    prodExceptTwoList (es ++ [e]) i j =
+      if j = es.length then
+        if i = es.length then prodExceptTwoList es i j else prodExceptList es i
+      else if i = es.length then prodExceptTwoList es i j
+      else prodExceptTwoList es i j * e := by
+  unfold prodExceptTwoList prodExceptList
+  rw [List.zipIdx_append, Nat.zero_add, List.filter_append, List.map_append, List.prod_append]
+  simp only [List.zipIdx_cons, List.zipIdx_nil, List.filter_cons, List.filter_nil]
+  by_cases hj : j = es.length <;> by_cases hi : i = es.length
+  · simp [hj, hi]
+  · simp only [hj, hi, ↓reduceIte, bne_self_eq_false, Bool.and_false, Bool.false_eq_true,
+      List.map_nil, List.prod_nil, mul_one]
+    congr 2
+    refine List.filter_congr fun p hp => ?_
+    rcases p with ⟨x, k⟩
+    have hk := (List.mem_zipIdx hp).2.1
+    simp [Nat.ne_of_lt (by omega : k < es.length)]
+  · simp [hj, hi]
+  · simp [hj, hi, Ne.symm hi, Ne.symm hj]
+
+private theorem openAtModLoop_eq {N : ℕ} (hN : N ≠ 0) (a i : ℕ) (l : List (ℕ × ℤ))
+    (hm : ∀ p ∈ l, 0 ≤ p.2) :
+    openAtModLoop N i l 0 (a % N, 1 % N) =
+      (a ^ prodExceptList (l.map Prod.fst) i % N,
+        (l.zipIdx.map fun ((_, m), j) =>
+          if j = i then 1
+          else zpowMod N (powMod N a (prodExceptTwoList (l.map Prod.fst) i j)) m).prod % N) := by
+  induction l using List.reverseRecOn with
+  | nil => simp [openAtModLoop, prodExceptList]
+  | append_singleton l p ih =>
+    rcases p with ⟨e, m⟩
+    have hml : ∀ q ∈ l, 0 ≤ q.2 := fun q hq => hm q (List.mem_append_left _ hq)
+    rw [openAtModLoop_append, Nat.zero_add, ih hml]
+    have hlen : (l.map Prod.fst).length = l.length := List.length_map _
+    simp only [openAtModLoop, beq_iff_eq, List.map_append, List.zipIdx_append, Nat.zero_add,
+      List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil, List.prod_append,
+      List.prod_cons, List.prod_nil, mul_one]
+    by_cases hli : l.length = i
+    · simp only [hli, ↓reduceIte, mul_one]
+      refine Prod.ext ?_ ?_ <;> dsimp only
+      · rw [prodExceptList_append_singleton, ite_eq_left (by omega)]
+      · congr 2
+        refine List.map_congr_left fun ⟨⟨_, _⟩, j⟩ hq => ?_
+        have hj := (List.mem_zipIdx hq).2.1
+        rw [ite_eq_right (by omega), ite_eq_right (by omega), prodExceptTwoList_append_singleton,
+          ite_eq_right (by omega), ite_eq_left (by omega)]
+    · simp only [hli, ↓reduceIte]
+      refine Prod.ext ?_ ?_ <;> dsimp only
+      · rw [Nat.powMod_def, ← Nat.pow_mod, ← pow_mul, prodExceptList_append_singleton,
+          ite_eq_right (by omega)]
+      · rw [Nat.powMod_def, Nat.powMod_def, ← Nat.pow_mod, ← Nat.pow_mod, Nat.mul_mod_mod,
+          Nat.mod_mul_mod, ← ZMod.natCast_eq_natCast_iff']
+        have hzpow (x : ℕ) (z : ℤ) (hz : 0 ≤ z) :
+            ((zpowMod N (powMod N a x) z : ℕ) : ZMod N) = ((a : ZMod N) ^ x) ^ z.natAbs := by
+          rw [zpowMod, ite_eq_right (not_lt.mpr hz), natCast_powMod hN, natCast_powMod hN]
+        have hlist_pow (xs : List (ZMod N)) : xs.prod ^ e = (xs.map (· ^ e)).prod :=
+          map_list_prod (powMonoidHom e) xs
+        simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_list_prod, hlist_pow, List.map_map]
+        congr 1
+        · congr 1
+          refine List.map_congr_left fun ⟨⟨x, mq⟩, j⟩ hq => ?_
+          have hj := (List.mem_zipIdx hq).2.1
+          have hq0 : 0 ≤ mq := hml (x, mq) (List.fst_mem_of_mem_zipIdx hq)
+          simp only [Function.comp_def]
+          split_ifs with hji
+          · simp
+          · rw [hzpow _ _ hq0, hzpow _ _ hq0, prodExceptTwoList_append_singleton,
+              ite_eq_right (by omega), ite_eq_right (by omega), ← pow_mul, ← pow_mul, ← pow_mul]
+            ring
+        · rw [hzpow _ _ (hm (e, m) (List.mem_append_right _ List.mem_cons_self)),
+            prodExceptTwoList_append_singleton, ite_eq_left hlen.symm, ite_eq_right (by omega),
+            ← pow_mul]
+
 /-- Modular opening `∏_{j ≠ i} (a ^ ∏_{k ≠ i, j} e_k) ^ m_j mod N` at position `i`.
 Returns `none` unless `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
 `pp.generators.length = pp.exponents.length`, `ms.length = pp.exponents.length`,
@@ -272,6 +533,30 @@ Returns `none` unless `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
           (powMod pp.modulus pp.base (prodExceptTwoList pp.exponents i j)) m) %
         pp.modulus) (1 % pp.modulus)
   else none
+
+/-- Single-pass `O(k)` `Nat.powMod` compiler implementation of `openAtMod`, avoiding intermediate
+exponent products and quadratic modular exponentiation. -/
+def openAtModImpl (pp : PublicParams) (ms : List ℤ) (i : ℕ) : Option ℕ :=
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ ms.length = pp.exponents.length ∧
+      ((pp.exponents.zip ms).all fun p => decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true ∧
+      i < pp.exponents.length then
+    some (openAtModLoop pp.modulus i (pp.exponents.zip ms) 0
+      (pp.base % pp.modulus, 1 % pp.modulus)).2
+  else none
+
+/-- Proved compiler replacement of `openAtMod` by `openAtModImpl`. -/
+@[csimp] theorem openAtMod_eq_openAtModImpl : @openAtMod = @openAtModImpl := by
+  funext pp ms i
+  unfold openAtMod openAtModImpl
+  split_ifs with h
+  · rcases h with ⟨hN, _, _, hms, hall, _⟩
+    have hloop := congrArg Prod.snd <| openAtModLoop_eq (N := pp.modulus) (by omega) pp.base i
+      (pp.exponents.zip ms) fun p hp => (of_decide_eq_true (List.all_eq_true.mp hall p hp)).1
+    rw [List.map_fst_zip (by omega)] at hloop
+    rw [Nat.foldl_mul_mod, one_mul]
+    exact congrArg some hloop.symm
+  · rfl
 
 /-- Executable verifier for RSA-group Catalano-Fiore commitments: checks `1 < N`, unit base
 coprimality `Nat.Coprime pp.base N`, `pp.generators.length = pp.exponents.length`,
@@ -311,6 +596,26 @@ maintain the updated coordinate `m_j + δ ∈ [0, e_j)`). Returns `none` unless 
       else Λ * zpowMod pp.modulus
         (powMod pp.modulus pp.base (prodExceptTwoList pp.exponents i j)) δ % pp.modulus
   else none
+
+/-- Sequential `Nat.powMod` compiler implementation of `updateOpenMod`, avoiding intermediate
+exponent products. -/
+def updateOpenModImpl (pp : PublicParams) (Λ i j : ℕ) (δ : ℤ) : Option ℕ :=
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ i < pp.exponents.length ∧
+      j < pp.exponents.length ∧ Λ < pp.modulus ∧ Nat.Coprime Λ pp.modulus then
+    some <| if i = j then Λ % pp.modulus
+      else Λ * zpowMod pp.modulus
+        (powModExceptTwoAux pp.modulus i j pp.exponents 0 (pp.base % pp.modulus)) δ % pp.modulus
+  else none
+
+/-- Proved compiler replacement of `updateOpenMod` by `updateOpenModImpl`. -/
+@[csimp] theorem updateOpenMod_eq_updateOpenModImpl : @updateOpenMod = @updateOpenModImpl := by
+  funext pp Λ i j δ
+  unfold updateOpenMod updateOpenModImpl
+  split_ifs with h hij
+  · rfl
+  · rw [powMod_of_ne_zero (by omega), powModExceptTwoAux_eq, foldlPowMod_eq, prodExceptTwoList]
+  · rfl
 
 /-- Polynomial-time `e_i`-th root extraction from two openings `Λ₁`, `Λ₂` at position `i` to
 messages `m₁`, `m₂`, via Shamir's trick (`Cslib.Crypto.commonRoot`). -/
@@ -1423,6 +1728,20 @@ forges opening `Λ₂ = (a ^ (e₀⁻¹ mod u))⁻¹ ^ ∏_{j ≠ 0} e_j mod N` 
     let r := knownOrderRoot pp.modulus (u n pp) (pp.exponents.getD 0 0) pp.base
     let Λ₂ := powMod pp.modulus (BinaryGcd.modInv r pp.modulus) (prodExceptList pp.exponents 0)
     pure ⟨1 % pp.modulus, 0, 0, 1, 1 % pp.modulus, Λ₂⟩
+
+/-- Sequential `Nat.powMod` compiler implementation of `knownOrderEquivocator`, delegating `Λ₂`
+to `genModImpl` without multiplying intermediate exponents. -/
+def knownOrderEquivocatorImpl (u : ℕ → PublicParams → ℕ) : PositionBindingAdversary :=
+  fun n pp =>
+    let r := knownOrderRoot pp.modulus (u n pp) (pp.exponents.getD 0 0) pp.base
+    let Λ₂ := genModImpl pp.modulus (BinaryGcd.modInv r pp.modulus) pp.exponents 0
+    pure ⟨1 % pp.modulus, 0, 0, 1, 1 % pp.modulus, Λ₂⟩
+
+/-- Proved compiler replacement of `knownOrderEquivocator` by `knownOrderEquivocatorImpl`. -/
+@[csimp] theorem knownOrderEquivocator_eq_knownOrderEquivocatorImpl :
+    @knownOrderEquivocator = @knownOrderEquivocatorImpl := by
+  funext u n pp
+  simp only [knownOrderEquivocator, knownOrderEquivocatorImpl, ← genMod_eq_genModImpl, genMod]
 
 /-- `knownOrderEquivocator u` is uniform strict PPT whenever `u` is computable in polynomial
 time. -/
