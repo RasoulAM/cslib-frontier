@@ -226,6 +226,17 @@ theorem volume_setOf_tendsto_eq_zero (hv : LipschitzWith K v) {s : Set (ι → �
     ⟨x, hx₀, hx, hlim.eventually (hs.mem_nhds hz), hlim.norm.isBoundedUnder_le⟩)
     (volume_setOf_eventually_mem_eq_zero hv hA hy)
 
+omit [DecidableEq ι] in
+/-- Growth in the Euclidean norm, as instability certificates give it, provides the growth that the
+theorems of this file assume. -/
+theorem exists_lt_norm_of_tendsto_norm_toLp {f : ℝ → ι → ℝ}
+    (h : Tendsto (fun t => ‖WithLp.toLp 2 (f t)‖) atTop atTop) (C : ℝ) :
+    ∃ t : ℝ, 0 ≤ t ∧ C < ‖f t‖ := by
+  rw [tendsto_norm_atTop_iff_cobounded] at h
+  have h := tendsto_norm_atTop_iff_cobounded.2
+    ((PiLp.antilipschitzWith_ofLp 2 fun _ : ι => ℝ).tendsto_cobounded.comp h)
+  exact ((eventually_ge_atTop 0).and (h.eventually_gt_atTop C)).exists
+
 /-- **The starts of solutions that do not converge to an unstable equilibrium are dense.** Let the
 Lipschitz field `v` be `x ↦ A (x - e)` on a ball around `e`, and let `exp (t A) y` be unbounded on
 `[0, ∞)` for some `y`. Then arbitrarily near to every point there is the start of a solution of

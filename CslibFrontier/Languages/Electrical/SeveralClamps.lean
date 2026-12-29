@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.LinearAlgebra.ClippedFeedbackCertificate
 public import CslibFrontier.Languages.Electrical.SparseDecoupling
+import CslibFrontier.Languages.Electrical.CircuitState
 
 /-!
 # Circuits with several clamps recover from every start
@@ -86,18 +87,16 @@ last entries of `i`. -/
 
 end Netlist
 
-/-- An untrusted certificate that a circuit with several clamps recovers. -/
-structure SeveralClampsCert where
+/-- Untrusted data for the linear system that the clamps of a circuit see. -/
+structure ClampLoopCert where
   /-- The index-one decoupling of the modified nodal equations of the clamped circuit. -/
   dec : SparseDecouplingCert
   /-- The input data of its realization. -/
   real : SparseRealizationCert
-  /-- The certificate for the linear system seen by the clamps. -/
-  feedback : ClippedFeedbackCert
 
-namespace SeveralClampsCert
+namespace ClampLoopCert
 
-variable (cert : SeveralClampsCert) (c : Netlist) (K : List Clamp)
+variable (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
 
 /-- The sparse rows of the clamp voltages, with the opposite sign. -/
 @[expose] def clampRows : List (List (ℕ × ℚ)) :=
@@ -112,14 +111,13 @@ variable (cert : SeveralClampsCert) (c : Netlist) (K : List Clamp)
   D := (cert.real.feedthroughRows cert.dec (clampRows c K)).map fun r =>
     List.ofFn fun k : Fin K.length => sparseGet r (c.inputs + k)
 
-/-- Whether `cert` is accepted for the circuit `c` with the clamps `K`. Both `c` and the clamped
-netlist must be well formed: the check of the latter alone would let a source of `c` refer to a new
-input port. -/
+/-- Whether `cert` is accepted for the circuit `c` with the clamps `K`, and the clamp voltages do
+not depend at once on the clamp currents. Both `c` and the clamped netlist must be well formed: the
+check of the latter alone would let a source of `c` refer to a new input port. -/
 @[expose] def check : Bool :=
   let c' := c.withClamps K
   c.check && c'.check && cert.dec.check c'.size c'.eSparse c'.fSparse &&
-    cert.real.check cert.dec c'.size c'.eSparse c'.fSparse c'.gSparse &&
-    cert.feedback.check (cert.model c K) (K.map (·.conductance))
+    cert.real.check cert.dec c'.size c'.eSparse c'.fSparse c'.gSparse && (cert.model c K).check
 
 variable {cert c K}
 
@@ -178,9 +176,7 @@ private theorem exists_loop (h : cert.check c K = true) (u : Fin c.inputs → �
           k = e k - ((cert.model c K).toSystem.C *ᵥ x) k := by
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨⟨⟨-, hd⟩, he⟩, hf⟩ := h
-  have hD₀ : (cert.model c K).toSystem.D = 0 := by
-    simp only [ClippedFeedbackCert.check, Bool.and_eq_true] at hf
-    exact RatLTI.toSystem_D _ hf.1.1.1.1.1.1
+  have hD₀ : (cert.model c K).toSystem.D = 0 := RatLTI.toSystem_D _ hf
   set H := realOfSparse K.length (c.withClamps K).size (clampRows c K) with hH
   have hS := SparseRealizationCert.realization_toDecoupling Netlist.mna_E_eq Netlist.mna_F_eq
     Netlist.mna_G_eq hd he K.length (clampRows c K)
@@ -209,24 +205,70 @@ section
 
 variable {g : Fin K.length → ℝ → ℝ} {u : Fin c.inputs → ℝ}
 
-/-- **The circuit and the system seen by the clamps have the same solutions.** All unknowns are a
-continuous function `Z` of the state. -/
-private theorem exists_coordinates (h : cert.check c K = true)
-    (hg : ∀ k, Continuous (g k)) (u : Fin c.inputs → ℝ) :
-    ∃ (f : Fin cert.dec.k → ℝ) (e : Fin K.length → ℝ)
-      (X : (Fin c.nodes → ℝ) → (Fin (c.withClamps K).branches.length → ℝ) → Fin cert.dec.k → ℝ)
-      (Φ : (Fin cert.dec.k → ℝ) → Fin c.nodes → ℝ)
-      (I : (Fin cert.dec.k → ℝ) → Fin (c.withClamps K).branches.length → ℝ),
-      Continuous Φ ∧ Continuous I ∧
-      (∀ x : ℝ → Fin cert.dec.k → ℝ, (∀ t ≥ 0, HasDerivWithinAt x (field (cert.model c K).toSystem.A
-          (cert.model c K).toSystem.B (cert.model c K).toSystem.C g f e (x t)) (Ici 0) t) →
-        c.IsClippedTrajectoryOn K g u (fun t => Φ (x t)) (fun t => I (x t)) (Ici 0)) ∧
-      (∀ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) →
-        (∀ t ≥ 0, HasDerivWithinAt (fun t => X (φ t) (i t)) (field (cert.model c K).toSystem.A
-          (cert.model c K).toSystem.B (cert.model c K).toSystem.C g f e (X (φ t) (i t)))
-          (Ici 0) t) ∧ ∀ t ≥ 0, φ t = Φ (X (φ t) (i t)) ∧ i t = I (X (φ t) (i t))) ∧
-      ∀ φ₀ i₀, (c.withClamps K).stored (Φ (X φ₀ i₀)) (I (X φ₀ i₀)) =
-        (c.withClamps K).stored φ₀ i₀ := by
+/-- **State coordinates of a circuit with several clamps**, for the laws `g` and the constant inputs
+`u`: the state solves `x' = A x + B w + f` for the matrices of `model`, where clamp `k` has the
+voltage `e k - (C x) k` and the current `w k = g k` of it. -/
+structure Coordinates (cert : ClampLoopCert) (c : Netlist) (K : List Clamp)
+    (g : Fin K.length → ℝ → ℝ) (u : Fin c.inputs → ℝ) where
+  /-- The constant term of the state equation. -/
+  f : Fin cert.dec.k → ℝ
+  /-- The clamp voltages at the state zero. -/
+  e : Fin K.length → ℝ
+  /-- The state for given node potentials and branch currents. -/
+  state : ((Fin c.nodes → ℝ) × (Fin (c.withClamps K).branches.length → ℝ)) →ₗ[ℝ]
+    Fin cert.dec.k → ℝ
+  /-- The state for given charges and fluxes. -/
+  ofStored : (Fin (c.withClamps K).branches.length → ℝ) → Fin cert.dec.k → ℝ
+  /-- The node potentials of a state. -/
+  potentials : (Fin cert.dec.k → ℝ) → Fin c.nodes → ℝ
+  /-- The branch currents of a state. -/
+  currents : (Fin cert.dec.k → ℝ) → Fin (c.withClamps K).branches.length → ℝ
+  /-- Every state occurs. -/
+  surjective_state : Function.Surjective state
+  /-- The potentials are continuous in the state. -/
+  continuous_potentials : Continuous potentials
+  /-- The currents are continuous in the state. -/
+  continuous_currents : Continuous currents
+  /-- The charges and fluxes determine the state. -/
+  state_eq_ofStored : ∀ φ i, state (φ, i) = ofStored ((c.withClamps K).stored φ i)
+  /-- The potentials and currents of a state have its charges and fluxes. -/
+  stored_state : ∀ φ i, (c.withClamps K).stored (potentials (state (φ, i)))
+    (currents (state (φ, i))) = (c.withClamps K).stored φ i
+  /-- The clamp voltages of a state. -/
+  clampVoltage_potentials : ∀ x k,
+    Netlist.clampVoltage (potentials x) k = e k - ((cert.model c K).toSystem.C *ᵥ x) k
+  /-- Every solution of the state equation gives a trajectory. -/
+  isClippedTrajectoryOn : ∀ x : ℝ → Fin cert.dec.k → ℝ,
+    (∀ t ≥ 0, HasDerivWithinAt x (field (cert.model c K).toSystem.A (cert.model c K).toSystem.B
+      (cert.model c K).toSystem.C g f e (x t)) (Ici 0) t) →
+    c.IsClippedTrajectoryOn K g u (fun t => potentials (x t)) (fun t => currents (x t)) (Ici 0)
+  /-- The state of every trajectory solves the state equation. -/
+  hasDerivWithinAt_state : ∀ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) → ∀ t ≥ 0,
+    HasDerivWithinAt (fun t => state (φ t, i t)) (field (cert.model c K).toSystem.A
+      (cert.model c K).toSystem.B (cert.model c K).toSystem.C g f e (state (φ t, i t))) (Ici 0) t
+  /-- The potentials and currents of a trajectory are those of its state. -/
+  eq_of_isClippedTrajectoryOn : ∀ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) → ∀ t ≥ 0,
+    φ t = potentials (state (φ t, i t)) ∧ i t = currents (state (φ t, i t))
+
+private theorem continuous_ports {κ : Type*} {W : (κ → ℝ) → Fin K.length → ℝ}
+    (hW : Continuous W) : Continuous fun x => ports u (W x) := by
+  refine continuous_pi (Fin.addCases (m := c.inputs) (fun j => ?_) fun k => ?_)
+  · simpa [ports] using continuous_const
+  · simpa [ports, Function.comp_def] using (continuous_apply k).comp hW
+
+/-- `Netlist.exists_stateMap` for a circuit with clamps, which has the nodes of `c`. -/
+private theorem exists_stateMap {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ]
+    [DecidableEq ρ] (D : (c.withClamps K).mna.IndexOneDecoupling κ ρ) :
+    ∃ X : ((Fin c.nodes → ℝ) × (Fin (c.withClamps K).branches.length → ℝ)) →ₗ[ℝ] κ → ℝ,
+      Function.Surjective X ∧ ∀ φ i, X (φ, i) =
+        D.Q₁' *ᵥ (Fin.append φ i : Fin (c.withClamps K).size → ℝ) :=
+  let ⟨X, hX, hXs⟩ := Netlist.exists_stateMap D
+  ⟨X, hX, fun φ i => hXs (φ, i)⟩
+
+/-- **The circuit and the system seen by the clamps have the same solutions**: an accepted
+certificate gives state coordinates. -/
+theorem nonempty_coordinates (h : cert.check c K = true) (hg : ∀ k, Continuous (g k))
+    (u : Fin c.inputs → ℝ) : Nonempty (cert.Coordinates c K g u) := by
   obtain ⟨D, f, e, hD⟩ := exists_loop h u
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨-, hc⟩, -⟩, -⟩, -⟩ := h
@@ -236,23 +278,19 @@ private theorem exists_coordinates (h : cert.check c K = true)
   let Z x := D.reconstruct x (ports u (W x))
   have hW : Continuous W := continuous_pi fun k => (hg k).comp (by fun_prop)
   have hZ : Continuous Z := by
-    have : Continuous fun x => ports (c := c) u (W x) := by
-      refine continuous_pi (Fin.addCases (m := c.inputs) (fun j => ?_) fun k => ?_)
-      · simpa [ports] using continuous_const
-      · simpa [ports, Function.comp_def] using (continuous_apply k).comp hW
+    have := continuous_ports (u := u) hW
     unfold Z DescriptorSystem.IndexOneDecoupling.reconstruct
     fun_prop
   have hgW x : (fun k => g k (Netlist.clampVoltage (c := c) (fun j => Z x (Fin.castAdd _ j)) k)) =
       W x := funext fun k => congrArg (g k) ((hD x (W x)).2 k)
-  refine ⟨f, e, fun φ i => D.Q₁' *ᵥ Fin.append φ i, fun x j => Z x (Fin.castAdd _ j),
-    fun x b => Z x (Fin.natAdd _ b), by fun_prop, by fun_prop, fun x hx => ?_, fun φ i hφ => ?_,
-    fun φ₀ i₀ => Netlist.stored_reconstruct D φ₀ i₀ _ rfl⟩
-  · have := Netlist.isTrajectoryOn_of_isSolutionOn hc (uniqueDiffOn_Ici 0)
-      (D.isSolutionOn_reconstruct (u := fun t => ports u (W (x t)))
-        fun t ht => (hx t ht).congr_deriv (hD (x t) _).1.symm)
-    exact (congrArg (fun v => (c.withClamps K).IsTrajectoryOn v _ _ _)
-      (funext fun t => congrArg (ports u) (hgW (x t)))).mpr this
-  · obtain ⟨hr, hx⟩ := (D.isSolutionOn_iff (uniqueDiffOn_Ici 0)).1 (hφ.isSolutionOn hc)
+  obtain ⟨X, hX, hXs⟩ := exists_stateMap D
+  have key φ i (hφ : c.IsClippedTrajectoryOn K g u φ i (Ici 0)) :
+      (∀ t ≥ 0, HasDerivWithinAt (fun t => X (φ t, i t)) (field (cert.model c K).toSystem.A
+        (cert.model c K).toSystem.B (cert.model c K).toSystem.C g f e (X (φ t, i t))) (Ici 0) t) ∧
+      ∀ t ≥ 0, (φ t = fun j => Z (X (φ t, i t)) (Fin.castAdd _ j)) ∧
+        i t = fun b => Z (X (φ t, i t)) (Fin.natAdd _ b) := by
+    simp only [hXs]
+    obtain ⟨hr, hx⟩ := (D.isSolutionOn_iff (uniqueDiffOn_Ici 0)).1 (hφ.isSolutionOn hc)
     have hr' t (ht : t ∈ Ici (0 : ℝ)) : Fin.append (φ t) (i t) =
         Z (D.Q₁' *ᵥ Fin.append (φ t) (i t)) ∧
           (fun k => g k (Netlist.clampVoltage (φ t) k)) = W (D.Q₁' *ᵥ Fin.append (φ t) (i t)) := by
@@ -271,6 +309,50 @@ private theorem exists_coordinates (h : cert.check c K = true)
         (hD _ _).1
     · exact (Fin.append_left (φ t) (i t) j).symm.trans (congrFun (hr' t ht).1 _)
     · exact (Fin.append_right (φ t) (i t) b).symm.trans (congrFun (hr' t ht).1 _)
+  exact ⟨{
+    f, e
+    state := X
+    ofStored := fun y => D.P₁ *ᵥ (Fin.append 0 y : Fin (c.withClamps K).size → ℝ)
+    potentials := fun x j => Z x (Fin.castAdd _ j)
+    currents := fun x b => Z x (Fin.natAdd _ b)
+    surjective_state := hX
+    continuous_potentials := by fun_prop
+    continuous_currents := by fun_prop
+    state_eq_ofStored := fun φ i => (hXs φ i).trans (Netlist.state_eq_mulVec_stored D _ _)
+    stored_state := fun φ i => (hXs φ i).symm ▸ Netlist.stored_reconstruct D φ i _ rfl
+    clampVoltage_potentials := fun x => (hD x (W x)).2
+    isClippedTrajectoryOn := fun x hx => by
+      have := Netlist.isTrajectoryOn_of_isSolutionOn hc (uniqueDiffOn_Ici 0)
+        (D.isSolutionOn_reconstruct (u := fun t => ports u (W (x t)))
+          fun t ht => (hx t ht).congr_deriv (hD (x t) _).1.symm)
+      exact (congrArg (fun v => (c.withClamps K).IsTrajectoryOn v _ _ _)
+        (funext fun t => congrArg (ports u) (hgW (x t)))).mpr this
+    hasDerivWithinAt_state := fun φ i hφ => (key φ i hφ).1
+    eq_of_isClippedTrajectoryOn := fun φ i hφ => (key φ i hφ).2 }⟩
+
+end
+
+end ClampLoopCert
+
+/-- An untrusted certificate that a circuit with several clamps recovers. -/
+structure SeveralClampsCert extends ClampLoopCert where
+  /-- The certificate for the linear system seen by the clamps. -/
+  feedback : ClippedFeedbackCert
+
+namespace SeveralClampsCert
+
+/-- Whether `cert` is accepted for the circuit `c` with the clamps `K`. -/
+@[expose] def check (cert : SeveralClampsCert) (c : Netlist) (K : List Clamp) : Bool :=
+  cert.toClampLoopCert.check c K &&
+    cert.feedback.check (cert.model c K) (K.map (·.conductance))
+
+variable {cert : SeveralClampsCert} {c : Netlist} {K : List Clamp} {g : Fin K.length → ℝ → ℝ}
+  {u : Fin c.inputs → ℝ}
+
+private theorem loop_check (h : cert.check c K = true) :
+    cert.toClampLoopCert.check c K = true := by
+  simp only [check, Bool.and_eq_true] at h
+  exact h.1
 
 private theorem isStorage (h : cert.check c K = true) :
     Cslib.ForMathlib.ClippedFeedback.IsStorage (cert.model c K).toSystem.A
@@ -288,13 +370,14 @@ theorem exists_norm_le_of_check (h : cert.check c K = true)
     {i : ℝ → Fin (c.withClamps K).branches.length → ℝ}
     (hφ : c.IsClippedTrajectoryOn K g u φ i (Ici 0)) :
     ∃ M, ∀ t ≥ 0, ‖φ t‖ ≤ M ∧ ‖i t‖ ≤ M := by
-  obtain ⟨f, e, X, Φ, I, hΦ, hI, -, hX, -⟩ := exists_coordinates h (fun k => (hg k).continuous) u
-  obtain ⟨hx, hr⟩ := hX φ i hφ
-  obtain ⟨M, hM⟩ := (isStorage h).exists_norm_le hg f e (X (φ 0) (i 0))
+  obtain ⟨S⟩ := ClampLoopCert.nonempty_coordinates (loop_check h) (fun k => (hg k).continuous) u
+  have hx := S.hasDerivWithinAt_state φ i hφ
+  have hr := S.eq_of_isClippedTrajectoryOn φ i hφ
+  obtain ⟨M, hM⟩ := (isStorage h).exists_norm_le hg S.f S.e (S.state (φ 0, i 0))
   obtain ⟨M₁, h₁⟩ := (isCompact_closedBall (0 : Fin cert.dec.k → ℝ) M).exists_bound_of_continuousOn
-    hΦ.continuousOn
+    S.continuous_potentials.continuousOn
   obtain ⟨M₂, h₂⟩ := (isCompact_closedBall (0 : Fin cert.dec.k → ℝ) M).exists_bound_of_continuousOn
-    hI.continuousOn
+    S.continuous_currents.continuousOn
   refine ⟨max M₁ M₂, fun t ht => ?_⟩
   have hm := mem_closedBall_zero_iff.2 (hM t ht _ rfl fun s hs =>
     (hx s hs.1).mono Icc_subset_Ici_self)
@@ -309,21 +392,23 @@ theorem exists_steady_of_check (h : cert.check c K = true)
       c.IsClippedTrajectoryOn K g u (fun _ => φ₀) (fun _ => i₀) (Ici 0) ∧
       ∀ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) →
         Tendsto φ atTop (𝓝 φ₀) ∧ Tendsto i atTop (𝓝 i₀) := by
-  obtain ⟨f, e, X, Φ, I, hΦ, hI, hZ, hX, -⟩ :=
-    exists_coordinates h (fun k => (hg k).continuous) u
+  obtain ⟨S⟩ := ClampLoopCert.nonempty_coordinates (loop_check h) (fun k => (hg k).continuous) u
   have hS := isStorage h
-  obtain ⟨x₀, hx₀⟩ := hS.exists_rest hg f e
-  refine ⟨Φ x₀, I x₀, hZ (fun _ => x₀) fun t _ => hx₀ ▸ hasDerivWithinAt_const t _ x₀,
+  obtain ⟨x₀, hx₀⟩ := hS.exists_rest hg S.f S.e
+  refine ⟨S.potentials x₀, S.currents x₀,
+    S.isClippedTrajectoryOn (fun _ => x₀) fun t _ => hx₀ ▸ hasDerivWithinAt_const t _ x₀,
     fun φ i hφ => ?_⟩
-  obtain ⟨hx, hr⟩ := hX φ i hφ
-  obtain ⟨M, hM⟩ := hS.exists_norm_le hg f e (X (φ 0) (i 0))
+  have hx := S.hasDerivWithinAt_state φ i hφ
+  have hr := S.eq_of_isClippedTrajectoryOn φ i hφ
+  obtain ⟨M, hM⟩ := hS.exists_norm_le hg S.f S.e (S.state (φ 0, i 0))
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨Q, ε, σ, l, q, η, δ, hQ⟩ := cert.feedback.exists_isMultiplier_of_check h.2
   have hlim := hQ.tendsto (fun k => (hg k).monotone) (fun k => (hg k).continuous) hx₀ hx
     fun t ht => hM t ht _ rfl fun s hs => (hx s hs.1).mono Icc_subset_Ici_self
-  exact ⟨((hΦ.tendsto x₀).comp hlim).congr' ((eventually_ge_atTop 0).mono fun t ht =>
-      (hr t ht).1.symm), ((hI.tendsto x₀).comp hlim).congr' ((eventually_ge_atTop 0).mono
-        fun t ht => (hr t ht).2.symm)⟩
+  exact ⟨((S.continuous_potentials.tendsto x₀).comp hlim).congr'
+      ((eventually_ge_atTop 0).mono fun t ht => (hr t ht).1.symm),
+    ((S.continuous_currents.tendsto x₀).comp hlim).congr'
+      ((eventually_ge_atTop 0).mono fun t ht => (hr t ht).2.symm)⟩
 
 /-- **A trajectory from every start**, that is, from the capacitor charges and inductor fluxes of
 any node potentials `φ₀` and branch currents `i₀`, for locally Lipschitz laws. -/
@@ -333,11 +418,9 @@ theorem exists_trajectory_of_check (h : cert.check c K = true)
     (i₀ : Fin (c.withClamps K).branches.length → ℝ) :
     ∃ φ i, c.IsClippedTrajectoryOn K g u φ i (Ici 0) ∧
       (c.withClamps K).stored (φ 0) (i 0) = (c.withClamps K).stored φ₀ i₀ := by
-  obtain ⟨f, e, X, Φ, I, -, -, hZ, -, hs⟩ := exists_coordinates h (fun k => (hg k).continuous) u
-  obtain ⟨x, hx₀, hx⟩ := (isStorage h).exists_solution hg hl f e (X φ₀ i₀)
-  exact ⟨_, _, hZ x hx, by rw [hx₀, hs]⟩
-
-end
+  obtain ⟨S⟩ := ClampLoopCert.nonempty_coordinates (loop_check h) (fun k => (hg k).continuous) u
+  obtain ⟨x, hx₀, hx⟩ := (isStorage h).exists_solution hg hl S.f S.e (S.state (φ₀, i₀))
+  exact ⟨_, _, S.isClippedTrajectoryOn x hx, by rw [hx₀, S.stored_state]⟩
 
 end SeveralClampsCert
 
