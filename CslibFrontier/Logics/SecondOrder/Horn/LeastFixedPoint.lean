@@ -153,11 +153,11 @@ private theorem mem_tagStep_iff [L.Structure M] (e : Φ.Var → Fin t) (c₀ c�
       C.guard.Realize w ∧ (∀ b ∈ C.body, tagTuple e c₀ c₁ b.rel (w ∘ b.args) ∈ S) ∧
         tagTuple e c₀ c₁ h.rel (w ∘ h.args) = y := by
   refine ⟨?_, ?_⟩
-  · rintro ⟨_, _, ⟨C, hC, h, hh, w, hg, hb, he⟩, rfl⟩
+  · rintro ⟨_, _, ⟨C, hC, h, hh, w, ⟨hg, hb⟩, he⟩, rfl⟩
     cases he
     exact ⟨C, hC, h, hh, w, hg, hb, rfl⟩
   · rintro ⟨C, hC, h, hh, w, hg, hb, rfl⟩
-    exact ⟨h.rel, w ∘ h.args, ⟨C, hC, h, hh, w, hg, hb, rfl⟩, rfl⟩
+    exact ⟨h.rel, w ∘ h.args, ⟨C, hC, h, hh, w, ⟨hg, hb⟩, rfl⟩, rfl⟩
 
 end Tagging
 
