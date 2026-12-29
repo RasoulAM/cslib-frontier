@@ -7,7 +7,6 @@ Part of the [roadmap](../ROADMAP.md), which explains what an entry is and when o
 - **Randomized query complexity of game trees**: for the AND–OR (NAND) tree on `n = 4 ^ k` leaves, the Saks–Wigderson lower bound `R₀ = Ω(n ^ (log₂ α))`, `α = (1 + √33) / 4`, matching Snir's upper bound.
   Also bounded-error bounds for the same trees, and Saks–Wigderson's results for general read-once formulas and MIN/MAX game trees over integer leaves.
 - **Number-on-forehead multiparty protocols**: a sharper `Ω(n / 2 ^ k)` bound (source unverified) for generalized inner product, Raz's matrix multiplication and NOF disjointness bounds, and `ACC⁰` and branching-program applications.
-  A two-party companion is the Aho–Ullman–Yannakakis bound `D(f) = O(N⁰(f) N¹(f))`.
 - **Exactly-N in the number-on-forehead model**: the converse of the Chandra–Furst–Lipton lower bound from corner-free colorings, upper bounds from Behrend's construction, quantitative corners bounds, and the `k`-player version.
 - **Information complexity**: distributional-error information complexity; additivity and the Braverman–Rao direct sum `IC_{μⁿ}(fⁿ) = n · IC_μ(f)`, with private sampling from conditional marginals; information equals amortized communication.
   Also the Bar-Yossef–Jayram–Kumar–Sivakumar `Ω(n)` disjointness bound via the information cost of AND, with conditional information cost under a non-product `μ`.
