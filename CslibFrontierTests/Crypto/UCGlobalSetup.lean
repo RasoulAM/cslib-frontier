@@ -7,6 +7,7 @@ module
 -- upstream: local-only (test)
 
 public import CslibFrontier.Crypto.Protocols.UC.GlobalSetup
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.GlobalROConcrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCGlobalSetup.ProgrammableROExecution
 import CslibFrontier.Crypto.Protocols.UC.EmulationConcrete
@@ -18,6 +19,7 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Crypto.Protocols.UC.PPT.Execution
 import CslibFrontier.Crypto.Protocols.UC.PPT.GlobalSetup
 import CslibFrontier.Crypto.Protocols.UC.PortCodec
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.QueryCount.StateT
 import CslibFrontier.Tactic.RealizePPT
@@ -2120,5 +2122,268 @@ example (C : Finset (Fin 1)) :
       (auxXorCoinEnv_isPPT _) C
 
 end StrictPPTGlobalSetup
+
+section ExecCutROTests
+
+open Cslib.Probability Turing.MultiTapeTM
+
+private def roEchoDoubleAdv :
+    ExecAdversary 1 (List Bool) (List Bool) Unit Unit (List Bool) (List Bool) := fun _ _ =>
+  { State := PUnit
+    init := pure PUnit.unit
+    handle := fun w _ => pure (w ++ w, PUnit.unit) }
+
+private def roEchoDoubleAdv_cert :
+    PPTCertificate roEchoDoubleAdv (WordInterface.net (WordPort.sum localROPartyPort roUnitNetPort))
+      (WordInterface.net roBitsPort) where
+  codec := fun _ _ => punitWordCodec
+  init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+  handle := by
+    let EArg := encHandlerCall (encPPTParam 1) (encFinite Unit) encBits
+    have hdbl : ComputableInPolyTime
+        (fun x : PPTParam 1 × (Unit × List Bool) × List Bool =>
+          let (_, (_, w), _) := x
+          (w ++ w, ([] : List Bool)))
+        EArg (encProd encBits encBits) := by
+      realize_ppt [EArg, encHandlerCall]
+    exact hdbl.isOraclePPTOn.congr
+      fun _ _ o t => congrArg (fun prog => ProbOracleComp.runWith o prog t) rfl
+  normalize := ComputableInPolyTime.const []
+  growth := fun _ _ => 0
+  growth_poly := PolyBounded.const 0
+  preserve := fun _ _ _ _ hx => by
+    obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
+    exact le_rfl
+
+private theorem roEchoDoubleAdv_isPPT :
+    roEchoDoubleAdv.IsPPT (WordPort.sum localROPartyPort roUnitNetPort) roBitsPort :=
+  ⟨roEchoDoubleAdv_cert⟩
+
+private def roEchoFeedbackEnv :
+    Environment 1 (List Bool) (List Bool) (List Bool) (List Bool) := fun κ _ => do
+  let _ ← OracleComp.iterate (κ + 1)
+    (fun w => ProbOracleComp.query
+      (spec := execSpec 1 (List Bool) (List Bool) (List Bool) (List Bool)) (.inr w))
+    [true]
+  pure true
+
+private theorem roEchoFeedbackEnv_isPPT : roEchoFeedbackEnv.IsPPT localROPartyPort roBitsPort := by
+  let iE := WordInterface.exec localROPartyPort roBitsPort
+  let step (e : EnvParam) (w : List Bool) : FunctionOracleComp iE.Channel (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query (spec := fun _ : iE.Channel × List Bool =>
+      List Bool) (.inr (), w)
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hstep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun p => step p.1 p.2) :=
+    IsOraclePPTOn.query_take (Sum.inr () : iE.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop) (ComputableInPolyTime.const [true])
+    hstep (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
+      hlim.polyBounded_length)
+    (fun _ _ next hnext => by
+      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
+  refine (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
+  rw [roEchoFeedbackEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+    ProbOracleComp.simulate_pure, map_eq_bind_pure_comp, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  refine congrArg (fun p => p >>= fun _ => pure true)
+    (congrArg (fun f => OracleComp.iterate (e.secParam + 1) f [true]) (funext fun w => ?_))
+  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate,
+    ProbOracleComp.simulate_query]
+  rfl
+
+private theorem roEcho_not_hasPolyRequestCost :
+    ¬ HasPolyRequestCost localROPartyPort roBitsPort roEchoFeedbackEnv := by
+  rintro ⟨B, -, hB⟩
+  have h := hB 1 []
+  rw [roEchoFeedbackEnv, OracleComp.iterate_succ_bind, bind_assoc] at h
+  obtain ⟨-, h1⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+  let big : List Bool := List.replicate (B (1, []) + 1) true
+  have hstep : OracleComp.IsCostBounded (WordInterface.exec localROPartyPort roBitsPort).requestCost
+      (OracleComp.iterate 1 (fun w => ProbOracleComp.query
+        (spec := execSpec 1 (List Bool) (List Bool) (List Bool) (List Bool)) (.inr w)) big >>=
+        fun _ => pure true)
+      (B (1, []) - (WordInterface.exec localROPartyPort roBitsPort).requestCost
+        (.inr (.inr [true]))) := by
+    simpa only [PFunctor.FreeM.pure_bind] using h1 big
+  rw [OracleComp.iterate_succ_bind, bind_assoc] at hstep
+  obtain ⟨h2, -⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hstep
+  change (roBitsPort.query big).length + 1 ≤ B (1, []) - _ at h2
+  have hbig : big.length ≤ (roBitsPort.query big).length := by
+    simp [roBitsPort, WordPort.ofDecoder, big]
+  have hblen : big.length = B (1, []) + 1 := List.length_replicate
+  omega
+
+private theorem roEcho_two_pow_mul_le_of_repliesFitOn {ιI : Type} {I : ιI → Type}
+    {iI : WordInterface I}
+    {M : Machine I (execSpec 1 (List Bool) (List Bool) (List Bool) (List Bool))}
+    (hM : ∀ w s, ∃ s', (M.handle (.inr w)).run s = pure (w ++ w, s')) {L : ℕ}
+    (cont : List Bool → ProbOracleComp
+      (execSpec 1 (List Bool) (List Bool) (List Bool) (List Bool)) Bool)
+    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State)
+    (hfit : RepliesFitOn M iI (WordInterface.exec localROPartyPort roBitsPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query
+        (spec := execSpec 1 (List Bool) (List Bool) (List Bool) (List Bool)) (.inr u)) w
+        >>= cont)
+      s PUnit.unit) :
+    2 ^ k * w.length ≤ L := by
+  induction k generalizing w s with
+  | zero => omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    generalize hp : (ProbOracleComp.query (spec := execSpec 1 (List Bool) (List Bool)
+      (List Bool) (List Bool)) (.inr w) >>= _) = prog at hfit
+    cases hfit with
+    | pure _ _ _ | coin _ => cases hp
+    | query fits next =>
+      cases hp
+      obtain ⟨s', hs'⟩ := hM w s
+      have hmem : ((w ++ w, s'), PUnit.unit) ∈ (ProbOracleComp.runWith
+          (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+          (ProbOracleComp.lowerWith iI 0 ((M.handle (.inr w)).run s)) PUnit.unit).support := by
+        rw [hs']
+        exact (PMF.mem_support_pure_iff _ _).mpr rfl
+      have hlen : (w ++ w).length ≤ L := fits _ hmem
+      rcases k.eq_zero_or_pos with rfl | hk
+      · simpa [two_mul] using hlen
+      · have h := ih hk (w ++ w) s' (next _ hmem)
+        rw [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at h
+        exact h
+
+private theorem roEcho_not_adversaryCap_feedbackEnv (C : Finset (Fin 1)) :
+    ¬ Computational.AdversaryCap localROPartyPort (WordPort.sum localROPartyPort roUnitNetPort)
+      roBitsPort roEchoDoubleAdv C roEchoFeedbackEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
+    fun_prop
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s₀, hs₀⟩ := (roEchoDoubleAdv κ C).init.eval.support_nonempty
+  have h := roEcho_two_pow_mul_le_of_repliesFitOn (M := liftAdversary (roEchoDoubleAdv κ C))
+    (fun w s => ⟨s, by
+      simp only [liftAdversary, Machine.liftRight, roEchoDoubleAdv, StateT.run,
+        Machine.liftRightProgram_pure]
+      rfl⟩)
+    (fun _ => pure true) (κ + 1) κ.succ_pos [true] s₀
+    (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit s₀ hs₀)
+  simp only [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Negative `#10521` separation: `roEchoDoubleAdv` is eligible under `localROExecCutSource` and
+uncapped `Profile.all` accepts `roEchoFeedbackEnv`, whereas `localROExecCutSource`,
+`indepROExecCutTarget`, and `HasPolyRequestCost` all reject `roEchoFeedbackEnv`. -/
+private theorem roExecCut_echoDouble_separation (outLen : ℕ → ℕ) (C : Finset (Fin 1)) :
+    (localROExecCutSource outLen roBitsPort).Eligible roBitsPort roEchoDoubleAdv ∧
+    (Computational.Profile.all (WordPort.sum localROPartyPort roUnitNetPort)).Tests
+      localROPartyPort roBitsPort roEchoDoubleAdv C roEchoFeedbackEnv ∧
+    ¬ (localROExecCutSource outLen roBitsPort).Tests
+      localROPartyPort roBitsPort roEchoDoubleAdv C roEchoFeedbackEnv ∧
+    ¬ (indepROExecCutTarget outLen roBitsPort).Tests
+      localROPartyPort roBitsPort roEchoDoubleAdv C roEchoFeedbackEnv ∧
+    ¬ HasPolyRequestCost localROPartyPort roBitsPort roEchoFeedbackEnv :=
+  ⟨⟨roEchoDoubleAdv_isPPT, trivial⟩, ⟨roEchoFeedbackEnv_isPPT, trivial⟩,
+    fun h => roEcho_not_adversaryCap_feedbackEnv C h.2.1,
+    fun h => roEcho_not_adversaryCap_feedbackEnv C h.2.1,
+    roEcho_not_hasPolyRequestCost⟩
+
+/-- Closed positive witnesses exercising all public `UCGlobalSetup.ExecCut` declarations (plus
+`eval_exec_localROProto`) on `outLen := fun κ => κ + 1`, instantiated with
+`(dummyAdversary, roSameKeyEnv)` (plus `id` for impossibility). -/
+private example (C : Finset (Fin 1)) (minCap : ℕ → ℕ) :
+    let outLen : ℕ → ℕ := fun κ => κ + 1
+    let ctl := WordPort.sum localROPartyPort roUnitNetPort
+    let A := dummyAdversary 1 (RoutedNetQ 1 (List Bool) Unit) (RoutedNetR (List Bool) Unit)
+    let Z := roSameKeyEnv
+    (localROProto outLen).IsPPT localROPartyPort roUnitNetPort ∧
+    (localUncachedROProto outLen).IsPPT localROPartyPort roUnitNetPort ∧
+    ¬ (indepROFunc id).IsPPT localROPartyPort roUnitNetPort ∧
+    (∀ κ z, (exec (localROProto outLen) A C Z κ z).eval =
+      (exec (indepROFunc outLen).toProtocol A C Z κ z).eval) ∧
+    (Computational.ProtocolCap localROPartyPort roUnitNetPort (localROProto outLen) A C Z ↔
+      Computational.ProtocolCap localROPartyPort roUnitNetPort
+        (indepROFunc outLen).toProtocol A C Z) ∧
+    (Computational.ExecCap localROPartyPort roUnitNetPort ctl (localROProto outLen) A C Z ↔
+      Computational.ExecCap localROPartyPort roUnitNetPort ctl
+        (indepROFunc outLen).toProtocol A C Z) ∧
+    Computational.ProtocolCap localROPartyPort roUnitNetPort (localROProto outLen) A C Z ∧
+    Computational.ProtocolCap localROPartyPort roUnitNetPort (indepROFunc outLen).toProtocol A C Z ∧
+    Computational.ProtocolCap localROPartyPort roUnitNetPort (localUncachedROProto outLen) A C Z ∧
+    Computational.ExecCap localROPartyPort roUnitNetPort ctl (localROProto outLen) A C Z ∧
+    Computational.ExecCap localROPartyPort roUnitNetPort ctl
+      (indepROFunc outLen).toProtocol A C Z ∧
+    (localROExecCutSource outLen ctl).Tests localROPartyPort ctl A C Z ∧
+    Computational.ConcreteEmulates
+      (localROExecCutPPTBudgetSource outLen ctl minCap)
+      (indepROExecCutPPTBudgetTarget outLen ctl minCap)
+      (localROProto outLen) (indepROFunc outLen).toProtocol (fun _ r => r) (fun _ _ => 0) ∧
+    Computational.ConcreteEmulates
+      (localROExecCutRuntimeSource outLen ctl minCap)
+      (indepROExecCutRuntimeTarget outLen ctl minCap)
+      (localROProto outLen) (indepROFunc outLen).toProtocol (fun _ r => r) (fun _ _ => 0) ∧
+    Computational.EmulatesOn localROPartyPort ctl
+      (localROExecCutSource outLen ctl) (indepROExecCutTarget outLen ctl)
+      (localROProto outLen) (indepROFunc outLen).toProtocol ∧
+    IsPPT encBool (fun κ z => exec (localROProto outLen) A C Z κ z) ∧
+    IsPPT encBool (fun κ z => exec (indepROFunc outLen).toProtocol A C Z κ z) ∧
+    roSameKeyEnv.IsPPT localROPartyPort ctl ∧
+    HasPolyRequestCost localROPartyPort ctl roSameKeyEnv ∧
+    (∀ S κ z, advantage (localROProto outLen) (localUncachedROProto outLen)
+      A S ∅ roSameKeyEnv κ z = 1 - (2⁻¹ : ℝ≥0) ^ outLen κ) ∧
+    ¬ Computational.EmulatesOn localROPartyPort ctl
+      (localROExecCutSource outLen ctl)
+      (Computational.Profile.execCut localROPartyPort roUnitNetPort ctl
+        (localUncachedROProto outLen))
+      (localROProto outLen) (localUncachedROProto outLen) := by
+  intro outLen ctl A Z
+  have hpoly : PolynomiallyBounded outLen :=
+    PolynomiallyBounded.of_forall_le 1 1 fun κ => by simp [outLen]
+  have hout : ComputableInPolyTime outLen encUnary encUnary := by
+    dsimp only [outLen]
+    realize_ppt
+  have hA : A.IsPPT (WordPort.sum localROPartyPort roUnitNetPort) ctl :=
+    Adversary.isPPT_dummyAdversary 1 ctl
+  have hTests :=
+    localROExecCutSource_tests_of_cost hpoly ctl hA C roSameKeyEnv_isPPT
+      roSameKeyEnv_hasPolyRequestCost
+  have hTargetTests : (indepROExecCutTarget outLen ctl).Tests localROPartyPort ctl A C Z :=
+    ⟨roSameKeyEnv_isPPT,
+      execCap_indepROFunc_of_cost hpoly ctl hA C Z roSameKeyEnv_hasPolyRequestCost⟩
+  have _ := localROProto_execCut_pptBudget_witness outLen ctl minCap ⟨hA, trivial⟩
+  have _ := localROProto_execCut_runtime_witness outLen ctl minCap ⟨hA, trivial⟩
+  have _ := localROProto_execCut_witness_indepROFunc outLen ctl ⟨hA, trivial⟩
+  have _ := isPPT_real_exec_localROProto_execCut hout ctl ⟨hA, trivial⟩ C hTests
+  have _ := isPPT_ideal_exec_indepROFunc_execCut hout ctl ⟨hA, trivial⟩ C hTargetTests
+  exact ⟨localROProto_isPPT hout, localUncachedROProto_isPPT hout, not_isPPT_indepROFunc_id,
+    eval_exec_localROProto outLen A C Z,
+    protocolCap_localROProto_iff_indepROFunc outLen A C Z,
+    execCap_localROProto_iff_indepROFunc outLen ctl A C Z,
+    protocolCap_localROProto_of_length hpoly A C Z,
+    protocolCap_indepROFunc_of_length hpoly A C Z,
+    protocolCap_localUncachedROProto_of_length hpoly A C Z,
+    execCap_localROProto_of_cost hpoly ctl hA C Z roSameKeyEnv_hasPolyRequestCost,
+    execCap_indepROFunc_of_cost hpoly ctl hA C Z roSameKeyEnv_hasPolyRequestCost,
+    hTests,
+    localROProto_execCut_concreteEmulates_indepROFunc outLen ctl minCap,
+    localROProto_execCut_concreteEmulates_indepROFunc_runtime outLen ctl minCap,
+    localROProto_execCut_emulatesOn_indepROFunc outLen ctl,
+    isPPT_real_exec_localROProto_of_cost hout ctl hA C roSameKeyEnv_isPPT
+      roSameKeyEnv_hasPolyRequestCost,
+    isPPT_ideal_exec_indepROFunc_of_cost hout ctl hA C roSameKeyEnv_isPPT
+      roSameKeyEnv_hasPolyRequestCost,
+    roSameKeyEnv_isPPT, roSameKeyEnv_hasPolyRequestCost,
+    advantage_localRO_uncachedRO_roSameKeyEnv_eq outLen,
+    not_emulatesOn_execCut_localRO_uncachedRO hpoly
+      (Filter.Eventually.of_forall fun _ => Nat.succ_pos _).frequently⟩
+
+end ExecCutROTests
 
 end CslibFrontierTests.Crypto.UCGlobalSetup

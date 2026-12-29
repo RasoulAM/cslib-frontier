@@ -78,7 +78,8 @@ infrastructure for the shared non-programmable Global Random Oracle (`gRO` in
   executions.
 * `Cslib.Crypto.Protocols.UC.gRO_closeEval_handle_miss_apply`: exact `(2 ^ outLen κ)⁻¹` fresh
   miss mass per length-`outLen κ` digest.
-* `Cslib.Crypto.Protocols.UC.localROProto_indistinguishableWithin_indepROFunc`,
+* `Cslib.Crypto.Protocols.UC.eval_exec_localROProto`,
+  `Cslib.Crypto.Protocols.UC.localROProto_indistinguishableWithin_indepROFunc`,
   `Cslib.Crypto.Protocols.UC.localROProto_realizesWithin_indepROFunc`,
   `Cslib.Crypto.Protocols.UC.gRO_advantage_reader_indepRO_within_one_eq_zero`,
   `Cslib.Crypto.Protocols.UC.gRO_advantage_reader_indepRO_eq`,
@@ -397,7 +398,10 @@ theorem sameKeyCheckProg_isQueryBounded (q₀ : List Bool) :
     (OracleComp.isCostBounded_map_iff _ _ _).mpr
       (ProbOracleComp.IsQueryBounded.query q₀)).mono (by decide)
 
-private theorem eval_exec_localROProto (outLen : ℕ → ℕ)
+/-- Exact execution-distribution equality between `localROProto outLen` and
+`(indepROFunc outLen).toProtocol` for every adversary `A`, corruption set `C`, environment `Z`,
+security parameter `κ`, and auxiliary word `z` (for arbitrary `outLen : ℕ → ℕ`). -/
+theorem eval_exec_localROProto (outLen : ℕ → ℕ)
     {AdvQ AdvR : Type} (A : ExecAdversary 1 (List Bool) (List Bool) Unit Unit AdvQ AdvR)
     (C : Finset (Fin 1)) (Z : Environment 1 (List Bool) (List Bool) AdvQ AdvR)
     (κ : ℕ) (z : List Bool) :
