@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Aut
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfHCom2
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfHCom2OT
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.PolyTimeSFE
-import CslibFrontier.Crypto.Protocols.UC.PPT.RepliesFitPost
 
 /-!
 # Polynomial-time secure evaluation with explicit or implicit broadcast
@@ -51,10 +50,10 @@ both untruncated executions. Each includes a dummy-adversary witness for this ta
 ## Why execution equality suffices
 
 `fsfeCircuitFamily` and `fsfePolyTime` may differ on unreachable states. For the uncapped profiles
-we use `Computational.emulatesOn_congr_exec`. For execution cuts, we also need the same reachable
-reply caps. A Boolean caller can test whether any reply exceeds a proposed cap. Running this caller
-through the dummy adversary lets `RepliesFitOn.of_eval_run_eq` transfer the cap without equating
-states, changing the simulator, or imposing a global length bound on the output width.
+we use `Computational.emulatesOn_congr_exec`. For execution cuts, we compose with
+`witness_fsfeCircuitFamily_fsfePolyTime` from `PolyTimeSFE`, which transfers reachable reply caps
+without equating states, changing the simulator, or imposing a global length bound on the output
+width.
 -/
 
 public section
@@ -70,30 +69,6 @@ section Transport
 variable {n : ℕ} [NeZero n]
   {C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ)}
   {Q R : Type} {ctl : WordPort Q R}
-
--- An exact intermediate witness: `Witness.trans` preserves any source and designated simulator.
-private theorem circuitToFunction
-    (hC : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
-    {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (SFEBackdoor n) (SFEBackdoorReply n) Q R}
-    (hS : (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl).Eligible ctl S) :
-    Computational.Witness (sfeFamilyPartyPort n) ctl
-      (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl)
-      (Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
-        (fsfePolyTime n wIn wOut F).toProtocol)
-      (fsfeCircuitFamily n wIn wOut C).toProtocol (fsfePolyTime n wIn wOut F).toProtocol S S where
-  eligible := hS
-  carry Cset Z hZ := by
-    obtain ⟨hZ, hA, cap, hcap, hfit⟩ := hZ
-    refine ⟨hZ, hA, cap, hcap, fun e σ oracle t s hs => ?_⟩
-    apply RepliesFitOn.of_eval_run_eq (M₂ := corruptRouter Cset
-      ((fsfeCircuitFamily n wIn wOut C).toProtocol e.secParam Cset)) _ hs (hfit e σ oracle t)
-    intro p
-    simpa only [exec_dummyAdversary] using
-      (eval_exec_fsfeCircuitFamily_eq_fsfePolyTime e.secParam (hC e.secParam)
-        (dummyAdversary n _ _) Cset (fun _ _ => p) []).symm
-  close Cset Z _ := Computational.Close.of_eval_eq fun κ =>
-    eval_exec_fsfeCircuitFamily_eq_fsfePolyTime κ (hC κ) S Cset Z
 
 -- Use the same specified simulator for emulation and the untruncated output laws.
 private theorem liftEmulation {N M : Type}
@@ -122,7 +97,7 @@ private theorem liftEmulation {N M : Type}
       IsPPT encBool (fun κ z => exec (fsfePolyTime n wIn wOut F).toProtocol
         (compSim D A) Cset Z κ z) := by
   have lifted (A) (ha : p.Eligible ctl A) :=
-    (hw A ha).trans (circuitToFunction hC (hw A ha).eligible)
+    (hw A ha).trans (witness_fsfeCircuitFamily_fsfePolyTime hC (hw A ha).eligible.1)
   exact ⟨(Computational.emulatesOn_congr_exec (fun _ _ _ _ _ => rfl)
     (fun S Cset Z κ => eval_exec_fsfeCircuitFamily_eq_fsfePolyTime κ (hC κ) S Cset Z)).mp he,
     fun A hA => ⟨_, lifted A hA⟩, fun A hA Cset Z hZ => ⟨hr A hA Cset Z hZ,
@@ -166,7 +141,7 @@ theorem exists_maliciousGMWOfBC_emulatesOn_fsfePolyTime_of_syncBarrier (n : ℕ)
   obtain ⟨C, hcode, hC, -⟩ := exists_circuitFamily_eval_exec_eq_fsfePolyTime n hwIn hwOut hF
   have hd := maliciousGMWCircuitFamilyOfBC_execCut_dummy_witness_of_syncBarrier n C hwIn hcode
   exact ⟨C, hcode, maliciousGMWCircuitFamilyProtocolOfBC_isPPT n C hwIn hcode,
-    hd.trans (circuitToFunction hC hd.eligible), fun ctl =>
+    hd.trans (witness_fsfeCircuitFamily_fsfePolyTime hC hd.eligible.1), fun ctl =>
     liftEmulation (maliciousGMWCircuitFamilySimOfBC n wIn wOut C) hC
       (fsfePolyTime_isPPT n (ComputableInPolyTime.unary_to_binary.comp hwIn) hwOut hF)
       (maliciousGMWCircuitFamilyOfBC_emulatesOn_admissible_of_syncBarrier n C hwIn hcode ctl)
@@ -209,7 +184,7 @@ theorem exists_maliciousGMWOfHCom2_emulatesOn_fsfePolyTime_of_syncBarrier (n : �
   obtain ⟨C, hcode, hC, -⟩ := exists_circuitFamily_eval_exec_eq_fsfePolyTime n hwIn hwOut hF
   have hd := maliciousGMWCircuitFamilyOfHCom2_execCut_dummy_witness_of_syncBarrier n C hwIn hcode
   exact ⟨C, hcode, maliciousGMWCircuitFamilyProtocolOfHCom2_isPPT n C hwIn hcode,
-    hd.trans (circuitToFunction hC hd.eligible), fun ctl =>
+    hd.trans (witness_fsfeCircuitFamily_fsfePolyTime hC hd.eligible.1), fun ctl =>
     liftEmulation (maliciousGMWCircuitFamilySimOfHCom2 n wIn wOut C) hC
       (fsfePolyTime_isPPT n (ComputableInPolyTime.unary_to_binary.comp hwIn) hwOut hF)
       (maliciousGMWCircuitFamilyOfHCom2_emulatesOn_admissible_of_syncBarrier n C hwIn hcode ctl)
@@ -253,7 +228,7 @@ theorem exists_maliciousGMWOfHCom2OT_emulatesOn_fsfePolyTime_of_syncBarrier (n :
   obtain ⟨C, hcode, hC, -⟩ := exists_circuitFamily_eval_exec_eq_fsfePolyTime n hwIn hwOut hF
   have hd := maliciousGMWCircuitFamilyOfHCom2OT_execCut_dummy_witness_of_syncBarrier n C hwIn hcode
   exact ⟨C, hcode, maliciousGMWCircuitFamilyProtocolOfHCom2OT_isPPT n C hwIn hcode,
-    hd.trans (circuitToFunction hC hd.eligible), fun ctl =>
+    hd.trans (witness_fsfeCircuitFamily_fsfePolyTime hC hd.eligible.1), fun ctl =>
     liftEmulation (maliciousGMWCircuitFamilySimOfHCom2OT n wIn wOut C) hC
       (fsfePolyTime_isPPT n (ComputableInPolyTime.unary_to_binary.comp hwIn) hwOut hF)
       (maliciousGMWCircuitFamilyOfHCom2OT_emulatesOn_admissible_of_syncBarrier n C hwIn hcode ctl)

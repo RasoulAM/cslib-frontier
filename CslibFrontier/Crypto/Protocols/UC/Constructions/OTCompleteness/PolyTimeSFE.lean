@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Complexity.Problems.CircuitValue.Compilation
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwineConcrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
+import CslibFrontier.Crypto.Protocols.UC.PPT.RepliesFitPost
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -102,6 +103,9 @@ boundaries of the theorems they instantiate.
 * `Cslib.Crypto.Protocols.UC.computable_polyTimeSFEEval`,
   `Cslib.Crypto.Protocols.UC.fsfePolyTime_isPPT`: polynomial-time evaluation and uniform strict PPT
   of the functionality.
+* `Cslib.Crypto.Protocols.UC.witness_fsfeCircuitFamily_fsfePolyTime`: exact intermediate
+  `Computational.Witness` transporting `maliciousGMWCircuitFamilyExecCutTarget` to
+  `Computational.Profile.execCut` of `fsfePolyTime` without changing the simulator.
 * `Cslib.Crypto.Protocols.UC.exists_maliciousGMW2OfBitOT_emulatesOn_fsfePolyTime_of_syncBarrier`:
   two parties over ideal bit OT.
 * `Cslib.Crypto.Protocols.UC.exists_maliciousGMWOfBitOT_emulatesOn_fsfePolyTime_of_syncBarrier`: `n`
@@ -254,29 +258,6 @@ end PolyTime
 
 /-! ### Transport of execution caps, output laws and witnesses -/
 
-private theorem repliesFitOn_of_pure_step {ιI ιE α State : Type} {I : ιI → Type}
-    {E : ιE → Type} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ} {m : Machine I E}
-    {init' : ProbComp m.State} {handle' : (q : ιE) → StateT m.State (ProbOracleComp I) (E q)}
-    {inv : m.State → Prop}
-    (step : ∀ q s, inv s →
-      ∃ y, (m.handle q).run s = pure y ∧ (handle' q).run s = pure y ∧ inv y.2)
-    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)}
-    {prog : ProbOracleComp E α} {s0 : m.State} {s : State}
-    (h : RepliesFitOn m iI iE b L oracle prog s0 s) (hs0 : inv s0) :
-    RepliesFitOn ⟨m.State, init', handle'⟩ iI iE b L oracle prog s0 s := by
-  induction h with
-  | pure a st t => exact RepliesFitOn.pure (m := ⟨m.State, init', handle'⟩) a st t
-  | coin _ ih => exact .coin fun a => ih a hs0
-  | @query q cont st t fits _ ih =>
-    obtain ⟨y, hy₁, hy₂, hinv⟩ := step q st hs0
-    refine .query (fun x hx => fits x ?_) fun x hx => ih x ?_ ?_
-    · rwa [hy₁, ← hy₂]
-    · rwa [hy₁, ← hy₂]
-    · rw [hy₂] at hx
-      have hxy := WordInterface.eq_of_mem_lowerWith_pure
-        (ProbOracleComp.mem_support_of_mem oracle hx)
-      exact (congrArg (fun p => inv p.2) hxy).mpr hinv
-
 section Transport
 
 variable {n : ℕ} [NeZero n] {wIn wOut : ℕ → ℕ}
@@ -284,53 +265,41 @@ variable {n : ℕ} [NeZero n] {wIn wOut : ℕ → ℕ}
   {F : ℕ × List Bool → List Bool}
   {NetQ NetR AdvQ AdvR : Type} {ctl : WordPort AdvQ AdvR}
 
-private theorem execCap_fsfePolyTime
-    (hC : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
+/-- Exact intermediate `Computational.Witness` transporting
+`maliciousGMWCircuitFamilyExecCutTarget` to `Computational.Profile.execCut` of `fsfePolyTime` for
+any strict-PPT simulator `S`, whenever `C` computes the padded output bits of `F`. Composing via
+`Computational.Witness.trans` lifts any execution-cut witness from `fsfeCircuitFamily` to
+`fsfePolyTime` without changing the simulator. -/
+theorem witness_fsfeCircuitFamily_fsfePolyTime
+    (hC : ∀ κ x j,
+      (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
     {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR} {Cset : Finset (Fin n)}
-    {Z : Environment n (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR}
-    (h : Computational.ExecCap (sfeFamilyPartyPort n) (sfeBackPort n) ctl
-      (fsfeCircuitFamily n wIn wOut C).toProtocol S Cset Z) :
-    Computational.ExecCap (sfeFamilyPartyPort n) (sfeBackPort n) ctl
-      (fsfePolyTime n wIn wOut F).toProtocol S Cset Z := by
-  obtain ⟨hA, cap, hcap, hfits⟩ := h
-  refine ⟨hA, cap, hcap, fun e _ oracle sO s0 hs0 => ?_⟩
-  have step (q) (s : SFEFamilyState n) (hs : s.Valid wIn e.secParam) :
-      ∃ y : _ × SFEFamilyState n,
-        ((corruptRouter Cset ((fsfeCircuitFamily n wIn wOut C).toProtocol e.secParam
-          Cset)).handle q).run s = pure y ∧
-        ((corruptRouter Cset ((fsfePolyTime n wIn wOut F).toProtocol e.secParam
-          Cset)).handle q).run s = pure y ∧ y.2.Valid wIn e.secParam := by
-    have hstep (i x) :
-        SFEFamilyState.input wIn wOut C i x s = SFEFamilyState.inputWith wIn
-          (fun κ => polyTimeSFEEval n (wOut κ) fun u => F (κ, u)) i x s :=
-      SFEFamilyState.inputWith_congr
-        (fun _ hx => circuitFamilyEval_eq_polyTimeSFEEval (hC e.secParam) hx) i x hs
-    rcases q with ⟨i, x⟩ | ⟨i, x⟩ | q
-    · by_cases hi : i ∈ Cset
-      · simp only [corruptRouter_handle_inl_of_mem _ _ hi]
-        exact ⟨_, rfl, rfl, hs⟩
-      · simp only [corruptRouter_handle_inl_of_notMem _ _ hi]
-        refine ⟨SFEFamilyState.input wIn wOut C i x s, rfl, ?_, ?_⟩ <;>
-          rw [hstep i x]
-        exacts [rfl, hs.inputWith _ i x]
-    · by_cases hi : i ∈ Cset
-      · simp only [corruptRouter_handle_inr_inl_of_mem _ _ hi]
-        refine ⟨(.inl (SFEFamilyState.input wIn wOut C i x s).1,
-          (SFEFamilyState.input wIn wOut C i x s).2), rfl, ?_, ?_⟩ <;>
-          rw [hstep i x]
-        exacts [rfl, hs.inputWith _ i x]
-      · simp only [corruptRouter_handle_inr_inl_of_notMem _ _ hi]
-        exact ⟨_, rfl, rfl, hs⟩
-    · exact ⟨_, rfl, rfl, hs.backdoor q⟩
-  refine repliesFitOn_of_pure_step step (hfits e _ oracle sO s0 hs0) ?_
-  obtain rfl : s0 = ({ secParam := e.secParam } : SFEFamilyState n) :=
-    (PMF.mem_support_pure_iff _ _).mp hs0
-  exact ⟨rfl, fun _ _ h => nomatch h⟩
+      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR}
+    (hS : S.IsPPT (sfeFamilyIdealNetPort n) ctl) :
+    Computational.Witness (sfeFamilyPartyPort n) ctl
+      (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl)
+      (Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
+        (fsfePolyTime n wIn wOut F).toProtocol)
+      (fsfeCircuitFamily n wIn wOut C).toProtocol
+      (fsfePolyTime n wIn wOut F).toProtocol S S where
+  eligible := ⟨hS, trivial⟩
+  carry Cset Z hZ := by
+    obtain ⟨hZ, hA, cap, hcap, hfit⟩ := hZ
+    refine ⟨hZ, hA, cap, hcap, fun e σ oracle t s hs => ?_⟩
+    apply RepliesFitOn.of_eval_run_eq (M₂ := corruptRouter Cset
+      ((fsfeCircuitFamily n wIn wOut C).toProtocol e.secParam Cset)) _ hs (hfit e σ oracle t)
+    intro p
+    simpa only [exec_dummyAdversary] using
+      (eval_exec_fsfeCircuitFamily_eq_fsfePolyTime e.secParam (hC e.secParam)
+        (dummyAdversary n _ _) Cset (fun _ _ => p) []).symm
+  close Cset Z _ := Computational.Close.of_eval_eq fun κ =>
+    eval_exec_fsfeCircuitFamily_eq_fsfePolyTime κ (hC κ) S Cset Z
 
 private theorem witness_fsfePolyTime
-    (hC : ∀ κ x j, (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
-    {p : Computational.Profile n (SFEInput (List Bool)) (SFEOutput (List Bool)) NetQ NetR AdvQ AdvR}
+    (hC : ∀ κ x j,
+      (C κ).eval Boolean.interpretation x j = (F (κ, List.ofFn x)).getD j.val false)
+    {p : Computational.Profile n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      NetQ NetR AdvQ AdvR}
     {π : Protocol n (SFEInput (List Bool)) (SFEOutput (List Bool)) NetQ NetR}
     {A : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool)) NetQ NetR AdvQ AdvR}
     {S : ExecAdversary n (SFEInput (List Bool)) (SFEOutput (List Bool))
@@ -341,11 +310,8 @@ private theorem witness_fsfePolyTime
     Computational.Witness (sfeFamilyPartyPort n) ctl p
       (Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
         (fsfePolyTime n wIn wOut F).toProtocol) π
-      (fsfePolyTime n wIn wOut F).toProtocol A S where
-  eligible := w.eligible
-  carry Cset Z hZ := (w.carry Cset Z hZ).imp_right (execCap_fsfePolyTime hC)
-  close Cset Z hZ := (w.close Cset Z hZ).trans (Computational.Close.of_eval_eq
-    (fun κ => eval_exec_fsfeCircuitFamily_eq_fsfePolyTime κ (hC κ) S Cset Z))
+      (fsfePolyTime n wIn wOut F).toProtocol A S :=
+  w.trans (witness_fsfeCircuitFamily_fsfePolyTime hC w.eligible.1)
 
 omit [NeZero n] in
 private theorem concreteWitness_fsfePolyTime
