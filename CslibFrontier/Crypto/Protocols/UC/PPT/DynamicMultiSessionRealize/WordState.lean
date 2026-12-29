@@ -7,8 +7,8 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 public import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionWrap
-public import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
 public import CslibFrontier.Foundations.Data.List.LookupUpdate
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
@@ -17,6 +17,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
+import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.Simulate
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
@@ -90,8 +92,8 @@ reply-retaining strict-PPT adversaries are admitted; unresolved scope tracked un
   `Cslib.Crypto.Protocols.UC.isCostBounded_dynHybridWrap_handle`: `WordInterface.requestCost`
   transport through `liftDynParty` and `dynHybridWrap`.
 * `Cslib.Crypto.Protocols.UC.composeDynWord_isPPT_of_replyBounded`,
-  `Cslib.Crypto.Protocols.UC.composeDynWord_isPPT_of_stepPolyBounded`: uniform strict-PPT
-  certificates for `composeDynWord` over reply-bounded or `StepPolyBounded` subroutines.
+  `Cslib.Crypto.Protocols.UC.composeDynWord_isPPT_of_steady`: uniform strict-PPT certificates for
+  `composeDynWord` over reply-bounded or arbitrary strict-PPT subroutines.
 * `Cslib.Crypto.Protocols.UC.Adversary.IsPPT.dynHybridSimWord`,
   `Cslib.Crypto.Protocols.UC.isPPT_compSim_dynHybridSimWord`: uniform strict-PPT certificates for
   `dynHybridSimWord` and `compSim (dynHybridSimWord S) A`.
@@ -910,11 +912,10 @@ theorem composeDynWord_isPPT_of_replyBounded [DecidableEq SID] (dSID : Decoder e
     (polyBounded_dynWrapBudget dSID subNet hbudget)
     (sends_dynHybridWrap dSID party net subParty subNet budget sends)
 
-/-- Uniform strict-PPT certificate for `composeDynWord ρ σ` over a subroutine `σ` carrying a
-`StepPolyBounded` certificate (covering ideal functionalities whose replies depend on stored state
-and are not globally `Machine.IsReplyBounded`), when `ρ` has a steady certificate and a
-polynomially bounded per-activation `WordInterface.requestCost` budget. -/
-theorem composeDynWord_isPPT_of_stepPolyBounded [DecidableEq SID] (dSID : Decoder encSID) {c d : ℕ}
+/-- Uniform strict-PPT certificate for `composeDynWord ρ σ` over an arbitrary strict-PPT subroutine
+`σ` (without `Machine.IsReplyBounded` or `StepPolyBounded`), when `ρ` has a steady certificate and
+a polynomially bounded per-activation `WordInterface.requestCost` budget. -/
+theorem composeDynWord_isPPT_of_steady [DecidableEq SID] (dSID : Decoder encSID)
     (hsubParty : ComputableInPolyTime (fun w => (subParty.queryDecoder.decode w).1)
       encBits (encFinite (Fin n)))
     (certρ : PPTCertificate ρ (WordInterface.net (WordPort.dynParty dSID subParty))
@@ -932,69 +933,33 @@ theorem composeDynWord_isPPT_of_stepPolyBounded [DecidableEq SID] (dSID : Decode
         (((ρ p.secParam p.corrupted).handle
           ((WordInterface.protocol party net).decodeQuery req.1 req.2)).run s)
         (budget p req.2))
-    {certσ : PPTCertificate σ WordInterface.empty (WordInterface.protocol subParty nq)}
-    (hσ : StepPolyBounded certσ c d) :
+    (hσ : σ.IsPPT subParty nq) :
     (composeDynWord ρ σ).IsPPT party (WordPort.dynNet dSID net (WordPort.sum subParty nq)) := by
+  obtain ⟨certσ⟩ := hσ
+  obtain ⟨cB, dB, hle⟩ := hbudget.exists_le
   let subNet := WordPort.sum subParty nq
-  let certR := certσ.routeCorrupt hsubParty
-  let c' := c + (subParty.reply none).length + 1
-  let d' := d + 1
-  have hR : StepPolyBounded certR c' d' := fun p _ s _ hy =>
-    have h' := hσ.mono (show c ≤ c' by omega) (Nat.le_succ d) p
-    routeCorrupt_step_bounds (σ p.secParam p.corrupted) p.corrupted WordInterface.empty
-      p.replyBound subParty nq
-      (fun s => ((certσ.codec p.secParam p.corrupted).enc s).length)
-      (fun L => c' * (L + 1) ^ d')
-      (fun _ => Nat.mul_lt_mul_of_pos_left
-        (Nat.pow_lt_pow_left (Nat.lt_succ_self _) d.succ_ne_zero) (by omega))
-      (by
-        simp only [Nat.zero_add, one_pow, mul_one, c']
-        omega) hy
-      (fun i x _ r s' hr => h' (.inl (i, x)) s (r, s') hr)
-      (fun bq _ r s' hr => h' (.inr bq) s (r, s') hr)
-  obtain ⟨cB, dB, hle⟩ := (polyBounded_dynWrapBudget dSID subNet hbudget).exists_le
-  let B (p : PPTParam n) (w : List Bool) : ℕ := cB * ((encParamReq n (p, w)).length + 1) ^ dB
-  have hB : ComputableInPolyTime (fun x : PPTParam n × List Bool => B x.1 x.2)
+  let maj (p : PPTParam n) (w : List Bool) : ℕ := cB * ((encParamReq n (p, w)).length + 1) ^ dB
+  have hB : ComputableInPolyTime (fun x : PPTParam n × List Bool =>
+      maj x.1 x.2 + maj x.1 x.2.tail + dynWrapSubCost dSID subNet x.2)
       (encParamReq n) encUnary := by
-    dsimp only [B]
-    polytime
-  let K (p : PPTParam n) (w : List Bool) : ℕ :=
-    4 * B p w + 2 * certInitBound certR p + 2 * (c' * B p w ^ d') + 3
-  have hK : ComputableInPolyTime (fun x : PPTParam n × List Bool => K x.1 x.2)
-      (encParamReq n) encUnary := by
-    have hinit := computable_certInitBound certR
-    have hpow := (ComputableInPolyTime.unary_pow d').comp hB
-    dsimp only [K]
+    have hmaj : ComputableInPolyTime (fun x : PPTParam n × List Bool => maj x.1 x.2)
+        (encParamReq n) encUnary := by
+      dsimp only [maj]
+      polytime
+    have htail : ComputableInPolyTime (fun x : PPTParam n × List Bool => (x.1, x.2.tail))
+        (encParamReq n) (encParamReq n) := by realize_ppt
+    have := hmaj.comp htail
+    have := (computable_dynWrapSubCost dSID subNet).comp
+      (ComputableInPolyTime.snd (encPPTParam n) encBits)
     realize_ppt
-  refine (certρ.dynHybridWrap dSID subNet).isPPT_comp_of_steady_budget
-    (certR.parFinLazyWord dSID)
+  refine (certρ.dynHybridWrap dSID subNet).isPPT_comp_of_steady_cost
+    ⟨(certσ.routeCorrupt hsubParty).parFinLazyWord dSID⟩
     (fun p b w => by
       simp only [PPTCertificate.dynHybridWrap_growth]
       exact Nat.add_le_add (steady p b w) (steady p b w.tail))
-    B K hB hK (fun p req s => (sends_dynHybridWrap dSID party net subParty subNet budget sends
-      p req s).mono (hle (p, req.2)))
-    fun p w ⟨sid, e⟩ tbl y hfit hy => ?_
-  let iR := WordInterface.protocol subParty subNet
-  let sc := certR.codec p.secParam p.corrupted
-  obtain ⟨st, r, st', hst, hr, rfl⟩ := mem_support_parFinLazyWord
-    (corruptRouter p.corrupted (σ p.secParam p.corrupted)) p.replyBound sid e tbl hy
-  obtain ⟨hrep, hsz⟩ := hR p e st (r, st') hr
-  have hreq : (encProd encSID encBits (sid, iR.request e)).length + 1 ≤ B p w := hfit
-  have hsidLe : (encSID sid).length ≤ B p w := by enc_len at hreq
-  have hpowLe : c' * ((iR.request e).length + 1) ^ d' ≤ c' * B p w ^ d' :=
-    Nat.mul_le_mul_left c' (Nat.pow_le_pow_left (by enc_len at hreq) d')
-  have hsrc := hst.imp_right fun ⟨hn, hi⟩ => And.intro hn (certInitBound_le certR p hi)
-  have hKmul : K p w ≤ K p w * ((encProd encSID encBits (sid, iR.request e)).length + 1) :=
-    Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-  have hstLe : (sc.enc st).length ≤
-      ((assocTableCodec dSID sc).enc tbl).length + certInitBound certR p :=
-    hsrc.elim
-      (fun h => (length_le_encList_of_lookup_some encSID sc.enc h).trans (Nat.le_add_right _ _))
-      (fun ⟨_, hi⟩ => hi.trans (Nat.le_add_left _ _))
-  have hup := length_assocTableCodec_upsert_le dSID sc hsrc hsz
-  rw [PPTCertificate.parFinLazyWord_codec]
-  dsimp only [WordInterface.dynSession, iR, sc, subNet, K] at hrep hsz hpowLe hstLe hup hKmul ⊢
-  exact ⟨by omega, hup.trans (Nat.add_le_add_left (by omega) _)⟩
+    (fun p w => maj p w + maj p w.tail + dynWrapSubCost dSID subNet w) hB fun p req s =>
+    sends_dynHybridWrap dSID party net subParty subNet (fun p w => maj p w)
+      (fun p req s => (sends p req s).mono (hle (p, req.2))) p req s
 
 end ComposeDynWord
 

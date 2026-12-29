@@ -53,7 +53,7 @@ session-identifier type `SID` equipped with a total polynomial-time decoder `dSI
    (stringOTWordProtocol len)`, certifying uniform strict PPT for both `dynStringOTWordProtocol`
    (via `composeDynWord_isPPT_of_replyBounded`) and the word-state ideal endpoint
    `composeDynWord (dynStringOTForward SID) (fotFixedLen len).toProtocol` (via
-   `composeDynWord_isPPT_of_stepPolyBounded` and `fotFixedLen_exists_stepPolyBounded`).
+   `composeDynWord_isPPT_of_steady` and `fotFixedLen_isPPT`).
 3. **Concrete and asymptotic emulation of the word-state ideal endpoint:** instantiates
    `composeDyn_concreteWitness_runtime_of_uniform` (with explicit reply-cap floor
    `dynStringOTReplyCap len`) and `composeDynWord_emulatesOn_of_uniform` with the unconditional
@@ -676,11 +676,11 @@ polynomial time from unary `κ` to unary `len κ`. -/
 theorem composeDynWord_fotFixedLen_isPPT [DecidableEq SID] (dSID : Decoder encSID) {len : ℕ → ℕ}
     (hlen : ComputableInPolyTime len encUnary encUnary) :
     (composeDynWord (dynStringOTForward SID) (fotFixedLen len).toProtocol).IsPPT
-      (dynStringOTPartyPort dSID) (dynStringOTIdealNetPort dSID) := by
-  obtain ⟨_, hstep⟩ := fotFixedLen_exists_stepPolyBounded hlen
-  exact composeDynWord_isPPT_of_stepPolyBounded dSID (WordPort.computable_partyIndex fotBitsIn)
+      (dynStringOTPartyPort dSID) (dynStringOTIdealNetPort dSID) :=
+  composeDynWord_isPPT_of_steady dSID (WordPort.computable_partyIndex fotBitsIn)
     (dynStringOTForwardCert dSID) (fun _ _ _ => le_rfl)
-    (forwardBudget dSID) (forwardBudget_poly dSID) (dynStringOTForward_sends dSID) hstep
+    (forwardBudget dSID) (forwardBudget_poly dSID) (dynStringOTForward_sends dSID)
+    (fotFixedLen_isPPT hlen).toProtocol
 
 end Certificates
 
