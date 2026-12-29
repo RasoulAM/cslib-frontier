@@ -20,8 +20,10 @@ External `module` usability client (without `import all`) exercising `Sims.PolyT
 * Degenerate `deg = 0` and `deg = 1` boundary evaluations, including active compression of
   over-cap redundant generator lists (`gens.length > deg ^ 2` compressed back to `≤ deg ^ 2`).
 * Concrete `S_3` (`deg = 3`, index 3) and `A_4` (`deg = 4`, index 3 over `V_4`) executions of
-  `cosetTrampolineInit`, `cosetTrampolineStep`, and `cosetTrampolineFin`, verifying exact halting
-  to `none` (`encSilentOption = []`), generator-cap preservation, and non-member rejection.
+  `CosetTrampoline.init`, `CosetTrampoline.step`, `cosetTrampolineInit`, `cosetTrampolineStep`,
+  and `cosetTrampolineFin`, verifying exact halting to `none` (`encSilentOption = []`),
+  generator-cap preservation, `cosetStepSlack` step-size bounds, `cosetRepsBounded_length_eq_index`,
+  and non-member rejection.
 * End-to-end `ComputableInPolyTime` composition via `fun_prop` and `polytime` from an external
   `module`.
 -/
@@ -53,7 +55,7 @@ example :
       (cosetTrampolineFin (cosetTrampolineStep^[1] init1)).length = 1 := by
   intro g0Over g1Over init0 init1
   simp only [init0, init1, generate, stabilizer, prefixStabilizer, kernel, cosetTrampolineInit,
-    buildTable, buildState_eq_iterate]
+    CosetTrampoline.init, buildTable, buildState_eq_iterate]
   decide
 
 /-! ### 2. `S_3` (`deg = 3`) and `A_4` (`deg = 4`) trampoline, cap, and membership witnesses -/
@@ -71,12 +73,15 @@ example :
     let stS3 := (buildStep b3)^[40] (buildInit b3 s3Over)
     let stK12 := (buildStep b3)^[15] (buildInit b3 k12)
     let gS3 := strongGenSet stS3.table 0
-    let tr0 : Option CosetTrampoline := some ⟨b3, stK12.table, gS3, cosetInit 3⟩
+    let trRaw : CosetTrampoline := ⟨b3, stK12.table, gS3, cosetInit 3⟩
+    let tr0 : Option CosetTrampoline := some trRaw
     stS3.pending = [] ∧
       stK12.pending = [] ∧
       s3Over.gens.length = 10 ∧
       gS3.gens.length = 6 ∧
       gS3.gens.length ≤ 3 ^ 2 ∧
+      (CosetTrampoline.step^[3] trRaw).search.queue = [] ∧
+      (CosetTrampoline.step^[3] trRaw).search.reps.length = 3 ∧
       (cosetTrampolineStep^[3] tr0).isSome = true ∧
       (cosetTrampolineStep^[4] tr0).isNone = true ∧
       encSilentOption encCosetTrampoline (cosetTrampolineStep^[4] tr0) = [] ∧
@@ -132,8 +137,9 @@ example {γ : Type} {encIn : γ ↪ List Bool}
         encIn (encList (encList encUnary)) :=
   ⟨by polytime, by polytime, by polytime⟩
 
-/-- Composing `cosetTrampolineInit`, `cosetTrampolineStep`, `cosetTrampolineFin`, and
-`cosetRepsBounded` via `fun_prop` and `polytime` from an external `module` without `import all`. -/
+/-- Composing `CosetTrampoline.init`, `CosetTrampoline.step`, `cosetTrampolineInit`,
+`cosetTrampolineStep`, `cosetTrampolineFin`, and `cosetRepsBounded` via `fun_prop` and `polytime`
+from an external `module` without `import all`. -/
 example {γ : Type} {encIn : γ ↪ List Bool}
     {G K : γ → PermGroupGen} {bound : γ → ℕ}
     (hG : ComputableInPolyTime G encIn encPermGroupGen)
@@ -142,8 +148,37 @@ example {γ : Type} {encIn : γ ↪ List Bool}
     ComputableInPolyTime
         (fun x => cosetTrampolineFin (cosetTrampolineStep (cosetTrampolineInit (G x) (K x))))
         encIn (encList encFinPerm) ∧
+      ComputableInPolyTime (fun x => (CosetTrampoline.init (G x) (K x)).step)
+        encIn encCosetTrampoline ∧
       ComputableInPolyTime (fun x => cosetRepsBounded (generate (G x)) (K x) (bound x))
         encIn (encList encFinPerm) :=
-  ⟨by polytime, by polytime⟩
+  ⟨by polytime, by fun_prop, by polytime⟩
+
+/-- External-module check exercising `CosetTrampoline.init`, `CosetTrampoline.step`,
+`CosetTrampoline.init_gens_length_le`, `cosetStepSlack`, and
+`cosetRepsBounded_length_eq_index` without `import all`. -/
+example :
+    let g1 : PermGroupGen := ⟨1, []⟩
+    let s0 := CosetTrampoline.init g1 g1
+    let s1 := s0.step
+    s0.group.gens.length ≤ s0.group.deg ^ 2 ∧
+      s1.search.queue = [] ∧
+      s1.search.reps.length = 1 ∧
+      (encCosetSearchState s1.search).length ≤
+        (encCosetSearchState s0.search).length + cosetStepSlack s0.group ∧
+      (cosetRepsBounded g1 g1 1).length = 1 := by
+  intro g1 s0 s1
+  have hvalid : g1.Valid := fun _ h => absurd h List.not_mem_nil
+  have hidx : Nat.card (g1.toSubgroupAt rfl hvalid) / Nat.card (g1.toSubgroupAt rfl hvalid) = 1 :=
+    Nat.div_self Nat.card_pos
+  refine ⟨CosetTrampoline.init_gens_length_le g1 g1, ?_, ?_,
+    cosetStep_enc_length_le s0.base s0.tableK s0.group s0.search,
+    (cosetRepsBounded_length_eq_index rfl hvalid rfl hvalid le_rfl hidx.le).trans hidx⟩
+  · simp only [s1, s0, CosetTrampoline.step, CosetTrampoline.init, generate, buildTable,
+      buildState_eq_iterate]
+    decide
+  · simp only [s1, s0, CosetTrampoline.step, CosetTrampoline.init, generate, buildTable,
+      buildState_eq_iterate]
+    decide
 
 end CslibFrontierTests.Algorithms.GraphIsomorphism.Babai.SimsPolyTime

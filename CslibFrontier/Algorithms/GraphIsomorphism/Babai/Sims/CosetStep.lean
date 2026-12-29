@@ -56,11 +56,14 @@ downstream DFS stack trampoline:
 
 ## Main definitions
 
-* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.CosetTrampoline`, `encCosetTrampoline`:
-  self-contained coset-BFS trampoline state record and framed `Turing.MultiTapeTM` encoding.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.cosetStepSlack`: per-BFS-step additive
+  encoded-length growth bound for `cosetStep`.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.CosetTrampoline`, `encCosetTrampoline`,
+  `CosetTrampoline.init`, `CosetTrampoline.step`: self-contained coset-BFS trampoline state record,
+  framed `Turing.MultiTapeTM` encoding, generator-capped initializer, and single-step BFS updater.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.cosetTrampolineInit`, `cosetTrampolineStep`,
-  `cosetTrampolineFin`: `Option CosetTrampoline` initializer (compressing `G` via `generate G`),
-  single-step `iterateWhile` transition halting at `none`, and transversal extractor.
+  `cosetTrampolineFin`: `Option CosetTrampoline` initializer, single-step `iterateWhile` transition
+  halting at `none`, and transversal extractor.
 
 ## Main results
 
@@ -69,15 +72,17 @@ downstream DFS stack trampoline:
   `computableInPolyTime_cosetStep`, `computableInPolyTime_cosetRepsBounded`: polynomial-time
   certificates for all coset-BFS operations in `Sims.Ops`.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.cosetStep_enc_length_le`: unconditional additive
-  encoded-size growth bound for one `cosetStep` expansion.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.computableInPolyTime_cosetTrampolineInit`,
+  encoded-size growth bound for one `cosetStep` expansion in terms of `cosetStepSlack`.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.computableInPolyTime_cosetTrampoline_init`,
+  `computableInPolyTime_cosetTrampoline_step`, `computableInPolyTime_cosetTrampolineInit`,
   `computableInPolyTime_cosetTrampolineStep`, `computableInPolyTime_cosetTrampolineFin`:
-  polynomial-time certificates for the `iterateWhile` coset trampoline.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.cosetTrampolineInit_gens_length_le`,
-  `cosetTrampolineStep_gens_length_le`, `cosetRepsBounded_generate_isLeftTransversal`,
-  `cosetTrampoline_trajectory_spec`, `exists_computableInTimeAndSpace_cosetTrampoline`:
-  generator-cap preservation, transversal correctness, exact trajectory halting, and direct
-  `exists_computableInTimeAndSpace_iterateWhile` instantiation.
+  polynomial-time certificates for the `CosetTrampoline` primitives and `iterateWhile` wrapper.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.CosetTrampoline.init_gens_length_le`,
+  `cosetTrampolineInit_gens_length_le`, `cosetTrampolineStep_gens_length_le`,
+  `cosetRepsBounded_generate_isLeftTransversal`, `cosetTrampoline_trajectory_spec`,
+  `exists_computableInTimeAndSpace_cosetTrampoline`: generator-cap preservation, transversal
+  correctness, exact trajectory halting, and direct `exists_computableInTimeAndSpace_iterateWhile`
+  instantiation.
 
 ## References
 
@@ -163,15 +168,20 @@ private theorem foldl_cosetVisit_enc_length_le {M : ℕ} (b : BaseOrder) (TK : S
           3 * (2 * (2 * M + 1 + M * (2 * M + 1)) + 1) := by ring
     omega
 
-/-- **Unconditional per-step encoded-size growth bound** for `cosetStep`: one BFS expansion adds
-at most `G.gens.length * (3 * (2 * P + 1))` bits, where `P = 2 * L + 1 + L * (2 * L + 1)` and
+/-- Per-BFS-step additive encoded-length growth bound for `cosetStep` on ambient group `G`:
+`G.gens.length * (3 * (2 * P + 1))`, where `P = 2 * L + 1 + L * (2 * L + 1)` and
 `L = (encPermGroupGen G).length`. -/
+@[expose] def cosetStepSlack (G : PermGroupGen) : ℕ :=
+  let L := (encPermGroupGen G).length
+  let P := 2 * L + 1 + L * (2 * L + 1)
+  G.gens.length * (3 * (2 * P + 1))
+
+/-- **Unconditional per-step encoded-size growth bound** for `cosetStep`: one BFS expansion adds
+at most `cosetStepSlack G` bits. -/
 theorem cosetStep_enc_length_le (b : BaseOrder) (TK : SimsTable) (G : PermGroupGen)
     (st : CosetSearchState) :
-    let L := (encPermGroupGen G).length
-    let P := 2 * L + 1 + L * (2 * L + 1)
     (encCosetSearchState (cosetStep b TK G st)).length ≤
-      (encCosetSearchState st).length + G.gens.length * (3 * (2 * P + 1)) := by
+      (encCosetSearchState st).length + cosetStepSlack G := by
   rcases st with ⟨reps, _ | ⟨r, rest⟩⟩
   · simp only [cosetStep, Nat.le_add_right]
   · simp only [cosetStep]
@@ -303,11 +313,8 @@ private theorem computableInPolyTime_cosetRepsBounded_raw :
       (init := fun inp : CosetBoundedInput => cosetInit inp.group.deg)
       (step := fun p st => cosetStep p.base p.tableK p.group st)
       hpar (by fun_prop) (by fun_prop) hstep
-      (growth := fun inp =>
-        let L := (encPermGroupGen inp.group).length
-        let P := 2 * L + 1 + L * (2 * L + 1)
-        inp.group.gens.length * (3 * (2 * P + 1)))
-      (by growth_poly)
+      (growth := fun inp => cosetStepSlack inp.group)
+      (by dsimp only [cosetStepSlack]; growth_poly)
       (fun inp st => cosetStep_enc_length_le _ _ inp.group st)
   exact (encCosetSearchState_reps_polyTime hiter).of_enc_eq fun inp => by
     rw [cosetRepsBounded_eq_iterate]
@@ -346,24 +353,47 @@ enc_structure encCosetTrampoline : CosetTrampoline where
   group : encPermGroupGen,
   search : encCosetSearchState
 
+/-- Non-optional initial `CosetTrampoline` state for `K ≤ G`, compressing `G` via `generate G` so
+the quadratic generator-count cap `group.gens.length ≤ group.deg ^ 2` holds unconditionally. -/
+@[expose] def CosetTrampoline.init (G K : PermGroupGen) : CosetTrampoline :=
+  let b := BaseOrder.standard G.deg
+  ⟨b, buildTable b K, generate G, cosetInit G.deg⟩
+
+/-- Advance a `CosetTrampoline` state by one `cosetStep` BFS expansion while keeping `base`,
+`tableK`, and `group` fixed. -/
+@[expose] def CosetTrampoline.step (s : CosetTrampoline) : CosetTrampoline :=
+  ⟨s.base, s.tableK, s.group, cosetStep s.base s.tableK s.group s.search⟩
+
 /-- Initialize the coset trampoline for `K ≤ G`, compressing `G` via `generate G` so the quadratic
 generator-count cap `group.gens.length ≤ group.deg ^ 2` holds unconditionally. -/
 @[expose] def cosetTrampolineInit (G K : PermGroupGen) : Option CosetTrampoline :=
-  let b := BaseOrder.standard G.deg
-  some ⟨b, buildTable b K, generate G, cosetInit G.deg⟩
+  some (CosetTrampoline.init G K)
 
 /-- One `iterateWhile`-compatible coset-BFS step: returns `none` (whose `encSilentOption` word is
-`[]`) once `search.queue` is empty, and advances `search` by one `cosetStep` otherwise. -/
+`[]`) once `search.queue` is empty, and advances `s` via `CosetTrampoline.step` otherwise. -/
 @[expose] def cosetTrampolineStep : Option CosetTrampoline → Option CosetTrampoline
   | none => none
-  | some s =>
-    if s.search.queue.isEmpty then none
-    else some ⟨s.base, s.tableK, s.group, cosetStep s.base s.tableK s.group s.search⟩
+  | some s => if s.search.queue.isEmpty then none else some s.step
 
 /-- Extract the enumerated left-coset representatives from a terminal `Option CosetTrampoline`. -/
 @[expose] def cosetTrampolineFin : Option CosetTrampoline → List FinPerm
   | none => []
   | some s => s.search.reps
+
+/-- `CosetTrampoline.init` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_cosetTrampoline_init {γ : Type} {encIn : γ ↪ List Bool}
+    {G K : γ → PermGroupGen}
+    (hG : ComputableInPolyTime G encIn encPermGroupGen)
+    (hK : ComputableInPolyTime K encIn encPermGroupGen) :
+    ComputableInPolyTime (fun a => CosetTrampoline.init (G a) (K a))
+      encIn encCosetTrampoline := by
+  polytime [CosetTrampoline.init]
+
+/-- `CosetTrampoline.step` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_cosetTrampoline_step {γ : Type} {encIn : γ ↪ List Bool}
+    {s : γ → CosetTrampoline} (hs : ComputableInPolyTime s encIn encCosetTrampoline) :
+    ComputableInPolyTime (fun a => (s a).step) encIn encCosetTrampoline := by
+  polytime [CosetTrampoline.step]
 
 /-- `cosetTrampolineInit` is computable in polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_cosetTrampolineInit {γ : Type} {encIn : γ ↪ List Bool}
@@ -371,13 +401,8 @@ generator-count cap `group.gens.length ≤ group.deg ^ 2` holds unconditionally.
     (hG : ComputableInPolyTime G encIn encPermGroupGen)
     (hK : ComputableInPolyTime K encIn encPermGroupGen) :
     ComputableInPolyTime (fun a => cosetTrampolineInit (G a) (K a))
-      encIn (encSilentOption encCosetTrampoline) := by
-  have hval : ComputableInPolyTime
-      (fun a =>
-        let b := BaseOrder.standard (G a).deg
-        CosetTrampoline.mk b (buildTable b (K a)) (generate (G a)) (cosetInit (G a).deg))
-      encIn encCosetTrampoline := by polytime
-  exact (optionSome encCosetTrampoline).comp hval
+      encIn (encSilentOption encCosetTrampoline) :=
+  (optionSome encCosetTrampoline).comp (computableInPolyTime_cosetTrampoline_init hG hK)
 
 /-- `cosetTrampolineStep` is computable in polynomial time. -/
 @[fun_prop] theorem computableInPolyTime_cosetTrampolineStep {γ : Type} {encIn : γ ↪ List Bool}
@@ -387,21 +412,13 @@ generator-count cap `group.gens.length ≤ group.deg ^ 2` holds unconditionally.
       encIn (encSilentOption encCosetTrampoline) := by
   have hbody : ComputableInPolyTime
       (fun p : γ × CosetTrampoline =>
-        if p.2.search.queue.isEmpty then (none : Option CosetTrampoline)
-        else some ⟨p.2.base, p.2.tableK, p.2.group,
-          cosetStep p.2.base p.2.tableK p.2.group p.2.search⟩)
+        if p.2.search.queue.isEmpty then (none : Option CosetTrampoline) else some p.2.step)
       (encProd encIn encCosetTrampoline) (encSilentOption encCosetTrampoline) := by
     have hemp : ComputableInPolyTime
         (fun p : γ × CosetTrampoline => p.2.search.queue.isEmpty)
         (encProd encIn encCosetTrampoline) encBool :=
       (listIsEmpty' encFinPerm).comp (by fun_prop)
-    have hnext : ComputableInPolyTime
-        (fun p : γ × CosetTrampoline =>
-          some (CosetTrampoline.mk p.2.base p.2.tableK p.2.group
-            (cosetStep p.2.base p.2.tableK p.2.group p.2.search)))
-        (encProd encIn encCosetTrampoline) (encSilentOption encCosetTrampoline) :=
-      (optionSome encCosetTrampoline).comp (by fun_prop)
-    exact hemp.ite' (const none) hnext
+    exact hemp.ite' (const none) ((optionSome encCosetTrampoline).comp (by fun_prop))
   exact (optionElimWithInput ho (const none) hbody).of_enc_eq fun a => by
     cases o a <;> rfl
 
@@ -415,12 +432,18 @@ generator-count cap `group.gens.length ≤ group.deg ^ 2` holds unconditionally.
   exact (optionElimWithInput ho (const []) hbody).of_enc_eq fun a => by
     cases o a <;> rfl
 
+/-- `CosetTrampoline.init` establishes the Schreier-Sims generator-count cap
+`group.gens.length ≤ group.deg ^ 2` unconditionally. -/
+theorem CosetTrampoline.init_gens_length_le (G K : PermGroupGen) :
+    (CosetTrampoline.init G K).group.gens.length ≤ (CosetTrampoline.init G K).group.deg ^ 2 := by
+  simpa only [CosetTrampoline.init, generate_deg] using generate_gens_length_le G
+
 /-- `cosetTrampolineInit` establishes the Schreier-Sims generator-count cap
 `s.group.gens.length ≤ s.group.deg ^ 2` unconditionally. -/
 theorem cosetTrampolineInit_gens_length_le (G K : PermGroupGen) {s : CosetTrampoline}
     (hs : cosetTrampolineInit G K = some s) : s.group.gens.length ≤ s.group.deg ^ 2 := by
   cases hs
-  simpa only [generate_deg] using generate_gens_length_le G
+  exact CosetTrampoline.init_gens_length_le G K
 
 /-- `cosetTrampolineStep` preserves the Schreier-Sims generator-count cap
 `s.group.gens.length ≤ s.group.deg ^ 2`. -/
@@ -446,27 +469,19 @@ private theorem iterate_cosetTrampolineStep_eq {b : BaseOrder} {TK : SimsTable} 
       cases h : ((cosetStep b TK G)^[t] st).queue with
       | nil => exact absurd h hq
       | cons _ _ => rfl
-    simp only [cosetTrampolineStep, hemp, Bool.false_eq_true, ↓reduceIte,
+    simp only [cosetTrampolineStep, CosetTrampoline.step, hemp, Bool.false_eq_true, ↓reduceIte,
       Function.iterate_succ_apply']
 
 private theorem iterate_cosetStep_enc_length_le (b : BaseOrder) (TK : SimsTable)
     (G : PermGroupGen) (st : CosetSearchState) (t : ℕ) :
-    let L := (encPermGroupGen G).length
-    let P := 2 * L + 1 + L * (2 * L + 1)
     (encCosetSearchState ((cosetStep b TK G)^[t] st)).length ≤
-      (encCosetSearchState st).length + t * (G.gens.length * (3 * (2 * P + 1))) := by
+      (encCosetSearchState st).length + t * cosetStepSlack G := by
   induction t with
   | zero => simp only [Function.iterate_zero, id_eq, zero_mul, Nat.add_zero, le_refl]
   | succ t ih =>
     rw [Function.iterate_succ_apply']
     have hstep := cosetStep_enc_length_le b TK G ((cosetStep b TK G)^[t] st)
-    dsimp only at hstep ih ⊢
-    have hmul : (t + 1) * (G.gens.length * (3 * (2 * (2 * (encPermGroupGen G).length + 1 +
-        (encPermGroupGen G).length * (2 * (encPermGroupGen G).length + 1)) + 1))) =
-      t * (G.gens.length * (3 * (2 * (2 * (encPermGroupGen G).length + 1 +
-        (encPermGroupGen G).length * (2 * (encPermGroupGen G).length + 1)) + 1))) +
-      G.gens.length * (3 * (2 * (2 * (encPermGroupGen G).length + 1 +
-        (encPermGroupGen G).length * (2 * (encPermGroupGen G).length + 1)) + 1)) := by ring
+    have hmul : (t + 1) * cosetStepSlack G = t * cosetStepSlack G + cosetStepSlack G := by ring
     omega
 
 /-- `cosetRepsBounded (generate G) K bound` returns an exact `StringIso.IsLeftTransversal` of
@@ -500,16 +515,13 @@ theorem cosetTrampoline_trajectory_spec {n : ℕ} {G K : PermGroupGen}
     let idx := Nat.card (G.toSubgroupAt hG_deg hG) / Nat.card (K.toSubgroupAt hK_deg hK)
     let init := cosetTrampolineInit G K
     let G' := generate G
-    let L := (encPermGroupGen G').length
-    let P := 2 * L + 1 + L * (2 * L + 1)
     ∃ r ≤ idx,
       (∀ t < r, encSilentOption encCosetTrampoline (cosetTrampolineStep^[t + 1] init) ≠ []) ∧
       encSilentOption encCosetTrampoline (cosetTrampolineStep^[r + 1] init) = [] ∧
       (∀ t ≤ r, ∃ s, cosetTrampolineStep^[t] init = some s ∧
         s.group.gens.length ≤ s.group.deg ^ 2 ∧
         (encSilentOption encCosetTrampoline (some s)).length ≤
-          (encSilentOption encCosetTrampoline init).length +
-            idx * (G'.gens.length * (3 * (2 * P + 1)))) ∧
+          (encSilentOption encCosetTrampoline init).length + idx * cosetStepSlack G') ∧
       ∀ m, r ≤ m →
         cosetTrampolineFin (cosetTrampolineStep^[r] init) = cosetRepsBounded G' K m := by
   classical
@@ -595,13 +607,9 @@ theorem exists_computableInTimeAndSpace_cosetTrampoline {α : Type} {encIn : α 
   choose r hr_le hr_ne hr_nil hr_traj hr_fin using fun a =>
     cosetTrampoline_trajectory_spec (G := G a) (K := K a) rfl (hG_valid a)
       (hK_deg a) (hK_valid a) (hle a)
-  let stepB (a : α) : ℕ :=
-    let G' := generate (G a)
-    let L := (encPermGroupGen G').length
-    G'.gens.length * (3 * (2 * (2 * L + 1 + L * (2 * L + 1)) + 1))
   let l (a : α) : ℕ :=
     (encSilentOption encCosetTrampoline (cosetTrampolineInit (G a) (K a))).length +
-      idx a * stepB a
+      idx a * cosetStepSlack (generate (G a))
   have hinit_pt : ComputableInPolyTime (fun a => cosetTrampolineInit (G a) (K a))
       encIn (encSilentOption encCosetTrampoline) := by fun_prop
   obtain ⟨c₀, d₀, hcomp⟩ := exists_computableInTimeAndSpace_iterateWhile hinit_pt
@@ -613,7 +621,8 @@ theorem exists_computableInTimeAndSpace_cosetTrampoline {α : Type} {encIn : α 
     fun_prop
   have hbase_poly : PolyBounded (fun a => (encIn a).length)
       (fun a => (encSilentOption encCosetTrampoline (cosetTrampolineInit (G a) (K a))).length +
-        stepB a + (encIn a).length + 1) := by dsimp only [stepB]; growth_poly
+        cosetStepSlack (generate (G a)) + (encIn a).length + 1) := by
+    dsimp only [cosetStepSlack]; growth_poly
   obtain ⟨c₁, d₁, hc₁⟩ := hbase_poly.exists_le
   let D := (d₁ + 1) * d₀ + 1
   let C := c₀ * c₁ ^ d₀

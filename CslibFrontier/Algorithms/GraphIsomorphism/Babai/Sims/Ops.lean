@@ -65,8 +65,9 @@ theorems for all eight computational permutation-group operations needed downstr
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.memTable_eq_true_iff`, `mem_eq_true_iff`,
   `lift_spec`, `orbits_spec`: exact correctness of `mem`, `lift`, and `orbits`.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Sims.cosetCovered_eq_true_iff`, `cosetInit_inv`,
-  `cosetStep_spec`, `cosetRepsBounded_isLeftTransversal`, `cosetReps_isLeftTransversal`:
-  bounded-index BFS invariant, potential decrease, and exact `StringIso.IsLeftTransversal` spec.
+  `cosetStep_spec`, `cosetRepsBounded_isLeftTransversal`, `cosetRepsBounded_length_eq_index`,
+  `cosetReps_isLeftTransversal`: bounded-index BFS invariant, potential decrease, exact
+  `StringIso.IsLeftTransversal` spec, and transversal cardinality equality.
 
 ## References
 
@@ -1036,6 +1037,35 @@ theorem cosetRepsBounded_isLeftTransversal {n : ℕ} {G K : PermGroupGen} {bound
     · exact hpw i.val j.val i.isLt j.isLt hlt _ _ _ _ hij
     · exact hpw j.val i.val j.isLt i.isLt hlt _ _ _ _
         (by simpa only [mul_inv_rev, inv_inv] using Subgroup.inv_mem _ hij)
+
+/-- Length of a `cosetRepsBounded` left transversal equals the subgroup index `[G : K]`. -/
+theorem cosetRepsBounded_length_eq_index {n : ℕ} {G K : PermGroupGen} {bound : ℕ}
+    (hG_deg : G.deg = n) (hG : G.Valid) (hK_deg : K.deg = n) (hK : K.Valid)
+    (hle : K.toSubgroupAt hK_deg hK ≤ G.toSubgroupAt hG_deg hG)
+    (hbound : Nat.card (G.toSubgroupAt hG_deg hG) / Nat.card (K.toSubgroupAt hK_deg hK) ≤ bound) :
+    (cosetRepsBounded G K bound).length =
+      Nat.card (G.toSubgroupAt hG_deg hG) / Nat.card (K.toSubgroupAt hK_deg hK) := by
+  set Gsub := G.toSubgroupAt hG_deg hG
+  set Ksub := K.toSubgroupAt hK_deg hK
+  set rs := cosetRepsBounded G K bound
+  have htr := cosetRepsBounded_isLeftTransversal hG_deg hG hK_deg hK hle hbound
+  let f : Fin rs.length → Gsub ⧸ Ksub.subgroupOf Gsub := fun i =>
+    QuotientGroup.mk ⟨rs[i.val].toPermAt
+      (cosetRepsBounded_valid hG_deg hG _ (List.getElem_mem i.isLt)).1
+      (cosetRepsBounded_valid hG_deg hG _ (List.getElem_mem i.isLt)).2, htr.mem i⟩
+  have hbij : Function.Bijective f :=
+    ⟨fun i j hij => htr.distinct i j (Subgroup.mem_subgroupOf.1 (QuotientGroup.eq.1 hij)),
+     fun q => by
+       obtain ⟨g, rfl⟩ := QuotientGroup.mk_surjective q
+       obtain ⟨i, hi⟩ := htr.cover g.val g.property
+       exact ⟨i, QuotientGroup.eq.2 (Subgroup.mem_subgroupOf.2 hi)⟩⟩
+  have hcard : rs.length = Nat.card (Gsub ⧸ Ksub.subgroupOf Gsub) := by
+    simpa only [Nat.card_fin] using Nat.card_congr (Equiv.ofBijective f hbij)
+  have hmul : Nat.card Gsub = Nat.card (Gsub ⧸ Ksub.subgroupOf Gsub) * Nat.card Ksub := by
+    rw [Subgroup.card_eq_card_quotient_mul_card_subgroup (Ksub.subgroupOf Gsub),
+      Nat.card_congr (Subgroup.subgroupOfEquivOfLe hle).toEquiv]
+  rw [hmul, Nat.mul_div_cancel _ Nat.card_pos]
+  exact hcard
 
 /-- **Complete left transversal:** `cosetReps G K` returns an exact `StringIso.IsLeftTransversal`
 of `K` in `G`. -/
