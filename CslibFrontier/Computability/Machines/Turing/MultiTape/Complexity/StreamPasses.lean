@@ -36,6 +36,8 @@ the filtered list in workspace).
 
 ## Main results
 
+* `Turing.MultiTapeTM.ComputableInOWithOutput.pairAdjacent_mem_args`: length and input-membership
+  bounds for `pairAdjacent`.
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamFold`: single-pass streaming fold in
   `ComputableInOWithOutput`
   with affine-shift absorption on the state/element size bound.
@@ -363,7 +365,9 @@ private theorem streamState_pairAdj_mem {π α : Type*} (p : π) (L : List α) (
       · exact Or.inl rfl
   exact hfold (L.take j) (fun a ha => List.take_subset j L ha) none (Or.inl rfl)
 
-private theorem pairAdjacent_mem_args {α β : Type*} {f : α → α → β} :
+/-- `pairAdjacent f L` has length at most `L.length`, and every output element equals `f a₀ a₁`
+for some `a₀, a₁ ∈ L`. -/
+theorem pairAdjacent_mem_args {α β : Type*} {f : α → α → β} :
     ∀ L : List α, (pairAdjacent f L).length ≤ L.length ∧
       ∀ b ∈ pairAdjacent f L, ∃ a₀ ∈ L, ∃ a₁ ∈ L, b = f a₀ a₁
   | [] => ⟨le_rfl, fun _ h => absurd h List.not_mem_nil⟩
