@@ -413,25 +413,6 @@ theorem treePackLWEsResidues_eq {n d q ℓ_pf B : ℕ} (b_pf : ℕ)
       exact Prod.ext (by simpa [ctResidues, hM] using hcoord true)
         (by simpa [ctResidues, hBd] using hcoord false)
 
-private theorem blindRotateAcc_zero {d q ℓ n : ℕ} (b_g : ℕ)
-    (bk : Fin n → RGSWCiphertext d q ℓ) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)) :
-    blindRotateAcc b_g bk a b ⟨0, 0⟩ = ⟨0, 0⟩ := by
-  have hfold : ∀ (m : ℕ) (bk' : Fin m → RGSWCiphertext d q ℓ) (a' : Fin m → ZMod (2 * d)),
-      Fin.foldl m (fun acc i => rgswCMux b_g ℓ (bk' i) acc
-        (acc.mulConst (Negacyclic.negacyclicMonomial (a' i).val))) ⟨0, 0⟩ = ⟨0, 0⟩ := by
-    intro m
-    induction m with
-    | zero => exact fun _ _ => rfl
-    | succ m ih =>
-        intro bk' a'
-        rw [Fin.foldl_succ_last, ih]
-        ext i <;> simp [Ciphertext.mulConst, rgswCMux_eq, rgswExternalProduct_eq]
-  rw [blindRotateAcc_eq]
-  have hinit : (⟨0, 0⟩ : Ciphertext d q).mulConst (Negacyclic.negacyclicMonomial (2 * d - b.val)) =
-      ⟨0, 0⟩ := by simp [Ciphertext.mulConst]
-  rw [hinit]
-  exact hfold n bk a
-
 /-- `treeSelectLWEResidues` agrees with `TFHE.treeSelectLWE` on canonical residue representations
 whenever `[NeZero d]` and `ℓ_pf ≠ 0 → b_pf ≠ 0 → 0 < q`. -/
 theorem treeSelectLWEResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero d]
