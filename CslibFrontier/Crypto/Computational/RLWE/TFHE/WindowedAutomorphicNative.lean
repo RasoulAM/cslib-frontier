@@ -418,23 +418,22 @@ private theorem applyJumpResidues_eq_or_bounds (d q b_ak ℓ_ak : ℕ)
        (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).1, r < q) ∧
        (∀ r ∈ (applyJumpResidues d q b_ak ℓ_ak ak δ ct).2, r < q)) := by
   unfold applyJumpResidues
-  dsimp only
   by_cases h0 : ak.length = 0 ∨ δ = 0
   · exact Or.inl (by rcases h0 with h | h <;> simp [h])
-  rcases not_or.mp h0 with ⟨h1, h2⟩
-  simp only [h1, h2, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨h1, h2⟩ := not_or.mp h0
   by_cases hq : q = 0
-  · exact Or.inr (by simp [hq])
-  simp only [hq, ↓reduceIte]
+  · exact Or.inr (by simp [h1, h2, hq])
+  simp only [h1, h2, hq, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   by_cases hrem : δ % ak.length = 0
-  · rw [ite_eq_left hrem]
-    have hq_pos : 0 < δ / ak.length := Nat.div_pos
-      (Nat.le_of_dvd (Nat.pos_of_ne_zero h2) (Nat.dvd_of_mod_eq_zero hrem)) (Nat.pos_of_ne_zero h1)
-    obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hq_pos.ne'
-    rw [hk, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  · obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.div_pos
+      (Nat.le_of_dvd (Nat.pos_of_ne_zero h2) (Nat.dvd_of_mod_eq_zero hrem))
+      (Nat.pos_of_ne_zero h1)).ne'
+    simp only [hrem, ↓reduceIte, hk, List.range_succ, List.foldl_append, List.foldl_cons,
+      List.foldl_nil]
     exact Or.inr (automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _)
-  · rw [ite_eq_right hrem]
-    exact Or.inr (automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _)
+  · exact Or.inr (by
+      rw [ite_eq_right hrem]
+      exact automorphKeySwitchResidues_bounds d q b_ak ℓ_ak _ (fun _ => hq) _ _)
 
 private theorem mulBucketResidues_eq_or_bounds (d q b_g ℓ_g : ℕ)
     (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
@@ -637,76 +636,65 @@ private theorem walkActiveResidues_polyTime {α : Type} {enc : α ↪ List Bool}
       (fun x => walkActiveResidues neg (d x) (q x) (b_g x) (b_ak x) (ℓ_g x) (ℓ_ak x)
         (wbk x) (a x) (endPos x) (r₀ x) (rs x) (init x)) enc encCtResidues := by
   let par (x : α) := ((((d x, q x), (b_g x, b_ak x)), (ℓ_g x, ℓ_ak x)), (wbk x, a x))
-  let step (p : WinParam) (st : ℕ × (List ℕ × List ℕ)) (r : ℕ) : ℕ × (List ℕ × List ℕ) :=
-    let d₀ := p.1.1.1.1
-    (min d₀ r, mulBucketResidues d₀ p.1.1.1.2 p.1.1.2.1 p.1.2.1 p.2.1.1 p.2.2
-      (if neg then (2 * d₀ - powMod (2 * d₀) 5 (d₀ / 2 - r)) % (2 * d₀)
-       else powMod (2 * d₀) 5 (d₀ / 2 - 1 - r))
-      (applyJumpResidues d₀ p.1.1.1.2 p.1.1.2.2 p.1.2.2 p.2.1.2.1 (min d₀ (r - st.1)) st.2))
+  let step (p : WinParam) (st : ℕ × (List ℕ × List ℕ)) (r : ℕ) :=
+    (min p.1.1.1.1 r, mulBucketResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.1 p.1.2.1 p.2.1.1 p.2.2
+      (if neg then (2 * p.1.1.1.1 - powMod (2 * p.1.1.1.1) 5 (p.1.1.1.1 / 2 - r)) % (2 * p.1.1.1.1)
+       else powMod (2 * p.1.1.1.1) 5 (p.1.1.1.1 / 2 - 1 - r))
+      (applyJumpResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.2 p.1.2.2 p.2.1.2.1
+        (min p.1.1.1.1 (r - st.1)) st.2))
   have _ : PolyBounded (fun x => (enc x).length) d := by
     simpa only [encUnary_apply, List.length_replicate] using hd.polyBounded_length
   have _ := hq.polyBounded_length
-  have _ := (ComputableInPolyTime.unary_to_binary.comp hd).polyBounded_length
   have _ := hr₀.polyBounded_length
   have _ := hinit.polyBounded_length
-  have _ := ComputableInPolyTime.foldlWith_inv (encP := encWinParam) (encA := encNat)
-    (encB := encProd encNat encCtResidues) (par := par) (step := step)
-    (by realize_ppt) hrs (hr₀.prod hinit) (by
+  have _ := ComputableInPolyTime.foldlWith_inv (par := par) (step := step) (by realize_ppt) hrs
+    (hr₀.prod hinit) (by
       let e := encProd (encProd encWinParam (encProd encNat encCtResidues)) encNat
       have hdU : ComputableInPolyTime (fun t : _ => t.1.1.1.1.1.1) e encUnary := by realize_ppt
       have _ := ComputableInPolyTime.unary_to_binary.comp hdU
-      have _ := ComputableInPolyTime.binary_min_unary' hdU (by realize_ppt :
-        ComputableInPolyTime (fun t => t.2 - t.1.2.1) e encNat)
-      have _ := powMod_five_polyTime (enc := e) (by realize_ppt : ComputableInPolyTime
-        (fun t => 2 * t.1.1.1.1.1.1) e encNat) (by realize_ppt : ComputableInPolyTime
-        (fun t => if neg then t.1.1.1.1.1.1 / 2 - t.2 else t.1.1.1.1.1.1 / 2 - 1 - t.2) e encNat)
-      have _ := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.binary_min_unary'
-        hdU (by realize_ppt : ComputableInPolyTime (fun t => t.2) e encNat))
+      have _ := hdU.binary_min_unary' (right := fun t => t.2 - t.1.2.1) (by realize_ppt)
+      have _ := ComputableInPolyTime.unary_to_binary.comp
+        (hdU.binary_min_unary' (right := fun t => t.2) (by realize_ppt))
+      have _ := powMod_five_polyTime (enc := e) (M := fun t => 2 * t.1.1.1.1.1.1) (by realize_ppt)
+        (e := fun t => if neg then t.1.1.1.1.1.1 / 2 - t.2 else t.1.1.1.1.1.1 / 2 - 1 - t.2)
+        (by realize_ppt)
       cases neg <;> simp only [step, Bool.false_eq_true, ↓reduceIte] at * <;> realize_ppt)
-    (fun x st => (st.1 = r₀ x ∨ st.1 ≤ d x) ∧ (st.2 = init x ∨
-      (st.2.1.length ≤ d x ∧ st.2.2.length ≤ d x ∧
-       (∀ v ∈ st.2.1, v < q x) ∧ (∀ v ∈ st.2.2, v < q x))))
+    (fun x st => (st.1 = r₀ x ∨ st.1 ≤ d x) ∧ (st.2 = init x ∨ (st.2.1.length ≤ d x ∧
+      st.2.2.length ≤ d x ∧ (∀ v ∈ st.2.1, v < q x) ∧ (∀ v ∈ st.2.2, v < q x))))
     (fun _ => ⟨Or.inl rfl, Or.inl rfl⟩)
     (fun _ _ r _ hinv => ⟨Or.inr (Nat.min_le_left _ r), by
       dsimp only [step, par]
       rcases mulBucketResidues_eq_or_bounds _ _ _ _ _ _ _ _ with hm | hm
       · rw [hm]
-        exact (applyJumpResidues_eq_or_bounds _ _ _ _ _ _ _).elim
-          (fun ha => ha ▸ hinv.2) Or.inr
+        exact (applyJumpResidues_eq_or_bounds _ _ _ _ _ _ _).elim (· ▸ hinv.2) Or.inr
       · exact Or.inr hm⟩)
     (size := fun x => 2 * ((encNat (r₀ x)).length + (encNat (d x)).length) + 1 +
       ((encCtResidues (init x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)))
     (by growth_poly) fun x st hinv => by
-      have h1 : (encNat st.1).length ≤ (encNat (r₀ x)).length + (encNat (d x)).length :=
-        hinv.1.elim (fun e => e.symm ▸ Nat.le_add_right _ _)
-          fun hle => (length_encNat_mono hle).trans (Nat.le_add_left _ _)
-      have h2 : (encCtResidues st.2).length ≤
-          (encCtResidues (init x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1) :=
-        hinv.2.elim (fun e => e.symm ▸ Nat.le_add_right _ _)
-          fun hbd => (encCtResidues_length_le_of_bounds (d x) (q x) st.2 hbd).trans
-            (Nat.le_add_left _ _)
-      have hp := length_encProd encNat encCtResidues st
-      omega
-  have _ := ComputableInPolyTime.binary_min_unary' hd (by realize_ppt : ComputableInPolyTime
+      exact (length_encProd encNat encCtResidues st).trans_le (Nat.add_le_add
+        (Nat.add_le_add_right (Nat.mul_le_mul_left 2 (hinv.1.elim (· ▸ Nat.le_add_right _ _)
+          fun h => (length_encNat_mono h).trans (Nat.le_add_left _ _))) 1)
+        (hinv.2.elim (· ▸ Nat.le_add_right _ _)
+          fun h => (encCtResidues_length_le_of_bounds _ _ _ h).trans (Nat.le_add_left _ _)))
+  have _ := hd.binary_min_unary' (by realize_ppt : ComputableInPolyTime
     (fun x => endPos x - ((rs x).foldl (step (par x)) (r₀ x, init x)).1) enc encNat)
   refine (show ComputableInPolyTime (fun x =>
     let st := (rs x).foldl (step (par x)) (r₀ x, init x)
     applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1 (min (d x) (endPos x - st.1)) st.2)
     enc encCtResidues by realize_ppt).of_enc_eq fun x => congrArg encCtResidues <| by
-    have hgo (l : List ℕ) (hl : ∀ r ∈ l, r ≤ d x) (p : ℕ) (c : List ℕ × List ℕ) :
-        l.foldl (step (par x)) (p, c) = l.foldl (fun st r =>
-          (r, mulBucketResidues (d x) (q x) (b_g x) (ℓ_g x) (wbk x).1 (a x)
-            (if neg then (2 * d x - powMod (2 * d x) 5 (d x / 2 - r)) % (2 * d x)
-             else powMod (2 * d x) 5 (d x / 2 - 1 - r))
-            (applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1 (r - st.1) st.2)))
-          (p, c) := by induction l generalizing p c with
-      | nil => rfl
-      | cons r rs ih =>
-        simp only [List.foldl_cons, step, par, Nat.min_eq_right (hl r (by simp)),
-          Nat.min_eq_right ((Nat.sub_le r p).trans (hl r (by simp)))]
-        exact ih (fun y hy => hl y (by simp [hy])) r _
-    simp only [walkActiveResidues, hgo (rs x) (hrs_le x),
-      Nat.min_eq_right ((Nat.sub_le _ _).trans (hend_le x))]
+    suffices hgo : ∀ l, (∀ r ∈ l, r ≤ d x) → ∀ p c,
+        walkActiveResidues neg (d x) (q x) (b_g x) (b_ak x) (ℓ_g x) (ℓ_ak x) (wbk x) (a x)
+          (endPos x) p l c =
+        applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1
+          (min (d x) (endPos x - (l.foldl (step (par x)) (p, c)).1))
+          (l.foldl (step (par x)) (p, c)).2 by exact hgo (rs x) (hrs_le x) (r₀ x) (init x)
+    intro l hl p c
+    induction l generalizing p c with
+    | nil => simp [walkActiveResidues, Nat.min_eq_right ((Nat.sub_le _ _).trans (hend_le x))]
+    | cons r _ ih =>
+      simpa [walkActiveResidues, step, par, Nat.min_eq_right (hl r (by simp)),
+        Nat.min_eq_right ((Nat.sub_le r p).trans (hl r (by simp)))] using
+        ih (fun y hy => hl y (by simp [hy])) r _
 
 private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
     {d q b_g b_ak ℓ_g ℓ_ak : α → ℕ}
