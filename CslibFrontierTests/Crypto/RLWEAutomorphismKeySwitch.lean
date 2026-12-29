@@ -7,14 +7,20 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CollectiveEvalKeys
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.CollectiveRKG
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.ThresholdFHE
 import CslibFrontier.Crypto.Computational.RLWE.SearchToDecision.Efficient
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 
 /-!
 # Concrete Witnesses for RLWE Galois Automorphisms, Key-Switching, and Search-to-Decision
@@ -39,6 +45,13 @@ External-module computable checks and multi-premise non-vacuity witnesses for
    checks, Galois invariance of ternary noise `{-1, 0, 1}`, non-vacuous `< 1` failure bound of
    `rlweS2DSolver` at `N = 10 ^ 16`, asymmetric noise breaking `IsGaloisInvariant`, and `q = 2`
    failing prime splitting.
+5. **Collective `AutKey` and `RKG` protocol witnesses**: joint non-degenerate growing-family
+   instantiation (`d κ = 2 ^ Nat.size (κ + 1) ≥ 2`, `q κ = 288 * (d κ) ^ 3 + 1`, `η = 3`,
+   `m κ = κ + 1`, `ℓ = 1`, `b = 1`, `k = 3`) for `isPPTOn_passiveCollectiveKeyGenWith{Aut,RKG}` and
+   both conditional `INDCPAOf` composition steps (`hkey_ind` and `henc` remain open hypotheses),
+   plus concrete `d = 2, q = 17, η = 1, m = 1, ℓ = 1, b = 1, k = 3` nonzero-mask, nonzero-secret
+   support witnesses for `passiveCollectiveKeyGenWithAut`, `passiveCollectiveKeyGenWithRKG`, and
+   `idealRKGView` (matching the real RKG view inside `idealRKGView`).
 -/
 
 set_option linter.privateModule false
@@ -465,3 +478,321 @@ private theorem not_searchRLWE_const :
     (Filter.Eventually.of_forall hle) hnegl
 
 end SearchToDecision
+
+section CollectiveEvalKeyWitnesses
+
+open Cslib.Crypto Cslib.Crypto.RLWE.PublicKey Cslib.Probability Turing.MultiTapeTM
+
+private def detFamily : Family :=
+  { d := fun _ => 2
+    q := fun _ => 17
+    η := fun _ => 1
+    sampleS := fun _ => pure [1, 0]
+    sampleEPk := fun _ => pure [0, 0]
+    sampleU := fun _ => pure [1, 0]
+    sampleE0 := fun _ => pure [0, 0]
+    sampleE1 := fun _ => pure [0, 0] }
+
+private def detRoundCoins : RKGRoundCoins := ⟨[[1, 0]], [[0, 0]], [[0, 0]]⟩
+private def detCoins : RKGCoins := ⟨detRoundCoins, detRoundCoins⟩
+
+private theorem mem_support_sampleMod17 (v : ℕ) (hv : v < 17) :
+    v ∈ (ProbComp.eval (ProbComp.sampleModNat (2 + Nat.size 17) 17)).support := by
+  rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff]
+  exact ⟨⟨v, lt_trans hv (by decide)⟩, by simp, Nat.mod_eq_of_lt hv⟩
+
+private theorem mem_support_pairMod17 (x y : ℕ) (hx : x < 17) (hy : y < 17) :
+    [x, y] ∈ (ProbComp.eval (OracleComp.replicate 2
+      (ProbComp.sampleModNat (2 + Nat.size 17) 17))).support := by
+  simp only [ProbComp.mem_support_replicate_iff, List.length_cons, List.length_nil,
+    Nat.reduceAdd, true_and, List.forall_mem_cons]
+  exact ⟨mem_support_sampleMod17 x hx, mem_support_sampleMod17 y hy, fun _ h => nomatch h⟩
+
+private theorem decode_det_pair (a b : ℕ) :
+    decodePolyResidues 2 17 [a, b] = ofCoeffs ![(a : ZMod 17), (b : ZMod 17)] := by
+  ext i
+  fin_cases i <;> simp [decodePolyResidues]
+
+private theorem mem_support_replicate_one {α : Type} (p : ProbComp α) (x : α)
+    (hx : x ∈ (ProbComp.eval p).support) :
+    [x] ∈ (ProbComp.eval (OracleComp.replicate 1 p)).support := by
+  rw [ProbComp.mem_support_replicate_iff]
+  exact ⟨rfl, fun v hv => by rwa [List.mem_singleton.mp hv]⟩
+
+private theorem mem_support_uniform {α : Type} [Fintype α] [Nonempty α] (x : α) :
+    x ∈ (PMF.uniformOfFintype α).support := by
+  rw [PMF.mem_support_iff, PMF.uniformOfFintype_apply]
+  exact ne_of_gt (ENNReal.inv_pos.mpr (ENNReal.natCast_ne_top _))
+
+private theorem mem_support_uniformKSK (k : KeySwitchKey 2 17 1) :
+    k ∈ (uniformKSK 2 17 1).support := by
+  unfold uniformKSK
+  rw [PMF.mem_support_map_iff]
+  exact ⟨fun j => ((k.entries j).mask, (k.entries j).body), mem_support_uniform _, rfl⟩
+
+private theorem mem_support_uniformPK (ct : Ciphertext 2 17) :
+    encodeCiphertext ct ∈
+      (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) detFamily.d detFamily.q 0).support := by
+  rw [uniformEnsemble_one, PMF.mem_support_map_iff]
+  exact ⟨(ct.mask, ct.body), mem_support_uniform _, rfl⟩
+
+private theorem mem_support_detCoins :
+    detCoins ∈ (ProbComp.eval (do
+      let u ← OracleComp.replicate 1 (pure [1, 0] : ProbComp (List ℕ))
+      let e₀ ← OracleComp.replicate 1 (pure [0, 0] : ProbComp (List ℕ))
+      let e₁ ← OracleComp.replicate 1 (pure [0, 0] : ProbComp (List ℕ))
+      let r ← OracleComp.replicate 1 (pure [1, 0] : ProbComp (List ℕ))
+      let e₂ ← OracleComp.replicate 1 (pure [0, 0] : ProbComp (List ℕ))
+      let e₃ ← OracleComp.replicate 1 (pure [0, 0] : ProbComp (List ℕ))
+      return (⟨⟨u, e₀, e₁⟩, ⟨r, e₂, e₃⟩⟩ : RKGCoins))).support := by
+  have h1 := mem_support_replicate_one (pure [1, 0] : ProbComp (List ℕ)) [1, 0]
+    (by simp [pmf_norm])
+  have h0 := mem_support_replicate_one (pure [0, 0] : ProbComp (List ℕ)) [0, 0]
+    (by simp [pmf_norm])
+  simp only [pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+  exact ⟨[[1, 0]], h1, [[0, 0]], h0, [[0, 0]], h0, [[1, 0]], h1, [[0, 0]], h0, [[0, 0]], h0, rfl⟩
+
+private def detS1 : Negacyclic ℤ 2 := ofCoeffs ![1, 0]
+
+private theorem decode_det_s1 : decodePolyResidues 2 17 [1, 0] = castPoly detS1 := by
+  rw [decode_det_pair 1 0]
+  ext i
+  fin_cases i <;> decide
+
+private theorem decode_det_zero :
+    decodePolyResidues 2 17 [0, 0] = (0 : Negacyclic (ZMod 17) 2) := by
+  rw [decode_det_pair 0 0]
+  ext i
+  fin_cases i <;> decide
+
+-- Joint non-degenerate growing-family witness for both `AutKey` and `RKG` protocols (`hkey_ind`
+-- and `henc` remain assumed open hypotheses, not discharged here).
+example :
+    let F : Family :=
+      { d := fun κ => 2 ^ Nat.size (κ + 1)
+        q := fun κ => 288 * (2 ^ Nat.size (κ + 1)) ^ 3 + 1
+        η := fun _ => 3
+        sampleS := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleEPk := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleU := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE0 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE1 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2) }
+    (∀ κ, 2 ≤ F.d κ) ∧
+      IsPPTOn encUnary (encProd encBits encBits)
+        (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
+          (fun _ => 3)) ∧
+      IsPPTOn encUnary (encProd encBits encBits)
+        (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)) ∧
+      (ComputationallyIndistinguishable
+          (fun κ => (ProbComp.eval
+            (honestAutAndPK F (fun _ => 1) (fun _ => 1) (fun _ => 3) κ)).map Prod.fst)
+          (fun κ => (uniformKSK (F.d κ) (F.q κ) 1).bind fun autk_u =>
+            (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk_u =>
+              encProd encBits encBits (encKeySwitchKeyResidues (kskResidues autk_u), pk_u)) →
+        DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
+        Encryption.INDCPAOf encBits
+          (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
+            (fun _ => 3))
+          (encryptWithAuxKey F)) ∧
+      (ComputationallyIndistinguishable
+          (fun κ => (ProbComp.eval
+            (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1) κ)).map
+            Prod.fst)
+          (idealRKGView F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)) →
+        DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
+        Encryption.INDCPAOf encBits
+          (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1))
+          (encryptWithAuxKey F)) := by
+  intro F
+  have hdeg (κ : ℕ) : 2 ≤ F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
+    have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
+    have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
+    exact ⟨Nat.le_self_pow (Nat.ne_of_gt hpos) 2, by
+      dsimp only [F]
+      rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
+        rw [← pow_succ', Nat.sub_add_cancel hpos]]
+      exact Nat.mul_le_mul_left 2 hhalf⟩
+  have hd_bin : ComputableInPolyTime F.d encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow.comp
+      (ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
+        (by realize_ppt)))
+  have hd : ComputableInPolyTime F.d encUnary encUnary :=
+    (ComputableInPolyTime.binary_min_unary'
+      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
+      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hdeg κ).2).symm
+  have hq : ComputableInPolyTime F.q encUnary encNat :=
+    ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
+        ((ComputableInPolyTime.binary_mul' hd_bin
+          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+          fun κ => congrArg encNat (by ring)))
+      (ComputableInPolyTime.const 1)
+  have hm : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary := by realize_ppt
+  have _ : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
+    isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
+  have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
+  have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
+  have hcop3 : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun κ =>
+    Nat.prime_three.coprime_iff_not_dvd.mpr fun hdvd => by
+      have : 3 ∣ 1 := (Nat.dvd_add_right (dvd_mul_of_dvd_left (by decide) _)).mp hdvd
+      omega
+  exact ⟨fun κ => (hdeg κ).1,
+    isPPTOn_passiveCollectiveKeyGenWithAut hd hq (ComputableInPolyTime.const 3) hm
+      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1)
+      (ComputableInPolyTime.const 3) hS hS,
+    isPPTOn_passiveCollectiveKeyGenWithRKG hd hq (ComputableInPolyTime.const 3) hm
+      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1) hS hS hS hS hS,
+    fun hkey henc => passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable
+      hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
+      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 3) (fun _ => by decide)
+      hS hS hS hS hS hcop3 hkey henc,
+    fun hkey henc => passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable
+      hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
+      hS hS hS hS hS hcop3 hkey henc⟩
+
+-- Concrete non-degenerate `d = 2, q = 17, η = 1, m = 1, ℓ = 1, b = 1, k = 3` support witness for
+-- `passiveCollectiveKeyGenWithAut` with nonzero `aP`, `aAut`, and secret shares (`skAgg = [2, 0]`).
+example :
+    let aP : Negacyclic (ZMod 17) 2 := ofCoeffs ![5, 7]
+    let aAut : Fin 1 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![3, 11]]
+    let s1 : Negacyclic ℤ 2 := detS1
+    let pkShares : Fin 2 → Ciphertext 2 17 :=
+      ![keyGenDet 1 (castPoly s1) aP 0, keyGenDet 1 (castPoly s1) aP 0]
+    let autShares : Fin 2 → KeySwitchKey 2 17 1 :=
+      ![ThresholdFHE.collectiveAutKeyShare 1 1 3 (by decide) aAut (castPoly s1) 0,
+        ThresholdFHE.collectiveAutKeyShare 1 1 3 (by decide) aAut (castPoly s1) 0]
+    let corrPK : List (List ℕ × List ℕ) := [([1, 0], [0, 0])]
+    let corrAutE : List (List (List ℕ)) := [[[0, 0]]]
+    let aux := encProd encBits encBits
+      (encCorruptAutView (corrPK, corrAutE),
+        encKeySwitchKeyResidues (kskResidues (ThresholdFHE.collectiveAutKey aAut autShares)))
+    let view := encProd encBits encBits
+      (aux, encodeCiphertext (ThresholdFHE.collectivePK aP pkShares))
+    (view, encList encNat [2, 0]) ∈
+      (ProbComp.eval (passiveCollectiveKeyGenWithAut detFamily (fun _ => 1) (fun _ => 1)
+        (fun _ => 1) (fun _ => 3) 0)).support := by
+  intro aP aAut s1 pkShares autShares corrPK corrAutE aux view
+  rw [eval_passiveCollectiveKeyGenWithAut detFamily (fun _ => 1) (fun _ => 1) (fun _ => 1)
+    (fun _ => 3) 0 (by decide)]
+  have hrep0 := mem_support_replicate_one (pure [0, 0] : ProbComp (List ℕ)) [0, 0]
+    (by simp [pmf_norm])
+  have hrepPK := mem_support_replicate_one (pure ([1, 0], [0, 0]) : ProbComp (List ℕ × List ℕ))
+    ([1, 0], [0, 0]) (by simp [pmf_norm])
+  have hrepAut := mem_support_replicate_one
+    (OracleComp.replicate 1 (pure [0, 0] : ProbComp (List ℕ))) [[0, 0]] hrep0
+  simp only [detFamily, zero_add, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+  refine ⟨[5, 7], mem_support_pairMod17 5 7 (by decide) (by decide),
+    [3, 11], mem_support_pairMod17 3 11 (by decide) (by decide),
+    [[0, 0]], hrep0, corrPK, hrepPK, corrAutE, hrepAut, ?_⟩
+  refine Prod.ext ?_ (congrArg (encList encNat) (by decide))
+  have haP : decodePolyResidues 2 17 [5, 7] = aP := decode_det_pair 5 7
+  have haAut : (fun j : Fin 1 => decodePolyResidues 2 17 (([3, 11].drop (j.val * 2)).take 2)) =
+      aAut := funext fun j => by
+    fin_cases j
+    exact decode_det_pair 3 11
+  have hs1 : decodePolyResidues 2 17 [1, 0] = castPoly s1 := decode_det_s1
+  have h0 : decodePolyResidues 2 17 [0, 0] = (0 : Negacyclic (ZMod 17) 2) := decode_det_zero
+  have hpkS : Fin.cons (keyGenDet 1 (decodePolyResidues 2 17 [1, 0]) aP
+      (decodePolyResidues 2 17 [0, 0]))
+      (fun i : Fin 1 =>
+        let p := corrPK.getD i.val ([], [])
+        keyGenDet 1 (decodePolyResidues 2 17 p.1) aP (decodePolyResidues 2 17 p.2)) = pkShares :=
+    funext fun i => by fin_cases i <;> simp [pkShares, corrPK, hs1, h0]
+  have hautS : Fin.cons
+      (ThresholdFHE.collectiveAutKeyShare (ℓ := 1) 1 1 3 (by decide) aAut
+        (decodePolyResidues 2 17 [1, 0])
+        (fun j => decodePolyResidues 2 17 ([[0, 0]].getD j.val [])))
+      (fun i : Fin 1 => ThresholdFHE.collectiveAutKeyShare (ℓ := 1) 1 1 3 (by decide) aAut
+        (decodePolyResidues 2 17 (corrPK.getD i.val ([], [])).1)
+        (fun j => decodePolyResidues 2 17 ((corrAutE.getD i.val []).getD j.val []))) = autShares :=
+    funext fun i => by
+      fin_cases i <;> simp [autShares, corrPK, corrAutE, hs1, h0, show (fun _ : Fin 1 =>
+        (0 : Negacyclic (ZMod 17) 2)) = 0 from rfl]
+  simp only [aux, view, corrPK, corrAutE, haP, haAut, hpkS, hautS]
+
+-- Concrete non-degenerate `d = 2, q = 17, η = 1, m = 1, ℓ = 1, b = 1` support witness for both
+-- `passiveCollectiveKeyGenWithRKG` and `idealRKGView`: the exact same nonzero-share view lies in
+-- both supports.
+example :
+    let aP : Negacyclic (ZMod 17) 2 := ofCoeffs ![5, 7]
+    let s1 : Negacyclic ℤ 2 := detS1
+    let pkShares : Fin 2 → Ciphertext 2 17 :=
+      ![keyGenDet 1 (castPoly s1) aP 0, keyGenDet 1 (castPoly s1) aP 0]
+    let pkAgg := ThresholdFHE.collectivePK aP pkShares
+    let corrPK : List (List ℕ × List ℕ) := [([1, 0], [0, 0])]
+    let corrCoins : List RKGCoins := [detCoins]
+    let h0 := ThresholdFHE.sumKeySwitchKeys fun _ : Fin 2 =>
+      ThresholdFHE.rkgRound1Share (ℓ := 1) 1 1 pkAgg (castPoly s1) ![castPoly s1] 0 0
+    let rlk := ThresholdFHE.sumKeySwitchKeys fun _ : Fin 2 =>
+      ThresholdFHE.rkgRound2Share (ℓ := 1) 1 pkAgg h0 (castPoly s1) ![castPoly s1] 0 0
+    let aux := encProd encBits encBits
+      (encProd encBits encBits
+        (encCorruptRKGView ⟨corrPK, corrCoins⟩, encKeySwitchKeyResidues (kskResidues h0)),
+        encKeySwitchKeyResidues (kskResidues rlk))
+    let view := encProd encBits encBits (aux, encodeCiphertext pkAgg)
+    (view, encList encNat [2, 0]) ∈
+        (ProbComp.eval (passiveCollectiveKeyGenWithRKG detFamily (fun _ => 1) (fun _ => 1)
+          (fun _ => 1) 0)).support ∧
+      view ∈ (idealRKGView detFamily (fun _ => 1) (fun _ => 1) (fun _ => 1) 0).support := by
+  intro aP s1 pkShares pkAgg corrPK corrCoins h0 rlk aux view
+  have hrepPK := mem_support_replicate_one (pure ([1, 0], [0, 0]) : ProbComp (List ℕ × List ℕ))
+    ([1, 0], [0, 0]) (by simp [pmf_norm])
+  have hrepC := mem_support_replicate_one _ detCoins mem_support_detCoins
+  have hreal : (view, encList encNat [2, 0]) ∈
+      (ProbComp.eval (passiveCollectiveKeyGenWithRKG detFamily (fun _ => 1) (fun _ => 1)
+        (fun _ => 1) 0)).support := by
+    rw [eval_passiveCollectiveKeyGenWithRKG]
+    have h1 := mem_support_replicate_one (pure [1, 0] : ProbComp (List ℕ)) [1, 0]
+      (by simp [pmf_norm])
+    have h0r := mem_support_replicate_one (pure [0, 0] : ProbComp (List ℕ)) [0, 0]
+      (by simp [pmf_norm])
+    simp only [detFamily, zero_add, pmf_norm, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    refine ⟨[5, 7], mem_support_pairMod17 5 7 (by decide) (by decide), corrPK, hrepPK, corrCoins,
+      hrepC, [[1, 0]], h1, [[0, 0]], h0r, [[0, 0]], h0r, [[1, 0]], h1, [[0, 0]], h0r,
+      [[0, 0]], h0r, ?_⟩
+    have haP : decodePolyResidues 2 17 [5, 7] = aP := decode_det_pair 5 7
+    have hpkS : Fin.cons (keyGenDet 1 (decodePolyResidues 2 17 [1, 0]) aP
+        (decodePolyResidues 2 17 [0, 0]))
+        (fun i : Fin 1 =>
+          let p := corrPK.getD i.val ([], [])
+          keyGenDet 1 (decodePolyResidues 2 17 p.1) aP (decodePolyResidues 2 17 p.2)) = pkShares :=
+      funext fun i => by fin_cases i <;> simp [pkShares, corrPK, decode_det_s1, decode_det_zero, s1]
+    have hsk : polyResidues (∑ i : Fin 2, Fin.cons (decodePolyResidues 2 17 [1, 0])
+        (fun j : Fin 1 => decodePolyResidues 2 17 (corrPK.getD j.val ([], [])).1) i).coeffs =
+        [2, 0] := by
+      rw [Fin.sum_univ_two]
+      simp only [Fin.cons_zero, Fin.cons_one, corrPK, decode_det_s1]
+      decide
+    have hvec1 : (fun j : Fin 1 => decodePolyResidues 2 17 ([[1, 0]].getD j.val [])) =
+        ![castPoly s1] := funext fun j => by
+      fin_cases j
+      exact decode_det_s1
+    have hvec0 : (fun j : Fin 1 => decodePolyResidues 2 17 ([[0, 0]].getD j.val [])) = 0 :=
+      funext fun j => by
+        fin_cases j
+        exact decode_det_zero
+    have hcoins : (Fin.cons (⟨⟨[[1, 0]], [[0, 0]], [[0, 0]]⟩,
+        ⟨[[1, 0]], [[0, 0]], [[0, 0]]⟩⟩ : RKGCoins)
+        (fun i : Fin 1 => corrCoins.getD i.val ⟨⟨[], [], []⟩, ⟨[], [], []⟩⟩)) =
+        fun _ : Fin 2 => detCoins :=
+      funext fun i => by fin_cases i <;> rfl
+    have hsS : (Fin.cons (decodePolyResidues 2 17 [1, 0])
+        (fun i : Fin 1 => decodePolyResidues 2 17 (corrPK.getD i.val ([], [])).1)) =
+        fun _ : Fin 2 => castPoly s1 :=
+      funext fun i => by fin_cases i <;> simp [corrPK, decode_det_s1, s1]
+    refine Prod.ext ?_ (congrArg (encList encNat) hsk)
+    simp only [aux, view, haP, hpkS, hsS, hcoins]
+    simp only [corrPK, corrCoins, detCoins, detRoundCoins, hvec1, hvec0, pkAgg, h0, rlk]
+  have hideal : view ∈
+      (idealRKGView detFamily (fun _ => 1) (fun _ => 1) (fun _ => 1) 0).support := by
+    rw [idealRKGView_eq_lift]
+    simp only [eval_sampleCorruptShares, detFamily, pmf_norm, PMF.mem_support_bind_iff,
+      PMF.mem_support_map_iff]
+    exact ⟨corrPK, hrepPK, corrCoins, hrepC, h0, mem_support_uniformKSK h0,
+      rlk, mem_support_uniformKSK rlk, encodeCiphertext pkAgg, mem_support_uniformPK pkAgg, rfl⟩
+  exact ⟨hreal, hideal⟩
+
+end CollectiveEvalKeyWitnesses

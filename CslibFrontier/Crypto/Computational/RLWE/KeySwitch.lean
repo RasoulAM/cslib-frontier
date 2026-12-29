@@ -49,11 +49,12 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
   `Cslib.Crypto.RLWE.materializePoly`, `Cslib.Crypto.RLWE.materializeCiphertext`: RLWE ciphertext
   record, decryption phase, plaintext-polynomial scaling, Galois automorphism action, and
   `Vector`-backed coefficient/ciphertext materialization helpers.
-* `Cslib.Crypto.RLWE.KeySwitchKey`, `Cslib.Crypto.RLWE.IsKSK`, `Cslib.Crypto.RLWE.kskEncrypt`,
-  `Cslib.Crypto.RLWE.keySwitchWith`, `Cslib.Crypto.RLWE.keySwitch`,
-  `Cslib.Crypto.RLWE.automorphKeySwitch`: base-`2^b` key-switching key, its key relation with
-  integer errors, constructor, general and base-`2^b` key-switching, and automorphism
-  key-switching.
+* `Cslib.Crypto.RLWE.KeySwitchKey`, `Cslib.Crypto.RLWE.kskEquivPairs` (interface lemmas
+  `kskEquivPairs_apply`, `kskEquivPairs_symm_apply`), `Cslib.Crypto.RLWE.IsKSK`,
+  `Cslib.Crypto.RLWE.kskEncrypt`, `Cslib.Crypto.RLWE.keySwitchWith`, `Cslib.Crypto.RLWE.keySwitch`,
+  `Cslib.Crypto.RLWE.automorphKeySwitch`: base-`2^b` key-switching key, its pair-vector
+  equivalence, its key relation with integer errors, constructor, general and base-`2^b`
+  key-switching, and automorphism key-switching.
 
 ## Main results
 
@@ -70,9 +71,10 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
   negacyclic polynomial dot products.
 * `Cslib.Crypto.RLWE.IsKSK.sum_decomp_body`,
   `Cslib.Crypto.RLWE.phase_keySwitchWith`, `Cslib.Crypto.RLWE.phase_keySwitch`,
-  `Cslib.Crypto.RLWE.phase_keySwitch_noise_le`: key-entry body expansion under `IsKSK`, general and
-  modular key-switching phase identities (supporting arbitrary KSK error polynomials), and
-  integer-lifted noise bound `≤ ℓ * d * (2^b - 1) * B_ksk`.
+  `Cslib.Crypto.RLWE.phase_keySwitch_noise_le`, `Cslib.Crypto.RLWE.keySwitch_zero_secret_phase_bd`:
+  key-entry body expansion under `IsKSK`, general and modular key-switching phase identities
+  (supporting arbitrary KSK error polynomials), integer-lifted noise bound
+  `≤ ℓ * d * (2^b - 1) * B_ksk`, and zero-secret phase bound without `q ≤ 2 ^ (ℓ * b)`.
 * `Cslib.Crypto.RLWE.phase_automorphKeySwitch`,
   `Cslib.Crypto.RLWE.phase_automorphKeySwitch_noise_le`: automorphism key-switching phase identity
   and explicit `ℓ_∞` noise bound.
@@ -264,6 +266,23 @@ structure KeySwitchKey (d q ℓ : ℕ) where
   /-- The `ℓ` key-switching ciphertexts, indexed by gadget digit position `j : Fin ℓ`. -/
   entries : Fin ℓ → Ciphertext d q
 
+/-- Equivalence between `KeySwitchKey d q ℓ` and functions returning `(mask, body)` pairs. -/
+@[expose] def kskEquivPairs (d q ℓ : ℕ) :
+    KeySwitchKey d q ℓ ≃ (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) where
+  toFun ksk j := ((ksk.entries j).mask, (ksk.entries j).body)
+  invFun f := ⟨fun j => ⟨(f j).1, (f j).2⟩⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+/-- Applying `kskEquivPairs` extracts `(mask, body)` at each gadget entry. -/
+@[simp] theorem kskEquivPairs_apply {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) (j : Fin ℓ) :
+    kskEquivPairs d q ℓ ksk j = ((ksk.entries j).mask, (ksk.entries j).body) := rfl
+
+/-- Applying `(kskEquivPairs d q ℓ).symm` constructs a `KeySwitchKey` from `(mask, body)` pairs. -/
+@[simp] theorem kskEquivPairs_symm_apply {d q ℓ : ℕ}
+    (f : Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) (j : Fin ℓ) :
+    ((kskEquivPairs d q ℓ).symm f).entries j = ⟨(f j).1, (f j).2⟩ := rfl
+
 instance {d q ℓ : ℕ} [NeZero q] : Finite (KeySwitchKey d q ℓ) :=
   Finite.of_injective KeySwitchKey.entries fun ⟨_⟩ ⟨_⟩ h => congrArg KeySwitchKey.mk h
 
@@ -382,6 +401,38 @@ theorem phase_keySwitch_noise_le {d q : ℕ} [NeZero q] (b ℓ B_ksk : ℕ)
   refine ⟨?_, fun i => abs_dotProduct_le (abs_polyDecomp_le b ℓ ct.mask) he i⟩
   simpa only [dotProduct, map_sum, map_mul] using
     phase_keySwitch b ℓ hq s s_in ksk (fun j => castPoly (e_int j)) hksk ct
+
+/-- Zero-secret key-switching phase representation and `ℓ_∞` noise bound (no `q ≤ 2 ^ (ℓ * b)`
+needed because the recomposition residual multiplies `0`). -/
+theorem keySwitch_zero_secret_phase_bd {d t q ℓ B_err : ℕ}
+    (b : ℕ) (ksk : KeySwitchKey d q ℓ) (err : Fin ℓ → Negacyclic ℤ d)
+    (hksk : IsKSK b 0 0 ksk (fun j => (t : ℤ) • err j))
+    (herr : ∀ j : Fin ℓ, ∀ r : Fin d, |(err j).coeffs r| ≤ (B_err : ℤ))
+    (ct : Ciphertext d q) (v_in : Negacyclic ℤ d) (m_in : Negacyclic (ZMod t) d)
+    (hph : ct.phase 0 = castPoly v_in) (hmod : castPoly (q := t) v_in = m_in)
+    {B_in : ℕ} (hv_in : ∀ r : Fin d, |v_in.coeffs r| ≤ (B_in : ℤ)) :
+    ∃ v_out : Negacyclic ℤ d,
+      (keySwitch b ℓ ksk ct).phase 0 = castPoly v_out ∧
+      castPoly (q := t) v_out = m_in ∧
+      ∀ r : Fin d, |v_out.coeffs r| ≤ ((B_in + t * ℓ * d * (2 ^ b - 1) * B_err : ℕ) : ℤ) := by
+  let v_out := v_in - (t : ℤ) • (polyDecomp b ℓ ct.mask ⬝ᵥ err)
+  have hks := phase_keySwitchWith (fun j : Fin ℓ => (2 ^ (j.val * b) : ZMod q)) 0 0 ksk
+    (polyDecomp b ℓ ct.mask) (fun j => castPoly ((t : ℤ) • err j)) hksk ct
+  have hdot : (∑ j : Fin ℓ, castPoly (q := q) (polyDecomp b ℓ ct.mask j) *
+      castPoly ((t : ℤ) • err j)) = castPoly ((t : ℤ) • (polyDecomp b ℓ ct.mask ⬝ᵥ err)) := by
+    simp only [dotProduct, map_sum, map_mul, Algebra.smul_def, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun j _ => by ring
+  refine ⟨v_out, ?_, by
+    dsimp only [v_out]
+    rw [map_sub, hmod, castPoly_smul_self, sub_zero], fun r => ?_⟩
+  · rw [keySwitch, hks, hph, hdot, mul_zero, add_zero, ← map_sub]
+  · have hbd := abs_dotProduct_le (abs_polyDecomp_le b ℓ ct.mask) herr r
+    have htri := abs_sub (v_in.coeffs r) ((t : ℤ) * (polyDecomp b ℓ ct.mask ⬝ᵥ err).coeffs r)
+    rw [abs_mul, Int.abs_natCast] at htri
+    simp only [v_out, Negacyclic.coeffs_sub, Negacyclic.coeffs_smul, Pi.sub_apply, Pi.smul_apply,
+      smul_eq_mul, Nat.cast_add, Nat.cast_mul, Nat.cast_sub (Nat.one_le_two_pow : 1 ≤ 2 ^ b)]
+      at hbd ⊢
+    nlinarith [hv_in r, mul_le_mul_of_nonneg_left hbd (Int.natCast_nonneg t)]
 
 /-- Modular phase identity for `automorphKeySwitch` with arbitrary KSK errors `e j`. -/
 theorem phase_automorphKeySwitch {d q : ℕ} [NeZero q] (b ℓ : ℕ)

@@ -63,6 +63,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.PublicKey.sampleUniformKSKRes`: shared approximate uniform key-switching key
+  residue-list sampler reused across evaluation-key and collective key-generation modules.
 * `Cslib.Crypto.RLWE.PublicKey.bfvKeyGenWithRelin` (interface lemmas `eval_bfvKeyGenWithRelin`,
   `bfvKeyGenWithRelin_map_pk_sk`), `Cslib.Crypto.RLWE.PublicKey.bgvKeyGenWithEvalKeys` (interface
   lemmas `eval_bgvKeyGenWithEvalKeys`, `bgvKeyGenWithEvalKeys_map_pk_sk`): word-level BFV key
@@ -70,6 +72,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.PublicKey.closeTo_sampleUniformKSKRes`,
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleUniformKSKRes`: statistical closeness and uniform
+  strict PPT realizability of `sampleUniformKSKRes`.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_bfvKeyGenWithRelin`,
   `Cslib.Crypto.RLWE.PublicKey.bfv_indCPAOf_withRelin_of_circularSecure`: PPT realizability and
   conditional `IND-CPA` step for BFV with a public relinearization key.
@@ -136,9 +141,9 @@ private theorem indCPAOf_withEvalKey_of_keyIndistinguishable {F : Family}
 
 /-! ### 2. Shared Key-Switching Key Samplers and BFV/BGV `IND-CPA` -/
 
-private def formatUniformKSK (d q ℓ : ℕ) (raw : List ℕ) : List Bool :=
-  encList encBits ((List.range ℓ).map fun j =>
-    ctWord d q ((raw.drop (2 * j * d)).take d) ((raw.drop ((2 * j + 1) * d)).take d))
+private def formatUniformKSKRes (d ℓ : ℕ) (raw : List ℕ) : List (List ℕ × List ℕ) :=
+  (List.range ℓ).map fun j =>
+    ((raw.drop (2 * j * d)).take d, (raw.drop ((2 * j + 1) * d)).take d)
 
 private def formatKSK (d q η b ℓ : ℕ) (sRes payloadRes rawA : List ℕ)
     (eList : List (List ℕ)) : List Bool :=
@@ -148,9 +153,15 @@ private def formatKSK (d q η b ℓ : ℕ) (sRes payloadRes rawA : List ℕ)
       (scaleResidues q (powMod q 2 (j * b)) (padResidues d q payloadRes))
     ctWord d q a body)
 
-private noncomputable def sampleUniformKSK (κ d q ℓ : ℕ) : ProbComp (List Bool) := do
+/-- Sample an approximate uniform key-switching key residue list, drawing `2 * ℓ * d` independent
+`κ + 2 * ℓ * d + q.size`-bit residues modulo `q`. -/
+noncomputable def sampleUniformKSKRes (κ d q ℓ : ℕ) : ProbComp (List (List ℕ × List ℕ)) := do
   let raw ← OracleComp.replicate (2 * ℓ * d) (ProbComp.sampleModNat (κ + 2 * ℓ * d + q.size) q)
-  return formatUniformKSK d q ℓ raw
+  return formatUniformKSKRes d ℓ raw
+
+private noncomputable def sampleUniformKSK (κ d q ℓ : ℕ) : ProbComp (List Bool) := do
+  let res ← sampleUniformKSKRes κ d q ℓ
+  return encList encBits (res.map fun p => ctWord d q p.1 p.2)
 
 private noncomputable def sampleKSK (κ d q η b ℓ : ℕ) (sampleE : ProbComp (List ℕ))
     (sRes payloadRes : List ℕ) : ProbComp (List Bool) := do
@@ -171,30 +182,45 @@ private def flatToPairsEquiv (ℓ d q : ℕ) :
         ((Equiv.curry _ _ _).trans
           (Equiv.arrowCongr (Equiv.refl _) (piFinTwoEquiv fun _ => Negacyclic (ZMod q) d)))))
 
-private theorem closeTo_sampleUniformKSK (κ d q ℓ : ℕ) [NeZero q] :
-    CloseTo (ProbComp.eval (sampleUniformKSK κ d q ℓ))
-      ((uniformKSK d q ℓ).map encodeKSK) (1 / 2 ^ κ) := by
+/-- `sampleUniformKSKRes` is within statistical distance `1 / 2 ^ κ` of `uniformKSK d q ℓ` mapped
+to canonical `(mask, body)` residue lists. -/
+theorem closeTo_sampleUniformKSKRes (κ d q ℓ : ℕ) [NeZero q] :
+    CloseTo (ProbComp.eval (sampleUniformKSKRes κ d q ℓ))
+      ((uniformKSK d q ℓ).map fun ksk =>
+        List.ofFn fun j => (polyResidues (ksk.entries j).mask.coeffs,
+          polyResidues (ksk.entries j).body.coeffs))
+      (1 / 2 ^ κ) := by
   have h1 := ((ProbComp.closeTo_replicate_sampleModNat_add_size (2 * ℓ * d) κ q).symm).map
-    (formatUniformKSK d q ℓ)
+    (formatUniformKSKRes d ℓ)
   convert h1 using 1
-  · simp [sampleUniformKSK, pmf_norm]
+  · simp [sampleUniformKSKRes, pmf_norm]
   · unfold uniformKSK
     simp only [PMF.map_comp, Function.comp_def]
     symm
     relabel_uniform (flatToPairsEquiv ℓ d q)
-    unfold formatUniformKSK encodeKSK
-    congr 1
-    refine List.ext_getElem (by simp) fun j hj _ => ?_
-    have hjℓ : j < ℓ := by simpa using hj
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn]
+    refine List.ext_getElem (by simp [formatUniformKSKRes]) fun j hj _ => ?_
+    have hjℓ : j < ℓ := by simpa [formatUniformKSKRes] using hj
+    simp only [formatUniformKSKRes, List.getElem_map, List.getElem_range, List.getElem_ofFn,
+      polyResidues]
     rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ]),
-      Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ]), ← ctWord_eq]
+      Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ])]
     congr 1
     · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
       simp [Nat.add_comm, Nat.mul_comm]
     · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
       simp only [show (2 * j + 1) * d + i.val = i.val + d * (1 + 2 * j) by ring]
       simp
+
+private theorem closeTo_sampleUniformKSK (κ d q ℓ : ℕ) [NeZero q] :
+    CloseTo (ProbComp.eval (sampleUniformKSK κ d q ℓ))
+      ((uniformKSK d q ℓ).map encodeKSK) (1 / 2 ^ κ) := by
+  have h1 := (closeTo_sampleUniformKSKRes κ d q ℓ).map
+    fun res => encList encBits (res.map fun p => ctWord d q p.1 p.2)
+  convert h1 using 1
+  · simp [sampleUniformKSK, pmf_norm]
+  · rw [PMF.map_comp]
+    refine congrArg (fun f => PMF.map f (uniformKSK d q ℓ)) (funext fun ksk => ?_)
+    simp only [Function.comp_def, encodeKSK, List.map_ofFn, ctWord_eq]
 
 private theorem formatKSK_eq_encodeKSK_list {d q : ℕ} [NeZero q] (η b ℓ : ℕ)
     (s payload rawA : List ℕ) (eList : List (List ℕ)) :
@@ -293,15 +319,25 @@ private theorem negacyclicMulResidues_sq {d q : ℕ} [NeZero q] (s : List ℕ) :
   rw [negacyclicMulResidues_ofFn (NeZero.pos q)]
   exact Negacyclic.ext (funext fun i => by simp [decodePolyResidues, sq, coeffs_mul])
 
+/-- `sampleUniformKSKRes` is uniform strict PPT for unary `d, ℓ` and binary `q`. -/
+theorem isPPTOn_sampleUniformKSKRes {d q ℓ : ℕ → ℕ}
+    (hd : ComputableInPolyTime d encUnary encUnary)
+    (hq : ComputableInPolyTime q encUnary encNat)
+    (hℓ : ComputableInPolyTime ℓ encUnary encUnary) :
+    IsPPTOn encUnary (encList (encProd (encList encNat) (encList encNat)))
+      (fun κ => sampleUniformKSKRes κ (d κ) (q κ) (ℓ κ)) := by
+  have hs : IsPPTOn encUnary encNat
+      (fun κ => ProbComp.sampleModNat (κ + 2 * ℓ κ * d κ + (q κ).size) (q κ)) :=
+    isPPTOn_sampleModNat (by realize_ppt) hq
+  realize_ppt [sampleUniformKSKRes, formatUniformKSKRes]
+
 private theorem isPPTOn_sampleUniformKSK {d q ℓ : ℕ → ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary)
     (hq : ComputableInPolyTime q encUnary encNat)
     (hℓ : ComputableInPolyTime ℓ encUnary encUnary) :
     IsPPTOn encUnary encBits (fun κ => sampleUniformKSK κ (d κ) (q κ) (ℓ κ)) := by
-  have hs : IsPPTOn encUnary encNat
-      (fun κ => ProbComp.sampleModNat (κ + 2 * ℓ κ * d κ + (q κ).size) (q κ)) :=
-    isPPTOn_sampleModNat (by realize_ppt) hq
-  realize_ppt [sampleUniformKSK, formatUniformKSK, ctWord]
+  have _ := isPPTOn_sampleUniformKSKRes hd hq hℓ
+  realize_ppt [sampleUniformKSK, ctWord]
 
 /-- BFV key generation returning `(encProd encBits encBits (rlk, pk), sk)` with unscaled
 relinearization key `rlk` (`s^2 → s`) and public key `pk` (`η = 1`). -/
