@@ -9,12 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Communication.Asymmetric
+public import CslibFrontier.Computability.Communication.OneWay
 public import CslibFrontier.Computability.Communication.Randomized
 public import CslibFrontier.Foundations.Data.BitString.Basic
-import CslibFrontier.Probability.PMF
-import CslibFrontier.Probability.PMF.Event
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Fintype.CardEmbedding
 
 /-!
 # Hidden Matching, Boolean Hidden Matching, and one-way classical protocols
@@ -33,11 +30,10 @@ complexity:
    `m × 2n` weight-2 row-disjoint Boolean matrix) and a target string `w : BitString m`, under the
    promise that either `M x = w` (`bhmYes`) or `M x = !w` (`bhmNo`). The classical lower bound
    uses `m = ⌊n / 2⌋`, avoiding the odd-`n` full-matching parity loophole at `m = n`.
-3. **One-way classical protocols (`OneWayProtocol`, `OneWayPublicCoin`)**: Alice sends a single
-   `c`-bit message to Bob, who computes the output locally without returning any bits. This model
-   instantiates `Cslib.RandomizedCost`, inheriting Yao's averaging principle directly, and is
-   bridged to canonical `Cslib.Communication.Protocol` and `Cslib.Communication.PublicCoin`
-   restricted to one-way trees (`Protocol.IsOneWay`, `Protocol.toOneWay`, `PublicCoin.toOneWay`).
+3. **One-way protocol bridge (`Protocol.IsOneWay`, `Protocol.toOneWay`, `PublicCoin.toOneWay`)**:
+   imports `OneWayProtocol` and `OneWayPublicCoin` from `Communication.OneWay` and bridges them to
+   canonical `Cslib.Communication.Protocol` and `Cslib.Communication.PublicCoin` restricted to
+   one-way trees.
 
 ## Main definitions
 
@@ -50,9 +46,9 @@ complexity:
 * `Cslib.Communication.BHMInputB`, `Cslib.Communication.bhmYes`, `Cslib.Communication.bhmNo`,
   `Cslib.Communication.bhmPromise`, `Cslib.Communication.bhmRel`: the partial Boolean Hidden
   Matching problem `BHM_{n, m}`.
-* `Cslib.Communication.OneWayProtocol`, `Cslib.Communication.OneWayPublicCoin`,
-  `Cslib.Communication.Protocol.IsOneWay`, `Cslib.Communication.PublicCoin.toOneWay`: one-way
-  classical protocols and their bridge to canonical `Cslib.Communication.PublicCoin`.
+* `Cslib.Communication.Protocol.IsOneWay`, `Cslib.Communication.Protocol.toOneWay`,
+  `Cslib.Communication.PublicCoin.toOneWay`: bridge between one-way `Cslib.Communication.Protocol` /
+  `PublicCoin` trees and `OneWayProtocol` / `OneWayPublicCoin` (from `Communication.OneWay`).
 
 ## Main results
 
@@ -348,73 +344,7 @@ any output is accepted. When `m = 0`, `bhmYes n 0 = bhmNo n 0 = Set.univ`, so
 @[expose] def bhmRel (n m : ℕ) (x : BitString (2 * n)) (y : BHMInputB n m) (b : Bool) : Prop :=
   ((x, y) ∈ bhmYes n m → b = false) ∧ ((x, y) ∈ bhmNo n m → b = true)
 
-/-! ### 3. One-way classical communication protocols and canonical `Protocol` bridge -/
-
-/-- A deterministic **one-way** Alice-to-Bob communication protocol sending `bits` bits: Alice
-computes `send x : BitString bits` from her input `x`, and Bob computes the output
-`decide (send x) y : Z` locally with no return communication
-[KushilevitzNisan1997, Section 4.2]. -/
-structure OneWayProtocol (X Y Z : Type*) where
-  /-- Number of bits sent from Alice to Bob. -/
-  bits : ℕ
-  /-- Alice's message function. -/
-  send : X → BitString bits
-  /-- Bob's local output function. -/
-  decide : BitString bits → Y → Z
-
-namespace OneWayProtocol
-
-variable {X Y Z : Type*}
-
-/-- Output of a deterministic one-way protocol on inputs `(x, y)`. -/
-@[expose] def run (P : OneWayProtocol X Y Z) (x : X) (y : Y) : Z :=
-  P.decide (P.send x) y
-
-/-- Deterministic one-way protocols as a canonical `Cslib.RandomizedCost` model on `X × Y`. -/
-@[expose] def randomizedCost (X Y Z : Type*) : RandomizedCost (OneWayProtocol X Y Z) (X × Y) Z where
-  eval P q := P.run q.fst q.snd
-  cost := OneWayProtocol.bits
-
-/-- Distributional error of a deterministic one-way protocol under input distribution `ν`. -/
-@[expose] noncomputable def distributionalError (P : OneWayProtocol X Y Z) (ν : PMF (X × Y))
-    (R : X → Y → Z → Prop) : ℝ :=
-  (randomizedCost X Y Z).distributionalError P ν (fun q z => R q.fst q.snd z)
-
-end OneWayProtocol
-
-/-- A **public-coin one-way** classical communication protocol: a distribution over deterministic
-one-way protocols (`PMF (OneWayProtocol X Y Z)`). -/
-abbrev OneWayPublicCoin (X Y Z : Type*) : Type _ :=
-  PMF (OneWayProtocol X Y Z)
-
-namespace OneWayPublicCoin
-
-variable {X Y Z : Type*}
-
-/-- Worst-case bit cost over the support of a public-coin one-way protocol. -/
-@[expose] noncomputable def cost (μ : OneWayPublicCoin X Y Z) : ℕ∞ :=
-  PMF.maxCost OneWayProtocol.bits μ
-
-/-- Error probability of a public-coin one-way protocol against relation `R` on `(x, y)`. -/
-@[expose] noncomputable def errorProb (μ : OneWayPublicCoin X Y Z) (R : X → Y → Z → Prop)
-    (x : X) (y : Y) : ℝ :=
-  (OneWayProtocol.randomizedCost X Y Z).errorProb μ (fun q z => R q.fst q.snd z) (x, y)
-
-/-- `μ` solves `R` on promise set `S ⊆ X × Y` with worst-case error at most `ε`. -/
-@[expose] def Solves (μ : OneWayPublicCoin X Y Z) (ε : ℝ) (R : X → Y → Z → Prop)
-    (S : Set (X × Y)) : Prop :=
-  (OneWayProtocol.randomizedCost X Y Z).Solves μ ε (fun q z => R q.fst q.snd z) S
-
-/-- Yao's averaging principle for public-coin one-way protocols, directly from `RandomizedCost`. -/
-theorem Solves.exists_distributionalError_le {μ : OneWayPublicCoin X Y Z} {ε : ℝ}
-    {R : X → Y → Z → Prop} {S : Set (X × Y)} (h : μ.Solves ε R S) (ν : PMF (X × Y))
-    (hν : ∀ q ∈ ν.support, q ∈ S) :
-    ∃ P ∈ μ.support, P.distributionalError ν R ≤ ε :=
-  RandomizedCost.Solves.exists_distributionalError_le h ν hν
-
-end OneWayPublicCoin
-
-/-! ### 4. Bridge from canonical `Communication.Protocol` and `Communication.PublicCoin` -/
+/-! ### 3. Bridge from canonical `Communication.Protocol` and `Communication.PublicCoin` -/
 
 namespace Protocol
 
