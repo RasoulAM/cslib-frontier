@@ -20,25 +20,24 @@ import CslibFrontier.Tactic.RealizePPT
 
 Full-input native residue-list realizations, exact algebraic agreement theorems, and uniform
 `@[fun_prop]` `ComputableInPolyTime` certificates for single-modulus
-Brakerski–Gentry–Vaikuntanathan (BGV) encryption, decryption, integer scalar multiplication,
-pure-integer congruent rounding, congruence-preserving modulus switching, and relinearized
-multiply-and-switch over `Negacyclic (ZMod q) d`, reusing
-`CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` and
-`CslibFrontier/Crypto/Computational/RLWE/RNSArithmetic/Native.lean`:
+Brakerski–Gentry–Vaikuntanathan (BGV) encryption, decryption, pure-integer congruent rounding,
+congruence-preserving modulus switching, and relinearized multiply-and-switch over
+`Negacyclic (ZMod q) d`, reusing `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`
+and `CslibFrontier/Crypto/Computational/RLWE/RNSArithmetic/Native.lean`:
 
-1. **Encryption, decryption, and scalar multiplication** (`bgvEncryptResidues`,
-   `bgvDecryptResidues`, `bgvScalarMulResidues`): residue-list realizations of `BGV.encrypt`,
-   `BGV.decrypt` (using `Int.natAbs` at `t = 0` to match `ZMod.val` on `ZMod 0`), and
-   `BGV.bgvScalarMul` (no degree parameter `d`).
+1. **Encryption and decryption** (`bgvEncryptResidues`, `bgvDecryptResidues`): residue-list
+   realizations of `BGV.encrypt` and `BGV.decrypt` (using `Int.natAbs` at `t = 0` to match
+   `ZMod.val` on `ZMod 0`). Integer scalar multiplication `RLWE.ctScalarMulResidues` lives in
+   `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`.
 2. **Congruent rounding, modulus switching, and multiply-and-switch** (`roundCongruentResidues`,
    `bgvModSwitchResidues`, `bgvMulModSwitchResidues`): coefficientwise `BGV.roundCongruent` on
    signed integer lists (valid for all `d, t, q, q' : ℕ`), ciphertext modulus switching directly
    reusing `RLWE.bgvModSwitchPolyResidues` (no degree parameter `d`), and composition of
    `RLWE.mulRelinResidues` with `bgvModSwitchResidues`.
 3. **Uniform polynomial-time certificates and witnesses**: `@[fun_prop]` `ComputableInPolyTime`
-   certificates keeping all moduli `t, q, q'`, gadget parameters `b, ℓ`, scalar `c`, and residues
-   in binary `encNat` / `encIntBin` (only polynomial degree `d` uses unary `encUnary`), plus
-   closed nonzero and boundary `private example` witnesses.
+   certificates keeping all moduli `t, q, q'`, gadget parameters `b, ℓ`, and residues in binary
+   `encNat` / `encIntBin` (only polynomial degree `d` uses unary `encUnary`), plus closed nonzero
+   and boundary `private example` witnesses.
 
 ## Scope
 
@@ -55,9 +54,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.bgvEncryptResidues`, `Cslib.Crypto.RLWE.BGV.bgvDecryptResidues`,
-  `Cslib.Crypto.RLWE.BGV.bgvScalarMulResidues`: native BGV encryption, decryption, and integer
-  scalar multiplication on residue lists.
+* `Cslib.Crypto.RLWE.BGV.bgvEncryptResidues`, `Cslib.Crypto.RLWE.BGV.bgvDecryptResidues`:
+  native BGV encryption and decryption on residue lists.
 * `Cslib.Crypto.RLWE.BGV.roundCongruentResidues`, `Cslib.Crypto.RLWE.BGV.bgvModSwitchResidues`,
   `Cslib.Crypto.RLWE.BGV.bgvMulModSwitchResidues`: native congruent rounding, ciphertext modulus
   switching, and relinearized multiply-and-switch.
@@ -65,15 +63,13 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.BGV.bgvEncryptResidues_eq`, `Cslib.Crypto.RLWE.BGV.bgvDecryptResidues_eq`,
-  `Cslib.Crypto.RLWE.BGV.bgvScalarMulResidues_eq`,
   `Cslib.Crypto.RLWE.BGV.roundCongruentResidues_eq`,
   `Cslib.Crypto.RLWE.BGV.bgvModSwitchResidues_eq`,
   `Cslib.Crypto.RLWE.BGV.bgvMulModSwitchResidues_eq`: exact algebraic agreement with `BGV.encrypt`,
-  `BGV.decrypt`, `BGV.bgvScalarMul`, `BGV.roundCongruentPoly`, `BGV.modSwitch`, and
+  `BGV.decrypt`, `BGV.roundCongruentPoly`, `BGV.modSwitch`, and
   `BGV.modSwitch t q q' (mulRelin b ℓ rlk ct₁ ct₂)`.
 * `Cslib.Crypto.RLWE.BGV.computableInPolyTime_bgvEncryptResidues`,
   `Cslib.Crypto.RLWE.BGV.computableInPolyTime_bgvDecryptResidues`,
-  `Cslib.Crypto.RLWE.BGV.computableInPolyTime_bgvScalarMulResidues`,
   `Cslib.Crypto.RLWE.BGV.computableInPolyTime_roundCongruentResidues`,
   `Cslib.Crypto.RLWE.BGV.computableInPolyTime_bgvModSwitchResidues`,
   `Cslib.Crypto.RLWE.BGV.computableInPolyTime_bgvMulModSwitchResidues`: uniform `@[fun_prop]`
@@ -100,7 +96,7 @@ namespace Cslib.Crypto.RLWE.BGV
 
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Turing.MultiTapeTM
 
-/-! ### 1. Native Encryption, Decryption, and Scalar Multiplication -/
+/-! ### 1. Native Encryption and Decryption -/
 
 /-- Native residue-list BGV encryption realizing `BGV.encrypt` on secret `s`, mask `a`, signed
 integer error `e`, and plaintext residues `m` modulo `t`. -/
@@ -121,12 +117,6 @@ center-lifts modulo `q` via `valMinAbsResidue`, and reduces modulo `t` (using `I
   ph.map fun (r : ℕ) =>
     let z := valMinAbsResidue q r
     if t = 0 then z.natAbs else (z % (t : ℤ)).toNat
-
-/-- Native residue-list BGV integer-scalar multiplication realizing `BGV.bgvScalarMul` for a
-signed binary scalar `c` (independent of degree `d`). -/
-@[expose] def bgvScalarMulResidues (q : ℕ) (c : ℤ) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
-  (ct.1.map fun (r : ℕ) => (c * (r : ℤ) % (q : ℤ)).toNat,
-    ct.2.map fun (r : ℕ) => (c * (r : ℤ) % (q : ℤ)).toNat)
 
 /-- `bgvEncryptResidues` computes `ctResidues (BGV.encrypt t s a e m)` for all `d : ℕ` (including
 `d = 0` and `t = 1`). Both `[NeZero t]` and `[NeZero q]` are required because `ZMod.val` drops
@@ -180,24 +170,6 @@ theorem bgvDecryptResidues_eq {d t q : ℕ} [NeZero q]
   | succ t =>
     simp only [Nat.succ_ne_zero, ↓reduceIte, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
       coeffs_centerLiftPoly, ← ZMod.val_intCast, Int.toNat_natCast]
-
-/-- `bgvScalarMulResidues` computes `ctResidues (BGV.bgvScalarMul c ct)` for all `d : ℕ` and
-`c : ℤ` (including `d = 0`, `q = 1`, and negative `c`). -/
-theorem bgvScalarMulResidues_eq {d q : ℕ} [NeZero q] (c : ℤ) (ct : Ciphertext d q) :
-    bgvScalarMulResidues q c (ctResidues ct) = ctResidues (bgvScalarMul c ct) := by
-  have hmap (p : Negacyclic (ZMod q) d) :
-      (polyResidues p.coeffs).map (fun (r : ℕ) => (c * (r : ℤ) % (q : ℤ)).toNat) =
-        polyResidues (((c : ZMod q) • p).coeffs) := by
-    rw [polyResidues, polyResidues, List.map_ofFn]
-    refine congrArg List.ofFn <| funext fun i => ?_
-    simp only [Function.comp_apply, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul]
-    rw [← ZMod.val_intCast, Int.toNat_natCast]
-    congr 1
-    push_cast
-    simp
-  dsimp only [bgvScalarMulResidues, ctResidues, bgvScalarMul]
-  rw [materializeCiphertext_eq]
-  exact Prod.ext (hmap ct.mask) (hmap ct.body)
 
 /-! ### 2. Native Congruent Rounding, Modulus Switching, and Multiply-and-Switch -/
 
@@ -299,18 +271,6 @@ theorem computableInPolyTime_bgvDecryptResidues {α : Type} {enc : α ↪ List B
     · simp [h]
   exact ComputableInPolyTime.mapWith hcoeff ComputableInPolyTime.id' hph
 
-/-- `bgvScalarMulResidues` is computable in uniform polynomial time with binary `q`, signed binary
-scalar `c`, and ciphertext residues (no degree parameter needed). -/
-@[fun_prop]
-theorem computableInPolyTime_bgvScalarMulResidues {α : Type} {enc : α ↪ List Bool}
-    {q : α → ℕ} {c : α → ℤ} {ct : α → List ℕ × List ℕ}
-    (hq : ComputableInPolyTime q enc encNat)
-    (hc : ComputableInPolyTime c enc encIntBin)
-    (hct : ComputableInPolyTime ct enc encCtResidues) :
-    ComputableInPolyTime (fun x => bgvScalarMulResidues (q x) (c x) (ct x))
-      enc encCtResidues := by
-  realize_ppt [bgvScalarMulResidues]
-
 /-- `roundCongruentResidues` is computable in uniform polynomial time with binary `t`, `q`, `q'`,
 and signed binary integer lists (no degree parameter needed). -/
 @[fun_prop]
@@ -384,14 +344,14 @@ private example :
     m₁ * m₂ ≠ 0 ∧
       bgvEncryptResidues 2 5 251 sr (polyResidues a₁.coeffs) (List.ofFn e.coeffs)
         (polyResidues m₁.coeffs) = c1 ∧
-      bgvScalarMulResidues 251 3 c1 = ctResidues (bgvScalarMul 3 ct₁) ∧
+      ctScalarMulResidues 251 3 c1 = ctResidues (bgvScalarMul 3 ct₁) ∧
       roundCongruentResidues 5 251 61 (List.ofFn e.coeffs) =
         List.ofFn (roundCongruentPoly 5 251 61 e).coeffs ∧
       bgvModSwitchResidues 5 251 61 c1 = ctResidues (modSwitch 5 251 61 ct₁) ∧
       bgvMulModSwitchResidues 2 5 251 61 3 3 rlkr c1 c2 =
         ctResidues (modSwitch 5 251 61 (mulRelin 3 3 rlk ct₁ ct₂)) ∧
       bgvDecryptResidues 2 5 251 sr c1 = [1, 1] ∧
-      bgvDecryptResidues 2 5 251 sr (bgvScalarMulResidues 251 3 c1) = [3, 3] ∧
+      bgvDecryptResidues 2 5 251 sr (ctScalarMulResidues 251 3 c1) = [3, 3] ∧
       bgvDecryptResidues 2 5 61 sr' (bgvModSwitchResidues 5 251 61 c1) = [1, 1] ∧
       bgvDecryptResidues 2 5 61 sr' (bgvMulModSwitchResidues 2 5 251 61 3 3 rlkr c1 c2) =
         [1, 3] := by
@@ -407,7 +367,8 @@ private example :
       rw [Negacyclic.coeffs_one]
       split_ifs <;> simp) (by decide)]
     decide
-  exact ⟨hmul_nz, bgvEncryptResidues_eq sQ a₁ e m₁, bgvScalarMulResidues_eq 3 ct₁,
+  exact ⟨hmul_nz, bgvEncryptResidues_eq sQ a₁ e m₁,
+    by simpa [bgvScalarMul, materializeCiphertext_eq] using ctScalarMulResidues_eq 3 ct₁,
     roundCongruentResidues_eq e, bgvModSwitchResidues_eq ct₁,
     bgvMulModSwitchResidues_eq rlk ct₁ ct₂, hdec1, by decide, by decide, by decide⟩
 
@@ -419,7 +380,7 @@ private example :
       bgvDecryptResidues 2 0 17 [0, 0] ([0, 0], [16, 0]) = [1, 0] ∧
       bgvDecryptResidues 2 1 251 [1, 2] ([3, 4], [5, 6]) = [0, 0] ∧
       bgvDecryptResidues 2 5 1 [0, 0] ([0, 0], [0, 0]) = [0, 0] ∧
-      bgvScalarMulResidues 251 (-3) ([1, 2], [3, 4]) = ([248, 245], [242, 239]) ∧
+      ctScalarMulResidues 251 (-3) ([1, 2], [3, 4]) = ([248, 245], [242, 239]) ∧
       roundCongruentResidues 0 251 61 [3, -4] = [3, -4] ∧
       roundCongruentResidues 5 0 61 [3, -4] = [3, -4] ∧
       bgvModSwitchResidues 5 251 0 ([3, 4], [5, 6]) = ([0, 0], [0, 1]) ∧
