@@ -41,9 +41,9 @@ namespace Cslib.Crypto.PrimeOrderGroupFamily
 open Probability Turing.MultiTapeTM Encryption
 open scoped NNReal
 
-/-- **Multiplicative Cramer–Shoup is CCA secure** ([BonehShoup2023], Exercise 12.27, printed
-pp. 521–522, in the fully adaptive multi-challenge Attack Game 12.1, printed p. 467, proved by the
-method of Theorem 12.9, printed pp. 489–493, and Theorem 12.1, printed p. 468) under DDH and
+/-- **Multiplicative Cramer-Shoup is CCA secure** ([BonehShoup2023], Exercise 12.27, printed
+pp. 521-522, in the fully adaptive multi-challenge Attack Game 12.1, printed pp. 467-468, proved by
+the method of Theorem 12.9, printed pp. 489-493, and Theorem 12.1, printed p. 468) under DDH and
 collision resistance of $H'$ on its well-formed inputs $\mathbb{G}^3 \times \mathcal{D}$, here with
 $\mathcal{D} = \{[]\}$. Under the hypotheses of `DDH.indcca2On_cramerShoup`, the probabilistic
 polynomial-time scheme
@@ -55,8 +55,9 @@ notion with respect to `cramerShoupValid isElem d`. Key generation draws a unifo
 resistance of `(p, x) ↦ (ofBits (H (p, x)) : ZMod (F.order p.1))` under the keyed setup drawing a
 uniform `keyLen n`-bit key paired with `d n` on the words that `isCramerShoupHashInput false`
 accepts. As in `DDH.indcca2On_cramerShoup`, the scheme is the library's hardened variant (nonzero
-`a`, projected public keys, and `b`, `[]` on malformed, non-subgroup, or degenerate public keys,
-and non-identity `v`, `w` and `skBits` checks in decryption); see "Hardened non-degenerate
+`a`, projected public keys, and `b`, `[]` on malformed, non-subgroup, or degenerate public keys or
+out-of-group plaintexts, and non-identity `v`, `w` and `skBits` checks in decryption); see "Hardened
+non-degenerate
 sampling and non-identity validation" in `CslibFrontier.Crypto.Computational.CramerShoup`. -/
 theorem DDH.indcca2InterleavedOn_cramerShoup
     {F : PrimeOrderGroupFamily}

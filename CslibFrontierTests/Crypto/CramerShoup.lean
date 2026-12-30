@@ -202,15 +202,25 @@ example :
 
 /-- Concrete two-sided checks for `decodeCramerShoupSK` and `cramerShoupValid` on `d23`:
 `decodeCramerShoupSK` recovers the 6-exponent secret key from its canonical framing, and
-`cramerShoupValid` accepts a pair of in-group challenge words (`2, 3 ∈ G`) while rejecting when
-either challenge word is out of group (`5 ∉ G`, since `5^11 % 23 = 22 ≠ 1`). -/
+`cramerShoupValid` accepts a well-formed public key with in-group challenge words (`2, 3 ∈ G`)
+while rejecting malformed `pk = []`, degenerate `pkDeg` (identity component `h₁ = 1`), or
+out-of-group challenge words (`5 ∉ G`, since `5^11 % 23 = 22 ≠ 1`). -/
 example :
+    let hk := [true, false]
+    let sk : CramerShoupSK ℕ := ⟨1, 2, 3, 2, 5, 6⟩
+    let pkWord := schnorrGroups.withKey.encodeCramerShoupPublicKey (d23, hk) (4 : ℕ).bits sk
+    let pkDeg := schnorrGroups.withKey.encodeCramerShoupPublicKey (d23, hk) (4 : ℕ).bits
+      ⟨1, 2, 3, 4, 5, 6⟩
     decodeCramerShoupSK (encCramerShoupSK ⟨1, 2, 3, 4, 5, 6⟩) = ⟨1, 2, 3, 4, 5, 6⟩ ∧
-    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 []
+    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 pkWord
       (2 : ℕ).bits (3 : ℕ).bits = true ∧
     schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 []
+      (2 : ℕ).bits (3 : ℕ).bits = false ∧
+    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 pkDeg
+      (2 : ℕ).bits (3 : ℕ).bits = false ∧
+    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 pkWord
       (2 : ℕ).bits (5 : ℕ).bits = false ∧
-    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 []
+    schnorrGroups.cramerShoupValid isSchnorrElem (fun _ => d23) 0 pkWord
       (5 : ℕ).bits (2 : ℕ).bits = false := by
   refine ⟨decodeCramerShoupSK_encCramerShoupSK _, ?_⟩
   decide
@@ -589,10 +599,9 @@ example (F : PrimeOrderGroupFamily) {AD : Type} (encAD : AD ↪ List Bool)
     simp only [isWellFormedCramerShoupPublicKey, Bool.and_eq_true, bne_iff_ne] at hwf
     exact ⟨hwf.1.1.1.2, hwf.1.1.2, hwf.1.2, hwf.2⟩
   · exact Bool.noConfusion ((hsupp _ _ h0).symm.trans hwf0)
-  · simp only [cramerShoupADEncryptProb, hwf0, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
-  · simp only [cramerShoupEncryptProb, hwf0, Bool.false_eq_true, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+  · exact F.eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_wellFormed encAD H isElem d n _ _ ad
+      hwf0
+  · exact F.eval_cramerShoupEncryptProb_eq_pure_nil_of_not_wellFormed H isElem d n _ _ hwf0
 
 /-- Helper: for any well-formed Cramer-Shoup public key, every ciphertext in the support of
 `cramerShoupADEncryptProb` or `cramerShoupEncryptProb` on a canonical message `m` has canonical
@@ -652,12 +661,16 @@ private theorem cramerShoup_wellFormed_pk_support
     simp only [encodeCramerShoupPublicKeyValues, encProd_apply, dropDelimited_delimit_append,
       decodeCramerShoupPublicKeyWords_encCramerShoupPublicKeyWords]
   refine ⟨fun ct hct => ?_, fun ct hct => ?_⟩
-  · simp only [cramerShoupADEncryptProb, hpk, ↓reduceIte, hhk, hdec, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
-    obtain ⟨b, hb, rfl⟩ := hct; exact hcheck (encAD ad) b hb
-  · simp only [cramerShoupEncryptProb, hpk, ↓reduceIte, hhk, hdec, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
-    obtain ⟨b, hb, rfl⟩ := hct; exact hcheck [] b hb
+  · simp only [cramerShoupADEncryptProb, hpk, (hmem (d n) _).mpr ⟨m, rfl⟩, Bool.and_self,
+      ↓reduceIte, hhk, hdec, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hct
+    obtain ⟨b, hb, rfl⟩ := hct
+    exact hcheck (encAD ad) b hb
+  · simp only [cramerShoupEncryptProb, hpk, (hmem (d n) _).mpr ⟨m, rfl⟩, Bool.and_self,
+      ↓reduceIte, hhk, hdec, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+      PMF.mem_support_pure_iff] at hct
+    obtain ⟨b, hb, rfl⟩ := hct
+    exact hcheck [] b hb
 
 /-- Universal encryption randomness regression across every `PrimeOrderGroupFamily`: against any
 honest keypair in `cramerShoupKeyGenProb.support`, every ciphertext in the support of
@@ -818,14 +831,14 @@ example (F : PrimeOrderGroupFamily) {AD : Type} (encAD : AD ↪ List Bool)
       (F.isElemWithKey_iff hmem) (d n, hk) (a : ZMod (F.order (d n)))
       (b : ZMod (F.order (d n))) ha0 hb0 sk m adWord
   refine ⟨fun ct hct => ?_, fun ct hct => ?_⟩
-  · simp only [cramerShoupADEncryptProb, hwf, ↓reduceIte,
-      F.cramerShoupPkHashKey_encodeCramerShoupPublicKey, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
+  · simp only [cramerShoupADEncryptProb, hwf, (hmem (d n) _).mpr ⟨m, rfl⟩, Bool.and_self,
+      ↓reduceIte, F.cramerShoupPkHashKey_encodeCramerShoupPublicKey, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
     obtain ⟨b, hb, rfl⟩ := hct
     exact hdec (encAD ad) b hb
-  · simp only [cramerShoupEncryptProb, hwf, ↓reduceIte,
-      F.cramerShoupPkHashKey_encodeCramerShoupPublicKey, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
+  · simp only [cramerShoupEncryptProb, hwf, (hmem (d n) _).mpr ⟨m, rfl⟩, Bool.and_self,
+      ↓reduceIte, F.cramerShoupPkHashKey_encodeCramerShoupPublicKey, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hct
     obtain ⟨b, hb, rfl⟩ := hct
     exact hdec [] b hb
 
@@ -929,14 +942,12 @@ private theorem schnorrDecodableGroups_reject_bad_pk_component
     rcases hw with rfl | rfl | rfl | rfl <;>
       simp only [hbad, Bool.and_false, Bool.false_and]
   refine ⟨hwf, ?_, ?_⟩
-  · simp only [DecodablePrimeOrderGroupFamily.cramerShoupADEncryptProb, cramerShoupADEncryptProb,
-      show schnorrDecodableGroups.toPrimeOrderGroupFamily.isWellFormedCramerShoupPublicKey
-        schnorrDecodableGroups.isElem (d n) (mkPk w) = false from hwf,
-      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
-  · simp only [DecodablePrimeOrderGroupFamily.cramerShoupEncryptProb, cramerShoupEncryptProb,
-      show schnorrDecodableGroups.toPrimeOrderGroupFamily.isWellFormedCramerShoupPublicKey
-        schnorrDecodableGroups.isElem (d n) (mkPk w) = false from hwf,
-      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+  · exact schnorrDecodableGroups.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_wellFormed encBits H
+        schnorrDecodableGroups.isElem d n (mkPk w) m ad hwf
+  · exact schnorrDecodableGroups.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupEncryptProb_eq_pure_nil_of_not_wellFormed H
+        schnorrDecodableGroups.isElem d n (mkPk w) m hwf
 
 /-- Universal `schnorrDecodableGroups` public-key bypass rejection across every `H`, `d`, `n`,
 `hk`, `m`, `ad`, and `pkBase`: non-canonical `[true, false]` (`ofBits = 1`), empty `[]`
@@ -973,5 +984,112 @@ example (H : schnorrDecodableGroups.withKey.Desc × List Bool → List Bool)
   · exact ⟨hNonCan, schnorrDecodableGroups_reject_bad_pk_component H d n hk m ad _ hNonCan pkBase⟩
   · exact ⟨hNil, schnorrDecodableGroups_reject_bad_pk_component H d n hk m ad _ hNil pkBase⟩
   · exact ⟨hTwist, schnorrDecodableGroups_reject_bad_pk_component H d n hk m ad _ hTwist pkBase⟩
+
+/-- Universal `schnorrDecodableGroups` out-of-group plaintext and empty-`pk` rejection across
+every `H`, `d`, `n`, `pk`, `ad`, `k`, and odd-order Schnorr group (`2 < (d n).order`): empty `[]`
+(`ofBits = 0`), non-canonical `[true, false]` (`ofBits = 1`), the order-2 coset twist
+`((d n).modulus - 1).bits`, and every unreduced residue `(1 + (d n).modulus * (k + 1)).bits` all
+fail `isElem` and collapse both `cramerShoupADEncryptProb` and `cramerShoupEncryptProb` to
+`PMF.pure []`, while `pk = []` fails `cramerShoupValid` even on valid group messages. -/
+example (H : schnorrDecodableGroups.withKey.Desc × List Bool → List Bool)
+    (d : ℕ → schnorrDecodableGroups.Desc) (n k : ℕ) (pk ad : List Bool)
+    (hq : 2 < (d n).order) (m₀ m₁ : schnorrDecodableGroups.Carrier (d n)) :
+    schnorrDecodableGroups.cramerShoupValid d n []
+      (schnorrDecodableGroups.encode (d n) m₀) (schnorrDecodableGroups.encode (d n) m₁) = false ∧
+    ∀ mBad ∈ [ [], [true, false], ((d n).modulus - 1).bits,
+               (1 + (d n).modulus * (k + 1)).bits ],
+      schnorrDecodableGroups.isElem (d n, mBad) = false ∧
+      ProbComp.eval (schnorrDecodableGroups.cramerShoupADEncryptProb encBits H d n pk mBad ad) =
+        PMF.pure [] ∧
+      ProbComp.eval (schnorrDecodableGroups.cramerShoupEncryptProb H d n pk mBad) =
+        PMF.pure [] := by
+  have hpkNil : schnorrDecodableGroups.isWellFormedCramerShoupPublicKey (d n) [] = false := by
+    have hne : encProd schnorrDecodableGroups.withKey.encDesc encCramerShoupPublicKeyWords
+        ((d n, cramerShoupPkHashKey []), decodeCramerShoupPublicKeyWords (dropDelimited [])) ≠
+        [] := by
+      intro h
+      have hlen := congrArg List.length h
+      simp only [length_encProd, List.length_nil] at hlen
+      omega
+    simp only [DecodablePrimeOrderGroupFamily.isWellFormedCramerShoupPublicKey,
+      isWellFormedCramerShoupPublicKey, beq_eq_false_iff_ne.mpr hne, Bool.false_and]
+  have hUnred :
+      schnorrDecodableGroups.isElem (d n, (1 + (d n).modulus * (k + 1)).bits) = false := by
+    rw [schnorrDecodableGroups_isElem]
+    have hge : ¬ (1 + (d n).modulus * (k + 1) < (d n).modulus) :=
+      Nat.not_lt.mpr ((Nat.le_mul_of_pos_right _ (Nat.succ_pos k)).trans (Nat.le_add_left _ 1))
+    simp only [SchnorrGroup.isElem, ofBits, Nat.foldr_bit_bits, hge, false_and, and_false,
+      decide_false, Bool.and_false]
+  have hNil : schnorrDecodableGroups.isElem (d n, []) = false := by
+    rw [schnorrDecodableGroups_isElem]
+    simp [SchnorrGroup.isElem, ofBits]
+  have hNonCan : schnorrDecodableGroups.isElem (d n, [true, false]) = false := by
+    rw [schnorrDecodableGroups_isElem]
+    simp [SchnorrGroup.isElem, ofBits]
+  have hTwist : schnorrDecodableGroups.isElem (d n, ((d n).modulus - 1).bits) = false :=
+    schnorrDecodableGroups_isElem_modulus_sub_one_false (d n) hq
+  refine ⟨schnorrDecodableGroups.toPrimeOrderGroupFamily.cramerShoupValid_eq_false_of_not_wellFormed
+    schnorrDecodableGroups.isElem d n [] _ _ hpkNil, fun mBad hmBad => ?_⟩
+  have hbad : schnorrDecodableGroups.isElem (d n, mBad) = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmBad
+    rcases hmBad with rfl | rfl | rfl | rfl
+    · exact hNil
+    · exact hNonCan
+    · exact hTwist
+    · exact hUnred
+  exact ⟨hbad,
+    schnorrDecodableGroups.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_isElem encBits H
+        schnorrDecodableGroups.isElem d n pk mBad ad hbad,
+    schnorrDecodableGroups.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupEncryptProb_eq_pure_nil_of_not_isElem H
+        schnorrDecodableGroups.isElem d n pk mBad hbad⟩
+
+/-- Cofactor-2 malformed-`pk` `cramerShoupValid` rejection and out-of-group plaintext rejection in
+`cramerShoupADEncryptProb` / `cramerShoupEncryptProb` on `cofactor2Subgroup` (`q = 7`, ambient
+`ZMod 14`): malformed/torsion/coset public keys fail `cramerShoupValid` even on valid messages, and
+order-2 torsion or coset-shifted plaintexts collapse both encryption programs to `PMF.pure []`. -/
+example :
+    let d7c : Pairing.Cofactor2OddPrime := ⟨7, by norm_num, by norm_num⟩
+    let F := Pairing.cofactor2Subgroup.toPrimeOrderGroupFamily
+    let isElem := Pairing.cofactor2Subgroup.isElem
+    let H : F.withKey.Desc × List Bool → List Bool := fun ((_, hk), x) => (hk ++ x).take 3
+    let hk := [true, false]
+    let sk : CramerShoupSK ℕ := ⟨1, 2, 3, 4, 5, 6⟩
+    let u := F.encode d7c (2 : ZMod 7)
+    let pkWord := F.withKey.encodeCramerShoupPublicKey (d7c, hk) u sk
+    let pk := decodeCramerShoupPublicKeyWords (dropDelimited pkWord)
+    let m := F.encode d7c (3 : ZMod 7)
+    let tors := Pairing.cofactor2TorsionWord d7c
+    let shifted := Pairing.cofactor2ShiftedWord d7c (3 : ZMod 7)
+    let pkTors := encProd F.withKey.encDesc encCramerShoupPublicKeyWords
+      ((d7c, hk), { pk with u := tors })
+    let pkShift := encProd F.withKey.encDesc encCramerShoupPublicKeyWords
+      ((d7c, hk), { pk with h := shifted })
+    F.cramerShoupValid isElem (fun _ => d7c) 0 [] m m = false ∧
+    F.cramerShoupValid isElem (fun _ => d7c) 0 pkTors m m = false ∧
+    F.cramerShoupValid isElem (fun _ => d7c) 0 pkShift m m = false ∧
+    ProbComp.eval (F.cramerShoupADEncryptProb encBits H isElem (fun _ => d7c) 0 pkWord tors []) =
+      PMF.pure [] ∧
+    ProbComp.eval (F.cramerShoupEncryptProb H isElem (fun _ => d7c) 0 pkWord tors) =
+      PMF.pure [] ∧
+    ProbComp.eval (F.cramerShoupADEncryptProb encBits H isElem (fun _ => d7c) 0 pkWord shifted []) =
+      PMF.pure [] ∧
+    ProbComp.eval (F.cramerShoupEncryptProb H isElem (fun _ => d7c) 0 pkWord shifted) =
+      PMF.pure [] := by
+  dsimp only
+  have hTors : Pairing.cofactor2Subgroup.isElem (⟨7, by norm_num, by norm_num⟩,
+      Pairing.cofactor2TorsionWord ⟨7, by norm_num, by norm_num⟩) = false := by decide
+  have hShift : Pairing.cofactor2Subgroup.isElem (⟨7, by norm_num, by norm_num⟩,
+      Pairing.cofactor2ShiftedWord ⟨7, by norm_num, by norm_num⟩ (3 : ZMod 7)) = false := by decide
+  refine ⟨by decide, by decide, by decide, ?_, ?_, ?_, ?_⟩
+  · exact Pairing.cofactor2Subgroup.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_isElem encBits _ _ _ 0 _ _ [] hTors
+  · exact Pairing.cofactor2Subgroup.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupEncryptProb_eq_pure_nil_of_not_isElem _ _ _ 0 _ _ hTors
+  · exact Pairing.cofactor2Subgroup.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupADEncryptProb_eq_pure_nil_of_not_isElem encBits _ _ _ 0 _ _ [] hShift
+  · exact Pairing.cofactor2Subgroup.toPrimeOrderGroupFamily
+      |>.eval_cramerShoupEncryptProb_eq_pure_nil_of_not_isElem _ _ _ 0 _ _ hShift
 
 end CslibFrontierTests.Crypto.CramerShoup
