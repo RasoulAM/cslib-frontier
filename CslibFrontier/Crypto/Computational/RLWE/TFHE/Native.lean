@@ -308,6 +308,26 @@ theorem lwePhaseResidues_eq {n q : ℕ} [NeZero q] (s : Fin n → ZMod q) (ct : 
     ZMod.toNat_emod_eq_val]
   simp [LWECiphertext.phase]
 
+/-- `lwePhaseResidues` agrees with `LWECiphertext.phase` whenever `q = 0 → ct.mask = 0`
+(covering `0 < q`, `n = 0`, and zero-mask outputs at `q = 0` with arbitrary body). -/
+theorem lwePhaseResidues_eq_of_mask_eq_zero {n q : ℕ} (s : Fin n → ZMod q)
+    (ct : LWECiphertext n q) (h : q = 0 → ct.mask = 0) :
+    lwePhaseResidues q (polyResidues s) (lweCtResidues ct) = (ct.phase s).val := by
+  cases q with
+  | succ q' =>
+    have : NeZero (q' + 1) := ⟨Nat.succ_ne_zero q'⟩
+    exact lwePhaseResidues_eq s ct
+  | zero =>
+    have hm : ct.mask = 0 := h rfl
+    have hdot : (((List.replicate n 0).zip (polyResidues s)).map fun x => x.1 * x.2).sum = 0 :=
+      List.sum_eq_zero fun v hv => by
+        obtain ⟨⟨a, c⟩, hab, rfl⟩ := List.mem_map.mp hv
+        simp [List.eq_of_mem_replicate (List.of_mem_zip hab).1]
+    simp only [lwePhaseResidues, lweCtResidues, hm, polyResidues_zero, LWECiphertext.phase,
+      dotProduct, Pi.zero_apply, zero_mul, Finset.sum_const_zero, sub_zero, Nat.mod_zero]
+    rw [hdot]
+    simp
+
 /-- `lweLinCombResidues` agrees with `lweLinComb` on canonical residue pairs. -/
 theorem lweLinCombResidues_eq {n q k : ℕ} [NeZero q] (w : Fin k → ℤ)
     (cts : Fin k → LWECiphertext n q) :

@@ -279,28 +279,6 @@ theorem tfheGateEvalDecodeResidues_eq {d n q ℓ ℓ_ks : ℕ} [NeZero d] (b_g b
       decodeBool q s (op.apply b_g b_ks ek ct₁ ct₂) := by
   rw [tfheGateEvalDecodeResidues, op.applyResidues_eq b_g b_ks ek ct₁ ct₂, decodeBoolResidues_eq]
 
-private theorem lwePhaseResidues_eq_of_zero_or_pos {n q : ℕ} (s : Fin n → ZMod q)
-    (ct : LWECiphertext n q) (h : q = 0 → n = 0 ∨ lweCtResidues ct = (List.replicate n 0, 0)) :
-    lwePhaseResidues q (polyResidues s) (lweCtResidues ct) = (ct.phase s).val := by
-  cases q with
-  | succ q' =>
-    have : NeZero (q' + 1) := ⟨Nat.succ_ne_zero q'⟩
-    exact lwePhaseResidues_eq s ct
-  | zero =>
-    rcases h rfl with rfl | h0
-    · simp [lwePhaseResidues, lweCtResidues, polyResidues, LWECiphertext.phase, dotProduct]
-    · have hm : ct.mask = 0 := funext fun i => by
-        have hi := congrArg (fun l => l.getD i.val 0) (congrArg Prod.fst h0)
-        simpa [lweCtResidues, polyResidues, List.getD_eq_getElem?_getD, i.isLt] using hi
-      have hb : ct.body = 0 := by simpa [lweCtResidues] using congrArg Prod.snd h0
-      have hdot : (((List.replicate n 0).zip (polyResidues s)).map fun x => x.1 * x.2 % 0).sum =
-          0 :=
-        List.sum_eq_zero fun v hv => by
-          obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hv
-          simp [List.eq_of_mem_replicate (List.of_mem_zip hab).1]
-      rw [h0, LWECiphertext.phase, hm, hb, lwePhaseResidues, hdot]
-      simp
-
 private theorem radixAdd_q_zero {n d ℓ_br ℓ_ks ℓ_pf m : ℕ} [NeZero d]
     (B b_br b_ks b_pf b_out ℓ_out : ℕ)
     (cbk : CircuitBootKey n d 0 ℓ_br ℓ_pf) (ksk : LWEKeySwitchKey d n 0 ℓ_ks)
@@ -337,11 +315,12 @@ theorem tfheRadixArithPhaseResidues_eq {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZ
         (ltR.phase s).val⟩ := by
   have hph (ct : LWECiphertext n q) (hz : q = 0 → k ≠ 0 → ct = ⟨0, 0⟩) :
       lwePhaseResidues q (polyResidues s) (lweCtResidues ct) = (ct.phase s).val :=
-    lwePhaseResidues_eq_of_zero_or_pos s ct fun hq0 => by
+    lwePhaseResidues_eq_of_mask_eq_zero s ct fun hq0 => by
       by_cases hk : k = 0
-      · exact .inl (by_contra fun hn => (hq hk hn).ne' hq0)
-      · subst hq0
-        exact .inr (by simp [hz rfl hk, lweCtResidues, polyResidues_zero])
+      · have hn : n = 0 := by_contra fun hn => (hq hk hn).ne' hq0
+        subst hn
+        exact funext fun i => i.elim0
+      · simp [hz hq0 hk]
   rw [tfheRadixArithPhaseResidues]
   dsimp only
   rw [tfheRadixAddResidues_eq B b_br b_ks b_pf b_out ℓ_out hq_odd cbk ksk A B_ct ct_cin,
@@ -408,15 +387,14 @@ theorem tfheDFAEvalPhaseResidues_eq {numStates A d q ℓ_br ℓ_ks n L : ℕ} [N
         (List.ofFn fun t => lweCtResidues (stream t)) (polyResidues s) =
       ((lweDFAEval b_g b_ks step q₀ bk ksk stream).phase s).val := by
   rw [tfheDFAEvalPhaseResidues, lweDFAEvalResidues_eq]
-  refine lwePhaseResidues_eq_of_zero_or_pos s _ fun hq0 => .inr ?_
+  refine lwePhaseResidues_eq_of_mask_eq_zero s _ fun hq0 => ?_
   subst hq0
   cases L with
-  | zero => simp [lweDFAEval, lweCtResidues, polyResidues_zero]
+  | zero => rfl
   | succ t =>
     have hl0 : lweDFATransitionLUT d 0 step = fun _ => 0 :=
       funext fun _ => by simp [lweDFATransitionLUT, halfTorusBucketLUT]
-    simp [lweDFAEval, Fin.foldl_succ_last, hl0, materializeLWECt_eq, pbs_zero_lut_eq,
-      lweCtResidues, polyResidues_zero]
+    simp [lweDFAEval, Fin.foldl_succ_last, hl0, materializeLWECt_eq, pbs_zero_lut_eq]
 
 /-- `tfheMLPEvalPhaseResidues` agrees with the per-neuron phases of `tfheMLP` whenever
 `net.depth = 0 → m_out ≠ 0 → n ≠ 0 → 0 < q`. -/
@@ -450,12 +428,13 @@ theorem tfheMLPEvalPhaseResidues_eq {m_in m_out d q ℓ_br ℓ_ks n : ℕ} [NeZe
         exact ih _ i (by simp [QuantMLP.depth])
   rw [tfheMLPEvalPhaseResidues, tfheMLPResidues_eq, List.map_ofFn]
   refine congrArg List.ofFn <| funext fun i =>
-    lwePhaseResidues_eq_of_zero_or_pos s _ fun hq0 => ?_
+    lwePhaseResidues_eq_of_mask_eq_zero s _ fun hq0 => ?_
   by_cases hn : n = 0
-  · exact .inl hn
+  · subst hn
+    exact funext fun j => j.elim0
   · subst hq0
     have hd : net.depth ≠ 0 := fun h0 => (hq h0 (Nat.ne_zero_of_lt i.isLt) hn).ne' rfl
-    exact .inr (by simp [hmlp0 bk ksk net cts i hd, lweCtResidues, polyResidues_zero])
+    simp [hmlp0 bk ksk net cts i hd]
 
 /-- Unconditional agreement between `tfheThresholdCmpPhaseResidues` and the exact phase of
 `lweThresholdCmp` (including `q = 0` and `M = 0`). -/
@@ -466,11 +445,10 @@ theorem tfheThresholdCmpPhaseResidues_eq {d q ℓ_br ℓ_ks n : ℕ} [NeZero d]
         (bkResidues bk) (lweKSKResidues ksk) thresh (lweCtResidues ct) (polyResidues s) =
       ((lweThresholdCmp M b_br b_ks bk ksk thresh ct).phase s).val := by
   rw [tfheThresholdCmpPhaseResidues, lweThresholdCmpResidues_eq]
-  refine lwePhaseResidues_eq_of_zero_or_pos s _ fun hq0 => .inr ?_
+  refine lwePhaseResidues_eq_of_mask_eq_zero s _ fun hq0 => ?_
   subst hq0
   have hl0 : constSignLUT d 0 0 = fun _ => 0 := funext fun _ => by simp [constSignLUT]
-  simp [lweThresholdCmp, materializeLWECt_eq, hl0, pbs_zero_lut_eq,
-    lweCtResidues, polyResidues_zero]
+  simp [lweThresholdCmp, materializeLWECt_eq, hl0, pbs_zero_lut_eq]
 
 /-- `tfheDecisionTreePhaseResidues` agrees with the exact phase of `tfheDecisionTreeLWE` whenever
 the tree `Odd q` guard holds (including `q = 0`). -/
@@ -485,9 +463,10 @@ theorem tfheDecisionTreePhaseResidues_eq {numFeat n d q ℓ_br ℓ_ks ℓ_pf : �
       ((tfheDecisionTreeLWE M P_out b_br b_ks b_pf b_out ℓ_out cbk ksk t cts).phase s).val := by
   have heq := tfheDecisionTreeLWEResidues_eq M P_out b_br b_ks b_pf b_out ℓ_out t hq cbk ksk cts
   rw [tfheDecisionTreePhaseResidues, heq]
-  refine lwePhaseResidues_eq_of_zero_or_pos s _ fun hq0 => .inr ?_
+  refine lwePhaseResidues_eq_of_mask_eq_zero s _ fun hq0 => ?_
   subst hq0
-  rw [← heq, tfheDecisionTreeLWEResidues, tfheDecisionTreeResidues]
+  have hfst := congrArg Prod.fst heq
+  rw [tfheDecisionTreeLWEResidues, tfheDecisionTreeResidues] at hfst
   have hnil : ∀ xs : List DecisionTreeStep,
       xs.foldl (fun (_ : List (List ℕ × List ℕ)) (_ : DecisionTreeStep) => []) [] = [] := by
     intro xs
@@ -495,10 +474,11 @@ theorem tfheDecisionTreePhaseResidues_eq {numFeat n d q ℓ_br ℓ_ks ℓ_pf : �
     | nil => rfl
     | cons _ _ ih => exact ih
   simp only [Nat.zero_div, Nat.mod_zero, decide_true, Bool.or_true, ↓reduceIte, hnil,
-    List.getD_nil]
-  refine Prod.ext (List.ext_getElem (by simp [sampleExtractResidues, sampleExtractAtResidues])
-    fun _ _ _ => by simp [sampleExtractResidues, sampleExtractAtResidues, NeZero.pos d])
-    (by simp [sampleExtractResidues, sampleExtractAtResidues, NeZero.pos d])
+    List.getD_nil] at hfst
+  funext i
+  have hi := congrArg (fun l => l.getD i.val 0) hfst
+  simpa [lweCtResidues, polyResidues, sampleExtractResidues, sampleExtractAtResidues,
+    NeZero.pos d, List.getD_eq_getElem?_getD, i.isLt] using hi.symm
 
 /-- `tfheDecisionForestPhaseResidues` agrees with the exact phase of `tfheDecisionForest` whenever
 the forest `Odd q` guard holds (including `q = 0`). -/
@@ -515,10 +495,13 @@ theorem tfheDecisionForestPhaseResidues_eq {numFeat numTrees n d q ℓ_br ℓ_ks
       ((tfheDecisionForest M P_out b_br b_ks b_pf b_out ℓ_out cbk ksk F cts).phase s).val := by
   have heq := tfheDecisionForestResidues_eq M P_out b_br b_ks b_pf b_out ℓ_out F hq cbk ksk cts
   rw [tfheDecisionForestPhaseResidues, heq]
-  refine lwePhaseResidues_eq_of_zero_or_pos s _ fun hq0 => .inr ?_
+  refine lwePhaseResidues_eq_of_mask_eq_zero s _ fun hq0 => ?_
   subst hq0
-  rw [← heq, tfheDecisionForestResidues]
-  simp
+  have hfst := congrArg Prod.fst heq
+  rw [tfheDecisionForestResidues] at hfst
+  funext i
+  have hi := congrArg (fun l => l.getD i.val 0) hfst
+  simpa [lweCtResidues, polyResidues, List.getD_eq_getElem?_getD, i.isLt] using hi.symm
 
 /-! ### 4. Uniform `@[fun_prop]` Polynomial-Time Witnesses -/
 
