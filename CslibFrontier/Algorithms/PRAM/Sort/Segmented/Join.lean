@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.PRAM.Sort.Segmented.Cross
-import CslibFrontier.Computability.PRAM.TableDoubling
+import CslibFrontier.Computability.PRAM.BatchDoubling
 
 /-!
 # Merging adjacent samples
@@ -43,7 +43,7 @@ private theorem earlier_eval (hp : p.Computes len w ρ x) (hq : q.Computes len w
   · rename_i he
     exact hq.no he hp
   · rename_i hy
-    exact hq.yes hy ⟨TableTerm.safe_min hp.1 hq.1, by rw [TableTerm.den_min, hp.2, hq.2]⟩
+    exact hq.yes hy (hp.min hq)
 
 /-- The second slot in the opposite sample bracketing the new key, or zero. -/
 private def ahead (A : Layout D R) (h s i : ℕ) : ℕ :=

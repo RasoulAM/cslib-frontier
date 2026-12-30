@@ -3729,6 +3729,14 @@ This development uses the least entry number as leader and tests whether the lis
 For step 2(b) it takes a minimum for each entry where §5.1 (p. 312) sorts by the list identities received from available mates.
 For step 3(a) it implements selection by counting strictly lighter cleaned entries.
 The file gives recurrences without a machine program.
+[PhaseProgram.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ShortLists/PhaseProgram.lean) implements the same phase on edge records ordered by rank.
+Two segmented sorts share the list geometry.
+The first groups stored mates by the leader of the opposite list, with a separate bucket for missing mates.
+The second puts the cleaned entries first in rank order.
+The trace uses `26 + 35 * R` barriers, including doubling and the final links.
+[Leaf.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ShortLists/Leaf.lean) computes just the retention flags for a cap of one in `7 + 3 * R` barriers.
+It compares odd slot codes with even cutoffs so that equality in weight rejects the edge.
+Both traces are original implementations of the table recurrences.
 [ThreadTables.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ThreadTables.lean) iterates the phase on tables given the earlier reports and reads the output, which is the report at the last phase.
 It uses `(c + 1) ^ 2` in place of `c ^ 2` for the length test, a power of two for the bounds `c = 2 ^ k - 1` of a thread.
 This can change individual reports while retaining the guarantee that the reports are Borůvka stages.

@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.Sort.Cole.Segmented.Positions
-public import CslibFrontier.Algorithms.Lean.Sort.Cole.Links
+public import CslibFrontier.Algorithms.Lean.Sort.Cole.Segmented.Blocks
 public import Mathlib.Data.Set.Card
 
 /-!
@@ -81,8 +81,27 @@ theorem code_lt (hi : i < D) (hj : j < D) :
 @[expose] def ordinal (D R : ℕ) (g v : ℕ → ℕ) (i : ℕ) : ℕ :=
   (keys D R g v i).orderedRank (code D R v i)
 
+theorem ordinal_lt (hi : i < D) : ordinal D R g v i < D :=
+  (Cslib.ForMathlib.Finset.orderedRank_lt_card (mem_code hi)).trans_le
+    (Finset.card_image_le.trans ((Finset.card_filter_le _ _).trans_eq (Finset.card_range _)))
+
 theorem head_pos (hi : i < D) : 0 < head D R g v i :=
   (next_bound (mem_code hi) (code_pos hi)).1
+
+theorem ordinal_eq (hi : i < D) :
+    let j := head D R g v i % D
+    ordinal D R g v i =
+      count (keys D R g v j) (code D R v j) - count (keys D R g v i) (code D R v i) := by
+  have hm := (next_mem (head_pos (R := R) (g := g) (v := v) hi).ne').1
+  obtain ⟨_, hg, he⟩ := slot hm
+  dsimp only
+  rw [head, keys_same hg, he, count, ite_eq_left hm, count, ite_eq_left (mem_code hi), remaining,
+    remaining, rank_next (head_pos hi).ne']
+  have eq : (keys D R g v i).orderedRank 1 = 0 := by
+    rw [orderedRank, filter_false_of_mem (fun x hx => Nat.not_lt.2
+      (Nat.one_le_of_lt (Nat.pos_of_ne_zero (nonzero hx)))), card_empty]
+  rw [eq, Nat.sub_zero, Nat.sub_sub_self (orderedRank_le_card ..)]
+  rfl
 
 /-- An adjacent comparison detects every slot other than the first of its class. -/
 theorem duplicate (hi : i < D) :

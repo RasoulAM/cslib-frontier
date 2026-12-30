@@ -7,7 +7,7 @@ Authors: Win Wang
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.Lean.Sort.Cole.Segmented.Layout
+public import CslibFrontier.Algorithms.Lean.Sort.Cole.Segmented.Anchors
 public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.Doubling
 import Mathlib.Algebra.BigOperators.Intervals
 
@@ -204,6 +204,11 @@ theorem absent (ha : D ≤ locate D R f g i j) (hk : j ≤ k) :
   locate := fun _ hi => H.locate_self hi
   inverse := fun _ _ hi => locate_eq hi
   absent := fun _ _ he _ hk => H.absent he hk
+
+theorem layout_backward (v : ℕ → ℕ) : (H.layout v).Backward f := by
+  refine ⟨H.closed, fun i hi hp => ?_⟩
+  have ne := mt (position_zero (R := R) (f := f)).2 (Nat.ne_of_gt hp)
+  exact ⟨H.same _ hi ne, H.position_step hi ne⟩
 
 end Segments
 

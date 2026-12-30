@@ -184,6 +184,39 @@ theorem successor_eq (hi : i < 2 * m) : a.successor m i = a.succ' m i := by
     rw [H.higher_eq hi hp, H.first_eq hi hp]
   · rfl
 
+/-- A retained entry belongs to a short stored list. Every threshold used
+by that list's minimum comes from the same stored segment. -/
+theorem outputs_of_thresholds {f : ℕ → ℕ}
+    (thr : ∀ i < 2 * m, a.pres i ≠ 0 → f i = a.thr i) (hi : i < 2 * m) :
+    let b := {a with thr := f}
+    b.keep m i = a.pres' i ∧ b.successor m i = a.succ' m i ∧
+      b.limit m i = if a.pres' i ≠ 0 then a.nthr i else 0 := by
+  intro b
+  have bound {j : ℕ} (hj : j < 2 * m) (hp : a.pres j ≠ 0) (hk : a.kept j ≠ 0) :
+      b.boundary m j = a.boundary m j := by
+    have hs := Input.short_of_kept hk
+    refine (H.least hj hs (fun t => min (f t) (a.rejected m t))).unique ?_
+    rw [Set.image_congr (g := fun t => min (a.thr t) (a.rejected m t)) ?_]
+    · exact H.least hj hs _
+    · intro t ht
+      rw [thr t ht.1 ((H.pres_of_group hj ht.1 ht.2).mp hp)]
+  have same {j : ℕ} (hj : j < 2 * m) : b.keep m j = a.keep m j := by
+    rw [Input.keep, Input.keep]
+    refine if_congr (and_congr_right fun hp => and_congr_right fun hk => ?_) rfl rfl
+    rw [bound hj hp hk]
+    rfl
+  rw [← H.limit_eq hi, ← H.keep_eq hi, ← H.successor_eq hi]
+  refine ⟨same hi, ?_, ?_⟩
+  · simp only [Input.successor, succOfMinima, Segments.higher, same hi,
+      same (Nat.mod_lt _ (Nat.zero_lt_of_lt hi))]
+    rfl
+  · simp only [Input.limit, same hi]
+    split
+    · rename_i he
+      obtain ⟨hp, hk, _⟩ := Nat.one_ne_zero.ite_ne_right_iff.1 he
+      exact bound hi hp hk
+    · rfl
+
 end Ordered
 
 end Cslib.PRAM.ComponentLabeling.ListPhase

@@ -20,7 +20,15 @@ of columns suffices for an arbitrary number of rounds.
 
 public section
 
-namespace Cslib.PRAM.Batch
+namespace Cslib.PRAM
+
+theorem TableTerm.Computes.min {ι : Type*} {len : ι → ℕ} {w x y : ℕ}
+    {ρ : ι → ℕ → ℕ} {e f : TableTerm ι}
+    (h : e.Computes len w ρ x) (k : f.Computes len w ρ y) :
+    (e.min f).Computes len w ρ (Min.min x y) :=
+  ⟨TableTerm.safe_min h.1 k.1, by rw [TableTerm.den_min, h.2, k.2]⟩
+
+namespace Batch
 
 open Function FunctionalGraph.Doubling
 open WordRAM (Fits)
@@ -98,8 +106,7 @@ theorem reduce_min (ne : a ≠ b) (ha : len a = n) (hb : len b = n)
     Run len w (n + n) 14 3 ρ (reduce n R TableTerm.min a b) (reduced ρ a b min R) := by
   apply reduce_spec ne ha hb width closed (by decide)
   intro k _ i _ V left right
-  refine ⟨⟨TableTerm.safe_min left.1 right.1, ?_⟩, le_rfl, le_rfl⟩
-  rw [doubleValue, TableTerm.den_min, left.2, right.2]
+  exact ⟨left.min right, le_rfl, le_rfl⟩
 
 /-- Sums of natural numbers grow with each doubling. It suffices to
 check that the final sum fits at every slot. -/
@@ -117,4 +124,6 @@ theorem reduce_sum (ne : a ≠ b) (ha : len a = n) (hb : len b = n)
     exact (fits i hi).of_le (mono hk)
   exact ⟨left.bin (op := .add) right fit, le_rfl, le_rfl⟩
 
-end Cslib.PRAM.Batch
+end Batch
+
+end Cslib.PRAM
