@@ -13,6 +13,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
 import CslibFrontier.Probability.Divergence
 import CslibFrontier.Probability.Extractor.RTBounds.Basic
 import CslibFrontier.Probability.PMF.Chebyshev
+import CslibFrontier.Probability.PMF.Coin.Moments
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.PMF.UniformBridge
@@ -1070,7 +1071,7 @@ private lemma entropyLoss_upper_expectation [Fintype Input] [DecidableEq Input]
   set π := PMF.pi fun _ : Input => PMF.coin p
   have hε_nn := extractor_eps_nonneg hext hK hk (by omega)
   have hmean : ∑ f : Input → Bool, (π f).toReal * ∑ x : Input, bitVal ℝ (f x) = 2 * K := by
-    have h := sum_pi_coin_bitVal_mean p (fun _ : Input => (1 : ℝ))
+    have h := PMF.sum_pi_coin_bitVal_mean p (fun _ : Input => (1 : ℝ))
     simp only [one_mul, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one] at h
     exact h.trans (halfMeanCoin_mul_card hK hKN)
   calc ∑ f, (π f).toReal * ∑ y : Output, |subsetDev ext y f|

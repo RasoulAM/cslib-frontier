@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.StochasticBlockModel.Model
 public import Mathlib.Analysis.CStarAlgebra.Matrix
+import CslibFrontier.Probability.PMF.Coin.Moments
 import CslibFrontier.Probability.RandomMatrix.Independent
 import Mathlib.Tactic.Linarith
 
@@ -42,8 +43,8 @@ theorem noise_opNorm_gt_le {n : ℕ} (p q : I) (g : Fin n → Bool) :
   have h := PMF.pi_opNorm_symmetric_gt_le
     (fun e => PMF.coin (edgeProbability p q g e.1 e.2))
     (fun e b => BitString.bitVal ℝ b - edgeProbability p q g e.1 e.2)
-    (fun e => sum_coin_mul_centeredBitVal _)
-    (by norm_num : (0 : ℝ) < 1) (fun e => abs_centeredBitVal_sub_le_one _)
+    (fun e => PMF.sum_coin_mul_centeredBitVal _)
+    (by norm_num : (0 : ℝ) < 1) (fun e => PMF.abs_centeredBitVal_sub_le_one _)
     (noise p q g) (fun _ _ _ => rfl)
     (by norm_num : (0 : ℝ) ≤ 5 / 2)
   apply h.trans

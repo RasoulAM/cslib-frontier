@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Probability.StochasticBlockModel.Model
 public import Mathlib.Analysis.SpecialFunctions.Exp
 import CslibFrontier.Probability.Concentration.WeightedSum
+import CslibFrontier.Probability.PMF.Coin.Moments
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Union
 import Mathlib.Tactic.FieldSimp
@@ -120,8 +121,8 @@ private theorem coinLaw_low_margin_le (p q : I) (g : Fin n → Bool)
     BitString.bitVal ℝ b - edgeProbability p q g e.1 e.2
   have htail := PMF.pi_abs_sum_mul_ge_le_of_centered
     (fun e : Fin n × Fin n => PMF.coin (edgeProbability p q g e.1 e.2)) score
-    (rowCoeff g i) (fun e => sum_coin_mul_centeredBitVal _)
-    (fun e => abs_centeredBitVal_sub_le_one _)
+    (rowCoeff g i) (fun e => PMF.sum_coin_mul_centeredBitVal _)
+    (fun e => PMF.abs_centeredBitVal_sub_le_one _)
     (sum_rowCoeff_sq_le g i) (show 0 ≤ gap p q * n / 2 by positivity)
   have hsub : {ω : Coins n |
       BitString.signVal (g i) *

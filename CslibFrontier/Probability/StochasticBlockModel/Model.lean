@@ -125,18 +125,6 @@ theorem edgeProbability_comm (i j : Fin n) :
 theorem graphLaw_not : graphLaw p q (fun v => !g v) = graphLaw p q g := by
   simp only [graphLaw, coinLaw, edgeProbability_not]
 
-/-- A centered Bernoulli indicator has mean zero under `PMF.coin r`. -/
-theorem sum_coin_mul_centeredBitVal (r : I) :
-    ∑ b : Bool, (PMF.coin r b).toReal * (BitString.bitVal ℝ b - r) = 0 := by
-  simp [PMF.coin_apply_toReal]
-  ring
-
-/-- A centered Bernoulli indicator has oscillation at most one, independently of `r`. -/
-theorem abs_centeredBitVal_sub_le_one (r : ℝ) (a b : Bool) :
-    |(BitString.bitVal ℝ a - r) - (BitString.bitVal ℝ b - r)| ≤ 1 := by
-  rw [sub_sub_sub_cancel_right]
-  cases a <;> cases b <;> norm_num
-
 private theorem edgeProbability_min_max (i j : Fin n) :
     edgeProbability p q g (min i j) (max i j) = edgeProbability p q g i j := by
   rcases le_total i j with h | h
