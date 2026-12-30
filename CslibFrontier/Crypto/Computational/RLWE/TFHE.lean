@@ -84,14 +84,15 @@ primary-source internal PDF section/theorem locators, or `register_result` entri
 * `Cslib.Crypto.RLWE.TFHE.coeffs_zero_negacyclicMonomial_mul_testPoly`: negacyclic test-polynomial
   rotation places `f x` at coefficient `0`.
 * `Cslib.Crypto.RLWE.TFHE.blindRotateAccWith_eq`, `Cslib.Crypto.RLWE.TFHE.blindRotateAcc_eq`,
+  `Cslib.Crypto.RLWE.TFHE.blindRotateAcc_zero`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAcc_eq_blindRotateAccImpl`,
   `Cslib.Crypto.RLWE.TFHE.negacyclicMonomial_val_add`,
   `Cslib.Crypto.RLWE.TFHE.phase_blindRotateAccWith`, `Cslib.Crypto.RLWE.TFHE.phase_blindRotateAcc`,
   `Cslib.Crypto.RLWE.TFHE.phase_blindRotate`,
   `Cslib.Crypto.RLWE.TFHE.phase_blindRotate_testPoly_coeff0`: `n`-step CMux blind-rotation defining
-  equations, `@[csimp]` materialized accumulator equivalence, modular monomial-exponent addition,
-  generic-step and encrypted-accumulator phase/noise bounds, and trivial-accumulator phase/noise
-  bound `≤ n * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw)`.
+  equations, zero-accumulator preservation, `@[csimp]` materialized accumulator equivalence, modular
+  monomial-exponent addition, generic-step and encrypted-accumulator phase/noise bounds, and
+  trivial-accumulator phase/noise bound `≤ n * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw)`.
 * `Cslib.Crypto.RLWE.TFHE.LWECiphertext.phase_add`,
   `Cslib.Crypto.RLWE.TFHE.LWECiphertext.phase_sub`,
   `Cslib.Crypto.RLWE.TFHE.materializeLWECt_eq`,
@@ -232,6 +233,27 @@ theorem blindRotateAcc_eq {d q ℓ n : ℕ} (b_g : ℕ)
         (fun acc i => rgswCMux b_g ℓ (bk i) acc (acc.mulConst (negacyclicMonomial (a i).val)))
         (acc₀.mulConst (negacyclicMonomial (2 * d - b.val))) := by
   rfl
+
+/-- Blind rotation preserves the zero accumulator `⟨0, 0⟩` for arbitrary `bk`, `a`, `b`, and
+modulus `q`. -/
+theorem blindRotateAcc_zero {d q ℓ n : ℕ} (b_g : ℕ)
+    (bk : Fin n → RGSWCiphertext d q ℓ) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)) :
+    blindRotateAcc b_g bk a b ⟨0, 0⟩ = ⟨0, 0⟩ := by
+  have hfold : ∀ (m : ℕ) (bk' : Fin m → RGSWCiphertext d q ℓ) (a' : Fin m → ZMod (2 * d)),
+      Fin.foldl m (fun acc i => rgswCMux b_g ℓ (bk' i) acc
+        (acc.mulConst (negacyclicMonomial (a' i).val))) ⟨0, 0⟩ = ⟨0, 0⟩ := by
+    intro m
+    induction m with
+    | zero => exact fun _ _ => rfl
+    | succ m ih =>
+      intro bk' a'
+      rw [Fin.foldl_succ_last, ih]
+      ext i <;> simp [Ciphertext.mulConst, rgswCMux_eq, rgswExternalProduct_eq]
+  rw [blindRotateAcc_eq]
+  have hinit : (⟨0, 0⟩ : Ciphertext d q).mulConst (negacyclicMonomial (2 * d - b.val)) =
+      ⟨0, 0⟩ := by simp [Ciphertext.mulConst]
+  rw [hinit]
+  exact hfold n bk a
 
 /-- Materialized `Vector`-backed compiler implementation of `blindRotateAcc`: tabulates the
 `Negacyclic (ZMod q) d` mask and body coefficients of the initial accumulator, each step's
