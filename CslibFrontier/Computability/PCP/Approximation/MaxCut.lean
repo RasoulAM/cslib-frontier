@@ -68,6 +68,8 @@ by the reduction and is not optimal.
   gap problem.
 * `Cslib.Complexity.GapSimpleMaxCut.exists_polyTime_scoreTest`: a certified rational threshold for
   a computed cut score.
+* `Cslib.Complexity.GapSimpleMaxCut.exists_soundness_of_retained_fraction`: select a separating
+  soundness threshold for a retained fraction above `775 / 776`.
 * `Cslib.Complexity.P_eq_NP_of_simpleMaxCut_approx`: a polynomial-time `ρ`-approximation algorithm
   for unweighted MAX CUT with `ρ > 775 / 776` gives `P = NP`.
 
@@ -387,6 +389,17 @@ theorem GapSimpleMaxCut_mem_PromiseP_of_approx {cut : Graph → ℕ} {ρ c s : �
     GapSimpleMaxCut.exists_polyTime_scoreTest hsρ ComputableInPolyTime.id' hcut hle
   exact mem_PromiseP_iff.2 ⟨test, ht, fun G hG => hy G hG (happrox G), hn⟩
 
+/-- For a retained fraction above `775 / 776`, choose a soundness threshold above `155 / 168`
+that is below both completeness `97 / 105` and the retained fraction times completeness. -/
+theorem GapSimpleMaxCut.exists_soundness_of_retained_fraction {ρ : ℝ} (hρ : 775 / 776 < ρ) :
+    ∃ s : ℝ, 155 / 168 < s ∧ s < 97 / 105 ∧ s < ρ * (97 / 105) := by
+  have hthreshold : (155 / 168 : ℝ) < ρ * (97 / 105) := calc
+    _ = (775 / 776 : ℝ) * (97 / 105) := by norm_num
+    _ < _ := mul_lt_mul_of_pos_right hρ (by norm_num)
+  obtain ⟨s, hs, hupper⟩ := exists_between
+    (lt_min (by norm_num : (155 / 168 : ℝ) < 97 / 105) hthreshold)
+  exact ⟨s, hs, lt_min_iff.mp hupper⟩
+
 /-- **Unweighted MAX CUT has no polynomial-time approximation algorithm of ratio above `775 / 776`
 unless `P = NP`.** If a polynomial-time algorithm `A` outputs, on every graph `G`, a list of
 vertices with at least `ρ * maxCut G` edges to the other declared vertices and `775 / 776 < ρ`, then
@@ -397,9 +410,7 @@ theorem P_eq_NP_of_simpleMaxCut_approx {A : Graph → List ℕ} {ρ : ℝ} (hρ 
       (G.induced.interedges ((A G).toFinset.subtype (· ∈ G.vertices))
         ((A G).toFinset.subtype (· ∈ G.vertices))ᶜ).card)
     {β : Type} (enc : β ↪ List Bool) : P enc = NP enc := by
-  obtain ⟨s, hs, hs'⟩ := exists_between
-    (lt_min (by linarith) (by norm_num) : (155 / 168 : ℝ) < min (ρ * (97 / 105)) (97 / 105))
-  obtain ⟨hsρ, hsc⟩ := lt_min_iff.1 hs'
+  obtain ⟨s, hs, hsc, hsρ⟩ := GapSimpleMaxCut.exists_soundness_of_retained_fraction hρ
   have hpair : ComputableInPolyTime (fun G => (G, A G)) encGraph
       (encProd encGraph (encList encNat)) := by
     polytime

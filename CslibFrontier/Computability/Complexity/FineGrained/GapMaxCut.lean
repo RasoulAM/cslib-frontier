@@ -44,6 +44,9 @@ with completeness `97 / 105`. The exponent range then depends on the chosen gap.
 * `Cslib.Complexity.maxCut_approximation_power_lower_bounds`: the bounds for returning a cut.
 * `Cslib.Complexity.maxCut_vertexCount_approximation_power_lower_bounds`: the corresponding search
   bounds in the number of distinct declared vertices.
+* `Cslib.Complexity.exists_maxCut_approximation_power_lower_bounds` and
+  `Cslib.Complexity.exists_maxCut_vertexCount_approximation_power_lower_bounds`: the search bounds
+  above retained fraction `775 / 776` for the two clocks.
 -/
 
 public section
@@ -180,20 +183,23 @@ theorem ApproximatesMaxCutInPowerExpTimeWithMeasure.solves_gap {c s ρ p : ℝ} 
   exact SearchesWithErrorInPowerExpTime.solvesWithError h (fun _ _ => Set.mem_univ _) ht
     (fun G hG l hgood => hy (G, l) hG hgood) (fun G hG l => hn (G, l) hG)
 
-private theorem maxCut_approximation_power_lower_bounds_of_gap {ρ p : ℝ} {μ : Graph → ℕ}
-    (hρ : 1 - 1 / (291 * 2 ^ 77) < ρ)
+private theorem maxCut_approximation_power_lower_bounds_of_gap {c s ρ p : ℝ} {μ : Graph → ℕ}
+    (hgap : s < ρ * c)
     (hDecision :
-      let Q := GapSimpleMaxCut (97 / 105) (97 / 105 - 1 / (315 * 2 ^ 77))
+      let Q := GapSimpleMaxCut c s
       (SH → ¬SolvesWithErrorInPowerExpTime Q encGraph ErrorModel.deterministic μ p) ∧
       (rSH → ¬SolvesWithErrorInPowerExpTime Q encGraph ErrorModel.bounded μ p)) :
     (SH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ 0 p) ∧
     (rSH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ (1 / 3) p) := by
-  have hgap : (97 / 105 - 1 / (315 * 2 ^ 77) : ℝ) < ρ * (97 / 105) := calc
-    _ = (1 - 1 / (291 * 2 ^ 77)) * (97 / 105) := by norm_num
-    _ < _ := mul_lt_mul_of_pos_right hρ (by norm_num)
   obtain ⟨hdet, hrand⟩ := hDecision
   exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
     fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
+
+private theorem maxCut_soundness_lt_of_retained_fraction {ρ : ℝ}
+    (hρ : 1 - 1 / (291 * 2 ^ 77) < ρ) :
+    (97 / 105 - 1 / (315 * 2 ^ 77) : ℝ) < ρ * (97 / 105) := calc
+  _ = (1 - 1 / (291 * 2 ^ 77)) * (97 / 105) := by norm_num
+  _ < _ := mul_lt_mul_of_pos_right hρ (by norm_num)
 
 /-- Under SH or randomized SH, a cut retaining more than `1 - 1 / (291 * 2 ^ 77)` of the optimum
 cannot be found at every input in deterministic or bounded-error time, respectively, at any
@@ -202,7 +208,7 @@ theorem maxCut_approximation_power_lower_bounds {ρ p : ℝ}
     (hρ : 1 - 1 / (291 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesMaxCutInPowerExpTime ρ 0 p) ∧
     (rSH → ¬ApproximatesMaxCutInPowerExpTime ρ (1 / 3) p) :=
-  maxCut_approximation_power_lower_bounds_of_gap hρ
+  maxCut_approximation_power_lower_bounds_of_gap (maxCut_soundness_lt_of_retained_fraction hρ)
     (gapSimpleMaxCut_power_lower_bounds le_rfl le_rfl (by norm_num) hp hp')
 
 /-- The Max-Cut search bounds also hold at every positive exponent power below one in the
@@ -212,8 +218,44 @@ theorem maxCut_vertexCount_approximation_power_lower_bounds {ρ p : ℝ}
     let μ : Graph → ℕ := fun G => G.vertices.toFinset.card
     (SH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ 0 p) ∧
     (rSH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ (1 / 3) p) :=
-  maxCut_approximation_power_lower_bounds_of_gap hρ
+  maxCut_approximation_power_lower_bounds_of_gap (maxCut_soundness_lt_of_retained_fraction hρ)
     (gapSimpleMaxCut_vertexCount_power_lower_bounds le_rfl le_rfl (by norm_num) hp hp')
+
+private theorem exists_maxCut_approximation_power_lower_bounds_of_gap {ρ : ℝ} {μ : Graph → ℕ}
+    (hρ : 775 / 776 < ρ)
+    (hDecision : ∀ s : ℝ, 155 / 168 < s → s < 97 / 105 →
+      ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+        let Q := GapSimpleMaxCut (97 / 105) s
+        (SH → ¬SolvesWithErrorInPowerExpTime Q encGraph ErrorModel.deterministic μ p) ∧
+        (rSH → ¬SolvesWithErrorInPowerExpTime Q encGraph ErrorModel.bounded μ p)) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ 0 p) ∧
+      (rSH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ (1 / 3) p) := by
+  obtain ⟨s, hs, hsc, hgap⟩ := GapSimpleMaxCut.exists_soundness_of_retained_fraction hρ
+  obtain ⟨d, hd, hlower⟩ := hDecision s hs hsc
+  exact ⟨d, hd, fun p hp hdp =>
+    maxCut_approximation_power_lower_bounds_of_gap hgap (hlower p hp hdp)⟩
+
+/-- For a retained fraction above `775 / 776`, some positive `d` gives Max-Cut search lower
+bounds at every simple edge-count power `0 < p < 1/d`. SH excludes zero-error search and
+randomized SH excludes search with failure probability at most one third. -/
+theorem exists_maxCut_approximation_power_lower_bounds {ρ : ℝ} (hρ : 775 / 776 < ρ) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesMaxCutInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesMaxCutInPowerExpTime ρ (1 / 3) p) :=
+  exists_maxCut_approximation_power_lower_bounds_of_gap hρ
+    (fun _ => exists_gapSimpleMaxCut_power_lower_bounds le_rfl)
+
+/-- For a retained fraction above `775 / 776`, the Max-Cut search bounds also hold with the
+number of distinct declared vertices as the clock measure. Some positive `d` works at every
+positive exponent power below `1/d`. -/
+theorem exists_maxCut_vertexCount_approximation_power_lower_bounds {ρ : ℝ} (hρ : 775 / 776 < ρ) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let μ : Graph → ℕ := fun G => G.vertices.toFinset.card
+      (SH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ 0 p) ∧
+      (rSH → ¬ApproximatesMaxCutInPowerExpTimeWithMeasure μ ρ (1 / 3) p) :=
+  exists_maxCut_approximation_power_lower_bounds_of_gap hρ
+    (fun _ => exists_gapSimpleMaxCut_vertexCount_power_lower_bounds le_rfl)
 
 private example (h : rSH) : ¬ApproximatesMaxCutInPowerExpTime 1 (1 / 3) (1 / 2) :=
   (maxCut_approximation_power_lower_bounds (by norm_num) (by norm_num) (by norm_num)).2 h

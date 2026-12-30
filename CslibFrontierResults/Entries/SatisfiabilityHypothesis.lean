@@ -750,13 +750,19 @@ register_result "sh-gap-simple-max-cut-775-776" where
     Cslib.Complexity.exists_gapSimpleMaxCut_power_lower_bounds,
     Cslib.Complexity.exists_gapSimpleMaxCut_vertexCount_power_lower_bounds
   ]
+  corollaries := [
+    Cslib.Complexity.exists_maxCut_approximation_power_lower_bounds,
+    Cslib.Complexity.exists_maxCut_vertexCount_approximation_power_lower_bounds
+  ]
   scope := "Let m count the edges in the induced simple graph. The promise distinguishes a cut \
     of size at least c · m from optimum at most s · m, with 155/168 < s < c ≤ 97/105. The no \
     side requires s · m < c · m, so edgeless graphs belong to the yes side. For each such gap \
     some d > 0 gives a lower bound of 2^O((N + 1)^p) times polynomial encoding overhead for \
     every 0 < p < 1/d. Under SH and randomized SH respectively, this excludes zero-error and \
     bounded-error seeded multitape solvers. The clock measure N is m or the number of distinct \
-    declared vertices. Both promise thresholds always scale with m."
+    declared vertices. Both promise thresholds always scale with m. For each retained fraction \
+    ρ > 775/776 the search corollaries give the same time lower bound for returning a cut, with \
+    d depending on ρ. Cut quality counts crossing edges for either clock."
 
 register_result "sh-max-cut-search-approximation" where
   title := "Max-Cut search approximation lower bounds under SH and randomized SH"
