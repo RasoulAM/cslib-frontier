@@ -50,6 +50,8 @@ whereas `ProbOracleComp.IsQueryBounded` counts external oracle queries only.
 
 * `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_liftRightProgram`,
   `Cslib.Crypto.Protocols.UC.isExtQueryBounded_absorbHybrid`,
+  `Cslib.Crypto.Protocols.UC.isCostBounded_comp_run`,
+  `Cslib.Crypto.Protocols.UC.isCostBounded_liftSubNet_of_cost`,
   `Cslib.Crypto.Protocols.UC.isExtQueryBounded_liftSubNet`,
   `Cslib.Crypto.Protocols.UC.hybridSim_isExtQueryBounded`,
   `Cslib.Crypto.Protocols.UC.isQueryBounded_routedStep`,
@@ -142,6 +144,34 @@ theorem isExtQueryBounded_absorbHybrid
         (OracleComp.isCostBounded_map_iff _ _ _).mpr (hP (.inr nq) s)
   exact Machine.isExtQueryBounded_link hM hq
 
+/-- Running a stateful activation `p` against `M` and reassociating the resulting state pair (the
+activation body of `Machine.comp`) preserves any external-only weighted cost budget that charges
+private samples `0` and each query `q` of `S₁` by an upper bound `c₁ q` on `M.handle q` under
+`c₂`. -/
+theorem isCostBounded_comp_run {ι₁ ι₂ : Type} {S₁ : ι₁ → Type} {S₂ : ι₂ → Type}
+    {σ₁ : Type} {c₁ : ι₁ → ℕ} {c₂ : ι₂ → ℕ} {b : ℕ} {M : Machine S₂ S₁}
+    (hM : ∀ q s, OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c₂) ((M.handle q).run s) (c₁ q))
+    {p : ProbOracleComp S₁ (α × σ₁)}
+    (hp : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c₁) p b) (s₂ : M.State) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c₂)
+      (Equiv.prodAssoc α σ₁ M.State <$> M.runFrom p s₂) b :=
+  (OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsCostBounded.run_interpret hM hp s₂)
+
+/-- Lifting a subroutine-network program through `liftSubNet` preserves any external-only weighted
+cost budget whenever each lifted query `.inr (.inr q)` costs at most `c₁ q` under `c₂` (private
+samples cost `0` on both sides). -/
+theorem isCostBounded_liftSubNet_of_cost
+    {c₁ : RoutedNetQ n SubIn NQ → ℕ} {c₂ : RoutedNetQ n In (NetQ ⊕ RoutedNetQ n SubIn NQ) → ℕ}
+    (hc : ∀ q, c₂ (.inr (.inr q)) ≤ c₁ q)
+    {program : ProbOracleComp (netSpec (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR)) α}
+    {b : ℕ} (h : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c₁) program b) :
+    OracleComp.IsCostBounded (Sum.elim (fun _ => 0) c₂)
+      (liftSubNet (n := n) (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) program) b :=
+  h.interpret fun
+    | .inl k => OracleComp.IsCostBounded.query (Sum.inl k)
+    | .inr q => (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        ((ProbOracleComp.isCostBounded_query c₂ (Sum.inr (Sum.inr q))).mono (hc q))
+
 /-- Lifting a subroutine-network program through `liftSubNet` preserves its external-only
 `ProbOracleComp.IsQueryBounded` query budget with zero overhead. -/
 theorem isExtQueryBounded_liftSubNet
@@ -149,9 +179,7 @@ theorem isExtQueryBounded_liftSubNet
     {t : ℕ} (h : ProbOracleComp.IsQueryBounded program t) :
     ProbOracleComp.IsQueryBounded
       (liftSubNet (n := n) (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) program) t :=
-  h.interpret fun
-    | .inl _ => OracleComp.IsCostBounded.query _
-    | .inr _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
+  isCostBounded_liftSubNet_of_cost (fun _ => le_rfl) h
 
 /-- Wrapping a subroutine simulator `S` in `hybridSim` preserves external-only query bounds up to
 `max tS 1` (forwarded outer-party and outer-network queries each issue `1` external query). -/
