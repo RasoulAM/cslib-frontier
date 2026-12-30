@@ -11,7 +11,6 @@ import CslibFrontier.Foundations.BooleanAnalysis.LowDegree.Addition
 import CslibFrontier.Probability.PMF.Coin
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.SmallBias.ViolaLowDegree
-import Mathlib.Algebra.BigOperators.Expect
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -50,7 +49,7 @@ example :
 /-- Boundary check at `d = 0` and `d = 1` for `viola_xor_fools_signVal`. -/
 example :
     let U := PMF.uniformOfFintype (BitString 2)
-    Fools (xorDist (fun i : Fin 0 => i.elim0)) (16 * (1 / 4 : ℝ) ^ ((1 / 2 : ℝ) ^ (0 - 1)))
+    Fools (xorDist (fun i : Fin 0 => i.elim0)) (9 * (1 / 4 : ℝ) ^ ((1 / 2 : ℝ) ^ (0 - 1)))
       (fun _ : BitString 2 => signVal (bitEquiv (1 : ZMod 2))) ∧
     Fools (xorDist (fun _ : Fin 1 => U)) 0
       (fun x : BitString 2 => signVal (bitEquiv (bitVal (ZMod 2) (x 0)))) := by
@@ -64,8 +63,8 @@ example :
 /-- Non-uniform distribution-level witness of `viola_xor_fools_signVal` and
 `viola_xor_fools_lowDegree` at `d = 2` (exact `2 ^ -(d - 1) = 1 / 2` exponent): XORing two copies
 of the strictly non-uniform mixture `p · δ₀ + (1 - p) · U₃` (`p = 1 / 4096`) fools `x₀ · x₁`
-within `16 * (1 / 4096) ^ (1 / 2) = 1 / 4` (`signVal`) and `1 / 8` (`bitVal`, around exact uniform
-mean `1 / 4`). -/
+within `9 * (1 / 4096) ^ (1 / 2) = 9 / 64 ≤ 1 / 4` (`signVal`) and `9 / 128 ≤ 1 / 8` (`bitVal`,
+around exact uniform mean `1 / 4`). -/
 example :
     let p : unitInterval := ⟨1 / 4096, by norm_num, by norm_num⟩
     let D : PMF (BitString 3) := (Probability.PMF.coin p).bind fun b =>

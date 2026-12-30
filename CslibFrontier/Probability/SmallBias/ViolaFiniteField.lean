@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Probability.SmallBias.Modular
-public import CslibFrontier.Probability.StatisticalDistance
+public import Cslib.Probability.StatisticalDistance
 public import Mathlib.Algebra.MvPolynomial.Degrees
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -134,7 +134,7 @@ theorem viola_sum_fools_mvPolynomial_addChar {ι F : Type*} [Fintype ι] [Decida
       rw [sum_addChar_dotProduct_eq_zero htriv.1 htriv.2, mul_zero, mul_zero, sub_zero,
         norm_mul, AddChar.norm_apply, one_mul]
       exact (hX (Fin.last k) ψ htriv.1 α htriv.2).trans (le_mul_of_one_le_left hε h16)
-  have hmain := viola_modSumDist_foolsPhase k ℱ
+  have hmain := viola_modSumDist_foolsPhase 4 (by norm_num) k ℱ
     (fun _ _ ⟨_, _, hQ⟩ y => hQ y ▸ (AddChar.norm_apply ψ _).le)
     (fun _ _ ⟨Q, hQdeg, hQ⟩ z => ⟨MvPolynomial.shift (eProd.symm z) Q,
       (MvPolynomial.totalDegree_shift_le _ Q).trans hQdeg, fun y => by
@@ -150,10 +150,10 @@ theorem viola_sum_fools_mvPolynomial_addChar {ι F : Type*} [Fintype ι] [Decida
           ← AddChar.map_add_eq_mul, eProd.symm.map_add, map_sub, MvPolynomial.eval_shift,
           sub_eq_add_neg]
         rfl⟩)
-    (fun j => (X j).map eProd) hY
+    (fun j => (X j).map eProd) (by simpa only [show (4 : ℝ) ^ 2 = 16 by norm_num] using hY)
     (fun j => isModSmallBias_map_basis eF.toAddEquiv (hX j.castSucc))
     ⟨P, hP, fun _ => rfl⟩
-  rw [FoolsPhase, ← map_modSumDist eProd X, sum_map_mul_complex,
+  rw [show (4 : ℝ) ^ 2 = 16 by norm_num, FoolsPhase, ← map_modSumDist eProd X, sum_map_mul_complex,
     (Fintype.card_congr eProd.toEquiv).symm,
     Fintype.sum_equiv eProd.symm.toEquiv (fun y => ψ (MvPolynomial.eval (eProd.symm y) P))
       (fun u => ψ (MvPolynomial.eval u P)) (fun _ => rfl)] at hmain
