@@ -28,6 +28,8 @@ power series term by term.
   `tanh x ≤ x` for `x ≥ 0`.
 * `Real.tanh_half_eq_exp_sub_one_div`: `tanh (x / 2) = (exp x - 1) / (exp x + 1)`.
 * `Real.tanh_half_le_exp_sub_one`: `tanh (x / 2) ≤ exp x - 1` for `x ≥ 0`.
+* `Cslib.ForMathlib.Real.cosh_mul_div_cosh_le`: for `|b| ≤ |a|`, the even ratio
+  `cosh (a · x) / cosh (b · x)` is nondecreasing in `|x|`.
 -/
 
 public section
@@ -127,5 +129,45 @@ theorem tendsto_tanh_atTop : Filter.Tendsto tanh Filter.atTop (nhds 1) := by
     (show (1 - (exp (2 * x))⁻¹) / (1 + (exp (2 * x))⁻¹) =
         (exp (2 * x) - 1) / (exp (2 * x) + 1) by
       field_simp [(exp_pos (2 * x)).ne']).trans (tanh_half_eq_exp_sub_one_div (2 * x)).symm
+
+/-- For `|b| ≤ |a|`, the even ratio `cosh (a · x) / cosh (b · x)` is nondecreasing in `|x|`. -/
+theorem cosh_mul_div_cosh_le {a b u v : ℝ} (hba : |b| ≤ |a|) (huv : |u| ≤ |v|) :
+    cosh (a * u) / cosh (b * u) ≤ cosh (a * v) / cosh (b * v) := by
+  have hcosh (x y : ℝ) (hxy : |x| ≤ |y|) : cosh x ≤ cosh y := by
+    rw [← cosh_abs x, ← cosh_abs y, cosh_eq, cosh_eq]
+    have hprod : 0 ≤ (exp |y| - exp |x|) * (1 - exp (-(|x| + |y|))) :=
+      mul_nonneg (sub_nonneg.mpr (exp_le_exp.mpr hxy))
+        (sub_nonneg.mpr (exp_le_one_iff.mpr (by linarith [abs_nonneg x, abs_nonneg y])))
+    have h1 : exp |y| * exp (-(|x| + |y|)) = exp (-|x|) := by
+      rw [← exp_add]
+      congr 1
+      ring
+    have h2 : exp |x| * exp (-(|x| + |y|)) = exp (-|y|) := by
+      rw [← exp_add]
+      congr 1
+      ring
+    linarith
+  have habs (c x : ℝ) : cosh (c * x) = cosh (|c| * x) := by
+    rcases le_or_gt 0 c with hc | hc
+    · rw [abs_of_nonneg hc]
+    · rw [abs_of_neg hc, neg_mul, cosh_neg]
+  rw [habs a u, habs b u, habs a v, habs b v,
+    ← cosh_abs (|a| * v), ← cosh_abs (|b| * v), abs_mul, abs_mul,
+    abs_of_nonneg (abs_nonneg a), abs_of_nonneg (abs_nonneg b),
+    div_le_div_iff₀ (cosh_pos _) (cosh_pos _)]
+  have hprod (x y : ℝ) : cosh x * cosh y = (cosh (x + y) + cosh (x - y)) / 2 := by
+    rw [cosh_add, cosh_sub]
+    ring
+  rw [hprod, hprod]
+  have ⟨hu1, hu2⟩ := abs_le.mp huv
+  have ha0 : 0 ≤ |a| := abs_nonneg a
+  have hb0 : 0 ≤ |b| := abs_nonneg b
+  have h1 : |(|a|) * u + |b| * (|v|)| ≤ |(|a|) * (|v|) + |b| * u| :=
+    (abs_le.mpr ⟨by nlinarith, by nlinarith⟩).trans (le_abs_self _)
+  have h2 : |(|a|) * u - |b| * (|v|)| ≤ |(|a|) * (|v|) - |b| * u| :=
+    (abs_le.mpr ⟨by nlinarith, by nlinarith⟩).trans (le_abs_self _)
+  gcongr
+  · exact hcosh _ _ h1
+  · exact hcosh _ _ h2
 
 end Cslib.ForMathlib.Real

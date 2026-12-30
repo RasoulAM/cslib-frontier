@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Privacy.DifferentialPrivacy.ZeroConcentrated
-public import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivacyLoss
 import CslibFrontier.Privacy.DifferentialPrivacy.SmoothedDP
@@ -68,10 +67,12 @@ heterogeneous adaptive composition of `(ε i, δ i)`-DP mechanisms
 
 ## Main results
 
-* `Cslib.Privacy.ApproxZeroConcentratedDP.of_filter`,
+* `Cslib.Privacy.ApproxZeroConcentratedDP.one_sub_add_mul_filter_le_of_closeTo`,
+  `Cslib.Privacy.ApproxZeroConcentratedDP.of_filter`,
   `Cslib.Privacy.ApproxZeroConcentratedDP.of_joint_filter`,
-  `Cslib.Privacy.ApproxZeroConcentratedDP.iff_exists_joint_filter`: equivalence with conditioning
-  on events of probability at least `1 - δ` on an extended probability space.
+  `Cslib.Privacy.ApproxZeroConcentratedDP.iff_exists_joint_filter`: event-conditioning dominance
+  and equivalence with conditioning on events of probability at least `1 - δ` on an extended
+  probability space.
 * `Cslib.Privacy.ApproxZeroConcentratedDP.iff_zeroConcentratedDP_of_zero`,
   `Cslib.Privacy.ZeroConcentratedDP.approxZeroConcentratedDP`: exact identification with
   `ZeroConcentratedDP` at `δ = 0` for symmetric adjacency.
@@ -230,6 +231,59 @@ private lemma one_sub_mul_filter_le {α : Type*} (p : PMF α) (S : Set α)
     _ = S.indicator p a := by
         rw [ENNReal.mul_inv_cancel hne0 (Probability.PMF.toOuterMeasure_ne_top p S), mul_one]
     _ ≤ p a := Set.indicator_le_self S p a
+
+/-- Pointwise lower bound transferring `CloseTo η M P` to a conditioned reference distribution
+`P.filter I hI`: trading tail mass `P(Iᶜ) ≤ t` and minimum density `pMin` on `I` yields
+`(1 - (t + pMin⁻¹ * η)) * (P.filter I hI) a ≤ M a`. -/
+theorem one_sub_add_mul_filter_le_of_closeTo {α : Type*} {M P : PMF α}
+    {I : Set α} (hI : ∃ a ∈ I, a ∈ P.support) {t pMin η : ℝ≥0∞}
+    (ht : P.toOuterMeasure Iᶜ ≤ t) (hpMin : ∀ a ∈ I, pMin ≤ P a)
+    (hclose : Probability.CloseTo M P η) (a : α) :
+    (1 - (t + pMin⁻¹ * η)) * (P.filter I hI) a ≤ M a := by
+  have h1t_le_m : 1 - t ≤ P.toOuterMeasure I := tsub_le_iff_left.mpr (by
+    rw [add_comm]
+    exact (Probability.PMF.toOuterMeasure_add_compl_ennreal P I).symm.trans_le (by gcongr))
+  by_cases hpMin0 : pMin = 0
+  · subst hpMin0
+    by_cases hη : η = 0
+    · subst hη
+      rw [mul_zero, add_zero]
+      exact (one_sub_mul_filter_le P I hI h1t_le_m a).trans (by
+        simpa only [PMF.toOuterMeasure_apply_singleton, add_zero] using hclose.symm {a})
+    · rw [ENNReal.inv_zero, ENNReal.top_mul hη, add_top, tsub_eq_zero_of_le le_top, zero_mul]
+      exact zero_le
+  · have hpMin_top : pMin ≠ ⊤ := by
+      obtain ⟨b, hbI, _⟩ := hI
+      exact ne_top_of_le_ne_top (P.apply_ne_top b) (hpMin b hbI)
+    by_cases ha : a ∈ I
+    · set m := P.toOuterMeasure I
+      have hm_le : m ≤ 1 := Probability.PMF.toOuterMeasure_le_one P I
+      have hm_top : m ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top hm_le
+      have hm_pos : 0 < m := pos_iff_ne_zero.mpr (by
+        obtain ⟨b, hbI, hbs⟩ := hI
+        rw [Ne, PMF.toOuterMeasure_apply_eq_zero_iff, Set.not_disjoint_iff]
+        exact ⟨b, hbs, hbI⟩)
+      set d := pMin⁻¹ * η
+      have hcoeff : (1 - (t + d)) * m⁻¹ ≤ 1 - d := calc
+        (1 - (t + d)) * m⁻¹ = (1 - t - d) * m⁻¹ := by rw [tsub_add_eq_tsub_tsub]
+        _ ≤ (m - d) * m⁻¹ := by gcongr
+        _ ≤ 1 - d := by
+            rw [← div_eq_mul_inv, ENNReal.div_le_iff hm_pos.ne' hm_top,
+              ENNReal.sub_mul fun _ _ => hm_top, one_mul]
+            exact tsub_le_tsub_left (mul_le_of_le_one_right' hm_le) m
+      have hη_le : η ≤ d * P a := calc
+        η = d * pMin := by rw [show d * pMin = pMin⁻¹ * pMin * η by ring,
+            ENNReal.inv_mul_cancel hpMin0 hpMin_top, one_mul]
+        _ ≤ d * P a := mul_le_mul_right (hpMin a ha) d
+      rw [PMF.filter_apply, ← PMF.toOuterMeasure_apply, Set.indicator_of_mem ha]
+      calc (1 - (t + d)) * (P a * m⁻¹) = ((1 - (t + d)) * m⁻¹) * P a := by ring
+        _ ≤ (1 - d) * P a := by gcongr
+        _ = P a - d * P a := by rw [ENNReal.sub_mul fun _ _ => P.apply_ne_top a, one_mul]
+        _ ≤ P a - η := tsub_le_tsub_left hη_le (P a)
+        _ ≤ M a := tsub_le_iff_right.mpr
+            (by simpa only [PMF.toOuterMeasure_apply_singleton] using hclose.symm {a})
+    · rw [PMF.filter_apply, Set.indicator_of_notMem ha, zero_mul, mul_zero]
+      exact zero_le
 
 /-- Conditioning an extended joint distribution `μ, ν : PMF (R × Ω)` (representing the mechanism's
 internal randomness) on events of probability at least `1 - δ` whose conditioned `Prod.fst` laws
