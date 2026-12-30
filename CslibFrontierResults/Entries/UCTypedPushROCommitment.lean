@@ -46,7 +46,6 @@ register_result "uc-typedpush-ro-commitment" where
     isPPT_real_exec_roCommit_typedPush_execCut,
     isPPT_ideal_exec_roCommit_typedPush_execCut,
     isPPT_ideal_exec_roCommitSim_typedPush_execCut,
-    roCommitProbeEnv_isQueryBounded,
     roCommit_typedPush_real_fuel_sharpness,
     roCommit_typedPush_ideal_fuel_sharpness,
     not_roCommit_typedPush_indistinguishableWithin_of_fuel_lt
