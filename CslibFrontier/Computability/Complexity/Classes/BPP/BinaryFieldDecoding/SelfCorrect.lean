@@ -17,6 +17,7 @@ public import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 
 import CslibFrontier.Computability.Complexity.Classes.BPP.BinaryFieldDecoding.Internal
 import CslibFrontier.Computability.Complexity.HardnessEncoding.PolyTime
+import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.Code.SelfCorrection -- shake: keep
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.PolyTime
@@ -33,12 +34,15 @@ certifies uniform polynomial-time computability
 ## Main definitions
 
 * `Cslib.Complexity.bfSelfCorrect`: executable majority-of-lines Lagrange self-corrector.
+* `Cslib.Complexity.bfSelfCorrectImpl`: compiled polynomial-time backend for `bfSelfCorrect`.
 
 ## Main results
 
 * `Cslib.Complexity.two_pow_mul_card_filter_bfSelfCorrect_ne_le`: simultaneous self-correction
   over all points with exponentially small failure probability.
 * `Cslib.Complexity.computableInPolyTime_bfSelfCorrect`: uniform polynomial-time certificate.
+* `Cslib.Complexity.bfSelfCorrect_eq_bfSelfCorrectImpl`: unconditional `@[csimp]` equivalence
+  between `bfSelfCorrect` and `bfSelfCorrectImpl`.
 
 ## References
 
@@ -358,5 +362,191 @@ theorem computableInPolyTime_bfSelfCorrect {tab : α → List (List (List Bool))
       input encBits)) hvals
 
 end PolyTime
+
+section CompiledBackend
+
+/-- Tail-recursive little-endian `n`-bit word for `k`, prepended onto `acc`. -/
+private def wordOfNatGo (k : ℕ) : ℕ → List Bool → List Bool
+  | 0, acc => acc
+  | i + 1, acc => wordOfNatGo k i (k.testBit i :: acc)
+
+/-- Tail-recursive generator of up to `rem` nonzero `w`-bit words starting at binary index `k`,
+stopping without computing `2 ^ w` once `k >>> w ≠ 0`. -/
+private def bfNonzeroNodesGo (w : ℕ) : ℕ → ℕ → List (List Bool) → List (List Bool)
+  | 0, _, acc => acc.reverse
+  | rem + 1, k, acc =>
+    if k >>> w == 0 then
+      bfNonzeroNodesGo w rem (k + 1) (wordOfNatGo k w [] :: acc)
+    else
+      acc.reverse
+
+/-- A nonzero interpolation node paired with its precomputed Lagrange basis weight at zero. -/
+private structure NodeWeight where
+  /-- Coordinate word of the interpolation node `ν`. -/
+  node : List Bool
+  /-- Precomputed Lagrange basis value `lagrangeVal tab w nodes ν (bfZero w)`. -/
+  weight : List Bool
+
+/-- Tail-recursive builder for the `m` shifted line coordinates `pt[i] + ν * dir[i]` using `O(1)`
+array indexing instead of `O(i)` linked-list `List.getD`. -/
+private def linePointGo (tab : List (List (List Bool))) (w : ℕ) (ν : List Bool)
+    (ptArr dirArr : Array (List Bool)) : ℕ → List (List Bool) → List (List Bool)
+  | 0, acc => acc
+  | i + 1, acc =>
+    linePointGo tab w ν ptArr dirArr i
+      (bfAdd w (ptArr.getD i []) (fieldMul tab ν (dirArr.getD i [])) :: acc)
+
+/-- Executable Lagrange interpolation along a direction array using hoisted Lagrange weights and
+`O(1)` array coordinate lookups. -/
+private def bfLagrangeDecodeImpl (tab : List (List (List Bool))) (w m : ℕ)
+    (nodeWts : List NodeWeight) (evalG : List (List Bool) → List Bool)
+    (ptArr dirArr : Array (List Bool)) : List Bool :=
+  BitString.listXor w (nodeWts.map fun nw =>
+    fieldMul tab nw.weight (evalG (linePointGo tab w nw.node ptArr dirArr m [])))
+
+/-- Running candidate word and vote balance for Boyer-Moore strict-majority voting. -/
+private structure MajorityState where
+  /-- Current majority candidate word. -/
+  cand : List Bool
+  /-- Net uncancelled vote count supporting `cand`. -/
+  bal : ℕ
+
+/-- Advance the Boyer-Moore candidate and vote balance by one element. -/
+private def bmStep (st : MajorityState) (x : List Bool) : MajorityState :=
+  if st.bal == 0 then ⟨x, 1⟩
+  else if x == st.cand then ⟨st.cand, st.bal + 1⟩
+  else ⟨st.cand, st.bal - 1⟩
+
+/-- Linear-time two-pass Boyer-Moore strict majority over `w`-bit words, matching `bfMajority`. -/
+private def bfMajorityImpl (w : ℕ) (vals : List (List Bool)) : List Bool :=
+  let st := vals.foldl bmStep ⟨[], 0⟩
+  if vals.length / 2 < vals.count st.cand then st.cand else bfZero w
+
+/-- **Compiled polynomial-time backend for `Cslib.Complexity.bfSelfCorrect`**. Generates up to
+`min (d + 1) (2 ^ w - 1)` nonzero `w`-bit nodes directly without enumerating `2 ^ w` words, hoists
+Lagrange basis weights once across all directions, indexes point and direction coordinates via
+`Array`, and finds the strict majority via two-pass Boyer-Moore voting in `O(|dirs| * w)`. -/
+def bfSelfCorrectImpl (tab : List (List (List Bool))) (w m d : ℕ)
+    (evalG : List (List Bool) → List Bool) (dirs : List (List (List Bool)))
+    (pt : List (List Bool)) : List Bool :=
+  match dirs with
+  | [] => bfZero w
+  | _ =>
+    let zeroWord := bfZero w
+    let nodes := bfNonzeroNodesGo w (d + 1) 1 []
+    let nodeWts := nodes.map fun ν => NodeWeight.mk ν (lagrangeVal tab w nodes ν zeroWord)
+    let ptArr := pt.toArray
+    bfMajorityImpl w (dirs.map fun dir =>
+      bfLagrangeDecodeImpl tab w m nodeWts evalG ptArr dir.toArray)
+
+private theorem wordOfNatGo_eq (k : ℕ) :
+    ∀ n acc, wordOfNatGo k n acc = BitString.lowBits n k ++ acc
+  | 0, acc => by simp [wordOfNatGo, BitString.lowBits]
+  | n + 1, acc => by
+    simp [wordOfNatGo, wordOfNatGo_eq k n, BitString.lowBits, List.range_succ]
+
+private theorem bfNonzeroNodesGo_eq (w : ℕ) :
+    ∀ rem k acc,
+      bfNonzeroNodesGo w rem k acc =
+        acc.reverse ++ (List.range (min rem (2 ^ w - k))).map
+          fun i => BitString.lowBits w (k + i)
+  | 0, _, acc => by simp [bfNonzeroNodesGo]
+  | rem + 1, k, acc => by
+    rw [bfNonzeroNodesGo]
+    have hshift : (k >>> w == 0) = true ↔ k < 2 ^ w := by
+      simp [Nat.shiftRight_eq_div_pow, Nat.div_eq_zero_iff]
+    by_cases hk : k < 2 ^ w
+    · rw [ite_eq_left (hshift.2 hk), bfNonzeroNodesGo_eq w rem (k + 1), wordOfNatGo_eq,
+        show min (rem + 1) (2 ^ w - k) = min rem (2 ^ w - (k + 1)) + 1 by omega,
+        List.range_succ_eq_map]
+      simp [Function.comp_def, Nat.add_assoc, Nat.add_comm 1]
+    · rw [ite_eq_right (mt hshift.1 hk), show min (rem + 1) (2 ^ w - k) = 0 by omega]
+      simp
+
+private theorem bfNonzeroNodes_eq_go (w d : ℕ) :
+    bfNonzeroNodes w d = bfNonzeroNodesGo w (d + 1) 1 [] := by
+  have hwpos := Nat.two_pow_pos w
+  have henum : BitString.enumList w = (List.range (2 ^ w)).map (BitString.lowBits w) := by
+    simp only [BitString.enumList_eq_ofFn, List.map_range_eq_ofFn,
+      ← BitString.lowBits_eq_ofFn_equivFin_symm]
+  rw [bfNonzeroNodes, henum, show 2 ^ w = (2 ^ w - 1) + 1 by omega,
+    List.range_succ_eq_map, List.map_cons, List.map_map, List.filter_cons,
+    ite_eq_right (by simpa [bfIsZero, BitString.lowBits, -List.getD_eq_getElem?_getD] using
+      fun x hx => (List.getD_map_range _ false hx).trans (Nat.zero_testBit x))]
+  simp only [Function.comp_def, Nat.succ_eq_add_one]
+  have hnz : ∀ x ∈ (List.range (2 ^ w - 1)).map (fun i => BitString.lowBits w (i + 1)),
+      (!bfIsZero w x) = true := by
+    intro _ hx
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
+    rw [List.mem_range] at hi
+    simp only [Bool.not_eq_true', Bool.eq_false_iff, ne_eq, bfIsZero, List.all_eq_true]
+    intro hz
+    have h0 : BitString.lowBits w (i + 1) = BitString.lowBits w 0 :=
+      List.map_congr_left fun j hj => by
+        simpa [BitString.lowBits, -List.getD_eq_getElem?_getD,
+          List.getD_map_range _ false (List.mem_range.1 hj)] using hz j hj
+    have hval := congrArg BitString.lsbValue h0
+    rw [BitString.lsbValue_lowBits (by omega), BitString.lsbValue_lowBits hwpos] at hval
+    omega
+  rw [List.filter_eq_self.2 hnz, ← List.map_take, List.take_range, bfNonzeroNodesGo_eq]
+  simp [Nat.add_comm 1]
+
+private theorem linePointGo_eq (tab : List (List (List Bool))) (w : ℕ) (ν : List Bool)
+    (pt dir : List (List Bool)) :
+    ∀ k acc, linePointGo tab w ν pt.toArray dir.toArray k acc =
+      ((List.range k).map fun i => bfAdd w (pt.getD i []) (fieldMul tab ν (dir.getD i []))) ++
+        acc
+  | 0, acc => by simp [linePointGo]
+  | k + 1, acc => by
+    simp [linePointGo, linePointGo_eq tab w ν pt dir k, List.range_succ,
+      List.getD_eq_getElem?_getD, Array.getD_eq_getD_getElem?]
+
+private theorem foldl_bmStep_inv (y : List Bool) :
+    ∀ (l : List (List Bool)) (st : MajorityState),
+      2 * l.count y + (if st.cand = y then st.bal else 0) +
+          (if (l.foldl bmStep st).cand = y then 0 else (l.foldl bmStep st).bal) ≤
+        l.length + (if st.cand = y then 0 else st.bal) +
+          (if (l.foldl bmStep st).cand = y then (l.foldl bmStep st).bal else 0)
+  | [], st => by by_cases h : st.cand = y <;> simp [h]
+  | x :: l, st => by
+    simp only [List.foldl_cons, List.count_cons, List.length_cons, beq_iff_eq]
+    have ih := foldl_bmStep_inv y l (bmStep st x)
+    have hstep : 2 * (if x = y then 1 else 0) + (if st.cand = y then st.bal else 0) +
+          (if (bmStep st x).cand = y then 0 else (bmStep st x).bal) ≤
+        1 + (if st.cand = y then 0 else st.bal) +
+          (if (bmStep st x).cand = y then (bmStep st x).bal else 0) := by
+      unfold bmStep
+      by_cases hb : st.bal = 0 <;> by_cases hxs : x = st.cand <;>
+        by_cases hs : st.cand = y <;> by_cases hx : x = y <;> simp_all <;> omega
+    by_cases hxy : x = y <;> by_cases hres : (l.foldl bmStep (bmStep st x)).cand = y <;>
+      simp only [hxy, hres, ↓reduceIte] at ih hstep ⊢ <;> omega
+
+private theorem bfMajorityImpl_eq (w : ℕ) (vals : List (List Bool)) :
+    bfMajorityImpl w vals = bfMajority w vals := by
+  unfold bfMajorityImpl
+  set st := vals.foldl bmStep ⟨[], 0⟩
+  by_cases h : vals.length / 2 < vals.count st.cand
+  · rw [ite_eq_left h, bfMajority_eq_of_strict_majority h]
+  · rw [ite_eq_right h, bfMajority, List.find?_eq_none.2 fun u _ hu => ?_, Option.getD_none]
+    have hinv := foldl_bmStep_inv u vals ⟨[], 0⟩
+    have hgt : vals.length / 2 < vals.count u := of_decide_eq_true hu
+    by_cases heq : st.cand = u
+    · exact h (heq ▸ hgt)
+    · simp only [st, heq, ↓reduceIte] at hinv
+      omega
+
+/-- **Unconditional `@[csimp]` equivalence**: compiled execution of `Cslib.Complexity.bfSelfCorrect`
+lowers to `Cslib.Complexity.bfSelfCorrectImpl` for all inputs. -/
+@[csimp]
+theorem bfSelfCorrect_eq_bfSelfCorrectImpl : @bfSelfCorrect = @bfSelfCorrectImpl := by
+  funext tab w m d evalG dirs pt
+  cases dirs with
+  | nil => simp [bfSelfCorrect, bfSelfCorrectImpl, bfMajority]
+  | cons hd tl =>
+    simp only [bfSelfCorrect, bfSelfCorrectImpl, bfNonzeroNodes_eq_go, bfMajorityImpl_eq]
+    refine congrArg _ (List.map_congr_left fun dir _ => ?_)
+    simp [bfLagrangeDecode, bfLagrangeDecodeImpl, linePointGo_eq, List.map_map, Function.comp_def]
+
+end CompiledBackend
 
 end Cslib.Complexity
