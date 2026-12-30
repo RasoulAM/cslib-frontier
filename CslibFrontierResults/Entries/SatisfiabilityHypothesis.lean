@@ -448,6 +448,25 @@ register_result "sh-max-three-sat-search-approximation" where
     3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
     first-occurrence assignment encoding."
 
+register_result "sh-gap-max-exact-three-sat-num-vars" where
+  title := "SH and randomized SH variable-count lower bounds for perfect-completeness Max-E3SAT"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.exists_gapMaxExactThreeSAT_one_numVars_power_lower_bounds]
+  scope := "For every ε in (0, 1/8), some d ≥ 1 gives a lower bound for distinguishing \
+    satisfiable formulas from formulas of value at most 7/8 + ε when every clause has exactly \
+    three distinct variables. Under SH and randomized SH, deterministic and bounded-error \
+    seeded multitape solvers, respectively, cannot run in time 2^O((n + 1)^p) times a polynomial \
+    in encoded formula length for 0 < p < 1/d, where n counts distinct occurring variables."
+
 register_result "sh-gap-lin" where
   title := "GapLin equation-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
