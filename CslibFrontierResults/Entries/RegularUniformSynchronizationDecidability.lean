@@ -19,13 +19,17 @@ register_result "regular-uniform-synchronization-decidability" where
   sources := [
     { paper := JurgensenKonstantinidis1997,
       theorem := "Table 9.1 (row L_unif-synch, L_circular: L_unif-synch for L regular)",
-      locator := "Vol. 1, Ch. 8, §9, p. 576; Definition 4.2 on p. 535" }
+      locator := "Vol. 1, Ch. 8, §9, p. 576; Definition 4.2 on pp. 535–536" }
   ]
   theorems := [
     Cslib.Language.not_isUniformlySynchronous_accepts_iff,
     Cslib.Language.exists_isUniformlySynchronous_accepts_iff
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-23890 at main \
+    commit f724b3064c against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 522, 535–536 and 576 from rendered page images: PASS \
+    (#23890, issuecomment-8228798900)."
   scope := "For any Mathlib DFA M over a finite alphabet with finitely many states, decidable \
     state equality and decidable acceptance, the computable definition \
     Cslib.Language.decidableUniformlySynchronousCodeAccepts decides whether M.accepts is a \
