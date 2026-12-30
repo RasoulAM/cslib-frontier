@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.DecryptNative
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
-public import CslibFrontier.Crypto.Computational.ThresholdRSA.Scheme
+public import CslibFrontier.Crypto.Computational.ThresholdRSA.Lagrange
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Factorial
@@ -43,7 +43,8 @@ coalition-independent `(k + 1)`-of-`n` Shamir threshold BFV and BGV decryption o
    `q ≠ 1` (`hS`) and `1 < q ∧ S.Nonempty` (`hnodup`, `hbound`).
 3. **Threshold BFV and BGV decryption (`shamirBfvDecryptResidues`, `shamirBgvDecryptResidues`)**:
    delegates directly to `BFV.bfvDecryptResidues` and `BGV.bgvDecryptResidues` on
-   `shamirCombineResidues` and scales by `BinaryGcd.modInv (n! ^ 2 % t) t` modulo `t`.
+   `shamirCombineResidues` and scales by `BinaryGcd.modInv (n! ^ 2 % t) t` (using `1` when
+   `t = 0`, where `Nat.Coprime (n!) 0` forces `n! = 1`) modulo `t`.
    `shamirBfvDecryptResidues_eq` requires no modulus guard (including `d = 0`, `t = 0`, `t = 1`,
    `q = 0`, `q = 1`, `n = 0`, and `S = ∅`); `shamirBgvDecryptResidues_eq` holds under
    `d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q`.

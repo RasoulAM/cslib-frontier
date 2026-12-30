@@ -50,13 +50,20 @@ register_result "shamir-threshold-rlwe" where
     as background context only). Covers \
     CslibFrontier/Crypto/Computational/RLWE/PublicKey/ShamirThresholdFHE.lean. Provides \
     static-passive (k + 1)-of-n Shamir threshold RLWE public-key encryption over prime F.q κ with \
-    duplicate-free corrupt index list C κ satisfying ∀ i ∈ C κ, i + 1 < F.q κ, proving \
-    corrupt-share statistical uniformity within 1 / 2 ^ κ, Encryption.INDCPAOn F.validMessages \
-    from DecisionModuleLWEWith, fresh BFV/BGV/CKKS threshold decryption under \
-    PublicKey.encryptDet, and polynomial-time (k + 1)-corruption secret recovery with exact \
-    Game.advantage = 1. Model boundary and limitations: no distributed key generation, no \
-    malicious-share proofs, no adaptive corruptions, no circular-security assumptions, and no \
-    partial-decryption oracle (IND-CPA^D) are modeled."
+    duplicate-free corrupt index list C κ satisfying ∀ i ∈ C κ, i + 1 < F.q κ and \
+    (C κ).length ≤ k κ (for security) or k κ + 1 ≤ (C κ).length (for the exact break). \
+    Corrupt-share statistical uniformity within 1 / 2 ^ κ holds for passiveShamirKeyGen (which \
+    returns full sk alongside (corr, pk)). Encryption.INDCPAOn F.validMessages assumes \
+    Nat.Coprime (F.η κ) (F.q κ), rank-1 1- and 2-sample DecisionModuleLWEWith on caller-supplied \
+    Family sampler laws, and IsPPTOn encryption samplers with polynomial-time unary d and binary \
+    q, η, C. Fresh BFV and BGV threshold decryption assume k < n < q, [NeZero t], \
+    Nat.Coprime (n!) t, k + 1 ≤ S.card, and the pkNoiseBound modulus inequality. Fresh CKKS \
+    threshold decryption assumes k < n < q, 0 < Δ, and the hnowrap bound with d ≠ 0. The Adv = 1 \
+    break assumes prime F.q κ, 1 ≤ F.d κ, and (when (F.η κ : ZMod (F.q κ)) ≠ 0) bounded sampler \
+    supports with 4 * (F.η κ * pkNoiseBound) + 2 < F.q κ (for all κ in \
+    not_indCPAOn_passiveShamir_of_corrupt_gt_threshold). Model boundary and limitations: no \
+    distributed key generation, no malicious-share proofs, no adaptive corruptions, no \
+    circular-security assumptions, and no partial-decryption oracle (IND-CPA^D) are modeled."
 
 end
 
@@ -91,13 +98,15 @@ register_result "shamir-threshold-pipeline-native" where
     shamir_bfv_decrypt_encryptDet and shamir_bgv_decrypt_encryptDet. Model boundary and \
     limitations: only ring degree d, threshold k, and party count n use unary encUnary while \
     moduli t, q, scale, coalition indices (via min i n), keys, randomness, smudging errors, and \
-    ciphertexts remain binary. All pipeline theorems assume [Fact q.Prime], k < n, and n < q, \
-    shamirBgvDecryptPipelineResidues_eq and both _correct theorems carry [NeZero t] (since ZMod 0 \
-    = ℤ loses signs under Nat.val), decrypt pipelines carry Nat.Coprime (n!) t, both _correct \
-    theorems carry k + 1 ≤ S.card and the pkNoiseBound modulus inequality, and coalition guards \
-    require S.Nonempty for hnodup/hbound where non-degenerate. No distributed key generation, no \
-    malicious-share proofs, no adaptive corruptions, and no partial-decryption oracle (IND-CPA^D) \
-    are modeled."
+    ciphertexts remain binary. The three computableInPolyTime_* theorems are unconditional. The \
+    three _eq theorems assume [Fact q.Prime], k < n, and n < q (plus Nat.Coprime (n!) t for BFV \
+    and BGV, and [NeZero t] for BGV since ZMod.val loses signs on ZMod 0 = ℤ). Both _correct \
+    theorems assume [Fact q.Prime], [NeZero t] (t = 0 collapses BFV.delta q 0 = q / 0 = 0 in BFV \
+    and sets t / 2 = 0 over unbounded ZMod 0 = ℤ in BGV), Nat.Coprime (n!) t, k + 1 ≤ S.card, and \
+    the pkNoiseBound modulus inequality (deriving k < n and n < q when d ≠ 0 and t ≠ 1). \
+    Coalition guards require S.Nonempty for hnodup/hbound where non-degenerate. No distributed \
+    key generation, no malicious-share proofs, no adaptive corruptions, and no partial-decryption \
+    oracle (IND-CPA^D) are modeled."
 
 end
 
@@ -113,6 +122,8 @@ register_result "shamir-threshold-native" where
   theorems := [
     shamirPartialResidues_eq,
     computableInPolyTime_shamirPartialResidues,
+    shamirPartialsZip_eq,
+    computableInPolyTime_shamirPartialsZip,
     shamirCombineResidues_eq,
     computableInPolyTime_shamirCombineResidues,
     shamirBfvDecryptResidues_eq,
@@ -126,7 +137,7 @@ register_result "shamir-threshold-native" where
     BonehGennaroGoldfederJainKimRasmussenSahai2018, BrakerskiGentryVaikuntanathan2014, and \
     FanVercauteren2012 are cited in the defining module as background context only). Covers \
     CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirNative.lean (reusing \
-    CslibFrontier/Crypto/Computational/ThresholdRSA/Scheme.lean for lagrangeIntList_eq and \
+    CslibFrontier/Crypto/Computational/ThresholdRSA/Lagrange.lean for lagrangeIntList_eq and \
     computableInPolyTime_lagrangeIntList, and \
     CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/DecryptNative.lean for \
     partialScaledResidues and combineResidues). Provides native residue-list realizations, \
@@ -136,9 +147,10 @@ register_result "shamir-threshold-native" where
     use unary encUnary while moduli t, q, scale, coalition indices (via min i n), polynomials, \
     shares, and ciphertexts remain binary. shamirBfvDecryptResidues_eq has no modulus guard (given \
     Nat.Coprime (n!) t and coalition guards gated on d ≠ 0, t ≠ 1, 1 < q, and S.Nonempty for \
-    hnodup/hbound), while shamirPartialResidues_eq requires d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q, \
-    shamirCombineResidues_eq requires d ≠ 0 → S.Nonempty → 0 < q (with q ≠ 1 on hS and 1 < q, \
-    S.Nonempty on hnodup/hbound), and shamirBgvDecryptResidues_eq requires \
+    hnodup/hbound), while shamirPartialResidues_eq and shamirPartialsZip_eq require \
+    d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q, shamirCombineResidues_eq requires \
+    d ≠ 0 → S.Nonempty → 0 < q (with q ≠ 1 on hS and 1 < q, S.Nonempty on hnodup/hbound), and \
+    shamirBgvDecryptResidues_eq requires Nat.Coprime (n!) t and \
     d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q (with q ≠ 1 on hS and 1 < q, S.Nonempty on \
     hnodup/hbound). No distributed key generation, no malicious-\
     share proofs, and no adaptive corruptions are modeled."

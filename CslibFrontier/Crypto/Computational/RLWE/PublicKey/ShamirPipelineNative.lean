@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
 public import CslibFrontier.Crypto.Computational.RLWE.PublicKey.ShamirThresholdFHE
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirNative
@@ -42,16 +43,16 @@ into `shamir_bfv_decrypt_encryptDet` and `shamir_bgv_decrypt_encryptDet` (backgr
 
 ## Scope
 
-Reuses `encCtResidues`, `encIntPolyList` (via `public import` of
-`CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean` to satisfy
-the named-encoding rule across the three public pipeline PPT signatures), `encList encNat`,
+Reuses `encCtResidues`, `encIntPolyList` (from
+`CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean`), `encList encNat`,
 `encList encIntBin`, and `encUnary` directly, adding only `encShamirEncryptInput` for the
 seven-field `ShamirEncryptInput` bundle. Only ring degree `d`, threshold `k`, and party count `n`
 use unary `encUnary`; moduli `t, q`, `scale`, coalition indices (via `min i n`), keys, randomness,
-smudging errors, and ciphertexts remain binary. `shamirBgvDecryptPipelineResidues_eq` and both
-`_correct` theorems carry `[NeZero t]` (since `ZMod 0 = ℤ` loses signs under `Nat.val`). All
-definitions are computable. Registered under `shamir-threshold-pipeline-native` in the results
-registry.
+smudging errors, and ciphertexts remain binary. `shamirBgvDecryptPipelineResidues_eq` carries
+`[NeZero t]` because `ZMod.val` loses signs on `ZMod 0 = ℤ`; both `_correct` theorems carry
+`[NeZero t]` because `t = 0` collapses `BFV.delta q 0 = q / 0 = 0` in BFV and makes `t / 2 = 0`
+while `ZMod 0 = ℤ` is unbounded in BGV. All definitions are computable. Registered under
+`shamir-threshold-pipeline-native` in the results registry.
 
 ## Main definitions
 
@@ -299,7 +300,7 @@ theorem shamirBfvDecryptPipelineResidues_eq {d t q k n : ℕ} [Fact q.Prime]
 
 /-- Exact semantic agreement for `shamirBgvDecryptPipelineResidues` against
 `ThresholdFHE.shamirBgvDecrypt` on `PublicKey.encryptDet` and `PublicKey.keyGenDet`
-(carrying `[NeZero t]` since `ZMod 0 = ℤ` loses signs under `Nat.val`). -/
+(carrying `[NeZero t]` since `ZMod.val` loses signs on `ZMod 0 = ℤ`). -/
 theorem shamirBgvDecryptPipelineResidues_eq {d t q k n : ℕ} [Fact q.Prime] [NeZero t]
     (hkn : k < n) (hnq : n < q) (hcop : Nat.Coprime (Nat.factorial n) t)
     {coalition : List ℕ} {S : Finset (Fin n)}
@@ -343,11 +344,11 @@ theorem shamirBgvDecryptPipelineResidues_eq {d t q k n : ℕ} [Fact q.Prime] [Ne
     (fun hd ht _ hne => hnodup hd ht hne) (fun hd ht _ hne => hbound hd ht hne)
     (fun hd ht _ => hS hd ht) ct _
 
-/-- End-to-end correctness of `shamirBfvDecryptPipelineResidues`, chaining
-`shamirBfvDecryptPipelineResidues_eq` into `shamir_bfv_decrypt_encryptDet`. -/
+/-- End-to-end correctness of `shamirBfvDecryptPipelineResidues`, deriving `k < n` and `n < q`
+from `hS`, `hcop`, and `hq` when `d ≠ 0, t ≠ 1`, and chaining `shamirBfvDecryptPipelineResidues_eq`
+into `shamir_bfv_decrypt_encryptDet`. -/
 theorem shamirBfvDecryptPipelineResidues_correct {d t q k n B_s B_e B_u B_e' B_sm : ℕ}
-    [Fact q.Prime] [NeZero t] (hkn : k < n) (hnq : n < q)
-    (hcop : Nat.Coprime (Nat.factorial n) t)
+    [Fact q.Prime] [NeZero t] (hcop : Nat.Coprime (Nat.factorial n) t)
     {coalition : List ℕ} {S : Finset (Fin n)}
     (hnodup : d ≠ 0 → t ≠ 1 → S.Nonempty → coalition.Nodup)
     (hbound : d ≠ 0 → t ≠ 1 → S.Nonempty → ∀ i ∈ coalition, i < n)
@@ -369,15 +370,61 @@ theorem shamirBfvDecryptPipelineResidues_correct {d t q k n B_s B_e B_u B_e' B_s
          List.ofFn e0.coeffs, List.ofFn e1.coeffs, polyResidues a.coeffs, polyResidues m.coeffs⟩
         rsFlat (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
-  rw [shamirBfvDecryptPipelineResidues_eq hkn hnq hcop hnodup hbound hS_mem,
-    shamir_bfv_decrypt_encryptDet hkn hnq hcop (decodeShamirRand d q k rsFlat hkn hnq)
-      s ePk u e0 e1 a m S hS e_sm hs he hu he₀ he₁ hsm hq]
+  by_cases hd : d = 0
+  · subst hd
+    simp [shamirBfvDecryptPipelineResidues, ThresholdFHE.shamirBfvDecryptResidues,
+      BFV.bfvDecryptResidues, ThresholdFHE.shamirCombineResidues,
+      ThresholdFHE.combineResidues, subResidues, padResidues, scaleResidues, polyResidues]
+  · by_cases ht : t = 1
+    · subst ht
+      exact List.ext_getElem
+        (by simp [shamirBfvDecryptPipelineResidues, ThresholdFHE.shamirBfvDecryptResidues,
+          BFV.bfvDecryptResidues, ThresholdFHE.shamirCombineResidues,
+          ThresholdFHE.combineResidues, subResidues, padResidues, scaleResidues, polyResidues])
+        fun _ _ _ => by
+          simp [shamirBfvDecryptPipelineResidues, ThresholdFHE.shamirBfvDecryptResidues,
+            BFV.bfvDecryptResidues, scaleResidues, polyResidues, Nat.mod_one,
+            Subsingleton.elim _ (0 : ZMod 1)]
+    · have hkn : k < n := by
+        have := hS hd ht
+        have := Finset.card_le_univ S
+        simp only [Fintype.card_fin] at this
+        omega
+      have ht2 : 2 ≤ t := by
+        have := NeZero.ne t
+        omega
+      have hnq : n < q := by
+        by_cases hmod : q % t = 0
+        · have hdvd := Nat.dvd_of_mod_eq_zero hmod
+          have htq : t = q :=
+            ((Fact.out : q.Prime).eq_one_or_self_of_dvd t hdvd).resolve_left (by omega)
+          exact Nat.lt_of_not_ge fun hge => by
+            have hdvd : q ∣ Nat.factorial n := Nat.dvd_factorial (Fact.out : q.Prime).pos hge
+            have h1 := Nat.dvd_gcd hdvd (show q ∣ t from htq ▸ dvd_rfl)
+            rw [hcop.gcd_eq_one] at h1
+            exact (Fact.out : q.Prime).ne_one (Nat.eq_one_of_dvd_one h1)
+        · have hnf : n ≤ Nat.factorial n := Nat.self_le_factorial n
+          have hsq : Nat.factorial n ≤ Nat.factorial n ^ 2 :=
+            Nat.le_self_pow (by decide) _
+          have hterm : Nat.factorial n ^ 2 ≤
+              (q % t) * (Nat.factorial n ^ 2 * (t - 1)) := by
+            have h1 : 1 ≤ q % t := Nat.pos_of_ne_zero hmod
+            have h2 : 1 ≤ t - 1 := by omega
+            calc Nat.factorial n ^ 2
+                = 1 * (Nat.factorial n ^ 2 * 1) := by ring
+              _ ≤ (q % t) * (Nat.factorial n ^ 2 * (t - 1)) :=
+                Nat.mul_le_mul h1 (Nat.mul_le_mul_left _ h2)
+          have hlt := hq hd ht
+          omega
+      rw [shamirBfvDecryptPipelineResidues_eq hkn hnq hcop hnodup hbound hS_mem,
+        shamir_bfv_decrypt_encryptDet hkn hnq hcop (decodeShamirRand d q k rsFlat hkn hnq)
+          s ePk u e0 e1 a m S hS e_sm hs he hu he₀ he₁ hsm hq]
 
-/-- End-to-end correctness of `shamirBgvDecryptPipelineResidues`, chaining
-`shamirBgvDecryptPipelineResidues_eq` into `shamir_bgv_decrypt_encryptDet`. -/
+/-- End-to-end correctness of `shamirBgvDecryptPipelineResidues`, deriving `k < n` and `n < q`
+from `hS`, `hcop`, and `hq` when `d ≠ 0, t ≠ 1`, and chaining `shamirBgvDecryptPipelineResidues_eq`
+into `shamir_bgv_decrypt_encryptDet`. -/
 theorem shamirBgvDecryptPipelineResidues_correct {d t q k n B_s B_e B_u B_e' B_sm : ℕ}
-    [Fact q.Prime] [NeZero t] (hkn : k < n) (hnq : n < q)
-    (hcop : Nat.Coprime (Nat.factorial n) t)
+    [Fact q.Prime] [NeZero t] (hcop : Nat.Coprime (Nat.factorial n) t)
     {coalition : List ℕ} {S : Finset (Fin n)}
     (hnodup : d ≠ 0 → t ≠ 1 → S.Nonempty → coalition.Nodup)
     (hbound : d ≠ 0 → t ≠ 1 → S.Nonempty → ∀ i ∈ coalition, i < n)
@@ -399,9 +446,48 @@ theorem shamirBgvDecryptPipelineResidues_correct {d t q k n B_s B_e B_u B_e' B_s
          List.ofFn e0.coeffs, List.ofFn e1.coeffs, polyResidues a.coeffs, polyResidues m.coeffs⟩
         rsFlat (List.ofFn fun i => List.ofFn (e_sm i).coeffs) =
       polyResidues m.coeffs := by
-  rw [shamirBgvDecryptPipelineResidues_eq hkn hnq hcop hnodup hbound hS_mem,
-    shamir_bgv_decrypt_encryptDet hkn hnq hcop (decodeShamirRand d q k rsFlat hkn hnq)
-      s ePk u e0 e1 a m S hS e_sm hs he hu he₀ he₁ hsm hq]
+  by_cases hd : d = 0
+  · subst hd
+    simp [shamirBgvDecryptPipelineResidues, ThresholdFHE.shamirBgvDecryptResidues,
+      BGV.bgvDecryptResidues, ThresholdFHE.shamirCombineResidues,
+      ThresholdFHE.combineResidues, subResidues, padResidues, scaleResidues, polyResidues]
+  · by_cases ht : t = 1
+    · subst ht
+      exact List.ext_getElem
+        (by simp [shamirBgvDecryptPipelineResidues, ThresholdFHE.shamirBgvDecryptResidues,
+          BGV.bgvDecryptResidues, ThresholdFHE.shamirCombineResidues,
+          ThresholdFHE.combineResidues, subResidues, padResidues, scaleResidues, polyResidues])
+        fun _ _ _ => by
+          simp [shamirBgvDecryptPipelineResidues, ThresholdFHE.shamirBgvDecryptResidues,
+            BGV.bgvDecryptResidues, scaleResidues, polyResidues, Nat.mod_one,
+            Subsingleton.elim _ (0 : ZMod 1)]
+    · have hkn : k < n := by
+        have := hS hd ht
+        have := Finset.card_le_univ S
+        simp only [Fintype.card_fin] at this
+        omega
+      have ht2 : 2 ≤ t := by
+        have := NeZero.ne t
+        omega
+      have hnq : n < q := by
+        by_cases htq : t = q
+        · exact Nat.lt_of_not_ge fun hge => by
+            have hdvd : q ∣ Nat.factorial n := Nat.dvd_factorial (Fact.out : q.Prime).pos hge
+            have h1 := Nat.dvd_gcd hdvd (show q ∣ t from htq ▸ dvd_rfl)
+            rw [hcop.gcd_eq_one] at h1
+            exact (Fact.out : q.Prime).ne_one (Nat.eq_one_of_dvd_one h1)
+        · have hnf : n ≤ Nat.factorial n := Nat.self_le_factorial n
+          have hsq : Nat.factorial n ≤ Nat.factorial n ^ 2 :=
+            Nat.le_self_pow (by decide) _
+          have hhalf : 1 ≤ t / 2 := by omega
+          have hterm : Nat.factorial n ^ 2 ≤
+              Nat.factorial n ^ 2 * (t / 2 + t * pkNoiseBound d B_s B_e B_u B_e') :=
+            Nat.le_mul_of_pos_right _ (by omega)
+          have hlt := hq hd ht htq
+          omega
+      rw [shamirBgvDecryptPipelineResidues_eq hkn hnq hcop hnodup hbound hS_mem,
+        shamir_bgv_decrypt_encryptDet hkn hnq hcop (decodeShamirRand d q k rsFlat hkn hnq)
+          s ePk u e0 e1 a m S hS e_sm hs he hu he₀ he₁ hsm hq]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Turing Machine Witnesses -/
 
@@ -604,7 +690,7 @@ private example :
   have hbfv : shamirBfvDecryptPipelineResidues 2 11 131071 1 3 [1, 2] inp [4, 4] eSm = [2, 3] := by
     have h := shamirBfvDecryptPipelineResidues_correct (d := 2) (t := 11) (q := 131071)
       (k := 1) (n := 3) (B_s := 1) (B_e := 1) (B_u := 1) (B_e' := 1) (B_sm := 1)
-      (coalition := [1, 2]) (S := {1, 2}) (by decide) (by decide) (by decide)
+      (coalition := [1, 2]) (S := {1, 2}) (by decide)
       (fun _ _ _ => by decide) (fun _ _ _ => by decide) (fun _ _ => by decide)
       (ofCoeffs ![1, -1]) (ofCoeffs ![1, 0]) (ofCoeffs ![0, 1]) (ofCoeffs ![1, 0])
       (ofCoeffs ![0, 1]) (ofCoeffs ![13, 29]) (ofCoeffs ![2, 3]) [4, 4]
@@ -622,7 +708,7 @@ private example :
   have hbgv : shamirBgvDecryptPipelineResidues 2 11 131071 1 3 [1, 2] inp [4, 4] eSm = [2, 3] := by
     have h := shamirBgvDecryptPipelineResidues_correct (d := 2) (t := 11) (q := 131071)
       (k := 1) (n := 3) (B_s := 1) (B_e := 1) (B_u := 1) (B_e' := 1) (B_sm := 1)
-      (coalition := [1, 2]) (S := {1, 2}) (by decide) (by decide) (by decide)
+      (coalition := [1, 2]) (S := {1, 2}) (by decide)
       (fun _ _ _ => by decide) (fun _ _ _ => by decide) (fun _ _ => by decide)
       (ofCoeffs ![1, -1]) (ofCoeffs ![1, 0]) (ofCoeffs ![0, 1]) (ofCoeffs ![1, 0])
       (ofCoeffs ![0, 1]) (ofCoeffs ![13, 29]) (ofCoeffs ![2, 3]) [4, 4]
