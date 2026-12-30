@@ -30,6 +30,11 @@ words that the memory map does not bound fit. The theorem derives the rest: the 
 their cursors and lane bases, the halo and receive rows through the arena, and the pins of the
 entry through the end of its frames.
 
+`diagonalStaticRegion_reserved_le` discharges the padding premise at the base bound
+`diagonalBaseLength`. If the layouts, their bases and their halos fit `room` words, the layouts fit
+in a quarter of the padding that holds a constant times `room` words, and the header and tables fit
+in the rest when each stays within its share, as in `exists_diagonal_padding`.
+
 ## Main definitions
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalStaticRegion`: the static input with
@@ -39,6 +44,8 @@ entry through the end of its frames.
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalStaticRegion_fits`: the packed
   region has at most `pad` words, and each of them fits in `w` bits.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.diagonalStaticRegion_reserved_le`: the
+  padding holds the header, the tables and the layouts of the region.
 -/
 
 public section
@@ -106,6 +113,17 @@ local notation "region" => diagonalStaticRegion e scalar fixed inp Wd rep checke
   root clockBits padded kBus startRow emit addr sel cmp family alu wV n tV p pc dst origStartRow R
   wc sz low clock mLit param axes B u S W Ie Me V seed circuit sd se U
 
+set_option hygiene false in
+/-- The words that the region reserves when the bases encode in at most `baseB` bits: 95 header
+words, the tables, and `2 ^ (depth * T.degrees.length)` layouts of uniformly bounded rows. -/
+local notation "reserved" baseB:max => 95 + inp.initTab.length + 2 * inp.stages.length +
+  inp.scalars.length + inp.fieldTbl.length + 2 * (region).argTbl.length +
+  2 * (region).gateTbl.length + (region).prefBits.length +
+  2 * TorusEntryInput.span c Ie Me (Nat.clog 2 a) + 2 * (region).pinsGuess.length +
+  2 ^ (depth * T.degrees.length) * (1 + T.outputBases depth k * (4 * baseB +
+    2 * divisor T.degrees ^ depth + 3 * unionLengthBound T T.fieldGrowth depth Wd +
+    4 * 2 ^ T.degrees.headD T.port + 9))
+
 /-- The packed region has at most `inp.pad` words if the bases of the layouts of every summand
 encode in at most `baseB` bits and its header, its tables and its layouts with uniformly bounded
 rows fit in `inp.pad`. -/
@@ -113,13 +131,7 @@ private theorem length_le {baseB : ℕ}
     (hBase : ∀ idx b, (eLocalJobBase (orbitLocalJobBase e scalar fixed rep checker innerProcessor
       Wd root clockBits padded inp.qDir low clock kBus wc mLit startRow (paths idx).layouts
         b)).length ≤ baseB)
-    (hPad : 95 + inp.initTab.length + 2 * inp.stages.length + inp.scalars.length +
-      inp.fieldTbl.length + 2 * (region).argTbl.length + 2 * (region).gateTbl.length +
-      (region).prefBits.length + 2 * TorusEntryInput.span c Ie Me (Nat.clog 2 a) +
-      2 * (region).pinsGuess.length + 2 ^ (depth * T.degrees.length) *
-        (1 + T.outputBases depth k * (4 * baseB + 2 * divisor T.degrees ^ depth +
-          3 * unionLengthBound T T.fieldGrowth depth Wd + 4 * 2 ^ T.degrees.headD T.port + 9)) ≤
-      inp.pad) :
+    (hPad : reserved baseB ≤ inp.pad) :
     (packStaticRegion (region)).rawWords.length ≤ inp.pad := by
   have sum_bound {n m : ℕ} {f : Fin n → ℕ} (h : ∀ i, f i ≤ m) : ∑ i, f i ≤ n * m := by
     simpa using Finset.sum_le_card_nsmul Finset.univ f m fun i _ => h i
@@ -169,13 +181,7 @@ theorem diagonalStaticRegion_fits {w baseB : ℕ}
     (hBase : ∀ idx b, (eLocalJobBase (orbitLocalJobBase e scalar fixed rep checker innerProcessor
       Wd root clockBits padded inp.qDir low clock kBus wc mLit startRow (paths idx).layouts
         b)).length ≤ baseB)
-    (hPad : 95 + inp.initTab.length + 2 * inp.stages.length + inp.scalars.length +
-      inp.fieldTbl.length + 2 * (region).argTbl.length + 2 * (region).gateTbl.length +
-      (region).prefBits.length + 2 * TorusEntryInput.span c Ie Me (Nat.clog 2 a) +
-      2 * (region).pinsGuess.length + 2 ^ (depth * T.degrees.length) *
-        (1 + T.outputBases depth k * (4 * baseB + 2 * divisor T.degrees ^ depth +
-          3 * unionLengthBound T T.fieldGrowth depth Wd + 4 * 2 ^ T.degrees.headD T.port + 9)) ≤
-      inp.pad)
+    (hPad : reserved baseB ≤ inp.pad)
     (hk : 0 < k) (hLanes : T.inputLanes r depth ≤ w) (hArena : Fits w (region).arenaBase)
     (hEntry : Fits w ((region).tier3Base + TorusEntryInput.span c Ie Me (Nat.clog 2 a) +
       entryReservation (region).pinsGuess.length (region).sdN (region).uN (region).seU))
@@ -236,5 +242,69 @@ theorem diagonalStaticRegion_fits {w baseB : ℕ}
     exact ⟨hT.of_le (((Nat.le_add_right _ _).trans h.1).trans hE),
       hT.of_le ((h.2.le.trans (Nat.le_mul_of_pos_left _ (Nat.mul_pos (Nat.zero_lt_of_lt b.isLt)
         (Nat.two_pow_pos _)))).trans hE)⟩
+
+/-- **The padding holds the static region.** Let the layouts, output bases, base bounds
+`diagonalBaseLength` and halo bounds fit `room` words (`hTables`; `DiagonalRecordBounds.tables`
+gives it at `room = (wc + 1) * n`), and let a quarter of the padding hold
+`4 * ((2 ^ T.degrees.headD T.port + 20) * room)` words (`hQuarter`; `exists_diagonal_padding` gives
+it at `room = (top + 1) ^ 2`). Let the rest of the padding hold the fixed header of `95` words,
+`rV` initial registers, `2 * (depth * T.degrees.length)` stage words, the `card` scalars and their
+field table, `4 * (wc + 1)` window table words, the window prefix budget `pref` and `6 * budget`
+(`hHeader`, the second property of `exists_diagonal_padding`). If each part of the region stays
+within its share (the initial registers, the stages, the scalars and the field table, the pin bits
+and the guessed pins, the window prefix and, through
+`Nat.clog 2 (inp.adviceLen + tV) - 1 ≤ wc + 1`, the two window tables) and `0 < k`, then the
+region's reservation, the `hPad` premise of `diagonalStaticRegion_fits` at the base bound
+`diagonalBaseLength`, fits in `inp.pad`. -/
+theorem diagonalStaticRegion_reserved_le {wb hdrBound room budget pref : ℕ}
+    (hTables : 2 ^ (depth * T.degrees.length) * T.outputBases depth k *
+      (diagonalBaseLength T depth Wd wb root clockBits padded inp.qDir wc hdrBound +
+        unionLengthBound T T.fieldGrowth depth Wd) ≤ room) (hk : 0 < k)
+    (hQuarter : 4 * ((2 ^ T.degrees.headD T.port + 20) * room) ≤ inp.pad / 4)
+    (hHeader : 95 + rV + 2 * (depth * T.degrees.length) + card + (2 * card * card + card) +
+      4 * (wc + 1) + pref + 6 * budget + inp.pad / 4 ≤ inp.pad)
+    (hInit : inp.initTab.length ≤ rV) (hStages : inp.stages.length ≤ depth * T.degrees.length)
+    (hScalars : inp.scalars.length ≤ card + budget)
+    (hField : inp.fieldTbl.length ≤ CompressorFieldTally.tableSize card + budget)
+    (hSpan : TorusEntryInput.span c Ie Me (Nat.clog 2 a) ≤ budget)
+    (hGuess : (region).pinsGuess.length ≤ budget) (hPref : (region).prefBits.length ≤ pref)
+    (hClog : Nat.clog 2 (inp.adviceLen + tV) - 1 ≤ wc + 1) :
+    reserved (diagonalBaseLength T depth Wd wb root clockBits padded inp.qDir wc hdrBound) ≤
+      inp.pad := by
+  have hd : divisor T.degrees ^ depth ≤
+      diagonalBaseLength T depth Wd wb root clockBits padded inp.qDir wc hdrBound := by
+    have := Nat.le_mul_of_pos_right (divisor T.degrees ^ depth)
+      (by omega : 0 < 2 * (2 * (wc + 1) + 1 + (wc + 1)) + 1)
+    unfold diagonalBaseLength
+    omega
+  set lay := 2 ^ (depth * T.degrees.length)
+  set outB := T.outputBases depth k
+  set base := diagonalBaseLength T depth Wd wb root clockBits padded inp.qDir wc hdrBound
+  set halo := unionLengthBound T T.fieldGrowth depth Wd
+  set d := divisor T.degrees ^ depth
+  set g := 2 ^ T.degrees.headD T.port
+  -- The layouts, their bases and their seeds are each at most `room`, through the record tables.
+  have hO : 0 < outB := hk.trans_le (T.le_outputBases depth k)
+  have hX : lay * outB * base + lay * outB * halo ≤ room :=
+    (Nat.mul_add (lay * outB) base halo).symm.trans_le hTables
+  have h1 : lay * outB ≤ room :=
+    (Nat.le_mul_of_pos_right _ ((Nat.pow_pos (divisor_pos _)).trans_le hd)).trans
+      ((Nat.le_add_right ..).trans hX)
+  have h2 := Nat.mul_le_mul_left (4 * g + 9) h1
+  have h3 := (Nat.mul_le_mul_left (lay * outB) hd).trans ((Nat.le_add_right ..).trans hX)
+  have hTab : lay * (1 + outB * (4 * base + 2 * d + 3 * halo + 4 * g + 9)) ≤ inp.pad / 4 := by
+    calc _ = lay + 4 * (lay * outB * base) + 2 * (lay * outB * d) + 3 * (lay * outB * halo) +
+          (4 * g + 9) * (lay * outB) := by ring
+      _ ≤ room + 4 * room + 2 * room + 3 * room + (4 * g + 9) * room := by
+        have := (Nat.le_mul_of_pos_right lay hO).trans h1
+        omega
+      _ ≤ inp.pad / 4 := le_trans (by nlinarith) hQuarter
+  -- The two window tables have `Nat.clog 2 (inp.adviceLen + tV) - 1 ≤ wc + 1` rows each.
+  obtain ⟨hArg, hGate⟩ := windowTables_length emit addr sel cmp family alu wV n tV p pc dst
+    inp.adviceLen
+  have hArg' : (region).argTbl.length ≤ wc + 1 := hArg.trans_le hClog
+  have hGate' : (region).gateTbl.length ≤ wc + 1 := hGate.trans_le hClog
+  rw [CompressorFieldTally.tableSize, ← Nat.mul_assoc] at hField
+  omega
 
 end Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob
