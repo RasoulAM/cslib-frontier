@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.PRAM.TableDoubling
+public import CslibFrontier.Foundations.Combinatorics.FunctionalGraph.Doubling
 public import Mathlib.Logic.Function.Basic
+import CslibFrontier.Computability.PRAM.BatchDoubling
 import CslibFrontier.Computability.PRAM.BlockWrite
 
 /-!
@@ -90,7 +92,7 @@ theorem assign_spec {a : ι} (h : T.Holds ρ memory) (lanes : len a ≤ P)
 
 /-- Minimum doubling with a fixed number of rounds. -/
 def minima (T : Tables len M) (a b : ι) (R : ℕ) : Program P :=
-  T.stages (List.replicate R (doubleStage len TableTerm.min a b))
+  T.batches (List.replicate R (Batch.double len TableTerm.min a b))
 
 /-- Cost of `R` rounds on two length-`n` tables. -/
 @[expose] def minLimit (n M R : ℕ) : Usage :=
@@ -104,26 +106,16 @@ theorem min_spec {a b : ι} {n : ℕ} (h : T.Holds ρ memory) (hne : a ≠ b)
     (T.minima a b R : Program P).FramedSpec rule memory
       (Set.range (T.block a).cell ∪ Set.range (T.block b).cell) (minLimit n M R)
       (T.Holds (update (update ρ a (Doubling.window min (ρ b) (ρ a) R)) b ((ρ b)^[2 ^ R]))) := by
-  have fit : n ≤ 2 ^ w := ha ▸ (T.block a).length_le.trans width
-  have safe := stagesSafe_doubleStage_min hne ha hb le_rfl fit le_rfl le_rfl closed R
-  refine (T.stages_spec _ lanes width h safe rule).mono ?_ ?_ (fun {_} done => done)
-    |>.withFrame.map ?_
-  · intro x hx
-    obtain ⟨fs, hs, hm⟩ := Set.mem_iUnion₂.1 hx
-    obtain ⟨f, hf, hx⟩ := Set.mem_iUnion₂.1 hm
-    rw [(List.mem_replicate.1 hs).2] at hf
-    rcases List.mem_pair.1 hf with rfl | rfl
-    exacts [.inl hx, .inr hx]
-  · rw [List.length_replicate]
-    exact le_rfl
-  · rintro m ⟨frame, contents⟩
-    apply h.update₂ frame
-    · intro i
-      rw [contents]
-      exact stagesView_doubleStage (op := TableTerm.min) (f := min)
-        (fun σ _ _ => TableTerm.den_min σ _ _) hne ha.ge hb.ge closed R (i.isLt.trans_eq ha)
-    · intro i
-      rw [contents]
-      exact stagesView_doubleStage_ptr hne hb.ge closed R (i.isLt.trans_eq hb)
+  subst n
+  have same : Batch.double len TableTerm.min a b =
+      Batch.double (fun _ => len a) TableTerm.min a b := by simp only [Batch.double, hb]
+  rw [minima, same]
+  have run := Batch.reduce_min hne rfl hb ((T.block a).length_le.trans width) closed R
+  refine (T.batches_spec lanes width h run rule (k := R) (by simp [Batch.reduce])).mono
+    ?_ le_rfl (fun _ done => done)
+  refine Set.iUnion₂_subset fun bs hs => targets_subset fun c hc => ?_
+  rw [(List.mem_replicate.1 hs).2] at hc
+  rcases List.mem_pair.1 hc with rfl | rfl
+  exacts [Set.subset_union_left, Set.subset_union_right]
 
 end Cslib.PRAM.Tables

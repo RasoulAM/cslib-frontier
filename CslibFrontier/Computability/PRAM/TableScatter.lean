@@ -45,10 +45,22 @@ structure Batch (ι : Type*) where
 
 variable {ι : Type*} {len : ι → ℕ} {M P w L t r : ℕ} {ρ σ τ : ι → ℕ → ℕ}
 
-/-- One budget per lane, including all three expressions. The two extra
-instructions allow a literal guard and a literal index in a table fill. -/
+/-- A positive literal allows the compiler to omit the branch. -/
+@[expose] def TableTerm.unconditional : TableTerm ι → Bool
+  | .lit (_ + 1) => true
+  | _ => false
+
+/-- Extra instructions beyond loading a literal address. -/
+@[expose] def TableTerm.offsetSteps (e : TableTerm ι) : ℕ :=
+  match e with
+  | .lit _ => 0
+  | _ => e.steps + 1
+
+/-- Lane budget beyond one address literal and one store. For a full table
+assignment only the data expression contributes to the time bound. -/
 @[expose] def TableStore.Bounded (e : TableStore ι) (t r : ℕ) : Prop :=
-  e.test.steps + e.index.steps + e.data.steps ≤ t + 2 ∧
+  (if e.test.unconditional then 0 else e.test.steps + 1) +
+    e.index.offsetSteps + e.data.steps ≤ t ∧
     e.test.registers ≤ r ∧ e.index.registers ≤ r ∧ e.data.registers ≤ r
 
 namespace Batch
@@ -60,8 +72,8 @@ namespace Batch
 /-- Correctness of the proposed output of one batch on the initial view `ρ`. -/
 structure Effect (len : ι → ℕ) (w t r : ℕ) (ρ : ι → ℕ → ℕ) (b : Batch ι)
     (out : ℕ → ℕ) : Prop where
-  /-- Every test must be safe, including those the compiler can omit. -/
-  test : ∀ i, (b.job i).test.Safe len w ρ
+  /-- Only a test that the compiler emits must be safe. -/
+  test : ∀ i, (b.job i).test.unconditional = false → (b.job i).test.Safe len w ρ
   /-- Only an active lane needs to compute an index and value. -/
   store : ∀ i, b.Active ρ i → (b.job i).index.Safe len w ρ ∧
     (b.job i).index.den ρ < len b.table ∧ (b.job i).data.Safe len w ρ
@@ -187,24 +199,20 @@ variable {bs : List (Batch ι)} {memory : Memory M w} {T : Tables len M}
 def targets (T : Tables len M) (bs : List (Batch ι)) : Set (Fin M) :=
   ⋃ b ∈ bs, Set.range (T.block b.table).cell
 
-theorem targets_subset {U : Set (Fin M)} (within : ∀ a, Set.range (T.block a).cell ⊆ U)
-    (bs : List (Batch ι)) : T.targets bs ⊆ U := by
-  exact Set.iUnion₂_subset fun b _ => within b.table
+theorem targets_subset {U : Set (Fin M)}
+    (within : ∀ b ∈ bs, Set.range (T.block b.table).cell ⊆ U) : T.targets bs ⊆ U :=
+  Set.iUnion₂_subset within
 
 private def address (base : ι → ℕ) (a : ι) (e : TableTerm ι) : Expr :=
   match e with
   | .lit x => .literal (base a + x)
   | _ => .bin .add (.literal (base a)) (e.compile base)
 
-private def unconditional : TableTerm ι → Bool
-  | .lit 1 => true
-  | _ => false
-
 private def laneCode (T : Tables len M) (b : Batch ι) (i : Fin b.count) : Lane :=
   let base := fun a => (T.block a).base
   let job := b.job i
   let store := Lane.store (address base b.table job.index) (job.data.compile base)
-  if unconditional job.test then store else .branch (job.test.compile base) store .idle
+  if job.test.unconditional then store else .branch (job.test.compile base) store .idle
 
 /-- Scatter into the target tables, with literal addresses and unconditional
 stores for fills. The batch counts determine each processor's assignment. -/
@@ -249,7 +257,7 @@ private theorem scatter_post (holds : T.Holds ρ memory) (h : Step len w L t r �
 theorem scatter_spec (lanes : L ≤ P) (width : M ≤ 2 ^ w) (holds : T.Holds ρ memory)
     (h : Step len w L t r ρ bs σ) (rule : WriteRule) :
     (Program.stage (T.scatter bs) : Program P).FramedSpec rule memory (T.targets bs)
-      ⟨t + 7, 1 + L * (t + 6), M + L * (r + 1)⟩ (T.Holds σ) := by
+      ⟨t + 3, 1 + L * (t + 2), M + L * (r + 1)⟩ (T.Holds σ) := by
   rw [scatter, dispatch_eq]
   let base := fun a => (T.block a).base
   let lane := fun (i : Fin (jobs bs).length) => ((jobs bs).get i).fst.job ((jobs bs).get i).snd
@@ -258,32 +266,26 @@ theorem scatter_spec (lanes : L ≤ P) (width : M ≤ 2 ^ w) (holds : T.Holds ρ
     (guard := fun i => (lane i).test.compile base)
     (address := fun i => address base ((jobs bs).get i).fst.table (lane i).index)
     (value := fun i => (lane i).data.compile base)
-    (always := fun i => unconditional (lane i).test) ?_
+    (always := fun i => (lane i).test.unconditional) ?_
     (data := fun i => (lane i).data.den ρ)
     (written := {a | ∃ i hi, T.dest h i hi = a})
-    (t := fun i => (lane i).test.steps) (s := fun i => 1 + (lane i).index.steps + 1)
-    (d := fun i => (lane i).data.steps) (r := r) (u := r + 1) (v := r) (k := t + 6)
+    (t := fun i => (lane i).test.steps) (s := fun i => (lane i).index.offsetSteps + 1)
+    (d := fun i => (lane i).data.steps) (r := r) (u := r + 1) (v := r) (k := t + 2)
     (h.length.trans lanes) ?_ ?_ ?_ ?_ (fun i hi => ⟨i, hi, rfl⟩)
     (fun _ _ hi hj eq => h.unique hi hj (T.cell_eq_iff.1 eq)) rule).withFrame.mono ?_ ?_ ?_
   · intro i hi
     change (lane i).test.den ρ ≠ 0
-    unfold unconditional at hi
+    unfold TableTerm.unconditional at hi
     split at hi
     · rename_i eq
       rw [eq]
-      exact Nat.one_ne_zero
+      exact Nat.succ_ne_zero _
     · contradiction
-  · intro i
-    have safe := (h.writes _ (member i)).test ((jobs bs).get i).snd
+  · intro i dyn
+    have safe := (h.writes _ (member i)).test ((jobs bs).get i).snd dyn
     exact ⟨_, (holds.evaluates width safe).mono le_rfl (bound i).2.1, Iff.rfl⟩
   · intro i hi
-    have safe := ((h.writes _ (member i)).store _ hi).1
     have fits := Fin.val_lt_of_le (T.dest h i hi) width
-    have base : WordRAM.Fits w (T.block ((jobs bs).get i).fst.table).base :=
-      lt_of_le_of_lt (Nat.le_add_right _ _) fits
-    have eval := ((Evaluates.literal memory base).bin (op := .add)
-      ((holds.evaluates width safe).mono le_rfl (bound i).2.2.1) fits).mono le_rfl
-        (show max 1 (r + 1) ≤ r + 1 by omega)
     unfold address
     split
     · rename_i x eq
@@ -293,7 +295,20 @@ theorem scatter_spec (lanes : L ≤ P) (width : M ≤ 2 ^ w) (holds : T.Holds ρ
         rfl
       rw [← he]
       exact (Evaluates.literal memory fits).mono (by omega) (by omega)
-    · exact eval
+    · rename_i dyn
+      have safe := ((h.writes _ (member i)).store _ hi).1
+      have base : WordRAM.Fits w (T.block ((jobs bs).get i).fst.table).base :=
+        lt_of_le_of_lt (Nat.le_add_right _ _) fits
+      have steps : (lane i).index.offsetSteps = (lane i).index.steps + 1 := by
+        unfold TableTerm.offsetSteps
+        split
+        · rename_i x eq
+          exact (dyn x eq).elim
+        · rfl
+      rw [steps]
+      exact ((Evaluates.literal memory base).bin (op := .add)
+        ((holds.evaluates width safe).mono le_rfl (bound i).2.2.1) fits).mono
+          (by rw [Nat.add_comm 1]) (by omega)
   · intro i hi
     have safe := ((h.writes _ (member i)).store _ hi).2.2
     exact (holds.evaluates width safe).mono le_rfl (bound i).2.2.2
@@ -315,7 +330,7 @@ def batches (T : Tables len M) : List (List (Batch ι)) → Program P
 theorem batches_spec {l} {k : ℕ} (lanes : L ≤ P) (width : M ≤ 2 ^ w) (holds : T.Holds ρ memory)
     (h : Run len w L t r ρ l σ) (rule : WriteRule) (bound : l.length ≤ k) :
     (T.batches l : Program P).FramedSpec rule memory (⋃ bs ∈ l, T.targets bs)
-      ⟨k * (t + 7), k * (1 + L * (t + 6)), M + L * (r + 1)⟩
+      ⟨k * (t + 3), k * (1 + L * (t + 2)), M + L * (r + 1)⟩
       (T.Holds σ) := by
   induction h generalizing memory k with
   | nil =>
