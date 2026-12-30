@@ -278,6 +278,19 @@ theorem entropy_eq_logb_card_sub_klDiv [Nonempty α] [MeasurableSpace α]
   simp only [surprisal, PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
     Real.logb_inv, neg_neg, ← Finset.sum_mul, sum_toReal, one_mul, sub_sub_cancel]
 
+/-- The KL divergence of any `PMF` on a finite nonempty domain from the uniform distribution is at
+most `log |α|`. -/
+theorem toReal_klDiv_uniformOfFintype_le [Nonempty α] [MeasurableSpace α]
+    [MeasurableSingletonClass α] (p : PMF α) :
+    (klDiv p.toMeasure (PMF.uniformOfFintype α).toMeasure).toReal ≤ Real.log (Fintype.card α) := by
+  have hent := entropy_eq_logb_card_sub_klDiv p
+  have hnn : 0 ≤ entropy p := entropy_nonneg p
+  have hlog2 : 0 < Real.log 2 := Real.log_pos one_lt_two
+  rw [Real.logb] at hent
+  have hle : (klDiv p.toMeasure (PMF.uniformOfFintype α).toMeasure).toReal /
+      Real.log 2 ≤ Real.log (Fintype.card α) / Real.log 2 := by linarith
+  exact (div_le_div_iff_of_pos_right hlog2).mp hle
+
 end Gibbs
 
 /-! ### Mutual information and subadditivity -/

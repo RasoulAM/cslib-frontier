@@ -131,6 +131,26 @@ theorem adaptiveComposition_succ_eq_map (M : List R → D → PMF R) (k : ℕ) (
   rw [adaptiveComposition_succ]
   simp only [monad_bind_eq_bind, monad_pure_eq_pure, PMF.map_bind, PMF.pure_map]
 
+/-- Left-unfolding identity for `adaptiveComposition`, peeling off the chronologically first
+round starting from an existing newest-first history `init`. -/
+theorem adaptiveComposition_succ_left (M : List R → D → PMF R) (init : List R) (k : ℕ) (x : D) :
+    adaptiveComposition (fun h => M (h ++ init)) (k + 1) x =
+      (M init x).bind fun r =>
+        (adaptiveComposition (fun h => M (h ++ r :: init)) k x).map (· ++ [r]) := by
+  induction k with
+  | zero =>
+    rw [adaptiveComposition_succ, adaptiveComposition_zero, PMF.pure_bind]
+    simp only [List.nil_append, adaptiveComposition_zero, PMF.pure_map]
+  | succ k ih =>
+    rw [adaptiveComposition_succ, ih, PMF.bind_bind]
+    congr 1
+    funext r
+    rw [PMF.bind_map, adaptiveComposition_succ, PMF.map_bind]
+    congr 1
+    funext h
+    simp only [Function.comp_apply, List.append_assoc, List.cons_append, List.nil_append,
+      PMF.map_bind, PMF.pure_map]
+
 /-- Every transcript of `k` rounds lists `k` outputs. -/
 theorem length_of_mem_support_adaptiveComposition (M : List R → D → PMF R) (k : ℕ) (x : D)
     {l : List R} (hl : l ∈ (adaptiveComposition M k x).support) : l.length = k := by
