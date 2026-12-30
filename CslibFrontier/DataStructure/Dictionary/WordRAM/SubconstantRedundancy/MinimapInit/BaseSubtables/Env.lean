@@ -51,6 +51,7 @@ namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy
 
 open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.DataStructure Cslib.DataStructure.Memory
 open BitPackedArray Bitstream LeafMinimap LeafMinimapReplace SchemeSampler
+open Cslib.DataStructure.Succinct
 
 /-- Runtime descriptor extending `MinimapScanEnv` with scratch round-buffer offset `bufOff`
 (`nLeaf` entries of `slotBits` bits) for Stage 4b (`BaseSubtables`). -/
