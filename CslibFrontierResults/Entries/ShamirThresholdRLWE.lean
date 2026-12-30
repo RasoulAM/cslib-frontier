@@ -58,7 +58,8 @@ register_result "shamir-threshold-rlwe" where
     Family sampler laws, and IsPPTOn encryption samplers with polynomial-time unary d and binary \
     q, η, C. Fresh BFV and BGV threshold decryption assume k < n < q, [NeZero t], \
     Nat.Coprime (n!) t, k + 1 ≤ S.card, and the pkNoiseBound modulus inequality. Fresh CKKS \
-    threshold decryption assumes k < n < q, 0 < Δ, and the hnowrap bound with d ≠ 0. The Adv = 1 \
+    threshold decryption assumes k < n < q, 0 < Δ, k + 1 ≤ S.card, and the hnowrap bound with \
+    d ≠ 0. The Adv = 1 \
     break assumes prime F.q κ, 1 ≤ F.d κ, and (when (F.η κ : ZMod (F.q κ)) ≠ 0) bounded sampler \
     supports with 4 * (F.η κ * pkNoiseBound) + 2 < F.q κ (for all κ in \
     not_indCPAOn_passiveShamir_of_corrupt_gt_threshold). Model boundary and limitations: no \
@@ -94,17 +95,21 @@ register_result "shamir-threshold-pipeline-native" where
     only). Covers CslibFrontier/Crypto/Computational/RLWE/PublicKey/ShamirPipelineNative.lean \
     (composing shamir-threshold-native with PublicKey.mulAddRes, PublicKey.encryptDetResidues, and \
     PublicKey.shamirShareWord via linear List.zip). Provides exact semantic agreement, uniform \
-    @[fun_prop] polynomial-time witnesses, and end-to-end correctness chaining into \
-    shamir_bfv_decrypt_encryptDet and shamir_bgv_decrypt_encryptDet. Model boundary and \
+    @[fun_prop] polynomial-time witnesses, and end-to-end correctness for arbitrary (possibly \
+    composite) ciphertext moduli q via integer-Lagrange reconstruction of shamirShareWord, \
+    BFV.decrypt_correct_int, and BGV.decrypt_of_phase. Model boundary and \
     limitations: only ring degree d, threshold k, and party count n use unary encUnary while \
     moduli t, q, scale, coalition indices (via min i n), keys, randomness, smudging errors, and \
     ciphertexts remain binary. The three computableInPolyTime_* theorems are unconditional. The \
     three _eq theorems assume [Fact q.Prime], k < n, and n < q (plus Nat.Coprime (n!) t for BFV \
-    and BGV, and [NeZero t] for BGV since ZMod.val loses signs on ZMod 0 = ℤ). Both _correct \
-    theorems assume [Fact q.Prime], [NeZero t] (t = 0 collapses BFV.delta q 0 = q / 0 = 0 in BFV \
-    and sets t / 2 = 0 over unbounded ZMod 0 = ℤ in BGV), Nat.Coprime (n!) t, k + 1 ≤ S.card, and \
-    the pkNoiseBound modulus inequality (deriving k < n and n < q when d ≠ 0 and t ≠ 1). \
-    Coalition guards require S.Nonempty for hnodup/hbound where non-degenerate. No distributed \
+    and BGV, coalition guards gated on d ≠ 0 → 1 < t for BFV, and [NeZero t] for BGV since \
+    ZMod.val loses signs on ZMod 0 = ℤ). Both _correct theorems hold for every ciphertext modulus \
+    q (no primality assumption), assume [NeZero t] (t = 0 collapses BFV.delta q 0 = q / 0 = 0 in \
+    BFV and sets t / 2 = 0 over unbounded ZMod 0 = ℤ in BGV), d ≠ 0 → Nat.Coprime (n!) t, \
+    k + 1 ≤ S.card, and the pkNoiseBound modulus inequality, and gate hnodup/hbound on \
+    d ≠ 0 → t ≠ 1 only. \
+    In the three _eq theorems, coalition guards require S.Nonempty for hnodup/hbound where \
+    non-degenerate. No distributed \
     key generation, no malicious-share proofs, no adaptive corruptions, and no partial-decryption \
     oracle (IND-CPA^D) are modeled."
 
@@ -146,9 +151,10 @@ register_result "shamir-threshold-native" where
     BFV/BGV final decryption. Model boundary and limitations: only ring degree d and party count n \
     use unary encUnary while moduli t, q, scale, coalition indices (via min i n), polynomials, \
     shares, and ciphertexts remain binary. shamirBfvDecryptResidues_eq has no modulus guard (given \
-    Nat.Coprime (n!) t and coalition guards gated on d ≠ 0, t ≠ 1, 1 < q, and S.Nonempty for \
-    hnodup/hbound), while shamirPartialResidues_eq and shamirPartialsZip_eq require \
-    d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q, shamirCombineResidues_eq requires \
+    Nat.Coprime (n!) t and coalition guards gated on d ≠ 0, 1 < t, 1 < q, and S.Nonempty for \
+    hnodup/hbound), while shamirPartialResidues_eq requires \
+    d ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q, shamirPartialsZip_eq requires \
+    d ≠ 0 → n ≠ 0 → (1 < d ∨ scale ≠ 0) → 0 < q, shamirCombineResidues_eq requires \
     d ≠ 0 → S.Nonempty → 0 < q (with q ≠ 1 on hS and 1 < q, S.Nonempty on hnodup/hbound), and \
     shamirBgvDecryptResidues_eq requires Nat.Coprime (n!) t and \
     d ≠ 0 → t ≠ 1 → (S.Nonempty ∨ 2 < t) → 0 < q (with q ≠ 1 on hS and 1 < q, S.Nonempty on \

@@ -16,8 +16,8 @@ public import CslibFrontier.Crypto.Computational.ThresholdRSA.Lagrange
 public import CslibFrontier.Crypto.Protocols.ThresholdRSA
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Factorial
-import CslibFrontier.Computability.PolyTime.Int.ExactDiv
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.FieldTheory.Finite.Basic
 
