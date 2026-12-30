@@ -77,7 +77,7 @@ variable {α : Type*}
 /-- Pointwise weighted-AM-GM likelihood-ratio step (used in the proof of
 [CanonneKamathSteinke2020, Proposition 12]): for `t ≥ 0`,
 `p - exp ε' · q ≤ exp (-t ε') / (t + 1) · (t / (t + 1)) ^ t · p · (p / q) ^ t`. -/
-private theorem tsub_mul_exp_le_sharp_mul_rpow {t : ℝ} (ht : 0 ≤ t) (ε' : ℝ) (p q : ℝ≥0∞) :
+theorem tsub_mul_exp_le_sharp_mul_rpow {t : ℝ} (ht : 0 ≤ t) (ε' : ℝ) (p q : ℝ≥0∞) :
     p - ENNReal.ofReal (Real.exp ε') * q ≤
       ENNReal.ofReal (Real.exp (-(t * ε')) / (t + 1) * (t / (t + 1)) ^ t) * (p * (p / q) ^ t) := by
   rcases ht.eq_or_lt with rfl | ht

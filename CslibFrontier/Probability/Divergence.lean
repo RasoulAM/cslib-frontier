@@ -101,7 +101,10 @@ theorem toMeasure_absolutelyContinuous_iff [Countable α] {p q : PMF α} :
   · rw [PMF.toMeasure_apply_eq_zero_iff _ (Set.to_countable s).measurableSet] at hs ⊢
     exact hs.mono_left h
 
-private theorem rnDeriv_toMeasure_ae [Countable α] {p q : PMF α} (h : p.support ⊆ q.support) :
+/-- On a countable measurable space with measurable singletons, if `p.support ⊆ q.support`, the
+Radon–Nikodym derivative of `p.toMeasure` with respect to `q.toMeasure` equals `a ↦ p a / q a`
+almost everywhere under `q.toMeasure`. -/
+theorem rnDeriv_toMeasure_ae [Countable α] {p q : PMF α} (h : p.support ⊆ q.support) :
     p.toMeasure.rnDeriv q.toMeasure =ᵐ[q.toMeasure] fun a => p a / q a :=
   (Measure.ext_of_singleton fun a => by
     simp only [withDensity_apply _ (measurableSet_singleton a), lintegral_singleton,
