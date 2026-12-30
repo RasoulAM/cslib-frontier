@@ -848,17 +848,12 @@ matching `Cslib.Crypto.RLWE.relin`) followed by compact rescaling from `q` to `q
 theorem ciMulRescale_eq_zero_of_le_one {m q q' ℓ : ℕ} (h : q ≤ 1 ∨ q' ≤ 1) (b : ℕ)
     (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ) (ct₁ ct₂ : CICiphertext m q) :
     ciMulRescale q q' b ℓ rlk ct₁ ct₂ = ⟨0, 0⟩ := by
-  have hms (x : ZMod q) : ZMod.modulusSwitch q' x = 0 := by
-    simpa only [polyModSwitch_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply,
-      Negacyclic.ofCoeffs_coeffs] using
-      congrArg (fun p => p.coeffs ⟨0, Nat.zero_lt_one⟩)
-        (polyModSwitch_eq_zero_of_le_one h (Negacyclic.ofCoeffs fun _ : Fin 1 => x))
   dsimp only [ciMulRescale, ciRescale]
   ext i
   · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
-    simp [hms]
+    simp [Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one h]
   · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
-    simp [hms]
+    simp [Cslib.ForMathlib.ZMod.modulusSwitch_eq_zero_of_le_one h]
 
 /-- Computable compact rotation by `r` real slots (`τ_{5 ^ r}`) using compact `ciDecomp` gadget
 decomposition and `keySwitchWith`. -/

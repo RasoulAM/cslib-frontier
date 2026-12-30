@@ -79,9 +79,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksSparseDiagLinearResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`,
-  `Cslib.Crypto.RLWE.CKKS.rescale_eq_zero_of_le_one`: exact algebraic agreement theorems, zero-input
-  collapse lemmas, and `CKKS.decrypt` bridge.
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`: exact algebraic agreement theorems,
+  zero-input collapse lemma, and `CKKS.decrypt` bridge.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDecryptIntResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleResidues`,
@@ -411,15 +410,6 @@ theorem ckksDecryptIntResidues_zero_ct (d Q : ℕ) (s' : List ℕ) (ct : List �
       List.replicate d 0 :=
     negacyclicMulResidues_zero_of_or d Q _ _ (Or.inl fun _ hx => List.eq_of_mem_replicate hx)
   simp [ckksDecryptIntResidues, hp1, hp2, hmul, subResidues, valMinAbsResidue]
-
-/-- `CKKS.rescale q q' ct` collapses identically to `⟨0, 0⟩` whenever `q ≤ 1` or `q' ≤ 1`. -/
-theorem rescale_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
-    (ct : Ciphertext d q) : rescale q q' ct = ⟨0, 0⟩ := by
-  have hms : ∀ p : Negacyclic (ZMod q) d, ∀ i : Fin d, ZMod.modulusSwitch q' (p.coeffs i) = 0 :=
-    fun p i => by
-      simpa only [polyModSwitch_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using
-        congrArg (fun r => r.coeffs i) (polyModSwitch_eq_zero_of_le_one h p)
-  ext i <;> simp [hms]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

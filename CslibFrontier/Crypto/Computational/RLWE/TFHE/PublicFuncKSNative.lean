@@ -350,17 +350,10 @@ theorem pubFuncKeySwitchResidues_eq {n d q ℓ p : ℕ} (b : ℕ)
 private theorem keySwitchResidues_zero_mod (d b ℓ : ℕ)
     (ksk : List (List ℕ × List ℕ)) (a : List ℕ) :
     keySwitchResidues d 0 b ℓ ksk (a, List.replicate d 0) =
-      (List.replicate d 0, List.replicate d 0) := by
-  have hsub (l : List ℕ) (hl : l.length = d) :
-      subResidues 0 (List.replicate d 0) l = List.replicate d 0 :=
-    List.ext_getElem (by simp [subResidues, hl]) fun _ _ _ => by simp [subResidues]
-  have hpad := padResidues_eq_replicate_zero d 0 (List.replicate d 0) fun _ hx =>
-    List.eq_of_mem_replicate hx
-  let u := polyDecompResidues d 0 b (min ksk.length ℓ) a
-  change (subResidues 0 (List.replicate d 0) (negacyclicInnerResidues d 0 u (ksk.map Prod.fst)),
-    subResidues 0 (padResidues d 0 (List.replicate d 0))
-      (negacyclicInnerResidues d 0 u (ksk.map Prod.snd))) = _
-  rw [hpad, hsub _ (by simp [negacyclicInnerResidues]), hsub _ (by simp [negacyclicInnerResidues])]
+      (List.replicate d 0, List.replicate d 0) :=
+  keySwitchWithResidues_zero_q0 d _ ksk _
+    (padResidues_eq_replicate_zero d 0 (List.replicate d 0) fun _ hx =>
+      List.eq_of_mem_replicate hx)
 
 private theorem lwePackPubFuncKSResidues_eq_zero_mod {n d ℓ p : ℕ} (hp : p ≤ d) (b : ℕ)
     (hp0 : p ≠ 0) (hz : n = 0 ∨ ℓ = 0 ∨ b = 0)

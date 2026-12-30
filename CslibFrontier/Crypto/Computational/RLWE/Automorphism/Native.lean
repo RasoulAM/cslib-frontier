@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Crypto.Computational.SIS.Native
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -96,9 +97,7 @@ theorem galoisAutomorphResidues_zero (d q k : ℕ) (p : List ℕ) (hp : ∀ x �
       else 0).sum = 0 := by
     refine List.sum_eq_zero fun _ hy => ?_
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp hy
-    have hget : p.getD j 0 = 0 := by
-      simpa [padResidues] using congrArg (fun xs : List ℕ => xs[j]?.getD 0)
-        (padResidues_eq_replicate_zero (j + 1) 0 p hp)
+    have hget : p.getD j 0 = 0 := (List.getD_mem_or p j 0).elim (hp _) id
     rw [hget]
     simp
   rw [hsum, Nat.zero_mod]

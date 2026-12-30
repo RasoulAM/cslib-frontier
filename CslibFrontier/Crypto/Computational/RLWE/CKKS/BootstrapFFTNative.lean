@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.ModRaiseNative
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -307,12 +308,9 @@ private theorem conjugateResidues_zero_Q0 (d b ℓ : ℕ) (ck : List (List ℕ �
   set k' := if d = 0 then 0 else (2 * d - 1) % (2 * d)
   have hpad2 : padResidues d 0 (galoisAutomorphResidues d 0 k' u.2) = List.replicate d 0 :=
     padResidues_eq_replicate_zero d 0 _ (galoisAutomorphResidues_zero d 0 k' u.2 hu2)
-  dsimp only [conjugateResidues, automorphKeySwitchResidues, keySwitchResidues,
-    keySwitchWithResidues]
-  rw [hpad2]
-  constructor <;> intro _ hy <;>
-    obtain ⟨⟨v, _⟩, hvw, rfl⟩ := List.mem_map.mp hy <;>
-    simp [List.eq_of_mem_replicate (List.of_mem_zip hvw).1]
+  dsimp only [conjugateResidues, automorphKeySwitchResidues, keySwitchResidues]
+  rw [keySwitchWithResidues_zero_q0 d _ _ _ hpad2]
+  exact ⟨fun _ hx => List.eq_of_mem_replicate hx, fun _ hx => List.eq_of_mem_replicate hx⟩
 
 private theorem fftStageEvalResidues_zero_Q0 (d b ℓ : ℕ)
     (rotPows : List (List (List ℕ × List ℕ))) (st : List ℕ) (ds : List (List (List ℤ)))
@@ -336,10 +334,8 @@ private theorem ctMonomialMulResidues_zero_Q0 (d e : ℕ) (u : List ℕ × List 
     (hu : (∀ x ∈ u.1, x = 0) ∧ (∀ x ∈ u.2, x = 0)) :
     (∀ x ∈ (ctMonomialMulResidues d 0 e u).1, x = 0) ∧
     (∀ x ∈ (ctMonomialMulResidues d 0 e u).2, x = 0) := by
-  have hget : ∀ {l : List ℕ}, (∀ x ∈ l, x = 0) → ∀ i : ℕ, l.getD i 0 = 0 := fun {l} hl i => by
-    cases h : l[i]? with
-    | none => simp [List.getD_eq_getElem?_getD, h]
-    | some y => simp [List.getD_eq_getElem?_getD, h, hl y (List.mem_of_getElem? h)]
+  have hget : ∀ {l : List ℕ}, (∀ x ∈ l, x = 0) → ∀ i : ℕ, l.getD i 0 = 0 :=
+    fun hl i => (List.getD_mem_or _ i 0).elim (hl _) id
   constructor <;> intro x hx <;> obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx <;>
     simp only [hget hu.1, hget hu.2, Nat.mod_zero] <;> simp
 

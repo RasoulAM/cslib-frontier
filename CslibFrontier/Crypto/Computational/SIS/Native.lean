@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.SIS.Polynomial.Coefficients
 public import CslibFrontier.Computability.PolyTime.Int.Negacyclic
 public import Mathlib.Data.ZMod.ValMinAbs
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
+import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -258,11 +259,8 @@ theorem padResidues_eq_replicate_zero (d q : ℕ) (l : List ℕ) (hl : ∀ x ∈
   simp only [padResidues, List.eq_replicate_iff, List.length_map, List.length_range, true_and]
   intro x hx
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
-  have h0 : l[i]?.getD 0 = 0 := by
-    cases h : l[i]? with
-    | none => simp
-    | some y => simp [hl y (List.mem_of_getElem? h)]
-  rw [List.getD_eq_getElem?_getD, h0, Nat.zero_mod]
+  have h0 : l.getD i 0 = 0 := (List.getD_mem_or l i 0).elim (hl _) id
+  rw [h0, Nat.zero_mod]
 
 /-- `negacyclicInnerResidues d q a r` returns `List.replicate d 0` whenever every entry of every
 polynomial in `a` is `0`. -/

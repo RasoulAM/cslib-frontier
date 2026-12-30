@@ -343,24 +343,11 @@ theorem bfvMulResidues_eq {d t q b ℓ : ℕ} (rlk : KeySwitchKey d q ℓ)
   | zero =>
     have h0 (p : Negacyclic ℤ d) : castPoly (q := 0) (roundScalePoly t 0 p) = 0 :=
       Negacyclic.ext <| funext fun _ => by simp [castPoly, coeffs_mapPoly, coeffs_roundScalePoly]
-    have hget0 (i : ℕ) : (List.replicate d 0)[i]?.getD 0 = 0 := by
-      simp only [List.getElem?_replicate]
-      split_ifs <;> rfl
     have hpad0 := padResidues_eq_replicate_zero d 0 (List.replicate d 0) fun _ hx =>
       List.eq_of_mem_replicate hx
     have hks : keySwitchResidues d 0 b ℓ (kskResidues rlk)
-        (List.replicate d 0, List.replicate d 0) = (List.replicate d 0, List.replicate d 0) := by
-      have hdec : polyDecompResidues d 0 b (min (kskResidues rlk).length ℓ) (List.replicate d 0) =
-          List.replicate (min (kskResidues rlk).length ℓ) (List.replicate d 0) :=
-        List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ =>
-          List.ext_getElem (by simp [polyDecompResidues]) fun _ _ _ => by
-            simp [polyDecompResidues, hget0]
-      have hz : ∀ p ∈ List.replicate (min (kskResidues rlk).length ℓ) (List.replicate d 0),
-          ∀ x ∈ p, x = 0 :=
-        fun _ hp _ hx => List.eq_of_mem_replicate (List.eq_of_mem_replicate hp ▸ hx)
-      dsimp only [keySwitchResidues, keySwitchWithResidues]
-      rw [hdec, negacyclicInnerResidues_zero_left d 0 _ _ hz,
-        negacyclicInnerResidues_zero_left d 0 _ _ hz, hpad0, subResidues_replicate_zero]
+        (List.replicate d 0, List.replicate d 0) = (List.replicate d 0, List.replicate d 0) :=
+      keySwitchWithResidues_zero_q0 d _ _ _ hpad0
     have hpd0 (j : Fin ℓ) : polyDecomp b ℓ (0 : Negacyclic (ZMod 0) d) j = 0 :=
       Negacyclic.ext <| funext fun _ => by simp [polyDecomp]
     rw [bfvMulResidues, bfvTensorMulResidues_eq]

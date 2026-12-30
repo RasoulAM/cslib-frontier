@@ -202,10 +202,8 @@ private theorem automorphKeySwitchResidues_zero_ct (d q b ℓ k l₁ l₂ : ℕ)
         ∀ x ∈ p, x = 0 := fun p hp x hx => by
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
     obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
-    have hgi : (galoisAutomorphResidues d q k' (List.replicate l₁ 0)).getD i 0 = 0 := by
-      cases h : (galoisAutomorphResidues d q k' (List.replicate l₁ 0))[i]? with
-      | none => simp [List.getD_eq_getElem?_getD, h]
-      | some y => simp [List.getD_eq_getElem?_getD, h, hgal k' l₁ y (List.mem_of_getElem? h)]
+    have hgi : (galoisAutomorphResidues d q k' (List.replicate l₁ 0)).getD i 0 = 0 :=
+      (List.getD_mem_or _ i 0).elim (hgal k' l₁ _) id
     rw [hgi]
     simp
   dsimp only [automorphKeySwitchResidues, keySwitchResidues, keySwitchWithResidues]
