@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.Hardness
+public import CslibFrontier.Computability.PCP.Approximation.LabelCover.SmoothHardness
 public import CslibFrontier.Computability.PCP.Approximation.MaxExactThreeSAT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.Hastad.SatReduction
 import CslibFrontier.Computability.PCP.Approximation.Hastad.SatSoundness
-import CslibFrontier.Computability.PCP.Approximation.LabelCover.SmoothHardness
 import CslibFrontier.Foundations.Data.Rat.Approximation
 import CslibFrontier.Logics.Propositional.CNF.PolyTime
 import CslibFrontier.Tactic.PolyTime
@@ -101,6 +101,62 @@ theorem mem_yes_GapMaxExactThreeSAT_one {s : ℝ} {φ : CNF ℕ} :
   exact and_congr_right fun _ =>
     ⟨fun h => le_antisymm (by linarith) φ.unsatVal_nonneg, fun h => by linarith⟩
 
+/-- For any `ε ∈ (0, 1/8)`, choose the smooth Label Cover thresholds needed by Håstad's
+perfect-completeness reduction. For fixed finite nonempty alphabets the reduction is
+polynomial-time and emits at most linearly many clauses in the number of listed edges. -/
+theorem exists_GapSmoothLabelCover_GapMaxExactThreeSAT_one_reduction {ε : ℝ}
+    (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ η ζ : ℝ, ∃ minImg : ℕ, 0 < η ∧ η < 1 ∧ 0 < ζ ∧
+      ∀ {β γ : Type} [Fintype β] [DecidableEq β] [Nonempty β]
+        [Fintype γ] [DecidableEq γ] [Nonempty γ] (encG : γ ↪ List Bool),
+        ∃ (f : Graph (β → γ) → CNF ℕ) (K : ℕ),
+          ComputableInPolyTime f (Graph.encoding (encPi encG)) encCNF ∧
+          Set.MapsTo f (GapSmoothLabelCover β γ η ζ minImg).yes
+            (GapMaxExactThreeSAT 1 (7 / 8 + ε)).yes ∧
+          Set.MapsTo f (GapSmoothLabelCover β γ η ζ minImg).no
+            (GapMaxExactThreeSAT 1 (7 / 8 + ε)).no ∧
+          ∀ g, (f g).length ≤ K * g.edges.length + K := by
+  obtain ⟨q, scales, ζ, η, hq, hscales, ha, hζ, hη0, hη1, hdich⟩ :=
+    gapSmoothLabelCover_sat_dichotomy (by linarith : (0 : ℝ) < ε / 4)
+  obtain ⟨k, hk⟩ :=
+    exists_pow_lt_of_lt_one (by linarith : (0 : ℝ) < ε / 2) (by norm_num : (1 / 2 : ℝ) < 1)
+  have hw_lt : (1 / 2 : ℝ) ^ (k + 1) < ε / 2 :=
+    (pow_le_pow_of_le_one (by norm_num) (by norm_num) (Nat.le_succ k)).trans_lt hk
+  refine ⟨η, ζ, k + 1, hη0, hη1, hζ, ?_⟩
+  intro β γ _ _ _ _ _ _ encG
+  let leftPivot : β := Classical.arbitrary β
+  let T := Reduction.Tables.ofFintype (β := β) q (Classical.arbitrary γ)
+  have hT : T.Valid := Reduction.Tables.valid_ofFintype q _
+  let count := scales.length *
+    (T.rightQueries.length * (T.noiseDigits.length * T.leftQueries.length))
+  refine ⟨reduceSat T leftPivot scales, count + 1, isPolyTime_reduceSat T leftPivot scales encG,
+    fun g hg => by
+      obtain ⟨ℓ, r, hℓr⟩ := (satisfiable_toGraph_projectionEval_iff g).1
+        (mem_yes_GapSmoothLabelCover.1 hg).1
+      exact mem_yes_GapMaxExactThreeSAT_one.2 ⟨isExactThreeDistinct_reduceSat hT leftPivot scales g,
+        satisfiable_reduceSat_of_satisfies hT leftPivot scales hℓr⟩,
+    fun g hg => ?_, fun g => ?_⟩
+  · obtain ⟨hval, hsmooth, himg⟩ := (mem_no_GapSmoothLabelCover hη1).1 hg
+    have hedge : g.edges ≠ [] := fun hnil => by
+      rw [(ConstraintGraph.unsatVal_eq_zero_iff _).2 ((satisfiable_toGraph_projectionEval_iff g).2
+        ⟨fun _ => leftPivot, fun _ => T.pivot, fun _ hd => absurd (hnil ▸ hd) List.not_mem_nil⟩)]
+        at hval
+      linarith
+    exact (mem_no_GapMaxExactThreeSAT (by linarith)).2
+      ⟨isExactThreeDistinct_reduceSat hT leftPivot scales g,
+        (one_sub_unsatVal_reduceSat_le hq hT leftPivot hscales
+          (fun a ha' => (Nat.le_mul_of_pos_left a two_pos).trans (ha a ha')) hedge
+          (by omega : 0 < k + 1) himg (hdich.2 hsmooth
+            ((PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => (1 : ℝ)) (s := fun _ => η) hη1).2
+              hval))).trans
+          ((div_le_iff₀ (by linarith)).2
+            (by nlinarith [show (0 : ℝ) ≤ (1 / 2) ^ (k + 1) by positivity]))⟩
+  · calc
+      _ ≤ g.edges.length * count + 1 := length_reduceSat_le T leftPivot scales g
+      _ ≤ (count + 1) * g.edges.length + (count + 1) := by
+        rw [Nat.mul_comm g.edges.length, Nat.add_mul, Nat.one_mul]
+        omega
+
 /-- **Håstad's Theorem 6.5 (perfect-completeness MAX-E3SAT hardness, gap form)** `[Hastad2001]`
 (Section 6, Theorem 6.5, author PDF pp. 42–49): for every `0 < ε < 1 / 8`, distinguishing
 satisfiable E3-CNF formulas with three pairwise distinct variables per clause
@@ -108,39 +164,12 @@ satisfiable E3-CNF formulas with three pairwise distinct variables per clause
 `7 / 8 + ε` of clauses is NP-hard under native multi-tape polynomial-time promise reductions. -/
 theorem GapMaxExactThreeSAT_one_npHard {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
     PromiseProblem.NPHard encCNF (GapMaxExactThreeSAT 1 (7 / 8 + ε)) := by
-  obtain ⟨q, scales, ζ, η, hq, hscales, ha, hζ, hη0, hη1, hdich⟩ :=
-    gapSmoothLabelCover_sat_dichotomy (by linarith : (0 : ℝ) < ε / 4)
-  obtain ⟨k, hk⟩ :=
-    exists_pow_lt_of_lt_one (by linarith : (0 : ℝ) < ε / 2) (by norm_num : (1 / 2 : ℝ) < 1)
-  have hw_lt : (1 / 2 : ℝ) ^ (k + 1) < ε / 2 :=
-    (pow_le_pow_of_le_one (by norm_num) (by norm_num) (Nat.le_succ k)).trans_lt hk
+  obtain ⟨η, ζ, minImg, hη0, hη1, hζ, hred⟩ :=
+    exists_GapSmoothLabelCover_GapMaxExactThreeSAT_one_reduction hε hε1
   obtain ⟨β, γ, _, _, _, _, _, _, encG, hLC⟩ :=
-    exists_GapSmoothLabelCover_npHard hη0 hη1 hζ (k + 1)
-  let leftPivot : β := Classical.arbitrary β
-  let T := Reduction.Tables.ofFintype (β := β) q (Classical.arbitrary γ)
-  have hT : T.Valid := Reduction.Tables.valid_ofFintype q _
-  refine hLC.trans ⟨reduceSat T leftPivot scales, isPolyTime_reduceSat T leftPivot scales encG,
-    fun g hg => by
-      obtain ⟨ℓ, r, hℓr⟩ := (satisfiable_toGraph_projectionEval_iff g).1
-        (mem_yes_GapSmoothLabelCover.1 hg).1
-      exact mem_yes_GapMaxExactThreeSAT_one.2 ⟨isExactThreeDistinct_reduceSat hT leftPivot scales g,
-        satisfiable_reduceSat_of_satisfies hT leftPivot scales hℓr⟩,
-    fun g hg => ?_⟩
-  obtain ⟨hval, hsmooth, himg⟩ := (mem_no_GapSmoothLabelCover hη1).1 hg
-  have hedge : g.edges ≠ [] := fun hnil => by
-    rw [(ConstraintGraph.unsatVal_eq_zero_iff _).2 ((satisfiable_toGraph_projectionEval_iff g).2
-      ⟨fun _ => leftPivot, fun _ => T.pivot, fun _ hd => absurd (hnil ▸ hd) List.not_mem_nil⟩)]
-      at hval
-    linarith
-  exact (mem_no_GapMaxExactThreeSAT (by linarith)).2
-    ⟨isExactThreeDistinct_reduceSat hT leftPivot scales g,
-      (one_sub_unsatVal_reduceSat_le hq hT leftPivot hscales
-        (fun a ha' => (Nat.le_mul_of_pos_left a two_pos).trans (ha a ha')) hedge
-        (by omega : 0 < k + 1) himg (hdich.2 hsmooth
-          ((PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => (1 : ℝ)) (s := fun _ => η) hη1).2
-            hval))).trans
-        ((div_le_iff₀ (by linarith)).2
-          (by nlinarith [show (0 : ℝ) ≤ (1 / 2) ^ (k + 1) by positivity]))⟩
+    exists_GapSmoothLabelCover_npHard hη0 hη1 hζ minImg
+  obtain ⟨f, _, hf, hy, hn, _⟩ := hred (β := β) encG
+  exact hLC.trans ⟨f, hf, hy, hn⟩
 
 /-- **Håstad's Theorem 6.5 on `GapExactThreeSAT`**: for every `0 < ε < 1 / 8`, distinguishing
 satisfiable exact 3-CNF formulas (with repeated literals permitted) from those in which every

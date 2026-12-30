@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Problems.SAT
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.Reduction
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.SatTest
 public import CslibFrontier.Logics.Propositional.CNF.UnsatVal
+import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Foundations.Data.List.Filter
 import CslibFrontier.Foundations.Data.List.Finset
 import CslibFrontier.Tactic.PolyTime
@@ -65,6 +66,8 @@ computability, without proving the multi-scale Fourier soundness bound or NP-har
 * `Cslib.PCP.Hastad.SatReduction.isExactThreeDistinct_reduceSat`: every clause has three distinct
   variables.
 * `Cslib.PCP.Hastad.SatReduction.length_reduceSat_pos`: the output formula is always nonempty.
+* `Cslib.PCP.Hastad.SatReduction.length_reduceSat_le`: the clause count grows linearly in the
+  number of listed edges for fixed tables and scales.
 * `Cslib.PCP.Hastad.SatReduction.satisfiable_reduceSat_of_satisfies`: perfect completeness.
 * `Cslib.PCP.Hastad.SatReduction.one_sub_countUnsat_reduceSat_div_length_le`,
   `Cslib.PCP.Hastad.SatReduction.one_sub_unsatVal_reduceSat_le`: soundness transfer to `satProb`
@@ -189,6 +192,29 @@ theorem length_reduceSat_pos {β γ : Type} [Fintype β] {q : ℕ}
   split_ifs with h
   · simp [trivialClause]
   · exact List.length_pos_of_ne_nil (List.isEmpty_eq_false_iff.1 (Bool.eq_false_iff.2 h))
+
+/-- At most one clause is emitted for each combination of edge, scale, and table queries.
+The fallback formula accounts for the additive one. -/
+theorem length_reduceSat_le {β γ : Type} [Fintype β] {q : ℕ}
+    (T : Tables β γ q) (leftPivot : β) (scales : List ℕ) (g : Graph (β → γ)) :
+    (reduceSat T leftPivot scales g).length ≤
+      g.edges.length * (scales.length *
+        (T.rightQueries.length * (T.noiseDigits.length * T.leftQueries.length))) + 1 := by
+  simp only [reduceSat]
+  split_ifs
+  · simp [trivialClause]
+  · refine (Nat.le_add_right _ 1).trans' ?_
+    apply List.length_flatMap_le
+    intro d _
+    unfold edgeClauses
+    apply List.length_flatMap_le
+    intro a _
+    unfold scaleClauses
+    apply List.length_flatMap_le
+    intro f _
+    apply List.length_flatMap_le
+    intro r _
+    exact List.length_filterMap_le _ _
 
 /-! ### Evaluation and perfect completeness -/
 

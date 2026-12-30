@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.MaxExactThreeSAT
 public import CslibFrontier.Computability.PCP.Approximation.GapLin
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.Reduction
 public import CslibFrontier.Computability.PCP.Approximation.ThreeXOR
@@ -63,8 +64,6 @@ completeness `1` and permits repeated literals in a clause). For Håstad's stron
 
 * `Cslib.Complexity.GapExactThreeLin`: MAX-E3LIN-2 gap problem on three distinct variables per
   equation (`CSP Bool ℕ` under `CSP.paritySem`).
-* `Cslib.Complexity.GapMaxExactThreeSAT`: imperfect-completeness MAX-E3SAT gap problem on three
-  distinct variables per clause (`CNF ℕ` under `CNF.IsExactThreeDistinct`).
 * `Cslib.Complexity.toGapLin`: polynomial-time conversion from `CSP Bool ℕ` parity systems to
   `XORSAT.System`, mapping the empty system to a single satisfiable three-variable equation.
 
@@ -143,28 +142,6 @@ theorem mem_no_GapExactThreeLin {c s : ℝ} (hsc : s < c) {F : CSP Bool ℕ} :
     F ∈ (GapExactThreeLin c s).no ↔
       (∀ e ∈ F, e.scope.length = 3 ∧ e.scope.Nodup) ∧ 1 - F.unsatVal CSP.paritySem ≤ s := by
   simp only [GapExactThreeLin, PromiseProblem.no_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => c) (s := fun _ => s) hsc,
-    Set.mem_ofPred_eq, and_comm]
-
-/-- The gap problem of **MAX-E3SAT with completeness `c` and soundness `s`**, on formulas with
-three distinct variables per clause (`CNF.IsExactThreeDistinct`). Unlike
-`Cslib.Complexity.GapExactThreeSAT s` (which fixes completeness `1` and permits repeated literals),
-this problem allows imperfect completeness `c < 1` and matches the distinct-variable model of
-`Cslib.Complexity.exists_polyTime_maxExactThreeSAT_approx` and `[Hastad2001]` Theorem 6.1. -/
-@[expose] noncomputable def GapMaxExactThreeSAT (c s : ℝ) : PromiseProblem (CNF ℕ) :=
-  (PromiseProblem.gapMax (fun φ => 1 - φ.unsatVal) (fun _ => c) (fun _ => s)).restrict
-    {φ | φ.IsExactThreeDistinct}
-
-/-- Yes-instances of `GapMaxExactThreeSAT c s`. -/
-theorem mem_yes_GapMaxExactThreeSAT {c s : ℝ} {φ : CNF ℕ} :
-    φ ∈ (GapMaxExactThreeSAT c s).yes ↔ φ.IsExactThreeDistinct ∧ c ≤ 1 - φ.unsatVal := by
-  simp only [GapMaxExactThreeSAT, PromiseProblem.yes_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_yes_gapMax, Set.mem_ofPred_eq, and_comm]
-
-/-- No-instances of `GapMaxExactThreeSAT c s` for `s < c`. -/
-theorem mem_no_GapMaxExactThreeSAT {c s : ℝ} (hsc : s < c) {φ : CNF ℕ} :
-    φ ∈ (GapMaxExactThreeSAT c s).no ↔ φ.IsExactThreeDistinct ∧ 1 - φ.unsatVal ≤ s := by
-  simp only [GapMaxExactThreeSAT, PromiseProblem.no_restrict, Set.mem_inter_iff,
     PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => c) (s := fun _ => s) hsc,
     Set.mem_ofPred_eq, and_comm]
 
