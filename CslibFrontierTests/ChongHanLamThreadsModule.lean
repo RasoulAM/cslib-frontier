@@ -250,4 +250,16 @@ example {n m top R0 i : ℕ} {ends : Fin m → Sym2 (Fin n)} {lv rv : Fin m → 
     (encodes_initial hR0 hends hleft hright hS hloop) hI).mem_output
       fun _ hx => hwt e (hreq.external hx).1
 
+-- Store 0–1, its reverse, a loop at 1 and 1–2. Cross only the reverse edge.
+-- The first two entries at vertex 0 stay on one tour. The unchosen edge
+-- to 2 must not join that vertex, and 3 has no entries at all.
+example :
+    let left := fun i : ℕ => if i = 0 then 0 else 1
+    let right := fun i : ℕ => match i with | 1 => 0 | 3 => 2 | _ => 1
+    let chosen := fun i : ℕ => if i = 1 then 1 else 0
+    let p := ForestLabels.ptr 4 3 left right (fun _ => 1) chosen
+    let l := ForestLabels.label 4 3 left right (fun _ => 1) chosen
+    p 0 = 3 ∧ p 2 = 0 ∧ p 4 = 5 ∧ l 0 = 0 ∧ l 1 = 0 ∧ l 2 = 2 ∧ l 3 = 3 := by
+  decide
+
 end PhaseTables

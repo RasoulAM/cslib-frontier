@@ -85,10 +85,13 @@ table returns whatever `ρ` has there; `Safe` excludes it. -/
   | eq s t => if den ρ s = den ρ t then 1 else 0
   | ite c s t => if den ρ c = 0 then den ρ t else den ρ s
 
-/-- The machine expression of a term when table `a` starts at address `base a`. -/
+/-- Compile a lookup at a literal index to a fixed address. Only dynamic
+indices need an addition at run time. -/
 def compile (base : ι → ℕ) : TableTerm ι → Expr
   | lit n => .literal n
-  | get a i => .readIndexed (base a) (compile base i)
+  | get a i => match i with
+    | lit j => .load (.literal (base a + j))
+    | _ => .readIndexed (base a) (compile base i)
   | bin op s t => .bin op (compile base s) (compile base t)
   | lt s t => .less (compile base s) (compile base t)
   | eq s t => .equal (compile base s) (compile base t)
@@ -108,7 +111,9 @@ selected arm of a conditional is checked. -/
 /-- A bound on the instructions of the compiled term. -/
 @[expose] def steps : TableTerm ι → ℕ
   | lit _ => 1
-  | get _ i => steps i + 3
+  | get _ i => match i with
+    | lit _ => 2
+    | _ => steps i + 3
   | bin _ s t => steps s + steps t + 1
   | lt s t => steps s + steps t + 1
   | eq s t => steps s + steps t + 1
@@ -218,9 +223,13 @@ theorem Holds.evaluates {ρ : ι → ℕ → ℕ} {memory : Memory M w} (holds :
   induction t with
   | lit n => exact Evaluates.literal memory safe
   | get a i ih =>
-    have h := (ih safe.1).readIndexed (addr := (T.block a).cell ⟨i.den ρ, safe.2⟩) rfl
-      (Fin.val_lt_of_le _ width)
-    rwa [holds a ⟨_, safe.2⟩] at h
+    let j : Fin (len a) := ⟨i.den ρ, safe.2⟩
+    have fit := Fin.val_lt_of_le ((T.block a).cell j) width
+    rw [TableTerm.den, ← holds a j]
+    have h := (ih safe.1).readIndexed (addr := (T.block a).cell j) rfl fit
+    cases i with
+    | lit k => exact (Evaluates.readAt _ _ fit).mono le_rfl (le_max_left ..)
+    | _ => exact h
   | bin op s t ihs iht => exact (ihs safe.1).bin (iht safe.2.1) safe.2.2
   | lt s t ihs iht => exact (ihs safe.1).less (iht safe.2)
   | eq s t ihs iht => exact (ihs safe.1).equal (iht safe.2.1) safe.2.2

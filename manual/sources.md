@@ -3720,8 +3720,10 @@ It states the merge for lists that may have been merged before, and for finitely
 The paper states the merge by an example, without proof, and credits the technique to Tarjan and Vishkin [1985] (p. 304).
 [Stored.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Stored.lean) applies it to the lists of a thread, kept as circular lists of entries (the circular linked lists of §4, p. 305): the merging of step 1(a) of procedure Thread i (p. 317) is one such exchange when the merged edges close no circuit, and the entries that survive a phase, each linked to the next larger survivor of its merged list, are the lists after the phase.
 The order in which the survivors are linked is a choice of this development; the paper leaves the relinking to standard list techniques (proof of Lemma 6.1, p. 318).
-[ForestLabels.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ForestLabels.lean) applies the merging of §3.3 to a forest given as edge records: with the successors exchanged along its edges, the lists are the walks around its trees, and the least entry of each walk, found by pointer doubling, gives the vertices of a tree one label and different trees different labels.
-The paper has no such labelling; the file gives the functions and no program.
+[ForestLabels.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ForestLabels.lean) applies the merge of §3.3 to a chosen forest among the stored edge records.
+Exchanging successors only along chosen edges makes a tour of each tree with entries, even when the stored graph contains other edges.
+[ForestProgram.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ForestProgram.lean) builds the vertex lists by stable sorting and uses pointer doubling on the tours to give each tree a single vertex label.
+The labelling algorithm is an independent application of the merge.
 [PhaseTables.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/PhaseTables.lean) writes steps 1 to 3 of procedure Thread i (p. 317) as tables indexed by the entries of an edge list, each table a function of earlier ones or a fold by pointer doubling along a merged list, and proves that the tables at the end hold the lists after the phase.
 This development uses the least entry number as leader and tests whether the list fits in a window of `2 ^ R` entries.
 For step 2(b) it takes a minimum for each entry where §5.1 (p. 312) sorts by the list identities received from available mates.

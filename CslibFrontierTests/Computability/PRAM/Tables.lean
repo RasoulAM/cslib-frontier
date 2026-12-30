@@ -20,8 +20,6 @@ not selected, and an equality test on words of no bits.
 
 Doubling tests cover aliased tables and indices that do not fit a word. The last
 example checks the values, pointers and resource bounds after `R` minimum rounds.
-
-This is a client of the table stages until a library module uses them.
 -/
 
 set_option linter.privateModule false
@@ -57,11 +55,11 @@ example {w P : ℕ} {memory : Memory 6 w} (width : 6 ≤ 2 ^ w) (lanes : 4 ≤ P
     ∃ out, (threeTables.stages [[succFill, flagFill], [copyFill]] : Program P).run rule memory =
         some out ∧
       (∀ x : Fin 2, (out.memory (threeTables.block 0 |>.cell x)).val = ρ 0 x + 1) ∧
-      out.usage.time ≤ 32 := by
+      out.usage.time ≤ 24 := by
   have small (k : ℕ) (hk : k < 6) : Fits w k := lt_of_lt_of_le hk width
   have index (x : Fin 2) : (TableTerm.get (0 : Fin 3) (.lit x)).Safe (fun _ => 2) w ρ :=
     ⟨small x (by omega), x.isLt⟩
-  have first : StageSafe w 4 13 3 ρ [succFill, flagFill] := by
+  have first : StageSafe w 4 9 3 ρ [succFill, flagFill] := by
     refine ⟨by decide, by decide, fun f hf x => ?_, fun f hf x => ?_, fun f hf x => ?_⟩
     · rcases List.mem_pair.1 hf with rfl | rfl
       · exact ⟨index x, small 1 (by decide), fits x⟩
@@ -70,7 +68,7 @@ example {w P : ℕ} {memory : Memory 6 w} (width : 6 ≤ 2 ^ w) (lanes : 4 ≤ P
         exacts [⟨index x, small 1 (by decide), small 1 (by decide)⟩, small 5 (by decide)]
     · rcases List.mem_pair.1 hf with rfl | rfl <;> exact Nat.le_of_ble_eq_true rfl
     · rcases List.mem_pair.1 hf with rfl | rfl <;> exact Nat.le_of_ble_eq_true rfl
-  have second : StageSafe w 4 13 3 (stageView ρ [succFill, flagFill]) [copyFill] := by
+  have second : StageSafe w 4 9 3 (stageView ρ [succFill, flagFill]) [copyFill] := by
     refine ⟨by decide, by decide, fun f hf x => ?_, fun f hf x => ?_, fun f hf x => ?_⟩
     · obtain rfl := List.mem_singleton.1 hf
       exact ⟨small x (by omega), x.isLt⟩
@@ -101,7 +99,7 @@ private def flipView (_ : Unit) (x : ℕ) : ℕ := 1 - x
 private def aliased := doubleStage (fun _ => 2) TableTerm.min () ()
 
 example : aliased.length = 2 ∧ stageView flipView aliased () 1 = 0 ∧
-    flipView () (flipView () 1) = 1 ∧ ¬ StageSafe 2 4 20 3 flipView aliased := by
+    flipView () (flipView () 1) = 1 ∧ ¬ StageSafe 2 4 14 3 flipView aliased := by
   refine ⟨rfl, ?_, rfl, fun h => ?_⟩
   · simp [aliased, doubleStage, stageView, TableTerm.den_min, TableTerm.den, flipView]
   · simpa [aliased, doubleStage] using h.apart
@@ -109,7 +107,7 @@ example : aliased.length = 2 ∧ stageView flipView aliased () 1 = 0 ∧
 -- Every pointer is in range, but literal index 1 does not fit a zero-bit word.
 example : let ρ : Bool → ℕ → ℕ := fun _ _ => 0
     (∀ x < 2, ρ true x < 2) ∧
-      ¬ StageSafe 0 4 20 3 ρ (doubleStage (fun _ => 2) TableTerm.min false true) := by
+      ¬ StageSafe 0 4 14 3 ρ (doubleStage (fun _ => 2) TableTerm.min false true) := by
   refine ⟨fun _ _ => Nat.zero_lt_succ 1, fun h => ?_⟩
   have hp := h.safe _ (List.mem_cons_of_mem _ List.mem_cons_self) ⟨1, by decide⟩
   exact (Nat.lt_irrefl 1) hp.1.1
@@ -120,7 +118,7 @@ example {w P : ℕ} {memory : Memory 6 w} (width : 6 ≤ 2 ^ w) (lanes : 4 ≤ P
     (R : ℕ) (rule : WriteRule) :
     ∃ out, (threeTables.stages (List.replicate R (doubleStage _ TableTerm.min 0 1)) :
         Program P).run rule memory = some out ∧
-      out.usage ≤ ⟨R * 23, R * 89, 22⟩ ∧
+      out.usage ≤ ⟨R * 17, R * 65, 22⟩ ∧
       ∀ x : Fin 2, (out.memory (threeTables.block 1 |>.cell x)).val = (ρ 1)^[2 ^ R] x ∧
         IsLeast ((fun k => ρ 0 ((ρ 1)^[k] x)) '' Set.Iio (2 ^ R))
           (out.memory (threeTables.block 0 |>.cell x)).val := by

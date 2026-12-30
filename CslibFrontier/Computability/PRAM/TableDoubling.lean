@@ -127,7 +127,7 @@ theorem stagesView_doubleStage {f : ℕ → ℕ → ℕ}
 resource bounds. In each round the combined term must be safe when its arguments are. -/
 theorem stagesSafe_doubleStage {L steps registers : ℕ} (hne : val ≠ ptr)
     (hval : len val = N) (hptr : len ptr = N) (hL : N + N ≤ L) (hN : N ≤ 2 ^ w)
-    (hsteps : 7 ≤ steps) (hregisters : 2 ≤ registers) {ρ : ι → ℕ → ℕ}
+    (hsteps : 5 ≤ steps) (hregisters : 2 ≤ registers) {ρ : ι → ℕ → ℕ}
     (hρ : ∀ x < N, ρ ptr x < N) (R : ℕ)
     (hop : ∀ r < R, ∀ x : Fin (len val),
       (TableTerm.get val (.lit x)).Safe len w
@@ -166,11 +166,11 @@ theorem stagesSafe_doubleStage {L steps registers : ℕ} (hne : val ≠ ptr)
       · exact hregisters
 
 /-- For two distinct tables of length `N` with indices fitting a word, a minimum round
-uses at most `N + N` lanes with terms bounded by 20 steps and 3 registers. Only the
+uses at most `N + N` lanes with terms bounded by 14 steps and 3 registers. Only the
 pointers need to stay in range. -/
 theorem stagesSafe_doubleStage_min {L steps registers : ℕ} (hne : val ≠ ptr)
     (hval : len val = N) (hptr : len ptr = N) (hL : N + N ≤ L) (hN : N ≤ 2 ^ w)
-    (hsteps : 20 ≤ steps) (hregisters : 3 ≤ registers) {ρ : ι → ℕ → ℕ}
+    (hsteps : 14 ≤ steps) (hregisters : 3 ≤ registers) {ρ : ι → ℕ → ℕ}
     (hρ : ∀ x < N, ρ ptr x < N) (R : ℕ) :
     StagesSafe w L steps registers ρ
       (List.replicate R (doubleStage len TableTerm.min val ptr)) :=
