@@ -2,7 +2,8 @@
 """Add a pull request to the merge queue at exactly the approved head.
 
 Usage: python3 scripts/queue_pr.py PR SHA [--wait MINUTES] [--hold-hubs | --allow-hub]
-                                   [--reviewer ID] [--jump] [--repo OWNER/NAME]
+                                   [--reviewer ID] [--after-ejection REASON] [--jump]
+                                   [--repo OWNER/NAME]
 
 This is the queueing half of approve-and-queue (AGENTS.md, "Approve and queue"). It refuses
 unless the pull request is open, not a draft, based on `main`, has head SHA, and merges cleanly
@@ -83,6 +84,10 @@ newer than the head's commit date when current `main` is not already an ancestor
 catches the common mistake of queueing a stacked PR before it merges `main`;
 `scripts/check_restack.py` is what verifies a restacked head.
 
+It also refuses to requeue a head whose latest merge-queue removal event has reason `failed_checks`
+when no new commit or force-push has reached the PR head since that ejection (#23188), unless
+`--after-ejection REASON` is explicitly passed for an unrelated queue failure (which prints REASON).
+
 Exit status: 0 when the PR is queued (or already was), 1 when it is refused or the check is still
 running, 2 on a `gh` error. Requires an authenticated `gh` with write access to the repository.
 """
@@ -144,7 +149,17 @@ query($owner: String!, $name: String!, $number: Int!) {
           ... on AutomaticBaseChangeSucceededEvent { createdAt }
         }
       }
-      commits(last: 1) { nodes { commit { id oid committedDate
+      mergeQueueRemovals: timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes {
+          ... on RemovedFromMergeQueueEvent { createdAt reason }
+        }
+      }
+      headForcePushes: timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
+        nodes {
+          ... on HeadRefForcePushedEvent { createdAt afterCommit { oid } }
+        }
+      }
+      commits(last: 1) { nodes { commit { id oid committedDate pushedDate
         statusCheckRollup { contexts(first: 100) {
           nodes {
             ... on CheckRun { name status conclusion startedAt checkSuite { app { databaseId } } }
@@ -452,7 +467,37 @@ def failed_other_checks(pr: dict) -> list[str]:
     })
 
 
-def assess(pr: dict, sha: str) -> tuple[str, list[str]]:
+def failed_checks_ejection(pr: dict, sha: str) -> str | None:
+    """Return the ISO timestamp if the latest merge-queue removal was `failed_checks` and no new
+    commit or force-push has reached the PR head since then; otherwise None."""
+    removals = ((pr.get("mergeQueueRemovals") or {}).get("nodes")) or []
+    if not removals or not isinstance(removals[-1], dict):
+        return None
+    latest = removals[-1]
+    reason = str(latest.get("reason") or "").strip().lower()
+    ejected_at = latest.get("createdAt")
+    if reason != "failed_checks" or not isinstance(ejected_at, str) or not ejected_at:
+        return None
+    commits = ((pr.get("commits") or {}).get("nodes")) or []
+    commit = (commits[0] or {}).get("commit") if commits and isinstance(commits[0], dict) else {}
+    if isinstance(commit, dict):
+        committed = commit.get("committedDate")
+        if isinstance(committed, str) and committed > ejected_at:
+            return None
+        pushed = commit.get("pushedDate")
+        if isinstance(pushed, str) and pushed > ejected_at:
+            return None
+    force_pushes = ((pr.get("headForcePushes") or {}).get("nodes")) or []
+    if force_pushes and isinstance(force_pushes[-1], dict):
+        fp = force_pushes[-1]
+        fp_at = fp.get("createdAt")
+        fp_oid = ((fp.get("afterCommit") or {}).get("oid")) if isinstance(fp.get("afterCommit"), dict) else None
+        if isinstance(fp_at, str) and fp_at > ejected_at and isinstance(fp_oid, str) and fp_oid == sha:
+            return None
+    return ejected_at
+
+
+def assess(pr: dict, sha: str, *, after_ejection: str | None = None) -> tuple[str, list[str]]:
     """`queued`, `ready`, `pending` or `refused`, with reasons for a refusal or wait."""
     if pr["state"] != "OPEN":
         return "refused", [f"the pull request is {pr['state'].lower()}"]
@@ -465,6 +510,13 @@ def assess(pr: dict, sha: str) -> tuple[str, list[str]]:
     if not commits or commits[0]["commit"]["oid"] != sha:
         return "refused", ["GitHub's latest commit for it is not the approved head; retry shortly"]
     reasons = []
+    if after_ejection is None and (ejected_at := failed_checks_ejection(pr, sha)) is not None:
+        reasons.append(
+            f"the merge queue ejected this head for failing checks at {ejected_at} and no new "
+            "commit has reached the PR since then; merge `main` or fix the head and wait for "
+            "green checks (or pass `--after-ejection REASON` if the ejection was an unrelated "
+            "queue failure)"
+        )
     retargets = [e["createdAt"] for e in pr["timelineItems"]["nodes"] if e.get("createdAt")]
     if (retargets and retargets[-1] > commits[0]["commit"]["committedDate"]
             and not pr.get("baseIsAncestor")):
@@ -523,8 +575,8 @@ VERDICT_LINE = re.compile(r"\*\*(APPROVE|REQUEST_CHANGES)\*\* at `?([0-9a-f]{7,4
 CLAIM_LEASE = datetime.timedelta(minutes=45)  # the longest lease a claim line can hold
 RECORD_LINES = (("HOLD", HOLD_LINE), ("HOLD-RELEASED", RELEASE_LINE), ("CLAIM", CLAIM_LINE),
                 ("CLAIM-RELEASED", CLAIM_RELEASE_LINE))
-# `owner=maintainer` names Samuel, and so does his GitHub login. Either word releases his hold, but
-# only in a post from his own account: any account can type the word.
+# `owner=maintainer` names Samuel, and so does their GitHub login. Either word releases their hold,
+# but only in a post from their own account: any account can type the word.
 MAINTAINER_LOGIN = "SamuelSchlesinger"
 MAINTAINER_IDS = frozenset({"maintainer", MAINTAINER_LOGIN})
 # Repo-installed review GitHub Apps whose CLAIM/HOLD/verdict records count
@@ -1677,11 +1729,16 @@ def main(argv: list[str] | None = None) -> int:
     hubs.add_argument("--allow-hub", action="store_true",
                       help=f"enqueue a hub PR even when more than {HUB_PACING_DEPTH} entries are "
                            "ahead (default: refuse when it adds >= 500 modules to their rebuilds)")
+    parser.add_argument("--after-ejection", metavar="REASON",
+                        help="allow requeueing a head ejected for failed_checks when the ejection "
+                             "was unrelated to this PR; prints REASON")
     parser.add_argument("--jump", action="store_true",
                         help="enqueue at the front of the queue; only for the PR that holds a "
                              "queue freeze (scripts/queue_freeze.py)")
     parser.add_argument("--repo", default=REPO, help=f"OWNER/NAME (default {REPO})")
     args = parser.parse_args(argv)
+    if args.after_ejection is not None and not args.after_ejection.strip():
+        parser.error("--after-ejection requires a non-empty reason")
     if not re.fullmatch(r"[0-9a-f]{40}", args.sha):
         parser.error("SHA must be the full 40-character commit hash")
     if not re.fullmatch(r"[^/\s]+/[^/\s]+", args.repo):
@@ -1698,7 +1755,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while True:
             pr = fetch_pr(owner, name, args.pr)
-            status, reasons = assess(pr, args.sha)
+            status, reasons = assess(pr, args.sha, after_ejection=args.after_ejection)
             if status != "pending":
                 break
             if pr["mergeable"] == "UNKNOWN" and retries > 0:
@@ -1725,6 +1782,9 @@ def main(argv: list[str] | None = None) -> int:
             verb = "not queued yet" if status == "pending" else "not queued"
             print(f"#{args.pr} {verb}: " + "; ".join(reasons) + ".")
             return 1
+        if args.after_ejection is not None and (ejected_at := failed_checks_ejection(pr, args.sha)) is not None:
+            print(f"Override: requeueing #{args.pr} after failed_checks ejection at {ejected_at} "
+                  f"(--after-ejection: {args.after_ejection.strip()}).")
 
         def snapshot_before_replay() -> None:
             nonlocal discussion
