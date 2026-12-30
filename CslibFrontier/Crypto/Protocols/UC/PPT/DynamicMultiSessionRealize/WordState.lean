@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 public import CslibFrontier.Crypto.Protocols.UC.PPT.DynamicMultiSessionWrap
 public import CslibFrontier.Foundations.Data.List.LookupUpdate
@@ -15,8 +16,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.LookupUpdate
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
+import CslibFrontier.Crypto.Protocols.UC.DynamicMultiSessionConcrete
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
@@ -82,7 +83,9 @@ reply-retaining strict-PPT adversaries are admitted; unresolved scope tracked un
   `Cslib.Crypto.Protocols.UC.exec_compSim_dynHybridSimWord`: exact program-level `exec` equalities
   against `composeDyn` and `dynHybridSim`.
 * `Cslib.Crypto.Protocols.UC.composeDynWord_polyBounded`,
-  `Cslib.Crypto.Protocols.UC.dynHybridSimWord_polyBounded`: polynomial call-budget preservation.
+  `Cslib.Crypto.Protocols.UC.dynHybridSimWord_polyBounded`,
+  `Cslib.Crypto.Protocols.UC.dynHybridSimWord_isExtQueryBounded`: polynomial call-budget and
+  external-query budget preservation.
 * `Cslib.Crypto.Protocols.UC.Machine.IsReplyBounded.composeDyn`,
   `Cslib.Crypto.Protocols.UC.Machine.IsReplyBounded.composeDynWord`,
   `Cslib.Crypto.Protocols.UC.Machine.IsReplyBounded.dynHybridSim`,
@@ -1104,6 +1107,16 @@ theorem dynHybridSimWord_polyBounded [DecidableEq SID]
   Machine.IsBounded.of_map_state (M₂ := dynHybridSim S κ C)
     (dynHybridSim_polyBounded hS κ C)
     (fun (t : List (SID × (S κ C).State)) sid => t.lookup sid) rfl
+    (dynHybridSimWordMachine_handle_map_state (S κ C))
+
+/-- `dynHybridSimWord` keeps the external-query budget `max tS 1` of
+`dynHybridSim_isExtQueryBounded`. -/
+theorem dynHybridSimWord_isExtQueryBounded [DecidableEq SID] {κ tS : ℕ} {C : Finset (Fin n)}
+    (hS : (S κ C).IsExtQueryBounded tS) :
+    (dynHybridSimWord (SID := SID) (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR)
+      S κ C).IsExtQueryBounded (max tS 1) :=
+  (dynHybridSim_isExtQueryBounded hS).of_map_state
+    (fun (t : List (SID × (S κ C).State)) sid => t.lookup sid)
     (dynHybridSimWordMachine_handle_map_state (S κ C))
 
 private noncomputable def dynSubNetPortMap (dSID : Decoder encSID)

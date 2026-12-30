@@ -582,7 +582,7 @@ noncomputable def stringOTDisjointCheckEnv (κ : ℕ) :
   return disjointCipher (3 * κ + 9) r
 
 /-- `UCTest` pairing `C = {1}` with `stringOTDisjointCheckEnv κ`. -/
-noncomputable def stringOTDisjointCheckTest (κ : ℕ) (z : List Bool) :
+@[expose] noncomputable def stringOTDisjointCheckTest (κ : ℕ) (z : List Bool) :
     UCTest 2 (OTInput (List Bool)) (OTOutput (List Bool))
       (RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
       (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR) :=
@@ -600,7 +600,7 @@ noncomputable def stringOTDisjointExtractEnv (κ : ℕ) :
   return otGuessMatch m0 m1 res
 
 /-- `UCTest` pairing `C = {1}` with `stringOTDisjointExtractEnv κ`. -/
-noncomputable def stringOTDisjointExtractTest (κ : ℕ) (z : List Bool) :
+@[expose] noncomputable def stringOTDisjointExtractTest (κ : ℕ) (z : List Bool) :
     UCTest 2 (OTInput (List Bool)) (OTOutput (List Bool))
       (RoutedNetQ 2 (OTInput (List Bool)) StringOTCompNetQ)
       (RoutedNetR (OTOutput (List Bool)) StringOTCompNetR) :=

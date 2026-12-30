@@ -43,9 +43,10 @@ import CslibFrontier.Foundations.Data.List.Lookup
 * `Cslib.ForMathlib.List.lookup_upsertAssoc`,
   `Cslib.ForMathlib.List.lookup_upsertAssoc_eq_functionUpdate`: pointwise lookup law and
   `Function.update` bridge for `upsertAssoc`.
-* `Cslib.ForMathlib.List.lookup_map_pair`, `Cslib.ForMathlib.List.lookup_map_const`,
-  `Cslib.ForMathlib.List.lookup_fill`: key-dependent value projection, constant-value association
-  list lookup, and missing-key range fill lookup.
+* `Cslib.ForMathlib.List.lookup_map_pair`, `Cslib.ForMathlib.List.lookup_map_prodMk`,
+  `Cslib.ForMathlib.List.lookup_map_const`, `Cslib.ForMathlib.List.lookup_fill`: key-dependent value
+  projection, tabulated and constant-value association list lookup, and missing-key range fill
+  lookup.
 * `Cslib.ForMathlib.List.map_pair_upsertAssoc`, `Cslib.ForMathlib.List.map_upsertAssoc`:
   key-dependent and value-only projections commute with `upsertAssoc`.
 * `Cslib.ForMathlib.List.mem_upsertAssoc_cases`: membership in `upsertAssoc k v xs` is either
@@ -232,15 +233,22 @@ theorem Cslib.ForMathlib.List.lookup_map_pair {α β γ : Type*} [BEq α] [Lawfu
     · simp only [ih]
     · simp only [beq_iff_eq.mp h, Option.map_some]
 
-/-- Looking up `k` in a constant-value association list `ks.map (·, d)` returns `some d` if and
-only if `k ∈ ks`. -/
-theorem Cslib.ForMathlib.List.lookup_map_const {α β : Type*} [BEq α] [LawfulBEq α]
-    (ks : List α) (d : β) (k : α) :
-    (ks.map fun j => (j, d)).lookup k = if k ∈ ks then some d else none := by
+/-- Looking up `k` in the association list `ks.map fun j => (j, f j)` tabulating `f` on `ks` returns
+`some (f k)` if `k ∈ ks` and `none` otherwise. -/
+theorem Cslib.ForMathlib.List.lookup_map_prodMk {α β : Type*} [BEq α] [LawfulBEq α]
+    (ks : List α) (f : α → β) (k : α) :
+    (ks.map fun j => (j, f j)).lookup k = if k ∈ ks then some (f k) else none := by
   classical
   induction ks with
   | nil => rfl
   | cons hd tl ih => by_cases h : k = hd <;> simp [List.lookup_cons_eq_ite, h, ih]
+
+/-- Looking up `k` in a constant-value association list `ks.map (·, d)` returns `some d` if and
+only if `k ∈ ks`. -/
+theorem Cslib.ForMathlib.List.lookup_map_const {α β : Type*} [BEq α] [LawfulBEq α]
+    (ks : List α) (d : β) (k : α) :
+    (ks.map fun j => (j, d)).lookup k = if k ∈ ks then some d else none :=
+  lookup_map_prodMk ks (fun _ => d) k
 
 /-- Looking up `sid` in an association list `l` prepended with default `(j, d)` for every missing
 key `j < m` returns `some d` when `sid < m` and `l.lookup sid` is `none`, and `l.lookup sid`
