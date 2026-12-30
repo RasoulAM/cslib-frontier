@@ -36,7 +36,8 @@ Instantiates the generic baby-step/giant-step (BSGS) evaluator
 
 All results are deterministic algebraic identities and worst-case base-`2 ^ b` gadget `ℓ_∞` noise
 bounds. Runtime cost certificates, probabilistic/sub-Gaussian noise bounds, modulus switching,
-RNS variants, and security reductions are out of scope.
+RNS variants, and security reductions are out of scope. The unfolding equation `bgvPolyEvalBSGS_eq`
+exposes the `polyEvalBSGSWith` body to `module` callers.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -83,6 +84,16 @@ def bgvPolyEvalBSGS {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
     (fun x y => materializeCiphertext (x + y))
     (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
     bgvScalarMul 0 ⟨0, 1⟩ k r cs ct
+
+/-- Unfolding equation exposing the `polyEvalBSGSWith` body of `bgvPolyEvalBSGS`. -/
+theorem bgvPolyEvalBSGS_eq {d q : ℕ} (b ℓ : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (k r : ℕ) (cs : ℕ → ℤ) (ct : Ciphertext d q) :
+    bgvPolyEvalBSGS b ℓ rlk k r cs ct =
+      polyEvalBSGSWith
+        (fun x y => materializeCiphertext (x + y))
+        (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
+        bgvScalarMul 0 ⟨0, 1⟩ k r cs ct := by
+  rfl
 
 /-- Evaluating `bgvPolyEvalBSGS` at baby-step width `k = 0` immediately returns `0`. -/
 @[simp]

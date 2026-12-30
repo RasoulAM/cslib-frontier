@@ -11,7 +11,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.PolyTime.ZMod.ModulusSwitch
 import CslibFrontier.Foundations.Data.Nat.Radix.Digit
@@ -103,9 +102,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_blindRotateResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_pbsResidues`:
   uniform polynomial-time Turing machine witnesses.
-* `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`,
-  `Cslib.Crypto.RLWE.TFHE.encCtResidues_length_le_of_bounds`:
-  length and residue-bound invariants for polynomial-time blind-rotation folds.
+* `Cslib.Crypto.RLWE.TFHE.rgswExternalProductResidues_bounds`:
+  length and residue-bound invariant for polynomial-time blind-rotation folds.
 
 ## References
 
@@ -737,21 +735,6 @@ theorem computableInPolyTime_lweKeySwitchResidues {α : Type} {enc : α ↪ List
       enc encLWECtResidues := by
   unfold lweKeySwitchResidues
   realize_ppt
-
-/-- Encoded-length bound for an RLWE ciphertext accumulator with both coordinate lists of length at
-most `d` and every residue strictly below `q` (which forces `acc = ([], [])` when `q = 0`). -/
-theorem encCtResidues_length_le_of_bounds (d q : ℕ) (acc : List ℕ × List ℕ)
-    (hinv : acc.1.length ≤ d ∧ acc.2.length ≤ d ∧
-      (∀ r ∈ acc.1, r < q) ∧ (∀ r ∈ acc.2, r < q)) :
-    (encCtResidues acc).length ≤ 3 * (d * (2 * (encNat q).length + 1)) + 1 := by
-  have h1 := length_encList_le_mul encNat hinv.1 fun _ hr =>
-    length_encNat_mono (hinv.2.2.1 _ hr).le
-  have h2 := length_encList_le_mul encNat hinv.2.1 fun _ hr =>
-    length_encNat_mono (hinv.2.2.2 _ hr).le
-  have hprod : (encCtResidues acc).length ≤
-      2 * (encList encNat acc.1).length + 1 + (encList encNat acc.2).length := by
-    simp [encCtResidues, encProd_apply, List.length_append, length_delimit]
-  linarith
 
 /-- `blindRotateAccWithResidues` is computable in polynomial time with unary `d` and binary `q`,
 `b`, given a polynomial-time, bound-preserving CMux step `cmux`. -/

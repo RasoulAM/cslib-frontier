@@ -581,11 +581,6 @@ private theorem rnsBasis_list_prod {k : ℕ} (B : RNSBasis k) :
   rw [List.prod_ofFn]
   rfl
 
-private theorem ctResidues_zero_eq_replicate {d q : ℕ} :
-    (List.replicate d 0, List.replicate d 0) = ctResidues (0 : Ciphertext d q) := by
-  simp only [ctResidues, Ciphertext.mask_zero, Ciphertext.body_zero, Negacyclic.coeffs_zero,
-    polyResidues_zero]
-
 /-- `hybridKeySwitchWithResidues` agrees with `hybridKeySwitchWith` on canonical residue lists
 for every nonzero `Q`, guarding `Nat.Coprime t P` on
 `d ≠ 0 → Q ≠ 1 → P ≠ 0 → ℓ ≠ 0 → ¬ Q * P ∣ t →`. -/
@@ -760,7 +755,7 @@ theorem rnsHybridKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k)
       (rnsDigitDecomp B ct.mask) ksk ct
   · simp only [rnsHybridKeySwitchResidues, rnsBasis_list_prod B,
       show Nat.gcd t B.Q ≠ 1 from hcopQ, ↓reduceIte, rnsHybridKeySwitch]
-    exact ctResidues_zero_eq_replicate
+    exact ctResidues_zero.symm
 
 /-- `rnsHybridRelinResidues` agrees with `rnsHybridRelin` on canonical residue lists, including the
 `¬ Nat.Coprime t B.Q` fail-closed `0` branch, and guarding `Nat.Coprime t P` on
@@ -782,7 +777,7 @@ theorem rnsHybridRelinResidues_eq {k d t P : ℕ} (B : RNSBasis k)
     simpa only [ctResidues, Negacyclic.coeffs_neg, Negacyclic.coeffs_zero] using h1
   · simp only [rnsHybridRelinResidues, rnsBasis_list_prod B, show Nat.gcd t B.Q ≠ 1 from hcopQ,
       ↓reduceIte, rnsHybridRelin]
-    exact ctResidues_zero_eq_replicate
+    exact ctResidues_zero.symm
 
 /-- `rnsHybridAutomorphKeySwitchResidues` agrees with `rnsHybridAutomorphKeySwitch` on canonical
 residue lists, including the `¬ Nat.Coprime t B.Q` fail-closed `0` branch, and guarding
@@ -813,7 +808,7 @@ theorem rnsHybridAutomorphKeySwitchResidues_eq {k d t P : ℕ} (B : RNSBasis k) 
   · simp only [rnsHybridAutomorphKeySwitchResidues, rnsHybridKeySwitchResidues,
       rnsBasis_list_prod B, show Nat.gcd t B.Q ≠ 1 from hcopQ, ↓reduceIte,
       rnsHybridAutomorphKeySwitch]
-    exact ctResidues_zero_eq_replicate
+    exact ctResidues_zero.symm
 
 /-! ### 5. Uniform Polynomial-Time Turing Machine Certificates -/
 
