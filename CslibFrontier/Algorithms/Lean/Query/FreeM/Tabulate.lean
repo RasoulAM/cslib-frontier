@@ -30,9 +30,12 @@ map.
 
 * `Cslib.FreeM.tabulate`, `Cslib.FreeM.tabulateMatrix`, `Cslib.FreeM.tabulateList`: run a family
   of programs in order.
+* `Cslib.FreeM.tabulateImpl`: array-backed compiled implementation of `Cslib.FreeM.tabulate`.
 
 ## Main results
 
+* `Cslib.FreeM.tabulate_eq_tabulateImpl`: `@[csimp]` equality replacing `Cslib.FreeM.tabulate`
+  with `Cslib.FreeM.tabulateImpl`.
 * `Cslib.FreeM.eval_tabulate`, `Cslib.FreeM.cost_tabulate`, `Cslib.FreeM.eval_tabulateMatrix`,
   `Cslib.FreeM.cost_tabulateMatrix`, `Cslib.FreeM.eval_tabulateList`,
   `Cslib.FreeM.cost_tabulateList`: value and cost of a tabulation.
@@ -70,6 +73,82 @@ theorem cost_tabulate {T : Type} [AddCommMonoid T] (oracle : {ι : Type} → Q �
   | n + 1, f => by
     simp only [tabulate, cost_bind, cost_pure, add_zero, cost_tabulate oracle weight n,
       Fin.sum_univ_succ]
+
+private def tabulateGo (n : ℕ) (f : Fin n → FreeM Q α) :
+    (k d : ℕ) → k + d = n → (acc : Array α) → acc.size = k → FreeM Q (Fin n → α)
+  | _, 0, hkd, acc, hsize => pure fun i => acc[i.val]'(by omega)
+  | k, d + 1, hkd, acc, hsize =>
+    match f ⟨k, by omega⟩ with
+    | .pure a =>
+      tabulateGo n f (k + 1) d (by omega) (acc.push a) (by rw [Array.size_push, hsize])
+    | .liftBind op cont =>
+      .liftBind op fun z =>
+        (cont z).bind fun a =>
+          tabulateGo n f (k + 1) d (by omega) (acc.push a) (by rw [Array.size_push, hsize])
+
+/-- Array-backed compiled implementation of `Cslib.FreeM.tabulate`, indexing `f` directly without
+shift-closure chains and serving lookups in `O(1)` array reads. -/
+def tabulateImpl (n : ℕ) (f : Fin n → FreeM Q α) : FreeM Q (Fin n → α) :=
+  tabulateGo n f 0 n (Nat.zero_add n) (Array.emptyWithCapacity n) rfl
+
+private theorem tabulateGo_eq (n : ℕ) (f : Fin n → FreeM Q α) :
+    ∀ (d k : ℕ) (hkd : k + d = n) (acc : Array α) (hsize : acc.size = k),
+      tabulateGo n f k d hkd acc hsize =
+        (tabulate d fun i => f ⟨k + i.val, by omega⟩) >>= fun rest =>
+          pure fun j =>
+            if h : j.val < k then acc[j.val]'(by omega) else rest ⟨j.val - k, by omega⟩
+  | 0, k, hkd, acc, hsize => by
+    simp only [tabulateGo, tabulate, LawfulMonad.pure_bind]
+    congr 1
+    funext j
+    rw [dite_eq_left (by omega)]
+  | d + 1, k, hkd, acc, hsize => by
+    have hstep : tabulateGo n f k (d + 1) hkd acc hsize =
+        (f ⟨k, by omega⟩) >>= fun a =>
+          tabulateGo n f (k + 1) d (by omega) (acc.push a) (by rw [Array.size_push, hsize]) := by
+      rw [tabulateGo]
+      cases f ⟨k, by omega⟩ <;> rfl
+    rw [hstep]
+    simp only [tabulate, LawfulMonad.bind_assoc, LawfulMonad.pure_bind]
+    have h0 : (⟨k, by omega⟩ : Fin n) = ⟨k + 0, by omega⟩ := Fin.ext (Nat.add_zero k).symm
+    rw [h0]
+    congr 1
+    funext a
+    rw [tabulateGo_eq n f d (k + 1) (by omega) (acc.push a) (by rw [Array.size_push, hsize])]
+    have hfn : (fun i : Fin d => f ⟨k + 1 + i.val, by omega⟩) =
+        (fun i : Fin d => f ⟨k + (i.val + 1), by omega⟩) :=
+      funext fun i => congrArg f (Fin.ext (Nat.add_right_comm k 1 i.val))
+    rw [hfn]
+    congr 1
+    funext rest
+    congr 1
+    funext j
+    by_cases hlt : j.val < k
+    · rw [dite_eq_left hlt, dite_eq_left (by omega), Array.getElem_push_lt (by omega)]
+    · by_cases heq : j.val = k
+      · rw [dite_eq_right hlt, dite_eq_left (by omega)]
+        have hzero : (⟨j.val - k, by omega⟩ : Fin (d + 1)) = 0 :=
+          Fin.ext (heq ▸ Nat.sub_self k)
+        rw [hzero, Fin.cons_zero]
+        have hidx : j.val = acc.size := by omega
+        simp only [hidx, Array.getElem_push_eq]
+      · rw [dite_eq_right hlt, dite_eq_right (by omega)]
+        have hsucc : (⟨j.val - k, by omega⟩ : Fin (d + 1)) =
+            Fin.succ ⟨j.val - (k + 1), by omega⟩ := by
+          apply Fin.ext
+          change j.val - k = j.val - (k + 1) + 1
+          omega
+        rw [hsucc, Fin.cons_succ]
+
+/-- Unconditional `@[csimp]` replacement of `Cslib.FreeM.tabulate` by the array-backed
+implementation `Cslib.FreeM.tabulateImpl`. -/
+@[csimp] theorem tabulate_eq_tabulateImpl : @tabulate = @tabulateImpl := by
+  funext Q α n f
+  rw [tabulateImpl, tabulateGo_eq]
+  have hfn : (fun i : Fin n => f ⟨0 + i.val, by omega⟩) = f :=
+    funext fun i => congrArg f (Fin.ext (Nat.zero_add i.val))
+  rw [hfn]
+  exact (_root_.bind_pure (tabulate n f)).symm
 
 /-- Run the entry programs `f i j` of an `n × p` matrix in row-major order and collect the
 resulting matrix. -/

@@ -19,8 +19,16 @@ This module implements Step 3 of [Roth2006], §6.6, Figure 6.2, p. 195, from the
 of the locator `Λ` and evaluator `Ω` (Roth's `Γ`). For each code locator we use one Horner
 pass at its inverse to evaluate both polynomials and the formal derivative of `Λ`.
 
+## Main definitions
+
+* `Cslib.Query.forney`: field-query program for Step 3 of [Roth2006], Figure 6.2.
+* `Cslib.Query.forneyImpl`: compiled implementation of `Cslib.Query.forney` using direct
+  degree-indexed, right-nested Horner accumulation.
+
 ## Main results
 
+* `Cslib.Query.forney_eq_forneyImpl`: `@[csimp]` equality replacing `Cslib.Query.forney`
+  with `Cslib.Query.forneyImpl`.
 * `Cslib.Query.eval_forney` gives the error-word formula under the honest oracle.
 * `Cslib.Query.countQueries_forney_le` bounds the field queries for all `n` positions by
   `n * (12 * L)`. Taking `L = |J|` gives the order of growth on p. 196 for this stage,
@@ -94,6 +102,38 @@ private theorem countQueries_forneyHorner [Zero F] (oracle : {ι : Type} → Fie
       FreeM.countQueries_pure]
     omega
 
+private def forneyHornerLoop [Zero F] (x : F) (a b : ℕ → F) :
+    ℕ → ForneyValues F → FreeM (FieldQuery F) (ForneyValues F)
+  | 0, r => pure r
+  | k + 1, r => do
+    let y ← doAdd (← doMul r.locator x) (a k)
+    let d ← doAdd (← doMul r.slope x) r.locator
+    let z ← doAdd (← doMul r.evaluator x) (b k)
+    forneyHornerLoop x a b k ⟨y, d, z⟩
+
+private theorem forneyHorner_bind_loop [Zero F] (x : F) (a b : ℕ → F) :
+    ∀ (L off : ℕ),
+      (forneyHorner x L (fun i => a (i + off)) (fun i => b (i + off))) >>=
+          forneyHornerLoop x a b off =
+        forneyHornerLoop x a b (L + off) ⟨a (L + off), 0, 0⟩
+  | 0, off => by
+    simp only [forneyHorner, LawfulMonad.pure_bind, Nat.zero_add]
+  | L + 1, off => by
+    simp only [forneyHorner, LawfulMonad.bind_assoc, LawfulMonad.pure_bind, Nat.zero_add]
+    have ha : (fun i => a (i + 1 + off)) = (fun i => a (i + (off + 1))) :=
+      funext fun i => congrArg a ((Nat.add_right_comm i 1 off).trans (Nat.add_assoc i off 1))
+    have hb : (fun i => b (i + 1 + off)) = (fun i => b (i + (off + 1))) :=
+      funext fun i => congrArg b ((Nat.add_right_comm i 1 off).trans (Nat.add_assoc i off 1))
+    have hstep :
+        (fun r : ForneyValues F => do
+          let y ← doAdd (← doMul r.locator x) (a off)
+          let d ← doAdd (← doMul r.slope x) r.locator
+          let z ← doAdd (← doMul r.evaluator x) (b off)
+          forneyHornerLoop x a b off ⟨y, d, z⟩) =
+        forneyHornerLoop x a b (off + 1) := rfl
+    rw [ha, hb, hstep, forneyHorner_bind_loop x a b L (off + 1), Nat.add_assoc,
+      Nat.add_comm 1 off, ← Nat.add_assoc]
+
 /-- Forney's output step for locators `loc`, column multipliers `v`, locator coefficients
 `a 0, …, a L` and evaluator coefficients `b 0, …, b (L - 1)`, in increasing degree order.
 When `L = 0` the evaluator has no coefficients and the output is the zero word. -/
@@ -109,6 +149,31 @@ def forney [Zero F] [DecidableEq F] (L : ℕ) (loc v : Fin n → F) (a b : ℕ �
         doMul num (← doInv den)
       else
         return 0
+
+/-- Compiled implementation of `Cslib.Query.forney` using direct degree-indexed, right-nested
+Horner accumulation without shift-closure nesting. -/
+def forneyImpl [Zero F] [DecidableEq F] (L : ℕ) (loc v : Fin n → F) (a b : ℕ → F) :
+    FreeM (FieldQuery F) (Fin n → F) :=
+  if L = 0 then pure (fun _ => 0) else
+    FreeM.tabulate n fun i => do
+      let x ← doInv (loc i)
+      let r ← forneyHornerLoop x a b L ⟨a L, 0, 0⟩
+      if r.locator = 0 then
+        let num ← doMul (← doSub 0 (loc i)) r.evaluator
+        let den ← doMul (v i) r.slope
+        doMul num (← doInv den)
+      else
+        return 0
+
+/-- Unconditional `@[csimp]` replacement of `Cslib.Query.forney` by the direct-indexed
+compiled implementation `Cslib.Query.forneyImpl`. -/
+@[csimp] theorem forney_eq_forneyImpl : @forney = @forneyImpl := by
+  funext F n instZ instDec L loc v a b
+  unfold forney forneyImpl
+  have hhorner (x : F) : forneyHorner x L a b = forneyHornerLoop x a b L ⟨a L, 0, 0⟩ := by
+    simpa only [Nat.add_zero, forneyHornerLoop, _root_.bind_pure] using
+      forneyHorner_bind_loop x a b L 0
+  simp only [hhorner]
 
 /-- The honest oracle computes the piecewise formula of [Roth2006], Figure 6.2, Step 3.
 For arbitrary inputs the formula uses Lean's totalized inversion, including `0⁻¹ = 0`. -/
