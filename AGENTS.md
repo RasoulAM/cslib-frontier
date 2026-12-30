@@ -212,8 +212,9 @@ Lake discovers `CslibFrontier/`, `CslibFrontierResults/`, and `CslibFrontierTest
 Mirror cslib paths/namespaces (`Turing`, `Cslib.*`, `Cslib.ForMathlib.*`; `check_root_namespaces.py`);
 use [file template](policy/build-and-files.md#file-rules) (`module`, `-- upstream:`, Apache header);
 publicly import `CslibFrontier.Init`; search upstream first; bit strings in `Cslib.BitString`
-(`+`, `^^`); `references.bib` key order (`check_hygiene.py`); subtree `AGENTS.md` ≤4 KB (author
-aid only, never review criteria).
+(`+`, `^^`); put new citations and source notes in flat shards (`bib/<area>.bib`,
+`manual/sources/<area>.md`) in key order (`check_hygiene.py`, `check_bib_sources.py`); subtree
+`AGENTS.md` ≤4 KB (author aid only, never review criteria).
 
 ## Staying current with upstream
 

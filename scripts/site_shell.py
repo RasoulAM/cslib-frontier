@@ -2706,7 +2706,14 @@ def load_declaration_index(docs: Path) -> tuple[dict[str, str], dict[str, int]]:
 def load_bibliography_keys(docs: Path, repo: Path) -> set[str]:
     docs_bib = docs / "references.bib"
     if docs_bib.is_file():
-        return set(bib_loader.load_bibliography_keys(repo, bib_path=docs_bib, bib_dir=repo / "bib"))
+        shard_dir = repo / "bib"
+        return set(
+            bib_loader.load_bibliography_keys(
+                repo,
+                bib_path=docs_bib,
+                bib_dir=shard_dir if shard_dir.is_dir() else None,
+            )
+        )
     return set(bib_loader.load_bibliography_keys(repo))
 
 
