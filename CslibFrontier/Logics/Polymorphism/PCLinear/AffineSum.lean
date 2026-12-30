@@ -152,13 +152,13 @@ theorem isAbsFree_of_addCommGroup_sum {m : ℕ} [NeZero m]
     {β : Type u} [AddCommGroup β] {A : IdemAlg (wnuSig m) β}
     (hA : ∀ x : Fin m → β, A.op (wnuOp m) x = ∑ k : Fin m, x k) :
     A.IsAbsFree := by
-  rintro S ⟨r₀, hr₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
-  obtain ⟨y, hy⟩ : ∃ y : β, y ∉ S := by
-    by_contra hall
-    push Not at hall
-    exact hSneU (Set.eq_univ_of_forall hall)
   by_cases hm : 2 ≤ m
-  · have hM (a b c : β) (ha : a ∈ S) (hb : b ∈ S) (hc : c ∈ S) : a - b + c ∈ S :=
+  · rintro S ⟨r₀, hr₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
+    obtain ⟨y, hy⟩ : ∃ y : β, y ∉ S := by
+      by_contra hall
+      push Not at hall
+      exact hSneU (Set.eq_univ_of_forall hall)
+    have hM (a b c : β) (ha : a ∈ S) (hb : b ∈ S) (hc : c ∈ S) : a - b + c ∈ S :=
       let ⟨w, hw, heq⟩ := maltsev_mem_of_map_sum hm (f := id) hA hSsub ha hb hc; heq ▸ hw
     let H : AddSubgroup β := shiftAddSubgroup hM hr₀
     obtain ⟨c, hc⟩ := eval_eq_sum_nsmul_of_addCommGroup_sum hA t
@@ -174,10 +174,7 @@ theorem isAbsFree_of_addCommGroup_sum {m : ℕ} [NeZero m]
     exact hy <| add_sub_cancel r₀ y ▸
       mem_shiftAddSubgroup.mp (hsum_smul (y - r₀) ▸ H.sum_mem fun j _ => hc_mem j)
   · obtain rfl : m = 1 := by have := NeZero.pos m; omega
-    obtain ⟨i₀, hi₀⟩ := exists_var_eval_wnuSig_one A t
-    exact hy <| by
-      simpa only [hi₀, Function.update_self] using hSabs (Function.update (fun _ => r₀) i₀ y) i₀
-        (fun _ => trivial) fun i hij => by simpa only [Function.update_of_ne hij] using hr₀
+    exact isAbsFree_of_wnuSig_one A
 
 /-- Every coordinatewise-sum `wnuSig m` algebra of arity `m ≥ 2` on an `AddCommGroup` satisfies the
 WNU identity on `wnuTerm m` and therefore admits a Taylor term. -/

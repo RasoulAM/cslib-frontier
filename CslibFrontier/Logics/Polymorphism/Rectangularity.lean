@@ -167,22 +167,7 @@ theorem isCong_minLinearCong {m : ℕ} [NeZero m] {α : Type u} (A : IdemAlg (wn
 
 end
 
-/-! ### Internal linked-component and Taylor-product helpers -/
-
-/-- Every finite indexed direct product of idempotent algebras admitting Taylor terms admits a
-Taylor term (transporting `HasTaylorTerm.pi` along `Finite.equivFin`). -/
-theorem hasTaylorTerm_pi_of_finite {sig : AlgSig} {ι : Type u} [Finite ι]
-    {α : ι → Type v} (A : ∀ i, IdemAlg sig (α i)) (ht : ∀ i, (A i).HasTaylorTerm) :
-    (IdemAlg.pi A).HasTaylorTerm := by
-  obtain ⟨r, ⟨e⟩⟩ := Finite.exists_equiv_fin ι
-  obtain ⟨k, t, hT⟩ := HasTaylorTerm.pi (fun j => ht (e.symm j))
-  refine ⟨k, t, fun c => ?_⟩
-  obtain ⟨u, v, huv, heq⟩ := hT c
-  refine ⟨u, v, huv, fun x y => funext fun i => ?_⟩
-  obtain ⟨s, rfl⟩ := e.symm.surjective i
-  have h := congrFun (heq (fun j => x (e.symm j)) (fun j => y (e.symm j))) s
-  simpa only [IdemAlg.eval_pi, apply_ite (fun f : ∀ j, α j => f (e.symm s)),
-    apply_ite (fun f : ∀ j, α (e.symm j) => f s)] using h
+/-! ### Internal linked-component helpers -/
 
 /-- For any rectangular binary relation `Q`, membership propagates across `linkedRel Q`. -/
 theorem relPow_mem_of_rect_and_rel {γ δ : Type*} {Q : SetRel γ δ}
@@ -280,7 +265,7 @@ theorem isSubdirect_isLinked_restrict_linkedComp {γ δ : Type*} [Finite γ]
 /-- Any non-rectangular binary subalgebra `Q ⊆ γ × δ` between finite Taylor algebras yields an
 incident `a₀ : γ` whose linked component `C` and right image `D` are subalgebras with some
 `u ∈ D` omitting `(a₀, u)` and failing binary-absorption-freeness or central-freeness. -/
-theorem exists_linkedComp_abs_or_center {sig : AlgSig} {γ δ : Type*} [Finite γ] [Finite δ]
+public theorem exists_linkedComp_abs_or_center {sig : AlgSig} {γ δ : Type*} [Finite γ] [Finite δ]
     {A : IdemAlg sig γ} {B : IdemAlg sig δ} (htA : A.HasTaylorTerm) (htB : B.HasTaylorTerm)
     {Q : SetRel γ δ} (hQ : (A.prod B).IsSubalg Q)
     (hnot : ¬ ∀ (a₁ a₂ : γ) (b₁ b₂ : δ),
@@ -311,20 +296,6 @@ theorem exists_linkedComp_abs_or_center {sig : AlgSig} {γ δ : Type*} [Finite �
   exact ha₂b₂ (Set.eq_univ_iff_forall.mp hU (⟨a₂, linkedRel_refl Q a₂⟩, ⟨b₂, hb₂D⟩))
 
 /-! ### Internal hereditary absorption-freeness helpers -/
-
-/-- Absorption-freeness descends along every surjective `IdemAlg` homomorphism. -/
-theorem isAbsFree_of_surjHom {sig : AlgSig.{w}} {γ δ : Type*}
-    {A : IdemAlg sig γ} {B : IdemAlg sig δ} (f : γ → δ)
-    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → γ),
-      f (A.op g x) = B.op g (f ∘ x))
-    (hsurj : Function.Surjective f) (hA : A.IsAbsFree) :
-    B.IsAbsFree := by
-  rintro S ⟨b, hb⟩ hSneU ⟨k, t, hT⟩
-  obtain ⟨a, rfl⟩ := hsurj b
-  refine hA (f ⁻¹' S) ⟨a, hb⟩ (fun hU => hSneU (Set.eq_univ_of_forall fun y => ?_))
-    ⟨k, t, hT.preimage f hf⟩
-  obtain ⟨x, rfl⟩ := hsurj y
-  exact Set.eq_univ_iff_forall.mp hU x
 
 /-- Hereditary absorption-freeness descends along every surjective `IdemAlg` homomorphism. -/
 theorem isHereditarilyAbsFree_of_surjHom {sig : AlgSig.{w}} {γ : Type u} {δ : Type v}
@@ -380,7 +351,7 @@ theorem isHereditarilyAbsFree_prod {sig : AlgSig.{w}} {γ : Type u} {δ : Type v
     ⟨k, t, ht.preimage ι hι⟩
 
 /-- Finite indexed direct products preserve `IsHereditarilyAbsFree`. -/
-theorem isHereditarilyAbsFree_pi {sig : AlgSig} {ι : Type u} [Finite ι]
+public theorem isHereditarilyAbsFree_pi {sig : AlgSig} {ι : Type u} [Finite ι]
     {α : ι → Type v} (A : ∀ i, IdemAlg sig (α i))
     (hfree : ∀ i, (A i).IsHereditarilyAbsFree) :
     (IdemAlg.pi A).IsHereditarilyAbsFree := by

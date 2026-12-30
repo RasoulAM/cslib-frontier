@@ -49,6 +49,11 @@ No new public definitions; all algebraic predicates are reused from
 
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.not_isPolynomiallyComplete_of_wnuSig_one`: no nontrivial
+  algebra over the unary idempotent signature `wnuSig 1` is polynomially complete.
+* `Cslib.Logic.Polymorphism.IdemAlg.pc_oneEntry_closed_eq_univ`: in a polynomially complete
+  `wnuSig m` algebra, any nonempty subset closed under `wnuOp m` whenever at least one argument
+  belongs to it is all of `Set.univ`.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsPrimeLinearWNU.not_isPolynomiallyComplete`: no prime linear
   WNU algebra is polynomially complete.
 * `Cslib.Logic.Polymorphism.IdemAlg.eq_of_hom_sum_of_isPolynomiallyComplete`: every homomorphism
@@ -77,7 +82,7 @@ universe u v w
 
 /-- No nontrivial algebra over the unary idempotent signature `wnuSig 1` is polynomially complete
 (every unary term evaluates to either a variable or a constant). -/
-theorem not_isPolynomiallyComplete_of_wnuSig_one {γ : Type*} [Nontrivial γ]
+public theorem not_isPolynomiallyComplete_of_wnuSig_one {γ : Type*} [Nontrivial γ]
     {C : IdemAlg (wnuSig 1) γ} : ¬ C.IsPolynomiallyComplete := by
   classical
   intro hPC
@@ -225,7 +230,7 @@ theorem hom_prod_eq_or_inj_left {sig : AlgSig} {α β γ : Type*} [Finite β]
 
 /-- In a polynomially complete `wnuSig m` algebra, any nonempty subset `S` closed under `wnuOp m`
 whenever at least one argument belongs to `S` must be all of `Set.univ`. -/
-theorem pc_oneEntry_closed_eq_univ {m : ℕ} [NeZero m] {α : Type*}
+public theorem pc_oneEntry_closed_eq_univ {m : ℕ} [NeZero m] {α : Type*}
     {A : IdemAlg (wnuSig m) α} (hPC : A.IsPolynomiallyComplete)
     {S : Set α} (hSne : S.Nonempty)
     (hclosed : ∀ (x : Fin m → α) (l : Fin m), x l ∈ S → A.op (wnuOp m) x ∈ S) :

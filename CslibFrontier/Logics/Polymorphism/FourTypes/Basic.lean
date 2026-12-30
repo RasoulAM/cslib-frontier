@@ -52,6 +52,8 @@ Background algebraic definitions follow [Barto and Kozik][BartoKozik2012],
 
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_var_eval_wnuSig_one`: every formal term over the unary
   idempotent signature `wnuSig 1` evaluates as a variable projection.
+* `Cslib.Logic.Polymorphism.IdemAlg.isAbsFree_of_wnuSig_one`: every idempotent algebra over
+  `wnuSig 1` is absorption-free.
 * `Cslib.Logic.Polymorphism.IdemAlg.isSimple_of_isPolynomiallyComplete`: every polynomially
   complete idempotent algebra is simple.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsSpecialWNUTerm.quotAlg`: descent of special WNU terms to
@@ -139,6 +141,17 @@ theorem exists_var_eval_wnuSig_one {α κ : Type*} (A : IdemAlg (wnuSig 1) α)
     obtain ⟨i, hi⟩ := ih 0
     exact ⟨i, fun v => (congrArg (A.op ⟨rfl⟩) (funext fun j => Fin.eq_zero j ▸ hi v)).trans
       (A.op_idem _ _)⟩
+
+/-- Every `IdemAlg` over the unary idempotent signature `wnuSig 1` is absorption-free. -/
+theorem isAbsFree_of_wnuSig_one {α : Type*} (A : IdemAlg (wnuSig 1) α) :
+    A.IsAbsFree := by
+  rintro S ⟨r₀, hr₀⟩ hSneU ⟨k, t, _, _, _, hSabs⟩
+  obtain ⟨y, hy⟩ := Set.nonempty_compl.mpr hSneU
+  obtain ⟨i₀, hi₀⟩ := exists_var_eval_wnuSig_one A t
+  have hmem := hSabs (Function.update (fun _ => r₀) i₀ y) i₀ (fun _ => trivial) fun i hij => by
+    simpa only [Function.update_of_ne hij] using hr₀
+  rw [hi₀, Function.update_self] at hmem
+  exact hy hmem
 
 /-! ### Central subuniverses, polynomial completeness, and prime linear WNU -/
 

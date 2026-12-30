@@ -525,33 +525,23 @@ theorem MultiSortedCSP.isAbsorbingInBy_pathRel_image
       {a : J.domSet d x₀.val | a.val ∈ B} Set.univ) :
     (J.domWNUAlg d w hw_idem hpoly y).IsAbsorbingInBy t
       {b : J.domSet d y.val | ∃ a ∈ B, (a, b.val) ∈ pathRel d p} Set.univ := by
-  let A := J.domWNUAlg d w hw_idem hpoly x₀
-  let C := J.domWNUAlg d w hw_idem hpoly y
-  let R : Set (J.domSet d x₀.val × J.domSet d y.val) :=
+  let R : SetRel (J.domSet d x₀.val) (J.domSet d y.val) :=
     {q | (q.1.val, q.2.val) ∈ pathRel d p}
-  have hR : (A.prod C).IsSubalg R := isSubalg_pathRel_domWNUAlg hw_idem hpoly hp
+  have hR : ((J.domWNUAlg d w hw_idem hpoly x₀).prod
+      (J.domWNUAlg d w hw_idem hpoly y)).IsSubalg R :=
+    isSubalg_pathRel_domWNUAlg hw_idem hpoly hp
   have hdom : ∀ {b : J.domSet d y.val} {a : Fin d},
       (a, b.val) ∈ pathRel d p → a ∈ J.domSet d x₀.val := fun {b _} hab =>
     mem_domSet_of_mem_pathRel h1c hp.reverse b.property (mem_pathRel_reverse_iff.mpr hab)
-  refine ⟨?_, IdemAlg.isSubalg_univ C, Set.subset_univ _, ?_⟩
-  · intro n f b hb
-    choose a haB hab using hb
-    let a' : Fin n → J.domSet d x₀.val := fun i => ⟨a i, hdom (hab i)⟩
-    exact ⟨(A.op f a').val, hBabs.1 n f a' haB, hR.op_mem f (fun i => (a' i, b i)) hab⟩
-  · intro b j _ hb
-    have hex : ∀ i : Fin k, ∃ a : J.domSet d x₀.val,
-        (a, b i) ∈ R ∧ (i ≠ j → a.val ∈ B) := by
-      intro i
-      by_cases hi : i = j
-      · obtain ⟨a, ha⟩ := exists_mem_pathRel_of_is1Consistent h1c hp.reverse (b i).property
-        have hab : (a, (b i).val) ∈ pathRel d p := mem_pathRel_reverse_iff.mp ha
-        exact ⟨⟨a, hdom hab⟩, hab, fun h => absurd hi h⟩
-      · obtain ⟨a, haB, hab⟩ := hb i hi
-        exact ⟨⟨a, hdom hab⟩, hab, fun _ => haB⟩
-    choose a haR haB using hex
-    refine ⟨(A.eval t a).val, hBabs.2.2.2 a j (fun _ => trivial) haB, ?_⟩
-    have hmem := hR.eval_mem t (x := fun i => (a i, b i)) haR
-    rwa [IdemAlg.eval_prod] at hmem
+  have hR2 : ∀ b : J.domSet d y.val, ∃ a : J.domSet d x₀.val, (a, b) ∈ R := fun b =>
+    let ⟨a, ha⟩ := exists_mem_pathRel_of_is1Consistent h1c hp.reverse b.property
+    let hab : (a, b.val) ∈ pathRel d p := mem_pathRel_reverse_iff.mp ha
+    ⟨⟨a, hdom hab⟩, hab⟩
+  have hset : {b : J.domSet d y.val | ∃ c ∈ {a : J.domSet d x₀.val | a.val ∈ B}, (c, b) ∈ R} =
+      {b : J.domSet d y.val | ∃ a ∈ B, (a, b.val) ∈ pathRel d p} :=
+    Set.ext fun _ => ⟨fun ⟨c, hcB, hcb⟩ => ⟨c.val, hcB, hcb⟩,
+      fun ⟨a, haB, hab⟩ => ⟨⟨a, hdom hab⟩, haB, hab⟩⟩
+  exact hset ▸ hBabs.image_right hR hR2
 
 /-- Construct a well-formed path-tail covering `(J', φ, incl, root, q', v)` of `J` from any valid
 closed path `q` at `x₀` with `∀ s ∈ q, s.srcPos ≠ s.dstPos` whose `pathRel d q` covers
