@@ -47,6 +47,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.phase_lweAffineComb`: exact phase identity for `lweAffineComb` with
   per-term additive errors, guarded on `w j ≠ 0 →`.
+* `Cslib.Crypto.RLWE.TFHE.lweAffineComb_eq_add_lweLinComb`: exact equality expressing
+  `lweAffineComb` as the scaled bias added to the body of `lweLinComb`.
 
 ## References
 
@@ -124,6 +126,51 @@ theorem phase_lweAffineComb {k n q : ℕ} (P_tot : ℕ) (s : Fin n → ZMod q)
           ∑ j : Fin k, w j * e j : ℤ) : ZMod q) := by
   simpa only [lweAffineComb, materializeLWECt_eq] using
     phase_lweAffineComb_foldl P_tot s w bias cts x e hcts k le_rfl
+
+/-- Expresses `lweAffineComb` as the modulo-`q` scaled bias added to the body of `lweLinComb`. -/
+theorem lweAffineComb_eq_add_lweLinComb {k n q : ℕ} (P_tot : ℕ) (w : Fin k → ℤ)
+    (bias : ℤ) (cts : Fin k → LWECiphertext n q) :
+    lweAffineComb P_tot w bias cts =
+      ⟨(lweLinComb w cts).mask,
+        ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q) + (lweLinComb w cts).body⟩ := by
+  let step (acc : LWECiphertext n q) (j : Fin k) : LWECiphertext n q :=
+    if w j = 0 then acc
+    else
+      let cj := cts j
+      let wj : ZMod q := (w j : ZMod q)
+      materializeLWECt ⟨fun i => acc.mask i + wj * cj.mask i, acc.body + wj * cj.body⟩
+  have hfold (r : ℕ) (hr : r ≤ k) :
+      Fin.foldl r (fun acc (j : Fin r) => step acc ⟨j.val, j.isLt.trans_le hr⟩)
+        (⟨0, ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q)⟩ : LWECiphertext n q) =
+      ⟨fun i => ∑ j : Fin r, (w ⟨j.val, j.isLt.trans_le hr⟩ : ZMod q) *
+          (cts ⟨j.val, j.isLt.trans_le hr⟩).mask i,
+        ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q) +
+          ∑ j : Fin r, (w ⟨j.val, j.isLt.trans_le hr⟩ : ZMod q) *
+            (cts ⟨j.val, j.isLt.trans_le hr⟩).body⟩ := by
+    induction r with
+    | zero =>
+      exact LWECiphertext.ext (funext fun _ => by simp) (by simp)
+    | succ r ih =>
+      rw [Fin.foldl_succ_last, Fin.sum_univ_castSucc]
+      have hprev := ih (Nat.le_of_succ_le hr)
+      have heq : (Fin.foldl r (fun x1 x2 => step x1 ⟨↑x2.castSucc, x2.castSucc.isLt.trans_le hr⟩)
+          ⟨0, ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q)⟩) =
+          ⟨fun i => ∑ j : Fin r, (w ⟨j.val, j.isLt.trans_le (Nat.le_of_succ_le hr)⟩ : ZMod q) *
+              (cts ⟨j.val, j.isLt.trans_le (Nat.le_of_succ_le hr)⟩).mask i,
+            ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q) +
+              ∑ j : Fin r, (w ⟨j.val, j.isLt.trans_le (Nat.le_of_succ_le hr)⟩ : ZMod q) *
+                (cts ⟨j.val, j.isLt.trans_le (Nat.le_of_succ_le hr)⟩).body⟩ := hprev
+      rw [heq]
+      dsimp only [step, Fin.val_castSucc, Fin.val_last]
+      by_cases hw : w ⟨r, hr⟩ = 0
+      · simp [hw, Fin.sum_univ_castSucc]
+      · simp only [hw, ↓reduceIte, materializeLWECt_eq]
+        refine LWECiphertext.ext (funext fun i => ?_) (add_assoc _ _ _)
+        simp only [Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last]
+  have hk := hfold k le_rfl
+  rw [lweAffineComb, materializeLWECt_eq, lweLinComb]
+  refine hk.trans (LWECiphertext.ext (funext fun i => ?_) rfl)
+  simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
 
 /-! ### Closed Witnesses -/
 
