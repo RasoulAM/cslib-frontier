@@ -501,7 +501,7 @@ theorem card_sigmaDiags_union_tauDiags_le (r : ℕ) :
 
 /-- Rescaled sparse diagonal homomorphic linear transform: applies `CKKS.sparseDiagLinear` at
 modulus `q` and rescales to modulus `q'`. -/
-def sparseDiagLinearRescale {m ℓ : ℕ} (q q' b : ℕ) (S : Finset (Fin (2 ^ m / 2)))
+@[expose] def sparseDiagLinearRescale {m ℓ : ℕ} (q q' b : ℕ) (S : Finset (Fin (2 ^ m / 2)))
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q' :=
@@ -708,7 +708,7 @@ materializing intermediate ciphertexts via `RLWE.materializeCiphertext`:
    `sparseDiagLinearRescale`.
 3. `ℓ + 1 → ℓ`: multiplies and rescales each pair `(ct_Ak, ct_Bk)` using `keys.rlk` and sums
    over `k : Fin r`. -/
-def ckksMatMul {m r : ℕ} (P : LeveledParams m) (ℓ : ℕ) (hr : r * r = 2 ^ m / 2)
+@[expose] def ckksMatMul {m r : ℕ} (P : LeveledParams m) (ℓ : ℕ) (hr : r * r = 2 ^ m / 2)
     (keys : MatMulKeys P ℓ) (diags : MatMulDiags m r)
     (ct_A ct_B : Ciphertext (2 ^ m) (P.q (ℓ + 3))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   let ct_A0 := materializeCiphertext (sparseDiagLinearRescale (P.q (ℓ + 3)) (P.q (ℓ + 2)) P.b
