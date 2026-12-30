@@ -132,6 +132,13 @@ without importing the UC ideal-functionality or execution modules.
   composition corollaries combining the relabelling steps with single-instance and multi-session
   composition.
 
+## Interface lemmas
+
+* `Cslib.Crypto.Protocols.UC.jointDemux_handle_isCostBounded`,
+  `Cslib.Crypto.Protocols.UC.jointMux_handle_isCostBounded`: pointwise-at-`(κ, C, q)`
+  sample/query cost-budget preservation (specializing to `ProbOracleComp.IsQueryBounded` at zero
+  sample cost and unit external-query cost).
+
 ## References
 
 * [R. Canetti and T. Rabin, *Universal Composition with Joint State*][CanettiRabin2003], CRYPTO
@@ -472,6 +479,46 @@ theorem jointMux_isBounded_at {m n κ qA : ℕ}
     (hA : ∀ C, (A κ C).IsBounded qA) :
     ∀ C, ((jointMux A) κ C).IsBounded qA :=
   fun C => isBounded_mapNetMachine muxNetQuery (hA C)
+
+private theorem isCostBounded_mapNetMachine {NQ₁ NQ₂ R AdvQ AdvR : Type} (f : NQ₁ → NQ₂)
+    {coinCost : ℕ → ℕ} {queryCost t : ℕ}
+    {A : Machine (netSpec NQ₁ R) (netSpec AdvQ AdvR)} {q : AdvQ} {s : A.State}
+    (h : OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      ((A.handle q).run s) t) :
+    OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      (((mapNetMachine f A).handle q).run s) t :=
+  h.interpret fun
+    | .inl k => .query (Sum.inl k)
+    | .inr nq => .query (Sum.inr (f nq))
+
+/-- `jointDemux A` preserves `A`'s per-activation `OracleComp.IsCostBounded` budget `tA` at fixed
+`(κ, C, q)` for any private-sample cost `coinCost` and uniform external-query cost `queryCost`
+(in particular `ProbOracleComp.IsQueryBounded` at `coinCost = fun _ => 0`, `queryCost = 1`). -/
+theorem jointDemux_handle_isCostBounded {m n κ tA queryCost : ℕ} {coinCost : ℕ → ℕ}
+    {In Out NetQ NetR SubIn SubOut BackQ BackR AdvQ AdvR : Type}
+    {A : ExecAdversary n In Out
+      (NetQ ⊕ RoutedNetQ n (SubSessionInput (Fin m) SubIn) (SubSessionBackdoor (Fin m) BackQ))
+      (NetR ⊕ RoutedNetR SubOut BackR) AdvQ AdvR}
+    {C : Finset (Fin n)} {q : AdvQ}
+    (hA : ∀ s, OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      (((A κ C).handle q).run s) tA) :
+    ∀ s, OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      ((((jointDemux A) κ C).handle q).run s) tA :=
+  fun s => isCostBounded_mapNetMachine demuxNetQuery (hA s)
+
+/-- `jointMux A` preserves `A`'s per-activation `OracleComp.IsCostBounded` budget `tA` at fixed
+`(κ, C, q)` for any private-sample cost `coinCost` and uniform external-query cost `queryCost`
+(in particular `ProbOracleComp.IsQueryBounded` at `coinCost = fun _ => 0`, `queryCost = 1`). -/
+theorem jointMux_handle_isCostBounded {m n κ tA queryCost : ℕ} {coinCost : ℕ → ℕ}
+    {In Out NetQ NetR SubIn SubOut BackQ BackR AdvQ AdvR : Type}
+    {A : ExecAdversary n In Out (MultiNetQ m NetQ (RoutedNetQ n SubIn BackQ))
+      (NetR ⊕ RoutedNetR SubOut BackR) AdvQ AdvR}
+    {C : Finset (Fin n)} {q : AdvQ}
+    (hA : ∀ s, OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      (((A κ C).handle q).run s) tA) :
+    ∀ s, OracleComp.IsCostBounded (Sum.elim coinCost fun _ => queryCost)
+      ((((jointMux A) κ C).handle q).run s) tA :=
+  fun s => isCostBounded_mapNetMachine muxNetQuery (hA s)
 
 /-- `jointDemux A` preserves `A`'s polynomial call budget `pA`. -/
 theorem jointDemux_polyBounded {m n : ℕ}
