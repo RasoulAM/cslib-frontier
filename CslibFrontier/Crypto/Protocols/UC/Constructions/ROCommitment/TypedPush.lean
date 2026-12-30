@@ -439,23 +439,7 @@ section Asymptotic
 variable {saltBits outBits : ℕ → ℕ} {AdvQ AdvR : Type}
   {A : ExecAdversary 2 CommitmentInput CommitmentOutput ROCommitFullNetQ ROCommitFullNetR
     AdvQ AdvR} {C : Finset (Fin 2)} {Z : Environment 2 CommitmentInput CommitmentOutput AdvQ AdvR}
-  {bZ fuel₁ fuel₂ : ℕ → List Bool → ℕ} {tA tS : ℕ → ℕ}
-
-private theorem typedPush_close_two_fuel {S : FcomAdversary AdvQ AdvR}
-    (hclose : Computational.Close (UC.exec (roCommitProtocol saltBits outBits) A C Z)
-      (UC.exec fcom.toProtocol S C Z))
-    (hZb : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
-    (hAb : ∀ κ, (A κ C).IsExtQueryBounded (tA κ)) (hSb : ∀ κ, (S κ C).IsExtQueryBounded (tS κ))
-    (hfuel₁ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tA κ) ≤ fuel₁ κ z)
-    (hfuel₂ : ∀ κ z, ucPullBridgeFuel (bZ κ z) (tS κ) ≤ fuel₂ κ z) :
-    Computational.Close
-      (fun κ z => exec (ucTypedPushSystem (roCommitProtocol saltBits outBits) A C Z κ)
-        z (fuel₁ κ z))
-      (fun κ z => exec (ucTypedPushSystem fcom.toProtocol S C Z κ) z (fuel₂ κ z)) :=
-  (Computational.Close.of_eval_eq fun κ z =>
-    eval_exec_ucTypedPushSystem _ _ C Z κ z (hZb κ z) (hAb κ) (hfuel₁ κ z)).trans <|
-    hclose.trans <| Computational.Close.of_eval_eq fun κ z =>
-      (eval_exec_ucTypedPushSystem _ _ C Z κ z (hZb κ z) (hSb κ) (hfuel₂ κ z)).symm
+  {bZ fuel₁ fuel₂ : ℕ → List Bool → ℕ} {tA : ℕ → ℕ}
 
 /-- Asymptotic call-bounded statistical embedded typed-push lift (unbounded local computation;
 wrappers only; not ITM UC [Canetti2020]), with simulator budget `pA * 4 + 3`, negligible error
@@ -507,7 +491,7 @@ theorem roCommit_typedPush_dummy_close (C : Finset (Fin 2))
         (dummyAdversary 2 _ _) C ZD κ) z (fuel₁ κ z))
       (fun κ z => exec (ucTypedPushSystem fcom.toProtocol
         (roCommitSim saltBits outBits) C ZD κ) z (fuel₂ κ z)) :=
-  typedPush_close_two_fuel
+  typedPush_of_close_two_fuel
     ((roCommit_dummy_witness hp hSalt hOut).close C ZD (roCommitSource_tests_dummy C hZ))
     hZb (fun _ => Machine.isExtQueryBounded_id _)
     (fun κ => roCommitSim_isExtQueryBounded saltBits outBits κ C) hfuel₁ hfuel₂
@@ -526,7 +510,7 @@ theorem roCommit_typedPush_admissible_close (control : WordPort AdvQ AdvR)
         z (fuel₁ κ z))
       (fun κ z => exec (ucTypedPushSystem fcom.toProtocol
         (compSim (roCommitSim saltBits outBits) A) C Z κ) z (fuel₂ κ z)) :=
-  typedPush_close_two_fuel ((roCommit_admissible_witness hp hSalt hOut control hA).close C Z hZ)
+  typedPush_of_close_two_fuel ((roCommit_admissible_witness hp hSalt hOut control hA).close C Z hZ)
     hZb hAb (fun κ => isExtQueryBounded_compSim_roCommitSim saltBits outBits (hAb κ)) hfuel₁ hfuel₂
 
 /-- `Profile.execCut`-hardened dummy-adversary lift into `ucTypedPushSystem`, carrying
@@ -549,7 +533,7 @@ theorem roCommit_typedPush_dummy_execCut :
                 (roCommitSim saltBits outBits) C Z κ) z (fuel₂ κ z)) := by
   have hw := roCommit_execCut_dummy_witness hp hSalt hOut
   exact ⟨hw.eligible, fun C Z hZ => ⟨hw.carry C Z hZ, fun hZb hf1 hf2 =>
-    typedPush_close_two_fuel (hw.close C Z hZ) hZb (fun _ => Machine.isExtQueryBounded_id _)
+    typedPush_of_close_two_fuel (hw.close C Z hZ) hZb (fun _ => Machine.isExtQueryBounded_id _)
       (fun κ => roCommitSim_isExtQueryBounded saltBits outBits κ C) hf1 hf2⟩⟩
 
 /-- `Profile.execCut`-hardened admissible-adversary lift into `ucTypedPushSystem`, carrying
@@ -572,7 +556,7 @@ theorem roCommit_typedPush_admissible_execCut (control : WordPort AdvQ AdvR)
                 (compSim (roCommitSim saltBits outBits) A) C Z κ) z (fuel₂ κ z)) := by
   have hw := roCommit_execCut_admissible_witness hp hSalt hOut control hA
   exact ⟨hw.eligible, fun C Z hZ => ⟨hw.carry C Z hZ, fun hZb hAb hf1 hf2 =>
-    typedPush_close_two_fuel (hw.close C Z hZ) hZb hAb
+    typedPush_of_close_two_fuel (hw.close C Z hZ) hZb hAb
       (fun κ => isExtQueryBounded_compSim_roCommitSim saltBits outBits (hAb κ)) hf1 hf2⟩⟩
 
 end ComputationalLifts
@@ -670,15 +654,6 @@ private theorem roCommitProbeEnv_isExtQueryBounded (q : ROCommitRoutedQ) (κ : �
     ProbOracleComp.IsQueryBounded (roCommitProbeEnv q κ z) 1 :=
   (roCommitProbeEnv_isQueryBounded q κ z).of_le fun op => by cases op <;> simp
 
-private theorem eval_run_eq_pure_none_of_le {envSig : PortSig} {nodeSig : PushRole → PortSig}
-    (S : TypedSystem envSig nodeSig) (z : List Bool) {f f₀ : ℕ} (hle : f ≤ f₀)
-    (h0 : (run S z f₀).eval = PMF.pure none) : (run S z f).eval = PMF.pure none := by
-  ext (_ | b)
-  · rw [PMF.pure_apply, ite_eq_left rfl]
-    exact le_antisymm (PMF.coe_le_one _ _) (by simpa [h0] using eval_run_none_antitone S z hle)
-  · rw [PMF.pure_apply, ite_eq_right (by simp)]
-    exact le_antisymm ((eval_run_some_mono S z hle b).trans (by simp [h0])) zero_le
-
 private theorem eval_runFrom_node_one_none {envSig : PortSig} {nodeSig : PushRole → PortSig}
     (S : TypedSystem envSig nodeSig) {ts : SchedulerState envSig nodeSig}
     {i : PushRole} {inp : PortInput (nodeSig i)} (st : SystemState S)
@@ -767,7 +742,7 @@ theorem roCommit_typedPush_real_fuel_sharpness (saltBits outBits : ℕ → ℕ) 
   let q : ROCommitRoutedQ := .inl (0, .query)
   let SI := probeSys fcom.toProtocol (roCommitSim saltBits outBits) C q κ
   have hR := eval_run_eq_pure_none_of_le
-    (probeSys (roCommitProtocol saltBits outBits) (dummyAdversary 2 _ _) C q κ) z (f₀ := 4)
+    (probeSys (roCommitProtocol saltBits outBits) (dummyAdversary 2 _ _) C q κ) z (fuel₂ := 4)
     (Nat.le_of_lt_succ hfuel₁) (eval_run_probe_of_adv 3 z fun _ _ _ =>
       eval_runFrom_adv_net_round 1 rfl rfl rfl rfl fun _ _ =>
         eval_runFrom_node_one_none _ _ rfl rfl (Finset.notMem_empty _))
@@ -812,7 +787,7 @@ theorem roCommit_typedPush_ideal_fuel_sharpness (saltBits outBits : ℕ → ℕ)
       PMF.pure none := by
     rcases finset_fin2_cases C with rfl | rfl | rfl | rfl
     · exact absurd rfl hC.ne_empty
-    · refine eval_run_eq_pure_none_of_le _ z (f₀ := 6)
+    · refine eval_run_eq_pure_none_of_le _ z (fuel₂ := 6)
         (Nat.le_of_lt_succ (by simpa [ucPullBridgeFuel, roCommitSimExtQueries] using hfuel₂))
         (eval_run_probe_of_adv 5 z fun sA hsA _ => ?_)
       obtain rfl : sA = {} := (PMF.mem_support_pure_iff _ _).mp hsA
@@ -822,7 +797,7 @@ theorem roCommit_typedPush_ideal_fuel_sharpness (saltBits outBits : ℕ → ℕ)
           rfl) fun _ _ =>
         eval_runFrom_adv_net_round 1 rfl rfl rfl (rq := .inr .deliverCommit) rfl fun _ _ =>
           eval_runFrom_node_one_none _ _ rfl rfl (Finset.notMem_empty _)
-    · refine eval_run_eq_pure_none_of_le _ z (f₀ := 4)
+    · refine eval_run_eq_pure_none_of_le _ z (fuel₂ := 4)
         (Nat.le_of_lt_succ (by simpa [ucPullBridgeFuel, roCommitSimExtQueries] using hfuel₂))
         (eval_run_probe_of_adv 3 z fun sA hsA _ => ?_)
       obtain rfl : sA = {} := (PMF.mem_support_pure_iff _ _).mp hsA
@@ -831,7 +806,7 @@ theorem roCommit_typedPush_ideal_fuel_sharpness (saltBits outBits : ℕ → ℕ)
             execSystem, ucAdvComp, roCommitSim, StateT.run]
           rfl) fun _ _ =>
         eval_runFrom_node_one_none _ _ rfl rfl (Finset.notMem_empty _)
-    · exact eval_run_eq_pure_none_of_le _ z (f₀ := 2)
+    · exact eval_run_eq_pure_none_of_le _ z (fuel₂ := 2)
         (Nat.le_of_lt_succ (by simpa [ucPullBridgeFuel, roCommitSimExtQueries] using hfuel₂))
         (eval_run_probe_of_adv 1 z fun _ _ _ =>
           eval_runFrom_node_one_none _ _ rfl rfl (Finset.notMem_empty _))

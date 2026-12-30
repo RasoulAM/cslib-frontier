@@ -568,17 +568,6 @@ honest sender `0` submits `m₀`, then polling receiver `1` for `some m`. -/
   ProbOracleComp.query (.inl ((1 : Fin 2), .recv)) >>= fun r =>
   pure (r == some m)
 
-private theorem eval_run_eq_pure_none_of_le {Node : Type} [DecidableEq Node] [FinEnum Node]
-    {eSig : TypedPush.PortSig} {nSig : Node → TypedPush.PortSig}
-    (sys : TypedPush.TypedSystem eSig nSig) (z : List Bool) {fuel₁ fuel₂ : ℕ}
-    (hle : fuel₁ ≤ fuel₂) (h : (TypedPush.run sys z fuel₂).eval = PMF.pure none) :
-    (TypedPush.run sys z fuel₁).eval = PMF.pure none := by
-  have ha := TypedPush.eval_run_none_antitone sys z hle
-  rw [h, PMF.pure_apply, ite_eq_left rfl] at ha
-  have hs := (PMF.apply_eq_one_iff _ none).mp (le_antisymm (PMF.coe_le_one _ none) ha)
-  rw [← PMF.map_id (TypedPush.run sys z fuel₁).eval, PMF.map_eq_pure_iff]
-  exact fun x hx => Set.mem_singleton_iff.mp (hs ▸ hx)
-
 private theorem eval_runFrom_repeat_none (D : AuthChanDomains) (S : WordSignatureScheme)
     (C : Finset (Fin 2)) (q : AuthChanSigQ) (bZ κ : ℕ) (z : List Bool) :
     ∀ (k : ℕ) (ts : SchedulerState _ _)
@@ -646,7 +635,7 @@ theorem eval_run_authChannelSig_typedPush_fuel_sharp (D : AuthChanDomains)
       exact ((OracleComp.IsCostBounded.query (Sum.inr (Sum.inr q))).bind fun _ => ih).mono
         (by omega)
   refine ⟨hcalls, fun fuel hlt => ?_, fun fuel hge => ?_⟩
-  · refine eval_run_eq_pure_none_of_le _ z (fuel₂ := 4 * bZ) (by
+  · refine TypedPush.eval_run_eq_pure_none_of_le _ z (fuel₂ := 4 * bZ) (by
       dsimp only [ucPullBridgeFuel] at hlt
       omega) ?_
     rw [TypedPush.eval_run, TypedPush.eval_init_ucTypedPushSystem]

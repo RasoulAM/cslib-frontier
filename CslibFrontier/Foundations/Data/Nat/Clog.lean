@@ -29,6 +29,7 @@ is at most `m · ⌈log_b n⌉` (`Nat.clog_pow_le_mul`), the cost of encoding ea
 * `Nat.clog_add_one_le_of_le_div`: `⌈log_b t⌉ + 1 ≤ ⌈log_b n⌉` when `t ≤ (n + b - 1) / b`.
 * `Nat.clog_two_eq_size_pred`: `⌈log₂ n⌉ = (n - 1).size`.
 * `Cslib.ForMathlib.Nat.clog_two_le_size`: `⌈log₂ n⌉ ≤ n.size`.
+* `Cslib.ForMathlib.Nat.clog_two_max_two_le`: `⌈log₂ (max n 2)⌉ ≤ ⌊log₂ n⌋ + 1`.
 * `Nat.clog_mul_base_pow`: `⌈log_b (n * b ^ k)⌉ = ⌈log_b n⌉ + k` for `1 < b` and `n ≠ 0`.
 -/
 
@@ -156,5 +157,10 @@ theorem clog_succ {b : ℕ} (hb : 1 < b) (n : ℕ) :
 /-- Binary ceiling logarithm is bounded by binary length: `⌈log₂ n⌉ ≤ n.size`. -/
 theorem clog_two_le_size (n : ℕ) : Nat.clog 2 n ≤ n.size :=
   Nat.clog_le_of_le_pow (Nat.lt_size_self n).le
+
+/-- Clamping the argument up to `2` keeps the binary ceiling logarithm at most `⌊log₂ n⌋ + 1`. -/
+theorem clog_two_max_two_le (n : ℕ) : Nat.clog 2 (max n 2) ≤ Nat.log 2 n + 1 :=
+  Nat.clog_le_of_le_pow (max_le (Nat.lt_pow_succ_log_self Nat.one_lt_two n).le
+    (Nat.pow_one 2 ▸ Nat.pow_le_pow_right Nat.two_pos (Nat.succ_pos _)))
 
 end Cslib.ForMathlib.Nat

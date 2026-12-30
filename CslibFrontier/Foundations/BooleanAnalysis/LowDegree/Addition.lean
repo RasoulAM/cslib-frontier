@@ -33,7 +33,9 @@ characteristic two (`add_comp_add_mem_lowDegree`), so translating the input pres
 
 * `Cslib.BitString.monomial_add`: the squarefree expansion of a monomial at a sum.
 * `Cslib.BitString.add_comp_add_mem_lowDegree`: the directional discrete derivative lowers the
-  degree in characteristic two.
+  degree in characteristic two [O'Donnell, Definition 6.48 and Fact 6.49][ODonnell2014].
+* `Cslib.BitString.sub_comp_add_mem_lowDegree`: the difference of two translates lowers the
+  degree in characteristic two [O'Donnell, Proposition 6.50][ODonnell2014].
 * `Cslib.BitString.comp_add_mem_lowDegree`: translating the input preserves the degree in
   characteristic two.
 * `Cslib.BitString.add_comp_not_mem_lowDegree`: adding the value at the negated input lowers the
@@ -46,6 +48,8 @@ characteristic two (`add_comp_add_mem_lowDegree`), so translating the input pres
 * The degree split is the polynomial-method step in [J. S. Ellenberg, *Sumsets as unions of
   sumsets of subsets*, proof of Theorem 1, pp. 2–3][Ellenberg2017Sumsets]. Here it is expressed
   as containment in fixed slice spaces, rather than only as a bound on each matrix's rank.
+* [R. O'Donnell, *Analysis of Boolean Functions*][ODonnell2014], §6.5, Definition 6.48, Fact 6.49,
+  and Proposition 6.50, pp. 161–162.
 -/
 
 public section
@@ -91,6 +95,19 @@ theorem add_comp_add_mem_lowDegree {D : ℕ} (y : ι → Bool) {f : (ι → Bool
   have := card_lt_card ((mem_powerset.1 hsub).ssubset_of_ne hne)
   have : #S ≤ D := hS
   omega
+
+/-- **Difference of two translates in characteristic two**
+[O'Donnell, Proposition 6.50][ODonnell2014]: subtracting two translates `f (x + y) - f (x + y')`
+of a function of degree at most `D` leaves degree at most `D - 1`. -/
+theorem sub_comp_add_mem_lowDegree {D : ℕ} (y y' : ι → Bool) {f : (ι → Bool) → K}
+    (hf : f ∈ lowDegree K ι D) :
+    (fun x => f (x + y) - f (x + y')) ∈ lowDegree K ι (D - 1) := by
+  have h : (fun x => f (x + y) - f (x + y')) =
+      (fun x => (f x + f (x + y)) + (f x + f (x + y'))) := by
+    funext x
+    rw [sub_eq_add_neg, CharTwo.neg_eq, add_add_add_comm, CharTwo.add_self_eq_zero, zero_add]
+  exact h ▸ (lowDegree K ι (D - 1)).add_mem
+    (add_comp_add_mem_lowDegree y hf) (add_comp_add_mem_lowDegree y' hf)
 
 /-- Translating the input by `y` preserves `lowDegree K ι D` in characteristic two. -/
 theorem comp_add_mem_lowDegree {D : ℕ} (y : ι → Bool) {f : (ι → Bool) → K}

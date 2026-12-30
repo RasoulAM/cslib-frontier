@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.VertexColors
 public import CslibFrontier.Computability.Complexity.Problems.LongPath
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Complexity.FineGrained.Padding
+import CslibFrontier.Computability.Complexity.Problems.Graph.FastAdj
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.Nat.Bitwise.Carry
@@ -274,9 +275,6 @@ private structure DpTableState where
   /-- Vertex-list rows for masks computed so far. -/
   rows : Array (List ℕ)
 
-private def IdxInv (verts : Array ℕ) (idx : Std.HashMap ℕ ℕ) : Prop :=
-  ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v
-
 private def AdjInv (G : Graph) (verts : Array ℕ) (adj : Array (List ℕ)) : Prop :=
   ∀ (iv j : ℕ), j ∈ adj[iv]?.getD [] ↔
     ∃ u v, verts[j]? = some u ∧ verts[iv]? = some v ∧ G.toSimpleGraph.Adj u v
@@ -306,17 +304,6 @@ private def indexVertsColorsLoop :
       let i := verts.size
       indexVertsColorsLoop vs cs' (verts.push v) (cols.push (cs.headD 0)) (idx.insert v i)
 
-private def addEdge (idx : Std.HashMap ℕ ℕ) (adj : Array (List ℕ)) :
-    ℕ × ℕ → Array (List ℕ)
-  | (u, v) =>
-    if u == v then adj
-    else
-      match idx[u]?, idx[v]? with
-      | some iu, some iv =>
-        let adj := adj.setIfInBounds iu (iv :: adj.getD iu [])
-        adj.setIfInBounds iv (iu :: adj.getD iv [])
-      | _, _ => adj
-
 private def isReachable (dpBits : Array (Array Bool)) (adj : Array (List ℕ))
     (m c i : ℕ) : Bool :=
   if m.testBit c then
@@ -342,31 +329,16 @@ private abbrev entryPred (G : Graph) (χ : ℕ → ℕ) (m v : ℕ) : Bool :=
   m.testBit (χ v) &&
     (m == 2 ^ χ v || ((table G χ m).getD (m - 2 ^ χ v) []).any fun u => G.adjBool u v)
 
-private theorem idxInv_step {verts : Array ℕ} {idx : Std.HashMap ℕ ℕ} {pref : List ℕ}
-    (hv : verts.toList = pref.eraseDups) (hi : IdxInv verts idx) (v : ℕ) :
-    (idx.contains v = true → verts.toList = (pref ++ [v]).eraseDups) ∧
-    (idx.contains v = false → v ∉ pref ∧
-      (verts.push v).toList = (pref ++ [v]).eraseDups ∧
-      IdxInv (verts.push v) (idx.insert v verts.size)) := by
-  have hcont : idx.contains v = true ↔ v ∈ pref := by
-    rw [Std.HashMap.contains_eq_isSome_getElem?, Option.isSome_iff_exists,
-      ← List.mem_eraseDups (l := pref), ← hv, Array.mem_toList_iff, Array.mem_iff_getElem?]
-    exact exists_congr (hi v)
-  refine ⟨fun hc => by simp [List.eraseDups_append, List.cons_removeAll, hcont.1 hc, hv],
-    fun hc => ?_⟩
-  have hnot : v ∉ pref := by grind
-  exact ⟨hnot, by simp [List.eraseDups_append, List.cons_removeAll, List.eraseDups_cons, hnot, hv],
-    fun w i => by grind [hi w i, hi v i, Std.HashMap.getElem?_eq_none_of_contains_eq_false hc]⟩
-
 private theorem indexVertsLoop_spec :
     ∀ (vs pref : List ℕ) (verts : Array ℕ) (idx : Std.HashMap ℕ ℕ),
-      verts.toList = pref.eraseDups → IdxInv verts idx →
+      verts.toList = pref.eraseDups → (∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) →
       let res := indexVertsLoop vs verts idx
-      res.verts.toList = (pref ++ vs).eraseDups ∧ IdxInv res.verts res.idx
+      res.verts.toList = (pref ++ vs).eraseDups ∧
+        ∀ (v i : ℕ), res.idx[v]? = some i ↔ res.verts[i]? = some v
   | [], _, _, _, hv, hi => by simpa [indexVertsLoop] using ⟨hv, hi⟩
   | v :: vs, pref, verts, idx, hv, hi => by
     unfold indexVertsLoop
-    obtain ⟨hseen, hnew⟩ := idxInv_step hv hi v
+    obtain ⟨hseen, hnew⟩ := Graph.indexVerts_step_array hv hi v
     cases hc : idx.contains v
     · obtain ⟨_, hv', hi'⟩ := hnew hc
       simpa [List.append_assoc] using indexVertsLoop_spec vs (pref ++ [v]) _ _ hv' hi'
@@ -377,18 +349,19 @@ private theorem indexVertsColorsLoop_spec (G : Graph) (allCs : List ℕ) :
       G.vertices = pref ++ vs →
       (∀ j, cs.getD j 0 = allCs.getD (pref.length + j) 0) →
       verts.toList = pref.eraseDups →
-      IdxInv verts idx →
+      (∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) →
       cols.size = verts.size →
       (∀ (i v : ℕ), verts[i]? = some v → cols[i]?.getD 0 = colorOf G allCs v) →
       let res := indexVertsColorsLoop vs cs verts cols idx
-      res.verts.toList = G.distinctVertices ∧ IdxInv res.verts res.idx ∧
+      res.verts.toList = G.distinctVertices ∧
+        (∀ (v i : ℕ), res.idx[v]? = some i ↔ res.verts[i]? = some v) ∧
         ∀ (i v : ℕ), res.verts[i]? = some v → res.colors[i]?.getD 0 = colorOf G allCs v
   | [], _, pref, verts, cols, idx, hG, _, hv, hi, _, hcol =>
     ⟨by simpa [indexVertsColorsLoop, Graph.distinctVertices,
       selectDistinct_replicate_eq_eraseDups, hG] using hv, hi, hcol⟩
   | v :: vs, cs, pref, verts, cols, idx, hG, hcs, hv, hi, hcsz, hcol => by
     unfold indexVertsColorsLoop
-    obtain ⟨hseen, hnew⟩ := idxInv_step hv hi v
+    obtain ⟨hseen, hnew⟩ := Graph.indexVerts_step_array hv hi v
     have htail j : cs.tail.getD j 0 = allCs.getD ((pref ++ [v]).length + j) 0 := by
       cases cs <;> simpa [Nat.add_assoc, Nat.add_comm 1 j] using hcs (j + 1)
     cases hc : idx.contains v
@@ -401,43 +374,16 @@ private theorem indexVertsColorsLoop_spec (G : Graph) (allCs : List ℕ) :
     · exact indexVertsColorsLoop_spec G allCs vs cs.tail (pref ++ [v]) _ _ _
         (by simpa [List.append_assoc] using hG) htail (hseen hc) hi hcsz hcol
 
-private theorem addEdge_spec {verts : Array ℕ} {idx : Std.HashMap ℕ ℕ}
-    (hidx : IdxInv verts idx) {adj : Array (List ℕ)} (hsz : adj.size = verts.size) (u v : ℕ) :
-    (addEdge idx adj (u, v)).size = verts.size ∧
-    ∀ (iv j : ℕ), j ∈ (addEdge idx adj (u, v))[iv]?.getD [] ↔
-      (u ≠ v ∧ ((idx[u]? = some j ∧ idx[v]? = some iv) ∨
-        (idx[v]? = some j ∧ idx[u]? = some iv))) ∨ j ∈ adj[iv]?.getD [] := by
-  dsimp only [addEdge]
-  split_ifs with he
-  · simp [beq_iff_eq.1 he, hsz]
-  · split
-    · rename_i _ _ hu hv
-      exact ⟨by simp [hsz], fun iv j => by
-        simp only [Array.getD_eq_getD_getElem?]
-        grind [(hidx _ _).1 hu, (hidx _ _).1 hv]⟩
-    · exact ⟨hsz, fun iv j => by grind⟩
-
-private theorem foldl_addEdge_spec {verts : Array ℕ} {idx : Std.HashMap ℕ ℕ}
-    (hidx : IdxInv verts idx) :
-    ∀ (es : List (ℕ × ℕ)) (adj : Array (List ℕ)), adj.size = verts.size →
-      (es.foldl (addEdge idx) adj).size = verts.size ∧
-      ∀ (iv j : ℕ), j ∈ (es.foldl (addEdge idx) adj)[iv]?.getD [] ↔
-        (∃ u v, verts[j]? = some u ∧ verts[iv]? = some v ∧ u ≠ v ∧
-          ((u, v) ∈ es ∨ (v, u) ∈ es)) ∨ j ∈ adj[iv]?.getD []
-  | [], _, hsz => ⟨hsz, by simp⟩
-  | (u, v) :: es, adj, hsz => by
-    obtain ⟨hsz', hstep⟩ := addEdge_spec hidx hsz u v
-    obtain ⟨hsz'', hmem⟩ := foldl_addEdge_spec hidx es _ hsz'
-    simp only [List.foldl_cons]
-    exact ⟨hsz'', fun iv j => by
-      grind [hmem iv j, hstep iv j, hidx u j, hidx v iv, hidx v j, hidx u iv]⟩
-
 private theorem adjInv_buildAdj (G : Graph) {verts : Array ℕ} {idx : Std.HashMap ℕ ℕ}
-    (hidx : IdxInv verts idx) :
-    AdjInv G verts (G.edges.foldl (addEdge idx) (Array.replicate verts.size [])) := by
-  obtain ⟨_, hmem⟩ := foldl_addEdge_spec hidx G.edges (Array.replicate verts.size [])
-    Array.size_replicate
-  exact fun iv j => by grind [hmem iv j, Graph.toSimpleGraph_adj]
+    (hverts : verts.toList = G.distinctVertices)
+    (hidx : ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v) :
+    AdjInv G verts (Graph.collectAdj idx G.edges (Array.replicate verts.size [])) := by
+  have hidx' : ∀ (v i : ℕ), idx[v]? = some i ↔ G.distinctVertices[i]? = some v := fun v i => by
+    simpa [← hverts] using hidx v i
+  have hsz : verts.size = G.distinctVertices.length := by rw [← Array.length_toList, hverts]
+  intro iv j
+  rw [Graph.mem_collectAdj_replicate_iff hidx' hsz]
+  grind [SimpleGraph.adj_comm]
 
 private theorem isReachable_eq_true_iff {G : Graph} {χ : ℕ → ℕ} {verts : Array ℕ}
     {adj : Array (List ℕ)} {dpBits : Array (Array Bool)} {m i v : ℕ}
@@ -568,7 +514,7 @@ def tableImpl (G : Graph) (χ : ℕ → ℕ) (N : ℕ) : List (List ℕ) :=
   else
     let ⟨verts, idx⟩ := indexVertsLoop G.vertices #[] ∅
     let colors := verts.map χ
-    let adj := G.edges.foldl (addEdge idx) (Array.replicate verts.size [])
+    let adj := Graph.collectAdj idx G.edges (Array.replicate verts.size [])
     let st := Nat.fold N (fun m _ (st : DpTableState) =>
       let ⟨dpBits, rows⟩ := st
       let res := fillRowWithList verts colors adj dpBits m verts.size
@@ -586,11 +532,13 @@ theorem table_eq_tableImpl :
   | zero => rfl
   | succ N =>
     rcases hres : indexVertsLoop G.vertices #[] ∅ with ⟨verts, idx⟩
-    have ⟨hverts, hidx⟩ : verts.toList = G.vertices.eraseDups ∧ IdxInv verts idx := by
-      simpa [hres] using indexVertsLoop_spec G.vertices [] #[] ∅ rfl (by simp [IdxInv])
+    have ⟨hverts, hidx⟩ :
+        verts.toList = G.vertices.eraseDups ∧
+          ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v := by
+      simpa [hres] using indexVertsLoop_spec G.vertices [] #[] ∅ rfl (by simp)
     have hvd := hverts.trans (selectDistinct_replicate_eq_eraseDups G.vertices).symm
     obtain ⟨_, _, hrows⟩ := fold_dpTable_spec (χ := χ) (colors := verts.map χ) hvd
-      (fun i v hv => by simp [hv]) (adjInv_buildAdj G hidx) (N + 1)
+      (fun i v hv => by simp [hv]) (adjInv_buildAdj G hvd hidx) (N + 1)
     simpa [tableImpl, hres] using hrows.symm
 
 /-! ### Polynomial time on padded inputs -/
@@ -743,7 +691,7 @@ def colorfulPathBoolImpl (x : ColorfulPathInstance) : Bool :=
     let n := verts.size
     if n < x.length then false
     else
-      let adj := x.graph.edges.foldl (ColorCoding.addEdge idx) (Array.replicate n [])
+      let adj := Graph.collectAdj idx x.graph.edges (Array.replicate n [])
       let N := 2 ^ x.length
       let dpBits := Nat.fold N (fun m _ dpBits =>
         dpBits.push (Nat.fold n (fun i _ rowBits =>
@@ -762,14 +710,14 @@ theorem colorfulPathBool_eq_colorfulPathBoolImpl : @colorfulPathBool = @colorful
   | succ k =>
     rcases hres : ColorCoding.indexVertsColorsLoop G.vertices cs #[] #[] ∅ with ⟨verts, cols, idx⟩
     have ⟨hvd, hidx, hcol⟩ := hres ▸ ColorCoding.indexVertsColorsLoop_spec G cs G.vertices cs []
-      #[] #[] ∅ rfl (fun _ => by simp) rfl (by simp [ColorCoding.IdxInv]) rfl (by simp)
+      #[] #[] ∅ rfl (fun _ => by simp) rfl (by simp) rfl (by simp)
     simp only [colorfulPathBoolImpl, Nat.succ_ne_zero, beq_iff_eq, ↓reduceIte]
     rw [hres]
     dsimp only at hvd hidx hcol ⊢
     split_ifs with hkn
     · simp [colorfulPathBool, ← hvd, Nat.not_le.2 hkn]
     · have ⟨hdpsz, hdp⟩ := ColorCoding.fold_dpBits_spec hvd hcol
-        (ColorCoding.adjInv_buildAdj G hidx) (2 ^ (k + 1))
+        (ColorCoding.adjInv_buildAdj G hvd hidx) (2 ^ (k + 1))
       have hlt := (Nat.sub_lt (Nat.two_pow_pos _) Nat.one_pos).trans_eq hdpsz.symm
       rw [Bool.eq_iff_iff, colorfulPathBool_eq_true_iff, mem_ColorfulPath_iff,
         ← ColorCoding.exists_reaches_iff (Nat.succ_pos k), Array.contains_iff_mem,

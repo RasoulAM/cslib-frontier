@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Comparison
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.ExactPowerZeta
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Localization
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.MonomialZeta
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.PartitionLimit
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Regular
@@ -23,11 +24,11 @@ import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 /-!
 # Tests for the local learning coefficient and regular minima
 
-Boundary witnesses for `LearningCoefficient`, `LearningCoefficient.Regular`,
-`LearningCoefficient.Submersion`, `LearningCoefficient.VolumeOrder`,
-`LearningCoefficient.MonomialZeta` and `LearningCoefficient.PartitionLimit`:
-* `simple_part` checks the simple pole of the continuation for `x² + y⁴` and the example
-  applies `HasVolumeOrder.zeta_rightmost` to the same function;
+Boundary witnesses for `LearningCoefficient` and its modules `Comparison`, `ExactPowerZeta`,
+`Localization`, `MonomialZeta`, `PartitionLimit`, `Regular`, `Rules`, `Submersion`, `VolumeOrder`,
+`Weighted` and `Zeta`, and for `ModularAddition.Problem`.
+* `simple_part` checks the order of a general simple pole. The following example checks
+  `HasVolumeOrder.zeta_rightmost` for the mixed loss `x² + y⁴`;
 * the squared norm includes dimension zero for volume order and positive dimension for convergence;
 * `distance_zeta` checks the general formula for powers of distance under Haar volume,
   including squared distance and absolute powers on the real line;
@@ -35,6 +36,7 @@ Boundary witnesses for `LearningCoefficient`, `LearningCoefficient.Regular`,
   partition constants;
 * on sufficiently small balls, volume bounds recover the monomial pole order and analyticity
   to its right.
+* `other_zero` detects a second zero in a large ball, and `boundary` tests the exterior cutoff.
 * a function bounded below by a positive constant has coefficient `⊤`;
 * the zero function on `ℝ` has volume exponent at most `0` in the unit ball;
 * `x ^ 2 + x ^ 3` has coefficient `1 / 2` at its zero critical point `0`;
@@ -67,7 +69,8 @@ example {K g : ℝ → ℝ} {w : ℝ} {n : ℕ} (hn : 0 < n)
   filter_upwards [he] with x hx
   rw [hx, abs_mul, abs_pow, Real.rpow_natCast, mul_comm]
 
-example {E : Type*} [PseudoMetricSpace E] [MeasureSpace E] (K : E → ℝ) {δ : ℝ} (hδ : 0 < δ)
+private theorem learningCoeff_eq_top_of_lower_bound {E : Type*} [PseudoMetricSpace E]
+    [MeasureSpace E] (K : E → ℝ) {δ : ℝ} (hδ : 0 < δ)
     (hK : ∀ x, δ ≤ K x) (w : E) : learningCoeff K w = ⊤ := by
   refine top_le_iff.1 (le_trans ?_ (volumeExponent_le_learningCoeff K w one_pos))
   refine top_le_iff.2 ((EReal.eq_top_iff_forall_lt _).2 fun a => ?_)
@@ -487,6 +490,72 @@ example :
   rw [hg] at h
   convert h using 2
   ring
+
+section
+open Metric Set
+open scoped ENNReal
+
+/-- A larger ball detects the quadratic zero away from the center. -/
+theorem other_zero :
+    let K := fun x : ℝ => ‖x - 1‖ ^ 2
+    volumeExponent K 0 2 < learningCoeff K 0 := by
+  intro K
+  have hu := volumeExponent_le_learningCoeff_of_mem_ball K (w := 0) (r := 2) (x := 1)
+    (by norm_num [Metric.mem_ball, Real.dist_eq])
+  have he : learningCoeff K 1 = ((1 / 2 : ℝ) : EReal) := by
+    simpa [K] using learningCoeff_norm_sub_sq (1 : ℝ)
+  have hc : learningCoeff K 0 = ⊤ := by
+    have hp : 0 < K 0 := by norm_num [K]
+    have hc : ContinuousAt K 0 := by unfold K; fun_prop
+    simpa only [mul_one] using
+      (learningCoeff_mul_of_continuousAt_of_pos (K := fun _ => 1) hc hp).trans
+        (learningCoeff_eq_top_of_lower_bound _ one_pos (fun _ => le_rfl) 0)
+  rw [hc]
+  exact (hu.trans he.le).trans_lt (EReal.coe_lt_top _)
+
+/-- An exterior half-line of zeros changes the boundary coefficient before cutoff. -/
+theorem boundary :
+    let K := Set.indicator (ball (0 : ℝ) 1) (1 : ℝ → ℝ)
+    1 ∈ closure (ball (0 : ℝ) 1) ∧
+    learningCoeff K 1 < volumeExponent K 0 1 ∧
+    IsLeast (learningCoeff (fun _ : ℝ => (1 : ℝ)) '' closure (ball (0 : ℝ) 1))
+      (volumeExponent K 0 1) := by
+  intro K
+  have hu : learningCoeff K 1 ≤ ((1 : ℝ) : EReal) := by
+    rw [learningCoeff_le_iff]
+    intro r hr
+    by_contra! h
+    obtain ⟨t, ht, ht0, htr⟩ := ((eventually_sublevelVolume_lt_of_lt_volumeExponent h).and
+      ((show ∀ᶠ t in 𝓝[>] (0 : ℝ), 0 < t from self_mem_nhdsWithin).and
+        (nhdsWithin_le_nhds (Iio_mem_nhds hr)))).exists
+    change 0 < t at ht0
+    change t < r at htr
+    have hs : Ioo (1 : ℝ) (1 + r) ⊆ ball 1 r ∩ {x | K x ≤ t} := by
+      intro x hx
+      obtain ⟨hx, hx'⟩ := hx
+      have ho : x ∉ ball (0 : ℝ) 1 := by
+        simp [mem_ball, abs_of_pos (zero_lt_one.trans hx), hx.le]
+      refine ⟨?_, show K x ≤ t by simpa only [K, indicator_of_notMem ho] using ht0.le⟩
+      rw [mem_ball, Real.dist_eq, abs_of_pos (sub_pos.mpr hx)]
+      linarith
+    have hlt := lt_of_le_of_lt (measure_mono hs) ht
+    rw [Real.volume_Ioo, Real.rpow_one, add_sub_cancel_left] at hlt
+    exact hlt.not_ge (ENNReal.ofReal_le_ofReal htr.le)
+  have he : closure (ball (0 : ℝ) 1) = closedBall 0 1 := closure_ball 0 one_ne_zero
+  have hcut : IsLeast (learningCoeff (fun _ : ℝ => (1 : ℝ)) '' closure (ball (0 : ℝ) 1))
+      (volumeExponent K 0 1) := by
+    classical
+    have heq : (ball (0 : ℝ) 1).piecewise K (fun _ => 1) = fun _ => 1 := by
+      funext x
+      by_cases hx : x ∈ ball (0 : ℝ) 1 <;> simp [K, hx]
+    simpa only [heq] using isLeast_volumeExponent_cutoff (w := (0 : ℝ)) K one_pos
+      (by rw [he]; exact isCompact_closedBall _ _)
+  obtain ⟨x, _, hx⟩ := hcut.1
+  refine ⟨by rw [he]; exact mem_closedBall.mpr (by norm_num [Real.dist_eq]), ?_, hcut⟩
+  rw [← hx, learningCoeff_eq_top_of_lower_bound _ one_pos (fun _ => le_rfl)]
+  exact hu.trans_lt (EReal.coe_lt_top _)
+
+end
 
 end CslibFrontierTests.LearningCoefficient
 

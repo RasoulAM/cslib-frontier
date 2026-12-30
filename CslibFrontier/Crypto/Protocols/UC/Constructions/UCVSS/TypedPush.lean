@@ -357,10 +357,6 @@ end CommittedRealization
 
 /-! ### 4. Execution-capped (`vssExecCutSource` / `Profile.execCut`) lifts -/
 
-private theorem ucPullBridgeFuel_mono_right (bZ : ℕ) {t₁ t₂ : ℕ} (h : t₁ ≤ t₂) :
-    ucPullBridgeFuel bZ t₁ ≤ ucPullBridgeFuel bZ t₂ :=
-  Nat.add_le_add_right (Nat.mul_le_mul_left (2 * bZ) (Nat.add_le_add_right h 1)) 1
-
 private theorem sampled_typedPush_eq_on_support {n : ℕ} {I O NQ NR Q R : Type}
     (π : Protocol n I O NQ NR) (A : ExecAdversary n I O NQ NR Q R) (C : Finset (Fin n))
     (Z : Environment n I O Q R) (draw : Sampler) (fuel : ℕ → List Bool → ℕ) (κ : ℕ)
@@ -478,7 +474,7 @@ theorem vss_execCut_dummy_typedPush_close (hg : g ≠ 0)
     fun {bZ _} hZext hfuel => typedPush_of_close (w.close C Z hTest) hZext
       (fun _ => Machine.isExtQueryBounded_id _)
       (fun κ => (vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded)
-      (fun κ z => (ucPullBridgeFuel_mono_right (bZ κ z) (by omega : 1 ≤ 2)).trans (hfuel κ z))
+      (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega : 1 ≤ 2)).trans (hfuel κ z))
       hfuel⟩
 
 end Dummy
@@ -539,7 +535,7 @@ theorem vss_execCut_typedPush_close
   have w := vss_execCut_witness n dealer params hg codec decF decG hdec hdyad control hA
   exact ⟨w.eligible, w.carry C Z hTest, typedPush_of_close (w.close C Z hTest) hZext hAext
       (fun κ => (hAext κ).comp (vssSim_isBounded n dealer F G params g codec κ C).isExtQueryBounded)
-      (fun κ z => (ucPullBridgeFuel_mono_right (bZ κ z) (by omega : tA κ ≤ tA κ * 2)).trans
+      (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega : tA κ ≤ tA κ * 2)).trans
         (hfuel κ z)) hfuel⟩
 
 end General

@@ -38,7 +38,8 @@ representation algebra; it supplies neither a new encryption algorithm nor a sec
 
 * `negacyclicMulResidues_ofFn`, `negacyclicMulIntResidues_ofFn`: exact canonical coefficients for
   positive moduli and exact integer negacyclic products for all dimensions.
-* `addResidues_polyResidues`, `scaleResidues_polyResidues`, `padResidues_eq_polyResidues`,
+* `addResidues_polyResidues`, `addResidues_replicate_zero`, `scaleResidues_polyResidues`,
+  `padResidues_eq_polyResidues`,
   `negacyclicInnerResidues_polyVecResidues`, `valMinAbsResidue_eq`, `valMinAbsResidue_val`: the
   list and centered-residue operations match algebraic operations.
 * `Turing.MultiTapeTM.ComputableInPolyTime.addResidues`,
@@ -182,6 +183,12 @@ theorem addResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q)
   apply List.ext_getElem (by simp [addResidues, polyResidues])
   intro i h₁ h₂
   simp [addResidues, polyResidues, ZMod.val_add]
+
+/-- Adding two all-zero residue lists of length `d` yields `List.replicate d 0` for all
+`d, q : ℕ` (including `d = 0` and `q = 0`). -/
+theorem addResidues_replicate_zero (d q : ℕ) :
+    addResidues q (List.replicate d 0) (List.replicate d 0) = List.replicate d 0 :=
+  List.ext_getElem (by simp [addResidues]) fun _ _ _ => by simp [addResidues]
 
 /-- Native subtraction computes polynomial subtraction. -/
 theorem subResidues_polyResidues {n q : ℕ} [NeZero q] (f g : Fin n → ZMod q) :

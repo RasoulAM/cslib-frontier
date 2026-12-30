@@ -19,11 +19,11 @@ This module equips the statically typed pull-to-push bridge
 (`CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean`) with its first concrete
 non-asymptotic layer: reachable-run sampling-call budgets (`isQueryBounded_run_ucTypedPushSystem`)
 and zero-timeout completion at a sufficient scheduler step budget
-(`ucPullBridgeFuel`, `eval_run_ucTypedPushSystem_none_eq_zero`) (toward `#11047`; original library
+(`ucPullBridgeFuel`, `eval_run_ucTypedPushSystem_none_eq_zero`; original library
 infrastructure, no cited theorem).
 
 Timeout-game transfers, single-session composition, and fuel/fractional sharpness separations are
-deferred to follow-up layers under `#11047` so game and timeout constructors can be reconciled with
+deferred to follow-up layers so game and timeout constructors can be reconciled with
 `#13235` under one shared interface.
 
 ## Model and scope
@@ -55,6 +55,8 @@ deferred to follow-up layers under `#11047` so game and timeout constructors can
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.TypedPush.ucPullBridgeFuel_mono`: monotonicity of
+  `ucPullBridgeFuel` in both the environment and adversary external-query bounds.
 * `Cslib.Crypto.Protocols.UC.TypedPush.isBounded_ucProtoComp`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucEnvComp_handle`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucAdvComp_handle`,
@@ -63,6 +65,10 @@ deferred to follow-up layers under `#11047` so game and timeout constructors can
   single-step preservation, plus reachable-run sampling budget for `ucTypedPushSystem`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_ucTypedPushSystem_none_eq_zero`: zero timeout
   probability once `fuel` meets the sufficient scheduler budget `ucPullBridgeFuel bZ tA`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_ucTypedPush_pure`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.runFrom_party_round`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.runFrom_adv_round`: deterministic initialization and exact
+  2-step party-query / 4-step single-hop adversary-query round reductions for `ucTypedPushSystem`.
 -/
 
 public section
@@ -77,6 +83,11 @@ adversary activation makes at most `tA` external queries (private draws inside a
 not consume extra scheduler steps). -/
 @[expose] def ucPullBridgeFuel (bZ tA : ℕ) : ℕ :=
   2 * bZ * (tA + 1) + 1
+
+/-- `ucPullBridgeFuel` is monotone in both the environment and adversary external-query bounds. -/
+theorem ucPullBridgeFuel_mono {b₁ b₂ t₁ t₂ : ℕ} (hb : b₁ ≤ b₂) (ht : t₁ ≤ t₂) :
+    ucPullBridgeFuel b₁ t₁ ≤ ucPullBridgeFuel b₂ t₂ :=
+  Nat.succ_le_succ (Nat.mul_le_mul (Nat.mul_le_mul_left 2 hb) (Nat.succ_le_succ ht))
 
 /-- Wrapping a `tP`-call-bounded protocol in `ucProtoComp` preserves the sampling budget `tP` with
 zero overhead for every static corruption set `C`. -/
@@ -328,5 +339,128 @@ theorem eval_run_ucTypedPushSystem_none_eq_zero {n : ℕ} {In Out NetQ NetR AdvQ
   simp
 
 end Budgets
+
+section PureSteps
+
+private theorem closeProgram_bind_of_pure {α β : Type}
+    {p : ProbOracleComp OracleSpec.empty α} {v : α} (hp : p = pure v) (g : α → β) :
+    (Machine.closeProgram p >>= fun y => pure (g y)) = pure (g v) := by
+  rw [hp, Machine.closeProgram_pure, pure_bind]
+
+/-- When both `(A κ C).init` and `(π κ C).init` are `pure`, `initSystem` of
+`ucTypedPushSystem π A C Z κ` evaluates to the corresponding point mass with `none` environment
+state and `.idle` adversary state. -/
+theorem eval_init_ucTypedPush_pure {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    {π : UC.Protocol n In Out NetQ NetR} {A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+    {C : Finset (Fin n)} {Z : UC.Environment n In Out AdvQ AdvR} {κ : ℕ}
+    {sA : (A κ C).State} {sP : (π κ C).State}
+    (hA : (A κ C).init = pure sA) (hP : (π κ C).init = pure sP) :
+    (initSystem (ucTypedPushSystem π A C Z κ)).eval =
+      PMF.pure ⟨none, fun i => PushRole.casesOn i (.idle sA) sP⟩ := by
+  rw [eval_init_ucTypedPushSystem, hA, hP]
+  simp only [ProbComp.eval_pure, PMF.pure_bind, PMF.pure_map]
+
+/-- Deterministic 2-step party-query round in `ucTypedPushSystem`: when the environment emits
+`.partyQuery (i, x)` purely and the corruption-routed protocol answers purely with `(o, sP')`,
+`runFrom` advances by `2` scheduler steps directly to the `.partyReply o` delivery state. -/
+theorem runFrom_party_round {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    {π : UC.Protocol n In Out NetQ NetR} {A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+    {C : Finset (Fin n)} {Z : UC.Environment n In Out AdvQ AdvR} {κ f : ℕ}
+    {ts : SchedulerState (ucEnvSig n In Out AdvQ AdvR)
+      (ucNodeSig n In Out NetQ NetR AdvQ AdvR)}
+    {st : SystemState (ucTypedPushSystem π A C Z κ)}
+    {d : EnvDelivery (ucEnvSig n In Out AdvQ AdvR)}
+    {i : Fin n} {x : In} {o : Option Out} {sP' : (π κ C).State}
+    {cont : Option Out → ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool}
+    (ho : ts.output = none) (hh : ts.halted = ∅) (ht : ts.token = .env d)
+    (hE : (ucTypedPushSystem π A C Z κ).env.handle d st.env =
+      pure (.emit .partyQuery (i, x), some ⟨.inl (i, x), cont⟩))
+    (hP : ((UC.corruptRouter C (π κ C)).handle (.inl (i, x))).run (st.node .proto) =
+      pure (o, sP')) :
+    runFrom (ucTypedPushSystem π A C Z κ) (f + 2) ts st =
+      runFrom (ucTypedPushSystem π A C Z κ) f
+        ((ts.stepEnv (ucWiring n In Out NetQ NetR AdvQ AdvR) (.emit .partyQuery (i, x)))
+          |>.stepNode (ucWiring n In Out NetQ NetR AdvQ AdvR) .proto (.emit .partyReply o))
+        ({ st with env := (some ⟨.inl (i, x), cont⟩ :
+            Option (UCEnvCont n In Out AdvQ AdvR)) }.updateNode .proto sP') := by
+  let S := ucTypedPushSystem π A C Z κ
+  let st1 : SystemState S :=
+    { st with env := (some ⟨.inl (i, x), cont⟩ : Option (UCEnvCont n In Out AdvQ AdvR)) }
+  have hPc : (S.comp .proto).handle ⟨.partyQuery, (i, x)⟩ (st1.node .proto) =
+      pure (.emit PushProtoOut.partyReply o, (sP' : (S.comp .proto).State)) :=
+    closeProgram_bind_of_pure hP fun y =>
+      ((PushOutcome.emit PushProtoOut.partyReply y.1 :
+        PushOutcome (ucProtoSig n In Out NetQ NetR)), y.2)
+  rw [runFrom_succ_env_of_pure S (f + 1) ho ht hE,
+    runFrom_succ_node_of_pure S f (st := st1) (by simp [ho]) rfl (by simp [hh]) hPc]
+  rfl
+
+/-- Deterministic 4-step single-hop adversary-query round in `ucTypedPushSystem`: when the
+environment emits `.advQuery q` purely, the idle adversary issues a single routed network query `rq`
+with continuation `k`, the corruption-routed protocol answers purely with `(rr, sP')`, and `k rr`
+returns purely with `(r, sA')`, `runFrom` advances by `4` scheduler steps directly to the
+`.advReply r` delivery state. -/
+theorem runFrom_adv_round {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    {π : UC.Protocol n In Out NetQ NetR} {A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+    {C : Finset (Fin n)} {Z : UC.Environment n In Out AdvQ AdvR} {κ f : ℕ}
+    {ts : SchedulerState (ucEnvSig n In Out AdvQ AdvR)
+      (ucNodeSig n In Out NetQ NetR AdvQ AdvR)}
+    {st : SystemState (ucTypedPushSystem π A C Z κ)}
+    {d : EnvDelivery (ucEnvSig n In Out AdvQ AdvR)}
+    {q : AdvQ} {rq : UC.RoutedNetQ n In NetQ} {rr : UC.RoutedNetR Out NetR} {r : AdvR}
+    {sA sA' : (A κ C).State} {sP' : (π κ C).State}
+    {cont : AdvR → ProbOracleComp (UC.execSpec n In Out AdvQ AdvR) Bool}
+    {k : UC.RoutedNetR Out NetR →
+      ProbOracleComp (UC.netSpec (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR))
+        (AdvR × (A κ C).State)}
+    (ho : ts.output = none) (hh : ts.halted = ∅) (ht : ts.token = .env d)
+    (hAs : st.node .adv = .idle sA)
+    (hE : (ucTypedPushSystem π A C Z κ).env.handle d st.env =
+      pure (.emit .advQuery q, some ⟨.inr q, cont⟩))
+    (hA1 : ((A κ C).handle q).run sA =
+      PFunctor.FreeM.bind (OracleComp.query (Sum.inr rq)) k)
+    (hP : ((UC.corruptRouter C (π κ C)).handle (.inr rq)).run (st.node .proto) = pure (rr, sP'))
+    (hA2 : k rr = pure (r, sA')) :
+    runFrom (ucTypedPushSystem π A C Z κ) (f + 4) ts st =
+      runFrom (ucTypedPushSystem π A C Z κ) f
+        ((((ts.stepEnv (ucWiring n In Out NetQ NetR AdvQ AdvR) (.emit .advQuery q))
+          |>.stepNode (ucWiring n In Out NetQ NetR AdvQ AdvR) .adv (.emit .netQuery rq))
+          |>.stepNode (ucWiring n In Out NetQ NetR AdvQ AdvR) .proto (.emit .netReply rr))
+          |>.stepNode (ucWiring n In Out NetQ NetR AdvQ AdvR) .adv (.emit .advReply r))
+        (({ st with env := (some ⟨.inr q, cont⟩ :
+            Option (UCEnvCont n In Out AdvQ AdvR)) }.updateNode .adv
+          (.idle sA')).updateNode .proto sP') := by
+  let S := ucTypedPushSystem π A C Z κ
+  let wA : UCAdvState n In Out NetQ NetR AdvR (A κ C).State := .waiting k
+  let st1 : SystemState S :=
+    { st with env := (some ⟨.inr q, cont⟩ : Option (UCEnvCont n In Out AdvQ AdvR)) }
+  let st2 : SystemState S := st1.updateNode .adv wA
+  let st3 : SystemState S := st2.updateNode .proto sP'
+  have hAc1 : (S.comp .adv).handle ⟨PushAdvIn.advQuery, q⟩ (st1.node .adv) =
+      pure (.emit .netQuery rq, wA) := by
+    have h1 : st1.node .adv = .idle sA := hAs
+    rw [h1]
+    change ucAdvAction <$> UC.advance (((A κ C).handle q).run sA) = _
+    rw [hA1, UC.advance_query, map_pure]
+    rfl
+  have hPc : (S.comp .proto).handle ⟨PushProtoIn.netQuery, rq⟩ (st2.node .proto) =
+      pure (.emit PushProtoOut.netReply rr, (sP' : (S.comp .proto).State)) :=
+    closeProgram_bind_of_pure hP fun y =>
+      ((PushOutcome.emit PushProtoOut.netReply y.1 :
+        PushOutcome (ucProtoSig n In Out NetQ NetR)), y.2)
+  have hAc2 : (S.comp .adv).handle ⟨PushAdvIn.netReply, rr⟩ (st3.node .adv) =
+      pure (.emit .advReply r, .idle sA') := by
+    change ucAdvAction <$> UC.advance (k rr) = _
+    rw [hA2, UC.advance_pure, map_pure]
+    rfl
+  rw [runFrom_succ_env_of_pure S (f + 3) ho ht hE,
+    runFrom_succ_node_of_pure S (f + 2) (st := st1) (by simp [ho]) rfl (by simp [hh]) hAc1,
+    runFrom_succ_node_of_pure S (f + 1) (st := st2) (by simp [ho]) rfl (by simp [hh]) hPc,
+    runFrom_succ_node_of_pure S f (st := st3) (by simp [ho]) rfl (by simp [hh]) hAc2]
+  refine congrArg (runFrom S f _) (congrArg (SystemState.mk _) ?_)
+  funext i
+  cases i <;> rfl
+
+end PureSteps
 
 end Cslib.Crypto.Protocols.UC.TypedPush

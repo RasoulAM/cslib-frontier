@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Succinct.TailedSpace
 public import Mathlib.Data.Fintype.Basic
 public import Mathlib.Data.Nat.Log
+import CslibFrontier.Foundations.Data.Nat.BlockDiv
 import CslibFrontier.Foundations.Data.Nat.Div
 
 /-!
@@ -84,6 +85,9 @@ and 38–40 / printed pp. 15–16 and 37–39).
 
 * `RandomSwap.decode_bitLen`, `RandomSwap.encode_totalBits`: thin interface lemmas (`rfl` or
   direct unfolding to `mul_wordLen_add_bitLen`).
+* `RandomSwap.wordLen_short`, `RandomSwap.wordLen_not_short`, `RandomSwap.flatBit_encode`,
+  `RandomSwap.testBit_encode_word`, `RandomSwap.step_rmwWord_totalBits`: thin encoding and
+  `rmwWord` length helpers shared with the random-swap resize and refinement modules.
 
 ## References
 
@@ -508,27 +512,13 @@ theorem slots_lt_wordLen {wCell K M : ℕ} (sd : Seed wCell K) (hlo : 2 ≤ M / 
   dsimp only [wordLen]
   split_ifs <;> omega
 
-private theorem div_add_one_of_mod_pred {wCell M : ℕ} (hw : 2 ≤ wCell)
-    (ht : M % wCell = wCell - 1) : (M + 1) / wCell = M / wCell + 1 := by
-  have hdm : wCell * (M / wCell) + M % wCell = M := Nat.div_add_mod M wCell
-  have heq : M + 1 = (M / wCell + 1) * wCell := by
-    rw [Nat.add_one_mul, Nat.mul_comm (M / wCell) wCell]
-    omega
-  rw [heq, Nat.mul_div_left _ (by omega)]
-
 /-- Under `SmallTail` and `2 ≤ wCell`, a tail of length `wCell - 1` is not in the short-tail case
 (`isShort = false`) and appending one bit enters the short-tail case. -/
 theorem isShort_wrap_of_tail_pred {wCell K M : ℕ} (hw : 2 ≤ wCell) (sd : Seed wCell K)
     (hst : SmallTail wCell M) (ht : M % wCell = wCell - 1) :
     isShort wCell sd M = false ∧ isShort wCell sd (M + 1) = true := by
   have ha : sd.a.val < wCell - 1 := sd.a.isLt.trans_eq (Nat.max_eq_left (by omega))
-  have hdiv := div_add_one_of_mod_pred hw ht
-  have hmod : (M + 1) % wCell = 0 := by
-    have hdm : wCell * (M / wCell) + M % wCell = M := Nat.div_add_mod M wCell
-    have heq : M + 1 = (M / wCell + 1) * wCell := by
-      rw [Nat.add_one_mul, Nat.mul_comm (M / wCell) wCell]
-      omega
-    rw [heq, Nat.mul_mod_left]
+  obtain ⟨hdiv, hmod⟩ := Cslib.ForMathlib.Nat.div_mod_add_one_of_eq (by omega) ht
   have hlr : sd.lrVal < M / wCell + 1 := by
     by_contra hle
     have hlt : M / wCell < sd.lrVal := by omega
@@ -590,7 +580,7 @@ private theorem wordLen_succ_diff_le_one {wCell K M : ℕ} (sd : Seed wCell K) :
       generalize M / wCell = q
       split_ifs <;> omega
     · have hmod : M % wCell = wCell - 1 := by omega
-      have hdiv := div_add_one_of_mod_pred hw2 hmod
+      have hdiv := (Cslib.ForMathlib.Nat.div_mod_add_one_of_eq (by omega) hmod).1
       have ha : sd.a.val < wCell - 1 := sd.a.isLt.trans_eq (Nat.max_eq_left (by omega))
       have hsh : isShort wCell sd M = false := decide_eq_false (by omega)
       dsimp only [wordLen]
@@ -816,7 +806,8 @@ theorem encode_totalBits (wCell : ℕ) (hw : 1 ≤ wCell) {K : ℕ} (sd : Seed w
     (s : TailedSpace.State) : (encode wCell hw sd s).totalBits = s.bitLen :=
   mul_wordLen_add_bitLen wCell sd s.bitLen
 
-private theorem flatBit_encode {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : Seed wCell K)
+/-- Flattened bit view of `encode` below `s.bitLen`. -/
+theorem flatBit_encode {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : Seed wCell K)
     (s : TailedSpace.State) {q : ℕ} (hq : q < s.bitLen) :
     (encode wCell hw sd s).flatBit q = s.bit (swapIdx wCell sd s.bitLen q) := by
   dsimp only [encode]
@@ -873,7 +864,9 @@ theorem inv_encode {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : Seed wCell K)
   · rw [ht]
     rfl
 
-private theorem testBit_encode_word {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : Seed wCell K)
+/-- Bit `r < wCell` of word `i < wordLen wCell sd s.bitLen` in `encode` equals
+`s.bit (swapWord wCell sd s.bitLen i r * wCell + r)`. -/
+theorem testBit_encode_word {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : Seed wCell K)
     (s : TailedSpace.State) {i r : ℕ} (hi : i < wordLen wCell sd s.bitLen) (hr : r < wCell) :
     ((encode wCell hw sd s).word i).testBit r =
       s.bit (swapWord wCell sd s.bitLen i r * wCell + r) := by
@@ -884,13 +877,15 @@ private theorem testBit_encode_word {wCell K : ℕ} (hw : 1 ≤ wCell) (sd : See
   dsimp only [swapIdx]
   rw [Nat.mul_add_div_of_lt _ hr, Nat.mul_add_mod_of_lt hr]
 
-private theorem wordLen_not_short {wCell K M : ℕ} (sd : Seed wCell K)
+/-- `wordLen` outside the short-tail case. -/
+theorem wordLen_not_short {wCell K M : ℕ} (sd : Seed wCell K)
     (hsh : isShort wCell sd M = false) :
     wordLen wCell sd M = M / wCell := by
   dsimp only [wordLen]
   rw [ite_eq_right (hsh.symm ▸ Bool.false_ne_true)]
 
-private theorem wordLen_short {wCell K M : ℕ} (sd : Seed wCell K)
+/-- `wordLen` in the short-tail case. -/
+theorem wordLen_short {wCell K M : ℕ} (sd : Seed wCell K)
     (hsh : isShort wCell sd M = true) :
     wordLen wCell sd M = M / wCell - 1 := by
   dsimp only [wordLen]
@@ -1186,7 +1181,8 @@ theorem rmwCount_le_indicator (wCell : ℕ) {K : ℕ} (sd : Seed wCell K) (M idx
   dsimp only [rmwCount, rmwPlan, RmwPlan.opCount]
   split_ifs <;> simp only [Bool.toNat_true, Bool.toNat_false] <;> omega
 
-private theorem step_rmwWord_totalBits {wCell : ℕ} (e : SplitTape.State wCell) (i m v : ℕ) :
+/-- Stepping `rmwWord` preserves `totalBits`. -/
+theorem step_rmwWord_totalBits {wCell : ℕ} (e : SplitTape.State wCell) (i m v : ℕ) :
     (SplitTape.step wCell e (.rmwWord i m v)).1.totalBits = e.totalBits := by
   dsimp only [SplitTape.step, SplitTape.State.ofTapes, SplitTape.State.totalBits,
     SplitTape.State.wordLen, SplitTape.State.bitLen, Cslib.WordRAM.AddressSpace.write?]

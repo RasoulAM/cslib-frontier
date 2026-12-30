@@ -250,15 +250,26 @@ private noncomputable def execState (mode : CorruptionMode)
   closeEval (ProbOracleComp.sample (adaptiveExecMachine mode P A κ).init >>=
     fun s => (adaptiveExecMachine mode P A κ).runFrom program s)
 
-private def queryStatus : ProbOracleComp (adaptiveExecSpec n In Out AdvQ AdvR) (Finset (Fin n)) :=
+/-- Query the current corruption set from the execution oracle. -/
+@[expose] def queryStatus :
+    ProbOracleComp (adaptiveExecSpec n In Out AdvQ AdvR) (Finset (Fin n)) :=
   ProbOracleComp.query (spec := adaptiveExecSpec n In Out AdvQ AdvR) (.inl .status)
 
-private abbrev statusPostEnv (Z : AdaptiveEnvironment n In Out AdvQ AdvR)
-    (C₀ : Finset (Fin n)) (target : Bool) : AdaptiveEnvironment n In Out AdvQ AdvR :=
+/-- Post-process an adaptive environment by querying `.status` and checking that its output
+matches `target` while the final corrupted set equals `C₀ κ`. -/
+@[expose] def statusPostEnv (C₀ : ℕ → Finset (Fin n)) (target : Bool)
+    (Z : AdaptiveEnvironment n In Out AdvQ AdvR) : AdaptiveEnvironment n In Out AdvQ AdvR :=
   fun κ' z' => do
     let b ← Z κ' z'
     let C ← queryStatus
-    pure ((b == target) && decide (C = C₀))
+    pure ((b == target) && decide (C = C₀ κ'))
+
+/-- Single-query adaptive environment probing `.status` and checking equality with `C₀ κ`. -/
+@[expose] def statusProbeEnv (C₀ : ℕ → Finset (Fin n)) :
+    AdaptiveEnvironment n In Out AdvQ AdvR :=
+  fun κ _ => do
+    let C ← queryStatus
+    pure (decide (C = C₀ κ))
 
 private theorem eval_adaptiveExec_eq_execState_map (mode : CorruptionMode)
     (P : AdaptiveProtocol n In Out NetQ NetR View)
@@ -271,18 +282,18 @@ private theorem eval_adaptiveExec_eq_execState_map (mode : CorruptionMode)
 private theorem eval_adaptiveExec_status_post (mode : CorruptionMode)
     (P : AdaptiveProtocol n In Out NetQ NetR View)
     (A : AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR)
-    (Z : AdaptiveEnvironment n In Out AdvQ AdvR) (f : Bool → Finset (Fin n) → Bool)
+    (Z : AdaptiveEnvironment n In Out AdvQ AdvR) (f : ℕ → Bool → Finset (Fin n) → Bool)
     (κ : ℕ) (z : List Bool) :
     (adaptiveExec mode P A (fun κ z => do
         let b ← Z κ z
         let C ← queryStatus
-        pure (f b C)) κ z).eval =
-      (execState mode P A (Z κ z) κ).map fun x => f x.1 x.2.2.corrupted := by
+        pure (f κ b C)) κ z).eval =
+      (execState mode P A (Z κ z) κ).map fun x => f κ x.1 x.2.2.corrupted := by
   change closeEval _ = (closeEval _).map _
   have hrun (s : (adaptiveExecMachine mode P A κ).State) :
       Prod.fst <$> (adaptiveExecMachine mode P A κ).runFrom
-          (Z κ z >>= fun b => queryStatus >>= fun C => pure (f b C)) s =
-        (fun x => f x.1 x.2.2.corrupted) <$>
+          (Z κ z >>= fun b => queryStatus >>= fun C => pure (f κ b C)) s =
+        (fun x => f κ x.1 x.2.2.corrupted) <$>
           (adaptiveExecMachine mode P A κ).runFrom (Z κ z) s := by
     rcases s with ⟨sA, rs⟩
     refine (congrArg (Prod.fst <$> ·) (Machine.runFrom_bind _ _ _ _)).trans <|
@@ -291,8 +302,11 @@ private theorem eval_adaptiveExec_status_post (mode : CorruptionMode)
     uc_norm [queryStatus, adaptiveExecMachine_handle_inl_status]
   uc_norm [Machine.link, hrun]
 
-private theorem queriesSatisfy_liftAdaptiveNet {C₀ : Finset (Fin n)} {α : Type}
-    {netProg : NetProg n In Out NetQ NetR View α} (hno : NoNewCorruptProgram C₀ netProg) :
+/-- Lifting a `NoNewCorruptProgram C₀` network program via `liftAdaptiveNet` only emits
+`.inr (.corrupt i)` queries with `i ∈ C₀`. -/
+theorem queriesSatisfy_liftAdaptiveNet {C₀ : Finset (Fin n)} {α : Type}
+    {netProg : ProbOracleComp (netSpec (AdaptiveNetQ n In NetQ) (AdaptiveNetR Out NetR View)) α}
+    (hno : NoNewCorruptProgram C₀ netProg) :
     OracleComp.QueriesSatisfy
       (Sum.elim (fun _ => True) fun q => match q with | .inr (.corrupt i) => i ∈ C₀ | _ => True)
       (liftAdaptiveNet (n := n) (In := In) (Out := Out) netProg) := by
@@ -515,12 +529,15 @@ private theorem execState_adaptive_le_clampStatic {α : Type}
     Probability.PMF.bind_apply_mono_on_support _ y fun sA _ =>
       closeEval_execMachine_adaptive_le_clampStatic P A κ program sA _ rfl y hy
 
-private theorem apply_true_status_post_le
+/-- In `.adaptive` mode, the probability that `Z` outputs `target` and `S` finishes with corruption
+set `S.initial κ` is at most the probability that `Z` outputs `target` against `S.clampStatic`. -/
+theorem apply_true_status_post_le
     (Q : AdaptiveProtocol n In Out NetQ₂ NetR₂ View₂)
     (S : AdaptiveAdversary n In Out NetQ₂ NetR₂ View₂ AdvQ AdvR)
     (Z : AdaptiveEnvironment n In Out AdvQ AdvR) (κ : ℕ) (z : List Bool) (target : Bool) :
-    (adaptiveExec .adaptive Q S (statusPostEnv Z (S.initial κ) target) κ z).eval true ≤
+    (adaptiveExec .adaptive Q S (statusPostEnv S.initial target Z) κ z).eval true ≤
       (adaptiveExec .adaptive Q S.clampStatic Z κ z).eval target := by
+  unfold statusPostEnv
   rw [eval_adaptiveExec_status_post, eval_adaptiveExec_eq_execState_map,
     PMF.map_apply, PMF.map_apply]
   refine tsum_le_tsum fun x => ?_
@@ -529,12 +546,15 @@ private theorem apply_true_status_post_le
     exact execState_adaptive_le_clampStatic Q S (Z κ z) κ x h2
   all_goals simp [h1, h2, Ne.symm]
 
-private theorem apply_true_status_post_eq_noNewCorrupt
+/-- Against an adversary satisfying `A.NoNewCorrupt`, `statusPostEnv A.initial target Z` accepts in
+`.adaptive` mode with the exact probability that `Z` outputs `target`. -/
+theorem apply_true_status_post_eq_noNewCorrupt
     (P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁)
     (A : AdaptiveAdversary n In Out NetQ₁ NetR₁ View₁ AdvQ AdvR) (hno : A.NoNewCorrupt)
     (Z : AdaptiveEnvironment n In Out AdvQ AdvR) (κ : ℕ) (z : List Bool) (target : Bool) :
-    (adaptiveExec .adaptive P A (statusPostEnv Z (A.initial κ) target) κ z).eval true =
+    (adaptiveExec .adaptive P A (statusPostEnv A.initial target Z) κ z).eval true =
       (adaptiveExec .adaptive P A Z κ z).eval target := by
+  unfold statusPostEnv
   rw [eval_adaptiveExec_status_post, eval_adaptiveExec_eq_execState_map,
     PMF.map_apply, PMF.map_apply]
   refine tsum_congr fun x => ?_
@@ -543,15 +563,17 @@ private theorem apply_true_status_post_eq_noNewCorrupt
   · cases target <;> cases x.1 <;>
       simp [corrupted_eq_of_mem_support_execState_noNewCorrupt P A hno (Z κ z) κ hne]
 
-private theorem eval_Z_status_eq_pure
+/-- Running `statusProbeEnv C₀` deterministically outputs `decide (A.initial κ = C₀ κ)` in either
+corruption mode. -/
+theorem eval_adaptiveExec_statusProbeEnv (mode : CorruptionMode)
     (P : AdaptiveProtocol n In Out NetQ NetR View)
     (A : AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR)
-    (C₀ : Finset (Fin n)) (κ : ℕ) (z : List Bool) :
-    (adaptiveExec .adaptive P A (fun _ _ => queryStatus >>= fun C => pure (decide (C = C₀)))
-        κ z).eval =
-      PMF.pure (decide (A.initial κ = C₀)) := by
+    (C₀ : ℕ → Finset (Fin n)) (κ : ℕ) (z : List Bool) :
+    (adaptiveExec mode P A (statusProbeEnv C₀) κ z).eval =
+      PMF.pure (decide (A.initial κ = C₀ κ)) := by
   change closeEval (_ >>= _) = _
-  uc_norm! [sample_adaptiveExecMachine_init, queryStatus, adaptiveExecMachine_handle_inl_status]
+  uc_norm! [statusProbeEnv, sample_adaptiveExecMachine_init, queryStatus,
+    adaptiveExecMachine_handle_inl_status]
   drop_uniform with _s₀
   drop_uniform with _sA
 
@@ -570,21 +592,27 @@ private theorem static_advantage_le_of_adaptive_clampStatic
     adaptiveExec_static_eq_adaptive_of_noCorrupt Q S.clampStatic S.noNewCorrupt_clampStatic]
   by_cases hinit : S.initial κ = A.initial κ
   · have hZ_post (target : Bool) :
-        (statusPostEnv Z (A.initial κ) target).PolyBounded (pZ + 1) := fun κ' z' =>
+        (statusPostEnv A.initial target Z).PolyBounded (pZ + 1) := fun κ' z' =>
       ((hZ κ' z').bind fun _ =>
         (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ => .pure _ 0).mono
         (by simp)
     have hbound (target : Bool) :
         ((adaptiveExec .adaptive P A.clampStatic Z κ z).eval target).toReal -
           ((adaptiveExec .adaptive Q S.clampStatic Z κ z).eval target).toReal ≤ (ν κ : ℝ) := by
-      have hQS := hinit ▸ apply_true_status_post_le Q S Z κ z target
+      have hcongr : statusPostEnv S.initial target Z κ z =
+          statusPostEnv A.initial target Z κ z := by
+        dsimp only [statusPostEnv]
+        rw [hinit]
+      have hQS : (adaptiveExec .adaptive Q S (statusPostEnv A.initial target Z) κ z).eval true ≤
+          (adaptiveExec .adaptive Q S.clampStatic Z κ z).eval target := by
+        simpa only [adaptiveExec, hcongr] using apply_true_status_post_le Q S Z κ z target
       have hadv_real := NNReal.coe_le_coe.mpr
-        (hadv (statusPostEnv Z (A.initial κ) target) (hZ_post target) κ z)
+        (hadv (statusPostEnv A.initial target Z) (hZ_post target) κ z)
       have heq := apply_true_status_post_eq_noNewCorrupt P A.clampStatic
         A.noNewCorrupt_clampStatic Z κ z target
       simp only [adaptiveAdvantage, Game.coe_advantage, Game.coe_succProbability] at hadv_real
       rw [show (adaptiveExec .adaptive P A.clampStatic
-          (statusPostEnv Z (A.initial κ) target) κ z).eval true = _ from heq] at hadv_real
+          (statusPostEnv A.initial target Z) κ z).eval true = _ from heq] at hadv_real
       linarith [(abs_sub_le_iff.mp hadv_real).1,
         ENNReal.toReal_mono (PMF.apply_ne_top _ _) hQS]
     rw [← NNReal.coe_le_coe, Game.coe_advantage, Game.coe_succProbability,
@@ -595,12 +623,11 @@ private theorem static_advantage_le_of_adaptive_clampStatic
           (adaptiveExec .adaptive P A.clampStatic Z κ z).eval,
         Probability.PMF.toReal_true_add_toReal_false
           (adaptiveExec .adaptive Q S.clampStatic Z κ z).eval]⟩
-  · let Z_status : AdaptiveEnvironment n In Out AdvQ AdvR :=
-      fun _ _ => queryStatus >>= fun C => pure (decide (C = A.initial κ))
-    have hadv_st := hadv Z_status (fun _ _ =>
+  · have hadv_st := hadv (statusProbeEnv A.initial) (fun _ _ =>
       ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind fun _ => .pure _ 0).mono
         (by simp)) κ z
-    rw [adaptiveAdvantage, eval_Z_status_eq_pure, eval_Z_status_eq_pure] at hadv_st
+    rw [adaptiveAdvantage, eval_adaptiveExec_statusProbeEnv,
+      eval_adaptiveExec_statusProbeEnv] at hadv_st
     exact (Game.advantage_le_one _ _).trans
       (by simpa [AdaptiveAdversary.clampStatic, hinit, Game.succProbability] using hadv_st)
 

@@ -397,11 +397,6 @@ end Concrete
 
 /-! ### Asymptotic and execution-capped security under DDH -/
 
-private theorem ucPullBridgeFuel_mono_right (bZ : ℕ) {t t' : ℕ} (h : t ≤ t') :
-    ucPullBridgeFuel bZ t ≤ ucPullBridgeFuel bZ t' := by
-  unfold ucPullBridgeFuel
-  gcongr
-
 section ExecCut
 
 variable (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
@@ -433,7 +428,7 @@ theorem crsCommit_typedPush_execCut_of_ddh {AdvQ AdvR : Type} (control : WordPor
   refine ⟨hw.eligible, fun C Z hT => ⟨hw.carry C Z hT, fun hZ hq hfuel => ?_⟩⟩
   exact typedPush_of_close (hw.close C Z hT) hZ hq
     (fun κ => (hq κ).comp (crsCommitSim_isExtQueryBounded F d κ C))
-    (fun κ z => (ucPullBridgeFuel_mono_right _ (by omega)).trans (hfuel κ z)) hfuel
+    (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel
 
 /-- **Dummy-adversary push realization under DDH.** Every strict-PPT environment with external-query
 bound `bZ`, at every static corruption set, is admitted by `fcomExecCutTarget` against
@@ -457,7 +452,7 @@ theorem crsCommit_typedPush_dummy_execCut_of_ddh (C : Finset (Fin 2))
   have hT := crsCommitSource_tests_dummy C hZ
   exact ⟨hw.carry C Z hT, typedPush_of_close (hw.close C Z hT) hq
     (fun _ => Machine.isExtQueryBounded_id _) (fun κ => crsCommitSim_isExtQueryBounded F d κ C)
-    (fun κ z => (ucPullBridgeFuel_mono_right _ (by omega)).trans (hfuel κ z)) hfuel⟩
+    (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel⟩
 
 end ExecCut
 

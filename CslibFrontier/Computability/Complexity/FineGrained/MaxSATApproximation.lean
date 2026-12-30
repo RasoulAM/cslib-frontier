@@ -37,8 +37,8 @@ Empty formulas are accepted directly.
   `c` and soundness `s` when `s < c / r` for approximation factor `r`.
 * `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor`: a successful
   approximation must have factor at least one when the domain includes the unit clause.
-* `Cslib.Complexity.ApproximatesMaxThreeSATInPowerExpTime.solves_gap`: the width-three case
-  with perfect completeness.
+* `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTimeWithMeasure.solves_gapThreeSAT`: the
+  width-three case with perfect completeness.
 -/
 
 public section
@@ -172,10 +172,11 @@ theorem ApproximatesMaxSATInPowerExpTime.solves_gap {P : GapKSATSpec} {r p : ℝ
 abbrev ApproximatesMaxThreeSATInPowerExpTime := ApproximatesMaxSATInPowerExpTime 3
 
 /-- The perfect-completeness score test works whenever `s < 1 / r`. -/
-theorem ApproximatesMaxThreeSATInPowerExpTime.solves_gap {r s p : ℝ} {E : ErrorModel}
-    (h : ApproximatesMaxThreeSATInPowerExpTime r E.yesErr p)
+theorem ApproximatesMaxSATOnInPowerExpTimeWithMeasure.solves_gapThreeSAT {r s p : ℝ}
+    {E : ErrorModel} {μ : CNF ℕ → ℕ}
+    (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure {φ | ∀ c ∈ φ, c.length ≤ 3} μ r E.yesErr p)
     (hr : 1 ≤ r) (hgap : s < 1 / r) :
-    SolvesWithErrorInPowerExpTime (GapThreeSAT s) encCNF E List.length p := by
+    SolvesWithErrorInPowerExpTime (GapThreeSAT s) encCNF E μ p := by
   have hs : s < 1 := hgap.trans_le ((div_le_iff₀ (zero_lt_one.trans_le hr)).mpr (by simpa using hr))
   refine ApproximatesMaxSATOnInPowerExpTimeWithMeasure.solves_gap_of_score_bounds h
     (zero_lt_one.trans_le hr) hs hgap (fun φ hφ => ?_)

@@ -102,7 +102,9 @@ view `false` upon corruption. -/
   onCorrupt _ _ s := s
   memory := .erasing
 
-private def staticSepDummySim (C₀ : ℕ → Finset (Fin 1)) :
+/-- Zero-query dummy simulator for `staticVsAdaptReal` against `staticVsAdaptIdeal` in `.static`
+mode: tracks whether party `0` was activated whenever `0 ∈ C₀ κ` and answers `.corrupt` locally. -/
+@[expose] def staticSepDummySim (C₀ : ℕ → Finset (Fin 1)) :
     AdaptiveAdversary 1 Unit Unit Unit Unit Bool
       (AdaptiveNetQ 1 Unit Unit) (AdaptiveNetR Unit Unit Bool) where
   initial := C₀
@@ -128,7 +130,9 @@ private theorem staticSepDummySim_polyBounded (C₀ : ℕ → Finset (Fin 1)) :
   · split_ifs <;> exact OracleComp.IsCostBounded.pure _ 0
   · exact OracleComp.IsCostBounded.pure _ 0
 
-private theorem adaptiveExec_static_dummy_eq (C₀ : ℕ → Finset (Fin 1))
+/-- In `.static` mode, `staticSepDummySim C₀` on `staticVsAdaptIdeal` matches the dummy adversary
+on `staticVsAdaptReal` with identical execution. -/
+theorem adaptiveExec_static_dummy_eq (C₀ : ℕ → Finset (Fin 1))
     (Z : AdaptiveEnvironment 1 Unit Unit (AdaptiveNetQ 1 Unit Unit) (AdaptiveNetR Unit Unit Bool))
     (κ : ℕ) (z : List Bool) :
     adaptiveExec .static staticVsAdaptReal (adaptiveDummyAdversary C₀ Unit Unit) Z κ z =

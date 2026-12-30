@@ -12,8 +12,11 @@ public import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
 public import Mathlib.Analysis.Complex.Exponential
 import CslibFrontier.Foundations.BooleanAnalysis.KhintchineKahane
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegreeMoments
+import CslibFrontier.Foundations.BooleanAnalysis.Subcube
 import CslibFrontier.Foundations.Data.Finset.Expect
-import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 
 /-!
 # The low-degree Fourier weight of polynomial threshold functions
@@ -28,7 +31,10 @@ Following O'Donnell, write `f = sgn p` with `p` of degree at most `k`. Then
 Cauchy–Schwarz (`BitString.sq_expect_abs_le_sum_fourierCoeff_sq_mul`), and `‖p‖_2 ≤ e ^ k ‖p‖_1`
 by the `L^1`–`L^2` comparison for low-degree functions
 (`BitString.lpNorm_two_le_exp_mul_lpNorm_one`, [O'Donnell, Theorem 9.22][ODonnell2014]). The bound
-`e ^ (-2 k)` cannot be improved beyond `2 ^ (1 - k)` [O'Donnell, Exercise 5.11][ODonnell2014].
+`e ^ (-2 k)` cannot be improved beyond `2 ^ (1 - k)`: whenever `k < |ι|`, flipping `parityOn U` on
+a single subcube `{∀ i ∈ U, x i = false}` of codimension `k + 1` yields a degree-`k` PTF with
+`W^{≤k}[f] = 2 ^ (1 - k) - 4 ^ (-k) < 2 ^ (1 - k)` (`BitString.exists_isPTF_sum_fourierCoeff_sq_lt`)
+[O'Donnell, Exercise 5.11][ODonnell2014].
 
 For linear threshold functions, `k = 1`, the Khintchine–Kahane inequality `‖p‖_2 ≤ √2 ‖p‖_1`
 (`BitString.expect_sq_le_two_mul_expect_abs_sq_of_mem_lowDegree_one`, in
@@ -44,6 +50,8 @@ may take either value there; `BitString.IsPTF.one_half_le_sum_fourierCoeff_sq` i
 * `Cslib.BitString.sq_expect_abs_le_sum_fourierCoeff_sq_mul`: the Cauchy–Schwarz step,
   `(𝔼 |p|) ^ 2 ≤ W^T[f] 𝔼 p ^ 2` when `f = sgn p` and `p` is supported on `T`.
 * `Cslib.BitString.IsPTF.exp_neg_two_mul_le_sum_fourierCoeff_sq`: the Gotsman–Linial Theorem.
+* `Cslib.BitString.exists_isPTF_sum_fourierCoeff_sq_lt`: Exercise 5.11, degree-`k` PTF with
+  `W^{≤k}[f] < 2 ^ (1 - k)` whenever `k < |ι|`.
 * `Cslib.BitString.one_half_le_sum_fourierCoeff_sq_of_nonneg_mul`,
   `Cslib.BitString.IsPTF.one_half_le_sum_fourierCoeff_sq`: Theorem 5.2, `W^{≤1}[f] ≥ 1/2` for a
   linear threshold function `f`.
@@ -122,5 +130,71 @@ theorem IsPTF.one_half_le_sum_fourierCoeff_sq {f : (ι → Bool) → Bool}
     (mem_lowDegree_iff_fourierCoeff_eq_zero.2 fun S hS => hℓT S fun h =>
       (mem_filter.1 h).2.not_gt hS)
     (fun h => (hpos 0).ne' (by rw [h, Pi.zero_apply, mul_zero])) fun x => (hpos x).le
+
+/-- **Sharpness of Gotsman–Linial** [O'Donnell, Exercise 5.11][ODonnell2014]: on any finite
+coordinate type `ι` of size `k < |ι|`, there exists a degree-`k` polynomial threshold function
+`f : (ι → Bool) → Bool` with `W^{≤k}[f] < 2 ^ (1 - k)`. Flipping `parityOn U` on the single
+codimension-`(k + 1)` subcube `{∀ i ∈ U, x i = false}` for a `(k + 1)`-subset `U` gives
+`f̂(U) = 1 - 2 ^ (-k)`, whence `W^{≤k}[f] = 2 ^ (1 - k) - 4 ^ (-k) < 2 ^ (1 - k)`. -/
+theorem exists_isPTF_sum_fourierCoeff_sq_lt {k : ℕ} (hk : k < Fintype.card ι) :
+    ∃ f : (ι → Bool) → Bool, IsPTF k f ∧
+      ∑ S with #S ≤ k, fourierCoeff (fun x => signVal (f x)) S ^ 2 < (2 : ℝ) ^ (1 - (k : ℤ)) := by
+  obtain ⟨U, -, hUcard⟩ := Finset.exists_subset_card_eq (s := (univ : Finset ι))
+    (n := k + 1) (by rw [card_univ]; exact Nat.succ_le_of_lt hk)
+  let f : (ι → Bool) → Bool :=
+    fun x => if ∀ i ∈ U, x i = (0 : ι → Bool) i then true else parityOn U x
+  have hsign (x : ι → Bool) :
+      signVal (f x) = chi ℝ U x - 2 * if ∀ i ∈ U, x i = (0 : ι → Bool) i then (1 : ℝ) else 0 := by
+    dsimp only [f]
+    split_ifs with hx
+    · have hchi : chi ℝ U x = 1 := by
+        rw [← chi_zero (R := ℝ) U]
+        exact prod_congr rfl fun i hi => by rw [hx i hi]
+      rw [signVal_true, hchi]
+      ring
+    · rw [chi_eq_signVal_parityOn, mul_zero, sub_zero]
+  have hfc (S : Finset ι) :
+      fourierCoeff (fun x => signVal (f x)) S =
+        (if U = S then (1 : ℝ) else 0) - if S ⊆ U then (2 : ℝ) ^ (-(k : ℤ)) else 0 := by
+    rw [funext hsign, fourierCoeff_sub, fourierCoeff_const_mul, fourierCoeff_chi,
+      fourierCoeff_ite_forall_mem_eq U 0 S, hUcard]
+    congr 1
+    split_ifs with hSU
+    · rw [chi_zero, zpow_neg, zpow_natCast, pow_succ]
+      ring
+    · rw [mul_zero]
+  have hfcU : fourierCoeff (fun x => signVal (f x)) U = 1 - (2 : ℝ) ^ (-(k : ℤ)) := by
+    rw [hfc U, ite_eq_left rfl, ite_eq_left Subset.rfl]
+  refine ⟨f, ⟨fun x => signVal (f x) - (1 - (2 : ℝ) ^ (-(k : ℤ))) * chi ℝ U x, fun S hS => ?_,
+      fun x => ?_⟩, ?_⟩
+  · have hSk : k < #S := not_le.mp fun hle => hS (mem_filter.mpr ⟨mem_univ _, hle⟩)
+    rw [fourierCoeff_sub, fourierCoeff_const_mul, fourierCoeff_chi]
+    by_cases hUS : U = S
+    · subst hUS
+      rw [hfcU, ite_eq_left rfl, mul_one, sub_self]
+    · have hnot : ¬S ⊆ U := fun hsub => hUS (eq_of_subset_of_card_le hsub (by omega)).symm
+      rw [hfc S, ite_eq_right hUS, ite_eq_right hnot, sub_self, mul_zero, sub_zero]
+  · have hpos : (0 : ℝ) < (2 : ℝ) ^ (-(k : ℤ)) := by positivity
+    have hle1 : (2 : ℝ) ^ (-(k : ℤ)) ≤ 1 := by
+      rw [zpow_neg, zpow_natCast]
+      exact inv_le_one_of_one_le₀ (one_le_pow₀ (by norm_num))
+    rw [mul_sub, signVal_mul_self]
+    refine sub_pos.mpr ((signVal_mul_le_abs _ _).trans_lt ?_)
+    rw [abs_mul, abs_chi, mul_one, abs_of_nonneg (sub_nonneg.mpr hle1)]
+    linarith
+  · have hUnot : U ∉ univ.filter (fun S : Finset ι => #S ≤ k) := by
+      simp only [mem_filter, mem_univ, true_and, hUcard]
+      omega
+    have hparseval :
+        (∑ S with #S ≤ k, fourierCoeff (fun x => signVal (f x)) S ^ 2) +
+            fourierCoeff (fun x => signVal (f x)) U ^ 2 ≤ 1 := by
+      rw [← sum_fourierCoeff_sq_signVal f, add_comm,
+        ← Finset.sum_insert (f := fun S => fourierCoeff (fun x => signVal (f x)) S ^ 2) hUnot]
+      exact sum_le_sum_of_subset_of_nonneg (subset_univ _) fun _ _ _ => sq_nonneg _
+    have hpow : (2 : ℝ) ^ (1 - (k : ℤ)) = 2 * (2 : ℝ) ^ (-(k : ℤ)) := by
+      rw [sub_eq_add_neg, zpow_add₀ (by norm_num), zpow_one]
+    have hsq_pos : 0 < ((2 : ℝ) ^ (-(k : ℤ))) ^ 2 := by positivity
+    rw [hfcU] at hparseval
+    linarith [hpow, hsq_pos]
 
 end Cslib.BitString

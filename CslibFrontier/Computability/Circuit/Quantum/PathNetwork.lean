@@ -71,6 +71,8 @@ the Hadamard sign, so that over `ℕ` it can carry `2 ^ P - 1`, which is `-1` mo
   `Cslib.Quantum.PathNetwork.acceptTable`, `Cslib.Quantum.PathNetwork.glueVertex`,
   `Cslib.Quantum.PathNetwork.scalarVertex`: the vertices.
 * `Cslib.Quantum.PathNetwork.network`: the network of a circuit, with its number of rows.
+* `Cslib.Quantum.PathNetwork.networkImpl`: single-pass `Std.HashMap`-backed compiled
+  implementation of `network`.
 
 ## Main results
 
@@ -90,6 +92,8 @@ the Hadamard sign, so that over `ℕ` it can carry `2 ^ P - 1`, which is `-1` mo
   `Cslib.Quantum.PathNetwork.isRowsFirstBipartite_network`: every occurrence lies in one gate and
   every link edge is read by one gate or its glue vertex, so the network is rows-first bipartite
   when the qubits of every gate are distinct.
+* `Cslib.Quantum.PathNetwork.network_eq_networkImpl`: unconditional `@[csimp]` replacement of
+  `network` by `networkImpl`.
 
 ## References
 
@@ -938,5 +942,323 @@ theorem isRowsFirstBipartite_network (neg : R) (S : List ℕ) (X : List Bool) {g
     rw [List.map_congr_left fun w _ =>
           show ([2 * w, 2 * w + 1] : List ℕ).count e = if w = e / 2 then 1 else 0 by grind,
       List.sum_map_range_ite_eq, ite_eq_left (by omega)]
+
+/-! ### Compiled implementation -/
+
+/-- Single-pass accumulator scanning gates left-to-right: current occurrence offset, map from each
+seen qubit to its latest earlier occurrence index, and accumulated gate vertices for copies `0`
+and `1`. -/
+private structure GateScanState (R : Type*) where
+  /-- Current occurrence offset (`base gs i`). -/
+  offset : ℕ
+  /-- Latest earlier occurrence index of each qubit seen before `offset`. -/
+  lastMap : Std.HashMap ℕ ℕ
+  /-- Accumulated gate vertices for copy `0`. -/
+  copy0 : Array (List ℕ × List R)
+  /-- Accumulated gate vertices for copy `1`. -/
+  copy1 : Array (List ℕ × List R)
+
+/-- Inserts consecutive occurrence indices `b, b + 1, ...` for the qubits in `qs` into `m`. -/
+private def insertQubits (m : Std.HashMap ℕ ℕ) (b : ℕ) : List ℕ → Std.HashMap ℕ ℕ
+  | [] => m
+  | q :: qs => insertQubits (m.insert q b) (b + 1) qs
+
+/-- Evaluates a precomputed gate input source at table index `idx`. -/
+private def evalSrc (idx : ℕ) : Bool ⊕ ℕ → Bool
+  | Sum.inl bit => bit
+  | Sum.inr pos => idx.testBit pos
+
+/-- Resolves qubit `j` to its constant input bit (`Sum.inl`) or table bit index (`Sum.inr`). -/
+private def resolveSrc (xArr : Array Bool) (lastMap : Std.HashMap ℕ ℕ) (k : ℕ)
+    (inOccs : List ℕ) (j : ℕ) : Bool ⊕ ℕ :=
+  match lastMap[j]? with
+  | none => Sum.inl (xArr.getD j false)
+  | some w => Sum.inr (k + inOccs.idxOf w)
+
+/-- Collects the latest earlier occurrence indices of `qs` from `lastMap`. -/
+private def collectInOccs (lastMap : Std.HashMap ℕ ℕ) (qs : List ℕ) : List ℕ :=
+  qs.filterMap fun j => lastMap[j]?
+
+/-- Resolves every qubit in `qs` to its gate input source. -/
+private def resolveSrcs (xArr : Array Bool) (lastMap : Std.HashMap ℕ ℕ) (k : ℕ)
+    (inOccs qs : List ℕ) : Array (Bool ⊕ ℕ) :=
+  qs.toArray.map (resolveSrc xArr lastMap k inOccs)
+
+/-- Evaluates all precomputed gate input sources at table index `idx`. -/
+private def evalInSrcs (idx : ℕ) (inSrcs : Array (Bool ⊕ ℕ)) : List Bool :=
+  inSrcs.foldr (fun s bs => evalSrc idx s :: bs) []
+
+/-- Extracts the `k` low output bits of table index `idx`. -/
+private def evalOutBits (idx k : ℕ) : List Bool :=
+  Fin.foldr k (fun r bs => idx.testBit r.val :: bs) []
+
+/-- Builds the port list of a gate at copy offset `off` and occurrence offset `b`. -/
+private def makeGatePorts (off b k : ℕ) (inOccs : List ℕ) : List ℕ :=
+  Fin.foldr k (fun r acc => 2 * (off + b + r.val) :: acc)
+    (inOccs.foldr (fun w acc => (2 * (off + w) + 1) :: acc) [])
+
+/-- Prepends gate table entries for indices `0, ..., n - 1` onto `acc`. -/
+private def makeGateTableLoop {R : Type*} [Zero R] [One R] (neg : R) (g : GateCode) (k : ℕ)
+    (inSrcs : Array (Bool ⊕ ℕ)) : ℕ → List R → List R
+  | 0, acc => acc
+  | idx + 1, acc =>
+    makeGateTableLoop neg g k inSrcs idx
+      (gateEntry neg g (evalInSrcs idx inSrcs) (evalOutBits idx k) :: acc)
+
+/-- Builds the bounded gate table of length `min (2 ^ portsLen) 64` for gate `g`. -/
+private def makeGateTable {R : Type*} [Zero R] [One R] (neg : R) (g : GateCode) (k : ℕ)
+    (inSrcs : Array (Bool ⊕ ℕ)) (portsLen : ℕ) : List R :=
+  makeGateTableLoop neg g k inSrcs (if portsLen < 6 then 2 ^ portsLen else 64) []
+
+/-- Builds the copy-`0` and copy-`1` vertices for one gate `g` at occurrence offset `st.offset`,
+sharing a single gate table across both copies, and advances `st`. -/
+private def gateScanStep {R : Type*} [Zero R] [One R] (neg : R) (occLen : ℕ) (xArr : Array Bool)
+    (st : GateScanState R) (g : GateCode) : GateScanState R :=
+  let qs := qubits g
+  let k := qs.length
+  let b := st.offset
+  let inOccs : List ℕ := collectInOccs st.lastMap qs
+  let inSrcs : Array (Bool ⊕ ℕ) := resolveSrcs xArr st.lastMap k inOccs qs
+  let ports0 : List ℕ := makeGatePorts 0 b k inOccs
+  let ports1 : List ℕ := makeGatePorts occLen b k inOccs
+  let table : List R := makeGateTable neg g k inSrcs (k + inOccs.length)
+  { offset := b + k
+    lastMap := insertQubits st.lastMap b qs
+    copy0 := st.copy0.push (ports0, table)
+    copy1 := st.copy1.push (ports1, table) }
+
+/-- Scans `gs` left-to-right via `gateScanStep` in a tail-recursive loop. -/
+private def scanGates {R : Type*} [Zero R] [One R] (neg : R) (occLen : ℕ) (xArr : Array Bool)
+    (st : GateScanState R) : List GateCode → GateScanState R
+  | [] => st
+  | g :: gs => scanGates neg occLen xArr (gateScanStep neg occLen xArr st g) gs
+
+/-- Collects all qubit occurrences across `gs` into a flat array in one pass. -/
+private def collectOccs (gs : List GateCode) : Array ℕ :=
+  gs.foldl (fun (acc : Array ℕ) g => acc ++ qubits g) #[]
+
+/-- Checks whether every measured qubit in `S` either appears in `lastMap` or has input bit `1`. -/
+private def checkScalar (lastMap : Std.HashMap ℕ ℕ) (xArr : Array Bool) (S : List ℕ) : Bool :=
+  S.all fun j => lastMap.contains j || xArr.getD j false
+
+/-- Prepends the `n` segment vertices onto `acc`, sharing a single `eqT` table. -/
+private def prependSeg {R : Type*} (eqT : List R) :
+    ℕ → List (List ℕ × List R) → List (List ℕ × List R)
+  | 0, acc => acc
+  | w + 1, acc => prependSeg eqT w (([2 * w, 2 * w + 1], eqT) :: acc)
+
+/-- Classifies occurrence `w` as trivial (`0`), last unmeasured (`1`), or last measured (`2`). -/
+private def glueKind (occArr : Array ℕ) (lastMap : Std.HashMap ℕ ℕ) (sMap : Std.HashMap ℕ Unit)
+    (w : ℕ) (hw : w < occArr.size) : UInt8 :=
+  let q := occArr[w]
+  if lastMap[q]? == some w then
+    if sMap.contains q then 2 else 1
+  else 0
+
+/-- Prepends the first `n` glue vertices onto `acc`, sharing prebuilt `accT`, `eqT`, and `unitV`. -/
+private def prependGlue {R : Type*} (occArr : Array ℕ) (lastMap : Std.HashMap ℕ ℕ)
+    (sMap : Std.HashMap ℕ Unit) (accT eqT : List R) (unitV : List ℕ × List R) :
+    (n : ℕ) → n ≤ occArr.size → List (List ℕ × List R) → List (List ℕ × List R)
+  | 0, _, acc => acc
+  | w + 1, hw, acc =>
+    let v :=
+      match glueKind occArr lastMap sMap w hw with
+      | 0 => unitV
+      | 1 => ([2 * w + 1, 2 * (occArr.size + w) + 1], eqT)
+      | _ => ([2 * w + 1, 2 * (occArr.size + w) + 1], accT)
+    prependGlue occArr lastMap sMap accT eqT unitV w (Nat.le_of_lt hw) (v :: acc)
+
+/-- Single-pass `Std.HashMap`-backed compiled implementation of `network`. Precomputes the flat
+occurrence array, input-register `Array Bool`, and measured-qubit lookup map once, scans all gates
+left-to-right maintaining the latest earlier occurrence index of every qubit (building each gate
+table once and sharing it across both copies), and assembles the glue, scalar, and segment vertices
+in one pass (`expected O(m + |S| + |X|)` hash, array, and list operations for bounded-arity gates
+under `Std.HashMap` hashing, with worst-case `O(m^2 + |S|^2)` on adversarial hash collisions,
+excluding arbitrary-precision `Nat` bit-length growth and ring operations in `R`). -/
+def networkImpl {R : Type*} [Zero R] [One R] (neg : R) (S : List ℕ) (X : List Bool)
+    (gs : List GateCode) : ℕ × ExplicitTensorNetwork R :=
+  let xArr : Array Bool := X.toArray
+  let sMap : Std.HashMap ℕ Unit :=
+    (Std.HashMap.emptyWithCapacity S.length).insertManyIfNewUnit S
+  let occArr : Array ℕ := collectOccs gs
+  let occLen := occArr.size
+  let init : GateScanState R :=
+    { offset := 0
+      lastMap := Std.HashMap.emptyWithCapacity occLen
+      copy0 := Array.emptyWithCapacity gs.length
+      copy1 := Array.emptyWithCapacity gs.length }
+  let st := scanGates neg occLen xArr init gs
+  let eqT : List R := eqTable
+  let accT : List R := acceptTable
+  let unitV : List ℕ × List R := ([], [1])
+  let segVerts := prependSeg eqT (2 * occLen) []
+  let scalarVert : List ℕ × List R := ([], [if checkScalar st.lastMap xArr S then 1 else 0])
+  let afterGates :=
+    prependGlue occArr st.lastMap sMap accT eqT unitV occLen le_rfl (scalarVert :: segVerts)
+  let vertices := st.copy0.toListAppend (st.copy1.toListAppend afterGates)
+  (2 * gs.length + occLen + 1, ⟨2 * (2 * occLen), vertices⟩)
+
+private theorem getElem?_insertQubits (occs : List ℕ) (m : Std.HashMap ℕ ℕ) (b : ℕ)
+    (l : List ℕ) (hm : ∀ q, m[q]? = lastOcc occs q b)
+    (hl : ∀ r < l.length, occs.getD (b + r) 0 = l.getD r 0) (q : ℕ) :
+    (insertQubits m b l)[q]? = lastOcc occs q (b + l.length) := by
+  induction l generalizing m b with
+  | nil => exact hm q
+  | cons j l ih =>
+    have hj : occs.getD b 0 = j := by simpa using hl 0 (Nat.zero_lt_succ _)
+    simpa [insertQubits, Nat.add_assoc, Nat.add_comm 1] using ih (m.insert j b) (b + 1)
+      (fun q' => by simp only [Std.HashMap.getElem?_insert, hm, lastOcc_succ, beq_iff_eq, hj])
+      fun r hr => by simpa [Nat.add_assoc, Nat.add_comm 1 r] using hl (r + 1) (Nat.succ_lt_succ hr)
+
+private theorem idxOf_gatePorts (off b k : ℕ) (ws : List ℕ) (w : ℕ) :
+    ((List.range k).map (fun r => 2 * (off + b + r)) ++
+      ws.map fun u => 2 * (off + u) + 1).idxOf (2 * (off + w) + 1) = k + ws.idxOf w := by
+  rw [List.idxOf_append_of_notMem fun h => (List.mem_map.mp h).elim fun _ ⟨_, hr⟩ => by omega,
+    List.length_map, List.length_range, Nat.add_left_cancel_iff]
+  simpa [List.idxOf, List.findIdx_map] using congrArg ws.findIdx (funext fun _ => by simp)
+
+private theorem boundedTable_six {R : Type*} (w : ℕ) (f : ℕ → R) :
+    (List.range (if w < 6 then 2 ^ w else 64)).map f = boundedTable 6 w f := by
+  split_ifs with h
+  · exact (boundedTable_eq f (Nat.le_of_lt h)).symm
+  · have h64 : 2 ^ 6 ≤ 2 ^ w := Nat.pow_le_pow_right Nat.zero_lt_two (by omega)
+    exact congrArg (List.map f) (List.filter_eq_self.mpr fun _ hx =>
+      decide_eq_true ((List.mem_range.mp hx).trans_le h64)).symm
+
+private theorem makeGatePorts_eq (off b k : ℕ) (inOccs : List ℕ) :
+    makeGatePorts off b k inOccs =
+      (List.range k).map (fun r => 2 * (off + b + r)) ++
+        inOccs.map (fun w => 2 * (off + w) + 1) := by
+  simp [makeGatePorts, Fin.foldr_eq_finRange_foldr, List.foldr_cons_eq_append,
+    List.finRange_eq_pmap_range, List.map_pmap, List.pmap_eq_map]
+
+private theorem gatePorts_eq_makeGatePorts (gs : List GateCode) (c i : ℕ) :
+    makeGatePorts (c * (occurrences gs).length) (base gs i) (qubits (gs.getD i default)).length
+      ((qubits (gs.getD i default)).filterMap
+        fun j => lastOcc (occurrences gs) j (base gs i)) = gatePorts gs c i := by
+  rw [makeGatePorts_eq, gatePorts, List.map_filterMap]
+  rfl
+
+private theorem makeGateTableLoop_eq {R : Type*} [Zero R] [One R] (neg : R) (g : GateCode) (k : ℕ)
+    (inSrcs : Array (Bool ⊕ ℕ)) (n : ℕ) (acc : List R) :
+    makeGateTableLoop neg g k inSrcs n acc =
+      (List.range n).map (fun idx =>
+        gateEntry neg g (evalInSrcs idx inSrcs) (evalOutBits idx k)) ++ acc := by
+  induction n generalizing acc with
+  | zero => rfl
+  | succ n ih => simp [makeGateTableLoop, ih, List.range_succ]
+
+private theorem makeGateTable_eq {R : Type*} [Zero R] [One R] (neg : R) (X : List Bool)
+    (gs : List GateCode) (c i : ℕ) (m : Std.HashMap ℕ ℕ)
+    (hmap : ∀ q, m[q]? = lastOcc (occurrences gs) q (base gs i)) :
+    makeGateTable neg (gs.getD i default) (qubits (gs.getD i default)).length
+      (resolveSrcs X.toArray m (qubits (gs.getD i default)).length
+        (collectInOccs m (qubits (gs.getD i default))) (qubits (gs.getD i default)))
+      ((qubits (gs.getD i default)).length +
+        (collectInOccs m (qubits (gs.getD i default))).length) =
+      (gateVertex neg X gs c i).2 := by
+  have hp := gatePorts_eq_makeGatePorts gs c i
+  simp only [makeGateTable, makeGateTableLoop_eq, List.append_nil, collectInOccs, resolveSrcs,
+    evalInSrcs, evalOutBits, ← Array.foldr_toList, Array.toList_map, hmap, gateVertex, ← hp,
+    makeGatePorts_eq, List.length_append, List.length_map, List.length_range,
+    Fin.foldr_eq_finRange_foldr, List.foldr_cons_eq_append, List.finRange_eq_pmap_range,
+    List.map_pmap, List.pmap_eq_map, List.map_map, Function.comp_def, boundedTable_six]
+  refine congrArg (boundedTable 6 _) (funext fun idx => congrArg (gateEntry neg _ · _)
+    (List.map_congr_left fun j _ => ?_))
+  simp only [resolveSrc, hmap, inBit, inPort, ← hp, makeGatePorts_eq]
+  cases lastOcc (occurrences gs) j (base gs i) with
+  | none => simp [evalSrc, Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
+  | some u => simp [evalSrc, idxOf_gatePorts]
+
+private theorem gateScanStep_eq {R : Type*} [Zero R] [One R] (neg : R) (X : List Bool)
+    (gs : List GateCode) {i : ℕ} (hi : i < gs.length) (st : GateScanState R)
+    (hoff : st.offset = base gs i)
+    (hmap : ∀ q, st.lastMap[q]? = lastOcc (occurrences gs) q (base gs i)) :
+    let st' := gateScanStep neg (occurrences gs).length X.toArray st (gs.getD i default)
+    st'.offset = base gs (i + 1) ∧
+      (∀ q, st'.lastMap[q]? = lastOcc (occurrences gs) q (base gs (i + 1))) ∧
+      st'.copy0 = st.copy0.push (gateVertex neg X gs 0 i) ∧
+      st'.copy1 = st.copy1.push (gateVertex neg X gs 1 i) := by
+  have hv (c : ℕ) := congrArg₂ Prod.mk (gatePorts_eq_makeGatePorts gs c i)
+    (makeGateTable_eq neg X gs c i st.lastMap hmap)
+  refine ⟨by rw [gateScanStep, hoff, base_succ hi], fun q => ?_, ?_, ?_⟩
+  · simpa only [gateScanStep, hoff, base_succ hi] using
+      getElem?_insertQubits _ st.lastMap (base gs i) _ hmap (fun r hr => getD_occurrences hi hr) q
+  · simpa only [gateScanStep, collectInOccs, hoff, hmap, Nat.zero_mul, gateVertex] using
+      congrArg st.copy0.push (hv 0)
+  · simpa only [gateScanStep, collectInOccs, hoff, hmap, Nat.one_mul, gateVertex] using
+      congrArg st.copy1.push (hv 1)
+
+private theorem scanGates_drop {R : Type*} [Zero R] [One R] (neg : R) (X : List Bool)
+    (gs : List GateCode) {occLen : ℕ} (hN : occLen = (occurrences gs).length) (k i : ℕ)
+    (hi : i + k = gs.length) (st : GateScanState R) (hoff : st.offset = base gs i)
+    (hmap : ∀ q, st.lastMap[q]? = lastOcc (occurrences gs) q (base gs i)) :
+    let st' := scanGates neg occLen X.toArray st (gs.drop i)
+    (∀ q, st'.lastMap[q]? = lastOcc (occurrences gs) q (occurrences gs).length) ∧
+      st'.copy0.toList = st.copy0.toList ++
+        (List.range k).map (fun r => gateVertex neg X gs 0 (i + r)) ∧
+      st'.copy1.toList = st.copy1.toList ++
+        (List.range k).map (fun r => gateVertex neg X gs 1 (i + r)) := by
+  subst hN
+  induction k generalizing i st with
+  | zero => simp [scanGates, Nat.add_zero i ▸ hi, base_length, hmap]
+  | succ k ih =>
+    have hlt : i < gs.length := by omega
+    obtain ⟨hoff', hmap', hc0', hc1'⟩ := gateScanStep_eq neg X gs hlt st hoff hmap
+    obtain ⟨hM, h0, h1⟩ := ih (i + 1) (by omega) _ hoff' hmap'
+    rw [List.drop_eq_getElem_cons hlt, ← List.getD_eq_getElem _ default hlt]
+    simp only [hc0', hc1', Array.toList_push, List.append_assoc, List.singleton_append,
+      Nat.add_assoc, Nat.add_comm 1] at h0 h1
+    simpa only [scanGates, List.range_succ_eq_map, List.map_cons, List.map_map, Function.comp_def,
+      Nat.add_zero, Nat.succ_eq_add_one] using ⟨hM, h0, h1⟩
+
+private theorem prependSeg_eq {R : Type*} (eqT : List R) (n : ℕ)
+    (acc : List (List ℕ × List R)) :
+    prependSeg eqT n acc =
+      (List.range n).map (fun w => ([2 * w, 2 * w + 1], eqT)) ++ acc := by
+  induction n generalizing acc with
+  | zero => rfl
+  | succ n ih => simp [prependSeg, ih, List.range_succ]
+
+private theorem prependGlue_eq {R : Type*} [Zero R] [One R] (S : List ℕ)
+    (gs : List GateCode) (occ : Array ℕ) (hocc : occ.toList = occurrences gs)
+    (lastMap : Std.HashMap ℕ ℕ)
+    (hmap : ∀ q, lastMap[q]? = lastOcc (occurrences gs) q (occurrences gs).length)
+    (n : ℕ) (hn : n ≤ occ.size) (acc : List (List ℕ × List R)) :
+    prependGlue occ lastMap ((Std.HashMap.emptyWithCapacity S.length).insertManyIfNewUnit S)
+      acceptTable eqTable ([], [1]) n hn acc =
+      (List.range n).map (glueVertex S gs) ++ acc := by
+  have hlen : occ.size = (occurrences gs).length := by rw [← Array.length_toList, hocc]
+  induction n generalizing acc with
+  | zero => rfl
+  | succ n ih =>
+    have hq : occ[n] = (occurrences gs).getD n 0 := by
+      rw [← Array.getElem_toList, List.getElem_of_eq hocc, List.getD_eq_getElem _ _ (hlen ▸ hn)]
+    rw [prependGlue, ih, List.range_succ, List.map_append, List.map_singleton, glueVertex, ← hq]
+    by_cases h1 : lastOcc (occurrences gs) occ[n] (occurrences gs).length = some n <;>
+      by_cases h2 : occ[n] ∈ S <;>
+      simp [glueKind, hmap, hlen, Std.HashMap.contains_insertManyIfNewUnit_list, h1, h2]
+
+/-- Unconditional `@[csimp]` replacement of `network` by the single-pass `Std.HashMap`-backed
+implementation `networkImpl`. -/
+@[csimp] theorem network_eq_networkImpl : @network = @networkImpl := by
+  funext R _ _ neg S X gs
+  dsimp only [network, networkImpl]
+  have hocc : (collectOccs gs).toList = occurrences gs :=
+    (List.foldl_hom Array.toList (g₁ := fun a g => a ++ qubits g) (g₂ := fun l g => l ++ qubits g)
+      fun _ _ => Array.toList_appendList.symm).symm.trans List.flatMap_eq_foldl.symm
+  have hoccLen := Array.length_toList.symm.trans (congrArg List.length hocc)
+  obtain ⟨hmap, hc0, hc1⟩ := scanGates_drop neg X gs hoccLen gs.length 0 (Nat.zero_add _)
+    ⟨0, .emptyWithCapacity (collectOccs gs).size, .emptyWithCapacity gs.length,
+      .emptyWithCapacity gs.length⟩ rfl fun _ => by simp [base, occurrences, lastOcc]
+  rw [List.drop_zero] at hmap hc0 hc1
+  have hmem j : (lastOcc (occurrences gs) j (occurrences gs).length).isSome = true ↔
+      j ∈ occurrences gs := by simp [Option.isSome_iff_ne_none, lastOcc_eq_none, mem_iff_getD]
+  simp only [Array.toListAppend_eq, hc0, hc1, prependGlue_eq S gs _ hocc _ hmap, prependSeg_eq,
+    checkScalar, scalarVertex, Nat.zero_add, List.append_assoc, List.cons_append, List.nil_append,
+    List.append_nil, List.all_eq_true, Bool.or_eq_true, Std.HashMap.contains_eq_isSome_getElem?,
+    show (Array.emptyWithCapacity gs.length).toList = [] from rfl, hmap, hmem,
+    Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+  rw [hoccLen]
 
 end Cslib.Quantum.PathNetwork
