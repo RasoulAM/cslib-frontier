@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.AdmittedBranch
-public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CartierEntryInstall
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalSegmentBounds
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.InstalledStaticRegion
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalGuardTailBranch
 import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.DiagonalPrologueReads
 import CslibFrontier.Probability.PMF.Bool
@@ -21,8 +21,8 @@ import CslibFrontier.Probability.PMF.Bool
 column, given its premise `hSuffix`: after each valid guess and copy, memory holds the tail and
 admission headers, and for every draw of the claims `cA` and the guard bits `cB`, the admission,
 the gather and the Cartier entry test behave as `branch_weight` asks. This file proves `hSuffix`
-for the static region `region` of the diagonal verifier: the input `inp` with the orbit tables of
-the selected summands, the window header and the Cartier entry
+for the static region `region` of the diagonal verifier (`diagonalStaticRegion`): the input `inp`
+with the orbit tables of the selected summands, the window header and the Cartier entry
 (`StaticRegionInput.installEntry`).
 
 The admission and the gather come from `exec_admittedBranch`, the Cartier entry test from
@@ -109,13 +109,11 @@ local notation "windowed" x:max =>
     clock mLit
 
 set_option hygiene false in
-/-- The static input with the orbit tables and the window header. -/
-local notation "installed" => windowed inp
-
-set_option hygiene false in
-/-- The static region of the column: `installed` with the Cartier entry. -/
+/-- The static region of the column: `windowed inp` with the Cartier entry. -/
 local notation "region" =>
-  StaticRegionInput.installEntry installed param axes B u S W Ie Me V seed circuit sd se U
+  diagonalStaticRegion e scalar fixed inp Wd rep checker innerProcessor root clockBits padded kBus
+    startRow emit addr sel cmp family alu wV n tV p (Registers.pc st) dst origStartRow R wc sz low
+    clock mLit param axes B u S W Ie Me V seed circuit sd se U
 
 set_option hygiene false in
 /-- The padded butterfly level of the iteration. -/
@@ -389,7 +387,7 @@ private theorem exec_admittedColumnBranch {ymem : ℕ → ℕ}
       StaticRegionRead (region) mem := packStaticRegion_read _ _ (hRaw hAg)
   -- The admission and the gather run on `region`, which installs its own orbits and windows.
   have hS : windowed (region) = region := by
-    dsimp only [installWindows, installOrbits, installEntry]
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry]
   have hB := exec_admittedBranch T v e scalar (region) Wd fixed bases emit addr sel cmp family alu
     wV n tV p st dst origStartRow (List.length (Cslib.Encoding.delimit (eDesc checker))) R wc sz
     low clock mLit (i := iP) (t := tP) (extra := extra) (per := per) (prep := prep)
@@ -438,7 +436,7 @@ private theorem exec_admittedColumnBranch {ymem : ℕ → ℕ}
     column_gather_frame (hTotals := hTotals) (hReady := hReady) (hRead := hRead) (hAg := hAg4)
       (law := law) (hLaw := hLaw) (hCartier := hCartier) ..⟩
   · have hG := hGather src m idx _ hAd.2
-    dsimp only [installWindows, installOrbits, installEntry] at hG ⊢
+    dsimp only [diagonalStaticRegion, installWindows, installOrbits, installEntry] at hG ⊢
     exact hG
   · rw [List.getElem_of_eq hsegs i.isLt]
     exact hStored ⟨i.val, i.isLt.trans_eq (hlen.trans List.length_ofFn.symm)⟩
@@ -580,9 +578,9 @@ theorem exec_admittedColumn :
           (fun v => decide (v.regs cOut = 1)) law ∧ AtDepth Rent (codeComp w code x) ∧
         law true = (card chosen.1 m : ENNReal) / 2 ^ Rent := by
     have hsrc := inp.entrySrc_below_cABase
-    obtain ⟨law, hlaw, hdepth, hmass⟩ := StaticRegionInput.exec_installEntry entry installed param
-      axes B u S W Ie Me V g seed chosen.1 target (fun t => (m t).val) circuit hcfg
-      (packStaticRegion_read _ _ (hRaw hAg)) (hEndCA.trans (installed).cABase_le_tier3Base)
+    obtain ⟨law, hlaw, hdepth, hmass⟩ := StaticRegionInput.exec_installEntry entry (windowed inp)
+      param axes B u S W Ie Me V g seed chosen.1 target (fun t => (m t).val) circuit hcfg
+      (packStaticRegion_read _ _ (hRaw hAg)) (hEndCA.trans (windowed inp).cABase_le_tier3Base)
       (hBox.of_agree_below hsrc.1 hsrc.2.1 hsrc.2.2 hAg) hI (fun t => (m t).isLt.trans_le hM)
       (hCircuit chosen.1 m) (fun _ _ _ => hfit _) hSpace
     exact ⟨law, hlaw.mono (fun _ _ => trivial) le_rfl le_rfl, hdepth, hmass⟩

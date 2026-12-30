@@ -38,6 +38,8 @@ its position, the halo words `orbitHaloWords` of the guess bits and the received
 
 * `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.LocalDirectoryGather.exec_installOrbits`:
   the gather on the layout of a summand stores the segments of its local jobs.
+* `Cslib.Circuits.Arithmetic.ParseTable.NativeLocalJob.StaticRegionInput.installOrbits_halos_fit`:
+  the three numbers of every installed halo row fit a word if the arena does.
 -/
 
 public section
@@ -90,6 +92,28 @@ field is copied from `inp`. -/
     halos := fun _ b => List.ofFn (orbitHaloEntry e T.fieldGrowth L Wd b)
     recvs := fun lam b => List.ofFn (levelArcEntry (F (layoutIndex paths lam)) b) }
 
+/-- **The halo rows of the installed tables fit** a word if the arena does: the offset and the
+stride of a halo row are at most the number `G` of admission bits, its mask is below `2 ^ r`, and
+`G` and `2 ^ r` lie below the arena. -/
+theorem StaticRegionInput.installOrbits_halos_fit [Nonempty I] {inp : StaticRegionInput} {Wd : ℕ}
+    {baseObjs : Fin (2 ^ (depth * T.degrees.length)) → Fin (T.outputBases depth k) → LocalJobBase}
+    {w : ℕ} (hFit : Fits w (inp.installOrbits e scalar fixed Wd baseObjs).arenaBase)
+    (lam : Fin (2 ^ (depth * T.degrees.length))) (b : Fin (T.outputBases depth k))
+    (offset mask stride : ℕ)
+    (hh : (offset, mask, stride) ∈ (inp.installOrbits e scalar fixed Wd baseObjs).halos lam b) :
+    Fits w offset ∧ Fits w mask ∧ Fits w stride := by
+  set orb := inp.installOrbits e scalar fixed Wd baseObjs
+  obtain ⟨i, hi⟩ := List.mem_ofFn.mp hh
+  have hb := orbitHaloEntry_bounds e T.fieldGrowth L Wd b i
+  simp only [hi] at hb
+  have hT := hFit.of_le orb.tier3Base_le_arenaBase
+  have hG : orb.G ≤ orb.tier3Base := le_trans (by
+    simp only [DiagonalLayout.widthBase, DiagonalLayout.guardBits, guardBitCount]
+    omega) orb.widthBase_le_tier3Base
+  have hE : 2 ^ r ≤ orb.tier3Base := (Nat.le_mul_of_pos_left _
+    (Nat.mul_pos (Nat.zero_lt_of_lt b.isLt) (Nat.two_pow_pos _))).trans (Nat.le_add_left orb.E _)
+  exact ⟨hT.of_le (hb.1.le.trans hG), hT.of_le (hb.2.1.le.trans hE), hT.of_le (hb.2.2.trans hG)⟩
+
 namespace LocalDirectoryGather
 
 variable {inp : StaticRegionInput} {Wd : ℕ}
@@ -111,18 +135,6 @@ private theorem halo_lt (lam : Fin (orb).numLayouts) (b : Fin (orb).outB) (s : B
   have hG : (orb).G = guessBitCharge T T.fieldGrowth r depth k Wd := rfl
   change (orb).cBBase + _ < (orb).cBBase + ((orb).G + _ + _)
   omega
-
-/-- The mask of a halo row fits a word if the arena does. -/
-private theorem mask_fits {w : ℕ} (hFit : Fits w (orb).arenaBase) (lam : Fin (orb).numLayouts)
-    (b : Fin (orb).outB) (offset mask stride : ℕ)
-    (hh : (offset, mask, stride) ∈ (orb).halos lam b) : Fits w mask := by
-  obtain ⟨i, hi⟩ := List.mem_ofFn.mp hh
-  obtain rfl : mask = _ := (congrArg (fun h : ℕ × ℕ × ℕ => h.2.1) hi).symm
-  refine hFit.of_le ((orbitHaloEntry_bounds e T.fieldGrowth L Wd b i).2.1.le.trans
-    (le_trans ?_ (orb).tier3Base_le_arenaBase))
-  have hE : 2 ^ r ≤ (orb).E := Nat.le_mul_of_pos_left _
-    (Nat.mul_pos (Nat.pos_of_ne_zero fun h => by simpa [h] using b.isLt) (Nat.two_pow_pos _))
-  exact hE.trans (Nat.le_add_left _ _)
 
 /-- From the guard bits `cBBase` to `widthBase`, memory holds bits: the guess bits `c`, the
 directory bits and the payload bits of `dir`. Each fits a word if the arena does. -/
@@ -308,7 +320,9 @@ theorem exec_installOrbits
     (fun q hA hW => if hB : q < (orb).cBBase then hFit q hA hB else
       guard_fits e scalar fixed hFitArena c dir x.mem hCB hDir hPay q (not_lt.mp hB) hW)
     hExtent hDir hPay hWidth hStart
-    (halo_lt e scalar fixed lam) (mask_fits e scalar fixed hFitArena lam)
+    (halo_lt e scalar fixed lam)
+    (fun b _ _ _ h =>
+      (StaticRegionInput.installOrbits_halos_fit e scalar fixed hFitArena lam b _ _ _ h).2.1)
     (fun _ => List.length_ofFn.trans (Nat.two_mul _).symm) (recv_lt e scalar fixed lam) hWinCap
     hLaneCap hSeeds
   rw [← hsegs] at hFitEnd
