@@ -35,8 +35,8 @@ Empty formulas are accepted directly.
 
 * `Cslib.Complexity.ApproximatesMaxSATInPowerExpTime.solves_gap`: solve a gap with completeness
   `c` and soundness `s` when `s < c / r` for approximation factor `r`.
-* `Cslib.Complexity.ApproximatesMaxSATInPowerExpTime.one_le_factor`: a successful approximation
-  must have factor at least one when unit clauses are allowed.
+* `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor`: a successful
+  approximation must have factor at least one when the domain includes the unit clause.
 * `Cslib.Complexity.ApproximatesMaxThreeSATInPowerExpTime.solves_gap`: the width-three case
   with perfect completeness.
 -/
@@ -70,15 +70,13 @@ encoded input length. -/
 
 /-- A unit clause has optimum one. If some seed must succeed, the approximation factor is at
 least one, regardless of the search algorithm's time bound. -/
-theorem ApproximatesMaxSATInPowerExpTime.one_le_factor {k : ℕ} {r ε p : ℝ}
-    (h : ApproximatesMaxSATInPowerExpTime k r ε p) (hk : 1 ≤ k) (hε : ε < 1) : 1 ≤ r := by
+theorem ApproximatesMaxSATOnInPowerExpTimeWithMeasure.one_le_factor
+    {D : Set (CNF ℕ)} {μ : CNF ℕ → ℕ} {r ε p : ℝ}
+    (h : ApproximatesMaxSATOnInPowerExpTimeWithMeasure D μ r ε p)
+    (hunit : [[(0, true)]] ∈ D) (hε : ε < 1) : 1 ≤ r := by
   classical
   by_contra! hlt
   let φ : CNF ℕ := [[(0, true)]]
-  have hwidth : ∀ c ∈ φ, c.length ≤ k := by
-    intro c hc
-    obtain rfl := List.mem_singleton.mp hc
-    exact hk
   have hzero : φ.unsatVal = 0 := (CNF.unsatVal_eq_zero_iff φ).mpr ⟨fun _ => true, rfl⟩
   have hlen : φ.length = 1 := rfl
   have hfail (w : List Bool) : ¬ (φ.length : ℝ) * (1 - φ.unsatVal) ≤
@@ -91,7 +89,7 @@ theorem ApproximatesMaxSATInPowerExpTime.one_le_factor {k : ℕ} {r ε p : ℝ}
       _ < 1 := max_lt hlt zero_lt_one
     simpa only [score, hzero, hlen, Nat.cast_one, sub_zero, one_mul] using hbound.not_ge
   obtain ⟨_, _, ℓ, V, _, _, _, _, _, _, _, _, herr⟩ := h
-  have hbad := herr φ hwidth
+  have hbad := herr φ hunit
   rw [acceptCount_congr (W := fun _ => true) (fun w => decide_eq_true (hfail (V (φ, w)))) (ℓ φ),
     acceptCount_true, Nat.cast_pow, Nat.cast_ofNat] at hbad
   exact (not_le.mpr (mul_lt_of_lt_one_left (by positivity) hε)) hbad
