@@ -630,13 +630,12 @@ private theorem computableInPolyTime_hoistedBabyMap {α : Type} {enc : α ↪ Li
   let f2 := (ComputableInPolyTime.snd enc encPolyVecResidues).comp
     (ComputableInPolyTime.fst eD encUnary)
   let hj := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eD encUnary)
-  have hg := (show ComputableInPolyTime (fun p : (α × List (List ℕ)) × ℕ => if d p.1.1 = 0 then 0
-      else powMod (2 * d p.1.1) 5 p.2) eDU encUnary from by
+  have hg : ComputableInPolyTime (fun p : (α × List (List ℕ)) × ℕ => if d p.1.1 = 0 then 0
+      else powMod (2 * d p.1.1) 5 p.2) eDU encUnary := by
     simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
       computableInPolyTime_powMod_unary
-        (by have := hd.comp f1; realize_ppt :
-          ComputableInPolyTime (fun p : (α × List (List ℕ)) × ℕ => 2 * d p.1.1) eDU encUnary)
-        (ComputableInPolyTime.const 5) hj)
+        (ComputableInPolyTime.unary_mul' (ComputableInPolyTime.const 2) (hd.comp f1))
+        (ComputableInPolyTime.const 5) hj
   have hsw := computableInPolyTime_keySwitchWithResidues (hd.comp f1) (hq.comp f1) f2
     (ComputableInPolyTime.listGetD_binary [] (hkeys.comp f1) hj) (htgt.comp f1)
   have hrot := (computableInPolyTime_galoisAutomorphResidues (hd.comp f1) (hq.comp f1) hg
@@ -811,9 +810,7 @@ theorem computableInPolyTime_doubleHoistedHybridBsgsDiagResidues {α : Type} {en
   let eBU := encProd eB encUnary
   let fB := (ComputableInPolyTime.fst enc _).comp (ComputableInPolyTime.fst eB encUnary)
   let f2 := (ComputableInPolyTime.snd enc _).comp (ComputableInPolyTime.fst eB encUnary)
-  let fBE := (ComputableInPolyTime.fst _ _).comp f2
   let fBR := (ComputableInPolyTime.snd _ _).comp f2
-  let hi := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eB encUnary)
   let f1 := ComputableInPolyTime.fst eBU encUnary
   let hj := ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eBU encUnary)
   let fa := ComputableInPolyTime.fst enc encUnary
@@ -821,17 +818,15 @@ theorem computableInPolyTime_doubleHoistedHybridBsgsDiagResidues {α : Type} {en
   have hbodyRot := ComputableInPolyTime.mapWith (ComputableInPolyTime.ite
     (by realize_ppt : ComputableInPolyTime (fun p : α × ℕ => decide (p.2 = 0)) _ encBool) hctS
     (computableInPolyTime_galoisAutomorphResidues (hd.comp fa) (hQ.comp fa)
-      (by
-        simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
-          computableInPolyTime_powMod_unary
-            (by have := hd.comp fa; realize_ppt : ComputableInPolyTime (fun p => 2 * d p.1) _ _)
-            (ComputableInPolyTime.const 5)
+      (by simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or, Function.comp_apply] using
+          computableInPolyTime_powMod_unary (ComputableInPolyTime.unary_mul'
+            (ComputableInPolyTime.const 2) (hd.comp fa)) (ComputableInPolyTime.const 5)
             (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd enc encUnary)))
-        hctS))
+      hctS))
     ComputableInPolyTime.id' (by realize_ppt : ComputableInPolyTime
       (fun x => List.range (invBabyKeys x).length) enc (encList encUnary))
   have hrow := ComputableInPolyTime.listGetD_binary (encA := encList (encList encIntBin)) []
-    (hdiag.comp fB) hi
+    (hdiag.comp fB) (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eB _))
   have hcJ := computableInPolyTime_intListModNat ((hQ.comp fB).comp f1)
     (ComputableInPolyTime.listGetD_binary (encA := encList encIntBin) [] (hrow.comp f1) hj)
   have hbt := ComputableInPolyTime.mapWith (computableInPolyTime_negacyclicMulResidues.comp
@@ -846,11 +841,12 @@ theorem computableInPolyTime_doubleHoistedHybridBsgsDiagResidues {α : Type} {en
   have hinner := computableInPolyTime_ctAddResidues (hQ.comp fB)
     (hmask0.prod (computableInPolyTime_foldl_addResidues (hd.comp fB) (hQ.comp fB) hbt))
     (computableInPolyTime_doubleHoistedBabyModDownResidues (hd.comp fB) (ht.comp fB)
-      (hP.comp fB) (hQ.comp fB) fBE hrow)
+      (hP.comp fB) (hQ.comp fB) ((ComputableInPolyTime.fst _ _).comp f2) hrow)
   have hgiants := (ComputableInPolyTime.mapWith (computableInPolyTime_hybridRotStepResidues
       (hd.comp fB) (ht.comp fB) (hb.comp fB) (hℓ.comp fB) (hP.comp fB) (hQ.comp fB)
       (by realize_ppt : ComputableInPolyTime (fun p : _ × ℕ => p.2 * (invBabyKeys p.1.1).length)
-        eBU encNat) (ComputableInPolyTime.listGetD_binary [] (hgiant.comp fB) hi) hinner)
+        eBU encNat) (ComputableInPolyTime.listGetD_binary [] (hgiant.comp fB)
+          (ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd eB _))) hinner)
     ComputableInPolyTime.id' (by realize_ppt : ComputableInPolyTime (fun t : _ × _ =>
       List.range (giantKeys t.1).length) eB (encList encUnary))).comp
     (ComputableInPolyTime.id'.prod (hbabyExt.prod hbodyRot))
