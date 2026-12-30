@@ -163,23 +163,21 @@ register_result "bbs-linear-encryption-dlin-ind-cpa" where
     Cslib.Crypto.LinearEncryption.DLIN.wordINDCPA_linearWordEncryptProb,
     Cslib.Crypto.LinearEncryption.DLIN.wordINDCPAOracle_linearWordEncryptProb
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    BonehBoyenShacham2004 (https://crypto.stanford.edu/~dabo/pubs/papers/groupsigs.pdf, CRYPTO \
-    2004 authors' copy, SHA-256 c31369e7785a, Sections 3.2 and 3.2.1, pp. 3-4): verified concrete \
-    and asymptotic IND-CPA security under DLIN for the exact support-correct strict-PPT Linear \
-    Encryption scheme via certified uniform strict-PPT reductions, with schedule and \
-    sampling-slack hypotheses disclosed in scope."
+  review := .recorded
   scope := "Proves concrete and asymptotic chosen-plaintext security (group-element INDCPAOn, \
-    single-bit INDCPA, multi-bit WordINDCPA, and oracle WordINDCPAOracle) for \
-    Boneh–Boyen–Shacham Linear Encryption over a deterministic PrimeOrderGroupFamily schedule \
+    single-bit INDCPA, multi-bit WordINDCPA, and oracle WordINDCPAOracle) for hardened \
+    Boneh–Boyen–Shacham Linear Encryption (non-degenerate key generation via \
+    PrimeOrderGroupFamily.sampleNonzeroExp, non-cancelling encryption coins via \
+    sampleLinearCoins, and canonical public-key/plaintext subgroup validation via \
+    isWellFormedLinearPublicKey and isElem) over a deterministic PrimeOrderGroupFamily schedule \
     d : ℕ → F.Desc under DLIN F (fun n => PMF.pure (d n)) via certified 1-call uniform \
     strict-PPT reduction cpaToDLINDistinguisher. Concrete bound advantage_cpa_dlin_le incurs \
-    additive slack 10 / 2 ^ n + 7 / F.order (d n) under message-encoding soundness hsound; \
-    indcpaOn_linearEncryptGroupProb additionally requires polytime valid and encodeMsg; \
+    additive slack 10 / 2 ^ n + 13 / F.order (d n) under subgroup-membership soundness hmem \
+    (∀ d w, isElem (d, w) = true ↔ w ∈ Set.range (F.encode d)) and message-encoding soundness \
+    hsound; indcpaOn_linearEncryptGroupProb additionally requires polytime valid and encodeMsg; \
     wordINDCPA_linearWordEncryptProb and wordINDCPAOracle_linearWordEncryptProb additionally \
-    require ComputableInPolyTime d encUnary F.encDesc."
+    require ComputableInPolyTime isElem (encProd F.encDesc encBits) encBool (hisElem) and \
+    ComputableInPolyTime d encUnary F.encDesc."
 
 register_result "interleaved-multi-challenge-cca-equivalence" where
   title := "Equivalence of single-challenge 1CCA and interleaved multi-challenge CCA security"
