@@ -49,7 +49,8 @@ Chaum–Pedersen share-validity proofs remain open under `#5293`).
 
 ## Main results
 
-* `Cslib.Crypto.ThresholdRSA.computableInPolyTime_thresholdPartialSignWord`,
+* `Cslib.Crypto.ThresholdRSA.computableInPolyTime_lagrangeIntList`,
+  `Cslib.Crypto.ThresholdRSA.computableInPolyTime_thresholdPartialSignWord`,
   `Cslib.Crypto.ThresholdRSA.computableInPolyTime_thresholdCombineWord`,
   `Cslib.Crypto.ThresholdRSA.computableInPolyTime_thresholdExtractSigWord`,
   `Cslib.Crypto.ThresholdRSA.computableInPolyTime_thresholdVerifyWord`: polynomial-time
@@ -59,7 +60,8 @@ Chaum–Pedersen share-validity proofs remain open under `#5293`).
   `Cslib.Crypto.ThresholdRSA.thresholdExtractSigWord_eq_none_iff`: exact acceptance and rejection
   characterizations for `thresholdVerifyWord`, `thresholdCombineWord`, and
   `thresholdExtractSigWord`.
-* `Cslib.Crypto.ThresholdRSA.thresholdPartialSignWord_eq_partialSigShoup`,
+* `Cslib.Crypto.ThresholdRSA.lagrangeIntList_eq`,
+  `Cslib.Crypto.ThresholdRSA.thresholdPartialSignWord_eq_partialSigShoup`,
   `Cslib.Crypto.ThresholdRSA.thresholdCombineWord_eq_combineShoup`,
   `Cslib.Crypto.ThresholdRSA.thresholdExtractSigWord_eq_extractSig`,
   `Cslib.Crypto.ThresholdRSA.thresholdVerifyWord_thresholdExtractSigWord`,
@@ -181,7 +183,9 @@ private theorem lagrangeDenomList_eq {n : ℕ} {indices : List ℕ} (hnodup : in
     lagrangeDenomList indices i.val = lagrangeDenom n S i :=
   finset_prod_fin_eq_list_map_prod hnodup hbound hS i (fun j => (j : ℤ) - (i.val : ℤ))
 
-private theorem lagrangeIntList_eq {n : ℕ} {indices : List ℕ} (hnodup : indices.Nodup)
+/-- `lagrangeIntList` agrees with `Protocols.ThresholdRSA.lagrangeInt` for any duplicate-free
+index list bounded by `n` representing the finset `S`. -/
+theorem lagrangeIntList_eq {n : ℕ} {indices : List ℕ} (hnodup : indices.Nodup)
     (hbound : ∀ j ∈ indices, j < n) {S : Finset (Fin n)}
     (hS : ∀ j : Fin n, j ∈ S ↔ j.val ∈ indices) (i : Fin n) :
     lagrangeIntList n indices i.val = lagrangeInt n S i := by
@@ -360,8 +364,10 @@ private theorem computableInPolyTime_lagrangeDenomList {α : Type} {enc : α ↪
     ComputableInPolyTime (fun a => lagrangeDenomList (indices a) (i a)) enc encIntBin := by
   realize_ppt [lagrangeDenomList]
 
-@[local fun_prop]
-private theorem computableInPolyTime_lagrangeIntList {α : Type} {enc : α ↪ List Bool}
+/-- `lagrangeIntList` is computable in uniform polynomial time for unary `n`, unary index list
+`indices`, and unary evaluation index `i`. -/
+@[fun_prop]
+theorem computableInPolyTime_lagrangeIntList {α : Type} {enc : α ↪ List Bool}
     {n : α → ℕ} {indices : α → List ℕ} {i : α → ℕ}
     (hn : ComputableInPolyTime n enc encUnary)
     (hindices : ComputableInPolyTime indices enc (encList encUnary))

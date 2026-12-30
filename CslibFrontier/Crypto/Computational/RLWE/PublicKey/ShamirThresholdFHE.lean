@@ -101,7 +101,7 @@ Shamir threshold RLWE public-key encryption scheme on top of
 * `PublicKey.encryptWithAuxKey` validates canonical public-key framing and canonical length-`d`
   residue plaintexts modulo `q`, so security holds as `Encryption.INDCPAOn F.validMessages`.
 
-No `CslibFrontierResults/` entry is claimed.
+Registered under `shamir-threshold-rlwe` in the results registry.
 
 ## Main definitions
 
