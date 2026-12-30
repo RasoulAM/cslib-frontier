@@ -17,6 +17,7 @@ public import CslibFrontier.Computability.Complexity.Problems.FeedbackVertexSet
 public import CslibFrontier.Computability.Complexity.Problems.HittingSet
 public import CslibFrontier.Computability.Complexity.Problems.TSP
 import CslibFrontier.Computability.Complexity.FineGrained.GraphProblems
+import CslibFrontier.Computability.Complexity.FineGrained.LinearSatisfiabilityTransfer
 
 /-!
 # Deterministic and randomized SH lower bounds for classical Karp graph, set, and TSP problems
@@ -45,6 +46,9 @@ length) for eight classical NP-complete problems beyond those in
   [Karp1972], measured in declared vertices;
 * `Cslib.Complexity.TSP`, via `Cslib.Complexity.HamCycle.toTSP` [Papadimitriou94], measured in
   the number of cities.
+
+Each reduction transfers both lower bounds together, so its correctness and size bound are
+shared even when the proof goes through an intermediate problem.
 
 Coarser-measure corollaries (such as vertex count alone) follow in one line via
 `Cslib.Complexity.DecidableInPowerExpTime.mono_measure` and
@@ -167,6 +171,89 @@ private theorem length_toTSP_le (G : Graph) :
     simp only [List.length_map]
     omega
 
+/-! ### Paired lower bounds -/
+
+private abbrev PowerLowerBounds {α : Type} (A : Set α) (enc : α ↪ List Bool) (μ : α → ℕ)
+    (p : ℝ) : Prop :=
+  (SH → ¬DecidableInPowerExpTime A enc μ p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime (ofSet A) enc ErrorModel.bounded μ p)
+
+private theorem transfer_power_lower_bounds {α β : Type} {A : Set α} {B : Set β}
+    {encA : α ↪ List Bool} {encB : β ↪ List Bool} {μA : α → ℕ} {μB : β → ℕ}
+    {f : α → β} {p : ℝ} (hp : 0 ≤ p) (hA : PowerLowerBounds A encA μA p)
+    (hf : ComputableInPolyTime f encA encB) (hmem : ∀ a, a ∈ A ↔ f a ∈ B) {K : ℕ}
+    (hsize : ∀ a, μB (f a) ≤ K * μA a + K) :
+    PowerLowerBounds B encB μB p :=
+  ⟨fun h hFast => hA.1 h (hFast.of_polyTime_linear_reduction hf hmem hsize hp),
+    fun h hFast => hA.2 h (hFast.of_polyTime_linear_reduction hf hmem hsize hp)⟩
+
+private theorem dominatingSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds DominatingSet encDominatingSet
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  transfer_power_lower_bounds hp.le
+    ⟨fun h => h.not_decidableInPowerExpTime_VertexCover hp hp1,
+      fun h => h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1⟩
+    VertexCover.computableInPolyTime_toDominatingSet
+    (fun x => (VertexCover.toDominatingSet_mem_iff x).symm) length_toDominatingSet_le
+
+private theorem hittingSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds HittingSet encHittingSet
+      (fun x => x.system.ground.length + x.system.sets.length +
+        (x.system.sets.map List.length).sum) p :=
+  transfer_power_lower_bounds hp.le
+    ⟨fun h => h.not_decidableInPowerExpTime_VertexCover hp hp1,
+      fun h => h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1⟩
+    VertexCover.computableInPolyTime_toHittingSet
+    (fun x => (VertexCover.toHittingSet_mem_iff x).symm) length_toHittingSet_linear_le
+
+private theorem feedbackVertexSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds FeedbackVertexSet encFeedbackVertexSet
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  transfer_power_lower_bounds hp.le
+    ⟨fun h => h.not_decidableInPowerExpTime_VertexCover hp hp1,
+      fun h => h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1⟩
+    VertexCover.computableInPolyTime_toFeedbackVertexSet
+    (fun x => (VertexCover.toFeedbackVertexSet_mem_iff x).symm) length_toFeedbackVertexSet_le
+
+private theorem feedbackArcSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds FeedbackArcSet encFeedbackArcSet
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  transfer_power_lower_bounds hp.le (feedbackVertexSet_power_lower_bounds hp hp1)
+    FeedbackVertexSet.computableInPolyTime_toFeedbackArcSet
+    (fun x => (FeedbackVertexSet.toFeedbackArcSet_mem_iff x).symm) length_toFeedbackArcSet_le
+
+private theorem kColoring_power_lower_bounds {k : ℕ} (hk : 3 ≤ k) {p : ℝ}
+    (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds (KColoring k) encGraph (fun G => G.vertices.length + G.edges.length) p := by
+  obtain ⟨m, rfl⟩ : ∃ m, k = m + 3 := ⟨k - 3, by omega⟩
+  exact power_lower_bounds_of_linear_reduction hp hp1
+    (SAT.computableInPolyTime_toKColoring m) (fun φ _ => (SAT.toKColoring_mem_iff m φ).symm)
+    (fun _ hφ => length_toKColoring_threeSAT_le m hφ)
+
+private theorem chromaticNumber_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds ChromaticNumber encChromaticNumber
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  transfer_power_lower_bounds hp.le
+    ⟨fun h => h.not_decidableInPowerExpTime_ThreeColoring hp hp1,
+      fun h => h.not_solvesWithErrorInPowerExpTime_ThreeColoring hp hp1⟩
+    (f := fun G => ⟨G, 3⟩) (by fun_prop) (fun _ => Iff.rfl)
+    (K := 1) (fun _ => by simp only [one_mul, Nat.le_add_right])
+
+private theorem cliqueCover_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds CliqueCover encCliqueCover (fun x => x.graph.vertices.length) p :=
+  transfer_power_lower_bounds hp.le (chromaticNumber_power_lower_bounds hp hp1)
+    (f := fun x => ⟨x.graph.compl, x.colors⟩) (by fun_prop)
+    (fun _ => Graph.compl_mem_CliqueCover_iff.symm) (K := 1) (fun _ => by
+      simp only [Graph.compl, one_mul]
+      omega)
+
+private theorem tsp_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    PowerLowerBounds TSP encTSP (fun x => x.dist.length) p :=
+  transfer_power_lower_bounds hp.le
+    ⟨fun h => h.not_decidableInPowerExpTime_HamCycle hp hp1,
+      fun h => h.not_solvesWithErrorInPowerExpTime_HamCycle hp hp1⟩
+    HamCycle.computableInPolyTime_toTSP (fun G => (HamCycle.toTSP_mem_iff G).symm) length_toTSP_le
+
 /-! ### Deterministic SH lower bounds -/
 
 /-- Under SH, Dominating Set has no fixed power saving below one in the exponent, measured in the
@@ -174,10 +261,8 @@ number of declared vertices plus edges. -/
 theorem SH.not_decidableInPowerExpTime_DominatingSet (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime DominatingSet encDominatingSet
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_decidableInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toDominatingSet
-      (fun x => (VertexCover.toDominatingSet_mem_iff x).symm) length_toDominatingSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (dominatingSet_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, Hitting Set has no fixed power saving below one in the exponent, measured in the
 total incidence size (ground elements, subsets, and element occurrences). -/
@@ -185,73 +270,54 @@ theorem SH.not_decidableInPowerExpTime_HittingSet_size (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime HittingSet encHittingSet
       (fun x => x.system.ground.length + x.system.sets.length +
-        (x.system.sets.map List.length).sum) p := fun hFast =>
-  h.not_decidableInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toHittingSet
-      (fun x => (VertexCover.toHittingSet_mem_iff x).symm) length_toHittingSet_linear_le hp.le
+        (x.system.sets.map List.length).sum) p :=
+  (hittingSet_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, Feedback Vertex Set has no fixed power saving below one in the exponent, measured in
 the number of declared vertices plus arcs. -/
 theorem SH.not_decidableInPowerExpTime_FeedbackVertexSet (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime FeedbackVertexSet encFeedbackVertexSet
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_decidableInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toFeedbackVertexSet
-      (fun x => (VertexCover.toFeedbackVertexSet_mem_iff x).symm)
-      length_toFeedbackVertexSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (feedbackVertexSet_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, Feedback Arc Set has no fixed power saving below one in the exponent, measured in the
 number of declared vertices plus arcs. -/
 theorem SH.not_decidableInPowerExpTime_FeedbackArcSet (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime FeedbackArcSet encFeedbackArcSet
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_decidableInPowerExpTime_FeedbackVertexSet hp hp1 <|
-    hFast.of_polyTime_linear_reduction FeedbackVertexSet.computableInPolyTime_toFeedbackArcSet
-      (fun x => (FeedbackVertexSet.toFeedbackArcSet_mem_iff x).symm)
-      length_toFeedbackArcSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (feedbackArcSet_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, `k`-coloring for every fixed `k ≥ 3` has no fixed power saving below one in the
 exponent, measured in the number of declared vertices plus edges. -/
 theorem SH.not_decidableInPowerExpTime_KColoring (h : SH) {k : ℕ} (hk : 3 ≤ k) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime (KColoring k) encGraph
-      (fun G => G.vertices.length + G.edges.length) p := by
-  obtain ⟨m, rfl⟩ : ∃ m, k = m + 3 := ⟨k - 3, by omega⟩
-  exact h.not_decidableInPowerExpTime_of_linear_reduction hp hp1
-    (SAT.computableInPolyTime_toKColoring m) (fun φ _ => (SAT.toKColoring_mem_iff m φ).symm)
-    (fun _ hφ => length_toKColoring_threeSAT_le m hφ)
+      (fun G => G.vertices.length + G.edges.length) p :=
+  (kColoring_power_lower_bounds hk hp hp1).1 h
 
 /-- Under SH, Chromatic Number has no fixed power saving below one in the exponent, measured in the
 number of declared vertices plus edges. -/
 theorem SH.not_decidableInPowerExpTime_ChromaticNumber (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime ChromaticNumber encChromaticNumber
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_decidableInPowerExpTime_ThreeColoring hp hp1 <|
-    hFast.of_polyTime_linear_reduction (f := fun G => ⟨G, 3⟩) (by fun_prop) (fun _ => Iff.rfl)
-      (K := 1) (fun _ => by simp only [one_mul, Nat.le_add_right]) hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (chromaticNumber_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, Clique Cover has no fixed power saving below one in the exponent, measured in the
 number of declared vertices. -/
 theorem SH.not_decidableInPowerExpTime_CliqueCover (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬DecidableInPowerExpTime CliqueCover encCliqueCover (fun x => x.graph.vertices.length) p :=
-  fun hFast => h.not_decidableInPowerExpTime_ChromaticNumber hp hp1 <|
-    (hFast.of_polyTime_linear_reduction (f := fun x => ⟨x.graph.compl, x.colors⟩) (by fun_prop)
-      (fun _ => Graph.compl_mem_CliqueCover_iff.symm) (K := 1) (fun _ => by
-        simp only [Graph.compl]
-        omega) hp.le).mono_measure (fun _ => Nat.le_add_right _ _) hp.le
+  (cliqueCover_power_lower_bounds hp hp1).1 h
 
 /-- Under SH, the Traveling Salesman Problem has no fixed power saving below one in the exponent,
 measured in the number of cities. -/
 theorem SH.not_decidableInPowerExpTime_TSP (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
-    ¬DecidableInPowerExpTime TSP encTSP (fun x => x.dist.length) p := fun hFast =>
-  h.not_decidableInPowerExpTime_HamCycle hp hp1 <|
-    hFast.of_polyTime_linear_reduction HamCycle.computableInPolyTime_toTSP
-      (fun G => (HamCycle.toTSP_mem_iff G).symm) length_toTSP_le hp.le
+    ¬DecidableInPowerExpTime TSP encTSP (fun x => x.dist.length) p :=
+  (tsp_power_lower_bounds hp hp1).1 h
 
 /-! ### Randomized SH lower bounds -/
 
@@ -260,10 +326,8 @@ one in the exponent, measured in the number of declared vertices plus edges. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_DominatingSet (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet DominatingSet) encDominatingSet ErrorModel.bounded
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toDominatingSet
-      (fun x => (VertexCover.toDominatingSet_mem_iff x).symm) length_toDominatingSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (dominatingSet_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, Hitting Set has no bounded-error solver with a fixed power saving below
 one in the exponent, measured in the total incidence size. -/
@@ -271,32 +335,24 @@ theorem rSH.not_solvesWithErrorInPowerExpTime_HittingSet_size (h : rSH) {p : ℝ
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet HittingSet) encHittingSet ErrorModel.bounded
       (fun x => x.system.ground.length + x.system.sets.length +
-        (x.system.sets.map List.length).sum) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toHittingSet
-      (fun x => (VertexCover.toHittingSet_mem_iff x).symm) length_toHittingSet_linear_le hp.le
+        (x.system.sets.map List.length).sum) p :=
+  (hittingSet_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, Feedback Vertex Set has no bounded-error solver with a fixed power saving
 below one in the exponent, measured in the number of declared vertices plus arcs. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_FeedbackVertexSet (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet FeedbackVertexSet) encFeedbackVertexSet ErrorModel.bounded
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_VertexCover hp hp1 <|
-    hFast.of_polyTime_linear_reduction VertexCover.computableInPolyTime_toFeedbackVertexSet
-      (fun x => (VertexCover.toFeedbackVertexSet_mem_iff x).symm)
-      length_toFeedbackVertexSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (feedbackVertexSet_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, Feedback Arc Set has no bounded-error solver with a fixed power saving
 below one in the exponent, measured in the number of declared vertices plus arcs. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_FeedbackArcSet (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet FeedbackArcSet) encFeedbackArcSet ErrorModel.bounded
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_FeedbackVertexSet hp hp1 <|
-    hFast.of_polyTime_linear_reduction FeedbackVertexSet.computableInPolyTime_toFeedbackArcSet
-      (fun x => (FeedbackVertexSet.toFeedbackArcSet_mem_iff x).symm)
-      length_toFeedbackArcSet_le hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (feedbackArcSet_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, `k`-coloring for every fixed `k ≥ 3` has no bounded-error solver with a
 fixed power saving below one in the exponent, measured in the number of declared vertices plus
@@ -304,42 +360,31 @@ edges. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_KColoring (h : rSH) {k : ℕ} (hk : 3 ≤ k) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet (KColoring k)) encGraph ErrorModel.bounded
-      (fun G => G.vertices.length + G.edges.length) p := by
-  obtain ⟨m, rfl⟩ : ∃ m, k = m + 3 := ⟨k - 3, by omega⟩
-  exact h.not_solvesWithErrorInPowerExpTime_of_linear_reduction hp hp1
-    (SAT.computableInPolyTime_toKColoring m) (fun φ _ => (SAT.toKColoring_mem_iff m φ).symm)
-    (fun _ hφ => length_toKColoring_threeSAT_le m hφ)
+      (fun G => G.vertices.length + G.edges.length) p :=
+  (kColoring_power_lower_bounds hk hp hp1).2 h
 
 /-- Under randomized SH, Chromatic Number has no bounded-error solver with a fixed power saving
 below one in the exponent, measured in the number of declared vertices plus edges. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_ChromaticNumber (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet ChromaticNumber) encChromaticNumber ErrorModel.bounded
-      (fun x => x.graph.vertices.length + x.graph.edges.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_KColoring (k := 3) le_rfl hp hp1 <|
-    hFast.of_polyTime_linear_reduction (r := fun G => ⟨G, 3⟩) (by fun_prop) (fun _ => Iff.rfl)
-      (K := 1) (fun _ => by simp only [one_mul, Nat.le_add_right]) hp.le
+      (fun x => x.graph.vertices.length + x.graph.edges.length) p :=
+  (chromaticNumber_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, Clique Cover has no bounded-error solver with a fixed power saving below
 one in the exponent, measured in the number of declared vertices. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_CliqueCover (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet CliqueCover) encCliqueCover ErrorModel.bounded
-      (fun x => x.graph.vertices.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_ChromaticNumber hp hp1 <|
-    (hFast.of_polyTime_linear_reduction (r := fun x => ⟨x.graph.compl, x.colors⟩) (by fun_prop)
-      (fun _ => Graph.compl_mem_CliqueCover_iff.symm) (K := 1) (fun _ => by
-        simp only [Graph.compl]
-        omega) hp.le).mono_measure (fun _ => Nat.le_add_right _ _) hp.le
+      (fun x => x.graph.vertices.length) p :=
+  (cliqueCover_power_lower_bounds hp hp1).2 h
 
 /-- Under randomized SH, the Traveling Salesman Problem has no bounded-error solver with a fixed
 power saving below one in the exponent, measured in the number of cities. -/
 theorem rSH.not_solvesWithErrorInPowerExpTime_TSP (h : rSH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) :
     ¬SolvesWithErrorInPowerExpTime (ofSet TSP) encTSP ErrorModel.bounded
-      (fun x => x.dist.length) p := fun hFast =>
-  h.not_solvesWithErrorInPowerExpTime_HamCycle hp hp1 <|
-    hFast.of_polyTime_linear_reduction HamCycle.computableInPolyTime_toTSP
-      (fun G => (HamCycle.toTSP_mem_iff G).symm) length_toTSP_le hp.le
+      (fun x => x.dist.length) p :=
+  (tsp_power_lower_bounds hp hp1).2 h
 
 end Cslib.Complexity
