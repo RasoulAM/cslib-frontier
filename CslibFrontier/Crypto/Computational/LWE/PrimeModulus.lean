@@ -11,9 +11,12 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.In
 public import CslibFrontier.Crypto.Computational.Basic
 public import CslibFrontier.Crypto.Computational.LWE.Basic
 public import CslibFrontier.Foundations.Data.Matrix.Binary
+public import CslibFrontier.Probability.IID
 public import CslibFrontier.Probability.Product
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Matrix.Notation
+import CslibFrontier.Probability.PMF.BlockFold
+import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -48,11 +51,19 @@ of the same shape.
 
 * `Cslib.Crypto.PrimeLWE.uniform_bind_publicMatrix`: for any fixed secret `s`, uniform `A` and
   uniform error `e` make `[A * s + e | A]` uniform.
+* `Cslib.Crypto.LWE.publicMatrixLaw_succ_split`, `Cslib.Crypto.LWE.uniform_matrix_succ_split`:
+  peeling off the last row of an `(m + 1)`-sample LWE or uniform matrix into an `n × m` transposed
+  public matrix, a length-`n` target row, and the corresponding sample column coordinates.
 
 ## References
 
 * [O. Regev, *On lattices, learning with errors, random linear codes, and cryptography*][Regev2009]
 * [C. Peikert, *A Decade of Lattice Cryptography*][Peikert2016]
+* Builds natively on `CslibFrontier/Probability/IID.lean` and
+  `CslibFrontier/Probability/PMF/BlockFold.lean` (Samuel Schlesinger) and
+  `CslibFrontier/Computability/Machines/Turing/MultiTape/Encodings/IntBinary.lean`
+  (Samuel Schlesinger, Karn Seth) in `https://github.com/cslib-community/cslib-frontier`
+  (Apache-2.0, commit `f2029186ac5cd2e15adf7808db57d4a43da22c89`).
 -/
 
 public section
@@ -207,5 +218,163 @@ def PrimeSearchLWE (n m q : ℕ → ℕ) [∀ κ, Fact (Nat.Prime (q κ))]
         Game.succProbability (searchGame (n κ) (m κ) (q κ) (noise κ) (adversary κ))
 
 end PrimeLWE
+
+namespace LWE
+
+/-- Split an `(m + 1) × n` public LWE matrix into its transposed `n × m` prefix `A` and its last
+row `u`. -/
+@[expose] def splitPubRowEquiv (n m : ℕ) (R : Type) :
+    _root_.Matrix (Fin (m + 1)) (Fin n) R ≃ _root_.Matrix (Fin n) (Fin m) R × (Fin n → R) where
+  toFun M := (fun i c => M c.castSucc i, fun i => M (Fin.last m) i)
+  invFun
+    | (A, u), r, i => Fin.lastCases (u i) (fun c => A i c) r
+  left_inv M := by
+    ext r i
+    refine Fin.lastCases ?_ (fun c => ?_) r <;> simp
+  right_inv
+    | (A, u) => Prod.ext
+        (by
+          ext i c
+          simp)
+        (by
+          funext i
+          simp)
+
+/-- Evaluation of `(splitPubRowEquiv n m R).symm (A, u)` at entry `(r, i)`. -/
+@[simp, scoped grind =]
+theorem splitPubRowEquiv_symm_apply {n m : ℕ} {R : Type}
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u : Fin n → R) (r : Fin (m + 1)) (i : Fin n) :
+    (splitPubRowEquiv n m R).symm (A, u) r i = Fin.lastCases (u i) (fun c => A i c) r := rfl
+
+/-- Split an `(m + 1) × (n + 1)` augmented matrix `[b | B]` into `(A, u)` (the right `n` columns,
+transposed prefix plus last row) and `(c0, cu)` (the first column's prefix plus last entry). -/
+@[expose] def splitMatrixRowEquiv (n m : ℕ) (R : Type) :
+    _root_.Matrix (Fin (m + 1)) (Fin (n + 1)) R ≃
+      ((_root_.Matrix (Fin n) (Fin m) R × (Fin n → R)) × ((Fin m → R) × R)) where
+  toFun M := ((fun i c => M c.castSucc i.succ, fun i => M (Fin.last m) i.succ),
+    (fun c => M c.castSucc 0, M (Fin.last m) 0))
+  invFun
+    | ((A, u), (c0, cu)), r, col =>
+        Fin.cases (Fin.lastCases cu c0 r) (fun i => Fin.lastCases (u i) (fun c => A i c) r) col
+  left_inv M := by
+    ext r col
+    refine Fin.cases ?_ (fun i => ?_) col <;> refine Fin.lastCases ?_ (fun c => ?_) r <;> simp
+  right_inv
+    | ((A, u), (c0, cu)) => Prod.ext
+        (Prod.ext
+          (by
+            ext i c
+            simp)
+          (by
+            funext i
+            simp))
+        (Prod.ext
+          (by
+            funext c
+            simp)
+          (by simp))
+
+/-- Evaluation of `(splitMatrixRowEquiv n m R).symm ((A, u), (c0, cu))` at entry `(r, col)`. -/
+@[simp, scoped grind =]
+theorem splitMatrixRowEquiv_symm_apply {n m : ℕ} {R : Type}
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u : Fin n → R) (c0 : Fin m → R) (cu : R)
+    (r : Fin (m + 1)) (col : Fin (n + 1)) :
+    (splitMatrixRowEquiv n m R).symm ((A, u), (c0, cu)) r col =
+      Fin.cases (Fin.lastCases cu c0 r) (fun i => Fin.lastCases (u i) (fun c => A i c) r) col :=
+  rfl
+
+/-- Top-right block of `publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s e` recovers `A`. -/
+@[simp, scoped grind =]
+theorem publicMatrix_splitPubRowEquiv_topRight {n m : ℕ} {R : Type} [CommRing R]
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u s : Fin n → R) (e : Fin (m + 1) → R)
+    (i : Fin n) (c : Fin m) :
+    LWE.publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s e c.castSucc i.succ = A i c := by
+  simp [LWE.publicMatrix]
+
+/-- Last-row right entries of `publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s e` recover
+`u`. -/
+@[simp, scoped grind =]
+theorem publicMatrix_splitPubRowEquiv_lastRight {n m : ℕ} {R : Type} [CommRing R]
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u s : Fin n → R) (e : Fin (m + 1) → R) (i : Fin n) :
+    LWE.publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s e (Fin.last m) i.succ = u i := by
+  simp [LWE.publicMatrix]
+
+/-- Prefix of column `0` of `publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s (Fin.lastCases
+eu e0)` equals `(s ᵥ* A + e0) c`. -/
+@[simp, scoped grind =]
+theorem publicMatrix_splitPubRowEquiv_topLeft {n m : ℕ} {R : Type} [CommRing R]
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u s : Fin n → R) (e0 : Fin m → R) (eu : R)
+    (c : Fin m) :
+    LWE.publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s (Fin.lastCases eu e0) c.castSucc 0 =
+      (s ᵥ* A + e0) c := by
+  simp only [LWE.publicMatrix, Fin.cons_zero, Pi.add_apply, _root_.Matrix.mulVec,
+    _root_.Matrix.vecMul, dotProduct, Fin.lastCases_castSucc, splitPubRowEquiv_symm_apply]
+  congr 1
+  exact Finset.sum_congr rfl fun i _ => by simp [mul_comm]
+
+/-- Bottom-left entry of `publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s (Fin.lastCases eu
+e0)` equals `s ⬝ᵥ u + eu`. -/
+@[simp, scoped grind =]
+theorem publicMatrix_splitPubRowEquiv_lastLeft {n m : ℕ} {R : Type} [CommRing R]
+    (A : _root_.Matrix (Fin n) (Fin m) R) (u s : Fin n → R) (e0 : Fin m → R) (eu : R) :
+    LWE.publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s (Fin.lastCases eu e0) (Fin.last m) 0 =
+      s ⬝ᵥ u + eu := by
+  simp only [LWE.publicMatrix, Fin.cons_zero, _root_.Matrix.mulVec, dotProduct, Fin.lastCases_last,
+    splitPubRowEquiv_symm_apply]
+  congr 1
+  exact Finset.sum_congr rfl fun i _ => by simp [mul_comm]
+
+/-- Peel the last sample row out of `LWE.publicMatrixLaw n (m + 1) noise`, decomposing the public
+matrix into `(A, u)` and the noise vector into `(e0, eu)`. -/
+theorem publicMatrixLaw_succ_split {R : Type} [CommRing R] [Fintype R] [Nonempty R]
+    (n m : ℕ) (noise : PMF R) :
+    LWE.publicMatrixLaw n (m + 1) noise =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin m) R)).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → R)).bind fun u =>
+          (PMF.uniformOfFintype (Fin n → R)).bind fun s =>
+            (PMF.piFin fun _ : Fin m => noise).bind fun e0 =>
+              noise.map fun eu =>
+                LWE.publicMatrix ((splitPubRowEquiv n m R).symm (A, u)) s
+                  (Fin.lastCases eu e0) := by
+  have hpi : (PMF.pi fun _ : Fin (m + 1) => noise) =
+      (PMF.piFin fun _ : Fin m => noise).bind fun e0 =>
+        noise.map fun eu => Fin.lastCases eu e0 := by
+    rw [← PMF.piFin_eq_pi, PMF.piFin_succ_last]
+    refine congrArg _ (funext fun e0 => congrArg (PMF.map · noise) (funext fun eu => ?_))
+    funext r
+    refine Fin.lastCases ?_ (fun c => ?_) r <;> simp
+  rw [LWE.publicMatrixLaw, hpi]
+  have hswap : (do
+      let s ← PMF.uniformOfFintype (Fin n → R)
+      let M ← PMF.uniformOfFintype (_root_.Matrix (Fin (m + 1)) (Fin n) R)
+      let e ← (PMF.piFin fun _ : Fin m => noise).bind fun e0 =>
+        noise.map fun eu => Fin.lastCases eu e0
+      return LWE.publicMatrix M s e) =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin (m + 1)) (Fin n) R)).bind fun M =>
+        (PMF.uniformOfFintype (Fin n → R)).bind fun s =>
+          (PMF.piFin fun _ : Fin m => noise).bind fun e0 =>
+            noise.map fun eu => LWE.publicMatrix M s (Fin.lastCases eu e0) := by
+    pmf_swap with M s e0 eu
+    rfl
+  rw [hswap]
+  have hsplit : PMF.uniformOfFintype (_root_.Matrix (Fin (m + 1)) (Fin n) R) =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin m) R)).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → R)).map fun u => (splitPubRowEquiv n m R).symm (A, u) := by
+    relabel_uniform ← (splitPubRowEquiv n m R).symm with p
+  rw [hsplit]
+  simp only [pmf_norm]
+
+/-- Split a uniform `(m + 1) × (n + 1)` matrix into independent uniform `(A, u, c0, cu)` pieces via
+`splitMatrixRowEquiv`. -/
+theorem uniform_matrix_succ_split {R : Type} [Fintype R] [Inhabited R] (n m : ℕ) :
+    PMF.uniformOfFintype (_root_.Matrix (Fin (m + 1)) (Fin (n + 1)) R) =
+      (PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin m) R)).bind fun A =>
+        (PMF.uniformOfFintype (Fin n → R)).bind fun u =>
+          (PMF.uniformOfFintype (Fin m → R)).bind fun c0 =>
+            (PMF.uniformOfFintype R).map fun cu =>
+              (splitMatrixRowEquiv n m R).symm ((A, u), (c0, cu)) := by
+  relabel_uniform ← (splitMatrixRowEquiv n m R).symm with p
+
+end LWE
 
 end Cslib.Crypto
