@@ -587,6 +587,26 @@ register_result "sh-gap-max-exact-three-lin" where
     bounded-error seeded multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial \
     in the encoded input length for 0 < p < 1/k, where m counts listed parity equations."
 
+register_result "sh-gap-max-exact-three-lin-variable-count" where
+  title := "SH and randomized SH variable-count lower bounds for Max-E3LIN-2"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Hastad2001,
+      theorem := "Theorem 5.4 (gap reduction background)",
+      locator := "§5, author PDF pp. 27–29" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.exists_gapExactThreeLin_numVars_power_lower_bounds]
+  scope := "For fixed δ, ε > 0 with 1/2 + ε < 1 − δ, some k ≥ 1 gives a lower bound for \
+    distinguishing value at least 1 − δ from value at most 1/2 + ε. Every parity equation \
+    uses exactly three distinct variables. Under SH and randomized SH respectively, \
+    deterministic and bounded-error seeded multitape solvers cannot run in time \
+    2^O((n + 1)^p) times a polynomial in the encoded input length for 0 < p < 1/k, \
+    where n counts distinct variables occurring in the system."
+
 register_result "sh-gap-max-exact-three-sat" where
   title := "SH and randomized SH clause-count lower bounds for perfect-completeness Max-E3SAT"
   topic := "fine-grained complexity"
