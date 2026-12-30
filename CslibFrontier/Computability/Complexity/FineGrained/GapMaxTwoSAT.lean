@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.MaxSATApproxima
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.SATWidthGuard
 import CslibFrontier.Computability.PCP.Approximation.Hastad.PerfectSatHardness
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 
@@ -35,6 +36,8 @@ below a bound depending on the chosen gap or factor.
   returning approximate assignments.
 * `Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds`: the lower bounds at soundness above
   `11 / 16`, with a gap-dependent exponent range.
+* `Cslib.Complexity.exists_gapMaxTwoSAT_numVars_power_lower_bounds`: the corresponding decision
+  bounds in the number of distinct occurring variables.
 * `Cslib.Complexity.exists_maxTwoSAT_approximation_power_lower_bounds`: the corresponding search
   bounds below approximation factor `56 / 55`.
 -/
@@ -119,6 +122,36 @@ theorem exists_gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.w
     · intro φ hφ
       obtain ⟨hwidth, hval⟩ := (mem_no_GapMaxExactThreeSAT hs1).mp hφ
       exact hn ((mem_no_GapExactThreeSAT hs1).mpr ⟨fun c hc => (hwidth c hc).1, by linarith⟩)
+  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+
+/-- For completeness at most `7 / 10` and soundness above `11 / 16`, the Max-2SAT gap bounds
+also hold in the number of distinct occurring variables. Some positive `d` works for every
+power `0 < p < 1/d`. The promise may allow clauses longer than two literals. -/
+theorem exists_gapMaxTwoSAT_numVars_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.width)
+    (hc : P.completeness ≤ 7 / 10) (hs : 11 / 16 < P.soundness) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
+        ErrorModel.deterministic CNF.numVars p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF
+        ErrorModel.bounded CNF.numVars p) := by
+  let P₂ : GapKSATSpec := { P with width := 2 }
+  obtain ⟨hy, hn⟩ := GapKSAT_subset_of_le (P₁ := P₂) (P₂ := P) hw le_rfl le_rfl
+  obtain ⟨d, hd, hlower⟩ := exists_gapMaxTwoSAT_power_lower_bounds (P := P₂) le_rfl hc hs
+  refine ⟨d, hd, fun p hp hdp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
+  have pullback {E : ErrorModel}
+      (h : SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E CNF.numVars p) :
+      SolvesWithErrorInPowerExpTime (GapKSAT P₂) encCNF E List.length p := by
+    refine h.of_polyTime_linear_promiseReduction computableInPolyTime_widthGuard ?_ ?_
+      (K := 3) (fun φ => (numVars_widthGuard_le φ).trans (Nat.le_add_right _ 3)) hp.le
+    · intro φ hφ
+      have hwidth := (mem_yes_GapKSAT.mp hφ).1
+      rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
+      exact hy hφ
+    · intro φ hφ
+      have hwidth := (mem_no_GapKSAT.mp hφ).1
+      rw [widthGuard_eq_self fun c hc => (hwidth c hc).trans (by decide : 2 ≤ 3)]
+      exact hn hφ
   exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
 
 /-- For factor `r` strictly below the ratio of the completeness and soundness thresholds,

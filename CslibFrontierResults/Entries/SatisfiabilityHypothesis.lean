@@ -668,7 +668,10 @@ register_result "sh-max-two-sat-55-56" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.exists_gapMaxTwoSAT_power_lower_bounds,
+    Cslib.Complexity.exists_gapMaxTwoSAT_numVars_power_lower_bounds
+  ]
   corollaries := [Cslib.Complexity.exists_maxTwoSAT_approximation_power_lower_bounds]
   scope := "For width at least two, completeness at most 7/10 and soundness above 11/16 \
     give decision lower bounds on the separated gap. On width-two formulas, every approximation \
@@ -676,7 +679,8 @@ register_result "sh-max-two-sat-55-56" where
     positive d depending on its gap or factor. Under SH and randomized SH respectively, \
     deterministic and bounded-error seeded multitape algorithms cannot run in time \
     2^O((m + 1)^p) times a polynomial in encoded input length for 0 < p < 1/d, where m counts \
-    clauses with repetitions. Bounded-error search permits failure probability at most 1/3."
+    clauses with repetitions. The decision bound also holds with n distinct occurring variables \
+    in place of m. Bounded-error search permits failure probability at most 1/3."
 
 register_result "sh-max-two-sat-search-approximation" where
   title := "Max-2SAT search approximation lower bounds under SH and randomized SH"
