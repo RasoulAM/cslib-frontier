@@ -13,6 +13,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.Fun
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Bounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.StreamFold
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Elem
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Tactic.EncLen
 
 /-!
@@ -36,6 +38,8 @@ the filtered list in workspace).
 
 ## Main results
 
+* `Turing.MultiTapeTM.pairAdjacent_ofFn`: `pairAdjacent` over `List.ofFn` on even-length domains
+  (including an `n = 2 * m` length cast).
 * `Turing.MultiTapeTM.ComputableInOWithOutput.pairAdjacent_mem_args`: length and input-membership
   bounds for `pairAdjacent`.
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamFold`: single-pass streaming fold in
@@ -50,6 +54,8 @@ the filtered list in workspace).
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamEvens`: streaming `streamEvens`.
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamPairAdjacentWith`: streaming parameterized
   `pairAdjacent`.
+* `Turing.MultiTapeTM.ComputableInPolyTime.pairAdjacentWith`: polynomial-time wrapper for
+  parameterized `pairAdjacent` over `encStreamInput`.
 -/
 
 public section
@@ -75,6 +81,30 @@ element. -/
   | [] => []
   | [_] => []
   | a :: b :: rest => f a b :: pairAdjacent f rest
+
+/-- `pairAdjacent g` over an even-length `List.ofFn f` pairs consecutive entries `(2j, 2j + 1)`. -/
+theorem pairAdjacent_ofFn {α β : Type*} (g : α → α → β) :
+    ∀ {n m : ℕ} (_ : n = 2 * m) (f : Fin n → α),
+      pairAdjacent g (List.ofFn f) =
+        List.ofFn fun j : Fin m =>
+          g (f ⟨2 * j.val, by omega⟩) (f ⟨2 * j.val + 1, by omega⟩)
+  | _, 0, hn, _ => by
+    subst hn
+    rfl
+  | _, m + 1, hn, f => by
+    subst hn
+    have hsplit : List.ofFn f =
+        f ⟨0, by omega⟩ :: f ⟨1, by omega⟩ ::
+          List.ofFn (fun i : Fin (2 * m) => f ⟨i.val + 2, by omega⟩) :=
+      List.ext_getElem (by simp) fun i _ _ => by
+        match i with
+        | 0 => simp
+        | 1 => simp
+        | i + 2 => simp
+    rw [hsplit]
+    dsimp only [pairAdjacent]
+    rw [pairAdjacent_ofFn g rfl, List.ofFn_succ]
+    congr 1
 
 private theorem exists_encList_le_of_polyTime {α β γ : Type}
     {encArg : α ↪ List Bool} {encB : β ↪ List Bool}
@@ -454,5 +484,36 @@ theorem streamPairAdjacentWith {π α β : Type}
     dsimp only [M, id_eq] at hp1 hp2 ⊢; omega
 
 end ComputableInOWithOutput
+
+/-- Parameterized `pairAdjacent` is computable in uniform polynomial time over `encStreamInput`
+whenever its binary step function `f` is polynomial-time computable. -/
+theorem ComputableInPolyTime.pairAdjacentWith {π α β : Type}
+    {encP : π ↪ List Bool} {encA : α ↪ List Bool} {encB : β ↪ List Bool}
+    {f : π → α → α → β}
+    (hf : ComputableInPolyTime (fun q : (π × α) × α => f q.1.1 q.1.2 q.2)
+      (encProd (encProd encP encA) encA) encB) :
+    ComputableInPolyTime (fun q : π × List α => pairAdjacent (f q.1) q.2)
+      (encStreamInput encP encA) (encList encB) := by
+  obtain ⟨deg, hstream⟩ := ComputableInOWithOutput.streamPairAdjacentWith hf
+  have hbound : PolyBounded (fun q => (encStreamInput encP encA q).length)
+      (fun q => (encStreamInput encP encA q).length + (q.2.length + 1) *
+        ((encP q.1).length + listMax (fun a => (encA a).length) q.2 + 1) ^ deg) := by
+    refine PolyBounded.mono (by growth_poly :
+      PolyBounded (fun q => (encStreamInput encP encA q).length)
+        (fun q => (encStreamInput encP encA q).length +
+          ((encStreamInput encP encA q).length + 1) *
+          (2 * (encStreamInput encP encA q).length + 1) ^ deg)) fun q => ?_
+    have hsum : (encP q.1).length + (encList encA q.2).length ≤
+        (encStreamInput encP encA q).length := by
+      dsimp only [encStreamInput]
+      enc_len
+    have hlen := Cslib.Encoding.length_le_length_encList encA q.2
+    have hmax := listMax_le (f := fun a => (encA a).length) (l := q.2)
+      (b := (encList encA q.2).length) fun _ ha => by
+        have := length_two_encElem_le_encList encA ha
+        omega
+    exact Nat.add_le_add_left (Nat.mul_le_mul (by omega)
+      (Nat.pow_le_pow_left (by omega) deg)) _
+  exact hstream.computableInPolyTime hbound hbound
 
 end Turing.MultiTapeTM

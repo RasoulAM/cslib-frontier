@@ -160,26 +160,6 @@ theorem cmuxTree_eq_zero_of_zero {d q b ℓ : ℕ} :
     rw [cmuxTree, cmuxTree_eq_zero_of_zero k (fun r => sel r.succ) h']
     exact rgswCMux_eq_left_of_zero (sel 0) (h.imp_right (·.imp_right fun hs => hs 0)) _ _
 
-private theorem pairAdjacent_ofFn {α β : Type*} (g : α → α → β) :
-    ∀ (m : ℕ) (f : Fin (2 * m) → α),
-      pairAdjacent g (List.ofFn f) =
-        List.ofFn fun j : Fin m =>
-          g (f ⟨2 * j.val, by omega⟩) (f ⟨2 * j.val + 1, by omega⟩)
-  | 0, _ => rfl
-  | m + 1, f => by
-    have hsplit : List.ofFn f =
-        f ⟨0, by omega⟩ :: f ⟨1, by omega⟩ ::
-          List.ofFn (fun i : Fin (2 * m) => f ⟨i.val + 2, by omega⟩) :=
-      List.ext_getElem (by simp) fun i hi _ => by
-        match i with
-        | 0 => simp
-        | 1 => simp
-        | i + 2 => simp
-    rw [hsplit]
-    dsimp only [pairAdjacent]
-    rw [pairAdjacent_ofFn g m, List.ofFn_succ]
-    congr 1
-
 /-- `cmuxTreeStepResidues` agrees with one layer of `rgswCMux` on canonical residue lists whenever
 `m ≠ 0 → d ≠ 0 → b ≠ 0 → ℓ ≠ 0 → 0 < q` (holding unconditionally at `q = 0` when `m = 0`, `d = 0`,
 `b = 0`, or `ℓ = 0`). -/
@@ -195,13 +175,13 @@ theorem cmuxTreeStepResidues_eq {d q b ℓ m : ℕ}
     simp [cmuxTreeStepResidues, pairAdjacent]
   · by_cases hd : d = 0
     · subst hd
-      rw [cmuxTreeStepResidues, ite_eq_right (by simp), pairAdjacent_ofFn]
+      rw [cmuxTreeStepResidues, ite_eq_right (by simp), pairAdjacent_ofFn _ rfl]
       simp [ctResidues, polyResidues]
     · by_cases hbℓ : b = 0 ∨ ℓ = 0
       · have hcond : (q = 0 && d ≠ 0 && b ≠ 0 && ℓ ≠ 0) = false := by
           rcases hbℓ with rfl | rfl <;> simp
         have hbool : (b = 0 || ℓ = 0) = true := by rcases hbℓ with rfl | rfl <;> simp
-        rw [cmuxTreeStepResidues, hcond, ite_eq_right Bool.false_ne_true, pairAdjacent_ofFn]
+        rw [cmuxTreeStepResidues, hcond, ite_eq_right Bool.false_ne_true, pairAdjacent_ofFn _ rfl]
         apply List.ext_getElem (by simp) fun j _ _ => ?_
         simp [hd, hbool, rgswCMux_eq_left_of_zero sel (hbℓ.imp_right Or.inl)]
       · push Not at hbℓ
@@ -209,7 +189,7 @@ theorem cmuxTreeStepResidues_eq {d q b ℓ m : ℕ}
         have : NeZero q := ⟨hpos.ne'⟩
         have hcond : (q = 0 && d ≠ 0 && b ≠ 0 && ℓ ≠ 0) = false := by simp [hpos.ne']
         have hbool : (b = 0 || ℓ = 0) = false := by simp [hbℓ.1, hbℓ.2]
-        rw [cmuxTreeStepResidues, hcond, ite_eq_right Bool.false_ne_true, pairAdjacent_ofFn]
+        rw [cmuxTreeStepResidues, hcond, ite_eq_right Bool.false_ne_true, pairAdjacent_ofFn _ rfl]
         apply List.ext_getElem (by simp) fun j _ _ => ?_
         simp [hd, hbool, rgswCMuxResidues_eq]
 
@@ -311,38 +291,7 @@ theorem computableInPolyTime_cmuxTreeStepResidues {α : Type} {enc : α ↪ List
       (encProd (encProd encP encCtResidues) encCtResidues) encCtResidues := by
     dsimp only [f]
     realize_ppt
-  obtain ⟨deg, hstream⟩ := ComputableInOWithOutput.streamPairAdjacentWith hf
-  have hle_max (L : List (List ℕ × List ℕ)) :
-      listMax (fun c => (encCtResidues c).length) L ≤ (encList encCtResidues L).length :=
-    listMax_le fun c hc => by
-      have := length_two_encElem_le_encList encCtResidues hc
-      omega
-  have hbound : PolyBounded (fun p => (encStreamInput encP encCtResidues p).length)
-      (fun p => (encStreamInput encP encCtResidues p).length + (p.2.length + 1) *
-        ((encP p.1).length + listMax (fun c => (encCtResidues c).length) p.2 + 1) ^ deg) := by
-    refine PolyBounded.mono (by growth_poly :
-      PolyBounded (fun p => (encStreamInput encP encCtResidues p).length)
-        (fun p => (encStreamInput encP encCtResidues p).length +
-          ((encStreamInput encP encCtResidues p).length + 1) *
-          (2 * (encStreamInput encP encCtResidues p).length + 1) ^ deg)) fun p => ?_
-    have h1 : (encP p.1).length ≤ (encStreamInput encP encCtResidues p).length := by
-      dsimp only [encStreamInput]
-      enc_len
-    have h2 : (encList encCtResidues p.2).length ≤
-        (encStreamInput encP encCtResidues p).length := by
-      dsimp only [encStreamInput]
-      enc_len
-    have h3 : p.2.length ≤ (encStreamInput encP encCtResidues p).length :=
-      (Cslib.Encoding.length_le_length_encList encCtResidues p.2).trans h2
-    have h4 : listMax (fun c => (encCtResidues c).length) p.2 ≤
-        (encStreamInput encP encCtResidues p).length := (hle_max p.2).trans h2
-    have hp := Nat.pow_le_pow_left
-      (by omega : (encP p.1).length + listMax (fun c => (encCtResidues c).length) p.2 + 1 ≤
-        2 * (encStreamInput encP encCtResidues p).length + 1) deg
-    exact Nat.add_le_add_left (Nat.mul_le_mul (Nat.add_le_add_right h3 1) hp) _
-  have hpair : ComputableInPolyTime (fun p => pairAdjacent (f p.1) p.2)
-      (encStreamInput encP encCtResidues) (encList encCtResidues) :=
-    hstream.computableInPolyTime hbound hbound
+  have hpair := ComputableInPolyTime.pairAdjacentWith hf
   have harg : ComputableInPolyTime
       (fun x => ((((d x, q x), (b x, ℓ x)), sel x), cts x))
       enc (encStreamInput encP encCtResidues) :=
