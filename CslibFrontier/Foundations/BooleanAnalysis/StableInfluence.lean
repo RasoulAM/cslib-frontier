@@ -115,6 +115,13 @@ theorem stableInfluence_eq_noiseStability_derivative (ρ : ℝ) (i : ι) (f : (�
     stableInfluence ρ i f = noiseStability ρ (derivative i f) := by
   rw [stableInfluence]
 
+/-- The total stable influence is the sum of the coordinate stable influences,
+`I^{(ρ)}[f] = ∑ᵢ Infᵢ^{(ρ)}[f]` [O'Donnell, Definition 2.52][ODonnell2014], unfolding
+`totalStableInfluence` for other modules. -/
+theorem totalStableInfluence_eq_sum_stableInfluence (ρ : ℝ) (f : (ι → Bool) → ℝ) :
+    totalStableInfluence ρ f = ∑ i, stableInfluence ρ i f := by
+  rw [totalStableInfluence]
+
 /-- **The Fourier formula for the stable influence**:
 `Infᵢ^{(ρ)}[f] = ∑_{S ∋ i} ρ ^ (|S| - 1) f̂(S) ^ 2` [O'Donnell, Definition 2.52][ODonnell2014]. -/
 theorem stableInfluence_eq_sum (ρ : ℝ) (i : ι) (f : (ι → Bool) → ℝ) :
@@ -125,6 +132,12 @@ theorem stableInfluence_eq_sum (ρ : ℝ) (i : ι) (f : (ι → Bool) → ℝ) :
 theorem stableInfluence_one (i : ι) (f : (ι → Bool) → ℝ) :
     stableInfluence 1 i f = influence i f := by
   rw [stableInfluence, noiseStability_one, influence]
+
+/-- At `ρ = 0` the stable influence of `i` equals `f̂({i}) ^ 2`. -/
+theorem stableInfluence_zero (i : ι) (f : (ι → Bool) → ℝ) :
+    stableInfluence 0 i f = fourierCoeff f {i} ^ 2 := by
+  rw [stableInfluence, noiseStability_zero, ← fourierCoeff_empty, fourierCoeff_derivative,
+    ite_eq_right (notMem_empty i), insert_empty_eq]
 
 /-- Stable influences at a nonnegative rate are nonnegative. -/
 theorem stableInfluence_nonneg {ρ : ℝ} (hρ : 0 ≤ ρ) (i : ι) (f : (ι → Bool) → ℝ) :

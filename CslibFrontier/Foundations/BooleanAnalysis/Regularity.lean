@@ -268,7 +268,7 @@ theorem exists_lt_abs_expect_piecewise_sub_expect_of_not_isKWiseFourierRegular {
 
 /-- If `h` depends only on the coordinates in `J`, its Fourier coefficients vanish on all sets not
 contained in `J`. -/
-private theorem fourierCoeff_eq_zero_of_dependsOn {h : (ι → Bool) → ℝ} {J : Finset ι}
+theorem fourierCoeff_eq_zero_of_dependsOn {h : (ι → Bool) → ℝ} {J : Finset ι}
     (hh : DependsOn h (J : Set ι)) {S : Finset ι} (hS : ¬ S ⊆ J) :
     fourierCoeff h S = 0 := by
   have heq : (fun x => 𝔼 z, h (J.piecewise x z)) = h := by

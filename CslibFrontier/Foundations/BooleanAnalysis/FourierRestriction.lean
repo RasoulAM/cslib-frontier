@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.BooleanAnalysis.Fourier
 public import Mathlib.Data.Finset.Piecewise
 import Mathlib.Tactic.Ring
+import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.ExpectResample
 
 /-!
@@ -35,6 +36,8 @@ distance from `f` the weight of `f` outside the subsets of `J`
 ## Main results
 
 * `Cslib.BitString.fourierCoeff_piecewise`: the coefficients of a restriction.
+* `Cslib.BitString.fourierCoeff_cons_split`: splitting Fourier coefficients on `Fin (n + 1) → Bool`
+  along coordinate `0`.
 * `Cslib.BitString.expect_sum_fourierCoeff_piecewise_sq`: the expected weight of a restriction
   above a degree.
 * `Cslib.BitString.fourierCoeff_expect_piecewise`, `Cslib.BitString.expect_piecewise_eq_sum`: the
@@ -237,5 +240,30 @@ theorem expect_expect_piecewise_ne (f : (ι → Bool) → Bool) (J : Finset ι) 
   simp only [h, ← expect_div]
   rw [expect_expect_sub_piecewise_sq (fun x => signVal (f x)) J]
   ring
+
+/-- Splitting Fourier coefficients of `f : (Fin (n + 1) → Bool) → ℝ` along coordinate `0`. -/
+theorem fourierCoeff_cons_split {n : ℕ} (f : (Fin (n + 1) → Bool) → ℝ) :
+    let g₀ : (Fin n → Bool) → ℝ := fun y => (f (Fin.cons false y) + f (Fin.cons true y)) / 2
+    let g₁ : (Fin n → Bool) → ℝ := fun y => (f (Fin.cons false y) - f (Fin.cons true y)) / 2
+    (∀ S : Finset (Fin n), fourierCoeff f (S.map (Fin.succEmb n)) = fourierCoeff g₀ S) ∧
+    (∀ S : Finset (Fin n),
+      fourierCoeff f (insert 0 (S.map (Fin.succEmb n))) = fourierCoeff g₁ S) := by
+  intro g₀ g₁
+  have hchi0 (S : Finset (Fin n)) (b : Bool) (y : Fin n → Bool) :
+      chi ℝ (S.map (Fin.succEmb n)) (Fin.cons b y) = chi ℝ S y := by
+    simp [chi, prod_map]
+  refine ⟨fun S => ?_, fun S => ?_⟩
+  · rw [fourierCoeff, Fin.expect_univ_cons_bool]
+    simp only [hchi0, fourierCoeff, g₀, ← expect_add_distrib, expect_div]
+    exact expect_congr rfl fun y _ => by ring
+  · have hchi1 (b : Bool) (y : Fin n → Bool) :
+        chi ℝ (insert 0 (S.map (Fin.succEmb n))) (Fin.cons b y) =
+          (-1 : ℝ) ^ b.toNat * chi ℝ S y := by
+      rw [chi, prod_insert (by simp), Fin.cons_zero]
+      exact congrArg _ (hchi0 S b y)
+    rw [fourierCoeff, Fin.expect_univ_cons_bool]
+    simp only [hchi1, Bool.toNat_false, pow_zero, one_mul, Bool.toNat_true, pow_one,
+      fourierCoeff, g₁, ← expect_add_distrib, expect_div]
+    exact expect_congr rfl fun y _ => by ring
 
 end Cslib.BitString

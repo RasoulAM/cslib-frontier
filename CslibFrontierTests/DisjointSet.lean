@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.DataStructure.DisjointSet.UnionFind
 public import CslibFrontier.DataStructure.DisjointSet.RollbackUnionFind
+public import CslibFrontier.Algorithms.Lean.DynamicConnectivity.Offline
 
 /-!
 # Worked disjoint-set and union-find examples
@@ -309,5 +310,96 @@ example {n : ℕ} (s : RollbackUnionFind.State n) (es : List (Fin n × Fin n)) :
   grind
 
 end RollbackUnionFindTests
+
+section OfflineDynamicConnectivityTests
+
+open Cslib.Algorithms.Lean.DynamicConnectivity
+
+-- Overlapping copies of one edge: `(0, 1)` on `[0, 3)` and `[1, 4)` keeps `0` and `1` connected
+-- across `t = 0, 1, 2, 3`, disconnects them at `t = 4`, and cleanly rolls back redundant unions.
+example :
+    let edges : List (TimedEdge 2) := [⟨0, 1, 0, 3⟩, ⟨0, 1, 1, 4⟩]
+    let queries : List (ConnectivityQuery 2 5) :=
+      [⟨0, 0, 1⟩, ⟨1, 0, 1⟩, ⟨2, 0, 1⟩, ⟨3, 0, 1⟩, ⟨4, 0, 1⟩]
+    let res := solve 2 5 edges queries
+    res.answers = [true, true, true, true, false] ∧
+      res.forestStats.queries = 5 ∧
+      res.forestStats.undos ≤ res.forestStats.unions ∧
+      res.overheadStats.treeNodesBuilt = 9 ∧
+      res.overheadStats.dfsNodesVisited = 9 := by
+  decide
+
+-- Query at deletion endpoint `r`: edge `(0, 1)` on half-open `[1, 3)` is inactive at `t = 0`,
+-- active at `t = 1, 2`, and inactive at the exclusive deletion endpoint `t = 3`.
+example :
+    let edges : List (TimedEdge 2) := [⟨0, 1, 1, 3⟩]
+    let queries : List (ConnectivityQuery 2 4) :=
+      [⟨0, 0, 1⟩, ⟨1, 0, 1⟩, ⟨2, 0, 1⟩, ⟨3, 0, 1⟩]
+    let res := solve 2 4 edges queries
+    res.answers = [false, true, true, false] ∧
+      res.forestStats.unions ≤ edges.length * (2 * Nat.log 2 4 + 2) ∧
+      res.forestStats.undos ≤ res.forestStats.unions := by
+  decide
+
+-- Sibling subtree where a former path has disappeared: `(0, 1)` lives on `[0, 2)` (left subtree)
+-- while `(1, 2)` lives on `[0, 4)` (root). Thus `0` reaches `2` at `t = 0, 1`, does not reach `2`
+-- in the right sibling subtree `t = 2, 3`, while `1` still reaches `2` at `t = 2, 3`.
+example :
+    let edges : List (TimedEdge 3) := [⟨0, 1, 0, 2⟩, ⟨1, 2, 0, 4⟩]
+    let queries : List (ConnectivityQuery 3 4) :=
+      [⟨0, 0, 2⟩, ⟨1, 0, 2⟩, ⟨2, 0, 2⟩, ⟨3, 0, 2⟩, ⟨2, 1, 2⟩, ⟨3, 1, 2⟩]
+    let res := solve 3 4 edges queries
+    res.answers = [true, true, false, false, true, true] ∧
+      res.forestStats.queries = 6 ∧
+      res.overheadStats.treeNodesBuilt = 7 ∧
+      res.overheadStats.dfsNodesVisited = 7 := by
+  decide
+
+-- Out-of-order queries and multiple queries at the same timestamp (`[3, 0, 2, 2, 1]`) return exact
+-- answers in original query order, with explicit checks on `forestStats` and `overheadStats`.
+example :
+    let edges : List (TimedEdge 4) :=
+      [⟨0, 1, 0, 3⟩, ⟨1, 2, 1, 4⟩, ⟨2, 3, 2, 3⟩]
+    let queries : List (ConnectivityQuery 4 4) :=
+      [⟨3, 0, 2⟩, ⟨0, 0, 1⟩, ⟨2, 0, 3⟩, ⟨2, 1, 3⟩, ⟨1, 0, 2⟩]
+    let res := solve 4 4 edges queries
+    res.answers = [false, true, true, true, true] ∧
+      res.forestStats.queries = 5 ∧
+      res.forestStats.unions ≤ edges.length * (2 * Nat.log 2 4 + 2) ∧
+      res.forestStats.undos ≤ res.forestStats.unions ∧
+      res.forestStats.parentInspections ≤
+        2 * (res.forestStats.unions + res.forestStats.queries) * (Nat.log 2 4 + 1) ∧
+      res.overheadStats.verticesInit = 4 ∧
+      res.overheadStats.timeSlotsInit = 4 ∧
+      res.overheadStats.treeNodesBuilt = 7 ∧
+      res.overheadStats.queryBucketSteps = 5 ∧
+      res.overheadStats.dfsNodesVisited = 7 ∧
+      res.overheadStats.intervalVisitSteps ≤ edges.length * (4 * Nat.log 2 4 + 5) := by
+  decide
+
+-- Boundary cases across the public module boundary: `T = 0` skips union-find initialization
+-- (`verticesInit = 0`), plus self-loops, empty and reversed lifetimes, lifetimes extending past
+-- `T`, `T = 1`, `n = 0`, and `n = 1`.
+example :
+    (solve 3 0 [⟨0, 1, 0, 5⟩] []).answers = [] ∧
+      (solve 3 0 [⟨0, 1, 0, 5⟩] []).overheadStats.verticesInit = 0 ∧
+      (solve 3 0 [⟨0, 1, 0, 5⟩] []).overheadStats.queryBucketSteps = 0 ∧
+      (solve 0 1 [] []).answers = [] ∧
+      (solve 0 1 [] []).overheadStats.treeNodesBuilt = 1 ∧
+      (solve 1 1 [⟨0, 0, 0, 5⟩] [⟨0, 0, 0⟩]).answers = [true] ∧
+      (solve 1 1 [⟨0, 0, 0, 5⟩] [⟨0, 0, 0⟩]).forestStats.undos = 0 ∧
+      (solve 3 3 [⟨0, 0, 0, 3⟩, ⟨0, 1, 1, 1⟩, ⟨0, 1, 2, 0⟩, ⟨1, 2, 0, 10⟩]
+        [⟨0, 0, 1⟩, ⟨1, 1, 2⟩, ⟨2, 0, 2⟩]).answers = [false, true, false] := by
+  decide
+
+-- Scoped `grind` automation smoke test across the module boundary.
+example {n T : ℕ} (edges : List (TimedEdge n)) (queries : List (ConnectivityQuery n T)) :
+    (solve n T edges queries).answers.length = queries.length ∧
+      (bucketQueries queries).buckets.size = T ∧
+      (bucketQueries queries).steps = queries.length ∧
+      (emptyTree n T).totalStoredEdges = 0 := by
+  grind
+
+end OfflineDynamicConnectivityTests
 
 end CslibFrontierTests.DisjointSet

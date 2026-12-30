@@ -10,6 +10,7 @@ module
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Probability.BitString.BinarySymmetricChannel.Capacity
 import CslibFrontier.Probability.BitString.BinarySymmetricChannel.Converse
+import CslibFrontier.Probability.Coding.MaximumLikelihood
 import CslibFrontier.Probability.Coding.RandomLinear
 import Mathlib.Algebra.Field.ZMod -- shake: keep (supplies the `Field (ZMod 2)` instance)
 import Mathlib.Tactic.NormNum
@@ -19,7 +20,8 @@ import Mathlib.Tactic.NormNum
 
 Concrete evaluation of `BSC_{1/4}`, negative witness that a constant decoder is not a nearest
 codeword decoder of the length-3 repetition code, exact error probability `3 p² (1 - p) + p³`,
-an additive channel with at most one bit flip, Fano tightness on `Fin 3`,
+an additive channel with at most one bit flip, maximum-likelihood decoders that are not nearest
+at crossover probability zero, Fano tightness on `Fin 3`,
 and capacity / achievability separation (`BSC_0` vs `BSC_{1/2}`).
 -/
 
@@ -138,5 +140,28 @@ example (μ : PMF (Fin 4 → ZMod 2)) (hμ : ∀ e, 1 < hammingNorm e → μ e =
   rw [hb] at h
   obtain ⟨E, hi, herr⟩ := h
   exact ⟨E, hi (by norm_num), herr⟩
+
+/-- At crossover probability zero every codeword gives `100` likelihood zero, so a
+maximum-likelihood decoder of the repetition code may send it to the farther codeword. Hence
+`Cslib.Code.isMaximumLikelihoodDecoder_qarySymmetric_iff` needs `0 < p`. -/
+example : ∃ (E : ZMod 2 → Fin 3 → ZMod 2) (D : (Fin 3 → ZMod 2) → ZMod 2),
+    Function.Injective E ∧
+      Code.IsMaximumLikelihoodDecoder
+        (fun x => Probability.PMF.pi
+          (Code.qarySymmetric (Set.left_mem_Icc.mpr zero_le_one) ∘ x)) E D ∧
+      ¬ IsNearestDecoder E D := by
+  refine ⟨fun b _ => b, fun y => if y = ![1, 0, 0] then 1 else y 0 * y 1,
+    fun a b h => congrFun h 0, fun y m => ?_, ?_⟩
+  · rw [← ENNReal.toReal_le_toReal (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _),
+      Code.pi_qarySymmetric_apply_toReal, Code.pi_qarySymmetric_apply_toReal]
+    have h : hammingDist (fun _ : Fin 3 => m) y = 0 →
+        hammingDist (fun _ : Fin 3 => if y = ![1, 0, 0] then 1 else y 0 * y 1) y = 0 := by
+      revert y m
+      decide
+    by_cases hm : hammingDist (fun _ : Fin 3 => m) y = 0
+    · simp [hm, h hm]
+    · simp [hm]
+  · unfold IsNearestDecoder
+    decide
 
 end CslibFrontierTests.BinarySymmetricChannel

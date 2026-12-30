@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Probability.Coding.Concatenation
 public import CslibFrontier.Probability.Coding.GallagerExponent
+public import CslibFrontier.Probability.Coding.MaximumLikelihoodDecoder
 import CslibFrontier.Probability.Coding.RandomCoding
 import CslibFrontier.Foundations.Data.Finset.SumAveraging
 import CslibFrontier.Probability.PMF.Event
@@ -145,7 +146,7 @@ theorem sum_pi_toOuterMeasure_exists_le_le_gallager {X Y U : Type*} [Fintype X] 
   choose best hbest hmax using fun (ε : U → X) (y : Y) =>
     exists_max_image (univ.erase u) (fun v => W (ε v) y) hne
   let D (ε : U → X) (y : Y) : U := if ∃ v ≠ u, W (ε u) y ≤ W (ε v) y then best ε y else u
-  have hD (ε : U → X) (y : Y) (v : U) : W (ε v) y ≤ W (ε (D ε y)) y := by
+  have hD (ε : U → X) : IsMaximumLikelihoodDecoder W ε (D ε) := fun y v => by
     by_cases hb : ∃ v ≠ u, W (ε u) y ≤ W (ε v) y
     · simp only [D, hb, ite_true]
       by_cases hv : v = u
@@ -284,7 +285,7 @@ theorem exists_injective_toOuterMeasure_le_four_mul_gallager {X Y : Type*} [Fint
     [Fintype Y] (W : X → PMF Y) (P : PMF X) {M : ℕ} (hM : M ≤ Fintype.card X) {ρ : ℝ}
     (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
     ∃ e : Fin M → X, Function.Injective e ∧ ∀ D : Y → Fin M,
-      (∀ y v, W (e v) y ≤ W (e (D y)) y) → ∀ u, ((W (e u)).toOuterMeasure {y | D y ≠ u}).toReal ≤
+      IsMaximumLikelihoodDecoder W e D → ∀ u, ((W (e u)).toOuterMeasure {y | D y ≠ u}).toReal ≤
         4 * ((M : ℝ) - 1) ^ ρ *
           ∑ y, (∑ x, (P x).toReal * (W x y).toReal ^ (1 / (1 + ρ))) ^ (1 + ρ) := by
   obtain ⟨e, he, hb⟩ :=
@@ -306,8 +307,8 @@ theorem exists_injective_memorylessError_le_four_mul_gallager {F Φ : Type*} [Fi
     [Fintype Φ] (W : F → PMF Φ) (P : PMF F) (n : ℕ) {M : ℕ} (hM : M ≤ Fintype.card F ^ n)
     {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
     ∃ e : Fin M → Fin n → F, Function.Injective e ∧ ∀ D : (Fin n → Φ) → Fin M,
-      (∀ y v, Cslib.Probability.PMF.pi (W ∘ e v) y ≤
-        Cslib.Probability.PMF.pi (W ∘ e (D y)) y) → ∀ u, memorylessError W (e u) D u ≤
+      IsMaximumLikelihoodDecoder (fun x => Cslib.Probability.PMF.pi (W ∘ x)) e D →
+        ∀ u, memorylessError W (e u) D u ≤
         4 * ((M : ℝ) - 1) ^ ρ *
           (∑ y, (∑ x, (P x).toReal * (W x y).toReal ^ (1 / (1 + ρ))) ^ (1 + ρ)) ^ n := by
   have h := exists_injective_toOuterMeasure_le_four_mul_gallager
@@ -328,8 +329,7 @@ theorem exists_injective_memorylessError_lt_four_mul_exp_gallagerRateExponent
     (hR : R < Real.log 2 * infoCapacity W) :
     ∃ e : Fin ⌈Real.exp (n * R)⌉₊ → Fin n → F, Function.Injective e ∧
       ∀ D : (Fin n → Φ) → Fin ⌈Real.exp (n * R)⌉₊,
-        (∀ y v, Cslib.Probability.PMF.pi (W ∘ e v) y ≤
-          Cslib.Probability.PMF.pi (W ∘ e (D y)) y) →
+        IsMaximumLikelihoodDecoder (fun x => Cslib.Probability.PMF.pi (W ∘ x)) e D →
         ∀ u, memorylessError W (e u) D u <
           4 * Real.exp (- (n : ℝ) * gallagerRateExponent W R) := by
   let M := ⌈Real.exp (n * R)⌉₊

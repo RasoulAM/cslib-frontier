@@ -41,6 +41,8 @@ half-size twin classes.
   in any homogeneous non-clique coherent configuration over any color type `[DecidableEq α]`.
 * `coherent_split_or_johnson`: **Coherent Split-or-Johnson** (combinatorial core: liveness, path
   count `≤ |C₂|`, and leaf validity `CohValid`).
+* `coherent_split_or_johnson_cases`: case-level `CohValid` and non-emptiness characterization of
+  each canonical branch under `CohHyp`.
 * `cohSoj_relabel`: exact `Equiv.Perm` permutation equivariance as a literal choice-tree equality.
 
 ## References
@@ -582,30 +584,77 @@ private theorem ofColoring_valid_of_no_majority {C₁ C₂ : Finset R} {c : R �
     not_lt.mp fun hlt => h ⟨c x w, mem_filter.mpr
       ⟨mem_image.mpr ⟨(x, w), mem_product.mpr ⟨hx, hw⟩, rfl⟩, by omega⟩⟩
 
+/-- Case-level validity characterization of Coherent Split-or-Johnson under `CohHyp C₁ C₂ c`:
+each canonical output constructed in the disconnected-`C₁`, disconnected-`C₂` (good component,
+contracted components, or no-majority coloring), and primitive-`C₂` (majority-color bipartite
+reduction or no-majority coloring) regimes satisfies `CohValid C₁ C₂`, and the required
+non-emptiness witnesses exist. -/
+theorem coherent_split_or_johnson_cases {C₁ C₂ : Finset R} {c : R → R → ℕ}
+    (H : CohHyp C₁ C₂ c) :
+    let cols := (C₁ ×ˢ C₂).image fun p => c p.1 p.2
+    (∀ r ∈ disconn C₁ c,
+      CohValid C₁ C₂ (some (.part (ColoredPartition.ofColorComp C₁ C₁ c r fun _ => 0)))) ∧
+    (∀ r ∈ disconn C₂ c,
+      let big := cols.filter fun k =>
+        ∃ w ∈ C₂, C₁.card < 2 * (C₁.filter fun x => c x w = k).card
+      (∀ v ∈ big,
+        let good := (C₂.image (colorComp C₂ c r)).filter fun B =>
+          ∀ x ∈ C₁, 2 * (bipTwinClass C₁ B (fun a b => decide (c a b = v)) x).card ≤ C₁.card
+        (∀ y ∈ C₂, colorComp C₂ c r y ∈ good →
+          CohValid C₁ C₂ (some (.bip C₁ ((colorComp C₂ c r y).image singleton) (bipEdge c v)))) ∧
+        (¬ good.Nonempty → (cols.erase v).Nonempty ∧
+          ∀ g ∈ cols.erase v,
+            CohValid C₁ C₂ (some (.bip C₁ (C₂.image (colorComp C₂ c r)) (bipEdge c g))))) ∧
+      (¬ big.Nonempty → ∀ w ∈ C₂,
+        CohValid C₁ C₂ (some (.part (ColoredPartition.ofColoring C₁ fun x => c x w))))) ∧
+    (disconn C₂ c = ∅ → ∀ y ∈ C₂,
+      let big := cols.filter fun k => C₁.card < 2 * (C₁.filter fun x => c x y = k).card
+      (∀ v ∈ big,
+        let blues := (offCols C₂ c).filter fun b =>
+          0 < (C₂.filter fun z => c y z = b).card ∧
+            2 * (C₂.filter fun z => c y z = b).card < C₂.card
+        blues.Nonempty ∧ ∀ b ∈ blues,
+          CohValid C₁ C₂ (some (.bip (C₁.filter fun x => c x y = v)
+            ((C₂.filter fun z => c y z = b).image singleton) (bipEdge c v)))) ∧
+      (¬ big.Nonempty →
+        CohValid C₁ C₂ (some (.part (ColoredPartition.ofColoring C₁ fun x => c x y))))) := by
+  refine ⟨fun r hr => ?_, fun r hr => ⟨fun v hv => ⟨fun y hy hgy =>
+      H.valid_good hy hr (mem_filter.mp hgy).2, fun hG => ⟨?_, fun g hg =>
+        H.valid_contract hr (mem_filter.mp hv) (fun y hy => by_contra fun hnot =>
+          hG ⟨colorComp C₂ c r y, mem_filter.mpr ⟨mem_image_of_mem _ hy, by simpa using hnot⟩⟩)
+          hg⟩⟩, fun hbig w hw => ofColoring_valid_of_no_majority hw fun ⟨k, hk⟩ =>
+      hbig ⟨k, mem_filter.mpr ⟨(mem_filter.mp hk).1, w, hw, (mem_filter.mp hk).2⟩⟩⟩,
+    fun hprim y hy => ⟨fun v hv => ⟨?_, fun b hb =>
+        H.valid_prim hy hprim (mem_filter.mp hv) (mem_filter.mp hb)⟩,
+      fun hbig => ofColoring_valid_of_no_majority hy hbig⟩⟩
+  · obtain ⟨w, hw, _⟩ := (mem_disconn.mp hr).2
+    have := card_pos.mpr ⟨w, hw⟩
+    exact isColoredPartition_ofColorComp Subset.rfl (by omega) (by omega)
+      ⟨0, fun _ h => iff_of_true h rfl⟩ H.coh₁ H.hom₁ (mem_disconn.mp hr).1 (mem_disconn.mp hr).2
+  · obtain ⟨x, hx, w, hw, x', hx', w', hw', hne⟩ := H.nonconst
+    exact if hxw : c x w = v then
+      ⟨c x' w', mem_erase.mpr ⟨fun h => hne (hxw.trans h.symm),
+        mem_image.mpr ⟨(x', w'), mem_product.mpr ⟨hx', hw'⟩, rfl⟩⟩⟩
+    else ⟨c x w, mem_erase.mpr ⟨hxw, mem_image.mpr ⟨(x, w), mem_product.mpr ⟨hx, hw⟩, rfl⟩⟩⟩
+  · obtain ⟨b, hbo, h1, h2⟩ := exists_small_offCol H.coh₂ H.hom₂ H.noclique hy
+    rw [outValency_eq_card_filter] at h1 h2
+    exact ⟨b, mem_filter.mpr ⟨hbo, h1, h2⟩⟩
+
 private theorem cohSoj_imprim2 {C₁ C₂ : Finset R} {c : R → R → ℕ} (H : CohHyp C₁ C₂ c)
     (hd₁ : ¬ (disconn C₁ c).Nonempty) (hd₂ : (disconn C₂ c).Nonempty) :
     (cohSoj C₁ C₂ c).Live ∧ (cohSoj C₁ C₂ c).AllLeaves (CohValid C₁ C₂) := by
+  have h2 := (coherent_split_or_johnson_cases H).2.1 _ (min'_mem _ hd₂)
   unfold cohSoj
   rw [dite_eq_right hd₁, dite_eq_left hd₂]
   dsimp only
-  have hred := min'_mem _ hd₂
-  generalize (disconn C₂ c).min' hd₂ = r at hred ⊢
   split_ifs with hv hG hg
   · obtain ⟨_, hB⟩ := hG
     obtain ⟨y₀, hy₀, rfl⟩ := mem_image.mp (mem_filter.mp hB).1
     exact ⟨⟨⟨y₀, mem_filter.mpr ⟨hy₀, hB⟩⟩, fun _ _ => trivial⟩, fun _ hy =>
-      H.valid_good (mem_filter.mp hy).1 hred (mem_filter.mp (mem_filter.mp hy).2).2⟩
-  · exact ⟨trivial, H.valid_contract hred (mem_filter.mp (min'_mem _ hv))
-      (fun y hy => by_contra fun hnot =>
-        hG ⟨colorComp C₂ c r y, mem_filter.mpr ⟨mem_image_of_mem _ hy, by simpa using hnot⟩⟩)
-      (min'_mem _ hg)⟩
-  · obtain ⟨x, hx, w, hw, x', hx', w', hw', hne⟩ := H.nonconst
-    exact absurd (if hxw : c x w = _ then
-        ⟨c x' w', mem_erase.mpr ⟨fun h => hne (hxw.trans h.symm),
-          mem_image.mpr ⟨(x', w'), mem_product.mpr ⟨hx', hw'⟩, rfl⟩⟩⟩
-      else ⟨c x w, mem_erase.mpr ⟨hxw, mem_image.mpr ⟨(x, w), mem_product.mpr ⟨hx, hw⟩, rfl⟩⟩⟩) hg
-  · exact ⟨⟨H.nonempty₂, fun _ _ => trivial⟩, fun w hw => ofColoring_valid_of_no_majority hw
-      fun ⟨k, hk⟩ => hv ⟨k, mem_filter.mpr ⟨(mem_filter.mp hk).1, w, hw, (mem_filter.mp hk).2⟩⟩⟩
+      (h2.1 _ (min'_mem _ hv)).1 _ (mem_filter.mp hy).1 (mem_filter.mp hy).2⟩
+  · exact ⟨trivial, ((h2.1 _ (min'_mem _ hv)).2 hG).2 _ (min'_mem _ hg)⟩
+  · exact absurd ((h2.1 _ (min'_mem _ hv)).2 hG).1 hg
+  · exact ⟨⟨H.nonempty₂, fun _ _ => trivial⟩, fun w hw => h2.2 hv w hw⟩
 
 /-- **Coherent Split-or-Johnson (combinatorial core)** (Helfgott-Bajpai-Dona, Proposition 5.8,
 incorporating Babai's January 2017 UPCC fix; the `|C₁|^{O(1)}` polynomial-time algorithm and
@@ -617,27 +666,22 @@ theorem coherent_split_or_johnson {C₁ C₂ : Finset R} {c : R → R → ℕ} (
       (cohSoj C₁ C₂ c).AllLeaves (CohValid C₁ C₂) := by
   have hcnt : (cohSoj C₁ C₂ c).count ≤ C₂.card :=
     (count_cohSoj_le C₁ C₂ c).trans (max_le (by have := H.two_le_card₂; omega) le_rfl)
+  obtain ⟨h1, _, h3⟩ := coherent_split_or_johnson_cases H
   by_cases hd₁ : (disconn C₁ c).Nonempty
-  · have hmem := mem_disconn.mp (min'_mem _ hd₁)
-    obtain ⟨w, hw, _⟩ := hmem.2
-    have := card_pos.mpr ⟨w, hw⟩
-    refine ⟨?_, hcnt, ?_⟩ <;> (unfold cohSoj; rw [dite_eq_left hd₁])
+  · refine ⟨?_, hcnt, ?_⟩ <;> (unfold cohSoj; rw [dite_eq_left hd₁])
     · trivial
-    · exact isColoredPartition_ofColorComp Subset.rfl (by omega) (by omega)
-        ⟨0, fun _ h => iff_of_true h rfl⟩ H.coh₁ H.hom₁ hmem.1 hmem.2
+    · exact h1 _ (min'_mem _ hd₁)
   · by_cases hd₂ : (disconn C₂ c).Nonempty
     · exact let ⟨hl, ha⟩ := cohSoj_imprim2 H hd₁ hd₂; ⟨hl, hcnt, ha⟩
     · refine ⟨?_, hcnt, ?_⟩ <;> (unfold cohSoj; rw [dite_eq_right hd₁, dite_eq_right hd₂])
       · exact ⟨H.nonempty₂, fun _ _ => by dsimp only; split_ifs <;> trivial⟩
       · intro y hy
+        have hy3 := h3 (not_nonempty_iff_eq_empty.mp hd₂) y hy
         dsimp only
         split_ifs with hvy hb
-        · exact H.valid_prim hy (not_nonempty_iff_eq_empty.mp hd₂)
-            (mem_filter.mp (min'_mem _ hvy)) (mem_filter.mp (min'_mem _ hb))
-        · obtain ⟨b, hbo, h1, h2⟩ := exists_small_offCol H.coh₂ H.hom₂ H.noclique hy
-          rw [outValency_eq_card_filter] at h1 h2
-          exact absurd ⟨b, mem_filter.mpr ⟨hbo, h1, h2⟩⟩ hb
-        · exact ofColoring_valid_of_no_majority hy hvy
+        · exact (hy3.1 _ (min'_mem _ hvy)).2 _ (min'_mem _ hb)
+        · exact absurd (hy3.1 _ (min'_mem _ hvy)).1 hb
+        · exact hy3.2 hvy
 
 end CoherentSoJ
 

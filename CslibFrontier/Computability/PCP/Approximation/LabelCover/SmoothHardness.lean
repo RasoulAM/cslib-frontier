@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.PCP.Approximation.LabelCover.Smooth
+public import CslibFrontier.Computability.PCP.SelectedComposition
 import CslibFrontier.Computability.PCP.Approximation.LabelCover.SmallSoundness
 import CslibFrontier.Tactic.PolyTime
 
@@ -53,6 +54,8 @@ MAX-E3SAT reduction is not proved here.
   reduction.
 * `Cslib.Complexity.polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow`: binary CSP reduces to
   `k`-fold repeated smooth, large-image Label Cover.
+* `Cslib.Complexity.exists_GapTwoCSP_GapSmoothLabelCover_pow_reduction`: the reduction with
+  its edge-count bound and well-formedness preservation.
 * `Cslib.Complexity.GapSmoothLabelCover_npHard_pow`: explicit NP-hardness at smoothness
   `1 / (t + 1)`, image size `(128 ^ (2 * t)) ^ k`, and Holenstein soundness.
 * `Cslib.Complexity.exists_GapSmoothLabelCover_npHard`: NP-hardness of
@@ -190,21 +193,29 @@ repetition rounds, composing loop removal (`Graph.deloop`), smooth incidence
 (`LabelCoverSmooth.reduce`), and `k`-fold repetition (`LabelCoverRepetition.pow k`) reduces
 `GapTwoCSP α (1 - ε)` to `GapSmoothLabelCover` with smoothness `1 / (t + 1)`, projection image
 cardinality at least `((|α| ^ 2) ^ t) ^ k`, and Holenstein soundness
-`(1 - (ε / 2)³ / 6000) ^ (k / log₂ (|β₀| · |γ₀|))`. -/
-theorem polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow {α : Type} [Fintype α] [DecidableEq α]
+`(1 - (ε / 2)³ / 6000) ^ (k / log₂ (|β₀| · |γ₀|))`. The reduction preserves well-formedness
+and has degree-`(t + 1) * k` growth in the edge count. -/
+theorem exists_GapTwoCSP_GapSmoothLabelCover_pow_reduction {α : Type} [Fintype α] [DecidableEq α]
     (a b : α) (hab : a ≠ b) (encA : α ↪ List Bool) {ε : ℝ} (hε2 : ε ≤ 1 / 2)
     (t : ℕ) {k : ℕ} (hk : 0 < k) :
-    PromiseProblem.PolyTimeReducible (Graph.encoding encConstraintTable)
-      (Graph.encoding (encPi (encPi (LabelCoverSmooth.encSmoothRight t encA))))
-      (GapTwoCSP α (1 - ε))
-      (GapSmoothLabelCover
+    let target := GapSmoothLabelCover
         (Fin k → Fin (t + 1) → α × α)
         (Fin k → (Fin t → α × α) × α)
         ((1 - (ε / 2) ^ 3 / 6000) ^
           ((k : ℝ) / Real.logb 2
             (Fintype.card (Fin (t + 1) → α × α) * Fintype.card ((Fin t → α × α) × α))))
         (1 / ((t : ℝ) + 1))
-        (((Fintype.card α ^ 2) ^ t) ^ k)) := by
+        (((Fintype.card α ^ 2) ^ t) ^ k)
+    ∃ f : Graph (α → α → Bool) →
+        Graph ((Fin k → Fin (t + 1) → α × α) → Fin k → (Fin t → α × α) × α),
+      ComputableInPolyTime f (Graph.encoding encConstraintTable)
+        (Graph.encoding (encRepeatedProjection (encSmoothRight t encA))) ∧
+      Set.MapsTo f (GapTwoCSP α (1 - ε)).yes target.yes ∧
+      Set.MapsTo f (GapTwoCSP α (1 - ε)).no target.no ∧
+      (∀ g, (f g).edges.length ≤
+        ((2 * (g.edges.length + 1)) ^ (t + 1) * ((t + 1) * 2)) ^ k) ∧
+      ∀ g, g.WellFormed → (f g).WellFormed := by
+  dsimp only
   let : Nonempty α := ⟨a⟩
   let pairs : List (α × α) := Finset.univ.toList
   have hcard : 2 ≤ Fintype.card (Fin (t + 1) → α × α) * Fintype.card ((Fin t → α × α) × α) := by
@@ -219,18 +230,65 @@ theorem polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow {α : Type} [Fintype
     fun g hg => mem_yes_GapSmoothLabelCover.mpr
       ⟨satisfiable_pow k (satisfiable_reduce pairs (by simp [pairs]) a b t
          ((Graph.satisfiable_deloop_iff g).mpr (mem_yes_GapTwoCSP.mp hg))), hsm g, himg g⟩,
-    fun g hg => ?_⟩
-  rw [GapTwoCSP, PromiseProblem.mem_no_gapMax] at hg
-  have hε : 0 < ε := by linarith [hg.2]
-  exact (mem_no_GapSmoothLabelCover (Real.rpow_lt_one
-    (by linarith [pow_le_one₀ (n := 3) (by linarith : (0 : ℝ) ≤ ε / 2) (by linarith : ε / 2 ≤ 1)])
-    (by linarith [pow_pos (half_pos hε) 3])
-    (div_pos (Nat.cast_pos.2 hk)
-      (Real.logb_pos one_lt_two (by exact_mod_cast Nat.lt_of_lt_of_le one_lt_two hcard))))).mpr
-    ⟨one_sub_unsatVal_pow_le (noParallelEdges_reduce pairs a b t (Graph.isLoopless_deloop g)) hcard
-       ((le_min (by linarith [hg.1]) (by linarith)).trans
-         (Graph.unsatVal_deloop g ▸ min_half_unsatVal_le_reduce pairs a b
-           (by simp [pairs]) hab t (Graph.deloop g))) k, hsm g, himg g⟩
+    ?_, ?_, ?_⟩
+  · intro g hg
+    rw [GapTwoCSP, PromiseProblem.mem_no_gapMax] at hg
+    have hε : 0 < ε := by linarith [hg.2]
+    have he3 : (ε / 2) ^ 3 ≤ 1 :=
+      pow_le_one₀ (by linarith : (0 : ℝ) ≤ ε / 2) (by linarith : ε / 2 ≤ 1)
+    have hlog : 0 < Real.logb 2
+        (Fintype.card (Fin (t + 1) → α × α) * Fintype.card ((Fin t → α × α) × α)) :=
+      Real.logb_pos one_lt_two (by exact_mod_cast Nat.lt_of_lt_of_le one_lt_two hcard)
+    have hpar := noParallelEdges_reduce pairs a b t (Graph.isLoopless_deloop g)
+    exact (mem_no_GapSmoothLabelCover (Real.rpow_lt_one (by linarith)
+      (by linarith [pow_pos (half_pos hε) 3]) (div_pos (Nat.cast_pos.2 hk) hlog))).mpr
+      ⟨one_sub_unsatVal_pow_le hpar hcard
+        ((le_min (by linarith [hg.1]) (by linarith)).trans
+          (Graph.unsatVal_deloop g ▸ min_half_unsatVal_le_reduce pairs a b
+            (by simp [pairs]) hab t (Graph.deloop g))) k, hsm g, himg g⟩
+  · intro g
+    rw [length_edges_pow]
+    apply Nat.pow_le_pow_left
+    simpa only [Graph.length_edges_deloop] using length_edges_reduce_le pairs a b t g.deloop
+  · exact fun _ hg => wellFormed_pow k (wellFormed_reduce pairs a b t hg.deloop)
+
+/-- The smooth incidence and repetition reduction packaged as a polynomial-time promise
+reduction. -/
+theorem polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow {α : Type} [Fintype α] [DecidableEq α]
+    (a b : α) (hab : a ≠ b) (encA : α ↪ List Bool) {ε : ℝ} (hε2 : ε ≤ 1 / 2)
+    (t : ℕ) {k : ℕ} (hk : 0 < k) :
+    PromiseProblem.PolyTimeReducible (Graph.encoding encConstraintTable)
+      (Graph.encoding (encRepeatedProjection (encSmoothRight t encA)))
+      (GapTwoCSP α (1 - ε))
+      (GapSmoothLabelCover
+        (Fin k → Fin (t + 1) → α × α)
+        (Fin k → (Fin t → α × α) × α)
+        ((1 - (ε / 2) ^ 3 / 6000) ^
+          ((k : ℝ) / Real.logb 2
+            (Fintype.card (Fin (t + 1) → α × α) * Fintype.card ((Fin t → α × α) × α))))
+        (1 / ((t : ℝ) + 1))
+        (((Fintype.card α ^ 2) ^ t) ^ k)) := by
+  obtain ⟨f, hf, hy, hn, _, _⟩ :=
+    exists_GapTwoCSP_GapSmoothLabelCover_pow_reduction a b hab encA hε2 t hk
+  exact ⟨f, hf, hy, hn⟩
+
+/-- The logarithmic alphabet factor in the repeated smooth Label Cover soundness, for the
+selected 128-symbol alphabet. -/
+theorem labelCover_smooth_logAlphabet_selectedAlphabet (t : ℕ) :
+    Real.logb 2 (Fintype.card (Fin (t + 1) → SelectedAlphabet × SelectedAlphabet) *
+      Fintype.card ((Fin t → SelectedAlphabet × SelectedAlphabet) × SelectedAlphabet)) =
+      28 * (t : ℝ) + 21 := by
+  have hc : Fintype.card SelectedAlphabet = 2 ^ 7 := by
+    norm_num [ConstraintGraph.card_alphabet_composeSelected]
+  rw [show (Fintype.card (Fin (t + 1) → SelectedAlphabet × SelectedAlphabet) : ℝ) *
+      Fintype.card ((Fin t → SelectedAlphabet × SelectedAlphabet) × SelectedAlphabet) =
+      (2 : ℝ) ^ (28 * t + 21) by
+    simp only [Fintype.card_fun, Fintype.card_prod, Fintype.card_fin, hc, Nat.cast_pow,
+      Nat.cast_ofNat, ← pow_add, ← pow_mul]
+    congr 1
+    ring, Real.logb_pow, Real.logb_self_eq_one one_lt_two, mul_one, Nat.cast_add, Nat.cast_mul,
+    Nat.cast_ofNat]
+  norm_num
 
 /-- **Smooth, large-image Label Cover is NP-hard at explicit Holenstein parameters** for every
 `t : ℕ` and `k ≥ 1`: smoothness `1 / (t + 1)`, projection image cardinality at least
@@ -240,7 +298,7 @@ theorem polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow {α : Type} [Fintype
 theorem GapSmoothLabelCover_npHard_pow (t : ℕ) {k : ℕ} (hk : 0 < k) :
     PromiseProblem.NPHard
       (Graph.encoding
-        (encPi (encPi (LabelCoverSmooth.encSmoothRight t (encProd encBool (encPi encBool))))))
+        (encRepeatedProjection (encSmoothRight t (encProd encBool (encPi encBool)))))
       (GapSmoothLabelCover
         (Fin k → Fin (t + 1) → (Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool)))
         (Fin k → (Fin t → (Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool))) ×
@@ -248,18 +306,11 @@ theorem GapSmoothLabelCover_npHard_pow (t : ℕ) {k : ℕ} (hk : 0 < k) :
         ((1 - 1 / (6000 * 2 ^ 186)) ^ ((k : ℝ) / (28 * (t : ℝ) + 21)))
         (1 / ((t : ℝ) + 1))
         ((128 ^ (2 * t)) ^ k)) := by
-  let A := Bool × (Fin 6 → Bool)
   have hred := polyTimeReducible_GapTwoCSP_GapSmoothLabelCover_pow
     (false, fun _ : Fin 6 => false) (true, fun _ : Fin 6 => false) (by decide)
     (encProd encBool (encPi encBool)) (ε := 1 / 2 ^ 61) (by norm_num) t hk
-  have hc : Fintype.card A = 2 ^ 7 := by simp [A]
-  rw [show (Fintype.card (Fin (t + 1) → A × A) : ℝ) * Fintype.card ((Fin t → A × A) × A) =
-      (2 : ℝ) ^ (28 * t + 21) by
-    simp only [Fintype.card_fun, Fintype.card_prod, Fintype.card_fin, hc, Nat.cast_pow,
-      Nat.cast_ofNat, ← pow_add, ← pow_mul]
-    congr 1
-    ring, Real.logb_pow, Real.logb_self_eq_one one_lt_two, mul_one, Nat.cast_add, Nat.cast_mul,
-    Nat.cast_ofNat, hc, show (2 ^ 7 : ℕ) = 128 by norm_num, ← pow_mul 128 2 t,
+  rw [labelCover_smooth_logAlphabet_selectedAlphabet,
+    ConstraintGraph.card_alphabet_composeSelected, ← pow_mul 128 2 t,
     show (1 - (1 / 2 ^ 61 / 2 : ℝ) ^ 3 / 6000) = 1 - 1 / (6000 * 2 ^ 186) by norm_num] at hred
   convert GapTwoCSP_npHard.trans hred
 

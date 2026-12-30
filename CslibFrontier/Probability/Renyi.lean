@@ -72,6 +72,9 @@ neither an `α → 1` limit theorem nor an `α = ∞` max-divergence endpoint. F
   [Mironov2017, Proposition 1].
 * `Cslib.Probability.PMF.renyiDiv_le_mul_renyiDiv_add`: triangle-like inequality for Rényi
   divergence [BunSteinke2016, Lemma 5.2, eq. (5)].
+* `Cslib.Probability.PMF.renyiMoment_filter_le_of_equiv_threshold`: Rényi moment contraction under
+  conditioning on a symmetry-invariant window where the symmetrized pointwise moment-to-mass ratio
+  is separated by a threshold `C`.
 * `Cslib.Probability.PMF.hockeyStick_le_of_renyiDiv_le_sharp`,
   `Cslib.Probability.PMF.hockeyStick_le_of_renyiDiv_le_sharp_eps`,
   `Cslib.Probability.PMF.hockeyStick_le_of_renyiDiv_le`: distribution-level sharp and Markov
@@ -684,6 +687,93 @@ theorem hockeyStick_le_of_renyiDiv_le {α ε δ : ℝ} (hα : 1 < α) (hε : 0 �
     linarith
   exact (hockeyStick_anti (ENNReal.ofReal_le_ofReal (Real.exp_le_exp.mpr hle_eps)) p q).trans
     (hockeyStick_le_of_renyiDiv_le_sharp_eps hα hε hδ h)
+
+/-- **Symmetric-window Rényi moment contraction:** if an involution-like equivalence `τ : X ≃ X`
+swaps `p` and `q` (`p (τ x) = q x` and `q (τ x) = p x`), preserves `I`, and a threshold `C`
+separates the symmetrized pointwise Rényi-moment density inside `I` from outside `I`, then
+conditioning `p` and `q` on `I` does not increase `renyiMoment α`. -/
+theorem renyiMoment_filter_le_of_equiv_threshold {α : ℝ} (p q : PMF X) (τ : X ≃ X)
+    (hPQ : ∀ x, p (τ x) = q x) (hQP : ∀ x, q (τ x) = p x) {I : Set X}
+    (hτI : ∀ x, τ x ∈ I ↔ x ∈ I) (hI : ∃ x ∈ I, x ∈ p.support) (hI' : ∃ x ∈ I, x ∈ q.support)
+    (C : ℝ≥0∞)
+    (hI_le : ∀ x ∈ I,
+      p x * (p x / q x) ^ (α - 1) + q x * (q x / p x) ^ (α - 1) ≤ C * (p x + q x))
+    (hIc_ge : ∀ x ∈ Iᶜ,
+      C * (p x + q x) ≤ p x * (p x / q x) ^ (α - 1) + q x * (q x / p x) ^ (α - 1)) :
+    renyiMoment α (p.filter I hI) (q.filter I hI') ≤ renyiMoment α p q := by
+  classical
+  have ⟨x₀, hx₀, hsup⟩ := hI
+  set f : X → ℝ≥0∞ := fun x => p x * (p x / q x) ^ (α - 1)
+  set g : X → ℝ≥0∞ := fun x => q x * (q x / p x) ^ (α - 1)
+  have heq (S : Set X) (hS : ∀ x, τ x ∈ S ↔ x ∈ S) (u v : X → ℝ≥0∞) (huv : ∀ x, u (τ x) = v x) :
+      ∑' x, S.indicator u x = ∑' x, S.indicator v x :=
+    (τ.tsum_eq _).symm.trans (tsum_congr fun x => by
+      by_cases hx : x ∈ S
+      · rw [Set.indicator_of_mem ((hS x).mpr hx), Set.indicator_of_mem hx, huv]
+      · rw [Set.indicator_of_notMem (mt (hS x).mp hx), Set.indicator_of_notMem hx])
+  have hsym (S : Set X) (hS : ∀ x, τ x ∈ S ↔ x ∈ S) (u v : X → ℝ≥0∞) (huv : ∀ x, u (τ x) = v x) :
+      2 * ∑' x, S.indicator u x = ∑' x, S.indicator (fun w => u w + v w) x :=
+    (two_mul _).trans ((congrArg (_ + ·) (heq S hS u v huv)).trans
+      (tsum_add.symm.trans (tsum_congr fun x => congrFun (Set.indicator_add S u v).symm x)))
+  set m := p.toOuterMeasure I
+  have hm_eq : m = q.toOuterMeasure I := by
+    simpa only [m, PMF.toOuterMeasure_apply] using heq I hτI p q hPQ
+  have hm_pos : 0 < m := pos_iff_ne_zero.mpr (by
+    rw [Ne, PMF.toOuterMeasure_apply_eq_zero_iff, Set.not_disjoint_iff]
+    exact ⟨x₀, hsup, hx₀⟩)
+  have hm_le : m ≤ 1 := toOuterMeasure_le_one p I
+  have hm_top : m ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top hm_le
+  have hfg (x : X) : f (τ x) = g x := by simp only [f, g, hPQ, hQP]
+  have hA_I : 2 * ∑' x, I.indicator f x ≤ C * (2 * m) := by
+    rw [hsym I hτI f g hfg, show m = ∑' x, I.indicator p x from PMF.toOuterMeasure_apply p I,
+      hsym I hτI p q hPQ, ← ENNReal.tsum_mul_left]
+    exact tsum_le_tsum fun x => by
+      by_cases hx : x ∈ I
+      · simpa only [Set.indicator_of_mem hx] using hI_le x hx
+      · simp only [Set.indicator_of_notMem hx, mul_zero, le_refl]
+  have hA_Ic : C * (2 * (1 - m)) ≤ 2 * ∑' x, Iᶜ.indicator f x := by
+    have hPc : 1 - m = ∑' x, Iᶜ.indicator p x :=
+      (ENNReal.eq_sub_of_add_eq hm_top
+        (add_comm m _ ▸ toOuterMeasure_add_compl_ennreal p I)).symm.trans
+        (PMF.toOuterMeasure_apply p Iᶜ)
+    rw [hsym Iᶜ (fun x => by simp only [Set.mem_compl_iff, hτI]) f g hfg, hPc,
+      hsym Iᶜ (fun x => by simp only [Set.mem_compl_iff, hτI]) p q hPQ, ← ENNReal.tsum_mul_left]
+    exact tsum_le_tsum fun x => by
+      by_cases hx : x ∈ Iᶜ
+      · simpa only [Set.indicator_of_mem hx] using hIc_ge x hx
+      · simp only [Set.indicator_of_notMem hx, mul_zero, le_refl]
+  have hstep : (1 - m) * ∑' x, I.indicator f x ≤ m * ∑' x, Iᶜ.indicator f x := by
+    refine (ENNReal.mul_le_mul_iff_right (a := 2) (by norm_num) (by norm_num)).mp ?_
+    calc 2 * ((1 - m) * ∑' x, I.indicator f x) = (1 - m) * (2 * ∑' x, I.indicator f x) := by ring
+      _ ≤ (1 - m) * (C * (2 * m)) := by gcongr
+      _ = m * (C * (2 * (1 - m))) := by ring
+      _ ≤ m * (2 * ∑' x, Iᶜ.indicator f x) := by gcongr
+      _ = 2 * (m * ∑' x, Iᶜ.indicator f x) := by ring
+  have hfilt : renyiMoment α (p.filter I hI) (q.filter I hI') = m⁻¹ * ∑' x, I.indicator f x := by
+    rw [renyiMoment, ← ENNReal.tsum_mul_left]
+    exact tsum_congr fun x => by
+      rw [PMF.filter_apply, PMF.filter_apply, ← PMF.toOuterMeasure_apply,
+        ← PMF.toOuterMeasure_apply, ← hm_eq]
+      by_cases hx : x ∈ I
+      · simp only [Set.indicator_of_mem hx, f]
+        rw [ENNReal.mul_div_mul_right _ _ (ENNReal.inv_ne_zero.mpr hm_top)
+          (ENNReal.inv_ne_top.mpr hm_pos.ne')]
+        ring
+      · simp only [Set.indicator_of_notMem hx, zero_mul, mul_zero]
+  have hcheb : ∑' x, I.indicator f x ≤ m * ∑' x, f x := calc
+    ∑' x, I.indicator f x = (1 - m) * ∑' x, I.indicator f x + m * ∑' x, I.indicator f x := by
+          rw [← add_mul, tsub_add_cancel_of_le hm_le, one_mul]
+    _ ≤ m * ∑' x, Iᶜ.indicator f x + m * ∑' x, I.indicator f x := by gcongr
+    _ = m * ∑' x, f x := by
+          rw [← mul_add, add_comm, ← tsum_add]
+          exact congrArg (m * ·) (tsum_congr fun x => by
+            simpa only [Pi.add_apply] using congrFun (Set.indicator_self_add_compl I f) x)
+  calc renyiMoment α (p.filter I hI) (q.filter I hI')
+      = m⁻¹ * ∑' x, I.indicator f x := hfilt
+    _ ≤ m⁻¹ * (m * ∑' x, f x) := by gcongr
+    _ = renyiMoment α p q := by
+        rw [← mul_assoc, ENNReal.inv_mul_cancel hm_pos.ne' hm_top, one_mul]
+        rfl
 
 end PMF
 

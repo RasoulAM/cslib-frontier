@@ -48,10 +48,13 @@ certificate follow in subsequent modules.
 * `Cslib.Complexity.Matching.OuterOuterCand`, `OuterFreeCand`, `AugPathData`: candidate and
   augmentation records for primal-dual phase steps.
 * `Cslib.Complexity.Matching.flatPhaseStep`: single primal-dual transition step on `FlatPhaseState`.
+* `Cslib.Complexity.Matching.flatPhaseStepImpl`: pre-indexed single-pass compiled backend for
+  `flatPhaseStep`.
 
 ## Main results
 
 * `Cslib.Complexity.Matching.computableInPolyTime_flatPhaseStep`
+* `Cslib.Complexity.Matching.flatPhaseStep_eq_flatPhaseStepImpl`
 
 ## References
 
@@ -1199,6 +1202,295 @@ theorem computableInPolyTime_flatPhaseStep :
       (encProd (encList (encList encNat)) encFlatPhaseState)
       (encProd encFlatPhaseState encBool) := by
   polytime [flatPhaseStep]
+
+/-! ### Pre-indexed single-pass compiled backend for `flatPhaseStep` -/
+
+@[inline]
+private def fastSymmDist (distArr : Array (Array ℕ)) (u v : ℕ) : ℕ :=
+  if u ≤ v then (distArr.getD u #[]).getD v 0 else (distArr.getD v #[]).getD u 0
+
+private def vertsMask : List ℕ → Array Bool → Array Bool
+  | [], acc => acc
+  | v :: vs, acc => vertsMask vs (if h : v < acc.size then acc.set v true h else acc)
+
+private def mkMask (n : ℕ) (vs : List ℕ) : Array Bool :=
+  vertsMask vs (Array.replicate n false)
+
+private def filterVerts (n : ℕ) (vs : List ℕ) : Array (Fin n) :=
+  let mask := mkMask n vs
+  ((List.finRange n).filter fun u => mask.getD u.val false).toArray
+
+private def collectOddBlossoms (n : ℕ) (nodes : List FlatNode) (nodesArr : Array FlatNode)
+    (entries : List FlatEntry) : Array (Array Bool × ℤ) :=
+  (entries.flatMap fun fe =>
+    (flatAllSubNodes nodes n fe.nodeId).flatMap fun k =>
+      let nd := nodesArr.getD k defaultFlatNode
+      if !nd.isLeaf && nd.weight != 0 then
+        [(mkMask n (flatVerts nodes n k), (nd.weight : ℤ))]
+      else []).toArray
+
+private def oddBlossomSumLoop (bs : Array (Array Bool × ℤ)) (u v i : ℕ) (acc : ℤ) : ℤ :=
+  if h : i < bs.size then
+    let b := bs[i]
+    let acc' := if (b.1.getD u false != b.1.getD v false) then acc + b.2 else acc
+    oddBlossomSumLoop bs u v (i + 1) acc'
+  else acc
+termination_by bs.size - i
+
+@[inline]
+private def optMin (acc : Option ℕ) (x : ℕ) : Option ℕ :=
+  match acc with
+  | none => some x
+  | some m => if m ≤ x then acc else some x
+
+@[specialize]
+private def scanArray {α β : Type} (arr : Array α) (step : α → Option ℕ → β ⊕ Option ℕ)
+    (i : ℕ) (acc : Option ℕ) : β ⊕ Option ℕ :=
+  if h : i < arr.size then
+    match step arr[i] acc with
+    | .inl found => .inl found
+    | .inr acc' => scanArray arr step (i + 1) acc'
+  else .inr acc
+termination_by arr.size - i
+
+@[inline]
+private def scanGrid {α₁ α₂ β : Type} {n : ℕ} (a₁ : Array α₁) (a₂ : Array α₂)
+    (guard : α₁ → α₂ → Bool) (verts₁ : α₁ → Array (Fin n)) (verts₂ : α₂ → Array (Fin n))
+    (distArr : Array (Array ℕ)) (potArr : Array ℤ) (oddBlossoms : Array (Array Bool × ℤ))
+    (mkCand : α₁ → α₂ → ℕ → ℕ → β) (slack : ℕ → ℤ → ℕ) : β ⊕ Option ℕ :=
+  scanArray a₁ (fun e₁ acc =>
+    scanArray a₂ (fun e₂ acc =>
+      if guard e₁ e₂ then
+        scanArray (verts₁ e₁) (fun u acc =>
+          scanArray (verts₂ e₂) (fun v acc =>
+            let ed := oddBlossomSumLoop oddBlossoms u.val v.val 0
+              (potArr.getD u.val 0 + potArr.getD v.val 0)
+            let w := fastSymmDist distArr u.val v.val
+            if ed == 2 * (w : ℤ) then .inl (mkCand e₁ e₂ u.val v.val)
+            else .inr (optMin acc (slack w ed))) 0 acc) 0 acc
+      else .inr acc) 0 acc) 0 none
+
+private def mkOuterEntries (n : ℕ) (st : FlatPhaseState) : Array (ℕ × Array (Fin n)) :=
+  (st.entries.zipIdx.flatMap fun p =>
+    if p.1.label == 0 then
+      [(p.2, filterVerts n (flatVerts st.nodes n p.1.nodeId))]
+    else []).toArray
+
+private def mkFreeEntries (n : ℕ) (st : FlatPhaseState) :
+    Array (FlatEntry × FlatEntry × Array (Fin n)) :=
+  let bases := st.entries.map fun fe => (fe, flatBase st.nodes n fe.nodeId)
+  (bases.flatMap fun p =>
+    if p.1.label == 2 then
+      (Cslib.Algorithms.Lean.Matching.findMatchedPartner st.extMatch p.2).elim [] fun zb =>
+        ((bases.find? fun q => q.2 == zb).map Prod.fst).elim [] fun z =>
+          [(p.1, z, filterVerts n (flatVerts st.nodes n p.1.nodeId))]
+    else []).toArray
+
+/-- Pre-indexed single-pass compiled backend for `flatPhaseStep` that materializes `D`,
+`st.vertexPot`, `st.nodes`, non-leaf nonzero-weight blossom vertex masks, and filtered entry
+vertex arrays once per step, and fuses tight-edge search with dual-slack minimization across
+outer-outer and outer-free candidates. -/
+def flatPhaseStepImpl (D : List (List ℕ)) (st : FlatPhaseState) : FlatPhaseState × Bool :=
+  let n := D.length
+  match flatFindExpandIdx st with
+  | some idx => (flatExpandStep n st idx, false)
+  | none =>
+    let distArr := (D.map List.toArray).toArray
+    let nodesArr := st.nodes.toArray
+    let potArr := st.vertexPot.toArray
+    let oddBlossoms := collectOddBlossoms n st.nodes nodesArr st.entries
+    let outerEntries := mkOuterEntries n st
+    match scanGrid outerEntries outerEntries (fun (i₁, _) (i₂, _) => i₁ != i₂) Prod.snd Prod.snd
+        distArr potArr oddBlossoms (fun (i₁, _) (i₂, _) u v => (⟨i₁, i₂, u, v⟩ : OuterOuterCand))
+        flatHalfSlack with
+    | .inl c =>
+      let p₁ := flatRootPath st.nodes st.entries n c.i₁
+      let p₂ := flatRootPath st.nodes st.entries n c.i₂
+      if p₁.headD 0 == p₂.headD 0 then
+        (flatContractStep n st c.i₁ c.i₂ c.u c.v, false)
+      else
+        (flatAugmentStep n st c.i₁ c.i₂ c.u c.v, true)
+    | .inr minOOHalf =>
+      let freeEntries := mkFreeEntries n st
+      match scanGrid outerEntries freeEntries (fun _ _ => true) Prod.snd (fun (_, _, vs) => vs)
+          distArr potArr oddBlossoms (fun _ (y, z, _) u v => (⟨u, v, y, z⟩ : OuterFreeCand))
+          (fun w ed => (2 * (w : ℤ) - ed).toNat) with
+      | .inl c => (flatGrowStep n st c.u c.v c.y c.z, false)
+      | .inr minOFSlack =>
+        let innerW := st.entries.flatMap fun fe =>
+          let nd := nodesArr.getD fe.nodeId defaultFlatNode
+          if fe.label == 1 && !nd.isLeaf then [nd.weight] else []
+        let Δ := (Option.merge min (Option.merge min innerW.min? minOFSlack) minOOHalf).getD 0
+        (flatDualStep n st Δ, false)
+
+private def scanSpec {β : Type} (xs : List β) (p : β → Bool) (val : β → ℕ)
+    (acc : Option ℕ) : β ⊕ Option ℕ :=
+  match xs.find? p with
+  | some c => .inl c
+  | none => .inr (Option.merge min acc (xs.map val).min?)
+
+private def gridCands {α₁ α₂ β : Type} {n : ℕ} (a₁ : Array α₁) (a₂ : Array α₂)
+    (guard : α₁ → α₂ → Bool) (verts₁ : α₁ → Array (Fin n)) (verts₂ : α₂ → Array (Fin n))
+    (mkCand : α₁ → α₂ → ℕ → ℕ → β) : List β :=
+  a₁.toList.flatMap fun e₁ => a₂.toList.flatMap fun e₂ =>
+    if guard e₁ e₂ then ((verts₁ e₁).toList.map Fin.val).flatMap fun u =>
+      ((verts₂ e₂).toList.map Fin.val).map fun v => mkCand e₁ e₂ u v else []
+
+private theorem getD_toArray {α : Type} (l : List α) (i : ℕ) (d : α) :
+    l.toArray.getD i d = l.getD i d := by
+  simp only [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+
+private theorem min?_append (a b : List ℕ) :
+    (a ++ b).min? = Option.merge min a.min? b.min? := by
+  induction a with
+  | nil => simp
+  | cons x xs ih =>
+    cases h1 : xs.min? <;> cases h2 : b.min? <;> simp [List.min?_cons, ih, h1, h2, Nat.min_assoc]
+
+private theorem fastSymmDist_eq (D : List (List ℕ)) (u v : ℕ) :
+    fastSymmDist (D.map List.toArray).toArray u v = flatSymmDist D u v := by
+  have h (i j : ℕ) :
+      ((D.map List.toArray).toArray.getD i #[]).getD j 0 = Cslib.Complexity.TSP.dist D i j := by
+    cases hi : D[i]? <;> simp [Cslib.Complexity.TSP.dist, List.getD_eq_getElem?_getD, hi]
+  simp only [fastSymmDist, flatSymmDist, h]
+
+private theorem vertsMask_spec (vs : List ℕ) (acc : Array Bool) :
+    (vertsMask vs acc).size = acc.size ∧
+      ∀ u < acc.size, (vertsMask vs acc).getD u false = (acc.getD u false || vs.contains u) := by
+  induction vs generalizing acc with
+  | nil => simp [vertsMask]
+  | cons v vs ih =>
+    have hs : (if h : v < acc.size then acc.set v true h else acc).size = acc.size := by
+      split_ifs <;> simp
+    refine ⟨(ih _).1.trans hs, fun u hu => ?_⟩
+    rw [vertsMask, (ih _).2 u (hs.symm ▸ hu), List.contains_cons]
+    split_ifs with hv
+    · by_cases huv : u = v
+      · simp [huv, Array.getD_eq_getD_getElem?]
+      · simp [hu, Ne.symm huv, beq_false_of_ne huv]
+    · simp [beq_false_of_ne (show u ≠ v by omega)]
+
+private theorem getD_mkMask (n : ℕ) (vs : List ℕ) {u : ℕ} (hu : u < n) :
+    (mkMask n vs)[u]?.getD false = vs.contains u := by
+  simpa [mkMask, Array.getD_eq_getD_getElem?, hu] using
+    (vertsMask_spec vs (Array.replicate n false)).2 u (by simpa using hu)
+
+private theorem map_val_filterVerts (n : ℕ) (vs : List ℕ) :
+    (filterVerts n vs).toList.map Fin.val = (List.range n).filter fun u => vs.contains u := by
+  rw [filterVerts, List.toList_toArray, ← List.map_coe_finRange_eq_range, List.filter_map]
+  exact congrArg _ (List.filter_congr fun u _ => by simp [getD_mkMask n vs u.isLt])
+
+private theorem oddBlossomSumLoop_eq (bs : Array (Array Bool × ℤ)) (u v i : ℕ) (acc : ℤ) :
+    oddBlossomSumLoop bs u v i acc =
+      acc + ((bs.toList.drop i).map fun b =>
+        if (b.1.getD u false != b.1.getD v false) then b.2 else 0).sum := by
+  fun_induction oddBlossomSumLoop bs u v i acc with
+  | case1 i acc h b acc' ih =>
+    rw [List.drop_eq_getElem_cons (by simpa using h), ih]
+    simp only [List.map_cons, List.sum_cons, Array.getElem_toList, b, acc']
+    split_ifs <;> omega
+  | case2 i acc h => simp [List.drop_eq_nil_of_le (Array.length_toList.symm ▸ Nat.le_of_not_lt h)]
+
+private theorem fastRawEdgeDual_eq (n : ℕ) (st : FlatPhaseState) (u v : ℕ)
+    (hu : u < n) (hv : v < n) :
+    oddBlossomSumLoop (collectOddBlossoms n st.nodes st.nodes.toArray st.entries) u v 0
+        (st.vertexPot.toArray.getD u 0 + st.vertexPot.toArray.getD v 0) =
+      flatRawEdgeDual n st u v := by
+  rw [oddBlossomSumLoop_eq, collectOddBlossoms, flatRawEdgeDual]
+  simp only [List.drop_zero, List.map_flatMap]
+  simp only [List.flatMap_def, List.sum_flatten, List.map_map, Function.comp_def, getD_toArray]
+  refine congrArg (_ + ·) (congrArg List.sum (List.map_congr_left fun fe _ =>
+    congrArg (List.sum (α := ℤ)) (List.map_congr_left fun k _ => ?_)))
+  split_ifs <;> simp_all [getD_mkMask n _ hu, getD_mkMask n _ hv, flatCrossesVerts]
+
+private theorem scanSpec_append {β : Type} (xs ys : List β) (p : β → Bool) (val : β → ℕ)
+    (acc : Option ℕ) :
+    scanSpec (xs ++ ys) p val acc =
+      match scanSpec xs p val acc with
+      | .inl c => .inl c
+      | .inr acc' => scanSpec ys p val acc' := by
+  simp only [scanSpec, List.find?_append, List.map_append, min?_append]
+  cases xs.find? p <;> cases ys.find? p <;> cases acc <;>
+    cases (xs.map val).min? <;> cases (ys.map val).min? <;> simp [Option.merge, Nat.min_assoc]
+
+private theorem scanArray_eq {α β : Type} (arr : Array α)
+    (step : α → Option ℕ → β ⊕ Option ℕ) (cands : α → List β)
+    (p : β → Bool) (val : β → ℕ)
+    (hstep : ∀ a ∈ arr, ∀ acc, step a acc = scanSpec (cands a) p val acc)
+    (i : ℕ) (acc : Option ℕ) :
+    scanArray arr step i acc = scanSpec ((arr.toList.drop i).flatMap cands) p val acc := by
+  fun_induction scanArray arr step i acc with
+  | case1 i acc h _ hs => rw [List.drop_eq_getElem_cons (by simpa using h), List.flatMap_cons,
+      scanSpec_append, Array.getElem_toList, ← hstep arr[i] (Array.getElem_mem h) acc, hs]
+  | case2 i acc h _ hs ih => rw [List.drop_eq_getElem_cons (by simpa using h), List.flatMap_cons,
+      scanSpec_append, Array.getElem_toList, ← hstep arr[i] (Array.getElem_mem h) acc, hs, ih]
+  | case3 i acc h =>
+    simp [List.drop_eq_nil_of_le (Array.length_toList.symm ▸ Nat.le_of_not_lt h), scanSpec]
+
+private theorem scanGrid_eq {α₁ α₂ β : Type} {D : List (List ℕ)} {st : FlatPhaseState}
+    {a₁ : Array α₁} {a₂ : Array α₂} {guard : α₁ → α₂ → Bool}
+    {verts₁ : α₁ → Array (Fin D.length)} {verts₂ : α₂ → Array (Fin D.length)}
+    {mkCand : α₁ → α₂ → ℕ → ℕ → β} {slack : ℕ → ℤ → ℕ}
+    (cands : List β) (getU getV : β → ℕ)
+    (hc : gridCands a₁ a₂ guard verts₁ verts₂ mkCand = cands)
+    (hU : ∀ e₁ e₂ u v, getU (mkCand e₁ e₂ u v) = u := by exact fun _ _ _ _ => rfl)
+    (hV : ∀ e₁ e₂ u v, getV (mkCand e₁ e₂ u v) = v := by exact fun _ _ _ _ => rfl) :
+    scanGrid a₁ a₂ guard verts₁ verts₂ (D.map List.toArray).toArray st.vertexPot.toArray
+        (collectOddBlossoms D.length st.nodes st.nodes.toArray st.entries) mkCand slack =
+      scanSpec cands
+        (fun c => decide (flatRawEdgeDual D.length st (getU c) (getV c) =
+          2 * (flatSymmDist D (getU c) (getV c) : ℤ)))
+        (fun c => slack (flatSymmDist D (getU c) (getV c))
+          (flatRawEdgeDual D.length st (getU c) (getV c))) none := by
+  subst hc
+  refine (scanArray_eq a₁ _ _ _ _ (fun e₁ _ a => ?_) 0 none).trans
+    (by rw [List.drop_zero, gridCands])
+  refine (scanArray_eq a₂ _ _ _ _ (fun e₂ _ b => ?_) 0 a).trans (by rw [List.drop_zero])
+  split_ifs with hg
+  · refine (scanArray_eq (verts₁ e₁) _ _ _ _ (fun u _ c => ?_) 0 b).trans
+      (by rw [List.drop_zero, List.flatMap_map])
+    refine (scanArray_eq (verts₂ e₂) _ (fun v => [mkCand e₁ e₂ u.val v.val]) _ _ (fun v _ d => ?_)
+      0 c).trans (by rw [List.drop_zero, List.map_map, List.map_eq_flatMap, Function.comp_def])
+    rw [fastRawEdgeDual_eq D.length st u.val v.val u.isLt v.isLt, fastSymmDist_eq]
+    by_cases h : flatRawEdgeDual D.length st u.val v.val = 2 * (flatSymmDist D u.val v.val : ℤ) <;>
+      cases d <;> simp [scanSpec, h, hU, hV, optMin, Option.merge, Nat.min_def, apply_ite some]
+  · simp [scanSpec]
+
+/-- Unconditional `@[csimp]` replacement equating `flatPhaseStep` with `flatPhaseStepImpl`. -/
+@[csimp] theorem flatPhaseStep_eq_flatPhaseStepImpl :
+    @flatPhaseStep = @flatPhaseStepImpl := by
+  funext D st
+  unfold flatPhaseStep flatPhaseStepImpl
+  cases flatFindExpandIdx st <;> try rfl
+  simp only [Option.elim_none, flatFindTightOuterOuter, flatFindTightOuterFree]
+  rw [scanGrid_eq (flatOuterOuterCandidates D.length st) (·.u) (·.v), scanSpec]
+  · cases (flatOuterOuterCandidates D.length st).find? _ <;> try rfl
+    simp only [Option.elim_none, Option.merge_none_left]
+    rw [scanGrid_eq (flatOuterFreeCandidates D.length st) (·.u) (·.v), scanSpec]
+    · cases (flatOuterFreeCandidates D.length st).find? _ <;> try rfl
+      simp only [Option.elim_none, Option.merge_none_left, flatComputeDualDelta,
+        flatDualDeltaCandidates, min?_append, getD_toArray]
+    · simp only [gridCands, mkOuterEntries, mkFreeEntries, flatOuterFreeCandidates,
+        List.flatMap_assoc, ↓reduceIte]
+      refine (List.flatMap_congr fun p _ => ?_).trans ((List.flatMap_map Prod.fst _
+        st.entries.zipIdx).symm.trans (congrArg _ (List.zipIdx_map_fst 0 st.entries)))
+      split_ifs <;> simp only [List.flatMap_singleton, List.flatMap_nil, map_val_filterVerts]
+      simp only [List.flatMap_map, List.find?_map, Option.map_map, Function.comp_def,
+        Option.map_id']
+      refine List.flatMap_congr fun y _ => ?_
+      split_ifs <;> try rfl
+      rcases Cslib.Algorithms.Lean.Matching.findMatchedPartner st.extMatch _ with _ | zb
+      · rfl
+      · simp only [Option.elim_some]
+        cases st.entries.find? fun z => flatBase st.nodes D.length z.nodeId == zb <;>
+          simp only [Option.elim_none, Option.elim_some, List.flatMap_nil, List.flatMap_singleton,
+            map_val_filterVerts]
+  · simp only [gridCands, mkOuterEntries, flatOuterOuterCandidates, List.flatMap_assoc]
+    refine List.flatMap_congr fun p₁ _ => ?_
+    split_ifs <;> simp only [List.flatMap_singleton, List.flatMap_nil]
+    refine List.flatMap_congr fun p₂ _ => ?_
+    cases p₂.1.label == 0 <;> simp only [Bool.true_and, Bool.false_and, Bool.false_eq_true,
+      ↓reduceIte, List.flatMap_singleton, List.flatMap_nil, map_val_filterVerts]
 
 /-! ### Checked boundary witness -/
 

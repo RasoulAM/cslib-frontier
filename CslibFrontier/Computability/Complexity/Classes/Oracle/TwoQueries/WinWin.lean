@@ -24,11 +24,12 @@ requests, given an input `x`, a bound `h` and a power of two `L = 2 ^ ℓ` with
 without a proof) of length at least `h`, or a string of `L` bits that is not the truth table of any
 circuit of size `⌊h ^ (1/4)⌋`.
 
-This file states the lemma as a proposition, `WinWin`, without proving it. The Section 6
-assembly step in `SigmaTwoCollapse.lean`
+This file states the lemma as a proposition, `WinWin`. The lemma is proved in `WinWinInst.lean`
+(`winWin`), from the checking program of Section 5. The Section 6 assembly step in
+`SigmaTwoCollapse.lean`
 (`Cslib.Complexity.TwoQueries.sigma_two_subset_PNPOne_of_pnpCollapse_of_winWin`,
 `Cslib.Complexity.TwoQueries.PH_eq_PNPOne_of_pnpCollapse_of_winWin`) takes `WinWin` as a
-hypothesis, while Theorem 1 of [Fortnow2026] itself remains open.
+hypothesis, so that it does not depend on Section 5, and `WinWinInst.lean` discharges it.
 
 ## Main definitions
 
@@ -56,7 +57,11 @@ satisfiable nor in `E`) of length at least `h`, or `(true, true, z)` with `z` of
 circuit of size `t` with `t ^ 4 ≤ h` (that is, of size `⌊h ^ (1/4)⌋`) having the truth table `z`.
 
 The gap has length at least `h`, where the paper has exactly `h`: the lower bound is what Section 6
-uses, and the exact length is not formalized. The lemma is recorded as a proposition. -/
+uses, and the exact length is not formalized. The paper takes any deterministic polynomial-space
+machine `M` that halts on every input and outputs the value `M (x)`; here `M` decides `A`, so that
+the value is one bit, which is the case that Section 6 uses. The lemma is recorded as a
+proposition, and `winWin` in `WinWinInst.lean` proves it; `WinWinOutput.lean` derives from it the
+lemma for a machine with an output (`WinWinOutput`). -/
 def WinWin : Prop :=
   ∀ E : Set Str, E ∈ NP encBits → (∀ u ∈ E, u ∉ (encCNF '' SAT : Set Str)) →
     ∀ A : Set Str, A ∈ PSPACE encBits →

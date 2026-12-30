@@ -12,7 +12,7 @@ public import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Coupling
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.OfBCBitOT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.OfDolevStrong
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.PolyTimeDolevStrong
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.PolyTimeTwoParty
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Simulation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom.ProtocolWord.PPT
@@ -4257,6 +4257,30 @@ private example (A : ExecAdversary 1 (SFEInput (List Bool)) (SFEOutput (List Boo
 
 /-! #### Negative witness (a): `#10521` echo-doubling `Profile.execCut` separation -/
 
+private theorem absorbAdversary_doublingAdv_feedbackEnv {n : ℕ} {In Out Q R : Type}
+    (Cset : Finset (Fin n)) (κ : ℕ) (z : List Bool) :
+    absorbAdversary Cset (doublingAdv n Q R) (feedbackEnv n In Out) κ z = pure true := by
+  have hiter : ∀ (k : ℕ) (u : List Bool)
+      (s : (liftAdversary (Out := Out) (doublingAdv n Q R κ Cset)).State),
+      (liftAdversary (Out := Out) (doublingAdv n Q R κ Cset)).runFrom
+        (OracleComp.iterate k (fun v => ProbOracleComp.query
+          (spec := execSpec n In Out (List Bool) (List Bool)) (.inr v)) u) s =
+        pure (Nat.iterate (fun v => v ++ v) k u, s) := by
+    intro k
+    induction k with
+    | zero => exact fun _ _ => rfl
+    | succ k ih =>
+      intro u s
+      rw [OracleComp.iterate_succ_bind, Machine.runFrom_bind, Machine.runFrom_query]
+      refine (pure_bind _ _).trans ((ih (u ++ u) PUnit.unit).trans ?_)
+      have hs : s = (PUnit.unit : (liftAdversary (Out := Out)
+          (doublingAdv n Q R κ Cset)).State) := Subsingleton.elim (α := PUnit) s PUnit.unit
+      subst hs
+      rw [Function.iterate_succ_apply]
+  simp only [absorbAdversary, Machine.link, feedbackEnv, Machine.runFrom_bind,
+    Machine.runFrom_pure, hiter, pure_bind, map_pure]
+  rfl
+
 -- Over ideal bit OT (for every corruption set, including non-downward-closed `{1}`): `doublingAdv`
 -- and `feedbackEnv` make `0` absorbed network queries, so uncapped `randSFEOfBitOTSource`,
 -- `randSFEOfBitOTCallSource` (at `q = 0`), and `maliciousGMWCircuitFamilyTarget` all admit them,
@@ -4293,30 +4317,8 @@ private example (Cset : Finset (Fin 2)) (draw : Computational.Sampler) :
     ⟨doublingAdv_isPPT _, doublingAdv_steady _⟩
   have hZ : Z.IsPPT (sfeFamilyPartyPort 2) msgPort := feedbackEnv_isPPT (sfeFamilyPartyPort 2)
   have hq0 (κ : ℕ) (z : List Bool) :
-      OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) 0 := by
-    have hiter : ∀ (k : ℕ) (u : List Bool)
-        (s : (liftAdversary (Out := SFEOutput (List Bool)) (A κ Cset)).State),
-        (liftAdversary (Out := SFEOutput (List Bool)) (A κ Cset)).runFrom
-          (OracleComp.iterate k (fun v => ProbOracleComp.query
-            (spec := execSpec 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
-              (List Bool) (List Bool)) (.inr v)) u) s =
-          pure (Nat.iterate (fun v => v ++ v) k u, s) := by
-      intro k
-      induction k with
-      | zero => exact fun _ _ => rfl
-      | succ k ih =>
-        intro u s
-        rw [OracleComp.iterate_succ_bind, Machine.runFrom_bind, Machine.runFrom_query]
-        refine (pure_bind _ _).trans ((ih (u ++ u) PUnit.unit).trans ?_)
-        have hs : s = (PUnit.unit : (liftAdversary (Out := SFEOutput (List Bool))
-            (A κ Cset)).State) := Subsingleton.elim (α := PUnit) s PUnit.unit
-        subst hs
-        rw [Function.iterate_succ_apply]
-    have habs : absorbAdversary Cset A Z κ z = pure true := by
-      simp only [absorbAdversary, Machine.link, Z, feedbackEnv, Machine.runFrom_bind,
-        Machine.runFrom_pure, hiter, pure_bind, map_pure]
-      rfl
-    exact habs ▸ OracleComp.IsCostBounded.pure true 0
+      OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) 0 :=
+    absorbAdversary_doublingAdv_feedbackEnv Cset κ z ▸ OracleComp.IsCostBounded.pure true 0
   have hnoS : ¬ tgt.Tests (sfeFamilyPartyPort 2) msgPort S Cset Z := fun h =>
     not_adversaryCap_feedbackEnv (sfeFamilyPartyPort 2) Cset (fun _ _ _ => by
       simp only [S, A, compSim, Machine.comp, doublingAdv, StateT.run, Machine.runFrom_pure,
@@ -4486,6 +4488,191 @@ private example :
     exact eval_ideal_zeroShareEnv_le _ 1 []
   rw [heq, hdet, PMF.pure_apply, ite_eq_left rfl] at hle
   norm_num at hle
+
+/-! #### Threshold Dolev–Strong randomized polynomial-time SFE (`RandSFE.PolyTimeDolevStrong`) -/
+
+/-- Three-party additive secret sharing of bitwise AND at growing width `w = κ + 1`: on
+`x₀ ‖ x₁ ‖ x₂ ‖ r₀ ‖ r₁`, parties `0`, `1`, `2` receive `r₀`, `r₁`, and
+`r₀ ⊕ r₁ ⊕ (x₀ ∧ x₁ ∧ x₂)`. -/
+private def randShareAnd3 (p : ℕ × List Bool) : List Bool :=
+  let w := p.1 + 1
+  let x₀ := p.2.take w
+  let x₁ := (p.2.drop w).take w
+  let x₂ := (p.2.drop (2 * w)).take w
+  let r₀ := (p.2.drop (3 * w)).take w
+  let r₁ := (p.2.drop (4 * w)).take w
+  let prod := List.zipWith Bool.and x₀ (List.zipWith Bool.and x₁ x₂)
+  r₀ ++ r₁ ++ List.zipWith Bool.xor r₀ (List.zipWith Bool.xor r₁ prod)
+
+private theorem computable_randShareAnd3 :
+    ComputableInPolyTime randShareAnd3 (encProd encUnary encBits) encBits := by
+  unfold randShareAnd3
+  realize_ppt
+
+-- Positive non-vacuous witness: 3-party threshold `t = 1` randomized polytime secret sharing of
+-- `x₀ ∧ x₁ ∧ x₂` with growing width `κ + 1` and `2 * (κ + 1)` hidden random bits realizes
+-- `fsfeRandPolyTime` over both broadcast-free Dolev–Strong hybrids, admitting non-downward-closed
+-- `{1}` and `dummyAdversary` while outputs genuinely depend on the hidden random tape.
+private example :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let wR : ℕ → ℕ := fun κ => 2 * (κ + 1)
+    let Cset : Finset (Fin 3) := {1}
+    let ideal := (fsfeRandPolyTime 3 w wR w randShareAnd3).toProtocol
+    (Cset.card ≤ 1 ∧ ¬ (∀ i j : Fin 3, i < j → j ∈ Cset → i ∈ Cset)) ∧
+    (polyTimeSFEEval 3 1 (fun u => randShareAnd3 (0, u ++ [false, false]))
+        ![[true], [true], [true]] 0 ≠
+      polyTimeSFEEval 3 1 (fun u => randShareAnd3 (0, u ++ [true, false]))
+        ![[true], [true], [true]] 0) ∧
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * w κ + wR κ) (3 * w κ),
+      Computational.Witness (sfeFamilyPartyPort 3) (randSFEOfDolevStrongRealNetPort 3)
+        (randSFEOfDolevStrongExecCutThresholdSource 3 1 (randSFEOfDolevStrongRealNetPort 3))
+        (Computational.Profile.execCut (sfeFamilyPartyPort 3) (sfeBackPort 3)
+          (randSFEOfDolevStrongRealNetPort 3) ideal)
+        (randSFEProtocolOfDolevStrong 3 1 w wR w C) ideal
+        (dummyAdversary 3 _ _) (randSFESimOfDolevStrong 3 1 w wR w C)) ∧
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * w κ + wR κ) (3 * w κ),
+      Computational.Witness (sfeFamilyPartyPort 3) (randSFEOfDolevStrongBitOTRealNetPort 3)
+        (randSFEOfDolevStrongBitOTExecCutThresholdSource 3 1
+          (randSFEOfDolevStrongBitOTRealNetPort 3))
+        (Computational.Profile.execCut (sfeFamilyPartyPort 3) (sfeBackPort 3)
+          (randSFEOfDolevStrongBitOTRealNetPort 3) ideal)
+        (randSFEProtocolOfDolevStrongBitOT 3 1 w wR w C) ideal
+        (dummyAdversary 3 _ _) (randSFESimOfDolevStrongBitOT 3 1 w wR w C)) := by
+  intro w wR Cset ideal
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_coinSwapWidth
+  have hwR : ComputableInPolyTime wR encUnary encUnary := by realize_ppt
+  obtain ⟨C₁, -, -, -, -, hd₁, -⟩ :=
+    exists_randSFEOfDolevStrong_emulatesOn_fsfeRandPolyTime_of_syncBarrier_of_card_le
+      3 1 hw hwR hw computable_randShareAnd3
+  obtain ⟨C₂, -, -, -, -, hd₂, -⟩ :=
+    exists_randSFEOfDolevStrongBitOT_emulatesOn_fsfeRandPolyTime_of_syncBarrier_of_card_le
+      3 1 hw hwR hw computable_randShareAnd3
+  have hnotdown : ¬ (∀ i j : Fin 3, i < j → j ∈ Cset → i ∈ Cset) := fun h => by
+    have h0 := h 0 1 (by decide) (by decide)
+    simp [Cset] at h0
+  exact ⟨⟨by decide, hnotdown⟩, by decide, ⟨C₁, hd₁⟩, ⟨C₂, hd₂⟩⟩
+
+-- Boundary witness: at `n = 1`, `wRand = 0`, `Cset = ∅`, both broadcast-free Dolev–Strong
+-- protocols yield exact simulation of deterministic `fsfePolyTime`, emulate it via the zero-tape
+-- specialization theorems (under the retained synchronous-barrier and corruption-threshold
+-- boundary), and directly compose `witness_dummy_fsfeRandPolyTime` with
+-- `witness_fsfeRandPolyTime_fsfePolyTime_of_wRand_eq_zero`.
+private example {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR)
+    (A : ExecAdversary 1 (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (RandSFEOfDolevStrongNetQ 1) (RandSFEOfDolevStrongNetR 1) AdvQ AdvR)
+    (Z : Environment 1 (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR)
+    (κ : ℕ) (z : List Bool) :
+    let w : ℕ → ℕ := fun _ => 1
+    let w0 : ℕ → ℕ := fun _ => 0
+    let Fid : ℕ × List Bool → List Bool := fun p => p.2
+    let ideal := (fsfePolyTime 1 w w Fid).toProtocol
+    let net := randSFEOfDolevStrongRealNetPort 1
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (1 * w κ + w0 κ) (1 * w κ),
+      (exec (randSFEProtocolOfDolevStrong 1 0 w w0 w C) A ∅ Z κ z).eval =
+        (exec ideal (compSim (randSFESimOfDolevStrong 1 0 w w0 w C) A) ∅ Z κ z).eval ∧
+      Computational.Witness (sfeFamilyPartyPort 1) net
+        (randSFEOfDolevStrongExecCutThresholdSource 1 0 net)
+        (Computational.Profile.execCut (sfeFamilyPartyPort 1) (sfeBackPort 1) net ideal)
+        (randSFEProtocolOfDolevStrong 1 0 w w0 w C) ideal
+        (dummyAdversary 1 _ _) (randSFESimOfDolevStrong 1 0 w w0 w C) ∧
+      Computational.EmulatesOn (sfeFamilyPartyPort 1) ctl
+        (randSFEOfDolevStrongExecCutThresholdSource 1 0 ctl)
+        (Computational.Profile.execCut (sfeFamilyPartyPort 1) (sfeBackPort 1) ctl ideal)
+        (randSFEProtocolOfDolevStrong 1 0 w w0 w C) ideal) ∧
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (1 * w κ + w0 κ) (1 * w κ),
+      Computational.EmulatesOn (sfeFamilyPartyPort 1) ctl
+        (randSFEOfDolevStrongBitOTExecCutThresholdSource 1 0 ctl)
+        (Computational.Profile.execCut (sfeFamilyPartyPort 1) (sfeBackPort 1) ctl ideal)
+        (randSFEProtocolOfDolevStrongBitOT 1 0 w w0 w C) ideal) := by
+  intro w w0 Fid ideal net
+  have hw : ComputableInPolyTime w encUnary encUnary := .const 1
+  have hF : ComputableInPolyTime Fid (encProd encUnary encBits) encBits := by
+    unfold Fid
+    realize_ppt
+  obtain ⟨C₁, hcode₁, hC₁, hall₁⟩ :=
+    exists_randSFEOfDolevStrong_emulatesOn_fsfePolyTime_of_syncBarrier_of_card_le
+      1 0 (fun _ => rfl) hw hw hF
+  obtain ⟨C₂, -, -, hall₂⟩ :=
+    exists_randSFEOfDolevStrongBitOT_emulatesOn_fsfePolyTime_of_syncBarrier_of_card_le
+      1 0 (fun _ => rfl) hw hw hF
+  have hD₁ := randSFESimOfDolevStrong_isPPT (t := 0) C₁ hw (.const 0) hcode₁
+  have hdw := (witness_dummy_fsfeRandPolyTime
+    (src := randSFEOfDolevStrongExecCutThresholdSource 1 0 net) hC₁ hw.polynomiallyBounded hD₁
+    (fun _ _ hZ => hZ.2.2) fun Cset Z _ => Computational.Close.of_eval_eq
+      (eval_exec_randSFEOfDolevStrong_eq_of_le_one (le_rfl : 1 ≤ 1) 0 w w0 w C₁ _ Cset Z)).trans
+    (witness_fsfeRandPolyTime_fsfePolyTime_of_wRand_eq_zero (fun _ => rfl) hD₁)
+  refine ⟨⟨C₁, ?_, hdw, (hall₁ ctl).2⟩, ⟨C₂, (hall₂ ctl).2⟩⟩
+  rw [eval_exec_randSFEOfDolevStrong_eq_of_le_one (le_rfl : 1 ≤ 1),
+    eval_exec_fsfeRandCircuitFamily_eq_fsfeRandPolyTime κ (hC₁ κ),
+    eval_exec_fsfeRandPolyTime_eq_fsfePolyTime_of_wRand_eq_zero Fid rfl]
+
+-- Negative witness: threshold violation (`Cbad = {0, 1}` is rejected at `n = 3, t = 1` by both
+-- threshold source profiles, yet accepted at `t = 2`) and echo-doubling `Profile.execCut`
+-- separation at `Cset = {1}` (uncapped sources and targets accept `doublingAdv`/`feedbackEnv` with
+-- `0` absorbed queries, whereas `ExecCutThresholdSource` and `Profile.execCut` reject them,
+-- blocking any `Witness` into `Profile.execCut`).
+private example (draw : Computational.Sampler) :
+    let w : ℕ → ℕ := fun κ => κ + 1
+    let wR : ℕ → ℕ := fun κ => 2 * (κ + 1)
+    let Cset : Finset (Fin 3) := {1}
+    let Cbad : Finset (Fin 3) := {0, 1}
+    let ideal := (fsfeRandPolyTime 3 w wR w randShareAnd3).toProtocol
+    let tgt := Computational.Profile.execCut (sfeFamilyPartyPort 3) (sfeBackPort 3) msgPort ideal
+    let A₁ := doublingAdv 3 (RandDSQ 3) (RandDSR 3)
+    let A₂ := doublingAdv 3 (RandDSOTQ 3) (RandDSOTR 3)
+    let Z := feedbackEnv 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    ¬ (Cbad.card ≤ 1 ∨ Cbad = Finset.univ) ∧ (Cbad.card ≤ 2 ∨ Cbad = Finset.univ) ∧
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * w κ + wR κ) (3 * w κ),
+      let S₁ := compSim (randSFESimOfDolevStrong 3 1 w wR w C) A₁
+      (randSFEOfDolevStrongThresholdSource 3 1 msgPort).Tests
+        (sfeFamilyPartyPort 3) msgPort A₁ Cset Z ∧
+      ¬ (randSFEOfDolevStrongExecCutThresholdSource 3 1 msgPort).Tests
+        (sfeFamilyPartyPort 3) msgPort A₁ Cset Z ∧
+      ¬ Computational.Witness (sfeFamilyPartyPort 3) msgPort
+        (randSFEOfDolevStrongThresholdSource 3 1 msgPort) tgt
+        (randSFEProtocolOfDolevStrong 3 1 w wR w C) ideal A₁ S₁) ∧
+    (∃ C : (κ : ℕ) → Circuit Boolean.signature (3 * w κ + wR κ) (3 * w κ),
+      let S₂ := compSim (randSFESimOfDolevStrongBitOT 3 1 w wR w C) A₂
+      (∀ κ, (randSFEOfDolevStrongBitOTThresholdCallSource 3 1 msgPort).tester
+        κ 0 A₂ Cset Z draw) ∧
+      ¬ (randSFEOfDolevStrongBitOTExecCutThresholdSource 3 1 msgPort).Tests
+        (sfeFamilyPartyPort 3) msgPort A₂ Cset Z ∧
+      ¬ Computational.Witness (sfeFamilyPartyPort 3) msgPort
+        (randSFEOfDolevStrongBitOTThresholdSource 3 1 msgPort) tgt
+        (randSFEProtocolOfDolevStrongBitOT 3 1 w wR w C) ideal A₂ S₂) := by
+  intro w wR Cset Cbad ideal tgt A₁ A₂ Z
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_coinSwapWidth
+  have hwR : ComputableInPolyTime wR encUnary encUnary := by realize_ppt
+  obtain ⟨C₁, -, hC₁, -, -, -, hall₁⟩ :=
+    exists_randSFEOfDolevStrong_emulatesOn_fsfeRandPolyTime_of_syncBarrier_of_card_le
+      3 1 hw hwR hw computable_randShareAnd3
+  obtain ⟨C₂, -, -, -, -, -, hall₂⟩ :=
+    exists_randSFEOfDolevStrongBitOT_emulatesOn_fsfeRandPolyTime_of_syncBarrier_of_card_le
+      3 1 hw hwR hw computable_randShareAnd3
+  have hZ : Z.IsPPT (sfeFamilyPartyPort 3) msgPort := feedbackEnv_isPPT (sfeFamilyPartyPort 3)
+  have hq0 (κ : ℕ) (z : List Bool) :
+      ProbOracleComp.IsQueryBounded (absorbAdversary Cset A₂ Z κ z) 0 :=
+    absorbAdversary_doublingAdv_feedbackEnv Cset κ z ▸ OracleComp.IsCostBounded.pure true 0
+  have hno₁ : ¬ tgt.Tests (sfeFamilyPartyPort 3) msgPort
+      (compSim (randSFESimOfDolevStrong 3 1 w wR w C₁) A₁) Cset Z := fun h =>
+    not_adversaryCap_feedbackEnv (sfeFamilyPartyPort 3) Cset (compSim_doublingAdv_handle _ Cset)
+      h.2.1
+  have hno₂ : ¬ tgt.Tests (sfeFamilyPartyPort 3) msgPort
+      (compSim (randSFESimOfDolevStrongBitOT 3 1 w wR w C₂) A₂) Cset Z := fun h =>
+    not_adversaryCap_feedbackEnv (sfeFamilyPartyPort 3) Cset (compSim_doublingAdv_handle _ Cset)
+      h.2.1
+  have hS₁ := (hall₁ msgPort).2.2.2.1 A₁ ⟨doublingAdv_isPPT _, doublingAdv_steady _⟩
+  have hS₂ := (hall₂ msgPort).2.2.2.1 A₂ ⟨doublingAdv_isPPT _, doublingAdv_steady _⟩
+  exact ⟨by decide, by decide,
+    ⟨C₁, ⟨hZ, .inl (by decide)⟩,
+      fun h => hno₁ ⟨h.1, execCap_fsfeRandPolyTime_of_eval hC₁
+        (execCap_fsfeRandCircuitFamily_of_cost C₁ hw.polynomiallyBounded
+          hS₁.eligible.1 Cset h.2.2)⟩,
+      fun hw => hno₁ (hw.carry Cset Z ⟨hZ, .inl (by decide)⟩)⟩,
+    ⟨C₂, fun κ => ⟨.inl (by decide), .inr fun z _ => hq0 κ z⟩,
+      fun h => hno₂ (hS₂.carry Cset Z h),
+      fun hw => hno₂ (hw.carry Cset Z ⟨hZ, .inl (by decide), .inr ⟨0, fun κ z => by
+        simpa only [Polynomial.eval_zero] using hq0 κ z⟩⟩)⟩⟩
 
 /-! #### Two-party randomized polynomial-time SFE (`RandSFE.PolyTimeTwoParty`) -/
 

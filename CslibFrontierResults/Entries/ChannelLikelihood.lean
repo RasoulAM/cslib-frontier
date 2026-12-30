@@ -9,6 +9,7 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Probability.Coding.Bhattacharyya
+import CslibFrontier.Probability.Coding.MaximumLikelihood
 import CslibFrontier.Probability.Coding.Viterbi
 
 /-!
@@ -56,3 +57,50 @@ register_result "trellis-maximum-likelihood" where
   scope := "For a memoryless channel with finite output, complete lists of states and tags \
     and a nonempty code, Viterbi maximizes likelihood among paths to accepted states. \
     Reverse order on products covers zeros and ties. No running time claim."
+
+register_result "maximum-likelihood-union-bhattacharyya" where
+  title := "Union Bhattacharyya bound for maximum-likelihood decoding"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006,
+      theorem := "Problem 1.9, parts 1–3 and 5–7",
+      locator := "Ch. 1, Problems, pp. 20–21" }
+  ]
+  theorems := [
+    Cslib.Code.memorylessError_eq_sum_region,
+    Cslib.Code.memorylessError_le_sum_region_sqrt,
+    Cslib.Code.memorylessError_le_sum_bhattacharyya,
+    Cslib.Code.memorylessError_le_sum_pow_hammingDist,
+    Cslib.Code.memorylessError_le_card_sub_one_mul_pow
+  ]
+  review := .agentReviewed
+  reviewNote := "An independent Claude agent compared the statements with \
+    Roth (2006), pp. 20–21, \
+    on 2026-12-29 (0 human reviews). \
+    https://github.com/cslib-community/cslib-frontier/pull/24415#issuecomment-8201938438"
+  scope := "Any finite code on a memoryless channel with finite output, for every message and \
+    every tie-breaking rule. Part 2 is stated by decoding region and part 3 as a product over \
+    the coordinates that differ. The distance forms take an upper bound on the affinity of \
+    distinct input symbols, which includes binary-input and q-ary symmetric channels."
+
+register_result "maximum-likelihood-decoding-criteria" where
+  title := "Maximum likelihood as nearest-codeword and log-likelihood decoding"
+  topic := "coding theory"
+  sources := [
+    { paper := Roth2006,
+      theorem := "Example 1.6 and Problems 1.7 and 1.8",
+      locator := "Ch. 1, pp. 8–9 and 19–20" }
+  ]
+  theorems := [
+    Cslib.BitString.IsNearestDecoder.isMaximumLikelihoodDecoder,
+    Cslib.Code.isMaximumLikelihoodDecoder_qarySymmetric_iff,
+    Cslib.Code.isMaximumLikelihoodDecoder_iff_logLikelihoodRatio
+  ]
+  review := .agentReviewed
+  reviewNote := "An independent Claude agent compared the statements with \
+    Roth (2006), pp. 8–9 and 19–20, \
+    on 2026-12-29 (0 human reviews). \
+    https://github.com/cslib-community/cslib-frontier/pull/24415#issuecomment-8201938438"
+  scope := "The equivalence on the q-ary symmetric channel needs 0 < p < 1 - 1/q. Example 1.6 \
+    prints p < 1/2, which fails at p = 0. The log-likelihood criterion needs positive \
+    transition probabilities and a finite output alphabet."

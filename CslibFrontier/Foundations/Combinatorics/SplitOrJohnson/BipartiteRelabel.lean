@@ -44,9 +44,9 @@ review.
 
 ## Main definitions and results
 
-* `bsoj_count_le`, `bipartite_split_or_johnson_choiceTree`: explicit root-to-leaf path-count bound
-  `2 ^ (128 * (Nat.clog 2 t + 2) ^ 2)` and assembled choice-tree specification (liveness, path-count
-  bound, and valid reachable leaves).
+* `pow_arity_le`, `bsoj_count_le`, `bipartite_split_or_johnson_choiceTree`: polynomial `v ^ arity`
+  bound, explicit root-to-leaf path-count bound `2 ^ (128 * (Nat.clog 2 t + 2) ^ 2)`, and assembled
+  choice-tree specification (liveness, path-count bound, and valid reachable leaves).
 * `twinPart_smul`, `bipartite_split_or_johnson_relabel`,
   `bipartite_split_or_johnson_reach_relabel`, `bipartite_split_or_johnson_act_of_aut`: ambient
   `Equiv.Perm` relabeling equivariance and reachability/automorphism corollaries.
@@ -142,7 +142,8 @@ private theorem pow_self_le {x K : ℕ} (hK : 1 ≤ K) (hx : x ^ 2 ≤ 27 * K ^ 
   exact (Nat.pow_le_pow_left hpow x).trans <|
     (pow_mul 2 _ x).symm.trans_le (Nat.pow_le_pow_right (by norm_num) (by nlinarith))
 
-private theorem pow_arity_le {v s n t : ℕ} (hv : 2 ≤ v) (hvt : v ≤ t) (hn : n ≤ 2 * t) :
+/-- Polynomial upper bound `v ^ arity v s n ≤ 64 * t ^ 12` under `2 ≤ v ≤ t` and `n ≤ 2 * t`. -/
+theorem pow_arity_le {v s n t : ℕ} (hv : 2 ≤ v) (hvt : v ≤ t) (hn : n ≤ 2 * t) :
     v ^ arity v s n ≤ 64 * t ^ 12 := by
   have hj : v ^ Nat.clog v n ≤ 2 * t ^ 2 := by
     by_cases hn0 : n = 0

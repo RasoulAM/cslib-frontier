@@ -110,6 +110,18 @@ theorem mergeSortWithInput {list : γ → List α}
   have heq (x : γ) := List.mergeSort_decide_eq_insertionSort (r x) (htrans x) (htotal x) (list x)
   simpa only [heq] using insertionSortWithInput hlist hrel
 
+/-- Stable `List.mergeSort` for a polynomial-time linear order `≤` is polynomial-time. -/
+theorem mergeSort_le {γ α : Type} [LinearOrder α]
+    {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} {sigs : γ → List α}
+    (hsigs : ComputableInPolyTime sigs encIn (encList encA))
+    (hle : ComputableInPolyTime (fun p : α × α => decide (p.1 ≤ p.2))
+      (encProd encA encA) encBool) :
+    ComputableInPolyTime (fun x => (sigs x).mergeSort fun a b => decide (a ≤ b))
+      encIn (encList encA) :=
+  mergeSortWithInput (r := fun (_ : γ) a b => a ≤ b) hsigs
+    (hle.comp (g := fun p : (γ × α) × α => (p.1.2, p.2)) (by fun_prop))
+    (fun _ _ _ _ => le_trans) (fun _ => le_total)
+
 end ComputableInPolyTime
 
 end Turing.MultiTapeTM

@@ -101,44 +101,12 @@ monotonicity erratum of eq. (4) for integer-valued queries (see the boundary wit
       (discreteGaussian σ hσ 0).toOuterMeasure
         {y : ℤ | ε * σ ^ 2 / (Δ : ℝ) + (Δ : ℝ) / 2 < (y : ℝ)}
 
-private theorem discreteGaussian_norm_eq_zero (σ : ℝ) (μ : ℤ) :
-    (∑' y : ℤ, Real.exp (-((y : ℝ) - (μ : ℝ)) ^ 2 / (2 * σ ^ 2))) =
-      ∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * σ ^ 2)) := by
-  rw [← (Equiv.addRight μ).tsum_eq]
-  refine tsum_congr fun y => ?_
-  change Real.exp (-(((y + μ : ℤ) : ℝ) - (μ : ℝ)) ^ 2 / (2 * σ ^ 2)) = _
-  rw [Int.cast_add, add_sub_cancel_right]
-
-private theorem discreteGaussian_norm_eq_gaussianMass {σ : ℝ} (hσ : 0 < σ) :
-    (∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * σ ^ 2))) =
-      ZLattice.gaussianMass ZLattice.intLatticeReal (σ * Real.sqrt (2 * Real.pi)) 0 := by
-  unfold ZLattice.gaussianMass
-  rw [← ZLattice.intLatticeRealEquiv.toEquiv.tsum_eq]
-  refine tsum_congr fun y => ?_
-  have he : (ZLattice.intLatticeRealEquiv.toEquiv y : ℝ) = (y : ℝ) :=
-    ZLattice.coe_intLatticeRealEquiv y
-  unfold ProbabilityTheory.gaussianWeight
-  rw [he, sub_zero, mul_pow, Real.sq_sqrt (by positivity), Real.norm_eq_abs, sq_abs]
-  congr 1
-  field_simp [Real.pi_pos.ne', hσ.ne']
-
-private theorem discreteGaussian_norm_pos {σ : ℝ} (hσ : 0 < σ) :
-    0 < ∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * σ ^ 2)) := by
-  rw [discreteGaussian_norm_eq_gaussianMass hσ]
-  exact ZLattice.gaussianMass_pos ZLattice.intLatticeReal _ (by positivity) 0
-
-private theorem discreteGaussian_apply_pos {σ : ℝ} (hσ : 0 < σ) (μ : ℤ) (y : ℤ) :
-    0 < discreteGaussian σ hσ μ y := by
-  rw [discreteGaussian_apply, discreteGaussian_norm_eq_zero]
-  have hZ : 0 < ∑' z : ℤ, Real.exp (-(z : ℝ) ^ 2 / (2 * σ ^ 2)) := discreteGaussian_norm_pos hσ
-  rw [← ENNReal.ofReal_div_of_pos hZ]
-  exact ENNReal.ofReal_pos.mpr (div_pos (Real.exp_pos _) hZ)
-
 private theorem discreteGaussian_apply_lt_iff {σ : ℝ} (hσ : 0 < σ) {d : ℕ} (hd : 0 < d)
     (ε : ℝ) (y : ℤ) :
     ENNReal.ofReal (Real.exp ε) * discreteGaussian σ hσ (d : ℝ) y < discreteGaussian σ hσ 0 y ↔
       ε * σ ^ 2 / (d : ℝ) - (d : ℝ) / 2 < -(y : ℝ) := by
-  have hZ : 0 < ∑' z : ℤ, Real.exp (-(z : ℝ) ^ 2 / (2 * σ ^ 2)) := discreteGaussian_norm_pos hσ
+  have hZ : 0 < ∑' z : ℤ, Real.exp (-(z : ℝ) ^ 2 / (2 * σ ^ 2)) := by
+    simpa only [sub_zero] using discreteGaussian_norm_pos hσ 0
   have hdR : (0 : ℝ) < (d : ℝ) := Nat.cast_pos.mpr hd
   have hZd : (∑' w : ℤ, Real.exp (-((w : ℝ) - (d : ℝ)) ^ 2 / (2 * σ ^ 2))) =
       ∑' w : ℤ, Real.exp (-(w : ℝ) ^ 2 / (2 * σ ^ 2)) := by
@@ -567,7 +535,9 @@ private example :
     simp only [Int.cast_zero, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
       neg_zero, zero_div, Real.exp_zero]
     have hZ_ge : Real.sqrt (2 * Real.pi) ≤ ∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * 1 ^ 2)) := by
-      rw [discreteGaussian_norm_eq_gaussianMass one_pos, one_mul]
+      rw [show (∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * 1 ^ 2))) =
+          ZLattice.gaussianMass ZLattice.intLatticeReal (1 * Real.sqrt (2 * Real.pi)) 0 by
+        simpa only [sub_zero] using discreteGaussian_norm_eq_gaussianMass 1 0, one_mul]
       have hlb := Cslib.ForMathlib.ZLattice.div_covolume_le_gaussianMass_zero
         ZLattice.intLatticeReal (Real.sqrt (2 * Real.pi)) (by positivity)
       rwa [Module.finrank_self, pow_one, ZLattice.covolume_intLatticeReal, div_one] at hlb
@@ -652,7 +622,8 @@ private example :
     cases a <;> cases b <;> simp [q] at hab ⊢
   have hgap : discreteGaussian 1 one_pos 0 1 <
       ENNReal.ofReal (Real.exp (8 / 5)) * discreteGaussian 1 one_pos 0 2 := by
-    have hZ := discreteGaussian_norm_pos one_pos
+    have hZ : 0 < ∑' y : ℤ, Real.exp (-(y : ℝ) ^ 2 / (2 * 1 ^ 2)) := by
+      simpa only [sub_zero] using discreteGaussian_norm_pos one_pos 0
     rw [discreteGaussian_apply, discreteGaussian_apply]
     simp only [sub_zero]
     rw [← ENNReal.ofReal_div_of_pos hZ, ← ENNReal.ofReal_div_of_pos hZ,

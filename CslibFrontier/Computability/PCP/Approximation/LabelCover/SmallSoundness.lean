@@ -246,6 +246,23 @@ theorem GapLabelCover_npHard_pow {k : ℕ} (hk : 0 < k) :
   rw [labelCover_repetitionSoundness_selectedAlphabet] at hred
   exact GapTwoCSP_npHard.trans hred
 
+/-- For every positive threshold, some positive number of repetition rounds brings the
+soundness bound for the selected alphabet below or equal to that threshold. -/
+theorem exists_labelCover_repetitionSoundness_le {δ : ℝ} (hδ : 0 < δ) :
+    ∃ k : ℕ, 0 < k ∧ (1 - 1 / (6000 * 2 ^ 186) : ℝ) ^ ((k : ℝ) / 21) ≤ δ := by
+  set c : ℝ := 1 - 1 / (6000 * 2 ^ 186) with hc
+  have hc0 : 0 ≤ c := by rw [hc]; norm_num
+  have hc1 : c < 1 := by rw [hc]; norm_num
+  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one hδ hc1
+  refine ⟨21 * (n + 1), by positivity, ?_⟩
+  have hpow : c ^ (((21 * (n + 1) : ℕ) : ℝ) / 21) = c ^ (n + 1) := by
+    rw [← Real.rpow_natCast]
+    congr 1
+    push_cast
+    ring
+  rw [hpow]
+  exact (pow_le_pow_of_le_one hc0 hc1.le (Nat.le_succ n)).trans hn.le
+
 /-- **Label Cover with arbitrarily small soundness is NP-hard**: for every `δ ∈ (0, 1)` there is a
 number of rounds `k` such that Label Cover with `128^{2k}` left labels and `128^k` right labels is
 NP-hard at completeness `1` and soundness `δ`. The number `k` depends on `δ`: any `k = 21 n`
@@ -255,19 +272,9 @@ theorem exists_GapLabelCover_npHard {δ : ℝ} (hδ : 0 < δ) (hδ1 : δ < 1) :
       (Graph.encoding (encRepeatedProjection (encProd encBool (encPi encBool))))
       (GapLabelCover (Fin k → (Bool × (Fin 6 → Bool)) × (Bool × (Fin 6 → Bool)))
         (Fin k → Bool × (Fin 6 → Bool)) 1 δ) := by
-  set c : ℝ := 1 - 1 / (6000 * 2 ^ 186) with hc
-  have hc0 : 0 ≤ c := by rw [hc]; norm_num
-  have hc1 : c < 1 := by rw [hc]; norm_num
-  obtain ⟨n, hn⟩ := exists_pow_lt_of_lt_one hδ hc1
-  refine ⟨21 * (n + 1), by positivity, (GapLabelCover_npHard_pow (by positivity)).mono
-    (fun g hg => hg) fun g hg => ?_⟩
-  have hpow : c ^ (((21 * (n + 1) : ℕ) : ℝ) / 21) = c ^ (n + 1) := by
-    rw [← Real.rpow_natCast]
-    congr 1
-    push_cast
-    ring
+  obtain ⟨k, hk, hs⟩ := exists_labelCover_repetitionSoundness_le hδ
+  refine ⟨k, hk, (GapLabelCover_npHard_pow hk).mono (fun g hg => hg) fun g hg => ?_⟩
   rw [GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
-  rw [hpow] at hg
-  exact ⟨hg.1.trans ((pow_le_pow_of_le_one hc0 hc1.le (Nat.le_succ n)).trans hn.le), hδ1⟩
+  exact ⟨hg.1.trans hs, hδ1⟩
 
 end Cslib.Complexity

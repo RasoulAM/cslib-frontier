@@ -13,8 +13,10 @@ public import Mathlib.Analysis.SpecialFunctions.BinaryEntropy
 public import Mathlib.Data.Finset.Density
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.OneAddRpow
+import CslibFrontier.Foundations.BooleanAnalysis.FourierRestriction
 import CslibFrontier.Foundations.Combinatorics.SmallSubsets
 import CslibFrontier.Foundations.Data.Finset.Expect
+import CslibFrontier.Foundations.Data.Finset.FinSucc
 import CslibFrontier.Foundations.Data.Nat.Choose.Entropy
 import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
@@ -599,31 +601,6 @@ private theorem expect_add_rpow_le {α : Type*} [Fintype α] [Nonempty α] {q : 
   rw [hrew (fun x => add_nonneg (hu x) (hv x)), hrew hu, hrew hv, ← add_div]
   exact div_le_div_of_nonneg_right hmink (by positivity)
 
-/-- Splitting Fourier coefficients of `f : (Fin (n + 1) → Bool) → ℝ` along coordinate `0`. -/
-private theorem fourierCoeff_cons_split {n : ℕ} (f : (Fin (n + 1) → Bool) → ℝ) :
-    let g₀ : (Fin n → Bool) → ℝ := fun y => (f (Fin.cons false y) + f (Fin.cons true y)) / 2
-    let g₁ : (Fin n → Bool) → ℝ := fun y => (f (Fin.cons false y) - f (Fin.cons true y)) / 2
-    (∀ S : Finset (Fin n), fourierCoeff f (S.map (Fin.succEmb n)) = fourierCoeff g₀ S) ∧
-    (∀ S : Finset (Fin n),
-      fourierCoeff f (insert 0 (S.map (Fin.succEmb n))) = fourierCoeff g₁ S) := by
-  intro g₀ g₁
-  have hchi0 (S : Finset (Fin n)) (b : Bool) (y : Fin n → Bool) :
-      chi ℝ (S.map (Fin.succEmb n)) (Fin.cons b y) = chi ℝ S y := by
-    simp [chi, prod_map]
-  refine ⟨fun S => ?_, fun S => ?_⟩
-  · rw [fourierCoeff, Fin.expect_univ_cons_bool]
-    simp only [hchi0, fourierCoeff, g₀, ← expect_add_distrib, expect_div]
-    exact expect_congr rfl fun y _ => by ring
-  · have hchi1 (b : Bool) (y : Fin n → Bool) :
-        chi ℝ (insert 0 (S.map (Fin.succEmb n))) (Fin.cons b y) =
-          (-1 : ℝ) ^ b.toNat * chi ℝ S y := by
-      rw [chi, prod_insert (by simp), Fin.cons_zero]
-      exact congrArg _ (hchi0 S b y)
-    rw [fourierCoeff, Fin.expect_univ_cons_bool]
-    simp only [hchi1, Bool.toNat_false, pow_zero, one_mul, Bool.toNat_true, pow_one,
-      fourierCoeff, g₁, ← expect_add_distrib, expect_div]
-    exact expect_congr rfl fun y _ => by ring
-
 /-- Rewriting `lpNorm p g ^ 2` as an `(p / 2)⁻¹`-power for Minkowski tensorization. -/
 private lemma lpNorm_sq_eq {α : Type*} [Fintype α] [DecidableEq α] {p : ℝ} (g : (α → Bool) → ℝ) :
     lpNorm p g ^ 2 = (𝔼 x, |g x| ^ p) ^ (p / 2)⁻¹ := by
@@ -668,12 +645,6 @@ private theorem lpNorm_sq_le_sum_pow_mul_fourierCoeff_sq_fin {p c₀ c₁ : ℝ}
         (expect_le_expect fun y _ => hpt y) (by positivity)).trans
         (expect_add_rpow_le (by linarith) (fun _ => by positivity) (fun _ => by positivity))
     obtain ⟨hfc0, hfc1⟩ := fourierCoeff_cons_split f
-    have hnot0 : (univ.filter fun T : Finset (Fin (n + 1)) => (0 : Fin (n + 1)) ∉ T) =
-        univ.image (Finset.map (Fin.succEmb n)) := by
-      ext T
-      simp only [mem_filter, mem_univ, true_and, mem_image]
-      exact ⟨fun h0 => ⟨T.preimage Fin.succ (Fin.succ_injective n).injOn,
-        Finset.ext (Fin.cases (by simp [h0]) fun _ => by simp)⟩, fun ⟨_, h⟩ => h ▸ by simp⟩
     refine (hnorm.trans (add_le_add
       (mul_le_mul_of_nonneg_left (lpNorm_sq_le_sum_pow_mul_fourierCoeff_sq_fin hp hc₀ hc₁ h1 n g₀)
         hc₀)
@@ -683,7 +654,8 @@ private theorem lpNorm_sq_le_sum_pow_mul_fourierCoeff_sq_fin {p c₀ c₁ : ℝ}
     rw [← sum_filter_add_sum_filter_not univ
       (fun T : Finset (Fin (n + 1)) => (0 : Fin (n + 1)) ∉ T)]
     simp_rw [not_not]
-    rw [sum_filter_mem_eq_sum_filter_notMem (0 : Fin (n + 1)), hnot0,
+    rw [sum_filter_mem_eq_sum_filter_notMem (0 : Fin (n + 1)),
+      Cslib.ForMathlib.Finset.filter_notMem_zero_eq_image_map_succEmb n,
       sum_image (fun _ _ _ _ h => map_injective _ h),
       sum_image (fun _ _ _ _ h => map_injective _ h), mul_sum, mul_sum]
     congr 1 <;> refine sum_congr rfl fun S _ => ?_

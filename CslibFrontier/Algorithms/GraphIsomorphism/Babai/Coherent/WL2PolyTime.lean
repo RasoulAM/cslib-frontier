@@ -16,6 +16,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lex
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Sort
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.Fintype.FiberEquiv
 import CslibFrontier.Foundations.Data.List.Counting
@@ -41,12 +42,18 @@ algorithm ([Babai2017GraphIsomorphism]; tracking issue
   `PairColoring.Valid`, `PairColoring.isValid`, `PairColoring.getColor`, `PairColoring.toFun`,
   `PairColoring.ofFn`, `PairColoring.ofGraph`, `PairColoring.relabel`: framed concrete binary
   colorings on `Fin numVerts`.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Coherent.rankList`, `compressRanks`: canonical
+  sort-and-deduplicate rank compression over any linear order.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Coherent.wl2Init`, `wl2Step`, `wl2Stabilize`:
   canonical sort-and-rank `2`-WL initialization, single refinement round, and `n ^ 2`-round
   stabilization.
 
 ## Main results
 
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Coherent.mem_rankList`, `length_rankList_le`,
+  `idxOf_rankList_eq_iff`, `lt_length_of_mem_compressRanks`, `mergeSort_le_eq_of_perm`,
+  `count_map_finRange`, `computableInPolyTime_compressRanks`: shared rank-compression,
+  permutation-invariance, counting, and polynomial-time rank-compression lemmas.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Coherent.computableInPolyTime_wl2Init`,
   `computableInPolyTime_wl2Step`, `computableInPolyTime_wl2Stabilize`: native
   `Turing.MultiTapeTM.ComputableInPolyTime` certificates via `iterateWith_spec`,
@@ -227,35 +234,40 @@ theorem PairColoring.relabel_toFun (C : PairColoring) (π : Equiv.Perm (Fin C.nu
 
 /-! ### 2. Computable lexicographic sorting, signature compression, and `2`-WL stabilization -/
 
-private def rankPalette {α : Type*} [DecidableEq α] [LinearOrder α] (sigs : List α) : List α :=
+/-- Sorted duplicate-free palette of a list over any linear order. -/
+@[expose] def rankList {α : Type*} [DecidableEq α] [LinearOrder α] (sigs : List α) : List α :=
   (sigs.mergeSort fun a b => decide (a ≤ b)).eraseDupsBy fun a b => decide (a = b)
 
-private def idxOfEq {α : Type*} [DecidableEq α] (l : List α) (a : α) : ℕ :=
-  l.idxOf a
+/-- Replace each entry of `sigs` by its canonical rank in `rankList sigs`. -/
+@[expose] def compressRanks {α : Type*} [DecidableEq α] [LinearOrder α] [BEq α]
+    (sigs : List α) : List ℕ :=
+  let pal := rankList sigs
+  sigs.map fun s => pal.idxOf s
 
-private def compressSigs {α : Type*} [DecidableEq α] [LinearOrder α] (sigs : List α) : List ℕ :=
-  sigs.map fun s => idxOfEq (rankPalette sigs) s
-
-private theorem mem_rankPalette_iff {α : Type*} [DecidableEq α] [LinearOrder α] {sigs : List α}
-    {a : α} : a ∈ rankPalette sigs ↔ a ∈ sigs := by
-  rw [rankPalette, List.mem_eraseDupsBy_eq,
+/-- Membership in `rankList sigs` coincides with membership in `sigs`. -/
+@[simp, scoped grind =] theorem mem_rankList {α : Type*} [DecidableEq α] [LinearOrder α]
+    {sigs : List α} {a : α} : a ∈ rankList sigs ↔ a ∈ sigs := by
+  rw [rankList, List.mem_eraseDupsBy_eq,
     (List.mergeSort_perm sigs fun a b => decide (a ≤ b)).mem_iff]
 
-private theorem length_rankPalette_le {α : Type*} [DecidableEq α] [LinearOrder α] (sigs : List α) :
-    (rankPalette sigs).length ≤ sigs.length :=
+/-- Palette size is bounded by input list length. -/
+theorem length_rankList_le {α : Type*} [DecidableEq α] [LinearOrder α] (sigs : List α) :
+    (rankList sigs).length ≤ sigs.length :=
   List.eraseDupsBy_sublist.length_le.trans
     (List.mergeSort_perm sigs fun a b => decide (a ≤ b)).length_eq.le
 
-private theorem idxOfEq_rankPalette_eq_iff {α : Type*} [DecidableEq α] [LinearOrder α]
+/-- Equal ranks in `rankList sigs` characterize equal signatures. -/
+theorem idxOf_rankList_eq_iff {α : Type*} [DecidableEq α] [LinearOrder α] [BEq α] [LawfulBEq α]
     {sigs : List α} {s₁ s₂ : α} (h₁ : s₁ ∈ sigs) (h₂ : s₂ ∈ sigs) :
-    idxOfEq (rankPalette sigs) s₁ = idxOfEq (rankPalette sigs) s₂ ↔ s₁ = s₂ := by
+    (rankList sigs).idxOf s₁ = (rankList sigs).idxOf s₂ ↔ s₁ = s₂ := by
   refine ⟨fun h => ?_, fun h => h ▸ rfl⟩
-  dsimp only [idxOfEq] at h
-  have hl₁ := List.idxOf_lt_length_iff.mpr (mem_rankPalette_iff.mpr h₁)
-  have hl₂ := List.idxOf_lt_length_iff.mpr (mem_rankPalette_iff.mpr h₂)
-  rw [← List.getElem_idxOf hl₁, ← List.getElem_idxOf hl₂]; simp only [h]
+  have hl₁ := List.idxOf_lt_length_iff.mpr (mem_rankList.mpr h₁)
+  have hl₂ := List.idxOf_lt_length_iff.mpr (mem_rankList.mpr h₂)
+  rw [← List.getElem_idxOf hl₁, ← List.getElem_idxOf hl₂]
+  simp only [h]
 
-private theorem mergeSort_eq_of_perm {α : Type*} [LinearOrder α] {l₁ l₂ : List α} (h : l₁.Perm l₂) :
+/-- Permuting a list leaves `List.mergeSort (decide (· ≤ ·))` invariant over a linear order. -/
+theorem mergeSort_le_eq_of_perm {α : Type*} [LinearOrder α] {l₁ l₂ : List α} (h : l₁.Perm l₂) :
     (l₁.mergeSort fun a b => decide (a ≤ b)) = l₂.mergeSort fun a b => decide (a ≤ b) := by
   have htr : ∀ a b c : α, decide (a ≤ b) = true → decide (b ≤ c) = true → decide (a ≤ c) = true :=
     fun _ _ _ h1 h2 => decide_eq_true ((of_decide_eq_true h1).trans (of_decide_eq_true h2))
@@ -266,65 +278,27 @@ private theorem mergeSort_eq_of_perm {α : Type*} [LinearOrder α] {l₁ l₂ : 
   exact ((List.mergeSort_perm l₁ _).trans (h.trans (List.mergeSort_perm l₂ _).symm)).eq_of_pairwise'
     hp1 hp2
 
-private theorem rankPalette_eq_of_perm {α : Type*} [DecidableEq α] [LinearOrder α] {l₁ l₂ : List α}
-    (h : l₁.Perm l₂) : rankPalette l₁ = rankPalette l₂ := by
-  simp only [rankPalette, mergeSort_eq_of_perm h]
+private theorem rankList_eq_of_perm {α : Type*} [DecidableEq α] [LinearOrder α] {l₁ l₂ : List α}
+    (h : l₁.Perm l₂) : rankList l₁ = rankList l₂ := by
+  simp only [rankList, mergeSort_le_eq_of_perm h]
 
-private theorem lt_length_of_mem_compressSigs {α : Type*} [DecidableEq α] [LinearOrder α]
-    {sigs : List α} {r : ℕ} (hr : r ∈ compressSigs sigs) : r < sigs.length := by
+/-- Every compressed rank lies strictly below `sigs.length`. -/
+theorem lt_length_of_mem_compressRanks {α : Type*} [DecidableEq α] [LinearOrder α] [BEq α]
+    [LawfulBEq α] {sigs : List α} {r : ℕ} (hr : r ∈ compressRanks sigs) : r < sigs.length := by
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hr
-  exact (List.idxOf_lt_length_iff.mpr (mem_rankPalette_iff.mpr hs)).trans_le
-    (length_rankPalette_le sigs)
+  exact (List.idxOf_lt_length_iff.mpr (mem_rankList.mpr hs)).trans_le (length_rankList_le sigs)
 
-private theorem computableInPolyTime_leListNat :
-    ComputableInPolyTime (fun p : List ℕ × List ℕ => decide (p.1 ≤ p.2))
-      (encProd (encList encUnary) (encList encUnary)) encBool :=
-  list_lex_le unary_lt
-
-@[fun_prop]
-private theorem computableInPolyTime_leListNat_app {γ : Type} {encIn : γ ↪ List Bool}
-    {a b : γ → List ℕ} (ha : ComputableInPolyTime a encIn (encList encUnary))
-    (hb : ComputableInPolyTime b encIn (encList encUnary)) :
-    ComputableInPolyTime (fun x => decide (a x ≤ b x)) encIn encBool :=
-  computableInPolyTime_leListNat.comp (ha.prod hb)
-
-private theorem computableInPolyTime_leListListNat :
-    ComputableInPolyTime (fun p : List (List ℕ) × List (List ℕ) => decide (p.1 ≤ p.2))
-      (encProd (encList (encList encUnary)) (encList (encList encUnary))) encBool := by
-  have hcmp : ComputableInPolyTime
-      (fun p : List ℕ × List ℕ => decide (p.1 ≤ p.2) && decide (p.1 ≠ p.2))
-      (encProd (encList encUnary) (encList encUnary)) encBool := by polytime
-  have hlt : ComputableInPolyTime
-      (fun p : List ℕ × List ℕ => @decide (p.1 < p.2) (LinearOrder.toDecidableLT p.1 p.2))
-      (encProd (encList encUnary) (encList encUnary)) encBool :=
-    hcmp.of_enc_eq fun p => congrArg encBool <| by
-      rw [Bool.eq_iff_iff, Bool.and_eq_true,
-        @decide_eq_true_iff _ (LinearOrder.toDecidableLT p.1 p.2),
-        decide_eq_true_eq, decide_eq_true_eq]
-      exact lt_iff_le_and_ne
-  exact list_lex_le hlt
-
-private theorem computableInPolyTime_mergeSort_le {γ α : Type} [LinearOrder α]
-    {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} {sigs : γ → List α}
+/-- `compressRanks` is computable in polynomial time for any polytime linear order. -/
+theorem computableInPolyTime_compressRanks {γ α : Type} [DecidableEq α] [LinearOrder α] [BEq α]
+    [LawfulBEq α] {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} {sigs : γ → List α}
     (hsigs : ComputableInPolyTime sigs encIn (encList encA))
     (hle : ComputableInPolyTime (fun p : α × α => decide (p.1 ≤ p.2))
       (encProd encA encA) encBool) :
-    ComputableInPolyTime (fun x => (sigs x).mergeSort fun a b => decide (a ≤ b))
-      encIn (encList encA) :=
-  mergeSortWithInput (r := fun (_ : γ) a b => a ≤ b) hsigs
-    (hle.comp (g := fun p : (γ × α) × α => (p.1.2, p.2)) (by fun_prop))
-    (fun _ _ _ _ => le_trans) (fun _ => le_total)
-
-private theorem computableInPolyTime_compressSigs {γ α : Type} [DecidableEq α] [LinearOrder α]
-    {encIn : γ ↪ List Bool} {encA : α ↪ List Bool} {sigs : γ → List α}
-    (hsigs : ComputableInPolyTime sigs encIn (encList encA))
-    (hle : ComputableInPolyTime (fun p : α × α => decide (p.1 ≤ p.2))
-      (encProd encA encA) encBool) :
-    ComputableInPolyTime (fun x => compressSigs (sigs x)) encIn (encList encUnary) := by
-  have hsort := computableInPolyTime_mergeSort_le hsigs hle
-  have hpal : ComputableInPolyTime (fun x => rankPalette (sigs x)) encIn (encList encA) := by
-    polytime [rankPalette]
-  polytime [compressSigs, idxOfEq]
+    ComputableInPolyTime (fun x => compressRanks (sigs x)) encIn (encList encUnary) := by
+  have hsort := mergeSort_le hsigs hle
+  have hpal : ComputableInPolyTime (fun x => rankList (sigs x)) encIn (encList encA) := by
+    polytime [rankList]
+  exact mapWithInput hsigs (idxOfWithInput_beq (hpal.comp (fst _ _)) (snd _ _))
 
 private def wl2InitSig (C : PairColoring) (u v : ℕ) : List ℕ :=
   [if u = v then 1 else 0, C.getColor u v, C.getColor v u, C.getColor u u, C.getColor v v]
@@ -337,13 +311,13 @@ private def wl2StepSig (C : PairColoring) (u v : ℕ) : List (List ℕ) :=
 /-- Round `0` of canonical concrete `2`-WL: compresses initial pair signatures recording
 diagonal equality, pair color, transposed color, and endpoint diagonal colors. -/
 def wl2Init (C : PairColoring) : PairColoring :=
-  ⟨C.numVerts, compressSigs (tabulatePairs C.numVerts (wl2InitSig C))⟩
+  ⟨C.numVerts, compressRanks (tabulatePairs C.numVerts (wl2InitSig C))⟩
 
 /-- One refinement round of canonical concrete `2`-WL: recolors every pair `(u, v)` by its
 sorted neighborhood signature of pairs `[color(u, w), color(w, v)]` and compresses colors to
 `0, ..., r - 1`. -/
 def wl2Step (C : PairColoring) : PairColoring :=
-  ⟨C.numVerts, compressSigs (tabulatePairs C.numVerts (wl2StepSig C))⟩
+  ⟨C.numVerts, compressRanks (tabulatePairs C.numVerts (wl2StepSig C))⟩
 
 /-- Concrete `2`-WL stabilization running `C.numVerts * C.numVerts` refinement rounds from
 `wl2Init C`. -/
@@ -377,11 +351,11 @@ theorem wl2Stabilize_numVerts (C : PairColoring) : (wl2Stabilize C).numVerts = C
 
 /-- `wl2Init C` is always valid. -/
 theorem wl2Init_valid (C : PairColoring) : (wl2Init C).Valid where
-  colors_length := by rw [wl2Init, compressSigs, List.length_map, length_tabulatePairs]
+  colors_length := by rw [wl2Init, compressRanks, List.length_map, length_tabulatePairs]
 
 /-- `wl2Step C` is always valid. -/
 theorem wl2Step_valid (C : PairColoring) : (wl2Step C).Valid where
-  colors_length := by rw [wl2Step, compressSigs, List.length_map, length_tabulatePairs]
+  colors_length := by rw [wl2Step, compressRanks, List.length_map, length_tabulatePairs]
 
 /-- `wl2Stabilize C` is always valid. -/
 theorem wl2Stabilize_valid (C : PairColoring) : (wl2Stabilize C).Valid := by
@@ -393,11 +367,11 @@ theorem wl2Stabilize_valid (C : PairColoring) : (wl2Stabilize C).Valid := by
 
 private theorem wl2Init_colors_lt (C : PairColoring) {r : ℕ} (hr : r ∈ (wl2Init C).colors) :
     r < C.numVerts * C.numVerts :=
-  length_tabulatePairs _ _ ▸ lt_length_of_mem_compressSigs hr
+  length_tabulatePairs _ _ ▸ lt_length_of_mem_compressRanks hr
 
 private theorem wl2Step_colors_lt (C : PairColoring) {r : ℕ} (hr : r ∈ (wl2Step C).colors) :
     r < C.numVerts * C.numVerts :=
-  length_tabulatePairs _ _ ▸ lt_length_of_mem_compressSigs hr
+  length_tabulatePairs _ _ ▸ lt_length_of_mem_compressRanks hr
 
 /-- `wl2Init` is computable in polynomial time on `encPairColoring`. -/
 @[fun_prop]
@@ -408,9 +382,9 @@ theorem computableInPolyTime_wl2Init :
       (fun p : (PairColoring × ℕ) × ℕ => wl2InitSig p.1.1 p.1.2 p.2)
       (encProd (encProd encPairColoring encUnary) encUnary) (encList encUnary) := by
     polytime [wl2InitSig]
-  exact encPairColoring_mk_polyTime hnum (computableInPolyTime_compressSigs
+  exact encPairColoring_mk_polyTime hnum (computableInPolyTime_compressRanks
     (flatMapWithInput (range.comp hnum) (mapWithInput (range.comp (hnum.comp (fst _ _))) hsig))
-    computableInPolyTime_leListNat)
+    list_lex_le_unary)
 
 /-- `wl2Step` is computable in polynomial time on `encPairColoring`. -/
 @[fun_prop]
@@ -432,9 +406,9 @@ theorem computableInPolyTime_wl2Step :
       encPairColoring (encList (encList (encList encUnary))) :=
     flatMapWithInput (range.comp hnum)
       (mapWithInput (range.comp (hnum.comp (fst _ _)))
-        (cons' hhead (computableInPolyTime_mergeSort_le hrow computableInPolyTime_leListNat)))
+        (cons' hhead (mergeSort_le hrow list_lex_le_unary)))
   exact encPairColoring_mk_polyTime hnum
-    (computableInPolyTime_compressSigs htab computableInPolyTime_leListListNat)
+    (computableInPolyTime_compressRanks htab list_lex_le_list_unary)
 
 /-- `wl2Stabilize` is computable in polynomial time on `MultiTapeTM` via `iterateWith_spec`
 (`n ^ 2` rounds with polynomially bounded compressed color tables). -/
@@ -473,31 +447,31 @@ theorem computableInPolyTime_wl2Stabilize :
 
 /-! ### 3. Exact `2`-WL semantics, coherence, canonicity, and `WLBridge` equivalence -/
 
-private theorem getColor_compress_tabulate {α : Type*} [DecidableEq α] [LinearOrder α]
+private theorem getColor_compress_tabulate {α : Type*} [DecidableEq α] [LinearOrder α] [BEq α]
     (n : ℕ) (f : ℕ → ℕ → α) {u v : ℕ} (hu : u < n) (hv : v < n) :
-    (PairColoring.mk n (compressSigs (tabulatePairs n f))).getColor u v =
-      idxOfEq (rankPalette (tabulatePairs n f)) (f u v) := by
-  have hlt : u * n + v < (compressSigs (tabulatePairs n f)).length := by
-    rw [compressSigs, List.length_map, length_tabulatePairs]
+    (PairColoring.mk n (compressRanks (tabulatePairs n f))).getColor u v =
+      (rankList (tabulatePairs n f)).idxOf (f u v) := by
+  have hlt : u * n + v < (compressRanks (tabulatePairs n f)).length := by
+    rw [compressRanks, List.length_map, length_tabulatePairs]
     exact List.mul_add_lt_sq hu hv
   rw [PairColoring.getColor, List.getD_eq_getElem _ _ hlt]
   have hlt' : u * n + v < (tabulatePairs n f).length := by
-    simpa only [compressSigs, List.length_map] using hlt
-  exact (List.getElem_map (f := fun s => idxOfEq (rankPalette (tabulatePairs n f)) s)
+    simpa only [compressRanks, List.length_map] using hlt
+  exact (List.getElem_map (f := fun s => (rankList (tabulatePairs n f)).idxOf s)
     (l := tabulatePairs n f) (i := u * n + v)
     (h := by simpa only [List.length_map] using hlt')).trans
-    (congrArg _ (getElem_tabulatePairs n f hu hv))
+    (congrArg (fun s => (rankList (tabulatePairs n f)).idxOf s) (getElem_tabulatePairs n f hu hv))
 
 private theorem wl2Init_getColor (C : PairColoring) {u v : ℕ} (hu : u < C.numVerts)
     (hv : v < C.numVerts) :
     (wl2Init C).getColor u v =
-      idxOfEq (rankPalette (tabulatePairs C.numVerts (wl2InitSig C))) (wl2InitSig C u v) :=
+      (rankList (tabulatePairs C.numVerts (wl2InitSig C))).idxOf (wl2InitSig C u v) :=
   getColor_compress_tabulate C.numVerts (wl2InitSig C) hu hv
 
 private theorem wl2Step_getColor (C : PairColoring) {u v : ℕ} (hu : u < C.numVerts)
     (hv : v < C.numVerts) :
     (wl2Step C).getColor u v =
-      idxOfEq (rankPalette (tabulatePairs C.numVerts (wl2StepSig C))) (wl2StepSig C u v) :=
+      (rankList (tabulatePairs C.numVerts (wl2StepSig C))).idxOf (wl2StepSig C u v) :=
   getColor_compress_tabulate C.numVerts (wl2StepSig C) hu hv
 
 /-- Two pairs receive equal `wl2Init` colors iff they agree on diagonal equality, pair color,
@@ -507,7 +481,7 @@ theorem wl2Init_eq_iff (C : PairColoring) (u v u' v' : Fin C.numVerts) :
       (u = v ↔ u' = v') ∧ C.toFun u v = C.toFun u' v' ∧ C.toFun v u = C.toFun v' u' ∧
         C.toFun u u = C.toFun u' u' ∧ C.toFun v v = C.toFun v' v' := by
   rw [wl2Init_getColor C u.isLt v.isLt, wl2Init_getColor C u'.isLt v'.isLt,
-    idxOfEq_rankPalette_eq_iff
+    idxOf_rankList_eq_iff
       (mem_tabulatePairs.mpr ⟨u.val, u.isLt, v.val, v.isLt, rfl⟩)
       (mem_tabulatePairs.mpr ⟨u'.val, u'.isLt, v'.val, v'.isLt, rfl⟩)]
   simp only [wl2InitSig, List.cons.injEq, and_true, PairColoring.toFun, Fin.ext_iff]
@@ -515,7 +489,9 @@ theorem wl2Init_eq_iff (C : PairColoring) (u v u' v' : Fin C.numVerts) :
   · rintro ⟨hd, h1, h2, h3, h4⟩; refine ⟨?_, h1, h2, h3, h4⟩; split_ifs at hd <;> simp_all
   · rintro ⟨hd, h1, h2, h3, h4⟩; refine ⟨?_, h1, h2, h3, h4⟩; split_ifs <;> simp_all
 
-private theorem count_map_finRange {n : ℕ} {α : Type*} [DecidableEq α] [BEq α] [LawfulBEq α]
+/-- Multiplicity of `a` in `(List.finRange n).map f` equals the cardinality of the `f`-fiber over
+`a`. -/
+theorem count_map_finRange {n : ℕ} {α : Type*} [DecidableEq α] [BEq α] [LawfulBEq α]
     (f : Fin n → α) (a : α) :
     ((List.finRange n).map f).count a = (univ.filter fun w : Fin n => f w = a).card := by
   rw [List.count_eq_length_filter, List.filter_map, List.length_map,
@@ -534,7 +510,7 @@ private theorem mergeSort_finRange_eq_iff {n : ℕ} (f₁ g₁ f₂ g₂ : Fin n
   have hperm : (L₁.mergeSort fun a b => decide (a ≤ b)) =
       (L₂.mergeSort fun a b => decide (a ≤ b)) ↔ L₁.Perm L₂ :=
     ⟨fun h => (List.mergeSort_perm L₁ _).symm.trans (h ▸ List.mergeSort_perm L₂ _),
-      mergeSort_eq_of_perm⟩
+      mergeSort_le_eq_of_perm⟩
   have hcnt_pair (f g : Fin n → ℕ) (r s : ℕ) :
       ((List.finRange n).map fun w => [f w, g w]).count [r, s] =
         (univ.filter fun w : Fin n => f w = r ∧ g w = s).card := by
@@ -557,7 +533,7 @@ theorem wl2Step_eq_iff (C : PairColoring) (u v u' v' : Fin C.numVerts) :
         ∀ r s : ℕ, (univ.filter fun w : Fin C.numVerts => C.toFun u w = r ∧ C.toFun w v = s).card =
           (univ.filter fun w : Fin C.numVerts => C.toFun u' w = r ∧ C.toFun w v' = s).card := by
   rw [wl2Step_getColor C u.isLt v.isLt, wl2Step_getColor C u'.isLt v'.isLt,
-    idxOfEq_rankPalette_eq_iff
+    idxOf_rankList_eq_iff
       (mem_tabulatePairs.mpr ⟨u.val, u.isLt, v.val, v.isLt, rfl⟩)
       (mem_tabulatePairs.mpr ⟨u'.val, u'.isLt, v'.val, v'.isLt, rfl⟩)]
   have hmap (a b : Fin C.numVerts) :
@@ -713,7 +689,7 @@ private theorem wl2Init_getColor_equiv {n : ℕ} {C₁ C₂ : PairColoring}
     · rw [ite_eq_right (mt heq.mp hab), ite_eq_right hab]
   rw [wl2Init_getColor C₁ (π u).isLt (π v).isLt,
     wl2Init_getColor C₂ (hn₂.symm ▸ u.isLt) (hn₂.symm ▸ v.isLt), hn₂, hsig u v,
-    rankPalette_eq_of_perm (perm_tabulatePairs_of_equiv π (wl2InitSig C₁) (wl2InitSig C₂) hsig)]
+    rankList_eq_of_perm (perm_tabulatePairs_of_equiv π (wl2InitSig C₁) (wl2InitSig C₂) hsig)]
 
 private theorem wl2Step_getColor_equiv {n : ℕ} {C₁ C₂ : PairColoring}
     (hn₁ : C₁.numVerts = n) (hn₂ : C₂.numVerts = n) (π : Equiv.Perm (Fin n))
@@ -725,7 +701,7 @@ private theorem wl2Step_getColor_equiv {n : ℕ} {C₁ C₂ : PairColoring}
       wl2StepSig C₁ (π a).val (π b).val = wl2StepSig C₂ a.val b.val := by
     simp only [wl2StepSig, List.cons.injEq, h a b, h b a, h a a, h b b, true_and, hn₂]
     rw [← map_finRange_eq_range, ← map_finRange_eq_range]
-    refine mergeSort_eq_of_perm ?_
+    refine mergeSort_le_eq_of_perm ?_
     have hperm : ((List.finRange C₁.numVerts).map π).Perm (List.finRange C₁.numVerts) :=
       (List.perm_ext_iff_of_nodup ((List.nodup_finRange _).map π.injective)
         (List.nodup_finRange _)).mpr fun w => by
@@ -738,7 +714,7 @@ private theorem wl2Step_getColor_equiv {n : ℕ} {C₁ C₂ : PairColoring}
       simp only [Function.comp_apply, h a w, h w b]
   rw [wl2Step_getColor C₁ (π u).isLt (π v).isLt,
     wl2Step_getColor C₂ (hn₂.symm ▸ u.isLt) (hn₂.symm ▸ v.isLt), hn₂, hsig u v,
-    rankPalette_eq_of_perm (perm_tabulatePairs_of_equiv π (wl2StepSig C₁) (wl2StepSig C₂) hsig)]
+    rankList_eq_of_perm (perm_tabulatePairs_of_equiv π (wl2StepSig C₁) (wl2StepSig C₂) hsig)]
 
 private theorem wl2Stabilize_getColor_equiv {n : ℕ} {C₁ C₂ : PairColoring}
     (hn₁ : C₁.numVerts = n) (hn₂ : C₂.numVerts = n) (π : Equiv.Perm (Fin n))

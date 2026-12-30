@@ -12,6 +12,7 @@ public import CslibFrontier.Tactic.PolyTime.Init
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Length
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Foundations.Data.List.LookupBEq
 import CslibFrontier.Tactic.PolyTime
 
 /-!
@@ -21,6 +22,8 @@ Provides:
 
 * `Turing.MultiTapeTM.ComputableInPolyTime.listLookup` and `.listLookup_with`: `List.lookup` on a
   computed key and framed association list for any lawful `BEq` key type with a readable encoding.
+* `Turing.MultiTapeTM.ComputableInPolyTime.idxOfWithInput_beq`: `List.idxOf` on a computed element
+  and framed list for any lawful `BEq` type.
 * `Turing.MultiTapeTM.ComputableInPolyTime.listFindSome?_with`: `List.findSome?` with an
   input-dependent partial map on a framed list.
 * `Turing.MultiTapeTM.ComputableInPolyTime.listGetElem?_binary`, `.listGetElem?_binary_with`,
@@ -57,6 +60,19 @@ theorem listLookup_with {γ K V : Type} [BEq K] [LawfulBEq K]
     (hkey : ComputableInPolyTime key encIn encK) :
     ComputableInPolyTime (fun x => (list x).lookup (key x)) encIn (encSilentOption encV) :=
   (listLookup encK encV).comp (hkey.prod hlist)
+
+/-- Finding a computed value's first occurrence in a computed framed list is polynomial-time for
+any lawful `BEq` instance (including `instBEqNat` and `List.instBEq`). -/
+@[fun_prop]
+theorem idxOfWithInput_beq {α γ : Type} [BEq α] [LawfulBEq α]
+    {encA : α ↪ List Bool} {encIn : γ ↪ List Bool}
+    {list : γ → List α} {value : γ → α}
+    (hlist : ComputableInPolyTime list encIn (encList encA))
+    (hvalue : ComputableInPolyTime value encIn encA) :
+    ComputableInPolyTime (fun x => (list x).idxOf (value x)) encIn encUnary := by
+  let _ : DecidableEq α := fun a b => decidable_of_iff (a == b) beq_iff_eq
+  exact (idxOfWithInput hlist hvalue).of_enc_eq fun x =>
+    congrArg encUnary (List.idxOf_beq_congr instBEqOfDecidableEq inferInstance (value x) (list x))
 
 /-- Polynomial-time `List.findSome?` with an input-dependent partial map on a framed list,
 registered as a `@[program_certificate]` so `polytime` and `ppt` certify partial-search passes

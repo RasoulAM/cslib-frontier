@@ -65,6 +65,8 @@ Section II.B] and is not proved here.
 * `Cslib.PCP.Encoded.LabelCoverMinRep.minRep_mem_no`: instances of value at most `δ < 1 / g²`
   give no-instances for the gap `g` and the proportion `1`.
 * `Cslib.PCP.Encoded.LabelCoverMinRep.isPolyTime_minRep`: the construction is polynomial-time.
+* `Cslib.Complexity.exists_GapLabelCover_GapCMMSA_reduction`: the reduction with exact
+  preservation of the number of listed constraints.
 * `Cslib.Complexity.polyTimeReducible_GapLabelCover_GapCMMSA`: the reduction.
 * `Cslib.Complexity.exists_GapCMMSA_npHard`: for every constant gap `g ≥ 1` some literal bound `Δ`
   makes `GapCMMSA Δ g 1` NP-hard.
@@ -436,6 +438,28 @@ namespace Cslib.Complexity
 
 open Cslib.PCP Cslib.PCP.Encoded Turing.MultiTapeTM
 
+/-- Weighted Min-Rep maps perfect-completeness Label Cover of soundness `δ < 1 / g²` to
+CMMSA with at most `2 |β|` literals per formula, gap `g` and proportion `1`. The map produces
+one formula per listed edge, including repeated edge occurrences. -/
+theorem exists_GapLabelCover_GapCMMSA_reduction {β γ : Type} [Fintype β] [Finite γ]
+    [Nonempty β] [Nonempty γ] [DecidableEq γ] (encC : (β → γ) ↪ List Bool) {g δ : ℝ}
+    (hg : 1 ≤ g) (hδ : δ < 1 / g ^ 2) :
+    ∃ f : Graph (β → γ) → CMMSAInstance,
+      ComputableInPolyTime f (Graph.encoding encC) CMMSAInstance.encoding ∧
+      Set.MapsTo f (GapLabelCover β γ 1 δ).yes (GapCMMSA (2 * Fintype.card β) g 1).yes ∧
+      Set.MapsTo f (GapLabelCover β γ 1 δ).no (GapCMMSA (2 * Fintype.card β) g 1).no ∧
+      ∀ G, (f G).formulas.length = G.edges.length := by
+  let eβ := Fintype.equivFin β
+  let eγ := Finite.equivFin γ
+  refine ⟨LabelCoverMinRep.minRep eβ eγ, LabelCoverMinRep.isPolyTime_minRep eβ eγ,
+    fun G hG => LabelCoverMinRep.minRep_mem_yes eβ eγ
+      ((ConstraintGraph.unsatVal_eq_zero_iff _).1 (le_antisymm
+        (by linarith [PromiseProblem.mem_yes_gapMax.mp hG]) (ConstraintGraph.unsatVal_nonneg _)))
+      le_rfl,
+    fun G hG => LabelCoverMinRep.minRep_mem_no eβ eγ le_rfl hg hδ
+      (PromiseProblem.mem_no_gapMax.mp hG).1,
+    fun G => List.length_map _⟩
+
 /-- **Weighted Min-Rep reduction**, a library reduction adapting the Min-Rep problem
 [Kortsarz2001]: perfect-completeness Label Cover of soundness
 `δ < 1 / g²` reduces to CMMSA with at most `2 |β|` literals per formula, gap `g` and proportion
@@ -445,15 +469,8 @@ theorem polyTimeReducible_GapLabelCover_GapCMMSA {β γ : Type} [Fintype β] [Fi
     (hg : 1 ≤ g) (hδ : δ < 1 / g ^ 2) :
     PromiseProblem.PolyTimeReducible (Graph.encoding encC) CMMSAInstance.encoding
       (GapLabelCover β γ 1 δ) (GapCMMSA (2 * Fintype.card β) g 1) := by
-  let eβ := Fintype.equivFin β
-  let eγ := Finite.equivFin γ
-  refine ⟨LabelCoverMinRep.minRep eβ eγ, LabelCoverMinRep.isPolyTime_minRep eβ eγ,
-    fun G hG => LabelCoverMinRep.minRep_mem_yes eβ eγ
-      ((ConstraintGraph.unsatVal_eq_zero_iff _).1 (le_antisymm
-        (by linarith [PromiseProblem.mem_yes_gapMax.mp hG]) (ConstraintGraph.unsatVal_nonneg _)))
-      le_rfl,
-    fun G hG => LabelCoverMinRep.minRep_mem_no eβ eγ le_rfl hg hδ
-      (PromiseProblem.mem_no_gapMax.mp hG).1⟩
+  obtain ⟨f, hf, hy, hn, _⟩ := exists_GapLabelCover_GapCMMSA_reduction encC hg hδ
+  exact ⟨f, hf, hy, hn⟩
 
 /-- **CMMSA is NP-hard for every constant gap**: for every `g ≥ 1` there is a bound `Δ` on the
 literals of each formula for which `GapCMMSA Δ g 1` is NP-hard, by weighted Min-Rep from

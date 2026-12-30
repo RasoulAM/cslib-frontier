@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.Admissio
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.FreeWindowStaticRegion
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.LocalGuardCoefficient
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitLayoutGather
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.OrbitJobIssueCost
 
 /-!
 # The admitted branch of the diagonal verifier
@@ -27,9 +28,9 @@ On acceptance it returns the layout number of the accepted summand, and the widt
 the directory hold at `widthBase` and `startBase`; with the guard words and the claims of column A
 these discharge the memory premises of the gather (`LocalDirectoryGather.exec_installOrbits`). The
 window header gives the lane writer what it reads (`StaticRegionInput.windowSpec_installWindows`),
-so the gather stores the segments of the local jobs of the accepted summand, with the claims of
-column A that `cA` encodes. `installOrbits` writes no field that `installWindows` reads or writes,
-so both orders give the same region by `rfl`.
+so the gather stores the segments of the local jobs of the accepted summand (`orbitJobSegments`),
+with the claims of column A that `cA` encodes. `installOrbits` writes no field that
+`installWindows` reads or writes, so both orders give the same region by `rfl`.
 
 ## Main results
 
@@ -154,13 +155,9 @@ private theorem exec_drawnGather {w : ℕ} {mem : ℕ → ℕ}
     let wFn (a : ℕ) : ℕ :=
       if h : a < (installed).E then DirectoryTape.width dir ((arcNumber outB deg r).symm ⟨a, h⟩)
       else 0
-    let seg (i : Fin (outB * 2 ^ r)) :=
-      let b := (finProdFinEquiv.symm i).1
-      let s := (BitString.equivFin r).symm (finProdFinEquiv.symm i).2
-      localJobSegments ⟨baseObjs lam b, lane b s⟩
-        (CompressorClaimRow.words (guessedClaims cA i))
-        (orbitHaloWords e lvl (flatAdmitBits G outB deg r inp.qDir inp.Rc cB) (b, s))
-        (DirectoryTape.recvList (F idx) (b, s) dir)
+    let segs := orbitJobSegments e scalar fixed emit addr sel cmp family alu wV n tV p st.pc
+      origStartRow adviceV dst headLen R wc sz low clock mLit ν (paths idx).layouts (baseObjs lam)
+      (flatAdmitBits G outB deg r inp.qDir inp.Rc cB) (F idx) dir (guessedClaims cA)
     (∀ q : Fin (installed).E, x.mem ((installed).widthBase + q.val) =
       DirectoryTape.width dir ((arcNumber outB deg r).symm q)) →
     (∀ q : Fin (installed).E, x.mem ((installed).startBase + q.val) =
@@ -172,7 +169,7 @@ private theorem exec_drawnGather {w : ℕ} {mem : ℕ → ℕ}
     (∀ b s, (installed).laneBuf + (eLocalJobLane ⟨List.replicate
       (T.inputLanes r (k + 1) - r) false ++ List.ofFn s, (lane b s).windowParams⟩).length ≤
         (installed).recsBase) →
-    Fits w ((installed).arenaBase + ∑ i, LocalDirectoryGather.jobArena (seg i)) →
+    Fits w ((installed).arenaBase + (segs.map LocalDirectoryGather.jobArena).sum) →
     x.regs LocalDirectoryGather.hdrBase = inp.topPtr + 25 →
     x.regs LocalDirectoryGather.basePtr = lam.val →
     ∃ y', ExecWithin w LocalDirectoryGather.code x y'
@@ -180,10 +177,10 @@ private theorem exec_drawnGather {w : ℕ} {mem : ℕ → ℕ}
           (packStaticRegion installed).wcfg (installed).prefBits.length
           ((packStaticRegion installed).baseEntries lam) ((installed).halos lam)
           ((installed).recvs lam) (fun b s => (lane b s).windowParams) wFn) ∧
-      (∀ j : Fin (outB * 2 ^ r),
-        Stored w y'.mem (installed).J ((installed).recsBase + 12 * j.val) (seg j)) ∧
+      (∀ j : Fin segs.length,
+        Stored w y'.mem (installed).J ((installed).recsBase + 12 * j.val) segs[j.val]) ∧
       ∀ q < (installed).tier3Base, y'.mem q = x.mem q := by
-  intro G outB deg dir lam lane wFn seg hWidth hStart hExt hWinCap hLaneCap hArena hHdr hBase
+  intro G outB deg dir lam lane wFn segs hWidth hStart hExt hWinCap hLaneCap hArena hHdr hBase
   have hMB : inp.mBase = inp.dest + inp.adviceLen := rfl
   have hCA : inp.cABase = inp.mBase + inp.h := rfl
   have hA (q) (hq : q < (installed).cBBase) : x.mem q = PackedWords.install mem inp.cABase cA q :=
@@ -221,21 +218,21 @@ private theorem exec_drawnGather {w : ℕ} {mem : ℕ → ℕ}
       exact (by fits : Fits w ((installed).tier3Base + 8)))
     hVert hRows hLit hQEnd
   have hcl := ofFn_install_column cA hA
-  obtain ⟨y', run', stored, frame'⟩ := LocalDirectoryGather.exec_installOrbits e scalar fixed
+  have hsegs : _ = segs := congrArg List.ofFn (funext fun i =>
+    congrArg (localJobSegments _ · _ _) (hcl i))
+  have h := LocalDirectoryGather.exec_installOrbits e scalar fixed
     (StaticRegionInput.installWindows emit addr sel cmp family alu wV n tV p st.pc dst inp
       origStartRow headLen R wc sz (T.inputLanes r (k + 1)) low clock mLit) Wd baseObjs idx emit
     addr sel cmp family alu wV n tV p st.pc origStartRow adviceV dst headLen R wc sz low clock
     mLit ν (flatAdmitBits G outB deg r inp.qDir inp.Rc cB) dir (wMem := w) x rd hHdr hBase hEnd
     (fun q _ hq => hA q hq ▸ PackedWords.install_fits hDig _ _ cA hMemFit q) hExt hDir hPay hWidth
-    hStart hTape hWinCap hLaneCap (Nat.two_pow_pos low) hWin (hArena.of_le (le_of_eq (by
-      rw [List.map_ofFn, List.sum_ofFn]
-      exact congrArg _ (Finset.sum_congr rfl fun i _ =>
-        congrArg LocalDirectoryGather.jobArena (congrArg (localJobSegments _ · _ _) (hcl i))))))
-  refine ⟨y', run', fun j => ?_, frame'⟩
-  have h := stored ⟨j.val, by rw [List.length_ofFn]; exact j.isLt⟩
-  rw [List.getElem_ofFn] at h
-  exact (congrArg (Stored w y'.mem (installed).J ((installed).recsBase + 12 * j.val))
-    (congrArg (localJobSegments _ · _ _) (hcl j))).mp h
+    hStart hTape hWinCap hLaneCap (Nat.two_pow_pos low) hWin
+  obtain ⟨y', run', stored, frame'⟩ := h (hsegs ▸ hArena)
+  have tr {A B : List Segments} (hAB : A = B) (hA : ∀ i : Fin A.length,
+      Stored w y'.mem (installed).J ((installed).recsBase + 12 * i.val) A[i.val]) :
+      ∀ i : Fin B.length, Stored w y'.mem (installed).J ((installed).recsBase + 12 * i.val)
+        B[i.val] := hAB ▸ hA
+  exact ⟨y', run', tr hsegs stored, frame'⟩
 
 /-- **The admitted branch of the diagonal verifier.** Let the static region of `installed`, the
 input `inp` with the orbit tables of the selection `fixed` and then the window header, lie in
@@ -250,8 +247,9 @@ has extent at most `Rc`, the window records of the lanes of `idx` fit the window
 data fit the lane buffer and the end of the arena of the segments fits a word, then the gather
 `LocalDirectoryGather.code`, started on the admission's memory with the gather header in `hdrBase`
 and the layout number in `basePtr`, runs within `LocalDirectoryGather.totalTicks`, stores at
-`recsBase + 12 * i` the segments of the local job at the base and lane numbered `i`, with the
-claims `guessedClaims cA i`, and keeps the memory below the arc widths.
+`recsBase + 12 * i` the `i`-th of the issuer segments `orbitJobSegments` of the jobs of `idx`, the
+segments of the local job at the base and lane numbered `i` with the claims `guessedClaims cA i`,
+and keeps the memory below the arc widths.
 
 The theorem assumes these callee premises, passed through: the program, decision and network
 premises of `AdmissionAndDirectory.exec_packStaticRegion` (`generate`, `machine`, `power`,
@@ -336,19 +334,16 @@ theorem exec_admittedBranch {i t : Params} {extra per : ℕ}
                 DirectoryTape.width dir
                   ((arcNumber (T.outputBases (k + 1) (T.inputLanes r (k + 1))) _ r).symm ⟨a, h⟩)
               else 0
-            let seg (i : Fin (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r)) :=
-              let b := (finProdFinEquiv.symm i).1
-              let s := (BitString.equivFin r).symm (finProdFinEquiv.symm i).2
-              localJobSegments ⟨baseObjs lam b, lane b s⟩
-                (CompressorClaimRow.words (guessedClaims cA i)) (orbitHaloWords e lvl c (b, s))
-                (DirectoryTape.recvList (F idx) (b, s) dir)
+            let segs := orbitJobSegments e scalar fixed emit addr sel cmp family alu wV n tV p
+              st.pc origStartRow adviceV dst headLen R wc sz low clock mLit ν (paths idx).layouts
+              (baseObjs lam) c (F idx) dir (guessedClaims cA)
             (∀ b s win, some win ∈ (lane b s).windowParams →
               (installed).winBuf + 1 + (eFreeWindowParamsBin win).length ≤
                 (installed).laneBuf) →
             (∀ b s, (installed).laneBuf + (eLocalJobLane ⟨List.replicate
               (T.inputLanes r (k + 1) - r) false ++ List.ofFn s,
                 (lane b s).windowParams⟩).length ≤ (installed).recsBase) →
-            Fits w ((installed).arenaBase + ∑ i, LocalDirectoryGather.jobArena (seg i)) →
+            Fits w ((installed).arenaBase + (segs.map LocalDirectoryGather.jobArena).sum) →
             ∀ x : Data 48, x.mem = y.mem →
               x.regs LocalDirectoryGather.hdrBase = inp.topPtr + 25 →
               x.regs LocalDirectoryGather.basePtr = lam.val →
@@ -357,8 +352,8 @@ theorem exec_admittedBranch {i t : Params} {extra per : ℕ}
                     (packStaticRegion installed).wcfg (installed).prefBits.length
                     ((packStaticRegion installed).baseEntries lam) ((installed).halos lam)
                     ((installed).recvs lam) (fun b s => (lane b s).windowParams) wFn) ∧
-                (∀ j : Fin (T.outputBases (k + 1) (T.inputLanes r (k + 1)) * 2 ^ r),
-                  Stored w y'.mem (installed).J ((installed).recsBase + 12 * j.val) (seg j)) ∧
+                (∀ j : Fin segs.length, Stored w y'.mem (installed).J
+                  ((installed).recsBase + (12 : ℕ) * j.val) segs[j.val]) ∧
                 ∀ q < (installed).widthBase, y'.mem q = memAB q) := by
   intro memAB G cand outB deg c dir z hzMem hzRegs
   obtain ⟨zr, zm⟩ := z
@@ -387,7 +382,7 @@ theorem exec_admittedBranch {i t : Params} {extra per : ℕ}
     frame, fun idx hidx => ?_⟩
   obtain ⟨hLam, hWidth, hStart⟩ := adm idx hidx
   refine ⟨hLam.trans (VertexIteration.val_layoutNumber _).symm, ?_⟩
-  intro hExt lam lane wFn seg hWinCap hLaneCap hArena x hx hHdr hBase
+  intro hExt lam lane wFn segs hWinCap hLaneCap hArena x hx hHdr hBase
   obtain ⟨y', run', stored, frame'⟩ := exec_drawnGather T v e scalar inp Wd fixed baseObjs emit
     addr sel cmp family alu wV n tV p st dst origStartRow headLen R wc sz low clock mLit hRaw
     hRawEnd hMemFit hDig adviceV hfitW ν hLen hAddrs hVals hSpan hQuery hmLit hn hVert hRows hLit
