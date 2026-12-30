@@ -10,8 +10,6 @@ module
 public import CslibFrontier.Logics.SecondOrder.Horn
 public import CslibFrontier.Logics.FirstOrder.Ordered.Successor
 import Mathlib.Basic.Finite.Sigma
-import Mathlib.Basic.Finite.Sum
-import Mathlib.Logic.Equiv.Fin.Basic
 
 /-!
 # Guard elimination for SO∃-Horn sentences on successor structures
@@ -59,29 +57,7 @@ open FO.Ordered
 
 variable {L : Language}
 
-/-! ### Variable lifting and formula opening -/
-
-private def mapAtom {V₁ V₂ : Type} {arity₂ : V₂ → ℕ} (f : V₁ → V₂) {β : Type}
-    (a : Atom (arity₂ ∘ f) β) : Atom arity₂ β :=
-  ⟨f a.rel, a.args⟩
-
-private def mapClause {L' : Language} {V₁ V₂ : Type} {arity₂ : V₂ → ℕ} (f : V₁ → V₂)
-    (C : Clause L' (arity₂ ∘ f)) : Clause L' arity₂ where
-  width := C.width
-  guard := C.guard
-  body := C.body.map (mapAtom f)
-  head := C.head.map (mapAtom f)
-
-private theorem holds_mapClause {L' : Language} {M : Type*} [L'.Structure M]
-    {V₁ V₂ : Type} {arity₂ : V₂ → ℕ} (f : V₁ → V₂)
-    (C : Clause L' (arity₂ ∘ f)) (R : ∀ i, Set (Fin (arity₂ i) → M)) :
-    (mapClause f C).Holds R ↔ C.Holds (fun j => R (f j)) := by
-  refine forall_congr' fun v => imp_congr_right fun _ => imp_congr ?_ ?_
-  · change (∀ a ∈ C.body.map (mapAtom f), a.Holds R v) ↔ _
-    rw [List.forall_mem_map]
-    rfl
-  · change ((C.head.map (mapAtom f)).elim False fun a => a.Holds R v) ↔ _
-    cases C.head <;> rfl
+/-! ### Formula opening -/
 
 /-- Open the bound variables `Fin k` of a bounded formula into free variables `Fin (m + k)`. -/
 private def openFormula {L' : Language} {m k : ℕ} (φ : L'.BoundedFormula (Fin m) k) :
@@ -208,8 +184,8 @@ private noncomputable def auxClauses {m : ℕ} :
   | k, .imp φ₁ φ₂ =>
     let left : AuxVar φ₁ → AuxVar (.imp φ₁ φ₂) := Sum.inr ∘ Sum.inl
     let right : AuxVar φ₂ → AuxVar (.imp φ₁ φ₂) := Sum.inr ∘ Sum.inr
-    (auxClauses φ₁).map (mapClause left) ++
-      (auxClauses φ₂).map (mapClause right) ++
+    (auxClauses φ₁).map (Clause.mapRel left fun _ => rfl) ++
+      (auxClauses φ₂).map (Clause.mapRel right fun _ => rfl) ++
       [ { width := m + k
           guard := ⊤
           body := [⟨left (.inl false), id⟩]
@@ -226,7 +202,7 @@ private noncomputable def auxClauses {m : ℕ} :
     let N := m + k
     let child : AuxVar ψ → AuxVar (.all ψ) := Sum.inr ∘ Sum.inr
     let accVar : AuxVar (.all ψ) := .inr (.inl ())
-    (auxClauses ψ).map (mapClause child) ++
+    (auxClauses ψ).map (Clause.mapRel child fun _ => rfl) ++
       [ { width := N + 1
           guard := ⊤
           body := [⟨child (.inl false), id⟩]
@@ -330,9 +306,9 @@ private theorem holds_auxClauses_auxTarget :
   | _, .imp φ₁ φ₂ => by
     simp only [auxClauses, List.forall_mem_append, List.forall_mem_cons, List.not_mem_nil,
       IsEmpty.forall_iff, implies_true, and_true]
-    refine ⟨⟨List.forall_mem_map.mpr fun C hC => (holds_mapClause _ C _).mpr
+    refine ⟨⟨List.forall_mem_map.mpr fun C hC => (Clause.holds_mapRel _ (fun _ => rfl) C _).mpr
         (holds_auxClauses_auxTarget φ₁ C hC),
-      List.forall_mem_map.mpr fun C hC => (holds_mapClause _ C _).mpr
+      List.forall_mem_map.mpr fun C hC => (Clause.holds_mapRel _ (fun _ => rfl) C _).mpr
         (holds_auxClauses_auxTarget φ₂ C hC)⟩,
       fun w _ hb => ?_, fun w _ hb => ?_, fun w _ hb => ?_⟩
     · exact (evalSub_imp φ₁ φ₂ w).mpr fun hp => absurd hp (hb _ List.mem_cons_self)
@@ -345,7 +321,7 @@ private theorem holds_auxClauses_auxTarget :
     have heq : auxTarget (n := n) ψ = fun j => auxTarget (n := n) (.all ψ) (.inr (.inr j)) := by
       funext j
       cases j <;> rfl
-    refine ⟨List.forall_mem_map.mpr fun C hC => (holds_mapClause _ C _).mpr
+    refine ⟨List.forall_mem_map.mpr fun C hC => (Clause.holds_mapRel _ (fun _ => rfl) C _).mpr
         (heq ▸ holds_auxClauses_auxTarget ψ C hC),
       fun u _ hb => ?_, fun u hg hb z hz => ?_, fun u hg hb z hz => ?_, fun u hg hb => ?_⟩
     · exact mt (evalSub_all ψ (u ∘ Fin.castSucc)).mp fun hall =>
@@ -397,9 +373,11 @@ private theorem rootTarget_le_of_holds_auxClauses :
       IsEmpty.forall_iff, implies_true, and_true] at hR
     obtain ⟨⟨h₁, h₂⟩, hc₁, hc₂, hc₃⟩ := hR
     have ih₁ := rootTarget_le_of_holds_auxClauses φ₁ (R := fun v => R (.inr (.inl v))) fun C hC =>
-      (holds_mapClause (Sum.inr ∘ Sum.inl) C R).mp (by exact List.forall_mem_map.mp h₁ C hC)
+      (Clause.holds_mapRel (Sum.inr ∘ Sum.inl) (fun _ => rfl) C R).mp
+        (by exact List.forall_mem_map.mp h₁ C hC)
     have ih₂ := rootTarget_le_of_holds_auxClauses φ₂ (R := fun v => R (.inr (.inr v))) fun C hC =>
-      (holds_mapClause (Sum.inr ∘ Sum.inr) C R).mp (by exact List.forall_mem_map.mp h₂ C hC)
+      (Clause.holds_mapRel (Sum.inr ∘ Sum.inr) (fun _ => rfl) C R).mp
+        (by exact List.forall_mem_map.mp h₂ C hC)
     rintro (_ | _) w hw
     · rw [rootTarget, Set.mem_ofPred_eq, evalSub_imp, Classical.not_imp] at hw
       exact hc₃ w (Formula.realize_top.mpr trivial) (List.forall_mem_cons.mpr
@@ -414,7 +392,8 @@ private theorem rootTarget_le_of_holds_auxClauses :
       IsEmpty.forall_iff, implies_true, and_true] at hR
     obtain ⟨hψ, hneg, hbase, hstep, hmax⟩ := hR
     have ih := rootTarget_le_of_holds_auxClauses ψ (R := fun v => R (.inr (.inr v))) fun C hC =>
-      (holds_mapClause (Sum.inr ∘ Sum.inr) C R).mp (by exact List.forall_mem_map.mp hψ C hC)
+      (Clause.holds_mapRel (Sum.inr ∘ Sum.inr) (fun _ => rfl) C R).mp
+        (by exact List.forall_mem_map.mp hψ C hC)
     rintro (_ | _) w hw
     · obtain ⟨y, hy⟩ := not_forall.mp (mt (evalSub_all ψ w).mpr hw)
       rw [← Fin.snoc_comp_castSucc (a := y) (f := w)]
@@ -457,13 +436,15 @@ private noncomputable def elimClauseAt (Φ : Sentence (language (succLanguage L)
     (idx : Fin Φ.clauses.length) : Clause (language (succLanguage L)) (elimArity Φ) where
   width := (Φ.clauses.get idx).width
   guard := ⊤
-  body := ⟨.inr ⟨idx, .inl true⟩, id⟩ :: (Φ.clauses.get idx).body.map (mapAtom Sum.inl)
-  head := (Φ.clauses.get idx).head.map (mapAtom Sum.inl)
+  body := ⟨.inr ⟨idx, .inl true⟩, id⟩ ::
+    (Φ.clauses.get idx).body.map (Atom.mapRel Sum.inl fun _ => rfl)
+  head := (Φ.clauses.get idx).head.map (Atom.mapRel Sum.inl fun _ => rfl)
 
 private noncomputable def elimClausesList (Φ : Sentence (language (succLanguage L))) :
     List (Clause (language (succLanguage L)) (elimArity Φ)) :=
   (List.finRange Φ.clauses.length).flatMap fun idx =>
-    (auxClauses (Φ.clauses.get idx).guard).map (mapClause fun v => .inr ⟨idx, v⟩) ++
+    (auxClauses (Φ.clauses.get idx).guard).map
+        (Clause.mapRel (fun v => .inr ⟨idx, v⟩) fun _ => rfl) ++
       [elimClauseAt Φ idx]
 
 /-- Eliminate quantifiers from all guards of an SO∃-Horn sentence over
@@ -480,7 +461,8 @@ private theorem mem_elimClausesList {Φ : Sentence (language (succLanguage L))}
     C ∈ elimClausesList Φ ↔
       ∃ idx : Fin Φ.clauses.length,
         (∃ D ∈ auxClauses (Φ.clauses.get idx).guard,
-          mapClause (fun v => .inr ⟨idx, v⟩) D = C) ∨ C = elimClauseAt Φ idx := by
+          Clause.mapRel (fun v => .inr ⟨idx, v⟩) (fun _ => rfl) D = C) ∨
+          C = elimClauseAt Φ idx := by
   simp only [elimClausesList, List.mem_flatMap, List.mem_finRange, true_and, List.mem_append,
     List.mem_singleton]
   exact exists_congr fun _ => or_congr List.mem_map Iff.rfl
@@ -496,7 +478,8 @@ private theorem holds_elimClauseAt {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin 
   have hhead (w : Fin (Φ.clauses.get idx).width → Fin n) :
       ((elimClauseAt Φ idx).head.elim False fun a => a.Holds R w) ↔
         (Φ.clauses.get idx).head.elim False (fun a => a.Holds (fun i => R (.inl i)) w) := by
-    change ((Φ.clauses.get idx).head.map (mapAtom (arity₂ := elimArity Φ) Sum.inl)).elim False
+    change ((Φ.clauses.get idx).head.map
+      (Atom.mapRel (arity₂ := elimArity Φ) Sum.inl fun _ => rfl)).elim False
       (fun a => a.Holds R w) ↔ _
     cases (Φ.clauses.get idx).head <;> rfl
   refine ⟨fun hcl w hw hb => (hhead w).mp (hcl w (Formula.realize_top.mpr trivial) ?_),
@@ -525,7 +508,7 @@ theorem realize_elimGuards {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
     obtain ⟨idx, rfl⟩ := List.mem_iff_get.mp hC
     have haux : ∀ D ∈ auxClauses (Φ.clauses.get idx).guard,
         D.Holds (fun v => R' (.inr ⟨idx, v⟩)) := fun D hD =>
-      (holds_mapClause (fun v => Sum.inr ⟨idx, v⟩) D R').mp
+      (Clause.holds_mapRel (fun v => Sum.inr ⟨idx, v⟩) (fun _ => rfl) D R').mp
         (hR' _ (mem_elimClausesList.mpr ⟨idx, .inl ⟨D, hD, rfl⟩⟩))
     have hroot := rootTarget_le_of_holds_auxClauses (Φ.clauses.get idx).guard haux true
     intro w hg hb
@@ -537,7 +520,7 @@ theorem realize_elimGuards {n : ℕ} [Fact (2 ≤ n)] [L.Structure (Fin n)]
       | .inr ⟨idx, v⟩ => auxTarget (n := n) (Φ.clauses.get idx).guard v
     refine ⟨R', fun C hC => ?_⟩
     obtain ⟨idx, ⟨D, hD, rfl⟩ | rfl⟩ := mem_elimClausesList.mp hC
-    · exact (holds_mapClause (fun v => Sum.inr ⟨idx, v⟩) D R').mpr
+    · exact (Clause.holds_mapRel (fun v => Sum.inr ⟨idx, v⟩) (fun _ => rfl) D R').mpr
         (holds_auxClauses_auxTarget (Φ.clauses.get idx).guard D hD)
     · exact (holds_elimClauseAt Φ idx R').mpr fun w hroot =>
         hR _ (List.get_mem _ _) w ((evalSub_zero (Φ.clauses.get idx).guard w).mp hroot)

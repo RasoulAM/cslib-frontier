@@ -39,10 +39,14 @@ into ordinary existential second-order logic and preserves truth.
   Grädel's quantifier-free restriction.
 * `Cslib.Logic.ESO.Horn.Sentence.consequence`, `Cslib.Logic.ESO.Horn.Sentence.leastModel`: the
   immediate-consequence operator of the definite clauses and its least fixed point.
+* `Cslib.Logic.ESO.Horn.Atom.mapRel`, `Cslib.Logic.ESO.Horn.Clause.mapRel`: arity-preserving
+  relation-variable renaming on atoms and clauses.
 * `Cslib.Logic.ESO.Horn.Sentence.mapGuards`, `Cslib.Logic.ESO.Horn.Sentence.toESO`: guard
   translation and the existential second-order sentence with the same meaning.
 
 ## Main results
+
+* `Cslib.Logic.ESO.Horn.Clause.holds_mapRel`: truth preservation under relation-variable renaming.
 
 * `Cslib.Logic.ESO.Horn.Sentence.realize_iff_leastModel`: truth is decided by the least model.
 * `Cslib.Logic.ESO.Horn.Sentence.closed_iff_consequence_le`: closed relations are exactly the
@@ -89,6 +93,13 @@ def Atom.Holds {β : Type} (a : Atom arity β) (R : ∀ i, Set (Fin (arity i) �
 theorem Atom.Holds.mono {β : Type} {a : Atom arity β} {R S : ∀ i, Set (Fin (arity i) → M)}
     (hRS : R ≤ S) {v : β → M} (h : a.Holds R v) : a.Holds S v :=
   hRS a.rel h
+
+/-- Rename the relation variable of an atom along an arity-preserving map `f : V₁ → V₂`. -/
+@[expose]
+def Atom.mapRel {V₁ V₂ : Type} {arity₁ : V₁ → ℕ} {arity₂ : V₂ → ℕ}
+    (f : V₁ → V₂) (hf : ∀ v, arity₂ (f v) = arity₁ v) {β : Type}
+    (a : Atom arity₁ β) : Atom arity₂ β :=
+  ⟨f a.rel, a.args ∘ Fin.cast (hf a.rel)⟩
 
 /-- A guarded Horn clause `∀ x̄, guard ∧ body → head`. Its variables are `Fin width`. The guard is
 a base-vocabulary formula; the head is one atom (a definite clause) or `⊥` (a goal clause). -/
@@ -144,6 +155,29 @@ theorem Clause.holds_mapGuard [L.Structure M] [L'.Structure M]
     (C : Clause L arity) (R : ∀ i, Set (Fin (arity i) → M)) :
     (C.mapGuard f).Holds R ↔ C.Holds R :=
   forall_congr' fun v => imp_congr_left (hf C.guard v)
+
+/-- Rename the relation variables of a clause along an arity-preserving map `f : V₁ → V₂`. -/
+@[expose]
+def Clause.mapRel {V₁ V₂ : Type} {arity₁ : V₁ → ℕ} {arity₂ : V₂ → ℕ}
+    (f : V₁ → V₂) (hf : ∀ v, arity₂ (f v) = arity₁ v)
+    (C : Clause L arity₁) : Clause L arity₂ where
+  width := C.width
+  guard := C.guard
+  body := C.body.map (Atom.mapRel f hf)
+  head := C.head.map (Atom.mapRel f hf)
+
+/-- Pulling relations back along an arity-preserving map `f : V₁ → V₂` preserves clause truth. -/
+theorem Clause.holds_mapRel [L.Structure M] {V₁ V₂ : Type} {arity₁ : V₁ → ℕ} {arity₂ : V₂ → ℕ}
+    (f : V₁ → V₂) (hf : ∀ v, arity₂ (f v) = arity₁ v)
+    (C : Clause L arity₁) (R : ∀ i, Set (Fin (arity₂ i) → M)) :
+    (C.mapRel f hf).Holds R ↔
+      C.Holds fun j => {x | x ∘ Fin.cast (hf j) ∈ R (f j)} := by
+  refine forall_congr' fun v => imp_congr_right fun _ => imp_congr ?_ ?_
+  · change (∀ a ∈ C.body.map (Atom.mapRel f hf), a.Holds R v) ↔ _
+    rw [List.forall_mem_map]
+    rfl
+  · change ((C.head.map (Atom.mapRel f hf)).elim False fun a => a.Holds R v) ↔ _
+    cases C.head <;> rfl
 
 /-! ### Sentences -/
 
