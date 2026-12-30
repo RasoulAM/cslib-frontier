@@ -7,7 +7,7 @@ Authors: Win Wang
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.PRAM.TableBatch
+public import CslibFrontier.Computability.PRAM.TableScatter
 
 /-!
 # Placing a table trace inside a larger program

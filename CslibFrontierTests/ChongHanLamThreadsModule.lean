@@ -7,6 +7,7 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Algorithms.PRAM.ComponentLabeling.DyadicTables
 import CslibFrontier.Algorithms.PRAM.ComponentLabeling.ThreadTables
 import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
@@ -23,6 +24,14 @@ open Cslib.Algorithms.ChongHanLam Cslib.Multigraph Equiv
 example : reach 4 1 = 2 := by decide
 
 example : cap 2 1 = 1 := by decide
+
+-- A single report suffices when preprocessing leaves at most one usable edge,
+-- whether there are many parallel records or many isolated vertices.
+example : Dyadic.height 2 1000 = 0 ∧ Dyadic.height 1000 1 = 0 := by decide
+
+-- At four vertices the root can hold all three neighbors. At five it needs
+-- a larger capacity if four edges are present.
+example : Dyadic.height 4 4 = 1 ∧ Dyadic.height 5 4 = 2 := by decide
 
 -- A phase of a thread unfolds to one step on the lists before it.
 example {V E W : Type*} [LinearOrder W] (ends : E → Sym2 V) (w : E → W) (S : Finset E)
@@ -147,6 +156,18 @@ example : IsEntries (fun _ : Unit => s((), ())) (fun _ : Bool => ()) (fun _ : Bo
 section PhaseTables
 
 open Cslib.PRAM.ComponentLabeling Cslib.PRAM.ComponentLabeling.ListPhase
+
+-- With only slot zero enabled, the sentinel need only exceed that slot's weight.
+-- The disabled parallel edge can have weight equal to the sentinel.
+example : DyadicTables.Graph (fun _ : Fin 2 => s((0 : Fin 2), 1))
+    (fun _ => 0) (fun _ => 1) {0} 1 id where
+  endpoints _ := rfl
+  injective := Fin.val_injective
+  below := by decide
+  loopless := by decide
+  simple := by
+    rw [Finset.coe_singleton]
+    exact Set.injOn_singleton ..
 
 /-- One edge between the vertices `0` and `1`. -/
 private abbrev oneEnds : Fin 1 → Sym2 (Fin 2) := fun _ => s(0, 1)

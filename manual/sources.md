@@ -3740,6 +3740,13 @@ Both traces are original implementations of the table recurrences.
 [ThreadTables.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/ThreadTables.lean) iterates the phase on tables given the earlier reports and reads the output, which is the report at the last phase.
 It uses `(c + 1) ^ 2` in place of `c ^ 2` for the length test, a power of two for the bounds `c = 2 ^ k - 1` of a thread.
 This can change individual reports while retaining the guarantee that the reports are Borůvka stages.
+[Dyadic.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Dyadic.lean) gives an original variant of the threads in §§3–5.
+A binary tree shares each parent’s lists between its two children.
+Each child uses the prefix of reports required for its own interval.
+[Schedule.lean](../CslibFrontier/Algorithms/PRAM/ComponentLabeling/Overlap/Schedule.lean) runs one workspace per non-root level and records the latest report number for each edge.
+The trace starts with the lists of a simple graph whose edge numbers give weight ranks.
+Once the report count suffices for each component, the nonzero entries mark the minimum spanning forest.
+This schedule has its own deadlines and does not reproduce the supersteps in §3.2.
 Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, and the time and processor bounds of §6.
 Cited in [SpanningForestAndPRAM.lean](../CslibFrontier/Computability/Circuit/Boolean/UniformNC/SpanningForestAndPRAM.lean) as context for the intermediate `O(log n)`-round parallel pointer-jumping forest-flattening step (Chong–Han–Lam's `O(log n)`-time `EREW` PRAM optimal MST algorithm is not formalized there).
 
