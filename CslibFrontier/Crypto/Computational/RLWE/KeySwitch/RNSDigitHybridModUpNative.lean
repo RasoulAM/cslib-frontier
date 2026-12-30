@@ -84,7 +84,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsModDownFromAuxResidues_eq`: exact equivalence under
   `d ≠ 0 → Nat.Coprime B.Q B_aux.Q` and `d ≠ 0 → ¬ B.Q ∣ t → Nat.Coprime t B_aux.Q`.
 * `Cslib.Crypto.RLWE.rnsBlockModUpExactResidues_eq`: exact equivalence under
-  `d ≠ 0 → (1 < dnum ∨ 0 < k_aux) → Nat.Coprime (π.blockMod B j) m_sk`.
+  `d ≠ 0 → (1 < dnum ∨ ¬ B_aux.Q ∣ π.blockMod B j) → Nat.Coprime (π.blockMod B j) m_sk`.
 * `Cslib.Crypto.RLWE.rnsBlockHybridModUpKeySwitchWithResidues_eq`,
   `Cslib.Crypto.RLWE.rnsBlockHybridModUpExactKeySwitchResidues_eq`,
   `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastKeySwitchResidues_eq`,
@@ -92,7 +92,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastAutomorphKeySwitchResidues_eq`: exact equivalences
   including the fail-closed `¬ Nat.Coprime t B.Q` zero branch, under
   `hcop_BP : d ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime B.Q B_aux.Q`,
-  `hcop_tP : d ≠ 0 → k ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t B_aux.Q`, and (for `Exact`)
+  `hcop_tP : d ≠ 0 → k ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t B_aux.Q` (both additionally guarded
+  by `dnum ≠ 0 →` on `rnsBlockHybridModUpKeySwitchWithResidues_eq`), and (for `Exact`)
   `hcop_sk : d ≠ 0 → Nat.Coprime t B.Q → (1 < dnum ∨ 0 < k_aux) →`
   `∀ j, Nat.Coprime (π.blockMod B j) m_sk`.
 * `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockDigitLimbResidues`,
@@ -179,12 +180,13 @@ modulo `m_sk`. -/
   let u_sh := (subQs.zip u_limbs).map fun (q, limb) => limb.map fun x => (x + sh) % q
   let r_sh := u_sk_j.map fun x => (x + sh) % m_sk
   let qj_inv := BinaryGcd.modInv Q_j m_sk
+  let cols_α := (List.range d).map fun r =>
+    let col := u_sh.map fun limb => limb.getD r 0
+    let b_sk := fastBconvResidues subQs col m_sk
+    let diff := (b_sk + m_sk - r_sh.getD r 0) % m_sk
+    (col, diff * qj_inv % m_sk)
   let extAt (p : ℕ) : List ℕ :=
-    (List.range d).map fun r =>
-      let col := u_sh.map fun limb => limb.getD r 0
-      let b_sk := fastBconvResidues subQs col m_sk
-      let diff := (b_sk + m_sk - r_sh.getD r 0) % m_sk
-      let α_sk := diff * qj_inv % m_sk
+    cols_α.map fun (col, α_sk) =>
       let b_p := fastBconvResidues subQs col p
       let sub := α_sk * (Q_j % p) % p
       let corr := (b_p + p - sub) % p
@@ -344,12 +346,12 @@ theorem rnsModDownFromAuxResidues_eq {k k_aux d : ℕ} (B : RNSBasis k) (B_aux :
       bgvRNSModDownPolyResidues_eq B (hcop_BP hd0) (fun _ => hcop_t hd0) p_B _]
     simp [rnsModDownFromAux, rnsPolyResidues, materializePoly_eq]
 
-private theorem rnsBlockModUpExact_alpha_mul {k dnum d : ℕ} (k_aux : ℕ)
+private theorem rnsBlockModUpExact_alpha_mul {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (m_sk : ℕ)
     (limbs : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (u_sk : Fin dnum → Negacyclic (ZMod m_sk) d) (j : Fin dnum)
-    (hcop_sk : d ≠ 0 → (1 < dnum ∨ 0 < k_aux) → Nat.Coprime (π.blockMod B j) m_sk)
-    (p : ℕ) (hp_dvd : ¬ (1 < dnum ∨ 0 < k_aux) → p ∣ π.blockMod B j) (r : Fin d)
+    (p : ℕ) (hcop_p : d ≠ 0 → ¬ p ∣ π.blockMod B j → Nat.Coprime (π.blockMod B j) m_sk)
+    (r : Fin d)
     (hcol : (List.ofFn fun l => polyResidues (rnsBlockDigitLimb π B limbs j l +
         castPoly (q := (π.blockSubBasis B j).q l)
           (Negacyclic.ofCoeffs fun _ => (((π.blockSubBasis B j).Q - 1) / 2 : ℕ))).coeffs).map
@@ -373,8 +375,9 @@ private theorem rnsBlockModUpExact_alpha_mul {k dnum d : ℕ} (k_aux : ℕ)
         (Q_j : ZMod p) := by
   intro B_j Q_j sh u_limbs u_sh r_sh qj_inv col α_sk
   have hQ_j : Q_j = π.blockMod B j := π.blockSubBasis_Q B j
-  by_cases hcond : 1 < dnum ∨ 0 < k_aux
-  · have hcop := hQ_j ▸ hcop_sk (Nat.ne_of_gt r.pos) hcond
+  by_cases hdvd : p ∣ Q_j
+  · simp only [(ZMod.natCast_eq_zero_iff Q_j p).mpr hdvd, mul_zero]
+  · have hcop := hQ_j ▸ hcop_p (Nat.ne_of_gt r.pos) (hQ_j ▸ hdvd)
     have hms_pos : 0 < m_sk := Nat.pos_of_ne_zero fun h0 =>
       (hQ_j ▸ π.one_lt_blockMod B j).ne' (by simpa [Nat.Coprime, h0] using hcop)
     have : NeZero m_sk := ⟨hms_pos.ne'⟩
@@ -385,14 +388,12 @@ private theorem rnsBlockModUpExact_alpha_mul {k dnum d : ℕ} (k_aux : ℕ)
     dsimp only [α_sk, col, qj_inv]
     rw [hcol, fastBconvResidues_eq B_j _ m_sk, hrsk, ← ZMod.val_sub_eq_mod,
       BinaryGcd.modInv_eq_zmod_inv_val hms_pos hcop, ← ZMod.val_mul]
-  · simp only [(ZMod.natCast_eq_zero_iff Q_j p).mpr (hQ_j ▸ hp_dvd hcond), mul_zero]
 
-private theorem rnsBlockModUpExact_extAt_eq {k dnum d : ℕ} (k_aux : ℕ)
+private theorem rnsBlockModUpExact_extAt_eq {k dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (m_sk : ℕ)
     (limbs : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
-    (u_sk : Fin dnum → Negacyclic (ZMod m_sk) d) (j : Fin dnum)
-    (hcop_sk : d ≠ 0 → (1 < dnum ∨ 0 < k_aux) → Nat.Coprime (π.blockMod B j) m_sk)
-    (p : ℕ) [NeZero p] (hp_dvd : ¬ (1 < dnum ∨ 0 < k_aux) → p ∣ π.blockMod B j) :
+    (u_sk : Fin dnum → Negacyclic (ZMod m_sk) d) (j : Fin dnum) (p : ℕ) [NeZero p]
+    (hcop_p : d ≠ 0 → ¬ p ∣ π.blockMod B j → Nat.Coprime (π.blockMod B j) m_sk) :
     let B_j := π.blockSubBasis B j
     let Q_j := B_j.Q
     let sh := (Q_j - 1) / 2
@@ -424,7 +425,7 @@ private theorem rnsBlockModUpExact_extAt_eq {k dnum d : ℕ} (k_aux : ℕ)
       List.ofFn fun l => ((u_limbs l).coeffs r + (sh : ZMod (B_j.q l))).val := by
     rw [List.map_ofFn]
     exact congrArg List.ofFn <| funext fun l => by simp [polyResidues, castPoly]
-  have hα_mul := rnsBlockModUpExact_alpha_mul k_aux π B m_sk limbs u_sk j hcop_sk p hp_dvd r hcol
+  have hα_mul := rnsBlockModUpExact_alpha_mul π B m_sk limbs u_sk j p hcop_p r hcol
   dsimp only at hα_mul ⊢
   rw [show fastBconvResidues (List.ofFn B_j.q) (u_sh.map fun limb => limb.getD r.val 0) p =
         (fastBconv B_j (fun l => (u_limbs l).coeffs r + (sh : ZMod (B_j.q l))) p).val by
@@ -439,12 +440,13 @@ private theorem rnsBlockModUpExact_extAt_eq {k dnum d : ℕ} (k_aux : ℕ)
     Int.coe_castRingHom, Int.cast_natCast, Negacyclic.coeffs_add, Pi.add_apply]
 
 /-- `rnsBlockModUpExactResidues` agrees with `rnsBlockModUpExact` on canonical residue tables
-under `d ≠ 0 → (1 < dnum ∨ 0 < k_aux) → Nat.Coprime (π.blockMod B j) m_sk`. -/
+under `d ≠ 0 → (1 < dnum ∨ ¬ B_aux.Q ∣ π.blockMod B j) → Nat.Coprime (π.blockMod B j) m_sk`. -/
 theorem rnsBlockModUpExactResidues_eq {k k_aux dnum d : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk : ℕ)
     (limbs : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (u_sk : Fin dnum → Negacyclic (ZMod m_sk) d) (j : Fin dnum)
-    (hcop_sk : d ≠ 0 → (1 < dnum ∨ 0 < k_aux) → Nat.Coprime (π.blockMod B j) m_sk) :
+    (hcop_sk : d ≠ 0 → (1 < dnum ∨ ¬ B_aux.Q ∣ π.blockMod B j) →
+      Nat.Coprime (π.blockMod B j) m_sk) :
     rnsBlockModUpExactResidues d (List.ofFn B.q) (List.ofFn B_aux.q)
         (rnsBlockAssignResidues π) m_sk (rnsPolyResidues B limbs)
         (polyResidues (u_sk j).coeffs) j.val =
@@ -469,8 +471,10 @@ theorem rnsBlockModUpExactResidues_eq {k k_aux dnum d : ℕ} (π : RNSBlockParti
       dsimp only [Function.comp_apply, Negacyclic.coeffs_add, Pi.add_apply, castPoly,
         coeffs_mapPoly, Int.coe_castRingHom, shP, Negacyclic.coeffs_ofCoeffs, Int.cast_natCast]
       rw [ZMod.val_add, Int.cast_natCast, ZMod.val_natCast, Nat.add_mod_mod]
-  have hdvd_of_not : ¬ (1 < dnum ∨ 0 < k_aux) → ∀ i : Fin k, B.q i ∣ π.blockMod B j := by
-    intro hcond i
+  have hdvd_B (i : Fin k) (hd : d ≠ 0) (hnd : ¬ B.q i ∣ π.blockMod B j) :
+      Nat.Coprime (π.blockMod B j) m_sk := by
+    refine hcop_sk hd (Or.inl ?_)
+    by_contra hle
     have hpos : 0 < dnum := j.pos
     have hmem : i ∈ π.blockList j := by
       simp [RNSBlockPartition.blockList, Fin.ext (show (π.assign i).val = j.val by omega)]
@@ -478,9 +482,9 @@ theorem rnsBlockModUpExactResidues_eq {k k_aux dnum d : ℕ} (π : RNSBlockParti
     have hq_eq : B_j.q ⟨l, hlt⟩ = B.q i := by
       change B.q (π.blockList j)[l] = B.q i
       rw [hl]
-    exact hQ_j ▸ hq_eq ▸ B_j.q_dvd_Q ⟨l, hlt⟩
+    exact hnd (hQ_j ▸ hq_eq ▸ B_j.q_dvd_Q ⟨l, hlt⟩)
   have hext {m : ℕ} (C : RNSBasis m)
-      (hp : ∀ i : Fin m, ¬ (1 < dnum ∨ 0 < k_aux) → C.q i ∣ π.blockMod B j) :
+      (hp : ∀ i : Fin m, d ≠ 0 → ¬ C.q i ∣ π.blockMod B j → Nat.Coprime (π.blockMod B j) m_sk) :
       (List.ofFn C.q).map (fun p => (List.range d).map fun r =>
         let col := (List.ofFn fun l => polyResidues
           (rnsBlockDigitLimb π B limbs j l + castPoly (q := B_j.q l) shP).coeffs).map
@@ -495,13 +499,15 @@ theorem rnsBlockModUpExactResidues_eq {k k_aux dnum d : ℕ} (π : RNSBlockParti
           (u_sk j + castPoly shP) (C.q i) - castPoly shP := by
     rw [rnsPolyResidues, List.map_ofFn]
     exact congrArg List.ofFn <| funext fun i =>
-      @rnsBlockModUpExact_extAt_eq k dnum d k_aux π B m_sk limbs u_sk j hcop_sk (C.q i)
+      @rnsBlockModUpExact_extAt_eq k dnum d π B m_sk limbs u_sk j (C.q i)
         ⟨C.q_ne_zero i⟩ (hp i)
   dsimp only [rnsBlockModUpExactResidues, rnsBlockModUpExact]
   rw [rnsBlockSubModsResidues_eq π B j, List.prod_ofFn, show (∏ i, B_j.q i) = Q_j from rfl,
     rnsBlockDigitLimbResidues_eq π B limbs j, hu_sh]
-  simp only [← hQ_j, materializePoly_eq]
-  exact Prod.ext (hext B fun i h => hdvd_of_not h i) (hext B_aux fun r h => absurd (Or.inr r.pos) h)
+  simp only [← hQ_j, materializePoly_eq, List.map_map, Function.comp_def]
+  exact Prod.ext (hext B hdvd_B)
+    (hext B_aux fun r hd hnd =>
+      hcop_sk hd (Or.inr fun hdvd => hnd (dvd_trans (B_aux.q_dvd_Q r) hdvd)))
 
 /-- `rnsBlockModUpFastResidues` agrees unconditionally with `rnsBlockModUpFast` on canonical
 residue tables for all `k, k_aux, dnum, d : ℕ`. -/
@@ -591,12 +597,37 @@ private theorem rnsPolyResidues_zero_map {k : ℕ} (B : RNSBasis k) (d : ℕ) :
   rw [List.map_ofFn, rnsPolyResidues]
   exact congrArg List.ofFn <| funext fun _ => polyResidues_zero.symm
 
+private theorem rnsModDownFromAuxResidues_zero {k k_aux d : ℕ}
+    (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ) :
+    rnsModDownFromAuxResidues d (List.ofFn B.q) (List.ofFn B_aux.q) t
+        (rnsPolyResidues (d := d) B (fun _ => 0))
+        (rnsPolyResidues (d := d) B_aux (fun _ => 0)) =
+      rnsPolyResidues (d := d) B (rnsModDownFromAux B B_aux t (fun _ => 0) (fun _ => 0)) := by
+  have : NeZero B_aux.Q := ⟨B_aux.Q_ne_zero⟩
+  have hδ0 : valMinAbsResidue B_aux.Q 0 = 0 := by
+    simpa only [ZMod.val_zero, ZMod.valMinAbs_zero] using valMinAbsResidue_val (0 : ZMod B_aux.Q)
+  have hzeroL : ∀ n, (List.replicate n 0).zip (List.replicate n 0) = List.replicate n (0, 0) :=
+    fun n => by induction n with | zero => rfl | succ n ih => simp [List.replicate_succ, ih]
+  have h0 : (rnsPolyEquiv B_aux d).symm (fun _ => 0) = 0 := map_zero _
+  rw [rnsModDownFromAuxResidues, rnsPolyResidues, rnsPolyResidues,
+    rnsDecodePoly_eq B_aux (fun _ => 0), List.prod_ofFn, ← RNSBasis.Q]
+  simp only [bgvRNSModDownPolyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn,
+    rnsModDownFromAux, materializePoly_eq, bgvRNSModDownPoly, bgvRNSModDown, bgvRNSModDownDelta,
+    h0, Negacyclic.coeffs_zero, Pi.zero_apply, neg_zero, zero_mul, ZMod.valMinAbs_zero,
+    Int.cast_zero, mul_zero, add_zero, rnsPolyResidues, polyResidues_zero]
+  refine congrArg List.ofFn (funext fun i => ?_)
+  simp only [Function.comp_apply, hzeroL, List.map_replicate, Nat.zero_mod, Nat.sub_zero,
+    Nat.mod_self, Nat.zero_mul, hδ0, mul_zero, add_zero, Nat.cast_zero, Int.zero_emod,
+    Int.toNat_zero]
+  exact polyResidues_zero.symm
+
 /-- `rnsBlockHybridModUpKeySwitchWithResidues` agrees with `rnsBlockHybridModUpKeySwitchWith` on
-canonical residue tables, including the fail-closed `¬ Nat.Coprime t B.Q` zero branch. -/
+canonical residue tables, including the fail-closed `¬ Nat.Coprime t B.Q` zero branch and the
+unconditional `dnum = 0` case (`hcop_BP` and `hcop_tP` gated on `dnum ≠ 0 →`). -/
 theorem rnsBlockHybridModUpKeySwitchWithResidues_eq {k k_aux dnum d : ℕ}
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
-    (hcop_BP : d ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime B.Q B_aux.Q)
-    (hcop_tP : d ≠ 0 → k ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t B_aux.Q)
+    (hcop_BP : d ≠ 0 → dnum ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime B.Q B_aux.Q)
+    (hcop_tP : d ≠ 0 → k ≠ 0 → dnum ≠ 0 → Nat.Coprime t B.Q → Nat.Coprime t B_aux.Q)
     (ext : Fin dnum → (∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) ×
       (∀ r : Fin k_aux, Negacyclic (ZMod (B_aux.q r)) d))
     (ksk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
@@ -622,16 +653,24 @@ theorem rnsBlockHybridModUpKeySwitchWithResidues_eq {k k_aux dnum d : ℕ}
     have hm_A := rnsAccumNegInner_eq B_aux (fun j => (ext j).2) (fun j r => (ksk_aux j r).mask)
     have hb_B := rnsAccumNegInner_eq B (fun j => (ext j).1) (fun j i => (ksk_B j i).body)
     have hb_A := rnsAccumNegInner_eq B_aux (fun j => (ext j).2) (fun j r => (ksk_aux j r).body)
-    have hcop_t' : d ≠ 0 → ¬ B.Q ∣ t → Nat.Coprime t B_aux.Q := fun hd _ => hcop_tP hd hk0 hcop
     dsimp only [rnsBlockHybridModUpKeySwitchWithResidues, rnsBlockHybridModUpKeySwitchWith]
     rw [hgcd, ite_eq_left hcop]
     simp only [↓reduceIte, List.map_ofFn, Function.comp_def, rnsCtResidues]
-    rw [hm_B, hm_A, hb_B, hb_A,
-      rnsModDownFromAuxResidues_eq B B_aux t (fun hd => hcop_BP hd hcop) hcop_t',
-      rnsModDownFromAuxResidues_eq B B_aux t (fun hd => hcop_BP hd hcop) hcop_t']
-    simp only [rnsPolyResidues]
-    rw [rnsPolyAddResidues_eq B]
-    simp [materializeCiphertext_eq]
+    rw [hm_B, hm_A, hb_B, hb_A]
+    by_cases hdnum0 : dnum = 0
+    · subst hdnum0
+      simp only [Finset.univ_eq_empty, Finset.sum_empty, neg_zero, materializePoly_eq]
+      rw [rnsModDownFromAuxResidues_zero B B_aux t]
+      simp only [rnsPolyResidues]
+      rw [rnsPolyAddResidues_eq B]
+      simp [materializeCiphertext_eq]
+    · have hcop_t' : d ≠ 0 → ¬ B.Q ∣ t → Nat.Coprime t B_aux.Q :=
+        fun hd _ => hcop_tP hd hk0 hdnum0 hcop
+      rw [rnsModDownFromAuxResidues_eq B B_aux t (fun hd => hcop_BP hd hdnum0 hcop) hcop_t',
+        rnsModDownFromAuxResidues_eq B B_aux t (fun hd => hcop_BP hd hdnum0 hcop) hcop_t']
+      simp only [rnsPolyResidues]
+      rw [rnsPolyAddResidues_eq B]
+      simp [materializeCiphertext_eq]
   · dsimp only [rnsBlockHybridModUpKeySwitchWithResidues, rnsBlockHybridModUpKeySwitchWith]
     rw [rnsBasis_gcd_beq_false B t hcop, ite_eq_right hcop]
     simp only [Bool.false_eq_true, ↓reduceIte, rnsPolyResidues_zero_map B d, rnsCtResidues,
@@ -672,10 +711,12 @@ theorem rnsBlockHybridModUpExactKeySwitchResidues_eq {k k_aux dnum d : ℕ}
       refine congrArg List.ofFn <| funext fun j => ?_
       rw [List.getD_ofFn_of_lt (fun l => polyResidues (u_sk l).coeffs) j.isLt []]
       exact rnsBlockModUpExactResidues_eq π B B_aux m_sk (fun i => (ct_B i).mask) u_sk j
-        (fun hd hcond => hcop_sk hd hcop hcond j)
+        (fun hd hcond => hcop_sk hd hcop (hcond.imp id fun hnd =>
+          Nat.pos_of_ne_zero fun hk0 => hnd (by subst hk0; simp [RNSBasis.Q])) j)
     dsimp only [rnsBlockHybridModUpExactKeySwitchResidues, rnsBlockHybridModUpExactKeySwitch]
     rw [hext, List.map_ofFn, List.map_ofFn]
-    exact rnsBlockHybridModUpKeySwitchWithResidues_eq B B_aux t hcop_BP hcop_tP _ ksk_B ksk_aux ct_B
+    exact rnsBlockHybridModUpKeySwitchWithResidues_eq B B_aux t
+      (fun hd _ => hcop_BP hd) (fun hd hk _ => hcop_tP hd hk) _ ksk_B ksk_aux ct_B
   · dsimp only [rnsBlockHybridModUpExactKeySwitchResidues, rnsBlockHybridModUpKeySwitchWithResidues,
       rnsBlockHybridModUpExactKeySwitch, rnsBlockHybridModUpKeySwitchWith]
     rw [rnsBasis_gcd_beq_false B t hcop, ite_eq_right hcop]
@@ -709,7 +750,8 @@ theorem rnsBlockHybridModUpFastKeySwitchResidues_eq {k k_aux dnum d : ℕ}
       rnsBlockModUpFastResidues_eq π B B_aux (fun i => (ct_B i).mask) j
   dsimp only [rnsBlockHybridModUpFastKeySwitchResidues, rnsBlockHybridModUpFastKeySwitch]
   rw [hext, List.map_ofFn, List.map_ofFn]
-  exact rnsBlockHybridModUpKeySwitchWithResidues_eq B B_aux t hcop_BP hcop_tP _ ksk_B ksk_aux ct_B
+  exact rnsBlockHybridModUpKeySwitchWithResidues_eq B B_aux t
+    (fun hd _ => hcop_BP hd) (fun hd hk _ => hcop_tP hd hk) _ ksk_B ksk_aux ct_B
 
 /-- `rnsBlockHybridModUpFastRelinResidues` agrees with `rnsBlockHybridModUpFastRelin` on canonical
 residue tables, including the fail-closed `¬ Nat.Coprime t B.Q` zero branch. -/
@@ -852,37 +894,36 @@ theorem computableInPolyTime_rnsBlockModUpExactResidues {α : Type} {enc : α �
       (fun x => rnsBlockModUpExactResidues (d x) (qs x) (qs_aux x) (assign x) (m_sk x)
         (limbs x) (u_sk_j x) (j x))
       enc (encProd encPolyVecResidues encPolyVecResidues) := by
-  have hcol : ComputableInPolyTime
-      (fun p : (α × ℕ) × ℕ =>
-        let subQs := rnsBlockSubModsResidues (qs p.1.1) (assign p.1.1) (j p.1.1)
-        let u_limbs := rnsBlockDigitLimbResidues (qs p.1.1) (assign p.1.1) (limbs p.1.1) (j p.1.1)
-        let Q_j := subQs.prod
-        let sh := (Q_j - 1) / 2
-        let u_sh := (subQs.zip u_limbs).map fun (q, limb) => limb.map fun x => (x + sh) % q
-        u_sh.map fun limb => limb.getD p.2 0)
-      (encProd (encProd enc encNat) encUnary) (encList encNat) := by realize_ppt
-  have _ : ComputableInPolyTime (fun p : α × ℕ =>
-      let subQs := rnsBlockSubModsResidues (qs p.1) (assign p.1) (j p.1)
+  have hcols_α : ComputableInPolyTime (fun x =>
+      let subQs := rnsBlockSubModsResidues (qs x) (assign x) (j x)
       let Q_j := subQs.prod
       let sh := (Q_j - 1) / 2
-      let u_limbs := rnsBlockDigitLimbResidues (qs p.1) (assign p.1) (limbs p.1) (j p.1)
-      let u_sh := (subQs.zip u_limbs).map fun (q, limb) => limb.map fun x => (x + sh) % q
-      let r_sh := (u_sk_j p.1).map fun x => (x + sh) % m_sk p.1
-      let qj_inv := BinaryGcd.modInv Q_j (m_sk p.1)
-      (List.range (d p.1)).map fun r =>
+      let u_limbs := rnsBlockDigitLimbResidues (qs x) (assign x) (limbs x) (j x)
+      let u_sh := (subQs.zip u_limbs).map fun (q, limb) => limb.map fun y => (y + sh) % q
+      let r_sh := (u_sk_j x).map fun y => (y + sh) % m_sk x
+      let qj_inv := BinaryGcd.modInv Q_j (m_sk x)
+      (List.range (d x)).map fun r =>
         let col := u_sh.map fun limb => limb.getD r 0
-        let b_sk := fastBconvResidues subQs col (m_sk p.1)
-        let diff := (b_sk + m_sk p.1 - r_sh.getD r 0) % m_sk p.1
-        let α_sk := diff * qj_inv % m_sk p.1
-        let b_p := fastBconvResidues subQs col p.2
-        let sub := α_sk * (Q_j % p.2) % p.2
-        let corr := (b_p + p.2 - sub) % p.2
-        (corr + p.2 - sh % p.2) % p.2)
-      (encProd enc encNat) (encList encNat) := by
+        let b_sk := fastBconvResidues subQs col (m_sk x)
+        let diff := (b_sk + m_sk x - r_sh.getD r 0) % m_sk x
+        (col, diff * qj_inv % m_sk x))
+      enc (encList (encProd (encList encNat) encNat)) := by
     refine ComputableInPolyTime.mapWithInput (by fun_prop) ?_
     realize_ppt
+  have hmap (subQs : α → List ℕ) (cols : α → List (List ℕ × ℕ)) (ms : α → List ℕ)
+      (hsq : ComputableInPolyTime subQs enc (encList encNat))
+      (hc : ComputableInPolyTime cols enc (encList (encProd (encList encNat) encNat)))
+      (hm : ComputableInPolyTime ms enc (encList encNat)) :
+      ComputableInPolyTime (fun x =>
+        let Q_j := (subQs x).prod
+        let sh := (Q_j - 1) / 2
+        (ms x).map fun p => (cols x).map fun (col, α_sk) =>
+          let b_p := fastBconvResidues (subQs x) col p
+          let corr := (b_p + p - α_sk * (Q_j % p) % p) % p
+          (corr + p - sh % p) % p) enc encPolyVecResidues := by realize_ppt
   unfold rnsBlockModUpExactResidues
-  realize_ppt
+  exact ComputableInPolyTime.pair (hmap _ _ qs (by fun_prop) hcols_α hqs)
+    (hmap _ _ qs_aux (by fun_prop) hcols_α hqs_aux)
 
 /-- `rnsBlockModUpFastResidues` is computable in uniform polynomial time with unary `d` and binary
 `qs`, `qs_aux`, `assign`, `limbs`, and `j`. -/
@@ -1115,40 +1156,15 @@ theorem computableInPolyTime_rnsBlockHybridModUpFastAutomorphKeySwitchResidues {
 
 private def witModUpNatB : RNSBasis 3 where
   q := ![3, 5, 7]
-  hq i := by
-    fin_cases i
-    · decide
-    · decide
-    · decide
+  hq i := by fin_cases i <;> decide
   hcop i j hij := by
-    fin_cases i
-    · fin_cases j
-      · exact absurd rfl hij
-      · decide
-      · decide
-    · fin_cases j
-      · decide
-      · exact absurd rfl hij
-      · decide
-    · fin_cases j
-      · decide
-      · decide
-      · exact absurd rfl hij
+    fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
 
 private def witModUpNatAux : RNSBasis 2 where
   q := ![11, 13]
-  hq i := by
-    fin_cases i
-    · decide
-    · decide
+  hq i := by fin_cases i <;> decide
   hcop i j hij := by
-    fin_cases i
-    · fin_cases j
-      · exact absurd rfl hij
-      · decide
-    · fin_cases j
-      · decide
-      · exact absurd rfl hij
+    fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
 
 private def witModUpNatPart : RNSBlockPartition 3 2 where
   assign := ![0, 0, 1]
@@ -1336,7 +1352,7 @@ private example :
       (fun _ h => by
         rcases h with h1 | h2
         · exact absurd h1 (by decide)
-        · exact absurd h2 (by decide))
+        · exact absurd (by simp [B0, RNSBasis.Q]) h2)
     rw [show polyResidues (0 : Negacyclic (ZMod 0) 1).coeffs = [0] from rfl,
       show List.ofFn B0.q = [] from rfl,
       show ((0 : Fin 1).val) = 0 from rfl,
@@ -1920,5 +1936,46 @@ private example :
       Fin.zero_eta, List.getD_cons_zero] at h0
     rw [htp] at h0
     omega
+
+-- Boundary witnesses: `dnum = 0` on `With` (without `hcop_BP`/`hcop_tP`) and `dnum = 1`,
+-- `B = B_aux = witB3`, `m_sk = 0` on `ModUpExact`.
+private example :
+    let B3 := witB3
+    let B2 := witB2
+    let π1 : RNSBlockPartition 1 1 := RNSBlockPartition.fine 1
+    let ct1 : ∀ i : Fin 1, Ciphertext 1 (B3.q i) := fun _ => ⟨1, 0⟩
+    let z1 := rnsPolyResidues (d := 1) B3 (fun _ => 1)
+    rnsBlockHybridModUpKeySwitchWithResidues 1 (List.ofFn B3.q) (List.ofFn B3.q) 1
+        [] [] [] [] (rnsCtResidues B3 ct1) =
+      rnsCtResidues B3 (rnsBlockHybridModUpKeySwitchWith B3 B3 1
+        Fin.elim0 Fin.elim0 Fin.elim0 ct1) ∧
+    rnsBlockHybridModUpKeySwitchWithResidues 1 (List.ofFn B3.q) (List.ofFn B2.q) 2
+        [] [] [] [] (rnsCtResidues B3 ct1) =
+      rnsCtResidues B3 (rnsBlockHybridModUpKeySwitchWith B3 B2 2
+        Fin.elim0 Fin.elim0 Fin.elim0 ct1) ∧
+    rnsBlockModUpExactResidues 1 (List.ofFn B3.q) (List.ofFn B3.q)
+        (rnsBlockAssignResidues π1) 0 z1 [0] 0 =
+      (rnsPolyResidues (d := 1) B3 (rnsBlockModUpExact π1 B3 B3 0 (fun _ => 1) (fun _ => 0) 0).1,
+       rnsPolyResidues (d := 1) B3
+         (rnsBlockModUpExact π1 B3 B3 0 (fun _ => 1) (fun _ => 0) 0).2) := by
+  intro B3 B2 π1 ct1 z1
+  refine ⟨?_, ?_, ?_⟩
+  · simpa only [List.ofFn_zero] using
+      rnsBlockHybridModUpKeySwitchWithResidues_eq (dnum := 0) B3 B3 1
+        (fun _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+        Fin.elim0 Fin.elim0 Fin.elim0 ct1
+  · simpa only [List.ofFn_zero] using
+      rnsBlockHybridModUpKeySwitchWithResidues_eq (dnum := 0) B3 B2 2
+        (fun _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+        Fin.elim0 Fin.elim0 Fin.elim0 ct1
+  · have h := rnsBlockModUpExactResidues_eq (d := 1) π1 B3 B3 0 (fun _ => 1) (fun _ => 0) 0
+      (fun _ hc => by
+        rcases hc with h1 | h2
+        · exact absurd h1 (by decide)
+        · exact absurd (show B3.Q ∣ π1.blockMod B3 0 by decide) h2)
+    rw [show polyResidues (0 : Negacyclic (ZMod 0) 1).coeffs = [0] from rfl,
+      show ((0 : Fin 1).val) = 0 from rfl,
+      show rnsPolyResidues (d := 1) B3 (fun _ => 1) = z1 from rfl] at h
+    exact h
 
 end Cslib.Crypto.RLWE
