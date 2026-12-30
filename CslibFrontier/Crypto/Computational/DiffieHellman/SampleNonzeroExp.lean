@@ -14,6 +14,7 @@ public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Computational.UnitSampling
+import CslibFrontier.Languages.Probabilistic.QueryCount.BitString
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PolyTime.Init
@@ -39,6 +40,8 @@ Sampling an exponent uniformly from the nonzero residues `{1, ..., F.order d - 1
 ## Main results
 
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_sampleNonzeroExp`: uniform strict-PPT certificate.
+* `Cslib.Crypto.PrimeOrderGroupFamily.sampleNonzeroExp_isQueryBounded`: `n + |encNat (F.order d)|`
+  fair-coin query budget for `sampleNonzeroExp`.
 * `Cslib.Crypto.PrimeOrderGroupFamily.isPPTOn_familySampleNonzeroExp` and
   `Cslib.Crypto.PrimeOrderGroupFamily.closeTo_familySampleNonzeroExp`: uniform strict-PPT
   realization and `1 / 2 ^ n` statistical closeness to uniform units for `familySampleNonzeroExp`.
@@ -107,6 +110,13 @@ time. -/
     ComputableInPolyTime.binary_add' (by fun_prop)
       (ComputableInPolyTime.const (encIn := encNat) (encOut := encNat) 1)
   exact (isPPTOn_sampleModNat hwidth hmod).map hadd
+
+/-- `F.sampleNonzeroExp n d` flips at most `n + |encNat (F.order d)|` fair coins. -/
+theorem sampleNonzeroExp_isQueryBounded (n : ℕ) (d : F.Desc) :
+    (F.sampleNonzeroExp n d).IsQueryBounded (n + (encNat (F.order d)).length) := by
+  simpa only [sampleNonzeroExp, ProbComp.sampleModNat, ProbComp.sampleBinaryNat,
+    OracleComp.isCostBounded_map_iff, Nat.mul_one] using
+    Cslib.BitString.isCostBounded_sampleList (fun _ => 1) (n + (encNat (F.order d)).length)
 
 /-- Every output of `sampleNonzeroExp` lies strictly in `{1, ..., F.order d - 1}`. -/
 theorem mem_support_sampleNonzeroExp (n : ℕ) (d : F.Desc)
