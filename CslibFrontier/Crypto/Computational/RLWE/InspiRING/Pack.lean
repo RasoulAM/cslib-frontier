@@ -10,6 +10,9 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch
 
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Vec
+import CslibFrontier.Foundations.Data.Fin.FoldSum
+
 /-!
 # InspiRING Negacyclic Reversal, 2-KSK Galois Trace Chain, and Ring Packing
 
@@ -57,13 +60,18 @@ No primary-source internal theorem/section locators or `register_result` entries
   and its index involution on `Fin d`.
 * `Cslib.Crypto.RLWE.InspiRING.KeyBundle`, `Cslib.Crypto.RLWE.InspiRING.IsKeyBundle`: two-key
   InspiRING automorphism key bundle `(ksk5, kskNeg)` and its integer-error invariant.
-* `Cslib.Crypto.RLWE.InspiRING.fiveChainSteps`, `Cslib.Crypto.RLWE.InspiRING.fiveChainNoise`,
-  `Cslib.Crypto.RLWE.InspiRING.traceChain2KSK`, `Cslib.Crypto.RLWE.InspiRING.traceChain2KSKNoise`:
-  Horner `⟨5⟩`-accumulation chain and full two-KSK Galois trace chain with exact integer noise.
+* `Cslib.Crypto.RLWE.InspiRING.fiveChainSteps`,
+  `Cslib.Crypto.RLWE.InspiRING.fiveChainStepsImpl`, `Cslib.Crypto.RLWE.InspiRING.fiveChainNoise`,
+  `Cslib.Crypto.RLWE.InspiRING.traceChain2KSK`, `Cslib.Crypto.RLWE.InspiRING.traceChain2KSKImpl`,
+  `Cslib.Crypto.RLWE.InspiRING.traceChain2KSKNoise`:
+  Horner `⟨5⟩`-accumulation chain, full two-KSK Galois trace chain, their `Vector`-materialized
+  `@[csimp]` compiler implementations, and exact integer noise.
 * `Cslib.Crypto.RLWE.InspiRING.LWEQueries`, `Cslib.Crypto.RLWE.InspiRING.encryptLWEQueries`:
   structured batch of `Q` scalar LWE ciphertexts and modular-error encryption.
-* `Cslib.Crypto.RLWE.InspiRING.preprocessPack`, `Cslib.Crypto.RLWE.InspiRING.pack`: offline
-  mask-only CRS preprocessing and single-addition online packing.
+* `Cslib.Crypto.RLWE.InspiRING.preprocessPack`,
+  `Cslib.Crypto.RLWE.InspiRING.preprocessPackImpl`, `Cslib.Crypto.RLWE.InspiRING.pack`,
+  `Cslib.Crypto.RLWE.InspiRING.packImpl`: offline mask-only CRS preprocessing, single-addition
+  online packing, and their `Vector`-materialized `@[csimp]` compiler implementations.
 * `Cslib.Crypto.RLWE.InspiRING.packNoise`, `Cslib.Crypto.RLWE.InspiRING.packNoiseBound`: exact
   integer packing noise polynomial and closed-form sharp `ℓ_∞` bound.
 
@@ -74,6 +82,11 @@ No primary-source internal theorem/section locators or `register_result` entries
   `Cslib.Crypto.RLWE.InspiRING.coeffs_negacyclicRev_revFin`,
   `Cslib.Crypto.RLWE.InspiRING.coeffs_zero_negacyclicRev_mul`: `rotMatrix` transpose/row-`0`
   identities and LWE inner-product embedding.
+* `Cslib.Crypto.RLWE.InspiRING.fiveChainSteps_eq_fiveChainStepsImpl`,
+  `Cslib.Crypto.RLWE.InspiRING.traceChain2KSK_eq_traceChain2KSKImpl`,
+  `Cslib.Crypto.RLWE.InspiRING.preprocessPack_eq_preprocessPackImpl`,
+  `Cslib.Crypto.RLWE.InspiRING.pack_eq_packImpl`: unconditional `@[csimp]` compiler-replacement
+  theorems for `fiveChainSteps`, `traceChain2KSK`, `preprocessPack`, and `pack`.
 * `Cslib.Crypto.RLWE.InspiRING.fiveChainSteps_phase`,
   `Cslib.Crypto.RLWE.InspiRING.abs_fiveChainNoise_le`: exact phase and linear-in-`steps` `ℓ_∞`
   noise bound for the Horner `⟨5⟩`-chain.
@@ -297,6 +310,10 @@ polynomials `(e5, eNeg)`. -/
       (2 ^ (j.val * b) : ZMod q) •
         galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) s + castPoly (eNeg j))
 
+private def fiveChainStepsVec {d q ℓ : ℕ} (b : ℕ)
+    (ksk5 : Vector (CtVec d q) ℓ) (ct : CtVec d q) (steps : ℕ) : CtVec d q :=
+  Fin.foldl steps (fun acc _ => ctVecAdd ct (automorphKeySwitchVec b 5 ksk5 acc)) ct
+
 /-- Horner `⟨5⟩`-automorphism accumulation chain of depth `steps`: applies `automorphKeySwitch`
 for `τ_5` sequentially `steps` times, accumulating `∑_{e=0}^{steps} τ_{5^e}(ct)` with only `steps`
 key-switching noise terms. -/
@@ -305,6 +322,36 @@ key-switching noise terms. -/
   | 0 => ct
   | n + 1 =>
       ct + automorphKeySwitch b ℓ 5 odd_five ksk5 (fiveChainSteps b ℓ ksk5 ct n)
+
+private theorem vecToCt_fiveChainStepsVec {d q ℓ : ℕ} (b : ℕ) (ksk5 : KeySwitchKey d q ℓ)
+    (ct : CtVec d q) (steps : ℕ) :
+    vecToCt (fiveChainStepsVec b (kskToVec ksk5) ct steps) =
+      fiveChainSteps b ℓ ksk5 (vecToCt ct) steps := by
+  induction steps with
+  | zero => simp only [fiveChainStepsVec, Fin.foldl_zero, fiveChainSteps]
+  | succ n ih =>
+    rw [fiveChainStepsVec, Fin.foldl_succ_last, vecToCt_ctVecAdd,
+      vecToCt_automorphKeySwitchVec b 5 odd_five, fiveChainSteps]
+    exact congrArg (fun x => vecToCt ct + automorphKeySwitch b ℓ 5 odd_five ksk5 x) ih
+
+/-- Materialized `Vector`-backed compiler implementation of `fiveChainSteps`: tabulates `ct` and
+`ksk5` once into flat `Vector (ZMod q) d` buffers and iterates the `steps` Horner `τ_5`
+key-switching steps without closure nesting. -/
+def fiveChainStepsImpl {d q : ℕ} (b ℓ : ℕ) (ksk5 : KeySwitchKey d q ℓ)
+    (ct : Ciphertext d q) (steps : ℕ) : Ciphertext d q :=
+  if steps = 0 then vecToCt (ctToVec ct)
+  else vecToCt (fiveChainStepsVec b (kskToVec ksk5) (ctToVec ct) steps)
+
+/-- Compiled code replaces `fiveChainSteps` with `fiveChainStepsImpl`, eliminating exponential
+`Negacyclic` closure blowup across chained `automorphKeySwitch` steps. -/
+@[csimp] theorem fiveChainSteps_eq_fiveChainStepsImpl :
+    @fiveChainSteps = @fiveChainStepsImpl := by
+  funext d q b ℓ ksk5 ct steps
+  unfold fiveChainStepsImpl
+  split_ifs with h0
+  · subst h0
+    rw [fiveChainSteps, vecToCt_ctToVec]
+  · rw [vecToCt_fiveChainStepsVec, vecToCt_ctToVec]
 
 /-- Exact integer key-switching noise accumulated by `fiveChainSteps` over `ℤ`. -/
 @[expose] def fiveChainNoise {d q : ℕ} (b ℓ : ℕ) (ksk5 : KeySwitchKey d q ℓ)
@@ -388,6 +435,11 @@ theorem abs_fiveChainNoise_le {m q ℓ B_ksk : ℕ} (b : ℕ) (ksk5 : KeySwitchK
       ring
     linarith
 
+private def traceChain2KSKVec {m q ℓ : ℕ} (b : ℕ)
+    (ksk5 kskNeg : Vector (CtVec (2 ^ m) q) ℓ) (ct : CtVec (2 ^ m) q) : CtVec (2 ^ m) q :=
+  let sum5 := fiveChainStepsVec b ksk5 ct (2 ^ m / 2 - 1)
+  ctVecAdd sum5 (conjKeySwitchVec b kskNeg sum5)
+
 /-- Two-KSK Galois trace chain: applies `automorphKeySwitch` for `τ_5` `(2^m / 2 - 1)` times
 sequentially to form the `⟨5⟩`-sum, then adds `automorphKeySwitch` for `τ_{2d - 1}` using only
 `kb.ksk5` and `kb.kskNeg`. -/
@@ -395,6 +447,28 @@ sequentially to form the `⟨5⟩`-sum, then adds `automorphKeySwitch` for `τ_{
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
   let sum5 := fiveChainSteps b ℓ kb.ksk5 ct (2 ^ m / 2 - 1)
   sum5 + automorphKeySwitch b ℓ (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) kb.kskNeg sum5
+
+private theorem vecToCt_traceChain2KSKVec {m q ℓ : ℕ} (b : ℕ) (kb : KeyBundle (2 ^ m) q ℓ)
+    (ct : CtVec (2 ^ m) q) :
+    vecToCt (traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg) ct) =
+      traceChain2KSK b kb (vecToCt ct) := by
+  simp only [traceChain2KSKVec, traceChain2KSK, vecToCt_ctVecAdd,
+    vecToCt_conjKeySwitchVec b (odd_two_mul_two_pow_sub_one m),
+    vecToCt_fiveChainStepsVec]
+
+/-- Materialized `Vector`-backed compiler implementation of `traceChain2KSK`: tabulates `kb.ksk5`,
+`kb.kskNeg`, and `ct` once into flat `Vector (ZMod q) (2 ^ m)` buffers and materializes every
+intermediate ciphertext across the `⟨5⟩`-chain and `τ_{2d - 1}` step. -/
+def traceChain2KSKImpl {m q ℓ : ℕ} (b : ℕ) (kb : KeyBundle (2 ^ m) q ℓ)
+    (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  vecToCt (traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg) (ctToVec ct))
+
+/-- Compiled code replaces `traceChain2KSK` with `traceChain2KSKImpl`, eliminating exponential
+`Negacyclic` closure blowup across the 2-KSK Galois trace chain. -/
+@[csimp] theorem traceChain2KSK_eq_traceChain2KSKImpl :
+    @traceChain2KSK = @traceChain2KSKImpl := by
+  funext m q ℓ b kb ct
+  rw [traceChain2KSKImpl, vecToCt_traceChain2KSKVec, vecToCt_ctToVec]
 
 /-- Exact integer key-switching noise polynomial accumulated by `traceChain2KSK`. -/
 @[expose] def traceChain2KSKNoise {m q ℓ : ℕ} (b : ℕ) (kb : KeyBundle (2 ^ m) q ℓ)
@@ -545,12 +619,89 @@ mask and body components into a single preprocessed RLWE ciphertext. -/
   { mask := ∑ i : Fin (2 ^ m), (slot i).mask
     body := ∑ i : Fin (2 ^ m), (slot i).body }
 
+/-- Materialized `Vector`-backed compiler implementation of `preprocessPack`: tabulates `kb.ksk5`,
+`kb.kskNeg`, and `(2 ^ m : ZMod q)⁻¹` once, computes each slot's 2-KSK trace chain once, shifts by
+`X^i` in `O(2 ^ m)` time, and accumulates mask and body in flat `Vector (ZMod q) (2 ^ m)` buffers.
+-/
+def preprocessPackImpl {m q ℓ : ℕ} (b : ℕ) (a : Fin (2 ^ m) → Fin (2 ^ m) → ZMod q)
+    (kb : KeyBundle (2 ^ m) q ℓ) : Ciphertext (2 ^ m) q :=
+  let d := 2 ^ m
+  let ksk5V := kskToVec kb.ksk5
+  let kskNegV := kskToVec kb.kskNeg
+  let invD : ZMod q := (2 ^ m : ZMod q)⁻¹
+  let zeroPoly : Vector (ZMod q) d := Vector.replicate d 0
+  let acc := Fin.foldl d (fun acc i =>
+    let revMask : Vector (ZMod q) d := Vector.ofFn fun j : Fin d =>
+      invD * (if h : j.val = 0 then a i j else -a i ⟨d - j.val, by omega⟩)
+    let traced := traceChain2KSKVec b ksk5V kskNegV (revMask, zeroPoly)
+    ctVecAdd acc (ctVecMulMonomial i.val traced)) (ctVecZero d q)
+  vecToCt acc
+
+/-- Compiled code replaces `preprocessPack` with `preprocessPackImpl`, sharing each slot's trace
+chain across mask and body and eliminating closure blowup. -/
+@[csimp] theorem preprocessPack_eq_preprocessPackImpl :
+    @preprocessPack = @preprocessPackImpl := by
+  funext m q ℓ b a kb
+  let d := 2 ^ m
+  let invD : ZMod q := (2 ^ m : ZMod q)⁻¹
+  let zeroPoly : Vector (ZMod q) d := Vector.replicate d 0
+  have hrev (i : Fin d) :
+      vecToCt (Vector.ofFn fun j : Fin d =>
+          invD * (if h : j.val = 0 then a i j else -a i ⟨d - j.val, by omega⟩), zeroPoly) =
+      ⟨invD • negacyclicRev (a i), 0⟩ := by
+    apply Ciphertext.ext
+    · ext j
+      simp only [vecToCt, vecToPoly, Negacyclic.coeffs_ofCoeffs, vecGetFn_apply,
+        Vector.getElem_ofFn, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
+        coeffs_negacyclicRev]
+    · exact vecToPoly_replicate_zero
+  have hfold := Cslib.ForMathlib.Fin.map_foldl_add
+    (M := Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)
+    (fun c : CtVec d q => ((vecToCt c).mask, (vecToCt c).body))
+    (fun acc (i : Fin d) =>
+      let revMask : Vector (ZMod q) d := Vector.ofFn fun j : Fin d =>
+        invD * (if h : j.val = 0 then a i j else -a i ⟨d - j.val, by omega⟩)
+      let traced := traceChain2KSKVec b (kskToVec kb.ksk5) (kskToVec kb.kskNeg)
+        (revMask, zeroPoly)
+      ctVecAdd acc (ctVecMulMonomial i.val traced))
+    (fun i : Fin d =>
+      let slot := (traceChain2KSK b kb ⟨invD • negacyclicRev (a i), 0⟩).mulConst
+        (negacyclicMonomial i.val)
+      (slot.mask, slot.body))
+    (fun acc i => by
+      dsimp only
+      rw [vecToCt_ctVecAdd, vecToCt_ctVecMulMonomial, vecToCt_traceChain2KSKVec, hrev]
+      simp only [Ciphertext.mask_add, Ciphertext.body_add, Prod.mk_add_mk])
+    (ctVecZero d q)
+  apply Ciphertext.ext
+  · simpa only [preprocessPack, preprocessPackImpl, vecToCt_ctVecZero, Ciphertext.mask_zero,
+      Prod.fst_add, Prod.fst_sum, zero_add] using (congrArg Prod.fst hfold).symm
+  · simpa only [preprocessPack, preprocessPackImpl, vecToCt_ctVecZero, Ciphertext.body_zero,
+      Prod.snd_add, Prod.snd_sum, zero_add] using (congrArg Prod.snd hfold).symm
+
 /-- Single-addition online InspiRING packing: combines offline preprocessed `pre` with online LWE
 bodies `b_vec : Fin d → ZMod q` using one polynomial addition (zero NTTs, zero multiplications,
 and zero key-switches online). -/
 @[expose] def pack {d q : ℕ} (pre : Ciphertext d q) (b_vec : Fin d → ZMod q) : Ciphertext d q where
   mask := pre.mask
   body := Negacyclic.ofCoeffs b_vec + pre.body
+
+/-- Materialized `Vector`-backed compiler implementation of `pack`: materializes `pre.mask` and
+the online body sum `Negacyclic.ofCoeffs b_vec + pre.body` into flat `Vector (ZMod q) d` buffers
+once. -/
+def packImpl {d q : ℕ} (pre : Ciphertext d q) (b_vec : Fin d → ZMod q) : Ciphertext d q :=
+  ⟨vecToPoly (polyToVec pre.mask),
+   vecToPoly (Vector.ofFn fun i : Fin d => b_vec i + pre.body.coeffs i)⟩
+
+/-- Compiled code replaces `pack` with `packImpl`, ensuring downstream consumers read a
+materialized `Vector`-backed ciphertext instead of stacking online body closures. -/
+@[csimp] theorem pack_eq_packImpl : @pack = @packImpl := by
+  funext d q pre b_vec
+  apply Ciphertext.ext
+  · exact (vecToPoly_polyToVec pre.mask).symm
+  · ext i
+    simp only [pack, packImpl, vecToPoly, Negacyclic.coeffs_add, Pi.add_apply,
+      Negacyclic.coeffs_ofCoeffs, vecGetFn_apply, Vector.getElem_ofFn]
 
 /-- Online `pack` adds `Negacyclic.ofCoeffs b_vec` to `pre.phase s`. -/
 theorem phase_pack {d q : ℕ} (s : Negacyclic (ZMod q) d) (pre : Ciphertext d q)
