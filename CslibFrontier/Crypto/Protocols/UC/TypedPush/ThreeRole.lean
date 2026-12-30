@@ -44,6 +44,8 @@ types or type-incompatible wiring definitions.
   `Cslib.Crypto.Protocols.UC.TypedPush.support_pushWiring_proto_partyQuery_from_env`: multi-step
   port-capability isolation showing `.proto`'s `.netQuery` tokens come only from `.adv` and
   `.partyQuery` tokens come only from the environment, pinpointing the exact last `wireLog` entry.
+* `Cslib.Crypto.Protocols.UC.TypedPush.sysState_eq_of_roles`: extensionality for `SystemState` over
+  `PushRole` from equality of the environment, `.adv`, and `.proto` states.
 
 ## References
 
@@ -246,5 +248,18 @@ theorem support_pushWiring_proto_partyQuery_from_env {PIn POut AIn AOut NIn NOut
   · cases p <;> cases hetok
     exact hlast
   · cases src <;> cases p <;> cases hetok
+
+/-- Two `SystemState`s of a three-role (`PushRole`) `TypedSystem` agree whenever their environment,
+`.adv`, and `.proto` states agree. -/
+theorem sysState_eq_of_roles {envSig : PortSig} {nodeSig : PushRole → PortSig}
+    {S : TypedSystem envSig nodeSig} {e₁ e₂ : S.env.State} {n₁ n₂ : ∀ i, (S.comp i).State}
+    (he : e₁ = e₂) (ha : n₁ .adv = n₂ .adv) (hp : n₁ .proto = n₂ .proto) :
+    SystemState.mk e₁ n₁ = SystemState.mk e₂ n₂ := by
+  cases he
+  congr 1
+  funext i
+  cases i
+  · exact ha
+  · exact hp
 
 end Cslib.Crypto.Protocols.UC.TypedPush

@@ -25,7 +25,7 @@ import CslibFrontier.Tactic.SuppCases
 This module lifts the static-corruption, single-session, fixed-party (`Fin 2`), pull-based
 symmetric authenticated encryption UC realization (`aeProtocol E` realizing `faeFixedLen.toProtocol`
 via `compSim (aeSim E) A` and `aeSim E`) into the statically typed three-role push embedding
-`UC.TypedPush.ucTypedPushSystem` (`#8377`, `#11047`). All definitions and theorems are original
+`UC.TypedPush.ucTypedPushSystem`. All definitions and theorems are original
 library results built additively on `UCSymmetricAE`, `UCSymmetricAE.Concrete`,
 `UCSymmetricAE.ExecCut`, `TypedPush.PullBridge`, `TypedPush.PullBridgeConcrete`, and
 `TypedPush.Concrete` (no cited quantitative theorem; motivated by [Canetti2020],
@@ -100,13 +100,6 @@ namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Crypto Cslib.Probability
 open scoped ENNReal NNReal
-
-/-! ### Private budget helpers -/
-
-private theorem ucPullBridgeFuel_mono {b₁ b₂ t₁ t₂ : ℕ} (hb : b₁ ≤ b₂) (ht : t₁ ≤ t₂) :
-    TypedPush.ucPullBridgeFuel b₁ t₁ ≤ TypedPush.ucPullBridgeFuel b₂ t₂ := by
-  dsimp only [TypedPush.ucPullBridgeFuel]
-  nlinarith
 
 /-! ### Call and external-query budgets for `aeProtocol`, `aeSim`, and `compSim (aeSim E) A` -/
 
@@ -524,7 +517,7 @@ theorem close_ucTypedPushSystem_aeProtocol_of_realIdealAE {Q R : Type} (E : Symm
           (fuel κ z)) :=
   TypedPush.typedPush_of_close ((witness_aeProtocol_execCut E control hAE A hA).close C Z hZ)
     hZq hAq (fun κ => compSim_aeSim_extQueryBounded E A C (hAq κ))
-    (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel
+    (fun κ z => (TypedPush.ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel
 
 /-- Dummy-adversary `UC.Computational.Close` lift from `witness_aeProtocol_execCut_dummy`,
 admitting every uniform strict-PPT environment `Z` via `aeExecCutSource_tests_dummy` under
@@ -548,7 +541,7 @@ theorem close_ucTypedPushSystem_aeProtocol_dummy_of_realIdealAE (E : SymmetricCi
     ((witness_aeProtocol_execCut_dummy E hAE).close C Z (aeExecCutSource_tests_dummy C hZ))
     hZq (fun _ => Machine.isExtQueryBounded_id _)
     (fun κ => aeSim_extQueryBounded E κ C)
-    (fun κ z => (ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel
+    (fun κ z => (TypedPush.ucPullBridgeFuel_mono le_rfl (by omega)).trans (hfuel κ z)) hfuel
 
 /-- End-to-end PRF Encrypt-then-MAC instantiation of
 `close_ucTypedPushSystem_aeProtocol_of_realIdealAE` via

@@ -54,7 +54,7 @@ indistinguishability for embedded pull-model components.
 
 ## Contrast with the retired untyped `UC.Push` bridge
 
-This module replaces the legacy untyped 3-node `UC.Push` bridge (retired under `#8377`), which
+This module replaces the legacy untyped 3-node `UC.Push` bridge (since retired), which
 embedded `UC.exec` into an untyped 3-node system using a shared global message type, raw `Fin 3`
 addressing, a runtime control predicate, and per-handler sender/tape checks with bounce-to-`Z`
 fallback. Here `ucTypedPushSystem` keeps the same underlying `UC.Protocol` / `UC.ExecAdversary` /
@@ -101,20 +101,23 @@ strict-PPT eligibility alone does not supply query bounds.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_ucTypedPushSystem`: finite-role initialization
-  characterization for `ucTypedPushSystem`, showing the environment starts in `none` and the
-  adversary starts `.idle`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_init_ucTypedPushSystem`,
+  `eval_run_ucTypedPush_pure_init`: finite-role initialization characterization for
+  `ucTypedPushSystem`, showing the environment starts in `none` and the adversary starts `.idle`,
+  and direct unfolding of `run` when both initializers are pure.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_ucTypedPushSystem_of_cost`,
   `eval_run_ucTypedPushSystem`, `eval_exec_ucTypedPushSystem`,
-  `eval_exec_ucTypedPushSystem_of_polyBounded`: exact output-distribution equality with `UC.exec`
-  once `fuel` meets the weighted per-query step-cost bound or uniform query-bound threshold.
+  `eval_exec_ucTypedPushSystem_of_polyBounded`, `isPPT_typedPush_of_eq`: exact output-distribution
+  equality with `UC.exec` (and strict-PPT output-law transport) once `fuel` meets the weighted
+  per-query step-cost bound or uniform query-bound threshold.
 * `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_ucTypedPushSystem_dummy_eq_none`: exact timeout
   (`PMF.pure none`) for any protocol under `UC.dummyAdversary` when `fuel` does not exceed a
   `HasMinDummySteps` lower bound.
 * `Cslib.Crypto.Protocols.UC.TypedPush.typedPush_of_emulatesWithin`, `typedPush_of_emulates`,
-  `typedPush_of_close`: lifting call-bounded `UC.EmulatesWithin`, `UC.Emulates` (hence
-  `UC.Realizes`), and query-bounded `UC.Computational.Close` into embedded typed-push
-  indistinguishability.
+  `typedPush_of_close`, `typedPush_of_witness`: lifting call-bounded `UC.EmulatesWithin`,
+  `UC.Emulates` (hence `UC.Realizes`), query-bounded `UC.Computational.Close`, and
+  execution-capped `UC.Computational.Witness` (with strict-PPT output-law certificates) into
+  embedded typed-push indistinguishability.
 
 ## References
 
@@ -492,6 +495,19 @@ theorem eval_init_ucTypedPushSystem :
 
 end BridgeProof
 
+/-- When both `(A κ C).init` and `(π κ C).init` are pure distributions, `run` unfolds directly
+to `runFrom` from the initial scheduler and three-role system states. -/
+theorem eval_run_ucTypedPush_pure_init {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    (π : UC.Protocol n In Out NetQ NetR) (A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR)
+    (C : Finset (Fin n)) (Z : UC.Environment n In Out AdvQ AdvR) (κ : ℕ) (z : List Bool)
+    (fuel : ℕ) {sA : (A κ C).State} {sP : (π κ C).State}
+    (hA : (A κ C).init.eval = PMF.pure sA) (hP : (π κ C).init.eval = PMF.pure sP) :
+    (run (ucTypedPushSystem π A C Z κ) z fuel).eval = ((fun x => x.1.output) <$> runFrom
+      (ucTypedPushSystem π A C Z κ) fuel (SchedulerState.initial z)
+      (SystemState.mk none (fun i => PushRole.casesOn i (UCAdvState.idle sA) sP))).eval := by
+  rw [eval_run, eval_init_ucTypedPushSystem, hA, hP]
+  simp only [PMF.pure_bind, PMF.pure_map, ProbComp.eval_map]
+
 /-- **Weighted-cost pull-to-push output equivalence for `TypedPush.run`**: when every path of
 `Z κ z` has weighted scheduler-step cost at most `b` (charging `0` per private sample, `2` per party
 query, and `2 * (tA + 1)` per adversary query), each activation of `A κ C` makes at most `tA`
@@ -733,5 +749,60 @@ theorem typedPush_of_close {n : ℕ} {I O N₁ R₁ N₂ R₂ Q R : Type}
     (Game.Indistinguishable.trans hclose
       (UC.Computational.Close.of_eval_eq fun κ z =>
         (eval_exec_ucTypedPushSystem F S C Z κ z (hZ κ z) (hS κ) (hfuelS κ z)).symm))
+
+/-- Transport a strict-PPT output-law certificate (`IsPPT encBool`) from `UC.exec` to
+`exec (ucTypedPushSystem ...)` once `fuel` meets `2 * bZ κ z * (tA κ + 1) + 1`. -/
+theorem isPPT_typedPush_of_eq {n : ℕ} {In Out NetQ NetR AdvQ AdvR : Type}
+    {π : UC.Protocol n In Out NetQ NetR} {A : UC.ExecAdversary n In Out NetQ NetR AdvQ AdvR}
+    {C : Finset (Fin n)} {Z : UC.Environment n In Out AdvQ AdvR} {bZ fuel : ℕ → List Bool → ℕ}
+    {tA : ℕ → ℕ} (hppt : IsPPT Turing.MultiTapeTM.encBool (UC.exec π A C Z))
+    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
+    (hA : ∀ κ q s, ProbOracleComp.IsQueryBounded (((A κ C).handle q).run s) (tA κ))
+    (hfuel : ∀ κ z, 2 * bZ κ z * (tA κ + 1) + 1 ≤ fuel κ z) :
+    IsPPT Turing.MultiTapeTM.encBool
+      (fun κ z => exec (ucTypedPushSystem π A C Z κ) z (fuel κ z)) :=
+  hppt.congr fun κ z =>
+    (eval_exec_ucTypedPushSystem π A C Z κ z (hZ κ z) (hA κ) (hfuel κ z)).symm
+
+/-- Lift a `UC.Computational.Witness` between `X` and `F` into embedded `ucTypedPushSystem` runs,
+bundling carried target test admission, `UC.Computational.Close`, and strict-PPT output-law
+certificates for both real and ideal executions (embedded pull components only; strict-PPT
+eligibility alone does not supply query bounds). -/
+theorem typedPush_of_witness {n : ℕ} {I O N₁ R₁ N₂ R₂ Q R : Type}
+    {party : WordPort (Fin n × I) (Option O)} {net₁ : WordPort N₁ R₁} {net₂ : WordPort N₂ R₂}
+    {control : WordPort Q R}
+    {source : UC.Computational.Profile n I O N₁ R₁ Q R}
+    {target : UC.Computational.Profile n I O N₂ R₂ Q R}
+    {X : UC.Protocol n I O N₁ R₁} {F : UC.Protocol n I O N₂ R₂}
+    {A : UC.ExecAdversary n I O N₁ R₁ Q R} {S : UC.ExecAdversary n I O N₂ R₂ Q R}
+    (w : UC.Computational.Witness party control source target X F A S)
+    (hparty : Turing.MultiTapeTM.ComputableInPolyTime (fun w => (party.queryDecoder.decode w).1)
+      Turing.MultiTapeTM.encBits (Turing.MultiTapeTM.encFinite (Fin n)))
+    (hX : X.IsPPT party net₁) (hF : F.IsPPT party net₂)
+    (hA : A.IsPPT (WordPort.sum party net₁) control)
+    (htnet : target.network = WordPort.sum party net₂)
+    {C : Finset (Fin n)} {Z : UC.Environment n I O Q R}
+    (hZadm : source.Tests party control A C Z)
+    (hRcap : UC.Computational.ExecCap party net₁ control X A C Z)
+    (hTcap : target.Tests party control S C Z →
+      UC.Computational.ExecCap party net₂ control F S C Z)
+    {bZ fuel : ℕ → List Bool → ℕ} {tA tS : ℕ → ℕ}
+    (hZ : ∀ κ z, ProbOracleComp.IsQueryBounded (Z κ z) (bZ κ z))
+    (hAext : ∀ κ q s, ProbOracleComp.IsQueryBounded (((A κ C).handle q).run s) (tA κ))
+    (hSext : ∀ κ q s, ProbOracleComp.IsQueryBounded (((S κ C).handle q).run s) (tS κ))
+    (hfuelA : ∀ κ z, 2 * bZ κ z * (tA κ + 1) + 1 ≤ fuel κ z)
+    (hfuelS : ∀ κ z, 2 * bZ κ z * (tS κ + 1) + 1 ≤ fuel κ z) :
+    target.Tests party control S C Z ∧
+      UC.Computational.Close
+        (fun κ z => exec (ucTypedPushSystem X A C Z κ) z (fuel κ z))
+        (fun κ z => exec (ucTypedPushSystem F S C Z κ) z (fuel κ z)) ∧
+      IsPPT Turing.MultiTapeTM.encBool
+        (fun κ z => exec (ucTypedPushSystem X A C Z κ) z (fuel κ z)) ∧
+      IsPPT Turing.MultiTapeTM.encBool
+        (fun κ z => exec (ucTypedPushSystem F S C Z κ) z (fuel κ z)) := by
+  have hRppt := isPPT_exec_of_reachable hparty hX hA hZadm.1 C hRcap.1 hRcap.2
+  have hIppt := w.isPPT_ideal_exec htnet hTcap hparty hF hZadm
+  exact ⟨w.carry C Z hZadm, typedPush_of_close (w.close C Z hZadm) hZ hAext hSext hfuelA hfuelS,
+    isPPT_typedPush_of_eq hRppt hZ hAext hfuelA, isPPT_typedPush_of_eq hIppt hZ hSext hfuelS⟩
 
 end Cslib.Crypto.Protocols.UC.TypedPush

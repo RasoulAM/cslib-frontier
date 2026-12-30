@@ -19,11 +19,11 @@ This module equips the statically typed pull-to-push bridge
 (`CslibFrontier/Crypto/Protocols/UC/TypedPush/PullBridge.lean`) with its first concrete
 non-asymptotic layer: reachable-run sampling-call budgets (`isQueryBounded_run_ucTypedPushSystem`)
 and zero-timeout completion at a sufficient scheduler step budget
-(`ucPullBridgeFuel`, `eval_run_ucTypedPushSystem_none_eq_zero`) (toward `#11047`; original library
+(`ucPullBridgeFuel`, `eval_run_ucTypedPushSystem_none_eq_zero`; original library
 infrastructure, no cited theorem).
 
 Timeout-game transfers, single-session composition, and fuel/fractional sharpness separations are
-deferred to follow-up layers under `#11047` so game and timeout constructors can be reconciled with
+deferred to follow-up layers so game and timeout constructors can be reconciled with
 `#13235` under one shared interface.
 
 ## Model and scope
@@ -55,6 +55,8 @@ deferred to follow-up layers under `#11047` so game and timeout constructors can
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.TypedPush.ucPullBridgeFuel_mono`: monotonicity of
+  `ucPullBridgeFuel` in both the environment and adversary external-query bounds.
 * `Cslib.Crypto.Protocols.UC.TypedPush.isBounded_ucProtoComp`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucEnvComp_handle`,
   `Cslib.Crypto.Protocols.UC.TypedPush.isQueryBounded_ucAdvComp_handle`,
@@ -77,6 +79,11 @@ adversary activation makes at most `tA` external queries (private draws inside a
 not consume extra scheduler steps). -/
 @[expose] def ucPullBridgeFuel (bZ tA : ℕ) : ℕ :=
   2 * bZ * (tA + 1) + 1
+
+/-- `ucPullBridgeFuel` is monotone in both the environment and adversary external-query bounds. -/
+theorem ucPullBridgeFuel_mono {b₁ b₂ t₁ t₂ : ℕ} (hb : b₁ ≤ b₂) (ht : t₁ ≤ t₂) :
+    ucPullBridgeFuel b₁ t₁ ≤ ucPullBridgeFuel b₂ t₂ :=
+  Nat.succ_le_succ (Nat.mul_le_mul (Nat.mul_le_mul_left 2 hb) (Nat.succ_le_succ ht))
 
 /-- Wrapping a `tP`-call-bounded protocol in `ucProtoComp` preserves the sampling budget `tP` with
 zero overhead for every static corruption set `C`. -/

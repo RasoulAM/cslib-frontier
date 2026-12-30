@@ -260,22 +260,6 @@ private theorem pullOfPushEnv_polyBounded {n : ℕ} {In Out AdvQ AdvR : Type}
   simp only [pushPullEnvPoly, Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_ofNat, t]
   nlinarith
 
-private theorem advance_sample_bind {ι α β : Type} {spec : ι → Type}
-    (p : ProbComp α) (f : α → ProbOracleComp spec β) :
-    UC.advance (ProbOracleComp.sample p >>= f) = (p >>= fun a => UC.advance (f a)) := by
-  induction p using OracleComp.induction with
-  | pure _ => rfl
-  | query_bind k cont ih =>
-    have h : (ProbOracleComp.sample (spec := spec)
-        (PFunctor.FreeM.bind (OracleComp.query k) cont) >>= f) =
-        PFunctor.FreeM.bind (OracleComp.query (Sum.inl k))
-          (fun a => ProbOracleComp.sample (cont a) >>= f) := by
-      rw [PFunctor.FreeM.bind_eq_bind, ProbOracleComp.sample_bind, bind_assoc,
-        PFunctor.FreeM.bind_eq_bind]
-      rfl
-    rw [h, UC.advance_sample]
-    exact bind_congr ih
-
 private theorem pmf_map_comp_eq_step {α β γ δ : Type} {μ : PMF α} {p : ProbComp β}
     {q : ProbComp γ} {f : α → δ} {π : δ → γ} {proj : α → β} {g : β → γ}
     (hq : q = (p >>= fun b => pure (g b))) (h : μ.map proj = p.eval)
@@ -464,14 +448,14 @@ private theorem pullEnv_couple {n : ℕ} {In Out NetQ NetR AdvQ AdvR StA : Type}
   · rw [PMF.map_comp]
     cases k with
     | zero =>
-      simp only [pullOfPushEnvLoop, advance_sample_bind, pmf_norm]
+      simp only [pullOfPushEnvLoop, UC.advance_sample_bind, pmf_norm]
       refine (PMF.bind_pure_comp ..).symm.trans
         (PMF.bind_congr_on_support _ _ _ fun ⟨o, _⟩ hm => ?_)
       cases o with
       | decide _ => simp [mk₂, ucEnvAction, PMF.pure_map]
       | emit _ _ => exact absurd (hStepZ hInv hm).1 (by omega)
     | succ _ =>
-      simp only [pullOfPushEnvLoop, advance_sample_bind, pmf_norm]
+      simp only [pullOfPushEnvLoop, UC.advance_sample_bind, pmf_norm]
       refine (PMF.bind_pure_comp ..).symm.trans (congrArg _ (funext fun ⟨o, _⟩ => ?_))
       rcases o with ⟨_ | _, q⟩ | _
       · change PMF.pure _ = PMF.map ucEnvAction (ProbComp.eval (pure (UC.CompStep.wait (.inl q) _)))
