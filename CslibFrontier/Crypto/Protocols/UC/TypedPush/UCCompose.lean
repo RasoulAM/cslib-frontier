@@ -70,6 +70,8 @@ All public definitions live in `CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCo
   `hybridPlugSystem_indistinguishableWithin_of_sub`,
   `PushEmulatesDummyWithin.compose`, `PushEmulatesWithin.compose`, `PushEmulates.compose`:
   uncollapsed-vs-collapsed equivalence and push-semantics single-subroutine UC composition.
+* `Cslib.Crypto.Protocols.UC.TypedPush.eval_run_execSystem_eq_plug_proto`: `run` equality between
+  `execSystem` and its protocol role plugged into `protoHoleCtx`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.pushEmulatesWithin_of_ucEmulatesWithin`,
   `pushEmulates_of_ucEmulatesDummy`, `pushEmulates_of_ucEmulates`: full native pull-to-push lifting
   from `UC.EmulatesWithin` / `UC.EmulatesDummy` / `UC.Emulates` to `PushEmulatesWithin` /
@@ -93,7 +95,9 @@ open scoped ENNReal NNReal
 
 section Composition
 
-private theorem eval_run_execSystem_eq_plug_proto {PIn POut AIn AOut NIn NOut : Type}
+/-- Splitting the protocol out of `execSystem P A Z` as `singletonSub P` plugged into
+`protoHoleCtx A Z` preserves the `run` distribution at every fuel. -/
+theorem eval_run_execSystem_eq_plug_proto {PIn POut AIn AOut NIn NOut : Type}
     (P : PushComponent (pushProtoSig PIn POut NIn NOut))
     (A : PushComponent (pushAdvSig AIn AOut NIn NOut))
     (Z : EnvComponent (pushEnvSig PIn POut AIn AOut)) (aux : List Bool) (fuel : ℕ) :
