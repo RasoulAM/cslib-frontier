@@ -125,47 +125,69 @@ private theorem adaptiveConcreteWitness_of_dummy_execCut_runtime
     hmin (fun _ h => execCut_carry_compAdaptiveSim h (hcapS _ h)) hbdP hbdF⟩
 
 /-- Concrete `RuntimeBudget` execution-capped dummy-adversary lift for `.erasing`, reachably
-reply-bounded protocols and reachably reply-bounded `A`, `S_D`: discharges `AdaptiveExecCap`,
-produces a polynomially bounded `minCap`, preserves `IsReachableReplyBounded` on
-`compAdaptiveSim S_D A`, and tracks `adaptiveCompSimBound (qD κ) (qA κ)`. -/
+reply-bounded protocols `P`, `F`: extracts polynomially bounded protocol-only dummy-execution reply
+caps `netCap₁`, `netCap₂` before adversary and error quantification, and for any reachably
+reply-bounded `A`, `S_D` preserves `IsReachableReplyBounded` on `compAdaptiveSim S_D A` and
+produces a polynomially bounded `minCap` dominating `netCap₁` and `netCap₂` ahead of `{qD, qA}`,
+`{ε}`, and `hReal`, tracking `adaptiveCompSimBound (qD κ) (qA κ)`. -/
 theorem adaptiveConcreteWitness_of_dummy_execCut_runtime_of_erasing
-    {qD qA : ℕ → ℕ} {ε : ℕ → ℕ → ℝ≥0}
-    (A : AdaptiveAdversary n I O N₁ R₁ V₁ Q R)
-    {S_D : AdaptiveAdversary n I O N₂ R₂ V₂ (AdaptiveNetQ n I N₁) (AdaptiveNetR O R₁ V₁)}
     (hPE : P.memory = .erasing) (hFE : F.memory = .erasing)
     (hPR : P.IsReachableReplyBounded party net₁ encV₁)
-    (hFR : F.IsReachableReplyBounded party net₂ encV₂)
-    (hAR : A.IsReachableReplyBounded (WordPort.adaptiveNet party net₁ dV₁) control)
-    (hSR : S_D.IsReachableReplyBounded (WordPort.adaptiveNet party net₂ dV₂)
-      (WordPort.adaptiveNet party net₁ dV₁))
-    (hAsteady : A.IsSteady (WordPort.adaptiveNet party net₁ dV₁) control)
-    (hSD_ppt : S_D.IsPPT (WordPort.adaptiveNet party net₂ dV₂)
-      (WordPort.adaptiveNet party net₁ dV₁))
-    (hSD_init : ComputableInPolyTime S_D.initial encUnary (encFinite (Finset (Fin n))))
-    (hSD : ∀ κ, (S_D.machine κ).IsBounded (qD κ))
-    (hA : ∀ κ, (A.machine κ).IsBounded (qA κ))
-    (hReal : Game.IndistinguishableWithin
-      (adaptiveWorld mode P (adaptiveDummyAdversary A.initial N₁ R₁))
-      (adaptiveWorld mode F S_D) AdaptiveEnvWithin ε) :
-    (∀ κ, ((compAdaptiveSim S_D A).machine κ).IsBounded (adaptiveCompSimBound (qD κ) (qA κ))) ∧
-      (compAdaptiveSim S_D A).IsReachableReplyBounded
-        (WordPort.adaptiveNet party net₂ dV₂) control ∧
-      ∃ minCap : ℕ → ℕ, PolynomiallyBounded minCap ∧
-        AdaptiveConcreteWitness mode
-          (execCutRuntime mode party net₁ dV₁ control P minCap)
-          (execCutRuntime mode party net₂ dV₂ control F minCap)
-          P F A (compAdaptiveSim S_D A)
-          (fun _ b => b) (fun κ b => ε κ (adaptiveAbsorbBound (2 * b.env.steps) (qA κ))) := by
+    (hFR : F.IsReachableReplyBounded party net₂ encV₂) :
+    ∃ netCap₁ netCap₂ : ℕ → ℕ, PolynomiallyBounded netCap₁ ∧ PolynomiallyBounded netCap₂ ∧
+      (∀ (C₀ : ℕ → Finset (Fin n)) (κ : ℕ),
+        AdaptiveExecReplyBoundedOn mode party (WordPort.adaptiveNet party net₁ dV₁)
+          P (adaptiveDummyAdversary C₀ N₁ R₁) κ (netCap₁ κ) ∧
+        AdaptiveExecReplyBoundedOn mode party (WordPort.adaptiveNet party net₂ dV₂)
+          F (adaptiveDummyAdversary C₀ N₂ R₂) κ (netCap₂ κ)) ∧
+      ∀ (A : AdaptiveAdversary n I O N₁ R₁ V₁ Q R)
+        {S_D : AdaptiveAdversary n I O N₂ R₂ V₂ (AdaptiveNetQ n I N₁) (AdaptiveNetR O R₁ V₁)},
+        A.IsReachableReplyBounded (WordPort.adaptiveNet party net₁ dV₁) control →
+        S_D.IsReachableReplyBounded (WordPort.adaptiveNet party net₂ dV₂)
+          (WordPort.adaptiveNet party net₁ dV₁) →
+        (compAdaptiveSim S_D A).IsReachableReplyBounded
+          (WordPort.adaptiveNet party net₂ dV₂) control ∧
+        ∃ minCap : ℕ → ℕ, PolynomiallyBounded minCap ∧
+          (∀ κ, netCap₁ κ ≤ minCap κ) ∧ (∀ κ, netCap₂ κ ≤ minCap κ) ∧
+          ∀ {qD qA : ℕ → ℕ} {ε : ℕ → ℕ → ℝ≥0},
+            A.IsSteady (WordPort.adaptiveNet party net₁ dV₁) control →
+            S_D.IsPPT (WordPort.adaptiveNet party net₂ dV₂)
+              (WordPort.adaptiveNet party net₁ dV₁) →
+            ComputableInPolyTime S_D.initial encUnary (encFinite (Finset (Fin n))) →
+            (∀ κ, (S_D.machine κ).IsBounded (qD κ)) →
+            (∀ κ, (A.machine κ).IsBounded (qA κ)) →
+            Game.IndistinguishableWithin
+              (adaptiveWorld mode P (adaptiveDummyAdversary A.initial N₁ R₁))
+              (adaptiveWorld mode F S_D) AdaptiveEnvWithin ε →
+            (∀ κ, ((compAdaptiveSim S_D A).machine κ).IsBounded
+              (adaptiveCompSimBound (qD κ) (qA κ))) ∧
+            AdaptiveConcreteWitness mode
+              (execCutRuntime mode party net₁ dV₁ control P minCap)
+              (execCutRuntime mode party net₂ dV₂ control F minCap)
+              P F A (compAdaptiveSim S_D A)
+              (fun _ b => b)
+              (fun κ b => ε κ (adaptiveAbsorbBound (2 * b.env.steps) (qA κ))) := by
+  obtain ⟨netCap₁, hnet₁, hR₁⟩ := AdaptiveExecReplyBoundedOn.of_erasing_repliesWithin dV₁ hPR hPE
+  obtain ⟨netCap₂, hnet₂, hR₂⟩ := AdaptiveExecReplyBoundedOn.of_erasing_repliesWithin dV₂ hFR hFE
+  refine ⟨netCap₁, netCap₂, hnet₁, hnet₂, fun C₀ κ =>
+    ⟨hR₁ mode _ (adaptiveDummyAdversary C₀ N₁ R₁) (fun _ => le_rfl)
+        (Machine.repliesWithin_id _ _) κ,
+      hR₂ mode _ (adaptiveDummyAdversary C₀ N₂ R₂) (fun _ => le_rfl)
+        (Machine.repliesWithin_id _ _) κ⟩,
+    fun A {S_D} hAR hSR => ?_⟩
   obtain ⟨cP, hcP, hbdP⟩ := AdaptiveExecReplyBoundedOn.of_erasing_reachable dV₁ hPR hPE hAR
   have hSimR := hSR.compAdaptiveSim hAR
   obtain ⟨cF, hcF, hbdF⟩ := AdaptiveExecReplyBoundedOn.of_erasing_reachable dV₂ hFR hFE hSimR
-  let minCap (κ : ℕ) := cP κ + cF κ
-  obtain ⟨hsimB, hw⟩ := adaptiveConcreteWitness_of_dummy_execCut_runtime A hAsteady hSD_ppt hSD_init
-    hSD hA hReal (minCap₁ := minCap) (minCap₂ := minCap) (fun _ => le_rfl)
-    (fun _ _ => AdaptiveExecCap.of_erasing_reachable mode dV₂ hFR hFE hSR _)
-    (fun κ _ _ => (hbdP mode κ).mono (Nat.le_add_right _ _))
-    (fun κ _ _ => (hbdF mode κ).mono (Nat.le_add_left _ _))
-  exact ⟨hsimB, hSimR, minCap, hcP.add hcF, hw⟩
+  let minCap (κ : ℕ) := (cP κ + cF κ) + (netCap₁ κ + netCap₂ κ)
+  refine ⟨hSimR, minCap, (hcP.add hcF).add (hnet₁.add hnet₂),
+    fun κ => (Nat.le_add_right _ _).trans (Nat.le_add_left _ _),
+    fun κ => (Nat.le_add_left _ _).trans (Nat.le_add_left _ _),
+    fun {qD qA ε} hAsteady hSD_ppt hSD_init hSD hA hReal =>
+      adaptiveConcreteWitness_of_dummy_execCut_runtime A hAsteady hSD_ppt hSD_init hSD hA hReal
+        (minCap₁ := minCap) (minCap₂ := minCap) (fun _ => le_rfl)
+        (fun _ _ => AdaptiveExecCap.of_erasing_reachable mode dV₂ hFR hFE hSR _)
+        (fun κ _ _ => (hbdP mode κ).mono ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
+        (fun κ _ _ => (hbdF mode κ).mono ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _)))⟩
 
 private theorem adaptiveConcreteEmulates_execCut_runtime_of_dummy_aux
     {qD qA : ℕ → ℕ} {ε : ℕ → ℕ → ℝ≥0}
