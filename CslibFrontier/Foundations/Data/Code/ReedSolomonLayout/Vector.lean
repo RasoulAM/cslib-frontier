@@ -67,14 +67,6 @@ theorem encodeVectorAt_systematic (x : Fin N → F) (m : Fin k → F) :
     Fin.val_castLE, Fin.val_natAdd, hi, and_self, not_true_eq_false, ↓reduceIte]
   exact congrFun (p.info.project_pad m) i
 
-private def fillPrefix {F : Type*} [Sub F] [Mul F] {par outPar : ℕ} (hle : outPar ≤ par)
-    (u : Vector F par) (y : F) (r : ℕ) (cur : F) (pref : Vector F outPar) :
-    Vector F outPar :=
-  if h : r < outPar then
-    fillPrefix hle u y (r + 1) (cur * (y - u[r]'(Nat.lt_of_lt_of_le h hle))) (pref.set r cur)
-  else pref
-termination_by outPar - r
-
 private def prodSubExcept {F : Type*} [Sub F] [Mul F] {par : ℕ} (u : Vector F par) (y : F)
     (skip s : ℕ) (acc : F) : F :=
   if h : s < par then
@@ -98,7 +90,7 @@ private def addTerms {F : Type*} [Add F] [Sub F] [Mul F] (one : F) {N k par outP
     (j : ℕ) (acc pref : Vector F outPar) : Vector F outPar :=
   if hj : j < k then
     let xj := x ⟨zeros + j, Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj zeros) hzk⟩
-    let pref' := fillPrefix hle u xj 0 one pref
+    let pref' := Cslib.Code.fillPrefix hle u xj 0 one pref
     addTerms one hle zeros hzk x msg u (j + 1)
       (addSuffix hle u pref' xj (msg[j] * xj) outPar le_rfl
         (prodSubExcept u xj par outPar one) acc) pref'
@@ -141,21 +133,6 @@ def encodeVectorAtImpl (x : Fin N → F) (m : Fin k → F) : Vector F n :=
     let acc := addTerms (1 : F) hle p.zeros hzk x msg u 0
       (Vector.replicate (n - k) (0 : F)) (Vector.replicate (n - k) (1 : F))
     assembleOutput (1 : F) hle msg u acc
-
-private theorem fillPrefix_getElem {par outPar : ℕ} (hle : outPar ≤ par)
-    (u : Vector F par) (y : F) (r : ℕ) (cur : F) (pref : Vector F outPar)
-    (i : ℕ) (hi : i < outPar) :
-    (fillPrefix hle u y r cur pref)[i] =
-      if r ≤ i then cur * ∏ s ∈ Ico r i, (y - u[s]?.getD 0) else pref[i] := by
-  fun_induction fillPrefix with
-  | case1 r cur pref h ih =>
-    rw [ih, Vector.getElem_set]
-    rcases lt_trichotomy r i with hlt | rfl | hgt
-    · rw [ite_eq_left (Nat.succ_le_of_lt hlt), ite_eq_left hlt.le, prod_eq_prod_Ico_succ_bot hlt,
-        Vector.getElem?_eq_getElem (by omega), Option.getD_some, mul_assoc]
-    · simp
-    · simp [hgt.ne', hgt.not_ge, Nat.not_le.mpr (Nat.lt_succ_of_lt hgt)]
-  | case2 r cur pref h => rw [ite_eq_right (by omega)]
 
 private theorem prodSubExcept_eq {par : ℕ} (u : Vector F par) (y : F)
     (skip s : ℕ) (acc : F) :
