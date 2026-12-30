@@ -45,13 +45,17 @@ is proved in `CslibFrontier.Computability.Complexity.Problems.MaxCut.Derandomize
 * `Cslib.Algorithms.Lean.MaxCut.nonLoopWeight`, `Cslib.Algorithms.Lean.MaxCut.loopWeight`,
   `Cslib.Algorithms.Lean.MaxCut.totalWeight`: total weight of non-loops, self-loops, and all edges.
 * `Cslib.Algorithms.Lean.MaxCut.derandomizedCutState`,
+  `Cslib.Algorithms.Lean.MaxCut.derandomizedCutStateImpl`,
   `Cslib.Algorithms.Lean.MaxCut.derandomizedCut`,
-  `Cslib.Algorithms.Lean.MaxCut.derandomizedCutSide`: deterministic conditional-expectations cut.
+  `Cslib.Algorithms.Lean.MaxCut.derandomizedCutSide`: deterministic conditional-expectations cut
+  and its compiled linear-time backend.
 
 ## Main results
 
 * `Cslib.Algorithms.Lean.MaxCut.scaledUncut_assignVertex_add`: exact conditional-expectation
   averaging step for assigning an unfixed vertex.
+* `Cslib.Algorithms.Lean.MaxCut.derandomizedCutState_eq_derandomizedCutStateImpl`: unconditional
+  `@[csimp]` equivalence between `derandomizedCutState` and `derandomizedCutStateImpl`.
 * `Cslib.Algorithms.Lean.MaxCut.nonLoopWeight_le_two_mul_cutWeight_derandomizedCutSide`: the output
   cut crosses at least half the non-loop edge weight.
 * `Cslib.Algorithms.Lean.MaxCut.cutWeight_le_nonLoopWeight`,
@@ -250,6 +254,216 @@ private theorem scaledUncut_add_two_mul_cutWeight :
 `distinctVertices edges`. -/
 @[expose] def derandomizedCutState (edges : List WeightedEdge) : PartialCut :=
   greedy assignVertex (scaledUncut edges) (distinctVertices edges) PartialCut.empty
+
+@[inline]
+private def indexVert (v : ℕ) (idx : Std.HashMap ℕ ℕ) (verts : Array ℕ) :
+    Std.HashMap ℕ ℕ × Array ℕ :=
+  if idx.contains v then (idx, verts)
+  else (idx.insert v verts.size, verts.push v)
+
+private def indexEdges :
+    List WeightedEdge → Std.HashMap ℕ ℕ → Array ℕ → Std.HashMap ℕ ℕ × Array ℕ
+  | [], idx, verts => (idx, verts)
+  | e :: es, idx, verts =>
+    let p1 := indexVert e.u idx verts
+    let p2 := indexVert e.v p1.1 p1.2
+    indexEdges es p2.1 p2.2
+
+private def buildAdj (idx : Std.HashMap ℕ ℕ) :
+    List WeightedEdge → Array (List (ℕ × ℕ)) → Array (List (ℕ × ℕ))
+  | [], adj => adj
+  | e :: es, adj =>
+    if e.u = e.v then buildAdj idx es adj
+    else
+      let n := adj.size
+      let iu := idx.getD e.u n
+      let iv := idx.getD e.v n
+      let hi := max iu iv
+      let lo := min iu iv
+      if h : hi < n then
+        let adj := adj.set hi ((lo, e.weight) :: adj[hi]) h
+        buildAdj idx es adj
+      else buildAdj idx es adj
+
+private def sumBucket (side : Array Bool) : List (ℕ × ℕ) → ℕ → ℕ → ℕ × ℕ
+  | [], wT, wF => (wT, wF)
+  | (j, w) :: rest, wT, wF =>
+    if side.getD j false then sumBucket side rest (wT + w) wF
+    else sumBucket side rest wT (wF + w)
+
+private def sweepLoop (verts : Array ℕ) (adj : Array (List (ℕ × ℕ)))
+    (i : ℕ) (side : Array Bool) (tSide fSide : List ℕ) : PartialCut :=
+  if hi : i < verts.size then
+    let w := sumBucket side (adj.getD i []) 0 0
+    let b := decide (w.1 ≤ w.2)
+    let v := verts[i]
+    let side := side.push b
+    if b then sweepLoop verts adj (i + 1) side (v :: tSide) fSide
+    else sweepLoop verts adj (i + 1) side tSide (v :: fSide)
+  else ⟨tSide, fSide⟩
+termination_by verts.size - i
+
+/-- Compiled backend for `derandomizedCutState` using first-appearance `Std.HashMap` vertex
+indexing, earlier-endpoint adjacency buckets, and an incremental array-backed greedy sweep
+(`O(|V| + |E|)` expected hash-table operations and `O(|V| + |E|)` array operations, separate from
+worst-case hash collisions and arbitrary-precision `ℕ` weight arithmetic). -/
+def derandomizedCutStateImpl (edges : List WeightedEdge) : PartialCut :=
+  let p := indexEdges edges (Std.HashMap.emptyWithCapacity 8) #[]
+  let adj := buildAdj p.1 edges (Array.replicate p.2.size [])
+  sweepLoop p.2 adj 0 (Array.emptyWithCapacity p.2.size) [] []
+
+private def IndexInv (idx : Std.HashMap ℕ ℕ) (verts : Array ℕ) : Prop :=
+  verts.toList.Nodup ∧ ∀ (v i : ℕ), idx[v]? = some i ↔ verts[i]? = some v
+
+private abbrev sideOf (s : PartialCut) : Bool → List ℕ
+  | true => s.trueSide
+  | false => s.falseSide
+
+private def StateInv (verts : Array ℕ) (i : ℕ) (side : Array Bool) (s : PartialCut) : Prop :=
+  side.size = i ∧ ∀ (c : Bool) j (hj : j < verts.size),
+    verts[j] ∈ sideOf s c ↔ side[j]? = some c
+
+private def bW (side : Array Bool) (b : Bool) : List (ℕ × ℕ) → ℕ
+  | [] => 0
+  | (j, w) :: rest => (if side.getD j false = b then w else 0) + bW side b rest
+
+private theorem indexVert_spec (v : ℕ) {idx : Std.HashMap ℕ ℕ} {verts : Array ℕ}
+    (h : IndexInv idx verts) :
+    let p := indexVert v idx verts
+    IndexInv p.1 p.2 ∧
+      p.2.toList = if verts.toList.any (fun b => decide (v = b)) then verts.toList
+        else verts.toList ++ [v] := by
+  have hmem : idx.contains v = true ↔ v ∈ verts.toList := by
+    simpa [← Std.HashMap.isSome_getElem?_eq_contains, Option.isSome_iff_exists, h.2] using
+      Array.mem_iff_getElem?.symm
+  have hany : verts.toList.any (fun b => decide (v = b)) = idx.contains v := by
+    grind [List.any_eq_true]
+  cases hc : idx.contains v
+  · refine ⟨⟨by simp [indexVert, hc, ← List.concat_eq_append, List.nodup_concat, h.1, ← hmem],
+      fun w i => ?_⟩, by simp [indexVert, hc, hany]⟩
+    have := h.2 w i
+    grind [indexVert, Array.mem_iff_getElem?]
+  · simp [indexVert, hc, hany, h]
+
+private theorem indexEdges_spec :
+    ∀ (es : List WeightedEdge) {idx : Std.HashMap ℕ ℕ} {verts : Array ℕ},
+      IndexInv idx verts →
+      let p := indexEdges es idx verts
+      IndexInv p.1 p.2 ∧
+        p.2.toList = (endpoints es).foldl
+          (fun kept a => if kept.any (fun b => decide (a = b)) then kept else kept ++ [a])
+          verts.toList
+  | [], _, _, h => ⟨h, rfl⟩
+  | e :: es, _, _, h =>
+    let ⟨h1, hl1⟩ := indexVert_spec e.u h
+    let ⟨h2, hl2⟩ := indexVert_spec e.v h1
+    ⟨(indexEdges_spec es h2).1, by simpa only [indexEdges, endpoints, List.flatMap_cons,
+      List.cons_append, List.nil_append, List.foldl_cons, hl1, hl2] using (indexEdges_spec es h2).2⟩
+
+private theorem sumBucket_eq (side : Array Bool) :
+    ∀ (l : List (ℕ × ℕ)) (wT wF : ℕ),
+      sumBucket side l wT wF = (wT + bW side true l, wF + bW side false l)
+  | [], _, _ => by simp [sumBucket, bW]
+  | (j, w) :: rest, wT, wF => by
+    cases h : side.getD j false <;>
+      simp [sumBucket, bW, h, sumBucket_eq side rest, Nat.add_assoc]
+
+private theorem stateInv_step {verts : Array ℕ} {i : ℕ} {side : Array Bool} {s : PartialCut}
+    (hnd : verts.toList.Nodup) (hi : i < verts.size) (hs : StateInv verts i side s) (b : Bool) :
+    StateInv verts (i + 1) (side.push b) (assignVertex verts[i] b s) := by
+  refine ⟨by simp [hs.1], fun c j hj => ?_⟩
+  have hjc := hs.2 c j hj
+  by_cases hji : j = i
+  · subst hji
+    cases b <;> cases c <;> simp_all [assignVertex, sideOf, Array.getElem_push, hs.1]
+  · have hne : verts[j] ≠ verts[i] := fun h => hji ((List.Nodup.getElem_inj_iff hnd).1 h)
+    cases b <;> cases c <;>
+      simpa [assignVertex, sideOf, hne, Array.getElem?_push, hs.1, hji] using hjc
+
+private theorem buildAdj_balance {idx : Std.HashMap ℕ ℕ} {verts : Array ℕ} {i : ℕ}
+    {side : Array Bool} {s : PartialCut} (hidx : IndexInv idx verts) (hi : i < verts.size)
+    (hs : StateInv verts i side s) :
+    ∀ (es : List WeightedEdge) (adj : Array (List (ℕ × ℕ))),
+      adj.size = verts.size →
+      (∀ e ∈ es, e.u ∈ verts ∧ e.v ∈ verts) →
+      scaledUncut es (assignVertex verts[i] true s) +
+          2 * bW side false ((buildAdj idx es adj).getD i []) + 2 * bW side true (adj.getD i []) =
+        scaledUncut es (assignVertex verts[i] false s) +
+          2 * bW side true ((buildAdj idx es adj).getD i []) + 2 * bW side false (adj.getD i [])
+  | [], adj, _, _ => by simp [buildAdj, scaledUncut, Nat.add_comm]
+  | e :: es, adj, hadj, hcov => by
+    have hrest : ∀ e' ∈ es, e'.u ∈ verts ∧ e'.v ∈ verts := fun e' he' => hcov e' (.tail e he')
+    by_cases huv : e.u = e.v
+    · simpa only [buildAdj, huv, ↓reduceIte, scaledUncut, List.map_cons, List.sum_cons,
+        edgeScaledUncut, Nat.add_assoc, Nat.add_left_cancel_iff] using
+          buildAdj_balance hidx hi hs es adj hadj hrest
+    · obtain ⟨iu, hiu, hu⟩ := Array.mem_iff_getElem.1 (hcov e List.mem_cons_self).1
+      obtain ⟨iv, hiv, hv⟩ := Array.mem_iff_getElem.1 (hcov e List.mem_cons_self).2
+      have hmax : max iu iv < adj.size := by omega
+      set adj' := adj.set (max iu iv) ((min iu iv, e.weight) :: adj[max iu iv]) hmax
+      have ih := buildAdj_balance hidx hi hs es adj' (by simp [adj', hadj]) hrest
+      have hb (c : Bool) : bW side c (adj'.getD i []) =
+          (if max iu iv = i ∧ side.getD (min iu iv) false = c then e.weight else 0) +
+            bW side c (adj.getD i []) := by
+        by_cases hmi : max iu iv = i <;>
+          simp [adj', hmi, bW, Array.getElem?_eq_getElem (by omega : i < adj.size)]
+      rw [show buildAdj idx (e :: es) adj = buildAdj idx es adj' by
+        simp [buildAdj, huv, hmax, adj', Std.HashMap.getD_eq_getD_getElem?,
+          (hidx.2 e.u iu).2 (by simp [hiu, hu]), (hidx.2 e.v iv).2 (by simp [hiv, hv])]]
+      rw [hb true, hb false] at ih
+      simp only [scaledUncut, List.map_cons, List.sum_cons, Array.getD_eq_getD_getElem?] at ih ⊢
+      simp only [edgeScaledUncut, huv, ↓reduceIte]
+      simp only [← hu, ← hv, (stateInv_step hidx.1 hi hs true).2 true,
+        (stateInv_step hidx.1 hi hs true).2 false, (stateInv_step hidx.1 hi hs false).2 true,
+        (stateInv_step hidx.1 hi hs false).2 false, Array.getElem?_push, hs.1]
+      rcases hsu : side[iu]? with _ | (_ | _) <;> rcases hsv : side[iv]? with _ | (_ | _) <;>
+        grind [hs.1, Array.getElem?_eq_none_iff, Array.getElem?_eq_some_iff]
+
+private theorem sweepLoop_eq {edges : List WeightedEdge} {idx : Std.HashMap ℕ ℕ}
+    {verts : Array ℕ} (hidx : IndexInv idx verts)
+    (hcov : ∀ e ∈ edges, e.u ∈ verts ∧ e.v ∈ verts)
+    (i : ℕ) (side : Array Bool) (tSide fSide : List ℕ)
+    (hs : StateInv verts i side ⟨tSide, fSide⟩) :
+    sweepLoop verts (buildAdj idx edges (Array.replicate verts.size [])) i side tSide fSide =
+      greedy assignVertex (scaledUncut edges) (verts.toList.drop i) ⟨tSide, fSide⟩ := by
+  rw [sweepLoop]
+  split_ifs with hi
+  · have hbal := buildAdj_balance hidx hi hs edges (Array.replicate verts.size [])
+      Array.size_replicate hcov
+    set adjI := (buildAdj idx edges (Array.replicate verts.size [])).getD i []
+    simp only [show (Array.replicate verts.size ([] : List (ℕ × ℕ))).getD i [] = [] by simp [hi],
+      bW, Nat.mul_zero, Nat.add_zero] at hbal
+    rw [List.drop_eq_getElem_cons (by simpa using hi), Array.getElem_toList, greedy,
+      List.foldl_cons, ← greedy, greedyStep]
+    simp only [sumBucket_eq, Nat.zero_add,
+      show (scaledUncut edges (assignVertex verts[i] true ⟨tSide, fSide⟩) ≤
+        scaledUncut edges (assignVertex verts[i] false ⟨tSide, fSide⟩)) ↔
+        bW side true adjI ≤ bW side false adjI by omega]
+    by_cases hle : bW side true adjI ≤ bW side false adjI <;>
+      simp only [hle, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte]
+    · exact sweepLoop_eq hidx hcov (i + 1) (side.push true) (verts[i] :: tSide) fSide
+        (stateInv_step hidx.1 hi hs true)
+    · exact sweepLoop_eq hidx hcov (i + 1) (side.push false) tSide (verts[i] :: fSide)
+        (stateInv_step hidx.1 hi hs false)
+  · simp [List.drop_eq_nil_of_le (Nat.le_of_not_lt hi), greedy]
+termination_by verts.size - i
+
+/-- Unconditional `@[csimp]` replacement lowering `derandomizedCutState` to
+`derandomizedCutStateImpl`. -/
+@[csimp] theorem derandomizedCutState_eq_derandomizedCutStateImpl :
+    @derandomizedCutState = @derandomizedCutStateImpl := by
+  funext edges
+  dsimp only [derandomizedCutState, derandomizedCutStateImpl]
+  set p := indexEdges edges (Std.HashMap.emptyWithCapacity 8) #[]
+  obtain ⟨hidx, hverts⟩ := indexEdges_spec edges (idx := Std.HashMap.emptyWithCapacity 8)
+    (verts := #[]) ⟨List.nodup_nil, by simp⟩
+  have hdv : p.2.toList = distinctVertices edges :=
+    hverts.trans (List.eraseDupsBy_eq_foldl (endpoints edges)).symm
+  have hcov : ∀ e ∈ edges, e.u ∈ p.2 ∧ e.v ∈ p.2 := fun e he => by
+    simpa [← Array.mem_toList_iff, hdv, endpoints] using ⟨⟨e, he, .inl rfl⟩, ⟨e, he, .inr rfl⟩⟩
+  rw [← hdv]
+  exact (sweepLoop_eq hidx hcov 0 (Array.emptyWithCapacity p.2.size) [] []
+    ⟨rfl, fun c _ _ => by cases c <;> simp [sideOf]⟩).symm
 
 /-- Deterministic list of vertices placed on the `true` side by conditional expectations. -/
 @[expose] def derandomizedCut (edges : List WeightedEdge) : List ℕ :=
