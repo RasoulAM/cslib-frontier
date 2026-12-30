@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 97 | 0 | 22 | 0 | 17 | **71.3%** | 64.7% |
 | Theorem | 309 | 9 | 2.9% | 300 | 181 | 7 | 49 | 0 | 63 | **62.7%** | 60.8% |
 | Lemma | 142 | 76 | 53.5% | 66 | 43 | 0 | 10 | 0 | 13 | **65.2%** | 30.3% |
-| Exercise | 440 | 115 | 26.1% | 325 | 162 | 7 | 29 | 1 | 126 | **52.0%** | 38.4% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **483** | **14** | **110** | **1** | **219** | **60.1%** | **47.7%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 163 | 7 | 29 | 1 | 125 | **52.3%** | 38.6% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **484** | **14** | **110** | **1** | **218** | **60.2%** | **47.8%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 86 | 0 | 13 | 0 | 7 | **81.1%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 60 | 3 | 1 | 0 | 3 | **94.0%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 61 | 3 | 1 | 0 | 2 | **95.5%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 56 | 4 | 9 | 1 | 7 | **77.9%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **63 covered** (94.0% of formalizable; 60 direct, 3 source corrected), 1 partial, 3 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **64 covered** (95.5% of formalizable; 61 direct, 3 source corrected), 1 partial, 2 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -466,7 +466,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **63 covered** (94.0% of fo
 | Ex. 5.11, Degree-k PTF with W^{≤k}[f] < 2^{1-k} | Exercise | 135 | **Covered.** `Cslib.BitString.exists_isPTF_sum_fourierCoeff_sq_lt` in [PolynomialThresholdWeight.lean](../CslibFrontier/Foundations/BooleanAnalysis/PolynomialThresholdWeight.lean) constructs a degree-`k` PTF on any cube of dimension `> k` with `W^{≤k}[f] < 2^{1-k}` (registered `odonnell-ptf-weight-sharpness`). |
 | Ex. 5.12, Threshold-of-parities vs threshold-of-thresholds circuits | Exercise | 135 | **Not located.** Simulation and separation between depth-2 threshold circuits are not located. |
 | Ex. 5.13, PTF sparsity O(n s^3) for size-s DNFs | Exercise | 135 | **Covered.** `Cslib.BitString.exists_isPTFOn_dnf_card_le` in [SparseThreshold.lean](../CslibFrontier/Logics/Propositional/DNF/SparseThreshold.lean) gives strict PTF sparsity at most `4n(2s + 1)²` for every DNF with `s` terms on `n ≥ 1` variables, hence at most `36ns²` for positive size. This proves the requested cubic bound and the quadratic improvement. |
-| Ex. 5.14, Depth-3 AC^0 function needing n^{log n} threshold-of-parities size | Exercise | 135 | **Not located.** Lower bound for threshold-of-parities circuits on inner-product-based AC^0 function is not located. |
+| Ex. 5.14, Depth-3 AC^0 function needing n^{log n} threshold-of-parities size | Exercise | 135 | **Covered.** [InnerProductLayers.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/InnerProductLayers.lean) proves `Cslib.Circuits.Boolean.Unbounded.Alternating.exists_paddedInnerProduct` (depth-3 alternating circuit of size at most `a * 2^(2b) + 2^a` and width at most `2b` for `paddedInnerProduct (a * b) n`), `two_pow_le_card_of_nonneg_mul_paddedInnerProduct` / `two_pow_le_card_of_isPTFOn_paddedInnerProduct` (threshold-of-parities size `≥ 2^m`), and `Alternating.exists_depth_three_ptf_size_lower_bound` (for all `n ≥ 128`, depth-3 `Alternating n 3` size `≤ n^3` and threshold-of-parities size `≥ n^(Real.logb 2 n)`, registered `odonnell-depth-three-ac0-ptf-separation`). |
 | Ex. 5.15, Uniform approximation and threshold degree of random Boolean functions | Exercise | 135–136 | **Covered.** [RandomThreshold.lean](../CslibFrontier/Probability/BitString/RandomThreshold.lean) proves the four `Cslib.BitString.parityKernel` identities (a). For `n ≥ 1`, `0 < ε < 1` and at least `(1 − ε²/(6n))2ⁿ` characters, `dens_abs_sum_erase_parityKernel_ge_le` and `dens_not_exists_approx_of_card_ge` give failure probabilities at most `4⁻ⁿ` per point and `2⁻ⁿ` for uniform approximation (b,c). `dens_not_isPTF_le` gives strict threshold degree at most `n/2 + √(n log(24n)/2)` outside a `2⁻ⁿ` fraction of truth tables (d). |
 | Ex. 5.16, Strict-inequality and interval versions of Berry–Esseen | Exercise | 136 | **Covered.** For independent centered summands of total variance one, `Cslib.ForMathlib.Probability.berryEsseen_sum_lt` and `berryEsseen_sum_mem` in [BerryEsseenBounds.lean](../CslibFrontier/Foundations/Probability/BerryEsseenBounds.lean) bound the error against a standard Gaussian by `30γ` for strict inequalities and `60γ` for every interval, with `γ` the sum of third absolute moments (registered `odonnell-berry-esseen-intervals`). |
 | Ex. 5.17, Unnormalized Berry–Esseen theorem for general means and variances | Exercise | 136 | **Covered.** `Cslib.ForMathlib.Probability.berryEsseen_sum_variance` in [BerryEsseenBounds.lean](../CslibFrontier/Foundations/Probability/BerryEsseenBounds.lean) bounds the cdf error against the matching Gaussian by `30/V^(3/2)` times the sum of the centered third absolute moments for independent summands with total variance `V > 0` (registered `odonnell-berry-esseen-arbitrary-means`). |

@@ -28,6 +28,7 @@ as a linear combination of old characters.
 
 * `Cslib.BitString.chi_comp_eq_chi_projectSet`: character pullback along any coordinate map.
 * `Cslib.BitString.card_projectSet_le`: mod-2 projection never increases cardinality.
+* `Cslib.BitString.chi_sum_elim`: character splitting on a sum-indexed vector `Sum.elim x y`.
 * `Cslib.BitString.chi_append_eq_sum`: adjoining a Boolean coordinate expands each character
   into a linear combination of the old characters, including repeated coordinate selections.
 
@@ -137,6 +138,29 @@ theorem exists_signVal_eq_mul_chi_of_isAffine
   exact (parityOn_eq_sum T x).symm
 
 /-! ### Adjoining a Boolean coordinate -/
+
+/-- A character of a sum-indexed vector `Sum.elim x y` splits as the product of the characters of
+its left and right preimage coordinate sets. -/
+theorem chi_sum_elim {ι κ : Type*} (S : Finset (ι ⊕ κ)) (x : ι → Bool) (y : κ → Bool) :
+    chi ℝ S (Sum.elim x y) =
+      chi ℝ (S.preimage Sum.inl Sum.inl_injective.injOn) x *
+        chi ℝ (S.preimage Sum.inr Sum.inr_injective.injOn) y := by
+  classical
+  have hunion : S = (S.preimage Sum.inl Sum.inl_injective.injOn).map Function.Embedding.inl ∪
+      (S.preimage Sum.inr Sum.inr_injective.injOn).map Function.Embedding.inr := by
+    ext p
+    cases p <;> simp
+  have hdisj : Disjoint
+      ((S.preimage Sum.inl Sum.inl_injective.injOn).map Function.Embedding.inl)
+      ((S.preimage Sum.inr Sum.inr_injective.injOn).map Function.Embedding.inr) :=
+    disjoint_left.2 fun p hp1 hp2 => by
+      simp only [mem_map, Function.Embedding.inl_apply, Function.Embedding.inr_apply] at hp1 hp2
+      obtain ⟨_, _, rfl⟩ := hp1
+      obtain ⟨_, _, h⟩ := hp2
+      exact Sum.inr_ne_inl h
+  conv_lhs => rw [hunion]
+  rw [chi_union hdisj, ← chi_comp_embedding, ← chi_comp_embedding]
+  rfl
 
 /-- A character of an `Option`-indexed vector splits into the new coordinate, when selected,
 and the character of the old coordinates. -/
