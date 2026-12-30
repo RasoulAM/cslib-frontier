@@ -14,6 +14,7 @@ public import Mathlib.Order.FixedPoints
 public import CslibFrontier.Foundations.Relation.FiniteClosure
 import CslibFrontier.Foundations.Order.FiniteFixedPoint
 import CslibFrontier.Foundations.Data.List.ListsUpTo
+import CslibFrontier.Foundations.Data.List.NodupFlatMap
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-! # Computing well-nested reachability
@@ -46,6 +47,8 @@ counterexample.
 ## Main definitions
 
 - `MPDA.wellNestedPairs`: the set `WR` of Algorithm 2, as a computable `Finset`.
+- `MPDA.wellNestedPairsImpl`: dense-table early-stopping saturation backend for
+  `MPDA.wellNestedPairs`.
 - `MPDA.atomicHoles`, `MPDA.holeSegments`: the sets `AHSᵢ` and `HSᵢ` of Algorithm 1.
 - `MPDA.isEmpty`: repaired Algorithm 1.
 
@@ -54,6 +57,8 @@ counterexample.
 - `MPDA.mem_wellNestedPairs`: `(s, s') ∈ WR` exactly when `MPDA.WellNestedReach M s s'`. With
   `MPDA.wellNestedReach_iff`, this is Lemma 1 of [AkshayGastinKrishnaRoychowdhury2020] for the
   computed set.
+- `MPDA.wellNestedPairs_eq_wellNestedPairsImpl`: `@[csimp]` compiler replacement equating
+  `MPDA.wellNestedPairs` with `MPDA.wellNestedPairsImpl`.
 - `MPDA.card_explore_le`: when `2 ≤ n |S|²`, the search visits at most
   `|S| ^ (2 * K + 3) * n ^ (K + 1)` lists, matching the list count in the complexity paragraph
   after Theorem 1.
@@ -156,6 +161,318 @@ theorem mem_wellNestedPairs {s s' : State} :
   rfl
 
 end Compute
+
+/-! ### Compiled dense-table saturation for `WR` -/
+
+section ComputeImpl
+
+/-- Computable permutation-invariant eliminator for a `Finset`, exposing a list representative
+whose multiset coercion equals `s.val`. -/
+@[inline]
+private def liftFinset {α β : Type*} (s : Finset α)
+    (f : (l : List α) → (l : Multiset α) = s.val → β)
+    (hf : ∀ l₁ l₂, l₁.Perm l₂ → ∀ h₁ h₂, f l₁ h₁ = f l₂ h₂) : β :=
+  Quotient.hrecOn (motive := fun m => m = s.val → β) s.val f
+    (fun l₁ l₂ hp => Function.hfunext (congrArg (· = s.val) (Quotient.sound hp))
+      fun _ _ _ => heq_of_eq (hf l₁ l₂ hp _ _)) rfl
+
+private theorem liftFinset_eq {α β : Type*} {s : Finset α}
+    {f : (l : List α) → (l : Multiset α) = s.val → β} {hf} {b : β}
+    (hb : ∀ l hm, f l hm = b) : liftFinset s f hf = b := by
+  rcases s with ⟨⟨l⟩, _⟩
+  exact hb l rfl
+
+/-- Collect `f u v` over all pairs `(u, v) : Fin S × Fin S` satisfying `p u v`. -/
+@[inline]
+private def filterPairs {S : ℕ} {β : Type*} (p : Fin S → Fin S → Bool) (f : Fin S → Fin S → β) :
+    List β :=
+  (List.finRange S).flatMap fun u => ((List.finRange S).filter (p u)).map (f u)
+
+/-- Linearly owned state for one early-stopping saturation round. -/
+private structure RoundState (S : ℕ) where
+  reach : Vector (Vector Bool S) S
+  changed : Bool
+
+/-- Pointwise implication order on dense reachability tables. -/
+private abbrev rLe {S : ℕ} (r r' : Vector (Vector Bool S) S) : Prop :=
+  ∀ u v : Fin S, r[u.val][v.val] = true → r'[u.val][v.val] = true
+
+/-- Soundness invariant: every marked entry `(u, v)` is well-nested reachable. -/
+private abbrev rSound {n : ℕ} {State Symbol Γ : Type*} (M : MPDA n State Symbol Γ)
+    (states : Array State) (r : Vector (Vector Bool states.size) states.size) : Prop :=
+  ∀ u v : Fin states.size, r[u.val][v.val] = true → M.WellNestedReach states[u.val] states[v.val]
+
+/-- Relation on `State × State` represented by a dense reachability table. -/
+private abbrev relOf {State : Type*} (states : Array State)
+    (r : Vector (Vector Bool states.size) states.size) : Set (State × State) :=
+  { p | ∃ u v : Fin states.size, r[u.val][v.val] = true ∧
+    states[u.val] = p.1 ∧ states[v.val] = p.2 }
+
+/-- Conditionally record `(u, v)` as reachable in-place, flagging whether `reach` grew. -/
+@[inline]
+private def condMark {S : ℕ} (c : Bool) (st : RoundState S) (u v : Fin S) : RoundState S :=
+  if c then
+    let ⟨reach, changed⟩ := st
+    if reach[u.val][v.val] then ⟨reach, changed⟩
+    else ⟨reach.modify u.val (fun row => row.set v.val true v.isLt), true⟩
+  else st
+
+private theorem condMark_iff {S : ℕ} (c : Bool) (st : RoundState S) (u v : Fin S) :
+    (∀ a b : Fin S, (condMark c st u v).reach[a.val][b.val] = true ↔
+      st.reach[a.val][b.val] = true ∨ (c = true ∧ a = u ∧ b = v)) ∧
+    ((condMark c st u v).changed = false →
+      st.changed = false ∧ (condMark c st u v).reach = st.reach) := by
+  rcases st with ⟨reach, changed⟩
+  cases c <;> dsimp only [condMark] <;> split_ifs <;> grind
+
+private theorem foldl_iff {α : Type*} {S : ℕ} {step : RoundState S → α → RoundState S}
+    {P : α → Fin S → Fin S → Prop} :
+    ∀ (l : List α) (st : RoundState S),
+      (∀ s x, x ∈ l →
+        (∀ a b : Fin S, (step s x).reach[a.val][b.val] = true ↔
+          s.reach[a.val][b.val] = true ∨ P x a b) ∧
+        ((step s x).changed = false → s.changed = false ∧ (step s x).reach = s.reach)) →
+      (∀ a b : Fin S, (l.foldl step st).reach[a.val][b.val] = true ↔
+        st.reach[a.val][b.val] = true ∨ ∃ x ∈ l, P x a b) ∧
+      ((l.foldl step st).changed = false →
+        st.changed = false ∧ (l.foldl step st).reach = st.reach)
+  | [], _, _ => ⟨fun _ _ => by simp, fun hc => ⟨hc, rfl⟩⟩
+  | x :: xs, st, hstep =>
+    have h₁ := hstep st x List.mem_cons_self
+    have h₂ := foldl_iff xs (step st x) fun s y hy => hstep s y (List.mem_cons_of_mem x hy)
+    ⟨fun a b => by grind [h₂.1 a b, h₁.1 a b],
+      fun hc => ⟨(h₁.2 (h₂.2 hc).1).1, (h₂.2 hc).2.trans (h₁.2 (h₂.2 hc).1).2⟩⟩
+
+/-- Matched push-pop pass across all active `(stack, symbol)` buckets reading `r`. -/
+private def ppPass {S : ℕ}
+    (ops : List (List (Fin S × Fin S) × List (Fin S × Fin S)))
+    (r : Vector (Vector Bool S) S) (st : RoundState S) : RoundState S :=
+  ops.foldl (fun a₁ op => op.1.foldl (fun a₂ pu =>
+    op.2.foldl (fun s vq => condMark r[pu.2.val][vq.1.val] s pu.1 vq.2) a₂) a₁) st
+
+/-- Middle transitive-closure step for fixed `k` reading `r`. -/
+@[inline]
+private def transUStep {S : ℕ} (r : Vector (Vector Bool S) S) (k : Fin S)
+    (acc : RoundState S) (u : Fin S) : RoundState S :=
+  if r[u.val][k.val] then
+    Fin.foldl S (fun s v => condMark r[k.val][v.val] s u v) acc
+  else acc
+
+/-- Sparse transitive-closure pass reading `r`. -/
+private def transPass {S : ℕ} (r : Vector (Vector Bool S) S) (st : RoundState S) : RoundState S :=
+  Fin.foldl S (fun acc k => Fin.foldl S (transUStep r k) acc) st
+
+/-- One early-stopping round of Algorithm 2: matched push-pop closure over active buckets followed
+by sparse transitive closure. -/
+@[inline]
+private def satRound {S : ℕ}
+    (ops : List (List (Fin S × Fin S) × List (Fin S × Fin S)))
+    (r : Vector (Vector Bool S) S) : RoundState S :=
+  let st₁ := ppPass ops r ⟨r, false⟩
+  transPass st₁.reach st₁
+
+/-- Early-stopping dense-table saturation loop implementing Algorithm 2. -/
+private def satLoop {S : ℕ}
+    (ops : List (List (Fin S × Fin S) × List (Fin S × Fin S))) :
+    ℕ → Vector (Vector Bool S) S → Vector (Vector Bool S) S
+  | 0, r => r
+  | fuel + 1, r =>
+    let st := satRound ops r
+    if st.changed then satLoop ops fuel st.reach else st.reach
+
+private theorem ppPass_iff {S : ℕ}
+    (ops : List (List (Fin S × Fin S) × List (Fin S × Fin S)))
+    (r : Vector (Vector Bool S) S) (st : RoundState S) :
+    (∀ a b : Fin S, (ppPass ops r st).reach[a.val][b.val] = true ↔
+      st.reach[a.val][b.val] = true ∨ ∃ op ∈ ops, ∃ pu ∈ op.1, ∃ vq ∈ op.2,
+        r[pu.2.val][vq.1.val] = true ∧ a = pu.1 ∧ b = vq.2) ∧
+    ((ppPass ops r st).changed = false →
+      st.changed = false ∧ (ppPass ops r st).reach = st.reach) :=
+  (fun h => ⟨fun a b => by simpa [ppPass] using h.1 a b, h.2⟩)
+    (foldl_iff ops st fun s₁ op _ => foldl_iff op.1 s₁ fun s₂ pu _ =>
+      foldl_iff op.2 s₂ fun s₃ vq _ => condMark_iff r[pu.2.val][vq.1.val] s₃ pu.1 vq.2)
+
+private theorem transPass_iff {S : ℕ} (r : Vector (Vector Bool S) S) (st : RoundState S) :
+    (∀ a b : Fin S, (transPass r st).reach[a.val][b.val] = true ↔
+      st.reach[a.val][b.val] = true ∨
+        ∃ k : Fin S, r[a.val][k.val] = true ∧ r[k.val][b.val] = true) ∧
+    ((transPass r st).changed = false →
+      st.changed = false ∧ (transPass r st).reach = st.reach) := by
+  simp only [transPass, Fin.foldl_eq_finRange_foldl]
+  have h := foldl_iff (step := fun acc k => (List.finRange S).foldl (transUStep r k) acc)
+    (List.finRange S) st fun s₁ k _ => foldl_iff (step := transUStep r k)
+      (P := fun u a b => a = u ∧ r[u.val][k.val] = true ∧ r[k.val][b.val] = true)
+      (List.finRange S) s₁ fun s₂ u _ => by
+        dsimp only [transUStep]
+        split_ifs with huk
+        · rw [Fin.foldl_eq_finRange_foldl]
+          exact (fun h₃ => ⟨fun a b => by grind [h₃.1 a b], h₃.2⟩)
+            (foldl_iff (List.finRange S) s₂ fun s₃ v _ => condMark_iff r[k.val][v.val] s₃ u v)
+        · exact ⟨fun a b => by simp [huk], fun hc => ⟨hc, rfl⟩⟩
+  exact ⟨fun a b => by simpa using h.1 a b, h.2⟩
+
+/-- Check whether `M` has any transition from `s` to `s'` with stack operation `op`. -/
+@[inline]
+private def hasOp {n : ℕ} {State Symbol Γ : Type*}
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')]
+    (syms : Array Symbol) (s : State) (op : Op n Γ) (s' : State) : Bool :=
+  syms.any fun a => decide (M.Tr s (a, op) s')
+
+/-- Collect all state-index pairs `(u, v)` with a transition performing `op`. -/
+@[inline]
+private def opPairs {n : ℕ} {State Symbol Γ : Type*}
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')]
+    (states : Array State) (syms : Array Symbol) (op : Op n Γ) :
+    List (Fin states.size × Fin states.size) :=
+  filterPairs (fun u v => hasOp M syms states[u.val] op states[v.val]) Prod.mk
+
+/-- Precompute active `(push-pairs, pop-pairs)` buckets across all stacks and stack symbols. -/
+private def buildActiveOps {n : ℕ} {State Symbol Γ : Type*}
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')]
+    (states : Array State) (syms : Array Symbol) (gammas : List Γ) :
+    List (List (Fin states.size × Fin states.size) × List (Fin states.size × Fin states.size)) :=
+  (List.finRange n).flatMap fun i =>
+    gammas.filterMap fun γ =>
+      let pushes := opPairs M states syms (.push i γ)
+      if pushes.isEmpty then none
+      else
+        let pops := opPairs M states syms (.pop i γ)
+        if pops.isEmpty then none else some (pushes, pops)
+
+/-- Dense-table early-stopping saturation worker over materialized `State`, `Symbol`, and `Γ`. -/
+private def wellNestedFromLists {n : ℕ} {State Symbol Γ : Type*}
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')]
+    (states : Array State) (syms : Array Symbol) (gammas : List Γ)
+    (hnd : states.toList.Nodup) : Finset (State × State) :=
+  let r₀ : Vector (Vector Bool states.size) states.size := Vector.ofFn fun u =>
+    Vector.ofFn fun v => decide (u = v) || hasOp M syms states[u.val] .nop states[v.val]
+  let ops := buildActiveOps M states syms gammas
+  let r := satLoop ops (states.size * states.size) r₀
+  let out := filterPairs (fun u v => r[u.val][v.val]) fun u v => (states[u.val], states[v.val])
+  ⟨(out : Multiset (State × State)), Multiset.coe_nodup.mpr <|
+    List.nodup_flatMap_map (List.nodup_finRange _) (fun _ => (List.nodup_finRange _).filter _)
+      fun _ _ _ _ h =>
+        ⟨Fin.ext ((List.Nodup.getElem_inj_iff hnd).mp (by simpa using congrArg Prod.fst h)),
+         Fin.ext ((List.Nodup.getElem_inj_iff hnd).mp (by simpa using congrArg Prod.snd h))⟩⟩
+
+private theorem satLoop_rule {n : ℕ} {State Symbol Γ : Type*} {M : MPDA n State Symbol Γ}
+    {states : Array State}
+    {ops : List (List (Fin states.size × Fin states.size) ×
+      List (Fin states.size × Fin states.size))}
+    {r₀ : Vector (Vector Bool states.size) states.size}
+    (hround : ∀ r, rSound M states r → rLe r₀ r →
+      rSound M states (satRound ops r).reach ∧ rLe r (satRound ops r).reach ∧
+      ((satRound ops r).changed = false → (satRound ops r).reach = r) ∧
+      M.wellNestedRuleHom (relOf states r) ⊆ relOf states (satRound ops r).reach) :
+    ∀ (fuel : ℕ) (r : Vector (Vector Bool states.size) states.size),
+      rSound M states r → rLe r₀ r →
+      rSound M states (satLoop ops fuel r) ∧
+      (M.wellNestedRuleHom^[fuel]) (relOf states r) ⊆ relOf states (satLoop ops fuel r)
+  | 0, _, hs, _ => ⟨hs, Set.Subset.rfl⟩
+  | fuel + 1, r, hs, hm₀ => by
+    obtain ⟨hs', hle', hstay, hstep⟩ := hround r hs hm₀
+    dsimp only [satLoop]
+    split_ifs with hchg
+    · obtain ⟨hsf, hsub⟩ := satLoop_rule hround fuel _ hs' fun u v h => hle' u v (hm₀ u v h)
+      exact ⟨hsf, (Function.iterate_succ_apply M.wellNestedRuleHom fuel _).symm ▸
+        (M.wellNestedRuleHom.monotone.iterate fuel hstep).trans hsub⟩
+    · have hreq := hstay (Bool.eq_false_iff.mpr hchg)
+      exact ⟨hs', hreq.symm ▸ (M.wellNestedRuleHom.monotone.iterate (fuel + 1) fun p hp => by
+        grind [lfp_wellNestedRuleHom]).trans
+        ((Function.iterate_fixed M.wellNestedRuleHom.map_lfp _).le.trans
+          (OrderHom.lfp_le _ (hstep.trans (by rw [hreq]))))⟩
+
+private theorem wellNestedFromLists_eq {n : ℕ} {State Symbol Γ : Type*}
+    [Fintype State] [DecidableEq State] [Fintype Symbol] [Fintype Γ]
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')]
+    {states : Array State} {syms : Array Symbol} {gammas : List Γ}
+    (hmS : (states.toList : Multiset State) = (Finset.univ : Finset State).val)
+    (hmA : (syms.toList : Multiset Symbol) = (Finset.univ : Finset Symbol).val)
+    (hmG : (gammas : Multiset Γ) = (Finset.univ : Finset Γ).val) :
+    wellNestedFromLists M states syms gammas
+      (Multiset.coe_nodup.mp (hmS.symm ▸ Finset.univ.nodup)) = M.wellNestedPairs := by
+  ext ⟨s, s'⟩
+  rw [mem_wellNestedPairs, wellNestedFromLists]
+  extract_lets r₀ ops r out
+  have hS (x : State) : ∃ u : Fin states.size, states[u.val] = x := by
+    simp [Fin.exists_iff, ← Array.mem_iff_getElem, ← Array.mem_toList_iff, ← Multiset.mem_coe, hmS]
+  have htr (x y op) : hasOp M syms x op y = true ↔ ∃ a, M.Tr x (a, op) y := by
+    simp only [hasOp, ← Array.any_toList, List.any_eq_true, decide_eq_true_eq,
+      ← Multiset.mem_coe, hmA, Finset.mem_val, Finset.mem_univ, true_and]
+  have hopP (op u v) : (u, v) ∈ opPairs M states syms op ↔
+      ∃ a, M.Tr states[u.val] (a, op) states[v.val] := by simp [opPairs, filterPairs, htr]
+  have hops_mem (op) : op ∈ ops ↔ ∃ (i : Fin n) (γ : Γ),
+      opPairs M states syms (.push i γ) ≠ [] ∧ opPairs M states syms (.pop i γ) ≠ [] ∧
+      (opPairs M states syms (.push i γ), opPairs M states syms (.pop i γ)) = op := by
+    simp [ops, buildActiveOps, Option.ite_none_left_eq_some, List.isEmpty_iff,
+      (by simp [← Multiset.mem_coe, hmG] : ∀ γ, γ ∈ gammas)]
+  have hs₀ : rSound M states r₀ := by grind [WellNestedReach.refl, WellNestedReach.nop]
+  obtain ⟨hrs, hsub⟩ := satLoop_rule (r₀ := r₀) (ops := ops) (fun r₁ hs₁ hm₀ => by
+    obtain ⟨hpp, hppS⟩ := ppPass_iff ops r₁ ⟨r₁, false⟩
+    obtain ⟨htt, httS⟩ := transPass_iff _ (ppPass ops r₁ ⟨r₁, false⟩)
+    have hsp : rSound M states (ppPass ops r₁ ⟨r₁, false⟩).reach := fun a b hab =>
+      ((hpp a b).mp hab).elim (hs₁ a b) fun ⟨op, hop, _, hp, _, hq, hm, ha, hb⟩ =>
+        let ⟨i, γ, _, _, he⟩ := (hops_mem op).mp hop
+        ha ▸ hb ▸ .pushPop ((hopP (.push i γ) _ _).mp (by simpa [← he] using hp)).choose_spec
+          (hs₁ _ _ hm) ((hopP (.pop i γ) _ _).mp (by simpa [← he] using hq)).choose_spec (.refl _)
+    refine ⟨fun a b hab => ((htt a b).mp hab).elim (hsp a b) fun ⟨k, h₁, h₂⟩ =>
+        let ⟨w₁, hw₁, hr₁⟩ := wellNestedReach_iff.mp (hsp a k h₁)
+        let ⟨w₂, hw₂, hr₂⟩ := wellNestedReach_iff.mp (hsp k b h₂)
+        wellNestedReach_iff.mpr ⟨w₁ ++ w₂, hw₁.append hw₂, hr₁.comp _ hr₂⟩,
+      fun a b hr => (htt a b).mpr (.inl ((hpp a b).mpr (.inl hr))),
+      fun hc => (httS hc).2.trans (hppS (httS hc).1).2, ?_⟩
+    rintro ⟨x, y⟩ hxy
+    obtain ⟨u₁, rfl⟩ := hS x
+    rcases hxy with hxy | ⟨a, _, ht, u₂, v₂, hr₂, rfl, rfl⟩ |
+      ⟨a, b, i, γ, _, _, _, hp, ⟨u₂, u₃, hr₂₃, rfl, rfl⟩, hq, ⟨u₄, u₅, hr₄₅, rfl, rfl⟩⟩
+    · exact ⟨u₁, u₁, (htt _ _).mpr (.inl ((hpp _ _).mpr (.inl (hm₀ _ _ (by simp [r₀]))))), rfl, hxy⟩
+    · exact ⟨u₁, v₂, by grind [satRound], rfl, rfl⟩
+    · obtain ⟨hpu, hqv⟩ := And.intro ((hopP _ u₁ u₂).mpr ⟨a, hp⟩) ((hopP _ u₃ u₄).mpr ⟨b, hq⟩)
+      exact ⟨u₁, u₅, (htt _ _).mpr (.inr ⟨u₄, (hpp _ _).mpr (.inr ⟨_, (hops_mem _).mpr
+        ⟨i, γ, List.ne_nil_of_mem hpu, List.ne_nil_of_mem hqv, rfl⟩,
+        _, hpu, _, hqv, hr₂₃, rfl, rfl⟩), (hpp _ _).mpr (.inl hr₄₅)⟩), rfl, rfl⟩)
+    (states.size * states.size) r₀ hs₀ (fun _ _ h => h)
+  have hlen : Fintype.card State = states.size := by simp [Fintype.card, Finset.card_def, ← hmS]
+  exact (by simp [out, relOf, filterPairs] : (s, s') ∈ out ↔ (s, s') ∈ relOf states r).trans
+    ⟨fun ⟨u, v, hr, _, _⟩ => by grind [hrs u v hr], fun h => hsub <|
+      (M.wellNestedRuleHom.monotone.iterate _ bot_le) <| by
+        simpa only [← hlen, ← Fintype.card_prod, OrderHom.iterate_card_bot_eq_lfp,
+          lfp_wellNestedRuleHom, Set.mem_ofPred_eq] using h⟩
+
+end ComputeImpl
+
+/-- Dense-table early-stopping saturation implementation of `MPDA.wellNestedPairs`, implementing
+Algorithm 2 of [AkshayGastinKrishnaRoychowdhury2020] over dense `Fin S` indices and active
+`(stack, symbol)` push/pop buckets. -/
+def wellNestedPairsImpl [Fintype State] [DecidableEq State] [Fintype Symbol] [Fintype Γ]
+    (M : MPDA n State Symbol Γ) [∀ s μ s', Decidable (M.Tr s μ s')] : Finset (State × State) :=
+  liftFinset (Finset.univ : Finset State)
+    (fun sl hmS =>
+      liftFinset (Finset.univ : Finset Symbol)
+        (fun al hmA =>
+          liftFinset (Finset.univ : Finset Γ)
+            (fun gl _ => wellNestedFromLists M sl.toArray al.toArray gl
+              (Multiset.coe_nodup.mp (by simpa [hmS] using Finset.univ.nodup)))
+            (fun _ _ _ hm₁ hm₂ =>
+              (wellNestedFromLists_eq M (by simpa using hmS) (by simpa using hmA) hm₁).trans
+                (wellNestedFromLists_eq M (by simpa using hmS) (by simpa using hmA) hm₂).symm))
+        (fun _ _ _ hm₁ hm₂ =>
+          (liftFinset_eq fun _ hmG =>
+            wellNestedFromLists_eq M (by simpa using hmS) (by simpa using hm₁) hmG).trans
+            (liftFinset_eq fun _ hmG =>
+              wellNestedFromLists_eq M (by simpa using hmS) (by simpa using hm₂) hmG).symm))
+    (fun _ _ _ hm₁ hm₂ =>
+      (liftFinset_eq fun _ hmA => liftFinset_eq fun _ hmG =>
+        wellNestedFromLists_eq M (by simpa using hm₁) (by simpa using hmA) hmG).trans
+        (liftFinset_eq fun _ hmA => liftFinset_eq fun _ hmG =>
+          wellNestedFromLists_eq M (by simpa using hm₂) (by simpa using hmA) hmG).symm)
+
+/-- Unconditional `@[csimp]` replacement of `MPDA.wellNestedPairs` by `MPDA.wellNestedPairsImpl`. -/
+@[csimp] theorem wellNestedPairs_eq_wellNestedPairsImpl :
+    @wellNestedPairs = @wellNestedPairsImpl := by
+  funext n State Symbol Γ _ _ _ _ M _
+  exact (liftFinset_eq fun _ hmS => liftFinset_eq fun _ hmA => liftFinset_eq fun _ hmG =>
+    wellNestedFromLists_eq M (by simpa using hmS) (by simpa using hmA) hmG).symm
 
 /-! ## Hole segments -/
 
