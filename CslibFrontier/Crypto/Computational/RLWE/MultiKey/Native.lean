@@ -48,8 +48,8 @@ multi-key Ring-LWE operations and non-interactive CRS-based relinearization in
 This module reuses `polyDecompResidues`, `negacyclicMulResidues`, `negacyclicInnerResidues`,
 `addResidues`, `subResidues`, `padResidues`, `polyResidues`, `polyVecResidues`, and
 `encPolyVecResidues` from `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean` and
-`CslibFrontier/Crypto/Computational/SIS/Native.lean`, and reuses `foldl_addResidues_eq` and
-`computableInPolyTime_foldl_addResidues` privately from
+`CslibFrontier/Crypto/Computational/SIS/Native.lean`, and reuses `foldl_addResidues_eq`,
+`computableInPolyTime_foldl_addResidues`, and `computableInPolyTime_foldl_zipAdd` privately from
 `CslibFrontier/Crypto/Computational/RLWE/BSGS/Native.lean`. Only the ring degree `d` uses unary
 `encUnary` (plus party count `n` in `mkOfSingleResidues`); `q`, `b`, `ℓ`, party index `i`,
 relinearization keys, CRS vectors, and ciphertexts use binary encodings (`encNat`). Short
@@ -577,53 +577,6 @@ theorem computableInPolyTime_mkTensorMulResidues {α : Type} {enc : α ↪ List 
     ComputableInPolyTime (fun x => mkTensorMulResidues (d x) (q x) (ct₁ x) (ct₂ x))
       enc encMKQuadCtResidues := by
   realize_ppt [mkTensorMulResidues]
-
-private theorem computableInPolyTime_foldl_zipAdd {α : Type} {enc : α ↪ List Bool}
-    {d q n : α → ℕ} {rows : α → List (List (List ℕ))}
-    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hn : ComputableInPolyTime n enc encUnary)
-    (hrows : ComputableInPolyTime rows enc (encList encPolyVecResidues)) :
-    ComputableInPolyTime (fun x => (rows x).foldl
-      (fun acc r => (acc.zip r).map fun p => addResidues (q x) p.1 p.2)
-      (List.replicate (n x) (List.replicate (d x) 0))) enc encPolyVecResidues := by
-  let S (x : α) := (encList encPolyVecResidues (rows x)).length
-  let B (x : α) := (rows x).length + S x + 1 + (encNat (q x)).length
-  let sz (x : α) := (enc x).length
-  have hnB : PolyBounded sz n := by simpa [encUnary_apply] using hn.polyBounded_length
-  have hdB : PolyBounded sz d := by simpa [encUnary_apply] using hd.polyBounded_length
-  have hrB := hrows.polyBounded_length.mono fun x => length_le_length_encList _ (rows x)
-  refine (ComputableInPolyTime.foldlWith_spec (encP := encNat) (encA := encPolyVecResidues)
-    (encB := encPolyVecResidues) (init := fun x => List.replicate (n x) (List.replicate (d x) 0))
-    (step := fun q' acc r => (acc.zip r).map fun p => addResidues q' p.1 p.2)
-    hq hrows (by realize_ppt) (by realize_ppt)
-    (fun x pre acc => acc.length ≤ n x ∧ ∀ l ∈ acc, l.length ≤ d x ∧
-      ∀ v ∈ l, v ≤ max (pre.length * 2 ^ S x) (q x))
-    (fun _ => ⟨by simp, fun _ hl => by simp [List.eq_of_mem_replicate hl]⟩)
-    (fun x pre _ r hpre ⟨hlen, hbd⟩ =>
-      ⟨by simpa using (Nat.min_le_left _ _).trans hlen, fun _ hl => by
-        obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hl
-        have ha := hbd a (List.of_mem_zip hab).1
-        refine ⟨by simpa [addResidues] using (Nat.min_le_left _ _).trans ha.1, fun _ hv => ?_⟩
-        obtain ⟨⟨u, w⟩, huw, rfl⟩ := List.mem_map.mp hv
-        by_cases hqz : q x = 0
-        · have hw : w < 2 ^ S x := (Nat.lt_size_self w).trans_le (Nat.pow_le_pow_right (by decide)
-            (length_encNat_eq_size w ▸
-              (length_le_encList_of_mem encNat (List.of_mem_zip huw).2).trans
-              ((length_le_encList_of_mem (encList encNat) (List.of_mem_zip hab).2).trans
-                (length_le_encList_of_mem encPolyVecResidues (hpre.subset (by simp))))))
-          simp only [hqz, Nat.mod_zero, Nat.max_zero, Nat.add_mul, Nat.one_mul, List.length_append,
-            List.length_singleton] at ha ⊢
-          exact Nat.add_le_add (ha.2 u (List.of_mem_zip huw).1) hw.le
-        · exact (Nat.mod_lt _ (Nat.pos_of_ne_zero hqz)).le.trans (le_max_right _ _)⟩)
-    (by growth_poly [hnB, hdB, hrB, hrows.polyBounded_length, hq.polyBounded_length, S, B])
-    (fun x pre _ hpre ⟨hlen, hbd⟩ => length_encList_le_mul (encList encNat) hlen fun l hl =>
-      length_encList_le_mul encNat (b := B x) (hbd l hl).1 fun v hv =>
-        (le_max_iff.mp ((hbd l hl).2 v hv)).elim
-          (fun h => (length_encNat_mono h).trans <| ((length_encNat_mul_le _ _).trans
-            (Nat.add_le_add ((length_encNat_le_self _).trans hpre.length_le)
-              (length_encNat_le_of_lt_two_pow (Nat.pow_lt_pow_right (by decide)
-                (Nat.lt_succ_self (S x)))))).trans (Nat.le_add_right _ _))
-          (fun h => (length_encNat_mono h).trans (Nat.le_add_left _ _)))).1
 
 /-- `mkRelinResidues` is computable in uniform polynomial time with unary `d` and binary `q`, `b`,
 `ℓ`, `a'`, `rks`, and `qct` (deriving `n := rks.length`). -/

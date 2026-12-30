@@ -62,7 +62,6 @@ register_result "threshold-collective-rtg-rlwe" where
   theorems := [
     collectiveAutKeyWord_eq,
     computableInPolyTime_collectiveAutKeyWord,
-    passiveCollectiveWithAut_indCPAOn_of_keyIndistinguishable,
     collective_aut_bgv_decrypt_eq,
     not_indCPAOn_fullCoalition,
     rogueKey_advantage_eq_one
@@ -77,12 +76,13 @@ register_result "threshold-collective-rtg-rlwe" where
     Covers 1-round collective Galois automorphism key generation (collectiveAutKeyWord, \
     passiveCollectiveKeyGenWithAut) delegating to collectiveAutKeyShareResidues and \
     collectiveAutKeyResidues in \
-    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, conditional \
-    IND-CPA \
-    composition assuming single-party (autk_h, pk_h) pseudorandomness directly, 1-round threshold \
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, 1-round threshold \
     BGV automorphism decryption, and exact Adv = 1 full-coalition and rushing rogue-key necessity \
-    breaks. Does not prove automorphism-key pseudorandomness from circular/KDM assumptions, nor \
-    cover t-of-n Shamir access structures, adaptive corruption, or IND-CPA^D oracles."
+    breaks. IND-CPA security for the automorphism-key-augmented scheme remains open: this entry \
+    does not prove automorphism-key pseudorandomness from circular/KDM assumptions (a conditional \
+    composition helper remains in \
+    CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveEvalKeys.lean outside this \
+    entry), nor cover t-of-n Shamir access structures, adaptive corruption, or IND-CPA^D oracles."
 
 register_result "threshold-collective-rkg-rlwe" where
   title := "Static-passive additive n-of-n 2-round collective RLWE relinearization key generation"
@@ -94,7 +94,6 @@ register_result "threshold-collective-rkg-rlwe" where
     computableInPolyTime_sumKSKWord,
     collectiveRKGWord_eq,
     computableInPolyTime_collectiveRKGWord,
-    passiveCollectiveWithRKG_indCPAOn_of_keyIndistinguishable,
     collective_rkg_bgv_mul_decrypt_eq
   ]
   review := .recorded
@@ -107,10 +106,13 @@ register_result "threshold-collective-rkg-rlwe" where
     Covers 2-round collective relinearization key generation (sumKSKWord, collectiveRKGWord, \
     passiveCollectiveKeyGenWithRKG) delegating to sumKeySwitchKeysResidues, \
     rkgRound1ShareResidues, and rkgRound2ShareResidues in \
-    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, \
-    conditional IND-CPA composition assuming indistinguishability against idealRKGView directly, \
-    and 1-round threshold BGV multiplication decryption. Does not prove circular/KDM security, \
-    active malicious zero-knowledge proofs, t-of-n Shamir access structures, adaptive corruption, \
-    or IND-CPA^D oracles."
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, and 1-round \
+    threshold BGV multiplication decryption. IND-CPA security for the \
+    relinearization-key-augmented scheme remains open: this entry does not prove circular/KDM \
+    security or indistinguishability \
+    against idealRKGView (a conditional composition helper remains in \
+    CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean outside this entry), nor \
+    cover active malicious zero-knowledge proofs, t-of-n Shamir access structures, adaptive \
+    corruption, or IND-CPA^D oracles."
 
 end
