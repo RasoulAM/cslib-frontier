@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.WindowedAutomorphic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
@@ -162,9 +161,9 @@ private def walkActiveResidues (neg : Bool) (d q b_g b_ak ℓ_g ℓ_ak : ℕ)
     if neg then (2 * d - powMod (2 * d) 5 (d / 2 - r)) % (2 * d)
     else powMod (2 * d) 5 (d / 2 - 1 - r)
   let st := rs.foldl (fun st r =>
-    let c := applyJumpResidues d q b_ak ℓ_ak akList (min d (r - st.1)) st.2
-    (min d r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
-  applyJumpResidues d q b_ak ℓ_ak akList (min d (endPos - st.1)) st.2
+    let c := applyJumpResidues d q b_ak ℓ_ak akList (r - st.1) st.2
+    (r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
+  applyJumpResidues d q b_ak ℓ_ak akList (endPos - st.1) st.2
 
 /-- Native windowed `w`-key automorphic blind rotation over degree-`d` residue lists with empty
 leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
@@ -181,9 +180,9 @@ leading-bucket and empty-coset skipping. Returns `([], [])` at `q = 0`. -/
     let posTarget (r : ℕ) := powMod m2 5 (h - 1 - r)
     let walk (target : ℕ → ℕ) (endPos r₀ : ℕ) (rs : List ℕ) (init : List ℕ × List ℕ) :=
       let st := rs.foldl (fun st r =>
-        let c := applyJumpResidues d q b_ak ℓ_ak akList (min d (r - st.1)) st.2
-        (min d r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
-      applyJumpResidues d q b_ak ℓ_ak akList (min d (endPos - st.1)) st.2
+        let c := applyJumpResidues d q b_ak ℓ_ak akList (r - st.1) st.2
+        (r, mulBucketResidues d q b_g ℓ_g bk a (target r) c)) (r₀, init)
+      applyJumpResidues d q b_ak ℓ_ak akList (endPos - st.1) st.2
     let negs := activeIndicesResidues d a true
     let poss := activeIndicesResidues d a false
     let accNeg := match negs with
@@ -290,7 +289,6 @@ theorem applyJumpResidues_eq {w m q ℓ_ak : ℕ} (b_ak δ : ℕ)
 private theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : ℕ) (hq : 0 < q)
     (neg : Bool) (wbk : WindowedAutBootKey w m q ℓ_g ℓ_ak n)
     (a : Fin n → ZMod (2 * 2 ^ m)) (endPos r₀ : ℕ) (rs : List ℕ)
-    (hend_le : endPos ≤ 2 ^ m) (hrs_le : ∀ r ∈ rs, r ≤ 2 ^ m)
     (acc : Ciphertext (2 ^ m) q) :
     let target := if neg then negCosetTarget m else posCosetTarget m
     walkActiveResidues neg (2 ^ m) q b_g b_ak ℓ_g ℓ_ak (windowedAutBootKeyResidues wbk)
@@ -309,28 +307,26 @@ private theorem walkActiveResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak : �
     · rw [powMod_five_eq_zmod_val]
     · rw [powMod_five_eq_zmod_val, ← ZMod.neg_val']
   dsimp only [walkActiveResidues, windowedAutBootKeyResidues]
-  suffices hfold : ∀ (l : List ℕ), (∀ r ∈ l, r ≤ 2 ^ m) → ∀ (p : ℕ) (c : Ciphertext (2 ^ m) q),
+  suffices hfold : ∀ (l : List ℕ) (p : ℕ) (c : Ciphertext (2 ^ m) q),
       l.foldl (fun st r =>
-        (min (2 ^ m) r, mulBucketResidues (2 ^ m) q b_g ℓ_g (bkResidues wbk.bk) (polyResidues a)
+        (r, mulBucketResidues (2 ^ m) q b_g ℓ_g (bkResidues wbk.bk) (polyResidues a)
           (if neg then (2 * 2 ^ m - powMod (2 * 2 ^ m) 5 (2 ^ m / 2 - r)) % (2 * 2 ^ m)
            else powMod (2 * 2 ^ m) 5 (2 ^ m / 2 - 1 - r))
           (applyJumpResidues (2 ^ m) q b_ak ℓ_ak (List.ofFn fun j => kskResidues (wbk.ak j))
-            (min (2 ^ m) (r - st.1)) st.2))) (p, ctResidues c) =
+            (r - st.1) st.2))) (p, ctResidues c) =
       let st := l.foldl (fun st r =>
         (r, mulBucket b_g wbk.bk a ((if neg then negCosetTarget m else posCosetTarget m) r)
           (applyJump w b_ak wbk.ak (r - st.1) st.2))) (p, c)
       (st.1, ctResidues st.2) by
-    rw [hfold rs hrs_le r₀ acc, Nat.min_eq_right ((Nat.sub_le _ _).trans hend_le)]
+    rw [hfold rs r₀ acc]
     exact applyJumpResidues_eq b_ak _ (fun _ _ => hq) wbk.ak _
-  intro l hl p c
+  intro l p c
   induction l generalizing p c with
   | nil => rfl
   | cons r _ ih =>
-    simp only [List.foldl_cons, Nat.min_eq_right (hl r (by simp)),
-      Nat.min_eq_right ((Nat.sub_le r p).trans (hl r (by simp))),
-      applyJumpResidues_eq b_ak _ (fun _ _ => hq) wbk.ak c,
+    simp only [List.foldl_cons, applyJumpResidues_eq b_ak _ (fun _ _ => hq) wbk.ak c,
       ht r, mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq)]
-    exact ih (fun y hy => hl y (by simp [hy])) r _
+    exact ih r _
 
 /-- `windowedAutBlindRotateResidues` agrees with `windowedAutBlindRotate` on canonical residue
 representations whenever `0 < q` (for all `w, m, n, b_g, b_ak, ℓ_g, ℓ_ak`). -/
@@ -367,10 +363,6 @@ theorem windowedAutBlindRotateResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak
   simp only [↓reduceIte, Bool.false_eq_true]
   refine (congrArg (ctMonomialMulResidues (2 ^ m) q (2 * 2 ^ m - b.val)) ?_).trans
     (ctMonomialMulResidues_eq _ _)
-  have hmem (t : ℕ → ZMod (2 * 2 ^ m)) (x : ℕ) (xs : List ℕ)
-      (he : activeIndices a t = x :: xs) : ∀ r ∈ xs, r ≤ 2 ^ m := fun _ hr =>
-    (List.mem_range.mp (List.mem_of_mem_filter (he ▸ List.mem_cons_of_mem x hr))).le.trans
-      (Nat.div_le_self _ _)
   cases hne : activeIndices a (negCosetTarget m) <;>
     cases hpo : activeIndices a (posCosetTarget m) <;> dsimp only
   · rw [hzero, padResidues_eq_polyResidues, decodePolyResidues_polyResidues,
@@ -380,11 +372,11 @@ theorem windowedAutBlindRotateResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak
     simp only [List.isEmpty_nil, ↓reduceIte]
     rw [hrot (p₀ + 1), hct0, powMod_five_eq_zmod_val,
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq)]
-    exact hwalkF _ p₀ ps (by omega) (hmem _ p₀ ps hpo) _
+    exact hwalkF _ p₀ ps _
   · rename_i r₀ rs
     rw [galoisAutomorphResidues_polyResidues _ (odd_two_mul_two_pow_sub_one m), hrot r₀, hct0,
       powMod_five_eq_zmod_val, ← ZMod.neg_val', mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq),
-      hwalkT _ r₀ rs (Nat.div_le_self _ _) (hmem _ r₀ rs hne),
+      hwalkT _ r₀ rs,
       automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m)]
     rfl
   · rename_i r₀ rs p₀ ps
@@ -392,12 +384,12 @@ theorem windowedAutBlindRotateResidues_eq {w m q ℓ_g ℓ_ak n : ℕ} (b_g b_ak
     rw [galoisAutomorphResidues_polyResidues _ (odd_two_mul_two_pow_sub_one m), hrot r₀, hct0,
       powMod_five_eq_zmod_val m (2 ^ m / 2 - r₀), ← ZMod.neg_val',
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq),
-      hwalkT _ r₀ rs (Nat.div_le_self _ _) (hmem _ r₀ rs hne),
+      hwalkT _ r₀ rs,
       automorphKeySwitchResidues_eq b_ak _ (odd_two_mul_two_pow_sub_one m),
       applyJumpResidues_eq b_ak _ (fun _ _ => hq) wbk.ak _,
       powMod_five_eq_zmod_val m (2 ^ m / 2 - 1 - p₀),
       mulBucketResidues_eq b_g wbk.bk a _ (fun _ => hq)]
-    exact hwalkF _ p₀ ps (by omega) (hmem _ p₀ ps hpo) _
+    exact hwalkF _ p₀ ps _
 
 /-- `windowedAutPBSResidues` agrees with `windowedAutPBS` on canonical residue representations
 whenever `0 < q`. -/
@@ -447,6 +439,49 @@ private theorem powMod_five_polyTime {α : Type} {enc : α ↪ List Bool} {M e :
     ComputableInPolyTime (fun x => powMod (M x) 5 (e x)) enc encNat :=
   computableInPolyTime_powMod hM (ComputableInPolyTime.const 5) he
 
+private theorem activeIndicesResidues_polyTime_unary {α : Type} {enc : α ↪ List Bool}
+    {d : α → ℕ} {a : α → List ℕ} {neg : α → Bool}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (ha : ComputableInPolyTime a enc (encList encNat))
+    (hneg : ComputableInPolyTime neg enc encBool) :
+    ComputableInPolyTime (fun x => activeIndicesResidues (d x) (a x) (neg x))
+      enc (encList encUnary) := by
+  have hdN := ComputableInPolyTime.unary_to_binary.comp hd
+  have hhalf : ComputableInPolyTime (fun x => d x / 2) enc encUnary :=
+    ComputableInPolyTime.binary_to_unary_bounded (by realize_ppt) hd (fun _ => Nat.div_le_self _ _)
+  have hrange : ComputableInPolyTime (fun x => List.range (d x / 2)) enc (encList encUnary) := by
+    simpa only [Function.comp_def] using ComputableInPolyTime.range.comp hhalf
+  have htest : ComputableInPolyTime
+      (fun t : α × ℕ =>
+        let target := if neg t.1 then
+          (2 * d t.1 - powMod (2 * d t.1) 5 (d t.1 / 2 - t.2)) % (2 * d t.1)
+        else powMod (2 * d t.1) 5 (d t.1 / 2 - 1 - t.2)
+        (a t.1).any (· == target))
+      (encProd enc encUnary) encBool := by
+    have _ : ComputableInPolyTime (fun t : α × ℕ => t.2) (encProd enc encUnary) encNat :=
+      ComputableInPolyTime.unary_to_binary.comp (ComputableInPolyTime.snd enc encUnary)
+    have _ := powMod_five_polyTime (enc := encProd enc encUnary)
+      (M := fun t => 2 * d t.1) (e := fun t => d t.1 / 2 - t.2) (by realize_ppt) (by realize_ppt)
+    have _ := powMod_five_polyTime (enc := encProd enc encUnary)
+      (M := fun t => 2 * d t.1) (e := fun t => d t.1 / 2 - 1 - t.2)
+      (by realize_ppt) (by realize_ppt)
+    have _ : ComputableInPolyTime
+        (fun t : α × ℕ =>
+          if neg t.1 then
+            (2 * d t.1 - powMod (2 * d t.1) 5 (d t.1 / 2 - t.2)) % (2 * d t.1)
+          else powMod (2 * d t.1) 5 (d t.1 / 2 - 1 - t.2))
+        (encProd enc encUnary) encNat := by
+      realize_ppt
+    exact ComputableInPolyTime.anyWithInput
+      (ha.comp (ComputableInPolyTime.fst enc encUnary))
+      (by realize_ppt : ComputableInPolyTime
+        (fun p : (α × ℕ) × ℕ => p.2 ==
+          if neg p.1.1 then
+            (2 * d p.1.1 - powMod (2 * d p.1.1) 5 (d p.1.1 / 2 - p.1.2)) % (2 * d p.1.1)
+          else powMod (2 * d p.1.1) 5 (d p.1.1 / 2 - 1 - p.1.2))
+        (encProd (encProd enc encUnary) encNat) encBool)
+  exact ComputableInPolyTime.filterWithInput hrange htest
+
 /-- `activeIndicesResidues` is computable in polynomial time with unary `d` and binary `a`,
 `neg`. -/
 @[fun_prop]
@@ -457,42 +492,9 @@ theorem computableInPolyTime_activeIndicesResidues {α : Type} {enc : α ↪ Lis
     (hneg : ComputableInPolyTime neg enc encBool) :
     ComputableInPolyTime (fun x => activeIndicesResidues (d x) (a x) (neg x))
       enc (encList encNat) := by
-  have hdN := ComputableInPolyTime.unary_to_binary.comp hd
-  have hhalf : ComputableInPolyTime (fun x => d x / 2) enc encUnary :=
-    ComputableInPolyTime.binary_to_unary_bounded (by realize_ppt) hd (fun _ => Nat.div_le_self _ _)
-  have hrange : ComputableInPolyTime (fun x => List.range (d x / 2)) enc (encList encNat) :=
-    ComputableInPolyTime.range_binary' hhalf
-  have htest : ComputableInPolyTime
-      (fun t : α × ℕ =>
-        let target := if neg t.1 then
-          (2 * d t.1 - powMod (2 * d t.1) 5 (d t.1 / 2 - t.2)) % (2 * d t.1)
-        else powMod (2 * d t.1) 5 (d t.1 / 2 - 1 - t.2)
-        (a t.1).any (· == target))
-      (encProd enc encNat) encBool := by
-    have h1 : ComputableInPolyTime
-        (fun t : α × ℕ => powMod (2 * d t.1) 5 (d t.1 / 2 - t.2))
-        (encProd enc encNat) encNat :=
-      powMod_five_polyTime (by realize_ppt) (by realize_ppt)
-    have h2 : ComputableInPolyTime
-        (fun t : α × ℕ => powMod (2 * d t.1) 5 (d t.1 / 2 - 1 - t.2))
-        (encProd enc encNat) encNat :=
-      powMod_five_polyTime (by realize_ppt) (by realize_ppt)
-    have ht : ComputableInPolyTime
-        (fun t : α × ℕ =>
-          if neg t.1 then
-            (2 * d t.1 - powMod (2 * d t.1) 5 (d t.1 / 2 - t.2)) % (2 * d t.1)
-          else powMod (2 * d t.1) 5 (d t.1 / 2 - 1 - t.2))
-        (encProd enc encNat) encNat := by
-      realize_ppt
-    exact ComputableInPolyTime.anyWithInput
-      (ha.comp (ComputableInPolyTime.fst enc encNat))
-      (by realize_ppt : ComputableInPolyTime
-        (fun p : (α × ℕ) × ℕ => p.2 ==
-          if neg p.1.1 then
-            (2 * d p.1.1 - powMod (2 * d p.1.1) 5 (d p.1.1 / 2 - p.1.2)) % (2 * d p.1.1)
-          else powMod (2 * d p.1.1) 5 (d p.1.1 / 2 - 1 - p.1.2))
-        (encProd (encProd enc encNat) encNat) encBool)
-  exact ComputableInPolyTime.filterWithInput hrange htest
+  simpa only [List.map_id', Function.comp_def] using
+    (ComputableInPolyTime.map ComputableInPolyTime.unary_to_binary).comp
+      (activeIndicesResidues_polyTime_unary hd ha hneg)
 
 /-- `applyJumpResidues` is computable in polynomial time with unary `d` and unary jump distance
 `δ`, and binary `q`, `b_ak`, `ℓ_ak`, `ak`, `ct`. -/
@@ -602,59 +604,59 @@ private theorem walkActiveResidues_polyTime {α : Type} {enc : α ↪ List Bool}
     (hℓ_g : ComputableInPolyTime ℓ_g enc encNat) (hℓ_ak : ComputableInPolyTime ℓ_ak enc encNat)
     (hwbk : ComputableInPolyTime wbk enc encWindowedAutBootKeyResidues)
     (ha : ComputableInPolyTime a enc (encList encNat))
-    (hend : ComputableInPolyTime endPos enc encNat)
-    (hr₀ : ComputableInPolyTime r₀ enc encNat)
-    (hrs : ComputableInPolyTime rs enc (encList encNat))
+    (hend : ComputableInPolyTime endPos enc encUnary)
+    (hr₀ : ComputableInPolyTime r₀ enc encUnary)
+    (hrs : ComputableInPolyTime rs enc (encList encUnary))
     (hinit : ComputableInPolyTime init enc encCtResidues) :
     ComputableInPolyTime
       (fun x => walkActiveResidues neg (d x) (q x) (b_g x) (b_ak x) (ℓ_g x) (ℓ_ak x)
         (wbk x) (a x) (endPos x) (r₀ x) (rs x) (init x)) enc encCtResidues := by
   let par (x : α) := ((((d x, q x), (b_g x, b_ak x)), (ℓ_g x, ℓ_ak x)), (wbk x, a x))
   let step (p : WinParam) (st : ℕ × (List ℕ × List ℕ)) (r : ℕ) :=
-    (min p.1.1.1.1 r, mulBucketResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.1 p.1.2.1 p.2.1.1 p.2.2
+    (r, mulBucketResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.1 p.1.2.1 p.2.1.1 p.2.2
       (if neg then (2 * p.1.1.1.1 - powMod (2 * p.1.1.1.1) 5 (p.1.1.1.1 / 2 - r)) % (2 * p.1.1.1.1)
        else powMod (2 * p.1.1.1.1) 5 (p.1.1.1.1 / 2 - 1 - r))
-      (applyJumpResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.2 p.1.2.2 p.2.1.2.1
-        (min p.1.1.1.1 (r - st.1)) st.2))
+      (applyJumpResidues p.1.1.1.1 p.1.1.1.2 p.1.1.2.2 p.1.2.2 p.2.1.2.1 (r - st.1) st.2))
   have _ : PolyBounded (fun x => (enc x).length) d := by
     simpa only [encUnary_apply, List.length_replicate] using hd.polyBounded_length
   have _ := hq.polyBounded_length
   have _ := hr₀.polyBounded_length
+  have _ := hrs.polyBounded_length
   have _ := hinit.polyBounded_length
-  have _ := ComputableInPolyTime.foldlWith_inv (par := par) (step := step) (by realize_ppt) hrs
-    (hr₀.prod hinit) (by
-      let e := encProd (encProd encWinParam (encProd encNat encCtResidues)) encNat
-      have hdU : ComputableInPolyTime (fun t : _ => t.1.1.1.1.1.1) e encUnary := by realize_ppt
-      have _ := ComputableInPolyTime.unary_to_binary.comp hdU
-      have _ := hdU.binary_min_unary' (right := fun t => t.2 - t.1.2.1) (by realize_ppt)
-      have _ := ComputableInPolyTime.unary_to_binary.comp
-        (hdU.binary_min_unary' (right := fun t => t.2) (by realize_ppt))
+  have _ := ComputableInPolyTime.foldlWith_inv (encA := encUnary) (encB := encProd encUnary
+    encCtResidues) (par := par) (step := step) (by realize_ppt) hrs (hr₀.prod hinit) (by
+      let e := encProd (encProd encWinParam (encProd encUnary encCtResidues)) encUnary
+      have _ : ComputableInPolyTime (fun t : _ => t.1.1.1.1.1.1) e encNat :=
+        ComputableInPolyTime.unary_to_binary.comp (by realize_ppt : ComputableInPolyTime
+          (fun t : _ => t.1.1.1.1.1.1) e encUnary)
+      have _ : ComputableInPolyTime (fun t : _ => t.2) e encNat :=
+        ComputableInPolyTime.unary_to_binary.comp (by realize_ppt : ComputableInPolyTime
+          (fun t : _ => t.2) e encUnary)
       have _ := powMod_five_polyTime (enc := e) (M := fun t => 2 * t.1.1.1.1.1.1) (by realize_ppt)
         (e := fun t => if neg then t.1.1.1.1.1.1 / 2 - t.2 else t.1.1.1.1.1.1 / 2 - 1 - t.2)
         (by realize_ppt)
       cases neg <;> simp only [step, Bool.false_eq_true, ↓reduceIte] at * <;> realize_ppt)
-    (fun x st => (st.1 = r₀ x ∨ st.1 ≤ d x) ∧ (st.2 = init x ∨ (st.2.1.length ≤ d x ∧
+    (fun x st => (st.1 = r₀ x ∨ st.1 ∈ rs x) ∧ (st.2 = init x ∨ (st.2.1.length ≤ d x ∧
       st.2.2.length ≤ d x ∧ (∀ v ∈ st.2.1, v < q x) ∧ (∀ v ∈ st.2.2, v < q x))))
     (fun _ => ⟨Or.inl rfl, Or.inl rfl⟩)
-    (fun _ _ r _ hinv => ⟨Or.inr (Nat.min_le_left _ r), by
+    (fun _ _ r hr hinv => ⟨Or.inr hr, by
       dsimp only [step, par]
       rcases mulBucketResidues_eq_or_bounds _ _ _ _ _ _ _ _ with hm | hm
       · rw [hm]
         exact (applyJumpResidues_eq_or_bounds _ _ _ _ _ _ _).elim (· ▸ hinv.2) Or.inr
       · exact Or.inr hm⟩)
-    (size := fun x => 2 * ((encNat (r₀ x)).length + (encNat (d x)).length) + 1 +
+    (size := fun x => 2 * ((encUnary (r₀ x)).length + (encList encUnary (rs x)).length) + 1 +
       ((encCtResidues (init x)).length + (3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)))
-    (by growth_poly) fun x st hinv => by
-      exact (length_encProd encNat encCtResidues st).trans_le (Nat.add_le_add
+    (by growth_poly) fun x st hinv =>
+      (length_encProd encUnary encCtResidues st).trans_le (Nat.add_le_add
         (Nat.add_le_add_right (Nat.mul_le_mul_left 2 (hinv.1.elim (· ▸ Nat.le_add_right _ _)
-          fun h => (length_encNat_mono h).trans (Nat.le_add_left _ _))) 1)
+          fun h => (SizedListEncoding.length_elem_le (encA := encUnary) (encL := encList encUnary)
+            (rs x) st.1 h).trans (Nat.le_add_left _ _))) 1)
         (hinv.2.elim (· ▸ Nat.le_add_right _ _)
           fun h => (encCtResidues_length_le_of_bounds _ _ _ h).trans (Nat.le_add_left _ _)))
-  have _ := hd.binary_min_unary' (by realize_ppt : ComputableInPolyTime
-    (fun x => endPos x - ((rs x).foldl (step (par x)) (r₀ x, init x)).1) enc encNat)
   change ComputableInPolyTime (fun x =>
     let st := (rs x).foldl (step (par x)) (r₀ x, init x)
-    applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1 (min (d x) (endPos x - st.1)) st.2)
+    applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1 (endPos x - st.1) st.2)
     enc encCtResidues
   realize_ppt
 
@@ -673,7 +675,11 @@ private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
       (wbk x) (a x) (tv x)) enc encCtResidues := by
   let negs (x : α) := activeIndicesResidues (d x) (a x) true
   have _ := ComputableInPolyTime.unary_to_binary.comp hd
-  have _ : ComputableInPolyTime negs enc (encList encNat) := by realize_ppt
+  have _ : ComputableInPolyTime negs enc (encList encUnary) :=
+    activeIndicesResidues_polyTime_unary hd ha (ComputableInPolyTime.const true)
+  have _ : ComputableInPolyTime (fun x => (negs x).headD 0) enc encNat :=
+    ComputableInPolyTime.unary_to_binary.comp (by realize_ppt : ComputableInPolyTime
+      (fun x => (negs x).headD 0) enc encUnary)
   let negInit (x : α) :=
     mulBucketResidues (d x) (q x) (b_g x) (ℓ_g x) (wbk x).1 (a x)
       ((2 * d x - powMod (2 * d x) 5 (d x / 2 - (negs x).headD 0)) % (2 * d x))
@@ -690,7 +696,8 @@ private theorem negCoset_polyTime {α : Type} {enc : α ↪ List Bool}
       (e := fun x => d x / 2 - (negs x).headD 0) (by realize_ppt)
     realize_ppt [negInit]
   have _ := walkActiveResidues_polyTime true hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
-    (endPos := fun x => d x / 2) (by realize_ppt)
+    (endPos := fun x => d x / 2)
+    (ComputableInPolyTime.binary_to_unary_bounded (by realize_ppt) hd fun _ => Nat.div_le_self _ _)
     (r₀ := fun x => (negs x).headD 0) (by realize_ppt) (rs := fun x => (negs x).tail)
     (by realize_ppt) hnegInit
   refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], [])
@@ -722,9 +729,13 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
       enc encCtResidues := by
   let negs (x : α) := activeIndicesResidues (d x) (a x) true
   let poss (x : α) := activeIndicesResidues (d x) (a x) false
-  have hdN := ComputableInPolyTime.unary_to_binary.comp hd
-  have _ : ComputableInPolyTime negs enc (encList encNat) := by realize_ppt
-  have _ : ComputableInPolyTime poss enc (encList encNat) := by realize_ppt
+  have _ := ComputableInPolyTime.unary_to_binary.comp hd
+  have _ : ComputableInPolyTime negs enc (encList encUnary) :=
+    activeIndicesResidues_polyTime_unary hd ha (ComputableInPolyTime.const true)
+  have _ : ComputableInPolyTime poss enc (encList encUnary) :=
+    activeIndicesResidues_polyTime_unary hd ha (ComputableInPolyTime.const false)
+  have hposHeadU : ComputableInPolyTime (fun x => (poss x).headD 0) enc encUnary := by realize_ppt
+  have _ := ComputableInPolyTime.unary_to_binary.comp hposHeadU
   have _ := negCoset_polyTime hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha htv
   let posInit (x : α) :=
     mulBucketResidues (d x) (q x) (b_g x) (ℓ_g x) (wbk x).1 (a x)
@@ -733,11 +744,9 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
           (galoisAutomorphResidues (d x) (q x) (if d x = 0 then 0 else powMod (2 * d x) 5
             ((poss x).headD 0 + 1)) (tv x)))
        else applyJumpResidues (d x) (q x) (b_ak x) (ℓ_ak x) (wbk x).2.1
-          (min (d x) ((poss x).headD 0 + 1)) (negCosetResidues (d x) (q x) (b_g x) (b_ak x)
+          ((poss x).headD 0 + 1) (negCosetResidues (d x) (q x) (b_g x) (b_ak x)
             (ℓ_g x) (ℓ_ak x) (wbk x) (a x) (tv x)))
   have hposInit : ComputableInPolyTime posInit enc encCtResidues := by
-    have _ := ComputableInPolyTime.binary_min_unary' (right := fun x => (poss x).headD 0 + 1)
-      hd (by realize_ppt)
     have _ : ComputableInPolyTime (fun x => if d x = 0 then 0 else
         powMod (2 * d x) 5 ((poss x).headD 0 + 1)) enc encUnary := by
       simpa only [mul_eq_zero, OfNat.ofNat_ne_zero, false_or] using
@@ -747,8 +756,9 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
       (e := fun x => d x / 2 - 1 - (poss x).headD 0) (by realize_ppt)
     realize_ppt [posInit]
   have _ := walkActiveResidues_polyTime false hd hq hb_g hb_ak hℓ_g hℓ_ak hwbk ha
-    (endPos := fun x => d x / 2 - 1) (by realize_ppt)
-    (r₀ := fun x => (poss x).headD 0) (by realize_ppt) (rs := fun x => (poss x).tail)
+    (endPos := fun x => d x / 2 - 1)
+    (ComputableInPolyTime.binary_to_unary_bounded (by realize_ppt) hd fun _ => by omega)
+    (r₀ := fun x => (poss x).headD 0) hposHeadU (rs := fun x => (poss x).tail)
     (by realize_ppt) hposInit
   refine (show ComputableInPolyTime (fun x => if q x = 0 then ([], [])
     else ctMonomialMulResidues (d x) (q x) (if d x = 0 then 0 else 2 * d x - b x % (2 * d x))
@@ -762,10 +772,9 @@ theorem computableInPolyTime_windowedAutBlindRotateResidues {α : Type} {enc : �
       | nil =>
         simp [windowedAutBlindRotateResidues, negCosetResidues, walkActiveResidues, hqx, hpe, poss]
       | cons p₀ ps =>
-        have hp0 := List.mem_range.mp (List.mem_of_mem_filter (hpe ▸ List.mem_cons_self))
         simp only [windowedAutBlindRotateResidues, posInit, negCosetResidues, walkActiveResidues,
           hqx, hpe, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.headD_cons,
-          List.tail_cons, Nat.min_eq_right (by omega : p₀ + 1 ≤ d x), negs, poss]
+          List.tail_cons, negs, poss]
 
 /-- `windowedAutPBSResidues` is computable in polynomial time with unary `d` and binary `q`,
 `b_g`, `b_ak`, `b_ks`, `ℓ_g`, `ℓ_ak`, `ℓ_ks`, `wbk`, `ksk`, `tv`, `ct_in`. -/
