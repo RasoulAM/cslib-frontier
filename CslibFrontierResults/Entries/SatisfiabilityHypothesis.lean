@@ -8,6 +8,7 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.FineGrained.GapCMMSA
+import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapHittingSet
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapLabelCover
@@ -467,6 +468,26 @@ register_result "sh-native-max-three-sat-variable-count" where
     cannot run in time 2^O((n + 1)^p) times a polynomial in the binary input length for every \
     0 < p < 1, where n counts distinct occurring variables. The score counts satisfied clauses \
     with multiplicity. Bounded-error search permits failure probability at most 1/3."
+
+register_result "sh-gap-exact-three-sat-repeated-literals" where
+  title := "Fixed-power SH and randomized SH bounds for exact-width 3SAT with repeated literals"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.gapExactThreeSAT_power_lower_bounds,
+    Cslib.Complexity.gapExactThreeSAT_numVars_power_lower_bounds
+  ]
+  scope := "The promise distinguishes satisfiable formulas from formulas in which every \
+    assignment falsifies at least a 1/(3 · 2^77) fraction of the clauses. Every clause has \
+    exactly three literal occurrences and may repeat a literal. Under SH and randomized SH, \
+    respectively, deterministic and bounded-error seeded multitape solvers cannot run in time \
+    2^O((n + 1)^p) times a polynomial in the encoded formula length for any 0 < p < 1. The \
+    measure n may count listed clauses or distinct occurring variables."
 
 register_result "sh-gap-max-exact-three-sat-num-vars" where
   title := "SH and randomized SH variable-count lower bounds for perfect-completeness Max-E3SAT"

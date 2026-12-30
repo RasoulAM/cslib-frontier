@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.VertexCoverGap
-import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 import CslibFrontier.Foundations.Data.Rat.Approximation
@@ -65,27 +65,21 @@ private theorem power_lower_bounds_of_formula_graph {β : Type} {enc : β ↪ Li
     (SH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.deterministic μ p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.bounded μ p) := by
   have hs : nativeSoundness < 1 := by norm_num [nativeSoundness]
-  obtain ⟨f, hf, hfy, hfn, hflen⟩ :=
-    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (by norm_num [nativeSoundness]) hs
   obtain ⟨g, hg, hw, hglen⟩ := SAT.exists_widthThree_toIndependentSet
-  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 6)
-    ((hproject.comp hg).comp hf) ?_ ?_ ?_ hp hp'
+  refine gapExactThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
+    (hproject.comp hg) ?_ ?_ ?_ hp hp'
   · intro φ hφ
-    have hyes := hfy hφ
-    change project (g (f φ)) ∈ Q.yes
-    rw [hw _ (fun c hc => ((yes_GapExactThreeSAT ▸ hyes).1 c hc).le)]
-    exact hy hyes
+    change project (g φ) ∈ Q.yes
+    rw [hw _ (fun c hc => ((yes_GapExactThreeSAT ▸ hφ).1 c hc).le)]
+    exact hy hφ
   · intro φ hφ
-    have hno := hfn hφ
-    change project (g (f φ)) ∈ Q.no
-    rw [hw _ (fun c hc => (((mem_no_GapExactThreeSAT hs).mp hno).1 c hc).le)]
-    exact hn hno
+    change project (g φ) ∈ Q.no
+    rw [hw _ (fun c hc => (((mem_no_GapExactThreeSAT hs).mp hφ).1 c hc).le)]
+    exact hn hφ
   · intro φ
-    change μ (project (g (f φ))) ≤ 6 * (φ.length + 1)
+    change μ (project (g φ)) ≤ 3 * (φ.length + 1)
     rw [hμ]
-    have := hglen (f φ)
-    have := hflen φ
-    omega
+    exact (hglen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))
 
 /-- At ratio `1 + 1 / (3 * 2 ^ 78)`, SH excludes deterministic gap Vertex Cover solvers and
 randomized SH excludes bounded-error solvers for every positive power below one in the number

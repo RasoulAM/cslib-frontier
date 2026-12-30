@@ -12,8 +12,8 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearc
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.XORSAT.Assignment
 public import CslibFrontier.Computability.PCP.Approximation.GapLin
+import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeLin
-import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.Hastad.Hardness
@@ -76,18 +76,13 @@ theorem gapLin_widthThree_power_lower_bounds {s p : ℝ}
     let Q := (GapLin (4 / 7) s).restrict {F | ∀ e ∈ F, e.vars.length ≤ 3}
     (SH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.deterministic List.length p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime Q XORSAT.encoding ErrorModel.bounded List.length p) := by
-  let s₀ : ℝ := 1 - 1 / (3 * 2 ^ 77)
-  obtain ⟨f, hf, hfy, hfn, hlen⟩ :=
-    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (s := s₀)
-      (by norm_num [s₀]) (by norm_num [s₀])
-  obtain ⟨hgy, hgn⟩ := GapLin.mapsTo_reduce (s₀ := s₀) hs hsL
-  refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 14)
-    (GapLin.computableInPolyTime_reduce.comp hf) ?_ ?_ ?_ hp hp'
-  · exact fun φ hφ => ⟨hgy (hfy hφ), fun _ he => GapLin.width_reduce (f φ) he⟩
-  · exact fun φ hφ => ⟨hgn (hfn hφ), fun _ he => GapLin.width_reduce (f φ) he⟩
+  obtain ⟨hy, hn⟩ := GapLin.mapsTo_reduce hs hsL
+  refine gapExactThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 7)
+    GapLin.computableInPolyTime_reduce ?_ ?_ ?_ hp hp'
+  · exact fun φ hφ => ⟨hy hφ, fun _ he => GapLin.width_reduce φ he⟩
+  · exact fun φ hφ => ⟨hn hφ, fun _ he => GapLin.width_reduce φ he⟩
   · intro φ
-    rw [Function.comp_apply, GapLin.length_reduce]
-    have h := hlen φ
+    rw [GapLin.length_reduce]
     omega
 
 /-- For completeness `4 / 7` and any soundness above `(4 / 7) * (1 - 1 / (3 * 2 ^ 77))`
