@@ -48,9 +48,8 @@ strictly stronger unconditional circuit lower bounds across bounded fan-in `r �
 
 Instantiating the verified certificates yields unconditional lower bounds at:
 * `r = 3` (Slepian + star-cone): `2 s > (4.4199 - ε) n`, worst-case, average-case, and
-  nondeterministic (improving `4n` in
-  `CslibFrontier/Computability/Circuit/Frontier/BoundedFanIn.lean`; `cert_r3_sheppard` in
-  `Certificates.lean` also gives a Slepian-free `4.4011n` certificate via the parametric theorems);
+  nondeterministic. The certificate `cert_r3_sheppard` in `Certificates.lean` also gives a
+  Slepian-free `4.4011n` bound via the parametric theorems;
 * `r = 4` (Sheppard + star-cone): `3 s > (4.4792 - ε) n`, worst-case, average-case, and
   nondeterministic;
 * `r = 8` (Slepian + star-cone): `7 s > (4.6666 - ε) n`, worst-case, average-case, and
@@ -729,7 +728,7 @@ variable {U : Type u} [Finite U] [Nontrivial U] {S : ∀ n, Set (Fin n → U)} {
 /-! #### Fan-in `r = 3` (Slepian + star-cone: `4.4199n`) -/
 
 /-- **Strongest unconditional worst-case lower bound for fan-in at most `3`:**
-`2 * c.multiarySize > (44199 / 10000 - ε) * n` (improving `4n` in `BoundedFanIn`). -/
+`2 * c.multiarySize > (44199 / 10000 - ε) * n`. -/
 theorem eventually_44199_lt_two_mul_multiarySize (hSK : DenseRectangleFree S K)
     {ε : ℝ} (hε : 0 < ε) :
     ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
@@ -767,6 +766,24 @@ theorem eventually_44199_lt_two_mul_innerSize_nondeterministic
         (44199 / 10000 - ε) * n < 2 * c.innerSize :=
   eventually_lt_nondet_inner_of_le_coeff cert_r3_slepian (by norm_num)
     (by norm_num [hyperCoeff]) (by norm_num) hSK hε
+
+-- Recover the former fan-in-three bounds with no ε loss, still allowing free unary gates.
+private example (hSK : DenseRectangleFree S K) :
+    ∀ᶠ n in atTop, ∀ (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
+      (c : Circuit σ n 1), c.FanInAtMost 3 → c.Decides I Acc (S n) →
+        (2 : ℝ) * n < c.multiarySize := by
+  filter_upwards [eventually_44199_lt_two_mul_multiarySize.{u, v} hSK
+    (show (0 : ℝ) < 4199 / 10000 by norm_num)] with n hn σ I Acc c hfan hdec
+  linarith only [hn σ I Acc c hfan hdec]
+
+-- The length threshold must remain independent of the number of witness inputs.
+private example (hSK : DenseRectangleFree S K) :
+    ∀ᶠ n in atTop, ∀ (k : ℕ) (σ : Signature.{v}) (I : Interpretation σ U) (Acc : Set U)
+      (c : Circuit σ (n + k) 1), c.FanInAtMost 3 → c.NondeterministicDecides I Acc (S n) →
+        (4 : ℝ) * n < 2 * c.innerSize := by
+  simpa only [show (44199 / 10000 : ℝ) - 4199 / 10000 = 4 by norm_num] using
+    eventually_44199_lt_two_mul_innerSize_nondeterministic.{u, v} hSK
+      (show (0 : ℝ) < 4199 / 10000 by norm_num)
 
 /-- **Strongest unconditional average-case bound for fan-in at most `3` (`44199 / 10000`).** -/
 theorem eventually_agreement_le_44199_two_mul_multiarySize {ε : ℝ} (hε : 0 < ε) :
