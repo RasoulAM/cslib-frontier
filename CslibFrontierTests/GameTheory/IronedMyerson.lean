@@ -816,6 +816,25 @@ example :
   unfold bimodalIroned
   norm_num
 
+/-- Both bids clear the seller reserve and pool at the same ironed value. Bidder 0 wins
+by index even though bidder 1 bids more. -/
+example :
+    Vickrey.ironedSellerReserveAllocation (fun _ : Fin 2 => bimodal) (fun _ => 3) (1 / 3)
+      ![1, 2] 0 = 1 := by
+  let b : Fin 2 → ℝ := ![1, 2]
+  let w := fun i => clampPosThreshold (ironedVirtualValue bimodal 3) (1 / 3) (b i)
+  have hw (i : Fin 2) : w i = 1 / 6 := by
+    have hi : b i ∈ Ioo (0 : ℝ) 3 := by fin_cases i <;> norm_num [b]
+    simp only [w, clampPosThreshold, ironedVirtualValue_bimodal_eq hi]
+    fin_cases i <;> norm_num [b, bimodalIroned]
+  have hwin : Wins w 0 := by
+    intro j _
+    rw [hw j, hw 0]
+    exact ⟨le_rfl, fun hj => by omega⟩
+  change virtualWinnerAllocation w 0 = 1
+  unfold virtualWinnerAllocation
+  exact ite_eq_left ⟨hwin, by rw [hw 0]; norm_num⟩
+
 /-- **Unconditional optimal irregular single-item auction witness (DSIC, IR, Bayes-Nash, and
 interim IR):** for 2 i.i.d. `bimodal` bidders, `myerson (Vickrey.ironedOptimalAllocation
 (fun _ => bimodal) (fun _ => 3))` is DSIC, IR, a Bayes-Nash equilibrium (`IsBayesNash`), and

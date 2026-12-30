@@ -1196,9 +1196,9 @@ variable {ι : Type*} [LinearOrder ι] {μ : ι → Measure ℝ}
 
 /-- **Unconditional single-item ironed allocation rule with seller reservation value `v₀`**
 ([Myerson1981], §6; [HartlineKarlin2007], Exercise 13.1, p. 360, with §13.2.2, p. 337 noting the
-ironing extension while leaving out the irregular construction): awards the item to the highest
-positive-bid bidder whose constructed ironed virtual valuation meets `v₀` (breaking ties by bidder
-index). -/
+ironing extension while leaving out the irregular construction): among positive bids whose ironed
+virtual values meet or exceed `v₀`, the highest ironed virtual value wins. Ties go to the smallest
+bidder index, even when the bids differ. If no bid qualifies, the seller keeps the item. -/
 @[expose] noncomputable def ironedSellerReserveAllocation (μ : ι → Measure ℝ) (h : ι → ℝ)
     (v₀ : ℝ) : (ι → ℝ) → ι → ℝ :=
   ironedAllocation fun i => clampPosThreshold (ironedVirtualValue (μ i) (h i)) v₀
