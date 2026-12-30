@@ -7,15 +7,18 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.StreamPasses
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Native
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.PolyEvalBSGS
 public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Elem
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.BinarySizeFacts
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
@@ -47,8 +50,8 @@ and `RLWE.ctAddResidues`, `RLWE.mulRelinResidues`, `RLWE.encCtResidues`, and
 
 This module covers native residue-list execution, exact agreement with `BGV.bgvPolyEvalBSGS` and its
 four `polyEvalBSGSWith` phases, and uniform polynomial-time certificates. Only `d` (plus explicit
-table/chunk lengths `n`, `k`, `r` on the standalone phase operators) uses `encUnary`; `q`, `b`,
-`ℓ`, `rlk`, `blocks`, `row`, and `ct` are binary, using `encList (encList encIntBin)` directly
+table lengths `n`, `r` on the standalone phase operators) uses `encUnary`; `q`, `k`, `b`, `ℓ`,
+`rlk`, `blocks`, `row`, and `ct` are binary, using `encList (encList encIntBin)` directly
 without introducing a duplicate encoding abbreviation. Noise bounds, CRT slot batching, RNS
 arithmetic, NTT optimizations, sampling, and security claims belong to separate modules.
 
@@ -129,14 +132,15 @@ bounded for arbitrary inputs, and fails closed to
           (ih.getD (i' + 1 - m) one') (ih.getD (i' + 1 - m') one') :: ih) [one']
 
 /-- Native baby-step linear chunk evaluator realizing `polyEvalBSGSWith.chunkOf` for BGV
-(`bgvScalarMul`, `+`, `0`). Skips zero coefficients, pads read baby-step entries via `padResidues`,
-and fails closed to `(List.replicate d 0, List.replicate d 0)` when `d = 0` or `q = 0`. -/
+(`bgvScalarMul`, `+`, `0`). Caps the loop at `min k row.length`, skips zero coefficients, pads
+read baby-step entries via `padResidues`, and fails closed to
+`(List.replicate d 0, List.replicate d 0)` when `d = 0` or `q = 0`. -/
 @[expose] def bgvChunkResidues (d q k : ℕ) (row : List ℤ)
     (baby : List (List ℕ × List ℕ)) : List ℕ × List ℕ :=
   let zero : List ℕ × List ℕ := (List.replicate d 0, List.replicate d 0)
   if d = 0 || q = 0 then zero
   else
-    (List.range k).foldl (fun rest j =>
+    (List.range (min k row.length)).foldl (fun rest j =>
       let c := row.getD j 0
       if c = 0 then rest
       else
@@ -162,8 +166,9 @@ fails closed to `List.replicate r (List.replicate d 0, List.replicate d 0)` when
         mulRelinResidues d q b ℓ rlk p p :: ih) []).reverse
 
 /-- Native bottom-up balanced binary giant-step tree evaluator realizing `polyEvalBSGSWith.treeOf`
-for BGV (`+`, `mulRelin`). Pads `leaves` at entry, merges adjacent pairs across `gsRev`, and fails
-closed to `(List.replicate d 0, List.replicate d 0)` when `d = 0` or `q = 0`. -/
+for BGV (`+`, `mulRelin`). Pads `leaves` at entry, merges adjacent pairs across `gsRev` via
+`pairAdjacent`, and fails closed to `(List.replicate d 0, List.replicate d 0)` when `d = 0` or
+`q = 0`. -/
 @[expose] def bgvTreeEvalResidues (d q b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
     (gsRev leaves : List (List ℕ × List ℕ)) : List ℕ × List ℕ :=
   let zero : List ℕ × List ℕ := (List.replicate d 0, List.replicate d 0)
@@ -171,9 +176,8 @@ closed to `(List.replicate d 0, List.replicate d 0)` when `d = 0` or `q = 0`. -/
   else
     let init := leaves.map fun c => (padResidues d q c.1, padResidues d q c.2)
     (gsRev.foldl (fun (cur : List (List ℕ × List ℕ)) g =>
-      (List.range (cur.length / 2)).map fun i =>
-        ctAddResidues q (cur.getD (2 * i) zero)
-          (mulRelinResidues d q b ℓ rlk g (cur.getD (2 * i + 1) zero))) init).getD 0 zero
+      pairAdjacent (fun lo hi => ctAddResidues q lo (mulRelinResidues d q b ℓ rlk g hi)) cur)
+      init).getD 0 zero
 
 /-- Native residue-list BGV BSGS polynomial evaluator realizing `BGV.bgvPolyEvalBSGS` on a table
 `blocks` of `2 ^ r` coefficient blocks of length `k`, deriving `k := (blocks.getD 0 []).length` and
@@ -294,7 +298,7 @@ theorem bgvChunkResidues_eq {d q : ℕ} (cs : ℕ → ℤ) (baby : List (Ciphert
   have hne : (d = 0 || q = 0) = false := by simp [hd, NeZero.ne q]
   rw [bgvChunkResidues, ite_eq_right (by simp [hne])]
   dsimp only
-  rw [← ctResidues_zero (d := d) (q := q), List.length_map]
+  rw [← ctResidues_zero (d := d) (q := q), List.length_map, List.length_ofFn, min_self]
   suffices h : ∀ n ≤ m, (List.range n).foldl (fun rest j =>
       let c := (List.ofFn fun j : Fin m => cs (base + j.val)).getD j 0
       if c = 0 then rest
@@ -364,12 +368,35 @@ theorem bgvGiantPowersRevResidues_eq {d q ℓ : ℕ} (b r : ℕ) (hq : d ≠ 0 �
           prev.map ctResidues
       rw [hhead, mulRelinResidues_eq, materializeCiphertext_eq]
 
+private theorem pairAdjacent_ofFn_eq {α β : Type*} (g : α → α → β) :
+    ∀ {n m : ℕ} (_ : n = 2 * m) (f : Fin n → α),
+      pairAdjacent g (List.ofFn f) =
+        List.ofFn fun j : Fin m =>
+          g (f ⟨2 * j.val, by omega⟩) (f ⟨2 * j.val + 1, by omega⟩)
+  | _, 0, hn, _ => by
+    subst hn
+    rfl
+  | _, m + 1, hn, f => by
+    subst hn
+    have hsplit : List.ofFn f =
+        f ⟨0, by omega⟩ :: f ⟨1, by omega⟩ ::
+          List.ofFn (fun i : Fin (2 * m) => f ⟨i.val + 2, by omega⟩) :=
+      List.ext_getElem (by simp) fun i _ _ => by
+        match i with
+        | 0 => simp
+        | 1 => simp
+        | i + 2 => simp
+    rw [hsplit]
+    dsimp only [pairAdjacent]
+    rw [pairAdjacent_ofFn_eq g rfl, List.ofFn_succ]
+    congr 1
+
 /-- `bgvTreeEvalResidues` agrees with `ctResidues (polyEvalBSGSWith.treeOf ...)` on canonical
-residue projections for all `d, q, b, ℓ, s, r' : ℕ` with `d ≠ 0 → 0 < q` and `s + r' ≤ gs.length`.
--/
+residue projections for all `d, q, b, ℓ, s, r' : ℕ` with `d ≠ 0 → 0 < q` and
+`d ≠ 0 → r' ≠ 0 → gs ≠ []`. -/
 theorem bgvTreeEvalResidues_eq {d q ℓ : ℕ} (b : ℕ) (hq : d ≠ 0 → 0 < q)
     (rlk : KeySwitchKey d q ℓ) (chunk : ℕ → Ciphertext d q)
-    (gs : List (Ciphertext d q)) (s r' offset : ℕ) (hgs : s + r' ≤ gs.length) :
+    (gs : List (Ciphertext d q)) (s r' offset : ℕ) (hgs : d ≠ 0 → r' ≠ 0 → gs ≠ []) :
     bgvTreeEvalResidues d q b ℓ (kskResidues rlk)
       ((List.range r').map fun u => ctResidues (gs.getD (gs.length - 1 - (s + u)) 0))
       (List.ofFn fun i : Fin (2 ^ r') => ctResidues
@@ -387,12 +414,11 @@ theorem bgvTreeEvalResidues_eq {d q ℓ : ℕ} (b : ℕ) (hq : d ≠ 0 → 0 < q
   have hne : (d = 0 || q = 0) = false := by simp [hd, NeZero.ne q]
   rw [bgvTreeEvalResidues, ite_eq_right (by simp [hne])]
   dsimp only
-  rw [List.map_ofFn, ← ctResidues_zero (d := d) (q := q)]
+  rw [List.map_ofFn]
   simp only [Function.comp_def, padCt_ctResidues]
   induction r' generalizing s with
   | zero => simp
   | succ r' ih =>
-    have hdiv : 2 ^ (r' + 1) / 2 = 2 ^ r' := by rw [pow_succ, Nat.mul_div_cancel _ (by decide)]
     have hrange : (List.range (r' + 1)).map
         (fun u => ctResidues (gs.getD (gs.length - 1 - (s + u)) 0)) =
         ctResidues (gs.getD (gs.length - 1 - s) 0) ::
@@ -402,42 +428,30 @@ theorem bgvTreeEvalResidues_eq {d q ℓ : ℕ} (b : ℕ) (hq : d ≠ 0 → 0 < q
       change ctResidues (gs.getD (gs.length - 1 - (s + (u + 1))) 0) =
         ctResidues (gs.getD (gs.length - 1 - (s + 1 + u)) 0)
       rw [show s + (u + 1) = s + 1 + u by omega]
-    have hstep : ((List.range ((List.ofFn fun i : Fin (2 ^ (r' + 1)) => ctResidues
-        (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
-          (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
-          chunk gs s (offset + i.val * 2 ^ s))).length / 2)).map fun i =>
-        ctAddResidues q
-          ((List.ofFn fun i : Fin (2 ^ (r' + 1)) => ctResidues
-            (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
+    have hgs_pos : 0 < gs.length := List.length_pos_of_ne_nil (hgs hd (Nat.succ_ne_zero r'))
+    rw [hrange, List.foldl_cons, pairAdjacent_ofFn_eq _ (pow_succ' 2 r')]
+    have hstep_eq :
+        (List.ofFn fun i : Fin (2 ^ r') => ctAddResidues q
+          (ctResidues (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
+            (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
+            chunk gs s (offset + 2 * i.val * 2 ^ s)))
+          (mulRelinResidues d q b ℓ (kskResidues rlk) (ctResidues (gs.getD (gs.length - 1 - s) 0))
+            (ctResidues (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
               (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
-              chunk gs s (offset + i.val * 2 ^ s))).getD (2 * i) (ctResidues (0 : Ciphertext d q)))
-          (mulRelinResidues d q b ℓ (kskResidues rlk)
-            (ctResidues (gs.getD (gs.length - 1 - s) 0))
-            ((List.ofFn fun i : Fin (2 ^ (r' + 1)) => ctResidues
-              (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
-                (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
-                chunk gs s (offset + i.val * 2 ^ s))).getD (2 * i + 1)
-              (ctResidues (0 : Ciphertext d q))))) =
+              chunk gs s (offset + (2 * i.val + 1) * 2 ^ s))))) =
         List.ofFn fun i : Fin (2 ^ r') => ctResidues
           (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
             (fun x y => materializeCiphertext (mulRelin b ℓ rlk x y))
             chunk gs (s + 1) (offset + i.val * 2 ^ (s + 1))) :=
-      List.ext_getElem (by simp [hdiv]) fun i hi _ => by
-        have hir : i < 2 ^ r' := by simpa [hdiv] using hi
-        have h2i : 2 * i < 2 ^ (r' + 1) := by
-          rw [pow_succ]
-          omega
-        have h2i1 : 2 * i + 1 < 2 ^ (r' + 1) := by
-          rw [pow_succ]
-          omega
-        simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn,
-          List.getD_ofFn_of_lt _ h2i _, List.getD_ofFn_of_lt _ h2i1 _,
-          mulRelinResidues_eq, ctAddResidues_eq, materializeCiphertext_eq, polyEvalBSGSWith.treeOf]
-        rw [show offset + 2 * i * 2 ^ s = offset + i * 2 ^ (s + 1) by ring,
-          show offset + (2 * i + 1) * 2 ^ s = offset + i * 2 ^ (s + 1) + 2 ^ s by ring,
+      congrArg List.ofFn <| funext fun i => by
+        simp only [mulRelinResidues_eq, ctAddResidues_eq, materializeCiphertext_eq,
+          polyEvalBSGSWith.treeOf]
+        rw [show offset + 2 * i.val * 2 ^ s = offset + i.val * 2 ^ (s + 1) by ring,
+          show offset + (2 * i.val + 1) * 2 ^ s = offset + i.val * 2 ^ (s + 1) + 2 ^ s by ring,
           List.getD_congr_default (l := gs) (i := gs.length - 1 - s) (by omega) 0 _]
-    rw [hrange, List.foldl_cons, hstep]
-    simpa only [show s + 1 + r' = s + (r' + 1) by omega] using ih (s + 1) (by omega)
+    rw [hstep_eq]
+    simpa only [show s + 1 + r' = s + (r' + 1) by omega] using
+      ih (s + 1) (fun hd' _ => hgs hd' (Nat.succ_ne_zero r'))
 
 /-- `bgvPolyEvalBSGSResidues` agrees with `ctResidues (BGV.bgvPolyEvalBSGS b ℓ rlk k r cs ct)`
 for all `d, q, b, ℓ, k, r : ℕ` with `d ≠ 0 → k ≠ 0 → 0 < q`. -/
@@ -504,7 +518,8 @@ theorem bgvPolyEvalBSGSResidues_eq {d q ℓ : ℕ} (b k r : ℕ) (hq : d ≠ 0 �
     ← ctResidues_zero (d := d) (q := q), hxk, hgs_rev, hleaves]
   simpa only [zero_add] using bgvTreeEvalResidues_eq b (fun _ => hqpos) rlk
     (fun off => polyEvalBSGSWith.chunkOf (fun x y => materializeCiphertext (x + y))
-      bgvScalarMul 0 cs baby (off * k) k) gs 0 r 0 (by omega)
+      bgvScalarMul 0 cs baby (off * k) k) gs 0 r 0
+    (fun _ hr => List.ne_nil_of_length_pos (hlen_gs ▸ Nat.pos_of_ne_zero hr))
 
 /-! ### 3. Boundedness Invariants and Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 
@@ -780,14 +795,14 @@ theorem computableInPolyTime_bgvBabyPowersResidues {α : Type} {enc : α ↪ Lis
       (by simpa only [List.length_range] using hpre.length_le))).of_enc_eq
     fun _ => rfl
 
-/-- `bgvChunkResidues` is computable in uniform polynomial time with unary `d`, `k` and binary
-`q`, `row`, and `baby`. -/
+/-- `bgvChunkResidues` is computable in uniform polynomial time with unary `d` and binary `q`, `k`,
+`row`, and `baby`. -/
 @[fun_prop]
 theorem computableInPolyTime_bgvChunkResidues {α : Type} {enc : α ↪ List Bool}
     {d q k : α → ℕ} {row : α → List ℤ} {baby : α → List (List ℕ × List ℕ)}
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat)
-    (hk : ComputableInPolyTime k enc encUnary)
+    (hk : ComputableInPolyTime k enc encNat)
     (hrow : ComputableInPolyTime row enc (encList encIntBin))
     (hbaby : ComputableInPolyTime baby enc (encList encCtResidues)) :
     ComputableInPolyTime (fun x => bgvChunkResidues (d x) (q x) (k x) (row x) (baby x))
@@ -815,10 +830,11 @@ theorem computableInPolyTime_bgvChunkResidues {α : Type} {enc : α ↪ List Boo
       ComputableInPolyTime.listGetD_dyn (by realize_ppt) (by realize_ppt)
         (ComputableInPolyTime.const 0)
     realize_ppt [stepG, stepFn, zeroOf]
-  have hdn : PolyBounded (fun x => (enc x).length) d := by
-    simpa [encUnary_apply] using hd.polyBounded_length
+  have hcap := (ComputableInPolyTime.binary_min_unary'
+    (show ComputableInPolyTime (fun x => (row x).length) enc encUnary by realize_ppt) hk).of_enc_eq
+    fun x => congrArg encUnary (min_comm (k x) (row x).length)
   have hfold := ComputableInPolyTime.foldlWith_inv ComputableInPolyTime.id'
-    (ComputableInPolyTime.unary_range' hk) hzero hstepG
+    (ComputableInPolyTime.unary_range' hcap) hzero hstepG
     (fun x acc => acc = zeroOf x ∨ (0 < q x ∧ CtBounded (d x) (q x) acc)) (fun _ => Or.inl rfl)
     (fun x acc j _ hacc => by
       by_cases hg : d x = 0 ∨ q x = 0
@@ -836,7 +852,10 @@ theorem computableInPolyTime_bgvChunkResidues {α : Type} {enc : α ↪ List Boo
             (padResidues (d x) (q x) e.1, padResidues (d x) (q x) e.2) (padCt_bounded _ _ hqpos e)
           exact Or.inr ⟨hqpos, ctAddResidues_bounded (d x) (q x) hqpos _ _ hl ⟨hs.1, hs.2.1⟩⟩)
     (size := fun x => 3 * (d x * (2 * (encNat (q x)).length + 1)) + 1)
-    (by growth_poly [hdn, hq.polyBounded_length])
+    (by
+      have hdn : PolyBounded (fun x => (enc x).length) d := by
+        simpa [encUnary_apply] using hd.polyBounded_length
+      growth_poly [hdn, hq.polyBounded_length])
     (fun x acc hacc => by
       rcases hacc with rfl | ⟨_, hbd⟩
       · have hz := length_encList_le_mul encNat (show (List.replicate (d x) 0).length ≤ d x by simp)
@@ -920,6 +939,38 @@ theorem computableInPolyTime_bgvGiantPowersRevResidues {α : Type} {enc : α ↪
   · push Not at h
     simp [bgvGiantPowersRevResidues, h.1, h.2, stepFn, xkOf]
 
+private theorem computableInPolyTime_pairAdjacentCt {π : Type} {encP : π ↪ List Bool}
+    {f : π → List ℕ × List ℕ → List ℕ × List ℕ → List ℕ × List ℕ}
+    (hf : ComputableInPolyTime (fun p : (π × (List ℕ × List ℕ)) × (List ℕ × List ℕ) =>
+      f p.1.1 p.1.2 p.2) (encProd (encProd encP encCtResidues) encCtResidues) encCtResidues) :
+    ComputableInPolyTime (fun p : π × List (List ℕ × List ℕ) => pairAdjacent (f p.1) p.2)
+      (encStreamInput encP encCtResidues) (encList encCtResidues) := by
+  obtain ⟨deg, hstream⟩ := ComputableInOWithOutput.streamPairAdjacentWith hf
+  have hbound : PolyBounded (fun p => (encStreamInput encP encCtResidues p).length)
+      (fun p => (encStreamInput encP encCtResidues p).length + (p.2.length + 1) *
+        ((encP p.1).length + listMax (fun c => (encCtResidues c).length) p.2 + 1) ^ deg) := by
+    refine PolyBounded.mono (by growth_poly :
+      PolyBounded (fun p => (encStreamInput encP encCtResidues p).length)
+        (fun p => (encStreamInput encP encCtResidues p).length +
+          ((encStreamInput encP encCtResidues p).length + 1) *
+          (2 * (encStreamInput encP encCtResidues p).length + 1) ^ deg)) fun p => ?_
+    have h1 : (encP p.1).length ≤ (encStreamInput encP encCtResidues p).length := by
+      dsimp only [encStreamInput]
+      enc_len
+    have h2 : (encList encCtResidues p.2).length ≤
+        (encStreamInput encP encCtResidues p).length := by
+      dsimp only [encStreamInput]
+      enc_len
+    have h3 := (Cslib.Encoding.length_le_length_encList encCtResidues p.2).trans h2
+    have h4 : listMax (fun c => (encCtResidues c).length) p.2 ≤
+        (encStreamInput encP encCtResidues p).length :=
+      (listMax_le fun _ hc => by
+        have := length_two_encElem_le_encList encCtResidues hc
+        omega).trans h2
+    exact Nat.add_le_add_left (Nat.mul_le_mul (Nat.add_le_add_right h3 1)
+      (Nat.pow_le_pow_left (by omega) deg)) _
+  exact hstream.computableInPolyTime hbound hbound
+
 /-- `bgvTreeEvalResidues` is computable in uniform polynomial time with unary `d` and binary
 `q`, `b`, `ℓ`, `rlk`, `gsRev`, and `leaves`. -/
 @[fun_prop]
@@ -936,37 +987,22 @@ theorem computableInPolyTime_bgvTreeEvalResidues {α : Type} {enc : α ↪ List 
     ComputableInPolyTime
       (fun x => bgvTreeEvalResidues (d x) (q x) (b x) (ℓ x) (rlk x) (gsRev x) (leaves x))
       enc encCtResidues := by
-  let zeroOf (x : α) : List ℕ × List ℕ := (List.replicate (d x) 0, List.replicate (d x) 0)
-  let stepFn (x : α) (cur : List (List ℕ × List ℕ)) (g : List ℕ × List ℕ) :=
-    (List.range (cur.length / 2)).map fun i =>
-      ctAddResidues (q x) (cur.getD (2 * i) (zeroOf x))
-        (mulRelinResidues (d x) (q x) (b x) (ℓ x) (rlk x) g (cur.getD (2 * i + 1) (zeroOf x)))
+  let f (par : α × (List ℕ × List ℕ)) (lo hi : List ℕ × List ℕ) : List ℕ × List ℕ :=
+    ctAddResidues (q par.1) lo
+      (mulRelinResidues (d par.1) (q par.1) (b par.1) (ℓ par.1) (rlk par.1) par.2 hi)
   have hzero := computableInPolyTime_ctZero hd
   have hinit := ComputableInPolyTime.mapWith
     (computableInPolyTime_padCt (hd.comp (ComputableInPolyTime.fst _ _))
       (hq.comp (ComputableInPolyTime.fst _ _)) (ComputableInPolyTime.snd _ _))
     ComputableInPolyTime.id' hleaves
-  have hpc := (ComputableInPolyTime.snd enc (encList encCtResidues)).comp
-    (ComputableInPolyTime.fst _ encCtResidues)
   have hstepT : ComputableInPolyTime
-      (fun p : (α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ) => stepFn p.1.1 p.1.2 p.2)
-      (encProd (encProd enc (encList encCtResidues)) encCtResidues) (encList encCtResidues) := by
-    let encQ := encProd (encProd (encProd enc (encList encCtResidues)) encCtResidues) encUnary
-    have hgd (off : ℕ) : ComputableInPolyTime
-        (fun q' : ((α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ)) × ℕ =>
-          q'.1.1.2.getD (2 * q'.2 + off) (zeroOf q'.1.1.1)) encQ encCtResidues :=
-      ComputableInPolyTime.listGetD_dyn (by realize_ppt) (by realize_ppt) (by realize_ppt [zeroOf])
-    have hbody : ComputableInPolyTime
-        (fun q' : ((α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ)) × ℕ =>
-          ctAddResidues (q q'.1.1.1) (q'.1.1.2.getD (2 * q'.2) (zeroOf q'.1.1.1))
-            (mulRelinResidues (d q'.1.1.1) (q q'.1.1.1) (b q'.1.1.1) (ℓ q'.1.1.1) (rlk q'.1.1.1)
-              q'.1.2 (q'.1.1.2.getD (2 * q'.2 + 1) (zeroOf q'.1.1.1)))) encQ encCtResidues := by
-      have h0 := by simpa only [add_zero] using hgd 0
-      have h1 := hgd 1
-      realize_ppt [zeroOf]
-    exact ComputableInPolyTime.mapWith hbody ComputableInPolyTime.id'
-      (ComputableInPolyTime.unary_range' ((ComputableInPolyTime.unary_div_const 2).comp
-        ((ComputableInPolyTime.length_list encCtResidues).comp hpc)))
+      (fun p : (α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ) =>
+        pairAdjacent (f (p.1.1, p.2)) p.1.2)
+      (encProd (encProd enc (encList encCtResidues)) encCtResidues) (encList encCtResidues) :=
+    (computableInPolyTime_pairAdjacentCt (encP := encProd enc encCtResidues) (f := f)
+      (by dsimp only [f]; realize_ppt)).comp
+      (g := fun p : (α × List (List ℕ × List ℕ)) × (List ℕ × List ℕ) =>
+        ((p.1.1, p.2), p.1.2)) (by fun_prop)
   have hfoldT := computableInPolyTime_ctListFold hd hq
     ((ComputableInPolyTime.length_list encCtResidues).comp hleaves) hgs
     (ComputableInPolyTime.const []) hinit hstepT (fun x _ k => k ≤ (leaves x).length)
@@ -974,20 +1010,12 @@ theorem computableInPolyTime_bgvTreeEvalResidues {α : Type} {enc : α ↪ List 
     (fun _ _ hq0 _ hc => by
       obtain ⟨_, _, rfl⟩ := List.mem_map.mp hc
       exact padCt_bounded _ _ (Nat.pos_of_ne_zero hq0) _)
-    (fun _ _ _ _ _ _ _ hl => by
-      simp only [stepFn, List.length_map, List.length_range]
-      omega)
-    (fun x cur g _ hq0 _ hbd _ hc => by
+    (fun _ _ _ _ _ _ _ hl => (ComputableInOWithOutput.pairAdjacent_mem_args _).1.trans hl)
+    (fun x cur g _ hq0 _ hbd c hc => by
       have hqpos := Nat.pos_of_ne_zero hq0
-      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hc
-      have hgd (j : ℕ) : CtBounded (d x) (q x) (cur.getD j (zeroOf x)) := by
-        rw [List.getD_eq_getElem?_getD]
-        cases hi : cur[j]? with
-        | none => exact ctBounded_zero (d x) (q x) hqpos
-        | some e => exact hbd e (List.mem_of_getElem? hi)
-      have hl := hgd (2 * i)
-      have hm := mulRelinResidues_bounded (d x) (q x) (b x) (ℓ x) hqpos (rlk x) g
-        (cur.getD (2 * i + 1) (zeroOf x))
+      obtain ⟨lo, hlo, hi, _, rfl⟩ := (ComputableInOWithOutput.pairAdjacent_mem_args cur).2 c hc
+      have hl := hbd lo hlo
+      have hm := mulRelinResidues_bounded (d x) (q x) (b x) (ℓ x) hqpos (rlk x) g hi
       exact ctAddResidues_bounded (d x) (q x) hqpos _ _ ⟨hl.1, hl.2.1⟩ ⟨hm.1, hm.2.1⟩)
     (fun _ _ _ _ h => h)
   refine (ComputableInPolyTime.listGetD_dyn hfoldT (ComputableInPolyTime.const 0) hzero).of_enc_eq
@@ -995,7 +1023,7 @@ theorem computableInPolyTime_bgvTreeEvalResidues {α : Type} {enc : α ↪ List 
   by_cases hg : d x = 0 ∨ q x = 0
   · rcases hg with h | h <;> simp [bgvTreeEvalResidues, h]
   · push Not at hg
-    simp [bgvTreeEvalResidues, hg.1, hg.2, stepFn, zeroOf]
+    simp [bgvTreeEvalResidues, hg.1, hg.2]
 
 /-- `bgvPolyEvalBSGSResidues` is computable in uniform polynomial time with unary `d` and binary
 `q`, `b`, `ℓ`, `rlk`, `blocks`, and `ct`. -/
@@ -1017,6 +1045,7 @@ theorem computableInPolyTime_bgvPolyEvalBSGSResidues {α : Type} {enc : α ↪ L
   let rOf (x : α) := (blocks x).length.size - 1
   have hzero := computableInPolyTime_ctZero hd
   have hk : ComputableInPolyTime kOf enc encUnary := by realize_ppt [kOf]
+  have hkB : ComputableInPolyTime kOf enc encNat := by realize_ppt [kOf]
   have hblenN : ComputableInPolyTime (fun x => (blocks x).length) enc encNat := by realize_ppt
   have hblenU : ComputableInPolyTime (fun x => (blocks x).length) enc encUnary := by realize_ppt
   have hr : ComputableInPolyTime rOf enc encUnary :=
@@ -1039,7 +1068,7 @@ theorem computableInPolyTime_bgvPolyEvalBSGSResidues {α : Type} {enc : α ↪ L
   have hr0 : ComputableInPolyTime (fun x => decide (rOf x = 0)) enc encBool := by realize_ppt
   have hbaby0 := computableInPolyTime_bgvBabyPowersResidues hd hq hb hℓ
     (ComputableInPolyTime.unary_sub.comp (hk.prod (ComputableInPolyTime.const 1))) hrlk hct
-  have hbase := computableInPolyTime_bgvChunkResidues hd hq hk
+  have hbase := computableInPolyTime_bgvChunkResidues hd hq hkB
     (ComputableInPolyTime.listGetDWithInput hblocks (ComputableInPolyTime.const 0) []) hbaby0
   have hbabyK := computableInPolyTime_bgvBabyPowersResidues hd hq hb hℓ hk hrlk hct
   have hgs := computableInPolyTime_bgvGiantPowersRevResidues hd hq hb hℓ hr hrlk
@@ -1048,7 +1077,7 @@ theorem computableInPolyTime_bgvPolyEvalBSGSResidues {α : Type} {enc : α ↪ L
     (computableInPolyTime_bgvChunkResidues
       (hd.comp (ComputableInPolyTime.fst enc (encList encIntBin)))
       (hq.comp (ComputableInPolyTime.fst enc (encList encIntBin)))
-      (hk.comp (ComputableInPolyTime.fst enc (encList encIntBin)))
+      (hkB.comp (ComputableInPolyTime.fst enc (encList encIntBin)))
       (ComputableInPolyTime.snd enc (encList encIntBin))
       (hbabyK.comp (ComputableInPolyTime.fst enc (encList encIntBin))))
     ComputableInPolyTime.id'
@@ -1218,5 +1247,55 @@ private example (rlk : KeySwitchKey 1 0 0) (ct : Ciphertext 1 0) :
     simp [bgvPolyEvalBSGSResidues]
   · rw [hr1_rhs, h10]
     simp [bgvPolyEvalBSGSResidues]
+
+-- Concrete `≠` separation for `gs ≠ []` on `bgvTreeEvalResidues_eq` (`d = 1, q = 2, s = 0,
+-- r' = 1, gs = []`, `chunk _ = ⟨0, 1⟩`): native evaluates `([0], [1])`, spec returns `([0], [0])`.
+private example (rlk : KeySwitchKey 1 2 0) :
+    bgvTreeEvalResidues 1 2 0 0 (kskResidues rlk)
+      ((List.range 1).map fun u =>
+        ctResidues (([] : List (Ciphertext 1 2)).getD (0 - 1 - (0 + u)) 0))
+      (List.ofFn fun i : Fin (2 ^ 1) => ctResidues
+        (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
+          (fun x y => materializeCiphertext (mulRelin 0 0 rlk x y))
+          (fun _ => (⟨0, 1⟩ : Ciphertext 1 2)) [] 0 (0 + i.val * 2 ^ 0))) ≠
+      ctResidues (polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
+        (fun x y => materializeCiphertext (mulRelin 0 0 rlk x y))
+        (fun _ => (⟨0, 1⟩ : Ciphertext 1 2)) [] 1 0) := by
+  have h12 : ctResidues (⟨0, 1⟩ : Ciphertext 1 2) = ([0], [1]) := by
+    simp only [ctResidues, polyResidues, List.ofFn_succ, List.ofFn_zero, Fin.val_zero,
+      Negacyclic.coeffs_zero, Pi.zero_apply, ZMod.val_zero, Negacyclic.coeffs_one, ↓reduceIte]
+    exact congrArg (List.singleton 0, List.singleton ·) (by decide : (1 : ZMod 2).val = 1)
+  have h02 : ctResidues (0 : Ciphertext 1 2) = ([0], [0]) := by
+    simp [ctResidues, polyResidues]
+  have hrhs : polyEvalBSGSWith.treeOf (fun x y => materializeCiphertext (x + y))
+      (fun x y => materializeCiphertext (mulRelin 0 0 rlk x y))
+      (fun _ => (⟨0, 1⟩ : Ciphertext 1 2)) [] 1 0 = 0 := by
+    change materializeCiphertext ((⟨0, 1⟩ : Ciphertext 1 2) +
+      materializeCiphertext (mulRelin 0 0 rlk ⟨0, 1⟩ ⟨0, 1⟩)) = 0
+    have hmul : mulRelin 0 0 rlk (⟨0, 1⟩ : Ciphertext 1 2) ⟨0, 1⟩ = ⟨0, 1⟩ := by
+      ext j <;> simp [mulRelin, relin, tensorMul, keySwitch, keySwitchWith]
+    rw [materializeCiphertext_eq, hmul, materializeCiphertext_eq]
+    ext j
+    · simp
+    · simp only [Ciphertext.body_add, Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_one,
+        Fin.val_eq_zero, ↓reduceIte, Ciphertext.body_zero, Negacyclic.coeffs_zero, Pi.zero_apply]
+      decide
+  have hlhs : bgvTreeEvalResidues 1 2 0 0 (kskResidues rlk) [([0], [0])]
+      [([0], [1]), ([0], [1])] = ([0], [1]) := by
+    rw [bgvTreeEvalResidues, ite_eq_right (by decide)]
+    dsimp only
+    have hp : (padResidues 1 2 [0], padResidues 1 2 [1]) = ([0], [1]) := by decide
+    simp only [List.map_cons, List.map_nil, hp, List.foldl_cons, List.foldl_nil, pairAdjacent,
+      List.getD_cons_zero]
+    rw [← h02, ← h12, mulRelinResidues_eq, ctAddResidues_eq,
+      show mulRelin 0 0 rlk 0 ⟨0, 1⟩ = 0 by
+        ext j <;> simp [mulRelin, relin, tensorMul, keySwitch, keySwitchWith],
+      show (⟨0, 1⟩ : Ciphertext 1 2) + 0 = ⟨0, 1⟩ by ext j <;> simp, h12]
+  rw [hrhs, h02, List.range_one, List.map_singleton, List.getD_nil, h02, List.ofFn_succ,
+    List.ofFn_succ, List.ofFn_zero]
+  change bgvTreeEvalResidues 1 2 0 0 (kskResidues rlk) [([0], [0])]
+    [ctResidues (⟨0, 1⟩ : Ciphertext 1 2), ctResidues (⟨0, 1⟩ : Ciphertext 1 2)] ≠ ([0], [0])
+  rw [h12, hlhs]
+  decide
 
 end Cslib.Crypto.RLWE.BGV
