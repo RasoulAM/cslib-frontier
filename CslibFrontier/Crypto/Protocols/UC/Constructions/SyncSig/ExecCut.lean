@@ -13,7 +13,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Certificates
 import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig.WordRel
 import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -250,16 +249,6 @@ private theorem length_ideal_advanceRound_eq {n : ℕ} [NeZero n] :
     (.inr none)).length = 1
   enc_len
 
-private theorem isCostBounded_pollSyncSigParties (n : ℕ) [NeZero n] :
-    OracleComp.IsCostBounded (WordInterface.net (syncSigIdealNetPort n)).requestCost
-      (pollSyncSigParties n) (n * (n + 4)) :=
-  OracleComp.isCostBounded_pi fun i =>
-    (OracleComp.isCostBounded_map_iff _ _ _).mpr <|
-      (OracleComp.IsCostBounded.query
-        (cost := (WordInterface.net (syncSigIdealNetPort n)).requestCost)
-        (Sum.inr (.inr (.inspectParty i)))).mono <|
-        Nat.succ_le_succ (length_syncSigIdeal_inspectParty_le i)
-
 private theorem verifiedInjections_bounds {n : ℕ} (S : WordSignatureScheme) (sender : Fin n)
     (pks : Fin n → Option (List Bool)) (curR : ℕ) (st : SyncSigSimState n) :
     let injs := syncSigVerifiedInjections S sender pks curR st.net.injected
@@ -313,6 +302,8 @@ theorem isCostBounded_syncSigSim {n : ℕ} [NeZero n] (S : WordSignatureScheme)
         (queryNet (NetR := SyncSigIdealR n) (.inr (.inspectParty i))) (n + 4) :=
     (OracleComp.IsCostBounded.query (cost := cost) (Sum.inr (.inr (.inspectParty i)))).mono
       (Nat.succ_le_succ (length_syncSigIdeal_inspectParty_le i))
+  have hpoll := isCostBounded_pollSyncSigParties n cost (c := n + 4) fun i =>
+    Nat.succ_le_succ (length_syncSigIdeal_inspectParty_le i)
   rcases q with _ | ⟨⟨i⟩⟩ | ⟨i, x⟩ | (i | i | ⟨j, pkt⟩ | _) <;>
     dsimp only [syncSigSim, StateT.run]
   · exact .pure _ _
@@ -320,7 +311,7 @@ theorem isCostBounded_syncSigSim {n : ℕ} [NeZero n] (S : WordSignatureScheme)
   · by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte]
     · cases x with
       | registerKey _ | sendRound _ _ => exact .pure _ _
-      | readInbox => exact (isCostBounded_pollSyncSigParties n).bind_pure.mono (by omega)
+      | readInbox => exact hpoll.bind_pure.mono (by omega)
     · exact .pure _ _
   · split_ifs
     · exact .pure _ _
@@ -333,7 +324,7 @@ theorem isCostBounded_syncSigSim {n : ℕ} [NeZero n] (S : WordSignatureScheme)
     · exact .pure _ _
   · exact .pure _ _
   · split_ifs
-    · refine ((isCostBounded_pollSyncSigParties n).bind
+    · refine (hpoll.bind
         (m := st.injectedSize * (st.injectedSize + 2 * n + 5) + 2) fun views => ?_).mono
         (by omega)
       split_ifs

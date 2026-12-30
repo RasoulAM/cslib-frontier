@@ -18,7 +18,6 @@ import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSigConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
@@ -58,10 +57,9 @@ deterministic, any `ε < 1` instantiation must restrict forgers computationally.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.isQueryBounded_sampleHonestKeys`,
-  `Cslib.Crypto.Protocols.UC.isExtQueryBounded_syncSigHybrid`,
-  `Cslib.Crypto.Protocols.UC.not_isExtQueryBounded_syncSigHybrid_two`: tight key-sampling and
-  `0`/`1`/`3` external-query budgets for `syncSigHybrid`.
+* `Cslib.Crypto.Protocols.UC.isExtQueryBounded_syncSigHybrid`,
+  `Cslib.Crypto.Protocols.UC.not_isExtQueryBounded_syncSigHybrid_two`: tight `0`/`1`/`3`
+  external-query budgets for `syncSigHybrid`.
 * `Cslib.Crypto.Protocols.UC.isBounded_syncSigSim_zero`,
   `Cslib.Crypto.Protocols.UC.isExtQueryBounded_syncSigSim_handle`,
   `Cslib.Crypto.Protocols.UC.not_isExtQueryBounded_syncSigSim`: `rounds = 0`, state-indexed, and
@@ -96,37 +94,10 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Crypto Cslib.Probability
-open Turing.MultiTapeTM (sortedFinsetList mem_sortedFinsetList)
+open Turing.MultiTapeTM (length_sortedFinsetList mem_sortedFinsetList)
 open scoped NNReal BigOperators
 
 /-! ### 1. Concrete query and call budgets for `syncSigHybrid` and `syncSigSim` -/
-
-private theorem length_sortedFinsetList {α : Type} (enc : α ↪ List Bool) (s : Finset α) :
-    (sortedFinsetList enc s).length = s.card := by
-  let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
-  exact Finset.length_sort (· ≤ ·)
-
-private theorem signRoundBatch_empty {n : ℕ} (S : WordSignatureScheme) (sender i : Fin n)
-    (sk : List Bool) (pks : Fin n → Option (List Bool)) :
-    signRoundBatch S sender i sk 0 pks ∅ ∅ = pure ∅ := by
-  have hs : sortedFinsetList (encSyncSigChain n) ∅ = [] := by
-    let _ : LinearOrder (SyncSigChain n (List Bool)) :=
-      LinearOrder.lift' (encSyncSigChain n) (encSyncSigChain n).injective
-    exact Finset.sort_empty (· ≤ ·)
-  have hf : validSendChains S sender i 0 pks ∅ ∅ = ∅ := Finset.filter_empty _
-  simp only [signRoundBatch, signRoundBatchM, validSendList, hf, hs, List.map_nil, List.mapM_nil,
-    map_pure, assembleSignedBatch, List.zip_nil_left, List.toFinset_nil]
-
-/-- Exact `(n - C.card) * qK` coin-call bound for `sampleHonestKeys`. -/
-theorem isQueryBounded_sampleHonestKeys (S : WordSignatureScheme) (n κ qK : ℕ)
-    (C : Finset (Fin n)) (hK : OracleComp.IsQueryBounded (S.keyGen κ) qK) :
-    OracleComp.IsQueryBounded (sampleHonestKeys S n κ C) ((n - C.card) * qK) := by
-  refine (OracleComp.isCostBounded_pi_sum (c := fun i => if i ∈ C then 0 else qK) fun i => ?_).mono
-    ?_
-  · split_ifs
-    · exact .pure _ _
-    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr hK
-  · simp [Finset.sum_ite, Finset.filter_notMem_eq_sdiff, Finset.card_sdiff, Fintype.card_fin]
 
 section Budgets
 
@@ -197,16 +168,6 @@ theorem not_isExtQueryBounded_syncSigHybrid_two {sender : Fin n} {rounds : ℕ} 
 @[expose] def SyncSigSimState.bufferedCount {n : ℕ} (st : SyncSigSimState n) : ℕ :=
   ∑ j : Fin n, (st.net.injected j).card
 
-private theorem isCostBounded_pollSyncSigParties (m : ℕ) (coinCost : ℕ → ℕ) :
-    OracleComp.IsCostBounded (Sum.elim coinCost (fun _ => 1)) (pollSyncSigParties m) m := by
-  dsimp only [pollSyncSigParties, queryNet]
-  refine (OracleComp.isCostBounded_pi (cost := Sum.elim coinCost (fun _ => 1)) (c := 1) fun j =>
-    ?_).mono (by rw [mul_one])
-  exact (OracleComp.isCostBounded_map_iff extractSyncSigPartyView _ _).mpr
-    (OracleComp.IsCostBounded.query
-      (spec := probOracleSpec (netSpec (SyncSigIdealQ m) (SyncSigIdealR m)))
-      (cost := Sum.elim coinCost (fun _ => 1)) (.inr (.inr (.inspectParty j))))
-
 private theorem isCostBounded_syncSigSim_zero_handle (coinCost : ℕ → ℕ)
     (q : SyncSigRealQ n) (st : SyncSigSimState n) :
     OracleComp.IsCostBounded (Sum.elim coinCost (fun _ => 1))
@@ -217,7 +178,9 @@ private theorem isCostBounded_syncSigSim_zero_handle (coinCost : ℕ → ℕ)
   · by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte]
     · cases x with
       | registerKey _ | sendRound _ _ => exact .pure _ _
-      | readInbox => exact (isCostBounded_pollSyncSigParties n coinCost).bind_pure
+      | readInbox =>
+        exact (isCostBounded_pollSyncSigParties n (Sum.elim coinCost fun _ => 1) (c := 1)
+          fun _ => le_rfl).bind_pure.mono (mul_one n).le
     · exact .pure _ _
   · split_ifs
     · exact .pure _ _
@@ -242,14 +205,15 @@ theorem isExtQueryBounded_syncSigSim_handle (q : SyncSigRealQ n) (st : SyncSigSi
   · subst hr
     exact isCostBounded_syncSigSim_zero_handle S sender κ C (fun _ => 0) q st
   simp only [hr, ↓reduceIte]
+  have hpoll := isCostBounded_pollSyncSigParties n (Sum.elim (fun _ => 0) fun _ => 1) (c := 1)
+    fun _ => le_rfl
   rcases q with _ | ⟨⟨_⟩⟩ | ⟨i, x⟩ | (_ | _ | _ | _) <;>
     dsimp only [syncSigSim, StateT.run] <;> try exact .pure _ _
   · split_ifs <;> exact .pure _ _
   · by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte]
     · cases x with
       | registerKey _ | sendRound _ _ => exact .pure _ _
-      | readInbox =>
-        exact (isCostBounded_pollSyncSigParties n (fun _ => 0)).bind_pure.mono (by omega)
+      | readInbox => exact hpoll.bind_pure.mono (by omega)
     · exact .pure _ _
   · split_ifs
     · exact .pure _ _
@@ -261,8 +225,7 @@ theorem isExtQueryBounded_syncSigSim_handle (q : SyncSigRealQ n) (st : SyncSigSi
       · exact .pure _ 0
     · exact .pure _ _
   · split_ifs
-    · refine ((isCostBounded_pollSyncSigParties n (fun _ => 0)).bind (m := st.bufferedCount + 1)
-        fun _ => ?_).mono (by omega)
+    · refine (hpoll.bind (m := st.bufferedCount + 1) fun _ => ?_).mono (by omega)
       split_ifs <;> try exact .pure _ _
       refine ((OracleComp.IsCostBounded.mapM fun p _ => ProbOracleComp.IsQueryBounded.query
           (spec := netSpec (SyncSigIdealQ n) (SyncSigIdealR n))

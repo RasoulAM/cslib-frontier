@@ -36,8 +36,9 @@ and framed with `encList`.
 ## Main results
 
 * `Turing.MultiTapeTM.mem_sortedFinsetList`, `Turing.MultiTapeTM.nodup_sortedFinsetList`,
-  `Turing.MultiTapeTM.sortedFinsetList_singleton`, `Turing.MultiTapeTM.sum_sortedFinsetList_eq`:
-  membership, duplicate-free, singleton, and summation lemmas for the canonical listing.
+  `Turing.MultiTapeTM.sortedFinsetList_singleton`, `Turing.MultiTapeTM.sum_sortedFinsetList_eq`,
+  `Turing.MultiTapeTM.length_sortedFinsetList`: membership, duplicate-free, singleton, summation,
+  and length lemmas for the canonical listing.
 * `Turing.MultiTapeTM.length_encSortedFinset`, `Turing.MultiTapeTM.length_encSortedFinset_empty`,
   `Turing.MultiTapeTM.length_encSortedFinset_subset`,
   `Turing.MultiTapeTM.sum_le_mul_encSortedFinset`,
@@ -96,6 +97,12 @@ theorem sum_sortedFinsetList_eq {α : Type} {β : Type*} [AddCommMonoid β]
     ((sortedFinsetList enc s).map f).sum = ∑ a ∈ s, f a := by
   let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
   rw [← List.sum_toFinset _ (nodup_sortedFinsetList enc s), sortedFinsetList_toFinset]
+
+/-- The canonical listing `sortedFinsetList enc s` has length `s.card`. -/
+theorem length_sortedFinsetList {α : Type} (enc : α ↪ List Bool) (s : Finset α) :
+    (sortedFinsetList enc s).length = s.card := by
+  let _ : LinearOrder α := LinearOrder.lift' enc enc.injective
+  exact Finset.length_sort (· ≤ ·)
 
 private theorem sortedFinsetList_ofList {α : Type} [DecidableEq α] (enc : α ↪ List Bool)
     (l : List α) :

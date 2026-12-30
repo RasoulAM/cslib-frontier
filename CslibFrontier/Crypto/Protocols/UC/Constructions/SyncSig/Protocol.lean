@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncNet
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig.PPT
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
+import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Tactic.EncLen
 
 /-!
@@ -98,6 +99,10 @@ interactive Turing machine UC [Canetti2020] is claimed.
   directory-extension monotonicity of `SyncSignedChain.verify`.
 * `Cslib.Crypto.Protocols.UC.pickPrefixChain?_spec`: `pickPrefixChain?` returns a verified prefix
   chain whenever the stripped prefix is present.
+* `Cslib.Crypto.Protocols.UC.signRoundBatch_empty`,
+  `Cslib.Crypto.Protocols.UC.isQueryBounded_sampleHonestKeys`,
+  `Cslib.Crypto.Protocols.UC.isCostBounded_pollSyncSigParties`: empty-batch signing and
+  key-sampling / party-polling query and cost bounds.
 
 ## References
 
@@ -814,6 +819,39 @@ theorem pickPrefixChain?_spec {n : ℕ} {verPrev : Finset (SyncSignedChain n)}
     have hsome := List.find?_some hf
     exact ⟨sc₀, (mem_sortedFinsetList _ _ _).mp (List.mem_of_find?_eq_some hf), rfl,
       beq_iff_eq.mp hsome⟩
+
+/-- Signing an empty chain batch returns `pure ∅` in any round without invoking `S.sign`. -/
+theorem signRoundBatch_empty {n : ℕ} (S : WordSignatureScheme) (sender i : Fin n)
+    (sk : List Bool) (curR : ℕ) (pks : Fin n → Option (List Bool))
+    (prevPkts : Finset (SyncSignedChain n)) :
+    signRoundBatch S sender i sk curR pks prevPkts ∅ = pure ∅ := by
+  have hs : sortedFinsetList (encSyncSigChain n) ∅ = [] :=
+    List.eq_nil_of_length_eq_zero (by rw [length_sortedFinsetList, Finset.card_empty])
+  have hf : validSendChains S sender i curR pks prevPkts ∅ = ∅ := Finset.filter_empty _
+  simp only [signRoundBatch, signRoundBatchM, validSendList, hf, hs, List.map_nil, List.mapM_nil,
+    map_pure, assembleSignedBatch, List.zip_nil_left, List.toFinset_nil]
+
+/-- Exact `(n - C.card) * qK` coin-call bound for `sampleHonestKeys`. -/
+theorem isQueryBounded_sampleHonestKeys (S : WordSignatureScheme) (n κ qK : ℕ)
+    (C : Finset (Fin n)) (hK : OracleComp.IsQueryBounded (S.keyGen κ) qK) :
+    OracleComp.IsQueryBounded (sampleHonestKeys S n κ C) ((n - C.card) * qK) := by
+  refine (OracleComp.isCostBounded_pi_sum (c := fun i => if i ∈ C then 0 else qK) fun i => ?_).mono
+    ?_
+  · split_ifs
+    · exact .pure _ _
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr hK
+  · simp [Finset.sum_ite, Finset.filter_notMem_eq_sdiff, Finset.card_sdiff, Fintype.card_fin]
+
+/-- `pollSyncSigParties m` makes `m` external `inspectParty` queries and no private coin samples,
+so when each `inspectParty` query costs at most `c`, the poll has cost at most `m * c`. -/
+theorem isCostBounded_pollSyncSigParties (m : ℕ) (cost : ℕ ⊕ SyncSigIdealQ m → ℕ) {c : ℕ}
+    (hc : ∀ j, cost (.inr (.inr (.inspectParty j))) ≤ c) :
+    OracleComp.IsCostBounded cost (pollSyncSigParties m) (m * c) :=
+  OracleComp.isCostBounded_pi fun j =>
+    (OracleComp.isCostBounded_map_iff extractSyncSigPartyView _ _).mpr
+      ((OracleComp.IsCostBounded.query
+        (spec := probOracleSpec (netSpec (SyncSigIdealQ m) (SyncSigIdealR m)))
+        (cost := cost) (.inr (.inr (.inspectParty j)))).mono (hc j))
 
 end Cslib.Crypto.Protocols.UC
 
