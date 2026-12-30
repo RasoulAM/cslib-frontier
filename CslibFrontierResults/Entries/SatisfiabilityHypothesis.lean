@@ -493,6 +493,31 @@ register_result "sh-max-lin-search-approximation" where
     seeded clock includes seed preparation. The same bound holds when the approximation \
     guarantee is required only for systems with at most three occurrences per equation."
 
+register_result "sh-max-lin-half-approximation" where
+  title := "Width-three MaxLin approximation lower bounds above one half"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Hastad2001,
+      theorem := "Theorem 5.4 (gap reduction background)",
+      locator := "§5, author PDF pp. 27–29" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.exists_gapLin_widthThree_power_lower_bounds,
+    Cslib.Complexity.exists_maxLin_widthThree_approximation_power_lower_bounds
+  ]
+  scope := "On binary-encoded Boolean systems of width at most three, the decision result \
+    separates value at least 1 − δ from value strictly below 1/2 + ε for positive separated \
+    δ and ε. For each retained fraction ρ > 1/2, the search result rules out returning an \
+    assignment meeting that fraction of optimum. Each result gives a positive k, depending on \
+    the gap or ratio, for which SH and randomized SH rule out deterministic and bounded-error \
+    algorithms, respectively, in 2^O((m + 1)^p) times a polynomial in the encoded input length \
+    for 0 < p < 1/k. The measure m counts listed equations and the search output follows the \
+    compressed variable labels."
+
 register_result "sh-gap-max-exact-three-lin" where
   title := "SH and randomized SH equation-count lower bounds for Max-E3LIN-2"
   topic := "fine-grained complexity"

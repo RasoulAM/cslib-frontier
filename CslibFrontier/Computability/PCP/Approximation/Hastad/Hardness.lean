@@ -137,6 +137,23 @@ theorem computableInPolyTime_toGapLin :
     (ComputableInPolyTime.map (by fun_prop : ComputableInPolyTime
       (fun c : Constraint Bool ℕ => (⟨c.scope, c.rel⟩ : AffineEquation ℕ)) _ _))
 
+/-- The conversion preserves the equation count on nonempty inputs and emits one equation
+for the empty input. -/
+theorem length_toGapLin_le (F : CSP Bool ℕ) : (toGapLin F).length ≤ F.length + 1 := by
+  simp only [toGapLin]
+  split <;> simp
+
+/-- A system of three-variable constraints gives a system with width at most three. -/
+theorem width_toGapLin {F : CSP Bool ℕ} (hF : ∀ e ∈ F, e.scope.length = 3) :
+    ∀ e ∈ toGapLin F, e.vars.length ≤ 3 := by
+  intro e he
+  simp only [toGapLin] at he
+  split_ifs at he
+  · obtain rfl := List.mem_singleton.mp he
+    decide
+  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp he
+    exact (hF d hd).le
+
 private theorem countSat_map_affine (F : CSP Bool ℕ) (σ : ℕ → Bool) :
     AffineSystem.countSat (F.map fun c => (⟨c.scope, c.rel⟩ : AffineEquation ℕ)) σ =
       F.countP (Constraint.eval CSP.paritySem σ) := by
@@ -155,14 +172,13 @@ private theorem countSat_div_add_countUnsat_div {F : CSP Bool ℕ} (hF : 0 < F.l
         (List.length_eq_countP_add_countP (Constraint.eval CSP.paritySem σ)).symm,
     div_self (Nat.cast_ne_zero.2 hF.ne')]
 
-/-- **`GapExactThreeLin` reduces to `GapLin`**: for `c ≤ 1` and `s < s' ≤ c`, `toGapLin` maps
-`GapExactThreeLin c s` to `GapLin c s'` in polynomial time. The strict slack `s < s'` bridges
-`GapExactThreeLin`'s `≤ s` no-condition to `GapLin`'s `< s'` no-condition. -/
-theorem polyTimeReducible_GapExactThreeLin_GapLin {c s s' : ℝ} (hc1 : c ≤ 1) (hs : s < s')
+/-- `toGapLin` preserves completeness and maps the `≤ s` no-condition of `GapExactThreeLin`
+to the strict `< s'` no-condition of `GapLin`. -/
+theorem toGapLin_mapsTo {c s s' : ℝ} (hc1 : c ≤ 1) (hs : s < s')
     (hs'c : s' ≤ c) :
-    PromiseProblem.PolyTimeReducible (encCSP encBool encNat) XORSAT.encoding
-      (GapExactThreeLin c s) (GapLin c s') := by
-  refine ⟨toGapLin, computableInPolyTime_toGapLin, fun F hF => ?_, fun F hF => ?_⟩
+    Set.MapsTo toGapLin (GapExactThreeLin c s).yes (GapLin c s').yes ∧
+    Set.MapsTo toGapLin (GapExactThreeLin c s).no (GapLin c s').no := by
+  refine ⟨fun F hF => ?_, fun F hF => ?_⟩
   · simp only [mem_yes_GapExactThreeLin, mem_yes_GapLin] at hF ⊢
     rcases eq_or_ne F [] with rfl | he
     · exact ⟨fun _ => false, hc1.trans_eq (by
@@ -180,6 +196,16 @@ theorem polyTimeReducible_GapExactThreeLin_GapLin {c s s' : ℝ} (hc1 : c ≤ 1)
       countSat_map_affine, List.length_map]
     linarith [CSP.unsatVal_le CSP.paritySem F σ,
       countSat_div_add_countUnsat_div (List.length_pos_of_ne_nil he) σ]
+
+/-- **`GapExactThreeLin` reduces to `GapLin`**: for `c ≤ 1` and `s < s' ≤ c`, `toGapLin` maps
+`GapExactThreeLin c s` to `GapLin c s'` in polynomial time. The strict slack `s < s'` bridges
+`GapExactThreeLin`'s `≤ s` no-condition to `GapLin`'s `< s'` no-condition. -/
+theorem polyTimeReducible_GapExactThreeLin_GapLin {c s s' : ℝ} (hc1 : c ≤ 1) (hs : s < s')
+    (hs'c : s' ≤ c) :
+    PromiseProblem.PolyTimeReducible (encCSP encBool encNat) XORSAT.encoding
+      (GapExactThreeLin c s) (GapLin c s') := by
+  obtain ⟨hy, hn⟩ := toGapLin_mapsTo hc1 hs hs'c
+  exact ⟨toGapLin, computableInPolyTime_toGapLin, hy, hn⟩
 
 /-- **The four-clause reduction from MAX-E3LIN-2 to MAX-E3SAT** (`[Hastad2001]`, proof of
 Theorem 6.1, author PDF pp. 38-39 / JACM p. 831): `CSP.toCNFBounded 3 CSP.paritySem` maps
@@ -324,7 +350,7 @@ theorem GapMaxExactThreeSAT_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
 
 /-- For any threshold `0 ≤ t < 1` and ratio `t < ρ`, there exist `δ, ε > 0` separating
 `t + ε < 1 - δ` and `t + ε < ρ * (1 - δ)`. -/
-private theorem exists_gap_params_of_gt {t ρ : ℝ} (ht0 : 0 ≤ t) (ht1 : t < 1) (hρ : t < ρ) :
+theorem exists_approximation_gap_parameters {t ρ : ℝ} (ht0 : 0 ≤ t) (ht1 : t < 1) (hρ : t < ρ) :
     ∃ δ ε : ℝ, 0 < δ ∧ 0 < ε ∧ t + ε < 1 - δ ∧ t + ε < ρ * (1 - δ) :=
   ⟨(min ρ 1 - t) / 4, (min ρ 1 - t) / 4, by linarith [lt_min hρ ht1], by linarith [lt_min hρ ht1],
     by linarith [min_le_right ρ 1], by nlinarith [lt_min hρ ht1, min_le_left ρ 1, min_le_right ρ 1]⟩
@@ -400,7 +426,7 @@ theorem P_eq_NP_of_maxExactThreeLin_approx {A : CSP Bool ℕ → List ℕ} {ρ :
           (fun v => decide (v ∈ A F)) e))
     {β : Type} (enc : β ↪ List Bool) : P enc = NP enc := by
   obtain ⟨δ, ε, hδ, hε, hgap, hsρc⟩ :=
-    exists_gap_params_of_gt (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num) hρ
+    exists_approximation_gap_parameters (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num) hρ
   exact (GapExactThreeLin_npHard hδ hε hgap).P_eq_NP_of_mem_PromiseP
     (gapMax_restrict_mem_PromiseP_of_approx (by linarith) hsρc
       (length_list_binary _) (unary_to_binary.comp (by polytime))
@@ -425,7 +451,7 @@ theorem P_eq_NP_of_maxExactThreeSAT_approx {A : CNF ℕ → List ℕ} {ρ : ℝ}
         φ.length - φ.countUnsat (fun v => decide (v ∈ A φ)))
     {β : Type} (enc : β ↪ List Bool) : P enc = NP enc := by
   obtain ⟨δ, ε, hδ, hε, hgap, hsρc⟩ :=
-    exists_gap_params_of_gt (by norm_num : (0 : ℝ) ≤ 7 / 8) (by norm_num) hρ
+    exists_approximation_gap_parameters (by norm_num : (0 : ℝ) ≤ 7 / 8) (by norm_num) hρ
   exact (GapMaxExactThreeSAT_npHard hδ hε hgap).P_eq_NP_of_mem_PromiseP
     (gapMax_restrict_mem_PromiseP_of_approx (by linarith) hsρc
       (by polytime) (unary_to_binary.comp (by polytime))
