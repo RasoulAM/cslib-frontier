@@ -10,6 +10,7 @@ module
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.Harvest
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.Prep
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
+import CslibFrontier.Computability.WordRAM.Realization.LowMask
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Pass1LeafScan
 
@@ -24,7 +25,8 @@ the unified subtree pre-pass (separated to keep each module well below the file-
 1. **Stage records and sub-programs**: `prePassEmitEnv`, `PrePassPhase1Out` (`7` words),
    `PrePassPhase2Out` (`30` words), `prePassRouteAndRecordProg` (routing a `PrePassLvl1Key` and
    staging `workPath[1..depth, 0..1]`), `prePassPhase2Prog` (building `SlotDecodeCfg`, computing
-   `valLowBitsOf h` and its mask via `harvestLowMaskProg`, reading `delLeaf`/`delId`, optionally
+   `valLowBitsOf h` and its mask via `Cslib.WordRAM.Realization.lowMaskProg`, reading
+   `delLeaf`/`delId`, optionally
    running `probeDelValLvl1Prog` at `ℓ₀ < 2, opMode = 2`, and optionally emitting the fresh
    `oldCode = 0` item), and `prePassTailProg` (composing `harvestInnerGenProg`,
    `readDescCbbCapProg` at `depth`, and `harvestLeavesGenProg` with `stageVals = 1`), each with a
@@ -245,7 +247,7 @@ def prePassPhase2Prog : PrePassInput × PrePassPhase1Out → Memory.Prog PrePass
     let e := inp.env
     let dec ← buildSlotDecodeCfgGenProg (mkDecIn e inp.args.lvl0 p1.rootU1 p1.subRoot)
     let lv ← ppMinProg (e.qe.coordOne.fe.valBits, e.qe.coordOne.sub.ns.sp.memBits)
-    let maskLv ← harvestLowMaskProg lv
+    let maskLv ← lowMaskProg lv
     let delLeaf ← readWorkPathNarrowProg (mkWpHdr e, (e.qe.coordOne.sub.ns.ls.depth, 0))
     let delId ← readWorkPathNarrowProg (mkWpHdr e, (e.qe.coordOne.sub.ns.ls.depth, 1))
     let delVal ← maybeProbeProg ((inp.args.lvl0, inp.args.opMode),
@@ -262,7 +264,7 @@ def PrePassPhase2Pre (w : ℕ) : PrePassInput × PrePassPhase1Out → Memory.Sta
     let pL := ppMinProg (e.qe.coordOne.fe.valBits, e.qe.coordOne.sub.ns.sp.memBits)
     let lv := esRes s₁ pL
     let s₂ := esSt s₁ pL
-    let pM := harvestLowMaskProg lv
+    let pM := lowMaskProg lv
     let s₃ := esSt s₂ pM
     let pDL := readWorkPathNarrowProg (mkWpHdr e, (e.qe.coordOne.sub.ns.ls.depth, 0))
     let s₄ := esSt s₃ pDL
@@ -286,7 +288,7 @@ theorem realizesBounded_prePassPhase2 :
     RealizesBounded .exact prePassPhase2Prog encode encode PrePassPhase2Pre
       (fun _ _ => 0) := by
   realize [realizesBounded_buildSlotDecodeCfgGen, realizesBounded_ppMin,
-    realizesBounded_harvestLowMask, realizesBounded_readWorkPathNarrow,
+    realizesBounded_lowMaskProg, realizesBounded_readWorkPathNarrow,
     realizesBounded_maybeProbe, realizesBounded_maybeEmitFresh]
   all_goals
     rcases d with ⟨inp, p1⟩
@@ -615,7 +617,7 @@ theorem prePassPhase2_spec {ℓ₀ rootU1 probeC freshC delValExp : ℕ}
   refine ⟨⟨hw3, pf.fits_stride, ?_⟩, ?_⟩
   · dsimp only [inp, esRes, esSt]
     rw [hlvl, hru, hsr, hdec_in, hr_d, hs_d, ppMinProg_eq_pure, clientResult_pure,
-      clientState_pure, harvestLowMaskProg_eq_pure, clientState_pure, hwp_eq, hdp_eq,
+      clientState_pure, lowMaskProg_eq_pure, clientState_pure, hwp_eq, hdp_eq,
       hr_dl, hs_dl, hr_di, hs_di,
       show e.qe.coordOne = queryCoordOneEnvOf tl from rfl,
       show (mkCanonicalSlotDecodeCfg h w base ℓ₀ rootU1 u₀.val).pool = rootPoolEnv tl.fe from rfl,
@@ -627,7 +629,7 @@ theorem prePassPhase2_spec {ℓ₀ rootU1 probeC freshC delValExp : ℕ}
       (show 48 + (2 + (2 + (probeC + (freshC + 0)))) ≤ 52 + probeC + freshC by omega)
       fun _ _ q => q
     refine hd_eq.call_eq (Set.empty_subset _) ?_
-    rw [ppMinProg_eq_pure, pure_bind, harvestLowMaskProg_eq_pure, pure_bind]
+    rw [ppMinProg_eq_pure, pure_bind, lowMaskProg_eq_pure, pure_bind]
     exact hdl_eq.call_eq (Set.empty_subset _) (hdi_eq.call_eq (Set.empty_subset _)
       (hpr_eq.call_eq (Set.empty_subset _) (hem.2.call (c₂ := 0) subset_rfl
         fun _ _ ⟨hef, hlt, hfr', hwf', hsd', hok, hwin⟩ _ => by

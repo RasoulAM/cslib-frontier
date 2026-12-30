@@ -58,8 +58,9 @@ wrappers and pure bit-interval frame lemmas are original formalization infrastru
 
 * `readBitsAt_writeBitsAt_of_disjoint`, `Memory.WellFormed.writeBitsAt`, `readBitsAt_congr`,
   `readBitsAt_congr_of_add_le`, `readBitsAt_congr_ge`, `writeBitsAt_outside`,
-  `pos_of_packedWords_le`: pure bitstream disjoint-preservation, well-formedness preservation,
-  padded-block and lower-bounded congruence/word-frame, and positive word-width laws.
+  `pos_of_packedWords_le`, `div_add_one_lt_packedWords_of_le`: pure bitstream
+  disjoint-preservation, well-formedness preservation, padded-block and lower-bounded
+  congruence/word-frame, positive word-width, and packed-word offset laws.
 * `clientResult_readBitsAtGenProg`, `clientState_readBitsAtGenProg`,
   `memoryCost_readBitsAtGenProg`, `clientState_writeBitsAtGenProg`,
   `memoryCost_writeBitsAtGenProg`: `Memory.Prog` result, state, and cost equations for the opaque
@@ -85,11 +86,15 @@ namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Bitstream
 open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.DataStructure Cslib.DataStructure.Memory
 open Cslib.DataStructure.Dictionary.WordRAM.BitPackedArray
 
-private theorem div_add_one_lt_packedWords_one {totalBits w bitPos : ℕ} (hw : 0 < w)
-    (hpos : bitPos < totalBits) :
-    bitPos / w + 1 < packedWords totalBits 1 w := by
-  have h := wordOffset_add_one_lt_packedWords (k := 1) hw hpos
-  rwa [wordOffset_eq_mul_div hw, Nat.mul_one] at h
+/-- Both backing words accessed at `bitPos ≤ totalBits` lie strictly inside
+`packedWords totalBits 1 wb` (including the endpoint `bitPos = totalBits`, thanks to the `+ 2`
+padding in `packedWords`). -/
+theorem div_add_one_lt_packedWords_of_le {totalBits bitPos wb : ℕ}
+    (hwb : 0 < wb) (hpos : bitPos ≤ totalBits) :
+    bitPos / wb + 1 < packedWords totalBits 1 wb := by
+  unfold packedWords
+  have h := Nat.div_le_div_right (c := wb) (show bitPos ≤ totalBits * 1 + wb - 1 by omega)
+  omega
 
 /-- Read a `k`-bit field (supported for `k ≤ w`) starting at global bit offset `bitPos` from at most
 the two consecutive `w`-bit words `base + bitPos / w` and `base + bitPos / w + 1`. When `k > w`,
@@ -139,7 +144,7 @@ theorem writeBitsAt_outside {base totalBits bitPos k w : ℕ} (hw : 0 < w)
     (hpos : bitPos < totalBits) (mem : ℕ → ℕ) (val : ℕ) {addr : ℕ}
     (haddr : ¬(base ≤ addr ∧ addr < base + packedWords totalBits 1 w)) :
     writeBitsAt base bitPos k w mem val addr = mem addr := by
-  have hlt := div_add_one_lt_packedWords_one hw hpos
+  have hlt := div_add_one_lt_packedWords_of_le hw hpos.le
   unfold writeBitsAt
   generalize bitPos / w = wOff at hlt ⊢
   exact writeBitSlice_outside (by omega) (by omega)
@@ -164,7 +169,7 @@ theorem readBitsAt_congr {base pos k w totalBits : ℕ} {mem mem' : ℕ → ℕ}
     (hw : 0 < w) (hpos : pos < totalBits)
     (heq : ∀ a, base ≤ a → a < base + packedWords totalBits 1 w → mem' a = mem a) :
     readBitsAt base pos k w mem' = readBitsAt base pos k w mem := by
-  have hlt := div_add_one_lt_packedWords_one hw hpos
+  have hlt := div_add_one_lt_packedWords_of_le hw hpos.le
   unfold readBitsAt
   generalize pos / w = wOff at hlt ⊢
   exact readBitSlice_congr (heq _ (by omega) (by omega)) (heq _ (by omega) (by omega))
@@ -294,7 +299,7 @@ theorem readBitsAtGenProg_framedTriple {w totalBits : ℕ} {a : BitAccess} {s : 
     Memory.FramedTriple w s (readBitsAtGenProg a) 2 ∅ fun r t =>
       r = readBitsAt a.base a.bitPos a.width w s.mem ∧ t = s := by
   subst hw_eq
-  have hlt := div_add_one_lt_packedWords_one hw hpos
+  have hlt := div_add_one_lt_packedWords_of_le hw hpos.le
   refine Memory.FramedTriple.of_readOnly ?_ (clientState_readBitsAtGenProg a s)
     (clientResult_readBitsAtGenProg a s) (by simp)
   exact validHistory_readBitSliceGen (by omega)
@@ -329,7 +334,7 @@ theorem writeBitsAtGenProg_framedTriple {w totalBits : ℕ} {a : BitAccess} {val
       t = { mem := writeBitsAt a.base a.bitPos a.width w s.mem val, frontier := s.frontier } := by
   subst hw_eq
   have hw : 0 < a.wordBits := pos_of_packedWords_le hwf hfr
-  have hlt := div_add_one_lt_packedWords_one hw hpos
+  have hlt := div_add_one_lt_packedWords_of_le hw hpos.le
   rw [framedTriple_iff_realization]
   have hst : (Memory.spec 0).clientState s (writeBitsAtGenProg (a, val)) =
       { mem := writeBitsAt a.base a.bitPos a.width a.wordBits s.mem val, frontier := s.frontier } :=
@@ -359,7 +364,7 @@ theorem realizesBounded_readBitsAtGen :
   all_goals (
     obtain ⟨totalBits, hw_eq, hw, hkw, hpos, hfr⟩ := h
     rw [hw_eq] at *
-    have hlt := div_add_one_lt_packedWords_one hw hpos)
+    have hlt := div_add_one_lt_packedWords_of_le hw hpos.le)
   all_goals first
     | exact hw.ne'
     | exact ⟨hw, rfl, hkw, Nat.mod_lt _ hw, by omega⟩
@@ -381,10 +386,12 @@ theorem realizesBounded_writeBitsAtGen :
     dsimp only at h
     obtain ⟨totalBits, hw_eq, hw, hkw, hpos, hfr⟩ := h
     rw [hw_eq] at *
-    have hlt := div_add_one_lt_packedWords_one hw hpos)
+    have hlt := div_add_one_lt_packedWords_of_le hw hpos.le)
   all_goals first
     | exact hw.ne'
-    | exact ⟨hw, rfl, hkw, Nat.mod_lt _ hw, by dsimp only; omega⟩
+    | exact ⟨hw, rfl, hkw, Nat.mod_lt _ hw, by
+        dsimp only
+        omega⟩
 
 /-- Uniform parameter-free `Realizes .exact` certificate for `writeBitsAtGenProg`. -/
 theorem realizes_writeBitsAtGen :

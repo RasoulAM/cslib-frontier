@@ -8,12 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.WordRAM.AddressSpace.Structured
+public import CslibFrontier.Computability.WordRAM.Realization.Absorb
 public import CslibFrontier.Computability.WordRAM.Realization.Branch
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.Store
 import CslibFrontier.Computability.WordRAM.AddressSpace.LiftReadOnly
 import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.Realization.Bind
+import CslibFrontier.Computability.WordRAM.Realization.LowMask
 
 /-!
 # Uniform native realization of multi-port store clients
@@ -46,13 +48,19 @@ infrastructure.
   uniform emitter.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes`: existential uniform realization
   certificate for a `Store.Prog` family.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.lowMaskProg`: exposed pure `Store.Prog`
+  computing the low-bit mask `2 ^ k - 1`.
 
 ## Main results
 
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.of_bounded_zero`,
-  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.of_pure_bounded`: port-free lifting of
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.of_pure_bounded`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.lowMask`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientResult_lowMaskProg`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_lowMaskProg`: port-free lifting of
   zero-frontier `RealizesBounded` certificates (including non-exposed pure `Memory.Prog`
-  intrinsics) and `pure` `RealizesBounded` certificates, valid at all widths including `w = 0`.
+  intrinsics) and `pure` `RealizesBounded` certificates, plus the `2 ^ k - 1` low-mask realization
+  valid at all widths including `w = 0`.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.of_realizesBounded`: lifting of
   non-allocating `RealizesBounded` certificates onto a writable port `t` via `Store.onPort`.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.read`,
@@ -757,6 +765,31 @@ theorem branch₀ {pos neg : δ → Prog σ α}
     split_ifs <;> omega
 
 end Realizes
+
+/-- Pure `Store.Prog` computing the `k`-bit low mask `2 ^ k - 1`. -/
+@[expose] def lowMaskProg {ι : Type u} {σ : AddressSpaceSig ι} (k : ℕ) : Prog σ ℕ :=
+  pure (2 ^ k - 1)
+
+/-- `Store.lowMaskProg k` evaluates to `2 ^ k - 1` at every width `w`. -/
+@[simp] theorem clientResult_lowMaskProg {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    (w : ℕ) (s : AddressSpaceStore ι) (k : ℕ) :
+    (spec σ w).clientResult s (lowMaskProg k) = 2 ^ k - 1 :=
+  rfl
+
+/-- `Store.lowMaskProg` leaves the entire store unchanged at every width `w`. -/
+@[simp] theorem clientState_lowMaskProg {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    (w : ℕ) (s : AddressSpaceStore ι) (k : ℕ) :
+    (spec σ w).clientState s (lowMaskProg k) = s :=
+  rfl
+
+/-- Port-free exact-basis realization of `Store.lowMaskProg` for `0 ≤ k ≤ w`, valid at every CPU
+width including `w = 0`. -/
+theorem Realizes.lowMask {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι} :
+    Realizes σ .exact (lowMaskProg (σ := σ))
+      Cslib.WordRAM.Realization.WordEncoding.encode
+      Cslib.WordRAM.Realization.WordEncoding.encode
+      (fun w k _ => k ≤ w) (fun _ _ => 0) :=
+  Realizes.of_pure_bounded Cslib.WordRAM.Realization.realizesBounded_lowMask
 
 -- Boundary witness: `of_pure_bounded` executes at `w = 0` on an empty port signature (`Empty`).
 private example :

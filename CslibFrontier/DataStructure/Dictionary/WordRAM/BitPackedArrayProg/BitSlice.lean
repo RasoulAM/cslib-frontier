@@ -13,8 +13,8 @@ public import CslibFrontier.Computability.WordRAM.Realization.RWConfined
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.BitPackedArray
 public import CslibFrontier.DataStructure.Memory.TripleFrame
 import CslibFrontier.Computability.WordRAM.Realization.LoopFrame
+import CslibFrontier.Computability.WordRAM.Realization.LowMask
 import CslibFrontier.DataStructure.StateTransition.ClientMap
-import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
 import CslibFrontier.Tactic.Fits
 
 /-!
@@ -99,54 +99,12 @@ private theorem realizesBounded_minWidth :
       MinWidthPre (fun _ _ => 0) := by
   realize
 
-/-- Compute `2 ^ k₀ - 1` overflow-free for all `k₀ ≤ w` (`0 < w`). -/
-private def maskOfWidthProg (k₀ : ℕ) : Memory.Prog ℕ :=
-  if k₀ = 0 then pure 0
-  else do
-    let half := 1 <<< (k₀ - 1)
-    pure (half + (half - 1))
-
-@[simp] private theorem clientResult_maskOfWidthProg (k₀ : ℕ) (s : Memory.State) :
-    (Memory.spec 0).clientResult s (maskOfWidthProg k₀) = 2 ^ k₀ - 1 := by
-  dsimp only [maskOfWidthProg]
-  by_cases hk : k₀ = 0
-  · subst hk
-    rfl
-  · rw [ite_eq_right hk]
-    exact Nat.two_pow_pred_add_sub_one (Nat.pos_of_ne_zero hk)
-
-@[simp] private theorem clientState_maskOfWidthProg (k₀ : ℕ) (s : Memory.State) :
-    (Memory.spec 0).clientState s (maskOfWidthProg k₀) = s := by
-  dsimp only [maskOfWidthProg]
-  split_ifs <;> rfl
-
-@[simp] private theorem memoryCost_maskOfWidthProg (k₀ : ℕ) (s : Memory.State) :
-    memoryCost (maskOfWidthProg k₀) s = 0 := by
-  dsimp only [maskOfWidthProg]
-  split_ifs <;> rfl
-
-/-- Precondition for `maskOfWidthProg`. -/
-private def MaskOfWidthPre (w k₀ : ℕ) (_s : Memory.State) : Prop :=
-  0 < w ∧ k₀ ≤ w
-
-private theorem realizesBounded_maskOfWidth :
-    RealizesBounded .exact maskOfWidthProg
-      (WordEncoding.encode (α := ℕ)) (WordEncoding.encode (α := ℕ))
-      MaskOfWidthPre (fun _ _ => 0) := by
-  realize
-  all_goals obtain ⟨hw, hk⟩ := h
-  all_goals try omega
-  all_goals try
-    rw [Nat.shiftLeft_eq, one_mul]
-    exact Nat.one_le_two_pow
-  all_goals fits
-
 /-- Read a `k`-bit slice starting at `(base + wOff, bOff)` in `Memory.Prog`. -/
 def readBitSliceGenProg : (ℕ × (ℕ × ℕ)) × (ℕ × ℕ) → Memory.Prog ℕ
   | ((base, (wOff, bOff)), (k, wVal)) => do
     let rem ← pure (wVal - bOff)
     let k₀ ← minWidthProg (k, rem)
-    let mask₀ ← maskOfWidthProg k₀
+    let mask₀ ← Realization.lowMaskProg k₀
     let word₀ ← Memory.read (base + wOff)
     let word₁ ← Memory.read (base + wOff + 1)
     let low := (word₀ >>> bOff) &&& mask₀
@@ -182,14 +140,14 @@ theorem realizesBounded_readBitSliceGen :
       (WordEncoding.encode (α := (ℕ × (ℕ × ℕ)) × (ℕ × ℕ))) (WordEncoding.encode (α := ℕ))
       ReadBitSlicePre (fun _ _ => 0) := by
   have hmin := realizesBounded_minWidth
-  have hmask := realizesBounded_maskOfWidth
+  have hmask := realizesBounded_lowMaskProg
   realize
   all_goals (
     rcases d with ⟨⟨base, ⟨wOff, bOff⟩⟩, ⟨k, wVal⟩⟩
     obtain ⟨hw, hwVal, hkw, hbOff, hfr⟩ := h
     subst hwVal
     simp only [clientResult_minWidthProg, clientState_minWidthProg,
-      clientResult_maskOfWidthProg, clientState_maskOfWidthProg] at *
+      clientResult_lowMaskProg, clientState_lowMaskProg] at *
     have hk0_le : min k (w - bOff) ≤ k := Nat.min_le_left _ _
     have hk0_le_w : min k (w - bOff) ≤ w := hk0_le.trans hkw
     have hk1_lt : k - min k (w - bOff) < w := by
@@ -199,7 +157,7 @@ theorem realizesBounded_readBitSliceGen :
       · rw [Nat.min_eq_right (by omega)]
         omega)
   all_goals try exact trivial
-  all_goals try exact ⟨hw, hk0_le_w⟩
+  all_goals try exact hk0_le_w
   all_goals try omega
   all_goals try
     rw [Nat.shiftLeft_eq, one_mul]
@@ -261,7 +219,7 @@ def writeBitSliceGenProg : ((ℕ × (ℕ × ℕ)) × (ℕ × ℕ)) × ℕ → Me
   | (((base, (wOff, bOff)), (k, wVal)), val) => do
     let rem ← pure (wVal - bOff)
     let k₀ ← minWidthProg (k, rem)
-    let mask₀ ← maskOfWidthProg k₀
+    let mask₀ ← Realization.lowMaskProg k₀
     writeBitSliceLowProg (((base, wOff), (bOff, mask₀)), val)
     let k₁ ← pure (k - k₀)
     writeBitSliceHighProg (((base, wOff), (k₀, k₁)), val)
@@ -299,7 +257,7 @@ theorem realizesBounded_writeBitSliceGen :
       (WordEncoding.encode (α := ((ℕ × (ℕ × ℕ)) × (ℕ × ℕ)) × ℕ)) (WordEncoding.encode (α := Unit))
       WriteBitSlicePre (fun _ _ => 0) := by
   have hmin := realizesBounded_minWidth
-  have hmask := realizesBounded_maskOfWidth
+  have hmask := realizesBounded_lowMaskProg
   have hlow := realizesBounded_writeBitSliceLow
   have hhigh := realizesBounded_writeBitSliceHigh
   realize
@@ -308,7 +266,7 @@ theorem realizesBounded_writeBitSliceGen :
     obtain ⟨hw, hwVal, hkw, hbOff, hfr⟩ := h
     subst hwVal
     simp only [clientResult_minWidthProg, clientState_minWidthProg,
-      clientResult_maskOfWidthProg, clientState_maskOfWidthProg, writeBitSliceLowProg,
+      clientResult_lowMaskProg, clientState_lowMaskProg, writeBitSliceLowProg,
       StateTransitionSpec.clientState_bind, clientState_read, clientState_write] at *
     have hk0_le : min k (w - bOff) ≤ k := Nat.min_le_left _ _
     have hk0_le_w : min k (w - bOff) ≤ w := hk0_le.trans hkw
@@ -322,7 +280,7 @@ theorem realizesBounded_writeBitSliceGen :
       · rw [Nat.min_eq_right (by omega)]
         omega)
   all_goals try exact trivial
-  all_goals try exact ⟨hw, hk0_le_w⟩
+  all_goals try exact hk0_le_w
   all_goals try exact ⟨min k (w - bOff), rfl, hbOff, hbk0, by omega⟩
   all_goals try exact ⟨hk0_le_w, hk1_lt, hfr⟩
   all_goals omega
@@ -340,8 +298,8 @@ theorem validHistory_readBitSliceGen {w base wOff bOff k wVal : ℕ} {s : Memory
   simp only [pure_bind]
   refine validHistory_bind_step (by dsimp only [minWidthProg]; split_ifs <;> trivial) ?_
   rw [clientState_minWidthProg]
-  refine validHistory_bind_step (by dsimp only [maskOfWidthProg]; split_ifs <;> trivial) ?_
-  rw [clientState_maskOfWidthProg]
+  refine validHistory_bind_step (validHistory_lowMaskProg _ _) ?_
+  rw [clientState_lowMaskProg]
   exact validHistory_read_bind (by omega) (validHistory_read_bind hfr (validHistory_pure ..))
 
 /-- `writeBitSliceGenProg` has a valid history under `Memory.WellFormed` and `WriteBitSlicePre`. -/
@@ -354,8 +312,8 @@ theorem validHistory_writeBitSliceGen {w : ℕ} {d : ((ℕ × (ℕ × ℕ)) × (
   simp only [pure_bind]
   refine validHistory_bind_step (by dsimp only [minWidthProg]; split_ifs <;> trivial) ?_
   rw [clientState_minWidthProg, clientResult_minWidthProg]
-  refine validHistory_bind_step (by dsimp only [maskOfWidthProg]; split_ifs <;> trivial) ?_
-  rw [clientState_maskOfWidthProg, clientResult_maskOfWidthProg]
+  refine validHistory_bind_step (validHistory_lowMaskProg _ _) ?_
+  rw [clientState_lowMaskProg, clientResult_lowMaskProg]
   set k₀ := min k (w - bOff)
   have hk0_le : k₀ ≤ k := Nat.min_le_left _ _
   have hbk0 : bOff + k₀ ≤ w := by
@@ -424,12 +382,6 @@ private theorem rwConfined_minWidthProg (a b : ℕ) {R W : Set ℕ} {s : Memory.
   exact Memory.RWConfined.ite (fun _ => Memory.RWConfined.pure _)
     (fun _ => Memory.RWConfined.pure _)
 
-private theorem rwConfined_maskOfWidthProg (k : ℕ) {R W : Set ℕ} {s : Memory.State} :
-    Memory.RWConfined R W s (maskOfWidthProg k) := by
-  unfold maskOfWidthProg
-  exact Memory.RWConfined.ite (fun _ => Memory.RWConfined.pure _)
-    (fun _ => Memory.RWConfined.pure _)
-
 /-- Read confinement for `readBitSliceGenProg` on `{base + wOff, base + wOff + 1}`. -/
 theorem rwConfined_readBitSliceGenProg {base wOff bOff k w : ℕ} {R : Set ℕ} {s : Memory.State}
     (h0 : base + wOff ∈ R) (h1 : base + wOff + 1 ∈ R) :
@@ -438,8 +390,7 @@ theorem rwConfined_readBitSliceGenProg {base wOff bOff k w : ℕ} {R : Set ℕ} 
   simp only [pure_bind]
   refine Memory.RWConfined.bind_same (rwConfined_minWidthProg _ _) ?_
   rw [clientState_minWidthProg, clientResult_minWidthProg]
-  refine Memory.RWConfined.bind_same (rwConfined_maskOfWidthProg _) ?_
-  rw [clientState_maskOfWidthProg, clientResult_maskOfWidthProg]
+  rw [lowMaskProg_eq_pure, pure_bind]
   exact Memory.RWConfined.read_bind h0 (Memory.RWConfined.read_bind h1 (Memory.RWConfined.pure _))
 
 /-- Read/write confinement for `writeBitSliceGenProg` on `{base + wOff, base + wOff + 1}`. -/
@@ -451,8 +402,7 @@ theorem rwConfined_writeBitSliceGenProg {base wOff bOff k w val : ℕ} {R W : Se
   simp only [pure_bind]
   refine Memory.RWConfined.bind_same (rwConfined_minWidthProg _ _) ?_
   rw [clientState_minWidthProg, clientResult_minWidthProg]
-  refine Memory.RWConfined.bind_same (rwConfined_maskOfWidthProg _) ?_
-  rw [clientState_maskOfWidthProg, clientResult_maskOfWidthProg]
+  rw [lowMaskProg_eq_pure, pure_bind]
   unfold writeBitSliceLowProg writeBitSliceHighProg
   dsimp only
   refine Memory.RWConfined.bind_same

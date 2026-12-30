@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.HarvestCommon
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
+import CslibFrontier.Computability.WordRAM.Realization.LowMask
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
 import CslibFrontier.Foundations.Data.BitString.Combination.RankSum
-import CslibFrontier.Foundations.Data.Nat.Bitwise.Mask
 import CslibFrontier.Tactic.StrideOmega.Facts
 
 /-!
@@ -28,9 +28,8 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
 
 ## Main definitions
 
-* `SubtreePrePass.harvestLowMaskProg`, `SubtreePrePass.readLeafHdrProg`,
-  `SubtreePrePass.ReadLeafHdrPre`: overflow-free `2 ^ lv - 1` mask program and register-only
-  leaf-header reader (`6` memory calls) with its non-exposed safety domain.
+* `SubtreePrePass.readLeafHdrProg`, `SubtreePrePass.ReadLeafHdrPre`: register-only leaf-header
+  reader (`6` memory calls) with its non-exposed safety domain.
 * `SubtreePrePass.LeafHarvestFrame`: bitstream-slice agreement outside the emitted item-buffer
   window and (when `stageVals ≠ 0`) the subtree's contiguous leaf spillover-slot range.
 * `SubtreePrePass.HarvestLeafArgs`, `SubtreePrePass.encHarvestLeafArgs`,
@@ -40,10 +39,9 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
 
 ## Main results
 
-* `harvestLowMaskProg_eq_pure`, `realizesBounded_harvestLowMask`, `realizesBounded_readLeafHdr`,
-  `readLeafHdr_canonical_spec`, `rootSubtree_leaf_rep`, `leaf_read_unpack_spec`: mask equation,
-  register-only leaf-header specs, `SplitLeafRep` extraction from `RootSubtreeRep`, and canonical
-  single-ID leaf lookup/read/unpack specification.
+* `realizesBounded_readLeafHdr`, `readLeafHdr_canonical_spec`, `rootSubtree_leaf_rep`,
+  `leaf_read_unpack_spec`: register-only leaf-header specs, `SplitLeafRep` extraction from
+  `RootSubtreeRep`, and canonical single-ID leaf lookup/read/unpack specification.
 * `LeafHarvestFrame.to_coreModifies`, `LeafHarvestFrame.below_items`,
   `leafHarvest_valBits_disjoint`: `CoreRegion` lifting and below-items slice preservation of
   `LeafHarvestFrame`, and disjointness of its `.valStore` slice from `rootPoolValSpan h`, every
@@ -66,11 +64,11 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
   `[P.numNodes 1, 2 * P.numNodes 1)`), modifying only `.scratch` and `.items` while still requiring
   the full read frontier `base + totalSpaceWords h w ≤ s₀.frontier`. No `stageVals ≤ 1` premise is
   imposed; `harvestLeaves_spec` uses `chk = (stageVals ≠ 0)`.
-* **Mask, header, and staging**: `2 ^ lv - 1` is computed as `hp + (hp - 1)` via
-  `Nat.two_pow_pred_add_sub_one` (overflow-free at `lv = 0` and `lv = w`). `readLeafHdrProg`
-  reconstructs `(subIdx, header)` in registers (`6` memory calls, no `workTmpHdrOffOf` write) and
-  is exported with `harvestLowMaskProg` and `leaf_read_unpack_spec` for read-only pre-pass leaf
-  probing. `unpackLeafSpillover_framedTriple` requires strict `V < 2 ^ w`. Because
+* **Mask, header, and staging**: `2 ^ lv - 1` is computed via
+  `Cslib.WordRAM.Realization.lowMaskProg` (overflow-free at `lv = 0` and `lv = w`).
+  `readLeafHdrProg` reconstructs `(subIdx, header)` in registers (`6` memory calls, no
+  `workTmpHdrOffOf` write) and is exported with `leaf_read_unpack_spec` for read-only pre-pass
+  leaf probing. `unpackLeafSpillover_framedTriple` requires strict `V < 2 ^ w`. Because
   `DynamicMatching.matching` is not monotone in sorted rank, the inner loop tracks unvisited
   matched slots against `s₀.mem` (using `readLeafSlot_congr` for `mSp > w`) and proves slot
   disjointness from injectivity of `DynamicMatching.matching` and `Finset.orderEmbOfFin`.
@@ -312,34 +310,7 @@ private theorem unrankChoose_spec {w totalBits k : ℕ} {a : UnrankChooseArgs} {
     exact .pure ⟨Prod.ext (show a.uLeaf - 1 - mk = uk by omega)
       (show a.remRank - mk.choose a.remK = unrankTailSum S hS (k + 1) by omega), rfl⟩
 
-/-! ## Section 2: Low-Bit Mask, Register-Only Leaf Header, and Optional Staging -/
-
-/-- Compute the `lv`-bit mask `2 ^ lv - 1` without overflow at `lv = 0` or `lv = w`. -/
-def harvestLowMaskProg (lv : ℕ) : Memory.Prog ℕ :=
-  if lv = 0 then pure 0 else do
-    let hp := 1 <<< (lv - 1)
-    pure (hp + (hp - 1))
-
-/-- `harvestLowMaskProg lv` reduces to `pure (2 ^ lv - 1)` for every `lv`. -/
-theorem harvestLowMaskProg_eq_pure (lv : ℕ) :
-    harvestLowMaskProg lv = pure (2 ^ lv - 1) := by
-  dsimp only [harvestLowMaskProg]
-  by_cases h0 : lv = 0
-  · subst h0
-    rfl
-  · rw [ite_eq_right h0, Nat.two_pow_pred_add_sub_one (Nat.pos_of_ne_zero h0)]
-
-/-- Uniform `RealizesBounded .exact` certificate (`work = 0`) for `harvestLowMaskProg`. -/
-theorem realizesBounded_harvestLowMask :
-    RealizesBounded .exact harvestLowMaskProg encode encode
-      (fun w lv _ => 0 < w ∧ lv ≤ w) (fun _ _ => 0) := by
-  realize
-  all_goals obtain ⟨hw, hlv⟩ := h
-  all_goals first
-    | omega
-    | (rw [Nat.one_shiftLeft]
-       exact Nat.one_le_two_pow)
-    | fits
+/-! ## Section 2: Register-Only Leaf Header and Optional Staging -/
 
 /-- Reconstruct `(subIdx, header)` for leaf `u` in registers (`6` memory calls, no writes). -/
 def readLeafHdrProg : LeafStageEnv × ℕ → Memory.Prog (ℕ × ℕ)
@@ -770,7 +741,7 @@ private theorem realizesBounded_harvestLeafNodeStep :
 def harvestLeavesGenProg (a : HarvestLeafArgs) : Memory.Prog ℕ := do
   let rc ← readSubtreeRangeCapProg ⟨a.ls.mm.streamBase, a.emit.de.descBaseOff,
     a.emit.de.descFieldBits, a.ls.mm.w, a.emit.lvl0, a.emit.subRoot, a.ls.depth⟩
-  let maskLv ← harvestLowMaskProg a.emit.valLowBits
+  let maskLv ← lowMaskProg a.emit.valLowBits
   forRangeFoldProg harvestLeafNodeStepProg ⟨a, maskLv, rc.baseU⟩ rc.subCnt a.emit0
 
 /-- Non-exposed safety domain for `harvestLeavesGenProg`, discharged by `harvestLeaves_spec`. -/
@@ -778,7 +749,7 @@ def HarvestLeavesPre (w : ℕ) (a : HarvestLeafArgs) (s : Memory.State) : Prop :
   let ra : SubtreeRangeArgs := ⟨a.ls.mm.streamBase, a.emit.de.descBaseOff, a.emit.de.descFieldBits,
     a.ls.mm.w, a.emit.lvl0, a.emit.subRoot, a.ls.depth⟩
   let pR := readSubtreeRangeCapProg ra
-  let pM := harvestLowMaskProg a.emit.valLowBits
+  let pM := lowMaskProg a.emit.valLowBits
   ReadSubtreeRangeCapPre w ra s ∧ 0 < w ∧ a.emit.valLowBits ≤ w ∧
   forRangeFoldSafe harvestLeafNodeStepProg HarvestLeafNodeStepPre w
     ⟨a, lfRes (lfSt s pR) pM, (lfRes s pR).baseU⟩ (lfRes s pR).subCnt a.emit0
@@ -792,10 +763,10 @@ theorem realizesBounded_harvestLeaves :
       one_le_memoryCost_bind_left (by
         rw [memoryCost_readBitsAtGenProg]
         omega))
-  realize [realizesBounded_readSubtreeRangeCap, realizesBounded_harvestLowMask, hLoop]
+  realize [realizesBounded_readSubtreeRangeCap, realizesBounded_lowMaskProg, hLoop]
   all_goals
-    obtain ⟨hr, hw, hlv, hsafe⟩ := h
-    first | exact hr | exact hw | exact hlv | exact hsafe
+    obtain ⟨hr, _, hlv, hsafe⟩ := h
+    first | exact hr | exact hlv | exact hsafe
 
 section LeafSpec
 variable {U V n R p_min q_min p_max q_max : ℕ}
@@ -1623,17 +1594,17 @@ theorem harvestLeaves_spec (rootU1 stageVals : ℕ)
     ?_⟩
   · dsimp only [arg, TreeLayout.leafStageEnv, canonicalEmitCoordEnv, descEnvOf, lfRes, lfSt]
     rwa [show tl.mm.w = w from rfl, show tl.dfs.depth = P.depth from rfl, hr_r, hs_r,
-      harvestLowMaskProg_eq_pure, clientResult_pure, clientState_pure]
+      lowMaskProg_eq_pure, clientResult_pure, clientState_pure]
   · dsimp only [harvestLeavesGenProg, harvestLeavesCost, arg, TreeLayout.leafStageEnv,
       canonicalEmitCoordEnv, descEnvOf]
     refine hrc_eq.call_eq (Set.empty_subset _) ?_
-    rwa [harvestLowMaskProg_eq_pure, pure_bind]
+    rwa [lowMaskProg_eq_pure, pure_bind]
 end LeafSpec
 
 /-! ## Section 5: Closed Non-Vacuity Witnesses -/
 
 /-- Unconditional `w = 16` witness for `unrankChooseProg` (`U' = 4, n' = 2`: `k = 0`,
-`k = n' - 1 = 1`, and `remRank = 0`) and `harvestLowMaskProg` (`lv = 0`, `lv = w = 16`). -/
+`k = n' - 1 = 1`, and `remRank = 0`) and `lowMaskProg` (`lv = 0`, `lv = w = 16`). -/
 private example :
     let mem (a : ℕ) := if a = 0 then 4097 else if a = 1 then 8449
       else if a = 2 then 13073 else if a = 3 then 1601 else 0
@@ -1645,11 +1616,10 @@ private example :
       Memory.FramedTriple 16 s (unrankChooseProg (mkA 1 0)) 6 ∅ (fun r t => r = (3, 0) ∧ t = s)) ∧
     (UnrankChoosePre 16 (mkA 2 0) s ∧
       Memory.FramedTriple 16 s (unrankChooseProg (mkA 2 0)) 6 ∅ (fun r t => r = (2, 0) ∧ t = s)) ∧
-    harvestLowMaskProg 0 = pure 0 ∧ harvestLowMaskProg 16 = pure (2 ^ 16 - 1) ∧
+    lowMaskProg 0 = pure 0 ∧ lowMaskProg 16 = pure (2 ^ 16 - 1) ∧
     (0 < 16 ∧ 0 ≤ 16 ∧ 16 ≤ 16) ∧
     RealizesBounded .exact unrankChooseProg encode encode UnrankChoosePre (fun _ _ => 0) ∧
-    RealizesBounded .exact harvestLowMaskProg encode encode
-      (fun w lv _ => 0 < w ∧ lv ≤ w) (fun _ _ => 0) := by
+    RealizesBounded .exact lowMaskProg encode encode (fun w lv _ => lv ≤ w) (fun _ _ => 0) := by
   intro mem s mkA
   have hch : ∀ m ≤ 4, ∀ j ≤ 2, readBitsAt 0 (0 + (m * (2 + 1) + j) * 4) 4 16 s.mem = m.choose j :=
     fun m hm j hj => (show ∀ (m : Fin 5) (j : Fin 3),
@@ -1696,8 +1666,8 @@ private example :
   exact ⟨hrun 1 3 (by decide) 0 (by decide) 1 0 (by decide) (by decide),
     hrun 1 3 (by decide) 1 (by decide) 0 0 (by decide) (by decide),
     hrun 2 3 (by decide) 0 (by decide) 0 0 (by decide) (by decide),
-    harvestLowMaskProg_eq_pure 0, harvestLowMaskProg_eq_pure 16, by decide,
-    realizesBounded_unrankChoose, realizesBounded_harvestLowMask⟩
+    lowMaskProg_eq_pure 0, lowMaskProg_eq_pure 16, by decide,
+    realizesBounded_unrankChoose, realizesBounded_lowMaskProg⟩
 
 /-- Canonical `V = 2` witness via `Ops.exists_validRegime_three_le_depth`, unconditional for
 `2 < 2 ^ w`, `realizesBounded_harvestLeaves`, and `LeafHarvestFrame.to_coreModifies` at
