@@ -70,7 +70,8 @@ non-halting tail loss) are verified in the `UCTypedPushSimulation` test suite.
 
 ## Interface lemmas
 
-`eval_typedPushGame_true`, `eval_typedPushTimeoutGame_true`, `ucTypedPushGame_eq_ucGame`,
+`eval_typedPushGame_true`, `eval_typedPushTimeoutGame_true`, `succProbability_exec_le_of_run_eq`,
+`one_sub_le_advantage_exec_of_run_eq`, `ucTypedPushGame_eq_ucGame`,
 `ucTypedPushSampled_eq_sampled`, `eval_exec_pushProbeEnv`.
 
 ## References
@@ -112,6 +113,32 @@ theorem eval_typedPushGame_true (S : TypedSystem envSig nodeSig) (aux : List Boo
   rw [typedPushGame, eval_exec, PMF.map_apply, tsum_eq_single (some true)]
   · simp
   · rintro (_ | _ | _) hr <;> simp_all
+
+/-- If `run` completes with the output distribution of a game `g` at some fuel `fuel₀`, then the
+acceptance probability of `exec` at **every** fuel is at most that of `g`, since timeouts read as
+`false`. -/
+theorem succProbability_exec_le_of_run_eq (S : TypedSystem envSig nodeSig) (aux : List Bool)
+    {fuel₀ : ℕ} {g : Game} (hrun : (run S aux fuel₀).eval = g.map some) (fuel : ℕ) :
+    Game.succProbability (exec S aux fuel).eval ≤ Game.succProbability g := by
+  have hstable := eval_run_eq_of_none_eq_zero S aux (fuel₀ := fuel₀)
+    (by simp [hrun, PMF.map_apply]) (le_max_right fuel fuel₀)
+  rw [← ENNReal.coe_le_coe, Game.coe_succProbability_ennreal, Game.coe_succProbability_ennreal]
+  refine (eval_typedPushGame_true S aux fuel).trans_le
+    ((eval_run_some_mono S aux (le_max_left fuel fuel₀) true).trans_eq ?_)
+  rw [hstable, hrun, PMF.map_apply, tsum_eq_single true (fun _ hx => by simp [hx])]
+  simp
+
+/-- A run accepting with probability `1` has advantage at least `1 - b` over any run whose
+acceptance probability is at most `b`. -/
+theorem one_sub_le_advantage_exec_of_run_eq {Node₂ : Type} [DecidableEq Node₂] [FinEnum Node₂]
+    {envSig₂ : PortSig} {nodeSig₂ : Node₂ → PortSig} {S : TypedSystem envSig nodeSig}
+    {S₂ : TypedSystem envSig₂ nodeSig₂} {aux : List Bool} {fuel₁ fuel₂ : ℕ} {b : ℝ≥0}
+    (hrun : (run S aux fuel₁).eval = PMF.pure (some true))
+    (hb : Game.succProbability (exec S₂ aux fuel₂).eval ≤ b) :
+    1 - b ≤ Game.advantage (exec S aux fuel₁).eval (exec S₂ aux fuel₂).eval := by
+  rw [eval_exec S, hrun, PMF.pure_map, Option.getD_some, Game.advantage_pure_true_left,
+    Game.failProbability_eq]
+  exact tsub_le_tsub_left hb 1
 
 /-- Timeout probability of `typedPushTimeoutGame S aux fuel` equals `(run S aux fuel).eval none`. -/
 @[simp, scoped grind =, typed_push_simps]
