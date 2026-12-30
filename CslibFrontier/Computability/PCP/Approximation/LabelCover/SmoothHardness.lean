@@ -37,6 +37,10 @@ soundness `s ∈ (0, 1)`, smoothness `ζ > 0`, and minimum projection image card
    (`GapSmoothLabelCover_npHard_pow`) and arbitrary-parameter existential hardness
    (`exists_GapSmoothLabelCover_npHard`).
 
+`GapSmoothLabelCover.mono` compares the promises when relaxing their parameters.
+`exists_labelCover_smooth_parameters` chooses a smooth incidence depth and repetition count
+for the requested thresholds.
+
 **Scope.** This module supplies the NP-hard smooth, large-image Label Cover source problem for
 Håstad's Theorem 6.5 (perfect-completeness MAX-E3SAT hardness, #8364), with Holenstein's explicit
 parallel-repetition constants [Holenstein2009] on top of Dinur's PCP [Dinur2007]; the downstream
@@ -187,6 +191,20 @@ theorem mem_no_GapSmoothLabelCover {β γ : Type} [Fintype β] [DecidableEq γ] 
     PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => (1 : ℝ)) (s := fun _ => s) hs,
     Set.mem_ofPred_eq]
 
+/-- Increasing the soundness and smoothness ceilings and decreasing the minimum image size
+enlarges both branches of the smooth Label Cover promise. -/
+theorem GapSmoothLabelCover.mono {β γ : Type} [Fintype β] [DecidableEq γ]
+    {s s' ζ ζ' : ℝ} {minImg minImg' : ℕ} (hs : s ≤ s') (hs' : s' < 1) (hζ : ζ ≤ ζ')
+    (himg : minImg' ≤ minImg) :
+    (GapSmoothLabelCover β γ s ζ minImg).yes ⊆ (GapSmoothLabelCover β γ s' ζ' minImg').yes ∧
+    (GapSmoothLabelCover β γ s ζ minImg).no ⊆ (GapSmoothLabelCover β γ s' ζ' minImg').no := by
+  refine ⟨fun g hg => ?_, fun g hg => ?_⟩
+  · obtain ⟨hsat, hsm, hi⟩ := mem_yes_GapSmoothLabelCover.mp hg
+    exact mem_yes_GapSmoothLabelCover.mpr ⟨hsat, hsm.mono hζ, fun d hd => himg.trans (hi d hd)⟩
+  · obtain ⟨hval, hsm, hi⟩ := (mem_no_GapSmoothLabelCover (hs.trans_lt hs')).mp hg
+    exact (mem_no_GapSmoothLabelCover hs').mpr
+      ⟨hval.trans hs, hsm.mono hζ, fun d hd => himg.trans (hi d hd)⟩
+
 /-- **Binary CSP reduces to repeated smooth, large-image Label Cover.** For a finite alphabet `α`
 with two distinct symbols, `ε ≤ 1 / 2`, smoothness parameter `t`, and `k ≥ 1` parallel
 repetition rounds, composing loop removal (`Graph.deloop`), smooth incidence
@@ -314,16 +332,12 @@ theorem GapSmoothLabelCover_npHard_pow (t : ℕ) {k : ℕ} (hk : 0 < k) :
     show (1 - (1 / 2 ^ 61 / 2 : ℝ) ^ 3 / 6000) = 1 - 1 / (6000 * 2 ^ 186) by norm_num] at hred
   convert GapTwoCSP_npHard.trans hred
 
-/-- **Smooth, large-image Label Cover is NP-hard at arbitrarily strong parameters**: for every
-soundness `s ∈ (0, 1)`, smoothness `ζ > 0`, and minimum projection image cardinality `minImg : ℕ`,
-there exist finite nonempty alphabets `β, γ` with decidable equality and an encoding `encG` such
-that `GapSmoothLabelCover β γ s ζ minImg` is NP-hard. -/
-theorem exists_GapSmoothLabelCover_npHard {s ζ : ℝ} (hs : 0 < s) (hs1 : s < 1) (hζ : 0 < ζ)
-    (minImg : ℕ) :
-    ∃ (β γ : Type) (_ : Fintype β) (_ : DecidableEq β) (_ : Nonempty β)
-      (_ : Fintype γ) (_ : DecidableEq γ) (_ : Nonempty γ) (encG : γ ↪ List Bool),
-      PromiseProblem.NPHard (Graph.encoding (encPi encG))
-        (GapSmoothLabelCover β γ s ζ minImg) := by
+/-- Choose smooth incidence depth and a positive repetition count that meet the requested
+soundness, smoothness and minimum projection image size on the selected alphabet. -/
+theorem exists_labelCover_smooth_parameters {s ζ : ℝ} (hs : 0 < s) (hζ : 0 < ζ) (minImg : ℕ) :
+    ∃ t k : ℕ, 0 < k ∧
+      (1 - 1 / (6000 * 2 ^ 186) : ℝ) ^ ((k : ℝ) / (28 * (t : ℝ) + 21)) ≤ s ∧
+      1 / ((t : ℝ) + 1) ≤ ζ ∧ minImg ≤ (128 ^ (2 * t)) ^ k := by
   let t : ℕ := Nat.ceil (1 / ζ) + 1
   have hζ_le : 1 / ((t : ℝ) + 1) ≤ ζ := (div_le_iff₀ (by positivity)).2 <| by
     nlinarith [Nat.le_ceil (1 / ζ), div_mul_cancel₀ (1 : ℝ) hζ.ne',
@@ -341,16 +355,26 @@ theorem exists_GapSmoothLabelCover_npHard {s ζ : ℝ} (hs : 0 < s) (hs1 : s < 1
     (Nat.le_trans (by omega : minImg ≤ m) (Nat.le_mul_of_pos_left m (by omega))).trans <|
       Nat.lt_two_pow_self.le.trans <|
         Nat.pow_le_pow_left ((by omega : 2 ≤ 128).trans (Nat.le_self_pow (by omega) 128)) k
+  exact ⟨t, k, by positivity, hs_pow, hζ_le, himg_le⟩
+
+/-- **Smooth, large-image Label Cover is NP-hard at arbitrarily strong parameters**: for every
+soundness `s ∈ (0, 1)`, smoothness `ζ > 0`, and minimum projection image cardinality `minImg : ℕ`,
+there exist finite nonempty alphabets `β, γ` with decidable equality and an encoding `encG` such
+that `GapSmoothLabelCover β γ s ζ minImg` is NP-hard. -/
+theorem exists_GapSmoothLabelCover_npHard {s ζ : ℝ} (hs : 0 < s) (hs1 : s < 1) (hζ : 0 < ζ)
+    (minImg : ℕ) :
+    ∃ (β γ : Type) (_ : Fintype β) (_ : DecidableEq β) (_ : Nonempty β)
+      (_ : Fintype γ) (_ : DecidableEq γ) (_ : Nonempty γ) (encG : γ ↪ List Bool),
+      PromiseProblem.NPHard (Graph.encoding (encPi encG))
+        (GapSmoothLabelCover β γ s ζ minImg) := by
+  obtain ⟨t, k, hk, hs_pow, hζ_le, himg_le⟩ := exists_labelCover_smooth_parameters hs hζ minImg
   let A := Bool × (Fin 6 → Bool)
+  obtain ⟨hy, hn⟩ := GapSmoothLabelCover.mono (β := Fin k → Fin (t + 1) → A × A)
+    (γ := Fin k → (Fin t → A × A) × A) hs_pow hs1 hζ_le himg_le
   exact ⟨Fin k → Fin (t + 1) → A × A, Fin k → (Fin t → A × A) × A,
     inferInstance, inferInstance, inferInstance, inferInstance, inferInstance, inferInstance,
     encPi (encSmoothRight t (encProd encBool (encPi encBool))),
-    (GapSmoothLabelCover_npHard_pow t (by positivity)).mono
-      (fun _ hg => let ⟨h₁, h₂, h₃⟩ := mem_yes_GapSmoothLabelCover.mp hg
-        mem_yes_GapSmoothLabelCover.mpr ⟨h₁, h₂.mono hζ_le, fun d hd => himg_le.trans (h₃ d hd)⟩)
-      (fun _ hg => let ⟨h₁, h₂, h₃⟩ := (mem_no_GapSmoothLabelCover (hs_pow.trans_lt hs1)).mp hg
-        (mem_no_GapSmoothLabelCover hs1).mpr
-          ⟨h₁.trans hs_pow, h₂.mono hζ_le, fun d hd => himg_le.trans (h₃ d hd)⟩)⟩
+    (GapSmoothLabelCover_npHard_pow t hk).mono hy hn⟩
 
 /-! ### Non-vacuity and boundary witnesses -/
 

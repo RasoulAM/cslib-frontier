@@ -24,6 +24,8 @@ rounds of repetition raise the resulting edge count to the `k`th power.
 * `Cslib.Complexity.gapSmoothLabelCover_power_lower_bounds` transfers SH and randomized SH
   to well-formed smooth, large-image instances with edge-count power `p` below
   `1 / ((t + 1) * k)`.
+* `Cslib.Complexity.exists_gapSmoothLabelCover_power_lower_bounds` chooses `t` and `k`
+  for any fixed admissible soundness, smoothness, and minimum projection image size.
 -/
 
 public section
@@ -94,6 +96,44 @@ theorem gapSmoothLabelCover_power_lower_bounds (t : ℕ) {k : ℕ} (hk : 0 < k)
       linarith
   have hdegree : 0 < (degree : ℝ) := Nat.cast_pos.mpr (Nat.mul_pos (Nat.succ_pos _) hk)
   obtain ⟨hdet, hrand⟩ := gapTwoCSP_amplified_power_lower_bounds (mul_pos hdegree hp) hp'
+  exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
+
+/-- For any fixed soundness `s ∈ (0, 1)`, smoothness `ζ > 0`, and minimum projection image
+size `minImg`, there are an incidence depth `t` and positive repetition count `k` such that
+the corresponding well-formed perfect-completeness promise has SH and randomized SH lower
+bounds. The same `t` and `k` work for every edge-count power `p > 0` with `((t + 1) * k) * p < 1`.
+The time bound includes a polynomial factor in the encoded input length. -/
+theorem exists_gapSmoothLabelCover_power_lower_bounds {s ζ : ℝ} (hs : 0 < s) (hs1 : s < 1)
+    (hζ : 0 < ζ) (minImg : ℕ) :
+    ∃ t k : ℕ, 0 < k ∧ ∀ p : ℝ, 0 < p → (((t + 1) * k : ℕ) : ℝ) * p < 1 →
+      let target := (GapSmoothLabelCover (Fin k → Fin (t + 1) → SelectedAlphabet × SelectedAlphabet)
+        (Fin k → (Fin t → SelectedAlphabet × SelectedAlphabet) × SelectedAlphabet)
+        s ζ minImg).restrict {g | g.WellFormed}
+      let encoding := Graph.encoding (encRepeatedProjection
+        (LabelCoverSmooth.encSmoothRight t (encProd encBool (encPi encBool))))
+      (SH → ¬SolvesWithErrorInPowerExpTime target encoding
+        ErrorModel.deterministic (fun g => g.edges.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime target encoding
+        ErrorModel.bounded (fun g => g.edges.length) p) := by
+  obtain ⟨t, k, hk, hs_le, hζ_le, himg_le⟩ := exists_labelCover_smooth_parameters hs hζ minImg
+  let β := Fin k → Fin (t + 1) → SelectedAlphabet × SelectedAlphabet
+  let γ := Fin k → (Fin t → SelectedAlphabet × SelectedAlphabet) × SelectedAlphabet
+  let s₀ : ℝ := (1 - 1 / (6000 * 2 ^ 186)) ^ ((k : ℝ) / (28 * (t : ℝ) + 21))
+  let target := (GapSmoothLabelCover β γ s ζ minImg).restrict {g | g.WellFormed}
+  let source := (GapSmoothLabelCover β γ s₀ (1 / ((t : ℝ) + 1)) ((128 ^ (2 * t)) ^ k)).restrict
+    {g | g.WellFormed}
+  let encoding : Graph (β → γ) ↪ List Bool := Graph.encoding
+    (encRepeatedProjection (LabelCoverSmooth.encSmoothRight t (encProd encBool (encPi encBool))))
+  obtain ⟨hy, hn⟩ := GapSmoothLabelCover.mono (β := β) (γ := γ) hs_le hs1 hζ_le himg_le
+  refine ⟨t, k, hk, fun p hp hdegree => ?_⟩
+  obtain ⟨hdet, hrand⟩ := gapSmoothLabelCover_power_lower_bounds t hk hp hdegree
+  have pullback {E : ErrorModel}
+      (h : SolvesWithErrorInPowerExpTime target encoding E (fun g => g.edges.length) p) :
+      SolvesWithErrorInPowerExpTime source encoding E (fun g => g.edges.length) p :=
+    h.of_polyTime_linear_promiseReduction (A := source) (B := target) (r := id)
+      ComputableInPolyTime.id'
+      (fun _ hg => ⟨hy hg.1, hg.2⟩) (fun _ hg => ⟨hn hg.1, hg.2⟩)
+      (K := 1) (fun g => by simp only [id, one_mul, Nat.le_add_right]) hp.le
   exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
 
 end Cslib.Complexity
