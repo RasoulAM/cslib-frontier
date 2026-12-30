@@ -37,8 +37,8 @@ register_result "threshold-collective-pk-rlwe" where
     computableInPolyTime_collectiveCKSResidues
   ]
   review := .recorded
-  scope := "Original library formulation (original := true, sources := []; no claim of historical \
-    novelty or external source-endpoint coverage; \
+  scope := "Original library formulation (original := true, sources := [], no claim of historical \
+    novelty or external source-endpoint coverage. \
     AsharovJainLopezAltTromerVaikuntanathanWichs2012, \
     BonehGennaroGoldfederJainKimRasmussenSahai2018, BrakerskiGentryVaikuntanathan2014, \
     CheonKimKimSong2017, FanVercauteren2012, and LyubashevskyPeikertRegev2010 are cited in the \
@@ -67,8 +67,8 @@ register_result "threshold-collective-rtg-rlwe" where
     rogueKey_advantage_eq_one
   ]
   review := .recorded
-  scope := "Original library formulation (original := true, sources := []; no claim of historical \
-    novelty or external source-endpoint coverage; \
+  scope := "Original library formulation (original := true, sources := [], no claim of historical \
+    novelty or external source-endpoint coverage. \
     AsharovJainLopezAltTromerVaikuntanathanWichs2012, \
     BonehGennaroGoldfederJainKimRasmussenSahai2018, BrakerskiGentryVaikuntanathan2014, \
     FanVercauteren2012, GentryHaleviSmart2012, and LyubashevskyPeikertRegev2010 are cited in \
@@ -95,8 +95,8 @@ register_result "threshold-collective-rkg-rlwe" where
     collective_rkg_bgv_mul_decrypt_eq
   ]
   review := .recorded
-  scope := "Original library formulation (original := true, sources := []; no claim of historical \
-    novelty or external source-endpoint coverage; \
+  scope := "Original library formulation (original := true, sources := [], no claim of historical \
+    novelty or external source-endpoint coverage. \
     AsharovJainLopezAltTromerVaikuntanathanWichs2012, \
     BonehGennaroGoldfederJainKimRasmussenSahai2018, BrakerskiGentryVaikuntanathan2014, \
     FanVercauteren2012, and LyubashevskyPeikertRegev2010 are cited in the defining module as \

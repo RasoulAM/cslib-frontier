@@ -81,7 +81,8 @@ the gadget bound `hq` to `d ≠ 0 → t ≠ 1 → n * B_s ≠ 0 → q ≤ 2 ^ (�
 `huK, he₀K, he₁K, he₂K` on `B_s ≠ 0 →`, and `hrK` on `B_e ≠ 0 →`. Word combiner `*_eq` theorems
 guard `[NeZero q]` as `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
 
-Registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
+Registered in the result registry entry `threshold-collective-rkg-rlwe`
+(`CslibFrontierResults.Entries.ThresholdCollectiveRLWE`).
 
 ## Main definitions
 
@@ -184,6 +185,17 @@ private theorem padPolyVec_getD (ℓ : ℕ) (v : List (List ℕ)) (j : ℕ) (hj 
     simp [padPolyVec, List.getD_eq_getElem?_getD, List.getElem?_append_right (htake ▸ hge),
       htake, show j - v.length < ℓ - v.length by omega, List.getElem?_eq_none hge]
 
+private theorem padPolyVec_map_padResidues {d q ℓ : ℕ} [NeZero q] (v : List (List ℕ)) :
+    (padPolyVec ℓ v).map (padResidues d q) =
+      List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
+  List.ext_getElem (by simp [padPolyVec_length]) fun j hj _ => by
+    have hjℓ : j < ℓ := by simpa [padPolyVec_length] using hj
+    rw [List.getElem_map, List.getElem_ofFn, padResidues_eq_polyResidues,
+      show (padPolyVec ℓ v)[j]'(by simpa [padPolyVec_length] using hjℓ) =
+        (padPolyVec ℓ v).getD j [] from by
+          simp [List.getD_eq_getElem?_getD, padPolyVec_length, hjℓ],
+      padPolyVec_getD ℓ v j hjℓ]
+
 private theorem rkg1_decode_eq {d q ℓ : ℕ} [NeZero q] (η b : ℕ) (pk : Ciphertext d q)
     (s : List ℕ) (u e₀ e₁ : List (List ℕ)) :
     ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) s
@@ -192,16 +204,6 @@ private theorem rkg1_decode_eq {d q ℓ : ℕ} [NeZero q] (η b : ℕ) (pk : Cip
         (fun j => decodePolyResidues d q (u.getD j.val []))
         (fun j => decodePolyResidues d q (e₀.getD j.val []))
         (fun j => decodePolyResidues d q (e₁.getD j.val []))) := by
-  have hmap (v : List (List ℕ)) :
-      (padPolyVec ℓ v).map (padResidues d q) =
-        List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
-    List.ext_getElem (by simp [padPolyVec_length]) fun j hj _ => by
-      have hjℓ : j < ℓ := by simpa [padPolyVec_length] using hj
-      rw [List.getElem_map, List.getElem_ofFn, padResidues_eq_polyResidues,
-        show (padPolyVec ℓ v)[j]'(by simpa [padPolyVec_length] using hjℓ) =
-          (padPolyVec ℓ v).getD j [] from by
-            simp [List.getD_eq_getElem?_getD, padPolyVec_length, hjℓ],
-        padPolyVec_getD ℓ v j hjℓ]
   have hself : ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) s
       (padPolyVec ℓ u) (padPolyVec ℓ e₀) (padPolyVec ℓ e₁) =
       ThresholdFHE.rkgRound1ShareResidues d q η b (ctResidues pk) (padResidues d q s)
@@ -211,7 +213,8 @@ private theorem rkg1_decode_eq {d q ℓ : ℕ} [NeZero q] (η b : ℕ) (pk : Cip
       fun j _ _ => ?_
     simp only [ThresholdFHE.rkgRound1ShareResidues, List.getElem_map, List.getElem_zip,
       List.getElem_range, padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
-  rw [hself, hmap u, hmap e₀, hmap e₁, padResidues_eq_polyResidues]
+  rw [hself, padPolyVec_map_padResidues, padPolyVec_map_padResidues, padPolyVec_map_padResidues,
+    padResidues_eq_polyResidues]
   exact ThresholdFHE.rkgRound1ShareResidues_eq (fun _ _ => NeZero.pos q) η b pk _ _ _ _
 
 private theorem rkg2_decode_eq {d q ℓ : ℕ} [NeZero q] (η : ℕ) (pk : Ciphertext d q)
@@ -222,16 +225,6 @@ private theorem rkg2_decode_eq {d q ℓ : ℕ} [NeZero q] (η : ℕ) (pk : Ciphe
         (fun j => decodePolyResidues d q (r.getD j.val []))
         (fun j => decodePolyResidues d q (e₂.getD j.val []))
         (fun j => decodePolyResidues d q (e₃.getD j.val []))) := by
-  have hmap (v : List (List ℕ)) :
-      (padPolyVec ℓ v).map (padResidues d q) =
-        List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
-    List.ext_getElem (by simp [padPolyVec_length]) fun j hj _ => by
-      have hjℓ : j < ℓ := by simpa [padPolyVec_length] using hj
-      rw [List.getElem_map, List.getElem_ofFn, padResidues_eq_polyResidues,
-        show (padPolyVec ℓ v)[j]'(by simpa [padPolyVec_length] using hjℓ) =
-          (padPolyVec ℓ v).getD j [] from by
-            simp [List.getD_eq_getElem?_getD, padPolyVec_length, hjℓ],
-        padPolyVec_getD ℓ v j hjℓ]
   have hself : ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0) s
       (padPolyVec ℓ r) (padPolyVec ℓ e₂) (padPolyVec ℓ e₃) =
       ThresholdFHE.rkgRound2ShareResidues d q η (ctResidues pk) (kskResidues h0)
@@ -241,7 +234,8 @@ private theorem rkg2_decode_eq {d q ℓ : ℕ} [NeZero q] (η : ℕ) (pk : Ciphe
         padPolyVec_length]) fun j _ _ => ?_
     simp only [ThresholdFHE.rkgRound2ShareResidues, List.getElem_map, List.getElem_zip,
       padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
-  rw [hself, hmap r, hmap e₂, hmap e₃, padResidues_eq_polyResidues]
+  rw [hself, padPolyVec_map_padResidues, padPolyVec_map_padResidues, padPolyVec_map_padResidues,
+    padResidues_eq_polyResidues]
   exact ThresholdFHE.rkgRound2ShareResidues_eq (fun _ _ => NeZero.pos q) η pk h0 _ _ _ _
 
 private theorem ksk_add_uniform_relabel {d q ℓ : ℕ}

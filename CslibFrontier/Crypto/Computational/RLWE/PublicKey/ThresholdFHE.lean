@@ -83,7 +83,8 @@ corrupt-share helpers via `corruptBodySum`, `combinePKWord`, `combinePKWord_enco
 `computableInPolyTime_combinePKWord`, `sampleCorruptShares`, `eval_sampleCorruptShares`, and
 `isPPTOn_sampleCorruptShares`.
 
-Registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
+Registered in the result registry entry `threshold-collective-pk-rlwe`
+(`CslibFrontierResults.Entries.ThresholdCollectiveRLWE`).
 
 ## Main definitions
 
@@ -195,7 +196,7 @@ theorem collectivePKWord_eq {d q n : ℕ} [NeZero q] [NeZero n] (a : Negacyclic 
     have hsnd : ((List.ofFn fun i => polyResidues (shares i).body.coeffs).map
         fun b => (([] : List ℕ), b)).map Prod.snd =
         (List.ofFn fun i => ctResidues (shares i)).map Prod.snd := by
-      simp [ctResidues]
+      simp only [ctResidues, List.map_ofFn]
       rfl
     rw [ThresholdFHE.collectivePKResidues, hsnd, ← ThresholdFHE.collectivePKResidues]
     exact ThresholdFHE.collectivePKResidues_eq (fun _ _ => NeZero.pos q) a shares

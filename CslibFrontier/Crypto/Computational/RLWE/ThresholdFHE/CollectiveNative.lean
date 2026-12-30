@@ -58,7 +58,7 @@ word-level protocols and end-to-end `PCKS`/`CKS` evaluators in
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`,
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveEvalKeys.lean`, and
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean`, whose headline theorems are
-registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
+registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLWE`.
 
 Reuses `encCtResidues`, `encKeySwitchKeyResidues`, `encPolyVecResidues`, `encList encNat`, and
 `encList encIntBin` directly (no new encoding abbreviations or bare nested data tuples). Only the
@@ -68,8 +68,8 @@ keys, shares, and ciphertexts all use binary encodings. All definitions are comp
 bounds, smudging, and security reductions belong to
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` and separate modules.
 
-No `CslibFrontierResults/` entry is claimed directly for this module; downstream consumer
-headlines are registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
+No `CslibFrontierResults/` entry is claimed directly for this module. Downstream consumer
+headlines are registered in `CslibFrontierResults.Entries.ThresholdCollectiveRLWE`.
 
 ## Main definitions
 

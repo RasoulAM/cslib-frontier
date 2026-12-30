@@ -93,7 +93,8 @@ to coordinate `⟨0, hd⟩`, and `not_indCPAOn_fullCoalition` accepts `κ`-index
 frequently (`∃ᶠ κ in Filter.atTop`). Word combiner `*_eq` theorems guard `[NeZero q]` as
 `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
 
-Registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
+Registered in the result registry entry `threshold-collective-rtg-rlwe`
+(`CslibFrontierResults.Entries.ThresholdCollectiveRLWE`).
 
 ## Main definitions
 
