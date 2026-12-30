@@ -14,6 +14,7 @@ import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteDegrees
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 import CslibFrontier.Algorithms.Lean.MaxFlow.PerfectMatchingHull
 import CslibFrontier.Foundations.Analysis.Convex.BoxExtremePoints
+import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 import Mathlib.Data.Matrix.Basic
 
 /-!
@@ -22,7 +23,8 @@ import Mathlib.Data.Matrix.Basic
 This independent formulation describes the convex hull of bipartite degree-cover indicators
 by support constraints, bounds in `[0, 1]`, and natural lower and upper bounds on row and
 column sums.
-The extreme points of the degree-interval region are exactly those indicators.
+The extreme points of the degree-interval region are exactly those indicators, and a real linear
+objective on a nonempty region attains its minimum at one of them.
 Taking the cardinalities of the opposite sides as upper bounds gives the corresponding
 hull and extreme-point descriptions for lower degree demands alone.
 The proof gives each possible edge a pair of auxiliary vertices. The complement of the
@@ -43,8 +45,11 @@ at both ports of each edge and at the slots for the lower demands.
   characterization.
 * `degreeIntervalPolytope_eq_convexHull` gives the hull for simultaneous degree bounds.
 * `extremePoints_degreeIntervalPolytope` identifies its extreme points with feasible indicators.
+* `exists_degreeInterval_extremePoint_isLeast` gives a minimizing indicator for a real linear
+  objective.
 * `degreeCoverPolytope_eq_convexHull` gives the hull for arbitrary natural lower degree demands.
 * `extremePoints_degreeCoverPolytope` identifies its extreme points with degree-cover indicators.
+* `exists_degreeCover_extremePoint_isLeast` specializes linear attainment to lower demands.
 
 ## References
 
@@ -498,6 +503,26 @@ theorem extremePoints_degreeIntervalPolytope (G : L × R → Bool)
   · exact Or.inr rfl
   · exact Or.inl rfl
 
+/-- A real linear objective on a nonempty degree-interval region attains its minimum at a
+feasible indicator that is an extreme point. The coefficients may have any sign. -/
+theorem exists_degreeInterval_extremePoint_isLeast (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ)
+    (objective : Matrix L R ℝ →ₗ[ℝ] ℝ) (hne : (degreeIntervalPolytope G dL dR uL uR).Nonempty) :
+    ∃ M, matchingIndicator M ∈ (degreeIntervalPolytope G dL dR uL uR).extremePoints ℝ ∧
+      IsLeast (objective '' degreeIntervalPolytope G dL dR uL uR)
+        (objective (matchingIndicator M)) := by
+  have hhull := degreeIntervalPolytope_eq_convexHull G dL dR uL uR
+  rw [hhull, convexHull_nonempty_iff, Set.image_nonempty] at hne
+  obtain ⟨M, hM, hmin⟩ :=
+    Cslib.ForMathlib.exists_minimizing_index_convexHull (Set.toFinite _) hne
+      matchingIndicator objective
+  have hvertex : matchingIndicator M ∈ (degreeIntervalPolytope G dL dR uL uR).extremePoints ℝ := by
+    rw [extremePoints_degreeIntervalPolytope]
+    exact Set.mem_image_of_mem _ hM
+  refine ⟨M, hvertex, ⟨⟨_, extremePoints_subset hvertex, rfl⟩, ?_⟩⟩
+  rintro _ ⟨x, hx, rfl⟩
+  exact hmin x (hhull ▸ hx)
+
 omit [DecidableEq L] [DecidableEq R] in
 private theorem degreeIntervalPolytope_card_eq (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
     degreeIntervalPolytope G dL dR (fun _ => Fintype.card R) (fun _ => Fintype.card L) =
@@ -533,6 +558,47 @@ theorem extremePoints_degreeCoverPolytope (G : L × R → Bool) (dL : L → ℕ)
       matchingIndicator '' {M | IsDegreeCover G dL dR M} := by
   rw [← degreeIntervalPolytope_card_eq, extremePoints_degreeIntervalPolytope,
     degreeInterval_covers_card_eq]
+
+/-- A real linear objective on a nonempty region with lower degree demands attains its minimum
+at a degree-cover indicator that is an extreme point. -/
+theorem exists_degreeCover_extremePoint_isLeast (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ)
+    (objective : Matrix L R ℝ →ₗ[ℝ] ℝ) (hne : (degreeCoverPolytope G dL dR).Nonempty) :
+    ∃ M, matchingIndicator M ∈ (degreeCoverPolytope G dL dR).extremePoints ℝ ∧
+      IsLeast (objective '' degreeCoverPolytope G dL dR) (objective (matchingIndicator M)) := by
+  rw [← degreeIntervalPolytope_card_eq G dL dR] at hne ⊢
+  exact exists_degreeInterval_extremePoint_isLeast G dL dR _ _ objective hne
+
+-- Both edges have price -1. The left cap of one excludes their joint indicator.
+private example :
+    let G : Unit × Bool → Bool := fun _ => true
+    let P := degreeIntervalPolytope G (fun _ => 0) (fun _ => 0) (fun _ => 1) (fun _ => 1)
+    let objective := -(entryLinearMap ℝ ℝ () false + entryLinearMap ℝ ℝ () true)
+    (∃ M, matchingIndicator M ∈ P.extremePoints ℝ ∧
+      objective (matchingIndicator M) = -1 ∧ IsLeast (objective '' P) (-1)) ∧
+      matchingIndicator ({((), false), ((), true)} : Finset (Unit × Bool)) ∉ P := by
+  intro G P objective
+  have hsingle : matchingIndicator ({((), false)} : Finset (Unit × Bool)) ∈ P := by
+    apply (matchingIndicator_mem_degreeIntervalPolytope_iff ..).mpr
+    unfold IsDegreeCover
+    decide
+  obtain ⟨M, hvertex, hmin⟩ :=
+    exists_degreeInterval_extremePoint_isLeast G _ _ _ _ objective ⟨_, hsingle⟩
+  have hprice : objective (matchingIndicator ({((), false)} : Finset (Unit × Bool))) = -1 := by
+    change -(matchingIndicator {((), false)} () false +
+      matchingIndicator {((), false)} () true) = -1
+    norm_num [matchingIndicator]
+  have hval : objective (matchingIndicator M) = -1 := by
+    apply le_antisymm
+    · rw [← hprice]
+      exact hmin.2 (Set.mem_image_of_mem _ hsingle)
+    · have hcap := (extremePoints_subset hvertex).2.1 ()
+      simp only [Fintype.sum_bool, Nat.cast_one] at hcap
+      change -1 ≤ -(matchingIndicator M () false + matchingIndicator M () true)
+      exact neg_le_neg (by simpa only [add_comm] using hcap)
+  refine ⟨⟨M, hvertex, hval, hval ▸ hmin⟩, ?_⟩
+  intro h
+  have hcap := h.2.1 ()
+  norm_num [Fintype.sum_bool, matchingIndicator] at hcap
 
 -- A finite edge set can meet demands on infinite vertex types.
 private example :
@@ -611,15 +677,27 @@ private example :
   exact ⟨rfl, rfl⟩
 
 -- With an empty opposite side, an optional slot can remain unmatched at a zero-mass vertex.
-private example :
+private example (objective : Matrix Unit (Fin 0) ℝ →ₗ[ℝ] ℝ) :
+    let G : Unit × Fin 0 → Bool := fun _ => true
+    let P := degreeIntervalPolytope G (fun _ => 0) (fun _ => 0) (fun _ => 1) (fun _ => 0)
     matchingIndicator (∅ : Finset (Unit × Fin 0)) ∈
       convexHull ℝ (matchingIndicator '' {M |
-        IsDegreeCover (fun _ : Unit × Fin 0 => true) (fun _ => 0) (fun _ => 0) M ∧
+        IsDegreeCover G (fun _ => 0) (fun _ => 0) M ∧
         (∀ i, #(M.filter fun e => e.1 = i) ≤ 1) ∧
-        ∀ j, #(M.filter fun e => e.2 = j) ≤ 0}) := by
-  rw [← degreeIntervalPolytope_eq_convexHull, matchingIndicator_mem_degreeIntervalPolytope_iff]
-  unfold IsDegreeCover
-  decide
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ 0}) ∧
+      matchingIndicator (∅ : Finset (Unit × Fin 0)) ∈ P.extremePoints ℝ ∧
+        IsLeast (objective '' P) (objective (matchingIndicator ∅)) := by
+  intro G P
+  rw [← degreeIntervalPolytope_eq_convexHull]
+  have hempty : matchingIndicator (∅ : Finset (Unit × Fin 0)) ∈ P := by
+    apply (matchingIndicator_mem_degreeIntervalPolytope_iff ..).mpr
+    unfold IsDegreeCover
+    decide
+  obtain ⟨M, hvertex, hmin⟩ :=
+    exists_degreeInterval_extremePoint_isLeast G _ _ _ _ objective ⟨_, hempty⟩
+  have hM : M = ∅ := Finset.eq_empty_of_forall_notMem fun e => Fin.elim0 e.2
+  subst M
+  exact ⟨hempty, hvertex, hmin⟩
 
 -- On one supported edge, the zero lift has a port and an optional slot on each side.
 -- The zero row and column masses exercise both port saturation calls at mass zero.

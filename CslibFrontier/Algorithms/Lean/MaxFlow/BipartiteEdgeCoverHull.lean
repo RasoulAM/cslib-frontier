@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteDegreeCoverHull
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
-import CslibFrontier.Foundations.Analysis.Convex.GeneratorOptimum
 import Mathlib.Data.Matrix.Basic
 
 /-!
@@ -40,6 +39,7 @@ minimum at an edge-cover indicator that is an extreme point.
 
 * `degreeCoverPolytope_eq_convexHull`, `extremePoints_degreeCoverPolytope` and
   `matchingIndicator_mem_degreeCoverPolytope_iff` in `BipartiteDegreeCoverHull.lean`.
+* `exists_degreeCover_extremePoint_isLeast` for linear attainment in the degree-cover region.
 -/
 
 public section
@@ -131,16 +131,10 @@ theorem exists_edgeCover_extremePoint_isLeast (G : L × R → Bool)
     (objective : Matrix L R ℝ →ₗ[ℝ] ℝ) (hne : (edgeCoverPolytope G).Nonempty) :
     ∃ M, IsEdgeCover G M ∧ matchingIndicator M ∈ (edgeCoverPolytope G).extremePoints ℝ ∧
       IsLeast (objective '' edgeCoverPolytope G) (objective (matchingIndicator M)) := by
-  rw [edgeCoverPolytope_eq_convexHull, convexHull_nonempty_iff, Set.image_nonempty] at hne
-  obtain ⟨M, hM, hmin⟩ := Cslib.ForMathlib.exists_minimizing_index_convexHull
-    (Set.toFinite {M | IsEdgeCover G M}) hne matchingIndicator objective
-  have hvertex : matchingIndicator M ∈ (edgeCoverPolytope G).extremePoints ℝ := by
-    rw [extremePoints_edgeCoverPolytope]
-    exact Set.mem_image_of_mem _ hM
-  refine ⟨M, hM, hvertex, ⟨⟨_, extremePoints_subset hvertex, rfl⟩, ?_⟩⟩
-  rintro _ ⟨x, hx, rfl⟩
-  rw [edgeCoverPolytope_eq_convexHull] at hx
-  exact hmin x hx
+  obtain ⟨M, hvertex, hmin⟩ :=
+    exists_degreeCover_extremePoint_isLeast G (fun _ => 1) (fun _ => 1) objective hne
+  exact ⟨M, (matchingIndicator_mem_edgeCoverPolytope_iff G M).mp (extremePoints_subset hvertex),
+    hvertex, hmin⟩
 
 /-- Every real linear objective has a minimum on the unit-box region at an edge-cover indicator
 exactly when the graph has no isolated vertices. The objective coefficients may have any sign. -/
