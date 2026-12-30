@@ -122,7 +122,9 @@ private def bhPortMap : WordInterface.PortMap (WordInterface.adaptiveExec smtPar
     refine WordInterface.computable_sum_channel_word ?_ (.snd _ _)
     realize_ppt
 
-private theorem ppt_bhDummyInterface
+/-- Translate a uniform strict oracle-PPT adaptive environment over
+`WordPort.adaptiveNet smtParty bhNetPort bhViewDecoder` to `bhDummyInterface`. -/
+theorem ppt_bhDummyInterface
     {E : AdaptiveEnvironment 2 SmtInput (List Bool)
       (AdaptiveNetQ 2 SmtInput BHNetQ) (AdaptiveNetR (List Bool) BHNetR BHView)}
     (hE : E.IsPPT smtParty (WordPort.adaptiveNet smtParty bhNetPort bhViewDecoder)) :

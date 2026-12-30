@@ -1697,6 +1697,31 @@ theorem bhOTPSimSampled_isPPT (F : DecodablePrimeOrderGroupFamily) {d : ℕ → 
     (bhOTPSimSampled F d C₀).IsPPT fsmtAdaptiveNetPort bhAdaptiveNetPort :=
   ⟨bhOTPSimSampledCert F hd hC₀⟩
 
+/-- Uniform strict-PPT certificate for `bhOTPSimSampled F d C₀` together with a polynomially
+bounded state-size capacity preserved across every lowered activation. -/
+theorem exists_bhOTPSimSampled_cert_boundedState (F : DecodablePrimeOrderGroupFamily)
+    {d : ℕ → F.Desc} {C₀ : ℕ → Finset (Fin 2)}
+    (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hC₀ : ComputableInPolyTime C₀ encUnary (encFinite (Finset (Fin 2)))) :
+    ∃ (cert : PPTCertificate (n := 0) (fun κ _ => (bhOTPSimSampled F d C₀).machine κ)
+        (WordInterface.net fsmtAdaptiveNetPort) (WordInterface.net bhAdaptiveNetPort))
+      (B : PPTParam 0 → ℕ),
+      PolyBounded (fun p => (encPPTParam 0 p).length) B ∧
+      ∀ (p : PPTParam 0) q s
+        (y : AdaptiveNetR (List Bool) BHNetR BHView ×
+          ((bhOTPSimSampled F d C₀).machine p.secParam).State),
+        y ∈ OracleComp.support (ProbOracleComp.lowerWith (WordInterface.net fsmtAdaptiveNetPort)
+          p.replyBound (((bhOTPSimSampled F d C₀).machine p.secParam).handle q |>.run s)) →
+        ((cert.codec p.secParam p.corrupted).enc y.2).length ≤
+          max (B p) ((cert.codec p.secParam p.corrupted).enc s).length :=
+  ⟨bhOTPSimSampledCert F hd hC₀,
+    fun p => bhRouterGrowth F.toPrimeOrderGroupFamily (d p.secParam),
+    polyBounded_bound_of_pb F.toPrimeOrderGroupFamily 256 1024
+      (polynomiallyBounded_elemLenBound F.toPrimeOrderGroupFamily hd),
+    fun p q s _ hy => (len_encBHSimState_of_san
+      (bhOTPSimSampled_handle_post F d C₀ p.secParam p.replyBound q s hy).2).trans
+      (le_max_left _ _)⟩
+
 /-- Composing `bhOTPSimSampled F d C₀` with *any* uniform strict-PPT adaptive adversary `A` yields
 a uniform strict-PPT ideal adaptive adversary `compAdaptiveSim (bhOTPSimSampled F d C₀) A` over
 `fsmtAdaptiveNetPort` and `control`, with no admissibility condition on `A`. -/
