@@ -135,7 +135,7 @@ private theorem local_grid_bounds {b : ℝ} (hb : 0 ≤ b) (hb' : b ≤ 1) {n R 
     40 ≤ w ∧ Fits w (10 * n) ∧ h + low ≤ w + 1 ∧
       RowAdjacency.busWidth 115 w 0 (U - aux) ≤ w + 5 ∧ m.log2 ≤ h + low := by
   intro U w low h
-  have hu : Fits w U := NativeVerifier.fits_border_clock (by omega) hb'
+  have hu : Fits w U := fits_border_clock (by omega) hb'
   have hnR : n ≤ n * R := Nat.le_mul_of_pos_right n hR
   obtain ⟨hw, -, -, hX⟩ := NativeVerifier.border_word_estimates (hn.trans hnR)
   have hnU : n ≤ U := Nat.cast_le.mp ((self_le_rpow_of_one_le (by exact_mod_cast (by omega : 1 ≤ n))

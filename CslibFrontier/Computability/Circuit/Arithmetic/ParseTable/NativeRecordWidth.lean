@@ -28,18 +28,6 @@ public section
 namespace Cslib.Circuits.Arithmetic.ParseTable.RecordWords.NativeVerifier
 open Cslib.WordRAM Filter Real
 
-/-- The actual border word width can address the twentieth power of the input reservation volume. -/
-private theorem volume_pow_le_border_words {X : ℕ} (hX : 2 ≤ X) :
-    X ^ 20 ≤ 2 ^ ⌈20 * logb 2 (X : ℝ)⌉₊ := by
-  have h₁ : (1 : ℝ) ≤ X := by exact_mod_cast (show 1 ≤ X by omega)
-  have hx : 0 < (X : ℝ) := zero_lt_one.trans_le h₁
-  have h := (logb_le_iff_le_rpow (by norm_num : (1 : ℝ) < 2)
-    (pow_pos hx 20)).mp (show logb 2 ((X : ℝ) ^ 20) ≤ (⌈20 * logb 2 (X : ℝ)⌉₊ : ℝ) from by
-      rw [logb_pow]
-      simpa using Nat.le_ceil (20 * logb 2 (X : ℝ)))
-  rw [rpow_natCast] at h
-  exact_mod_cast h
-
 /-- At the prescribed word width the fourth power of the volume is a lower
 bound on the address space. This suffices for the quadratic writer and directory layouts. -/
 theorem border_word_estimates {n R : ℕ} (hX : 4 ≤ n * R) :
@@ -48,7 +36,7 @@ theorem border_word_estimates {n R : ℕ} (hX : 4 ≤ n * R) :
   rw [← Nat.cast_mul]
   intro W
   let X := n * R
-  have hbits := volume_pow_le_border_words (show 2 ≤ X by omega)
+  have hbits := volume_pow_le_border_words X
   have hlog : logb 2 (X : ℝ) ≤ X := by
     apply (logb_le_iff_le_rpow (by norm_num : (1 : ℝ) < 2) (by positivity)).2
     rw [rpow_natCast]
@@ -63,16 +51,6 @@ theorem border_word_estimates {n R : ℕ} (hX : 4 ≤ n * R) :
       (by decide : 2048 < 4 ^ 18).trans_le (Nat.pow_le_pow_left hX 18)
     exact (Nat.mul_lt_mul_of_pos_right hx (by positivity : 0 < X ^ 2)).trans_le
       (by rw [← pow_add]; exact hbits)
-
-/-- At the manuscript's actual word width, every address through the larger clock fits. -/
-theorem fits_border_clock {n R : ℕ} (hn : 2 ≤ n) {b : ℝ} (hb : b ≤ 1) :
-    Fits ⌈20 * logb 2 ((n : ℝ) * R)⌉₊ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
-  obtain rfl | hR := Nat.eq_zero_or_pos R
-  · simp
-  have hX := hn.trans (Nat.le_mul_of_pos_right n hR)
-  rw [← Nat.cast_mul]
-  exact (large_clock_le_sq (by omega : 1 ≤ n) hb).trans_lt
-    ((Nat.pow_lt_pow_right hX (by decide : 2 < 20)).trans_le (volume_pow_le_border_words hX))
 
 /-- The larger-clock work also dominates the physical layout and the maximum reading,
 guessing, and tally sizes, up to a linear overhead in the input length and circuit size. -/

@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import Cslib.Foundations.Data.Nat.PolynomialBound
+public import CslibFrontier.Computability.WordRAM.Defs
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 import CslibFrontier.Foundations.Analysis.Asymptotics.PowerAbsorption
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogEstimates
 import CslibFrontier.Foundations.Data.Nat.LogRpow
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Rpow
@@ -48,6 +50,26 @@ theorem large_clock_le_sq {n R : ℕ} (hn : 1 ≤ n) {b : ℝ} (hb : b ≤ 1) :
     (by positivity) (by positivity)
   rw [← Real.rpow_natCast]
   exact Real.rpow_le_rpow_of_exponent_le (Nat.one_le_cast.mpr hn) (by norm_num; linarith)
+
+/-- The actual border word width can address the twentieth power of the input reservation volume. -/
+theorem volume_pow_le_border_words (X : ℕ) :
+    X ^ 20 ≤ 2 ^ ⌈20 * logb 2 (X : ℝ)⌉₊ := by
+  obtain rfl | hX := Nat.eq_zero_or_pos X
+  · simp
+  have h := Cslib.ForMathlib.Real.le_pow_ceil_logb one_lt_two
+    (pow_pos (Nat.cast_pos.mpr hX : (0 : ℝ) < X) 20)
+  rw [logb_pow, Nat.cast_ofNat] at h
+  exact_mod_cast h
+
+/-- At the manuscript's actual word width, every address through the larger clock fits. -/
+theorem fits_border_clock {n R : ℕ} (hn : 2 ≤ n) {b : ℝ} (hb : b ≤ 1) :
+    WordRAM.Fits ⌈20 * logb 2 ((n : ℝ) * R)⌉₊ ⌈(R : ℝ) * (n : ℝ) ^ (1 + b)⌉₊ := by
+  obtain rfl | hR := Nat.eq_zero_or_pos R
+  · simp
+  have hX := hn.trans (Nat.le_mul_of_pos_right n hR)
+  rw [← Nat.cast_mul]
+  exact (large_clock_le_sq (by omega : 1 ≤ n) hb).trans_lt
+    ((Nat.pow_lt_pow_right hX (by decide : 2 < 20)).trans_le (volume_pow_le_border_words _))
 
 /-- Each polynomial resource of the border program, including the stored advice and entry
 clock, occupies at most `1/C` of the reservation for every fixed positive integer `C`. -/
