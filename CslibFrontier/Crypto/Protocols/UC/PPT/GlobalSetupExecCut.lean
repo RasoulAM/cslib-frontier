@@ -10,7 +10,8 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.PPT.GlobalSetupReachable
 public import CslibFrontier.Crypto.Protocols.UC.PortCodec
 public import CslibFrontier.Languages.Probabilistic.Iteration
-import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Crypto.Protocols.UC.PPT.EchoSeparation
+import CslibFrontier.Crypto.Protocols.UC.PPT.ExecCutShared
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -306,11 +307,6 @@ theorem execCut_tests_dummy_iff
     ⟨hZ, ⟨globalAdversaryCap_dummy party (WordPort.sum party net) iG C Z, hπ, hG⟩⟩⟩
 
 end GlobalProfile
-
-private theorem close_of_eval_congr {x₁ x₂ y₁ y₂ : Run}
-    (hx : ∀ κ z, (x₁ κ z).eval = (x₂ κ z).eval) (hy : ∀ κ z, (y₁ κ z).eval = (y₂ κ z).eval)
-    (h : Close x₂ y₂) : Close x₁ y₁ := fun draw hdraw => by
-  simpa only [sampled, hx, hy] using h draw hdraw
 
 section Security
 
@@ -846,123 +842,9 @@ private theorem isPPTFamily_echoDouble {ιI : Type} {I : ιI → Type} (iI : Wor
       (fun _ _ =>
         { State := PUnit, init := pure PUnit.unit
           handle := fun (w : List Bool) _ => pure (w ++ w, PUnit.unit) })
-      iI (WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits)) := by
-  refine ⟨{
-    codec := fun _ _ => punitWordCodec
-    init := by
-      simp only [punitWordCodec, map_pure]
-      realize_ppt
-    handle := ?_
-    normalize := by realize_ppt [punitWordCodec]
-    growth := fun _ _ => 0
-    growth_poly := PolyBounded.const 0
-    preserve := fun _ _ _ _ hx => by
-      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
-      exact le_rfl }⟩
-  have hdbl : ComputableInPolyTime
-      (fun (⟨_, ⟨_, w⟩, _⟩ : PPTParam n × (Unit × List Bool) × List Bool) =>
-        (w ++ w, ([] : List Bool)))
-      (encHandlerCall (encPPTParam n) (encFinite Unit) encBits) (encProd encBits encBits) := by
-    unfold encHandlerCall
-    realize_ppt
-  exact hdbl.isOraclePPTOn.congr fun _ _ _ _ => rfl
-
-private theorem isOraclePPTOn_echoLoop {ιE : Type} {E : ιE → Type} (iE : WordInterface E)
-    (ch : iE.Channel) (step : List Bool → ProbOracleComp E (List Bool))
-    (hstepEq : ∀ (b : ℕ) (w : List Bool), ProbOracleComp.lowerWith iE b (step w) =
-      List.take b <$> ProbOracleComp.query
-        (spec := fun _ : iE.Channel × List Bool => List Bool) (ch, w)) :
-    IsOraclePPTOn (Operation := iE.Channel) encEnvParam encBool fun e : EnvParam =>
-      ProbOracleComp.lowerWith iE e.replyBound
-        (OracleComp.iterate (e.secParam + 1) step [true] >>= fun _ => pure true) := by
-  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
-    fun_prop
-  have hstep := IsOraclePPTOn.query_take (Operation := iE.Channel) ch
-    (.snd encEnvParam encBits) (limit := fun p : EnvParam × List Bool => p.1.replyBound)
-    (by fun_prop)
-  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth (stateEncoding := encBits)
-    (step := fun (e : EnvParam) (w : List Bool) => List.take e.replyBound <$>
-      ProbOracleComp.query (spec := fun _ : iE.Channel × List Bool => List Bool) (ch, w))
-    (count := fun e : EnvParam => e.secParam + 1) (by fun_prop) (ComputableInPolyTime.const [true])
-    hstep (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
-      hlim.polyBounded_length) (fun _ _ _ hnext => by
-      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
-      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
-  refine (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
-    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
-  rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_pure,
-    map_eq_bind_pure_comp, ProbOracleComp.simulate, OracleComp.substitute_eq_interpret,
-    OracleComp.interpret_iterate]
-  refine congrArg (fun p => p >>= fun _ => pure true)
-    (congrArg (fun f => OracleComp.iterate (e.secParam + 1) f [true]) (funext fun w => ?_))
-  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate]
-  exact (hstepEq e.replyBound w).symm
-
-private theorem echoLoop_repliesFitOn_iff {ιI ιE State : Type} {I : ιI → Type} {E : ιE → Type}
-    {iI : WordInterface I} {iE : WordInterface E} {M : Machine I E} {b L : ℕ}
-    {o : iI.Channel × List Bool → StateT State PMF (List Bool)}
-    (qOf : List Bool → ιE) (toBits : ∀ w, E (qOf w) → List Bool)
-    (ofBits : ∀ w, List Bool → E (qOf w)) (hto : ∀ w u, toBits w (ofBits w u) = u)
-    (hlen : ∀ w u, (iE.reply (qOf w) (ofBits w u)).length = u.length)
-    (hM : ∀ w s, (M.handle (qOf w)).run s = pure (ofBits w (w ++ w), s))
-    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State) (sO : State) :
-    RepliesFitOn M iI iE b L o
-      (OracleComp.iterate k (fun u => toBits u <$> ProbOracleComp.query (qOf u)) w >>=
-        fun _ => pure true) s sO ↔ 2 ^ k * w.length ≤ L := by
-  induction k generalizing w with
-  | zero => omega
-  | succ k ih =>
-    rw [OracleComp.iterate_succ_bind, bind_assoc, bind_map_left]
-    have hrun : ProbOracleComp.runWith o
-        (ProbOracleComp.lowerWith iI b ((M.handle (qOf w)).run s)) sO =
-        PMF.pure ((ofBits w (w ++ w), s), sO) := by
-      rw [hM, ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
-    have hstep : RepliesFitOn M iI iE b L o (ProbOracleComp.query (qOf w) >>= fun r =>
-          OracleComp.iterate k (fun u => toBits u <$> ProbOracleComp.query (qOf u)) (toBits w r) >>=
-            fun _ => pure true) s sO ↔
-        (w ++ w).length ≤ L ∧ RepliesFitOn M iI iE b L o
-          (OracleComp.iterate k (fun u => toBits u <$> ProbOracleComp.query (qOf u)) (w ++ w) >>=
-            fun _ => pure true) s sO := by
-      refine ⟨fun h => ?_, fun ⟨h1, h2⟩ => .query (fun x hx => ?_) (fun x hx => ?_)⟩
-      · cases h with
-        | query fits next =>
-          have hm : ((ofBits w (w ++ w), s), sO) ∈ _ :=
-            hrun.symm ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
-          exact ⟨hlen w (w ++ w) ▸ fits _ hm,
-            by simpa only [PFunctor.FreeM.pure_bind, hto] using next _ hm⟩
-      · rw [hrun, PMF.mem_support_pure_iff] at hx
-        subst hx
-        exact (hlen w (w ++ w)).le.trans h1
-      · rw [hrun, PMF.mem_support_pure_iff] at hx
-        subst hx
-        simpa only [PFunctor.FreeM.pure_bind, hto] using h2
-    rw [hstep]
-    rcases k.eq_zero_or_pos with rfl | hk'
-    · simp only [OracleComp.iterate_zero, pure_bind, List.length_append, Nat.zero_add, pow_one,
-        two_mul, and_iff_left_iff_imp]
-      exact fun _ => .pure true s sO
-    · rw [ih hk' (w ++ w), List.length_append, ← two_mul, ← mul_assoc, ← pow_succ,
-        and_iff_right_iff_imp]
-      intro hbig
-      have hpow : 2 ≤ 2 ^ (k + 1) := by
-        simpa only [pow_one] using Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.succ_pos k)
-      exact (Nat.mul_le_mul_right w.length hpow).trans hbig
-
-private theorem not_computable_ge_two_pow {cap : EnvParam → ℕ}
-    (hcap : ComputableInPolyTime cap encEnvParam encUnary)
-    (hge : ∀ κ : ℕ, 2 ^ (κ + 1) ≤ cap ⟨κ, 0, []⟩) : False := by
-  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
-    have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
-    fun_prop
-  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
-  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
-    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
-  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
-  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
-    simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
-  have h2 := hge κ
-  rw [pow_succ] at h2
-  omega
+      iI (WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits)) :=
+  Machine.isPPTFamily_punit_pure iI _ (fun w => w ++ w) (fun _ w => w ++ w)
+    (fun _ => by realize_ppt) fun _ _ => rfl
 
 /-- Stateless global-setup adversary doubling every control-port bitstring (`#10521`). -/
 @[expose] def gEchoDoubleAdv (n : ℕ) (NetQ NetR : Type) (GSpec : ιG → Type) :
@@ -989,7 +871,9 @@ theorem gEchoFeedbackEnv_isPPT (party : WordPort (Fin n × In) (Option Out))
       (WordPort.ofDecoder Decoder.bits Decoder.bits) iG :=
   isOraclePPTOn_echoLoop
     ((WordInterface.exec party (WordPort.ofDecoder Decoder.bits Decoder.bits)).sum iG)
-    (.inl (.inr ())) _ fun _ _ => ProbOracleComp.simulate_query _ _
+    (.inl (.inr ())) id id .id' .id' (fun _ => le_rfl) _ fun _ _ => by
+      rw [id_map]
+      exact ProbOracleComp.simulate_query _ _
 
 /-- Exact reply-cap threshold for `(gEchoDoubleAdv, gEchoFeedbackEnv)`: `2 ^ (κ + 1) ≤ L`. -/
 theorem gEchoDouble_repliesFitOn_iff {State : Type} (party : WordPort (Fin n × In) (Option Out))
@@ -1000,28 +884,23 @@ theorem gEchoDouble_repliesFitOn_iff {State : Type} (party : WordPort (Fin n × 
       ((WordInterface.exec party net).sum iG)
       ((WordInterface.exec party (WordPort.ofDecoder Decoder.bits Decoder.bits)).sum iG)
       b L o (gEchoFeedbackEnv n In Out GSpec κ z) PUnit.unit sO ↔ 2 ^ (κ + 1) ≤ L := by
-  simpa only [gEchoFeedbackEnv, id_map', List.length_singleton, mul_one] using
-    echoLoop_repliesFitOn_iff
+  simpa only [gEchoFeedbackEnv, id_map', List.length_singleton, mul_one, add_zero] using
+    repliesFitOn_echo_iff
       (M := gLiftAdversary (n := n) (In := In) (Out := Out)
         (gEchoDoubleAdv n NetQ NetR GSpec κ C))
       (iI := (WordInterface.exec party net).sum iG)
       (iE := (WordInterface.exec party (WordPort.ofDecoder Decoder.bits Decoder.bits)).sum iG)
-      (b := b) (L := L) (o := o) (fun w => .inl (.inr w)) (fun _ r => r) (fun _ r => r)
-      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ ⟨⟩ => rfl)
+      (b := b) (L := L) (c := 0) (o := o) (fun w => .inl (.inr w)) (fun _ r => r) (fun _ r => r)
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ s => ⟨s, rfl⟩)
       (κ + 1) κ.succ_pos [true] PUnit.unit sO
 
 /-- `(gEchoDoubleAdv, gEchoFeedbackEnv)` violates `Computational.GlobalAdversaryCap` (`#10521`). -/
 theorem not_globalAdversaryCap_gEchoDouble (party : WordPort (Fin n × In) (Option Out))
     (net : WordPort NetQ NetR) (iG : WordInterface GSpec) (C : Finset (Fin n)) :
     ¬ Computational.GlobalAdversaryCap party net (WordPort.ofDecoder Decoder.bits Decoder.bits) iG
-        (gEchoDoubleAdv n NetQ NetR GSpec) C (gEchoFeedbackEnv n In Out GSpec) := by
-  rintro ⟨cap, hcap, hreach⟩
-  exact not_computable_ge_two_pow hcap fun κ =>
-    (gEchoDouble_repliesFitOn_iff party net iG κ 0 (cap ⟨κ, 0, []⟩) C []
-      (fun _ => (pure [] : StateT PUnit PMF (List Bool))) PUnit.unit).mp
-      (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit PUnit.unit (by
-        change PUnit.unit ∈ (ProbComp.eval (pure PUnit.unit)).support
-        rw [ProbComp.eval_pure, PMF.mem_support_pure_iff]))
+        (gEchoDoubleAdv n NetQ NetR GSpec) C (gEchoFeedbackEnv n In Out GSpec) :=
+  Computational.not_replyCapOn_of_echo (fun _ => pure []) fun κ L _ h =>
+    (gEchoDouble_repliesFitOn_iff party net iG κ 0 L C [] _ ()).mp h
 
 /-- Control-port `#10521` separation: `gEchoDoubleAdv` is `execCut`-eligible and `GlobalProfile.all`
 admits `gEchoFeedbackEnv`, while `GlobalProfile.execCut` rejects the pair. -/
@@ -1061,7 +940,9 @@ theorem gSetupEchoFeedbackEnv_isPPT (party : WordPort (Fin n × In) (Option Out)
       (WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits)) :=
   isOraclePPTOn_echoLoop ((WordInterface.exec party control).sum
       (WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits)))
-    (.inr ()) _ fun _ _ => ProbOracleComp.simulate_query _ _
+    (.inr ()) id id .id' .id' (fun _ => le_rfl) _ fun _ _ => by
+      rw [id_map]
+      exact ProbOracleComp.simulate_query _ _
 
 /-- Direct shared-setup echo-doubling violates `Computational.GlobalSetupCap` (`#10521`). -/
 theorem not_globalSetupCap_gEchoDoubleSetup
@@ -1070,7 +951,6 @@ theorem not_globalSetupCap_gEchoDoubleSetup
         (WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits))
         gEchoDoubleSetup π (gDummyAdversary n _ _ _) C
         (gSetupEchoFeedbackEnv n In Out (RoutedNetQ n In NQ) (RoutedNetR Out NR)) := by
-  rintro ⟨cap, hcap, hreach⟩
   have hfwd : ∀ {ιE : Type} {E : ιE → Type} (M : Machine (netSpec (List Bool) (List Bool)) E)
       (k : ℕ) (w : List Bool) (s : (shareRight M).State),
       Prod.fst <$> (shareRight M).runFrom (OracleComp.iterate k (fun u => ProbOracleComp.query
@@ -1089,21 +969,17 @@ theorem not_globalSetupCap_gEchoDoubleSetup
       change Prod.fst <$> ((StateT.lift (ProbOracleComp.query w)).run s >>= _) = _
       rw [StateT.run_lift, bind_assoc, map_bind, OracleComp.iterate_succ_bind, bind_assoc]
       exact bind_congr fun r => by simpa only [pure_bind] using ih r s
-  refine not_computable_ge_two_pow hcap fun κ => ?_
+  refine Computational.not_replyCapOn_of_echo (fun _ => pure []) fun κ L s hfit => ?_
   obtain ⟨sπ, hsπ⟩ := (shareRight (routeCorrupt C (π κ C))).init.eval.support_nonempty
-  have hfit := hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit PUnit.unit (by
-    change PUnit.unit ∈ (ProbComp.eval (pure PUnit.unit)).support
-    rw [ProbComp.eval_pure, PMF.mem_support_pure_iff])
   rw [gAbsorbAdversary_dummy] at hfit
   have hfit' := (RepliesFitOn.bind_sample_iff.mp hfit) sπ hsπ
-  dsimp only at hfit'
   rw [gSetupEchoFeedbackEnv, hfwd] at hfit'
-  have hiff := echoLoop_repliesFitOn_iff (M := gEchoDoubleSetup κ) (iI := WordInterface.empty)
+  have hiff := repliesFitOn_echo_iff (M := gEchoDoubleSetup κ) (iI := WordInterface.empty)
     (iE := WordInterface.net (WordPort.ofDecoder Decoder.bits Decoder.bits)) (b := 0)
-    (L := cap ⟨κ, 0, []⟩) (o := fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+    (L := L) (c := 0) (o := fun _ => (pure [] : StateT Unit PMF (List Bool)))
     (fun u => u) (fun _ r => r) (fun _ r => r) (fun _ _ => rfl) (fun _ _ => rfl)
-    (fun _ ⟨⟩ => rfl) (κ + 1) κ.succ_pos [true] PUnit.unit PUnit.unit
-  simpa only [id_map', List.length_singleton, mul_one] using
+    (fun _ s => ⟨s, rfl⟩) (κ + 1) κ.succ_pos [true] s ()
+  simpa only [id_map', List.length_singleton, mul_one, add_zero] using
     hiff.mp (by simpa only [id_map'] using hfit')
 
 /-- Direct setup `#10521` separation: `GlobalSetupCap` is independent of the other two caps. -/

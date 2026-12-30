@@ -39,9 +39,17 @@ Section 7.1).
 * `Cslib.Crypto.Protocols.UC.AdaptiveHybridProtocol.PPTCertificate`,
   `Cslib.Crypto.Protocols.UC.AdaptiveHybridProtocol.IsPPT`: strict-PPT predicates for adaptive
   hybrid protocols in this library's word model.
+* `Cslib.Crypto.Protocols.UC.adaptiveOuterNetPort`: canonical routed adaptive network port for
+  `composeAdaptive`.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.support_lowerWith_liftSubParty`: lowering `liftSubParty` preserves the
+  inner subroutine-party support.
+* `Cslib.Crypto.Protocols.UC.absorbAdaptiveMachine_isPPT`: strict-PPT machine-family closure for
+  `absorbAdaptiveMachine`.
+* `Cslib.Crypto.Protocols.UC.length_combineHybridCorruptRep_le`: encoded-length bound for
+  `combineHybridCorruptRep` on `adaptiveOuterNetPort`.
 * `Cslib.Crypto.Protocols.UC.AdaptiveEnvironment.IsPPT.absorbAdaptiveHybrid_of_reachable`,
   `Cslib.Crypto.Protocols.UC.AdaptiveEnvironment.IsPPT.absorbAdaptiveHybrid_of_erasing`: direct
   strict-PPT witnesses for `absorbAdaptiveHybrid`.
@@ -158,7 +166,8 @@ private abbrev HandlerCall (chOut : Type) : Type :=
 private abbrev encCall (chOut : Type) [Finite chOut] : HandlerCall chOut ↪ List Bool :=
   encProd (encPPTParam 0) (encProd (encProd (encFinite chOut) encBits) encBits)
 
-private abbrev outerNetPort
+/-- Canonical routed adaptive network port for `composeAdaptive`. -/
+abbrev adaptiveOuterNetPort
     (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NetQ NetR)
     (subParty : WordPort (Fin n × SubIn) (Option SubOut)) (nq : WordPort NQ NR)
     (dViewρ : Decoder encViewρ) (dView₁ : Decoder encView₁) :
@@ -196,7 +205,9 @@ private theorem adapt_liftSubPartyPortMap {AdvQ AdvR α : Type}
   exact congrArg (OracleComp.interpret · prog)
     (funext fun | .inl _ => rfl | .inr _ => id_map _)
 
-private theorem support_lowerWith_liftSubParty {AdvQ AdvR α : Type}
+/-- Lowering `liftSubParty` at reply bound `limit` has the exact same support as lowering the
+underlying subroutine-party program at `limit`. -/
+theorem support_lowerWith_liftSubParty {AdvQ AdvR α : Type}
     (subParty : WordPort (Fin n × SubIn) (Option SubOut)) (subAdv : WordPort AdvQ AdvR)
     (limit : ℕ) (prog : ProbOracleComp (partySpec n SubIn SubOut) α) :
     OracleComp.support (ProbOracleComp.lowerWith (WordInterface.adaptiveExec subParty subAdv) limit
@@ -591,7 +602,7 @@ private theorem isOraclePPTOn_absorbAdaptive_subNetForward
     (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
     (cert : ρ.PPTCertificate party net subParty dViewρ)
     (nq : WordPort NQ NR) (dView₁ : Decoder encView₁) {chOut : Type} [Finite chOut] :
-    let outerNet := outerNetPort party net subParty nq dViewρ dView₁
+    let outerNet := adaptiveOuterNetPort party net subParty nq dViewρ dView₁
     let iIn := WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁)
     IsOraclePPTOn (Operation := iIn.Channel) (encCall chOut) (encProd encBits encBits)
       fun x =>
@@ -643,7 +654,7 @@ private theorem isOraclePPTOn_absorbAdaptive_corruptWith [Nonempty (Fin n)]
     (nq : WordPort NQ NR) (dView₁ : Decoder encView₁) {chOut : Type} [Finite chOut]
     {nextW : HandlerCall chOut → List Bool}
     (hnext : ComputableInPolyTime nextW (encCall chOut) encBits) :
-    let outerNet := outerNetPort party net subParty nq dViewρ dView₁
+    let outerNet := adaptiveOuterNetPort party net subParty nq dViewρ dView₁
     let iIn := WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁)
     IsOraclePPTOn (Operation := iIn.Channel) (encCall chOut) (encProd encBits encBits)
       fun x =>
@@ -719,7 +730,7 @@ private theorem isOraclePPTOn_absorbAdaptive_corrupt [Nonempty (Fin n)]
     (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n))
     (cert : ρ.PPTCertificate party net subParty dViewρ)
     (nq : WordPort NQ NR) (dView₁ : Decoder encView₁) {chOut : Type} [Finite chOut] :
-    let outerNet := outerNetPort party net subParty nq dViewρ dView₁
+    let outerNet := adaptiveOuterNetPort party net subParty nq dViewρ dView₁
     let iIn := WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁)
     IsOraclePPTOn (Operation := iIn.Channel) (encCall chOut) (encProd encBits encBits)
       fun x =>
@@ -765,7 +776,7 @@ private theorem handle_absorbAdaptiveMachine_net
     (hparty : ComputableInPolyTime (fun w => (party.queryDecoder.decode w).1)
       encBits (encFinite (Fin n)))
     (cert : ρ.PPTCertificate party net subParty dViewρ) :
-    let outerNet := outerNetPort party net subParty nq dViewρ dView₁
+    let outerNet := adaptiveOuterNetPort party net subParty nq dViewρ dView₁
     let iIn := WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁)
     let iOut := WordInterface.adaptiveExec party outerNet
     let codec : StateCodec (n := 0) (fun κ _ => absorbAdaptiveMachine mode (C₀ κ) ρ κ) :=
@@ -822,7 +833,7 @@ private theorem handle_absorbAdaptiveMachine_net
     (RouterStep.partyGuard cert nq dView₁ hparty true List.tail ComputableInPolyTime.bitsTail
       (fun _ _ => by omega) AdaptiveNetR.party outerNet.reply (fun u => false :: u)
       (by realize_ppt) fun _ => rfl)).congr fun p _ w state => ?_
-  dsimp only [wordHandle, onQ, iOut, outerNet, outerNetPort, WordInterface.adaptiveExec,
+  dsimp only [wordHandle, onQ, iOut, outerNet, adaptiveOuterNetPort, WordInterface.adaptiveExec,
     WordInterface.sum, WordInterface.net, WordPort.adaptiveNet, WordPort.ofEquiv,
     WordPort.ofDecoder, WordPort.sum, Decoder.mapEquiv, Decoder.map, Decoder.sum,
     Equiv.coe_fn_symm_mk]
@@ -832,7 +843,10 @@ private theorem handle_absorbAdaptiveMachine_net
     · rfl
     · cases w.tail.tail.headD false <;> rfl
 
-private theorem absorbAdaptiveMachine_isPPT
+/-- Library theorem (no cited result): `absorbAdaptiveMachine` forms a strict-PPT machine family
+whenever `ρ` is strict PPT, `C₀` is polynomial-time computable in unary `κ`, and `party` exposes
+the party index in polynomial time. -/
+theorem absorbAdaptiveMachine_isPPT
     (mode : CorruptionMode) {C₀ : ℕ → Finset (Fin n)}
     (hC₀ : ComputableInPolyTime C₀ encUnary (encFinite (Finset (Fin n))))
     (dView₁ : Decoder encView₁)
@@ -841,10 +855,12 @@ private theorem absorbAdaptiveMachine_isPPT
     (hρ : ρ.IsPPT party net subParty dViewρ) :
     Machine.IsPPTFamily (n := 0) (fun κ _ => UC.absorbAdaptiveMachine mode (C₀ κ) ρ κ)
       (WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁))
-      (WordInterface.adaptiveExec party (outerNetPort party net subParty nq dViewρ dView₁)) := by
+      (WordInterface.adaptiveExec party
+        (adaptiveOuterNetPort party net subParty nq dViewρ dView₁)) := by
   obtain ⟨cert⟩ := hρ
   let iIn := WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁)
-  let iOut := WordInterface.adaptiveExec party (outerNetPort party net subParty nq dViewρ dView₁)
+  let iOut := WordInterface.adaptiveExec party
+    (adaptiveOuterNetPort party net subParty nq dViewρ dView₁)
   have hch : ∀ ch : iOut.Channel, RouterStep cert dView₁ (nq := nq) (chOut := iOut.Channel)
       (fun p _ w state => wordHandle (fun κ _ => UC.absorbAdaptiveMachine mode (C₀ κ) ρ κ)
         iIn iOut (fun κ _ => routerStateCodec (cert.machine.codec κ ∅) dViewρ)
@@ -878,6 +894,26 @@ private theorem absorbAdaptiveMachine_isPPT
       (by realize_ppt [encCall]) fun ch => (hch ch).ppt
     preserve := fun p req => (hch req.1).preserve p req.1 req.2 }⟩
 
+/-- Encoded-length bound for `combineHybridCorruptRep` on `adaptiveOuterNetPort`. -/
+theorem length_combineHybridCorruptRep_le
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NetQ NetR)
+    (subParty : WordPort (Fin n × SubIn) (Option SubOut)) (nq : WordPort NQ NR)
+    (dViewρ : Decoder encViewρ) (dView₁ : Decoder encView₁)
+    (outerRep : CorruptionReport Viewρ) (rep : AdaptiveNetR SubOut NR View₁) {A B : ℕ}
+    (hA : (encCorruptionReport Viewρ encViewρ outerRep).length ≤ A)
+    (hB : ((WordPort.adaptiveNet subParty nq dView₁).reply rep).length ≤ B) :
+    ((adaptiveOuterNetPort party net subParty nq dViewρ dView₁).reply
+      (.corrupt (combineHybridCorruptRep outerRep rep))).length ≤ 4 * A + 2 * B + 8 := by
+  match rep with
+  | .party _ | .corrupt none | .net _ => exact show 2 ≤ _ by omega
+  | .corrupt (some repSub) =>
+    change (true :: false :: true :: encCorruptionReport View₁ encView₁ repSub).length ≤ B at hB
+    change (true :: false :: true :: encProd
+      (encProd (encCorruptionReport Viewρ encViewρ) (encCorruptionReport View₁ encView₁))
+      (encSilentOption (encList (encAdaptiveHybridView Viewρ View₁ encViewρ encView₁)))
+      ((outerRep, repSub), none)).length ≤ _
+    enc_len at hB ⊢
+
 private theorem length_outerNet_combineCorrupt_le
     (dViewρ : Decoder encViewρ)
     (herasing : ρ.memory = .erasing) (κ : ℕ) (i : Fin n)
@@ -885,25 +921,20 @@ private theorem length_outerNet_combineCorrupt_le
     (rep : AdaptiveNetR SubOut NR View₁) {B vB : ℕ}
     (hrep : ((WordPort.adaptiveNet subParty nq dView₁).reply rep).length ≤ B)
     (hvL : (encViewρ (ρ.view κ i s'.inner)).length ≤ vB) :
-    ((outerNetPort party net subParty nq dViewρ dView₁).reply
+    ((adaptiveOuterNetPort party net subParty nq dViewρ dView₁).reply
         (.corrupt (combineHybridCorruptRep (ρ.corruptionReport κ i s') rep))).length ≤
       4 * B + 8 * vB +
-        ((outerNetPort party net subParty nq dViewρ dView₁).reply (.corrupt none)).length + 16 := by
-  match rep with
-  | .party _ | .corrupt none | .net _ =>
-    exact show ((outerNetPort party net subParty nq dViewρ dView₁).reply (.corrupt none)).length ≤
-      _ by omega
-  | .corrupt (some repSub) =>
-    dsimp only [combineHybridCorruptRep, AdaptiveHybridProtocol.corruptionReport]
-    have hmem : ¬(ρ.memory = .nonErasing) := by simp [herasing]
-    change (true :: false :: true :: encCorruptionReport View₁ encView₁ repSub).length ≤ B at hrep
-    change (true :: false :: true :: encProd
-      (encProd (encProd encViewρ (encSilentOption (encList encViewρ)))
-        (encCorruptionReport View₁ encView₁))
-      (encSilentOption (encList (encAdaptiveHybridView Viewρ View₁ encViewρ encView₁)))
-      ((⟨ρ.view κ i s'.inner,
-          if ρ.memory = .nonErasing then some (s'.trace i) else none⟩, repSub), none)).length ≤ _
-    enc_len [hmem, ite_false] at hrep ⊢
+        ((adaptiveOuterNetPort party net subParty nq dViewρ dView₁).reply
+          (.corrupt none)).length + 16 := by
+  have hA : (encCorruptionReport Viewρ encViewρ (ρ.corruptionReport κ i s')).length ≤
+      2 * vB + 2 := by
+    dsimp only [AdaptiveHybridProtocol.corruptionReport]
+    rw [ite_eq_right (by simp [herasing])]
+    change (encProd encViewρ (encSilentOption (encList encViewρ))
+      (ρ.view κ i s'.inner, none)).length ≤ _
+    enc_len
+  exact (length_combineHybridCorruptRep_le party net subParty nq dViewρ dView₁ _ rep hA
+    hrep).trans (by omega)
 
 private theorem absorbAdaptiveMachine_isReplyBounded_of_erasing
     (mode : CorruptionMode) (C₀ : ℕ → Finset (Fin n)) (dView₁ : Decoder encView₁)
@@ -914,14 +945,15 @@ private theorem absorbAdaptiveMachine_isReplyBounded_of_erasing
     (hviewLe : ∀ κ i s, (encViewρ (ρ.view κ i s)).length ≤ viewBound κ) :
     Machine.IsReplyBounded (n := 0) (fun κ _ => UC.absorbAdaptiveMachine mode (C₀ κ) ρ κ)
       (WordInterface.adaptiveExec subParty (WordPort.adaptiveNet subParty nq dView₁))
-      (WordInterface.adaptiveExec party (outerNetPort party net subParty nq dViewρ dView₁)) := by
+      (WordInterface.adaptiveExec party
+        (adaptiveOuterNetPort party net subParty nq dViewρ dView₁)) := by
   let subNet := WordPort.adaptiveNet subParty nq dView₁
   let iIn := WordInterface.adaptiveExec subParty subNet
   obtain ⟨bM, hbM, hleM⟩ := hρR
   obtain ⟨bIn, hbIn, hleIn⟩ := iIn.exists_polyBounded_reply_take (n := 0)
   let c0 := (party.reply none).length + (subParty.reply none).length + Nat.card (Finset (Fin n)) +
-    ((outerNetPort party net subParty nq dViewρ dView₁).reply (.party none)).length +
-    ((outerNetPort party net subParty nq dViewρ dView₁).reply (.corrupt none)).length + 16
+    ((adaptiveOuterNetPort party net subParty nq dViewρ dView₁).reply (.party none)).length +
+    ((adaptiveOuterNetPort party net subParty nq dViewρ dView₁).reply (.corrupt none)).length + 16
   refine ⟨fun p => bM p + 4 * bIn p + 8 * viewBound p.secParam + c0,
     by growth_poly [hbM, hbIn, hviewPoly.comp (by realize_ppt : ComputableInPolyTime
       (fun p : PPTParam 0 => p.secParam) (encPPTParam 0) encUnary).polyBounded_length],
