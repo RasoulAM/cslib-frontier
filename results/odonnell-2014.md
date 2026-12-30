@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 180 | 7 | 48 | 0 | 65 | **62.3%** | 60.5% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 153 | 7 | 28 | 1 | 136 | **49.2%** | 36.4% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **471** | **14** | **108** | **1** | **233** | **58.6%** | **46.6%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 154 | 7 | 28 | 1 | 135 | **49.5%** | 36.6% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **472** | **14** | **108** | **1** | **232** | **58.8%** | **46.7%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 86 | 0 | 13 | 0 | 7 | **81.1%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 55 | 3 | 2 | 0 | 7 | **86.6%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 56 | 3 | 2 | 0 | 6 | **88.1%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 49 | 4 | 6 | 1 | 17 | **68.8%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **58 covered** (86.6% of formalizable; 55 direct, 3 source corrected), 2 partial, 7 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **59 covered** (88.1% of formalizable; 56 direct, 3 source corrected), 2 partial, 6 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -460,7 +460,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **58 covered** (86.6% of fo
 | Ex. 5.5, Homogenization of affine linear forms for Theorem 5.2 | Exercise | 134 | **Covered.** `Cslib.BitString.expect_signVal_none_mul_add_sum_eq` and `Cslib.BitString.expect_sq_le_two_mul_expect_abs_sq_of_mem_lowDegree_one` in [KhintchineKahane.lean](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKahane.lean). |
 | Ex. 5.6, Unbiased LTF has a coordinate with influence ≥ 1/√(2n) | Exercise | 134 | **Covered.** `Cslib.BitString.IsPTF.exists_le_influence_of_expect_eq_zero` in [LinearThresholdInfluence](../CslibFrontier/Foundations/BooleanAnalysis/LinearThresholdInfluence.lean) gives the printed bound `1/√(2n)` from the level-one weight. |
 | Ex. 5.7, Correlation distillation across Earth-Venus streams | Exercise | 134–135 | **Covered.** [CoordinateCorrelation.lean](../CslibFrontier/Foundations/BooleanAnalysis/CoordinateCorrelation.lean) proves the one-round identity `E[f(a)bᵢ] = f̂(i)ρᵢ` for independent coordinate pairs in `Cslib.BitString.sum_pair_weight_mul_signVal_mul_signVal`. Among Boolean messages with equal singleton coefficients, `fourierCoeff_singleton_le_majority_of_eq` proves that exactly the majority rules in this class maximize the common value, including every eligible tie choice. |
-| Ex. 5.8, Maximum Fourier coefficient of a random Boolean function | Exercise | 135 | **Not located.** High-probability `2 √n 2^{-n/2}` bound for random functions is not located. |
+| Ex. 5.8, Maximum Fourier coefficient of a random Boolean function | Exercise | 135 | **Covered.** `Cslib.BitString.dens_exists_abs_fourierCoeff_signVal_ge_le` in [RandomFourierMax.lean](../CslibFrontier/Probability/BitString/RandomFourierMax.lean) proves `Pr[∃ S, |f̂(S)| ≥ 2 √n 2^{-n/2}] ≤ 2^{-n}` for every finite cube (in particular `n ≥ 2`; registered `odonnell-random-fourier-max`). |
 | Ex. 5.9, Prove Theorem 5.8 | Exercise | 135 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.8 (`Cslib.BitString.IsPTF.eq_of_fourierCoeff_eq`) with no separate reusable statement. |
 | Ex. 5.10, Only parity and its negation require PTF degree n | Exercise | 135 | **Covered.** [ParityPTF.lean](../CslibFrontier/Foundations/BooleanAnalysis/ParityPTF.lean) proves (a) via `Cslib.BitString.isPTF_parity_iff` and `le_of_nonneg_mul_parity`. For (b), `isPTF_card_sub_one_of_ne_parity` drops the full-set character when the function differs from both parity and its negation. |
 | Ex. 5.11, Degree-k PTF with W^{≤k}[f] < 2^{1-k} | Exercise | 135 | **Not located.** Upper-bound witness on `W^{≤k}` for Theorem 5.9 is not located. |
