@@ -4650,6 +4650,18 @@ David L. Donoho and Michael Elad.
 *Proceedings of the National Academy of Sciences of the United States of America* 100(5), 2197–2202, 2003 (bibliography key `DonohoElad2003`). https://doi.org/10.1073/pnas.0437847100 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers or page locators are attributed here.
 Cited in [NullSpaceAndCoherence.lean](../CslibFrontier/Foundations/Analysis/CompressedSensing/NullSpaceAndCoherence.lean) and [SparkAndGelfandWidth.lean](../CslibFrontier/Foundations/Analysis/CompressedSensing/SparkAndGelfandWidth.lean) for mutual coherence, spark, and the `2 s < 1 + μ(A)⁻¹` exact Basis Pursuit recovery threshold and its sharpness.
 
+<a id="doroshenkoghazikamathkumarmanurangsi2022"></a>
+## doroshenkoghazikamathkumarmanurangsi2022
+
+Vadym Doroshenko, Badih Ghazi, Pritish Kamath, Ravi Kumar, and Pasin Manurangsi.
+"Connect the Dots: Tighter Discrete Approximations of Privacy Loss Distributions."
+*Proceedings on Privacy Enhancing Technologies* 2022(4), 1–19, 2022 (bibliography key `DoroshenkoGhaziKamathKumarManurangsi2022`, https://doi.org/10.2478/popets-2022-0095).
+Inspected firsthand on 2026-12-29 UTC against `arXiv:2207.04380v1` (dated July 10, 2022; 19 pages; SHA-256 `8d6db1259b3a2ec14887b8b1ea41a0314b3de44df9741ba3613dcedc35f3a9cf`; published PoPETs copy matches arXiv pagination).
+Verified locators in `arXiv:2207.04380v1` (printed pages): Section 2.2 Definition 2.2 (p. 3), Section 2.3 Definition 2.3 and Theorem 2.4 (p. 3), Section 2.4 Definition 2.5, Lemma 2.6, and Lemma 2.7 (pp. 3–4), Section 2.5 accounting framework (p. 4), and Appendix A proof of Lemma 2.6 (p. 18).
+Note that printed Definition 2.5 on p. 3 writes `L = P(o)/Q(o)` omitting `log`, whereas Lemma 2.6 and its Appendix A proof on p. 18 explicitly use `log(P(ω)/Q(ω))`.
+Cited in [PrivacyLossDistribution.lean](../CslibFrontier/Privacy/DifferentialPrivacy/PrivacyLossDistribution.lean) for discrete privacy loss distributions, exact hockey-stick evaluation from a PLD, exact convolution composition of independent products, pairwise and mechanism-level dominating pairs, and the dominating-pair plus pessimistic-PLD accounting framework.
+Piecewise-linear Connect-the-Dots construction, Algorithm 1, and optimality results (Sections 3–5) are not formalized here.
+
 <a id="dosasgall2013"></a>
 ## dosasgall2013
 
@@ -8431,6 +8443,18 @@ Bernhard Korte and Jens Vygen.
 *Combinatorial Optimization: Theory and Algorithms*, sixth edition.
 Springer, Algorithms and Combinatorics 21, 2018. https://doi.org/10.1007/978-3-662-56039-6 . Cited for Section 2.4 (Eulerian and bipartite graphs), which characterizes connected graphs with a closed Eulerian walk by even degrees (Euler, Hierholzer).
 The section was located from secondary sources and not checked against the printed book; its theorem number is not cited.
+
+<a id="koskelajalkopredigerhonkela2021"></a>
+## koskelajalkopredigerhonkela2021
+
+Antti Koskela, Joonas Jälkö, Lukas Prediger, and Antti Honkela.
+"Tight Differential Privacy for Discrete-Valued Mechanisms and for the Subsampled Gaussian Mechanism Using FFT."
+*Proceedings of The 24th International Conference on Artificial Intelligence and Statistics (AISTATS 2021)*, PMLR 130, 3358–3366, 2021 (bibliography key `KoskelaJalkoPredigerHonkela2021`).
+Inspected firsthand on 2026-12-29 UTC against `arXiv:2006.07134v3` (dated June 21, 2021; 41 pages; SHA-256 `92cca17862b15e92e51bfea77ce3d78a2ff9e18bde6cc9626473f03fe345cc94`; published PMLR copy was not inspected).
+Verified locators in `arXiv:2006.07134v3` (printed manuscript pages): Section 3.1 Definition 3 and Lemma 4 eq. (3.5) (pp. 3–4), Section 3.2 binary randomized response PLD example (p. 5), Section 3.3 Theorem 5 (p. 5), Section 4.2 eq. (4.3) and Lemma 6 (p. 7), Appendix A Theorem A.4 and Corollary A.5 (pp. 24–25), and Appendix B.1 Lemma B.1 and Corollary B.2 (pp. 25–26).
+Cited in [PrivacyLossDistribution.lean](../CslibFrontier/Privacy/DifferentialPrivacy/PrivacyLossDistribution.lean) for discrete PLD evaluation with infinite-loss mass, `k`-fold convolution composition, optimistic/pessimistic uniform-grid rounding bounds and their preservation under `k`-fold convolution, and the exact binary randomized response PLD witness.
+The library models discrete PLDs on `WithTop ℝ` (bundling the `δ(∞)` atom directly rather than excluding `∞` as a sub-probability density) over arbitrary discrete output types rather than only `ℝ`-valued outputs, and states grid rounding over all of `Δ · ℤ ∪ {⊤}` without requiring bounded support `[-L, L - Δx]`.
+FFT periodic convolution, moment-based truncation error bounds (Lemmas 7–8, Theorem 10, Appendix C), and the subsampled Gaussian and binomial applications (Sections 5–6) are not formalized here.
 
 <a id="kosmessner2011"></a>
 ## kosmessner2011
@@ -15232,6 +15256,18 @@ In `CslibFrontier/Crypto/Protocols/PIR/Preprocessing/PianoFailure.lean`, the lib
 In `CslibFrontier/Crypto/Protocols/PIR/Preprocessing/Piano.lean` and `CslibFrontier/Crypto/Protocols/PIR/Preprocessing/PianoAvailability.lean`, the library proves ideal-random-set adaptive primary-table uniformity conditional on seen server messages (`eval_realAdaptiveWithPrimarySets_pianoIdealScheme`, `toOuterMeasure_adaptive_noHint_pianoIdealScheme_eq`; Lemma C.2, pp. 24–26) and the ideal-random-set without-replacement distinct-index failure bound under a uniform random permutation (`toOuterMeasure_runQueries_embedding_pianoIdealScheme_ne_le`, `toOuterMeasure_runQueries_perm_pianoIdealScheme_ne_le`, `toOuterMeasure_runQueries_perm_pianoIdealScheme_ne_le_exp`; Theorem C.3, pp. 26–27).
 In `CslibFrontier/Crypto/Protocols/PIR/Preprocessing/PianoPRF.lean`, the library instantiates `Concrete.pianoWithTables` with a uniform computational pseudorandom function (`PseudorandomFunctionOver inLen ℓ family`, via `prgFromPRF` and `decodePianoWord`), proves `pianoWithTables` and `pianoPRFScheme` availability-conditioned correctness (`valid_of_mem_support_preprocess_pianoWithTables`, `isCorrectFrom_pianoWithTables_of_canAnswerSeq`, `isCorrectFrom_pianoPRFScheme_of_canAnswerSeq`), and proves an honest-answer word-channel computational adaptive privacy step toward Theorems 3.2 and C.1 (pp. 8–9 & 24–26) against uniform strict oracle-PPT servers (`isPPT_pianoPrivacyDistinguisher`, `pianoPRF_adaptivePrivate`, `pianoPRF_adaptivePrivate_canonical`), via `pianoSchemeOracle`, which feeds honest `P.answer db q` to `P.refresh` without placing `db` on `adv`'s input tape; the relation to arbitrary malicious server answers is argued in prose only (`query`, `primarySets`, `replOffsets`, `backupSets`, and `used` never read `primaryParities`), dummy queries after `M₂` exhausted entries stay truly uniform, chunk indices are sent in unary, and the hint table is materialized via `prgFromPRF`.
 Theorems 3.2 and C.1 themselves (malicious-answer channel), PRF/PRP-instantiated Theorem 3.3, pipelining, the Appendix A server algorithm, and Theorem 3.4 storage and runtime bounds remain open ([#6041](https://github.com/cslib-community/cslib-frontier/issues/6041)).
+
+<a id="zhudongwang2022"></a>
+## zhudongwang2022
+
+Yuqing Zhu, Jinshuo Dong, and Yu-Xiang Wang.
+"Optimal Accounting of Differential Privacy via Characteristic Function."
+*Proceedings of The 25th International Conference on Artificial Intelligence and Statistics (AISTATS 2022)*, PMLR 151, 4782–4817, 2022 (bibliography key `ZhuDongWang2022`).
+Inspected firsthand on 2026-12-29 UTC against `arXiv:2106.08567v3` (arXiv stamp May 31, 2022; manuscript date June 2, 2022; 43 pages; SHA-256 `f8d1f56a3beda8c31ac6663c5dffc9108033670f1656d9a047d9343fd4686322`; published PMLR copy was not inspected).
+Verified locators in `arXiv:2106.08567v3` (printed manuscript pages): Section 2 Definition 2 and Definition 4 (p. 4), Section 4.1 Definition 7 and Theorem 10 (pp. 6–7), Appendix C.2 Theorem 27 (pp. 23–24), and Appendix D Proposition 38 (p. 34).
+Cited in [PrivacyLossDistribution.lean](../CslibFrontier/Privacy/DifferentialPrivacy/PrivacyLossDistribution.lean) for discrete privacy loss random variables, dominating pairs of distributions, two-stage and `k`-fold adaptive composition of dominating pairs, and the `1 - (1 - δ₁(∞)) (1 - δ₂(∞))` infinite-loss atom composition identity.
+The formalization works over discrete `PMF` mechanisms and arbitrary (possibly asymmetric) adjacency relations.
+Existence of tightly dominating pairs (Proposition 8 and Lemma 9), subsampling dominating pairs (Theorem 11), characteristic functions (`φ`-functions), Lévy inversion, and analytical Fourier quadrature accounting (Sections 4.2–5 and Appendices B, E) are not formalized here.
 
 <a id="zre15"></a>
 ## zre15
