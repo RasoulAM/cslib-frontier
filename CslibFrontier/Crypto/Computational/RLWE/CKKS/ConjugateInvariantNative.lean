@@ -78,8 +78,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ciEncryptResidues_eq`, `Cslib.Crypto.RLWE.CKKS.ciDecompResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ciMulRescaleResidues_zero_q`,
   `Cslib.Crypto.RLWE.CKKS.ciMulRescaleResidues_eq`, `Cslib.Crypto.RLWE.CKKS.ciRotateResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.stdToCIResidues_eq`, `Cslib.Crypto.RLWE.CKKS.stdToCIHalfResidues_eq`:
-  exact algebraic agreement theorems with zero-collapse and `Odd q` guards.
+  `Cslib.Crypto.RLWE.CKKS.stdToCIResidues_eq`, `Cslib.Crypto.RLWE.CKKS.stdToCIHalfResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ciToRLWE_zero`, `Cslib.Crypto.RLWE.CKKS.ciPackResidues_zero_q0`,
+  `Cslib.Crypto.RLWE.CKKS.ciRotateResidues_zero_q0`, `Cslib.Crypto.RLWE.CKKS.ciRotate_zero_spec`,
+  `Cslib.Crypto.RLWE.CKKS.ciMulRescale_eq_zero_of_le_one`: exact algebraic agreement theorems,
+  zero-input collapse lemmas, and `Odd q` guards.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ciPackResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ciToRLWEResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ciEncryptResidues`,
@@ -653,6 +656,131 @@ theorem stdToCIHalfResidues_eq {m q : ℕ} (hodd : Odd q)
   dsimp only [stdToCIHalfResidues]
   rw [stdToCIResidues_eq (fun _ => hq0), ciCtResidues, hinv]
   exact Prod.ext (hsc _) (hsc _)
+
+private theorem ciPack_zero {R : Type*} [Ring R] (n : ℕ) : ciPack n (0 : Fin n → R) = 0 := by
+  ext k
+  rw [ciPack_coeffs]
+  split_ifs <;> simp
+
+/-- `ciToRLWE` maps the zero compact ciphertext `⟨0, 0⟩` to `0`. -/
+theorem ciToRLWE_zero {m q' : ℕ} : ciToRLWE (⟨0, 0⟩ : CICiphertext m q') = 0 := by
+  ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ m * 2) => p.coeffs i)
+    (ciPack_zero (R := ZMod q') (2 ^ m))
+
+/-- At `q = 0`, `ciPackResidues` preserves the all-zero entry invariant. -/
+theorem ciPackResidues_zero_q0 (n : ℕ) (l : List ℕ) (hl : ∀ x ∈ l, x = 0) :
+    ∀ x ∈ ciPackResidues n 0 l, x = 0 := by
+  intro x hx
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+  have hget (j : ℕ) : l[j]?.getD 0 = 0 := by
+    rw [← List.getD_eq_getElem?_getD]
+    simpa [padResidues] using congrArg (fun xs : List ℕ => xs[j]?.getD 0)
+      (padResidues_eq_replicate_zero (j + 1) 0 l hl)
+  simp [hget]
+
+/-- At `q = 0`, `ciRotateResidues` preserves the all-zero entry invariant on both components. -/
+theorem ciRotateResidues_zero_q0 (n b ℓ r : ℕ) (rk : List (List ℕ × List ℕ))
+    (ct : List ℕ × List ℕ) (h1 : ∀ x ∈ ct.1, x = 0) (h2 : ∀ x ∈ ct.2, x = 0) :
+    (∀ x ∈ (ciRotateResidues n 0 b ℓ r rk ct).1, x = 0) ∧
+    (∀ x ∈ (ciRotateResidues n 0 b ℓ r rk ct).2, x = 0) := by
+  set k := powMod (2 * (n * 2)) 5 r
+  have hdec : ∀ p ∈ ciDecompResidues n 0 b (min rk.length ℓ)
+      ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n),
+      ∀ x ∈ p, x = 0 := fun p hp => by
+    obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hp
+    refine ciPackResidues_zero_q0 n _ fun x hx => ?_
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp hq0
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+    have hgi := congrArg (fun xs : List ℕ => xs[i]?.getD 0)
+      (padResidues_eq_replicate_zero (i + 1) 0
+        ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n)
+        fun y hy => galoisAutomorphResidues_zero (n * 2) 0 k (ciPackResidues n 0 ct.1)
+          (ciPackResidues_zero_q0 n ct.1 h1) y (List.mem_of_mem_take hy))
+    rw [show (padResidues (i + 1) 0
+        ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n))[i]?.getD 0 =
+        ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n)[i]?.getD 0 % 0
+        from by simp [padResidues],
+      List.getElem?_replicate] at hgi
+    simp only [Nat.lt_succ_self, ↓reduceIte, Option.getD_some, Nat.mod_zero] at hgi
+    simp [List.getD_eq_getElem?_getD, hgi]
+  have hinner (l : List (List ℕ)) : negacyclicInnerResidues (n * 2) 0
+      (ciDecompResidues n 0 b (min rk.length ℓ)
+        ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n)) l =
+      List.replicate (n * 2) 0 :=
+    negacyclicInnerResidues_zero_left (n * 2) 0 _ l hdec
+  dsimp only [ciRotateResidues, keySwitchWithResidues, ciToRLWEResidues]
+  rw [hinner, hinner]
+  constructor <;> intro _ hx <;>
+    obtain ⟨⟨u, v⟩, huv, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hx)
+  · simp [List.eq_of_mem_replicate (List.of_mem_zip huv).1,
+      List.eq_of_mem_replicate (List.of_mem_zip huv).2]
+  · obtain ⟨i, _, hu⟩ := List.mem_map.mp (List.of_mem_zip huv).1
+    have hgi := congrArg (fun xs : List ℕ => xs[i]?.getD 0)
+      (padResidues_eq_replicate_zero (i + 1) 0
+        (galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.2))
+        (galoisAutomorphResidues_zero (n * 2) 0 k (ciPackResidues n 0 ct.2)
+          (ciPackResidues_zero_q0 n ct.2 h2)))
+    rw [show (padResidues (i + 1) 0
+        (galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.2)))[i]?.getD 0 =
+        (galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.2))[i]?.getD 0 % 0
+        from by simp [padResidues],
+      List.getElem?_replicate] at hgi
+    simp only [Nat.lt_succ_self, ↓reduceIte, Option.getD_some, Nat.mod_zero] at hgi
+    rw [← hu, List.getD_eq_getElem?_getD, hgi, List.eq_of_mem_replicate (List.of_mem_zip huv).2]
+    simp
+
+/-- `ciRotate` fixes the zero compact ciphertext `⟨0, 0⟩` for all parameters. -/
+theorem ciRotate_zero_spec {m q' ℓ : ℕ} (b r : ℕ)
+    (rk : KeySwitchKey (2 ^ (m + 1)) q' ℓ) :
+    ciRotate b ℓ r rk (⟨0, 0⟩ : CICiphertext m q') = ⟨0, 0⟩ := by
+  have hcd : ∀ j, ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j = 0 := fun j => by
+    rw [ciDecomp_apply]
+    ext k
+    simp only [Pi.zero_apply, ZMod.val_zero, Nat.zero_div, Nat.zero_mod, Nat.cast_zero,
+      Negacyclic.coeffs_zero]
+    exact congrArg (fun p : Negacyclic ℤ (2 ^ m * 2) => p.coeffs ⟨k.val, by omega⟩)
+      (ciPack_zero (R := ℤ) (2 ^ m))
+  have haut : (ciToRLWE (⟨0, 0⟩ : CICiphertext m q')).mapAut
+      (Nat.powMod 5 r (2 * 2 ^ (m + 1))) (odd_powMod_five (m + 1) r) = 0 := by
+    rw [ciToRLWE_zero]
+    ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ (m + 1)) => p.coeffs i)
+      (map_zero _)
+  have hunp0 : ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ (m + 1))) = 0 := by
+    funext i
+    change ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ m * 2)) i = 0
+    rw [ciUnpack_apply]
+    rfl
+  dsimp only [ciRotate]
+  rw [haut, show (Vector.ofFn (ciDecomp b ℓ
+      (ciUnpack (2 ^ m) (0 : Ciphertext (2 ^ (m + 1)) q').mask))).get =
+      fun j => ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j from funext fun j => by
+    change (Vector.ofFn (ciDecomp b ℓ _))[j.val] = _
+    rw [Vector.getElem_ofFn]
+    exact congrArg (fun x => ciDecomp b ℓ x j) hunp0,
+    show keySwitchWith rk (fun j => ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j) 0 = 0 from by
+      have hc : ∀ j, castPoly (q := q') (ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j) = 0 :=
+        fun j => by
+          rw [hcd j]
+          exact map_zero _
+      ext i <;> simp only [keySwitchWith, hc] <;> simp,
+    materializeCiphertext_eq]
+  ext i <;> exact congrArg (fun f : Fin (2 ^ m) → ZMod q' => f i) hunp0
+
+/-- `ciMulRescale` collapses identically to `⟨0, 0⟩` whenever `q ≤ 1` or `q' ≤ 1`. -/
+theorem ciMulRescale_eq_zero_of_le_one {m q q' ℓ : ℕ} (h : q ≤ 1 ∨ q' ≤ 1) (b : ℕ)
+    (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ) (ct₁ ct₂ : CICiphertext m q) :
+    ciMulRescale q q' b ℓ rlk ct₁ ct₂ = ⟨0, 0⟩ := by
+  have hms (x : ZMod q) : ZMod.modulusSwitch q' x = 0 := by
+    simpa only [polyModSwitch_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply,
+      Negacyclic.ofCoeffs_coeffs] using
+      congrArg (fun p => p.coeffs ⟨0, Nat.zero_lt_one⟩)
+        (polyModSwitch_eq_zero_of_le_one h (Negacyclic.ofCoeffs fun _ : Fin 1 => x))
+  dsimp only [ciMulRescale, ciRescale]
+  ext i
+  · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
+    simp [hms]
+  · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
+    simp [hms]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

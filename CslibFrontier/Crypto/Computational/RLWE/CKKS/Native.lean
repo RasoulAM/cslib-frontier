@@ -78,8 +78,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_zero_q`,
   `Cslib.Crypto.RLWE.CKKS.ckksMulRescaleResidues_eq`,
   `Cslib.Crypto.RLWE.CKKS.ckksSparseDiagLinearResidues_eq`,
-  `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`: exact algebraic agreement theorems and
-  `CKKS.decrypt` bridge.
+  `Cslib.Crypto.RLWE.CKKS.ckksDiagLinearResidues_eq`,
+  `Cslib.Crypto.RLWE.CKKS.ckksDecryptIntResidues_zero_ct`,
+  `Cslib.Crypto.RLWE.CKKS.rescale_eq_zero_of_le_one`: exact algebraic agreement theorems, zero-input
+  collapse lemmas, and `CKKS.decrypt` bridge.
 * `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksEncryptResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksDecryptIntResidues`,
   `Cslib.Crypto.RLWE.CKKS.computableInPolyTime_ckksMulRescaleResidues`,
@@ -397,6 +399,27 @@ theorem ckksDiagLinearResidues_eq {m q ℓ : ℕ} (hq : m ≠ 0 → q ≠ 0)
     (fun _ k => ⟨fun hk => ⟨List.mem_range.mp hk, Finset.mem_univ _⟩,
       fun ⟨hk, _⟩ => List.mem_range.mpr hk⟩)
     rotPow diagPt ct
+
+/-- `ckksDecryptIntResidues` returns `List.replicate d 0` whenever both ciphertext components have
+only zero entries. -/
+theorem ckksDecryptIntResidues_zero_ct (d Q : ℕ) (s' : List ℕ) (ct : List ℕ × List ℕ)
+    (h1 : ∀ x ∈ ct.1, x = 0) (h2 : ∀ x ∈ ct.2, x = 0) :
+    ckksDecryptIntResidues d Q s' ct = List.replicate d 0 := by
+  have hp1 := padResidues_eq_replicate_zero d Q ct.1 h1
+  have hp2 := padResidues_eq_replicate_zero d Q ct.2 h2
+  have hmul : negacyclicMulResidues d Q (List.replicate d 0) (padResidues d Q s') =
+      List.replicate d 0 :=
+    negacyclicMulResidues_zero_left d Q _ _ fun _ hx => List.eq_of_mem_replicate hx
+  simp [ckksDecryptIntResidues, hp1, hp2, hmul, subResidues, valMinAbsResidue]
+
+/-- `CKKS.rescale q q' ct` collapses identically to `⟨0, 0⟩` whenever `q ≤ 1` or `q' ≤ 1`. -/
+theorem rescale_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
+    (ct : Ciphertext d q) : rescale q q' ct = ⟨0, 0⟩ := by
+  have hms : ∀ p : Negacyclic (ZMod q) d, ∀ i : Fin d, ZMod.modulusSwitch q' (p.coeffs i) = 0 :=
+    fun p i => by
+      simpa only [polyModSwitch_coeffs, Negacyclic.coeffs_zero, Pi.zero_apply] using
+        congrArg (fun r => r.coeffs i) (polyModSwitch_eq_zero_of_le_one h p)
+  ext i <;> simp [hms]
 
 /-! ### 3. Uniform `@[fun_prop]` Polynomial-Time Certificates -/
 

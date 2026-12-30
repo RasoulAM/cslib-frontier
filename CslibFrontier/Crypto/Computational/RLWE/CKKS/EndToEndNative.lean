@@ -31,7 +31,8 @@ certificates, named `@[ext]` key bundles via `enc_structure`, and concrete witne
 
 1. **Standard CKKS bootstrap-linear pipeline** (`ckksBootstrapLinearPipelineResidues`): composes
    `ckksEncryptResidues` (×2), `ckksMulRescaleResidues`, `modRaiseResidues`,
-   `slotToCoeffFFTResidues`, `coeffToSlotHalfFFTResidues`, and `ckksDecryptIntResidues` across
+   `coeffToSlotHalfFFTResidues` (`false` and `true`), `slotToCoeffFFTResidues`, and
+   `ckksDecryptIntResidues` across
    `CslibFrontier/Crypto/Computational/RLWE/CKKS/Native.lean`,
    `CslibFrontier/Crypto/Computational/RLWE/CKKS/ModRaiseNative.lean`, and
    `CslibFrontier/Crypto/Computational/RLWE/CKKS/BootstrapFFTNative.lean`, matching the exact
@@ -39,7 +40,8 @@ certificates, named `@[ext]` key bundles via `enc_structure`, and concrete witne
    `q ≤ 1` or `q₀ ≤ 1`).
 2. **Full-RNS hybrid `ModUp` pipeline** (`ckksRNSHybridPipelineResidues`): composes
    `ckksRNSEncryptResidues` (×2), `ckksRNSMulRescaleResidues`,
-   `rnsBlockHybridModUpFastAutomorphKeySwitchResidues`, and `rnsPhaseIntResidues` across
+   `rnsBlockHybridModUpFastAutomorphKeySwitchResidues` (with plaintext modulus fixed to `1`, as in
+   `CKKS.rnsRescale`), and `rnsPhaseIntResidues` across
    `CslibFrontier/Crypto/Computational/RLWE/CKKS/RNSNative.lean` and
    `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/RNSDigitHybridModUpNative.lean`, with a
    decode corollary linking directly to `CKKS.rnsDecrypt`.
@@ -183,29 +185,31 @@ enc_structure encCKKSCIKeysResidues : CKKSCIKeysResidues where
 /-! ### 2. End-to-End Native Pipelines -/
 
 /-- Standard CKKS pipeline composing `ckksEncryptResidues` (×2), `ckksMulRescaleResidues`,
-`modRaiseResidues`, `slotToCoeffFFTResidues`, `coeffToSlotHalfFFTResidues`, and
-`ckksDecryptIntResidues`. -/
-@[expose] def ckksBootstrapLinearPipelineResidues (hi : Bool) (d q q₀ Q b ℓ : ℕ)
+`modRaiseResidues`, `coeffToSlotHalfFFTResidues` (`false` and `true`), `slotToCoeffFFTResidues`,
+and `ckksDecryptIntResidues`. -/
+@[expose] def ckksBootstrapLinearPipelineResidues (d q q₀ Q b ℓ : ℕ)
     (s s' a₁ a₂ : List ℕ) (m₁ e₁ m₂ e₂ : List ℤ)
     (keys : CKKSBootstrapFFTKeysResidues) : List ℤ :=
   let ct₁ := ckksEncryptResidues d q s a₁ m₁ e₁
   let ct₂ := ckksEncryptResidues d q s a₂ m₂ e₂
   let ctMul := ckksMulRescaleResidues d q q₀ b ℓ keys.rlk ct₁ ct₂
   let ctUp := modRaiseResidues d q₀ Q ctMul
-  let ctS2C := slotToCoeffFFTResidues d Q b ℓ keys.rotPows keys.diagS2C ctUp ctUp
-  let ctC2S := coeffToSlotHalfFFTResidues hi d Q b ℓ keys.rotPows keys.ck keys.diagC2S ctS2C
-  ckksDecryptIntResidues d Q s' ctC2S
+  let ctLo := coeffToSlotHalfFFTResidues false d Q b ℓ keys.rotPows keys.ck keys.diagC2S ctUp
+  let ctHi := coeffToSlotHalfFFTResidues true d Q b ℓ keys.rotPows keys.ck keys.diagC2S ctUp
+  let ctS2C := slotToCoeffFFTResidues d Q b ℓ keys.rotPows keys.diagS2C ctLo ctHi
+  ckksDecryptIntResidues d Q s' ctS2C
 
 /-- Full-RNS CKKS pipeline composing `ckksRNSEncryptResidues` (×2), `ckksRNSMulRescaleResidues`,
-`rnsBlockHybridModUpFastAutomorphKeySwitchResidues`, and `rnsPhaseIntResidues`. -/
-@[expose] def ckksRNSHybridPipelineResidues (d t g : ℕ) (qs qs_aux assign : List ℕ)
+`rnsBlockHybridModUpFastAutomorphKeySwitchResidues` (plaintext modulus fixed to `1`), and
+`rnsPhaseIntResidues`. -/
+@[expose] def ckksRNSHybridPipelineResidues (d g : ℕ) (qs qs_aux assign : List ℕ)
     (s s' a₁ a₂ : List (List ℕ)) (m₁ e₁ m₂ e₂ : List ℤ)
     (keys : CKKSRNSHybridKeysResidues) : List ℤ :=
   let ct₁ := ckksRNSEncryptResidues d qs s a₁ m₁ e₁
   let ct₂ := ckksRNSEncryptResidues d qs s a₂ m₂ e₂
   let ctMul := ckksRNSMulRescaleResidues d qs keys.rlk ct₁ ct₂
   let qsInit := qs.dropLast
-  let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitchResidues d qsInit qs_aux assign t g
+  let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitchResidues d qsInit qs_aux assign 1 g
     keys.autkB keys.autkAux ctMul
   rnsPhaseIntResidues d qsInit s' ctAut
 
@@ -254,233 +258,9 @@ enc_structure encCKKSCIKeysResidues : CKKSCIKeysResidues where
 
 /-! ### 3. Exact Semantic Equivalences and Recovery -/
 
-private abbrev AllZero (l : List ℕ) : Prop := ∀ x ∈ l, x = 0
-
-private theorem getD_eq_zero_of_mem_zero {l : List ℕ} (hl : AllZero l) (i : ℕ) :
-    l[i]?.getD 0 = 0 := by
-  cases h : l[i]? with
-  | none => simp
-  | some x => simp [hl x (List.mem_of_getElem? h)]
-
-private theorem keySwitchWith_zero_u {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ)
-    (u : Fin ℓ → Negacyclic ℤ d) (hu : ∀ j, u j = 0) (ct : Ciphertext d q) (hm : ct.mask = 0) :
-    keySwitchWith ksk u ct = ct := by
-  have hc : ∀ j, castPoly (q := q) (u j) = 0 := fun j => by
-    rw [hu j]
-    exact map_zero _
-  ext i <;> simp [keySwitchWith, hc, hm]
-
-private theorem automorphKeySwitch_zero_mask {d q ℓ : ℕ} (b k : ℕ) (hk : Odd k)
-    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) (hm : ct.mask = 0) :
-    automorphKeySwitch b ℓ k hk ksk ct = ct.mapAut k hk := by
-  have hma : (ct.mapAut k hk).mask = 0 := by
-    rw [Ciphertext.mapAut, hm]
-    exact map_zero _
-  exact keySwitchWith_zero_u ksk _ (fun j => by
-    rw [hma, polyDecomp_zero]
-    rfl) _ hma
-
-private theorem negacyclicMulResidues_zero_left (d q : ℕ) (a b : List ℕ) (ha : AllZero a) :
-    negacyclicMulResidues d q a b = List.replicate d 0 := by
-  have hzero_poly : Polynomial.ofCoeffList ((a.take d).map Int.ofNat) = 0 := by
-    ext k
-    rw [Polynomial.coeff_zero, Polynomial.coeff_ofCoeffList]
-    cases h : ((a.take d).map Int.ofNat)[k]? with
-    | none =>
-      rw [List.getD_eq_getElem?_getD, h]
-      rfl
-    | some z =>
-      have hm : z ∈ (a.take d).map Int.ofNat := List.mem_of_getElem? h
-      simp only [List.mem_map] at hm
-      obtain ⟨x, hx, rfl⟩ := hm
-      rw [List.getD_eq_getElem?_getD, h]
-      simp [ha x (List.mem_of_mem_take hx)]
-  simp only [negacyclicMulResidues, List.eq_replicate_iff, List.length_map, List.length_range,
-    true_and]
-  intro x hx
-  simp only [List.mem_map, List.mem_range] at hx
-  obtain ⟨i, hi, rfl⟩ := hx
-  rw [← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega),
-    ← Polynomial.coeff_ofCoeffList, coeff_ofCoeffList_mulZJet (by omega), hzero_poly]
-  simp
-
-private theorem padResidues_eq_replicate_zero (d q : ℕ) (l : List ℕ) (hl : AllZero l) :
-    padResidues d q l = List.replicate d 0 := by
-  simp only [padResidues, List.eq_replicate_iff, List.length_map, List.length_range, true_and]
-  intro x hx
-  simp only [List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  rw [List.getD_eq_getElem?_getD, getD_eq_zero_of_mem_zero hl i, Nat.zero_mod]
-
-private theorem ckksDecryptIntResidues_zero_ct (d Q : ℕ) (s' : List ℕ) (ct : List ℕ × List ℕ)
-    (h1 : AllZero ct.1) (h2 : AllZero ct.2) :
-    ckksDecryptIntResidues d Q s' ct = List.replicate d 0 := by
-  have hp1 := padResidues_eq_replicate_zero d Q ct.1 h1
-  have hp2 := padResidues_eq_replicate_zero d Q ct.2 h2
-  have hmul : negacyclicMulResidues d Q (List.replicate d 0) (padResidues d Q s') =
-      List.replicate d 0 :=
-    negacyclicMulResidues_zero_left d Q _ _ fun _ hx => List.eq_of_mem_replicate hx
-  simp [ckksDecryptIntResidues, hp1, hp2, hmul, subResidues, valMinAbsResidue]
-
-private theorem modulusSwitch_zero_of_le_one {q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1) (x : ZMod q) :
-    ZMod.modulusSwitch q' x = 0 := by
-  rcases h with hq | hq'
-  · interval_cases q
-    · simp [ZMod.modulusSwitch]
-    · simp [Subsingleton.elim x 0, ZMod.modulusSwitch]
-  · interval_cases q'
-    · simp [ZMod.modulusSwitch]
-    · exact Subsingleton.elim _ 0
-
-private theorem rescale_eq_zero_of_le_one {d q q' : ℕ} (h : q ≤ 1 ∨ q' ≤ 1)
-    (ct : Ciphertext d q) : rescale q q' ct = ⟨0, 0⟩ := by
-  ext i <;> simp [modulusSwitch_zero_of_le_one h]
-
-private theorem negacyclicInnerResidues_zero_left (d q : ℕ) (u r : List (List ℕ))
-    (hu : ∀ p ∈ u, AllZero p) : AllZero (negacyclicInnerResidues d q u r) := by
-  intro x hx
-  simp only [negacyclicInnerResidues, List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  have hsum : ∀ (l : List (List ℕ)), (∀ p ∈ l, AllZero p) →
-      (l.map fun p => p[i]?.getD 0).sum = 0 := fun l hl => by
-    induction l with
-    | nil => rfl
-    | cons p tl ih =>
-      simp only [List.map_cons, List.sum_cons, getD_eq_zero_of_mem_zero (hl p (by simp)) i,
-        ih fun s hs => hl s (List.mem_cons_of_mem _ hs), zero_add]
-  have hz : ∀ p ∈ (u.zip r).map fun x => negacyclicMulResidues d q x.1 x.2,
-      AllZero p := fun p hp => by
-    simp only [List.mem_map] at hp
-    obtain ⟨t, ht, rfl⟩ := hp
-    rw [negacyclicMulResidues_zero_left d q t.1 t.2 (hu t.1 (List.of_mem_zip ht).1)]
-    exact fun _ hy => List.eq_of_mem_replicate hy
-  change (List.map (fun p => p[i]?.getD 0)
-    ((u.zip r).map fun x => negacyclicMulResidues d q x.1 x.2)).sum % q = 0
-  rw [hsum _ hz, Nat.zero_mod]
-
-private theorem subResidues_zero_Q0 (d : ℕ) (a : List ℕ) (u r : List (List ℕ))
-    (ha : AllZero a) (hu : ∀ p ∈ u, AllZero p) :
-    AllZero (subResidues 0 a (negacyclicInnerResidues d 0 u r)) := by
-  intro x hx
-  simp only [subResidues, List.mem_map] at hx
-  obtain ⟨⟨y, z⟩, hm, rfl⟩ := hx
-  rw [ha y (List.of_mem_zip hm).1, negacyclicInnerResidues_zero_left d 0 u r hu z
-    (List.of_mem_zip hm).2]
-  rfl
-
-private theorem monomialMulResidues_zero_Q0 (d e : ℕ) (p : List ℕ) (hp : AllZero p) :
-    AllZero (monomialMulResidues d 0 e p) := by
-  intro x hx
-  simp only [monomialMulResidues, List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  simp [List.getD_eq_getElem?_getD, getD_eq_zero_of_mem_zero hp]
-
-private theorem galoisAutomorphResidues_zero_Q0 (d k : ℕ) (l : List ℕ) (hl : AllZero l) :
-    AllZero (galoisAutomorphResidues d 0 k l) := by
-  intro x hx
-  simp only [galoisAutomorphResidues, List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  have h0 : ∀ j, l[j]?.getD 0 = 0 := getD_eq_zero_of_mem_zero hl
-  have hs : ∀ tl : List ℕ, (tl.map fun j =>
-      if j * k % d = i then if j * k / d % 2 = 0 then l[j]?.getD 0 % 0
-        else (0 - l[j]?.getD 0 % 0) % 0 else 0).sum = 0 := fun tl => by
-    induction tl with
-    | nil => rfl
-    | cons j tl ih =>
-      rw [List.map_cons, List.sum_cons, ih, add_zero, h0 j]
-      simp
-  simpa only [List.getD_eq_getElem?_getD, Nat.mod_zero] using hs (List.range d)
-
-private theorem polyDecompResidues_zero_Q0 (d b ℓ : ℕ) (l : List ℕ) (hl : AllZero l) :
-    ∀ p ∈ polyDecompResidues d 0 b ℓ l, AllZero p := by
-  intro p hp x hx
-  simp only [polyDecompResidues, List.mem_map, List.mem_range] at hp
-  obtain ⟨j, _, rfl⟩ := hp
-  simp only [List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  simp only [List.getD_eq_getElem?_getD, getD_eq_zero_of_mem_zero hl i, Nat.mod_zero,
-    Nat.zero_shiftRight, Nat.zero_mod]
-
-private theorem ctAddResidues_zero_Q0 (u v : List ℕ × List ℕ)
-    (hu1 : AllZero u.1) (hu2 : AllZero u.2) (hv1 : AllZero v.1) (hv2 : AllZero v.2) :
-    AllZero (ctAddResidues 0 u v).1 ∧ AllZero (ctAddResidues 0 u v).2 := by
-  constructor <;> intro x hx <;> simp only [ctAddResidues, addResidues, List.mem_map] at hx <;>
-    obtain ⟨⟨a, c⟩, hm, rfl⟩ := hx
-  · simp [hu1 a (List.of_mem_zip hm).1, hv1 c (List.of_mem_zip hm).2]
-  · simp [hu2 a (List.of_mem_zip hm).1, hv2 c (List.of_mem_zip hm).2]
-
-private theorem conjugateResidues_zero_Q0 (d b ℓ : ℕ) (ck : List (List ℕ × List ℕ))
-    (u : List ℕ × List ℕ) (hu1 : AllZero u.1) (hu2 : AllZero u.2) :
-    AllZero (conjugateResidues d 0 b ℓ ck u).1 ∧ AllZero (conjugateResidues d 0 b ℓ ck u).2 := by
-  set k' := if d = 0 then 0 else (2 * d - 1) % (2 * d)
-  have h0 : AllZero (List.replicate d 0) := fun _ hx => List.eq_of_mem_replicate hx
-  have hdec := polyDecompResidues_zero_Q0 d b (min ck.length ℓ) _
-    (galoisAutomorphResidues_zero_Q0 d k' u.1 hu1)
-  refine ⟨subResidues_zero_Q0 d _ _ _ h0 hdec, ?_⟩
-  change AllZero (subResidues 0 (padResidues d 0 (galoisAutomorphResidues d 0 k' u.2)) _)
-  rw [padResidues_eq_replicate_zero d 0 _ (galoisAutomorphResidues_zero_Q0 d k' u.2 hu2)]
-  exact subResidues_zero_Q0 d _ _ _ h0 hdec
-
-private theorem ckksBootstrap_zero_Q0_mem (hi : Bool) (d b ℓ : ℕ)
-    (rotPows : List (List (List ℕ × List ℕ))) (ck : List (List ℕ × List ℕ))
-    (diagS2C diagC2S : List (List (List ℤ))) (ct : List ℕ × List ℕ)
-    (h1 : AllZero ct.1) (h2 : AllZero ct.2) :
-    let ctS2C := slotToCoeffFFTResidues d 0 b ℓ rotPows diagS2C ct ct
-    let ctC2S := coeffToSlotHalfFFTResidues hi d 0 b ℓ rotPows ck diagC2S ctS2C
-    AllZero ctC2S.1 ∧ AllZero ctC2S.2 := by
-  have hfft : ∀ st ds u, AllZero u.1 ∧ AllZero u.2 →
-      AllZero (fftStageEvalResidues d 0 b ℓ rotPows st ds u).1 ∧
-      AllZero (fftStageEvalResidues d 0 b ℓ rotPows st ds u).2 := fun st ds u hu => by
-    by_cases hst : st.isEmpty = true
-    · simpa [fftStageEvalResidues, hst] using hu
-    · simp [fftStageEvalResidues, hst, AllZero]
-  have hadd (u v : List ℕ × List ℕ) (hu : AllZero u.1 ∧ AllZero u.2)
-      (hv : AllZero v.1 ∧ AllZero v.2) := ctAddResidues_zero_Q0 u v hu.1 hu.2 hv.1 hv.2
-  have hconj (u : List ℕ × List ℕ) (hu : AllZero u.1 ∧ AllZero u.2) :=
-    hadd u _ hu (conjugateResidues_zero_Q0 d b ℓ ck u hu.1 hu.2)
-  have hmon (e : ℕ) (u : List ℕ × List ℕ) (hu : AllZero u.1 ∧ AllZero u.2) :
-      AllZero (ctMonomialMulResidues d 0 e u).1 ∧ AllZero (ctMonomialMulResidues d 0 e u).2 :=
-    ⟨monomialMulResidues_zero_Q0 d e u.1 hu.1, monomialMulResidues_zero_Q0 d e u.2 hu.2⟩
-  have hfb := hfft (List.range (d.size - 2)).reverse diagS2C ct ⟨h1, h2⟩
-  have hu0 := hfft (List.range (d.size - 2)) diagC2S _ (hadd _ _ hfb (hmon (d / 2) _ hfb))
-  cases hi
-  · exact hconj _ hu0
-  · exact hconj _ (hmon (d / 2 + d) _ hu0)
-
-private theorem fftStageEval_zero_Q0 {m ℓ : ℕ} (b : ℕ)
-    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) 0 ℓ)
-    (st : List (Fin (m - 1))) (ds : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
-    fftStageEval b rotPow st ds (0 : Ciphertext (2 ^ m) 0) = 0 := by
-  induction st with
-  | nil => rfl
-  | cons s tl ih =>
-    rw [fftStageEval, List.foldl_cons, show sparseDiagLinear b (fftStageDiags m s) rotPow (ds s)
-        (0 : Ciphertext (2 ^ m) 0) = 0 from by
-      ext i <;> simp [sparseDiagLinear_mask, sparseDiagLinear_body,
-        automorphKeySwitch_zero_mask _ _ _ _ (0 : Ciphertext (2 ^ m) 0) rfl,
-        Ciphertext.mapAut, Ciphertext.mulConst], materializeCiphertext_eq]
-    exact ih
-
-private theorem ckksBootstrap_spec_zero_Q0 {m ℓ : ℕ} (hi : Bool) (b : ℕ)
-    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) 0 ℓ) (ck : KeySwitchKey (2 ^ m) 0 ℓ)
-    (diagS2C diagC2S : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
-    slotToCoeffFFT b rotPow diagS2C (0 : Ciphertext (2 ^ m) 0) 0 = 0 ∧
-      coeffToSlotHalfFFT hi b rotPow ck diagC2S (0 : Ciphertext (2 ^ m) 0) = 0 := by
-  have hmc : ∀ p : Negacyclic (ZMod 0) (2 ^ m),
-      Ciphertext.mulConst p (0 : Ciphertext (2 ^ m) 0) = 0 :=
-    fun _ => by ext r <;> simp [Ciphertext.mulConst]
-  have h0 : (0 : Ciphertext (2 ^ m) 0) + 0 = 0 := by ext r <;> simp
-  have hck : conjugate (pow_ne_zero m two_ne_zero) b ℓ ck (0 : Ciphertext (2 ^ m) 0) = 0 := by
-    rw [conjugate, automorphKeySwitch_zero_mask _ _ _ _ _ rfl]
-    ext r <;> simp [Ciphertext.mapAut]
-  constructor
-  · simp [slotToCoeffFFT, fftStageEval_zero_Q0, hmc, h0, materializeCiphertext_eq]
-  · cases hi <;> simp [coeffToSlotHalfFFT, fftStageEval_zero_Q0, hmc, hck, h0,
-      materializeCiphertext_eq]
-
 /-- Exact agreement for `ckksBootstrapLinearPipelineResidues` whenever `1 < q → 1 < q₀ → Q ≠ 0`
 (collapsing identically to zero when `q ≤ 1` or `q₀ ≤ 1`). -/
-theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (hi : Bool) (b : ℕ)
+theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (b : ℕ)
     (hQ : 1 < q → 1 < q₀ → Q ≠ 0)
     (s a₁ a₂ : Negacyclic (ZMod q) (2 ^ m)) (s' : Negacyclic (ZMod Q) (2 ^ m))
     (m₁ e₁ m₂ e₂ : Negacyclic ℤ (2 ^ m)) (rlk : KeySwitchKey (2 ^ m) q ℓ)
@@ -490,16 +270,17 @@ theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (hi : Bool
       ⟨kskResidues rlk, List.ofFn fun j => kskResidues (rotPow j), kskResidues ck,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagS2C st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagC2S st j).coeffs⟩
-    ckksBootstrapLinearPipelineResidues hi (2 ^ m) q q₀ Q b ℓ
+    ckksBootstrapLinearPipelineResidues (2 ^ m) q q₀ Q b ℓ
         (polyResidues s.coeffs) (polyResidues s'.coeffs)
         (polyResidues a₁.coeffs) (polyResidues a₂.coeffs)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
         (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys =
       let ctMul := rescale q q₀ (mulRelin b ℓ rlk (encrypt s a₁ m₁ e₁) (encrypt s a₂ m₂ e₂))
       let ctUp := modRaise q₀ Q ctMul
-      let ctS2C := slotToCoeffFFT b rotPow diagS2C ctUp ctUp
-      let ctC2S := coeffToSlotHalfFFT hi b rotPow ck diagC2S ctS2C
-      List.ofFn (centerLiftPoly (ctC2S.phase s')).coeffs := by
+      let ctLo := coeffToSlotHalfFFT false b rotPow ck diagC2S ctUp
+      let ctHi := coeffToSlotHalfFFT true b rotPow ck diagC2S ctUp
+      let ctS2C := slotToCoeffFFT b rotPow diagS2C ctLo ctHi
+      List.ofFn (centerLiftPoly (ctS2C.phase s')).coeffs := by
   intro keys
   by_cases hcol : q ≤ 1 ∨ q₀ ≤ 1
   · dsimp only [ckksBootstrapLinearPipelineResidues]
@@ -525,23 +306,25 @@ theorem ckksBootstrapLinearPipelineResidues_eq {m q q₀ Q ℓ : ℕ} (hi : Bool
         padResidues_eq_replicate_zero (2 ^ m) q₀ _ fun _ hx => List.eq_of_mem_replicate hx]]
     by_cases hQ0 : Q = 0
     · subst hQ0
-      have hspec := ckksBootstrap_spec_zero_Q0 hi b rotPow ck diagS2C diagC2S
-      have hmem : AllZero (polyResidues (0 : Negacyclic (ZMod 0) (2 ^ m)).coeffs) :=
+      have hmem : ∀ x ∈ polyResidues (0 : Negacyclic (ZMod 0) (2 ^ m)).coeffs, x = 0 :=
         fun _ hx => by simpa [polyResidues_zero] using hx
-      have hrep := ckksBootstrap_zero_Q0_mem hi (2 ^ m) b ℓ keys.rotPows keys.ck
-        keys.diagS2C keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) hmem hmem
-      rw [hspec.1, hspec.2, ckksDecryptIntResidues_zero_ct _ _ _ _ hrep.1 hrep.2,
-        Ciphertext.phase_zero]
+      have hlo := coeffToSlotHalfFFTResidues_zero_Q0 false (2 ^ m) b ℓ keys.rotPows keys.ck
+        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) hmem hmem
+      have hhi := coeffToSlotHalfFFTResidues_zero_Q0 true (2 ^ m) b ℓ keys.rotPows keys.ck
+        keys.diagC2S (ctResidues (0 : Ciphertext (2 ^ m) 0)) hmem hmem
+      have hs2c := slotToCoeffFFTResidues_zero_Q0 (2 ^ m) b ℓ keys.rotPows keys.diagS2C _ _ hlo hhi
+      rw [coeffToSlotHalfFFT_zero_Q0, coeffToSlotHalfFFT_zero_Q0, slotToCoeffFFT_zero_Q0,
+        ckksDecryptIntResidues_zero_ct _ _ _ _ hs2c.1 hs2c.2, Ciphertext.phase_zero]
       exact (List.ofFn_const _ _).symm
-    · rw [slotToCoeffFFTResidues_eq hQ0, coeffToSlotHalfFFTResidues_eq hQ0,
-        ckksDecryptIntResidues_eq (fun _ => hQ0)]
+    · rw [coeffToSlotHalfFFTResidues_eq hQ0, coeffToSlotHalfFFTResidues_eq hQ0,
+        slotToCoeffFFTResidues_eq hQ0, ckksDecryptIntResidues_eq (fun _ => hQ0)]
   · push Not at hcol
     have hQ' : Q ≠ 0 := hQ hcol.1 hcol.2
     dsimp only [ckksBootstrapLinearPipelineResidues]
     rw [ckksEncryptResidues_eq (fun _ => by omega), ckksEncryptResidues_eq (fun _ => by omega),
       ckksMulRescaleResidues_eq, modRaiseResidues_eq (fun _ _ => by omega) (fun _ _ => hQ'),
-      slotToCoeffFFTResidues_eq hQ', coeffToSlotHalfFFTResidues_eq hQ',
-      ckksDecryptIntResidues_eq (fun _ => hQ')]
+      coeffToSlotHalfFFTResidues_eq hQ', coeffToSlotHalfFFTResidues_eq hQ',
+      slotToCoeffFFTResidues_eq hQ', ckksDecryptIntResidues_eq (fun _ => hQ')]
 
 private theorem ofFn_init_q {k : ℕ} (B : RNSBasis (k + 1)) :
     (List.ofFn B.q).dropLast = List.ofFn B.init.q := by
@@ -550,13 +333,12 @@ private theorem ofFn_init_q {k : ℕ} (B : RNSBasis (k + 1)) :
   simp only [List.getElem_take, List.getElem_ofFn, RNSBasis.init]
   rfl
 
-/-- Exact agreement for `ckksRNSHybridPipelineResidues` with the centered CRT-lifted integer
-phase over `B.init` under `Odd g` and the hybrid `ModUp` coprimality hypotheses. -/
+/-- Exact agreement for `ckksRNSHybridPipelineResidues` (plaintext modulus fixed to `1`) with the
+centered CRT-lifted integer phase over `B.init` under `Odd g` and `d ≠ 0 → Coprime B.init.Q
+B_aux.Q`. -/
 theorem ckksRNSHybridPipelineResidues_eq {k k_aux dnum d : ℕ}
-    (π : RNSBlockPartition k dnum) (B : RNSBasis (k + 1)) (B_aux : RNSBasis k_aux) (t g : ℕ)
-    (hg : Odd g)
-    (hcop_BP : d ≠ 0 → Nat.Coprime t B.init.Q → Nat.Coprime B.init.Q B_aux.Q)
-    (hcop_tP : d ≠ 0 → k ≠ 0 → Nat.Coprime t B.init.Q → Nat.Coprime t B_aux.Q)
+    (π : RNSBlockPartition k dnum) (B : RNSBasis (k + 1)) (B_aux : RNSBasis k_aux) (g : ℕ)
+    (hg : Odd g) (hcop_BP : d ≠ 0 → Nat.Coprime B.init.Q B_aux.Q)
     (s a₁ a₂ : ∀ i : Fin (k + 1), Negacyclic (ZMod (B.q i)) d)
     (s' : ∀ i : Fin k, Negacyclic (ZMod (B.init.q i)) d) (m₁ e₁ m₂ e₂ : Negacyclic ℤ d)
     (rlk : Fin (k + 1) → ∀ j : Fin (k + 1), Ciphertext d (B.q j))
@@ -566,28 +348,26 @@ theorem ckksRNSHybridPipelineResidues_eq {k k_aux dnum d : ℕ}
       ⟨rnsRelinKeyResidues B rlk,
         List.ofFn fun j => rnsCtResidues B.init (autk_B j),
         List.ofFn fun j => rnsCtResidues B_aux (autk_aux j)⟩
-    ckksRNSHybridPipelineResidues d t g (List.ofFn B.q) (List.ofFn B_aux.q)
+    ckksRNSHybridPipelineResidues d g (List.ofFn B.q) (List.ofFn B_aux.q)
         (rnsBlockAssignResidues π) (rnsPolyResidues B s) (rnsPolyResidues B.init s')
         (rnsPolyResidues B a₁) (rnsPolyResidues B a₂)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
         (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys =
       let ctMul := rnsMulRescale B rlk (rnsEncrypt B s a₁ m₁ e₁) (rnsEncrypt B s a₂ m₂ e₂)
-      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init B_aux t g hg
+      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init B_aux 1 g hg
         autk_B autk_aux ctMul
       List.ofFn (centerLiftPoly ((rnsPolyEquiv B.init d).symm fun i =>
         (ctAut i).phase (s' i))).coeffs := by
   dsimp only [ckksRNSHybridPipelineResidues]
   rw [ckksRNSEncryptResidues_eq, ckksRNSEncryptResidues_eq, ckksRNSMulRescaleResidues_eq,
-    ofFn_init_q B, rnsBlockHybridModUpFastAutomorphKeySwitchResidues_eq π B.init B_aux t g hg
-      hcop_BP hcop_tP, rnsPhaseIntResidues_eq]
+    ofFn_init_q B, rnsBlockHybridModUpFastAutomorphKeySwitchResidues_eq π B.init B_aux 1 g hg
+      (fun hd _ => hcop_BP hd) (fun _ _ _ => Nat.coprime_one_left _), rnsPhaseIntResidues_eq]
 
 /-- Decoding the output of `ckksRNSHybridPipelineResidues` recovers `CKKS.rnsDecrypt` over
 `B.init` directly via `ckksRNSPhaseIntResidues_decode_eq`. -/
 theorem decode_ckksRNSHybridPipelineResidues_eq {k k_aux dnum d : ℕ} (hd : d ≠ 0) (Δ : ℝ)
-    (π : RNSBlockPartition k dnum) (B : RNSBasis (k + 1)) (B_aux : RNSBasis k_aux) (t g : ℕ)
-    (hg : Odd g)
-    (hcop_BP : 2 ≤ d → Δ ≠ 0 → Nat.Coprime t B.init.Q → Nat.Coprime B.init.Q B_aux.Q)
-    (hcop_tP : 2 ≤ d → Δ ≠ 0 → k ≠ 0 → Nat.Coprime t B.init.Q → Nat.Coprime t B_aux.Q)
+    (π : RNSBlockPartition k dnum) (B : RNSBasis (k + 1)) (B_aux : RNSBasis k_aux) (g : ℕ)
+    (hg : Odd g) (hcop_BP : 2 ≤ d → Δ ≠ 0 → Nat.Coprime B.init.Q B_aux.Q)
     (s a₁ a₂ : ∀ i : Fin (k + 1), Negacyclic (ZMod (B.q i)) d)
     (s' : ∀ i : Fin k, Negacyclic (ZMod (B.init.q i)) d) (m₁ e₁ m₂ e₂ : Negacyclic ℤ d)
     (rlk : Fin (k + 1) → ∀ j : Fin (k + 1), Ciphertext d (B.q j))
@@ -598,13 +378,13 @@ theorem decode_ckksRNSHybridPipelineResidues_eq {k k_aux dnum d : ℕ} (hd : d �
         List.ofFn fun j => rnsCtResidues B.init (autk_B j),
         List.ofFn fun j => rnsCtResidues B_aux (autk_aux j)⟩
     decode hd Δ (Negacyclic.ofCoeffs fun j : Fin d =>
-        (ckksRNSHybridPipelineResidues d t g (List.ofFn B.q) (List.ofFn B_aux.q)
+        (ckksRNSHybridPipelineResidues d g (List.ofFn B.q) (List.ofFn B_aux.q)
           (rnsBlockAssignResidues π) (rnsPolyResidues B s) (rnsPolyResidues B.init s')
           (rnsPolyResidues B a₁) (rnsPolyResidues B a₂)
           (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
           (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys).getD j.val 0) =
       let ctMul := rnsMulRescale B rlk (rnsEncrypt B s a₁ m₁ e₁) (rnsEncrypt B s a₂ m₂ e₂)
-      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init B_aux t g hg
+      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init B_aux 1 g hg
         autk_B autk_aux ctMul
       rnsDecrypt hd B.init Δ s' ctAut := by
   by_cases hd2 : 2 ≤ d
@@ -614,79 +394,12 @@ theorem decode_ckksRNSHybridPipelineResidues_eq {k k_aux dnum d : ℕ} (hd : d �
       simp [rnsDecrypt_eq, decode_apply]
     · dsimp only [ckksRNSHybridPipelineResidues]
       rw [ckksRNSEncryptResidues_eq, ckksRNSEncryptResidues_eq, ckksRNSMulRescaleResidues_eq,
-        ofFn_init_q B, rnsBlockHybridModUpFastAutomorphKeySwitchResidues_eq π B.init B_aux t g hg
-          (fun _ => hcop_BP hd2 hΔ) (fun _ => hcop_tP hd2 hΔ)]
+        ofFn_init_q B, rnsBlockHybridModUpFastAutomorphKeySwitchResidues_eq π B.init B_aux 1 g hg
+          (fun _ _ => hcop_BP hd2 hΔ) (fun _ _ _ => Nat.coprime_one_left _)]
       exact ckksRNSPhaseIntResidues_decode_eq hd B.init Δ s' _
   · funext j
     have hlt : d / 2 = 0 := by omega
     exact Fin.elim0 (hlt ▸ j)
-
-private theorem ciPack_zero {R : Type*} [Ring R] (n : ℕ) : ciPack n (0 : Fin n → R) = 0 := by
-  ext k
-  rw [ciPack_coeffs]
-  split_ifs <;> simp
-
-private theorem ciToRLWE_zero {m q' : ℕ} : ciToRLWE (⟨0, 0⟩ : CICiphertext m q') = 0 := by
-  ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ m * 2) => p.coeffs i)
-    (ciPack_zero (R := ZMod q') (2 ^ m))
-
-private theorem ciPackResidues_zero_q0 (n : ℕ) (l : List ℕ) (hl : AllZero l) :
-    AllZero (ciPackResidues n 0 l) := by
-  intro x hx
-  simp only [ciPackResidues, List.mem_map, List.mem_range] at hx
-  obtain ⟨i, _, rfl⟩ := hx
-  simp [List.getD_eq_getElem?_getD, getD_eq_zero_of_mem_zero hl]
-
-private theorem ciRotateResidues_zero_q0 (n b ℓ r : ℕ) (rk : List (List ℕ × List ℕ))
-    (ct : List ℕ × List ℕ) (h1 : AllZero ct.1) (h2 : AllZero ct.2) :
-    AllZero (ciRotateResidues n 0 b ℓ r rk ct).1 ∧
-    AllZero (ciRotateResidues n 0 b ℓ r rk ct).2 := by
-  set k := powMod (2 * (n * 2)) 5 r
-  have hg1 := galoisAutomorphResidues_zero_Q0 (n * 2) k _ (ciPackResidues_zero_q0 n _ h1)
-  have hg2 := galoisAutomorphResidues_zero_Q0 (n * 2) k _ (ciPackResidues_zero_q0 n _ h2)
-  have hdec : ∀ p ∈ ciDecompResidues n 0 b (min rk.length ℓ)
-      ((galoisAutomorphResidues (n * 2) 0 k (ciPackResidues n 0 ct.1)).take n), AllZero p := by
-    intro p hp
-    simp only [ciDecompResidues, List.mem_map] at hp
-    obtain ⟨q0, hq0, rfl⟩ := hp
-    exact ciPackResidues_zero_q0 n _ (polyDecompResidues_zero_Q0 n b (min rk.length ℓ) _
-      (fun x hx => hg1 x (List.mem_of_mem_take hx)) q0 hq0)
-  have hp2 := padResidues_eq_replicate_zero (n * 2) 0 _ hg2
-  exact ⟨fun _ hx => subResidues_zero_Q0 (n * 2) _ _ _ (fun _ hy => List.eq_of_mem_replicate hy)
-      hdec _ (List.mem_of_mem_take hx),
-    fun _ hx => (hp2 ▸ subResidues_zero_Q0 (n * 2) _ _ _
-      (fun _ hy => List.eq_of_mem_replicate hy) hdec) _ (List.mem_of_mem_take hx)⟩
-
-private theorem ciRotate_zero_spec {m q' ℓ : ℕ} (b r : ℕ)
-    (rk : KeySwitchKey (2 ^ (m + 1)) q' ℓ) :
-    ciRotate b ℓ r rk (⟨0, 0⟩ : CICiphertext m q') = ⟨0, 0⟩ := by
-  have hcd : ∀ j, ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j = 0 := fun j => by
-    rw [ciDecomp_apply]
-    ext k
-    simp only [Pi.zero_apply, ZMod.val_zero, Nat.zero_div, Nat.zero_mod, Nat.cast_zero,
-      Negacyclic.coeffs_zero]
-    exact congrArg (fun p : Negacyclic ℤ (2 ^ m * 2) => p.coeffs ⟨k.val, by omega⟩)
-      (ciPack_zero (R := ℤ) (2 ^ m))
-  have haut : (ciToRLWE (⟨0, 0⟩ : CICiphertext m q')).mapAut
-      (Nat.powMod 5 r (2 * 2 ^ (m + 1))) (odd_powMod_five (m + 1) r) = 0 := by
-    rw [ciToRLWE_zero]
-    ext i <;> exact congrArg (fun p : Negacyclic (ZMod q') (2 ^ (m + 1)) => p.coeffs i)
-      (map_zero _)
-  have hunp0 : ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ (m + 1))) = 0 := by
-    funext i
-    change ciUnpack (2 ^ m) (0 : Negacyclic (ZMod q') (2 ^ m * 2)) i = 0
-    rw [ciUnpack_apply]
-    rfl
-  dsimp only [ciRotate]
-  rw [haut, show (Vector.ofFn (ciDecomp b ℓ
-      (ciUnpack (2 ^ m) (0 : Ciphertext (2 ^ (m + 1)) q').mask))).get =
-      fun j => ciDecomp b ℓ (0 : Fin (2 ^ m) → ZMod q') j from by
-    funext j
-    change (Vector.ofFn (ciDecomp b ℓ _))[j.val] = _
-    rw [Vector.getElem_ofFn]
-    exact congrArg (fun x => ciDecomp b ℓ x j) hunp0,
-    keySwitchWith_zero_u rk _ hcd 0 rfl, materializeCiphertext_eq]
-  ext i <;> exact congrArg (fun f : Fin (2 ^ m) → ZMod q' => f i) hunp0
 
 /-- Exact unconditional agreement for `ckksConjugateInvariantPipelineResidues` for all
 `m, q, q', b, ℓ, r : ℕ` (collapsing identically to zero when `q ≤ 1` or `q' ≤ 1`). -/
@@ -704,14 +417,8 @@ theorem ckksConjugateInvariantPipelineResidues_eq {m q q' ℓ : ℕ} (b r : ℕ)
       List.ofFn (centerLiftPoly ((ciToRLWE ctRot).phase s')).coeffs := by
   by_cases hcol : q = 0 ∨ q' = 0
   · have hcol' : q ≤ 1 ∨ q' ≤ 1 := hcol.imp (fun h => by omega) (fun h => by omega)
-    have hspec_zero : ciMulRescale q q' b ℓ rlk (ciEncrypt s a₁ m₁ e₁) (ciEncrypt s a₂ m₂ e₂) =
-        ⟨0, 0⟩ := by
-      dsimp only [ciMulRescale, ciRescale]
-      ext i
-      · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
-        simp [modulusSwitch_zero_of_le_one hcol']
-      · change (Vector.ofFn fun j => ZMod.modulusSwitch q' _)[i.val] = 0
-        simp [modulusSwitch_zero_of_le_one hcol']
+    have hspec_zero := ciMulRescale_eq_zero_of_le_one hcol' b rlk
+      (ciEncrypt s a₁ m₁ e₁) (ciEncrypt s a₂ m₂ e₂)
     have hmul_lhs : ciMulRescaleResidues (2 ^ m) q q' b ℓ (kskResidues rlk)
         (ciEncryptResidues (2 ^ m) q (List.ofFn s) (polyResidues a₁)
           (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs))
@@ -833,9 +540,8 @@ theorem ckksNTTEncryptDecryptResidues_recover {m q ψ : ℕ}
 and all other inputs binary. -/
 @[fun_prop]
 theorem computableInPolyTime_ckksBootstrapLinearPipelineResidues {α : Type} {enc : α ↪ List Bool}
-    {hi : α → Bool} {d q q₀ Q b ℓ : α → ℕ} {s s' a₁ a₂ : α → List ℕ}
+    {d q q₀ Q b ℓ : α → ℕ} {s s' a₁ a₂ : α → List ℕ}
     {m₁ e₁ m₂ e₂ : α → List ℤ} {keys : α → CKKSBootstrapFFTKeysResidues}
-    (hhi : ComputableInPolyTime hi enc encBool)
     (hd : ComputableInPolyTime d enc encUnary)
     (hq : ComputableInPolyTime q enc encNat) (hq₀ : ComputableInPolyTime q₀ enc encNat)
     (hQ : ComputableInPolyTime Q enc encNat) (hb : ComputableInPolyTime b enc encNat)
@@ -849,7 +555,7 @@ theorem computableInPolyTime_ckksBootstrapLinearPipelineResidues {α : Type} {en
     (hm₂ : ComputableInPolyTime m₂ enc (encList encIntBin))
     (he₂ : ComputableInPolyTime e₂ enc (encList encIntBin))
     (hkeys : ComputableInPolyTime keys enc encCKKSBootstrapFFTKeysResidues) :
-    ComputableInPolyTime (fun x => ckksBootstrapLinearPipelineResidues (hi x) (d x) (q x) (q₀ x)
+    ComputableInPolyTime (fun x => ckksBootstrapLinearPipelineResidues (d x) (q x) (q₀ x)
       (Q x) (b x) (ℓ x) (s x) (s' x) (a₁ x) (a₂ x) (m₁ x) (e₁ x) (m₂ x) (e₂ x) (keys x))
       enc (encList encIntBin) := by
   unfold ckksBootstrapLinearPipelineResidues
@@ -859,10 +565,9 @@ theorem computableInPolyTime_ckksBootstrapLinearPipelineResidues {α : Type} {en
 other inputs binary. -/
 @[fun_prop]
 theorem computableInPolyTime_ckksRNSHybridPipelineResidues {α : Type} {enc : α ↪ List Bool}
-    {d t g : α → ℕ} {qs qs_aux assign : α → List ℕ} {s s' a₁ a₂ : α → List (List ℕ)}
+    {d g : α → ℕ} {qs qs_aux assign : α → List ℕ} {s s' a₁ a₂ : α → List (List ℕ)}
     {m₁ e₁ m₂ e₂ : α → List ℤ} {keys : α → CKKSRNSHybridKeysResidues}
-    (hd : ComputableInPolyTime d enc encUnary)
-    (ht : ComputableInPolyTime t enc encNat) (hg : ComputableInPolyTime g enc encNat)
+    (hd : ComputableInPolyTime d enc encUnary) (hg : ComputableInPolyTime g enc encNat)
     (hqs : ComputableInPolyTime qs enc (encList encNat))
     (hqs_aux : ComputableInPolyTime qs_aux enc (encList encNat))
     (hassign : ComputableInPolyTime assign enc (encList encNat))
@@ -875,7 +580,7 @@ theorem computableInPolyTime_ckksRNSHybridPipelineResidues {α : Type} {enc : α
     (hm₂ : ComputableInPolyTime m₂ enc (encList encIntBin))
     (he₂ : ComputableInPolyTime e₂ enc (encList encIntBin))
     (hkeys : ComputableInPolyTime keys enc encCKKSRNSHybridKeysResidues) :
-    ComputableInPolyTime (fun x => ckksRNSHybridPipelineResidues (d x) (t x) (g x) (qs x)
+    ComputableInPolyTime (fun x => ckksRNSHybridPipelineResidues (d x) (g x) (qs x)
       (qs_aux x) (assign x) (s x) (s' x) (a₁ x) (a₂ x) (m₁ x) (e₁ x) (m₂ x) (e₂ x) (keys x))
       enc (encList encIntBin) := by
   unfold ckksRNSHybridPipelineResidues
@@ -1024,30 +729,29 @@ private example :
   have hζ : (2 : ZMod 17) ^ 4 = -1 := by decide
   have hcop : Nat.Coprime (2 ^ 2) 17 := by decide
   have hb : ∀ i : Fin 4, 2 * |msg.coeffs i + err.coeffs i| < (17 : ℤ) := by decide
-  have hpin1 : ckksDecryptIntResidues 4 17 (polyResidues s.coeffs) ct = [3, -3, 0, -2] := by
-    have : Fact (1 < 17) := ⟨by decide⟩
-    dsimp only [ct, ckksNTTEncryptResidues, negacyclicNTTMulResidues, negacyclicINTTResidues]
-    rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
-      BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
-      ZMod.inv_eq_of_mul_eq_one 17 ((2 : ℕ) : ZMod 17) 9 (by decide),
-      ZMod.inv_eq_of_mul_eq_one 17 ((2 ^ 2 : ℕ) : ZMod 17) 13 (by decide)]
-    decide +kernel
+  have hpin1 : ckksDecryptIntResidues 4 17 (polyResidues s.coeffs) ct = [3, -3, 0, -2] :=
+    (ckksNTTEncryptDecryptResidues_recover hζ hcop s a msg err hb).trans (by decide)
   have hpin2 : ckksNTTDecryptIntResidues 2 17 2 (polyResidues s.coeffs) ct = [3, -3, 0, -2] := by
-    have : Fact (1 < 17) := ⟨by decide⟩
-    dsimp only [ct, ckksNTTEncryptResidues, ckksNTTDecryptIntResidues,
-      negacyclicNTTMulResidues, negacyclicINTTResidues]
-    rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
-      BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
-      ZMod.inv_eq_of_mul_eq_one 17 ((2 : ℕ) : ZMod 17) 9 (by decide),
-      ZMod.inv_eq_of_mul_eq_one 17 ((2 ^ 2 : ℕ) : ZMod 17) 13 (by decide)]
-    decide +kernel
+    rw [show ct = ctResidues (encrypt s a msg err) from ckksNTTEncryptResidues_eq hζ hcop ..,
+      ckksNTTDecryptIntResidues_eq hζ hcop,
+      ← ckksDecryptIntResidues_eq (fun _ => by decide),
+      ← ckksNTTEncryptResidues_eq hζ hcop]
+    exact hpin1
   have hsep1 : ckksDecryptIntResidues 4 17 (polyResidues (p17 0 1 0 0).coeffs)
       (ckksNTTEncryptResidues 2 17 1 (polyResidues (p17 0 1 0 0).coeffs)
         (polyResidues (p17 0 0 0 1).coeffs) [0, 0, 0, 0] [0, 0, 0, 0]) ≠
       [0, 0, 0, 0] := by
     have : Fact (1 < 17) := ⟨by decide⟩
-    dsimp only [ckksNTTEncryptResidues, negacyclicNTTMulResidues, negacyclicINTTResidues]
-    rw [BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
+    let qA : Negacyclic (ZMod 17) (2 ^ 2) := p17 0 0 0 1
+    let qS : Negacyclic (ZMod 17) (2 ^ 2) := p17 0 1 0 0
+    dsimp only [ckksNTTEncryptResidues]
+    rw [show (polyResidues (p17 0 0 0 1).coeffs) = polyResidues qA.coeffs from rfl,
+      show (polyResidues (p17 0 1 0 0).coeffs) = polyResidues qS.coeffs from rfl,
+      padResidues_eq_polyResidues, padResidues_eq_polyResidues,
+      decodePolyResidues_polyResidues, decodePolyResidues_polyResidues,
+      Negacyclic.ofCoeffs_coeffs, Negacyclic.ofCoeffs_coeffs,
+      negacyclicNTTMulResidues_eval_negacyclicNTTMul 1 qA qS,
+      BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
       BinaryGcd.modInv_eq_zmod_inv_val (by decide) (by decide),
       ZMod.inv_eq_of_mul_eq_one 17 ((1 : ℕ) : ZMod 17) 1 (by decide),
       ZMod.inv_eq_of_mul_eq_one 17 ((2 ^ 2 : ℕ) : ZMod 17) 13 (by decide)]
@@ -1065,8 +769,14 @@ private example :
     have hinv1 : BinaryGcd.modInv 1 2 = 1 := by
       unfold BinaryGcd.modInv
       decide
-    dsimp only [ckksNTTEncryptResidues, negacyclicNTTMulResidues, negacyclicINTTResidues]
-    rw [show (2 ^ 1 : ℕ) = 2 from rfl, hinv1, hinv2]
+    let p2 : Negacyclic (ZMod 2) (2 ^ 1) := Negacyclic.ofCoeffs ![0, 1]
+    dsimp only [ckksNTTEncryptResidues]
+    rw [show (2 ^ 1 : ℕ) = 2 from rfl, padResidues_eq_polyResidues,
+      decodePolyResidues_polyResidues, Negacyclic.ofCoeffs_coeffs,
+      show polyResidues (Negacyclic.ofCoeffs ![0, 1] : Negacyclic (ZMod 2) 2).coeffs =
+        polyResidues p2.coeffs from rfl,
+      negacyclicNTTMulResidues_eval_negacyclicNTTMul 1 p2 p2,
+      show BinaryGcd.modInv (2 ^ 1) 2 = 1 from hinv2, hinv1]
     decide +kernel
   exact ⟨hζ, hpin1, hpin2, ckksNTTEncryptDecryptResidues_recover hζ hcop s a msg err hb,
     hsep1, hsep2⟩
@@ -1098,12 +808,12 @@ private example :
         kskResidues ksk19,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagS2C st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diagC2S st j).coeffs⟩
-    (ckksBootstrapLinearPipelineResidues true 4 17 7 19 3 2
+    (ckksBootstrapLinearPipelineResidues 4 17 7 19 3 2
         (polyResidues s.coeffs) (polyResidues s'.coeffs)
         (polyResidues a₁.coeffs) (polyResidues a₂.coeffs)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
-        (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys = [1, 6, 8, 9]) ∧
-    (ckksBootstrapLinearPipelineResidues true 4 17 7 19 3 2
+        (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys = [0, -3, -2, 6]) ∧
+    (ckksBootstrapLinearPipelineResidues 4 17 7 19 3 2
         (polyResidues s.coeffs) (polyResidues s'.coeffs)
         (polyResidues a₁.coeffs) (polyResidues a₂.coeffs)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
@@ -1111,13 +821,14 @@ private example :
       let ctMul := rescale 17 7 (mulRelin 3 2 ksk17 (encrypt s a₁ m₁ e₁)
         (encrypt s a₂ m₂ e₂))
       let ctUp := modRaise 7 19 ctMul
-      let ctS2C := slotToCoeffFFT (m := 2) 3 rotPow diagS2C ctUp ctUp
-      let ctC2S := coeffToSlotHalfFFT (m := 2) true 3 rotPow ksk19 diagC2S ctS2C
-      List.ofFn (centerLiftPoly (ctC2S.phase s')).coeffs) := by
+      let ctLo := coeffToSlotHalfFFT (m := 2) false 3 rotPow ksk19 diagC2S ctUp
+      let ctHi := coeffToSlotHalfFFT (m := 2) true 3 rotPow ksk19 diagC2S ctUp
+      let ctS2C := slotToCoeffFFT (m := 2) 3 rotPow diagS2C ctLo ctHi
+      List.ofFn (centerLiftPoly (ctS2C.phase s')).coeffs) := by
   intro p17 p19 ksk17 ksk19 s s' a₁ a₂ m₁ m₂ e₁ e₂ rotPow diagS2C diagC2S keys
   exact ⟨by decide +kernel,
     ckksBootstrapLinearPipelineResidues_eq (m := 2) (q := 17) (q₀ := 7) (Q := 19) (ℓ := 2)
-      true 3 (fun _ _ => by decide) s a₁ a₂ s' m₁ e₁ m₂ e₂ ksk17 rotPow ksk19
+      3 (fun _ _ => by decide) s a₁ a₂ s' m₁ e₁ m₂ e₂ ksk17 rotPow ksk19
       diagS2C diagC2S⟩
 
 private example :
@@ -1151,25 +862,25 @@ private example :
     let keys : CKKSRNSHybridKeysResidues :=
       ⟨rnsRelinKeyResidues B rlk, List.ofFn fun j => rnsCtResidues B.init (autkB j),
         List.ofFn fun j => rnsCtResidues Baux (autkAux j)⟩
-    (ckksRNSHybridPipelineResidues 2 2 3 (List.ofFn B.q) (List.ofFn Baux.q)
+    (ckksRNSHybridPipelineResidues 2 3 (List.ofFn B.q) (List.ofFn Baux.q)
         (rnsBlockAssignResidues π) (rnsPolyResidues B s) (rnsPolyResidues B.init s')
         (rnsPolyResidues B a₁) (rnsPolyResidues B a₂)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
-        (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys = [8, 1]) ∧
-    (ckksRNSHybridPipelineResidues 2 2 3 (List.ofFn B.q) (List.ofFn Baux.q)
+        (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys = [7, 3]) ∧
+    (ckksRNSHybridPipelineResidues 2 3 (List.ofFn B.q) (List.ofFn Baux.q)
         (rnsBlockAssignResidues π) (rnsPolyResidues B s) (rnsPolyResidues B.init s')
         (rnsPolyResidues B a₁) (rnsPolyResidues B a₂)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
         (List.ofFn m₂.coeffs) (List.ofFn e₂.coeffs) keys =
       let ctMul := rnsMulRescale B rlk (rnsEncrypt B s a₁ m₁ e₁) (rnsEncrypt B s a₂ m₂ e₂)
-      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init Baux 2 3 (by decide)
+      let ctAut := rnsBlockHybridModUpFastAutomorphKeySwitch π B.init Baux 1 3 (by decide)
         autkB autkAux ctMul
       List.ofFn (centerLiftPoly ((rnsPolyEquiv B.init 2).symm fun i =>
         (ctAut i).phase (s' i))).coeffs) := by
   intro B Baux π
   exact ⟨by decide +kernel,
-    ckksRNSHybridPipelineResidues_eq π B Baux 2 3 (by decide)
-      (fun _ _ => by decide) (fun _ _ _ => by decide) _ _ _ _ _ _ _ _ _ _ _⟩
+    ckksRNSHybridPipelineResidues_eq π B Baux 3 (by decide) (fun _ => by decide)
+      _ _ _ _ _ _ _ _ _ _ _⟩
 
 private example :
     let p17 (a b c d : ℕ) : Negacyclic (ZMod 17) 4 := Negacyclic.ofCoeffs ![a, b, c, d]
@@ -1238,7 +949,7 @@ private example :
       ⟨kskResidues ksk17, List.ofFn fun j => kskResidues (rotPow2 j), kskResidues ksk2,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diag st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (diag st j).coeffs⟩
-    ckksBootstrapLinearPipelineResidues false 4 17 0 2 3 2
+    ckksBootstrapLinearPipelineResidues 4 17 0 2 3 2
         (polyResidues s.coeffs) (polyResidues s2.coeffs)
         (polyResidues a₁.coeffs) (polyResidues a₂.coeffs)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
@@ -1246,12 +957,13 @@ private example :
       let ctMul := rescale 17 0 (mulRelin 3 2 ksk17 (encrypt s a₁ m₁ e₁)
         (encrypt s a₂ m₂ e₂))
       let ctUp := modRaise 0 2 ctMul
-      let ctS2C := slotToCoeffFFT (m := 2) 3 rotPow2 diag ctUp ctUp
-      let ctC2S := coeffToSlotHalfFFT (m := 2) false 3 rotPow2 ksk2 diag ctS2C
-      List.ofFn (centerLiftPoly (ctC2S.phase s2)).coeffs := by
+      let ctLo := coeffToSlotHalfFFT (m := 2) false 3 rotPow2 ksk2 diag ctUp
+      let ctHi := coeffToSlotHalfFFT (m := 2) true 3 rotPow2 ksk2 diag ctUp
+      let ctS2C := slotToCoeffFFT (m := 2) 3 rotPow2 diag ctLo ctHi
+      List.ofFn (centerLiftPoly (ctS2C.phase s2)).coeffs := by
   intro p17 ksk17 s s2 a₁ a₂ m₁ m₂ e₁ e₂ p2 ksk2 rotPow2 diag keys2
   exact ckksBootstrapLinearPipelineResidues_eq (m := 2) (q := 17) (q₀ := 0) (Q := 2) (ℓ := 2)
-    false 3 (fun _ _ => by decide) s a₁ a₂ s2 m₁ e₁ m₂ e₂ ksk17 rotPow2 ksk2 diag diag
+    3 (fun _ _ => by decide) s a₁ a₂ s2 m₁ e₁ m₂ e₂ ksk17 rotPow2 ksk2 diag diag
 
 -- Boundary check: `q = 0, q₀ = 7, Q = 19` on `ckksBootstrapLinearPipelineResidues` collapses to
 -- `[0, 0, 0, 0]`.
@@ -1268,7 +980,7 @@ private example :
       ⟨kskResidues rlk0, List.ofFn fun j => kskResidues (rp j), kskResidues (rp 0),
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d0 st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d0 st j).coeffs⟩
-    ckksBootstrapLinearPipelineResidues false 4 0 7 19 1 1
+    ckksBootstrapLinearPipelineResidues 4 0 7 19 1 1
         (polyResidues s.coeffs) (polyResidues s'.coeffs)
         (polyResidues a.coeffs) (polyResidues a.coeffs)
         (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
@@ -1278,104 +990,82 @@ private example :
 -- Concrete `≠` separation for `hQ : 1 < q → 1 < q₀ → Q ≠ 0` on
 -- `ckksBootstrapLinearPipelineResidues` (`m = 2, d = 4, q = 2, q₀ = 2, Q = 0`: native
 -- `[0, 0, 0, 0]` vs spec `[2, 0, 0, 0]`).
-private theorem bootQ0Sep_fftStage_eq (rp : Fin 2 → KeySwitchKey 4 0 1)
-    (d1 : Fin 1 → Fin 2 → Negacyclic ℤ 4)
-    (hd1 : ∀ s j, d1 s j = if j.val = 0 then Negacyclic.ofCoeffs ![1, 0, 0, 0] else 0)
-    (st : List (Fin 1)) (ct : Ciphertext 4 0) (hst : st = [0]) (hm : ct.mask = 0) :
-    fftStageEval (m := 2) 1 rp st d1 ct = ct := by
-  subst hst
-  have hdiag : fftStageDiags 2 0 = {⟨0, by decide⟩, ⟨1, by decide⟩} := by decide +kernel
-  have hks : ∀ (c : Fin 2) (hk : Odd (5 ^ c.val)),
-      automorphKeySwitch 1 1 (5 ^ c.val) hk (rp c) ct = ct.mapAut (5 ^ c.val) hk :=
-    fun c hk => automorphKeySwitch_zero_mask 1 (5 ^ c.val) hk (rp c) ct hm
-  have h0 : castPoly (q := 0) (d1 0 ⟨0, by decide⟩) = 1 := by
-    ext r
-    fin_cases r <;> simp [hd1, castPoly]
-  have h1 : castPoly (q := 0) (d1 0 ⟨1, by decide⟩) = 0 := by
-    ext r
-    fin_cases r <;> simp [hd1, castPoly]
-  have hsd : sparseDiagLinear (m := 2) 1 (fftStageDiags 2 0) rp (d1 0) ct = ct := by
-    ext i
-    · rw [sparseDiagLinear_mask, hdiag, Finset.sum_pair (by decide), hks, hks, h0, h1]
-      simp [Ciphertext.mulConst, Ciphertext.mapAut, hm]
-    · rw [sparseDiagLinear_body, hdiag, Finset.sum_pair (by decide), hks, hks, h0, h1]
-      simp [Ciphertext.mulConst, Ciphertext.mapAut]
-  rw [fftStageEval, List.foldl_cons, List.foldl_nil, hsd, materializeCiphertext_eq]
-
 private example :
-    let s : Negacyclic (ZMod 2) 4 := Negacyclic.ofCoeffs ![0, 0, 0, 0]
-    let a : Negacyclic (ZMod 2) 4 := Negacyclic.ofCoeffs ![0, 0, 0, 0]
     let m₁ : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![1, 0, 0, 0]
-    let e₁ : Negacyclic ℤ 4 := Negacyclic.ofCoeffs ![0, 0, 0, 0]
     let rlk : KeySwitchKey 4 2 1 := ⟨![⟨0, 0⟩]⟩
     let rp : Fin 2 → KeySwitchKey 4 0 1 := fun _ => ⟨![⟨0, 0⟩]⟩
     let d1 : Fin 1 → Fin 2 → Negacyclic ℤ 4 :=
-      fun _ j => if j.val = 0 then Negacyclic.ofCoeffs ![1, 0, 0, 0] else 0
+      fun _ j => if j.val = 0 then m₁ else 0
     let keys : CKKSBootstrapFFTKeysResidues :=
       ⟨kskResidues rlk, List.ofFn fun j => kskResidues (rp j), kskResidues (rp 0),
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d1 st j).coeffs,
         List.ofFn fun st => List.ofFn fun j => List.ofFn (d1 st j).coeffs⟩
-    ckksBootstrapLinearPipelineResidues false 4 2 2 0 1 1
-        (polyResidues s.coeffs) (polyResidues (0 : Negacyclic (ZMod 0) 4).coeffs)
-        (polyResidues a.coeffs) (polyResidues a.coeffs)
-        (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
-        (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs) keys ≠
-      let ctMul := rescale 2 2 (mulRelin 1 1 rlk (encrypt s a m₁ e₁) (encrypt s a m₁ e₁))
+    ckksBootstrapLinearPipelineResidues 4 2 2 0 1 1
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 0) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (List.ofFn m₁.coeffs) (List.ofFn (0 : Negacyclic ℤ 4).coeffs)
+        (List.ofFn m₁.coeffs) (List.ofFn (0 : Negacyclic ℤ 4).coeffs) keys ≠
+      let ctMul := rescale 2 2 (mulRelin 1 1 rlk (encrypt 0 0 m₁ 0) (encrypt 0 0 m₁ 0))
       let ctUp := modRaise 2 0 ctMul
-      let ctS2C := slotToCoeffFFT (m := 2) 1 rp d1 ctUp ctUp
-      let ctC2S := coeffToSlotHalfFFT (m := 2) false 1 rp (rp 0) d1 ctS2C
-      List.ofFn (centerLiftPoly (ctC2S.phase 0)).coeffs := by
-  intro s a m₁ e₁ rlk rp d1 keys
-  have hlhs : ckksBootstrapLinearPipelineResidues false 4 2 2 0 1 1
-      (polyResidues s.coeffs) (polyResidues (0 : Negacyclic (ZMod 0) 4).coeffs)
-      (polyResidues a.coeffs) (polyResidues a.coeffs)
-      (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs)
-      (List.ofFn m₁.coeffs) (List.ofFn e₁.coeffs) keys = [0, 0, 0, 0] := by decide +kernel
-  have hup : modRaise 2 0 (rescale 2 2 (mulRelin 1 1 rlk (encrypt s a m₁ e₁)
-      (encrypt s a m₁ e₁))) = ⟨0, 1⟩ := by
-    have he : encrypt s a m₁ e₁ = ⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ := by
-      rw [encrypt_eq]
-      ext i <;> fin_cases i <;> decide +kernel
-    have hmul : mulRelin 1 1 rlk (encrypt s a m₁ e₁) (encrypt s a m₁ e₁) =
-        ⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ := by
-      rw [he]
-      have hmr : mulRelin 1 1 rlk (⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ : Ciphertext 4 2)
-          ⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ =
-          ⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0] * Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ := by
-        ext i <;> simp [mulRelin, relin, tensorMul, keySwitch, keySwitchWith, polyDecomp_zero, rlk]
-      rw [hmr]
-      ext i
-      · rfl
-      · fin_cases i <;> decide +kernel
-    have hr : rescale 2 2 (⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ : Ciphertext 4 2) =
-        ⟨0, Negacyclic.ofCoeffs ![1, 0, 0, 0]⟩ := by
-      have hms1 : ZMod.modulusSwitch 2 (1 : ZMod 2) = 1 := by decide +kernel
-      have hms0 : ZMod.modulusSwitch 2 (0 : ZMod 2) = 0 := by decide +kernel
-      ext i <;> fin_cases i <;> simp [rescale_mask_coeffs, rescale_body_coeffs, hms0, hms1]
-    have hv1 : ((1 : ZMod 2).valMinAbs : ZMod 0) = 1 := by decide +kernel
-    have hv0 : ((0 : ZMod 2).valMinAbs : ZMod 0) = 0 := by decide +kernel
-    rw [hmul, hr]
-    ext i <;> fin_cases i <;> simp [modRaise, hv0, hv1]
-  have hfe := bootQ0Sep_fftStage_eq rp d1 (fun _ _ => rfl)
-  have hfr : List.finRange (2 - 1) = [0] := by decide
-  have hconj := automorphKeySwitch_zero_mask 1 (2 * 2 ^ 2 - 1) (by decide) (rp 0)
-    (⟨0, 1 + Negacyclic.negacyclicMonomial 2⟩ : Ciphertext 4 0) rfl
-  have hs2c : materializeCiphertext (⟨0, 1⟩ +
-      Ciphertext.mulConst (Negacyclic.negacyclicMonomial (2 ^ 2 / 2))
-        (⟨0, 1⟩ : Ciphertext 4 0)) = ⟨0, 1 + Negacyclic.negacyclicMonomial 2⟩ := by
-    rw [materializeCiphertext_eq]
-    ext r <;> simp [Ciphertext.mulConst]
-  have hph : ((⟨0, 1 + Negacyclic.negacyclicMonomial 2⟩ +
-      (⟨0, 1 + Negacyclic.negacyclicMonomial 2⟩ : Ciphertext 4 0).mapAut
-        (2 * 2 ^ 2 - 1) (by decide)).phase 0) = Negacyclic.ofCoeffs ![2, 0, 0, 0] := by
+      let ctLo := coeffToSlotHalfFFT (m := 2) false 1 rp (rp 0) d1 ctUp
+      let ctHi := coeffToSlotHalfFFT (m := 2) true 1 rp (rp 0) d1 ctUp
+      let ctS2C := slotToCoeffFFT (m := 2) 1 rp d1 ctLo ctHi
+      List.ofFn (centerLiftPoly (ctS2C.phase 0)).coeffs := by
+  intro m₁ rlk rp d1 keys
+  have hup : modRaise 2 0 (rescale 2 2 (mulRelin 1 1 rlk (encrypt 0 0 m₁ 0)
+      (encrypt 0 0 m₁ 0))) = ⟨0, 1⟩ := by
+    rw [show encrypt (0 : Negacyclic (ZMod 2) 4) 0 m₁ 0 = ⟨0, 1⟩ from by
+          ext i <;> fin_cases i <;> simp [encrypt_eq, m₁, castPoly],
+      show mulRelin 1 1 rlk (⟨0, 1⟩ : Ciphertext 4 2) ⟨0, 1⟩ = ⟨0, 1⟩ from by
+        ext i <;> simp [mulRelin, relin, tensorMul, keySwitch, keySwitchWith, polyDecomp_zero, rlk],
+      show rescale 2 2 (⟨0, 1⟩ : Ciphertext 4 2) = ⟨0, 1⟩ from by
+        ext i <;> fin_cases i <;> simp [rescale_mask_coeffs, rescale_body_coeffs,
+          show ZMod.modulusSwitch 2 (1 : ZMod 2) = 1 by decide +kernel,
+          show ZMod.modulusSwitch 2 (0 : ZMod 2) = 0 by decide +kernel]]
+    ext i <;> fin_cases i <;> simp [modRaise,
+      show ((1 : ZMod 2).valMinAbs : ZMod 0) = 1 by decide +kernel,
+      show ((0 : ZMod 2).valMinAbs : ZMod 0) = 0 by decide +kernel]
+  have hm1 : mapPoly (Int.castRingHom (ZMod 0)) m₁ = 1 := by
+    ext r
+    fin_cases r <;> simp [m₁]
+  have hfe : ∀ ct : Ciphertext 4 0, ct.mask = 0 →
+      fftStageEval (m := 2) 1 rp [0] d1 ct = ct := fun ct hm => by
+    have hdg : fftStageDiags 2 0 = {⟨0, by decide⟩, ⟨1, by decide⟩} := by decide +kernel
+    rw [fftStageEval, List.foldl_cons, List.foldl_nil, materializeCiphertext_eq]
     ext i
-    simp only [Ciphertext.phase, Ciphertext.mapAut, mul_zero, sub_zero, map_add]
+    · simp [sparseDiagLinear_mask, hdg, automorphKeySwitch_zero_mask _ _ _ _ ct hm,
+        Ciphertext.mulConst, Ciphertext.mapAut, hm, d1, castPoly]
+    · simp [sparseDiagLinear_body, hdg, automorphKeySwitch_zero_mask _ _ _ _ ct hm,
+        Ciphertext.mulConst, Ciphertext.mapAut, d1, castPoly, hm1]
+  have hm0 : ∀ p, (Ciphertext.mulConst p (⟨0, 1⟩ : Ciphertext 4 0)).mask = 0 :=
+    fun p => by simp [Ciphertext.mulConst]
+  rw [show ckksBootstrapLinearPipelineResidues 4 2 2 0 1 1
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 0) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (polyResidues (0 : Negacyclic (ZMod 2) 4).coeffs)
+        (List.ofFn m₁.coeffs) (List.ofFn (0 : Negacyclic ℤ 4).coeffs)
+        (List.ofFn m₁.coeffs) (List.ofFn (0 : Negacyclic ℤ 4).coeffs) keys = [0, 0, 0, 0]
+      by decide +kernel]
+  dsimp only [coeffToSlotHalfFFT, slotToCoeffFFT]
+  rw [hup, show List.finRange (2 - 1) = [0] by decide, hfe ⟨0, 1⟩ rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, List.reverse_singleton, materializeCiphertext_eq,
+    conjugate]
+  rw [automorphKeySwitch_zero_mask 1 (2 * 2 ^ 2 - 1) (by decide) (rp 0) ⟨0, 1⟩ rfl,
+    automorphKeySwitch_zero_mask 1 (2 * 2 ^ 2 - 1) (by decide) (rp 0) _ (hm0 _),
+    hfe _ (by simp [Ciphertext.mapAut]), hfe _ (by simp [Ciphertext.mapAut, hm0])]
+  have hph : (((⟨0, 1⟩ : Ciphertext 4 0) + (⟨0, 1⟩ : Ciphertext 4 0).mapAut (2 * 2 ^ 2 - 1)
+      (by decide) + Ciphertext.mulConst (Negacyclic.negacyclicMonomial (2 ^ 2 / 2))
+        (Ciphertext.mulConst (-Negacyclic.negacyclicMonomial (2 ^ 2 / 2)) ⟨0, 1⟩ +
+          (Ciphertext.mulConst (-Negacyclic.negacyclicMonomial (2 ^ 2 / 2))
+            (⟨0, 1⟩ : Ciphertext 4 0)).mapAut (2 * 2 ^ 2 - 1) (by decide))).phase 0) =
+      (Negacyclic.ofCoeffs ![2, 0, 0, 0] : Negacyclic (ZMod 0) 4) := by
+    ext i
+    simp only [Ciphertext.phase, Ciphertext.mapAut, Ciphertext.mulConst, mul_zero, sub_zero]
     fin_cases i <;> decide +kernel
-  rw [hlhs]
-  dsimp only [slotToCoeffFFT, coeffToSlotHalfFFT]
-  rw [hup, hfe (List.finRange 1).reverse ⟨0, 1⟩ (by decide) rfl, hs2c, hfr, hfe [0] _ rfl rfl]
-  simp only [Bool.false_eq_true, ↓reduceIte, conjugate]
-  rw [hconj, materializeCiphertext_eq, hph]
+  rw [hph]
   decide +kernel
 
 -- Concrete `≠` separation for `Odd q` on `ckksStdToCIPipelineResidues` (`m = 1, n = 2, q = 2`:
