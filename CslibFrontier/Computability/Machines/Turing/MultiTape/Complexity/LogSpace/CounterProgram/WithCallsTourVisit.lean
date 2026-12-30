@@ -174,14 +174,6 @@ private theorem stkN_succ_mod {b s₀ : ℕ} {z : σ × κ} {k : ℕ} (hd : digi
     Nat.mod_eq_of_lt hd], ?_⟩
   rw [Nat.add_comm, Nat.add_mul_div_right _ _ hb, Nat.div_eq_of_lt hd, Nat.zero_add]
 
-/-- A run of `k` steps is at most `N` long if a run of `N` steps ends without a step. -/
-private theorem le_of_stepN {z y ye : σ × κ} {k N : ℕ} (h : t.stepN k z = some y)
-    (hN : t.stepN N z = some ye) (he : t.step ye = none) : k ≤ N := by
-  by_contra hlt
-  rw [show k = N + (k - N - 1 + 1) by omega, stepN_add, hN, Option.bind_some, stepN_succ', he]
-    at h
-  simp at h
-
 private theorem stepN_succ_some {z y : σ × κ} {k : ℕ} (h : t.stepN (k + 1) z = some y) :
     ∃ x, t.stepN k z = some x ∧ t.step x = some y := by
   simpa only [Tour.stepN, Option.bind_eq_some_iff] using h

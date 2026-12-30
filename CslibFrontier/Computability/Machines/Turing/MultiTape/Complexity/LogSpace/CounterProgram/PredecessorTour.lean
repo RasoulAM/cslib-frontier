@@ -132,6 +132,14 @@ theorem stepN_add (a b : ℕ) (x : σ × κ) : t.stepN (a + b) x = (t.stepN a x)
 theorem stepN_succ' (n : ℕ) (x : σ × κ) : t.stepN (n + 1) x = (t.step x).bind (t.stepN n) := by
   rw [Nat.add_comm, stepN_add]; rfl
 
+/-- A run of `k` steps is at most `N` long if a run of `N` steps ends without a step. -/
+theorem le_of_stepN {z y ye : σ × κ} {k N : ℕ} (h : t.stepN k z = some y)
+    (hN : t.stepN N z = some ye) (he : t.step ye = none) : k ≤ N := by
+  by_contra hlt
+  rw [show k = N + (k - N - 1 + 1) by omega, stepN_add, hN, Option.bind_some, stepN_succ', he]
+    at h
+  simp at h
+
 theorem Sound.legal_stepN (hs : t.Sound L) {n : ℕ} {x y : σ × κ} (hx : L x)
     (h : t.stepN n x = some y) : L y := by
   induction n generalizing y with

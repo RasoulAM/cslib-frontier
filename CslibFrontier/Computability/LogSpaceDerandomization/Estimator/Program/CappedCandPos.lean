@@ -77,17 +77,13 @@ theorem candPos_eq_val (hs : D.Solves root val)
     D.candPos root x rs ℓ N j =
       if j < N then val c x (ℓ + 1) j else D.termVal val c ℓ (j - N) x := by
   by_cases hj : j < N
-  · have hn : candNode rs ℓ (candCode N j) = .walk rs (ℓ + 1) j := by
-      simp [candNode, candCode_eq, hj, show (2 * j + 1) % 2 = 1 by omega,
-        show (2 * j + 1) / 2 = j by omega]
-    have h := stop_walk hs hrank hroute hrow x (ℓ + 1) j
+  · have h := stop_walk hs hrank hroute hrow x (ℓ + 1) j
     simp only [hj, ↓reduceIte]
-    exact candPos_eq_of_stop hn h.1 h.2
-  · have hn : candNode rs ℓ (candCode N j) = .chosen rs ℓ (j - N) := by
-      simp [candNode, candCode_eq, hj]
-    have h := stop_chosen hs hrank hroute hrow x ℓ (j - N)
+    exact candPos_eq_of_stop (by simp only [candNode_candCode, hj, ↓reduceIte]) h.1 h.2
+  · have h := stop_chosen hs hrank hroute hrow x ℓ (j - N)
     simp only [hj, ↓reduceIte]
-    refine candPos_eq_of_stop hn (fun y hy => ?_) h.2
+    refine candPos_eq_of_stop (by simp only [candNode_candCode, hj, ↓reduceIte]) (fun y hy => ?_)
+      h.2
     obtain ⟨n, k, hn', hd⟩ := h.1 y hy
     exact ⟨n, ℓ, k, hn', hd⟩
 

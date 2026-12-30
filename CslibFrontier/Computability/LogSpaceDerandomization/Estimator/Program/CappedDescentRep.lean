@@ -30,6 +30,7 @@ position is the comparison of two candidates (`PositionDescent.testSpec`).
 
 ## Main results
 
+* `PositionDescent.candNode_candCode`: the node of a candidate from its code.
 * `PositionDescent.one_act_call`: the action `oneBody` meets the hypothesis of the visits on their
   action, with the constant action `fun _ _ T => (T, 1)`.
 * `PositionDescent.reach_step`, `PositionDescent.rep_step`: the steps of the induction for the
@@ -66,6 +67,15 @@ theorem oneSpec_holdsAt {P : WithCalls} {w : List Bool} {W G A : ℕ} (hW : 6 �
 namespace PositionDescent
 
 variable {ρ : Type}
+
+/-- **The node of a candidate from its code**: an old entry `j < N` is the number `j` of the list
+after the group, and a term `j - N` the term of the group. -/
+theorem candNode_candCode (rs : List Record) (ℓ N j : ℕ) :
+    candNode rs ℓ (candCode N j) = if j < N then .walk rs (ℓ + 1) j else .chosen rs ℓ (j - N) := by
+  by_cases hj : j < N
+  · simp [candNode, candCode_eq, hj, show (2 * j + 1) % 2 = 1 by omega,
+      show (2 * j + 1) / 2 = j by omega]
+  · simp [candNode, candCode_eq, hj]
 
 open scoped Classical in
 variable (D : PositionDescent ρ ℕ) (root : ρ) in
