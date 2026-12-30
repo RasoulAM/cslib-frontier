@@ -1080,6 +1080,27 @@ class ReviewRecordTests(unittest.TestCase):
                 p = post(text, "2026-11-25T04:20:00Z", "fp")
                 self.assertEqual(self.check(approve(), p), ([], []))
 
+    def test_not_a_reason_to_hold_is_not_an_advisory(self) -> None:
+        for text in (
+            "Worth a docstring line so the next reader does not redo this search; "
+            "not a reason to hold the PR.",
+            f"**APPROVE** at {SHA} by rev-a\n\n**Strength:** not a reason to **hold** the PR.",
+        ):
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "negated")
+                self.assertEqual(self.check(approve(), p), ([], []))
+
+    def test_not_a_reason_to_hold_keeps_a_separate_directive(self) -> None:
+        negated = "not a reason to hold the PR"
+        directive = "please hold off until CI finishes."
+        for text, excerpt in (
+            (f"{negated}; {directive}", f"{negated}; {directive}"),
+            (f"{negated}.\n{directive}", directive),
+        ):
+            with self.subTest(text=text):
+                p = post(text, "2026-11-25T04:20:00Z", "mixed")
+                self.assertEqual(self.check(approve(), p), ([], [f"mixed: {excerpt}"]))
+
     def test_verdict_sections_and_claims_exclude_prose_but_keep_explicit_holds(self) -> None:
         verdict = post(
             f"**APPROVE** at {SHA} by rev-a\n\n"

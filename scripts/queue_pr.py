@@ -692,8 +692,8 @@ LEGACY_HOLD_PATTERNS = (
 _HOLD_CLAUSE_BREAK = re.compile(r"[.;!?—–()]|\b(?:but|however|though|although|yet)\b",
                                 re.IGNORECASE)
 _NEGATED_HOLD_PREFIX = re.compile(
-    r"(?:^|[\s,(])(?:no\s+longer|no\s+need\s+to|need\s+not|no\s+reason\s+to|not|no|never|"
-    r"don['’]t|do\s+not|didn['’]t|did\s+not|doesn['’]t|does\s+not|"
+    r"(?:^|[\s,(])(?:no\s+longer|no\s+need\s+to|need\s+not|no(?:t\s+a)?\s+reason\s+to|"
+    r"not|no|never|don['’]t|do\s+not|didn['’]t|did\s+not|doesn['’]t|does\s+not|"
     r"shouldn['’]t|should\s+not|wouldn['’]t|would\s+not|isn['’]t|aren['’]t|wasn['’]t|"
     r"weren['’]t|won['’]t|will\s+not|can['’]t|cannot|thanks\s+for)\s*$",
     re.IGNORECASE,
