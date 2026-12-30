@@ -42,7 +42,7 @@ executable scheduler.
 * `PushRelabel.State`, `PushRelabel.Op`, `PushRelabel.init`, `State.apply`, `State.Admissible`,
   `State.run`, `State.IsRun`, `State.IsSatPush`.
 * `State.numRelabels`, `State.numSatPushes`, `State.numNonsatPushes`, `PushRelabel.maxOps`.
-* `State.selectOp`, `State.loop`, `pushRelabelWith`, `pushRelabel`.
+* `State.selectOp`, `State.loop`, `pushRelabelWith`, `pushRelabel`, `pushRelabelImpl`.
 
 ## Main results
 
@@ -63,6 +63,8 @@ executable scheduler.
 * `pushRelabelWith_correct`, `pushRelabel_correct`: the executable returns a maximum flow and a
   minimum cut of equal value after a run of at most `maxOps N` operations ([CLRS2009], Theorems
   26.18 and 26.24).
+* `pushRelabel_eq_pushRelabelImpl`: unconditional `@[csimp]` refinement equating `pushRelabel` with
+  its incremental `Vector`-backed backend `pushRelabelImpl`.
 
 ## Limitations
 
@@ -805,6 +807,242 @@ theorem pushRelabel_correct {n : ℕ} {N : Network (Fin n)} (hst : N.s ≠ N.t) 
       (pushRelabel N).flow.value = (N.cutCapacity (pushRelabel N).cut : ℤ) ∧
       (PushRelabel.init N).IsRun (pushRelabel N).ops ∧ (pushRelabel N).ops.length ≤ maxOps N :=
   pushRelabelWith_correct List.mem_finRange tabulate_eq hst
+
+/-! #### Incremental `Vector`-backed compiler backend -/
+
+/-- Incremental execution state for `pushRelabelImpl` on `Fin n`. -/
+private structure PRState (n : ℕ) where
+  /-- Current `n` by `n` arc flow matrix, updated in place on push. -/
+  flow : Vector (Vector ℕ n) n
+  /-- Cached vertex excess `e(v)`, updated in place on push. -/
+  excess : Vector ℤ n
+  /-- Current vertex heights, updated in place on relabel. -/
+  height : Vector ℕ n
+  /-- Reversed log of operations applied so far. -/
+  revOps : List (Op (Fin n))
+
+/-- Representation invariant relating `PRState` to `PushRelabel.State`. -/
+private structure PRInv {n : ℕ} {N : Network (Fin n)} (cap : Vector (Vector ℕ n) n)
+    (st : PRState n) (σ : State N) : Prop where
+  cap_eq : ∀ u v : Fin n, cap[u.val][v.val] = N.cap u v
+  flow_eq : ∀ u v : Fin n, st.flow[u.val][v.val] = σ.flow u v
+  excess_eq : ∀ v : Fin n, st.excess[v.val] = σ.flow.excess v
+  height_eq : ∀ v : Fin n, st.height[v.val] = σ.height v
+
+@[inline] private def prResCap {n : ℕ} (capU flowU : Vector ℕ n) (flow : Vector (Vector ℕ n) n)
+    (u v : Fin n) : ℕ :=
+  (capU[v.val] - flowU[v.val]) + flow[v.val][u.val]
+
+@[inline] private def prRelabelStep {n : ℕ} (capU flowU : Vector ℕ n)
+    (flow : Vector (Vector ℕ n) n) (height : Vector ℕ n) (u : Fin n)
+    (acc : Option ℕ) (v : Fin n) : Option ℕ :=
+  if 0 < prResCap capU flowU flow u v then
+    let hv := height[v.val]
+    match acc with
+    | none => some hv
+    | some b => some (min b hv)
+  else acc
+
+@[inline] private def prRelabelHeight {n : ℕ} (capU flowU : Vector ℕ n)
+    (flow : Vector (Vector ℕ n) n) (height : Vector ℕ n) (u : Fin n) : ℕ :=
+  match Fin.foldl n (prRelabelStep capU flowU flow height u) none with
+  | some b => b + 1
+  | none => height[u.val]
+
+private theorem prRelabelHeight_eq {n : ℕ} {N : Network (Fin n)}
+    {cap : Vector (Vector ℕ n) n} {st : PRState n} {σ : State N}
+    (hinv : PRInv cap st σ) (u : Fin n) :
+    prRelabelHeight cap[u.val] st.flow[u.val] st.flow st.height u =
+      σ.flow.relabelHeight σ.height u := by
+  let step := prRelabelStep cap[u.val] st.flow[u.val] st.flow st.height u
+  let toWT : Option ℕ → WithTop ℕ := (Option.elim · ⊤ WithTop.some)
+  have hfold (l : List (Fin n)) (acc : Option ℕ) :
+      toWT (l.foldl step acc) =
+        toWT acc ⊓ (l.toFinset.filter (0 < σ.flow.resCap u ·)).inf (WithTop.some ∘ σ.height) := by
+    induction l generalizing acc with
+    | nil => simp
+    | cons _ _ ih => cases acc <;> simp only [List.foldl_cons, ih, step, toWT, prRelabelStep,
+        prResCap, Preflow.resCap, hinv.cap_eq, hinv.flow_eq, hinv.height_eq, List.toFinset_cons,
+        Finset.filter_insert] <;> split_ifs <;> simp [inf_assoc]
+  have hfin : toWT (Fin.foldl n step none) = (σ.flow.resNbrs u).inf (WithTop.some ∘ σ.height) := by
+    simpa [toWT, Fin.foldl_eq_finRange_foldl, List.toFinset_finRange, Preflow.resNbrs] using
+      hfold (List.finRange n) none
+  unfold prRelabelHeight Preflow.relabelHeight
+  split_ifs with hne
+  · rw [← Finset.coe_inf' hne] at hfin
+    cases hres : Fin.foldl n step none <;> simp_all [toWT, -Finset.coe_inf']
+  · rw [Finset.not_nonempty_iff_eq_empty.mp hne, Finset.inf_empty] at hfin
+    cases hres : Fin.foldl n step none <;> simp_all [toWT, hinv.height_eq]
+
+@[inline] private def prCap {n : ℕ} (N : Network (Fin n)) : Vector (Vector ℕ n) n :=
+  let verts := Vector.finRange n
+  verts.map fun u => verts.map fun v => N.cap u v
+
+private def prInit {n : ℕ} (N : Network (Fin n)) (cap : Vector (Vector ℕ n) n) : PRState n :=
+  let sRow := cap[N.s.val]
+  let flow : Vector (Vector ℕ n) n :=
+    vset (Vector.replicate n (Vector.replicate n 0)) N.s sRow
+  let excess : Vector ℤ n :=
+    vset (sRow.map Int.ofNat) N.s (Int.ofNat sRow[N.s.val] - (sRow.sum : ℤ))
+  let height : Vector ℕ n := vset (Vector.replicate n 0) N.s n
+  ⟨flow, excess, height, []⟩
+
+private theorem prInit_inv {n : ℕ} (N : Network (Fin n)) :
+    PRInv (prCap N) (prInit N (prCap N)) (PushRelabel.init N) := by
+  have hcap : ∀ u v : Fin n, (prCap N)[u.val][v.val] = N.cap u v := fun _ _ => by simp [prCap]
+  have hsum : ((prCap N)[N.s.val].sum : ℤ) = ∑ w : Fin n, (N.cap N.s w : ℤ) := by
+    rw [← Vector.sum_toList, show (prCap N)[N.s.val].toList = (List.finRange n).map (N.cap N.s) from
+        List.ext_getElem (by simp) fun i hi _ => by simpa using hcap N.s ⟨i, by simpa using hi⟩,
+      ← List.sum_toFinset _ (List.nodup_finRange n), List.toFinset_finRange]
+    exact Finset.induction_on (s := Finset.univ) (by simp) (fun _ _ ha ih => by simp [ha, ih])
+  refine ⟨hcap,
+    fun u v => by grind [prInit, vset, PushRelabel.init, Preflow.initial, Fin.val_inj],
+    fun v => by by_cases hv : v = N.s <;> simp [hv, prInit, vset, Vector.getElem_map, hsum,
+      PushRelabel.init, Preflow.initial, Preflow.excess, Int.ofNat_eq_natCast, hcap,
+      Fin.val_inj, eq_comm],
+    fun v => by simp [prInit, vset, Vector.getElem_set, PushRelabel.init, Preflow.initialHeight,
+      Fin.val_inj, eq_comm]⟩
+
+@[inline] private def prPushFlow {n : ℕ} (flow : Vector (Vector ℕ n) n) (u v : Fin n)
+    (fuv fvu δ cancel : ℕ) : Vector (Vector ℕ n) n :=
+  let flow₁ := flow.modify u.val fun row => row.set v.val (fuv + (δ - cancel)) v.isLt
+  if cancel == 0 then flow₁
+  else flow₁.modify v.val fun row => row.set u.val (fvu - cancel) u.isLt
+
+private def prLoop {n : ℕ} (s t : Fin n) (cap : Vector (Vector ℕ n) n) :
+    ℕ → PRState n → PRState n
+  | 0, st => st
+  | fuel + 1, ⟨flow, excess, height, revOps⟩ =>
+    match Fin.find? fun u => u != s && u != t && decide (0 < excess[u.val]) with
+    | none => ⟨flow, excess, height, revOps⟩
+    | some u =>
+      let capU := cap[u.val]
+      let flowU := flow[u.val]
+      let hu := height[u.val]
+      match Fin.find? fun v =>
+          decide (0 < prResCap capU flowU flow u v ∧ hu = height[v.val] + 1) with
+      | some v =>
+        let fuv := flowU[v.val]
+        let fvu := flow[v.val][u.val]
+        let rc := (capU[v.val] - fuv) + fvu
+        let exu := excess[u.val]
+        let exv := excess[v.val]
+        let δ := min exu.toNat rc
+        let cancel := min δ fvu
+        let flow' := prPushFlow flow u v fuv fvu δ cancel
+        let excess' := vset (vset excess u (exu - (δ : ℤ))) v (exv + (δ : ℤ))
+        prLoop s t cap fuel ⟨flow', excess', height, .push u v :: revOps⟩
+      | none =>
+        let newH := prRelabelHeight capU flowU flow height u
+        let height' := vset height u newH
+        prLoop s t cap fuel ⟨flow, excess, height', .relabel u :: revOps⟩
+
+private theorem prLoop_spec {n : ℕ} {N : Network (Fin n)} {cap : Vector (Vector ℕ n) n} :
+    ∀ (fuel : ℕ) (st : PRState n) (σ : State N), PRInv cap st σ →
+      let st' := prLoop N.s N.t cap fuel st
+      let r := σ.loop (List.finRange n) tabulate fuel
+      PRInv cap st' r.2 ∧ st'.revOps = r.1.reverse ++ st.revOps
+  | 0, _, _, hinv => ⟨hinv, rfl⟩
+  | fuel + 1, ⟨flow, excess, height, revOps⟩, σ, hinv => by
+    simp only [prLoop, State.loop, State.selectOp, Fin.find?_eq_find?_finRange,
+      show ∀ u : Fin n, (u != N.s && u != N.t && decide (0 < excess[u.val])) =
+        decide (σ.flow.IsActive u) from fun u => by grind [Preflow.IsActive, hinv.excess_eq]]
+    cases (List.finRange n).find? fun u => decide (σ.flow.IsActive u) with
+    | none => exact ⟨hinv, rfl⟩
+    | some u =>
+      simp only [show ∀ v, prResCap cap[u.val] flow[u.val] flow u v = σ.flow.resCap u v from
+        fun v => by simp [prResCap, Preflow.resCap, hinv.cap_eq, hinv.flow_eq], hinv.height_eq]
+      cases hfindV : (List.finRange n).find? fun v =>
+          decide (0 < σ.flow.resCap u v ∧ σ.height u = σ.height v + 1) with
+      | some v =>
+        have huv : u ≠ v := fun h => by grind [List.find?_some hfindV]
+        simp only [tabulate_eq, List.reverse_cons, List.append_assoc, List.singleton_append]
+        refine prLoop_spec fuel _ (σ.apply (.push u v))
+          ⟨hinv.cap_eq, fun x y => ?_, fun x => ?_, hinv.height_eq⟩
+        · simp +zetaHave only [prPushFlow,
+            apply_ite (fun m : Vector (Vector ℕ n) n => m[x.val][y.val]), Vector.getElem_modify,
+            State.apply_push_flow, Preflow.push, Preflow.pushFun, Preflow.pushAmount,
+            Preflow.resCap, hinv.cap_eq, hinv.flow_eq, hinv.excess_eq]
+          by_cases hxu : u.val = x.val <;> by_cases hxv : v.val = x.val <;>
+            simp only [hxu, hxv, ↓reduceIte] <;> grind [Fin.val_inj, hinv.flow_eq]
+        · grind [vset, Fin.val_inj, State.apply_push_flow, Preflow.excess_push, Preflow.pushAmount,
+            Preflow.resCap, hinv.cap_eq, hinv.flow_eq, hinv.excess_eq]
+      | none =>
+        simp only [tabulate_eq, List.reverse_cons, List.append_assoc, List.singleton_append]
+        exact prLoop_spec fuel _ (σ.apply (.relabel u)) ⟨hinv.cap_eq, hinv.flow_eq, hinv.excess_eq,
+          fun x => by simp [vset, Vector.getElem_set, State.apply_relabel_height, Preflow.relabel,
+            Function.update_apply, prRelabelHeight_eq hinv, hinv.height_eq, Fin.val_inj, eq_comm]⟩
+
+private def prFuel (n : ℕ) : ℕ :=
+  2 * ((n - 2) * (2 * n - 1)) + 2 * n * (n * (n * (n - 1))) + 1
+
+private theorem loop_eq_of_lt_fuel {V : Type*} [Fintype V] [DecidableEq V] {N : Network V}
+    {vs : List V} {norm : State N → State N} :
+    ∀ {f₁ f₂ : ℕ} {σ : State N}, (σ.loop vs norm f₁).1.length < f₁ → f₁ ≤ f₂ →
+      σ.loop vs norm f₁ = σ.loop vs norm f₂
+  | 0, _, _, hlt, _ => absurd hlt (Nat.not_lt_zero _)
+  | _ + 1, 0, _, _, hle => absurd hle (Nat.not_succ_le_zero _)
+  | _ + 1, _ + 1, σ, hlt, hle => by
+    unfold State.loop at hlt ⊢
+    cases h : σ.selectOp vs with
+    | none => rfl
+    | some o => simpa [h] using congrArg (fun r : List (Op V) × State N => (o :: r.1, r.2))
+                  (loop_eq_of_lt_fuel (by simpa [h] using hlt) (Nat.le_of_succ_le_succ hle))
+
+private theorem prLoop_final {n : ℕ} (N : Network (Fin n)) (hst : N.s ≠ N.t) :
+    let st := prLoop N.s N.t (prCap N) (prFuel n) (prInit N (prCap N))
+    let r := (PushRelabel.init N).loop (List.finRange n) tabulate (maxOps N + 1)
+    PRInv (prCap N) st r.2 ∧ st.revOps.reverse = r.1 ∧
+      ∀ v, v ≠ N.s → v ≠ N.t → r.2.flow.excess v = 0 := by
+  have hle : maxOps N + 1 ≤ prFuel n := by
+    have := N.card_symArcs_le_mul_pred
+    simp only [maxOps, prFuel, Fintype.card_fin] at this ⊢
+    gcongr
+  obtain ⟨_, hrun, hterm⟩ := State.loop_spec List.mem_finRange tabulate_eq (maxOps N + 1)
+    (PushRelabel.init N) (inv_init hst)
+  have hlt := Nat.lt_succ_of_le (length_le hst hrun)
+  obtain ⟨hinv, hops⟩ := prLoop_spec (prFuel n) _ _ (prInit_inv N)
+  rw [← loop_eq_of_lt_fuel hlt hle] at hinv hops
+  exact ⟨hinv, by simpa [prInit] using congrArg List.reverse hops,
+    excess_eq_zero_of_forall_not_isActive _ (hterm hlt)⟩
+
+/-- Incremental `Vector`-backed compiler backend for `pushRelabel` on `Fin n`: materializes `N.cap`
+once (`O(n^2)` evaluations), then maintains flow, excess, height, and reversed operation log in
+place with `O(n)` array/integer operations per push or relabel step (separate from the total number
+of push-relabel steps bounded by `maxOps N`, caller-supplied `N.cap` cost, and arbitrary-precision
+`ℕ`/`ℤ` arithmetic bit-lengths). -/
+def pushRelabelImpl {n : ℕ} (N : Network (Fin n)) : PushRelabelOutput N :=
+  if hst : N.s = N.t then ⟨[], Flow.zero N, ∅⟩ else
+    let cap := prCap N
+    let st := prLoop N.s N.t cap (prFuel n) (prInit N cap)
+    have hfin := prLoop_final N hst
+    let rFlow :=
+      ((PushRelabel.init N).loop (List.finRange n) tabulate (maxOps N + 1)).2.flow.toFlow hfin.2.2
+    let flow : N.Flow :=
+      { toFun := fun u v => st.flow[u.val][v.val]
+        le_cap := fun u v =>
+          (hfin.1.flow_eq u v).symm ▸
+            ((PushRelabel.init N).loop (List.finRange n) tabulate (maxOps N + 1)).2.flow.le_cap u v
+        conserve := fun v hs ht =>
+          Eq.subst (motive := fun g : Fin n → Fin n → ℕ => (∑ u, g u v) = ∑ w, g v w)
+            (funext fun u => funext fun w => (hfin.1.flow_eq u w).symm)
+            (rFlow.conserve v hs ht) }
+    let hFn := vget st.height
+    let g := gapLevel hFn
+    ⟨st.revOps.reverse, flow, gapCutOfLevel g hFn⟩
+
+/-- Unconditional `@[csimp]` refinement equating `pushRelabel` with its incremental `Vector`-backed
+backend `pushRelabelImpl`. -/
+@[csimp] theorem pushRelabel_eq_pushRelabelImpl : @pushRelabel = @pushRelabelImpl := by
+  funext n N
+  unfold pushRelabel pushRelabelWith pushRelabelImpl
+  split_ifs with hst
+  · rfl
+  · obtain ⟨hinv, hops, hz⟩ := prLoop_final N hst
+    simp only [PushRelabelOutput.ofState, dite_eq_left hz]
+    exact (PushRelabelOutput.mk.injEq ..).mpr ⟨hops.symm,
+      Flow.ext (funext fun u => funext fun v => (hinv.flow_eq u v).symm),
+      congrArg gapCut (funext fun v => (hinv.height_eq v).symm)⟩
 
 end Executable
 
