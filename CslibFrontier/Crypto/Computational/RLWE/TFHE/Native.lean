@@ -88,8 +88,10 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccWithResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateAccResidues_eq`,
   `Cslib.Crypto.RLWE.TFHE.blindRotateResidues_eq`,
-  `Cslib.Crypto.RLWE.TFHE.pbsResidues_eq`:
-  exact agreement with the algebraic TFHE operations on canonical residue projections.
+  `Cslib.Crypto.RLWE.TFHE.pbsResidues_eq`,
+  `Cslib.Crypto.RLWE.TFHE.pbsResidues_q_zero`:
+  exact agreement with the algebraic TFHE operations on canonical residue projections, and `q = 0`
+  zero-ciphertext collapse of `pbsResidues`.
 * `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweAddResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweSubResidues`,
   `Cslib.Crypto.RLWE.TFHE.computableInPolyTime_lweNegResidues`,
@@ -605,6 +607,21 @@ theorem pbsResidues_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] [NeZero q] (b_g b_ks 
   dsimp only
   rw [lweModSwitchResidues_eq, hlen, lweCtResidues, blindRotateResidues_eq,
     sampleExtractResidues_eq, lweKeySwitchResidues_eq, pbs_eq]
+
+/-- At modulus `q = 0`, `pbsResidues` collapses to the zero ciphertext of length `ct.1.length`. -/
+theorem pbsResidues_q_zero (d b_g b_ks ℓ ℓ_ks : ℕ)
+    (bk : List (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)))
+    (ksk : List (List (List ℕ × ℕ))) (lut : List ℕ) (ct : List ℕ × ℕ) :
+    pbsResidues d 0 b_g b_ks ℓ ℓ_ks bk ksk lut ct = (List.replicate ct.1.length 0, 0) := by
+  have hba : blindRotateResidues d 0 b_g ℓ bk
+      (lweModSwitchResidues 0 (2 * d) ct).1 (lweModSwitchResidues 0 (2 * d) ct).2 lut =
+      ([], []) := by
+    simp [blindRotateResidues, blindRotateAccResidues, blindRotateAccWithResidues]
+  have hse : sampleExtractResidues d 0 ([], []) = (List.replicate d 0, 0) := by
+    simp [sampleExtractResidues, sampleExtractAtResidues]
+  rw [pbsResidues]
+  dsimp only
+  rw [hba, hse, lweKeySwitchResidues_zero_ct]
 
 /-! ### 4. Uniform Polynomial-Time Turing Machine Witnesses -/
 

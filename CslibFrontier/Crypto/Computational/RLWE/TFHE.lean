@@ -109,7 +109,8 @@ primary-source internal PDF section/theorem locators, or `register_result` entri
   `≤ (1 + BitString.weight s_in) / 2`.
 * `Cslib.Crypto.RLWE.TFHE.exists_offset_mod_eq`,
   `Cslib.Crypto.RLWE.TFHE.exists_abs_scaled_div_sub_le_of_dvd`,
-  `Cslib.Crypto.RLWE.TFHE.phase_pbs`, `Cslib.Crypto.RLWE.TFHE.pbs_correct`,
+  `Cslib.Crypto.RLWE.TFHE.phase_pbs`, `Cslib.Crypto.RLWE.TFHE.pbs_zero_lut_eq`,
+  `Cslib.Crypto.RLWE.TFHE.pbs_correct`,
   `Cslib.Crypto.RLWE.TFHE.pbs_correct_of_scaled`, `Cslib.Crypto.RLWE.TFHE.pbs_decode_correct`:
   wrapped mod-`M` rational-to-integer offset lemma, `B ∣ d` rescaling tolerance lemma, end-to-end
   programmable bootstrapping correctness, input-independent output noise bound, and rounded
@@ -740,6 +741,23 @@ theorem pbs_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks : ℕ)
       lweKeySwitch b_ks ksk (sampleExtract (blindRotate b_g bk (lweModSwitch (2 * d) ct_in).mask
         (lweModSwitch (2 * d) ct_in).body (testPoly f))) := by
   rfl
+
+/-- `pbs` collapses to the zero ciphertext whenever the test lookup table is identically zero. -/
+theorem pbs_zero_lut_eq {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks : ℕ)
+    (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (ct_in : LWECiphertext n q) :
+    pbs b_g b_ks bk ksk (fun _ => 0) ct_in = ⟨0, 0⟩ := by
+  have htv : testPoly (fun _ : ZMod (2 * d) => (0 : ZMod q)) = 0 :=
+    Negacyclic.ext (funext fun _ => by simp [coeffs_testPoly])
+  have hacc : blindRotate b_g bk (lweModSwitch (2 * d) ct_in).mask
+      (lweModSwitch (2 * d) ct_in).body 0 =
+      blindRotateAcc b_g bk (lweModSwitch (2 * d) ct_in).mask
+        (lweModSwitch (2 * d) ct_in).body ⟨0, 0⟩ := by
+    rw [blindRotate_eq, blindRotateAcc_eq]
+    simp [Ciphertext.mulConst]
+  rw [pbs_eq, htv, hacc, blindRotateAcc_zero]
+  ext i <;> simp [sampleExtract_mask, sampleExtract_body, lweKeySwitch_mask, lweKeySwitch_body,
+    Radix.digit_eq_div_pow_mod]
 
 /-- Input-independent worst-case output noise bound of `pbs`:
 `n * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw) + d * ℓ_ks * (2 ^ b_ks - 1) * B_lweks`. -/
