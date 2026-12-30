@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Computational.IndexedSignature
 public import CslibFrontier.Crypto.Computational.MerkleTree.Binding
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder
 public import CslibFrontier.Languages.Probabilistic.Repeat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -34,8 +33,10 @@ scheme on `n`-bit messages, and a keyed hash `H` with `n`-bit digests under `n`-
 * signing `msg` at leaf `u` signs the digest `H k msg` with the one-time key of leaf `u`
   (hash-and-sign, [BonehShoup2023], Section 13.2), and attaches the verification key and the
   authentication path;
-* verification checks the opening of leaf `u` with `merkleVerify`, which fixes the path length to
-  `depth n` and checks `u < 2 ^ depth n`, and then the one-time signature on `H k msg`.
+* verification requires canonical `encProd encBits encBits` public-key framing and canonical
+  `encodeSignature` framing, checks the opening of leaf `u` with `merkleVerify` (which fixes the
+  path length to `depth k.length` and checks `u < 2 ^ depth k.length`), and then checks the
+  one-time signature on `H k msg`.
 
 The capacity is `2 ^ depth n`, required to be computable in unary in polynomial time, hence
 polynomial in `n`. Security is in `CslibFrontier.Crypto.Computational.MerkleSignature.Security`.
@@ -121,14 +122,19 @@ def signWith (k : List Bool) (keys : List (List Bool × List Bool)) (u : ℕ)
 def sign (sk : List Bool) (u : ℕ) (msg : List Bool) : ProbComp (List Bool) :=
   signWith S H (secretKeyDecoder.decode sk).1 (secretKeyDecoder.decode sk).2 u msg
 
-/-- Verify a signature on `msg` at leaf `u` under the public key `pk = (k, root)`: the attached
-verification key opens leaf `u` of the depth-`depth k.length` tree with root `root`
-(`merkleVerify`, which checks the path length and `u < 2 ^ depth k.length`), and the one-time
-signature verifies on `H k msg`. -/
+/-- Verify a signature on `msg` at leaf `u` under the public key `pk`: require canonical
+`encProd encBits encBits` framing for `pk = (k, root)` and canonical `encodeSignature` framing
+for `sig = (vk, ots, path)`, check that `vk` opens leaf `u` of the depth-`depth k.length` tree
+with root `root` (`merkleVerify`, which checks the path length, digest-length sibling labels, and
+`u < 2 ^ depth k.length`), and check the one-time signature on `H k msg`. -/
 def verify (pk : List Bool) (u : ℕ) (msg sig : List Bool) : Bool :=
   let k := undelimit pk
+  let root := dropDelimited pk
   let (vk, ots, path) := signatureDecoder.decode sig
-  merkleVerify H k (depth k.length) (dropDelimited pk) u vk path && S.verify vk (H k msg) ots
+  (encProd encBits encBits (k, root) == pk) &&
+    (encodeSignature vk ots path == sig) &&
+    merkleVerify H k (depth k.length) root u vk path &&
+    S.verify vk (H k msg) ots
 
 /-! ### Completeness -/
 
@@ -164,9 +170,9 @@ theorem verify_sign (hlen : ∀ k m, (H k m).length = k.length) (n : ℕ)
   have hopen := merkleVerify_merklePath_of_clog_eq (H := H) (k := k) (hlen k) hdepth hu
   rw [hvk] at hopen
   have hverify := S.verify_sign n _ hkey (H k msg) (by rw [hlen, hk]) ots hots_sig
-  simp only [verify, encodeSignature, signatureDecoder.decode_enc]
+  simp only [verify, encodeSignature, signatureDecoder.decode_enc, beq_self_eq_true]
   simp only [publicKey, encProd_apply, undelimit_delimit_append, dropDelimited_delimit_append,
-    encBits_apply, hk, hopen, hverify, Bool.and_self]
+    encBits_apply, beq_self_eq_true, hk, hopen, hverify, Bool.and_self]
 
 /-! ### Efficiency -/
 
@@ -220,7 +226,13 @@ theorem computableInPolyTime_verify :
   have := S.verify_polyTime
   have := computableInPolyTime_depth hcap
   have := computableInPolyTime_merkleVerify hH hlen
-  realize_ppt [verify, encIndexedSignedMessage]
+  have _ : ComputableInPolyTime (encProd encBits encBits) (encProd encBits encBits) encBits :=
+    ComputableInPolyTime.id'.encoding_comp
+  have _ : ComputableInPolyTime
+      (encProd encBits (encProd encBits (encList encBits)))
+      (encProd encBits (encProd encBits (encList encBits))) encBits :=
+    ComputableInPolyTime.id'.encoding_comp
+  realize_ppt [verify, encodeSignature, encIndexedSignedMessage]
 
 end Efficiency
 
