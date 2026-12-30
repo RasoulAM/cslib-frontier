@@ -14,8 +14,8 @@ public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
-import CslibFrontier.Probability.PMF.UniformPoint
-import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
@@ -68,9 +68,11 @@ adversary-independent two-stage overhead transfers, and explicit adversary refut
 * `Cslib.Crypto.BGWBroadcastEnc.bgwConcreteSlack_lt_one`: `bgwConcreteSlack n < 1` for `4 ≤ n`.
 * `Cslib.Crypto.BGWBroadcastEnc.polynomiallyBounded_bgwReductionSteps`,
   `Cslib.Crypto.BGWBroadcastEnc.StaticAdversary.IsPPT.exists_withinStaticControl`,
-  `Cslib.Crypto.BGWBroadcastEnc.exists_withinBDHEControl_bdheAdversary`: polynomial-boundedness of
-  the reduction schedule, two-stage profile extraction for strict-PPT `StaticAdversary P`, and
-  adversary-independent finite-control lift for `bdheAdversary P A`.
+  `Cslib.Crypto.BGWBroadcastEnc.exists_withinBDHEControl_bdheAdversary`,
+  `Cslib.Crypto.BGWBroadcastEnc.exists_withinBDHEControl_bdheSignedAdversary`:
+  polynomial-boundedness of the reduction schedule, two-stage profile extraction for strict-PPT
+  `StaticAdversary P`, and adversary-independent finite-control lifts for `bdheAdversary P A` and
+  `bdheSignedAdversary P A flip`.
 * `Cslib.Crypto.BGWBroadcastEnc.decisionBDHEHard_of_controlWithin`: recovers `DecisionBDHEHard` from
   finite-control `WithinBDHEControl` bounds.
 * `Cslib.Crypto.BGWBroadcastEnc.bgw_indistinguishableWithin_of_control`,
@@ -100,8 +102,8 @@ open scoped NNReal ENNReal
 
 /-! ### Concrete sampling slack and `< 1` regime -/
 
-/-- Concrete `sampleExp` sampling slack `9 / 2 ^ n` in the `StaticINDCPA` to Decision `ℓ`-BDHE
-reduction `advantage_bgwGame_le`. -/
+/-- Concrete `sampleExp` / `sampleNonzeroExp` sampling slack `9 / 2 ^ n` in the `StaticINDCPA` to
+Decision `ℓ`-BDHE reduction `advantage_bgwGame_le_max_signed`. -/
 @[expose] noncomputable def bgwConcreteSlack (n : ℕ) : ℝ≥0 :=
   (9 : ℝ≥0) / (2 : ℝ≥0) ^ n
 
@@ -138,11 +140,11 @@ Decision `ℓ`-BDHE step schedule under glue overheads `(c, d)`. -/
 @[expose] def bgwReductionSteps (c d : ℕ) (tChoose tGuess : ℕ → ℕ) : ℕ → ℕ :=
   seqTime
     (seqTime (fun k => 2 * gluePoly c d k) (Encryption.twoStageStep1 c d tChoose))
-    (Encryption.twoStageStep1 c d tGuess)
+    (keepPrepPostSteps c d tGuess)
 
-/-- Adversary-independent `ControlProfile` obtained by running `bdheAdversary P A` on any
-`StaticAdversary P` satisfying `WithinStaticControl P n B A`, with fixed machine overheads
-`(kGlue, sGlue, c, d)`. -/
+/-- Adversary-independent `ControlProfile` obtained by running `bdheAdversary P A` or
+`bdheSignedAdversary P A flip` on any `StaticAdversary P` satisfying `WithinStaticControl P n B A`,
+with fixed machine overheads `(kGlue, sGlue, c, d)`. -/
 @[expose] def bgwReductionControlProfile (kGlue sGlue c d : ℕ)
     (B : Encryption.StageControlProfile) : ControlProfile where
   tapes := B.choose.tapes + B.guess.tapes + kGlue
@@ -153,20 +155,23 @@ Decision `ℓ`-BDHE step schedule under glue overheads `(c, d)`. -/
 are. -/
 theorem polynomiallyBounded_bgwReductionSteps (c d : ℕ) {tChoose tGuess : ℕ → ℕ}
     (ht₁ : PolynomiallyBounded tChoose) (ht₂ : PolynomiallyBounded tGuess) :
-    PolynomiallyBounded (bgwReductionSteps c d tChoose tGuess) := by
-  have hg := polynomiallyBounded_gluePoly c d
-  have hpoly1 : ∀ {t : ℕ → ℕ}, PolynomiallyBounded t →
-      PolynomiallyBounded (Encryption.twoStageStep1 c d t) := fun {t} ht => by
-    have hmul : PolynomiallyBounded fun m => 3 * gluePoly c d m := by
-      simpa only [show (fun m => 3 * gluePoly c d m) =
-          fun m => gluePoly c d m + (gluePoly c d m + gluePoly c d m) by funext m; ring] using
-        hg.add (hg.add hg)
-    exact (hmul.add ((polynomiallyBounded_stepEnvelope ht).comp hg)).add
-      (PolynomiallyBounded.const 4)
-  have h2g : PolynomiallyBounded fun k => 2 * gluePoly c d k := by
-    simpa only [two_mul] using hg.add hg
-  exact polynomiallyBounded_seqTime
-    (polynomiallyBounded_seqTime h2g (hpoly1 ht₁)) (hpoly1 ht₂)
+    PolynomiallyBounded (bgwReductionSteps c d tChoose tGuess) :=
+  polynomiallyBounded_seqTime
+    (polynomiallyBounded_seqTime
+      ((PolynomiallyBounded.const 2).mul (polynomiallyBounded_gluePoly c d))
+      (Encryption.polynomiallyBounded_twoStageStep1 ht₁))
+    (polynomiallyBounded_keepPrepPostSteps ht₂)
+
+private theorem bgwReductionSteps_le {c d c' d' : ℕ} {tChoose tGuess : ℕ → ℕ}
+    (hc : c ≤ c') (hd : d ≤ d') (m : ℕ) :
+    bgwReductionSteps c d tChoose tGuess m ≤ bgwReductionSteps c' d' tChoose tGuess m :=
+  seqTime_le
+    (fun k => seqTime_le
+      (fun _ => Nat.mul_le_mul_left 2 (gluePoly_mono hc hd le_rfl))
+      (fun r => Encryption.twoStageStep1_le hc hd (fun _ => le_rfl) r)
+      (Encryption.twoStageStep1_mono c' d' tChoose) k)
+    (fun k => keepPrepPostSteps_le hc hd (fun _ => le_rfl) k)
+    (keepPrepPostSteps_mono c' d' tGuess) m
 
 /-- Every uniform strict-PPT `StaticAdversary P` admits a single `Encryption.StageControlProfile`
 with polynomially bounded stage schedules witnessing `WithinStaticControl P n B A` for all `n`. -/
@@ -179,54 +184,104 @@ theorem StaticAdversary.IsPPT.exists_withinStaticControl {P : PairingGroupFamily
   obtain ⟨B₂, hB₂, hw₂⟩ := exists_withinControlProfile_of_isPPTOn hA.2
   exact ⟨⟨B₁, B₂⟩, hB₁, hB₂, fun n => ⟨hw₁ n, hw₂ n⟩⟩
 
-private abbrev encBGWStage3 (P : PairingGroupFamily) {State : Type}
-    (encState : State ↪ List Bool) :=
-  encProd (encProd (encProd encUnary (encBDHEInput P)) encNat) (encProd encBits encState)
+private abbrev encBGWStage3Of (P : PairingGroupFamily) {Γ State : Type}
+    (encΓ : Γ ↪ List Bool) (encState : State ↪ List Bool) :=
+  encProd (encProd (encProd encUnary (encBDHEInput P)) encΓ) (encProd encBits encState)
 
-private noncomputable def bdhePrepDistinguish (P : PairingGroupFamily) (State : Type)
-    (p : ((ℕ × BDHEInput P) × ℕ) × (List Bool × State)) : DistinguishInput P State :=
-  let (pkSim, keysSim, hdrSim) := bdheSimTuple P p.1.1.2 p.2.1 p.1.2
+private noncomputable def bgwPrepDistinguishOf (P : PairingGroupFamily) {Γ : Type}
+    (sim : ((ℕ × BDHEInput P) × Γ) × List Bool →
+      PublicKey P × List (List Bool) × HeaderWord)
+    (State : Type) (p : ((ℕ × BDHEInput P) × Γ) × (List Bool × State)) :
+    DistinguishInput P State :=
+  let (pkSim, keysSim, hdrSim) := sim (p.1, p.2.1)
   ⟨p.1.1.1, pkSim, keysSim, hdrSim, p.1.1.2.candWord, p.2.2⟩
 
 attribute [local fun_prop] computableInPolyTime_bdheSimTuple
 
-private theorem exists_bdheStage3_controlTime (P : PairingGroupFamily) :
-    ∃ t₃ s₃ c₃ d₃ : ℕ, 1 ≤ c₃ ∧ 1 ≤ d₃ ∧
-      ∀ (Bguess : ControlProfile) (A : StaticAdversary P) (n : ℕ),
-        WithinControlProfile (encDistinguishInput P A.encState) encBool n Bguess A.distinguish →
-        ComputesInControlTimeOn (encBGWStage3 P A.encState) encBool
-          (Bguess.tapes + t₃ + 2) (s₃ + Bguess.states + compOverheadStates)
-          (fun p => Encryption.twoStageStep1 c₃ d₃ Bguess.profile
-            (encBGWStage3 P A.encState p).length)
-          fun p => pure (bdhePrepDistinguish P A.State p) >>= A.distinguish := by
-  have hpoly : ComputableInPolyTime (bdhePrepDistinguish P (List Bool))
-      (encBGWStage3 P encBits) (encDistinguishInput P encBits) := by
-    realize_ppt [bdhePrepDistinguish]
-  obtain ⟨t₃, s₃, c₃, d₃, hc₃, hd₃, hPureBits⟩ := exists_pure_controlTime hpoly
-  refine ⟨t₃, s₃, c₃, d₃, hc₃, hd₃, fun Bguess A _ hGuess => ?_⟩
-  let toBits : ((ℕ × BDHEInput P) × ℕ) × (List Bool × A.State) →
-      ((ℕ × BDHEInput P) × ℕ) × (List Bool × List Bool) :=
-    fun p => (p.1, (p.2.1, A.encState p.2.2))
-  have hPure : ComputesInControlTimeOn (encBGWStage3 P A.encState)
-      (encDistinguishInput P A.encState) t₃ s₃
-      (fun p => gluePoly c₃ d₃ (encBGWStage3 P A.encState p).length)
-      fun p => pure (bdhePrepDistinguish P A.State p) := by
+private theorem exists_bgwControl_of_sample_sim (P : PairingGroupFamily) {Γ : Type}
+    {encΓ : Γ ↪ List Bool}
+    {samp : ℕ × BDHEInput P → ProbComp Γ}
+    {sim : ((ℕ × BDHEInput P) × Γ) × List Bool →
+      PublicKey P × List (List Bool) × HeaderWord}
+    {flags : ℕ × BDHEInput P → Bool × Bool}
+    {post : (Bool × Bool) × Bool → Bool}
+    (hsamp : IsPPTOn (encProd encUnary (encBDHEInput P)) encΓ samp)
+    (hsim : ComputableInPolyTime sim
+      (encProd (encProd (encProd encUnary (encBDHEInput P)) encΓ) encBits)
+      (encProd (encPublicKey P) (encProd (encList encBits) encHeaderWord)))
+    (hflags : ComputableInPolyTime flags (encProd encUnary (encBDHEInput P))
+      (encProd encBool encBool))
+    (hpost : ComputableInPolyTime post (encProd (encProd encBool encBool) encBool) encBool) :
+    ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∀ (n : ℕ) (B : Encryption.StageControlProfile) (A : StaticAdversary P),
+        WithinStaticControl P n B A →
+        WithinBDHEControl P n (bgwReductionControlProfile kGlue sGlue c d B)
+          (fun n inp => do
+            let g ← samp (n, inp)
+            let (S, st) ← A.choose n inp.desc
+            let (pkSim, keysSim, hdrSim) := sim (((n, inp), g), S)
+            let b ← A.distinguish ⟨n, pkSim, keysSim, hdrSim, inp.candWord, st⟩
+            pure (post (flags (n, inp), b))) := by
+  let encXG := encProd (encProd encUnary (encBDHEInput P)) encΓ
+  obtain ⟨t₁, s₁, c₁, d₁, _, _, hS1⟩ := exists_keep_ppt_controlTime hsamp
+  obtain ⟨tp₂, sp₂, cp₂, dp₂, _, _, hPrep₂⟩ := exists_prepare_controlTime
+    (input := encXG) (middle := encProd encUnary P.G₀.encDesc)
+    (prepare := fun xg : (ℕ × BDHEInput P) × Γ => (xg.1.1, xg.1.2.desc)) (by realize_ppt)
+  obtain ⟨tk₂, sk₂, ck₂, dk₂, _, _, hKeep₂⟩ :=
+    exists_keep_controlTime (input := encXG) (keepEnc := encXG) (keep := id) (by realize_ppt)
+  obtain ⟨tp₃, sp₃, cp₃, dp₃, _, _, hPureBits⟩ := exists_pure_controlTime
+    (f := bgwPrepDistinguishOf P sim (List Bool)) (input := encBGWStage3Of P encΓ encBits)
+    (output := encDistinguishInput P encBits) (by realize_ppt [bgwPrepDistinguishOf])
+  obtain ⟨tk₃, sk₃, ck₃, dk₃, _, _, hKeep₃⟩ := exists_keep_controlTime_of_enc
+    (enc₀ := encBGWStage3Of P encΓ encBits) (keepEnc := encProd encBool encBool)
+    (keep₀ := fun p : ((ℕ × BDHEInput P) × Γ) × List Bool × List Bool => flags p.1.1)
+    (by realize_ppt)
+  obtain ⟨tPost, sPost, cPost, dPost, _, _, hPostCT⟩ := exists_pure_controlTime hpost
+  let c := c₁ + cp₂ + ck₂ + cp₃ + ck₃ + cPost
+  let d := d₁ + dp₂ + dk₂ + dp₃ + dk₃ + dPost
+  refine ⟨tPost + tk₃ + tp₃ + tk₂ + tp₂ + t₁ + 10,
+    s₁ + sk₂ + sp₂ + sk₃ + sp₃ + sPost + 5 * compOverheadStates, c, d,
+    by omega, by omega, fun n B A hA => ?_⟩
+  let enc3 := encBGWStage3Of P encΓ A.encState
+  let toBits (p : ((ℕ × BDHEInput P) × Γ) × List Bool × A.State) := (p.1, (p.2.1, A.encState p.2.2))
+  have hin (p) : enc3 p = encBGWStage3Of P encΓ encBits (toBits p) := by
+    simp only [enc3, encBGWStage3Of, toBits, encProd_apply, encBits_apply]
+  have hPure : ComputesInControlTimeOn enc3 (encDistinguishInput P A.encState) tp₃ sp₃
+      (fun p => gluePoly cp₃ dp₃ (enc3 p).length)
+      fun p => pure (bgwPrepDistinguishOf P sim A.State p) := by
     rcases hPureBits with ⟨k, S, hfin, m, hk, hs, hrun⟩
     refine ⟨k, S, hfin, m, hk, hs, fun p => ?_⟩
-    have hin : encBGWStage3 P A.encState p = encBGWStage3 P encBits (toBits p) := by
-      simp only [encBGWStage3, toBits, encProd_apply, encBits_apply]
-    have hout : encDistinguishInput P A.encState (bdhePrepDistinguish P A.State p) =
-        encDistinguishInput P encBits (bdhePrepDistinguish P (List Bool) (toBits p)) := by
-      simp only [bdhePrepDistinguish, toBits, encDistinguishInput_apply,
-        encDistinguishInputFields, encProd_apply, encBits_apply]
-    rw [hin]
-    simpa only [rhl_inline, hin, hout] using hrun (toBits p)
-  refine (hPure.bind hGuess
-    (t₂' := fun p => stepEnvelope Bguess.profile
-      (gluePoly c₃ d₃ (encBGWStage3 P A.encState p).length))
-    fun p q hq => le_stepEnvelope Bguess.profile
-      (hPure.length_le p (by simpa [ProbComp.eval_pure] using hq))).mono le_rfl le_rfl fun p => by
-    unfold Encryption.twoStageStep1; omega
+    rw [hin p]
+    simpa only [rhl_inline, hin p, show encDistinguishInput P A.encState
+      (bgwPrepDistinguishOf P sim A.State p) = encDistinguishInput P encBits
+      (bgwPrepDistinguishOf P sim (List Bool) (toBits p)) by
+      simp only [bgwPrepDistinguishOf, toBits, encDistinguishInput_apply,
+        encDistinguishInputFields, encProd_apply, encBits_apply]] using hrun (toBits p)
+  have hstep (cp dp ck dk : ℕ) (h1 : cp ≤ c) (h2 : dp ≤ d) (h3 : ck ≤ c) (h4 : dk ≤ d) (T m) :
+      gluePoly ck dk m + (2 * gluePoly cp dp m + stepEnvelope T (gluePoly cp dp m) + 4) ≤
+        3 * gluePoly c d m + stepEnvelope T (gluePoly c d m) + 4 :=
+    (Nat.add_le_add (gluePoly_mono h3 h4 le_rfl) (Nat.add_le_add_right (Nat.add_le_add
+      (Nat.mul_le_mul_left 2 (gluePoly_mono h1 h2 le_rfl))
+      (stepEnvelope_mono T (gluePoly_mono h1 h2 le_rfl))) 4)).trans_eq (by ring)
+  have h1 := hS1.mono le_rfl le_rfl
+    (t₂ := fun x => 2 * gluePoly c d (encProd encUnary (encBDHEInput P) x).length)
+    fun _ => Nat.mul_le_mul_left 2 (gluePoly_mono (by omega) (by omega) le_rfl)
+  have h2 := (hKeep₂ (hPrep₂ hA.1)).mono le_rfl le_rfl
+    (t₂ := fun xg => Encryption.twoStageStep1 c d B.choose.profile (encXG xg).length) fun xg =>
+    hstep cp₂ dp₂ ck₂ dk₂ (by omega) (by omega) (by omega) (by omega) _ (encXG xg).length
+  have h3b := (hKeep₃ hin (hPure.bind hA.2
+      (t₂' := fun p => stepEnvelope B.guess.profile (gluePoly cp₃ dp₃ (enc3 p).length))
+      fun p q hq => le_stepEnvelope B.guess.profile
+        (hPure.length_le p (by simpa [ProbComp.eval_pure] using hq)))).mono le_rfl le_rfl
+    (t₂ := fun p => keepPrepSteps c d B.guess.profile (enc3 p).length) fun p =>
+    hstep cp₃ dp₃ ck₃ dk₃ (by omega) (by omega) (by omega) (by omega) _ (enc3 p).length
+  exact (((h1.bind_seqTime (Encryption.twoStageStep1_mono c d B.choose.profile) h2).bind_seqTime
+    (keepPrepPostSteps_mono c d B.guess.profile) (h3b.bind_seqTime (gluePoly_mono_right c d)
+      (hPostCT.mono le_rfl le_rfl (t₂ := fun _ => gluePoly c d _) fun _ =>
+        gluePoly_mono (by omega) (by omega) le_rfl))).congr fun x => by
+      simp only [bgwPrepDistinguishOf, toBits, id_eq, rhl_inline]).mono
+    (show _ ≤ B.choose.tapes + B.guess.tapes + _ by omega)
+    (show _ ≤ B.choose.states + B.guess.states + _ by omega) fun _ => le_rfl
 
 /-- Recover asymptotic `DecisionBDHEHard P setup` from concrete `WithinBDHEControl` bounds that
 are negligible along every polynomially bounded user schedule `ℓ` and `ControlProfile`. -/
@@ -252,50 +307,88 @@ theorem exists_withinBDHEControl_bdheAdversary (P : PairingGroupFamily) :
         WithinStaticControl P n B A →
         WithinBDHEControl P n (bgwReductionControlProfile kGlue sGlue c d B)
           (bdheAdversary P A) := by
-  let encX := encProd encUnary (encBDHEInput P)
-  let encXR := encProd encX encNat
-  have hSamp : IsPPTOn encX encNat fun x : ℕ × BDHEInput P => P.G₀.sampleExp x.1 x.2.desc :=
-    P.G₀.isPPTOn_sampleExp (by realize_ppt) (by realize_ppt)
-  obtain ⟨t₁, s₁, c₁, d₁, hc₁, hd₁, hS1⟩ := exists_keep_ppt_controlTime hSamp
-  obtain ⟨tp₂, sp₂, cp₂, dp₂, _, _, hPrep₂⟩ := exists_prepare_controlTime
-    (input := encXR) (middle := encProd encUnary P.G₀.encDesc)
-    (prepare := fun xr : (ℕ × BDHEInput P) × ℕ => (xr.1.1, xr.1.2.desc)) (by realize_ppt)
-  obtain ⟨tk₂, sk₂, ck₂, dk₂, _, _, hKeep₂⟩ :=
-    exists_keep_controlTime (input := encXR) (keepEnc := encXR) (keep := id) (by realize_ppt)
-  obtain ⟨t₃, s₃, c₃, d₃, _, _, hS3⟩ := exists_bdheStage3_controlTime P
-  let c := max c₁ (max (max cp₂ ck₂) c₃)
-  let d := max d₁ (max (max dp₂ dk₂) d₃)
-  refine ⟨t₁ + tk₂ + tp₂ + t₃ + 8, s₁ + sk₂ + sp₂ + s₃ + 4 * compOverheadStates, c, d,
-    le_trans hc₁ (le_max_left _ _), le_trans hd₁ (le_max_left _ _), fun n B A hA => ?_⟩
-  have hg : ∀ {a b}, a ≤ c → b ≤ d → ∀ m, gluePoly a b m ≤ gluePoly c d m :=
-    fun ha hb _ => gluePoly_mono ha hb le_rfl
-  have h1 := hS1.mono le_rfl le_rfl fun x =>
-    Nat.mul_le_mul_left 2 (hg (le_max_left _ _) (le_max_left _ _) _)
-  have hgp : ∀ m, gluePoly cp₂ dp₂ m ≤ gluePoly c d m := hg
-    (le_trans (le_max_left _ _) (le_trans (le_max_left _ _) (le_max_right _ _)))
-    (le_trans (le_max_left _ _) (le_trans (le_max_left _ _) (le_max_right _ _)))
-  have h2 := (hKeep₂ (hPrep₂ hA.1)).mono le_rfl le_rfl (t₂ := fun xr =>
-    Encryption.twoStageStep1 c d B.choose.profile (encXR xr).length) fun xr => by
-    have := hg (le_trans (le_max_right _ _) (le_trans (le_max_left _ _) (le_max_right _ _)))
-      (le_trans (le_max_right _ _) (le_trans (le_max_left _ _) (le_max_right _ _)))
-      (encXR xr).length
-    have := hgp (encXR xr).length
-    have := stepEnvelope_mono B.choose.profile (hgp (encXR xr).length)
-    unfold Encryption.twoStageStep1; omega
-  have h3 := (hS3 B.guess A n hA.2).mono le_rfl le_rfl (t₂ := fun p =>
-    Encryption.twoStageStep1 c d B.guess.profile (encBGWStage3 P A.encState p).length) fun p => by
-    have hg3 := hg (le_trans (le_max_right _ _) (le_max_right _ _))
-      (le_trans (le_max_right _ _) (le_max_right _ _)) (encBGWStage3 P A.encState p).length
-    unfold Encryption.twoStageStep1
-    exact Nat.add_le_add_right (Nat.add_le_add (Nat.mul_le_mul_left 3 hg3)
-      (stepEnvelope_mono B.guess.profile hg3)) 4
-  refine (((h1.bind_seqTime (Encryption.twoStageStep1_mono c d B.choose.profile) h2).bind_seqTime
-    (Encryption.twoStageStep1_mono c d B.guess.profile) h3).congr
-    (program' := fun x : ℕ × BDHEInput P => bdheAdversary P A x.1 x.2) fun x => by
-      simp only [bdheAdversary, bdhePrepDistinguish, id_eq, rhl_inline]
-      rhl_swap right rNat to_front).mono
-    (by dsimp [bgwReductionControlProfile]; omega)
-    (by dsimp [bgwReductionControlProfile]; omega) fun _ => le_rfl
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hctrl⟩ := exists_bgwControl_of_sample_sim P
+    (encΓ := encNat)
+    (samp := fun x : ℕ × BDHEInput P => P.G₀.sampleExp x.1 x.2.desc)
+    (sim := fun p : ((ℕ × BDHEInput P) × ℕ) × List Bool => bdheSimTuple P p.1.1.2 p.2 p.1.2)
+    (flags := fun _ => (false, false))
+    (post := fun q => q.2)
+    (P.G₀.isPPTOn_sampleExp (by realize_ppt) (by realize_ppt))
+    (by realize_ppt) (by realize_ppt) (by realize_ppt)
+  refine ⟨kGlue, sGlue, c, d, hc, hd, fun n B A hA => (hctrl n B A hA).congr fun x => ?_⟩
+  simp only [bdheAdversary, rhl_inline]
+  rhl_swap right rNat to_front
+
+/-- **Adversary-independent finite-control lift for `bdheSignedAdversary`:** for any
+`PairingGroupFamily P`, there exist universal reduction overheads `(kGlue, sGlue, c, d)` with
+`1 ≤ c` and `1 ≤ d` (independent of `flip`, `n`, `B`, and `A`) such that every `StaticAdversary P`
+satisfying `WithinStaticControl P n B A` induces
+`WithinBDHEControl P n (bgwReductionControlProfile kGlue sGlue c d B)
+(bdheSignedAdversary P A flip)`. -/
+theorem exists_withinBDHEControl_bdheSignedAdversary (P : PairingGroupFamily) :
+    ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∀ (flip : Bool) (n : ℕ) (B : Encryption.StageControlProfile) (A : StaticAdversary P),
+        WithinStaticControl P n B A →
+        WithinBDHEControl P n (bgwReductionControlProfile kGlue sGlue c d B)
+          (bdheSignedAdversary P A flip) := by
+  let samp : ℕ × BDHEInput P → ProbComp (ℕ × ℕ) := fun x => do
+    let r₁ ← P.G₀.sampleExp (x.1 + 1) x.2.desc
+    let r₂ ← P.G₀.sampleNonzeroExp (x.1 + 1) x.2.desc
+    return (r₁, r₂)
+  let sim : ((ℕ × BDHEInput P) × (ℕ × ℕ)) × List Bool →
+      PublicKey P × List (List Bool) × HeaderWord := fun p =>
+    let t₁ := bdheSimTuple P p.1.1.2 p.2 p.1.2.1
+    if t₁.1.vWord == P.G₁.encode p.1.1.2.desc 0 then
+      bdheSimTuple P p.1.1.2 p.2 (p.1.2.1 + p.1.2.2)
+    else t₁
+  let flags : ℕ × BDHEInput P → Bool × Bool := fun x =>
+    ((x.2.g₁Powers.getD 1 [] == P.G₀.encode x.2.desc 0) ||
+      (x.2.hWord == P.G₁.encode x.2.desc 0),
+      x.2.candWord == P.GT.encode x.2.desc 0)
+  have hS : IsPPTOn (encProd encUnary (encBDHEInput P)) (encProd encNat encNat) samp := by
+    realize_ppt [samp]
+  have hSim : ComputableInPolyTime sim
+      (encProd (encProd (encProd encUnary (encBDHEInput P)) (encProd encNat encNat)) encBits)
+      (encProd (encPublicKey P) (encProd (encList encBits) encHeaderWord)) := by
+    realize_ppt [sim]
+  have hFl : ComputableInPolyTime flags (encProd encUnary (encBDHEInput P))
+      (encProd encBool encBool) := by
+    realize_ppt [flags]
+  have hInst (flip : Bool) := exists_bgwControl_of_sample_sim P (encΓ := encProd encNat encNat)
+    (samp := samp) (sim := sim) (flags := flags)
+    (post := fun q => if q.1.1 then xor flip q.1.2 else q.2)
+    hS hSim hFl (by cases flip <;> realize_ppt)
+  obtain ⟨k₀, s₀, c₀, d₀, hc₀, hd₀, h₀⟩ := hInst false
+  obtain ⟨k₁, s₁, c₁, d₁, hc₁, hd₁, h₁⟩ := hInst true
+  refine ⟨k₀ + k₁, s₀ + s₁, c₀ + c₁, d₀ + d₁, by omega, by omega, fun flip n B A hA => ?_⟩
+  have hcongr (h : WithinBDHEControl P n
+      (bgwReductionControlProfile (k₀ + k₁) (s₀ + s₁) (c₀ + c₁) (d₀ + d₁) B)
+      (fun n inp => do
+        let g ← samp (n, inp)
+        let (S, st) ← A.choose n inp.desc
+        let (pkSim, keysSim, hdrSim) := sim (((n, inp), g), S)
+        let b ← A.distinguish ⟨n, pkSim, keysSim, hdrSim, inp.candWord, st⟩
+        pure (if (flags (n, inp)).1 then xor flip (flags (n, inp)).2 else b))) :
+      WithinBDHEControl P n (bgwReductionControlProfile (k₀ + k₁) (s₀ + s₁) (c₀ + c₁) (d₀ + d₁) B)
+        (bdheSignedAdversary P A flip) := h.congr fun x => by
+    by_cases hd : ((x.2.g₁Powers.getD 1 [] == P.G₀.encode x.2.desc 0) ||
+        (x.2.hWord == P.G₁.encode x.2.desc 0)) = true
+    · simp only [bdheSignedAdversary, samp, sim, flags, hd, ↓reduceIte, rhl_inline, PMF.bind_const]
+    · simp only [bdheSignedAdversary, samp, sim, flags, hd, Bool.false_eq_true, ↓reduceIte,
+        rhl_inline]
+      rhl_swap right r₁ to_front
+      rhl_swap right r₂ after r₁
+  cases flip
+  · exact hcongr <| (h₀ n B A hA).mono
+      (show B.choose.tapes + B.guess.tapes + k₀ ≤ B.choose.tapes + B.guess.tapes + (k₀ + k₁) by
+        omega)
+      (show B.choose.states + B.guess.states + s₀ ≤ B.choose.states + B.guess.states + (s₀ + s₁) by
+        omega) fun _ => bgwReductionSteps_le (by omega) (by omega) _
+  · exact hcongr <| (h₁ n B A hA).mono
+      (show B.choose.tapes + B.guess.tapes + k₁ ≤ B.choose.tapes + B.guess.tapes + (k₀ + k₁) by
+        omega)
+      (show B.choose.states + B.guess.states + s₁ ≤ B.choose.states + B.guess.states + (s₀ + s₁) by
+        omega) fun _ => bgwReductionSteps_le (by omega) (by omega) _
 
 /-- Concrete finite-control security transfer for word-level BGW broadcast encryption: for any
 `PairingGroupFamily P`, fixed machine overheads `(kGlue, sGlue, c, d)` depending only on `P`
@@ -313,12 +406,14 @@ theorem bgw_indistinguishableWithin_of_control (P : PairingGroupFamily) :
             (WithinStaticControl P)
             (fun n B => εBDHE n (bgwReductionControlProfile kGlue sGlue c d B) +
               bgwConcreteSlack n) := by
-  obtain ⟨kGlue, sGlue, c, d, hc, hd, hctrl⟩ := exists_withinBDHEControl_bdheAdversary P
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hctrl⟩ := exists_withinBDHEControl_bdheSignedAdversary P
   refine ⟨kGlue, sGlue, c, d, hc, hd, fun {ℓ} hℓ {setup εBDHE} hBDHE n B A hA => ?_⟩
-  have hred := advantage_bgwGame_le P ℓ n (hℓ n) setup A
-  have hbd := hBDHE n (bgwReductionControlProfile kGlue sGlue c d B) (bdheAdversary P A)
-    (hctrl n B A hA)
-  exact hred.trans (add_le_add hbd le_rfl)
+  have hred := advantage_bgwGame_le_max_signed P ℓ n (hℓ n) setup A
+  have hf := hBDHE n (bgwReductionControlProfile kGlue sGlue c d B)
+    (bdheSignedAdversary P A false) (hctrl false n B A hA)
+  have ht := hBDHE n (bgwReductionControlProfile kGlue sGlue c d B)
+    (bdheSignedAdversary P A true) (hctrl true n B A hA)
+  exact hred.trans (add_le_add (max_le hf ht) le_rfl)
 
 /-- **Asymptotic recovery from concrete finite-control Decision `ℓ`-BDHE:** if concrete BDHE
 advantage against `WithinBDHEControl P` is negligible along every polynomially bounded
@@ -372,7 +467,7 @@ private theorem bgwEncap_bind_c₀_key (P : PairingGroupFamily) (n : ℕ) (S : L
       P.G₁.toFamily.powerTableWord d ℓ αNat,
       P.G₁.smul (d, γNat, P.G₁.encode d (P.G₁.generator d))⟩
     ((ProbComp.eval (bgwEncap P n pk S)).bind fun p => f p.1.c₀Word p.2) =
-      (ProbComp.eval (P.G₀.sampleExp n d)).bind fun tNat =>
+      (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).bind fun tNat =>
         f (P.G₁.encode d ((tNat : ZMod (P.G₀.order d)) • P.G₁.generator d))
           (P.GT.encode d (sessionKey (P.pair d) (P.G₀.generator d) (P.G₁.generator d)
             ℓ (αNat : ZMod (P.G₀.order d)) (tNat : ZMod (P.G₀.order d)))) := by
@@ -566,17 +661,20 @@ private theorem gt_encode_smul_eq_zero_iff (P : PairingGroupFamily) (d : P.G₀.
 
 private theorem eval_bgwReal_identityTest (P : PairingGroupFamily) (d : P.G₀.Desc) {ℓ : ℕ}
     (hℓ : 1 ≤ ℓ) (n : ℕ) :
-    bgwRealGame P (fun _ => ℓ) (fun _ => PMF.pure d) (bgwIdentityTest P) n =
-      ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun αNat =>
-        (ProbComp.eval (P.G₀.sampleExp n d)).bind fun tNat =>
-          PMF.pure (decide ((tNat : ZMod (P.G₀.order d)) = 0 ∨
-            (αNat : ZMod (P.G₀.order d)) = 0))) := by
+    bgwRealGame P (fun _ => ℓ) (fun _ => PMF.pure d) (bgwIdentityTest P) n = PMF.pure false := by
+  have : Fact (P.G₀.order d).Prime := ⟨P.G₀.prime_order d⟩
   simp only [bgwRealGame, bgwKeyGen, bgwIdentityTest, rhl_inline]
-  peel_binds αNat
+  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun αNat hα => ?_).trans
+    (PMF.bind_const _ _)
   simp_rw [bgwEncap_bind_c₀_key P n [true] hℓ αNat _
     (f := fun _ key => PMF.pure (decide (key = P.GT.encode d (0 : P.GT.Carrier d))))]
   simp only [sessionKey, P.pair_generator, gt_encode_smul_eq_zero_iff, mul_eq_zero,
     pow_eq_zero_iff (by omega : ℓ + 1 ≠ 0), PMF.bind_const]
+  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun tNat ht => ?_).trans
+    (PMF.bind_const _ _)
+  have hαz := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d hα
+  have htz := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp n d ht
+  simp [hαz, htz]
 
 private theorem eval_bgwRandom_identityTest (P : PairingGroupFamily) (d : P.G₀.Desc) (ℓ n : ℕ) :
     bgwRandomGame P (fun _ => ℓ) (fun _ => PMF.pure d) (bgwIdentityTest P) n =
@@ -594,46 +692,36 @@ theorem advantage_bgwIdentityTest_const (P : PairingGroupFamily) (d : P.G₀.Des
     ((P.G₀.order d - 1 : ℕ) : ℝ≥0) / (P.G₀.order d : ℝ≥0) ^ 2 - 3 / (2 : ℝ≥0) ^ n ≤
       Game.advantage (bgwRealGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n)
         (bgwRandomGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n) := by
-  let gReal0 : PMF Bool := (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
-    (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun t => PMF.pure (decide (t = 0 ∨ α = 0))
-  let gRand0 : PMF Bool := (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun z =>
-    PMF.pure (decide (0 = z))
-  let gR := bgwRealGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n
-  let gD := bgwRandomGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n
-  have hreal_g : Game.advantage gR gReal0 ≤ 2 / (2 : ℝ≥0) ^ n := by
-    rw [show gR = bgwRealGame P (fun _ => ℓ n) (fun _ => PMF.pure d) (bgwIdentityTest P) n from
-      rfl, eval_bgwReal_identityTest P d hℓ n]
-    exact P.G₀.advantage_bind_sampleExp_pair_le n d
-      (fun α t => PMF.pure (decide (t = 0 ∨ α = 0)))
-  have hrand_g : Game.advantage gD gRand0 ≤ 1 / (2 : ℝ≥0) ^ n := by
-    rw [show gD = bgwRandomGame P (fun _ => ℓ n) (fun _ => PMF.pure d) (bgwIdentityTest P) n from
-      rfl, eval_bgwRandom_identityTest P d (ℓ n) n]
-    exact P.G₀.advantage_bind_sampleExp_le n d (fun z => PMF.pure (decide (0 = z)))
   have hq2 : 2 ≤ P.G₀.order d := (P.G₀.prime_order d).two_le
-  have hdiff : (((P.G₀.order d - 1 : ℕ) : ℝ≥0) / (P.G₀.order d : ℝ≥0) ^ 2) ≤
-      Game.advantage gReal0 gRand0 := by
-    have hunif_real : Game.succProbability gReal0 =
-        (2 * (P.G₀.order d : ℝ≥0) - 1) / (P.G₀.order d : ℝ≥0) ^ 2 := by
-      simp_rw [gReal0, or_comm]
-      simpa only [Game.succProbability, ZMod.card] using
-        PMF.uniformOfFintype_bind_decide_or_eq_apply_true_toNNReal
-          (0 : ZMod (P.G₀.order d)) (0 : ZMod (P.G₀.order d))
-    have hunif_rand : Game.succProbability gRand0 = (P.G₀.order d : ℝ≥0)⁻¹ := by
-      simp only [gRand0, Game.succProbability, PMF.uniformOfFintype_bind_decide_eq_apply_true,
-        ZMod.card, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast]
-    rw [← NNReal.coe_le_coe, Game.coe_advantage]
-    refine (le_abs_self _).trans_eq' ?_
-    rw [hunif_real, hunif_rand, NNReal.coe_div, NNReal.coe_div,
-      NNReal.coe_sub (show (1 : ℝ≥0) ≤ 2 * P.G₀.order d by exact_mod_cast (by omega)),
-      NNReal.coe_natCast, Nat.cast_sub (by omega : 1 ≤ P.G₀.order d)]
-    push_cast
-    have hne : (P.G₀.order d : ℝ) ≠ 0 := by positivity
-    field_simp
-    ring
-  refine tsub_le_iff_right.mpr (hdiff.trans ?_)
-  rw [← show 2 / (2 : ℝ≥0) ^ n + Game.advantage gR gD + 1 / (2 : ℝ≥0) ^ n =
-      Game.advantage gR gD + 3 / (2 : ℝ≥0) ^ n by ring]
-  game_trans [gR, gD] using [hreal_g, le_rfl, hrand_g]
+  have hreal : bgwRealGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n = PMF.pure false :=
+    eval_bgwReal_identityTest P d hℓ n
+  have hrand_ge : (P.G₀.order d : ℝ≥0)⁻¹ ≤
+      Game.succProbability (bgwRandomGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n) := by
+    have heq : bgwRandomGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n =
+        (ProbComp.eval (P.G₀.sampleExp n d)).bind fun zNat =>
+          PMF.pure (decide (0 = (zNat : ZMod (P.G₀.order d)))) :=
+      eval_bgwRandom_identityTest P d (ℓ n) n
+    rw [heq, Game.succProbability]
+    have h0 : (ProbComp.eval (P.G₀.sampleExp n d)) 0 ≤
+        ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun zNat =>
+          PMF.pure (decide (0 = (zNat : ZMod (P.G₀.order d))))) true := by
+      rw [PMF.bind_apply]
+      refine (le_tsum (f := fun zNat : ℕ =>
+        (ProbComp.eval (P.G₀.sampleExp n d)) zNat *
+          PMF.pure (decide (0 = (zNat : ZMod (P.G₀.order d)))) true) 0).trans_eq' ?_
+      simp
+    ennreal_to_nnreal using (P.G₀.inv_order_le_sampleExp_zero n d).trans h0
+  have hadv : (P.G₀.order d : ℝ≥0)⁻¹ ≤
+      Game.advantage (bgwRealGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n)
+        (bgwRandomGame P ℓ (fun _ => PMF.pure d) (bgwIdentityTest P) n) := by
+    rw [hreal, Game.advantage_comm, Game.advantage_pure_false]
+    exact hrand_ge
+  refine tsub_le_self.trans (le_trans ?_ hadv)
+  rw [← NNReal.coe_le_coe, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_inv, NNReal.coe_natCast,
+    NNReal.coe_natCast, Nat.cast_sub (by omega : 1 ≤ P.G₀.order d), Nat.cast_one]
+  have hq : (0 : ℝ) < P.G₀.order d := by positivity
+  rw [div_le_iff₀ (sq_pos_of_pos hq), inv_mul_eq_div, sq, mul_div_cancel_left₀ _ hq.ne']
+  linarith
 
 /-- Concrete finite-control `Game.IndistinguishableWithin` refutation for constant setups
 `fun _ => PMF.pure d` via `bgwIdentityTest P`, exposing a single `Encryption.StageControlProfile`
