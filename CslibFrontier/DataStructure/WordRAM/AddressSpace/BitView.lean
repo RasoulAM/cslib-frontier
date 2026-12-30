@@ -67,6 +67,8 @@ every referenced host port to lie outside `F.resize`).
   assumption, and for arbitrary `k` when the second backing word fits in `w` bits).
 * `Cslib.WordRAM.AddressSpace.ofMem_bounded`: boundedness of `AddressSpace.ofMem w fr mem` when
   every cell strictly below `fr` fits in `w` bits.
+* `toBits_mem_of_width_one`: flattening a bounded width-`1` `AddressSpace` leaves every backing cell
+  unchanged.
 -/
 
 public section
@@ -115,7 +117,8 @@ private theorem toBits_bounded (t : Cslib.WordRAM.AddressSpace) : t.toBits.Bound
   · dsimp only [Cslib.WordRAM.AddressSpace.toBits] at hi ⊢
     exact ite_eq_right (Nat.not_lt_of_ge hi)
 
-private theorem toBits_mem_of_width_one {t : Cslib.WordRAM.AddressSpace} (hw : t.width = 1)
+/-- Flattening a bounded width-`1` `AddressSpace` preserves every entry of its backing map. -/
+theorem toBits_mem_of_width_one {t : Cslib.WordRAM.AddressSpace} (hw : t.width = 1)
     (hb : t.Bounded) (i : ℕ) : t.toBits.mem i = t.mem i := by
   dsimp only [Cslib.WordRAM.AddressSpace.toBits]
   rw [hw, Nat.mul_one, Nat.div_one, Nat.mod_one, Nat.shiftRight_zero, Nat.and_one_is_mod]

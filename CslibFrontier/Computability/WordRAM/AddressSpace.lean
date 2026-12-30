@@ -77,6 +77,8 @@ This module is original infrastructure for tracking issue `#13293`, consumed by 
   `Cslib.WordRAM.AddressSpace.pop?_push?`, `Cslib.WordRAM.AddressSpace.read?_slice`:
   read-after-write, read-after-push, push-then-pop cancellation when `mem frontier = 0`, and slice
   read agreement.
+* `Cslib.WordRAM.AddressSpace.push_zero_getD`: pushing `0` with `Option.getD` fallback always
+  appends a zero cell at `frontier` because `0` fits every cell width.
 * `Cslib.WordRAM.AddressSpace.slice_eq_dropBank`,
   `Cslib.WordRAM.AddressSpace.slice_prependBank_of_le`,
   `Cslib.WordRAM.AddressSpace.slice_prependBank_right`: identities relating `slice` to `dropBank`
@@ -346,6 +348,11 @@ theorem push?_eq_some {t t' : AddressSpace} {v : ℕ} :
     t.push? v = some t' ↔
       Fits t.width v ∧ ⟨t.width, t.frontier + 1, Function.update t.mem t.frontier v⟩ = t' := by
   simp [push?]
+
+/-- Pushing `0` always succeeds, so `(t.push? 0).getD t` appends a zero cell at `t.frontier`. -/
+theorem push_zero_getD (t : AddressSpace) :
+    (t.push? 0).getD t = ⟨t.width, t.frontier + 1, Function.update t.mem t.frontier 0⟩ := by
+  rw [push?_eq_some.mpr ⟨fits_zero t.width, rfl⟩, Option.getD_some]
 
 /-- `pop?` succeeds iff `t` has at least one allocated cell. -/
 theorem pop?_eq_some {t t' : AddressSpace} :
