@@ -11,21 +11,21 @@ public import CslibFrontier.Computability.Distributed.Raft.Defs
 import CslibFrontier.Computability.Distributed.Raft.CoreInvariant
 
 /-!
-# Raft Safety Properties (Fixed-Cluster, Non-Recovery Model)
+# Raft Safety Properties (Fixed-Cluster, Crash-Recovery Model)
 
-Proves all five Raft safety properties (Figure 3, p. 309; §§5.2-5.4.3, pp. 309-313 of
-[OngaroOusterhout2014]) as fixed-cluster, non-recovery intermediate formalization steps over the
-ghost-free
-operational Raft LTS (`CslibFrontier.Computability.Distributed.Raft.Defs`), keeping the
-non-dropping shadow simulation and four-layer stratified inductive invariant (`LogLemmas`, `Shadow`,
-`TermInvariant`, `LogReplInvariant`, `CoreInvariant`) internal.
+Proves all five Raft safety properties (Figure 3, p. 309; §§5.2-5.5, pp. 309-313 of
+[OngaroOusterhout2014]) over the fixed-cluster, crash-recovery ghost-free operational Raft LTS
+(`CslibFrontier.Computability.Distributed.Raft.Defs`, including volatile crash-recovery `.restart`
+transitions), keeping the non-dropping shadow simulation and four-layer stratified inductive
+invariant (`LogLemmas`, `Shadow`, `TermInvariant`, `LogReplInvariant`, `CoreInvariant`) internal.
 
 **Model scope (`#23389`):** Fixed finite cluster `[Fintype P]` with Figure-2 / Figure-4 transitions
-(`.startElection` restricted to followers and candidates, `role ≠ .leader`). Volatile-memory
-crash-recovery restarts, explicit client state-machine execution (`lastApplied`), universal
-fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic cluster membership changes
-(§6, pp. 314-315), and log compaction/snapshots (extended technical report [29] §7; USENIX ATC 2014
-§7 on p. 315 is a 6-line omission stub pointing to [29]) remain open under `#23389`.
+(`.startElection` restricted to followers and candidates, `role ≠ .leader`) and arbitrary
+volatile-memory crash-recovery restarts (`.restart`, Figure 2, p. 308; §5.5, p. 313). Explicit
+client state-machine execution (`lastApplied`), universal fair-execution / timed post-GST liveness
+(§5.6, pp. 313-314), dynamic cluster membership changes (§6, pp. 314-315), and log
+compaction/snapshots (extended technical report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line
+omission stub pointing to [29]) remain open under `#23389`.
 
 ## Main results
 
@@ -51,15 +51,17 @@ fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic cluster m
 * `Cslib.Distributed.Raft.raft_stateMachineSafety`: **State Machine Safety** (Figure 3, p. 309;
   §5.4.3, p. 313): if a server has committed/applied a log entry at index `i`, no server ever
   commits/applies a different log entry at index `i`.
-* `Cslib.Distributed.Raft.raft_appliedAt_mono`: **Local Commit / Application Persistence**: proves
-  persistence of a single committed/applied log entry (`AppliedAt`) once `i ≤ commitIndex` along
-  every continuation (`commitIndex` monotonicity follows by instantiating `i` at the old
-  `commitIndex`).
+* `Cslib.Distributed.Raft.raft_committed_log_durable`: **Committed Log Durability**: once server `p`
+  has locally committed entry `e` at index `i` (`AppliedAt`), `e` remains at index `i` in `p`'s
+  persistent log across every continuation, including arbitrary `.restart p` transitions.
+* `Cslib.Distributed.Raft.raft_appliedAt_mono_of_noRestart`: **Restart-Free Local Commit
+  Persistence**: along any continuation without `.restart p`, `AppliedAt` persists (yielding
+  restart-free `commitIndex` monotonicity at `i = commitIndex`).
 
 ## References
 
 * [D. Ongaro and J. Ousterhout, *In Search of an Understandable Consensus Algorithm*,
-  USENIX ATC 2014][OngaroOusterhout2014], Figure 3 (p. 309) and §§5.2-5.4.3 (pp. 309-313)
+  USENIX ATC 2014][OngaroOusterhout2014], Figure 3 (p. 309) and §§5.2-5.5 (pp. 309-313)
 -/
 
 public section
@@ -94,9 +96,9 @@ theorem raft_logEntry_term_le_currentTerm {s : RaftState P V} (hr : RaftReachabl
   exact hs ▸ (hinv.log.server_goodLog p).2 i e (hs ▸ he)
 
 /-- **Election Safety** ([OngaroOusterhout2014], Figure 3, p. 309; §5.2, pp. 309-310): in the
-fixed-cluster, non-recovery Raft LTS, at most one leader can be elected in any given term `t` along
-any execution (holding across any two states `s₁ ⟶* s₂`, and in particular within a single
-reachable state via `LTS.CanReach.refl`). -/
+fixed-cluster crash-recovery Raft LTS, at most one leader can be elected in any given term `t`
+along any execution (holding across any two states `s₁ ⟶* s₂` including arbitrary restarts, and in
+particular within a single reachable state via `LTS.CanReach.refl`). -/
 theorem raft_electionSafety {s₁ s₂ : RaftState P V}
     (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
     {p q : P} {t : ℕ}
@@ -109,9 +111,9 @@ theorem raft_electionSafety {s₁ s₂ : RaftState P V}
   exact Option.some.inj ((hel_mono t p hp_el).symm.trans hq_el)
 
 /-- **Leader Append-Only** ([OngaroOusterhout2014], Figure 3, p. 309; §5.3, pp. 310-311): in the
-fixed-cluster, non-recovery Raft LTS, a leader never overwrites or deletes entries in its log;
-while server `p` leads in term `t` across any execution segment `s₁ ⟶* s₂`, its earlier log is a
-prefix of its later log. -/
+fixed-cluster crash-recovery Raft LTS, a leader never overwrites or deletes entries in its log;
+while server `p` leads in term `t` across any execution segment `s₁ ⟶* s₂` (including restarts),
+its earlier log is a prefix of its later log. -/
 theorem raft_leaderAppendOnly {s₁ s₂ : RaftState P V}
     (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
     {p : P} {t : ℕ}
@@ -125,9 +127,9 @@ theorem raft_leaderAppendOnly {s₁ s₂ : RaftState P V}
   exact Option.some.inj (hL'.symm.trans (hlead₂.2 ▸ hinv₂.term.leader_log hlead₂.1)) ▸ hpref
 
 /-- **Log Matching** ([OngaroOusterhout2014], Figure 3, p. 309; §5.3, p. 311): in the
-fixed-cluster, non-recovery Raft LTS, if two logs (in any two states `s₁ ⟶* s₂` along a reachable
-execution) contain an entry with the same 1-based index `i` and term, then the two logs are
-identical in all entries up through index `i`. -/
+fixed-cluster crash-recovery Raft LTS, if two logs (in any two states `s₁ ⟶* s₂` along a reachable
+execution, including arbitrary restarts) contain an entry with the same 1-based index `i` and term,
+then the two logs are identical in all entries up through index `i`. -/
 theorem raft_logMatching {s₁ s₂ : RaftState P V}
     (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
     {p q : P} {i : ℕ} {e₁ e₂ : LogEntry V}
@@ -213,12 +215,12 @@ private lemma leaderCompleteness_common {xl₁ xl₂ : List (RaftAction P V)} {s
       hLq₁, hr_term⟩
 
 /-- **Leader Completeness** ([OngaroOusterhout2014], Figure 3, p. 309; §5.4.3, p. 313): in
-the fixed-cluster, non-recovery Raft LTS, for any two states `s₁` and `s₂` on a common reachable
-execution (`xl₁ <+: xl₂ ∨ xl₂ <+: xl₁`), if a log entry `e` at 1-based index `i` is committed in
-term `t` along trace `xl₁` (`CommittedInTrace`, covering commitments completed even after the
-term-`t` leader steps down), then `e` is present at index `i` in the log of every leader `q` in
-every higher-numbered term `t' > t` at `s₂` (covering both `s₁ ⟶* s₂` and `s₂ ⟶* s₁`, including
-when `q` steps down before `s₁`). -/
+the fixed-cluster crash-recovery Raft LTS, for any two states `s₁` and `s₂` on a common reachable
+execution (`xl₁ <+: xl₂ ∨ xl₂ <+: xl₁`, including arbitrary restarts), if a log entry `e` at
+1-based index `i` is committed in term `t` along trace `xl₁` (`CommittedInTrace`, covering
+commitments completed even after the term-`t` leader steps down or crashes), then `e` is present at
+index `i` in the log of every leader `q` in every higher-numbered term `t' > t` at `s₂` (covering
+both `s₁ ⟶* s₂` and `s₂ ⟶* s₁`, including when `q` steps down before `s₁`). -/
 theorem raft_leaderCompleteness {xl₁ xl₂ : List (RaftAction P V)} {s₁ s₂ : RaftState P V}
     (hmtr₁ : raftLts.MTr raftInitState xl₁ s₁)
     (hmtr₂ : raftLts.MTr raftInitState xl₂ s₂)
@@ -251,9 +253,9 @@ theorem raft_leaderCompleteness {xl₁ xl₂ : List (RaftAction P V)} {s₁ s₂
     logEntry?_take_of_le hik, logEntry?_append_left (le_trans hik hkL), he_i]
 
 /-- **State Machine Safety** ([OngaroOusterhout2014], Figure 3, p. 309; §5.4.3, p. 313): in
-the fixed-cluster, non-recovery Raft LTS, if server `p` has committed/applied entry `e₁` at
+the fixed-cluster crash-recovery Raft LTS, if server `p` has committed/applied entry `e₁` at
 1-based index `i` in `s₁` (`AppliedAt`) and server `q` has committed/applied entry `e₂` at the same
-index `i` in `s₂` along an execution `s₁ ⟶* s₂`, then `e₁ = e₂`. -/
+index `i` in `s₂` along an execution `s₁ ⟶* s₂` (including arbitrary restarts), then `e₁ = e₂`. -/
 theorem raft_stateMachineSafety {s₁ s₂ : RaftState P V}
     (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
     {p q : P} {i : ℕ} {e₁ e₂ : LogEntry V}
@@ -286,44 +288,65 @@ theorem raft_stateMachineSafety {s₁ s₂ : RaftState P V}
   · exact Option.some.inj ((Option.some.inj (hL₁'.symm.trans hL₂) ▸ he₁).symm.trans he₂)
   · exact Option.some.inj (he₁.symm.trans ((hcmp hgt hik₂ htc₂ hL₂ hL₁').trans he₂))
 
-private lemma shadowStep_commitIndex_le {sh : RaftShadow P V} {act : RaftAction P V}
-    (hen : raftEnabled sh.state act) (p : P) :
+/-- **Committed Log Durability**: in the fixed-cluster crash-recovery Raft LTS, once server `p` has
+locally committed entry `e` at 1-based index `i` (`AppliedAt s₁ p i e`), `e` remains at index `i`
+in `p`'s persistent log across every subsequent execution `s₁ ⟶* s₂`, including arbitrary
+`.restart p` transitions that reset volatile `commitIndex` to `0`. -/
+theorem raft_committed_log_durable {s₁ s₂ : RaftState P V}
+    (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
+    {p : P} {i : ℕ} {e : LogEntry V}
+    (h₁ : AppliedAt s₁ p i e) :
+    logEntry? (s₂.servers p).log i = some e := by
+  obtain ⟨xl₁, hmtr₁⟩ := hr₁
+  obtain ⟨xl₂, hmtr₂⟩ := hreach
+  have h1 := mTr_sim_shadow hmtr₁ shadowInit Finset.Subset.rfl rfl
+  have hinv₁ := raftInvariant_of_mTr h1.mtr raftInvariant_init
+  have h2 := mTr_sim_shadow hmtr₂ _ h1.msgs_sub h1.servers_eq
+  obtain ⟨t_c, k, L_c, htc_le, htc, hik, hLc, htk⟩ :=
+    hinv₁.commit.commit_source p i h₁.1 (h1.servers_eq ▸ h₁.2.1)
+  have ⟨_, htake⟩ := shadow_mTr_committed_prefix_durable h2.mtr hinv₁ htc_le htc hik hLc
+    (h1.servers_eq ▸ logEntry?_some_le h₁.2.2) htk
+  rw [h2.servers_eq, ← logEntry?_take_of_le (le_rfl : i ≤ i), htake,
+    logEntry?_take_of_le le_rfl, ← h1.servers_eq, h₁.2.2]
+
+private lemma shadowStep_commitIndex_le_of_ne_restart {sh : RaftShadow P V} {act : RaftAction P V}
+    (hen : raftEnabled sh.state act) {p : P} (hne : act ≠ .restart p) :
     (sh.state.servers p).commitIndex ≤ ((shadowStep sh act).state.servers p).commitIndex := by
   rcases shadowStep_commitIndex_eq_or sh act p with
-    h | ⟨k, rfl, h⟩ | ⟨_, _, _, _, _, _, rfl, _, _, _, h, _⟩
+    h | ⟨k, rfl, h⟩ | ⟨_, _, _, _, _, _, rfl, _, _, _, h, _⟩ | ⟨rfl, _⟩
   · exact le_of_eq h.symm
   · rw [h]
     exact le_of_lt hen.2.1
   · rw [h]
     exact le_max_left _ _
+  · exact absurd rfl hne
 
-private lemma shadow_mTr_commitIndex_le {sh₁ sh₂ : RaftShadow P V} {xl : List (RaftAction P V)}
-    (hmtr : shadowLts.MTr sh₁ xl sh₂) (p : P) :
+private lemma shadow_mTr_commitIndex_le_of_noRestart {sh₁ sh₂ : RaftShadow P V}
+    {xl : List (RaftAction P V)} (hmtr : shadowLts.MTr sh₁ xl sh₂) {p : P}
+    (hno : .restart p ∉ xl) :
     (sh₁.state.servers p).commitIndex ≤ (sh₂.state.servers p).commitIndex := by
   induction hmtr with
   | refl => exact le_refl _
-  | stepL htr _ ih => exact le_trans (shadowStep_commitIndex_le htr.1 p) (htr.2 ▸ ih)
+  | stepL htr _ ih =>
+    rw [List.mem_cons, not_or] at hno
+    exact le_trans (shadowStep_commitIndex_le_of_ne_restart htr.1 (Ne.symm hno.1))
+      (htr.2 ▸ ih hno.2)
 
-/-- **Local Commit / Application Persistence**: in the fixed-cluster, non-recovery Raft LTS, proves
-persistence of a single committed/applied log entry once `i ≤ commitIndex`: if `AppliedAt s₁ p i e`
-holds, then `AppliedAt s₂ p i e` holds along any subsequent execution `s₁ ⟶* s₂` (`commitIndex`
-monotonicity follows by instantiating `i` at the old `commitIndex`). -/
-theorem raft_appliedAt_mono {s₁ s₂ : RaftState P V}
-    (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
-    {p : P} {i : ℕ} {e : LogEntry V}
+/-- **Restart-Free Local Commit Persistence**: in the fixed-cluster crash-recovery Raft LTS, along
+any continuation `s₁ ⟶*[xl] s₂` in which server `p` does not crash and restart (`.restart p ∉ xl`),
+a locally committed entry (`AppliedAt s₁ p i e`) remains locally committed (`AppliedAt s₂ p i e`;
+restart-free `commitIndex` monotonicity follows by instantiating `i` at the old `commitIndex`). -/
+theorem raft_appliedAt_mono_of_noRestart {s₁ s₂ : RaftState P V} {xl : List (RaftAction P V)}
+    (hr₁ : RaftReachable s₁) (hmtr : raftLts.MTr s₁ xl s₂)
+    {p : P} (hno : .restart p ∉ xl) {i : ℕ} {e : LogEntry V}
     (h₁ : AppliedAt s₁ p i e) :
     AppliedAt s₂ p i e := by
-  have ⟨xl₁, hmtr₁⟩ := hr₁
-  have ⟨xl₂, hmtr₂⟩ := hreach
+  obtain ⟨xl₁, hmtr₁⟩ := hr₁
   have h1 := mTr_sim_shadow hmtr₁ shadowInit Finset.Subset.rfl rfl
-  have h2 := mTr_sim_shadow hmtr₂ _ h1.msgs_sub h1.servers_eq
+  have h2 := mTr_sim_shadow hmtr _ h1.msgs_sub h1.servers_eq
   have hci : (s₁.servers p).commitIndex ≤ (s₂.servers p).commitIndex := by
     rw [h1.servers_eq, h2.servers_eq]
-    exact shadow_mTr_commitIndex_le h2.mtr p
-  have hi₂ : i ≤ (s₂.servers p).commitIndex := le_trans h₁.2.1 hci
-  obtain ⟨e₂, he₂⟩ := logEntry?_isSome_of_bounds h₁.1
-    (le_trans hi₂ (raft_commitIndex_le_log_length (hr₁.trans hreach) p))
-  have heq := raft_stateMachineSafety hr₁ hreach h₁ ⟨h₁.1, hi₂, he₂⟩
-  exact ⟨h₁.1, hi₂, heq ▸ he₂⟩
+    exact shadow_mTr_commitIndex_le_of_noRestart h2.mtr hno
+  exact ⟨h₁.1, le_trans h₁.2.1 hci, raft_committed_log_durable ⟨xl₁, hmtr₁⟩ ⟨xl, hmtr⟩ h₁⟩
 
 end Cslib.Distributed.Raft

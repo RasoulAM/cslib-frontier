@@ -12,23 +12,26 @@ public import CslibFrontier.Computability.Distributed.Raft.Defs
 /-!
 # Raft Figure-8 Counterexample (Omitting the Current-Term Commit Rule)
 
-Adapts the counterexample of [OngaroOusterhout2014] (§5.4.2, Figure 8 (a)→(b)→(c)→(d),
-p. 312) on `Fin 5` servers (`0..4` corresponding to `S1..S5`) within the fixed-cluster,
-non-recovery Figure-2 intermediate Raft formalization (volatile-memory crash-recovery restarts,
-client state-machine execution, fair post-GST liveness, §6 membership changes, and §7 log
-compaction remain open under `#23389`), demonstrating that Raft's current-term commit guard
+Formalizes the counterexample of [OngaroOusterhout2014] (§5.4.2, Figure 8 (a)→(b)→(c)→(d),
+p. 312) on `Fin 5` servers (`0..4` corresponding to `S1..S5`) within the fixed-cluster
+crash-recovery Figure-2 Raft formalization (explicit client state-machine execution `lastApplied`,
+universal fair/timed post-GST liveness §5.6, §6 membership changes, and §7 log compaction remain
+open under `#23389`), demonstrating that Raft's current-term commit guard
 (`logTerm st.log k = st.currentTerm`) is **necessary** for both Leader Completeness and State
 Machine Safety.
 
-**Figure-2 transition fidelity:** Every step in the execution witness below uses strictly
-Figure-2 / Figure-4 transitions (`raftEnabledCore`, where `.startElection p` is enabled only for
-`.follower` and `.candidate`). Because volatile crash-recovery restarts are not modeled (`#23389`),
-the paper's crashes and restarts are replaced by higher-term `RequestVote` step-downs (with
-`LogUpToDate` vote denial): term-1 setup elects `S4` (`3`) so `S1` (`0`) starts phase (a) as a
-follower; higher-term `RequestVote` RPCs step `S1` (`0`) down in phase (b) and `S5` (`4`) down in
-phase (c) before they start terms 4 and 5 as followers; and in phase (d) `S5` (`4`) wins term 5
-with votes from `S2` (`1`), `S3` (`2`), and itself (`{S2, S3, S5}`). Only the single buggy commit
-step `.advanceCommitIndex 0 2` relies on omitting the current-term check.
+**Figure-2 / Figure-8 transition fidelity:** Every step in the execution witness below uses
+strictly Figure-2 / Figure-4 transitions (`raftEnabledCore`, where `.startElection p` is enabled
+only for `.follower` and `.candidate`) together with genuine volatile crash-recovery restarts
+(`.restart`, Figure 2, p. 308; §5.5, p. 313) matching literal Figure 8 (a)→(b)→(c)→(d) on p. 312:
+in (a) `S1` (`0`) leads term 2, appends `⟨2, 20⟩`, and replicates it to `S2` (`1`); in (b) `S1`
+crashes and recovers via `.restart 0` while `S5` (`4`) wins term 3 from `{S3, S4, S5}` and appends
+`⟨3, 30⟩`; in (c) `S5` crashes and recovers via `.restart 4` while `S1` wins term 4 from
+`{S1, S2, S3}`, replicates `⟨2, 20⟩` to `S3` (`2`), and executes the single buggy commit step
+`.advanceCommitIndex 0 2`; and in (d) `S1` crashes and recovers via `.restart 0` while `S5` wins
+term 5 with votes from `S2` (`1`), `S3` (`2`), `S4` (`3`), and itself (`{S2, S3, S4, S5}`),
+overwrites `⟨2, 20⟩` on `S2` and `S3`, and commits `⟨3, 30⟩` at index 2. Only the single buggy
+commit step `.advanceCommitIndex 0 2` relies on omitting the current-term check.
 
 ## Main definitions
 
@@ -46,9 +49,9 @@ step `.advanceCommitIndex 0 2` relies on omitting the current-term check.
      term `4` and commits it under the buggy rule (`AppliedAt s₁ 0 2 ⟨2, 20⟩`), while the exact
      guard rejects that commit (`¬ raftEnabled sPre (.advanceCommitIndex 0 2)`);
   2. `S5` (`4`), holding term-3 entry `⟨3, 30⟩` at index `2`, wins election in term `5` from
-     majority `{S2, S3, S5}`, overwrites `⟨2, 20⟩` on `S2` and `S3`, and commits `⟨3, 30⟩` at
-     index `2` (`AppliedAt s₂ 4 2 ⟨3, 30⟩`), violating both Leader Completeness and State Machine
-     Safety (`⟨2, 20⟩ ≠ ⟨3, 30⟩`).
+     majority `{S2, S3, S4, S5}` after `S1` crashes (`.restart 0`), overwrites `⟨2, 20⟩` on `S2`
+     and `S3`, and commits `⟨3, 30⟩` at index `2` (`AppliedAt s₂ 4 2 ⟨3, 30⟩`), violating both
+     Leader Completeness and State Machine Safety (`⟨2, 20⟩ ≠ ⟨3, 30⟩`).
 
 ## References
 
@@ -187,16 +190,15 @@ private def fig8PhaseAActions : List (RaftAction (Fin 5) ℕ) :=
   , .drop (.appendEntriesReply 2 1 0 true 2) ]
 
 private def fig8PhaseBActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(b): Term 3, follower S5 (`4`) elected with `{2, 3, 4}`, steps S1 (`0`) down to
-    -- term-3 follower (vote denied), appends `⟨3, 30⟩` at index 2
-    .startElection 4
+  [ -- Figure 8(b): S1 (`0`) crashes and recovers (`.restart 0`); Term 3, S5 (`4`) elected with
+    -- `{2, 3, 4}` and appends `⟨3, 30⟩` at index 2
+    .restart 0
+  , .startElection 4
   , .drop (.requestVote 2 4 1 1)
   , .startElection 4
   , .recvRequestVote 2 3 4 1 1
   , .recvRequestVote 3 3 4 1 1
-  , .recvRequestVote 0 3 4 1 1
   , .drop (.requestVote 3 4 1 1)
-  , .drop (.requestVoteReply 3 0 4 false)
   , .recvRequestVoteReply 4 3 2 true
   , .recvRequestVoteReply 4 3 3 true
   , .drop (.requestVoteReply 3 2 4 true)
@@ -205,14 +207,15 @@ private def fig8PhaseBActions : List (RaftAction (Fin 5) ℕ) :=
   , .clientRequest 4 30 ]
 
 private def fig8PhaseCActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(c): Term 4, follower S1 (`0`) elected with `{0, 1, 2}`, steps S5 (`4`) down to
-    -- term-4 follower (vote denied), replicates `⟨2, 20⟩` to S3 (`2`)
-    .startElection 0
+  [ -- Figure 8(c): S5 (`4`) crashes and recovers (`.restart 4`); Term 4, S1 (`0`) elected with
+    -- `{0, 1, 2}` and replicates `⟨2, 20⟩` to S3 (`2`)
+    .restart 4
+  , .startElection 0
+  , .drop (.requestVote 3 0 2 2)
+  , .startElection 0
   , .recvRequestVote 1 4 0 2 2
   , .recvRequestVote 2 4 0 2 2
-  , .recvRequestVote 4 4 0 2 2
   , .drop (.requestVote 4 0 2 2)
-  , .drop (.requestVoteReply 4 4 0 false)
   , .recvRequestVoteReply 0 4 1 true
   , .recvRequestVoteReply 0 4 2 true
   , .drop (.requestVoteReply 4 1 0 true)
@@ -235,15 +238,22 @@ private def fig8PhaseCActions : List (RaftAction (Fin 5) ℕ) :=
   , .drop (.appendEntriesReply 4 2 0 true 2) ]
 
 private def fig8PhaseD1Actions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(d): Term 5, follower S5 (`4`) elected with `{1, 2, 4}`, overwrites index 2 on S2/S3
-    .startElection 4
+  [ -- Figure 8(d): S1 (`0`) crashes and recovers (`.restart 0`); Term 5, S5 (`4`) elected with
+    -- votes from `{1, 2, 3, 4}` (`S2, S3, S4, S5`) and backtracks `nextIndex` on S2/S3
+    .restart 0
+  , .startElection 4
+  , .drop (.requestVote 4 4 2 3)
+  , .startElection 4
   , .recvRequestVote 1 5 4 2 3
   , .recvRequestVote 2 5 4 2 3
+  , .recvRequestVote 3 5 4 2 3
   , .drop (.requestVote 5 4 2 3)
   , .recvRequestVoteReply 4 5 1 true
   , .recvRequestVoteReply 4 5 2 true
+  , .recvRequestVoteReply 4 5 3 true
   , .drop (.requestVoteReply 5 1 4 true)
   , .drop (.requestVoteReply 5 2 4 true)
+  , .drop (.requestVoteReply 5 3 4 true)
   , .becomeLeader 4
   , .sendAppendEntries 4 1 0
   , .recvAppendEntries 1 5 4 2 3 [] 0
@@ -307,9 +317,9 @@ private def fig8StateB : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateA fig8P
 private def fig8StateBVal : RaftState (Fin 5) ℕ where
   msgs := ∅
   servers
-    | 0 => { currentTerm := 3, votedFor := none, log := [⟨1, 10⟩, ⟨2, 20⟩], role := .follower,
+    | 0 => { currentTerm := 2, votedFor := some 0, log := [⟨1, 10⟩, ⟨2, 20⟩], role := .follower,
              votesGranted := ∅, commitIndex := 0,
-             matchIndex := fun | 0 => 2 | _ => 0, nextIndex := fun _ => 2 }
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
     | 1 => { currentTerm := 2, votedFor := some 0, log := [⟨1, 10⟩, ⟨2, 20⟩], role := .follower,
              votesGranted := ∅, commitIndex := 0,
              matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
@@ -341,10 +351,9 @@ private def fig8StateCVal : RaftState (Fin 5) ℕ where
     | 3 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩], role := .follower,
              votesGranted := ∅, commitIndex := 0,
              matchIndex := fun | 3 => 1 | _ => 0, nextIndex := fun _ => 1 }
-    | 4 => { currentTerm := 4, votedFor := none, log := [⟨1, 10⟩, ⟨3, 30⟩], role := .follower,
+    | 4 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩, ⟨3, 30⟩], role := .follower,
              votesGranted := ∅, commitIndex := 0,
-             matchIndex := fun | 4 => 2 | _ => 0,
-             nextIndex := fun _ => 2 }
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
 
 private lemma fig8State1_eq : fig8State1 = fig8State1Val :=
   RaftState.eq_of_fields (by decide) (by decide)
@@ -359,16 +368,19 @@ private def fig8StateD1 : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateCVal f
 private def fig8StateD : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateD1 fig8PhaseD2Actions
 
 /-- **Figure-8 Counterexample** ([OngaroOusterhout2014], §5.4.2, Figure 8, p. 312):
-in the fixed-cluster, non-recovery Figure-2 Raft model (where `.startElection` is restricted to
-followers and candidates), omitting the current-term commit check (`RaftNoCurrentTermCommit`)
-admits a reachable execution on `Fin 5` servers (`raftInitState ⟶* sPre ⟶ s₁ ⟶* s₂`) in which:
+in the fixed-cluster crash-recovery Figure-2 Raft model (where `.startElection` is restricted to
+followers and candidates and `.restart` resets volatile state while preserving persistent
+`(currentTerm, votedFor, log)`), omitting the current-term commit check (`RaftNoCurrentTermCommit`)
+admits a reachable execution on `Fin 5` servers (`raftInitState ⟶* sPre ⟶ s₁ ⟶* s₂`) using
+genuine `.restart 0` and `.restart 4` crash-recovery steps matching Figure 8 (a)→(b)→(c)→(d):
 * at `sPre`, `S1` (`0`) leads in term `4` and has replicated term-2 entry `⟨2, 20⟩` at index `2`
   to majority `{S1, S2, S3}`, so `RaftNoCurrentTermCommit` permits `.advanceCommitIndex 0 2`
   (`sPre ⟶ s₁`, giving `AppliedAt s₁ 0 2 ⟨2, 20⟩`), whereas exact `raftLts` rejects that
   transition (`¬ raftEnabled sPre (.advanceCommitIndex 0 2)`);
-* subsequently, `S5` (`4`), holding term-3 entry `⟨3, 30⟩` at index `2`, wins election in term `5`
-  from `{S2, S3, S5}`, overwrites `⟨2, 20⟩` on `S2` and `S3`, and commits `⟨3, 30⟩` at index `2`
-  (`AppliedAt s₂ 4 2 ⟨3, 30⟩`), violating both Leader Completeness and State Machine Safety. -/
+* subsequently, `S1` (`0`) crashes and recovers (`.restart 0`), and `S5` (`4`), holding term-3
+  entry `⟨3, 30⟩` at index `2`, wins election in term `5` from `{S2, S3, S4, S5}`, overwrites
+  `⟨2, 20⟩` on `S2` and `S3`, and commits `⟨3, 30⟩` at index `2` (`AppliedAt s₂ 4 2 ⟨3, 30⟩`),
+  violating both Leader Completeness and State Machine Safety. -/
 theorem exists_raft_figure8_safety_violation :
     ∃ (sPre s₁ s₂ : RaftState (Fin 5) ℕ) (p q : Fin 5) (i : ℕ) (e₁ e₂ : LogEntry ℕ),
       RaftNoCurrentTermReachable sPre ∧
