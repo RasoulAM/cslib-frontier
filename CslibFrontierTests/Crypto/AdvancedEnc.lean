@@ -12,7 +12,9 @@ public import CslibFrontier.Crypto.Computational.AdvancedEnc.IPFE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.BroadcastAndWitness
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
-import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.EvalHom
+import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.SampleRight
+import CslibFrontier.Languages.Probabilistic.CenteredBinomial.Split
+import Mathlib.NumberTheory.LucasPrimality
 
 /-! # Tests for Functional Encryption, IPFE, KP/CP-ABE, Broadcast & Witness Encryption
 
@@ -24,7 +26,9 @@ negative `ipfeDecryptWord` subgroup-membership and vector-length regressions on
 `schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`, and a closed concrete
 `ZMod 3` witness exercising BGG+14 homomorphic matrix, ciphertext, error, and simulation-trapdoor
 evaluation (`evalPk`, `evalCt`, `evalErr`, `evalSim`, `evalPkExec`, `evalCtExec`,
-`evalSimExec`). -/
+`evalSimExec`), a kernel-verified 53-bit prime BGG+14 KP-ABE correctness and compactness witness,
+a tight positive/negative `decodeBit` boundary, and closed concrete witnesses for `pptSampleRight`,
+`CenteredBinomial.Split`, and general-modulus `Trapdoor.Regularity`. -/
 
 public section
 
@@ -326,6 +330,308 @@ example :
   · have hle := natAbs_evalErr_le bggB depth2Circuit ![true, true, true] bggE he j
     rw [hd] at hle
     exact hle.trans (by norm_num)
+
+/-! ### Concrete 53-bit prime `toKPABE_correct`, compactness, and `decodeBit` boundary -/
+
+open scoped ENNReal NNReal BGG14Params BGG14Mpk BGG14Msk BGG14Sk BGG14Ct
+open scoped KeyGenInput SampleLeftInput SampleRightInput
+
+-- Single modular squaring `x ^ 2 mod m`.
+private def sq1 (m x : ℕ) : ℕ := x * x % m
+
+private theorem cast_sq1 (m x : ℕ) : (sq1 m x : ZMod m) = (x : ZMod m) ^ 2 := by
+  simp [sq1, sq]
+
+-- Ten repeated modular squarings `x ^ 1024 mod m` (non-recursive for fast kernel checking).
+private def sq10 (m x : ℕ) : ℕ :=
+  let a := sq1 m (sq1 m (sq1 m (sq1 m (sq1 m x))))
+  sq1 m (sq1 m (sq1 m (sq1 m (sq1 m a))))
+
+private theorem pow_eq_of_sq10 {m a e b c : ℕ} (h : (a : ZMod m) ^ e = (b : ZMod m))
+    (hsq : sq10 m b = c) : (a : ZMod m) ^ (e * 1024) = (c : ZMod m) := by
+  rw [pow_mul, h, ← hsq]; simp only [sq10, cast_sq1, ← pow_mul]
+
+-- Concrete 53-bit Proth prime `p = 7 * 2 ^ 50 + 1 = 7881299347898369`.
+private def concretePrime : ℕ := 7 * 2 ^ 50 + 1
+
+private theorem prime_concretePrime : Nat.Prime concretePrime := by
+  have hb0 : ((6 : ℕ) : ZMod concretePrime) ^ 7 = ((279936 : ℕ) : ZMod concretePrime) := by norm_num
+  have hb1 := pow_eq_of_sq10 hb0 (by decide : sq10 concretePrime 279936 = 3225732090542475)
+  have hb2 := pow_eq_of_sq10 hb1
+    (by decide : sq10 concretePrime 3225732090542475 = 6195383572523214)
+  have hb3 := pow_eq_of_sq10 hb2
+    (by decide : sq10 concretePrime 6195383572523214 = 6561872438075946)
+  have hb4 := pow_eq_of_sq10 hb3
+    (by decide : sq10 concretePrime 6561872438075946 = 5679609339112586)
+  have hb9 : ((6 : ℕ) : ZMod concretePrime) ^ ((concretePrime - 1) / 2) =
+      ((7881299347898368 : ℕ) : ZMod concretePrime) := by
+    have hsq9 : sq1 concretePrime (sq1 concretePrime (sq1 concretePrime (sq1 concretePrime
+        (sq1 concretePrime (sq1 concretePrime (sq1 concretePrime (sq1 concretePrime
+        (sq1 concretePrime 5679609339112586)))))))) = 7881299347898368 := by decide
+    have hpow := congrArg (· ^ 512) hb4
+    rw [← pow_mul] at hpow
+    rw [show (concretePrime - 1) / 2 = 7 * 1024 * 1024 * 1024 * 1024 * 512 by decide, hpow, ← hsq9]
+    simp only [cast_sq1, ← pow_mul]
+  have h1 : (6 : ZMod concretePrime) ^ (concretePrime - 1) = 1 := by
+    rw [show concretePrime - 1 = (concretePrime - 1) / 2 * 2 by decide, pow_mul,
+      show (6 : ZMod concretePrime) = ((6 : ℕ) : ZMod concretePrime) from rfl, hb9, ← cast_sq1]
+    exact congrArg (Nat.cast : ℕ → ZMod concretePrime) (by decide)
+  refine lucas_primality concretePrime (6 : ZMod concretePrime) h1 ?_
+  intro q hq hdvd
+  rw [show concretePrime - 1 = 7 * 2 ^ 50 by decide] at hdvd
+  rcases hq.dvd_mul.mp hdvd with h7 | h2pow
+  · rcases (Nat.prime_dvd_prime_iff_eq hq (by decide)).mp h7 with rfl
+    have ha1 := pow_eq_of_sq10 (a := 6) (e := 1) (by simp)
+      (by decide : sq10 concretePrime 6 = 6913423628579749)
+    have ha2 := pow_eq_of_sq10 ha1
+      (by decide : sq10 concretePrime 6913423628579749 = 6991877217242801)
+    have ha3 := pow_eq_of_sq10 ha2
+      (by decide : sq10 concretePrime 6991877217242801 = 3099130957622846)
+    have ha4 := pow_eq_of_sq10 ha3
+      (by decide : sq10 concretePrime 3099130957622846 = 7446790780004513)
+    have ha5 := pow_eq_of_sq10 ha4
+      (by decide : sq10 concretePrime 7446790780004513 = 296251403418829)
+    rw [show (concretePrime - 1) / 7 = 1 * 1024 * 1024 * 1024 * 1024 * 1024 by decide,
+      show (6 : ZMod concretePrime) = ((6 : ℕ) : ZMod concretePrime) from rfl, ha5]
+    intro heq
+    have hv := congrArg ZMod.val heq
+    rw [ZMod.val_natCast, show (1 : ZMod concretePrime) = ((1 : ℕ) : ZMod concretePrime) from rfl,
+      ZMod.val_natCast] at hv
+    norm_num [concretePrime] at hv
+  · rcases (Nat.prime_dvd_prime_iff_eq hq Nat.prime_two).mp (hq.dvd_of_dvd_pow h2pow) with rfl
+    rw [show (6 : ZMod concretePrime) = ((6 : ℕ) : ZMod concretePrime) from rfl, hb9]
+    intro heq
+    have hv := congrArg ZMod.val heq
+    rw [ZMod.val_natCast, show (1 : ZMod concretePrime) = ((1 : ℕ) : ZMod concretePrime) from rfl,
+      ZMod.val_natCast] at hv
+    norm_num [concretePrime] at hv
+
+private instance : Fact (Nat.Prime concretePrime) := ⟨prime_concretePrime⟩
+
+-- Concrete prime-modulus BGG+14 parameter bundle (`n=1, mbar=76, w=53, p=7*2^50+1`),
+-- satisfying zero-error decryption (`4 * totalNoiseBound + 2 < p`).
+private def concreteParams : BGG14Params where
+  n := 1
+  mbar := 76
+  width := 53
+  modulus := concretePrime
+  attrLen := 1
+  maxDepth := 1
+  uniformPrec := 20
+  trapdoorBound := 1
+  sSq := 6400000000
+  sGSq := 144
+  tail := 5
+  prec := 20
+  maxTrials := 5120
+  smudgeBound := 32000
+  smudgeWidth := 24
+
+private instance : Fact (Nat.Prime concreteParams.modulus) := ⟨prime_concretePrime⟩
+
+-- Non-degenerate centered-binomial noise sampler `B_1` supported on `{-1, 0, 1} (mod p)`.
+private noncomputable def concreteNoise : ProbComp (ZMod concreteParams.modulus) :=
+  (Int.cast : ℤ → ZMod concreteParams.modulus) <$> ProbComp.sampleCenteredBinomial 1
+
+private theorem concreteNoise_support_bounded :
+    ∀ e ∈ (ProbComp.eval concreteNoise).support, (ZMod.valMinAbs e).natAbs ≤ 1 := by
+  intro e he
+  simp only [concreteNoise, ProbComp.eval_map, PMF.mem_support_map_iff] at he
+  obtain ⟨z, hz, rfl⟩ := he
+  have hzb := (ProbComp.mem_support_sampleCenteredBinomial_iff 1 z).mp hz
+  rcases (by omega : z = -1 ∨ z = 0 ∨ z = 1) with rfl | rfl | rfl
+  · have hv : ((-1 : ℤ) : ZMod concreteParams.modulus).valMinAbs = -1 := by
+      change ((-1 : ℤ) : ZMod concretePrime).valMinAbs = -1
+      rw [Int.cast_neg, Int.cast_one, ZMod.valMinAbs_def_pos,
+        show (-1 : ZMod concretePrime).val = concretePrime - 1 from ZMod.val_neg_one (7 * 2 ^ 50)]
+      norm_num [concretePrime]
+    rw [hv]; decide
+  · simp
+  · have hv : ((1 : ℤ) : ZMod concreteParams.modulus).valMinAbs = 1 := by
+      change ((1 : ℤ) : ZMod concretePrime).valMinAbs = 1
+      rw [Int.cast_one, ZMod.valMinAbs_def_pos, ZMod.val_one concretePrime]
+      norm_num [concretePrime]
+    rw [hv]; decide
+
+private theorem concreteParams_keyGap :
+    ∀ R : _root_.Matrix (Fin concreteParams.mbar)
+        (Fin concreteParams.n × Fin concreteParams.width) ℤ,
+      (∀ j p, (R j p).natAbs ≤ concreteParams.trapdoorBound) →
+      (concreteParams.sGSq : ℝ) * (1 + trapdoorSpectralNorm R ^ 2) < (concreteParams.sSq : ℝ) ∧
+      (80000 : ℝ) * Real.sqrt (concreteParams.mKey : ℕ) *
+          ((concreteParams.tail : ℝ) +
+            3 / Real.sqrt ((concreteParams.sSq : ℝ) -
+              (concreteParams.sGSq : ℝ) * (1 + trapdoorSpectralNorm R ^ 2))) +
+        Real.sqrt (1 + trapdoorSpectralNorm R ^ 2) * Real.sqrt (concreteParams.mG : ℕ) *
+          ((concreteParams.tail : ℝ) * (12 : ℝ) + 3 * Real.sqrt 5) ≤ (6000000 : ℝ) := by
+  intro R hR
+  have hsq : trapdoorSpectralNorm R ^ 2 ≤ 4028 := by
+    have h := trapdoorSpectralNorm_sq_le_of_entry_bound R hR
+    have hcard : ((Fintype.card (Fin concreteParams.mbar) : ℝ) *
+        (Fintype.card (Fin concreteParams.n × Fin concreteParams.width) : ℝ)) *
+        (concreteParams.trapdoorBound : ℝ) ^ 2 = 4028 := by
+      rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_fin, Fintype.card_fin]
+      simp only [concreteParams]; norm_num
+    linarith
+  have hsSq : (concreteParams.sSq : ℝ) = 6400000000 := by simp [concreteParams]
+  have hsGSq : (concreteParams.sGSq : ℝ) = 144 := by simp [concreteParams]
+  have hsqrt_diff : (30 : ℝ) ≤ Real.sqrt ((concreteParams.sSq : ℝ) -
+      (concreteParams.sGSq : ℝ) * (1 + trapdoorSpectralNorm R ^ 2)) :=
+    Real.le_sqrt_of_sq_le (by rw [hsSq, hsGSq]; linarith)
+  have hdiv3 : 3 / Real.sqrt ((concreteParams.sSq : ℝ) -
+      (concreteParams.sGSq : ℝ) * (1 + trapdoorSpectralNorm R ^ 2)) ≤ 1 / 10 :=
+    (div_le_iff₀ (by linarith)).mpr (by linarith)
+  have hsqrt_mKey : Real.sqrt (concreteParams.mKey : ℕ) ≤ 14 := by
+    rw [show (concreteParams.mKey : ℕ) = 182 by decide]
+    exact (Real.sqrt_le_left (by norm_num)).mpr (by norm_num)
+  have hsqrt_mG : Real.sqrt (concreteParams.mG : ℕ) ≤ 8 := by
+    rw [show (concreteParams.mG : ℕ) = 53 by decide]
+    exact (Real.sqrt_le_left (by norm_num)).mpr (by norm_num)
+  have hsqrt_R : Real.sqrt (1 + trapdoorSpectralNorm R ^ 2) ≤ 64 :=
+    (Real.sqrt_le_left (by norm_num)).mpr (by linarith)
+  have hsqrt5 : Real.sqrt 5 ≤ 5 / 2 := (Real.sqrt_le_left (by norm_num)).mpr (by norm_num)
+  refine ⟨by rw [hsSq, hsGSq]; linarith, ?_⟩
+  have ht1 : (80000 : ℝ) * Real.sqrt (concreteParams.mKey : ℕ) *
+      ((concreteParams.tail : ℝ) +
+        3 / Real.sqrt ((concreteParams.sSq : ℝ) -
+          (concreteParams.sGSq : ℝ) * (1 + trapdoorSpectralNorm R ^ 2))) ≤
+      80000 * 14 * (5 + 1 / 10) := by
+    rw [show (concreteParams.tail : ℝ) = 5 by simp [concreteParams]]
+    exact mul_le_mul (mul_le_mul_of_nonneg_left hsqrt_mKey (by norm_num)) (by linarith)
+      (by positivity) (by positivity)
+  have ht2 : Real.sqrt (1 + trapdoorSpectralNorm R ^ 2) * Real.sqrt (concreteParams.mG : ℕ) *
+      ((concreteParams.tail : ℝ) * 12 + 3 * Real.sqrt 5) ≤ 64 * 8 * (5 * 12 + 3 * (5 / 2)) := by
+    rw [show (concreteParams.tail : ℝ) = 5 by simp [concreteParams]]
+    exact mul_le_mul (mul_le_mul hsqrt_R hsqrt_mG (Real.sqrt_nonneg _) (by norm_num))
+      (by linarith) (by positivity) (by positivity)
+  linarith
+
+-- Closed non-vacuous `toKPABE_correct` and ciphertext compactness witness at `concreteParams`
+-- (`p = 7 * 2 ^ 50 + 1`), exercising both full-length (`attrs = [false]`) and short (`attrs = []`)
+-- attribute encryption via `toKPABE`.
+example :
+    (toKPABE concreteParams concreteNoise).Correct
+        (fun C x => C.val.eval Boolean.interpretation x 0) ∧
+      (∃ ct ∈ (ProbComp.eval ((toKPABE concreteParams concreteNoise).encrypt
+          (mkMpk concreteParams 0 (fun _ => 0) 0) (fun _ => false) true)).support,
+        (BGG14Ct.enc ct).length ≤ ctMaxLen concreteParams.attrLen concreteParams.n
+          concreteParams.mbar concreteParams.width concreteParams.modulus) ∧
+      (∃ ct ∈ (ProbComp.eval (encrypt concreteParams concreteNoise
+          (mkMpk concreteParams 0 (fun _ => 0) 0) [] false)).support,
+        (BGG14Ct.enc ct).length ≤ ctMaxLen concreteParams.attrLen concreteParams.n
+          concreteParams.mbar concreteParams.width concreteParams.modulus) := by
+  refine ⟨toKPABE_correct (P := concreteParams) (sampleNoise := concreteNoise) (noiseBound := 1)
+    (keyBound := 6000000) (s := 80000) (sG := 12) (by decide) concreteNoise_support_bounded
+    (by norm_num) (by norm_num) (by norm_num [concreteParams]) (by norm_num [concreteParams])
+    concreteParams_keyGap (by decide), ?_, ?_⟩
+  · obtain ⟨ct, hct⟩ := PMF.support_nonempty (ProbComp.eval
+      ((toKPABE concreteParams concreteNoise).encrypt
+        (mkMpk concreteParams 0 (fun _ => 0) 0) (fun _ => false) true))
+    have hct' : ct ∈ (ProbComp.eval (encrypt concreteParams concreteNoise
+        (mkMpk concreteParams 0 (fun _ => 0) 0)
+        (List.ofFn (fun _ : Fin concreteParams.attrLen => false)) true)).support := by
+      simpa only [toKPABE_encrypt] using hct
+    exact ⟨ct, hct,
+      length_encCt_le (P := concreteParams) concreteNoise _ (by simp [concreteParams]) true hct'⟩
+  · obtain ⟨ct, hct⟩ := PMF.support_nonempty (ProbComp.eval
+      (encrypt concreteParams concreteNoise
+        (mkMpk concreteParams 0 (fun _ => 0) 0) [] false))
+    exact ⟨ct, hct,
+      length_encCt_le (P := concreteParams) concreteNoise _ (Nat.zero_le _) false hct⟩
+
+-- Tight positive and negative boundary witness for `decodeBit` at `q = 9`: `e = -1` satisfies
+-- `4 * |e| + 2 = 6 < 9` and decodes both bits correctly, while `e = -2` violates `4 * |e| + 2 < 9`
+-- by 1 (`10 >= 9`) and fails to decode `true`.
+example :
+    (4 * ((-1 : ℤ).natAbs) + 2 < 9) ∧
+      decodeBit 9 ((((-1 : ℤ) : ZMod 9) + ((9 / 2 : ℕ) : ZMod 9)).val) = true ∧
+      decodeBit 9 (((-1 : ℤ) : ZMod 9).val) = false ∧
+      ¬ (4 * ((-2 : ℤ).natAbs) + 2 < 9) ∧
+      decodeBit 9 ((((-2 : ℤ) : ZMod 9) + ((9 / 2 : ℕ) : ZMod 9)).val) = false := by
+  have hdec0 := decodeBit_of_noise_bound false (-1) (by decide : 4 * (-1 : ℤ).natAbs + 2 < 9)
+  simp only [Bool.false_eq_true, ↓reduceIte, add_zero] at hdec0
+  refine ⟨by decide, decodeBit_of_noise_bound true (-1) (by decide), hdec0, by decide, ?_⟩
+  have hval : ((((-2 : ℤ) : ZMod 9) + ((9 / 2 : ℕ) : ZMod 9)).val) = 2 := by decide
+  rw [hval]; decide
+
+/-! ### Closed concrete `CenteredBinomial.Split`, `Regularity`, and `SampleRight` witnesses -/
+
+-- Closed quantitative witness for `cbdTail` and `eval_sampleCenteredBinomial_succ` computing
+-- exact `cbdTail` outputs and the exact probability mass `P[B_1 = 1] = 1 / 4`.
+example :
+    ProbComp.cbdTail 1 ![true, false, true] = 0 ∧
+      ProbComp.cbdTail 1 ![true, true, true] = -1 ∧
+      ProbComp.cbdTail 1 ![true, false, false] = 1 ∧
+      (ProbComp.eval (ProbComp.sampleCenteredBinomial 1)) 1 = 1 / 4 := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  rw [ProbComp.eval_sampleCenteredBinomial_succ 0, PMF.map_apply]
+  rw [tsum_eq_single (true, fun _ => false)]
+  · simp [ProbComp.cbdTail, PMF.uniformOfFintype_apply]
+  · intro ⟨b, bits⟩ hne
+    have hneq : (1 : ℤ) ≠ (b.toNat : ℤ) + ProbComp.cbdTail 0 bits := by
+      cases b
+      · cases hb0 : bits 0 <;> simp [ProbComp.cbdTail, hb0]
+      · have htrue : bits 0 = true := by
+          by_contra hf
+          exact hne (Prod.ext rfl (funext fun i => by fin_cases i; simpa using hf))
+        simp [ProbComp.cbdTail, htrue]
+    simp [hneq]
+
+-- Closed non-vacuous general-modulus regularity witness at `n = 1, mbar = 8, q = 5, Cols = Fin 2`:
+-- `primeLhlBound 1 8 2 5 = √(5 / 256) < 1 / 4`, yielding concrete `CloseTo` distance `< 1 / 4`.
+example :
+    primeLhlBound 1 8 2 5 < 1 / 4 ∧
+      CloseTo
+        ((PMF.uniformOfFintype (_root_.Matrix (Fin 1) (Fin 8) (ZMod 5))).bind fun Abar =>
+          (PMF.uniformOfFintype (_root_.Matrix (Fin 8) (Fin 2) Bool)).map fun B =>
+            (Abar, Abar * B.map fun b => (b.toNat : ZMod 5)))
+        (PMF.uniformOfFintype
+          (_root_.Matrix (Fin 1) (Fin 8) (ZMod 5) × _root_.Matrix (Fin 1) (Fin 2) (ZMod 5)))
+        ((1 / 4 : ℝ≥0) : ℝ≥0∞) := by
+  have hlt : primeLhlBound 1 8 2 5 < 1 / 4 := by
+    have hnn : NNReal.sqrt ((5 : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 8) < 1 / 4 :=
+      lt_of_pow_lt_pow_left₀ 2 (by positivity) (by rw [NNReal.sq_sqrt]; norm_num)
+    simpa [primeLhlBound] using hnn
+  refine ⟨hlt, (closeTo_mul_binary_uniform 1 8 5 (Fin 2)).mono ?_⟩
+  exact_mod_cast (by simpa [primeLhlBound] using hlt.le :
+    (((Fintype.card (Fin 2) : ℕ) : ℝ≥0) *
+      NNReal.sqrt ((5 : ℝ≥0) ^ 1 / (2 : ℝ≥0) ^ 8) / 2 : ℝ≥0) ≤ 1 / 4)
+
+private def bggTrapR : _root_.Matrix (Fin 2) (Fin (1 * 2)) ℤ := !![1, -1; 0, 1]
+
+-- Closed `ZMod 3` `SampleRight` witness: `flattenTrapdoor_neg_unflattenTrapdoor`, non-empty
+-- `pptSampleRight` support satisfying the exact `[A | A * R + G] * k = ![1]` syndrome equation,
+-- and concrete `IntTable` / `encodeModVec` bit-length bounds.
+example :
+    flattenTrapdoor (-unflattenTrapdoor (mA := 2) (n := 1) (w := 2) bggTrapR) =
+        (!![-1, 1; 0, -1] : _root_.Matrix (Fin 2) (Fin (1 * 2)) ℤ) ∧
+      (∃ k ∈ (ProbComp.eval (pptSampleRight
+        ⟨3, 1, 2, 2, encodeModMatrix bggA,
+          encodeModMatrix (bggA * bggTrapR.map (Int.cast : ℤ → ZMod 3) + flatGadget 1 3 2),
+          RowTable.ofMatrix (-bggTrapR), List.ofFn fun i => ((![1] : Fin 1 → ZMod 3) i).val,
+          100, 10, 2, 8, 4⟩)).support,
+        k.length = 2 + 1 * 2 ∧
+          hcatModMatrix bggA (bggA * bggTrapR.map (Int.cast : ℤ → ZMod 3) + flatGadget 1 3 2) *ᵥ
+            (Int.cast ∘ fun i : Fin (2 + 1 * 2) => k.getD i.val 0) = ![1]) ∧
+      (IntTable.enc (encodeModMatrix bggA)).length ≤ tableMaxLen 1 2 (Nat.size 3 + 1) ∧
+      (IntTable.enc (RowTable.ofMatrix bggTrapR)).length ≤ tableMaxLen 2 (1 * 2) (Nat.size 1 + 1) ∧
+      (encList encNat (encodeModVec (![2, 1] : Fin 2 → ZMod 3))).length ≤
+        2 * (2 * Nat.size 3 + 1) := by
+  have hflat : flattenTrapdoor (-unflattenTrapdoor (mA := 2) (n := 1) (w := 2) bggTrapR) =
+      (!![-1, 1; 0, -1] : _root_.Matrix (Fin 2) (Fin (1 * 2)) ℤ) := by
+    rw [flattenTrapdoor_neg_unflattenTrapdoor]
+    decide
+  have hRbd : ∀ i j, (bggTrapR i j).natAbs ≤ 1 := by decide
+  refine ⟨hflat, ?_, length_enc_encodeModMatrix_le bggA, length_enc_ofMatrix_le bggTrapR hRbd,
+    length_enc_encodeModVec_le (![2, 1] : Fin 2 → ZMod 3)⟩
+  let inp : SampleRightInput :=
+    ⟨3, 1, 2, 2, encodeModMatrix bggA,
+      encodeModMatrix (bggA * bggTrapR.map (Int.cast : ℤ → ZMod 3) + flatGadget 1 3 2),
+      RowTable.ofMatrix (-bggTrapR), List.ofFn fun i => ((![1] : Fin 1 → ZMod 3) i).val,
+      100, 10, 2, 8, 4⟩
+  obtain ⟨k, hk⟩ := PMF.support_nonempty (ProbComp.eval (pptSampleRight inp))
+  exact ⟨k, hk, mem_support_pptSampleRight_syndrome (by omega) (by norm_num) bggA bggTrapR
+    ![1] 100 10 2 8 4 hk⟩
 
 end BGG14
 

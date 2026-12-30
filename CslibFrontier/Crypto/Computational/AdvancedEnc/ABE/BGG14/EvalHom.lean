@@ -44,9 +44,9 @@ for arbitrary De Morgan Boolean circuits `Cslib.Circuits.Circuit Boolean.signatu
   `evalCt`, `evalErr`, `evalSim`:
   typed wire bundle and circuit-level homomorphic matrix, ciphertext, error, and trapdoor
   evaluators.
-* `Cslib.Crypto.AdvancedEnc.BGG14.canonModNat`, `flatGadgetEntryInt`:
-  shared canonical residue and gadget-entry helpers reused by the construction and reduction
-  modules.
+* `Cslib.Crypto.AdvancedEnc.BGG14.canonModNat`, `flatGadgetEntryInt`, `tableMaxLen`:
+  shared canonical residue, gadget-entry, and table-encoding-length helpers reused by the
+  construction, sampling, and reduction modules.
 * `Cslib.Crypto.AdvancedEnc.BGG14.EvalPkInput`, `EvalCtInput`, `EvalSimInput`,
   `evalPkExec`, `evalCtExec`, `evalSimExec`:
   executable `IntTable`/`List ℕ` evaluators with `enc_structure` polytime framing encodings.
@@ -73,8 +73,12 @@ for arbitrary De Morgan Boolean circuits `Cslib.Circuits.Circuit Boolean.signatu
   Circuits*][BonehGentryGorbunovHaleviNikolaenkoSegevVaikuntanathanVinayagamurthy2014]
   (EUROCRYPT 2014; bibliographic background; exact section/lemma locators are not audited here).
 * Builds natively on `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Perturbation/GadgetMod.lean`,
-  `TrapGen.lean` (Samuel Schlesinger), `Basic.lean` (Karn Seth), and
-  `CslibFrontier/Computability/Circuit/Boolean/`.
+  `TrapGen.lean` (Samuel Schlesinger), `Basic.lean` (Karn Seth),
+  `CslibFrontier/Computability/Circuit/Boolean/Encoding/PolyTime.lean` (Christian Reitwiessner),
+  `CslibFrontier/Computability/Machines/Turing/MultiTape/ResourceBounds/Polynomial/Automation.lean`
+  (Samuel Schlesinger, Erik Demaine), `CslibFrontier/Foundations/Data/List/Lookup.lean` and
+  `CslibFrontier/Tactic/EncLen.lean` (Christian Reitwiessner, Samuel Schlesinger), and
+  `CslibFrontier/Foundations/Data/List/OfFn.lean` (OpenAI, Karn Seth, Samuel Schlesinger).
 -/
 
 public section
@@ -591,9 +595,9 @@ theorem decodeModVec_encodeModVec {m q : ℕ} (hq : 1 ≤ q) (v : Fin m → ZMod
 @[expose] def flatGadgetEntryInt (w i c : ℕ) : ℤ :=
   if w = 0 then 0 else if i = c / w then ((2 ^ (c % w) : ℕ) : ℤ) else 0
 
--- Uniform bit-length upper bound for a well-formed `r × c` `IntTable` whose entries encode in
--- at most `b` bits.
-private def tableMaxLen (r c b : ℕ) : ℕ :=
+/-- Uniform bit-length upper bound for a well-formed `r × c` `IntTable` whose entries encode in
+at most `b` bits. -/
+@[expose] def tableMaxLen (r c b : ℕ) : ℕ :=
   2 * r + 1 + (2 * c + 1 + r * (2 * (c * (2 * b + 1)) + 1))
 
 /-- `canonModNat q z` is always at most `q` (including `q = 0`). -/

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Abdulrahman Diaa
+Authors: Abdulrahman Diaa, Samuel Schlesinger
 -/
 
 module
@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Basic
 public import CslibFrontier.Crypto.Negligible.Basic
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
+import CslibFrontier.Languages.Probabilistic.CenteredBinomial.Split
 import CslibFrontier.Probability.BitString.SubsetSum.Matrix
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.Negligible
@@ -48,6 +49,8 @@ in `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean`).
 * `Cslib.Crypto.LWE.Trapdoor.mem_support_sampleBinaryTrapdoor_iff`,
   `Cslib.Crypto.LWE.Trapdoor.natAbs_le_one_of_mem_support_sampleBinaryTrapdoor`: support
   characterization and entry bound `|R j p| ≤ 1` for binary trapdoors.
+* `Cslib.Crypto.LWE.Trapdoor.closeTo_mul_binary_uniform`: general-modulus leftover-hash regularity
+  for uniform binary matrices over any `[NeZero q]` and finite column index type `Cols`.
 * `Cslib.Crypto.LWE.Trapdoor.closeTo_mul_binaryTrapdoor_uniform`: `(Abar, Abar * R)` is within
   `lhlBound n mbar w` of uniform for binary trapdoors `R ← sampleBinaryTrapdoor mbar n w`.
 * `Cslib.Crypto.LWE.Trapdoor.closeTo_mul_add_binaryTrapdoor_uniform`: shift invariance when an
@@ -68,7 +71,11 @@ in `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean`).
 * Material deviations from [MicciancioPeikert2012], Section 5.2 (Algorithm 1 and Theorem 5.1;
   numbering following IACR ePrint 2011/501; `manual/sources.md` records bibliographic metadata
   only):
-  1. The modulus is fixed to a power of two `q = 2 ^ w` rather than a general modulus `q`.
+  1. The gadget-trapdoor regularity theorems (`closeTo_mul_binaryTrapdoor_uniform`,
+     `closeTo_mul_sampleTrapdoorMatrix_uniform`, `closeTo_genTrap_fst_genTrapIdeal`,
+     `closeTo_genTrap_fst_uniform`) fix the modulus to a power of two `q = 2 ^ w`, whereas the
+     underlying binary-matrix leftover-hash theorem `closeTo_mul_binary_uniform` covers arbitrary
+     `[NeZero q]` and finite column index types `Cols`.
   2. Trapdoor matrices `R` are drawn uniformly from `{0, 1}` (`sampleBinaryTrapdoor`) or from
      independent centered binomials (`sampleTrapdoorMatrix mbar n w η` with `1 ≤ η`), rather than
      discrete Gaussians, and regularity is proved via the GSW-style row-subset-sum leftover hash
@@ -84,6 +91,10 @@ in `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean`).
 * [C. Gentry, A. Sahai and B. Waters, *Homomorphic Encryption from Learning with Errors:
   Conceptually-Simpler, Asymptotically-Faster, Attribute-Based*, Section 3.2]
   [GentrySahaiWaters2013].
+* Builds on `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean` (Karn Seth),
+  `CslibFrontier/Languages/Probabilistic/CenteredBinomial/Split.lean` (Abdulrahman Diaa,
+  Samuel Schlesinger), and `CslibFrontier/Probability/StatisticalDistance/TotalVariation.lean`
+  (Samuel Schlesinger, Christian Reitwiessner).
 -/
 
 public section
@@ -131,6 +142,37 @@ private def transposeEquiv {α β γ : Type*} : _root_.Matrix α β γ ≃ _root
   left_inv M := M.transpose_transpose
   right_inv M := M.transpose_transpose
 
+/-- General-modulus leftover-hash regularity for uniform binary matrices: for any positive
+modulus `q` (`[NeZero q]`) and finite column index type `Cols`, `(Abar, Abar * B)` is within
+`|Cols| * √(q ^ n / 2 ^ mbar) / 2` of the uniform distribution on
+`Matrix (Fin n) (Fin mbar) (ZMod q) × Matrix (Fin n) Cols (ZMod q)`. -/
+theorem closeTo_mul_binary_uniform (n mbar q : ℕ) [NeZero q] (Cols : Type*) [Fintype Cols]
+    [DecidableEq Cols] :
+    CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin mbar) (ZMod q))).bind fun Abar =>
+        (PMF.uniformOfFintype (_root_.Matrix (Fin mbar) Cols Bool)).map fun B =>
+          (Abar, Abar * B.map fun b => (b.toNat : ZMod q)))
+      (PMF.uniformOfFintype
+        (_root_.Matrix (Fin n) (Fin mbar) (ZMod q) ×
+          _root_.Matrix (Fin n) Cols (ZMod q)))
+      ((((Fintype.card Cols : ℕ) : ℝ≥0) *
+        NNReal.sqrt ((q : ℝ≥0) ^ n / (2 : ℝ≥0) ^ mbar) / 2 : ℝ≥0)) := by
+  let ε : ℝ≥0 := ((Fintype.card Cols : ℕ) : ℝ≥0) *
+    NNReal.sqrt ((q : ℝ≥0) ^ n / (2 : ℝ≥0) ^ mbar) / 2
+  have hclose := (closeTo_of_dist_le (ε := ε) (by
+    simpa [ε] using
+      SubsetSum.dist_mul_le (q := q) (m := mbar) (d := n) (Rows := Cols))).map
+    (Equiv.prodCongr transposeEquiv transposeEquiv)
+  rw [PMF.uniformOfFintype_prod, PMF.uniformOfFintype_map_equiv] at hclose
+  convert hclose using 1
+  rw [PMF.map_bind]
+  relabel_uniform transposeEquiv with A
+  relabel_uniform transposeEquiv with r
+  refine Prod.ext rfl ?_
+  ext i j
+  simp only [transposeEquiv, Equiv.prodCongr_apply, Equiv.coe_fn_mk, Prod.map_apply,
+    _root_.Matrix.transpose_apply, _root_.Matrix.mul_apply, _root_.Matrix.map_apply, mul_comm]
+
 open Classical in
 /-- Leftover-hash regularity for uniform binary trapdoors: `(Abar, Abar * R)` is within
 `lhlBound n mbar w` of the uniform distribution on
@@ -144,18 +186,25 @@ theorem closeTo_mul_binaryTrapdoor_uniform (n mbar w : ℕ) :
         (_root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)) ×
           _root_.Matrix (Fin n) (Fin n × Fin w) (ZMod (2 ^ w))))
       (lhlBound n mbar w) := by
-  have hclose := (closeTo_of_dist_le (ε := lhlBound n mbar w) (by
-    simpa [lhlBound, ← pow_mul] using
-      SubsetSum.dist_mul_le (q := 2 ^ w) (m := mbar) (d := n) (Rows := Fin n × Fin w))).map
-    (Equiv.prodCongr transposeEquiv transposeEquiv)
-  rw [PMF.uniformOfFintype_prod, PMF.uniformOfFintype_map_equiv] at hclose
-  convert hclose using 1
-  rw [PMF.map_bind]
-  relabel_uniform transposeEquiv with A
-  simp only [sampleBinaryTrapdoor, ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp]
-  relabel_uniform transposeEquiv with r
-  simp [transposeEquiv, _root_.Matrix.transpose_mul, _root_.Matrix.transpose_map,
-    _root_.Matrix.map_map, Function.comp_def]
+  have h := closeTo_mul_binary_uniform n mbar (2 ^ w) (Fin n × Fin w)
+  have hε : (((Fintype.card (Fin n × Fin w) : ℕ) : ℝ≥0) *
+      NNReal.sqrt (((2 ^ w : ℕ) : ℝ≥0) ^ n / (2 : ℝ≥0) ^ mbar) / 2) = lhlBound n mbar w := by
+    simp [lhlBound, ← pow_mul]
+  rw [hε] at h
+  have hlhs :
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))).bind fun Abar =>
+        (ProbComp.eval (sampleBinaryTrapdoor mbar n w)).map fun R =>
+          (Abar, Abar * R.map (Int.cast : ℤ → ZMod (2 ^ w)))) =
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))).bind fun Abar =>
+        (PMF.uniformOfFintype (_root_.Matrix (Fin mbar) (Fin n × Fin w) Bool)).map fun B =>
+          (Abar, Abar * B.map fun b => (b.toNat : ZMod (2 ^ w)))) := by
+    refine congrArg (PMF.bind _) (funext fun Abar => ?_)
+    simp only [sampleBinaryTrapdoor, ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp]
+    refine congrArg₂ PMF.map (funext fun B => Prod.ext rfl (congrArg (Abar * ·)
+      (_root_.Matrix.ext fun _ _ => by simp))) ?_
+    ext M
+    simp [PMF.uniformOfFintype_apply]
+  rwa [hlhs]
 
 /-- Shift invariance of trapdoor leftover-hash regularity: adding any independent integer matrix
 `S` to a uniform binary trapdoor `B` preserves the `lhlBound n mbar w` closeness of
@@ -181,19 +230,6 @@ theorem closeTo_mul_add_binaryTrapdoor_uniform (n mbar w : ℕ)
     rhl_swap left S to_front
   · exact (PMF.bind_const _ _).symm
 
-private def cbdTail (k : ℕ) (bits : Fin (2 * k + 1) → Bool) : ℤ :=
-  (((List.ofFn bits).take k).count true : ℤ) - ((List.ofFn bits).drop k).count true
-
-private theorem eval_sampleCenteredBinomial_succ (k : ℕ) :
-    ProbComp.eval (ProbComp.sampleCenteredBinomial (k + 1)) =
-      (PMF.uniformOfFintype (Bool × (Fin (2 * k + 1) → Bool))).map fun p =>
-        (p.1.toNat : ℤ) + cbdTail k p.2 := by
-  rw [ProbComp.eval_sampleCenteredBinomial_eq_map, show 2 * (k + 1) = (2 * k + 1) + 1 by omega,
-    BitString.uniformList_succ, BitString.uniformList, ← PMF.uniformOfFintype_prod]
-  simp only [rhl_inline]
-  refine congrArg (PMF.bind _) (funext fun b => congrArg (PMF.map · _) (funext fun bits => ?_))
-  cases b <;> simp [cbdTail, add_comm, add_sub_assoc]
-
 private theorem eval_replicateFin_of_eval_map {α β : Type} [Fintype α] [Nonempty α]
     (m : ℕ) (p : ProbComp β) (f : α → β)
     (hp : ProbComp.eval p = (PMF.uniformOfFintype α).map f) :
@@ -209,10 +245,11 @@ private theorem eval_sampleTrapdoorMatrix_succ (mbar n w k : ℕ) :
     ProbComp.eval (sampleTrapdoorMatrix mbar n w (k + 1)) =
       (PMF.uniformOfFintype
         (_root_.Matrix (Fin mbar) (Fin n × Fin w) (Fin (2 * k + 1) → Bool))).bind fun T =>
-        (ProbComp.eval (sampleBinaryTrapdoor mbar n w)).map fun B => B + T.map (cbdTail k) := by
+        (ProbComp.eval (sampleBinaryTrapdoor mbar n w)).map fun B =>
+          B + T.map (ProbComp.cbdTail k) := by
   let α := Bool × (Fin (2 * k + 1) → Bool)
-  let g : α → ℤ := fun p => (p.1.toNat : ℤ) + cbdTail k p.2
-  have hinner := eval_replicateFin_of_eval_map w _ g (eval_sampleCenteredBinomial_succ k)
+  let g : α → ℤ := fun p => (p.1.toNat : ℤ) + ProbComp.cbdTail k p.2
+  have hinner := eval_replicateFin_of_eval_map w _ g (ProbComp.eval_sampleCenteredBinomial_succ k)
   have hrow : ProbComp.eval (sampleTrapdoorRow n w (k + 1)) =
       (PMF.uniformOfFintype (Fin n × Fin w → α)).map (fun row p => g (row p)) := by
     rw [sampleTrapdoorRow, ProbComp.eval_map, eval_replicateFin_of_eval_map n _ _ hinner,
@@ -238,7 +275,7 @@ theorem closeTo_mul_sampleTrapdoorMatrix_uniform (n mbar w : ℕ) {η : ℕ} (h�
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' hη
   convert closeTo_mul_add_binaryTrapdoor_uniform n mbar w
     ((PMF.uniformOfFintype _).map fun T : _root_.Matrix _ _ (Fin (2 * k + 1) → Bool) =>
-      T.map (cbdTail k)) using 1
+      T.map (ProbComp.cbdTail k)) using 1
   congr 1 with Abar
   rw [eval_sampleTrapdoorMatrix_succ, PMF.bind_map]
   rfl
