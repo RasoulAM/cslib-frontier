@@ -38,6 +38,12 @@ the filtered list in workspace).
 
 ## Main results
 
+* `Turing.MultiTapeTM.streamEvens_length`: length of `streamEvens L` is `(L.length + 1) / 2`.
+* `Turing.MultiTapeTM.streamEvens_sublist`: `streamEvens L` is a sublist of `L`.
+* `Turing.MultiTapeTM.streamEvens_mem`: elements of `streamEvens L` belong to `L`.
+* `Turing.MultiTapeTM.streamEvens_ofFn`: `streamEvens` over even-length `List.ofFn` (with cast).
+* `Turing.MultiTapeTM.streamEvens_tail_ofFn`: `streamEvens` over the tail of even-length
+  `List.ofFn` (with cast).
 * `Turing.MultiTapeTM.pairAdjacent_ofFn`: `pairAdjacent` over `List.ofFn` on even-length domains
   (including an `n = 2 * m` length cast).
 * `Turing.MultiTapeTM.ComputableInOWithOutput.pairAdjacent_mem_args`: length and input-membership
@@ -54,6 +60,8 @@ the filtered list in workspace).
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamEvens`: streaming `streamEvens`.
 * `Turing.MultiTapeTM.ComputableInOWithOutput.streamPairAdjacentWith`: streaming parameterized
   `pairAdjacent`.
+* `Turing.MultiTapeTM.ComputableInPolyTime.streamEvensList`: polynomial-time wrapper for
+  `streamEvens` over `encList`.
 * `Turing.MultiTapeTM.ComputableInPolyTime.pairAdjacentWith`: polynomial-time wrapper for
   parameterized `pairAdjacent` over `encStreamInput`.
 -/
@@ -74,6 +82,81 @@ abbrev encStreamInput {π α : Type*} (encP : π ↪ List Bool) (encA : α ↪ L
   | [] => []
   | [x] => [x]
   | x :: _ :: rest => x :: streamEvens rest
+
+/-- `streamEvens L` has length `(L.length + 1) / 2`. -/
+theorem streamEvens_length {α : Type*} :
+    ∀ (L : List α), (streamEvens L).length = (L.length + 1) / 2
+  | [] => by simp [streamEvens]
+  | [_] => by simp [streamEvens]
+  | _ :: _ :: rest => by
+    simp only [streamEvens, List.length_cons, streamEvens_length rest]
+    omega
+
+/-- `streamEvens L` is a sublist of `L`. -/
+theorem streamEvens_sublist {α : Type*} :
+    ∀ (L : List α), (streamEvens L).Sublist L
+  | [] => .slnil
+  | [a] => .cons_cons a .slnil
+  | a :: b :: rest => .cons_cons a (.cons b (streamEvens_sublist rest))
+
+/-- Every element of `streamEvens L` belongs to `L`. -/
+theorem streamEvens_mem {α : Type*} {L : List α} {a : α} (h : a ∈ streamEvens L) : a ∈ L :=
+  (streamEvens_sublist L).subset h
+
+/-- `streamEvens` over an even-length `List.ofFn f` selects entries `2j`. -/
+theorem streamEvens_ofFn {α : Type*} :
+    ∀ {n m : ℕ} (_ : n = 2 * m) (f : Fin n → α),
+      streamEvens (List.ofFn f) =
+        List.ofFn fun j : Fin m => f ⟨2 * j.val, by omega⟩
+  | _, 0, hn, _ => by
+    subst hn
+    rfl
+  | _, m + 1, hn, f => by
+    subst hn
+    have hsplit : List.ofFn f =
+        f ⟨0, by omega⟩ :: f ⟨1, by omega⟩ ::
+          List.ofFn (fun i : Fin (2 * m) => f ⟨i.val + 2, by omega⟩) :=
+      List.ext_getElem (by simp) fun i _ _ => by
+        match i with
+        | 0 => simp
+        | 1 => simp
+        | i + 2 => simp
+    rw [hsplit]
+    dsimp only [streamEvens]
+    rw [streamEvens_ofFn rfl, List.ofFn_succ]
+    congr 1
+
+/-- `streamEvens` of the tail of an even-length `List.ofFn f` selects entries `2j + 1`. -/
+theorem streamEvens_tail_ofFn {α : Type*} :
+    ∀ {n m : ℕ} (_ : n = 2 * m) (f : Fin n → α),
+      streamEvens (List.ofFn f).tail =
+        List.ofFn fun j : Fin m => f ⟨2 * j.val + 1, by omega⟩
+  | _, 0, hn, _ => by
+    subst hn
+    rfl
+  | _, 1, hn, f => by
+    subst hn
+    simp [List.ofFn_succ, streamEvens]
+  | _, m + 2, hn, f => by
+    subst hn
+    have htl : (List.ofFn f).tail = f ⟨1, by omega⟩ :: f ⟨2, by omega⟩ ::
+        (List.ofFn fun i : Fin (2 * (m + 1)) => f ⟨i.val + 2, by omega⟩).tail := by
+      refine List.ext_getElem (by simp) fun i _ _ => ?_
+      match i with
+      | 0 => simp
+      | 1 =>
+        simp only [List.getElem_tail, List.getElem_cons_succ, List.getElem_cons_zero,
+          List.getElem_ofFn]
+      | i + 2 =>
+        simp only [List.getElem_tail, List.getElem_cons_succ, List.getElem_ofFn]
+    rw [htl]
+    dsimp only [streamEvens]
+    rw [streamEvens_tail_ofFn rfl]
+    conv_rhs => rw [List.ofFn_succ]
+    refine congrArg₂ List.cons rfl (congrArg List.ofFn (funext fun j => congrArg f ?_))
+    exact Fin.ext (by
+      dsimp
+      omega)
 
 /-- Combine consecutive disjoint pairs `(a, b)` of a list via `f`, dropping any trailing unpaired
 element. -/
@@ -351,11 +434,6 @@ theorem streamEvens {α : Type} (encA : α ↪ List Bool) :
     | case2 _ => simp [Turing.MultiTapeTM.streamEvens, streamEmit, encList_cons, encList_nil]
     | case3 _ _ _ ih =>
       simp [Turing.MultiTapeTM.streamEvens, streamEmit, encList_cons, encList_nil, ih]
-  have hsub : ∀ L : List α, (Turing.MultiTapeTM.streamEvens L).Sublist L := by
-    intro L; induction L using Turing.MultiTapeTM.streamEvens.induct with
-    | case1 => exact .slnil
-    | case2 a => exact .cons_cons a .slnil
-    | case3 a b _ ih => exact .cons_cons a (.cons b ih)
   obtain ⟨d, hsf⟩ := streamFold_const (encA := encA) (encS := encBool) (encB := encA) true
     hnext hemit hg
     (lMax := fun L => listMax (fun a => (encA a).length) L)
@@ -363,7 +441,7 @@ theorem streamEvens {α : Type} (encA : α ↪ List Bool) :
     (fun _ _ _ => by enc_len)
     (fun L j hj => by
       have := le_listMax (f := fun a => (encA a).length) (List.getElem_mem hj); omega)
-    (BigOLe.of_le fun L => length_encList_sublist encA (hsub L))
+    (BigOLe.of_le fun L => length_encList_sublist encA (streamEvens_sublist L))
   exact ⟨d, hsf.mono 2 (fun _ => by omega) (fun _ => by omega)⟩
 
 private theorem pairAdjacent_streamEmit {π α β : Type*} (encB : β ↪ List Bool)
@@ -484,6 +562,21 @@ theorem streamPairAdjacentWith {π α β : Type}
     dsimp only [M, id_eq] at hp1 hp2 ⊢; omega
 
 end ComputableInOWithOutput
+
+/-- `streamEvens` (keeping elements at even indices) is computable in uniform polynomial time. -/
+theorem ComputableInPolyTime.streamEvensList {α : Type} (encA : α ↪ List Bool) :
+    ComputableInPolyTime (Turing.MultiTapeTM.streamEvens (α := α))
+      (encList encA) (encList encA) := by
+  obtain ⟨deg, hstream⟩ := ComputableInOWithOutput.streamEvens encA
+  have hbd : PolyBounded (fun L => (encList encA L).length) (fun L => (encList encA L).length +
+      (L.length + 1) * (listMax (fun a => (encA a).length) L + 1) ^ deg) :=
+    PolyBounded.mono (by growth_poly) fun L => Nat.add_le_add_left (Nat.mul_le_mul
+      (Nat.add_le_add_right (Cslib.Encoding.length_le_length_encList encA L) 1)
+      (Nat.pow_le_pow_left (Nat.add_le_add_right (listMax_le fun _ ha => by
+        have := length_two_encElem_le_encList encA ha
+        omega) 1) deg)) _
+  exact hstream.computableInPolyTime hbd (hbd.mono fun L =>
+    Nat.add_le_add_left (Nat.le_mul_of_pos_left _ (Nat.succ_pos L.length)) _)
 
 /-- Parameterized `pairAdjacent` is computable in uniform polynomial time over `encStreamInput`
 whenever its binary step function `f` is polynomial-time computable. -/
