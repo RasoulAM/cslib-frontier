@@ -51,16 +51,14 @@ uniform `@[fun_prop]` `Turing.MultiTapeTM.ComputableInPolyTime` witnesses for al
 
 ## Scope
 
-Complements the word-level combiners in
+Provides the canonical total linear `zip`/`foldl` native residue-list realizations for every
+deterministic protocol in `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean`,
+including `PCKS` and `CKS`, with no `PublicKey/` dependency. Consumed directly by the fail-closed
+word-level protocols and end-to-end `PCKS`/`CKS` evaluators in
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`,
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveEvalKeys.lean`, and
-`CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean` (where `collectivePKWord`,
-`collectiveAutKeyWord`, and `sumKSKWord` are fail-closed `Option`-returning combiners while
-`rkgRound1ShareWord` and `rkgRound2ShareWord` return `List` with `List.range` + `getD`, all
-encoding `ℓ` in unary for static-passive security games) by supplying total linear `zip`/`foldl`
-native residue-list realizations for every deterministic protocol in
-`CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean`, including `PCKS` and `CKS`,
-with no `PublicKey/` dependency.
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean`, whose headline theorems are
+registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
 
 Reuses `encCtResidues`, `encKeySwitchKeyResidues`, `encPolyVecResidues`, `encList encNat`, and
 `encList encIntBin` directly (no new encoding abbreviations or bare nested data tuples). Only the
@@ -70,7 +68,8 @@ keys, shares, and ciphertexts all use binary encodings. All definitions are comp
 bounds, smudging, and security reductions belong to
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` and separate modules.
 
-No `CslibFrontierResults/` entry is claimed.
+No `CslibFrontierResults/` entry is claimed directly for this module; downstream consumer
+headlines are registered in `CslibFrontierResults/Entries/ThresholdCollectiveRLWE.lean`.
 
 ## Main definitions
 
