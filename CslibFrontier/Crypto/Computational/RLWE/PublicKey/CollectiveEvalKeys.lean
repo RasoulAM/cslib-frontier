@@ -90,10 +90,11 @@ are outside scope. The BGV decryption theorem weakens `[NeZero t]` to `d ≠ 0 �
 `hu` on `n * B_e ≠ 0 →` and `he₀` on `n * B_s ≠ 0 →`. The full-coalition and rogue-key breaks guard
 noise-support bounds on `(F.η κ : ZMod (F.q κ)) ≠ 0 →` (and zero-factor guards), restrict `hE1_bd`
 to coordinate `⟨0, hd⟩`, and `not_indCPAOn_fullCoalition` accepts `κ`-indexed bounds occurring
-frequently (`∃ᶠ κ in Filter.atTop`). Word combiner `*_eq` theorems guard `[NeZero q]` as
-`d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
+frequently (`∃ᶠ κ in Filter.atTop`). `collectiveAutKeyWord_eq` guards `[NeZero q]` as
+`d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0`.
 
-No `CslibFrontierResults/` entry is claimed.
+Registered in the result registry entry `threshold-collective-rtg-rlwe`
+(`CslibFrontierResults.Entries.ThresholdCollectiveRLWE`).
 
 ## Main definitions
 
@@ -158,54 +159,29 @@ open scoped NNReal
 
 /-! ### Private Helpers -/
 
-private def autKeyShareRes (d q η b ℓ k : ℕ) (aVec : List (List ℕ)) (s : List ℕ)
-    (eVec : List (List ℕ)) : List (List ℕ × List ℕ) :=
-  let k' := (1 - min 1 d) + min (2 * d) (k % (2 * d))
-  let sAut := galoisAutomorphResidues d q k' (padResidues d q s)
-  (List.range ℓ).map fun j =>
-    let aj := padResidues d q (aVec.getD j [])
-    (aj, addResidues q (mulAddRes d q η aj s (eVec.getD j []))
-      (scaleResidues q (powMod q 2 (j * b)) sAut))
-
-private theorem galoisAutomorphResidues_k' {d q : ℕ} [NeZero q] (k : ℕ) (hk : Odd k)
-    (p : Negacyclic (ZMod q) d) :
-    galoisAutomorphResidues d q ((1 - min 1 d) + min (2 * d) (k % (2 * d)))
-      (polyResidues p.coeffs) = polyResidues (galoisAutomorph k hk p).coeffs := by
-  cases d with
-  | zero =>
-    have h1 := galoisAutomorphResidues_polyResidues 1 odd_one p
-    have hz : galoisAutomorph 1 odd_one p = galoisAutomorph k hk p :=
-      Negacyclic.ext (funext fun i => i.elim0)
-    rw [show (1 - min 1 0) + min (2 * 0) (k % (2 * 0)) = 1 by simp, ← hz]
-    exact h1
-  | succ d =>
-    have hpos : 0 < 2 * (d + 1) := Nat.mul_pos (by decide) (Nat.succ_pos d)
-    have hmin1 : min 1 (d + 1) = 1 := Nat.min_eq_left (Nat.succ_pos d)
-    have hmin2 : min (2 * (d + 1)) (k % (2 * (d + 1))) = k % (2 * (d + 1)) :=
-      Nat.min_eq_right (Nat.mod_lt k hpos).le
-    have hk' : Odd (k % (2 * (d + 1))) := by
-      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
-      exact Nat.odd_iff.mp hk
-    rw [hmin1, Nat.sub_self, Nat.zero_add, hmin2,
-      galoisAutomorphResidues_polyResidues _ hk',
-      galoisAutomorph_congr hk' hk (Nat.mod_mod k (2 * (d + 1)))]
-
-private theorem autKeyShareRes_eq {d q ℓ : ℕ} [NeZero q] (η b k : ℕ) (hk : Odd k)
-    (aVec : List (List ℕ)) (s : List ℕ) (eVec : List (List ℕ)) :
-    autKeyShareRes d q η b ℓ k aVec s eVec =
+private theorem collectiveAutKeyShareResidues_decode_eq {d q ℓ : ℕ} [NeZero q]
+    (η b k : ℕ) (hk : Odd k) (aVec : List (List ℕ)) (s : List ℕ) (eVec : List (List ℕ))
+    (ha : aVec.length = ℓ) (he : eVec.length = ℓ) :
+    ThresholdFHE.collectiveAutKeyShareResidues d q η b k aVec s eVec =
       kskResidues (ThresholdFHE.collectiveAutKeyShare (ℓ := ℓ) η b k hk
         (fun j => decodePolyResidues d q (aVec.getD j.val []))
         (decodePolyResidues d q s)
         (fun j => decodePolyResidues d q (eVec.getD j.val []))) := by
-  unfold autKeyShareRes kskResidues
-  refine List.ext_getElem (by simp) fun j _ _ => ?_
-  simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, ctResidues,
-    ThresholdFHE.collectiveAutKeyShare, Ciphertext.mask_add, Ciphertext.body_add,
-    add_zero, keyGenDet, padResidues_eq_polyResidues, galoisAutomorphResidues_k' k hk,
-    mulAddRes_eq, scaleResidues_polyResidues, powMod_of_ne_zero (NeZero.ne q),
-    ZMod.natCast_mod, addResidues_polyResidues, Nat.cast_pow, Nat.cast_ofNat]
-  refine Prod.ext rfl (congrArg polyResidues (funext fun i => ?_))
-  simp only [coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+  have hmap (v : List (List ℕ)) (hv : v.length = ℓ) :
+      v.map (padResidues d q) =
+        List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
+    by
+      have h := padPolyVec_map_padResidues (d := d) (q := q) (ℓ := ℓ) v
+      rwa [show padPolyVec ℓ v = v by simp [padPolyVec, hv]] at h
+  have hself : ThresholdFHE.collectiveAutKeyShareResidues d q η b k aVec s eVec =
+      ThresholdFHE.collectiveAutKeyShareResidues d q η b k
+        (aVec.map (padResidues d q)) (padResidues d q s) (eVec.map (padResidues d q)) := by
+    refine List.ext_getElem (by simp [ThresholdFHE.collectiveAutKeyShareResidues, ha, he])
+      fun j _ _ => ?_
+    simp only [ThresholdFHE.collectiveAutKeyShareResidues, List.getElem_map, List.getElem_zip,
+      List.getElem_range, padResidues_eq_polyResidues, decodePolyResidues_polyResidues]
+  rw [hself, hmap aVec ha, padResidues_eq_polyResidues, hmap eVec he]
+  exact ThresholdFHE.collectiveAutKeyShareResidues_eq (fun _ _ => NeZero.pos q) η b k hk _ _ _
 
 private theorem sum_list_poly_coeffs_le {α : Type*} {d m B : ℕ} (l : List α)
     (hlen : l.length = m) (f : α → Negacyclic ℤ d)
@@ -228,9 +204,10 @@ an empty share list, otherwise replaces each gadget entry's mask by `aVec.getD j
 @[expose] def collectiveAutKeyWord (d q ℓ : ℕ) (aVec : List (List ℕ))
     (shares : List (List (List ℕ × List ℕ))) : Option (List (List ℕ × List ℕ)) :=
   if shares.isEmpty then none
-  else some ((List.range ℓ).map fun j =>
-    (padResidues d q (aVec.getD j []),
-      sumResidues d q (shares.map fun sh => (sh.getD j ([], [])).2)))
+  else
+    let aPad := padPolyVec ℓ aVec
+    let shPad := shares.map fun sh => sh.take ℓ ++ List.replicate (ℓ - sh.length) ([], [])
+    some (ThresholdFHE.collectiveAutKeyResidues d q aPad shPad)
 
 /-- `collectiveAutKeyWord` rejects an empty share list with `none`. -/
 theorem collectiveAutKeyWord_nil (d q ℓ : ℕ) (aVec : List (List ℕ)) :
@@ -238,27 +215,25 @@ theorem collectiveAutKeyWord_nil (d q ℓ : ℕ) (aVec : List (List ℕ)) :
   simp [collectiveAutKeyWord]
 
 /-- `collectiveAutKeyWord` agrees with `some ∘ kskResidues ∘ ThresholdFHE.collectiveAutKey` on
-non-empty canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`). -/
-theorem collectiveAutKeyWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → q ≠ 0) [NeZero n]
+non-empty canonical `kskResidues` share vectors (`[NeZero n]`, `d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0`). -/
+theorem collectiveAutKeyWord_eq {d q ℓ n : ℕ} (hq : d ≠ 0 → ℓ ≠ 0 → 1 < n → q ≠ 0) [NeZero n]
     (a : Fin ℓ → Negacyclic (ZMod q) d) (shares : Fin n → KeySwitchKey d q ℓ) :
     collectiveAutKeyWord d q ℓ (List.ofFn fun j => polyResidues (a j).coeffs)
         (List.ofFn fun i => kskResidues (shares i)) =
       some (kskResidues (ThresholdFHE.collectiveAutKey a shares)) := by
   have hne : (List.ofFn fun i => kskResidues (shares i)).isEmpty = false := by
     simp [NeZero.ne n]
+  have hsh : (List.ofFn fun i => kskResidues (shares i)).map
+      (fun sh => sh.take ℓ ++ List.replicate (ℓ - sh.length) ([], [])) =
+      List.ofFn fun i => kskResidues (shares i) := by
+    simp only [List.map_ofFn, Function.comp_def, kskResidues, List.length_ofFn, Nat.sub_self,
+      List.replicate_zero, List.append_nil, List.take_of_length_le (List.length_ofFn.le)]
   rw [collectiveAutKeyWord, hne]
-  refine congrArg some (List.ext_getElem (by simp [kskResidues]) fun j hj _ => ?_)
-  have hjℓ : j < ℓ := by simpa using hj
-  cases d with
-  | zero =>
-    simp [ctResidues, kskResidues, padResidues, sumResidues, polyResidues]
-  | succ d =>
-    have : NeZero q := ⟨hq (Nat.succ_ne_zero d) (by omega)⟩
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, ctResidues,
-      kskResidues, ThresholdFHE.collectiveAutKey, List.getD_eq_getElem?_getD,
-      List.getElem?_ofFn, hjℓ, ↓reduceDIte, Option.getD_some,
-      padResidues_eq_polyResidues, decodePolyResidues_polyResidues, sumResidues_eq,
-      List.map_ofFn, Function.comp_def, List.sum_ofFn]
+  dsimp only
+  rw [show padPolyVec ℓ (List.ofFn fun j => polyResidues (a j).coeffs) =
+      List.ofFn fun j => polyResidues (a j).coeffs by simp [padPolyVec], hsh]
+  exact congrArg some (ThresholdFHE.collectiveAutKeyResidues_eq
+    (fun hd hℓ hn => Nat.pos_of_ne_zero (hq hd hℓ hn)) a shares)
 
 /-- `collectiveAutKeyWord` is computable in uniform polynomial time for unary `d, ℓ` and binary
 `q`. -/
@@ -273,7 +248,8 @@ theorem computableInPolyTime_collectiveAutKeyWord {α : Type} {enc : α ↪ List
     ComputableInPolyTime
       (fun x => collectiveAutKeyWord (d x) (q x) (ℓ x) (aVec x) (shares x))
       enc (encOption encKeySwitchKeyResidues) := by
-  realize_ppt [collectiveAutKeyWord, sumResidues]
+  have _ := @ThresholdFHE.computableInPolyTime_collectiveAutKeyResidues
+  realize_ppt [collectiveAutKeyWord, padPolyVec]
 
 /-- Encoding of `m` static-passive corrupt parties' view for 1-round collective automorphism key
 generation: `(corrPK, corrAutErr)` where `corrPK` holds `(s_i, e_i)` pairs and `corrAutErr` holds
@@ -292,7 +268,8 @@ noncomputable def honestAutAndPK (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ)
     (ProbComp.sampleModNat (κ + ℓ κ * F.d κ + (F.q κ).size) (F.q κ))
   let e_h ← OracleComp.replicate (ℓ κ) (F.sampleEPk κ)
   let aVec := (List.range (ℓ κ)).map fun j => (rawA.drop (j * F.d κ)).take (F.d κ)
-  let autk_h := autKeyShareRes (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) (k κ) aVec s_h e_h
+  let autk_h := ThresholdFHE.collectiveAutKeyShareResidues (F.d κ) (F.q κ) (F.η κ) (b κ) (k κ)
+    aVec s_h e_h
   return (encProd encBits encBits (encKeySwitchKeyResidues autk_h, pk_h), sk_h)
 
 /-- Joint `(epk, sk_h)` semantics of `honestAutAndPK` for odd `k κ`. -/
@@ -319,39 +296,21 @@ theorem eval_honestAutAndPK (F : Family) (b ℓ k : ℕ → ℕ) (κ : ℕ) (hk 
   unfold honestAutAndPK
   simp only [pmf_norm, Family.eval_keyGen, Decoder.decode_enc]
   refine congrArg _ (funext fun aL => congrArg _ (funext fun s_h =>
-    congrArg _ (funext fun e_h => congrArg _ (funext fun rawA =>
-      congrArg _ (funext fun eAut => ?_)))))
-  rw [autKeyShareRes_eq (ℓ := ℓ κ) (F.η κ) (b κ) (k κ) hk]
-  have ha : (fun j : Fin (ℓ κ) => decodePolyResidues (F.d κ) (F.q κ)
-      (((List.range (ℓ κ)).map fun i => (rawA.drop (i * F.d κ)).take (F.d κ)).getD j.val [])) =
-      fun j => decodePolyResidues (F.d κ) (F.q κ) ((rawA.drop (j.val * F.d κ)).take (F.d κ)) := by
-    funext j
-    simp [List.getD_eq_getElem?_getD, j.isLt]
-  rw [ha]
-
-private theorem computableInPolyTime_autKeyShareRes {α : Type} {enc : α ↪ List Bool}
-    {d q η b ℓ k : α → ℕ} {aVec eVec : α → List (List ℕ)} {s : α → List ℕ}
-    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
-    (hη : ComputableInPolyTime η enc encNat) (hb : ComputableInPolyTime b enc encNat)
-    (hℓ : ComputableInPolyTime ℓ enc encUnary) (hk : ComputableInPolyTime k enc encNat)
-    (ha : ComputableInPolyTime aVec enc encPolyVecResidues)
-    (hs : ComputableInPolyTime s enc (encList encNat))
-    (he : ComputableInPolyTime eVec enc encPolyVecResidues) :
-    ComputableInPolyTime
-      (fun x => autKeyShareRes (d x) (q x) (η x) (b x) (ℓ x) (k x) (aVec x) (s x) (eVec x))
-      enc encKeySwitchKeyResidues := by
-  have hk' : ComputableInPolyTime
-      (fun x => (1 - min 1 (d x)) + min (2 * d x) (k x % (2 * d x))) enc encUnary := by
-    realize_ppt
-  have hpow : ∀ {β : Type} {eβ : β ↪ List Bool} {M e : β → ℕ},
-      ComputableInPolyTime M eβ encNat → ComputableInPolyTime e eβ encNat →
-      ComputableInPolyTime (fun x => powMod (M x) 2 (e x)) eβ encNat :=
-    fun hM he => computableInPolyTime_powMod hM (ComputableInPolyTime.const 2) he
-  unfold autKeyShareRes
-  dsimp only
-  realize_ppt [mulAddRes]
-
-attribute [local fun_prop] computableInPolyTime_autKeyShareRes
+    congrArg _ (funext fun e_h => congrArg _ (funext fun rawA => PMF.ext fun y => ?_))))
+  simp only [PMF.bind_apply]
+  refine tsum_congr fun eAut => ?_
+  by_cases he : eAut ∈ (ProbComp.eval (OracleComp.replicate (ℓ κ) (F.sampleEPk κ))).support
+  · have hlen : eAut.length = ℓ κ := ((ProbComp.mem_support_replicate_iff _ _ _).mp he).1
+    refine congrArg _ (congrFun (congrArg DFunLike.coe (congrArg PMF.pure ?_)) y)
+    rw [collectiveAutKeyShareResidues_decode_eq (ℓ := ℓ κ) (F.η κ) (b κ) (k κ) hk _ _ _
+      (by simp) hlen]
+    have ha : (fun j : Fin (ℓ κ) => decodePolyResidues (F.d κ) (F.q κ)
+        (((List.range (ℓ κ)).map fun i => (rawA.drop (i * F.d κ)).take (F.d κ)).getD j.val [])) =
+        fun j => decodePolyResidues (F.d κ) (F.q κ) ((rawA.drop (j.val * F.d κ)).take (F.d κ)) := by
+      funext j
+      simp [List.getD_eq_getElem?_getD, j.isLt]
+    rw [ha]
+  · simp [not_not.mp ((PMF.mem_support_iff _ _).not.mp he)]
 
 /-- `honestAutAndPK` is uniform strict PPT for unary `d, ℓ`, binary `q, η, b, k`, and PPT
 `sampleS, sampleEPk`. -/
@@ -367,6 +326,7 @@ theorem isPPTOn_honestAutAndPK {F : Family} {b ℓ k : ℕ → ℕ}
   have _ : IsPPTOn encUnary encNat
       (fun κ => ProbComp.sampleModNat (κ + ℓ κ * F.d κ + (F.q κ).size) (F.q κ)) :=
     isPPTOn_sampleModNat (by realize_ppt) hq
+  have _ := @ThresholdFHE.computableInPolyTime_collectiveAutKeyShareResidues
   realize_ppt [honestAutAndPK]
 
 private def combineAutViewWord (d q η b ℓ k : ℕ) (pair : List Bool)
@@ -374,10 +334,11 @@ private def combineAutViewWord (d q η b ℓ k : ℕ) (pair : List Bool)
   let (autkW, pk_h) := (Decoder.pair Decoder.bits Decoder.bits).decode pair
   let autk_h := (Decoder.list (Decoder.pair (Decoder.list Decoder.nat)
     (Decoder.list Decoder.nat))).decode autkW
-  let aVec := autk_h.map Prod.fst
+  let aVec := padPolyVec ℓ (autk_h.map Prod.fst)
   let corrAut := (List.range corr.1.length).map fun i =>
-    autKeyShareRes d q η b ℓ k aVec (corr.1.getD i ([], [])).1 (corr.2.getD i [])
-  let autkAgg := (collectiveAutKeyWord d q ℓ aVec (autk_h :: corrAut)).getD []
+    ThresholdFHE.collectiveAutKeyShareResidues d q η b k aVec (corr.1.getD i ([], [])).1
+      (padPolyVec ℓ (corr.2.getD i []))
+  let autkAgg := ThresholdFHE.collectiveAutKeyResidues d q aVec (autk_h :: corrAut)
   let pkAgg := combinePKWord d q η pk_h corr.1
   encProd encBits encBits
     (encProd encBits encBits (encCorruptAutView corr, encKeySwitchKeyResidues autkAgg), pkAgg)
@@ -421,26 +382,31 @@ private theorem combineAutViewWord_enc {d q ℓ m : ℕ} [NeZero q] (η b k : �
           (encCorruptAutView (corrPK, corrAutE), encKeySwitchKeyResidues (kskResidues autkAgg)),
           encodeCiphertext pkAgg) := by
   intro aAut corrAutShares pkAgg autkAgg
-  have haVec : (kskResidues autk_h).map Prod.fst =
+  have haVec : padPolyVec ℓ ((kskResidues autk_h).map Prod.fst) =
       List.ofFn fun j => polyResidues (aAut j).coeffs := by
-    simp [kskResidues, ctResidues, aAut, List.map_ofFn, Function.comp_def]
+    simp [padPolyVec, kskResidues, ctResidues, aAut, List.map_ofFn, Function.comp_def]
   have hdecA : (fun j : Fin ℓ => decodePolyResidues d q
       ((List.ofFn fun j' => polyResidues (aAut j').coeffs).getD j.val [])) = aAut := by
     funext j
     simp [List.getD_eq_getElem?_getD, j.isLt, decodePolyResidues_polyResidues]
   have hlist : kskResidues autk_h ::
       ((List.range corrPK.length).map fun i =>
-        autKeyShareRes d q η b ℓ k (List.ofFn fun j => polyResidues (aAut j).coeffs)
-          (corrPK.getD i ([], [])).1 (corrAutE.getD i [])) =
+        ThresholdFHE.collectiveAutKeyShareResidues d q η b k
+          (List.ofFn fun j => polyResidues (aAut j).coeffs)
+          (corrPK.getD i ([], [])).1 (padPolyVec ℓ (corrAutE.getD i []))) =
       List.ofFn fun i : Fin (m + 1) =>
         kskResidues (Fin.cons (α := fun _ => KeySwitchKey d q ℓ) autk_h corrAutShares i) := by
     rw [List.ofFn_succ, hlenPK]
     refine congrArg (kskResidues autk_h :: ·) (List.ext_getElem (by simp) fun i hi _ => ?_)
     simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, Fin.cons_succ,
       corrAutShares]
-    rw [autKeyShareRes_eq (ℓ := ℓ) η b k hk, hdecA]
+    rw [collectiveAutKeyShareResidues_decode_eq (ℓ := ℓ) η b k hk _ _ _
+      (by simp) (padPolyVec_length ℓ _), hdecA]
+    refine congrArg (kskResidues ∘ ThresholdFHE.collectiveAutKeyShare η b k hk aAut _) ?_
+    funext j
+    rw [padPolyVec_getD ℓ _ j.val j.isLt]
   simp only [combineAutViewWord, Decoder.decode_enc, haVec, hlist,
-    collectiveAutKeyWord_eq (fun _ _ => NeZero.ne q), Option.getD_some,
+    ThresholdFHE.collectiveAutKeyResidues_eq (fun _ _ _ => NeZero.pos q),
     combinePKWord_encodeCiphertext (fun _ => NeZero.ne q), autkAgg, pkAgg]
 
 /-- Joint `(epk, sk_agg)` semantics of `passiveCollectiveKeyGenWithAut` for odd `k κ`: directly
@@ -543,7 +509,7 @@ private theorem computableInPolyTime_combineAutViewWord {α : Type} {enc : α �
     ComputableInPolyTime
       (fun x => combineAutViewWord (d x) (q x) (η x) (b x) (ℓ x) (k x) (pair x) (corr x))
       enc encBits := by
-  realize_ppt [combineAutViewWord, combinePKWord, sumResidues, ctWord, mulAddRes]
+  realize_ppt [combineAutViewWord, combinePKWord, sumResidues, ctWord, mulAddRes, padPolyVec]
 
 attribute [local fun_prop] computableInPolyTime_combineAutViewWord
 
@@ -1407,7 +1373,7 @@ private example :
     (fun i _ r => by fin_cases i <;> fin_cases r <;> simp [eAut])
     (fun i r => by fin_cases i <;> fin_cases r <;> simp [eSm])
     (fun _ _ => by norm_num [pkNoiseBound])
-  exact ⟨hs_ne, collectiveAutKeyWord_eq (fun hd _ => by omega) aAut autShares,
+  exact ⟨hs_ne, collectiveAutKeyWord_eq (fun hd _ _ => by omega) aAut autShares,
     automorphKeySwitchResidues_eq 1 3 (by decide) autk ct, haut_ok⟩
 
 -- W2a: Boundary witness covering `m = 0`, `d = 0`, `ℓ = 0`, `q = 0` on `collectiveAutKeyWord_eq`,
@@ -1467,7 +1433,7 @@ private example :
           (fun _ => 3) 0)).support := by
   intro F0
   refine ⟨collectiveAutKeyWord_nil 0 17 0 [], rfl,
-    collectiveAutKeyWord_eq (fun h _ => (h rfl).elim) _ _,
+    collectiveAutKeyWord_eq (fun h _ _ => (h rfl).elim) _ _,
     fun m => collective_aut_bgv_decrypt_eq (B_s := 0) (B_e := 0) (B_u := 0) (B_e' := 0)
       (B_aut := 0) (B_sm := 0) (fun h => (h rfl).elim) (by decide) (fun h _ => (h rfl).elim)
       (fun h _ _ => (h rfl).elim) 0 (fun _ => 0) Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0
@@ -1581,5 +1547,13 @@ private example :
 
 -- Non-degenerate growing-family and concrete support witnesses live in
 -- `CslibFrontierTests/Crypto/RLWEAutomorphismKeySwitch.lean`.
+
+private example :
+    let a1 : Fin 1 → Negacyclic (ZMod 0) 1 := ![Negacyclic.ofCoeffs ![-1]]
+    let sh1 : Fin 1 → KeySwitchKey 1 0 1 := ![⟨![⟨0, Negacyclic.ofCoeffs ![-1]⟩]⟩]
+    collectiveAutKeyWord 1 0 1 (List.ofFn fun j => polyResidues (a1 j).coeffs)
+        (List.ofFn fun i => kskResidues (sh1 i)) =
+      some (kskResidues (ThresholdFHE.collectiveAutKey a1 sh1)) :=
+  collectiveAutKeyWord_eq (fun _ _ hn => (Nat.lt_irrefl 1 hn).elim) _ _
 
 end Cslib.Crypto.RLWE.PublicKey
