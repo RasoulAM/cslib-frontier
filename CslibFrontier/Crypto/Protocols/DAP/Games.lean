@@ -913,8 +913,8 @@ theorem eval_uncheckedBatchOverlapView {Agg AggParam VerifyKey PublicShare Input
   let inputs : List (DAPClientInput Agg) := ⟨targetMeta, m⟩ :: rest
   let b₁Ids := rest.map fun r => r.metadata.reportId
   let b₂Ids := targetMeta.reportId :: b₁Ids
-  let st₁ : AggregatorState := ⟨[], [b₁Ids]⟩
-  let st₂ : AggregatorState := ⟨[], [b₂Ids, b₁Ids]⟩
+  let st₁ : AggregatorState := ⟨b₁Ids, [b₁Ids]⟩
+  let st₂ : AggregatorState := ⟨b₂Ids ++ b₁Ids, [b₂Ids, b₁Ids]⟩
   have hfilt₁ : (inputs.filter fun inp => (BatchSelector.selected b₁Ids).matches inp.metadata) =
       rest := filter_selected_rest ⟨targetMeta, m⟩ rest hfresh
   have hfilt₂ : (inputs.filter fun inp => (BatchSelector.selected b₂Ids).matches inp.metadata) =
@@ -922,10 +922,11 @@ theorem eval_uncheckedBatchOverlapView {Agg AggParam VerifyKey PublicShare Input
   have hacc₁ : AggregatorState.empty.acceptBatch policy b₁Ids = some st₁ := by
     simp only [AggregatorState.acceptBatch, AggregatorState.empty, policy, Bool.not_true,
       Bool.not_false, Bool.false_or, Bool.true_or, b₁Ids, List.length_map, hsize, hnodup,
-      decide_true, Bool.and_self, ↓reduceIte, st₁]
+      decide_true, Bool.and_self, ↓reduceIte, List.append_nil, st₁]
   have hacc₂ : st₁.acceptBatch policy b₂Ids = some st₂ := by
     have hsize₂ : minSize ≤ b₂Ids.length := by
-      simp only [b₂Ids, b₁Ids, List.length_cons, List.length_map]; omega
+      simp only [b₂Ids, b₁Ids, List.length_cons, List.length_map]
+      omega
     have hnodup₂ : b₂Ids.Nodup := List.nodup_cons.mpr ⟨hfresh, hnodup⟩
     simp only [AggregatorState.acceptBatch, policy, Bool.not_true, Bool.not_false, Bool.false_or,
       Bool.true_or, hsize₂, hnodup₂, decide_true, Bool.and_self, ↓reduceIte, st₁, st₂]
@@ -1108,10 +1109,11 @@ private example :
           AggregatorState.empty (.selected [tMeta.reportId, rMeta.reportId]) ()
           [⟨tMeta, m⟩, ⟨rMeta, s⟩]) >>= D) = ProbComp.eval (D (some (m + s))) := by
     have hrun := dap_batch_correct hcorr (BatchPolicy.strict 1) AggregatorState.empty
-      ⟨[], [[tMeta.reportId, rMeta.reportId]]⟩ (.selected [tMeta.reportId, rMeta.reportId]) ()
-      [⟨tMeta, m⟩, ⟨rMeta, s⟩]
+      ⟨[tMeta.reportId, rMeta.reportId], [[tMeta.reportId, rMeta.reportId]]⟩
+      (.selected [tMeta.reportId, rMeta.reportId]) () [⟨tMeta, m⟩, ⟨rMeta, s⟩]
       (by simp [AggregatorState.acceptBatch, AggregatorState.isDisjointFromCollected,
-        BatchPolicy.strict, AggregatorState.empty, BatchSelector.matches_selected, tMeta, rMeta])
+        AggregatorState.isDisjointFromSeen, BatchPolicy.strict, AggregatorState.empty,
+        BatchSelector.matches_selected, tMeta, rMeta])
       (fun _ _ _ => trivial)
     simp [hrun, tMeta, rMeta, pmf_norm]
   let p : ZMod 3 → ℝ := fun x => Game.succProbability (ProbComp.eval (D (some x)))
@@ -1166,7 +1168,7 @@ private lemma eval_uncheckedSybilReplayView {Agg AggParam VerifyKey PublicShare 
   let policy : BatchPolicy := ⟨k, false, true⟩
   let replayed := List.replicate k (⟨targetMeta, m⟩ : DAPClientInput Agg)
   let ids := List.replicate k targetMeta.reportId
-  let st' : AggregatorState := ⟨[], [ids]⟩
+  let st' : AggregatorState := ⟨ids, [ids]⟩
   have hfilt : (replayed.filter fun inp =>
       (BatchSelector.selected [targetMeta.reportId]).matches inp.metadata) = replayed := by
     refine List.filter_eq_self.mpr fun inp hinp => ?_
@@ -1174,10 +1176,14 @@ private lemma eval_uncheckedSybilReplayView {Agg AggParam VerifyKey PublicShare 
     simp only [BatchSelector.matches_selected, List.contains_iff_mem, List.mem_singleton]
   have hmap : (replayed.map fun inp => inp.metadata.reportId) = ids := List.map_replicate
   have hacc : AggregatorState.empty.acceptBatch policy ids = some st' := by
-    simp only [AggregatorState.acceptBatch, AggregatorState.empty,
-      AggregatorState.isDisjointFromCollected, List.all_nil, policy, Bool.not_false, Bool.not_true,
-      Bool.true_or, Bool.false_or, Bool.and_true, decide_eq_true_eq, ids, List.length_replicate,
-      le_refl, ↓reduceIte, st']
+    have hseenEmpty : AggregatorState.empty.isDisjointFromSeen ids = true :=
+      List.all_eq_true.mpr fun _ _ => rfl
+    have hdisjEmpty : AggregatorState.empty.isDisjointFromCollected ids = true := rfl
+    dsimp only [AggregatorState.acceptBatch]
+    rw [hseenEmpty, hdisjEmpty]
+    simp only [AggregatorState.empty, policy, Bool.not_false, Bool.not_true, Bool.true_or,
+      Bool.false_or, Bool.and_true, ids, List.length_replicate, le_refl, decide_true, ↓reduceIte,
+      List.append_nil, st']
   have hrun : ProbComp.eval (runDAPBatch v policy AggregatorState.empty
       (.selected [targetMeta.reportId]) aggParam replayed) =
       PMF.pure (some (k • m, st')) := by
