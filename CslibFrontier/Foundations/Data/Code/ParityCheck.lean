@@ -12,8 +12,7 @@ public import CslibFrontier.Foundations.Data.Code.Linear
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.LinearAlgebra.Matrix.ToLin
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Logb
-import Mathlib.LinearAlgebra.Dimension.Constructions
-import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import CslibFrontier.Foundations.Data.ENat.Greatest
 
 /-!
 # Parity-check codes and binary linear codes
@@ -45,9 +44,11 @@ transfers dimension, cardinality `2 ^ dim`, and rate from `ZMod 2`
 * `Cslib.Code.pow_sub_le_card_parityCheckCode`,
   `Cslib.Code.one_sub_card_div_card_le_rate_parityCheckCode`,
   `Cslib.Code.finrank_parityCheckCode_add_rank`: rate and dimension bounds.
-* `Cslib.Code.lt_minDist_parityCheckCode_iff`,
+* `Cslib.Code.lt_minDist_parityCheckCode_iff`: minimum distance from nonzero kernel words.
+* `Cslib.Code.le_minDist_parityCheckCode_iff_linearIndepOn`,
+  `Cslib.Code.minDist_parityCheckCode_eq_iff_isGreatest`,
   `Cslib.Code.minDist_parityCheckCode_le_iff_exists_dependent_columns`: minimum distance from
-  nonzero kernel words or dependent columns.
+  independent or dependent sets of columns, over any commutative ring.
 * `Cslib.Code.shortenLinear_parityCheckCode`: shortening drops columns not in the retained image.
 * `Cslib.Code.submoduleZModIso_parityCheckCode`,
   `Cslib.Code.finrank_parityCheckCode_bool_add_rank`,
@@ -59,7 +60,7 @@ transfers dimension, cardinality `2 ^ dim`, and rate from `ZMod 2`
 
 ## References
 
-* [R. M. Roth, *Introduction to Coding Theory*, §6.1][Roth2006]
+* [R. M. Roth, *Introduction to Coding Theory*, §2.3 and §6.1][Roth2006]
 * [F. J. MacWilliams, N. J. A. Sloane, *The Theory of Error-Correcting Codes*]
   [MacWilliamsSloane1977]
 -/
@@ -162,61 +163,72 @@ theorem shortenLinear_parityCheckCode {κ' : Type*} [Fintype κ']
 
 end CommRing
 
-open Finset in
+section Columns
+
+open Finset
+
+variable {κ ι R : Type*} [Fintype ι] [CommRing R] [DecidableEq R]
+
+/-- The minimum distance of `parityCheckCode H` is at least `d` iff every set of fewer than `d`
+columns of `H` is linearly independent, over any commutative ring. -/
+theorem le_minDist_parityCheckCode_iff_linearIndepOn (H : Matrix κ ι R) {d : ℕ} :
+    (d : ℕ∞) ≤ minDist (parityCheckCode H : Set (ι → R)) ↔
+      ∀ S : Finset ι, #S < d → LinearIndepOn R H.col (S : Set ι) := by
+  classical
+  have hsum (x : ι → R) (S : Finset ι) (hx : ∀ i ∉ S, x i = 0) :
+      ∑ i ∈ S, x i • H.col i = H *ᵥ x := by
+    rw [mulVec_eq_sum, ← sum_subset (subset_univ S) fun i _ hi => by simp [hx i hi]]
+    simp [Matrix.col, op_smul_eq_smul]
+  rw [le_minDist_iff_hammingNorm]
+  simp only [mem_parityCheckCode, Nat.cast_le]
+  constructor
+  · intro h S hS
+    rw [linearIndepOn_finset_iff]
+    intro f hf
+    let x : ι → R := fun i => if i ∈ S then f i else 0
+    have hxS (i : ι) (hi : i ∉ S) : x i = 0 := ite_eq_right hi
+    have hx : H *ᵥ x = 0 := by
+      rw [← hsum x S hxS, ← hf]
+      exact sum_congr rfl fun i hi => by rw [show x i = f i from ite_eq_left hi]
+    have hw : hammingNorm x ≤ #S :=
+      card_le_card fun i hi => by_contra fun hiS => (mem_filter.mp hi).2 (hxS i hiS)
+    have hx0 : x = 0 := by_contra fun h0 => (h x hx h0).not_gt (hw.trans_lt hS)
+    exact fun i hi => (ite_eq_left hi).symm.trans (congrFun hx0 i)
+  · intro h x hx hx0
+    by_contra! hw
+    let S : Finset ι := {i | x i ≠ 0}
+    have hxS (i : ι) (hi : i ∉ S) : x i = 0 := by simpa [S] using hi
+    have hz := linearIndepOn_finset_iff.mp (h S hw) x ((hsum x S hxS).trans hx)
+    exact hx0 (funext fun i => by_contra fun hi => hi (hz i (by simpa [S] using hi)))
+
+/-- The minimum distance through a parity-check matrix, [Roth2006], Theorem 2.2, p. 31, and
+Problem 2.20(2), p. 43: it is the largest `d` such that every set of fewer than `d` columns is
+linearly independent. The source assumes a nonzero code. Here a zero code has distance `⊤`, and
+then no largest `d` exists. -/
+theorem minDist_parityCheckCode_eq_iff_isGreatest (H : Matrix κ ι R) {d : ℕ} :
+    minDist (parityCheckCode H : Set (ι → R)) = d ↔
+      IsGreatest {e : ℕ | ∀ S : Finset ι, #S < e → LinearIndepOn R H.col (S : Set ι)} d := by
+  simp only [← le_minDist_parityCheckCode_iff_linearIndepOn]
+  exact Cslib.ForMathlib.ENat.isGreatest_setOf_natCast_le_iff.symm
+
 /-- When `s` does not exceed the block length, a parity-check code has minimum
 distance at most `s` exactly when some `s` columns are linearly dependent.
 A smaller dependent set can be enlarged to size `s`. -/
-theorem minDist_parityCheckCode_le_iff_exists_dependent_columns {F ι κ : Type*}
-    [Field F] [DecidableEq F] [Fintype ι] (H : Matrix κ ι F) {s : ℕ}
+theorem minDist_parityCheckCode_le_iff_exists_dependent_columns (H : Matrix κ ι R) {s : ℕ}
     (hs : s ≤ Fintype.card ι) :
-    minDist (parityCheckCode H : Set (ι → F)) ≤ (s : ℕ∞) ↔
-      ∃ S : Finset ι, S.card = s ∧ ¬ LinearIndependent F (fun i : S => H.col i) := by
-  classical
+    minDist (parityCheckCode H : Set (ι → R)) ≤ (s : ℕ∞) ↔
+      ∃ S : Finset ι, #S = s ∧ ¬ LinearIndepOn R H.col (S : Set ι) := by
+  rw [← not_lt, ← ENat.natCast_add_one_le_iff, ← Nat.cast_add_one,
+    le_minDist_parityCheckCode_iff_linearIndepOn]
+  push Not
   constructor
-  · intro h
-    have hn := not_lt_of_ge h
-    rw [lt_minDist_parityCheckCode_iff] at hn
-    push Not at hn
-    obtain ⟨y, hy, hHy, hwt⟩ := hn
-    let T : Finset ι := {i | y i ≠ 0}
-    have hs' : s ≤ (univ : Finset ι).card := by rwa [card_univ]
-    obtain ⟨S, hTS, _, hcard⟩ := exists_subsuperset_card_eq (subset_univ T) hwt hs'
-    let emb : S ↪ ι := ⟨Subtype.val, Subtype.val_injective⟩
-    let z : S → F := y ∘ Subtype.val
-    have hext : extend emb z = y := by
-      funext i
-      by_cases hi : i ∈ S
-      · exact extend_emb emb z ⟨i, hi⟩
-      · have hni : ∀ j, emb j ≠ i := by
-          rintro j rfl
-          exact hi j.property
-        have hyi : y i = 0 := by
-          by_contra hn
-          exact hi (hTS (mem_filter.mpr ⟨mem_univ _, hn⟩))
-        exact (extend_of_notMem emb z hni).trans hyi.symm
-    refine ⟨S, hcard, ?_⟩
-    change ¬ LinearIndependent F (H.submatrix id emb).col
-    rw [← Matrix.mulVec_injective_iff]
-    intro hi
-    have hz : (H.submatrix id emb) *ᵥ z = 0 := by rw [← mulVec_extend, hext, hHy]
-    have hz0 : z = 0 := hi (hz.trans (mulVec_zero _).symm)
-    apply hy
-    rw [← hext, hz0]
-    simpa only [extendLinearMap_apply] using map_zero (extendLinearMap F F emb)
-  · rintro ⟨S, hcard, hS⟩
-    let emb : S ↪ ι := ⟨Subtype.val, Subtype.val_injective⟩
-    change ¬ LinearIndependent F (H.submatrix id emb).col at hS
-    rw [← Matrix.mulVec_injective_iff, ← Matrix.coe_mulVecLin, ← LinearMap.ker_eq_bot] at hS
-    obtain ⟨z, hz, hnz⟩ := (Submodule.ne_bot_iff _).mp hS
-    have hz0 : (H.submatrix id emb) *ᵥ z = 0 := LinearMap.mem_ker.mp hz
-    by_contra! hd
-    have h := (lt_minDist_parityCheckCode_iff H).mp hd (extend emb z)
-      (fun hz' => hnz (funext fun i => (extend_emb emb z i).symm.trans
-        (congrFun hz' (emb i))))
-      ((mulVec_extend H emb z).trans hz0)
-    rw [hammingNorm_extend] at h
-    exact not_lt_of_ge ((hammingNorm_le_card_fintype (x := z)).trans_eq
-      (Fintype.card_coe S |>.trans hcard)) h
+  · rintro ⟨S, hS, hdep⟩
+    obtain ⟨T, hST, hT⟩ := exists_superset_card_eq (Nat.le_of_lt_succ hS) hs
+    exact ⟨T, hT, fun hT' => hdep (LinearIndepOn.mono hT' (coe_subset.mpr hST))⟩
+  · rintro ⟨S, hS, hdep⟩
+    exact ⟨S, hS.trans_lt (Nat.lt_succ_self s), hdep⟩
+
+end Columns
 
 section Field
 

@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.ParityCheck
 public import Mathlib.Data.Matrix.Block
 import CslibFrontier.Foundations.Data.Code.RandomLinear
+import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
 
@@ -144,17 +145,11 @@ theorem parityCheckCode_systematic_injective {F : Type*} [Field F] (k r : ℕ) :
 theorem finrank_parityCheckCode_systematic {F : Type*} [Field F] {k r : ℕ}
     (A : Matrix (Fin r) (Fin k) F) :
     Module.finrank F (parityCheckCode (A.fromCols (1 : Matrix (Fin r) (Fin r) F))) = k := by
-  let H := A.fromCols (1 : Matrix (Fin r) (Fin r) F)
-  have hsurj : Function.Surjective H.mulVec := by
-    intro y
-    refine ⟨Sum.elim 0 y, ?_⟩
-    rw [show H = A.fromCols (1 : Matrix (Fin r) (Fin r) F) from rfl,
-      fromCols_mulVec_sumElim, mulVec_zero, one_mulVec, zero_add]
-  have hd := finrank_parityCheckCode_add_rank H
-  rw [mulVec_surjective_iff_rank_eq_card.mp hsurj, Fintype.card_sum, Fintype.card_fin,
-    Fintype.card_fin] at hd
-  change Module.finrank F (parityCheckCode H) = k
-  omega
+  have h := range_fromCols_one_eq_parityCheckCode (-Aᵀ)
+  rw [transpose_neg, transpose_transpose, neg_neg] at h
+  rw [← h]
+  refine (LinearMap.finrank_range_of_inj fun u v huv => ?_).trans (Module.finrank_fin_fun F)
+  simpa [vecMul_fromCols] using congrArg (· ∘ Sum.inl) huv
 
 open Classical in
 /-- The distance bound of Roth's Problem 4.15(2) for uniform systematic

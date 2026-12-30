@@ -20,9 +20,6 @@ import CslibFrontier.Foundations.Data.Code.SyndromeDecoding
 import CslibFrontier.Foundations.Data.Hamming
 import CslibFrontier.Foundations.Data.Code.TietavainenPerfectCodesAndGolay.HammingAndRepetition
 import Mathlib.Combinatorics.Pigeonhole
-import Mathlib.Data.Matrix.ColumnRowPartitioned
-import Mathlib.LinearAlgebra.Dimension.StrongRankCondition
-import Mathlib.LinearAlgebra.Finsupp.LinearCombination
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -277,21 +274,13 @@ theorem hammingCoveringRadius_projectiveHamming {F : Type*}
     hammingCoveringRadius (parityCheckCode (projectiveCheckMatrix e) : Set (Fin n → F)) = 1 := by
   classical
   let H := projectiveCheckMatrix e
-  have hcol (j : Fin n) (c : F) : H.mulVecLin (Pi.single j c) = c • (e j).val := by
-    ext i
-    simp [H, projectiveCheckMatrix, Matrix.mulVec, dotProduct_single, mul_comm]
   have hrepr (s : Fin k → F) (hs : s ≠ 0) :
       ∃ (j : Fin n) (c : F), c • (e j).val = s := by
     let b := simplexPointProdUnitsEquivNeZero F k
     obtain ⟨⟨v, c⟩, h⟩ := b.surjective (⟨s, hs⟩ : {v : Fin k → F // v ≠ 0})
     have hv : (c : F) • v.val = s := congrArg Subtype.val h
     exact ⟨e.symm v, c, by simpa only [Equiv.apply_symm_apply] using hv⟩
-  have hH : Function.Surjective H.mulVecLin := by
-    intro s
-    by_cases hs : s = 0
-    · exact ⟨0, (map_zero _).trans hs.symm⟩
-    · obtain ⟨j, c, hc⟩ := hrepr s hs
-      exact ⟨Pi.single j c, (hcol j c).trans hc⟩
+  have hH : Function.Surjective H.mulVecLin := mulVec_projectiveCheckMatrix_surjective e
   change hammingCoveringRadius (parityCheckCode H : Set (Fin n → F)) = 1
   apply le_antisymm
   · change hammingCoveringRadius (parityCheckCode H : Set (Fin n → F)) ≤ ((1 : ℕ) : ℕ∞)

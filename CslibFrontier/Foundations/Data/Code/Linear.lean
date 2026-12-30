@@ -62,6 +62,7 @@ code, `A(n, 2 t + 1) = A(n + 1, 2 t + 2)`
   are lower bounds on the weights of its nonzero codewords.
 * `Cslib.Code.minDist_eq_iInf_hammingNorm`: the minimum distance of a linear code is the least
   weight of a nonzero codeword.
+* `Cslib.Code.minDist_map_funCongrLeft`: relabelling coordinates preserves the minimum distance.
 * `Cslib.Code.minDist_image2_sumElim_add`: the `(u | u + v)` construction has minimum distance
   `min (2 d₁) d₂`.
 * `Cslib.Code.card_linearCode_eq_pow_finrank`, `Cslib.Code.rate_linearCode_eq_finrank_div_card`:
@@ -90,6 +91,15 @@ namespace Cslib.Code
 
 section Distance
 
+/-- Permuting or relabelling the coordinates of a code preserves its minimum distance. -/
+private theorem minDist_image_comp_equiv {κ ι α : Type*} [Fintype κ] [Fintype ι] [DecidableEq α]
+    (e : κ ≃ ι) (C : Set (ι → α)) : minDist ((· ∘ e) '' C) = minDist C := by
+  refine eq_of_forall_le_iff fun d => ?_
+  have hdist (x y : ι → α) : hammingDist (x ∘ e) (y ∘ e) = hammingDist x y :=
+    Finset.card_equiv e fun _ => by simp
+  simp only [le_minDist_iff, Set.forall_mem_image, hdist, ne_eq,
+    e.surjective.injective_comp_right.eq_iff]
+
 variable {ι R M : Type*} [Fintype ι] [Ring R] [AddCommGroup M] [Module R M] [DecidableEq M]
 
 /-- The minimum distance of a linear code is at least `d` iff every nonzero codeword has weight at
@@ -108,6 +118,13 @@ theorem minDist_eq_iInf_hammingNorm (C : Submodule R (ι → M)) :
   le_antisymm
     (le_iInf₂ fun x hx => le_iInf fun hx0 => (le_minDist_iff_hammingNorm C).1 le_rfl x hx hx0)
     ((le_minDist_iff_hammingNorm C).2 fun _ hx hx0 => iInf₂_le_of_le _ hx (iInf_le _ hx0))
+
+/-- Permuting or relabelling the coordinates of a linear code preserves its minimum distance. -/
+theorem minDist_map_funCongrLeft {κ : Type*} [Fintype κ] (e : κ ≃ ι) (C : Submodule R (ι → M)) :
+    minDist (C.map (LinearEquiv.funCongrLeft R M e).toLinearMap : Set (κ → M)) =
+      minDist (C : Set (ι → M)) := by
+  rw [Submodule.map_coe]
+  exact minDist_image_comp_equiv e _
 
 end Distance
 

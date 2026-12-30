@@ -13,11 +13,13 @@ import CslibFrontier.Foundations.Data.Code.CyclicDecodingDistance
 import CslibFrontier.Foundations.Data.Code.CyclicHamming
 import CslibFrontier.Foundations.Data.Code.CyclicReedSolomon
 import CslibFrontier.Foundations.Data.Code.ErasureDistance
+import CslibFrontier.Foundations.Data.Code.GeneratorMatrix
 import CslibFrontier.Foundations.Data.Code.Hadamard
 import CslibFrontier.Foundations.Data.Code.HammingBound
 import CslibFrontier.Foundations.Data.Code.HammingCode
 import CslibFrontier.Foundations.Data.Code.HardDecision
 import CslibFrontier.Foundations.Data.Code.LinearConcatenation
+import CslibFrontier.Foundations.Data.Code.ParityCheckMinors
 import CslibFrontier.Foundations.Data.Code.ReedMuller
 import CslibFrontier.Foundations.Data.Code.ReedSolomonLayout.Transmission
 import CslibFrontier.Foundations.Data.Code.ShortenedReedSolomon
@@ -314,6 +316,40 @@ example :
   · intro h
     have := congrFun (congrArg e h) 1
     simp [b] at this
+
+/-! ### Generator and parity-check matrices -/
+
+/-- The unit-minor test over a ring is not necessary: over `ZMod 6` this code has minimum distance
+three, so any two columns are independent, but no `2 × 2` submatrix in the last three columns has
+an invertible determinant. -/
+example :
+    let H : Matrix (Fin 3) (Fin 4) (ZMod 6) := !![1, 0, 3, 3; 1, 0, 2, 2; 0, 1, 1, 0]
+    minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) = 3 ∧
+      LinearIndepOn (ZMod 6) H.col (({2, 3} : Finset (Fin 4)) : Set (Fin 4)) ∧
+      ∀ (r : Fin 2 → Fin 3) (c : Fin 2 → Fin 4), (∀ j, c j ≠ 0) →
+        ¬ IsUnit (H.submatrix r c).det := by
+  intro H
+  have hlow : ((3 : ℕ) : ℕ∞) ≤ minDist (parityCheckCode H : Set (Fin 4 → ZMod 6)) := by
+    refine (le_minDist_iff_hammingNorm _).mpr fun x hx hx0 => Nat.cast_le.mpr ?_
+    revert x
+    simp only [mem_parityCheckCode]
+    decide +kernel
+  refine ⟨le_antisymm ?_ hlow, (le_minDist_parityCheckCode_iff_linearIndepOn H).mp hlow _
+    (by decide), ?_⟩
+  · exact (le_minDist_iff_hammingNorm (parityCheckCode H)).mp le_rfl ![0, 5, 1, 5]
+      (mem_parityCheckCode.mpr (by decide +kernel)) (by decide +kernel)
+  · simp only [Matrix.det_fin_two, Matrix.submatrix_apply]
+    decide +kernel
+
+/-- The matrix `[I | -1]` generates the parity code. -/
+example {F : Type*} [Field F] (n : ℕ) (x : Fin n ⊕ Fin 1 → F) :
+    x ∈ LinearMap.range (Matrix.fromCols (1 : Matrix (Fin n) (Fin n) F)
+      (-Matrix.replicateCol (Fin 1) (1 : Fin n → F))).vecMulLinear ↔ ∑ i, x i = 0 := by
+  rw [range_fromCols_one_eq_parityCheckCode, ← mem_parityCheckCode_replicateRow_one]
+  congr! 2
+  ext i (j | j)
+  · simp
+  · simp [Subsingleton.elim i j]
 
 /-! ### The binary Hamming code -/
 

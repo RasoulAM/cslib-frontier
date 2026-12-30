@@ -30,6 +30,7 @@ are *maximum distance separable*.
 
 * `Cslib.Code.injOn_restrict_of_card_lt_add`: codewords are determined by any `n - d + 1`
   coordinates.
+* `Cslib.Code.le_minDist_iff_injOn_restrict`: the converse, as a characterization of the distance.
 * `Cslib.Code.card_le_pow_of_le_minDist`: the Singleton bound.
 * `Cslib.Code.finrank_add_le_card_add_one`: the Singleton bound for linear codes.
 
@@ -64,6 +65,18 @@ theorem injOn_restrict_of_card_lt_add {C : Set (∀ i, β i)} {d : ℕ} (hd : (d
   have := Nat.cast_le.1 (le_minDist_iff.1 hd x hx y hy hne)
   have := card_le_univ S
   omega
+
+/-- A code has minimum distance at least `d` iff its codewords are determined by their letters on
+every set of coordinates that leaves out fewer than `d` coordinates. -/
+theorem le_minDist_iff_injOn_restrict {C : Set (∀ i, β i)} {d : ℕ} :
+    (d : ℕ∞) ≤ minDist C ↔ ∀ S : Finset ι, Fintype.card ι < #S + d → C.InjOn S.restrict := by
+  classical
+  refine ⟨fun hd S hS => injOn_restrict_of_card_lt_add hd hS, fun h => ?_⟩
+  refine le_minDist_iff.2 fun x hx y hy hne => Nat.cast_le.2 ?_
+  by_contra! hlt
+  have hc : #{i | x i = y i} + hammingDist x y = Fintype.card ι :=
+    card_filter_add_card_filter_not _
+  exact hne (h {i | x i = y i} (by omega) hx hy (funext fun i => (mem_filter.1 i.property).2))
 
 end Restrict
 

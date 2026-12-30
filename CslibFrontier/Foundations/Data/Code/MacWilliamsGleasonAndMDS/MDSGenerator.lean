@@ -11,8 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Code.MacWilliamsGleasonAndMDS.MDS
 import CslibFrontier.Foundations.Data.Code.Linear
 import CslibFrontier.Foundations.Data.Code.Singleton
-import CslibFrontier.Foundations.Data.Hamming
-import Mathlib.LinearAlgebra.Matrix.Rank
 
 /-!
 # Generator columns of MDS codes
@@ -35,27 +33,20 @@ theorem isMDSCode_iff_injOn_restrict {F : Type*} [Field F] [DecidableEq F]
     {n : ℕ} (C : Submodule F (Fin n → F)) :
     IsMDSCode C ↔ ∀ S : Finset (Fin n), S.card = Module.finrank F C →
       (C : Set (Fin n → F)).InjOn S.restrict := by
-  classical
-  let k := Module.finrank F C
-  have hk : k ≤ n := (Submodule.finrank_le C).trans_eq (Module.finrank_fin_fun F)
-  constructor
-  · intro h S hS
-    have hd : (↑(n - k + 1 : ℕ) : ℕ∞) ≤ minDist (C : Set (Fin n → F)) := by
-      apply (le_minDist_iff_hammingNorm C).mpr
-      intro x hx hx0
-      have hw := h x hx hx0
-      change n + 1 ≤ k + hammingNorm x at hw
-      exact Nat.cast_le.mpr (by omega)
-    exact injOn_restrict_of_card_lt_add hd (by rw [Fintype.card_fin, hS]; change n < k + _; omega)
-  · intro h x hx hx0
-    by_contra! hd
-    change k + hammingNorm x < n + 1 at hd
-    have heq := card_filter_eq_add_hammingDist x 0
-    rw [hammingDist_zero_right, Fintype.card_fin] at heq
-    obtain ⟨S, hsub, hcard⟩ := exists_subset_card_eq
-      (by omega : k ≤ #{i | x i = (0 : (Fin n → F)) i})
-    have hrestrict := funext fun (i : S) => (mem_filter.mp (hsub i.property)).2
-    exact hx0 (h S hcard hx C.zero_mem hrestrict)
+  have hk : Module.finrank F C ≤ n :=
+    (Submodule.finrank_le C).trans_eq (Module.finrank_fin_fun F)
+  have hd : IsMDSCode C ↔
+      ((n - Module.finrank F C + 1 : ℕ) : ℕ∞) ≤ minDist (C : Set (Fin n → F)) := by
+    rw [le_minDist_iff_hammingNorm]
+    refine forall₃_congr fun x _ _ => ?_
+    rw [Nat.cast_le]
+    change n + 1 ≤ _ + hammingNorm x ↔ _
+    omega
+  rw [hd, le_minDist_iff_injOn_restrict]
+  simp only [Fintype.card_fin]
+  refine ⟨fun h S hS => h S (by omega), fun h S hS => ?_⟩
+  obtain ⟨T, hTS, hT⟩ := exists_subset_card_eq (s := S) (n := Module.finrank F C) (by omega)
+  exact fun x hx y hy hxy => h T hT hx hy (funext fun i => congrFun hxy ⟨i, hTS i.property⟩)
 
 /-- An injective generator presents an MDS code exactly when every selection
 of k columns is linearly independent, [Roth2006], Chapter 4, Problem 4.1(1), p. 119. -/
