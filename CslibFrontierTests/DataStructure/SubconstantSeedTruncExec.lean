@@ -116,16 +116,9 @@ private theorem cap_lt_routerRightUniv_zero : canonP.cap < canonP.routerRightUni
   have hsq : canonP.cap ^ 2 ≤ canonP.univ := by
     rw [canonicalSchedule_cap sublinearRegime, canonicalSchedule_univ sublinearRegime]
     simpa using sublinearRegime.univ_lower
-  have hconc := sublinearConcentrationReady.conc_bound 0 zero_lt_depth
-  have hpos : 1 ≤ (150 * FeistelPerm.childRouterHalfInd (canonP.nHigh 0)) ^ 3 := by
-    rw [FeistelPerm.childRouterHalfInd_eq]
-    exact Nat.one_le_pow _ _ (by omega)
-  have h2b0 : 2 ^ canonP.branchBits 0 ≤ canonP.cap := by
-    have hlo : canonP.nLow 0 ≤ canonP.cap := by
-      dsimp only [TreeSchedule.nLow]
-      simp only [↓reduceIte]
-      omega
-    exact ((Nat.le_mul_of_pos_right _ hpos).trans hconc).trans hlo
+  have h2b0 : 2 ^ canonP.branchBits 0 ≤ canonP.cap :=
+    ((Nat.le_mul_of_pos_right _ (canonP.nFloor_pos 1 one_le_depth)).trans
+      (canonP.nFloor_step_le 0 zero_lt_depth)).trans_eq canonP.nFloor_zero
   have hBT : canonP.univ + canonP.cap ≤ 2 ^ canonP.branchBits 0 * canonP.routerRightUniv 0 := by
     have hu := canonP.univ_le_padded
     dsimp only [TreeSchedule.paddedUniv, TreeSchedule.branchFactor,
@@ -205,16 +198,11 @@ private theorem branchBits_one_le_idBits_one : canonP.branchBits 1 ≤ canonP.id
 private theorem nHigh_one_le_routerRight_one :
     canonP.nHigh 1 ≤ 2 ^ (canonP.idBits 1 - canonP.branchBits 1) := by
   have h6 : 6 ≤ canonP.nFloor 1 := sublinearConcentrationReady.six_le_nFloor 1 one_le_depth
-  have hconc := sublinearConcentrationReady.conc_bound 1 one_lt_depth
   have hid := sublinearConcentrationReady.id_collision_bound 1 le_rfl one_le_depth
-  have hhalf_pos : 1 ≤ (150 * FeistelPerm.childRouterHalfInd (canonP.nHigh 1)) ^ 3 := by
-    rw [FeistelPerm.childRouterHalfInd_eq]
-    exact Nat.one_le_pow _ _ (by omega)
-  have hB1 : 2 ^ canonP.branchBits 1 ≤ canonP.nHigh 1 := by
-    have hlo_hi : canonP.nLow 1 ≤ canonP.nHigh 1 := by
-      simp only [TreeSchedule.nLow, TreeSchedule.nHigh, Nat.one_ne_zero, ↓reduceIte]
-      omega
-    exact ((Nat.le_mul_of_pos_right _ hhalf_pos).trans hconc).trans hlo_hi
+  have hB1 : 2 ^ canonP.branchBits 1 ≤ canonP.nHigh 1 :=
+    ((Nat.le_mul_of_pos_right _ (canonP.nFloor_pos 2 canonP.two_le_depth)).trans
+      (canonP.nFloor_step_le 1 one_lt_depth)).trans
+      ((Nat.le_add_right _ _).trans_eq canonP.nHigh_one.symm)
   have hsq : 4 * (2 ^ canonP.branchBits 1 * canonP.nHigh 1) ≤
       4 * (2 ^ canonP.branchBits 1 * 2 ^ (canonP.idBits 1 - canonP.branchBits 1)) := by
     rw [← Nat.pow_add, Nat.add_sub_of_le branchBits_one_le_idBits_one]

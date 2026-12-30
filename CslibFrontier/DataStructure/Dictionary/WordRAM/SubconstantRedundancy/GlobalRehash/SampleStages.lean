@@ -297,8 +297,8 @@ private theorem gtStage2Spec {U V n R p_min q_min p_max q_max : ℕ}
     let P := canonicalSchedule h
     GtStageSpec checkBridgeProg CheckBridgePre c m₀ stage2SampleFootprint .bridgeSeed
       (workBridgeSeedOffOf P) (bridgeSeedBitsOf P) (bridgeSeedOf h c.w)
-      (goodBridgeSeeds P (gtAo c) (gtAn c m₀))
-      (fun θ => IsGoodBridgeSeed P θ (gtAo c) (gtAn c m₀)) := by
+      (goodBridgeSeeds P (bridgeStepBits P) (gtAo c) (gtAn c m₀))
+      (fun θ => IsGoodBridgeSeed P (bridgeStepBits P) θ (gtAo c) (gtAn c m₀)) := by
   intro P
   obtain ⟨hcl_w, _⟩ := canonical_seed_widths_le_w h c.u_fit.le
   refine ⟨fun _ => Set.mem_ofPred_eq.mpr (Or.inl rfl), fun hm => stage2_to_globalSample hm,
@@ -306,7 +306,7 @@ private theorem gtStage2Spec {U V n R p_min q_min p_max q_max : ℕ}
     fun _ _ _ => Set.mem_ofPred_eq.mpr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))),
     bridgeSeedBits_le_cap h, fun _ => sampleBridgeSeed_law P (w := c.w) rfl rfl
       ((effChunkBits_le_clmulChunkBits P.cap _).trans hcl_w),
-    uniform_goodBridgeSeeds_ge_half h (gtAo c) (gtAn c m₀)
+    uniform_goodBridgeSeeds_ge_half (canonical_bridgeReady h) (gtAo c) (gtAn c m₀)
       (fun u => (c.st.seeds.card_primSetAt_eq c.wf_pad.goodSeeds _ u).trans_le
         (c.st.seeds.load_bounds_of_allGoodSeeds c.wf_pad.goodSeeds _ u).2)
       (card_newRootSet_le_of_good c hgood),
@@ -428,7 +428,8 @@ theorem exists_sampleGlobalSeeds_flat :
                 (coreView h c.w 0 x.mem) (coreView h c.w 0 z.mem) ∧
               P.IsGoodNodeSeed 0 (extractNodeSeed P 0 sb (altSeedBaseOffOf P 0) P.cap c.w z.mem)
                 (primSetZero P c.S') ∧
-              IsGoodBridgeSeed P (extractBridgeSeed P sb (workBridgeSeedOffOf P) P.cap c.w z.mem)
+              IsGoodBridgeSeed P (bridgeStepBits P)
+                (extractBridgeSeed P sb (workBridgeSeedOffOf P) P.cap c.w z.mem)
                 (fun u => c.st.seeds.primSetAt (P.paddedDom c.d) 1 h1d u)
                 (fun u => gAlt.primSetAt c.S' 1 h1d u) := by
   obtain ⟨nP, Cp, emitP, hP⟩ := exists_globalPrep_code
@@ -463,7 +464,7 @@ theorem exists_sampleGlobalSeeds_flat :
     (Q := fun z => (∀ i, i ≠ fr → (∀ j, work j ≠ i) → z.regs i = x.regs i) ∧
       ModifiesStore (globalSampleFootprint P) (coreView h c.w 0 x.mem) (coreView h c.w 0 z.mem) ∧
       P.IsGoodNodeSeed 0 (altTopSeedOf h c.w z.mem) (primSetZero P c.S') ∧
-      IsGoodBridgeSeed P (bridgeSeedOf h c.w z.mem) (gtAo c) (gtAn c z.mem))
+      IsGoodBridgeSeed P (bridgeStepBits P) (bridgeSeedOf h c.w z.mem) (gtAo c) (gtAn c z.mem))
     (fun z => altTopSeedOf h c.w z.mem) fun u hu => by
       obtain ⟨hub, hufr, hru, hmu, hgu⟩ := hsup1 u hu
       have hin2 := gtCanSrcTrial_eq c (regs := u.regs) (work := work)

@@ -156,6 +156,12 @@ In [LiLiangYuZhou2024] (`arXiv:2310.20536v1`):
   `Cslib.DataStructure.Dictionary.FeistelPerm.dens_childRouterBit_bucketLoad_outside_le`,
   `Cslib.DataStructure.Dictionary.FeistelPerm.childRouter_conc_of_two_pow_mul_pow_four_le`:
   `Claim B.3`, `Corollary B.5`, and `Lemma 5.1` bucket-load concentration and seed-space bounds.
+* `dens_childRouter_bucketLoad_outside_quarter_le_of_domain_threshold`:
+  formalization adaptation/variant of `Corollary B.5` (PDF p. 43 / printed p. 42) with
+  multiplicative `± (1 / 4) * μ` radius and linear-mean threshold
+  `2 ^ s * (96 * childRouterHalfInd #S) ≤ #S` used when the per-bucket mean falls below the cubic
+  threshold (`Appendix C`, PDF p. 45 / printed p. 44, invokes `Corollary B.5` directly rather than
+  stating a `± (1 / 4) * μ` bound).
 * `Cslib.DataStructure.Dictionary.FeistelPerm.dens_not_injOn_feistelHead_le`,
   `Cslib.DataStructure.Dictionary.FeistelPerm.idCompressorSeedBits_le`,
   `Cslib.DataStructure.Dictionary.FeistelPerm.isKWiseIndependentHash_idCompressorRound`,
@@ -664,6 +670,53 @@ theorem childRouterHalfInd_eq (n : ℕ) :
     childRouterHalfInd n = 3 * Nat.clog 2 (max n 2) + 4 := by
   rfl
 
+private theorem dens_childRouter_bucketLoad_outside_radius_le {c q b s T : ℕ}
+    (hc : 1 ≤ c) (hq : 1 ≤ q) (hT : T ≤ 2 ^ (c * b))
+    (S : Finset (Fin (2 ^ s) × Fin T))
+    (hcode : 4 * #S * doubleTabCodeBound c (2 * q * c) q (2 * childRouterHalfInd #S) ≤
+      2 ^ ((q - 1) * b))
+    (hS_pos : 1 ≤ #S) (hsS : 2 ^ s ≤ #S) {a : ℝ} (ha : 0 < a)
+    (hmμ : 2 * (childRouterHalfInd #S : ℝ) ≤ 3 * ((#S : ℝ) / (2 ^ s : ℝ)))
+    (hrat : 3 * (childRouterHalfInd #S : ℝ) * ((#S : ℝ) / (2 ^ s : ℝ)) / a ^ 2 ≤ (1 : ℝ) / 2) :
+    (dens {θ : ChildRouterSeed c q b s |
+      ¬ ∀ bucket : Fin (2 ^ s),
+        (#S : ℝ) / (2 ^ s : ℝ) - a ≤
+            (bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) ∧
+          (bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) ≤
+            (#S : ℝ) / (2 ^ s : ℝ) + a} :
+      ℝ) ≤ 1 / (4 * (#S : ℝ) ^ 2) := by
+  classical
+  set m := childRouterHalfInd #S
+  set μ : ℝ := (#S : ℝ) / (2 ^ s : ℝ)
+  have hm4 : 4 ≤ m := by wram_omega
+  have hdt : 2 * (doubleTabCodeBound c (2 * q * c) q (2 * m) : ℝ) ^ 2 /
+      (2 ^ (2 * (q - 1) * b) : ℝ) ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    have h := Nat.pow_le_pow_left hcode 2
+    rw [← Nat.pow_mul, show (q - 1) * b * 2 = 2 * (q - 1) * b by ring] at h
+    cast_linarith
+  have hch : (2 ^ (s + 1) : ℝ) * (3 * (m : ℝ) * μ / a ^ 2) ^ m ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
+    have hSn : #S ≤ 2 ^ Nat.clog 2 (max #S 2) :=
+      (le_max_left #S 2).trans (Nat.le_pow_clog (by decide) _)
+    have hsLn : 2 ^ s ≤ 2 ^ Nat.clog 2 (max #S 2) := hsS.trans hSn
+    have h2m_nat : 8 * #S ^ 2 * 2 ^ (s + 1) ≤ 2 ^ m := by
+      unfold m childRouterHalfInd
+      nat_log
+    calc _ ≤ (2 ^ (s + 1) : ℝ) * ((1 : ℝ) / 2) ^ m := by gcongr
+      _ = (2 ^ (s + 1) : ℝ) / (2 ^ m : ℝ) := by rw [one_div, inv_pow, div_eq_mul_inv]
+      _ ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
+          rw [div_le_div_iff₀ (by positivity) (by positivity), one_mul]
+          exact_mod_cast (Nat.mul_comm _ _).trans_le h2m_nat
+  calc _ ≤ (dens {θ : ChildRouterSeed c q b s | ∃ bucket : Fin (2 ^ s),
+          a ≤ |(bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) - μ|} : ℝ) := by
+        exact_mod_cast dens_le_dens fun θ hθ => by
+          simp only [mem_filter, mem_univ, true_and, not_forall, not_and, not_le] at hθ ⊢
+          exact hθ.imp fun bucket hb => le_abs.mpr <| (le_or_gt (μ - a) _).imp
+            (fun hlo => by linarith [hb hlo]) (fun _ => by linarith)
+    _ ≤ _ := dens_childRouter_exists_bucketLoad_sub_ge_le hc hq (by omega) hT
+        ((Nat.mul_le_mul_right _ (by omega)).trans hcode) S hmμ ha
+    _ ≤ 1 / (4 * (#S : ℝ) ^ 2) := (add_le_add hdt hch).trans_eq (by ring)
+
 /-- **Unconditional Double-Tabulation child-router concentration (`Corollary B.5(c)` &
 `Lemma 5.1(c)` `(1/5)(n / 2 ^ s) ^ (2/3)` form)**:
 whenever `T ≤ 2 ^ (c * b)`, `4 * #S * doubleTabCodeBound ... ≤ 2 ^ ((q - 1) * b)`, and
@@ -683,12 +736,12 @@ theorem dens_childRouter_bucketLoad_outside_le {c q b s T : ℕ}
           (bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) ≤
             (#S : ℝ) / (2 ^ s : ℝ) + ((1 : ℝ) / 5) * ((#S : ℝ) / (2 ^ s : ℝ)) ^ ((2 : ℝ) / 3)} :
       ℝ) ≤ 1 / (4 * (#S : ℝ) ^ 2) := by
-  classical
   set m := childRouterHalfInd #S
   set μ : ℝ := (#S : ℝ) / (2 ^ s : ℝ)
   set a : ℝ := ((1 : ℝ) / 5) * μ ^ ((2 : ℝ) / 3)
   have hm4 : 4 ≤ m := by wram_omega
   have hS_pos : 1 ≤ #S := (Nat.mul_pos (Nat.two_pow_pos s) (by positivity)).trans_le hconc
+  have hsS : 2 ^ s ≤ #S := (Nat.le_mul_of_pos_right _ (by positivity)).trans hconc
   have hμ_pos : 0 < μ := by positivity
   set u : ℝ := μ ^ ((1 : ℝ) / 3)
   have hu3 : u ^ 3 = μ := by
@@ -711,34 +764,8 @@ theorem dens_childRouter_bucketLoad_outside_le {c q b s T : ℕ}
       ring
     rw [div_le_iff₀ (by positivity), ha2, ← hu3]
     nlinarith [pow_pos (by positivity : 0 < u) 3]
-  have hdt : 2 * (doubleTabCodeBound c (2 * q * c) q (2 * m) : ℝ) ^ 2 /
-      (2 ^ (2 * (q - 1) * b) : ℝ) ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
-    rw [div_le_div_iff₀ (by positivity) (by positivity)]
-    have h := Nat.pow_le_pow_left hcode 2
-    rw [← Nat.pow_mul, show (q - 1) * b * 2 = 2 * (q - 1) * b by ring] at h
-    cast_linarith
-  have hch : (2 ^ (s + 1) : ℝ) * (3 * (m : ℝ) * μ / a ^ 2) ^ m ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
-    have hSn : #S ≤ 2 ^ Nat.clog 2 (max #S 2) :=
-      (le_max_left #S 2).trans (Nat.le_pow_clog (by decide) _)
-    have hsLn : 2 ^ s ≤ 2 ^ Nat.clog 2 (max #S 2) :=
-      (Nat.le_mul_of_pos_right _ (by positivity)).trans (hconc.trans hSn)
-    have h2m_nat : 8 * #S ^ 2 * 2 ^ (s + 1) ≤ 2 ^ m := by
-      unfold m childRouterHalfInd
-      nat_log
-    calc _ ≤ (2 ^ (s + 1) : ℝ) * ((1 : ℝ) / 2) ^ m := by gcongr
-      _ = (2 ^ (s + 1) : ℝ) / (2 ^ m : ℝ) := by rw [one_div, inv_pow, div_eq_mul_inv]
-      _ ≤ 1 / (8 * (#S : ℝ) ^ 2) := by
-          rw [div_le_div_iff₀ (by positivity) (by positivity), one_mul]
-          exact_mod_cast (Nat.mul_comm _ _).trans_le h2m_nat
-  calc _ ≤ (dens {θ : ChildRouterSeed c q b s | ∃ bucket : Fin (2 ^ s),
-          a ≤ |(bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) - μ|} : ℝ) := by
-        exact_mod_cast dens_le_dens fun θ hθ => by
-          simp only [mem_filter, mem_univ, true_and, not_forall, not_and, not_le] at hθ ⊢
-          exact hθ.imp fun bucket hb => le_abs.mpr <| (le_or_gt (μ - a) _).imp
-            (fun hlo => by linarith [hb hlo]) (fun _ => by linarith)
-    _ ≤ _ := dens_childRouter_exists_bucketLoad_sub_ge_le hc hq (by omega) hT
-        ((Nat.mul_le_mul_right _ (by omega)).trans hcode) S hmμ (by positivity)
-    _ ≤ 1 / (4 * (#S : ℝ) ^ 2) := (add_le_add hdt hch).trans_eq (by ring)
+  exact dens_childRouter_bucketLoad_outside_radius_le hc hq hT S hcode hS_pos hsS (by positivity)
+    hmμ hrat
 
 /-- `PMF.uniformOfFintype` event-probability form of `dens_childRouter_bucketLoad_outside_le`. -/
 theorem prob_childRouter_bucketLoad_outside_le {c q b s T : ℕ}
@@ -979,6 +1006,46 @@ theorem dens_childRouter_bucketLoad_outside_le_of_domain_threshold {ε_inv α_in
   exact dens_childRouter_bucketLoad_outside_le hc hq
     (le_two_pow_mul_childRouterCharBits hc) S
     (childRouter_code_le_of_threshold hgap S hthresh) hconc
+
+/-- Formalization adaptation/variant of `Corollary B.5` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
+PDF p. 43 / printed p. 42) with multiplicative `± (1 / 4) * μ` radius and linear-mean threshold
+`2 ^ s * (96 * childRouterHalfInd #S) ≤ #S`, used when the per-bucket mean falls below the cubic
+threshold of `dens_childRouter_bucketLoad_outside_le_of_domain_threshold`. (Appendix C, PDF p. 45 /
+printed p. 44, invokes `Corollary B.5` directly rather than stating a `± (1 / 4) * μ` bound.) -/
+theorem dens_childRouter_bucketLoad_outside_quarter_le_of_domain_threshold {ε_inv α_inv s T : ℕ}
+    (hgap : 2 ^ s * T ≤ T ^ max α_inv 1)
+    (S : Finset (Fin (2 ^ s) × Fin T))
+    (hthresh : childRouterThreshold ε_inv α_inv ≤ 2 ^ s * T)
+    (hconc : 2 ^ s * (96 * childRouterHalfInd #S) ≤ #S) :
+    let c := childRouterChars ε_inv
+    let q := childRouterRep ε_inv α_inv
+    let b := childRouterCharBits c T
+    (dens {θ : ChildRouterSeed c q b s |
+      ¬ ∀ bucket : Fin (2 ^ s),
+        (#S : ℝ) / (2 ^ s : ℝ) - ((1 : ℝ) / 4) * ((#S : ℝ) / (2 ^ s : ℝ)) ≤
+            (bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) ∧
+          (bucketLoad (childRouterRound c q b s T θ) S bucket : ℝ) ≤
+            (#S : ℝ) / (2 ^ s : ℝ) + ((1 : ℝ) / 4) * ((#S : ℝ) / (2 ^ s : ℝ))} :
+      ℝ) ≤ 1 / (4 * (#S : ℝ) ^ 2) := by
+  have hc : 1 ≤ childRouterChars ε_inv :=
+    (le_max_right ε_inv 1).trans (Nat.le_mul_of_pos_left _ (by decide))
+  have hq : 1 ≤ childRouterRep ε_inv α_inv := by wram_omega
+  set m := childRouterHalfInd #S
+  set μ : ℝ := (#S : ℝ) / (2 ^ s : ℝ)
+  have hm4 : 4 ≤ m := by wram_omega
+  have hS_pos : 1 ≤ #S := (Nat.mul_pos (Nat.two_pow_pos s) (by positivity)).trans_le hconc
+  have hsS : 2 ^ s ≤ #S := (Nat.le_mul_of_pos_right _ (by positivity)).trans hconc
+  have hμ_pos : 0 < μ := by positivity
+  have h96 : 96 * (m : ℝ) ≤ μ := by
+    rw [le_div_iff₀ (by positivity)]
+    exact_mod_cast (mul_comm _ _).trans_le hconc
+  have hmμ : 2 * (m : ℝ) ≤ 3 * μ := by linarith
+  have hrat : 3 * (m : ℝ) * μ / (((1 : ℝ) / 4) * μ) ^ 2 ≤ (1 : ℝ) / 2 := by
+    rw [div_le_iff₀ (by positivity)]
+    nlinarith
+  exact dens_childRouter_bucketLoad_outside_radius_le hc hq
+    (le_two_pow_mul_childRouterCharBits hc) S (childRouter_code_le_of_threshold hgap S hthresh)
+    hS_pos hsS (by positivity) hmμ hrat
 
 /-- **Closed-form mixed-domain child-router concentration** ([LiLiangYuZhou2024],
 `arXiv:2310.20536v1`, Appendix B, Corollary B.5(c), PDF p. 43 / printed p. 42): for pre-given

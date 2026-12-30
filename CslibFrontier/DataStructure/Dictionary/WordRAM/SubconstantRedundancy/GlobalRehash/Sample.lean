@@ -30,7 +30,8 @@ into a single `3`-word, width-free (`¬ReadsWidth`) two-port `coreSig` emitter
    level `0` and checks `IsGoodNodeSeed 0 s₀' (primSetZero P c.S')` in `CoreRegion.bucketCnt`,
    yielding the exact `OracleComp.evalWith (P.goodSeedLaw _) (P.queryGoodOrArb 0 _ _)` law.
 2. **Stage 2 (`θ`)**: samples `bridgeSeedBitsOf P` uniform bits into `CoreRegion.bridgeSeed` and
-   checks `IsGoodBridgeSeed P θ Ao An` across all `2 ^ bridgeStepBits P` rounds using
+   checks `IsGoodBridgeSeed P (bridgeStepBits P) θ Ao An` across all `2 ^ bridgeStepBits P` rounds
+   using
    `CoreRegion.bucketCnt` (for `An` totals) and `CoreRegion.rootPref` (for per-round `An` prefixes),
    leaving `CoreRegion.altSeeds` and the `s₀'` marginal unchanged.
 
@@ -139,7 +140,8 @@ structure GlobalSampleMemPost {U V n R p_min q_min p_max q_max : ℕ}
     let sb := (canonicalTreeLayout h c.w 0).mm.streamBase
     let gAlt := replaceSeedRow c.st.seeds 0 fun _ =>
       extractNodeSeed P 0 sb (altSeedBaseOffOf P 0) P.cap c.w mem'
-    IsGoodBridgeSeed P (extractBridgeSeed P sb (workBridgeSeedOffOf P) P.cap c.w mem')
+    IsGoodBridgeSeed P (bridgeStepBits P)
+      (extractBridgeSeed P sb (workBridgeSeedOffOf P) P.cap c.w mem')
       (fun u => c.st.seeds.primSetAt (P.paddedDom c.d) 1 h1d u)
       (fun u => gAlt.primSetAt c.S' 1 h1d u)
 
@@ -254,7 +256,7 @@ private example :
       PaddedKeyEnc U n 1 (n - 1) x ∧
       GlobalRehashTrigger P 1 (S_full.erase x) S_full x ∧
       GlobalRehashTrigger P 2 S_full (S_full.erase x) x ∧
-      (goodBridgeSeeds P (fun _ => ∅) (fun _ => ∅)).Nonempty := by
+      (goodBridgeSeeds P (bridgeStepBits P) (fun _ => ∅) (fun _ => ∅)).Nonempty := by
   intro k w n U
   obtain ⟨nScr, _, emitC, hspec⟩ := exists_sampleGlobalSeeds_core
   obtain ⟨hnw, _⟩ := hspec (Fin.castAdd nScr) (Fin.natAdd 3)
@@ -295,8 +297,9 @@ private example :
     rw [Finset.card_image_of_injective _ (fun _ _ he =>
       Fin.ext (Nat.add_left_cancel (Fin.mk.inj he))), Finset.card_univ, Fintype.card_fin]
   have hcap : P.cap = n := canonicalSchedule_cap h
-  have hbr_ne : (goodBridgeSeeds P (fun _ => ∅) (fun _ => ∅)).Nonempty := by
-    have hhalf := uniform_goodBridgeSeeds_ge_half h (fun _ => ∅) (fun _ => ∅)
+  have hbr_ne : (goodBridgeSeeds P (bridgeStepBits P) (fun _ => ∅) (fun _ => ∅)).Nonempty := by
+    have hhalf := uniform_goodBridgeSeeds_ge_half (canonical_bridgeReady h)
+      (fun _ => ∅) (fun _ => ∅)
       (fun _ => Nat.zero_le _) (fun _ => Nat.zero_le _)
     by_contra hne
     dsimp only [P] at hne

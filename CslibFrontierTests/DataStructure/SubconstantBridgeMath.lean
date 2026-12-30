@@ -194,9 +194,12 @@ theorem prim1_seed_independence_and_lift_test :
 
 /-! ## Group 2: `BridgeSeed` Mass, Nonemptiness, and `curBridgeSet` Invariants -/
 
-theorem empty_prefixBalanced_and_goodBridgeSeed (θ : BridgeSeed canonP) :
-    PrefixBalanced canonP θ ∅ ∧ IsGoodBridgeSeed canonP θ (fun _ => ∅) (fun _ => ∅) := by
-  have hemp : PrefixBalanced canonP θ ∅ := fun t => by simp
+theorem empty_prefixBalanced_and_goodBridgeSeed (θ : BridgeSeed canonP (bridgeStepBits canonP)) :
+    PrefixBalanced canonP (bridgeStepBits canonP) θ ∅ ∧
+      IsGoodBridgeSeed canonP (bridgeStepBits canonP) θ (fun _ => ∅) (fun _ => ∅) := by
+  have hemp : PrefixBalanced canonP (bridgeStepBits canonP) θ ∅ := fun _ => by
+    dsimp only
+    simp only [Finset.filter_empty, Finset.card_empty, Nat.zero_mul, Nat.zero_le, and_self]
   exact ⟨hemp, fun _ => ⟨hemp, hemp⟩⟩
 
 private theorem exists_distinct_subsets_nLow_one :
@@ -238,35 +241,41 @@ private theorem exists_distinct_subsets_nLow_one :
 open scoped Classical in
 theorem bridgeSeed_and_curBridgeSet_test :
     ∃ (Ao An : Fin (canonP.numNodes 1) → Finset (canonP.PrimId 1))
-      (θ : BridgeSeed canonP),
+      (θ : BridgeSeed canonP (bridgeStepBits canonP)),
       Ao node10 ≠ An node10 ∧
       (∀ u, canonP.nLow 1 ≤ #(Ao u) ∧ #(Ao u) ≤ canonP.nHigh 1) ∧
       (∀ u, canonP.nLow 1 ≤ #(An u) ∧ #(An u) ≤ canonP.nHigh 1) ∧
       (1 : ℝ≥0∞) / 2 ≤
-        (PMF.uniformOfFintype (BridgeSeed canonP)).toOuterMeasure
-          (goodBridgeSeeds canonP Ao An : Set _) ∧
-      θ ∈ goodBridgeSeeds canonP Ao An ∧
-      curBridgeSet canonP θ Ao An node10 0 = Ao node10 ∧
-      curBridgeSet canonP θ Ao An node10 (2 ^ bridgeStepBits canonP) = An node10 ∧
-      curBridgeSet canonP θ Ao An node10 2 =
-        (curBridgeSet canonP θ Ao An node10 1 \ roundSlice canonP θ (Ao node10) 1) ∪
-          roundSlice canonP θ (An node10) 1 ∧
-      canonP.nLow 1 ≤ #(curBridgeSet canonP θ Ao An node10 1) + 2 * (canonP.delta 1 / 4) ∧
-      #(curBridgeSet canonP θ Ao An node10 1) ≤ canonP.nHigh 1 + 2 * (canonP.delta 1 / 4) ∧
-      #(roundSlice canonP θ (Ao node10) 1) < 3 * (canonP.delta 1 / 4) ∧
+        (PMF.uniformOfFintype (BridgeSeed canonP (bridgeStepBits canonP))).toOuterMeasure
+          (goodBridgeSeeds canonP (bridgeStepBits canonP) Ao An : Set _) ∧
+      θ ∈ goodBridgeSeeds canonP (bridgeStepBits canonP) Ao An ∧
+      curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 0 = Ao node10 ∧
+      curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10
+          (2 ^ bridgeStepBits canonP) = An node10 ∧
+      curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 2 =
+        (curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 1 \
+            roundSlice canonP (bridgeStepBits canonP) θ (Ao node10) 1) ∪
+          roundSlice canonP (bridgeStepBits canonP) θ (An node10) 1 ∧
+      canonP.nLow 1 ≤
+        #(curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 1) +
+          2 * (canonP.delta 1 / 4) ∧
+      #(curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 1) ≤
+        canonP.nHigh 1 + 2 * (canonP.delta 1 / 4) ∧
+      #(roundSlice canonP (bridgeStepBits canonP) θ (Ao node10) 1) < 3 * (canonP.delta 1 / 4) ∧
       canonP.nLow 1 - 3 * (canonP.delta 1 / 4) ≤
-        #(curBridgeSet canonP θ Ao An node10 1 \ roundSlice canonP θ (Ao node10) 1) := by
+        #(curBridgeSet canonP (bridgeStepBits canonP) θ Ao An node10 1 \
+          roundSlice canonP (bridgeStepBits canonP) θ (Ao node10) 1) := by
   obtain ⟨A, B, hneAB, hloA, hhiA, hloB, hhiB⟩ := exists_distinct_subsets_nLow_one
   let Ao : Fin (canonP.numNodes 1) → Finset (canonP.PrimId 1) := fun _ => A
   let An : Fin (canonP.numNodes 1) → Finset (canonP.PrimId 1) := fun _ => B
   have ho : ∀ u, #(Ao u) ≤ canonP.nHigh 1 := fun _ => hhiA
   have hn : ∀ u, #(An u) ≤ canonP.nHigh 1 := fun _ => hhiB
-  have hmass := uniform_goodBridgeSeeds_ge_half sublinearRegime Ao An ho hn
-  have hne_good : (goodBridgeSeeds canonP Ao An).Nonempty := by
+  have hmass := uniform_goodBridgeSeeds_ge_half (canonical_bridgeReady sublinearRegime) Ao An ho hn
+  have hne_good : (goodBridgeSeeds canonP (bridgeStepBits canonP) Ao An).Nonempty := by
     by_contra hmt
     simp [Finset.not_nonempty_iff_eq_empty.mp hmt] at hmass
   obtain ⟨θ, hθ⟩ := hne_good
-  have hg : IsGoodBridgeSeed canonP θ Ao An := (Finset.mem_filter.mp hθ).2
+  have hg : IsGoodBridgeSeed canonP (bridgeStepBits canonP) θ Ao An := (Finset.mem_filter.mp hθ).2
   have ht1 : 1 ≤ 2 ^ bridgeStepBits canonP := Nat.one_le_two_pow
   have hr1 : 1 < 2 ^ bridgeStepBits canonP := by
     have := (canonical_two_pow_bridgeStepBits_bounds sublinearRegime).1
@@ -278,11 +287,15 @@ theorem bridgeSeed_and_curBridgeSet_test :
   have hbds := card_curBridgeSet_bounds node10 (hg node10).1 (hg node10).2
     ⟨hloA, hhiA⟩ ⟨hloB, hhiB⟩ ht1
   refine ⟨Ao, An, θ, hneAB, fun _ => ⟨hloA, hhiA⟩, fun _ => ⟨hloB, hhiB⟩, hmass, hθ,
-    curBridgeSet_zero θ Ao An node10,
-    curBridgeSet_end θ Ao An node10, curBridgeSet_succ_eq θ Ao An node10 1,
-    hbds.1, hbds.2, card_roundSlice_lt_delta sublinearRegime (hg node10).1 hhiA hr1,
-    card_curBridgeSet_sdiff_dep_ge sublinearRegime node10 (hg node10).1 (hg node10).2
-      hloA hloB hr1⟩
+    curBridgeSet_zero (bridgeStepBits canonP) θ Ao An node10,
+    curBridgeSet_end (bridgeStepBits canonP) θ Ao An node10,
+    curBridgeSet_succ_eq (bridgeStepBits canonP) θ Ao An node10 1,
+    hbds.1, hbds.2,
+    card_roundSlice_lt_delta (hg node10).1
+      (hhiA.trans_lt (canonical_nHigh_one_lt_quarter_delta_mul_steps sublinearRegime)) hr1,
+    card_curBridgeSet_sdiff_dep_ge ((canonP.nLow_le_nHigh 1).trans
+      (canonical_nHigh_one_lt_quarter_delta_mul_steps sublinearRegime).le)
+      node10 (hg node10).1 (hg node10).2 hloA hloB hr1⟩
 
 /-! ## Group 3: Relaxed Level-1 Concentration, Pool Params, and `2 * N₁` Conservation -/
 
@@ -503,5 +516,15 @@ theorem waitEntries_buildTreeFromSeeds_test
 
 theorem stepWaitDeleteAt_base_eq :
     stepWaitDeleteAt canonP (fun _ _ => [(7, 1)]) 0 0 0 0 0 = [(7, 1)] := rfl
+
+/-- Non-canonical `BridgeReady` witness at `tBits = Nat.log 2 canonP.cap ≠ bridgeStepBits canonP`.
+-/
+theorem noncanonical_bridgeReady_witness :
+    let tBits := Nat.log 2 canonP.cap
+    tBits ≠ bridgeStepBits canonP ∧ BridgeReady canonP tBits := by
+  have hlt : bridgeStepBits canonP < Nat.log 2 canonP.cap :=
+    (canonical_bridgeStepBits_lt_log sublinearRegime).trans_eq
+      (congrArg (Nat.log 2) (canonicalSchedule_cap sublinearRegime).symm)
+  exact ⟨hlt.ne', ⟨le_rfl, (canonical_bridgeReady sublinearRegime).var_le_quarter_sq⟩⟩
 
 end CslibFrontierTests.DataStructure.SubconstantBridgeMath

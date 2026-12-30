@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.FeistelPerm
 public import CslibFrontier.Probability.KWiseIndependent.Concentration
+import CslibFrontier.Foundations.Data.Fin.CardFilter
 import CslibFrontier.Foundations.Data.Nat.Power
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
@@ -365,5 +366,73 @@ theorem round_hash_bridge (c q b s T : ℕ) (θ_ch : ChildRouterSeed c q b s)
       (x.1 ^^^ trinomialPolyHash (trinomialStep T s) 2 T s θ_id x.2, x.2) := by
   simp only [childRouterPerm_apply, feistelPair, feistelHead, childRouterRound_apply,
     idCompressorHead_apply, idCompressorPerm_apply, idCompressorRound_apply, and_self]
+
+/-- Proper-subset instantiation of
+`dens_childRouter_bucketLoad_outside_quarter_le_of_domain_threshold` strictly below the cubic
+threshold, on an odd right domain `T`, with a constant-zero round function violating the
+`± (1 / 4) * μ` window. -/
+theorem quarter_conc_strictly_below_cubic :
+    let T := max (childRouterThreshold 1 2) (2 ^ 20) + 1
+    let S : Finset (Fin (2 ^ 1) × Fin T) :=
+      ({⟨0, by decide⟩} : Finset (Fin (2 ^ 1))) ×ˢ
+        (univ.filter fun z : Fin T => (z : ℕ) < 2 ^ 20)
+    let c := childRouterChars 1
+    let q := childRouterRep 1 2
+    let b := childRouterCharBits c T
+    S.Nonempty ∧ S ⊂ univ ∧
+    ¬ (2 ^ 1 * (150 * childRouterHalfInd #S) ^ 3 ≤ #S) ∧
+    bucketLoad (fun _ : Fin T => (⟨0, by decide⟩ : Fin (2 ^ 1))) S ⟨1, by decide⟩ = 0 ∧
+    (0 : ℝ) < (#S : ℝ) / (2 ^ 1 : ℝ) - ((1 : ℝ) / 4) * ((#S : ℝ) / (2 ^ 1 : ℝ)) ∧
+    (dens {θ : ChildRouterSeed c q b 1 |
+      ¬ ∀ bucket : Fin (2 ^ 1),
+        (#S : ℝ) / (2 ^ 1 : ℝ) - ((1 : ℝ) / 4) * ((#S : ℝ) / (2 ^ 1 : ℝ)) ≤
+            (bucketLoad (childRouterRound c q b 1 T θ) S bucket : ℝ) ∧
+          (bucketLoad (childRouterRound c q b 1 T θ) S bucket : ℝ) ≤
+            (#S : ℝ) / (2 ^ 1 : ℝ) + ((1 : ℝ) / 4) * ((#S : ℝ) / (2 ^ 1 : ℝ))} :
+      ℝ) ≤ 1 / (4 * (#S : ℝ) ^ 2) ∧
+    (1 : ℝ) / (4 * (#S : ℝ) ^ 2) < 1 := by
+  intro T S c q b
+  have h20T : 2 ^ 20 ≤ T := (le_max_right _ _).trans (Nat.le_succ _)
+  have hT2 : 2 ≤ T := (by decide : 2 ≤ 2 ^ 20).trans h20T
+  have hcard : #S = 2 ^ 20 := by
+    simp only [S, card_product, card_singleton, one_mul, Fin.card_filter_val_lt_of_le h20T]
+  have hclog : Nat.clog 2 (max (2 ^ 20) 2) = 20 := by
+    rw [max_eq_left (by decide)]
+    exact Nat.clog_pow 2 20 Nat.one_lt_two
+  have hm : childRouterHalfInd #S = 64 := by
+    rw [childRouterHalfInd_eq, hcard, hclog]
+  have hne : S.Nonempty := ⟨(⟨0, by decide⟩, ⟨0, by omega⟩),
+    mem_product.mpr ⟨mem_singleton_self _, mem_filter.mpr ⟨mem_univ _, Nat.two_pow_pos 20⟩⟩⟩
+  have hssub : S ⊂ univ := by
+    rw [Finset.ssubset_iff_subset_ne]
+    refine ⟨subset_univ S, fun heq => ?_⟩
+    have hmem : ((⟨1, by decide⟩ : Fin (2 ^ 1)), (⟨0, by omega⟩ : Fin T)) ∈ S :=
+      heq.symm ▸ mem_univ _
+    exact Nat.one_ne_zero (congrArg Fin.val (mem_singleton.mp (mem_product.mp hmem).1))
+  have hnot_cubic : ¬ (2 ^ 1 * (150 * childRouterHalfInd #S) ^ 3 ≤ #S) := by
+    rw [hm, hcard]
+    decide
+  have hb1 :
+      bucketLoad (fun _ : Fin T => (⟨0, by decide⟩ : Fin (2 ^ 1))) S ⟨1, by decide⟩ = 0 := by
+    rw [bucketLoad, card_eq_zero, filter_eq_empty_iff]
+    intro x hx
+    simp only [feistelHead, mem_singleton.mp (mem_product.mp hx).1]
+    decide
+  have hgap : 2 ^ 1 * T ≤ T ^ max 2 1 := by
+    change 2 * T ≤ T ^ 2
+    rw [sq]
+    exact Nat.mul_le_mul_right T hT2
+  have hthresh : childRouterThreshold 1 2 ≤ 2 ^ 1 * T :=
+    ((le_max_left _ _).trans (Nat.le_succ _)).trans (Nat.le_mul_of_pos_left T (by decide))
+  have hconc : 2 ^ 1 * (96 * childRouterHalfInd #S) ≤ #S := by
+    rw [hm, hcard]
+    decide
+  refine ⟨hne, hssub, hnot_cubic, hb1, ?_,
+    dens_childRouter_bucketLoad_outside_quarter_le_of_domain_threshold hgap S hthresh hconc,
+    ?_⟩
+  · rw [hcard]
+    norm_num
+  · rw [hcard]
+    norm_num
 
 end CslibFrontierTests.FeistelPerm

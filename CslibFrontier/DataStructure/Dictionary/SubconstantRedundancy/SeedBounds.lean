@@ -31,13 +31,16 @@ printed pp. 24–29 and 31–32).
 
 ## Main results
 
+* `choose_add_le_choose_mul_pow_two`: binomial growth bound
+  `(U + E).choose n ≤ U.choose n * 2 ^ (2 * Re)` under `n ≤ U` and `n * E ≤ (U + 1 - n) * Re`.
 * `infoBits_paddedUniv_le`: sentinel and alignment padding from `U` to `paddedUniv` increases
   `infoBits` by at most `2 * effRedundancy n R + 1` bits.
 * `succinctTableMetaBits_le`: linear-in-`(m * I)` upper bound on `SuccinctBucket` metadata bits.
 * `TreeSchedule.idCompressorSeedBits_le_of_two_le`, `TreeSchedule.waitingListBits_le_of_two_le`:
   general `TreeSchedule` bit-width bounds on non-root ID-compressor seeds and waiting lists.
-* `routerSeedBits_sq_le_nFloor`: `(routerSeedBits ℓ) ^ 2 ≤ nFloor ℓ` at every level `0 ≤ ℓ < depth`
-  across both child-router regimes.
+* `TreeSchedule.routerSeedBits_zero_sq_le_cap`, `TreeSchedule.routerSeedBits_sq_le_nFloor_of_pos`,
+  `routerSeedBits_sq_le_nFloor`: `(routerSeedBits ℓ) ^ 2 ≤ nFloor ℓ` at every level `0 ≤ ℓ < depth`
+  across both child-router regimes, for general `TreeSchedule`s and `canonicalSchedule`.
 
 ## References
 
@@ -70,8 +73,10 @@ theorem le_two_mul_effRedundancy_of_mul_ratio_le {n R Q C : ℕ}
   refine Nat.le_of_mul_le_mul_right (hQ.trans ?_) hr1
   exact (Nat.mul_le_mul_left C (n_le_two_mul_effRedundancy_mul_ratio hR hr1)).trans_eq (by ring)
 
-private theorem choose_add_le_choose_mul_pow_two {U E n Re : ℕ}
-    (hnU : 2 * n ≤ U) (hnE : n * E ≤ (U + 1 - n) * Re) :
+/-- Padding the universe from `U` to `U + E` multiplies `U.choose n` by at most `2 ^ (2 * Re)`
+whenever `n ≤ U` and `n * E ≤ (U + 1 - n) * Re`. -/
+theorem choose_add_le_choose_mul_pow_two {U E n Re : ℕ}
+    (hnU : n ≤ U) (hnE : n * E ≤ (U + 1 - n) * Re) :
     (U + E).choose n ≤ U.choose n * 2 ^ (2 * Re) := by
   set W := U + 1 - n
   have hW : (0 : ℝ) < W := by dsimp only [W]; exact_mod_cast (by omega : 0 < U + 1 - n)
@@ -182,7 +187,7 @@ theorem infoBits_paddedUniv_le {U V n R p_min q_min p_max q_max : ℕ}
       _ = (4 * n * L ^ 56) * Re := by ring
       _ ≤ (2 * (U + 1 - n)) * Re := Nat.mul_le_mul_right Re (hgap_U.trans (by omega))
       _ = 2 * ((U + 1 - n) * Re) := by ring
-  have hch := choose_add_le_choose_mul_pow_two h2nU hnE
+  have hch := choose_add_le_choose_mul_pow_two (by omega) hnE
   rw [← hE] at hch
   have : P.paddedUniv.choose n * V ^ n ≤ (U.choose n * V ^ n) * 2 ^ (2 * Re) :=
     (Nat.mul_le_mul_right _ hch).trans_eq (by ring)
@@ -316,97 +321,118 @@ private theorem sq_le_of_pow_le_mul {B E C D c y q : ℕ} (hE : 2 * (q + 1) ≤ 
     _ ≤ c * C * y ^ q := (Nat.mul_le_mul_left C hD).trans_eq (by ring)
     _ ≤ y ^ (q + 1) := (Nat.mul_le_mul_right _ hC).trans_eq (pow_succ' y q).symm
 
-private theorem routerSeedBits_sq_le_of_ge_threshold {U V n R p_min q_min p_max q_max : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) {ℓ : ℕ}
-    (hlt : ℓ < (canonicalSchedule h).depth)
-    (hth : FeistelPerm.childRouterThreshold (canonicalSchedule h).epsInv
-      (canonicalSchedule h).alphaInv ≤ (canonicalSchedule h).nLow ℓ) :
-    let P := canonicalSchedule h
-    (FeistelPerm.childRouterSeedBits (FeistelPerm.childRouterChars P.epsInv)
-      (FeistelPerm.childRouterRep P.epsInv P.alphaInv)
-      (FeistelPerm.childRouterCharBits (FeistelPerm.childRouterChars P.epsInv)
-        (P.routerRightUniv ℓ))
-      (P.branchBits ℓ)) ^ 2 ≤ P.nFloor ℓ := by
-  intro P
-  have hT_pos : 1 ≤ P.routerRightUniv ℓ := by
-    rw [TreeSchedule.routerRightUniv]; split_ifs
-    exacts [Nat.mul_pos (Nat.two_pow_pos _) P.quotOne_pos, Nat.two_pow_pos _]
-  have hpow := FeistelPerm.childRouterSeedBits_pow_le P.epsInv P.alphaInv (P.branchBits ℓ) hT_pos
-  have hnl_nf : P.nLow ℓ ≤ P.nFloor ℓ := by
-    have := P.nFloor_zero
-    rw [TreeSchedule.nLow]; split_ifs with h0 <;> [(subst h0; omega); omega]
-  have h256C := ((mul_spaceConst_le_threshold P.epsInv P.alphaInv).trans hth).trans hnl_nf
-  have hE : max 12 (2 * (p_max + 3)) ≤ max P.epsInv 1 := by
-    rw [canonicalSchedule_epsInv, routerEpsInv_eq]; exact le_max_left _ _
-  rcases Nat.eq_zero_or_pos ℓ with rfl | hpos
-  · rw [P.two_pow_branchBits_mul_routerRightUniv_zero] at hpow
-    rw [P.nFloor_zero, show P.cap = n from canonicalSchedule_cap h] at h256C ⊢
-    exact sq_le_of_pow_le_mul (by omega) hpow (paddedUniv_le_two_mul_pow h) (by omega)
-  · have hdom : 2 ^ P.branchBits ℓ * P.routerRightUniv ℓ = 2 ^ P.idBits ℓ := by
-      have := P.idBits_step_le ℓ hpos hlt
-      rw [TreeSchedule.routerRightUniv, ite_eq_right hpos.ne', ← pow_add]
-      congr 1; omega
-    rw [hdom, canonicalSchedule_idBits_eq_clog] at hpow
-    exact sq_le_of_pow_le_mul (q := 4) (by omega) hpow (two_pow_four_mul_clog_le
-      ((Nat.one_le_pow 9 256 (by decide)).trans (nFloor_ge_pow_256 h hlt.le))) h256C
-
-private theorem routerSeedBits_sq_le_of_lt_threshold {U V n R p_min q_min p_max q_max : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) {ℓ : ℕ}
-    (hlt : ℓ < (canonicalSchedule h).depth) :
-    let P := canonicalSchedule h
-    (2 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ) *
-      Cslib.Probability.trinomialDeg (P.routerRightUniv ℓ) (P.branchBits ℓ)) ^ 2 ≤ P.nFloor ℓ := by
-  intro P
-  rcases Nat.eq_zero_or_pos ℓ with rfl | hpos
-  · set L := Nat.log 2 n
-    have hp : 48 * (q_min + p_max + 4) ≤ L := h.mul_param_le_log (by decide : 48 ≤ 2560000)
-    have hm_le : FeistelPerm.childRouterHalfInd (P.nHigh 0) ≤ 3 * L + 7 :=
-      canonicalSchedule_childRouterHalfInd_nHigh_zero_le h
+/-- Quadratic bound `(P.routerSeedBits 0) ^ 2 ≤ P.cap` on the top-level child router across both
+the `DoubleTabulation` and small-node `trinomialPolyHash` regimes. -/
+theorem TreeSchedule.routerSeedBits_zero_sq_le_cap (P : TreeSchedule) {p_max : ℕ}
+    (heps : 2 * (p_max + 3) ≤ P.epsInv)
+    (hpad : P.paddedUniv ≤ 2 * P.cap ^ (p_max + 2))
+    (hL : 48 * (p_max + 4) ≤ Nat.log 2 P.cap) :
+    (P.routerSeedBits 0) ^ 2 ≤ P.cap := by
+  dsimp only [TreeSchedule.routerSeedBits]
+  split_ifs with hth
+  · have hT_pos : 1 ≤ P.routerRightUniv 0 := by
+      rw [TreeSchedule.routerRightUniv, ite_eq_left rfl]
+      exact Nat.mul_pos (Nat.two_pow_pos _) P.quotOne_pos
+    have hpow := FeistelPerm.childRouterSeedBits_pow_le P.epsInv P.alphaInv (P.branchBits 0) hT_pos
+    rw [P.two_pow_branchBits_mul_routerRightUniv_zero] at hpow
+    have hnl : P.nLow 0 ≤ P.cap := by
+      rw [TreeSchedule.nLow, ite_eq_left rfl]
+      exact Nat.sub_le _ _
+    have h256C := ((mul_spaceConst_le_threshold P.epsInv P.alphaInv).trans hth).trans hnl
+    have hE : 2 * (p_max + 3) ≤ max P.epsInv 1 := heps.trans (le_max_left _ _)
+    exact sq_le_of_pow_le_mul (by omega) hpow hpad (by omega)
+  · set L := Nat.log 2 P.cap
+    have hcap2 : 2 ≤ P.cap := P.two_le_cap
+    have hcap_lt : P.cap < 2 ^ (L + 1) := Nat.lt_pow_succ_log_self Nat.one_lt_two P.cap
+    have hm_le : FeistelPerm.childRouterHalfInd (P.nHigh 0) ≤ 3 * L + 7 := by
+      have hcl : Nat.clog 2 (max (P.nHigh 0) 2) ≤ L + 1 := by
+        rw [TreeSchedule.nHigh, ite_eq_left rfl, max_eq_left hcap2]
+        exact Nat.clog_le_of_le_pow hcap_lt.le
+      rw [FeistelPerm.childRouterHalfInd_eq]
+      omega
     have hb0 : P.branchBits 0 ≤ L := by
-      simp only [P, canonicalSchedule_branchBits, branchBits, cumBranchBits,
-        Nat.succ_ne_zero, ↓reduceIte, Nat.sub_zero]
-      exact Nat.log_mono_right (Nat.div_le_self n _)
+      have h0d : 0 < P.depth := Nat.zero_lt_two.trans_le P.two_le_depth
+      have h2b : 2 ^ P.branchBits 0 ≤ P.cap :=
+        ((Nat.le_mul_of_pos_right _ (P.nFloor_pos 1 h0d)).trans
+          (P.nFloor_step_le 0 h0d)).trans_eq P.nFloor_zero
+      exact (Nat.le_log_iff_pow_le Nat.one_lt_two (by omega)).mpr h2b
+    have hpad_pow : P.paddedUniv ≤ 2 ^ (2 * (p_max + 2) * L) :=
+      calc P.paddedUniv ≤ 2 * (2 ^ (L + 1)) ^ (p_max + 2) :=
+            hpad.trans (Nat.mul_le_mul_left 2 (Nat.pow_le_pow_left hcap_lt.le _))
+        _ = 2 ^ ((L + 1) * (p_max + 2) + 1) := by rw [← pow_mul, ← Nat.pow_succ']
+        _ ≤ 2 ^ (2 * (p_max + 2) * L) := Nat.pow_le_pow_right Nat.two_pos (by nlinarith)
     have htd0 : Cslib.Probability.trinomialDeg (P.routerRightUniv 0) (P.branchBits 0) ≤
         3 * (2 * (p_max + 2) * L) :=
       trinomialDeg_le_of_le_two_pow (Nat.mul_pos (by omega) (by omega))
         (((Nat.le_mul_of_pos_left _ (Nat.two_pow_pos _)).trans_eq
-          P.two_pow_branchBits_mul_routerRightUniv_zero).trans (paddedUniv_le_two_pow_mul_log h))
+          P.two_pow_branchBits_mul_routerRightUniv_zero).trans hpad_pow)
         (hb0.trans (Nat.le_mul_of_pos_left _ (by omega)))
-    rw [P.nFloor_zero, show P.cap = n from canonicalSchedule_cap h]
     calc (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0) *
           Cslib.Probability.trinomialDeg (P.routerRightUniv 0) (P.branchBits 0)) ^ 2
-        ≤ (2 * (4 * L) * (3 * (2 * (p_max + 2) * L))) ^ 2 := by gcongr; omega
+        ≤ (2 * (4 * L) * (3 * (2 * (p_max + 2) * L))) ^ 2 := by
+          gcongr
+          omega
       _ = (48 * (p_max + 2) * L ^ 2) ^ 2 := by ring
-      _ ≤ (L * L ^ 2) ^ 2 := by gcongr; omega
+      _ ≤ (L * L ^ 2) ^ 2 := by
+          gcongr
+          omega
       _ = L ^ 6 := by ring
       _ ≤ 2 ^ L := Nat.pow_le_two_pow (by decide) (by omega)
-      _ ≤ n := Nat.pow_log_le_self 2 (by have := h.two_le_n; omega)
-  · set y := P.nFloor ℓ
-    have hy_ge : 256 ^ 9 ≤ y := nFloor_ge_pow_256 h hlt.le
-    have hid_eq : P.idBits ℓ = 4 * Nat.clog 2 (2 * max y 1) := canonicalSchedule_idBits_eq_clog h ℓ
-    set ly := Nat.clog 2 (2 * max y 1)
+      _ ≤ P.cap := Nat.pow_log_le_self 2 (by omega)
+
+/-- Quadratic bound `(P.routerSeedBits ℓ) ^ 2 ≤ P.nFloor ℓ` at an internal level
+`1 ≤ ℓ < P.depth` across both the `DoubleTabulation` and small-node `trinomialPolyHash`
+regimes. -/
+theorem TreeSchedule.routerSeedBits_sq_le_nFloor_of_pos (P : TreeSchedule) {ℓ : ℕ}
+    (hpos : 1 ≤ ℓ) (hlt : ℓ < P.depth) (heps : 10 ≤ P.epsInv)
+    (hy : 256 ^ 9 ≤ P.nFloor ℓ)
+    (hid : P.idBits ℓ ≤ 4 * Nat.clog 2 (2 * P.nFloor ℓ)) :
+    (P.routerSeedBits ℓ) ^ 2 ≤ P.nFloor ℓ := by
+  set y := P.nFloor ℓ
+  have hy1 : 1 ≤ y := (Nat.one_le_pow 9 256 (by decide)).trans hy
+  have hid' : P.idBits ℓ ≤ 4 * Nat.clog 2 (2 * max y 1) := by rwa [max_eq_left hy1]
+  dsimp only [TreeSchedule.routerSeedBits]
+  split_ifs with hth
+  · have hT_pos : 1 ≤ P.routerRightUniv ℓ := by
+      rw [TreeSchedule.routerRightUniv, ite_eq_right (by omega)]
+      exact Nat.two_pow_pos _
+    have hpow := FeistelPerm.childRouterSeedBits_pow_le P.epsInv P.alphaInv (P.branchBits ℓ) hT_pos
+    have hdom : 2 ^ P.branchBits ℓ * P.routerRightUniv ℓ = 2 ^ P.idBits ℓ := by
+      have := P.idBits_step_le ℓ hpos hlt
+      rw [TreeSchedule.routerRightUniv, ite_eq_right (by omega), ← pow_add]
+      congr 1
+      omega
+    rw [hdom] at hpow
+    have hnl : P.nLow ℓ ≤ y := by
+      rw [TreeSchedule.nLow, ite_eq_right (by omega)]
+      exact Nat.sub_le _ _
+    have h256C := ((mul_spaceConst_le_threshold P.epsInv P.alphaInv).trans hth).trans hnl
+    have hE : 2 * (4 + 1) ≤ max P.epsInv 1 := heps.trans (le_max_left _ _)
+    exact sq_le_of_pow_le_mul (q := 4) hE hpow
+      ((Nat.pow_le_pow_right Nat.two_pos hid').trans (two_pow_four_mul_clog_le hy1)) h256C
+  · set ly := Nat.clog 2 (2 * max y 1)
     have hly_ge : 72 < ly := (Nat.lt_clog_iff_pow_lt Nat.one_lt_two).mpr (by omega)
-    have hly_pow : 2 ^ (ly - 1) < 2 * max y 1 :=
-      Nat.pow_pred_clog_lt_self 2 (by omega)
-    have hhd : 2 * P.delta ℓ ≤ y := canonicalSchedule_two_mul_delta_le_nFloor h hlt.le
+    have hly_pow : 2 ^ (ly - 1) < 2 * max y 1 := Nat.pow_pred_clog_lt_self 2 (by omega)
+    have hnh : P.nHigh ℓ ≤ 2 * y := P.nHigh_le_two_mul_nFloor hlt.le
     have hm_le : FeistelPerm.childRouterHalfInd (P.nHigh ℓ) ≤ 4 * ly := by
-      have hcl : Nat.clog 2 (max (P.nHigh ℓ) 2) ≤ ly := Nat.clog_mono_right 2 <| by
-        rw [TreeSchedule.nHigh, ite_eq_right hpos.ne']; omega
+      have hcl : Nat.clog 2 (max (P.nHigh ℓ) 2) ≤ ly := Nat.clog_mono_right 2 (by omega)
       rw [FeistelPerm.childRouterHalfInd_eq]
       omega
     have htd_le : Cslib.Probability.trinomialDeg (P.routerRightUniv ℓ) (P.branchBits ℓ) ≤
         3 * (4 * ly) := by
       have hstep_id := P.idBits_step_le ℓ hpos hlt
       refine trinomialDeg_le_of_le_two_pow (by omega) ?_ (by omega)
-      rw [TreeSchedule.routerRightUniv, ite_eq_right hpos.ne']
+      rw [TreeSchedule.routerRightUniv, ite_eq_right (by omega)]
       exact Nat.pow_le_pow_right Nat.two_pos (by omega)
-    -- `2 * (96 * ly ^ 2) ^ 2 ≤ 2 ^ (ly - 1)` for `ly ≥ 73`, through `(ly / 4) ^ 2 ≤ 2 ^ (ly / 4)`
     have h2_sq : 2 * (96 * ly ^ 2) ^ 2 ≤ 2 ^ (ly - 1) :=
-      calc 2 * (96 * ly ^ 2) ^ 2 ≤ 2 * (96 * (5 * (ly / 4)) ^ 2) ^ 2 := by gcongr; omega
+      calc 2 * (96 * ly ^ 2) ^ 2 ≤ 2 * (96 * (5 * (ly / 4)) ^ 2) ^ 2 := by
+            gcongr
+            omega
         _ = 11520000 * ((ly / 4) ^ 2) ^ 2 := by ring
         _ ≤ 2 ^ 24 * (2 ^ (ly / 4)) ^ 2 := by
             have := Nat.sq_le_two_pow (by omega : 4 ≤ ly / 4)
-            gcongr; norm_num
+            gcongr
+            norm_num
         _ = 2 ^ (24 + ly / 4 * 2) := by rw [← pow_mul, ← pow_add]
         _ ≤ 2 ^ (ly - 1) := Nat.pow_le_pow_right Nat.two_pos (by omega)
     have hprod : (2 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ) *
@@ -424,9 +450,21 @@ theorem routerSeedBits_sq_le_nFloor {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) {ℓ : ℕ}
     (hlt : ℓ < (canonicalSchedule h).depth) :
     ((canonicalSchedule h).routerSeedBits ℓ) ^ 2 ≤ (canonicalSchedule h).nFloor ℓ := by
-  dsimp only [TreeSchedule.routerSeedBits]
-  split_ifs with hth
-  · exact routerSeedBits_sq_le_of_ge_threshold h hlt hth
-  · exact routerSeedBits_sq_le_of_lt_threshold h hlt
+  set P := canonicalSchedule h
+  have heps : P.epsInv = max 12 (2 * (p_max + 3)) := by
+    rw [canonicalSchedule_epsInv, routerEpsInv_eq]
+  rcases Nat.eq_zero_or_pos ℓ with rfl | hpos
+  · rw [P.nFloor_zero]
+    have hcap : P.cap = n := canonicalSchedule_cap h
+    refine P.routerSeedBits_zero_sq_le_cap (p_max := p_max) (by omega) ?_ ?_
+    · rw [hcap]
+      exact paddedUniv_le_two_mul_pow h
+    · have hp : 48 * (q_min + p_max + 4) ≤ Nat.log 2 n :=
+        h.mul_param_le_log (by decide : 48 ≤ 2560000)
+      rw [hcap]
+      omega
+  · have hy : 256 ^ 9 ≤ P.nFloor ℓ := nFloor_ge_pow_256 h hlt.le
+    refine P.routerSeedBits_sq_le_nFloor_of_pos hpos hlt (by omega) hy ?_
+    rw [canonicalSchedule_idBits_eq_clog h ℓ, max_eq_left ((by decide : 1 ≤ 256 ^ 9).trans hy)]
 
 end Cslib.DataStructure.Dictionary.SubconstantRedundancy

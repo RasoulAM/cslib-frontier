@@ -91,8 +91,8 @@ super-polynomial key universes (`U > n ^ (1 + α_max)`) are out of scope here.
   `treeDepth`, `targetSize`, `cumBranchBits`, `branchBits`, `branchFactor`, `numNodes`, `nFloor`,
   `delta`, `nLow`, `nHigh`, `idBits`, `quotUnivOne`: integer-exact tree parameter schedule helpers.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.TreeSchedule`,
-  `TreeSchedule.ConcentrationReady`: reusable abstract tree parameter bundle and concentration
-  hypotheses.
+  `TreeSchedule.LevelConcWindow`, `TreeSchedule.ConcentrationReady`: reusable abstract tree
+  parameter bundle, paired per-level concentration-window predicate, and concentration hypotheses.
 
 ## Main results
 
@@ -104,6 +104,10 @@ super-polynomial key universes (`U > n ^ (1 + α_max)`) are out of scope here.
   `2 ^ P.branchBits 0 * P.routerRightUniv 0 = P.paddedUniv`.
 * `TreeSchedule.leaf_add_inner_slots_eq`, `TreeSchedule.total_value_slots_eq_cap`: telescoping
   value-slot conservation across leaves, inner storage tables, and the shared root value pool.
+
+## Implementation notes
+
+* `TreeSchedule.LevelConcWindow.mono`: monotonicity of `LevelConcWindow` in its lower load bound.
 
 ## References
 
@@ -520,6 +524,34 @@ theorem total_value_slots_eq_cap :
       P.rootValPoolCap = P.cap :=
   P.leaf_add_inner_slots_eq.symm ▸ Nat.add_sub_of_le P.numNodes_two_mul_nLow_two_le_cap
 
+/-- Paired per-level child-router concentration threshold and window-containment hypothesis for
+parent loads `m ∈ [lo, P.nHigh ℓ]`: either the cubic-mean `± (1 / 5) * μ ^ (2 / 3)` regime or the
+linear-mean `± (1 / 4) * μ` regime. -/
+@[expose]
+def LevelConcWindow (ℓ lo : ℕ) : Prop :=
+  (2 ^ P.branchBits ℓ * (150 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ^ 3 ≤ lo ∧
+    ∀ m b_load : ℕ, lo ≤ m → m ≤ P.nHigh ℓ →
+      (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
+          ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) ≤ (b_load : ℝ) →
+      (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
+          ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) →
+      P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1)) ∨
+  (2 ^ P.branchBits ℓ * (96 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ≤ lo ∧
+    ∀ m b_load : ℕ, lo ≤ m → m ≤ P.nHigh ℓ →
+      (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
+          ((1 : ℝ) / 4) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ≤ (b_load : ℝ) →
+      (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
+          ((1 : ℝ) / 4) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) →
+      P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1))
+
+/-- Raising the lower load bound preserves `LevelConcWindow`. -/
+theorem LevelConcWindow.mono {P : TreeSchedule} {ℓ lo₁ lo₂ : ℕ}
+    (h : P.LevelConcWindow ℓ lo₁) (hle : lo₁ ≤ lo₂) :
+    P.LevelConcWindow ℓ lo₂ :=
+  h.imp
+    (fun ⟨hc, hw⟩ => ⟨hc.trans hle, fun m b hm => hw m b (hle.trans hm)⟩)
+    (fun ⟨hc, hw⟩ => ⟨hc.trans hle, fun m b hm => hw m b (hle.trans hm)⟩)
+
 /-- Probabilistic concentration readiness for `Claim 5.4` and `Lemma 5.3` across all levels of
 `P`. -/
 structure ConcentrationReady : Prop where
@@ -527,15 +559,7 @@ structure ConcentrationReady : Prop where
   two_mul_delta_le_nFloor : ∀ ℓ, 1 ≤ ℓ → ℓ ≤ P.depth → 2 * P.delta ℓ ≤ P.nFloor ℓ
   gap_bound : ∀ ℓ < P.depth,
     2 ^ P.branchBits ℓ * P.routerRightUniv ℓ ≤ (P.routerRightUniv ℓ) ^ max P.alphaInv 1
-  conc_bound : ∀ ℓ < P.depth,
-    2 ^ P.branchBits ℓ * (150 * FeistelPerm.childRouterHalfInd (P.nHigh ℓ)) ^ 3 ≤ P.nLow ℓ
-  window_contained : ∀ ℓ < P.depth, ∀ m b_load : ℕ,
-    P.nLow ℓ ≤ m → m ≤ P.nHigh ℓ →
-    (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) -
-        ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) ≤ (b_load : ℝ) →
-    (b_load : ℝ) ≤ (m : ℝ) / (2 ^ P.branchBits ℓ : ℝ) +
-        ((1 : ℝ) / 5) * ((m : ℝ) / (2 ^ P.branchBits ℓ : ℝ)) ^ ((2 : ℝ) / 3) →
-    P.nLow (ℓ + 1) ≤ b_load ∧ b_load ≤ P.nHigh (ℓ + 1)
+  conc_window : ∀ ℓ < P.depth, P.LevelConcWindow ℓ (P.nLow ℓ)
   id_collision_bound : ∀ ℓ, 1 ≤ ℓ → ℓ ≤ P.depth →
     (P.nHigh ℓ) ^ 2 * (P.nFloor ℓ) ^ 2 ≤ 4 * 2 ^ P.idBits ℓ
 

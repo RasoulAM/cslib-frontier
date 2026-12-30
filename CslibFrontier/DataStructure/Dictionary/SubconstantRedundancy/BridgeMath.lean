@@ -35,8 +35,9 @@ and `SubtreeRebuild` under `#5349`):
   seed-independent level-`1` primitive identifiers and per-root padded-key lifts.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.bridgeStepBits`, `BridgeSeed`,
   `bridgeRound`, `roundSlice`, `PrefixBalanced`, `IsGoodBridgeSeed`, `goodBridgeSeeds`,
-  `curBridgeSet`, `prefixRoundLoad`: gradual global-rehash round hash, intermediate root
-  primitive-ID sets, and prefix-round load counts.
+  `curBridgeSet`, `prefixRoundLoad`, `BridgeReady`: gradual global-rehash round hash parameterized
+  by round-index bit-width `tBits`, intermediate root primitive-ID sets, prefix-round load counts,
+  and concentration readiness conditions.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.WaitEntries`, `waitEntriesOf`,
   `leafDomOfWaitEntries`, `storeLvlOfWaitEntries`, `stepWaitNormalInsert`, `stepWaitDeleteAt`:
   scheme-independent waiting-list snapshots and exact tree-operation transition laws.
@@ -52,14 +53,15 @@ and `SubtreeRebuild` under `#5349`):
 * `log_n_ge_2560000`, `canonical_nFloor_one_bounds`: canonical `Nat.log 2 n` floor and two-sided
   level-`1` `nFloor` bounds under `ValidRegime`.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.dens_not_isGoodBridgeSeed_le`,
-  `uniform_goodBridgeSeeds_ge_half`: at least half of all `BridgeSeed (canonicalSchedule h)`
-  seeds satisfy `IsGoodBridgeSeed`.
+  `uniform_goodBridgeSeeds_ge_half`, `canonical_bridgeReady`: under `BridgeReady P tBits`, at least
+  half of all `BridgeSeed P tBits` seeds satisfy `IsGoodBridgeSeed`, and `canonicalSchedule h`
+  satisfies `BridgeReady` at `bridgeStepBits`.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.card_curBridgeSet_bounds`,
   `card_roundSlice_lt_delta`, `card_curBridgeSet_sdiff_dep_ge`,
   `bridge_two_bucket_pool_conservation`: intermediate load bounds and `2 * N₁`-bucket conservation.
-* `Cslib.DataStructure.Dictionary.SubconstantRedundancy.dens_not_isGoodNodeSeed_lvl1_reduced_le`,
-  `card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced`: level-`1` node-seed concentration on the
-  relaxed bridge window `[nLow 1 - 2 * delta 1, nHigh 1]`.
+* `Cslib.DataStructure.Dictionary.SubconstantRedundancy.card_le_two_mul_card_isGoodNodeSeed_of_sub`,
+  `card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced`: node-seed concentration on the relaxed
+  bridge window `[nLow ℓ - 2 * delta ℓ, nHigh ℓ]` and its canonical level-`1` specialization.
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.leafDom_eq_of_wellFormedPadded`,
   `mem_waitDom_iff_any`, `waitEntriesOf_eq`, `storeLvlOfWaitEntries_eq`,
   `storeLvl_eq_of_waitEntries`, `waitEntriesOf_rawOverwrite`, `waitEntriesOf_normalInsertFresh`,
@@ -226,67 +228,71 @@ variable (P : TreeSchedule)
 /-- Bit length of the gradual global-rehash bridge round index (`T = 2 ^ bridgeStepBits P`). -/
 @[expose] def bridgeStepBits : ℕ := 3 * Nat.clog 2 (max (Nat.log 2 P.univ) 2) + 8
 
-/-- Seed space for `bridgeRound`. -/
+variable (tBits : ℕ)
+
+/-- Seed space for `bridgeRound` with `tBits`-bit round indices (`T = 2 ^ tBits`). -/
 abbrev BridgeSeed : Type :=
   Fin (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)) →
-    Fin (2 ^ (2 * 3 ^ trinomialStep (P.routerRightUniv 0) (bridgeStepBits P)))
+    Fin (2 ^ (2 * 3 ^ trinomialStep (P.routerRightUniv 0) tBits))
 
-/-- Bridge round assignment `p ↦ h(prim1ToRouterRight P p)` in `Fin (2 ^ bridgeStepBits P)`. -/
-@[expose] noncomputable def bridgeRound (θ : BridgeSeed P) (p : P.PrimId 1) :
-    Fin (2 ^ bridgeStepBits P) :=
-  trinomialPolyHash (trinomialStep (P.routerRightUniv 0) (bridgeStepBits P))
-    (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)) (P.routerRightUniv 0) (bridgeStepBits P)
+/-- Bridge round assignment `p ↦ h(prim1ToRouterRight P p)` in `Fin (2 ^ tBits)`. -/
+@[expose] noncomputable def bridgeRound (θ : BridgeSeed P tBits) (p : P.PrimId 1) :
+    Fin (2 ^ tBits) :=
+  trinomialPolyHash (trinomialStep (P.routerRightUniv 0) tBits)
+    (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)) (P.routerRightUniv 0) tBits
     θ (prim1ToRouterRight P p)
 
 private theorem isKWiseIndependentHash_bridgeRound :
-    IsKWiseIndependentHash (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0)) (bridgeRound P) :=
+    IsKWiseIndependentHash (2 * FeistelPerm.childRouterHalfInd (P.nHigh 0))
+      (bridgeRound P tBits) :=
   (isKWiseIndependentHash_trinomialPolyHash
-    (le_two_pow_trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P))
-    (le_trinomialDeg (P.routerRightUniv 0) (bridgeStepBits P))).comp
+    (le_two_pow_trinomialDeg (P.routerRightUniv 0) tBits)
+    (le_trinomialDeg (P.routerRightUniv 0) tBits)).comp
     (prim1ToRouterRight P).injective
 
-variable (θ : BridgeSeed P)
+variable (θ : BridgeSeed P tBits)
 
 /-- Subset of `A` scheduled at bridge round `r`. -/
 @[expose] noncomputable def roundSlice (A : Finset (P.PrimId 1)) (r : ℕ) : Finset (P.PrimId 1) :=
-  A.filter fun p => (bridgeRound P θ p).val = r
+  A.filter fun p => (bridgeRound P tBits θ p).val = r
 
 /-- Prefix-load balance condition for `A` across all non-empty prefixes `[0, t + 1)`. -/
 @[expose] def PrefixBalanced (A : Finset (P.PrimId 1)) : Prop :=
-  let T := 2 ^ bridgeStepBits P
+  let T := 2 ^ tBits
   let q := P.delta 1 / 4
   ∀ t : Fin T, let t1 := t.val + 1
-    let pf := #(A.filter fun p => (bridgeRound P θ p).val < t1)
+    let pf := #(A.filter fun p => (bridgeRound P tBits θ p).val < t1)
     #A * t1 ≤ (pf + q) * T ∧ pf * T ≤ #A * t1 + q * T
 
 variable (Ao An : Fin (P.numNodes 1) → Finset (P.PrimId 1))
 
 /-- Goodness of a bridge seed across all `N₁` roots for both `Ao` and `An`. -/
 @[expose] def IsGoodBridgeSeed : Prop :=
-  ∀ u, PrefixBalanced P θ (Ao u) ∧ PrefixBalanced P θ (An u)
+  ∀ u, PrefixBalanced P tBits θ (Ao u) ∧ PrefixBalanced P tBits θ (An u)
 
 open scoped Classical in
 /-- Finset of good bridge seeds for `(Ao, An)`. -/
-@[expose] noncomputable def goodBridgeSeeds : Finset (BridgeSeed P) :=
-  Finset.univ.filter fun θ => IsGoodBridgeSeed P θ Ao An
+@[expose] noncomputable def goodBridgeSeeds : Finset (BridgeSeed P tBits) :=
+  Finset.univ.filter fun θ => IsGoodBridgeSeed P tBits θ Ao An
 
 variable (u : Fin (P.numNodes 1))
 
 /-- Per-root set of `PrimId 1`s held at root `u` at the start of bridge round `t`. -/
 @[expose] noncomputable def curBridgeSet (t : ℕ) : Finset (P.PrimId 1) :=
-  (Ao u).filter (fun p => t ≤ (bridgeRound P θ p).val) ∪
-    (An u).filter fun p => (bridgeRound P θ p).val < t
+  (Ao u).filter (fun p => t ≤ (bridgeRound P tBits θ p).val) ∪
+    (An u).filter fun p => (bridgeRound P tBits θ p).val < t
 
 variable {P}
 
 /-- Number of primitive IDs in `A` scheduled in bridge rounds strictly before `t`. -/
-@[expose] noncomputable def prefixRoundLoad (P : TreeSchedule) (θ : BridgeSeed P)
+@[expose] noncomputable def prefixRoundLoad (P : TreeSchedule) (tBits : ℕ) (θ : BridgeSeed P tBits)
     (A : Finset (P.PrimId 1)) (t : ℕ) : ℕ :=
-  #(A.filter fun p => (bridgeRound P θ p).val < t)
+  #(A.filter fun p => (bridgeRound P tBits θ p).val < t)
 
-private theorem prefixRoundLoad_succ (P : TreeSchedule) (θ : BridgeSeed P)
+private theorem prefixRoundLoad_succ (P : TreeSchedule) (tBits : ℕ) (θ : BridgeSeed P tBits)
     (A : Finset (P.PrimId 1)) (t : ℕ) :
-    prefixRoundLoad P θ A (t + 1) = prefixRoundLoad P θ A t + #(roundSlice P θ A t) := by
+    prefixRoundLoad P tBits θ A (t + 1) =
+      prefixRoundLoad P tBits θ A t + #(roundSlice P tBits θ A t) := by
   rw [prefixRoundLoad, prefixRoundLoad, roundSlice, ← Finset.card_union_of_disjoint
     (Finset.disjoint_left.mpr fun _ h1 h2 =>
       Nat.ne_of_lt (mem_filter.mp h1).2 (mem_filter.mp h2).2)]
@@ -294,79 +300,80 @@ private theorem prefixRoundLoad_succ (P : TreeSchedule) (θ : BridgeSeed P)
   simp only [Finset.mem_filter, Finset.mem_union]
   grind
 
-private theorem prefixBalanced_at (P : TreeSchedule) {θ : BridgeSeed P}
-    {A : Finset (P.PrimId 1)} (hb : PrefixBalanced P θ A) {t : ℕ}
-    (ht : t ≤ 2 ^ bridgeStepBits P) :
-    #A * t ≤ (prefixRoundLoad P θ A t + P.delta 1 / 4) * 2 ^ bridgeStepBits P ∧
-      prefixRoundLoad P θ A t * 2 ^ bridgeStepBits P ≤
-        #A * t + (P.delta 1 / 4) * 2 ^ bridgeStepBits P := by
+private theorem prefixBalanced_at (P : TreeSchedule) {tBits : ℕ} {θ : BridgeSeed P tBits}
+    {A : Finset (P.PrimId 1)} (hb : PrefixBalanced P tBits θ A) {t : ℕ}
+    (ht : t ≤ 2 ^ tBits) :
+    #A * t ≤ (prefixRoundLoad P tBits θ A t + P.delta 1 / 4) * 2 ^ tBits ∧
+      prefixRoundLoad P tBits θ A t * 2 ^ tBits ≤
+        #A * t + (P.delta 1 / 4) * 2 ^ tBits := by
   rcases Nat.eq_zero_or_pos t with rfl | hpos
   · simp [prefixRoundLoad]
   · simpa only [prefixRoundLoad, Nat.sub_add_cancel hpos] using hb ⟨t - 1, by omega⟩
 
 /-- At round `0`, `curBridgeSet` equals `Ao u`. -/
-theorem curBridgeSet_zero : curBridgeSet P θ Ao An u 0 = Ao u :=
+theorem curBridgeSet_zero : curBridgeSet P tBits θ Ao An u 0 = Ao u :=
   Finset.ext fun _ => by simp [curBridgeSet]
 
-/-- At round `2 ^ bridgeStepBits P`, `curBridgeSet` equals `An u`. -/
-theorem curBridgeSet_end : curBridgeSet P θ Ao An u (2 ^ bridgeStepBits P) = An u := by
+/-- At round `2 ^ tBits`, `curBridgeSet` equals `An u`. -/
+theorem curBridgeSet_end : curBridgeSet P tBits θ Ao An u (2 ^ tBits) = An u := by
   ext p
-  have := (bridgeRound P θ p).isLt
+  have := (bridgeRound P tBits θ p).isLt
   simp only [curBridgeSet, Finset.mem_union, Finset.mem_filter]
   grind
 
 /-- One-round transition identity for `curBridgeSet`. -/
 theorem curBridgeSet_succ_eq (t : ℕ) :
-    curBridgeSet P θ Ao An u (t + 1) =
-      (curBridgeSet P θ Ao An u t \ roundSlice P θ (Ao u) t) ∪ roundSlice P θ (An u) t := by
+    curBridgeSet P tBits θ Ao An u (t + 1) =
+      (curBridgeSet P tBits θ Ao An u t \ roundSlice P tBits θ (Ao u) t) ∪
+        roundSlice P tBits θ (An u) t := by
   ext p
   simp only [curBridgeSet, roundSlice, Finset.mem_union, Finset.mem_sdiff, Finset.mem_filter]
   grind
 
-private theorem card_curBridgeSet_eq (P : TreeSchedule) (θ : BridgeSeed P)
+private theorem card_curBridgeSet_eq (P : TreeSchedule) (tBits : ℕ) (θ : BridgeSeed P tBits)
     (Ao An : Fin (P.numNodes 1) → Finset (P.PrimId 1)) (u : Fin (P.numNodes 1)) (t : ℕ) :
-    #(curBridgeSet P θ Ao An u t) =
-      (#(Ao u) - prefixRoundLoad P θ (Ao u) t) + prefixRoundLoad P θ (An u) t := by
+    #(curBridgeSet P tBits θ Ao An u t) =
+      (#(Ao u) - prefixRoundLoad P tBits θ (Ao u) t) + prefixRoundLoad P tBits θ (An u) t := by
   rw [curBridgeSet, Finset.card_union_of_disjoint
     (Finset.disjoint_left.mpr fun _ h1 h2 =>
       Nat.not_lt.mpr (mem_filter.mp h1).2 (mem_filter.mp h2).2)]
   have hsum := Finset.card_filter_add_card_filter_not (s := Ao u)
-    (p := fun p => (bridgeRound P θ p).val < t)
+    (p := fun p => (bridgeRound P tBits θ p).val < t)
   rw [filter_congr fun _ _ => Nat.not_lt] at hsum
   exact congrArg (· + _) (Nat.eq_sub_of_add_eq' hsum)
 
 /-- Under `PrefixBalanced` on both `Ao u` and `An u`, `curBridgeSet` size satisfies
 `P.nLow 1 ≤ c + 2 * q` and `c ≤ P.nHigh 1 + 2 * q`. -/
-theorem card_curBridgeSet_bounds {θ Ao An} (hbo : PrefixBalanced P θ (Ao u))
-    (hbn : PrefixBalanced P θ (An u))
+theorem card_curBridgeSet_bounds {tBits θ Ao An} (hbo : PrefixBalanced P tBits θ (Ao u))
+    (hbn : PrefixBalanced P tBits θ (An u))
     (ho : P.nLow 1 ≤ #(Ao u) ∧ #(Ao u) ≤ P.nHigh 1)
     (hn : P.nLow 1 ≤ #(An u) ∧ #(An u) ≤ P.nHigh 1)
-    {t : ℕ} (ht : t ≤ 2 ^ bridgeStepBits P) :
+    {t : ℕ} (ht : t ≤ 2 ^ tBits) :
     let q := P.delta 1 / 4
-    let c := #(curBridgeSet P θ Ao An u t)
+    let c := #(curBridgeSet P tBits θ Ao An u t)
     P.nLow 1 ≤ c + 2 * q ∧ c ≤ P.nHigh 1 + 2 * q := by
   obtain ⟨hbo_lo, hbo_hi⟩ := prefixBalanced_at P hbo ht
   obtain ⟨hbn_lo, hbn_hi⟩ := prefixBalanced_at P hbn ht
-  have hpo_le : prefixRoundLoad P θ (Ao u) t ≤ #(Ao u) := Finset.card_filter_le _ _
+  have hpo_le : prefixRoundLoad P tBits θ (Ao u) t ≤ #(Ao u) := Finset.card_filter_le _ _
   rw [card_curBridgeSet_eq]
-  have hT_pos : 0 < 2 ^ bridgeStepBits P := Nat.two_pow_pos _
+  have hT_pos : 0 < 2 ^ tBits := Nat.two_pow_pos _
   refine ⟨Nat.le_of_mul_le_mul_right ?_ hT_pos, Nat.le_of_mul_le_mul_right ?_ hT_pos⟩
   · zify [hpo_le] at hbo_hi hbn_lo ho hn ht ⊢
     nlinarith
   · zify [hpo_le] at hbo_lo hbn_hi ho hn ht ⊢
     nlinarith
 
-private theorem sum_primSetAt_filter_eq (θ : BridgeSeed P) (seeds : P.SeedAssignment)
+private theorem sum_primSetAt_filter_eq (θ : BridgeSeed P tBits) (seeds : P.SeedAssignment)
     (S : Finset (Fin P.paddedUniv)) (pred : ℕ → Prop) [DecidablePred pred] :
     let h1d := Nat.one_le_of_lt P.two_le_depth
     (∑ v : Fin (P.numNodes 1),
-      #((seeds.primSetAt S 1 h1d v).filter fun p => pred (bridgeRound P θ p).val)) =
-      #(S.filter fun y => pred (bridgeRound P θ (prim1OfPaddedKey P y)).val) := by
+      #((seeds.primSetAt S 1 h1d v).filter fun p => pred (bridgeRound P tBits θ p).val)) =
+      #(S.filter fun y => pred (bridgeRound P tBits θ (prim1OfPaddedKey P y)).val) := by
   intro h1d
-  rw [show S.filter (fun y => pred (bridgeRound P θ (prim1OfPaddedKey P y)).val) =
+  rw [show S.filter (fun y => pred (bridgeRound P tBits θ (prim1OfPaddedKey P y)).val) =
       Finset.univ.biUnion fun v : Fin (P.numNodes 1) =>
         S.filter fun y =>
-          seeds.nodeAt 1 h1d y = v ∧ pred (bridgeRound P θ (prim1OfPaddedKey P y)).val from
+          seeds.nodeAt 1 h1d y = v ∧ pred (bridgeRound P tBits θ (prim1OfPaddedKey P y)).val from
       Finset.ext fun y => by
         simp only [mem_filter, Finset.mem_biUnion, Finset.mem_univ, true_and]
         exact ⟨fun ⟨hy, hp⟩ => ⟨seeds.nodeAt 1 h1d y, hy, rfl, hp⟩,
@@ -376,13 +383,13 @@ private theorem sum_primSetAt_filter_eq (θ : BridgeSeed P) (seeds : P.SeedAssig
       obtain ⟨_, hv2, _⟩ := mem_filter.mp h2
       exact hne (hv1.symm.trans hv2)]
   exact Finset.sum_congr rfl fun v _ =>
-    card_primSetAt_one_filter_eq seeds S h1d v fun p => pred (bridgeRound P θ p).val
+    card_primSetAt_one_filter_eq seeds S h1d v fun p => pred (bridgeRound P tBits θ p).val
 
 /-- Total active keys across all level-`1` roots at round `t` never exceed `#(So ∪ S')`. -/
 theorem sum_card_curBridgeSet_le (s0 g : P.SeedAssignment) (So S' : Finset (Fin P.paddedUniv))
     (t : ℕ) :
     let h1d := Nat.one_le_of_lt P.two_le_depth
-    (∑ v, #(curBridgeSet P θ (s0.primSetAt So 1 h1d) (g.primSetAt S' 1 h1d) v t)) ≤
+    (∑ v, #(curBridgeSet P tBits θ (s0.primSetAt So 1 h1d) (g.primSetAt S' 1 h1d) v t)) ≤
       #(So ∪ S') := by
   intro h1d
   simp only [curBridgeSet]
@@ -548,68 +555,76 @@ theorem canonical_rootSlabSize_ge_64 : 64 ≤ (cP).rootSlabSize := by
   exact (show 64 = 8 ^ 2 by decide) ▸
     Nat.pow_le_pow_left ((show 8 = Nat.clog 2 (2 ^ 8) by decide) ▸ Nat.clog_mono_right 2 h2n) 2
 
+end CanonicalBridge
+
+section BridgeConcentration
+
+/-- Arithmetic readiness conditions ensuring at least half of all `BridgeSeed P tBits` seeds
+satisfy `IsGoodBridgeSeed`. -/
+structure BridgeReady (P : TreeSchedule) (tBits : ℕ) : Prop where
+  /-- Round-index bit-width fits in `Nat.log 2 P.cap`. -/
+  tBits_le_log_cap : tBits ≤ Nat.log 2 P.cap
+  /-- Variance-tail ratio bound ensuring `m₀ ^ 2 * nHigh 1 / (delta 1 / 4) ^ 2 ≤ 1 / 2`. -/
+  var_le_quarter_sq :
+    2 * (FeistelPerm.childRouterHalfInd (P.nHigh 0)) ^ 2 * P.nHigh 1 ≤ (P.delta 1 / 4) ^ 2
+
 /-- Under `PrefixBalanced`, each round slice has strictly fewer than `3 * (delta 1 / 4)` keys. -/
-theorem card_roundSlice_lt_delta {θ : BridgeSeed (cP)} {A : Finset ((cP).PrimId 1)}
-    (hb : PrefixBalanced (cP) θ A) (hhi : #A ≤ (cP).nHigh 1)
-    {r : ℕ} (hr : r < 2 ^ bridgeStepBits (cP)) :
-    #(roundSlice (cP) θ A r) < 3 * ((cP).delta 1 / 4) := by
-  have hA_lt := hhi.trans_lt (canonical_nHigh_one_lt_quarter_delta_mul_steps h)
-  have hb0_lo := (prefixBalanced_at (cP) hb hr.le).1
-  have hb1_hi := (prefixBalanced_at (cP) hb (Nat.succ_le_of_lt hr)).2
+theorem card_roundSlice_lt_delta {P : TreeSchedule} {tBits : ℕ}
+    {θ : BridgeSeed P tBits} {A : Finset (P.PrimId 1)}
+    (hb : PrefixBalanced P tBits θ A) (hA : #A < (P.delta 1 / 4) * 2 ^ tBits)
+    {r : ℕ} (hr : r < 2 ^ tBits) :
+    #(roundSlice P tBits θ A r) < 3 * (P.delta 1 / 4) := by
+  have hb0_lo := (prefixBalanced_at P hb hr.le).1
+  have hb1_hi := (prefixBalanced_at P hb (Nat.succ_le_of_lt hr)).2
   rw [prefixRoundLoad_succ] at hb1_hi
-  refine Nat.lt_of_mul_lt_mul_right (a := 2 ^ bridgeStepBits (cP)) ?_
+  refine Nat.lt_of_mul_lt_mul_right (a := 2 ^ tBits) ?_
   nlinarith
-
-section BridgeSets
-
-variable (Ao An : Fin ((cP).numNodes 1) → Finset ((cP).PrimId 1))
 
 /-- After removing departing round-`r` items, `curBridgeSet` remains at least
 `nLow 1 - 3 * (delta 1 / 4)`. -/
-theorem card_curBridgeSet_sdiff_dep_ge {θ : BridgeSeed (cP)} {Ao An}
-    (u : Fin ((cP).numNodes 1))
-    (hbo : PrefixBalanced (cP) θ (Ao u)) (hbn : PrefixBalanced (cP) θ (An u))
-    (ho : (cP).nLow 1 ≤ #(Ao u)) (hn : (cP).nLow 1 ≤ #(An u))
-    {r : ℕ} (hr : r < 2 ^ bridgeStepBits (cP)) :
-    (cP).nLow 1 - 3 * ((cP).delta 1 / 4) ≤
-      #(curBridgeSet (cP) θ Ao An u r \ roundSlice (cP) θ (Ao u) r) := by
-  have hpo_le : prefixRoundLoad (cP) θ (Ao u) (r + 1) ≤ #(Ao u) := Finset.card_filter_le _ _
+theorem card_curBridgeSet_sdiff_dep_ge {P : TreeSchedule} {tBits : ℕ}
+    {θ : BridgeSeed P tBits} {Ao An : Fin (P.numNodes 1) → Finset (P.PrimId 1)}
+    (hsteps : P.nLow 1 ≤ (P.delta 1 / 4) * 2 ^ tBits)
+    (u : Fin (P.numNodes 1))
+    (hbo : PrefixBalanced P tBits θ (Ao u)) (hbn : PrefixBalanced P tBits θ (An u))
+    (ho : P.nLow 1 ≤ #(Ao u)) (hn : P.nLow 1 ≤ #(An u))
+    {r : ℕ} (hr : r < 2 ^ tBits) :
+    P.nLow 1 - 3 * (P.delta 1 / 4) ≤
+      #(curBridgeSet P tBits θ Ao An u r \ roundSlice P tBits θ (Ao u) r) := by
+  have hpo_le : prefixRoundLoad P tBits θ (Ao u) (r + 1) ≤ #(Ao u) := Finset.card_filter_le _ _
   rw [Finset.card_sdiff_of_subset
-      (show roundSlice (cP) θ (Ao u) r ⊆ curBridgeSet (cP) θ Ao An u r from fun _ hp =>
+      (show roundSlice P tBits θ (Ao u) r ⊆ curBridgeSet P tBits θ Ao An u r from fun _ hp =>
         mem_union_left _ (mem_filter.mpr ⟨(mem_filter.mp hp).1, (mem_filter.mp hp).2.ge⟩)),
     card_curBridgeSet_eq,
-    Nat.sub_add_comm (Nat.le_sub_of_add_le' (prefixRoundLoad_succ (cP) θ (Ao u) r ▸ hpo_le)),
+    Nat.sub_add_comm (Nat.le_sub_of_add_le' (prefixRoundLoad_succ P tBits θ (Ao u) r ▸ hpo_le)),
     Nat.sub_sub, ← prefixRoundLoad_succ, Nat.sub_le_iff_le_add]
-  have hbo_hi := (prefixBalanced_at (cP) hbo (Nat.succ_le_of_lt hr)).2
-  have hbn_lo := (prefixBalanced_at (cP) hbn hr.le).1
-  have hlow_lt_qT :=
-    ((cP).nLow_le_nHigh 1).trans_lt (canonical_nHigh_one_lt_quarter_delta_mul_steps h)
-  refine Nat.le_of_mul_le_mul_right (c := 2 ^ bridgeStepBits (cP)) ?_ (Nat.two_pow_pos _)
-  zify [hpo_le] at hbo_hi hbn_lo ho hn hr hlow_lt_qT ⊢
-  rcases le_total (#(Ao u) : ℤ) (((cP).delta 1 / 4 : ℕ) * (2 ^ bridgeStepBits (cP) : ℕ)) with
-    _ | _ <;> nlinarith
+  have hbo_hi := (prefixBalanced_at P hbo (Nat.succ_le_of_lt hr)).2
+  have hbn_lo := (prefixBalanced_at P hbn hr.le).1
+  refine Nat.le_of_mul_le_mul_right (c := 2 ^ tBits) ?_ (Nat.two_pow_pos _)
+  zify [hpo_le] at hbo_hi hbn_lo ho hn hr hsteps ⊢
+  nlinarith [Nat.cast_nonneg (α := ℤ) r]
 
-omit h in
 private theorem bridgeInd_expect_eq {T : ℕ} (t : Fin T) :
     (𝔼 y : Fin T, if y.val < t.val + 1 then (1 : ℝ) else 0) =
       ((t.val + 1 : ℕ) : ℝ) / (T : ℝ) := by
   rw [Fintype.expect_eq_sum_div_card, Fintype.card_fin, Finset.sum_boole,
     Fin.card_filter_val_lt_of_le t.isLt]
 
-private theorem prefixBalanced_bad_subset (A : Finset ((cP).PrimId 1))
-    (t : Fin (2 ^ bridgeStepBits (cP))) :
-    let T := 2 ^ bridgeStepBits (cP)
-    let q := (cP).delta 1 / 4
-    let g_ind : (cP).PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
-    (Finset.univ.filter fun θ : BridgeSeed (cP) =>
-      ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad (cP) θ A (t.val + 1) + q) * T ∧
-          prefixRoundLoad (cP) θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)) ⊆
-      Finset.univ.filter fun θ : BridgeSeed (cP) =>
-        (q : ℝ) ≤ |∑ p ∈ A, (g_ind p (bridgeRound (cP) θ p) - 𝔼 y : Fin T, g_ind p y)| := by
+private theorem prefixBalanced_bad_subset {P : TreeSchedule} {tBits : ℕ}
+    (A : Finset (P.PrimId 1)) (t : Fin (2 ^ tBits)) :
+    let T := 2 ^ tBits
+    let q := P.delta 1 / 4
+    let g_ind : P.PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
+    (Finset.univ.filter fun θ : BridgeSeed P tBits =>
+      ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad P tBits θ A (t.val + 1) + q) * T ∧
+          prefixRoundLoad P tBits θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)) ⊆
+      Finset.univ.filter fun θ : BridgeSeed P tBits =>
+        (q : ℝ) ≤ |∑ p ∈ A, (g_ind p (bridgeRound P tBits θ p) - 𝔼 y : Fin T, g_ind p y)| := by
   intro T q g_ind θ hθ
   have hT_pos : (0 : ℝ) < (T : ℝ) := by positivity
-  have hsum_g : ∑ p ∈ A, (g_ind p (bridgeRound (cP) θ p) - 𝔼 y : Fin T, g_ind p y) =
-      (prefixRoundLoad (cP) θ A (t.val + 1) : ℝ) - (#A : ℝ) * ((t.val + 1 : ℕ) : ℝ) / (T : ℝ) := by
+  have hsum_g : ∑ p ∈ A, (g_ind p (bridgeRound P tBits θ p) - 𝔼 y : Fin T, g_ind p y) =
+      (prefixRoundLoad P tBits θ A (t.val + 1) : ℝ) -
+        (#A : ℝ) * ((t.val + 1 : ℕ) : ℝ) / (T : ℝ) := by
     rw [Finset.sum_sub_distrib]
     simp only [g_ind, bridgeInd_expect_eq, Finset.sum_const, nsmul_eq_mul, mul_div_assoc,
       prefixRoundLoad, Finset.sum_boole]
@@ -617,212 +632,292 @@ private theorem prefixBalanced_bad_subset (A : Finset ((cP).PrimId 1))
   by_contra hlt
   obtain ⟨h1, h2⟩ := abs_lt.mp (not_le.mp hlt)
   have hmul₁ : (#A : ℝ) * ((t.val + 1 : ℕ) : ℝ) <
-      ((prefixRoundLoad (cP) θ A (t.val + 1) : ℝ) + q) * T :=
+      ((prefixRoundLoad P tBits θ A (t.val + 1) : ℝ) + q) * T :=
     (div_lt_iff₀ hT_pos).mp (by linarith)
-  have hmul₂ : ((prefixRoundLoad (cP) θ A (t.val + 1) : ℝ) - q) * T <
+  have hmul₂ : ((prefixRoundLoad P tBits θ A (t.val + 1) : ℝ) - q) * T <
       (#A : ℝ) * ((t.val + 1 : ℕ) : ℝ) :=
     (lt_div_iff₀ hT_pos).mp (by linarith)
   exact hθ ⟨by exact_mod_cast hmul₁.le, by exact_mod_cast (by linarith :
-    (prefixRoundLoad (cP) θ A (t.val + 1) : ℝ) * T ≤
+    (prefixRoundLoad P tBits θ A (t.val + 1) : ℝ) * T ≤
       (#A : ℝ) * ((t.val + 1 : ℕ) : ℝ) + (q : ℝ) * T)⟩
 
-private theorem prefixBalanced_m0_bounds :
-    let s1 := Nat.log 2 U
-    let q := (cP).delta 1 / 4
-    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-    1 ≤ m0 ∧ 1 ≤ q ∧ m0 ≤ 4 * s1 ∧ s1 ^ 6 ≤ 8 * q ∧ 2560000 ≤ s1 := by
-  have hs1_256 := log_univ_ge_2560000 h
-  have := hs1_256.trans (Nat.le_self_pow (by decide : 6 ≠ 0) _)
-  have := canonical_log_univ_pow_six_le_delta_one h
-  have := canonicalSchedule_childRouterHalfInd_nHigh_zero_le h
-  have := h.log_univ_bounds.1
-  have := FeistelPerm.childRouterHalfInd_eq ((cP).nHigh 0)
-  omega
-
-private theorem prefixBalanced_ratio_le (A : Finset ((cP).PrimId 1)) (hhi : #A ≤ (cP).nHigh 1)
-    (t : Fin (2 ^ bridgeStepBits (cP))) :
-    let T := 2 ^ bridgeStepBits (cP)
-    let q := (cP).delta 1 / 4
-    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-    let g_ind : (cP).PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
+private theorem prefixBalanced_ratio_le {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits) (A : Finset (P.PrimId 1)) (hhi : #A ≤ P.nHigh 1)
+    (t : Fin (2 ^ tBits)) :
+    let T := 2 ^ tBits
+    let q := P.delta 1 / 4
+    let m0 := FeistelPerm.childRouterHalfInd (P.nHigh 0)
+    let g_ind : P.PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
     1 ≤ m0 ∧ 1 ≤ q ∧
       (m0 : ℝ) ^ 2 * max (∑ p ∈ A, 𝔼 y : Fin T, g_ind p y) 1 / (q : ℝ) ^ 2 ≤ (1 : ℝ) / 2 := by
   intro T q m0 g_ind
-  obtain ⟨hm1, hq1, hm0_le, h8q, hs1_256⟩ := prefixBalanced_m0_bounds h
-  set s1 := Nat.log 2 U
-  have hmax_le : max (∑ p ∈ A, 𝔼 y : Fin T, g_ind p y) 1 ≤ (3 * s1 ^ 9 : ℝ) := by
+  have hm1 : 1 ≤ m0 := by
+    have := FeistelPerm.childRouterHalfInd_eq (P.nHigh 0)
+    omega
+  have hnH1 : 1 ≤ P.nHigh 1 :=
+    (P.nFloor_pos 1 (Nat.one_le_of_lt P.two_le_depth)).trans
+      ((Nat.le_add_right _ _).trans_eq P.nHigh_one.symm)
+  have hq1 : 1 ≤ q := by
+    have hqsq : 0 < q ^ 2 :=
+      (by positivity : 0 < 2 * m0 ^ 2 * P.nHigh 1).trans_le hbr.var_le_quarter_sq
+    rcases Nat.eq_zero_or_pos q with hq0 | hqpos
+    · rw [hq0] at hqsq
+      omega
+    · exact hqpos
+  have hmax_le : max (∑ p ∈ A, 𝔼 y : Fin T, g_ind p y) 1 ≤ (P.nHigh 1 : ℝ) := by
     simp only [g_ind, bridgeInd_expect_eq, Finset.sum_const, nsmul_eq_mul]
-    have hA_3 : (#A : ℝ) ≤ (3 * s1 ^ 9 : ℝ) := by
-      exact_mod_cast hhi.trans (canonical_nHigh_one_le h)
     exact max_le ((mul_le_of_le_one_right (Nat.cast_nonneg _)
-        ((div_le_one (by positivity)).mpr (by exact_mod_cast t.isLt))).trans hA_3)
-      (by exact_mod_cast Nat.mul_pos (by decide) (Nat.one_le_pow 9 s1 (by omega)))
-  have h96_r : (2 : ℝ) * (((4 * s1 : ℕ) : ℝ) ^ 2 * (3 * s1 ^ 9 : ℝ)) ≤ (q : ℝ) ^ 2 := by
-    have h64 : 6144 * s1 ^ 11 ≤ (8 * q) ^ 2 :=
-      ((Nat.mul_le_mul_right _ (by omega : 6144 ≤ s1)).trans_eq (by ring)).trans
-        (Nat.pow_le_pow_left h8q 2)
-    have h64' : 64 * (2 * ((4 * s1) ^ 2 * (3 * s1 ^ 9))) ≤ 64 * q ^ 2 := by
-      linarith [show 64 * (2 * ((4 * s1) ^ 2 * (3 * s1 ^ 9))) = 6144 * s1 ^ 11 by ring,
-        show (8 * q) ^ 2 = 64 * q ^ 2 by ring]
-    exact_mod_cast Nat.le_of_mul_le_mul_left h64' (by decide : 0 < 64)
+        ((div_le_one (by positivity)).mpr (by exact_mod_cast t.isLt))).trans
+          (by exact_mod_cast hhi))
+      (by exact_mod_cast hnH1)
+  have hvar_r : (2 : ℝ) * (m0 : ℝ) ^ 2 * (P.nHigh 1 : ℝ) ≤ (q : ℝ) ^ 2 := by
+    exact_mod_cast hbr.var_le_quarter_sq
   refine ⟨hm1, hq1, (div_le_iff₀ (sq_pos_of_pos (Nat.cast_pos.mpr hq1))).mpr ?_⟩
-  have := mul_le_mul (pow_le_pow_left₀ (Nat.cast_nonneg _)
-      (by exact_mod_cast hm0_le : (m0 : ℝ) ≤ ((4 * s1 : ℕ) : ℝ)) 2)
-    hmax_le (le_trans zero_le_one (le_max_right _ _)) (by positivity)
+  have hmul := mul_le_mul_of_nonneg_left hmax_le (sq_nonneg (m0 : ℝ))
   linarith
 
 open scoped Classical in
-private theorem dens_not_prefixBalanced_step_le (A : Finset ((cP).PrimId 1))
-    (hhi : #A ≤ (cP).nHigh 1) (t : Fin (2 ^ bridgeStepBits (cP))) :
-    let T : ℕ := 2 ^ bridgeStepBits (cP)
-    let q := (cP).delta 1 / 4
-    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-    (dens {θ : BridgeSeed (cP) |
-      ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad (cP) θ A (t.val + 1) + q) * T ∧
-          prefixRoundLoad (cP) θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)} : ℝ) ≤
+private theorem dens_not_prefixBalanced_step_le {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits) (A : Finset (P.PrimId 1))
+    (hhi : #A ≤ P.nHigh 1) (t : Fin (2 ^ tBits)) :
+    let T : ℕ := 2 ^ tBits
+    let q := P.delta 1 / 4
+    let m0 := FeistelPerm.childRouterHalfInd (P.nHigh 0)
+    (dens {θ : BridgeSeed P tBits |
+      ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad P tBits θ A (t.val + 1) + q) * T ∧
+          prefixRoundLoad P tBits θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)} : ℝ) ≤
       (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0 := by
   intro T q m0
-  let g_ind : (cP).PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
-  obtain ⟨hm1, hq1, hrat⟩ := prefixBalanced_ratio_le h A hhi t
-  have htail := (isKWiseIndependentHash_bridgeRound (cP)).dens_filter_le_abs_sum_sub_expect_of_Icc
-    hm1 A g_ind (fun _ _ y => by dsimp only [g_ind]; split_ifs <;> norm_num) (Nat.cast_pos.mpr hq1)
-  exact (NNRat.cast_le.mpr (dens_le_dens (prefixBalanced_bad_subset h A t))).trans
+  let g_ind : P.PrimId 1 → Fin T → ℝ := fun _ y => if y.val < t.val + 1 then 1 else 0
+  obtain ⟨hm1, hq1, hrat⟩ := prefixBalanced_ratio_le hbr A hhi t
+  have htail :=
+    (isKWiseIndependentHash_bridgeRound P tBits).dens_filter_le_abs_sum_sub_expect_of_Icc
+      hm1 A g_ind (fun _ _ y => by
+        dsimp only [g_ind]
+        split_ifs <;> norm_num) (Nat.cast_pos.mpr hq1)
+  exact (NNRat.cast_le.mpr (dens_le_dens (prefixBalanced_bad_subset A t))).trans
     (htail.trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_left₀ (by positivity) hrat m0) (by positivity)))
 
 open scoped Classical in
-private theorem dens_not_prefixBalanced_le (A : Finset ((cP).PrimId 1)) (hhi : #A ≤ (cP).nHigh 1) :
-    let T : ℕ := 2 ^ bridgeStepBits (cP)
-    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-    (dens {θ : BridgeSeed (cP) | ¬ PrefixBalanced (cP) θ A} : ℝ) ≤
+private theorem dens_not_prefixBalanced_le {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits) (A : Finset (P.PrimId 1)) (hhi : #A ≤ P.nHigh 1) :
+    let T : ℕ := 2 ^ tBits
+    let m0 := FeistelPerm.childRouterHalfInd (P.nHigh 0)
+    (dens {θ : BridgeSeed P tBits | ¬ PrefixBalanced P tBits θ A} : ℝ) ≤
       (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0 := by
   intro T m0
-  let q := (cP).delta 1 / 4
-  calc (dens {θ : BridgeSeed (cP) | ¬ PrefixBalanced (cP) θ A} : ℝ)
-      ≤ ∑ t : Fin T, (dens {θ : BridgeSeed (cP) |
-          ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad (cP) θ A (t.val + 1) + q) * T ∧
-            prefixRoundLoad (cP) θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)} : ℝ) := by
+  let q := P.delta 1 / 4
+  calc (dens {θ : BridgeSeed P tBits | ¬ PrefixBalanced P tBits θ A} : ℝ)
+      ≤ ∑ t : Fin T, (dens {θ : BridgeSeed P tBits |
+          ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad P tBits θ A (t.val + 1) + q) * T ∧
+            prefixRoundLoad P tBits θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T)} : ℝ) := by
         simpa only [NNRat.cast_sum] using
           (NNRat.cast_le (K := ℝ)).2 ((dens_le_dens
-            (t := Finset.univ.biUnion fun t : Fin T => Finset.univ.filter fun θ : BridgeSeed (cP) =>
-              ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad (cP) θ A (t.val + 1) + q) * T ∧
-                prefixRoundLoad (cP) θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T))
+            (t := Finset.univ.biUnion fun t : Fin T =>
+              Finset.univ.filter fun θ : BridgeSeed P tBits =>
+                ¬ (#A * (t.val + 1) ≤ (prefixRoundLoad P tBits θ A (t.val + 1) + q) * T ∧
+                  prefixRoundLoad P tBits θ A (t.val + 1) * T ≤ #A * (t.val + 1) + q * T))
             fun θ hθ => by
               simp only [mem_filter, mem_univ, true_and, mem_biUnion, PrefixBalanced,
                 prefixRoundLoad, not_forall] at hθ ⊢
               exact hθ.imp fun _ ha => mem_filter.mpr ⟨mem_univ _, ha⟩).trans dens_biUnion_le)
     _ ≤ ∑ _t : Fin T, (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0 :=
-        Finset.sum_le_sum fun t _ => dens_not_prefixBalanced_step_le h A hhi t
+        Finset.sum_le_sum fun t _ => dens_not_prefixBalanced_step_le hbr A hhi t
     _ = (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0 := by simp [mul_assoc]
 
-private theorem bridgeSeed_union_prod_le :
-    let T : ℕ := 2 ^ bridgeStepBits (cP)
-    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-    ((cP).numNodes 1 : ℝ) * (2 * (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0) ≤ 1 / 2 := by
+private theorem bridgeSeed_union_prod_le {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits) :
+    let T : ℕ := 2 ^ tBits
+    let m0 := FeistelPerm.childRouterHalfInd (P.nHigh 0)
+    (P.numNodes 1 : ℝ) * (2 * (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0) ≤ 1 / 2 := by
   intro T m0
-  have hbsb_lt_L := canonical_bridgeStepBits_lt_log h
-  set L := Nat.log 2 n
-  have hL_256 := log_n_ge_2560000 h
-  have hN1_le : (cP).numNodes 1 ≤ 2 * 2 ^ L := by
-    have : (cP).numNodes 1 ≤ n :=
-      ((cP).numNodes_le_cap (Nat.one_le_of_lt (cP).two_le_depth)).trans_eq (canonicalSchedule_cap h)
-    nat_log
-  have hT_le : T ≤ 2 ^ L := by nat_log
+  set L := Nat.log 2 P.cap
+  have hcap2 : 2 ≤ P.cap := P.two_le_cap
+  have hcap_lt : P.cap < 2 ^ (L + 1) := Nat.lt_pow_succ_log_self Nat.one_lt_two P.cap
+  have hN1_le : P.numNodes 1 ≤ 2 ^ (L + 1) :=
+    (P.numNodes_le_cap (Nat.one_le_of_lt P.two_le_depth)).trans hcap_lt.le
+  have hT_le : T ≤ 2 ^ L := Nat.pow_le_pow_right Nat.two_pos hbr.tBits_le_log_cap
+  have hm0_eq : m0 = 3 * Nat.clog 2 P.cap + 4 := by
+    dsimp only [m0]
+    rw [FeistelPerm.childRouterHalfInd_eq, TreeSchedule.nHigh, ite_eq_left rfl, max_eq_left hcap2]
+  have hL7 : 7 ≤ L := by
+    have hcl : 1 ≤ Nat.clog 2 P.cap := Nat.clog_pos Nat.one_lt_two (by omega)
+    have hm7 : 7 ≤ m0 := by omega
+    have h0d : 0 < P.depth := Nat.zero_lt_two.trans_le P.two_le_depth
+    have hn1_pos : 1 ≤ P.nFloor 1 := P.nFloor_pos 1 h0d
+    have hd_lt : P.delta 1 < P.nFloor 1 := P.delta_lt_nFloor 1 le_rfl h0d
+    have h98 : 98 * P.nFloor 1 ≤ (P.delta 1 / 4) ^ 2 :=
+      (Nat.mul_le_mul (Nat.mul_le_mul_left 2 (Nat.pow_le_pow_left hm7 2))
+        ((Nat.le_add_right _ _).trans_eq P.nHigh_one.symm)).trans hbr.var_le_quarter_sq
+    have h1568 : 1568 * P.nFloor 1 ≤ P.nFloor 1 * P.nFloor 1 :=
+      calc 1568 * P.nFloor 1 = 16 * (98 * P.nFloor 1) := by ring
+        _ ≤ 16 * (P.delta 1 / 4) ^ 2 := Nat.mul_le_mul_left 16 h98
+        _ = (4 * (P.delta 1 / 4)) * (4 * (P.delta 1 / 4)) := by ring
+        _ ≤ P.nFloor 1 * P.nFloor 1 := Nat.mul_le_mul (by omega) (by omega)
+    have hB0 : 2 ≤ 2 ^ P.branchBits 0 :=
+      (by decide : 2 = 2 ^ 1) ▸ Nat.pow_le_pow_right Nat.two_pos (P.branchBits_pos 0 h0d)
+    have hcap11 : 2 ^ 11 ≤ P.cap :=
+      ((by decide : 2 ^ 11 ≤ 2 * 1568).trans
+        (Nat.mul_le_mul hB0 (Nat.le_of_mul_le_mul_right h1568 hn1_pos))).trans
+        ((P.nFloor_step_le 0 h0d).trans_eq P.nFloor_zero)
+    exact (by decide : 7 ≤ 11).trans (Nat.le_log_of_pow_le Nat.one_lt_two hcap11)
   have hm0_lo : 3 * L + 4 ≤ m0 := by
-    have hL_cl : L ≤ Nat.clog 2 (max n 2) := by
-      have := le_max_left n 2
-      nat_log
-    have : m0 = 3 * Nat.clog 2 (max n 2) + 4 := by
-      simp [m0, TreeSchedule.nHigh, FeistelPerm.childRouterHalfInd_eq]
+    have hL_cl : L ≤ Nat.clog 2 P.cap :=
+      (Nat.pow_le_pow_iff_right Nat.one_lt_two).mp
+        ((Nat.pow_log_le_self 2 (by omega)).trans (Nat.le_pow_clog Nat.one_lt_two P.cap))
     omega
-  have hm0_hi : m0 ≤ 2 ^ L :=
-    (canonicalSchedule_childRouterHalfInd_nHigh_zero_le h).trans
-      ((by omega : 3 * L + 7 ≤ 4 * L).trans
-        ((Nat.mul_le_mul_right L (by omega : 4 ≤ L)).trans (sq L ▸ Nat.sq_le_two_pow (by omega))))
-  have hprod_r : (4 : ℝ) * ((cP).numNodes 1 : ℝ) * (T : ℝ) * (m0 : ℝ) ≤ (2 : ℝ) ^ m0 := by
-    exact_mod_cast (by nat_log : 4 * (cP).numNodes 1 * T * m0 ≤ 2 ^ m0)
-  rw [show ((cP).numNodes 1 : ℝ) * (2 * (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0) =
-      (2 * ((cP).numNodes 1 : ℝ) * (T : ℝ) * (m0 : ℝ)) / (2 : ℝ) ^ m0 by rw [one_div_pow]; ring,
+  have hm0_hi : m0 ≤ 2 ^ L := by
+    have hcl_le : Nat.clog 2 P.cap ≤ L + 1 := Nat.clog_le_of_le_pow hcap_lt.le
+    exact (by omega : m0 ≤ 4 * L).trans
+      ((Nat.mul_le_mul_right L (by omega : 4 ≤ L)).trans (sq L ▸ Nat.sq_le_two_pow (by omega)))
+  have hprod_r : (4 : ℝ) * (P.numNodes 1 : ℝ) * (T : ℝ) * (m0 : ℝ) ≤ (2 : ℝ) ^ m0 := by
+    exact_mod_cast show 4 * P.numNodes 1 * T * m0 ≤ 2 ^ m0 by
+      calc 4 * P.numNodes 1 * T * m0
+          ≤ 2 ^ 2 * 2 ^ (L + 1) * 2 ^ L * 2 ^ L :=
+            Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul_left 4 hN1_le) hT_le) hm0_hi
+        _ = 2 ^ (3 * L + 3) := by
+            rw [← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add]
+            exact congrArg (2 ^ ·) (by omega)
+        _ ≤ 2 ^ m0 := Nat.pow_le_pow_right Nat.two_pos (by omega)
+  rw [show (P.numNodes 1 : ℝ) * (2 * (T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0) =
+      (2 * (P.numNodes 1 : ℝ) * (T : ℝ) * (m0 : ℝ)) / (2 : ℝ) ^ m0 by
+        rw [one_div_pow]
+        ring,
     div_le_div_iff₀ (by positivity) (by norm_num)]
   linarith
 
 open scoped Classical in
-/-- At most half of all `BridgeSeed (cP)` fail `IsGoodBridgeSeed`. -/
-theorem dens_not_isGoodBridgeSeed_le
-    (Ao An : Fin ((cP).numNodes 1) → Finset ((cP).PrimId 1))
-    (ho : ∀ u, #(Ao u) ≤ (cP).nHigh 1) (hn : ∀ u, #(An u) ≤ (cP).nHigh 1) :
-    (dens {θ : BridgeSeed (cP) | ¬ IsGoodBridgeSeed (cP) θ Ao An} : ℝ) ≤ 1 / 2 := by
-  let T : ℕ := 2 ^ bridgeStepBits (cP)
-  let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
-  calc (dens {θ : BridgeSeed (cP) | ¬ IsGoodBridgeSeed (cP) θ Ao An} : ℝ)
-      ≤ ∑ u : Fin ((cP).numNodes 1),
-          ((dens {θ : BridgeSeed (cP) | ¬ PrefixBalanced (cP) θ (Ao u)} : ℝ) +
-            (dens {θ : BridgeSeed (cP) | ¬ PrefixBalanced (cP) θ (An u)} : ℝ)) := by
+/-- Under `BridgeReady P tBits`, at most half of all `BridgeSeed P tBits` fail
+`IsGoodBridgeSeed`. -/
+theorem dens_not_isGoodBridgeSeed_le {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits)
+    (Ao An : Fin (P.numNodes 1) → Finset (P.PrimId 1))
+    (ho : ∀ u, #(Ao u) ≤ P.nHigh 1) (hn : ∀ u, #(An u) ≤ P.nHigh 1) :
+    (dens {θ : BridgeSeed P tBits | ¬ IsGoodBridgeSeed P tBits θ Ao An} : ℝ) ≤ 1 / 2 := by
+  let T : ℕ := 2 ^ tBits
+  let m0 := FeistelPerm.childRouterHalfInd (P.nHigh 0)
+  calc (dens {θ : BridgeSeed P tBits | ¬ IsGoodBridgeSeed P tBits θ Ao An} : ℝ)
+      ≤ ∑ u : Fin (P.numNodes 1),
+          ((dens {θ : BridgeSeed P tBits | ¬ PrefixBalanced P tBits θ (Ao u)} : ℝ) +
+            (dens {θ : BridgeSeed P tBits | ¬ PrefixBalanced P tBits θ (An u)} : ℝ)) := by
         simpa only [NNRat.cast_sum, NNRat.cast_add] using
           (NNRat.cast_le (K := ℝ)).2 ((dens_le_dens
-            (t := Finset.univ.biUnion fun u : Fin ((cP).numNodes 1) =>
-              (Finset.univ.filter fun θ => ¬ PrefixBalanced (cP) θ (Ao u)) ∪
-                (Finset.univ.filter fun θ => ¬ PrefixBalanced (cP) θ (An u)))
+            (t := Finset.univ.biUnion fun u : Fin (P.numNodes 1) =>
+              (Finset.univ.filter fun θ => ¬ PrefixBalanced P tBits θ (Ao u)) ∪
+                (Finset.univ.filter fun θ => ¬ PrefixBalanced P tBits θ (An u)))
             fun θ hθ => by
               simp only [mem_filter, mem_univ, true_and, mem_biUnion, mem_union, IsGoodBridgeSeed,
                 not_forall, not_and_or] at hθ ⊢
               exact hθ).trans
             (dens_biUnion_le.trans (Finset.sum_le_sum fun u _ => dens_union_le _ _)))
-    _ ≤ ∑ _u : Fin ((cP).numNodes 1), (2 * ((T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0)) :=
+    _ ≤ ∑ _u : Fin (P.numNodes 1), (2 * ((T : ℝ) * (m0 : ℝ) * ((1 : ℝ) / 2) ^ m0)) :=
         Finset.sum_le_sum fun u _ => by
-          linarith [dens_not_prefixBalanced_le h (Ao u) (ho u),
-            dens_not_prefixBalanced_le h (An u) (hn u)]
-    _ ≤ 1 / 2 := by simpa [T, m0, mul_assoc] using bridgeSeed_union_prod_le h
+          linarith [dens_not_prefixBalanced_le hbr (Ao u) (ho u),
+            dens_not_prefixBalanced_le hbr (An u) (hn u)]
+    _ ≤ 1 / 2 := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        simpa only [T, m0, mul_assoc] using bridgeSeed_union_prod_le hbr
 
 open scoped Classical in
-/-- Uniform `BridgeSeed (cP)` assigns probability at least `1 / 2` to `goodBridgeSeeds`. -/
-theorem uniform_goodBridgeSeeds_ge_half
-    (Ao An : Fin ((cP).numNodes 1) → Finset ((cP).PrimId 1))
-    (ho : ∀ u, #(Ao u) ≤ (cP).nHigh 1) (hn : ∀ u, #(An u) ≤ (cP).nHigh 1) :
+/-- Under `BridgeReady P tBits`, uniform `BridgeSeed P tBits` assigns probability at least `1 / 2`
+to `goodBridgeSeeds`. -/
+theorem uniform_goodBridgeSeeds_ge_half {P : TreeSchedule} {tBits : ℕ}
+    (hbr : BridgeReady P tBits)
+    (Ao An : Fin (P.numNodes 1) → Finset (P.PrimId 1))
+    (ho : ∀ u, #(Ao u) ≤ P.nHigh 1) (hn : ∀ u, #(An u) ≤ P.nHigh 1) :
     (1 : ℝ≥0∞) / 2 ≤
-      (PMF.uniformOfFintype (BridgeSeed cP)).toOuterMeasure (goodBridgeSeeds cP Ao An : Set _) := by
+      (PMF.uniformOfFintype (BridgeSeed P tBits)).toOuterMeasure
+        (goodBridgeSeeds P tBits Ao An : Set _) := by
   have hle := Fintype.card_le_two_mul_card_filter_of_dens_not_le_half
-    (fun θ : BridgeSeed (cP) => IsGoodBridgeSeed (cP) θ Ao An)
-    ((NNRat.cast_le (K := ℝ)).mp (by simpa using dens_not_isGoodBridgeSeed_le h Ao An ho hn))
+    (fun θ : BridgeSeed P tBits => IsGoodBridgeSeed P tBits θ Ao An)
+    ((NNRat.cast_le (K := ℝ)).mp (by
+      rw [NNRat.cast_div, NNRat.cast_one, NNRat.cast_ofNat]
+      convert dens_not_isGoodBridgeSeed_le hbr Ao An ho hn))
   rw [PMF.toOuterMeasure_uniformOfFintype, show (Finset.univ.filter
-    (· ∈ (goodBridgeSeeds (cP) Ao An : Set (BridgeSeed (cP))))) = goodBridgeSeeds (cP) Ao An by
+    (· ∈ (goodBridgeSeeds P tBits Ao An : Set (BridgeSeed P tBits)))) =
+      goodBridgeSeeds P tBits Ao An by
       simp,
     ← div_eq_mul_inv, ENNReal.le_div_iff_mul_le
       (Or.inl (Nat.cast_ne_zero.mpr Fintype.card_pos.ne')) (Or.inl (ENNReal.natCast_ne_top _)),
     one_div, ENNReal.inv_mul_le_iff (by norm_num) (by norm_num)]
   exact_mod_cast hle
 
-end BridgeSets
+open scoped Classical in
+/-- At least half of all `P.NodeSeed ℓ` seeds satisfy `IsGoodNodeSeed ℓ · S` on the reduced window
+`[P.nLow ℓ - 2 * P.delta ℓ, P.nHigh ℓ]` for `1 ≤ ℓ ≤ P.depth`. -/
+theorem card_le_two_mul_card_isGoodNodeSeed_of_sub {P : TreeSchedule}
+    (hcr : P.ConcentrationReady) {ℓ : ℕ} (h1 : 1 ≤ ℓ) (hℓ : ℓ ≤ P.depth)
+    (hcw : ℓ < P.depth → P.LevelConcWindow ℓ (P.nLow ℓ - 2 * P.delta ℓ))
+    (S : Finset (P.PrimId ℓ))
+    (hlo : P.nLow ℓ - 2 * P.delta ℓ ≤ #S) (hhi : #S ≤ P.nHigh ℓ) :
+    Fintype.card (P.NodeSeed ℓ) ≤ 2 * #{g : P.NodeSeed ℓ | P.IsGoodNodeSeed ℓ g S} := by
+  have hdens := P.dens_not_isGoodNodeSeed_of_sub_le hcr h1 hℓ S hlo hhi hcw
+  have hn6 : (6 : ℝ) ≤ (P.nFloor ℓ : ℝ) := by exact_mod_cast hcr.six_le_nFloor ℓ hℓ
+  have h1S : (1 : ℝ) ≤ max (#S : ℝ) 1 := le_max_right _ _
+  have hid : (2 : ℝ) / (P.nFloor ℓ : ℝ) ^ 2 ≤ 2 / 36 :=
+    div_le_div_of_nonneg_left (by norm_num) (by norm_num) (by nlinarith)
+  have hmax : max ((1 : ℝ) / (4 * (max (#S : ℝ) 1) ^ 2)) (1 / (P.nFloor ℓ : ℝ) ^ 2) ≤ 1 / 4 :=
+    max_le (one_div_le_one_div_of_le (by norm_num) (by nlinarith))
+      (one_div_le_one_div_of_le (by norm_num) (by nlinarith))
+  have hdens_half : (dens {g : P.NodeSeed ℓ | ¬ P.IsGoodNodeSeed ℓ g S} : ℝ) ≤ 1 / 2 := by
+    linarith
+  exact Fintype.card_le_two_mul_card_filter_of_dens_not_le_half _
+    ((NNRat.cast_le (K := ℝ)).mp (by
+      rw [NNRat.cast_div, NNRat.cast_one, NNRat.cast_ofNat]
+      convert hdens_half))
+
+end BridgeConcentration
+
+section CanonicalBridge
+
+variable {U V n R p_min q_min p_max q_max : ℕ} (h : ValidRegime U V n R p_min q_min p_max q_max)
+include h
+
+local notation "cP" => canonicalSchedule h
+
+private theorem prefixBalanced_m0_bounds :
+    let s1 := Nat.log 2 U
+    let q := (cP).delta 1 / 4
+    let m0 := FeistelPerm.childRouterHalfInd ((cP).nHigh 0)
+    m0 ≤ 4 * s1 ∧ s1 ^ 6 ≤ 8 * q ∧ 2560000 ≤ s1 := by
+  have hs1_256 := log_univ_ge_2560000 h
+  have := hs1_256.trans (Nat.le_self_pow (by decide : 6 ≠ 0) _)
+  have := canonical_log_univ_pow_six_le_delta_one h
+  have := canonicalSchedule_childRouterHalfInd_nHigh_zero_le h
+  have := h.log_univ_bounds.1
+  omega
+
+/-- `canonicalSchedule h` with `bridgeStepBits (canonicalSchedule h)` satisfies `BridgeReady`. -/
+theorem canonical_bridgeReady : BridgeReady (cP) (bridgeStepBits (cP)) where
+  tBits_le_log_cap := by
+    rw [canonicalSchedule_cap h]
+    exact (canonical_bridgeStepBits_lt_log h).le
+  var_le_quarter_sq := by
+    obtain ⟨hm0_le, h8q, hs1_256⟩ := prefixBalanced_m0_bounds h
+    set s1 := Nat.log 2 U
+    set q := (cP).delta 1 / 4
+    have h64 : 6144 * s1 ^ 11 ≤ (8 * q) ^ 2 :=
+      ((Nat.mul_le_mul_right _ (by omega : 6144 ≤ s1)).trans_eq (by ring)).trans
+        (Nat.pow_le_pow_left h8q 2)
+    have h64' : 64 * (2 * (4 * s1) ^ 2 * (3 * s1 ^ 9)) ≤ 64 * q ^ 2 := by
+      linarith [show 64 * (2 * (4 * s1) ^ 2 * (3 * s1 ^ 9)) = 6144 * s1 ^ 11 by ring,
+        show (8 * q) ^ 2 = 64 * q ^ 2 by ring]
+    exact (Nat.mul_le_mul (Nat.mul_le_mul_left 2 (Nat.pow_le_pow_left hm0_le 2))
+      (canonical_nHigh_one_le h)).trans (Nat.le_of_mul_le_mul_left h64' (by decide : 0 < 64))
 
 section ReducedLvl1
-
-open scoped Classical in
-/-- Level-`1` node-seed failure density is at most `3 / (nFloor 1) ^ 2` on
-`[nLow 1 - 2 * delta 1, nHigh 1]`. -/
-theorem dens_not_isGoodNodeSeed_lvl1_reduced_le (S : Finset ((cP).PrimId 1))
-    (hlo : (cP).nLow 1 - 2 * (cP).delta 1 ≤ #S) (hhi : #S ≤ (cP).nHigh 1) :
-    (dens {g : (cP).NodeSeed 1 | ¬ (cP).IsGoodNodeSeed 1 g S} : ℝ) ≤
-      3 / ((cP).nFloor 1 : ℝ) ^ 2 := by
-  have h1lt : 1 < (cP).depth := lt_of_lt_of_le Nat.one_lt_two (cP).two_le_depth
-  have := canonicalSchedule_six_mul_delta_le_nFloor h h1lt.le
-  exact (cP).dens_not_isGoodNodeSeed_of_sub_le (canonicalSchedule_concentrationReady h)
-    le_rfl h1lt.le S hlo hhi (by grind)
-    (fun _ => canonicalSchedule_conc_bound_sub h le_rfl h1lt)
-    (fun _ => canonicalSchedule_window_contained_sub h le_rfl h1lt)
 
 open scoped Classical in
 /-- At least half of all `NodeSeed 1` seeds satisfy `IsGoodNodeSeed 1 · S` on the reduced window. -/
 theorem card_le_two_mul_card_isGoodNodeSeed_lvl1_reduced (S : Finset ((cP).PrimId 1))
     (hlo : (cP).nLow 1 - 2 * (cP).delta 1 ≤ #S) (hhi : #S ≤ (cP).nHigh 1) :
     Fintype.card ((cP).NodeSeed 1) ≤ 2 * #{g : (cP).NodeSeed 1 | (cP).IsGoodNodeSeed 1 g S} := by
-  have hdens := dens_not_isGoodNodeSeed_lvl1_reduced_le h S hlo hhi
-  have hn6 : (6 : ℝ) ≤ ((cP).nFloor 1 : ℝ) := by
-    exact_mod_cast (canonicalSchedule_concentrationReady h).six_le_nFloor 1
-      (Nat.one_le_of_lt (cP).two_le_depth)
-  have hdens_half : (dens {g : (cP).NodeSeed 1 | ¬ (cP).IsGoodNodeSeed 1 g S} : ℝ) ≤ 1 / 2 :=
-    hdens.trans ((div_le_div_iff₀ (by positivity) (by norm_num)).mpr (by nlinarith))
-  exact Fintype.card_le_two_mul_card_filter_of_dens_not_le_half _
-    ((NNRat.cast_le (K := ℝ)).mp (by simpa using hdens_half))
+  have h1lt : 1 < (cP).depth := lt_of_lt_of_le Nat.one_lt_two (cP).two_le_depth
+  exact card_le_two_mul_card_isGoodNodeSeed_of_sub (canonicalSchedule_concentrationReady h)
+    le_rfl h1lt.le
+    (fun _ => Or.inl ⟨canonicalSchedule_conc_bound_sub h le_rfl h1lt,
+      canonicalSchedule_window_contained_sub h le_rfl h1lt⟩) S hlo hhi
 
 end ReducedLvl1
 

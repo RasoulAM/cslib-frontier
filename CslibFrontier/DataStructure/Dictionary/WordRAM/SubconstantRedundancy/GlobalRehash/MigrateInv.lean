@@ -180,14 +180,14 @@ structure MgEnv (h : ValidRegime U V n R p_min q_min p_max q_max) where
   /-- Sampled alternate level-`0` hash seed. -/
   s0' : (canonicalSchedule h).NodeSeed 0
   /-- Sampled bridge-router seed. -/
-  θ : BridgeSeed (canonicalSchedule h)
+  θ : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
   /-- `s0'` is good on the post-trigger level-`0` primitive set. -/
   top_good : (canonicalSchedule h).IsGoodNodeSeed 0 s0' (primSetZero (canonicalSchedule h) c.S')
   /-- `θ` is a good bridge seed between the old and new level-`1` primitive-ID families. -/
   br_good :
     let P := canonicalSchedule h
     let h1d := Nat.one_le_of_lt P.two_le_depth
-    IsGoodBridgeSeed P θ
+    IsGoodBridgeSeed P (bridgeStepBits P) θ
       (fun u => c.st.seeds.primSetAt (P.paddedDom c.d) 1 h1d u)
       (fun u => (replaceSeedRow c.st.seeds 0 (fun _ => s0')).primSetAt c.S' 1 h1d u)
 
@@ -211,7 +211,7 @@ noncomputable abbrev MgEnv.An (E : MgEnv h) (u : Fin ((canonicalSchedule h).numN
 
 /-- Bridge-round index of a level-`1` primitive ID under `E.θ`. -/
 noncomputable abbrev MgEnv.br (E : MgEnv h) (p : (canonicalSchedule h).PrimId 1) : ℕ :=
-  (bridgeRound (canonicalSchedule h) E.θ p).val
+  (bridgeRound (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ p).val
 
 /-- Level-`1` primitive ID of the trigger key `E.c.x`. -/
 abbrev MgEnv.pX (E : MgEnv h) : (canonicalSchedule h).PrimId 1 :=
@@ -292,7 +292,7 @@ structure MgPhaseBInv (E : MgEnv h) (rd i : ℕ)
   disj : ∀ u, Disjoint (tree u) (mgOvfSet (ovf u))
   /-- Each root's tree-plus-overflow union equals `curBridgeSet` at step `rd`. -/
   union_eq : ∀ u, tree u ∪ mgOvfSet (ovf u) =
-    curBridgeSet (canonicalSchedule h) E.θ E.Ao E.An u rd
+    curBridgeSet (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ E.Ao E.An u rd
   /-- Every root `< i` is either drained or filled to `nHigh 1`. -/
   drained : ∀ u, u.val < i → ovf u = [] ∨ (tree u).card = (canonicalSchedule h).nHigh 1
   /-- Every root's tree load lies in `[nLow 1 - 2 * delta 1, nHigh 1]`. -/
@@ -313,20 +313,23 @@ structure MgPhaseAInv (E : MgEnv h) (rd i : ℕ)
   disj_old : ∀ u, Disjoint ((tree u).filter fun p => E.br p ≠ rd) (mgOldOvf E rd (ovf u))
   /-- Non-round-`rd` tree plus pre-round-`rd` overflow equals `curBridgeSet \ roundSlice Ao`. -/
   union_old : ∀ u, (tree u).filter (fun p => E.br p ≠ rd) ∪ mgOldOvf E rd (ovf u) =
-    curBridgeSet (canonicalSchedule h) E.θ E.Ao E.An u rd \
-      roundSlice (canonicalSchedule h) E.θ (E.Ao u) rd
+    curBridgeSet (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ E.Ao E.An u rd \
+      roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ (E.Ao u) rd
   /-- Pre-round-`rd` overflow size is at most `2 * (delta 1 / 4)`. -/
   old_le : ∀ u, (mgOldOvf E rd (ovf u)).card ≤ 2 * ((canonicalSchedule h).delta 1 / 4)
   /-- Remaining round-`rd` tree entries belong to `roundSlice Ao`. -/
-  dep_sub : ∀ u, roundSlice (canonicalSchedule h) E.θ (tree u) rd ⊆
-    roundSlice (canonicalSchedule h) E.θ (E.Ao u) rd
+  dep_sub : ∀ u, roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (tree u) rd ⊆
+    roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ (E.Ao u) rd
   /-- Every root `< i` has no remaining round-`rd` tree entries. -/
-  dep_done : ∀ u, u.val < i → roundSlice (canonicalSchedule h) E.θ (tree u) rd = ∅
+  dep_done : ∀ u, u.val < i →
+    roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ (tree u) rd = ∅
   /-- Every overflow entry comes from a round `≤ rd`. -/
   ovf_le : ∀ u p, p ∈ mgOvfSet (ovf u) → E.br p ≤ rd
   /-- Round-`rd` overflow entries are precisely the already-evicted surviving `E.An` arrivals. -/
-  arr_iff : ∀ v p, p ∈ roundSlice (canonicalSchedule h) E.θ (mgOvfSet (ovf v)) rd ↔
-    p ∈ roundSlice (canonicalSchedule h) E.θ (E.An v) rd ∧
+  arr_iff : ∀ v p, p ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (mgOvfSet (ovf v)) rd ↔
+    p ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ (E.An v) rd ∧
       liftPrimOne E.gAlt v p ∈ E.So ∧
       p ∉ tree (E.c.st.seeds.nodeAt 1 (mgH1d h) (liftPrimOne E.gAlt v p))
   /-- Every root's tree load lies in `[nLow 1 - 2 * delta 1, nHigh 1]`. -/
@@ -358,7 +361,8 @@ theorem mg_round_init (E : MgEnv h) :
     fun _ _ => Or.inl rfl,
     fun u => ⟨(Nat.sub_le _ _).trans (mg_Ao_bounds E u).1, (mg_Ao_bounds E u).2⟩, ?_,
     fun _ _ hp => absurd hp List.not_mem_nil⟩
-  have hsum := sum_card_curBridgeSet_le E.θ E.c.st.seeds E.c.st.seeds E.So E.So 0
+  have hsum := sum_card_curBridgeSet_le (bridgeStepBits (canonicalSchedule h)) E.θ
+    E.c.st.seeds E.c.st.seeds E.So E.So 0
   simp only [curBridgeSet_zero, Finset.union_self] at hsum
   simpa only [mgTot, List.length_nil, Nat.add_zero] using hsum.trans hSo_le
 
@@ -394,7 +398,7 @@ theorem mg_round_to_phaseA {E : MgEnv h} {rd : ℕ} {tree ovf}
     · have hcb := (card_curBridgeSet_bounds (Ao := E.Ao) (An := E.An) u
         (E.br_good u).1 (E.br_good u).2 (mg_Ao_bounds E u) (mi_An_bounds E u) hrd).2
       have hcu : (tree u).card + (ovf u).length =
-          (curBridgeSet P E.θ E.Ao E.An u rd).card := by
+          (curBridgeSet P (bridgeStepBits P) E.θ E.Ao E.An u rd).card := by
         rw [← hI.union_eq u, Finset.card_union_of_disjoint (hI.disj u),
           mi_ovfSet_card (hI.nodup u)]
       dsimp only [P] at hcu
@@ -416,7 +420,7 @@ theorem mg_round_to_phaseA {E : MgEnv h} {rd : ℕ} {tree ovf}
         have hly := liftPrimOne_prim1OfPaddedKey E.c.st.seeds (mgH1d h) (rfl : _ = u0)
         rw [grPrim1_lift] at hly
         rwa [hly])
-      have hc : p ∈ curBridgeSet P E.θ E.Ao E.An u0 rd :=
+      have hc : p ∈ curBridgeSet P (bridgeStepBits P) E.θ E.Ao E.An u0 rd :=
         Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨hpAo, hbr.ge⟩)
       rcases Finset.mem_union.mp (Eq.mpr (congrArg (p ∈ ·) (hI.union_eq u0)) hc) with ht | ho
       · exact absurd ht hnt
@@ -428,7 +432,8 @@ theorem mg_phaseA_ovf_room {E : MgEnv h} {rd i : ℕ} {tree ovf}
     (hI : MgPhaseAInv E rd i tree ovf) (v : Fin ((canonicalSchedule h).numNodes 1)) :
     (ovf v).length < 2 * (canonicalSchedule h).delta 1 := by
   let P := canonicalSchedule h
-  have hsub : mgOvfSet (ovf v) ⊆ mgOldOvf E rd (ovf v) ∪ roundSlice P E.θ (E.An v) rd := by
+  have hsub : mgOvfSet (ovf v) ⊆
+      mgOldOvf E rd (ovf v) ∪ roundSlice P (bridgeStepBits P) E.θ (E.An v) rd := by
     intro p hp
     rcases Nat.lt_or_eq_of_le (hI.ovf_le v p hp) with hlt | heq
     · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨hp, hlt⟩)
@@ -436,7 +441,8 @@ theorem mg_phaseA_ovf_room {E : MgEnv h} {rd i : ℕ} {tree ovf}
   have hc := (mi_ovfSet_card (hI.nodup v)).symm.trans_le
     ((Finset.card_le_card hsub).trans (Finset.card_union_le _ _))
   have hold := hI.old_le v
-  have hrs := card_roundSlice_lt_delta (A := E.An v) h (E.br_good v).2 (mi_An_bounds E v).2 hrd
+  have hrs := card_roundSlice_lt_delta (A := E.An v) (E.br_good v).2
+    ((mi_An_bounds E v).2.trans_lt (canonical_nHigh_one_lt_quarter_delta_mul_steps h)) hrd
   dsimp only [P] at hc
   omega
 
@@ -451,10 +457,14 @@ theorem mg_phaseA_erase_bd {E : MgEnv h} {rd i : ℕ} {tree ovf}
     obtain ⟨ht, hne⟩ := Finset.mem_filter.mp hq
     exact Finset.mem_erase.mpr ⟨fun he => hne ((congrArg E.br he).trans hbr), ht⟩
   have hcu : ((tree u₁).filter fun q => E.br q ≠ rd).card + (mgOldOvf E rd (ovf u₁)).card =
-      (curBridgeSet (canonicalSchedule h) E.θ E.Ao E.An u₁ rd \
-        roundSlice (canonicalSchedule h) E.θ (E.Ao u₁) rd).card := by
+      (curBridgeSet (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ E.Ao E.An
+          u₁ rd \
+        roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+          (E.Ao u₁) rd).card := by
     rw [← hI.union_old u₁, Finset.card_union_of_disjoint (hI.disj_old u₁)]
-  have hge := card_curBridgeSet_sdiff_dep_ge (Ao := E.Ao) (An := E.An) h u₁
+  have hge := card_curBridgeSet_sdiff_dep_ge (Ao := E.Ao) (An := E.An)
+    (((canonicalSchedule h).nLow_le_nHigh 1).trans
+      (canonical_nHigh_one_lt_quarter_delta_mul_steps h).le) u₁
     (E.br_good u₁).1 (E.br_good u₁).2 (mg_Ao_bounds E u₁).1 (mi_An_bounds E u₁).1 hrd
   have hold := hI.old_le u₁
   have hle := Finset.card_le_card hsub
@@ -532,12 +542,15 @@ private theorem mi_phaseA_erase_props {E : MgEnv h} {rd : ℕ} {tree ovf}
     (hI : MgPhaseAInv E rd u₁.val tree ovf) (hbr : E.br p = rd) :
     let P := canonicalSchedule h
     let tree' := Function.update tree u₁ ((tree u₁).erase p)
-    (∀ u, roundSlice P E.θ (tree' u) rd ⊆ roundSlice P E.θ (E.Ao u) rd) ∧
-    (∀ u, u.val < u₁.val → roundSlice P E.θ (tree' u) rd = ∅) ∧
+    (∀ u, roundSlice P (bridgeStepBits P) E.θ (tree' u) rd ⊆
+      roundSlice P (bridgeStepBits P) E.θ (E.Ao u) rd) ∧
+    (∀ u, u.val < u₁.val → roundSlice P (bridgeStepBits P) E.θ (tree' u) rd = ∅) ∧
     (∀ u, P.nLow 1 - 2 * P.delta 1 ≤ (tree' u).card ∧ (tree' u).card ≤ P.nHigh 1) :=
   ⟨(Function.forall_update_iff tree (a := u₁) (b := (tree u₁).erase p)
-      (fun u A => roundSlice (canonicalSchedule h) E.θ A rd ⊆
-        roundSlice (canonicalSchedule h) E.θ (E.Ao u) rd)).mpr
+      (fun u A => roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+          E.θ A rd ⊆
+        roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+          E.θ (E.Ao u) rd)).mpr
       ⟨(Finset.filter_subset_filter _ (Finset.erase_subset _ _)).trans (hI.dep_sub u₁),
        fun u _ => hI.dep_sub u⟩,
     fun u hu => by
@@ -591,9 +604,10 @@ private theorem mi_phaseA_push_arr {E : MgEnv h} {rd : ℕ} {tree ovf}
     let y := liftPrimOne E.c.st.seeds u₁ p
     let v := E.gAlt.nodeAt 1 (mgH1d h) y
     p ∉ mgOvfSet (ovf v) ∧
-    ∀ w q, q ∈ roundSlice (canonicalSchedule h) E.θ
+    ∀ w q, q ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
         (mgOvfSet (Function.update ovf v (ovf v ++ [(p, val)]) w)) rd ↔
-      q ∈ roundSlice (canonicalSchedule h) E.θ (E.An w) rd ∧
+      q ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+          (E.An w) rd ∧
         liftPrimOne E.gAlt w q ∈ E.So ∧
         q ∉ Function.update tree u₁ ((tree u₁).erase p)
           (E.c.st.seeds.nodeAt 1 (mgH1d h) (liftPrimOne E.gAlt w q)) := by
@@ -627,9 +641,10 @@ private theorem mi_phaseA_push_arr {E : MgEnv h} {rd : ℕ} {tree ovf}
         fun _ => Finset.mem_filter.mpr ⟨by
           rw [mi_ovfSet_append]
           exact Finset.mem_insert_self _ _, hbr⟩⟩
-    · have hlhs : q ∈ roundSlice (canonicalSchedule h) E.θ
+    · have hlhs : q ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
           (mgOvfSet (Function.update ovf v (ovf v ++ [(p, val)]) w)) rd ↔
-          q ∈ roundSlice (canonicalSchedule h) E.θ (mgOvfSet (ovf w)) rd := by
+          q ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+            (mgOvfSet (ovf w)) rd := by
         by_cases hw : w = v
         · rw [hw, Function.update_self, mi_ovfSet_append]
           dsimp only [roundSlice]
@@ -705,8 +720,9 @@ private theorem mi_phaseA_to_phaseB_of {E : MgEnv h} {rd : ℕ} {tree ovf ovf'}
     (hnd : ∀ u, ((ovf' u).map Prod.fst).Nodup)
     (hle : ∀ u p, p ∈ mgOvfSet (ovf' u) → E.br p ≤ rd)
     (hold : ∀ u, mgOldOvf E rd (ovf' u) = mgOldOvf E rd (ovf u))
-    (harr : ∀ u, roundSlice (canonicalSchedule h) E.θ (mgOvfSet (ovf' u)) rd =
-      roundSlice (canonicalSchedule h) E.θ (E.An u) rd)
+    (harr : ∀ u, roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+        (mgOvfSet (ovf' u)) rd =
+      roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ (E.An u) rd)
     (htot : mgTot tree ovf' ≤ E.budget (rd + 1))
     (hval : ∀ u pv, pv ∈ ovf' u → pv.2 = E.vD' (liftPrimOne E.gAlt u pv.1)) :
     MgPhaseBInv E (rd + 1) 0 tree ovf' := by
@@ -718,7 +734,8 @@ private theorem mi_phaseA_to_phaseB_of {E : MgEnv h} {rd : ℕ} {tree ovf ovf'}
     Finset.filter_true_of_mem fun _ hp => hne_t u hp
   have hos (u : Fin ((canonicalSchedule h).numNodes 1)) :
       mgOvfSet (ovf' u) = mgOldOvf E rd (ovf u) ∪
-        roundSlice (canonicalSchedule h) E.θ (E.An u) rd := by
+        roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+          (E.An u) rd := by
     rw [← hold u, ← harr u]
     ext p
     simp only [Finset.mem_union, Finset.mem_filter, roundSlice]
@@ -766,12 +783,15 @@ theorem mg_phaseA_trig_push {E : MgEnv h} {rd : ℕ} {tree ovf}
   simp only [List.length_append, List.length_cons, List.length_nil] at ht2
   refine ⟨by omega, mi_phaseA_to_phaseB_of hI hnd hole hold (fun u => ?_) ?_ hoval⟩
   · ext p
-    have hpx_An : E.pX ∈ roundSlice (canonicalSchedule h) E.θ (E.An vX) rd :=
+    have hpx_An : E.pX ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+        E.θ (E.An vX) rd :=
       Finset.mem_filter.mpr ⟨(grMem_primSetAt_one_iff _ _ _ _ _).mpr (by
         rw [hlx, hS']
         exact Finset.mem_insert_self _ _), hr.symm⟩
-    have hback (hpA : p ∈ roundSlice (canonicalSchedule h) E.θ (E.An u) rd) :
-        (u = vX ∧ p = E.pX) ∨ p ∈ roundSlice (canonicalSchedule h) E.θ (mgOvfSet (ovf u)) rd := by
+    have hback (hpA : p ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+        E.θ (E.An u) rd) :
+        (u = vX ∧ p = E.pX) ∨ p ∈ roundSlice (canonicalSchedule h)
+          (bridgeStepBits (canonicalSchedule h)) E.θ (mgOvfSet (ovf u)) rd := by
       have hy := (grMem_primSetAt_one_iff _ _ _ _ _).mp (Finset.mem_filter.mp hpA).1
       rw [hS', Finset.mem_insert] at hy
       exact hy.elim (fun he => Or.inl
@@ -786,7 +806,8 @@ theorem mg_phaseA_trig_push {E : MgEnv h} {rd : ℕ} {tree ovf}
       rw [mi_ovfSet_append, Finset.filter_insert, ite_eq_left hr.symm, Finset.mem_insert]
       exact ⟨fun ho => ho.elim
           (fun he => Eq.mpr
-            (congrArg (· ∈ roundSlice (canonicalSchedule h) E.θ (E.An vX) rd) he) hpx_An)
+            (congrArg (· ∈ roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+              E.θ (E.An vX) rd) he) hpx_An)
           (fun hm => ((hI.arr_iff vX p).mp hm).1),
         fun hpA => (hback hpA).imp And.right id⟩
     · rw [Function.update_of_ne hu]
@@ -861,11 +882,11 @@ theorem mg_phaseB_step_pop {E : MgEnv h} {rd : ℕ} {tree ovf}
         (mgOvfSet (Function.update ovf u₁ (ovf u₁).dropLast u)) ∧
       Function.update tree u₁ (insert pv.1 (tree u₁)) u ∪
         mgOvfSet (Function.update ovf u₁ (ovf u₁).dropLast u) =
-        curBridgeSet (canonicalSchedule h) E.θ E.Ao E.An u rd := by
+        curBridgeSet (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+          E.θ E.Ao E.An u rd := by
     by_cases hu : u = u₁
-    · rw [hu]
-      rw [Function.update_self, Function.update_self, Finset.insert_union, ← Finset.union_insert,
-        ← hos]
+    · rw [hu, Function.update_self, Function.update_self, Finset.insert_union,
+        ← Finset.union_insert, ← hos]
       exact ⟨Finset.disjoint_insert_left.mpr ⟨hpv_nd, (hI.disj u₁).mono_right hsub_d⟩,
         hI.union_eq u₁⟩
     · rw [Function.update_of_ne hu, Function.update_of_ne hu]
@@ -897,7 +918,7 @@ theorem mg_round_exit {E : MgEnv h} {tree ovf}
       ((canonicalSchedule h).numNodes 1) tree ovf)
     (u : Fin ((canonicalSchedule h).numNodes 1)) : ovf u = [] ∧ tree u = E.An u := by
   have hu : tree u ∪ mgOvfSet (ovf u) = E.An u :=
-    (hI.union_eq u).trans (curBridgeSet_end E.θ E.Ao E.An u)
+    (hI.union_eq u).trans (curBridgeSet_end (bridgeStepBits (canonicalSchedule h)) E.θ E.Ao E.An u)
   have hnil : ovf u = [] := by
     rcases hI.drained u u.isLt with h0 | hfull
     · exact h0
@@ -1287,7 +1308,8 @@ theorem mg_forest_of_rehash {E : MgEnv h} {rd op : ℕ} {tree ovf}
 /-- Advance `MgForestRep` from round `rd` to `rd + 1` once no root holds a round-`rd` key. -/
 theorem mg_forest_next_rd {E : MgEnv h} {rd : ℕ} {tree ovf s}
     (hF : MgForestRep E rd tree ovf s)
-    (hdone : ∀ u, roundSlice (canonicalSchedule h) E.θ (tree u) rd = ∅) :
+    (hdone : ∀ u, roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (tree u) rd = ∅) :
     MgForestRep E (rd + 1) tree ovf s := by
   obtain ⟨seeds, cnts, vals, hmeta, hs0, hpool, hovf, hroots⟩ := hF.body
   refine ⟨hF.alt_eq, hF.br_eq, seeds, cnts, vals, hmeta, hs0, hpool, hovf, fun u => ?_⟩

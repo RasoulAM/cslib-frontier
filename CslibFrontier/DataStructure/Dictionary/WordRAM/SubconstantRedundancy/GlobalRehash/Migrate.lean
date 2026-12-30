@@ -461,7 +461,8 @@ private abbrev MgPhaseAPost (B : MgBundle) (E : MgEnv h) (tmp : Fin B.nScr → F
   (∀ a : Fin B.nScr, a.val ≤ 26 → w.regs (tmp a) = z.regs (tmp a)) ∧
   ∃ tree' ovf', MgForestRep E rd tree' ovf' w.addressSpaces ∧
     MgPhaseAInv E rd u₁.val tree' ovf' ∧
-    (roundSlice (canonicalSchedule h) E.θ (tree' u₁) rd).card ≤
+    (roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (tree' u₁) rd).card ≤
       (canonicalSchedule h).delta 1 - (k + 1)
 
 private theorem mg_keep_slice {B : MgBundle} {w off k : ℕ} {tmp : Fin B.nScr → Fin r}
@@ -663,7 +664,8 @@ private theorem mg_run_reh {B : MgBundle} {E : MgEnv h} {src : Fin 4 → Fin r}
 
 private noncomputable abbrev mgPrepOutAt (E : MgEnv h) (mem : ℕ → ℕ) : PrepTrigOut :=
   let P := canonicalSchedule h
-  ⟨(bridgeRound P (bridgeSeedOf h E.c.w mem) E.pX).val, (prim1ToRouterRight P E.pX).val,
+  ⟨(bridgeRound P (bridgeStepBits P) (bridgeSeedOf h E.c.w mem) E.pX).val,
+    (prim1ToRouterRight P E.pX).val,
     (E.c.st.seeds.nodeAt 1 (mgH1d h) E.c.x).val,
     ((replaceSeedRow E.c.st.seeds 0 (fun _ => altTopSeedOf h E.c.w mem)).nodeAt
       1 (mgH1d h) E.c.x).val,
@@ -809,7 +811,8 @@ private theorem mg_phaseA_found {B : MgBundle} {E : MgEnv h} {src : Fin 4 → Fi
     (hF : MgForestRep E rd tree ovf z.addressSpaces)
     (hI : MgPhaseAInv E rd u₁.val tree ovf)
     (hpt : p ∈ tree u₁) (hbr : E.br p = rd)
-    (hdep : (roundSlice (canonicalSchedule h) E.θ (tree u₁) rd).card ≤
+    (hdep : (roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (tree u₁) rd).card ≤
       (canonicalSchedule h).delta 1 - k)
     (hru : z.regs (tmp (mgIdx 25)) = u₁.val)
     (hout : ∀ i : Fin 6, z.regs (tmp (mgIdx (27 + i.val) (by omega))) =
@@ -826,7 +829,8 @@ private theorem mg_phaseA_found {B : MgBundle} {E : MgEnv h} {src : Fin 4 → Fi
   intro P
   let y := liftPrimOne E.c.st.seeds u₁ p
   let tree' := Function.update tree u₁ ((tree u₁).erase p)
-  have hdep' : (roundSlice P E.θ (tree' u₁) rd).card ≤ P.delta 1 - (k + 1) := by
+  have hdep' : (roundSlice P (bridgeStepBits P) E.θ (tree' u₁) rd).card ≤
+      P.delta 1 - (k + 1) := by
     dsimp only [tree', roundSlice, P] at hdep ⊢
     rw [Function.update_self, Finset.filter_erase,
       Finset.card_erase_of_mem (Finset.mem_filter.mpr ⟨hpt, hbr⟩)]
@@ -1207,7 +1211,8 @@ private theorem mg_phaseABody_exec {B : MgBundle} {E : MgEnv h} {src : Fin 4 →
     (hrd : rd < 2 ^ bridgeStepBits (canonicalSchedule h))
     (hF : MgForestRep E rd tree ovf z.addressSpaces)
     (hI : MgPhaseAInv E rd u₁.val tree ovf)
-    (hdep : (roundSlice (canonicalSchedule h) E.θ (tree u₁) rd).card ≤
+    (hdep : (roundSlice (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) E.θ
+      (tree u₁) rd).card ≤
       (canonicalSchedule h).delta 1 - k)
     (hrr : z.regs (tmp (mgIdx 24)) = rd) (hru : z.regs (tmp (mgIdx 25)) = u₁.val) :
     let P := canonicalSchedule h
@@ -1241,7 +1246,7 @@ private theorem mg_phaseABody_exec {B : MgBundle} {E : MgEnv h} {src : Fin 4 →
     (fun hneg => by
       rcases hok with ⟨_, hnone⟩ | ⟨_, _, _, hout_eq⟩
       · refine ⟨hs₁, hk₁, tree, ovf, hF₁, hI, ?_⟩
-        have hemp : roundSlice P E.θ (tree u₁) rd = ∅ :=
+        have hemp : roundSlice P (bridgeStepBits P) E.θ (tree u₁) rd = ∅ :=
           Finset.eq_empty_iff_forall_notMem.mpr fun p hp => by
             obtain ⟨hpt, hbrp⟩ := Finset.mem_filter.mp hp
             have hyA : liftPrimOne E.c.st.seeds u₁ p ∈
@@ -1331,14 +1336,16 @@ private theorem mg_phaseA_loop {B : MgBundle} {E : MgEnv h} {src : Fin 4 → Fin
     ⟨t0, o0, hF0, mg_round_to_phaseA hrd.le hI0⟩
     fun i hi w hsw hwi hwk ⟨tr, ov, hFw, hIw⟩ => by
       let u₁ : Fin (P.numNodes 1) := ⟨i, hi⟩
-      have hd0 : (roundSlice P E.θ (tr u₁) rd).card ≤ P.delta 1 - 0 :=
+      have hd0 : (roundSlice P (bridgeStepBits P) E.θ (tr u₁) rd).card ≤ P.delta 1 - 0 :=
         ((Finset.card_le_card (hIw.dep_sub u₁)).trans_lt
-          (card_roundSlice_lt_delta h (E.br_good u₁).1 (mg_Ao_bounds E u₁).2 hrd)).le.trans (by
+          (card_roundSlice_lt_delta (E.br_good u₁).1 ((mg_Ao_bounds E u₁).2.trans_lt
+            (canonical_nHigh_one_lt_quarter_delta_mul_steps h)) hrd)).le.trans (by
             dsimp only [P]
             omega)
       obtain ⟨μk, hk, hsk⟩ := mg_for_state (cnt := P.delta 1) (idx := mgIdx 26) (lim := mgIdx 14)
         (J := fun k s => ∃ tree ovf, MgForestRep E rd tree ovf s ∧
-          MgPhaseAInv E rd i tree ovf ∧ (roundSlice P E.θ (tree u₁) rd).card ≤ P.delta 1 - k)
+          MgPhaseAInv E rd i tree ovf ∧
+            (roundSlice P (bridgeStepBits P) E.θ (tree u₁) rd).card ≤ P.delta 1 - k)
         hr.htmp (show 24 ≤ 26 by decide) hsw
         (fun q hq => (hq.ovf_r 14).trans (encOvfEnv_coord_14 _))
         ⟨tr, ov, hFw, hIw, hd0⟩
@@ -1519,7 +1526,7 @@ theorem exists_migrateGlobal_phys :
           x.regs ∘ src = encode (⟨c.opMode, c.tag, c.idx, insVal⟩ : GlobalRehashArgs) →
           TreeStoreRep h c.w c.scheme c.st c.padCard (coreView h c.w 0 m₀) →
           P.IsGoodNodeSeed 0 s0' (primSetZero P c.S') →
-          IsGoodBridgeSeed P (bridgeSeedOf h c.w m₀)
+          IsGoodBridgeSeed P (bridgeStepBits P) (bridgeSeedOf h c.w m₀)
             (fun u => c.st.seeds.primSetAt (P.paddedDom c.d) 1 h1d u)
             (fun u => gAlt.primSetAt c.S' 1 h1d u) →
           ∃ μ : PMF (AddressSpace.Data PhysPort r),
@@ -1591,7 +1598,7 @@ private example :
         x.regs ∘ srcAlias = encode (⟨c.opMode, c.tag, c.idx, insVal⟩ : GlobalRehashArgs) →
         TreeStoreRep h' c.w c.scheme c.st c.padCard (coreView h' c.w 0 m₀) →
         P.IsGoodNodeSeed 0 (altTopSeedOf h' c.w m₀) (primSetZero P c.S') →
-        IsGoodBridgeSeed P (bridgeSeedOf h' c.w m₀)
+        IsGoodBridgeSeed P (bridgeStepBits P) (bridgeSeedOf h' c.w m₀)
           (fun u => c.st.seeds.primSetAt (P.paddedDom c.d) 1 (mgH1d h') u)
           (fun u => (replaceSeedRow c.st.seeds 0
             (fun _ => altTopSeedOf h' c.w m₀)).primSetAt c.S' 1 (mgH1d h') u) →
@@ -1636,7 +1643,8 @@ private example {U V n R p_min q_min p_max q_max : ℕ}
     (hsr : TreeStoreRep h c.w c.scheme c.st c.padCard (coreView h c.w 0 (st .core).mem))
     (htop : (canonicalSchedule h).IsGoodNodeSeed 0 (altTopSeedOf h c.w (st .core).mem)
       (primSetZero (canonicalSchedule h) c.S'))
-    (hbr : IsGoodBridgeSeed (canonicalSchedule h) (bridgeSeedOf h c.w (st .core).mem)
+    (hbr : IsGoodBridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+      (bridgeSeedOf h c.w (st .core).mem)
       (fun u => c.st.seeds.primSetAt ((canonicalSchedule h).paddedDom c.d) 1 (mgH1d h) u)
       (fun u => (replaceSeedRow c.st.seeds 0
         (fun _ => altTopSeedOf h c.w (st .core).mem)).primSetAt c.S' 1 (mgH1d h) u)) :

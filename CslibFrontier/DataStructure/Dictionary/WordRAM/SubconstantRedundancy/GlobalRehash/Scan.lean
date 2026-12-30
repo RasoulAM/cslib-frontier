@@ -37,7 +37,8 @@ shared by Stage 1 (`s₀'`) root-seed and Stage 2 (`θ`) bridge-seed sampling.
 ## Implementation notes
 
 * `scanFilteredProg` runs with `t1 = 0` to count all keys (skipping `evalTrinomialGenProg`) and
-  with `1 ≤ t1 ≤ 2 ^ bridgeStepBits P` to count keys with `bridgeRound P θ p < t1` while checking
+  with `1 ≤ t1 ≤ 2 ^ bridgeStepBits P` to count keys with
+  `bridgeRound P (bridgeStepBits P) θ p < t1` while checking
   `PrefixBalanced` on `Ao u₁` inline in registers. New destinations are computed as
   `(u₁ ^^^ h₀) ^^^ h₁` without ever forming `x` or `U + n`.
 
@@ -438,7 +439,7 @@ private abbrev gsAltTop (h : ValidRegime U V n R p_min q_min p_max q_max) (w bas
   extractNodeSeed P 0 (gsSb h w base) (altSeedBaseOffOf P 0) P.cap w mem
 
 private abbrev gsTheta (h : ValidRegime U V n R p_min q_min p_max q_max) (w base : ℕ)
-    (mem : ℕ → ℕ) : BridgeSeed (canonicalSchedule h) :=
+    (mem : ℕ → ℕ) : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)) :=
   let P := canonicalSchedule h
   extractBridgeSeed P (gsSb h w base) (workBridgeSeedOffOf P) P.cap w mem
 
@@ -447,15 +448,17 @@ private abbrev gsRp (h : ValidRegime U V n R p_min q_min p_max q_max) (w base of
   mkRouterEvalParams (canonicalSchedule h) 0 w (gsSb h w base) off
     (canonicalTreeLayout h w base).dfs.sc.clmulBase base (canonicalSchedule h).cap
 
-private abbrev gsOldBal (c : GlobalSampleCtx h) (θ : BridgeSeed (canonicalSchedule h))
+private abbrev gsOldBal (c : GlobalSampleCtx h)
+    (θ : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)))
     (t1 : ℕ) (u : Fin ((canonicalSchedule h).numNodes 1)) : Prop :=
   let P := canonicalSchedule h
   let Ao := c.st.seeds.primSetAt (P.paddedDom c.d) 1 (Nat.one_le_of_lt P.two_le_depth) u
-  t1 = 0 ∨ prefBalIneq Ao.card (prefixRoundLoad P θ Ao t1)
+  t1 = 0 ∨ prefBalIneq Ao.card (prefixRoundLoad P (bridgeStepBits P) θ Ao t1)
     (P.delta 1 / 4) (2 ^ bridgeStepBits P) t1
 
 private abbrev gsCntMatch (c : GlobalSampleCtx h) (base : ℕ) (cntReg : CoreRegion)
-    (gAlt : (canonicalSchedule h).SeedAssignment) (θ : BridgeSeed (canonicalSchedule h))
+    (gAlt : (canonicalSchedule h).SeedAssignment)
+    (θ : BridgeSeed (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h)))
     (t1 : ℕ) (S : Finset (Fin (canonicalSchedule h).paddedUniv)) (mem : ℕ → ℕ) : Prop :=
   let P := canonicalSchedule h
   ∀ v : Fin (P.numNodes 1), gsCntVal h c.w base cntReg mem v =
@@ -507,7 +510,7 @@ structure ScanFilteredPost (c : GlobalSampleCtx h) (base : ℕ) (cntReg : CoreRe
       (workBridgeSeedOffOf P) P.cap c.w s₀.mem
     okOld = 1 ↔ ∀ u : Fin (P.numNodes 1),
       let Ao := c.st.seeds.primSetAt (P.paddedDom c.d) 1 (Nat.one_le_of_lt P.two_le_depth) u
-      t1 = 0 ∨ prefBalIneq Ao.card (prefixRoundLoad P θ Ao t1)
+      t1 = 0 ∨ prefBalIneq Ao.card (prefixRoundLoad P (bridgeStepBits P) θ Ao t1)
         (P.delta 1 / 4) (2 ^ bridgeStepBits P) t1
 
 private abbrev gsGAlt (c : GlobalSampleCtx h) (base : ℕ) (mem : ℕ → ℕ) :
@@ -696,7 +699,8 @@ private theorem gsEvalKeep_spec {w base t1 : ℕ} {s : Memory.State}
   · rw [ite_eq_right ht]
     refine (hev_ft.call (c₂ := 0) Set.Subset.rfl fun r s' ⟨hr, hfr', hwf'⟩ _ => ?_).mono
       (Nat.add_zero _).le fun _ _ hx => hx
-    have hbr : r = (bridgeRound P (gsTheta h w base s.mem) (prim1OfPaddedKey P x)).val := hr
+    have hbr : r = (bridgeRound P (bridgeStepBits P) (gsTheta h w base s.mem)
+        (prim1OfPaddedKey P x)).val := hr
     by_cases hlt : r < t1
     · rw [ite_eq_left hlt]
       exact Memory.FramedTriple.pure ⟨by rw [ite_eq_left (Or.inr (hbr.symm.trans_lt hlt))],
@@ -1028,7 +1032,8 @@ private theorem gsOldBal_iff (u₁ : Fin ((canonicalSchedule h).numNodes 1)) {le
   · simp only [ht0, true_or]
   · have hAo := (c.st.seeds.card_primSetAt_eq c.wf_pad.goodSeeds
       (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) u₁).trans hlen.symm
-    have hpfAo : prefixRoundLoad (canonicalSchedule h) (gsTheta h c.w base s₀.mem)
+    have hpfAo : prefixRoundLoad (canonicalSchedule h) (bridgeStepBits (canonicalSchedule h))
+        (gsTheta h c.w base s₀.mem)
         (c.st.seeds.primSetAt ((canonicalSchedule h).paddedDom c.d) 1
           (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) u₁) t1 = pf := by
       rw [prefixRoundLoad, card_primSetAt_one_filter_eq, hpf]

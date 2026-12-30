@@ -43,7 +43,8 @@ For the end-to-end pure bit-budget bound `totalTreeBits ≤ infoBits U V n + spa
 ## Main definitions
 
 * `Cslib.DataStructure.Dictionary.SubconstantRedundancy.routerEpsInv`, `routerAlphaInv`,
-  `thresholdLogN`, `thresholdN`, `ValidRegime`, `canonicalSchedule`.
+  `thresholdLogN` (with upper-bound interface lemma `thresholdLogN_le`), `thresholdN`,
+  `ValidRegime`, `canonicalSchedule`.
 
 ## Main results
 
@@ -103,6 +104,13 @@ theorem two_pow_300_le_thresholdLogN (q_min p_max : ℕ) :
 theorem poly_le_thresholdLogN (q_min p_max : ℕ) :
     2560000 * (max q_min 1 + p_max + 4) ^ 4 ≤ thresholdLogN q_min p_max :=
   le_max_right _ _
+
+/-- Explicit upper bound on `thresholdLogN` matching its two-branch definition while keeping
+`thresholdLogN` unexposed. -/
+theorem thresholdLogN_le (q_min p_max : ℕ) :
+    thresholdLogN q_min p_max ≤
+      max (2 ^ 250 * 2 ^ 50) (2560000 * (max q_min 1 + p_max + 4) ^ 4) :=
+  le_rfl
 
 /-- Large-parameter polynomial-universe regime of `[LiLiangYuZhou2024, Section 5]`
 (`n / (log₂ n) ^ 0.1 ≤ R ≤ n`, `n ^ (1 + p_min / q_min) ≤ U ≤ n ^ (1 + p_max / q_max)`,
@@ -987,7 +995,7 @@ private theorem canonical_window_contained {U V n R p_min q_min p_max q_max : �
   · exact (Nat.sub_le _ _).trans hm_lo
 
 /-- **`canonicalSchedule` concentration readiness**: across the entire `ValidRegime`,
-`canonicalSchedule h` satisfies all six probabilistic concentration conditions in
+`canonicalSchedule h` satisfies all five probabilistic concentration conditions in
 `TreeSchedule.ConcentrationReady` (`Section 5.4`, `Claim 5.4`, and `Lemma 5.3`). -/
 theorem canonicalSchedule_concentrationReady {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
@@ -995,8 +1003,7 @@ theorem canonicalSchedule_concentrationReady {U V n R p_min q_min p_max q_max : 
   six_le_nFloor ℓ hℓ := (by decide : 6 ≤ 256 ^ 9).trans (canonical_nFloor_ge_pow_256 h hℓ)
   two_mul_delta_le_nFloor ℓ _ hℓ := canonicalSchedule_two_mul_delta_le_nFloor h hℓ
   gap_bound _ hlt := canonical_gap_bound h hlt
-  conc_bound _ hlt := canonical_conc_bound h hlt
-  window_contained _ hlt := canonical_window_contained h hlt
+  conc_window _ hlt := Or.inl ⟨canonical_conc_bound h hlt, canonical_window_contained h hlt⟩
   id_collision_bound ℓ h1 hℓ := nHigh_sq_mul_nFloor_sq_le_four_mul_two_pow_idBits h1
     ((by decide : 8 ≤ 256 ^ 9).trans (canonical_nFloor_ge_pow_256 h hℓ))
 
