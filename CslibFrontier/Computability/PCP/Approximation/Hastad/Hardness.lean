@@ -7,10 +7,12 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Problems.MaxExactThreeLin
 public import CslibFrontier.Computability.Complexity.Problems.MaxExactThreeSAT
 public import CslibFrontier.Computability.PCP.Approximation.GapLin
 public import CslibFrontier.Computability.PCP.Approximation.Hastad.Reduction
 public import CslibFrontier.Computability.PCP.Approximation.ThreeXOR
+public import CslibFrontier.Computability.PCP.SelectedComposition
 public import CslibFrontier.Logics.Propositional.CSP.UnsatVal
 import CslibFrontier.Computability.PCP.Approximation.LabelCover.SmallSoundness
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
@@ -62,8 +64,6 @@ completeness `1` and permits repeated literals in a clause). For Håstad's stron
 
 ## Main definitions
 
-* `Cslib.Complexity.GapExactThreeLin`: MAX-E3LIN-2 gap problem on three distinct variables per
-  equation (`CSP Bool ℕ` under `CSP.paritySem`).
 * `Cslib.Complexity.toGapLin`: polynomial-time conversion from `CSP Bool ℕ` parity systems to
   `XORSAT.System`, mapping the empty system to a single satisfiable three-variable equation.
 
@@ -118,32 +118,6 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Cslib.PCP Cslib.PCP.Encoded Cslib.PCP.Hastad Cslib.PCP.Hastad.Reduction
   Turing.MultiTapeTM ComputableInPolyTime
-
-/-! ### Gap problems for MAX-E3LIN-2 and imperfect-completeness MAX-E3SAT -/
-
-/-- The gap problem of **MAX-E3LIN-2** (`[Hastad2001]`, Definition 2.5): parity equations over
-three distinct variables (`CSP Bool ℕ` under `CSP.paritySem`), separating systems of value
-`1 - unsatVal ≥ c` from those of value `≤ s` (with `s < c`). -/
-@[expose] noncomputable def GapExactThreeLin (c s : ℝ) : PromiseProblem (CSP Bool ℕ) :=
-  (PromiseProblem.gapMax (fun F => 1 - F.unsatVal CSP.paritySem) (fun _ => c) (fun _ => s)).restrict
-    {F | ∀ e ∈ F, e.scope.length = 3 ∧ e.scope.Nodup}
-
-/-- Yes-instances of `GapExactThreeLin c s`: distinct 3-variable parity systems of value at least
-`c`. -/
-theorem mem_yes_GapExactThreeLin {c s : ℝ} {F : CSP Bool ℕ} :
-    F ∈ (GapExactThreeLin c s).yes ↔
-      (∀ e ∈ F, e.scope.length = 3 ∧ e.scope.Nodup) ∧ c ≤ 1 - F.unsatVal CSP.paritySem := by
-  simp only [GapExactThreeLin, PromiseProblem.yes_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_yes_gapMax, Set.mem_ofPred_eq, and_comm]
-
-/-- No-instances of `GapExactThreeLin c s` for `s < c`: distinct 3-variable parity systems of value
-at most `s`. -/
-theorem mem_no_GapExactThreeLin {c s : ℝ} (hsc : s < c) {F : CSP Bool ℕ} :
-    F ∈ (GapExactThreeLin c s).no ↔
-      (∀ e ∈ F, e.scope.length = 3 ∧ e.scope.Nodup) ∧ 1 - F.unsatVal CSP.paritySem ≤ s := by
-  simp only [GapExactThreeLin, PromiseProblem.no_restrict, Set.mem_inter_iff,
-    PromiseProblem.mem_no_gapMax_of_lt (c := fun _ => c) (s := fun _ => s) hsc,
-    Set.mem_ofPred_eq, and_comm]
 
 /-! ### Bridge to `GapLin` (`XORSAT.System`) and four-clause reduction to `GapMaxExactThreeSAT` -/
 
@@ -225,14 +199,42 @@ theorem polyTimeReducible_GapExactThreeLin_GapMaxExactThreeSAT {c s : ℝ} (hsc 
 
 /-! ### NP-hardness of MAX-E3LIN-2, `GapLin`, and imperfect-completeness MAX-E3SAT -/
 
-/-- **Håstad's Theorem 5.4 (gap form, distinct variables)** `[Hastad2001]` (author PDF pp. 27-29:
-statement p. 27, proof pp. 28-29 / JACM pp. 821-822): for every `0 < δ`, `0 < ε` with
-`1 / 2 + ε < 1 - δ`, distinguishing systems of
-three-variable parity equations over distinct variables of value at least `1 - δ` from those of
-value at most `1 / 2 + ε` is NP-hard. -/
-theorem GapExactThreeLin_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
+private theorem exists_repetition_count_of_noise_bound {η r w : ℝ} (hη : 0 < η)
+    (hr0 : 0 ≤ r) (hr1 : r < 1) (hw : 0 < w) :
+    ∃ k : ℕ, 0 < k ∧ (1 - 1 / (6000 * 2 ^ 186) : ℝ) ^ ((k : ℝ) / 21) ≤ η ∧
+      r ^ Fintype.card (Fin k → SelectedAlphabet × SelectedAlphabet) < w := by
+  obtain ⟨k₀, hk₀, hs₀⟩ := exists_labelCover_repetitionSoundness_le hη
+  obtain ⟨n₂, hn₂⟩ := exists_pow_lt_of_lt_one hw hr1
+  let k := max k₀ n₂
+  refine ⟨k, hk₀.trans_le (le_max_left _ _), ?_, ?_⟩
+  · refine le_trans ?_ hs₀
+    exact Real.rpow_le_rpow_of_exponent_ge (by norm_num) (by norm_num)
+      (div_le_div_of_nonneg_right (by exact_mod_cast (le_max_left k₀ n₂)) (by norm_num))
+  · have hcard : n₂ ≤ Fintype.card (Fin k → SelectedAlphabet × SelectedAlphabet) := by
+      rw [Fintype.card_fun, Fintype.card_fin, Fintype.card_prod,
+        ConstraintGraph.card_alphabet_composeSelected]
+      calc
+        n₂ ≤ k := le_max_right _ _
+        _ ≤ 2 ^ k := Nat.lt_two_pow_self.le
+        _ ≤ (128 * 128) ^ k := Nat.pow_le_pow_left (by norm_num) k
+    exact (pow_le_pow_of_le_one hr0 hr1.le hcard).trans_lt hn₂
+
+/-- Choose a repetition count that makes Label Cover sound enough and the left alphabet large
+enough for Håstad's Max-E3LIN-2 test. The polynomial-time reduction has linear equation growth
+in the number of listed projection edges. -/
+theorem exists_GapLabelCover_GapExactThreeLin_reduction {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
     (h : 1 / 2 + ε < 1 - δ) :
-    PromiseProblem.NPHard (encCSP encBool encNat) (GapExactThreeLin (1 - δ) (1 / 2 + ε)) := by
+    ∃ k : ℕ, 0 < k ∧
+      let β := Fin k → SelectedAlphabet × SelectedAlphabet
+      let γ := Fin k → SelectedAlphabet
+      let source := GapLabelCover β γ 1 ((1 - 1 / (6000 * 2 ^ 186)) ^ ((k : ℝ) / 21))
+      let target := GapExactThreeLin (1 - δ) (1 / 2 + ε)
+      ∃ (f : Graph (β → γ) → CSP Bool ℕ) (K : ℕ),
+        ComputableInPolyTime f
+          (Graph.encoding (encRepeatedProjection (encProd encBool (encPi encBool))))
+          (encCSP encBool encNat) ∧
+        Set.MapsTo f source.yes target.yes ∧ Set.MapsTo f source.no target.no ∧
+        ∀ g, (f g).length ≤ K * g.edges.length + K := by
   let m : ℕ := Nat.ceil (2 / δ) + 3
   have hm2 : 2 ≤ m := by omega
   have hinv_le : 1 / (m : ℝ) ≤ δ / 2 := (one_div_le (by positivity) (half_pos hδ)).2 <|
@@ -242,36 +244,19 @@ theorem GapExactThreeLin_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
   obtain ⟨η, hη0, hη1, hdich⟩ :=
     gapLabelCover_dichotomy_lt_one (ε := ε / 8) (δ := 1 / (m : ℝ))
       (by linarith) (by positivity) hinv_lt_half
-  obtain ⟨n₁, hn₁⟩ := exists_pow_lt_of_lt_one hη0
-    (by norm_num : (1 - 1 / (6000 * 2 ^ 186) : ℝ) < 1)
-  obtain ⟨n₂, hn₂⟩ := exists_pow_lt_of_lt_one (lt_min (half_pos hδ) (div_pos hε zero_lt_four))
+  obtain ⟨k, hk, hs_le, hw⟩ := exists_repetition_count_of_noise_bound hη0 (by linarith)
     (sub_lt_self 1 (by positivity : 0 < 1 / (m : ℝ)))
-  let n : ℕ := max n₁ n₂ + 1
-  let k : ℕ := 21 * n
-  let A := Bool × (Fin 6 → Bool)
-  let β := Fin k → A × A
-  let γ := Fin k → A
-  have hLC_npHard : PromiseProblem.NPHard
-      (Graph.encoding (encPi (encPi (encProd encBool (encPi encBool)))))
-      (GapLabelCover β γ 1 η) :=
-    (GapLabelCover_npHard_pow (by positivity : 0 < k)).mono (fun _ hg => hg) fun g hg => by
-      rw [GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
-      rw [show (k : ℝ) / 21 = n from by simp [k], Real.rpow_natCast] at hg
-      exact ⟨hg.1.trans <| (pow_le_pow_of_le_one (by norm_num) (by norm_num)
-        ((le_max_left n₁ n₂).trans (Nat.le_succ _))).trans hn₁.le, hη1⟩
-  have hcard_ge : n₂ ≤ Fintype.card β :=
-    ((le_max_right n₁ n₂).trans (Nat.le_succ _)).trans <|
-      (Nat.le_mul_of_pos_left n (by omega : 0 < 21)).trans <|
-        (Nat.lt_two_pow_self (n := k)).le.trans <|
-          (Nat.pow_le_pow_left (by norm_num : 2 ≤ 128 * 128) k).trans_eq
-            (by simp [β, A, Fintype.card_prod])
-  obtain ⟨hw_lt_δ, hw_lt_ε⟩ := lt_min_iff.mp <|
-    (pow_le_pow_of_le_one (by linarith) (sub_le_self 1 (by positivity)) hcard_ge).trans_lt hn₂
+    (lt_min (half_pos hδ) (div_pos hε zero_lt_four))
+  let β := Fin k → SelectedAlphabet × SelectedAlphabet
+  let γ := Fin k → SelectedAlphabet
+  obtain ⟨hw_lt_δ, hw_lt_ε⟩ := lt_min_iff.mp hw
   let y₀ : γ := fun _ => (false, fun _ => false)
   let T : Tables β γ m := Tables.ofFintype m y₀
   have hT : T.Valid := Tables.valid_ofFintype m y₀
-  refine hLC_npHard.trans ⟨reduce T, isPolyTime_reduce T (encPi (encProd encBool (encPi encBool))),
-    fun g hg => ?_, fun g hg => ?_⟩
+  obtain ⟨K, hsize⟩ := exists_length_reduce_le hT
+  refine ⟨k, hk, reduce T, K,
+    isPolyTime_reduce T (encPi (encProd encBool (encPi encBool))),
+    fun g hg => ?_, fun g hg => ?_, hsize⟩
   · refine mem_yes_GapExactThreeLin.2 ⟨scopes_reduce hT g, ?_⟩
     by_cases hedge : g.edges = []
     · rw [reduce_of_edges_nil T hedge, (CSP.unsatVal_eq_zero_iff CSP.paritySem [trivialEq]).2
@@ -282,10 +267,12 @@ theorem GapExactThreeLin_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
       linarith [countSat_div_add_countUnsat_div (length_reduce_pos hm2 hT g) σ,
         CSP.unsatVal_le CSP.paritySem (reduce T g) σ]
   · refine (mem_no_GapExactThreeLin h).2 ⟨scopes_reduce hT g, ?_⟩
+    replace hg : g ∈ (GapLabelCover β γ 1 η).no := by
+      rw [GapLabelCover, PromiseProblem.mem_no_gapMax] at hg ⊢
+      exact ⟨hg.1.trans hs_le, hη1⟩
     have hedge : g.edges ≠ [] := fun hnil => by
-      rw [GapLabelCover, PromiseProblem.mem_no_gapMax, (ConstraintGraph.unsatVal_eq_zero_iff _).2
-        ⟨fun _ => ((fun _ => (y₀ 0, y₀ 0)), y₀),
-          fun i => absurd (i.isLt.trans_eq (congrArg List.length hnil)) (Nat.not_lt_zero _)⟩] at hg
+      let : IsEmpty (Fin g.edges.length) := hnil ▸ (inferInstance : IsEmpty (Fin 0))
+      rw [GapLabelCover, PromiseProblem.mem_no_gapMax, ConstraintGraph.unsatVal_of_isEmpty] at hg
       linarith
     refine sub_le_comm.mp ((CSP.le_unsatVal_iff _ _).2 fun σ => ?_)
     have hprob := (hdich hedge).2 hg (decodeRight T σ) (decodeLeft T σ) (isOdd_decodeRight T σ)
@@ -293,6 +280,17 @@ theorem GapExactThreeLin_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
       (div_le_div_of_nonneg_right hprob (by linarith)).trans
         ((div_le_iff₀ (by linarith)).2 (by nlinarith))
     linarith [countSat_div_add_countUnsat_div (length_reduce_pos hm2 hT g) σ]
+
+/-- **Håstad's Theorem 5.4 (gap form, distinct variables)** `[Hastad2001]` (author PDF pp. 27-29:
+statement p. 27, proof pp. 28-29 / JACM pp. 821-822): for every `0 < δ`, `0 < ε` with
+`1 / 2 + ε < 1 - δ`, distinguishing systems of
+three-variable parity equations over distinct variables of value at least `1 - δ` from those of
+value at most `1 / 2 + ε` is NP-hard. -/
+theorem GapExactThreeLin_npHard {δ ε : ℝ} (hδ : 0 < δ) (hε : 0 < ε)
+    (h : 1 / 2 + ε < 1 - δ) :
+    PromiseProblem.NPHard (encCSP encBool encNat) (GapExactThreeLin (1 - δ) (1 / 2 + ε)) := by
+  obtain ⟨k, hk, f, _, hf, hy, hn, _⟩ := exists_GapLabelCover_GapExactThreeLin_reduction hδ hε h
+  exact (GapLabelCover_npHard_pow hk).trans ⟨f, hf, hy, hn⟩
 
 /-- **Goldreich Theorem 10.9 (`gapLin_{1 - δ, 1 / 2 + ε}` is NP-hard)** `[Goldreich2007DraftR5]`
 (r5.pdf PDF p. 80 / printed p. 462, in the corrected separated range `1 / 2 + ε < 1 - δ`;
