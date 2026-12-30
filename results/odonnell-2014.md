@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 179 | 7 | 48 | 0 | 66 | **62.0%** | 60.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 150 | 7 | 28 | 1 | 139 | **48.3%** | 35.7% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **467** | **14** | **108** | **1** | **237** | **58.2%** | **46.2%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 151 | 7 | 28 | 1 | 138 | **48.6%** | 35.9% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **468** | **14** | **108** | **1** | **236** | **58.3%** | **46.3%** |
 
 ### Rationale for non-reusable items
 
@@ -32,7 +32,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter | Title | Total | Not reusable | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | 0 | **100.0%** |
-| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 85 | 0 | 13 | 0 | 8 | **80.2%** |
+| Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 86 | 0 | 13 | 0 | 7 | **81.1%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 54 | 3 | 2 | 0 | 8 | **85.1%** |
@@ -116,7 +116,7 @@ Audited 64 items (55 formalizable, 9 not reusable): **55 covered** (100.0% of fo
 
 ## Chapter 2: Basic concepts and social choice
 
-Audited 122 items (106 formalizable, 16 not reusable): **85 covered** (80.2% of formalizable; 85 direct, 0 source corrected), 13 partial, 8 not located.
+Audited 122 items (106 formalizable, 16 not reusable): **86 covered** (81.1% of formalizable; 86 direct, 0 source corrected), 13 partial, 7 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -235,7 +235,7 @@ Audited 122 items (106 formalizable, 16 not reusable): **85 covered** (80.2% of 
 | Ex. 2.49, Extension of FKN Theorem to W^{≤1}[f] ≥ 1 - δ | Exercise | 65 | **Not located.** 1-junta FKN extension from `W^1` to `W^{≤1}` is not located. |
 | Ex. 2.50, Condorcet probability for Maj_3 with 3 voters | Exercise | 65 | **Not reusable.** Concrete 3-voter numerical drill (`Maj_3` Condorcet probability `17/18`) with no general reusable theorem; checked as a test example `CslibFrontierTests.BooleanAnalysisCondorcetElection.condorcetWinnerProb_majority_three` in [BooleanAnalysisCondorcetElection.lean](../CslibFrontierTests/BooleanAnalysisCondorcetElection.lean). |
 | Ex. 2.51, Arrow's Theorem for three distinct rules and >3 candidates | Exercise | 65 | **Partial.** Part (a) (three distinct rules) is covered and registered via `Cslib.BitString.eq_of_forall_exists_isCondorcetWinner` and `Cslib.BitString.exists_forall_eq_of_forall_exists_isCondorcetWinner` in [CondorcetElection.lean](../CslibFrontier/Foundations/BooleanAnalysis/CondorcetElection.lean) (`odonnell-arrow-three-rules`); part (b) (>3 candidates) is not formalized in this Condorcet model (general Arrow for `≥3` candidates via Geanakoplos is in [Arrow.lean](../CslibFrontier/GameTheory/SocialChoice/Arrow.lean)). |
-| Ex. 2.52, Polarizations / downshifts and monotonization | Exercise | 65 | **Not located.** Coordinate polarization `f^{σ_i}` and its effect on influences/noise stability are not located. |
+| Ex. 2.52, Polarizations / downshifts and monotonization | Exercise | 65 | **Covered.** `Cslib.BitString.polarize`, `Cslib.BitString.monotonize`, `Cslib.BitString.expect_polarize`, `Cslib.BitString.lpNorm_polarize`, `Cslib.BitString.sup'_abs_polarize`, `Cslib.BitString.influence_polarize_le`, `Cslib.BitString.noiseStability_le_noiseStability_polarize`, `Cslib.BitString.polarize_update_true_le_false`, `Cslib.BitString.polarize_update_true_le_false_of`, `Cslib.BitString.antitone_monotonize`, and `Cslib.BitString.monotone_monotonizeBool` in [Polarization.lean](../CslibFrontier/Foundations/BooleanAnalysis/Polarization.lean) cover parts (a)–(e) (registered `odonnell-polarization`). |
 | Ex. 2.53, Enflo's √n distortion lower bound for embedding cube into l_2 | Exercise | 65 | **Not located.** Metric embedding distortion lower bound `D ≥ √n` from the Poincaré inequality is not located. |
 | Ex. 2.54, Fourier-free inductive proof of the Poincaré Inequality | Exercise | 66 | **Not reusable.** Alternative-proof exercise for the Poincaré Inequality (already covered in Chapter 2) yielding no new theorem. |
 | Ex. 2.55, Khintchine–Kahane inequality in normed spaces | Exercise | 66 | **Covered.** `Cslib.BitString.laplacian_norm_sum_le`, `Cslib.BitString.expect_norm_sum_sq_le_two_mul_sq`, and `Cslib.BitString.two_le_of_forall_expect_norm_sum_sq_le` in [KhintchineKahane.lean](../CslibFrontier/Foundations/BooleanAnalysis/KhintchineKahane.lean) cover parts (a), (b), and (c) (registered `odonnell-khintchine-kahane`). |
