@@ -12,7 +12,6 @@ public import Cslib.Algorithms.Lean.Query.Bounds
 public import Mathlib.Data.Nat.Log
 import CslibFrontier.Foundations.Data.Nat.MasterTheorem
 import Mathlib.Algebra.Order.Group.Nat
-import Mathlib.Data.Finset.Lattice.Fold
 import Mathlib.Order.Interval.Finset.Nat
 
 /-!
@@ -57,7 +56,7 @@ namespace Cslib.Algorithms.Lean
 `m = (lo + hi) / 2` and continue on `[m + 1, hi)` if `t m` holds and on `[lo, m)` otherwise.
 When `t` holds on an initial segment of `[lo, hi)`, the result is the first index where it fails
 (`hi` if none, and `lo` when `hi ≤ lo`). -/
-@[expose] def lowerBound (t : ℕ → Bool) (lo hi : ℕ) : ℕ :=
+@[expose, specialize] def lowerBound (t : ℕ → Bool) (lo hi : ℕ) : ℕ :=
   if _ : lo < hi then
     if t ((lo + hi) / 2) then
       lowerBound t ((lo + hi) / 2 + 1) hi
