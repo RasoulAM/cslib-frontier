@@ -14,7 +14,7 @@ public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.RatPoly
 # Kernel-checked sign conditions for rational polynomials on intervals
 
 For a rational coefficient list `cs` and a closed rational interval `[a, b]`, or a half-line
-`[a, ∞)` (`hi = none`), two Boolean checks decide sign conditions of the real polynomial
+`[a, ∞)` (`hi = none`), Boolean checks certify sign conditions of the real polynomial
 `p = (ofCoeffList cs).map (algebraMap ℚ ℝ)` on the whole interval from finitely many rational
 evaluations of `p`, `p'` and the Sturm sequence `Cslib.RealRoot.sturmSeqList cs`.
 
@@ -24,9 +24,8 @@ evaluations of `p`, `p'` and the Sturm sequence `Cslib.RealRoot.sturmSeqList cs`
 * `Cslib.RealRoot.nonnegOn cs a hi`: `0 ≤ p` on the interval. It checks `p a ≥ 0`, `p b ≥ 0`,
   that neither endpoint is a multiple root (`p ≠ 0` or `p' ≠ 0` there), that the Sturm count on
   `(a, b]` is `1` if `p b = 0` and `0` otherwise, so that no root lies in the open interval, and
-  that `p` is positive at the midpoint. A root of odd multiplicity strictly inside the interval
-  changes the sign, so nothing is lost by excluding interior roots; a root of even multiplicity
-  inside the interval (a tangency) is rejected, and so is a multiple root at an endpoint.
+  that `p` is positive at the midpoint. This sufficient condition rejects even a
+  nonnegative polynomial with an interior tangency or a multiple root at an endpoint.
 
 The Sturm count is the general form of Sturm's theorem,
 `Polynomial.sturmVariations_sub_eq_card_roots_Ioc_of_gcd_eval_ne_zero`, which needs no
@@ -93,8 +92,8 @@ on `[a, b]`, or on `[a, ∞)` when `hi = none`. -/
   | some b => rootFreeIcc cs a b
   | none => rootFreeIcc cs a (max a (cauchyBoundNat cs))
 
-/-- **Nonnegativity on an interval.** Whether the polynomial with coefficient list `cs` is
-nonnegative on `[a, b]`, or on `[a, ∞)` when `hi = none`. -/
+/-- **Nonnegativity certificate on an interval.** Acceptance proves nonnegativity on
+`[a, b]` or `[a, ∞)` when `hi = none`. Rejection is inconclusive, e.g. for `X²` on `[-1, 1]`. -/
 @[expose] def nonnegOn (cs : List ℚ) (a : ℚ) : Option ℚ → Bool
   | some b => nonnegIcc cs a b
   | none =>
