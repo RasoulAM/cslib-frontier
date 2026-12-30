@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.CodeLayout
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Realize
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import CslibFrontier.Crypto.Protocols.UC.ComposeStepConcrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.RandSFE.Simulation
-import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 
 /-!
 # Composing the Coin-Sharing Protocol with a Deterministic SFE Protocol
@@ -26,7 +26,7 @@ environment that runs `randSFEHybrid`.
 
 ## Model boundary
 
-Intermediate infrastructure for `#1212`, `#5285`, and `#10521`: a constant number `n` of parties,
+Intermediate infrastructure for `#1212` and `#5285`: a constant number `n` of parties,
 one session, static corruption, and the pull-based uniform strict-PPT word-port model of this
 library, not interactive Turing machine UC [Canetti2020]. The execution laws and the call bound hold
 for every `n` (including `0`) and every circuit family. The strict-PPT certificates need `n ≥ 1` and
@@ -146,47 +146,18 @@ theorem isExtQueryBounded_absorbHybrid_randSFEHybrid (n : ℕ) (wRand : ℕ → 
       (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ RoutedNetR (SFEOutput (List Bool)) NR))}
     {κ q : ℕ} {z : List Bool} (hq : ProbOracleComp.IsQueryBounded (Z κ z) q) :
     ProbOracleComp.IsQueryBounded (absorbHybrid Cset (randSFEHybrid n wRand) Z κ z) q := by
-  let P := hybridWrap (NQ := RoutedNetQ n (SFEInput (List Bool)) NQ)
-    (NR := RoutedNetR (SFEOutput (List Bool)) NR) (randSFEHybrid n wRand κ Cset)
-  have hparty (i : Fin n) (x : SFEInput (List Bool)) (s : P.State) :
-      ProbOracleComp.IsQueryBounded ((P.handle (.inl (i, x))).run s) 1 := by
-    refine (hybridWrap_handle_inl _ (i, x) s).symm ▸ (?_ : ProbOracleComp.IsQueryBounded
-      (((randSFEHybrid n wRand κ Cset).handle (.inl (i, x))).run s) 1).interpret fun
-        | .inl _ => OracleComp.IsCostBounded.query _
-        | .inr _ => ProbOracleComp.IsQueryBounded.query _
-    change ProbOracleComp.IsQueryBounded
-      (((randSFEHybrid n wRand κ Cset).handle (.inl (i, x))).run PUnit.unit) 1
-    cases x with
-    | input v =>
-      dsimp only [randSFEHybrid]
+  simpa only [max_self, Nat.one_mul] using isExtQueryBounded_absorbHybrid (qρ := 1) (by
+    rintro (⟨i, v | _⟩ | ⟨⟩) (_ : PUnit)
+    · dsimp only [randSFEHybrid]
       rw [StateT.run_lift]
       exact ((ProbOracleComp.IsQueryBounded.sample _).bind fun r =>
         ProbOracleComp.IsQueryBounded.query (spec := partySpec n _ _)
           (i, SFEInput.input (v ++ r))).bind fun _ => .pure _ 0
-    | query =>
-      dsimp only [randSFEHybrid]
+    · dsimp only [randSFEHybrid]
       rw [StateT.run_lift]
       exact (ProbOracleComp.IsQueryBounded.query (spec := partySpec n _ _)
         (i, SFEInput.query)).bind fun _ => .pure _ 0
-  have hM : (routeCorrupt Cset P).IsExtQueryBounded 1 := by
-    rintro (⟨i, x⟩ | ⟨i, x⟩ | nq) s
-    · refine (routeCorrupt_handle_inl Cset P i x s).symm ▸ ?_
-      split_ifs
-      · exact .pure _ _
-      · exact hparty i x s
-    · refine (routeCorrupt_handle_inr_inl Cset P i x s).symm ▸ ?_
-      split_ifs
-      · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (hparty i x s)
-      · exact .pure _ _
-    · refine (routeCorrupt_handle_inr_inr Cset P nq s).symm ▸
-        (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
-      rcases nq with ⟨⟩ | sq
-      · exact (hybridWrap_handle_inr_inl _ () s).symm ▸
-          (OracleComp.isCostBounded_map_iff _ _ _).mpr (.pure _ _)
-      · exact (hybridWrap_handle_inr_inr _ sq s).symm ▸
-          (OracleComp.isCostBounded_map_iff _ _ _).mpr (ProbOracleComp.IsQueryBounded.query _)
-  change ProbOracleComp.IsQueryBounded ((routeCorrupt Cset P).link (Z κ z)) q
-  simpa only [Nat.one_mul] using Machine.isExtQueryBounded_link hM hq
+    · exact .pure _ _) hq
 
 section Uniform
 
