@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Composition
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig
+public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Norm
 
@@ -18,15 +19,15 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 
 This module defines the `n`-party Dolev–Strong authenticated broadcast protocol (`dsHybrid`,
 `dsProtocol := compose dsHybrid (fsyncSig n sender (t + 1) M).toProtocol`) in the call-bounded
-static-corruption pull-based UC model (`#6043`; `CslibFrontier/Crypto/Protocols/UC/Execution.lean`),
+static-corruption pull-based UC model (`CslibFrontier/Crypto/Protocols/UC/Execution.lean`),
 proves its reachable-state agreement and validity theorems (`dsProtocol_agreement`,
 `dsProtocol_validity_of_init`, `dsProtocol_validity`), and proves honest completeness
 (`eval_exec_dolevStrong_honest_complete`).
 
-The UC simulator and exact 0-error UC realization of `fbc` (`#8377`) are kept separate so this
+The UC simulator and exact 0-error UC realization of `fbc` are kept separate so this
 module has no dependency on simulation or `KernelIntertwine`. The per-activation invariants
 `DSPartyInv`/`DSInv` (with their preservation and consequence lemmas) and the one-step evaluation
-lemmas `closeEval_real_*` form the public `#8377` simulator interface consumed by that realization.
+lemmas `closeEval_real_*` form the public simulator interface consumed by that realization.
 
 ## Relation to `Cslib.Distributed.Byzantine.dolevStrong`
 
@@ -49,7 +50,7 @@ Relative to the `(t + 1)`-phase algorithm of `[DolevStrong1983]` (§4, Theorem 3
   incoming chain carrying a newly extracted message (`relayNew`) rather than capping `extracted` at
   `2` values or deduplicating relayed chains per message within a round. Chain counts can therefore
   multiply across rounds, and neither Theorem 3's `O(n²)` communication bound nor polynomial
-  message-count/bit-length growth for computational/PPT UC (`#6043`) holds here, even though the
+  message-count/bit-length growth for computational/PPT UC holds here, even though the
   call-bounded oracle-call budget stays constant (`2` per activation for `dsHybrid`, `3` for
   `dsProtocol`).
 * **Value-level signatures and tail-appended signer order:** chains in `fsyncSig` (`SyncSigChain`)
@@ -94,6 +95,8 @@ Relative to the `(t + 1)`-phase algorithm of `[DolevStrong1983]` (§4, Theorem 3
 * `Cslib.Crypto.Protocols.UC.DolevStrong.dsProtocol_validity_of_init`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsProtocol_validity`: unconditional reachable-state
   validity for every `C` with `sender ∉ C`.
+* `Cslib.Crypto.Protocols.UC.DolevStrong.honestBroadcastEnv_isQueryBounded`: exact
+  `(t + 3) * n + t + 2` external-query bound for `honestBroadcastEnv`.
 * `Cslib.Crypto.Protocols.UC.DolevStrong.eval_exec_dolevStrong_honest_complete`: honest
   completeness (`PMF.pure true` for every `n`, `sender`, `t`, `m`).
 
@@ -317,6 +320,47 @@ def honestBroadcastEnv (n : ℕ) (sender : Fin n) (t : ℕ) (M : Type) [Decidabl
   runRoundsProg (t + 1)
   stepPartiesProg (List.finRange n)
   checkAllDeliveredProg m (List.finRange n)
+
+/-- `honestBroadcastEnv n sender t M m κ z` makes at most `(t + 3) * n + t + 2` external oracle
+queries (one initial `.broadcast`, `t + 1` rounds of `n` `stepParty` activations plus one
+`advanceRound`, `n` final `stepParty` activations, and `n` `.poll` checks). -/
+theorem honestBroadcastEnv_isQueryBounded (n : ℕ) (sender : Fin n) (t : ℕ) (M : Type)
+    [DecidableEq M] (m : M) (κ : ℕ) (z : List Bool) :
+    ProbOracleComp.IsQueryBounded (honestBroadcastEnv n sender t M m κ z)
+      ((t + 3) * n + t + 2) := by
+  have hstep : ∀ ps : List (Fin n),
+      ProbOracleComp.IsQueryBounded (stepPartiesProg (M := M) ps) ps.length := by
+    intro ps
+    induction ps with
+    | nil => exact .pure () 0
+    | cons _ rest ih =>
+      exact ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => ih).mono
+        (Nat.add_comm 1 rest.length).le
+  have hrounds : ∀ k : ℕ,
+      ProbOracleComp.IsQueryBounded (runRoundsProg (n := n) (M := M) k) (k * (n + 1)) := by
+    intro k
+    induction k with
+    | zero => exact .pure () _
+    | succ k ih =>
+      refine ((hstep (List.finRange n)).bind fun _ =>
+        (ProbOracleComp.IsQueryBounded.query _).bind fun _ => ih).mono ?_
+      rw [List.length_finRange, Nat.succ_mul]
+      omega
+  have hcheck : ∀ ps : List (Fin n),
+      ProbOracleComp.IsQueryBounded (checkAllDeliveredProg m ps) ps.length := by
+    intro ps
+    induction ps with
+    | nil => exact .pure true 0
+    | cons _ rest ih =>
+      exact ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+        ih.bind fun _ => .pure _ 0).mono (by
+          rw [List.length_cons]
+          omega)
+  refine ((ProbOracleComp.IsQueryBounded.query _).bind fun _ =>
+    (hrounds (t + 1)).bind fun _ =>
+    (hstep (List.finRange n)).bind fun _ => hcheck (List.finRange n)).mono ?_
+  rw [List.length_finRange, Nat.mul_add, Nat.mul_one, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+  omega
 
 section AutomationAPI
 
