@@ -75,9 +75,10 @@ and circular/KDM assumptions for key-switching keys belong to scheme modules sta
   key-entry body expansion under `IsKSK`, general and modular key-switching phase identities
   (supporting arbitrary KSK error polynomials), integer-lifted noise bound
   `≤ ℓ * d * (2^b - 1) * B_ksk`, and zero-secret phase bound without `q ≤ 2 ^ (ℓ * b)`.
-* `Cslib.Crypto.RLWE.phase_automorphKeySwitch`,
-  `Cslib.Crypto.RLWE.phase_automorphKeySwitch_noise_le`: automorphism key-switching phase identity
-  and explicit `ℓ_∞` noise bound.
+* `Cslib.Crypto.RLWE.automorphKeySwitch_zero_mask`,
+  `Cslib.Crypto.RLWE.phase_automorphKeySwitch`,
+  `Cslib.Crypto.RLWE.phase_automorphKeySwitch_noise_le`: zero-mask reduction, automorphism
+  key-switching phase identity, and explicit `ℓ_∞` noise bound.
 * `Cslib.Crypto.RLWE.isKSK_kskEncrypt`: unconditional `IsKSK` validity for `kskEncrypt`.
 
 ## References
@@ -325,6 +326,15 @@ theorem isKSK_kskEncrypt {d q ℓ : ℕ} (b : ℕ) (s s_in : Negacyclic (ZMod q)
 @[expose] def automorphKeySwitch {d q : ℕ} (b ℓ : ℕ)
     (k : ℕ) (hk : Odd k) (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) : Ciphertext d q :=
   keySwitch b ℓ ksk (ct.mapAut k hk)
+
+/-- `automorphKeySwitch` reduces to `Ciphertext.mapAut` whenever `ct.mask = 0`. -/
+theorem automorphKeySwitch_zero_mask {d q ℓ : ℕ} (b k : ℕ) (hk : Odd k)
+    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) (hm : ct.mask = 0) :
+    automorphKeySwitch b ℓ k hk ksk ct = ct.mapAut k hk := by
+  have hma : (ct.mapAut k hk).mask = 0 := by
+    rw [Ciphertext.mapAut, hm]
+    exact map_zero _
+  ext i <;> simp [automorphKeySwitch, keySwitch, keySwitchWith, hma, polyDecomp_zero]
 
 /-- `ℓ_∞` bound for the dot product `u ⬝ᵥ e` of integer negacyclic polynomial vectors:
 if `‖u j‖_∞ ≤ B_u` and `‖e j‖_∞ ≤ B_e`, then `‖u ⬝ᵥ e‖_∞ ≤ ℓ * d * B_u * B_e`. -/

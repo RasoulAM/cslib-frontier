@@ -152,8 +152,8 @@ theorem ckksInnerProductResidues_eq {m q q' ℓ : ℕ} (b : ℕ)
     materializeCiphertext_eq]
   by_cases hq' : q' = 0
   · subst hq'
-    have hres0 : rescale q 0 (mulRelin b ℓ rlk ct₁ ct₂) = 0 := by
-      ext i <;> simp [rescale_mask_coeffs, rescale_body_coeffs, ZMod.modulusSwitch]
+    have hres0 : rescale q 0 (mulRelin b ℓ rlk ct₁ ct₂) = 0 :=
+      rescale_eq_zero_of_le_one (Or.inr (Nat.zero_le 1)) _
     simp [hres0, totalSumsCtResidues, totalSumsCt_zero_ct]
   · exact totalSumsCtResidues_eq b (fun _ => Nat.pos_of_ne_zero hq') rotKeys _
 

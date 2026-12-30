@@ -104,9 +104,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.coeffToSlot_canonicalEmbedReal_fft`: exact butterfly factorizations and
   `CoeffToSlot` inversion in bit-reversed order.
 * `Cslib.Crypto.RLWE.CKKS.fftStageEval_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.slotToCoeffFFT_zero`,
   `Cslib.Crypto.RLWE.CKKS.slotToCoeffFFT_phase_and_error_le`,
-  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFT_phase_and_error_le`: homomorphic phase and
-  canonical-embedding approximation error bounds.
+  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFT_zero`,
+  `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFT_phase_and_error_le`: zero-input collapse lemmas,
+  homomorphic phase identities, and canonical-embedding approximation error bounds.
 
 ## References
 
@@ -962,6 +964,36 @@ the output. -/
     (fftStageEval b rotPow stages diagPt ctLo +
       (fftStageEval b rotPow stages diagPt ctHi).mulConst (negacyclicMonomial (2 ^ m / 2)))
 
+private theorem fftStageEval_zero {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (st : List (Fin (m - 1))) (ds : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
+    fftStageEval b rotPow st ds (0 : Ciphertext (2 ^ m) q) = 0 := by
+  induction st with
+  | nil => rfl
+  | cons s tl ih =>
+    rw [fftStageEval, List.foldl_cons, show sparseDiagLinear b (fftStageDiags m s) rotPow (ds s)
+        (0 : Ciphertext (2 ^ m) q) = 0 from by
+      ext i <;> simp [sparseDiagLinear_mask, sparseDiagLinear_body,
+        automorphKeySwitch_zero_mask _ _ _ _ (0 : Ciphertext (2 ^ m) q) rfl,
+        Ciphertext.mapAut, Ciphertext.mulConst], materializeCiphertext_eq]
+    exact ih
+
+private theorem mulConst_zero_ct {m q : ℕ} (p : Negacyclic (ZMod q) (2 ^ m)) :
+    Ciphertext.mulConst p (0 : Ciphertext (2 ^ m) q) = 0 := by
+  ext r <;> simp [Ciphertext.mulConst]
+
+private theorem add_zero_ct {m q : ℕ} :
+    (0 : Ciphertext (2 ^ m) q) + 0 = 0 := by
+  ext r <;> simp
+
+/-- `slotToCoeffFFT` maps `(0, 0)` to `0` for every modulus `q`. -/
+theorem slotToCoeffFFT_zero {m q ℓ : ℕ} (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
+    (diagS2C : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
+    slotToCoeffFFT b rotPow diagS2C (0 : Ciphertext (2 ^ m) q) 0 = 0 := by
+  simp [slotToCoeffFFT, fftStageEval_zero, mulConst_zero_ct, add_zero_ct,
+    materializeCiphertext_eq]
+
 /-- Phase and canonical-embedding error bound for `slotToCoeffFFT` (all `m`, including `m = 1`
 where `negacyclicMonomial 1 = negacyclicX` supplies `iRoot` with zero stages): requires rotation
 keys only on `k ∈ fftStageDiags m st`, guards nonempty-stage bounds on `1 < m →`, and approximates
@@ -1070,6 +1102,17 @@ output. -/
   let u0 := fftStageEval b rotPow (List.finRange (m - 1)) diagPt ct
   let u := if hi then materializeCiphertext (u0.mulConst (-negacyclicMonomial (2 ^ m / 2))) else u0
   materializeCiphertext (u + conjugate (pow_ne_zero m two_ne_zero) b ℓ ck u)
+
+/-- `coeffToSlotHalfFFT` fixes `0` for every modulus `q` and half `hi : Bool`. -/
+theorem coeffToSlotHalfFFT_zero {m q ℓ : ℕ} (hi : Bool) (b : ℕ)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ) (ck : KeySwitchKey (2 ^ m) q ℓ)
+    (diagC2S : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m)) :
+    coeffToSlotHalfFFT hi b rotPow ck diagC2S (0 : Ciphertext (2 ^ m) q) = 0 := by
+  have hck : conjugate (pow_ne_zero m two_ne_zero) b ℓ ck (0 : Ciphertext (2 ^ m) q) = 0 := by
+    rw [conjugate, automorphKeySwitch_zero_mask _ _ _ _ _ rfl]
+    ext r <;> simp [Ciphertext.mapAut]
+  cases hi <;> simp [coeffToSlotHalfFFT, fftStageEval_zero, mulConst_zero_ct, hck, add_zero_ct,
+    materializeCiphertext_eq]
 
 private theorem norm_add_star_sub_real_mul_le (u e z : ℂ) {Δ E B : ℝ}
     (hu : ‖u - (Δ : ℂ) * z‖ ≤ E) (he : ‖e‖ ≤ B) :

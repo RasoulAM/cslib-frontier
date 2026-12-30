@@ -29,6 +29,8 @@ representation arithmetic; it makes no new hardness assumption or security claim
 
 * `Cslib.Crypto.RLWE.galoisAutomorphResidues_polyResidues`: exact agreement with
   `galoisAutomorph k hk` on `polyResidues`.
+* `Cslib.Crypto.RLWE.galoisAutomorphResidues_zero`: preserves the all-zero entry invariant for
+  every modulus `q` (including `q = 0`).
 * `Cslib.Crypto.RLWE.computableInPolyTime_galoisAutomorphResidues`: polynomial-time Turing
   machine witness for `galoisAutomorphResidues`.
 -/
@@ -80,6 +82,26 @@ theorem galoisAutomorphResidues_polyResidues {d q : ℕ} [NeZero q] (k : ℕ) (h
     · simp [hz]
     · rw [Nat.mod_eq_of_lt (Nat.sub_lt (NeZero.pos q) (ZMod.val_pos.mpr hz))]
   · simp
+
+/-- `galoisAutomorphResidues` preserves the all-zero entry invariant for every modulus `q`
+(including `q = 0`). -/
+theorem galoisAutomorphResidues_zero (d q k : ℕ) (p : List ℕ) (hp : ∀ x ∈ p, x = 0) :
+    ∀ x ∈ galoisAutomorphResidues d q k p, x = 0 := by
+  intro _ hx
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+  have hsum : ((List.range d).map fun j =>
+      if (j * k) % d = i then
+        if (j * k / d) % 2 = 0 then p.getD j 0 % q
+        else (q - p.getD j 0 % q) % q
+      else 0).sum = 0 := by
+    refine List.sum_eq_zero fun _ hy => ?_
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hy
+    have hget : p.getD j 0 = 0 := by
+      simpa [padResidues] using congrArg (fun xs : List ℕ => xs[j]?.getD 0)
+        (padResidues_eq_replicate_zero (j + 1) 0 p hp)
+    rw [hget]
+    simp
+  rw [hsum, Nat.zero_mod]
 
 /-- `galoisAutomorphResidues` is computable in polynomial time with unary `d`, `k` and binary
 `q`. -/

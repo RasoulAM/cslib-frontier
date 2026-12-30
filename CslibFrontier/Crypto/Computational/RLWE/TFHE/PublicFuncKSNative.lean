@@ -354,9 +354,8 @@ private theorem keySwitchResidues_zero_mod (d b ℓ : ℕ)
   have hsub (l : List ℕ) (hl : l.length = d) :
       subResidues 0 (List.replicate d 0) l = List.replicate d 0 :=
     List.ext_getElem (by simp [subResidues, hl]) fun _ _ _ => by simp [subResidues]
-  have hpad : padResidues d 0 (List.replicate d 0) = List.replicate d 0 :=
-    List.ext_getElem (by simp [padResidues]) fun i hi _ => by
-      simp [padResidues, show i < d by simpa [padResidues] using hi]
+  have hpad := padResidues_eq_replicate_zero d 0 (List.replicate d 0) fun _ hx =>
+    List.eq_of_mem_replicate hx
   let u := polyDecompResidues d 0 b (min ksk.length ℓ) a
   change (subResidues 0 (List.replicate d 0) (negacyclicInnerResidues d 0 u (ksk.map Prod.fst)),
     subResidues 0 (padResidues d 0 (List.replicate d 0))

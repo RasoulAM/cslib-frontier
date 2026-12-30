@@ -82,7 +82,8 @@ All four transforms return lists of length `2 ^ m`.
   `Cslib.Crypto.RLWE.negacyclicINTTResidues_negacyclicNTTResidues`,
   `Cslib.Crypto.RLWE.negacyclicNTTResidues_negacyclicINTTResidues`,
   `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_polyResidues`,
-  `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_eq_negacyclicMulResidues`: input normalization,
+  `Cslib.Crypto.RLWE.negacyclicNTTMulResidues_eq_negacyclicMulResidues`,
+  `Cslib.Crypto.RLWE.neZero_of_natCast_pow_eq_neg_one`: input normalization,
   semantic equivalence with `negacyclicEval`, `negacyclicInvEval`, and `negacyclicCRTEquiv`,
   two-sided inversion, exact multiplication in `Negacyclic (ZMod q) (2 ^ m)`, and agreement with
   `Cslib.negacyclicMulResidues`.
@@ -360,12 +361,13 @@ theorem negacyclicNTTResidues_eval_negacyclicNTT {m q : ℕ} [NeZero q] (ψ : �
   funext i
   simp [List.Vector.get_ofFn, doMul, FreeM.eval_lift, honest]
 
-private theorem neZero_of_natCast_pow_eq_neg_one {m q ψ : ℕ}
-    (hζ : (ψ : ZMod q) ^ (2 ^ m) = -1) : NeZero q := by
+/-- If `(ψ : ZMod q) ^ k = -1`, then `q ≠ 0`. -/
+theorem neZero_of_natCast_pow_eq_neg_one {k q ψ : ℕ}
+    (hζ : (ψ : ZMod q) ^ k = -1) : NeZero q := by
   refine ⟨fun hq => ?_⟩
   subst hq
-  change ((ψ : ℤ) ^ (2 ^ m)) = -1 at hζ
-  have hnonneg : (0 : ℤ) ≤ (ψ : ℤ) ^ (2 ^ m) := by positivity
+  change ((ψ : ℤ) ^ k) = -1 at hζ
+  have hnonneg : (0 : ℤ) ≤ (ψ : ℤ) ^ k := by positivity
   omega
 
 private theorem coprime_of_natCast_pow_eq_neg_one {m q ψ : ℕ}
