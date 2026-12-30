@@ -406,6 +406,10 @@ def orRepeatAdaptiveHybrid (k : ℕ) (mem : PartyMemory) :
   onCorrupt _ _ s := s
   memory := mem
 
+/-- `orRepeatAdaptiveHybrid k mem` has memory discipline `mem`. -/
+@[simp] theorem orRepeatAdaptiveHybrid_memory (k : ℕ) (mem : PartyMemory) :
+    (orRepeatAdaptiveHybrid k mem).memory = mem := by rfl
+
 /-- `orRepeatAdaptiveHybrid k mem` satisfies `ViewStableOnCorrupt` in every memory mode. -/
 theorem orRepeatAdaptiveHybrid_viewStable (k : ℕ) (mem : PartyMemory) :
     (orRepeatAdaptiveHybrid k mem).ViewStableOnCorrupt := fun _ _ _ _ _ => rfl
@@ -450,6 +454,14 @@ noncomputable def bernStepAdaptiveProto (L : ℕ) (mem : PartyMemory) :
 def falseStepAdaptiveProto (mem : PartyMemory) :
     AdaptiveProtocol 1 Unit Bool Unit Unit Unit :=
   coinStepAdaptiveProto (pure false) mem
+
+/-- `bernStepAdaptiveProto L mem` has memory discipline `mem`. -/
+@[simp] theorem bernStepAdaptiveProto_memory (L : ℕ) (mem : PartyMemory) :
+    (bernStepAdaptiveProto L mem).memory = mem := by rfl
+
+/-- `falseStepAdaptiveProto mem` has memory discipline `mem`. -/
+@[simp] theorem falseStepAdaptiveProto_memory (mem : PartyMemory) :
+    (falseStepAdaptiveProto mem).memory = mem := by rfl
 
 /-- `bernStepAdaptiveProto L mem` satisfies `ViewStableOnCorrupt`. -/
 theorem bernStepAdaptiveProto_viewStable (L : ℕ) (mem : PartyMemory) :
@@ -832,6 +844,10 @@ def thresholdAdaptiveProto (k : ℕ) (mem : PartyMemory) :
 def falseCountAdaptiveProto (mem : PartyMemory) :
     AdaptiveProtocol 1 Unit Bool Unit Unit Unit :=
   countStepAdaptiveProto (fun c => (false, c + 1)) mem
+
+/-- `thresholdAdaptiveProto k mem` has memory discipline `mem`. -/
+@[simp] theorem thresholdAdaptiveProto_memory (k : ℕ) (mem : PartyMemory) :
+    (thresholdAdaptiveProto k mem).memory = mem := by rfl
 
 /-- `thresholdAdaptiveProto k mem` satisfies `ViewStableOnCorrupt`. -/
 theorem thresholdAdaptiveProto_viewStable (k : ℕ) (mem : PartyMemory) :
