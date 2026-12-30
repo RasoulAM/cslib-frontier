@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 98 | 0 | 21 | 0 | 17 | **72.1%** | 65.3% |
 | Theorem | 309 | 9 | 2.9% | 300 | 183 | 7 | 47 | 0 | 63 | **63.3%** | 61.5% |
 | Lemma | 142 | 76 | 53.5% | 66 | 47 | 0 | 6 | 0 | 13 | **71.2%** | 33.1% |
-| Exercise | 440 | 115 | 26.1% | 325 | 166 | 7 | 29 | 1 | 122 | **53.2%** | 39.3% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **494** | **14** | **103** | **1** | **215** | **61.4%** | **48.8%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 167 | 7 | 28 | 1 | 122 | **53.5%** | 39.5% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **495** | **14** | **102** | **1** | **215** | **61.5%** | **48.9%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 62 | 3 | 1 | 0 | 1 | **97.0%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 59 | 4 | 7 | 1 | 6 | **81.8%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 60 | 4 | 6 | 1 | 6 | **83.1%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **65 covered** (97.0% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **63 covered** (81.8% of formalizable; 59 direct, 4 source corrected), 7 partial, 1 source issue, 6 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **64 covered** (83.1% of formalizable; 60 direct, 4 source corrected), 6 partial, 1 source issue, 6 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -576,7 +576,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **63 covered** (81.8% of fo
 | Ex. 6.16, Prove Proposition 6.27 | Exercise | 165 | **Not reusable.** Proof-completion exercise duplicating Proposition 6.27 with no separate reusable statement. |
 | Ex. 6.17, Dual bent function 2^{n/2} f̂ | Exercise | 165 | **Covered.** `Cslib.BitString.bentDual`, `Cslib.BitString.IsBent.signVal_bentDual`, `Cslib.BitString.IsBent.fourierCoeff_signVal_bentDual`, `Cslib.BitString.IsBent.isBent_bentDual`, and `Cslib.BitString.IsBent.bentDual_bentDual` in [Bent.lean](../CslibFrontier/Foundations/BooleanAnalysis/Bent.lean) (registered `odonnell-bent-functions`), and `Cslib.BooleanAnalysis.DicksonBent.bentDual` with `Cslib.BooleanAnalysis.DicksonBent.isBent_bentDual_and_involutive` in [DicksonSloaneBerlekampAndBent/BentDuality.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/BentDuality.lean). |
 | Ex. 6.18, Generalized Maiorana–McFarland bent functions IP_{2n}(x, π(y)) g(y) | Exercise | 165 | **Covered.** `Cslib.BitString.isBent_maioranaMcFarland` and `Cslib.BitString.isBent_dotProduct_perm_xor` in [Bent.lean](../CslibFrontier/Foundations/BooleanAnalysis/Bent.lean) (registered `odonnell-bent-functions`), and `Cslib.BooleanAnalysis.DicksonBent.isBent_and_dual_maioranaMcFarland` in [DicksonSloaneBerlekampAndBent/MaioranaMcFarland.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/MaioranaMcFarland.lean). |
-| Ex. 6.19, Dickson's Theorem characterization of quadratic bent functions | Exercise | 165 | **Partial.** `Cslib.BooleanAnalysis.DicksonBent.existsUnique_dicksonNormalForm` and `quadratic_boolWalshSum_spectrum` in [DicksonSloaneBerlekampAndBent/DicksonClassification.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/DicksonClassification.lean) together with `dickson_invariants_and_weight` in [DicksonSloaneBerlekampAndBent/DicksonNormalForm.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/DicksonNormalForm.lean) establish unique Dickson normal form with `2 * h + finrank (polarRadical f hf) = n` and `IsBent f ↔ polarRadical f hf = ⊥`; the packaged `k = n / 2` rank equivalence and explicit equivalence with Proposition 6.28's `±χ_α · (IP_n ∘ A)` orbit are not separately stated. |
+| Ex. 6.19, Dickson's Theorem characterization of quadratic bent functions | Exercise | 165 | **Covered.** `Cslib.BooleanAnalysis.DicksonBent.HasDicksonRank`, `Cslib.BooleanAnalysis.DicksonBent.two_mul_add_finrank_polarRadical_of_hasDicksonRank`, `Cslib.BooleanAnalysis.DicksonBent.existsUnique_hasDicksonRank`, `Cslib.BooleanAnalysis.DicksonBent.isBent_innerProdZMod2`, and `Cslib.BooleanAnalysis.DicksonBent.quadratic_isBent_tfae` in [QuadraticBentEquiv.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/QuadraticBentEquiv.lean) (registered `odonnell-quadratic-bent-equiv`), built on `existsUnique_dicksonNormalForm` and `quadratic_boolWalshSum_spectrum` in [DicksonClassification.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/DicksonClassification.lean). |
 | Ex. 6.20, Elementary rank computation of the complete quadratic function | Exercise | 166 | **Covered.** `Cslib.BitString.exists_linearIndependent_dickson_sum_lt_mul` in [CompleteQuadraticDecomposition.lean](../CslibFrontier/Foundations/BooleanAnalysis/CompleteQuadraticDecomposition.lean) expresses `x ↦ ∑_{i < j} x_i x_j` on `Fin n → ZMod 2` in equation (6.8) form with `k = ⌊n / 2⌋` linearly independent pairs by elementary two-step induction without appealing to Dickson's Theorem (registered `odonnell-complete-quadratic-rank`). |
 | Ex. 6.21, Exact Fourier expansion and exponential regularity of mod_3 | Exercise | 166 | **Covered.** `Cslib.BitString.mod3`, `Cslib.BitString.bitVal_mod3_eq_sum`, `Cslib.BitString.fourierCoeff_bitVal_mod3_empty`, `Cslib.BitString.fourierCoeff_bitVal_mod3_of_nonempty`, and `Cslib.BitString.isFourierRegular_bitVal_mod3` in [ModThree.lean](../CslibFrontier/Foundations/BooleanAnalysis/ModThree.lean) (registered `odonnell-mod3-fourier-regularity`). |
 | Ex. 6.22, Individual bit evaluation in poly(ℓ) time for Theorem 6.30 | Exercise | 166 | **Covered.** `Cslib.BitString.poweringBit`, `Cslib.BitString.poweringBit_eq_of_isMulTable`, `Cslib.BitString.poweringBit_powerMulTable`, `Cslib.BitString.poweringBit_eq_getD_poweringWord`, `Cslib.BitString.poweringBit_polyTime`, and `Cslib.BitString.poweringBit_powerMulTable_polyTime` in [PolyTime/BitString/SmallBias.lean](../CslibFrontier/Computability/PolyTime/BitString/SmallBias.lean) (registered `odonnell-explicit-small-bias-powering`) evaluate any single coordinate `⟨enc(r^i), enc(s)⟩` (for arbitrary `i : ℕ`, covering both `0..n-1` and `1..n`) via binary square-and-multiply in deterministic `poly(ℓ, log i)` time (hence `poly(ℓ)` for `i < 2^ℓ`) given a supplied degree-`ℓ` binary modulus `g` (or multiplication table `tab`), `ℓ`-bit seeds `r, s`, and binary index `i` (constructing an irreducible degree-`ℓ` modulus from `ℓ` alone in deterministic `poly(ℓ)` time is not formalized here). |
