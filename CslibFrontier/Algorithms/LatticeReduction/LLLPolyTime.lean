@@ -43,6 +43,8 @@ on multi-tape Turing machines (`Turing.MultiTapeTM.ComputableInPolyTime`) with r
 
 * `Cslib.Algorithms.LatticeReduction.lllIntTable`: total computable `3/4`-LLL reduction on the
   rows of an `IntTable`.
+* `Cslib.Algorithms.LatticeReduction.lllIntTableImpl`: array-backed, early-exit compiler backend
+  for `lllIntTable` using incremental Gram-Schmidt updates.
 * `Cslib.Algorithms.LatticeReduction.lllIntTableCols`: total computable `3/4`-LLL reduction on the
   columns of an `IntTable`.
 
@@ -56,6 +58,8 @@ on multi-tape Turing machines (`Turing.MultiTapeTM.ComputableInPolyTime`) with r
 * `Cslib.Algorithms.LatticeReduction.computableInPolyTime_lllIntTable`,
   `Cslib.Algorithms.LatticeReduction.computableInPolyTime_lllIntTableCols`: unconditional
   multi-tape Turing-machine polynomial-time certificates.
+* `Cslib.Algorithms.LatticeReduction.lllIntTable_eq_lllIntTableImpl`: unconditional `@[csimp]`
+  equivalence between `lllIntTable` and `lllIntTableImpl`.
 
 ## References
 
@@ -584,12 +588,6 @@ unchanged. -/
 def lllIntTable (T : IntTable) : IntTable :=
   (lllStep^[lllFuel T] (T, 0)).1
 
-/-- Total computable `3/4`-LLL basis reduction on the **columns** of an `IntTable`.
-Well-formed square full-rank `n × n` tables are reduced by conjugating `lllIntTable` with
-row-major transposition; malformed, non-square, or singular tables are returned unchanged. -/
-def lllIntTableCols (T : IntTable) : IntTable :=
-  if intTableValid T then transposeIntTable (lllIntTable (transposeIntTable T)) else T
-
 private theorem subRowTable_represents {n : ℕ} {T : IntTable} {B : Vector (Vector ℤ n) n}
     (h : Represents T B) (i j : Fin n) (r : ℤ) :
     Represents (subRowTable T i.val j.val r) (subRow B i j r) := by
@@ -810,6 +808,246 @@ theorem lllIntTable_ofMatrix_spec {n : ℕ} (B : Matrix (Fin n) (Fin n) ℤ) (hB
   obtain ⟨habs, hdet'⟩ := abs_det_eq_of_span_rows_eq hB hspanZ
   exact ⟨B', eq_ofMatrix_of_represents hrep', habs, hdet', hspanE,
     hrealB' ▸ hred, hrealB' ▸ hli'⟩
+
+private theorem gramSchmidt_swap_of_gt {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    {n : ℕ} (b : Fin n → E) {i j l : Fin n} (hij : i < j) (hjl : j < l) :
+    gramSchmidt ℝ (b ∘ Equiv.swap i j) l = gramSchmidt ℝ b l := by
+  have himg : (b ∘ Equiv.swap i j) '' Set.Iio l = b '' Set.Iio l := (Set.image_comp _ _ _).trans <|
+    congrArg (b '' ·) <| Set.ext fun r =>
+      ⟨fun ⟨_, _, h⟩ => h ▸ by grind, fun _ => ⟨Equiv.swap i j r, by grind, by simp⟩⟩
+  exact (eq_gramSchmidt_of_sub_mem_of_mem_orthogonal
+    (by simpa [Equiv.swap_apply_of_ne_of_ne (hij.trans hjl).ne' hjl.ne'] using
+      himg ▸ gramSchmidt_sub_mem_span_Iio ℝ b l)
+    (himg ▸ Cslib.ForMathlib.InnerProductSpace.gramSchmidt_mem_orthogonal_span_Iio ℝ b l)).symm
+
+/-! ### 5b. Array-backed compiler backend for `lllIntTable` -/
+
+/-- Cached rational Gram-Schmidt orthogonalized rows and their squared Euclidean norms. -/
+private structure GSCache (n : ℕ) where
+  /-- Rational Gram-Schmidt orthogonalized basis rows. -/
+  rows : Vector (Vector ℚ n) n
+  /-- Squared Euclidean norms of the Gram-Schmidt rows. -/
+  sqNorms : Vector ℚ n
+
+private def dotRatIntVec {n : ℕ} (u : Vector ℚ n) (v : Vector ℤ n) : ℚ :=
+  Nat.fold n (fun c hc acc => acc + u[c] * (v[c] : ℚ)) 0
+
+private def sqNormSumVec {n : ℕ} (B : Vector (Vector ℤ n) n) : ℕ :=
+  (Nat.fold n (fun i hi acc =>
+    acc + Nat.fold n (fun c hc s => s + B[i][c] * B[i][c]) 0) 0).toNat
+
+private def gsUpdate {n : ℕ} (B : Vector (Vector ℤ n) n)
+    (st : GSCache n) (t : ℕ) (ht : t < n) : GSCache n :=
+  let ⟨G, N⟩ := st
+  let bt := B[t]
+  let gt0 := bt.map (Int.cast : ℤ → ℚ)
+  let gt := Nat.fold t (fun j hj acc =>
+    let gj := G[j]
+    let cj := dotRatIntVec gj bt / N[j]
+    Nat.fold n (fun c hc a => a.set c (a[c] - cj * gj[c])) acc) gt0
+  ⟨G.set t gt, N.set t (gt.foldl (fun acc x => acc + x * x) 0)⟩
+
+private def reduceStepVec {n : ℕ} (st : GSCache n)
+    (B : Vector (Vector ℤ n) n) (i j : Fin n) : Vector (Vector ℤ n) n :=
+  let r := round (dotRatIntVec st.rows[j] B[i] / st.sqNorms[j])
+  if r = 0 then B
+  else
+    let rj := B[j]
+    B.modify i.val (fun ri => Nat.fold n (fun c hc a => a.set c (a[c] - r * rj[c])) ri)
+
+private def lllLoopImpl {n : ℕ} :
+    ℕ → Vector (Vector ℤ n) n → GSCache n → ℕ → Vector (Vector ℤ n) n
+  | 0, B, _, _ => B
+  | rem + 1, B, st, k =>
+    if hk : k < n then
+      if k = 0 then lllLoopImpl rem B st 1
+      else
+        let p : Fin n := ⟨k - 1, Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk⟩
+        let kf : Fin n := ⟨k, hk⟩
+        let B₁ := reduceStepVec st B kf p
+        let np := st.sqNorms[p]
+        let nk := st.sqNorms[kf]
+        let mu := dotRatIntVec st.rows[p] B₁[kf] / np
+        let np' := nk + mu * mu * np
+        if (3 / 4 : ℚ) * np ≤ np' then
+          let B₂ := Nat.foldRev (k - 1) (fun t ht B =>
+            reduceStepVec st B kf ⟨t, by omega⟩) B₁
+          lllLoopImpl rem B₂ st (k + 1)
+        else
+          let B₂ := swapRows B₁ p kf
+          let st₁ := gsUpdate B₂ st p.val p.isLt
+          let st₂ := gsUpdate B₂ st₁ kf.val kf.isLt
+          lllLoopImpl rem B₂ st₂ (k - 1)
+    else B
+
+/-- Array-backed, early-exit compiler backend for `lllIntTable` using `Vector`-backed arrays,
+cached Gram-Schmidt squared norms, in-place row updates, and bypassing Bird's determinant check. -/
+def lllIntTableImpl (T : IntTable) : IntTable :=
+  if hwf : intTableIsSquareWF T = true then
+    let ⟨hsq, hwfT⟩ := (intTableIsSquareWF_eq_true_iff T).1 hwf
+    let hrow : ∀ r ∈ T.rows, r.length = T.numRows :=
+      fun r hr => (hwfT.2 r hr).trans hsq.symm
+    let arr := (T.rows.attachWith (fun r => r.length = T.numRows) hrow).foldl
+      (fun acc x => acc.push ⟨x.val.toArray, List.size_toArray.trans x.property⟩)
+      (Array.mkEmpty T.numRows)
+    let B₀ : Vector (Vector ℤ T.numRows) T.numRows := ⟨arr, by simp [arr, hwfT.1]⟩
+    let init : GSCache T.numRows :=
+      ⟨Vector.replicate T.numRows (Vector.replicate T.numRows 0), Vector.replicate T.numRows 0⟩
+    let gs := Nat.fold T.numRows (fun m hm st => gsUpdate B₀ st m hm) init
+    if gs.sqNorms.toArray.all (fun q => decide (q ≠ 0)) then
+      let n := T.numRows
+      let fuel := n + 2 * (3 * (((sqNormSumVec B₀).size - 1) + 1) * (n * (n - 1) / 2) + 1)
+      let B' := lllLoopImpl fuel B₀ gs 0
+      ⟨n, n, B'.toList.map (·.toArray.toList)⟩
+    else T
+  else T
+
+private abbrev GSValid {n : ℕ} (B : Vector (Vector ℤ n) n) (st : GSCache n) (j : Fin n) : Prop :=
+  ratToEuclidean (fun c : Fin n => st.rows[j.val][c.val]) = gramSchmidt ℝ (realRows B) j ∧
+    st.sqNorms[j.val] =
+      dotProduct (fun c : Fin n => st.rows[j.val][c.val]) (fun c : Fin n => st.rows[j.val][c.val])
+
+private theorem natFold_add {α : Type*} [AddCommMonoid α] {n : ℕ} (f : (c : ℕ) → c < n → α) :
+    Nat.fold n (fun c hc acc => acc + f c hc) 0 = ∑ c : Fin n, f c.val c.isLt :=
+  Nat.rec (fun _ => by simp) (fun _ ih f => by
+    simpa only [Nat.fold_succ, Fin.sum_univ_castSucc, Fin.val_castSucc, Fin.val_last] using
+      congrArg (· + _) (ih fun c hc => f c (Nat.lt_succ_of_lt hc))) n f
+
+private theorem getElem_natFold_set {α : Type*} {n : ℕ} (f : (c : ℕ) → c < n → α → α)
+    (k : ℕ) (hk : k ≤ n) (acc : Vector α n) (i : ℕ) (hi : i < n) :
+    (Nat.fold k (fun c hc a => a.set c (f c (lt_of_lt_of_le hc hk) a[c])) acc)[i] =
+      if h : i < k then f i (lt_of_lt_of_le h hk) acc[i] else acc[i] :=
+  Nat.rec (fun _ => by simp) (fun _ ih _ => by grind [Nat.fold_succ, ih (by omega)]) k hk
+
+private theorem dotDiv_eq {n : ℕ} {st : GSCache n} (B : Vector (Vector ℤ n) n) {i j : Fin n}
+    (hN : st.sqNorms[j.val] = dotProduct (fun c : Fin n => st.rows[j.val][c.val])
+      (fun c : Fin n => st.rows[j.val][c.val])) :
+    dotRatIntVec st.rows[j.val] B[i.val] / st.sqNorms[j.val] = gsCoeff st.rows B i j := by
+  simp [dotRatIntVec, natFold_add, hN, gsCoeff, projCoeff, dotProduct]
+
+private theorem gsFold {n : ℕ} (B : Vector (Vector ℤ n) n) {st : GSCache n} {t : ℕ} (ht : t < n)
+    (m : ℕ) (hm : m ≤ t) (hpre : ∀ j : Fin n, j.val < m → GSValid B st j) :
+    ratToEuclidean (fun c : Fin n => (Nat.fold m (fun j hj acc =>
+        Nat.fold n (fun k hk a => a.set k (a[k] -
+          dotRatIntVec st.rows[j] B[t] / st.sqNorms[j] * st.rows[j][k])) acc)
+      (B[t].map (Int.cast : ℤ → ℚ)))[c.val]) =
+      realRows B ⟨t, ht⟩ - ∑ j ∈ Finset.Iio (⟨m, lt_of_le_of_lt hm ht⟩ : Fin n),
+        Submodule.starProjection (ℝ ∙ gramSchmidt ℝ (realRows B) j) (realRows B ⟨t, ht⟩) :=
+  Nat.rec (fun _ _ => PiLp.ext fun c => by
+      simp [realRows_apply, Finset.eq_empty_of_forall_notMem, Fin.lt_def])
+    (fun m ih hm hpre => by
+      let jm : Fin n := ⟨m, lt_trans hm ht⟩
+      rw [Nat.fold_succ, show Finset.Iio _ = insert jm (Finset.Iio jm) from Finset.ext fun _ =>
+          by grind [Fin.lt_def, Fin.ext_iff], Finset.sum_insert (by simp), sub_add_eq_sub_sub,
+        sub_right_comm, ← ih (Nat.le_of_succ_le hm) fun j hj => hpre j (by omega)]
+      ext c
+      rw [ratToEuclidean_apply, getElem_natFold_set (fun k _ x => x - _ * st.rows[m][k]) n le_rfl]
+      simp [jm, ← (hpre jm m.lt_succ_self).1, realRows_apply, Submodule.starProjection_singleton,
+        dotDiv_eq B (i := ⟨t, ht⟩) (hpre jm m.lt_succ_self).2, gsCoeff, cast_projCoeff]) m hm hpre
+
+private theorem gsUpdate_spec {n : ℕ} (B : Vector (Vector ℤ n) n) {st : GSCache n} {t : ℕ}
+    (ht : t < n) (hpre : ∀ j : Fin n, j.val < t → GSValid B st j) {j : Fin n}
+    (hj : j.val ≠ t → GSValid B st j) : GSValid B (gsUpdate B st t ht) j :=
+  if hjt : j.val = t then (Fin.ext hjt : j = ⟨t, ht⟩) ▸
+    ⟨(gramSchmidt_def ℝ (realRows B) _).symm ▸ by simpa [gsUpdate] using gsFold B ht _ le_rfl hpre,
+      by simpa only [gsUpdate, Vector.getElem_set_self, ← Vector.foldl_toList, ← List.foldl_map,
+          ← List.sum_eq_foldl, dotProduct, ← List.sum_ofFn] using
+        congrArg List.sum (List.ext_getElem (by simp) fun _ _ _ => by simp)⟩
+  else by simpa [GSValid, gsUpdate, Vector.getElem_set_ne _ _ (Ne.symm hjt)] using hj hjt
+
+private theorem gsInit_spec {n : ℕ} (B : Vector (Vector ℤ n) n) (init : GSCache n)
+    (m : ℕ) (hm : m ≤ n) :
+    ∀ j : Fin n, j.val < m →
+      GSValid B (Nat.fold m (fun t ht st => gsUpdate B st t (lt_of_lt_of_le ht hm)) init) j :=
+  Nat.rec (fun _ _ hj => absurd hj (Nat.not_lt_zero _)) (fun _ ih hm _ hj =>
+    let h := ih (Nat.le_of_succ_le hm)
+    (Nat.fold_succ ..).symm ▸ gsUpdate_spec B hm h fun _ => h _ (by omega)) m hm
+
+private theorem reduceStepVec_eq {n : ℕ} {st : GSCache n}
+    (hN : ∀ i : Fin n, st.sqNorms[i.val] = dotProduct (fun c : Fin n => st.rows[i.val][c.val])
+      (fun c : Fin n => st.rows[i.val][c.val])) (B : Vector (Vector ℤ n) n) (i j : Fin n) :
+    reduceStepVec st B i j = reduceStep st.rows B i j := by
+  refine Vector.ext fun r hr => Vector.ext fun c hc => ?_
+  have hsub q := congrFun (congrFun (rows_subRow B i j q) ⟨r, hr⟩) ⟨c, hc⟩
+  simp only [reduceStepVec, reduceStep_eq, Fin.getElem_fin, dotDiv_eq B (hN j),
+    rows_apply, Function.update_apply, Fin.ext_iff] at hsub ⊢
+  rw [hsub]
+  by_cases hz : round (gsCoeff st.rows B i j) = 0 <;> by_cases h : r = i.val <;>
+    simp [hz, h, eq_comm (a := i.val), rows_apply, hc,
+      fun q => getElem_natFold_set (fun k _ x => x - q * B[j.val][k]) n le_rfl]
+
+private theorem lllLoopImpl_eq {n : ℕ} (rem : ℕ) (B : Vector (Vector ℤ n) n)
+    (st : GSCache n) (k : ℕ) (hGN : ∀ j : Fin n, GSValid B st j) :
+    lllLoopImpl rem B st k = lllLoop (3 / 4) rem B k :=
+  Nat.rec (fun _ _ _ _ => (lllLoop_zero _ _ _).symm) (fun rem ih B st k hGN => by
+    rw [lllLoopImpl, lllLoop_succ, ← show st.rows = gramSchmidtRows B from Vector.ext fun i hi =>
+      Vector.ext fun c hc => congrFun (ratToEuclidean_injective ((hGN ⟨i, hi⟩).1.trans
+        ((isGramSchmidtRows_gramSchmidtRows B).ratToEuclidean_eq _).symm)) ⟨c, hc⟩]
+    split_ifs with hk hk0
+    · exact ih B st 1 hGN
+    · set p : Fin n := ⟨k - 1, by omega⟩
+      set kf : Fin n := ⟨k, hk⟩
+      have hkf : kf.val = p.val + 1 := (Nat.sub_add_cancel (Nat.pos_of_ne_zero hk0)).symm
+      have hlt : p < kf := Fin.lt_def.2 (hkf.symm ▸ Nat.lt_succ_self p.val)
+      let hsz {B' i j} (h : j < i) (h' : ∀ l, GSValid B' st l) l :=
+        And.intro ((isSizeStep_reduceStep st.rows _ h).gramSchmidt_eq.symm ▸ (h' l).1) (h' l).2
+      simp only [reduceStepVec_eq fun i => (hGN i).2]
+      refine ite_congr (propext ?_) (fun _ => ?_) (fun _ => ?_)
+      · simp [exchangeCondQ, sq, dotRatIntVec, natFold_add, gsCoeff, projCoeff, dotProduct,
+          show st.sqNorms[k - 1] = _ from (hGN p).2, show st.sqNorms[k] = _ from (hGN kf).2, p, kf]
+      · exact Nat.rec (motive := fun t => (ht : t ≤ k) → ∀ B, (∀ j, GSValid B st j) →
+          lllLoopImpl rem (Nat.foldRev t (fun s hs B => reduceStep st.rows B kf ⟨s, by omega⟩) B)
+            st (k + 1) = lllLoop (3 / 4) rem (reduceRow st.rows kf t B) (k + 1))
+          (fun _ _ h => by simpa only [Nat.foldRev_zero, reduceRow_zero] using ih _ st (k + 1) h)
+          (fun t iht ht _ h' => by
+            simpa only [Nat.foldRev_succ, reduceRow_succ, show t < n by omega, dite_true] using
+              iht (by omega) _ (hsz (Fin.mk_lt_mk.2 ht) h')) (k - 1) (by omega) _ (hsz hlt hGN)
+      · let B₂ := swapRows (reduceStep st.rows B kf p) p kf
+        let h0 (j : Fin n) (hk' : j.val ≠ kf.val) (hp : j.val ≠ p.val) : GSValid B₂ st j :=
+          ⟨(realRows_swapRows _ p kf ▸ (lt_or_gt_of_ne hp).elim (gramSchmidt_swap_of_lt hkf)
+            fun h => gramSchmidt_swap_of_gt _ hlt
+              (Nat.lt_of_le_of_ne (hkf.symm ▸ h) hk'.symm)).symm ▸ (hsz hlt hGN j).1, (hGN j).2⟩
+        let h1 j h := gsUpdate_spec B₂ p.isLt (fun _ hi => h0 _ (hi.trans hlt).ne hi.ne) (h0 j h)
+        exact ih _ _ (k - 1) fun j => gsUpdate_spec B₂ kf.isLt (fun i hi => h1 i hi.ne) (h1 j)
+    · rfl) rem B st k hGN
+
+private theorem represents_of_rows {n : ℕ} (T : IntTable) (B : Vector (Vector ℤ n) n)
+    (hr : T.numRows = n) (hc : T.numCols = n) (hrows : T.rows = B.toList.map (·.toArray.toList)) :
+    Represents T B :=
+  ⟨hr, hc, ⟨by simp [hrows, hr], by simp [hrows, hc]⟩,
+    fun i j => by simp [RowTable.entry, hrows, List.getD_eq_getElem?_getD]⟩
+
+/-- Unconditional `@[csimp]` equivalence between `lllIntTable` and `lllIntTableImpl`. -/
+@[csimp] theorem lllIntTable_eq_lllIntTableImpl : @lllIntTable = @lllIntTableImpl :=
+  funext fun T => by
+    unfold lllIntTableImpl
+    split_ifs with hwf
+    · dsimp only
+      have h := (intTableIsSquareWF_eq_true_iff T).1 hwf
+      set B₀ : Vector (Vector ℤ T.numRows) T.numRows := ⟨(T.rows.attachWith _ _).foldl _ _, _⟩
+      have hrep0 := represents_of_rows T B₀ rfl h.1.symm (by simp [B₀, List.map_map])
+      set gs := Nat.fold T.numRows (fun m hm st => gsUpdate B₀ st m hm) _
+      have hgs (i : Fin T.numRows) : GSValid B₀ gs i := gsInit_spec B₀ _ T.numRows le_rfl i i.isLt
+      have hval : gs.sqNorms.toArray.all (fun q => decide (q ≠ 0)) = intTableValid T :=
+        Bool.eq_iff_iff.2 <| Array.all_eq_true.trans <| by
+          simp [intTableValid_eq_true_iff, detRows_eq_vecToMatrix_det hrep0, ← and_assoc,
+            and_iff_right h, ← linearIndependent_realRows_iff_det_ne_zero, norm_sq_ratToEuclidean,
+            ← Matrix.det_gram_ne_zero_iff_linearIndependent (𝕜 := ℝ), Finset.prod_eq_zero_iff,
+            det_gram_eq_prod_norm_gramSchmidt_sq, Fin.forall_iff, ← (hgs · |>.1), ← (hgs · |>.2)]
+      split_ifs with hok
+      · rw [lllIntTable, lllFuel, ite_eq_left (hval ▸ hok), lllLoopImpl_eq _ B₀ _ 0 hgs,
+          show sqNormSumVec B₀ = tableSqNormSum T by
+            simp [tableSqNormSum_eq hrep0, sqNormSumVec, sqNormSum_eq, natFold_add, dotProduct],
+          eq_ofMatrix_of_represents (lllStep_iterate_represents _ 0 hrep0),
+          eq_ofMatrix_of_represents (represents_of_rows ⟨_, _, _⟩ _ rfl rfl rfl)]
+      · rw [lllIntTable, lllFuel, ite_eq_right (hval ▸ hok), Function.iterate_zero, id_eq]
+    · exact lllIntTable_eq_self_of_not_wellFormed (hwf ∘ (intTableIsSquareWF_eq_true_iff T).2)
+
+/-- Total computable `3/4`-LLL basis reduction on the **columns** of an `IntTable`.
+Well-formed square full-rank `n × n` tables are reduced by conjugating `lllIntTable` with
+row-major transposition; malformed, non-square, or singular tables are returned unchanged. -/
+def lllIntTableCols (T : IntTable) : IntTable :=
+  if intTableValid T then transposeIntTable (lllIntTable (transposeIntTable T)) else T
 
 /-- `lllIntTableCols` returns non-square or malformed tables unchanged. -/
 theorem lllIntTableCols_eq_self_of_not_wellFormed {T : IntTable}
@@ -1329,28 +1567,6 @@ private theorem computableInPolyTime_lllFuel :
 
 /-! ### 7. LLL bit-size invariant and polynomial-time certification -/
 
-private theorem gramSchmidt_swap_of_gt {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    {n : ℕ} (b : Fin n → E) {i j l : Fin n} (hij : (j : ℕ) = i + 1) (hjl : j < l) :
-    gramSchmidt ℝ (b ∘ Equiv.swap i j) l = gramSchmidt ℝ b l := by
-  have hil : i < l := lt_trans (Fin.lt_def.2 (by omega)) hjl
-  have hswap_lt : ∀ u : Fin n, u < l → Equiv.swap i j u < l := fun u hul => by
-    by_cases hui : u = i
-    · subst hui; simp [hjl]
-    · by_cases huj : u = j
-      · subst huj; simp [hil]
-      · rwa [Equiv.swap_apply_of_ne_of_ne hui huj]
-  have himg : (b ∘ Equiv.swap i j) '' Set.Iio l = b '' Set.Iio l := by
-    ext x
-    simp only [Set.mem_image, Set.mem_Iio, Function.comp_apply]
-    exact ⟨fun ⟨u, hul, hx⟩ => ⟨Equiv.swap i j u, hswap_lt u hul, hx⟩,
-      fun ⟨u, hul, hx⟩ => ⟨Equiv.swap i j u, hswap_lt u hul, by simp [hx]⟩⟩
-  have hbl : (b ∘ Equiv.swap i j) l = b l := by
-    simp [Equiv.swap_apply_of_ne_of_ne hil.ne' hjl.ne']
-  symm
-  refine eq_gramSchmidt_of_sub_mem_of_mem_orthogonal ?_ ?_
-  · rw [himg, hbl]; exact gramSchmidt_sub_mem_span_Iio ℝ b l
-  · rw [himg]; exact Cslib.ForMathlib.InnerProductSpace.gramSchmidt_mem_orthogonal_span_Iio ℝ b l
-
 private theorem norm_sq_gramSchmidt_swap_succ_le {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] {n : ℕ} (b : Fin n → E) {i j : Fin n} (hij : (j : ℕ) = i + 1) :
     ‖gramSchmidt ℝ (b ∘ Equiv.swap i j) j‖ ^ 2 ≤ ‖gramSchmidt ℝ b i‖ ^ 2 := by
@@ -1413,7 +1629,7 @@ private theorem norm_sq_gramSchmidt_swap_le {E : Type*} [NormedAddCommGroup E]
   · rcases lt_trichotomy l j with hl' | rfl | hl'
     · exfalso; have := Fin.lt_def.1 hl; have := Fin.lt_def.1 hl'; omega
     · exact (norm_sq_gramSchmidt_swap_succ_le b hij).trans (hgs i)
-    · rw [gramSchmidt_swap_of_gt b hij hl']; exact hgs l
+    · rw [gramSchmidt_swap_of_gt b (Fin.lt_def.2 (by omega)) hl']; exact hgs l
 
 private theorem one_le_norm_realRows {n : ℕ} {B : Vector (Vector ℤ n) n}
     (hli : LinearIndependent ℝ (realRows B)) (i : Fin n) :
