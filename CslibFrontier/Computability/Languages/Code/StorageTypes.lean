@@ -61,6 +61,9 @@ reflected in the hypothesis of Theorem 9.3, a decision procedure for emptiness.
 * `Cslib.Language.StorageType.emptinessDeciderOfFintype`: emptiness is decidable for every
   storage type with finitely many configurations, in particular for `finiteState`.
 
+`CslibFrontier.Computability.Languages.Code.StorageTypesPushdown` defines the storage type pushdown
+and proves that its emptiness problem is decidable.
+
 ## References
 
 * [H. Jürgensen, S. Konstantinidis, *Codes*][JurgensenKonstantinidis1997], in *Handbook of Formal
