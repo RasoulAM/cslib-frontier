@@ -36,7 +36,11 @@ register_result "storage-type-automaton-decidability" where
     Cslib.Language.StorageType.Automaton.accepts_eq_empty_iff_eraseReads,
     Cslib.Language.StorageType.accepts_eq_empty_iff_not_accR
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context agent primary-source check by claude-source-main-5 at main \
+    commit 34c4e1c40a against JurgensenKonstantinidis1997 (first edition, Vol. 1, Ch. 8; scan \
+    SHA-256 10c9ada5…a83bab), printed pp. 546–547 and 577–580 from rendered page images: PASS \
+    (#23841, issuecomment-8236568019)."
   scope := "An abstract storage type (Cslib.Language.StorageType, p. 578) has configurations with \
     an initial one, Boolean tests and partial instructions. An automaton with storage type S has \
     a start state, accepting states and a finite multiset of transitions, each reading at most \
