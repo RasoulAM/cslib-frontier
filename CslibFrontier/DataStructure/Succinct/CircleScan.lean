@@ -36,6 +36,8 @@ infrastructure.
   active and satisfies circular-successor minimality around the query ball.
 * `Cslib.DataStructure.Succinct.scanCircleStepPure_spec`: equates the scanned successor with
   `DynamicMatching.roundMatchOpt`.
+* `Cslib.DataStructure.Succinct.round_act_mem_iff`: translates an active-flag function `ℕ → ℕ` for
+  balls and bins into the `Finset` membership predicate expected by the scan theorems.
 
 ## References
 
@@ -258,6 +260,29 @@ theorem scanCircleStepPure_spec {U' n' : ℕ} (π : DynamicMatching.RoundPerm U'
     have hnz_val : nextZ = U' + b.val := congrArg Fin.val (π.injective hp_eq)
     rw [dite_eq_left (hnz_val ▸ Nat.le_add_right U' b.val)]
     exact congrArg some (Fin.ext (by simp only [hnz_val, Nat.add_sub_cancel_left]))
+
+/-- Translates an active-flag function `act : ℕ → ℕ` for balls in `[0, U')` and bins in
+`[U', U' + n')` into the `Finset` membership predicate required by
+`scanCircleStepPure_nextZ_spec` and `scanCircleStepPure_spec`. -/
+theorem round_act_mem_iff {U' n' : ℕ} (A : Finset (Fin U')) (B : Finset (Fin n'))
+    {act : ℕ → ℕ}
+    (hA : ∀ u : Fin U', act u.val = if u ∈ A then 1 else 0)
+    (hB : ∀ b : Fin n', act (U' + b.val) = if b ∈ B then 1 else 0)
+    (z : Fin (U' + n')) :
+    act z.val = 1 ↔
+      (if h : z.val < U' then (⟨z.val, h⟩ : Fin U') ∈ A else ⟨z.val - U', by omega⟩ ∈ B) := by
+  cases z using Fin.addCases with
+  | left a =>
+    simp only [Fin.val_castAdd, a.isLt, ↓reduceDIte, Fin.eta, hA a]
+    split_ifs with h
+    · exact ⟨fun _ => h, fun _ => rfl⟩
+    · exact ⟨False.elim, fun ha => absurd ha h⟩
+  | right b =>
+    simp only [Fin.val_natAdd, Nat.not_lt.mpr (Nat.le_add_right U' b.val), ↓reduceDIte,
+      Nat.add_sub_cancel_left, Fin.eta, hB b]
+    split_ifs with h
+    · exact ⟨fun _ => h, fun _ => rfl⟩
+    · exact ⟨False.elim, fun hb => absurd hb h⟩
 
 end Cslib.DataStructure.Succinct
 

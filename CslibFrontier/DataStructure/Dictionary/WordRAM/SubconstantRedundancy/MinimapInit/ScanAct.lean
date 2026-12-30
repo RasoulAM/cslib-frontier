@@ -55,8 +55,6 @@ validity bundle, and Word-RAM realizations here are original formalization infra
   `subTab[subIdx]` within `[mmTabBitOff, mmTablesEndOff)`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.writeBitsAt_region_step`:
   one-step `Memory.WellFormed` and `readBitsAt` transition for `writeBitsAt` inside `[lo, hi)`.
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.round_act_mem_iff`: translates
-  bit-packed active ball and bin masks into the `Finset` membership predicate for `CircleScan`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.realizesBounded_scanCircleNext`,
   `scanCircleNextProg_ft`, `clientState_scanCircleNextProg`: uniform `RealizesBounded .exact`,
   `Memory.FramedTriple`, and read-only state certificates for `scanCircleNextProg`.
@@ -379,25 +377,6 @@ private abbrev wScanToSE : Wire MinimapScanEnv.toScanCircleEnv :=
   (((mmW 0 encMinimapEnv_coord_0).prod (mmW 1 encMinimapEnv_coord_1)).prod
     ((mmW 2 encMinimapEnv_coord_2).prod (mmW 3 encMinimapEnv_coord_3))).prod
   ((wScanId.prod ⟨_, fun e j => (encMinimapScanEnv_schemeOff e j).symm⟩).prod wScanAct)
-
-/-- Translates bit-level active ball/bin tables at `actOff` into the Finset membership predicate
-required by `scanCircleStepPure_nextZ_spec` and `scanCircleStepPure_spec`. -/
-theorem round_act_mem_iff {U' n' : ℕ} (A : Finset (Fin U')) (B : Finset (Fin n'))
-    {mem : ℕ → ℕ} {actOff w streamBase : ℕ}
-    (hA : ∀ u : Fin U', readBitsAt streamBase (actOff + u.val) 1 w mem = if u ∈ A then 1 else 0)
-    (hB : ∀ b : Fin n',
-      readBitsAt streamBase (actOff + U' + b.val) 1 w mem = if b ∈ B then 1 else 0)
-    (z : Fin (U' + n')) :
-    readBitsAt streamBase (actOff + z.val) 1 w mem = 1 ↔
-      (if h : z.val < U' then (⟨z.val, h⟩ : Fin U') ∈ A else ⟨z.val - U', by omega⟩ ∈ B) := by
-  cases z using Fin.addCases with
-  | left a =>
-    simp only [Fin.val_castAdd, a.isLt, ↓reduceDIte, Fin.eta, hA a]
-    split_ifs with h <;> simp [h]
-  | right b =>
-    simp only [Fin.val_natAdd, Nat.not_lt.mpr (Nat.le_add_right U' b.val), ↓reduceDIte,
-      Nat.add_sub_cancel_left, Fin.eta, ← Nat.add_assoc, hB b]
-    split_ifs with h <;> simp [h]
 
 private def scanCircleBodyProg :
     ((ScanCircleEnv × (ℕ × ℕ)) × ℕ) × ScanCircleState → Memory.Prog ScanCircleState

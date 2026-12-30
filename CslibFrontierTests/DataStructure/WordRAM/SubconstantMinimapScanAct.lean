@@ -509,7 +509,11 @@ private theorem test_native_scanCircleNext :
   have hsp := scanCircleStepPure_spec (Equiv.refl (Fin 6)) {1} {1} 1 (by decide)
     (fun z => readBitsAt 5 (3300 + z) 1 64 scanCircleMem)
     (fun z => readBitsAt 5 (3584 + z * 3) 3 64 scanCircleMem)
-    (round_act_mem_iff {1} {1} scanCircleMem_actA scanCircleMem_actB) scanCircleMem_perm
+    (round_act_mem_iff (U' := 4) (n' := 2) {1} {1}
+      (act := fun z => readBitsAt 5 (3300 + z) 1 64 scanCircleMem)
+      scanCircleMem_actA fun (b : Fin 2) => by
+        rw [← Nat.add_assoc]
+        exact scanCircleMem_actB b) scanCircleMem_perm
   rw [scanCircleMem_roundMatch] at hsp
   dsimp only at hsp
   have hcong : ∀ (actF permF : ℕ → ℕ),
