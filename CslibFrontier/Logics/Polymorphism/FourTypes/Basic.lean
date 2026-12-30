@@ -56,8 +56,9 @@ Background algebraic definitions follow [Barto and Kozik][BartoKozik2012],
   `wnuSig 1` is absorption-free.
 * `Cslib.Logic.Polymorphism.IdemAlg.isSimple_of_isPolynomiallyComplete`: every polynomially
   complete idempotent algebra is simple.
-* `Cslib.Logic.Polymorphism.IdemAlg.IsSpecialWNUTerm.quotAlg`: descent of special WNU terms to
-  congruence quotients.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsSpecialWNUTerm.subtype`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsSpecialWNUTerm.quotAlg`: closure of special WNU terms under
+  subalgebras and congruence quotients.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCentralSubalg.preimage`: pullback of central subuniverses
   along algebra homomorphisms.
 * `Cslib.Logic.Polymorphism.IdemAlg.IsCentralFree.prod`,
@@ -241,6 +242,19 @@ with `ZMod p` for a prime `p` transporting `A.op (wnuOp m)` to coordinatewise su
     ∀ x : Fin m → α, e (A.op (wnuOp m) x) = ∑ i : Fin m, e (x i)
 
 /-! ### Functoriality and closure lemmas -/
+
+/-- A special WNU term restricts to every subalgebra `hS.subtypeAlg`. -/
+theorem IsSpecialWNUTerm.subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {k : ℕ} {t : sig.toLanguage.Term (Fin k)} (hw : A.IsSpecialWNUTerm t)
+    {S : Set α} (hS : A.IsSubalg S) :
+    hS.subtypeAlg.IsSpecialWNUTerm t := by
+  have heval (x y : S) (i : Fin k) :
+      (hS.subtypeAlg.eval t (Function.update (fun _ => x) i y)).val =
+        A.eval t (Function.update (fun _ => x.val) i y.val) :=
+    (hS.subtypeAlg_eval_val t _).trans
+      (congrArg (A.eval t) (Function.comp_update Subtype.val (fun _ => x) i y))
+  exact ⟨⟨hw.1.1, fun x y i j => Subtype.ext <| by rw [heval, heval, hw.1.2 x.val y.val i j]⟩,
+    fun x y i => Subtype.ext <| by rw [heval, heval, hw.2 x.val y.val i]⟩
 
 /-- A special WNU term descends to every congruence quotient `hσ.quotAlg`. -/
 theorem IsSpecialWNUTerm.quotAlg {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}

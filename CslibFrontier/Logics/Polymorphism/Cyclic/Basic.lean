@@ -94,6 +94,11 @@ theorem IsCong.quotAlg_eval_mk {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} 
 theorem isCong_id {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : A.IsCong SetRel.id :=
   ⟨⟨fun _ => rfl, Eq.symm, Eq.trans⟩, fun _ f _ hx => congrArg (A.op f) (funext hx)⟩
 
+/-- The universal relation `Set.univ` is a congruence on every idempotent algebra. -/
+theorem isCong_univ {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) :
+    A.IsCong (Set.univ : SetRel α α) :=
+  ⟨⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩, isSubalg_univ _⟩
+
 /-- When a congruence equals `SetRel.id`, `Quotient.mk` induces a bijection to the quotient. -/
 noncomputable def IsCong.equivOfEqId {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
     {θ : SetRel α α} (hθ : A.IsCong θ) (hid : θ = SetRel.id) : α ≃ Quotient hθ.setoid :=

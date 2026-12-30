@@ -236,11 +236,6 @@ end
 
 /-! ### Coordinate closure and finite meet-irreducible covers -/
 
-/-- The universal relation `Set.univ` is a congruence of every idempotent algebra. -/
-private theorem isCong_univ {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) :
-    A.IsCong (Set.univ : SetRel α α) :=
-  ⟨⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩, isSubalg_univ _⟩
-
 /-- Coordinate-`i` closure of `R ⊆ ∀ k, α k` under a binary relation `θ` on `α i`, obtained by
 specializing `relClose` to `θ` at `i` and `SetRel.id` elsewhere. -/
 private def coordClose {ι : Type u} [DecidableEq ι] {α : ι → Type v}
@@ -513,6 +508,36 @@ private theorem leftProj_eq_univ_of_simple_baf_cf {sig : AlgSig}
 
 public section
 
+/-- Relational composition `δ₁.comp δ₂` of two congruence bridges across a reflexive middle
+relation `σ₂` is a congruence bridge whenever `δ₁.comp δ₂` contains a pair whose left component
+lies outside `σ₁`. -/
+theorem IsCongBridge.comp {sig : AlgSig.{w}} {α β γ : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} {C : IdemAlg sig γ}
+    {σ₁ : SetRel α α} {σ₂ : SetRel β β} {σ₃ : SetRel γ γ}
+    (hσ₂ : ∀ b : β, (b, b) ∈ σ₂)
+    {δ₁ : SetRel (α × α) (β × β)} {δ₂ : SetRel (β × β) (γ × γ)}
+    (hδ₁ : IsCongBridge A B σ₁ σ₂ δ₁) (hδ₂ : IsCongBridge B C σ₂ σ₃ δ₂)
+    (hnontriv : ∃ a₁ a₂ c₁ c₂, ((a₁, a₂), (c₁, c₂)) ∈ δ₁.comp δ₂ ∧ (a₁, a₂) ∉ σ₁) :
+    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) where
+  isSubalg := isSubalg_comp hδ₁.isSubalg hδ₂.isSubalg
+  saturated a₁ a₂ a₁' a₂' c₁ c₂ c₁' c₂' := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ ha₁ ha₂ hc₁ hc₂ =>
+    ⟨(b₁, b₂),
+      hδ₁.saturated a₁ a₂ a₁' a₂' b₁ b₂ b₁ b₂ h1 ha₁ ha₂ (hσ₂ b₁) (hσ₂ b₂),
+      hδ₂.saturated b₁ b₂ b₁ b₂ c₁ c₂ c₁' c₂' h2 (hσ₂ b₁) (hσ₂ b₂) hc₁ hc₂⟩
+  mem_iff a₁ a₂ c₁ c₂ := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
+    (hδ₁.mem_iff a₁ a₂ b₁ b₂ h1).trans (hδ₂.mem_iff b₁ b₂ c₁ c₂ h2)
+  diag_left a :=
+    let ⟨b, hb⟩ := hδ₁.diag_left a
+    let ⟨c, hc⟩ := hδ₂.diag_left b
+    ⟨c, ⟨(b, b), hb, hc⟩⟩
+  diag_right c :=
+    let ⟨b, hb⟩ := hδ₂.diag_right c
+    let ⟨a, ha⟩ := hδ₁.diag_right b
+    ⟨a, ⟨(b, b), ha, hb⟩⟩
+  swap a₁ a₂ c₁ c₂ := fun ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
+    ⟨(b₂, b₁), hδ₁.swap a₁ a₂ b₁ b₂ h1, hδ₂.swap b₁ b₂ c₁ c₂ h2⟩
+  nontrivial := hnontriv
+
 /-- Relational composition `δ₁.comp δ₂` of two congruence bridges across a finite simple,
 binary-absorption-free, central-free, Taylor quotient `B / σ₂` is a congruence bridge. -/
 theorem IsCongBridge.comp_of_simple_binAbs_centralFree {sig : AlgSig}
@@ -526,33 +551,10 @@ theorem IsCongBridge.comp_of_simple_binAbs_centralFree {sig : AlgSig}
     (ht : hσ₂.quotAlg.HasTaylorTerm)
     {δ₁ : SetRel (α × α) (β × β)} {δ₂ : SetRel (β × β) (γ × γ)}
     (hδ₁ : IsCongBridge A B σ₁ σ₂ δ₁) (hδ₂ : IsCongBridge B C σ₂ σ₃ δ₂) :
-    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) := by
-  refine
-    { isSubalg := fun _ f x hx => ?_
-      saturated := fun a₁ a₂ a₁' a₂' c₁ c₂ c₁' c₂' ⟨⟨b₁, b₂⟩, h1, h2⟩ ha₁ ha₂ hc₁ hc₂ =>
-        ⟨(b₁, b₂),
-          hδ₁.saturated a₁ a₂ a₁' a₂' b₁ b₂ b₁ b₂ h1 ha₁ ha₂ (hσ₂.1.refl b₁) (hσ₂.1.refl b₂),
-          hδ₂.saturated b₁ b₂ b₁ b₂ c₁ c₂ c₁' c₂' h2 (hσ₂.1.refl b₁) (hσ₂.1.refl b₂) hc₁ hc₂⟩
-      mem_iff := fun a₁ a₂ c₁ c₂ ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
-        (hδ₁.mem_iff a₁ a₂ b₁ b₂ h1).trans (hδ₂.mem_iff b₁ b₂ c₁ c₂ h2)
-      diag_left := fun a =>
-        let ⟨b, hb⟩ := hδ₁.diag_left a
-        let ⟨c, hc⟩ := hδ₂.diag_left b
-        ⟨c, ⟨(b, b), hb, hc⟩⟩
-      diag_right := fun c =>
-        let ⟨b, hb⟩ := hδ₂.diag_right c
-        let ⟨a, ha⟩ := hδ₁.diag_right b
-        ⟨a, ⟨(b, b), ha, hb⟩⟩
-      swap := fun a₁ a₂ c₁ c₂ ⟨⟨b₁, b₂⟩, h1, h2⟩ =>
-        ⟨(b₂, b₁), hδ₁.swap a₁ a₂ b₁ b₂ h1, hδ₂.swap b₁ b₂ c₁ c₂ h2⟩
-      nontrivial := ?_ }
-  · choose b hb₁ hb₂ using hx
-    exact ⟨(B.prod B).op f b,
-      hδ₁.isSubalg.op_mem f (fun i => ((x i).1, b i)) hb₁,
-      hδ₂.isSubalg.op_mem f (fun i => (b i, (x i).2)) hb₂⟩
-  · obtain ⟨a₁, a₂, b₁, b₂, h1, hnot⟩ := hδ₁.nontrivial
-    obtain ⟨c₁, c₂, h2⟩ := leftProj_eq_univ_of_simple_baf_cf hσ₂ hsimp hBAF hCF ht hδ₂ b₁ b₂
-    exact ⟨a₁, a₂, c₁, c₂, ⟨(b₁, b₂), h1, h2⟩, hnot⟩
+    IsCongBridge A C σ₁ σ₃ (δ₁.comp δ₂) :=
+  let ⟨a₁, a₂, b₁, b₂, h1, hnot⟩ := hδ₁.nontrivial
+  let ⟨c₁, c₂, h2⟩ := leftProj_eq_univ_of_simple_baf_cf hσ₂ hsimp hBAF hCF ht hδ₂ b₁ b₂
+  hδ₁.comp hσ₂.1.refl hδ₂ ⟨a₁, a₂, c₁, c₂, ⟨(b₁, b₂), h1, h2⟩, hnot⟩
 
 end
 
