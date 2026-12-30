@@ -33,6 +33,7 @@ sampled at rate `r`.
   at least `r / M`.
 * `Cslib.distMul_mul_left`: scaling both arguments scales the distance by `|c|`.
 * `Cslib.distMul_neg`: the distance of `-x` is the distance of `x`.
+* `Cslib.abs_round_sub_le_of_abs_sub_le`: integer-threshold Lipschitz bound for `round`.
 -/
 
 public section
@@ -128,5 +129,30 @@ theorem distMul_neg : distMul (-x) r = distMul x r := by
     push_cast
     ring
   exact le_antisymm (key x) (by simpa using key (-x))
+
+/-- Rounding satisfies an integer-threshold Lipschitz bound: if `|x - y| ≤ K` for a natural number
+`K`, then `|((round x - round y : ℤ) : α)| ≤ K`. -/
+theorem abs_round_sub_le_of_abs_sub_le {K : ℕ} (h : |x - y| ≤ K) :
+    |((round x - round y : ℤ) : α)| ≤ K := by
+  have h1 : y - (K : α) ≤ x := by linarith [(abs_le.mp h).1]
+  have h2 : x ≤ y + (K : α) := by linarith [(abs_le.mp h).2]
+  have hle : round y - (K : ℤ) ≤ round x := by
+    have hfloor : ⌊y - (K : α) + 1 / 2⌋ ≤ ⌊x + 1 / 2⌋ := Int.floor_mono (by linarith)
+    have hrew : y - (K : α) + 1 / 2 = (y + 1 / 2) - ((K : ℤ) : α) := by
+      push_cast
+      ring
+    rw [hrew, Int.floor_sub_intCast] at hfloor
+    simpa only [round_eq] using hfloor
+  have hge : round x ≤ round y + (K : ℤ) := by
+    have hfloor : ⌊x + 1 / 2⌋ ≤ ⌊y + (K : α) + 1 / 2⌋ := Int.floor_mono (by linarith)
+    have hrew : y + (K : α) + 1 / 2 = (y + 1 / 2) + ((K : ℤ) : α) := by
+      push_cast
+      ring
+    rw [hrew, Int.floor_add_intCast] at hfloor
+    simpa only [round_eq] using hfloor
+  rw [abs_le]
+  constructor
+  · exact_mod_cast (by omega : -(K : ℤ) ≤ round x - round y)
+  · exact_mod_cast (by omega : round x - round y ≤ (K : ℤ))
 
 end Cslib

@@ -14266,6 +14266,15 @@ Justin Thaler.
 *Proofs, Arguments, and Zero-Knowledge*.
 Foundations and Trends in Privacy and Security 4(2–4), 117–660, 2022. https://doi.org/10.1561/3300000030 . Later author manuscript consulted: https://people.cs.georgetown.edu/jthaler/ProofsArgsAndZK.pdf , dated 18 July 2023, §§4.1, 4.6.
 
+<a id="thalerullmanvadhan2012"></a>
+## thalerullmanvadhan2012
+
+Justin Thaler, Jonathan Ullman, and Salil Vadhan.
+"Faster Algorithms for Privately Releasing Marginals."
+*Automata, Languages, and Programming — ICALP 2012*, LNCS 7391, 810–821, Springer, 2012; full version arXiv:1205.1758v3 (March 17, 2014), https://arxiv.org/abs/1205.1758v3 (bibliography key `ThalerUllmanVadhan2012`).
+Checked firsthand on 2026-12-29 against arXiv:1205.1758v3 PDF (SHA-256 `4b1750dbdd30ea8632afe4664232c24ee7922b6355642ae1de6e80db4126daa5`): Theorem 1.1 (p. 2), Lemma 2.3 (p. 6), Theorem 3.1 (pp. 7–9), Fact 4.2 (p. 10), and Lemma 4.3 (pp. 10–11) state the low-degree Chebyshev polynomial approximation of monotone `k`-way disjunctions, its extension via literal doubling to non-monotone `k`-way marginals, and the `ε`-DP Laplace perturbation of polynomial coefficients with running time `|D| · d^{C √k log(1/α)}` and database size `|D| ≥ d^{C √k log(1/α)} / ε`.
+[ChebyshevMarginals.lean](../CslibFrontier/Privacy/DifferentialPrivacy/ChebyshevMarginals.lean) is an independent finite-sample information-theoretic `PMF` formalization (`original := true`, `sources := []`) using grid-quantized `discreteLaplace` noise, square-free multilinear monomials, an exact degree-`t` cap `1 - ∏_{r=1}^t (1 - X / r)`, `ℓ₁` coefficient norm `≤ 2 ^ (4 * s)`, and `log (4 / α)` in place of `log (1 / α)` without a runtime or finite-coin sampling model (leaving the computational-efficiency claims of Theorems 1.1 and 3.1, Fact 4.2, and Lemma 4.3 open).
+
 <a id="thorup13"></a>
 ## thorup13
 
@@ -14511,6 +14520,7 @@ Statement-level notes for `Multiparty.lean`: protocols are synchronous fixed-rou
 Vadhan attributes Definition 9.1 to Beimel–Nissim–Omri (2008) and Theorem 9.3 to Chan–Shi–Song (2012), neither of which was inspected directly here.
 Section 4.2 Theorem 4.3 and Claim 4.4 (printed pp. 29–32 / PDF pp. 30–33; originally due to Hardt and Rothblum, FOCS 2010, whose proceedings PDF was not inspected directly) were verified firsthand on 2026-12-23 UTC against the same August 9, 2016 tutorial manuscript PDF (SHA-256 `f5faee4d46634b9b9ca6c7c655f773ce428fc393ed485d53e4dabfd96da5b692`).
 Statement-level differences for `PrivateMultiplicativeWeights.lean`: the mechanism uses discrete `PMF` kernels with `discreteLaplace` noise and grid-discretized noisy answers (`noisyGridQuery` at resolution `k = ⌊16 / (α n)⌋₊ + 1`) instead of continuous `Lap` noise on `ℝ`, proves explicit non-asymptotic bounds with natural logarithms (`Real.log`), constant `34` with `ln (1 / δ) + ε / 8` for all `ε > 0`, `0 < δ ≤ 1`, `β > 0` (`pmwError`), and constant `41` with `ln (1 / δ)` whenever `ε ≤ 8 · ln (1 / δ)` (`pmwError_le_standard`, `pmwQueryFamily_accuracy_standard`), generalizes `{0, 1}` counting queries to `[0, 1]`-valued linear queries with exact prefix-causality on fixed query sequences (`pmwMechanism_map_take`, `pmwTuned_map_take`) rather than an adaptive query-choosing adversary, obtains the explicit formal constant `15 / 512 · α²` for Claim 4.4's `Ω(α²)` KL-potential drop via Hoeffding's lemma (`Probability.PMF.log_sum_mul_exp_le`), bounds bad-transcript probability in `pmwTranscript_not_good_le` using the `3 · |qs|` factor for accuracy-affecting noise draws (rather than total draws of the modeled computation, since e.g. on empty `qs` with `T = 1`, `aboveThreshold` still binds a threshold draw before returning `none` with certainty and failure bound `0`), and does not model `poly(n, |X|)` runtime or sampling cost.
+Section 7.3 Theorem 7.5 and Fact 7.6 (printed pp. 60–62 / PDF pp. 61–63) were verified firsthand on 2026-12-29 against the August 9, 2016 tutorial manuscript PDF (SHA-256 `f5faee4d46634b9b9ca6c7c655f773ce428fc393ed485d53e4dabfd96da5b692`); `ChebyshevMarginals.lean` is an independent finite-sample information-theoretic `PMF` formulation (`original := true`, `sources := []`) using grid-quantized `discreteLaplace` noise, square-free multilinear monomials, an exact degree-`t` fallback, `ℓ₁` coefficient norm `≤ 2 ^ (4 * s)` (weaker than Fact 7.6's stated per-coefficient `2 ^ s`), and `log (4 / α)` in place of `log (1 / α)` without a runtime or Boolean-circuit model (leaving Theorem 7.5's `poly(n)` runtime and Fact 7.6's `poly(t, log(1/α))` construction time open).
 
 <a id="valiant1976"></a>
 ## valiant1976

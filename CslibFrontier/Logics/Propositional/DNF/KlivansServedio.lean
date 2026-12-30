@@ -72,7 +72,7 @@ public section
 namespace Cslib.BitString
 
 open Finset Logic.PL Polynomial Polynomial.Chebyshev
-open Cslib.ForMathlib.Polynomial.Chebyshev (one_add_sq_mul_le_eval_T)
+open Cslib.ForMathlib.Polynomial.Chebyshev (two_pow_le_eval_T_mul_sqrt)
 open scoped BigOperators
 
 variable {ι : Type*}
@@ -171,27 +171,6 @@ theorem isPTF_of_update {d₁ d₂ : ℕ} {f : (ι → Bool) → Bool} (i : ι) 
 end Branching
 
 /-! ### Chebyshev amplification for bounded-width DNFs and CNFs -/
-
-/-- For `y ≥ 2`, the Chebyshev polynomial `T_t` grows at least as fast as `2 ^ t`. -/
-private theorem two_pow_le_eval_T (t : ℕ) {y : ℝ} (hy : 2 ≤ y) :
-    (2 : ℝ) ^ t ≤ (T ℝ t).eval y := by
-  suffices h : ∀ k : ℕ,
-      (2 : ℝ) ^ k ≤ (T ℝ k).eval y ∧ 2 * (T ℝ k).eval y ≤ (T ℝ (k + 1 : ℕ)).eval y from (h t).1
-  intro k
-  induction k with
-  | zero => simp [hy]
-  | succ k ih =>
-    obtain ⟨h₁, h₂⟩ := ih
-    have hpow : (2 : ℝ) ^ (k + 1) ≤ (T ℝ (k + 1 : ℕ)).eval y := by
-      rw [pow_succ']
-      linarith
-    refine ⟨hpow, ?_⟩
-    have hrec : (T ℝ (k + 2 : ℕ)).eval y =
-        2 * y * (T ℝ (k + 1 : ℕ)).eval y - (T ℝ k).eval y := by
-      rw [show ((k + 2 : ℕ) : ℤ) = (k : ℤ) + 2 by omega, T_add_two]
-      simp [show ((k + 1 : ℕ) : ℤ) = (k : ℤ) + 1 by omega]
-    have hpos : 0 ≤ (T ℝ (k + 1 : ℕ)).eval y := (by positivity : (0 : ℝ) ≤ 2 ^ (k + 1)).trans hpow
-    nlinarith
 
 /-- The number of literals of `t` falsified by `x`, viewed as a degree-`1` real function on the
 cube. -/
@@ -301,18 +280,10 @@ private theorem isPTF_dnf_of_width_ge_two {k : ℕ} {φ : DNF ι} (hk2 : 2 ≤ k
       simp only [aff, termViolations_eq_zero_of_eval htt, mul_zero, sub_zero]
       field_simp
       ring
-    have hkm : (k : ℝ) < (m : ℝ) ^ 2 := by
-      exact_mod_cast (by simpa only [pow_two] using Nat.lt_succ_sqrt k : k < m ^ 2)
-    have hTm : (2 : ℝ) ≤ (T ℝ m).eval (1 + 2 / ((k : ℝ) - 1)) := by
-      have h1 := one_add_sq_mul_le_eval_T m (μ := 2 / ((k : ℝ) - 1)) (by positivity)
-      have h2 : (1 : ℝ) ≤ (m : ℝ) ^ 2 * (2 / ((k : ℝ) - 1)) := by
-        rw [mul_div_assoc', le_div_iff₀ hksub]
-        nlinarith
-      linarith
     have h2u : 2 * (φ.length : ℝ) ≤ (2 : ℝ) ^ u := by
       exact_mod_cast (Nat.lt_pow_succ_log_self one_lt_two (2 * φ.length)).le
-    rw [haff0, Nat.cast_mul, mul_comm (m : ℤ), T_mul, eval_comp]
-    exact h2u.trans (two_pow_le_eval_T u hTm)
+    rw [haff0]
+    exact h2u.trans (two_pow_le_eval_T_mul_sqrt hk2 u)
 
 /-- **Chebyshev PTF upper bound for narrow DNFs** [KlivansServedio2004]: every `s`-term
 `k`-DNF is a polynomial threshold function of degree at most `(⌊√k⌋ + 1) · (⌊log₂(2s)⌋ + 1)`. -/
