@@ -186,6 +186,26 @@ structure DiagonalRecordBounds {K D : Type} [Fintype D] (T : BlockTables K D)
         (diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W) q wc
           hdrBound + unionLengthBound T T.fieldGrowth depth W) ≤ (wc + 1) * n
 
+namespace DiagonalRecordBounds
+
+variable {K D : Type} [Fintype D] {T : BlockTables K D} {C n wc m depth h W hdrBound : ℕ}
+
+/-- The input width has at most `m.log2 + 1` bits, since `W < (T.fieldGrowth + 1) ^ depth * (W + 1)
+≤ m`. -/
+theorem size (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    W.size ≤ m.log2 + 1 :=
+  Nat.size_le.mpr (((Nat.lt_succ_self W).trans_le ((Nat.le_mul_of_pos_left _
+    (Nat.pow_pos (Nat.succ_pos _))).trans records.width)).trans Nat.lt_log2_self)
+
+/-- The directory words have at most `m.log2 + 1` bits: their width
+`Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)` is at most the bits of the propagated width. -/
+theorem directory (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1) ≤ m.log2 + 1 :=
+  (Nat.clog_le_iff_le_pow Nat.one_lt_two).mpr (Nat.succ_le_of_lt (((Nat.mul_le_mul_right _
+    (Nat.pow_le_pow_left (Nat.le_succ _) depth)).trans records.width).trans_lt Nat.lt_log2_self))
+
+end DiagonalRecordBounds
+
 /-! ### Structural growth -/
 
 /-- The base of the structural bounds: the largest of `BlockTables.growthBase`, the field growth
