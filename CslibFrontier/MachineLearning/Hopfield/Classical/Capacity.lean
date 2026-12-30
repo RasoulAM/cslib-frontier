@@ -14,10 +14,9 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.InformationTheory.Hamming
 import CslibFrontier.Foundations.Data.BitString.Sign.BigOperators
 import CslibFrontier.Foundations.Data.Finset.Expect
+import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
 import CslibFrontier.Probability.BitString.Rademacher.Tail
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -95,60 +94,6 @@ theorem crosstalk_def {m N : ℕ} (s : Bool) (τ : Fin N → Bool) (i : Fin N)
     crosstalk s τ i η = ∑ ν : Fin m, (-signVal s * signVal (η ν i)) *
       ∑ j ∈ Finset.univ.erase i, signVal (η ν j) * signVal (τ j) := by
   rw [crosstalk]
-
-/-! ### Finite uniform-expectation helpers -/
-
-private theorem expect_indicator_nonneg {α : Type*} [Fintype α] (P : α → Prop)
-    [DecidablePred P] :
-    0 ≤ 𝔼 x : α, if P x then (1 : ℝ) else 0 :=
-  Finset.expect_nonneg fun x _ => by split_ifs <;> norm_num
-
-private theorem expect_indicator_mono {α : Type*} [Fintype α] {P Q : α → Prop}
-    [DecidablePred P] [DecidablePred Q] (h : ∀ x, P x → Q x) :
-    (𝔼 x : α, if P x then (1 : ℝ) else 0) ≤ 𝔼 x : α, if Q x then (1 : ℝ) else 0 :=
-  Finset.expect_le_expect fun x _ => by
-    by_cases hp : P x
-    · simp [hp, h x hp]
-    · simp only [hp, ↓reduceIte]
-      split_ifs <;> norm_num
-
-private theorem expect_indicator_exists_le {α ι : Type*} [Fintype α] [Fintype ι]
-    (P : ι → α → Prop) [∀ i, DecidablePred (P i)] [DecidablePred fun x => ∃ i, P i x] :
-    (𝔼 x : α, if ∃ i, P i x then (1 : ℝ) else 0) ≤
-      ∑ i : ι, 𝔼 x : α, if P i x then (1 : ℝ) else 0 := by
-  rw [← Finset.expect_sum_comm]
-  refine Finset.expect_le_expect fun x _ => ?_
-  by_cases h : ∃ i, P i x
-  · obtain ⟨i₀, hi₀⟩ := h
-    rw [ite_eq_left ⟨i₀, hi₀⟩]
-    calc (1 : ℝ) = if P i₀ x then 1 else 0 := by rw [ite_eq_left hi₀]
-      _ ≤ ∑ i : ι, if P i x then (1 : ℝ) else 0 :=
-        Finset.single_le_sum (f := fun i => if P i x then (1 : ℝ) else 0)
-          (fun i _ => by split_ifs <;> norm_num) (Finset.mem_univ i₀)
-  · rw [ite_eq_right h]
-    exact Finset.sum_nonneg fun i _ => by split_ifs <;> norm_num
-
-private theorem expect_insertNth_le {m N : ℕ} (μ : Fin (m + 1))
-    (P : (Fin (m + 1) → Fin N → Bool) → Prop) [DecidablePred P]
-    {B : ℝ} (hB : ∀ x : Fin N → Bool,
-      (𝔼 η : Fin m → Fin N → Bool, if P (μ.insertNth x η) then (1 : ℝ) else 0) ≤ B) :
-    (𝔼 ξ : Fin (m + 1) → Fin N → Bool, if P ξ then (1 : ℝ) else 0) ≤ B := by
-  let e : ((Fin N → Bool) × (Fin m → Fin N → Bool)) ≃ (Fin (m + 1) → Fin N → Bool) :=
-    { toFun := fun p => μ.insertNth p.1 p.2
-      invFun := fun ξ => (ξ μ, fun j => ξ (μ.succAbove j))
-      left_inv := fun ⟨x, η⟩ => by ext <;> simp
-      right_inv := fun ξ => by
-        funext ν
-        refine Fin.succAboveCases μ ?_ ?_ ν <;> simp }
-  have h1 : (𝔼 ξ : Fin (m + 1) → Fin N → Bool, if P ξ then (1 : ℝ) else 0) =
-      𝔼 p : (Fin N → Bool) × (Fin m → Fin N → Bool),
-        if P (μ.insertNth p.1 p.2) then (1 : ℝ) else 0 :=
-    (Fintype.expect_equiv e _ _ (fun _ => rfl)).symm
-  rw [h1, Fintype.expect_prod_type]
-  calc (𝔼 x : Fin N → Bool, 𝔼 η : Fin m → Fin N → Bool,
-          if P (μ.insertNth x η) then (1 : ℝ) else 0)
-      ≤ 𝔼 _x : Fin N → Bool, B := Finset.expect_le_expect fun x _ => hB x
-    _ = B := Finset.expect_const Finset.univ_nonempty _
 
 /-! ### Crosstalk sub-Gaussian tail and signal-plus-crosstalk decompositions -/
 
@@ -296,8 +241,11 @@ theorem mprv_neuron_error_prob_le {M N : ℕ} (hM : 2 ≤ M) (hN : 2 ≤ N)
       Real.exp (-(t ^ 2) / (2 * (((M - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)))) := by
   obtain ⟨m, rfl⟩ : ∃ m, M = m + 1 := ⟨M - 1, by omega⟩
   have hm : 0 < m := by omega
-  refine expect_insertNth_le μ _ fun x => ?_
-  refine (expect_indicator_mono ?_).trans (expect_crosstalk_ge_le hm hN (x i) (g x) i ht)
+  rw [Cslib.ForMathlib.Fin.expect_univ_insertNth μ]
+  refine (Finset.expect_le_expect fun x _ => ?_).trans_eq
+    (Finset.expect_const Finset.univ_nonempty _)
+  refine (Cslib.ForMathlib.Fintype.expect_boole_mono ?_).trans
+    (expect_crosstalk_ge_le hm hN (x i) (g x) i ht)
   intro η hη
   simp only [Fin.insertNth_apply_same] at hη
   have hle : signVal (x i) *
@@ -326,7 +274,7 @@ theorem mprv_single_stability_prob_le {M N : ℕ} (hM : 2 ≤ M)
           (ξ μ) i ≠ ξ μ i then (1 : ℝ) else 0) ≤
       (N : ℝ) * Real.exp (-((N - 1 : ℕ) : ℝ) / (2 * ((M - 1 : ℕ) : ℝ))) := by
   by_cases hN : 2 ≤ N
-  · refine (expect_indicator_exists_le _).trans ?_
+  · refine (Cslib.ForMathlib.Fintype.expect_boole_exists_le _).trans ?_
     have hN1 : (0 : ℝ) < ((N - 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
     have hM1 : (0 : ℝ) < ((M - 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
     have hterm (i : Fin N) :
@@ -341,7 +289,7 @@ theorem mprv_single_stability_prob_le {M N : ℕ} (hM : 2 ≤ M)
           rw [Nat.cast_sub (by omega : 1 ≤ N), Nat.cast_one]
         cases withDiag <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> linarith
       · congr 1
-        field_simp [hN1.ne', hM1.ne']
+        rw [sq, ← mul_assoc, neg_div, neg_div, mul_div_mul_right _ _ hN1.ne']
     calc ∑ i : Fin N, _ ≤ ∑ _i : Fin N,
             Real.exp (-((N - 1 : ℕ) : ℝ) / (2 * ((M - 1 : ℕ) : ℝ))) :=
           Finset.sum_le_sum fun i _ => hterm i
@@ -363,7 +311,7 @@ theorem mprv_all_stability_prob_le {M N : ℕ} (hM : 2 ≤ M) (withDiag : Bool) 
           syncStep (if withDiag then hebbianCoupling ξ else hebbianZeroDiag ξ) 0
             (ξ μ) i ≠ ξ μ i then (1 : ℝ) else 0) ≤
       (M : ℝ) * (N : ℝ) * Real.exp (-((N - 1 : ℕ) : ℝ) / (2 * ((M - 1 : ℕ) : ℝ))) := by
-  refine (expect_indicator_exists_le _).trans ?_
+  refine (Cslib.ForMathlib.Fintype.expect_boole_exists_le _).trans ?_
   calc ∑ μ : Fin M, _ ≤ ∑ _μ : Fin M,
           (N : ℝ) * Real.exp (-((N - 1 : ℕ) : ℝ) / (2 * ((M - 1 : ℕ) : ℝ))) :=
         Finset.sum_le_sum fun μ _ => mprv_single_stability_prob_le hM withDiag μ
@@ -378,7 +326,7 @@ private theorem single_pattern_syncStep_eq {N : ℕ} (withDiag : Bool)
     syncStep (if withDiag then hebbianCoupling ξ else hebbianZeroDiag ξ) 0 τ i = ξ 0 i := by
   have hξeq : ξ = (0 : Fin 1).insertNth (ξ 0) Fin.elim0 := by
     funext ν j
-    fin_cases ν
+    rw [Subsingleton.elim ν 0]
     simp
   rw [syncStep_apply, updateAt_def]
   refine signRound_eq_of_mul_pos ?_
@@ -453,7 +401,7 @@ theorem mprv_single_recovery_prob_le {M N : ℕ} (withDiag : Bool)
     have hρN : 0 ≤ ρ * (N : ℝ) := (Nat.cast_nonneg _).trans (hg (fun _ => false))
     have hMN : M < N := Nat.cast_lt.mp (by linarith : (M : ℝ) < (N : ℝ))
     have hN : 2 ≤ N := by omega
-    refine (expect_indicator_exists_le _).trans ?_
+    refine (Cslib.ForMathlib.Fintype.expect_boole_exists_le _).trans ?_
     calc ∑ i : Fin N, _ ≤ ∑ _i : Fin N,
             Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M : ℝ)) ^ 2) /
               (2 * (((M - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)))) :=
@@ -474,7 +422,7 @@ theorem mprv_all_recovery_prob_le {M N : ℕ} (withDiag : Bool)
       if M ≤ 1 then 0
       else (M : ℝ) * (N : ℝ) * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M : ℝ)) ^ 2) /
         (2 * (((M - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)))) := by
-  refine (expect_indicator_exists_le _).trans ?_
+  refine (Cslib.ForMathlib.Fintype.expect_boole_exists_le _).trans ?_
   calc ∑ μ : Fin M, _ ≤ ∑ _μ : Fin M,
           (if M ≤ 1 then (0 : ℝ)
            else (N : ℝ) * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M : ℝ)) ^ 2) /
@@ -506,80 +454,109 @@ private theorem mprv_exponent_eventually_ge {C ρ κ : ℝ} (hC : 0 < C) (hρ1 :
           ((1 - 2 * ρ) * (N : ℝ) - (M N : ℝ)) ^ 2 /
             (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)))) := by
   set s : ℝ := 1 - 2 * ρ
-  have hs : 0 < s := by
-    dsimp only [s]
-    linarith
+  have hs : 0 < s := by linarith
   have h2Cκ_nn : 0 ≤ 2 * C * κ := by positivity
   have h2Cκ : 2 * C * κ < 1 := by
     rwa [lt_div_iff₀ (by positivity : 0 < 2 * C), mul_comm] at hκ
-  set δ : ℝ := (1 - Real.sqrt (2 * C * κ)) / 2
+  set δ : ℝ := (1 - Real.sqrt (2 * C * κ)) / 2 with hδ_def
   have hsr_lt : Real.sqrt (2 * C * κ) < 1 := by
     rw [← Real.sqrt_one]
     exact Real.sqrt_lt_sqrt h2Cκ_nn h2Cκ
-  have hδ_pos : 0 < δ := by
-    dsimp only [δ]
-    linarith
-  have h1δ_pos : 0 < 1 - δ := by
-    dsimp only [δ]
-    linarith [Real.sqrt_nonneg (2 * C * κ)]
+  have hδ_pos : 0 < δ := by linarith [hδ_def]
+  have h1δ_pos : 0 < 1 - δ := by linarith [hδ_def, Real.sqrt_nonneg (2 * C * κ)]
   have h1δ_sq : 2 * C * κ ≤ (1 - δ) ^ 2 := by
-    have hge : Real.sqrt (2 * C * κ) ≤ 1 - δ := by
-      dsimp only [δ]
-      linarith
     calc 2 * C * κ = (Real.sqrt (2 * C * κ)) ^ 2 := (Real.sq_sqrt h2Cκ_nn).symm
-      _ ≤ (1 - δ) ^ 2 := pow_le_pow_left₀ (Real.sqrt_nonneg _) hge 2
+      _ ≤ (1 - δ) ^ 2 := pow_le_pow_left₀ (Real.sqrt_nonneg _) (by linarith [hδ_def]) 2
   have hlog_big : ∀ᶠ N : ℕ in atTop,
       max 1 (max (C * s ^ 2) (C * s / δ)) ≤ Real.log (N : ℝ) :=
     tendsto_log_natCast_atTop.eventually (eventually_ge_atTop _)
   filter_upwards [eventually_ge_atTop 2, hM, hlog_big] with N hN2 hMN hlog
-  have hlog1 : 1 ≤ Real.log (N : ℝ) := (le_max_left _ _).trans hlog
-  have hlog_pos : 0 < Real.log (N : ℝ) := by linarith
+  have hlog_pos : 0 < Real.log (N : ℝ) := lt_of_lt_of_le zero_lt_one ((le_max_left _ _).trans hlog)
   have hlog_cs2 : C * s ^ 2 ≤ Real.log (N : ℝ) :=
     (le_max_left _ _).trans ((le_max_right _ _).trans hlog)
   have hlog_csd : C * s / δ ≤ Real.log (N : ℝ) :=
     (le_max_right _ _).trans ((le_max_right _ _).trans hlog)
   have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (by omega)
-  have hM_le_N : (M N : ℝ) ≤ (N : ℝ) := by
-    refine hMN.trans ?_
-    rw [div_le_iff₀ hlog_pos]
-    nlinarith
+  have hM_le_N : (M N : ℝ) ≤ (N : ℝ) := hMN.trans ((div_le_iff₀ hlog_pos).mpr (by nlinarith))
   have hM_le_δsN : (M N : ℝ) ≤ δ * s * (N : ℝ) := by
-    refine hMN.trans ?_
-    rw [div_le_iff₀ hlog_pos]
+    refine hMN.trans ((div_le_iff₀ hlog_pos).mpr ?_)
     have hcs : C * s ≤ δ * Real.log (N : ℝ) := by
       have := (div_le_iff₀ hδ_pos).mp hlog_csd
       linarith
-    calc C * s ^ 2 * (N : ℝ) = (C * s) * (s * (N : ℝ)) := by ring
-      _ ≤ (δ * Real.log (N : ℝ)) * (s * (N : ℝ)) :=
-          mul_le_mul_of_nonneg_right hcs (mul_nonneg hs.le hNpos.le)
-      _ = δ * s * (N : ℝ) * Real.log (N : ℝ) := by ring
+    nlinarith [mul_nonneg hs.le hNpos.le]
   have hsig_ge : (1 - δ) * s * (N : ℝ) ≤ s * (N : ℝ) - (M N : ℝ) := by linarith
-  have hsig_pos : 0 < s * (N : ℝ) - (M N : ℝ) := by
-    have : 0 < (1 - δ) * s * (N : ℝ) := by positivity
-    linarith
-  refine ⟨hN2, hM_le_N, hsig_pos, fun hM2 => ?_⟩
+  refine ⟨hN2, hM_le_N, by nlinarith [mul_pos (mul_pos h1δ_pos hs) hNpos], fun hM2 => ?_⟩
   have hM1_pos : (0 : ℝ) < ((M N - 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
   have hN1_pos : (0 : ℝ) < ((N - 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hM1_le : ((M N - 1 : ℕ) : ℝ) ≤ (M N : ℝ) := by exact_mod_cast Nat.sub_le (M N) 1
-  have hN1_le : ((N - 1 : ℕ) : ℝ) ≤ (N : ℝ) := by exact_mod_cast Nat.sub_le N 1
-  have hden_pos : 0 < 2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)) := by positivity
   have hden_le : 2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)) ≤
       2 * (C * s ^ 2 * (N : ℝ) / Real.log (N : ℝ)) * (N : ℝ) := by
-    have h1 := hM1_le.trans hMN
+    have h1 : ((M N - 1 : ℕ) : ℝ) ≤ C * s ^ 2 * (N : ℝ) / Real.log (N : ℝ) :=
+      (Nat.cast_le.mpr (Nat.sub_le _ _)).trans hMN
+    have h2 : ((N - 1 : ℕ) : ℝ) ≤ (N : ℝ) := Nat.cast_le.mpr (Nat.sub_le _ _)
     nlinarith
-  rw [le_div_iff₀ hden_pos]
-  have hnum_ge : (1 - δ) ^ 2 * s ^ 2 * (N : ℝ) ^ 2 ≤ (s * (N : ℝ) - (M N : ℝ)) ^ 2 := by
-    calc (1 - δ) ^ 2 * s ^ 2 * (N : ℝ) ^ 2
-        = ((1 - δ) * s * (N : ℝ)) ^ 2 := by ring
-      _ ≤ (s * (N : ℝ) - (M N : ℝ)) ^ 2 := pow_le_pow_left₀ (by positivity) hsig_ge 2
+  rw [le_div_iff₀ (by positivity)]
   calc κ * Real.log (N : ℝ) * (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ)))
-      ≤ κ * Real.log (N : ℝ) * (2 * (C * s ^ 2 * (N : ℝ) / Real.log (N : ℝ)) * (N : ℝ)) :=
-        mul_le_mul_of_nonneg_left hden_le (mul_nonneg hκ0 hlog_pos.le)
-    _ = (2 * C * κ) * s ^ 2 * (N : ℝ) ^ 2 := by field_simp [hlog_pos.ne']
-    _ ≤ (1 - δ) ^ 2 * s ^ 2 * (N : ℝ) ^ 2 :=
-        mul_le_mul_of_nonneg_right
-          (mul_le_mul_of_nonneg_right h1δ_sq (sq_nonneg s)) (sq_nonneg (N : ℝ))
-    _ ≤ (s * (N : ℝ) - (M N : ℝ)) ^ 2 := hnum_ge
+      ≤ κ * Real.log (N : ℝ) * (2 * (C * s ^ 2 * (N : ℝ) / Real.log (N : ℝ)) * (N : ℝ)) := by
+        gcongr
+    _ = (2 * C * κ) * s ^ 2 * (N : ℝ) ^ 2 := by
+        rw [show κ * Real.log (N : ℝ) * (2 * (C * s ^ 2 * (N : ℝ) / Real.log (N : ℝ)) * (N : ℝ)) =
+            (2 * C * κ) * s ^ 2 * (N : ℝ) ^ 2 * (Real.log (N : ℝ) / Real.log (N : ℝ)) by ring,
+          div_self hlog_pos.ne', mul_one]
+    _ ≤ ((1 - δ) * s * (N : ℝ)) ^ 2 := by
+        rw [mul_pow, mul_pow]
+        gcongr
+    _ ≤ (s * (N : ℝ) - (M N : ℝ)) ^ 2 := pow_le_pow_left₀ (by positivity) hsig_ge 2
+
+private theorem mprv_recovery_tendsto_zero_aux {k : ℕ} (hk : 1 ≤ k) {C ρ : ℝ}
+    (hC : C < 1 / (2 * (k : ℝ))) (hρ1 : ρ < 1 / 2) {M : ℕ → ℕ}
+    (hM : ∀ᶠ N in atTop, (M N : ℝ) ≤ C * (1 - 2 * ρ) ^ 2 * (N : ℝ) / Real.log (N : ℝ))
+    {f : ℕ → ℝ} (hf0 : ∀ N, 0 ≤ f N)
+    (hfb : ∀ N, 2 ≤ N → (M N : ℝ) ≤ (N : ℝ) → 0 < (1 - 2 * ρ) * (N : ℝ) - (M N : ℝ) →
+      f N ≤ if M N ≤ 1 then 0
+        else (N : ℝ) ^ k * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M N : ℝ)) ^ 2) /
+          (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ))))) :
+    Tendsto f atTop (𝓝 0) := by
+  have hkpos : (0 : ℝ) < (k : ℝ) := Nat.cast_pos.mpr hk
+  set C' : ℝ := max C (1 / (4 * (k : ℝ)))
+  have hC'0 : 0 < C' := lt_of_lt_of_le (by positivity) (le_max_right _ _)
+  have hC'lt : C' < 1 / (2 * (k : ℝ)) :=
+    max_lt hC (div_lt_div_of_pos_left one_pos (by positivity) (by linarith))
+  have hM' : ∀ᶠ N in atTop, (M N : ℝ) ≤ C' * (1 - 2 * ρ) ^ 2 * (N : ℝ) / Real.log (N : ℝ) := by
+    filter_upwards [eventually_ge_atTop 2, hM] with N hN2 hMN
+    have hlog : 0 < Real.log (N : ℝ) := Real.log_pos (by exact_mod_cast (by omega : 1 < N))
+    refine hMN.trans (div_le_div_of_nonneg_right ?_ hlog.le)
+    exact mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg _)) (Nat.cast_nonneg N)
+  have hk_lt : (k : ℝ) < 1 / (2 * C') := by
+    rw [lt_div_iff₀ (by positivity)]
+    have := (lt_div_iff₀ (by positivity)).mp hC'lt
+    linarith
+  set κ : ℝ := ((k : ℝ) + 1 / (2 * C')) / 2
+  have hκ_gt : (k : ℝ) < κ := by dsimp only [κ]; linarith
+  have hκ_lt : κ < 1 / (2 * C') := by dsimp only [κ]; linarith
+  refine squeeze_zero' (Eventually.of_forall hf0) ?_
+    (tendsto_exp_neg_mul_log_natCast (sub_pos.mpr hκ_gt))
+  filter_upwards [mprv_exponent_eventually_ge hC'0 hρ1 (by linarith) hκ_lt hM'] with
+    N ⟨hN2, hMN, hsig, hexp⟩
+  refine (hfb N hN2 hMN hsig).trans ?_
+  by_cases hMle : M N ≤ 1
+  · simp only [hMle, ↓reduceIte]
+    exact (Real.exp_pos _).le
+  · simp only [hMle, ↓reduceIte]
+    have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (by omega)
+    have hle := hexp (by omega)
+    calc (N : ℝ) ^ k * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M N : ℝ)) ^ 2) /
+            (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ))))
+        ≤ (N : ℝ) ^ k * Real.exp (-(κ * Real.log (N : ℝ))) := by
+          refine mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) (by positivity)
+          rw [neg_div]
+          linarith
+      _ = Real.exp (-(κ - (k : ℝ)) * Real.log (N : ℝ)) := by
+          have hNk : (N : ℝ) ^ k = Real.exp ((k : ℝ) * Real.log (N : ℝ)) := by
+            rw [Real.exp_natCast_mul, Real.exp_log hNpos]
+          rw [hNk, ← Real.exp_add]
+          congr 1
+          ring
 
 /-- **MPRV (1987) single-pattern one-step error correction (`C < 1/2`, [McEliece1987]):** for
 `ρ < 1/2`, `C < 1/2`, `M(N) ≤ C (1 - 2ρ)² N / log N` eventually, any pattern index
@@ -595,48 +572,11 @@ theorem mprv_single_recovery_tendsto_zero {C ρ : ℝ} (hC : C < 1 / 2)
     Tendsto (fun N : ℕ =>
       𝔼 ξ : Fin (M N) → Fin N → Bool,
         if ∃ i : Fin N, syncStep (if withDiag then hebbianCoupling ξ else hebbianZeroDiag ξ) 0
-            (g N (ξ (μ N))) i ≠ ξ (μ N) i then (1 : ℝ) else 0) atTop (𝓝 0) := by
-  set C' : ℝ := max C (1 / 4)
-  have hC'0 : 0 < C' := lt_of_lt_of_le (by norm_num) (le_max_right _ _)
-  have hC'lt : C' < 1 / 2 := max_lt hC (by norm_num)
-  have hM' : ∀ᶠ N in atTop, (M N : ℝ) ≤ C' * (1 - 2 * ρ) ^ 2 * (N : ℝ) / Real.log (N : ℝ) := by
-    filter_upwards [eventually_ge_atTop 2, hM] with N hN2 hMN
-    have hlog : 0 < Real.log (N : ℝ) := Real.log_pos (by exact_mod_cast (by omega : 1 < N))
-    refine hMN.trans (div_le_div_of_nonneg_right ?_ hlog.le)
-    exact mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg _)) (Nat.cast_nonneg N)
-  have h1 : 1 < 1 / (2 * C') := by
-    rw [lt_div_iff₀ (by positivity)]
-    linarith
-  set κ : ℝ := (1 + 1 / (2 * C')) / 2
-  have hκ1 : 1 < κ := by
-    dsimp only [κ]
-    linarith
-  have hκlt : κ < 1 / (2 * C') := by
-    dsimp only [κ]
-    linarith
-  refine squeeze_zero' (Eventually.of_forall fun _ => expect_indicator_nonneg _) ?_
-    (tendsto_exp_neg_mul_log_natCast (sub_pos.mpr hκ1))
-  filter_upwards [mprv_exponent_eventually_ge hC'0 hρ1 (by linarith) hκlt hM'] with
-    N ⟨hN2, _, hsig, hexp⟩
-  refine (mprv_single_recovery_prob_le withDiag (μ N) (g N) (hg N) hsig).trans ?_
-  by_cases hMle : M N ≤ 1
-  · simp only [hMle, ↓reduceIte]
-    exact (Real.exp_pos _).le
-  · simp only [hMle, ↓reduceIte]
-    have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (by omega)
-    have hle := hexp (by omega)
-    calc (N : ℝ) * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M N : ℝ)) ^ 2) /
-            (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ))))
-        ≤ (N : ℝ) * Real.exp (-(κ * Real.log (N : ℝ))) := by
-          refine mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr ?_) hNpos.le
-          rw [neg_div]
-          linarith
-      _ = Real.exp (-(κ - 1) * Real.log (N : ℝ)) := by
-          conv_lhs => lhs; rw [← Real.exp_log hNpos]
-          rw [← Real.exp_add]
-          congr 1
-          ring
+            (g N (ξ (μ N))) i ≠ ξ (μ N) i then (1 : ℝ) else 0) atTop (𝓝 0) :=
+  mprv_recovery_tendsto_zero_aux (k := 1) le_rfl (by simpa using hC) hρ1 hM
+    (fun _ => Cslib.ForMathlib.Fintype.expect_boole_nonneg _)
+    fun N _ _ hsig => by
+      simpa [pow_one] using mprv_single_recovery_prob_le withDiag (μ N) (g N) (hg N) hsig
 
 /-- **MPRV (1987) single-pattern exact stability (`C < 1/2`, [McEliece1987]):** for `C < 1/2`,
 `M(N) ≤ C N / log N` eventually, and any `μ : ∀ N, Fin (M N)`,
@@ -665,49 +605,16 @@ theorem mprv_all_recovery_tendsto_zero {C ρ : ℝ} (hC : C < 1 / 4)
       𝔼 ξ : Fin (M N) → Fin N → Bool,
         if ∃ (μ : Fin (M N)) (i : Fin N),
             syncStep (if withDiag then hebbianCoupling ξ else hebbianZeroDiag ξ) 0
-              (g N μ (ξ μ)) i ≠ ξ μ i then (1 : ℝ) else 0) atTop (𝓝 0) := by
-  set C' : ℝ := max C (1 / 8)
-  have hC'0 : 0 < C' := lt_of_lt_of_le (by norm_num) (le_max_right _ _)
-  have hC'lt : C' < 1 / 4 := max_lt hC (by norm_num)
-  have hM' : ∀ᶠ N in atTop, (M N : ℝ) ≤ C' * (1 - 2 * ρ) ^ 2 * (N : ℝ) / Real.log (N : ℝ) := by
-    filter_upwards [eventually_ge_atTop 2, hM] with N hN2 hMN
-    have hlog : 0 < Real.log (N : ℝ) := Real.log_pos (by exact_mod_cast (by omega : 1 < N))
-    refine hMN.trans (div_le_div_of_nonneg_right ?_ hlog.le)
-    exact mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_right (le_max_left _ _) (sq_nonneg _)) (Nat.cast_nonneg N)
-  have h2 : 2 < 1 / (2 * C') := by
-    rw [lt_div_iff₀ (by positivity)]
-    linarith
-  set κ : ℝ := (2 + 1 / (2 * C')) / 2
-  have hκ2 : 2 < κ := by
-    dsimp only [κ]
-    linarith
-  have hκlt : κ < 1 / (2 * C') := by
-    dsimp only [κ]
-    linarith
-  refine squeeze_zero' (Eventually.of_forall fun _ => expect_indicator_nonneg _) ?_
-    (tendsto_exp_neg_mul_log_natCast (sub_pos.mpr hκ2))
-  filter_upwards [mprv_exponent_eventually_ge hC'0 hρ1 (by linarith) hκlt hM'] with
-    N ⟨hN2, hMN, hsig, hexp⟩
-  refine (mprv_all_recovery_prob_le withDiag (g N) (hg N) hsig).trans ?_
-  by_cases hMle : M N ≤ 1
-  · simp only [hMle, ↓reduceIte]
-    exact (Real.exp_pos _).le
-  · simp only [hMle, ↓reduceIte]
-    have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr (by omega)
-    have hle := hexp (by omega)
-    calc (M N : ℝ) * (N : ℝ) * Real.exp (-(((1 - 2 * ρ) * (N : ℝ) - (M N : ℝ)) ^ 2) /
-            (2 * (((M N - 1 : ℕ) : ℝ) * ((N - 1 : ℕ) : ℝ))))
-        ≤ (N : ℝ) * (N : ℝ) * Real.exp (-(κ * Real.log (N : ℝ))) := by
-          refine mul_le_mul (mul_le_mul_of_nonneg_right hMN hNpos.le)
-            (Real.exp_le_exp.mpr ?_) (Real.exp_pos _).le (by positivity)
-          rw [neg_div]
-          linarith
-      _ = Real.exp (-(κ - 2) * Real.log (N : ℝ)) := by
-          conv_lhs => lhs; rw [← Real.exp_log hNpos, ← Real.exp_add]
-          rw [← Real.exp_add]
-          congr 1
-          ring
+              (g N μ (ξ μ)) i ≠ ξ μ i then (1 : ℝ) else 0) atTop (𝓝 0) :=
+  mprv_recovery_tendsto_zero_aux (k := 2) (by norm_num) (by norm_num; linarith) hρ1 hM
+    (fun _ => Cslib.ForMathlib.Fintype.expect_boole_nonneg _)
+    fun N _ hMN hsig => by
+      refine (mprv_all_recovery_prob_le withDiag (g N) (hg N) hsig).trans ?_
+      split_ifs
+      · exact le_rfl
+      · rw [show (N : ℝ) ^ 2 = (N : ℝ) * (N : ℝ) by ring]
+        exact mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_right hMN (Nat.cast_nonneg N)) (Real.exp_pos _).le
 
 /-- **MPRV (1987) all-pattern simultaneous exact stability (`C < 1/4`, [McEliece1987]):** for
 `C < 1/4` and `M(N) ≤ C N / log N` eventually, `ℙ(∃ μ i, T_i(ξ^μ) ≠ ξ^μ_i) → 0`. -/
