@@ -215,21 +215,18 @@ register_result "bellare-micali-ot-concrete-finite-control-bounds" where
   scope := "Library-original standalone concrete finite-control (ControlProfile / \
     StageControlBudgets) security reductions with explicit wrapper resource formulas and F-only \
     existential glue constants in Prop (hoisted before setup, maxLen, and ε), asymptotic \
-    recoveries, and fixed-group zero-key/zero-CRS tightness refutations for word-level CRS \
-    Bellare–Micali 1-out-of-2 OT with independent per-branch sender exponents (r₀, r₁) (inspired \
-    by Bellare–Micali CRYPTO 1989): semi-honest sender privacy from DDH (with 5 / 2 ^ n fair-coin \
-    slack) and malicious-receiver simultaneous-recovery security for independent uniform random \
-    group-element messages from CDH/WordCDH (with expected inverse-order slack plus 8 / 2 ^ n \
-    fair-coin slack; full malicious-receiver simulation for arbitrary chosen messages is not \
-    proved). Primary asymptotic security theorems live in BellareMicaliOT.Security \
+    recoveries, and odd prime-order (2 < F.order d) fixed-group generator-based tightness \
+    refutations (bmOTDoubleGenReceiver and bmOTGenCRSEnv) for word-level CRS Bellare-Micali \
+    1-out-of-2 OT with canonical subgroup/non-identity validation, nonzero setup/key/nonce \
+    sampling, and independent per-branch sender exponents (r₀, r₁) (inspired by Bellare-Micali \
+    CRYPTO 1989): semi-honest sender privacy from DDH (with 4 * expected_inv_order \
+    nonzero-exponent slack plus 5 / 2 ^ n fair-coin slack) and malicious-receiver \
+    simultaneous-recovery security for independent uniform random group-element messages from \
+    CDH/WordCDH (with expected inverse-order slack plus 8 / 2 ^ n fair-coin slack; full \
+    malicious-receiver simulation for arbitrary chosen messages is not proved). Primary \
+    asymptotic security theorems live in BellareMicaliOT.Security \
     (DDH.bmOTSemiHonestSenderSecure and CDH.bmOTMaliciousBothRandomMessagesSecure)."
-  review := .agentReviewed
-  reviewNote := "Reviewed by reviewer-assure-d05 (Gemini separate-context agent check; 0 human \
-    reviews; not human review) on 2026-12-23 at commit aac324fae6 of library-original (original := \
-    true; no external source locators claimed) concrete finite-control Bellare–Micali 1-out-of-2 \
-    OT security reductions and fixed-group tightness refutations (all eleven registered theorems) \
-    in CslibFrontier.Crypto.Computational.BellareMicaliOT.Concrete. Title and scope accurately \
-    disclose finite-control resource profiles, fair-coin slacks, and random-message scope."
+  review := .recorded
 
 end
 
