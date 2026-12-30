@@ -45,7 +45,8 @@ register_result "threshold-collective-pk-rlwe" where
     defining module as background context only). \
     Covers additive n-of-n collective RLWE public-key encryption (n = m κ + 1 with one honest \
     party and m κ static-passive corruptions, including m κ = 0) built on \
-    ThresholdFHE/CollectiveNative.lean: fail-closed collectivePKWord delegating to \
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean: fail-closed \
+    collectivePKWord delegating to \
     collectivePKResidues, IND-CPA security from DecisionModuleLWEWith, fresh 1-round threshold \
     BGV/BFV/CKKS decryption, and end-to-end 1-round PCKS and CKS evaluators \
     (collectivePCKSResidues, collectiveCKSResidues) with semantic equivalences and uniform \
@@ -75,7 +76,9 @@ register_result "threshold-collective-rtg-rlwe" where
     the defining module as background context only). \
     Covers 1-round collective Galois automorphism key generation (collectiveAutKeyWord, \
     passiveCollectiveKeyGenWithAut) delegating to collectiveAutKeyShareResidues and \
-    collectiveAutKeyResidues in ThresholdFHE/CollectiveNative.lean, conditional IND-CPA \
+    collectiveAutKeyResidues in \
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, conditional \
+    IND-CPA \
     composition assuming single-party (autk_h, pk_h) pseudorandomness directly, 1-round threshold \
     BGV automorphism decryption, and exact Adv = 1 full-coalition and rushing rogue-key necessity \
     breaks. Does not prove automorphism-key pseudorandomness from circular/KDM assumptions, nor \
@@ -103,7 +106,8 @@ register_result "threshold-collective-rkg-rlwe" where
     background context only). \
     Covers 2-round collective relinearization key generation (sumKSKWord, collectiveRKGWord, \
     passiveCollectiveKeyGenWithRKG) delegating to sumKeySwitchKeysResidues, \
-    rkgRound1ShareResidues, and rkgRound2ShareResidues in ThresholdFHE/CollectiveNative.lean, \
+    rkgRound1ShareResidues, and rkgRound2ShareResidues in \
+    CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveNative.lean, \
     conditional IND-CPA composition assuming indistinguishability against idealRKGView directly, \
     and 1-round threshold BGV multiplication decryption. Does not prove circular/KDM security, \
     active malicious zero-knowledge proofs, t-of-n Shamir access structures, adaptive corruption, \

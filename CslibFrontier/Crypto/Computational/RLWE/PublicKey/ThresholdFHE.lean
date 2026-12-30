@@ -91,6 +91,7 @@ Registered in the result registry entry `threshold-collective-pk-rlwe`
 * `Cslib.Crypto.RLWE.PublicKey.collectivePKWord`: fail-closed word-level collective public-key
   aggregation returning `none` on an empty share list.
 * `Cslib.Crypto.RLWE.PublicKey.corruptBodySum`,
+  `Cslib.Crypto.RLWE.PublicKey.padPolyVec`,
   `Cslib.Crypto.RLWE.PublicKey.combinePKWord`,
   `Cslib.Crypto.RLWE.PublicKey.sampleCorruptShares` (interface lemma `eval_sampleCorruptShares`):
   shared corrupt-share public-key body sum, word-level body aggregator, and static-passive
@@ -114,6 +115,9 @@ Registered in the result registry entry `threshold-collective-pk-rlwe`
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_collectivePKWord`: correctness on non-empty
   share vectors and uniform polynomial-time realizability of `collectivePKWord`.
 * `Cslib.Crypto.RLWE.PublicKey.corruptBodySum_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.padPolyVec_length`,
+  `Cslib.Crypto.RLWE.PublicKey.padPolyVec_getD`,
+  `Cslib.Crypto.RLWE.PublicKey.padPolyVec_map_padResidues`,
   `Cslib.Crypto.RLWE.PublicKey.combinePKWord_encodeCiphertext`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_combinePKWord`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleCorruptShares`,
@@ -223,6 +227,45 @@ theorem computableInPolyTime_collectivePKWord {d q : ℕ → ℕ}
 where each polynomial is a framed list of binary-encoded natural-number residues (`encNat`). -/
 abbrev encCorruptShares : List (List ℕ × List ℕ) ↪ List Bool :=
   encList (encProd (encList encNat) (encList encNat))
+
+/-- Truncate or right-pad a polynomial residue vector with empty residue lists to length `ℓ`. -/
+@[expose] def padPolyVec (ℓ : ℕ) (v : List (List ℕ)) : List (List ℕ) :=
+  v.take ℓ ++ List.replicate (ℓ - v.length) []
+
+/-- `padPolyVec ℓ v` always has length `ℓ`. -/
+theorem padPolyVec_length (ℓ : ℕ) (v : List (List ℕ)) :
+    (padPolyVec ℓ v).length = ℓ := by
+  simp [padPolyVec]
+  omega
+
+/-- For `j < ℓ`, `padPolyVec ℓ v` agrees with `v` under `getD j []`. -/
+theorem padPolyVec_getD (ℓ : ℕ) (v : List (List ℕ)) (j : ℕ) (hj : j < ℓ) :
+    (padPolyVec ℓ v).getD j [] = v.getD j [] := by
+  by_cases hlen : j < v.length
+  · have hlt : j < (v.take ℓ).length := by
+      simp only [List.length_take]
+      omega
+    simp [padPolyVec, List.getD_eq_getElem?_getD, List.getElem?_append_left hlt,
+      List.getElem?_take_of_lt hj, hlen]
+  · have hge : v.length ≤ j := Nat.le_of_not_lt hlen
+    have htake : (v.take ℓ).length = v.length := by
+      simp only [List.length_take]
+      omega
+    simp [padPolyVec, List.getD_eq_getElem?_getD, List.getElem?_append_right (htake ▸ hge),
+      htake, show j - v.length < ℓ - v.length by omega, List.getElem?_eq_none hge]
+
+/-- Mapping `padResidues d q` over `padPolyVec ℓ v` matches decoding each entry `j : Fin ℓ` and
+re-encoding via `polyResidues`. -/
+theorem padPolyVec_map_padResidues {d q ℓ : ℕ} (v : List (List ℕ)) :
+    (padPolyVec ℓ v).map (padResidues d q) =
+      List.ofFn fun j : Fin ℓ => polyResidues (decodePolyResidues d q (v.getD j.val [])).coeffs :=
+  List.ext_getElem (by simp [padPolyVec_length]) fun j hj _ => by
+    have hjℓ : j < ℓ := by simpa [padPolyVec_length] using hj
+    rw [List.getElem_map, List.getElem_ofFn, padResidues_eq_polyResidues,
+      show (padPolyVec ℓ v)[j]'(by simpa [padPolyVec_length] using hjℓ) =
+        (padPolyVec ℓ v).getD j [] from by
+          simp [List.getD_eq_getElem?_getD, padPolyVec_length, hjℓ],
+      padPolyVec_getD ℓ v j hjℓ]
 
 /-- Sum of corrupt parties' public-key body contributions `a * s_i + η • e_i` in
 `Negacyclic (ZMod q) d`. -/
@@ -1093,35 +1136,41 @@ theorem computableInPolyTime_collectiveCKSResidues {α : Type} {enc : α ↪ Lis
   have _ := @ThresholdFHE.computableInPolyTime_cksCombineResidues
   realize_ppt [collectiveCKSResidues]
 
--- W6: Active 2-party PCKS/CKS (d = 2, q = 17) and n = 0, q = 0 boundary witnesses.
+-- W6: Active 2-party PCKS/CKS (d = 2, q = 17) with pinned outputs and n = 0, q = 0 witnesses.
 private example :
     let pk' : Ciphertext 2 17 := ⟨ofCoeffs ![3, 5], ofCoeffs ![7, 11]⟩
     let ct : Ciphertext 2 17 := ⟨ofCoeffs ![2, 4], ofCoeffs ![6, 8]⟩
+    let ct0 : Ciphertext 2 0 := ⟨ofCoeffs ![-1, 0], ofCoeffs ![0, -1]⟩
     let s : Fin 2 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![1, 2], ofCoeffs ![3, 1]]
     let s' : Fin 2 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![2, 0], ofCoeffs ![1, 3]]
     let u : Fin 2 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![1, 0], ofCoeffs ![0, 1]]
     let e₀ : Fin 2 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![1, -1], ofCoeffs ![0, 2]]
     let e₁ : Fin 2 → Negacyclic (ZMod 17) 2 := ![ofCoeffs ![2, 1], ofCoeffs ![-1, 0]]
     let eSm : Fin 2 → Negacyclic ℤ 2 := ![ofCoeffs ![1, 0], ofCoeffs ![0, -1]]
-    collectivePCKSResidues 2 17 2 (ctResidues pk') (ctResidues ct)
-        (List.ofFn fun i => ⟨polyResidues (s i).coeffs, polyResidues (u i).coeffs,
-          polyResidues (e₀ i).coeffs, polyResidues (e₁ i).coeffs⟩) =
+    let pcksIn : List PCKSPartyInput :=
+      List.ofFn fun i => ⟨polyResidues (s i).coeffs, polyResidues (u i).coeffs,
+        polyResidues (e₀ i).coeffs, polyResidues (e₁ i).coeffs⟩
+    let cksIn : List CKSPartyInput :=
+      List.ofFn fun i => ⟨polyResidues (s i).coeffs, polyResidues (s' i).coeffs,
+        List.ofFn (eSm i).coeffs⟩
+    collectivePCKSResidues 2 17 2 (ctResidues pk') (ctResidues ct) pcksIn = ([0, 10], [8, 6]) ∧
+    collectivePCKSResidues 2 17 2 (ctResidues pk') (ctResidues ct) pcksIn =
       ctResidues (ThresholdFHE.pcksCombine ct fun i =>
         ThresholdFHE.pcksShare 2 pk' ct (s i) (u i) (e₀ i) (e₁ i)) ∧
-    collectiveCKSResidues 2 17 2 (ctResidues ct)
-        (List.ofFn fun i => ⟨polyResidues (s i).coeffs, polyResidues (s' i).coeffs,
-          List.ofFn (eSm i).coeffs⟩) =
+    collectiveCKSResidues 2 17 2 (ctResidues ct) cksIn = ([2, 4], [2, 6]) ∧
+    collectiveCKSResidues 2 17 2 (ctResidues ct) cksIn =
       ctResidues (ThresholdFHE.cksCombine ct fun i =>
         ThresholdFHE.cksShare 2 ct (s i) (s' i) (eSm i)) ∧
-    collectivePCKSResidues 2 0 2 (ctResidues (0 : Ciphertext 2 0))
-        (ctResidues (0 : Ciphertext 2 0)) [] =
-      ctResidues (ThresholdFHE.pcksCombine (0 : Ciphertext 2 0) Fin.elim0) ∧
-    collectiveCKSResidues 2 0 2 (ctResidues (0 : Ciphertext 2 0)) [] =
-      ctResidues (ThresholdFHE.cksCombine (0 : Ciphertext 2 0) Fin.elim0) :=
-  ⟨collectivePCKSResidues_eq (fun _ _ => by decide) 2 _ _ _ _ _ _,
+    collectivePCKSResidues 2 0 2 (ctResidues ct0) (ctResidues ct0) [] =
+      ctResidues (ThresholdFHE.pcksCombine ct0 Fin.elim0) ∧
+    collectiveCKSResidues 2 0 2 (ctResidues ct0) [] =
+      ctResidues (ThresholdFHE.cksCombine ct0 Fin.elim0) :=
+  ⟨by decide,
+   collectivePCKSResidues_eq (fun _ _ => by decide) 2 _ _ _ _ _ _,
+   by decide,
    collectiveCKSResidues_eq (fun _ _ => by decide) 2 _ _ _ _,
-   collectivePCKSResidues_eq (fun _ h => absurd rfl h) 2 0 0
+   collectivePCKSResidues_eq (fun _ h => absurd rfl h) 2 _ _
      Fin.elim0 Fin.elim0 Fin.elim0 Fin.elim0,
-   collectiveCKSResidues_eq (fun _ h => absurd rfl h) 2 0 Fin.elim0 Fin.elim0 Fin.elim0⟩
+   collectiveCKSResidues_eq (fun _ h => absurd rfl h) 2 _ Fin.elim0 Fin.elim0 Fin.elim0⟩
 
 end Cslib.Crypto.RLWE.PublicKey
