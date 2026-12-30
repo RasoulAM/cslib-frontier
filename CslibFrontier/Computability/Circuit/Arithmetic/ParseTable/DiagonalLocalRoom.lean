@@ -28,9 +28,10 @@ import Mathlib.Analysis.SpecialFunctions.Pow.NthRootLemmas
 The diagonal verifier runs its local jobs at a local clock `m = ⌊n ^ ε⌋₊`, for
 `ε = 1 / (d_loc + 1)`, at the depth `⌈log₂ m / divisor⌉₊` of a fixed divisor, and with the input
 width `W` of a port of the private bucket. Three theorems take the room of these jobs as premises:
-`NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum` asks that the compile ceiling, the
-witness cap `padded` and `2 ^ low` are at most `root ^ 10` and that every recipe has at most
-`padded` hidden bits, `NativeLocalJob.diagonal_segment_bounds` asks that the job length is at most
+`NativeLocalJob.freeDiagramCoefficient_eq_localGuardFlatSum` takes the witness cap
+`localPadded T depth W ≤ clockRoot m ^ 10`, the copy bound `T.localCopyBound depth W < 2 ^ m.log2`
+and the job budget `c_loc * (J + 1) ^ d_loc ≤ n ^ 20` of the job length `J`,
+`NativeLocalJob.diagonal_segment_bounds` asks that the job length is at most
 `n.sqrt`, and `NativeLocalJob.exists_localProcessor` asks that
 `c_loc * ((eLocalJob j).length + 1) ^ d_loc ≤ n ^ 20`. This file chooses the divisor and the
 scales once, before the border exponents, so that all of them hold together with the bounds that
