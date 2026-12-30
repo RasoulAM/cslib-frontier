@@ -18,15 +18,7 @@ import CslibFrontier.Foundations.Data.MvPolynomial.IndividualDegreeEval
 import CslibFrontier.Foundations.Data.MvPolynomial.ShiftDerivatives
 import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.PMF.ComplexExpect
-import CslibFrontier.Probability.PMF.Event
-import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.TotalDegree
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Viola's Sum of Small-Bias Generators Over Arbitrary Finite Fields
@@ -88,30 +80,6 @@ open scoped BigOperators Cslib.Probability.PMF ComplexConjugate
 
 /-! ### Section 1: All-Finite-Field Viola Polynomial Fooling and Plancherel TV Bounds -/
 
-private theorem sum_modSumDist_peel_last_complex {G H : Type*} [Fintype G] [Fintype H]
-    [AddCommMonoid G] [AddCommMonoid H] (e : G ≃+ H) :
-    ∀ {k : ℕ} (X : Fin (k + 1) → PMF G) (f : H → ℂ),
-      ∑ x : G, ((modSumDist X x).toReal : ℂ) * f (e x) =
-        ∑ y : H, ((modBindAdd (modSumDist fun j : Fin k => (X j.castSucc).map e)
-          ((X (Fin.last k)).map e) y).toReal : ℂ) * f y
-  | 0, X, f => by
-    rw [modSumDist_succ, modSumDist_zero, modSumDist_zero, sum_modBindAdd_mul_complex,
-      sum_modBindAdd_mul_complex]
-    simp_rw [sum_pure_mul_complex, add_zero, zero_add, sum_map_mul_complex]
-    rfl
-  | k + 1, X, f => by
-    conv_lhs => rw [modSumDist_succ, sum_modBindAdd_mul_complex]
-    conv_rhs =>
-      rw [sum_modBindAdd_mul_complex, modSumDist_succ, sum_modBindAdd_mul_complex,
-        sum_map_mul_complex]
-    refine sum_congr rfl fun x _ => congrArg _ ?_
-    have ih := sum_modSumDist_peel_last_complex e (fun j : Fin (k + 1) => X j.succ)
-      (fun y => f (e x + y))
-    simp_rw [e.map_add]
-    rw [ih, sum_modBindAdd_mul_complex]
-    exact sum_congr rfl fun u _ => congrArg _ (sum_congr rfl fun v _ => by
-      rw [add_assoc, Fin.succ_last])
-
 /-- All-finite-field sum-of-`d`-small-bias PRG fooling degree-`≤ d` polynomials, extending
 [Viola2009, §1.1, Theorem 2] from `𝔽₂` to arbitrary finite fields. -/
 theorem viola_sum_fools_mvPolynomial_addChar {ι F : Type*} [Fintype ι] [DecidableEq ι]
@@ -122,15 +90,14 @@ theorem viola_sum_fools_mvPolynomial_addChar {ι F : Type*} [Fintype ι] [Decida
         (Fintype.card (ι → F) : ℂ)⁻¹ * ∑ u : ι → F, ψ (MvPolynomial.eval u P)‖ ≤
       16 * ε ^ ((1 / 2 : ℝ) ^ (d - 1)) := by
   classical
+  have h16 : (1 : ℝ) ≤ 16 := by exact_mod_cast (by omega : 1 ≤ 16)
   rcases Nat.eq_zero_or_pos d with rfl | hd
-  · have hP0 : P = MvPolynomial.C (P.coeff 0) :=
-      MvPolynomial.totalDegree_eq_zero_iff_eq_C.mp (Nat.eq_zero_of_le_zero hP)
-    rw [hP0]
-    simp_rw [MvPolynomial.eval_C]
-    rw [← Finset.sum_mul, sum_toReal_complex, one_mul, sum_const, card_univ, nsmul_eq_mul,
+  · rw [MvPolynomial.totalDegree_eq_zero_iff_eq_C.mp (Nat.eq_zero_of_le_zero hP)]
+    simp only [MvPolynomial.eval_C, ← Finset.sum_mul, sum_toReal_complex, one_mul, sum_const,
+      card_univ, nsmul_eq_mul,
       inv_mul_cancel_left₀ (Nat.cast_ne_zero (R := ℂ).mpr Fintype.card_ne_zero),
       sub_self, norm_zero]
-    positivity
+    exact mul_nonneg (zero_le_one.trans h16) (Real.rpow_nonneg hε _)
   let p := ringChar F
   have : CharP F p := ringChar.charP F
   have hp_ne : p ≠ 0 := CharP.ringChar_ne_zero_of_finite F
@@ -151,55 +118,46 @@ theorem viola_sum_fools_mvPolynomial_addChar {ι F : Type*} [Fintype ι] [Decida
       ∀ y, F_fn y = ψ (MvPolynomial.eval (eProd.symm y) Q)}
   have hY : ∀ F_fn ∈ ℱ 0, FoolsPhase ((X (Fin.last k)).map eProd) (16 * ε) F_fn := by
     rintro F_fn ⟨Q, hQdeg, hQ⟩
-    let c₀ := Q.coeff 0
     let α : ι → F := fun i => Q.coeff (Finsupp.single i 1)
-    rw [FoolsPhase, sum_map_mul_complex,
-      ← Fintype.sum_equiv eProd.toEquiv (fun x => F_fn (eProd x)) F_fn (fun _ => rfl),
-      (Fintype.card_congr eProd.toEquiv).symm]
-    have hfun (x : ι → F) : F_fn (eProd x) = ψ c₀ * ψ (∑ i : ι, α i * x i) := by
-      rw [hQ (eProd x), eProd.symm_apply_apply,
-        MvPolynomial.eval_eq_affine_of_totalDegree_le_one hQdeg x, AddChar.map_add_eq_mul]
-    simp_rw [hfun, ← Finset.mul_sum]
+    have hfun (y : ι × Fin s → ZMod p) :
+        F_fn y = ψ (Q.coeff 0) * ψ (∑ i : ι, α i * eProd.symm y i) := by
+      rw [hQ y, MvPolynomial.eval_eq_affine_of_totalDegree_le_one hQdeg, AddChar.map_add_eq_mul]
     by_cases htriv : ψ = 1 ∨ α = 0
-    · have h1 (x : ι → F) : ψ (∑ i : ι, α i * x i) = 1 := by
-        rcases htriv with hψ1 | hα0
-        · simp [hψ1]
-        · simp [hα0]
-      simp_rw [h1, mul_one, ← Finset.sum_mul, sum_toReal_complex, one_mul, sum_const, card_univ,
-        nsmul_eq_mul, mul_one, mul_comm (ψ c₀), ← mul_assoc,
-        inv_mul_cancel₀ (Nat.cast_ne_zero (R := ℂ).mpr Fintype.card_ne_zero), one_mul, sub_self,
-        norm_zero]
-      linarith
+    · rw [show F_fn = fun _ => ψ (Q.coeff 0) from
+        funext fun y => by rcases htriv with h | h <;> simp [hfun, h]]
+      exact FoolsPhase.const _ (mul_nonneg (zero_le_one.trans h16) hε) _
     · push Not at htriv
+      rw [FoolsPhase, sum_map_mul_complex,
+        ← Fintype.sum_equiv eProd.toEquiv (fun x => F_fn (eProd x)) F_fn (fun _ => rfl),
+        (Fintype.card_congr eProd.toEquiv).symm]
+      simp_rw [hfun, eProd.symm_apply_apply, mul_left_comm _ (ψ (Q.coeff 0)), ← Finset.mul_sum]
       rw [sum_addChar_dotProduct_eq_zero htriv.1 htriv.2, mul_zero, mul_zero, sub_zero,
-        show ∑ x : ι → F, ((X (Fin.last k) x).toReal : ℂ) * (ψ c₀ * ψ (∑ i, α i * x i)) =
-          ψ c₀ * ∑ x, ((X (Fin.last k) x).toReal : ℂ) * ψ (∑ i, α i * x i) by
-          rw [Finset.mul_sum]; exact sum_congr rfl fun _ _ => by ring,
         norm_mul, AddChar.norm_apply, one_mul]
-      exact (hX (Fin.last k) ψ htriv.1 α htriv.2).trans (by linarith)
-  have hmain := viola_iter_foolsPhase k ℱ
-    (fun _ _ ⟨_, _, hQ⟩ y => by rw [hQ y]; exact (AddChar.norm_apply ψ _).le)
+      exact (hX (Fin.last k) ψ htriv.1 α htriv.2).trans (le_mul_of_one_le_left hε h16)
+  have hmain := viola_modSumDist_foolsPhase k ℱ
+    (fun _ _ ⟨_, _, hQ⟩ y => hQ y ▸ (AddChar.norm_apply ψ _).le)
     (fun _ _ ⟨Q, hQdeg, hQ⟩ z => ⟨MvPolynomial.shift (eProd.symm z) Q,
       (MvPolynomial.totalDegree_shift_le _ Q).trans hQdeg, fun y => by
-        dsimp only
-        rw [hQ (z + y), eProd.symm.map_add, add_comm (eProd.symm z), MvPolynomial.eval_shift]; rfl⟩)
-    (fun t _ ⟨Q, hQdeg, hQ⟩ z => ⟨MvPolynomial.shift (eProd.symm z) Q - Q,
-      (MvPolynomial.totalDegree_shift_sub_le _ Q).trans (by dsimp at hQdeg ⊢; omega), fun y => by
+        simp only [hQ, eProd.symm.map_add, add_comm (eProd.symm z), MvPolynomial.eval_shift]
+        rfl⟩)
+    (fun _ _ ⟨Q, hQdeg, hQ⟩ z => ⟨MvPolynomial.shift (eProd.symm z) Q - Q,
+      (MvPolynomial.totalDegree_shift_sub_le _ Q).trans (by
+        simp only [Fin.val_succ, Fin.val_castSucc] at hQdeg ⊢
+        omega),
+      fun y => by
         dsimp only
         rw [hQ (y + z), hQ y, Complex.star_def, ← AddChar.map_neg_eq_conj,
           ← AddChar.map_add_eq_mul, eProd.symm.map_add, map_sub, MvPolynomial.eval_shift,
-          sub_eq_add_neg]; rfl⟩)
-    ((X (Fin.last k)).map eProd) (fun j : Fin k => (X j.castSucc).map eProd) hY
+          sub_eq_add_neg]
+        rfl⟩)
+    (fun j => (X j).map eProd) hY
     (fun j => isModSmallBias_map_basis eF.toAddEquiv (hX j.castSucc))
-    (fun y => ψ (MvPolynomial.eval (eProd.symm y) P)) ⟨P, by simpa using hP, fun _ => rfl⟩
-  rw [FoolsPhase] at hmain
-  have hpeel := sum_modSumDist_peel_last_complex eProd X
-    (fun y => ψ (MvPolynomial.eval (eProd.symm y) P))
-  simp_rw [eProd.symm_apply_apply] at hpeel
-  rw [← hpeel, (Fintype.card_congr eProd.toEquiv).symm,
+    ⟨P, hP, fun _ => rfl⟩
+  rw [FoolsPhase, ← map_modSumDist eProd X, sum_map_mul_complex,
+    (Fintype.card_congr eProd.toEquiv).symm,
     Fintype.sum_equiv eProd.symm.toEquiv (fun y => ψ (MvPolynomial.eval (eProd.symm y) P))
       (fun u => ψ (MvPolynomial.eval u P)) (fun _ => rfl)] at hmain
-  simpa only [Nat.add_sub_cancel] using hmain
+  simpa only [eProd.symm_apply_apply, Nat.add_sub_cancel] using hmain
 
 /-- Residue indicator (`16 * (1 - 1 / |F|)`) and Plancherel TV (`8 * √(|F| - 1)`) bounds. -/
 theorem viola_sum_dist_eval_le {ι F : Type*} [Fintype ι] [DecidableEq ι]
@@ -217,7 +175,7 @@ theorem viola_sum_dist_eval_le {ι F : Type*} [Fintype ι] [DecidableEq ι]
   classical
   set q := Fintype.card F
   have hq2 : 2 ≤ q := Fintype.one_lt_card
-  have hq_pos : (0 : ℝ) < (q : ℝ) := by exact_mod_cast (by omega : 0 < q)
+  have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (by omega)
   set E : ℝ := 16 * ε ^ ((1 / 2 : ℝ) ^ (d - 1))
   let p₁ : PMF F := (modSumDist X).map fun x => MvPolynomial.eval x P
   let p₂ : PMF F := (PMF.uniformOfFintype (ι → F)).map fun u => MvPolynomial.eval u P
@@ -227,30 +185,29 @@ theorem viola_sum_dist_eval_le {ι F : Type*} [Fintype ι] [DecidableEq ι]
     simp only [f, Complex.ofReal_sub, sum_sub_distrib, sum_toReal_complex, sub_self, zero_div]
   have hf_bound (χ : AddChar F ℂ) : ‖fourierCoeff f χ‖ ≤ (q : ℝ)⁻¹ * E := by
     rw [fourierCoeff_eq_inv_mul_sum, norm_mul, norm_inv, Complex.norm_natCast]
-    refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+    refine mul_le_mul_of_nonneg_left ?_ (inv_nonneg.mpr hq_pos.le)
     have hsum : ∑ a : F, f a * conj (χ a) =
         (∑ x : ι → F, ((modSumDist X x).toReal : ℂ) * (-χ) (MvPolynomial.eval x P)) -
           (Fintype.card (ι → F) : ℂ)⁻¹ * ∑ u : ι → F, (-χ) (MvPolynomial.eval u P) := by
       simp only [f, Complex.ofReal_sub, sub_mul, sum_sub_distrib, ← AddChar.map_neg_eq_conj]
       change (∑ a : F, ((p₁ a).toReal : ℂ) * (-χ) a) - ∑ a : F, ((p₂ a).toReal : ℂ) * (-χ) a = _
       rw [sum_map_mul_complex, sum_map_mul_complex, sum_uniformOfFintype_mul_complex]
-    rw [hsum]
-    exact viola_sum_fools_mvPolynomial_addChar X hε hX hP (-χ)
+    exact hsum ▸ viola_sum_fools_mvPolynomial_addChar X hε hX hP (-χ)
   have hcard_erase : #(univ.erase (0 : AddChar F ℂ)) = q - 1 := by
     rw [card_erase_of_mem (mem_univ 0), card_univ, AddChar.card_eq]
-  have hcard_erase_R : (#(univ.erase (0 : AddChar F ℂ)) : ℝ) = (q : ℝ) - 1 := by
-    rw [hcard_erase, Nat.cast_sub (by omega : 1 ≤ q), Nat.cast_one]
   constructor
   · intro a
     have hmap_ind (D : PMF (ι → F)) :
         ((D.map fun x => MvPolynomial.eval x P) a).toReal =
           ∑ x : ι → F, (D x).toReal * (if MvPolynomial.eval x P = a then 1 else 0) := by
-      simpa only [mul_ite, mul_one, mul_zero, sum_ite_eq', mem_univ, ↓reduceIte] using
-        sum_map_mul D (fun x => MvPolynomial.eval x P) (fun y => if y = a then 1 else 0)
+      simpa only [mul_ite, mul_one, mul_zero, sum_ite_eq', mem_univ, ↓reduceIte,
+        Complex.ofReal_re, Complex.re_sum, apply_ite Complex.re, Complex.zero_re] using
+        congrArg Complex.re (sum_map_mul_complex D (fun x => MvPolynomial.eval x P)
+          (fun y => if y = a then (1 : ℂ) else 0))
     have hp₂ : (p₂ a).toReal = (Fintype.card (ι → F) : ℝ)⁻¹ *
         ∑ u : ι → F, (if MvPolynomial.eval u P = a then (1 : ℝ) else 0) := by
       rw [hmap_ind (PMF.uniformOfFintype (ι → F)), Finset.mul_sum]
-      exact sum_congr rfl fun _ _ => by simp [PMF.uniformOfFintype_apply]
+      simp [PMF.uniformOfFintype_apply]
     rw [← hmap_ind (modSumDist X), ← hp₂, ← Real.norm_eq_abs, ← Complex.norm_real]
     change ‖f a‖ ≤ _
     rw [← sum_fourierCoeff_mul_char f a, ← Finset.add_sum_erase univ _ (mem_univ 0), hf_zero,
@@ -258,40 +215,40 @@ theorem viola_sum_dist_eval_le {ι F : Type*} [Fintype ι] [DecidableEq ι]
     calc ‖∑ χ ∈ univ.erase (0 : AddChar F ℂ), fourierCoeff f χ * χ a‖
         ≤ ∑ _χ ∈ univ.erase (0 : AddChar F ℂ), ((q : ℝ)⁻¹ * E) :=
           (norm_sum_le _ _).trans (sum_le_sum fun χ _ => by
-            rw [norm_mul, AddChar.norm_apply, mul_one]; exact hf_bound χ)
-      _ = ((q : ℝ) - 1) * ((q : ℝ)⁻¹ * E) := by rw [sum_const, nsmul_eq_mul, hcard_erase_R]
+            rw [norm_mul, AddChar.norm_apply, mul_one]
+            exact hf_bound χ)
+      _ = ((q : ℝ) - 1) * ((q : ℝ)⁻¹ * E) := by
+          rw [sum_const, nsmul_eq_mul, hcard_erase, Nat.cast_sub (by omega : 1 ≤ q), Nat.cast_one]
       _ = 16 * (1 - 1 / (q : ℝ)) * ε ^ ((1 / 2 : ℝ) ^ (d - 1)) := by
-          dsimp only [E]; field_simp [hq_pos.ne']
+          rw [← mul_assoc, sub_mul, mul_inv_cancel₀ hq_pos.ne', one_mul, ← one_div,
+            mul_left_comm, ← mul_assoc]
   · rw [dist_eq]
-    have hparseval : (q : ℝ)⁻¹ * ∑ a : F, ((p₁ a).toReal - (p₂ a).toReal) ^ 2 ≤
-        ((q - 1 : ℕ) : ℝ) * ((q : ℝ)⁻¹ * E) ^ 2 := by
+    have hsq_le : (∑ a : F, |(p₁ a).toReal - (p₂ a).toReal|) ^ 2 ≤ ((q - 1 : ℕ) : ℝ) * E ^ 2 := by
+      have hcs := Finset.sum_mul_sq_le_sq_mul_sq (univ : Finset F)
+        (fun _ => (1 : ℝ)) (fun a => |(p₁ a).toReal - (p₂ a).toReal|)
+      simp only [one_mul, one_pow, sum_const, card_univ, nsmul_eq_mul, mul_one, sq_abs] at hcs
       have hp := sum_norm_sq_fourierCoeff f
       rw [Fintype.expect_eq_sum_div_card, div_eq_inv_mul,
         ← Finset.add_sum_erase univ _ (mem_univ 0), hf_zero, norm_zero, zero_pow two_ne_zero,
         zero_add] at hp
-      simp_rw [show ∀ a : F, ‖f a‖ ^ 2 = ((p₁ a).toReal - (p₂ a).toReal) ^ 2 from
-        fun a => by simp only [f, Complex.norm_real, Real.norm_eq_abs, sq_abs]] at hp
-      rw [← hp]
-      calc ∑ χ ∈ univ.erase (0 : AddChar F ℂ), ‖fourierCoeff f χ‖ ^ 2
-          ≤ ∑ _χ ∈ univ.erase (0 : AddChar F ℂ), ((q : ℝ)⁻¹ * E) ^ 2 :=
-            sum_le_sum fun χ _ => pow_le_pow_left₀ (norm_nonneg _) (hf_bound χ) 2
-        _ = ((q - 1 : ℕ) : ℝ) * ((q : ℝ)⁻¹ * E) ^ 2 := by
-            rw [sum_const, nsmul_eq_mul, hcard_erase]
-    have hcs := Finset.sum_mul_sq_le_sq_mul_sq (univ : Finset F)
-      (fun _ => (1 : ℝ)) (fun a => |(p₁ a).toReal - (p₂ a).toReal|)
-    simp only [one_mul, one_pow, sum_const, card_univ, nsmul_eq_mul, mul_one, sq_abs] at hcs
-    have hsq_le : (∑ a : F, |(p₁ a).toReal - (p₂ a).toReal|) ^ 2 ≤ ((q - 1 : ℕ) : ℝ) * E ^ 2 := by
-      have hmul := mul_le_mul_of_nonneg_left hparseval (sq_nonneg (q : ℝ))
-      have hL : (q : ℝ) ^ 2 * ((q : ℝ)⁻¹ * ∑ a : F, ((p₁ a).toReal - (p₂ a).toReal) ^ 2) =
-          (q : ℝ) * ∑ a : F, ((p₁ a).toReal - (p₂ a).toReal) ^ 2 := by field_simp [hq_pos.ne']
-      have hR : (q : ℝ) ^ 2 * (((q - 1 : ℕ) : ℝ) * ((q : ℝ)⁻¹ * E) ^ 2) =
-          ((q - 1 : ℕ) : ℝ) * E ^ 2 := by field_simp [hq_pos.ne']
-      linarith
-    have hsum_le := Real.sqrt_le_sqrt hsq_le
-    rw [Real.sqrt_sq (sum_nonneg fun _ _ => abs_nonneg _), Real.sqrt_mul (Nat.cast_nonneg _),
-      Real.sqrt_sq (show 0 ≤ E by positivity)] at hsum_le
-    dsimp only [E] at hsum_le
-    linarith
+      have hmul := mul_le_mul_of_nonneg_left
+        (hp.symm.trans_le ((sum_le_sum fun χ _ =>
+          pow_le_pow_left₀ (norm_nonneg _) (hf_bound χ) 2).trans_eq
+            (by rw [sum_const, nsmul_eq_mul, hcard_erase]))) (sq_nonneg (q : ℝ))
+      simp only [f, Complex.norm_real, Real.norm_eq_abs, sq_abs] at hmul
+      rw [← mul_assoc, sq (q : ℝ), mul_assoc (q : ℝ), mul_inv_cancel₀ hq_pos.ne', mul_one,
+        ← sq (q : ℝ), mul_left_comm ((q : ℝ) ^ 2), ← mul_pow, ← mul_assoc,
+        mul_inv_cancel₀ hq_pos.ne', one_mul] at hmul
+      exact hcs.trans hmul
+    refine (div_le_div_of_nonneg_right (by
+      simpa only [Real.sqrt_sq (sum_nonneg fun _ _ => abs_nonneg _),
+        Real.sqrt_mul (Nat.cast_nonneg _),
+        Real.sqrt_sq (show 0 ≤ E from
+          mul_nonneg (by exact_mod_cast Nat.zero_le 16) (Real.rpow_nonneg hε _))] using
+        Real.sqrt_le_sqrt hsq_le) (by exact_mod_cast Nat.zero_le 2)).trans_eq ?_
+    rw [mul_left_comm, ← mul_assoc, mul_div_right_comm, mul_div_right_comm,
+      show (16 : ℝ) / 2 = 8 from (div_eq_iff (by exact_mod_cast (by omega : 2 ≠ 0))).mpr
+        (by exact_mod_cast (rfl : 16 = 8 * 2))]
 
 /-! ### Section 2: Quadratic Cone Witness -/
 
@@ -302,6 +259,21 @@ open scoped Classical in
   PMF.uniformOfFinset
     (univ.filter fun z : Fin m ⊕ Fin m → F => ∑ i : Fin m, z (.inl i) * z (.inr i) = 0)
     ⟨0, by simp⟩
+
+open scoped Classical in
+private theorem innerProdZeroPMF_apply {F : Type*} [Semiring F] [Fintype F] [DecidableEq F]
+    (m : ℕ) (z : Fin m ⊕ Fin m → F) :
+    innerProdZeroPMF F m z =
+      if ∑ i : Fin m, z (.inl i) * z (.inr i) = 0 then
+        (#(univ.filter fun w : Fin m ⊕ Fin m → F =>
+          ∑ i : Fin m, w (.inl i) * w (.inr i) = 0) : ENNReal)⁻¹
+      else 0 := by
+  refine (PMF.uniformOfFinset_apply _ _ z).trans ?_
+  simp only [mem_filter, mem_univ, true_and]
+  split_ifs
+  · congr 3
+    exact Finset.ext fun _ => by simp only [mem_filter, mem_univ, true_and]
+  · rfl
 
 private theorem ite_eq_zero_eq_inv_card_mul_sum_addChar {F : Type*} [Field F] [Fintype F]
     [DecidableEq F] {ψ : AddChar F ℂ} (hψ : ψ ≠ 1) (a : F) :
@@ -316,13 +288,8 @@ private theorem sum_addChar_innerProd {F : Type*} [Field F] [Fintype F] (m : ℕ
     ∑ x : Fin m → F, ∑ y : Fin m → F, ψ (∑ i : Fin m, x i * y i) =
       (Fintype.card F : ℂ) ^ m := by
   classical
-  have hinner (x : Fin m → F) :
-      ∑ y : Fin m → F, ψ (∑ i : Fin m, x i * y i) =
-        if x = 0 then (Fintype.card F : ℂ) ^ m else 0 := by
-    by_cases hx : x = 0
-    · subst hx; simp
-    · simp only [hx, ↓reduceIte]; exact sum_addChar_dotProduct_eq_zero hψ hx
-  simp_rw [hinner]
+  rw [sum_eq_single (0 : Fin m → F) (fun x _ hx => sum_addChar_dotProduct_eq_zero hψ hx)
+    (fun h => absurd (mem_univ 0) h)]
   simp
 
 /-- Exact cardinality of the quadratic cone `{∑ i, x_i * y_i = 0} ⊆ F ^ (2 * m)` for `1 ≤ m`:
@@ -359,9 +326,9 @@ theorem card_innerProdZero (F : Type*) [Field F] [Fintype F] [DecidableEq F]
     rw [sum_congr rfl hne, sum_const, card_erase_of_mem (mem_univ (0 : F)), card_univ,
       nsmul_eq_mul, Nat.cast_sub (by omega : 1 ≤ qN), Nat.cast_one,
       show (qN : ℂ) ^ (2 * m) = (qN : ℂ) ^ m * (qN : ℂ) ^ m by rw [two_mul, pow_add],
-      show (qN : ℂ) ^ m = (qN : ℂ) * (qN : ℂ) ^ (m - 1) by rw [← pow_succ', Nat.sub_add_cancel hm]]
-    field_simp [hq_neC]
-    ring
+      ← add_mul, mul_comm ((qN : ℂ) ^ m + _),
+      show (qN : ℂ) ^ m = (qN : ℂ) * (qN : ℂ) ^ (m - 1) by rw [← pow_succ', Nat.sub_add_cancel hm],
+      ← mul_assoc, ← mul_assoc, inv_mul_cancel₀ hq_neC, one_mul, add_sub_assoc]
   rw [hC, Nat.cast_mul, Nat.cast_pow, Nat.cast_sub (by omega : 1 ≤ qN ^ m + qN)]
   push_cast
   rfl
@@ -377,26 +344,19 @@ theorem isFieldSmallBias_innerProdZero (F : Type*) [Field F] [Fintype F] (m : �
   set qN := Fintype.card F
   have hq2 : 2 ≤ qN := Fintype.one_lt_card
   have hq_pos : (0 : ℝ) < (qN : ℝ) := Nat.cast_pos.mpr (by omega)
-  have hq_ge1 : (1 : ℝ) ≤ (qN : ℝ) := by exact_mod_cast (by omega : 1 ≤ qN)
-  have hden_pos : (0 : ℝ) < (qN : ℝ) ^ m + (qN : ℝ) - 1 := by linarith [one_le_pow₀ hq_ge1 (n := m)]
   let S : Finset (Fin m ⊕ Fin m → F) :=
     univ.filter fun z : Fin m ⊕ Fin m → F => ∑ i : Fin m, z (.inl i) * z (.inr i) = 0
-  let eSum : (Fin m ⊕ Fin m → F) ≃ (Fin m → F) × (Fin m → F) :=
-    Equiv.sumArrowEquivProdArrow (Fin m) (Fin m) F
   have hcard_S_R : (#S : ℝ) = (qN : ℝ) ^ (m - 1) * ((qN : ℝ) ^ m + (qN : ℝ) - 1) := by
     rw [card_innerProdZero F hm, Nat.cast_mul, Nat.cast_pow,
       Nat.cast_sub (by omega : 1 ≤ qN ^ m + qN)]
     push_cast
     rfl
-  have hpmf_apply (z : Fin m ⊕ Fin m → F) :
-      ((innerProdZeroPMF F m z).toReal : ℂ) = if z ∈ S then (#S : ℂ)⁻¹ else 0 := by
-    have h : innerProdZeroPMF F m z = if z ∈ S then (#S : ENNReal)⁻¹ else 0 := by
-      unfold innerProdZeroPMF
-      convert PMF.uniformOfFinset_apply S ⟨0, by simp [S]⟩ z using 2
-    rw [h]
-    split_ifs <;> simp
   intro ψ hψ α hα
-  simp_rw [hpmf_apply, ite_mul, zero_mul, sum_ite_mem, univ_inter, ← Finset.mul_sum,
+  have hpmf (z : Fin m ⊕ Fin m → F) :
+      ((innerProdZeroPMF F m z).toReal : ℂ) = if z ∈ S then (#S : ℂ)⁻¹ else 0 := by
+    rw [innerProdZeroPMF_apply]
+    by_cases hz : ∑ i : Fin m, z (.inl i) * z (.inr i) = 0 <;> simp [S, hz]
+  simp_rw [hpmf, ite_mul, zero_mul, sum_ite_mem, univ_inter, ← Finset.mul_sum,
     norm_mul, norm_inv, Complex.norm_natCast]
   have hsum_S : ∑ z ∈ S, ψ (∑ i : Fin m ⊕ Fin m, α i * z i) =
       (qN : ℂ)⁻¹ * (qN : ℂ) ^ m * ∑ c ∈ univ.erase (0 : F),
@@ -408,43 +368,50 @@ theorem isFieldSmallBias_innerProdZero (F : Type*) [Field F] [Fintype F] (m : �
       Finset.sum_mul, ← AddChar.map_add_eq_mul]
     rw [Finset.sum_comm, ← Finset.add_sum_erase _ _ (mem_univ (0 : F)),
       show ∑ z : Fin m ⊕ Fin m → F, ψ (0 * _ + ∑ i, α i * z i) = 0 by
-        simp only [zero_mul, zero_add]; exact sum_addChar_dotProduct_eq_zero hψ hα, zero_add]
+        simp only [zero_mul, zero_add]
+        exact sum_addChar_dotProduct_eq_zero hψ hα,
+      zero_add]
     have hc_term (c : F) (hc : c ∈ univ.erase (0 : F)) :
         ∑ z : Fin m ⊕ Fin m → F, ψ (c * (∑ i, z (.inl i) * z (.inr i)) + ∑ i, α i * z i) =
           (qN : ℂ) ^ m * ψ (-(c⁻¹ * ∑ i : Fin m, α (.inl i) * α (.inr i))) := by
       have hc0 : c ≠ 0 := (mem_erase.1 hc).1
-      rw [Fintype.sum_equiv eSum _ (fun xy => ψ (c * (∑ i, xy.1 i * xy.2 i) +
-          ((∑ i, α (.inl i) * xy.1 i) + ∑ i, α (.inr i) * xy.2 i)))
-          (fun z => by rw [Fintype.sum_sum_type]; rfl), Fintype.sum_prod_type]
+      rw [Fintype.sum_equiv (Equiv.sumArrowEquivProdArrow (Fin m) (Fin m) F) _
+          (fun xy => ψ (c * (∑ i, xy.1 i * xy.2 i) +
+            ((∑ i, α (.inl i) * xy.1 i) + ∑ i, α (.inr i) * xy.2 i)))
+          (fun z => congrArg (fun t => ψ (c * ∑ i, z (.inl i) * z (.inr i) + t))
+            (Fintype.sum_sum_type fun i => α i * z i)),
+        Fintype.sum_prod_type]
       have hcomp (x y : Fin m → F) :
           c * (∑ i, x i * y i) + ((∑ i, α (.inl i) * x i) + ∑ i, α (.inr i) * y i) =
             -(c⁻¹ * ∑ i, α (.inl i) * α (.inr i)) +
               c * ∑ i, (x i + c⁻¹ * α (.inr i)) * (y i + c⁻¹ * α (.inl i)) := by
         simp_rw [Finset.mul_sum, ← sum_neg_distrib, ← sum_add_distrib]
-        exact sum_congr rfl fun i _ => by field_simp [hc0]; ring
+        refine sum_congr rfl fun i _ => ?_
+        simp only [add_mul, mul_add, ← mul_assoc]
+        rw [mul_inv_cancel₀ hc0, one_mul, mul_right_comm c (x i) c⁻¹, mul_inv_cancel₀ hc0, one_mul,
+          mul_comm (x i) (α (.inl i)), mul_comm (α (.inr i)) c⁻¹,
+          mul_assoc c⁻¹ (α (.inr i)), mul_comm (α (.inr i)) (α (.inl i)), ← mul_assoc]
+        abel
       simp_rw [hcomp, AddChar.map_add_eq_mul, ← Finset.mul_sum]
-      have hshift :
-          (∑ x : Fin m → F, ∑ y : Fin m → F,
-            ψ (c * ∑ i, (x i + c⁻¹ * α (.inr i)) * (y i + c⁻¹ * α (.inl i)))) =
-            ∑ x' : Fin m → F, ∑ y' : Fin m → F, ψ.mulShift c (∑ i, x' i * y' i) :=
-        Fintype.sum_equiv (Equiv.addRight fun i => c⁻¹ * α (.inr i)) _ _ fun _ =>
-          Fintype.sum_equiv (Equiv.addRight fun i => c⁻¹ * α (.inl i)) _ _ fun _ => by
-            simp only [Equiv.coe_addRight, Pi.add_apply, AddChar.mulShift_apply, mul_comm]
-      rw [hshift, sum_addChar_innerProd m ((AddChar.IsPrimitive.of_ne_one hψ) hc0), mul_comm]
+      rw [Fintype.sum_equiv (Equiv.addRight fun i => c⁻¹ * α (.inr i)) _
+          (fun x' => ∑ y' : Fin m → F, ψ.mulShift c (∑ i, x' i * y' i))
+          (fun _ => Fintype.sum_equiv (Equiv.addRight fun i => c⁻¹ * α (.inl i)) _ _ fun _ => by
+            simp only [Equiv.coe_addRight, Pi.add_apply, AddChar.mulShift_apply, mul_comm]),
+        sum_addChar_innerProd m ((AddChar.IsPrimitive.of_ne_one hψ) hc0), mul_comm]
     rw [sum_congr rfl hc_term, ← Finset.mul_sum]
-  rw [hsum_S, norm_mul, norm_mul, norm_inv, Complex.norm_natCast, norm_pow, Complex.norm_natCast]
-  have htail : ‖∑ c ∈ univ.erase (0 : F), ψ (-(c⁻¹ * ∑ i, α (.inl i) * α (.inr i)))‖ ≤
-      (qN : ℝ) - 1 :=
-    (norm_sum_le _ _).trans_eq (by
-      simp_rw [AddChar.norm_apply]
-      rw [sum_const, card_erase_of_mem (mem_univ 0), card_univ, nsmul_eq_mul, mul_one,
-        Nat.cast_sub (by omega : 1 ≤ qN), Nat.cast_one])
-  calc (#S : ℝ)⁻¹ * ((qN : ℝ)⁻¹ * (qN : ℝ) ^ m * _)
-      ≤ (#S : ℝ)⁻¹ * ((qN : ℝ)⁻¹ * (qN : ℝ) ^ m * ((qN : ℝ) - 1)) := by gcongr
-    _ = ((qN : ℝ) - 1) / ((qN : ℝ) ^ m + (qN : ℝ) - 1) := by
-        rw [hcard_S_R, show (qN : ℝ) ^ m = (qN : ℝ) * (qN : ℝ) ^ (m - 1) by
-          rw [← pow_succ', Nat.sub_add_cancel hm]]
-        field_simp [hq_pos.ne', hden_pos.ne', (pow_pos hq_pos (m - 1)).ne']
+  have hqm : (qN : ℝ)⁻¹ * (qN : ℝ) ^ m = (qN : ℝ) ^ (m - 1) := by
+    rw [show (qN : ℝ) ^ m = (qN : ℝ) * (qN : ℝ) ^ (m - 1) by
+        rw [← pow_succ', Nat.sub_add_cancel hm],
+      inv_mul_cancel_left₀ hq_pos.ne']
+  rw [hsum_S, norm_mul, norm_mul, norm_inv, Complex.norm_natCast, norm_pow, Complex.norm_natCast,
+    hcard_S_R, hqm, mul_inv, mul_comm ((qN : ℝ) ^ (m - 1))⁻¹, mul_assoc,
+    ← mul_assoc ((qN : ℝ) ^ (m - 1))⁻¹, inv_mul_cancel₀ (pow_pos hq_pos (m - 1)).ne', one_mul,
+    inv_mul_eq_div]
+  refine div_le_div_of_nonneg_right
+    ((norm_sum_le _ _).trans_eq (by
+      simp [AddChar.norm_apply, card_erase_of_mem, Nat.cast_sub (by omega : 1 ≤ qN), qN]))
+    (sub_nonneg.mpr (le_add_of_nonneg_of_le (pow_nonneg hq_pos.le m)
+      (by exact_mod_cast (by omega : 1 ≤ qN))))
 
 /-- Quadratic fooling failure `1 - 1 / q ^ m` for `innerProdZeroPMF F m` against the inner-product
 quadratic `∑ i, X (.inl i) * X (.inr i)`. -/
@@ -466,20 +433,13 @@ theorem innerProdZero_quad_fail (F : Type*) [Field F] [Fintype F] (m : ℕ) :
   have hq2 : 2 ≤ qN := Fintype.one_lt_card
   have hq_ge1 : (1 : ℝ) ≤ (qN : ℝ) := by exact_mod_cast (by omega : 1 ≤ qN)
   have hq_neC : (qN : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  let S : Finset (Fin m ⊕ Fin m → F) :=
-    univ.filter fun z : Fin m ⊕ Fin m → F => ∑ i : Fin m, z (.inl i) * z (.inr i) = 0
   have hleft : ∑ x, ((innerProdZeroPMF F m x).toReal : ℂ) * ψ (MvPolynomial.eval x Q) = 1 := by
     have hterm (x : Fin m ⊕ Fin m → F) :
         ((innerProdZeroPMF F m x).toReal : ℂ) * ψ (MvPolynomial.eval x Q) =
           ((innerProdZeroPMF F m x).toReal : ℂ) := by
-      have h : innerProdZeroPMF F m x = if x ∈ S then (#S : ENNReal)⁻¹ else 0 := by
-        unfold innerProdZeroPMF
-        convert PMF.uniformOfFinset_apply S ⟨0, by simp [S]⟩ x using 2
-      rw [h]
-      by_cases hx : x ∈ S
-      · simp only [hx, ↓reduceIte, Q, map_sum, map_mul, MvPolynomial.eval_X,
-          (mem_filter.1 hx).2, AddChar.map_zero_eq_one, mul_one]
-      · simp [hx]
+      rw [innerProdZeroPMF_apply]
+      by_cases hx : ∑ i : Fin m, x (.inl i) * x (.inr i) = 0 <;>
+        simp [hx, Q, AddChar.map_zero_eq_one]
     simp_rw [hterm]
     exact sum_toReal_complex (innerProdZeroPMF F m)
   have hright : (Fintype.card (Fin m ⊕ Fin m → F) : ℂ)⁻¹ * ∑ u, ψ (MvPolynomial.eval u Q) =
@@ -488,14 +448,15 @@ theorem innerProdZero_quad_fail (F : Type*) [Field F] [Fintype F] (m : ℕ) :
         (fun u => ψ (MvPolynomial.eval u Q))
         (fun xy => ψ (∑ i, xy.1 i * xy.2 i)) (fun u => by simp [Q]),
       Fintype.sum_prod_type, sum_addChar_innerProd m hψ,
-      show Fintype.card (Fin m ⊕ Fin m → F) = qN ^ (2 * m) by simp [qN, two_mul, pow_add]]
+      show Fintype.card (Fin m ⊕ Fin m → F) = qN ^ (2 * m) by simp [qN, two_mul, pow_add],
+      two_mul, pow_add, Nat.cast_mul, Nat.cast_pow, mul_inv, mul_assoc,
+      inv_mul_cancel₀ (pow_ne_zero m hq_neC), mul_one, one_div]
     push_cast
-    rw [two_mul, pow_add]
-    field_simp [hq_neC]
-    ring
+    rfl
   rw [hleft, hright, show (1 : ℂ) - ((1 / (qN : ℝ) ^ m : ℝ) : ℂ) =
       ((1 - 1 / (qN : ℝ) ^ m : ℝ) : ℂ) by simp, Complex.norm_real, Real.norm_eq_abs,
-    abs_of_nonneg (sub_nonneg.2 (div_le_one_of_le₀ (one_le_pow₀ hq_ge1) (by positivity)))]
+    abs_of_nonneg (sub_nonneg.2 (div_le_one_of_le₀ (one_le_pow₀ hq_ge1)
+      (pow_nonneg (zero_le_one.trans hq_ge1) m)))]
 
 /-! ### Section 3: Random Finite-Field Small-Bias Spaces and `(d - 1)`-Summand Impossibility -/
 
@@ -508,84 +469,48 @@ theorem exists_fieldSmallBias_uniform_map {F : Type*} [Field F] [Fintype F]
       IsFieldSmallBias F ε ((PMF.uniformOfFintype (Fin M)).map s) := by
   classical
   obtain ⟨ψ₀, hψ₀⟩ := exists_addChar_ne_one F
-  have hM_pos : (0 : ℝ) < (M : ℝ) := Nat.cast_pos.mpr (NeZero.pos M)
-  have htail_proj (α : Fin n → F) (hα : α ≠ 0) (L : ℂ →ₗ[ℝ] ℝ)
-      (hL : ∀ z : ℂ, |L z| ≤ ‖z‖) :
-      (Fintype.card (Fin M → Fin n → F) : ℝ)⁻¹ *
-        (#(univ.filter fun s : Fin M → Fin n → F =>
-          ε / 2 ≤ |(∑ j : Fin M, L (ψ₀ (∑ i : Fin n, α i * s j i))) / (M : ℝ)|) : ℝ) ≤
-        2 * Real.exp (-(M : ℝ) * ε ^ 2 / 8) := by
-    let g (x : Fin n → F) : ℝ := L (ψ₀ (∑ i : Fin n, α i * x i))
-    have hg_mean : 𝔼 x : Fin n → F, g x = 0 := by
-      rw [Fintype.expect_eq_sum_div_card]
-      have hsum : ∑ x : Fin n → F, g x = 0 := by
-        simpa only [g, map_sum, map_zero] using congrArg L (sum_addChar_dotProduct_eq_zero hψ₀ hα)
-      simp [hsum]
-    have hhoeff := uniform_abs_sum_div_sub_expect_ge_le (m := M) (NeZero.pos M) g
-      (fun x => (hL _).trans_eq (AddChar.norm_apply ψ₀ _)) (γ := ε / 2) (by positivity)
-    rw [ENNReal.le_ofReal_iff_toReal_le (toOuterMeasure_ne_top _ _) (by positivity),
-      toOuterMeasure_uniformOfFintype_toReal,
-      show -((M : ℝ) * (ε / 2) ^ 2) / 2 = -(M : ℝ) * ε ^ 2 / 8 by ring] at hhoeff
-    simpa only [g, hg_mean, sub_zero, Set.mem_ofPred_eq, div_eq_inv_mul] using hhoeff
-  let Bad (α : Fin n → F) : Finset (Fin M → Fin n → F) :=
-    univ.filter fun s => ε < ‖(M : ℂ)⁻¹ * ∑ j : Fin M, ψ₀ (∑ i : Fin n, α i * s j i)‖
-  have hBad_le (α : Fin n → F) (hα : α ∈ univ.erase (0 : Fin n → F)) :
-      (Fintype.card (Fin M → Fin n → F) : ℝ)⁻¹ * (#(Bad α) : ℝ) ≤
-        4 * Real.exp (-(M : ℝ) * ε ^ 2 / 8) := by
-    have hsub : Bad α ⊆
-        (univ.filter fun s : Fin M → Fin n → F =>
-          ε / 2 ≤ |(∑ j, Complex.reCLM.toLinearMap (ψ₀ (∑ i, α i * s j i))) / (M : ℝ)|) ∪
-        (univ.filter fun s : Fin M → Fin n → F =>
-          ε / 2 ≤ |(∑ j, Complex.imCLM.toLinearMap (ψ₀ (∑ i, α i * s j i))) / (M : ℝ)|) := by
-      intro s hs
-      simp only [Bad, mem_union, mem_filter, mem_univ, true_and] at hs ⊢
-      rw [norm_mul, norm_inv, Complex.norm_natCast, inv_mul_eq_div] at hs
-      have htri := Complex.norm_le_abs_re_add_abs_im (∑ j : Fin M, ψ₀ (∑ i : Fin n, α i * s j i))
-      simp only [Complex.re_sum, Complex.im_sum] at htri
-      by_contra hnot
-      push Not at hnot
-      change |(∑ j : Fin M, (ψ₀ (∑ i : Fin n, α i * s j i)).re) / (M : ℝ)| < ε / 2 ∧
-        |(∑ j : Fin M, (ψ₀ (∑ i : Fin n, α i * s j i)).im) / (M : ℝ)| < ε / 2 at hnot
-      simp only [abs_div, abs_of_pos hM_pos, div_lt_iff₀ hM_pos] at hnot
-      rw [lt_div_iff₀ hM_pos] at hs
-      linarith
-    have hcard : (#(Bad α) : ℝ) ≤
-        (#(univ.filter fun s : Fin M → Fin n → F =>
-          ε / 2 ≤ |(∑ j, Complex.reCLM.toLinearMap (ψ₀ (∑ i, α i * s j i))) / (M : ℝ)|) : ℝ) +
-        (#(univ.filter fun s : Fin M → Fin n → F =>
-          ε / 2 ≤ |(∑ j, Complex.imCLM.toLinearMap (ψ₀ (∑ i, α i * s j i))) / (M : ℝ)|) : ℝ) := by
-      exact_mod_cast (card_le_card hsub).trans (card_union_le _ _)
-    have hmul := mul_le_mul_of_nonneg_left hcard
-      (inv_nonneg.mpr (Nat.cast_nonneg (Fintype.card (Fin M → Fin n → F))))
-    rw [mul_add] at hmul
-    have h1 := htail_proj α (mem_erase.1 hα).1 Complex.reCLM.toLinearMap Complex.abs_re_le_norm
-    have h2 := htail_proj α (mem_erase.1 hα).1 Complex.imCLM.toLinearMap Complex.abs_im_le_norm
-    linarith
-  let AllBad := (univ.erase (0 : Fin n → F)).biUnion Bad
-  have hAllBad_lt : #AllBad < Fintype.card (Fin M → Fin n → F) := by
-    have htot_pos : (0 : ℝ) < Fintype.card (Fin M → Fin n → F) := Nat.cast_pos.mpr Fintype.card_pos
-    have hfrac : (Fintype.card (Fin M → Fin n → F) : ℝ)⁻¹ * (#AllBad : ℝ) < 1 :=
-      calc _ ≤ ∑ α ∈ univ.erase (0 : Fin n → F),
-              (Fintype.card (Fin M → Fin n → F) : ℝ)⁻¹ * (#(Bad α) : ℝ) := by
-            rw [← Finset.mul_sum]
-            refine mul_le_mul_of_nonneg_left ?_ (by positivity)
-            exact_mod_cast card_biUnion_le
-        _ ≤ ∑ _α ∈ univ.erase (0 : Fin n → F), (4 * Real.exp (-(M : ℝ) * ε ^ 2 / 8)) :=
-            sum_le_sum hBad_le
-        _ ≤ (Fintype.card F : ℝ) ^ n * (4 * Real.exp (-(M : ℝ) * ε ^ 2 / 8)) := by
-            rw [sum_const, nsmul_eq_mul]
-            refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-            exact_mod_cast (card_erase_le.trans_eq (by simp : Fintype.card (Fin n → F) = _))
-        _ = 4 * (Fintype.card F : ℝ) ^ n * Real.exp (-(M : ℝ) * ε ^ 2 / 8) := by ring
-        _ < 1 := hbound
-    rw [inv_mul_eq_div, div_lt_one htot_pos] at hfrac
-    exact_mod_cast hfrac
-  obtain ⟨s, _, hs⟩ : ∃ s ∈ (univ : Finset (Fin M → Fin n → F)), s ∉ AllBad :=
-    exists_mem_notMem_of_card_lt_card (by simpa using hAllBad_lt)
+  let v : (Fin n → F) × Bool → (Fin n → F) → ℝ := fun ⟨α, b⟩ x =>
+    if b then (ψ₀ (∑ i : Fin n, α i * x i)).re else (ψ₀ (∑ i : Fin n, α i * x i)).im
+  have hv (ab : (Fin n → F) × Bool) (x : Fin n → F) : |v ab x| ≤ 1 := by
+    rcases ab with ⟨α, b⟩
+    cases b
+    · simpa only [v, Bool.false_eq_true, ↓reduceIte] using
+        (Complex.abs_im_le_norm _).trans_eq (AddChar.norm_apply ψ₀ _)
+    · simpa only [v, ↓reduceIte] using
+        (Complex.abs_re_le_norm _).trans_eq (AddChar.norm_apply ψ₀ _)
+  have hbound' : 2 * (Fintype.card ((Fin n → F) × Bool) : ℝ) *
+      Real.exp (-((M : ℝ) * (ε / 2) ^ 2) / 2) < 1 := by
+    have hcoeff : (2 : ℝ) * ((Fintype.card F : ℝ) ^ n * 2) = 4 * (Fintype.card F : ℝ) ^ n := by
+      rw [mul_comm _ (2 : ℝ), ← mul_assoc]
+      exact congrArg (· * _) (by exact_mod_cast (rfl : 2 * 2 = 4))
+    have hexp : -((M : ℝ) * (ε / 2) ^ 2) / 2 = -(M : ℝ) * ε ^ 2 / 8 := by
+      rw [div_pow, ← mul_div_assoc, neg_div, div_div, ← neg_div, neg_mul]
+      exact congrArg (-((M : ℝ) * ε ^ 2) / ·) (show (2 : ℝ) ^ 2 * 2 = 8 from by
+        exact_mod_cast (rfl : 2 ^ 2 * 2 = 8))
+    simpa only [Fintype.card_prod, Fintype.card_fun, Fintype.card_fin, Fintype.card_bool,
+      Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, hcoeff, hexp] using hbound
+  obtain ⟨s, hs⟩ := exists_samples_close (NeZero.pos M) (PMF.uniformOfFintype (Fin n → F)) v hv
+    (div_nonneg hε (by exact_mod_cast Nat.zero_le 2)) hbound'
   refine ⟨s, isFieldSmallBias_of_single_addChar ψ₀ fun α hα => ?_⟩
-  rw [sum_map_mul_complex, sum_uniformOfFintype_mul_complex, Fintype.card_fin]
-  have hnot : s ∉ Bad α := fun h => hs (mem_biUnion.mpr ⟨α, mem_erase.mpr ⟨hα, mem_univ α⟩, h⟩)
-  simpa [Bad] using hnot
+  rw [sum_map_mul_complex, sum_uniformOfFintype_mul_complex, Fintype.card_fin,
+    norm_mul, norm_inv, Complex.norm_natCast, inv_mul_eq_div]
+  have hmean (b : Bool) :
+      ∑ x : Fin n → F, (PMF.uniformOfFintype (Fin n → F) x).toReal * v (α, b) x = 0 := by
+    have h0 := sum_addChar_dotProduct_eq_zero hψ₀ hα
+    simp only [PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+      ← Finset.mul_sum]
+    cases b <;> simp only [v, ↓reduceIte, Bool.false_eq_true, ← Complex.re_sum, ← Complex.im_sum,
+      h0, Complex.zero_re, Complex.zero_im, mul_zero]
+  have hM_pos : (0 : ℝ) < M := Nat.cast_pos.mpr (NeZero.pos M)
+  have hre := hs (α, true)
+  have him := hs (α, false)
+  rw [hmean true, sub_zero, abs_div, abs_of_pos hM_pos] at hre
+  rw [hmean false, sub_zero, abs_div, abs_of_pos hM_pos] at him
+  have htri := (div_le_div_of_nonneg_right
+    (Complex.norm_le_abs_re_add_abs_im (∑ j : Fin M, ψ₀ (∑ i : Fin n, α i * s j i)))
+    hM_pos.le).trans_eq (add_div _ _ _)
+  simp only [Complex.re_sum, Complex.im_sum] at htri
+  exact (htri.trans (add_le_add hre.le him.le)).trans_eq (add_halves ε)
 
 private theorem sum_modSumDist_map_eq_one_of_eq_one {α G : Type*} [Fintype α] [Nonempty α]
     [Fintype G] [AddCommMonoid G] (s : α → G) :
@@ -630,20 +555,20 @@ private theorem norm_uniform_multilinear_le {F : Type*} [Field F] [Fintype F]
     simpa [P', show Finsupp.mapDomain σ (Finsupp.mapDomain σ t) = t from
       Finsupp.ext fun i => by simp [Finsupp.mapDomain_equiv_apply, σ]] using
       MvPolynomial.coeff_rename_mapDomain σ σ.injective P (Finsupp.mapDomain σ t)
-  have hf_deg : f.natDegree ≤ 1 := Polynomial.natDegree_le_iff_coeff_eq_zero.2 fun j hj =>
+  have hf_deg : f.degree ≤ 1 := (Polynomial.degree_le_iff_coeff_zero f 1).2 fun j hj =>
     MvPolynomial.ext _ _ fun t => by
       rw [MvPolynomial.finSuccEquiv_coeff_coeff, hP'_coeff, AddMonoidAlgebra.coeff_zero]
       by_contra hne
       have hle := hml _ (MvPolynomial.mem_support_iff.2 hne) i₀
       rw [Finsupp.mapDomain_equiv_apply, show σ.symm i₀ = 0 by simp [σ], Finsupp.cons_zero] at hle
-      omega
+      exact (WithBot.coe_lt_coe.mp hj).not_ge hle
   have heval_split (a : F) (v : Fin m → F) :
       MvPolynomial.eval (Fin.cons a v) P' = a * MvPolynomial.eval v Q + MvPolynomial.eval v R := by
-    rw [MvPolynomial.eval_eq_eval_mv_eval', Polynomial.eval_eq_sum_range' (n := 2)
-        (Nat.lt_succ_of_le (Polynomial.natDegree_map_le.trans hf_deg)),
-      Finset.sum_range_succ, Finset.sum_range_one]
-    simp only [Polynomial.coeff_map, pow_zero, mul_one, pow_one, Q, R]
-    ring
+    rw [MvPolynomial.eval_eq_eval_mv_eval',
+      Polynomial.eq_X_add_C_of_degree_le_one (p := MvPolynomial.finSuccEquiv F m P') hf_deg]
+    simp only [Polynomial.map_add, Polynomial.map_mul, Polynomial.map_C, Polynomial.map_X,
+      Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X, Q, R, f]
+    rw [mul_comm]
   let S' : Finset (Fin m) := univ.filter fun j : Fin m => σ j.succ ∈ S
   have hS'_card : #S' = k := by
     have hcard := congrArg Finset.card (show S'.map ⟨Fin.succ, Fin.succ_injective m⟩ ∪ {0} =
@@ -660,25 +585,26 @@ private theorem norm_uniform_multilinear_le {F : Type*} [Field F] [Fintype F]
     rw [Finsupp.sum_mapDomain_index (fun _ => rfl) (fun _ _ _ => rfl), Finsupp.sum_cons] at hsum
     exact ⟨fun j => by simpa [Finsupp.mapDomain_equiv_apply] using hml _ hmem (σ j.succ), by omega⟩
   have hQ_coeff : Q.coeff (∑ j ∈ S', Finsupp.single j 1) ≠ 0 := by
+    have hdom : Finsupp.mapDomain σ (Finsupp.cons 1 (∑ j ∈ S', Finsupp.single j 1)) =
+        ∑ i ∈ S, Finsupp.single i 1 := Finsupp.ext fun i => by
+      rw [Finsupp.mapDomain_equiv_apply, show σ.symm i = σ i from rfl]
+      rcases Fin.eq_zero_or_eq_succ (σ i) with h0 | ⟨j, hj⟩
+      · obtain rfl : i = i₀ := by simpa [σ] using congrArg σ h0
+        simp [h0, hi₀, sum_apply, Finsupp.single_apply]
+      · simp [hj, show j ∈ S' ↔ i ∈ S by simp [S', ← hj, σ], sum_apply, Finsupp.single_apply]
     dsimp only [Q, f]
-    rw [MvPolynomial.finSuccEquiv_coeff_coeff, hP'_coeff]
-    convert hcoeff using 2
-    ext i
-    rw [Finsupp.mapDomain_equiv_apply, show σ.symm i = σ i from rfl]
-    rcases Fin.eq_zero_or_eq_succ (σ i) with h0 | ⟨j, hj⟩
-    · obtain rfl : i = i₀ := by simpa [σ] using congrArg σ h0
-      simp [h0, hi₀, sum_apply, Finsupp.single_apply]
-    · simp [hj, show j ∈ S' ↔ i ∈ S by simp [S', ← hj, σ], sum_apply, Finsupp.single_apply]
+    rwa [MvPolynomial.finSuccEquiv_coeff_coeff, hP'_coeff, hdom]
   have hQ_nz : (Fintype.card F - 1) ^ k * Fintype.card F ^ (m - k) ≤
       #(univ.filter fun v : Fin m → F => MvPolynomial.eval v Q ≠ 0) := by
     simpa only [Fintype.piFinset_univ, prod_const, card_univ, Fintype.card_fin, hS'_card] using
       card_filter_eval_ne_zero_piFinset_of_top_monomial (univ : Finset F) S' (p := Q)
         (d := fun _ => 1) (fun j _ => MvPolynomial.degreeOf_le_iff.2 fun t ht => (hQ_supp t ht).1 j)
         ((Finset.sup_le fun t ht => (hQ_supp t ht).2).trans_eq (by simp [hS'_card])) hQ_coeff
+  set qN := Fintype.card F
+  have hq_pos : (0 : ℝ) < (qN : ℝ) := Nat.cast_pos.mpr Fintype.card_pos
+  let ZeroV := univ.filter fun v : Fin m → F => MvPolynomial.eval v Q = 0
   have hsum_split : ∑ u : Fin (m + 1) → F, ψ (MvPolynomial.eval u P) =
-      ∑ v : Fin m → F,
-        if MvPolynomial.eval v Q = 0 then (Fintype.card F : ℂ) * ψ (MvPolynomial.eval v R)
-        else 0 := by
+      (qN : ℂ) * ∑ v ∈ ZeroV, ψ (MvPolynomial.eval v R) := by
     rw [Fintype.sum_equiv (Equiv.piCongrLeft' (fun _ => F) σ) _ (fun u => ψ (P'.eval u))
         (fun u => by
           simpa [P', MvPolynomial.eval_rename] using congrArg (fun g => ψ (MvPolynomial.eval g P))
@@ -686,34 +612,30 @@ private theorem norm_uniform_multilinear_le {F : Type*} [Field F] [Fintype F]
       ← Fintype.sum_equiv (Fin.consEquiv fun _ : Fin (m + 1) => F)
         (fun av => ψ (av.1 * MvPolynomial.eval av.2 Q + MvPolynomial.eval av.2 R)) _
         (fun av => congrArg ψ (heval_split av.1 av.2).symm),
-      Fintype.sum_prod_type_right]
+      Fintype.sum_prod_type_right, Finset.mul_sum, sum_filter]
     refine sum_congr rfl fun v _ => by
       by_cases hQv : MvPolynomial.eval v Q = 0 <;>
-        simp [hQv, AddChar.map_add_eq_mul, ← Finset.sum_mul,
+        simp [hQv, qN, AddChar.map_add_eq_mul, ← Finset.sum_mul,
           AddChar.sum_mulShift _ (AddChar.IsPrimitive.of_ne_one hψ)]
-  set qN := Fintype.card F
-  have hq_pos : (0 : ℝ) < (qN : ℝ) := Nat.cast_pos.mpr Fintype.card_pos
-  let ZeroV := univ.filter fun v : Fin m → F => MvPolynomial.eval v Q = 0
-  have hnorm_sum : ‖∑ v : Fin m → F, if MvPolynomial.eval v Q = 0 then
-      (qN : ℂ) * ψ (MvPolynomial.eval v R) else 0‖ ≤
-      (qN : ℝ) * ((qN : ℝ) ^ m - ((qN - 1 : ℕ) : ℝ) ^ k * (qN : ℝ) ^ (m - k)) := by
+  have hzeroR : (#ZeroV : ℝ) ≤ (qN : ℝ) ^ m - ((qN - 1 : ℕ) : ℝ) ^ k * (qN : ℝ) ^ (m - k) := by
     have hcomp : #ZeroV + #(univ.filter fun v : Fin m → F => MvPolynomial.eval v Q ≠ 0) = qN ^ m :=
       (card_filter_add_card_filter_not (s := (univ : Finset (Fin m → F)))
         (p := fun v => MvPolynomial.eval v Q = 0)).trans (by simp [qN])
-    have hzeroR : (#ZeroV : ℝ) + ((qN - 1 : ℕ) : ℝ) ^ k * (qN : ℝ) ^ (m - k) ≤ (qN : ℝ) ^ m := by
-      exact_mod_cast (by omega : #ZeroV + (qN - 1) ^ k * qN ^ (m - k) ≤ qN ^ m)
-    refine le_trans (b := (qN : ℝ) * (#ZeroV : ℝ)) ((norm_sum_le _ _).trans_eq (by
-      simp_rw [apply_ite norm, norm_mul, Complex.norm_natCast, AddChar.norm_apply, mul_one,
-        norm_zero, sum_ite, sum_const_zero, add_zero, sum_const, nsmul_eq_mul, mul_comm]
-      rfl)) (mul_le_mul_of_nonneg_left (by linarith) hq_pos.le)
-  rw [hsum_split, norm_mul, norm_inv, Complex.norm_natCast, Nat.add_sub_cancel,
-    Fintype.card_fun, Fintype.card_fin, pow_succ', Nat.cast_mul, Nat.cast_pow]
-  refine (mul_le_mul_of_nonneg_left hnorm_sum (by positivity)).trans_eq ?_
-  rw [show (qN : ℝ) ^ m = (qN : ℝ) ^ k * (qN : ℝ) ^ (m - k) by
+    exact le_sub_iff_add_le.mpr (by
+      exact_mod_cast (by omega : #ZeroV + (qN - 1) ^ k * qN ^ (m - k) ≤ qN ^ m))
+  rw [hsum_split, Nat.add_sub_cancel, Fintype.card_fun, Fintype.card_fin, pow_succ',
+    Nat.cast_mul, Nat.cast_pow, mul_inv, mul_comm ((qN : ℂ)⁻¹), mul_assoc,
+    inv_mul_cancel_left₀ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero),
+    norm_mul, norm_inv, norm_pow, Complex.norm_natCast]
+  refine (mul_le_mul_of_nonneg_left
+    (((norm_sum_le _ _).trans_eq (by simp [AddChar.norm_apply])).trans hzeroR)
+    (inv_nonneg.mpr (pow_nonneg hq_pos.le m))).trans_eq ?_
+  have hqm : (qN : ℝ) ^ m = (qN : ℝ) ^ k * (qN : ℝ) ^ (m - k) := by
     rw [← pow_add, Nat.add_sub_of_le (Nat.le_of_succ_le_succ
-      (hS.symm.trans_le ((card_le_univ S).trans_eq (Fintype.card_fin _))))], div_pow]
-  field_simp [hq_pos.ne', (pow_pos hq_pos _).ne']
-  rfl
+      (hS.symm.trans_le ((card_le_univ S).trans_eq (Fintype.card_fin _))))]
+  rw [mul_sub, inv_mul_cancel₀ (pow_pos hq_pos m).ne', hqm, mul_inv,
+    mul_assoc ((qN : ℝ) ^ k)⁻¹, mul_left_comm ((qN : ℝ) ^ (m - k))⁻¹,
+    inv_mul_cancel₀ (pow_pos hq_pos (m - k)).ne', mul_one, inv_mul_eq_div, div_pow]
 
 /-- Linear-algebraic multilinear annihilator: any subset `Supp ⊆ F ^ n` with `#Supp < C(n, d)` is
 annihilated by a nonzero homogeneous degree-`d` multilinear polynomial. -/
@@ -725,11 +647,7 @@ private theorem exists_multilinear_annihilator {F : Type*} [Field F] {n d : ℕ}
       P.coeff (∑ i ∈ S₀, Finsupp.single i 1) ≠ 0 ∧
       ∀ x ∈ Supp, MvPolynomial.eval x P = 0 := by
   classical
-  let Dom := {S : Finset (Fin n) // #S = d}
-  have hDom_card : Fintype.card Dom = n.choose d := by
-    rw [Fintype.card_subtype, show (univ.filter fun S : Finset (Fin n) => #S = d) =
-      (univ : Finset (Fin n)).powersetCard d by ext S; simp [mem_powersetCard],
-      card_powersetCard, card_univ, Fintype.card_fin]
+  let Dom := (univ : Finset (Fin n)).powersetCard d
   let ev : (Dom → F) →ₗ[F] (Supp → F) :=
     { toFun := fun c x => ∑ S : Dom, c S * ∏ i ∈ S.val, x.val i
       map_add' := fun _ _ => funext fun _ => by simp only [Pi.add_apply, add_mul, sum_add_distrib]
@@ -737,7 +655,8 @@ private theorem exists_multilinear_annihilator {F : Type*} [Field F] {n d : ℕ}
         simp only [Pi.smul_apply, smul_eq_mul, RingHom.id_apply, Finset.mul_sum, mul_assoc] }
   have hker_ne : LinearMap.ker ev ≠ ⊥ := fun hbot => by
     have hrn := LinearMap.finrank_range_add_finrank_ker ev
-    rw [hbot, finrank_bot, add_zero, Module.finrank_fintype_fun_eq_card, hDom_card] at hrn
+    rw [hbot, finrank_bot, add_zero, Module.finrank_fintype_fun_eq_card, Fintype.card_coe,
+      card_powersetCard, card_univ, Fintype.card_fin] at hrn
     have hle : Module.finrank F (LinearMap.range ev) ≤ #Supp :=
       (Submodule.finrank_le _).trans_eq
         (by rw [Module.finrank_fintype_fun_eq_card, Fintype.card_coe])
@@ -746,6 +665,9 @@ private theorem exists_multilinear_annihilator {F : Type*} [Field F] {n d : ℕ}
   obtain ⟨S₀, hS₀_ne⟩ := Function.ne_iff.mp hc_ne
   let P : MvPolynomial (Fin n) F :=
     ∑ S : Dom, MvPolynomial.monomial (∑ i ∈ S.val, Finsupp.single i 1) (c S)
+  have hchi (S : Finset (Fin n)) (i : Fin n) :
+      (∑ j ∈ S, Finsupp.single j (1 : ℕ)) i = if i ∈ S then 1 else 0 := by
+    simp only [sum_apply, Finsupp.single_apply, sum_ite_eq]
   have hP_supp (t : Fin n →₀ ℕ) (ht : t ∈ P.support) :
       ∃ S : Dom, t = ∑ i ∈ S.val, Finsupp.single i 1 := by
     by_contra hall
@@ -753,31 +675,30 @@ private theorem exists_multilinear_annihilator {F : Type*} [Field F] {n d : ℕ}
     apply MvPolynomial.mem_support_iff.mp ht
     simp only [P, MvPolynomial.coeff_sum, MvPolynomial.coeff_monomial]
     exact sum_eq_zero fun S _ => ite_eq_right fun heq => hall S heq
-  refine ⟨P, S₀.val, S₀.property, fun t ht i => ?_, fun t ht => ?_, ?_, fun x hx => ?_⟩
+  refine ⟨P, S₀.val, (mem_powersetCard.mp S₀.property).2, fun t ht i => ?_, fun t ht => ?_, ?_,
+    fun x hx => ?_⟩
   · obtain ⟨S, rfl⟩ := hP_supp t ht
-    simp only [sum_apply, Finsupp.single_apply, sum_ite_eq]
+    rw [hchi]
     split_ifs <;> omega
   · obtain ⟨S, rfl⟩ := hP_supp t ht
     rw [Finsupp.sum_of_support_subset _ (subset_univ _) _ (fun _ _ => rfl)]
-    simp [sum_apply, Finsupp.single_apply, sum_ite_eq, S.property]
+    simp [hchi, (mem_powersetCard.mp S.property).2]
   · have hmon_inj : Function.Injective (fun S : Dom => ∑ i ∈ S.val, Finsupp.single i (1 : ℕ)) :=
       fun S₁ S₂ heq => Subtype.ext (Finset.ext fun i => by
         have hi := congrArg (fun f : Fin n →₀ ℕ => f i) heq
-        simp only [sum_apply, Finsupp.single_apply, sum_ite_eq] at hi
+        rw [hchi, hchi] at hi
         by_cases h1 : i ∈ S₁.val <;> by_cases h2 : i ∈ S₂.val <;> simp [h1, h2] at hi ⊢)
-    rw [show P.coeff (∑ i ∈ S₀.val, Finsupp.single i 1) = c S₀ by
+    have hcoeff : P.coeff (∑ i ∈ S₀.val, Finsupp.single i 1) = c S₀ := by
       simp only [P, MvPolynomial.coeff_sum, MvPolynomial.coeff_monomial]
       rw [sum_eq_single S₀ (fun S _ hne => ite_eq_right fun h => hne (hmon_inj h.symm))
-        (fun h => absurd (mem_univ S₀) h)]
-      simp]
-    exact hS₀_ne
+        (fun h => absurd (mem_univ S₀) h), ite_eq_left rfl]
+    exact hcoeff ▸ hS₀_ne
   · have heval : MvPolynomial.eval x P = ∑ S : Dom, c S * ∏ i ∈ S.val, x i := by
       simp only [P, map_sum, MvPolynomial.eval_monomial]
       refine sum_congr rfl fun S _ => congrArg _ ?_
       rw [Finsupp.prod_of_support_subset _ (subset_univ _) _ (fun _ _ => pow_zero _)]
-      simp [sum_apply, Finsupp.single_apply, sum_ite_eq]
-    rw [heval]
-    exact congrFun (LinearMap.mem_ker.mp hc_ker) ⟨x, hx⟩
+      simp [hchi]
+    exact heval.trans (congrFun (LinearMap.mem_ker.mp hc_ker) ⟨x, hx⟩)
 
 /-- All-`(F, d ≥ 1, ε > 0)` `(d - 1)`-summand impossibility, extending
 [BogdanovViola2010; Lovett2009] from `𝔽₂` (`d ≥ 2`) to arbitrary finite fields. -/
@@ -802,65 +723,62 @@ theorem exists_fieldSmallBias_sum_pred_not_fools (F : Type*) [Field F] [Fintype 
   have : NeZero M := ⟨(Nat.mul_pos (Nat.succ_pos _) (Nat.succ_pos _)).ne'⟩
   have hhoeff : 4 * (qN : ℝ) ^ n * Real.exp (-(M : ℝ) * ε ^ 2 / 8) < 1 := by
     have hlogq : 0 ≤ Real.log (qN : ℝ) := Real.log_nonneg (by exact_mod_cast (by omega : 1 ≤ qN))
-    have hlog5 : 0 < Real.log 5 := Real.log_pos (by norm_num)
-    have hC_ge : 8 * (Real.log (qN : ℝ) + Real.log 5) ≤ (C : ℝ) * ε ^ 2 :=
-      (div_le_iff₀ (pow_pos hε0 2)).mp ((Nat.le_ceil _).trans (by simp [C]))
-    have hM_ge : (n : ℝ) * Real.log (qN : ℝ) + Real.log 5 ≤ (M : ℝ) * ε ^ 2 / 8 := by
-      have hM_cast : (M : ℝ) = (C : ℝ) * ((n : ℝ) + 1) := by simp [M]
-      rw [hM_cast]
-      nlinarith [Nat.cast_nonneg (α := ℝ) n]
-    have h45 : 4 * (qN : ℝ) ^ n < Real.exp ((M : ℝ) * ε ^ 2 / 8) :=
-      (by linarith [pow_pos hq_pos n] : 4 * (qN : ℝ) ^ n < 5 * (qN : ℝ) ^ n).trans_le (by
-        rw [show (5 : ℝ) * (qN : ℝ) ^ n = Real.exp ((n : ℝ) * Real.log (qN : ℝ) + Real.log 5) by
-          rw [Real.exp_add, Real.exp_log (by norm_num : (0 : ℝ) < 5), Real.exp_natCast_mul,
-            Real.exp_log hq_pos, mul_comm]]
-        exact Real.exp_le_exp.mpr hM_ge)
-    rw [show -(M : ℝ) * ε ^ 2 / 8 = -((M : ℝ) * ε ^ 2 / 8) by ring, Real.exp_neg,
-      ← div_eq_mul_inv, div_lt_one (Real.exp_pos _)]
-    exact h45
+    have h5 : (1 : ℝ) < 5 := by exact_mod_cast (by omega : 1 < 5)
+    have hC_ge : Real.log (qN : ℝ) + Real.log 5 ≤ (C : ℝ) * ε ^ 2 / 8 :=
+      (le_div_iff₀ (by exact_mod_cast (by omega : 0 < 8) : (0 : ℝ) < 8)).mpr <| by
+        rw [mul_comm _ (8 : ℝ)]
+        exact (div_le_iff₀ (pow_pos hε0 2)).mp ((Nat.le_ceil _).trans (by simp [C]))
+    have hM_ge : (n : ℝ) * Real.log (qN : ℝ) + Real.log 5 ≤ (M : ℝ) * ε ^ 2 / 8 :=
+      calc (n : ℝ) * Real.log (qN : ℝ) + Real.log 5
+          ≤ ((n : ℝ) + 1) * (Real.log (qN : ℝ) + Real.log 5) := by
+            rw [add_mul, mul_add, one_mul, add_assoc, ← add_assoc ((n : ℝ) * Real.log 5)]
+            exact add_le_add le_rfl (le_add_of_nonneg_left
+              (add_nonneg (mul_nonneg (Nat.cast_nonneg n) (Real.log_pos h5).le) hlogq))
+        _ ≤ ((n : ℝ) + 1) * ((C : ℝ) * ε ^ 2 / 8) :=
+            mul_le_mul_of_nonneg_left hC_ge (add_nonneg (Nat.cast_nonneg n) zero_le_one)
+        _ = (M : ℝ) * ε ^ 2 / 8 := by
+            simp only [M, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
+            rw [← mul_div_assoc, ← mul_assoc, mul_comm ((n : ℝ) + 1)]
+    rw [neg_mul, neg_div, Real.exp_neg, ← div_eq_mul_inv, div_lt_one (Real.exp_pos _)]
+    refine (mul_lt_mul_of_pos_right (by exact_mod_cast (by omega : 4 < 5) : (4 : ℝ) < 5)
+      (pow_pos hq_pos n)).trans_le ?_
+    rw [show (5 : ℝ) * (qN : ℝ) ^ n = Real.exp ((n : ℝ) * Real.log (qN : ℝ) + Real.log 5) by
+      rw [Real.exp_add, Real.exp_log (zero_lt_one.trans h5), Real.exp_natCast_mul,
+        Real.exp_log hq_pos, mul_comm]]
+    exact Real.exp_le_exp.mpr hM_ge
   obtain ⟨s, hs_bias⟩ := exists_fieldSmallBias_uniform_map (M := M) hε0.le hhoeff
-  let D : PMF (Fin n → F) := (PMF.uniformOfFintype (Fin M)).map s
   let Supp : Finset (Fin n → F) :=
     (univ : Finset (Fin (d - 1) → Fin M)).image fun t => ∑ j : Fin (d - 1), s (t j)
   have hSupp_lt : #Supp < n.choose d := by
-    have hSupp_le : #Supp ≤ M ^ (d - 1) := card_image_le.trans_eq (by simp)
-    have hM_le : M ≤ 2 * C * n := by
-      have : 1 ≤ n := by omega
-      dsimp only [M]
-      nlinarith
+    have hM_le : M ≤ 2 * C * n :=
+      (Nat.mul_le_mul_left C (by omega : n + 1 ≤ 2 * n)).trans_eq (by
+        rw [← Nat.mul_assoc, Nat.mul_comm C 2])
     have hhalf (k : ℕ) (hk : k ≤ d) : n ^ k ≤ 2 ^ k * n.descFactorial k := by
       induction k with
       | zero => simp
       | succ k ih =>
         rw [Nat.descFactorial_succ, pow_succ, pow_succ]
-        exact (Nat.mul_le_mul (ih (by omega)) (by omega : n ≤ 2 * (n - k))).trans_eq (by ring)
-    have hchoose_ge : n ^ d ≤ n.choose d * Nat.factorial d * 2 ^ d :=
-      (hhalf d le_rfl).trans_eq (by rw [Nat.descFactorial_eq_factorial_mul_choose]; ring)
-    have hpow_lt : M ^ (d - 1) * Nat.factorial d * 2 ^ d < n ^ d :=
-      calc M ^ (d - 1) * Nat.factorial d * 2 ^ d
-          ≤ ((2 * C) ^ (d - 1) * Nat.factorial d * 2 ^ d) * n ^ (d - 1) :=
-            (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
-              ((Nat.pow_le_pow_left hM_le _).trans_eq (mul_pow _ _ _)))).trans_eq (by ring)
-        _ < n * n ^ (d - 1) := Nat.mul_lt_mul_of_pos_right hn_big (pow_pos (by omega) _)
-        _ = n ^ d := by rw [mul_comm, ← pow_succ, Nat.sub_add_cancel (by omega : 1 ≤ d)]
-    exact Nat.lt_of_mul_lt_mul_right (a := Nat.factorial d * 2 ^ d) (by
-      calc #Supp * (Nat.factorial d * 2 ^ d)
-          ≤ M ^ (d - 1) * Nat.factorial d * 2 ^ d := by
-            rw [← mul_assoc]; exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ hSupp_le)
-        _ < n ^ d := hpow_lt
-        _ ≤ n.choose d * (Nat.factorial d * 2 ^ d) := by rw [← mul_assoc]; exact hchoose_ge)
+        exact (Nat.mul_le_mul (ih (by omega)) (by omega : n ≤ 2 * (n - k))).trans_eq (by
+          rw [mul_mul_mul_comm, mul_comm (n.descFactorial k)])
+    refine Nat.lt_of_mul_lt_mul_right (a := Nat.factorial d * 2 ^ d) ?_
+    calc #Supp * (Nat.factorial d * 2 ^ d)
+        ≤ M ^ (d - 1) * (Nat.factorial d * 2 ^ d) :=
+          Nat.mul_le_mul_right _ (card_image_le.trans_eq (by simp))
+      _ ≤ ((2 * C) ^ (d - 1) * Nat.factorial d * 2 ^ d) * n ^ (d - 1) :=
+          (Nat.mul_le_mul_right _ ((Nat.pow_le_pow_left hM_le _).trans_eq (mul_pow _ _ _))).trans_eq
+            (by rw [mul_assoc, mul_comm (n ^ (d - 1)), ← mul_assoc, ← mul_assoc])
+      _ < n * n ^ (d - 1) := Nat.mul_lt_mul_of_pos_right hn_big (pow_pos (by omega) _)
+      _ = n ^ d := by rw [mul_comm, ← pow_succ, Nat.sub_add_cancel hd]
+      _ ≤ n.choose d * (Nat.factorial d * 2 ^ d) :=
+          (hhalf d le_rfl).trans_eq (by
+            rw [Nat.descFactorial_eq_factorial_mul_choose, mul_comm (2 ^ d),
+              mul_comm (Nat.factorial d), mul_assoc])
   obtain ⟨P, S₀, hS₀, hP_ml, hP_deg_s, hP_coeff, hP_vanish⟩ :=
     exists_multilinear_annihilator Supp hSupp_lt
-  have hleft_one := sum_modSumDist_map_eq_one_of_eq_one s (k := d - 1)
-    (fun x => ψ (MvPolynomial.eval x P)) fun t => by
-      rw [hP_vanish _ (mem_image.mpr ⟨t, mem_univ t, rfl⟩), AddChar.map_zero_eq_one]
-  have hright_le := norm_uniform_multilinear_le (by omega : 1 ≤ d) hψ P S₀ hS₀
-    hP_ml hP_deg_s hP_coeff
-  refine ⟨n, D, P, hs_bias, Finset.sup_le hP_deg_s, ?_⟩
-  rw [hleft_one]
-  have hrev := norm_sub_norm_le (1 : ℂ)
-    ((Fintype.card (Fin n → F) : ℂ)⁻¹ * ∑ u : Fin n → F, ψ (MvPolynomial.eval u P))
-  rw [norm_one] at hrev
-  linarith
+  refine ⟨n, (PMF.uniformOfFintype (Fin M)).map s, P, hs_bias, Finset.sup_le hP_deg_s, ?_⟩
+  rw [sum_modSumDist_map_eq_one_of_eq_one s (k := d - 1) (fun x => ψ (MvPolynomial.eval x P))
+    fun t => by rw [hP_vanish _ (mem_image.mpr ⟨t, mem_univ t, rfl⟩), AddChar.map_zero_eq_one]]
+  exact (le_sub_comm.mp (norm_uniform_multilinear_le hd hψ P S₀ hS₀ hP_ml hP_deg_s hP_coeff)).trans
+    (by simpa only [norm_one] using norm_sub_norm_le (1 : ℂ) _)
 
 end Cslib.Probability.ViolaFiniteField
