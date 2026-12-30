@@ -363,7 +363,8 @@ private theorem bonehShawBaseMatrix_colWeight (n b : ℕ) (j : Fin ((n + 1) * b)
         Finset.mem_filter.mpr ⟨Finset.mem_univ _, Finset.mem_range.mp hm⟩, rfl⟩)
   rw [heq, Finset.card_range]
 
-private theorem mem_bonehShawBlock_permuteCols {n b : ℕ}
+/-- Membership in block `k` of a column-permuted Boneh–Shaw codebook. -/
+theorem mem_bonehShawBlock_permuteCols {n b : ℕ}
     (π : Equiv.Perm (Fin ((n + 1) * b))) (k : Fin (n + 1)) (j : Fin ((n + 1) * b)) :
     j ∈ bonehShawBlock (permuteCodebookCols (bonehShawBaseMatrix n b) π) k ↔
       (finProdFinEquiv.symm (π.symm j)).fst = k := by
@@ -372,7 +373,8 @@ private theorem mem_bonehShawBlock_permuteCols {n b : ℕ}
   rw [Fin.ext_iff, ← bonehShawBaseMatrix_colWeight n b (π.symm j)]
   rfl
 
-private theorem bonehShawBlock_card_permuteCols {n b : ℕ}
+/-- Every block of a column-permuted Boneh–Shaw codebook has exact cardinality `b`. -/
+theorem bonehShawBlock_card_permuteCols {n b : ℕ}
     (π : Equiv.Perm (Fin ((n + 1) * b))) (k : Fin (n + 1)) :
     (bonehShawBlock (permuteCodebookCols (bonehShawBaseMatrix n b) π) k).card = b := by
   refine (Finset.card_bij (fun j _ => (finProdFinEquiv.symm (π.symm j)).snd)
@@ -384,6 +386,28 @@ private theorem bonehShawBlock_card_permuteCols {n b : ℕ}
     exact π.symm.injective (finProdFinEquiv.symm.injective (Prod.ext (h1.trans h2.symm) h))
   · rw [mem_bonehShawBlock_permuteCols, Equiv.symm_apply_apply, Equiv.symm_apply_apply]
   · simp
+
+/-- Telescoping completeness step for Boneh–Shaw tracing: if `1 ≤ n`, block `0` has average `0`,
+and block `n` has average `1`, then `bonehShawTrace` accuses some user. -/
+theorem bonehShawTrace_isSome_of_extremes {n b : ℕ} (hn : 1 ≤ n)
+    {C : Fin n → Fin ((n + 1) * b) → Bool} {w : Fin ((n + 1) * b) → Bool}
+    (havg0 : bonehShawBlockAvg C 0 w = 0) (havgn : bonehShawBlockAvg C (Fin.last n) w = 1) :
+    (bonehShawTrace n b C w).isSome = true := by
+  have htelesc : ∑ i : Fin n, (bonehShawBlockAvg C i.succ w - bonehShawBlockAvg C i.castSucc w) =
+      1 := by
+    rw [Finset.sum_sub_distrib]
+    linarith [Fin.sum_univ_succ (fun k => bonehShawBlockAvg C k w),
+      Fin.sum_univ_castSucc (fun k => bonehShawBlockAvg C k w), havg0, havgn]
+  rw [Option.isSome_iff_ne_none]
+  intro hnone
+  have hall := (bonehShawTrace_eq_none_iff C w).mp hnone
+  have hsum_lt : ∑ i : Fin n, (bonehShawBlockAvg C i.succ w - bonehShawBlockAvg C i.castSucc w) <
+      ∑ _i : Fin n, (1 / (n : ℝ)) :=
+    Finset.sum_lt_sum_of_nonempty ⟨⟨0, hn⟩, Finset.mem_univ _⟩ fun i _ => hall i
+  have hrhs : ∑ _i : Fin n, (1 / (n : ℝ)) = 1 := by
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      mul_one_div_cancel (Nat.cast_ne_zero.mpr (Nat.pos_iff_ne_zero.mp hn))]
+  linarith
 
 /-- **Deterministic completeness of Boneh–Shaw tracing** ([Vadhan2016, §5.3, p. 47]): for every
 `1 ≤ b`, every column permutation `π`, every coalition `S`, and every codeword `w` feasible for
@@ -422,21 +446,7 @@ theorem bonehShawTrace_isSome_of_feasible {n b : ℕ} (hb : 1 ≤ b)
       simp [htrue]
     rw [Finset.sum_congr rfl hone, Finset.sum_const, bonehShawBlock_card_permuteCols,
       nsmul_eq_mul, mul_one, div_self hb_ne]
-  have htelesc : ∑ i : Fin n, (bonehShawBlockAvg C i.succ w - bonehShawBlockAvg C i.castSucc w) =
-      1 := by
-    rw [Finset.sum_sub_distrib]
-    linarith [Fin.sum_univ_succ (fun k => bonehShawBlockAvg C k w),
-      Fin.sum_univ_castSucc (fun k => bonehShawBlockAvg C k w), havg0, havgn]
-  rw [Option.isSome_iff_ne_none]
-  intro hnone
-  have hall := (bonehShawTrace_eq_none_iff C w).mp hnone
-  have hsum_lt : ∑ i : Fin n, (bonehShawBlockAvg C i.succ w - bonehShawBlockAvg C i.castSucc w) <
-      ∑ _i : Fin n, (1 / (n : ℝ)) :=
-    Finset.sum_lt_sum_of_nonempty ⟨⟨0, hn_pos⟩, Finset.mem_univ _⟩ fun i _ => hall i
-  have hrhs : ∑ _i : Fin n, (1 / (n : ℝ)) = 1 := by
-    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-      mul_one_div_cancel (Nat.cast_ne_zero.mpr hn_pos.ne')]
-  linarith
+  exact bonehShawTrace_isSome_of_extremes hn_pos havg0 havgn
 
 private abbrev isBlockPairCol {n b : ℕ} (i : Fin n) (j : Fin ((n + 1) * b)) : Prop :=
   (finProdFinEquiv.symm j).fst = i.castSucc ∨ (finProdFinEquiv.symm j).fst = i.succ
