@@ -9,13 +9,14 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.WordRAM.Realization.Absorb
+public import CslibFrontier.Computability.WordRAM.Realization.Wire
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.Realize
 public import CslibFrontier.DataStructure.WordRAM.AddressSpace.StoreTriple
 public import Mathlib.Algebra.BigOperators.Fin
 import CslibFrontier.Computability.WordRAM.AddressSpace.LiftReadOnly
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Computability.WordRAM.Realization.Structure
-import CslibFrontier.Computability.WordRAM.Realization.Wire
+import CslibFrontier.Computability.WordRAM.Realization.SubSatProg
 
 /-!
 # Guarded While Loops and Bounded Range Folds for `Store.Realizes`
@@ -45,6 +46,8 @@ the index). All definitions and results are original library infrastructure.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.forRangeFoldSafe`,
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.forRangeFoldWork`: stepwise safety and accumulated
   non-store work for `forRangeFold`.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.satSubProg`: guarded saturating subtraction
+  `(a, b) ↦ a - b` on `Store.Prog`.
 
 ## Main results
 
@@ -62,15 +65,26 @@ the index). All definitions and results are original library infrastructure.
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.forRangeFoldWork_le`: per-step and uniform upper
   bounds on `forRangeFoldWork` for callers of `Realizes.forRangeFold`.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.forRangeFold`,
-  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.forRangeFold₀`: general-work and
-  zero-work exact-basis realizations of `forRangeFold`.
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.forRangeFold₀`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.Realizes.satSub`: general-work and zero-work
+  exact-basis realizations of `forRangeFold` and `satSubProg`.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeWire`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storePureConst`,
+  `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeBind₀`: generic zero-work `Store.Realizes`
+  wiring, constant, and sequencing combinators over `WordEncoding`.
 
 ## Implementation notes
 
-Thin base-case and unfolding lemmas:
+Thin base-case, `StoreTriple`, and `satSubProg` helpers:
 `Cslib.DataStructure.WordRAM.AddressSpace.Store.whileFuel_of_not` (immediate exit when the guard is
-false) and `Cslib.DataStructure.WordRAM.AddressSpace.Store.forRangeFoldWork_zero` (zero work for an
-empty range).
+false), `Cslib.DataStructure.WordRAM.AddressSpace.Store.forRangeFoldWork_zero` (zero work for an
+empty range), `Cslib.DataStructure.WordRAM.AddressSpace.Store.storeTriple_bind_same`
+(single-footprint sequential `StoreTriple` bind),
+`Cslib.DataStructure.WordRAM.AddressSpace.Store.storeTriple_bind_client`
+(width-zero client-state `StoreTriple` bind),
+`Cslib.DataStructure.WordRAM.AddressSpace.Store.post_of_storeTriple`
+(width-zero postcondition extraction), and
+`Cslib.DataStructure.WordRAM.AddressSpace.Store.satSubProg_eq`.
 -/
 
 public section
@@ -78,9 +92,9 @@ public section
 namespace Cslib.DataStructure.WordRAM.AddressSpace.Store
 
 open Cslib.WordRAM
-  (AddressSpaceSig AddressSpaceStore Basis Cond copyBank copyBank_execBounded)
+  (AddressSpaceSig AddressSpaceStore Basis Cond Fits copyBank copyBank_execBounded)
 open Cslib.WordRAM.AddressSpace (Code CodeExecPeak Data)
-open Cslib.WordRAM.Realization (WordEncoding appendWords test)
+open Cslib.WordRAM.Realization (WordEncoding Wire appendWords test)
 open scoped BigOperators
 
 universe u
@@ -147,6 +161,59 @@ private theorem clientState_frontier_le_peak {ι : Type u} [DecidableEq ι] {σ 
   induction p generalizing s with
   | pure _ => exact le_rfl
   | liftBind o k ih => exact (ih (step s o).2 (step s o).1).trans (Nat.le_max_right _ _)
+
+/-- Fixed-footprint sequential `StoreTriple` composition. -/
+theorem storeTriple_bind_same {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {α β : Type} {w : ℕ} {s : AddressSpaceStore ι} {p : Prog σ α} {q : α → Prog σ β}
+    {c₁ c₂ c : ℕ} {F : StoreFootprint ι} {R : α → AddressSpaceStore ι → Prop}
+    {Q : β → AddressSpaceStore ι → Prop}
+    (hp : StoreTriple w s p c₁ F R)
+    (hq : ∀ a s', R a s' → StoreTriple w s' (q a) c₂ F Q) (hc : c₁ + c₂ ≤ c) :
+    StoreTriple w s (p >>= q) c F Q :=
+  hp.bind hq (fun _ => Set.Subset.rfl) Set.Subset.rfl (fun _ => Set.Subset.rfl) Set.Subset.rfl hc
+
+/-- Sequential composition of `StoreTriple`s where the continuation starts from the width-zero
+client state of the first `Unit`-returning stage. -/
+theorem storeTriple_bind_client {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {α : Type} {w c₁ c₂ : ℕ} {s : AddressSpaceStore ι} {p₁ : Prog σ Unit} {p₂ : Prog σ α}
+    {F : StoreFootprint ι} {Q₁ : Unit → AddressSpaceStore ι → Prop}
+    {Q₂ : α → AddressSpaceStore ι → Prop}
+    (h₁ : StoreTriple w s p₁ c₁ F Q₁)
+    (h₂ : StoreTriple w ((spec σ 0).clientState s p₁) p₂ c₂ F Q₂) :
+    StoreTriple w s (p₁ >>= fun _ => p₂) (c₁ + c₂) F Q₂ := by
+  obtain ⟨hv₁, hc₁, hm₁, -⟩ := storeTriple_iff.mp h₁
+  obtain ⟨hv₂, hc₂, hm₂, hq₂⟩ := storeTriple_iff.mp h₂
+  rw [← clientState_width w p₁ s] at hv₂ hm₂ hq₂
+  refine storeTriple_iff.mpr
+    ⟨(validHistory_bind w p₁ (fun _ => p₂) s).mpr ⟨hv₁, hv₂⟩, ?_, ?_, ?_⟩
+  · change cost (p₁.bind fun _ => p₂) s ≤ c₁ + c₂
+    rw [cost_bind]
+    exact Nat.add_le_add hc₁ hc₂
+  · rw [StateTransitionSpec.clientState_bind]
+    exact hm₁.trans hm₂
+  · rw [StateTransitionSpec.clientResult_bind, StateTransitionSpec.clientState_bind]
+    exact hq₂
+
+/-- Extract the width-zero postcondition from a `StoreTriple`. -/
+theorem post_of_storeTriple {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {α : Type} {w c : ℕ} {s : AddressSpaceStore ι} {p : Prog σ α}
+    {F : StoreFootprint ι} {P : α → AddressSpaceStore ι → Prop}
+    (ht : StoreTriple (σ := σ) w s p c F P) :
+    P ((spec σ 0).clientResult s p) ((spec σ 0).clientState s p) := by
+  have hq := (storeTriple_iff.mp ht).2.2.2
+  rw [clientResult_width, clientState_width] at hq
+  exact hq
+
+/-- Guarded saturating subtraction `(a, b) ↦ a - b` on `Store.Prog`. -/
+@[expose] def satSubProg {ι : Type u} {σ : AddressSpaceSig ι} (x : ℕ × ℕ) : Prog σ ℕ :=
+  if x.2 < x.1 then pure (x.1 - x.2) else pure 0
+
+/-- Simplification of `satSubProg (a, b)` to `pure (a - b)`. -/
+theorem satSubProg_eq {ι : Type u} {σ : AddressSpaceSig ι} (a b : ℕ) :
+    satSubProg (σ := σ) (a, b) = pure (a - b) := by
+  by_cases h : b < a
+  · simp only [satSubProg, ite_eq_left h]
+  · simp only [satSubProg, ite_eq_right h, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt h)]
 
 private theorem whileFuel_storeTriple_aux {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
     {δ α : Type} {guard : δ → α → Prop} [∀ d a, Decidable (guard d a)]
@@ -996,7 +1063,60 @@ theorem forRangeFold₀ {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
   rw [hc, Nat.mul_assoc]
   exact Nat.mul_le_mul_left C (by omega)
 
+/-- Zero-work exact-basis realization of `satSubProg`. -/
+theorem satSub {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι} :
+    Realizes σ .exact satSubProg WordEncoding.encode WordEncoding.encode
+      (fun _ _ _ => True) (fun _ _ => 0) := by
+  have h := of_bounded_zero (σ := σ) (f := fun x : ℕ × ℕ => x.1 - x.2)
+    Cslib.WordRAM.Realization.realizesBounded_subSat
+    (fun _ _ _ => Cslib.WordRAM.Realization.validHistory_subSatProg _ _)
+    (fun w x _ => by
+      rw [Cslib.WordRAM.Realization.clientState_width w,
+        Cslib.WordRAM.Realization.clientState_subSatProg])
+    (fun w x _ => by
+      rw [Cslib.WordRAM.Realization.clientResult_width w,
+        Cslib.WordRAM.Realization.clientResult_subSatProg])
+  rw [show (fun d (_ : AddressSpaceStore ι) =>
+      Cslib.WordRAM.Realization.memoryCost
+        (Cslib.WordRAM.Realization.subSatProg d) ⟨fun _ => 0, 0⟩ + 0) =
+      (fun _ _ => 0) from funext fun d => funext fun _ =>
+    Cslib.WordRAM.Realization.memoryCost_subSatProg d _] at h
+  exact h.congr fun ⟨a, b⟩ => (satSubProg_eq a b).symm
+
 end Realizes
+
+/-- Pull a zero-work `Store.Realizes` certificate back along a `Wire`. -/
+theorem storeWire {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε δ α : Type} [WordEncoding ε] [WordEncoding δ] [WordEncoding α]
+    {fn : ε → δ} (wf : Wire fn) {p : δ → Prog σ α}
+    {safe : ℕ → δ → AddressSpaceStore ι → Prop}
+    (h : Realizes σ .exact p WordEncoding.encode WordEncoding.encode safe (fun _ _ => 0)) :
+    Realizes σ .exact (fun e => p (fn e)) WordEncoding.encode WordEncoding.encode
+      (fun w e s => safe w (fn e) s) (fun _ _ => 0) :=
+  h.reindex fn WordEncoding.encode wf.ix wf.encode_eq
+
+/-- Zero-work `Store.Realizes` for returning a compile-time constant `c`. -/
+theorem storePureConst {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε : Type} [WordEncoding ε] (c : ℕ) :
+    Realizes σ .exact (fun _ : ε => (pure c : Prog σ ℕ))
+      WordEncoding.encode WordEncoding.encode (fun w _ _ => Fits w c) (fun _ _ => 0) :=
+  Realizes.of_pure_bounded (Wire.pureConstBounded c)
+
+/-- Zero-work sequential composition for `Store.Prog` over any `WordEncoding` types. -/
+theorem storeBind₀ {ι : Type u} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {ε α β : Type} [WordEncoding ε] [WordEncoding α] [WordEncoding β]
+    {p : ε → Prog σ α} {q : ε × α → Prog σ β}
+    {safeP : ℕ → ε → AddressSpaceStore ι → Prop}
+    {safeQ : ℕ → ε × α → AddressSpaceStore ι → Prop}
+    (hP : Realizes σ .exact p WordEncoding.encode WordEncoding.encode safeP (fun _ _ => 0))
+    (hQ : Realizes σ .exact q WordEncoding.encode WordEncoding.encode safeQ (fun _ _ => 0)) :
+    Realizes σ .exact (fun d => (p d).bind fun a => q (d, a))
+      WordEncoding.encode WordEncoding.encode
+      (fun w d s => safeP w d s ∧
+        safeQ w (d, (spec σ 0).clientResult s (p d))
+          ((spec σ 0).clientState s (p d)))
+      (fun _ _ => 0) :=
+  (hP.bind hQ).mono_mul 1 fun _ _ => by omega
 
 /-- Boundary witness at `w = 0` and `n = 0`: `forRangeFold` is safe even under a `False` body
 precondition and returns the initial accumulator at zero store cost. -/
