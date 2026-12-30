@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 180 | 7 | 48 | 0 | 65 | **62.3%** | 60.5% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 156 | 7 | 28 | 1 | 133 | **50.2%** | 37.0% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **474** | **14** | **108** | **1** | **230** | **59.0%** | **46.9%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 157 | 7 | 28 | 1 | 132 | **50.5%** | 37.3% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **475** | **14** | **108** | **1** | **229** | **59.1%** | **47.0%** |
 
 ### Rationale for non-reusable items
 
@@ -36,7 +36,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 58 | 3 | 2 | 0 | 4 | **91.0%** |
-| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 49 | 4 | 6 | 1 | 17 | **68.8%** |
+| Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 50 | 4 | 6 | 1 | 16 | **70.1%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
 | Chapter 9 | Basics of hypercontractivity | 85 | 10 (11.8%) | 75 | 33 | 0 | 10 | 0 | 32 | **44.0%** |
@@ -501,7 +501,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **61 covered** (91.0% of fo
 
 ## Chapter 6: Pseudorandomness and F2-polynomials
 
-Audited 87 items (77 formalizable, 10 not reusable): **53 covered** (68.8% of formalizable; 49 direct, 4 source corrected), 6 partial, 1 source issue, 17 not located.
+Audited 87 items (77 formalizable, 10 not reusable): **54 covered** (70.1% of formalizable; 50 direct, 4 source corrected), 6 partial, 1 source issue, 16 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -577,7 +577,7 @@ Audited 87 items (77 formalizable, 10 not reusable): **53 covered** (68.8% of fo
 | Ex. 6.17, Dual bent function 2^{n/2} f̂ | Exercise | 165 | **Covered.** `Cslib.BitString.bentDual`, `Cslib.BitString.IsBent.signVal_bentDual`, `Cslib.BitString.IsBent.fourierCoeff_signVal_bentDual`, `Cslib.BitString.IsBent.isBent_bentDual`, and `Cslib.BitString.IsBent.bentDual_bentDual` in [Bent.lean](../CslibFrontier/Foundations/BooleanAnalysis/Bent.lean) (registered `odonnell-bent-functions`), and `Cslib.BooleanAnalysis.DicksonBent.bentDual` with `Cslib.BooleanAnalysis.DicksonBent.isBent_bentDual_and_involutive` in [DicksonSloaneBerlekampAndBent/BentDuality.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/BentDuality.lean). |
 | Ex. 6.18, Generalized Maiorana–McFarland bent functions IP_{2n}(x, π(y)) g(y) | Exercise | 165 | **Covered.** `Cslib.BitString.isBent_maioranaMcFarland` and `Cslib.BitString.isBent_dotProduct_perm_xor` in [Bent.lean](../CslibFrontier/Foundations/BooleanAnalysis/Bent.lean) (registered `odonnell-bent-functions`), and `Cslib.BooleanAnalysis.DicksonBent.isBent_and_dual_maioranaMcFarland` in [DicksonSloaneBerlekampAndBent/MaioranaMcFarland.lean](../CslibFrontier/Foundations/BooleanAnalysis/DicksonSloaneBerlekampAndBent/MaioranaMcFarland.lean). |
 | Ex. 6.19, Dickson's Theorem characterization of quadratic bent functions | Exercise | 165 | **Not located.** Rank characterization of quadratic bent functions is not located. |
-| Ex. 6.20, Elementary rank computation of the complete quadratic function | Exercise | 166 | **Not located.** Inductive quadratic decomposition of `∑_{i<j} x_i x_j` is not located. |
+| Ex. 6.20, Elementary rank computation of the complete quadratic function | Exercise | 166 | **Covered.** `Cslib.BitString.exists_linearIndependent_dickson_sum_lt_mul` in [CompleteQuadraticDecomposition.lean](../CslibFrontier/Foundations/BooleanAnalysis/CompleteQuadraticDecomposition.lean) expresses `x ↦ ∑_{i < j} x_i x_j` on `Fin n → ZMod 2` in equation (6.8) form with `k = ⌊n / 2⌋` linearly independent pairs by elementary two-step induction without appealing to Dickson's Theorem (registered `odonnell-complete-quadratic-rank`). |
 | Ex. 6.21, Exact Fourier expansion and exponential regularity of mod_3 | Exercise | 166 | **Covered.** `Cslib.BitString.mod3`, `Cslib.BitString.bitVal_mod3_eq_sum`, `Cslib.BitString.fourierCoeff_bitVal_mod3_empty`, `Cslib.BitString.fourierCoeff_bitVal_mod3_of_nonempty`, and `Cslib.BitString.isFourierRegular_bitVal_mod3` in [ModThree.lean](../CslibFrontier/Foundations/BooleanAnalysis/ModThree.lean) (registered `odonnell-mod3-fourier-regularity`). |
 | Ex. 6.22, Individual bit evaluation in poly(ℓ) time for Theorem 6.30 | Exercise | 166 | **Not located.** Certified `poly(ℓ)` bit-access algorithm for AGHP powering is not located. |
 | Ex. 6.23, Improved bias and block-inner-product modification of Theorem 6.30 | Exercise | 166 | **Covered.** Part (a): `Cslib.BitString.isSmallBias_poweringBits_sub_two_zpow` and `Cslib.BitString.exists_isSmallBias_sub_two_zpow` (`2⁻ᵗ - 2⁻ˡ` bias); Part (b): literal `1..n` map (`Cslib.BitString.blockPoweringPos`, `Cslib.BitString.blockPoweringPosBits`, `Cslib.BitString.isSmallBias_blockPoweringPos`, `Cslib.BitString.isSmallBias_blockPoweringPosBits`, `Cslib.BitString.isSmallBias_blockPoweringPosBits_two_zpow`) and combined `0..n-1` map (`Cslib.BitString.blockPowering`, `Cslib.BitString.blockPoweringBits`, `Cslib.BitString.bias_blockPowering`, `Cslib.BitString.isSmallBias_blockPowering`, `Cslib.BitString.isSmallBias_blockPoweringBits`, `Cslib.BitString.isSmallBias_blockPoweringBits_sub_two_zpow`, `Cslib.BitString.exists_isSmallBias_blockPowering`, `Cslib.BitString.exists_isSmallBias_blockPowering_sub_two_zpow`) in [SmallBias/BlockPowering.lean](../CslibFrontier/Probability/SmallBias/BlockPowering.lean) (registered `odonnell-aghp-powering-refinements`). |
