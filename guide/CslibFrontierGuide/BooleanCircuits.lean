@@ -6,9 +6,17 @@ Authors: Evelyn Mitchell
 import VersoManual
 import Cslib.Computability.Circuit.Boolean.Lupanov
 import Cslib.Computability.Circuit.Boolean.Shannon
+import CslibFrontier.Computability.Circuit.Boolean.AC0
+import CslibFrontier.Computability.Circuit.Boolean.ACC0
 import CslibFrontier.Computability.Circuit.Boolean.CountingBound
 import CslibFrontier.Computability.Circuit.Boolean.GateElimination
+import CslibFrontier.Computability.Circuit.Boolean.PPolyHard
+import CslibFrontier.Computability.Circuit.Boolean.ParityNC1
+import CslibFrontier.Computability.Circuit.Boolean.PolynomialTime
 import CslibFrontier.Computability.Circuit.Boolean.ShannonSynthesis
+import CslibFrontier.Computability.Circuit.Boolean.Smolensky
+import CslibFrontier.Computability.Circuit.Boolean.TC0
+import CslibFrontier.Computability.Complexity.Classes.PH.KarpLipton
 
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
@@ -27,14 +35,19 @@ and the answer comes out at the other.
 
 Because circuits are so simple, we can ask precise questions about them. How many gates does a
 function need? Are there functions that need very many? This chapter shows how to build a circuit in
-Lean and prove what it computes, and then proves that some functions have no small circuits. The
-basics of Lean are enough to follow it.
+Lean and prove what it computes, and then proves that some functions have no small circuits. After
+that, it compares circuits with programs that run in polynomial time, and shows a simple function
+that circuits of constant depth cannot compute. The basics of Lean are enough to follow it.
 
 ```
 import Cslib.Computability.Circuit.Boolean.Lupanov
 import Cslib.Computability.Circuit.Boolean.Shannon
+import CslibFrontier.Computability.Circuit.Boolean.AC0
 import CslibFrontier.Computability.Circuit.Boolean.CountingBound
 import CslibFrontier.Computability.Circuit.Boolean.GateElimination
+import CslibFrontier.Computability.Circuit.Boolean.PPolyHard
+import CslibFrontier.Computability.Circuit.Boolean.ParityNC1
+import CslibFrontier.Computability.Circuit.Boolean.PolynomialTime
 import CslibFrontier.Computability.Circuit.Boolean.ShannonSynthesis
 
 open Cslib Cslib.Circuits Cslib.Circuits.Boolean
@@ -197,7 +210,7 @@ example (n : ℕ) :
 This number is huge. For `n = 16`, it has almost twenty thousand digits.
 
 Then we count the functions with small circuits. A circuit is a list of gates, and there are only a
-few choices for each gate: what it does, and where its one or two arguments come from. The set
+few choices for each gate: what it does, and where its arguments come from. The set
 {name}`Cslib.Circuits.Boolean.computableFunctions` `n s` contains the functions on `n` bits that
 have a circuit with at most `s` gates. The library shows that for `s = 2 ^ n / (5 * n)`, it has at
 most `2 ^ (2 ^ n / 4)` elements. In Lean, `/` on natural numbers rounds down:
@@ -261,3 +274,159 @@ The counting argument has a strange side. It proves that hard functions are ever
 not name one. For the functions that we care about, such as the problems in the chapter
 {ref "np-completeness"}[NP-Completeness], nobody has been able to prove such a strong bound. Finding
 hard functions that can be described easily is one of the big open questions about circuits.
+
+# One Circuit per Length
+%%%
+tag := "circuits-ppoly"
+%%%
+
+A circuit has a fixed number of inputs, but a problem usually has inputs of every length. So we use
+a family of circuits, one for each length. We need a few more definitions:
+
+```lean
+open Cslib.Complexity
+```
+
+A problem is a {name}`Language` `Bool`, the set of the bit strings for which the answer is yes. For
+each `n`, `L.slice n` is the function on `n` bits that gives the answers for the strings of length
+`n`. In the other direction, `Language.ofSlices` makes a language from one function for each length.
+
+The class {name}`PPoly`, written _P/poly_ in textbooks, contains the languages that have circuits of
+polynomial size:
+
+```lean
+example (L : Language Bool) :
+    L ∈ PPoly ↔
+      ∃ (C : ∀ n, Circuit signature n 1) (p : ℕ → ℕ),
+        PolynomiallyBounded p ∧
+        ∀ n, (C n).size ≤ p n ∧
+          (C n).Computes interpretation (single (L.slice n)) :=
+  mem_PPoly_iff_exists_circuits
+```
+
+The circuits for different lengths can be completely different. Nothing says that a computer has to
+be able to find them. This has a surprising consequence. If the answer depends only on the length of
+the input, one constant gate is enough for each length. So the language is in {name}`PPoly`, even if
+no program can compute the answers:
+
+```lean
+example (b : ℕ → Bool) :
+    Language.ofSlices (fun n _ => b n) ∈ PPoly :=
+  PPoly.of_slice_const b fun n x => by
+    rw [Language.slice_ofSlices]
+```
+
+How does this compare to the classes in {ref "complexity-beyond-np"}[Complexity Beyond NP]? They
+contain problems about any type `α`, with an encoding `enc` of its elements as bit strings.
+{name}`PPolyOn` `enc` is the version of {name}`PPoly` for such problems. It contains everything that
+a program can solve in polynomial time, because the run of a machine on inputs of a fixed length can
+be written out as a circuit. It even contains {name}`BPP`:
+
+```lean
+section
+variable {α : Type} {enc : α ↪ List Bool}
+
+example : P enc ⊆ PPolyOn enc := P_subset_PPolyOn
+example : BPP enc ⊆ PPolyOn enc := BPP_subset_PPolyOn
+end
+```
+
+The second inclusion says that circuits do not need random bits. By repeating an algorithm with
+random bits, its error can be made so small that one choice of the random bits is right for all
+inputs of the same length. Such a choice can be built into the circuit.
+
+But {name}`PPoly` does not contain everything. If we take a hard function from the last section for
+each large length, we get a language without small circuits:
+
+```lean
+example : ∃ L : Language Bool, L ∉ PPoly := PPoly.exists_not_mem
+```
+
+# What Shallow Circuits Cannot Do
+%%%
+tag := "circuits-ac0"
+%%%
+
+To prove that a particular function is hard, it helps to allow only some of the circuits. In this
+section the depth has to stay below a fixed number, however long the input is. With gates that have
+two inputs, the output could then depend only on a fixed number of bits. So we now allow AND and OR
+gates with any number of inputs. A single gate can check if all bits are `true`. Here `id` connects
+its inputs to the inputs of the circuit, in the same order:
+
+```lean
+def allTrue (n : ℕ) : Circuit Unbounded.signature n 1 :=
+  Circuit.oneGate (.and n) id
+
+theorem allTrue_computes (n : ℕ) :
+    (allTrue n).Computes Unbounded.interpretation
+      (single fun x => decide (∀ i, x i = true)) := by
+  intro x
+  funext i
+  fin_cases i
+  rfl
+```
+
+The class {name}`AC0` contains the languages that have such circuits with polynomial size and
+constant depth. The language of the strings with only `true` bits is one of them:
+
+```lean
+example : Language.ofSlices
+    (fun n (x : Fin n → Bool) => decide (∀ i, x i = true)) ∈
+      AC0 := by
+  refine ConstDepth.mem_iff.mpr
+    ⟨1, fun _ => 1, .const 1, fun n => ⟨allTrue n, ?_,
+      (Circuit.depth_oneGate _ _).le, le_rfl⟩⟩
+  rw [Language.slice_ofSlices]
+  exact allTrue_computes n
+```
+
+Parity is not in this class, although it is such a simple function:
+
+```lean
+example : Language.ofSlices parity ∉ AC0 := parity_notMem_AC0
+```
+
+In the 1980s this was one of the first big successes of circuit complexity. The library proves a
+version of a theorem by Johan Håstad, which also says how many gates are needed. For a fixed depth,
+the number of gates grows faster than every polynomial:
+
+```lean
+example {n s : ℕ} {C : Circuit Unbounded.signature n 1}
+    (hC : C.Computes Unbounded.interpretation (single (parity n)))
+    (hs : 2 ≤ s) (hn : s * (16 * s + 1) ^ C.depth ≤ n) :
+    2 ^ s ≤ C.size :=
+  Unbounded.two_pow_le_size_of_computes_parity hC hs hn
+```
+
+The idea of the proof is to choose most of the input bits at random and fix them. An AND gate with
+many inputs probably gets a `false` and becomes constant, and an OR gate probably gets a `true`. In
+this way, the circuit loses one layer after the other, until its output depends on fewer bits than
+are still free. But parity always depends on every free bit, so a small circuit of constant depth
+cannot compute it.
+
+A little more depth is enough, even if every gate has at most two inputs. In a tree, we can combine
+the bits in pairs, then the results in pairs, and so on. The depth then grows like the logarithm of
+`n`. The languages with circuits of polynomial size and this depth form the class {name}`NC` `1`:
+
+```lean
+example : Language.ofSlices parity ∈ NC 1 := parity_mem_NC_one
+```
+
+# Where to Go Next
+%%%
+tag := "circuits-next"
+%%%
+
+* *Counting gates.* {name}`AC0Mod` `q` adds gates that count modulo `q`. For two different primes
+  `p` and `q`, they are not enough to count modulo `p`
+  ({name}`Smolensky.modGate_notMem_AC0Mod`). The class {name}`ACC0` allows any fixed `q`.
+* *Majority gates.* {name}`TC0` adds gates that find out if at least half of their inputs are
+  `true`. Nobody has found a problem in {name}`NP` that is not in this class.
+* *P and NP.* If some problem in {name}`NP` had no circuits of polynomial size, then {name}`P` and
+  {name}`NP` would be different, because {name}`P` is contained in P/poly. Whether there is such a
+  problem is open. The _Karp–Lipton theorem_ is a reason to believe it: otherwise the polynomial
+  hierarchy would be equal to its second level ({name}`PH_eq_SigmaP_two_of_NP_subset_PPoly`).
+* *Proofs.* The chapter {ref "proof-complexity"}[Proof Complexity] asks a similar question about the
+  size of proofs.
+* *Quantum circuits.* The next chapter, {ref "quantum-computing"}[Quantum Computing], replaces the
+  bits by quantum bits.
