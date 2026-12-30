@@ -22,8 +22,10 @@ separately, as a gain, which is predicted from the previous gain with the coeffi
 This file proves facts about the decoder that the standard does not state. The mean of the decoded
 logarithms depends only on the gain and the number of harmonics. If two decoders start in different
 states and then receive the same frames, their difference dies out. If the residuals and the
-differential gains are bounded, so are the decoded gains and logarithms. Every frame has at least
-one harmonic.
+differential gains of the two differ a little in every frame, for example because one of them
+rounds, the difference stays below a bound that does not depend on the number of frames. If the
+residuals and the differential gains are bounded, so are the decoded gains and logarithms. Every
+frame has at least one harmonic.
 
 The logarithms are real numbers, and harmonics are numbered from one, as in the standard. All frames
 are voice frames. The standard does not update the state in other frames, and it repeats a frame if
@@ -38,6 +40,10 @@ there are too many errors, which is not included.
 
 * `Cslib.HalfRate.mean_decodeLog`: the mean of the decoded logarithms.
 * `Cslib.HalfRate.decodeLog_add_const`: a constant in the residuals has no effect.
+* `Cslib.HalfRate.logAmplitudes_sub_logAmplitudes`: the difference of two decoders is a decoder for
+  the differences.
+* `Cslib.HalfRate.abs_logAmplitudes_sub_le_of_residual`: small errors in all residuals and gains do
+  not build up.
 * `Cslib.HalfRate.abs_logAmplitudes_sub_le`: the decoder recovers from errors.
 * `Cslib.HalfRate.abs_gain_le`, `Cslib.HalfRate.abs_logAmplitudes_sub_gain_le`: the decoded gains
   and logarithms stay bounded.
@@ -86,6 +92,30 @@ theorem decodeLog_add_const (L' : ℕ) {L : ℕ} (hL : 1 ≤ L) (T : ℕ → ℝ
     nsmul_eq_mul, add_div, mul_div_cancel_left₀ _ hL₀]
   ring
 
+/-- A constant in the logarithms of the previous frame does not change the decoded logarithms of a
+frame with at least one harmonic. -/
+theorem decodeLog_add_const_right (L' : ℕ) {L : ℕ} (hL : 1 ≤ L) (T : ℕ → ℝ) (γ : ℝ) (x : ℕ → ℝ)
+    (r : ℝ) : decodeLog L' L T γ (fun l => x l + r) = decodeLog L' L T γ x := by
+  have hL₀ : (L : ℝ) ≠ 0 := by exact_mod_cast (Nat.one_le_iff_ne_zero.1 hL)
+  have hx (k : ℝ) : interpolate (extendAmplitudes L' fun l => x l + r) k =
+      interpolate (extendAmplitudes L' x) k + r := by
+    simp only [interpolate, extendAmplitudes]
+    ring
+  ext l
+  simp only [decodeLog, hx, sum_add_distrib, sum_const, Nat.card_Icc, add_tsub_cancel_right,
+    nsmul_eq_mul]
+  field_simp
+  ring
+
+/-- The difference of two decoded frames is the decoded frame for the differences, without the term
+for the number of harmonics. -/
+theorem decodeLog_sub_decodeLog (L' L : ℕ) (T T' : ℕ → ℝ) (γ γ' : ℝ) (x y : ℕ → ℝ) (l : ℕ) :
+    decodeLog L' L T γ x l - decodeLog L' L T' γ' y l =
+      decodeLog L' L (T - T') (γ - γ') (x - y) l + 0.5 * Real.logb 2 L := by
+  have hx : extendAmplitudes L' (x - y) = extendAmplitudes L' x - extendAmplitudes L' y := rfl
+  simp only [decodeLog, hx, interpolate_sub, sum_sub_distrib, Pi.sub_apply]
+  ring
+
 /-- The gains of consecutive frames in the decoder, equation (26), from the differential gains `Δ`
 and the gain `γ₀` for frame zero. -/
 @[expose] noncomputable def gain (γ₀ : ℝ) (Δ : ℕ → ℝ) : ℕ → ℝ
@@ -101,11 +131,12 @@ logarithms `x₀` and the gain `γ₀`. -/
   | t + 1 => decodeLog (L t) (L (t + 1)) (T (t + 1)) (gain γ₀ Δ (t + 1))
       (logAmplitudes L T Δ x₀ γ₀ t)
 
-private theorem gain_sub (γ₀ γ₀' : ℝ) (Δ : ℕ → ℝ) (t : ℕ) :
-    gain γ₀ Δ t - gain γ₀' Δ t = 0.5 ^ t * (γ₀ - γ₀') := by
+/-- The difference of the gains of two decoders is the gain for the differences. -/
+theorem gain_sub_gain (γ₀ γ₀' : ℝ) (Δ Δ' : ℕ → ℝ) (t : ℕ) :
+    gain γ₀ Δ t - gain γ₀' Δ' t = gain (γ₀ - γ₀') (Δ - Δ') t := by
   induction t with
-  | zero => simp [gain]
-  | succ t ih => rw [gain, gain, pow_succ', mul_assoc, ← ih]; ring
+  | zero => rfl
+  | succ t ih => rw [gain, gain, gain, ← ih, Pi.sub_apply]; ring
 
 /-- Let the logarithms of the previous frame lie in an interval of length `w`, and let the residuals
 of the harmonics be at most `A` in absolute value. Then the logarithms with such residuals lie in an
@@ -129,60 +160,9 @@ private theorem decodeLog_mem {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L) {T : 
   rw [e]
   constructor <;> linarith [(hr l).1, (hr l).2]
 
-/-- If the difference of the logarithms of the previous frame lies in an interval of length `w`,
-then the difference of two decoded frames with the same residuals is within `0.65 w` of the
-difference of the gains, and lies in an interval of length `0.65 w`. -/
-private theorem decodeLog_sub_mem {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L) (T : ℕ → ℝ) (γ γ' : ℝ)
-    {x y : ℕ → ℝ} {a b : ℝ} (h : ∀ l ∈ Icc 1 L', x l - y l ∈ Set.Icc a b) :
-    ∃ m ∈ Set.Icc a b, ∀ l, decodeLog L' L T γ x l - decodeLog L' L T γ' y l ∈
-      Set.Icc (γ - γ' + 0.65 * (a - m)) (γ - γ' + 0.65 * (b - m)) := by
-  obtain ⟨m, hm, n, hn, hd⟩ := decodeLog_mem (T := 0) (x := x - y) (A := 0) hL' hL (γ - γ')
-    (by simp) h
-  refine ⟨m, hm, fun l => ?_⟩
-  have e : decodeLog L' L T γ x l - decodeLog L' L T γ' y l =
-      decodeLog L' L 0 (γ - γ') (x - y) l - (γ - γ' - 0.5 * Real.logb 2 L) + (γ - γ') := by
-    have hx : extendAmplitudes L' (x - y) = extendAmplitudes L' x - extendAmplitudes L' y := rfl
-    simp only [decodeLog, hx, interpolate_sub, sum_sub_distrib, Pi.zero_apply, sum_const_zero]
-    ring
-  have := hd l (by simp)
-  rw [e]
-  constructor <;> linarith [this.1, this.2, hn.1, hn.2]
+variable {L : ℕ → ℕ} (hL : ∀ t, 1 ≤ L t) (T T' : ℕ → ℕ → ℝ) (Δ Δ' : ℕ → ℝ) {x₀ y₀ : ℕ → ℝ}
+  {γ₀ γ₀' a b : ℝ}
 
-variable {L : ℕ → ℕ} (hL : ∀ t, 1 ≤ L t) (T : ℕ → ℕ → ℝ) (Δ : ℕ → ℝ) {x₀ y₀ : ℕ → ℝ} {γ₀ γ₀' : ℝ}
-  {a b : ℝ} (h : ∀ l ∈ Icc 1 (L 0), x₀ l - y₀ l ∈ Set.Icc a b)
-
-include hL h
-
-/-- **The decoder recovers from errors.** Let the differences of the logarithms for the harmonics of
-frame zero lie in an interval of length `b - a`, and let the two decoders then receive the same
-frames, each with at least one harmonic. Then the logarithms for frame `t ≥ 1` differ by at most
-`0.65 ^ t` times this length plus `0.5 ^ t` times the difference of the gains. The number of
-harmonics may change in every frame. -/
-theorem abs_logAmplitudes_sub_le {t : ℕ} (ht : t ≠ 0) (l : ℕ) :
-    |logAmplitudes L T Δ x₀ γ₀ t l - logAmplitudes L T Δ y₀ γ₀' t l| ≤
-      0.65 ^ t * (b - a) + 0.5 ^ t * |γ₀ - γ₀'| := by
-  have key (t : ℕ) : ∃ a' b', b' - a' = 0.65 ^ t * (b - a) ∧ ∀ l ∈ Icc 1 (L t),
-      logAmplitudes L T Δ x₀ γ₀ t l - logAmplitudes L T Δ y₀ γ₀' t l ∈ Set.Icc a' b' := by
-    induction t with
-    | zero => exact ⟨a, b, by simp, h⟩
-    | succ t ih =>
-      obtain ⟨a', b', hw, h'⟩ := ih
-      obtain ⟨m, -, hm⟩ := decodeLog_sub_mem (hL t) (hL (t + 1)) (T (t + 1))
-        (gain γ₀ Δ (t + 1)) (gain γ₀' Δ (t + 1)) h'
-      exact ⟨_, _, by rw [pow_succ', mul_assoc, ← hw]; ring, fun l _ => hm l⟩
-  obtain ⟨t, rfl⟩ := Nat.exists_eq_succ_of_ne_zero ht
-  obtain ⟨a', b', hw, h'⟩ := key t
-  obtain ⟨m, hm, hd⟩ := decodeLog_sub_mem (hL t) (hL (t + 1)) (T (t + 1))
-    (gain γ₀ Δ (t + 1)) (gain γ₀' Δ (t + 1)) h'
-  have hd := hd l
-  have hg : |gain γ₀ Δ (t + 1) - gain γ₀' Δ (t + 1)| = 0.5 ^ (t + 1) * |γ₀ - γ₀'| := by
-    rw [gain_sub, abs_mul, abs_of_pos (by positivity)]
-  rw [Nat.succ_eq_add_one, ← hg, pow_succ', mul_assoc, ← hw, logAmplitudes, logAmplitudes, abs_le]
-  have h1 := neg_abs_le (gain γ₀ Δ (t + 1) - gain γ₀' Δ (t + 1))
-  have h2 := le_abs_self (gain γ₀ Δ (t + 1) - gain γ₀' Δ (t + 1))
-  constructor <;> linarith [hd.1, hd.2, hm.1, hm.2]
-
-omit hL h in
 /-- **The gain stays bounded.** If no differential gain after frame zero is more than `D` in
 absolute value, the gain of frame `t` is at most `2 D` plus `0.5 ^ t` times the first gain. -/
 theorem abs_gain_le {D : ℝ} (hΔ : ∀ t, |Δ (t + 1)| ≤ D) (t : ℕ) :
@@ -195,14 +175,13 @@ theorem abs_gain_le {D : ℝ} (hΔ : ∀ t, |Δ (t + 1)| ≤ D) (t : ℕ) :
     rw [abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 0.5)]
     linarith [hΔ t]
 
-omit h in
-/-- **The decoded logarithms stay bounded.** Let the residuals after frame zero be at most `A` in
-absolute value, and let the logarithms for the harmonics of frame zero lie in an interval of length
-`b - a`. Then the logarithms for the harmonics of frame `t ≥ 1` differ from the gain less half the
-logarithm of the number of harmonics by at most `40 / 7 * A + 0.65 ^ t * (b - a)`. -/
-theorem abs_logAmplitudes_sub_gain_le {A : ℝ} (hT : ∀ t, ∀ l ∈ Icc 1 (L (t + 1)), |T (t + 1) l| ≤ A)
+include hL
+
+/-- The bound of `abs_logAmplitudes_sub_gain_le` at every index with a residual of at most `A`. -/
+private theorem abs_logAmplitudes_sub_gain_le_of_abs_le {A : ℝ}
+    (hT : ∀ t, ∀ l ∈ Icc 1 (L (t + 1)), |T (t + 1) l| ≤ A)
     (h : ∀ l ∈ Icc 1 (L 0), x₀ l ∈ Set.Icc a b) {t : ℕ} (ht : t ≠ 0) {l : ℕ}
-    (hl : l ∈ Icc 1 (L t)) :
+    (hl : |T t l| ≤ A) :
     |logAmplitudes L T Δ x₀ γ₀ t l - (gain γ₀ Δ t - 0.5 * Real.logb 2 (L t))| ≤
       40 / 7 * A + 0.65 ^ t * (b - a) := by
   have hA : 0 ≤ A := (abs_nonneg _).trans (hT 0 1 (mem_Icc.2 ⟨le_rfl, hL 1⟩))
@@ -222,8 +201,73 @@ theorem abs_logAmplitudes_sub_gain_le {A : ℝ} (hT : ∀ t, ∀ l ∈ Icc 1 (L 
   obtain ⟨a', b', hw, h'⟩ := key t
   obtain ⟨m, hm, n, hn, hd⟩ := decodeLog_mem (hL t) (hL (t + 1)) (gain γ₀ Δ (t + 1))
     (hT t) h'
-  have hd := hd l (hT _ l hl)
+  have hd := hd l hl
   rw [Nat.succ_eq_add_one, pow_succ', mul_assoc, logAmplitudes, abs_le]
   constructor <;> linarith [hd.1, hd.2, hm.1, hm.2, hn.1, hn.2]
+
+/-- **The decoded logarithms stay bounded.** Let the residuals after frame zero be at most `A` in
+absolute value, and let the logarithms for the harmonics of frame zero lie in an interval of length
+`b - a`. Then the logarithms for the harmonics of frame `t ≥ 1` differ from the gain less half the
+logarithm of the number of harmonics by at most `40 / 7 * A + 0.65 ^ t * (b - a)`. -/
+theorem abs_logAmplitudes_sub_gain_le {A : ℝ} (hT : ∀ t, ∀ l ∈ Icc 1 (L (t + 1)), |T (t + 1) l| ≤ A)
+    (h : ∀ l ∈ Icc 1 (L 0), x₀ l ∈ Set.Icc a b) {t : ℕ} (ht : t ≠ 0) {l : ℕ}
+    (hl : l ∈ Icc 1 (L t)) :
+    |logAmplitudes L T Δ x₀ γ₀ t l - (gain γ₀ Δ t - 0.5 * Real.logb 2 (L t))| ≤
+      40 / 7 * A + 0.65 ^ t * (b - a) :=
+  abs_logAmplitudes_sub_gain_le_of_abs_le hL T Δ hT h ht <| by
+    obtain ⟨t, rfl⟩ := Nat.exists_eq_succ_of_ne_zero ht
+    exact hT t l hl
+
+/-- **The difference of two decoders is a decoder for the differences**, up to a constant in each
+frame. The two have the same numbers of harmonics. -/
+theorem logAmplitudes_sub_logAmplitudes {t : ℕ} (ht : t ≠ 0) (l : ℕ) :
+    logAmplitudes L T Δ x₀ γ₀ t l - logAmplitudes L T' Δ' y₀ γ₀' t l =
+      logAmplitudes L (T - T') (Δ - Δ') (x₀ - y₀) (γ₀ - γ₀') t l + 0.5 * Real.logb 2 (L t) := by
+  have step (t : ℕ) (r : ℝ) (l : ℕ) (hr : logAmplitudes L T Δ x₀ γ₀ t -
+      logAmplitudes L T' Δ' y₀ γ₀' t = fun l =>
+        logAmplitudes L (T - T') (Δ - Δ') (x₀ - y₀) (γ₀ - γ₀') t l + r) :
+      logAmplitudes L T Δ x₀ γ₀ (t + 1) l - logAmplitudes L T' Δ' y₀ γ₀' (t + 1) l =
+        logAmplitudes L (T - T') (Δ - Δ') (x₀ - y₀) (γ₀ - γ₀') (t + 1) l +
+          0.5 * Real.logb 2 (L (t + 1)) := by
+    rw [logAmplitudes, logAmplitudes, decodeLog_sub_decodeLog, hr,
+      decodeLog_add_const_right _ (hL _), gain_sub_gain]
+    rfl
+  obtain ⟨t, rfl⟩ := Nat.exists_eq_succ_of_ne_zero ht
+  induction t generalizing l with
+  | zero => exact step 0 0 l (by simp only [add_zero]; rfl)
+  | succ t ih => exact step (t + 1) _ l (funext fun l => ih l t.succ_ne_zero)
+
+/-- **Errors do not build up.** Let the residuals of two decoders for the harmonics of each frame
+differ by at most `τ`, and the differential gains by at most `δ`. Let the differences of the
+logarithms for the harmonics of frame zero lie in an interval of length `b - a`. Then the logarithms
+for frame `t ≥ 1` differ by at most `40 / 7 * τ + 2 * δ`, plus two terms for the different starts,
+which die out. This holds at each index where the residuals of frame `t` differ by at most `τ`, so
+for all harmonics. The two decoders have the same numbers of harmonics, which may change in every
+frame. -/
+theorem abs_logAmplitudes_sub_le_of_residual {τ δ : ℝ}
+    (hT : ∀ t, ∀ l ∈ Icc 1 (L (t + 1)), |T (t + 1) l - T' (t + 1) l| ≤ τ)
+    (hΔ : ∀ t, |Δ (t + 1) - Δ' (t + 1)| ≤ δ)
+    (h : ∀ l ∈ Icc 1 (L 0), x₀ l - y₀ l ∈ Set.Icc a b) {t : ℕ} (ht : t ≠ 0) {l : ℕ}
+    (hl : |T t l - T' t l| ≤ τ) :
+    |logAmplitudes L T Δ x₀ γ₀ t l - logAmplitudes L T' Δ' y₀ γ₀' t l| ≤
+      40 / 7 * τ + 2 * δ + 0.65 ^ t * (b - a) + 0.5 ^ t * |γ₀ - γ₀'| := by
+  have h1 := abs_logAmplitudes_sub_gain_le_of_abs_le hL (T - T') (Δ - Δ') (x₀ := x₀ - y₀)
+    (γ₀ := γ₀ - γ₀') hT h ht hl
+  have h2 := abs_gain_le (γ₀ := γ₀ - γ₀') (Δ - Δ') hΔ t
+  rw [logAmplitudes_sub_logAmplitudes hL T T' Δ Δ' ht]
+  rw [abs_le] at h1 h2 ⊢
+  constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
+
+/-- **The decoder recovers from errors.** Let the differences of the logarithms for the harmonics of
+frame zero lie in an interval of length `b - a`, and let the two decoders then receive the same
+frames, each with at least one harmonic. Then the logarithms for frame `t ≥ 1` differ by at most
+`0.65 ^ t` times this length plus `0.5 ^ t` times the difference of the gains. The number of
+harmonics may change in every frame. -/
+theorem abs_logAmplitudes_sub_le (h : ∀ l ∈ Icc 1 (L 0), x₀ l - y₀ l ∈ Set.Icc a b) {t : ℕ}
+    (ht : t ≠ 0) (l : ℕ) :
+    |logAmplitudes L T Δ x₀ γ₀ t l - logAmplitudes L T Δ y₀ γ₀' t l| ≤
+      0.65 ^ t * (b - a) + 0.5 ^ t * |γ₀ - γ₀'| := by
+  simpa using abs_logAmplitudes_sub_le_of_residual hL T T Δ Δ (γ₀ := γ₀) (γ₀' := γ₀')
+    (τ := 0) (δ := 0) (by simp) (by simp) h ht (l := l) (by simp)
 
 end Cslib.HalfRate
