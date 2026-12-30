@@ -347,6 +347,7 @@ class MainTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             src = root / c.TOOL
             binary = root / c.BINARY_REL
+            (root / "lakefile.toml").touch()
             src.parent.mkdir(parents=True)
             binary.parent.mkdir(parents=True)
             src.write_text("-- source\n", encoding="utf-8")
@@ -366,13 +367,26 @@ class MainTests(unittest.TestCase):
             binary.chmod(0o755)
             src_mtime = src.stat().st_mtime
             c.os.utime(binary, (src_mtime + 10.0, src_mtime + 10.0))
-            self.assertEqual(c.resolve_security_premises(root), [str(binary)])
-            # Stale binary (older than scripts/SecurityPremises.lean) -> interpreted fallback.
+            with mock.patch.object(c.subprocess, "run") as query:
+                self.assertEqual(c.resolve_security_premises(root), [str(binary)])
+                query.assert_not_called()
+
+            # A restored executable can predate checkout even when the target is current.
             c.os.utime(binary, (src_mtime - 10.0, src_mtime - 10.0))
-            self.assertEqual(
-                c.resolve_security_premises(root),
-                ["lake", "env", "lean", "--run", c.TOOL],
-            )
+            current = subprocess.CompletedProcess([], 0, stdout=f"{binary}\n")
+            with mock.patch.object(c.subprocess, "run", return_value=current) as query:
+                self.assertEqual(c.resolve_security_premises(root), [str(binary)])
+                self.assertEqual(query.call_args.args[0],
+                                 ["lake", "query", "--no-build", "@/security_premises"])
+                self.assertEqual(query.call_args.kwargs["cwd"], root)
+
+            for result in (subprocess.CompletedProcess([], 1, stdout=f"{binary}\n"),
+                           subprocess.CompletedProcess([], 0, stdout=f"{binary}.other\n"),
+                           FileNotFoundError(), subprocess.TimeoutExpired("lake", 30)):
+                with self.subTest(result=result), \
+                        mock.patch.object(c.subprocess, "run", side_effect=[result]):
+                    self.assertEqual(c.resolve_security_premises(root),
+                                     ["lake", "env", "lean", "--run", c.TOOL])
 
     def test_update_then_justify(self) -> None:
         self.assertEqual(self.run_main({}, "--update-baseline")[0], 0)

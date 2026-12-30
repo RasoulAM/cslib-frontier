@@ -175,9 +175,7 @@ def load_scan_file(path: Path, parse_fn: Callable[[str, str], _T], label: str = 
 
 
 def resolve_security_premises(root: Path = ROOT) -> list[str]:
-    """Return the compiled `security_premises` command for `root` when present, executable, and
-    at least as new as `scripts/SecurityPremises.lean`; otherwise fall back to
-    `lake env lean --run scripts/SecurityPremises.lean`."""
+    """Use the native scanner when fresh by timestamp or confirmed current by Lake."""
     candidates = (
         (root / f"{BINARY_REL}.exe", root / BINARY_REL)
         if os.name == "nt"
@@ -191,14 +189,26 @@ def resolve_security_premises(root: Path = ROOT) -> list[str]:
             try:
                 if not source.is_file() or binary.stat().st_mtime_ns >= source.stat().st_mtime_ns:
                     return [str(binary)]
-            except OSError:
+                # Checkout can make unchanged sources look newer than a restored executable.
+                if not (root / "lakefile.toml").is_file():
+                    continue
+                query = subprocess.run(
+                    ["lake", "query", "--no-build", "@/security_premises"], cwd=root,
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+                )
+                if query.returncode == 0 and Path(query.stdout.strip()) == binary:
+                    return [str(binary)]
+            except (OSError, subprocess.TimeoutExpired):
                 pass
     return ["lake", "env", "lean", "--run", TOOL]
 
 
 def security_premises_command(root: Path, *args: str) -> list[str]:
     """Build the command argv for `SecurityPremises` (native binary when fresh, else fallback)."""
-    return [*resolve_security_premises(root), *args]
+    command = resolve_security_premises(root)
+    if "--bundle" in args and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"SecurityPremises scanner: {' '.join(command)}", file=sys.stderr)
+    return [*command, *args]
 
 
 def run_lean_scan(root: Path, build_dir: Path, lines: list[str], *extra_args: str) -> str:
