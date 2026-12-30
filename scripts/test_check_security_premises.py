@@ -315,6 +315,54 @@ class MainTests(unittest.TestCase):
             self.run_main({}, "--scan-output", str(wrong_mode))
         self.assertIn("invalid SecurityPremises scan output", str(raised.exception.code))
 
+    def test_scoped_scan_output_skips_elsewhere_and_fails_closed(self) -> None:
+        scoped_file = self.baseline.parent / "scoped_premises.jsonl"
+        schnorr_row = OUTPUT.splitlines()[0]
+        scoped_file.write_text(
+            schnorr_row + "\n"
+            + json.dumps({
+                "theorems": 1,
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Schnorr"],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        # Baseline has an untouched module entry (HELPER): scoped scan must not report it as stale
+        # in `elsewhere`, while still reporting differences in the touched module (SCHNORR).
+        baseline = {HELPER: entry(HELPER_PATH, ["hε"])}
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, out, err = self.run_main(
+                baseline, "--advisory", "--scan-output", str(scoped_file)
+            )
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(SCHNORR, out)
+        self.assertNotIn("more difference(s) in modules this change does not touch", out)
+
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, out, err = self.run_main(
+                {SCHNORR: entry(SCHNORR_PATH, ["hDL"]), HELPER: entry(HELPER_PATH, ["hε"])},
+                "--scan-output", str(scoped_file),
+            )
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Not enforced", out)
+
+        # Whole-library modes (`--all`, `--report`, `--list`, `--update-baseline`, checker edit)
+        # must fail closed when handed a scoped scan.
+        for extra in (("--all",), ("--report",), ("--list",), ("--update-baseline",)):
+            with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                    self.assertRaises(SystemExit) as raised:
+                self.run_main(baseline, *extra, "--scan-output", str(scoped_file))
+            self.assertIn("whole-library", str(raised.exception.code))
+
+        # Missing changed module in `scope_modules` must fail closed.
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                mock.patch.object(c.cer, "touched_modules", return_value={SCHNORR_PATH, HELPER_PATH}), \
+                self.assertRaises(SystemExit) as raised:
+            self.run_main(baseline, "--scan-output", str(scoped_file))
+        self.assertIn("omits 1 changed module(s)", str(raised.exception.code))
+
     def test_run_lean_scan_forwards_args_and_fails_closed(self) -> None:
         ok = subprocess.CompletedProcess([], 0, stdout=OUTPUT + "\n", stderr="")
         with mock.patch.object(c, "resolve_security_premises",
@@ -716,6 +764,47 @@ class CompiledFixtureTests(unittest.TestCase):
     def test_exactly_the_expected_theorems(self) -> None:
         self.assertEqual(len(self.flagged), 22)
         self.assertEqual(self.summary["missing"], [])
+
+    def test_scoped_mode_on_compiled_fixture(self) -> None:
+        empty = subprocess.run(
+            c.security_premises_command(c.ROOT, str(self.build)),
+            cwd=c.ROOT,
+            input="CslibFrontier.Crypto.Fixture\nscope_mode\t1\n",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        empty_hits, empty_summary = c.parse(empty.stdout)
+        self.assertEqual(empty_hits, {})
+        self.assertEqual(
+            empty_summary,
+            {"theorems": 0, "modules": 0, "missing": [], "scoped": True, "scope_modules": []},
+        )
+
+        scoped = subprocess.run(
+            c.security_premises_command(c.ROOT, str(self.build)),
+            cwd=c.ROOT,
+            input="CslibFrontier.Crypto.Fixture\nscope_mode\t1\nscope\tCslibFrontier.Crypto.Fixture\n",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        scoped_hits, scoped_summary = c.parse(scoped.stdout)
+        scoped_flagged = {
+            name.removeprefix("Cslib.Crypto.Fixture."): hit.premises
+            for name, hit in scoped_hits.items()
+        }
+        self.assertEqual(scoped_flagged, self.flagged)
+        self.assertEqual(
+            scoped_summary,
+            {
+                "theorems": self.summary["theorems"],
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Fixture"],
+            },
+        )
 
     def test_incomplete_split_outputs_fail_closed_across_all_modes(self) -> None:
         # Dropping `.olean.private`, `.olean.server`, or both must fail closed rather than
@@ -1136,6 +1225,51 @@ end Cslib.Crypto.SemFixture
                 cwd=c.ROOT, input=stdin, capture_output=True, text=True, check=True,
             )
             self.assertEqual(s_only.read_text(encoding="utf-8"), solo_s)
+
+            # Scoped 4-arg bundle (non-empty and empty scope) keeps assumptions and semantic
+            # whole-library and byte-identical while scoping premises and reductions.
+            ps, as_, rs, ss = (
+                root / "ps.jsonl", root / "as.jsonl", root / "rs.jsonl", root / "ss.jsonl"
+            )
+            subprocess.run(
+                c.security_premises_command(
+                    c.ROOT, str(build), "--bundle", str(ps), str(as_), str(rs), str(ss)
+                ),
+                cwd=c.ROOT,
+                input=f"{mod}\nscope_mode\t1\nscope\t{mod}\n",
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(as_.read_text(encoding="utf-8"), solo_a)
+            self.assertEqual(ss.read_text(encoding="utf-8"), solo_s)
+            _, ps_summary = c.parse(ps.read_text(encoding="utf-8"))
+            self.assertTrue(ps_summary.get("scoped"))
+            self.assertEqual(ps_summary.get("scope_modules"), [mod])
+            rs_summary = json.loads(rs.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertTrue(rs_summary.get("scoped"))
+            self.assertEqual(rs_summary.get("scope_modules"), [mod])
+
+            pe, ae, re_, se = (
+                root / "pe.jsonl", root / "ae.jsonl", root / "re.jsonl", root / "se.jsonl"
+            )
+            subprocess.run(
+                c.security_premises_command(
+                    c.ROOT, str(build), "--bundle", str(pe), str(ae), str(re_), str(se)
+                ),
+                cwd=c.ROOT,
+                input=f"{mod}\nscope_mode\t1\n",
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(ae.read_text(encoding="utf-8"), solo_a)
+            self.assertEqual(se.read_text(encoding="utf-8"), solo_s)
+            pe_hits, pe_summary = c.parse(pe.read_text(encoding="utf-8"))
+            self.assertEqual(pe_hits, {})
+            self.assertEqual(
+                pe_summary,
+                {"theorems": 0, "modules": 0, "missing": [], "scoped": True, "scope_modules": []},
+            )
+            re_summary = json.loads(re_.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertTrue(re_summary.get("scoped"))
+            self.assertEqual(re_summary.get("scope_modules"), [])
 
             hits, summary = sem_cli.parse(solo_s)
             self.assertEqual(summary["missing"], [])
