@@ -9,6 +9,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.TemporalNetworks.Decoupling
 import CslibFrontier.Algorithms.TemporalNetworks.DifferenceCost
+import CslibFrontier.Algorithms.TemporalNetworks.DifferenceCostOptimality
 import CslibFrontier.Algorithms.TemporalNetworks.Dispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.IncrementalPathConsistency
 import CslibFrontier.Algorithms.TemporalNetworks.LessGreedyDecoupling
@@ -24,7 +25,11 @@ import CslibFrontier.Algorithms.TemporalNetworks.SimultaneousTimePoints
 import CslibFrontier.Algorithms.TemporalNetworks.StartTimePoint
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ConstraintTightening
 
-/-! # Simple temporal networks: consistency, the minimal network, dispatchability and decoupling -/
+/-!
+# Simple temporal networks
+
+Consistency, minimal networks, difference costs, dispatchability and decoupling.
+-/
 
 register_result "dechter-meiri-pearl-stp-consistency" where
   title := "A simple temporal network is consistent iff path consistency closes its matrix \
@@ -162,6 +167,29 @@ register_result "murota-integer-stn-difference-cost" where
     can be set aside and restored. Proposition 7.9(2) and Theorem 7.10(6), pp. 183–184, \
     explain the single difference and summation. Anchor restriction, optimality, algorithms, \
     and extended-valued univariate penalties are outside this specialization."
+
+register_result "murota-anchored-integer-stn-local-optimality" where
+  title := "Subset unit moves characterize optimality on anchored integer STNs (Murota 2003)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := Murota2003,
+      theorem := "Theorem 7.14(2), finite integer STN specialization",
+      locator := "Section 7.5, Theorem 7.14(2), equation (7.20), p. 185; \
+        Section 7.1, equation (7.2), p. 178 (zero-increment lift)" }
+  ]
+  theorems := [Cslib.Algorithms.TemporalNetworks.differenceCost_le_on_anchor_iff_unit_moves]
+  review := .agentReviewed
+  reviewNote := "Independent Codex source review at fb50f0f9ecbf against Murota (SIAM, 2003), \
+    printed pp. 178 and 185. Evidence \
+    https://github.com/brandonweeks/cslib-frontier/commit/73a5653e431095eafea5c8e69bca81ebc9428d28."
+  scope := "The reference event is the extra lift coordinate in (7.2), and fixing it to zero \
+    gives the L-natural-convex function on the finite free-event set in (7.20). Uniform shift \
+    invariance identifies the full cost with the lift of this slice by subtracting the \
+    reference time. The feasible incumbent is in the effective domain of the sum of the real \
+    duration penalties extended by infinity for hard-bound violations. Bounds can be infinite, \
+    and the penalty index type is arbitrary finite. The source tests both signs for every \
+    subset of free events. An infeasible move passes the comparison by its infinite cost. \
+    The equivalence is pointwise at the incumbent and requires no global attainment hypothesis."
 
 register_result "morris-stn-dispatchability" where
   title := "A simple temporal network is dispatchable iff joined time-points have vee-paths \
