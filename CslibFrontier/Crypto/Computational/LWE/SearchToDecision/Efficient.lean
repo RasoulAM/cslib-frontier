@@ -690,24 +690,6 @@ private theorem encList_encZMod_eq (q : ℕ) [NeZero q] (l : List (ZMod q)) :
   dsimp only [encZMod, Function.Embedding.coeFn_mk, Function.comp_def]
   rw [ZMod.cast_eq_val]
 
-/-- Decoding `encMatrix rows cols q M` with `decodeZModRows q` recovers `(M i j).val`. -/
-theorem decodeZModRows_encMatrix {rows cols q : ℕ} [Fact (Nat.Prime q)]
-    (M : Matrix (Fin rows) (Fin cols) (ZMod q)) :
-    decodeZModRows q (encMatrix rows cols q M) =
-      List.ofFn fun i => List.ofFn fun j => (M i j).val := by
-  dsimp only [decodeZModRows, encMatrix, Function.Embedding.coeFn_mk]
-  rw [frames_encList, List.map_ofFn]
-  refine List.ext_getElem (by simp) fun i hi₁ hi₂ => ?_
-  have hi' : i < rows := by simpa using hi₂
-  simp only [List.getElem_ofFn, Function.comp_def, frames_encList, List.getElem_map]
-  refine List.ext_getElem (by simp) fun j hj₁ hj₂ => ?_
-  have hj' : j < cols := by simpa using hj₂
-  simp only [List.getElem_ofFn, List.getElem_map]
-  dsimp only [encZMod, Function.Embedding.coeFn_mk]
-  rw [decodeIntBin_encIntBin, ZMod.cast_eq_val]
-  norm_cast
-  exact Nat.mod_eq_of_lt (ZMod.val_lt (M ⟨i, hi'⟩ ⟨j, hj'⟩))
-
 private theorem slice_decodeZModRows_encMatrix {n q N m : ℕ} [Fact (Nat.Prime q)]
     (P : Matrix (Fin (searchSamples n q N m)) (Fin (n + 1)) (ZMod q))
     (j : Fin n) (g : Fin q) (t : Fin N) :
