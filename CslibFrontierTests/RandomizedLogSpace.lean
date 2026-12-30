@@ -81,6 +81,60 @@ example : ∃ d, ∀ input : List Bool,
 
 end HaltingTime
 
+section PositiveAcceptance
+
+open Cslib Cslib.Encoding Turing MultiTapeMachine
+
+/-- On the first tail or the third flip, output the input bit, except that three heads
+always produce `true`. -/
+private def threeHeads : MultiTapePTM 0 Bool (Fin 3) where
+  initial := 0
+  tr s symbol _ _ bit :=
+    let stop := s == 2 || !bit
+    .step { inputTape := 0, workTapes := Fin.elim0,
+            output := if stop then some (symbol.getD false || bit) else none,
+            state := if stop then none else some (s + 1) } Empty.elim Empty.elim
+
+private theorem threeHeads_replay (b x y z : Bool) :
+    let last := threeHeads.stepCoins [x, y, z] (threeHeads.toNTM.initCfg [b])
+    last.Halted ∧ last.output = [b || (x && y && z)] := by
+  rw [MultiTapePTM.initCfg_toNTM, ← MultiTapePTM.tapes_runClosedConfigFromCoins]
+  cases x <;> cases y <;> exact ⟨rfl, rfl⟩
+
+private theorem threeHeads_time (b : Bool) : threeHeads.toNTM.RunsInTime [b] 3 := by
+  refine threeHeads.runsInTime_iff_stepCoins.mpr fun coins h => ?_
+  obtain ⟨x, y, z, rfl⟩ := List.length_eq_three.mp h
+  exact (threeHeads_replay b x y z).1
+
+private theorem threeHeads_count (b : Bool) :
+    threeHeads.acceptCoins [b] 3 = if b then 8 else 1 := by
+  classical
+  trans (Finset.univ.filter fun w : Fin 3 → Bool => b || (w 0 && w 1 && w 2)).card
+  · apply congrArg Finset.card
+    apply Finset.filter_congr
+    intro w _
+    rw [show List.ofFn w = [w 0, w 1, w 2] by simp [List.ofFn_succ]]
+    obtain ⟨hh, hout⟩ := threeHeads_replay b (w 0) (w 1) (w 2)
+    rw [and_iff_right hh, hout]
+    simp
+  cases b <;> decide
+
+-- This is a valid BPL algorithm for the one-bit language {true}.
+example : ({true} : Set Bool) ∈ BPL encBool := by
+  refine ⟨0, Fin 3, inferInstance, threeHeads, 0, fun b =>
+    ⟨MultiTapeNTM.runsInSpace_zero_tapes _ _ _, 3, threeHeads_time b, ?_, ?_⟩⟩ <;>
+    cases b <;> simp [encBool_apply, threeHeads_count]
+
+-- Its nondeterministic projection accepts even the no instance. The same 1/8 that is
+-- small enough for a BPL false positive would be too small for an RL or BPL yes instance.
+example : threeHeads.toNTM.Accepts [false] ∧
+    2 * threeHeads.acceptCoins [false] 3 < 2 ^ 3 ∧
+    3 * threeHeads.acceptCoins [false] 3 < 2 * 2 ^ 3 := by
+  rw [threeHeads.accepts_toNTM_iff (threeHeads_time false), threeHeads_count]
+  decide
+
+end PositiveAcceptance
+
 section Amplification
 
 open Cslib Turing MultiTapeMachine
