@@ -14,16 +14,8 @@ public import CslibFrontier.Probability.LocalitySensitiveHash
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 import CslibFrontier.Foundations.BooleanAnalysis.SmallSetExpansion
-import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.RealExpect
-import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Analysis.Convex.SpecificFunctions.Pow
-import Mathlib.Analysis.MeanInequalities
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Multi-bucket noise-stability inequalities for locality-sensitive hashing
@@ -104,58 +96,47 @@ open scoped BigOperators
 private theorem rpow_le_tangent {θ a t : ℝ} (hθ0 : 0 ≤ θ) (hθ1 : θ ≤ 1)
     (ha : 0 < a) (ht : 0 ≤ t) :
     t ^ θ ≤ (1 - θ) * a ^ θ + θ * a ^ (θ - 1) * t := by
-  have h1θ : 0 ≤ 1 - θ := sub_nonneg.mpr hθ1
-  have ham := Real.geom_mean_le_arith_mean2_weighted hθ0 h1θ (div_nonneg ht ha.le) zero_le_one
-    (add_sub_cancel θ 1)
+  have ham := Real.geom_mean_le_arith_mean2_weighted hθ0 (sub_nonneg.mpr hθ1)
+    (div_nonneg ht ha.le) zero_le_one (add_sub_cancel θ 1)
   rw [Real.one_rpow, mul_one, mul_one] at ham
   have hmul := mul_le_mul_of_nonneg_left ham (Real.rpow_pos_of_pos ha θ).le
-  have hL : a ^ θ * (t / a) ^ θ = t ^ θ := by
-    rw [Real.div_rpow ht ha.le, mul_div_cancel₀ _ (Real.rpow_pos_of_pos ha θ).ne']
-  have hR : a ^ θ * (θ * (t / a) + (1 - θ)) = (1 - θ) * a ^ θ + θ * a ^ (θ - 1) * t := by
-    rw [Real.rpow_sub ha, Real.rpow_one]
-    field_simp
-    ring
-  rwa [hL, hR] at hmul
+  rwa [Real.div_rpow ht ha.le, mul_div_cancel₀ _ (Real.rpow_pos_of_pos ha θ).ne',
+    mul_add, add_comm, mul_comm (a ^ θ) (1 - θ), mul_left_comm, mul_div_assoc',
+    mul_div_right_comm, ← Real.rpow_sub_one ha.ne', ← mul_assoc] at hmul
 
 /-- `PMF`-weighted `tsum` Jensen inequality for `t ↦ t ^ θ` (`0 ≤ θ ≤ 1`) over any bounded
 nonnegative function `f : κ → ℝ` (`0 ≤ f k ≤ 1`). -/
 private theorem tsum_pmf_mul_rpow_le_rpow_tsum {κ : Type*} (seed : PMF κ) {f : κ → ℝ} {θ : ℝ}
     (hθ0 : 0 ≤ θ) (hθ1 : θ ≤ 1) (hf0 : ∀ k, 0 ≤ f k) (hf1 : ∀ k, f k ≤ 1) :
     ∑' k, (seed k).toReal * (f k) ^ θ ≤ (∑' k, (seed k).toReal * f k) ^ θ := by
-  have hsum_seed : Summable fun k => (seed k).toReal := PMF.summable_toReal seed
-  have htsum_one : ∑' k, (seed k).toReal = 1 := PMF.tsum_toReal seed
   have hsum_f : Summable fun k => (seed k).toReal * f k :=
-    hsum_seed.of_nonneg_of_le (fun k => mul_nonneg ENNReal.toReal_nonneg (hf0 k))
-      (fun k => mul_le_of_le_one_right ENNReal.toReal_nonneg (hf1 k))
-  have hfθ1 : ∀ k, (f k) ^ θ ≤ 1 := fun k => Real.rpow_le_one (hf0 k) (hf1 k) hθ0
+    PMF.summable_toReal_mul_of_abs_le seed f (C := 1) fun k _ =>
+      (abs_of_nonneg (hf0 k)).trans_le (hf1 k)
   have hsum_fθ : Summable fun k => (seed k).toReal * (f k) ^ θ :=
-    hsum_seed.of_nonneg_of_le
-      (fun k => mul_nonneg ENNReal.toReal_nonneg (Real.rpow_nonneg (hf0 k) θ))
-      (fun k => mul_le_of_le_one_right ENNReal.toReal_nonneg (hfθ1 k))
-  set a : ℝ := ∑' k, (seed k).toReal * f k with ha_def
-  have ha0 : 0 ≤ a := PMF.tsum_toReal_mul_nonneg seed fun k _ => hf0 k
+    PMF.summable_toReal_mul_of_abs_le seed (fun k => (f k) ^ θ) (C := 1) fun k _ =>
+      (abs_of_nonneg (Real.rpow_nonneg (hf0 k) θ)).trans_le (Real.rpow_le_one (hf0 k) (hf1 k) hθ0)
+  set a : ℝ := ∑' k, (seed k).toReal * f k
   rcases hθ0.eq_or_lt with rfl | hθ_pos
-  · simp [htsum_one]
-  rcases ha0.eq_or_lt with ha_eq | ha_pos
-  · have hzero : ∀ k, (seed k).toReal * (f k) ^ θ = 0 := by
-      intro k
-      have hkf : (seed k).toReal * f k = 0 := by
-        have hle : (seed k).toReal * f k ≤ a :=
-          hsum_f.le_tsum k (fun j _ => mul_nonneg ENNReal.toReal_nonneg (hf0 j))
-        have hnn : 0 ≤ (seed k).toReal * f k := mul_nonneg ENNReal.toReal_nonneg (hf0 k)
-        linarith
+  · simp only [Real.rpow_zero, mul_one, PMF.tsum_toReal, le_rfl]
+  rcases (PMF.tsum_toReal_mul_nonneg seed fun k _ => hf0 k).eq_or_lt with ha_eq | ha_pos
+  · have hzero (k : κ) : (seed k).toReal * (f k) ^ θ = 0 := by
+      have hkf : (seed k).toReal * f k = 0 :=
+        le_antisymm
+          ((hsum_f.le_tsum k fun j _ => mul_nonneg ENNReal.toReal_nonneg (hf0 j)).trans_eq
+            ha_eq.symm)
+          (mul_nonneg ENNReal.toReal_nonneg (hf0 k))
       rcases mul_eq_zero.mp hkf with hs | hf
-      · simp [hs]
+      · rw [hs, zero_mul]
       · rw [hf, Real.zero_rpow hθ_pos.ne', mul_zero]
-    rw [show (fun k => (seed k).toReal * (f k) ^ θ) = fun _ => 0 from funext hzero, tsum_zero,
-      ← ha_eq, Real.zero_rpow hθ_pos.ne']
+    rw [tsum_congr hzero, tsum_zero]
+    exact Real.rpow_nonneg (le_of_eq ha_eq) θ
   · calc ∑' k, (seed k).toReal * (f k) ^ θ
         ≤ (1 - θ) * a ^ θ + θ * a ^ (θ - 1) * a :=
           PMF.tsum_toReal_mul_le_affine_of_support seed hsum_fθ hsum_f fun k _ =>
             rpow_le_tangent hθ0 hθ1 ha_pos (hf0 k)
       _ = a ^ θ := by
-          rw [Real.rpow_sub ha_pos, Real.rpow_one, mul_assoc, div_mul_cancel₀ _ ha_pos.ne']
-          ring
+          rw [mul_assoc, Real.rpow_sub_one ha_pos.ne', div_mul_cancel₀ _ ha_pos.ne',
+            ← add_mul, sub_add_cancel, one_mul]
 
 /-! ### Section 2: Correlated collision probabilities and Fourier decomposition -/
 
@@ -182,14 +163,9 @@ theorem correlatedCollisionProb_eq_sum_noiseStability {ι Y : Type*} [Fintype ι
       (if h x = h (x + z) then (1 : ℝ) else 0) =
         ∑ b ∈ Finset.univ.image h,
           (if h x = b then (1 : ℝ) else 0) * (if h (x + z) = b then 1 else 0) := by
-    have hx : h x ∈ Finset.univ.image h := Finset.mem_image_of_mem h (Finset.mem_univ x)
-    rw [Finset.sum_eq_single (h x)]
-    · by_cases hxz : h x = h (x + z) <;> simp [hxz, eq_comm]
-    · intro b _ hb
-      have hne : h x ≠ b := hb.symm
-      simp [hne]
-    · intro hnot
-      exact (hnot hx).elim
+    rw [Finset.sum_eq_single (h x) (fun _ _ hb => by rw [ite_eq_right hb.symm, zero_mul])
+      (fun hnot => (hnot (Finset.mem_image_of_mem h (Finset.mem_univ x))).elim)]
+    simp only [↓reduceIte, one_mul, eq_comm]
   simp only [correlatedCollisionProb, noiseStability, noiseOp]
   simp_rw [hpoint, bernoulliAverage_sum, ← bernoulliAverage_const_mul, expect_sum_comm]
 
@@ -206,8 +182,8 @@ theorem correlatedCollisionProb_eq_sum_fourier {ι Y : Type*} [Fintype ι] [Deci
 /-- At `ρ = 1`, `correlatedCollisionProb 1 h = 1`. -/
 theorem correlatedCollisionProb_one {ι Y : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq Y]
     (h : (ι → Bool) → Y) : correlatedCollisionProb 1 h = 1 := by
-  have hadd (x : ι → Bool) : x + (fun _ => false) = x := add_zero x
-  simp [correlatedCollisionProb, bernoulliAverage_zero, hadd]
+  simp only [correlatedCollisionProb, sub_self, zero_div, bernoulliAverage_zero,
+    show ∀ x : ι → Bool, x + (fun _ => false) = x from add_zero, ↓reduceIte, Fintype.expect_const]
 
 /-- At `ρ = 0`, `correlatedCollisionProb 0 h` is the sum of squared bucket measures. -/
 theorem correlatedCollisionProb_zero {ι Y : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq Y]
@@ -222,9 +198,8 @@ private theorem sum_bucket_fourier_sq_eq_one {ι Y : Type*} [Fintype ι] [Decida
     [DecidableEq Y] (h : (ι → Bool) → Y) :
     ∑ b ∈ Finset.univ.image h, ∑ S : Finset ι,
       fourierCoeff (fun x => if h x = b then 1 else 0) S ^ 2 = 1 := by
-  have h1 := correlatedCollisionProb_eq_sum_fourier 1 h
-  rw [correlatedCollisionProb_one] at h1
-  simpa using h1.symm
+  simpa only [one_pow, one_mul] using
+    (correlatedCollisionProb_eq_sum_fourier 1 h).symm.trans (correlatedCollisionProb_one h)
 
 /-- For `0 ≤ ρ`, `0 ≤ correlatedCollisionProb ρ h`. -/
 theorem correlatedCollisionProb_nonneg {ι Y : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq Y]
@@ -253,49 +228,28 @@ theorem avgCorrelatedCollisionProb_eq_tsum {κ ι Y : Type*} [Fintype ι] [Decid
     [DecidableEq Y] (seed : PMF κ) (hash : κ → (ι → Bool) → Y) (ρ : ℝ) :
     avgCorrelatedCollisionProb seed hash ρ =
       ∑' k, (seed k).toReal * correlatedCollisionProb ρ (hash k) := by
-  have hsum_seed : Summable fun k => (seed k).toReal := PMF.summable_toReal seed
   have hcol (x y : ι → Bool) :
       collisionProb seed hash x y =
         ∑' k, (seed k).toReal * (if hash k x = hash k y then (1 : ℝ) else 0) := by
-    rw [collisionProb, PMF.toOuterMeasure_apply]
-    ennreal_to_real
-    exact tsum_congr fun k => by by_cases hxy : hash k x = hash k y <;> simp [Set.indicator, hxy]
+    rw [collisionProb, PMF.toOuterMeasure_apply,
+      ENNReal.tsum_toReal_eq fun k => ne_top_of_le_ne_top (seed.apply_ne_top k)
+        (Set.indicator_apply_le fun _ => le_rfl)]
+    refine tsum_congr fun k => ?_
+    by_cases hxy : hash k x = hash k y
+    · rw [Set.indicator_of_mem hxy, ite_eq_left hxy, mul_one]
+    · rw [Set.indicator_of_notMem hxy, ite_eq_right hxy, mul_zero, ENNReal.toReal_zero]
   have hsum_ind (x y : ι → Bool) :
       Summable fun k => (seed k).toReal * (if hash k x = hash k y then (1 : ℝ) else 0) :=
-    hsum_seed.of_nonneg_of_le
-      (fun k => mul_nonneg ENNReal.toReal_nonneg (by split_ifs <;> norm_num))
-      (fun k => mul_le_of_le_one_right ENNReal.toReal_nonneg (by split_ifs <;> norm_num))
-  have hbern (x : ι → Bool) :
-      bernoulliAverage ((1 - ρ) / 2) (fun z => collisionProb seed hash x (x + z)) =
-        ∑' k, (seed k).toReal *
-          bernoulliAverage ((1 - ρ) / 2) (fun z => if hash k x = hash k (x + z) then 1 else 0) := by
-    simp only [bernoulliAverage, hcol]
-    have hmul : ∀ z : ι → Bool,
-        bernoulliWeight ((1 - ρ) / 2) z *
-          (∑' k, (seed k).toReal * (if hash k x = hash k (x + z) then (1 : ℝ) else 0)) =
-        ∑' k, (seed k).toReal *
-          (bernoulliWeight ((1 - ρ) / 2) z * (if hash k x = hash k (x + z) then 1 else 0)) := by
-      intro z
-      rw [← tsum_mul_left]
-      exact tsum_congr fun k => by ring
-    simp_rw [hmul]
-    rw [← Summable.tsum_finsetSum (fun z _ =>
-      ((hsum_ind x (x + z)).mul_left (bernoulliWeight ((1 - ρ) / 2) z)).congr fun k => by ring)]
-    exact tsum_congr fun k => by rw [← Finset.mul_sum]
-  have hsum_bern (x : ι → Bool) :
-      Summable fun k => (seed k).toReal *
-        bernoulliAverage ((1 - ρ) / 2) (fun z => if hash k x = hash k (x + z) then 1 else 0) := by
-    have h : Summable fun k => ∑ z : ι → Bool,
-        bernoulliWeight ((1 - ρ) / 2) z *
-          ((seed k).toReal * (if hash k x = hash k (x + z) then (1 : ℝ) else 0)) :=
-      summable_sum fun z _ => (hsum_ind x (x + z)).mul_left _
-    refine h.congr fun k => ?_
-    simp only [bernoulliAverage, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun z _ => by ring
-  simp only [avgCorrelatedCollisionProb, correlatedCollisionProb, hbern,
-    Finset.expect_eq_sum_div_card]
-  rw [← Summable.tsum_finsetSum (fun x _ => hsum_bern x), ← tsum_div_const]
-  exact tsum_congr fun k => by rw [← Finset.mul_sum, mul_div_assoc]
+    PMF.summable_toReal_mul_of_abs_le seed _ (C := 1) fun k _ => by
+      split_ifs <;> simp only [abs_one, abs_zero, le_rfl, zero_le_one]
+  simp only [avgCorrelatedCollisionProb, correlatedCollisionProb, Finset.expect_eq_sum_div_card,
+    bernoulliAverage, hcol, ← tsum_mul_left]
+  rw [Finset.sum_congr rfl fun x _ =>
+      (Summable.tsum_finsetSum fun z _ => (hsum_ind x (x + z)).mul_left _).symm,
+    ← Summable.tsum_finsetSum fun x _ => summable_sum fun z _ => (hsum_ind x (x + z)).mul_left _,
+    ← tsum_div_const]
+  refine tsum_congr fun k => ?_
+  simp_rw [mul_left_comm (bernoulliWeight _ _) (seed k).toReal, ← Finset.mul_sum, mul_div_assoc]
 
 /-! ### Section 3: O'Donnell–Wu–Zhou log-convexity of multi-bucket noise stability -/
 
@@ -317,35 +271,23 @@ theorem correlatedCollisionProb_le_rpow {ι Y : Type*} [Fintype ι] [DecidableEq
     (h : (ι → Bool) → Y) :
     correlatedCollisionProb ρ₁ h ≤
       (correlatedCollisionProb ρ₂ h) ^ (Real.log ρ₁ / Real.log ρ₂) := by
-  have hρ₁_pos : 0 < ρ₁ := lt_of_lt_of_le hρ₂_pos hρ₁₂
-  have hlog2_neg : Real.log ρ₂ < 0 := Real.log_neg hρ₂_pos hρ₂_lt
-  set θ : ℝ := Real.log ρ₁ / Real.log ρ₂ with hθ_def
   obtain ⟨hθ0, hθ1⟩ := log_div_log_mem_Icc hρ₂_pos hρ₂_lt hρ₁₂ hρ₁_le
-  have hpow_eq : ∀ n : ℕ, ρ₁ ^ n = (ρ₂ ^ n) ^ θ := by
-    intro n
-    rw [← Real.rpow_natCast ρ₂ n, ← Real.rpow_mul hρ₂_pos.le, mul_comm (n : ℝ) θ,
-      Real.rpow_mul hρ₂_pos.le, Real.rpow_natCast]
-    congr 1
-    rw [Real.rpow_def_of_pos hρ₂_pos, hθ_def, mul_div_cancel₀ _ hlog2_neg.ne, Real.exp_log hρ₁_pos]
-  let S_idx : Finset (Y × Finset ι) := (Finset.univ.image h) ×ˢ (Finset.univ : Finset (Finset ι))
-  let w : Y × Finset ι → ℝ :=
-    fun p => fourierCoeff (fun x => if h x = p.1 then 1 else 0) p.2 ^ 2
-  let f : Y × Finset ι → ℝ := fun p => ρ₂ ^ #p.2
-  have hw_nn : ∀ p ∈ S_idx, 0 ≤ w p := fun p _ => sq_nonneg _
-  have hw_sum : ∑ p ∈ S_idx, w p = 1 := by
-    rw [Finset.sum_product]
-    exact sum_bucket_fourier_sq_eq_one h
-  have hf_nn : ∀ p ∈ S_idx, f p ∈ Set.Ici (0 : ℝ) := fun p _ => pow_nonneg hρ₂_pos.le _
-  have hLHS : correlatedCollisionProb ρ₁ h = ∑ p ∈ S_idx, w p * (f p) ^ θ := by
-    rw [correlatedCollisionProb_eq_sum_fourier, Finset.sum_product]
-    refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun S _ => ?_
-    simp only [w, f, hpow_eq #S, mul_comm]
-  have hRHS : correlatedCollisionProb ρ₂ h = ∑ p ∈ S_idx, w p * f p := by
-    rw [correlatedCollisionProb_eq_sum_fourier, Finset.sum_product]
-    refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun S _ => ?_
-    simp only [w, f, mul_comm]
-  rw [hLHS, hRHS]
-  simpa only [smul_eq_mul] using (Real.concaveOn_rpow hθ0 hθ1).le_map_sum hw_nn hw_sum hf_nn
+  have hρ_eq : ρ₂ ^ (Real.log ρ₁ / Real.log ρ₂) = ρ₁ := by
+    rw [Real.rpow_def_of_pos hρ₂_pos, mul_div_cancel₀ _ (Real.log_neg hρ₂_pos hρ₂_lt).ne,
+      Real.exp_log (lt_of_lt_of_le hρ₂_pos hρ₁₂)]
+  have hpow_eq (n : ℕ) : (ρ₂ ^ n) ^ (Real.log ρ₁ / Real.log ρ₂) = ρ₁ ^ n := by
+    rw [← Real.rpow_natCast ρ₂ n, ← Real.rpow_mul hρ₂_pos.le,
+      mul_comm (n : ℝ) (Real.log ρ₁ / Real.log ρ₂), Real.rpow_mul hρ₂_pos.le, Real.rpow_natCast,
+      hρ_eq]
+  have hle := (Real.concaveOn_rpow hθ0 hθ1).le_map_sum
+    (t := (Finset.univ.image h) ×ˢ (Finset.univ : Finset (Finset ι)))
+    (w := fun q => fourierCoeff (fun x => if h x = q.1 then 1 else 0) q.2 ^ 2)
+    (p := fun q => ρ₂ ^ #q.2)
+    (fun _ _ => sq_nonneg _)
+    ((Finset.sum_product _ _ _).trans (sum_bucket_fourier_sq_eq_one h))
+    (fun _ _ => pow_nonneg hρ₂_pos.le _)
+  simpa only [smul_eq_mul, Finset.sum_product, mul_comm (fourierCoeff _ _ ^ 2), hpow_eq,
+    ← correlatedCollisionProb_eq_sum_fourier] using hle
 
 /-- Lift a deterministic `correlatedCollisionProb ρ₁ h ≤ (correlatedCollisionProb ρ₂ h) ^ θ` bound
 to any randomized keyed hash family `(seed, hash)` via `tsum_pmf_mul_rpow_le_rpow_tsum`. -/
@@ -360,26 +302,19 @@ private theorem avgCorrelatedCollisionProb_le_rpow_of_pointwise {κ ι Y : Type*
   classical
   rw [avgCorrelatedCollisionProb_eq_tsum seed hash ρ₁,
     avgCorrelatedCollisionProb_eq_tsum seed hash ρ₂]
-  have hsum_seed : Summable fun k => (seed k).toReal := PMF.summable_toReal seed
-  have hf0 : ∀ k, 0 ≤ correlatedCollisionProb ρ₂ (hash k) :=
-    fun k => correlatedCollisionProb_nonneg hρ₂0 (hash k)
-  have hf1 : ∀ k, correlatedCollisionProb ρ₂ (hash k) ≤ 1 :=
-    fun k => correlatedCollisionProb_le_one (abs_le.mpr ⟨by linarith, hρ₂1⟩) (hash k)
+  have hf0 (k : κ) : 0 ≤ correlatedCollisionProb ρ₂ (hash k) :=
+    correlatedCollisionProb_nonneg hρ₂0 (hash k)
+  have hf1 (k : κ) : correlatedCollisionProb ρ₂ (hash k) ≤ 1 :=
+    correlatedCollisionProb_le_one ((abs_of_nonneg hρ₂0).trans_le hρ₂1) (hash k)
   have hsum1 : Summable fun k => (seed k).toReal * correlatedCollisionProb ρ₁ (hash k) :=
-    hsum_seed.of_nonneg_of_le
-      (fun k => mul_nonneg ENNReal.toReal_nonneg (correlatedCollisionProb_nonneg hρ₁0 _))
-      (fun k => mul_le_of_le_one_right ENNReal.toReal_nonneg
-        (correlatedCollisionProb_le_one (abs_le.mpr ⟨by linarith, hρ₁1⟩) _))
+    PMF.summable_toReal_mul_of_abs_le seed _ (C := 1) fun k _ =>
+      (abs_of_nonneg (correlatedCollisionProb_nonneg hρ₁0 _)).trans_le
+        (correlatedCollisionProb_le_one ((abs_of_nonneg hρ₁0).trans_le hρ₁1) _)
   have hsum2 : Summable fun k => (seed k).toReal * (correlatedCollisionProb ρ₂ (hash k)) ^ θ :=
-    hsum_seed.of_nonneg_of_le
-      (fun k => mul_nonneg ENNReal.toReal_nonneg (Real.rpow_nonneg (hf0 k) θ))
-      (fun k => mul_le_of_le_one_right ENNReal.toReal_nonneg
-        (Real.rpow_le_one (hf0 k) (hf1 k) hθ0))
-  calc ∑' k, (seed k).toReal * correlatedCollisionProb ρ₁ (hash k)
-      ≤ ∑' k, (seed k).toReal * (correlatedCollisionProb ρ₂ (hash k)) ^ θ :=
-        PMF.tsum_toReal_mul_mono_support seed hsum1 hsum2 fun k _ => hpt k
-    _ ≤ (∑' k, (seed k).toReal * correlatedCollisionProb ρ₂ (hash k)) ^ θ :=
-        tsum_pmf_mul_rpow_le_rpow_tsum seed hθ0 hθ1 hf0 hf1
+    PMF.summable_toReal_mul_of_abs_le seed _ (C := 1) fun k _ =>
+      (abs_of_nonneg (Real.rpow_nonneg (hf0 k) θ)).trans_le (Real.rpow_le_one (hf0 k) (hf1 k) hθ0)
+  exact (PMF.tsum_toReal_mul_mono_support seed hsum1 hsum2 fun k _ => hpt k).trans
+    (tsum_pmf_mul_rpow_le_rpow_tsum seed hθ0 hθ1 hf0 hf1)
 
 /-- **Log-convexity of multi-bucket noise stability (randomized keyed hash family)**
 [ODonnellWuZhou2014]: for any seed distribution `seed : PMF κ`, any hash family
@@ -398,61 +333,48 @@ theorem avgCorrelatedCollisionProb_le_rpow {κ ι Y : Type*} [Fintype ι] [Decid
 
 /-! ### Section 4: Hypercontractive bound at `ρ₂ = 0` -/
 
+/-- For `0 ≤ ρ ≤ 1`, the hypercontractive exponent `(1 - ρ) / (1 + ρ)` lies in `[0, 1]`. -/
+private theorem one_sub_div_one_add_mem_Icc {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
+    0 ≤ (1 - ρ) / (1 + ρ) ∧ (1 - ρ) / (1 + ρ) ≤ 1 :=
+  have h1ρ : 0 < 1 + ρ := add_pos_of_pos_of_nonneg zero_lt_one hρ0
+  ⟨div_nonneg (sub_nonneg.mpr hρ1) h1ρ.le,
+    (div_le_one h1ρ).mpr ((sub_le_self 1 hρ0).trans (le_add_of_nonneg_right hρ0))⟩
+
 /-- **Hypercontractive multi-bucket collision bound at `ρ₂ = 0` (deterministic hash)**
 [MotwaniNaorPanigrahy2007] [ODonnellWuZhou2014]: for `0 ≤ ρ ≤ 1`,
 `correlatedCollisionProb ρ h ≤ (correlatedCollisionProb 0 h) ^ ((1 - ρ) / (1 + ρ))`. -/
 theorem correlatedCollisionProb_le_zero_rpow {ι Y : Type*} [Fintype ι] [DecidableEq ι]
     [DecidableEq Y] {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) (h : (ι → Bool) → Y) :
     correlatedCollisionProb ρ h ≤ (correlatedCollisionProb 0 h) ^ ((1 - ρ) / (1 + ρ)) := by
-  set θ : ℝ := (1 - ρ) / (1 + ρ) with hθ_def
-  have h1ρ : 0 < 1 + ρ := by linarith
-  have hθ0 : 0 ≤ θ := div_nonneg (sub_nonneg.mpr hρ1) h1ρ.le
-  have hθ1 : θ ≤ 1 := by
-    rw [hθ_def, div_le_one h1ρ]
-    linarith
+  set θ : ℝ := (1 - ρ) / (1 + ρ)
+  obtain ⟨hθ0, hθ1⟩ := one_sub_div_one_add_mem_Icc hρ0 hρ1
+  have hexp : 2 / (1 + ρ) = 1 + θ := by
+    rw [one_add_div (add_pos_of_pos_of_nonneg zero_lt_one hρ0).ne', ← add_sub_assoc,
+      add_right_comm, add_sub_cancel_right, one_add_one_eq_two]
   let R : Finset Y := Finset.univ.image h
   let μ : Y → ℝ := fun b => 𝔼 x : ι → Bool, if h x = b then (1 : ℝ) else 0
-  have hμ_nn : ∀ b ∈ R, 0 ≤ μ b := fun b _ =>
-    Finset.expect_nonneg fun x _ => by split_ifs <;> norm_num
+  have hμ_nn (b : Y) : 0 ≤ μ b :=
+    Finset.expect_nonneg fun x _ => by split_ifs <;> simp only [zero_le_one, le_rfl]
   have hμ_sum : ∑ b ∈ R, μ b = 1 := by
     rw [← expect_sum_comm]
-    have hpt (x : ι → Bool) : ∑ b ∈ R, (if h x = b then (1 : ℝ) else 0) = 1 := by
-      have hx : h x ∈ R := Finset.mem_image_of_mem h (Finset.mem_univ x)
-      rw [Finset.sum_eq_single (h x)]
-      · simp
-      · intro b _ hb
-        simp [hb.symm]
-      · intro hnot
-        exact (hnot hx).elim
-    simp only [hpt, Fintype.expect_const]
+    refine (Finset.expect_congr rfl fun x _ => ?_).trans (Fintype.expect_const _)
+    rw [Finset.sum_eq_single (h x) (fun _ _ hb => ite_eq_right hb.symm)
+      (fun hnot => (hnot (Finset.mem_image_of_mem h (Finset.mem_univ x))).elim), ite_eq_left rfl]
   have hbucket (b : Y) :
       noiseStability ρ (fun x => if h x = b then 1 else 0) ≤ μ b * (μ b) ^ θ := by
-    let A : Set (ι → Bool) := {x | h x = b}
-    have hA : A.indicator (1 : (ι → Bool) → ℝ) = fun x => if h x = b then 1 else 0 :=
-      funext fun x => by simp [A, Set.indicator_apply]
-    have hhc := noiseStability_indicator_le hρ0 hρ1 A
-    rw [hA] at hhc
-    have hμ0 : 0 ≤ μ b := Finset.expect_nonneg fun x _ => by split_ifs <;> norm_num
-    have hexp : 2 / (1 + ρ) = 1 + θ := by
-      rw [hθ_def]
-      field_simp
-      ring
-    have hpow : (μ b) ^ (2 / (1 + ρ)) = μ b * (μ b) ^ θ := by
-      rcases hμ0.eq_or_lt with hzero | hpos
-      · rw [← hzero, Real.zero_rpow (by positivity), zero_mul]
-      · rw [hexp, Real.rpow_add hpos, Real.rpow_one]
-    exact hhc.trans_eq hpow
+    have hA : {x | h x = b}.indicator (1 : (ι → Bool) → ℝ) = fun x => if h x = b then 1 else 0 :=
+      funext fun x => Set.indicator_apply ..
+    refine (hA ▸ noiseStability_indicator_le hρ0 hρ1 {x | h x = b}).trans_eq ?_
+    rw [hexp, Real.rpow_add_of_nonneg (hμ_nn b) zero_le_one hθ0, Real.rpow_one]
   calc correlatedCollisionProb ρ h
       = ∑ b ∈ R, noiseStability ρ (fun x => if h x = b then 1 else 0) :=
         correlatedCollisionProb_eq_sum_noiseStability ρ h
     _ ≤ ∑ b ∈ R, μ b * (μ b) ^ θ := Finset.sum_le_sum fun b _ => hbucket b
     _ ≤ (∑ b ∈ R, μ b * μ b) ^ θ := by
         simpa only [smul_eq_mul] using
-          (Real.concaveOn_rpow hθ0 hθ1).le_map_sum hμ_nn hμ_sum (fun b hb => hμ_nn b hb)
+          (Real.concaveOn_rpow hθ0 hθ1).le_map_sum (fun b _ => hμ_nn b) hμ_sum (fun b _ => hμ_nn b)
     _ = (correlatedCollisionProb 0 h) ^ θ := by
-        rw [correlatedCollisionProb_zero]
-        congr 1
-        exact Finset.sum_congr rfl fun b _ => (sq (μ b)).symm
+        simp only [correlatedCollisionProb_zero, sq, R, μ]
 
 /-- **Hypercontractive multi-bucket collision bound at `ρ₂ = 0` (randomized keyed hash family)**
 [MotwaniNaorPanigrahy2007] [ODonnellWuZhou2014]: for any seed distribution `seed : PMF κ`, any
@@ -463,11 +385,7 @@ theorem avgCorrelatedCollisionProb_le_zero_rpow {κ ι Y : Type*} [Fintype ι] [
     (seed : PMF κ) (hash : κ → (ι → Bool) → Y) {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ ≤ 1) :
     avgCorrelatedCollisionProb seed hash ρ ≤
       (avgCorrelatedCollisionProb seed hash 0) ^ ((1 - ρ) / (1 + ρ)) := by
-  have h1ρ : 0 < 1 + ρ := by linarith
-  have hθ0 : 0 ≤ (1 - ρ) / (1 + ρ) := div_nonneg (sub_nonneg.mpr hρ1) h1ρ.le
-  have hθ1 : (1 - ρ) / (1 + ρ) ≤ 1 := by
-    rw [div_le_one h1ρ]
-    linarith
+  obtain ⟨hθ0, hθ1⟩ := one_sub_div_one_add_mem_Icc hρ0 hρ1
   exact avgCorrelatedCollisionProb_le_rpow_of_pointwise seed hash hρ0 hρ1 le_rfl zero_le_one
     hθ0 hθ1 fun k => correlatedCollisionProb_le_zero_rpow hρ0 hρ1 (hash k)
 
