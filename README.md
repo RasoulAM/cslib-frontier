@@ -58,6 +58,10 @@ occurrence of key 2 matches one.
 words. A textbook page, a paper, or a small example can help someone else write the Lean proof.
 [Suggest an idea](https://github.com/cslib-community/cslib-frontier/issues/new?body=I%27d+like+to+see+...%0A%0AA+source+or+example+is+...).
 
+**Share how you think about your field.** What becomes easier when you change how you describe
+the same object? [Take part in a participant interview](manual/workflows/participant-interviews.md)
+in writing, with a person, or with an AI you choose. No Lean needed.
+
 **Contribute a proof or correction.** [Open a pull request through GitHub](CONTRIBUTING.md#proposing-and-contributing-work).
 Describe what you proved and the assumptions you used. Respond with commits or comments.
 Reviewers handle the checks and merge queue. You can participate without running an agent.
