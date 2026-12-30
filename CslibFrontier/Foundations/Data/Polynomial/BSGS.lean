@@ -44,6 +44,9 @@ and a generic relational invariant over arbitrary rings (background: [PatersonSt
 
 ## Main results
 
+* `Cslib.ForMathlib.Polynomial.BSGS.length_babyTableWith`,
+  `Cslib.ForMathlib.Polynomial.BSGS.length_giantTableWith`: exact lengths of the baby-step and
+  giant-step power tables (`n + 1` and `r`).
 * `Cslib.ForMathlib.Polynomial.BSGS.evalPolyBSGS_eq_eval`: `evalPolyBSGS k r f x = f.eval x`
   for any `CommSemiring R`, `k r : ℕ`, and `f : Polynomial R` supported below `k * 2 ^ r`.
 * `Cslib.ForMathlib.Polynomial.BSGS.polyEvalBSGSWith_rel`: generic relational invariant for
@@ -124,7 +127,7 @@ private theorem babyTableWith_add_two {α : Type*} (mul : α → α → α) (one
       let m' := (n + 2) - m
       mul (prev.getD (n + 1 - m) one) (prev.getD (n + 1 - m') one) :: prev := rfl
 
-private theorem length_babyTableWith {α : Type*} (mul : α → α → α) (one x : α) :
+theorem length_babyTableWith {α : Type*} (mul : α → α → α) (one x : α) :
     ∀ n : ℕ, (polyEvalBSGSWith.babyOf mul one x n).length = n + 1
   | 0 => rfl
   | 1 => rfl
@@ -140,7 +143,7 @@ private theorem giantTableWith_add_two {α : Type*} (mul : α → α → α) (xk
       let p := prev.headD xk
       mul p p :: prev := rfl
 
-private theorem length_giantTableWith {α : Type*} (mul : α → α → α) (xk : α) :
+theorem length_giantTableWith {α : Type*} (mul : α → α → α) (xk : α) :
     ∀ r : ℕ, (polyEvalBSGSWith.gs mul xk r).length = r
   | 0 => rfl
   | 1 => rfl
