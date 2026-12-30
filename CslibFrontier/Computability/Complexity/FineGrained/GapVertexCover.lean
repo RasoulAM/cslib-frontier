@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearc
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.VertexCoverGap
 import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
 import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 import CslibFrontier.Foundations.Data.Rat.Approximation
@@ -19,14 +20,17 @@ import CslibFrontier.Foundations.Data.Rat.Approximation
 /-!
 # Vertex-count lower bounds for gap Vertex Cover
 
-Padding to exact-width three lets the formula graph turn a satisfiable formula with `m` clauses
-into a cover instance with budget `2m`. Soundness `s` forces every cover to have at least
-`(3 - s)m` vertices. The padding adds at most two clauses and the guarded graph compiler emits at
-most three vertex entries per padded clause, giving linear size growth.
+The formula graph turns a satisfiable exact-width formula with `m` clauses into a cover instance
+with budget `2m`. Soundness `s` forces every cover to have at least `(3 - s)m` vertices.
+The fixed-power bounds use padding that adds at most two clauses. The guarded graph compiler
+emits at most three vertex entries per clause, giving linear size growth in either reduction.
 
 For the search bound, the same graphs give thresholds proportional to the vertex count. Checking
 the returned list for coverage and testing its length against a rational threshold separates the
 two cases.
+
+The perfect-completeness Max-E3SAT gap gives ratios arbitrarily close to `17/16` with a
+gap-dependent range of positive powers.
 
 ## Main definitions
 
@@ -39,11 +43,16 @@ two cases.
   bounds in the number of declared vertex entries under SH and randomized SH, respectively.
 * `Cslib.Complexity.vertexCover_approximation_power_lower_bounds`: the corresponding bounds
   for returning an approximate cover from the graph alone.
+* `Cslib.Complexity.exists_gapVertexCover_power_lower_bounds` and
+  `Cslib.Complexity.exists_vertexCover_approximation_power_lower_bounds`: the bounds approaching
+  ratio `17/16` for decision and search, respectively.
 
 ## References
 
 * [R. M. Karp, *Reducibility among combinatorial problems*][Karp1972], pp. 97–98, for the formula
   graph and the cover construction.
+* [J. Håstad, *Some optimal inapproximability results*][Hastad2001], Theorem 6.5, for the
+  perfect-completeness Max-E3SAT gap.
 * [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessGroup2026SH], v2, Corollary 5.1
   and Theorem 7.1(b), for the Max-3SAT gap and its randomized transfer framework.
 -/
@@ -58,28 +67,35 @@ private noncomputable abbrev nativeSoundness : ℝ := 1 - 1 / (3 * 2 ^ 77)
 
 private theorem power_lower_bounds_of_formula_graph {β : Type} {enc : β ↪ List Bool}
     {Q : PromiseProblem β} {μ : β → ℕ} {project : IndependentSetInstance → β}
+    {s p : ℝ} (hs : s < 1) (hp : 0 ≤ p)
+    (hsource :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF
+        ErrorModel.deterministic List.length p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF
+        ErrorModel.bounded List.length p))
     (hproject : ComputableInPolyTime project encIndependentSetInstance enc)
-    (hy : Set.MapsTo (project ∘ SAT.toIndependentSet) (GapExactThreeSAT nativeSoundness).yes Q.yes)
-    (hn : Set.MapsTo (project ∘ SAT.toIndependentSet) (GapExactThreeSAT nativeSoundness).no Q.no)
-    (hμ : ∀ x, μ (project x) = x.graph.vertices.length) {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
+    (hy : Set.MapsTo (project ∘ SAT.toIndependentSet) (GapExactThreeSAT s).yes Q.yes)
+    (hn : Set.MapsTo (project ∘ SAT.toIndependentSet) (GapExactThreeSAT s).no Q.no)
+    (hμ : ∀ x, μ (project x) = x.graph.vertices.length) :
     (SH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.deterministic μ p) ∧
     (rSH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.bounded μ p) := by
-  have hs : nativeSoundness < 1 := by norm_num [nativeSoundness]
   obtain ⟨g, hg, hw, hglen⟩ := SAT.exists_widthThree_toIndependentSet
-  refine gapExactThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
-    (hproject.comp hg) ?_ ?_ ?_ hp hp'
-  · intro φ hφ
-    change project (g φ) ∈ Q.yes
-    rw [hw _ (fun c hc => ((yes_GapExactThreeSAT ▸ hφ).1 c hc).le)]
-    exact hy hφ
-  · intro φ hφ
-    change project (g φ) ∈ Q.no
-    rw [hw _ (fun c hc => (((mem_no_GapExactThreeSAT hs).mp hφ).1 c hc).le)]
-    exact hn hφ
-  · intro φ
-    change μ (project (g φ)) ≤ 3 * (φ.length + 1)
-    rw [hμ]
-    exact (hglen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))
+  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime Q enc E μ p) :
+      SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF E List.length p := by
+    refine h.of_polyTime_linear_promiseReduction (hproject.comp hg) ?_ ?_ (K := 3) ?_ hp
+    · intro φ hφ
+      change project (g φ) ∈ Q.yes
+      rw [hw _ (fun c hc => ((yes_GapExactThreeSAT ▸ hφ).1 c hc).le)]
+      exact hy hφ
+    · intro φ hφ
+      change project (g φ) ∈ Q.no
+      rw [hw _ (fun c hc => (((mem_no_GapExactThreeSAT hs).mp hφ).1 c hc).le)]
+      exact hn hφ
+    · intro φ
+      change μ (project (g φ)) ≤ 3 * φ.length + 3
+      rw [hμ]
+      exact (hglen φ).trans (Nat.le_add_right _ _)
+  exact ⟨fun hSH h => hsource.1 hSH (pullback h), fun hrSH h => hsource.2 hrSH (pullback h)⟩
 
 /-- At ratio `1 + 1 / (3 * 2 ^ 78)`, SH excludes deterministic gap Vertex Cover solvers and
 randomized SH excludes bounded-error solvers for every positive power below one in the number
@@ -94,8 +110,26 @@ theorem gapVertexCover_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
   have hr : 1 + (1 - nativeSoundness) / 2 = 1 + 1 / (3 * 2 ^ 78) := by
     norm_num [nativeSoundness]
   rw [hr] at hy hn
-  exact power_lower_bounds_of_formula_graph IndependentSet.computableInPolyTime_toVertexCover
-    hy hn (fun _ => rfl) hp hp'
+  exact power_lower_bounds_of_formula_graph (by norm_num [nativeSoundness]) hp.le
+    (gapExactThreeSAT_power_lower_bounds hp hp') IndependentSet.computableInPolyTime_toVertexCover
+    hy hn (fun _ => rfl)
+
+/-- For each `ε ∈ (0, 1/8)`, the budgeted Vertex Cover gap at ratio `17/16 - ε/2` has
+deterministic and bounded-error lower bounds under SH and randomized SH, respectively. One
+positive integer `d` works for all powers `0 < p < 1/d` of the declared vertex count. -/
+theorem exists_gapVertexCover_power_lower_bounds {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapVertexCover (17 / 16 - ε / 2))
+        encVertexCoverInstance ErrorModel.deterministic (fun x => x.graph.vertices.length) p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapVertexCover (17 / 16 - ε / 2))
+        encVertexCoverInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
+  have hs : (7 / 8 + ε : ℝ) < 1 := by linarith
+  obtain ⟨hy, hn⟩ := SAT.mapsTo_toVertexCover_gap hs
+  have hr : 1 + (1 - (7 / 8 + ε)) / 2 = 17 / 16 - ε / 2 := by ring
+  rw [hr] at hy hn
+  obtain ⟨d, hd, hlower⟩ := exists_gapExactThreeSAT_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp => power_lower_bounds_of_formula_graph hs hp.le
+    (hlower p hp hdp) IndependentSet.computableInPolyTime_toVertexCover hy hn (fun _ => rfl)⟩
 
 /-- Return a list of declared vertices covering the graph, with list length at most `ρ` times the
 minimum cover size. The clock includes seed preparation, is bounded on every seed, and allows
@@ -165,19 +199,15 @@ private theorem ApproximatesVertexCoverInPowerExpTime.solves_gap {ρ p : ℝ} {E
     exact (not_le_of_gt hn.2) ((Nat.cast_le.mpr (vertexCoverNum_le_length_of_isCover hcover)).trans
       ((hscore G C).1 (of_decide_eq_true hsize)))
 
-/-- Under SH or randomized SH, a cover within a ratio `ρ` strictly below
-`1 + 1 / (3 * 2 ^ 78)` cannot be found in deterministic or bounded-error time, respectively,
-at any positive exponent power below one in the number of declared vertex entries. -/
-theorem vertexCover_approximation_power_lower_bounds {ρ p : ℝ}
-    (hr : ρ < 1 + 1 / (3 * 2 ^ 78)) (hp : 0 < p) (hp' : p < 1) :
+private theorem vertexCover_approximation_bounds_of_gap {s ρ p : ℝ} (hs : s < 1) (hp : 0 ≤ p)
+    (hL : max 1 ρ * (2 / 3) < 1 - s / 3)
+    (hsource :
+      (SH → ¬SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF
+        ErrorModel.deterministic List.length p) ∧
+      (rSH → ¬SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF
+        ErrorModel.bounded List.length p)) :
     (SH → ¬ApproximatesVertexCoverInPowerExpTime ρ 0 p) ∧
     (rSH → ¬ApproximatesVertexCoverInPowerExpTime ρ (1 / 3) p) := by
-  have hmax : max 1 ρ < 1 + 1 / (3 * 2 ^ 78) :=
-    max_lt (by norm_num) hr
-  have hL : max 1 ρ * (2 / 3) < 1 - nativeSoundness / 3 := calc
-    _ < (1 + 1 / (3 * 2 ^ 78)) * (2 / 3) :=
-      mul_lt_mul_of_pos_right hmax (by norm_num)
-    _ = _ := by norm_num [nativeSoundness]
   obtain ⟨a, b, hb, hlow, hhigh⟩ :=
     exists_nat_div_nat_btwn (lt_of_le_of_lt (by positivity) hL) hL
   have htwo : (2 / 3 : ℝ) ≤ (a : ℝ) / b := by
@@ -185,9 +215,48 @@ theorem vertexCover_approximation_power_lower_bounds {ρ p : ℝ}
     linarith
   obtain ⟨hy, hn⟩ := SAT.mapsTo_toIndependentSet_graph_vertexCoverFraction htwo hhigh
   obtain ⟨hdet, hrand⟩ := power_lower_bounds_of_formula_graph
-    (μ := fun G : Graph => G.vertices.length) (encIndependentSetInstance_graph_polyTime
-      ComputableInPolyTime.id') hy hn (fun _ => rfl) hp hp'
+    (μ := fun G : Graph => G.vertices.length) hs hp hsource
+    (encIndependentSetInstance_graph_polyTime ComputableInPolyTime.id') hy hn (fun _ => rfl)
   exact ⟨fun hSH h => hdet hSH (h.solves_gap hb hlow.le),
     fun hSH h => hrand hSH (h.solves_gap hb hlow.le)⟩
+
+/-- Under SH or randomized SH, a cover within a ratio `ρ` strictly below
+`1 + 1 / (3 * 2 ^ 78)` cannot be found in deterministic or bounded-error time, respectively,
+at any positive exponent power below one in the number of declared vertex entries. -/
+theorem vertexCover_approximation_power_lower_bounds {ρ p : ℝ}
+    (hr : ρ < 1 + 1 / (3 * 2 ^ 78)) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesVertexCoverInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesVertexCoverInPowerExpTime ρ (1 / 3) p) := by
+  have hmax : max 1 ρ < 1 + 1 / (3 * 2 ^ 78) := max_lt (by norm_num) hr
+  have hL : max 1 ρ * (2 / 3) < 1 - nativeSoundness / 3 := calc
+    _ < (1 + 1 / (3 * 2 ^ 78)) * (2 / 3) :=
+      mul_lt_mul_of_pos_right hmax (by norm_num)
+    _ = _ := by norm_num [nativeSoundness]
+  exact vertexCover_approximation_bounds_of_gap (by norm_num [nativeSoundness]) hp.le hL
+    (gapExactThreeSAT_power_lower_bounds hp hp')
+
+/-- For each ratio `ρ < 17/16`, some positive integer `d` gives deterministic and bounded-error
+lower bounds under SH and randomized SH, respectively, for returning a `ρ`-approximate cover.
+The bounds hold at every power `0 < p < 1/d` of the declared vertex count. -/
+theorem exists_vertexCover_approximation_power_lower_bounds {ρ : ℝ} (hr : ρ < 17 / 16) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      (SH → ¬ApproximatesVertexCoverInPowerExpTime ρ 0 p) ∧
+      (rSH → ¬ApproximatesVertexCoverInPowerExpTime ρ (1 / 3) p) := by
+  obtain ⟨r, hlow, hhigh⟩ := exists_between (max_lt (by norm_num : (1 : ℝ) < 17 / 16) hr)
+  let ε := 2 * (17 / 16 - r)
+  have hr1 := (le_max_left 1 ρ).trans_lt hlow
+  have hε : 0 < ε := by
+    dsimp [ε]
+    linarith
+  have hε1 : ε < 1 / 8 := by
+    dsimp [ε]
+    linarith
+  have hs : (7 / 8 + ε : ℝ) < 1 := by linarith
+  have hL : max 1 ρ * (2 / 3) < 1 - (7 / 8 + ε) / 3 := by
+    dsimp [ε]
+    linarith
+  obtain ⟨d, hd, hlower⟩ := exists_gapExactThreeSAT_power_lower_bounds hε hε1
+  exact ⟨d, hd, fun p hp hdp =>
+    vertexCover_approximation_bounds_of_gap hs hp.le hL (hlower p hp hdp)⟩
 
 end Cslib.Complexity

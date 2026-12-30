@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatis
 import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.SATWidthGuard
-import CslibFrontier.Computability.PCP.Approximation.Hastad.PerfectSatHardness
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 
 /-!
@@ -91,28 +90,19 @@ theorem exists_gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.w
     dsimp [ε]
     linarith [P.soundness_lt_completeness]
   let s : ℝ := 7 / 8 + ε
-  have hs1 : s < 1 := by
-    dsimp [s]
-    linarith
   have hgadget : (6 + s) / 10 ≤ P.soundness := by
     dsimp [s, ε]
     linarith
-  obtain ⟨d, hd, hlower⟩ := exists_gapMaxExactThreeSAT_one_power_lower_bounds hε hε'
+  obtain ⟨d, hd, hlower⟩ := exists_gapExactThreeSAT_power_lower_bounds hε hε'
   obtain ⟨f, hf, hy, hn, hsize⟩ := exists_linear_clause_reduction_GapExactThreeSAT_GapKSAT
     hw hc hgadget
   refine ⟨d, hd, fun p hp hdp => ?_⟩
   obtain ⟨hdet, hrand⟩ := hlower p hp hdp
   have pullback {E : ErrorModel}
       (h : SolvesWithErrorInPowerExpTime (GapKSAT P) encCNF E List.length p) :
-      SolvesWithErrorInPowerExpTime (GapMaxExactThreeSAT 1 s) encCNF E List.length p := by
-    refine h.of_polyTime_linear_promiseReduction hf ?_ ?_ (K := 10)
+      SolvesWithErrorInPowerExpTime (GapExactThreeSAT s) encCNF E List.length p :=
+    h.of_polyTime_linear_promiseReduction hf hy hn (K := 10)
       (fun φ => (hsize φ).trans (by omega)) hp.le
-    · intro φ hφ
-      obtain ⟨hwidth, hsat⟩ := mem_yes_GapMaxExactThreeSAT_one.mp hφ
-      exact hy (yes_GapExactThreeSAT.symm ▸ ⟨fun c hc => (hwidth c hc).1, hsat⟩)
-    · intro φ hφ
-      obtain ⟨hwidth, hval⟩ := (mem_no_GapMaxExactThreeSAT hs1).mp hφ
-      exact hn ((mem_no_GapExactThreeSAT hs1).mpr ⟨fun c hc => (hwidth c hc).1, by linarith⟩)
   exact ⟨fun hSH h => hdet hSH (pullback h), fun hrSH h => hrand hrSH (pullback h)⟩
 
 private theorem solves_widthTwo_gapKSAT_of_numVars {P : GapKSATSpec} {p : ℝ} {E : ErrorModel}

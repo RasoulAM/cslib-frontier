@@ -44,6 +44,14 @@ theorem mem_yes_GapMaxExactThreeSAT {c s : ℝ} {φ : CNF ℕ} :
   simp only [GapMaxExactThreeSAT, PromiseProblem.yes_restrict, Set.mem_inter_iff,
     PromiseProblem.mem_yes_gapMax, Set.mem_ofPred_eq, and_comm]
 
+/-- At perfect completeness, yes-instances are exactly the satisfiable E3-CNF formulas with
+three distinct variables per clause. -/
+theorem mem_yes_GapMaxExactThreeSAT_one {s : ℝ} {φ : CNF ℕ} :
+    φ ∈ (GapMaxExactThreeSAT 1 s).yes ↔ φ.IsExactThreeDistinct ∧ φ.Satisfiable := by
+  rw [mem_yes_GapMaxExactThreeSAT, ← CNF.unsatVal_eq_zero_iff]
+  exact and_congr_right fun _ =>
+    ⟨fun h => le_antisymm (by linarith) φ.unsatVal_nonneg, fun h => by linarith⟩
+
 /-- No-instances of `GapMaxExactThreeSAT c s` for `s < c`. -/
 theorem mem_no_GapMaxExactThreeSAT {c s : ℝ} (hsc : s < c) {φ : CNF ℕ} :
     φ ∈ (GapMaxExactThreeSAT c s).no ↔ φ.IsExactThreeDistinct ∧ 1 - φ.unsatVal ≤ s := by

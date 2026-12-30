@@ -126,6 +126,23 @@ example :
   exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩,
     ⟨_, hcy hyes⟩, ⟨_, hcn hno⟩⟩
 
+-- The sharper transfer has both promise sides at ε = 1/16. At ε = 1/8 the ratio reaches one.
+example :
+    ((∃ x, x ∈ (GapVertexCover (33 / 32)).yes) ∧
+      ∃ x, x ∈ (GapVertexCover (33 / 32)).no) ∧
+    (GapVertexCover 1).no = ∅ := by
+  have h := polyTimeReducible_GapExactThreeSAT_GapVertexCover (s := 15 / 16) (by norm_num)
+  rw [show (1 + (1 - 15 / 16) / 2 : ℝ) = 33 / 32 by norm_num] at h
+  have hy : satFormula ∈ (GapExactThreeSAT (15 / 16)).yes := by
+    simpa only [yes_GapExactThreeSAT] using satFormula_mem_yes
+  have hn : GapExactThreeSAT.contradiction ∈ (GapExactThreeSAT (15 / 16)).no := by
+    obtain ⟨hw, _⟩ := (mem_no_GapExactThreeSAT (by norm_num [s₀])).mp contradiction_mem_no
+    exact (mem_no_GapExactThreeSAT (by norm_num)).mpr
+      ⟨hw, by norm_num [GapExactThreeSAT.unsatVal_contradiction]⟩
+  refine ⟨nonempty_of_polyTimeReducible h hy hn, ?_⟩
+  ext x
+  simp [GapVertexCover, PromiseProblem.mem_no_gapMin]
+
 -- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
 example :
     let G : Graph := ⟨[0, 0, 1], [(0, 1)]⟩

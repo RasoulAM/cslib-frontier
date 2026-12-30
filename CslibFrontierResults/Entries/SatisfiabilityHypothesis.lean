@@ -1238,6 +1238,33 @@ register_result "sh-vertex-cover-search-approximation" where
     third. Here n counts declared vertex entries. The clock includes seed preparation and \
     holds on every seed."
 
+register_result "sh-vertex-cover-17-16" where
+  title := "Vertex Cover approximation lower bounds near ratio 17/16"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique and Clique to Node Cover (formula graph background)",
+      locator := "pp. 97–98" },
+    { paper := Hastad2001,
+      theorem := "Theorem 6.5 (perfect-completeness gap reduction background)",
+      locator := "§6, author PDF pp. 42–49" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.exists_gapVertexCover_power_lower_bounds]
+  corollaries := [Cslib.Complexity.exists_vertexCover_approximation_power_lower_bounds]
+  scope := "For every 0 < ε < 1/8, the decision promise separates cover size at most the budget \
+    from optimum at least (17/16 − ε/2) times the budget, with strict threshold separation. \
+    The search corollary excludes algorithms returning a cover within a factor ρ < 17/16 \
+    of optimum. With n the number of declared vertex entries, SH excludes deterministic \
+    multitape algorithms in time 2^O((n + 1)^p) times polynomial encoding overhead. \
+    Randomized SH gives the same bound with error at most one third on either promised \
+    decision side or on any search input. The clock holds on every seed and includes seed \
+    preparation. In each case the bounds hold for 0 < p < 1/d with a positive integer d \
+    depending on the gap or approximation factor."
+
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
   topic := "fine-grained complexity"

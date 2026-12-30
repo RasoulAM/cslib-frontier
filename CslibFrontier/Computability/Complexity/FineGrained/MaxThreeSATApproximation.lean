@@ -13,7 +13,6 @@ public import CslibFrontier.Computability.Complexity.Problems.ExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
-import CslibFrontier.Computability.PCP.Approximation.Hastad.PerfectSatHardness
 
 /-!
 # Search approximation lower bounds for Max-3SAT

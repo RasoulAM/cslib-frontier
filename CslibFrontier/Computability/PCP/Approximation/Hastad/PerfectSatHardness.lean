@@ -93,14 +93,6 @@ namespace Cslib.Complexity
 open Cslib.Logic.PL Cslib.PCP Cslib.PCP.Encoded Cslib.PCP.Hastad Cslib.PCP.Hastad.SatReduction
   Turing.MultiTapeTM ComputableInPolyTime
 
-/-- Yes-instances of `GapMaxExactThreeSAT 1 s` are exactly the satisfiable E3-CNF formulas with
-three distinct variables per clause (`CNF.IsExactThreeDistinct ∧ CNF.Satisfiable`). -/
-theorem mem_yes_GapMaxExactThreeSAT_one {s : ℝ} {φ : CNF ℕ} :
-    φ ∈ (GapMaxExactThreeSAT 1 s).yes ↔ φ.IsExactThreeDistinct ∧ φ.Satisfiable := by
-  rw [mem_yes_GapMaxExactThreeSAT, ← CNF.unsatVal_eq_zero_iff]
-  exact and_congr_right fun _ =>
-    ⟨fun h => le_antisymm (by linarith) φ.unsatVal_nonneg, fun h => by linarith⟩
-
 /-- For any `ε ∈ (0, 1/8)`, choose the smooth Label Cover thresholds needed by Håstad's
 perfect-completeness reduction. For fixed finite nonempty alphabets the reduction is
 polynomial-time and emits at most linearly many clauses in the number of listed edges. -/
@@ -176,12 +168,9 @@ satisfiable exact 3-CNF formulas (with repeated literals permitted) from those i
 assignment satisfies at most `7 / 8 + ε` of the clauses is NP-hard, improving the fixed-constant
 PCP bound `Cslib.Complexity.GapExactThreeSAT_npHard`. -/
 theorem GapExactThreeSAT_seven_div_eight_add_npHard {ε : ℝ} (hε : 0 < ε) (hε1 : ε < 1 / 8) :
-    PromiseProblem.NPHard encCNF (GapExactThreeSAT (7 / 8 + ε)) :=
-  (GapMaxExactThreeSAT_one_npHard hε hε1).mono
-    (fun _ hφ => let ⟨hdist, hsat⟩ := mem_yes_GapMaxExactThreeSAT_one.1 hφ
-      yes_GapExactThreeSAT ▸ ⟨fun c hc => (hdist c hc).length_eq, hsat⟩)
-    (fun _ hφ => let ⟨hdist, hval⟩ := (mem_no_GapMaxExactThreeSAT (by linarith)).1 hφ
-      (mem_no_GapExactThreeSAT (by linarith)).2 ⟨fun c hc => (hdist c hc).length_eq, by linarith⟩)
+    PromiseProblem.NPHard encCNF (GapExactThreeSAT (7 / 8 + ε)) := by
+  obtain ⟨hy, hn⟩ := GapMaxExactThreeSAT.mapsTo_gapExactThreeSAT (s := 7 / 8 + ε)
+  exact (GapMaxExactThreeSAT_one_npHard hε hε1).mono hy hn
 
 /-- **Corollary of Håstad's Theorem 6.5 (assignment-returning approximation form)**: whereas
 `[Hastad2001]`'s formulation for satisfiable instances is the gap itself (Definition 2.17) and
