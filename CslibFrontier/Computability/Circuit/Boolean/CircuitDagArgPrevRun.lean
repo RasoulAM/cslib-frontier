@@ -38,6 +38,7 @@ A list of at most `2 * cap` operator outputs costs at most `4 * cap + 5` steps, 
   step on a node, a call step on an interval of a balanced node, and one step of the machine.
 * `ArgPrevReturns`: a run returns a given answer within a step budget.
 * `argPrevBounded`: the search by the machine, with a step budget linear in the search budget.
+* `argPrevBoundedImpl`: early-exit tail-recursive backend for `argPrevBounded`.
 * `ArgPrevRunOk`: the conditions on the `Dag`, its cache and the parameters under which the machine
   agrees with `Dag.argPrevDesc`.
 
@@ -47,6 +48,8 @@ A list of at most `2 * cap` operator outputs costs at most `4 * cap + 5` steps, 
   wires and a valid cache, at a balanced node whose output descents fit in `outSteps` steps and
   whose operator has at most `cap` outputs, a call on an interval of members returns the answer
   of `dagBalArgPrev`, if every call on the operator returns the answer of a search `opPrev`.
+* `argPrevBounded_eq_argPrevBoundedImpl`: `@[csimp]` compiler replacement equating
+  `argPrevBounded` with `argPrevBoundedImpl`.
 * `argPrevStep_call_exact`: under `ArgPrevRunOk`, a call on a node returns the answer of
   `Dag.argPrevDesc` at fallback budget `4`, within `S ≥ 4 * cap + 5` steps per unit of budget spent.
 * `argPrevBounded_eq`: under `ArgPrevRunOk`, `argPrevBounded` gives the answer of
@@ -746,6 +749,46 @@ def argPrevBounded (members : F → ℕ → ℕ → ℕ → List ℕ) (D : Dag W
       (.call fuel rem i w k []) with
   | .ret val _ [] => val
   | _ => .unknown
+
+/-- Early-exit tail loop for `argPrevBounded`, stopping once the machine reaches a return state
+with an empty frame stack. -/
+@[nospecialize]
+private def argPrevLoop (members : F → ℕ → ℕ → ℕ → List ℕ) (par : ArgPrevPar F) :
+    ℕ → ArgPrevState → PrevResult
+  | _, .ret val _ [] => val
+  | 0, _ => .unknown
+  | steps + 1, st => argPrevLoop members par steps (argPrevStep members par st)
+
+/-- `argPrevLoop` agrees with iterating `argPrevStep` and reading a final empty-stack return. -/
+private theorem argPrevLoop_eq (members : F → ℕ → ℕ → ℕ → List ℕ) (par : ArgPrevPar F) :
+    ∀ (steps : ℕ) (st : ArgPrevState),
+      argPrevLoop members par steps st =
+        match (argPrevStep members par)^[steps] st with
+        | .ret val _ [] => val
+        | _ => .unknown
+  | 0, .ret _ _ [] | 0, .call .. | 0, .balCall .. | 0, .ret _ _ (_ :: _) => rfl
+  | steps + 1, .ret _ _ [] => by
+    rw [Function.iterate_fixed rfl (steps + 1)]
+    rfl
+  | steps + 1, .call .. | steps + 1, .balCall .. | steps + 1, .ret _ _ (_ :: _) => by
+    rw [Function.iterate_succ_apply]
+    exact argPrevLoop_eq members par steps _
+
+/-- Early-exit tail-recursive backend for `argPrevBounded` that stops as soon as the machine
+returns to an empty frame stack instead of iterating through remaining idle steps. -/
+@[no_expose, nospecialize] def argPrevBoundedImpl (members : F → ℕ → ℕ → ℕ → List ℕ)
+    (D : Dag WireExpr SubstExpr F) (K : DagCache) (AG : List Bool)
+    (outSteps cap preSteps fuel rem i w k : ℕ) : PrevResult :=
+  argPrevLoop members ⟨D, K, AG, outSteps, cap, preSteps⟩ ((4 * cap + 5) * rem + 1)
+    (.call fuel rem i w k [])
+
+/-- Compiler replacement of `argPrevBounded` by the early-exit backend
+`argPrevBoundedImpl`. -/
+@[csimp] theorem argPrevBounded_eq_argPrevBoundedImpl :
+    @argPrevBounded = @argPrevBoundedImpl := by
+  funext F _ _ members D K AG outSteps cap preSteps fuel rem i w k
+  exact (argPrevLoop_eq members ⟨D, K, AG, outSteps, cap, preSteps⟩
+    ((4 * cap + 5) * rem + 1) (.call fuel rem i w k [])).symm
 
 /-! ### Calls on a node -/
 
