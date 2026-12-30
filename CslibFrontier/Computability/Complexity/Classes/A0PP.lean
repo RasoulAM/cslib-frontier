@@ -7,11 +7,14 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Computability.Complexity.Classes.AWPP
 public import CslibFrontier.Computability.Complexity.Classes.PP
 public import CslibFrontier.Computability.Complexity.Classes.SBP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 import CslibFrontier.Computability.Complexity.Classes.PP.Characterization
 import CslibFrontier.Computability.Complexity.Classes.SharpP.PolyTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
+import Mathlib.Data.Nat.Prime.Int
 
 /-!
 # Vyalyi's counting class A₀PP
@@ -28,6 +31,7 @@ taking one less than twice its threshold gives the inclusion of SBP.
 ## Main results
 
 * `Cslib.Complexity.SBP_subset_A0PP`, `Cslib.Complexity.A0PP_subset_PP`: `SBP ⊆ A₀PP ⊆ PP`.
+* `Cslib.Complexity.AWPP_subset_A0PP`: `AWPP ⊆ A₀PP`.
 
 ## References
 
@@ -72,6 +76,26 @@ theorem SBP_subset_A0PP : SBP enc ⊆ A0PP enc := by
     omega
   · have := (hA a).2 ha
     simp only [Pi.add_apply, Nat.cast_add]
+    omega
+
+/-- **AWPP ⊆ A₀PP** [Vyalyi][Vyalyi2003], §1, p. 3, following Definition 2.
+For the verifier-based AWPP ratio `g / N` with dyadic denominator `N`, use gap `3g` and
+threshold `2N` instead of rounding the threshold as on p. 4. Neither `N` nor `2N` is
+divisible by three, so both comparisons are strict. -/
+theorem AWPP_subset_A0PP : AWPP enc ⊆ A0PP enc := by
+  rintro A ⟨g, hg, p, hA⟩
+  refine ⟨_, GapP.add_mem (GapP.add_mem hg hg) hg,
+    fun a => 2 * (2 : ℤ) ^ p.eval (enc a).length, by fun_prop, fun a => ?_⟩
+  obtain ⟨⟨h0, _⟩, hy, hn⟩ := hA a
+  have h3 : ¬ (3 : ℤ) ∣ 2 ^ p.eval (enc a).length :=
+    mt Int.prime_three.dvd_of_dvd_pow (by decide)
+  simp only [Pi.add_apply]
+  constructor
+  · intro ha
+    have := hy ha
+    omega
+  · intro ha
+    have := hn ha
     omega
 
 end Cslib.Complexity

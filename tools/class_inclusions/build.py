@@ -716,6 +716,7 @@ LITERATURE: list[tuple[str, str, str, str]] = [
      "Fenner–Fortnow–Kurtz–Li 2003 (An oracle builder's toolkit, Inform. Comput. 182(2)): scale the gap "
      "by ⌊2^q / f(x)⌋"),
     ("BQP", "subset", "AWPP", "Fortnow–Rogers 1999 (J. CSS 59(2))"),
+    ("AWPP", "subset", "A₀PP", "Vyalyi 2003 (ECCC TR03-021, §1, p. 3, after Definition 2)"),
     ("AWPP", "subset", "PP", "Li 1993; Fenner 2003 (PP-lowness and a simple definition of AWPP)"),
     ("coNP", "subset", "C=P", "Simon 1975; Wagner 1986 (NP ⊆ coC=P)"),
     ("C=P", "subset", "PP", "Simon 1975; Wagner 1986"),
