@@ -64,11 +64,21 @@ private theorem sends (sel : j.Selected A h s) :
   obtain ⟨hx, lt, g⟩ := seek_iff.1 ⟨(seek_cut _ _ _).symm, sel.2.1⟩
   exact ⟨hx, (owns_iff sel.1 lt.le).1 sel.2.2, lt, g⟩
 
-private theorem destination (sel : j.Selected A h s) (hh : h < R) :
+theorem destination (sel : j.Selected A h s) (hh : h < R) :
     let x := j.candidate A h s
     x % D < D ∧ A.key (x % D) = x ∧
       A.node h (x % D) = (A.node (h + 1) j.slot).child j.side :=
   A.key_of_mem ((A.node_fits j.slot.isLt hh).child _) (A.sent_all _ _ _ (sends sel).1)
+
+theorem fresh (sel : j.Selected A h s) (hh : h < R) :
+    let i := j.candidate A h s % D
+    A.key i ∈ A.sent h s (A.node h i) ∧
+      A.key i ∉ A.work (h + 1) s (A.node (h + 1) i) := by
+  obtain ⟨_, he, hn⟩ := destination sel hh
+  obtain ⟨hx, hp, lt, _⟩ := sends sel
+  dsimp only
+  rw [he, hn, (A.parent_of_node hn).1]
+  exact ⟨hx, fun hmem => lt.ne (hp.trans (cut_self hmem))⟩
 
 private theorem identify (sel : j.Selected A h s) (hh : h < R)
     (eq : j.candidate A h s % D = i) :

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.Sort.Cole.Ranks
+import CslibFrontier.Algorithms.Lean.Sort.Cole.Pivots
 
 /-!
 # Ordered links for Cole's merge
@@ -19,8 +20,8 @@ without translating a computed rank to an array address.
 
 ## Main results
 
-* `seek_iff` locates a key a prescribed number of links after a pivot.
-* `gap_le_four` bounds the number of new keys between consecutive pivots.
+* `cut_union` and `next_union` merge the links from two sorted sets.
+* `walk_eq_cut` bounds a cut search by the number of intervening keys.
 -/
 
 public section
@@ -52,6 +53,8 @@ theorem le_cut (hy : y ∈ A) (le : y ≤ x) : y ≤ cut A x :=
 
 theorem cut_self (hx : x ∈ A) : cut A x = x := le_antisymm (cut_le A x) (le_cut hx le_rfl)
 
+theorem cut_zero (A : Finset ℕ) : cut A 0 = 0 := Nat.eq_zero_of_le_zero (cut_le _ _)
+
 theorem cut_mem (h : cut A x ≠ 0) : cut A x ∈ A := by
   unfold cut at *
   by_cases he : (A.filter (· ≤ x)).Nonempty
@@ -67,6 +70,11 @@ theorem cut_mono (A : Finset ℕ) : Monotone (cut A) := by
   · rw [hz]
     exact Nat.zero_le _
   exact le_cut (cut_mem hz) ((cut_le _ _).trans h)
+
+theorem cut_union (A B : Finset ℕ) (x : ℕ) :
+    cut (A ∪ B) x = max (cut A x) (cut B x) := by
+  rw [cut, filter_union, Finset.sup_union]
+  rfl
 
 theorem next_mem (h : next A x ≠ 0) : next A x ∈ A ∧ x < next A x := by
   unfold next at *
@@ -88,6 +96,32 @@ theorem next_eq_zero_iff : next A x = 0 ↔ ∀ y ∈ A, y ≤ x := by
   · intro h
     by_contra ne
     exact (next_mem ne).2.not_ge (h _ (next_mem ne).1)
+
+/-- Select the smaller nonzero key, with zero only if both keys are missing. -/
+@[expose] def first (x y : ℕ) : ℕ := if x = 0 then y else if y = 0 then x else min x y
+
+theorem next_union (A B : Finset ℕ) (x : ℕ) :
+    next (A ∪ B) x = first (next A x) (next B x) := by
+  have ha (h : next A x ≠ 0) :=
+    next_bound (mem_union_left B (next_mem h).1) (next_mem h).2
+  have hb (h : next B x ≠ 0) :=
+    next_bound (mem_union_right A (next_mem h).1) (next_mem h).2
+  by_cases h : next (A ∪ B) x = 0
+  · have la : next A x = 0 :=
+      next_eq_zero_iff.2 fun y hy => next_eq_zero_iff.1 h y (mem_union_left _ hy)
+    have lb : next B x = 0 :=
+      next_eq_zero_iff.2 fun y hy => next_eq_zero_iff.1 h y (mem_union_right _ hy)
+    rw [h, la, lb, first, ite_eq_left rfl]
+  obtain ⟨mem, lt⟩ := next_mem h
+  rcases mem_union.1 mem with a | b
+  · have hl := next_bound a lt
+    have := ha (by omega)
+    unfold first
+    split_ifs <;> omega
+  · have hl := next_bound b lt
+    have := hb (by omega)
+    unfold first
+    split_ifs <;> omega
 
 theorem next_cut (A : Finset ℕ) (x : ℕ) : next A (cut A x) = next A x := by
   have h : A.filter (cut A x < ·) = A.filter (x < ·) := by
@@ -135,6 +169,44 @@ theorem gap_next (hn : next A p ≠ 0) (hle : next A p ≤ x) :
   simp only [gap, intervalCount, rank_succ A (next A p), (next_mem hn).1, ↓reduceIte,
     rank_next hn] at h ⊢
   omega
+
+/-- Move up to `k` links, stopping at the last key at most `x` or the end of the list.
+A cursor at zero may advance to the first element. -/
+@[expose] def walk (link : ℕ → ℕ) (x : ℕ) : ℕ → ℕ → ℕ
+  | 0, p => p
+  | k + 1, p =>
+    let y := link p
+    if y = 0 ∨ x < y then p else walk link x k y
+
+/-- Starting at any earlier cut, the rank gap bounds the number of forward links needed
+to find the cut at `x`. -/
+theorem walk_eq_cut (le : p ≤ x) (bound : gap A p x ≤ k) :
+    walk (next A) x k (cut A p) = cut A x := by
+  induction k generalizing p with
+  | zero =>
+    rw [walk]
+    have h := gap_zero.1 (Nat.eq_zero_of_le_zero bound)
+    exact le_antisymm (cut_mono A le) (by
+      by_cases hz : cut A x = 0
+      · simp [hz]
+      exact le_cut (cut_mem hz) h)
+  | succ k ih =>
+    rw [walk, next_cut]
+    by_cases h : cut A p = cut A x
+    · rw [← next_cut A p, h]
+      have he : next A (cut A x) = 0 ∨ x < next A (cut A x) := by
+        rw [next_cut]
+        exact or_iff_not_imp_left.2 fun hn => (next_mem hn).2
+      exact ite_eq_left he
+    have lt := (cut_mono A le).lt_of_ne h
+    have hz : cut A x ≠ 0 := Nat.ne_of_gt (Nat.zero_lt_of_lt lt)
+    have pl : p < cut A x := lt_of_not_ge fun hl => lt.not_ge (le_cut (cut_mem hz) hl)
+    obtain ⟨hl, hh⟩ := next_bound (cut_mem hz) pl
+    have hn := Nat.ne_of_gt (Nat.zero_lt_of_lt hl)
+    have hu := hh.trans (cut_le A x)
+    rw [gap_next hn hu] at bound
+    simpa only [hn, hu.not_gt, or_self, ↓reduceIte, cut_self (next_mem hn).1]
+      using ih hu (Nat.le_of_succ_le_succ bound)
 
 /-- The `(j+1)`-st key strictly above the starting cursor. Do not wrap around after
 reaching the end. -/
@@ -210,5 +282,44 @@ theorem gap_le_four {old : Finset ℕ} (h : HasDensity old A) (sub : old ⊆ B)
     exact le_cut (sub (cut_mem hz)) (cut_le old x)
   have hd : gap A (cut B x) x ≤ 2 * gap old (cut B x) x + 4 := h (Nat.succ_le_succ le)
   rwa [gap_zero.2 small] at hd
+
+/-- Start at the last old key at most `x`. The interval beyond that key
+contains no old sample key. -/
+theorem refresh (h : HasDensity A B) (x : ℕ) :
+    walk (next B) x 4 (cut B (cut A x)) = cut B x :=
+  walk_eq_cut (cut_le _ _) (gap_le_four h (Finset.Subset.refl _) _)
+
+/-- At a key of one sorted run, its predecessor in the merge is the larger of its
+own predecessor and the cut in the opposite run. -/
+theorem prev_merge (h : x ∉ B) : prev (A ∪ B) x = max (prev A x) (cut B x) := by
+  rw [prev, cut_union]
+  refine congrArg (max _) (le_antisymm (cut_mono _ (Nat.sub_le _ _)) ?_)
+  by_cases hz : cut B x = 0
+  · simp [hz]
+  have := ne_of_mem_of_not_mem (cut_mem hz) h
+  exact le_cut (cut_mem hz) (Nat.le_sub_one_of_lt ((cut_le B x).lt_of_ne this))
+
+/-- The next link after a key in the merge can use a cut in each run. -/
+theorem next_merge (A B : Finset ℕ) (x : ℕ) :
+    next (A ∪ B) x = first (next A (cut A x)) (next B (cut B x)) := by
+  rw [next_cut, next_cut, next_union]
+
+/-- The contribution of the opposite run to the new rank can be read at its first
+larger key. -/
+theorem remaining_merge (hd : Disjoint A B) (hx : x ∈ A) :
+    remaining (A ∪ B) x = remaining A x +
+      if next B (cut B x) = 0 then 0 else remaining B (next B (cut B x)) := by
+  have hn : x ∉ B := disjoint_left.1 hd hx
+  rw [next_cut, remaining, rank_union hd, card_union_of_disjoint hd, remaining]
+  have ha := orderedRank_le_card A x
+  have hb := orderedRank_le_card B x
+  split
+  · rename_i he
+    have eq : B.orderedRank x = B.card := rank_at_ceiling fun y hy =>
+      ((next_eq_zero_iff.1 he) y hy).lt_of_ne (ne_of_mem_of_not_mem hy hn)
+    omega
+  · rename_i he
+    rw [remaining, rank_next he, rank_succ, ite_eq_right hn]
+    omega
 
 end Cslib.Algorithms.Cole.Links

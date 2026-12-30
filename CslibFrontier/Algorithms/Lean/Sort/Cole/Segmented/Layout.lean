@@ -63,6 +63,9 @@ namespace Node
 /-- Upper endpoint in the complete tree. -/
 @[expose] def Fits (n : Node) (R h : ℕ) : Prop := n.start h + 2 ^ h ≤ 2 ^ R
 
+theorem Fits.height (hn : n.Fits R h) : h ≤ R :=
+  (Nat.pow_le_pow_iff_right Nat.one_lt_two).mp ((Nat.le_add_left _ _).trans hn)
+
 /-- Left (`false`) or right (`true`) child. -/
 @[expose] def child (n : Node) (b : Bool) : Node :=
   ⟨n.group, n.block * 2 + b.toNat⟩
@@ -96,6 +99,12 @@ variable (A : Layout D R)
 /-- Is this a right child? -/
 @[expose] def side (h i : ℕ) : Bool := decide (A.pos i / 2 ^ h % 2 = 1)
 
+/-- First slot in a block or the absent sentinel. -/
+@[expose] def first (h : ℕ) (n : Node) : ℕ := A.atPos n.group (n.start h)
+
+/-- A physical representative for the block of `i` at height `h`. -/
+@[expose] def anchor (h i : ℕ) : ℕ := A.first h (A.node h i)
+
 theorem node_eq (i h : ℕ) :
     (A.node (h + 1) i).child (A.side h i) = A.node h i := by
   simp only [node, Node.child, side, pow_succ, ← Nat.div_div_eq_div_mul]
@@ -114,10 +123,38 @@ theorem start_le (h i : ℕ) : (A.node h i).start h ≤ A.pos i := Nat.div_mul_l
 theorem before_end (h i : ℕ) : A.pos i < (A.node h i).start h + 2 ^ h :=
   Nat.lt_div_mul_add (Nat.pow_pos (by decide) : 0 < 2 ^ h)
 
+theorem anchor_lt (hi : i < D) (h : ℕ) : A.anchor h i < D := by
+  by_contra! bad
+  have he := A.absent _ _ bad _ (A.start_le h i)
+  change A.atPos (A.group i) (A.pos i) = D at he
+  rw [A.locate i hi] at he
+  exact hi.ne he
+
 private theorem node_of_atPos (h : ℕ) {j : ℕ} (lo : n.start h ≤ j) (hi : j < n.start h + 2 ^ h)
     (live : A.atPos n.group j < D) : A.node h (A.atPos n.group j) = n := by
   obtain ⟨hg, hp⟩ := A.inverse _ _ live
   rw [node, hg, hp, Nat.div_eq_of_lt_le lo (by rw [Nat.succ_mul]; exact hi)]
+
+theorem node_first (live : A.first h n < D) : A.node h (A.first h n) = n :=
+  A.node_of_atPos h le_rfl (Nat.lt_add_of_pos_right (Nat.pow_pos (by decide) : 0 < 2 ^ h)) live
+
+theorem node_anchor (hi : i < D) (h : ℕ) : A.node h (A.anchor h i) = A.node h i :=
+  A.node_first (A.anchor_lt hi h)
+
+theorem anchor_zero (hi : i < D) : A.anchor 0 i = i := by
+  simpa [anchor, first, node, Node.start] using A.locate i hi
+
+theorem anchor_self (live : A.first h n < D) :
+    A.anchor h (A.first h n) = A.first h n := by rw [anchor, A.node_first live]
+
+theorem anchor_step (h i : ℕ) :
+    A.anchor h i = if A.side h i then A.first h ((A.node (h + 1) i).child true)
+      else A.anchor (h + 1) i := by
+  rw [anchor, ← A.node_eq i h]
+  cases A.side h i
+  · simp only [first, Node.start_left, anchor, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  · rfl
 
 theorem parent_of_node {b : Bool} (eq : A.node h i = n.child b) :
     A.node (h + 1) i = n ∧ A.side h i = b := by
@@ -183,6 +220,12 @@ theorem key_of_mem (hn : n.Fits R h) (hx : x ∈ A.all h n) :
     exact hl.not_gt (hi.trans_le hn)
   rw [padded, ite_eq_left live, A.decode _ live]
   exact ⟨live, rfl, A.node_of_atPos _ lo hi live⟩
+
+theorem first_lt_of_mem (hn : n.Fits R h)
+    (hx : x ∈ A.all h n) : A.first h n < D := by
+  obtain ⟨hi, _, eq⟩ := A.key_of_mem hn hx
+  rw [← eq]
+  exact A.anchor_lt hi h
 
 /-- Each real key belongs to the root of exactly its segment. -/
 theorem keys_root (hi : i < D) :

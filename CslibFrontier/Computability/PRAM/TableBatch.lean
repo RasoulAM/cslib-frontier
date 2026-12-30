@@ -68,6 +68,17 @@ theorem Computes.no (h : Computes len w ρ e x) (hx : x = 0) (k : Computes len w
 theorem Computes.congr (h : Computes len w ρ e x) (eq : x = y) : Computes len w ρ e y :=
   ⟨h.1, h.2.trans eq⟩
 
+/-- The larger of two table expressions. -/
+@[expose] def max (p q : TableTerm ι) : TableTerm ι := .ite (.lt p q) q p
+
+theorem Computes.max (hp : e.Computes len w ρ x) (hq : f.Computes len w ρ y) :
+    (max e f).Computes len w ρ (Max.max x y) := by
+  rcases Nat.lt_or_ge x y with lt | le
+  · rw [max_eq_right lt.le]
+    exact (hp.lt hq).yes (by simp [lt]) hq
+  · rw [max_eq_left le]
+    exact (hp.lt hq).no (ite_eq_right le.not_gt) hp
+
 /-- A safe row computation within the expression bounds. -/
 @[expose] def Produces (len : ι → ℕ) (w t r : ℕ) (ρ : ι → ℕ → ℕ)
     (e : TableTerm ι) (x : ℕ) : Prop :=
@@ -124,6 +135,21 @@ theorem Run.recount (h : Run len w L t r ρ l σ)
   | cons f _ ih =>
     exact .cons (f.recount (bound _ List.mem_cons_self))
       (ih (fun _ hb => bound _ (List.mem_cons_of_mem _ hb)))
+
+/-- A trace with no lanes evaluates no expressions, so it works at every word width. -/
+theorem Run.of_zero_lanes {v : ℕ} (h : Run len w 0 t r ρ l σ) :
+    Run len v 0 t r ρ l σ := by
+  induction h with
+  | nil => exact .nil _
+  | cons s _ ih =>
+    refine .cons ⟨s.apart, s.count, ?_, s.frame⟩ ih
+    intro b hb
+    have none : ∀ i : Fin b.count, False := fun i =>
+      (Nat.not_lt_zero i.val) (i.isLt.trans_le
+        ((List.le_sum_of_mem (List.mem_map_of_mem hb)).trans s.count))
+    exact { s.writes b hb with
+      test := fun i => (none i).elim
+      store := fun i => (none i).elim }
 
 theorem Step.run (h : Step len w L t r ρ bs σ) : Run len w L t r ρ [bs] σ :=
   .cons h (.nil _)
