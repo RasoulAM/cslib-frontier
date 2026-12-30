@@ -550,12 +550,19 @@ register_result "sh-gap-max-exact-three-sat" where
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.exists_gapMaxExactThreeSAT_one_power_lower_bounds]
+  corollaries := [
+    Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds
+  ]
   scope := "For every ε in (0, 1/8), some d ≥ 1 gives a lower bound for distinguishing \
     satisfiable formulas from formulas of value at most 7/8 + ε, with exactly three distinct \
     variables per clause in both branches. Under SH and randomized SH, respectively, \
     deterministic and bounded-error seeded multitape solvers cannot run in time \
     2^O((m + 1)^p) times a polynomial in encoded formula length for 0 < p < 1/d, where m \
-    counts listed clauses."
+    counts listed clauses. For every approximation factor 1 ≤ r < 8/7, the search corollary \
+    gives a positive d for which the same power range rules out returning an assignment \
+    satisfying at least m/r clauses on satisfiable distinct-variable exact 3-CNF. The search \
+    uses first-occurrence assignment bits and has error zero under SH or at most one third \
+    under randomized SH."
 
 register_result "sh-gap-max-two-sat" where
   title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"

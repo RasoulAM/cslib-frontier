@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.Complexity.FineGrained.MaxSATApproximation
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxExactThreeSAT
+import CslibFrontier.Computability.PCP.Approximation.Hastad.PerfectSatHardness
 
 /-!
 # Search approximation lower bounds for Max-3SAT
@@ -21,11 +23,15 @@ gap no-instance every assignment has score at most `s * m`. When `s < 1 / r`, a 
 threshold separates the two cases and its test takes polynomial time. Empty formulas are accepted
 directly. This gives the search consequence of Corollary 5.1 and its randomized extension in
 Theorem 7.1(b) of [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessGroup2026SH].
+The perfect-completeness Max-E3SAT gap gives the search bound above a retained fraction of
+`7 / 8` on satisfiable exact 3-CNF, at a ratio-dependent range of exponent powers.
 
 ## Main results
 
 * `Cslib.Complexity.maxThreeSAT_approximation_power_lower_bounds`: conditional lower bounds
   on deterministic and bounded-error approximation.
+* `Cslib.Complexity.exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds`:
+  conditional lower bounds for assignment search on satisfiable distinct-variable exact 3-CNF.
 
 ## References
 
@@ -36,6 +42,8 @@ Theorem 7.1(b) of [MIT Hardness Group, *ETH is Dead, Long Live SH*][MITHardnessG
 public section
 
 namespace Cslib.Complexity
+
+open Cslib.Logic.PL Turing.MultiTapeTM
 
 /-- Under SH there is no deterministic `r`-approximation for Max-3SAT at any positive
 exponent power below one in the clause count. Under randomized SH the same bound holds
@@ -57,5 +65,37 @@ theorem maxThreeSAT_approximation_power_lower_bounds {r p : ℝ} (hr : 1 ≤ r)
 private example (h : rSH) : ¬ApproximatesMaxThreeSATInPowerExpTime 1 (1 / 3) (1 / 2) :=
   (maxThreeSAT_approximation_power_lower_bounds (by norm_num) (by norm_num)
     (by norm_num) (by norm_num)).2 h
+
+/-- For each approximation factor `1 ≤ r < 8/7`, some positive integer `d` gives clause-count
+power lower bounds for approximation search at every `0 < p < 1/d`. The assignment score
+guarantee is required only on satisfiable formulas with exactly three distinct variables per
+clause. SH rules out zero-error search and randomized SH rules out search with error at most
+one third, with polynomial overhead in encoded input length. -/
+theorem exists_maxExactThreeSAT_satisfiable_approximation_power_lower_bounds {r : ℝ}
+    (hr : 1 ≤ r) (hr' : r < 8 / 7) :
+    ∃ d : ℕ, 0 < d ∧ ∀ p : ℝ, 0 < p → (d : ℝ) * p < 1 →
+      let D : Set (CNF ℕ) := {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable}
+      (SH → ¬ApproximatesMaxSATOnInPowerExpTime D r 0 p) ∧
+      (rSH → ¬ApproximatesMaxSATOnInPowerExpTime D r (1 / 3) p) := by
+  have hr0 : 0 < r := zero_lt_one.trans_le hr
+  have hthreshold : (7 / 8 : ℝ) < 1 / r := (lt_div_iff₀ hr0).2 (by linarith)
+  obtain ⟨ε, hε, hupper⟩ := exists_between
+    (lt_min (by norm_num : (0 : ℝ) < 1 / 8) (sub_pos.mpr hthreshold))
+  obtain ⟨hε1, hεr⟩ := lt_min_iff.mp hupper
+  obtain ⟨d, hd, hlower⟩ := exists_gapMaxExactThreeSAT_one_power_lower_bounds hε hε1
+  refine ⟨d, hd, fun p hp hdp => ?_⟩
+  obtain ⟨hdet, hrand⟩ := hlower p hp hdp
+  have solve {E : ErrorModel}
+      (h : ApproximatesMaxSATOnInPowerExpTime
+        {φ | φ.IsExactThreeDistinct ∧ φ.Satisfiable} r E.yesErr p) :
+      SolvesWithErrorInPowerExpTime (GapMaxExactThreeSAT 1 (7 / 8 + ε)) encCNF E List.length p := by
+    refine h.solves_gap_of_score_bounds (c := 1) (s := 7 / 8 + ε) hr0
+      (by linarith) (by linarith) ?_ ?_
+    · intro φ hφ
+      have hy := mem_yes_GapMaxExactThreeSAT_one.mp hφ
+      exact ⟨hy, by rw [(CNF.unsatVal_eq_zero_iff φ).mpr hy.2, sub_self]⟩
+    · intro φ hφ
+      linarith [(mem_no_GapMaxExactThreeSAT (by linarith)).mp hφ |>.2]
+  exact ⟨fun hSH h => hdet hSH (solve h), fun hrSH h => hrand hrSH (solve h)⟩
 
 end Cslib.Complexity

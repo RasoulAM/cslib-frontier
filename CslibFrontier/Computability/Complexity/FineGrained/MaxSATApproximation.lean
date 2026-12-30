@@ -25,6 +25,8 @@ polynomial-time score computation. Empty formulas are accepted directly.
 ## Main definitions
 
 * `Cslib.Complexity.ApproximatesMaxSATInPowerExpTime`: fixed-width approximation search.
+* `Cslib.Complexity.ApproximatesMaxSATOnInPowerExpTime`: approximation search on a specified
+  domain of formulas.
 
 ## Main results
 
@@ -42,16 +44,20 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM
 
-/-- On formulas of width at most `k`, return an assignment whose satisfied-clause count
+/-- On formulas in `D`, return an assignment whose satisfied-clause count
 multiplied by `r` is at least the optimum, with failure probability at most `ε`.
 The output uses `SAT.assignment`, with missing bits interpreted as false.
 The running time is exponential in the `p`-th power of the clause count, with a polynomial
 factor in the encoded input length. -/
-@[expose] def ApproximatesMaxSATInPowerExpTime (k : ℕ) (r ε p : ℝ) : Prop :=
-  SearchesWithErrorInPowerExpTime {φ : CNF ℕ | ∀ c ∈ φ, c.length ≤ k}
+@[expose] def ApproximatesMaxSATOnInPowerExpTime (D : Set (CNF ℕ)) (r ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime D
     (fun φ w => (φ.length : ℝ) * (1 - φ.unsatVal) ≤
       r * (φ.length - φ.countUnsat (SAT.assignment φ w) : ℕ))
     encCNF encBits ε List.length p
+
+/-- Approximate Max-SAT on all formulas of width at most `k`. -/
+@[expose] def ApproximatesMaxSATInPowerExpTime (k : ℕ) (r ε p : ℝ) : Prop :=
+  ApproximatesMaxSATOnInPowerExpTime {φ | ∀ c ∈ φ, c.length ≤ k} r ε p
 
 /-- A unit clause has optimum one. If some seed must succeed, the approximation factor is at
 least one, regardless of the search algorithm's time bound. -/
@@ -94,11 +100,13 @@ private example : passesCutoff 1 2 ([], []) = true ∧
 private example : passesCutoff 1 2 ([[(42, true)]], [true]) = true ∧
     passesCutoff 1 2 ([[(42, true)]], [false]) = false := by decide
 
-private theorem ApproximatesMaxSATInPowerExpTime.solves_gap_of_score_bounds
-    {Q : PromiseProblem (CNF ℕ)} {k : ℕ} {r c s p : ℝ} {E : ErrorModel}
-    (h : ApproximatesMaxSATInPowerExpTime k r E.yesErr p)
+/-- Score an approximate assignment to decide a promise whose yes-inputs belong to the
+search domain. The test uses the score bound on no-inputs for every assignment. -/
+theorem ApproximatesMaxSATOnInPowerExpTime.solves_gap_of_score_bounds
+    {Q : PromiseProblem (CNF ℕ)} {D : Set (CNF ℕ)} {r c s p : ℝ} {E : ErrorModel}
+    (h : ApproximatesMaxSATOnInPowerExpTime D r E.yesErr p)
     (hr : 0 < r) (hs : s < 1) (hgap : s < c / r)
-    (hy : ∀ φ ∈ Q.yes, (∀ d ∈ φ, d.length ≤ k) ∧ φ.unsatVal ≤ 1 - c)
+    (hy : ∀ φ ∈ Q.yes, φ ∈ D ∧ φ.unsatVal ≤ 1 - c)
     (hn : ∀ φ ∈ Q.no, 1 - s ≤ φ.unsatVal) :
     SolvesWithErrorInPowerExpTime Q encCNF E List.length p := by
   obtain ⟨num, den, hden, hlow, hhigh⟩ :=
@@ -148,7 +156,8 @@ theorem ApproximatesMaxSATInPowerExpTime.solves_gap {P : GapKSATSpec} {r p : ℝ
     by_contra! hle
     exact (not_lt_of_ge (div_nonpos_of_nonneg_of_nonpos P.completeness_pos.le hle))
       (P.soundness_nonneg.trans_lt hgap)
-  exact h.solves_gap_of_score_bounds hr (P.soundness_lt_completeness.trans_le P.completeness_le_one)
+  exact ApproximatesMaxSATOnInPowerExpTime.solves_gap_of_score_bounds h hr
+    (P.soundness_lt_completeness.trans_le P.completeness_le_one)
     hgap (fun _ hφ => mem_yes_GapKSAT.mp hφ) (fun _ hφ => (mem_no_GapKSAT.mp hφ).2)
 
 /-- Max-3SAT search approximation specializes fixed-width Max-SAT to width three. -/
@@ -160,7 +169,8 @@ theorem ApproximatesMaxThreeSATInPowerExpTime.solves_gap {r s p : ℝ} {E : Erro
     (hr : 1 ≤ r) (hgap : s < 1 / r) :
     SolvesWithErrorInPowerExpTime (GapThreeSAT s) encCNF E List.length p := by
   have hs : s < 1 := hgap.trans_le ((div_le_iff₀ (zero_lt_one.trans_le hr)).mpr (by simpa using hr))
-  refine h.solves_gap_of_score_bounds (zero_lt_one.trans_le hr) hs hgap (fun φ hφ => ?_)
+  refine ApproximatesMaxSATOnInPowerExpTime.solves_gap_of_score_bounds h
+    (zero_lt_one.trans_le hr) hs hgap (fun φ hφ => ?_)
     (fun _ hφ => ((mem_no_GapThreeSAT hs).mp hφ).2)
   obtain ⟨hwidth, hsat⟩ := yes_GapThreeSAT (s := s) ▸ hφ
   exact ⟨hwidth, by simp [(CNF.unsatVal_eq_zero_iff φ).mpr hsat]⟩
