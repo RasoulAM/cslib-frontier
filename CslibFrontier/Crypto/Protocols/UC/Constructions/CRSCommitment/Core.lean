@@ -67,7 +67,8 @@ word-model certificates of `crsCommitSim` are in
   `Cslib.Crypto.Protocols.UC.clampCRS_crsOfExponents`).
 * `Cslib.Crypto.Protocols.UC.CRSCommitMsg`, `Cslib.Crypto.Protocols.UC.CRSOpenMsg`,
   `Cslib.Crypto.Protocols.UC.CRSReceiverState`,
-  `Cslib.Crypto.Protocols.UC.crsSample`, `Cslib.Crypto.Protocols.UC.dualModeCommit`,
+  `Cslib.Crypto.Protocols.UC.crsSample`, `Cslib.Crypto.Protocols.UC.crsCommitExpCoins`,
+  `Cslib.Crypto.Protocols.UC.dualModeCommit`,
   `Cslib.Crypto.Protocols.UC.dualModeVerify`, `Cslib.Crypto.Protocols.UC.dualModeExtract`:
   Dual-Mode DDH commitment records and primitives.
 * `Cslib.Crypto.Protocols.UC.crsCommitHybridAt`, `Cslib.Crypto.Protocols.UC.crsCommitHybrid`,
@@ -81,6 +82,8 @@ word-model certificates of `crsCommitSim` are in
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.crsSample_isQueryBounded`: coin-flip budget of `crsSample` (three
+  `F.sampleExp` draws).
 * `Cslib.Crypto.Protocols.UC.dualModeVerify_dualModeCommit`,
   `Cslib.Crypto.Protocols.UC.dualModeExtract_eq_some_of_verify`,
   `Cslib.Crypto.Protocols.UC.dualModeVerify_bit_eq_of_nonDDH`,
@@ -164,6 +167,20 @@ noncomputable def crsSample (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ
   let t ← F.sampleExp κ (d κ)
   let wg := F.encode (d κ) (F.generator (d κ))
   return { h := F.smul (d κ, x, wg), u := F.smul (d κ, s, wg), v := F.smul (d κ, t, wg) }
+
+/-- Number of coins drawn by one exponent sample `F.sampleExp κ (d κ)`: `κ` plus the bit length of
+the group order. -/
+def crsCommitExpCoins (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ) : ℕ :=
+  κ + (Turing.MultiTapeTM.encNat (F.order (d κ))).length
+
+/-- `crsSample F d κ` makes three independent `F.sampleExp` draws, flipping at most
+`3 * crsCommitExpCoins F d κ` fair coins. -/
+theorem crsSample_isQueryBounded (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc) (κ : ℕ) :
+    (crsSample F d κ).IsQueryBounded (3 * crsCommitExpCoins F d κ) := by
+  have hs : (F.sampleExp κ (d κ)).IsQueryBounded (crsCommitExpCoins F d κ) :=
+    F.sampleExp_isQueryBounded κ (d κ)
+  unfold crsSample
+  exact (hs.bind fun _ => hs.bind fun _ => hs.bind fun _ => .pure _ 0).mono (by omega)
 
 /-- Dual-Mode DDH commit: `{ c₁ := r • g + b • u, c₂ := r • h + b • v }` in encoded word form. -/
 def dualModeCommit (F : PrimeOrderGroupFamily) (desc : F.Desc)
