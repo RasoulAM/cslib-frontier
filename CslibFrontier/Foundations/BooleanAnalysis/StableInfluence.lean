@@ -77,6 +77,8 @@ stated separately. Its claim that `NS_δ[f]` increases on `[0, 1/2]` for Boolean
 * `Cslib.BitString.stableInfluence_mono`, `Cslib.BitString.stableInfluence_noiseOp_le`,
   `Cslib.BitString.influence_noiseOp_le_stableInfluence`: stable influences increase with the
   rate, do not increase under noise, and bound the influences of the noised function.
+* `Cslib.BitString.natCast_mul_mul_pow_le_one`: `k δ (1 - δ) ^ (k - 1) ≤ 1` for `δ ≤ 1`
+  (Exercise 2.45).
 * `Cslib.BitString.mul_totalStableInfluence_le`,
   `Cslib.BitString.mul_totalStableInfluence_signVal_le_one`: `δ I^{(1 - δ)}[f] ≤ Var[f]`, which is
   at most one for Boolean `f`.
@@ -228,11 +230,16 @@ theorem hasDerivAt_noiseStability_one (f : (ι → Bool) → ℝ) :
     HasDerivAt (fun r => noiseStability r f) (totalInfluence f) 1 := by
   simpa [totalStableInfluence_one] using hasDerivAt_noiseStability f 1
 
-/-- `k δ (1 - δ) ^ (k - 1) ≤ 1` for `0 ≤ δ ≤ 1` [O'Donnell, Exercise 2.45][ODonnell2014]: the
-`k` terms of the geometric sum `δ ∑_{j < k} (1 - δ) ^ j = 1 - (1 - δ) ^ k` are each at least
-`δ (1 - δ) ^ (k - 1)`. -/
-private theorem natCast_mul_mul_pow_le_one {δ : ℝ} (h₀ : 0 ≤ δ) (h₁ : δ ≤ 1) (k : ℕ) :
+omit [Fintype ι] [DecidableEq ι] in
+/-- `k δ (1 - δ) ^ (k - 1) ≤ 1` for `δ ≤ 1` [O'Donnell, Exercise 2.45][ODonnell2014]: for `δ < 0`
+the left-hand side is nonpositive, and for `0 ≤ δ ≤ 1` the `k` terms of the geometric sum
+`δ ∑_{j < k} (1 - δ) ^ j = 1 - (1 - δ) ^ k` are each at least `δ (1 - δ) ^ (k - 1)`. -/
+theorem natCast_mul_mul_pow_le_one {δ : ℝ} (h₁ : δ ≤ 1) (k : ℕ) :
     k * δ * (1 - δ) ^ (k - 1) ≤ 1 := by
+  rcases lt_or_ge δ 0 with hneg | h₀
+  · exact (mul_nonpos_of_nonpos_of_nonneg
+      (mul_nonpos_of_nonneg_of_nonpos (Nat.cast_nonneg k) hneg.le)
+      (pow_nonneg (by linarith) _)).trans zero_le_one
   rcases k with _ | k
   · simp
   have hgeom : (∑ j ∈ range (k + 1), (1 - δ) ^ j) * δ = 1 - (1 - δ) ^ (k + 1) := by
@@ -248,7 +255,7 @@ private theorem natCast_mul_mul_pow_le_one {δ : ℝ} (h₀ : 0 ≤ δ) (h₁ : 
 
 /-- **Damping caps the total stable influence**: for `0 ≤ δ ≤ 1`, `δ I^{(1 - δ)}[f]` is at most the
 variance of `f` [O'Donnell, proof of Proposition 2.54][ODonnell2014]. -/
-theorem mul_totalStableInfluence_le {δ : ℝ} (h₀ : 0 ≤ δ) (h₁ : δ ≤ 1) (f : (ι → Bool) → ℝ) :
+theorem mul_totalStableInfluence_le {δ : ℝ} (_h₀ : 0 ≤ δ) (h₁ : δ ≤ 1) (f : (ι → Bool) → ℝ) :
     δ * totalStableInfluence (1 - δ) f ≤ 𝔼 x, (f x - 𝔼 y, f y) ^ 2 := by
   rw [totalStableInfluence_eq_sum, mul_sum, expect_sub_expect_sq_eq_sum_fourierCoeff_sq, sum_filter]
   refine sum_le_sum fun S _ => ?_
@@ -258,7 +265,7 @@ theorem mul_totalStableInfluence_le {δ : ℝ} (h₀ : 0 ≤ δ) (h₁ : δ ≤ 
     calc δ * (#S * (1 - δ) ^ (#S - 1) * fourierCoeff f S ^ 2)
         = #S * δ * (1 - δ) ^ (#S - 1) * fourierCoeff f S ^ 2 := by ring
       _ ≤ fourierCoeff f S ^ 2 :=
-          mul_le_of_le_one_left (sq_nonneg _) (natCast_mul_mul_pow_le_one h₀ h₁ _)
+          mul_le_of_le_one_left (sq_nonneg _) (natCast_mul_mul_pow_le_one h₁ _)
 
 /-- **Damping caps the total stable influence of a Boolean function**: read as signs, with
 `0 ≤ δ ≤ 1`, `δ I^{(1 - δ)}[f] ≤ 1` [O'Donnell, proof of Proposition 2.54][ODonnell2014]. -/

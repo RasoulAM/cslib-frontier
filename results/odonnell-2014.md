@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 96 | 0 | 22 | 0 | 18 | **70.6%** | 64.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 179 | 7 | 48 | 0 | 66 | **62.0%** | 60.2% |
 | Lemma | 142 | 76 | 53.5% | 66 | 42 | 0 | 10 | 0 | 14 | **63.6%** | 29.6% |
-| Exercise | 440 | 115 | 26.1% | 325 | 148 | 7 | 28 | 1 | 141 | **47.7%** | 35.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **465** | **14** | **108** | **1** | **239** | **57.9%** | **46.0%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 150 | 7 | 28 | 1 | 139 | **48.3%** | 35.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **467** | **14** | **108** | **1** | **237** | **58.2%** | **46.2%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 85 | 0 | 13 | 0 | 8 | **80.2%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 52 | 3 | 2 | 0 | 10 | **82.1%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 54 | 3 | 2 | 0 | 8 | **85.1%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 47 | 4 | 6 | 1 | 19 | **66.2%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 0 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 0 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of formalizable; 52 direct, 3 source corrected), 2 partial, 10 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **57 covered** (85.1% of formalizable; 54 direct, 3 source corrected), 2 partial, 8 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -491,8 +491,8 @@ Audited 90 items (67 formalizable, 23 not reusable): **55 covered** (82.1% of fo
 | Ex. 5.36, Optimality of Theorem 5.33's δ^2 log(1/δ) error term | Exercise | 138 | **Covered.** `Cslib.BitString.exists_tendsto_zero_levelWeight_one_ge_log` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) changes a dictator at one input for a sequence `δ → 0⁺`, obtaining the logarithmic term with factor `1/4` (registered `odonnell-improved-fkn-sharpness`). |
 | Ex. 5.37, Prove Corollary 5.32 | Exercise | 138 | **Not reusable.** Proof-completion exercise duplicating Corollary 5.32 with no separate reusable statement. |
 | Ex. 5.38, Fill in details of Theorem 5.33 proof | Exercise | 138 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.33 with no separate reusable statement. |
-| Ex. 5.39, Derivative bound d/dδ NS_δ[f] ≤ O(1/√δ) for LTFs | Exercise | 139 | **Not located.** Derivative bound on LTF noise sensitivity is not located. |
-| Ex. 5.40, Necessity of total influence bounds for noise sensitivity of PTFs | Exercise | 139 | **Not located.** Converse reduction from noise sensitivity to total influence for `P_k` is not located. |
+| Ex. 5.39, Derivative bound d/dδ NS_δ[f] ≤ O(1/√δ) for LTFs | Exercise | 139 | **Covered.** `Cslib.BitString.hasDerivAt_noiseSensitivity`, `Cslib.BitString.totalStableInfluence_le_of_sum_fourierCoeff_sq_ge_le`, `Cslib.BitString.IsPTF.sum_fourierCoeff_sq_ge_le`, and `Cslib.BitString.IsPTF.deriv_noiseSensitivity_le` in [PTFNoiseSensitivity.lean](../CslibFrontier/Foundations/BooleanAnalysis/PTFNoiseSensitivity.lean) prove `d/dδ NS_δ[f] ≤ 8 / √δ` for every LTF and `0 < δ ≤ 1 / 2` from the `O(1 / √k)` Fourier tail bound (registered `odonnell-ltf-noise-sensitivity-deriv`). |
+| Ex. 5.40, Necessity of total influence bounds for noise sensitivity of PTFs | Exercise | 139 | **Covered.** `Cslib.BitString.totalInfluence_le_mul_noiseSensitivity_inv`, `Cslib.BitString.totalInfluence_le_three_mul_card_mul_noiseSensitivity_inv`, `Cslib.BitString.isUniformlyNoiseStable_iff_exists_tendsto_totalInfluence_div`, `Cslib.BitString.isUniformlyNoiseStable_isPTF_iff`, and `Cslib.BitString.exists_isPTF_noiseSensitivity_le_mul_sqrt_iff` in [PTFNoiseSensitivity.lean](../CslibFrontier/Foundations/BooleanAnalysis/PTFNoiseSensitivity.lean) prove `I[f] ≤ (2 / (1 - e⁻²)) n NS_{1/n}[f] ≤ 3 n NS_{1/n}[f]`, uniform noise stability iff `I[f] = o(n)`, and `NS_δ[f] ≤ O(k √δ)` iff `I[f] ≤ O(k √n)` for degree-`k` PTFs (registered `odonnell-ptf-noise-sensitivity-converse`). |
 | Ex. 5.41, Asymptotic total influence of extremal symmetric degree-k PTF | Exercise | 139 | **Not reusable.** Asymptotic estimation drill for the conjectured extremal function of the open Gotsman–Linial Conjecture. |
 | Ex. 5.42, Euclidean norm bound O(√(log(1/α))) for center of mass of volume-α set | Exercise | 139 | **Covered.** `Cslib.BitString.norm_signCentroid_le` in [CubeCentroid.lean](../CslibFrontier/Foundations/BooleanAnalysis/CubeCentroid.lean) bounds the Euclidean norm by `√(2 ln(1/α))` at every positive density, with both sides zero for the empty set (registered `odonnell-cube-centroid`). |
 | Ex. 5.43, Differential equation U'' = -1/U and concavity of U | Exercise | 139 | **Covered.** `Cslib.ForMathlib.ProbabilityTheory.hasDerivAt_deriv_gaussianIsoperimetric` and `strictConcaveOn_gaussianIsoperimetric` in [Isoperimetric.lean](../CslibFrontier/Foundations/Probability/Gaussian/Isoperimetric.lean) prove the differential equation on `(0, 1)` and strict concavity on `[0, 1]` (registered `odonnell-gaussian-isoperimetric-concavity`). |

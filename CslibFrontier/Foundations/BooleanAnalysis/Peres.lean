@@ -47,6 +47,8 @@ cube; that equivalence is not proved here, tracked on
 
 ## Main results
 
+* `Cslib.BitString.inv_sqrt_floor_le_sqrt_three_div_two_mul`: `1 / √⌊1 / δ⌋ ≤ √(3 / 2) √δ` for
+  `0 < δ ≤ 1 / 2`.
 * `Cslib.BitString.IsPTF.noiseSensitivity_le_inv_sqrt_floor`: `NS_δ[f] ≤ 1 / √⌊1 / δ⌋` for a
   linear threshold function and `0 < δ ≤ 1 / 2`.
 * `Cslib.BitString.IsPTF.noiseSensitivity_le_sqrt_three_div_two_mul`: **Peres's theorem**,
@@ -91,6 +93,23 @@ namespace Cslib.BitString
 
 open Finset Filter Topology
 
+/-- For `0 < δ ≤ 1 / 2`, `1 / √⌊1 / δ⌋ ≤ √(3 / 2) √δ`, since `⌊1 / δ⌋ ≥ 2` implies
+`3 ⌊1 / δ⌋ ≥ 2 (⌊1 / δ⌋ + 1) > 2 / δ` [O'Donnell, Remark 5.36][ODonnell2014]. -/
+theorem inv_sqrt_floor_le_sqrt_three_div_two_mul {δ : ℝ} (hδ : 0 < δ) (hδ' : δ ≤ 1 / 2) :
+    1 / √(⌊δ⁻¹⌋₊ : ℝ) ≤ √(3 / 2) * √δ := by
+  set m := ⌊δ⁻¹⌋₊
+  have h2 : (2 : ℝ) ≤ δ⁻¹ := by
+    rw [le_inv_comm₀ two_pos hδ]
+    linarith
+  have hm2 : (2 : ℝ) ≤ m := by exact_mod_cast Nat.le_floor (n := 2) (by exact_mod_cast h2)
+  have hlt : δ⁻¹ < m + 1 := Nat.lt_floor_add_one _
+  have h1 : 1 < δ * (m + 1) := by
+    have := mul_lt_mul_of_pos_left hlt hδ
+    rwa [mul_inv_cancel₀ hδ.ne'] at this
+  rw [one_div, ← Real.sqrt_inv, ← Real.sqrt_mul (by norm_num)]
+  refine Real.sqrt_le_sqrt ((inv_le_iff_one_le_mul₀' (by positivity)).2 ?_)
+  nlinarith
+
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
 /-- **Peres's theorem with the floor** [O'Donnell, proof of Peres's theorem][ODonnell2014]: a
@@ -110,17 +129,8 @@ theorem IsPTF.noiseSensitivity_le_sqrt_three_div_two_mul {f : (ι → Bool) → 
     noiseSensitivity δ f ≤ √(3 / 2) * √δ := by
   rcases hδ.eq_or_lt with rfl | hδ
   · simp
-  refine (hf.noiseSensitivity_le_inv_sqrt_floor hδ hδ').trans ?_
-  set m := ⌊δ⁻¹⌋₊
-  have h2 : (2 : ℝ) ≤ δ⁻¹ := by rw [le_inv_comm₀ two_pos hδ]; linarith
-  have hm2 : (2 : ℝ) ≤ m := by exact_mod_cast Nat.le_floor (n := 2) (by exact_mod_cast h2)
-  have hlt : δ⁻¹ < m + 1 := Nat.lt_floor_add_one _
-  have h1 : 1 < δ * (m + 1) := by
-    have := mul_lt_mul_of_pos_left hlt hδ
-    rwa [mul_inv_cancel₀ hδ.ne'] at this
-  rw [one_div, ← Real.sqrt_inv, ← Real.sqrt_mul (by norm_num)]
-  refine Real.sqrt_le_sqrt ((inv_le_iff_one_le_mul₀' (by positivity)).2 ?_)
-  nlinarith
+  exact (hf.noiseSensitivity_le_inv_sqrt_floor hδ hδ').trans
+    (inv_sqrt_floor_le_sqrt_three_div_two_mul hδ hδ')
 
 /-- A class `B` of Boolean functions, `B n` on `n` bits, is **uniformly noise-stable** if its
 noise sensitivities at `δ` are bounded by a common `ε(δ)` with `ε(δ) → 0` as `δ → 0⁺`
