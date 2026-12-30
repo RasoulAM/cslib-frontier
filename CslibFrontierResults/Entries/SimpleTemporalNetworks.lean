@@ -24,12 +24,13 @@ import CslibFrontier.Algorithms.TemporalNetworks.Rigidity
 import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.SimultaneousTimePoints
 import CslibFrontier.Algorithms.TemporalNetworks.StartTimePoint
+import CslibFrontier.Algorithms.TemporalNetworks.TotalWidth
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ConstraintTightening
 
 /-!
 # Simple temporal networks
 
-Consistency, minimal networks, difference costs, dispatchability and decoupling.
+Consistency, minimal networks, difference costs, dispatchability, decoupling and optimal windows.
 -/
 
 register_result "dechter-meiri-pearl-stp-consistency" where
@@ -117,6 +118,22 @@ register_result "dechter-meiri-pearl-stp-minimal-network" where
     original's, not only equivalent ones, and needs a nontrivial G for infinite entries; a \
     matrix gives each pair of time-points one interval, where the source's networks may give \
     several. No running-time claim."
+
+register_result "stn-optimal-weighted-window-midpoints" where
+  title := "Both rounded midpoints of optimal integer decoupling windows are optimal"
+  topic := "graph algorithms"
+  original := true
+  sources := []
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.exists_isDecoupling_hasTimeWindows_weightedWidth_midpoints
+  ]
+  review := .recorded
+  scope := "A fixed integer network and owner map, with a shared reference and natural weights on \
+    a finite set of free events. Given two attained endpoint pairs of greatest weighted width, \
+    rounding all midpoint endpoints down or all up gives attained pairs of the same greatest \
+    weighted width. The result assumes optimality of the inputs and gives no representation or \
+    running-time claim. Murota, Discrete Convex Analysis (SIAM, 2003), Section 5.5 is mathematical \
+    background for midpoint rounding."
 
 register_result "murota-integer-schedule-distance-representation" where
   title := "Canonical distance bounds represent closed integer schedule families (Murota 2003)"

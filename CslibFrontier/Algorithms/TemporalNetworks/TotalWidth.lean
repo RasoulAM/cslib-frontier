@@ -23,7 +23,8 @@ When each event has finite shortest distances to and from the reference, each lo
 shortest distance in the endpoint network is finite. Using these distances as assignment costs,
 the least permutation cost is the greatest total width of attained decoupling windows.
 For natural weights on events, the minimum integral transport cost with those weights
-as both margins equals the greatest weighted width of attained windows.
+as both margins equals the greatest weighted width of attained windows. Given two attained
+optimal pairs, rounding their midpoint in either direction preserves optimality.
 
 ## Main definitions
 
@@ -40,6 +41,9 @@ as both margins equals the greatest weighted width of attained windows.
   and an attained greatest total width.
 * `exists_transport_isGreatest_weightedWidth`: a least-cost integral transport plan with
   shortest-distance costs and an attained greatest weighted width.
+* `exists_isDecoupling_hasTimeWindows_weightedWidth_midpoints`: rounding all endpoints down
+  or all endpoints up at the midpoint of two attained optimal pairs gives another attained
+  pair of the same greatest weighted width.
 * `weightedWidthValue_correct`: the computed value is the greatest attained weighted width
   when the supplied costs are lower-to-upper shortest distances in the endpoint network.
 * `weightedWidthFromConstraints_correct`: any returned value is the greatest attained weighted
@@ -52,6 +56,8 @@ as both margins equals the greatest weighted width of attained windows.
 This independent formulation combines the window characterization in
 `CslibFrontier.Algorithms.TemporalNetworks.WindowNetwork` with the assignment and transport
 theorems in `CslibFrontier.Algorithms.ShortestPaths.PotentialAssignment`.
+Discrete midpoint convexity in [Murota 2003][Murota2003], Section 5.5, is background for the
+rounding argument.
 -/
 
 public section
@@ -135,6 +141,48 @@ theorem exists_transport_isGreatest_weightedWidth {V ι : Type*} [Fintype V] [De
   obtain ⟨X, hX, hmin, hbest⟩ := he.exists_transport_isGreatest_sum_nsmul_sub
     (fun i => some (.inl i)) (fun i => some (.inr i)) w c hc
   exact ⟨e, c, X, he, hc, hX, hmin, (weightedWidths_eq owner D w).symm ▸ hbest⟩
+
+/-- For a fixed integer network and owner map, take two attained pairs with greatest weighted
+width. Averaging corresponding endpoints and rounding all of them down, or all of them up,
+gives attained pairs with the same greatest weighted width. -/
+theorem exists_isDecoupling_hasTimeWindows_weightedWidth_midpoints
+    {V ι : Type*} [Fintype V] {owner : Option V → ι} {D : Option V → Option V → WithTop ℤ}
+    (w : V → ℕ) {L₁ U₁ L₂ U₂ : Option V → ℤ} {a : ℤ}
+    (hbest : IsGreatest {b : ℤ | ∃ C L U, IsDecoupling none owner D C ∧
+      HasTimeWindows none C L U ∧ (∑ i, w i • (U (some i) - L (some i))) = b} a)
+    (h₁ : ∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C L₁ U₁ ∧
+      (∑ i, w i • (U₁ (some i) - L₁ (some i))) = a)
+    (h₂ : ∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C L₂ U₂ ∧
+      (∑ i, w i • (U₂ (some i) - L₂ (some i))) = a) :
+    let Lfloor (i : Option V) := (L₁ i + L₂ i) / 2
+    let Ufloor (i : Option V) := (U₁ i + U₂ i) / 2
+    let Lceil (i : Option V) := (L₁ i + L₂ i + 1) / 2
+    let Uceil (i : Option V) := (U₁ i + U₂ i + 1) / 2
+    (∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C Lfloor Ufloor ∧
+      (∑ i, w i • (Ufloor (some i) - Lfloor (some i))) = a) ∧
+    (∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C Lceil Uceil ∧
+      (∑ i, w i • (Uceil (some i) - Lceil (some i))) = a) := by
+  intro Lfloor Ufloor Lceil Uceil
+  obtain ⟨C₁, hd₁, hw₁, ha₁⟩ := h₁
+  obtain ⟨C₂, hd₂, hw₂, ha₂⟩ := h₂
+  obtain ⟨⟨Cf, hdf, hwf⟩, ⟨Cc, hdc, hwc⟩⟩ :=
+    exists_isDecoupling_hasTimeWindows_midpoints ⟨C₁, hd₁, hw₁⟩ ⟨C₂, hd₂, hw₂⟩
+  let width (L U : Option V → ℤ) := ∑ i, w i • (U (some i) - L (some i))
+  have hf : width Lfloor Ufloor ≤ a := hbest.2 ⟨Cf, Lfloor, Ufloor, hdf, hwf, rfl⟩
+  have hc : width Lceil Uceil ≤ a := hbest.2 ⟨Cc, Lceil, Uceil, hdc, hwc, rfl⟩
+  have hsum : width Lfloor Ufloor + width Lceil Uceil = width L₁ U₁ + width L₂ U₂ := by
+    simp only [width, ← Finset.sum_add_distrib, ← smul_add]
+    refine Finset.sum_congr rfl fun i _ => congrArg (w i • ·) ?_
+    have halves (x : ℤ) : x / 2 + (x + 1) / 2 = x := by omega
+    have hl := halves (L₁ (some i) + L₂ (some i))
+    have hu := halves (U₁ (some i) + U₂ (some i))
+    dsimp only [Lfloor, Ufloor, Lceil, Uceil]
+    omega
+  change width L₁ U₁ = a at ha₁
+  change width L₂ U₂ = a at ha₂
+  have hfloor : width Lfloor Ufloor = a := by omega
+  have hceil : width Lceil Uceil = a := by omega
+  exact ⟨⟨Cf, hdf, hwf, hfloor⟩, ⟨Cc, hdc, hwc, hceil⟩⟩
 
 /-- Compute the minimum integral transport cost for the supplied integer costs, using the
 natural event weights as both margins. When the costs are finite lower-to-upper shortest
@@ -382,5 +430,56 @@ private example :
 -- With no events, the reference is still a pivot and its negative diagonal stops closure.
 private example :
     weightedWidthFromConstraints (n := 0) id (fun _ _ => -1) (fun _ => 2) = none := by decide
+
+-- Each free event is in [-4, 0], with event 1 at most one unit after event 0.
+private def midpointCosts (i j : Option (Fin 2)) : WithTop ℤ :=
+  if i = j ∨ i = none then 0 else if j = none then 4 else if i = some 0 then 1 else ⊤
+
+-- The negative odd sums at the lower endpoint of event 0 and the upper endpoint of event 1
+-- round differently. The reference endpoints are zero in both outputs.
+private example :
+    let Lfloor (i : Option (Fin 2)) : ℤ := if i = none then 0 else if i = some 0 then -3 else -4
+    let Ufloor (i : Option (Fin 2)) : ℤ := if i = some 1 then -2 else 0
+    let Lceil (i : Option (Fin 2)) : ℤ := if i = none then 0 else if i = some 0 then -2 else -4
+    let Uceil (i : Option (Fin 2)) : ℤ := if i = some 1 then -1 else 0
+    (∃ C, IsDecoupling none id midpointCosts C ∧ HasTimeWindows none C Lfloor Ufloor ∧
+      (∑ i : Fin 2, (Ufloor (some i) - Lfloor (some i))) = 5) ∧
+    (∃ C, IsDecoupling none id midpointCosts C ∧ HasTimeWindows none C Lceil Uceil ∧
+      (∑ i : Fin 2, (Uceil (some i) - Lceil (some i))) = 5) := by
+  intro Lfloor Ufloor Lceil Uceil
+  let L₁ (i : Option (Fin 2)) : ℤ := if i = none then 0 else -4
+  let U₁ (i : Option (Fin 2)) : ℤ := if i = some 1 then -3 else 0
+  let L₂ (i : Option (Fin 2)) : ℤ := if i = none then 0 else if i = some 0 then -1 else -4
+  let U₂ (_ : Option (Fin 2)) : ℤ := 0
+  obtain ⟨C₁, hC₁, hw₁⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff none id midpointCosts L₁ U₁).mpr (by decide)
+  obtain ⟨C₂, hC₂, hw₂⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff none id midpointCosts L₂ U₂).mpr (by decide)
+  have hbest : IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none id midpointCosts C ∧
+      HasTimeWindows none C L U ∧ (∑ i : Fin 2, (1 : ℕ) • (U (some i) - L (some i))) = a} 5 := by
+    refine ⟨⟨C₁, L₁, U₁, hC₁, hw₁, by decide⟩, ?_⟩
+    rintro _ ⟨C, L, U, hC, hw, rfl⟩
+    obtain ⟨hL, hU, _, hlocal, hcross⟩ :=
+      (exists_isDecoupling_hasTimeWindows_iff none id midpointCosts L U).mp ⟨C, hC, hw⟩
+    have h01 : U (some 1) - L (some 0) ≤ 1 :=
+      WithTop.coe_le_coe.mp (hcross (some 0) (some 1) (by decide))
+    have h0 : U (some 0) - U none ≤ 0 :=
+      WithTop.coe_le_coe.mp (hlocal none (some 0) (Or.inl rfl)).2
+    have h1 : L none - L (some 1) ≤ 4 :=
+      WithTop.coe_le_coe.mp (hlocal (some 1) none (Or.inr (Or.inl rfl))).1
+    simp only [Fin.sum_univ_two, one_nsmul]
+    omega
+  have hlF : (fun i => (L₁ i + L₂ i) / 2) = Lfloor := by
+    exact funext (by decide)
+  have huF : (fun i => (U₁ i + U₂ i) / 2) = Ufloor := by
+    exact funext (by decide)
+  have hlC : (fun i => (L₁ i + L₂ i + 1) / 2) = Lceil := by
+    exact funext (by decide)
+  have huC : (fun i => (U₁ i + U₂ i + 1) / 2) = Uceil := by
+    exact funext (by decide)
+  have hmid := exists_isDecoupling_hasTimeWindows_weightedWidth_midpoints (fun _ => 1)
+    hbest ⟨C₁, hC₁, hw₁, by decide⟩ ⟨C₂, hC₂, hw₂, by decide⟩
+  rw [← hlF, ← huF, ← hlC, ← huC]
+  simpa only [one_nsmul] using hmid
 
 end Cslib.Algorithms.TemporalNetworks

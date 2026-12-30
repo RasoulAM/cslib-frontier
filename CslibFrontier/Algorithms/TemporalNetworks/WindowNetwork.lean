@@ -27,6 +27,8 @@ constraints bound the gap from a lower endpoint to an upper endpoint.
 
 * `exists_isDecoupling_hasTimeWindows_iff_windowNetwork`: feasible endpoint potentials describe
   exactly the attained windows of decouplings.
+* `exists_isDecoupling_hasTimeWindows_midpoints`: attained integer windows are closed under
+  rounding the midpoint of every endpoint down, and under rounding every endpoint up.
 * `exists_isShortestDistanceMatrix_windowNetwork`: on a finite event set, shortest distances
   exist when they do in the original network. The original distances through the reference bound
   each lower-to-upper distance.
@@ -127,6 +129,45 @@ theorem exists_isDecoupling_hasTimeWindows_iff_windowNetwork
         rw [hL, hU, sub_sub_sub_cancel_right]
         simpa only [Option.map, windowNetwork, ite_eq_right he] using
           hh (some (.inl i)) (some (.inr j))
+
+omit [DecidableEq V] [DecidableEq ι] in
+/-- For the same owner map and integer network, two attained window pairs give two more attained
+pairs by averaging corresponding endpoints. Round all endpoints down in one pair and all
+endpoints up in the other. Both pairs use the original reference. -/
+theorem exists_isDecoupling_hasTimeWindows_midpoints {owner : Option V → ι}
+    {D : Option V → Option V → WithTop ℤ} {L₁ U₁ L₂ U₂ : Option V → ℤ}
+    (h₁ : ∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C L₁ U₁)
+    (h₂ : ∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C L₂ U₂) :
+    (∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C
+      (fun i => (L₁ i + L₂ i) / 2) (fun i => (U₁ i + U₂ i) / 2)) ∧
+    (∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C
+      (fun i => (L₁ i + L₂ i + 1) / 2) (fun i => (U₁ i + U₂ i + 1) / 2)) := by
+  classical
+  let G := distanceGraph (windowNetwork owner D)
+  obtain ⟨s, hs, hsL, hsU⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D _ _).mp h₁
+  obtain ⟨t, ht, htL, htU⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D _ _).mp h₂
+  let a (v : Option (V ⊕ V)) := s v - s none
+  let b (v : Option (V ⊕ V)) := t v - t none
+  have ha : G.IsFeasiblePotential (fun _ => True) a :=
+    (ArcGraph.isFeasiblePotential_add_const_iff (-s none)).mpr hs
+  have hb : G.IsFeasiblePotential (fun _ => True) b :=
+    (ArcGraph.isFeasiblePotential_add_const_iff (-t none)).mpr ht
+  have attain (round : ℤ → ℤ → ℤ) (hzero : round 0 0 = 0)
+      (hr : G.IsFeasiblePotential (fun _ => True) (fun v => round (a v) (b v))) :
+      ∃ C, IsDecoupling none owner D C ∧ HasTimeWindows none C
+        (fun i => round (L₁ i) (L₂ i)) (fun i => round (U₁ i) (U₂ i)) := by
+    have href : round (a none) (b none) = 0 := by
+      simpa only [a, b, sub_self] using hzero
+    have endpoints (f : V → V ⊕ V) {A B : Option V → ℤ}
+        (hA : ∀ i, A i = a (i.map f)) (hB : ∀ i, B i = b (i.map f)) (i : Option V) :
+        round (A i) (B i) = round (a (i.map f)) (b (i.map f)) - round (a none) (b none) := by
+      rw [hA, hB, href, sub_zero]
+    exact (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D _ _).mpr
+      ⟨_, hr, endpoints Sum.inl hsL htL, endpoints Sum.inr hsU htU⟩
+  exact ⟨attain (fun x y => (x + y) / 2) rfl (ha.floorMidpoint hb),
+    attain (fun x y => (x + y + 1) / 2) rfl (ha.ceilMidpoint hb)⟩
 
 /-- Shortest distances in the original network give shortest distances in the window network.
 Each lower-to-upper distance is at most the original distance to the reference plus the
