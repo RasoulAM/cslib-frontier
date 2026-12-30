@@ -77,7 +77,8 @@ in the single-token push runtime (not Word-RAM or Turing-machine running-time bo
   `Cslib.Crypto.Protocols.UC.TypedPush.projectSubState_node`,
   `Cslib.Crypto.Protocols.UC.TypedPush.mem_projectSubState_halted`,
   `Cslib.Crypto.Protocols.UC.TypedPush.runSubBurst_zero`,
-  `Cslib.Crypto.Protocols.UC.TypedPush.runSubBurst_of_isOutside`.
+  `Cslib.Crypto.Protocols.UC.TypedPush.runSubBurst_of_isOutside`,
+  `Cslib.Crypto.Protocols.UC.TypedPush.EnvComponent.EmitBounded.mono`.
 
 ## Main results
 
@@ -621,6 +622,17 @@ most `m` emissions (at most `m + 1` environment activations). -/
       match out with
       | .emit _ _ => 1 ≤ k ∧ Inv (k - 1) s'
       | .decide _ => True)
+
+/-- Enlarging the emission budget preserves `EnvComponent.EmitBounded`. -/
+theorem EnvComponent.EmitBounded.mono {sig : PortSig} {Z : EnvComponent sig} {m₁ m₂ : ℕ}
+    (h : Z.EmitBounded m₁) (hle : m₁ ≤ m₂) : Z.EmitBounded m₂ := by
+  obtain ⟨Inv, hInit, hStep⟩ := h
+  refine ⟨fun k s => ∃ j ≤ k, Inv j s, fun s₀ hs₀ => ⟨m₁, hle, hInit s₀ hs₀⟩,
+    fun {k s d out s'} ⟨j, hjk, hj⟩ hmem => ?_⟩
+  have hs := hStep hj hmem
+  cases out with
+  | decide _ => trivial
+  | emit _ _ => exact ⟨by omega, j - 1, by omega, hs.2⟩
 
 /-- Worst-case total scheduler steps for a reactive typed push system whose environment emits at
 most `m` times and whose non-environment bursts each exit within `burstFuel` steps: up to `m`

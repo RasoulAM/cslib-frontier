@@ -46,7 +46,7 @@ specialization, and subsystem encapsulation consumers are tracked in `#8377`.
   `SubToken.toActiveToken`, `SubToken.ofActiveToken?`, `SubExitsWithin`: closed subsystem boundary
   wiring (`WireDest extSig.dual subSig`), encapsulated node/halted state, `ActiveToken.node`
   token adapters, and finite-step internal exit predicate.
-* `Cslib.Crypto.Protocols.UC.TypedPush.CascadeSpec`, `leafCascadeSpec`,
+* `Cslib.Crypto.Protocols.UC.TypedPush.CascadeSpec`, `leafCascadeSpec`, `CascadeStep`,
   `PushComponent.CascadeBounded`: local port cascade classifications and per-component budgets.
 * `Cslib.Crypto.Protocols.UC.TypedPush.SubReactiveWiring`, `rankBudget`, `reactiveBurstFuel`:
   rank-respecting internal subsystem wiring predicate and explicit burst step budget.
@@ -59,8 +59,9 @@ specialization, and subsystem encapsulation consumers are tracked in `#8377`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.subExitsWithin_zero`,
   `subExitsWithin_succ_of_mem_halted`, `subExitsWithin_succ_of_not_mem_halted`: zero-fuel
   refutation and halted/live single-step `_iff` characterizations for opaque `SubExitsWithin`.
-* `Cslib.Crypto.Protocols.UC.TypedPush.PushComponent.cascadeBounded_leaf`: zero-budget
-  `CascadeBounded` witness for leaf components making no sub-calls.
+* `Cslib.Crypto.Protocols.UC.TypedPush.PushComponent.cascadeBounded_leaf`,
+  `PushComponent.CascadeBounded.mono`: zero-budget `CascadeBounded` witness for leaf components and
+  monotonicity in the cascade budget.
 
 ## Main results
 
@@ -229,7 +230,7 @@ structure CascadeSpec (sig : PortSig) : Type where
   isCallOut _ := false
 
 /-- Single-step invariant preservation condition for `PushComponent.CascadeBounded`. -/
-private def CascadeStep {sig : PortSig} (C : PushComponent sig) (spec : CascadeSpec sig) (t : ℕ)
+@[expose] def CascadeStep {sig : PortSig} (C : PushComponent sig) (spec : CascadeSpec sig) (t : ℕ)
     (Inv : ℕ → C.State → Prop) : Prop :=
   ∀ {k s inp out s'}, Inv k s → (out, s') ∈ (C.handle inp s).eval.support →
     if spec.isReplyIn inp.1 then
@@ -245,18 +246,38 @@ either consume `1` round budget (`1 ≤ k ∧ Inv (k - 1) s'`) when issuing a su
 @[expose] def PushComponent.CascadeBounded {sig : PortSig} (C : PushComponent sig)
     (spec : CascadeSpec sig) (t : ℕ) : Prop :=
   ∃ Inv : ℕ → C.State → Prop,
-    (∀ s₀ ∈ C.init.eval.support, Inv t s₀) ∧
-    (∀ {k s inp out s'}, Inv k s → (out, s') ∈ (C.handle inp s).eval.support →
-      if spec.isReplyIn inp.1 then
-        match out with
-        | .emit q _ => if spec.isCallOut q then 1 ≤ k ∧ Inv (k - 1) s' else Inv t s'
-        | _ => Inv t s'
-      else Inv t s')
+    (∀ s₀ ∈ C.init.eval.support, Inv t s₀) ∧ CascadeStep C spec t Inv
 
 /-- Every `PushComponent` is trivially `CascadeBounded (leafCascadeSpec sig) 0`. -/
 theorem PushComponent.cascadeBounded_leaf {sig : PortSig} (C : PushComponent sig) :
     C.CascadeBounded (leafCascadeSpec sig) 0 :=
   ⟨fun _ _ => True, fun _ _ => trivial, fun _ _ => trivial⟩
+
+/-- Enlarging the cascade round budget preserves `PushComponent.CascadeBounded`. -/
+theorem PushComponent.CascadeBounded.mono {sig : PortSig} {C : PushComponent sig}
+    {spec : CascadeSpec sig} {t₁ t₂ : ℕ} (h : C.CascadeBounded spec t₁) (hle : t₁ ≤ t₂) :
+    C.CascadeBounded spec t₂ := by
+  obtain ⟨Inv, hInit, hStep⟩ := h
+  refine ⟨fun k s => ∃ j ≤ k, j ≤ t₁ ∧ Inv j s,
+    fun s₀ hs₀ => ⟨t₁, hle, le_rfl, hInit s₀ hs₀⟩,
+    fun {k s inp out s'} ⟨j, hjk, hjt, hj⟩ hmem => ?_⟩
+  have hs := hStep hj hmem
+  cases hrep : spec.isReplyIn inp.1 with
+  | false =>
+    simp only [hrep, Bool.false_eq_true, ↓reduceIte] at hs ⊢
+    exact ⟨t₁, hle, le_rfl, hs⟩
+  | true =>
+    simp only [hrep, ↓reduceIte] at hs ⊢
+    cases out with
+    | yield | halt => exact ⟨t₁, hle, le_rfl, hs⟩
+    | emit q _ =>
+      cases hcall : spec.isCallOut q with
+      | false =>
+        simp only [hcall, Bool.false_eq_true, ↓reduceIte] at hs ⊢
+        exact ⟨t₁, hle, le_rfl, hs⟩
+      | true =>
+        simp only [hcall, ↓reduceIte] at hs ⊢
+        exact ⟨by omega, j - 1, by omega, by omega, hs.2⟩
 
 /-- Internal subsystem wiring respects `rank` and `specs`: every `.toNode` edge from a sub-call
 port targets a strictly lower-ranked node, and every `.toNode` edge from a return port targets a

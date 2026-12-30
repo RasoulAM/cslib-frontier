@@ -476,16 +476,11 @@ theorem eval_init_ucTypedPushSystem :
     (initSystem (ucTypedPushSystem π A C Z κ)).eval =
       ((A κ C).init.eval).bind fun sA =>
         ((π κ C).init.eval).map fun sP =>
-          SystemState.mk none (fun i => PushRole.casesOn i (UCAdvState.idle sA) sP) := by
-  rw [eval_initSystem]
-  dsimp only [FinEnum.equiv, ucTypedPushSystem, execSystem, ucEnvComp]
-  simp only [ucAdvComp, ucProtoComp, pushRoleEquivFin2, Equiv.coe_fn_symm_mk, Equiv.coe_fn_mk,
-    OracleComp.pi_succ, OracleComp.pi_zero, pmf_norm]
-  refine congrArg ((A κ C).init.eval.bind) (funext fun sA => ?_)
-  refine congrArg ((π κ C).init.eval.map) (funext fun sP => ?_)
-  congr 1
-  funext i
-  cases i <;> rfl
+          SystemState.mk none (fun i => PushRole.casesOn i (UCAdvState.idle sA) sP) :=
+  (eval_initSystem_execSystem (ucProtoComp π κ C) (ucAdvComp A κ C) (ucEnvComp Z κ)).trans (by
+    simp only [ucEnvComp, ucAdvComp, ucProtoComp, ProbComp.eval_pure, ProbComp.eval_map,
+      PMF.pure_bind, PMF.bind_map, Function.comp_def]
+    rfl)
 
 end BridgeProof
 

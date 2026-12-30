@@ -52,7 +52,7 @@ node-index equivalences over `TypedSystem`:
 ## Interface lemmas
 
 Transport and signature-congruence helpers for reindexed `Wiring` and `TypedSystem`:
-`reindexDest_toEnv_heq`, `reindexDest_toNode_heq`, `run_congr_sig`.
+`reindexDest_toEnv_heq`, `reindexDest_toNode_heq`, `run_congr_sig`, `eval_run_eq_of_reindex`.
 
 ## References
 
@@ -565,5 +565,21 @@ theorem run_congr_sig {Node : Type} [DecidableEq Node] [FinEnum Node]
   have : fn₁ = fn₂ := funext fun i => funext fun p => eq_of_heq (hFromNode i p p HEq.rfl)
   subst_vars
   rfl
+
+/-- Exact `run` distribution equality between two `TypedSystem`s related by a node equivalence
+`e : Node₁ ≃ Node₂` and matching components and wirings. -/
+theorem eval_run_eq_of_reindex {Node₁ Node₂ : Type} [DecidableEq Node₁] [FinEnum Node₁]
+    [DecidableEq Node₂] [FinEnum Node₂] (e : Node₁ ≃ Node₂)
+    {envSig : PortSig} {nodeSig₁ : Node₁ → PortSig} {nodeSig₂ : Node₂ → PortSig}
+    (S₁ : TypedSystem envSig nodeSig₁) (S₂ : TypedSystem envSig nodeSig₂)
+    (hSig : (fun j => nodeSig₁ (e.symm j)) = nodeSig₂) (hEnv : S₁.env = S₂.env)
+    (hComp : ∀ j, HEq (S₁.comp (e.symm j)) (S₂.comp j))
+    (hFromEnv : ∀ q, HEq (reindexDest e (S₁.wiring.fromEnv q)) (S₂.wiring.fromEnv q))
+    (hFromNode : ∀ j (p₁ : (nodeSig₁ (e.symm j)).OutPort) (p₂ : (nodeSig₂ j).OutPort),
+      HEq p₁ p₂ → HEq (reindexDest e (S₁.wiring.fromNode (e.symm j) p₁)) (S₂.wiring.fromNode j p₂))
+    (aux : List Bool) (fuel : ℕ) :
+    (run S₁ aux fuel).eval = (run S₂ aux fuel).eval := by
+  rw [← eval_run_reindexSystem e S₁ aux fuel,
+    run_congr_sig hSig (reindexSystem e S₁) S₂ hEnv hComp hFromEnv hFromNode aux fuel]
 
 end Cslib.Crypto.Protocols.UC.TypedPush
