@@ -12,15 +12,19 @@ public import CslibFrontier.Crypto.Computational.AdvancedEnc.IPFE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.BroadcastAndWitness
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
+import CslibFrontier.Crypto.Computational.AdvancedEnc.ABE.BGG14.EvalHom
 
 /-! # Tests for Functional Encryption, IPFE, KP/CP-ABE, Broadcast & Witness Encryption
 
 Provides the `assumptions.md`-linked non-vacuity tests (`test_not_feSelectiveSimSecure_cleartext`,
 `test_feSelectiveSimSecure_constWordFE`, `test_not_extractable_cleartextWE`), concrete parameter
 instantiations (`ipfeConcreteSlack_lt_one` at `n = 3`, `ZMod 7` CP-ABE 2-key collusion attack,
-BGW punctured-key clamping, `witnessHolder_advantage_eq_one` at `x = 4, w = 2`), and positive and
+BGW punctured-key clamping, `witnessHolder_advantage_eq_one` at `x = 4, w = 2`), positive and
 negative `ipfeDecryptWord` subgroup-membership and vector-length regressions on
-`schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`. -/
+`schnorrDecodableGroups` and arbitrary `DecodablePrimeOrderGroupFamily`, and a closed concrete
+`ZMod 3` witness exercising BGG+14 homomorphic matrix, ciphertext, error, and simulation-trapdoor
+evaluation (`evalPk`, `evalCt`, `evalErr`, `evalSim`, `evalPkExec`, `evalCtExec`,
+`evalSimExec`). -/
 
 public section
 
@@ -221,5 +225,108 @@ example (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (sk : IPFESk) (ct : IP
     rw [hcs, List.mem_map] at hw
     rcases hw with ⟨c, _, rfl⟩
     exact F.isElem_encode d c
+
+section BGG14
+
+open Cslib.Circuits Cslib.Circuits.Boolean Cslib.LinearAlgebra
+open Cslib.Crypto.LWE.Trapdoor Cslib.Crypto.AdvancedEnc.BGG14
+open scoped _root_.Matrix
+
+/-! ### Closed concrete BGG+14 homomorphic evaluation witness (`q = 3, n = 1, w = 2, mA = 2`) -/
+
+private def depth2Circuit : Circuit Boolean.signature 3 1 where
+  size := 3
+  program := (Program.empty : Program Boolean.signature 3 0)
+    |>.gate ⟨Boolean.Op.and, ![Wire.input 0, Wire.input 1]⟩
+    |>.gate ⟨Boolean.Op.not, ![Wire.input 2]⟩
+    |>.gate ⟨Boolean.Op.or, ![Wire.gate 0, Wire.gate 1]⟩
+  outputs := fun _ => Wire.gate 2
+
+private def notCircuit : Circuit Boolean.signature 1 1 where
+  size := 1
+  program := (Program.empty : Program Boolean.signature 1 0)
+    |>.gate ⟨Boolean.Op.not, ![Wire.input 0]⟩
+  outputs := fun _ => Wire.gate 0
+
+private def bggA : _root_.Matrix (Fin 1) (Fin 2) (ZMod 3) := !![2, 1]
+
+private def bggR : Fin 3 → _root_.Matrix (Fin 2) (Fin 2) ℤ :=
+  ![!![1, 0; -1, 1], !![0, 1; 1, -1], !![-1, 1; 0, 1]]
+
+private def bggB : Fin 3 → _root_.Matrix (Fin 1) (Fin 2) (ZMod 3) :=
+  ![!![0, 2], !![1, 1], !![0, 1]]
+
+private def bggS : Fin 1 → ZMod 3 := ![2]
+
+private def bggE : Fin 3 → Fin 2 → ℤ := ![![1, -1], ![-2, 1], ![1, -2]]
+
+private def bggC : Fin 3 → Fin 2 → ZMod 3 := ![![0, 1], ![2, 1], ![0, 1]]
+
+-- Closed concrete BGG+14 homomorphic evaluation witness over `ZMod 3` (`n = 1, w = 2, mA = 2`)
+-- discharging `hB`, `hR`, `hc`, and `he` on literal matrices/vectors and checking concrete
+-- `evalPk`/`evalSim`/`evalCt`/`evalErr` values, growth bounds, and executable decoding bridges.
+example :
+    depth2Circuit.depth = 2 ∧
+      depth2Circuit.eval Boolean.interpretation ![true, false, true] 0 = false ∧
+      depth2Circuit.eval Boolean.interpretation ![true, true, true] 0 = true ∧
+      notCircuit.eval Boolean.interpretation ![false] 0 = true ∧
+      notCircuit.eval Boolean.interpretation ![true] 0 = false ∧
+      flatGadget 1 3 2 * (flatDecomp 3 2 bggA).map (Int.cast : ℤ → ZMod 3) = bggA ∧
+      evalPk 3 2 bggB depth2Circuit = !![2, 0] ∧
+      evalSim 3 2 bggB depth2Circuit ![true, false, true] bggR = !![1, 0; 0, -3] ∧
+      evalPk 3 2 bggB depth2Circuit =
+        bggA * (evalSim 3 2 bggB depth2Circuit ![true, false, true] bggR).map
+          (Int.cast : ℤ → ZMod 3) ∧
+      (∀ r j, (evalSim 3 2 bggB depth2Circuit ![true, false, true] bggR r j).natAbs ≤ 9) ∧
+      evalCt 3 2 bggB depth2Circuit ![true, true, true] bggC = ![0, 1] ∧
+      evalErr 3 2 bggB depth2Circuit ![true, true, true] bggE = ![0, 3] ∧
+      evalCt 3 2 bggB depth2Circuit ![true, true, true] bggC =
+        bggS ᵥ* (evalPk 3 2 bggB depth2Circuit + flatGadget 1 3 2) +
+          (fun j => (evalErr 3 2 bggB depth2Circuit ![true, true, true] bggE j : ZMod 3)) ∧
+      (∀ j, (evalErr 3 2 bggB depth2Circuit ![true, true, true] bggE j).natAbs ≤ 18) ∧
+      decodeModMatrix 3 (evalPkExec ⟨3, 1, 2, List.ofFn fun i => encodeModMatrix (bggB i),
+          ⟨3, depth2Circuit⟩⟩) = evalPk 3 2 bggB depth2Circuit ∧
+      decodeModVec 3 (evalCtExec ⟨3, 1, 2, List.ofFn fun i => encodeModMatrix (bggB i),
+          List.ofFn ![true, true, true], List.ofFn fun i => encodeModVec (bggC i),
+          ⟨3, depth2Circuit⟩⟩) = evalCt 3 2 bggB depth2Circuit ![true, true, true] bggC ∧
+      decodeIntMatrix (evalSimExec ⟨3, 1, 2, 2, List.ofFn fun i => encodeModMatrix (bggB i),
+          List.ofFn ![true, false, true], List.ofFn fun i => RowTable.ofMatrix (bggR i),
+          ⟨3, depth2Circuit⟩⟩) = evalSim 3 2 bggB depth2Circuit ![true, false, true] bggR := by
+  have hd : depth2Circuit.depth = 2 := by decide
+  have hf : depth2Circuit.eval Boolean.interpretation ![true, false, true] 0 = false := by decide
+  have ht : depth2Circuit.eval Boolean.interpretation ![true, true, true] 0 = true := by decide
+  have hB : ∀ i, bggB i = bggA * (bggR i).map (Int.cast : ℤ → ZMod 3) -
+      if (![true, false, true] : Fin 3 → Bool) i then flatGadget 1 3 2 else 0 := by
+    decide
+  have hR : ∀ i r j, (bggR i r j).natAbs ≤ 1 := by decide
+  have hc : ∀ i, bggC i = bggS ᵥ* (bggB i +
+      if (![true, true, true] : Fin 3 → Bool) i then flatGadget 1 3 2 else 0) +
+      fun j => (bggE i j : ZMod 3) := by
+    decide
+  have he : ∀ i j, (bggE i j).natAbs ≤ 2 := by decide
+  have hpk := evalPk_eq_evalSim (by omega : 1 ≤ 3) (by norm_num : 3 ≤ 2 ^ 2) bggA bggB
+    depth2Circuit ![true, false, true] bggR hB
+  rw [hf] at hpk
+  simp only [Bool.false_eq_true, ↓reduceIte, sub_zero] at hpk
+  have hct := evalCt_eq_evalErr (by omega : 1 ≤ 3) (by norm_num : 3 ≤ 2 ^ 2) bggS bggB
+    depth2Circuit ![true, true, true] bggC bggE hc
+  rw [ht] at hct
+  simp only [↓reduceIte] at hct
+  refine ⟨hd, hf, ht, by decide, by decide,
+    flatGadget_mul_flatDecomp (by omega : 1 ≤ 3) (by norm_num : 3 ≤ 2 ^ 2) bggA,
+    by decide, by decide, hpk, fun r j => ?_, by decide, by decide, hct, fun j => ?_,
+    decodeModMatrix_evalPkExec (ℓ := 3) (n := 1) (q := 3) (w := 2) (by omega) bggB depth2Circuit,
+    decodeModVec_evalCtExec (ℓ := 3) (n := 1) (q := 3) (w := 2) (by omega) bggB depth2Circuit
+      ![true, true, true] bggC,
+    decodeIntMatrix_evalSimExec (ℓ := 3) (mA := 2) (n := 1) (q := 3) (w := 2) (by omega) bggB
+      depth2Circuit ![true, false, true] bggR⟩
+  · have hle := natAbs_evalSim_le bggB depth2Circuit ![true, false, true] bggR hR r j
+    rw [hd] at hle
+    exact hle.trans (by norm_num)
+  · have hle := natAbs_evalErr_le bggB depth2Circuit ![true, true, true] bggE he j
+    rw [hd] at hle
+    exact hle.trans (by norm_num)
+
+end BGG14
 
 end CslibFrontierTests.Crypto.AdvancedEnc
