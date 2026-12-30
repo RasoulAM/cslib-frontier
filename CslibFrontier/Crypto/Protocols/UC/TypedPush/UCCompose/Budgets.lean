@@ -20,9 +20,9 @@ This module proves the subsystem-collapse, burst-exit, outer-absorption, and pol
 certificates for the push-semantics UC combinators defined in
 `CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Defs.lean`, in the statistical,
 unbounded-local-computation, call-bounded, single-token push runtime (original library
-infrastructure; not Canetti's PPT ITM UC model). The theorems here supply the collapse,
-burst-exit, outer-absorption, and budget certificates consumed by
-`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Dummy.lean`.
+infrastructure; not Canetti's PPT ITM UC model). All theorems here are consumed by
+`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Dummy.lean` and
+`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose.lean`, or registered as budget endpoints.
 
 ## Main definitions
 
@@ -31,14 +31,18 @@ burst-exit, outer-absorption, and budget certificates consumed by
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.TypedPush.isBounded_collapse`: sampling-call budget preservation for
-  `SubSystem.collapse`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.isBounded_collapse`, `isBounded_composePush`: sampling-call
+  budget preservation for `SubSystem.collapse` and `composePush`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.compAdvSub_exits`, `compPushSim_cascadeBounded`,
   `compPushSim_polyBounded`: internal burst-exit (`2 * tA + 3`), cascade-budget
   (`tA * (tD + 1) + tD`), and polynomial-budget certificates for `compPushSim`.
 * `Cslib.Crypto.Protocols.UC.TypedPush.advAbsorbCtx_outerExits_and_emitBounded`,
   `absorbPushAdv_polyBounded`: outer burst-exit (`2 * m + 2`), emission-budget
   (`m * (tA + 1) + tA`), and polynomial-budget certificates for `absorbPushAdv`.
+* `Cslib.Crypto.Protocols.UC.TypedPush.composeProtoSub_exits`, `hybridPushSimComp_cascadeBounded`,
+  `hybridPushSim_polyBounded`, `hybridAbsorbCtx_outerExits_and_emitBounded`,
+  `absorbPushHybrid_polyBounded`: burst-exit (`2 * tρ + 5`), zero-overhead hybrid-simulator budget,
+  and outer-absorption (`4 * m + 3`, `m * (tρ + 1) + tρ`) certificates.
 
 ## Interface lemmas
 
@@ -624,5 +628,308 @@ theorem absorbPushAdv_polyBounded {A : PushAdversary AIn AOut NIn NOut}
   exact max_le (by nlinarith) le_rfl
 
 end CompSimBudgets
+
+/-! ### Section 4: Budgets for `composePush`, `hybridPushSim`, and `absorbPushHybrid` -/
+
+section HybridBudgets
+
+private def netRouterCascadeSpec (NIn NOut SNIn SNOut : Type) :
+    CascadeSpec (pushNetRouterSig NIn NOut SNIn SNOut) where
+  isReplyIn | .fromAdv => false | .fromOuter | .fromSub => true
+  isCallOut | .toAdv => false | .toOuter | .toSub => true
+
+private theorem pushNetRouterComp_cascadeBounded (NIn NOut SNIn SNOut : Type) :
+    (pushNetRouterComp NIn NOut SNIn SNOut).CascadeBounded
+      (netRouterCascadeSpec NIn NOut SNIn SNOut) 0 := by
+  refine ⟨fun _ _ => True, fun _ _ => trivial, ?_⟩
+  rintro _ _ ⟨_ | _ | _, _⟩ _ _ _ hmem
+  · trivial
+  · supp_cases hmem [pushNetRouterComp, PushComponent.stateless, PushComponent.ofPure]
+    trivial
+  · supp_cases hmem [pushNetRouterComp, PushComponent.stateless, PushComponent.ofPure]
+    trivial
+
+variable {PIn POut NIn NOut SubIn SubOut SNIn SNOut SNIn₁ SNOut₁ SNIn₂ SNOut₂ : Type}
+
+/-- Every internal burst of `composeProtoSub ρ σ` exits within `2 * tρ + 5` activations whenever
+`ρ` is `tρ`-cascade-bounded (for arbitrary `σ`). -/
+theorem composeProtoSub_exits (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (σ : PushComponent (pushProtoSig SubIn SubOut SNIn SNOut)) {tρ : ℕ}
+    (hρ : ρ.CascadeBounded (pushHybridCascadeSpec PIn POut NIn NOut SubIn SubOut) tρ) :
+    ∃ Inv : SubCompState (composeProtoSub ρ σ).comp → Prop,
+      (∀ nSub, (∀ i, nSub i ∈ ((composeProtoSub ρ σ).comp i).init.eval.support) → Inv ⟨nSub, ∅⟩) ∧
+      (∀ tok sc, Inv sc → SubExitsWithin (composeProtoSub ρ σ).comp (composeProtoSub ρ σ).wiring
+        Inv (2 * tρ + 5) tok sc) := by
+  let specs : (i : PushHybridNode ⊕ Unit) →
+      CascadeSpec (Sum.elim (pushHybridNodeSig PIn POut NIn NOut SubIn SubOut SNIn SNOut)
+        (fun _ : Unit => pushProtoSig SubIn SubOut SNIn SNOut) i)
+    | .inl .router => netRouterCascadeSpec NIn NOut SNIn SNOut
+    | .inl .hybrid => pushHybridCascadeSpec PIn POut NIn NOut SubIn SubOut
+    | .inr () => leafCascadeSpec _
+  let rank : PushHybridNode ⊕ Unit → ℕ
+    | .inl .router => 2 | .inl .hybrid => 1 | .inr () => 0
+  let budget : PushHybridNode ⊕ Unit → ℕ
+    | .inl .hybrid => tρ | _ => 0
+  have hW : SubReactiveWiring (composeProtoSub ρ σ).wiring specs rank := by
+    rintro ((_ | _) | ⟨⟩) (_ | _ | _) <;>
+      simp [composeProtoSub, SubContext.plugSub, hybridSubCtx, singletonSub, plugCtxDest,
+        plugSubDest, specs, rank, netRouterCascadeSpec, pushHybridCascadeSpec, leafCascadeSpec]
+  have hSum : ∀ r, rankBudget rank budget r = if r = 1 then tρ else 0 := fun r => by
+    unfold rankBudget
+    rw [Fintype.sum_sum_type,
+      Fintype.sum_equiv pushHybridNodeEquivFin2 _ (fun k : Fin 2 =>
+        if rank (.inl (pushHybridNodeEquivFin2.symm k)) = r then
+          budget (.inl (pushHybridNodeEquivFin2.symm k)) else 0)
+        (fun i => by simp only [Equiv.symm_apply_apply]),
+      Fintype.sum_unique (ι := Unit)]
+    simp only [Fin.sum_univ_two, pushHybridNodeEquivFin2, Equiv.coe_fn_symm_mk, rank, budget,
+      PUnit.default_eq_unit, ite_self, zero_add, add_zero, eq_comm]
+  have hF : reactiveBurstFuel rank budget 2 = 2 * tρ + 5 := by
+    simp only [reactiveBurstFuel, hSum, show (0 + 1 : ℕ) = 1 from rfl,
+      show (1 + 1 : ℕ) ≠ 1 by omega, ↓reduceIte]
+    omega
+  rw [← hF]
+  refine subExitsWithin_of_subReactiveWiring _ _ specs rank budget 2
+    (fun i => by rcases i with (_ | _) | ⟨⟩ <;> simp [rank]) (fun i => ?_) hW
+  rcases i with (_ | _) | ⟨⟩
+  · exact pushNetRouterComp_cascadeBounded NIn NOut SNIn SNOut
+  · exact hρ
+  · exact PushComponent.cascadeBounded_leaf σ
+
+/-- Sampling-call budget preservation for `composePush`. -/
+theorem isBounded_composePush (ρ : PushHybridProtocol PIn POut NIn NOut SubIn SubOut) (tρ : ℕ → ℕ)
+    (σ : PushProtocol SubIn SubOut SNIn SNOut) {κ t : ℕ}
+    (hρ : (ρ κ).IsBounded t) (hσ : (σ κ).IsBounded t) :
+    (composePush ρ tρ σ κ).IsBounded ((2 * tρ κ + 5) * t) := by
+  refine (isBounded_collapse (composeProtoSub (ρ κ) (σ κ)) (2 * tρ κ + 5) (t := t) ?_).mono ?_
+  · rintro ((_ | _) | ⟨⟩)
+    · exact (PushComponent.isBounded_ofPure _ _ _).mono (Nat.zero_le t)
+    · exact hρ
+    · exact hσ
+  · have hcard : FinEnum.card (PushHybridNode ⊕ Unit) = 3 := rfl
+    rw [hcard]
+    exact max_le (by nlinarith) le_rfl
+
+/-- `hybridPushSimComp` preserves `CascadeBounded` with zero extra cascade budget. -/
+theorem hybridPushSimComp_cascadeBounded (S : PushComponent (pushAdvSig SNIn₁ SNOut₁ SNIn₂ SNOut₂))
+    {tS : ℕ} (hS : S.CascadeBounded (pushAdvCascadeSpec SNIn₁ SNOut₁ SNIn₂ SNOut₂) tS) :
+    (hybridPushSimComp (NIn := NIn) (NOut := NOut) S).CascadeBounded
+      (pushAdvCascadeSpec (NIn ⊕ SNIn₁) (NOut ⊕ SNOut₁) (NIn ⊕ SNIn₂) (NOut ⊕ SNOut₂)) tS := by
+  obtain ⟨Inv, hInit, hStep⟩ := hS
+  refine ⟨fun k st => ∃ j ≤ k, j ≤ tS ∧ Inv j st.sim, fun st hst => ?_,
+    fun {k st inp out st'} ⟨j, hjk, hjt, hj⟩ hmem => ?_⟩
+  · supp_cases hst [hybridPushSimComp] with ⟨s, hs, rfl⟩
+    exact ⟨tS, le_rfl, le_rfl, hInit s hs⟩
+  · rcases inp with ⟨_ | _, _ | m⟩
+    · supp_cases hmem [hybridPushSimComp]
+      exact ⟨j, hjt, hjt, hj⟩
+    · cases hh : st.halted with
+      | true =>
+        simp only [hybridPushSimComp, hh, ↓reduceIte] at hmem
+        supp_cases hmem
+        exact ⟨j, hjt, hjt, hj⟩
+      | false =>
+        simp only [hybridPushSimComp, hh, Bool.false_eq_true, ↓reduceIte] at hmem
+        supp_cases hmem with ⟨⟨o, s'⟩, ho, heq⟩
+        have hs : Inv tS s' := hStep (inp := ⟨.advQuery, m⟩) hj ho
+        rcases o with (_ | _) | _ | _ <;>
+          cases heq <;>
+          exact ⟨tS, le_rfl, le_rfl, hs⟩
+    · supp_cases hmem [hybridPushSimComp]
+      exact ⟨j, hjt, hjt, hj⟩
+    · cases hh : st.halted with
+      | true =>
+        simp only [hybridPushSimComp, hh, ↓reduceIte] at hmem
+        supp_cases hmem
+        exact ⟨j, hjt, hjt, hj⟩
+      | false =>
+        simp only [hybridPushSimComp, hh, Bool.false_eq_true, ↓reduceIte] at hmem
+        supp_cases hmem with ⟨⟨o, s'⟩, ho, heq⟩
+        have hs := hStep (inp := ⟨.netReply, m⟩) hj ho
+        rcases o with (_ | _) | _ | _ <;> cases heq
+        · exact ⟨tS, le_rfl, le_rfl, hs⟩
+        · obtain ⟨hpos, hs2⟩ : 1 ≤ j ∧ Inv (j - 1) s' := hs
+          exact ⟨by omega, j - 1, by omega, by omega, hs2⟩
+        · exact ⟨tS, le_rfl, le_rfl, hs⟩
+        · exact ⟨tS, le_rfl, le_rfl, hs⟩
+
+/-- `hybridPushSim` preserves `PushAdversary.PolyBounded` with zero budget overhead. -/
+theorem hybridPushSim_polyBounded {S : PushAdversary SNIn₁ SNOut₁ SNIn₂ SNOut₂}
+    {pS : Polynomial ℕ} (hS : S.PolyBounded pS) :
+    (hybridPushSim (NIn := NIn) (NOut := NOut) S).PolyBounded pS := by
+  intro κ
+  obtain ⟨⟨hInit, hHand⟩, hCasc⟩ := hS κ
+  refine ⟨⟨(OracleComp.isCostBounded_map_iff _ _ _).mpr hInit, fun inp st => ?_⟩,
+    hybridPushSimComp_cascadeBounded (S κ) hCasc⟩
+  rcases inp with ⟨_ | _, _ | m⟩ <;> dsimp only [hybridPushSim, hybridPushSimComp]
+  · exact .pure _ _
+  · split_ifs
+    · exact .pure _ _
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (hHand ⟨.advQuery, m⟩ st.sim)
+  · exact .pure _ _
+  · split_ifs
+    · exact .pure _ _
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (hHand ⟨.netReply, m⟩ st.sim)
+
+private theorem hybridAbsorb_router_reply
+    (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (Z : EnvComponent (pushEnvSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut)))
+    (k : ℕ) (inp : PortInput (pushNetRouterSig NIn NOut SNIn SNOut))
+    (hnotAdv : inp.1 ≠ .fromAdv) (ast : AbsorbState (hybridAbsorbCtx ρ Z))
+    {r : Option (EnvOutcome (pushEnvSig SubIn SubOut SNIn SNOut)) ×
+      AbsorbState (hybridAbsorbCtx ρ Z)}
+    (hr : r ∈ ((hybridAbsorbCtx ρ Z).runOuterBurst (k + 1) (.node .router inp) ast).eval.support) :
+    ∃ d ast', ast'.env = ast.env ∧ ast'.outNode .hybrid = ast.outNode .hybrid ∧
+      r ∈ ((hybridAbsorbCtx ρ Z).runOuterBurst k (.env d) ast').eval.support := by
+  by_cases hh : PushHybridNode.router ∈ ast.outHalted
+  · simp only [AmbientContext.runOuterBurst, hh, ↓reduceIte] at hr
+    exact ⟨.resume, ast, rfl, rfl, hr⟩
+  · let ast' : AbsorbState (hybridAbsorbCtx ρ Z) :=
+      { ast with outNode := Function.update ast.outNode .router (ast.outNode .router) }
+    have hne : ast'.outNode .hybrid = ast.outNode .hybrid :=
+      Function.update_of_ne (show PushHybridNode.hybrid ≠ .router by decide)
+        (ast.outNode .router) ast.outNode
+    rcases inp with ⟨_ | _ | _, msg⟩
+    · exact absurd rfl hnotAdv
+    · simp only [AmbientContext.runOuterBurst, hh, ↓reduceIte, hybridAbsorbCtx,
+        pushNetRouterComp, PushComponent.stateless, PushComponent.ofPure, pure_bind] at hr
+      exact ⟨.deliver ⟨.advReply, .inl msg⟩, ast', rfl, hne, hr⟩
+    · simp only [AmbientContext.runOuterBurst, hh, ↓reduceIte, hybridAbsorbCtx,
+        pushNetRouterComp, PushComponent.stateless, PushComponent.ofPure, pure_bind] at hr
+      exact ⟨.deliver ⟨.advReply, .inr msg⟩, ast', rfl, hne, hr⟩
+
+private theorem hybridAbsorb_from_rho
+    (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (Z : EnvComponent (pushEnvSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut)))
+    {tρ k kρ : ℕ} {Invρ : ℕ → ρ.State → Prop}
+    (hSρ : CascadeStep ρ (pushHybridCascadeSpec PIn POut NIn NOut SubIn SubOut) tρ Invρ)
+    (inp : PortInput (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (ast : AbsorbState (hybridAbsorbCtx ρ Z)) (hkρ : kρ ≤ tρ) (hiρ : Invρ kρ (ast.outNode .hybrid))
+    {r : Option (EnvOutcome (pushEnvSig SubIn SubOut SNIn SNOut)) ×
+      AbsorbState (hybridAbsorbCtx ρ Z)}
+    (hr : r ∈ ((hybridAbsorbCtx ρ Z).runOuterBurst (k + 2) (.node .hybrid inp) ast).eval.support) :
+    (∃ sq j, r.1 = some (.emit .partyQuery sq) ∧ r.2.env = ast.env ∧ j ≤ tρ ∧
+      Invρ j (r.2.outNode .hybrid) ∧ (inp.1 = .subReply → 1 ≤ kρ ∧ j = kρ - 1)) ∨
+    (∃ k' d ast' j, k ≤ k' ∧ ast'.env = ast.env ∧ j ≤ tρ ∧ Invρ j (ast'.outNode .hybrid) ∧
+      r ∈ ((hybridAbsorbCtx ρ Z).runOuterBurst k' (.env d) ast').eval.support) := by
+  rw [show k + 2 = (k + 1) + 1 from rfl, AmbientContext.runOuterBurst] at hr
+  by_cases hh : PushHybridNode.hybrid ∈ ast.outHalted
+  · simp only [hh, ↓reduceIte] at hr
+    exact Or.inr ⟨k + 1, .resume, ast, kρ, Nat.le_succ k, rfl, hkρ, hiρ, hr⟩
+  · simp only [hh, ↓reduceIte] at hr
+    supp_cases hr with ⟨⟨out, s'⟩, hhand, hrem⟩
+    have hs := hSρ hiρ hhand
+    let ast' := { ast with outNode := Function.update ast.outNode .hybrid s' }
+    have hu : ast'.outNode .hybrid = s' := Function.update_self .hybrid s' ast.outNode
+    rcases inp with ⟨p, _⟩
+    rcases out with ⟨_ | _ | _, msg⟩ | _ | _
+    · exact Or.inr ⟨k + 1, .deliver ⟨.partyReply, msg⟩, ast', tρ, Nat.le_succ k, rfl, le_rfl,
+        hu.symm ▸ by cases p <;> exact hs, hrem⟩
+    · obtain ⟨d, ast'', he, hn, hr'⟩ :=
+        hybridAbsorb_router_reply ρ Z k ⟨.fromOuter, msg⟩ (fun h => nomatch h) ast' hrem
+      exact Or.inr ⟨k, d, ast'', tρ, le_rfl, he, le_rfl,
+        (hn.trans hu).symm ▸ by cases p <;> exact hs, hr'⟩
+    · supp_cases hrem [hybridAbsorbCtx]
+      cases p with
+      | partyQuery | netQuery =>
+        exact Or.inl ⟨msg, tρ, rfl, rfl, le_rfl, hu.symm ▸ hs, fun h => nomatch h⟩
+      | subReply =>
+        obtain ⟨hpos, hs2⟩ : 1 ≤ kρ ∧ Invρ (kρ - 1) s' := hs
+        exact Or.inl ⟨msg, kρ - 1, rfl, rfl, by omega, hu.symm ▸ hs2, fun _ => ⟨hpos, rfl⟩⟩
+    · exact Or.inr ⟨k + 1, .resume, ast', tρ, Nat.le_succ k, rfl, le_rfl,
+        hu.symm ▸ by cases p <;> exact hs, hrem⟩
+    · exact Or.inr ⟨k + 1, .resume, { ast' with outHalted := insert .hybrid ast.outHalted },
+        tρ, Nat.le_succ k, rfl, le_rfl, hu.symm ▸ by cases p <;> exact hs, hrem⟩
+
+/-- Outer burst-exit certificate and emission budget for `hybridAbsorbCtx ρ Z`. -/
+theorem hybridAbsorbCtx_outerExits_and_emitBounded
+    (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (Z : EnvComponent (pushEnvSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut))) {m tρ : ℕ}
+    (hZ : Z.EmitBounded m)
+    (hρ : ρ.CascadeBounded (pushHybridCascadeSpec PIn POut NIn NOut SubIn SubOut) tρ) :
+    (∃ InvOut, (hybridAbsorbCtx ρ Z).OuterExitsWithin InvOut (4 * m + 3)) ∧
+      ((hybridAbsorbCtx ρ Z).absorbEnv (4 * m + 3)).EmitBounded (m * (tρ + 1) + tρ) := by
+  obtain ⟨InvZ, hInitZ, hStepZ⟩ := hZ
+  obtain ⟨Invρ, hInitρ, hStepρ⟩ := hρ
+  have hSρ : CascadeStep ρ _ tρ Invρ := @hStepρ
+  let ctx := hybridAbsorbCtx ρ Z
+  let P : AbsorbState ctx → Prop := fun ast => ∃ j ≤ tρ, Invρ j (ast.outNode .hybrid)
+  have hRho {k kZ' j : ℕ} (inp) (ast : AbsorbState ctx) (hz : InvZ kZ' ast.env)
+      (hj : j ≤ tρ) (hi : Invρ j (ast.outNode .hybrid)) (hk : kZ' * 4 + 1 ≤ k)
+      (ih : ∀ k'' d'' ast'', kZ' * 4 + 1 ≤ k'' → InvZ kZ' ast''.env → P ast'' →
+        ∀ r ∈ (ctx.runOuterBurst k'' (.env d'') ast'').eval.support, EnvExitPost ctx InvZ P kZ' r)
+      {r} (hr : r ∈ (ctx.runOuterBurst (k + 2) (.node .hybrid inp) ast).eval.support) :
+      EnvExitPost ctx InvZ P (kZ' + 1) r :=
+    (hybridAbsorb_from_rho ρ Z hSρ inp ast hj hi hr).elim
+      (fun ⟨_, j', h1, he, hj', hi', _⟩ => envExitPost_of_emit h1 (he ▸ hz) ⟨j', hj', hi'⟩)
+      (fun ⟨k', d, ast', j', hk', he, hj', hi', hr'⟩ => envExitPost_mono (Nat.le_succ _)
+        (ih k' d ast' (hk.trans hk') (he ▸ hz) ⟨j', hj', hi'⟩ r hr'))
+  have hFromEnv := runOuterBurst_from_env ctx InvZ P 3 hStepZ (fun _ _ h => h)
+    (fun k kZ' p msg ast hz ⟨j, hj, hi⟩ hk ih r hr => by
+      cases p with
+      | partyQuery =>
+        obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 := ⟨k - 2, by omega⟩
+        exact hRho ⟨.partyQuery, msg⟩ ast hz hj hi (by omega) ih hr
+      | advQuery =>
+        obtain ⟨k', rfl⟩ : ∃ k', k = k' + 2 + 1 := ⟨k - 3, by omega⟩
+        have hr' : r ∈ (ctx.runOuterBurst (k' + 2 + 1) (.node .router ⟨.fromAdv, msg⟩)
+            ast).eval.support := hr
+        rw [AmbientContext.runOuterBurst] at hr'
+        by_cases hh : PushHybridNode.router ∈ ast.outHalted
+        · simp only [hh, ↓reduceIte] at hr'
+          exact envExitPost_mono (Nat.le_succ _)
+            (ih (k' + 2) .resume ast (by omega) hz ⟨j, hj, hi⟩ r hr')
+        · let astR := { ast with outNode := Function.update ast.outNode .router () }
+          have hiR : Invρ j (astR.outNode .hybrid) :=
+            inv_update_ne (i := PushHybridNode.router) ast.outNode () (by decide) hi
+          simp only [hh, ↓reduceIte, ctx, hybridAbsorbCtx, pushNetRouterComp,
+            PushComponent.stateless, PushComponent.ofPure, pure_bind] at hr'
+          rcases msg with nq | snq
+          · exact hRho ⟨.netQuery, nq⟩ astR hz hj hiR (by omega) ih hr'
+          · supp_cases hr'
+            exact ⟨kZ', le_rfl, hz, j, hj, hiR⟩)
+  refine outerExits_and_emitBounded_of_potential ctx m tρ (4 * m + 3)
+    (fun kZ kρ ast => InvZ kZ ast.env ∧ Invρ kρ (ast.outNode .hybrid))
+    (fun ast hast => let ⟨he, ho⟩ := mem_support_initAbsorbState ctx hast
+      ⟨hInitZ _ he, hInitρ _ (ho .hybrid)⟩)
+    (fun d ast kZ kρ hm ht ⟨hz, hi⟩ r hr => ?_)
+  rcases d with aux | ⟨_ | _, msg⟩ | _
+  · exact potential_of_envExitPost hm (hFromEnv kZ _ _ ast (by omega) hz ⟨kρ, ht, hi⟩ r hr)
+  · rcases hybridAbsorb_from_rho ρ Z (k := 4 * m + 1) hSρ ⟨.subReply, msg⟩ ast ht hi hr with
+      ⟨_, j', h1, he, hj', hi', hsub⟩ | ⟨k', d', ast', j', hk', he, hj', hi', hr'⟩
+    · obtain ⟨hpos, rfl⟩ := hsub rfl
+      rcases r with ⟨r1, r2⟩
+      cases h1
+      exact ⟨kZ, kρ - 1, hm, hj', ⟨he ▸ hz, hi'⟩, by omega⟩
+    · exact potential_of_envExitPost hm
+        (hFromEnv kZ k' d' ast' (by omega) (he ▸ hz) ⟨j', hj', hi'⟩ r hr')
+  · obtain ⟨d', ast', he, hn, hr'⟩ :=
+      hybridAbsorb_router_reply ρ Z (4 * m + 2) ⟨.fromSub, msg⟩ (fun h => nomatch h) ast hr
+    exact potential_of_envExitPost hm
+      (hFromEnv kZ _ d' ast' (by omega) (he ▸ hz) ⟨kρ, ht, hn ▸ hi⟩ r hr')
+  · exact potential_of_envExitPost hm (hFromEnv kZ _ .resume ast (by omega) hz ⟨kρ, ht, hi⟩ r hr)
+
+/-- Polynomial budget preservation for `absorbPushHybrid`. -/
+theorem absorbPushHybrid_polyBounded {ρ : PushHybridProtocol PIn POut NIn NOut SubIn SubOut}
+    {Z : PushEnvironment PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut)} {pρ pZ : Polynomial ℕ}
+    (hρ : ρ.PolyBounded pρ) (hZ : Z.PolyBounded pZ) :
+    (absorbPushHybrid ρ Z pZ.eval).PolyBounded (pushAbsorbHybridPoly pZ pρ) := by
+  intro κ
+  set m := pZ.eval κ
+  set tρ := pρ.eval κ
+  have hev : (pushAbsorbHybridPoly pZ pρ).eval κ = (4 * m + 3) * (m + tρ) := by
+    simp [pushAbsorbHybridPoly, m, tρ]
+  rw [hev]
+  refine ⟨?_, (hybridAbsorbCtx_outerExits_and_emitBounded (ρ κ) (Z κ) (hZ κ).2 (hρ κ).2).2.mono
+    (by nlinarith)⟩
+  refine (isBounded_absorbEnv (hybridAbsorbCtx (ρ κ) (Z κ)) (4 * m + 3) (t := m + tρ)
+    ((hZ κ).1.mono (Nat.le_add_right _ _)) ?_).mono ?_
+  · rintro (_ | _)
+    · exact (PushComponent.isBounded_ofPure _ _ _).mono (Nat.zero_le _)
+    · exact (hρ κ).1.mono (Nat.le_add_left _ _)
+  · change max ((m + tρ) + 2 * (m + tρ)) ((4 * m + 3) * (m + tρ)) ≤ _
+    exact max_le (by nlinarith) le_rfl
+
+end HybridBudgets
 
 end Cslib.Crypto.Protocols.UC.TypedPush

@@ -13,10 +13,10 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Three-Role Push-Semantics UC Interface and Combinators
 
-This module defines the protocol, adversary, simulator, and environment vocabulary for
-call-bounded statistical UC emulation in the statically typed single-token push runtime
-`Cslib.Crypto.Protocols.UC.TypedPush`, directly reusing `execSystem`, `reactiveGlobalFuel`,
-`SubSystem`, `AmbientContext`, and `SubSystem.runBurst`.
+This module defines the protocol, adversary, simulator, environment, and hybrid-protocol
+vocabulary for call-bounded statistical UC emulation in the statically typed single-token push
+runtime `Cslib.Crypto.Protocols.UC.TypedPush`, directly reusing `execSystem`, `reactiveGlobalFuel`,
+`SubSystem`, `SubContext`, `AmbientContext`, `plugSystem`, `SubSystem.runBurst`, and `ucProtoComp`.
 
 All definitions and theorems are original library infrastructure (independent formulation; no
 claimed correspondence to a cited theorem). They operate strictly in the **statistical,
@@ -25,14 +25,17 @@ wiring and a single subroutine slot (background context: [Canetti2020], §3.1.2,
 closed historical issues `#8377`, `#6043`, and `#10521`). This is **not** Canetti's probabilistic
 polynomial-time interactive Turing machine (PPT ITM) UC model: local computation, state size, and
 message sizes of adversaries, simulators, and environments are unbounded; budgets bound only
-per-activation sampling calls (`IsBounded`), adversary reply-cascade rounds (`CascadeBounded`), and
-environment emissions (`EmitBounded`); there are no cumulative import tokens, dynamic ITI
-creation, or multi-session replacement.
+per-activation sampling calls (`IsBounded`), adversary/hybrid reply-cascade rounds
+(`CascadeBounded`), and environment emissions (`EmitBounded`); there are no cumulative import
+tokens, dynamic ITI creation, or multi-session replacement.
 
 Burst-exit, collapse-coupling, and polynomial-budget certificates live in
-`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Budgets.lean`, and the dummy-adversary
-equivalence and inline separation witnesses live in
-`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Dummy.lean`.
+`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Budgets.lean`, the dummy-adversary
+equivalence and emulation separation witnesses in
+`CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/Dummy.lean`, dummy-adversary
+pull-to-push lifting in `CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose/PullLift.lean`, and
+the push-semantics UC composition theorems, full pull-to-push lifting corollaries, and inline
+composition non-vacuity witness in `CslibFrontier/Crypto/Protocols/UC/TypedPush/UCCompose.lean`.
 
 ## Main definitions
 
@@ -46,11 +49,20 @@ equivalence and inline separation witnesses live in
   `PushEmulatesDummyWithin`, `PushEmulatesDummy`: concrete and asymptotic call-bounded statistical
   push-semantics UC emulation (general and dummy-adversary).
 * `Cslib.Crypto.Protocols.UC.TypedPush.singletonSub`, `SubSystem.collapse`, `pairSub`,
-  `advHoleCtx`: one-node subsystem wrapper, budgeted burst collapse to a single
+  `protoHoleCtx`, `advHoleCtx`: one-node subsystem wrapper, budgeted burst collapse to a single
   `PushComponent`, and three-role subsystem/context adapters.
 * `Cslib.Crypto.Protocols.UC.TypedPush.CompAdvRole`, `compAdvRoleEquivFin2`, `compAdvNodeSig`,
   `compAdvSub`, `compPushSim`, `pushCompSimPoly`, `pushAbsorbAdvPoly`, `advAbsorbCtx`,
   `absorbPushAdv`: black-box simulator composition and adversary absorption.
+* `Cslib.Crypto.Protocols.UC.TypedPush.PushHybridIn`, `PushHybridOut`, `pushHybridSig`,
+  `pushHybridCascadeSpec`, `PushHybridProtocol`, `PushHybridProtocol.PolyBounded`,
+  `PushNetRouterIn`, `PushNetRouterOut`, `pushNetRouterSig`, `pushNetRouterComp`, `PushHybridNode`,
+  `pushHybridNodeEquivFin2`, `pushHybridNodeSig`, `hybridSubCtx`, `composeProtoSub`,
+  `hybridPlugSystem`, `composePush`, `HybridSimState`, `liftHybridSimOutcome`, `hybridPushSimComp`,
+  `hybridPushSim`, `hybridAbsorbCtx`, `absorbPushHybrid`, `pushAbsorbHybridPoly`,
+  `ucPushProtocol`, `pushPullEnvPoly`: hybrid protocols, stateless sum-network router, uncollapsed
+  and collapsed subroutine replacement, hybrid simulator, hybrid-protocol absorption, and pull
+  protocol/environment wrappers.
 
 ## Main results
 
@@ -409,6 +421,24 @@ theorem pairSub_close (P : PushComponent (pushProtoSig PIn POut NIn NOut))
   dsimp only [SubSystem.close, pairSub, execSystem, Wiring.toSubWiring]
   congr 1
 
+/-- Three-role ambient context holding `Z` and `A` around a protocol-role hole. -/
+@[expose] def protoHoleCtx (A : PushComponent (pushAdvSig AIn AOut NIn NOut))
+    (Z : EnvComponent (pushEnvSig PIn POut AIn AOut)) :
+    AmbientContext (pushEnvSig PIn POut AIn AOut)
+      (fun _ : Unit => pushAdvSig AIn AOut NIn NOut)
+      (pushProtoSig PIn POut NIn NOut) where
+  env := Z
+  outComp _ := A
+  fromEnv
+    | .partyQuery => .toSub .partyQuery
+    | .advQuery => .toOuter () .advQuery
+  fromOuter _
+    | .advReply => .toEnv .advReply
+    | .netQuery => .toSub .netQuery
+  fromSub
+    | .partyReply => .toEnv .partyReply
+    | .netReply => .toNode () .netReply
+
 /-- Three-role ambient context holding `Z` and `P` around an adversary-role hole. -/
 @[expose] def advHoleCtx (P : PushComponent (pushProtoSig PIn POut NIn NOut))
     (Z : EnvComponent (pushEnvSig PIn POut AIn AOut)) :
@@ -518,5 +548,265 @@ variable {PIn POut AIn AOut NIn NOut NIn₁ NOut₁ NIn₂ NOut₂ : Type}
   fun κ => (advAbsorbCtx (A κ) (Z κ)).absorbEnv (2 * m κ + 2)
 
 end CompSimDefs
+
+/-! ### Section 4: Hybrid protocols, subroutine plugging, and pull-protocol embedding -/
+
+section HybridDefs
+
+/-- Local input ports of a push-semantics hybrid protocol. -/
+inductive PushHybridIn : Type where
+  /-- Outer party input from the environment. -/
+  | partyQuery
+  /-- Outer network input from the adversary. -/
+  | netQuery
+  /-- Subroutine party output arriving from the subroutine. -/
+  | subReply
+  deriving DecidableEq, Repr
+
+/-- Local output ports of a push-semantics hybrid protocol. -/
+inductive PushHybridOut : Type where
+  /-- Outer party output to the environment. -/
+  | partyReply
+  /-- Outer network output to the adversary. -/
+  | netReply
+  /-- Subroutine party input sent to the subroutine. -/
+  | subQuery
+  deriving DecidableEq, Repr
+
+/-- Port signature of a push-semantics hybrid protocol with outer party interface `(PIn, POut)`,
+own network interface `(NIn, NOut)`, and subroutine party interface `(SubIn, SubOut)`. -/
+abbrev pushHybridSig (PIn POut NIn NOut SubIn SubOut : Type) : PortSig where
+  InPort := PushHybridIn
+  inMsg | .partyQuery => PIn | .netQuery => NIn | .subReply => SubOut
+  OutPort := PushHybridOut
+  outMsg | .partyReply => POut | .netReply => NOut | .subQuery => SubIn
+
+/-- Cascade port classification for a hybrid protocol: `.subReply` is a reply input and `.subQuery`
+is a downward sub-call output. -/
+@[expose] def pushHybridCascadeSpec (PIn POut NIn NOut SubIn SubOut : Type) :
+    CascadeSpec (pushHybridSig PIn POut NIn NOut SubIn SubOut) where
+  isReplyIn | .subReply => true | .partyQuery | .netQuery => false
+  isCallOut | .subQuery => true | .partyReply | .netReply => false
+
+/-- A security-parameter-indexed push-semantics hybrid protocol calling one subroutine on its
+party interface `(SubIn, SubOut)`. -/
+abbrev PushHybridProtocol (PIn POut NIn NOut SubIn SubOut : Type) : Type 1 :=
+  ℕ → PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut)
+
+/-- Local input ports of the stateless sum-network demux/mux router. -/
+inductive PushNetRouterIn : Type where
+  /-- Multiplexed network query from the adversary/environment side. -/
+  | fromAdv
+  /-- Outer-protocol network reply. -/
+  | fromOuter
+  /-- Subroutine-side network reply. -/
+  | fromSub
+  deriving DecidableEq, Repr
+
+/-- Local output ports of the stateless sum-network demux/mux router. -/
+inductive PushNetRouterOut : Type where
+  /-- Multiplexed network reply to the adversary/environment side. -/
+  | toAdv
+  /-- Demultiplexed outer-protocol network query. -/
+  | toOuter
+  /-- Demultiplexed subroutine-side network query. -/
+  | toSub
+  deriving DecidableEq, Repr
+
+/-- Port signature of the stateless sum-network router splitting `NIn ⊕ SNIn` and merging
+`NOut ⊕ SNOut`. -/
+abbrev pushNetRouterSig (NIn NOut SNIn SNOut : Type) : PortSig where
+  InPort := PushNetRouterIn
+  inMsg | .fromAdv => NIn ⊕ SNIn | .fromOuter => NOut | .fromSub => SNOut
+  OutPort := PushNetRouterOut
+  outMsg | .toAdv => NOut ⊕ SNOut | .toOuter => NIn | .toSub => SNIn
+
+/-- Stateless sum-network router keeping `ρ` isolated from the subroutine's network messages and
+keeping subroutine network traffic live even if `ρ` halts. -/
+@[expose] def pushNetRouterComp (NIn NOut SNIn SNOut : Type) :
+    PushComponent (pushNetRouterSig NIn NOut SNIn SNOut) :=
+  PushComponent.stateless fun
+    | ⟨.fromAdv, .inl nq⟩ => .emit .toOuter nq
+    | ⟨.fromAdv, .inr snq⟩ => .emit .toSub snq
+    | ⟨.fromOuter, nr⟩ => .emit .toAdv (.inl nr)
+    | ⟨.fromSub, snr⟩ => .emit .toAdv (.inr snr)
+
+/-- Local node index of the hybrid wrapper layer (`hybridSubCtx` and `hybridAbsorbCtx`). -/
+inductive PushHybridNode : Type where
+  /-- Stateless sum-network router. -/
+  | router
+  /-- The hybrid protocol component `ρ`. -/
+  | hybrid
+  deriving DecidableEq, Repr
+
+/-- Explicit equivalence between `PushHybridNode` and `Fin 2`. -/
+@[expose] def pushHybridNodeEquivFin2 : PushHybridNode ≃ Fin 2 where
+  toFun | .router => 0 | .hybrid => 1
+  invFun | ⟨0, _⟩ => .router | ⟨1, _⟩ => .hybrid
+  left_inv r := by cases r <;> rfl
+  right_inv i := by fin_cases i <;> rfl
+
+instance : FinEnum PushHybridNode where
+  card := 2
+  equiv := pushHybridNodeEquivFin2
+  decEq := inferInstance
+
+/-- Node signature of the hybrid wrapper layer. -/
+abbrev pushHybridNodeSig (PIn POut NIn NOut SubIn SubOut SNIn SNOut : Type) :
+    PushHybridNode → PortSig
+  | .router => pushNetRouterSig NIn NOut SNIn SNOut
+  | .hybrid => pushHybridSig PIn POut NIn NOut SubIn SubOut
+
+variable {PIn POut AIn AOut NIn NOut SubIn SubOut SNIn SNOut SNIn₁ SNOut₁ SNIn₂ SNOut₂ : Type}
+
+/-- Polynomial sampling-call and subroutine-cascade budget for a `PushHybridProtocol`. -/
+@[expose] def PushHybridProtocol.PolyBounded
+    (ρ : PushHybridProtocol PIn POut NIn NOut SubIn SubOut) (p : Polynomial ℕ) : Prop :=
+  ∀ κ, (ρ κ).IsBounded (p.eval κ) ∧
+    (ρ κ).CascadeBounded (pushHybridCascadeSpec PIn POut NIn NOut SubIn SubOut) (p.eval κ)
+
+/-- Middle `SubContext` wrapping a hybrid protocol component `ρ` and `pushNetRouterComp` around a
+subroutine protocol hole `pushProtoSig SubIn SubOut SNIn SNOut`. -/
+@[expose] def hybridSubCtx (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (SNIn SNOut : Type) :
+    SubContext (pushProtoSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut))
+      (pushHybridNodeSig PIn POut NIn NOut SubIn SubOut SNIn SNOut)
+      (pushProtoSig SubIn SubOut SNIn SNOut) where
+  comp | .router => pushNetRouterComp NIn NOut SNIn SNOut | .hybrid => ρ
+  entry
+    | .partyQuery => .toOuter .hybrid .partyQuery
+    | .netQuery => .toOuter .router .fromAdv
+  fromNode
+    | .router, .toAdv => .toEnv .netReply
+    | .router, .toOuter => .toOuter .hybrid .netQuery
+    | .router, .toSub => .toSub .netQuery
+    | .hybrid, .partyReply => .toEnv .partyReply
+    | .hybrid, .netReply => .toOuter .router .fromOuter
+    | .hybrid, .subQuery => .toSub .partyQuery
+  fromSub
+    | .partyReply => .toNode .hybrid .subReply
+    | .netReply => .toNode .router .fromSub
+
+/-- Uncollapsed composed protocol `SubSystem` obtained by plugging `singletonSub σ` into
+`hybridSubCtx ρ`. -/
+@[expose] def composeProtoSub (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (σ : PushComponent (pushProtoSig SubIn SubOut SNIn SNOut)) :
+    SubSystem (pushProtoSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut))
+      (Sum.elim (pushHybridNodeSig PIn POut NIn NOut SubIn SubOut SNIn SNOut)
+        (fun _ : Unit => pushProtoSig SubIn SubOut SNIn SNOut)) :=
+  (hybridSubCtx ρ SNIn SNOut).plugSub (singletonSub σ)
+
+/-- Uncollapsed `plugSystem` executing hybrid protocol `ρ` with plugged subroutine `σ`, adversary
+`A`, and environment `Z` as separate live nodes. -/
+@[expose] def hybridPlugSystem (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (σ : PushComponent (pushProtoSig SubIn SubOut SNIn SNOut))
+    (A : PushComponent (pushAdvSig AIn AOut (NIn ⊕ SNIn) (NOut ⊕ SNOut)))
+    (Z : EnvComponent (pushEnvSig PIn POut AIn AOut)) :
+    TypedSystem (pushEnvSig PIn POut AIn AOut)
+      (Sum.elim (fun _ : Unit => pushAdvSig AIn AOut (NIn ⊕ SNIn) (NOut ⊕ SNOut))
+        (Sum.elim (pushHybridNodeSig PIn POut NIn NOut SubIn SubOut SNIn SNOut)
+          (fun _ : Unit => pushProtoSig SubIn SubOut SNIn SNOut))) :=
+  plugSystem (protoHoleCtx A Z) (composeProtoSub ρ σ)
+
+/-- Subroutine replacement `ρ^σ` as a `PushProtocol`, collapsing each internal burst of
+`composeProtoSub (ρ κ) (σ κ)` at budget `2 * tρ κ + 5` (exact with zero truncation whenever `ρ κ`
+is `tρ κ`-cascade-bounded). -/
+@[expose] def composePush (ρ : PushHybridProtocol PIn POut NIn NOut SubIn SubOut) (tρ : ℕ → ℕ)
+    (σ : PushProtocol SubIn SubOut SNIn SNOut) :
+    PushProtocol PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut) :=
+  fun κ => (composeProtoSub (ρ κ) (σ κ)).collapse (2 * tρ κ + 5)
+
+/-- Private state of `hybridPushSimComp`: the wrapped subroutine simulator's state together with a
+flag recording whether the subroutine simulator has halted, so outer-network forwarding stays live
+even after the subroutine simulator halts. -/
+structure HybridSimState (S : Type) : Type where
+  /-- Private state of the wrapped subroutine simulator. -/
+  sim : S
+  /-- Whether the wrapped subroutine simulator has halted. -/
+  halted : Bool
+
+/-- Lift a subroutine simulator outcome into `hybridPushSimComp`'s sum-network outcome, converting
+`.halt` into `.yield` with `halted := true`. -/
+@[expose] def liftHybridSimOutcome {St : Type} :
+    PushOutcome (pushAdvSig SNIn₁ SNOut₁ SNIn₂ SNOut₂) × St →
+      PushOutcome (pushAdvSig (NIn ⊕ SNIn₁) (NOut ⊕ SNOut₁) (NIn ⊕ SNIn₂) (NOut ⊕ SNOut₂)) ×
+        HybridSimState St
+  | (.emit .advReply r, s') => (.emit .advReply (.inr r), ⟨s', false⟩)
+  | (.emit .netQuery q, s') => (.emit .netQuery (.inr q), ⟨s', false⟩)
+  | (.yield, s') => (.yield, ⟨s', false⟩)
+  | (.halt, s') => (.yield, ⟨s', true⟩)
+
+/-- Lift a subroutine simulator `S` to the composed network interface `NIn ⊕ SNIn` / `NOut ⊕ SNOut`
+by forwarding outer-protocol (`.inl`) traffic verbatim and delegating subroutine (`.inr`) traffic
+to `S` while `S` has not halted. -/
+@[expose] def hybridPushSimComp (S : PushComponent (pushAdvSig SNIn₁ SNOut₁ SNIn₂ SNOut₂)) :
+    PushComponent (pushAdvSig (NIn ⊕ SNIn₁) (NOut ⊕ SNOut₁) (NIn ⊕ SNIn₂) (NOut ⊕ SNOut₂)) where
+  State := HybridSimState S.State
+  init := (fun s => ⟨s, false⟩) <$> S.init
+  handle inp st := match inp with
+    | ⟨.advQuery, .inl nq⟩ => pure (.emit .netQuery (.inl nq), st)
+    | ⟨.netReply, .inl nr⟩ => pure (.emit .advReply (.inl nr), st)
+    | ⟨.advQuery, .inr snq⟩ =>
+      if st.halted then pure (.yield, st)
+      else liftHybridSimOutcome <$> S.handle ⟨.advQuery, snq⟩ st.sim
+    | ⟨.netReply, .inr snr⟩ =>
+      if st.halted then pure (.yield, st)
+      else liftHybridSimOutcome <$> S.handle ⟨.netReply, snr⟩ st.sim
+
+/-- Security-parameter-indexed `hybridPushSimComp`. -/
+@[expose] def hybridPushSim (S : PushAdversary SNIn₁ SNOut₁ SNIn₂ SNOut₂) :
+    PushAdversary (NIn ⊕ SNIn₁) (NOut ⊕ SNOut₁) (NIn ⊕ SNIn₂) (NOut ⊕ SNOut₂) :=
+  fun κ => hybridPushSimComp (S κ)
+
+/-- Ambient context placing `Z`, `pushNetRouterComp`, and `ρ` around a subroutine `pairSub` hole
+of interface `(pushEnvSig SubIn SubOut SNIn SNOut).dual`. -/
+@[expose] def hybridAbsorbCtx (ρ : PushComponent (pushHybridSig PIn POut NIn NOut SubIn SubOut))
+    (Z : EnvComponent (pushEnvSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut))) :
+    AmbientContext (pushEnvSig PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut))
+      (pushHybridNodeSig PIn POut NIn NOut SubIn SubOut SNIn SNOut)
+      (pushEnvSig SubIn SubOut SNIn SNOut).dual where
+  env := Z
+  outComp | .router => pushNetRouterComp NIn NOut SNIn SNOut | .hybrid => ρ
+  fromEnv
+    | .partyQuery => .toOuter .hybrid .partyQuery
+    | .advQuery => .toOuter .router .fromAdv
+  fromOuter
+    | .router, .toAdv => .toEnv .advReply
+    | .router, .toOuter => .toOuter .hybrid .netQuery
+    | .router, .toSub => .toSub .advQuery
+    | .hybrid, .partyReply => .toEnv .partyReply
+    | .hybrid, .netReply => .toOuter .router .fromOuter
+    | .hybrid, .subQuery => .toSub .partyQuery
+  fromSub
+    | .partyReply => .toNode .hybrid .subReply
+    | .advReply => .toNode .router .fromSub
+
+/-- Absorb hybrid protocol `ρ` (and its stateless network router) into environment `Z` with outer
+burst budget `4 * m κ + 3`. -/
+@[expose] def absorbPushHybrid (ρ : PushHybridProtocol PIn POut NIn NOut SubIn SubOut)
+    (Z : PushEnvironment PIn POut (NIn ⊕ SNIn) (NOut ⊕ SNOut)) (m : ℕ → ℕ) :
+    PushEnvironment SubIn SubOut SNIn SNOut :=
+  fun κ => (hybridAbsorbCtx (ρ κ) (Z κ)).absorbEnv (4 * m κ + 3)
+
+/-- Absorbed-environment budget polynomial `(4 * pZ + 3) * (pZ + pρ)` for `absorbPushHybrid`. -/
+@[expose] noncomputable def pushAbsorbHybridPoly (pZ pρ : Polynomial ℕ) : Polynomial ℕ :=
+  (4 * pZ + 3) * (pZ + pρ)
+
+
+/-- Embed a pull-model `UC.Protocol` at a fixed static corruption set `C` as a `PushProtocol` via
+`ucProtoComp` (so `pushExec (ucPushProtocol π C)` on embedded `ucAdvComp` and `ucEnvComp` is
+definitionally `exec (ucTypedPushSystem π A C Z κ)`). -/
+@[expose] def ucPushProtocol {n : ℕ} {In Out NetQ NetR : Type}
+    (π : UC.Protocol n In Out NetQ NetR) (C : Finset (Fin n)) :
+    PushProtocol (Fin n × In) (Option Out) (UC.RoutedNetQ n In NetQ) (UC.RoutedNetR Out NetR) :=
+  fun κ => ucProtoComp π κ C
+
+/-- Total pull-environment call-budget polynomial `pZ * (pZ + 3)` when converting a `pZ`-bounded
+native `PushEnvironment` into a pull-model `UC.Environment` (`1` init plus `pZ + 1` activations of
+`pZ` sampling calls each, plus `pZ` external queries). -/
+@[expose] noncomputable def pushPullEnvPoly (pZ : Polynomial ℕ) : Polynomial ℕ :=
+  pZ * (pZ + 3)
+
+end HybridDefs
 
 end Cslib.Crypto.Protocols.UC.TypedPush
