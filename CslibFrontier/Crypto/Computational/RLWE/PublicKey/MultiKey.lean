@@ -88,7 +88,7 @@ connect them to `PublicKey.Family.eval_keyGen` and `mkFreshEncrypt` through `eva
 `isPPTOn_mkKeyGen`, `mkEncrypt_of_length_ne`, `mkEncrypt_eq`, and `isPPTOn_mkEncrypt`. Decryption
 theorems are stated at the polynomial level for `mkFreshEncrypt`.
 
-Headline results are registered in `CslibFrontierResults/Entries/MultiKeyRLWE.lean`.
+Headline results are registered in `CslibFrontierResults.Entries.MultiKeyRLWE`.
 
 ## Main definitions
 

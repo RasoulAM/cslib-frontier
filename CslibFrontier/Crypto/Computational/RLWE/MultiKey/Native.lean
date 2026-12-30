@@ -65,7 +65,7 @@ modules.
 `CslibFrontier/Crypto/Computational/RLWE/PublicKey/MultiKey.lean` consumes this module (sharing
 `MKCtResidues` / `encMKCtResidues` and composing the operations, exact equivalences, and
 polynomial-time witnesses in `mkBGVEvalPipelineResidues`), with headline results registered in
-`CslibFrontierResults/Entries/MultiKeyRLWE.lean`.
+`CslibFrontierResults.Entries.MultiKeyRLWE`.
 
 ## Main definitions
 
