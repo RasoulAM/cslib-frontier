@@ -14,7 +14,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Int.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Computational.RLWE.BSGS.Native
-import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -166,22 +165,12 @@ private theorem foldl_ctAddResidues_eq {d q : ℕ} [NeZero q]
         (polyResidues m.coeffs, polyResidues b.coeffs) =
       (polyResidues (m + (l.map Prod.fst).sum).coeffs,
        polyResidues (b + (l.map Prod.snd).sum).coeffs) := by
-  have aux (xs : List (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d))
-      (am ab : Negacyclic (ZMod q) d) :
-      (xs.map fun p => (polyResidues p.1.coeffs, polyResidues p.2.coeffs)).foldl (ctAddResidues q)
-          (polyResidues am.coeffs, polyResidues ab.coeffs) =
-        (((xs.map Prod.fst).map fun p => polyResidues p.coeffs).foldl (addResidues q)
-            (polyResidues am.coeffs),
-         ((xs.map Prod.snd).map fun p => polyResidues p.coeffs).foldl (addResidues q)
-            (polyResidues ab.coeffs)) := by
-    induction xs generalizing am ab with
-    | nil => simp
-    | cons p xs ih =>
-      simp only [List.map_cons, List.foldl_cons, ctAddResidues, addResidues_polyResidues,
-        ← Negacyclic.coeffs_add]
-      exact ih (am + p.1) (ab + p.2)
-  rw [aux, foldl_addResidues_eq _ (fun _ _ => NeZero.pos q),
-    foldl_addResidues_eq _ (fun _ _ => NeZero.pos q)]
+  induction l generalizing m b with
+  | nil => simp
+  | cons p l ih =>
+    simp only [List.map_cons, List.foldl_cons, ctAddResidues, addResidues_polyResidues,
+      ← Negacyclic.coeffs_add, List.sum_cons, ← add_assoc]
+    exact ih (m + p.1) (b + p.2)
 
 private theorem approxKS_foldl_eq {d q ℓ : ℕ} [NeZero q] (hq : d ≠ 0 → 0 < q) (hd : d ≠ 0)
     (hℓ : ℓ ≠ 0) (b : ℕ) (mulRes : List ℤ → List ℤ → List ℤ)
@@ -618,43 +607,16 @@ theorem computableInPolyTime_approxPBSResidues {α : Type} {enc : α ↪ List Bo
 
 /-! ### 4. Concrete Witnesses and Guard Separations -/
 
-private def witExactMulRes (xs ys : List ℤ) : List ℤ :=
-  (List.range 4).map fun i =>
-    ((List.range 4).map fun j =>
-      let k := if j ≤ i then i - j else 4 + i - j
-      let s : ℤ := if j ≤ i then 1 else -1
-      s * xs.getD j 0 * ys.getD k 0).sum
-
 private def witTruncMulRes (xs ys : List ℤ) : List ℤ :=
-  (witExactMulRes xs ys).map fun c => c / 2
+  (negacyclicMulIntResidues 4 xs ys).map fun c => c / 2
 
 private def witTruncMul (x y : Negacyclic ℤ 4) : Negacyclic ℤ 4 :=
   Negacyclic.ofCoeffs fun i => (x * y).coeffs i / 2
 
-private theorem witExactMulRes_eq (x y : Negacyclic ℤ 4) :
-    witExactMulRes (List.ofFn x.coeffs) (List.ofFn y.coeffs) = List.ofFn (x * y).coeffs := by
-  refine List.ext_getElem (by simp [witExactMulRes]) fun i hi _ => ?_
-  have hi4 : i < 4 := by simpa [witExactMulRes] using hi
-  simp only [witExactMulRes, List.getElem_map, List.getElem_range, List.getElem_ofFn]
-  rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct, ← List.sum_ofFn]
-  refine congrArg List.sum (List.ext_getElem (by simp) fun j hj _ => ?_)
-  have hj4 : j < 4 := by simpa using hj
-  by_cases hji : j ≤ i
-  · have hsub : i - j < 4 := by omega
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hji, ↓reduceIte,
-      ↓reduceDIte, List.getD_ofFn_of_lt _ hj4, List.getD_ofFn_of_lt _ hsub, rotMatrix,
-      Matrix.of_apply]
-    ring
-  · have hsub : 4 + i - j < 4 := by omega
-    simp only [List.getElem_map, List.getElem_range, List.getElem_ofFn, hji, ↓reduceIte,
-      ↓reduceDIte, List.getD_ofFn_of_lt _ hj4, List.getD_ofFn_of_lt _ hsub, rotMatrix,
-      Matrix.of_apply]
-    ring
-
 private theorem witTruncMulRes_eq (x y : Negacyclic ℤ 4) :
     witTruncMulRes (List.ofFn x.coeffs) (List.ofFn y.coeffs) =
       List.ofFn (witTruncMul x y).coeffs := by
-  rw [witTruncMulRes, witExactMulRes_eq, List.map_ofFn]
+  rw [witTruncMulRes, negacyclicMulIntResidues_ofFn, List.map_ofFn]
   rfl
 
 private def witPoly4 (a b c d : ℕ) : Negacyclic (ZMod 17) 4 :=
@@ -687,50 +649,55 @@ private def witA4 : Fin 2 → ZMod (2 * 4) := ![3, 5]
 private def witB4 : ZMod (2 * 4) := 2
 
 private example :
-    approxKeySwitchResidues 4 17 2 2 witExactMulRes (kskResidues witKSK4) (ctResidues witCt4) =
+    approxKeySwitchResidues 4 17 2 2 (negacyclicMulIntResidues 4)
+        (kskResidues witKSK4) (ctResidues witCt4) =
         ([4, 12, 5, 3], [14, 6, 0, 11]) ∧
-      approxRgswExtProdResidues 4 17 2 2 witExactMulRes (rgswResidues witRGSW4)
+      approxRgswExtProdResidues 4 17 2 2 (negacyclicMulIntResidues 4) (rgswResidues witRGSW4)
           (ctResidues witCt4) =
         ([9, 4, 2, 14], [6, 12, 10, 0]) ∧
-      approxRgswCMuxResidues 4 17 2 2 witExactMulRes (rgswResidues witRGSW4)
+      approxRgswCMuxResidues 4 17 2 2 (negacyclicMulIntResidues 4) (rgswResidues witRGSW4)
           (ctResidues witCt4) (ctResidues witCt4') =
         ([15, 14, 7, 6], [4, 13, 13, 11]) ∧
-      approxBlindRotateResidues 4 17 2 2 witExactMulRes (bkResidues witBK4)
+      approxBlindRotateResidues 4 17 2 2 (negacyclicMulIntResidues 4) (bkResidues witBK4)
           (polyResidues witA4) witB4.val (polyResidues (testPoly witF4).coeffs) =
         ([9, 16, 11, 9], [9, 1, 10, 16]) ∧
-      approxPBSResidues 4 17 2 2 2 2 witExactMulRes (bkResidues witBK4)
+      approxPBSResidues 4 17 2 2 2 2 (negacyclicMulIntResidues 4) (bkResidues witBK4)
           (lweKSKResidues witLWEKSK4) (polyResidues (testPoly witF4).coeffs)
           (lweCtResidues witLWECt4) =
         ([6, 9], 13) := by
   decide
 
 private example :
-    approxKeySwitchResidues 4 17 2 2 witExactMulRes (kskResidues witKSK4) (ctResidues witCt4) =
+    approxKeySwitchResidues 4 17 2 2 (negacyclicMulIntResidues 4)
+        (kskResidues witKSK4) (ctResidues witCt4) =
         ctResidues (approxKeySwitch 2 2 (· * ·) witKSK4 witCt4) ∧
-      approxRgswExtProdResidues 4 17 2 2 witExactMulRes
+      approxRgswExtProdResidues 4 17 2 2 (negacyclicMulIntResidues 4)
           (rgswResidues witRGSW4) (ctResidues witCt4) =
         ctResidues (approxRgswExtProd 2 2 (· * ·) witRGSW4 witCt4) ∧
-      approxRgswCMuxResidues 4 17 2 2 witExactMulRes (rgswResidues witRGSW4)
+      approxRgswCMuxResidues 4 17 2 2 (negacyclicMulIntResidues 4) (rgswResidues witRGSW4)
           (ctResidues witCt4) (ctResidues witCt4') =
         ctResidues (approxRgswCMux 2 2 (· * ·) witRGSW4 witCt4 witCt4') ∧
-      approxBlindRotateResidues 4 17 2 2 witExactMulRes (bkResidues witBK4)
+      approxBlindRotateResidues 4 17 2 2 (negacyclicMulIntResidues 4) (bkResidues witBK4)
           (polyResidues witA4) witB4.val (polyResidues (testPoly witF4).coeffs) =
         ctResidues (approxBlindRotate 2 (· * ·) witBK4 witA4 witB4 (testPoly witF4)) ∧
-      approxPBSResidues 4 17 2 2 2 2 witExactMulRes (bkResidues witBK4)
+      approxPBSResidues 4 17 2 2 2 2 (negacyclicMulIntResidues 4) (bkResidues witBK4)
           (lweKSKResidues witLWEKSK4) (polyResidues (testPoly witF4).coeffs)
           (lweCtResidues witLWECt4) =
         lweCtResidues (approxPBS 2 2 (· * ·) witBK4 witLWEKSK4 witF4 witLWECt4) ∧
-      approxPBSResidues 4 17 2 2 2 2 witExactMulRes (bkResidues witBK4)
+      approxPBSResidues 4 17 2 2 2 2 (negacyclicMulIntResidues 4) (bkResidues witBK4)
           (lweKSKResidues witLWEKSK4) (polyResidues (testPoly witF4).coeffs)
           (lweCtResidues witLWECt4) =
         pbsResidues 4 17 2 2 2 2 (bkResidues witBK4) (lweKSKResidues witLWEKSK4)
           (polyResidues (testPoly witF4).coeffs) (lweCtResidues witLWECt4) := by
   have hq : 4 ≠ 0 → 0 < 17 := fun _ => by decide
-  refine ⟨approxKeySwitchResidues_eq hq 2 _ _ (fun _ _ => witExactMulRes_eq) _ _,
-    approxRgswExtProdResidues_eq (fun h _ => hq h) 2 _ _ (fun _ _ => witExactMulRes_eq) _ _,
-    approxRgswCMuxResidues_eq (fun h _ => hq h) 2 _ _ (fun _ _ => witExactMulRes_eq) _ _ _,
-    approxBlindRotateResidues_eq hq 2 _ _ (fun _ _ _ => witExactMulRes_eq) _ _ _ _,
-    approxPBSResidues_eq (by decide) 2 2 _ _ (fun _ _ => witExactMulRes_eq) _ _ _ _, ?_⟩
+  have hmul : ∀ x y : Negacyclic ℤ 4,
+      negacyclicMulIntResidues 4 (List.ofFn x.coeffs) (List.ofFn y.coeffs) =
+        List.ofFn (x * y).coeffs := fun x y => negacyclicMulIntResidues_ofFn x.coeffs y.coeffs
+  refine ⟨approxKeySwitchResidues_eq hq 2 _ _ (fun _ _ => hmul) _ _,
+    approxRgswExtProdResidues_eq (fun h _ => hq h) 2 _ _ (fun _ _ => hmul) _ _,
+    approxRgswCMuxResidues_eq (fun h _ => hq h) 2 _ _ (fun _ _ => hmul) _ _ _,
+    approxBlindRotateResidues_eq hq 2 _ _ (fun _ _ _ => hmul) _ _ _ _,
+    approxPBSResidues_eq (by decide) 2 2 _ _ (fun _ _ => hmul) _ _ _ _, ?_⟩
   decide
 
 private example :
@@ -805,10 +772,10 @@ private example :
           (ctResidues (⟨0, 1⟩ : Ciphertext 1 0)) (ctResidues (⟨1, 0⟩ : Ciphertext 1 0)) =
         ctResidues (approxRgswCMux 0 0 (· * ·) ⟨Fin.elim0, Fin.elim0⟩
           (⟨0, 1⟩ : Ciphertext 1 0) (⟨1, 0⟩ : Ciphertext 1 0)) ∧
-      approxKeySwitchResidues 4 17 2 0 witExactMulRes
+      approxKeySwitchResidues 4 17 2 0 (negacyclicMulIntResidues 4)
           (kskResidues (⟨Fin.elim0⟩ : KeySwitchKey 4 17 0)) (ctResidues witCt4) =
         ctResidues (approxKeySwitch 2 0 (· * ·) ⟨Fin.elim0⟩ witCt4) ∧
-      approxPBSResidues 4 17 2 2 0 0 witExactMulRes
+      approxPBSResidues 4 17 2 2 0 0 (negacyclicMulIntResidues 4)
           (bkResidues (Fin.elim0 : Fin 0 → RGSWCiphertext 4 17 0))
           (lweKSKResidues (⟨fun _ => Fin.elim0⟩ : LWEKeySwitchKey 4 0 17 0))
           (polyResidues (testPoly witF4).coeffs)
