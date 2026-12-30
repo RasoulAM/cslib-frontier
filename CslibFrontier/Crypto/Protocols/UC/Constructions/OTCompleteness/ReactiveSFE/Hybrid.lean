@@ -50,8 +50,9 @@ remain separate steps under `#1212`, `#5285`, and `#10521`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.isQueryBounded_reactiveSFEHybridHandle`: per-activation call-budget
-  bound (all `n`).
+* `Cslib.Crypto.Protocols.UC.isQueryBounded_reactiveSFEHybridHandle`,
+  `Cslib.Crypto.Protocols.UC.reactiveSFEHybridBudget_le`: per-activation call-budget bound and
+  capacity upper bound (all `n`).
 * `Cslib.Crypto.Protocols.UC.eval_exec_reactiveSFEProtocol_eq_fAuthGMW`: exact `fAuthGMWWord` ↔
   `fAuthGMW` execution equality (all `n`).
 * `Cslib.Crypto.Protocols.UC.reactiveSFEHybrid_isPPT`,
@@ -166,6 +167,21 @@ theorem isQueryBounded_reactiveSFEHybridHandle (n : ℕ) (cfg : ReactiveSFEParam
       omega
     · exact .pure _ _
   · exact .pure _ _
+
+/-- Upper bound relating `reactiveSFEHybridBudget` to `reactiveSFECap` for every `n : ℕ`
+(including `n = 0` and `cfg.maxRounds κ = 0`). -/
+theorem reactiveSFEHybridBudget_le (n : ℕ) (cfg : ReactiveSFEParams)
+    (C : ReactiveSFECircuitFamily n cfg) (κ : ℕ) :
+    reactiveSFEHybridBudget n cfg C κ ≤ 2 * reactiveSFECap n cfg C κ + n := by
+  dsimp only [reactiveSFEHybridBudget, reactiveSFECap]
+  split_ifs with hR
+  · exact Nat.zero_le _
+  · have h1 : reactiveSFECodeStride n (cfg.wState κ) (cfg.wIn κ) (C κ).code ≤
+        cfg.maxRounds κ * reactiveSFECodeStride n (cfg.wState κ) (cfg.wIn κ) (C κ).code :=
+      Nat.le_mul_of_pos_left _ (Nat.pos_of_ne_zero hR)
+    have h2 := reactiveSFECodeStride_eq (C κ)
+    rw [Nat.mul_add, Nat.mul_one]
+    omega
 
 /-- Replacing `fAuthGMWWord` with `fAuthGMW` inside `reactiveSFEProtocol` preserves the exact
 `ProbComp.eval` execution distribution for every `n : ℕ` (including `n = 0`), adversary, corruption

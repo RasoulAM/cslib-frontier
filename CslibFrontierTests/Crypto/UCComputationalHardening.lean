@@ -15,6 +15,7 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfBC
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfHCom2ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.OfBitOT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.OfDolevStrongBitOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.SimPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.ReactiveSFE.SimStep
 import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.PolyTime
@@ -121,6 +122,11 @@ Strict private `module` client (0 public declarations) exercising:
     `IsPPT` execution, `n = 0` / `n = 1` / `maxRounds = 0` / `wState = 0` / `Finset.univ` / `{0}`
     vs. `{1}` call-budget boundaries, and `#10521` echo-doubling separations for both composed
     simulators.
+    Also covers `ReactiveSFE.OfDolevStrongBitOT`: `rsfeGrowFamily` + `rsfeProbeEnv` across all
+    three profiles (`Source`, `CallSource`, `ExecCutSource`) with call-budget sharpness, `n = 3,
+    t = 1` non-downward-closed `{1}` vs. above-threshold `{0, 1}` rejection, concrete `(0, 1)` error
+    witness, `n = 0` / `n = 1` exact boundaries, broken-protocol refutation against `fReactiveSFE`,
+    and `#10521` downward-closed `Source` vs. `ExecCutSource` echo-doubling separation.
 -/
 
 set_option linter.privateModule false
@@ -3494,6 +3500,7 @@ end GMW2PCExecCut
 section ReactiveSFE
 
 open Cslib.Circuits
+open scoped NNReal
 
 /-- Fixed-width, growing-round 2-party reactive SFE schedule (`maxRounds κ = κ + 2`). -/
 private def rsfeLatchCfg : ReactiveSFEParams where
@@ -4666,6 +4673,408 @@ private example (Cset : Finset (Fin 2)) :
     reactiveSFEOfBitOT_concreteWitness_of_syncBarrier 2 rsfeLatchFamily rsfeLinRounds_poly h1 h1
       (.const rsfeLatchCircuit.code) rsfeLatchCircuit_eval msgPort hA,
     fun h => hnoS h.2.1, fun h => hnoS (hw.carry Cset feedbackEnv h).2.1⟩
+
+/-! #### Broadcast-free reactive SFE over Dolev-Strong and bit OT (`OfDolevStrongBitOT`) -/
+
+private theorem rsfeProbeEnv_ds_cost :
+    HasPolyRequestCost (reactiveSFEPartyPort 2) (reactiveSFEOfDolevStrongBitOTRealNetPort 2)
+      rsfeProbeEnv := by
+  let cost := (WordInterface.exec (reactiveSFEPartyPort 2)
+    (reactiveSFEOfDolevStrongBitOTRealNetPort 2)).requestCost
+  exact ⟨fun _ => (0 + cost (.inr (.inl (0, .query 0)))) + cost (.inr (.inl (0, .input 0 [true]))),
+    .const _, fun _ _ => .liftBind _ _ _ fun _ => .liftBind _ _ 0 fun _ => .pure _ 0⟩
+
+private def rsfeGrowF (p : ℕ × List Bool) : List Bool :=
+  Complexity.evalCircuitOutputs (rsfeGrowFamily p.1).code p.2
+
+/-- Querying environment `rsfeProbeEnv` across growing `rsfeGrowFamily` at `n = 2, t = 1` and
+non-downward-closed `Cset = {1}` across all three profiles (`Source`, `CallSource`,
+`ExecCutSource`): `Source` admits `rsfeProbeEnv`, `CallSource` separates `q = 2` from `q = 1`
+(while downward-closed `{0}` passes at `q = 0`), and `ExecCutSource` accepts `rsfeProbeEnv`. -/
+private example :
+    let np := reactiveSFEOfDolevStrongBitOTRealNetPort 2
+    let D : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)
+      _ _ := dummyAdversary 2 _ _
+    (reactiveSFEOfDolevStrongBitOTSource 2 1 np).Tests (reactiveSFEPartyPort 2) np D {1}
+      rsfeProbeEnv ∧
+    (reactiveSFEOfDolevStrongBitOTCallSource 2 1 np).tester 0 0 D {0} rsfeProbeEnv
+      (fun _ => pure []) ∧
+    (reactiveSFEOfDolevStrongBitOTCallSource 2 1 np).tester 60 2 D {1} rsfeProbeEnv
+      bitOTUnaryDraw ∧
+    ¬ (reactiveSFEOfDolevStrongBitOTCallSource 2 1 np).tester 60 1 D {1} rsfeProbeEnv
+      bitOTUnaryDraw ∧
+    (reactiveSFEOfDolevStrongBitOTExecCutSource 2 1 np).Tests (reactiveSFEPartyPort 2) np D {1}
+      rsfeProbeEnv := by
+  intro np D
+  have hZ := rsfeProbeEnv_isPPT np
+  have hq2 (κ : ℕ) (z : List Bool) :
+      ProbOracleComp.IsQueryBounded (absorbAdversary {1} D rsfeProbeEnv κ z) 2 := by
+    rw [absorbAdversary_dummy]
+    exact .liftBind _ _ 1 fun _ => .liftBind _ _ 0 fun _ => .pure _ 0
+  have hsrc : (reactiveSFEOfDolevStrongBitOTSource 2 1 np).Tests (reactiveSFEPartyPort 2) np D {1}
+      rsfeProbeEnv := ⟨hZ, .inl (by decide), .inr ⟨2, fun κ z => by
+    simpa only [Polynomial.eval_ofNat] using hq2 κ z⟩⟩
+  have hnot1 : ¬ (reactiveSFEOfDolevStrongBitOTCallSource 2 1 np).tester 60 1 D {1} rsfeProbeEnv
+      bitOTUnaryDraw := by
+    rintro ⟨_, hdc | hle⟩
+    · exact absurd (hdc 0 1 (by decide) (by simp)) (by decide)
+    · have hq := hle (encUnary 60) (by simp [bitOTUnaryDraw])
+      rw [absorbAdversary_dummy] at hq
+      have ht := (OracleComp.IsCostBounded.liftBind_iff.mp hq).2 none
+      have h1 := (OracleComp.IsCostBounded.liftBind_iff.mp ht).1
+      simp only [Sum.elim_inr] at h1
+      omega
+  exact ⟨hsrc, ⟨.inl (by decide), .inl (by decide)⟩,
+    ⟨.inl (by decide), .inr fun z _ => hq2 60 z⟩, hnot1,
+    ⟨hZ, rsfeProbeEnv_ds_cost, .inl (by decide)⟩⟩
+
+/-- Asymptotic `Close` check for `rsfeGrowFamily` + `rsfeProbeEnv` on `bitOTUnaryDraw` at
+`n = 2, t = 1, Cset = {1}`. -/
+private example :
+    Crypto.Negligible (fun κ => Crypto.Game.advantage
+      (sampled (exec (reactiveSFEProtocolOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily)
+        (dummyAdversary 2 (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+          (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+        {1} rsfeProbeEnv) bitOTUnaryDraw κ)
+      (sampled (exec (fReactiveSFE 2 rsfeGrowCfg rsfeGrowF).toProtocol
+        (reactiveSFESimOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily) {1} rsfeProbeEnv)
+        bitOTUnaryDraw κ)) := by
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hq2 (κ : ℕ) (z : List Bool) :
+      ProbOracleComp.IsQueryBounded (absorbAdversary {1}
+        (dummyAdversary 2 (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+          (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+        rsfeProbeEnv κ z) 2 := by
+    rw [absorbAdversary_dummy]
+    exact .liftBind _ _ 1 fun _ => .liftBind _ _ 0 fun _ => .pure _ 0
+  have hsrc : (reactiveSFEOfDolevStrongBitOTSource 2 1
+      (reactiveSFEOfDolevStrongBitOTRealNetPort 2)).Tests (reactiveSFEPartyPort 2)
+      (reactiveSFEOfDolevStrongBitOTRealNetPort 2)
+      (dummyAdversary 2 (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+        (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+      {1} rsfeProbeEnv :=
+    ⟨rsfeProbeEnv_isPPT _, .inl (by decide), .inr ⟨2, fun κ z => by
+      simpa only [Polynomial.eval_ofNat] using hq2 κ z⟩⟩
+  exact (reactiveSFEOfDolevStrongBitOT_dummyWitness_of_syncBarrier_of_card_le 2 1
+    rsfeGrowFamily (F := rsfeGrowF) rsfeLinRounds_poly h1 h1 rsfeGrowFamily_code_poly
+    (reactiveSFECircuitFamily_eval_eq _)).close {1} rsfeProbeEnv hsrc bitOTUnaryDraw
+    bitOTUnaryDraw_isPPT
+
+/-- Concrete call-indexed advantage bound for `rsfeGrowFamily` + `rsfeProbeEnv` at
+`n = 2, t = 1, Cset = {1}, κ = 60, q = 2`. -/
+private example :
+    Crypto.Game.advantage
+      (sampled (exec (reactiveSFEProtocolOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily)
+        (dummyAdversary 2 (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+          (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+        {1} rsfeProbeEnv) bitOTUnaryDraw 60)
+      (sampled (exec (fReactiveSFE 2 rsfeGrowCfg rsfeGrowF).toProtocol
+        (compSim (reactiveSFESimOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily)
+          (dummyAdversary 2
+            (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+            (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2))))
+        {1} rsfeProbeEnv) bitOTUnaryDraw 60) ≤
+      reactiveSFEOfDolevStrongBitOTErr 2 rsfeGrowCfg rsfeGrowFamily 60 2 := by
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hD := reactiveSFEOfDolevStrongBitOTExecCutSource_eligible_dummy 2 1
+  have hq2 (z : List Bool) :
+      ProbOracleComp.IsQueryBounded (absorbAdversary {1}
+        (dummyAdversary 2 (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+          (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+        rsfeProbeEnv 60 z) 2 := by
+    rw [absorbAdversary_dummy]
+    exact .liftBind _ _ 1 fun _ => .liftBind _ _ 0 fun _ => .pure _ 0
+  exact (reactiveSFEOfDolevStrongBitOT_concreteWitness_of_syncBarrier_of_card_le 2 1
+    rsfeGrowFamily (F := rsfeGrowF) rsfeLinRounds_poly h1 h1 rsfeGrowFamily_code_poly
+    (reactiveSFECircuitFamily_eval_eq _) (reactiveSFEOfDolevStrongBitOTRealNetPort 2) hD).bound
+    60 2 {1} rsfeProbeEnv bitOTUnaryDraw ⟨.inl (by decide), .inr fun z _ => hq2 z⟩
+
+/-- Untruncated closed strict-PPT real and ideal output laws for `rsfeGrowFamily` + `rsfeProbeEnv`
+at non-downward-closed `Cset = {1}`. -/
+private example :
+    let D : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)
+      _ _ := dummyAdversary 2 _ _
+    let re := reactiveSFEProtocolOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily
+    let F : ℕ × List Bool → List Bool :=
+      fun p => Complexity.evalCircuitOutputs (rsfeGrowFamily p.1).code p.2
+    let idF := (fReactiveSFE 2 rsfeGrowCfg F).toProtocol
+    let S := reactiveSFESimOfDolevStrongBitOT 2 1 rsfeGrowCfg rsfeGrowFamily
+    IsPPT encBool (fun κ z => exec re D {1} rsfeProbeEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec idF (compSim S D) {1} rsfeProbeEnv κ z) := by
+  intro D re F idF S
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hD := reactiveSFEOfDolevStrongBitOTExecCutSource_eligible_dummy 2 1
+  have hZ := rsfeProbeEnv_isPPT (reactiveSFEOfDolevStrongBitOTRealNetPort 2)
+  exact ⟨isPPT_real_exec_reactiveSFEOfDolevStrongBitOT_of_cost 2 1 rsfeGrowFamily
+      rsfeLinRounds_poly h1 h1 rsfeGrowFamily_code_poly hD.1 hD.2.requestCostBounded {1} hZ
+      rsfeProbeEnv_ds_cost,
+    isPPT_ideal_exec_reactiveSFEOfDolevStrongBitOT_of_cost 2 1 rsfeGrowFamily (F := F)
+      rsfeLinRounds_poly h1 h1 rsfeGrowFamily_code_poly (reactiveSFECircuitFamily_eval_eq _) hD.1
+      hD.2.requestCostBounded {1} hZ rsfeProbeEnv_ds_cost⟩
+
+/-- Non-vacuity at `n = 3, t = 1` (`Cset = {1}` non-downward-closed inside threshold vs.
+above-threshold `{0, 1}` rejected in all three profiles), concrete `0 < err < 1` check on
+`rsfeGrowFamily` at `κ = 100, q = 2`, and closed `n = 0` / `n = 1` exactness boundaries. -/
+private example :
+    let cfg3 : ReactiveSFEParams := ⟨fun _ => 2, fun _ => 1, fun _ => 1, fun _ => 1⟩
+    let F3 : ℕ × List Bool → List Bool := fun p => p.2
+    let np3 := reactiveSFEOfDolevStrongBitOTRealNetPort 3
+    let D3 := dummyAdversary 3 _ _
+    let Z3 : Environment 3 ReactiveSFEInput (SFEOutput (List Bool)) _ _ := fun _ _ => pure true
+    let Cbad : Finset (Fin 3) := {0, 1}
+    let zCfg : ReactiveSFEParams := { rsfeLatchCfg with maxRounds := fun _ => 0 }
+    let C0 : ReactiveSFECircuitFamily 0 zCfg := fun _ =>
+      { size := 0, program := .empty, outputs := fun j => .input j }
+    let C1 : ReactiveSFECircuitFamily 1 rsfeLatchCfg := fun _ =>
+      { size := 0, program := .empty, outputs := fun j => .input j }
+    (reactiveSFEOfDolevStrongBitOTExecCutSource 3 1 np3).Tests (reactiveSFEPartyPort 3) np3 D3 {1}
+      Z3 ∧
+    ¬ (reactiveSFEOfDolevStrongBitOTSource 3 1 np3).Tests (reactiveSFEPartyPort 3) np3 D3 Cbad Z3 ∧
+    ¬ (reactiveSFEOfDolevStrongBitOTCallSource 3 1 np3).tester 0 0 D3 Cbad Z3 (fun _ => pure []) ∧
+    ¬ (reactiveSFEOfDolevStrongBitOTExecCutSource 3 1 np3).Tests (reactiveSFEPartyPort 3) np3 D3
+      Cbad Z3 ∧
+    (∃ C : ReactiveSFECircuitFamily 3 cfg3,
+      EmulatesOn (reactiveSFEPartyPort 3) np3 (reactiveSFEOfDolevStrongBitOTExecCutSource 3 1 np3)
+        (Profile.execCut (reactiveSFEPartyPort 3) (reactiveSFEBackPort 3) np3
+          (fReactiveSFE 3 cfg3 F3).toProtocol)
+        (reactiveSFEProtocolOfDolevStrongBitOT 3 1 cfg3 C)
+        (fReactiveSFE 3 cfg3 F3).toProtocol) ∧
+    0 < reactiveSFEOfDolevStrongBitOTErr 2 rsfeGrowCfg rsfeGrowFamily 100 2 ∧
+    reactiveSFEOfDolevStrongBitOTErr 2 rsfeGrowCfg rsfeGrowFamily 100 2 < 1 ∧
+    (exec (reactiveSFEProtocolOfDolevStrongBitOT 0 0 zCfg C0) (dummyAdversary 0 _ _) ∅
+      (fun _ _ => pure true) 0 []).eval =
+      (exec (fReactiveSFECircuitFamily 0 zCfg C0).toProtocol
+        (compSim (reactiveSFESimOfDolevStrongBitOT 0 0 zCfg C0) (dummyAdversary 0 _ _)) ∅
+        (fun _ _ => pure true) 0 []).eval ∧
+    Crypto.Negligible (fun k => reactiveSFEOfDolevStrongBitOTErr 0 zCfg C0 k 0) ∧
+    (exec (reactiveSFEProtocolOfDolevStrongBitOT 1 0 rsfeLatchCfg C1) (dummyAdversary 1 _ _) {0}
+      (fun _ _ => pure true) 0 []).eval =
+      (exec (fReactiveSFECircuitFamily 1 rsfeLatchCfg C1).toProtocol
+        (compSim (reactiveSFESimOfDolevStrongBitOT 1 0 rsfeLatchCfg C1) (dummyAdversary 1 _ _)) {0}
+        (fun _ _ => pure true) 0 []).eval := by
+  intro cfg3 F3 np3 D3 Z3 Cbad zCfg C0 C1
+  obtain ⟨C, -, -, -, -, -, hrest⟩ :=
+    exists_reactiveSFEOfDolevStrongBitOT_emulatesOn_of_syncBarrier_of_card_le 3 1 (cfg := cfg3)
+      (F := F3) (.const 2) (.const 1) (.const 1) (.const 1) (.snd encUnary encBits)
+  have hbad : ¬ (Cbad.card ≤ 1 ∨ Cbad = Finset.univ) := by decide
+  have hcap100 : reactiveSFECap 2 rsfeGrowCfg rsfeGrowFamily 100 = 21828 := by
+    rw [reactiveSFECap, reactiveSFECodeStride_eq (rsfeGrowFamily 100)]
+    simp [rsfeGrowCfg, rsfeGrowFamily]
+  have hbud100 : reactiveSFEHybridBudget 2 rsfeGrowCfg rsfeGrowFamily 100 = 418 := by
+    rw [reactiveSFEHybridBudget, reactiveSFECodeStride_eq (rsfeGrowFamily 100)]
+    simp [rsfeGrowCfg, rsfeGrowFamily]
+  have hpair2 : pairCount 2 = 1 := by decide
+  have herr : 0 < reactiveSFEOfDolevStrongBitOTErr 2 rsfeGrowCfg rsfeGrowFamily 100 2 ∧
+      reactiveSFEOfDolevStrongBitOTErr 2 rsfeGrowCfg rsfeGrowFamily 100 2 < 1 := by
+    dsimp only [reactiveSFEOfDolevStrongBitOTErr]
+    rw [hbud100]
+    norm_num [authGMWOfBCBitOTErr, authGMWOfBitOTBaseErr, authGMWBitOTComErr,
+      authGMWOfHCom2OTBaseErr, authGMWWordErr, authGMWBCHybridBudget, authGMWHybridBudget,
+      authGMWMultiCap, authGMWPairCap, mpGMWMultiStride, mpGMWPairStride, hComMulOfHCom2Err,
+      hComMulBitOTOTErr, hComMulBitOTSlotSimBudget, hComMulOTErr, hComMulOTCalls, ucAbsorbBound,
+      mulExtCap, mulSlotStride, mulCheckReps, mulOTLen, hpair2, hcap100]
+  exact ⟨⟨WordInterface.isOraclePPTOn_lowerWith_pure _ (.const true),
+      ⟨fun _ => 0, .const 0, fun _ _ => .pure _ 0⟩, .inl (by decide)⟩,
+    fun h => hbad h.2.1, fun h => hbad h.1, fun h => hbad h.2.2, ⟨C, (hrest np3).1⟩,
+    herr.1, herr.2,
+    eval_exec_reactiveSFEOfDolevStrongBitOT_eq_of_le_one (Nat.zero_le 1) 0 zCfg C0 0
+      (reactiveSFECircuitFamily_eval_eq C0 0) (dummyAdversary 0 _ _) ∅ _ [],
+    negligible_reactiveSFEOfDolevStrongBitOTErr 0 C0
+      ((PolynomiallyBounded.const 0).mono_of_le fun _ => by simp [reactiveSFECap, zCfg]) (.const 0),
+    eval_exec_reactiveSFEOfDolevStrongBitOT_eq_of_le_one le_rfl 0 rsfeLatchCfg C1 0
+      (reactiveSFECircuitFamily_eval_eq C1 0) (dummyAdversary 1 _ _) {0} _ []⟩
+
+/-- Broken protocol that always outputs `[true]` on every party query, ignoring inputs and
+delivery. -/
+private def rsfeBrokenProto :
+    Protocol 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2) :=
+  fun _ _ =>
+    { State := PUnit
+      init := pure PUnit.unit
+      handle
+        | .inl _, _ => pure (some (.output [true]), PUnit.unit)
+        | .inr _, _ => pure (.inl (), PUnit.unit) }
+
+/-- Refutation against `fReactiveSFE`: at `Cset = ∅` on `rsfeProbeEnv` (with `z = []`),
+`rsfeBrokenProto` outputs `true` with probability `1`, whereas `fReactiveSFE 2 rsfeLatchCfg
+rsfeLatchF` outputs `false` with probability `1` for every simulator `S`; hence `rsfeBrokenProto`
+fails `EmulatesOn` on both `Source` and `ExecCutSource`, and `ConcreteEmulates` at error `1 / 2`. -/
+private example :
+    let np := reactiveSFEOfDolevStrongBitOTRealNetPort 2
+    let idF := (fReactiveSFE 2 rsfeLatchCfg rsfeLatchF).toProtocol
+    ¬ EmulatesOn (reactiveSFEPartyPort 2) np (reactiveSFEOfDolevStrongBitOTSource 2 1 np)
+        (Profile.all (reactiveSFEIdealNetPort 2)) rsfeBrokenProto idF ∧
+    ¬ EmulatesOn (reactiveSFEPartyPort 2) np (reactiveSFEOfDolevStrongBitOTExecCutSource 2 1 np)
+        (Profile.execCut (reactiveSFEPartyPort 2) (reactiveSFEBackPort 2) np idF)
+        rsfeBrokenProto idF ∧
+    ¬ ConcreteEmulates (reactiveSFEOfDolevStrongBitOTCallSource 2 1 np) (reactiveSFECallTarget 2 np)
+        rsfeBrokenProto idF (fun _ q => q) (fun _ _ => (1 / 2 : ℝ≥0)) := by
+  intro np idF
+  let D : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+    (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)
+    _ _ := dummyAdversary 2 _ _
+  let draw : Sampler := fun _ => pure []
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+  have hD := reactiveSFEOfDolevStrongBitOTExecCutSource_eligible_dummy 2 1
+  have hreal (κ : ℕ) : (exec rsfeBrokenProto D ∅ rsfeProbeEnv κ []).eval = PMF.pure true := by
+    rw [exec_dummyAdversary]
+    simp only [Machine.run, Machine.link, rsfeProbeEnv, rsfeBrokenProto, corruptRouter,
+      ProbOracleComp.sample_pure, pure_bind, Machine.runFrom_bind, Machine.runFrom_query,
+      Machine.runFrom_pure, StateT.run]
+    rfl
+  have hideal (S : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor 2) (SFEBackdoorReply 2)
+      (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2))) (κ : ℕ) :
+      (exec idF S ∅ rsfeProbeEnv κ []).eval = PMF.pure false := by
+    let st0 : (corruptRouter ∅ (idF κ ∅)).State :=
+      ({ secParam := κ, canAbort := false } : ReactiveSFEState 2)
+    let st1 : (corruptRouter ∅ (idF κ ∅)).State :=
+      ({ secParam := κ, inputs := [((0, 0), [true])] } : ReactiveSFEState 2)
+    have h1 : ((idF κ ∅).handle (.inl (0, .input 0 [true]))).run st0 = pure (none, st1) := by
+      simp [idF, IdealFunctionality.toProtocol, fReactiveSFE, ReactiveSFEState.onInput,
+        rsfeLatchCfg, StateT.run, st0, st1]
+      rfl
+    have h2 : ((idF κ ∅).handle (.inl (0, .query 0))).run st1 = pure (none, st1) := by
+      simp [idF, IdealFunctionality.toProtocol, fReactiveSFE, ReactiveSFEState.onInput,
+        ReactiveSFEState.prefixSubmitted, rsfeLatchCfg, StateT.run, st1]
+      rfl
+    have hrun (s : (execMachine idF S κ ∅).State) (hs : s.2 = st0) :
+        (execMachine idF S κ ∅).runFrom (rsfeProbeEnv κ []) s =
+        pure (false, ((s.1, st1) : (execMachine idF S κ ∅).State)) := by
+      have hstep₁ : ((execMachine idF S κ ∅).handle (.inl (0, .input 0 [true]))).run s =
+          pure (none, ((s.1, st1) : (execMachine idF S κ ∅).State)) :=
+        (execMachine_handle_inl_of_notMem idF S κ ∅ (Finset.notMem_empty 0) (.input 0 [true])
+          s).trans (by rw [hs, h1]; rfl)
+      have hprog : rsfeProbeEnv (AdvQ := RoutedNetQ 2 ReactiveSFEInput
+            (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+          (AdvR := RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2))
+          κ [] =
+        ProbOracleComp.query (.inl (0, .input 0 [true])) >>= fun _ =>
+          ProbOracleComp.query (.inl (0, .query 0)) >>= fun o =>
+            pure (o.isSome || false) := rfl
+      have hrun₂ (s' : (execMachine idF S κ ∅).State) (hs' : s'.2 = st1) :
+          (execMachine idF S κ ∅).runFrom
+            (ProbOracleComp.query (spec := execSpec 2 ReactiveSFEInput (SFEOutput (List Bool))
+              (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+              (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2)))
+              (.inl (0, .query 0)) >>= fun o => pure (o.isSome || false)) s' =
+          pure (false, s') := by
+        have hs2 : ((execMachine idF S κ ∅).handle (.inl (0, .query 0))).run s' =
+            pure (none, s') :=
+          (execMachine_handle_inl_of_notMem idF S κ ∅ (Finset.notMem_empty 0) (.query 0)
+            s').trans (by rw [hs', h2, ← hs']; rfl)
+        rw [Machine.runFrom_bind, Machine.runFrom_query, hs2]
+        rfl
+      rw [hprog, Machine.runFrom_bind, Machine.runFrom_query, hstep₁]
+      exact (pure_bind _ _).trans (hrun₂ _ rfl)
+    have hi : ∀ s ∈ (execMachine idF S κ ∅).init.eval.support, s.2 = st0 := by
+      rintro ⟨sS, sF⟩ hs
+      dsimp only [execMachine, Machine.comp, corruptRouter, idF, IdealFunctionality.toProtocol,
+        fReactiveSFE] at hs
+      simp only [Finset.not_nonempty_empty, decide_false, ProbComp.eval_bind,
+        ProbComp.eval_pure] at hs
+      obtain ⟨_, ha, hs⟩ := (PMF.mem_support_bind_iff _ _ _).mp hs
+      obtain ⟨_, -, hs⟩ := (PMF.mem_support_bind_iff _ _ _).mp hs
+      rw [PMF.mem_support_pure_iff] at ha hs
+      rw [(Prod.mk.inj hs).2, ha]
+    rw [exec, Machine.run, Machine.link, Machine.closeProgram_bind, Machine.closeProgram_sample,
+      ProbComp.eval_bind]
+    have hconst : ∀ s ∈ (execMachine idF S κ ∅).init.eval.support,
+        (Machine.closeProgram
+          (Prod.fst <$> (execMachine idF S κ ∅).runFrom (rsfeProbeEnv κ []) s)).eval =
+          PMF.pure false := by
+      intro s hs
+      rw [hrun s (hi s hs)]
+      rfl
+    refine PMF.ext fun b => ?_
+    rw [PMF.bind_apply]
+    calc ∑' s, (execMachine idF S κ ∅).init.eval s *
+            (Machine.closeProgram
+              (Prod.fst <$> (execMachine idF S κ ∅).runFrom (rsfeProbeEnv κ []) s)).eval b
+        = ∑' s, (execMachine idF S κ ∅).init.eval s * PMF.pure false b := tsum_congr fun s => by
+            by_cases hs : s ∈ (execMachine idF S κ ∅).init.eval.support
+            · rw [hconst s hs]
+            · simp [not_not.mp (mt (PMF.mem_support_iff _ _).mpr hs)]
+      _ = ((execMachine idF S κ ∅).init.eval.bind fun _ => PMF.pure false) b :=
+          (PMF.bind_apply _ _ _).symm
+      _ = PMF.pure false b := by rw [PMF.bind_const]
+  have hadv (S : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor 2) (SFEBackdoorReply 2)
+      (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2))) (κ : ℕ) :
+      Crypto.Game.advantage (sampled (exec rsfeBrokenProto D ∅ rsfeProbeEnv) draw κ)
+        (sampled (exec idF S ∅ rsfeProbeEnv) draw κ) = 1 := by
+    simp [sampled, draw, hreal κ, hideal S κ, Crypto.Game.advantage, Crypto.Game.succProbability]
+  have hneg (S : ExecAdversary 2 ReactiveSFEInput (SFEOutput (List Bool))
+      (ReactiveSFEBackdoor 2) (SFEBackdoorReply 2)
+      (RoutedNetQ 2 ReactiveSFEInput (Unit ⊕ AuthGMWOfDolevStrongBitOTRealQ 2))
+      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfDolevStrongBitOTRealR 2))) :
+      ¬ Crypto.Negligible fun κ =>
+      Crypto.Game.advantage (sampled (exec rsfeBrokenProto D ∅ rsfeProbeEnv) draw κ)
+        (sampled (exec idF S ∅ rsfeProbeEnv) draw κ) := by
+    intro h
+    rw [show (fun κ => Crypto.Game.advantage
+        (sampled (exec rsfeBrokenProto D ∅ rsfeProbeEnv) draw κ)
+        (sampled (exec idF S ∅ rsfeProbeEnv) draw κ)) = fun _ => (1 : ℝ≥0) from
+      funext (hadv S)] at h
+    exact Crypto.not_negligible_const one_ne_zero h
+  refine ⟨fun he => ?_, fun he => ?_, fun hc => ?_⟩
+  · obtain ⟨S, w⟩ := he D hD
+    exact hneg S (w.close ∅ rsfeProbeEnv ⟨rsfeProbeEnv_isPPT np, .inl (by decide), .inl (by decide)⟩
+      draw hdraw)
+  · obtain ⟨S, w⟩ := he D hD
+    exact hneg S (w.close ∅ rsfeProbeEnv ⟨rsfeProbeEnv_isPPT np, rsfeProbeEnv_ds_cost,
+      .inl (by decide)⟩ draw hdraw)
+  · obtain ⟨S, w⟩ := hc D hD
+    have h1 := w.bound 0 0 ∅ rsfeProbeEnv draw ⟨.inl (by decide), .inl (by decide)⟩
+    have ha : Crypto.Game.advantage (sampled (exec rsfeBrokenProto D ∅ rsfeProbeEnv) draw 0)
+        (sampled (exec idF S ∅ rsfeProbeEnv) draw 0) = 1 := hadv S 0
+    rw [ha] at h1
+    have h1R : (1 : ℝ) ≤ 1 / 2 := by exact_mod_cast h1
+    norm_num at h1R
+
+/-- `#10521` echo-doubling separation for `OfDolevStrongBitOT` at `n = 2, t = 1` and
+downward-closed `Cset = {0}`: `doublingAdv` is eligible and `feedbackEnv` is admitted by `Source`
+(and `CallSource` at `q = 0`), yielding a `Witness` into uncapped `Profile.all`, whereas
+`compSim reactiveSFESimOfDolevStrongBitOT doublingAdv` fails `Profile.execCut` and `ExecCutSource`
+rejects `feedbackEnv`. -/
+private example :
+    let idL := (fReactiveSFE 2 rsfeLatchCfg rsfeLatchF).toProtocol
+    let re := reactiveSFEProtocolOfDolevStrongBitOT 2 1 rsfeLatchCfg rsfeLatchFamily
+    let S := compSim (reactiveSFESimOfDolevStrongBitOT 2 1 rsfeLatchCfg rsfeLatchFamily) doublingAdv
+    (reactiveSFEOfDolevStrongBitOTExecCutSource 2 1 msgPort).Eligible msgPort doublingAdv ∧
+    (reactiveSFEOfDolevStrongBitOTSource 2 1 msgPort).Tests (reactiveSFEPartyPort 2) msgPort
+      doublingAdv {0} feedbackEnv ∧
+    (reactiveSFEOfDolevStrongBitOTCallSource 2 1 msgPort).tester 0 0 doublingAdv {0} feedbackEnv
+      (fun _ => pure []) ∧
+    Witness (reactiveSFEPartyPort 2) msgPort (reactiveSFEOfDolevStrongBitOTSource 2 1 msgPort)
+      (Profile.all (reactiveSFEIdealNetPort 2)) re idL doublingAdv S ∧
+    ¬ (Profile.execCut (reactiveSFEPartyPort 2) (reactiveSFEBackPort 2) msgPort idL).Tests
+      (reactiveSFEPartyPort 2) msgPort S {0} feedbackEnv ∧
+    ¬ (reactiveSFEOfDolevStrongBitOTExecCutSource 2 1 msgPort).Tests
+      (reactiveSFEPartyPort 2) msgPort doublingAdv {0} feedbackEnv := by
+  intro idL re S
+  have h1 : ComputableInPolyTime (fun _ : ℕ => 1) encUnary encUnary := .const 1
+  have hA : (reactiveSFEOfDolevStrongBitOTExecCutSource 2 1 msgPort).Eligible msgPort doublingAdv :=
+    ⟨doublingAdv_isPPT, doublingAdv_steady⟩
+  have hnoS : ¬ AdversaryCap (reactiveSFEPartyPort 2) (reactiveSFEIdealNetPort 2) msgPort S {0}
+      feedbackEnv :=
+    not_adversaryCap_feedbackEnv {0} fun _ _ s => ⟨s, by
+      simp only [S, compSim, Machine.comp, doublingAdv, StateT.run, Machine.runFrom_pure, map_pure]
+      rfl⟩
+  have hw := reactiveSFEOfDolevStrongBitOT_execCut_admissible_witness_of_syncBarrier_of_card_le 2 1
+    rsfeLatchFamily rsfeLinRounds_poly h1 h1 (.const rsfeLatchCircuit.code) rsfeLatchCircuit_eval
+    msgPort hA
+  exact ⟨hA, ⟨feedbackEnv_isPPT, .inl (by decide), .inl (by decide)⟩,
+    ⟨.inl (by decide), .inl (by decide)⟩,
+    reactiveSFEOfDolevStrongBitOT_admissibleWitness_of_syncBarrier_of_card_le 2 1 rsfeLatchFamily
+      rsfeLinRounds_poly h1 h1 (.const rsfeLatchCircuit.code) rsfeLatchCircuit_eval msgPort hA,
+    fun h => hnoS h.2.1, fun h => hnoS (hw.carry {0} feedbackEnv h).2.1⟩
 
 end ReactiveSFE
 
