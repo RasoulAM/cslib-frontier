@@ -475,28 +475,6 @@ theorem exists_common_absorbing_term {sig : AlgSig} {α : Type*} {A : IdemAlg si
       have h := ht (e i) (Nat.le_of_lt_succ (e i).isLt)
       rwa [Equiv.symm_apply_apply] at h⟩
 
-/-- Forward image of an absorbing subalgebra along a right-total subalgebra relation absorbs the
-codomain ([Barto and Kozik][BartoKozik2012], Section 2.2 Lemma 2.5). -/
-theorem isAbsorbing_image_right {sig : AlgSig} {α β : Type*}
-    {A : IdemAlg sig α} {B : IdemAlg sig β}
-    {R : SetRel α β} (hR : (A.prod B).IsSubalg R) (hR2 : ∀ b : β, ∃ a : α, (a, b) ∈ R)
-    {C : Set α} (hC : A.IsAbsorbing C) :
-    B.IsAbsorbing {b : β | ∃ c ∈ C, (c, b) ∈ R} := by
-  obtain ⟨k, t, hCsub, _, _, hCabs⟩ := hC
-  refine ⟨k, t, fun _ f y hy => ?_, isSubalg_univ B, Set.subset_univ _, fun y j _ hy => ?_⟩
-  · choose c hcC hcR using hy
-    exact ⟨A.op f c, hCsub.op_mem f c hcC, hR.op_mem f (fun i => (c i, y i)) hcR⟩
-  · let x : Fin k → α := fun i =>
-      if h : i = j then (hR2 (y i)).choose else (hy i h).choose
-    have hmem : (A.prod B).eval t (fun i => (x i, y i)) ∈ R :=
-      hR.eval_mem t fun i => by
-        by_cases h : i = j
-        · simpa only [x, dite_eq_left h] using (hR2 (y i)).choose_spec
-        · simpa only [x, dite_eq_right h] using (hy i h).choose_spec.2
-    rw [eval_prod] at hmem
-    exact ⟨A.eval t x, hCabs x j (fun _ => trivial) fun i hi => by
-      simpa only [x, dite_eq_right hi] using (hy i hi).choose_spec.1, hmem⟩
-
 /-- If every factor `F i` is minimal nonempty absorbing in `A` and the product box `Set.univ.pi F`
 lies inside a subalgebra `S ⊆ Fin n → α`, then `Set.univ.pi F` is minimal nonempty absorbing in `S`.
 -/
