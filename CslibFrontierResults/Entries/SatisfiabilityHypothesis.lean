@@ -1182,13 +1182,17 @@ register_result "sh-gap-set-cover" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.gapSetCover_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.gapSetCover_frequencyTwo_power_lower_bounds,
+    Cslib.Complexity.gapSetCover_power_lower_bounds
+  ]
   scope := "On coverable set systems, the promise separates optimum at most the budget from \
     optimum at least (1 + 1/(3 · 2^78)) times the budget, with strict threshold separation. \
     Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
     solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the full encoding length for \
     0 < p < 1, where n counts candidate-set entries. The clock includes seed preparation and \
-    holds on every seed."
+    holds on every seed. The bound holds even when each ground element belongs to exactly \
+    two candidate entries."
 
 register_result "sh-set-cover-search-approximation" where
   title := "Set Cover search approximation lower bounds under SH and randomized SH"
@@ -1202,13 +1206,17 @@ register_result "sh-set-cover-search-approximation" where
       theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
-  theorems := [Cslib.Complexity.setCover_approximation_power_lower_bounds]
+  theorems := [
+    Cslib.Complexity.setCover_frequencyTwo_approximation_power_lower_bounds,
+    Cslib.Complexity.setCover_approximation_power_lower_bounds
+  ]
   scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
     deterministic algorithm returning a covering list of binary candidate indices of length \
     at most ρ times optimum on coverable systems in time 2^O((n + 1)^p) times a polynomial \
     in the encoding length. Randomized SH gives the same bound with failure probability at \
     most one third. Here n counts candidate-set entries. The clock includes seed preparation \
-    and holds on every seed."
+    and holds on every seed. The guarantee may be restricted to systems in which every \
+    ground element belongs to exactly two candidate entries."
 
 register_result "sh-vertex-cover-search-approximation" where
   title := "Vertex Cover search approximation lower bounds under SH and randomized SH"
