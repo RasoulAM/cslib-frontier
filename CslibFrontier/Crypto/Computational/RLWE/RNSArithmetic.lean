@@ -79,10 +79,11 @@ paper PDFs were not locally inspected for internal theorem or section locators.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.RNSBasis.Q_eq_init_mul_last`, `Cslib.Crypto.RLWE.RNSBasis.coprime_init_Q_last`,
+* `Cslib.Crypto.RLWE.RNSBasis.Q_eq_init_mul_last`, `Cslib.Crypto.RLWE.RNSBasis.Q_div_q`,
+  `Cslib.Crypto.RLWE.RNSBasis.coprime_init_Q_last`,
   `Cslib.Crypto.RLWE.rnsPolyEquiv_castPoly`, `Cslib.Crypto.RLWE.rnsPolyEquiv_symm_eq_castPoly`,
   `Cslib.Crypto.RLWE.castPoly_Q_smul`, `Cslib.Crypto.RLWE.rnsCoeffCentered_sum_cast`: prefix-basis
-  product/coprimality, CRT cast, and centered-digit reconstruction identities.
+  product/coprimality, cofactor division, CRT cast, and centered-digit reconstruction identities.
 * `Cslib.Crypto.RLWE.fastBconv_overflow_unsigned`,
   `Cslib.Crypto.RLWE.fastBconv_overflow_centered`: unsigned and centered CRT reconstruction
   overflow bounds.
@@ -179,6 +180,9 @@ theorem cofactor_eq_natCast (i : Fin k) : B.cofactor i = (B.cofactorNat i : ℤ)
 
 theorem q_mul_cofactorNat (i : Fin k) : B.q i * B.cofactorNat i = B.Q :=
   mul_prod_erase univ B.q (mem_univ i)
+
+theorem Q_div_q (i : Fin k) : B.Q / B.q i = B.cofactorNat i := by
+  rw [← B.q_mul_cofactorNat i, Nat.mul_div_right _ (B.q_pos i)]
 
 theorem qInt_mul_cofactor (i : Fin k) : B.qInt i * B.cofactor i = (B.Q : ℤ) := by
   rw [cofactor, mul_crtCofactor, prod_qInt_eq_Q]

@@ -62,8 +62,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.rnsBlockAssignResidues`: canonical flat `List ℕ` projection of
   `RNSBlockPartition.assign`.
-* `Cslib.Crypto.RLWE.rnsBlockModsResidues`: native computation of the coarsened block moduli
-  `π.blockMod B j` from `qs` and `assign`.
+* `Cslib.Crypto.RLWE.rnsBlockSubModsResidues`, `Cslib.Crypto.RLWE.rnsBlockModsResidues`: native
+  extraction of one block's limb moduli and the coarsened block moduli `π.blockMod B j` from `qs`
+  and `assign`.
 * `Cslib.Crypto.RLWE.rnsBlockDecompOfLimbsResidues`: native per-block CRT centered digit
   decomposition computed directly from the `k` RNS residue limbs.
 * `Cslib.Crypto.RLWE.rnsBlockHybridKeySwitchResidues`,
@@ -74,8 +75,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.rnsBlockModsResidues_eq`: unconditional agreement between
-  `rnsBlockModsResidues` and `List.ofFn (π.toBlockBasis B).q`.
+* `Cslib.Crypto.RLWE.filter_blockSubPairs_ofFn_eq`,
+  `Cslib.Crypto.RLWE.rnsBlockSubModsResidues_eq`,
+  `Cslib.Crypto.RLWE.rnsBlockModsResidues_eq`: unconditional zip-filter, per-block sub-moduli,
+  and coarsened block-moduli agreements.
 * `Cslib.Crypto.RLWE.rnsBlockDecompOfLimbsResidues_eq`: unconditional agreement between
   `rnsBlockDecompOfLimbsResidues` and `rnsBlockDecompOfLimbs`.
 * `Cslib.Crypto.RLWE.rnsBlockHybridKeySwitchResidues_eq`,
@@ -83,7 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.rnsBlockHybridAutomorphKeySwitchResidues_eq`: exact equivalences including
   the `¬ Nat.Coprime t B.Q` fail-closed zero branch, guarding `Nat.Coprime t P` on
   `d ≠ 0 → dnum ≠ 0 → P ≠ 0 → Nat.Coprime t B.Q →`.
-* `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockModsResidues`,
+* `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockSubModsResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockModsResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockDecompOfLimbsResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockHybridKeySwitchResidues`,
   `Cslib.Crypto.RLWE.computableInPolyTime_rnsBlockHybridRelinResidues`,
@@ -120,12 +124,15 @@ open Cslib Cslib.Crypto Turing.MultiTapeTM
 @[expose] def rnsBlockAssignResidues {k dnum : ℕ} (π : RNSBlockPartition k dnum) : List ℕ :=
   List.ofFn fun i => (π.assign i).val
 
+/-- Native extraction of the RNS limb moduli assigned to digit block `j`. -/
+@[expose] def rnsBlockSubModsResidues (qs assign : List ℕ) (j : ℕ) : List ℕ :=
+  ((qs.zip assign).filter fun pair => pair.2 == j).map Prod.fst
+
 /-- Native computation of coarsened digit-block moduli from limb moduli `qs` and block assignment
 list `assign`, deriving `dnum` with the polynomial-time cap `assign.length`. -/
 @[expose] def rnsBlockModsResidues (qs assign : List ℕ) : List ℕ :=
   let dnum := if assign.isEmpty then 0 else min assign.length (assign.foldl max 0 + 1)
-  (List.range dnum).map fun j =>
-    (((qs.zip assign).filter fun pair => pair.2 == j).map Prod.fst).prod
+  (List.range dnum).map fun j => (rnsBlockSubModsResidues qs assign j).prod
 
 /-- Native pure-RNS per-block centered digit decomposition computed directly from the `k` residue
 limbs via `rnsDecodeScalar` on each block's sub-basis (no separate full-basis CRT decode; each
@@ -220,6 +227,27 @@ private theorem filter_finRange_blockList {k dnum : ℕ} {α : Type*}
   rw [heq, List.filter_map, RNSBlockPartition.blockList]
   congr 1
 
+/-- Zipping `List.ofFn B.q`, `List.ofFn xs`, and `rnsBlockAssignResidues π` and filtering by
+block `j.val` matches mapping over `π.blockList j`. -/
+theorem filter_blockSubPairs_ofFn_eq {k dnum : ℕ} {α : Type*}
+    (π : RNSBlockPartition k dnum) (B : RNSBasis k) (xs : Fin k → α) (j : Fin dnum) :
+    ((List.ofFn B.q).zip ((List.ofFn xs).zip (rnsBlockAssignResidues π))).filter
+        (fun (_, _, blk) => blk == j.val) =
+      (π.blockList j).map fun i => (B.q i, xs i, (π.assign i).val) := by
+  rw [rnsBlockAssignResidues, Cslib.ForMathlib.List.zip_ofFn, Cslib.ForMathlib.List.zip_ofFn,
+    List.ofFn_eq_map, List.filter_map, RNSBlockPartition.blockList]
+  congr 1
+
+/-- `rnsBlockSubModsResidues` extracts `List.ofFn (π.blockSubBasis B j).q` unconditionally. -/
+theorem rnsBlockSubModsResidues_eq {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k)
+    (j : Fin dnum) :
+    rnsBlockSubModsResidues (List.ofFn B.q) (rnsBlockAssignResidues π) j.val =
+      List.ofFn (π.blockSubBasis B j).q := by
+  rw [rnsBlockSubModsResidues, rnsBlockAssignResidues, Cslib.ForMathlib.List.zip_ofFn,
+    filter_finRange_blockList π B.q j, List.map_map]
+  exact List.ext_getElem (by simp) fun l _ _ => by
+    simp [RNSBlockPartition.blockSubBasis, Function.comp_def]
+
 /-- `rnsBlockModsResidues` computes the canonical list of coarsened block moduli
 `List.ofFn (π.toBlockBasis B).q` unconditionally. -/
 theorem rnsBlockModsResidues_eq {k dnum : ℕ} (π : RNSBlockPartition k dnum) (B : RNSBasis k) :
@@ -229,15 +257,8 @@ theorem rnsBlockModsResidues_eq {k dnum : ℕ} (π : RNSBlockPartition k dnum) (
   dsimp only
   rw [blockAssign_dnum π, List.map_range_eq_ofFn]
   refine congrArg List.ofFn <| funext fun j => ?_
-  rw [rnsBlockAssignResidues, Cslib.ForMathlib.List.zip_ofFn,
-    filter_finRange_blockList π B.q j, List.map_map]
-  have hprod : ((π.blockList j).map (Prod.fst ∘ fun i => (B.q i, (π.assign i).val))).prod =
-      (π.blockSubBasis B j).Q := by
-    rw [RNSBasis.Q, ← List.prod_ofFn]
-    congr 1
-    exact List.ext_getElem (by simp) fun l hl _ => by
-      simp [RNSBlockPartition.blockSubBasis, Function.comp_def]
-  exact hprod.trans (π.blockSubBasis_Q B j)
+  rw [rnsBlockSubModsResidues_eq π B j, List.prod_ofFn]
+  exact π.blockSubBasis_Q B j
 
 /-- `rnsBlockDecompOfLimbsResidues` computes the exact integer coefficients of
 `rnsBlockDecompOfLimbs π B limbs` unconditionally (including `d = 0`, `k = 0`, and `dnum = 0`). -/
@@ -253,18 +274,11 @@ theorem rnsBlockDecompOfLimbsResidues_eq {k dnum d : ℕ} (π : RNSBlockPartitio
   refine congrArg List.ofFn <| funext fun j => ?_
   have : NeZero (B'.q j) := ⟨B'.q_ne_zero j⟩
   have hQprod : (List.ofFn B'.q).prod = B'.Q := (List.prod_ofFn (f := B'.q)).trans rfl
-  have hcof : B'.Q / B'.q j = B'.cofactorNat j := by
-    rw [← B'.q_mul_cofactorNat j, Nat.mul_div_right _ (B'.q_pos j)]
+  have hcof : B'.Q / B'.q j = B'.cofactorNat j := B'.Q_div_q j
   have hinv : BinaryGcd.modInv (B'.cofactorNat j) (B'.q j) = (B'.invZMod j).val := by
     rw [BinaryGcd.modInv_eq_zmod_inv_val (B'.q_pos j) (B'.coprime_cofactorNat j)]
     rfl
-  have hsubPairs :
-      ((List.ofFn B.q).zip ((List.ofFn fun i => polyResidues (limbs i).coeffs).zip
-          (rnsBlockAssignResidues π))).filter (fun (_, _, blk) => blk == j.val) =
-        (π.blockList j).map fun i => (B.q i, polyResidues (limbs i).coeffs, (π.assign i).val) := by
-    rw [rnsBlockAssignResidues, Cslib.ForMathlib.List.zip_ofFn, Cslib.ForMathlib.List.zip_ofFn,
-      List.ofFn_eq_map, List.filter_map, RNSBlockPartition.blockList]
-    congr 1
+  have hsubPairs := filter_blockSubPairs_ofFn_eq π B (fun i => polyResidues (limbs i).coeffs) j
   rw [hQprod, List.getD_ofFn_of_lt B'.q j.isLt 0, hcof, hinv, hsubPairs, List.map_map,
     List.map_map, List.map_range_eq_ofFn]
   have hsubQs :
@@ -386,6 +400,23 @@ theorem rnsBlockHybridAutomorphKeySwitchResidues_eq {k dnum d t P : ℕ}
 
 /-! ### 3. Uniform Polynomial-Time Turing Machine Certificates -/
 
+/-- `rnsBlockSubModsResidues` is computable in polynomial time with binary `qs`, `assign`, and
+`j`. -/
+@[fun_prop]
+theorem computableInPolyTime_rnsBlockSubModsResidues {α : Type} {enc : α ↪ List Bool}
+    {qs assign : α → List ℕ} {j : α → ℕ}
+    (hqs : ComputableInPolyTime qs enc (encList encNat))
+    (hassign : ComputableInPolyTime assign enc (encList encNat))
+    (hj : ComputableInPolyTime j enc encNat) :
+    ComputableInPolyTime (fun x => rnsBlockSubModsResidues (qs x) (assign x) (j x))
+      enc (encList encNat) := by
+  have _ : ComputableInPolyTime
+      (fun x => ((qs x).zip (assign x)).filter fun pair => pair.2 == j x)
+      enc (encList (encProd encNat encNat)) :=
+    ComputableInPolyTime.filterWithInput (by realize_ppt) (by realize_ppt)
+  unfold rnsBlockSubModsResidues
+  realize_ppt
+
 /-- `rnsBlockModsResidues` is computable in polynomial time with binary `qs` and `assign`. -/
 @[fun_prop]
 theorem computableInPolyTime_rnsBlockModsResidues {α : Type} {enc : α ↪ List Bool}
@@ -413,13 +444,6 @@ theorem computableInPolyTime_rnsBlockModsResidues {α : Type} {enc : α ↪ List
   unfold rnsBlockModsResidues
   dsimp only
   refine ComputableInPolyTime.mapWithInput hrange ?_
-  have _ : ComputableInPolyTime
-      (fun p : α × ℕ => ((qs p.1).zip (assign p.1)).filter fun pair => pair.2 == p.2)
-      (encProd enc encNat) (encList (encProd encNat encNat)) :=
-    ComputableInPolyTime.filterWithInput (by realize_ppt) (by realize_ppt)
-  have _ : ComputableInPolyTime
-      (fun p : α × ℕ => (((qs p.1).zip (assign p.1)).filter fun pair => pair.2 == p.2).map Prod.fst)
-      (encProd enc encNat) (encList encNat) := by realize_ppt
   realize_ppt
 
 /-- `rnsBlockDecompOfLimbsResidues` is computable in polynomial time with unary `d` and binary
