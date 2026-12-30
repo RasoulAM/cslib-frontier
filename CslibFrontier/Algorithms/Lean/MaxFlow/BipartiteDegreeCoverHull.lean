@@ -23,6 +23,8 @@ This independent formulation describes the convex hull of bipartite degree-cover
 by support constraints, bounds in `[0, 1]`, and natural lower and upper bounds on row and
 column sums.
 The extreme points of the degree-interval region are exactly those indicators.
+Taking the cardinalities of the opposite sides as upper bounds gives the corresponding
+hull and extreme-point descriptions for lower degree demands alone.
 The proof gives each possible edge a pair of auxiliary vertices. The complement of the
 internal matching entry represents the degree-cover entry, with projection restricted to
 graph edges. Each vertex gets one slot per unit of its upper bound. Coverage is required
@@ -42,6 +44,7 @@ at both ports of each edge and at the slots for the lower demands.
 * `degreeIntervalPolytope_eq_convexHull` gives the hull for simultaneous degree bounds.
 * `extremePoints_degreeIntervalPolytope` identifies its extreme points with feasible indicators.
 * `degreeCoverPolytope_eq_convexHull` gives the hull for arbitrary natural lower degree demands.
+* `extremePoints_degreeCoverPolytope` identifies its extreme points with degree-cover indicators.
 
 ## References
 
@@ -495,28 +498,41 @@ theorem extremePoints_degreeIntervalPolytope (G : L × R → Bool)
   · exact Or.inr rfl
   · exact Or.inl rfl
 
+omit [DecidableEq L] [DecidableEq R] in
+private theorem degreeIntervalPolytope_card_eq (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
+    degreeIntervalPolytope G dL dR (fun _ => Fintype.card R) (fun _ => Fintype.card L) =
+      degreeCoverPolytope G dL dR := by
+  ext x
+  refine ⟨fun h => h.1, fun h => ⟨h, fun i => ?_, fun j => ?_⟩⟩
+  · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun j _ => (h.1 i j).2)
+  · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun i _ => (h.1 i j).2)
+
+private theorem degreeInterval_covers_card_eq (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
+    {M | IsDegreeCover G dL dR M ∧
+      (∀ i : L, #(M.filter fun e => e.1 = i) ≤ Fintype.card R) ∧
+      ∀ j : R, #(M.filter fun e => e.2 = j) ≤ Fintype.card L} =
+    {M | IsDegreeCover G dL dR M} := by
+  ext M
+  simp only [Set.mem_ofPred_eq]
+  rw [← matchingIndicator_mem_degreeIntervalPolytope_iff G dL dR
+    (fun _ => Fintype.card R) (fun _ => Fintype.card L) M, degreeIntervalPolytope_card_eq,
+    matchingIndicator_mem_degreeCoverPolytope_iff]
+
 /-- The unit-box region with natural lower degree demands is the convex hull of indicators of
 edge sets that meet those demands. This equality includes infeasible demands. -/
 theorem degreeCoverPolytope_eq_convexHull (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
     degreeCoverPolytope G dL dR =
       convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G dL dR M}) := by
-  have hpoly : degreeIntervalPolytope G dL dR (fun _ => Fintype.card R) (fun _ => Fintype.card L) =
-      degreeCoverPolytope G dL dR := by
-    ext x
-    refine ⟨fun h => h.1, fun h => ⟨h, fun i => ?_, fun j => ?_⟩⟩
-    · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun j _ => (h.1 i j).2)
-    · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun i _ => (h.1 i j).2)
-  have hsets :
-      {M | IsDegreeCover G dL dR M ∧
-        (∀ i : L, #(M.filter fun e => e.1 = i) ≤ Fintype.card R) ∧
-        ∀ j : R, #(M.filter fun e => e.2 = j) ≤ Fintype.card L} =
-      {M | IsDegreeCover G dL dR M} := by
-    ext M
-    simp only [Set.mem_ofPred_eq]
-    rw [← matchingIndicator_mem_degreeIntervalPolytope_iff G dL dR
-      (fun _ => Fintype.card R) (fun _ => Fintype.card L) M, hpoly,
-      matchingIndicator_mem_degreeCoverPolytope_iff]
-  rw [← hpoly, degreeIntervalPolytope_eq_convexHull, hsets]
+  rw [← degreeIntervalPolytope_card_eq, degreeIntervalPolytope_eq_convexHull,
+    degreeInterval_covers_card_eq]
+
+/-- The extreme points of the unit-box region with natural lower degree demands are exactly
+the indicators of graph edge sets meeting those demands. -/
+theorem extremePoints_degreeCoverPolytope (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
+    (degreeCoverPolytope G dL dR).extremePoints ℝ =
+      matchingIndicator '' {M | IsDegreeCover G dL dR M} := by
+  rw [← degreeIntervalPolytope_card_eq, extremePoints_degreeIntervalPolytope,
+    degreeInterval_covers_card_eq]
 
 -- A finite edge set can meet demands on infinite vertex types.
 private example :
