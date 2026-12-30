@@ -26,6 +26,8 @@ the least permutation cost is the greatest total width of attained decoupling wi
 For natural weights on events, the minimum integral transport cost with those weights
 as both margins equals the greatest weighted width of attained windows. Given two attained
 optimal pairs, rounding their midpoint in either direction preserves optimality.
+A feasible endpoint potential with a balanced flow supported on tight original window arcs
+attains the greatest weighted width, regardless of whether the computation returns a value.
 
 ## Main definitions
 
@@ -49,8 +51,10 @@ optimal pairs, rounding their midpoint in either direction preserves optimality.
   when the supplied costs are lower-to-upper shortest distances in the endpoint network.
 * `weightedWidthFromConstraints_correct`: any returned value is the greatest attained weighted
   width of decoupling windows.
-* `weightedWidthFromConstraints_eq_of_tight_flow`: a feasible endpoint potential and balanced
-  flow on tight original window arcs certify the returned value.
+* `isGreatest_weightedWidth_of_tight_flow`: a feasible endpoint potential and balanced flow
+  on tight original window arcs certify an attained greatest weighted width.
+* `weightedWidthFromConstraints_eq_of_tight_flow`: any returned value agrees with the
+  weighted width certified by a tight flow.
 * `weightedWidthFromConstraints_some`: a shortest-distance matrix with finite distances both to
   and from the reference guarantees a returned value.
 
@@ -263,14 +267,13 @@ private theorem linearPenalty_step (c : ℝ) (z : ℤ) :
   rw [Int.cast_add, Int.cast_one, mul_add, mul_one, add_sub_cancel_left]
 
 open Cslib.ForMathlib.Matrix _root_.Matrix in
-/-- A feasible window potential certifies the returned weighted width if an indexed integral flow
+/-- A feasible window potential attains the greatest weighted width if an indexed integral flow
 has net outflow `w i` at each lower endpoint, net inflow `w i` at each upper endpoint, and zero
 net outflow at the reference. Only positive-flow arcs must have finite bounds attained by the
 potential in the original window network. The same arc may appear at several indices.
 
-The local certificate supplies the optimum value whenever the computation returns one.
-The computation may return `none` if closure stops or a lower-to-upper distance is infinite. -/
-theorem weightedWidthFromConstraints_eq_of_tight_flow {ι A : Type*}
+The certificate directly proves attainment and optimality over integer decoupling windows. -/
+theorem isGreatest_weightedWidth_of_tight_flow {ι A : Type*}
     [DecidableEq ι] [Fintype A] {n : ℕ} (owner : Option (Fin n) → ι) (w : Fin n → ℕ)
     {D : Option (Fin n) → Option (Fin n) → WithTop ℤ}
     {h : Option (Fin n ⊕ Fin n) → ℤ}
@@ -283,9 +286,10 @@ theorem weightedWidthFromConstraints_eq_of_tight_flow {ι A : Type*}
       match v with
       | none => 0
       | some (.inl i) => (w i : ℤ)
-      | some (.inr i) => -(w i : ℤ))
-    {a : ℤ} (hresult : weightedWidthFromConstraints owner D w = some a) :
-    a = ∑ i, w i • (h (some (.inr i)) - h (some (.inl i))) := by
+      | some (.inr i) => -(w i : ℤ)) :
+    IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
+      (∑ i, w i • (U (some i) - L (some i))) = a}
+      (∑ i, w i • (h (some (.inr i)) - h (some (.inl i)))) := by
   let src : A ⊕ Fin n → Option (Fin n ⊕ Fin n) := Sum.elim tail (fun i => some (.inl i))
   let dst : A ⊕ Fin n → Option (Fin n ⊕ Fin n) := Sum.elim head (fun i => some (.inr i))
   let price : A ⊕ Fin n → ℝ := Sum.elim (fun a => flow a) (fun i => -(w i : ℝ))
@@ -336,12 +340,33 @@ theorem weightedWidthFromConstraints_eq_of_tight_flow {ι A : Type*}
         ↑(-(width p : ℝ)) := by
     rw [differenceCost_of_feasible src dst penalty hp]
     simp [width, penalty, Fintype.sum_sum_type, src, dst, Int.cast_sum, neg_mul]
-  have hbest := weightedWidthFromConstraints_correct owner D w hresult
-  rw [weightedWidths_eq owner D w] at hbest
-  obtain ⟨t, ht, rfl⟩ := hbest.1
+  rw [weightedWidths_eq owner D w]
+  refine ⟨⟨h, hh, rfl⟩, ?_⟩
+  rintro _ ⟨t, ht, rfl⟩
   have hle := differenceCost_le_of_balanced_slopes hh hprices hconvex hback hforward t
   rw [hcost h hh, hcost t ht, WithTop.coe_le_coe, neg_le_neg_iff] at hle
-  exact le_antisymm (by exact_mod_cast hle) (hbest.2 ⟨h, hh, rfl⟩)
+  exact_mod_cast hle
+
+/-- Every returned weighted width agrees with the greatest weighted width certified by a
+feasible window potential and a balanced integral flow on tight original window arcs. -/
+theorem weightedWidthFromConstraints_eq_of_tight_flow {ι A : Type*}
+    [DecidableEq ι] [Fintype A] {n : ℕ} (owner : Option (Fin n) → ι) (w : Fin n → ℕ)
+    {D : Option (Fin n) → Option (Fin n) → WithTop ℤ}
+    {h : Option (Fin n ⊕ Fin n) → ℤ}
+    (hh : (distanceGraph (windowNetwork owner D)).IsFeasiblePotential (fun _ => True) h)
+    (tail head : A → Option (Fin n ⊕ Fin n)) (flow : A → ℕ)
+    (htight : ∀ a, 0 < flow a →
+      windowNetwork owner D (tail a) (head a) = ↑(h (head a) - h (tail a)))
+    (hbalance : ∀ v, (∑ a, if v = tail a then (flow a : ℤ) else 0) -
+        (∑ a, if v = head a then (flow a : ℤ) else 0) =
+      match v with
+      | none => 0
+      | some (.inl i) => (w i : ℤ)
+      | some (.inr i) => -(w i : ℤ))
+    {a : ℤ} (hresult : weightedWidthFromConstraints owner D w = some a) :
+    a = ∑ i, w i • (h (some (.inr i)) - h (some (.inl i))) :=
+  (weightedWidthFromConstraints_correct owner D w hresult).unique
+    (isGreatest_weightedWidth_of_tight_flow owner w hh tail head flow htight hbalance)
 
 /-- If the original constraints have shortest distances and every event has finite distances to
 and from the reference, the weighted-width computation returns a value. The shortest distances
@@ -397,25 +422,27 @@ private example :
 -- Closure succeeds, but the evaluator still requires a finite lower-to-upper distance.
 private example :
     let D : Option (Fin 1) → Option (Fin 1) → WithTop ℤ := fun u v => if u = v then 0 else ⊤
-    let h : Option (Fin 1 ⊕ Fin 1) → ℤ := fun _ => 0
     let w : Fin 1 → ℕ := fun _ => 0
-    let endpoint : Fin 0 → Option (Fin 1 ⊕ Fin 1) := Fin.elim0
-    let flow : Fin 0 → ℕ := Fin.elim0
-    (distanceGraph (windowNetwork id D)).IsFeasiblePotential (fun _ => True) h ∧
-      (∀ a, 0 < flow a →
-        windowNetwork id D (endpoint a) (endpoint a) = ↑(h (endpoint a) - h (endpoint a))) ∧
-      (∀ v, (∑ a, if v = endpoint a then (flow a : ℤ) else 0) -
-          (∑ a, if v = endpoint a then (flow a : ℤ) else 0) =
-        match v with
-        | none => 0
-        | some (.inl i) => (w i : ℤ)
-        | some (.inr i) => -(w i : ℤ)) ∧
+    IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none id D C ∧ HasTimeWindows none C L U ∧
+      (∑ i, w i • (U (some i) - L (some i))) = a} 0 ∧
       (close (windowNetwork id D) (windowEndpoints 1)).isRight = true ∧
       weightedWidthFromConstraints id D w = none := by
-  dsimp only
-  refine ⟨?_, by decide, by decide, by decide, by decide⟩
-  rw [isFeasiblePotential_distanceGraph_iff]
-  decide
+  intro D w
+  refine ⟨?_, by decide +revert, by decide +revert⟩
+  let h : Option (Fin 1 ⊕ Fin 1) → ℤ := fun _ => 0
+  let endpoint : Fin 0 → Option (Fin 1 ⊕ Fin 1) := Fin.elim0
+  let flow : Fin 0 → ℕ := Fin.elim0
+  have hh : (distanceGraph (windowNetwork id D)).IsFeasiblePotential (fun _ => True) h := by
+    rw [isFeasiblePotential_distanceGraph_iff]
+    decide +revert
+  simpa only [w, zero_nsmul, Finset.sum_const_zero] using
+    isGreatest_weightedWidth_of_tight_flow id w hh endpoint endpoint flow
+      (by
+        clear hh
+        decide +revert)
+      (by
+        clear hh
+        decide +revert)
 
 private def twoEventCosts (i j : Option (Fin 2)) : WithTop ℤ :=
   if j = none ∨ i = j then 0 else if i = none then 4 else 1
