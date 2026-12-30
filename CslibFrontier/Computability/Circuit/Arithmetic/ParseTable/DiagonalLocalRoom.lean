@@ -204,6 +204,28 @@ theorem directory (records : DiagonalRecordBounds T C n wc m depth h W hdrBound)
   (Nat.clog_le_iff_le_pow Nat.one_lt_two).mpr (Nat.succ_le_of_lt (((Nat.mul_le_mul_right _
     (Nat.pow_le_pow_left (Nat.le_succ _) depth)).trans records.width).trans_lt Nat.lt_log2_self))
 
+/-- The depth is at most `m.log2`, since `2 ^ depth ≤ (T.fieldGrowth + 1) ^ depth * (W + 1) ≤ m`. -/
+theorem depth_le (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    depth ≤ m.log2 := by
+  have hfg : 0 < T.fieldGrowth := by
+    unfold fieldGrowth
+    positivity
+  have hm : 2 ^ depth ≤ m := ((Nat.pow_le_pow_left (by omega) depth).trans
+    (Nat.le_mul_of_pos_right _ (Nat.succ_pos W))).trans records.width
+  exact (Nat.le_log2 ((Nat.two_pow_pos depth).trans_le hm).ne').mpr hm
+
+/-- The output bases number at most `n`: every output base holds a base record of more than `wc`
+words, and the records of all outputs fit `(wc + 1) * n`. -/
+theorem outputBases_le (records : DiagonalRecordBounds T C n wc m depth h W hdrBound) :
+    T.outputBases depth h ≤ n := by
+  have hBase : wc + 1 ≤ diagonalBaseLength T depth W W.size (clockRoot m) m (localPadded T depth W)
+      (Nat.clog 2 (T.fieldGrowth ^ depth * (W + 1) + 1)) wc hdrBound := by
+    unfold diagonalBaseLength
+    omega
+  refine (Nat.le_mul_of_pos_left _ (Nat.two_pow_pos (depth * T.degrees.length))).trans
+    (Nat.le_of_mul_le_mul_right (((Nat.mul_le_mul_left _ (hBase.trans (Nat.le_add_right ..))).trans
+      records.tables).trans_eq (Nat.mul_comm _ _)) (Nat.succ_pos wc))
+
 end DiagonalRecordBounds
 
 /-! ### Structural growth -/
