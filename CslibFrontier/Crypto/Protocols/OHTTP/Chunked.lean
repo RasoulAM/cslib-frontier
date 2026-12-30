@@ -152,18 +152,18 @@ theorem chunkAAD_injective : Function.Injective chunkAAD := by
   · simp [chunkAAD, chunkFinalAAD, asciiBytes] at h
   · rfl
 
-/-- Whenever `idx < 2 ^ (8 * nN)`, `computeNonce nN baseNonce idx` equals
-`some (chunkNonceTotal nN baseNonce idx)`. -/
+/-- Whenever `baseNonce.length = nN` and `idx < 2 ^ (8 * nN)`, `computeNonce nN baseNonce idx`
+equals `some (chunkNonceTotal nN baseNonce idx)`. -/
 theorem computeNonce_eq_some_chunkNonceTotal {nN : ℕ} {baseNonce : List Byte} {idx : ℕ}
-    (h : idx < 2 ^ (8 * nN)) :
+    (hlen : baseNonce.length = nN) (h : idx < 2 ^ (8 * nN)) :
     computeNonce nN baseNonce idx = some (chunkNonceTotal nN baseNonce idx) := by
   obtain ⟨bs, hbs⟩ := Option.isSome_iff_exists.mp
-    ((computeNonce_isSome_iff (nN := nN) (baseNonce := baseNonce)).mpr h)
+    ((computeNonce_isSome_iff (nN := nN) (baseNonce := baseNonce)).mpr ⟨hlen, h⟩)
   simp [chunkNonceTotal, hbs]
 
-/-- At chunk `0`, `chunkNonceTotal nN baseNonce 0 = baseNonce` whenever `baseNonce.length ≤ nN`. -/
+/-- At chunk `0`, `chunkNonceTotal nN baseNonce 0 = baseNonce` whenever `baseNonce.length = nN`. -/
 @[scoped grind =] theorem chunkNonceTotal_zero {nN : ℕ} {baseNonce : List Byte}
-    (hlen : baseNonce.length ≤ nN) :
+    (hlen : baseNonce.length = nN) :
     chunkNonceTotal nN baseNonce 0 = baseNonce := by
   simp [chunkNonceTotal, computeNonce_zero hlen]
 
@@ -178,13 +178,14 @@ theorem computeNonce_eq_some_chunkNonceTotal {nN : ℕ} {baseNonce : List Byte} 
   simp [chunkNonceTotal, computeNonce, hb, hlen, i2osp_length hb]
 
 /-- Strict injectivity of `chunkNonceTotal` on `idx < 2 ^ (8 * nN)` whenever
-`nN ≤ baseNonce.length`. -/
-theorem chunkNonceTotal_injective {nN : ℕ} {baseNonce : List Byte} (hlen : nN ≤ baseNonce.length)
+`baseNonce.length = nN`. -/
+theorem chunkNonceTotal_injective {nN : ℕ} {baseNonce : List Byte} (hlen : baseNonce.length = nN)
     {i₁ i₂ : ℕ} (h₁ : i₁ < 2 ^ (8 * nN)) (h₂ : i₂ < 2 ^ (8 * nN))
     (heq : chunkNonceTotal nN baseNonce i₁ = chunkNonceTotal nN baseNonce i₂) :
     i₁ = i₂ := by
   apply computeNonce_injective hlen h₁ h₂
-  rw [computeNonce_eq_some_chunkNonceTotal h₁, computeNonce_eq_some_chunkNonceTotal h₂, heq]
+  rw [computeNonce_eq_some_chunkNonceTotal hlen h₁, computeNonce_eq_some_chunkNonceTotal hlen h₂,
+    heq]
 
 /-- Layer-A `AEAD.ChunkConfig` for Chunked OHTTP (`draft-ietf-ohai-chunked-ohttp`, locator not
 verified): counter-XOR nonces `aead_nonce ⊕ I2OSP(i, Nn)`, non-final AAD `""`, final AAD `"final"`,
@@ -196,10 +197,10 @@ and stream length cap `2 ^ (8 * nN) - 1`. -/
   validChunk _ _ _ := true
   maxChunks := chunkMaxChunks nN
 
-/-- **Chunked OHTTP framing separation:** whenever `nN ≤ baseNonce.length`,
+/-- **Chunked OHTTP framing separation:** whenever `baseNonce.length = nN`,
 `(i, isFinal) ↦ (aead_nonce ⊕ I2OSP(i, Nn), chunkAAD isFinal)` is `FramingInjective`. -/
 theorem chunkedOHTTPConfig_framingInjective {nN : ℕ} {baseNonce : List Byte}
-    (hlen : nN ≤ baseNonce.length) :
+    (hlen : baseNonce.length = nN) :
     (chunkedOHTTPConfig nN baseNonce).FramingInjective := by
   intro i₁ i₂ b₁ b₂ hi₁ hi₂ hn ha
   have hlt₁ : i₁ < 2 ^ (8 * nN) := lt_of_lt_of_le hi₁ (Nat.sub_le _ _)
@@ -207,9 +208,9 @@ theorem chunkedOHTTPConfig_framingInjective {nN : ℕ} {baseNonce : List Byte}
   exact ⟨chunkNonceTotal_injective hlen hlt₁ hlt₂ hn, chunkAAD_injective ha⟩
 
 /-- Single-stream Chunked OHTTP satisfies `MultiChunkConfig.CrossMsgNonceInjective` whenever
-`nN ≤ baseNonce.length`. -/
+`baseNonce.length = nN`. -/
 theorem chunkedOHTTPConfig_crossMsgNonceInjective {nN : ℕ} {baseNonce : List Byte}
-    (hlen : nN ≤ baseNonce.length) :
+    (hlen : baseNonce.length = nN) :
     (MultiChunkConfig.single (chunkedOHTTPConfig nN baseNonce)).CrossMsgNonceInjective := by
   refine MultiChunkConfig.single_crossMsgNonceInjective fun i₁ i₂ _ _ hi₁ hi₂ hn => ?_
   exact chunkNonceTotal_injective hlen
@@ -250,7 +251,9 @@ chunk with AAD `"final"` (`draft-ietf-ohai-chunked-ohttp`, locator not verified)
 
 private theorem sealHPKEChunks_eq_mapIdx (suite : HPKESuiteParams)
     (hSupports : suite.supportsAead = true)
-    (chunks : List (List Byte)) (ctx : HPKEContext) (hne : chunks ≠ [])
+    (chunks : List (List Byte)) (ctx : HPKEContext)
+    (hkey : ctx.key.length = suite.nK) (hnonce : ctx.baseNonce.length = suite.nN)
+    (hne : chunks ≠ [])
     (hbound : ctx.seq + chunks.length ≤ chunkMaxChunks suite.nN) :
     sealHPKEChunks suite ctx chunks =
       some (chunks.mapIdx fun i m =>
@@ -265,20 +268,21 @@ private theorem sealHPKEChunks_eq_mapIdx (suite : HPKESuiteParams)
       have hseq : ctx.seq < 2 ^ (8 * suite.nN) - 1 := by
         dsimp only [chunkMaxChunks] at hbound; simp at hbound; omega
       have hlt : ctx.seq < 2 ^ (8 * suite.nN) := lt_of_lt_of_le hseq (Nat.sub_le _ _)
-      simp only [sealHPKEChunks, HPKEContext.seal, hSupports, hseq, ↓reduceIte,
-        computeNonce_eq_some_chunkNonceTotal hlt, Option.map_some, Option.bind_eq_bind,
-        Option.pure_def, Option.bind_some, List.mapIdx_cons, List.mapIdx_nil, Nat.add_zero,
-        List.length_singleton, beq_self_eq_true]
+      simp only [sealHPKEChunks, HPKEContext.seal, hSupports, hkey, beq_self_eq_true,
+        Bool.and_self, hseq, ↓reduceIte, computeNonce_eq_some_chunkNonceTotal hnonce hlt,
+        Option.map_some, Option.bind_eq_bind, Option.pure_def, Option.bind_some, List.mapIdx_cons,
+        List.mapIdx_nil, Nat.add_zero, List.length_singleton]
     | cons m' rest =>
       have hseq : ctx.seq < 2 ^ (8 * suite.nN) - 1 := by
         dsimp only [chunkMaxChunks] at hbound; simp at hbound; omega
       have hlt : ctx.seq < 2 ^ (8 * suite.nN) := lt_of_lt_of_le hseq (Nat.sub_le _ _)
       have hbound' : ctx.seq + 1 + (m' :: rest).length ≤ chunkMaxChunks suite.nN := by
         simp at hbound ⊢; omega
-      have hrec := ih { ctx with seq := ctx.seq + 1 } (by simp) hbound'
-      simp only [sealHPKEChunks, HPKEContext.seal, hSupports, hseq, ↓reduceIte,
-        computeNonce_eq_some_chunkNonceTotal hlt, Option.map_some, Option.bind_eq_bind,
-        Option.pure_def, Option.bind_some, hrec, Option.some.injEq, Prod.mk.injEq]
+      have hrec := ih { ctx with seq := ctx.seq + 1 } hkey hnonce (by simp) hbound'
+      simp only [sealHPKEChunks, HPKEContext.seal, hSupports, hkey, beq_self_eq_true,
+        Bool.and_self, hseq, ↓reduceIte, computeNonce_eq_some_chunkNonceTotal hnonce hlt,
+        Option.map_some, Option.bind_eq_bind, Option.pure_def, Option.bind_some, hrec,
+        Option.some.injEq, Prod.mk.injEq]
       refine ⟨?_, ?_⟩
       · refine List.ext_getElem (by simp) fun i hi _ => ?_
         cases i with
@@ -293,18 +297,22 @@ private theorem sealHPKEChunks_eq_mapIdx (suite : HPKESuiteParams)
       · simp [Nat.add_assoc, Nat.add_comm 1]
 
 /-- **Sequential `HPKEContext.seal` equals `AEAD.chunkEncrypt`:** starting from a fresh HPKE context
-(`ctx.seq = 0`) under an encryption-capable suite (`suite.supportsAead = true`), sealing a
-non-empty chunk list of length `≤ chunkMaxChunks suite.nN` produces the exact ciphertext list
+(`ctx.seq = 0`, `ctx.key.length = suite.nK`, `ctx.baseNonce.length = suite.nN`) under an
+encryption-capable suite (`suite.supportsAead = true`), sealing a non-empty chunk list of length
+`≤ chunkMaxChunks suite.nN` produces the exact ciphertext list
 `AEAD.chunkEncrypt suite.aead (chunkedOHTTPConfig suite.nN ctx.baseNonce) ctx.key chunks` while
 preserving `ctx.exporterSecret`. -/
 theorem sealHPKEChunks_eq_chunkEncrypt (suite : HPKESuiteParams)
     (hSupports : suite.supportsAead = true) (ctx : HPKEContext)
-    (chunks : List (List Byte)) (hseq : ctx.seq = 0) (hne : chunks ≠ [])
+    (chunks : List (List Byte))
+    (hkey : ctx.key.length = suite.nK) (hnonce : ctx.baseNonce.length = suite.nN)
+    (hseq : ctx.seq = 0) (hne : chunks ≠ [])
     (hle : chunks.length ≤ chunkMaxChunks suite.nN) :
     sealHPKEChunks suite ctx chunks =
       some (chunkEncrypt suite.aead (chunkedOHTTPConfig suite.nN ctx.baseNonce) ctx.key chunks,
         { ctx with seq := chunks.length }) := by
-  have haux := sealHPKEChunks_eq_mapIdx suite hSupports chunks ctx hne (by simpa [hseq] using hle)
+  have haux := sealHPKEChunks_eq_mapIdx suite hSupports chunks ctx hkey hnonce hne
+    (by simpa [hseq] using hle)
   simpa only [hseq, Nat.zero_add, chunkEncrypt, chunkedOHTTPConfig] using haux
 
 /-- Chunked OHTTP request encapsulation (`draft-ietf-ohai-chunked-ohttp`, locator not verified):
@@ -356,12 +364,14 @@ derives `(aead_key, aead_nonce)` under `chunkedResponseLabel` and decrypts `resp
   chunkDecrypt suite.aead (chunkedOHTTPConfig suite.nN keys.aeadNonce) keys.aeadKey resp.chunks
 
 /-- **Chunked OHTTP request round-trip correctness:** for any encryption-capable suite
-(`suite.supportsAead = true`) and non-empty chunk list within `chunkMaxChunks suite.nN`,
-`encapsulateChunkedRequest` succeeds and `decapsulateChunkedRequest` recovers both the exact
-plaintext chunks and the identical HPKE context (with identical `exporterSecret`). -/
+(`suite.supportsAead = true`) with matching KEM identifier (`dhkem.kemId = suite.kemId`) and
+non-empty chunk list within `chunkMaxChunks suite.nN`, `encapsulateChunkedRequest` succeeds and
+`decapsulateChunkedRequest` recovers both the exact plaintext chunks and the identical HPKE
+context (with identical `exporterSecret`). -/
 theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
+    (hKem : dhkem.kemId = suite.kemId)
     (hdr : OHTTPHeader) (skR skE : (ZMod q)ˣ) (chunks : List (List Byte))
     (hne : chunks ≠ []) (hle : chunks.length ≤ chunkMaxChunks suite.nN) :
     ∃ req ctx,
@@ -372,8 +382,9 @@ theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [M
     (show (keySchedule suite .modeBase out.sharedSecret
         (chunkedRequestInfo hdr.toBytes) [] []).isSome
       by simp [keySchedule, verifyPSKInputs])
+  obtain ⟨hkey, hnonce, _⟩ := keySchedule_lengths hks
   let ctx0 := HPKEContext.ofKeySchedule ks
-  have hseal := sealHPKEChunks_eq_chunkEncrypt suite hSupports ctx0 chunks rfl hne hle
+  have hseal := sealHPKEChunks_eq_chunkEncrypt suite hSupports ctx0 chunks hkey hnonce rfl hne hle
   have hvalid : (chunkedOHTTPConfig suite.nN ctx0.baseNonce).validChunks chunks = true := by
     rw [ChunkConfig.validChunks_eq_true]
     exact ⟨hne, hle, fun _ _ => rfl⟩
@@ -382,11 +393,11 @@ theorem chunkedOHTTP_request_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [M
   refine ⟨⟨hdr.toBytes, out.enc,
       chunkEncrypt suite.aead (chunkedOHTTPConfig suite.nN ctx0.baseNonce) ctx0.key chunks⟩,
     { ctx0 with seq := chunks.length }, ?_, ?_⟩
-  · simp only [encapsulateChunkedRequest, setupBaseS, Option.bind_eq_bind, Option.pure_def,
-      henc, hks, hseal, ctx0, Option.bind_some]
-  · simp only [decapsulateChunkedRequest, hSupports, beq_self_eq_true, Bool.and_self, ↓reduceIte,
-      setupBaseR, Option.bind_eq_bind, Option.pure_def, hdec, hks, ctx0, hopen, length_chunkEncrypt,
-      Option.bind_some]
+  · simp only [encapsulateChunkedRequest, setupBaseS, hKem, beq_self_eq_true, ↓reduceIte,
+      Option.bind_eq_bind, Option.pure_def, henc, hks, hseal, ctx0, Option.bind_some]
+  · simp only [decapsulateChunkedRequest, hSupports, hKem, beq_self_eq_true, Bool.and_self,
+      ↓reduceIte, setupBaseR, Option.bind_eq_bind, Option.pure_def, hdec, hks, ctx0, hopen,
+      length_chunkEncrypt, Option.bind_some]
 
 /-- **Chunked OHTTP response round-trip correctness:** whenever `suite.aead.Correct`,
 `suite.supportsAead = true`, `responseNonce.length = max(Nk, Nn)`, and `chunks` is non-empty with
@@ -419,6 +430,7 @@ theorem chunkedOHTTP_response_roundTrip (suite : HPKESuiteParams) (hAead : suite
 theorem chunkedOHTTP_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
+    (hKem : dhkem.kemId = suite.kemId)
     (hdr : OHTTPHeader) (skR skE : (ZMod q)ˣ)
     (reqChunks : List (List Byte)) (responseNonce : List Byte) (respChunks : List (List Byte))
     (hReqNe : reqChunks ≠ []) (hReqLe : reqChunks.length ≤ chunkMaxChunks suite.nN)
@@ -430,7 +442,7 @@ theorem chunkedOHTTP_roundTrip {q : ℕ} {G : Type*} [AddCommGroup G] [Module (Z
         encapsulateChunkedResponse suite ctx req.enc responseNonce respChunks = some resp ∧
         decapsulateChunkedResponse suite ctx req.enc resp = some respChunks := by
   obtain ⟨req, ctx, hEncReq, hDecReq⟩ :=
-    chunkedOHTTP_request_roundTrip dhkem suite hg hAead hSupports hdr skR skE reqChunks hReqNe
+    chunkedOHTTP_request_roundTrip dhkem suite hg hAead hSupports hKem hdr skR skE reqChunks hReqNe
       hReqLe
   obtain ⟨resp, hEncResp, hDecResp⟩ :=
     chunkedOHTTP_response_roundTrip suite hAead hSupports ctx req.enc responseNonce respChunks hrn
@@ -446,7 +458,7 @@ AAD `"final"` is strictly absent from the honest encryption records and decrypts
 single-chunk AEAD forgery). -/
 theorem chunkedOHTTP_forged_last_chunk_of_truncation
     (E : NonceCipher (List Byte) (List Byte) (List Byte) (List Byte) (List Byte))
-    {nN : ℕ} {baseNonce : List Byte} (hlen : nN ≤ baseNonce.length)
+    {nN : ℕ} {baseNonce : List Byte} (hlen : baseNonce.length = nN)
     {k : List Byte} {chunks : List (List Byte)} (hchunks : chunks.length ≤ chunkMaxChunks nN)
     {m : ℕ} (hm0 : 0 < m) (hmlt : m < chunks.length) {ms' : List (List Byte)}
     (hdec : chunkDecrypt E (chunkedOHTTPConfig nN baseNonce) k
@@ -479,8 +491,8 @@ theorem succProbability_chunkCIExperiment_chunkedOHTTP_le
           adversary))) :=
   Game.succProbability_mono <|
     eval_chunkCIExperiment_true_le_of_framingInjective
-      (chunkedOHTTPConfig_crossMsgNonceInjective hlen.symm.le)
-      (fun _ _ => chunkedOHTTPConfig_framingInjective hlen.symm.le)
+      (chunkedOHTTPConfig_crossMsgNonceInjective hlen)
+      (fun _ _ => chunkedOHTTPConfig_framingInjective hlen)
       (fun _ _ _ hi _ => decide_eq_true (length_chunkNonceTotal hlen
         (lt_of_lt_of_le hi (Nat.sub_le _ _))))
       adversary
@@ -502,7 +514,7 @@ theorem eval_chunkCPAExperiment_chunkedOHTTP_eq
   eval_chunkCPAExperiment_eq_cpaExperiment E sampleKey
     (MultiChunkConfig.single (chunkedOHTTPConfig nN baseNonce)) valid
     (fun n => decide (n.length = nN))
-    (chunkedOHTTPConfig_crossMsgNonceInjective hlen.symm.le)
+    (chunkedOHTTPConfig_crossMsgNonceInjective hlen)
     (fun _ _ _ hi _ => decide_eq_true (length_chunkNonceTotal hlen
       (lt_of_lt_of_le hi (Nat.sub_le _ _))))
     adversary b

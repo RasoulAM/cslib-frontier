@@ -1364,8 +1364,11 @@ theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
     ⟨enc, ctx⟩, hsetup, _, echPlData, hechPl, aad, haad, ⟨ct, ctx'⟩, hctxSeal, hctLen, finalExts,
     hrep, rfl⟩ := hseal
   have hSupports : suite.supportsAead = true := hpkeContext_seal_supportsAead_of_eq_some hctxSeal
+  have hKem : dhkem.kemId = suite.kemId := by
+    simp only [echConfigSuiteValid, Bool.and_eq_true, beq_iff_eq] at hvalid
+    exact hvalid.1.1.1.1.2.symm
   obtain ⟨enc', ct', hsealBase, hopenBase⟩ :=
-    hpke_openBase_sealBase dhkem suite hg hAead hSupports skR skE info aad encodedInner
+    hpke_openBase_sealBase dhkem suite hg hAead hSupports hKem skR skE info aad encodedInner
   simp only [sealBase, Option.bind_eq_bind, Option.pure_def, ← hpk, hsetup, hctxSeal,
     Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hsealBase
   obtain ⟨rfl, rfl⟩ := hsealBase
@@ -1401,18 +1404,13 @@ theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
     simp only [List.map_append, List.map_singleton, List.mem_append, List.mem_map,
       List.mem_singleton] at hmem
     rcases hmem with ⟨x, hx, hxt⟩ | hEq
-    · rw [← hxt]
-      exact fun heq => List.any_eq_false.mp (Bool.eq_false_iff.mpr hOuterNoComp) x hx
+    · exact hxt ▸ fun heq => List.any_eq_false.mp (Bool.eq_false_iff.mpr hOuterNoComp) x hx
         (decide_eq_true heq)
-    · rw [hEq]
-      decide
+    · exact hEq ▸ by decide
   have hInnerMem : ⟨echVersion, [0x01]⟩ ∈ inner.extensions := by
-    obtain ⟨e, he, hEq⟩ := List.any_eq_true.mp hInnerEch
+    obtain ⟨⟨ty, d⟩, he, hEq⟩ := List.any_eq_true.mp hInnerEch
     simp only [Bool.and_eq_true, beq_iff_eq] at hEq
-    rcases e with ⟨ty, d⟩
-    simp only at hEq
-    rcases hEq with ⟨rfl, rfl⟩
-    exact he
+    exact hEq.1 ▸ hEq.2 ▸ he
   simp only [echOpenClientHello, Option.bind_eq_bind, hinfo, Option.bind_some, hfFinal,
     parseECHClientHello_encode hnewD, hvalid, Bool.not_true, bne_self_eq_false, Bool.or_self,
     Bool.false_eq_true, ↓reduceIte, haadEq, hopenBase]

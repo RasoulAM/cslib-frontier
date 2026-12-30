@@ -557,14 +557,15 @@ theorem openHelperShare_eq_none_of_configId_ne {q : ℕ} {G : Type*} [AddCommGro
   simp only [openHelperShare, hne, ↓reduceIte]
 
 /-- **End-to-end DAP HPKE report encryption/decryption correctness:** whenever `dhkem.g ≠ 0`,
-`suite.aead.Correct`, `suite.supportsAead = true`, and `InputShareAad.encode` succeeds (which
-enforces 32-byte `taskId`, 16-byte `metadata.reportId`, and valid extension and `publicShare`
-length bounds), `uploadReport` succeeds with some `report`, `openLeaderShare` with matching
-`leaderCfgId` recovers `leaderPlaintext`, and `openHelperShare` with matching `helperCfgId`
-recovers `helperPlaintext`. -/
+`suite.aead.Correct`, `suite.supportsAead = true`, `dhkem.kemId = suite.kemId`, and
+`InputShareAad.encode` succeeds (which enforces 32-byte `taskId`, 16-byte `metadata.reportId`, and
+valid extension and `publicShare` length bounds), `uploadReport` succeeds with some `report`,
+`openLeaderShare` with matching `leaderCfgId` recovers `leaderPlaintext`, and `openHelperShare`
+with matching `helperCfgId` recovers `helperPlaintext`. -/
 theorem dap_open_upload_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
     (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
+    (hKem : dhkem.kemId = suite.kemId)
     (label taskId : List Byte) (leaderCfgId helperCfgId : Byte)
     (skLeader skHelper skELeader skEHelper : (ZMod q)ˣ)
     (metadata : ReportMetadata) (publicShare leaderPlaintext helperPlaintext : List Byte)
@@ -578,9 +579,9 @@ theorem dap_open_upload_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
           some leaderPlaintext ∧
         openHelperShare dhkem suite label taskId helperCfgId skHelper report =
           some helperPlaintext := by
-  obtain ⟨encL, ctL, hsealL, hopenL⟩ := hpke_openBase_sealBase dhkem suite hg hAead hSupports
+  obtain ⟨encL, ctL, hsealL, hopenL⟩ := hpke_openBase_sealBase dhkem suite hg hAead hSupports hKem
     skLeader skELeader (dapInputShareInfo label .client .leader) aadBytes leaderPlaintext
-  obtain ⟨encH, ctH, hsealH, hopenH⟩ := hpke_openBase_sealBase dhkem suite hg hAead hSupports
+  obtain ⟨encH, ctH, hsealH, hopenH⟩ := hpke_openBase_sealBase dhkem suite hg hAead hSupports hKem
     skHelper skEHelper (dapInputShareInfo label .client .helper) aadBytes helperPlaintext
   refine ⟨⟨metadata, publicShare, ⟨leaderCfgId, encL, ctL⟩, ⟨helperCfgId, encH, ctH⟩⟩,
     ?_, ?_, ?_⟩

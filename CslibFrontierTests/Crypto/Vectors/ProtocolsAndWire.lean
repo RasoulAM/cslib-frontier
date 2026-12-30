@@ -488,7 +488,7 @@ theorem dap_hpke_configId_verification_vectors :
   have hSup : suite.supportsAead = true := by
     simp only [suite, Cslib.Crypto.Protocols.HPKE.HPKESuiteParams.supportsAead]
     decide
-  obtain ⟨r, hup, hopenL, hopenH⟩ := dap_open_upload_correct dhkem suite hg hAead hSup label
+  obtain ⟨r, hup, hopenL, hopenH⟩ := dap_open_upload_correct dhkem suite hg hAead hSup rfl label
     taskId 0x01 0x02 skL skH skEL skEH meta1 [0x01, 0x02] [0xCA, 0xFE] [0xBE, 0xEF] haadEq
   have hcfg : r.leaderShare.configId = 0x01 ∧ r.helperShare.configId = 0x02 := by
     simp only [uploadReport, haadEq, Option.bind_eq_bind, Option.pure_def, Option.bind_some,

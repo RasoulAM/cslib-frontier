@@ -280,7 +280,7 @@ private theorem concrete_dhkem_ohttp_and_chunked_roundTrips :
       testHdr rfl (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7 (asciiBytes "GET /ohttp")
       [0x01, 0x23, 0x45, 0x67] (asciiBytes "200 OK") (by decide)
   · exact chunkedOHTTP_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct (by decide)
-      testHdr skR7 skE7 [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
+      rfl testHdr skR7 skE7 [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
       [0x01, 0x23, 0x45, 0x67] [asciiBytes "200", asciiBytes "DATA", asciiBytes "FIN"]
       (by decide) (by decide) (by decide) (by decide) (by decide)
 
