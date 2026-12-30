@@ -78,6 +78,8 @@ the coefficient is `⊤`.
   `b > a`, the volume is eventually below `ε ^ b`.
 * `Cslib.MachineLearning.volumeExponent_le_of_sublevelVolume_le`: comparison of the exponents of
   two functions, possibly on different spaces, by their sublevel volumes.
+* `Cslib.MachineLearning.volumeExponent_le_learningCoeff_of_mem_ball`: a ball exponent is at most
+  the local coefficient at every interior point.
 * `Cslib.MachineLearning.volumeExponent_anti`: the exponent grows as the ball shrinks.
 * `Cslib.MachineLearning.learningCoeff_le_of_le`: if `K ≤ C K'` near `w` then the coefficient of
   `K` is at most that of `K'`.
@@ -265,6 +267,14 @@ theorem volumeExponent_le_learningCoeff (K : E → ℝ) (w : E) {r : ℝ} (hr : 
     volumeExponent K w r ≤ learningCoeff K w :=
   le_iSup (fun r : {r : ℝ // 0 < r} => volumeExponent K w r) ⟨r, hr⟩
 
+/-- A ball exponent is bounded above by the local coefficient at any interior point. -/
+theorem volumeExponent_le_learningCoeff_of_mem_ball (K : E → ℝ) {w x : E} {r : ℝ}
+    (hx : x ∈ Metric.ball w r) :
+    volumeExponent K w r ≤ learningCoeff K x := by
+  obtain ⟨s, hs, hsub⟩ := Metric.mem_nhds_iff.mp (Metric.isOpen_ball.mem_nhds hx)
+  exact (volumeExponent_le_of_ball_subset K hsub).trans
+    (volumeExponent_le_learningCoeff K x hs)
+
 /-- The local learning coefficient is at most `a` exactly when every volume exponent is. -/
 theorem learningCoeff_le_iff {K : E → ℝ} {w : E} {a : EReal} :
     learningCoeff K w ≤ a ↔ ∀ r : ℝ, 0 < r → volumeExponent K w r ≤ a := by
@@ -344,12 +354,8 @@ theorem lowerSemicontinuous_learningCoeff (K : E → ℝ) :
     LowerSemicontinuous (learningCoeff K) := by
   intro w y hy
   obtain ⟨r, hr⟩ := lt_iSup_iff.1 hy
-  have hr2 : 0 < r.val / 2 := half_pos r.property
-  filter_upwards [Metric.ball_mem_nhds w hr2] with w' hw'
-  refine hr.trans_le (le_trans ?_ (volumeExponent_le_learningCoeff K w' hr2))
-  refine volumeExponent_le_of_ball_subset K fun x hx => ?_
-  rw [Metric.mem_ball] at hx hw' ⊢
-  linarith [dist_triangle x w' w]
+  filter_upwards [Metric.ball_mem_nhds w r.property] with w' hw'
+  exact hr.trans_le (volumeExponent_le_learningCoeff_of_mem_ball K hw')
 
 /-- **Attainment.** On a nonempty compact set the smallest local learning coefficient is
 attained. -/
