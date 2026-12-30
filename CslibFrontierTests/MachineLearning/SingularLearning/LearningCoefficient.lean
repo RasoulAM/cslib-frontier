@@ -12,6 +12,7 @@ import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.ExactP
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Localization
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.MonomialZeta
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.PartitionLimit
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.PowerChartZeta
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Regular
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Rules
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.Submersion
@@ -41,6 +42,10 @@ Boundary witnesses for `LearningCoefficient` and its modules `Comparison`, `Exac
 * the zero function on `ℝ` has volume exponent at most `0` in the unit ball;
 * `x ^ 2 + x ^ 3` has coefficient `1 / 2` at its zero critical point `0`;
 * `(x + y) ^ 2` on the plane has coefficient `1 / 2` at `0`, a zero that is not isolated.
+* The power chart tests give a positive limit for the normalized sublevel length
+  and a simple first pole at an analytic zero.
+  The Mellin examples check agreement with the integral on its convergence region.
+  At `-1`, `linear_jet` gives convergence and `step_jet` gives cancellation without convergence.
 -/
 
 set_option linter.privateModule false
@@ -49,6 +54,126 @@ namespace CslibFrontierTests.LearningCoefficient
 
 open Cslib.MachineLearning Filter MeasureTheory Module
 open scoped Topology
+
+example {K : ℝ → ℝ} {w : ℝ} {n : ℕ} (ha : AnalyticAt ℝ K w) (hn : 0 < n)
+    (ho : analyticOrderAt K w = n) :
+    ∃ c : ℝ, 0 < c ∧ ∀ᶠ r : ℝ in 𝓝[>] 0,
+      Tendsto (fun ε : ℝ =>
+        (sublevelVolume (fun x => |K x|) w r ε).toReal / ε ^ (n : ℝ)⁻¹) (𝓝[>] 0) (𝓝 c) := by
+  obtain ⟨v, h⟩ := exists_absPowerChart ha hn ho
+  exact ⟨2 * deriv v 0, mul_pos zero_lt_two h.slope, h.tendsto_sublevel⟩
+
+example : IsAbsPowerChart id 0 1 id :=
+  ⟨by decide, analyticAt_id, rfl, by simp, by simp⟩
+
+open Cslib.ForMathlib.MellinExpansion Metric in
+example {K v : ℝ → ℝ} {w : ℝ} {n : ℕ} (H : IsAbsPowerChart K w n v)
+    {p : FormalMultilinearSeries ℝ ℝ ℝ} (hp : HasFPowerSeriesAt (fun t => v t - v (-t)) p 0) :
+    ∀ᶠ r : ℝ in 𝓝[>] 0, ∃ F : ℂ → ℂ, Meromorphic F ∧
+      meromorphicOrderAt F (-((n : ℂ)⁻¹)) = (-1 : WithTop ℤ) ∧
+      ∀ z : ℂ, -1 < (n : ℝ) * z.re →
+        IntegrableOn (fun x => (↑|K x| : ℂ) ^ z) (ball w r) ∧
+        F z = ∫ x in ball w r, (↑|K x| : ℂ) ^ z := by
+  have hd : HasDerivAt v (deriv v 0) (-0) := by
+    rw [neg_zero]
+    exact H.analytic.differentiableAt.hasDerivAt
+  have h1 : p.coeff 1 ≠ 0 := by
+    have he : p.coeff 1 = deriv (fun t => v t - v (-t)) 0 := hp.deriv.symm
+    rw [he]
+    change deriv (v - v ∘ Neg.neg) 0 ≠ 0
+    rw [(H.analytic.differentiableAt.hasDerivAt.sub
+      (hd.comp 0 (hasDerivAt_id' (0 : ℝ)).neg)).deriv]
+    linarith [H.slope]
+  filter_upwards [H.integrableOn_iff, H.continuation hp] with r hi ⟨F, hF, he⟩
+  refine ⟨F, hF.meromorphic, ?_, fun z hz => ⟨(hi z).mpr hz, he z hz⟩⟩
+  have hn : (n : ℂ) ≠ 0 := by exact_mod_cast H.pos.ne'
+  simpa [h1, hn, neg_div] using hF.pole_iff 0
+
+namespace Mellin
+
+open Set Asymptotics Cslib.ForMathlib.MellinExpansion
+
+private def linear (j : ℕ) : ℂ := if j = 1 then 1 else 0
+
+private theorem linear_jet :
+    ∀ N : ℕ, (fun t : ℝ => (t : ℂ) - ∑ k ∈ Finset.range N, linear k * (t : ℂ) ^ k)
+      =O[𝓝[>] 0] (fun t : ℝ => t ^ N) := by
+  intro N
+  apply IsBigO.of_bound 1
+  filter_upwards [self_mem_nhdsWithin, mem_nhdsWithin_of_mem_nhds (gt_mem_nhds zero_lt_one)]
+    with t (ht : 0 < t) (ht' : t < 1)
+  match N with
+  | 0 => simpa [abs_of_pos ht] using ht'.le
+  | 1 => simp [linear]
+  | n + 2 =>
+    rw [Finset.sum_eq_single_of_mem 1 (by simp)]
+    · simp [linear]
+    · intro j _ hj
+      simp [linear, hj]
+
+-- Agreement throughout the convergence region and failure on its boundary.
+example : ∃ F : ℂ → ℂ,
+    (∀ z : ℂ, -2 < z.re → F z = ∫ t in Ioc (0 : ℝ) 1, (t : ℂ) ^ z * (t : ℂ)) ∧
+    AnalyticAt ℂ F (-1) ∧
+    ¬ IntegrableOn (fun t : ℝ => (t : ℂ) ^ (-2 : ℂ) * (t : ℂ)) (Ioc 0 1) := by
+  have hi : IntegrableOn (fun t : ℝ => (t : ℂ)) (Ioc 0 1) :=
+    Complex.continuous_ofReal.continuousOn.integrableOn_Icc.mono_set Ioc_subset_Icc_self
+  obtain ⟨F,h,conv,agree⟩ := exists_cpow_expansion zero_lt_one hi linear_jet
+  refine ⟨F, ?_, ?_, ?_⟩
+  · intro z hz
+    apply agree
+    intro k hk
+    have : k = 1 := by simpa [linear] using hk
+    rw [this]
+    norm_num
+    exact hz
+  · simpa using h.regular 0 (by simp [linear])
+  · intro hbad
+    have hlt := (conv _).mp hbad 1 (by simp [linear])
+    norm_num at hlt
+
+/-- A unit jump in sign across the origin. -/
+private noncomputable def step (t : ℝ) : ℂ := if t ≤ 0 then -1 else 1
+
+private theorem step_jet {f : ℝ → ℂ} {v : ℂ} (hf : ∀ t, 0 < t → f t = v) :
+    ∀ N : ℕ, (fun t : ℝ => f t - ∑ k ∈ Finset.range N, (if k = 0 then v else 0) * (t : ℂ) ^ k)
+      =O[𝓝[>] 0] (fun t : ℝ => t ^ N) := by
+  intro N
+  apply IsBigO.of_bound ‖v‖
+  filter_upwards [self_mem_nhdsWithin] with t (ht : 0 < t)
+  cases N with
+  | zero => simp [hf t ht]
+  | succ n =>
+    simp [hf t ht, mul_nonneg]
+
+-- A jump with cancelling residues at -1 on unequal sides.
+example : ∃ F : ℂ → ℂ,
+    (∀ z : ℂ, -1 < z.re → F z = ∫ t in Ioo (-2 : ℝ) 1, (↑|t| : ℂ) ^ z * step t) ∧
+    AnalyticAt ℂ F (-1) ∧
+    ¬ IntegrableOn (fun t : ℝ => (↑|t| : ℂ) ^ (-1 : ℂ) * step t) (Ioo (-2) 1) := by
+  have hi : IntegrableOn step (Ioc (-2) 1) := by
+    rw [← Ioc_union_Ioc_eq_Ioc (by norm_num : (-2 : ℝ) ≤ 0) zero_le_one, integrableOn_union]
+    constructor
+    · exact (integrableOn_const (C := (-1 : ℂ))).congr_fun
+        (fun t ht => by simp [step, ht.2]) measurableSet_Ioc
+    · exact (integrableOn_const (C := (1 : ℂ))).congr_fun
+        (fun t ht => by simp [step, not_le.mpr ht.1]) measurableSet_Ioc
+  have hp : ∀ t : ℝ, 0 < t → step t = 1 := fun _ ht => ite_eq_right (not_le.mpr ht)
+  have hn : ∀ t : ℝ, 0 < t → step (-t) = -1 := fun _ ht => ite_eq_left (neg_nonpos.mpr ht.le)
+  obtain ⟨F,h,conv,agree⟩ := exists_abs_cpow_expansion
+    (by norm_num : (0 : ℝ) < 2) zero_lt_one (hi.mono_set Ioo_subset_Ioc_self)
+    (step_jet hp) (step_jet (f := fun t => step (-t)) hn)
+  refine ⟨F, ?_, ?_, ?_⟩
+  · intro z hz
+    have hs (k : ℕ) : -((k : ℝ) + 1) < z.re :=
+      lt_of_le_of_lt (neg_le_neg (le_add_of_nonneg_left (Nat.cast_nonneg k))) hz
+    exact agree z ⟨fun k _ => hs k, fun k _ => hs k⟩
+  · simpa using h.regular 0 (by simp)
+  · intro hbad
+    have hlt := ((conv _).mp hbad).1 0 (by simp)
+    norm_num at hlt
+
+end Mellin
 
 example {ι : Type*} [Fintype ι] {n : ι → ℕ} {l : ℝ}
     {u : (ι → ℝ) → ℝ} (hn : ∀ i, 0 < n i)
