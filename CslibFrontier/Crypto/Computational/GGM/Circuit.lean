@@ -8,17 +8,16 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.GGM.Evaluation
+public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Primitives.PRG.Circuit
 public import CslibFrontier.Foundations.Data.BitString.Block
 public import Cslib.Foundations.Data.Nat.PolynomialBound
 import Cslib.Computability.Circuit.Boolean.Synthesis
 import CslibFrontier.Computability.Circuit.Boolean.Word
-import CslibFrontier.Computability.Circuit.Complexity
-import CslibFrontier.Computability.Circuit.Synthesis
 import CslibFrontier.Crypto.Primitives.PRG.NisanWigderson.Sampling
 import CslibFrontier.Foundations.Data.Finset.Expect
-import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
+import CslibFrontier.Probability.PMF.Expect
 import Cslib.Crypto.Primitives.PRG.Basic
 
 /-!
@@ -69,11 +68,14 @@ complete levels of the tree.
 
 ## Main results
 
-* `Cslib.Crypto.GGM.ofFn_evalBits`: agreement with the list construction `Cslib.Crypto.GGM.eval`.
+* `Cslib.Crypto.GGM.ofFn_evalBits`, `Cslib.Crypto.GGM.ofFn_ggmEvalBits_eq_eval`: agreement with
+  the list construction `Cslib.Crypto.GGM.eval`.
 * `Cslib.Crypto.GGM.complexity_booleanFamily_le`: the members have circuits of size
   `n (C + 4 k) + 2`.
 * `Cslib.Crypto.GGM.secure_truthTableGenerator_booleanFamily`: security against circuits, with
   explicit loss in size and advantage.
+* `Cslib.Crypto.GGM.ggm_multiQuery_advantage_le`: concrete non-adaptive `Q`-point circuit security
+  of `evalBits` with advantage loss `n * Q * ε` and size overhead `Q * κ * (n * C + 1)`.
 * `Cslib.Crypto.GGM.isExponentiallySecure_booleanFamily`: subexponentially secure generators give
   exponentially secure families.
 
@@ -81,6 +83,8 @@ complete levels of the tree.
 
 * [O. Goldreich, S. Goldwasser, S. Micali, *How to construct random functions*][GGM1986]
 * [A. A. Razborov, S. Rudich, *Natural proofs*][RazborovRudich1997]
+
+Uses `CslibFrontier/Probability/PMF/Expect.lean` (Samuel Schlesinger, Renfei Zhou).
 -/
 
 @[expose] public section
@@ -136,6 +140,16 @@ theorem ofFn_evalBits (G : PRG.Generator (BitString k) (BitString (2 * k)))
   induction n generalizing seed with
   | zero => simp
   | succ n ih => simp [evalBits_succ, ih, eval_cons, child, ofFn_block, listGenerator]; rfl
+
+/-- Word-level agreement between `evalBits G` and `eval gen` whenever `gen` agrees with `G` on
+`k`-bit seeds. -/
+theorem ofFn_ggmEvalBits_eq_eval (G : PRG.Generator (BitString k) (BitString (2 * k)))
+    {gen : List Bool → List Bool} (hgen : ∀ s : BitString k, gen (List.ofFn s) = List.ofFn (G s))
+    (seed : BitString k) (x : BitString n) :
+    List.ofFn (evalBits G seed x) = eval gen (List.ofFn seed) (List.ofFn x) := by
+  induction n generalizing seed with
+  | zero => simp
+  | succ n ih => simp [evalBits_succ, ih, eval_cons, child, ofFn_block, hgen]; rfl
 
 /-- **The GGM family of Boolean functions** [RazborovRudich1997]: the function with key `seed`
 maps an input of `n` bits to the first bit of the label it reaches in the GGM tree. -/
@@ -407,6 +421,161 @@ theorem secure_truthTableGenerator_booleanFamily [NeZero k]
   simpa only [hybridProb_zero, hybridProb_self, pow_zero, PRG.Generator.advantage, NNReal.coe_mul,
     NNReal.coe_sub (one_le_pow₀ one_le_two), NNReal.coe_pow, NNReal.coe_ofNat, NNReal.coe_one] using
     htel n 0 (zero_add n)
+
+/-! ### Non-adaptive multi-point security against circuits -/
+
+section MultiQuery
+
+private def multiLeaves {κ n Q : ℕ} (G : PRG.Generator (BitString κ) (BitString (2 * κ)))
+    (xs : Fin Q → BitString n) (h m : ℕ) (hh : h + m = n) (labels : BitString h → BitString κ) :
+    BitString (Q * κ) :=
+  (BitString.blocksEquiv (m := Q) (k := κ)).symm fun i => leaves G h m hh labels (xs i)
+
+private noncomputable def multiHybridProb {κ n Q : ℕ}
+    (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xs : Fin Q → BitString n)
+    (D : BitString (Q * κ) → Bool) (h m : ℕ) (hh : h + m = n) : ℝ :=
+  𝔼 labels : BitString h → BitString κ, if D (multiLeaves G xs h m hh labels) then 1 else 0
+
+private def activeExpand {κ h : ℕ} (P : Finset (BitString h))
+    (Y : {u : BitString h // u ∈ P} → BitString (2 * κ)) (q : BitString (h + 1)) : BitString κ :=
+  if hp : Fin.init q ∈ P then
+    BitString.block (Y ⟨Fin.init q, hp⟩) (finTwoEquiv.symm (q (Fin.last h)))
+  else 0
+
+private theorem complexity_multi_slice_le {κ n Q h m : ℕ}
+    (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xs : Fin Q → BitString n)
+    (D : BitString (Q * κ) → Bool) (hh : h + 1 + m = n) (P : Finset (BitString h))
+    (c : {u : BitString h // u ∈ P} → BitString (2 * κ)) (q : {u : BitString h // u ∈ P}) :
+    complexity interpretation (single fun y =>
+        D (multiLeaves G xs (h + 1) m hh (activeExpand P (update c q y)))) ≤
+      Q * κ * (m * complexity interpretation ⇑G + 1) + complexity interpretation (single D) := by
+  refine (complexity_comp_le _ (single D)).trans <| Nat.add_le_add_right
+    ((complexity_pi_le (I := interpretation) _).trans <|
+      (sum_le_sum (g := fun _ => m * complexity interpretation ⇑G + 1) fun idx _ => ?_).trans_eq
+        (by simp)) _
+  obtain ⟨⟨i, l⟩, rfl⟩ := finProdFinEquiv.surjective idx
+  have hbit (y : BitString (2 * κ)) :
+      multiLeaves G xs (h + 1) m hh (activeExpand P (update c q y)) (finProdFinEquiv (i, l)) =
+        leaves G (h + 1) m hh (activeExpand P (update c q y)) (xs i) l :=
+    congrFun (congrFun (BitString.block_blocksEquiv_symm _) i) l
+  simp only [hbit, leaves, activeExpand]
+  split_ifs with hp
+  · by_cases hq : (⟨Fin.init fun r : Fin (h + 1) => xs i ⟨r, by omega⟩, hp⟩ :
+        {u : BitString h // u ∈ P}) = q
+    · simpa only [hq, update_self] using
+        (complexity_evalBits_block_le G _ _ l).trans (Nat.le_succ _)
+    · simpa only [update_of_ne hq] using
+        (Synthesis.const _).complexity_le.trans (Nat.le_add_left _ _)
+  · simpa only using (Synthesis.const _).complexity_le.trans (Nat.le_add_left _ _)
+
+private theorem abs_multiHybridProb_step_le {κ n Q h m : ℕ}
+    (G : PRG.Generator (BitString κ) (BitString (2 * κ))) (xs : Fin Q → BitString n)
+    (D : BitString (Q * κ) → Bool) (hh : h + (m + 1) = n) {ε : ℝ} (hε : 0 ≤ ε)
+    (hG : ∀ f : BitString (2 * κ) → Bool,
+      complexity interpretation (single f) ≤
+        Q * κ * (n * complexity interpretation ⇑G + 1) + complexity interpretation (single D) →
+      |𝔼 a, (if f (G a) then (1 : ℝ) else 0) - 𝔼 b, (if f b then (1 : ℝ) else 0)| ≤ ε) :
+    |multiHybridProb G xs D h (m + 1) hh - multiHybridProb G xs D (h + 1) m (by omega)| ≤
+      (Q : ℝ) * ε := by
+  let P : Finset (BitString h) :=
+    Finset.univ.image fun i : Fin Q => fun r : Fin h => xs i ⟨r, by omega⟩
+  have hact (g : BitString h → BitString (2 * κ)) (i : Fin Q) :
+      leaves G (h + 1) m (by omega) (reshape g) (xs i) =
+        leaves G (h + 1) m (by omega) (activeExpand P fun u => g u.val) (xs i) := by
+    have hmem : Fin.init (fun r : Fin (h + 1) => xs i ⟨r, by omega⟩) ∈ P :=
+      mem_image_of_mem _ (mem_univ i)
+    simp only [leaves, reshape_apply, activeExpand, hmem, ↓reduceDIte]
+  have hL : multiHybridProb G xs D h (m + 1) hh =
+      𝔼 s : {u : BitString h // u ∈ P} → BitString κ,
+        if D (multiLeaves G xs (h + 1) m (by omega) (activeExpand P fun q => G (s q)))
+        then 1 else 0 := by
+    rw [multiHybridProb, Subsingleton.elim (Finset.Subtype.fintype P) (Subtype.fintype (· ∈ P)),
+      ← Fintype.expect_restrict_coordinates (p := (· ∈ P))]
+    refine expect_congr rfl fun labels _ => congrArg (if · then (1 : ℝ) else 0) <|
+      congrArg D <| congrArg (BitString.blocksEquiv (m := Q) (k := κ)).symm <| funext fun i => by
+        rw [leaves_succ G hh, hact]
+  have hR : multiHybridProb G xs D (h + 1) m (by omega) =
+      𝔼 Y : {u : BitString h // u ∈ P} → BitString (2 * κ),
+        if D (multiLeaves G xs (h + 1) m (by omega) (activeExpand P Y)) then 1 else 0 := by
+    rw [multiHybridProb,
+      ← Fintype.expect_equiv (reshape (k := κ) (j := h))
+        (fun g => if D (multiLeaves G xs (h + 1) m (by omega) (reshape g)) then 1 else 0)
+        _ (fun _ => rfl),
+      Subsingleton.elim (Finset.Subtype.fintype P) (Subtype.fintype (· ∈ P)),
+      ← Fintype.expect_restrict_coordinates (p := (· ∈ P))]
+    refine expect_congr rfl fun g _ => congrArg (if · then (1 : ℝ) else 0) <|
+      congrArg D <| congrArg (BitString.blocksEquiv (m := Q) (k := κ)).symm <| funext fun i =>
+        hact g i
+  have hstep := PRG.abs_expect_comp_sub_expect_le ⇑G
+    (fun Y : {u : BitString h // u ∈ P} → BitString (2 * κ) =>
+      if D (multiLeaves G xs (h + 1) m (by omega) (activeExpand P Y)) then (1 : ℝ) else 0)
+    (ε := ε) fun c q => hG _ ((complexity_multi_slice_le G xs D (by omega) P c q).trans
+      (Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.succ_le_succ
+        (Nat.mul_le_mul_right _ (by omega)))) _))
+  rw [hL, hR]
+  refine hstep.trans (mul_le_mul_of_nonneg_right ?_ hε)
+  exact_mod_cast (Fintype.card_coe P).le.trans (Finset.card_image_le.trans (by simp))
+
+/-- **Non-adaptive multi-point circuit security of `GGM.evalBits`**: for any tuple
+`xs : Fin Q → BitString n` of `Q` queries, if `G` resists De Morgan circuits of size
+`t + Q * κ * (n * C + 1)` with advantage `ε`, then no `t`-gate circuit on the `Q` outputs
+distinguishes `evalBits G seed ∘ xs` from a uniform random function at `xs` with advantage
+exceeding `n * Q * ε`. -/
+theorem ggm_multiQuery_advantage_le {κ n Q t : ℕ}
+    (G : PRG.Generator (BitString κ) (BitString (2 * κ))) {ε : ℝ≥0}
+    (hG : G.Secure (IsCircuitTest (t + Q * κ * (n * complexity interpretation ⇑G + 1))) ε)
+    (xs : Fin Q → BitString n)
+    (D : BitString (Q * κ) → Bool) (hD : complexity interpretation (single D) ≤ t) :
+    Game.advantage
+      ((Probability.PMF.uniformOfFintype (BitString κ)).map fun seed =>
+        D ((BitString.blocksEquiv (m := Q) (k := κ)).symm fun i =>
+          evalBits G seed (xs i)))
+      ((Probability.PMF.uniformOfFintype (BitString n → BitString κ)).map fun f =>
+        D ((BitString.blocksEquiv (m := Q) (k := κ)).symm fun i => f (xs i))) ≤
+      (n : ℝ≥0) * (Q : ℝ≥0) * ε := by
+  have hstepG : ∀ f : BitString (2 * κ) → Bool,
+      complexity interpretation (single f) ≤
+        Q * κ * (n * complexity interpretation ⇑G + 1) + complexity interpretation (single D) →
+      |𝔼 a, (if f (G a) then (1 : ℝ) else 0) - 𝔼 b, (if f b then (1 : ℝ) else 0)| ≤ ε := by
+    intro f hf
+    simpa only [PRG.Generator.advantage, PRG.Generator.toReal_realExperiment_pure,
+      PRG.Generator.toReal_idealExperiment_pure, ← Fintype.expect_boole] using
+      hG (fun y => PMF.pure (f y)) ⟨f, by omega, rfl⟩
+  have htel : ∀ m h (hh : h + m = n),
+      |multiHybridProb G xs D h m hh - multiHybridProb G xs D n 0 (add_zero n)| ≤
+        (m : ℝ) * (Q : ℝ) * ε := fun m => by
+    induction m with
+    | zero =>
+      intro h hh
+      obtain rfl : h = n := by omega
+      simp
+    | succ m ih =>
+      intro h hh
+      refine (abs_sub_le _ (multiHybridProb G xs D (h + 1) m (by omega)) _).trans <|
+        (add_le_add (abs_multiHybridProb_step_le G xs D hh ε.coe_nonneg hstepG)
+          (ih (h + 1) (by omega))).trans_eq ?_
+      push_cast
+      ring
+  have h0 : multiHybridProb G xs D 0 n (zero_add n) =
+      ((Probability.PMF.uniformOfFintype (BitString κ)).map (fun seed =>
+        D ((BitString.blocksEquiv (m := Q) (k := κ)).symm fun i =>
+          evalBits G seed (xs i))) true).toReal := by
+    rw [Probability.PMF.toReal_uniformOfFintype_map_apply_true, ← Fintype.expect_boole]
+    refine Fintype.expect_equiv (Equiv.funUnique (BitString 0) (BitString κ)) _ _ fun L =>
+      congrArg (if · then (1 : ℝ) else 0) (congrArg D (congrArg
+        (BitString.blocksEquiv (m := Q) (k := κ)).symm (funext fun i => ?_)))
+    exact congrArg₂ (evalBits G) (congrArg L (Subsingleton.elim _ _))
+      (funext fun r => congrArg (xs i) (Fin.ext (zero_add r.val)))
+  have hn : multiHybridProb G xs D n 0 (add_zero n) =
+      ((Probability.PMF.uniformOfFintype (BitString n → BitString κ)).map (fun f =>
+        D ((BitString.blocksEquiv (m := Q) (k := κ)).symm fun i => f (xs i))) true).toReal := by
+    rw [Probability.PMF.toReal_uniformOfFintype_map_apply_true, ← Fintype.expect_boole]
+    exact expect_congr rfl fun f _ => rfl
+  apply NNReal.coe_le_coe.mp
+  rw [Game.coe_advantage, Game.coe_succProbability, Game.coe_succProbability, ← h0, ← hn]
+  simpa only [NNReal.coe_mul, NNReal.coe_natCast] using htel n 0 (zero_add n)
+
+end MultiQuery
 
 /-! ### Asymptotic security -/
 
